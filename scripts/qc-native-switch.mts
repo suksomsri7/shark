@@ -528,13 +528,25 @@ try {
         chk("NSW-7.13", "บอร์ดงาน: จอรายการบอร์ดและจอบอร์ดมี เปิดแบบเว็บ (useOpenAsWeb) ในเมนู ⋯", [home, board].every((s) => /<MoreBtn /.test(s) && /<WebMenuSheet [^>]*systemId=/.test(s)) && /useOpenAsWeb\(systemId\)/.test(src(`${kb}/WebMenu.tsx`)), "ไม่ครบ");
       }
       {
-        // CRM: จอดีลใช้ ?sys= จริง + มีทางถอย เปิดแบบเว็บ · จอ CRM เดิมไม่ถูกแตะ (ยังอยู่ที่ /crm)
+        // CRM (หลังจอชุดสอง): หน้าแรก /crm/n = "วันนี้" · จอดีลย้ายไป n/deals.tsx · ทั้งสามแท็บใช้ ?sys= จริง + มีทางถอย เปิดแบบเว็บ ในเมนู ⋯ · จอ CRM เดิมไม่ถูกแตะ (ยังอยู่ที่ /crm)
         const home = homes.find((x) => x.k === "CRM")?.s ?? "";
         const F = "apps/mobile/src/features/crm";
-        const wired = [reg.CRM?.path === "/crm/n" && reg.CRM.ready, /const sys = one\(params\.sys\) \|\| null/.test(home), /key=\{`\$\{activeTenantId\}:\$\{sys \?\? ""\}`\}/.test(home), /useDeals\(tenantId, sys, owner\)/.test(home), /openIn\(/.test(src(`${F}/useDeals.ts`)), /testID="crm\.deals\.menu"[^>]*onPress=\{\(\) => setMenu\(true\)\}/.test(home), /<WebMenuSheet [^>]*systemId=\{d\.systemId\}/.test(home), /useOpenAsWeb\(systemId\)/.test(src(`${F}/WebMenu.tsx`))];
+        const N = "apps/mobile/app/(app)/crm/n";
+        const deals = src(`${N}/deals.tsx`);
+        const cust = src(`${N}/customers.tsx`);
+        const tab = (s: string, id: string) => new RegExp(`testID="crm\\.${id}\\.menu"[^>]*onPress=\\{\\(\\) => setMenu\\(true\\)\\}`).test(s) && /<WebMenuSheet [^>]*systemId=\{[^}]*systemId[^}]*\}/.test(s);
+        const wired = [
+          reg.CRM?.path === "/crm/n" && reg.CRM.ready,
+          /key=\{`\$\{activeTenantId\}:\$\{one\(params\.sys\)\}`\}/.test(home) && /sys=\{one\(params\.sys\) \|\| null\}/.test(home) && /useHome\(tenantId, sys\)/.test(home),
+          /const sys = one\(params\.sys\) \|\| null/.test(deals) && /key=\{`\$\{activeTenantId\}:\$\{sys \?\? ""\}`\}/.test(deals) && /useDeals\(tenantId, sys, owner\)/.test(deals),
+          /sys=\{one\(params\.sys\) \|\| null\}/.test(cust) && /useHome\(tenantId, sys\)/.test(cust),
+          /openIn\(/.test(src(`${F}/useDeals.ts`)),
+          tab(home, "today") && tab(deals, "deals") && tab(cust, "customers"),
+          /useOpenAsWeb\(systemId\)/.test(src(`${F}/WebMenu.tsx`)),
+        ];
         const old = ["index", "tasks", "call-log", "scan-card"].filter((x) => !existsSync(`apps/mobile/app/(app)/crm/${x}.tsx`));
         const go = [M.nativeRoute(row({ code: "CRM", native: true })), M.nativeRoute(row({ code: "CRM" }))];
-        chk("NSW-7.14", "CRM: เปิดสวิตช์ → /crm/n?sys= ใบนั้น · ไม่เปิด → WebView · จอดีลมี เปิดแบบเว็บ ในเมนู ⋯ · จอเดิม 4 จอยังอยู่", wired.every(Boolean) && old.length === 0 && same(go, [{ pathname: "/crm/n", params: { sys: "abc123" } }, null]), { wired, old, go });
+        chk("NSW-7.14", "CRM: เปิดสวิตช์ → /crm/n?sys= ใบนั้น · ไม่เปิด → WebView · แท็บวันนี้/ดีล/ลูกค้ามี เปิดแบบเว็บ ในเมนู ⋯ · จอเดิม 4 จอยังอยู่", wired.every(Boolean) && old.length === 0 && same(go, [{ pathname: "/crm/n", params: { sys: "abc123" } }, null]), { wired, old, go });
       }
       const waiting = Object.entries(reg).filter(([, v]) => !v.ready && existsSync(`apps/mobile/app/(app)${v.path}/index.tsx`)).map(([k]) => k);
       if (waiting.length) console.log(`  ℹ️  จอมีแล้วแต่ทะเบียนยังปิด: ${waiting.join(", ")} — เปิดด้วย ready: true ใน apps/mobile/src/lib/native-systems.ts`);
