@@ -9,6 +9,7 @@
 //   ส่ง = AppNotification รายผู้รับ (recipientUserId ไม่ null เสมอ) + push เครื่องของผู้รับคนนั้น (best-effort · CD-3 ไม่มีช่วงเงียบของ POS) + อีเมลเมื่อเปิด
 // 🔴 ไม่มี LLM (มติ 3) · ไม่มีข้อมูลเงินเดือน/ค่าคอมฯ พนักงาน · ไม่ import `@/lib/ai/*` (ห้องข้อเสนอนับจากรหัสห้อง u~<userId>~ ของผู้รับ)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { logOps } from "@/lib/core/ops";
 import { sendPushToUser } from "@/lib/core/push";
 import { sendEmail } from "@/lib/core/email";
@@ -145,6 +146,7 @@ export async function sendPosDailyBriefs(opts: { now?: Date; deadline?: Date; te
   const now = opts.now instanceof Date && Number.isFinite(opts.now.getTime()) ? opts.now : new Date();
   const deadline = opts.deadline instanceof Date ? opts.deadline.getTime() : Date.now() + DEFAULT_BUDGET_MS;
   const res: SendBriefsResult = { ok: true, systems: 0, sent: 0, skipped: 0, failed: 0 };
+  if (!ownAiEnabled()) return res; // H1 ▸ สรุปเช้าส่งในนามผู้ช่วย AI ของ POS — สวิตช์ปิดไม่ส่ง (ค่าที่ร้านตั้งไว้คงเดิม) ◂
   // POS P3.9 ▸ fix1 (hunter info): อ่านระบบเป็นหน้า ๆ ละ 200 ตาม id (keyset) จนหมดหรือถึงงบเวลา — เดิม take 200 ครั้งเดียว ⇒ ระบบที่ 201+ ไม่เคยได้สรุป ◂
   for await (const sys of aiPosSystems(opts.tenantId, deadline)) {
     if (Date.now() > deadline) break;

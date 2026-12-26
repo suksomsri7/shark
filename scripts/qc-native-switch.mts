@@ -429,6 +429,7 @@ try {
       "react-native": { AppState: { addEventListener: (_e: string, f: Any) => { appState.push(f); return { remove() {} }; } } },
       "expo-router": { useRouter: () => ({ navigate: (x: Any) => went.push(x) }), useFocusEffect: (cb: Any) => { focus.push(cb); cb(); } },
       "@/src/lib/auth-context": { useAuth: () => auth },
+      "@/src/lib/own-ai": { useOwnAi: () => process.env.QC_OWN_AI === "1" }, // ซ่อน AI: ค่าเริ่มต้น = ปิด (ค่าของระบบจริง) · QC_OWN_AI=1 = เปิด
       "@/src/api/secretary": { secGet: (_p: string, _q: Any, o: Any) => new Promise((ok) => reqs.push({ tenant: o?.tenantId, done: async (items) => { ok({ items, order: [] }); await new Promise((r) => setImmediate(r)); } })), secPut: async () => ({}), useZoneBadgeCounts: () => ({}) },
       "@/src/i18n": { useT: () => (k: string) => k },
       "@/src/theme/index": { useTheme: () => ({ c: any, scheme: "light" }), themePalette: () => ({ accent: "x" }) },

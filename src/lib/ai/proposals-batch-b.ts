@@ -9,6 +9,7 @@
 //   - ลงมือด้วย service ตัวเดียวกับปุ่มเว็บ (ผลข้างเคียง/บันทึก/outbox เท่าเว็บ) · ไม่มีการเขียนฐานตรงในไฟล์นี้
 // service ของโมดูลโหลดตอนเรียก (ไฟล์นี้ถูก import แบบ lazy จาก proposals.ts)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R2 ▸ ข้อความตามสวิตช์ ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import { canAccessUnit, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import type { BatchBKind } from "./kind-tables";
@@ -538,7 +539,7 @@ async function prepInventory(c: BConf, kind: BatchBKind, p: P): Promise<Prepared
   const qty = Math.round(Number(p.qty));
   return {
     run: async (out) => {
-      const r = await inv.transfer(ictx, { itemId: item.id, fromLocationId: from.id, toLocationId: to.id, qty, idempotencyKey: `ai-tf-${c.proposalId}`, note: "โอนย้ายโดยผู้ช่วย AI" });
+      const r = await inv.transfer(ictx, { itemId: item.id, fromLocationId: from.id, toLocationId: to.id, qty, idempotencyKey: `ai-tf-${c.proposalId}`, note: ownAiEnabled() ? "โอนย้ายโดยผู้ช่วย AI" : "โอนย้ายตามข้อเสนอจาก AI" });
       if (!r.ok) throw new Error("รายการโอนนี้ทำไปแล้ว");
       out.entity = { type: "inventory.item", id: item.id };
       return `โอน "${item.name}" ${qty} หน่วย จาก ${from.name} ไป ${to.name} เรียบร้อยแล้ว`;

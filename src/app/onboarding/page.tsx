@@ -34,7 +34,7 @@ export default async function OnboardingPage({
         <p className="text-sm text-[color:var(--color-muted)]">
           {adding
             ? "ตั้งชื่อกิจการใหม่ — ข้อมูลของแต่ละกิจการแยกกันคนละชุด สลับไปมาได้จากเมนู"
-            : "บอกชื่อกิจการของคุณ แล้วให้ AI ช่วยประกอบระบบให้"}
+            : "บอกชื่อกิจการของคุณ แล้วตอบคำถามไม่กี่ข้อ ระบบจะจัดชุดที่เหมาะให้"}
         </p>
       </div>
       <OnboardingForm />

@@ -1,5 +1,6 @@
 // GET/POST /api/mobile/secretary/scheduled — งานประจำของเลขา (S1.9 · R-K5) · GET: OWNER เห็นทั้งร้าน · คนอื่นเห็นงานของตัวเอง
 //   POST {instruction, hourBkk, frequency?, days?, channels?} → `createTask` ในนามผู้ตั้ง (ownerUserId = ผู้ใช้ของโทเค็น · เพดาน FREE_PACK.scheduledMax · ตรวจครบใน lib)
+import { ownAiOff } from "@/lib/mobile/guard"; // H1-R1 ◂
 import { z } from "zod";
 import { CHANNELS, createTask, describeFrequency, FREQUENCIES, listTasks } from "@/lib/ai/scheduled";
 import { FREE_PACK } from "@/lib/ai/secretary/pack";
@@ -27,6 +28,8 @@ async function GET_(req: Request) {
 async function POST_(req: Request) {
   const a = await gate(req);
   if (!a.ok) return a.res;
+  const off = ownAiOff(); // H1-R1 ▸ ปิด = ไม่มีใครทำงานประจำ ⇒ ไม่รับงานใหม่ (GET/แก้/ลบของเดิมยังได้) ◂
+  if (off) return off;
   const rl = await withRateLimit(`${a.c.tenantId}:${a.c.userId}`, "scheduled");
   if (rl) return rl;
   const b = await readBody(req, Body);

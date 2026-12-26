@@ -36,6 +36,7 @@ import {
   type Routing,
 } from "@/src/api/inbox";
 import { useAuth } from "@/src/lib/auth-context";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useT, type I18nKey } from "@/src/i18n";
 import { F, glassStyle, useTheme } from "@/src/theme/index";
 import { radii, size, spacing, type as T } from "@/src/theme/tokens";
@@ -67,6 +68,7 @@ export default function CustomersScreen() {
   const chLabel = useChannelLabel();
   const listTime = useListTime();
   const { activeTenantId, user } = useAuth();
+  const ownAi = useOwnAi();
   const myId = user?.id ?? null;
 
   const [systems, setSystems] = useState<InboxSystem[]>([]);
@@ -432,7 +434,7 @@ export default function CustomersScreen() {
                       {x.lastMessagePreview}
                     </Text>
                   ) : null}
-                  {x.aiDraft ? <Text style={[styles.ai, { color: c.cust.ai }]}>✨ {t("cust.row.aiDraft")}</Text> : null}
+                  {ownAi && x.aiDraft ? <Text style={[styles.ai, { color: c.cust.ai }]}>✨ {t("cust.row.aiDraft")}</Text> : null}
                   {unassigned ? (
                     <Text style={[styles.wait, { color: c.warn.fg }]}>
                       {x.waitingMin != null ? t("cust.row.unassignedWait", { n: x.waitingMin }) : t("cust.row.unassigned")}

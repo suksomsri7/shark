@@ -2,6 +2,7 @@
 //   ด่าน = `chat.ai.suggest` (คีย์เดียวกับเว็บ `suggestReplyAction` · R-S1.14b-a) · 10/นาที/ร้าน+ผู้ใช้ · ห้องที่มองไม่เห็น = 404
 //   ผลที่ lib ปฏิเสธ (ร้านปิด AI แนะนำ · เครดิต/เพดานวัน · ยังไม่มีข้อความลูกค้า) = 200 `{ ok:false, reason }` (แอปซ่อนการ์ด · ไม่ใช่ 4xx)
 //   ด่านเงิน (`canRunAi` scope assist) + มิเตอร์อยู่ใน `suggestReply` เดิม — เส้นนี้ไม่เรียกโมเดลเอง
+import { ownAiOffSoft } from "@/lib/mobile/guard"; // H1 ◂
 import { z } from "zod";
 import type { AccessQuery } from "@/lib/core/rbac";
 import { errDetail, logOps } from "@/lib/core/ops";
@@ -16,6 +17,8 @@ const Body = z.object({ systemId: z.string().max(64).optional() }).strict();
 async function POST_(req: Request, ctx: RouteCtx) {
   const a = await gate(req, [AI_SUGGEST]);
   if (!a.ok) return a.res;
+  const off = ownAiOffSoft(); // H1 ◂
+  if (off) return off;
   const { c } = a;
   const { id } = await ctx.params;
   const b = await readBody(req, Body);

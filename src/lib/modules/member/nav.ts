@@ -14,6 +14,7 @@
 // 🔴 M1.5 — `customers` (รายชื่อสมาชิก v1) ตัดออกจากลิสต์นี้แล้ว: `/member/customers` เปลี่ยนเป็น `redirect()`
 //    ไปหน้าใหม่ `/member/members` (ไม่ทิ้ง 2 หน้ารายชื่อพร้อมกัน — ดู wo-notes/member-M1.5.md)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import type { MemberActor } from "./access";
 import { canManagePrivacy, canManageSettings, canReadMember, hasMemberPerm } from "./access";
 
@@ -161,7 +162,7 @@ export function memberNavChildren(base: string, actor?: MemberActor): { href: st
     href: `${base}${e.path}`,
     label: e.label,
   }));
-  const deepChildren = MEMBER_DEEP_NAV.filter((e) => e.status === "ready" && (!actor || canReadMember(actor))).map((e) => ({
+  const deepChildren = MEMBER_DEEP_NAV.filter((e) => e.status === "ready" && (e.key !== "assistant" || ownAiEnabled()) /* H2 */ && (!actor || canReadMember(actor))).map((e) => ({
     href: `${base}${e.path}`,
     label: e.label,
   }));

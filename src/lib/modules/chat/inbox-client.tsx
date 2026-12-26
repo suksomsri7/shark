@@ -22,6 +22,7 @@ import { useInApp } from "@/lib/ui/use-in-app";
 //  สาย E ใช้ค่านี้ตัดสินว่า "กำลังเปิดดูอยู่ไหม" ภายในหน้าต่าง 20 วิ
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import Link from "next/link";
 import { ChatNotifyClient, type ChatNotifyRow } from "@/components/chat-notify-client";
 import {
@@ -198,6 +199,7 @@ const CHAT_COLS_MIN = { left: 240, right: 220, middle: 360 };
 const CHAT_COLS_MAX = { left: 560, right: 520 };
 
 export function ChatInboxClient(props: ChatInboxClientProps) {
+  const ownAi = useOwnAi(); // H2 ◂
   const inApp = useInApp(); // เปิดจากแอป (WebView UA SharkApp) — ใช้ปรับความสูงการ์ดที่ ≥lg
   // ── ปรับความกว้างคอลัมน์ได้ (เจ้าของสั่ง 6 ก.ย. 2026 จาก iPad): ลากเส้นแบ่งระหว่างคอลัมน์ที่ ≥lg ·
   //    จำต่อเครื่องใน localStorage · ดับเบิลคลิกเส้นแบ่ง = คืนค่า 320/280 ตามแบบร่าง
@@ -1783,6 +1785,7 @@ export function ChatInboxClient(props: ChatInboxClientProps) {
 
                     {/* 🔴 มติ D2 — เก็บรายการนี้ไว้ตามแบบร่าง แต่ต้องครบ 3 เงื่อนไข:
                         ปิดเป็นค่าเริ่มต้น · บอกค่าใช้จ่ายต่อข้อความ · ผูกสิทธิ์ `chat.translate.use` */}
+                    {ownAi && (
                     <div data-qc="room-menu-item">
                       <button
                         type="button"
@@ -1803,6 +1806,7 @@ export function ChatInboxClient(props: ChatInboxClientProps) {
                           : "ต้องมีสิทธิ์ใช้การแปล และเปิดใช้การแปลของร้านที่แท็บ “เชื่อมช่องทาง” ก่อน"}
                       </p>
                     </div>
+                    )}
 
                     <button
                       type="button"
@@ -2000,7 +2004,7 @@ export function ChatInboxClient(props: ChatInboxClientProps) {
                         }
                         customerLastReadAt={thread.customerLastReadAt}
                         canTranslate={canTranslate}
-                        canSaveExample={canSend && !m.id.startsWith("pending-")}
+                        canSaveExample={ownAi && canSend && !m.id.startsWith("pending-")}
                         isGroupStart={isGroupStart}
                         audioMs={null} // ความยาวมากับ attachment.durationMs แล้ว (WO-CV8) — prop นี้เหลือไว้เผื่อไฟล์เก่าที่ไม่มีค่า
                       />

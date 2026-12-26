@@ -3,6 +3,7 @@
 //   ลำดับ: ด่านเลขา → เพดาน 10/นาที → ห้องที่มองเห็น (ไม่เห็น 404) → ห้องปิด 409 `closed` → สถานะต้องเป็น ASKED (ไม่ใช่ 409 `not_asked`)
 //   → เขียนสถานะแบบมีเงื่อนไข (state = ASKED · กดซ้ำ/พร้อมกัน = ครั้งเดียว) → ข้อความ USER "ใช่ …"/"ไม่ใช่" + job (`sendRoomMessage`) → worker ใน `after()`
 //   ส่งข้อความล้ม ⇒ คืนสถานะเป็น ASKED (กดใหม่ได้) · งานที่แก้ข้อมูลยังผ่านด่านอนุมัติเดิม (ที่นี่แค่บอกเลขาว่าผู้ใช้หมายถึงหน้านี้ไหม)
+import { ownAiOff } from "@/lib/mobile/guard"; // H1 ◂
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { getRoom } from "@/lib/ai/secretary/rooms";
@@ -19,6 +20,8 @@ async function POST_(req: Request, ctx: RouteCtx) {
   const start = Date.now();
   const a = await gate(req);
   if (!a.ok) return a.res;
+  const off = ownAiOff(); // H1 ◂
+  if (off) return off;
   const rl = await withRateLimit(`${a.c.tenantId}:${a.c.userId}`, "send", 10);
   if (rl) return rl;
   const b = await readBody(req, Body);

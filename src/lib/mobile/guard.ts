@@ -4,6 +4,7 @@
 //    ไม่งั้นพนักงานที่ไม่มีสิทธิ์ทำผ่านแอปได้สิ่งที่เว็บห้าม · ตัดสินด้วย `evaluate` ตัวเดียวกับ `assertCan` (OWNER/MANAGER ผ่าน · STAFF ตามคีย์)
 import { evaluate, type AccessQuery } from "@/lib/core/rbac";
 import type { MobileAuth } from "./auth";
+import { ownAiEnabled, OWN_AI_OFF_CODE } from "@/lib/core/own-ai"; // H1 ◂
 import { aiMemberActor, type AiMemberActor } from "@/lib/ai/actor";
 
 /** ผ่าน = `null` · ไม่ผ่าน = 403 `{ error: "forbidden" }` (รูปเดียวกับ `mobileError` ของ requireMobile) */
@@ -17,6 +18,28 @@ export function mobileDenied(g: MobileAuth, q: AccessQuery): Response | null {
     q,
   );
   return ok ? null : Response.json({ error: "forbidden" }, { status: 403 });
+}
+
+/**
+ * H2-R2 ▸ ข้อความเฉพาะแอป: ผู้เรียกเส้นเหล่านี้ตอนปิดคือแอปรุ่นที่ยังไม่ได้ซ่อนจอเลขา (รุ่นใหม่ไม่เรียก) ⇒ บอกให้อัปเดต ·
+ *   รหัสสถานะ/รหัส error คงเดิมทุกเส้น (แอปรุ่นนั้นพึ่งอยู่) · เว็บใช้ OWN_AI_OFF_TH ของ core ตามเดิม
+ */
+const APP_OFF_TH = "ส่วนนี้ปิดใช้งานแล้ว — กรุณาอัปเดตแอปเลขาเป็นรุ่นล่าสุด";
+
+/**
+ * H1 ▸ เส้นที่ต้องใช้ AI ของเราเอง (สร้าง/ส่ง/ลองใหม่ของห้องเลขาและแชท AI · ค่าตั้งของฟังก์ชัน AI): สวิตช์ปิด = 503 `{ error: "ai_disabled", message }` · เปิด = `null`
+ *   เรียกหลังด่านตัวตน/สิทธิ์ และก่อนนับเพดาน/จองกุญแจ/เขียนอะไร ◂
+ */
+export function ownAiOff(): Response | null {
+  return ownAiEnabled() ? null : Response.json({ error: OWN_AI_OFF_CODE, message: APP_OFF_TH }, { status: 503 });
+}
+/** H1-R1 ▸ ทาง "อ่าน" ค่าตั้งของฟังก์ชัน AI: 403 ไม่ใช่ 5xx (แอปรุ่นที่ใช้อยู่ซ่อนเฉพาะส่วน AI เมื่อได้ 403 · 5xx = จอตั้งค่าขึ้น error ทั้งจอ) ◂ */
+export function ownAiOffRead(): Response | null {
+  return ownAiEnabled() ? null : Response.json({ error: OWN_AI_OFF_CODE, message: APP_OFF_TH }, { status: 403 });
+}
+/** H1 ▸ แบบ fail-soft ของเส้นแชทลูกค้า (ร่างคำตอบ/แปล — สัญญาเดิมของเส้น: ปฏิเสธ = 200 `{ ok:false, reason }` แอปซ่อนการ์ด) ◂ */
+export function ownAiOffSoft(): Response | null {
+  return ownAiEnabled() ? null : Response.json({ ok: false, error: OWN_AI_OFF_CODE, reason: APP_OFF_TH });
 }
 
 /** ประตูเว็บของผู้ช่วย AI ทุกตัว (ส่ง/อ่านแชท/ข้อเสนอ/แผน) ใช้คีย์นี้ */

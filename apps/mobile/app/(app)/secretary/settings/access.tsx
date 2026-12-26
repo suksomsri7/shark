@@ -16,6 +16,7 @@ import { sysColor, sysLabelKey, sysShortKey } from "@/src/components/secretary/s
 import { LEKAA_FAB_CLEARANCE } from "@/src/components/lekaa/core";
 import { DEFAULT_SECRETARY_NAME, isDenied, secGet, secPut, serverNote, useActiveRole, useSecretaryMe, type AccessItem, type AccessLevel } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useT, type I18nKey } from "@/src/i18n";
 import th from "@/src/i18n/th";
 import { F, useTheme } from "@/src/theme/index";
@@ -36,6 +37,7 @@ export default function SecretaryAccessScreen() {
   const t = useT();
   const role = useActiveRole();
   const owner = role === "OWNER";
+  const ownAi = useOwnAi();
   const sec = useSecretaryMe();
   const name = sec?.name ?? DEFAULT_SECRETARY_NAME;
   const { tenants, activeTenantId } = useAuth();
@@ -90,8 +92,8 @@ export default function SecretaryAccessScreen() {
   return (
     <AiryScreen testID="sec-access">
       <ScrollView contentContainerStyle={[styles.page, { paddingBottom: LEKAA_FAB_CLEARANCE + insets.bottom }]} showsVerticalScrollIndicator={false}>
-        <SettingsTop testID="sec-access-top" title={t("sec.access.title", { name })} subtitle={t("sec.access.sub", { tenant: tenantName })} />
-        <Text style={[styles.intro, { color: c.textMuted }]}>{t("sec.access.intro", { name })}</Text>
+        <SettingsTop testID="sec-access-top" title={ownAi ? t("sec.access.title", { name }) : t("ownai.access.title")} subtitle={t("sec.access.sub", { tenant: tenantName })} />
+        <Text style={[styles.intro, { color: c.textMuted }]}>{ownAi ? t("sec.access.intro", { name }) : t("ownai.access.intro")}</Text>
         {!owner ? <OwnerOnlyBadge /> : null}
         {note ? (
           <Note warn testID="sec-access-note">
@@ -101,12 +103,12 @@ export default function SecretaryAccessScreen() {
         {/* S2.14: ก่อนผลแรก = Loading */}
         {!loaded ? <Loading testID="sec-access-loading" /> : null}
         {loadErr ? <LoadError testID="sec-access-error" denied={loadErr === "denied"} onRetry={() => (setLoaded(false), setReloadKey((k) => k + 1))} /> : null}
-        {loaded && !loadErr && items.length === 0 && !note ? (
+        {loaded && !loadErr && items.filter((x) => ownAi || !x.alwaysOn).length === 0 && !note ? (
           <Text testID="sec-access-empty" style={[styles.empty, { color: c.textMuted }]}>
             {t("sec.access.empty")}
           </Text>
         ) : null}
-        {items.map((x) => {
+        {items.filter((x) => ownAi || !x.alwaysOn).map((x) => {
           const k = sysLabelKey(x.module);
           const sysLabel = k ? t(k) : x.label || x.module;
           const hint = hintKey(x.module);
@@ -133,7 +135,7 @@ export default function SecretaryAccessScreen() {
             </Glass>
           );
         })}
-        <Text style={[styles.foot, { color: c.textMuted }]}>{t("sec.access.foot")}</Text>
+        <Text style={[styles.foot, { color: c.textMuted }]}>{ownAi ? t("sec.access.foot") : t("ownai.access.foot")}</Text>
       </ScrollView>
     </AiryScreen>
   );

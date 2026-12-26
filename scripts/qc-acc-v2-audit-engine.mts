@@ -4,6 +4,7 @@
 //   + ปิดข้อค้นพบพร้อมเหตุผล (ตรวจรอบใหม่ไม่ขึ้น · AuditLog) · เปิดคืน · "ให้เลขาแก้" = ข้อเสนอ → ยืนยัน → ข้อค้นพบหาย
 //   วันที่อิงวันนี้จริง (ไม่ตรึงนาฬิกา — ตรวจ "ช้ากว่ากำหนด" เทียบเวลาที่บันทึกจริง) · ไม่มีโมเดลจริง
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 const { prisma } = await import("@/lib/core/db");

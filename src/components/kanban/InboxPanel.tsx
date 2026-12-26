@@ -8,6 +8,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { KanbanIcon } from "./KanbanIcon";
 import { dismissInboxAction, moveInboxToBoardAction, quickAddInboxAction } from "@/lib/modules/kanban/actions";
 import type { InboxItemDto } from "@/lib/modules/kanban/types";
@@ -184,6 +185,7 @@ export function InboxPanel({
   boards: InboxBoardOption[];
   nowMs: number;
 }) {
+  const ownAi = useOwnAi(); // H2 ◂
   const [items, setItems] = useState(initialItems);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -265,7 +267,7 @@ export function InboxPanel({
               <div className="flex flex-wrap items-center gap-1.5">
                 {/* server ส่ง sourceLabel มาให้แล้ว (inbox.ts#SOURCE_LABEL) — "จดไว้เอง" กันไว้เผื่อค่าว่าง (MANUAL ปริยาย) */}
                 <Chip>{item.sourceLabel || "จดไว้เอง"}</Chip>
-                {item.note && <Chip>AI ตั้งชื่อ + สรุปให้แล้ว</Chip>}
+                {ownAi && item.note && <Chip>AI ตั้งชื่อ + สรุปให้แล้ว</Chip>}
               </div>
               <div className="flex gap-2">
                 <button

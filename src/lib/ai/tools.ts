@@ -9,6 +9,7 @@
 //   แล้วเปิด tenantDb({ tenantId, systemId }) ให้ guard inject ตัวกรองให้ (ดู pattern marketing/service.ts)
 // - action tool ต้องมี conversationId (proposal ผูกบทสนทนา) — ไม่มี → คืน error JSON
 
+import { card, cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { isPiiKey } from "./pii-keys"; // audit 1214 S2-A (R3 กลาง 14) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import type { SystemType } from "@prisma/client";
@@ -42,7 +43,8 @@ import { bookingWriteTools } from "./tools-write-booking"; // MCP batch B ▸ �
 import { chatWriteTools, meetingWriteTools } from "./tools-write-chat";
 import { miscWriteTools } from "./tools-write-misc";
 import { createProposal, isKnownKind as isKnownKindName, type ProposalKind } from "./proposals";
-import { CHAT_SEND_BODY_MAX } from "./secretary/chat-send"; // SEC S1.12 (pure — ใช้ตอนโหลดโมดูล) ◂
+import { chatSendBodyMax } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import { createPlan } from "./plans";
 import { dayKeyBangkok } from "./rules";
 import { rememberFact, forgetMemory, listMemories } from "./memory";
@@ -54,6 +56,7 @@ import { canSeeConversationId, memoryScopeOf, sightOf, type ConvSight } from "./
 import { contactDataRefusal, findContactData } from "./contact-data";
 import { CARD_BODY_MAX } from "./proposals-batch-b";
 import { summaryHead } from "./summary-head";
+import { bahtText2 } from "./payload-detail"; // H2-R1 ◂
 import { actorCanConfirmKind, kindAllowedByAccess, toolVerdict } from "./tool-access";
 import { contactWhere, crmApi } from "@/lib/modules/crm";
 import { visibleCustomerIds } from "@/lib/modules/member/service";
@@ -451,7 +454,7 @@ async function propose(
 }
 
 /** การ์ดยืนยันต้องแสดงเนื้อหาบทความทั้งหมดที่จะถูกเขียน (ไม่ตัด) — ยาวเกินที่กล่องรออนุมัติแสดง ⇒ ด่าน "อ่านเต็มก่อนอนุมัติ" ทำงานเอง */
-const kbArticleSummary = (head: string, body: string, category: string | null) => `${head}${category ? `\nหมวด: ${category}` : ""}\nเนื้อหา:\n${body}`;
+const kbArticleSummary = (head: string, body: string, category: string | null) => `${cardText(head)}${category ? `\nหมวด: ${cardText(category)}` : ""}\nเนื้อหา: ${cardBody(body)}`;
 
 // ── 6) inventory_receive — เสนอรับสินค้าเข้าคลัง ──
 const inventoryReceive: AiTool = {
@@ -487,7 +490,7 @@ const inventoryReceive: AiTool = {
     const payload: Record<string, unknown> = { sku, qty };
     if (hasCost) payload.costSatang = Math.round(costBaht * 100);
     const summary =
-      `รับสินค้ารหัส ${sku} เข้าคลัง ${qty} หน่วย` + (hasCost ? ` (ต้นทุน ${costBaht} บาท/หน่วย)` : "");
+      `รับสินค้ารหัส ${cardText(sku)} เข้าคลัง ${qty} หน่วย` + (hasCost ? ` (ต้นทุน ${costBaht} บาท/หน่วย)` : "");
     return propose(ctx, "inventory_receive", summary, payload);
   },
 };
@@ -517,7 +520,7 @@ const hrDecideLeave: AiTool = {
     // เติมชื่อพนักงานในสรุปถ้าหาเจอ (best-effort — ไม่เจอก็ใช้รหัสแทน)
     const who = await employeeNameForLeave(ctx.tenantId, leaveId);
     const verb = decision === "APPROVED" ? "อนุมัติ" : "ไม่อนุมัติ";
-    const summary = who ? `${verb}ใบลาของ ${who}` : `${verb}ใบลา (รหัส ${leaveId})`;
+    const summary = who ? card`${verb}ใบลาของ ${who}` : card`${verb}ใบลา (รหัส ${leaveId})`;
     return propose(ctx, "hr_decide_leave", summary, { leaveId, decision });
   },
 };
@@ -544,7 +547,7 @@ const marketingCreateCampaign: AiTool = {
     const name = String(a.name ?? "").trim();
     const channel = String(a.channel ?? "").trim() || "LINE";
     if (!name) return JSON.stringify({ error: "ต้องระบุชื่อแคมเปญ" });
-    const summary = `สร้างแคมเปญ "${name}" ผ่านช่องทาง ${channel} (ฉบับร่าง — ยังไม่ส่ง)`;
+    const summary = card`สร้างแคมเปญ "${name}" ผ่านช่องทาง ${channel} (ฉบับร่าง — ยังไม่ส่ง)`;
     return propose(ctx, "marketing_create_campaign", summary, { name, channel });
   },
 };
@@ -577,7 +580,7 @@ const memberCreate: AiTool = {
     if (phone) payload.phone = phone;
     if (email) payload.email = email;
     const contact = phone ? ` (เบอร์ ${phone})` : email ? ` (อีเมล ${email})` : "";
-    const summary = `สมัครสมาชิกให้ '${name}'${contact}`;
+    const summary = card`สมัครสมาชิกให้ '${name}'${contact}`;
     return propose(ctx, "member_create", summary, payload);
   },
 };
@@ -616,7 +619,7 @@ const rewardRedeem: AiTool = {
     if (memberCode) payload.memberCode = memberCode;
     if (customerPhone) payload.customerPhone = customerPhone;
     if (customerName) payload.customerName = customerName;
-    const summary = `แลกรางวัล "${rewardName}" ให้สมาชิก ${who}`;
+    const summary = card`แลกรางวัล "${rewardName}" ให้สมาชิก ${who}`;
     return propose(ctx, "reward_redeem", summary, payload);
   },
 };
@@ -651,7 +654,7 @@ const openSystem: AiTool = {
     const name = String(a.name ?? "").trim();
     const payload: Record<string, unknown> = { type };
     if (name) payload.name = name;
-    const summary = `เปิดระบบ${def.label}ให้ร้านคุณ${name ? ` (ชื่อ: ${name})` : ""}`;
+    const summary = card`เปิดระบบ${def.label}ให้ร้านคุณ${name ? ` (ชื่อ: ${name})` : ""}`;
     return propose(ctx, "open_system", summary, payload);
   },
 };
@@ -685,7 +688,7 @@ const inventoryCreateItem: AiTool = {
     if (Number.isFinite(reorderPoint) && reorderPoint >= 0) payload.reorderPoint = Math.floor(reorderPoint);
     const costBaht = Number(a.costBaht);
     if (Number.isFinite(costBaht) && costBaht >= 0) payload.costSatang = Math.round(costBaht * 100);
-    const summary = `เพิ่มสินค้าใหม่ "${name}" (รหัส ${sku}) เข้าคลัง`;
+    const summary = card`เพิ่มสินค้าใหม่ "${name}" (รหัส ${sku}) เข้าคลัง`;
     return propose(ctx, "inventory_create_item", summary, payload);
   },
 };
@@ -736,7 +739,7 @@ const inventoryAdjust: AiTool = {
         fromText = `จาก ${item.onHand} `;
       }
     }
-    const summary = `ปรับสต็อก "${label}" ${fromText}→ ${newQty}${note ? ` (${note})` : ""}`;
+    const summary = card`ปรับสต็อก "${label}" ${fromText}→ ${newQty}${note ? ` (${note})` : ""}`;
     return propose(ctx, "inventory_adjust", summary, payload);
   },
 };
@@ -768,7 +771,7 @@ const hrCreateEmployee: AiTool = {
     if (a.phone !== undefined && a.phone !== null && String(a.phone).trim()) return JSON.stringify({ error: "เพิ่มเบอร์โทรผ่านผู้ช่วยไม่ได้ — เสนอโดยไม่ใส่เบอร์ แล้วกรอกเบอร์ที่หน้าทะเบียนพนักงาน" });
     const payload: Record<string, unknown> = { name };
     if (position) payload.position = position;
-    const summary = `เพิ่มพนักงานใหม่ "${name}"${position ? ` (${position})` : ""}`;
+    const summary = card`เพิ่มพนักงานใหม่ "${name}"${position ? ` (${position})` : ""}`;
     return propose(ctx, "hr_create_employee", summary, payload);
   },
 };
@@ -819,7 +822,7 @@ const couponCreate: AiTool = {
       type === "PERCENT"
         ? `ลด ${Number.isFinite(percent) ? percent : "?"}%`
         : `ลด ${Number.isFinite(valueBaht) ? valueBaht : "?"} บาท`;
-    const summary = `สร้างคูปอง "${code}" (${discountText})`;
+    const summary = card`สร้างคูปอง "${code}" (${discountText})`;
     return propose(ctx, "coupon_create", summary, payload);
   },
 };
@@ -865,7 +868,7 @@ const recordExpense: AiTool = {
     if (vendor) payload.vendor = vendor;
     if (date) payload.date = date;
     const baht = (amountSatang / 100).toLocaleString("th-TH");
-    const summary = `บันทึกค่าใช้จ่าย${vendor ? ` "${vendor}"` : ""} ${baht} บาท (${note})`;
+    const summary = card`บันทึกค่าใช้จ่าย${vendor ? ` "${vendor}"` : ""} ${baht} บาท (${note})`;
     return propose(ctx, "record_expense", summary, payload);
   },
 };
@@ -921,13 +924,13 @@ const scheduleTask: AiTool = {
       // บอกค่าใช้จ่ายบนการ์ดยืนยันด้วย — งานประจำ 1 งานกินเครดิตพอ ๆ กับคุยเองทุกวัน
       // (วัดจริง: งานที่ต้องดึงข้อมูล ~$0.036/ครั้ง ≈ $1.1/เดือน) เจ้าของต้องเห็นก่อนกดตกลง
       const summary =
-        `ตั้งงานประจำทุกวันเวลา ${hh}:00 น. — ${instruction}\n` +
+        `ตั้งงานประจำทุกวันเวลา ${hh}:00 น. — ${cardText(instruction)}\n` +
         `⚡ ใช้เครดิตประมาณ $0.01–0.04 ต่อครั้ง (~$0.3–1.1 หรือ 10–40 บาทต่อเดือน) ปิดทีหลังได้ที่ ตั้งค่า → เครดิต AI`;
       return propose(ctx, "ai_schedule_task", summary, freqRaw ? { instruction, hourBkk, frequency: "DAILY" } : { instruction, hourBkk });
     }
     const { describeFrequency } = await import("./scheduled");
     const summary =
-      `ตั้งงานประจำ${describeFrequency(freqRaw, days)} เวลา ${hh}:00 น. — ${instruction}\n` +
+      `ตั้งงานประจำ${describeFrequency(freqRaw, days)} เวลา ${hh}:00 น. — ${cardText(instruction)}\n` +
       `⚡ ใช้งานจากโควตา 1 งานต่อครั้งที่ทำ ปิดทีหลังได้ที่หน้างานประจำ`;
     return propose(ctx, "ai_schedule_task", summary, { instruction, hourBkk, frequency: freqRaw, days });
   },
@@ -980,7 +983,7 @@ const automationCreateRule: AiTool = {
     if (hasMin) payload.minAmountSatang = Math.round(minBaht * 100);
     if (notifyTitle) payload.notifyTitle = notifyTitle;
     const summary =
-      `ตั้งกฎ: แจ้งเตือนเมื่อ${eventLabel(event)}` + (hasMin ? ` ยอด ≥ ${minBaht.toLocaleString("th-TH")} บาท` : "") + `\nชื่อกฎ: ${name}` + (notifyTitle ? `\nหัวข้อแจ้งเตือน: ${notifyTitle}` : "");
+      `ตั้งกฎ: แจ้งเตือนเมื่อ${eventLabel(event)}` + (hasMin ? ` ยอด ≥ ${minBaht.toLocaleString("th-TH")} บาท` : "") + `\nชื่อกฎ: ${cardText(name)}` + (notifyTitle ? `\nหัวข้อแจ้งเตือน: ${cardText(notifyTitle)}` : "");
     return propose(ctx, "automation_create_rule", summary, payload);
   },
 };
@@ -1063,6 +1066,8 @@ const proposePlan: AiTool = {
   },
 };
 
+/** H1-R1 ▸ คำแนะนำในข้อความ error: ask_clarify มีเฉพาะแชทของ AI ของเรา ◂ */
+const ASK_USER = () => (ownAiEnabled() ? "ถามผู้ใช้ด้วย ask_clarify" : "ถามผู้ใช้");
 // ── ask_clarify — ถามกลับพร้อมตัวเลือกให้กด เมื่อคำสั่งกำกวม (feedback เจ้าของ: ถามกลับเมื่อกำกวม) ──
 // def เท่านั้น — ไม่มีผลข้างเคียง · agent loop ใน service.ts ดักชื่อนี้ก่อนถึง execute แล้วจบเทิร์นด้วยคำถาม+ตัวเลือก
 const askClarify: AiTool = {
@@ -1171,12 +1176,17 @@ const posCreateSale: AiTool = {
       const seen = cust ? await visibleMembers(ctx.actor, ctx.tenantId, [cust]) : [];
       if (!cust || seen.length === 0) return JSON.stringify({ error: "ไม่พบสมาชิกคนนี้ในร้าน", suggestion: "ค้นด้วย customer_search แล้วใช้ id ที่ได้" });
       payload.memberId = cust.id;
-      memberLabel = ` · ผูกสมาชิก ${String(crmApi.maskPiiDeep(cust.name?.trim() || "สมาชิก"))}`;
+      memberLabel = ` · ผูกสมาชิก ${cardText(crmApi.maskPiiDeep(cust.name?.trim() || "สมาชิก"))}`;
     }
     const grand = lines.reduce((s, l) => s + l.unitPriceSatang * l.qty, 0);
     const baht = (grand / 100).toLocaleString("th-TH");
     const payLabel = payType === "TRANSFER" ? "โอน" : payType === "PROMPTPAY" ? "พร้อมเพย์" : "เงินสด";
-    const summary = `เปิดบิลขาย ${baht} บาท (${lines.length} รายการ · ${payLabel})${memberLabel}`;
+    // H2-R1 ข้อ 2 (M6) ▸ การ์ดแจกแจงทุกบรรทัด + สาขาที่บิลจะไปอยู่ (หาแบบเดียวกับตอนลงมือ: ชื่อที่ระบุ หรือสาขาเดียวของร้าน) ◂
+    const units = await prisma.businessUnit.findMany({ where: { tenantId: ctx.tenantId, status: "ACTIVE" }, orderBy: { createdAt: "asc" }, select: { name: true } });
+    const unit = unitName ? units.find((u) => u.name.includes(unitName)) : units.length === 1 ? units[0] : undefined;
+    const unitLine = `สาขา: ${cardText(unit?.name) || (unitName ? `ไม่พบสาขาชื่อ "${cardText(unitName)}"` : units.length === 0 ? "ร้านยังไม่มีสาขา" : "ยังไม่ได้ระบุ (ร้านมีหลายสาขา — ยืนยันไม่ได้จนกว่าจะเสนอใหม่พร้อมชื่อสาขา)")}`;
+    const lineText = lines.map((l) => `- ${cardText(l.name)} ${l.qty.toLocaleString("th-TH")} × ${bahtText2(l.unitPriceSatang)} = ${bahtText2(l.qty * l.unitPriceSatang)} บาท`);
+    const summary = [`เปิดบิลขาย ${baht} บาท (${lines.length} รายการ · ${payLabel})${memberLabel}`, unitLine, ...lineText].join("\n");
     return propose(ctx, "pos_create_sale", summary, payload);
   },
 };
@@ -1223,7 +1233,7 @@ const bookingCreateAppointment: AiTool = {
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
     const hhmm = `${String(Math.floor(startMin / 60)).padStart(2, "0")}:${String(startMin % 60).padStart(2, "0")}`;
-    const summary = `จองนัด "${serviceName}" ${dateStr} ${hhmm} น. ให้ ${customerName}`;
+    const summary = card`จองนัด "${serviceName}" ${dateStr} ${hhmm} น. ให้ ${customerName}`;
     return propose(ctx, "booking_create_appointment", summary, payload);
   },
 };
@@ -1263,7 +1273,7 @@ const hotelCreateReservation: AiTool = {
     if (guestPhone) payload.guestPhone = guestPhone;
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    const summary = `จองห้อง "${roomTypeName}" ให้ ${guestName} (${checkInDate} → ${checkOutDate})`;
+    const summary = card`จองห้อง "${roomTypeName}" ให้ ${guestName} (${checkInDate} → ${checkOutDate})`;
     return propose(ctx, "hotel_create_reservation", summary, payload);
   },
 };
@@ -1295,7 +1305,7 @@ const queueIssueTicket: AiTool = {
     if (customerName) payload.customerName = customerName;
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    const summary = `ออกบัตรคิว${typeName ? ` "${typeName}"` : ""}${customerName ? ` ให้ ${customerName}` : ""}`;
+    const summary = card`ออกบัตรคิว${typeName ? ` "${typeName}"` : ""}${customerName ? ` ให้ ${customerName}` : ""}`;
     return propose(ctx, "queue_issue_ticket", summary, payload);
   },
 };
@@ -1319,7 +1329,7 @@ const shopConfirmOrder: AiTool = {
   async execute(ctx, args) {
     const orderCode = String(asRecord(args).orderCode ?? "").trim();
     if (!orderCode) return JSON.stringify({ error: "ต้องระบุรหัสออเดอร์" });
-    return propose(ctx, "shop_confirm_order", `ยืนยันรับเงินออเดอร์ ${orderCode}`, { orderCode });
+    return propose(ctx, "shop_confirm_order", card`ยืนยันรับเงินออเดอร์ ${orderCode}`, { orderCode });
   },
 };
 
@@ -1342,7 +1352,7 @@ const shopRefundOrder: AiTool = {
   async execute(ctx, args) {
     const orderCode = String(asRecord(args).orderCode ?? "").trim();
     if (!orderCode) return JSON.stringify({ error: "ต้องระบุรหัสออเดอร์" });
-    return propose(ctx, "shop_refund_order", `คืนเงินออเดอร์ ${orderCode}`, { orderCode });
+    return propose(ctx, "shop_refund_order", card`คืนเงินออเดอร์ ${orderCode}`, { orderCode });
   },
 };
 
@@ -1507,19 +1517,25 @@ const sendCustomerMessage: AiTool = {
   action: true,
   def: {
     name: "send_customer_message",
-    description:
-      `Propose a message to a customer in the shop's customer chat (LINE / web chat). Nothing is sent until it is approved by a person with permission (ต้องผ่านการอนุมัติจากผู้มีสิทธิ์); the customer sees it signed "เลขา (ผู้ช่วย AI)" with a fixed signature line added by the system. Only for customers linked to a member/CRM record. conversationId = the customer chat conversation from the room context (ask the user if you do not have it). body = the exact message, at most ${CHAT_SEND_BODY_MAX} characters, no promises about money or discounts the owner did not ask for. kind = reply | followup (service follow-up, not marketing) | quote.`,
-    parameters: {
+    // H1-R1 ▸ อ่านสวิตช์สด (ปิด = ไม่มีลายเซ็น เพดานเต็ม) — ข้อความฝั่งเปิดเดิมทุกตัวอักษร ◂
+    get description() {
+      return ownAiEnabled()
+        ? `Propose a message to a customer in the shop's customer chat (LINE / web chat). Nothing is sent until it is approved by a person with permission (ต้องผ่านการอนุมัติจากผู้มีสิทธิ์); the customer sees it signed "เลขา (ผู้ช่วย AI)" with a fixed signature line added by the system. Only for customers linked to a member/CRM record. conversationId = the customer chat conversation from the room context (ask the user if you do not have it). body = the exact message, at most ${chatSendBodyMax()} characters, no promises about money or discounts the owner did not ask for. kind = reply | followup (service follow-up, not marketing) | quote.`
+        : `Propose a message to a customer in the shop's customer chat (LINE / web chat). Nothing is sent until it is approved by a person with permission (ต้องผ่านการอนุมัติจากผู้มีสิทธิ์). It is then sent as a normal reply from the shop by the person who approved it; nothing is added to your text. Only for customers linked to a member/CRM record. conversationId = the customer chat conversation id (from chat_list_conversations). body = the exact message, at most ${chatSendBodyMax()} characters, no promises about money or discounts the owner did not ask for. kind = reply | followup (service follow-up, not marketing) | quote.`;
+    },
+    get parameters() {
+      return {
       type: "object",
       properties: {
-        conversationId: { type: "string", description: "Customer chat conversation id (from the room context)" },
-        body: { type: "string", description: `Exact message text for the customer (max ${CHAT_SEND_BODY_MAX} characters)` },
+        conversationId: { type: "string", description: ownAiEnabled() ? "Customer chat conversation id (from the room context)" : "Customer chat conversation id (from chat_list_conversations)" },
+        body: { type: "string", description: `Exact message text for the customer (max ${chatSendBodyMax()} characters)` },
         kind: { type: "string", enum: [...CUSTOMER_MESSAGE_KINDS], description: "reply (default) · followup · quote" },
         documentId: { type: "string", description: "Accounting document this message is about (optional)" },
         dealId: { type: "string", description: "CRM deal this message is about (optional)" },
       },
       required: ["conversationId", "body"],
       additionalProperties: false,
+      };
     },
   },
   async execute(ctx, args) {
@@ -1527,10 +1543,10 @@ const sendCustomerMessage: AiTool = {
     const conversationId = String(a.conversationId ?? "").trim();
     const body = String(a.body ?? "").trim();
     if (!conversationId) {
-      return JSON.stringify({ error: "ยังไม่รู้ว่าจะส่งถึงลูกค้าห้องไหน", suggestion: "ถามผู้ใช้ด้วย ask_clarify ว่าลูกค้าคนไหน หรือเปิดงานจากห้องแชทลูกค้า" });
+      return JSON.stringify({ error: "ยังไม่รู้ว่าจะส่งถึงลูกค้าห้องไหน", suggestion: `${ASK_USER()} ว่าลูกค้าคนไหน หรือเปิดงานจากห้องแชทลูกค้า` });
     }
     if (!body) return JSON.stringify({ error: "ข้อความถึงลูกค้าว่างอยู่ — เขียนข้อความที่จะส่งก่อน" });
-    if (body.length > CHAT_SEND_BODY_MAX) return JSON.stringify({ error: `ข้อความถึงลูกค้ายาวเกิน ${CHAT_SEND_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร (สำรองที่ให้บรรทัดลงชื่อของเลขา) — ย่อให้สั้นลงแล้วเสนอใหม่` });
+    if (body.length > chatSendBodyMax()) return JSON.stringify({ error: `ข้อความถึงลูกค้ายาวเกิน ${chatSendBodyMax().toLocaleString("th-TH")} ตัวอักษร${ownAiEnabled() ? " (สำรองที่ให้บรรทัดลงชื่อของเลขา)" : ""} — ย่อให้สั้นลงแล้วเสนอใหม่` });
     const kindRaw = a.kind === undefined || a.kind === null || a.kind === "" ? "reply" : String(a.kind).trim().toLowerCase();
     if (!(CUSTOMER_MESSAGE_KINDS as readonly string[]).includes(kindRaw)) {
       return JSON.stringify({ error: `ไม่รู้จักชนิดข้อความ "${kindRaw}"`, suggestion: "ใช้ reply (ตอบ) followup (ติดตาม) หรือ quote (ส่งใบเสนอราคา)" });
@@ -1566,7 +1582,7 @@ const sendCustomerMessage: AiTool = {
       if (!q.ok) return JSON.stringify({ error: q.error, suggestion: "ส่งใบเสนอราคาที่สร้างในงานนี้ (ไม่ต้องใส่ documentId — ระบบหยิบใบล่าสุดของงานนี้ให้เอง)" });
       quoteLine = `\n${q.line}`;
     }
-    const summary = `ส่งข้อความถึง ${String(crmApi.maskPiiDeep(who))} (${channelSentenceLabel(conv.channel)}):\n${body}${quoteLine}`;
+    const summary = `ส่งข้อความถึง ${cardText(crmApi.maskPiiDeep(who))} (${channelSentenceLabel(conv.channel)}):\n${cardBody(body)}${quoteLine}`;
     const dealId = typeof a.dealId === "string" && a.dealId.trim() ? a.dealId.trim() : null;
     const refs = documentId || dealId ? { refs: { ...(documentId ? { documentId } : {}), ...(dealId ? { dealId } : {}) } } : {};
     return propose(ctx, "chat.send", summary, { systemId: conv.systemId, conversationId: conv.id, contactId: conv.contactId, body, kind: kindRaw, ...refs });
@@ -1591,7 +1607,7 @@ const refundBookingDeposit: AiTool = {
   },
   async execute(ctx, args) {
     const appointmentId = String(asRecord(args).appointmentId ?? "").trim();
-    if (!appointmentId) return JSON.stringify({ error: "ต้องระบุนัดหมายที่จะคืนมัดจำ", suggestion: "ถามผู้ใช้ด้วย ask_clarify ว่านัดของใคร วันไหน" });
+    if (!appointmentId) return JSON.stringify({ error: "ต้องระบุนัดหมายที่จะคืนมัดจำ", suggestion: `${ASK_USER()} ว่านัดของใคร วันไหน` });
     const appt = await prisma.appointment.findFirst({
       where: { tenantId: ctx.tenantId, id: appointmentId, ...unitWhere(ctx.actor) },
       select: { id: true, unitId: true, customerName: true, startAt: true },
@@ -1606,7 +1622,7 @@ const refundBookingDeposit: AiTool = {
     const baht = (info.refundDueSatang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const who = String(crmApi.maskPiiDeep(appt.customerName?.trim() || "ลูกค้า"));
     const day = appt.startAt.toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "numeric" });
-    const summary = `คืนมัดจำ ${baht} บาท ให้ ${who} (นัดวันที่ ${day})`;
+    const summary = card`คืนมัดจำ ${baht} บาท ให้ ${who} (นัดวันที่ ${day})`;
     return propose(ctx, "booking_refund_deposit", summary, { appointmentId: appt.id, unitId: appt.unitId });
   },
 };
@@ -1687,7 +1703,7 @@ const schoolEnroll: AiTool = {
     if (className) payload.className = className;
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    const summary = `สมัคร ${studentName} เข้าคอร์ส "${courseName}"${className ? ` (${className})` : ""}`;
+    const summary = card`สมัคร ${studentName} เข้าคอร์ส "${courseName}"${className ? ` (${className})` : ""}`;
     return propose(ctx, "school_enroll", summary, payload);
   },
 };
@@ -1720,7 +1736,7 @@ const schoolMarkPaid: AiTool = {
     if (studentName) payload.studentName = studentName;
     if (studentPhone) payload.studentPhone = studentPhone;
     const who = studentPhone ? `เบอร์ ${studentPhone}` : studentName;
-    return propose(ctx, "school_mark_paid", `รับชำระค่าเรียนของ ${who}`, payload);
+    return propose(ctx, "school_mark_paid", card`รับชำระค่าเรียนของ ${who}`, payload);
   },
 };
 
@@ -1754,7 +1770,7 @@ const clinicCreatePatient: AiTool = {
     if (allergies) payload.allergies = allergies;
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    return propose(ctx, "clinic_create_patient", `เพิ่มผู้ป่วย "${name}" (${phone})`, payload);
+    return propose(ctx, "clinic_create_patient", card`เพิ่มผู้ป่วย "${name}" (${phone})`, payload);
   },
 };
 
@@ -1793,7 +1809,7 @@ const rentalCreateBooking: AiTool = {
     const payload: Record<string, unknown> = { assetName, customerName, customerPhone, startDate, endDate };
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    const summary = `จองเช่า "${assetName}" ให้ ${customerName} (${startDate} → ${endDate})`;
+    const summary = card`จองเช่า "${assetName}" ให้ ${customerName} (${startDate} → ${endDate})`;
     return propose(ctx, "rental_create_booking", summary, payload);
   },
 };
@@ -1852,7 +1868,7 @@ const approvalDecide: AiTool = {
     if (note) payload.note = note;
     const verb = decision === "APPROVED" ? "อนุมัติ" : "ปฏิเสธ";
     const which = requestId ? `รหัส ${requestId}` : resolved || `"${requestSummary}"`; // HR LEAVE-3 ▸ W10 ◂
-    return propose(ctx, "approval_decide", `${verb}คำขอ ${which}${note ? `\nหมายเหตุ: ${note}` : ""}`, payload);
+    return propose(ctx, "approval_decide", `${verb}คำขอ ${cardText(which)}${note ? `\nหมายเหตุ: ${cardText(note)}` : ""}`, payload);
   },
 };
 
@@ -1886,7 +1902,7 @@ const inventoryConsume: AiTool = {
     const note = String(a.note ?? "").trim();
     const payload: Record<string, unknown> = { sku, qty };
     if (note) payload.note = note;
-    const summary = `ตัดสินค้ารหัส ${sku} ออกจากคลัง ${qty} หน่วย${note ? ` (${note})` : ""}`;
+    const summary = card`ตัดสินค้ารหัส ${sku} ออกจากคลัง ${qty} หน่วย${note ? ` (${note})` : ""}`;
     return propose(ctx, "inventory_consume", summary, payload);
   },
 };
@@ -2391,7 +2407,7 @@ const pointAdjust: AiTool = {
     if (reason) payload.reason = reason;
     const who = memberCode || customerPhone || customerName;
     const verb = delta > 0 ? `แจก ${delta} แต้มให้` : `หัก ${Math.abs(delta)} แต้มจาก`;
-    const summary = `${verb}สมาชิก ${who}${reason ? ` (${reason})` : ""}`;
+    const summary = card`${verb}สมาชิก ${who}${reason ? ` (${reason})` : ""}`;
     return propose(ctx, "point_adjust", summary, payload);
   },
 };
@@ -2436,7 +2452,7 @@ const ticketMarkPaid: AiTool = {
     if (a.payType !== undefined && a.payType !== null && a.payType !== "" && !payType) return JSON.stringify({ error: "ช่องทางรับเงินต้องเป็น CASH TRANSFER PROMPTPAY หรือ CARD" });
     if (payType) payload.payType = payType;
     const which = orderNo ? `ออเดอร์ ${orderNo}` : `${eventName || ""}${buyerName ? ` ของ ${buyerName}` : buyerPhone ? ` (เบอร์ ${buyerPhone})` : ""}`.trim();
-    return propose(ctx, "ticket_mark_paid", `รับชำระเงินตั๋ว ${which} · ${PAY_TH[payType ?? "CASH"]}`, payload);
+    return propose(ctx, "ticket_mark_paid", card`รับชำระเงินตั๋ว ${which} · ${PAY_TH[payType ?? "CASH"]}`, payload);
   },
 };
 
@@ -2470,7 +2486,7 @@ const restaurantCloseBill: AiTool = {
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
     const payLabel = payMethod === "TRANSFER" ? "โอน" : payMethod === "PROMPTPAY" ? "พร้อมเพย์" : "เงินสด";
-    return propose(ctx, "restaurant_close_bill", `ปิดบิลโต๊ะ "${tableName}" (${payLabel})`, payload);
+    return propose(ctx, "restaurant_close_bill", card`ปิดบิลโต๊ะ "${tableName}" (${payLabel})`, payload);
   },
 };
 
@@ -2538,7 +2554,7 @@ const forgetFactTool: AiTool = {
       const rows = await listMemories({ tenantId: ctx.tenantId, actor: ctx.actor }, MAX_MEMORY_TAKE, { includePending: true });
       const hits = rows.filter((r) => (id ? r.id === id : r.content.includes(contentContains))).slice(0, 20);
       if (hits.length === 0) return JSON.stringify({ error: id ? `ไม่พบความจำรหัส ${id} ที่คุณลบได้` : `ไม่พบความจำที่ตรงกับ "${contentContains}"` });
-      const summary = `ลบความจำ ${hits.length} เรื่อง: ${hits.map((h) => `"${h.content.slice(0, 60)}"`).join(", ")}`.slice(0, 500);
+      const summary = card`ลบความจำ ${hits.length} เรื่อง: ${hits.map((h) => `"${h.content.slice(0, 60)}"`).join(", ")}`.slice(0, 500);
       return propose(ctx, "memory.forget", summary, { ids: hits.map((h) => h.id) });
     }
     if (id) {
@@ -2607,7 +2623,7 @@ const supportOpenCase: AiTool = {
     if (!detail) return JSON.stringify({ error: "ต้องระบุรายละเอียดปัญหา" });
     // SEC S3a.1-S2 ▸ R-Z34 (RC1 M1): ห้องที่มีบริบทลูกค้า ⇒ เปิดเคสเป็นข้อเสนอ `support.open` (ข้อความลูกค้าอยู่ใน prompt — ไม่ให้ส่งออกนอกร้านเอง) ◂
     if ((await secRoomOf(ctx)).customer) {
-      return propose(ctx, "support.open", `แจ้งทีมงานเลขา: ${subject}`.slice(0, 300), { subject: subject.slice(0, 200), detail: detail.slice(0, 4000) });
+      return propose(ctx, "support.open", card`แจ้งทีมงานเลขา: ${subject}`.slice(0, 300), { subject: subject.slice(0, 200), detail: detail.slice(0, 4000) });
     }
     const { caseNo } = await openCaseFromAi(
       { tenantId: ctx.tenantId },

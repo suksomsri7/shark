@@ -12,6 +12,7 @@
 const SEC_HOST = "ep-calm-flower-aosbmxhm";
 const LABEL = "sec-real-path";
 const MOCK = process.env.SHARK_AI_MOCK === "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้วัด/เรียก AI ของเราเอง ◂
 {
   const hostOf = (u: string) => { try { return new URL(u).hostname.toLowerCase(); } catch { return ""; } };
   for (const n of ["DATABASE_URL", "DIRECT_URL"] as const) {

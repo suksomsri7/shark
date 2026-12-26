@@ -590,7 +590,11 @@ try {
   const inboxOwner = await inboxForUser(owner.id, { tenantId: A.tid });
   const inboxStaff = await inboxForUser(staffMeet.id, { tenantId: A.tid });
   as(owner, A.tid);
+  const keepSw = process.env.LEKHA_OWN_AI; // H1 ▸ ข้อนี้ตรวจประตูแชท AI ของเราเอง — เปิดสวิตช์เฉพาะคำขอนี้ (ทั้งชุดรันเมื่อปิด) ◂
+  process.env.LEKHA_OWN_AI = "1";
   const sentW = await aiActions.sendAiMessageAction({ conversationId: propW!.conversationId, text: "พิมพ์ต่อในห้องของแอป" });
+  if (keepSw === undefined) delete process.env.LEKHA_OWN_AI;
+  else process.env.LEKHA_OWN_AI = keepSw;
   chk("P6b", "เว็บ: ส่งข้อความเข้าห้องของแอปที่เชื่อม = ปฏิเสธ (ดูได้อย่างเดียว) · แชทของแผงไม่เปิดห้องของแอปเป็นห้องคุย", sentW.ok === false && /ดูได้อย่างเดียว/.test(sentW.message ?? "") && panel.conversationId !== propW!.conversationId, "ปฏิเสธ", JSON.stringify({ sentW, conv: panel.conversationId }));
   const kb0 = await prisma.kbArticle.count({ where: { tenantId: A.tid } });
   const conf = await aiActions.confirmProposalAction(pidW);
@@ -931,7 +935,7 @@ try {
   const fenceExt = (x: Record<string, unknown>) => ({ _fence: { external: x }, systemId: A.sys.ACCOUNT });
   const pU = await prisma.aiProposal.create({ data: { tenantId: A.tid, conversationId: `u~${staffMeet.id}~qc${RUN}`, kind: "account.op", summary: `ส่วนตัวของพนักงาน ${RUN}`, payload: fenceExt({ grantId: "g", clientName: "Claude", channel: "mcp" }) as never, expiresAt: new Date(Date.now() + 3600_000) } }).catch((e: unknown) => ({ id: "", err: String(e) }));
   const pK = await prisma.aiProposal.create({ data: { tenantId: A.tid, conversationId: `k~qckey${RUN}~x`, kind: "account.op", summary: `จากคีย์ ${RUN}`, payload: fenceExt({ keyId: "k", keyName: "คีย์", channel: "mcp" }) as never, expiresAt: new Date(Date.now() + 3600_000) } }).catch((e: unknown) => ({ id: "", err: String(e) }));
-  const pend = await mcpPending.pendingExternalProposals(A.tid, A.sys.ACCOUNT, 30);
+  const pend = (await mcpPending.pendingExternalProposals({ userId: "owner", membership: { role: "OWNER", unitAccess: ["*"], permissions: {} } }, A.tid, A.sys.ACCOUNT, 30)).items; // ผู้ดูบังคับส่ง: รายการเต็มเฉพาะเจ้าของร้าน
   chk("A7.1", "หน้าการเชื่อมต่อของบัญชี (pendingExternalProposals): เห็นข้อเสนอจากห้องคีย์ (k~) · ไม่เห็นข้อเสนอจากห้องส่วนตัวของสมาชิก (OAuth · u~) แม้ป้าย channel mcp", !!pU.id && !!pK.id && pend.some((x: Any) => x.id === pK.id) && !pend.some((x: Any) => x.id === pU.id), "เฉพาะคีย์", JSON.stringify({ pU, pK, pend: pend.map((x: Any) => x.summary) }));
   const accTool = ownerList.find((n: string) => n === "account_create_tag");
   const accW = accTool ? await callTool(tokLive, accTool, { name: `แท็ก QC ${RUN}`.slice(0, 40), color: "blue", docTypes: [] }) : null;

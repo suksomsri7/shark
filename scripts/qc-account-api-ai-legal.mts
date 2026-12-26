@@ -5,6 +5,7 @@
 //   L6 ค่าที่ร้านตั้งเองติดป้ายของร้าน · L7 เรื่องที่ไม่มี = "ระบบยังไม่มีข้อมูลอ้างอิงเรื่องนี้" · L8 กติกาใน persona + คำอธิบายเครื่องมือ
 //   L9 คำถามกับดัก [U] (ชุดคงที่ — ผลของเครื่องมือ ไม่ใช่คำตอบของโมเดล)
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string }; pinQcAccountClock: () => Promise<Date> };
 accEnv.loadQcEnv();
 await accEnv.pinQcAccountClock();

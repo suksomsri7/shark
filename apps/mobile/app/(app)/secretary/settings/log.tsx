@@ -14,6 +14,7 @@ import { sysName } from "@/src/components/secretary/RoomCard";
 import { dayBkk } from "@/src/components/secretary/bkk";
 import { DEFAULT_SECRETARY_NAME, logCanUndo, secGet, secPostId, serverNote, useActiveRole, useSecretaryMe, type LogRow } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useT } from "@/src/i18n";
 import { F, useTheme } from "@/src/theme/index";
 import { radii, spacing, type as T } from "@/src/theme/tokens";
@@ -24,6 +25,7 @@ const keyOf = (f: Filter) => (f.kind === "module" ? `m-${f.module}` : f.kind);
 export default function SecretaryLogScreen() {
   const { c } = useTheme();
   const t = useT();
+  const ownAi = useOwnAi();
   const sec = useSecretaryMe();
   const role = useActiveRole();
   const name = sec?.name ?? DEFAULT_SECRETARY_NAME;
@@ -135,7 +137,7 @@ export default function SecretaryLogScreen() {
   return (
     <AiryScreen testID="sec-log">
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
-        <SettingsTop testID="sec-log-top" title={t("sec.title.settingsLog")} subtitle={t("sec.log.sub", { name, tenant: tenantName, n: todayCount })} />
+        <SettingsTop testID="sec-log-top" title={ownAi ? t("sec.title.settingsLog") : t("ownai.set.log")} subtitle={ownAi ? t("sec.log.sub", { name, tenant: tenantName, n: todayCount }) : t("ownai.log.sub", { tenant: tenantName, n: todayCount })} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsScroll} contentContainerStyle={styles.chips}>
           <View testID="sec-log-filter" style={styles.chipsIn}>
             {chips.map((x) => (

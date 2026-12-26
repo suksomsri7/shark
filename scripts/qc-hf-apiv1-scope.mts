@@ -283,7 +283,8 @@ try {
     //   before: skills ⊇ sales/knowledge/memory · core length 8 · /skills/sales ⊇ sales_summary + financial_summary
     //   after : skills ⊇ sales/knowledge, memory absent · core == FIXED literal below (never derived from src) ·
     //           /skills/sales ⊇ sales_summary + sales_by_day, financial_summary absent · + HF-12.2b (G1 refusal ≠ key_not_general)
-    const CORE_FOR_GENERAL_KEY = ["list_systems", "ask_clarify", "propose_plan", "open_system", "kb_search", "list_memories"];
+    // ORACLE-EDIT (H1-R1 23 ธ.ค. · ใบงานซ่อน AI ของเราเอง ข้อ 2): สวิตช์ LEKHA_OWN_AI ปิด (ค่าเริ่มต้น) ⇒ ask_clarify + list_memories (มีความหมายเฉพาะกับ AI ของเรา) ไม่อยู่ในสารบัญ · เปิด = 6 ตัวเดิม
+    const CORE_FOR_GENERAL_KEY = process.env.LEKHA_OWN_AI === "1" ? ["list_systems", "ask_clarify", "open_system", "kb_search", "list_memories"] : ["list_systems", "open_system", "kb_search"]; // ORACLE-EDIT (H2-R1 ข้อ 1 · 24 ธ.ค.): propose_plan ปิดสำหรับ AI ภายนอกทั้งสองค่าของสวิตช์
     const core = ((L.body.core as { tools?: string[] })?.tools ?? []).slice().sort();
     const coreOk = JSON.stringify(core) === JSON.stringify(CORE_FOR_GENERAL_KEY.slice().sort());
     // ORACLE-EDIT CD-P52-O3-4 (consequence of CD-P52-O2-2): คีย์กลางไม่มีเครื่องมือใดในสกิล sales แล้ว (POS ต้องใช้คีย์ POS · record_expense/financial_summary อยู่หลัง G1)

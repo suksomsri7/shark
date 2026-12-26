@@ -9,6 +9,7 @@ import type { ApiActor } from "@/lib/api/actor";
 import { defineOp, type ApiOp } from "@/lib/api/op";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { withRisk } from "@/lib/api/risk";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // Q5 (รวม B2) ▸ คำตามสวิตช์ ◂
 import { ASSISTANT_RISK } from "./risk-tiers";
 
 /** สมาชิกที่ใช้ผู้ช่วยได้ (คีย์เดียวกับแผงผู้ช่วย) */
@@ -18,7 +19,7 @@ const enabled = z.object({ enabled: z.boolean().describe("true turns immediate a
 
 function personInApp(actor: ApiActor): string {
   if (actor.kind === "user" && actor.via === "app" && actor.userId && !actor.keyId) return actor.userId;
-  throw nothingWritten(new ApiError(403, "human_confirmation_required", "ต้องกดเองในแอป — คีย์ API และผู้ช่วยตั้งค่านี้ไม่ได้", "Only a person using the app can do this."));
+  throw nothingWritten(new ApiError(403, "human_confirmation_required", `ต้องกดเองในแอป — คีย์ API และ${ownAiEnabled() ? "ผู้ช่วย" : " AI ภายนอก"}ตั้งค่านี้ไม่ได้`, "Only a person using the app can do this."));
 }
 
 const immediateGet = defineOp({

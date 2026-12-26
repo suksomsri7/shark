@@ -8,6 +8,7 @@
 // 🔴 สิทธิ์: ตัวอ่านรายงาน (pos.report.view ต่อสาขา) + อ่านคลังได้ (`canReadInventory`) · ไม่ผ่าน = คำปฏิเสธ ไม่ใช่ "ไม่มีอะไรต้องสั่ง"
 // 🔴 ร่าง PO = DRAFT เท่านั้นผ่าน facade คลัง (`createPo` · inventory/index.ts) — การสั่งจริง/สายอนุมัติอยู่ที่หน้าคลัง
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R2 ▸ ข้อความตามสวิตช์ ◂
 import { canGrantUnitAccess, canReadInventory, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
 import { createPo } from "@/lib/modules/inventory";
@@ -176,6 +177,6 @@ export async function draftPurchaseOrder(ctx: { tenantId: string; proposalId: st
   const sys = await prisma.appSystem.findFirst({ where: { id: inv, tenantId: ctx.tenantId, type: "INVENTORY" }, select: { id: true } });
   if (!sys) throw new Error("ไม่พบระบบคลังสินค้าของข้อเสนอนี้");
   if (!evaluate(memOf(actor), { module: "inventory", action: "inventory.po.create" })) throw new Error("คุณยังไม่มีสิทธิ์สร้างใบสั่งซื้อ ให้ผู้มีสิทธิ์เป็นผู้กดยืนยัน");
-  const po = await createPo({ tenantId: ctx.tenantId, systemId: inv }, { supplierId, note: `ร่างจากผู้ช่วย AI ของหน้าขาย (ข้อเสนอ ${ctx.proposalId.slice(-8)})`, lines });
+  const po = await createPo({ tenantId: ctx.tenantId, systemId: inv }, { supplierId, note: `ร่างจาก${ownAiEnabled() ? "ผู้ช่วย AI ของหน้าขาย" : " AI"} (ข้อเสนอ ${ctx.proposalId.slice(-8)})`, lines });
   return `สร้างใบสั่งซื้อ ${po.code} (ฉบับร่าง) ${lines.length} รายการแล้ว — ตรวจแล้วกดสั่งซื้อในระบบคลังสินค้า`;
 }

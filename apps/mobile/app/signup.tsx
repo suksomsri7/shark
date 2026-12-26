@@ -10,6 +10,7 @@ import { authErrorCode, authErrorKey, smsRequest } from "@/src/lib/auth-api";
 import { formatThaiMobileInput, localThaiMobile, normalizeThaiMobile } from "@/src/lib/phone";
 import { hasHeldCode } from "@/src/lib/post-signup";
 import { useT } from "@/src/i18n";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { F } from "@/src/theme/index";
 import { spacing } from "@/src/theme/tokens";
 
@@ -17,6 +18,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default function SignupScreen() {
+  const ownAi = useOwnAi(); // ก่อนล็อกอินยังไม่รู้ค่า = ปิด (H3-R1)
   const t = useT();
   const router = useRouter();
   const q = useLocalSearchParams<{ name?: string; phone?: string; email?: string; reuse?: string }>();
@@ -91,7 +93,7 @@ export default function SignupScreen() {
             label={t("auth.signup.name")}
             value={name}
             onChangeText={edit(setName)}
-            placeholder={t("auth.signup.namePlaceholder")}
+            placeholder={t(ownAi ? "auth.signup.namePlaceholder" : "ownai.signup.namePlaceholder")}
             autoComplete="name"
             textContentType="name"
             maxLength={60}

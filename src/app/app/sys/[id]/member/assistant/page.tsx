@@ -1,4 +1,5 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
 import { aiEnabled } from "@/lib/ai/service";
@@ -25,6 +26,7 @@ export default async function MemberAssistantPage({
   searchParams: Promise<{ conversation?: string }>;
 }) {
   const { id } = await params;
+  if (!ownAiEnabled()) redirect(`/app/sys/${id}`); // H2 ▸ ปิด AI ของเราเอง = กลับหน้าหลักของระบบสมาชิก ◂
   const sp = await searchParams;
   const auth = await requireTenant();
   const tenantId = auth.active.tenantId;

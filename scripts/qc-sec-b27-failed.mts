@@ -26,6 +26,7 @@ const SEC_HOST = "ep-calm-flower-aosbmxhm";
   if (process.env.SEC_QC_HOST !== SEC_HOST || process.env.APP_ENV === "production") { console.error(`🔴 ${LABEL}: SEC_QC_HOST/APP_ENV ไม่ถูก — หยุด`); process.exit(4); }
 }
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 delete process.env.OPS_ALERT_EMAIL; // ไม่ส่งอีเมลจริงระหว่างข้อสอบ (logOps ยังเขียน OpsEvent)
 type Sev = "CRITICAL" | "MAJOR" | "MINOR"; type Res = "PASS" | "FAIL" | "SKIP";
 const cks: { id: string; res: Res; sev: Sev; why: string }[] = [];

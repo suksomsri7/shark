@@ -158,8 +158,20 @@ try {
       const mine = await kops.runKanbanTool(T, "kanban_card_from_chat", { conversationId: conv.id, title: `เสนอราคา ${rand}`, description: "ลูกค้าถามคอร์ส", dueAt: due, checklist: ["ทำใบเสนอราคา"] }, { systemId: KB });
       chk("F3.2", "AI ภายนอกส่งหัวข้อ/รายละเอียด/กำหนด/เช็คลิสต์เอง: ข้อเสนอใช้ค่านั้นตรง ๆ ไม่เรียกโมเดล", mine.mode === "propose" && mine.summary.includes(`เสนอราคา ${rand}`) && mine.payload.title === `เสนอราคา ${rand}` && mine.payload.description === "ลูกค้าถามคอร์ส" && new Date(mine.payload.dueAt).getTime() === new Date(due).getTime() && mine.payload.checklist?.length === 1 && calls === 0, [calls, mine]);
       calls = 0;
-      await (await import("@/lib/modules/chat/task-from-chat" as string) as Any).draftTaskFromChat({ tenantId: T, systemId: CH, actorUserId: OWNER.userId }, conv.id);
+      // รวมสาขาซ่อน AI ▸ AI ของเราปิดเป็นค่าเริ่มต้น (`LEKHA_OWN_AI`) — ตัวเทียบนี้พิสูจน์ว่าตัวดักจับการเรียกได้จริง จึงเปิดสวิตช์เฉพาะคำขอนี้ · ปิดอยู่ = ปุ่มไม่เรียกโมเดล (F3.4)
+      const draft = async () => (await import("@/lib/modules/chat/task-from-chat" as string) as Any).draftTaskFromChat({ tenantId: T, systemId: CH, actorUserId: OWNER.userId }, conv.id);
+      const keep = process.env.LEKHA_OWN_AI;
+      let offCalls = -1;
+      try {
+        delete process.env.LEKHA_OWN_AI;
+        await draft();
+        offCalls = calls;
+        calls = 0;
+        process.env.LEKHA_OWN_AI = "1";
+        await draft();
+      } finally { if (keep === undefined) delete process.env.LEKHA_OWN_AI; else process.env.LEKHA_OWN_AI = keep; }
       chk("F3.3", "ตัวเทียบ: ปุ่มในหน้าแชทของเรายังให้โมเดลช่วยร่างเหมือนเดิม (ตัวดักจับการเรียกได้จริง)", calls === 1, calls);
+      chk("F3.4", "สวิตช์ AI ของเราปิด (ค่าเริ่มต้น): ปุ่มเดียวกันไม่เรียกโมเดล", offCalls === 0, offCalls);
     } finally { MockProvider.prototype.chat = real; }
   });
 

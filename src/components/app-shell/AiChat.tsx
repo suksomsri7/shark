@@ -1,5 +1,6 @@
 "use client";
 
+import { PlanSteps } from "@/components/ai/PlanSteps"; // H2-R1 ข้อ 1 ▸ ชื่องาน + ค่าจริงต่อขั้น ◂
 import { useEffect, useRef, useState, useTransition } from "react";
 import { emitProposalDone } from "@/lib/ui/ai-events"; // ACC T7.9 ◂
 import {
@@ -643,14 +644,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
               {destructive ? "ผู้ช่วยขอยืนยันแผน (มีรายการลบ/ยกเลิกถาวร)" : "ผู้ช่วยเสนอแผนงาน — ยืนยันครั้งเดียว ทำต่อเนื่อง"}
             </div>
             <p className="mt-1 text-sm font-medium">{pl.title}</p>
-            <ol className="mt-2 flex flex-col gap-1">
-              {pl.steps.map((st, i) => (
-                <li key={i} className="flex gap-2 text-sm">
-                  <span className="text-[color:var(--color-muted)]">{i + 1}.</span>
-                  <span className="min-w-0 whitespace-pre-wrap break-words">{st.summary}</span>
-                </li>
-              ))}
-            </ol>
+            <PlanSteps steps={pl.steps} dangerLabel="ย้อนกลับไม่ได้" aiSays={(text) => `ผู้ช่วยเขียนไว้ว่า: ${text}`} />
             {cardNotes[pl.id] && (
               <p role="alert" data-testid="ai-card-note" className="mt-2 break-words text-sm text-[color:var(--color-danger)]">{cardNotes[pl.id]}</p>
             )}

@@ -5,6 +5,9 @@
 // 🔴 ห้าม import `./account-ops` หรือ `./proposals` (วงโหลด) — อ่านทะเบียน op ตรงจาก registry
 // 🔴 ไม่ใช่ด่านกฎหมาย: วงเงิน = การควบคุมภายในของร้าน · คำเตือนกฎหมายยังเป็นแบบ "เตือน + คนกดรับทราบ" ตาม T0.4
 
+import { postingAmountOf } from "./account-amounts"; // H2-R2 (S1–S2) ◂
+export { POSTING_AMOUNT, postingAmountOf, type PostingAmount } from "./account-amounts";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { tenantDb } from "@/lib/core/db";
 import { evaluate, permissionValue, type MembershipCtx } from "@/lib/core/rbac";
 import type { ApiOp } from "@/lib/modules/account/api/op";
@@ -109,7 +112,132 @@ export const POSTING_OPS: ReadonlySet<string> = new Set([
   "bad-debt.write-off", "bad-debt.allowance", "bad-debt.recover", "pos.shift-variances.post",
   "fx.revaluation", "goods-receipts.issue", // ACC T6.5 T6.11 (เลน 2) ▸ JV ปรับค่าสิ้นงวด · ใบรับสินค้าลง Dr สินค้า / Cr 2150 ◂
   "reconcile.accept-proposal", "marketplace.post", // ACC T6.3 T6.9 (เลน 2) ▸ รับชำระ/ค่าธรรมเนียม/โอนจากแถว statement · ลงบัญชีไฟล์แพลตฟอร์ม ◂
+  // H2-R3 (ส1) ▸ เปิดตัวลงมือของงานเขียนทุกตัวแล้วพบว่าลงสมุด/กลับรายการ/ออกใบที่ลงบัญชี/เปลี่ยนมูลค่าสต็อก ◂
+  "stock-documents.create", "finance-accounts.create", "assets.dispose", "documents.approval.decide",
+  "documents.void", "documents.replace-tax-invoice", "documents.input-vat-not-claimable", "payments.void", "payments.void-group",
+  "cheques.bounce", "cheques.void", "journal.reverse", "deferrals.cancel", "goods-receipts.void", "marketplace.void", "bad-debt.recovery-void",
+  "reconcile.auto-match", "reconcile.smart-match", "postings.retry", "products.update",
+  "recurring.run", "recurring.create", "recurring.update", "recurring.set-active",
 ]);
+
+/**
+ * H2-R3 (ส1) ▸ งานเขียนของบัญชีที่ **ไม่ลงเงิน** (ไม่มีใบสำคัญ ไม่ขยับช่องทางเงิน ไม่เปลี่ยนมูลค่าสต็อก) พร้อมเหตุผล — ตรวจจากตัวลงมือจริงทุกตัว
+ *   งานเขียนที่เปิดเป็นเครื่องมือต้องอยู่ใน `POSTING_OPS` หรือที่นี่ อย่างใดอย่างหนึ่ง (ข้อสอบ HIDEWEB-13.1) · ไม่แน่ใจ = `POSTING_OPS` ◂
+ */
+export const NON_POSTING_OPS: Readonly<Record<string, string>> = {
+  "contacts.create": "ข้อมูลผู้ติดต่อเท่านั้น ไม่มีรายการบัญชี",
+  "contacts.update": "ข้อมูลผู้ติดต่อเท่านั้น ไม่มีรายการบัญชี",
+  "contacts.archive": "ข้อมูลผู้ติดต่อเท่านั้น ไม่มีรายการบัญชี",
+  "contacts.restore": "ข้อมูลผู้ติดต่อเท่านั้น ไม่มีรายการบัญชี",
+  "contacts.dismiss-merge": "ข้อมูลผู้ติดต่อเท่านั้น ไม่มีรายการบัญชี",
+  "contacts.link": "ข้อมูลผู้ติดต่อเท่านั้น ไม่มีรายการบัญชี",
+  "contacts.reminder-opt-out": "ข้อมูลผู้ติดต่อเท่านั้น ไม่มีรายการบัญชี",
+  "contacts.payee-bank": "ข้อมูลผู้ติดต่อเท่านั้น ไม่มีรายการบัญชี",
+  "contacts.merge": "ย้ายการอ้างอิงผู้ติดต่อ ยอดในสมุดไม่เปลี่ยน",
+  "documents.create": "สร้าง/แก้/ทิ้งร่าง — ลงบัญชีตอนออกเอกสาร (ใบวางบิล/ใบรวมจ่ายออกเลขทันทีแต่ไม่มีใบสำคัญ)",
+  "documents.update": "สร้าง/แก้/ทิ้งร่าง — ลงบัญชีตอนออกเอกสาร (ใบวางบิล/ใบรวมจ่ายออกเลขทันทีแต่ไม่มีใบสำคัญ)",
+  "documents.delete": "สร้าง/แก้/ทิ้งร่าง — ลงบัญชีตอนออกเอกสาร (ใบวางบิล/ใบรวมจ่ายออกเลขทันทีแต่ไม่มีใบสำคัญ)",
+  "goods-receipts.create": "สร้าง/แก้/ทิ้งร่าง — ลงบัญชีตอนออกเอกสาร (ใบวางบิล/ใบรวมจ่ายออกเลขทันทีแต่ไม่มีใบสำคัญ)",
+  "goods-receipts.to-purchase": "สร้าง/แก้/ทิ้งร่าง — ลงบัญชีตอนออกเอกสาร (ใบวางบิล/ใบรวมจ่ายออกเลขทันทีแต่ไม่มีใบสำคัญ)",
+  "documents.currency": "สร้าง/แก้/ทิ้งร่าง — ลงบัญชีตอนออกเอกสาร (ใบวางบิล/ใบรวมจ่ายออกเลขทันทีแต่ไม่มีใบสำคัญ)",
+  "documents.respond": "เปลี่ยนสถานะใบเสนอราคา/ใบสั่งซื้อ ซึ่งไม่มีใบสำคัญ",
+  "documents.reject": "เปลี่ยนสถานะใบเสนอราคา/ใบสั่งซื้อ ซึ่งไม่มีใบสำคัญ",
+  "documents.approval.submit": "เปลี่ยนสถานะใบเสนอราคา/ใบสั่งซื้อ ซึ่งไม่มีใบสำคัญ",
+  "documents.set-tags": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "documents.add-attachment": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "documents.delete-attachment": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "documents.branch": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "documents.dimensions": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "documents.print-template": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "documents.discount-funder": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "documents.stamp-duty-ref": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "files.update": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "stock.waste-evidence": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "products.deposit-kind": "ป้าย ไฟล์แนบ หรือข้อมูลประกอบของเอกสาร ไม่แตะยอด",
+  "documents.public-link": "ส่งเอกสาร/ลิงก์/อีเมล หรือพักการทวง ไม่มีรายการบัญชี",
+  "documents.remind": "ส่งเอกสาร/ลิงก์/อีเมล หรือพักการทวง ไม่มีรายการบัญชี",
+  "documents.send": "ส่งเอกสาร/ลิงก์/อีเมล หรือพักการทวง ไม่มีรายการบัญชี",
+  "documents.collection-hold": "ส่งเอกสาร/ลิงก์/อีเมล หรือพักการทวง ไม่มีรายการบัญชี",
+  "documents.collection-hold.clear": "ส่งเอกสาร/ลิงก์/อีเมล หรือพักการทวง ไม่มีรายการบัญชี",
+  "reports.email": "ส่งเอกสาร/ลิงก์/อีเมล หรือพักการทวง ไม่มีรายการบัญชี",
+  "etax.send": "ส่งเอกสาร/ลิงก์/อีเมล หรือพักการทวง ไม่มีรายการบัญชี",
+  "etax.stamped": "ส่งเอกสาร/ลิงก์/อีเมล หรือพักการทวง ไม่มีรายการบัญชี",
+  "payment-requests.create": "คำขอรับเงิน — เงินลงบัญชีตอนยืนยันรับ",
+  "payment-requests.cancel": "คำขอรับเงิน — เงินลงบัญชีตอนยืนยันรับ",
+  "recurring.delete": "ลบกฎ เอกสารที่ออกแล้วคงเดิม",
+  "finance-accounts.update": "ข้อมูลช่องทางเงิน ยอดยกมาแก้ที่นี่ไม่ได้",
+  "finance-accounts.archive": "ข้อมูลช่องทางเงิน ยอดยกมาแก้ที่นี่ไม่ได้",
+  "wht.mark-filed": "เครื่องหมาย/ภาพนิ่งของแบบภาษี ไม่มีใบสำคัญ",
+  "wht.unmark-filed": "เครื่องหมาย/ภาพนิ่งของแบบภาษี ไม่มีใบสำคัญ",
+  "wht.additional-filing": "เครื่องหมาย/ภาพนิ่งของแบบภาษี ไม่มีใบสำคัญ",
+  "wht.mark-received": "เครื่องหมาย/ภาพนิ่งของแบบภาษี ไม่มีใบสำคัญ",
+  "wht.unmark-received": "เครื่องหมาย/ภาพนิ่งของแบบภาษี ไม่มีใบสำคัญ",
+  "periods.vat-filed": "เครื่องหมาย/ภาพนิ่งของแบบภาษี ไม่มีใบสำคัญ",
+  "periods.vat-additional": "เครื่องหมาย/ภาพนิ่งของแบบภาษี ไม่มีใบสำคัญ",
+  "periods.vat-credit-carry": "เครื่องหมาย/ภาพนิ่งของแบบภาษี ไม่มีใบสำคัญ",
+  "periods.vat-unfiled": "เครื่องหมาย/ภาพนิ่งของแบบภาษี ไม่มีใบสำคัญ",
+  "wht.replace-cert": "ออก 50 ทวิ ใบใหม่แทนใบเดิม ยอดและใบสำคัญเดิม",
+  "journal.approve": "ใบสำคัญลงไปแล้ว — เปลี่ยนแค่ผู้อนุมัติ/ธงตรวจ",
+  "journal.flag": "ใบสำคัญลงไปแล้ว — เปลี่ยนแค่ผู้อนุมัติ/ธงตรวจ",
+  "chart.create": "ผังบัญชี/การผูกบัญชี มีผลกับรายการใหม่ ไม่ย้ายยอดเดิม",
+  "chart.update": "ผังบัญชี/การผูกบัญชี มีผลกับรายการใหม่ ไม่ย้ายยอดเดิม",
+  "chart.set-active": "ผังบัญชี/การผูกบัญชี มีผลกับรายการใหม่ ไม่ย้ายยอดเดิม",
+  "chart.set-tax-add-back": "ผังบัญชี/การผูกบัญชี มีผลกับรายการใหม่ ไม่ย้ายยอดเดิม",
+  "mappings.set": "ผังบัญชี/การผูกบัญชี มีผลกับรายการใหม่ ไม่ย้ายยอดเดิม",
+  "doc-type-accounts.set": "ผังบัญชี/การผูกบัญชี มีผลกับรายการใหม่ ไม่ย้ายยอดเดิม",
+  "reports.dbd-mapping.update": "ผังบัญชี/การผูกบัญชี มีผลกับรายการใหม่ ไม่ย้ายยอดเดิม",
+  "periods.close": "สถานะงวด/การรับทราบ/การลงนาม ไม่มีใบสำคัญ",
+  "periods.reopen": "สถานะงวด/การรับทราบ/การลงนาม ไม่มีใบสำคัญ",
+  "periods.signoff": "สถานะงวด/การรับทราบ/การลงนาม ไม่มีใบสำคัญ",
+  "periods.signoff-revoke": "สถานะงวด/การรับทราบ/การลงนาม ไม่มีใบสำคัญ",
+  "postings.acknowledge": "สถานะงวด/การรับทราบ/การลงนาม ไม่มีใบสำคัญ",
+  "audit.dismiss": "สถานะงวด/การรับทราบ/การลงนาม ไม่มีใบสำคัญ",
+  "audit.reopen": "สถานะงวด/การรับทราบ/การลงนาม ไม่มีใบสำคัญ",
+  "review.add": "สถานะงวด/การรับทราบ/การลงนาม ไม่มีใบสำคัญ",
+  "review.resolve": "สถานะงวด/การรับทราบ/การลงนาม ไม่มีใบสำคัญ",
+  "settings.statement-meeting": "สถานะงวด/การรับทราบ/การลงนาม ไม่มีใบสำคัญ",
+  "assets.set-tax-class": "ประเภททางภาษีของสินทรัพย์ ค่าเสื่อมลงตอนรันงวด",
+  "products.create": "ข้อมูลสินค้า/สูตรชุด — สินค้าใหม่คงเหลือ 0",
+  "products.archive": "ข้อมูลสินค้า/สูตรชุด — สินค้าใหม่คงเหลือ 0",
+  "products.set-bundle": "ข้อมูลสินค้า/สูตรชุด — สินค้าใหม่คงเหลือ 0",
+  "reconcile.import-statement": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "reconcile.match": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "reconcile.unmatch": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "reconcile.skip": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "reconcile.confirm": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "reconcile.reopen": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "reconcile.statement-mapping.update": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "reconcile.aliases.add": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "reconcile.aliases.remove": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "marketplace.import": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "marketplace.fee-invoice": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "marketplace.mapping.update": "นำเข้า/จับคู่กับรายการที่มีอยู่แล้ว ไม่สร้างรายการบัญชี",
+  "payment-files.prepare": "ไฟล์รายการโอนไม่บันทึกการจ่าย — ลงบัญชีตอนบันทึกจ่ายชำระ",
+  "payment-files.mark-sent": "ไฟล์รายการโอนไม่บันทึกการจ่าย — ลงบัญชีตอนบันทึกจ่ายชำระ",
+  "payment-files.void": "ไฟล์รายการโอนไม่บันทึกการจ่าย — ลงบัญชีตอนบันทึกจ่ายชำระ",
+  "inbox.read": "อ่านรูปบิลเป็นข้อความ ยังไม่สร้างรายการ",
+  "settings.assistant-limits.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "settings.compliance.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "settings.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "settings.documents.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "settings.documents.next-no": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "settings.tags.create": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "settings.policy.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "settings.tax.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "settings.vat-rounding.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "links.connect": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "links.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "links.disconnect": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "branches.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "dimensions.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "fx.settings.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "print.templates.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "print.images.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "approval.settings.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "goods-receipts.settings.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "reminders.settings.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+  "etax.settings.update": "ค่าตั้ง มีผลกับรายการหลังจากนี้ ไม่ลงบัญชีเอง",
+};
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -132,15 +260,38 @@ export function estimateLinesTotal(input: unknown): number | null {
 }
 
 /**
- * ยอดเงินที่ข้อเสนอจะลง (สตางค์) — 0 = ไม่มียอดที่อ่านได้
- * ลำดับ: บรรทัดเอกสาร → ผลรวม debitSatang ของ JV → ผลรวม amountSatang ของ rows/items → amountSatang → ยอดของเอกสารที่อ้าง
+ * H2-R3 ▸ วิธีคิด VAT ที่ตัวลงมือใช้จริงของการสร้าง/แก้ร่างเอกสาร — สมุดไม่จด VAT ⇒ ไม่มี VAT เสมอ ไม่ว่าส่งอะไรมา (ยกเว้นใบกำกับภาษี) ·
+ *   (`createDocument` `updateDocument` `createExpenseDoc` `updateExpenseDoc` · โหมด NONE ⇒ `computeTotals` ไม่ใช้อัตราต่อบรรทัดเลย) · null = op อื่น ◂
+ */
+export async function docVatModeOf(opId: string, input: unknown, params: Record<string, string>, tenantId: string, systemId: string): Promise<string | null> {
+  const d = rec(input);
+  const db = tenantDb({ tenantId, systemId });
+  if (opId === "recurring.create" || opId === "recurring.update") {
+    // เอกสารประจำ (H2-R3b): `computeDocTotals` → `vatModeOf(priceMode, vatRegistered)` — ไม่จด VAT หรือ NO_VAT = ไม่คิด VAT
+    if (!d.template) return null;
+    const st = await db.accountSettings.findFirst({ where: { systemId }, select: { vatRegistered: true } });
+    return st?.vatRegistered === false || rec(d.template).priceMode === "NO_VAT" ? "NONE" : null;
+  }
+  if (opId !== "documents.create" && opId !== "documents.update") return null;
+  const [st, cur] = await Promise.all([
+    db.accountSettings.findFirst({ where: { systemId }, select: { vatRegistered: true } }),
+    opId === "documents.update" && params.id ? db.accountDocument.findFirst({ where: { id: params.id }, select: { docType: true, vatMode: true } }) : null,
+  ]);
+  const type = cur?.docType ?? d.type;
+  if (st?.vatRegistered === false && type !== "TAX_INVOICE") return "NONE";
+  return typeof d.vatMode === "string" ? d.vatMode : (cur?.vatMode ?? "EXCLUDE");
+}
+
+/**
+ * ยอดที่แสดงบนการ์ด (สตางค์) — 0 = ไม่มียอดที่อ่านได้
+ *   op ลงเงิน = ตารางยอดของ account-amounts (ตัวเดียวกับรั้ว · อ่านไม่ได้ = 0 และการ์ดบอกว่าอ่านไม่ได้) ·
+ *   op อื่น (ร่างเอกสาร ฯลฯ ไม่ลงเงิน) = บรรทัดเอกสาร → rows/items → amountSatang → ยอดของเอกสารที่อ้าง
  */
 export async function fenceAmountOf(opId: string, input: unknown, params: Record<string, string>, tenantId: string, systemId: string): Promise<number> {
+  if (POSTING_OPS.has(opId)) return (await postingAmountOf(opId, input, params, tenantId, systemId))?.satang ?? 0;
   const d = rec(input);
-  const lines = Array.isArray(d.lines) ? d.lines.map(rec) : [];
-  const jv = lines.reduce((s, l) => s + num(l.debitSatang), 0);
-  if (jv > 0) return jv;
-  const est = estimateLinesTotal(d);
+  const vatMode = Array.isArray(d.lines) ? await docVatModeOf(opId, d, params, tenantId, systemId) : null;
+  const est = estimateLinesTotal(vatMode ? { ...d, vatMode } : d);
   if (est && est > 0) return est;
   let rows = 0;
   for (const k of ["rows", "items", "children", "allocations"]) {
@@ -149,7 +300,7 @@ export async function fenceAmountOf(opId: string, input: unknown, params: Record
   if (rows > 0) return rows;
   if (num(d.amountSatang) > 0) return num(d.amountSatang);
   const docId = params.id ?? (typeof d.documentId === "string" ? d.documentId : null);
-  if (docId && (opId.startsWith("documents.") || opId.startsWith("bad-debt.") || opId === "wht.issue-cert")) {
+  if (docId && opId.startsWith("documents.")) {
     const doc = await tenantDb({ tenantId, systemId }).accountDocument.findFirst({ where: { id: docId }, select: { grandTotal: true } });
     return doc?.grandTotal ?? 0;
   }
@@ -194,8 +345,19 @@ export const bahtTh = (satang: number): string =>
   `฿${(satang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function overLimitMessage(who: "asker" | "confirmer", amount: number, lim: AssistantLimit): string {
+  if (!ownAiEnabled()) {
+    const h = who === "asker" ? "AI ภายนอกเสนอรายการนี้แทนคุณไม่ได้" : "คุณยืนยันรายการที่ AI ภายนอกเสนอนี้ไม่ได้";
+    return `${h} — ยอด ${bahtTh(amount)} เกินวงเงินของ AI ภายนอกที่ร้านตั้งไว้สำหรับบทบาท "${lim.roleName}" (${bahtTh(lim.limitSatang ?? 0)} ต่อรายการ) · ให้ผู้ที่มีวงเงินสูงกว่าเป็นผู้สั่ง/ยืนยัน หรือทำรายการเองบนหน้าจอ`;
+  }
   const head = who === "asker" ? "เลขาเสนอรายการนี้แทนคุณไม่ได้" : "คุณยืนยันรายการนี้แทนเลขาไม่ได้";
   return `${head} — ยอด ${bahtTh(amount)} เกินวงเงินที่ร้านตั้งให้เลขาสำหรับบทบาท "${lim.roleName}" (${bahtTh(lim.limitSatang ?? 0)} ต่อรายการ) · ให้ผู้ที่มีวงเงินสูงกว่าเป็นผู้สั่ง/ยืนยัน หรือทำรายการเองบนหน้าจอ`;
+}
+
+/** H2-R2 (S2) ▸ งานลงเงินที่ระบบอ่านยอดไม่ได้ + คนนั้นมีวงเงิน = ไม่ผ่าน (ปิดไว้ก่อน) ◂ */
+export function unreadableAmountMessage(who: "asker" | "confirmer", lim: AssistantLimit): string {
+  const own = ownAiEnabled();
+  const head = who === "asker" ? `${own ? "เลขา" : "AI ภายนอก"}เสนอรายการนี้แทนคุณไม่ได้` : own ? "คุณยืนยันรายการนี้แทนเลขาไม่ได้" : "คุณยืนยันรายการที่ AI ภายนอกเสนอนี้ไม่ได้";
+  return `${head} — ระบบอ่านยอดเงินของรายการนี้ไม่ได้ จึงตรวจไม่ได้ว่าเกินวงเงินของบทบาท "${lim.roleName}" (${bahtTh(lim.limitSatang ?? 0)} ต่อรายการ) หรือไม่ · ตรวจว่ารายการที่อ้างยังอยู่ หรือให้ผู้ที่ไม่จำกัดวงเงินเป็นผู้สั่ง/ยืนยัน หรือทำเองบนหน้าจอ`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -290,6 +452,8 @@ export type ProposalFence = {
   irreversible: { category: IrreversibleCategory; titleTh: string; whatTh: string; cannotUndoTh: string } | null;
   filedMonths: string[];
   amountSatang: number;
+  /** H2-R2 (S2) ▸ งานลงเงินที่อ่านยอดไม่ได้ (การ์ดบอกตรง ๆ · คนมีวงเงินยืนยันไม่ได้) ◂ */
+  amountUnknown?: true;
   limit: { roleName: string; limitSatang: number | null } | null;
   warnings: FenceWarning[];
   /** โมเดลส่ง `acknowledge` มาเอง — ถูกตัดทิ้ง (บันทึกไว้ตรวจย้อน) */

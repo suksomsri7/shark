@@ -19,6 +19,7 @@ import { LekaaLoader } from "@/src/components/brand/LekaaLoader";
 import { authErrorCode, authErrorKey, keepCodeOnError, smsRequest } from "@/src/lib/auth-api";
 import { formatThaiMobileInput, localThaiMobile, normalizeThaiMobile } from "@/src/lib/phone";
 import { useT } from "@/src/i18n";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { F, glassStyle, useTheme } from "@/src/theme/index";
 import { radii, spacing, type } from "@/src/theme/tokens";
 
@@ -40,6 +41,7 @@ const SOCIALS = [
 ] as const;
 
 export default function LoginScreen() {
+  const ownAi = useOwnAi(); // ก่อนล็อกอินยังไม่รู้ค่า = ปิด (H3-R1)
   const t = useT();
   const { c } = useTheme();
   const router = useRouter();
@@ -271,7 +273,7 @@ export default function LoginScreen() {
           <View style={s.hero}>
             <LekaaLoader size={96} testID="login-logo" />
             <Text style={[s.brand, { color: c.text }]}>Lekaa</Text>
-            <Text style={[s.tagline, { color: c.textMuted }]}>{t("auth.login.tagline")}</Text>
+            <Text style={[s.tagline, { color: c.textMuted }]}>{t(ownAi ? "auth.login.tagline" : "ownai.login.tagline")}</Text>
           </View>
 
           <Glass style={s.card} pad={{ v: 6, h: 16 }}>

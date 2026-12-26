@@ -15,6 +15,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import type { MemberApiActionResult, MemberKeyResult } from "@/lib/modules/member/api-actions";
 import type {
   MemberWebhookActionResult,
@@ -126,6 +127,7 @@ export function MemberApiSettings({
   deleteWebhook,
   testWebhook,
 }: Props) {
+  const ownAi = useOwnAi(); // H2 ◂
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [rawKey, setRawKey] = useState<string | null>(null);
@@ -367,10 +369,15 @@ export function MemberApiSettings({
           </p>
           <p className={`mt-1 break-words ${help}`}>
             manifest: <code className="break-all font-mono">GET /api/v1/ai/skills/members</code> (แนบคีย์ API ของระบบสมาชิก) · เรียกใช้:{" "}
-            <code className="break-all font-mono">POST /api/v1/ai/tools/&lt;ชื่อเครื่องมือ&gt;</code> · ผู้ช่วยในแอป:{" "}
-            <Link href={`/app/sys/${systemId}/member/assistant`} className="text-[color:var(--color-accent)] underline">
-              หน้าผู้ช่วย AI ของระบบสมาชิก
-            </Link>
+            <code className="break-all font-mono">POST /api/v1/ai/tools/&lt;ชื่อเครื่องมือ&gt;</code>
+            {ownAi && (
+              <>
+                {" "}· ผู้ช่วยในแอป:{" "}
+                <Link href={`/app/sys/${systemId}/member/assistant`} className="text-[color:var(--color-accent)] underline">
+                  หน้าผู้ช่วย AI ของระบบสมาชิก
+                </Link>
+              </>
+            )}
           </p>
         </div>
         <div className="overflow-x-auto">

@@ -28,6 +28,7 @@ import { crmCan } from "@/lib/modules/crm/access";
 import { CrmPortalBlock } from "@/components/crm/portal/CrmPortalBlock";
 // CRM C3.4 ▸ ผู้ช่วย AI ในหน้า (client · ปุ่มเรียก server action `_actions/ai.ts` → crm.aiBridges.runAssist) ◂
 import { CrmAiPanel } from "@/components/crm/ai/CrmAiPanel";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { decidePortalRequestAction, inviteToPortalAction, revokePortalAccessAction } from "@/lib/modules/crm/portal-actions";
 
 // บริษัท 360 (CRM v2 · ใบ C1.3 · พิมพ์เขียว §3.4 · ภาพ 04) — `/app/sys/{id}/crm/companies/{companyId}`
@@ -282,7 +283,7 @@ export default async function Company360Page({
             />
           )}
           {/* CRM C3.4 ▸ ผู้ช่วย AI: สรุปบริษัท · โอกาสต่อยอดจากประวัติการซื้อ (แทนป้าย "เร็ว ๆ นี้" ของ C1.3) ◂ */}
-          <CrmAiPanel systemId={id} entity="company" entityId={c.id} />
+          {ownAiEnabled() && <CrmAiPanel systemId={id} entity="company" entityId={c.id} />}
           <div className="card flex flex-col gap-2 p-4">
             <span className="font-semibold">Portal ลูกค้า</span>
             <p className="text-xs text-[color:var(--color-muted)]">ให้ผู้ติดต่อของบริษัทเข้าดูใบเสนอราคา/ใบแจ้งหนี้เองได้ — เปิดใช้ได้เมื่อระบบ portal พร้อม</p>

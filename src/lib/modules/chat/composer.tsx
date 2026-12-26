@@ -14,6 +14,7 @@
 //      (ของเดิมเป็น checkbox ⇒ พลาดง่าย · โน้ตหลุดถึงลูกค้าคือความเสียหายที่กู้ไม่ได้)
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { buildAcceptAttr, type UploadTypeRegistry } from "@/lib/storage/upload-accept";
 import { Icon } from "./icons";
 import { searchQuickRepliesAction, applyQuickReplyAction } from "./quick-reply-actions";
@@ -63,6 +64,7 @@ export type ChatComposerProps = {
 };
 
 export function ChatComposer(props: ChatComposerProps) {
+  const ownAi = useOwnAi(); // H2 ◂
   const {
     systemId,
     conversationId,
@@ -271,6 +273,7 @@ export function ChatComposer(props: ChatComposerProps) {
               <Tool icon="camera" label="ถ่ายรูป" onClick={() => runTool(() => cameraRef.current?.click())} />
               <Tool icon="clip" label="ไฟล์" onClick={() => runTool(() => fileRef.current?.click())} />
               <Tool icon="pin" label="แผนที่ร้าน" onClick={insertShopMap} />
+              {ownAi && (<>
               <Tool
                 icon="sparkle"
                 label="AI ช่วยร่าง"
@@ -287,6 +290,7 @@ export function ChatComposer(props: ChatComposerProps) {
                 title={canTranslate ? undefined : "เปิดใช้การแปลได้ที่หน้า “เชื่อมช่องทาง”"}
                 onClick={() => runTool(onTranslate)}
               />
+              </>)}
               <Tool icon="quick" label="คำตอบสำเร็จรูป" onClick={openQuickReplyMenu} />
               <Tool
                 icon="lock"
@@ -402,6 +406,7 @@ export function ChatComposer(props: ChatComposerProps) {
       {/* ── ชิปทางลัดของเดสก์ท็อป (แบบร่าง `.dcol2 .comp .chips`) — มือถือใช้แผ่น ＋ แทน ── */}
       <div className="mb-2 hidden flex-wrap gap-1.5 lg:flex">
         {/* แบบร่างมี 4 ชิปเสมอ — ยังไม่เปิดใช้ = ปุ่มปิด + บอกที่เปิด (กติกาเดียวกับแผ่น ＋) ไม่ซ่อนจนไม่รู้ว่ามีฟีเจอร์ */}
+        {ownAi && (
         <button
           type="button"
           onClick={onSuggest}
@@ -412,6 +417,7 @@ export function ChatComposer(props: ChatComposerProps) {
           <Icon name="sparkle" size="sm" />
           AI ร่างคำตอบ
         </button>
+        )}
         <button
           type="button"
           onClick={openQuickReplyMenu}
@@ -420,6 +426,7 @@ export function ChatComposer(props: ChatComposerProps) {
           <Icon name="quick" size="sm" />
           คำตอบสำเร็จรูป
         </button>
+        {ownAi && (
         <button
           type="button"
           onClick={onTranslate}
@@ -430,6 +437,7 @@ export function ChatComposer(props: ChatComposerProps) {
             <Icon name="globe" size="sm" />
             แปลก่อนส่ง
           </button>
+        )}
         <button
           type="button"
           onClick={() => onToggleInternal(!isInternal)}

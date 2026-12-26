@@ -13,6 +13,7 @@
 import { assertCan } from "@/lib/core/rbac";
 import { requireTenant } from "@/lib/core/context";
 import { safeReason } from "@/lib/core/errors";
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H1-R1 ◂
 import { sendMessage } from "@/lib/ai/service";
 import { isSecretaryRoomConversation } from "@/lib/ai/secretary/rooms"; // SEC S3a.1-S2 R-Z34 ◂
 import { NON_MEMBER_ROOM_NOTE } from "@/lib/ai/key-room-pending"; // MCP มือถือ รอบ 2
@@ -59,6 +60,7 @@ export async function sendMemberAssistantAction(
 ): Promise<AssistantActionResult<AssistantStateDto>> {
   try {
     const { tenantId, userId, viewer, aiActor } = await gate(systemId);
+    if (!ownAiEnabled()) return { ok: false, reason: OWN_AI_OFF_TH }; // H1-R1 ◂
     const body = String(text ?? "").trim();
     if (!body) return { ok: false, reason: "พิมพ์คำถามก่อนกดส่ง" };
     if (body.length > TEXT_MAX) return { ok: false, reason: `คำถามยาวได้ไม่เกิน ${TEXT_MAX.toLocaleString("th-TH")} ตัวอักษร` };

@@ -7,7 +7,7 @@
 //   ห้องของการเชื่อมเป็นห้องส่วนตัวของคนที่เชื่อม (u~<userId>~…) ⇒ หาเฉพาะการเชื่อมของ userId นั้น
 import { prisma } from "@/lib/core/db";
 import { grantRoomsOf } from "@/lib/oauth/grants";
-import { isKeyRoomConversation, isNonMemberConversation, originRevokedNote, type ProposalOrigin } from "./key-room-pending";
+import { isKeyRoomConversation, isNonMemberConversation, originRevokedNotes, type ProposalOrigin } from "./key-room-pending";
 
 export type ExternalOrigin = { kind: "external_key" | "external_app"; label: string; name: string; /** ที่มาถูกเพิกถอน/หมดอายุแล้ว ⇒ อนุมัติไม่ได้ (ตีกลับได้) */ inactive?: true };
 
@@ -61,19 +61,10 @@ export async function isExternalRoom(tenantId: string, userId: string, conversat
 /**
  * MOBILE-CARDS (22 ธ.ค.) ▸ ห้องไหนในรายการนี้ที่ "ที่มาตายแล้ว" (คีย์ถูกลบ/เพิกถอน/หมดอายุ/ปิด MCP · การเชื่อม OAuth ถูกตัด/เกินอายุ) —
  *   ใช้แสดงบนแอปว่าอนุมัติไม่ได้ก่อนคนกด · กติกาตัวจริงอยู่ที่ `originRevokedNote` (executeProposal/executePlan) ที่เดียว ·
- *   อ่านล้ม = ไม่ทำเครื่องหมาย (ประตูจริงยังปฏิเสธเอง) · ต้นทุน: 1 query หาห้องของการเชื่อม + ต่อห้องภายนอก 1–2 query
+ *   อ่านล้ม = ไม่ทำเครื่องหมาย (ประตูจริงยังปฏิเสธเอง) · ต้นทุน: ≤ 3 query รวมทุกห้อง (H1-R1)
  */
 export async function deadOriginRooms(tenantId: string, conversationIds: readonly string[]): Promise<Set<string>> {
-  const ids = [...new Set(conversationIds)];
-  const member = ids.filter((c) => c.startsWith("u~"));
-  const grants = member.length
-    ? await prisma.mcpOAuthGrant.findMany({ where: { tenantId, conversationId: { in: member } }, select: { conversationId: true } }).catch(() => [])
-    : [];
-  const out = new Set<string>();
-  for (const c of new Set([...ids.filter(isKeyRoomConversation), ...grants.map((g) => g.conversationId).filter((x): x is string => !!x)])) {
-    if (await originRevokedNote(tenantId, c).catch(() => null)) out.add(c);
-  }
-  return out;
+  return new Set((await originRevokedNotes(tenantId, conversationIds).catch(() => new Map<string, string>())).keys());
 }
 
 /** `roomOriginOf` + `inactive` เมื่อที่มาตายแล้ว (การ์ดของแอป: หน้าอ่านเต็ม · รายการข้อเสนอของห้อง) */

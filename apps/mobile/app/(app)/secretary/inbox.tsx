@@ -38,6 +38,9 @@ import {
   type InboxRow,
 } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
+import { secretaryHome, useOwnAi } from "@/src/lib/own-ai";
+import { useWideScreen } from "@/src/components/ui/page";
+import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useT } from "@/src/i18n";
 import { F, useTheme } from "@/src/theme/index";
 import { cardGap, size, spacing, type as T } from "@/src/theme/tokens";
@@ -78,7 +81,10 @@ export default function SecretaryInboxScreen() {
   const t = useT();
   const router = useRouter();
   const { activeTenantId, tenants, switchTenant } = useAuth();
-  const name = useSecretaryMe()?.name ?? DEFAULT_SECRETARY_NAME;
+  const ownAi = useOwnAi();
+  const wide = useWideScreen();
+  const secName = useSecretaryMe()?.name ?? DEFAULT_SECRETARY_NAME;
+  const name = ownAi ? secName : t("ownai.ext");
   const badge = useZoneBadgeCounts().secretary;
 
   const [rows, setRows] = useState<InboxRow[] | null>(null);
@@ -167,6 +173,11 @@ export default function SecretaryInboxScreen() {
   // แตะรายการ: กิจการต่างจาก active ⇒ switchTenant ก่อน (รายการของร้านที่เป็นสมาชิกเท่านั้น) แล้วเปิดห้องงาน
   const open = async (r: InboxRow) => {
     setOpenErr(null);
+    // ใบ H3: AI ของเราปิด ⇒ ไม่มีห้องเลขา/แชท AI — "ดู" = ใบเต็ม (อ่านทั้งใบก่อนอนุมัติ) ในนามกิจการของรายการ
+    if (!ownAi) {
+      flow.openFull(inboxToApproval(r), r.tenantName);
+      return;
+    }
     // Lekaa FAB ▸ งานของคนอื่น (ผู้อนุมัติไม่ได้อ่านห้อง) — อนุมัติ/ตีกลับจากกล่องนี้ได้ แต่ไม่เปิดห้อง
     if (!r.canOpenRoom) {
       setOpenErr(t("sec.inbox.notYours"));
@@ -189,7 +200,7 @@ export default function SecretaryInboxScreen() {
 
   const back = () => {
     if (router.canGoBack()) router.back();
-    else router.navigate("/secretary");
+    else router.navigate(secretaryHome(ownAi));
   };
 
   const all = rows ?? [];
@@ -214,16 +225,19 @@ export default function SecretaryInboxScreen() {
     return out;
   }, [shown]);
 
+  const topBar = <SecTopBar zone="secretary" center="none" />; // ใบ H3: เมนูใหม่ (ปักหน้า 4 ช่อง) — AI ของเราเปิด = จอเดิม ไม่มีแถบ
   return (
-    <AiryScreen testID="sec-inbox">
+    <AiryScreen testID="sec-inbox" topBar={!ownAi && wide ? topBar : undefined}>
       <ScrollView
         testID="sec-inbox-list"
         contentContainerStyle={[styles.page, { paddingBottom: LEKAA_FAB_CLEARANCE + insets.bottom }]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.bar}>
-          <IconBtn testID="sec-inbox-back" icon="chevron-left" label={t("sec.inbox.back")} onPress={back} />
-        </View>
+        {ownAi ? (
+          <View style={styles.bar}>
+            <IconBtn testID="sec-inbox-back" icon="chevron-left" label={t("sec.inbox.back")} onPress={back} />
+          </View>
+        ) : wide ? null : topBar}
         <Text style={[styles.h, { color: c.text }]}>{t("sec.inbox.title")}</Text>
         {/* S2.14: ตัวเลขโผล่เมื่อรู้ผลแล้วเท่านั้น (ไม่โชว์ "0 รายการ" ตอนโหลด/ล้มก่อนได้รายการ) */}
         {rows && !denied && !(offline && all.length === 0) ? (
@@ -244,7 +258,7 @@ export default function SecretaryInboxScreen() {
           <Glass testID="sec-inbox-empty" style={styles.empty}>
             <Icon name="check-circle" size={28} color={c.status.run} />
             <Text style={[styles.emptyT, { color: c.text }]}>{t("sec.inbox.empty")}</Text>
-            <Text style={[styles.emptyS, { color: c.textMuted }]}>{t("sec.inbox.emptySub", { name })}</Text>
+            <Text style={[styles.emptyS, { color: c.textMuted }]}>{ownAi ? t("sec.inbox.emptySub", { name }) : t("ownai.inbox.emptySub")}</Text>
           </Glass>
         ) : null}
         {all.length > 0 && shown.length === 0 ? <Text style={[styles.none, { color: c.textMuted }]}>{t("sec.inbox.emptyTab")}</Text> : null}

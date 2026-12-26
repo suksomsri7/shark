@@ -2,6 +2,7 @@
 //   ห่อ `translateMessage` เดิม (สวิตช์ร้าน → ข้อความ → แคช translatedBody → เครดิต → โมเดล · หัก CHAT_TRANSLATE) · ปลายทางปริยาย = staffLang
 //   ด่าน: Bearer + x-tenant-id + อ่านแชท (`chat.conversation.read`) · ห้อง/ข้อความที่มองไม่เห็น ⇒ 403 · เพดาน 30/นาที/ร้าน+ผู้ใช้ (429)
 //   ผลทุกแบบอื่น = 200 fail-soft: `{ok:true, text, cached, lang}` | `{ok:false, reason}` (ไทย — ปิดฟีเจอร์ · ไม่มีสิทธิ์แปล · เครดิตหมด · ว่าง)
+import { ownAiOffSoft } from "@/lib/mobile/guard"; // H1 ◂
 import { z } from "zod";
 import type { AccessQuery } from "@/lib/core/rbac";
 import { tenantDb } from "@/lib/core/db";
@@ -16,6 +17,8 @@ const NOT_VISIBLE = "บัญชีนี้มองไม่เห็นห�
 async function POST_(req: Request, ctx: Ctx) {
   const a = await gate(req, [READ]);
   if (!a.ok) return a.res;
+  const off = ownAiOffSoft(); // H1 ◂
+  if (off) return off;
   const { c } = a;
   const { id, mid } = await ctx.params;
   const b = await readBody(req, Body);

@@ -17,6 +17,7 @@
 // 10. 🔴 H3: ตารางใหม่ **ไม่มี FK** ⇒ conversationId / sourceMessageId ต้องถูกตรวจว่ามีจริง
 //     และเป็นของ tenant/system นั้นก่อนเขียนเสมอ
 
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H1 ◂
 import type { ChatChannelType, Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
 import { resolveProvider, SMART_MODEL, type AiProvider } from "@/lib/ai/provider";
@@ -343,6 +344,7 @@ export async function suggestReply(args: {
   /** SEC S3a.6 ▸ ฉีดผู้ให้บริการ (ข้อสอบ) — ไม่ส่ง = `resolveProvider("smart")` เดิม ◂ */
   provider?: AiProvider;
 }): Promise<SuggestResult> {
+  if (!ownAiEnabled()) return { ok: false, reason: OWN_AI_OFF_TH }; // H1 ◂
   const { tenantId, systemId, userId } = args;
   const d = db(tenantId, systemId);
 

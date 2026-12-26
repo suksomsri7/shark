@@ -8,6 +8,7 @@ import { Text } from "@/src/components/ui/text";
 import { Glass, Icon } from "@/src/components/airy";
 import { sysColor, sysLabelKey, sysShortKey } from "@/src/components/secretary/sys";
 import { useT, type I18nKey } from "@/src/i18n";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { shadow, useTheme } from "@/src/theme/index";
 import { radii, type as T } from "@/src/theme/tokens";
 
@@ -134,7 +135,8 @@ export function LevelButtons<K extends string>({
 export function SysHead({ module, hint }: { module: string; hint?: string }) {
   const { c } = useTheme();
   const t = useT();
-  const lk = sysLabelKey(module);
+  const ownAi = useOwnAi();
+  const lk = module === "ai" && !ownAi ? "ownai.ext" : sysLabelKey(module); // H3-R1: ปิด AI ของเรา ⇒ แถวนี้ = สิทธิ์ของ AI ภายนอก (คีย์สิทธิ์เดิม)
   return (
     <View style={styles.head}>
       <View style={[styles.k, { backgroundColor: c.sys[sysColor(module)] }]}>
@@ -173,6 +175,7 @@ export function LevelGrid({
 }) {
   const { c } = useTheme();
   const t = useT();
+  const ownAi = useOwnAi();
   return (
     <View testID={testID} style={styles.grid}>
       {modules.map((m) => {
@@ -201,6 +204,11 @@ export function LevelGrid({
                 onChange={(l) => onChange?.(m, l)}
               />
             )}
+            {m === "ai" && !ownAi ? (
+              <Text testID={`${testID}-ai-note`} style={[styles.note, { color: c.textMuted }]}>
+                {t("ownai.perm.aiNote")}
+              </Text>
+            ) : null}
           </Glass>
         );
       })}
@@ -222,4 +230,5 @@ const styles = StyleSheet.create({
   dim: { opacity: 0.55 },
   lock: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 38, borderRadius: radii.segIn - 2 },
   lockT: { fontSize: 13 },
+  note: { fontSize: T.cap - 0.5, lineHeight: 18, marginTop: 8 },
 });

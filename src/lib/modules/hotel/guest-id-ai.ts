@@ -3,6 +3,7 @@
 //   • provider ของระบบเท่านั้น (resolveProvider("smart") vision) · ไม่มีคีย์ ⇒ NO_PROVIDER (พนักงานกรอกมือ ไม่บล็อก) · เครดิตหมด ⇒ NO_CREDIT ไม่ยิง
 //   • เสนอ ≠ บันทึก: ไม่เขียนทะเบียน/ไฟล์/AuditLog/outbox ที่นี่ · ฟอร์มใส่ค่าเป็น aiProposed แล้วพนักงานยืนยันทุกช่อง (upsert/checkIn ปฏิเสธ aiProposed ที่ไม่ confirmed)
 //   • PDPA (X8): รูปไม่ถูกเก็บโดยฟังก์ชันนี้ · prompt ไม่มีชื่อร้าน/ห้อง/ชื่อแขก · ไม่ log รูป/เลข · หักเครดิตด้วย ref กันซ้ำ (action hotel.guest.idReader)
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { randomUUID } from "node:crypto";
 import { canSpend, chargeUsage } from "@/lib/ai/credit";
 import { resolveProvider } from "@/lib/ai/provider";
@@ -71,6 +72,7 @@ export async function readIdDocument(actorIn: unknown, ctx: unknown, input: unkn
   const img = checkFile(isRec(input) ? input.image : null, IMAGE_KINDS);
   if (isGuestFail(img)) return img;
   const st = await guestSettings(g.tenantId, g.unitId);
+  if (!ownAiEnabled()) return gfail("NO_PROVIDER", "ระบบอ่านเอกสารอัตโนมัติปิดใช้งานอยู่ — กรอกข้อมูลเองได้เลย"); // H2-R1 ข้อ 6 ▸ ไม่ชี้ไปสวิตช์/เครดิตที่ซ่อน ◂
   if (!st.aiIdReader) return gfail("AI_DISABLED", "ยังไม่ได้เปิดการอ่านบัตร/พาสปอร์ตด้วย AI — กรอกข้อมูลเองได้เลย (เปิดได้ที่ ตั้งค่าโรงแรม)");
   const provider = resolveProvider("smart");
   if (!provider) return gfail("NO_PROVIDER", "ระบบอ่านเอกสารอัตโนมัติยังไม่พร้อม — กรอกข้อมูลเองได้เลย");

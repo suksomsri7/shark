@@ -6,6 +6,7 @@
 //   แล้ว MCP ตัดเพิ่ม (แคบลงเท่านั้น): ระบบที่ร้านยังไม่เปิด (สารบัญ `/api/v1/ai/skills` ใช้กติกานี้อยู่แล้ว — skillsForTenant)
 //   และตัวกรองของ URL `?skills=` / `?mode=read` ที่เจ้าของใช้ส่ง "พื้นผิวที่เล็กลง" ให้ AI
 // รูปเครื่องมือ (annotations) มาจากทะเบียน: `AiTool.action` · `toolIsWrite` · op.kind ของทะเบียน 5 โมดูล (danger/batch) · kind ของเครื่องมือเขียนมือ × DESTRUCTIVE_KINDS
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R2 ▸ ข้อความตามสวิตช์ ◂
 import { toolRegistry, type AiTool } from "@/lib/ai/tools";
 import { CORE_TOOLS, SKILLS, estimateTokens, expandSkillIds, skillOfTool, skillsForTenant, toolAllowedForApiKey, toolNamesOfSkills } from "@/lib/ai/skills";
 import { HAND_ACTION_KIND, HAND_TOOL_ACCESS, toolIsWrite, toolVerdict, secondModulesOf } from "@/lib/ai/tool-access";
@@ -135,9 +136,12 @@ function systemOpen(name: string, k: McpKeyCtx): boolean {
   return skillsForTenant(k.openedSystemTypes).some((s) => s.id === sid);
 }
 
+/** H2-R2 ▸ เครื่องมือของหน้าแชทในแอป: ปิด AI ของเราเอง = ไม่ชี้ไปแชทที่ซ่อนอยู่ ◂ */
+const notForMcpMessage = (): string => (ownAiEnabled() ? "เครื่องมือนี้ใช้ได้เฉพาะในแชทของแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก" : "เครื่องมือนี้ไม่เปิดให้ผู้ช่วยภายนอก — ให้เสนอทีละรายการด้วยเครื่องมือของงานนั้น");
+
 /** ด่านเต็มของ MCP = ประตู REST ∩ ระบบที่เปิด ∩ ตัวกรอง URL (แคบลงเท่านั้น) */
 export function surfaceVerdict(name: string, k: McpKeyCtx, filter: McpSurfaceFilter = NO_FILTER): Verdict {
-  if (MCP_EXCLUDED_TOOLS.has(name) && registryByName().has(name)) return { ok: false, code: "not_for_mcp", message: "เครื่องมือนี้ใช้ได้เฉพาะในแชทของแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก" };
+  if (MCP_EXCLUDED_TOOLS.has(name) && registryByName().has(name)) return { ok: false, code: "not_for_mcp", message: notForMcpMessage() };
   const g = gatewayVerdict(name, k);
   if (!g.ok) return g;
   if (!systemOpen(name, k)) return { ok: false, code: "system_not_enabled", message: "ร้านนี้ยังไม่ได้เปิดระบบที่ใช้เครื่องมือนี้" };
@@ -177,7 +181,10 @@ export function toolWritesNow(name: string): boolean {
   return Object.prototype.hasOwnProperty.call(HAND_TOOL_ACCESS, name) && HAND_TOOL_ACCESS[name]!.writesNow === true;
 }
 export const NOT_IN_CONNECTION_MESSAGE = "เครื่องมือนี้อยู่ในระบบที่ไม่ได้เลือกให้แอปนี้ตอนเชื่อม — ถ้าต้องการ ให้ตัดการเชื่อมแล้วเชื่อมใหม่โดยติ๊กระบบนั้นด้วย";
-export const WRITES_NOW_MESSAGE = "เครื่องมือนี้บันทึกข้อมูลทันทีโดยไม่ผ่านการยืนยัน จึงใช้ได้เฉพาะในแอปเลขา ไม่เปิดให้ผู้ช่วยภายนอก";
+const WRITES_NOW_MESSAGE = "เครื่องมือนี้บันทึกข้อมูลทันทีโดยไม่ผ่านการยืนยัน จึงใช้ได้เฉพาะในแอปเลขา ไม่เปิดให้ผู้ช่วยภายนอก";
+
+/** H2-R2 ▸ ปิด AI ของเราเอง = ไม่ชี้ไปแชทที่ซ่อนอยู่ ◂ */
+export const writesNowMessage = (): string => (ownAiEnabled() ? WRITES_NOW_MESSAGE : "เครื่องมือนี้บันทึกข้อมูลทันทีโดยไม่ผ่านการยืนยัน จึงไม่เปิดให้ผู้ช่วยภายนอก");
 
 /** ชื่อที่แผงผู้ช่วยในแอปอาจยื่นในร้านนี้ (ก่อนกรองด้วยสิทธิ์ของคน) */
 export function inAppCandidateNames(openedSystemTypes: string[]): Set<string> {
@@ -189,8 +196,8 @@ export const SALES_TOOLS_WITHOUT_POS: ReadonlySet<string> = new Set(["record_exp
 
 export function personSurfaceVerdict(name: string, p: McpPersonCtx, filter: McpSurfaceFilter = NO_FILTER): Verdict {
   if (!registryByName().has(name)) return { ok: false, code: "unknown_tool", message: `ไม่รู้จักเครื่องมือ "${name}"` };
-  if (MCP_EXCLUDED_TOOLS.has(name)) return { ok: false, code: "not_for_mcp", message: "เครื่องมือนี้ใช้ได้เฉพาะในแชทของแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก" };
-  if (toolWritesNow(name)) return { ok: false, code: "not_for_mcp", message: WRITES_NOW_MESSAGE };
+  if (MCP_EXCLUDED_TOOLS.has(name)) return { ok: false, code: "not_for_mcp", message: notForMcpMessage() };
+  if (toolWritesNow(name)) return { ok: false, code: "not_for_mcp", message: writesNowMessage() };
   if (!inAppCandidateNames(p.openedSystemTypes).has(name)) return { ok: false, code: "system_not_enabled", message: "ร้านนี้ยังไม่ได้เปิดระบบที่ใช้เครื่องมือนี้" };
   // สกิล sales เปิดเมื่อร้านมี POS "หรือ" บัญชี — ร้านที่ไม่มี POS ใช้ได้เฉพาะเครื่องมือการเงิน (ไม่ยื่นเครื่องมือขายหน้าร้านที่ใช้ไม่ได้)
   if (skillIdOf(name) === "sales" && !p.openedSystemTypes.includes("POS") && !SALES_TOOLS_WITHOUT_POS.has(name)) return { ok: false, code: "system_not_enabled", message: "ร้านนี้ยังไม่ได้เปิดระบบขายหน้าร้าน" };

@@ -4,6 +4,7 @@
 
 import crypto from "node:crypto";
 import { requireTenant } from "@/lib/core/context";
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H2-R1 ข้อ 3 ▸ ปิด = ไม่เริ่มเก็บเงิน/ไม่เขียนค่าตั้ง (webhook Beam ของรายการค้างไม่แตะ) ◂
 import { env } from "@/lib/env";
 import { beamEnabled, createCharge } from "@/lib/payment/beam";
 import { buildReference, packById, type StartTopUpResult } from "./topup";
@@ -13,6 +14,7 @@ import { MICRO_PER_USD } from "./pricing";
 /** เริ่มเติมเครดิต → คืน URL หน้ากรอกบัตรของ Beam (เครดิตยังไม่เข้าจนกว่า webhook จะยืนยัน) */
 export async function startTopUpAction(packId: string): Promise<StartTopUpResult> {
   const auth = await requireTenant();
+  if (!ownAiEnabled()) return { ok: false, message: OWN_AI_OFF_TH };
   // เจ้าของเท่านั้น — เป็นการผูกพันทางการเงินของกิจการ
   if (auth.active.role !== "OWNER") {
     return { ok: false, message: "เฉพาะเจ้าของกิจการเท่านั้นที่เติมเครดิตได้" };
@@ -55,6 +57,7 @@ export async function setWeeklyReportAction(
   enabled: boolean,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const auth = await requireTenant();
+  if (!ownAiEnabled()) return { ok: false, message: OWN_AI_OFF_TH };
   if (auth.active.role !== "OWNER") {
     return { ok: false, message: "เฉพาะเจ้าของกิจการเท่านั้นที่เปลี่ยนการตั้งค่านี้ได้" };
   }

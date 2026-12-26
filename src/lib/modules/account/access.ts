@@ -1,5 +1,6 @@
 // Account — helper สิทธิ์ (can) + audit สำหรับทุก action ที่แตะเงิน/เอกสารมีผล/ผัง/ตั้งค่า
 // ใช้ร่วมทุกไฟล์ในโมดูล account (QC5 Gate A-A5: can() + AuditLog ทุกจุดเงิน)
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { AccountDocType as AccountDocTypeEnum, type AccountDocType, type ActorType, type Membership, type Tenant } from "@prisma/client";
 import { prisma } from "@/lib/core/db";
 import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
@@ -376,9 +377,12 @@ const AUDIT_GROUP_LABELS: Record<string, string> = {
 
 /** action code → คำอ่านไทย · ไม่รู้จัก → "กลุ่ม: code" หรือ code ดิบ */
 export function auditActionLabelTh(code: string): string {
-  const exact = AUDIT_ACTION_LABELS[code];
+  // H2-R1 ข้อ 6 ▸ AI ของเราเองปิด: แถวกลุ่ม ai ไม่เรียก "ผู้ช่วย AI" ◂
+  const off = !ownAiEnabled();
+  const exact = off && code === "ai.schedule.create" ? "ตั้งงานประจำของ AI" : AUDIT_ACTION_LABELS[code];
   if (exact) return exact;
-  const group = AUDIT_GROUP_LABELS[code.split(".")[0] ?? ""];
+  const prefix = code.split(".")[0] ?? "";
+  const group = off && prefix === "ai" ? "AI" : AUDIT_GROUP_LABELS[prefix];
   return group ? `${group}: ${code}` : code;
 }
 

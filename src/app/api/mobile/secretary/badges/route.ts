@@ -1,5 +1,5 @@
 // GET /api/mobile/secretary/badges — ตัวเลข badge ของ 3 โซนแอปในเส้นเดียว (ใบ S1.14c · R-S2.13b/m5 · docs/api/SECRETARY-API.md)
-//   approvals = รายการรออนุมัติที่ฉันกดได้ **ของกิจการนี้เท่านั้น** (`inboxForUser(userId, { tenantId })` นับ canApprove · R-S1.14c-b)
+//   approvals = รายการรออนุมัติที่ฉันกดได้ **ของกิจการนี้เท่านั้น** (`approvableCounts` = canApprove ของกล่องรวม · R-S1.14c-b)
 //     — `secretary/inbox/count` (ข้ามกิจการ) คงไว้สำหรับหน้าเลขา "ทุกกิจการ"
 //   customers = ผลรวม `unreadFor` ทุกระบบแชทที่เปิดอยู่ของร้าน (ตัวเดียวกับ inbox/unread) · ไม่มีสิทธิ์อ่านแชท = 0
 //   team.invites = คำเชิญที่ยังไม่รับและยังไม่หมดอายุของร้าน — เฉพาะ OWNER/MANAGER (STAFF = 0)
@@ -8,18 +8,15 @@
 //   B27 ▸ team.messages = ข้อความแชททีมที่ยังไม่อ่าน (`teamUnreadTotal` · ห้องที่ปิดเสียงไม่นับ) — รวมใน total และตัวเลขไอคอนทีม ◂
 //   total = approvals + customers + invites + help + support + messages
 //   CAL1.6 ▸ calendar = `todayOpenCount` (เรื่องวันนี้ที่ยังไม่เสร็จ · ไอคอนปฏิทินแถบบน M1 · R-CAL-19) — **ไม่รวม** ใน total (มติ Q3) · ล้ม = 0 + logOps WARN ◂
-// ด่าน = สมาชิกร้าน (gate null) · 60/นาที ต่อ Membership · count/aggregate ล้วน ไม่ดึงรายการ (ยกเว้น approvals ที่ใช้ชุดเดียวกับกล่องรวม · เพดาน 100)
+// ด่าน = สมาชิกร้าน (gate null) · 60/นาที ต่อ Membership · count/aggregate ล้วน ไม่ดึงรายการ (approvals อ่านเฉพาะคอลัมน์ของด่านสิทธิ์ · เพดาน 100)
 import { tenantDb } from "@/lib/core/db";
-import { inboxForUser } from "@/lib/ai/secretary/inbox";
+import { approvableCounts } from "@/lib/ai/secretary/inbox";
 import { unreadCaseTotalForUser } from "@/lib/support/service";
 import { READ, can, unreadFor, type InboxCtx } from "../../inbox/_shared";
 import { errDetail, logOps } from "@/lib/core/ops";
 import { todayOpenCount } from "@/lib/modules/calendar/agenda";
 import { teamUnreadTotal } from "@/lib/team-chat/service";
 import { gate, ok, thrown, withRateLimit, withErrors } from "../_shared";
-
-/** เพดานเดียวกับกล่องรวม (TAKE_MAX ของ inbox.ts) */
-const INBOX_TAKE = 100;
 
 async function GET_(req: Request) {
   const a = await gate(req, null);
@@ -63,7 +60,7 @@ async function GET_(req: Request) {
       }
     };
     const [inbox, cust, inv, hlp, support, cal, msgs] = await Promise.all([
-      inboxForUser(userId, { tenantId, take: INBOX_TAKE }),
+      approvableCounts(tenantId, [userId]), // H1-R1 ▸ ตัวนับเบา (ตัวเดียวกับ badge ไอคอน) ◂
       customers(),
       invites(),
       help(),
@@ -71,7 +68,7 @@ async function GET_(req: Request) {
       calendar(),
       messages(),
     ]);
-    const approvals = inbox.filter((i) => i.canApprove).length;
+    const approvals = inbox.get(userId) ?? 0;
     return ok({
       approvals,
       customers: cust,
