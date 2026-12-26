@@ -1356,4 +1356,35 @@ const G = m.dealMoney, U = m.dealMenu;
   assert.equal(m.api.loadFail(err(403, "scope_missing")).denied, true); assert.equal(m.api.loadFail(offline()).denied, false); uses("ui.tsx", "!!fail.denied) && !!onBack");
   ok("C5-6 texts in both languages, no permission is its own state");
 }
+// ═════════════════════════ C5-R1 ═════════════════════════
+// ก1 · ก2: บันทึกรายการสินค้า — ของจริงที่เพิ่งอ่านต้องผ่านเงื่อนไขของปุ่ม · มูลค่าหาย = ต้องบอกก่อน
+{
+  const L2 = { ...LINE, id: "l2", name: "รถ" }, d = mkDeal({ lines: [LINE] }), base = G.bodyOfDeal(d), mine = G.bodyOfDeal(mkDeal({ lines: [LINE, L2] })); let sent = 0;
+  const go = (now, o = {}) => m.dealAct.saveLinesFlow({ base, mine, tried: false, sure: false, read: async () => now, write: async () => (sent++, { why: null, asked: false }), whyRead: m.api.whyOf, clash: "ชน", say: (k) => k, ...o });
+  // คนอื่นยื่นขออนุมัติส่วนลด: lines ยังเป็นชุดเดิม จึงดูเหมือนไม่มีใครแก้
+  const pending = mkDeal({ lines: [LINE], deal: { hasPendingLines: true } }); let r = await go(pending); assert.equal(sent, 0, "ห้ามล้างคำขออนุมัติของคนอื่น"); assert.deepEqual(r.why, { text: "waitApproval", unsure: false }); assert.equal(r.now, pending, "จอแสดงของจริง"); assert.equal(r.asked, false);
+  for (const [now, why] of [[mkDeal({ lines: [LINE], deal: { stageId: "won" } }), "closedLines"], [mkDeal({ lines: [{ ...LINE, note: "โทร xxxxxxx678" }] }), "hiddenLines"]]) { r = await go(now); assert.equal(r.why.text, why); assert.equal(r.now, now); } assert.equal(sent, 0);
+  r = await go(mkDeal({ lines: [LINE, L2], deal: { stageId: "won" } }), { tried: true }); assert.deepEqual(r, { why: null, asked: false, now: null }, "ครั้งก่อนบันทึกแล้ว ดีลปิดทีหลัง = บันทึกแล้ว"); assert.equal((await go(mkDeal({ lines: [LINE, L2], deal: { hasPendingLines: true } }), { tried: true })).why.text, "waitApproval"); assert.equal((await go(d)).why, null); assert.equal(sent, 1);
+  // ก2
+  const none = { lines: [], discountBp: 0 }, off = { lines: [], discountBp: 1000 }, typed = mkDeal(), zero = mkDeal({ deal: { valueSatang: 0 } });
+  assert.deepEqual([[none, d], [none, typed], [none, zero], [off, typed], [off, d], [off, zero], [mine, typed], [mine, zero], [mine, d]].map((x) => G.linesRisk(...x)), ["empty", "empty", null, "offOnly", "offOnly", "offOnly", "replace", null, null]);
+  sent = 0; r = await go(d, { mine: none }); assert.equal(sent, 0, "ยังไม่ยืนยัน = ไม่ส่ง"); assert.equal(r.why.text, "emptyChanged"); r = await go(d, { mine: none, sure: true }); assert.equal(sent, 1); assert.equal(r.why, null); r = await go(d, { mine: off, sure: true }); assert.equal(sent, 1, "ลดราคาของที่ไม่มี = ไม่ส่งแม้ยืนยัน"); assert.equal(r.why.text, "offNeedsItem");
+  r = await go(typed, { base: G.bodyOfDeal(typed), mine, sure: false }); assert.equal(sent, 2, "เพิ่มรายการแรก = บอกในแผ่น ไม่ขวาง");
+  for (const l of ["th", "en"]) { assert.equal(tr(l)("emptyEffects").split(" · ").length, 3); assert.ok(!/฿|\d/.test(tr(l)("emptyEffects")), "ไม่พูดยอดเงิน"); }
+  uses("LinesSheet.tsx", "linesRisk(mine, d)", 'risk === "empty" && !yes', 'testID="crm.deal.items.empty"', "ctl.saveLines(mine, base, again, yes)", 'linesRisk(mineNow, d) === "replace"'); uses("useDeal.ts", "sure,", 'tried ? "itemsClashTried" : "itemsClash"');
+  ok("R1-1/2 saving items: a pending approval is never wiped; losing the deal value is said and confirmed first");
+}
+// ก3: หัวเรื่องของโน้ต
+{
+  const line = (title, body, type = "NOTE") => m.timeline.actLine(wire.actOf({ id: "n", type, title, body, direction: null, outcome: null, ownerName: "ธนา", createdAt: "2026-12-26T03:00:00Z", startAt: null, dueAt: null, doneAt: null }), Date.parse("2026-12-26T05:00:00Z"), "th", tr("th"));
+  assert.deepEqual([line("ลูกค้าขอเลื่อนโอนเป็น 5 ม.ค.", "คุยกับฝ่ายบัญชีแล้ว รออีเมลยืนยัน")].map((x) => [x.title, x.body])[0], ["ลูกค้าขอเลื่อนโอนเป็น 5 ม.ค.", "คุยกับฝ่ายบัญชีแล้ว รออีเมลยืนยัน"], "โน้ตจากเว็บ: เห็นทั้งคู่");
+  const long = "ก".repeat(200); assert.equal(line(long.slice(0, 120), long).title, null); assert.equal(line("สอง คำ", "สอง  คำ\nต่อ").title, null, "เซิร์ฟเวอร์ยุบช่องว่างในหัวเรื่อง"); assert.equal(line("มีแต่หัว", null).title, "มีแต่หัว"); assert.equal(line("นัดดูห้อง", "นัดดูห้อง", "MEETING").title, null);
+  ok("R1-3 a note's own title is shown unless it is just the start of the text");
+}
+// ก4: ผลของเปิดอีกครั้ง/ลบ
+{
+  const all = (l, d) => U.reopenEffects(mkDeal(d)).flatMap((k) => tr(l)(k).split(" · ")); assert.equal(all("th", { deal: { stageId: "won" } }).filter((x) => /ค่าคอมมิชชัน|ถอนคืน/.test(x)).length, 2); assert.equal(all("en", { deal: { stageId: "won" } }).filter((x) => /[Cc]ommission/.test(x)).length, 2); assert.ok(!all("th", { deal: { stageId: "lost" } }).some((x) => /ค่าคอม/.test(x)), "ดีลที่แพ้ไม่มีค่าคอมจากการชนะ");
+  assert.match(tr("th")("deleteSub"), /ไฟล์แนบจะถูกถอด/); assert.match(tr("en")("deleteSub"), /files/i); assert.equal(tr("th")("deleteSub").split(" · ").length, 4); uses("DealSheets.tsx", "reopenEffects(d).flatMap(");
+  ok("R1-4 reopening a won deal says what happens to commission; deleting says files are taken off");
+}
 console.log(n, "groups passed");

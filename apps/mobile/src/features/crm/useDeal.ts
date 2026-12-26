@@ -206,7 +206,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
     ),
     /** op deals.lines.set — อ่านของจริงก่อน (deals.get) แล้วค่อยแทนที่ทั้งชุด */
     saveLines: useCallback(
-      async (mine: LinesBody, base: LinesBody, tried: boolean) => {
+      async (mine: LinesBody, base: LinesBody, tried: boolean, sure: boolean) => {
         if (!scope) return { why: { text: tRef.current("failed"), unsure: false }, asked: false, now: null };
         const r = await saveLinesFlow({
           base,
@@ -215,7 +215,9 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
           read: () => crmApi.dealNow(scope, did),
           write: () => withApproval((watch) => act("lines", mine, (s, k) => watch(() => crmApi.setLines(s, did, mine, k)))),
           whyRead: whyOf,
-          clash: tRef.current("itemsClash"),
+          clash: tRef.current(tried ? "itemsClashTried" : "itemsClash"),
+          sure,
+          say: (k) => tRef.current(k),
         });
         if (r.now || (!r.why && !r.asked)) void store?.live.load(true); // จอข้างหลังต้องเป็นของจริง (ทำไปแล้ว/คนอื่นแก้)
         return r;

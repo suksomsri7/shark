@@ -14,7 +14,7 @@ import { QUOTE_DAYS, docState, docWhy, type DocKind } from "./dealMoney";
 import type { Deal, Forecast } from "./dealStore";
 import { money, typedBaht } from "./format";
 import { LinesSheet } from "./LinesSheet";
-import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, FreshNote, MenuRow, SheetTitle, TextLink } from "./sheetKit";
+import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, FreshNote, MenuRow, SheetTitle, SureView, TextLink } from "./sheetKit";
 import { useCrmT, type CrmKey } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import type { DealCtl } from "./useDeal";
@@ -248,30 +248,13 @@ function Pipeline({ ctl, d }: P) {
 /** สองจังหวะของงานชั้น 4: กรอก → หน้ายืนยันที่บอกผล → ส่ง (ไม่ใช้ Alert) */
 function TwoStep({ id, ctl, title, sub, fresh, ready, sure, effects, go, going, busy, error, onSend, children }: { id: string; ctl: DealCtl; title: string; sub: string; fresh: Fresh; ready: boolean; /** หัวของหน้ายืนยัน */ sure: string; effects: string[]; go: string; going: string; busy: boolean; error: string | null; onSend: () => void; children: ReactNode }) {
   const t = useCrmT();
-  const { c } = useTheme();
   const pad = useSheetPad();
   const [step, setStep] = useState<1 | 2>(1);
   const two = step === 2;
   return (
     <CrmSheet visible onClose={ctl.close} onBack={() => (two ? setStep(1) : ctl.setSheet("menu"))} testID={`crm.deal.${id}-sheet`}>
       {two ? (
-        <>
-          <SheetTitle title={sure} />
-          <View testID={`crm.deal.${id}.effects`} style={styles.effects}>
-            {effects.map((x) => (
-              <Text key={x} style={[styles.effect, { color: c.text }]}>{`• ${x}`}</Text>
-            ))}
-          </View>
-          <ErrorText testID={`crm.deal.${id}.error`} text={error} />
-          <View style={styles.two}>
-            <View style={styles.second}>
-              <CtaButton quiet testID={`crm.deal.${id}.back`} label={t("back")} disabled={busy} onPress={() => setStep(1)} />
-            </View>
-            <View style={styles.first}>
-              <CtaButton flat testID={`crm.deal.${id}.confirm`} label={busy ? going : go} disabled={busy || !ready} onPress={onSend} />
-            </View>
-          </View>
-        </>
+        <SureView testID={`crm.deal.${id}`} title={sure} effects={effects} error={error} go={busy ? going : go} busy={busy} disabled={!ready} onBack={() => setStep(1)} onGo={onSend} />
       ) : (
         <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
           <SheetTitle title={title} sub={sub} />
@@ -311,7 +294,7 @@ function Reopen({ ctl, d }: P) {
       fresh={fresh}
       ready={reopenReady({ stageId: to, reason, known: fresh.state === "ok" })}
       sure={t("reopenSure", { title: d.title })}
-      effects={[...(stage ? [t("reopenWhere", { stage: stage.name })] : []), ...reopenEffects(d).map((k) => t(k))]}
+      effects={[...(stage ? [t("reopenWhere", { stage: stage.name })] : []), ...reopenEffects(d).flatMap((k) => t(k).split(" · "))]}
       go={t("reopenGo")}
       going={t("saving")}
       busy={s.busy}
@@ -407,11 +390,6 @@ const styles = StyleSheet.create({
   cta: { paddingTop: 14 },
   note: { fontSize: 15, lineHeight: 22, paddingTop: 6, paddingHorizontal: 4 },
   wait: { paddingVertical: 24, textAlign: "center", fontSize: 16, lineHeight: 23 },
-  effects: { gap: 6, paddingTop: 4, paddingBottom: 8 },
-  effect: { fontSize: 16, lineHeight: 23 },
-  two: { flexDirection: "row", gap: 10, paddingTop: 10 },
-  second: { flex: 2 },
-  first: { flex: 3 },
   pair: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16 },
   pairL: { fontSize: 15, lineHeight: 21 },
   pairV: { flexShrink: 1, fontSize: 16, lineHeight: 23, fontWeight: "600", textAlign: "right" },

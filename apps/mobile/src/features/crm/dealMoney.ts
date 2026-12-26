@@ -118,6 +118,14 @@ export const sameLines = (a: LinesBody, b: LinesBody): boolean => JSON.stringify
 /** คำสั่งนี้แทนที่ทั้งชุด ⇒ ก่อนส่งเทียบกับของจริงที่เพิ่งอ่าน: ตรงกับที่จะส่ง = ทำไปแล้ว · ต่างจากตอนเริ่มแก้ = คนอื่นแก้ ห้ามทับ */
 export const linesStep = (x: { base: LinesBody; now: LinesBody; mine: LinesBody }): "send" | "already" | "clash" => (sameLines(x.now, x.mine) ? "already" : sameLines(x.now, x.base) ? "send" : "clash");
 
+/** ผลที่ต้องบอกก่อนบันทึก — เซิร์ฟเวอร์ตั้งมูลค่าดีลจากรายการทุกครั้ง (deals.ts applyLinesInTx · dealTotals): ไม่มีรายการ = มูลค่าเป็นศูนย์ แม้เคยกรอกเอง
+ *  offOnly = มีแต่ส่วนลดท้ายดีล ไม่มีอะไรให้ลด (ห้ามส่ง) · empty = มูลค่าเดิมจะหาย (ต้องยืนยัน) · replace = มูลค่าที่กรอกเองถูกแทนด้วยยอดรายการ (บอกในแผ่น) */
+export type LinesRisk = "offOnly" | "empty" | "replace";
+export function linesRisk(mine: LinesBody, now: Pick<Deal, "items" | "valueSatang">): LinesRisk | null {
+  if (!mine.lines.length) return mine.discountBp > 0 ? "offOnly" : now.items.length || now.valueSatang > 0 ? "empty" : null;
+  return !now.items.length && now.valueSatang > 0 ? "replace" : null;
+}
+
 /** เปิดแผ่นพร้อมร่างที่ค้างจากครั้งก่อน (บันทึกล้มหลังปิดแผ่น): ของจริงยังเหมือนตอนเริ่มแก้ = คืนร่าง · ไม่งั้นเริ่มจากของจริง */
 export type LinesKept = { draft: LinesDraft; base: LinesBody };
 export function openLines(d: Pick<Deal, "items" | "discountBp">, kept?: LinesKept): { draft: LinesDraft; base: LinesBody; from: "server" | "kept" | "already" | "clash" } {

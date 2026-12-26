@@ -31,7 +31,10 @@ export function atText(iso: string, now: number, lang: CalLang): string {
 
 const TYPES = new Set(["CALL", "MEETING", "EMAIL", "LINE", "TASK", "NOTE", "CHAT", "SMS", "WHATSAPP", "VISIT", "WEB", "PORTAL"]);
 export type ActLine = { by: string; meta: string; title: string | null; body: string | null };
-/** หัวแถว "ธนา  โทรออก · รับสาย · วันนี้ 10:12" + เนื้อ · โน้ต = เนื้ออย่างเดียว (หัวเรื่องของมันคือบรรทัดแรกของเนื้อ) */
+const flat = (x: string) => x.replace(/\s+/g, " ").trim();
+/** หัวเรื่องซ้ำกับต้นเนื้อไหม — โน้ตจากแอป: หัวเรื่อง = บรรทัดแรกของเนื้อ (ตัดที่ 120 ตัว) ⇒ ไม่แสดงซ้ำ · โน้ตจากเว็บ: กรอกคนละช่อง ⇒ ต้องเห็นทั้งคู่ */
+const titleInBody = (title: string, body: string | null): boolean => !!body && flat(body).startsWith(flat(title));
+/** หัวแถว "ธนา  โทรออก · รับสาย · วันนี้ 10:12" + เนื้อ */
 export function actLine(x: Act, now: number, lang: CalLang, t: CrmT): ActLine {
   const kind = x.type === "CALL" && x.direction ? t(x.direction === "OUT" ? "dirOut" : "dirIn") : TYPES.has(x.type) ? t(`act_${x.type}` as CrmKey) : t("activity");
   const todo = x.type === "TASK" || (!!x.dueAt && x.type !== "NOTE");
@@ -39,7 +42,7 @@ export function actLine(x: Act, now: number, lang: CalLang, t: CrmT): ActLine {
   const at = (x.type === "CALL" || x.type === "MEETING" || x.type === "VISIT") && x.startAt ? x.startAt : x.createdAt;
   const body = x.body?.trim() || null;
   const title = x.title.trim() || null;
-  const same = !!body && !!title && (body === title || x.type === "NOTE");
+  const same = !!title && titleInBody(title, body);
   return { by: x.by ?? t("bySystem"), meta: [kind, x.outcome, state, x.unverified ? t("actUnverified") : null, atText(at, now, lang)].filter(Boolean).join(" · "), title: same ? null : title, body };
 }
 export function moveLine(x: StageMove, now: number, lang: CalLang, t: CrmT): string {

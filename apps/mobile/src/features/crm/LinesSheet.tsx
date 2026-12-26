@@ -8,10 +8,10 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { say } from "./bus";
-import { LINES_MAX, blankLine, endOffOk, lineProblem, linesBody, linesWhy, openLines, sameLines, typedNumber, qtyText, type LineDraft, type LinesDraft, type LinesKept } from "./dealMoney";
+import { LINES_MAX, blankLine, endOffOk, lineProblem, linesBody, linesRisk, linesWhy, openLines, sameLines, typedNumber, qtyText, type LineDraft, type LinesDraft, type LinesKept } from "./dealMoney";
 import type { Deal } from "./dealStore";
 import { typedBaht } from "./format";
-import { Box, ChipWrap, ErrorText, FieldLabel, FreshNote, PickChip, SheetTitle, TextLink } from "./sheetKit";
+import { Box, ChipWrap, ErrorText, FieldLabel, FreshNote, PickChip, SheetTitle, SureView, TextLink } from "./sheetKit";
 import { useCrmT, type CrmKey } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import type { DealCtl } from "./useDeal";
@@ -34,6 +34,8 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
   const [rowBad, setRowBad] = useState<CrmKey | null>(null);
   const [more, setMore] = useState(false);
   const [bad, setBad] = useState<string | null>(null);
+  /** หน้ายืนยัน: บันทึกแล้วมูลค่าเดิมของดีลหาย */
+  const [sure, setSure] = useState(false);
   /** เคยส่งแล้วไม่รู้ผล (ครั้งนี้หรือครั้งก่อนที่ปิดแผ่นไป) */
   const tried = useRef(!!kept?.unsure);
   const asked = useRef(false);
@@ -76,20 +78,24 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
     put({ ...form.draft, rows: rows.some((x) => x.key === row.key) ? rows.map((x) => (x.key === row.key ? row : x)) : [...rows, row] });
     setRow(null);
   };
-  const save = () => {
+  const save = (yes = false) => {
     if (!form || why) return;
     if (!endOffOk(form.draft.endOff)) return setBad(t("badOff"));
     const mine = linesBody(form.draft);
     if (!mine) return setBad(t("needItem"));
     if (sameLines(mine, form.base) && !tried.current) return close();
+    const risk = linesRisk(mine, d);
+    if (risk === "offOnly") return setBad(t("offNeedsItem"));
+    if (risk === "empty" && !yes) return setSure(true);
+    setSure(false);
     const { draft, base } = form;
     const again = tried.current;
     void s.run(
       async () => {
-        const r = await ctl.saveLines(mine, base, again);
+        const r = await ctl.saveLines(mine, base, again, yes);
         asked.current = r.asked;
         tried.current = !!r.why?.unsure;
-        if (r.now) setForm(openLines(r.now)); // คนอื่นแก้ไปแล้ว: เริ่มใหม่จากของจริง
+        if (r.now) setForm(openLines(r.now)); // ของจริงเปลี่ยนไปแล้ว: เริ่มใหม่จากของจริง
         return r.why;
       },
       close,
@@ -105,8 +111,17 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
       </>
     ) : null;
   const known = !!form?.draft.rows.some((x) => x.key === row?.key);
+  const mineNow = form && linesBody(form.draft);
+  const replaces = !!mineNow && linesRisk(mineNow, d) === "replace";
   // ยังไม่มีรายการสักแถว: ปุ่มย้อน = ปิดแผ่น ไม่ใช่กลับไปรายการว่าง
   const backRow = () => (form?.draft.rows.length ? setRow(null) : close());
+  if (sure && !why)
+    return (
+      <CrmSheet visible onClose={close} onBack={() => setSure(false)} testID="crm.deal.lines-sheet">
+        {/* op: deals.lines.set (ชุดว่าง) — บอกผลเป็นคำ ไม่คิดยอดเอง */}
+        <SureView testID="crm.deal.items.empty" title={t("emptyTitle")} effects={t("emptyEffects").split(" · ")} go={t("emptyGo")} busy={s.busy} onBack={() => setSure(false)} onGo={() => save(true)} />
+      </CrmSheet>
+    );
   return (
     <CrmSheet visible onClose={close} onBack={row ? backRow : close} testID="crm.deal.lines-sheet">
       <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
@@ -163,10 +178,11 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
               <FieldLabel text={t("endOff")} />
               <Box testID="crm.deal.items.end-off" label={t("endOff")} value={form.draft.endOff} placeholder="0" keyboardType="decimal-pad" editable={!s.busy} onChangeText={(x) => put({ ...form.draft, endOff: typedNumber(x, 2) })} />
               <Text style={[styles.note, { color: c.textDim }]}>{t("totalLater")}</Text>
+              {replaces ? <Text testID="crm.deal.items.replaces" style={[styles.note, { color: c.textDim }]}>{t("valueReplaced")}</Text> : null}
               <ErrorText testID="crm.deal.items.error" text={bad ?? s.error} />
             </ScrollView>
             <View style={styles.cta}>
-              <CtaButton flat testID="crm.deal.items.save" label={t(s.busy ? "saving" : "save")} disabled={s.busy} onPress={save} />
+              <CtaButton flat testID="crm.deal.items.save" label={t(s.busy ? "saving" : "save")} disabled={s.busy} onPress={() => save()} />
             </View>
           </>
         )}

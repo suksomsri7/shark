@@ -5,6 +5,7 @@ import { Icon, type IconName } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { useCrmT } from "./strings";
+import { CtaButton } from "./ui";
 import type { Fresh } from "./useFresh";
 
 export function SheetTitle({ title, sub }: { title: string; sub?: string }) {
@@ -113,6 +114,32 @@ export function FreshNote({ fresh, testID, children }: { fresh: Fresh; testID: s
   );
 }
 
+/** หน้ายืนยันในแผ่น (ไม่ใช้ Alert): บอกผลทีละบรรทัด → กลับ / ยืนยัน · `danger` = ย้อนไม่ได้ (ปุ่มแดงของธีม) */
+export function SureView({ testID, title, effects, error, go, busy = false, disabled = false, danger = false, note, onBack, onGo }: { testID: string; title: string; effects: string[]; error?: string | null; go: string; busy?: boolean; disabled?: boolean; danger?: boolean; note?: ReactNode; onBack: () => void; onGo: () => void }) {
+  const { c } = useTheme();
+  const t = useCrmT();
+  return (
+    <>
+      <SheetTitle title={title} />
+      {note}
+      <View testID={`${testID}.effects`} style={styles.effects}>
+        {effects.map((x) => (
+          <Text key={x} style={[styles.effect, { color: c.text }]}>{`• ${x}`}</Text>
+        ))}
+      </View>
+      <ErrorText testID={`${testID}.error`} text={error} />
+      <View style={styles.two}>
+        <View style={styles.second}>
+          <CtaButton quiet testID={`${testID}.back`} label={t("back")} disabled={busy} onPress={onBack} />
+        </View>
+        <View style={styles.first}>
+          <CtaButton flat danger={danger} testID={`${testID}.confirm`} label={go} disabled={busy || disabled} onPress={onGo} />
+        </View>
+      </View>
+    </>
+  );
+}
+
 const FADE = 8; // แถบไล่สี 8 ชั้น (ไม่พึ่งโมดูล native ที่ตัวแอปที่ติดตั้งไปแล้วอาจไม่มี)
 /** รายการเลื่อนที่ยาวถึงขอบล่างจอ (`pad` = ระยะล่างของแผ่นที่กินเข้าไป): ยังมีต่อ = จางลงที่ขอบล่าง · เลื่อนสุดแล้ว = หาย */
 export function FadeList({ testID, pad, children }: { testID: string; pad: number; children: ReactNode }) {
@@ -216,6 +243,11 @@ const styles = StyleSheet.create({
   set: { fontWeight: "600" },
   err: { fontSize: 15, lineHeight: 21, paddingTop: 8, paddingHorizontal: 4 },
   note: { fontSize: 14, lineHeight: 21 },
+  effects: { gap: 6, paddingTop: 4, paddingBottom: 8 },
+  effect: { fontSize: 16, lineHeight: 23 },
+  two: { flexDirection: "row", gap: 10, paddingTop: 10 },
+  second: { flex: 2 },
+  first: { flex: 3 },
   noteRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   fadeBox: { flexGrow: 0, flexShrink: 1 },
   fadeList: { flexGrow: 0, flexShrink: 1 },
