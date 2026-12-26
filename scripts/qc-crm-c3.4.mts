@@ -641,7 +641,7 @@ try {
   // ═════════════════════════════════════════════════════════════════════════════
   console.log("\n── S3 · at-risk deals (tool + proposal) · S7 visibility · X3 · X9 ──");
   const names: string[] = (() => { try { return typeof TL.crmToolNames === "function" ? (TL.crmToolNames() as string[]) : []; } catch { return []; } })();
-  const CRM_TOOLS_EXACT = 90;
+  const CRM_TOOLS_EXACT = 98; // ORACLE-EDIT native C2a: +8 เครื่องมือของคำสั่งใหม่ (เดิม 90)
   const NEW_TOOLS = ["crm_deals_at_risk", "crm_issue_quotation", "crm_reports", "crm_quota_progress", "crm_commissions_mine", "crm_stop_sequence", "crm_create_record", "crm_update_record", "crm_create_task_card"];
   {
     const skills = read(SKILLS_FILE);

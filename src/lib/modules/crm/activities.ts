@@ -71,6 +71,7 @@ import {
   type ActivityType,
   type LogActivityResult,
   type MentionOption,
+  ACTIVITY_NO_TARGET_MSG,
 } from "./activities-shared";
 
 export {
@@ -399,7 +400,7 @@ async function resolveTargets(ctx: ActivitiesCtx, a: MemberActor, input: { conta
   const companyIn = str(input.companyId);
   const recordIn = str(input.customRecordId);
   if (!dealIn && !contactIn && !companyIn && !recordIn) {
-    throw fail("VALIDATION", "เลือกก่อนว่ากิจกรรมนี้เป็นของใคร — ผู้ติดต่อ บริษัท ดีล หรือรายการ อย่างน้อยหนึ่งอย่าง");
+    throw fail("VALIDATION", ACTIVITY_NO_TARGET_MSG);
   }
   let contactId: string | null = null;
   let companyId: string | null = null;

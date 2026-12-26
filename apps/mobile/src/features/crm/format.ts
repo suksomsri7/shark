@@ -1,0 +1,93 @@
+// จัดรูปเงิน/วันเวลาของ CRM — จัดรูปอย่างเดียว ไม่คำนวณยอด · เวลาไทย (src/lib/cal-date)
+import { addDays, dayOfIso, dayOfMs, dayStartMs, hhmm, shortDate, yearLabel, type CalLang } from "@/src/lib/cal-date";
+import type { DealCard } from "./model";
+import { crmTranslate } from "./strings";
+
+/** สตางค์ → "฿96,000" · มีเศษสตางค์ = แสดงครบสองหลัก */
+export function money(satang: number): string {
+  const s = Math.abs(Math.round(satang));
+  const cents = s % 100;
+  const whole = String((s - cents) / 100).replace(/\B(?=(\d{3})+$)/g, ",");
+  return `${satang < 0 ? "-" : ""}฿${whole}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
+}
+
+/** สิ่งที่พิมพ์ในช่องเงิน → "12,500.5" (ตัดตัวอื่นทิ้ง · ทศนิยมไม่เกิน 2) */
+export function typedBaht(raw: string): string {
+  const x = raw.replace(/[๐-๙]/g, (d) => String("๐๑๒๓๔๕๖๗๘๙".indexOf(d))).replace(/[^\d.]/g, "");
+  const dot = x.indexOf(".");
+  const whole = (dot < 0 ? x : x.slice(0, dot)).replace(/^0+(?=\d)/, "").slice(0, 11);
+  const cents = dot < 0 ? "" : `.${x.slice(dot + 1).replace(/\./g, "").slice(0, 2)}`;
+  return `${(whole || (cents ? "0" : "")).replace(/\B(?=(\d{3})+$)/g, ",")}${cents}`;
+}
+/** เพดานมูลค่าต่อดีลของเซิร์ฟเวอร์ (crm/deals-shared.ts DEAL_VALUE_MAX_SATANG) */
+export const DEAL_MAX_SATANG = 2_000_000_000;
+/** บาทที่พิมพ์ → สตางค์ (เปลี่ยนหน่วยอย่างเดียว) · ว่าง = null */
+export function satangOf(typed: string): number | null {
+  const x = typed.replace(/,/g, "");
+  if (!x || x === ".") return null;
+  const [whole = "0", cents = ""] = x.split(".");
+  return Number(whole || 0) * 100 + Number(cents.padEnd(2, "0"));
+}
+
+/** "30 ธ.ค." · ปีอื่น = มีปีต่อท้าย · `full` = มีปีเสมอ */
+export function dayText(day: string, now: number, lang: CalLang, full = false): string {
+  const d = shortDate(day, lang);
+  const short = d.slice(d.indexOf(" ") + 1);
+  return full || day.slice(0, 4) !== dayOfMs(now).slice(0, 4) ? `${short} ${yearLabel(day.slice(0, 7), lang)}` : short;
+}
+
+/** "วันนี้ 14:00" · "พรุ่งนี้" · "ศ. 27 ธ.ค." */
+export function whenText(iso: string, now: number, lang: CalLang, withTime = false): string {
+  const day = dayOfIso(iso);
+  if (!day) return "";
+  const today = dayOfMs(now);
+  const h = hhmm(iso);
+  const time = h === "23:59" || h === "00:00" ? "" : ` ${h}`; // ตั้งแค่วัน ไม่ได้ตั้งเวลา
+  if (day === today) return `${crmTranslate(lang, "today")}${time}`;
+  const d = day === addDays(today, 1) ? crmTranslate(lang, "tomorrow") : shortDate(day, lang);
+  return withTime ? `${d}${time}` : d;
+}
+
+const DAY = 86_400_000;
+/** เลยกำหนดแบบเดียวกับเซิร์ฟเวอร์: ก่อน 00:00 ของวันนี้ (เวลาไทย) · คืนจำนวนวัน · ไม่เลย = 0 */
+export function lateDays(iso: string, now: number): number {
+  const day = dayOfIso(iso);
+  return day ? Math.max(0, Math.round((dayStartMs(dayOfMs(now)) - dayStartMs(day)) / DAY)) : 0;
+}
+
+export type DealChip = { text: string; tone: "plain" | "red" | "line" };
+/** ชิปเดียวของการ์ด: นิ่ง > นัดที่เลย > นัดถัดไป > ยังไม่มีงานนัด · ดีลที่ปิดแล้วไม่มีชิป */
+export function dealChip(k: Pick<DealCard, "kind" | "stalledAt" | "nextAt">, now: number, lang: CalLang, wide: boolean): DealChip | null {
+  if (k.kind !== "OPEN") return null;
+  if (k.stalledAt) {
+    const n = Math.max(0, Math.floor((now - Date.parse(k.stalledAt)) / DAY)); // นับแบบเดียวกับเว็บ (crm/brief.ts)
+    return { text: n > 0 ? crmTranslate(lang, "staleDays", { n }) : crmTranslate(lang, "stale"), tone: "red" };
+  }
+  if (!k.nextAt) return { text: crmTranslate(lang, "noNext"), tone: "line" };
+  const late = lateDays(k.nextAt, now);
+  if (late) return { text: crmTranslate(lang, "lateDays", { n: late }), tone: "red" };
+  const when = whenText(k.nextAt, now, lang);
+  return { text: wide ? when : crmTranslate(lang, "nextOn", { when }), tone: "plain" };
+}
+
+/** "2 ชม. ที่แล้ว" · "เมื่อวาน" — เวลาที่ผ่านมา (จัดรูปอย่างเดียว) */
+export function agoText(iso: string | null, now: number, lang: CalLang): string {
+  const ms = iso ? now - Date.parse(iso) : NaN;
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return crmTranslate(lang, "agoNow");
+  if (min < 60) return crmTranslate(lang, "agoMin", { n: min });
+  const h = Math.floor(min / 60);
+  if (h < 24) return crmTranslate(lang, "agoHour", { n: h });
+  const d = Math.floor(h / 24);
+  return d === 1 ? crmTranslate(lang, "yesterday") : crmTranslate(lang, "agoDay", { n: d });
+}
+
+/** ชิปเวลาของแถวงาน: เลยกำหนด = "เลย N วัน" (แดง) · มีเวลา = "14:00" · ตั้งแค่วัน = ไม่มีชิป */
+export function taskChip(iso: string | null, now: number, lang: CalLang): { text: string; late: boolean } | null {
+  if (!iso) return null;
+  const late = lateDays(iso, now);
+  if (late) return { text: crmTranslate(lang, "lateDays", { n: late }), late: true };
+  const h = hhmm(iso);
+  return h === "23:59" || h === "00:00" ? null : { text: h, late: false };
+}

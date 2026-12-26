@@ -1,8 +1,7 @@
 // จอ ค "งานวันนี้" ของแอปพนักงาน (ใบ C3.7 · ภาพ 13 ค)
-// ตัวนับ 3 ช่อง (วันนี้ · เลยกำหนด (แดง) · เสร็จแล้ว) · รายการงาน: ช่องติ๊ก · ชื่องาน · ดีล/ผู้ติดต่อ · เวลา · ทางเข้าสแกนนามบัตร
+// ตัวนับ 3 ช่อง (วันนี้ · เลยกำหนด (แดง) · เสร็จแล้ว) · รายการงาน: ช่องติ๊ก · ชื่องาน · ดีล/ผู้ติดต่อ · เวลา
 // API: GET /api/mobile/crm/tasks · POST /api/mobile/crm/tasks/<id>/complete — ผ่าน src/api/client (Bearer + กิจการ)
 // 🔴 ติ๊กแล้วขึ้นทันที (ถ้าเซิร์ฟเวอร์ปฏิเสธ = ย้อนกลับ + ข้อความใต้รายการ · ห้าม Alert) · งานที่ติ๊กแล้วติ๊กคืนไม่ได้จากแอป
-import { useOwnAi } from "@/src/lib/own-ai";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,7 +12,7 @@ import { PageColumn } from "@/src/components/ui/page";
 import { api, apiErrorText } from "@/src/api/client";
 import { useBrand } from "@/src/lib/brand";
 import { CrmHeader, CrmNotice, CrmTabBar, crmApiPath, crmStyles, openDrawerFrom, paramOf, thaiWhen, type CrmTask, type CrmTasks } from "@/src/components/crm/ui";
-import { C, R, S } from "@/src/theme";
+import { C, S } from "@/src/theme";
 
 const OFFSET = 7 * 3_600_000;
 const thaiDayNo = (t: number) => Math.floor((t + OFFSET) / 86_400_000);
@@ -30,7 +29,6 @@ function dueLabel(t: CrmTask, now = Date.now()): string {
 export default function CrmTasksScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const ownAi = useOwnAi();
   const navigation = useNavigation();
   const brand = useBrand();
   const params = useLocalSearchParams<{ systemId?: string; taskId?: string }>();
@@ -152,20 +150,6 @@ export default function CrmTasksScreen() {
             </View>
           ) : null}
           <CrmNotice text={rowError} tone="error" />
-
-          {ownAi ? (
-            <>
-          <View style={styles.scanHead}>
-            <Feather name="camera" size={14} color={C.text} />
-            <Text style={crmStyles.sectionTitle}>สแกนนามบัตร</Text>
-          </View>
-          <Pressable testID="crm-scan-card-open" onPress={() => router.push(crmApiPath("/crm/scan-card", systemId))} style={({ pressed }) => [styles.scanBox, pressed && { backgroundColor: C.surface }]}>
-            <Feather name="camera" size={22} color={C.textDim} />
-            <Text style={styles.scanTitle}>สแกนนามบัตรลูกค้าใหม่</Text>
-            <Text style={crmStyles.faint}>ถ่ายรูป → AI อ่านและสร้าง lead ให้ทันที</Text>
-          </Pressable>
-            </>
-          ) : null}
         </ScrollView>
         <CrmTabBar active="tasks" bottom={insets.bottom} onDeals={() => router.push(crmApiPath("/crm", systemId))} onTasks={() => undefined} onMenu={() => openDrawerFrom(navigation)} />
       </PageColumn>
@@ -185,7 +169,4 @@ const styles = StyleSheet.create({
   rowDone: { color: C.textFaint, textDecorationLine: "line-through" },
   check: { width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, borderColor: C.textFaint, alignItems: "center", justifyContent: "center" },
   checkOn: { backgroundColor: C.text, borderColor: C.text },
-  scanHead: { flexDirection: "row", alignItems: "center", gap: S.sm, marginTop: S.sm },
-  scanBox: { borderWidth: 1.5, borderStyle: "dashed", borderColor: C.textFaint, borderRadius: R.lg, paddingVertical: S.xl, alignItems: "center", gap: S.xs },
-  scanTitle: { color: C.text, fontSize: 14, fontFamily: "IBMPlexSansThai_700Bold", marginTop: S.xs },
 });
