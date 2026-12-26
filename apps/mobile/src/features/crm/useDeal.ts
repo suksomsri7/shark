@@ -4,26 +4,38 @@ import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useAuth } from "@/src/lib/auth-context";
 import { useFront, useLeave } from "./useFront";
-import { crmApi, isDenied, loadFail, newKey, openIn, type LoadFail, type Scope } from "./api";
+import { crmApi, isDenied, loadFail, newKey, openIn, whyOf, type LoadFail, type Scope, type Why } from "./api";
 import { emitChanged, onChanged, say } from "./bus";
-import { DealStore, type DealData, type DealNotice } from "./dealStore";
+import { saveLinesFlow, withApproval } from "./dealAct";
+import { isBoss } from "./dealMenu";
+import { DOC_BODY, type DocKind, type LinesBody } from "./dealMoney";
+import { DealStore, type DealData, type DealNotice, type Forecast } from "./dealStore";
 import { draftOf, returnNote, takeNote } from "./drafts";
+import { learnDeal, runAct, type Target } from "./entityAct";
 import type { Ask, Extra } from "./moves";
 import { useCrmT } from "./strings";
 import { lateMoveText, moveBar, useBar } from "./useBar";
 import { missingOf } from "./wire";
+
+/** แผ่นของดีล (DealSheets · LinesSheet) — เปิดได้ทีละแผ่น */
+export type DealSheetKind = "menu" | "edit" | "owner" | "forecast" | "pipeline" | "reopen" | "delete" | "quote" | "invoice" | "lines";
+const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
 export type DealCtl = ReturnType<typeof useDeal>;
 
 /** `dealId` null = ยังไม่เปิด (แผงของแท็บเล็ต) */
 export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | null; sys: string | null; tenantId: string; /** ดีลถูกลบ/โอนจนมองไม่เห็น ⇒ ปิดจอ/แผง */ onGone: () => void }) {
   const t = useCrmT();
-  const { user } = useAuth();
+  const { user, tenants } = useAuth();
+  const boss = isBoss(tenants.find((x) => x.tenantId === tenantId)?.role);
   const owner = `${user?.id ?? ""}:${tenantId}`;
   const [data, setData] = useState<DealData | null>(null);
   const [error, setError] = useState<LoadFail | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [scope, setScope] = useState<Scope | null>(null);
+  const [sheet, setSheet] = useState<DealSheetKind | null>(null);
+  /** โน้ตที่ส่งสำเร็จแล้วกี่ใบ (แถบเวลาโหลดใหม่ตามนี้) */
+  const [noted, setNoted] = useState(0);
   const [rev, setRev] = useState(0); // ช่องโน้ตอ่านค่าใหม่เมื่อถูกหยิบไปส่ง/คืนกลับมา
   const storeRef = useRef<DealStore | null>(null);
   const { bar, show, close, clear } = useBar(() => storeRef.current?.commitTick());
@@ -49,7 +61,8 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       isDenied,
       newKey,
       nowMs: () => Date.now(),
-      sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+      sleep,
+      onLoaded: (v) => learnDeal({ who: owner, kind: "deal", id: dealId }, v.deal.docs.map((x) => x.type)),
       onData: (d) => {
         setData(d);
         setScope((s) => (s?.systemId === at ? s : sc()));
@@ -77,6 +90,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       onGone: (title) => {
         setData(null);
         setAsk(null);
+        setSheet(null);
         clear();
         emitChanged("deal", tenantId); // การ์ดหายจากจอดีล
         say({ owner, text: tRef.current("dealGone", { title }), bad: true, leaving: true });
@@ -93,6 +107,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
     setData(null);
     setError(null);
     setAsk(null);
+    setSheet(null);
     clear();
     if (!store) return;
     store.live.alive = true;
@@ -122,6 +137,16 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
   );
 
   const draft = draftOf(owner, dealId ?? "");
+  // ── แผ่นของดีล: ใบ/ระบบจับไว้ตอนกด · รหัสกันซ้ำคงเดิมเมื่อยังไม่รู้ผล (entityAct.ts) ──
+  const did = dealId ?? "";
+  const act = useCallback(
+    async (name: string, body: unknown, go: (s: Scope, key: string) => Promise<unknown>, load: "all" | "none" = "all"): Promise<Why | null> => {
+      if (!store || !scope) return { text: tRef.current("failed"), unsure: false };
+      const at: Target = { who: owner, kind: "deal", id: did };
+      return runAct(store, at, name, body, (key) => go(scope, key), { load }, sleep);
+    },
+    [store, scope, owner, did],
+  );
   return {
     data: data && data.deal.id === dealId ? data : null,
     error,
@@ -133,6 +158,70 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       clear();
       u?.();
     },
+    id: dealId,
+    who: owner,
+    store,
+    /** เจ้าของร้าน/ผู้จัดการ */
+    boss,
+    sheet,
+    setSheet,
+    close: useCallback(() => setSheet(null), []),
+    noted,
+    /** op deals.update */
+    edit: useCallback((body: { title?: string; valueSatang?: number; expectedCloseAt?: string | null }) => act("edit", body, (s, k) => crmApi.updateDeal(s, did, body, k)), [act, did]),
+    setForecast: useCallback((v: Forecast) => act("forecast", v, (s, k) => crmApi.updateDeal(s, did, { forecastCategory: v }, k)), [act, did]),
+    /** op deals.reassign — โอนแล้วตัวเองมองไม่เห็น = โหลดซ้ำได้ 404 แล้วปิดเอง */
+    assign: useCallback((userId: string) => withApproval((watch) => act("owner", userId, (s, k) => watch(() => crmApi.assignDeal(s, did, userId, k)))), [act, did]),
+    /** op deals.pipeline.set */
+    movePipeline: useCallback((pipelineId: string) => act("pipeline", pipelineId, (s, k) => crmApi.setPipeline(s, did, pipelineId, k)), [act, did]),
+    /** op deals.reopen */
+    reopen: useCallback((body: { stageId: string; reason: string }) => act("reopen", body, (s, k) => crmApi.reopenDeal(s, did, body, k)), [act, did]),
+    /** op deals.delete — สำเร็จ = ปิดจอ/แผงเอง (ข้อความขึ้นที่จอถัดไป) */
+    remove: useCallback(
+      async (reason: string) => {
+        store?.commitTick();
+        const why = await act("delete", reason, (s, k) => crmApi.deleteDeal(s, did, reason, k), "none");
+        if (!why && store?.live.alive) {
+          store.removed();
+          setData(null);
+          setSheet(null);
+          clear();
+          leave();
+        }
+        return why;
+      },
+      [act, did, store, clear, leave],
+    ),
+    /** op deals.quote / deals.invoice — เนื้อคงที่ (DOC_BODY) */
+    issue: useCallback(
+      async (doc: DocKind) => {
+        let created = true;
+        const why = await act(doc, DOC_BODY[doc], async (s, k) => {
+          const r = await crmApi.issueDoc(s, did, doc, DOC_BODY[doc], k);
+          created = r?.created !== false;
+        });
+        return { why, created };
+      },
+      [act, did],
+    ),
+    /** op deals.lines.set — อ่านของจริงก่อน (deals.get) แล้วค่อยแทนที่ทั้งชุด */
+    saveLines: useCallback(
+      async (mine: LinesBody, base: LinesBody, tried: boolean) => {
+        if (!scope) return { why: { text: tRef.current("failed"), unsure: false }, asked: false, now: null };
+        const r = await saveLinesFlow({
+          base,
+          mine,
+          tried,
+          read: () => crmApi.dealNow(scope, did),
+          write: () => withApproval((watch) => act("lines", mine, (s, k) => watch(() => crmApi.setLines(s, did, mine, k)))),
+          whyRead: whyOf,
+          clash: tRef.current("itemsClash"),
+        });
+        if (r.now || (!r.why && !r.asked)) void store?.live.load(true); // จอข้างหลังต้องเป็นของจริง (ทำไปแล้ว/คนอื่นแก้)
+        return r;
+      },
+      [act, did, scope, store],
+    ),
     say: useCallback(
       (text: string, bad: boolean) => {
         storeRef.current?.commitTick(); // แถบย้อนกลับถูกแทน
@@ -159,7 +248,10 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       const sent = takeNote(draft, newKey);
       if (!sent || !store) return;
       setRev((n) => n + 1);
-      await store.note(sent.text, sent.key).catch((e: unknown) => returnNote(draft, sent, e));
+      await store.note(sent.text, sent.key).then(
+        () => setNoted((n) => n + 1),
+        (e: unknown) => returnNote(draft, sent, e),
+      );
       setRev((n) => n + 1);
     },
   };
