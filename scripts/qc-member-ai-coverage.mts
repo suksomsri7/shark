@@ -329,22 +329,21 @@ try {
   const pdClear = await cardOf("member_update", { customerId: someMember.id, tags: [], ownerUserId: null, homeUnitId: null });
   const has = (x: string, ws: string[]) => ws.every((w) => x.includes(w));
   chk("AICM-PD.6", "การ์ดสมัคร/แก้ไขบอกที่มาของความยินยอม · รหัสผู้แนะนำ · รายละเอียดที่มา · สาขาประจำ · แทนที่แท็กทั้งชุด · เปลี่ยนผู้ดูแล (บรรทัดหัว/publicHead ไม่มีค่ารหัสผู้แนะนำ/แท็ก · บรรทัดรายละเอียดมีค่าจริง) · ล้างค่า = บอกว่าล้าง · ไม่ส่ง = ไม่มีบรรทัด",
-    !!pdUnit && has(pdMore.head, ["ที่มาของความยินยอม: ไลน์ = ลูกค้าตั้งเอง (ผู้เรียกระบุเอง), เอสเอ็มเอส = ฟอร์มสมัคร (ผู้เรียกระบุเอง)", "มีรหัสผู้แนะนำ", "มีรายละเอียดที่มา", `กำหนดสาขาประจำ "${pdUnit.name}"`]) && !/QCREF77|QCDETAIL/.test([pdMore.head, pdMore.pub].join()) && pdMore.full.split("\n").slice(1).some((l) => l.includes("QCREF77"))
-    && pdOne.includes("ที่มาของความยินยอม: พนักงานบันทึก") && has(pdEdit.head, ["แทนที่แท็กทั้งชุด 2 แท็ก", "เปลี่ยนผู้ดูแลสมาชิก", `กำหนดสาขาประจำ "${pdUnit.name}"`]) && ![pdEdit.head, pdEdit.pub].some((x) => x.includes("qctag")) && pdEdit.full.split("\n").slice(1).some((l) => l.includes("qctag-a") && l.includes("qctag-b")) && ![pdMore.pub, pdEdit.pub].some((x) => x.includes(pdUnit.name)) && pdMore.full.split("\n").slice(1).some((l) => l.includes("QCDETAIL"))
+    !!pdUnit && has(pdMore.head, ["ที่มาของความยินยอม: ผ่านระบบภายนอก", "มีรหัสผู้แนะนำ", "มีรายละเอียดที่มา", `กำหนดสาขาประจำ "${pdUnit.name}"`]) && !/QCREF77|QCDETAIL/.test([pdMore.head, pdMore.pub].join()) && pdMore.full.split("\n").slice(1).some((l) => l.includes("QCREF77"))
+    && pdOne.includes("ที่มาของความยินยอม: ผ่านระบบภายนอก") && has(pdEdit.head, ["แทนที่แท็กทั้งชุด 2 แท็ก", "เปลี่ยนผู้ดูแลสมาชิก", `กำหนดสาขาประจำ "${pdUnit.name}"`]) && ![pdEdit.head, pdEdit.pub].some((x) => x.includes("qctag")) && pdEdit.full.split("\n").slice(1).some((l) => l.includes("qctag-a") && l.includes("qctag-b")) && ![pdMore.pub, pdEdit.pub].some((x) => x.includes(pdUnit.name)) && pdMore.full.split("\n").slice(1).some((l) => l.includes("QCDETAIL"))
     && has(pdClear, ["เอาแท็กออกทั้งหมด", "เอาผู้ดูแลสมาชิกออก", "เอาสาขาประจำออก"]) && !/ที่มาของความยินยอม|รหัสผู้แนะนำ|รายละเอียดที่มา|สาขาประจำ/.test(pd.none) && !/แท็ก|ผู้ดูแล|สาขาประจำ/.test(pdUpd.full), "ครบทุกช่อง", JSON.stringify([pdMore, pdOne, pdEdit, pdClear]));
   // รอบแก้ที่แปด M-6 + มติเจ้าของ 26 ธ.ค.: AI ภายนอกสมัครให้โดยไม่ส่งที่มา = บันทึก (และการ์ดบอก) ว่าผ่านระบบภายนอก
   const DEF = "ผ่านระบบภายนอก";
   const mixed = await reg7({ marketingConsent: true, consents: [{ channel: "SMS", granted: false }, { channel: "LINE", granted: true, source: "STAFF" }] });
-  chk("AICM-PD.9", "บันทึกความยินยอมโดยไม่ส่งที่มา = การ์ดบอกว่าผ่านระบบภายนอก (สวิตช์รวม · รายช่อง · ปนกับช่องที่ส่งมา) · ส่งมาครบ = ใช้ที่มานั้น · ไม่มีความยินยอม = ไม่มีบรรทัด",
-    [pd.all, pd.each].every((x) => x.includes(`ที่มาของความยินยอม: ${DEF}`)) && has(mixed, [`เอสเอ็มเอส = ${DEF}`, "ไลน์ = พนักงานบันทึก", `ช่องทางอื่น = ${DEF}`]) && ![pdOne, pdMore.full, pd.none, pd.off].some((x) => x.includes(DEF) || x.includes("ค่าปริยาย")), DEF, JSON.stringify([pd.all, pd.each, mixed, pdOne, pd.none]), "MAJOR");
-  // รอบแก้ที่เก้า N-1: ที่มาที่ผู้เรียกส่งเอง = บอกว่าผู้เรียกระบุเอง (ทุกค่า รวม API) · ค่าที่ระบบใส่ให้ = ไม่มีวงเล็บ
-  const SELF = "(ผู้เรียกระบุเอง)";
+  chk("AICM-PD.9", "บันทึกความยินยอมโดยไม่ส่งที่มา = การ์ดบอกว่าผ่านระบบภายนอก (สวิตช์รวม · รายช่อง · ปนกับช่องที่ส่งมา · ส่งมาครบ) · ไม่มีความยินยอม = ไม่มีบรรทัด",
+    [pd.all, pd.each, mixed, pdOne, pdMore.full].every((x) => x.split(`ที่มาของความยินยอม: ${DEF}`).length === 2) && ![pd.none, pd.off].some((x) => x.includes(DEF) || x.includes("ค่าปริยาย")), DEF, JSON.stringify([pd.all, pd.each, mixed, pdOne, pd.none]), "MAJOR");
+  // มติเจ้าของ 26 ธ.ค. (N-1): ผู้เรียกภายนอกอ้างที่มาอื่นไม่ได้ — ส่งค่าใดมาการ์ดก็บอกผ่านระบบภายนอก และไม่มีค่าที่อ้างอยู่ที่ไหนบนการ์ด
   const srcs: string[] = [];
-  for (const [v, l] of [["STAFF", "พนักงานบันทึก"], ["SIGNUP_FORM", "ฟอร์มสมัคร"], ["CUSTOMER_SELF", "ลูกค้าตั้งเอง"], ["API", DEF], ["LIFF", "LINE (LIFF)"], ["IMPORT", "นำเข้าไฟล์"]] as const) {
-    const a = (await reg7({ consents: [{ channel: "LINE", granted: true, source: v }] })).split("\n")[0]!, b = (await cardOf("member_consent_set", { customerId: someMember.id, channel: "LINE", granted: true, source: v })).split("\n")[0]!;
-    for (const [k, x] of [["สมัคร", a], ["บันทึกความยินยอม", b]] as const) if (!x.includes(`ที่มาของความยินยอม: ${l} ${SELF}`)) srcs.push(`${k} ${v}: ${x}`);
+  for (const [v, l] of [["STAFF", "พนักงานบันทึก"], ["SIGNUP_FORM", "ฟอร์มสมัคร"], ["CUSTOMER_SELF", "ลูกค้าตั้งเอง"], ["LIFF", "LINE (LIFF)"], ["IMPORT", "นำเข้าไฟล์"], ["API", "(ผู้เรียกระบุเอง)"]] as const) {
+    const a = await reg7({ consents: [{ channel: "LINE", granted: true, source: v }] }), b = await cardOf("member_consent_set", { customerId: someMember.id, channel: "LINE", granted: true, source: v });
+    for (const [k, x] of [["สมัคร", a], ["บันทึกความยินยอม", b]] as const) if (!x.split("\n")[0]!.includes(`ที่มาของความยินยอม: ${DEF}`) || x.includes(l) || x.includes("ผู้เรียกระบุเอง") || (v !== "API" && x.includes(v))) srcs.push(`${k} ${v}: ${x}`);
   }
-  chk("AICM-PD.11", "ผู้เรียกส่งที่มาของความยินยอมเอง (6 ค่า × สมัคร/บันทึกความยินยอม) = การ์ดบอก (ผู้เรียกระบุเอง) · ระบบใส่ให้ = ไม่มีวงเล็บ · ปนกัน = แยกรายช่อง", srcs.length === 0 && ![pd.all, pd.each].some((x) => x.includes(SELF)) && has(mixed, [`เอสเอ็มเอส = ${DEF},`, `ไลน์ = พนักงานบันทึก ${SELF}`]) && mixed.split(SELF).length === 2, SELF, srcs.join(" | ") || JSON.stringify([pd.all, pd.each, mixed]), "MAJOR");
+  chk("AICM-PD.11", "ผู้เรียกภายนอกส่งที่มาของความยินยอมเอง (6 ค่า × สมัคร/บันทึกความยินยอม) = การ์ดบอกผ่านระบบภายนอกเสมอ · ไม่แสดงค่าที่อ้าง", srcs.length === 0, DEF, srcs.join(" | "), "MAJOR");
   const wide = { firstName: "ก".repeat(80), lastName: "ข".repeat(80), name: "ค".repeat(160), email: MAIL };
   const pdLong = [await reg7({ ...wide, marketingConsent: true, consents: [{ channel: "SMS", granted: false }] }), await reg7({ ...wide, consents: [{ channel: "LINE", granted: true }, { channel: "SMS", granted: false }] })];
   chk("AICM-PD.7", "ชื่อยาวสุดที่รับได้ → บรรทัดความยินยอมยังอยู่ครบใน 200 ตัวแรก (กล่องรวมแสดงแค่นั้น)", pdLong[0]!.slice(0, 200).includes(`${ALL_ON} ยกเว้น เอสเอ็มเอส`) && has(pdLong[1]!.slice(0, 200), ["ลูกค้ายินยอมรับข่าวสารทาง ไลน์", "ลูกค้าไม่ยินยอมรับข่าวสารทาง เอสเอ็มเอส"]), "อยู่ใน 200", JSON.stringify(pdLong.map((x) => x.slice(0, 200))), "MAJOR");
@@ -545,7 +544,7 @@ try {
     let seq = 0;
     const who = (x: Any) => ({ firstName: "ลูกค้า", phone: `08${String(Date.now() + ++seq).slice(-8)}`, source: "API", ...x });
     const rowsAt = async (phone: string) => { const c = await P.customer.findFirst({ where: { tenantId: X.t, phone }, select: { id: true } }); return c ? (await P.memberConsent.findMany({ where: { customerId: c.id }, orderBy: { channel: "asc" } })).map((r: Any) => `${r.channel}:${r.granted}:${r.source}`).join(" ") : "ไม่มีสมาชิก"; };
-    const scopes = ["member.customer.read", "member.customer.create"];
+    const scopes = ["member.customer.read", "member.customer.create", "member.customer.update"];
     const direct = async (actor: Any, x: Any) => { const input = who(x); await runOpAsActor(createOp, actor, { input, params: {}, requestId: `qc-cs-${seq}` }); return rowsAt(input.phone); };
     const restKey = memberApiKeyActor({ tenantId: X.t, systemId: X.s, keyId: "qc-cs-key", keyName: "QC", scopes });
     const inApp = { ...mt.userActor(X.t, X.s, { role: "OWNER", unitAccess: ["*"], permissions: {} }, X.u), via: "app" };
@@ -556,11 +555,24 @@ try {
     await P.apiKey.update({ where: { id: csKey.id }, data: { mcpEnabledAt: new Date() } });
     const mcpKey = actorMod.aiApiKeyActor({ tenantId: X.t, keyId: csKey.id, scopes, systemId: X.s }), mcpUser = actorMod.aiMemberActor(X.t, X.u, bossM);
     const SW = { marketingConsent: true }, EACH = { consents: [{ channel: "SMS", granted: false }, { channel: "LINE", granted: true }] }, OWN = { marketingConsent: true, consents: [{ channel: "SMS", granted: true, source: "STAFF" }] };
-    const cs = { restSw: await direct(restKey, SW), restEach: await direct(restKey, EACH), restOwn: await direct(restKey, OWN), keySw: await offered(mcpKey, SW), keyEach: await offered(mcpKey, EACH), userSw: await offered(mcpUser, SW), userOwn: await offered(mcpUser, OWN), none: await offered(mcpUser, {}), appSw: await direct(inApp, SW), appEach: await direct(inApp, EACH), appOwn: await direct(inApp, OWN) };
+    const cs = { restSw: await direct(restKey, SW), restEach: await direct(restKey, EACH), restOwn: await direct(restKey, OWN), keySw: await offered(mcpKey, SW), keyEach: await offered(mcpKey, EACH), keyOwn: await offered(mcpKey, OWN), userSw: await offered(mcpUser, SW), userOwn: await offered(mcpUser, OWN), none: await offered(mcpUser, {}), appSw: await direct(inApp, SW), appEach: await direct(inApp, EACH), appOwn: await direct(inApp, OWN) };
     const all3 = (src: string) => `EMAIL:true:${src} PUSH:true:${src} SMS:true:${src}`, two = (src: string) => `LINE:true:${src} SMS:false:${src}`;
     chk("AICM-CS.1", "คีย์ API ตรง · ข้อเสนอจากคีย์ API · ข้อเสนอจากแอปที่เชื่อมในนามคน: ไม่ส่งที่มา = บันทึก API (ผ่านระบบภายนอก) ทุกช่องทาง · ไม่มีความยินยอม = ไม่มีแถว", [cs.restSw, cs.keySw, cs.userSw].every((x) => x === all3("API")) && [cs.restEach, cs.keyEach].every((x) => x === two("API")) && cs.none === "", "API", JSON.stringify(cs), "CRITICAL");
-    chk("AICM-CS.2", "ส่งที่มาเอง = บันทึกค่านั้น (ช่องที่สวิตช์รวมเติมให้ = API)", [cs.restOwn, cs.userOwn].every((x) => x === "EMAIL:true:API PUSH:true:API SMS:true:STAFF"), "STAFF", JSON.stringify(cs), "CRITICAL");
+    chk("AICM-CS.2", "ผู้เรียกภายนอกอ้าง STAFF ตอนสมัคร (คีย์ตรง · ข้อเสนอจากคีย์ · ข้อเสนอในนามคน) = บันทึก API ทุกช่อง ไม่ตอบ error", [cs.restOwn, cs.keyOwn, cs.userOwn].every((x) => x === all3("API")), "API", JSON.stringify(cs), "CRITICAL");
     chk("AICM-CS.3", "พนักงานกดสมัครเองในแอป: คงค่าเดิม SIGNUP_FORM · ส่งที่มาเอง = ค่านั้น", cs.appSw === all3("SIGNUP_FORM") && cs.appEach === two("SIGNUP_FORM") && cs.appOwn === "EMAIL:true:SIGNUP_FORM PUSH:true:SIGNUP_FORM SMS:true:STAFF", "SIGNUP_FORM", JSON.stringify(cs), "CRITICAL");
+    // บันทึกความยินยอมรายช่อง: ภายนอกอ้างค่าใดก็ได้ API · คนกดในแอป = ค่าที่จอส่ง
+    const setOp = reg.MEMBER_OPS.find((o: Any) => o.id === "consents.set");
+    const sets: Record<string, string> = {};
+    const lineOf = async (id: string) => { const c = await P.memberConsent.findFirst({ where: { customerId: id, channel: "SMS" } }); return c ? `${c.granted}:${c.source}` : "ไม่มีแถว"; };
+    const fresh = async () => (await P.customer.create({ data: { tenantId: X.t, memberSystemId: X.s, name: "ลูกค้าความยินยอม", memberCode: `CS${++seq}${String(Date.now()).slice(-6)}`, source: "API" } })).id as string;
+    for (const v of ["STAFF", "SIGNUP_FORM", "CUSTOMER_SELF", "LIFF", "IMPORT", "API"]) {
+      const input = { channel: "SMS", granted: true, source: v };
+      for (const [k, actor] of [["rest", restKey], ["app", inApp]] as const) { const id = await fresh(); await runOpAsActor(setOp, actor, { input, params: { id }, requestId: `qc-cs-${++seq}` }); sets[`${k} ${v}`] = await lineOf(id); }
+      if (v !== "STAFF") continue;
+      for (const [k, actor] of [["key", mcpKey], ["user", mcpUser]] as const) { const id = await fresh(); const o = await run(X.t, actor, "member_consent_set", { customerId: id, ...input }); const e = o.proposalId ? await exec(X.t, bossM, X.u, String(o.proposalId)) : null; sets[`${k} ${v}`] = e?.ok ? await lineOf(id) : `ERR:${JSON.stringify([o, e]).slice(0, 300)}`; }
+    }
+    chk("AICM-CS.4", "บันทึกความยินยอมรายช่อง: คีย์ตรง (6 ค่า) · ข้อเสนอจากคีย์ · ข้อเสนอในนามคน = บันทึก API เสมอ", Object.entries(sets).filter(([k]) => !k.startsWith("app")).every(([, x]) => x === "true:API") && Object.keys(sets).length === 14, "API", JSON.stringify(sets), "CRITICAL");
+    chk("AICM-CS.5", "บันทึกความยินยอมรายช่อง: คนในแอป (แยกด้วยทางเข้าที่ระบบตั้งเอง) = ค่าที่จอส่ง", ["STAFF", "SIGNUP_FORM", "CUSTOMER_SELF", "LIFF", "IMPORT", "API"].every((v) => sets[`app ${v}`] === `true:${v}`), "ค่าเดิม", JSON.stringify(sets), "CRITICAL");
     console.log(`  ตัวอย่างการ์ด (รอบแก้ที่แปด):\n${[["ขายบัตร ผู้ซื้อ=ผู้รับ", gsell], ["สมัคร+รหัสผู้แนะนำ+แท็ก", refOk], ["เดียวกัน คนจำกัดสาขา", refFar]].map(([l, v]: Any) => `    [${l}]\n      full: ${v.full.replace(/\n/g, "\n            ")}\n      publicHead: ${v.pub}`).join("\n")}\n    [ชื่อมีเครื่องหมายคำพูด+ตัวคั่น]\n      ${forgeSample.replace(/\n/g, "\n      ")}`);
   }
   const N4_M = ["review_get", "review_list", "referral_list", "segment_members"];
