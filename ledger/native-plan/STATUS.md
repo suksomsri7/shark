@@ -3,6 +3,14 @@
 แต่ละ session แก้เฉพาะบล็อกของตัวเอง · บนสุดของบล็อก = ล่าสุด · คำขอรวมเข้า main เขียนที่นี่
 
 ## ฐาน (`session/native-base`)
+- ✅ 26 ธ.ค. ~22:20 ไทย · **🚀 จอ CRM (จอดีล + ชุดสอง) ขึ้น production แล้ว — main = `9f26e1f95`** · คำสั่งเจ้าของพิมพ์ในห้องฐาน: "push จอ CRM + เปิดสวิตช์ CRM ให้ SIAM DIVE CENTER + OTA · อนุญาตอ่านฐานจริงแบบอ่านอย่างเดียวเพื่อเช็กว่า CRM ของร้านเป็นรุ่น 2"
+  - push แบบ ff `759a73226..9f26e1f95` (ตรวจก่อนว่า origin/main ยัง `759a73226`) · Vercel `dpl_6L4qpsrVxaFJje8pdhi1QBXbxUHP` READY · ตรวจ production: /login 200 · /api/mobile/me 401 · /api/mobile/v1/crm/deals 401 · /api/mobile/v1/kanban/boards 401 · เส้นทางไม่มีจริง 404 · ไม่มี migration
+  - ทรี worker VPS `/root/projects/shark-in-th` = `9f26e1f95` (ff · ไม่มี prisma/package เปลี่ยน) · crm-cron รอบนาทีหลังอัปเดต ล้ม 0
+  - เช็กฐานจริง (อ่านอย่างเดียว · ธุรกรรม READ ONLY): `siam-dive-center` มี CRM 2 ใบ — ใบที่ active `cmtdvoopr000004jpf1vaply9` uiVersion 2 · อีกใบ inactive (ไม่ถูกแตะ)
+  - **สวิตช์:** `native-switch.mts set siam-dive-center CRM on` dry-run → เขียนจริง (`--by` `--reason` ลง audit) · อ่านซ้ำยืนยัน 1 ระบบ · ทั้งระบบ native 2 ระบบ (CRM + KANBAN ของ `siam-dive-center`) · ปิดกลับ: `set siam-dive-center CRM off --dry-run` แล้วรันจริง
+  - **OTA** runtime 2.0.0 จาก `/root/projects/shark-native-hideai-crm/apps/mobile` ที่ `9f26e1f95`: iOS production กลุ่ม `16afdd84-9679-4578-8f7d-73bb2458059e` · Android preview กลุ่ม `921663f9-41aa-4196-8dae-9ba88f2eb162` · ตัวช่วย `/root/native-runs/base-b/ctl/ota.sh` (ใต้ `iso.sh` 8G)
+  - ยังไม่ได้ตรวจ: เครื่องจริง (รอเจ้าของลอง) · เมนู "เปิดแบบเว็บ" กับ WebView จริง · เครื่องมือ CRM ใหม่ผ่านการเชื่อม AI จริง
+  - **ทุก session: rebase/merge จาก `origin/main` `9f26e1f95` ก่อนคำขอรวมถัดไป** · ของกลางใหม่: `idNamesWithin` มี `nameFor(key, id)` + ธง `bound` (`src/lib/api/payload-detail.ts`) · `safeCardSummary` มี `linesBuilt` (`src/lib/core/card-text.ts`)
 - 26 ธ.ค. ค่ำ · **ก้อน "จอ CRM (จอดีล + ชุดสอง) ทับซ่อน AI" พร้อมขอคำสั่ง push — `origin/wip/hideai-crm-integrate` `9f26e1f95`** (ต่อท้าย main `759a73226` ตรง ๆ · ไม่มี migration) · คำสั่งเจ้าของในห้องฐาน: "รวมจอ CRM (จอดีล + ชุดสอง) ทับซ่อน AI ให้ผู้ตรวจอิสระอ่านจุดชน แล้วมาขอคำสั่ง push" · **ยังไม่ push · ไม่เปิดสวิตช์ · ไม่ OTA**
   - main ขยับวันนี้: ซ่อน AI ขึ้น production = `759a73226` (ห้องซ่อน AI push เองตามคำสั่งเจ้าของในห้องนั้น · ฐานตรวจ: /login 200 · /api/mobile/me 401 · ประตูแอป 401 · ทรี worker VPS = `759a73226`)
   - commit บนสาขา: `43716bba4` merge (จุดชน 6) · `c7db11550` ข้อสอบ NSW-7.14 ตามโครงสามแท็บ · `414aeae95` **M1** (ของเดิมบน main: ชื่อจากรหัสผิดช่องถึงคีย์ API/AI ภายนอก — cherry-pick เดี่ยวลง main ได้) · `630d3ddfb` M2 (เป้าหมายจริงก่อนข้อความผู้เรียกบนการ์ด 4 คำสั่งใหม่) · `9f26e1f95` R2 (ทางแก้ใบเมื่อผู้อ่านมองไม่เห็นเป้าหมาย + ปฏิเสธบันทึกสายไร้เป้าหมายตอนเสนอ)
