@@ -98,7 +98,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
         middle={wide ? tabs : undefined}
         right={
           <>
-            <PlainIconBtn testID="crm.customers.search-all" icon="search" label={t("search")} />
+            <PlainIconBtn testID="crm.customers.search-all" icon="search" label={t("search")} onPress={nav.search} />
             <PlainIconBtn testID="crm.customers.menu" icon="more-horizontal" label={t("sysMenu")} onPress={() => setMenu(true)} />
           </>
         }
@@ -209,7 +209,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
       </WhoseSheet>
       <LeadSheets scope={h.home?.scope ?? null} who={who} adding={adding} onClose={() => setAdding(null)} onOpenContact={(id) => (setAdding(null), openPerson(id))} onOpenCompany={(id) => (setAdding(null), openFirm(id))} />
       {side.sheets}
-      <WebMenuSheet open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? null} onClose={() => setMenu(false)} />
+      <WebMenuSheet open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? sys} onClose={() => setMenu(false)} />
     </View>
   );
 }

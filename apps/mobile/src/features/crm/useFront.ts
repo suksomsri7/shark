@@ -1,5 +1,6 @@
 // จอนี้อยู่ข้างหน้าไหม — ใช้กับข้อความข้ามจอ · การโหลดเบื้องหลัง · การปิดตัวเองเมื่อของหาย
 import { useCallback, useRef, type RefObject } from "react";
+import { BackHandler } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { onSay, type Say } from "./bus";
 
@@ -40,4 +41,19 @@ export function useLeave(leave: () => void, front: RefObject<boolean>): () => vo
     if (front.current) go.current();
     else due.current = true;
   }, [front]);
+}
+
+/** ปุ่มย้อนของ Android = ปิดเนื้อจอนี้ (ในแผง = ถอยใบก่อนหน้า) · เฉพาะเมื่อจออยู่ข้างหน้า */
+export function useHardwareBack(go: () => void): void {
+  const to = useRef(go);
+  to.current = go;
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        to.current();
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
 }

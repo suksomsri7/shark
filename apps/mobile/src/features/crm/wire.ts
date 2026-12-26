@@ -1,6 +1,6 @@
 // คำตอบของประตูแอป (/api/mobile/v1/crm) → ข้อมูลของจอ — 🔴 ที่เดียวที่รู้รูปคำตอบของเซิร์ฟเวอร์ (สัญญา: C2a-notes.md · ยังรอผู้ตรวจอิสระ อาจขยับ)
 import type { Board } from "./dealsStore";
-import type { Deal, Task } from "./dealStore";
+import type { Deal, Forecast, Task } from "./dealStore";
 import type { DealCard, Stage, StageKind } from "./model";
 
 type ApiStage = { id: string; name: string; kind: StageKind };
@@ -25,10 +25,18 @@ export const boardOf = (b: ApiBoard): Board => ({
 });
 
 const stageOf = (s: ApiStage): Stage => ({ id: s.id, name: s.name, kind: s.kind });
+type ApiLine = { id: string; productId: string | null; name: string; qty: number; unitPriceSatang: number; discountBp: number; vatRateBp: number | null; note: string | null; amountSatang: number; priceChanged?: boolean };
+type ApiDoc = { id: string; docType: string; docNo: string | null; status: string; grandTotal: number };
 export type ApiDeal = {
-  deal: { id: string; title: string; valueSatang: number; stageId: string; expectedCloseAt: string | null; nextStep: string | null };
+  deal: { id: string; title: string; valueSatang: number; stageId: string; expectedCloseAt: string | null; nextStep: string | null; pipelineId?: string; ownerUserId?: string | null; forecastCategory?: Forecast; discountBp?: number; hasPendingLines?: boolean; quotationDocId?: string | null; invoiceDocId?: string | null };
+  pipeline?: { id: string; name: string };
   stages: ApiStage[];
-  lines: unknown[];
+  lines: ApiLine[];
+  subtotalSatang?: number;
+  discountSatang?: number;
+  docs?: ApiDoc[];
+  quotationDiffers?: boolean;
+  history?: { id: string; fromStageName: string | null; toStageName: string; byName: string | null; enteredAt: string }[];
   timeline: { kind?: string }[];
   company: { name: string } | null;
   contact: { id: string; name: string };
@@ -51,6 +59,19 @@ export const dealOf = (d: ApiDeal): Deal => ({
   closeAt: d.deal.expectedCloseAt,
   owner: d.owner?.name ?? null,
   lines: d.lines?.length ?? 0,
+  pipelineId: d.pipeline?.id ?? d.deal.pipelineId ?? null,
+  pipeline: d.pipeline?.name ?? null,
+  ownerId: d.deal.ownerUserId ?? null,
+  forecast: d.deal.forecastCategory ?? null,
+  items: (d.lines ?? []).map((x) => ({ id: x.id, name: x.name, qty: x.qty, unitSatang: x.unitPriceSatang, discountBp: x.discountBp ?? 0, vatBp: x.vatRateBp ?? null, note: x.note ?? null, productId: x.productId ?? null, amountSatang: x.amountSatang, priceChanged: !!x.priceChanged })),
+  discountBp: d.deal.discountBp ?? 0,
+  subtotalSatang: d.subtotalSatang ?? 0,
+  discountSatang: d.discountSatang ?? 0,
+  docs: (d.docs ?? []).map((x) => ({ id: x.id, type: x.docType, no: x.docNo ?? null, status: x.status, totalSatang: x.grandTotal })),
+  hasDocs: !!(d.deal.quotationDocId || d.deal.invoiceDocId),
+  waitingApproval: !!d.deal.hasPendingLines,
+  quoteDiffers: !!d.quotationDiffers,
+  history: (d.history ?? []).map((x) => ({ id: x.id, from: x.fromStageName, to: x.toStageName, by: x.byName, at: x.enteredAt })),
   moves: movesOf(d.timeline ?? []),
   lostReason: d.lostReason?.label ?? null,
 });
@@ -95,7 +116,7 @@ export type ApiFound = { id: string; name: string; companyName: string | null };
 export const foundOf = (x: ApiFound): Found => ({ id: x.id, name: x.name, company: x.companyName });
 
 /** สายงานขายที่ดีลใหม่จะลง + ขั้นแรกที่เปิดอยู่ */
-export type ApiPipeline = { id: string; isDefault: boolean; archivedAt: string | null; stages: (ApiStage & { sortOrder: number })[] };
+export type ApiPipeline = { id: string; name: string; isDefault: boolean; archivedAt: string | null; stages: (ApiStage & { sortOrder: number })[] };
 export function startOf(list: ApiPipeline[], wanted: string | null): { pipelineId: string; stage: string } | null {
   const live = list.filter((p) => !p.archivedAt);
   const p = live.find((x) => x.id === wanted) ?? live.find((x) => x.isDefault) ?? live[0];
@@ -349,3 +370,22 @@ export const personRow = (c: ContactFull): Person => ({
   lead: c.lead, source: c.source, ownerId: c.ownerId, ownerName: c.owner, tags: c.tags, archived: c.archived, jobTitle: c.jobTitle, createdAt: c.createdAt,
 });
 export const firmRow = (d: CompanyFull): Firm => ({ id: d.id, name: d.name, industry: d.industry, openDeals: d.openDeals, archived: d.archived, ownerId: d.ownerId });
+
+// ───────────────────────── C5: ค้นหาทั้งระบบ · แถบเวลา ─────────────────────────
+/** op search — ไม่เกิน 10 ต่อกลุ่ม · 🔴 คำตอบไม่บอกว่าเจอเพราะช่องไหน และจอห้ามบอกเอง (คนที่ดูเบอร์/อีเมลไม่ได้ เซิร์ฟเวอร์ค้นจากชื่ออย่างเดียว) */
+export type ApiSearch = {
+  contacts: { id: string; name: string; companyName: string | null }[];
+  companies: { id: string; name: string; industry: string | null }[]; // openDealCount = ตัวเลขทั้งระบบ ไม่ใช่ที่คนนี้เห็น จึงไม่แสดง
+  deals: { id: string; title: string; stageName: string; valueSatang: number; contactName: string | null }[];
+};
+export type Hit = { kind: "contact" | "company" | "deal"; id: string; title: string; sub: string | null; valueSatang: number | null };
+export const hitsOf = (r: ApiSearch): Hit[] => [
+  ...(r.contacts ?? []).map((x): Hit => ({ kind: "contact", id: x.id, title: x.name, sub: blank(x.companyName), valueSatang: null })),
+  ...(r.deals ?? []).map((x): Hit => ({ kind: "deal", id: x.id, title: x.title, sub: joined(x.contactName, x.stageName) || null, valueSatang: x.valueSatang })),
+  ...(r.companies ?? []).map((x): Hit => ({ kind: "company", id: x.id, title: x.name, sub: blank(x.industry), valueSatang: null })),
+];
+
+/** op activities.list (ไม่ส่ง status = เพิ่มล่าสุดก่อน) */
+export type ApiAct = ApiActivity & { body: string | null; direction: "IN" | "OUT" | null; outcome: string | null; ownerName: string | null; createdAt: string; unverifiedFrom?: boolean };
+export type Act = { id: string; type: string; title: string; body: string | null; direction: "IN" | "OUT" | null; outcome: string | null; by: string | null; createdAt: string; startAt: string | null; dueAt: string | null; done: boolean; unverified: boolean };
+export const actOf = (x: ApiAct): Act => ({ id: x.id, type: x.type, title: x.title, body: blank(x.body), direction: x.direction ?? null, outcome: blank(x.outcome), by: blank(x.ownerName), createdAt: x.createdAt, startAt: x.startAt ?? null, dueAt: x.dueAt ?? null, done: !!x.doneAt, unverified: !!x.unverifiedFrom });

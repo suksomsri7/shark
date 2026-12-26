@@ -1,14 +1,14 @@
 // ดีลรายตัว (แบบ Deal.png · DealMoved.png · แผงของ TabDealOpen.png) — เนื้อจออย่างเดียว · แผ่นย้ายขั้นอยู่ใน MoveSheets.tsx (ต้องวางนอก AiryScreen)
-//   C3: สิ่งที่ต้องทำต่อ/คาดว่าปิดได้/ผู้ดูแล = อ่านอย่างเดียว ไม่มีลูกศร · รายการสินค้า/ความเคลื่อนไหว/เมนู ⋯ = เห็นแต่ยังไม่เปิดใช้ (C4)
+//   C5: เมนู ⋯ และแผ่นทั้งหมดอยู่ใน DealSheets.tsx · รายการสินค้า/ความเคลื่อนไหว = จอย่อย (แท็บเล็ต: เนื้อในแผงเดิม) · สิ่งที่ต้องทำต่อ = อ่านอย่างเดียว
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BackHandler, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Loading } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
+import { Field } from "./cards";
 import { Avatar } from "./DealCardView";
 import type { Deal, DealData, Task } from "./dealStore";
 import { dayText, lateDays, money, whenText } from "./format";
@@ -17,33 +17,22 @@ import { useCrmT } from "./strings";
 import { CrmTopBar } from "./TopBar";
 import { LoadErrorView, PlainIconBtn } from "./ui";
 import type { DealCtl } from "./useDeal";
-import { useCall } from "./useNav";
+import { useHardwareBack } from "./useFront";
+import { useCall, type CrmNav } from "./useNav";
 
 function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
   return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow), style]}>{children}</View>;
 }
 
-/** แถวข้อมูล (.row.pad .lbl) — อ่านอย่างเดียว */
-function Field({ label, value, empty, first = false, testID }: { label: string; value: string | null; empty: string; first?: boolean; testID: string }) {
+/** แถวที่เปิดจอต่อ */
+function LinkRow({ label, value, first = false, testID, onPress }: { label: string; value: string; first?: boolean; testID: string; onPress: () => void }) {
   const { c } = useTheme();
   return (
-    <View testID={testID} accessible accessibilityLabel={`${label} ${value ?? empty}`} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
-      <Text style={[styles.lbl, { color: c.textDim }]}>{label}</Text>
-      <Text style={[value ? styles.t : styles.val, styles.fill, { color: value ? c.text : c.textDim }]}>{value ?? empty}</Text>
-    </View>
-  );
-}
-
-/** แถวของจอที่ยังไม่เปิดใช้ — เห็นว่ามี แต่จางและกดไม่ได้ */
-function SoonRow({ label, value, first = false, testID }: { label: string; value: string; first?: boolean; testID: string }) {
-  const { c } = useTheme();
-  const t = useCrmT();
-  return (
-    <Pressable testID={testID} disabled accessibilityRole="button" accessibilityState={{ disabled: true }} accessibilityLabel={`${label} ${value}`} accessibilityHint={t("soon")} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
-      <Text style={[styles.t, styles.fill, { color: c.btnOff.fg }]}>{label}</Text>
-      <Text style={[styles.val, { color: c.btnOff.fg }]}>{value}</Text>
-      <Icon name="chevron-right" size={18} color={c.btnOff.fg} />
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} ${value}`} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <Text style={[styles.t, styles.fill, { color: c.text }]}>{label}</Text>
+      <Text style={[styles.val, { color: c.textDim }]}>{value}</Text>
+      <Icon name="chevron-right" size={18} color={c.textDim} />
     </Pressable>
   );
 }
@@ -123,29 +112,19 @@ function TaskRow({ task, done, first, now, canTick, onTick }: { task: Task; done
   );
 }
 
-export function DealBody({ ctl, wide, onClose, onOpenContact }: { ctl: DealCtl; wide: boolean; onClose: () => void; /** แตะแถวผู้ติดต่อ = เปิดลูกค้ารายคน */ onOpenContact?: (contactId: string) => void }) {
+export function DealBody({ ctl, wide, nav, onClose }: { ctl: DealCtl; wide: boolean; nav: CrmNav; onClose: () => void }) {
   const t = useCrmT();
   const insets = useSafeAreaInsets();
   const { data } = ctl;
   // ปุ่มย้อนของ Android = ปิดดีล · เฉพาะเมื่อจอนี้อยู่ข้างหน้า
-  const back = useRef(onClose);
-  back.current = onClose;
-  useFocusEffect(
-    useCallback(() => {
-      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-        back.current();
-        return true;
-      });
-      return () => sub.remove();
-    }, []),
-  );
+  useHardwareBack(onClose);
   return (
     <KeyboardFrame inSheet={false} bottomInset={insets.bottom} style={styles.fill}>
-      <CrmTopBar quiet screen="deal" title={t("deal")} wide={wide} onBack={onClose} right={<PlainIconBtn testID="crm.deal.menu" icon="more-horizontal" label={t("dealMenu")} />} />
+      <CrmTopBar quiet screen="deal" title={t("deal")} wide={wide} onBack={onClose} right={<PlainIconBtn testID="crm.deal.menu" icon="more-horizontal" label={t("dealMenu")} onPress={data ? () => ctl.setSheet("menu") : undefined} />} />
       {data ? (
         <>
-          <Main ctl={ctl} data={data} onOpenContact={onOpenContact} />
-          <Foot ctl={ctl} data={data} wide={wide} />
+          <Main ctl={ctl} data={data} nav={nav} />
+          <DealFoot ctl={ctl} data={data} wide={wide} />
         </>
       ) : (
         <View style={styles.state}>{ctl.error ? <LoadErrorView testID="crm.deal.load-error" fail={ctl.error} onRetry={ctl.retry} onBack={onClose} /> : <Loading testID="crm.deal.loading" />}</View>
@@ -156,7 +135,7 @@ export function DealBody({ ctl, wide, onClose, onOpenContact }: { ctl: DealCtl; 
   );
 }
 
-function Main({ ctl, data, onOpenContact }: { ctl: DealCtl; data: DealData; onOpenContact?: (contactId: string) => void }) {
+function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav }) {
   const { c } = useTheme();
   const t = useCrmT();
   const lang = useLang();
@@ -191,12 +170,22 @@ function Main({ ctl, data, onOpenContact }: { ctl: DealCtl; data: DealData; onOp
         {money(deal.valueSatang)}
       </Text>
       <Stepper deal={deal} enabled={data.canMove && !closed} onMove={ctl.move} />
-      {closed ? <Text style={[styles.note, { color: c.textDim }]}>{t("closedNote")}</Text> : null}
+      {closed ? (
+        <View style={styles.closed}>
+          <Text testID="crm.deal.closed" style={[styles.note, styles.fill, { color: c.textDim }]}>{t(ctl.boss ? "closedBoss" : "closedAsk")}</Text>
+          {/* op: deals.reopen (ผู้จัดการขึ้นไป) — เปิดแผ่นยืนยันสองจังหวะ */}
+          {ctl.boss ? (
+            <Pressable testID="crm.deal.reopen" onPress={() => ctl.setSheet("reopen")} accessibilityRole="button" style={[styles.reopen, { backgroundColor: c.chip.bg }]}>
+              <Text style={[styles.reopenT, { color: c.text }]}>{t("reopenDeal")}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
 
       <List style={styles.gap14}>
         <View style={[styles.row, styles.person]}>
           {/* แตะแถว = เปิดลูกค้ารายคน (op contacts.get) */}
-          <Pressable testID="crm.deal.contact" disabled={!onOpenContact} onPress={() => onOpenContact?.(deal.contact.id)} accessibilityRole="button" accessibilityLabel={deal.contact.name} style={styles.personHit}>
+          <Pressable testID="crm.deal.contact" onPress={() => nav.contact(deal.contact.id)} accessibilityRole="button" accessibilityLabel={deal.contact.name} style={styles.personHit}>
             <Avatar name={deal.contact.name} />
             <View style={styles.mid}>
               <Text style={[styles.t, { color: c.text }]}>{deal.contact.name}</Text>
@@ -211,8 +200,8 @@ function Main({ ctl, data, onOpenContact }: { ctl: DealCtl; data: DealData; onOp
 
       <List style={styles.gap12}>
         <Field first testID="crm.deal.next-step" label={t("nextStep")} value={deal.nextStep} empty={t("notSet")} />
-        <Field testID="crm.deal.close-at" label={t("closeAt")} value={deal.closeAt ? dayText(deal.closeAt, now, lang) : null} empty={t("noDate")} />
-        <Field testID="crm.deal.owner" label={t("owner")} value={deal.owner} empty={t("nobody")} />
+        <Field testID="crm.deal.close-at" label={t("closeAt")} value={deal.closeAt ? dayText(deal.closeAt, now, lang) : null} empty={t("noDate")} onPress={() => ctl.setSheet("edit")} />
+        <Field testID="crm.deal.owner" label={t("owner")} value={deal.owner} empty={t("nobody")} onPress={() => ctl.setSheet("owner")} />
         {deal.lostReason ? <Field testID="crm.deal.lost-reason" label={t("lostWhy")} value={deal.lostReason} empty="" /> : null}
       </List>
 
@@ -234,15 +223,15 @@ function Main({ ctl, data, onOpenContact }: { ctl: DealCtl; data: DealData; onOp
       ) : null}
 
       <List style={styles.gap12}>
-        <SoonRow first testID="crm.deal.lines" label={t("linesDocs")} value={t("itemCount", { n: deal.lines })} />
-        <SoonRow testID="crm.deal.timeline" label={t("timeline")} value={deal.moves} />
+        <LinkRow first testID="crm.deal.lines" label={t("linesDocs")} value={t("itemCount", { n: deal.lines })} onPress={() => nav.lines(deal.id)} />
+        <LinkRow testID="crm.deal.timeline" label={t("activity")} value={deal.moves} onPress={() => nav.timeline({ kind: "deal", id: deal.id })} />
       </List>
     </ScrollView>
   );
 }
 
-/** แถบล่าง "จดโน้ต" (.bar) · แถบข้อความลอยเหนือแถบนี้ */
-function Foot({ ctl, data, wide }: { ctl: DealCtl; data: DealData; wide: boolean }) {
+/** แถบล่าง "จดโน้ต" (.bar) · แถบข้อความลอยเหนือแถบนี้ — ใช้ทั้งจอดีลและแถบเวลาของดีล */
+export function DealFoot({ ctl, data, wide }: { ctl: DealCtl; data: DealData; wide: boolean }) {
   const { c } = useTheme();
   const t = useCrmT();
   const insets = useSafeAreaInsets();
@@ -299,7 +288,10 @@ const styles = StyleSheet.create({
   stgIn: { paddingHorizontal: 20, gap: 5 },
   step: { height: 44, borderRadius: 14, paddingHorizontal: 11, justifyContent: "center", minWidth: 44, alignItems: "center" },
   stepT: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
-  note: { fontSize: 14, lineHeight: 20, paddingTop: 10, paddingHorizontal: 4 },
+  note: { fontSize: 14, lineHeight: 20, paddingHorizontal: 4 },
+  closed: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 10 },
+  reopen: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: "center" },
+  reopenT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
   gap14: { marginTop: 14 },
   gap12: { marginTop: 12 },
   list: { borderRadius: 20 },
@@ -307,7 +299,6 @@ const styles = StyleSheet.create({
   person: { minHeight: 62, paddingVertical: 9 },
   personHit: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   task: { paddingLeft: 8 },
-  lbl: { width: 108, fontSize: 15, lineHeight: 21 },
   mid: { flex: 1, minWidth: 0 },
   t: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   s: { fontSize: 14, lineHeight: 20 },

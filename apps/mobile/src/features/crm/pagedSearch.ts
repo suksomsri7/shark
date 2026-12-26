@@ -75,6 +75,11 @@ export class PagedSearch<T, M = unknown> {
     }, this.deps.delay ?? TYPE_DELAY_MS);
   }
 
+  /** เริ่มด้วยคำค้นนี้เลย (คำขอเดียว ไม่หน่วง) */
+  open(q: string): Promise<void> {
+    this.state = { ...this.state, q: q.trim() };
+    return this.reload();
+  }
   /** หน้าแรกของคำค้นปัจจุบันเดี๋ยวนี้ (เปลี่ยนตัวกรอง · ลองใหม่ · ดึงลง) */
   reload(): Promise<void> {
     return this.first(0);
@@ -140,4 +145,26 @@ export class PagedSearch<T, M = unknown> {
     this.cancel();
     this.seq++;
   }
+}
+
+/** รายการที่ยังถามไม่ได้จนรู้ว่าต้องถามที่ไหน: เลือกตัวกรองไว้ก่อนได้ · รู้แล้ว = ถามรอบเดียวด้วยตัวกรองล่าสุด · เปลี่ยนที่ถาม = ผลของที่เดิมถูกทิ้ง */
+export class HeldSearch<T, M = unknown> {
+  private s: PagedSearch<T, M> | null = null;
+  constructor(private word = "") {}
+  open(s: PagedSearch<T, M>): () => void {
+    this.s?.dispose();
+    this.s = s;
+    void s.open(this.word);
+    return () => {
+      s.dispose();
+      if (this.s === s) this.s = null;
+    };
+  }
+  setWord(q: string): void {
+    this.word = q;
+    this.s?.setQuery(q);
+  }
+  refresh = (): Promise<void> => this.s?.refresh() ?? Promise.resolve();
+  retry = (): Promise<void> => this.s?.retry() ?? Promise.resolve();
+  more = (): Promise<void> => this.s?.more() ?? Promise.resolve();
 }
