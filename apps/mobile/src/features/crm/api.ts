@@ -4,11 +4,11 @@ import { ApiError, BASE_URL, api } from "@/src/api/client";
 import { getLang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
 import type { Board } from "./dealsStore";
-import type { DealFetch } from "./dealStore";
+import type { Deal, DealFetch, Forecast } from "./dealStore";
 import type { MoveBody } from "./moves";
 import { CALL_MS, codeOf, inProgress, keyring, statusOf, unsureOf, withDeadline } from "./net";
 import { crmTranslate } from "./strings";
-import { boardOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, leadOf, missingFieldOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type ApiActivity, type ApiBoard, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Firm, type Found, type Lead, type LeadStatus, type LostReason, type Owner, type Person, type PhoneRead, type StageField, type TodayTask } from "./wire";
+import { actOf, boardOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, hitsOf, leadOf, missingFieldOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type Act, type ApiAct, type ApiActivity, type ApiBoard, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiSearch, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Firm, type Found, type Hit, type Lead, type LeadStatus, type LostReason, type Owner, type Person, type PhoneRead, type StageField, type TodayTask } from "./wire";
 
 export class CrmApiError extends ApiError {
   constructor(
@@ -46,7 +46,7 @@ export const forgetKeys = (slot: string): void => keys.forget(slot);
 
 /** ร้าน + ระบบ CRM ที่เปิดอยู่ — จับไว้ตอนเปิดจอ (สลับร้านกลางทาง คำสั่งที่ค้างต้องไปร้านเดิม) */
 export type Scope = { tenantId: string; systemId: string };
-type Method = "GET" | "POST" | "PUT" | "PATCH";
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 type CallOpts = { query?: Record<string, string | undefined>; body?: unknown; key?: string; /** ยกเลิกคำขอ (คำค้นเก่า) */ signal?: AbortSignal };
 
 const call = <T,>(scope: Scope, method: Method, path: string, o: CallOpts = {}): Promise<T> => withDeadline(CALL_MS, (signal) => send<T>(scope, method, path, o, signal), o.signal);
@@ -91,10 +91,10 @@ export const whyOf = (e: unknown): Why => (unsureOf(e) ? { text: crmTranslate(ge
 
 /** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */
 /** `missing` = 404: ไม่พบ หรือไม่มีสิทธิ์ดู (ลองใหม่ก็ได้ผลเดิม) */
-export type LoadFail = { text: string; offline: boolean; missing?: boolean };
+export type LoadFail = { text: string; offline: boolean; missing?: boolean; /** 403: ไม่มีสิทธิ์ (ลองใหม่ก็ได้ผลเดิม) */ denied?: boolean };
 export function loadFail(e: unknown): LoadFail {
   const down = e instanceof ApiError && e.status >= 500;
-  return { text: down ? crmTranslate(getLang(), "loadFailed") : crmErrorText(e), offline: !(e instanceof ApiError), missing: statusOf(e) === 404 };
+  return { text: down ? crmTranslate(getLang(), "loadFailed") : crmErrorText(e), offline: !(e instanceof ApiError), missing: statusOf(e) === 404, denied: statusOf(e) === 403 };
 }
 
 const id = encodeURIComponent;
@@ -209,6 +209,30 @@ export const crmApi = {
   callPrompt: (s: Scope, contactId: string, dealId?: string) => call<CallPrompt>(s, "GET", "/activities/calls/prompt", { query: { contactId, dealId } }),
   /** op activities.calls.log — รหัสกันซ้ำสร้างตอนเปิดแผ่น ส่งซ้ำข้ามวันก็ยังแถวเดียว */
   callLog: (s: Scope, body: Record<string, unknown>, key: string) => call<{ activityId: string }>(s, "POST", "/activities/calls", { key, body }),
+  // ───────── C5 ส่วน ก ─────────
+  /** op search — ลูกค้า/บริษัท/ดีล ไม่เกิน 10 ต่อกลุ่ม */
+  search: async (s: Scope, q: string, signal?: AbortSignal): Promise<Hit[]> => hitsOf(await call<ApiSearch>(s, "GET", "/search", { query: { q, take: "10" }, signal })),
+  /** op activities.list (ไม่ส่ง status = เพิ่มล่าสุดก่อน) — แถบเวลาของดีล/ลูกค้า */
+  activities: async (s: Scope, q: { dealId?: string; contactId?: string; type?: string; cursor?: string }, signal?: AbortSignal): Promise<{ items: Act[]; next: string | null }> => {
+    const r = await call<{ items: ApiAct[]; nextCursor: string | null }>(s, "GET", "/activities", { query: { ...q, take: "30" }, signal });
+    return { items: r.items.map(actOf), next: r.nextCursor };
+  },
+  /** op deals.get อย่างเดียว (อ่านของจริงก่อนแทนที่รายการสินค้าทั้งชุด) */
+  dealNow: async (s: Scope, dealId: string): Promise<Deal> => dealOf(await call<ApiDeal>(s, "GET", `/deals/${id(dealId)}`)),
+  /** op deals.update — เฉพาะช่องที่แก้ */
+  updateDeal: (s: Scope, dealId: string, body: { title?: string; valueSatang?: number; expectedCloseAt?: string | null; forecastCategory?: Forecast }, key: string) => call<unknown>(s, "PATCH", `/deals/${id(dealId)}`, { key, body }),
+  /** op deals.reassign — 409 approval_required = ยื่นคำขอแล้ว ดีลยังไม่เปลี่ยน */
+  assignDeal: (s: Scope, dealId: string, ownerUserId: string, key: string) => call<unknown>(s, "PUT", `/deals/${id(dealId)}/owner`, { key, body: { ownerUserId } }),
+  /** op deals.pipeline.set (ผู้จัดการขึ้นไป) — ไปขั้นแรกของสายงานใหม่ */
+  setPipeline: (s: Scope, dealId: string, pipelineId: string, key: string) => call<unknown>(s, "PUT", `/deals/${id(dealId)}/pipeline`, { key, body: { pipelineId } }),
+  /** op deals.reopen (ผู้จัดการขึ้นไป · ต้อง confirm + เหตุผล) */
+  reopenDeal: (s: Scope, dealId: string, body: { stageId: string; reason: string }, key: string) => call<unknown>(s, "POST", `/deals/${id(dealId)}/reopen`, { key, body: { confirm: true, ...body } }),
+  /** op deals.delete (ต้อง confirm + เหตุผล) */
+  deleteDeal: (s: Scope, dealId: string, reason: string, key: string) => call<unknown>(s, "DELETE", `/deals/${id(dealId)}`, { key, body: { confirm: true, reason } }),
+  /** op deals.quote / deals.invoice — created:false = มีใบเดิมอยู่แล้ว · 🔴 เนื้อคงที่ต่อดีล (dealMoney.ts DOC_BODY) รหัสกันซ้ำจึงคงเดิมเมื่อไม่รู้ผล */
+  issueDoc: (s: Scope, dealId: string, doc: "quote" | "invoice", body: object, key: string) => call<{ created?: boolean }>(s, "POST", `/deals/${id(dealId)}/${doc === "quote" ? "quotation" : "invoice"}`, { key, body }),
+  /** op deals.lines.set — แทนที่ทั้งชุด · 409 approval_required = ยื่นขออนุมัติแล้ว รายการเดิมยังใช้อยู่ */
+  setLines: (s: Scope, dealId: string, body: object, key: string) => call<unknown>(s, "PUT", `/deals/${id(dealId)}/lines`, { key, body }),
 };
 /** ช่องที่ไม่ใช้ห้ามส่ง (null นับว่าส่ง) */
 export type NewDeal = { pipelineId: string; title: string; contactId: string; valueSatang?: number; expectedCloseAt?: string };

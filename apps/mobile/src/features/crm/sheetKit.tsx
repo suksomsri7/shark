@@ -1,7 +1,7 @@
 // ชิ้นส่วนเล็กของแผ่นล่างชุด C4 (เมนู · ตัวเลือก · ช่องพิมพ์ · ข้อความผิดพลาด) — ขนาดตามแบบ NewTask/ContactMenu/QuickLead
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Icon } from "@/src/components/airy";
+import { Icon, type IconName } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { useCrmT } from "./strings";
@@ -19,11 +19,22 @@ export function SheetTitle({ title, sub }: { title: string; sub?: string }) {
   );
 }
 
-/** แถวเมนู (.row ในแผ่น) — มีลูกศรเมื่อเปิดแผ่นต่อ · `danger` = ตัวแดง */
-export function MenuRow({ label, value, testID, danger = false, arrow = true, first = false, onPress }: { label: string; value?: string; testID: string; danger?: boolean; arrow?: boolean; first?: boolean; onPress: () => void }) {
+/** แถวเมนู (.row ในแผ่น) — มีลูกศรเมื่อเปิดแผ่นต่อ · `danger` = ตัวแดง · `off` = กดไม่ได้ เพราะอะไร */
+export function MenuRow({ label, value, testID, danger = false, arrow = true, first = false, icon, off, onPress }: { label: string; value?: string; testID: string; danger?: boolean; arrow?: boolean; first?: boolean; icon?: IconName; off?: string | null; onPress: () => void }) {
   const { c } = useTheme();
+  if (off) {
+    return (
+      <View testID={testID} accessible accessibilityRole="button" accessibilityState={{ disabled: true }} accessibilityLabel={`${label} ${off}`} style={[styles.row, styles.rowOff, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+        <View style={styles.fill}>
+          <Text style={[styles.rowT, { color: c.btnOff.fg }]}>{label}</Text>
+          <Text style={[styles.offT, { color: c.textDim }]}>{off}</Text>
+        </View>
+      </View>
+    );
+  }
   return (
     <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${label} ${value}` : label} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      {icon ? <Icon name={icon} size={22} color={c.textDim} /> : null}
       <Text style={[styles.rowT, value ? null : styles.fill, { color: danger ? c.status.fail : c.text }]} numberOfLines={1}>
         {label}
       </Text>
@@ -189,6 +200,8 @@ const styles = StyleSheet.create({
   h2: { fontSize: 22, lineHeight: 30, fontWeight: "700" },
   sub: { fontSize: 15, lineHeight: 22, paddingTop: 2 },
   row: { minHeight: 54, flexDirection: "row", alignItems: "center", gap: 10 },
+  rowOff: { paddingVertical: 8 },
+  offT: { fontSize: 14, lineHeight: 20 },
   rowT: { flexShrink: 1, fontSize: 16, lineHeight: 23 },
   rowV: { flex: 1, fontSize: 15, lineHeight: 21, textAlign: "right" },
   bold: { fontWeight: "700" },

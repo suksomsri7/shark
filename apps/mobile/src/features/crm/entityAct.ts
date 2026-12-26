@@ -14,18 +14,25 @@ const ADDS = new Set(["note"]);
 const slotName = (name: string) => (name === "restore" ? "archive" : name);
 
 /** คำสั่ง "ตั้งค่า" ของลูกค้า/บริษัท (ความยินยอมดูแลเองใน consentSheet.ts learnConsent) */
-const SETS = ["edit", "lead", "tags", "owner", "archive"];
+const SETS = ["edit", "lead", "tags", "owner", "archive", "forecast", "pipeline", "reopen", "delete", "lines"];
 /** ได้ค่าจริงของใบนี้จากเซิร์ฟเวอร์แล้ว ⇒ กดครั้งต่อไปเป็นคำสั่งใหม่ — คนอื่นอาจเปลี่ยนไปหลังคำขอเก่าที่ไม่รู้ผล รหัสเดิมจะได้คำตอบเก่าโดยไม่บันทึก */
 export function learnEntity(at: Target): void {
   for (const name of SETS) forgetKeys(slotOf(at, name));
   editDoubtOf(slotOf(at, "edit")).known();
 }
 
+/** ได้ดีลจากเซิร์ฟเวอร์แล้ว · 🔴 ออกเอกสารต่างจากคำสั่งตั้งค่า: ยังไม่เห็นใบ ≠ ไม่ได้ออก (คำขอเดิมอาจยังไปไม่ถึง) ⇒ คงรหัสเดิมไว้จนเห็นใบจริง */
+export function learnDeal(at: Target, docTypes: readonly string[]): void {
+  learnEntity(at);
+  if (docTypes.includes("QUOTATION")) forgetKeys(slotOf(at, "quote"));
+  if (docTypes.includes("INVOICE")) forgetKeys(slotOf(at, "invoice"));
+}
+
 /** คำสั่งที่ใช้สิทธิ์ "แก้ไขผู้ติดต่อ" ข้อเดียวล้วน (เก็บเข้าคลัง/โน้ตใช้คีย์อื่น) */
 const EDITS = new Set(["edit", "lead", "tags", "owner"]);
 
 /** คืนเหตุผลที่ล้ม (null = สำเร็จ) · รหัสกันซ้ำคงเดิมเมื่อยังไม่รู้ผล */
-export async function runAct<T, R>(store: EntityStore<T>, at: Target, name: string, body: unknown, go: (key: string) => Promise<R>, after: After<T, R>, sleep: (ms: number) => Promise<void>): Promise<Why | null> {
+export async function runAct<T, R>(store: Pick<EntityStore<T>, "write">, at: Target, name: string, body: unknown, go: (key: string) => Promise<R>, after: After<T, R>, sleep: (ms: number) => Promise<void>): Promise<Why | null> {
   try {
     await keyed({ ...at, name, body }, (key) => store.write(() => sendKeyed(() => go(key), sleep), after), ADDS.has(name) ? null : slotOf(at, slotName(name)));
     if (at.kind === "people" && EDITS.has(name)) learnEditRight(at.who, true);

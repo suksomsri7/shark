@@ -115,11 +115,11 @@ export function CrmSheet({ visible, onClose, onBack = onClose, testID, children 
 export function LoadErrorView({ fail, testID, onRetry, onBack }: { fail: LoadFail; testID: string; onRetry: () => void; onBack?: () => void }) {
   const { c } = useTheme();
   const t = useCrmT();
-  const gone = !!fail.missing && !!onBack;
+  const gone = (!!fail.missing || !!fail.denied) && !!onBack;
   return (
     <View testID={testID} style={styles.err}>
-      <Icon name={fail.offline ? "wifi-off" : "alert-circle"} size={30} color={c.textDim} />
-      <Text style={[styles.errT, { color: c.text }]}>{gone ? t("notFoundHere") : fail.text}</Text>
+      <Icon name={fail.offline ? "wifi-off" : fail.denied ? "lock" : "alert-circle"} size={30} color={c.textDim} />
+      <Text style={[styles.errT, { color: c.text }]}>{gone && fail.missing ? t("notFoundHere") : fail.text}</Text>
       <Pressable testID={`${testID}-${gone ? "back" : "retry"}`} onPress={gone ? onBack : onRetry} accessibilityRole="button" style={[styles.retry, { backgroundColor: c.accent }]}>
         <Text style={[styles.retryT, { color: c.onAccent }]}>{t(gone ? "back" : "retry")}</Text>
       </Pressable>
@@ -127,7 +127,23 @@ export function LoadErrorView({ fail, testID, onRetry, onBack }: { fail: LoadFai
   );
 }
 
+/** จอว่าง (แบบ Empty.png): หัวข้อ · หนึ่งบรรทัดบอกขั้นถัดไป · ปุ่มเริ่ม (ถ้ามี) */
+export function EmptyView({ title, sub, testID, children }: { title: string; sub: string; testID: string; children?: ReactNode }) {
+  const { c } = useTheme();
+  return (
+    <View testID={testID} style={styles.empty}>
+      <Text style={[styles.emptyT, { color: c.text }]}>{title}</Text>
+      <Text style={[styles.emptyS, { color: c.textDim }]}>{sub}</Text>
+      {children ? <View style={styles.emptyB}>{children}</View> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 20, paddingBottom: 120 },
+  emptyT: { fontSize: 22, lineHeight: 30, fontWeight: "700", textAlign: "center" },
+  emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center" },
+  emptyB: { minWidth: 128, marginTop: 14 },
   ib: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   cta: { height: CTA_H, borderRadius: CTA_H / 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   fab: { position: "absolute", right: 20, bottom: CTA_BOTTOM, width: FAB, height: FAB, borderRadius: FAB / 2, alignItems: "center", justifyContent: "center" },

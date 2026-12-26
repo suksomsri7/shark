@@ -2,6 +2,7 @@
 import { useCallback } from "react";
 import { useLang, type Lang } from "@/src/i18n";
 import { en2, th2 } from "./strings2";
+import { en3, th3 } from "./strings3";
 
 const thBase = {
   back: "กลับ",
@@ -53,7 +54,6 @@ const thBase = {
   deal: "ดีล",
   stages: "ขั้นของดีล",
   moveTo: "แตะเพื่อย้ายมาขั้นนี้",
-  closedNote: "ดีลนี้ปิดแล้ว · เปิดดีลใหม่ได้จากหน้าเว็บของร้าน",
   primaryContact: "ผู้ติดต่อหลัก",
   call: "โทร",
   cannotCall: "เครื่องนี้เปิดหน้าโทรออกไม่ได้",
@@ -140,7 +140,7 @@ const thBase = {
   failed: "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง",
   loadFailed: "เปิดไม่สำเร็จ ลองใหม่อีกครั้ง",
 };
-const th = { ...thBase, ...th2 };
+const th = { ...thBase, ...th2, ...th3 };
 export type CrmKey = keyof typeof th;
 
 const enBase: Record<keyof typeof thBase, string> = {
@@ -192,7 +192,6 @@ const enBase: Record<keyof typeof thBase, string> = {
   deal: "Deal",
   stages: "Deal stage",
   moveTo: "Tap to move to this stage",
-  closedNote: "This deal is closed · It can be reopened on your shop's website",
   primaryContact: "Main contact",
   call: "Call",
   cannotCall: "This device cannot open the phone app",
@@ -277,7 +276,7 @@ const enBase: Record<keyof typeof thBase, string> = {
   loadFailed: "Could not open. Please try again.",
 };
 
-const en: Record<CrmKey, string> = { ...enBase, ...en2 };
+const en: Record<CrmKey, string> = { ...enBase, ...en2, ...en3 };
 const DICT: Record<Lang, Record<CrmKey, string>> = { th, en };
 export type CrmT = (key: CrmKey, vars?: Record<string, string | number>) => string;
 
