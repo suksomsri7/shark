@@ -6,9 +6,9 @@ import { getToken } from "@/src/lib/session";
 import type { Board } from "./dealsStore";
 import type { DealFetch } from "./dealStore";
 import type { MoveBody } from "./moves";
-import { CALL_MS, codeOf, inProgress, statusOf, withDeadline } from "./net";
+import { CALL_MS, codeOf, inProgress, keyring, statusOf, unsureOf, withDeadline } from "./net";
 import { crmTranslate } from "./strings";
-import { boardOf, dealOf, dialable, foundOf, systemTitle, tasksOf, type ApiActivity, type ApiBoard, type ApiDeal, type ApiFound, type ApiPipeline, type Found, type LostReason, type StageField } from "./wire";
+import { boardOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, leadOf, missingFieldOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type ApiActivity, type ApiBoard, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Firm, type Found, type Lead, type LeadStatus, type LostReason, type Owner, type Person, type PhoneRead, type StageField, type TodayTask } from "./wire";
 
 export class CrmApiError extends ApiError {
   constructor(
@@ -28,12 +28,28 @@ export function newKey(): string {
   return `crm-${Date.now().toString(36)}-${r()}${r()}`;
 }
 
+const keys = keyring(newKey);
+/** ส่งคำสั่งเขียนหนึ่งเนื้อ (`sent` = ใคร+อะไร+เนื้อ): ยังไม่รู้ผลแล้วกดใหม่ = คีย์เดิม แม้ปิดแผ่น/ปิดจอไปแล้ว (ไม่ได้ของซ้ำ) */
+export async function keyed<R>(sent: unknown, go: (key: string) => Promise<R>, /** ช่องที่คำสั่งนี้ "ตั้งค่า" (net.ts keyring) */ slot: string | null = null): Promise<R> {
+  const key = keys.keyFor(sent, slot);
+  try {
+    const r = await go(key);
+    keys.settled(sent);
+    return r;
+  } catch (e) {
+    keys.settled(sent, e);
+    throw e;
+  }
+}
+
+export const forgetKeys = (slot: string): void => keys.forget(slot);
+
 /** ร้าน + ระบบ CRM ที่เปิดอยู่ — จับไว้ตอนเปิดจอ (สลับร้านกลางทาง คำสั่งที่ค้างต้องไปร้านเดิม) */
 export type Scope = { tenantId: string; systemId: string };
-type Method = "GET" | "POST" | "PUT";
-type CallOpts = { query?: Record<string, string | undefined>; body?: unknown; key?: string };
+type Method = "GET" | "POST" | "PUT" | "PATCH";
+type CallOpts = { query?: Record<string, string | undefined>; body?: unknown; key?: string; /** ยกเลิกคำขอ (คำค้นเก่า) */ signal?: AbortSignal };
 
-const call = <T,>(scope: Scope, method: Method, path: string, o: CallOpts = {}): Promise<T> => withDeadline(CALL_MS, (signal) => send<T>(scope, method, path, o, signal));
+const call = <T,>(scope: Scope, method: Method, path: string, o: CallOpts = {}): Promise<T> => withDeadline(CALL_MS, (signal) => send<T>(scope, method, path, o, signal), o.signal);
 
 async function send<T>(scope: Scope, method: Method, path: string, o: CallOpts, signal: AbortSignal): Promise<T> {
   const token = await getToken();
@@ -61,19 +77,29 @@ export function crmErrorText(e: unknown): string {
   if (inProgress(e)) return crmTranslate(lang, "stillWorking");
   if (e.code === "idempotency_outcome_unknown") return crmTranslate(lang, "notSure");
   if (e.code.startsWith("idempotency_") || e.status >= 500) return crmTranslate(lang, "failed");
-  const own = lang === "en" ? (e instanceof CrmApiError ? e.messageEn : undefined) : e.detail;
+  // ช่องที่ร้านบังคับเองแต่ฟอร์มในแอปยังไม่มี: บอกชื่อช่องและทางไปต่อ
+  const field = missingFieldOf(e);
+  if (field) return crmTranslate(lang, "needOnWeb", { field });
+  const own = (lang === "en" ? (e instanceof CrmApiError ? e.messageEn : undefined) : e.detail)?.replace(" (รวมผู้ติดต่อได้จากเมนู …)", ""); // เมนูนั้นมีแค่บนเว็บ
   // ข้อความที่เขียนให้ผู้เชื่อมต่อ API ห้ามถึงจอ
   return own && !/\b(GET|POST|PATCH|PUT|DELETE) \/|API key|confirm: true/.test(own) ? own : crmTranslate(lang, e.status === 403 ? "noRight" : "failed");
 }
 
+/** คำสั่งเขียนล้ม → ข้อความ + รู้ผลแน่ไหม · ไม่รู้ผล = ห้ามพูดว่ายังไม่ได้บันทึก */
+export type Why = { text: string; unsure: boolean };
+export const whyOf = (e: unknown): Why => (unsureOf(e) ? { text: crmTranslate(getLang(), "unsure"), unsure: true } : { text: crmErrorText(e), unsure: false });
+
 /** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */
-export type LoadFail = { text: string; offline: boolean };
+/** `missing` = 404: ไม่พบ หรือไม่มีสิทธิ์ดู (ลองใหม่ก็ได้ผลเดิม) */
+export type LoadFail = { text: string; offline: boolean; missing?: boolean };
 export function loadFail(e: unknown): LoadFail {
   const down = e instanceof ApiError && e.status >= 500;
-  return { text: down ? crmTranslate(getLang(), "loadFailed") : crmErrorText(e), offline: !(e instanceof ApiError) };
+  return { text: down ? crmTranslate(getLang(), "loadFailed") : crmErrorText(e), offline: !(e instanceof ApiError), missing: statusOf(e) === 404 };
 }
 
 const id = encodeURIComponent;
+type ListAsk = { q?: string; owner?: string; cursor?: string; /** รวมที่เก็บเข้าคลัง */ archived?: boolean; take?: number };
+const listQuery = (a: ListAsk) => ({ q: a.q || undefined, owner: a.owner, cursor: a.cursor, includeArchived: a.archived ? "true" : undefined, take: String(a.take ?? 30) });
 type Items<T> = { items: T[] };
 
 export const crmApi = {
@@ -92,8 +118,8 @@ export const crmApi = {
     ]);
     return { deal: dealOf(d), tasks: a ? tasksOf(a.items) : null };
   },
-  /** op contacts.get — ใช้เบอร์อย่างเดียว · มองไม่เห็น/ถูกปิด = null · 🔴 ไม่เก็บลงเครื่อง */
-  phone: async (s: Scope, contactId: string): Promise<string | null> => dialable((await call<{ contact?: { phone?: string | null } }>(s, "GET", `/contacts/${id(contactId)}`)).contact?.phone),
+  /** op contacts.get — ใช้เบอร์อย่างเดียว · 🔴 เรียกตอนกดโทรเท่านั้น (เปิดดูหนึ่งครั้ง = ร่องรอยการเข้าดูหนึ่งแถว) ไม่เก็บค่าไว้ */
+  phone: async (s: Scope, contactId: string): Promise<PhoneRead> => phoneRead((await call<{ contact?: { phone?: string | null } }>(s, "GET", `/contacts/${id(contactId)}`)).contact?.phone),
   /** op deals.move */
   move: (s: Scope, dealId: string, body: MoveBody, key: string) => call<unknown>(s, "PUT", `/deals/${id(dealId)}/stage`, { key, body }),
   /** op activities.complete */
@@ -110,6 +136,79 @@ export const crmApi = {
   findContacts: async (s: Scope, q: string): Promise<Found[]> => (await call<Items<ApiFound>>(s, "GET", "/contacts/search", { query: { q, take: "20" } })).items.map(foundOf),
   /** op deals.create */
   create: (s: Scope, body: NewDeal, key: string) => call<{ dealId: string }>(s, "POST", "/deals", { key, body }),
+  // ───────── C4 ─────────
+  /** op deals.owners.list */
+  owners: async (s: Scope): Promise<Owner[]> => (await call<Items<Owner>>(s, "GET", "/deals/owners")).items,
+  /** op activities.list (scope=mine · status=overdue|today) — `more` = ยังมีเกิน 100 */
+  todayTasks: async (s: Scope, status: "overdue" | "today"): Promise<{ items: TodayTask[]; more: boolean }> => {
+    const r = await call<{ items: ApiTodayActivity[]; nextCursor: string | null }>(s, "GET", "/activities", { query: { scope: "mine", status, take: "100" } });
+    return { items: todayOf(r.items), more: !!r.nextCursor };
+  },
+  /** op contacts.list (owner=ตัวเอง · leadStatus=NEW) — ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ */
+  newLeads: async (s: Scope, owner: string): Promise<{ items: Lead[]; more: boolean }> => {
+    const r = await call<ApiPeople>(s, "GET", "/contacts", { query: { owner, leadStatus: "NEW", take: "20" } });
+    return { items: r.items.map(leadOf), more: !!r.nextCursor };
+  },
+  /** op contacts.list */
+  people: async (s: Scope, q: ListAsk, signal?: AbortSignal): Promise<{ items: Person[]; next: string | null }> => {
+    const r = await call<ApiPeople>(s, "GET", "/contacts", { query: listQuery(q), signal });
+    return { items: r.items.map(personOf), next: r.nextCursor };
+  },
+  /** op companies.list */
+  firms: async (s: Scope, q: ListAsk, signal?: AbortSignal): Promise<{ items: Firm[]; next: string | null }> => {
+    const r = await call<ApiFirms>(s, "GET", "/companies", { query: listQuery(q), signal });
+    return { items: r.items.map(firmOf), next: r.nextCursor };
+  },
+  /** op contacts.get + activities.list (งานค้างของลูกค้า · อ่านไม่ได้ = ไม่แสดงหมวดงาน) · ส่ง `tasks` มา = ใช้ชุดเดิม ไม่ถามงานซ้ำ */
+  contact: async (s: Scope, contactId: string, tasks?: ContactFetch["tasks"]): Promise<ContactFetch> => {
+    const get = call<ApiContact360>(s, "GET", `/contacts/${id(contactId)}`);
+    if (tasks !== undefined) return { contact: contactOf(await get), tasks };
+    const [c, a] = await Promise.all([
+      get,
+      call<Items<ApiActivity>>(s, "GET", "/activities", { query: { contactId, status: "pending", take: "100" } }).catch((e: unknown) => {
+        if (statusOf(e) === 403) return null;
+        throw e;
+      }),
+    ]);
+    return { contact: contactOf(c), tasks: a ? tasksOf(a.items) : null };
+  },
+  /** op companies.get */
+  company: async (s: Scope, companyId: string): Promise<CompanyFull> => companyOf(await call<ApiCompany360>(s, "GET", `/companies/${id(companyId)}`)),
+  /** op contacts.create — คืนคนเดิมเมื่อเบอร์/อีเมลตรง (created:false) · force = บันทึกเป็นคนใหม่ */
+  createLead: async (s: Scope, body: Record<string, unknown>, key: string): Promise<Created> => createdOf(await call<ApiCreated>(s, "POST", "/contacts", { key, body })),
+  /** op companies.create — ความหมายของคำตอบอยู่ที่ wire.ts companyCreatedOf */
+  createCompany: async (s: Scope, body: { name: string }, key: string): Promise<CompanyCreated> => companyCreatedOf(await call<ApiCompanyCreated>(s, "POST", "/companies", { key, body })),
+  /** op contacts.update */
+  updateContact: (s: Scope, contactId: string, body: Record<string, unknown>, key: string) => call<unknown>(s, "PATCH", `/contacts/${id(contactId)}`, { key, body }),
+  /** op contacts.setLeadStatus */
+  setLead: (s: Scope, contactId: string, leadStatus: LeadStatus, key: string) => call<unknown>(s, "PUT", `/contacts/${id(contactId)}/lead-status`, { key, body: { leadStatus } }),
+  /** op contacts.setTags */
+  setTags: (s: Scope, contactId: string, body: { add?: string[]; remove?: string[] }, key: string) => call<{ tags?: string[] }>(s, "PUT", `/contacts/${id(contactId)}/tags`, { key, body }),
+  /** op contacts.assign */
+  assignContact: (s: Scope, contactId: string, userId: string | null, key: string) => call<unknown>(s, "PUT", `/contacts/${id(contactId)}/owner`, { key, body: { userId } }),
+  /** op contacts.setOptOut / contacts.setTrackingOptOut — ต้องส่ง source: STAFF */
+  setOptOut: (s: Scope, contactId: string, optOut: boolean, key: string) => call<{ marketingOptOut?: boolean }>(s, "PUT", `/contacts/${id(contactId)}/opt-out`, { key, body: { optOut, source: "STAFF" } }),
+  setTracking: (s: Scope, contactId: string, optOut: boolean, key: string) => call<{ trackingOptOut?: boolean }>(s, "PUT", `/contacts/${id(contactId)}/tracking-opt-out`, { key, body: { optOut, source: "STAFF" } }),
+  /** op contacts.consents.set */
+  setConsent: (s: Scope, contactId: string, channel: string, granted: boolean, key: string) => call<{ channel?: string; granted?: boolean }>(s, "PUT", `/contacts/${id(contactId)}/consents`, { key, body: { channel, granted } }),
+  /** op contacts.archive / contacts.restore (ต้อง confirm + เหตุผล) */
+  archiveContact: (s: Scope, contactId: string, reason: string, key: string) => call<unknown>(s, "POST", `/contacts/${id(contactId)}/archive`, { key, body: { confirm: true, reason } }),
+  restoreContact: (s: Scope, contactId: string, reason: string, key: string) => call<unknown>(s, "POST", `/contacts/${id(contactId)}/restore`, { key, body: { confirm: true, reason } }),
+  /** op companies.update */
+  updateCompany: (s: Scope, companyId: string, body: Record<string, unknown>, key: string) => call<unknown>(s, "PATCH", `/companies/${id(companyId)}`, { key, body }),
+  /** op companies.setOwner — visible:false = โอนแล้วตัวเองมองไม่เห็น */
+  setCompanyOwner: (s: Scope, companyId: string, userId: string, key: string) => call<{ visible: boolean }>(s, "PUT", `/companies/${id(companyId)}/owner`, { key, body: { userId } }),
+  /** op companies.archive / companies.restore */
+  archiveCompany: (s: Scope, companyId: string, reason: string, key: string) => call<unknown>(s, "POST", `/companies/${id(companyId)}/archive`, { key, body: { confirm: true, reason } }),
+  restoreCompany: (s: Scope, companyId: string, reason: string, key: string) => call<unknown>(s, "POST", `/companies/${id(companyId)}/restore`, { key, body: { confirm: true, reason } }),
+  /** op activities.log (TASK) — งานติดตามใหม่ · ต้องผูก ผู้ติดต่อ/ดีล/บริษัท อย่างน้อยหนึ่ง */
+  newTask: (s: Scope, body: { type: "CALL" | "MEETING" | "TASK"; title: string; dueAt: string; contactId?: string; dealId?: string }, key: string) => call<unknown>(s, "POST", "/activities", { key, body }),
+  /** op activities.log (NOTE) ของลูกค้า/บริษัท */
+  noteOn: (s: Scope, on: { contactId?: string; companyId?: string }, text: string, key: string) => call<unknown>(s, "POST", "/activities", { key, body: { type: "NOTE", title: text.split("\n")[0]!.trim().slice(0, 120), body: text, ...on } }),
+  /** op activities.calls.prompt */
+  callPrompt: (s: Scope, contactId: string, dealId?: string) => call<CallPrompt>(s, "GET", "/activities/calls/prompt", { query: { contactId, dealId } }),
+  /** op activities.calls.log — รหัสกันซ้ำสร้างตอนเปิดแผ่น ส่งซ้ำข้ามวันก็ยังแถวเดียว */
+  callLog: (s: Scope, body: Record<string, unknown>, key: string) => call<{ activityId: string }>(s, "POST", "/activities/calls", { key, body }),
 };
 /** ช่องที่ไม่ใช้ห้ามส่ง (null นับว่าส่ง) */
 export type NewDeal = { pipelineId: string; title: string; contactId: string; valueSatang?: number; expectedCloseAt?: string };
@@ -137,4 +236,12 @@ export async function openIn<T>(tenantId: string, sys: string | null, go: (s: Sc
     }
   }
   throw last;
+}
+
+/** ร้าน + ระบบ CRM ที่เปิดใช้ + รหัสของตัวเอง + ชื่อระบบบนหัวจอ — จอใหม่ทุกจอเริ่มจากตรงนี้ (op deals.owners.list เป็นตัวพิสูจน์ว่าเปิดระบบได้) */
+export type Home = { scope: Scope; me: string | null; title: string };
+export async function resolveHome(tenantId: string, sys: string | null): Promise<Home> {
+  const r = await openIn(tenantId, sys, (s) => crmApi.me(s));
+  const title = await crmSystems(tenantId).then((all) => all.find((x) => x.id === r.systemId)?.title ?? "CRM", () => "CRM");
+  return { scope: { tenantId, systemId: r.systemId }, me: r.value, title };
 }

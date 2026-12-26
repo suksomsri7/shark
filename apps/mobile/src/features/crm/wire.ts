@@ -70,11 +70,23 @@ export function missingOf(e: unknown): string[] {
   return m ? m[1]!.split(",").map((x) => x.trim()).filter(Boolean) : [];
 }
 
-/** เบอร์ที่โทรได้จริง — เบอร์ที่เซิร์ฟเวอร์ปิดตามสิทธิ์ ("xxxxxxx123") = null */
+/** รูปที่เซิร์ฟเวอร์ใช้ปิดเบอร์ตามสิทธิ์ (serialize.ts maskContactValue: "xxxxxxx123") */
+export const isMasked = (phone: string): boolean => /^x+\d{0,3}$/i.test(phone.trim());
+/** เบอร์ที่โทรได้จริง — ถูกปิดตามสิทธิ์ = null · มีเบอร์ต่อ/เบอร์ที่สองต่อท้าย ("02-123-4567 ต่อ 12") = ใช้เบอร์หลัก */
 export function dialable(phone: unknown): string | null {
-  if (typeof phone !== "string" || !/^[+\d][\d\s().-]*$/.test(phone.trim())) return null;
-  const digits = phone.replace(/[^\d+]/g, "");
-  return digits.length >= 3 ? digits : null;
+  if (typeof phone !== "string" || isMasked(phone)) return null;
+  const main = /^[+(\d][\d\s().-]*/.exec(phone.trim())?.[0] ?? "";
+  const digits = main.replace(/[^\d+]/g, "");
+  if (digits.replace("+", "").length > 15) return null; // ยาวเกินเบอร์จริง (สองเบอร์ติดกัน) = ไม่เดาว่าเบอร์ไหน
+  return digits.length >= (main.trim() === phone.trim() ? 3 : 9) ? digits : null;
+}
+/** เบอร์ที่ขอมาตอนกดโทร (op contacts.get) */
+export type PhoneRead = { tel: string } | { why: "none" | "hidden" | "unreadable" };
+export function phoneRead(phone: unknown): PhoneRead {
+  const tel = dialable(phone);
+  if (tel) return { tel };
+  if (typeof phone !== "string" || !phone.trim()) return { why: "none" };
+  return { why: isMasked(phone) ? "hidden" : "unreadable" };
 }
 
 /** ลูกค้าในผลค้น */
@@ -96,3 +108,244 @@ export function systemTitle(label: string | null | undefined): string {
   const s = label?.trim() ?? "";
   return !s || s === "CRM (ลูกค้า/ดีล)" ? "CRM" : s;
 }
+
+// ───────────────────────── C4: วันนี้ · ลูกค้า · บริษัท · สาย ─────────────────────────
+// 🔴 รูปคำตอบอ่านจากโค้ดเซิร์ฟเวอร์ (ops/contacts.ts · ops/companies.ts · ops/activities.ts · ops/native-records.ts · contacts-shared.ts · companies-shared.ts)
+
+export type Owner = { id: string; name: string; me: boolean };
+
+export type LeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "UNQUALIFIED" | "NURTURE";
+export const LEADS: readonly LeadStatus[] = ["NEW", "CONTACTED", "QUALIFIED", "UNQUALIFIED", "NURTURE"];
+
+/** op activities.list (งานค้าง · ของฉัน) — แถวที่ผูกกับผู้ติดต่อ/ดีล */
+export type ApiTodayActivity = ApiActivity & { contactId: string | null; contactName: string | null; companyName: string | null; dealId: string | null; dealTitle: string | null };
+export type TodayTask = { id: string; title: string; at: string | null; contactId: string | null; contactName: string | null; companyName: string | null; dealId: string | null; dealTitle: string | null };
+export const todayOf = (items: ApiTodayActivity[]): TodayTask[] =>
+  items
+    .filter((x) => !x.doneAt && x.type !== "NOTE")
+    .map((x) => ({ id: x.id, title: x.title, at: x.dueAt ?? x.startAt, contactId: x.contactId ?? null, contactName: x.contactName ?? null, companyName: x.companyName ?? null, dealId: x.dealId ?? null, dealTitle: x.dealTitle ?? null }));
+
+/** ลูกค้าหนึ่งคนในรายการ (op contacts.list / contacts.search) */
+export type ApiPerson = {
+  id: string;
+  name: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  jobTitle?: string | null;
+  companyId?: string | null;
+  companyName?: string | null;
+  leadStatus?: LeadStatus | null;
+  ownerUserId?: string | null;
+  ownerName?: string | null;
+  tags?: string[] | null;
+  sourceKind?: string | null;
+  archivedAt?: string | null;
+  createdAt?: string | null;
+  marketingOptOut?: boolean;
+  trackingOptOut?: boolean;
+};
+export type Person = {
+  id: string;
+  name: string;
+  firstName: string | null;
+  lastName: string | null;
+  company: string | null;
+  /** ตัวเลขที่โทรได้ · null = ไม่มี หรือถูกปิดตามสิทธิ์ */
+  phone: string | null;
+  phoneHidden: boolean;
+  /** ที่แสดงตามที่คำตอบให้ (ถูกปิด = รูปที่ปิดแล้วจากเซิร์ฟเวอร์) */
+  phoneText: string | null;
+  email: string | null;
+  emailHidden: boolean;
+  lead: LeadStatus;
+  source: string | null;
+  ownerId: string | null;
+  ownerName: string | null;
+  tags: string[];
+  archived: boolean;
+  jobTitle: string | null;
+  createdAt: string | null;
+};
+const blank = (x: string | null | undefined): string | null => (x && x.trim() ? x.trim() : null);
+export const personOf = (x: ApiPerson): Person => {
+  const phone = blank(x.phone);
+  const email = blank(x.email);
+  const tel = dialable(phone);
+  return {
+    id: x.id,
+    name: x.name,
+    firstName: blank(x.firstName),
+    lastName: blank(x.lastName),
+    company: blank(x.companyName),
+    phone: tel,
+    phoneHidden: !!phone && isMasked(phone),
+    phoneText: phone,
+    email,
+    emailHidden: !!email && email.includes("***@"),
+    lead: x.leadStatus ?? "NEW",
+    source: x.sourceKind ?? null,
+    ownerId: x.ownerUserId ?? null,
+    ownerName: blank(x.ownerName),
+    tags: x.tags ?? [],
+    archived: !!x.archivedAt,
+    jobTitle: blank(x.jobTitle),
+    createdAt: x.createdAt ?? null,
+  };
+};
+/** แถวในจอวันนี้: ไม่เก็บเบอร์ไว้เลย — รู้แค่ว่ามีให้โทรไหม แล้วขอเบอร์ตอนกด */
+export type Lead = { id: string; name: string; source: string | null; createdAt: string | null; canCall: boolean };
+export const leadOf = (x: ApiPerson): Lead => {
+  const p = personOf(x);
+  return { id: p.id, name: p.name, source: p.source, createdAt: p.createdAt, canCall: !!p.phone };
+};
+export type ApiPeople = { items: ApiPerson[]; nextCursor: string | null };
+
+/** บริษัทในรายการ (op companies.list) — 🔴 openDealCount ในรายการเป็นตัวเลขแคชของเซิร์ฟเวอร์ (หน้ารายตัวใช้ kpis) */
+export type ApiFirm = { id: string; name: string; industry?: string | null; openDealCount?: number; archivedAt?: string | null; ownerUserId?: string | null };
+export type Firm = { id: string; name: string; industry: string | null; openDeals: number; archived: boolean; ownerId: string | null };
+export const firmOf = (x: ApiFirm): Firm => ({ id: x.id, name: x.name, industry: blank(x.industry), openDeals: x.openDealCount ?? 0, archived: !!x.archivedAt, ownerId: x.ownerUserId ?? null });
+export type ApiFirms = { items: ApiFirm[]; total: number; nextCursor: string | null };
+
+export type DealRow = { id: string; title: string; stage: string; kind: StageKind; valueSatang: number };
+export type ConsentChannel = { channel: string; label: string; granted: boolean | null };
+
+export type ApiContact360 = {
+  contact: ApiPerson;
+  owner: { id: string; name: string } | null;
+  company: { id: string; name: string } | null;
+  deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
+  timeline: unknown[];
+  consent: { memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: { channel: string; label: string; granted: boolean | null }[] };
+};
+export type ContactFull = Person & {
+  companyId: string | null;
+  deals: DealRow[];
+  moves: string;
+  optOut: boolean;
+  trackingOptOut: boolean;
+  memberLinked: boolean;
+  /** อีเมลเคยเด้ง = ส่งไม่ถึงแม้ยินยอม */
+  emailBounced: boolean;
+  channels: ConsentChannel[];
+  /** เปิดอยู่ ⇒ ผู้ดูแลที่แสดง */
+  owner: string | null;
+};
+/** เซิร์ฟเวอร์ใส่ความเคลื่อนไหวของลูกค้า/บริษัทแค่ 50 รายการล่าสุด */
+const TIMELINE_360 = 50;
+const capped = (n: number) => `${n}${n >= TIMELINE_360 ? "+" : ""}`;
+export const contactOf = (d: ApiContact360): ContactFull => {
+  const p = personOf(d.contact);
+  return {
+    ...p,
+    companyId: d.company?.id ?? d.contact.companyId ?? null,
+    company: d.company?.name ?? p.company,
+    ownerId: d.owner?.id ?? p.ownerId,
+    owner: d.owner?.name ?? p.ownerName,
+    deals: d.deals.map((x) => ({ id: x.id, title: x.title, stage: x.stageName, kind: x.kind, valueSatang: x.valueSatang })),
+    moves: capped(d.timeline?.length ?? 0),
+    optOut: d.consent?.optOut ?? !!d.contact.marketingOptOut, // แหล่งเดียวกับหน้าเว็บ (consents.current)
+    trackingOptOut: d.consent?.trackingOptOut ?? !!d.contact.trackingOptOut,
+    memberLinked: !!d.consent?.memberLinked,
+    emailBounced: !!d.consent?.emailBounced,
+    channels: (d.consent?.channels ?? []).map((x) => ({ channel: x.channel, label: x.label, granted: x.granted })),
+  };
+};
+export type ContactFetch = { contact: ContactFull; tasks: Task[] | null };
+
+export type ApiCompany360 = {
+  company: { id: string; name: string; industry?: string | null; archivedAt?: string | null; ownerUserId?: string | null; phone?: string | null; email?: string | null };
+  owner: { id: string; name: string } | null;
+  kpis: { openDealCount: number; wonDealCount: number; wonValueSatang: number; outstandingSatang: number };
+  contacts: { contactId: string; name: string; roleLabel: string; jobTitle: string | null; isPrimary: boolean; channel: "LINE" | "EMAIL" | "PHONE" | null }[];
+  deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
+  documents: unknown[];
+  timeline: unknown[];
+  accountLinked: boolean;
+};
+export type CompanyFull = {
+  id: string;
+  name: string;
+  industry: string | null;
+  phoneText: string | null;
+  emailText: string | null;
+  archived: boolean;
+  ownerId: string | null;
+  owner: string | null;
+  openDeals: number;
+  wonValueSatang: number;
+  outstandingSatang: number;
+  accountLinked: boolean;
+  people: { id: string; name: string; role: string; main: boolean; canCall: boolean }[];
+  deals: DealRow[];
+  docs: number;
+  moves: string;
+};
+export const companyOf = (d: ApiCompany360): CompanyFull => ({
+  id: d.company.id,
+  name: d.company.name,
+  industry: blank(d.company.industry),
+  phoneText: blank(d.company.phone),
+  emailText: blank(d.company.email),
+  archived: !!d.company.archivedAt,
+  ownerId: d.owner?.id ?? d.company.ownerUserId ?? null,
+  owner: d.owner?.name ?? null,
+  openDeals: d.kpis.openDealCount,
+  wonValueSatang: d.kpis.wonValueSatang,
+  outstandingSatang: d.kpis.outstandingSatang,
+  accountLinked: !!d.accountLinked,
+  people: d.contacts.map((x) => ({ id: x.contactId, name: x.name, role: [x.jobTitle ?? x.roleLabel].filter(Boolean).join(""), main: x.isPrimary, canCall: x.channel !== null })),
+  deals: d.deals.map((x) => ({ id: x.id, title: x.title, stage: x.stageName, kind: x.kind, valueSatang: x.valueSatang })),
+  docs: d.documents?.length ?? 0,
+  moves: capped(d.timeline?.length ?? 0),
+});
+
+/** op contacts.create — created:false = มีคนนี้อยู่แล้ว (เบอร์/อีเมลตรง) · `duplicates` = เจอเพราะอะไร · `contact` = คนเดิม */
+export type ApiCreated = { contactId: string; created: boolean; contact: ApiPerson; duplicates: { contactId: string; reason: "PHONE" | "EMAIL" }[] };
+export type Created = { id: string; created: boolean; existing: Person | null; reason: "PHONE" | "EMAIL" | null };
+export const createdOf = (r: ApiCreated): Created => ({ id: r.contactId, created: r.created, existing: r.created ? null : personOf(r.contact), reason: r.duplicates?.[0]?.reason ?? null });
+
+/** op companies.create ตามโค้ดจริง (companies.ts createCompany):
+ *  ชื่อ/โดเมนคล้ายกัน = **เพิ่มแล้ว** (`created: true`) + `candidates` ที่อาจเป็นรายเดียวกัน
+ *  ตัวตนเดียวกัน (เลขภาษี) = **ไม่ได้เพิ่ม** (`created: false`) + `duplicateOf` = บริษัทเดิม · `candidates` ว่าง */
+export type ApiCompanyCreated = { companyId: string; created: boolean; duplicateOf: string | null; candidates: { companyId: string; reason?: string }[] };
+export type CompanyCreated = { kind: "created"; id: string } | { kind: "similar"; id: string; like: string[] } | { kind: "exists"; id: string };
+export function companyCreatedOf(r: ApiCompanyCreated): CompanyCreated {
+  if (!r.created) return { kind: "exists", id: r.duplicateOf ?? r.companyId };
+  const like = (r.candidates ?? []).map((x) => x.companyId).filter((x) => x !== r.companyId);
+  return like.length ? { kind: "similar", id: r.companyId, like } : { kind: "created", id: r.companyId };
+}
+
+/** ร้านตั้งช่องบังคับเองและฟอร์มในแอปไม่มีช่องนั้น (field-errors-shared.ts requiredCustomMessage) → ชื่อช่อง */
+export function missingFieldOf(e: unknown): string | null {
+  const x = typeof e === "object" && e !== null ? (e as { status?: unknown; detail?: unknown }) : {};
+  return x.status === 422 && typeof x.detail === "string" ? (/^ช่อง "(.+)" เป็นข้อมูลที่ต้องกรอก/.exec(x.detail.trim())?.[1] ?? null) : null;
+}
+
+/** op activities.calls.prompt */
+export type CallPrompt = { contact: { id: string; name: string }; deal: { id: string; title: string } | null; outcomes: string[]; directions: ("OUT" | "IN")[] };
+
+/** คำนำหน้าที่เว้นวรรคก่อนชื่อ — รายการเดียวกับเซิร์ฟเวอร์ (contacts.ts HONORIFIC_SPACED · ใช้เฉพาะทางเข้าเก่า `contacts.create` ไม่แยกให้) */
+const HONORIFIC = new Set(["นางสาว", "นาง", "นาย", "น.ส.", "ด.ช.", "ด.ญ.", "เด็กชาย", "เด็กหญิง", "คุณ", "ดร.", "นพ.", "พญ.", "ทพ.", "ทพญ.", "mr.", "mr", "mrs.", "mrs", "ms.", "ms", "miss", "dr.", "dr"]);
+/** ชื่อ + ช่องเดียวที่ใส่เบอร์หรืออีเมล → ช่องของ contacts.create · คำนำหน้าแยกเป็น titleTh แล้วชื่อแยกที่ช่องว่างแรก */
+export function leadBody(name: string, contact: string): { titleTh?: string; firstName: string; lastName?: string; phone?: string; email?: string } {
+  const full = name.trim().replace(/\s+/g, " ");
+  const at = full.indexOf(" ");
+  const title = at > 0 && HONORIFIC.has(full.slice(0, at).toLowerCase()) ? full.slice(0, at) : null;
+  const n = title ? full.slice(at + 1) : full;
+  const sp = n.indexOf(" ");
+  const c = contact.trim();
+  return { ...(title ? { titleTh: title } : {}), firstName: sp < 0 ? n : n.slice(0, sp), ...(sp < 0 ? {} : { lastName: n.slice(sp + 1) }), ...(!c ? {} : c.includes("@") ? { email: c } : { phone: c }) };
+}
+/** เบอร์หรืออีเมลที่พิมพ์ถูกรูปไหม (ว่าง = ยังไม่ถูก — ต้องมีอย่างใดอย่างหนึ่ง) */
+export function contactTypedOk(raw: string): boolean {
+  const c = raw.trim();
+  return c.includes("@") ? /^\S+@\S+\.\S+$/.test(c) : /^[+\d][\d\s().-]*$/.test(c) && dialable(c) !== null;
+}
+/** ลูกค้า/บริษัทที่เปิดดูอยู่ → แถวเดียวกันในรายการ (รายการไม่ต้องโหลดใหม่ทั้งชุดหลังแก้หนึ่งคน) */
+export const personRow = (c: ContactFull): Person => ({
+  id: c.id, name: c.name, firstName: c.firstName, lastName: c.lastName, company: c.company, phone: c.phone, phoneHidden: c.phoneHidden, phoneText: c.phoneText, email: c.email, emailHidden: c.emailHidden,
+  lead: c.lead, source: c.source, ownerId: c.ownerId, ownerName: c.owner, tags: c.tags, archived: c.archived, jobTitle: c.jobTitle, createdAt: c.createdAt,
+});
+export const firmRow = (d: CompanyFull): Firm => ({ id: d.id, name: d.name, industry: d.industry, openDeals: d.openDeals, archived: d.archived, ownerId: d.ownerId });

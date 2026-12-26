@@ -1,0 +1,4117 @@
+{
+ "generatedAt": "2026-12-25T17:30:26.617Z",
+ "scenes": {
+  "r3-setup": {
+   "reqs": [],
+   "console": [],
+   "pageErrors": [],
+   "steps": [],
+   "checks": [
+    {
+     "what": "สร้างข้อมูลทดสอบ",
+     "pass": true,
+     "ev": 12
+    }
+   ]
+  },
+  "r3-consent": {
+   "reqs": [
+    {
+     "t": "17:26:47.432",
+     "ms": 359,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:26:47.847",
+     "ms": 133,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:26:47.899",
+     "ms": 167,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:26:48.009",
+     "ms": 291,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:26:48.115",
+     "ms": 368,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:26:48.146",
+     "ms": 424,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3637gd000nwqkzceywwxrm&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:26:48.177",
+     "ms": 444,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:26:48.196",
+     "ms": 476,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    },
+    {
+     "t": "17:26:48.212",
+     "ms": 194,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:26:48.345",
+     "ms": 79,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:26:48.543",
+     "ms": 157,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:26:48.549",
+     "ms": 161,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:26:48.558",
+     "ms": 171,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:26:54.997",
+     "ms": 222,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    },
+    {
+     "t": "17:26:56.702",
+     "ms": 305,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/opt-out",
+     "status": 200,
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "raw": {
+      "optOut": false,
+      "source": "STAFF"
+     }
+    },
+    {
+     "t": "17:26:58.290",
+     "ms": 320,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/opt-out",
+     "status": 200,
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "raw": {
+      "optOut": true,
+      "source": "STAFF"
+     }
+    },
+    {
+     "t": "17:26:59.779",
+     "ms": 297,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/tracking-opt-out",
+     "status": 200,
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "raw": {
+      "optOut": true,
+      "source": "STAFF"
+     }
+    },
+    {
+     "t": "17:27:01.304",
+     "ms": 299,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/tracking-opt-out",
+     "status": 200,
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "raw": {
+      "optOut": false,
+      "source": "STAFF"
+     }
+    },
+    {
+     "t": "17:27:02.934",
+     "ms": 279,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "LINE",
+      "granted": false
+     },
+     "raw": {
+      "channel": "LINE",
+      "granted": false
+     }
+    },
+    {
+     "t": "17:27:04.489",
+     "ms": 284,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "LINE",
+      "granted": true
+     },
+     "raw": {
+      "channel": "LINE",
+      "granted": true
+     }
+    },
+    {
+     "t": "17:27:06.027",
+     "ms": 275,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "WHATSAPP",
+      "granted": true
+     },
+     "raw": {
+      "channel": "WHATSAPP",
+      "granted": true
+     }
+    },
+    {
+     "t": "17:27:07.503",
+     "ms": 250,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "WHATSAPP",
+      "granted": false
+     },
+     "raw": {
+      "channel": "WHATSAPP",
+      "granted": false
+     }
+    },
+    {
+     "t": "17:27:09.741",
+     "ms": 808,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "EMAIL",
+      "granted": true
+     },
+     "raw": {
+      "channel": "EMAIL",
+      "granted": true
+     }
+    },
+    {
+     "t": "17:27:11.235",
+     "ms": 275,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "EMAIL",
+      "granted": false
+     },
+     "raw": {
+      "channel": "EMAIL",
+      "granted": false
+     }
+    },
+    {
+     "t": "17:27:12.791",
+     "ms": 280,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "SMS",
+      "granted": true
+     },
+     "raw": {
+      "channel": "SMS",
+      "granted": true
+     }
+    },
+    {
+     "t": "17:27:14.328",
+     "ms": 266,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "SMS",
+      "granted": false
+     },
+     "raw": {
+      "channel": "SMS",
+      "granted": false
+     }
+    },
+    {
+     "t": "17:27:15.830",
+     "ms": 254,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "PHONE",
+      "granted": true
+     },
+     "raw": {
+      "channel": "PHONE",
+      "granted": true
+     }
+    },
+    {
+     "t": "17:27:17.303",
+     "ms": 259,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "PHONE",
+      "granted": false
+     },
+     "raw": {
+      "channel": "PHONE",
+      "granted": false
+     }
+    },
+    {
+     "t": "17:27:18.783",
+     "ms": 244,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "PUSH",
+      "granted": true
+     },
+     "raw": {
+      "channel": "PUSH",
+      "granted": true
+     }
+    },
+    {
+     "t": "17:27:20.310",
+     "ms": 265,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "PUSH",
+      "granted": false
+     },
+     "raw": {
+      "channel": "PUSH",
+      "granted": false
+     }
+    },
+    {
+     "t": "17:27:21.905",
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "code": "DROPPED",
+     "raw": {
+      "channel": "LINE",
+      "granted": false
+     }
+    },
+    {
+     "t": "17:27:22.109",
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "code": "DROPPED",
+     "raw": {
+      "channel": "LINE",
+      "granted": false
+     }
+    },
+    {
+     "t": "17:27:22.302",
+     "ms": 165,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3637gd000nwqkzceywwxrm&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:27:27.490",
+     "ms": 118,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/consents",
+     "status": 200,
+     "body": {
+      "channel": "LINE",
+      "granted": false
+     },
+     "raw": {
+      "channel": "LINE",
+      "granted": false
+     }
+    },
+    {
+     "t": "17:27:31.614",
+     "ms": 215,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    },
+    {
+     "t": "17:27:31.641",
+     "ms": 240,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    },
+    {
+     "t": "17:27:31.652",
+     "ms": 251,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    },
+    {
+     "t": "17:27:34.298",
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/opt-out",
+     "status": 200,
+     "code": "DROPPED",
+     "raw": {
+      "optOut": false,
+      "source": "STAFF"
+     }
+    },
+    {
+     "t": "17:27:34.429",
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/opt-out",
+     "status": 200,
+     "code": "DROPPED",
+     "raw": {
+      "optOut": false,
+      "source": "STAFF"
+     }
+    },
+    {
+     "t": "17:27:34.586",
+     "ms": 138,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3637gd000nwqkzceywwxrm&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:27:39.167",
+     "ms": 118,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm/opt-out",
+     "status": 200,
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "raw": {
+      "optOut": false,
+      "source": "STAFF"
+     }
+    },
+    {
+     "t": "17:27:43.295",
+     "ms": 255,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    },
+    {
+     "t": "17:27:43.317",
+     "ms": 278,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    },
+    {
+     "t": "17:27:43.325",
+     "ms": 286,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "ระหว่างโหลด: ข้อความ · ทุกปุ่มปิด · กดแล้วไม่ส่ง",
+     "pass": true,
+     "ev": {
+      "ปุ่ม": 10
+     }
+    },
+    {
+     "what": "เปิดเสร็จ: จอ = เซิร์ฟเวอร์",
+     "pass": true,
+     "ev": {
+      "จอ": {
+       "marketing": "no",
+       "tracking": "yes",
+       "LINE": "yes",
+       "WHATSAPP": "no",
+       "EMAIL": "no",
+       "SMS": "no",
+       "PHONE": "no",
+       "PUSH": "no"
+      },
+      "เซิร์ฟเวอร์": {
+       "marketing": "no",
+       "tracking": "yes",
+       "LINE": "yes",
+       "WHATSAPP": "no",
+       "EMAIL": "no",
+       "SMS": "no",
+       "PHONE": "no",
+       "PUSH": "no"
+      },
+      "คำ": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้"
+     }
+    },
+    {
+     "what": "ทุกแถวสองทิศ: ส่ง = กด = จอ = เซิร์ฟเวอร์จริง",
+     "pass": true,
+     "ev": [
+      {
+       "แถว": "marketing",
+       "กด": "yes",
+       "ส่ง": [
+        {
+         "optOut": false,
+         "source": "STAFF"
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "yes",
+       "เซิร์ฟเวอร์": "yes",
+       "ตรง": true
+      },
+      {
+       "แถว": "marketing",
+       "กด": "no",
+       "ส่ง": [
+        {
+         "optOut": true,
+         "source": "STAFF"
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "no",
+       "เซิร์ฟเวอร์": "no",
+       "ตรง": true
+      },
+      {
+       "แถว": "tracking",
+       "กด": "no",
+       "ส่ง": [
+        {
+         "optOut": true,
+         "source": "STAFF"
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "no",
+       "เซิร์ฟเวอร์": "no",
+       "ตรง": true
+      },
+      {
+       "แถว": "tracking",
+       "กด": "yes",
+       "ส่ง": [
+        {
+         "optOut": false,
+         "source": "STAFF"
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "yes",
+       "เซิร์ฟเวอร์": "yes",
+       "ตรง": true
+      },
+      {
+       "แถว": "LINE",
+       "กด": "no",
+       "ส่ง": [
+        {
+         "channel": "LINE",
+         "granted": false
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "no",
+       "เซิร์ฟเวอร์": "no",
+       "ตรง": true
+      },
+      {
+       "แถว": "LINE",
+       "กด": "yes",
+       "ส่ง": [
+        {
+         "channel": "LINE",
+         "granted": true
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "yes",
+       "เซิร์ฟเวอร์": "yes",
+       "ตรง": true
+      },
+      {
+       "แถว": "WHATSAPP",
+       "กด": "yes",
+       "ส่ง": [
+        {
+         "channel": "WHATSAPP",
+         "granted": true
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "yes",
+       "เซิร์ฟเวอร์": "yes",
+       "ตรง": true
+      },
+      {
+       "แถว": "WHATSAPP",
+       "กด": "no",
+       "ส่ง": [
+        {
+         "channel": "WHATSAPP",
+         "granted": false
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "no",
+       "เซิร์ฟเวอร์": "no",
+       "ตรง": true
+      },
+      {
+       "แถว": "EMAIL",
+       "กด": "yes",
+       "ส่ง": [
+        {
+         "channel": "EMAIL",
+         "granted": true
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "yes",
+       "เซิร์ฟเวอร์": "yes",
+       "ตรง": true
+      },
+      {
+       "แถว": "EMAIL",
+       "กด": "no",
+       "ส่ง": [
+        {
+         "channel": "EMAIL",
+         "granted": false
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "no",
+       "เซิร์ฟเวอร์": "no",
+       "ตรง": true
+      },
+      {
+       "แถว": "SMS",
+       "กด": "yes",
+       "ส่ง": [
+        {
+         "channel": "SMS",
+         "granted": true
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "yes",
+       "เซิร์ฟเวอร์": "yes",
+       "ตรง": true
+      },
+      {
+       "แถว": "SMS",
+       "กด": "no",
+       "ส่ง": [
+        {
+         "channel": "SMS",
+         "granted": false
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "no",
+       "เซิร์ฟเวอร์": "no",
+       "ตรง": true
+      },
+      {
+       "แถว": "PHONE",
+       "กด": "yes",
+       "ส่ง": [
+        {
+         "channel": "PHONE",
+         "granted": true
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "yes",
+       "เซิร์ฟเวอร์": "yes",
+       "ตรง": true
+      },
+      {
+       "แถว": "PHONE",
+       "กด": "no",
+       "ส่ง": [
+        {
+         "channel": "PHONE",
+         "granted": false
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "no",
+       "เซิร์ฟเวอร์": "no",
+       "ตรง": true
+      },
+      {
+       "แถว": "PUSH",
+       "กด": "yes",
+       "ส่ง": [
+        {
+         "channel": "PUSH",
+         "granted": true
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "yes",
+       "เซิร์ฟเวอร์": "yes",
+       "ตรง": true
+      },
+      {
+       "แถว": "PUSH",
+       "กด": "no",
+       "ส่ง": [
+        {
+         "channel": "PUSH",
+         "granted": false
+        }
+       ],
+       "สถานะ": [
+        200
+       ],
+       "จอ": "no",
+       "เซิร์ฟเวอร์": "no",
+       "ตรง": true
+      }
+     ]
+    },
+    {
+     "what": "“กำลังบันทึก” อยู่ในแถวที่กด",
+     "pass": true,
+     "ev": "16/16"
+    },
+    {
+     "what": "คำตอบหาย LINE.no แล้วกดซ้ำ: ทุกคำขอเป็นค่าที่กด",
+     "pass": true,
+     "ev": {
+      "คำขอ": [
+       {
+        "r": "PUT /contacts/<id>/consents",
+        "st": 200,
+        "code": "DROPPED",
+        "body": {
+         "channel": "LINE",
+         "granted": false
+        }
+       },
+       {
+        "r": "PUT /contacts/<id>/consents",
+        "st": 200,
+        "code": "DROPPED",
+        "body": {
+         "channel": "LINE",
+         "granted": false
+        }
+       },
+       {
+        "r": "PUT /contacts/<id>/consents",
+        "st": 200,
+        "body": {
+         "channel": "LINE",
+         "granted": false
+        }
+       }
+      ],
+      "จอระหว่างไม่รู้": "yes",
+      "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ",
+      "เซิร์ฟเวอร์": "no"
+     }
+    },
+    {
+     "what": "จบ LINE: จอ = เซิร์ฟเวอร์ · ข้อความหาย",
+     "pass": true,
+     "ev": null
+    },
+    {
+     "what": "คำตอบหาย marketing.yes แล้วกดซ้ำ: ทุกคำขอเป็นค่าที่กด",
+     "pass": true,
+     "ev": {
+      "คำขอ": [
+       {
+        "r": "PUT /contacts/<id>/opt-out",
+        "st": 200,
+        "code": "DROPPED",
+        "body": {
+         "optOut": false,
+         "source": "STAFF"
+        }
+       },
+       {
+        "r": "PUT /contacts/<id>/opt-out",
+        "st": 200,
+        "code": "DROPPED",
+        "body": {
+         "optOut": false,
+         "source": "STAFF"
+        }
+       },
+       {
+        "r": "PUT /contacts/<id>/opt-out",
+        "st": 200,
+        "body": {
+         "optOut": false,
+         "source": "STAFF"
+        }
+       }
+      ],
+      "จอระหว่างไม่รู้": "no",
+      "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ",
+      "เซิร์ฟเวอร์": "yes"
+     }
+    },
+    {
+     "what": "จบ marketing: จอ = เซิร์ฟเวอร์ · ข้อความหาย",
+     "pass": true,
+     "ev": null
+    }
+   ]
+  },
+  "r3-consent-dark": {
+   "reqs": [
+    {
+     "t": "17:28:08.232",
+     "ms": 78,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:28:08.558",
+     "ms": 98,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:28:08.615",
+     "ms": 139,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:28:08.620",
+     "ms": 154,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:08.713",
+     "ms": 230,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:08.727",
+     "ms": 245,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:08.745",
+     "ms": 270,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3637gd000nwqkzceywwxrm&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:08.801",
+     "ms": 327,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    },
+    {
+     "t": "17:28:08.852",
+     "ms": 221,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:28:09.003",
+     "ms": 96,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:09.197",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:09.197",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:28:09.201",
+     "ms": 160,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:12.702",
+     "ms": 178,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "dark: จอ = เซิร์ฟเวอร์",
+     "pass": true,
+     "ev": [
+      "ยังส่งไม่ได้ · ต้องมีอย่างน้อยหนึ่งช่องทางที่ยินยอมด้านล่าง",
+      "ติดตามได้ · ลูกค้าไม่ได้ขอปิด",
+      "ไม่ยินยอม",
+      "ไม่ยินยอม",
+      "ไม่ยินยอม",
+      "ไม่ยินยอม",
+      "ไม่ยินยอม",
+      "ไม่ยินยอม"
+     ]
+    }
+   ]
+  },
+  "r3-consent-en": {
+   "reqs": [
+    {
+     "t": "17:28:15.612",
+     "ms": 84,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:28:15.919",
+     "ms": 57,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:28:15.996",
+     "ms": 124,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:28:16.034",
+     "ms": 169,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:16.098",
+     "ms": 225,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:16.132",
+     "ms": 258,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:16.146",
+     "ms": 274,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3637gd000nwqkzceywwxrm&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:16.161",
+     "ms": 291,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    },
+    {
+     "t": "17:28:16.232",
+     "ms": 187,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:28:16.351",
+     "ms": 94,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:16.690",
+     "ms": 291,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:16.701",
+     "ms": 306,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:16.720",
+     "ms": 315,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:28:20.060",
+     "ms": 185,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "en: จอ = เซิร์ฟเวอร์",
+     "pass": true,
+     "ev": [
+      "Cannot be sent yet · At least one channel below must be agreed to",
+      "Can be tracked · The customer has not opted out",
+      "Declined",
+      "Declined",
+      "Declined",
+      "Declined",
+      "Declined",
+      "Declined"
+     ]
+    }
+   ]
+  },
+  "r3-consent-tablet": {
+   "reqs": [
+    {
+     "t": "17:28:22.752",
+     "ms": 79,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.167",
+     "ms": 80,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.200",
+     "ms": 98,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.221",
+     "ms": 130,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.260",
+     "ms": 152,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.289",
+     "ms": 178,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.300",
+     "ms": 190,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.313",
+     "ms": 212,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3637gd000nwqkzceywwxrm&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.323",
+     "ms": 226,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.389",
+     "ms": 157,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.563",
+     "ms": 91,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.739",
+     "ms": 139,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.741",
+     "ms": 143,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:23.747",
+     "ms": 147,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:28:27.224",
+     "ms": 221,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637gd000nwqkzceywwxrm",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "tablet: จอ = เซิร์ฟเวอร์",
+     "pass": true,
+     "ev": [
+      "ยังส่งไม่ได้ · ต้องมีอย่างน้อยหนึ่งช่องทางที่ยินยอมด้านล่าง",
+      "ติดตามได้ · ลูกค้าไม่ได้ขอปิด",
+      "ไม่ยินยอม",
+      "ไม่ยินยอม",
+      "ไม่ยินยอม",
+      "ไม่ยินยอม",
+      "ไม่ยินยอม",
+      "ไม่ยินยอม"
+     ]
+    }
+   ]
+  },
+  "r3-consent-member": {
+   "reqs": [
+    {
+     "t": "17:27:47.509",
+     "ms": 110,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:27:47.957",
+     "ms": 114,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.017",
+     "ms": 172,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.022",
+     "ms": 179,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.123",
+     "ms": 272,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.129",
+     "ms": 279,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.147",
+     "ms": 302,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3638500011wqkz3qd5534n&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.195",
+     "ms": 165,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.257",
+     "ms": 413,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638500011wqkz3qd5534n",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.290",
+     "ms": 84,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.601",
+     "ms": 163,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.609",
+     "ms": 169,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:27:48.614",
+     "ms": 174,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:27:52.052",
+     "ms": 259,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638500011wqkz3qd5534n",
+     "status": 200
+    },
+    {
+     "t": "17:27:55.695",
+     "ms": 354,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3638500011wqkz3qd5534n/consents",
+     "status": 200,
+     "body": {
+      "channel": "LINE",
+      "granted": true
+     },
+     "raw": {
+      "channel": "LINE",
+      "granted": true
+     }
+    },
+    {
+     "t": "17:27:55.953",
+     "ms": 251,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638500011wqkz3qd5534n",
+     "status": 200
+    },
+    {
+     "t": "17:27:59.019",
+     "ms": 468,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3638500011wqkz3qd5534n/opt-out",
+     "status": 200,
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "raw": {
+      "optOut": true,
+      "source": "STAFF"
+     }
+    },
+    {
+     "t": "17:27:59.302",
+     "ms": 268,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638500011wqkz3qd5534n",
+     "status": 200
+    },
+    {
+     "t": "17:28:02.978",
+     "ms": 513,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3638500011wqkz3qd5534n/opt-out",
+     "status": 200,
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "raw": {
+      "optOut": false,
+      "source": "STAFF"
+     }
+    },
+    {
+     "t": "17:28:03.334",
+     "ms": 321,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638500011wqkz3qd5534n",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "ผูกสมาชิกจริง · 360×740: เห็นสามช่องทางแรกโดยไม่เลื่อน",
+     "pass": true,
+     "ev": {
+      "คำอธิบาย": "เป็นสมาชิก · เลือก “ไม่รับ” จะถอนความยินยอมทุกช่องทาง เปลี่ยนกลับภายหลังต้องขอลูกค้าใหม่",
+      "แถว": {
+       "marketing": [
+        204,
+        339,
+        "yes"
+       ],
+       "tracking": [
+        339,
+        455,
+        "yes"
+       ],
+       "LINE": [
+        493,
+        555,
+        "no"
+       ],
+       "WHATSAPP": [
+        555,
+        617,
+        "no"
+       ],
+       "EMAIL": [
+        617,
+        679,
+        "no"
+       ],
+       "SMS": [
+        679,
+        741,
+        "no"
+       ],
+       "PHONE": [
+        741,
+        803,
+        "no"
+       ],
+       "PUSH": [
+        803,
+        865,
+        "no"
+       ]
+      }
+     }
+    },
+    {
+     "what": "ผูกสมาชิก 360×740: เลื่อนถึงสุดแล้วแถวสุดท้ายพ้นขอบ ไม่ถูกบัง",
+     "pass": true,
+     "ev": {
+      "scroll": [
+       155,
+       536,
+       691
+      ],
+      "last": [
+       {
+        "id": "PUSH.yes",
+        "bottom": 701,
+        "hit": true
+       },
+       {
+        "id": "PUSH.no",
+        "bottom": 701,
+        "hit": true
+       }
+      ],
+      "blocked": []
+     }
+    },
+    {
+     "what": "ผูกสมาชิก กด LINE.yes: ส่งค่าที่กด · จอทั้งแผ่น = เซิร์ฟเวอร์",
+     "pass": true,
+     "ev": {
+      "ส่ง": [
+       {
+        "r": "PUT /contacts/<id>/consents",
+        "st": 200,
+        "body": {
+         "channel": "LINE",
+         "granted": true
+        }
+       }
+      ],
+      "จอ": {
+       "marketing": "yes",
+       "tracking": "yes",
+       "LINE": "yes",
+       "WHATSAPP": "no",
+       "EMAIL": "no",
+       "SMS": "no",
+       "PHONE": "no",
+       "PUSH": "no"
+      },
+      "เซิร์ฟเวอร์": {
+       "marketing": "yes",
+       "tracking": "yes",
+       "LINE": "yes",
+       "WHATSAPP": "no",
+       "EMAIL": "no",
+       "SMS": "no",
+       "PHONE": "no",
+       "PUSH": "no"
+      },
+      "ข้อความ": null
+     }
+    },
+    {
+     "what": "ผูกสมาชิก กด marketing.no: ส่งค่าที่กด · จอทั้งแผ่น = เซิร์ฟเวอร์",
+     "pass": true,
+     "ev": {
+      "ส่ง": [
+       {
+        "r": "PUT /contacts/<id>/opt-out",
+        "st": 200,
+        "body": {
+         "optOut": true,
+         "source": "STAFF"
+        }
+       }
+      ],
+      "จอ": {
+       "marketing": "no",
+       "tracking": "yes",
+       "LINE": "no",
+       "WHATSAPP": "no",
+       "EMAIL": "no",
+       "SMS": "no",
+       "PHONE": "no",
+       "PUSH": "no"
+      },
+      "เซิร์ฟเวอร์": {
+       "marketing": "no",
+       "tracking": "yes",
+       "LINE": "no",
+       "WHATSAPP": "no",
+       "EMAIL": "no",
+       "SMS": "no",
+       "PHONE": "no",
+       "PUSH": "no"
+      },
+      "ข้อความ": null
+     }
+    },
+    {
+     "what": "ผูกสมาชิก กด marketing.yes: ส่งค่าที่กด · จอทั้งแผ่น = เซิร์ฟเวอร์",
+     "pass": true,
+     "ev": {
+      "ส่ง": [
+       {
+        "r": "PUT /contacts/<id>/opt-out",
+        "st": 200,
+        "body": {
+         "optOut": false,
+         "source": "STAFF"
+        }
+       }
+      ],
+      "จอ": {
+       "marketing": "yes",
+       "tracking": "yes",
+       "LINE": "no",
+       "WHATSAPP": "no",
+       "EMAIL": "no",
+       "SMS": "no",
+       "PHONE": "no",
+       "PUSH": "no"
+      },
+      "เซิร์ฟเวอร์": {
+       "marketing": "yes",
+       "tracking": "yes",
+       "LINE": "no",
+       "WHATSAPP": "no",
+       "EMAIL": "no",
+       "SMS": "no",
+       "PHONE": "no",
+       "PUSH": "no"
+      },
+      "ข้อความ": null
+     }
+    }
+   ]
+  },
+  "r3-edit-contacts": {
+   "reqs": [
+    {
+     "t": "17:21:46.692",
+     "ms": 94,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:21:47.448",
+     "ms": 81,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:21:47.517",
+     "ms": 144,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:21:47.534",
+     "ms": 167,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:21:47.641",
+     "ms": 257,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:21:47.654",
+     "ms": 266,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:21:47.680",
+     "ms": 308,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200
+    },
+    {
+     "t": "17:21:47.699",
+     "ms": 326,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3637sw000uwqkz71akz5hl&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:21:47.753",
+     "ms": 191,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:21:47.880",
+     "ms": 80,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:21:48.080",
+     "ms": 161,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:21:48.088",
+     "ms": 168,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:21:48.091",
+     "ms": 164,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:21:54.097",
+     "m": "PATCH",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200,
+     "code": "DROPPED",
+     "raw": {
+      "jobTitle": "หัวหน้าทีม"
+     }
+    },
+    {
+     "t": "17:21:54.215",
+     "m": "PATCH",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200,
+     "code": "DROPPED",
+     "raw": {
+      "jobTitle": "หัวหน้าทีม"
+     }
+    },
+    {
+     "t": "17:21:54.439",
+     "ms": 188,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3637sw000uwqkz71akz5hl&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:21:54.502",
+     "ms": 253,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200
+    },
+    {
+     "t": "17:22:01.872",
+     "ms": 359,
+     "m": "PATCH",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200,
+     "raw": {
+      "jobTitle": "ผู้จัดการ"
+     }
+    },
+    {
+     "t": "17:22:02.300",
+     "ms": 343,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "ค่าตั้งต้นบนเซิร์ฟเวอร์",
+     "pass": true,
+     "ev": "ผู้จัดการ"
+    },
+    {
+     "what": "คำตอบหาย: ส่งช่องเดียว · เซิร์ฟเวอร์จริงบันทึกแล้ว · แผ่นบอกไม่รู้ผล",
+     "pass": true,
+     "ev": {
+      "คำขอ": [
+       {
+        "r": "PATCH /contacts/<id>",
+        "st": 200,
+        "code": "DROPPED",
+        "body": {
+         "jobTitle": "หัวหน้าทีม"
+        }
+       },
+       {
+        "r": "PATCH /contacts/<id>",
+        "st": 200,
+        "code": "DROPPED",
+        "body": {
+         "jobTitle": "หัวหน้าทีม"
+        }
+       }
+      ],
+      "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+     }
+    },
+    {
+     "what": "พิมพ์ค่าเดิมกลับ บันทึก: ส่งช่องนั้นช่องเดียว · เซิร์ฟเวอร์กลับเป็นค่าเดิม · แผ่นปิด",
+     "pass": true,
+     "ev": [
+      {
+       "r": "PATCH /contacts/<id>",
+       "st": 200,
+       "body": {
+        "jobTitle": "ผู้จัดการ"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "r3-edit-companies": {
+   "reqs": [
+    {
+     "t": "17:22:07.550",
+     "ms": 146,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:22:08.426",
+     "ms": 140,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:22:08.474",
+     "ms": 157,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:22:08.515",
+     "ms": 218,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:22:08.646",
+     "ms": 264,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:22:08.652",
+     "ms": 279,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:22:08.792",
+     "ms": 266,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:22:08.826",
+     "ms": 512,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja",
+     "status": 200
+    },
+    {
+     "t": "17:22:08.891",
+     "ms": 78,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:22:09.203",
+     "ms": 187,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:22:09.207",
+     "ms": 192,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:22:09.246",
+     "ms": 229,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:22:15.373",
+     "m": "PATCH",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja",
+     "status": 200,
+     "code": "DROPPED",
+     "raw": {
+      "industry": "ท่องเที่ยว"
+     }
+    },
+    {
+     "t": "17:22:15.491",
+     "m": "PATCH",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja",
+     "status": 200,
+     "code": "DROPPED",
+     "raw": {
+      "industry": "ท่องเที่ยว"
+     }
+    },
+    {
+     "t": "17:22:15.739",
+     "ms": 241,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja",
+     "status": 200
+    },
+    {
+     "t": "17:22:22.986",
+     "ms": 395,
+     "m": "PATCH",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja",
+     "status": 200,
+     "raw": {
+      "industry": "บริษัททัวร์"
+     }
+    },
+    {
+     "t": "17:22:23.343",
+     "ms": 312,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "ค่าตั้งต้นบนเซิร์ฟเวอร์",
+     "pass": true,
+     "ev": "บริษัททัวร์"
+    },
+    {
+     "what": "คำตอบหาย: ส่งช่องเดียว · เซิร์ฟเวอร์จริงบันทึกแล้ว · แผ่นบอกไม่รู้ผล",
+     "pass": true,
+     "ev": {
+      "คำขอ": [
+       {
+        "r": "PATCH /companies/<id>",
+        "st": 200,
+        "code": "DROPPED",
+        "body": {
+         "industry": "ท่องเที่ยว"
+        }
+       },
+       {
+        "r": "PATCH /companies/<id>",
+        "st": 200,
+        "code": "DROPPED",
+        "body": {
+         "industry": "ท่องเที่ยว"
+        }
+       }
+      ],
+      "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+     }
+    },
+    {
+     "what": "พิมพ์ค่าเดิมกลับ บันทึก: ส่งช่องนั้นช่องเดียว · เซิร์ฟเวอร์กลับเป็นค่าเดิม · แผ่นปิด",
+     "pass": true,
+     "ev": [
+      {
+       "r": "PATCH /companies/<id>",
+       "st": 200,
+       "body": {
+        "industry": "บริษัททัวร์"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "r3-status": {
+   "reqs": [
+    {
+     "t": "17:24:40.511",
+     "ms": 88,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.051",
+     "ms": 129,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.114",
+     "ms": 179,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.165",
+     "ms": 236,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.228",
+     "ms": 292,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.230",
+     "ms": 294,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.263",
+     "ms": 332,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3637sw000uwqkz71akz5hl&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.289",
+     "ms": 359,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.338",
+     "ms": 164,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.481",
+     "ms": 106,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.713",
+     "ms": 201,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.715",
+     "ms": 195,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:24:41.719",
+     "ms": 206,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:24:47.810",
+     "ms": 186,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "เปิดแผ่น: กำลังตรวจ ปุ่มปิด",
+     "pass": true,
+     "ev": {
+      "จอถืออยู่": [
+       "NEW"
+      ],
+      "เซิร์ฟเวอร์": "QUALIFIED"
+     }
+    },
+    {
+     "what": "โหลดเสร็จ: ตัวเลือก = ค่าจริงบนเซิร์ฟเวอร์ (คนอื่นเปลี่ยนระหว่างจอค้าง)",
+     "pass": true,
+     "ev": {
+      "ก่อน": [
+       "NEW"
+      ],
+      "หลัง": [
+       "QUALIFIED"
+      ]
+     }
+    }
+   ]
+  },
+  "r3-archive-contacts": {
+   "reqs": [
+    {
+     "t": "17:24:49.884",
+     "ms": 76,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.189",
+     "ms": 57,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.248",
+     "ms": 93,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.259",
+     "ms": 115,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.325",
+     "ms": 170,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.326",
+     "ms": 170,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.366",
+     "ms": 212,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3637sw000uwqkz71akz5hl&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.370",
+     "ms": 217,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.420",
+     "ms": 150,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.570",
+     "ms": 113,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.779",
+     "ms": 171,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.780",
+     "ms": 165,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:24:50.786",
+     "ms": 170,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:24:55.334",
+     "ms": 177,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200
+    },
+    {
+     "t": "17:24:56.600",
+     "ms": 240,
+     "m": "POST",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl/archive",
+     "status": 200,
+     "raw": {
+      "confirm": true,
+      "reason": "C4R3ทดสอบ เหตุผล"
+     }
+    },
+    {
+     "t": "17:25:03.757",
+     "ms": 981,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200
+    },
+    {
+     "t": "17:25:05.688",
+     "ms": 654,
+     "m": "POST",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl/restore",
+     "status": 200,
+     "raw": {
+      "confirm": true,
+      "reason": "C4R3ทดสอบ เหตุผล"
+     }
+    },
+    {
+     "t": "17:25:09.518",
+     "ms": 195,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3637sw000uwqkz71akz5hl",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "archive: ปุ่มปิดจนรู้ค่าล่าสุด แล้วเปิด",
+     "pass": true,
+     "ev": null
+    },
+    {
+     "what": "archive: เซิร์ฟเวอร์เปลี่ยน แผ่นปิด",
+     "pass": true,
+     "ev": [
+      {
+       "r": "POST /contacts/<id>/archive",
+       "st": 200,
+       "body": {
+        "confirm": true,
+        "reason": "C4R3ทดสอบ เหตุผล"
+       }
+      }
+     ]
+    },
+    {
+     "what": "restore: ปุ่มปิดจนรู้ค่าล่าสุด แล้วเปิด",
+     "pass": true,
+     "ev": null
+    },
+    {
+     "what": "restore: เซิร์ฟเวอร์เปลี่ยน แผ่นปิด",
+     "pass": true,
+     "ev": [
+      {
+       "r": "POST /contacts/<id>/restore",
+       "st": 200,
+       "body": {
+        "confirm": true,
+        "reason": "C4R3ทดสอบ เหตุผล"
+       }
+      }
+     ]
+    },
+    {
+     "what": "คนอื่นเก็บไปแล้ว: เปิดแผ่น = จอแสดงค่าจริง แผ่นปิดเอง ไม่ส่งซ้ำ",
+     "pass": true,
+     "ev": null
+    }
+   ]
+  },
+  "r3-archive-companies": {
+   "reqs": [
+    {
+     "t": "17:25:41.047",
+     "ms": 129,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:25:41.420",
+     "ms": 104,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:25:41.468",
+     "ms": 132,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:25:41.499",
+     "ms": 181,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:25:41.583",
+     "ms": 246,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:25:41.599",
+     "ms": 255,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:25:41.711",
+     "ms": 376,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja",
+     "status": 200
+    },
+    {
+     "t": "17:25:41.721",
+     "ms": 214,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:25:41.916",
+     "ms": 99,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:25:42.166",
+     "ms": 202,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:25:42.192",
+     "ms": 227,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:25:42.196",
+     "ms": 231,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:25:46.843",
+     "ms": 221,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja",
+     "status": 200
+    },
+    {
+     "t": "17:25:48.187",
+     "ms": 376,
+     "m": "POST",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja/archive",
+     "status": 200,
+     "raw": {
+      "confirm": true,
+      "reason": "C4R3ทดสอบ เหตุผล"
+     }
+    },
+    {
+     "t": "17:25:53.116",
+     "ms": 194,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja",
+     "status": 200
+    },
+    {
+     "t": "17:25:54.390",
+     "ms": 332,
+     "m": "POST",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja/restore",
+     "status": 200,
+     "raw": {
+      "confirm": true,
+      "reason": "C4R3ทดสอบ เหตุผล"
+     }
+    },
+    {
+     "t": "17:25:58.431",
+     "ms": 196,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy363a970028wqkzmj56ywja",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "archive: ปุ่มปิดจนรู้ค่าล่าสุด แล้วเปิด",
+     "pass": true,
+     "ev": null
+    },
+    {
+     "what": "archive: เซิร์ฟเวอร์เปลี่ยน แผ่นปิด",
+     "pass": true,
+     "ev": [
+      {
+       "r": "POST /companies/<id>/archive",
+       "st": 200,
+       "body": {
+        "confirm": true,
+        "reason": "C4R3ทดสอบ เหตุผล"
+       }
+      }
+     ]
+    },
+    {
+     "what": "restore: ปุ่มปิดจนรู้ค่าล่าสุด แล้วเปิด",
+     "pass": true,
+     "ev": null
+    },
+    {
+     "what": "restore: เซิร์ฟเวอร์เปลี่ยน แผ่นปิด",
+     "pass": true,
+     "ev": [
+      {
+       "r": "POST /companies/<id>/restore",
+       "st": 200,
+       "body": {
+        "confirm": true,
+        "reason": "C4R3ทดสอบ เหตุผล"
+       }
+      }
+     ]
+    },
+    {
+     "what": "คนอื่นเก็บไปแล้ว: เปิดแผ่น = จอแสดงค่าจริง แผ่นปิดเอง ไม่ส่งซ้ำ",
+     "pass": true,
+     "ev": null
+    }
+   ]
+  },
+  "r3-invite-yes": {
+   "reqs": [
+    {
+     "t": "17:28:30.447",
+     "ms": 85,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:28:30.816",
+     "ms": 77,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:28:30.848",
+     "ms": 93,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:28:30.875",
+     "ms": 135,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:30.924",
+     "ms": 168,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:30.931",
+     "ms": 175,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:30.964",
+     "ms": 213,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3636710002wqkz6bnqygv5&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:30.991",
+     "ms": 242,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3636710002wqkz6bnqygv5",
+     "status": 200
+    },
+    {
+     "t": "17:28:31.013",
+     "ms": 131,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:28:31.217",
+     "ms": 93,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:31.309",
+     "ms": 191,
+     "m": "GET",
+     "p": "v1/crm/activities/calls/prompt?contactId=cmy3636710002wqkz6bnqygv5",
+     "status": 200
+    },
+    {
+     "t": "17:28:31.389",
+     "ms": 139,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:31.396",
+     "ms": 147,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:31.407",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:28:36.234",
+     "ms": 387,
+     "m": "POST",
+     "p": "v1/crm/activities/calls",
+     "status": 200,
+     "raw": {
+      "contactId": "cmy3636710002wqkz6bnqygv5",
+      "direction": "OUT",
+      "outcome": "สนใจ",
+      "durationSec": 192,
+      "startAt": "2026-12-25T17:25:19.034Z",
+      "body": "C4R3ทดสอบ โน้ตสาย"
+     },
+     "created": "cmy39l91b00cxwqkz40axul1b"
+    },
+    {
+     "t": "17:28:36.420",
+     "ms": 168,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3636710002wqkz6bnqygv5&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:36.458",
+     "ms": 207,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3636710002wqkz6bnqygv5",
+     "status": 200
+    },
+    {
+     "t": "17:28:36.472",
+     "ms": 220,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3636710002wqkz6bnqygv5",
+     "status": 200
+    },
+    {
+     "t": "17:28:38.405",
+     "ms": 174,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3636710002wqkz6bnqygv5",
+     "status": 200
+    },
+    {
+     "t": "17:28:38.700",
+     "ms": 286,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3636710002wqkz6bnqygv5/lead-status",
+     "status": 200,
+     "raw": {
+      "leadStatus": "CONTACTED"
+     }
+    },
+    {
+     "t": "17:28:38.871",
+     "ms": 160,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3636710002wqkz6bnqygv5&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:38.887",
+     "ms": 177,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3636710002wqkz6bnqygv5",
+     "status": 200
+    },
+    {
+     "t": "17:28:38.893",
+     "ms": 182,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3636710002wqkz6bnqygv5",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "เห็นคำชวน · สถานะยังไม่เปลี่ยนเอง",
+     "pass": true,
+     "ev": [
+      "บันทึกสายแล้ว",
+      "เปลี่ยนสถานะC4R3ทดสอบ ชวน กเป็น “ติดต่อแล้ว” ไหม",
+      "เปลี่ยน",
+      "ไม่ใช่ตอนนี้"
+     ]
+    },
+    {
+     "what": "เปลี่ยน: คำขอเดียว CONTACTED 200 · เซิร์ฟเวอร์ = CONTACTED",
+     "pass": true,
+     "ev": [
+      {
+       "r": "PUT /contacts/<id>/lead-status",
+       "st": 200,
+       "body": {
+        "leadStatus": "CONTACTED"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "r3-invite-no": {
+   "reqs": [
+    {
+     "t": "17:28:43.007",
+     "ms": 75,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.373",
+     "ms": 62,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.389",
+     "ms": 71,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.418",
+     "ms": 107,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.487",
+     "ms": 168,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.493",
+     "ms": 169,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.533",
+     "ms": 216,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3636ro0009wqkzcvd6m882&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.557",
+     "ms": 245,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3636ro0009wqkzcvd6m882",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.603",
+     "ms": 164,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.775",
+     "ms": 104,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.830",
+     "ms": 172,
+     "m": "GET",
+     "p": "v1/crm/activities/calls/prompt?contactId=cmy3636ro0009wqkzcvd6m882",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.968",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.979",
+     "ms": 163,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:43.991",
+     "ms": 173,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:28:48.902",
+     "ms": 361,
+     "m": "POST",
+     "p": "v1/crm/activities/calls",
+     "status": 200,
+     "raw": {
+      "contactId": "cmy3636ro0009wqkzcvd6m882",
+      "direction": "OUT",
+      "outcome": "สนใจ",
+      "durationSec": 192,
+      "startAt": "2026-12-25T17:25:31.595Z",
+      "body": "C4R3ทดสอบ โน้ตสาย"
+     },
+     "created": "cmy39litk00d6wqkzrt2c8683"
+    },
+    {
+     "t": "17:28:49.072",
+     "ms": 161,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3636ro0009wqkzcvd6m882&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:49.080",
+     "ms": 170,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3636ro0009wqkzcvd6m882",
+     "status": 200
+    },
+    {
+     "t": "17:28:49.092",
+     "ms": 180,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3636ro0009wqkzcvd6m882",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "เห็นคำชวน · สถานะยังไม่เปลี่ยนเอง",
+     "pass": true,
+     "ev": [
+      "บันทึกสายแล้ว",
+      "เปลี่ยนสถานะC4R3ทดสอบ ชวน ขเป็น “ติดต่อแล้ว” ไหม",
+      "เปลี่ยน",
+      "ไม่ใช่ตอนนี้"
+     ]
+    },
+    {
+     "what": "ไม่ใช่ตอนนี้: แผ่นปิด · ไม่มีคำขอเขียน · เซิร์ฟเวอร์ยัง NEW",
+     "pass": true,
+     "ev": []
+    }
+   ]
+  },
+  "r3-invite-other": {
+   "reqs": [
+    {
+     "t": "17:28:55.680",
+     "ms": 89,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.078",
+     "ms": 111,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.180",
+     "ms": 188,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.193",
+     "ms": 223,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.299",
+     "ms": 303,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.300",
+     "ms": 306,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.309",
+     "ms": 323,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy36373y000gwqkz7414q9ll&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.333",
+     "ms": 356,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy36373y000gwqkz7414q9ll",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.429",
+     "ms": 226,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.556",
+     "ms": 93,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.696",
+     "ms": 246,
+     "m": "GET",
+     "p": "v1/crm/activities/calls/prompt?contactId=cmy36373y000gwqkz7414q9ll",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.829",
+     "ms": 211,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.830",
+     "ms": 206,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:28:56.837",
+     "ms": 212,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:29:02.637",
+     "ms": 662,
+     "m": "POST",
+     "p": "v1/crm/activities/calls",
+     "status": 200,
+     "raw": {
+      "contactId": "cmy36373y000gwqkz7414q9ll",
+      "direction": "OUT",
+      "outcome": "สนใจ",
+      "durationSec": 192,
+      "startAt": "2026-12-25T17:25:44.387Z",
+      "body": "C4R3ทดสอบ โน้ตสาย"
+     },
+     "created": "cmy39lta900dbwqkz1vmuzub2"
+    },
+    {
+     "t": "17:29:03.034",
+     "ms": 359,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy36373y000gwqkz7414q9ll&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:03.063",
+     "ms": 388,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy36373y000gwqkz7414q9ll",
+     "status": 200
+    },
+    {
+     "t": "17:29:03.075",
+     "ms": 397,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy36373y000gwqkz7414q9ll",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "สถานะก่อน=QUALIFIED · ไม่ชวน",
+     "pass": true,
+     "ev": null
+    },
+    {
+     "what": "บันทึกสำเร็จ แผ่นปิด",
+     "pass": true,
+     "ev": null
+    },
+    {
+     "what": "ไม่มีคำขอเปลี่ยนสถานะ · สถานะบนเซิร์ฟเวอร์เท่าเดิม",
+     "pass": true,
+     "ev": [
+      {
+       "r": "POST /activities/calls",
+       "st": 200,
+       "body": {
+        "contactId": "cmy36373y000gwqkz7414q9ll",
+        "direction": "OUT",
+        "outcome": "สนใจ",
+        "durationSec": 192,
+        "startAt": "2026-12-25T17:25:44.387Z",
+        "body": "C4R3ทดสอบ โน้ตสาย"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "r3-invite-unsure": {
+   "reqs": [
+    {
+     "t": "17:29:09.014",
+     "ms": 78,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:29:09.384",
+     "ms": 112,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:29:09.444",
+     "ms": 163,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:29:09.478",
+     "ms": 205,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:29:09.534",
+     "ms": 237,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:29:09.558",
+     "ms": 276,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:29:09.572",
+     "ms": 291,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3638h60018wqkzaygo3ch6&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:09.598",
+     "ms": 318,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638h60018wqkzaygo3ch6",
+     "status": 200
+    },
+    {
+     "t": "17:29:09.644",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:29:09.782",
+     "ms": 83,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:29:09.838",
+     "ms": 146,
+     "m": "GET",
+     "p": "v1/crm/activities/calls/prompt?contactId=cmy3638h60018wqkzaygo3ch6",
+     "status": 200
+    },
+    {
+     "t": "17:29:10.047",
+     "ms": 208,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:10.051",
+     "ms": 225,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:10.066",
+     "ms": 224,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:29:14.834",
+     "m": "POST",
+     "p": "v1/crm/activities/calls",
+     "status": 200,
+     "code": "DROPPED",
+     "raw": {
+      "contactId": "cmy3638h60018wqkzaygo3ch6",
+      "direction": "OUT",
+      "outcome": "สนใจ",
+      "durationSec": 192,
+      "startAt": "2026-12-25T17:25:57.637Z",
+      "body": "C4R3ทดสอบ โน้ตสาย"
+     }
+    },
+    {
+     "t": "17:29:20.352",
+     "ms": 103,
+     "m": "POST",
+     "p": "v1/crm/activities/calls",
+     "status": 200,
+     "raw": {
+      "contactId": "cmy3638h60018wqkzaygo3ch6",
+      "direction": "OUT",
+      "outcome": "สนใจ",
+      "durationSec": 192,
+      "startAt": "2026-12-25T17:25:57.637Z",
+      "body": "C4R3ทดสอบ โน้ตสาย"
+     },
+     "created": "cmy39m2tk00dgwqkzw6lzcful"
+    },
+    {
+     "t": "17:29:20.567",
+     "ms": 190,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3638h60018wqkzaygo3ch6&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:20.593",
+     "ms": 215,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638h60018wqkzaygo3ch6",
+     "status": 200
+    },
+    {
+     "t": "17:29:20.798",
+     "ms": 426,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638h60018wqkzaygo3ch6",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: net::ERR_CONNECTION_RESET"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "สถานะก่อน=NEW · ไม่ชวน",
+     "pass": true,
+     "ev": null
+    },
+    {
+     "what": "ไม่รู้ผล: แผ่นยังอยู่ + ข้อความ",
+     "pass": true,
+     "ev": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+    },
+    {
+     "what": "ไม่มีคำขอเปลี่ยนสถานะ · สถานะบนเซิร์ฟเวอร์เท่าเดิม",
+     "pass": true,
+     "ev": [
+      {
+       "r": "POST /activities/calls",
+       "st": 200,
+       "code": "DROPPED",
+       "body": {
+        "contactId": "cmy3638h60018wqkzaygo3ch6",
+        "direction": "OUT",
+        "outcome": "สนใจ",
+        "durationSec": 192,
+        "startAt": "2026-12-25T17:25:57.637Z",
+        "body": "C4R3ทดสอบ โน้ตสาย"
+       }
+      }
+     ]
+    },
+    {
+     "what": "กดบันทึกซ้ำหลังเน็ตกลับ: สายบนเซิร์ฟเวอร์แถวเดียว · แล้วชวน",
+     "pass": true,
+     "ev": {
+      "สาย": 1
+     }
+    }
+   ]
+  },
+  "r3-invite-fail": {
+   "reqs": [
+    {
+     "t": "17:29:26.347",
+     "ms": 108,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.056",
+     "ms": 218,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.102",
+     "ms": 216,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.142",
+     "ms": 303,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.199",
+     "ms": 294,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.212",
+     "ms": 294,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.225",
+     "ms": 353,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3638tb001fwqkzqhta4wwh&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.239",
+     "ms": 368,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638tb001fwqkzqhta4wwh",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.309",
+     "ms": 145,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.530",
+     "ms": 109,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.551",
+     "ms": 169,
+     "m": "GET",
+     "p": "v1/crm/activities/calls/prompt?contactId=cmy3638tb001fwqkzqhta4wwh",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.792",
+     "ms": 208,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.799",
+     "ms": 216,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:27.805",
+     "ms": 208,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:29:32.494",
+     "ms": 364,
+     "m": "POST",
+     "p": "v1/crm/activities/calls",
+     "status": 200,
+     "raw": {
+      "contactId": "cmy3638tb001fwqkzqhta4wwh",
+      "direction": "OUT",
+      "outcome": "สนใจ",
+      "durationSec": 192,
+      "startAt": "2026-12-25T17:26:15.303Z",
+      "body": "C4R3ทดสอบ โน้ตสาย"
+     },
+     "created": "cmy39mggb00dmwqkziwqa3mq2"
+    },
+    {
+     "t": "17:29:32.703",
+     "ms": 198,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3638tb001fwqkzqhta4wwh&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:32.714",
+     "ms": 210,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638tb001fwqkzqhta4wwh",
+     "status": 200
+    },
+    {
+     "t": "17:29:32.729",
+     "ms": 222,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638tb001fwqkzqhta4wwh",
+     "status": 200
+    },
+    {
+     "t": "17:29:34.583",
+     "ms": 162,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638tb001fwqkzqhta4wwh",
+     "status": 200
+    },
+    {
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3638tb001fwqkzqhta4wwh/lead-status",
+     "status": 422,
+     "code": "INJECTED"
+    },
+    {
+     "t": "17:29:36.426",
+     "ms": 153,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638tb001fwqkzqhta4wwh",
+     "status": 200
+    },
+    {
+     "t": "17:29:36.707",
+     "ms": 264,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3638tb001fwqkzqhta4wwh/lead-status",
+     "status": 200,
+     "raw": {
+      "leadStatus": "CONTACTED"
+     }
+    },
+    {
+     "t": "17:29:36.928",
+     "ms": 198,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3638tb001fwqkzqhta4wwh&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:36.940",
+     "ms": 220,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638tb001fwqkzqhta4wwh",
+     "status": 200
+    },
+    {
+     "t": "17:29:36.963",
+     "ms": 234,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3638tb001fwqkzqhta4wwh",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "เห็นคำชวน · สถานะยังไม่เปลี่ยนเอง",
+     "pass": true,
+     "ev": [
+      "บันทึกสายแล้ว",
+      "เปลี่ยนสถานะC4R3ทดสอบ ชวน จเป็น “ติดต่อแล้ว” ไหม",
+      "เปลี่ยน",
+      "ไม่ใช่ตอนนี้"
+     ]
+    },
+    {
+     "what": "(แทรก 422) ข้อความใต้หัว “บันทึกสายแล้ว” แผ่นยังอยู่ · เซิร์ฟเวอร์ยัง NEW",
+     "pass": true,
+     "ev": [
+      "บันทึกสายแล้ว",
+      "เปลี่ยนสถานะC4R3ทดสอบ ชวน จเป็น “ติดต่อแล้ว” ไหม",
+      "ขัดข้อง",
+      "เปลี่ยน",
+      "ไม่ใช่ตอนนี้"
+     ]
+    },
+    {
+     "what": "เปลี่ยน: คำขอเดียว CONTACTED 200 · เซิร์ฟเวอร์ = CONTACTED",
+     "pass": true,
+     "ev": [
+      {
+       "r": "PUT /contacts/<id>/lead-status",
+       "st": 200,
+       "body": {
+        "leadStatus": "CONTACTED"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "r3-invite-en": {
+   "reqs": [
+    {
+     "t": "17:29:40.375",
+     "ms": 66,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:29:40.876",
+     "ms": 269,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.091",
+     "ms": 471,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.102",
+     "ms": 491,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.171",
+     "ms": 547,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.186",
+     "ms": 561,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.232",
+     "ms": 612,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy363956001mwqkz1yzwo1rx&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.246",
+     "ms": 629,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy363956001mwqkz1yzwo1rx",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.285",
+     "ms": 167,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.434",
+     "ms": 78,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.487",
+     "ms": 142,
+     "m": "GET",
+     "p": "v1/crm/activities/calls/prompt?contactId=cmy363956001mwqkz1yzwo1rx",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.641",
+     "ms": 166,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.645",
+     "ms": 168,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:41.658",
+     "ms": 178,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:29:46.264",
+     "ms": 343,
+     "m": "POST",
+     "p": "v1/crm/activities/calls",
+     "status": 200,
+     "raw": {
+      "contactId": "cmy363956001mwqkz1yzwo1rx",
+      "direction": "OUT",
+      "outcome": "สนใจ",
+      "durationSec": 192,
+      "startAt": "2026-12-25T17:26:29.285Z",
+      "body": "C4R3ทดสอบ โน้ตสาย"
+     },
+     "created": "cmy39mr2x00dvwqkzkicvdmvw"
+    },
+    {
+     "t": "17:29:46.455",
+     "ms": 174,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy363956001mwqkz1yzwo1rx&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:46.459",
+     "ms": 178,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy363956001mwqkz1yzwo1rx",
+     "status": 200
+    },
+    {
+     "t": "17:29:46.479",
+     "ms": 197,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy363956001mwqkz1yzwo1rx",
+     "status": 200
+    },
+    {
+     "t": "17:29:48.380",
+     "ms": 161,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy363956001mwqkz1yzwo1rx",
+     "status": 200
+    },
+    {
+     "t": "17:29:48.709",
+     "ms": 319,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy363956001mwqkz1yzwo1rx/lead-status",
+     "status": 200,
+     "raw": {
+      "leadStatus": "CONTACTED"
+     }
+    },
+    {
+     "t": "17:29:48.892",
+     "ms": 153,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy363956001mwqkz1yzwo1rx&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:48.901",
+     "ms": 163,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy363956001mwqkz1yzwo1rx",
+     "status": 200
+    },
+    {
+     "t": "17:29:48.922",
+     "ms": 184,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy363956001mwqkz1yzwo1rx",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "เห็นคำชวน · สถานะยังไม่เปลี่ยนเอง",
+     "pass": true,
+     "ev": [
+      "Call logged",
+      "Change C4R3ทดสอบ ชวน ฉ’s status to “Contacted”?",
+      "Change",
+      "Not now"
+     ]
+    },
+    {
+     "what": "เปลี่ยน: คำขอเดียว CONTACTED 200 · เซิร์ฟเวอร์ = CONTACTED",
+     "pass": true,
+     "ev": [
+      {
+       "r": "PUT /contacts/<id>/lead-status",
+       "st": 200,
+       "body": {
+        "leadStatus": "CONTACTED"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "r3-invite-tablet": {
+   "reqs": [
+    {
+     "t": "17:29:52.664",
+     "ms": 152,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.318",
+     "ms": 83,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.349",
+     "ms": 99,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.366",
+     "ms": 125,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.433",
+     "ms": 180,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.466",
+     "ms": 212,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.471",
+     "ms": 216,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.502",
+     "ms": 254,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3639h7001twqkzwq71973k&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.532",
+     "ms": 286,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3639h7001twqkzwq71973k",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.618",
+     "ms": 225,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.864",
+     "ms": 105,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:29:53.891",
+     "ms": 170,
+     "m": "GET",
+     "p": "v1/crm/activities/calls/prompt?contactId=cmy3639h7001twqkzwq71973k",
+     "status": 200
+    },
+    {
+     "t": "17:29:54.079",
+     "ms": 171,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:54.080",
+     "ms": 169,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:29:54.086",
+     "ms": 176,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:29:59.784",
+     "ms": 365,
+     "m": "POST",
+     "p": "v1/crm/activities/calls",
+     "status": 200,
+     "raw": {
+      "contactId": "cmy3639h7001twqkzwq71973k",
+      "direction": "OUT",
+      "outcome": "สนใจ",
+      "durationSec": 192,
+      "startAt": "2026-12-25T17:26:41.666Z",
+      "body": "C4R3ทดสอบ โน้ตสาย"
+     },
+     "created": "cmy39n1hy00e4wqkz7089loim"
+    },
+    {
+     "t": "17:30:00.367",
+     "ms": 565,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3639h7001twqkzwq71973k",
+     "status": 200
+    },
+    {
+     "t": "17:30:00.368",
+     "ms": 565,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3639h7001twqkzwq71973k&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:30:00.373",
+     "ms": 569,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3639h7001twqkzwq71973k",
+     "status": 200
+    },
+    {
+     "t": "17:30:06.454",
+     "ms": 549,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3639h7001twqkzwq71973k",
+     "status": 200
+    },
+    {
+     "t": "17:30:07.987",
+     "ms": 1431,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy3639h7001twqkzwq71973k/lead-status",
+     "status": 200,
+     "raw": {
+      "leadStatus": "CONTACTED"
+     }
+    },
+    {
+     "t": "17:30:09.517",
+     "ms": 1293,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3639h7001twqkzwq71973k",
+     "status": 200
+    },
+    {
+     "t": "17:30:09.531",
+     "ms": 1253,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3639h7001twqkzwq71973k&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:30:09.539",
+     "ms": 1292,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3639h7001twqkzwq71973k",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "เห็นคำชวน · สถานะยังไม่เปลี่ยนเอง",
+     "pass": true,
+     "ev": [
+      "บันทึกสายแล้ว",
+      "เปลี่ยนสถานะC4R3ทดสอบ ชวน ชเป็น “ติดต่อแล้ว” ไหม",
+      "เปลี่ยน",
+      "ไม่ใช่ตอนนี้"
+     ]
+    },
+    {
+     "what": "เปลี่ยน: คำขอเดียว CONTACTED 200 · เซิร์ฟเวอร์ = CONTACTED",
+     "pass": true,
+     "ev": [
+      {
+       "r": "PUT /contacts/<id>/lead-status",
+       "st": 200,
+       "body": {
+        "leadStatus": "CONTACTED"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "r3-invite-staff": {
+   "reqs": [
+    {
+     "t": "17:30:13.710",
+     "ms": 159,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "17:30:14.664",
+     "ms": 186,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "17:30:14.766",
+     "ms": 279,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "17:30:14.776",
+     "ms": 297,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:30:15.038",
+     "ms": 546,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:30:15.057",
+     "ms": 571,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3639wr0020wqkzglbwdlrq&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:30:15.068",
+     "ms": 588,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3639wr0020wqkzglbwdlrq",
+     "status": 200
+    },
+    {
+     "t": "17:30:15.075",
+     "ms": 580,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "17:30:15.113",
+     "ms": 307,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "17:30:15.352",
+     "ms": 71,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "17:30:15.497",
+     "ms": 228,
+     "m": "GET",
+     "p": "v1/crm/activities/calls/prompt?contactId=cmy3639wr0020wqkzglbwdlrq",
+     "status": 200
+    },
+    {
+     "t": "17:30:15.685",
+     "ms": 281,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "17:30:15.696",
+     "ms": 293,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:30:15.705",
+     "ms": 301,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "17:30:21.072",
+     "ms": 445,
+     "m": "POST",
+     "p": "v1/crm/activities/calls",
+     "status": 200,
+     "raw": {
+      "contactId": "cmy3639wr0020wqkzglbwdlrq",
+      "direction": "OUT",
+      "outcome": "สนใจ",
+      "durationSec": 192,
+      "startAt": "2026-12-25T17:27:03.141Z",
+      "body": "C4R3ทดสอบ โน้ตสาย"
+     },
+     "created": "cmy39nhxa00edwqkz7bvdgfpe"
+    },
+    {
+     "t": "17:30:21.288",
+     "ms": 199,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy3639wr0020wqkzglbwdlrq",
+     "status": 200
+    },
+    {
+     "t": "17:30:21.294",
+     "ms": 203,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy3639wr0020wqkzglbwdlrq&status=pending&take=100",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0,
+   "keepBody": true,
+   "checks": [
+    {
+     "what": "สถานะก่อน=NEW · ไม่ชวน",
+     "pass": true,
+     "ev": null
+    },
+    {
+     "what": "บันทึกสำเร็จ แผ่นปิด",
+     "pass": true,
+     "ev": null
+    },
+    {
+     "what": "ไม่มีคำขอเปลี่ยนสถานะ · สถานะบนเซิร์ฟเวอร์เท่าเดิม",
+     "pass": true,
+     "ev": [
+      {
+       "r": "POST /activities/calls",
+       "st": 200,
+       "body": {
+        "contactId": "cmy3639wr0020wqkzglbwdlrq",
+        "direction": "OUT",
+        "outcome": "สนใจ",
+        "durationSec": 192,
+        "startAt": "2026-12-25T17:27:03.141Z",
+        "body": "C4R3ทดสอบ โน้ตสาย"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

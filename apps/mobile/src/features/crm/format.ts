@@ -69,3 +69,25 @@ export function dealChip(k: Pick<DealCard, "kind" | "stalledAt" | "nextAt">, now
   const when = whenText(k.nextAt, now, lang);
   return { text: wide ? when : crmTranslate(lang, "nextOn", { when }), tone: "plain" };
 }
+
+/** "2 ชม. ที่แล้ว" · "เมื่อวาน" — เวลาที่ผ่านมา (จัดรูปอย่างเดียว) */
+export function agoText(iso: string | null, now: number, lang: CalLang): string {
+  const ms = iso ? now - Date.parse(iso) : NaN;
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return crmTranslate(lang, "agoNow");
+  if (min < 60) return crmTranslate(lang, "agoMin", { n: min });
+  const h = Math.floor(min / 60);
+  if (h < 24) return crmTranslate(lang, "agoHour", { n: h });
+  const d = Math.floor(h / 24);
+  return d === 1 ? crmTranslate(lang, "yesterday") : crmTranslate(lang, "agoDay", { n: d });
+}
+
+/** ชิปเวลาของแถวงาน: เลยกำหนด = "เลย N วัน" (แดง) · มีเวลา = "14:00" · ตั้งแค่วัน = ไม่มีชิป */
+export function taskChip(iso: string | null, now: number, lang: CalLang): { text: string; late: boolean } | null {
+  if (!iso) return null;
+  const late = lateDays(iso, now);
+  if (late) return { text: crmTranslate(lang, "lateDays", { n: late }), late: true };
+  const h = hhmm(iso);
+  return h === "23:59" || h === "00:00" ? null : { text: h, late: false };
+}

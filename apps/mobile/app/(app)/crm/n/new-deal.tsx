@@ -1,5 +1,5 @@
 // ดีลใหม่ (C3 · แบบ NewDeal.png) — ชื่อ · ลูกค้า · มูลค่า · วันที่คาดว่าปิดได้ (op pipelines.list · contacts.search · deals.create)
-//   params: ?sys=<systemId> · ?pl=<pipelineId> (ไม่มี = สายงานหลัก)
+//   params: ?sys=<systemId> · ?pl=<pipelineId> (ไม่มี = สายงานหลัก) · ?cid=<contactId>&cn=<ชื่อ> (เปิดดีลใหม่กับลูกค้าคนนี้ — เลือกไว้ให้แล้ว)
 //   "เพิ่มรายละเอียด" ยังไม่เปิดใช้ (C4) · บันทึกแล้วกลับจอดีล ข้อความยืนยันขึ้นที่จอนั้น
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -9,7 +9,7 @@ import { KeyboardFrame, useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text, TextInput } from "@/src/components/ui/text";
-import { crmApi, crmErrorText, isDenied, newKey, openIn, type NewDeal, type Scope } from "@/src/features/crm/api";
+import { crmApi, crmErrorText, isDenied, newKey, openIn, whyOf, type NewDeal, type Scope } from "@/src/features/crm/api";
 import { say } from "@/src/features/crm/bus";
 import { ContactPick } from "@/src/features/crm/ContactPick";
 import { DayBox, MonthPick } from "@/src/features/crm/DayPick";
@@ -26,15 +26,15 @@ import { CTA_BOTTOM } from "@/src/theme/tokens";
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default function CrmNewDealScreen() {
-  const params = useLocalSearchParams<{ sys?: string; pl?: string }>();
+  const params = useLocalSearchParams<{ sys?: string; pl?: string; cid?: string; cn?: string }>();
   const { activeTenantId } = useAuth();
   if (!activeTenantId) return null;
-  return <Form sys={one(params.sys) || null} pl={one(params.pl) || null} activeTenantId={activeTenantId} />;
+  return <Form sys={one(params.sys) || null} pl={one(params.pl) || null} first={one(params.cid) ? { id: one(params.cid), name: one(params.cn), company: null } : null} activeTenantId={activeTenantId} />;
 }
 
 type Start = { pipelineId: string; stage: string };
 
-function Form({ sys, pl, activeTenantId }: { sys: string | null; pl: string | null; activeTenantId: string }) {
+function Form({ sys, pl, first, activeTenantId }: { sys: string | null; pl: string | null; first: Found | null; activeTenantId: string }) {
   const { c } = useTheme();
   const t = useCrmT();
   const router = useRouter();
@@ -44,7 +44,7 @@ function Form({ sys, pl, activeTenantId }: { sys: string | null; pl: string | nu
   const sameShop = tenantId === activeTenantId;
   const [at, setAt] = useState<{ scope: Scope; start: Start | null } | null>(null);
   const [title, setTitle] = useState("");
-  const [who, setWho] = useState<Found | null>(null);
+  const [who, setWho] = useState<Found | null>(first);
   const [value, setValue] = useState("");
   const [day, setDay] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"who" | "day" | null>(null);
@@ -59,7 +59,7 @@ function Form({ sys, pl, activeTenantId }: { sys: string | null; pl: string | nu
   useLekaaFabHidden(true);
   useFocusEffect(
     useCallback(() => {
-      if (!sameShop) router.dismissTo("/crm/n");
+      if (!sameShop) router.dismissTo("/crm/n/deals");
     }, [sameShop, router]),
   );
 
@@ -84,7 +84,7 @@ function Form({ sys, pl, activeTenantId }: { sys: string | null; pl: string | nu
     };
   }, [retry]);
 
-  const close = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/crm/n", params: sys ? { sys } : {} }));
+  const close = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/crm/n/deals", params: sys ? { sys } : {} }));
   const save = async () => {
     const name = title.trim();
     const satang = satangOf(value);
@@ -111,9 +111,9 @@ function Form({ sys, pl, activeTenantId }: { sys: string | null; pl: string | nu
       if (on.current) close();
     } catch (e) {
       once.fail(e);
-      const why = isDenied(e) ? t("cannotCreate") : crmErrorText(e);
-      if (!on.current) return say({ owner: `${user?.id ?? ""}:${tenantId}`, text: t("lateCreate", { title: name, why }), bad: true }); // ปิดฟอร์มไปก่อนรู้ผล
-      if (sent) setError(why); // เตรียมฟอร์มไม่สำเร็จ = บอกพร้อมปุ่มลองใหม่ใน stuck แล้ว
+      const why = isDenied(e) ? { text: t("cannotCreate"), unsure: false } : whyOf(e);
+      if (!on.current) return say({ owner: `${user?.id ?? ""}:${tenantId}`, text: why.unsure && sent ? t("lateCreateUnsure", { title: name }) : t("lateCreate", { title: name, why: why.unsure ? crmErrorText(e) : why.text }), bad: true }); // ปิดฟอร์มไปก่อนรู้ผล
+      if (sent) setError(why.text); // เตรียมฟอร์มไม่สำเร็จ = บอกพร้อมปุ่มลองใหม่ใน stuck แล้ว
       setBusy(false);
     }
   };

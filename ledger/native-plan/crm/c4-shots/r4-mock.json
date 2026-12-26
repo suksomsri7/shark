@@ -1,0 +1,4175 @@
+[
+ {
+  "shot": "r4-consent-checking-th",
+  "checks": [
+   {
+    "what": "ระหว่างโหลด: ข้อความตรวจค่าล่าสุดขึ้น",
+    "pass": true,
+    "ev": "กำลังตรวจค่าล่าสุดจากระบบ…"
+   },
+   {
+    "what": "ระหว่างโหลด: ปุ่มทุกตัวปิด",
+    "pass": true,
+    "ev": {
+     "marketing": [
+      true,
+      true
+     ],
+     "tracking": [
+      true,
+      true
+     ],
+     "EMAIL": [
+      true,
+      true
+     ],
+     "LINE": [
+      true,
+      true
+     ],
+     "SMS": [
+      true,
+      true
+     ]
+    }
+   },
+   {
+    "what": "กดทุกปุ่มระหว่างโหลด = ไม่มีคำขอ",
+    "pass": true,
+    "ev": {
+     "กด": 8,
+     "คำขอ": 0
+    }
+   },
+   {
+    "what": "โหลดเสร็จ: แสดงค่าจริงที่คนอื่นเพิ่งแก้ (SMS = ยินยอม)",
+    "pass": true,
+    "ev": {
+     "ก่อน": "no",
+     "หลัง": "yes"
+    }
+   },
+   {
+    "what": "โหลดเสร็จ: แถวไม่ขยับ",
+    "pass": true,
+    "ev": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "what": "ขอค่าล่าสุดหนึ่งครั้งต่อการเปิดแผ่น",
+    "pass": true,
+    "ev": 1
+   },
+   {
+    "what": "หลังปลดล็อก กดได้",
+    "pass": true,
+    "ev": [
+     {
+      "optOut": true,
+      "source": "STAFF"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-checking-dark",
+  "checks": [
+   {
+    "what": "ระหว่างโหลด: ข้อความตรวจค่าล่าสุดขึ้น",
+    "pass": true,
+    "ev": "กำลังตรวจค่าล่าสุดจากระบบ…"
+   },
+   {
+    "what": "ระหว่างโหลด: ปุ่มทุกตัวปิด",
+    "pass": true,
+    "ev": {
+     "marketing": [
+      true,
+      true
+     ],
+     "tracking": [
+      true,
+      true
+     ],
+     "EMAIL": [
+      true,
+      true
+     ],
+     "LINE": [
+      true,
+      true
+     ],
+     "SMS": [
+      true,
+      true
+     ]
+    }
+   },
+   {
+    "what": "กดทุกปุ่มระหว่างโหลด = ไม่มีคำขอ",
+    "pass": true,
+    "ev": {
+     "กด": 8,
+     "คำขอ": 0
+    }
+   },
+   {
+    "what": "โหลดเสร็จ: แสดงค่าจริงที่คนอื่นเพิ่งแก้ (SMS = ยินยอม)",
+    "pass": true,
+    "ev": {
+     "ก่อน": "no",
+     "หลัง": "yes"
+    }
+   },
+   {
+    "what": "โหลดเสร็จ: แถวไม่ขยับ",
+    "pass": true,
+    "ev": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "what": "ขอค่าล่าสุดหนึ่งครั้งต่อการเปิดแผ่น",
+    "pass": true,
+    "ev": 1
+   },
+   {
+    "what": "หลังปลดล็อก กดได้",
+    "pass": true,
+    "ev": [
+     {
+      "optOut": true,
+      "source": "STAFF"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-checking-en",
+  "checks": [
+   {
+    "what": "ระหว่างโหลด: ข้อความตรวจค่าล่าสุดขึ้น",
+    "pass": true,
+    "ev": "Checking the latest value…"
+   },
+   {
+    "what": "ระหว่างโหลด: ปุ่มทุกตัวปิด",
+    "pass": true,
+    "ev": {
+     "marketing": [
+      true,
+      true
+     ],
+     "tracking": [
+      true,
+      true
+     ],
+     "EMAIL": [
+      true,
+      true
+     ],
+     "LINE": [
+      true,
+      true
+     ],
+     "SMS": [
+      true,
+      true
+     ]
+    }
+   },
+   {
+    "what": "กดทุกปุ่มระหว่างโหลด = ไม่มีคำขอ",
+    "pass": true,
+    "ev": {
+     "กด": 8,
+     "คำขอ": 0
+    }
+   },
+   {
+    "what": "โหลดเสร็จ: แสดงค่าจริงที่คนอื่นเพิ่งแก้ (SMS = ยินยอม)",
+    "pass": true,
+    "ev": {
+     "ก่อน": "no",
+     "หลัง": "yes"
+    }
+   },
+   {
+    "what": "โหลดเสร็จ: แถวไม่ขยับ",
+    "pass": true,
+    "ev": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "what": "ขอค่าล่าสุดหนึ่งครั้งต่อการเปิดแผ่น",
+    "pass": true,
+    "ev": 1
+   },
+   {
+    "what": "หลังปลดล็อก กดได้",
+    "pass": true,
+    "ev": [
+     {
+      "optOut": true,
+      "source": "STAFF"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-stale-th",
+  "checks": [
+   {
+    "what": "โหลดล้ม: ข้อความ + ลองใหม่",
+    "pass": true,
+    "ev": [
+     "ตรวจค่าล่าสุดไม่สำเร็จ จึงยังกดไม่ได้",
+     "ลองใหม่"
+    ]
+   },
+   {
+    "what": "โหลดล้ม: กดปุ่มไม่ส่ง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ลองใหม่แล้วยังล้ม: ข้อความกลับมา",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ลองใหม่สำเร็จ: ปลดล็อก",
+    "pass": true,
+    "ev": {
+     "on": "yes",
+     "off": [
+      true,
+      false
+     ],
+     "state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+     "busy": null,
+     "y": 339
+    }
+   },
+   {
+    "what": "กดแล้วส่งค่าที่กด",
+    "pass": true,
+    "ev": [
+     {
+      "channel": "EMAIL",
+      "granted": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-stale-dark",
+  "checks": [
+   {
+    "what": "โหลดล้ม: ข้อความ + ลองใหม่",
+    "pass": true,
+    "ev": [
+     "ตรวจค่าล่าสุดไม่สำเร็จ จึงยังกดไม่ได้",
+     "ลองใหม่"
+    ]
+   },
+   {
+    "what": "โหลดล้ม: กดปุ่มไม่ส่ง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ลองใหม่แล้วยังล้ม: ข้อความกลับมา",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ลองใหม่สำเร็จ: ปลดล็อก",
+    "pass": true,
+    "ev": {
+     "on": "yes",
+     "off": [
+      true,
+      false
+     ],
+     "state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+     "busy": null,
+     "y": 339
+    }
+   },
+   {
+    "what": "กดแล้วส่งค่าที่กด",
+    "pass": true,
+    "ev": [
+     {
+      "channel": "EMAIL",
+      "granted": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-stale-en",
+  "checks": [
+   {
+    "what": "โหลดล้ม: ข้อความ + ลองใหม่",
+    "pass": true,
+    "ev": [
+     "Could not check the latest value, so this is locked",
+     "Try again"
+    ]
+   },
+   {
+    "what": "โหลดล้ม: กดปุ่มไม่ส่ง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ลองใหม่แล้วยังล้ม: ข้อความกลับมา",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ลองใหม่สำเร็จ: ปลดล็อก",
+    "pass": true,
+    "ev": {
+     "on": "yes",
+     "off": [
+      true,
+      false
+     ],
+     "state": "Can be sent · Only on the channels they agreed to below",
+     "busy": null,
+     "y": 339
+    }
+   },
+   {
+    "what": "กดแล้วส่งค่าที่กด",
+    "pass": true,
+    "ev": [
+     {
+      "channel": "EMAIL",
+      "granted": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-saving-th",
+  "checks": [
+   {
+    "what": "กด LINE.yes: \"กำลังบันทึก\" อยู่ในแถวที่กดแถวเดียว",
+    "pass": true,
+    "ev": {
+     "แถว": [
+      "LINE"
+     ],
+     "คำ": "กำลังบันทึก…"
+    }
+   },
+   {
+    "what": "กด LINE.yes: แถวไม่ขยับ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "กด LINE.yes: ส่งค่าที่กด 1 ครั้ง · จอเป็นค่านั้น",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "channel": "LINE",
+       "granted": true
+      }
+     ],
+     "จอ": "yes"
+    }
+   },
+   {
+    "what": "กด marketing.no: \"กำลังบันทึก\" อยู่ในแถวที่กดแถวเดียว",
+    "pass": true,
+    "ev": {
+     "แถว": [
+      "marketing"
+     ],
+     "คำ": "กำลังบันทึก…"
+    }
+   },
+   {
+    "what": "กด marketing.no: แถวไม่ขยับ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "กด marketing.no: ส่งค่าที่กด 1 ครั้ง · จอเป็นค่านั้น",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "optOut": true,
+       "source": "STAFF"
+      }
+     ],
+     "จอ": "no"
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-saving-dark",
+  "checks": [
+   {
+    "what": "กด LINE.yes: \"กำลังบันทึก\" อยู่ในแถวที่กดแถวเดียว",
+    "pass": true,
+    "ev": {
+     "แถว": [
+      "LINE"
+     ],
+     "คำ": "กำลังบันทึก…"
+    }
+   },
+   {
+    "what": "กด LINE.yes: แถวไม่ขยับ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "กด LINE.yes: ส่งค่าที่กด 1 ครั้ง · จอเป็นค่านั้น",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "channel": "LINE",
+       "granted": true
+      }
+     ],
+     "จอ": "yes"
+    }
+   },
+   {
+    "what": "กด marketing.no: \"กำลังบันทึก\" อยู่ในแถวที่กดแถวเดียว",
+    "pass": true,
+    "ev": {
+     "แถว": [
+      "marketing"
+     ],
+     "คำ": "กำลังบันทึก…"
+    }
+   },
+   {
+    "what": "กด marketing.no: แถวไม่ขยับ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "กด marketing.no: ส่งค่าที่กด 1 ครั้ง · จอเป็นค่านั้น",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "optOut": true,
+       "source": "STAFF"
+      }
+     ],
+     "จอ": "no"
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-saving-en",
+  "checks": [
+   {
+    "what": "กด LINE.yes: \"กำลังบันทึก\" อยู่ในแถวที่กดแถวเดียว",
+    "pass": true,
+    "ev": {
+     "แถว": [
+      "LINE"
+     ],
+     "คำ": "Saving…"
+    }
+   },
+   {
+    "what": "กด LINE.yes: แถวไม่ขยับ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "กด LINE.yes: ส่งค่าที่กด 1 ครั้ง · จอเป็นค่านั้น",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "channel": "LINE",
+       "granted": true
+      }
+     ],
+     "จอ": "yes"
+    }
+   },
+   {
+    "what": "กด marketing.no: \"กำลังบันทึก\" อยู่ในแถวที่กดแถวเดียว",
+    "pass": true,
+    "ev": {
+     "แถว": [
+      "marketing"
+     ],
+     "คำ": "Saving…"
+    }
+   },
+   {
+    "what": "กด marketing.no: แถวไม่ขยับ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "กด marketing.no: ส่งค่าที่กด 1 ครั้ง · จอเป็นค่านั้น",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "optOut": true,
+       "source": "STAFF"
+      }
+     ],
+     "จอ": "no"
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-values-c1",
+  "checks": [
+   {
+    "what": "ทุกแถวสองทิศ: ค่าที่ส่ง = ค่าที่กด = ค่าบนจอ",
+    "pass": true,
+    "ev": [
+     {
+      "แถว": "marketing",
+      "ก่อน": "yes",
+      "กด": "no",
+      "ส่ง": [
+       {
+        "optOut": true,
+        "source": "STAFF"
+       }
+      ],
+      "จอหลัง": "no",
+      "ตรง": true
+     },
+     {
+      "แถว": "marketing",
+      "ก่อน": "no",
+      "กด": "yes",
+      "ส่ง": [
+       {
+        "optOut": false,
+        "source": "STAFF"
+       }
+      ],
+      "จอหลัง": "yes",
+      "ตรง": true
+     },
+     {
+      "แถว": "tracking",
+      "ก่อน": "yes",
+      "กด": "no",
+      "ส่ง": [
+       {
+        "optOut": true,
+        "source": "STAFF"
+       }
+      ],
+      "จอหลัง": "no",
+      "ตรง": true
+     },
+     {
+      "แถว": "tracking",
+      "ก่อน": "no",
+      "กด": "yes",
+      "ส่ง": [
+       {
+        "optOut": false,
+        "source": "STAFF"
+       }
+      ],
+      "จอหลัง": "yes",
+      "ตรง": true
+     },
+     {
+      "แถว": "EMAIL",
+      "ก่อน": "yes",
+      "กด": "no",
+      "ส่ง": [
+       {
+        "channel": "EMAIL",
+        "granted": false
+       }
+      ],
+      "จอหลัง": "no",
+      "ตรง": true
+     },
+     {
+      "แถว": "EMAIL",
+      "ก่อน": "no",
+      "กด": "yes",
+      "ส่ง": [
+       {
+        "channel": "EMAIL",
+        "granted": true
+       }
+      ],
+      "จอหลัง": "yes",
+      "ตรง": true
+     },
+     {
+      "แถว": "LINE",
+      "ก่อน": "?",
+      "กด": "yes",
+      "ส่ง": [
+       {
+        "channel": "LINE",
+        "granted": true
+       }
+      ],
+      "จอหลัง": "yes",
+      "ตรง": true
+     },
+     {
+      "แถว": "LINE",
+      "ก่อน": "yes",
+      "กด": "no",
+      "ส่ง": [
+       {
+        "channel": "LINE",
+        "granted": false
+       }
+      ],
+      "จอหลัง": "no",
+      "ตรง": true
+     },
+     {
+      "แถว": "SMS",
+      "ก่อน": "no",
+      "กด": "yes",
+      "ส่ง": [
+       {
+        "channel": "SMS",
+        "granted": true
+       }
+      ],
+      "จอหลัง": "yes",
+      "ตรง": true
+     },
+     {
+      "แถว": "SMS",
+      "ก่อน": "yes",
+      "กด": "no",
+      "ส่ง": [
+       {
+        "channel": "SMS",
+        "granted": false
+       }
+      ],
+      "จอหลัง": "no",
+      "ตรง": true
+     }
+    ]
+   },
+   {
+    "what": "กดตัวที่เลือกอยู่แล้ว = ไม่ส่ง",
+    "pass": true,
+    "ev": 0
+   },
+   {
+    "what": "เซิร์ฟเวอร์จำลองตรงจอ",
+    "pass": true,
+    "ev": {
+     "optOut": false,
+     "trackingOptOut": false,
+     "memberLinked": false,
+     "channels": [
+      {
+       "channel": "EMAIL",
+       "label": "อีเมล",
+       "granted": true
+      },
+      {
+       "channel": "LINE",
+       "label": "LINE",
+       "granted": false
+      },
+      {
+       "channel": "SMS",
+       "label": "SMS",
+       "granted": false
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-values-c3",
+  "checks": [
+   {
+    "what": "ทุกแถวสองทิศ: ค่าที่ส่ง = ค่าที่กด = ค่าบนจอ",
+    "pass": true,
+    "ev": [
+     {
+      "แถว": "marketing",
+      "ก่อน": "no",
+      "กด": "yes",
+      "ส่ง": [
+       {
+        "optOut": false,
+        "source": "STAFF"
+       }
+      ],
+      "จอหลัง": "yes",
+      "ตรง": true
+     },
+     {
+      "แถว": "marketing",
+      "ก่อน": "yes",
+      "กด": "no",
+      "ส่ง": [
+       {
+        "optOut": true,
+        "source": "STAFF"
+       }
+      ],
+      "จอหลัง": "no",
+      "ตรง": true
+     },
+     {
+      "แถว": "tracking",
+      "ก่อน": "no",
+      "กด": "yes",
+      "ส่ง": [
+       {
+        "optOut": false,
+        "source": "STAFF"
+       }
+      ],
+      "จอหลัง": "yes",
+      "ตรง": true
+     },
+     {
+      "แถว": "tracking",
+      "ก่อน": "yes",
+      "กด": "no",
+      "ส่ง": [
+       {
+        "optOut": true,
+        "source": "STAFF"
+       }
+      ],
+      "จอหลัง": "no",
+      "ตรง": true
+     },
+     {
+      "แถว": "EMAIL",
+      "ก่อน": "no",
+      "กด": "yes",
+      "ส่ง": [
+       {
+        "channel": "EMAIL",
+        "granted": true
+       }
+      ],
+      "จอหลัง": "yes",
+      "ตรง": true
+     },
+     {
+      "แถว": "EMAIL",
+      "ก่อน": "yes",
+      "กด": "no",
+      "ส่ง": [
+       {
+        "channel": "EMAIL",
+        "granted": false
+       }
+      ],
+      "จอหลัง": "no",
+      "ตรง": true
+     },
+     {
+      "แถว": "LINE",
+      "ก่อน": "?",
+      "กด": "yes",
+      "ส่ง": [
+       {
+        "channel": "LINE",
+        "granted": true
+       }
+      ],
+      "จอหลัง": "yes",
+      "ตรง": true
+     },
+     {
+      "แถว": "LINE",
+      "ก่อน": "yes",
+      "กด": "no",
+      "ส่ง": [
+       {
+        "channel": "LINE",
+        "granted": false
+       }
+      ],
+      "จอหลัง": "no",
+      "ตรง": true
+     },
+     {
+      "แถว": "SMS",
+      "ก่อน": "yes",
+      "กด": "no",
+      "ส่ง": [
+       {
+        "channel": "SMS",
+        "granted": false
+       }
+      ],
+      "จอหลัง": "no",
+      "ตรง": true
+     },
+     {
+      "แถว": "SMS",
+      "ก่อน": "no",
+      "กด": "yes",
+      "ส่ง": [
+       {
+        "channel": "SMS",
+        "granted": true
+       }
+      ],
+      "จอหลัง": "yes",
+      "ตรง": true
+     }
+    ]
+   },
+   {
+    "what": "กดตัวที่เลือกอยู่แล้ว = ไม่ส่ง",
+    "pass": true,
+    "ev": 0
+   },
+   {
+    "what": "เซิร์ฟเวอร์จำลองตรงจอ",
+    "pass": true,
+    "ev": {
+     "optOut": true,
+     "trackingOptOut": true,
+     "memberLinked": false,
+     "channels": [
+      {
+       "channel": "EMAIL",
+       "label": "อีเมล",
+       "granted": false
+      },
+      {
+       "channel": "LINE",
+       "label": "LINE",
+       "granted": false
+      },
+      {
+       "channel": "SMS",
+       "label": "SMS",
+       "granted": true
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-member-360-th",
+  "checks": [
+   {
+    "what": "ไม่ต้องเลื่อน: ปุ่มทุกตัวทุกแถวเห็นและไม่ถูกบัง",
+    "pass": true,
+    "ev": {
+     "vh": 740,
+     "scroll": [
+      0,
+      505,
+      505
+     ],
+     "hidden": [],
+     "lastRowBottom": 710
+    }
+   },
+   {
+    "what": "เลื่อนสุดแล้วแถวสุดท้าย (SMS) พ้นขอบล่าง กดได้",
+    "pass": true,
+    "ev": {
+     "smsBottom": 710,
+     "vh": 740,
+     "hit": true,
+     "l": 0
+    }
+   },
+   {
+    "what": "ไม่มีข้อความล้นกว้าง",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "ผูกสมาชิก เซิร์ฟเวอร์ปฏิเสธ 403: ข้อความใต้หัว แถวไม่ขยับ ค่าไม่เปลี่ยน",
+    "pass": true,
+    "ev": {
+     "ข้อความ": "ลูกค้านี้ผูกกับสมาชิก ต้องมีสิทธิ์แก้ข้อมูลสมาชิก",
+     "ส่ง": [
+      {
+       "channel": "EMAIL",
+       "granted": false
+      }
+     ],
+     "ขยับ": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-member-360-en",
+  "checks": [
+   {
+    "what": "ไม่ต้องเลื่อน: ปุ่มทุกตัวทุกแถวเห็นและไม่ถูกบัง",
+    "pass": true,
+    "ev": {
+     "vh": 740,
+     "scroll": [
+      0,
+      505,
+      505
+     ],
+     "hidden": [],
+     "lastRowBottom": 710
+    }
+   },
+   {
+    "what": "เลื่อนสุดแล้วแถวสุดท้าย (SMS) พ้นขอบล่าง กดได้",
+    "pass": true,
+    "ev": {
+     "smsBottom": 710,
+     "vh": 740,
+     "hit": true,
+     "l": 0
+    }
+   },
+   {
+    "what": "ไม่มีข้อความล้นกว้าง",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "ผูกสมาชิก เซิร์ฟเวอร์ปฏิเสธ 403: ข้อความใต้หัว แถวไม่ขยับ ค่าไม่เปลี่ยน",
+    "pass": true,
+    "ev": {
+     "ข้อความ": "ลูกค้านี้ผูกกับสมาชิก ต้องมีสิทธิ์แก้ข้อมูลสมาชิก",
+     "ส่ง": [
+      {
+       "channel": "EMAIL",
+       "granted": false
+      }
+     ],
+     "ขยับ": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-member-360-dark",
+  "checks": [
+   {
+    "what": "ไม่ต้องเลื่อน: ปุ่มทุกตัวทุกแถวเห็นและไม่ถูกบัง",
+    "pass": true,
+    "ev": {
+     "vh": 740,
+     "scroll": [
+      0,
+      505,
+      505
+     ],
+     "hidden": [],
+     "lastRowBottom": 710
+    }
+   },
+   {
+    "what": "เลื่อนสุดแล้วแถวสุดท้าย (SMS) พ้นขอบล่าง กดได้",
+    "pass": true,
+    "ev": {
+     "smsBottom": 710,
+     "vh": 740,
+     "hit": true,
+     "l": 0
+    }
+   },
+   {
+    "what": "ไม่มีข้อความล้นกว้าง",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "ผูกสมาชิก เซิร์ฟเวอร์ปฏิเสธ 403: ข้อความใต้หัว แถวไม่ขยับ ค่าไม่เปลี่ยน",
+    "pass": true,
+    "ev": {
+     "ข้อความ": "ลูกค้านี้ผูกกับสมาชิก ต้องมีสิทธิ์แก้ข้อมูลสมาชิก",
+     "ส่ง": [
+      {
+       "channel": "EMAIL",
+       "granted": false
+      }
+     ],
+     "ขยับ": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-plain-360-th",
+  "checks": [
+   {
+    "what": "ไม่ต้องเลื่อน: ปุ่มทุกตัวทุกแถวเห็นและไม่ถูกบัง",
+    "pass": true,
+    "ev": {
+     "vh": 740,
+     "scroll": [
+      0,
+      505,
+      505
+     ],
+     "hidden": [],
+     "lastRowBottom": 710
+    }
+   },
+   {
+    "what": "เลื่อนสุดแล้วแถวสุดท้าย (SMS) พ้นขอบล่าง กดได้",
+    "pass": true,
+    "ev": {
+     "smsBottom": 710,
+     "vh": 740,
+     "hit": true,
+     "l": 0
+    }
+   },
+   {
+    "what": "ไม่มีข้อความล้นกว้าง",
+    "pass": true,
+    "ev": []
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-member-320x568",
+  "checks": [
+   {
+    "what": "ไม่ต้องเลื่อน: ปุ่มทุกตัวทุกแถวเห็นและไม่ถูกบัง",
+    "pass": false,
+    "ev": {
+     "vh": 568,
+     "scroll": [
+      0,
+      355,
+      505
+     ],
+     "hidden": [
+      "LINE.yes [574–618]",
+      "LINE.no [574–618]",
+      "SMS.yes [636–680]",
+      "SMS.no [636–680]"
+     ],
+     "lastRowBottom": 688
+    }
+   },
+   {
+    "what": "เลื่อนสุดแล้วแถวสุดท้าย (SMS) พ้นขอบล่าง กดได้",
+    "pass": true,
+    "ev": {
+     "smsBottom": 538,
+     "vh": 568,
+     "hit": true,
+     "l": 150
+    }
+   },
+   {
+    "what": "ไม่มีข้อความล้นกว้าง",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "ผูกสมาชิก เซิร์ฟเวอร์ปฏิเสธ 403: ข้อความใต้หัว แถวไม่ขยับ ค่าไม่เปลี่ยน",
+    "pass": true,
+    "ev": {
+     "ข้อความ": "ลูกค้านี้ผูกกับสมาชิก ต้องมีสิทธิ์แก้ข้อมูลสมาชิก",
+     "ส่ง": [
+      {
+       "channel": "EMAIL",
+       "granted": false
+      }
+     ],
+     "ขยับ": [
+      -150,
+      -150,
+      -150,
+      -150,
+      -150
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-nochan-th",
+  "checks": [
+   {
+    "what": "ไม่มีช่องทางใดยินยอม: ขึ้นคำว่ายังส่งไม่ได้",
+    "pass": true,
+    "ev": "ยังส่งไม่ได้ · ต้องมีอย่างน้อยหนึ่งช่องทางที่ยินยอมด้านล่าง"
+   },
+   {
+    "what": "ยินยอม LINE แล้วคำนั้นหาย",
+    "pass": true,
+    "ev": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง"
+   },
+   {
+    "what": "ถอน LINE แล้วคำกลับมา",
+    "pass": true,
+    "ev": "ยังส่งไม่ได้ · ต้องมีอย่างน้อยหนึ่งช่องทางที่ยินยอมด้านล่าง"
+   },
+   {
+    "what": "ขอไม่รับ: ไม่ใช่คำว่ายังส่งไม่ได้",
+    "pass": true,
+    "ev": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้"
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-nochan-en",
+  "checks": [
+   {
+    "what": "ไม่มีช่องทางใดยินยอม: ขึ้นคำว่ายังส่งไม่ได้",
+    "pass": true,
+    "ev": "Cannot be sent yet · At least one channel below must be agreed to"
+   },
+   {
+    "what": "ยินยอม LINE แล้วคำนั้นหาย",
+    "pass": true,
+    "ev": "Can be sent · Only on the channels they agreed to below"
+   },
+   {
+    "what": "ถอน LINE แล้วคำกลับมา",
+    "pass": true,
+    "ev": "Cannot be sent yet · At least one channel below must be agreed to"
+   },
+   {
+    "what": "ขอไม่รับ: ไม่ใช่คำว่ายังส่งไม่ได้",
+    "pass": true,
+    "ev": "The customer asked not to receive them · Sales documents can still be sent"
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-lost-marketing-no",
+  "checks": [
+   {
+    "what": "ครั้งแรก (คำตอบหาย): ส่งค่าที่กด",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      {
+       "optOut": true,
+       "source": "STAFF"
+      }
+     ],
+     "จอระหว่างไม่รู้": "yes",
+     "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ"
+    }
+   },
+   {
+    "what": "กดซ้ำระหว่างไม่รู้ผล: ส่งค่าเดิม ไม่สลับ",
+    "pass": true,
+    "ev": [
+     {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     {
+      "optOut": true,
+      "source": "STAFF"
+     }
+    ]
+   },
+   {
+    "what": "กดครั้งที่สาม (เน็ตกลับ): ส่งค่าเดิม",
+    "pass": true,
+    "ev": [
+     {
+      "optOut": true,
+      "source": "STAFF"
+     }
+    ]
+   },
+   {
+    "what": "จบ: เซิร์ฟเวอร์ = จอ = ค่าที่กด · ข้อความหาย",
+    "pass": true,
+    "ev": {
+     "เซิร์ฟเวอร์": "no",
+     "จอ": "no",
+     "ข้อความ": null
+    }
+   },
+   {
+    "what": "ทุกคำขอ",
+    "pass": true,
+    "ev": [
+     {
+      "PUT /contacts/c1/opt-out": {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      "key": "cq0t7q"
+     },
+     {
+      "PUT /contacts/c1/opt-out": {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      "key": "cq0t7q"
+     },
+     {
+      "PUT /contacts/c1/opt-out": {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      "key": "cq0t7q"
+     },
+     {
+      "PUT /contacts/c1/opt-out": {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      "key": "cq0t7q"
+     },
+     {
+      "PUT /contacts/c1/opt-out": {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      "key": "cq0t7q"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-lost-marketing-yes",
+  "checks": [
+   {
+    "what": "ครั้งแรก (คำตอบหาย): ส่งค่าที่กด",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "optOut": false,
+       "source": "STAFF"
+      },
+      {
+       "optOut": false,
+       "source": "STAFF"
+      }
+     ],
+     "จอระหว่างไม่รู้": "no",
+     "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ"
+    }
+   },
+   {
+    "what": "กดซ้ำระหว่างไม่รู้ผล: ส่งค่าเดิม ไม่สลับ",
+    "pass": true,
+    "ev": [
+     {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     {
+      "optOut": false,
+      "source": "STAFF"
+     }
+    ]
+   },
+   {
+    "what": "กดครั้งที่สาม (เน็ตกลับ): ส่งค่าเดิม",
+    "pass": true,
+    "ev": [
+     {
+      "optOut": false,
+      "source": "STAFF"
+     }
+    ]
+   },
+   {
+    "what": "จบ: เซิร์ฟเวอร์ = จอ = ค่าที่กด · ข้อความหาย",
+    "pass": true,
+    "ev": {
+     "เซิร์ฟเวอร์": "yes",
+     "จอ": "yes",
+     "ข้อความ": null
+    }
+   },
+   {
+    "what": "ทุกคำขอ",
+    "pass": true,
+    "ev": [
+     {
+      "PUT /contacts/c3/opt-out": {
+       "optOut": false,
+       "source": "STAFF"
+      },
+      "key": "rykf3z"
+     },
+     {
+      "PUT /contacts/c3/opt-out": {
+       "optOut": false,
+       "source": "STAFF"
+      },
+      "key": "rykf3z"
+     },
+     {
+      "PUT /contacts/c3/opt-out": {
+       "optOut": false,
+       "source": "STAFF"
+      },
+      "key": "rykf3z"
+     },
+     {
+      "PUT /contacts/c3/opt-out": {
+       "optOut": false,
+       "source": "STAFF"
+      },
+      "key": "rykf3z"
+     },
+     {
+      "PUT /contacts/c3/opt-out": {
+       "optOut": false,
+       "source": "STAFF"
+      },
+      "key": "rykf3z"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-lost-tracking-no",
+  "checks": [
+   {
+    "what": "ครั้งแรก (คำตอบหาย): ส่งค่าที่กด",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      {
+       "optOut": true,
+       "source": "STAFF"
+      }
+     ],
+     "จอระหว่างไม่รู้": "yes",
+     "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ"
+    }
+   },
+   {
+    "what": "กดซ้ำระหว่างไม่รู้ผล: ส่งค่าเดิม ไม่สลับ",
+    "pass": true,
+    "ev": [
+     {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     {
+      "optOut": true,
+      "source": "STAFF"
+     }
+    ]
+   },
+   {
+    "what": "กดครั้งที่สาม (เน็ตกลับ): ส่งค่าเดิม",
+    "pass": true,
+    "ev": [
+     {
+      "optOut": true,
+      "source": "STAFF"
+     }
+    ]
+   },
+   {
+    "what": "จบ: เซิร์ฟเวอร์ = จอ = ค่าที่กด · ข้อความหาย",
+    "pass": true,
+    "ev": {
+     "เซิร์ฟเวอร์": "no",
+     "จอ": "no",
+     "ข้อความ": null
+    }
+   },
+   {
+    "what": "ทุกคำขอ",
+    "pass": true,
+    "ev": [
+     {
+      "PUT /contacts/c1/tracking-opt-out": {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      "key": "m1hstb"
+     },
+     {
+      "PUT /contacts/c1/tracking-opt-out": {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      "key": "m1hstb"
+     },
+     {
+      "PUT /contacts/c1/tracking-opt-out": {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      "key": "m1hstb"
+     },
+     {
+      "PUT /contacts/c1/tracking-opt-out": {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      "key": "m1hstb"
+     },
+     {
+      "PUT /contacts/c1/tracking-opt-out": {
+       "optOut": true,
+       "source": "STAFF"
+      },
+      "key": "m1hstb"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-lost-EMAIL-no",
+  "checks": [
+   {
+    "what": "ครั้งแรก (คำตอบหาย): ส่งค่าที่กด",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "channel": "EMAIL",
+       "granted": false
+      },
+      {
+       "channel": "EMAIL",
+       "granted": false
+      }
+     ],
+     "จอระหว่างไม่รู้": "yes",
+     "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ"
+    }
+   },
+   {
+    "what": "กดซ้ำระหว่างไม่รู้ผล: ส่งค่าเดิม ไม่สลับ",
+    "pass": true,
+    "ev": [
+     {
+      "channel": "EMAIL",
+      "granted": false
+     },
+     {
+      "channel": "EMAIL",
+      "granted": false
+     }
+    ]
+   },
+   {
+    "what": "กดครั้งที่สาม (เน็ตกลับ): ส่งค่าเดิม",
+    "pass": true,
+    "ev": [
+     {
+      "channel": "EMAIL",
+      "granted": false
+     }
+    ]
+   },
+   {
+    "what": "จบ: เซิร์ฟเวอร์ = จอ = ค่าที่กด · ข้อความหาย",
+    "pass": true,
+    "ev": {
+     "เซิร์ฟเวอร์": "no",
+     "จอ": "no",
+     "ข้อความ": null
+    }
+   },
+   {
+    "what": "ทุกคำขอ",
+    "pass": true,
+    "ev": [
+     {
+      "PUT /contacts/c1/consents": {
+       "channel": "EMAIL",
+       "granted": false
+      },
+      "key": "90onec"
+     },
+     {
+      "PUT /contacts/c1/consents": {
+       "channel": "EMAIL",
+       "granted": false
+      },
+      "key": "90onec"
+     },
+     {
+      "PUT /contacts/c1/consents": {
+       "channel": "EMAIL",
+       "granted": false
+      },
+      "key": "90onec"
+     },
+     {
+      "PUT /contacts/c1/consents": {
+       "channel": "EMAIL",
+       "granted": false
+      },
+      "key": "90onec"
+     },
+     {
+      "PUT /contacts/c1/consents": {
+       "channel": "EMAIL",
+       "granted": false
+      },
+      "key": "90onec"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-consent-lost-LINE-yes",
+  "checks": [
+   {
+    "what": "ครั้งแรก (คำตอบหาย): ส่งค่าที่กด",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "channel": "LINE",
+       "granted": true
+      },
+      {
+       "channel": "LINE",
+       "granted": true
+      }
+     ],
+     "จอระหว่างไม่รู้": "?",
+     "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ"
+    }
+   },
+   {
+    "what": "กดซ้ำระหว่างไม่รู้ผล: ส่งค่าเดิม ไม่สลับ",
+    "pass": true,
+    "ev": [
+     {
+      "channel": "LINE",
+      "granted": true
+     },
+     {
+      "channel": "LINE",
+      "granted": true
+     }
+    ]
+   },
+   {
+    "what": "กดครั้งที่สาม (เน็ตกลับ): ส่งค่าเดิม",
+    "pass": true,
+    "ev": [
+     {
+      "channel": "LINE",
+      "granted": true
+     }
+    ]
+   },
+   {
+    "what": "จบ: เซิร์ฟเวอร์ = จอ = ค่าที่กด · ข้อความหาย",
+    "pass": true,
+    "ev": {
+     "เซิร์ฟเวอร์": "yes",
+     "จอ": "yes",
+     "ข้อความ": null
+    }
+   },
+   {
+    "what": "ทุกคำขอ",
+    "pass": true,
+    "ev": [
+     {
+      "PUT /contacts/c1/consents": {
+       "channel": "LINE",
+       "granted": true
+      },
+      "key": "pwwu2h"
+     },
+     {
+      "PUT /contacts/c1/consents": {
+       "channel": "LINE",
+       "granted": true
+      },
+      "key": "pwwu2h"
+     },
+     {
+      "PUT /contacts/c1/consents": {
+       "channel": "LINE",
+       "granted": true
+      },
+      "key": "pwwu2h"
+     },
+     {
+      "PUT /contacts/c1/consents": {
+       "channel": "LINE",
+       "granted": true
+      },
+      "key": "pwwu2h"
+     },
+     {
+      "PUT /contacts/c1/consents": {
+       "channel": "LINE",
+       "granted": true
+      },
+      "key": "pwwu2h"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-contact",
+  "checks": [
+   {
+    "what": "ค่าเริ่มต้นในช่อง",
+    "pass": true,
+    "ev": "ผู้จัดการ"
+   },
+   {
+    "what": "ครั้งแรก (คำตอบหาย): ส่งเฉพาะช่องที่แก้",
+    "pass": true,
+    "ev": [
+     {
+      "jobTitle": "หัวหน้าทีม"
+     },
+     {
+      "jobTitle": "หัวหน้าทีม"
+     }
+    ]
+   },
+   {
+    "what": "ข้อความไม่รู้ผลในแผ่น",
+    "pass": true,
+    "ev": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+   },
+   {
+    "what": "เซิร์ฟเวอร์รับค่าไปแล้ว",
+    "pass": true,
+    "ev": {
+     "jobTitle": "หัวหน้าทีม"
+    }
+   },
+   {
+    "what": "พิมพ์ค่าเดิมกลับแล้วบันทึก: ช่องนั้นถูกส่งอีก และส่งช่องเดียว",
+    "pass": true,
+    "ev": [
+     {
+      "jobTitle": "ผู้จัดการ"
+     }
+    ]
+   },
+   {
+    "what": "เซิร์ฟเวอร์กลับเป็นค่าสุดท้ายที่พิมพ์ · แผ่นปิด",
+    "pass": true,
+    "ev": {
+     "jobTitle": "ผู้จัดการ"
+    }
+   },
+   {
+    "what": "รอบถัดไปแก้ช่องอื่น: ส่งเฉพาะช่องนั้น",
+    "pass": true,
+    "ev": [
+     {
+      "email": "new@example.com"
+     }
+    ]
+   },
+   {
+    "what": "ไม่แก้อะไรแล้วบันทึก = ไม่ส่ง แผ่นปิด",
+    "pass": true,
+    "ev": null
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-contact-reopen",
+  "checks": [
+   {
+    "what": "ปิดแผ่นก่อนรู้ผล: จอข้างหลังบอก",
+    "pass": true,
+    "ev": "แก้ไขข้อมูล “คุณมานพ ศรีสุข” ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง · เปิดแผ่นเดิมอีกครั้ง สิ่งที่พิมพ์ยังอยู่"
+   },
+   {
+    "what": "R4: เปิดแผ่นใหม่ขณะยังไม่รู้ค่าจริง = ช่องล็อก + ข้อความตรวจค่า",
+    "pass": true,
+    "ev": true
+   },
+   {
+    "what": "เปิดแผ่นใหม่: สิ่งที่พิมพ์กลับมา",
+    "pass": true,
+    "ev": "0899999999"
+   },
+   {
+    "what": "พิมพ์ค่าเดิมกลับแล้วบันทึก: ช่องนั้นถูกส่งอีก ช่องเดียว",
+    "pass": true,
+    "ev": {
+     "ก่อน": [
+      {
+       "phone": "0899999999"
+      },
+      {
+       "phone": "0899999999"
+      }
+     ],
+     "หลัง": [
+      {
+       "phone": "0812345678"
+      }
+     ]
+    }
+   },
+   {
+    "what": "เซิร์ฟเวอร์เป็นค่าสุดท้าย",
+    "pass": true,
+    "ev": {
+     "phone": "0812345678"
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-contact-closed",
+  "checks": [
+   {
+    "what": "R4: เปิดแผ่นใหม่ขณะยังไม่รู้ค่าจริง = ช่องล็อก + ข้อความตรวจค่า",
+    "pass": true,
+    "ev": true
+   },
+   {
+    "what": "ปิดแผ่นหลังเห็นข้อความไม่รู้ผล แล้วเปิดใหม่: ค่าในช่อง",
+    "pass": true,
+    "ev": "0899999999"
+   },
+   {
+    "what": "พิมพ์ค่าเดิมกลับแล้วบันทึก: ช่องนั้นถูกส่งอีก ช่องเดียว",
+    "pass": true,
+    "ev": {
+     "ก่อน": [
+      {
+       "phone": "0899999999"
+      },
+      {
+       "phone": "0899999999"
+      }
+     ],
+     "หลัง": [
+      {
+       "phone": "0812345678"
+      }
+     ]
+    }
+   },
+   {
+    "what": "เซิร์ฟเวอร์เป็นค่าสุดท้าย",
+    "pass": true,
+    "ev": {
+     "phone": "0812345678"
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-contact-untouched",
+  "checks": [
+   {
+    "what": "ครั้งแรกคำตอบหาย · เซิร์ฟเวอร์เก็บค่าใหม่แล้ว",
+    "pass": true,
+    "ev": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+   },
+   {
+    "what": "ช่องที่ไม่ได้แตะในแผ่นนี้ต้องไม่ถูกส่ง · ค่าใหม่บนเซิร์ฟเวอร์ไม่ถูกทับ",
+    "pass": true,
+    "ev": {
+     "ช่องในแผ่นแสดง": "0899999999",
+     "ส่ง": [
+      {
+       "jobTitle": "แก้ช่องอื่น"
+      }
+     ],
+     "เซิร์ฟเวอร์": {
+      "phone": "0899999999",
+      "jobTitle": "แก้ช่องอื่น"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-company-untouched",
+  "checks": [
+   {
+    "what": "ครั้งแรกคำตอบหาย · เซิร์ฟเวอร์เก็บค่าใหม่แล้ว",
+    "pass": true,
+    "ev": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+   },
+   {
+    "what": "ช่องที่ไม่ได้แตะในแผ่นนี้ต้องไม่ถูกส่ง · ค่าใหม่บนเซิร์ฟเวอร์ไม่ถูกทับ",
+    "pass": true,
+    "ev": {
+     "ช่องในแผ่นแสดง": "076 999 999",
+     "ส่ง": [
+      {
+       "industry": "แก้ช่องอื่น"
+      }
+     ],
+     "เซิร์ฟเวอร์": {
+      "phone": "076 999 999",
+      "industry": "แก้ช่องอื่น"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-company",
+  "checks": [
+   {
+    "what": "ค่าเริ่มต้นในช่อง",
+    "pass": true,
+    "ev": "บริษัททัวร์"
+   },
+   {
+    "what": "ครั้งแรก (คำตอบหาย): ส่งเฉพาะช่องที่แก้",
+    "pass": true,
+    "ev": [
+     {
+      "industry": "ท่องเที่ยว"
+     },
+     {
+      "industry": "ท่องเที่ยว"
+     }
+    ]
+   },
+   {
+    "what": "ข้อความไม่รู้ผลในแผ่น",
+    "pass": true,
+    "ev": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+   },
+   {
+    "what": "เซิร์ฟเวอร์รับค่าไปแล้ว",
+    "pass": true,
+    "ev": {
+     "industry": "ท่องเที่ยว"
+    }
+   },
+   {
+    "what": "พิมพ์ค่าเดิมกลับแล้วบันทึก: ช่องนั้นถูกส่งอีก และส่งช่องเดียว",
+    "pass": true,
+    "ev": [
+     {
+      "industry": "บริษัททัวร์"
+     }
+    ]
+   },
+   {
+    "what": "เซิร์ฟเวอร์กลับเป็นค่าสุดท้ายที่พิมพ์ · แผ่นปิด",
+    "pass": true,
+    "ev": {
+     "industry": "บริษัททัวร์"
+    }
+   },
+   {
+    "what": "รอบถัดไปแก้ช่องอื่น: ส่งเฉพาะช่องนั้น",
+    "pass": true,
+    "ev": [
+     {
+      "email": "new@example.com"
+     }
+    ]
+   },
+   {
+    "what": "ไม่แก้อะไรแล้วบันทึก = ไม่ส่ง แผ่นปิด",
+    "pass": true,
+    "ev": null
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-company-reopen",
+  "checks": [
+   {
+    "what": "ปิดแผ่นก่อนรู้ผล: จอข้างหลังบอก",
+    "pass": true,
+    "ev": "แก้ไขข้อมูล “อันดามัน ทัวร์” ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง · เปิดแผ่นเดิมอีกครั้ง สิ่งที่พิมพ์ยังอยู่"
+   },
+   {
+    "what": "R4: เปิดแผ่นใหม่ขณะยังไม่รู้ค่าจริง = ช่องล็อก + ข้อความตรวจค่า",
+    "pass": true,
+    "ev": true
+   },
+   {
+    "what": "เปิดแผ่นใหม่: สิ่งที่พิมพ์กลับมา",
+    "pass": true,
+    "ev": "076 999 999"
+   },
+   {
+    "what": "พิมพ์ค่าเดิมกลับแล้วบันทึก: ช่องนั้นถูกส่งอีก ช่องเดียว",
+    "pass": true,
+    "ev": {
+     "ก่อน": [
+      {
+       "phone": "076 999 999"
+      },
+      {
+       "phone": "076 999 999"
+      }
+     ],
+     "หลัง": [
+      {
+       "phone": "076 123 456"
+      }
+     ]
+    }
+   },
+   {
+    "what": "เซิร์ฟเวอร์เป็นค่าสุดท้าย",
+    "pass": true,
+    "ev": {
+     "phone": "076 123 456"
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-status",
+  "checks": [
+   {
+    "what": "ระหว่างโหลด: ข้อความ + ทุกตัวเลือกปิด",
+    "pass": true,
+    "ev": [
+     {
+      "id": "NEW",
+      "off": true,
+      "on": false
+     },
+     {
+      "id": "CONTACTED",
+      "off": true,
+      "on": false
+     },
+     {
+      "id": "QUALIFIED",
+      "off": true,
+      "on": true
+     },
+     {
+      "id": "UNQUALIFIED",
+      "off": true,
+      "on": false
+     },
+     {
+      "id": "NURTURE",
+      "off": true,
+      "on": false
+     }
+    ]
+   },
+   {
+    "what": "กดระหว่างโหลด = ไม่ส่ง แผ่นไม่ปิด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "โหลดเสร็จ: ตัวที่เลือก = ค่าจริงบนเซิร์ฟเวอร์ (CONTACTED)",
+    "pass": true,
+    "ev": {
+     "ก่อน": [
+      "QUALIFIED"
+     ],
+     "หลัง": [
+      "CONTACTED"
+     ]
+    }
+   },
+   {
+    "what": "กดค่าที่จอเคยถือ (QUALIFIED) = ส่งจริง",
+    "pass": true,
+    "ev": [
+     {
+      "leadStatus": "QUALIFIED"
+     }
+    ]
+   },
+   {
+    "what": "โหลดล้ม: ข้อความ + ลองใหม่ + กดไม่ได้",
+    "pass": true,
+    "ev": "ตรวจค่าล่าสุดไม่สำเร็จ จึงยังกดไม่ได้"
+   },
+   {
+    "what": "ลองใหม่สำเร็จ: กดได้",
+    "pass": true,
+    "ev": null
+   }
+  ]
+ },
+ {
+  "shot": "r4-status-dark",
+  "checks": [
+   {
+    "what": "ระหว่างโหลด: ข้อความ + ทุกตัวเลือกปิด",
+    "pass": true,
+    "ev": [
+     {
+      "id": "NEW",
+      "off": true,
+      "on": false
+     },
+     {
+      "id": "CONTACTED",
+      "off": true,
+      "on": false
+     },
+     {
+      "id": "QUALIFIED",
+      "off": true,
+      "on": true
+     },
+     {
+      "id": "UNQUALIFIED",
+      "off": true,
+      "on": false
+     },
+     {
+      "id": "NURTURE",
+      "off": true,
+      "on": false
+     }
+    ]
+   },
+   {
+    "what": "กดระหว่างโหลด = ไม่ส่ง แผ่นไม่ปิด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "โหลดเสร็จ: ตัวที่เลือก = ค่าจริงบนเซิร์ฟเวอร์ (CONTACTED)",
+    "pass": true,
+    "ev": {
+     "ก่อน": [
+      "QUALIFIED"
+     ],
+     "หลัง": [
+      "CONTACTED"
+     ]
+    }
+   },
+   {
+    "what": "กดค่าที่จอเคยถือ (QUALIFIED) = ส่งจริง",
+    "pass": true,
+    "ev": [
+     {
+      "leadStatus": "QUALIFIED"
+     }
+    ]
+   },
+   {
+    "what": "โหลดล้ม: ข้อความ + ลองใหม่ + กดไม่ได้",
+    "pass": true,
+    "ev": "ตรวจค่าล่าสุดไม่สำเร็จ จึงยังกดไม่ได้"
+   },
+   {
+    "what": "ลองใหม่สำเร็จ: กดได้",
+    "pass": true,
+    "ev": null
+   }
+  ]
+ },
+ {
+  "shot": "r4-archive-contact",
+  "checks": [
+   {
+    "what": "archive: ระหว่างโหลด ข้อความขึ้น ปุ่มปิดแม้มีเหตุผลแล้ว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "archive: กดระหว่างโหลด = ไม่ส่ง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "archive: โหลดเสร็จ ปุ่มเปิด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "archive: ส่งครั้งเดียว · เซิร์ฟเวอร์เปลี่ยน · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /contacts/c1/archive": {
+       "confirm": true,
+       "reason": "ทดสอบเหตุผลยาวพอ"
+      },
+      "key": "a9rls1"
+     }
+    ]
+   },
+   {
+    "what": "restore: ระหว่างโหลด ข้อความขึ้น ปุ่มปิดแม้มีเหตุผลแล้ว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "restore: กดระหว่างโหลด = ไม่ส่ง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "restore: โหลดเสร็จ ปุ่มเปิด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "restore: ส่งครั้งเดียว · เซิร์ฟเวอร์เปลี่ยน · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /contacts/c1/restore": {
+       "confirm": true,
+       "reason": "ทดสอบเหตุผลยาวพอ"
+      },
+      "key": "lf24hs"
+     }
+    ]
+   },
+   {
+    "what": "คนอื่นเก็บไปก่อนแล้ว: แผ่นปิดเอง จอแสดงค่าจริง ไม่มีคำขอเก็บซ้ำ",
+    "pass": true,
+    "ev": {
+     "ป้าย": "เก็บเข้าคลังแล้ว"
+    }
+   },
+   {
+    "what": "โหลดล้ม: ข้อความ + ลองใหม่ + ปุ่มปิด",
+    "pass": true,
+    "ev": "ตรวจค่าล่าสุดไม่สำเร็จ จึงยังกดไม่ได้"
+   },
+   {
+    "what": "ลองใหม่สำเร็จ: ปุ่มเปิด เหตุผลยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ]
+ },
+ {
+  "shot": "r4-archive-contact-dark",
+  "checks": [
+   {
+    "what": "archive: ระหว่างโหลด ข้อความขึ้น ปุ่มปิดแม้มีเหตุผลแล้ว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "archive: กดระหว่างโหลด = ไม่ส่ง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "archive: โหลดเสร็จ ปุ่มเปิด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "archive: ส่งครั้งเดียว · เซิร์ฟเวอร์เปลี่ยน · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /contacts/c1/archive": {
+       "confirm": true,
+       "reason": "ทดสอบเหตุผลยาวพอ"
+      },
+      "key": "qs0bfa"
+     }
+    ]
+   },
+   {
+    "what": "restore: ระหว่างโหลด ข้อความขึ้น ปุ่มปิดแม้มีเหตุผลแล้ว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "restore: กดระหว่างโหลด = ไม่ส่ง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "restore: โหลดเสร็จ ปุ่มเปิด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "restore: ส่งครั้งเดียว · เซิร์ฟเวอร์เปลี่ยน · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /contacts/c1/restore": {
+       "confirm": true,
+       "reason": "ทดสอบเหตุผลยาวพอ"
+      },
+      "key": "kimgjl"
+     }
+    ]
+   },
+   {
+    "what": "คนอื่นเก็บไปก่อนแล้ว: แผ่นปิดเอง จอแสดงค่าจริง ไม่มีคำขอเก็บซ้ำ",
+    "pass": true,
+    "ev": {
+     "ป้าย": "เก็บเข้าคลังแล้ว"
+    }
+   },
+   {
+    "what": "โหลดล้ม: ข้อความ + ลองใหม่ + ปุ่มปิด",
+    "pass": true,
+    "ev": "ตรวจค่าล่าสุดไม่สำเร็จ จึงยังกดไม่ได้"
+   },
+   {
+    "what": "ลองใหม่สำเร็จ: ปุ่มเปิด เหตุผลยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ]
+ },
+ {
+  "shot": "r4-archive-company",
+  "checks": [
+   {
+    "what": "archive: ระหว่างโหลด ข้อความขึ้น ปุ่มปิดแม้มีเหตุผลแล้ว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "archive: กดระหว่างโหลด = ไม่ส่ง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "archive: โหลดเสร็จ ปุ่มเปิด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "archive: ส่งครั้งเดียว · เซิร์ฟเวอร์เปลี่ยน · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /companies/f1/archive": {
+       "confirm": true,
+       "reason": "ทดสอบเหตุผลยาวพอ"
+      },
+      "key": "xcbmrk"
+     }
+    ]
+   },
+   {
+    "what": "restore: ระหว่างโหลด ข้อความขึ้น ปุ่มปิดแม้มีเหตุผลแล้ว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "restore: กดระหว่างโหลด = ไม่ส่ง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "restore: โหลดเสร็จ ปุ่มเปิด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "restore: ส่งครั้งเดียว · เซิร์ฟเวอร์เปลี่ยน · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /companies/f1/restore": {
+       "confirm": true,
+       "reason": "ทดสอบเหตุผลยาวพอ"
+      },
+      "key": "vgmin7"
+     }
+    ]
+   },
+   {
+    "what": "คนอื่นเก็บไปก่อนแล้ว: แผ่นปิดเอง จอแสดงค่าจริง ไม่มีคำขอเก็บซ้ำ",
+    "pass": true,
+    "ev": {
+     "ป้าย": "เก็บเข้าคลังแล้ว"
+    }
+   },
+   {
+    "what": "โหลดล้ม: ข้อความ + ลองใหม่ + ปุ่มปิด",
+    "pass": true,
+    "ev": "ตรวจค่าล่าสุดไม่สำเร็จ จึงยังกดไม่ได้"
+   },
+   {
+    "what": "ลองใหม่สำเร็จ: ปุ่มเปิด เหตุผลยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-yes-th",
+  "checks": [
+   {
+    "what": "เห็นคำชวน",
+    "pass": true,
+    "ev": [
+     "บันทึกสายแล้ว",
+     "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+     "เปลี่ยน",
+     "ไม่ใช่ตอนนี้"
+    ]
+   },
+   {
+    "what": "ชวนแล้วยังไม่เปลี่ยนเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มสองตัวอยู่ในจอ ไม่ถูกบัง",
+    "pass": true,
+    "ev": [
+     [
+      350,
+      58,
+      true,
+      true
+     ],
+     [
+      350,
+      58,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "what": "เปลี่ยน: ส่ง CONTACTED · เซิร์ฟเวอร์เป็นติดต่อแล้ว · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:49.379Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "pam7y2"
+     },
+     {
+      "PUT /contacts/c2/lead-status": {
+       "leadStatus": "CONTACTED"
+      },
+      "key": "i65as4"
+     }
+    ]
+   },
+   {
+    "what": "จอลูกค้าข้างหลังแสดงสถานะใหม่",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | จ | คุณเจน | ติดต่อแล้ว | เบอร์โทร | 08123456"
+   },
+   {
+    "what": "บันทึกสายครั้งเดียว",
+    "pass": true,
+    "ev": 1
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-yes-dark",
+  "checks": [
+   {
+    "what": "เห็นคำชวน",
+    "pass": true,
+    "ev": [
+     "บันทึกสายแล้ว",
+     "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+     "เปลี่ยน",
+     "ไม่ใช่ตอนนี้"
+    ]
+   },
+   {
+    "what": "ชวนแล้วยังไม่เปลี่ยนเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มสองตัวอยู่ในจอ ไม่ถูกบัง",
+    "pass": true,
+    "ev": [
+     [
+      350,
+      58,
+      true,
+      true
+     ],
+     [
+      350,
+      58,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "what": "เปลี่ยน: ส่ง CONTACTED · เซิร์ฟเวอร์เป็นติดต่อแล้ว · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:48.924Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "q3ltwp"
+     },
+     {
+      "PUT /contacts/c2/lead-status": {
+       "leadStatus": "CONTACTED"
+      },
+      "key": "42enbp"
+     }
+    ]
+   },
+   {
+    "what": "จอลูกค้าข้างหลังแสดงสถานะใหม่",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | จ | คุณเจน | ติดต่อแล้ว | เบอร์โทร | 08123456"
+   },
+   {
+    "what": "บันทึกสายครั้งเดียว",
+    "pass": true,
+    "ev": 1
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-yes-en",
+  "checks": [
+   {
+    "what": "เห็นคำชวน",
+    "pass": true,
+    "ev": [
+     "Call logged",
+     "Change คุณเจน’s status to “Contacted”?",
+     "Change",
+     "Not now"
+    ]
+   },
+   {
+    "what": "ชวนแล้วยังไม่เปลี่ยนเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มสองตัวอยู่ในจอ ไม่ถูกบัง",
+    "pass": true,
+    "ev": [
+     [
+      350,
+      58,
+      true,
+      true
+     ],
+     [
+      350,
+      58,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "what": "เปลี่ยน: ส่ง CONTACTED · เซิร์ฟเวอร์เป็นติดต่อแล้ว · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:48.941Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "v6r7c1"
+     },
+     {
+      "PUT /contacts/c2/lead-status": {
+       "leadStatus": "CONTACTED"
+      },
+      "key": "wkx3kf"
+     }
+    ]
+   },
+   {
+    "what": "จอลูกค้าข้างหลังแสดงสถานะใหม่",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Customers |  | จ | คุณเจน | Contacted | Phone | 081234567"
+   },
+   {
+    "what": "บันทึกสายครั้งเดียว",
+    "pass": true,
+    "ev": 1
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-no",
+  "checks": [
+   {
+    "what": "เห็นคำชวน",
+    "pass": true,
+    "ev": [
+     "บันทึกสายแล้ว",
+     "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+     "เปลี่ยน",
+     "ไม่ใช่ตอนนี้"
+    ]
+   },
+   {
+    "what": "ชวนแล้วยังไม่เปลี่ยนเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มสองตัวอยู่ในจอ ไม่ถูกบัง",
+    "pass": true,
+    "ev": [
+     [
+      350,
+      58,
+      true,
+      true
+     ],
+     [
+      350,
+      58,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "what": "ไม่ใช่ตอนนี้: แผ่นปิด ไม่มีคำขอเปลี่ยนสถานะ",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:48.902Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "02dlul"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-other",
+  "checks": [
+   {
+    "what": "ไม่ชวน",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "บันทึกสายสำเร็จ แผ่นปิด",
+    "pass": true,
+    "ev": {
+     "สาย": 1
+    }
+   },
+   {
+    "what": "ไม่มีคำขอเปลี่ยนสถานะ",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c1",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:48.848Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "figngu"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-unsure",
+  "checks": [
+   {
+    "what": "ไม่ชวน",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "บันทึกสายไม่รู้ผล: แผ่นยังอยู่ + ข้อความ",
+    "pass": true,
+    "ev": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+   },
+   {
+    "what": "ไม่มีคำขอเปลี่ยนสถานะ",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:48.990Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "sprpn8"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-fail",
+  "checks": [
+   {
+    "what": "เห็นคำชวน",
+    "pass": true,
+    "ev": [
+     "บันทึกสายแล้ว",
+     "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+     "เปลี่ยน",
+     "ไม่ใช่ตอนนี้"
+    ]
+   },
+   {
+    "what": "ชวนแล้วยังไม่เปลี่ยนเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มสองตัวอยู่ในจอ ไม่ถูกบัง",
+    "pass": true,
+    "ev": [
+     [
+      350,
+      58,
+      true,
+      true
+     ],
+     [
+      350,
+      58,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "what": "ล้ม: ข้อความใต้หัว บันทึกสายแล้ว · แผ่นยังอยู่",
+    "pass": true,
+    "ev": {
+     "ข้อความ": "เปลี่ยนสถานะไม่ได้",
+     "ทั้งแผ่น": [
+      "บันทึกสายแล้ว",
+      "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+      "เปลี่ยนสถานะไม่ได้",
+      "เปลี่ยน",
+      "ไม่ใช่ตอนนี้"
+     ]
+    }
+   },
+   {
+    "what": "สายไม่ถูกส่งซ้ำ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เปลี่ยน: ส่ง CONTACTED · เซิร์ฟเวอร์เป็นติดต่อแล้ว · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:49.213Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "18u9sx"
+     },
+     {
+      "PUT /contacts/c2/lead-status": {
+       "leadStatus": "CONTACTED"
+      },
+      "key": "1haw6f"
+     },
+     {
+      "PUT /contacts/c2/lead-status": {
+       "leadStatus": "CONTACTED"
+      },
+      "key": "d6mpd3"
+     }
+    ]
+   },
+   {
+    "what": "จอลูกค้าข้างหลังแสดงสถานะใหม่",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | จ | คุณเจน | ติดต่อแล้ว | เบอร์โทร | 08123456"
+   },
+   {
+    "what": "บันทึกสายครั้งเดียว",
+    "pass": true,
+    "ev": 1
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-fail-dark",
+  "checks": [
+   {
+    "what": "เห็นคำชวน",
+    "pass": true,
+    "ev": [
+     "บันทึกสายแล้ว",
+     "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+     "เปลี่ยน",
+     "ไม่ใช่ตอนนี้"
+    ]
+   },
+   {
+    "what": "ชวนแล้วยังไม่เปลี่ยนเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มสองตัวอยู่ในจอ ไม่ถูกบัง",
+    "pass": true,
+    "ev": [
+     [
+      350,
+      58,
+      true,
+      true
+     ],
+     [
+      350,
+      58,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "what": "ล้ม: ข้อความใต้หัว บันทึกสายแล้ว · แผ่นยังอยู่",
+    "pass": true,
+    "ev": {
+     "ข้อความ": "เปลี่ยนสถานะไม่ได้",
+     "ทั้งแผ่น": [
+      "บันทึกสายแล้ว",
+      "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+      "เปลี่ยนสถานะไม่ได้",
+      "เปลี่ยน",
+      "ไม่ใช่ตอนนี้"
+     ]
+    }
+   },
+   {
+    "what": "สายไม่ถูกส่งซ้ำ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เปลี่ยน: ส่ง CONTACTED · เซิร์ฟเวอร์เป็นติดต่อแล้ว · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:48.979Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "d851mx"
+     },
+     {
+      "PUT /contacts/c2/lead-status": {
+       "leadStatus": "CONTACTED"
+      },
+      "key": "34pr5s"
+     },
+     {
+      "PUT /contacts/c2/lead-status": {
+       "leadStatus": "CONTACTED"
+      },
+      "key": "3lr4j5"
+     }
+    ]
+   },
+   {
+    "what": "จอลูกค้าข้างหลังแสดงสถานะใหม่",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | จ | คุณเจน | ติดต่อแล้ว | เบอร์โทร | 08123456"
+   },
+   {
+    "what": "บันทึกสายครั้งเดียว",
+    "pass": true,
+    "ev": 1
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-lost",
+  "checks": [
+   {
+    "what": "เห็นคำชวน",
+    "pass": true,
+    "ev": [
+     "บันทึกสายแล้ว",
+     "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+     "เปลี่ยน",
+     "ไม่ใช่ตอนนี้"
+    ]
+   },
+   {
+    "what": "ชวนแล้วยังไม่เปลี่ยนเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มสองตัวอยู่ในจอ ไม่ถูกบัง",
+    "pass": true,
+    "ev": [
+     [
+      350,
+      58,
+      true,
+      true
+     ],
+     [
+      350,
+      58,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "what": "ล้ม: ข้อความใต้หัว บันทึกสายแล้ว · แผ่นยังอยู่",
+    "pass": true,
+    "ev": {
+     "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+     "ทั้งแผ่น": [
+      "บันทึกสายแล้ว",
+      "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+      "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+      "เปลี่ยน",
+      "ไม่ใช่ตอนนี้"
+     ]
+    }
+   },
+   {
+    "what": "สายไม่ถูกส่งซ้ำ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เปลี่ยน: ส่ง CONTACTED · เซิร์ฟเวอร์เป็นติดต่อแล้ว · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:48.971Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "hrtodf"
+     },
+     {
+      "PUT /contacts/c2/lead-status": {
+       "leadStatus": "CONTACTED"
+      },
+      "key": "epktia"
+     },
+     {
+      "PUT /contacts/c2/lead-status": {
+       "leadStatus": "CONTACTED"
+      },
+      "key": "epktia"
+     }
+    ]
+   },
+   {
+    "what": "จอลูกค้าข้างหลังแสดงสถานะใหม่",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | จ | คุณเจน | ติดต่อแล้ว | เบอร์โทร | 08123456"
+   },
+   {
+    "what": "บันทึกสายครั้งเดียว",
+    "pass": true,
+    "ev": 1
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-moved",
+  "checks": [
+   {
+    "what": "เห็นคำชวน",
+    "pass": true,
+    "ev": [
+     "บันทึกสายแล้ว",
+     "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+     "เปลี่ยน",
+     "ไม่ใช่ตอนนี้"
+    ]
+   },
+   {
+    "what": "ชวนแล้วยังไม่เปลี่ยนเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มสองตัวอยู่ในจอ ไม่ถูกบัง",
+    "pass": true,
+    "ev": [
+     [
+      350,
+      58,
+      true,
+      true
+     ],
+     [
+      350,
+      58,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "what": "คนอื่นเลื่อนไปแล้ว: ไม่ส่ง บอกในแผ่น",
+    "pass": true,
+    "ev": "สถานะลูกค้าถูกเปลี่ยนไปแล้ว จึงไม่ได้แก้"
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-slow",
+  "checks": [
+   {
+    "what": "ไม่ชวน",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "บันทึกสายสำเร็จ แผ่นปิด",
+    "pass": true,
+    "ev": {
+     "สาย": 1
+    }
+   },
+   {
+    "what": "ไม่มีคำขอเปลี่ยนสถานะ",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:48.940Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "j01z4o"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-staff",
+  "checks": [
+   {
+    "what": "ไม่ชวน",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "บันทึกสายสำเร็จ แผ่นปิด",
+    "pass": true,
+    "ev": {
+     "สาย": 1
+    }
+   },
+   {
+    "what": "ไม่มีคำขอเปลี่ยนสถานะ",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:48.983Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "yy3axr"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-staff-edited",
+  "checks": [
+   {
+    "what": "พนักงานที่แก้ลูกค้าสำเร็จมาแล้ว: ชวน",
+    "pass": true,
+    "ev": "บันทึกสายแล้ว\nเปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม\nเปลี่ยน\nไม่ใช่ตอนนี้"
+   }
+  ]
+ },
+ {
+  "shot": "r4-draft-fresh",
+  "checks": [
+   {
+    "what": "นอกโซน: แผ่นไม่ขึ้น",
+    "pass": true,
+    "ev": {
+     "url": "/crm/tasks",
+     "ส่งสาย": 1,
+     "จอ": "RM ขาย | qc@example.com | ออกจากระบบ |  | งานวันนี้ | วันนี้ | 0 | เลยกำหนด | 0 | เสร็จแล้ว | 0 | เกิดข้อผิดพลาด ลองใหม่อีกครั้ง |  | ดีล |  | งาน |  | เมนู"
+    }
+   },
+   {
+    "what": "กลับเข้าโซน: แผ่นเปิดคืนพร้อมโน้ต",
+    "pass": true,
+    "ev": {
+     "โน้ต": "ร่างสายทดสอบ R3"
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-draft-2h50",
+  "checks": [
+   {
+    "what": "นอกโซน: แผ่นไม่ขึ้น",
+    "pass": true,
+    "ev": {
+     "url": "/crm/tasks",
+     "ส่งสาย": 1,
+     "จอ": "RM ขาย | qc@example.com | ออกจากระบบ |  | งานวันนี้ | วันนี้ | 0 | เลยกำหนด | 0 | เสร็จแล้ว | 0 | เกิดข้อผิดพลาด ลองใหม่อีกครั้ง |  | ดีล |  | งาน |  | เมนู"
+    }
+   },
+   {
+    "what": "กลับเข้าโซน: แผ่นเปิดคืนพร้อมโน้ต",
+    "pass": true,
+    "ev": {
+     "โน้ต": "ร่างสายทดสอบ R3"
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-draft-3h01",
+  "checks": [
+   {
+    "what": "นอกโซน: แผ่นไม่ขึ้น",
+    "pass": true,
+    "ev": {
+     "url": "/crm/tasks",
+     "ส่งสาย": 1,
+     "จอ": "RM ขาย | qc@example.com | ออกจากระบบ |  | งานวันนี้ | วันนี้ | 0 | เลยกำหนด | 0 | เสร็จแล้ว | 0 | เกิดข้อผิดพลาด ลองใหม่อีกครั้ง |  | ดีล |  | งาน |  | เมนู"
+    }
+   },
+   {
+    "what": "กลับเข้าโซน: ร่างหายแล้ว",
+    "pass": true,
+    "ev": {
+     "แผ่น": false,
+     "อยู่จอลูกค้า": true
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-draft-remount",
+  "checks": [
+   {
+    "what": "นอกโซน: แผ่นไม่ขึ้น",
+    "pass": true,
+    "ev": {
+     "url": "/crm/tasks",
+     "ส่งสาย": 1,
+     "จอ": "RM ขาย | qc@example.com | ออกจากระบบ |  | งานวันนี้ | วันนี้ | 0 | เลยกำหนด | 0 | เสร็จแล้ว | 0 | เกิดข้อผิดพลาด ลองใหม่อีกครั้ง |  | ดีล |  | งาน |  | เมนู"
+    }
+   },
+   {
+    "what": "กลับเข้าโซน: แผ่นเปิดคืนพร้อมโน้ต",
+    "pass": true,
+    "ev": {
+     "โน้ต": "ร่างสายทดสอบ R3"
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-draft-shop",
+  "checks": [
+   {
+    "what": "นอกโซน: แผ่นไม่ขึ้น",
+    "pass": true,
+    "ev": {
+     "url": "/crm/tasks",
+     "ส่งสาย": 1,
+     "จอ": "RM ขาย | qc@example.com | ออกจากระบบ |  | งานวันนี้ | วันนี้ | 0 | เลยกำหนด | 0 | เสร็จแล้ว | 0 | เกิดข้อผิดพลาด ลองใหม่อีกครั้ง |  | ดีล |  | งาน |  | เมนู"
+    }
+   },
+   {
+    "what": "สลับร้าน t1 → t2 (switchTenant จริง)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ร้านที่สอง: ร่างไม่โผล่",
+    "pass": true,
+    "ev": {
+     "url": "/crm/n/customers?sys=crm1"
+    }
+   },
+   {
+    "what": "กลับเข้าโซน: ร่างหายแล้ว",
+    "pass": true,
+    "ev": {
+     "แผ่น": false,
+     "อยู่จอลูกค้า": true
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-draft-shop-return-only",
+  "checks": [
+   {
+    "what": "นอกโซน: แผ่นไม่ขึ้น",
+    "pass": true,
+    "ev": {
+     "url": "/crm/tasks",
+     "ส่งสาย": 1,
+     "จอ": "RM ขาย | qc@example.com | ออกจากระบบ |  | งานวันนี้ | วันนี้ | 0 | เลยกำหนด | 0 | เสร็จแล้ว | 0 | เกิดข้อผิดพลาด ลองใหม่อีกครั้ง |  | ดีล |  | งาน |  | เมนู"
+    }
+   },
+   {
+    "what": "สลับร้าน t1 → t2 (switchTenant จริง)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "กลับเข้าโซน: แผ่นเปิดคืนพร้อมโน้ต",
+    "pass": true,
+    "ev": {
+     "โน้ต": "ร่างสายทดสอบ R3"
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-tablet-consent",
+  "checks": [
+   {
+    "what": "แท็บเล็ต: ปุ่มทุกแถวเห็น ไม่ถูกบัง",
+    "pass": true,
+    "ev": {
+     "vh": 768,
+     "scroll": [
+      0,
+      505,
+      505
+     ],
+     "hidden": [],
+     "lastRowBottom": 738
+    }
+   },
+   {
+    "what": "แท็บเล็ต: กำลังบันทึกในแถว · ส่งค่าที่กด",
+    "pass": true,
+    "ev": [
+     {
+      "channel": "SMS",
+      "granted": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-tablet-invite",
+  "checks": [
+   {
+    "what": "เห็นคำชวน",
+    "pass": true,
+    "ev": [
+     "บันทึกสายแล้ว",
+     "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+     "เปลี่ยน",
+     "ไม่ใช่ตอนนี้"
+    ]
+   },
+   {
+    "what": "ชวนแล้วยังไม่เปลี่ยนเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มสองตัวอยู่ในจอ ไม่ถูกบัง",
+    "pass": true,
+    "ev": [
+     [
+      520,
+      58,
+      true,
+      true
+     ],
+     [
+      520,
+      58,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "what": "เปลี่ยน: ส่ง CONTACTED · เซิร์ฟเวอร์เป็นติดต่อแล้ว · แผ่นปิด",
+    "pass": true,
+    "ev": [
+     {
+      "POST /activities/calls": {
+       "contactId": "c2",
+       "direction": "OUT",
+       "outcome": "ติดต่อได้ — คุยแล้ว",
+       "durationSec": 192,
+       "startAt": "2024-12-25T01:56:49.235Z",
+       "body": "โน้ตสายทดสอบ R3"
+      },
+      "key": "j3506c"
+     },
+     {
+      "PUT /contacts/c2/lead-status": {
+       "leadStatus": "CONTACTED"
+      },
+      "key": "5y0aag"
+     }
+    ]
+   },
+   {
+    "what": "จอลูกค้าข้างหลังแสดงสถานะใหม่",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  |  | ลูกค้า |  | จ | คุณเจน | ติดต่อแ"
+   },
+   {
+    "what": "บันทึกสายครั้งเดียว",
+    "pass": true,
+    "ev": 1
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-seq-contact",
+  "checks": [
+   {
+    "what": "ครั้งแรก: คำตอบหาย แต่เซิร์ฟเวอร์เก็บค่าใหม่แล้ว",
+    "pass": true,
+    "ev": {
+     "ก่อน": "(ค่าเริ่ม)",
+     "หลัง": "0899999999"
+    }
+   },
+   {
+    "what": "เปิดใหม่ระหว่างถามค่าจริง: ข้อความ 'ตรวจค่า' ขึ้น · ช่องที่เคยแก้ + ช่องอื่น + ปุ่มบันทึก ล็อกหมด",
+    "pass": true,
+    "ev": {
+     "checking": true,
+     "stale": false,
+     "retry": false,
+     "fieldOff": true,
+     "field2Off": true,
+     "saveOff": true,
+     "val": "0812345678",
+     "txt": "กำลังตรวจค่าล่าสุดจากระบบ…"
+    }
+   },
+   {
+    "what": "ระหว่างล็อก: กดบันทึก/พิมพ์ = ไม่มีคำขอ ไม่มีตัวอักษรเข้า",
+    "pass": true,
+    "ev": {
+     "คำขอใหม่": 0
+    }
+   },
+   {
+    "what": "ค่าจริงมา: ปลดล็อก · ช่องเบอร์แสดงค่าบนเซิร์ฟเวอร์ (ค่าใหม่)",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": false,
+     "retry": false,
+     "fieldOff": false,
+     "field2Off": false,
+     "saveOff": false,
+     "val": "0899999999",
+     "txt": null
+    }
+   },
+   {
+    "what": "แก้ตำแหน่ง/ช่องอื่นอย่างเดียว: body ไม่มีช่องเบอร์",
+    "pass": true,
+    "ev": [
+     {
+      "jobTitle": "แก้ช่องอื่น"
+     }
+    ]
+   },
+   {
+    "what": "เบอร์บนเซิร์ฟเวอร์จำลองยังเป็นค่าใหม่",
+    "pass": true,
+    "ev": {
+     "phone": "0899999999",
+     "jobTitle": "แก้ช่องอื่น"
+    }
+   },
+   {
+    "what": "แผ่นปิดหลังบันทึกสำเร็จ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ถามค่าจริงล้ม: ข้อความ + ปุ่ม 'ลองใหม่' · ยังล็อก",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": true,
+     "retry": true,
+     "fieldOff": true,
+     "field2Off": true,
+     "saveOff": true,
+     "val": "0899999999",
+     "txt": "ตรวจค่าล่าสุดไม่สำเร็จ จึงยังกดไม่ได้"
+    }
+   },
+   {
+    "what": "กด 'ลองใหม่' แล้วค่าจริงมา: ปลดล็อก",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": false,
+     "retry": false,
+     "fieldOff": false,
+     "field2Off": false,
+     "saveOff": false,
+     "val": "0899999999",
+     "txt": null
+    }
+   },
+   {
+    "what": "หลังลองใหม่: ส่งเฉพาะช่องที่พิมพ์ (ช่องรอบสอง f2 ที่ผู้ใช้ไม่ได้พิมพ์ในแผ่นนี้ไม่ถูกส่งซ้ำถ้าค่าบนเซิร์ฟเวอร์ตรง)",
+    "pass": true,
+    "ev": [
+     {
+      "phone": "999"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-seq-company",
+  "checks": [
+   {
+    "what": "ครั้งแรก: คำตอบหาย แต่เซิร์ฟเวอร์เก็บค่าใหม่แล้ว",
+    "pass": true,
+    "ev": {
+     "ก่อน": "(ค่าเริ่ม)",
+     "หลัง": "076 999 999"
+    }
+   },
+   {
+    "what": "เปิดใหม่ระหว่างถามค่าจริง: ข้อความ 'ตรวจค่า' ขึ้น · ช่องที่เคยแก้ + ช่องอื่น + ปุ่มบันทึก ล็อกหมด",
+    "pass": true,
+    "ev": {
+     "checking": true,
+     "stale": false,
+     "retry": false,
+     "fieldOff": true,
+     "field2Off": true,
+     "saveOff": true,
+     "val": "076 123 456",
+     "txt": "กำลังตรวจค่าล่าสุดจากระบบ…"
+    }
+   },
+   {
+    "what": "ระหว่างล็อก: กดบันทึก/พิมพ์ = ไม่มีคำขอ ไม่มีตัวอักษรเข้า",
+    "pass": true,
+    "ev": {
+     "คำขอใหม่": 0
+    }
+   },
+   {
+    "what": "ค่าจริงมา: ปลดล็อก · ช่องเบอร์แสดงค่าบนเซิร์ฟเวอร์ (ค่าใหม่)",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": false,
+     "retry": false,
+     "fieldOff": false,
+     "field2Off": false,
+     "saveOff": false,
+     "val": "076 999 999",
+     "txt": null
+    }
+   },
+   {
+    "what": "แก้ตำแหน่ง/ช่องอื่นอย่างเดียว: body ไม่มีช่องเบอร์",
+    "pass": true,
+    "ev": [
+     {
+      "industry": "แก้ช่องอื่น"
+     }
+    ]
+   },
+   {
+    "what": "เบอร์บนเซิร์ฟเวอร์จำลองยังเป็นค่าใหม่",
+    "pass": true,
+    "ev": {
+     "phone": "076 999 999",
+     "industry": "แก้ช่องอื่น"
+    }
+   },
+   {
+    "what": "แผ่นปิดหลังบันทึกสำเร็จ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ถามค่าจริงล้ม: ข้อความ + ปุ่ม 'ลองใหม่' · ยังล็อก",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": true,
+     "retry": true,
+     "fieldOff": true,
+     "field2Off": true,
+     "saveOff": true,
+     "val": "076 999 999",
+     "txt": "ตรวจค่าล่าสุดไม่สำเร็จ จึงยังกดไม่ได้"
+    }
+   },
+   {
+    "what": "กด 'ลองใหม่' แล้วค่าจริงมา: ปลดล็อก",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": false,
+     "retry": false,
+     "fieldOff": false,
+     "field2Off": false,
+     "saveOff": false,
+     "val": "076 999 999",
+     "txt": null
+    }
+   },
+   {
+    "what": "หลังลองใหม่: ส่งเฉพาะช่องที่พิมพ์ (ช่องรอบสอง f2 ที่ผู้ใช้ไม่ได้พิมพ์ในแผ่นนี้ไม่ถูกส่งซ้ำถ้าค่าบนเซิร์ฟเวอร์ตรง)",
+    "pass": true,
+    "ev": [
+     {
+      "phone": "999"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-seq-contact-dark",
+  "checks": [
+   {
+    "what": "ครั้งแรก: คำตอบหาย แต่เซิร์ฟเวอร์เก็บค่าใหม่แล้ว",
+    "pass": true,
+    "ev": {
+     "ก่อน": "(ค่าเริ่ม)",
+     "หลัง": "0899999999"
+    }
+   },
+   {
+    "what": "เปิดใหม่ระหว่างถามค่าจริง: ข้อความ 'ตรวจค่า' ขึ้น · ช่องที่เคยแก้ + ช่องอื่น + ปุ่มบันทึก ล็อกหมด",
+    "pass": true,
+    "ev": {
+     "checking": true,
+     "stale": false,
+     "retry": false,
+     "fieldOff": true,
+     "field2Off": true,
+     "saveOff": true,
+     "val": "0812345678",
+     "txt": "กำลังตรวจค่าล่าสุดจากระบบ…"
+    }
+   },
+   {
+    "what": "ระหว่างล็อก: กดบันทึก/พิมพ์ = ไม่มีคำขอ ไม่มีตัวอักษรเข้า",
+    "pass": true,
+    "ev": {
+     "คำขอใหม่": 0
+    }
+   },
+   {
+    "what": "ค่าจริงมา: ปลดล็อก · ช่องเบอร์แสดงค่าบนเซิร์ฟเวอร์ (ค่าใหม่)",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": false,
+     "retry": false,
+     "fieldOff": false,
+     "field2Off": false,
+     "saveOff": false,
+     "val": "0899999999",
+     "txt": null
+    }
+   },
+   {
+    "what": "แก้ตำแหน่ง/ช่องอื่นอย่างเดียว: body ไม่มีช่องเบอร์",
+    "pass": true,
+    "ev": [
+     {
+      "jobTitle": "แก้ช่องอื่น"
+     }
+    ]
+   },
+   {
+    "what": "เบอร์บนเซิร์ฟเวอร์จำลองยังเป็นค่าใหม่",
+    "pass": true,
+    "ev": {
+     "phone": "0899999999",
+     "jobTitle": "แก้ช่องอื่น"
+    }
+   },
+   {
+    "what": "แผ่นปิดหลังบันทึกสำเร็จ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ถามค่าจริงล้ม: ข้อความ + ปุ่ม 'ลองใหม่' · ยังล็อก",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": true,
+     "retry": true,
+     "fieldOff": true,
+     "field2Off": true,
+     "saveOff": true,
+     "val": "0899999999",
+     "txt": "ตรวจค่าล่าสุดไม่สำเร็จ จึงยังกดไม่ได้"
+    }
+   },
+   {
+    "what": "กด 'ลองใหม่' แล้วค่าจริงมา: ปลดล็อก",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": false,
+     "retry": false,
+     "fieldOff": false,
+     "field2Off": false,
+     "saveOff": false,
+     "val": "0899999999",
+     "txt": null
+    }
+   },
+   {
+    "what": "หลังลองใหม่: ส่งเฉพาะช่องที่พิมพ์ (ช่องรอบสอง f2 ที่ผู้ใช้ไม่ได้พิมพ์ในแผ่นนี้ไม่ถูกส่งซ้ำถ้าค่าบนเซิร์ฟเวอร์ตรง)",
+    "pass": true,
+    "ev": [
+     {
+      "phone": "999"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-normal-contact",
+  "checks": [
+   {
+    "what": "ไม่มีอะไรค้าง: เปิดแล้วไม่ล็อก ไม่มีข้อความตรวจค่า",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": false,
+     "off": false
+    }
+   },
+   {
+    "what": "ไม่มีคำขอโหลดเพิ่มตอนเปิดแผ่น",
+    "pass": true,
+    "ev": {
+     "getsAdded": 0
+    }
+   },
+   {
+    "what": "แก้แล้วบันทึกได้ทันที ส่งช่องเดียว",
+    "pass": true,
+    "ev": [
+     {
+      "phone": "0899999999"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-edit-normal-company",
+  "checks": [
+   {
+    "what": "ไม่มีอะไรค้าง: เปิดแล้วไม่ล็อก ไม่มีข้อความตรวจค่า",
+    "pass": true,
+    "ev": {
+     "checking": false,
+     "stale": false,
+     "off": false
+    }
+   },
+   {
+    "what": "ไม่มีคำขอโหลดเพิ่มตอนเปิดแผ่น",
+    "pass": true,
+    "ev": {
+     "getsAdded": 0
+    }
+   },
+   {
+    "what": "แก้แล้วบันทึกได้ทันที ส่งช่องเดียว",
+    "pass": true,
+    "ev": [
+     {
+      "phone": "076 999 999"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-fade-6ch-th",
+  "checks": [
+   {
+    "what": "ยังมีต่อ: ส่วนจาง (list.more) ขึ้นที่ขอบล่างของรายการ",
+    "pass": true,
+    "ev": {
+     "list": [
+      20,
+      204,
+      340,
+      740
+     ],
+     "scroll": [
+      0,
+      536,
+      691
+     ],
+     "more": [
+      20,
+      670,
+      340,
+      740
+     ],
+     "vh": 740,
+     "rows": {
+      "EMAIL": [
+       20,
+       493,
+       340,
+       555
+      ],
+      "LINE": [
+       20,
+       555,
+       340,
+       617
+      ],
+      "SMS": [
+       20,
+       617,
+       340,
+       679
+      ],
+      "PUSH": [
+       20,
+       679,
+       340,
+       741
+      ],
+      "PHONE": [
+       20,
+       741,
+       340,
+       803
+      ],
+      "WHATSAPP": [
+       20,
+       803,
+       340,
+       865
+      ]
+     }
+    }
+   },
+   {
+    "what": "มีปุ่มที่จุดกลางอยู่ใต้ส่วนจาง และจุดนั้นกดถึงปุ่ม (ส่วนจางไม่บัง)",
+    "pass": true,
+    "ev": {
+     "fade": [
+      670,
+      740
+     ],
+     "out": [
+      {
+       "id": "crm.contact.consent.PUSH.yes",
+       "x": 204.7421875,
+       "y": 710.3125,
+       "reach": true
+      },
+      {
+       "id": "crm.contact.consent.PUSH.no",
+       "x": 295.234375,
+       "y": 710.3125,
+       "reach": true
+      }
+     ]
+    }
+   },
+   {
+    "what": "กดปุ่มใต้ส่วนจาง (crm.contact.consent.PUSH.yes): ส่งค่าถูก",
+    "pass": true,
+    "ev": [
+     {
+      "channel": "PUSH",
+      "granted": true
+     }
+    ]
+   },
+   {
+    "what": "เลื่อนถึงสุด: ส่วนจางหาย · แถวสุดท้ายพ้นขอบล่าง",
+    "pass": true,
+    "ev": {
+     "list": [
+      20,
+      204,
+      340,
+      740
+     ],
+     "scroll": [
+      155,
+      536,
+      691
+     ],
+     "more": null,
+     "vh": 740,
+     "rows": {
+      "EMAIL": [
+       20,
+       338,
+       340,
+       400
+      ],
+      "LINE": [
+       20,
+       400,
+       340,
+       462
+      ],
+      "SMS": [
+       20,
+       462,
+       340,
+       524
+      ],
+      "PUSH": [
+       20,
+       524,
+       340,
+       586
+      ],
+      "PHONE": [
+       20,
+       586,
+       340,
+       648
+      ],
+      "WHATSAPP": [
+       20,
+       648,
+       340,
+       710
+      ]
+     }
+    }
+   },
+   {
+    "what": "เลื่อนกลับบนสุด: ส่วนจางกลับมา",
+    "pass": true,
+    "ev": [
+     20,
+     670,
+     340,
+     740
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-fade-6ch-dark",
+  "checks": [
+   {
+    "what": "ยังมีต่อ: ส่วนจาง (list.more) ขึ้นที่ขอบล่างของรายการ",
+    "pass": true,
+    "ev": {
+     "list": [
+      20,
+      204,
+      340,
+      740
+     ],
+     "scroll": [
+      0,
+      536,
+      691
+     ],
+     "more": [
+      20,
+      670,
+      340,
+      740
+     ],
+     "vh": 740,
+     "rows": {
+      "EMAIL": [
+       20,
+       493,
+       340,
+       555
+      ],
+      "LINE": [
+       20,
+       555,
+       340,
+       617
+      ],
+      "SMS": [
+       20,
+       617,
+       340,
+       679
+      ],
+      "PUSH": [
+       20,
+       679,
+       340,
+       741
+      ],
+      "PHONE": [
+       20,
+       741,
+       340,
+       803
+      ],
+      "WHATSAPP": [
+       20,
+       803,
+       340,
+       865
+      ]
+     }
+    }
+   },
+   {
+    "what": "มีปุ่มที่จุดกลางอยู่ใต้ส่วนจาง และจุดนั้นกดถึงปุ่ม (ส่วนจางไม่บัง)",
+    "pass": true,
+    "ev": {
+     "fade": [
+      670,
+      740
+     ],
+     "out": [
+      {
+       "id": "crm.contact.consent.PUSH.yes",
+       "x": 204.7421875,
+       "y": 710.3125,
+       "reach": true
+      },
+      {
+       "id": "crm.contact.consent.PUSH.no",
+       "x": 295.234375,
+       "y": 710.3125,
+       "reach": true
+      }
+     ]
+    }
+   },
+   {
+    "what": "กดปุ่มใต้ส่วนจาง (crm.contact.consent.PUSH.yes): ส่งค่าถูก",
+    "pass": true,
+    "ev": [
+     {
+      "channel": "PUSH",
+      "granted": true
+     }
+    ]
+   },
+   {
+    "what": "เลื่อนถึงสุด: ส่วนจางหาย · แถวสุดท้ายพ้นขอบล่าง",
+    "pass": true,
+    "ev": {
+     "list": [
+      20,
+      204,
+      340,
+      740
+     ],
+     "scroll": [
+      155,
+      536,
+      691
+     ],
+     "more": null,
+     "vh": 740,
+     "rows": {
+      "EMAIL": [
+       20,
+       338,
+       340,
+       400
+      ],
+      "LINE": [
+       20,
+       400,
+       340,
+       462
+      ],
+      "SMS": [
+       20,
+       462,
+       340,
+       524
+      ],
+      "PUSH": [
+       20,
+       524,
+       340,
+       586
+      ],
+      "PHONE": [
+       20,
+       586,
+       340,
+       648
+      ],
+      "WHATSAPP": [
+       20,
+       648,
+       340,
+       710
+      ]
+     }
+    }
+   },
+   {
+    "what": "เลื่อนกลับบนสุด: ส่วนจางกลับมา",
+    "pass": true,
+    "ev": [
+     20,
+     670,
+     340,
+     740
+    ]
+   }
+  ]
+ },
+ {
+  "shot": "r4-invite-lost-badge",
+  "checks": [
+   {
+    "what": "ข้อความคำชวนมีวรรครอบชื่อ",
+    "pass": true,
+    "ev": [
+     "บันทึกสายแล้ว",
+     "เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม",
+     "เปลี่ยน",
+     "ไม่ใช่ตอนนี้"
+    ]
+   },
+   {
+    "what": "ก่อนเปลี่ยน ป้ายหลังจอ = ใหม่",
+    "pass": true,
+    "ev": [
+     "ใหม่"
+    ]
+   },
+   {
+    "what": "เปลี่ยนครั้งแรก: เซิร์ฟเวอร์เก็บแล้ว แต่คำตอบหาย ข้อความแจ้งในแผ่น",
+    "pass": true,
+    "ev": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+   },
+   {
+    "what": "กดอีกครั้ง: แผ่นปิด ป้ายหลังจอ = ติดต่อแล้ว (ไม่ใช่ใหม่)",
+    "pass": true,
+    "ev": {
+     "ป้าย": [
+      "ติดต่อแล้ว"
+     ],
+     "คำขอ": [
+      "{\"contactId\":\"c2\",\"direction\":\"OUT\",\"outcome\":\"ติดต่อได้ — คุยแล้ว\",\"durationSec\":192,\"startAt\":\"2024-12-25T01:56:48.934Z\",\"body\":\"โน้ตสายทดสอบ R4\"}",
+      "{\"leadStatus\":\"CONTACTED\"}",
+      "{\"leadStatus\":\"CONTACTED\"}"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-draft-reload",
+  "checks": [
+   {
+    "what": "นอกโซน: แผ่นไม่ขึ้น",
+    "pass": true,
+    "ev": {
+     "url": "/crm/tasks",
+     "ส่งสาย": 1,
+     "จอ": "RM ขาย | qc@example.com | ออกจากระบบ |  | งานวันนี้ | วันนี้ | 0 | เลยกำหนด | 0 | เสร็จแล้ว | 0 | เกิดข้อผิดพลาด ลองใหม่อีกครั้ง |  | ดีล |  | งาน |  | เมนู"
+    }
+   },
+   {
+    "what": "กลับเข้าโซน: แผ่นเปิดคืนพร้อมโน้ต",
+    "pass": false,
+    "ev": {
+     "แผ่น": false,
+     "อยู่จอลูกค้า": true
+    }
+   }
+  ]
+ },
+ {
+  "shot": "r4-draft-reload-3h01",
+  "checks": [
+   {
+    "what": "นอกโซน: แผ่นไม่ขึ้น",
+    "pass": true,
+    "ev": {
+     "url": "/crm/tasks",
+     "ส่งสาย": 1,
+     "จอ": "RM ขาย | qc@example.com | ออกจากระบบ |  | งานวันนี้ | วันนี้ | 0 | เลยกำหนด | 0 | เสร็จแล้ว | 0 | เกิดข้อผิดพลาด ลองใหม่อีกครั้ง |  | ดีล |  | งาน |  | เมนู"
+    }
+   },
+   {
+    "what": "กลับเข้าโซน: ร่างหายแล้ว",
+    "pass": true,
+    "ev": {
+     "แผ่น": false,
+     "อยู่จอลูกค้า": true
+    }
+   }
+  ]
+ }
+]

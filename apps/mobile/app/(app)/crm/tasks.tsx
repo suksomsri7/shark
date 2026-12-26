@@ -151,15 +151,6 @@ export default function CrmTasksScreen() {
           ) : null}
           <CrmNotice text={rowError} tone="error" />
 
-          <View style={styles.scanHead}>
-            <Feather name="camera" size={14} color={C.text} />
-            <Text style={crmStyles.sectionTitle}>สแกนนามบัตร</Text>
-          </View>
-          <Pressable testID="crm-scan-card-open" onPress={() => router.push(crmApiPath("/crm/scan-card", systemId))} style={({ pressed }) => [styles.scanBox, pressed && { backgroundColor: C.surface }]}>
-            <Feather name="camera" size={22} color={C.textDim} />
-            <Text style={styles.scanTitle}>สแกนนามบัตรลูกค้าใหม่</Text>
-            <Text style={crmStyles.faint}>ถ่ายรูป → AI อ่านและสร้าง lead ให้ทันที</Text>
-          </Pressable>
         </ScrollView>
         <CrmTabBar active="tasks" bottom={insets.bottom} onDeals={() => router.push(crmApiPath("/crm", systemId))} onTasks={() => undefined} onMenu={() => openDrawerFrom(navigation)} />
       </PageColumn>

@@ -1,7 +1,7 @@
 // ดีลรายตัว (แบบ Deal.png · DealMoved.png · แผงของ TabDealOpen.png) — เนื้อจออย่างเดียว · แผ่นย้ายขั้นอยู่ใน MoveSheets.tsx (ต้องวางนอก AiryScreen)
 //   C3: สิ่งที่ต้องทำต่อ/คาดว่าปิดได้/ผู้ดูแล = อ่านอย่างเดียว ไม่มีลูกศร · รายการสินค้า/ความเคลื่อนไหว/เมนู ⋯ = เห็นแต่ยังไม่เปิดใช้ (C4)
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BackHandler, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { BackHandler, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Loading } from "@/src/components/airy";
@@ -17,6 +17,7 @@ import { useCrmT } from "./strings";
 import { CrmTopBar } from "./TopBar";
 import { LoadErrorView, PlainIconBtn } from "./ui";
 import type { DealCtl } from "./useDeal";
+import { useCall } from "./useNav";
 
 function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
@@ -122,7 +123,7 @@ function TaskRow({ task, done, first, now, canTick, onTick }: { task: Task; done
   );
 }
 
-export function DealBody({ ctl, wide, onClose }: { ctl: DealCtl; wide: boolean; onClose: () => void }) {
+export function DealBody({ ctl, wide, onClose, onOpenContact }: { ctl: DealCtl; wide: boolean; onClose: () => void; /** แตะแถวผู้ติดต่อ = เปิดลูกค้ารายคน */ onOpenContact?: (contactId: string) => void }) {
   const t = useCrmT();
   const insets = useSafeAreaInsets();
   const { data } = ctl;
@@ -143,29 +144,28 @@ export function DealBody({ ctl, wide, onClose }: { ctl: DealCtl; wide: boolean; 
       <CrmTopBar quiet screen="deal" title={t("deal")} wide={wide} onBack={onClose} right={<PlainIconBtn testID="crm.deal.menu" icon="more-horizontal" label={t("dealMenu")} />} />
       {data ? (
         <>
-          <Main ctl={ctl} data={data} />
+          <Main ctl={ctl} data={data} onOpenContact={onOpenContact} />
           <Foot ctl={ctl} data={data} wide={wide} />
         </>
       ) : (
-        <View style={styles.state}>{ctl.error ? <LoadErrorView testID="crm.deal.load-error" fail={ctl.error} onRetry={ctl.retry} /> : <Loading testID="crm.deal.loading" />}</View>
+        <View style={styles.state}>{ctl.error ? <LoadErrorView testID="crm.deal.load-error" fail={ctl.error} onRetry={ctl.retry} onBack={onClose} /> : <Loading testID="crm.deal.loading" />}</View>
       )}
+      {/* ข้อความจากจอ/แผ่นก่อนหน้าต้องเห็นแม้ดีลยังโหลดอยู่ (มีข้อมูลแล้ว = แถบใน Foot) */}
+      {data ? null : <UndoBar screen="deal" bar={ctl.bar} onUndo={ctl.undo} onClose={ctl.closeBar} wide={false} bottom={26} />}
     </KeyboardFrame>
   );
 }
 
-function Main({ ctl, data }: { ctl: DealCtl; data: DealData }) {
+function Main({ ctl, data, onOpenContact }: { ctl: DealCtl; data: DealData; onOpenContact?: (contactId: string) => void }) {
   const { c } = useTheme();
   const t = useCrmT();
   const lang = useLang();
   const { deal, tasks, now } = data;
   const [refreshing, setRefreshing] = useState(false);
   const closed = deal.stages.find((x) => x.id === deal.stageId)?.kind !== "OPEN";
-  const { phone } = ctl;
   const left = tasks?.filter((x) => !data.done.has(x.id)).length ?? 0;
-  // ไม่จำสายไว้เปิดแผ่นบันทึก (แผ่นเดิมใช้เส้นเขียนมือ) — แผ่นบันทึกสายใหม่ = C4
-  const call = () => {
-    Linking.openURL(`tel:${phone}`).catch(() => ctl.warn(t("cannotCall")));
-  };
+  // ขอเบอร์ตอนกด (op contacts.get) แล้วจำสายไว้ที่ callStore ของ CRM ใหม่ ⇒ กลับเข้าแอปแล้วแผ่นบันทึกสายใหม่เด้งเอง · แผ่นของจอเดิมไม่เด้งซ้อน
+  const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true));
   return (
     <ScrollView
       testID="crm.deal.scroll"
@@ -195,17 +195,17 @@ function Main({ ctl, data }: { ctl: DealCtl; data: DealData }) {
 
       <List style={styles.gap14}>
         <View style={[styles.row, styles.person]}>
-          <Avatar name={deal.contact.name} />
-          <View style={styles.mid}>
-            <Text style={[styles.t, { color: c.text }]}>{deal.contact.name}</Text>
-            <Text style={[styles.s, { color: c.textDim }]}>{[deal.company, t("primaryContact")].filter(Boolean).join(" · ")}</Text>
-          </View>
-          {phone ? (
-            // เบอร์จาก op contacts.get · เปิดหน้าโทรของเครื่อง
-            <Pressable testID="crm.deal.call" onPress={call} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} style={[styles.call, { backgroundColor: c.chip.bg }]}>
-              <Icon name="phone" size={20} />
-            </Pressable>
-          ) : null}
+          {/* แตะแถว = เปิดลูกค้ารายคน (op contacts.get) */}
+          <Pressable testID="crm.deal.contact" disabled={!onOpenContact} onPress={() => onOpenContact?.(deal.contact.id)} accessibilityRole="button" accessibilityLabel={deal.contact.name} style={styles.personHit}>
+            <Avatar name={deal.contact.name} />
+            <View style={styles.mid}>
+              <Text style={[styles.t, { color: c.text }]}>{deal.contact.name}</Text>
+              <Text style={[styles.s, { color: c.textDim }]}>{[deal.company, t("primaryContact")].filter(Boolean).join(" · ")}</Text>
+            </View>
+          </Pressable>
+          <Pressable testID="crm.deal.call" onPress={() => call(deal.contact.id, deal.id)} disabled={calling !== null} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} accessibilityState={{ disabled: calling !== null }} style={[styles.call, { backgroundColor: c.chip.bg }]}>
+            <Icon name="phone" size={20} color={calling !== null ? c.btnOff.fg : undefined} />
+          </Pressable>
         </View>
       </List>
 
@@ -305,6 +305,7 @@ const styles = StyleSheet.create({
   list: { borderRadius: 20 },
   row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52, paddingVertical: 6, paddingLeft: 16, paddingRight: 14 },
   person: { minHeight: 62, paddingVertical: 9 },
+  personHit: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   task: { paddingLeft: 8 },
   lbl: { width: 108, fontSize: 15, lineHeight: 21 },
   mid: { flex: 1, minWidth: 0 },

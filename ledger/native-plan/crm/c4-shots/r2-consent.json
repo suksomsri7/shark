@@ -1,0 +1,3166 @@
+{
+ "layout": [
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ",
+    "marketing-state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 565,
+      "w": 75,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 565,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 628,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 628,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 690,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 690,
+      "w": 90,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-on-th"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / Agreed / Agreed / Declined",
+    "LINE": "LINE / Never asked / Agreed / Declined",
+    "SMS": "SMS / Declined / Agreed / Declined",
+    "marketing": "Receives marketing messages / Can be sent · Only on the channels they agreed to below / Receive / Do not receive",
+    "marketing-state": "Can be sent · Only on the channels they agreed to below",
+    "tracking": "Allows tracking of opens and clicks / Can be tracked · The customer has not opted out / Allow / Do not allow",
+    "tracking-state": "Can be tracked · The customer has not opted out"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "Receive",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "Do not receive",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "Allow",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "Do not allow",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 565,
+      "w": 80,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 565,
+      "w": 91,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "LINE": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 628,
+      "w": 80,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 628,
+      "w": 91,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 690,
+      "w": 80,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 690,
+      "w": 91,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "Messages and consent / Receives marketing messages / Can be sent · Only on the channels they agreed to below / Receive / Do not receive / Allows tracking of opens and clicks / Can be tracked · The customer has not opted out / Allow / Do not allow / Consent for each channel / อีเมล / Agreed / Agreed / Declined / LINE / Never asked / Agreed / Declined / SMS / Declined / Agreed / Declined",
+   "shot": "r2-consent-on-en"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ",
+    "marketing-state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 565,
+      "w": 75,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 565,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 628,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 628,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 690,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 690,
+      "w": 90,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-on-dark"
+  },
+  {
+   "vw": 360,
+   "rows": {
+    "EMAIL": "อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ",
+    "marketing-state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 244,
+      "w": 156,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 184,
+      "y": 244,
+      "w": 156,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 360,
+      "w": 156,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 184,
+      "y": 360,
+      "w": 156,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 461,
+      "w": 75,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 461,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 524,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 524,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 586,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 586,
+      "w": 90,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 360,
+    "h": 740
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-on-narrow"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ยินยอม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ",
+    "marketing-state": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ลูกค้าขอไม่ให้ติดตาม / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ลูกค้าขอไม่ให้ติดตาม"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 565,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 565,
+      "w": 90,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 628,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 628,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 690,
+      "w": 75,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 690,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ลูกค้าขอไม่ให้ติดตาม / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ยินยอม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-off-th"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / Declined / Agreed / Declined",
+    "LINE": "LINE / Never asked / Agreed / Declined",
+    "SMS": "SMS / Agreed / Agreed / Declined",
+    "marketing": "Receives marketing messages / The customer asked not to receive them · No marketing on any channel, sales documents can still be sent / Receive / Do not receive",
+    "marketing-state": "The customer asked not to receive them · No marketing on any channel, sales documents can still be sent",
+    "tracking": "Allows tracking of opens and clicks / The customer asked not to be tracked / Allow / Do not allow",
+    "tracking-state": "The customer asked not to be tracked"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "Receive",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Do not receive",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "tracking": {
+     "yes": {
+      "t": "Allow",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Do not allow",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 565,
+      "w": 80,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 565,
+      "w": 91,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "LINE": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 628,
+      "w": 80,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 628,
+      "w": 91,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 690,
+      "w": 80,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 690,
+      "w": 91,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "Messages and consent / Receives marketing messages / The customer asked not to receive them · No marketing on any channel, sales documents can still be sent / Receive / Do not receive / Allows tracking of opens and clicks / The customer asked not to be tracked / Allow / Do not allow / Consent for each channel / อีเมล / Declined / Agreed / Declined / LINE / Never asked / Agreed / Declined / SMS / Agreed / Agreed / Declined",
+   "shot": "r2-consent-off-en"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ยินยอม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ",
+    "marketing-state": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ลูกค้าขอไม่ให้ติดตาม / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ลูกค้าขอไม่ให้ติดตาม"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 565,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 565,
+      "w": 90,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 628,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 628,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 690,
+      "w": 75,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 690,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ลูกค้าขอไม่ให้ติดตาม / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ยินยอม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-off-dark"
+  },
+  {
+   "vw": 360,
+   "rows": {
+    "EMAIL": "อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ยินยอม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ",
+    "marketing-state": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ลูกค้าขอไม่ให้ติดตาม / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ลูกค้าขอไม่ให้ติดตาม"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 244,
+      "w": 156,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 184,
+      "y": 244,
+      "w": 156,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 360,
+      "w": 156,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 184,
+      "y": 360,
+      "w": 156,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 461,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 461,
+      "w": 90,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 524,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 524,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 586,
+      "w": 75,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 586,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 360,
+    "h": 740
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ลูกค้าขอไม่ให้ติดตาม / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ยินยอม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-off-narrow"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ลูกค้าไม่ได้ขอปิดรับ · ยังไม่มีช่องทางที่ยินยอม จึงยังส่งไม่ได้ / รับ / ไม่รับ",
+    "marketing-state": "ลูกค้าไม่ได้ขอปิดรับ · ยังไม่มีช่องทางที่ยินยอม จึงยังส่งไม่ได้",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 565,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 565,
+      "w": 90,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 628,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 628,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 690,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 690,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / รับข่าวสารการตลาด / ลูกค้าไม่ได้ขอปิดรับ · ยังไม่มีช่องทางที่ยินยอม จึงยังส่งไม่ได้ / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-nochan-th"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / Declined / Agreed / Declined",
+    "LINE": "LINE / Never asked / Agreed / Declined",
+    "SMS": "SMS / Never asked / Agreed / Declined",
+    "marketing": "Receives marketing messages / The customer has not opted out · No channel is agreed to yet, so nothing can be sent / Receive / Do not receive",
+    "marketing-state": "The customer has not opted out · No channel is agreed to yet, so nothing can be sent",
+    "tracking": "Allows tracking of opens and clicks / Can be tracked · The customer has not opted out / Allow / Do not allow",
+    "tracking-state": "Can be tracked · The customer has not opted out"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "Receive",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "Do not receive",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "Allow",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "Do not allow",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 565,
+      "w": 80,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 565,
+      "w": 91,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "LINE": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 628,
+      "w": 80,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 628,
+      "w": 91,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 690,
+      "w": 80,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 690,
+      "w": 91,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "Messages and consent / Receives marketing messages / The customer has not opted out · No channel is agreed to yet, so nothing can be sent / Receive / Do not receive / Allows tracking of opens and clicks / Can be tracked · The customer has not opted out / Allow / Do not allow / Consent for each channel / อีเมล / Declined / Agreed / Declined / LINE / Never asked / Agreed / Declined / SMS / Never asked / Agreed / Declined",
+   "shot": "r2-consent-nochan-en"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ลูกค้าไม่ได้ขอปิดรับ · ยังไม่มีช่องทางที่ยินยอม จึงยังส่งไม่ได้ / รับ / ไม่รับ",
+    "marketing-state": "ลูกค้าไม่ได้ขอปิดรับ · ยังไม่มีช่องทางที่ยินยอม จึงยังส่งไม่ได้",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 565,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 565,
+      "w": 90,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 628,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 628,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 690,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 690,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / รับข่าวสารการตลาด / ลูกค้าไม่ได้ขอปิดรับ · ยังไม่มีช่องทางที่ยินยอม จึงยังส่งไม่ได้ / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-nochan-dark"
+  },
+  {
+   "vw": 360,
+   "rows": {
+    "EMAIL": "อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ลูกค้าไม่ได้ขอปิดรับ · ยังไม่มีช่องทางที่ยินยอม จึงยังส่งไม่ได้ / รับ / ไม่รับ",
+    "marketing-state": "ลูกค้าไม่ได้ขอปิดรับ · ยังไม่มีช่องทางที่ยินยอม จึงยังส่งไม่ได้",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 244,
+      "w": 156,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 184,
+      "y": 244,
+      "w": 156,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 360,
+      "w": 156,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 184,
+      "y": 360,
+      "w": 156,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 461,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 461,
+      "w": 90,
+      "h": 44,
+      "on": true
+     },
+     "picked": "no"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 524,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 524,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 586,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 586,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 360,
+    "h": 740
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / รับข่าวสารการตลาด / ลูกค้าไม่ได้ขอปิดรับ · ยังไม่มีช่องทางที่ยินยอม จึงยังส่งไม่ได้ / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ไม่ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-nochan-narrow"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ",
+    "marketing-state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 565,
+      "w": 75,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 565,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 628,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 628,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 690,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 690,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / ลูกค้าคนนี้เป็นสมาชิก การเปลี่ยนความยินยอมต้องมีสิทธิ์แก้ข้อมูลสมาชิก · ปิดรับข่าวสารจะถอนความยินยอมทุกช่องทาง และเปิดกลับภายหลังไม่คืนให้ ต้องขอลูกค้าใหม่ / รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-member-th"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / Agreed / Agreed / Declined",
+    "LINE": "LINE / Never asked / Agreed / Declined",
+    "SMS": "SMS / Never asked / Agreed / Declined",
+    "marketing": "Receives marketing messages / Can be sent · Only on the channels they agreed to below / Receive / Do not receive",
+    "marketing-state": "Can be sent · Only on the channels they agreed to below",
+    "tracking": "Allows tracking of opens and clicks / Can be tracked · The customer has not opted out / Allow / Do not allow",
+    "tracking-state": "Can be tracked · The customer has not opted out"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "Receive",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "Do not receive",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "Allow",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "Do not allow",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 565,
+      "w": 80,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 565,
+      "w": 91,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "LINE": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 628,
+      "w": 80,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 628,
+      "w": 91,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "Agreed",
+      "x": 191,
+      "y": 690,
+      "w": 80,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "Declined",
+      "x": 279,
+      "y": 690,
+      "w": 91,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "Messages and consent / This customer is a member. Changing consent needs permission to edit members. Turning messages off withdraws consent on every channel, and turning them back on does not restore it. / Receives marketing messages / Can be sent · Only on the channels they agreed to below / Receive / Do not receive / Allows tracking of opens and clicks / Can be tracked · The customer has not opted out / Allow / Do not allow / Consent for each channel / อีเมล / Agreed / Agreed / Declined / LINE / Never asked / Agreed / Declined / SMS / Never asked / Agreed / Declined",
+   "shot": "r2-consent-member-en"
+  },
+  {
+   "vw": 390,
+   "rows": {
+    "EMAIL": "อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ",
+    "marketing-state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 199,
+      "y": 348,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 199,
+      "y": 464,
+      "w": 171,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 565,
+      "w": 75,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 565,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 628,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 628,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 197,
+      "y": 690,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 280,
+      "y": 690,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / ลูกค้าคนนี้เป็นสมาชิก การเปลี่ยนความยินยอมต้องมีสิทธิ์แก้ข้อมูลสมาชิก · ปิดรับข่าวสารจะถอนความยินยอมทุกช่องทาง และเปิดกลับภายหลังไม่คืนให้ ต้องขอลูกค้าใหม่ / รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-member-dark"
+  },
+  {
+   "vw": 360,
+   "rows": {
+    "EMAIL": "อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม",
+    "LINE": "LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "SMS": "SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+    "marketing": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ",
+    "marketing-state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "tracking": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "tracking-state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด"
+   },
+   "buttons": {
+    "marketing": {
+     "yes": {
+      "t": "รับ",
+      "x": 20,
+      "y": 327,
+      "w": 156,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่รับ",
+      "x": 184,
+      "y": 327,
+      "w": 156,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "tracking": {
+     "yes": {
+      "t": "ให้ติดตาม",
+      "x": 20,
+      "y": 443,
+      "w": 156,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ให้ติดตาม",
+      "x": 184,
+      "y": 443,
+      "w": 156,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "EMAIL": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 544,
+      "w": 75,
+      "h": 44,
+      "on": true
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 544,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "yes"
+    },
+    "LINE": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 606,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 606,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    },
+    "SMS": {
+     "yes": {
+      "t": "ยินยอม",
+      "x": 167,
+      "y": 668,
+      "w": 75,
+      "h": 44,
+      "on": false
+     },
+     "no": {
+      "t": "ไม่ยินยอม",
+      "x": 250,
+      "y": 668,
+      "w": 90,
+      "h": 44,
+      "on": false
+     },
+     "picked": "none"
+    }
+   },
+   "small": [],
+   "clipped": [],
+   "err": null,
+   "busy": false,
+   "bounced": null,
+   "sheet": {
+    "x": 0,
+    "y": 0,
+    "w": 360,
+    "h": 740
+   },
+   "sheetText": "การรับข่าวสารและความยินยอม / ลูกค้าคนนี้เป็นสมาชิก การเปลี่ยนความยินยอมต้องมีสิทธิ์แก้ข้อมูลสมาชิก · ปิดรับข่าวสารจะถอนความยินยอมทุกช่องทาง และเปิดกลับภายหลังไม่คืนให้ ต้องขอลูกค้าใหม่ / รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ / ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม / ความยินยอมรายช่องทาง / อีเมล / ยินยอม / ยินยอม / ไม่ยินยอม / LINE / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม / SMS / ยังไม่เคยถาม / ยินยอม / ไม่ยินยอม",
+   "shot": "r2-consent-member-narrow"
+  }
+ ],
+ "lost": [
+  {
+   "key": "mk-no",
+   "before": {
+    "picked": "yes",
+    "label": "รับ|ไม่รับ",
+    "state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "rowText": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ",
+    "err": null,
+    "busy": false
+   },
+   "steps": [],
+   "afterTap": {
+    "picked": "yes",
+    "label": "รับ|ไม่รับ",
+    "state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "rowText": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ",
+    "err": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ",
+    "busy": false
+   },
+   "shiftUnsure": 0,
+   "heldGets": 2,
+   "server1": {
+    "optOut": true,
+    "trackingOptOut": false,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": true
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": false
+     }
+    ]
+   },
+   "requestsDuringUnsure": [
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538ze7f-yc0h6jiiyj5cjefdmrxi"
+    },
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538ze7f-yc0h6jiiyj5cjefdmrxi"
+    }
+   ],
+   "afterReload": {
+    "picked": "no",
+    "label": "รับ|ไม่รับ",
+    "state": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้",
+    "rowText": "รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ",
+    "err": null,
+    "busy": false
+   },
+   "shiftReloaded": 0,
+   "server2": {
+    "optOut": true,
+    "trackingOptOut": false,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": true
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": false
+     }
+    ]
+   },
+   "tapAgainDisabledAttr": "true",
+   "afterTapAgain": {
+    "picked": "no",
+    "label": "รับ|ไม่รับ",
+    "state": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้",
+    "rowText": "รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ",
+    "err": null,
+    "busy": false
+   },
+   "sentFirst": [
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538ze7f-yc0h6jiiyj5cjefdmrxi"
+    },
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538ze7f-yc0h6jiiyj5cjefdmrxi"
+    }
+   ],
+   "sentAgain": []
+  },
+  {
+   "key": "mk-yes",
+   "before": {
+    "picked": "no",
+    "label": "รับ|ไม่รับ",
+    "state": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้",
+    "rowText": "รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ",
+    "err": null,
+    "busy": false
+   },
+   "steps": [],
+   "afterTap": {
+    "picked": "no",
+    "label": "รับ|ไม่รับ",
+    "state": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้",
+    "rowText": "รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ",
+    "err": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ",
+    "busy": false
+   },
+   "shiftUnsure": 0,
+   "heldGets": 2,
+   "server1": {
+    "optOut": false,
+    "trackingOptOut": true,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": false
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": true
+     }
+    ]
+   },
+   "requestsDuringUnsure": [
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zega-up521ap38yr3jeheo88"
+    },
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zega-up521ap38yr3jeheo88"
+    }
+   ],
+   "afterReload": {
+    "picked": "yes",
+    "label": "รับ|ไม่รับ",
+    "state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "rowText": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ",
+    "err": null,
+    "busy": false
+   },
+   "shiftReloaded": 0,
+   "server2": {
+    "optOut": false,
+    "trackingOptOut": true,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": false
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": true
+     }
+    ]
+   },
+   "tapAgainDisabledAttr": "true",
+   "afterTapAgain": {
+    "picked": "yes",
+    "label": "รับ|ไม่รับ",
+    "state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "rowText": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ",
+    "err": null,
+    "busy": false
+   },
+   "sentFirst": [
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zega-up521ap38yr3jeheo88"
+    },
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zega-up521ap38yr3jeheo88"
+    }
+   ],
+   "sentAgain": []
+  },
+  {
+   "key": "tr-no",
+   "before": {
+    "picked": "yes",
+    "label": "ให้ติดตาม|ไม่ให้ติดตาม",
+    "state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด",
+    "rowText": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "err": null,
+    "busy": false
+   },
+   "steps": [],
+   "afterTap": {
+    "picked": "yes",
+    "label": "ให้ติดตาม|ไม่ให้ติดตาม",
+    "state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด",
+    "rowText": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "err": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ",
+    "busy": false
+   },
+   "shiftUnsure": 0,
+   "heldGets": 2,
+   "server1": {
+    "optOut": false,
+    "trackingOptOut": true,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": true
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": false
+     }
+    ]
+   },
+   "requestsDuringUnsure": [
+    {
+     "r": "/tracking-opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zdzp-417vb7q8wilhbyjphozw"
+    },
+    {
+     "r": "/tracking-opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zdzp-417vb7q8wilhbyjphozw"
+    }
+   ],
+   "afterReload": {
+    "picked": "no",
+    "label": "ให้ติดตาม|ไม่ให้ติดตาม",
+    "state": "ลูกค้าขอไม่ให้ติดตาม",
+    "rowText": "ให้ติดตามการเปิดอ่านและการคลิก / ลูกค้าขอไม่ให้ติดตาม / ให้ติดตาม / ไม่ให้ติดตาม",
+    "err": null,
+    "busy": false
+   },
+   "shiftReloaded": 0,
+   "server2": {
+    "optOut": false,
+    "trackingOptOut": true,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": true
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": false
+     }
+    ]
+   },
+   "tapAgainDisabledAttr": "true",
+   "afterTapAgain": {
+    "picked": "no",
+    "label": "ให้ติดตาม|ไม่ให้ติดตาม",
+    "state": "ลูกค้าขอไม่ให้ติดตาม",
+    "rowText": "ให้ติดตามการเปิดอ่านและการคลิก / ลูกค้าขอไม่ให้ติดตาม / ให้ติดตาม / ไม่ให้ติดตาม",
+    "err": null,
+    "busy": false
+   },
+   "sentFirst": [
+    {
+     "r": "/tracking-opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zdzp-417vb7q8wilhbyjphozw"
+    },
+    {
+     "r": "/tracking-opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zdzp-417vb7q8wilhbyjphozw"
+    }
+   ],
+   "sentAgain": []
+  },
+  {
+   "key": "tr-yes",
+   "before": {
+    "picked": "no",
+    "label": "ให้ติดตาม|ไม่ให้ติดตาม",
+    "state": "ลูกค้าขอไม่ให้ติดตาม",
+    "rowText": "ให้ติดตามการเปิดอ่านและการคลิก / ลูกค้าขอไม่ให้ติดตาม / ให้ติดตาม / ไม่ให้ติดตาม",
+    "err": null,
+    "busy": false
+   },
+   "steps": [],
+   "afterTap": {
+    "picked": "no",
+    "label": "ให้ติดตาม|ไม่ให้ติดตาม",
+    "state": "ลูกค้าขอไม่ให้ติดตาม",
+    "rowText": "ให้ติดตามการเปิดอ่านและการคลิก / ลูกค้าขอไม่ให้ติดตาม / ให้ติดตาม / ไม่ให้ติดตาม",
+    "err": "ยังไม่รู้ว่าบันทึกสำเร็จไหม กำลังตรวจค่าจริงจากระบบ",
+    "busy": false
+   },
+   "shiftUnsure": 0,
+   "heldGets": 2,
+   "server1": {
+    "optOut": true,
+    "trackingOptOut": false,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": false
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": true
+     }
+    ]
+   },
+   "requestsDuringUnsure": [
+    {
+     "r": "/tracking-opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538ze11-vhjtsqybtxhnl7c0h2ne"
+    },
+    {
+     "r": "/tracking-opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538ze11-vhjtsqybtxhnl7c0h2ne"
+    }
+   ],
+   "afterReload": {
+    "picked": "yes",
+    "label": "ให้ติดตาม|ไม่ให้ติดตาม",
+    "state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด",
+    "rowText": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "err": null,
+    "busy": false
+   },
+   "shiftReloaded": 0,
+   "server2": {
+    "optOut": true,
+    "trackingOptOut": false,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": false
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": true
+     }
+    ]
+   },
+   "tapAgainDisabledAttr": "true",
+   "afterTapAgain": {
+    "picked": "yes",
+    "label": "ให้ติดตาม|ไม่ให้ติดตาม",
+    "state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด",
+    "rowText": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม",
+    "err": null,
+    "busy": false
+   },
+   "sentFirst": [
+    {
+     "r": "/tracking-opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538ze11-vhjtsqybtxhnl7c0h2ne"
+    },
+    {
+     "r": "/tracking-opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538ze11-vhjtsqybtxhnl7c0h2ne"
+    }
+   ],
+   "sentAgain": []
+  }
+ ],
+ "rapid": [
+  {
+   "key": "A-off-d0",
+   "order": [
+    "yes",
+    "no",
+    "yes"
+   ],
+   "gap": 250,
+   "delay": 0,
+   "sent": [
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zeg5-rlt7un104iwwtqsmh0xr",
+     "at": 104
+    },
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zero-6dcvwx1inmr4rbmovj9z",
+     "at": 498
+    },
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zf2l-t2dvu8ivlh2vgby6qtdh",
+     "at": 894
+    }
+   ],
+   "serverFinal": {
+    "optOut": false,
+    "trackingOptOut": true,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": false
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": true
+     }
+    ]
+   },
+   "screenFinal": {
+    "picked": "yes",
+    "label": "รับ|ไม่รับ",
+    "state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "rowText": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ"
+   },
+   "errFinal": null,
+   "maxShiftDuring": 0,
+   "maxShiftAfter": 0,
+   "samples": [
+    {
+     "at": 97,
+     "tap": "yes",
+     "err": null,
+     "busy": false
+    },
+    {
+     "at": 501,
+     "tap": "no",
+     "err": null,
+     "busy": false
+    },
+    {
+     "at": 894,
+     "tap": "yes",
+     "err": null,
+     "busy": false
+    }
+   ]
+  },
+  {
+   "key": "B-off-d500",
+   "order": [
+    "yes",
+    "no",
+    "yes"
+   ],
+   "gap": 250,
+   "delay": 500,
+   "sent": [
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zea8-jv9w1yz70ygh9q8b3dvn",
+     "at": 73
+    }
+   ],
+   "serverFinal": {
+    "optOut": false,
+    "trackingOptOut": true,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": false
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": true
+     }
+    ]
+   },
+   "screenFinal": {
+    "picked": "yes",
+    "label": "รับ|ไม่รับ",
+    "state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "rowText": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ"
+   },
+   "errFinal": null,
+   "maxShiftDuring": 0,
+   "maxShiftAfter": 0,
+   "samples": [
+    {
+     "at": 73,
+     "tap": "yes",
+     "err": null,
+     "busy": true
+    },
+    {
+     "at": 365,
+     "tap": "no",
+     "err": null,
+     "busy": true
+    },
+    {
+     "at": 678,
+     "tap": "yes",
+     "err": null,
+     "busy": false
+    }
+   ]
+  },
+  {
+   "key": "C-on-d500",
+   "order": [
+    "no",
+    "yes",
+    "no"
+   ],
+   "gap": 250,
+   "delay": 500,
+   "sent": [
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zeco-yc3ww4ock6bxzhznwm1e",
+     "at": 71
+    }
+   ],
+   "serverFinal": {
+    "optOut": true,
+    "trackingOptOut": false,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": true
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": false
+     }
+    ]
+   },
+   "screenFinal": {
+    "picked": "no",
+    "label": "รับ|ไม่รับ",
+    "state": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้",
+    "rowText": "รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ"
+   },
+   "errFinal": null,
+   "maxShiftDuring": 0,
+   "maxShiftAfter": 0,
+   "samples": [
+    {
+     "at": 71,
+     "tap": "no",
+     "err": null,
+     "busy": true
+    },
+    {
+     "at": 347,
+     "tap": "yes",
+     "err": null,
+     "busy": true
+    },
+    {
+     "at": 646,
+     "tap": "no",
+     "err": null,
+     "busy": false
+    }
+   ]
+  },
+  {
+   "key": "D-trk-d500",
+   "order": [
+    "yes",
+    "no",
+    "yes"
+   ],
+   "gap": 250,
+   "delay": 500,
+   "sent": [
+    {
+     "r": "/tracking-opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538ze8n-zlobnelffdoj1jpzwd5b",
+     "at": 79
+    }
+   ],
+   "serverFinal": {
+    "optOut": true,
+    "trackingOptOut": false,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": false
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": true
+     }
+    ]
+   },
+   "screenFinal": {
+    "picked": "yes",
+    "label": "ให้ติดตาม|ไม่ให้ติดตาม",
+    "state": "ติดตามได้ · ลูกค้าไม่ได้ขอปิด",
+    "rowText": "ให้ติดตามการเปิดอ่านและการคลิก / ติดตามได้ · ลูกค้าไม่ได้ขอปิด / ให้ติดตาม / ไม่ให้ติดตาม"
+   },
+   "errFinal": null,
+   "maxShiftDuring": 0,
+   "maxShiftAfter": 0,
+   "samples": [
+    {
+     "at": 81,
+     "tap": "yes",
+     "err": null,
+     "busy": true
+    },
+    {
+     "at": 373,
+     "tap": "no",
+     "err": null,
+     "busy": true
+    },
+    {
+     "at": 656,
+     "tap": "yes",
+     "err": null,
+     "busy": false
+    }
+   ]
+  },
+  {
+   "key": "E-off-yes-no-d800",
+   "order": [
+    "yes",
+    "no"
+   ],
+   "gap": 250,
+   "delay": 800,
+   "sent": [
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": false,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zer3-rtzgx1gt2lg5xui2jzxb",
+     "at": 138
+    }
+   ],
+   "serverFinal": {
+    "optOut": false,
+    "trackingOptOut": true,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": false
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": true
+     }
+    ]
+   },
+   "screenFinal": {
+    "picked": "yes",
+    "label": "รับ|ไม่รับ",
+    "state": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง",
+    "rowText": "รับข่าวสารการตลาด / ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง / รับ / ไม่รับ"
+   },
+   "errFinal": null,
+   "maxShiftDuring": 0,
+   "maxShiftAfter": 0,
+   "samples": [
+    {
+     "at": 139,
+     "tap": "yes",
+     "err": null,
+     "busy": true
+    },
+    {
+     "at": 525,
+     "tap": "no",
+     "err": null,
+     "busy": true
+    }
+   ]
+  },
+  {
+   "key": "F-on-no-yes-d800",
+   "order": [
+    "no",
+    "yes"
+   ],
+   "gap": 250,
+   "delay": 800,
+   "sent": [
+    {
+     "r": "/opt-out",
+     "body": {
+      "optOut": true,
+      "source": "STAFF"
+     },
+     "key": "crm-m538zf8j-6jgxjouh9al2cn0y31uf",
+     "at": 104
+    }
+   ],
+   "serverFinal": {
+    "optOut": true,
+    "trackingOptOut": false,
+    "memberLinked": false,
+    "channels": [
+     {
+      "channel": "EMAIL",
+      "label": "อีเมล",
+      "granted": true
+     },
+     {
+      "channel": "LINE",
+      "label": "LINE",
+      "granted": null
+     },
+     {
+      "channel": "SMS",
+      "label": "SMS",
+      "granted": false
+     }
+    ]
+   },
+   "screenFinal": {
+    "picked": "no",
+    "label": "รับ|ไม่รับ",
+    "state": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้",
+    "rowText": "รับข่าวสารการตลาด / ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ / รับ / ไม่รับ"
+   },
+   "errFinal": null,
+   "maxShiftDuring": 0,
+   "maxShiftAfter": 0,
+   "samples": [
+    {
+     "at": 105,
+     "tap": "no",
+     "err": null,
+     "busy": true
+    },
+    {
+     "at": 426,
+     "tap": "yes",
+     "err": null,
+     "busy": true
+    }
+   ]
+  }
+ ],
+ "archive": {
+  "texts": [
+   {
+    "lab": "หลังกด+400",
+    "btn": "เก็บเข้าคลัง",
+    "err": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+    "sheet": true
+   },
+   {
+    "lab": "หลังกด+800",
+    "btn": "เก็บเข้าคลัง",
+    "err": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+    "sheet": true
+   },
+   {
+    "lab": "หลังกด+1200",
+    "btn": "เก็บเข้าคลัง",
+    "err": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+    "sheet": true
+   },
+   {
+    "lab": "หลังกด+1600",
+    "btn": "เก็บเข้าคลัง",
+    "err": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+    "sheet": true
+   },
+   {
+    "lab": "หลังกด+2000",
+    "btn": "เก็บเข้าคลัง",
+    "err": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+    "sheet": true
+   },
+   {
+    "lab": "หลังกด+2400",
+    "btn": "เก็บเข้าคลัง",
+    "err": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+    "sheet": true
+   },
+   {
+    "lab": "หลังปล่อยโหลด+500",
+    "btn": null,
+    "err": null,
+    "sheet": false
+   },
+   {
+    "lab": "หลังปล่อยโหลด+1000",
+    "btn": null,
+    "err": null,
+    "sheet": false
+   },
+   {
+    "lab": "หลังปล่อยโหลด+1500",
+    "btn": null,
+    "err": null,
+    "sheet": false
+   },
+   {
+    "lab": "หลังปล่อยโหลด+2000",
+    "btn": null,
+    "err": null,
+    "sheet": false
+   },
+   {
+    "lab": "หลังปล่อยโหลด+2500",
+    "btn": null,
+    "err": null,
+    "sheet": false
+   },
+   {
+    "lab": "หลังปล่อยโหลด+3000",
+    "btn": null,
+    "err": null,
+    "sheet": false
+   }
+  ],
+  "archivedMark": true,
+  "body": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | เก็บเข้าคลังแล้ว | มีโอกาส | สนใจมาก | เบอร์โทร | 0812345678 | อีเมล | manop@andaman.co | ผู้ดูแล | ธนา | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน",
+  "sent": [
+   {
+    "r": "/contacts/c1/archive",
+    "key": "crm-m538zeeq-1790z4cvocydcmqh5caw"
+   },
+   {
+    "r": "/contacts/c1/archive",
+    "key": "crm-m538zeeq-1790z4cvocydcmqh5caw"
+   }
+  ]
+ },
+ "keys": [
+  {
+   "what": "แผ่นแก้ไขข้อมูล",
+   "message": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+   "keysBeforeManualRetry": [
+    "crm-m538zee0-06wwheel0icz3ddjiw0n",
+    "crm-m538zee0-06wwheel0icz3ddjiw0n"
+   ],
+   "keys": [
+    "crm-m538zee0-06wwheel0icz3ddjiw0n",
+    "crm-m538zee0-06wwheel0icz3ddjiw0n",
+    "crm-m538zee0-06wwheel0icz3ddjiw0n"
+   ],
+   "sheetOpenAfter": false
+  },
+  {
+   "what": "จดโน้ต",
+   "message": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+   "sent": [
+    {
+     "m": "POST",
+     "r": "/activities",
+     "key": "crm-m538zjyr-8oi9k36zknayk1m8vekv"
+    },
+    {
+     "m": "POST",
+     "r": "/activities",
+     "key": "crm-m538zjyr-8oi9k36zknayk1m8vekv"
+    },
+    {
+     "m": "POST",
+     "r": "/activities",
+     "key": "crm-m538zjyr-8oi9k36zknayk1m8vekv"
+    }
+   ]
+  },
+  {
+   "what": "ฟอร์มดีลใหม่",
+   "ids": "crm.new-deal.back,crm.new-deal.title,crm.new-deal.customer,crm.new-deal.value,crm.new-deal.close-at,crm.new-deal.more,crm.new-deal.save-error,crm.new-deal.save",
+   "message": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ดีลใหม่ | ชื่อดีล | ลูกค้า | คุณมานพ |  | มูลค่า (บาท) | คาดว่าปิดได้เมื่อไร | ยังไม่กำหนด |  | เพิ่มรายละเอียด | ดีลจะเริ่มที่ขั้น ลูกค้าใหม่ และคุณเป็นผู้ดูแล | ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง | บันทึก",
+   "retryButton": "crm.new-deal.save",
+   "sent": [
+    {
+     "m": "POST",
+     "r": "/deals",
+     "key": "crm-m538zdpi-e32w514zozazc5egogxw"
+    },
+    {
+     "m": "POST",
+     "r": "/deals",
+     "key": "crm-m538zdpi-e32w514zozazc5egogxw"
+    }
+   ]
+  }
+ ],
+ "counts": [
+  {
+   "what": "เปิดจอลูกค้าจากจอวันนี้",
+   "url": "/crm/n/c/c2?sys=crm1",
+   "todayStillMounted": true
+  },
+  {
+   "what": "เปลี่ยนสถานะ",
+   "sent": [
+    "PUT /contacts/c2/lead-status"
+   ],
+   "gets": []
+  },
+  {
+   "what": "แก้ข้อมูล",
+   "sent": [
+    "PATCH /contacts/c2"
+   ],
+   "gets": [
+    "GET /contacts/c2"
+   ]
+  },
+  {
+   "what": "เปลี่ยนผู้ดูแล (นับหลังเปิดแผ่นแล้ว)",
+   "sent": [
+    "PUT /contacts/c2/owner"
+   ],
+   "gets": [
+    "GET /contacts/c2",
+    "GET /activities?contactId=c2&status=pending&take=100"
+   ]
+  },
+  {
+   "what": "เก็บเข้าคลัง",
+   "sent": [
+    "POST /contacts/c2/archive"
+   ],
+   "gets": []
+  }
+ ],
+ "tablet": [
+  {
+   "what": "เริ่ม (ยังไม่เปิดแผง)",
+   "panel": null,
+   "add": [
+    1096,
+    734,
+    60,
+    60
+   ],
+   "addVisible": true,
+   "contactName": null,
+   "dealTitle": null,
+   "panelIds": [],
+   "vw": 1180
+  },
+  {
+   "what": "เปิดแผงดีล",
+   "panel": [
+    624,
+    0,
+    556,
+    820
+   ],
+   "add": null,
+   "addVisible": false,
+   "contactName": null,
+   "dealTitle": "ทริปดำน้ำกรุ๊ป 12 คน",
+   "panelIds": [
+    "crm.deal.back",
+    "crm.deal.title",
+    "crm.deal.close-at"
+   ],
+   "vw": 1180
+  },
+  {
+   "what": "แตะแถวผู้ติดต่อ -> แผงลูกค้า",
+   "panel": [
+    624,
+    0,
+    556,
+    820
+   ],
+   "add": null,
+   "addVisible": false,
+   "contactName": "คุณมานพ ศรีสุข",
+   "dealTitle": null,
+   "panelIds": [
+    "crm.contact.back",
+    "crm.contact.name"
+   ],
+   "vw": 1180
+  },
+  {
+   "what": "ปุ่มปิดที่พบ",
+   "id": "crm.contact.back"
+  },
+  {
+   "what": "ปิดแผงลูกค้า -> ต้องกลับแผงดีล",
+   "panel": [
+    624,
+    0,
+    556,
+    820
+   ],
+   "add": null,
+   "addVisible": false,
+   "contactName": null,
+   "dealTitle": "ทริปดำน้ำกรุ๊ป 12 คน",
+   "panelIds": [
+    "crm.deal.back",
+    "crm.deal.title",
+    "crm.deal.close-at"
+   ],
+   "vw": 1180
+  },
+  {
+   "what": "ปิดแผงดีลด้วยม่าน",
+   "panel": null,
+   "add": [
+    1096,
+    734,
+    60,
+    60
+   ],
+   "addVisible": true,
+   "contactName": null,
+   "dealTitle": null,
+   "panelIds": [],
+   "vw": 1180
+  }
+ ],
+ "calllost": {
+  "afterLeaveUrl": "/crm/tasks",
+  "sheetWhileAway": false,
+  "crmNZone": false,
+  "backUrl": "/crm/n/customers?sys=crm1",
+  "sheetAfterReturn": true,
+  "noteValue": "โน้ตสายทดสอบ คืนแผ่น",
+  "sheetText": "คุยกับคุณมานพ ศรีสุขเป็นอย่างไร\nโทรออก · 3 นาที 12 วินาที · ทริปดำน้ำกรุ๊ป 12 คน\nติดต่อได้ — คุยแล้ว\nไม่รับสาย\nฝากข้อความ\nเบอร์ผิด\nนัดงานถัดไป\nยังไม่กำหนด\n\nเพิ่มรายละเอียด\nบันทึกสาย “คุณมานพ ศรีสุข” ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง\nบันทึก",
+  "error": "บันทึกสาย “คุณมานพ ศรีสุข” ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+  "body": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า |  | ของฉัน |  | คน | บริษัท | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ | ใหม่ |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส |  | ศ | คุณศิริพร ใจดี | ลูกค้าทั่"
+ }
+}

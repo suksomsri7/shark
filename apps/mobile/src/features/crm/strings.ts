@@ -1,8 +1,9 @@
 // ข้อความของ CRM (native C3) — th/en · เก็บในเขตไฟล์ของระบบจนกว่าฐานจะย้ายเข้า src/i18n (คำขออยู่ใน C3-notes)
 import { useCallback } from "react";
 import { useLang, type Lang } from "@/src/i18n";
+import { en2, th2 } from "./strings2";
 
-const th = {
+const thBase = {
   back: "กลับ",
   close: "ปิด",
   cancel: "ยกเลิก",
@@ -73,6 +74,8 @@ const th = {
   noted: "จดโน้ตแล้ว",
   lateTick: "งานติดตามของดีล “{title}” ยังไม่ได้บันทึกว่าเสร็จ เปิดดีลแล้วลองใหม่",
   lateNote: "โน้ตของดีล “{title}” ยังไม่ได้บันทึก เปิดดีลเพื่อส่งใหม่",
+  lateTickUnsure: "ยังไม่รู้ว่างานติดตามของดีล “{title}” บันทึกว่าเสร็จแล้วไหม เปิดดีลตรวจดูก่อนติ๊กอีกครั้ง",
+  lateNoteUnsure: "ยังไม่รู้ว่าโน้ตของดีล “{title}” บันทึกสำเร็จไหม เปิดดีลตรวจดูก่อนส่งอีกครั้ง",
   lateMove: "ดีล {title} ยังไม่ได้ย้ายไป {to}",
   lateNeed: "ดีล {title} ยังไม่ได้ย้ายไป {to} เพราะขั้นนี้ต้องมีข้อมูลก่อน เปิดดีลแล้วย้ายอีกครั้งเพื่อเติมข้อมูล",
   lateUnsure: "เชื่อมต่อไม่ได้ ยังไม่รู้ว่าดีล {title} ย้ายไป {to} แล้วหรือไม่ ดูขั้นของดีลอีกครั้งก่อนย้ายใหม่",
@@ -123,9 +126,11 @@ const th = {
   needCustomer: "เลือกลูกค้าก่อน",
   tooMuch: "ใส่ได้ไม่เกิน 20,000,000 บาทต่อดีล",
   lateCreate: "ดีล “{title}” ยังไม่ได้บันทึก · {why}",
+  lateCreateUnsure: "ยังไม่รู้ว่าดีล “{title}” บันทึกสำเร็จไหม ตรวจดูที่จอดีลก่อนเปิดใหม่",
   created: "เปิดดีล “{title}” แล้ว",
   cannotCreate: "คุณยังไม่มีสิทธิ์เปิดดีล ให้ผู้จัดการเปิดสิทธิ์ก่อน",
   // ── ข้อผิดพลาด ──
+  unsure: "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
   offline: "เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่",
   signedOut: "หมดเวลาเข้าสู่ระบบ เข้าสู่ระบบใหม่อีกครั้ง",
   noRight: "คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน",
@@ -135,9 +140,10 @@ const th = {
   failed: "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง",
   loadFailed: "เปิดไม่สำเร็จ ลองใหม่อีกครั้ง",
 };
+const th = { ...thBase, ...th2 };
 export type CrmKey = keyof typeof th;
 
-const en: Record<CrmKey, string> = {
+const enBase: Record<keyof typeof thBase, string> = {
   back: "Back",
   close: "Close",
   cancel: "Cancel",
@@ -207,6 +213,8 @@ const en: Record<CrmKey, string> = {
   noted: "Note saved",
   lateTick: "A task of “{title}” was not marked as done. Open the deal and try again.",
   lateNote: "Your note on “{title}” was not saved. Open the deal to send it again.",
+  lateTickUnsure: "We do not know if a task of “{title}” was marked as done. Open the deal and check before ticking it again.",
+  lateNoteUnsure: "We do not know if your note on “{title}” was saved. Open the deal and check before sending it again.",
   lateMove: "{title} was not moved to {to}",
   lateNeed: "{title} was not moved to {to} because that stage needs more details. Open the deal and move it again to add them.",
   lateUnsure: "Cannot connect. We do not know if {title} moved to {to}. Check its stage before moving it again.",
@@ -255,8 +263,10 @@ const en: Record<CrmKey, string> = {
   needCustomer: "Choose a customer first",
   tooMuch: "A deal can be up to 20,000,000 baht",
   lateCreate: "“{title}” was not saved · {why}",
+  lateCreateUnsure: "We do not know if “{title}” was saved. Check the Deals screen before adding it again.",
   created: "Deal “{title}” opened",
   cannotCreate: "You do not have permission to open deals. Ask your manager.",
+  unsure: "We do not know if this was saved. Check before trying again.",
   offline: "Cannot connect. Check your internet and try again.",
   signedOut: "Your session has expired. Please sign in again.",
   noRight: "You do not have permission to do this. Ask your manager.",
@@ -267,6 +277,7 @@ const en: Record<CrmKey, string> = {
   loadFailed: "Could not open. Please try again.",
 };
 
+const en: Record<CrmKey, string> = { ...enBase, ...en2 };
 const DICT: Record<Lang, Record<CrmKey, string>> = { th, en };
 export type CrmT = (key: CrmKey, vars?: Record<string, string | number>) => string;
 

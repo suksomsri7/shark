@@ -1,5 +1,5 @@
 // แผ่นเลือก "ของฉัน / ทั้งทีม" และแถบข้อความ/ย้อนกลับ (แถบ: คัดจาก features/kanban/sheets.tsx)
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
@@ -10,25 +10,26 @@ import type { Bar } from "./useBar";
 import type { Whose } from "./whose";
 
 /** op deals.board (owner = ตัวเอง / ไม่ระบุ) */
-export function WhoseSheet({ open, whose, onPick, onClose }: { open: boolean; whose: Whose; onPick: (w: Whose) => void; onClose: () => void }) {
+export function WhoseSheet({ open, whose, title, options = ["mine", "team"], children, onPick, onClose }: { open: boolean; whose: Whose; /** ไม่ส่ง = "ดูดีลของใคร" */ title?: string; options?: readonly Whose[]; /** ตัวกรองอื่นใต้รายการ */ children?: ReactNode; onPick: (w: Whose) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useCrmT();
   return (
     <CrmSheet visible={open} onClose={onClose} testID="crm.whose.sheet">
       <Text accessibilityRole="header" style={[styles.h2, { color: c.text }]}>
-        {t("whose")}
+        {title ?? t("whose")}
       </Text>
-      {(["mine", "team"] as const).map((w, i) => (
+      {options.map((w, i) => (
         <Pressable key={w} testID={`crm.whose.${w}`} onPress={() => onPick(w)} accessibilityRole="button" accessibilityState={{ selected: whose === w }} style={[styles.opt, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
           <Text style={[styles.optT, whose === w && styles.bold, { color: c.text }]}>{t(w)}</Text>
           {whose === w ? <Icon name="check" /> : null}
         </Pressable>
       ))}
+      {children}
     </CrmSheet>
   );
 }
 
-export function UndoBar({ bar, screen, onUndo, onClose, wide, bottom }: { bar: Bar | null; screen: "deals" | "deal"; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
+export function UndoBar({ bar, screen, onUndo, onClose, wide, bottom }: { bar: Bar | null; screen: string; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
   const { c } = useTheme();
   const t = useCrmT();
   // accessibilityLiveRegion เป็นของ Android · iOS ต้องสั่งอ่านเอง
