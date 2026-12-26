@@ -248,12 +248,21 @@ export async function resolve(ctx: VisCtx, actor: Actor, entity: CrmVisEntity, o
 
 /**
  * native C2b ▸ ขอบเขตของคนนี้กว้างกว่า "ของตัวเอง" ไหม (ตัวเลือก "ทั้งทีม" ของรายการ) — ตัดสินจากระดับเดียวกับ `visibleWhere` ·
- *   TEAM ของคนที่ไม่อยู่ทีมไหน = เห็นแค่ของตัวเอง ⇒ false · ดีลที่ร่วมดูแลไม่นับ (รายตัว ไม่ใช่ขอบเขต) ◂
+ *   TEAM ของคนที่ไม่อยู่ทีมไหน = เห็นแค่ของตัวเอง ⇒ false · ดีลที่ร่วมดูแลไม่นับ (รายตัว ไม่ใช่ขอบเขต) ·
+ *   อยู่ทีมที่มีตัวเองคนเดียว = true เฉพาะเมื่อทีมมีของที่ไม่ใช่ของตัวเองให้เห็นจริง (ไม่มีผู้ดูแล / ของคนที่ออกจากทีมแล้ว — ไม่บอก = หาไม่เจอ) ◂
  */
-export async function seesOthers(ctx: VisCtx, actor: Actor, entity: OwnedEntity | "ACTIVITY", opts: VisOpts = {}): Promise<boolean> {
+export async function seesOthers(ctx: VisCtx, actor: Actor, entity: OwnedEntity, opts: VisOpts = {}): Promise<boolean> {
   const level = await resolve(ctx, actor, entity, opts);
   if (level !== "TEAM") return level === "ALL";
-  return (await crmAccess(ctx, actor.userId, dbOf(opts))).mine.length > 0;
+  const db = dbOf(opts);
+  const { mine, mates } = await crmAccess(ctx, actor.userId, db);
+  if (mine.length === 0) return false;
+  if (mates.some((u) => u !== actor.userId)) return true;
+  const where = { tenantId: ctx.tenantId, systemId: ctx.systemId, archivedAt: null, teamId: { in: mine.map((m) => m.teamId) }, OR: [{ ownerUserId: null }, { ownerUserId: { not: actor.userId } }] };
+  const select = { id: true };
+  if (entity === "CONTACT") return (await db.crmContact.findFirst({ where, select })) !== null;
+  if (entity === "COMPANY") return (await db.crmCompany.findFirst({ where, select })) !== null;
+  return (await db.crmDeal.findFirst({ where: { ...where, ...(opts.pipelineId ? { pipelineId: opts.pipelineId } : {}) }, select })) !== null;
 }
 
 // ───────────────────────── ขอบเขตสาขา (ALL) + ตัวกรองคีย์ API ─────────────────────────

@@ -1235,22 +1235,41 @@ async function askReassignOnce(ctx: DealsCtx, dealId: string, to: { ownerUserId:
 }
 
 export type DealApproval = { requestId: string; kind: "DISCOUNT" | "REASSIGN"; status: "PENDING" | "REJECTED" | "APPROVED"; requestedAt: string; byUserId: string | null; byName: string | null; toOwnerUserId: string | null; ownerName: string | null };
+const ASK_KIND = { "crm.discount": "DISCOUNT", "crm.reassign": "REASSIGN" } as const;
+/** การกระทำที่ทำให้คำขอที่จบแล้วของชนิดนั้นไม่เกี่ยวกับดีลอีก */
+const SETTLED_BY = { DISCOUNT: "crm.deal.lines.set", REASSIGN: "crm.deal.reassign" } as const;
 /**
- * native C2b ▸ คำขออนุมัติของดีลนี้ที่คนเปิดควรรู้: ทุกใบที่ยังรอ + ใบล่าสุดของแต่ละชนิดถ้าไม่ผ่าน (โอน: อนุมัติแล้วก็บอก — ระบบยังไม่ย้ายดีลให้เอง)
- *   ไม่มีรายการ/ตัวเลขของคำขอส่วนลด (หน้าเว็บบอกแค่ว่ามี) · ดีลที่มองไม่เห็น = NOT_FOUND ◂
+ * native C2b ▸ คำขออนุมัติที่ยังเกี่ยวกับสภาพปัจจุบันของดีล (R1):
+ *   รอ — ส่วนลด: ใบที่ดีลรออยู่จริง (`pendingApprovalRequestId`) เท่านั้น ใบที่ถูกบันทึกทับแล้วไม่นับ · โอน: ทุกใบที่ดีลยังไม่ได้อยู่กับผู้รับ
+ *   จบแล้ว — ใบล่าสุดของชนิดนั้นที่ไม่ผ่าน (โอน: รวมที่อนุมัติแล้วแต่ดีลยังไม่ย้าย) จนกว่าจะมีการตั้งรายการ/โอนสำเร็จหลังยื่นใบนั้น
+ *   ไม่มีรายการ/ตัวเลขของคำขอส่วนลด (หน้าเว็บบอกแค่ว่ามี) · ดีลที่มองไม่เห็น = NOT_FOUND
+ *   อ่าน ApprovalRequest ก่อน — ดีลที่ไม่มีคำขอ (กรณีปกติ) ไม่แตะ AuditLog ซึ่งไม่มีดัชนี targetId ◂
  */
 export async function dealApprovals(ctx: DealsCtx, actor: MemberActor, id: string): Promise<DealApproval[]> {
   const a = await enter(ctx, actor);
   const deal = await loadDeal(ctx, a, id);
-  const rows = await prisma.auditLog.findMany({ where: { tenantId: ctx.tenantId, targetId: deal.id, action: { in: [REASSIGN_PENDING, "crm.deal.lines.pending"] } }, orderBy: { createdAt: "desc" }, take: 50, select: { action: true, actorId: true, after: true, createdAt: true } });
-  const asked = rows.flatMap((r) => (isObj(r.after) && typeof r.after.approvalRequestId === "string" ? [{ ...r, requestId: r.after.approvalRequestId, to: str(r.after.ownerUserId), kind: r.action === REASSIGN_PENDING ? ("REASSIGN" as const) : ("DISCOUNT" as const) }] : []));
-  if (asked.length === 0) return [];
-  const status = await (await approvalFacade()).requestStatuses({ tenantId: ctx.tenantId }, asked.map((r) => r.requestId));
-  const newest = (r: (typeof asked)[number]) => asked.find((x) => x.kind === r.kind) === r;
-  const shown = asked.flatMap((r) => {
-    const s = status[r.requestId];
-    const keep = (s === "PENDING" && (r.kind === "REASSIGN" || r.requestId === deal.pendingApprovalRequestId)) || (newest(r) && (s === "REJECTED" || (s === "APPROVED" && r.kind === "REASSIGN" && deal.ownerUserId !== r.to)));
-    return keep ? [{ ...r, status: s as DealApproval["status"] }] : [];
+  const asks = (
+    await prisma.approvalRequest.findMany({ where: { tenantId: ctx.tenantId, entityType: { in: Object.keys(ASK_KIND) }, entityId: { startsWith: `${deal.id}:` } }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, entityType: true, status: true, createdAt: true } })
+  ).map((r) => ({ ...r, kind: ASK_KIND[r.entityType as keyof typeof ASK_KIND] }));
+  const maybe = asks.filter((r) => {
+    if (r.status === "PENDING") return r.kind === "REASSIGN" || r.id === deal.pendingApprovalRequestId;
+    return asks.find((x) => x.kind === r.kind) === r && (r.status === "REJECTED" || (r.status === "APPROVED" && r.kind === "REASSIGN"));
+  });
+  if (maybe.length === 0) return [];
+  // แถวบันทึกเขียนพร้อม/หลังคำขอเสมอ (เผื่อนาฬิกาต่างเครื่อง 1 นาที) ⇒ อ่านเฉพาะช่วงหลังใบเก่าสุดที่จะแสดง
+  const about = { tenantId: ctx.tenantId, targetId: deal.id, createdAt: { gte: new Date(Math.min(...maybe.map((r) => r.createdAt.getTime())) - 60_000) } };
+  const [notes, done] = await Promise.all([
+    prisma.auditLog.findMany({ where: { ...about, action: { in: [REASSIGN_PENDING, "crm.deal.lines.pending"] } }, orderBy: { createdAt: "desc" }, take: 100, select: { actorId: true, after: true, createdAt: true } }),
+    prisma.auditLog.groupBy({ by: ["action"], where: { ...about, action: { in: Object.values(SETTLED_BY) } }, _max: { createdAt: true } }),
+  ]);
+  const noteOf = new Map(notes.flatMap((n) => (isObj(n.after) && typeof n.after.approvalRequestId === "string" ? [[n.after.approvalRequestId, { ...n, to: str(n.after.ownerUserId), team: str(n.after.teamId) }] as const] : [])));
+  const shown = maybe.flatMap((r) => {
+    const n = noteOf.get(r.id);
+    if (!n) return [];
+    if (r.kind === "REASSIGN" && deal.ownerUserId === n.to && (!n.team || deal.teamId === n.team)) return []; // ดีลอยู่กับผู้รับแล้ว
+    const settled = done.find((d) => d.action === SETTLED_BY[r.kind])?._max.createdAt;
+    if (r.status !== "PENDING" && settled && settled > r.createdAt) return [];
+    return [{ ...n, requestId: r.id, kind: r.kind, status: r.status as DealApproval["status"] }];
   });
   const people = await userNames(ctx, shown.flatMap((r) => [r.actorId, r.to]));
   return shown.map((r) => ({ requestId: r.requestId, kind: r.kind, status: r.status, requestedAt: r.createdAt.toISOString(), byUserId: r.actorId, byName: r.actorId ? (people.get(r.actorId) ?? null) : null, toOwnerUserId: r.to, ownerName: r.to ? (people.get(r.to) ?? null) : null }));

@@ -125,7 +125,7 @@ Query:
 | `contacts.merge` | `POST /contacts/{id}/merge` | **danger** | `crm.contact.merge` | Merge another contact (mergeId) into this one; deals, activities, companies and records move over. Needs confirm: true and a reason. |
 | `scoring.explain` | `GET /contacts/{id}/score` | read | `crm.contact.read` | Why this contact has the score it has: the current score, the band (HOT, WARM, COLD) and the latest points that still count, each with its Thai reason, the rule behind it and when it expires. A contact this key cannot see answers 404. |
 | `contacts.restore` | `POST /contacts/{id}/restore` | **danger** | `crm.contact.delete` | Bring an archived contact back to the lists. Needs confirm: true and a reason. |
-| `contacts.consents.set` | `PUT /contacts/{id}/consents` | write | `crm.contact.update` | Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). With expected (granted and at of this channel as last read in contacts.get) a newer record answers 409 state_conflict and nothing is saved. |
+| `contacts.consents.set` | `PUT /contacts/{id}/consents` | write | `crm.contact.update` | Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). With expected (granted and at of this channel as last read in contacts.get) a newer record answers 409 state_conflict and nothing is saved. Always send at exactly as read, null included: without it only granted is compared, so an old request can still pass. |
 
 #### `GET /contacts` — contacts.list
 
@@ -374,7 +374,7 @@ Body:
 
 #### `PUT /contacts/{id}/consents` — contacts.consents.set
 
-Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). With expected (granted and at of this channel as last read in contacts.get) a newer record answers 409 state_conflict and nothing is saved. (ตั้งความยินยอมรายช่องทาง) AI tool: `crm_set_contact_consent`.
+Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). With expected (granted and at of this channel as last read in contacts.get) a newer record answers 409 state_conflict and nothing is saved. Always send at exactly as read, null included: without it only granted is compared, so an old request can still pass. (ตั้งความยินยอมรายช่องทาง) AI tool: `crm_set_contact_consent`.
 
 Body:
 

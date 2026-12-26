@@ -34,7 +34,8 @@ async function doorOf(actor: ApiActor): Promise<(opId: string) => boolean> {
 export async function contactCan(actor: ApiActor, memberLinked: boolean) {
   const [door, r] = [await doorOf(actor), contactRights(crmActorOf(actor))];
   return {
-    update: door("contacts.update") && r.update,
+    update: door("contacts.update") && r.update, // ทุกช่องยกเว้น `companyId` (มีธงของตัวเอง)
+    linkCompany: door("contacts.update") && r.linkCompany,
     setLeadStatus: door("contacts.setLeadStatus") && r.update,
     setConsents: door("contacts.consents.set") && (await mayConsent(crmActorOf(actor), memberLinked, actor.kind === "apikey")),
     archive: door("contacts.archive") && r.archive,

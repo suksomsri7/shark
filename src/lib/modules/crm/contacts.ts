@@ -257,9 +257,10 @@ function need(a: MemberActor, key: string): void {
 }
 // native C2b ▸ คีย์ของคำสั่งแก้ผู้ติดต่อ 1 คน — คำสั่งและธง `contactRights` อ่านจากที่เดียวกัน ◂
 const CONTACT_KEY = { update: "crm.contact.update", archive: "crm.contact.delete" } as const;
-/** คนนี้แก้ / เก็บถาวร+กู้คืน ผู้ติดต่อที่มองเห็นแล้วได้ไหม (เฉพาะเหตุสิทธิ์) */
-export function contactRights(a: MemberActor): { update: boolean; archive: boolean } {
-  return { update: crmCan(a, CONTACT_KEY.update), archive: crmCan(a, CONTACT_KEY.archive) };
+/** คนนี้แก้ / เปลี่ยนบริษัทหลัก (`companyId` ใน `updateContact`) / เก็บถาวร+กู้คืน ผู้ติดต่อที่มองเห็นแล้วได้ไหม (เฉพาะเหตุสิทธิ์) */
+export function contactRights(a: MemberActor): { update: boolean; linkCompany: boolean; archive: boolean } {
+  const update = crmCan(a, CONTACT_KEY.update);
+  return { update, linkCompany: update && crmCanLinkCompany(a), archive: crmCan(a, CONTACT_KEY.archive) };
 }
 
 /** AUDIT-CLASS X1: ผู้ติดต่อ 1 แถวผ่าน contactWhere เท่านั้น — ระบบอื่น/ร้านอื่น = NOT_FOUND (ข้อความไม่สะท้อนข้อมูลของเขา) */

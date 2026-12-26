@@ -1433,9 +1433,24 @@ try {
     }
     return parts.join(";");
   };
+  // ฐาน QC ใช้ร่วม: ชุดอื่นที่เรียก `drainAll` (ไม่จำกัดร้าน) หยิบเหตุการณ์ค้างของร้านนี้ไปทำคั่นกลางระหว่างนับสองครั้งได้ ⇒ มีแถวงอกที่ไม่ได้มาจาก
+  // การส่งซ้ำ · พักเหตุการณ์ค้างของร้านนี้ไว้ก่อน แล้วรอจนจำนวนแถวนิ่ง (ใบที่ถูกหยิบไปแล้วทำจบ) จึงถือเป็นภาพ "ก่อน"
+  const quiet = async () => {
+    const hold = () => P.outboxEvent.updateMany({ where: { tenantId: tidA, status: "PENDING" }, data: { availableAt: new Date(Date.now() + 6 * 3_600_000) } });
+    await hold();
+    let a = await footprint();
+    for (let i = 0; i < 10; i += 1) {
+      await new Promise((r) => setTimeout(r, 1500));
+      await hold();
+      const b = await footprint();
+      if (a === b) break;
+      a = b;
+    }
+    return a;
+  };
   const redeliver = async (ev: Any) => {
     const first = ev ? await consume(ev) : ({ ok: false, err: "no event" } as Res);
-    const fp1 = await footprint();
+    const fp1 = await quiet();
     const again = ev ? [await consume(ev), ...(await Promise.all(Array.from({ length: 5 }, () => consume(ev))))] : [];
     const fp2 = await footprint();
     const diff = fp1.split(";").filter((x, n) => x !== fp2.split(";")[n]);
