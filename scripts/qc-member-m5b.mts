@@ -1141,7 +1141,13 @@ try {
       const useOf = (c: { num: string; pin: string }, ref: string, satang = 10_000) => api(S.key, "POST", `/giftcards/${c.num}/use`, { pin: c.pin, satang, saleId: `ext-${ref}-${rand}` });
       /** ใช้บัตรระหว่างที่การขายยังลงสมุดไม่ได้ (ใช้บัตร = ระบบลองลงการขายให้ครบก่อนเสมอ) */
       const noBook = <T,>(fn: () => Promise<T>) => faulty("AccountJournalEntry", "true", fn, "P0001");
-      const mvUse = await noBook(() => useOf(mvs, "ss"));
+      /** ใช้ไปแล้วโดยไม่มีอะไรลงสมุด (รุ่นก่อน · หรือใช้ตอนร้านปิดลงบัญชี) — รอบแก้ที่หก: ร้านที่เปิดลงบัญชีทำแบบนี้ไม่ได้แล้ว */
+      const offUse = async (c: { num: string; pin: string }, ref: string) => {
+        const w = { tenantId: S.t, systemId: S.sys.MEMBER };
+        await P.giftCardSettings.updateMany({ where: w, data: { accountingLink: false } });
+        try { return await noBook(() => useOf(c, ref)); } finally { await P.giftCardSettings.updateMany({ where: w, data: { accountingLink: true } }); }
+      };
+      const mvUse = await offUse(mvs, "ss");
       const Acc = (await import("@/lib/modules/account" as string)) as Any;
       await Acc.postGiftCardSale({ tenantId: S.t, sourceSystemId: S.sys.POS, refType: "GiftCard", refId: mvs.id, occurredAt: new Date(), satang: 50_000, payMethods: [{ channel: "CASH", amountSatang: 50_000 }] });
       const v0 = await ssState(mvs.id);
@@ -1213,13 +1219,15 @@ try {
 
       // กรณีที่ต้องใช้ได้ตามเดิม
       const same: unknown[] = [];
-      const c1 = await failSale(); // ยังไม่มีใบสำคัญเลย และลงไม่ได้ตอนใช้
-      const u1 = await noBook(() => useOf(c1, "c1"));
-      if (u1.status !== 200 || !isDeepStrictEqual(await uses(c1.id), [{ satang: 10_000, vatSatang: 0 }]) || (await ssState(c1.id)).bound) same.push(["ยังไม่มีใบสำคัญ", sum(u1)]);
-      const c2 = await failSale(); // รอคนตัดสิน
+      const c1 = await failSale(); // ร้านปิดลงบัญชีบัตร: ยังไม่มีใบสำคัญเลย และลงไม่ได้ตอนใช้
+      const u1 = await offUse(c1, "c1");
+      if (u1.status !== 200 || !isDeepStrictEqual(await uses(c1.id), [{ satang: 10_000, vatSatang: 0 }]) || (await ssState(c1.id)).bound) same.push(["ร้านปิดลงบัญชี", sum(u1)]);
+      const c2 = await failSale(); // สมุดเลิกจด VAT
       await dropNotes(c2.id);
+      await useVat(false);
       const u2 = await useOf(c2, "c2");
-      if (u2.status !== 200 || (await ssState(c2.id)).bound || (await ssState(c2.id)).jvs.some((n) => n > 0)) same.push(["รอคนตัดสิน", sum(u2), await ssState(c2.id)]);
+      await useVat(true);
+      if (u2.status !== 200 || (await ssState(c2.id)).bound) same.push(["สมุดไม่จด VAT", sum(u2), await ssState(c2.id)]);
       const c3 = await halfSold(); // จุดขายตัดการเชื่อมสมุด = ร้านไม่ลงบัญชีแล้ว
       await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: false } });
       const u3 = await useOf(c3, "c3");
@@ -1235,7 +1243,115 @@ try {
       const u5 = await useOf(c4, "c5");
       if (u5.status !== 200) same.push(["ทำเครื่องหมายไม่ต้องลง", sum(u5)]);
       await setG({ vatTiming: "SPECIFIED_SERVICE" });
-      chk("7.69", "ใช้ได้ตามเดิม: ยังไม่มีใบสำคัญเลย · รอคนตัดสิน · จุดขายตัดการเชื่อมสมุด · บัตรมูลค่าเงินที่ยังค้าง (การใช้ไม่แตะรายการค้าง) · ทำเครื่องหมายไม่ต้องลง", same.length === 0, "200", same);
+      chk("7.69", "ใช้ได้ตามเดิม: ร้านปิดลงบัญชีบัตร · สมุดไม่จด VAT · จุดขายตัดการเชื่อมสมุด · บัตรมูลค่าเงินที่ยังค้าง (การใช้ไม่แตะรายการค้าง) · ทำเครื่องหมายไม่ต้องลง", same.length === 0, "200", same);
+
+      // ── รอบแก้ที่หก: ใช้บัตรขณะการขายยังไม่มีใบสำคัญเลย = ลงการขายให้ครบก่อน หรือ 409 โดยไม่มีอะไรถูกบันทึก ──
+      await cool();
+      const applyOf = (c: { num: string; pin: string }, ref: string) => api(S.key, "POST", `/members/${memA}/wallet/apply`, { saleId: `ext-w-${ref}-${rand}`, unitId: UA, cart: { unitId: UA, lines: [{ name: "นวด", qty: 1, unitPriceSatang: 60_000 }] }, choices: { giftCard: { number: c.num, pin: c.pin, satang: 10_000 } } });
+      const WAYS = [["giftcards.use", useOf], ["wallet.apply", applyOf]] as const;
+      const trace = async (id: string) => [await uses(id), (await cardOf(id)).balanceSatang, await P.outboxEvent.count({ where: { tenantId: S.t, type: "giftcard.used", payload: { path: ["giftCardId"], equals: id } } })];
+      /** ยอดของบัตรใบนี้ในสมุด (+ = เครดิตสุทธิ): การขาย + ทุกการใช้ */
+      const books = async (id: string) => {
+        const c = await cardOf(id);
+        const refs = [id, c.saleId, ...((await P.giftCardTxn.findMany({ where: { giftCardId: id }, select: { id: true } })) as Any[]).map((t) => t.id)];
+        const es = (await P.accountJournalEntry.findMany({ where: { tenantId: S.t, refId: { in: refs } }, include: { lines: { include: { account: { select: { code: true } } } } } })) as Any[];
+        const by: Record<string, number> = {};
+        for (const e of es) for (const l of e.lines) by[l.account.code] = (by[l.account.code] ?? 0) + Number(l.credit) - Number(l.debit);
+        return { prepaid: by["2110"] ?? 0, vat: by["2200"] ?? 0 };
+      };
+      /** ภาษีขายหนึ่งครั้งพอดี (= ตอนขาย) · 2110 + ภาษีที่ออกแล้วแต่ยังไม่ได้ใช้ = ยอดคงเหลือ (หนี้สินของบัตรชนิดนี้ลงสุทธิภาษี) */
+      const square = async (id: string) => {
+        const [c, b, u] = [await cardOf(id), await books(id), await uses(id)];
+        const left = 3_271 - u.reduce((n: number, x: Any) => n + x.vatSatang, 0);
+        return { ok: b.vat === 3_271 && b.prepaid + left === c.balanceSatang && whole(await ssState(id), accSys), left, bal: c.balanceSatang, ...b };
+      };
+      const NOT_CUT = /ยังไม่ได้ตัดยอดบัตร/;
+      /** ทั้งสองทางปฏิเสธ 409 ข้อความตรง `say` และไม่มีอะไรถูกบันทึก · คืนข้อที่ผิด */
+      const refuses = async (c: { id: string; num: string; pin: string }, ref: string, say: RegExp, wrap: (fn: () => Promise<Res>) => Promise<Res> = (fn) => fn()) => {
+        const bad: unknown[] = [];
+        for (const [name, go] of WAYS) {
+          const r = await wrap(() => go(c, `${ref}-no`));
+          const t = await trace(c.id);
+          if (!denied(r, 409, "state_conflict") || !say.test(r.body.error.message_th) || !NOT_CUT.test(r.body.error.message_th) || !isDeepStrictEqual(t, [[], 50_000, 0])) bad.push([ref, name, sum(r), t]);
+        }
+        return bad;
+      };
+      /** ทั้งสองทางใช้ได้ และสมุดตรง */
+      const works = async (c: { id: string; num: string; pin: string }, ref: string) => {
+        const rs = [await useOf(c, `${ref}-ok`), await applyOf(c, ref)];
+        const q = await square(c.id);
+        return rs.every((r) => r.status === 200) && q.ok && q.bal === 30_000 ? [] : [[ref, ...rs.map(sum), q, await ssState(c.id)]];
+      };
+
+      const n1 = await failSale();
+      const n1no = await refuses(n1, "n1", /การขายบัตร.*ลงบัญชี/, noBook);
+      await sweep(); await sweep(40);
+      const n1ok = await works(n1, "n1");
+      chk("7.75", "การขายยังไม่มีใบสำคัญและลงไม่ได้ → ใช้ทั้งสองทาง 409 ไม่ตัดยอด ไม่มีแถว ไม่มี outbox · งานรายวันลงให้แล้วใช้ได้ · ภาษีขายในสมุดครั้งเดียวพอดี และ 2110 ตรงกับยอดคงเหลือ", n1no.length === 0 && n1ok.length === 0, "409 → 200", [n1no, n1ok]);
+
+      const n2 = await failSale();
+      const n2ok = await works(n2, "n2");
+      const n2b = await failSale();
+      const n2w = await applyOf(n2b, "n2b");
+      const n2q = await square(n2b.id);
+      chk("7.76", "การขายยังไม่มีใบสำคัญแต่ลงได้แล้ว → ใช้ได้เลยทั้งสองทาง โดยลงการขายครบก่อน (ใบสำคัญ + ใบกำกับ)", n2ok.length === 0 && n2w.status === 200 && n2q.ok && n2q.bal === 40_000, "200", [n2ok, sum(n2w), n2q]);
+
+      // รอคนตัดสิน: ไม่มีหลักฐาน · ก่อนจุดตัด · จุดขายถูกเชื่อมใหม่หลังขายและไม่มีแถวช่วยจำ
+      const waits: unknown[] = [];
+      const order = /ให้ผู้ดูแลบัตร.*สั่งลง/;
+      const d1 = await failSale();
+      await dropNotes(d1.id);
+      waits.push(...(await refuses(d1, "d1", order)));
+      waits.push((await act(owner, d1.tx, "post")).body?.data?.posted === true ? null : "d1 post", ...(await works(d1, "d1")));
+      process.env.GIFTCARD_POST_AUTO_SINCE = "2027-01-04 17:00:00";
+      try {
+        const d2 = await failSale();
+        waits.push(...(await refuses(d2, "d2", order)));
+        waits.push((await act(owner, d2.tx, "post")).body?.data?.posted === true ? null : "d2 post", ...(await works(d2, "d2")));
+      } finally { process.env.GIFTCARD_POST_AUTO_SINCE = sinceWas; }
+      await cool();
+      const d3 = await failSale();
+      await dropNotes(d3.id);
+      await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: true } }); // `updatedAt` = หลังขาย
+      const d3row = itemOf(await pend(), d3.tx);
+      if (d3row?.reason !== "needs_decision") waits.push(["d3 ไม่ขึ้นรายการค้าง", d3row]);
+      waits.push(...(await refuses(d3, "d3", order)));
+      waits.push((await act(owner, d3.tx, "post")).body?.data?.posted === true ? null : "d3 post", ...(await works(d3, "d3")));
+      await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+      chk("7.77", "การขายรอคนตัดสิน (ไม่มีหลักฐาน · ก่อนจุดตัด · จุดขายเชื่อมใหม่หลังขาย) → 409 บอกให้สั่งลงก่อน · ทำตามแล้วใช้ได้ สมุดตรง", waits.filter(Boolean).length === 0, "409 → 200", waits.filter(Boolean));
+
+      // ทำเครื่องหมายไม่ต้องลงไว้ (คำสั่งปฏิเสธบัตรชนิดนี้แล้ว — แถวที่มีอยู่ก่อน)
+      const e1 = await failSale();
+      const e1n = await P.giftCardTxn.findFirst({ where: { giftCardId: e1.id, refType: "POST_PENDING" } });
+      await P.giftCardTxn.update({ where: { id: e1n.id }, data: { refId: JSON.stringify({ ...JSON.parse(e1n.refId), hold: "DISMISSED", why: "ลงเอง JV-9" }) } });
+      const marks: unknown[] = [...(await refuses(e1, "e1", /ไม่ต้องลง.*ย้อนเครื่องหมาย.*สั่งลง/))];
+      await act(owner, e1.tx, "restore");
+      marks.push(...(await works(e1, "e1")));
+      // การขายที่ระบบไม่มีวันลง (ขายตอนร้านปิดลงบัญชี — รุ่นก่อนยอมให้ขายบัตรชนิดนี้ได้): ใช้ได้ที่หน้าขายซึ่งลงภาษีกับบิลเอง
+      const e2 = await failSale();
+      await dropNotes(e2.id);
+      await P.$executeRaw`UPDATE "OutboxEvent" SET payload = jsonb_set(payload::jsonb, '{accountingLink}', 'false') WHERE "tenantId" = ${S.t} AND "idempotencyKey" = ${`giftcard.sold#${e2.id}`}`;
+      marks.push(...(await refuses(e2, "e2", /หน้าขาย/)));
+      const e2till = await till(e2, "till-e2");
+      if (e2till.vat !== 654) marks.push(["e2 หน้าขาย", e2till]);
+      chk("7.78", "ทำเครื่องหมายไม่ต้องลง → 409 บอกให้ย้อนแล้วสั่งลง ทำตามแล้วใช้ได้ · การขายที่ไม่มีวันลงสมุด → 409 บอกให้คิดเงินที่หน้าขาย ซึ่งทำได้จริงและบิลมี VAT", marks.length === 0, "409", marks);
+
+      // การขายลงแล้ว แต่ใบสำคัญของการใช้เองลงไม่ได้
+      const u6 = await sell(staffA);
+      const g6 = { id: u6.body.data.giftCardId as string, num: u6.body.data.cardNumber as string, pin: u6.body.data.pin as string };
+      await soldDone(g6.id);
+      const g6no = await refuses(g6, "g6", /ลงบัญชีการใช้บัตร/, noBook);
+      const g6ok = await works(g6, "g6");
+      chk("7.79", "การขายอยู่ในสมุดแล้ว แต่ใบสำคัญของการใช้ลงไม่ได้ → 409 ทั้งสองทาง ไม่ตัดยอด (ไม่มี \"ใช้สำเร็จแต่ไม่มีอะไรลงสมุด\") · ลงได้แล้วใช้ได้", g6no.length === 0 && g6ok.length === 0, "409 → 200", [g6no, g6ok]);
+
+      // งวดปิด: ข้อความบอกเหตุจริง
+      await cool();
+      const p7 = await failSale();
+      await period("CLOSED");
+      const p7no = await refuses(p7, "p7", /งวดบัญชี.*เปิดงวด/);
+      await period("OPEN");
+      const p7ok = await works(p7, "p7");
+      chk("7.80", "งวดบัญชีของวันขายปิด → 409 บอกว่าต้องเปิดงวด · เปิดแล้วใช้ได้เลย สมุดตรง", p7no.length === 0 && p7ok.length === 0, "409 → 200", [p7no, p7ok]);
 
       // ── ค: ลดบัตรแลกบริการเป็นมูลค่าเงิน ──
       const downs: unknown[] = [];

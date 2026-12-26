@@ -1245,6 +1245,40 @@ try {
     const nickOk = (await qs(`วาฬ${w5}`)).includes(linkF);
     chk("24.23", "ชื่อเล่น/ชื่อจริง/นามสกุล/ชื่อของคนสาขาอื่นที่เป็นอีเมลหรือลิงก์บัญชี: ค้นบางส่วนไม่เจอ · คนสาขาตัวเองค้นได้ปกติ · ชื่อเล่นธรรมดาของคนที่ชื่อหลักเป็นอีเมลยังค้นเจอ", slid.length === 0 && blind.length === 0 && nickOk, "ไม่เจอ/เจอ/เจอ", [slid.slice(0, 12), slid.length, blind, nickOk]);
 
+    // จับคู่ตัวตนจากช่องทาง (`members.resolve`) โดยคนที่ถูกจำกัดสาขา
+    const w6 = `จับคู่${rand}`;
+    const rF = await mkMember(S.key, `${w6}ไกล`, UB, 1501);
+    const rO = await mkMember(S.key, `${w6}ใกล้`, UA, 1502);
+    const resolve = async (a: Any, input: Any): Promise<Any> => { try { return await run2("members.resolve", a, { channel: "WHATSAPP", ...input }); } catch (e) { return { status: (e as Any).status, err: (e as Error).message }; } };
+    const ext = (k: string) => `wa-${k}-${rand}`;
+    const linkedTo = async (k: string) => ((await P.memberChannelIdentity.findFirst({ where: { tenantId: S.t, externalId: ext(k) } }))?.customerId ?? null) as string | null;
+    const ids6 = (r: Any) => ((r.candidates ?? []) as Any[]).map((c) => c.id).sort();
+    const leak6: unknown[] = [];
+    const same6: unknown[] = [];
+    must(await api(S.key, "POST", "/members/resolve", { channel: "WHATSAPP", externalId: ext("far"), phone: phone(1501) }), "ผูกคนไกล");
+    for (const on of [false, true]) {
+      await setAll(on);
+      const k = on ? "on" : "off";
+      const byName = await resolve(apiActor, { externalId: ext(`${k}-n`), displayName: w6 });
+      const byPhone = await resolve(apiActor, { externalId: ext(`${k}-p`), phone: phone(1501), displayName: w6 });
+      const byLink = await resolve(apiActor, { externalId: ext("far"), displayName: w6 });
+      const none: Any = { customerId: null, matchedBy: null };
+      for (const [n, r] of [["ชื่อ", byName], ["เบอร์", byPhone], ["id ช่องทาง", byLink]] as [string, Any][]) {
+        const text = JSON.stringify(r);
+        if (!isDeepStrictEqual({ customerId: r.customerId, matchedBy: r.matchedBy }, none) || !isDeepStrictEqual(ids6(r), [rO]) || text.includes(rF) || text.includes("ไกล") || text.includes(phone(1501))) leak6.push([k, n, r]);
+      }
+      if ((await linkedTo(`${k}-p`)) !== null || (await linkedTo("far")) !== rF) leak6.push([k, "ผูกช่องทางของคนสาขาอื่น", await linkedTo(`${k}-p`)]);
+      const own1 = await resolve(apiActor, { externalId: ext(`${k}-o`), phone: phone(1502) });
+      const own2 = await resolve(apiActor, { externalId: ext(`${k}-o`) });
+      if (own1.customerId !== rO || own1.matchedBy !== "PHONE" || own2.customerId !== rO || own2.matchedBy !== "CHANNEL_ID") same6.push([k, "สาขาตัวเอง", own1, own2]);
+      const all1 = await resolve(ownerActor, { externalId: ext(`${k}-a`), displayName: w6 });
+      const all2 = await resolve(ownerActor, { externalId: ext(`${k}-b`), phone: phone(1501) });
+      const all3 = await api(S.key, "POST", "/members/resolve", { channel: "WHATSAPP", externalId: ext(`${k}-c`), displayName: w6 });
+      if (!isDeepStrictEqual(ids6(all1), [rF, rO].sort()) || all2.customerId !== rF || all2.matchedBy !== "PHONE" || !isDeepStrictEqual(ids6(all3.body?.data ?? {}), [rF, rO].sort())) same6.push([k, "ไม่จำกัดสาขา", all1, all2, sum(all3)]);
+    }
+    chk("24.24", "จับคู่ตัวตน: คนจำกัดสาขาไม่ได้รายชื่อ/ผลจับคู่ของคนสาขาอื่น (ชื่อคล้าย · เบอร์ · id ช่องทางที่ผูกแล้ว) และไม่ได้ผูกช่องทางให้คนสาขาอื่น ไม่ว่าสวิตช์เห็นทุกสาขาปิดหรือเปิด", leak6.length === 0, "null + เฉพาะสาขาตน", leak6);
+    chk("24.25", "จับคู่ตัวตน: คนสาขาตัวเองจับคู่ได้ (เบอร์ → id ช่องทาง) · เจ้าของและคีย์ API ได้ผลเดิม", same6.length === 0, "เดิม", same6);
+
     // เคยมาใช้บริการที่สาขา ก แล้ว = สมาชิกของสาขาตัวเอง ⇒ เห็นเต็ม
     await P.memberActivity.create({ data: { tenantId: S.t, customerId: far.id, module: "pos", type: "VISIT", summary: "ซื้อของ", unitId: UA } });
     await cool();
