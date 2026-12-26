@@ -1,5 +1,5 @@
 // ปฏิทินของบอร์ด (K7d · N13 · Calendar.png) — เปิดจากเมนู ⋯ ของบอร์ด "ดูเป็นปฏิทิน"
-//   params: boardId · ?sys · ?tray=1 (เปิดแผ่น "ยังไม่กำหนดวัน" เลย — มาจากไทม์ไลน์)
+//   params: boardId · ?sys · ?tray=1 (เปิดแผ่น "ยังไม่กำหนดวัน" เลย — มาจากไทม์ไลน์) · ?who=me | <userId>&whoName= (ตัวกรองคนของไทม์ไลน์ ให้จำนวนตรงกัน)
 //   เลือกวัน → งานของวันนั้น → แตะ = เปิดการ์ด (แท็บเล็ต = แผงเลื่อนจากขวา) · ยังไม่กำหนดวัน → แตะงาน → เลือกวัน (op: cards.setDue) มีย้อนกลับ
 //   ⋯: ดูของใคร · งานที่เสร็จแล้ว · งานจากระบบอื่น (อ่านอย่างเดียว) · ไม่มีท่าลาก
 import { useState } from "react";
@@ -8,11 +8,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { useWideScreen } from "@/src/components/ui/page";
 import { CalPane, LinkRow } from "@/src/features/kanban/CalPane";
-import { tasksWord } from "@/src/features/kanban/calView";
+import { tasksWord, type Who } from "@/src/features/kanban/calView";
 import { useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { DuePick, H2 } from "@/src/features/kanban/cardSheets";
 import { PersonFilter } from "@/src/features/kanban/pickPerson";
-import { PlanFrame, SwitchRow, ValueRow, WhoChip, whoWord } from "@/src/features/kanban/PlanBits";
+import { listBottom, PlanFrame, SwitchRow, ValueRow, WhoChip, whoWord } from "@/src/features/kanban/PlanBits";
 import { useKbT } from "@/src/features/kanban/strings";
 import { KbSheet, Opt, SubHead } from "@/src/features/kanban/ui";
 import { useCard } from "@/src/features/kanban/useCard";
@@ -24,20 +24,22 @@ import { useAuth } from "@/src/lib/auth-context";
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default function KanbanCalendarScreen() {
-  const params = useLocalSearchParams<{ boardId: string; sys?: string; tray?: string }>();
+  const params = useLocalSearchParams<{ boardId: string; sys?: string; tray?: string; who?: string; whoName?: string }>();
   const { activeTenantId } = useAuth();
   const boardId = one(params.boardId);
   if (!activeTenantId || !boardId) return null;
-  return <BoardCalendar key={`${activeTenantId}:${boardId}`} boardId={boardId} sys={one(params.sys) || null} tenantId={activeTenantId} tray={one(params.tray) === "1"} />;
+  const id = one(params.who);
+  const who: Who = id === "me" ? "me" : id ? { userId: id, name: one(params.whoName) } : null;
+  return <BoardCalendar key={`${activeTenantId}:${boardId}`} boardId={boardId} sys={one(params.sys) || null} tenantId={activeTenantId} tray={one(params.tray) === "1"} who={who} />;
 }
 
 type Sheet = "menu" | "person" | "tray" | { due: string };
-function BoardCalendar({ boardId, sys, tenantId, tray: startTray }: { boardId: string; sys: string | null; tenantId: string; tray: boolean }) {
+function BoardCalendar({ boardId, sys, tenantId, tray: startTray, who }: { boardId: string; sys: string | null; tenantId: string; tray: boolean; who: Who }) {
   const t = useKbT();
   const lang = useLang();
   const router = useRouter();
   const wide = useWideScreen();
-  const ctl = useBoardCal({ boardId, sys, tenantId });
+  const ctl = useBoardCal({ boardId, sys, tenantId, who });
   const [sheet, setSheet] = useState<Sheet | null>(startTray ? "tray" : null);
   const panel = useCardPanel<string>();
   const col = useListCol(panel);
@@ -61,7 +63,7 @@ function BoardCalendar({ boardId, sys, tenantId, tray: startTray }: { boardId: s
   return (
     <PlanFrame
       screen="calendar"
-      title={ctl.seen?.name ?? ""}
+      title={ctl.seen?.name ?? (ctl.blocked ? t("calWord") : "")}
       sys={ctl.systemId}
       onBack={back}
       onMenu={ctl.seen ? () => setSheet("menu") : undefined}
@@ -116,7 +118,7 @@ function BoardCalendar({ boardId, sys, tenantId, tray: startTray }: { boardId: s
         ctl={ctl}
         col={col}
         openId={panel.open ? panel.item : null}
-        bottom={96}
+        bottom={listBottom(ctl.fail)}
         chips={<WhoChip screen="calendar" who={ctl.who} onClear={() => ctl.setWho(null)} />}
         under={tray.length ? <LinkRow testID="kanban.calendar.tray" title={t("calNoDate")} sub={t(can ? "calNoDateSub" : "calNoDateSubView")} chip={tasksWord(tray.length, lang)} onPress={() => setSheet("tray")} /> : null}
         onPress={openCard}

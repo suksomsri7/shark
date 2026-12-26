@@ -3,7 +3,6 @@
 import { memo, useCallback, useState, type ReactElement } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { MonthGrid } from "@/src/components/calendar/MonthGrid";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { addMonths, monthYear, shortDate, ymOf } from "@/src/lib/cal-date";
@@ -12,6 +11,7 @@ import { Avatar } from "./CardBody";
 import type { useListCol } from "./CardPanel";
 import { H2 } from "./cardSheets";
 import { lateColors } from "./colors";
+import { MonthDays } from "./DayGrid";
 import { Sec } from "./HomeBody";
 import { Field } from "./homeSheets";
 import { useKbT } from "./strings";
@@ -53,7 +53,7 @@ const Row = memo(function Row({ x, on, onPress }: { x: TimeRow; on: boolean; onP
         ) : null}
       </View>
       <View style={[styles.track, { backgroundColor: c.chip.bg }]}>
-        <View style={[styles.bar, { left: pct(x.left), width: pct(x.width), backgroundColor: x.late ? red : x.done ? c.iconDim : c.accent }, x.cutL && styles.cutL, x.cutR && styles.cutR]} />
+        <View style={[styles.bar, x.left > 0.5 ? { right: pct(1 - x.left - x.width) } : { left: pct(x.left) }, { width: pct(x.width), backgroundColor: x.late ? red : x.done ? c.iconDim : c.accent }, x.cutL && styles.cutL, x.cutR && styles.cutR]} />
       </View>
     </Pressable>
   );
@@ -117,7 +117,7 @@ export function RangeSheet({ bar, today, onSave, onOpen, onClose }: { bar: TimeB
         <Text style={[styles.monthT, { color: c.text }]}>{monthYear(ym, lang)}</Text>
         <PlainIconBtn testID="kanban.range.next" icon="chevron-right" label={t("nextMonth")} onPress={() => setYm(addMonths(ym, 1))} />
       </View>
-      <MonthGrid testID="kanban.range.day" ym={ym} selected={which === "start" ? (d.start ?? "") : d.end} today={today} dots={{}} onPick={(day) => setPick((p) => (which === "start" ? { ...p, start: day } : { ...p, end: day }))} />
+      <MonthDays testID="kanban.range.day" ym={ym} selected={which === "start" ? (d.start ?? "") : d.end} today={today} onPick={(day) => setPick((p) => (which === "start" ? { ...p, start: day } : { ...p, end: day }))} />
       {which === "start" && d.start ? (
         <Pressable testID="kanban.range.clear" onPress={() => setPick((p) => ({ ...p, start: null }))} accessibilityRole="button" style={styles.clear}>
           <Text style={[styles.link, { color: c.text }]}>{t("startClear")}</Text>
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
   strike: { textDecorationLine: "line-through" },
   who: { flexDirection: "row", alignItems: "center", gap: 4 },
   more: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
-  track: { height: 10, borderRadius: 5, overflow: "hidden" },
+  track: { height: 10, borderRadius: 5 }, // ไม่ตัดขอบ: ปลายแท่งที่งานเลยช่วงต้องเห็นว่าตัดตรง
   bar: { position: "absolute", top: 0, bottom: 0, minWidth: 6, borderRadius: 5 },
   cutL: { borderTopLeftRadius: 0, borderBottomLeftRadius: 0 },
   cutR: { borderTopRightRadius: 0, borderBottomRightRadius: 0 },
@@ -176,7 +176,7 @@ const styles = StyleSheet.create({
   tickOn: { fontWeight: "700", textDecorationLine: "underline" },
   name: { fontSize: 16, lineHeight: 23, marginTop: -6, paddingBottom: 6 },
   list: { flexGrow: 0, flexShrink: 1 },
-  cal: { paddingBottom: 10, paddingHorizontal: 6 }, // MonthGrid ยื่นออกข้างละ 6
+  cal: { paddingBottom: 10, paddingHorizontal: 6 }, // MonthDays ยื่นออกข้างละ 6
   month: { flexDirection: "row", alignItems: "center", marginHorizontal: -6 },
   monthT: { flex: 1, textAlign: "center", fontSize: 16, lineHeight: 23, fontWeight: "600" },
   clear: { minHeight: 44, alignItems: "center", justifyContent: "center" },

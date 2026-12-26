@@ -5,11 +5,12 @@
 //      ด่านก่อนถึง = สคีมาของคำสั่งในทะเบียนจริง + ช่องที่ประตูแอปรับ (app-access) · ข้อผิดพลาดผ่าน mapError จริง
 process.env.TZ = "Pacific/Honolulu"; // เครื่องของผู้ใช้อยู่คนละเขตเวลากับร้าน — วันของงานต้องไม่เปลี่ยน
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { planServer, setDb } from "./kanban-plan-server.mjs";
 import { reactHost, settle } from "./kanban-react-host.mjs";
+import { screenTree, yoga } from "./kanban-yoga.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../../..");
@@ -59,7 +60,7 @@ const { mapError } = await from("api/respond.ts");
 const OP = Object.fromEntries(["boards.calendar", "boards.timeline", "calendar", "cards.setDue", "cards.update", "cards.get", "boards.get"].map((id) => [id, KANBAN_OPS.find((o) => o.id === id)]));
 
 // ───────── โค้ดแอป (hook จริง + ตัวล้วน) ─────────
-const H = await reactHost({ build, src: SRC, mobile: join(HERE, ".."), files: ["usePlan", "calView", "timeView", "planStore", "gate", "bus", "menus", "strings", "ruleForm", "ruleFormStore"] });
+const H = await reactHost({ build, src: SRC, mobile: join(HERE, ".."), files: ["usePlan", "calView", "timeView", "planStore", "planFails", "lateText", "useLate", "weeks", "panel", "gate", "bus", "menus", "strings", "ruleForm", "ruleFormStore"] });
 const F = H.M;
 
 // ───────── ประตู ─────────
@@ -195,13 +196,13 @@ await test("ตั้งวันจากถาด: ขึ้นจอทัน
 });
 await test("ตั้งวันล้ม: 500 = กลับถาด + บอกชื่องาน · เน็ตหลุดหลังเซิร์ฟเวอร์ทำแล้ว = ส่งซ้ำคีย์เดิม ไม่ทำสองครั้ง · 403 = บอกสิทธิ์และปิดการแก้", async () => {
   const bad = { status: 500, error: { code: "internal", message_th: "ขัดข้อง", message_en: "x" } }; const s = await cal(); net.cut = (q) => (q.m === "POST" ? bad : null); s.f().schedule("t1", DUE); await settle(60);
-  eq([s.f().data.tray.map((x) => x.id), titles(s.f(), "2026-12-26"), s.f().bar.bad, s.f().bar.text.includes("อบรมพนักงาน"), !!s.f().bar.undo], [["t1", "t2", "t3"], [], true, true, false], "500");
-  let n = 0; net.asked = []; net.cut = (q) => (q.m === "POST" && !n++ ? "lost" : null); s.f().schedule("t1", DUE); await settle(60); eq([writes().length, new Set(writes().map((w) => w.key)).size, DB.writes.length, titles(s.f(), "2026-12-26"), !!s.f().bar.undo], [2, 1, 1, ["t1"], true], "ส่งซ้ำ");
-  net.cut = (q) => (q.m === "POST" ? { status: 403, error: { code: "scope_missing", message_th: "ไม่มีสิทธิ์", message_en: "x" } } : null); DB.kanbanCard.push(C("t9", "อีกใบ", null)); await s.f().refresh(); await settle(); s.f().schedule("t9", DUE); await settle(60); eq([s.f().bar.text, s.f().can, s.f().data.tray.some((x) => x.id === "t9")], ["คุณยังไม่มีสิทธิ์แก้การ์ดนี้", false, true], "403");
+  eq([s.f().data.tray.map((x) => x.id), titles(s.f(), "2026-12-26"), s.f().bar, s.f().fail.text.includes("อบรมพนักงาน"), s.f().fail.again], [["t1", "t2", "t3"], [], null, true, false], "500");
+  let n = 0; net.asked = []; net.cut = (q) => (q.m === "POST" && !n++ ? "lost" : null); s.f().schedule("t1", DUE); await settle(60); eq([writes().length, new Set(writes().map((w) => w.key)).size, DB.writes.length, titles(s.f(), "2026-12-26"), !!s.f().bar.undo, s.f().fail], [2, 1, 1, ["t1"], true, null], "ส่งซ้ำ · ใบเดิมสำเร็จแล้ว ข้อความล้มหาย");
+  net.cut = (q) => (q.m === "POST" ? { status: 403, error: { code: "scope_missing", message_th: "ไม่มีสิทธิ์", message_en: "x" } } : null); DB.kanbanCard.push(C("t9", "อีกใบ", null)); await s.f().refresh(); await settle(); s.f().schedule("t9", DUE); await settle(60); eq([s.f().fail.text, s.f().can, s.f().data.tray.some((x) => x.id === "t9")], ["คุณยังไม่มีสิทธิ์แก้การ์ดนี้", false, true], "403");
 });
 await test("ใบสะท้อนในถาด: ไม่เขียนทับกำหนดส่งของต้นฉบับ (รุ่น production ไม่บอกว่าเป็นใบสะท้อน ⇒ ถาม cards.get ก่อน) · รุ่นที่บอก = จอรู้ล่วงหน้า · วันเริ่มหลังวันที่เลือก = ไม่ส่ง บอกวิธีแก้", async () => {
-  const s = await cal(); s.f().schedule("t3", DUE); await settle(60); eq([writes().length, DB.kanbanCard.find((k) => k.id === "m1").dueAt.toISOString(), s.f().bar.text, s.f().data.tray.some((x) => x.id === "t3")], [0, "2026-12-29T05:00:00.000Z", "“สะท้อน” เป็นงานจากบอร์ดอื่น แตะอีกครั้งเพื่อเปิดการ์ดแล้วดูหรือเปลี่ยนวันที่นั่น", true], "ไม่ทับ"); eq([s.f().mirrored("t3"), s.f().mirrored("t1")], [true, false], "แตะครั้งหน้าเปิดการ์ด");
-  s.f().schedule("t2", DUE); await settle(60); eq([writes().length, s.f().bar.text.includes("เริ่ม จ. 28 ธ.ค."), s.f().data.tray.some((x) => x.id === "t2")], [0, true, true], "วันเริ่ม"); s.f().schedule("t2", "2026-12-30T11:00:00.000Z"); await settle(60); eq([writes().length, titles(s.f(), "2026-12-30")], [1, ["t2"]], "หลังวันเริ่ม = ได้");
+  const s = await cal(); s.f().schedule("t3", DUE); await settle(60); eq([writes().length, DB.kanbanCard.find((k) => k.id === "m1").dueAt.toISOString(), s.f().fail.text, s.f().data.tray.some((x) => x.id === "t3")], [0, "2026-12-29T05:00:00.000Z", "“สะท้อน” เป็นงานจากบอร์ดอื่น แตะอีกครั้งเพื่อเปิดการ์ดแล้วดูหรือเปลี่ยนวันที่นั่น", true], "ไม่ทับ"); eq([s.f().mirrored("t3"), s.f().mirrored("t1")], [true, false], "แตะครั้งหน้าเปิดการ์ด");
+  s.f().closeFail(); s.f().schedule("t2", DUE); await settle(60); eq([writes().length, s.f().fail.text.includes("“จองรถ” เริ่ม จ. 28 ธ.ค."), s.f().data.tray.some((x) => x.id === "t2")], [0, true, true], "วันเริ่ม"); s.f().schedule("t2", "2026-12-30T11:00:00.000Z"); await settle(60); eq([writes().length, titles(s.f(), "2026-12-30"), s.f().fail], [1, ["t2"], null], "หลังวันเริ่ม = ได้");
   net.tellMirror = true; await s.f().refresh(); await settle(); eq([...s.f().data.mirrors], ["t3"], "รุ่นถัดไป");
 });
 await test("ตั้งสองใบรัว ๆ: ส่งทีละใบตามลำดับ · ใบแรกล้มใบที่สองยังอยู่ · โหลดที่คาบเกี่ยวกับการเขียนไม่ดึงของเก่ากลับ", async () => {
@@ -257,11 +258,79 @@ await test("ไทม์ไลน์: ซูมเดือน/3 เดือน
 await test("แก้ช่วงวัน: ขึ้นจอทันที · ส่ง startAt+dueAt (คงเวลาเดิม · วันเริ่มใหม่ = เที่ยงคืนไทย) · ย้อนได้ทั้งสองค่า · ล้มแล้วกลับ · ไม่ได้แก้ = ไม่ส่ง", async () => {
   const s = await tl(); const bar = (id) => row(s.f(), id).bar; const go = gate((q) => q.m === "PATCH"); eq(s.f().setRange(bar("k2"), { start: "2026-12-21", end: "2026-12-25" }), true, "ส่ง"); await settle(); eq([row(s.f(), "k2").when, s.f().bar], ["จ. 21 – ศ. 25 · 5 วัน", null], "ทันที"); await go(); await settle(60);
   eq([writes()[0].path, writes()[0].body], ["/cards/k2", { startAt: "2026-12-20T17:00:00.000Z", dueAt: "2026-12-25T16:59:00.000Z" }], "เนื้อ"); eq([s.f().bar.text, !!s.f().bar.undo], ["แก้ช่วงวันแล้ว", true], "แถบ"); s.f().undo(); await settle(60); const k = DB.kanbanCard.find((x) => x.id === "k2"); eq([k.startAt, k.dueAt.toISOString(), row(s.f(), "k2").when], [null, "2026-12-23T16:59:00.000Z", "พ. 23 · วันเดียว"], "ย้อน");
-  net.cut = (q) => (q.m === "PATCH" ? { status: 500, error: { code: "internal", message_th: "x", message_en: "x" } } : null); s.f().setRange(bar("k1"), { start: null }); await settle(60); eq([row(s.f(), "k1").when, s.f().bar.bad], ["อ. 22 – พ. 23 · 2 วัน", true], "ล้ม"); net.cut = null; net.asked = []; eq([s.f().setRange(bar("k1"), {}), s.f().setRange(bar("k1"), { start: "2026-12-22" }), writes().length], [false, false, 0], "ไม่เปลี่ยน");
+  net.cut = (q) => (q.m === "PATCH" ? { status: 500, error: { code: "internal", message_th: "x", message_en: "x" } } : null); s.f().setRange(bar("k1"), { start: null }); await settle(60); eq([row(s.f(), "k1").when, !!s.f().fail], ["อ. 22 – พ. 23 · 2 วัน", true], "ล้ม"); net.cut = null; net.asked = []; eq([s.f().setRange(bar("k1"), {}), s.f().setRange(bar("k1"), { start: "2026-12-22" }), writes().length], [false, false, 0], "ไม่เปลี่ยน");
 });
 await test("วันเริ่มหลังกำหนดส่ง = ไม่ส่ง (จอบอกเอง) · วันเดียวกันแต่เวลาเริ่มเดิมช้ากว่า = เริ่มต้นวัน ผ่านเซิร์ฟเวอร์จริง · เอาวันเริ่มออกได้ · ปลายเดือนอธิกสุรทิน", async () => {
   const b = { startAt: "2026-12-22T08:00:00.000Z", dueAt: "2026-12-23T03:00:00.000Z" }; eq([F.rangeDraft(b, { start: "2026-12-24" }).bad, F.rangeDraft(b, { end: "2026-12-21" }).bad, F.rangeDraft(b, { start: "2026-12-23" })], [true, true, { start: "2026-12-23", end: "2026-12-23", startAt: "2026-12-22T17:00:00.000Z", dueAt: b.dueAt, bad: false, changed: true }], "ร่าง"); eq([F.rangeDraft(b, { start: null }).startAt, F.rangeDraft(b, {}).changed, F.rangeDraft(b, { end: "2028-02-29" }).dueAt], [null, false, "2028-02-29T03:00:00.000Z"], "ล้าง/เดิม");
-  DB.kanbanCard.find((x) => x.id === "k1").startAt = new RealDate("2026-12-22T13:00:00.000Z"); const s = await tl(); eq(s.f().setRange(row(s.f(), "k1").bar, { start: "2026-12-26" }), false, "ผิดไม่ส่ง"); eq(writes().length, 0, "ศูนย์"); s.f().setRange(row(s.f(), "k1").bar, { start: "2026-12-23" }); await settle(60); eq([s.f().bar.bad ?? false, row(s.f(), "k1").when], [false, "พ. 23 · วันเดียว"], "ผ่านจริง");
+  DB.kanbanCard.find((x) => x.id === "k1").startAt = new RealDate("2026-12-22T13:00:00.000Z"); const s = await tl(); eq(s.f().setRange(row(s.f(), "k1").bar, { start: "2026-12-26" }), false, "ผิดไม่ส่ง"); eq(writes().length, 0, "ศูนย์"); s.f().setRange(row(s.f(), "k1").bar, { start: "2026-12-23" }); await settle(60); eq([!!s.f().fail, row(s.f(), "k1").when], [false, "พ. 23 · วันเดียว"], "ผ่านจริง");
+});
+
+// ───────── แก้ตามผู้ตรวจ (R1) ─────────
+const { monthCells } = await import(pathToFileURL(join(HERE, "../src/lib/cal-date.ts")).href);
+const card = (id) => DB.kanbanCard.find((k) => k.id === id);
+const at = (x) => x?.toISOString() ?? null;
+const BOOM = { status: 500, error: { code: "internal", message_th: "ขัดข้อง", message_en: "x" } };
+const PHONES = [320, 360, 375, 384, 390, 1080 / 2.75, 392.73, 393, 402, 1080 / 2.625, 412, 414, 420, 428, 430, 440, 768, 820];
+await test("ร1 ตัดแถว: ทุกเดือนของ 2 ปี แถวละ 7 เสมอ (เดือน 4/5/6 แถว) · ไม่มีตารางวันไหนในบอร์ดงานใช้การตกแถวเอง/กว้าง 1 ใน 7 เป็นเปอร์เซ็นต์ หรือตารางของกลาง", () => {
+  const seen = new Set(); for (const [y, m] of Array.from({ length: 24 }, (_, i) => [2026 + Math.floor(i / 12), (i % 12) + 1])) { const ym = `${y}-${String(m).padStart(2, "0")}`; const full = F.weekRows(F.gridDays({ mode: "month", ym, day: `${ym}-01` })); const mini = F.weekRows(monthCells(ym)); for (const r of [...full, ...mini]) if (r.length !== 7) throw new Error(`${ym} แถว ${r.length}`); if (full.flat().includes(null)) throw new Error(`${ym} มีช่องว่าง`); eq(full.length, mini.length, ym); for (const r of mini) r.forEach((d, i) => { if (d && new RealDate(d).getUTCDay() !== i) throw new Error(`${d} อยู่ช่อง ${i}`); }); seen.add(full.length); }
+  eq([...seen].sort(), [4, 5, 6], "จำนวนแถว"); const files = [SRC, join(HERE, "../app/(app)/kanban")].flatMap((d) => readdirSync(d, { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => join(d, f)));
+  for (const f of files) { const x = readFileSync(f, "utf8"); if (/100 \/ 7|14\.28/.test(x)) throw new Error(`${f}: กว้าง 1/7`); if (/from "[^"]*components\/calendar/.test(x)) throw new Error(`${f}: ใช้ตารางของกลาง`); }
+  const grid = readFileSync(join(SRC, "DayGrid.tsx"), "utf8"); if (/flexWrap|%["`']/.test(grid)) throw new Error("DayGrid ตกแถวเอง");
+});
+await test("ร1 ตัวจัดวางของ React Native จริง (Yoga): จอ 320–820 × ความหนาแน่น 2/2.75/3 และแท็บเล็ตแผงเปิด — ทุกแถว 7 ช่อง ไม่ตกบรรทัด ช่องวันตรงหัววัน · ช่อง ≥ 44 ตั้งแต่จอ 360 · แผ่นย่อหน้าตาเท่าของกลาง · ตัวคุม: แบบเดิมต้องแตก", async () => {
+  const mobile = join(HERE, ".."), g = await screenTree({ build, src: SRC, mobile, entry: "DayGrid.tsx" }), old = await screenTree({ build, src: join(mobile, "src/components/calendar"), mobile, entry: "MonthGrid.tsx" }); const Y = yoga(mobile);
+  try {
+    const cells = (ym, mode = "month") => F.cellsOf(null, { mode, ym, day: `${ym}-05` }, "2026-12-23", "th"); const pick = { onPick() {} }; const sheet = (n) => ({ type: "View", style: { paddingHorizontal: 6 }, kids: [n] });
+    const check = (t, what, scale, min) => { const head = t.kids[0].kids.map((k) => k.x); for (const r of t.kids) { eq([r.kids.length, new Set(r.kids.map((k) => k.y)).size], [7, 1], `${what} แถว`); r.kids.forEach((k, i) => { if (Math.abs(k.x - head[i]) > 0.01 || k.x + k.w > r.w + 1 / scale + 0.001 || (i && k.x < r.kids[i - 1].x + 1)) throw new Error(`${what} ช่อง ${i} ที่ ${k.x}`); if (min && r !== t.kids[0] && (k.w < min || k.h < 44)) throw new Error(`${what} ช่อง ${k.w}×${k.h}`); }); } };
+    const panels = [768, 820, 834, 1024].flatMap((w) => { const area = w - 68; return [F.listBox(area, 0).width, F.listBox(area, F.panelWidth(area)).width]; });
+    for (const scale of [2, 2.75, 3]) for (const [w, isPhone] of [...PHONES.map((x) => [x, true]), ...panels.map((x) => [x, false])]) {
+      const big = Y.layout(g.tree(g.M.CalGrid, { cells: cells("2027-05"), ...pick }), w - 40, scale); eq(big.kids.length, 7, "หัว + 6 แถว"); check(big, `ปฏิทิน ${w}@${scale}`, scale, isPhone && w >= 360 ? 44 : 0); check(Y.layout(g.tree(g.M.CalGrid, { cells: cells("2026-12", "week"), ...pick }), w - 40, scale), `สัปดาห์ ${w}@${scale}`, scale);
+      check(Y.layout(sheet(g.tree(g.M.MonthDays, { testID: "d", ym: "2026-12", selected: "2026-12-05", today: "2026-12-23", ...pick })), w - 40, scale).kids[0], `แผ่น ${w}@${scale}`, scale);
+    }
+    // ของกลางกับของเรา: กล่องทุกใบตรงกัน (ต่างได้เศษพิกเซล) ที่ความกว้างซึ่งของกลางไม่แตก
+    const both = [g.tree(g.M.MonthDays, { testID: "d", ym: "2026-12", selected: "2026-12-05", today: "2026-12-23", ...pick }), old.tree(old.M.MonthGrid, { testID: "d", ym: "2026-12", selected: "2026-12-05", today: "2026-12-23", dots: {}, ...pick })];
+    const boxes = (t) => { const out = {}; const go = (n, x, y) => { if (n.id && n.id !== "d") out[n.id] = [x + n.x, y + n.y, n.w, n.h, String(n.style.borderRadius), String(n.style.backgroundColor ?? "")]; if (n.type === "Text") out[`t${n.text}:${Math.round(y + n.y)}`] = [y + n.y, String(n.style.fontSize), n.style.fontWeight ?? null]; n.kids.forEach((k) => go(k, x + n.x, y + n.y)); }; go(t, 0, 0); return out; };
+    for (const w of [375, 390, 393, 412]) { const [mine, his] = both.map((t) => Y.layout(sheet(t), w - 40, 3)); eq(mine.h, his.h, `สูง ${w}`); const [a, b] = [boxes(mine), boxes(his)]; eq(Object.keys(a).sort(), Object.keys(b).sort(), "testID"); for (const k in a) a[k].forEach((v, i) => { if (typeof v === "number" ? Math.abs(v - b[k][i]) > 1 : v !== b[k][i]) throw new Error(`${w} ${k}: ${a[k]} ≠ ${b[k]}`); }); }
+    // ตัวคุม: ตัวรันนี้เห็นบั๊กจริง
+    const perRow = (t) => t.kids.filter((k) => k.y === t.kids[0].y).length; eq([360, 402, 430, 390].map((w) => perRow(Y.layout(sheet(both[1]), w - 40, 3).kids[0])), [6, 6, 6, 7], "ของกลางแตก"); const was = { type: "View", style: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8 }, kids: Array.from({ length: 14 }, () => ({ type: "View", style: { width: `${100 / 7}%`, height: 44 }, kids: [] })) }; eq([390, 1080 / 2.75, 393].map((w) => perRow(Y.layout(was, w - 40, 3))), [6, 6, 7], "แบบเดิมแตก");
+  } finally { Y.close(); }
+});
+await test("ค1 ไทม์ไลน์ส่งเฉพาะช่องที่เปลี่ยน: คนอื่นแก้วันเริ่มระหว่างจอค้าง เราแก้แค่กำหนดส่ง = วันเริ่มของเขาอยู่ครบ (updateCardFields จริง) · เอาวันเริ่มออก = ส่ง null จริง กำหนดส่งคงเดิม · ย้อนคืนเฉพาะช่องนั้น", async () => {
+  const s = await tl(); const bar = (id) => row(s.f(), id).bar; card("k1").startAt = Z("2026-12-20T00:00:00"); s.f().setRange(bar("k1"), { end: "2026-12-25" }); await settle(60);
+  eq([writes()[0].body, at(card("k1").startAt), at(card("k1").dueAt), s.f().bar.text], [{ dueAt: "2026-12-25T11:00:00.000Z" }, "2026-12-19T17:00:00.000Z", "2026-12-25T11:00:00.000Z", "ตั้งกำหนดส่งแล้ว ศ. 25 ธ.ค. 18:00"], "กำหนดส่ง"); s.f().undo(); await settle(60); eq([writes()[1].body, at(card("k1").startAt), at(card("k1").dueAt)], [{ dueAt: "2026-12-23T11:00:00.000Z" }, "2026-12-19T17:00:00.000Z", "2026-12-23T11:00:00.000Z"], "ย้อน");
+  card("k1").dueAt = Z("2026-12-24T18:00:00"); s.f().setRange(bar("k1"), { start: null }); await settle(60); eq([writes()[2].body, card("k1").startAt, at(card("k1").dueAt)], [{ startAt: null }, null, "2026-12-24T11:00:00.000Z"], "เอาออก"); s.f().undo(); await settle(60); eq([writes()[3].body, at(card("k1").startAt)], [{ startAt: "2026-12-19T17:00:00.000Z" }, "2026-12-19T17:00:00.000Z"], "คืนวันเริ่ม");
+});
+await test("ค2 ย้อนกลับ = ค่าที่อยู่บนเซิร์ฟเวอร์ก่อนเขียนจริง: 23 → 25 (ล้ม) → 26 (สำเร็จ) → ย้อน = 23 ทั้งที่กดใบที่สองระหว่างใบแรกรอผล · จอค้างค่าเก่า (คนอื่นแก้เป็น 24 ไปแล้ว) = ย้อนเป็น 24", async () => {
+  const s = await tl(); let n = 0; net.cut = (q) => (q.m === "PATCH" && !n++ ? BOOM : null); const go = gate((q) => q.m === "PATCH"); s.f().setRange(row(s.f(), "k2").bar, { end: "2026-12-25" }); await settle(); s.f().setRange(row(s.f(), "k2").bar, { end: "2026-12-26" }); await settle(); eq(row(s.f(), "k2").bar.endDay, "2026-12-26", "ทันที"); await go(); await settle(80);
+  eq([at(card("k2").dueAt), !!s.f().bar?.undo], ["2026-12-26T16:59:00.000Z", true], "ผล"); s.f().undo(); await settle(80); eq([at(card("k2").dueAt), row(s.f(), "k2").bar.endDay, s.f().bar.text], ["2026-12-23T16:59:00.000Z", "2026-12-23", "เอาวันเดิมกลับมาแล้ว"], "ย้อน");
+  card("k2").dueAt = Z("2026-12-24T20:00:00"); s.f().setRange(row(s.f(), "k2").bar, { end: "2026-12-26" }); await settle(60); s.f().undo(); await settle(60); eq(at(card("k2").dueAt), "2026-12-24T13:00:00.000Z", "ค่าจริง ไม่ใช่ค่าบนจอ");
+});
+await test("ค3 ข้อความล้มไม่หาย: ใบแรกล้ม ใบสองสำเร็จ = เห็นทั้งคู่ ปิดแยกกัน · ล้มสองใบ = บอกจำนวนและชื่อครบ · ใบนั้นสำเร็จทีหลัง = ข้อความของใบนั้นหาย", async () => {
+  DB.kanbanCard.push(C("t8", "ใบสอง", null), C("t9", "ใบสาม", null)); const s = await cal(); const bad = new Set(["/cards/t1/due", "/cards/t8/due"]); net.cut = (q) => (q.m === "POST" && bad.has(q.path) ? BOOM : null); s.f().schedule("t1", DUE); s.f().schedule("t9", DUE); await settle(80);
+  eq([s.f().fail.text, s.f().bar.text, !!s.f().bar.undo], ["“อบรมพนักงาน” ยังไม่ได้เปลี่ยนวัน · ขัดข้อง", "ตั้งกำหนดส่งแล้ว ส. 26 ธ.ค. 18:00", true], "ทั้งคู่"); s.f().closeBar(); await settle(); eq([!!s.f().fail, s.f().bar], [true, null], "ปิดเฉพาะผลสำเร็จ"); s.f().schedule("t8", DUE); await settle(80); eq(s.f().fail.text, "เปลี่ยนวันไม่สำเร็จ 2 งาน: “อบรมพนักงาน” “ใบสอง” · ขัดข้อง", "รวม");
+  bad.clear(); s.f().schedule("t1", DUE); await settle(80); eq(s.f().fail.text, "“ใบสอง” ยังไม่ได้เปลี่ยนวัน · ขัดข้อง", "เหลือใบเดียว"); s.f().closeFail(); await settle(); eq(s.f().fail, null, "ปิด"); const many = F.failText(Array.from({ length: 9 }, (_, i) => ({ cardId: `c${i}`, title: `งาน ${i}`, text: "x" })), (k, v) => F.kbTranslate("th", k, v)); eq([many.includes("9 งาน"), many.includes("“งาน 5”"), many.includes("และอีก 3 งาน")], [true, true, true], "เกินหก");
+});
+await test("ค3 ปิดจอแล้วล้มหลายใบ: ไม่มีจอฟัง = จอถัดไปบอกครบทุกใบ · มีจออื่นฟังอยู่ (มาทีละใบ) = ใบหลังไม่ทับใบก่อน · จอปฏิทินที่เปิดใหม่ไม่ให้ผลสำเร็จทับ", async () => {
+  for (const how of ["nobody", "listening"]) {
+    DB.kanbanCard.push(C(`u${how}`, "ใบสอง", null)); const s = await cal(); net.cut = (q) => (q.m === "POST" ? BOOM : null); const go = gate((q) => q.m === "POST"); s.f().schedule("t1", DUE); s.f().schedule(`u${how}`, DUE); await settle(); await s.r.unmount(); const said = []; const ear = () => mount(() => F.useLateFails("t", (x) => said.push(x)), {});
+    if (how === "listening") await ear(); await go(); await settle(80); if (how === "nobody") await ear(); eq([said.at(-1), said.length], ["เปลี่ยนวันไม่สำเร็จ 2 งาน: “อบรมพนักงาน” “ใบสอง” · ขัดข้อง", how === "nobody" ? 1 : 2], how); for (const x of open.splice(0)) await x.unmount();
+  }
+  F.emitLate({ owner: "u:t", cardId: "plan:calendar:b1:t1", title: "อบรมพนักงาน", text: "ล้ม", dates: "" }); net.cut = null; const s = await mount((p) => { const c = F.useBoardCal(p); F.useLateFails("t", c.warn); return c; }, AT); eq(s.value.fail.text, "ล้ม", "จอใหม่"); DB.kanbanCard.push(C("t8", "ใบสอง", null)); await s.value.refresh(); await settle(); s.value.schedule("t8", DUE); await settle(60); eq([s.value.fail?.text, !!s.value.bar?.undo], ["ล้ม", true], "ไม่ทับ"); s.value.schedule("t1", DUE); await settle(60); eq(s.value.fail, null, "ใบนั้นสำเร็จ");
+});
+await test("ค4 ย้อนกลับไม่ทับคนอื่น: ตั้ง 26 → อีกคนแก้เป็น 30 → ย้อน = ไม่เขียน บอกว่ามีคนแก้แล้ว จอเห็น 30 (ปฏิทินและไทม์ไลน์) · คนอื่นแก้อีกช่อง = ย้อนได้ · ย้อนรอบก่อนถึงเซิร์ฟเวอร์แล้วแต่คำตอบหาย = ลองอีกครั้งไม่เขียนซ้ำ ไม่โทษคนอื่น", async () => {
+  const s = await cal(); s.f().schedule("t1", DUE); await settle(60); card("t1").dueAt = Z("2026-12-30T18:00:00"); s.f().undo(); await settle(80); eq([writes().length, at(card("t1").dueAt), s.f().fail.text, s.f().bar, titles(s.f(), "2026-12-30"), s.f().data.tray.some((x) => x.id === "t1")], [1, "2026-12-30T11:00:00.000Z", "มีคนเปลี่ยนวันของ “อบรมพนักงาน” ไปแล้ว จึงไม่ได้ย้อนกลับ กำหนดส่งตอนนี้: พ. 30 ธ.ค. 18:00", null, ["t1"], false], "ปฏิทิน");
+  const x = await tl(); net.asked = []; x.f().setRange(row(x.f(), "k2").bar, { end: "2026-12-24" }); await settle(60); card("k2").dueAt = Z("2026-12-25T18:00:00"); x.f().undo(); await settle(80); eq([writes().length, at(card("k2").dueAt), row(x.f(), "k2").bar.endDay, !!x.f().fail], [1, "2026-12-25T11:00:00.000Z", "2026-12-25", true], "ไทม์ไลน์");
+  x.f().setRange(row(x.f(), "k2").bar, { end: "2026-12-26" }); await settle(60); card("k2").startAt = Z("2026-12-22T00:00:00"); x.f().undo(); await settle(60); eq([at(card("k2").dueAt), at(card("k2").startAt), x.f().bar.text], ["2026-12-25T11:00:00.000Z", "2026-12-21T17:00:00.000Z", "เอาวันเดิมกลับมาแล้ว"], "อีกช่อง");
+  x.f().setRange(row(x.f(), "k1").bar, { end: "2026-12-26" }); await settle(60); net.cut = (q) => (q.m === "PATCH" ? "lost" : null); x.f().undo(); for (let i = 0; i < 80 && !x.f().fail; i++) await settle(100); eq([x.f().fail.again, at(card("k1").dueAt)], [true, "2026-12-23T11:00:00.000Z"], "คำตอบหาย"); net.cut = null; const n = writes().length; x.f().retryFail(); await settle(80); eq([writes().length - n, x.f().fail, x.f().bar.text], [0, null, "เอาวันเดิมกลับมาแล้ว"], "ลองอีกครั้ง");
+});
+await test("ตั้งวันข้ามเดือน: งานขึ้นจอเดือนใหม่ทันที (ยังไม่โหลด ไม่บอกว่าวันอื่นว่าง) · เดือนใหม่โหลดเสร็จระหว่างเขียน = เห็นครบ ไม่รออีกรอบ · ล้ม = กลับถาด", async () => {
+  const s = await cal(); const A = gate((q) => q.path === "/cards/t1/due" || (q.m === "GET" && q.query.from?.startsWith("2026-12-26"))); s.f().schedule("t1", "2027-01-05T11:00:00.000Z"); await settle(); const c = (d) => s.f().cells.find((x) => x.day === d);
+  eq([s.f().title, titles(s.f(), "2027-01-05"), s.f().data.partial, c("2027-01-05").dot, c("2027-01-01").label, s.f().lines[0].n], ["มกราคม 2570", ["t1"], true, "task", "ศุกร์ 1 ม.ค.", ""], "ทันที"); await A(); await settle(80); eq([titles(s.f(), "2027-01-05"), titles(s.f(), "2027-01-01"), s.f().data.partial, s.f().lines[0].n], [["t1"], ["k6"], undefined, "1 งาน"], "จบ");
+  s.f().undo(); await settle(80); s.f().pick("2026-12-23"); await settle(); net.cut = (q) => (q.m === "POST" ? BOOM : null); DB.kanbanCard.push(C("k66", "ก.พ.", "2027-02-10T12:00:00")); const B = gate((q) => q.m === "POST"); s.f().schedule("t1", "2027-02-10T11:00:00.000Z"); await settle(60); eq([titles(s.f(), "2027-02-10"), s.f().data.partial], [["k66", "t1"], undefined], "โหลดเสร็จระหว่างเขียน"); await B(); await settle(80); eq([titles(s.f(), "2027-02-10"), s.f().data.tray.some((x) => x.id === "t1"), !!s.f().fail], [["k66"], true, true], "ล้ม");
+});
+await test("ไทม์ไลน์ ↔ ปฏิทิน: จำนวน \"ยังไม่กำหนดวัน\" ตรงกับถาด ทั้งเปิดงานเสร็จและกรองคน · วันสุดท้ายที่บอกบนจอ = ปลายช่วงของเซิร์ฟเวอร์จริง (งานวันถัดไปไม่มีในคำตอบ)", async () => {
+  DB.kanbanCardAssignee.push({ cardId: "t1", userId: "u1", tenantId: "t" }); const s = await tl(); s.f().setDone(true); await settle(); const c = await cal(); eq([s.f().data.unscheduled, c.f().data.tray.length, s.f().lines.some((x) => x.id === "k7")], [3, 3, true], "งานเสร็จ"); s.f().setWho("me"); await settle(); const mine = await cal({ who: "me" }); eq([s.f().data.unscheduled, mine.f().data.tray.length, mine.f().who], [1, 1, "me"], "ของฉัน");
+  for (const zoom of ["week", "month", "quarter"]) { const w = F.timeWin(zoom, "2026-12-23"), last = F.lastDue(w); eq(new RealDate(+S.timelineWindow("quarter", new Date(), w.from).to).toISOString(), new RealDate(ms(`${last}T23:59:59.999+07:00`)).toISOString(), zoom); }
 });
 
 // ───────── ค้างจาก K7c ─────────

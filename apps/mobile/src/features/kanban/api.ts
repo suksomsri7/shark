@@ -525,8 +525,8 @@ export const planApi = {
   timeline: async (scope: Scope, boardId: string, q: TimeQuery): Promise<TimeData> => timelineOf(await call<ApiTimeline>("GET", `/boards/${id(boardId)}/timeline`, { scope, ms: SLOW_CALL_MS, query: timelineQuery(q) })),
   /** op cards.setDue (กำหนดส่งอย่างเดียว · วันเริ่มของการ์ดไม่ถูกแตะ) */
   setDue: (scope: Scope, cardId: string, to: Dates, key: string) => call("POST", `/cards/${id(cardId)}/due`, { scope, key, body: { dueAt: to.dueAt ?? null } }),
-  /** op cards.update (วันเริ่ม + กำหนดส่ง) */
-  setRange: (scope: Scope, cardId: string, to: Dates, key: string) => call("PATCH", `/cards/${id(cardId)}`, { scope, key, body: { startAt: to.startAt ?? null, dueAt: to.dueAt ?? null } }),
+  /** op cards.update (วันเริ่ม/กำหนดส่ง) · ไม่ส่งช่อง = เซิร์ฟเวอร์คงไว้ · null = ลบ ⇒ ส่งเฉพาะช่องที่มีใน `to` */
+  setRange: (scope: Scope, cardId: string, to: Dates, key: string) => call("PATCH", `/cards/${id(cardId)}`, { scope, key, body: { ...(to.startAt !== undefined ? { startAt: to.startAt } : {}), ...(to.dueAt !== undefined ? { dueAt: to.dueAt } : {}) } }),
   /** op cards.get — ใบสะท้อนได้ค่าของต้นฉบับ */
   truth: async (scope: Scope, cardId: string): Promise<Truth> => {
     const c = await call<{ startAt?: string | null; dueAt: string | null; mirror?: { isMirror?: boolean } }>("GET", `/cards/${id(cardId)}`, { scope });

@@ -1,22 +1,25 @@
 // ที่เก็บของจอปฏิทิน/ไทม์ไลน์ (K7d) — โหลดทีละช่วง · ตั้งวันแล้วขึ้นจอทันที ล้มแล้วกลับ · ย้อนกลับ — ไม่แตะ React/เครือข่าย (ข้อสอบ: apps/mobile/qc/kanban-k7d-logic.mjs)
 //   ที่เห็น = ข้อมูลของเซิร์ฟเวอร์ (ช่วงละก้อน) + ที่สำเร็จแล้วแต่ยังไม่ได้อ่านใหม่ (`sure`) + ที่ยังรอผล (`wait`)
 //   🔴 คำตอบของช่วงเก่าที่มาช้าไม่มีวันขึ้นจอ (`seq`) · คำตอบที่คาบเกี่ยวกับการเขียนทิ้งแล้วถามใหม่ (`writes`)
+//   🔴 ก่อนเขียนทุกครั้งอ่านของจริงของการ์ด (`truth`): ปุ่มย้อนกลับคืนค่าที่อยู่บนเซิร์ฟเวอร์ก่อนเขียนจริง ไม่ใช่ค่าที่จอเห็น · ก่อนย้อนถ้ามีคนแก้ต่อไปแล้ว = ไม่เขียน บอกผู้ใช้
 //   🔴 ปุ่มย้อนกลับขึ้นหลังรู้ผลว่าสำเร็จเท่านั้น (ระหว่างรอไม่มีปุ่มที่ดูเหมือนยกเลิกคำสั่งได้) · ผลล้มถึงผู้ใช้เสมอ: จออยู่ข้างหน้า = แถบ · ไม่อยู่ = ส่งต่อ (`onLate`)
 import { inProgress, isUnknownOp, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 
 export type Dates = { startAt?: string | null; dueAt?: string | null };
-/** หนึ่งการตั้งวัน · `was` = ค่าเดิมที่จอเห็น · `ask` = จอไม่รู้ค่าเดิมแน่ (ใบที่ "ยังไม่กำหนดวัน" อาจเป็นใบสะท้อน) ถามการ์ดก่อนส่ง */
-export type Edit = { cardId: string; title: string; to: Dates; was: Dates; ask?: boolean };
+/** หนึ่งการตั้งวัน · `to` มีเฉพาะช่องที่เปลี่ยน (ช่องที่ไม่มี = เซิร์ฟเวอร์คงไว้) · `was` = ค่าเดิมของช่องพวกนั้น (การย้อน: ค่าที่เราเพิ่งเขียน) */
+export type Edit = { cardId: string; title: string; to: Dates; was: Dates };
 /** ของจริงของการ์ดก่อนเขียน (cards.get · ใบสะท้อน = ค่าของต้นฉบับ) */
 export type Truth = { startAt: string | null; dueAt: string | null; mirror: boolean };
 export type PlanNotice =
   | { kind: "set"; undo: Edit }
-  | { kind: "undone" }
+  | { kind: "undone"; cardId: string }
   /** งานจากบอร์ดอื่น: ตั้งวันจากที่นี่จะไปทับวันของต้นฉบับ — ไม่ได้ส่งอะไร */
   | { kind: "mirror"; edit: Edit }
   /** วันเริ่มของการ์ด (`start`) อยู่หลังวันที่เลือก — ไม่ได้ส่งอะไร */
   | { kind: "order"; edit: Edit; start: string }
-  | { kind: "denied" }
+  /** มีคนแก้วันหลังจากเรา — ไม่ได้ย้อน (ไม่ทับของเขา) */
+  | { kind: "moved"; edit: Edit; /** กำหนดส่งตอนนี้ */ due: string | null }
+  | { kind: "denied"; edit: Edit }
   | { kind: "failed"; error: unknown; edit: Edit; /** ย้อนกลับไม่สำเร็จเพราะเน็ต/เซิร์ฟเวอร์ = ลองอีกครั้งได้ */ again?: Edit }
   /** โหลดใหม่ไม่ได้ (ของเดิมยังอยู่บนจอ) */
   | { kind: "stale"; error: unknown };
@@ -25,8 +28,11 @@ export type PlanDeps<Q, D> = {
   keyOf(q: Q): string;
   load(q: Q): Promise<D>;
   apply(d: D, edits: readonly Edit[], now: number): D;
+  /** ช่วงใหม่ยังไม่มีข้อมูล แต่ใบที่เพิ่งตั้งวันอยู่ในช่วงนี้ = โครงว่างจากข้อมูลล่าสุด ให้ใบนั้นขึ้นจอทันที · null = รอโหลด */
+  early?(last: D, edits: readonly Edit[], q: Q): D | null;
   /** ไม่มี = จออ่านอย่างเดียว */
   save?(e: Edit, key: string): Promise<unknown>;
+  /** ของจริงก่อนเขียน — จอที่เขียนได้ต้องมี */
   truth?(cardId: string): Promise<Truth>;
   /** คนนี้แก้การ์ดของบอร์ดนี้ได้ไหม (จากข้อมูลที่โหลด) */
   can?(d: D): boolean;
@@ -53,6 +59,7 @@ const KEEP = 8;
 
 export class PlanStore<Q, D> {
   private slots = new Map<string, D>();
+  private last: D | null = null;
   private error: unknown | null = null;
   private seq = 0;
   private writes = 0;
@@ -71,8 +78,8 @@ export class PlanStore<Q, D> {
   }
   get state(): PlanState<Q, D> {
     const now = this.deps.nowMs();
-    const base = this.slots.get(this.deps.keyOf(this.q)) ?? null;
     const edits = [...this.sure.values(), ...[...this.wait.values()].map((x) => x.edit)];
+    const base = this.slots.get(this.deps.keyOf(this.q)) ?? (edits.length && this.last && this.error === null ? (this.deps.early?.(this.last, edits, this.q) ?? null) : null);
     return { q: this.q, data: base && this.deps.apply(base, edits, now), error: this.error, now, can: !!base && !!this.deps.save && !this.denied && (this.deps.can?.(base) ?? true) };
   }
   private emit(): void {
@@ -122,13 +129,19 @@ export class PlanStore<Q, D> {
     }
     if (!this.alive || my !== this.seq) return;
     if (at !== this.writes || this.pending) {
+      // ช่วงที่ยังไม่เคยเห็น: ขึ้นจอได้เลย (ที่ตั้งไว้ทับอยู่ข้างบน ยังไม่ล้าง `sure`) แล้วค่อยอ่านใหม่
+      if (!this.slots.has(k)) this.keep(k, d);
       if (!this.pending) return this.load(quiet, attempt); // ยังมีที่รอผล = โหลดเองเมื่อครบ (ดู run)
       return;
     }
     this.sure.clear();
+    this.keep(k, d);
+  }
+  private keep(k: string, d: D): void {
     this.slots.delete(k);
     this.slots.set(k, d);
     for (const old of this.slots.keys()) if (this.slots.size > KEEP) this.slots.delete(old);
+    this.last = d;
     this.error = null;
     this.emit();
   }
@@ -145,7 +158,7 @@ export class PlanStore<Q, D> {
   set(e: Edit): void {
     if (this.state.can) this.run(e, false);
   }
-  /** ย้อนกลับ = ตั้งค่าเดิมคืน */
+  /** ย้อนกลับ = ตั้งค่าเดิมคืน ถ้ายังไม่มีใครแก้ต่อ */
   undo(e: Edit): void {
     this.run(e, true);
   }
@@ -163,32 +176,33 @@ export class PlanStore<Q, D> {
     this.queue = this.queue.then(async () => {
       let lost = false;
       try {
-        // ค่าที่เซิร์ฟเวอร์ยืนยันล่าสุด (ไม่ใช่ค่าที่ยังรอผล) = สิ่งที่ปุ่มย้อนกลับต้องคืน
-        const known = this.sure.get(id)?.to;
-        let was: Dates = { ...e.was, ...known };
-        if (this.denied) throw new Stop({ kind: "denied" });
-        if (e.ask && !known && this.deps.truth) {
-          const real = await this.deps.truth(id);
-          if (real.mirror) throw new Stop({ kind: "mirror", edit: e });
-          if (real.startAt && e.to.dueAt && Date.parse(real.startAt) > Date.parse(e.to.dueAt)) throw new Stop({ kind: "order", edit: e, start: real.startAt });
-          was = { dueAt: real.dueAt };
+        if (this.denied) throw new Stop({ kind: "denied", edit: e });
+        const real = await this.deps.truth!(id);
+        if (real.mirror) throw new Stop({ kind: "mirror", edit: e });
+        // ย้อนรอบก่อนถึงเซิร์ฟเวอร์แล้วแต่คำตอบหาย = เหมือนสำเร็จ ไม่ต้องเขียนซ้ำ
+        const there = back && same(real, e.to);
+        if (back && !there && !same(real, e.was)) {
+          this.sure.set(id, { ...e, to: { startAt: real.startAt, dueAt: real.dueAt } });
+          throw new Stop({ kind: "moved", edit: e, due: real.dueAt });
         }
-        await sendKeyed(() => save(e, key), this.deps.sleep);
-        this.sure.set(id, { ...e, to: { ...known, ...e.to } });
+        if (real.startAt && e.to.dueAt && e.to.startAt === undefined && Date.parse(real.startAt) > Date.parse(e.to.dueAt)) throw new Stop({ kind: "order", edit: e, start: real.startAt });
+        const was = pick(real, e.to);
+        if (!there) await sendKeyed(() => save(e, key), this.deps.sleep);
+        this.sure.set(id, { ...e, to: { ...this.sure.get(id)?.to, ...e.to } });
         const here = this.slots.get(this.deps.keyOf(this.q));
         this.slots.clear(); // ช่วงอื่นที่จำไว้เก่าแล้ว
         if (here) this.slots.set(this.deps.keyOf(this.q), here);
         this.deps.onWritten?.();
         if (back) {
-          if (this.alive) this.deps.onNotice({ kind: "undone" });
-        } else if (this.alive) this.deps.onNotice({ kind: "set", undo: { cardId: id, title, to: pick(was, e.to), was: e.to } });
+          if (this.alive) this.deps.onNotice({ kind: "undone", cardId: id });
+        } else if (this.alive) this.deps.onNotice({ kind: "set", undo: { cardId: id, title, to: was, was: e.to } });
       } catch (x) {
         if (x instanceof Stop) this.tell(x.note, title);
         else {
           lost = unanswered(x) || inProgress(x);
           if (statusOf(x) === 403 || isUnknownOp(x)) {
             this.denied = true;
-            this.tell({ kind: "denied" }, title);
+            this.tell({ kind: "denied", edit: e }, title);
           } else {
             const s = statusOf(x);
             this.tell({ kind: "failed", error: x, edit: e, ...(back && (s === null || s >= 500 || s === 429) ? { again: e } : {}) }, title);
@@ -204,5 +218,8 @@ export class PlanStore<Q, D> {
     });
   }
 }
+const ms = (x: string | null | undefined): number | null => (x ? Date.parse(x) : null);
+/** ทุกช่องใน `like` เท่ากับของจริง */
+const same = (real: Truth, like: Dates): boolean => (["startAt", "dueAt"] as const).every((k) => like[k] === undefined || ms(real[k]) === ms(like[k]));
 /** เฉพาะช่องที่คำสั่งนี้เปลี่ยน */
 const pick = (from: Dates, like: Dates): Dates => ({ ...("startAt" in like ? { startAt: from.startAt ?? null } : {}), ...("dueAt" in like ? { dueAt: from.dueAt ?? null } : {}) });

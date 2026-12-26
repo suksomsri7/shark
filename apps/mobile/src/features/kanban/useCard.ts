@@ -5,10 +5,11 @@ import { AppState, Keyboard } from "react-native";
 import { ApiError } from "@/src/api/client";
 import { useAuth } from "@/src/lib/auth-context";
 import { cardWrites, kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLabel, type KbLoadFail, type Scope } from "./api";
-import { emitChanged, emitLate, onChanged, onLate, type Late } from "./bus";
+import { emitChanged, emitLate, onChanged, onLate } from "./bus";
 import type { BoardFetch } from "./boardStore";
 import { CardStore, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
 import { notesOf, returnComment, takeComment } from "./drafts";
+import { lateText } from "./lateText";
 import { movedText } from "./movedText";
 import { statusOf } from "./net";
 import { personName } from "./people";
@@ -77,9 +78,6 @@ function boardFrom(card: Awaited<ReturnType<typeof kanbanApi.card>>, e: unknown)
   const me = { id: card.id, title: card.title, dueAt: card.dueAt, completedAt: card.completedAt, labels: card.labels, assigneeUserId: null };
   return { name: card.boardName, role: card.role, columns: card.columns.map((x) => ({ ...x, cards: x.id === card.columnId ? [me] : [] })) };
 }
-/** ชื่อยาวตัดที่ชื่อ — ท้ายข้อความบอกว่าต้องทำอะไร ห้ามหาย */
-const short = (x: string) => (x.length > 32 ? `${x.slice(0, 30).trimEnd()}…` : x);
-export const lateText = (l: Late[], t: KbT) => [...l].reverse().find((x) => x.text)?.text ?? (l.length === 1 ? t("lateFail", { title: short(l[0]!.title) }) : t("lateFailN", { n: l.length }));
 
 export type CardCtl = ReturnType<typeof useCard>;
 

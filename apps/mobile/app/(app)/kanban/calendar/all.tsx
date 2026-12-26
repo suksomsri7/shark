@@ -8,7 +8,7 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { CalPane } from "@/src/features/kanban/CalPane";
 import { useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { Choice, H2 } from "@/src/features/kanban/cardSheets";
-import { PlanFrame, SwitchRow } from "@/src/features/kanban/PlanBits";
+import { listBottom, PlanFrame, SwitchRow } from "@/src/features/kanban/PlanBits";
 import { useKbT } from "@/src/features/kanban/strings";
 import { KbSheet, Pills } from "@/src/features/kanban/ui";
 import { useCard } from "@/src/features/kanban/useCard";
@@ -80,7 +80,7 @@ function AllCalendar({ tenantId, sys }: { tenantId: string; sys: string }) {
         ctl={ctl}
         col={col}
         openId={panel.open ? panel.item : null}
-        bottom={96}
+        bottom={listBottom(ctl.fail)}
         chips={<Pills testID="kanban.calendar.pick" items={[{ key: "board", label: name, down: true, a11y: `${t("repBoard")}: ${name}` }]} value={null} onChange={() => setSheet("board")} />}
         onPress={(id) => (wide ? panel.show(id) : router.push({ pathname: "/kanban/c/[cardId]", params: { cardId: id, sys } }))}
       />

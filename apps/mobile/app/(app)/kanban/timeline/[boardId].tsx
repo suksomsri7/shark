@@ -16,15 +16,16 @@ import { useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { Choice, H2 } from "@/src/features/kanban/cardSheets";
 import { Empty } from "@/src/features/kanban/HomeBody";
 import { PersonFilter } from "@/src/features/kanban/pickPerson";
-import { PlanFrame, SwitchRow, ValueRow, WhoChip, whoWord } from "@/src/features/kanban/PlanBits";
+import { listBottom, PlanFrame, SwitchRow, ValueRow, WhoChip, whoWord } from "@/src/features/kanban/PlanBits";
 import { useKbT } from "@/src/features/kanban/strings";
 import { RangeSheet, Ticks, TimeRows } from "@/src/features/kanban/TimeRows";
-import { TIME_GROUPS, ZOOMS, type TimeBar } from "@/src/features/kanban/timeView";
+import { lastDue, TIME_GROUPS, ZOOMS, type TimeBar } from "@/src/features/kanban/timeView";
 import { KbLoadError, KbSheet } from "@/src/features/kanban/ui";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
 import { useTimeline } from "@/src/features/kanban/usePlan";
 import { useLang } from "@/src/i18n";
+import { shortDate } from "@/src/lib/cal-date";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 
@@ -61,11 +62,13 @@ function Timeline({ boardId, sys, tenantId }: { boardId: string; sys: string | n
   const editing = typeof sheet === "object" && sheet ? sheet.bar : null;
   const free = data?.unscheduled ?? 0;
   const week = ctl.zoom === "week", month = ctl.zoom === "month";
-  const noDate = free ? <LinkRow testID="kanban.timeline.no-date" title={t("calNoDate")} chip={tasksWord(free, lang)} onPress={() => router.push({ pathname: "/kanban/calendar/[boardId]", params: { boardId, tray: "1", ...to } })} /> : null;
+  const noDate = free ? <LinkRow testID="kanban.timeline.no-date" title={t("calNoDate")} chip={tasksWord(free, lang)} onPress={() => router.push({ pathname: "/kanban/calendar/[boardId]", params: { boardId, tray: "1", ...to, ...(ctl.who === "me" ? { who: "me" } : ctl.who ? { who: ctl.who.userId, whoName: ctl.who.name } : {}) } })} /> : null;
+  /** งานที่ส่งไกลกว่าคำตอบของเซิร์ฟเวอร์ (~12 สัปดาห์): บอกไว้ ไม่ให้เข้าใจว่าไม่มี */
+  const far = t("tlFar", { d: shortDate(lastDue(ctl.win), lang) });
   return (
     <PlanFrame
       screen="timeline"
-      title={ctl.seen?.name ?? ""}
+      title={ctl.seen?.name ?? (ctl.blocked ? t("tlWord") : "")}
       sys={systemId}
       onBack={() => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban/b/[boardId]", params: { boardId, ...to } }))}
       onMenu={ctl.seen ? () => setSheet("menu") : undefined}
@@ -129,20 +132,20 @@ function Timeline({ boardId, sys, tenantId }: { boardId: string; sys: string | n
           lines={ctl.lines}
           col={col}
           openId={panel.open ? panel.item : null}
-          bottom={96}
+          bottom={listBottom(ctl.fail)}
           refreshing={ctl.refreshing}
           onRefresh={() => void ctl.refresh()}
           onPress={press}
           footer={
             <>
-              {can ? <Text style={[styles.hint, { color: c.textDim }]}>{t("tlHint")}</Text> : null}
+              <Text style={[styles.hint, { color: c.textDim }]}>{[can ? t("tlHint") : "", far].filter(Boolean).join("\n")}</Text>
               {noDate}
             </>
           }
           empty={
             <View style={styles.fill}>
               {noDate}
-              <Empty testID="kanban.timeline.empty" icon="calendar" title={t("tlEmpty")} sub={t("tlEmptySub")} />
+              <Empty testID="kanban.timeline.empty" icon="calendar" title={t("tlEmpty")} sub={`${t("tlEmptySub")}\n${far}`} />
             </View>
           }
         />

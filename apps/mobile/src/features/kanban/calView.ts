@@ -18,7 +18,7 @@ export type ApiAllCal = { days: Record<string, { cards: (ApiCalCard & { boardId:
 
 export type CalCard = { id: string; title: string; dueAt: string | null; column: string; people: string[]; late: boolean; done: boolean; boardId?: string; board?: string };
 export type CalDay = { cards: CalCard[]; external: CalExternal[] };
-export type CalData = { days: Record<string, CalDay>; tray: CalCard[] };
+export type CalData = { days: Record<string, CalDay>; tray: CalCard[]; /** ช่วงนี้ยังโหลดไม่เสร็จ มีแต่ใบที่เพิ่งตั้งวัน — ห้ามบอกว่าวันอื่น "ไม่มีงาน" */ partial?: true };
 
 // 🔴 ตัดช่องที่ไม่ใช้ทิ้งที่นี่ · ชื่อคนผ่าน personName (รุ่น production ใส่อีเมลมาแทนชื่อได้)
 const cardIn = (x: ApiCalCard & { boardId?: string; boardName?: string }): CalCard => ({ id: x.id, title: x.title, dueAt: x.dueAt, column: x.columnName, people: x.assignees.map((p) => personName(p.name, p.userId)), late: x.isOverdue, done: x.isDone, ...(x.boardId ? { boardId: x.boardId, board: x.boardName ?? "" } : {}) });
@@ -53,6 +53,13 @@ export function applyCal<D extends CalData>(d: D, edits: readonly Edit[], now: n
     }
   }
   return { ...d, days, tray };
+}
+/** เดือน/สัปดาห์ที่ยังไม่ได้โหลด แต่ใบที่เพิ่งตั้งวันอยู่ในช่วงนั้น (ตั้งวันข้ามเดือน) ⇒ ตารางว่างที่วางใบนั้นได้ทันที */
+export function earlyCal<D extends CalData>(last: D, edits: readonly Edit[], q: Pick<CalQuery, "from" | "to">): D | null {
+  const inside = edits.filter((e) => e.to.dueAt && Date.parse(e.to.dueAt) >= Date.parse(q.from) && Date.parse(e.to.dueAt) < Date.parse(q.to));
+  const known = [...last.tray, ...Object.values(last.days).flatMap((x) => x.cards)];
+  const cards = inside.flatMap((e) => known.find((x) => x.id === e.cardId) ?? []);
+  return cards.length ? { ...last, days: {}, tray: [...last.tray.filter((x) => !cards.includes(x)), ...cards], partial: true } : null;
 }
 
 // ───────── เดินวัน/เดือน/สัปดาห์ ─────────
@@ -127,7 +134,7 @@ export function cellsOf(d: CalData | null, n: CalNav, today: string, lang: CalLa
     const late = at?.cards.filter((x) => x.late).length ?? 0;
     const other = at?.external.length ?? 0;
     // โปรแกรมอ่านจอได้ครบโดยไม่ต้องเห็นสีของจุด
-    const label = [day === today ? t("today") : "", dayTitle(day, lang), d ? (cards ? tasksWord(cards, lang) : t("calNoTasks")) : "", late ? t("lateCount", { n: late }) : "", other ? t("calOtherN", { n: other }) : ""].filter(Boolean).join(" ");
+    const label = [day === today ? t("today") : "", dayTitle(day, lang), d && !d.partial ? (cards ? tasksWord(cards, lang) : t("calNoTasks")) : "", late ? t("lateCount", { n: late }) : "", other ? t("calOtherN", { n: other }) : ""].filter(Boolean).join(" ");
     return { day, num: dateNum(day), on: day === n.day, off: n.mode === "month" && ymOf(day) !== n.ym, today: day === today, dot: late ? "late" : cards ? "task" : other ? "other" : "none", label };
   });
 }
@@ -146,7 +153,7 @@ export function dayLines(d: CalData, day: string, now: number, lang: CalLang): L
   if (!cards.length) return [];
   const rows = [...cards].sort((a, b) => Number(a.done) - Number(b.done) || Date.parse(a.dueAt ?? "") - Date.parse(b.dueAt ?? ""));
   return [
-    { kind: "head", key: `h:${day}`, title: dayTitle(day, lang), n: tasksWord(rows.length, lang), late: false },
+    { kind: "head", key: `h:${day}`, title: dayTitle(day, lang), n: d.partial ? "" : tasksWord(rows.length, lang), late: false },
     ...rows.map((x, i): Line => ({ kind: "row", key: `r:${x.id}`, id: x.id, title: x.title, sub: [x.board ?? "", x.column, ...x.people].filter(Boolean).join(" · "), chip: chipOf(x, now, lang), done: x.done, first: i === 0, last: i === rows.length - 1 })),
   ];
 }

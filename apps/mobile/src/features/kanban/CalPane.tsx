@@ -1,18 +1,16 @@
 // เนื้อของจอปฏิทิน (K7d · Calendar.png · CalendarDark.png) — ใช้สองจอ: ปฏิทินของบอร์ด · ปฏิทินงานรวม
-//   ทำเองแทน components/calendar/{MonthGrid,WeekStrip}: ของกลางไม่มีวันของเดือนข้างเคียง ไม่มีคำอ่านจำนวนงานให้โปรแกรมอ่านจอ และจุดใช้สีระบบของเลขา
-//   ขนาดตาม kb.css (.cal): ช่อง 44 · ตัวเลข 15 · หัววัน 13 · จุด 5
+//   ตารางวันอยู่ใน DayGrid.tsx
 import type { ReactElement, ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { Icon, Loading } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { wdShortOf } from "@/src/lib/cal-date";
 import { shadow, useTheme } from "@/src/theme/index";
 import { kbLoadFail } from "./api";
 import type { useListCol } from "./CardPanel";
-import { dayTitle, type Cell } from "./calView";
-import { lateColors } from "./colors";
+import { dayTitle } from "./calView";
+import { CalGrid } from "./DayGrid";
 import { Chip, List, Sec } from "./HomeBody";
 import { ListRows } from "./ListRows";
 import { useKbT } from "./strings";
@@ -32,34 +30,6 @@ export function SpanNav({ screen, title, prev, next, onShift, onToday }: { scree
         </Text>
       </Pressable>
       <PlainIconBtn testID={`kanban.${screen}.next`} icon="chevron-right" label={next} onPress={() => onShift(1)} />
-    </View>
-  );
-}
-
-function Grid({ cells, onPick }: { cells: Cell[]; onPick: (day: string) => void }) {
-  const { c } = useTheme();
-  const lang = useLang();
-  const red = lateColors(c).fg;
-  return (
-    <View testID="kanban.calendar.grid" style={[styles.grid, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-      {Array.from({ length: 7 }, (_, i) => (
-        <View key={i} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={styles.head}>
-          <Text style={[styles.headT, { color: c.textDim }]}>{wdShortOf(i, lang)}</Text>
-        </View>
-      ))}
-      {cells.map((x) => {
-        const fg = x.on ? c.onAccent : c.text;
-        const dot = x.dot === "none" ? null : x.dot === "late" && !x.on ? red : fg;
-        return (
-          // เลือกวัน (ไม่เรียก op)
-          <Pressable key={x.day} testID={`kanban.calendar.day.${x.day}`} onPress={() => onPick(x.day)} accessibilityRole="button" accessibilityState={{ selected: x.on }} accessibilityLabel={x.label} style={styles.cellHit}>
-            <View style={[styles.cell, x.on ? { backgroundColor: c.accent } : x.today ? [styles.now, { borderColor: c.divider }] : null, x.off && !x.on && styles.off]}>
-              <Text style={[styles.num, { color: x.on ? fg : x.off ? c.textDim : c.text }, (x.on || x.today) && styles.strong]}>{x.num}</Text>
-              {dot ? <View testID={`kanban.calendar.dot.${x.dot}.${x.day}`} style={[styles.dot, x.dot === "other" ? { borderWidth: 1, borderColor: dot } : { backgroundColor: dot }]} /> : null}
-            </View>
-          </Pressable>
-        );
-      })}
     </View>
   );
 }
@@ -156,10 +126,10 @@ export function CalPane({ ctl, col, openId, chips, under, bottom, onPress }: { c
         refreshing={ctl.refreshing}
         onRefresh={() => void ctl.refresh()}
         onPress={onPress}
-        header={<Grid cells={ctl.cells} onPick={ctl.pick} />}
+        header={<CalGrid cells={ctl.cells} onPick={ctl.pick} />}
         footer={tail}
         empty={
-          !data ? (
+          !data || data.partial ? (
             <View style={styles.state}>{ctl.state.error !== null ? <KbLoadError testID="kanban.calendar.load-error" fail={kbLoadFail(ctl.state.error)} onRetry={ctl.retry} /> : <Loading testID="kanban.calendar.loading" />}</View>
           ) : (
             <View>
@@ -184,16 +154,6 @@ const styles = StyleSheet.create({
   nav: { flexDirection: "row", alignItems: "center", paddingTop: 10, paddingBottom: 8 },
   navMid: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center" },
   navT: { fontSize: 18, lineHeight: 25, fontWeight: "600" },
-  grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 2, borderRadius: 20, paddingTop: 10, paddingBottom: 8, paddingHorizontal: 8 },
-  head: { width: `${100 / 7}%`, height: 26, alignItems: "center", justifyContent: "center" },
-  headT: { fontSize: 13, lineHeight: 18, fontWeight: "600" },
-  cellHit: { width: `${100 / 7}%`, height: 44 },
-  cell: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 14, gap: 2 },
-  now: { borderWidth: 1.5 },
-  off: { opacity: 0.55 },
-  num: { fontSize: 15, lineHeight: 21, fontWeight: "500" },
-  strong: { fontWeight: "700" },
-  dot: { width: 5, height: 5, borderRadius: 3 },
   gap: { paddingTop: 12 },
   row: { minHeight: 62, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9, paddingLeft: 16, paddingRight: 14 },
   mid: { flex: 1, minWidth: 0 },

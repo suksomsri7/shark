@@ -6,7 +6,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const settle = (ms = 30) => new Promise((ok) => setTimeout(ok, ms));
+/** รอ ms แล้วให้คิวงานของ React เดินต่ออีกหลายรอบ (เครื่องช้า: ตัวจับเวลาครบก่อน React วาดเสร็จ) */
+export const settle = async (ms = 30) => {
+  await new Promise((ok) => setTimeout(ok, ms));
+  for (let i = 0; i < 40; i++) await new Promise((ok) => setImmediate(ok));
+};
 
 export async function reactHost({ build, src, mobile, files }) {
   const need = createRequire(join(mobile, "package.json"));

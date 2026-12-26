@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { Stack } from "expo-router";
 import { AiryScreen, Icon } from "@/src/components/airy";
+import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { Toggle } from "@/src/components/secretary/SettingRow";
 import { useWideScreen } from "@/src/components/ui/page";
@@ -20,7 +21,7 @@ import type { Edit } from "./planStore";
 import { UndoBar } from "./sheets";
 import { useKbT, type KbKey } from "./strings";
 import { KbTopBar } from "./TopBar";
-import { Opt, PlainIconBtn } from "./ui";
+import { CtaButton, Opt, PlainIconBtn } from "./ui";
 import type { Bar } from "./useBoard";
 import type { CardCtl } from "./useCard";
 
@@ -33,7 +34,7 @@ type Props = {
   /** ไม่ส่ง = ไม่มีปุ่ม ⋯ (ถูกปิด/ยังเปิดไม่ได้) */
   onMenu?: () => void;
   blocked: Block | null;
-  plan: { bar: Bar<Edit> | null; undo: () => void; closeBar: () => void };
+  plan: { bar: Bar<Edit> | null; undo: () => void; closeBar: () => void; fail: { text: string; again: boolean } | null; retryFail: () => void; closeFail: () => void };
   panel: CardPanelCtl<string>;
   card: CardCtl;
   col: ReturnType<typeof useListCol>;
@@ -47,6 +48,7 @@ export function PlanFrame({ screen, title, sys, onBack, onMenu, blocked, plan, p
   const wide = useWideScreen();
   const t = useKbT();
   const w = WORDS[screen];
+  const web = useOpenAsWeb(sys);
   const open = panel.item;
   return (
     <View style={styles.root}>
@@ -58,12 +60,22 @@ export function PlanFrame({ screen, title, sys, onBack, onMenu, blocked, plan, p
         {blocked ? (
           <View style={styles.state}>
             <Empty testID={`kanban.${screen}.denied`} icon="lock" title={t(blocked === "missing" ? w.missing : w.no)} />
+            {/* ไม่เรียก op — ทางเดียวกับ "เปิดแบบเว็บ" ในเมนู ⋯ ของระบบ */}
+            {blocked === "missing" ? (
+              <View style={styles.web}>
+                <CtaButton testID={`kanban.${screen}.open-web`} label={web.label} onPress={web.open} />
+              </View>
+            ) : null}
           </View>
         ) : (
           children
         )}
         <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
-          <UndoBar screen={screen} bar={plan.bar} canUndo onUndo={plan.undo} onClose={plan.closeBar} wide={false} bottom={CTA_BOTTOM} />
+          {/* ผลล้มอยู่เหนือผลสำเร็จ ไม่ทับกัน */}
+          <View pointerEvents="box-none" style={styles.bars}>
+            <UndoBar stacked screen={screen} bar={plan.fail && { id: 0, text: plan.fail.text, bad: true, ...(plan.fail.again ? { undo: true, again: true } : {}) }} canUndo onUndo={plan.retryFail} onClose={plan.closeFail} wide={false} bottom={0} />
+            <UndoBar stacked screen={screen} bar={plan.bar} canUndo onUndo={plan.undo} onClose={plan.closeBar} wide={false} bottom={0} />
+          </View>
         </Animated.View>
         {wide && open ? (
           <CardPanel ctl={panel}>
@@ -118,12 +130,16 @@ export function ValueRow({ testID, first = false, title, value, onPress }: { tes
     />
   );
 }
+/** ที่ว่างท้ายรายการ: ข้อความล้มค้างอยู่จนกว่าจะปิด ต้องเลื่อนแถวสุดท้ายพ้นแถบได้ */
+export const listBottom = (fail: unknown): number => (fail ? 260 : 96);
 export const whoWord = (who: Who, t: (k: KbKey) => string): string => (who === "me" ? t("mine") : (who?.name ?? t("anyPerson")));
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
   state: { flex: 1, paddingHorizontal: 20 },
   over: { position: "absolute", top: 0, bottom: 0 },
+  web: { paddingBottom: CTA_BOTTOM },
+  bars: { position: "absolute", left: 20, right: 20, bottom: CTA_BOTTOM, gap: 8 },
   overPhone: { left: 0, right: 0 },
   chips: { flexDirection: "row", paddingHorizontal: 20, paddingTop: 8 },
   chipHit: { paddingVertical: 3, maxWidth: "100%" },

@@ -18,6 +18,9 @@ export const TIME_GROUPS: [TimeGroup, KbKey][] = [["none", "tlNoGroup"], ["colum
 /** ช่วงของคำสั่งที่กว้างที่สุด (วัน) */
 export const SPAN = 91;
 
+/** วันสุดท้ายที่คำตอบของช่วงนี้ครอบ (นับจากวันจันทร์ที่เซิร์ฟเวอร์เริ่ม) — งานที่กำหนดส่งหลังจากนั้นไม่มีในคำตอบ จอต้องบอก */
+export const lastDue = (w: Pick<TimeWin, "from">): string => addDays(monday(w.from), SPAN - 1);
+
 const daysBetween = (a: string, b: string): number => Math.round((dayStartMs(b) - dayStartMs(a)) / 86_400_000);
 const monday = (day: string): string => addDays(day, -((weekdayOf(day) + 6) % 7));
 export type TimeWin = { zoom: TimeZoom; from: string; to: string; days: number };

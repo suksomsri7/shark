@@ -10,16 +10,18 @@ import { useAuth } from "@/src/lib/auth-context";
 import { dayOfIso, dayOfMs, shortDate } from "@/src/lib/cal-date";
 import { kanbanApi, kanbanSystems, kbErrorText, newKey, planApi, type Scope } from "./api";
 import type { BoardFetch } from "./boardStore";
-import { emitChanged, emitLate, onChanged } from "./bus";
-import { applyCal, cellsOf, dayLines, externalRows, gridDays, narrow, navMode, navPick, navShift, navStart, navTitle, windowOf, type AllCal, type CalData, type CalMode, type CalQuery, type Who } from "./calView";
+import { emitChanged, emitLate, onChanged, type Late } from "./bus";
+import { applyCal, cellsOf, dayLines, earlyCal, externalRows, gridDays, narrow, navMode, navPick, navShift, navStart, navTitle, windowOf, type AllCal, type CalData, type CalMode, type CalQuery, type Who } from "./calView";
 import { dueText } from "./due";
 import { blockOf, shutBy, shutWhy, type Block } from "./gate";
 import { statusOf } from "./net";
 import { personName } from "./people";
-import { PlanStore, type Edit, type PlanDeps, type PlanNotice, type PlanState } from "./planStore";
+import { addFail, dropFail, failText, shortTitle as short, type DateFail } from "./planFails";
+import { PlanStore, type Dates, type Edit, type PlanDeps, type PlanNotice, type PlanState } from "./planStore";
 import { useKbT, type KbT } from "./strings";
 import { applyTime, rangeDraft, timeLines, timeShift, timeWin, winTitle, type RangePick, type TimeBar, type TimeData, type TimeGroup, type TimeQuery, type TimeZoom } from "./timeView";
 import { useBarTimer, type Bar } from "./useBoard";
+import { lateDates, lateText } from "./lateText";
 
 function barOf(n: PlanNotice, t: KbT): Omit<Bar<Edit>, "id"> {
   switch (n.kind) {
@@ -33,6 +35,8 @@ function barOf(n: PlanNotice, t: KbT): Omit<Bar<Edit>, "id"> {
       return { text: t("calMirror", { title: short(n.edit.title) }), bad: true, long: true };
     case "order":
       return { text: t("calOrder", { title: short(n.edit.title), d: shortDate(dayOfIso(n.start), getLang()) }), bad: true, long: true };
+    case "moved":
+      return { text: t("datesMoved", { title: short(n.edit.title), d: n.due ? dueText(n.due, Date.now(), getLang()) : t("calNoDate") }), bad: true, long: true };
     case "denied":
       return { text: t("cannotEdit"), bad: true, long: true };
     case "failed":
@@ -41,7 +45,11 @@ function barOf(n: PlanNotice, t: KbT): Omit<Bar<Edit>, "id"> {
       return { text: kbErrorText(n.error), bad: true };
   }
 }
-const short = (x: string) => (x.length > 32 ? `${x.slice(0, 30).trimEnd()}…` : x);
+/** ผลล้มของการ์ดหนึ่งใบ · null = ไม่ใช่ผลล้มของการ์ด */
+function failOf(n: PlanNotice, t: KbT): DateFail | null {
+  if (n.kind === "set" || n.kind === "undone" || n.kind === "stale") return null;
+  return { cardId: n.edit.cardId, title: n.edit.title, text: barOf(n, t).text, why: n.kind === "failed" ? kbErrorText(n.error) : n.kind === "denied" ? barOf(n, t).text : "", ...(n.kind === "failed" && n.again ? { again: n.again } : {}) };
+}
 
 type Cfg<Q, D> = {
   tenantId: string;
@@ -51,7 +59,7 @@ type Cfg<Q, D> = {
   boardId: string | null;
   q: Q;
   keyOf(q: Q): string;
-  deps: Pick<PlanDeps<Q, D>, "load" | "apply" | "save" | "truth" | "can"> & { /** กลับเข้าจอ/ดึงลง = อ่านชื่อและสิทธิ์ของบอร์ดใหม่ด้วย */ refresh?(): void };
+  deps: Pick<PlanDeps<Q, D>, "load" | "apply" | "early" | "save" | "truth" | "can"> & { /** กลับเข้าจอ/ดึงลง = อ่านชื่อและสิทธิ์ของบอร์ดใหม่ด้วย */ refresh?(): void };
 };
 /** `deps` จับไว้ครั้งแรกครั้งเดียว (จอผูก key กับร้าน+บอร์ด) */
 function usePlan<Q, D>(cfg: Cfg<Q, D>) {
@@ -60,6 +68,8 @@ function usePlan<Q, D>(cfg: Cfg<Q, D>) {
   const { user } = useAuth();
   const owner = `${user?.id ?? ""}:${tenantId}`;
   const [bar, setBar] = useState<Bar<Edit> | null>(null);
+  /** 🔴 ผลล้มอยู่คนละแถบกับผลสำเร็จ และค้างจนผู้ใช้ปิด/ใบนั้นสำเร็จ — ใบถัดไปที่สำเร็จจึงไม่ทับ */
+  const [fails, setFails] = useState<readonly DateFail[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [blocked, setBlocked] = useState<Block | null>(() => shutWhy(owner, gate));
   const front = useRef(false);
@@ -77,8 +87,18 @@ function usePlan<Q, D>(cfg: Cfg<Q, D>) {
         nowMs: () => Date.now(),
         sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
         onState: (s) => setState(s),
-        onNotice: (n) => say(barOf(n, ref.current.t)),
-        onLate: (n, title) => emitLate({ owner, cardId: `plan:${gate}`, title, text: barOf(n, ref.current.t).text }),
+        onNotice: (n) => {
+          const bad = failOf(n, ref.current.t);
+          if (bad) return setFails((l) => addFail(l, bad));
+          const okId = n.kind === "set" ? n.undo.cardId : n.kind === "undone" ? n.cardId : null;
+          if (okId) setFails((l) => dropFail(l, okId));
+          say(barOf(n, ref.current.t));
+        },
+        // คีย์แยกต่อการ์ด: ล้มหลายใบตอนไม่มีจอฟัง = ได้ยินครบทุกใบ
+        onLate: (n, title) => {
+          const bad = failOf(n, ref.current.t);
+          if (bad) emitLate({ owner, cardId: `plan:${gate}:${bad.cardId}`, title, text: bad.text, dates: bad.why ?? "" });
+        },
         blocked: (e) => {
           const why = blockOf(e);
           if (!why) return false;
@@ -136,12 +156,24 @@ function usePlan<Q, D>(cfg: Cfg<Q, D>) {
     /** ข้อมูลล่าสุดที่เคยอ่านได้ ไม่ว่าช่วงไหน — ใช้กับหัวจอเท่านั้น */
     seen: seen.current,
     blocked,
+    /** ผลสำเร็จ (มีย้อนกลับ) · โหลดใหม่ไม่ได้ */
     bar,
-    say,
+    /** ผลล้มที่ผู้ใช้ยังไม่ได้ปิด */
+    fail: fails.length ? { text: failText(fails, t), again: fails.length === 1 && !!fails[0]!.again } : null,
     refreshing,
     closeBar: () => setBar(null),
+    closeFail: () => setFails([]),
+    /** ลองย้อนกลับอีกครั้ง (มีเมื่อล้มใบเดียวเพราะเน็ต/เซิร์ฟเวอร์) */
+    retryFail: () => {
+      const again = fails[0]?.again;
+      setFails([]);
+      if (again) store.undo(again);
+    },
     /** ข้อความล้มของจออื่นที่ปิดไปแล้ว */
-    warn: (text: string) => say({ text, bad: true, long: true }),
+    warn: (_: string, l: Late[]) => {
+      const rest = l.filter((x) => x.dates === undefined);
+      setFails((old) => [...lateDates(l), ...(rest.length ? [{ cardId: "late", title: "", text: lateText(rest, t) }] : [])].reduce(addFail, old as DateFail[]));
+    },
     refresh: async () => {
       setRefreshing(true);
       first.deps.refresh?.();
@@ -211,11 +243,11 @@ function boardHead(tenantId: string, sysParam: string | null, boardId: string, o
 type BoardAt = { boardId: string; sys: string | null; tenantId: string };
 export type CalBoard = CalData & Head;
 /** ปฏิทินของบอร์ด (op boards.calendar · cards.setDue) */
-export function useBoardCal({ boardId, sys, tenantId }: BoardAt) {
+export function useBoardCal({ boardId, sys, tenantId, who: startWho = null }: BoardAt & { /** ดูของใคร ตั้งแต่เปิดจอ (ตามตัวกรองของไทม์ไลน์) */ who?: Who }) {
   const lang = useLang();
   const [systemId, setSystemId] = useState(sys);
   const [nav, setNav] = useState(() => navStart(dayOfMs(Date.now())));
-  const [who, setWho] = useState<Who>(null);
+  const [who, setWho] = useState<Who>(startWho);
   const [done, setDone] = useState(false);
   const [ext, setExt] = useState(false);
   const [head] = useState(() => boardHead(tenantId, sys, boardId, setSystemId));
@@ -234,6 +266,7 @@ export function useBoardCal({ boardId, sys, tenantId }: BoardAt) {
         return { ...h, ...d };
       },
       apply: applyCal,
+      early: earlyCal,
       save: (e, key) => planApi.setDue(head.scope(), e.cardId, e.to, key),
       truth: async (id) => {
         const real = await planApi.truth(head.scope(), id);
@@ -259,7 +292,7 @@ export function useBoardCal({ boardId, sys, tenantId }: BoardAt) {
     schedule: (id: string, dueAt: string) => {
       const x = plan.state.data?.tray.find((k) => k.id === id);
       if (!x || !plan.state.can) return;
-      plan.store.set({ cardId: id, title: x.title, to: { dueAt }, was: { dueAt: null }, ask: true });
+      plan.store.set({ cardId: id, title: x.title, to: { dueAt }, was: { dueAt: null } });
       cal.pick(dayOfMs(Date.parse(dueAt)));
     },
   };
@@ -326,11 +359,14 @@ export function useTimeline({ boardId, sys, tenantId }: BoardAt) {
     keyOf: (x) => JSON.stringify([x.from, x.group === "none" ? "column" : x.group, x.who === "me" ? "me" : (x.who?.userId ?? ""), x.done]),
     deps: {
       load: async (x) => {
-        const [h, d] = await head.with(() => planApi.timeline(head.scope(), boardId, x));
-        return { ...h, ...d };
+        // แสดงงานเสร็จ: จำนวน "ยังไม่กำหนดวัน" ของเซิร์ฟเวอร์นับงานเสร็จด้วย แต่ถาดในปฏิทินไม่นับ ⇒ ใช้จำนวนของงานที่ยังไม่เสร็จเสมอ
+        const ask = (done: boolean) => planApi.timeline(head.scope(), boardId, { ...x, done });
+        const [h, [d, open]] = await head.with(() => Promise.all([ask(x.done), x.done ? ask(false) : null]));
+        return { ...h, ...d, unscheduled: (open ?? d).unscheduled };
       },
       apply: applyTime,
       save: (e, key) => planApi.setRange(head.scope(), e.cardId, e.to, key),
+      truth: (id) => planApi.truth(head.scope(), id),
       can: (d) => d.can,
       refresh: head.refresh,
     },
@@ -361,7 +397,9 @@ export function useTimeline({ boardId, sys, tenantId }: BoardAt) {
     setRange: (b: TimeBar, p: RangePick): boolean => {
       const d = rangeDraft(b, p);
       if (d.bad || !d.changed || !plan.state.can) return false;
-      plan.store.set({ cardId: b.id, title: b.title, to: { startAt: d.startAt, dueAt: d.dueAt }, was: { startAt: b.startAt, dueAt: b.dueAt } });
+      // เฉพาะช่องที่เปลี่ยน: อีกช่องอาจมีคนแก้ไปแล้วระหว่างที่จอเปิดค้าง
+      const to: Dates = { ...(d.startAt !== b.startAt ? { startAt: d.startAt } : {}), ...(d.dueAt !== b.dueAt ? { dueAt: d.dueAt } : {}) };
+      plan.store.set({ cardId: b.id, title: b.title, to, was: { startAt: b.startAt, dueAt: b.dueAt } });
       return true;
     },
   };
