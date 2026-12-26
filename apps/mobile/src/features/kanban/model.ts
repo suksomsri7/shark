@@ -10,6 +10,8 @@ export type KbCard = {
   completedAt: string | null;
   labels: string[];
   assigneeUserId: string | null;
+  /** ใบสะท้อนจากบอร์ดอื่น: คน/ป้าย/วันของใบนี้ว่างเพราะอยู่ที่ต้นฉบับ (เซิร์ฟเวอร์ก่อน K3f ไม่บอก) */
+  mirror?: true;
 };
 export type KbColumn = { id: string; name: string; isDoneColumn: boolean; cards: KbCard[] };
 
@@ -55,6 +57,41 @@ export function applyMove(cols: readonly KbColumn[], cardId: string, toColumnId:
   };
 }
 
+/** เอาการ์ดที่ถูกเก็บไปกลับมาไว้ที่เดิม (exact) หรือท้ายคอลัมน์เดิม · อยู่บนบอร์ดแล้ว/คอลัมน์เดิมไม่อยู่ = ไม่ทำอะไร */
+export function putBack(cols: readonly KbColumn[], p: Origin & { card: KbCard }, exact: boolean): { cols: KbColumn[]; anchors: Anchors } {
+  const target = cols.find((x) => x.id === p.columnId);
+  if (!target || locate(cols, p.card.id)) return { cols: [...cols], anchors: {} };
+  const at = exact ? indexOfOrigin(cols, p.card.id, p) : target.cards.length;
+  const next = target.cards[at]?.id;
+  const prev = target.cards[at - 1]?.id;
+  return {
+    cols: cols.map((x) => (x === target ? { ...x, cards: [...x.cards.slice(0, at), p.card, ...x.cards.slice(at)] } : x)),
+    anchors: next ? { beforeCardId: next } : prev ? { afterCardId: prev } : {},
+  };
+}
+
+/** การ์ดกลับเป็นอย่างก่อนทำทั้งชุด: ที่เดิม วัน ป้าย คน วันที่เสร็จ (ชื่อใช้ของล่าสุด) · ถูกเก็บไป = ใส่กลับ · คอลัมน์เดิมไม่อยู่ = ไม่แตะ */
+export function asBefore(cols: readonly KbColumn[], p: Origin & { card: KbCard }): KbColumn[] {
+  const now = locate(cols, p.card.id);
+  if (!cols.some((x) => x.id === p.columnId)) return [...cols];
+  const { title } = now?.card ?? p.card;
+  const card: KbCard = { ...p.card, title };
+  if (now?.columnId === p.columnId) return cols.map((x) => (x.id === p.columnId ? { ...x, cards: x.cards.map((k) => (k.id === card.id ? card : k)) } : x));
+  const out = now ? cols.map((x) => (x.id === now.columnId ? { ...x, cards: x.cards.filter((k) => k.id !== card.id) } : x)) : cols;
+  return putBack(out, { ...p, card }, true).cols;
+}
+
+/** ข้างคอลัมน์ไหน · ไม่มี/หาไม่เจอ = ท้ายบอร์ด (กติกาเดียวกับ moveColumn ใน moves.ts) */
+export type Beside = { beforeColumnId?: string; afterColumnId?: string };
+/** วางคอลัมน์ `col` (มีอยู่แล้ว = ย้าย) */
+export function placeColumn(cols: readonly KbColumn[], col: KbColumn, at: Beside): KbColumn[] {
+  const mine = cols.find((x) => x.id === col.id) ?? col;
+  const rest = cols.filter((x) => x.id !== col.id);
+  const i = rest.findIndex((x) => x.id === (at.beforeColumnId ?? at.afterColumnId));
+  const to = i < 0 ? rest.length : at.beforeColumnId ? i : i + 1;
+  return [...rest.slice(0, to), mine, ...rest.slice(to)];
+}
+
 export type MoveOp = { cardId: string; toColumnId: string; anchors: Anchors; at: string };
 
 /** ทำคำสั่งย้ายซ้ำบนข้อมูลอีกชุด ด้วยกติกาเดียวกับเซิร์ฟเวอร์ (resolveNeighbors ใน moves.ts): อ้างเพื่อนบ้าน · หาไม่เจอ = ท้ายคอลัมน์ */
@@ -66,13 +103,13 @@ export function replayMove(cols: readonly KbColumn[], op: MoveOp): KbColumn[] {
   return applyMove(cols, op.cardId, op.toColumnId, at, op.at)?.cols ?? [...cols];
 }
 
-/** การ์ดชุดเดียวกัน ลำดับเดียวกัน สถานะเสร็จเดียวกัน — ไม่ต้องวาดใหม่ */
+/** การ์ดชุดเดียวกัน ลำดับเดียวกัน สถานะเสร็จเดียวกัน ชื่อและธงเสร็จของคอลัมน์เดิม — ไม่ต้องวาดใหม่ */
 export function samePlaces(a: readonly KbColumn[], b: readonly KbColumn[]): boolean {
   return (
     a.length === b.length &&
     a.every((x, i) => {
       const y = b[i]!;
-      return x.id === y.id && x.cards.length === y.cards.length && x.cards.every((k, j) => k.id === y.cards[j]!.id && k.completedAt === y.cards[j]!.completedAt);
+      return x.id === y.id && x.name === y.name && x.isDoneColumn === y.isDoneColumn && x.cards.length === y.cards.length && x.cards.every((k, j) => k.id === y.cards[j]!.id && k.completedAt === y.cards[j]!.completedAt);
     })
   );
 }

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>แท็บเล็ต ค้นหา</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./kb.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="tb">
+  <div class="rail">
+    <span class="av" style="width: 44px; height: 44px; border-radius: 22px; background: var(--acc); color: var(--onacc)">SD</span>
+    <button class="ib" aria-label="แชทลูกค้า"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-5 4z"></path></svg></button>
+    <button class="ib" aria-label="ปฏิทิน"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"></rect><path d="M4 10h16M8 3v4M16 3v4"></path></svg></button>
+    <button class="ib a" aria-label="บอร์ดงาน"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="16" rx="1.5"></rect><rect x="14" y="4" width="6" height="10" rx="1.5"></rect></svg></button>
+    <button class="ib" aria-label="สมาชิก"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c1.5-4 5-5.5 8-5.5s6.5 1.5 8 5.5"></path></svg></button>
+  </div>
+  <div class="pane" style="flex: 1; position: relative">
+    <div class="pane" style="width: 720px; flex: 1; align-self: center">
+  <div class="top" style="height: 64px; gap: 8px; padding: 8px 20px 0 12px">
+    <button class="ib" aria-label="กลับ"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button>
+    <label class="field focus" style="flex: 1; min-height: 48px; padding: 8px 14px; background: var(--card)"><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><span style="font-weight: 600">ถังอากาศ</span></label>
+  </div>
+  <div class="cols" style="flex-wrap: wrap"><span class="a">ของฉัน</span><span>เลยกำหนด</span><span>สัปดาห์นี้</span><span>ยังไม่เสร็จ</span><span>เลือกป้าย</span><span>เลือกคน</span></div>
+  <div class="body">
+    <div class="sec"><b>พบ 3 งาน</b></div>
+    <div class="list">
+      <div class="row pad">
+        <div class="mid"><p class="t">เติมถังอากาศ 12 ใบ</p><p class="s">งานร้าน ป่าตอง · รอทำ</p></div>
+        <span class="chip">วันนี้ 18:00</span>
+      </div>
+      <div class="row pad">
+        <div class="mid"><p class="t">ส่งถังอากาศตรวจสภาพประจำปี</p><p class="s">ซ่อมบำรุงเรือ · กำลังทำ</p></div>
+        <span class="chip">30 ธ.ค.</span>
+      </div>
+      <div class="row pad">
+        <div class="mid"><p class="t">สั่งซื้อถังอากาศเพิ่ม 6 ใบ</p><p class="s">งานร้าน กะตะ · งานเข้า</p></div>
+        <span class="chip line">ไม่กำหนดวัน</span>
+      </div>
+    </div>
+    <p class="note" style="padding-top: 16px">ค้นจากทุกบอร์ดที่คุณเห็นได้ · แตะป้ายด้านบนเพื่อกรอง</p>
+  </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

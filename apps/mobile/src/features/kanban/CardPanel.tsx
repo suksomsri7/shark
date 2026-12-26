@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PAGE_MAX_WIDTH, useWideScreen } from "@/src/components/ui/page";
 import { RAIL_W } from "@/src/components/ui/rail";
 import { shadow, useTheme } from "@/src/theme/index";
-import { panelWidth, slideClose, slideDone, slideOpen, type Slide } from "./panel";
+import { listBox, panelWidth, slideClose, slideDone, slideOpen, type Slide } from "./panel";
 
 const IN_MS = 300;
 const OUT_MS = 240;
@@ -60,6 +60,18 @@ export function useCardPanel<T>(): CardPanelCtl<T> {
   const show = useCallback((item: T) => setS(slideOpen(item)), []);
   const close = useCallback(() => setS((x) => slideClose(x, wide)), [wide]);
   return { item: s.item, open, area, width, cover: open ? width : 0, tail: wide && s.item ? width : 0, progress, show, close };
+}
+
+/** รายการของจอที่มีแผงข้าง (หน้าแรก · ค้นหา · คลัง): กลางจอ กว้างพออ่าน · แผงเปิด = เลื่อนไปชิดซ้ายพร้อมกัน (ความกว้างเปลี่ยนครั้งเดียว ที่ขยับทุกเฟรมมีแค่ transform)
+ *  ใส่กับ Animated.View เท่านั้น · จอแคบ: คง glide ไว้ด้วยระยะ 0 — ถอดสไตล์ออกเฉย ๆ Reanimated ไม่ล้าง transform ที่ค้าง (รายการเยื้องซ้าย) */
+export function useListCol({ area, width, cover, progress }: Pick<CardPanelCtl<unknown>, "area" | "width" | "cover" | "progress">) {
+  const wide = useWideScreen();
+  const rest = listBox(area, 0);
+  const shift = wide ? listBox(area, width).left - rest.left : 0;
+  const glide = useAnimatedStyle(() => ({ transform: [{ translateX: progress.value * shift }] }));
+  const box: { marginLeft: number; width: number } | null = wide ? { marginLeft: rest.left, width: listBox(area, cover).width } : null;
+  const out: [typeof box, typeof glide] = [box, glide];
+  return out;
 }
 
 /** วางเป็นพี่น้องตัวสุดท้ายในเนื้อของ AiryScreen (แท็บเล็ตเท่านั้น) */

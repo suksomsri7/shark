@@ -9,11 +9,11 @@ import { kbErrorText, newKey } from "./api";
 import type { KbColumn } from "./model";
 import { addAttempt, statusOf } from "./net";
 import { useKbT } from "./strings";
-import { CtaButton, KbSheet, useSheetPad } from "./ui";
+import { CtaButton, KbSheet, Opt, useSheetPad } from "./ui";
 import type { Bar } from "./useBoard";
 
-/** แบบ MoveSheet.png — แตะคอลัมน์ = ย้ายไปท้ายคอลัมน์นั้น (op cards.move) แล้วปิดแผ่น · ย้ายข้ามบอร์ดยังทำไม่ได้ (CROSS_BOARD) จึงไม่แสดงแถว "บอร์ดอื่น" */
-export function MoveSheet({ open, title, columnId, columns, onPick, onClose }: { open: boolean; title: string; columnId: string | null; columns: KbColumn[]; onPick: (columnId: string) => void; onClose: () => void }) {
+/** แบบ MoveSheet.png — แตะคอลัมน์ = ย้ายไปท้ายคอลัมน์นั้น (op cards.move) แล้วปิดแผ่น · "บอร์ดอื่น" (boardMove.tsx) เฉพาะจอการ์ดที่ย้ายข้ามบอร์ดได้ */
+export function MoveSheet({ open, title, columnId, columns, onOther, onPick, onClose }: { open: boolean; title: string; columnId: string | null; columns: KbColumn[]; onOther?: () => void; onPick: (columnId: string) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   return (
@@ -42,6 +42,7 @@ export function MoveSheet({ open, title, columnId, columns, onPick, onClose }: {
             </Pressable>
           );
         })}
+        {onOther ? <Opt testID="kanban.move.other" first={!columns.length} title={t("otherBoard")} go onPress={onOther} /> : null}
       </ScrollView>
       <Text style={[styles.note, { color: c.textDim }]}>{t("moveNote")}</Text>
     </KbSheet>
@@ -153,7 +154,7 @@ export function AddCardSheet({
 }
 
 /** แถบเหนือปุ่มหลัก (แบบ Empty.png): ผลการย้าย + ย้อนกลับ · ข้อผิดพลาดใช้แถบเดียวกันมีไอคอนเตือน */
-export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom }: { bar: Bar<unknown> | null; screen?: "board" | "card" | "home"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
+export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom }: { bar: Bar<unknown> | null; screen?: "board" | "card" | "home" | "search" | "archive" | "list" | "overview" | "settings" | "members" | "labels" | "rules" | "reports"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
   const { c } = useTheme();
   const t = useKbT();
   // accessibilityLiveRegion เป็นของ Android · iOS ต้องสั่งอ่านเอง
@@ -166,13 +167,13 @@ export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide,
   return (
     <View testID={`kanban.${screen}.${bar.bad ? "error" : "toast"}`} accessibilityLiveRegion="polite" style={[styles.bar, wide ? styles.barWide : styles.barPhone, { bottom, backgroundColor: c.accent }, shadow(c.accentShadow)]}>
       {bar.bad ? <Icon name="alert-circle" size={20} color={c.onAccent} /> : null}
-      <Text style={[styles.barT, { color: c.onAccent }]} numberOfLines={3}>
+      <Text style={[styles.barT, { color: c.onAccent }]} numberOfLines={bar.long ? 7 : 3}>
         {bar.text}
       </Text>
       {bar.undo && canUndo ? (
         // op: cards.move (กลับที่เดิม) · หน้าแรก: undo / ยกเลิกการทิ้งที่ยังไม่ส่ง
         <Pressable testID={`kanban.${screen}.undo`} onPress={onUndo} accessibilityRole="button" style={styles.barBtn}>
-          <Text style={[styles.barB, { color: c.onAccent }]}>{t("undo")}</Text>
+          <Text style={[styles.barB, { color: c.onAccent }]}>{t(bar.again ? "tryAgain" : "undo")}</Text>
         </Pressable>
       ) : (
         <Pressable testID={`kanban.${screen}.toast-close`} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("close")} style={styles.barBtn}>

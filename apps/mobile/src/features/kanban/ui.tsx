@@ -1,13 +1,14 @@
 // ชิ้นส่วนเฉพาะของบอร์ดงานที่ของกลาง (components/airy) ให้ผลไม่ตรงแบบที่อนุมัติ — ควรย้ายเข้ากลางภายหลัง (รายการอยู่ใน K4-notes)
 //   ขนาดทุกค่าอ่านจาก ledger/native-plan/kanban-mockups/kb.css · สีจาก useTheme เท่านั้น
-import { useCallback, type ReactNode } from "react";
-import { BackHandler, Pressable, StyleSheet, View } from "react-native";
+import { pillScrollTo } from "./pillsScroll";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/src/components/airy";
 import { useLekaaSuppress } from "@/src/components/lekaa/core";
 import { useWideScreen } from "@/src/components/ui/page";
-import { Text } from "@/src/components/ui/text";
+import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import type { KbLoadFail } from "./api";
@@ -87,6 +88,59 @@ export function KbTabs<K extends string>({ tabs, value, testID, onChange }: { ta
   );
 }
 
+/** แถวป้ายกลมเลือกได้ทีละอัน (Rules.png · Reports.png: เลือกบอร์ด · เลือกแท็บ) — เลื่อนข้างเมื่อไม่พอ · เป้าแตะสูง 44
+ *  `down` = ปุ่มที่เปิดแผ่นเลือก (ขึ้นลูกศรลง) ไม่ใช่ตัวเลือกในแถว */
+export function Pills<K extends string>({ items, value, testID, onChange, wrap = false }: { items: { key: K; label: string; down?: boolean; /** เสียงอ่านจอ (ไม่ส่ง = ใช้ label) */ a11y?: string }[]; value: K | null; testID: string; onChange: (key: K) => void; wrap?: boolean }) {
+  const { c } = useTheme();
+  const scroll = useRef<ScrollView>(null);
+  const at = useRef(new Map<string, { x: number; w: number }>());
+  const view = useRef(0);
+  const offset = useRef(0);
+  /** ป้ายที่เลือกไม่อยู่ในจอเต็มใบ = เลื่อนเข้ามา (ไม่งั้นมองไม่เห็นว่าเลือกอะไร) · อยู่ในจอแล้ว = ไม่ขยับ */
+  const show = useCallback(() => {
+    const p = value === null ? undefined : at.current.get(value);
+    if (!p) return;
+    const to = pillScrollTo({ ...p, view: view.current, offset: offset.current });
+    if (to !== null) {
+      offset.current = to;
+      scroll.current?.scrollTo({ x: to, animated: false });
+    }
+  }, [value]);
+  useEffect(show, [show]);
+  const body = items.map((x) => {
+    const on = x.key === value;
+    return (
+      <Pressable key={x.key} testID={`${testID}.${x.key}`} onLayout={(e) => (at.current.set(x.key, { x: e.nativeEvent.layout.x, w: e.nativeEvent.layout.width }), on && show())} onPress={() => onChange(x.key)} accessibilityRole={x.down ? "button" : "tab"} accessibilityLabel={x.a11y ?? x.label} accessibilityState={x.down ? undefined : { selected: on }} style={[styles.pill, { backgroundColor: on ? c.accent : c.chip.bg }]}>
+        <Text style={[styles.pillT, { color: on ? c.onAccent : c.textDim }]} numberOfLines={1}>
+          {x.label}
+        </Text>
+        {x.down ? <Icon name="chevron-down" size={16} color={on ? c.onAccent : c.textDim} /> : null}
+      </Pressable>
+    );
+  });
+  const role = items.every((x) => x.down) ? undefined : "tablist";
+  return wrap ? (
+    <View accessibilityRole={role} style={styles.pillWrap}>
+      {body}
+    </View>
+  ) : (
+    <ScrollView ref={scroll} horizontal accessibilityRole={role} onLayout={(e) => ((view.current = e.nativeEvent.layout.width), show())} onScroll={(e) => void (offset.current = e.nativeEvent.contentOffset.x)} scrollEventThrottle={32} showsHorizontalScrollIndicator={false} style={styles.pillScroll} contentContainerStyle={styles.pillIn}>
+      {body}
+    </ScrollView>
+  );
+}
+
+/** ช่องค้นหา (.field 48) — `focus` = ขอบเข้ม (Search.png) */
+export function FindField({ testID, label, value, focus = false, onChange }: { testID: string; label: string; value: string; focus?: boolean; onChange: (x: string) => void }) {
+  const { c } = useTheme();
+  return (
+    <View style={[styles.find, { backgroundColor: c.surface, borderColor: focus ? c.accent : c.divider }]}>
+      <Icon name="search" size={18} color={c.text} />
+      <TextInput testID={testID} accessibilityLabel={label} value={value} onChangeText={onChange} autoFocus={focus} placeholder={label} placeholderTextColor={c.textDim} autoCorrect={false} maxLength={200} returnKeyType="search" clearButtonMode="while-editing" style={[styles.findIn, { color: c.text }, value ? styles.findOn : null]} />
+    </View>
+  );
+}
+
 /** แผ่นล่างชิดขอบจอ มนเฉพาะมุมบน 28 (.dim .sheet) — 🔴 ต้องวางนอก AiryScreen ม่านจึงคลุมเต็มจอรวมแถบบนสุดและรางซ้าย
  *  แท็บเล็ต: กว้างไม่เกิน 560 กลางจอ (ไม่มีแบบ · แถวยาวเต็มจออ่านยาก) */
 export function KbSheet({ visible, onClose, onBack = onClose, testID, children }: { visible: boolean; onClose: () => void; /** ปุ่มย้อนของ Android (แผ่นหลายขั้น = ถอยหนึ่งขั้น) */ onBack?: () => void; testID: string; children?: ReactNode }) {
@@ -118,6 +172,35 @@ export function KbSheet({ visible, onClose, onBack = onClose, testID, children }
   );
 }
 
+/** หัวของขั้นย่อย: ปุ่มถอย + ชื่อ */
+export function SubHead({ title, onBack }: { title: string; onBack: () => void }) {
+  const { c } = useTheme();
+  const t = useKbT();
+  return (
+    <View style={styles.subHead}>
+      <PlainIconBtn testID="kanban.sheet.back" icon="chevron-left" label={t("back")} onPress={onBack} />
+      <Text accessibilityRole="header" style={[styles.subT, { color: c.text }]} numberOfLines={1}>
+        {title}
+      </Text>
+    </View>
+  );
+}
+export function Opt({ testID, first, title, sub, go = false, right, onPress }: { right?: ReactNode; testID: string; first: boolean; title: string; sub?: string; go?: boolean; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" style={[styles.opt, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <View style={styles.optMid}>
+        <Text style={[styles.optT, { color: c.text }]} numberOfLines={1}>
+          {title}
+        </Text>
+        {sub ? <Text style={[styles.optS, { color: c.textDim }]}>{sub}</Text> : null}
+      </View>
+      {right}
+      {go ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
+    </Pressable>
+  );
+}
+
 /** เปิดจอไม่สำเร็จ: ข้อความ + ลองใหม่ · ไอคอน "ไม่มีเน็ต" เฉพาะตอนต่อเซิร์ฟเวอร์ไม่ได้จริง */
 export function KbLoadError({ fail, testID, onRetry }: { fail: KbLoadFail; testID: string; onRetry: () => void }) {
   const { c } = useTheme();
@@ -134,6 +217,12 @@ export function KbLoadError({ fail, testID, onRetry }: { fail: KbLoadFail; testI
 }
 
 const styles = StyleSheet.create({
+  subHead: { flexDirection: "row", alignItems: "center", gap: 2, marginLeft: -12, paddingBottom: 6 },
+  subT: { flex: 1, fontSize: 19, lineHeight: 27, fontWeight: "700" },
+  opt: { minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12 },
+  optMid: { flex: 1, minWidth: 0 },
+  optT: { fontSize: 16, lineHeight: 23 },
+  optS: { fontSize: 14, lineHeight: 20 },
   ib: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   lines: { width: 22, height: 22, alignItems: "center", justifyContent: "center", gap: 3.5 },
   line: { height: 2, borderRadius: 1 },
@@ -141,9 +230,17 @@ const styles = StyleSheet.create({
   fab: { position: "absolute", right: 20, bottom: CTA_BOTTOM, width: FAB, height: FAB, borderRadius: FAB / 2, alignItems: "center", justifyContent: "center" },
   fabWide: { right: 24 },
   ctaT: { fontSize: 16, lineHeight: 23, fontWeight: "400" },
+  pillScroll: { flexGrow: 0, marginTop: 10 },
+  pillIn: { paddingHorizontal: 20, gap: 8, paddingVertical: 2 },
+  pillWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 20, marginTop: 10 },
+  pill: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 22, paddingHorizontal: 18 },
+  pillT: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   seg: { flexDirection: "row", marginTop: 14, marginHorizontal: 20, borderRadius: 16, padding: 4 },
   segIn: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 12, minHeight: 39, paddingHorizontal: 4 },
   segT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
+  find: { flexDirection: "row", alignItems: "center", gap: 10, height: 48, borderWidth: 1.5, borderRadius: 16, paddingHorizontal: 14 },
+  findIn: { flex: 1, height: 45, fontSize: 17, padding: 0 },
+  findOn: { fontWeight: "600" },
   sheetRoot: { justifyContent: "flex-end" },
   sheet: { maxHeight: "88%", borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 10, paddingHorizontal: 20 },
   sheetWide: { width: "100%", maxWidth: 560, alignSelf: "center" },

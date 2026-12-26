@@ -73,6 +73,11 @@ export function taskChip(dueAt: string | null, now: number, lang: CalLang): DueC
   return { text: groupOf(dueAt, now) === "week" ? `${wd} ${d}` : `${d} ${mon}`, tone: "plain" };
 }
 
+/** ชิปของแถวที่ไม่มีหัวกลุ่ม "วันนี้" ให้อ่านคู่กัน (ค้นหา · รายการของบอร์ด): เสร็จ = วันที่เสร็จ · วันนี้ = "วันนี้ 18:00" */
+export function rowChip(dueAt: string | null, completedAt: string | null, now: number, lang: CalLang): DueChip | null {
+  return completedAt || (dueAt && dayOfIso(dueAt) === dayOfMs(now)) ? dueChip(dueAt, completedAt, now, lang) : taskChip(dueAt, now, lang);
+}
+
 /** เวลาของงานเข้า: "14 นาทีที่แล้ว" · "2 ชั่วโมงที่แล้ว" · "เมื่อวาน" · "21 ธ.ค." */
 export function agoText(iso: string, now: number, lang: CalLang): string {
   const at = Date.parse(iso);

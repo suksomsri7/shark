@@ -33,6 +33,8 @@ export type HomeData = {
   boards: (HomeBoard & { add: boolean | null })[] | null;
   /** จำนวนค้าง/เลยกำหนดต่อบอร์ด · null = ยังไม่รู้ · "none" = โหลดไม่ได้ */
   counts: Counts | null | "none";
+  /** สร้างบอร์ดลงระบบไหน · can: null = เซิร์ฟเวอร์ไม่บอก */
+  make: { systemId: string; can: boolean | null } | null;
   errors: Partial<Record<Sect, unknown>>;
   canAdd: boolean;
   /** งานเข้ารับรายละเอียดได้ */
@@ -53,6 +55,8 @@ export type HomeApi = {
   /** op inbox.reopen · ใช้เมื่อ `canReopen()` */
   reopen?(systemId: string, itemId: string, key: string): Promise<unknown>;
   canReopen?(): boolean;
+  /** boards.list บอกว่าสร้างบอร์ดในระบบนี้ได้ไหม · null = ไม่บอก */
+  canMake?(systemId: string): boolean | null;
   /** inbox.quickAdd รับรายละเอียด */
   canNote?(): boolean;
   note(systemId: string, title: string, key: string, note?: string): Promise<Omit<InboxItem, "systemId">>;
@@ -127,10 +131,16 @@ export class HomeStore {
       inbox: show(this.base.inbox),
       boards: this.base.boards?.map((x) => ({ ...x, add: this.canAddTo(x.id) })) ?? null,
       counts: this.counts,
+      make: this.makeIn(),
       errors: { ...this.errors },
       canAdd: !this.denied.add && !!this.systems?.length,
       canNote: this.deps.api.canNote?.() === true,
     };
+  }
+  /** ระบบแรกที่สร้างได้ · ไม่มี/ไม่รู้ = ระบบแรก */
+  private makeIn(): HomeData["make"] {
+    const all = (this.systems ?? []).map((s) => ({ systemId: s.id, can: this.deps.api.canMake?.(s.id) ?? null }));
+    return all.find((x) => x.can === true) ?? all[0] ?? null;
   }
   private emit(): void {
     if (!this.alive) return;

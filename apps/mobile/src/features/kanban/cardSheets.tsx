@@ -11,6 +11,7 @@ import { useLang } from "@/src/i18n";
 import { addDays, addMonths, dayOfMs, isoAt, minuteText, monthYear, shortDate, ymOf } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
 import { kbLoadFail } from "./api";
+import { BoardMove } from "./boardMove";
 import { Avatar } from "./CardBody";
 import type { CardData, Person } from "./cardStore";
 import { dotColor } from "./colors";
@@ -24,6 +25,7 @@ import type { CardCtl } from "./useCard";
 
 export function CardSheets({ ctl }: { ctl: CardCtl }) {
   const { data, sheet, store } = ctl;
+  const step = useRef<() => void>(() => {});
   const close = () => ctl.openSheet(null);
   if (!data) return null;
   const { card, can } = data;
@@ -34,20 +36,19 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
         title={card.title}
         columnId={card.columnId}
         columns={data.columns}
+        onOther={can.toBoard ? () => ctl.openSheet("board") : undefined}
         onClose={close}
         onPick={(to) => {
           store?.move(to);
           close();
         }}
       />
-      <MenuSheet
-        open={sheet === "menu" && can.archive}
-        onClose={close}
-        onArchive={() => {
-          store?.archive();
-          close();
-        }}
-      />
+      <KbSheet visible={sheet === "menu" && can.menu} onClose={close} testID="kanban.menu.sheet">
+        <CardMenu ctl={ctl} data={data} onClose={close} />
+      </KbSheet>
+      <KbSheet visible={sheet === "board" && can.toBoard} onClose={close} onBack={() => step.current()} testID="kanban.to-board.sheet">
+        <BoardMove ctl={ctl} step={step} onBack={() => ctl.openSheet("menu")} onClose={close} />
+      </KbSheet>
       <KbSheet visible={sheet === "people" && can.people} onClose={close} testID="kanban.people.sheet">
         <PeoplePick ctl={ctl} data={data} onClose={close} />
       </KbSheet>
@@ -71,18 +72,40 @@ export function H2({ children }: { children: ReactNode }) {
   );
 }
 
-/** แบบ CardMenu.png — เฉพาะแถวที่มีจอแล้ว · TODO(K5c): แนบไฟล์ · ติดตาม · ทำสำเนา · วันเริ่ม/ทำซ้ำ/เชื่อมข้อมูล */
-function MenuSheet({ open, onArchive, onClose }: { open: boolean; onArchive: () => void; onClose: () => void }) {
+/** แบบ CardMenu.png — เฉพาะแถวที่ทำได้จริง · ยังไม่มีจอ: แนบไฟล์ · เพิ่มรายละเอียด (วันเริ่ม ทำซ้ำ เชื่อมข้อมูล) */
+function CardMenu({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
+  const { store } = ctl;
+  const { can, card } = data;
+  const rows: { id: string; label: string; go: () => void }[] = [
+    ...(can.move ? [{ id: "move", label: t("moveOther"), go: () => ctl.openSheet("move") }] : []), // แผ่นย้าย (op: cards.move)
+    ...(can.toBoard ? [{ id: "board", label: t("moveBoardTitle"), go: () => ctl.openSheet("board") }] : []), // แผ่นเลือกบอร์ด (op: cards.moveToBoard)
+    ...(can.steps ? [{ id: "step", label: t("addStepFull"), go: ctl.askStep }] : []), // ช่องพิมพ์ขั้นตอนบนการ์ด (op: checklist-items.create)
+    ...(can.watch ? [{ id: "watch", label: t(card.watching ? "unwatchCard" : "watchCard"), go: () => store?.watch(!card.watching) }] : []), // op: cards.watch / cards.unwatch
+    ...(can.copy ? [{ id: "copy", label: t("duplicate"), go: () => store?.duplicate() }] : []), // op: cards.duplicate
+    ...(can.archive ? [{ id: "archive", label: t("archive"), go: () => store?.archive() }] : []), // op: cards.archive
+  ];
   return (
-    <KbSheet visible={open} onClose={onClose} testID="kanban.menu.sheet">
+    <>
       <H2>{t("cardMenuTitle")}</H2>
-      {/* op: cards.archive */}
-      <Pressable testID="kanban.menu.archive" onPress={onArchive} accessibilityRole="button" style={styles.opt}>
-        <Text style={[styles.optT, { color: c.text }]}>{t("archive")}</Text>
-      </Pressable>
-    </KbSheet>
+      <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+        {rows.map((x, i) => (
+          <Pressable
+            key={x.id}
+            testID={`kanban.menu.${x.id}`}
+            onPress={() => {
+              onClose();
+              x.go();
+            }}
+            accessibilityRole="button"
+            style={[styles.opt, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}
+          >
+            <Text style={[styles.optT, styles.optText, { color: c.text }]}>{x.label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </>
   );
 }
 
@@ -112,7 +135,7 @@ export const ROLES: Record<string, KbKey> = { OWNER: "roleOWNER", MANAGER: "role
 
 type Load = "loading" | "ok" | { bad: string };
 /** โหลดของแผ่นตอนเปิด · ล้ม = ข้อความ + ลองใหม่ */
-function useSheetLoad(run: () => Promise<void>): { state: Load; again: () => void } {
+export function useSheetLoad(run: () => Promise<void>): { state: Load; again: () => void } {
   const [state, setState] = useState<Load>("loading");
   const again = () => {
     setState("loading");
@@ -126,7 +149,7 @@ function useSheetLoad(run: () => Promise<void>): { state: Load; again: () => voi
   return { state, again };
 }
 /** ยังไม่มีรายการ = ไม่มีอะไรให้เลือกและไม่มีปุ่ม "เสร็จ" */
-function SheetWait({ id, state, again }: { id: string; state: Load; again: () => void }) {
+export function SheetWait({ id, state, again }: { id: string; state: Load; again: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   if (typeof state === "string") return <Loading testID={`kanban.${id}.loading`} />;
@@ -137,6 +160,17 @@ function SheetWait({ id, state, again }: { id: string; state: Load; again: () =>
       </Text>
       <CtaButton flat testID={`kanban.${id}.retry`} label={t("retry")} onPress={again} />
     </>
+  );
+}
+/** ช่องค้นหาชื่อบนแผ่นเลือกคน (PickPeople.png) */
+export function FindName({ testID, value, onChange }: { testID: string; value: string; onChange: (q: string) => void }) {
+  const { c } = useTheme();
+  const t = useKbT();
+  return (
+    <View style={[styles.find, { borderColor: c.divider }]}>
+      <Icon name="search" size={18} color={c.text} />
+      <TextInput testID={testID} accessibilityLabel={t("findName")} value={value} onChangeText={onChange} placeholder={t("findName")} placeholderTextColor={c.textDim} autoCorrect={false} style={[styles.findIn, { color: c.text }]} />
+    </View>
   );
 }
 /** ข้อที่ผู้ใช้แตะ: id → เลือก/ไม่เลือก */
@@ -163,10 +197,7 @@ function PeoplePick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onCl
         <SheetWait id="people" state={state} again={again} />
       ) : (
         <>
-          <View style={[styles.find, { borderColor: c.divider }]}>
-            <Icon name="search" size={18} color={c.text} />
-            <TextInput testID="kanban.people.find" accessibilityLabel={t("findName")} value={q} onChangeText={setQ} placeholder={t("findName")} placeholderTextColor={c.textDim} autoCorrect={false} style={[styles.findIn, { color: c.text }]} />
-          </View>
+          <FindName testID="kanban.people.find" value={q} onChange={setQ} />
           <ScrollView style={styles.list} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {shown.map((p, i) => (
               <Choice key={p.userId} testID={`kanban.people.pick.${p.userId}`} first={i === 0} on={isOn(p)} lead={<Avatar name={p.name} />} title={p.name} sub={p.role && ROLES[p.role] ? t(ROLES[p.role]!) : undefined} onPress={() => setTouched((s) => ({ ...s, [p.userId]: !isOn(p) }))} />
@@ -242,7 +273,7 @@ function LabelPick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClo
 }
 
 /** เฉพาะกำหนดส่ง (เตือน/วันเริ่ม/ทำซ้ำ = ใบถัดไป) · แอปไม่มีตัวเลือกวันเวลาของเครื่อง ⇒ ปฏิทินเดือนของแอป + แตะชั่วโมง/นาที */
-export function DuePick({ cur, onSave, onClose }: { cur: string | null; onSave: (dueAt: string | null) => void; onClose: () => void }) {
+export function DuePick({ cur, clear = !!cur, onSave, onClose }: { cur: string | null; /** มีแถว "เอากำหนดส่งออก" */ clear?: boolean; onSave: (dueAt: string | null) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
@@ -323,7 +354,7 @@ export function DuePick({ cur, onSave, onClose }: { cur: string | null; onSave: 
           }}
         />
       </View>
-      {cur ? (
+      {clear ? (
         <Pressable
           testID="kanban.due.clear"
           accessibilityRole="button"

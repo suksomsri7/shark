@@ -5,20 +5,34 @@
 import { ApiError, BASE_URL, api } from "@/src/api/client";
 import { getLang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
-import type { BoardFetch, ViewerCan } from "./boardStore";
-import type { CardApi, CardInfo, Person } from "./cardStore";
+import type { ArchApi } from "./archiveStore";
+import type { BoardFetch, ManageApi, ManyApi, ManyResult } from "./boardStore";
+import type { ApiMoved, CardApi, CardInfo, Person } from "./cardStore";
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
-import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
+import { CALL_MS, inProgress, isUnknownOp, SLOW_CALL_MS, statusOf, withDeadline } from "./net";
+import type { ApiView, OvPage, ViewsApi } from "./overview";
+import { named } from "./people";
 import { outgoing } from "./richtext";
-import { kbTranslate } from "./strings";
-import { boardOf, cardOf, createCaps, systemsShown, tasksOf, torn, updateBody, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiMyTasks, type KbLabel } from "./wire";
+import type { SearchQuery } from "./search";
+import type { ApiAging, ApiOverdue, ApiThroughput, ApiWorkload, OpenCounts } from "./reports";
+import type { ApiRuleFull } from "./ruleForm";
+import type { DryResult, Item, RuleFormApi } from "./ruleFormStore";
+import type { RulesApi, RunsApi } from "./rulesStore";
+import type { SetApi } from "./settingsStore";
+import { kbTranslate, type KbKey } from "./strings";
+import { summaryOf, type ApiSummary, type BoardSummary, type OpenCard } from "./summary";
+import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, previewOf, setLabelOf, systemsShown, tasksOf, templateOf, torn, updateBody, type AccessPreview, type ApiArchive, type ApiRule, type ApiRuns, ruleOf, runsOf, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
-export type { KbLabel };
+export type { KbLabel, Template, Unit };
 
 export class KanbanApiError extends ApiError {
   messageEn?: string;
+  /** 429: เซิร์ฟเวอร์ให้รอกี่วินาที */
+  retryAfterSec?: number;
+  /** 422 validation: ช่องที่ไม่ผ่าน (`error.details[].path` เช่น `actions.0`) */
+  paths?: string[];
   constructor(status: number, code: string, messageTh?: string, messageEn?: string) {
     super(status, code, messageTh);
     this.messageEn = messageEn;
@@ -34,24 +48,33 @@ export function newKey(): string {
 /** ร้าน + ระบบของบอร์ดที่เปิดอยู่ — จับไว้ตอนเปิดจอ (สลับร้านกลางทาง คำสั่งที่ค้างต้องไปร้านเดิม ไม่ใช่ร้านใหม่) */
 export type Scope = { tenantId: string; systemId: string };
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
-type CallOpts = { scope: Scope; ms?: number; query?: Record<string, string>; body?: unknown; key?: string };
+type CallOpts = { scope: Scope; ms?: number; query?: Record<string, string>; body?: unknown; key?: string; /** ผู้เรียกยกเลิกได้ (ค้นหา) */ stop?: AbortSignal };
 
-const call = <T,>(method: Method, path: string, o: CallOpts): Promise<T> => withDeadline(o.ms ?? CALL_MS, (signal) => send<T>(method, path, o, signal));
+const call = <T,>(method: Method, path: string, o: CallOpts): Promise<T> => withDeadline(o.ms ?? CALL_MS, async (signal) => (await send<T>(method, path, o, signal)).data, o.stop);
+/** ทั้งซอง — ยอดรวมของการค้นหาอยู่ข้าง `data` */
+const callWhole = <T,>(path: string, o: CallOpts) => withDeadline(o.ms ?? CALL_MS, (signal) => send<T>("GET", path, o, signal), o.stop);
 
-async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortSignal): Promise<T> {
+/** `data` + ช่องระดับบนที่จอใช้ (search · boards.list) */
+type Envelope<T> = { data: T; total?: number; truncated?: boolean; viewerCan?: { createBoard?: boolean } | null };
+async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortSignal): Promise<Envelope<T>> {
   const token = await getToken();
   const headers: Record<string, string> = { "content-type": "application/json", "X-Shark-System": o.scope.systemId, "x-tenant-id": o.scope.tenantId };
   if (token) headers.authorization = `Bearer ${token}`;
   if (method !== "GET") headers["Idempotency-Key"] = o.key ?? newKey();
   const qs = o.query ? `?${new URLSearchParams(o.query).toString()}` : "";
   const res = await fetch(`${BASE_URL}/api/mobile/v1/kanban${path}${qs}`, { method, headers, signal, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
-  const json = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message_th?: string; message_en?: string } } | null;
-  if (!res.ok || !json) throw new KanbanApiError(res.status, json?.error?.code ?? "error", json?.error?.message_th, json?.error?.message_en);
-  return json.data as T;
+  const json = (await res.json().catch(() => null)) as Partial<Envelope<T>> & { error?: { code?: string; message_th?: string; message_en?: string; details?: { path?: unknown }[] } } | null;
+  if (!res.ok || !json) {
+    const e = new KanbanApiError(res.status, json?.error?.code ?? "error", json?.error?.message_th, json?.error?.message_en);
+    if (res.status === 429) e.retryAfterSec = Number(res.headers.get("retry-after")) || undefined;
+    if (Array.isArray(json?.error?.details)) e.paths = json.error.details.map((d) => String(d?.path ?? ""));
+    throw e;
+  }
+  return json as Envelope<T>;
 }
 
-/** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน เช่น "คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน") */
-export function kbErrorText(e: unknown): string {
+/** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน เช่น "คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน") · `other` = ใช้เมื่อเซิร์ฟเวอร์ไม่มีข้อความที่ขึ้นจอได้ */
+export function kbErrorText(e: unknown, other: KbKey = "failed"): string {
   const lang = getLang();
   if (!(e instanceof ApiError)) return kbTranslate(lang, "offline");
   if (e.status === 401) return kbTranslate(lang, "signedOut");
@@ -61,7 +84,7 @@ export function kbErrorText(e: unknown): string {
   if (e.code.startsWith("idempotency_")) return kbTranslate(lang, "failed");
   const own = lang === "en" ? (e instanceof KanbanApiError ? e.messageEn : undefined) : e.detail;
   // ข้อความที่เขียนให้ผู้เชื่อมต่อ API ("… POST /cards/{id}/move") ห้ามถึงจอ
-  return own && !/\b(GET|POST|PATCH|PUT|DELETE) \//.test(own) ? own : kbTranslate(lang, "failed");
+  return own && !/\b(GET|POST|PATCH|PUT|DELETE) \//.test(own) ? own : kbTranslate(lang, other);
 }
 
 /** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */
@@ -74,10 +97,10 @@ export function kbLoadFail(e: unknown): KbLoadFail {
 const id = encodeURIComponent;
 
 // ───────── ชนิดของคำตอบ (src/lib/modules/kanban/api/serialize.ts — เฉพาะช่องที่จอใช้) ─────────
-type ApiCard = KbCard & { columnId: string };
+type ApiCard = Omit<KbCard, "mirror"> & { columnId: string; isMirror?: boolean };
 type ApiColumn = Omit<KbColumn, "cards"> & { cards: ApiCard[] };
-type ApiBoardOpen = ApiBoard & { role: BoardRole; columns: ApiColumn[]; viewerCan?: ViewerCan | null };
-type ApiTable = { rows: { assignees: { userId: string; name: string }[] }[] };
+type ApiBoardOpen = Omit<ApiBoard, "viewerCan"> & { watching?: boolean; role: BoardRole; columns: ApiColumn[]; viewerCan?: Record<string, unknown> | null };
+type ApiTable = { rows: { id: string; assignees: { userId: string; name: string }[] }[] };
 
 // 🔴 ตัด description ทิ้งตั้งแต่ตรงนี้ (ค่าที่คืนอาจเป็น HTML — ห้ามเรนเดอร์)
 const slim = (k: ApiCard): KbCard => ({
@@ -87,6 +110,7 @@ const slim = (k: ApiCard): KbCard => ({
   completedAt: k.completedAt ?? null,
   labels: Array.isArray(k.labels) ? k.labels : [],
   assigneeUserId: k.assigneeUserId ?? null,
+  ...(k.isMirror ? { mirror: true as const } : {}),
 });
 
 /** การ์ดทั้งใบ = cards.detail + cards.get (ดู wire.ts) */
@@ -99,6 +123,8 @@ async function readCard(scope: Scope, cardId: string, again = false): Promise<Ca
 
 /** รู้แล้วว่าเซิร์ฟเวอร์รุ่นนี้มีอะไร — จำไว้จนปิดแอป */
 const caps = createCaps();
+/** เซิร์ฟเวอร์ค้นเฉพาะบอร์ดด้วย id ได้ไหม (รู้จากคำตอบอ่านล่าสุด) */
+export const searchById = (): boolean => caps.search();
 
 /** คำสั่งเขียนของการ์ดใบเดียว (ผูกกับ CardStore) */
 export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "open"> {
@@ -124,6 +150,16 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
     archive: (key) => w("DELETE", c, key, { confirm: true, reason: "เก็บเข้าคลังจากแอป Lekha" }),
     /** op cards.restore */
     restore: (key) => w("POST", `${c}/restore`, key),
+    /** op cards.duplicate */
+    duplicate: (key) => w("POST", `${c}/duplicate`, key),
+    /** op cards.archive (ของสำเนาที่เพิ่งทำ) */
+    dropCopy: (copyId, key) => w("DELETE", `/cards/${id(copyId)}`, key, { confirm: true, reason: "ย้อนกลับการทำสำเนาจากแอป Lekha" }),
+    /** op cards.watch / cards.unwatch */
+    watch: (on, key) => w(on ? "PUT" : "DELETE", `${c}/watch`, key),
+    /** op cards.moveToBoard */
+    toBoard: (boardId, columnId, key) => w<ApiMoved>("POST", `${c}/move-to-board`, key, { boardId, columnId }),
+    /** op undo (ของการย้ายข้ามบอร์ด) */
+    undoToken: (token, key) => w("POST", "/undo", key, { token }),
     /** op checklists.create */
     addChecklist: (title, key) => w("POST", `${c}/checklists`, key, { title }),
     /** op checklist-items.create */
@@ -138,14 +174,14 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
 }
 
 type ApiInbox = Omit<InboxItem, "systemId">;
-/** group=board + due=overdue ⇒ `groups` = การ์ดที่เลยกำหนดของแต่ละบอร์ด (ไม่มีเลย = ไม่ส่งช่องนี้) · `boards[].count` = ค้างทั้งหมด ไม่ขึ้นกับตัวกรอง */
-type ApiOverview = { boards: { id: string; count: number }[]; groups?: { key: string; rowIds: string[] }[] };
 const inboxOf = (x: ApiInbox): ApiInbox => ({ id: x.id, title: x.title, note: x.note, source: x.source, createdAt: x.createdAt });
 
 /** คำสั่งของหน้าแรก (ผูกกับ HomeStore) */
 export function homeApi(tenantId: string, sys: string | null = null): HomeApi {
   const at = (systemId: string): Scope => ({ tenantId, systemId });
+  const make = new Map<string, boolean>();
   return {
+    canMake: (systemId) => make.get(systemId) ?? null,
     systems: async () => systemsShown(await kanbanSystems(tenantId), sys),
     /** op my-tasks (ของตัวเอง) — จัดกลุ่มใหม่ที่จอตามเวลาปัจจุบัน จึงใช้แค่รายการ */
     tasks: async (sys) => {
@@ -156,8 +192,14 @@ export function homeApi(tenantId: string, sys: string | null = null): HomeApi {
     /** op inbox.list */
     inbox: async (sys) => (await call<ApiInbox[]>("GET", "/inbox", { scope: at(sys) })).map(inboxOf),
     /** op boards.list */
-    boards: async (sys) => (await kanbanApi.boards(at(sys))).map(boardOf),
-    /** op overview */
+    boards: async (sys) => {
+      const r = await callWhole<ApiBoard[]>("/boards", { scope: at(sys) });
+      sawBoards(r);
+      if (typeof r.viewerCan?.createBoard === "boolean") make.set(sys, r.viewerCan.createBoard);
+      else make.delete(sys);
+      return r.data.map(boardOf);
+    },
+    /** op overview — group=board + due=overdue ⇒ `groups` = การ์ดที่เลยกำหนดของแต่ละบอร์ด · `boards[].count` = ค้างทั้งหมด ไม่ขึ้นกับตัวกรอง */
     counts: async (sys) => {
       const r = await call<ApiOverview>("GET", "/overview", { scope: at(sys), ms: SLOW_CALL_MS, query: { group: "board", due: "overdue", pageSize: "1" } });
       const late = new Map((r.groups ?? []).map((g) => [g.key, g.rowIds.length]));
@@ -192,6 +234,11 @@ export function homeApi(tenantId: string, sys: string | null = null): HomeApi {
   };
 }
 
+export type NewBoard = { name: string; visibility: "PRIVATE" | "TENANT"; template?: string; unitId?: string };
+const sawBoards = (r: Envelope<unknown>): void => {
+  if (typeof r.viewerCan?.createBoard === "boolean") caps.sawSearch(true);
+};
+
 export const kanbanApi = {
   /** op cards.detail + cards.get */
   card: readCard,
@@ -201,10 +248,10 @@ export const kanbanApi = {
     const at = `/boards/${id(boardId)}`;
     const [m, p] = await Promise.allSettled([
       call<{ userId: string; name: string; tenantRole: string }[]>("GET", `${at}/members`, { scope }),
-      caps.withFallback("boards.assignees.list", async () => ({ all: true, list: await call<Person[]>("GET", `${at}/assignees`, { scope }) }), async () => ({ all: false, list: await kanbanApi.people(scope, boardId) })),
+      caps.withFallback("boards.assignees.list", async () => ({ all: true, list: (await call<Person[]>("GET", `${at}/assignees`, { scope })).map(named) }), async () => ({ all: false, list: await kanbanApi.people(scope, boardId) })),
     ]);
     if (p.status === "rejected" && m.status === "rejected") throw p.reason;
-    const members = m.status === "fulfilled" ? m.value : [];
+    const members = m.status === "fulfilled" ? m.value.map(named) : [];
     const role = new Map(members.map((x) => [x.userId, x.tenantRole]));
     if (p.status === "fulfilled" && p.value.all) return p.value.list.map((x) => ({ userId: x.userId, name: x.name, role: role.get(x.userId) }));
     const out = new Map<string, Person & { role?: string }>(members.map((x) => [x.userId, { userId: x.userId, name: x.name, role: x.tenantRole }]));
@@ -212,25 +259,257 @@ export const kanbanApi = {
     return [...out.values()];
   },
   /** op boards.list */
-  boards: (scope: Scope) => call<ApiBoard[]>("GET", "/boards", { scope }),
+  boards: async (scope: Scope) => {
+    const r = await callWhole<ApiBoard[]>("/boards", { scope });
+    sawBoards(r);
+    return r.data;
+  },
+  /** op units.list — รุ่นก่อนไม่มี หรือคนนี้สร้างบอร์ดไม่ได้ (403) = ไม่มีให้เลือก */
+  units: (scope: Scope): Promise<Unit[]> =>
+    caps.withFallback("units.list", async () => (await call<Unit[]>("GET", "/units", { scope })).map((x) => ({ id: x.id, name: x.name })), async () => []).catch((e) => {
+      if (e instanceof ApiError && e.status === 403) return [];
+      throw e;
+    }),
   /** op boards.get */
   board: async (scope: Scope, boardId: string): Promise<BoardFetch> => {
     const b = await call<ApiBoardOpen>("GET", `/boards/${id(boardId)}`, { scope });
-    return { name: b.name, role: b.role, viewerCan: b.viewerCan ?? null, columns: b.columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn, cards: x.cards.map(slim) })) };
+    if (hasMenuCan(b.viewerCan)) caps.sawSearch(true);
+    return { name: b.name, role: b.role, viewerCan: boardCanOf(b.viewerCan), ...(typeof b.watching === "boolean" ? { watching: b.watching } : {}), ...(hasMenuCan(b.viewerCan) ? { starred: b.starred === true } : {}), columns: b.columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn, cards: x.cards.map(slim) })) };
+  },
+  /** ดาวของฉัน — op boards.list (เฉพาะเซิร์ฟเวอร์ก่อน K3d ที่ boards.get ตอบ starred เป็น false เสมอ) */
+  starred: async (scope: Scope, boardId: string): Promise<boolean | null> => (await kanbanApi.boards(scope)).find((b) => b.id === boardId)?.starred ?? null,
+  /** op boards.create */
+  makeBoard: (scope: Scope, b: NewBoard, key: string) => call<{ id: string }>("POST", "/boards", { scope, key, body: b }),
+  /** op templates.list */
+  templates: async (scope: Scope): Promise<Template[]> => (await call<ApiTemplate[]>("GET", "/templates", { scope })).map(templateOf),
+  /** op search */
+  search: async (scope: Scope, query: SearchQuery, stop: AbortSignal) => {
+    const r = await callWhole<ApiHit[]>("/search", { scope, query, stop });
+    caps.sawSearch(typeof r.truncated === "boolean");
+    return { items: r.data.map(hitOf), total: r.total ?? r.data.length, ...(typeof r.truncated === "boolean" ? { truncated: r.truncated } : {}) };
   },
   /** op labels.list — ใช้สีของป้าย (boards.get คืนแค่ชื่อป้าย) */
   labels: (scope: Scope, boardId: string) => call<KbLabel[]>("GET", `/boards/${id(boardId)}/labels`, { scope }),
   /** op boards.table — ใช้ชื่อผู้รับผิดชอบ (boards.get คืนแค่ userId) */
   people: async (scope: Scope, boardId: string): Promise<{ userId: string; name: string }[]> => {
     const r = await call<ApiTable>("GET", `/boards/${id(boardId)}/table`, { scope, ms: SLOW_CALL_MS, query: { pageSize: "500" } });
-    return r.rows.flatMap((x) => x.assignees);
+    return r.rows.flatMap((x) => x.assignees.map(named));
   },
   /** op cards.move */
   move: (scope: Scope, cardId: string, toColumnId: string, anchors: Anchors, key: string) =>
-    call<{ columnId: string; completedAt: string | null; placedAt?: "between" | "end" }>("POST", `/cards/${id(cardId)}/move`, { scope, key, body: { toColumnId, ...anchors } }),
+    call<{ columnId: string; completedAt: string | null; placedAt?: "between" | "end"; undoToken?: string | null }>("POST", `/cards/${id(cardId)}/move`, { scope, key, body: { toColumnId, ...anchors } }),
   /** op cards.create */
   create: async (scope: Scope, boardId: string, columnId: string, title: string, key: string): Promise<KbCard> =>
     slim(await call<ApiCard>("POST", `/boards/${id(boardId)}/cards`, { scope, key, body: { columnId, title } })),
+};
+
+/** เมนูของบอร์ดและคอลัมน์ (ผูกกับ BoardStore) */
+export function manageApi(scope: () => Scope, boardId: string): ManageApi {
+  const b = `/boards/${id(boardId)}`;
+  const w = <T,>(method: Method, path: string, key: string, body?: unknown) => call<T>(method, path, { scope: scope(), key, body });
+  const bye = { confirm: true, reason: "เก็บเข้าคลังจากแอป Lekha" };
+  return {
+    /** op boards.update — ส่งชื่ออย่างเดียว (ช่องอื่นปิดในประตูแอป) */
+    rename: (name, key) => w("PATCH", b, key, { name }),
+    /** op boards.archive */
+    archive: (key) => w("DELETE", b, key, bye),
+    /** op boards.star · boards.watch / boards.unwatch */
+    flag: (f, on, key) => (f === "starred" ? w("PUT", `${b}/star`, key, { starred: on }) : w(on ? "PUT" : "DELETE", `${b}/watch`, key)),
+    /** op columns.create */
+    addColumn: (name, key) => w("POST", `${b}/columns`, key, { name }),
+    /** op columns.update */
+    renameColumn: (c, name, key) => w("PATCH", `/columns/${id(c)}`, key, { name }),
+    /** op columns.update (ธงคอลัมน์เสร็จ · ผู้ดูแลบอร์ด) */
+    doneColumn: (c, on, key) => w("PATCH", `/columns/${id(c)}`, key, { isDoneColumn: on }),
+    /** op columns.move */
+    moveColumn: (c, at, key) => w("POST", `/columns/${id(c)}/move`, key, at),
+    /** op columns.archive */
+    archiveColumn: (c, key) => w("DELETE", `/columns/${id(c)}`, key, bye),
+    /** op columns.restore */
+    restoreColumn: (c, key) => w("POST", `/columns/${id(c)}/restore`, key),
+  };
+}
+
+/** เซิร์ฟเวอร์ทำชุดหนึ่งไม่เกินราว 45 วินาที แล้วคืนส่วนที่เหลือ */
+const SET_MS = 75_000;
+/** หลายการ์ดพร้อมกัน (จอรายการ · ผูกกับ BoardStore) — เซิร์ฟเวอร์ตรวจครบก่อนเขียน: ใบไหนทำไม่ได้ = ไม่ทำเลยทั้งคำสั่ง · `skip` = ข้ามใบนั้นแล้วบอกเหตุ */
+export function manyApi(scope: () => Scope, boardId: string): ManyApi {
+  const b = `/boards/${id(boardId)}/cards`;
+  return {
+    /** op cards.bulk (คำสั่งละเรื่อง) */
+    change: (cardIds, patch, key, skip) => call<ManyResult>("POST", `${b}/bulk`, { scope: scope(), key, ms: skip ? SET_MS : SLOW_CALL_MS, body: { cardIds, ...patch, ...(skip ? { skipProblems: true } : {}) } }),
+    /** op cards.bulkArchive */
+    archive: (cardIds, key, skip) => call<ManyResult>("POST", `${b}/bulk-archive`, { scope: scope(), key, ms: skip ? SET_MS : SLOW_CALL_MS, body: { cardIds, ...(skip ? { skipProblems: true } : {}), confirm: true, reason: "เก็บเข้าคลังหลายใบจากแอป Lekha" } }),
+    /** op cards.restore */
+    restore: (cardId, key) => call("POST", `/cards/${id(cardId)}/restore`, { scope: scope(), key }),
+  };
+}
+
+/** งานค้างจริงของบอร์ดหนึ่งใบ (op: overview กรองบอร์ด · ทุกหน้า) — ไม่รวมใบสะท้อน จึงเท่ากับตัวเลขบนหน้าแรกและภาพรวม */
+export async function openCards(scope: Scope, boardId: string): Promise<OpenCard[]> {
+  const out: OpenCard[] = [];
+  for (let page = 1; page <= 50; page++) {
+    const r = await call<ApiOverview>("GET", "/overview", { scope, ms: SLOW_CALL_MS, query: { board: boardId, pageSize: "200", page: String(page) } });
+    out.push(...r.rows.map((x) => ({ id: x.id, columnId: x.columnId, dueAt: x.dueAt, owned: x.assignees.length > 0 })));
+    if (!r.rows.length || out.length >= r.total) break;
+  }
+  return out;
+}
+/** ตัวเลขสรุปของบอร์ดจากเซิร์ฟเวอร์ (op: boards.summary) · null = รุ่นก่อน K3f ให้จอคิดเอง */
+export const readSummary = async (scope: Scope, boardId: string): Promise<BoardSummary | null> => summaryOf(await call<ApiSummary>("GET", `/boards/${id(boardId)}/summary`, { scope }), getLang());
+/** op undo — ของชุดคืน `skipped` (ใบที่มีคนแก้ต่อ) · ของใบเดียวไม่มี */
+export const undoSet = (scope: Scope, token: string, key: string) => call<Partial<ManyResult>>("POST", "/undo", { scope, key, ms: SLOW_CALL_MS, body: { token } });
+/** ผู้รับผิดชอบทุกคนของทุกการ์ดในบอร์ด (op: boards.table · ทุกหน้า) */
+export async function ownersOf(scope: Scope, boardId: string): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  for (let page = 1, n = 0; page <= 50; page++) {
+    const r = await call<ApiTable & { total?: number }>("GET", `/boards/${id(boardId)}/table`, { scope, ms: SLOW_CALL_MS, query: { pageSize: "500", page: String(page) } });
+    for (const x of r.rows) out[x.id] = x.assignees.map((p) => p.userId);
+    n += r.rows.length;
+    if (!r.rows.length || n >= (r.total ?? 0)) break;
+  }
+  return out;
+}
+/** คนที่มอบงานได้ (op: boards.assignees.list) · null = เซิร์ฟเวอร์รุ่นก่อนไม่มีคำสั่งนี้ ⇒ ไม่มีแถวมอบหมายหลายใบ */
+export const assignees = (scope: Scope, boardId: string): Promise<Person[] | null> =>
+  caps.withFallback<Person[] | null>("boards.assignees.list", async () => (await call<Person[]>("GET", `/boards/${id(boardId)}/assignees`, { scope })).map((x) => named({ userId: x.userId, name: x.name })), async () => null);
+
+/** op overview — ภาพรวมข้ามบอร์ดของระบบหนึ่ง */
+export const readOverview = async (scope: Scope, query: Record<string, string>, stop: AbortSignal): Promise<OvPage> => overviewOf(await call<ApiOverview>("GET", "/overview", { scope, ms: SLOW_CALL_MS, query, stop }));
+/** มุมมองที่บันทึกไว้ของภาพรวม (ผูกกับ SavedViews) */
+export function viewsApi(tenantId: string): ViewsApi {
+  const at = (systemId: string): Scope => ({ tenantId, systemId });
+  return {
+    /** op views.system.list */
+    list: (sys) => call<ApiView[]>("GET", "/views", { scope: at(sys) }),
+    /** op views.system.create — ไม่ส่ง scope = ของฉันคนเดียว */
+    save: (sys, name, config, key) => call<ApiView>("POST", "/views", { scope: at(sys), key, body: { name, config } }),
+    /** op views.delete */
+    drop: (sys, viewId, key) => call("DELETE", `/views/${id(viewId)}`, { scope: at(sys), key }),
+  };
+}
+
+/** คลังเก็บของบอร์ด (ผูกกับ ArchiveStore) */
+export function archiveApi(scope: Scope, boardId: string): ArchApi {
+  return {
+    board: () => kanbanApi.board(scope, boardId),
+    /** op boards.archived */
+    list: async (q, stop) => archiveOf(await call<ApiArchive>("GET", `/boards/${id(boardId)}/archive`, { scope, stop, ...(q ? { query: { q } } : {}) })),
+    /** op cards.restore */
+    restoreCard: (c, key) => call("POST", `/cards/${id(c)}/restore`, { scope, key }),
+    /** op columns.restore */
+    restoreColumn: (c, key) => call("POST", `/columns/${id(c)}/restore`, { scope, key }),
+  };
+}
+
+/** `parts` = ของที่จอนี้ต้องมี (อ่านไม่ได้ = เปิดจอไม่สำเร็จ) · จอรวม: อ่านบางส่วนไม่ได้ = ไม่มีตัวเลขของแถวนั้น */
+export type SetParts = "all" | "members" | "labels";
+/** ตั้งค่าบอร์ด · สมาชิก · ป้าย (ผูกกับ SettingsStore) */
+export function settingsApi(scope: Scope, boardId: string, parts: SetParts): SetApi {
+  const b = `/boards/${id(boardId)}`;
+  const w = <T,>(method: Method, path: string, key: string, body?: unknown) => call<T>(method, path, { scope, key, body });
+  const soft = <T,>(p: Promise<T>): Promise<T | null> => (parts === "all" ? p.catch(() => null) : p);
+  return {
+    read: async () => {
+      // op boards.get · labels.list
+      const [o, labels] = await Promise.all([call<ApiBoardOpen>("GET", b, { scope }), parts === "members" ? null : soft(call<(KbLabel & { cardCount?: number })[]>("GET", `${b}/labels`, { scope }))]);
+      const [members, unitName, units] = await Promise.all([
+        // op boards.members.list — ผู้ดูแลบอร์ดเท่านั้น
+        parts === "labels" || o.role !== "ADMIN" ? null : soft(call<ApiMember[]>("GET", `${b}/members`, { scope })),
+        // boards.get บอกชื่อสาขาเอง (K3i) · รุ่นก่อน: op boards.list (ก่อน K3b ไม่บอก = ไม่แสดง)
+        o.unitName !== undefined ? o.unitName : parts === "all" && o.unitId ? kanbanApi.boards(scope).then((l) => l.find((x) => x.id === boardId)?.unitName ?? null, () => null) : null,
+        // op units.list — เฉพาะคนที่เปลี่ยนสาขาได้ · โหลดไม่ได้ = null
+        parts === "all" && o.role === "ADMIN" && o.viewerCan?.setUnit === true ? call<Unit[]>("GET", "/units", { scope }).then((l) => l.map((x) => ({ id: x.id, name: x.name })), () => null) : undefined,
+      ]);
+      return { name: o.name, role: o.role, viewerCan: boardCanOf(o.viewerCan), sees: o.visibility ?? null, unitId: o.unitId ?? null, unitName, members: members && members.map(memberOf), labels: labels && labels.map(setLabelOf), ...(units === undefined ? {} : { units }) };
+    },
+    /** op boards.update — ส่งทีละช่อง (visibility · unitId ยังปิดในประตูแอป) */
+    rename: (name, key) => w("PATCH", b, key, { name }),
+    sees: (visibility, key) => w("PATCH", b, key, { visibility }),
+    unit: (unitId, key) => w("PATCH", b, key, { unitId }),
+    /** op boards.members.add / .update / .remove (ยังปิดในประตูแอป) */
+    addMember: (userId, role, key) => w("POST", `${b}/members`, key, { userId, role }),
+    setRole: (userId, role, key) => w("PATCH", `${b}/members/${id(userId)}`, key, { role }),
+    dropMember: (userId, key) => w("DELETE", `${b}/members/${id(userId)}`, key, { confirm: true, reason: "เอาออกจากบอร์ดจากแอป Lekha" }),
+    /** op labels.create */
+    addLabel: (l, key) => w("POST", `${b}/labels`, key, l),
+    /** op labels.update / .delete (ยังปิดในประตูแอป) */
+    editLabel: (labelId, l, key) => w("PATCH", `/labels/${id(labelId)}`, key, l),
+    dropLabel: (labelId, key) => w("DELETE", `/labels/${id(labelId)}`, key),
+  };
+}
+
+/** op boards.access.preview · ไม่มีคำสั่ง ช้า หรือล้ม = null (คำถามยืนยันใช้ได้ตามปกติ แค่ไม่มีจำนวน) */
+export const accessPreview = (scope: Scope, boardId: string, to: { visibility: "PRIVATE" | "TENANT" } | { unitId: string | null }): Promise<AccessPreview | null> =>
+  caps.withFallback("boards.access.preview", async () => previewOf(await call<Partial<AccessPreview>>("GET", `/boards/${id(boardId)}/access-preview`, { scope, query: "visibility" in to ? to : { unitId: to.unitId ?? "none" } })), async () => null).catch(() => null);
+
+/** กฎอัตโนมัติของบอร์ด (ผูกกับ RulesStore) */
+export function rulesApi(scope: Scope, boardId: string): RulesApi {
+  return {
+    /** op automation.rules.list */
+    list: async () => (await call<ApiRule[]>("GET", `/boards/${id(boardId)}/automation/rules`, { scope })).map(ruleOf),
+    /** op automation.rules.toggle */
+    toggle: (ruleId, enabled, key) => call("PUT", `/automation/rules/${id(ruleId)}/toggle`, { scope, key, body: { enabled } }),
+    /** op automation.rules.delete (ชั้นย้อนไม่ได้ · ต้องมีเหตุผลและ confirm) */
+    drop: (ruleId, key) => call("DELETE", `/automation/rules/${id(ruleId)}`, { scope, key, body: { confirm: true, reason: "ลบกฎจากแอป Lekha" } }),
+  };
+}
+type ApiField = { id: string; name: string; type?: Item["type"]; options?: { choices?: unknown } | null };
+/** ผลลองที่เซิร์ฟเวอร์ให้ข้อความการกระทำมาด้วย (มีที่อยู่เว็บฮุค) — จอไม่ใช้ ไม่รับเข้ามา */
+type ApiDry = { matched: { cardId: string; cardNo?: number | null; title: string }[]; total: number };
+/** ตัวสร้าง/แก้กฎ (ผูกกับ RuleFormStore) */
+export function ruleFormApi(scope: Scope, boardId: string): RuleFormApi {
+  const b = `/boards/${id(boardId)}`;
+  const columns = async (at: string): Promise<Item[]> => (await kanbanApi.board(scope, at)).columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn }));
+  return {
+    /** op automation.rules.list (ไม่มีคำสั่งอ่านทีละใบ) */
+    rule: async (ruleId) => (await call<ApiRuleFull[]>("GET", `${b}/automation/rules`, { scope })).find((r) => r.id === ruleId) ?? null,
+    list: async (key) => {
+      if (key === "columns") return columns(boardId);
+      /** op labels.list */
+      if (key === "labels") return (await kanbanApi.labels(scope, boardId)).map((x) => ({ id: x.id, name: x.name, color: x.color }));
+      if (key === "people") return (await kanbanApi.assignable(scope, boardId)).map((x) => ({ id: x.userId, name: x.name }));
+      /** op fields.list */
+      if (key === "fields") return (await call<ApiField[]>("GET", `${b}/fields`, { scope })).map((x) => ({ id: x.id, name: x.name, type: x.type, choices: Array.isArray(x.options?.choices) ? x.options.choices.map(String) : [] }));
+      /** op templates.cards.list */
+      if (key === "templates") return (await call<{ id: string; name: string }[]>("GET", `${b}/card-templates`, { scope })).map((x) => ({ id: x.id, name: x.name }));
+      if (key === "boards") return (await kanbanApi.boards(scope)).map((x) => ({ id: x.id, name: x.name }));
+      return columns(key.slice("cols:".length));
+    },
+    /** op automation.rules.create */
+    create: (body, key) => call("POST", `${b}/automation/rules`, { scope, key, body }),
+    /** op automation.rules.update — เฉพาะช่องที่เปลี่ยน */
+    update: (ruleId, body, key) => call("PATCH", `/automation/rules/${id(ruleId)}`, { scope, key, body }),
+    /** op automation.rules.dryRun — อ่านอย่างเดียว ไม่เขียนอะไร */
+    dry: async (body): Promise<DryResult> => {
+      const r = await call<ApiDry>("POST", `${b}/automation/rules/dry-run`, { scope, ms: SLOW_CALL_MS, body: { ...body, days: DRY_DAYS } });
+      return { total: r.total, cards: r.matched.map((x) => ({ id: x.cardId, no: x.cardNo ?? null, title: x.title })) };
+    },
+  };
+}
+export const DRY_DAYS = 30;
+/** ประวัติการทำงานของกฎ (op automation.runs.list · เลื่อนโหลดเพิ่มด้วย nextCursor) */
+export const RUNS_PAGE = 30;
+export const runsApi = (scope: Scope, boardId: string): RunsApi => ({
+  page: async (cursor) => runsOf(await call<ApiRuns>("GET", `/boards/${id(boardId)}/automation/runs`, { scope, query: { take: String(RUNS_PAGE), ...(cursor ? { cursor } : {}) } })),
+});
+/** รายงานข้ามบอร์ด (op reports.overdue · workload · throughput · aging) · `boardId` ไม่ส่ง = ทุกบอร์ด */
+export const reportsApi = {
+  overdue: (scope: Scope, boardId: string | null) => call<ApiOverdue>("GET", "/reports/overdue", { scope, ms: SLOW_CALL_MS, query: boardId ? { boardId } : {} }),
+  workload: (scope: Scope, boardId: string | null) => call<ApiWorkload>("GET", "/reports/workload", { scope, ms: SLOW_CALL_MS, query: boardId ? { boardId } : {} }),
+  throughput: (scope: Scope, boardId: string | null, weeks: number) => call<ApiThroughput>("GET", "/reports/throughput", { scope, ms: SLOW_CALL_MS, query: { weeks: String(weeks), ...(boardId ? { boardId } : {}) } }),
+  aging: (scope: Scope, boardId: string | null) => call<ApiAging>("GET", "/reports/aging", { scope, ms: SLOW_CALL_MS, query: boardId ? { boardId } : {} }),
+  /** แท็บ "ค้าง" (ไม่มีคำสั่ง reports.open) · op boards.list — รุ่นถัดไปส่ง openCount/overdueCount มาเอง · รุ่น production ไม่ส่ง ⇒ ถอยไปใช้ overview ต่อบอร์ดตัวเดียวกับแท็บบอร์ด (homeApi.counts) · ไม่มีคำสั่ง/ไม่มีสิทธิ์ = ไม่มีตัวเลข (counts = null) */
+  open: async (scope: Scope): Promise<{ boards: ApiBoard[]; counts: OpenCounts | null }> => {
+    const boards = await kanbanApi.boards(scope);
+    if (boards.every((b) => typeof b.openCount === "number")) return { boards, counts: null };
+    try {
+      return { boards, counts: await homeApi(scope.tenantId).counts(scope.systemId) };
+    } catch (e) {
+      if (isUnknownOp(e) || statusOf(e) === 403) return { boards, counts: null };
+      throw e;
+    }
+  },
 };
 
 export type KanbanSystem = { id: string; label: string };
