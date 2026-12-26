@@ -16,6 +16,7 @@ import { ChoiceRow } from "@/src/features/crm/sheetKit";
 import { UndoBar, WhoseSheet } from "@/src/features/crm/sheets";
 import { useSidePanels } from "@/src/features/crm/SidePanels";
 import { useCrmT } from "@/src/features/crm/strings";
+import { SysMenu } from "@/src/features/crm/SysMenu";
 import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
 import { AddFab, CrmTabs, LIST_PAD, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
@@ -55,12 +56,13 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
   const side = useSidePanels({ sys: h.home?.scope.systemId ?? sys, tenantId, who, wide, nav });
   const lang = useLang();
   const [choosing, setChoosing] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [adding, setAdding] = useState<"lead" | "company" | null>(null);
   useLekaaFabHidden(true);
   useEar(who, (s) => void (side.hear(s) || show({ text: s.text, bad: s.bad })));
 
   // iOS ปัดย้อนกลับได้ทั้งจอ — ปิดขณะแผงเปิด (ปิดด้วย x) · โซนนี้ซ้อนใน Stack ของ crm/_layout เดิม ⇒ ปิดของตัวแม่ด้วย
-  const still = side.still || !!adding || choosing;
+  const still = side.still || !!adding || choosing || menu;
   const parent = useNavigation().getParent();
   useEffect(() => {
     parent?.setOptions({ gestureEnabled: !still } as object);
@@ -96,8 +98,8 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
         middle={wide ? tabs : undefined}
         right={
           <>
-            <PlainIconBtn testID="crm.customers.search-all" icon="search" label={t("search")} />
-            <PlainIconBtn testID="crm.customers.menu" icon="more-horizontal" label={t("sysMenu")} />
+            <PlainIconBtn testID="crm.customers.search-all" icon="search" label={t("search")} onPress={nav.search} />
+            <PlainIconBtn testID="crm.customers.menu" icon="more-horizontal" label={t("sysMenu")} onPress={() => setMenu(true)} />
           </>
         }
       />
@@ -171,7 +173,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
           )}
         </>
       )}
-      {h.home && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: choosing || !!adding || side.sheetOpen }) ? <AddFab testID="crm.customers.add" label={t(list.kind === "people" ? "newLead" : "newCompany")} wide={wide} onPress={() => setAdding(list.kind === "people" ? "lead" : "company")} /> : null}
+      {h.home && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: menu || choosing || !!adding || side.sheetOpen }) ? <AddFab testID="crm.customers.add" label={t(list.kind === "people" ? "newLead" : "newCompany")} wide={wide} onPress={() => setAdding(list.kind === "people" ? "lead" : "company")} /> : null}
       <UndoBar screen="customers" bar={bar} onUndo={clear} onClose={close} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
@@ -207,6 +209,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
       </WhoseSheet>
       <LeadSheets scope={h.home?.scope ?? null} who={who} adding={adding} onClose={() => setAdding(null)} onOpenContact={(id) => (setAdding(null), openPerson(id))} onOpenCompany={(id) => (setAdding(null), openFirm(id))} />
       {side.sheets}
+      <SysMenu open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? sys} onClose={() => setMenu(false)} />
     </View>
   );
 }

@@ -19,6 +19,7 @@ import { fabShown } from "@/src/features/crm/panel";
 import { UndoBar } from "@/src/features/crm/sheets";
 import { useSidePanels } from "@/src/features/crm/SidePanels";
 import { useCrmT } from "@/src/features/crm/strings";
+import { SysMenu } from "@/src/features/crm/SysMenu";
 import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
 import { AddFab, CtaButton, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
@@ -60,6 +61,7 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
   const ctl = useToday(h.home, tenantId, who);
   const nav = useNav(h.home?.scope.systemId ?? sys);
   const count = useTodayCount(h.home?.scope ?? null, who, false);
+  const [menu, setMenu] = useState(false);
   const [adding, setAdding] = useState(false);
   useLekaaFabHidden(true);
   const side = useSidePanels({ sys: h.home?.scope.systemId ?? sys, tenantId, who, wide, nav });
@@ -67,7 +69,7 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
   const { cover } = ctl;
   useEffect(() => cover(side.isOpen), [cover, side.isOpen]);
   // iOS ปัดย้อนกลับได้ทั้งจอ — ปิดขณะแผง/แผ่นเปิด · โซนนี้ซ้อนใน Stack ของ crm/_layout เดิม ⇒ ปิดของตัวแม่ด้วย
-  const still = side.still || adding;
+  const still = side.still || adding || menu;
   const parent = useNavigation().getParent();
   useEffect(() => {
     parent?.setOptions({ gestureEnabled: !still } as object);
@@ -86,8 +88,8 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
         middle={wide ? <CrmTabBar at="today" count={count} nav={nav} wide /> : undefined}
         right={
           <>
-            <PlainIconBtn testID="crm.today.search" icon="search" label={t("search")} />
-            <PlainIconBtn testID="crm.today.menu" icon="more-horizontal" label={t("sysMenu")} />
+            <PlainIconBtn testID="crm.today.search" icon="search" label={t("search")} onPress={nav.search} />
+            <PlainIconBtn testID="crm.today.menu" icon="more-horizontal" label={t("sysMenu")} onPress={() => setMenu(true)} />
           </>
         }
       />
@@ -107,7 +109,7 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
       ) : (
         <Content ctl={ctl} open={side.open} wide={wide} />
       )}
-      {d && !empty && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: adding || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
+      {d && !empty && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: menu || adding || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
       <UndoBar screen="today" bar={ctl.bar} onUndo={ctl.undo} onClose={ctl.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
@@ -119,6 +121,7 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
         {side.panel}
       </AiryScreen>
       {side.sheets}
+      <SysMenu open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? sys} onClose={() => setMenu(false)} />
       {/* op: activities.log */}
       <NewTaskSheet open={adding} scope={h.home?.scope ?? null} who={who} about={null} onClose={() => setAdding(false)} />
     </View>
