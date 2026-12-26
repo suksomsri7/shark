@@ -67,7 +67,7 @@
 ## testID
 - ทางเข้า: `crm.today.search` `crm.deals.search` `crm.customers.search-all` · `crm.today.menu` `crm.deals.menu` `crm.customers.menu` · `crm.deal.menu` · `crm.deal.lines` `crm.deal.timeline` `crm.contact.timeline` · `crm.deal.close-at` `crm.deal.owner` · `crm.deal.reopen` `crm.deal.closed`
 - ค้นหา: `crm.search` · `.input` `.clear` `.back` `.start` `.loading` `.empty` `.load-error` (`-retry`/`-back`) `.scroll` `.capped` `.group.<contact|deal|company>` `.contact.<id>` `.deal.<id>` `.company.<id>` `.call.<id>` · แถบข้อความ `crm.search.error`
-- เมนูระบบ: `crm.sys-menu` · `crm.sys-menu.web`
+- เมนูระบบ: `crm.deals.menu-sheet` · `sys-open-web` (หลังรวม main 9f26e1f95 · เดิม `crm.sys-menu` · `crm.sys-menu.web`)
 - เมนูดีล: `crm.deal.menu-sheet` · `crm.deal.menu.<reopen|quote|invoice|edit|owner|forecast|pipeline|delete>`
 - แก้ดีล: `crm.deal.edit-sheet` · `crm.deal.edit.<title|value|close-at|day|day.prev|day.next|day-clear|save|error>`
 - ผู้ดูแล/ความมั่นใจ/สายงาน: `crm.deal.owner-sheet` `crm.deal.owner.<id>` (`.busy` `.error` `.load-error` `.retry`) · `crm.deal.forecast-sheet` `crm.deal.forecast.<COMMIT|BEST_CASE|PIPELINE|OMITTED>` · `crm.deal.pipeline-sheet` `crm.deal.pipeline.<id>` `.none` `.save` `.error`
@@ -248,3 +248,23 @@ testID ใหม่: `crm.deal.items.unsaved` · ส่วนเลื่อน�
 11. ลิงก์ตรงแถบเวลาของดีลที่ไม่มี `sys`: แตะ "โน้ต" ระหว่างกำลังโหลด รายการต้องเป็นโน้ต
 12. ลบดีลจากแผงแท็บเล็ต: แผงปิดเอง ข้อความขึ้นที่จอหลัก
 13. โหมดมืดและอังกฤษของทุกแผ่น
+
+## รวม main 9f26e1f95
+commit การรวม `b66fbc528` (แม่: `ecc8fabe5` + `9f26e1f95`) · ชน 3 ไฟล์ ทั้งหมดอยู่ใน `apps/mobile/app/(app)/crm/n/` · ฝั่ง `src/**` และเอกสารไม่ชน
+
+| ไฟล์ | จุดชน | เลือก |
+|---|---|---|
+| `index.tsx` `deals.tsx` `customers.tsx` | ปุ่มแว่นบนหัวจอ | C5: `onPress={nav.search}` |
+| ทั้งสามไฟล์ | เมนู ⋯ | ฐาน: `WebMenuSheet` ตัวเดียว · ลบ `src/features/crm/SysMenu.tsx` (ทำเรื่องเดียวกัน) |
+| `index.tsx` `customers.tsx` | `fabShown` | ฐาน (ความหมายเท่ากัน ต่างแค่ลำดับ) |
+| `deals.tsx` | `still` `sheetOpen` | ฐาน (ความหมายเท่ากัน) |
+| `index.tsx` `customers.tsx` | `systemId` ของเมนู | ต่างจากฐาน 1 จุด: `?? sys` ของ C5 แทน `?? null` — ข้อมูลจอโหลดไม่ได้ก็ยังเปิดเว็บถูกระบบ ไม่ตกไปหน้าหลักของร้าน |
+
+- ปรับตาม: ข้อสอบ `crm-c3-logic.mjs` (C5-1 · C5-2) อ้าง `WebMenuSheet`/`WebMenu.tsx` แทนของเดิม · ฉาก `sysmenu*` ใน `tools/c5-flows.mjs` ใช้ testID ใหม่ (ตรวจแค่ไวยากรณ์ ยังไม่ได้รัน) · ลบข้อความ `openWeb` ใน `strings3.ts` ที่ไม่มีใครใช้แล้ว
+- testID ที่หาย → ใช้แทน: `crm.sys-menu` → `crm.deals.menu-sheet` (ชื่อเดียวกันทั้งสามแท็บ ตามไฟล์ของฐาน) · `crm.sys-menu-dim` → `crm.deals.menu-sheet-dim` · `crm.sys-menu.web` → `sys-open-web` · ปุ่ม `crm.<today|deals|customers>.menu` และปุ่มค้นหาเดิมทุกตัว
+- หน้าตาเมนูเปลี่ยน: แถวไม่มีไอคอนลูกโลก มีลูกศรขวา หัวเรื่องตามแบบของฐาน
+
+ผู้ทดสอบต้องถ่ายซ้ำ (จอหลังรวมยังไม่มีใครเปิดดู):
+1. ฉาก `sysmenu` `sysmenu-dark` `sysmenu-en` — ภาพเดิมใน `c5-shots` เป็นเมนูตัวเก่า
+2. เมนู ⋯ จากทั้งสามแท็บ: เปิด · แตะม่านปิด · "เปิดแบบเว็บ" ไปถูกระบบ · ปุ่ม + หายขณะเมนูเปิด · ปุ่มแว่นไปจอค้นหา
+3. แท็บเล็ต: เมนู ⋯ ขณะแผงขวาเปิด และการปัดย้อนบนจอดีลขณะเมนูเปิด
