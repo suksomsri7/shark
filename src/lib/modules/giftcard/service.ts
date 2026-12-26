@@ -25,7 +25,7 @@ import { writeAudit } from "@/lib/core/audit"; // TAXOPT-REVIEW ข้อ 6 ◂
 import { callerTx } from "@/lib/core/caller-tx"; // HF-TX ▸ createSale ในธุรกรรมของเรา (ซ่อน $transaction · ไม่มี savepoint ซ้อน) ◂
 import * as account from "@/lib/modules/account";
 import * as pos from "@/lib/modules/pos";
-import { hasMemberPerm, memberRefs, namesForViewer, ownMemberIds, type MemberActor } from "@/lib/modules/member";
+import { hasMemberPerm, memberRefs, namesForViewer, type MemberActor } from "@/lib/modules/member";
 import { coversUnit, isUnitScoped } from "@/lib/modules/member/access";
 import { prisma } from "./db";
 import { NO_INVOICE_MESSAGE, OLD_BOOK_MESSAGE, clearNote, isUniqueViolation, lockCard, noteFailure, noteOf, openNote, tellOwners, type PostReason } from "./posting-notes"; // native M5b ◂
@@ -1094,14 +1094,14 @@ export async function staffBalance(ctx: GiftCardCtx, number: string): Promise<St
 }
 
 /**
- * คนนี้ออก PIN ใหม่ให้บัตรใบนี้ได้ไหม — PIN = สิทธิ์ใช้เงินในบัตร ⇒ คนที่ถูกจำกัดสาขา: บัตรมีเจ้าของ = เจ้าของต้องเป็นสมาชิกในสาขาตน ·
- * บัตรไม่มีเจ้าของในระบบ (พิมพ์/ให้คนนอก) = เฉพาะที่ขายจากสาขาตน · เห็นทั้งร้าน = ได้ทุกใบ
- * 🔴 ไม่ถามสวิตช์ "เห็นสมาชิกทุกสาขา" (มติเจ้าของ 26 ธ.ค.: เรื่องเงินจำกัดตามสาขา) · ผู้เรียกตอบ "ไม่พบบัตร" เมื่อได้ false
+ * คนนี้ออก PIN ใหม่ให้บัตรใบนี้ได้ไหม — PIN = สิทธิ์ใช้เงินในบัตร ⇒ คนที่ถูกจำกัดสาขา: เฉพาะบัตรที่ขายจากสาขาตน · ไม่ถูกจำกัด = ได้ทุกใบ
+ * สาขาที่ขาย = สาขาของบิลขาย (`saleId` เขียนครั้งเดียวตอนขาย · โอน/รวมสมาชิก/เติมเงินไม่แตะ) · ไม่มีบิล = คนจำกัดสาขาออกไม่ได้
+ * 🔴 ไม่ดูเจ้าของบัตรเลย (มติ 27 ธ.ค.): "คนของสาขาตน" ทำให้เกิดเองได้ด้วยบิล 1 บาทที่แนบสมาชิก หรือย้ายสาขาหลัก · ไม่ถามสวิตช์ "เห็นสมาชิกทุกสาขา"
+ * ผู้เรียกตอบ "ไม่พบบัตร" เมื่อได้ false
  */
-export async function mayReissuePin(ctx: GiftCardCtx, actor: MemberActor, card: { ownerCustomerId: string | null; saleId: string | null }, db: Db = prisma): Promise<boolean> {
+export async function mayReissuePin(ctx: GiftCardCtx, actor: MemberActor, card: { saleId: string | null }, db: Db = prisma): Promise<boolean> {
   if (!isUnitScoped(actor)) return true;
-  if (card.ownerCustomerId) return !!(await ownMemberIds(ctx, actor, [card.ownerCustomerId], db))?.has(card.ownerCustomerId);
-  const sale = card.saleId ? await db.posSale.findUnique({ where: { id: card.saleId }, select: { unitId: true } }) : null;
+  const sale = card.saleId ? await db.posSale.findFirst({ where: { id: card.saleId, tenantId: ctx.tenantId }, select: { unitId: true } }) : null;
   return !!sale && coversUnit(actor, sale.unitId);
 }
 
