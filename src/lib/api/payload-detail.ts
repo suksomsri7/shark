@@ -61,6 +61,14 @@ export class IdNameMap extends Map<string, string> {
   readonly searched = new Set<string>();
   /** รหัส → แถวที่กำกับการมองเห็น (ผู้เรียกฝั่ง CRM/สมาชิกกรองตามคนที่ถาม) */
   readonly guards = new Map<string, RowGuard>();
+  /** รหัส → ช่องที่ตารางซึ่งพบแถวนี้รับ (`TABLES.keys`) — รหัสเดียวกันถูกใส่หลายช่องได้ แต่ชื่อเป็นของช่องที่ตรงชนิดเท่านั้น */
+  readonly fields = new Map<string, RegExp[]>();
+  /** true = บรรทัดรายละเอียดและ `missingIds` ใช้ชื่อเฉพาะช่องที่ตรงชนิด (ผู้เรียกเปิดเอง — ตอนนี้ CRM) */
+  bound = false;
+  /** ชื่อของรหัสนี้ **ในฐานะค่าของช่อง `key`**: แถวที่พบเป็นคนละชนิดกับช่อง (เช่นรหัสลูกค้าในช่องขั้น) = undefined · `id` = ไม่รู้ชนิด */
+  nameFor(key: string, id: string): string | undefined {
+    return key === "id" || this.fields.get(id)?.some((f) => f.test(key)) ? this.get(id) : undefined;
+  }
   /** ตัดชื่อที่คนที่ถามมองไม่เห็น — ช่องยังนับว่า "ค้นแล้ว" ⇒ แสดงเหมือนไม่มีแถวนั้น (ไม่บอกว่ามีอยู่) */
   hide(ids: Iterable<string>): void {
     for (const id of ids) this.delete(id);
@@ -72,6 +80,8 @@ const isIdKey = (key: string) => key === "id" || /Ids?$/.test(key);
 const NOT_ROW_ID = new Set(["taxId", "lineId", "promptpayId"]);
 
 const labelOf = (key: string): string => LABEL[key] ?? cardText(key.endsWith("Satang") ? key.slice(0, -6) : key);
+
+const nameIn = (names: IdNames, key: string, id: string): string | undefined => (names instanceof IdNameMap && names.bound ? names.nameFor(key, id) : names.get(id));
 
 /** รหัสที่ไม่มีชื่อ */
 function missingName(key: string, id: string, names: IdNames): string {
@@ -90,7 +100,7 @@ function scalar(key: string, v: unknown, names: IdNames): string {
     return v.toLocaleString("th-TH");
   }
   const raw = String(v);
-  if (isIdKey(key) && !NOT_ROW_ID.has(key) && raw) return names.get(raw) ?? (raw.length >= 16 ? missingName(key, raw, names) : cardText(raw));
+  if (isIdKey(key) && !NOT_ROW_ID.has(key) && raw) return nameIn(names, key, raw) ?? (raw.length >= 16 ? missingName(key, raw, names) : cardText(raw));
   if (raw.length > BLOB_MIN && !/\s/.test(raw.slice(0, BLOB_MIN))) return `ข้อมูลไฟล์ (${raw.length.toLocaleString("th-TH")} ตัวอักษร)`;
   const s = cardText(raw.slice(0, STR_MAX * 4));
   if (s === "") return "(ว่าง)";
@@ -158,7 +168,7 @@ function collectIds(v: unknown, key: string, out: Map<string, Set<string>>): voi
 export function missingIds(names: IdNameMap, value: unknown): string[] {
   const ids = new Map<string, Set<string>>();
   collectIds(value, "", ids);
-  return [...ids].filter(([id, keys]) => !names.has(id) && [...keys].some((k) => names.searched.has(k))).map(([id]) => id);
+  return [...ids].filter(([id, keys]) => [...keys].some((k) => names.searched.has(k) && nameIn(names, k, id) === undefined)).map(([id]) => id);
 }
 
 const dayTh = (d: Date) => d.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" });
@@ -264,6 +274,7 @@ export async function idNamesWithin(tenantId: string, areas: readonly NameArea[]
         for (const r of await t.read({ tenantId, id: { in: want }, ...(systemId ? { systemId } : {}) })) {
           out.set(r.id, cardText(r.text));
           if (r.guard) out.guards.set(r.id, r.guard);
+          out.fields.set(r.id, [...(out.fields.get(r.id) ?? []), t.keys]);
         }
       } catch {
         for (const k of keys) if (t.keys.test(k)) failed.add(k);

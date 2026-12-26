@@ -311,6 +311,7 @@ const TARGET_KEYS = ["contactId", "dealId", "companyId", "pipelineId", "parentCo
  */
 async function visibleNames(tenantId: string, systemId: string, viewers: readonly Viewer[], ...values: unknown[]): Promise<IdNameMap> {
   const names = await idNamesWithin(tenantId, ["crm", "shop", "org"], { crm: systemId }, ...values);
+  names.bound = true;
   if (viewers.length === 0 || names.guards.size === 0) return names;
   const { toMemberActor } = await import("@/lib/modules/member"); // แบบเดียวกับ visibility.visibleIdsForViewer (กันวงโหลด)
   for (const viewer of viewers) {
@@ -345,14 +346,17 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
   // การ์ดของคำสั่งที่บอกเป้าหมายไม่มีเบอร์/อีเมลที่พิมพ์ไว้ในชื่อ — ทางที่ไม่มี `targets` (แก้ใบแล้วมีคนมองไม่เห็นบางตัว) ก็ต้องเหมือนกัน ◂
   if (NAMED_TARGET_OPS.has(p.op.id)) for (const [id, n] of names) names.set(id, String(maskPiiDeep(n)));
   const parts: string[] = [p.op.label]; // ข้อเท็จจริงของเซิร์ฟเวอร์ (มาก่อน)
-  const target = p.params.id ? names.get(p.params.id) : undefined;
+  const ownKey = Object.keys(own).find((k) => own[k] === p.params.id);
+  const target = p.params.id && ownKey ? names.nameFor(ownKey, p.params.id) : undefined;
+  // 🔴 ชื่อในบรรทัดหัวกลับไปถึง AI ภายนอก ⇒ ใช้ได้เฉพาะแถวที่เป็นชนิดของช่องนั้นจริง (รหัสลูกค้า/ดีลในช่องขั้น = คำกลาง) ◂
+  const picked = (k: "stageId" | "sequenceId" | "userId"): string => names.nameFor(k, String(b[k])) ?? "ที่เลือก";
   const free: string[] = []; // ค่าที่ผู้เรียกพิมพ์ (อยู่ท้าย)
   const name = [b.firstName, b.lastName].filter((x) => typeof x === "string" && x).join(" ");
   if (name) free.push(`"${name}"`);
   if (typeof b.name === "string" && b.name) free.push(`"${b.name}"`);
   if (typeof b.title === "string" && b.title) free.push(`"${b.title}"`);
   if (typeof b.valueSatang === "number") parts.push(`มูลค่า ${baht(b.valueSatang)}`);
-  if (typeof b.stageId === "string") parts.push(`ไปขั้น "${names.get(b.stageId) ?? "ที่เลือก"}"`);
+  if (typeof b.stageId === "string") parts.push(`ไปขั้น "${picked("stageId")}"`);
   if (typeof b.expectedCloseAt === "string") parts.push(`คาดว่าปิด ${b.expectedCloseAt}`);
   if (typeof b.nextStep === "string" && b.nextStep) free.push(`ขั้นถัดไป: ${b.nextStep}`);
   if (isRecord(b.deal) && typeof b.deal.title === "string") free.push(`เปิดดีล "${b.deal.title}"`);
@@ -364,8 +368,8 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
     const v = b[k];
     if (typeof v === "string" && v.trim()) free.push(`${label}: ${v.trim()}`);
   }
-  if (typeof b.sequenceId === "string" && b.sequenceId) parts.push(`เข้าลำดับการติดตาม "${names.get(b.sequenceId) ?? "ที่เลือก"}"`);
-  if (typeof b.userId === "string" && b.userId) parts.push(`มอบให้ผู้ดูแล "${names.get(b.userId) ?? "ที่เลือก"}"`);
+  if (typeof b.sequenceId === "string" && b.sequenceId) parts.push(`เข้าลำดับการติดตาม "${picked("sequenceId")}"`);
+  if (typeof b.userId === "string" && b.userId) parts.push(`มอบให้ผู้ดูแล "${picked("userId")}"`);
   if (b.userId === null) parts.push("เอาผู้ดูแลออก");
   // REVIEW-FIX S2 ▸ การ์ดต้องบอก "ค่าที่ตัดสินใจ" ให้ชัด — ไม่ใช่แค่ชื่อคำสั่ง (ภาษาคนทั่วไป ไม่ใช้ศัพท์เทคนิค) ◂
   if (typeof b.optOut === "boolean") {
@@ -404,7 +408,7 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
   // ช่องที่หัวแสดงชื่อจริงแล้วไม่ซ้ำ · หาชื่อไม่เจอ = ให้บรรทัดรายละเอียดบอกว่าไม่พบ
   const skip = new Set([...HEAD_KEYS, ...shown]);
   if (target) for (const [k, v] of Object.entries(own)) if (v === p.params.id) skip.add(k);
-  for (const k of ["stageId", "sequenceId", "userId"]) if (typeof b[k] === "string" && names.has(b[k] as string)) skip.add(k);
+  for (const k of ["stageId", "sequenceId", "userId"]) if (typeof b[k] === "string" && names.nameFor(k, b[k] as string) !== undefined) skip.add(k);
   if (b.userId === null) skip.add("userId");
   if (targets.length > 0) for (const k of [...Object.keys(own), ...TARGET_KEYS]) skip.add(k); // `targets` บอกชื่อครบทุกตัวแล้ว
   const lines = detailLines({ ...own, ...b }, names, skip).map((d) => `${d.label}: ${d.value}`);
