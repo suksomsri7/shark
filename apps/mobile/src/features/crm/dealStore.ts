@@ -1,6 +1,7 @@
 // สถานะของดีลรายตัว: ย้ายขั้น · ติ๊กงานเสร็จ · จดโน้ต — ล้วน ไม่แตะ React
 //   ติ๊กเสร็จ: ระบบไม่มีคำสั่งเปิดงานกลับ ⇒ ขึ้นจอทันที แล้วส่ง activities.complete เมื่อแถบย้อนกลับหมดเวลา/ถูกแทน/ออกจากจอ (`commitTick`)
 //   🔴 งานที่รอส่งมีได้ทีละงาน = งานที่แถบย้อนกลับบนจอพูดถึงอยู่
+import type { Why } from "./api";
 import type { After, Seen } from "./entityStore";
 import { Live } from "./live";
 import type { Stage } from "./model";
@@ -90,6 +91,8 @@ export class DealStore {
   private wait: { id: string; key: string } | null = null;
   private off = { tick: false, note: false };
   private mine: GoneBy | null = null;
+  /** เปิดดีลใบนี้แล้วเคยสั่งลบเองโดยไม่รู้ผล — จำไว้แม้โหลดแล้วยังเห็นดีล (เซิร์ฟเวอร์อาจยังลบไม่เสร็จ) จนได้คำตอบชัดว่าไม่ได้ลบ */
+  private deleting = false;
   private readonly seers = new Set<Seen>();
 
   constructor(private readonly deps: DealDeps) {
@@ -114,7 +117,7 @@ export class DealStore {
           this.data = null;
           this.wait = null; // ปิดงานของดีลที่มองไม่เห็นแล้วไม่ได้
           deps.onLoadError(e);
-          return deps.onGone(title, s === 404 ? this.mine : null);
+          return deps.onGone(title, s === 404 ? (this.mine ?? (this.deleting ? "deleted" : null)) : null);
         }
         if (first || !this.base) deps.onLoadError(e);
         else if (!quiet) deps.onNotice({ kind: "failed", error: e });
@@ -170,6 +173,20 @@ export class DealStore {
   /** สั่งลบ/โอนเอง (ก่อนส่ง) · null = ถูกปฏิเสธชัดเจน */
   expect(by: GoneBy | null): void {
     this.mine = by;
+  }
+  /** ผลของคำสั่งลบ → เหตุผลที่ล้ม (null = ลบแล้ว) · ครั้งก่อนไม่รู้ผล แล้วครั้งนี้เซิร์ฟเวอร์ตอบ "ไม่พบ" = ครั้งก่อนลบสำเร็จ */
+  settleDelete(why: Why | null): Why | null {
+    if (why?.unsure) {
+      this.deleting = true;
+      return why;
+    }
+    if (why?.missing && this.deleting) {
+      this.deps.onWritten(); // จออื่นโหลดไปก่อนเซิร์ฟเวอร์ลบเสร็จ
+      return null;
+    }
+    if (why) this.mine = null;
+    this.deleting = false;
+    return why;
   }
   /** ลบดีลสำเร็จแล้ว: ทิ้งข้อมูล ไม่ถามซ้ำให้ได้ 404 (ไม่ใช่ "ถูกลบโดยคนอื่น") */
   removed(): void {

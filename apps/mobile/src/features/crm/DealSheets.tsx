@@ -10,7 +10,7 @@ import { useAlready } from "./ContactSheets";
 import { DayBox, MonthPick } from "./DayPick";
 import { deleteReady, ownerTap } from "./dealCmd";
 import { dealPatch, fieldsOf, lockedFields, valueProblem } from "./dealEdit";
-import { dealMenu, kindOf, pipelineChoices, reopenEffects, reopenReady } from "./dealMenu";
+import { dealMenu, deleteEffects, kindOf, pipelineChoices, reopenEffects, reopenReady } from "./dealMenu";
 import { QUOTE_DAYS, docNotes, docState, docWhy, type DocKind } from "./dealMoney";
 import type { Deal, Forecast } from "./dealStore";
 import { money, typedBaht } from "./format";
@@ -161,10 +161,10 @@ function Owner({ ctl, d }: P) {
   const t = useCrmT();
   const o = useList(() => (ctl.scope ? crmApi.owners(ctl.scope) : null));
   const fresh = useFresh(ctl.store);
-  const asked = useRef(false);
+  const asked = useRef<"no" | "new" | "old">("no");
   const [to, setTo] = useState<string | null>(null);
-  const okText = () => t(asked.current ? "sentApproval" : "saved");
-  const s = useSend({ who: ctl.who, what: t("changeOwner"), title: d.title, okText, lateOk: () => (asked.current ? t("sentApproval") : t("lateSaved", { what: t("changeOwner"), title: d.title })) });
+  const okText = () => t(asked.current === "new" ? "sentApproval" : asked.current === "old" ? "sentApprovalOld" : "saved");
+  const s = useSend({ who: ctl.who, what: t("changeOwner"), title: d.title, okText, lateOk: () => (asked.current !== "no" ? okText() : t("lateSaved", { what: t("changeOwner"), title: d.title })) });
   // ครั้งก่อนไม่รู้ผล แล้วค่าจริงบอกว่าโอนแล้ว = จบ · ยังคนเดิม = กดซ้ำได้คำขอใบเดิม (entityAct.ts askOwner)
   useAlready(s.unsure && !s.busy && !!to && d.ownerId === to, ctl, t("saved"));
   const pick = (id: string) =>
@@ -173,7 +173,7 @@ function Owner({ ctl, d }: P) {
       : void s.run(async () => {
           setTo(id);
           const r = await ctl.assign(id);
-          asked.current = r.asked;
+          asked.current = !r.asked ? "no" : r.old ? "old" : "new";
           return r.why;
         }, ctl.close);
   return (
@@ -330,7 +330,7 @@ function Delete({ ctl, d }: P) {
   const gone = () => t("dealDeleted", { title: d.title });
   const s = useSend<string>({ who: ctl.who, what: t("deleteGo"), title: d.title, okText: gone, lateOk: gone, leaving: true, draftKey: key, why: kept?.why });
   return (
-    <TwoStep id="delete" danger ctl={ctl} title={t("deleteDeal")} sub={d.title} fresh={fresh} unsure={s.unsure} ready={deleteReady({ reason, known: fresh.state === "ok" })} sure={t("deleteTitle", { title: d.title })} effects={t("deleteSub").split(" · ")} go={t("deleteGo")} going={t("deleting")} busy={s.busy} error={s.error} onSend={() => void s.run(() => ctl.remove(reason.trim()), ctl.close, () => reason)}>
+    <TwoStep id="delete" danger ctl={ctl} title={t("deleteDeal")} sub={d.title} fresh={fresh} unsure={s.unsure} ready={deleteReady({ reason, known: fresh.state === "ok" })} sure={t("deleteTitle", { title: d.title })} effects={deleteEffects(d).flatMap((k) => t(k).split(" · "))} go={t("deleteGo")} going={t("deleting")} busy={s.busy} error={s.error} onSend={() => void s.run(() => ctl.remove(reason.trim()), ctl.close, () => reason)}>
       <FieldLabel text={t("reason")} />
       <Box testID="crm.deal.delete.reason" label={t("reason")} value={reason} onChangeText={setReason} maxLength={500} autoFocus />
     </TwoStep>

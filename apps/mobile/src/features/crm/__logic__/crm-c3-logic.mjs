@@ -38,6 +38,9 @@ const out = await build({
   ],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+/** ซอร์สที่ตัดคอมเมนต์ออกแล้ว — ข้อความที่เหลืออยู่แค่ในคอมเมนต์ต้องไม่ทำให้ข้อสอบผ่าน (ข้อความในเครื่องหมายคำพูดคงเดิม) */
+const bare = (x) => x.replace(/("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (_, text) => text ?? "");
+const src = (f) => bare(readFileSync(join(CRM, f), "utf8"));
 const { DealsStore } = m.dealsStore, { DealStore } = m.dealStore, { missingOf, dialable, systemTitle, startOf } = m.wire;
 let n=0; const ok=(s)=>{n++;console.log("ok",s)};
 const err=(status,code,hint)=>Object.assign(new Error(code),{status,code,hint});
@@ -569,7 +572,7 @@ async function withServer(reply, run) {
     const c = { method: o.method, path: String(url).replace("/api/mobile/v1/crm", ""), body: o.body ? JSON.parse(o.body) : undefined, key: o.headers["Idempotency-Key"] };
     calls.push(c);
     const r = await reply(c);
-    return { ok: !r.error, status: r.status ?? 200, json: async () => (r.error ? { error: { code: r.error, message_th: r.th } } : { data: r.data }) };
+    return { headers: { get: (k) => (k === "Idempotent-Replayed" && r.replayed ? "true" : null) }, ok: !r.error, status: r.status ?? 200, json: async () => (r.error ? { error: { code: r.error, message_th: r.th } } : { data: r.data }) };
   };
   try {
     return await run(calls);
@@ -654,10 +657,10 @@ const flip = (k) => (k === "yes" ? "no" : "yes");
       });
     }
   // ตัวแผ่น (React) ไม่ได้รันที่นี่ ⇒ ตรวจซอร์ส: ปุ่มส่งค่าตายตัวของตัวเอง ไม่มีสวิตช์ ไม่มีการกลับค่าที่แสดง
-  const sheet = readFileSync(join(CRM, "ContactSheets.tsx"), "utf8"), body = sheet.slice(sheet.indexOf("function Consent("), sheet.indexOf("export function useAlready"));
+  const sheet = src("ContactSheets.tsx"), body = sheet.slice(sheet.indexOf("function Consent("), sheet.indexOf("export function useAlready"));
   assert.match(body, /onPress=\{b\.press\}/); assert.match(body, /disabled=\{b\.disabled\}/); assert.match(body, /b\.on \? \{ backgroundColor: c\.accent/); assert.match(body, /send: ctl\.sendConsent,/); assert.match(body, /known: fresh\.state === "ok"/);
   assert.equal(body.match(/onPress=/g).length, 1, "มีทางส่งทางเดียว"); assert.ok(!/role="switch"|valueOf|optOut|granted|!b\.on \?|\.press\(/i.test(body), "แผ่นไม่คำนวณค่าเอง");
-  assert.match(readFileSync(join(CRM, "useContact.ts"), "utf8"), /sendConsent: useMemo\(\(\) => consentSender\(act, cid, linked\)/);
+  assert.match(src("useContact.ts"), /sendConsent: useMemo\(\(\) => consentSender\(act, cid, linked\)/);
   ok("R2-1 consent rows: label <-> shown value <-> fixed button <-> command, both ways, both rows");
 }
 {
@@ -1104,8 +1107,8 @@ for (const kind of ["people", "firms"]) {
 {
   const r = await editRig("people"), x = r.open(); r.sv.lose = 2; x.type("phone", "099"); x.type("email", "a@b.c"); await x.save(); r.hidden.push("email"); x.type("phone", "081"); x.type("email", "");
   assert.deepEqual(m.editForm.editBody(x.form, { doubt: r.D, name: "firstName", hidden: r.hidden }), { phone: "081" }, "ช่องที่ถูกปิดตามสิทธิ์ไม่ถูกส่ง"); r.D.known(); assert.equal(r.D.list().length, 2, "แผ่นยังเปิด = ยังไม่ลืม"); x.close(); assert.equal(r.D.list().length, 0);
-  const hook = readFileSync(join(CRM, "useEditForm.ts"), "utf8"); for (const w of ["openEdit(o.now", "knownEdit(o.now", "typeEdit(f, k, x)", "editBody(form, {", "sendEdit(doubt, body", "keepEdit(mine, doubt)", "useFresh(ask ? o.store : null)"]) assert.ok(hook.includes(w), w);
-  for (const f of ["ContactSheets.tsx", "CompanySheets.tsx"]) { const s = readFileSync(join(CRM, f), "utf8"); assert.match(s, /useEditForm\(\{/); assert.match(s, /disabled=\{e\.busy \|\| !e\.ready\}/); assert.equal(s.match(/editable=\{!hidden && e\.ready\}/g).length, 1); }
+  const hook = src("useEditForm.ts"); for (const w of ["openEdit(o.now", "knownEdit(o.now", "typeEdit(f, k, x)", "editBody(form, {", "sendEdit(doubt, body", "keepEdit(mine, doubt)", "useFresh(ask ? o.store : null)"]) assert.ok(hook.includes(w), w);
+  for (const f of ["ContactSheets.tsx", "CompanySheets.tsx"]) { const s = src(f); assert.match(s, /useEditForm\(\{/); assert.match(s, /disabled=\{e\.busy \|\| !e\.ready\}/); assert.equal(s.match(/editable=\{!hidden && e\.ready\}/g).length, 1); }
   ok("R3-1 edit sheet: a field whose result is unknown is always sent again, even when typed back to the old value");
 }
 // 2: เปิดแผ่น = ถามค่าจริงก่อน แล้วจึงกดได้ · โหลดล้ม = บอก + ลองใหม่
@@ -1123,8 +1126,8 @@ for (const kind of ["people", "firms"]) {
     let open; const gate = new Promise((yes) => (open = yes)), real = sv.reply; sv.reply = real; const f = globalThis.fetch; globalThis.fetch = async (u, o) => { if (o.method === "PUT") await gate; return f(u, o); };
     r.tap("marketing", "yes"); const late = []; const off4 = r.st.fresh((x) => late.push([x, r.st.data.contact.optOut])); await settle(); assert.deepEqual(late, []); open(); await settle(); assert.deepEqual(late, [[true, false]]); off4();
   });
-  const src = readFileSync(join(CRM, "ContactSheets.tsx"), "utf8"); assert.equal(src.match(/= useFresh\(/g).length, 3, "ความยินยอม · สถานะ · เก็บ/กู้คืน");
-  assert.equal(readFileSync(join(CRM, "CompanySheets.tsx"), "utf8").match(/= useFresh\(/g).length, 1);
+  const sheets = src("ContactSheets.tsx"); assert.equal(sheets.match(/= useFresh\(/g).length, 3, "ความยินยอม · สถานะ · เก็บ/กู้คืน");
+  assert.equal(src("CompanySheets.tsx").match(/= useFresh\(/g).length, 1);
   ok("R3-2 opening a sheet asks the server once; nothing can be pressed until the current value is known");
 }
 // 3: ทั้งแผ่นมาจาก consentRows — ไฮไลต์ = ค่าในเซิร์ฟเวอร์ · กดปุ่มไหน เซิร์ฟเวอร์ได้ค่าของปุ่มนั้น ไม่ว่าจอแสดงอะไรอยู่
@@ -1225,13 +1228,12 @@ for (const kind of ["people", "firms"]) {
   gate = null; parts.length = 0; st.fresh(() => {})(); await settle(); assert.deepEqual(parts, ["self"], "ไม่มีอะไรค้าง = เฉพาะตัว"); down = true; void st.live.load(true); await settle(); down = false; st.fresh(() => {})(); await settle(); st.fresh(() => {})(); await settle(); assert.deepEqual(parts.slice(1), ["all", "all", "self"], "โหลดทั้งใบล้ม = ยังค้างอยู่ จนได้คำตอบ");
   const cs = m.callStore, O = "g1:t", d = { n: 9 }; cs.keepCallDraftsOf(O, "g"); cs.returnCall(O, d); for (const [o, l] of [[":", null], ["g1:", "g"], [":t", "g"]]) cs.keepCallDraftsOf(o, l); assert.equal(cs.takeCallDraft(O), d, "ผู้ใช้/ร้านยังว่าง = ยังไม่ทิ้ง");
   cs.returnCall(O, { n: 1 }); cs.keepCallDraftsOf(":", null); cs.keepCallDraftsOf(O, "g2"); assert.equal(cs.takeCallDraft(O), null, "ออกแล้วเข้าใหม่ ยังทิ้ง"); cs.returnCall(O, { n: 1 }); cs.keepCallDraftsOf("g1:", "g2"); cs.keepCallDraftsOf("g1:t2", "g2"); assert.equal(cs.takeCallDraft(O), null, "สลับร้าน ยังทิ้ง");
-  const words = ["strings.ts", "strings2.ts", "strings3.ts"].map((f) => readFileSync(join(CRM, f), "utf8")).join("\n"); assert.deepEqual(words.match(/[ก-๙]\{\w+\}|\{\w+\}[ก-๙]/g), null, "ค่าที่แทรกต้องเว้นวรรคจากคำไทย"); assert.equal(tr("th")("callTitle", { name: "John" }), "คุยกับ John เป็นอย่างไร");
-  const has = (f, ...w) => { const s = readFileSync(join(CRM, f), "utf8"); for (const x of w) assert.ok(s.includes(x), `${f}: ${x}`); };
+  const words = ["strings.ts", "strings2.ts", "strings3.ts"].map((f) => src(f)).join("\n"); assert.deepEqual(words.match(/[ก-๙]\{\w+\}|\{\w+\}[ก-๙]/g), null, "ค่าที่แทรกต้องเว้นวรรคจากคำไทย"); assert.equal(tr("th")("callTitle", { name: "John" }), "คุยกับ John เป็นอย่างไร");
+  const has = (f, ...w) => { const s = src(f); for (const x of w) assert.ok(s.includes(x), `${f}: ${x}`); };
   has("CallHost.tsx", 'crmApi.setLead(scope, contactId, "CONTACTED", key)', "canEditContact(who,", "keepCallDraftsOf(who, login)", "tried: s.unsure", "if (p) emitRow(", 'emitChanged("deal", scope.tenantId)'); has("useContact.ts", "learnConsent(deskOf("); has("useEntity.ts", "learnEntity({"); has("useFresh.ts", 'useState<Fresh["state"]>("wait")'); has("ContactSheets.tsx", 'disabled={s.busy || fresh.state !== "ok"}');
   ok("R4-2 behind-screen refresh after the invite, whole reload not lost, drafts kept while signed-in user is unknown, spacing around names");
 }
 // ═════════════════════════ C5 ส่วน ก ═════════════════════════
-const src = (f) => readFileSync(join(CRM, f), "utf8");
 const uses = (f, ...w) => { const s = src(f); for (const x of w) assert.ok(s.includes(x), `${f}: ${x}`); };
 /** ดีลเต็มรูปจากคำตอบของเซิร์ฟเวอร์ (ผ่าน dealOf ตัวจริง) */
 const apiDeal = (o = {}) => ({ deal: { id: "d", title: "ทริป", valueSatang: 9600000, stageId: "a", expectedCloseAt: null, nextStep: null, ownerUserId: "u1", forecastCategory: "BEST_CASE", discountBp: 0, hasPendingLines: false, quotationDocId: null, invoiceDocId: null, ...o.deal }, pipeline: { id: "p1", name: "หลัก" }, stages: [["a", "OPEN"], ["b", "OPEN"], ["won", "WON"], ["lost", "LOST"]].map(([id, kind]) => ({ id, name: id, kind })), lines: o.lines ?? [], subtotalSatang: 0, discountSatang: 0, docs: o.docs ?? [], quotationDiffers: !!o.differs, history: o.history ?? [], timeline: [], company: null, contact: { id: "c", name: "c" }, owner: { name: "ธนา" }, lostReason: null });
@@ -1329,7 +1331,7 @@ const G = m.dealMoney, U = m.dealMenu;
   assert.deepEqual(await m.dealAct.withApproval(async (watch) => { try { await watch(async () => { throw err(409, "approval_required"); }); return null; } catch (e) { return m.api.whyOf(e); } }), { why: null, asked: true }); assert.equal((await m.dealAct.withApproval(async () => ({ text: "x", unsure: true }))).asked, false);
   // เปิดแผ่นพร้อมร่างค้าง
   const kept = { draft: { rows: [...draft.rows, row], endOff: "5.25" }, base }; assert.equal(G.openLines(d).from, "server"); assert.equal(G.openLines(d, kept).from, "kept"); assert.equal(G.openLines(d, kept).draft, kept.draft); assert.equal(G.openLines(after, kept).from, "already"); assert.equal(G.openLines(other, kept).from, "clash"); assert.equal(G.openLines(other, kept).draft.rows.length, 0);
-  uses("useDeal.ts", "saveLinesFlow({", "withApproval("); uses("LinesSheet.tsx", "openLines(d, kept?.values)", "linesWhy(d)", "sameLines(mine, form.base) && !tried.current", "lineProblem(row)");
+  uses("useDeal.ts", "saveLinesFlow({", "withApproval("); uses("LinesSheet.tsx", "openLines(d, kept?.values)", "linesWhy(d)", "lineProblem(row)");
   for (const f of ["LinesBody.tsx", "LinesSheet.tsx", "DealSheets.tsx", "dealMoney.ts"]) assert.ok(!/\.reduce\(|amountSatang\s*[*+]|unitSatang\s*\*|qty\s*\*/.test(src(f)), `${f} ห้ามคิดยอดเงิน`);
   ok("C5-3 edit items: whole set starts from the real one, never overwrites someone else, no totals computed in the app");
 }
@@ -1371,7 +1373,7 @@ const G = m.dealMoney, U = m.dealMenu;
   sent = 0; r = await go(d, { mine: none }); assert.equal(sent, 0, "ยังไม่ยืนยัน = ไม่ส่ง"); assert.equal(r.why.text, "emptyChanged"); r = await go(d, { mine: none, sure: true }); assert.equal(sent, 1); assert.equal(r.why, null); r = await go(d, { mine: off, sure: true }); assert.equal(sent, 1, "ลดราคาของที่ไม่มี = ไม่ส่งแม้ยืนยัน"); assert.equal(r.why.text, "offNeedsItem");
   r = await go(typed, { base: G.bodyOfDeal(typed), mine, sure: false }); assert.equal(sent, 2, "เพิ่มรายการแรก = บอกในแผ่น ไม่ขวาง");
   for (const l of ["th", "en"]) { assert.equal(tr(l)("emptyEffects").split(" · ").length, 3); assert.ok(!/฿|\d/.test(tr(l)("emptyEffects")), "ไม่พูดยอดเงิน"); }
-  uses("LinesSheet.tsx", "linesRisk(mine, d)", 'risk === "empty" && !yes', 'testID="crm.deal.items.empty"', "ctl.saveLines(mine, base, again, yes)", 'linesRisk(mineNow, d) === "replace"'); uses("useDeal.ts", "sure,", 'tried ? "itemsClashTried" : "itemsClash"');
+  uses("LinesSheet.tsx", 'testID="crm.deal.items.empty"', "ctl.saveLines(step.go)", 'linesRisk(mineNow, d) === "replace"'); uses("useDeal.ts", "sure,", 'tried ? "itemsClashTried" : "itemsClash"');
   ok("R1-1/2 saving items: a pending approval is never wiped; losing the deal value is said and confirmed first");
 }
 // ก3: หัวเรื่องของโน้ต
@@ -1461,5 +1463,79 @@ let srvSees = true;
   // 403 ของปุ่มที่ยังซ่อนไม่ได้: พูดเรื่องสิทธิ์ ไม่ใช่ระบบล่ม
   for (const e of [new m.api.CrmApiError(403, "scope_missing"), new m.api.CrmApiError(403, "forbidden"), new m.api.CrmApiError(403, "forbidden", "Your API key is not allowed")]) { const x = m.api.whyOf(e); assert.equal(x.unsure, false); assert.match(x.text, /สิทธิ์/); }
   ok("R1-8 the requests behind issue, delete, reopen and hand over; when their buttons may be pressed; what is said first");
+}
+// ═════════════════════════ C5-R2 ═════════════════════════
+{
+  assert.equal(bare('a("x // y"); // ctl.saveLines(\nb /* save() */ {/* z */}`http://k`'), 'a("x // y"); \nb  {}`http://k`'); assert.ok(readFileSync(join(CRM, "LinesSheet.tsx"), "utf8").includes("ปุ่มบันทึกและปุ่มยืนยัน") && !src("LinesSheet.tsx").includes("ปุ่มบันทึกและปุ่มยืนยัน"));
+  for (const f of ["useDeal.ts", "LinesSheet.tsx", "DealSheets.tsx", "sheetKit.tsx"]) assert.ok(src(f).length > readFileSync(join(CRM, f), "utf8").length * 0.7 && !/\n\s*\/\//.test(src(f)), `${f} ตัดเฉพาะคอมเมนต์`);
+  ok("R2-0 source checks ignore comments");
+}
+// ลบแล้วคำตอบหาย และจอโหลดได้ก่อนเซิร์ฟเวอร์ลบเสร็จ
+{
+  let who = 0; const S = { tenantId: "t", systemId: "s" };
+  const rig = async () => {
+    const at = { who: `y${++who}:t`, kind: "deal", id: "d" }, gone = [], sv = { there: true, wrote: 0 };
+    const st = new DealStore({ open: async () => { const there = sv.there; await tick(); /* เครือข่ายช้ากว่าการสรุปผลเสมอ */ if (!there) throw err(404, "not_found"); return { deal: mkDeal(), tasks: null }; }, onLoaded: (v) => m.entityAct.learnDeal(at, [], v.deal.ownerId), send: async () => {}, complete: async () => {}, note: async () => {}, missingOf, isDenied: () => false, newKey: () => "k", nowMs: () => 0, sleep: () => new Promise(() => {}), onData() {}, onNotice() {}, onAsk() {}, onLoadError() {}, onWritten: () => sv.wrote++, hidden: () => false, onLate() {}, onLateMove() {}, onGone: (t, by) => gone.push(by) });
+    await st.live.load();
+    const remove = async () => { st.expect("deleted"); const w = st.settleDelete(await m.entityAct.runAct(st, at, "delete", "ซ้ำกับดีลอื่น", (k) => m.dealCmd.dealGo.remove("d", "ซ้ำกับดีลอื่น")(S, k), { load: "none" }, async () => {})); if (!w) st.removed(); return w; };
+    return { st, sv, gone, remove };
+  };
+  let mode = "lose"; const keys = [];
+  await withServer((c) => { keys.push(c.key); if (mode === "lose") throw offline(); return mode === "gone" ? { status: 404, error: "not_found" } : { status: 409, error: "conflict", th: "มีเอกสาร" }; }, async () => {
+    let r = await rig(); assert.equal((await r.remove()).unsure, true); await settle(); assert.ok(r.st.data, "โหลดแล้วยังเห็นดีล"); r.sv.there = false; mode = "gone"; const w0 = r.sv.wrote;
+    assert.equal(await r.remove(), null, "กดซ้ำได้ 404 = ครั้งก่อนลบสำเร็จ"); assert.equal(r.sv.wrote, w0 + 1, "จออื่นโหลดใหม่"); assert.equal(new Set(keys).size, 2, "โหลดเห็นดีลแล้ว = รหัสใหม่"); await settle(); assert.ok(!r.gone.includes(null), "ไม่มีข้อความว่าคนอื่นลบ");
+    // ไม่กดซ้ำ: โหลดเบื้องหลังไม่พบทีหลัง
+    mode = "lose"; r = await rig(); await r.remove(); await settle(); await r.st.live.load(true); r.sv.there = false; await r.st.live.load(true); assert.deepEqual(r.gone, ["deleted"]);
+    // ไม่เคยไม่รู้ผล แล้วได้ 404 = คนอื่นลบ/โอนไป ไม่ใช่เรา
+    mode = "gone"; r = await rig(); r.sv.there = false; const w = await r.remove(); assert.equal(w.unsure, false); await settle(); assert.deepEqual(r.gone, [null]);
+    // ไม่รู้ผล → ครั้งถัดไปถูกปฏิเสธชัด = ไม่ได้ลบ · หายทีหลังเป็นเรื่องอื่น
+    mode = "lose"; r = await rig(); await r.remove(); await settle(); mode = "no"; assert.equal((await r.remove()).text, "มีเอกสาร"); await settle(); r.sv.there = false; await r.st.live.load(true); assert.deepEqual(r.gone, [null]);
+  });
+  uses("useDeal.ts", "store.settleDelete(r)"); ok("R2-1 our own delete is still called ours when the deal was seen once more before it went");
+}
+// แถบเวลา: ลิงก์ตรงของดีลที่ไม่มี sys
+{
+  const P = m.pagedSearch, states = [], make = (log, o = {}) => new P.PagedSearch({ delay: 0, setTimer: (f) => (f(), null), clearTimer() {}, fetch: (a) => { log.push(a.q); return o.wait ? new Promise((yes) => (o.wait[a.q] = () => yes({ items: [{ id: a.q || "all" }], next: null, meta: null }))) : Promise.resolve({ items: [{ id: a.q || "all" }], next: null, meta: null }); }, onState: (x) => states.push(x) });
+  const h = new P.HeldSearch(), log = []; h.setWord("NOTE"); await h.refresh(); await h.retry(); await h.more(); assert.equal(states.length, 0, "ยังไม่รู้ระบบ = ไม่ถาม");
+  h.open(make(log)); await settle(); assert.deepEqual(log, ["NOTE"], "ถามรอบเดียว ตามตัวกรองที่เลือกไว้"); assert.deepEqual([states.at(-1).q, states.at(-1).at, states.at(-1).items[0].id], ["NOTE", "NOTE", "NOTE"]);
+  // เปลี่ยนตัวกรองระหว่างรอ: ผลของตัวกรองเก่าถูกทิ้ง
+  const w = {}, log2 = []; const off = h.open(make(log2, { wait: w })); h.setWord(""); w[""](); await settle(); w.NOTE(); await settle(); assert.deepEqual(log2, ["NOTE", ""]); assert.equal(states.at(-1).items[0].id, "all"); assert.equal(P.listView(states.at(-1)), "rows");
+  // เปลี่ยนที่ถาม/ปิดจอ: ผลค้างไม่ขึ้น และตัวกรองยังอยู่
+  h.setWord("CALL"); const n = states.length; off(); w.CALL(); await settle(); assert.equal(states.length, n); h.setWord("NOTE"); const log3 = []; h.open(make(log3)); await settle(); assert.deepEqual(log3, ["NOTE"]);
+  const T = m.timeline.timelineView; assert.deepEqual(["ok", "wait", "fail"].map((owner) => T({ list: "loading", rows: 2, owner, held: true })), ["loading", "loading", "owner-error"], "ดีลเปิดไม่ได้ = บอกผลของดีล ไม่หมุนค้าง");
+  uses("useTimeline.ts", "if (wait) return;", "s.setWord(wordOf(f))"); uses("TimelineBody.tsx", "const held = !!owner && !sys;", "useTimeline(of, sys, tenantId, rev, seen, held)"); ok("R2-2 timeline without a known system: one request, with the filter chosen meanwhile; stale answers dropped");
+}
+// ด่านของการบันทึกรายการ
+{
+  const d = mkDeal({ lines: [LINE] }), base = G.bodyOfDeal(d), full = G.draftOfLines(d), none = { rows: [], endOff: "" }, step = (o) => G.saveStep({ draft: full, base, now: d, tried: false, asking: false, ...o });
+  assert.deepEqual(step({ draft: none }), { do: "ask" }, "มูลค่าจะหาย = ถามก่อน"); assert.deepEqual(step({ draft: none, tried: true }), { do: "ask" }, "กดใหม่หลังไม่รู้ผล = ถามใหม่"); assert.deepEqual(step({ draft: none, asking: true }), { do: "send", go: { mine: { lines: [], discountBp: 0 }, base, tried: false, sure: true } });
+  assert.deepEqual(step(), { do: "close" }); assert.equal(step({ tried: true }).do, "send"); assert.deepEqual(step({ draft: { rows: [], endOff: "10" }, asking: true }), { do: "stop", bad: "offNeedsItem" }); assert.equal(step({ draft: { ...full, endOff: "101" } }).bad, "badOff"); assert.equal(step({ draft: { rows: [G.blankLine()], endOff: "" } }).bad, "needItem");
+  const more = step({ draft: { ...full, endOff: "5" }, asking: true }); assert.equal(more.do, "send"); assert.equal(more.go.sure, false, "ไม่มีอะไรให้ยืนยัน = ไม่อ้างว่ายืนยันแล้ว (ตัวส่งตรวจซ้ำกับของจริง)");
+  // จอ: ทางส่งเดียว · ปุ่มทั้งสองเรียกตัวเดียวกันโดยไม่มีค่าให้ข้าม
+  const L = src("LinesSheet.tsx"); assert.equal(L.match(/saveLines\(/g).length, 1); assert.equal(L.match(/setSure\(true\)/g).length, 1); assert.ok(!/save\(|LinesGo|as never|as any/.test(L)); uses("LinesSheet.tsx", "saveStep({ draft, base, now: d, tried: tried.current, asking: sure })", 'if (step.do === "ask") return setSure(true);', "onPress={save}", "onBack={() => setSure(false)} onGo={save}"); uses("useDeal.ts", "async ({ mine, base, tried, sure }: LinesGo) =>");
+  assert.equal(src("dealMoney.ts").match(/as LinesGo/g).length, 1); ok("R2-3 saving items goes through one gate; the confirm page cannot be skipped");
+}
+// คนอื่นยื่นส่วนลด/ปิดดีลระหว่างแก้ · ข้อความ
+{
+  const L2 = { ...LINE, id: "l2", name: "รถ" }, d = mkDeal({ lines: [LINE] }), base = G.bodyOfDeal(d), mine = G.bodyOfDeal(mkDeal({ lines: [LINE, L2] }));
+  const go = (now, o = {}) => m.dealAct.saveLinesFlow({ base, mine, tried: false, sure: false, read: async () => now, write: async () => ({ why: null, asked: false }), whyRead: m.api.whyOf, clash: "ชน", say: (k) => k, ...o });
+  const pending = mkDeal({ lines: [LINE], deal: { hasPendingLines: true } }); assert.equal((await go(pending)).unsaved, true); assert.equal((await go(pending, { tried: true })).unsaved, undefined, "ครั้งก่อนไม่รู้ผล = ห้ามพูดว่ายังไม่ได้บันทึก"); assert.equal((await go(mkDeal({ lines: [LINE], deal: { stageId: "won" } }))).unsaved, true); assert.equal((await go(mkDeal())).unsaved, undefined, "ข้อความชนพูดแล้ว"); assert.equal((await go(mkDeal({ lines: [LINE, L2], deal: { hasPendingLines: true } }))).unsaved, undefined, "ของจริงตรงกับที่พิมพ์");
+  assert.ok(!/กดบันทึก/.test(tr("th")("emptyChanged")) && !/press save/i.test(tr("en")("emptyChanged"))); assert.match(tr("th")("itemsNotSaved"), /ยังไม่ได้บันทึก/); uses("LinesSheet.tsx", "setUnsaved(!!r.unsaved);", 'testID="crm.deal.items.unsaved"'); assert.equal(src("LinesSheet.tsx").match(/\{lostText\}/g).length, 2);
+  // ลบ: คำขออนุมัติส่วนลดที่ค้าง
+  assert.deepEqual([U.deleteEffects(d), U.deleteEffects(pending)], [["deleteSub"], ["deleteSub", "deletePending"]]); uses("DealSheets.tsx", "deleteEffects(d).flatMap("); uses("sheetKit.tsx", "<FadeList testID={`${testID}.sure`}>");
+  const V = src("sheetKit.tsx"), view = V.slice(V.indexOf("function SureView"), V.indexOf("const FADE")); assert.ok(view.indexOf("</FadeList>") < view.indexOf("{note}") && view.indexOf("{note}") < view.indexOf("<CtaButton"), "ปุ่มและเหตุผลอยู่นอกส่วนเลื่อน");
+  ok("R2-4 what was typed is said to be unsaved; deleting says a waiting discount request is cancelled; confirm buttons stay in view");
+}
+// โอนซ้ำหลังผู้อนุมัติปฏิเสธ
+{
+  const at = { who: "w1:t", kind: "deal", id: "d" }, seen = new Map(); let lose = 0, made = 0;
+  const st = new DealStore({ open: async () => ({ deal: mkDeal(), tasks: null }), onLoaded: (v) => m.entityAct.learnDeal(at, [], v.deal.ownerId), send: async () => {}, complete: async () => {}, note: async () => {}, missingOf, isDenied: () => false, newKey: () => "k", nowMs: () => 0, sleep: () => new Promise(() => {}), onData() {}, onNotice() {}, onAsk() {}, onLoadError() {}, onWritten() {}, hidden: () => false, onLate() {}, onLateMove() {}, onGone() {} }); await st.live.load();
+  const assign = async () => { m.entityAct.askOwner(at, "u1"); const r = await m.dealAct.withApproval((watch) => m.entityAct.runAct(st, at, "owner", "u2", (k) => watch(() => m.dealCmd.dealGo.assign("d", "u2")({ tenantId: "t", systemId: "s" }, k)), { load: "all" }, async () => {})); await settle(); return r; };
+  await withServer((c) => { const replayed = seen.has(c.key); if (!replayed) { seen.set(c.key, 1); made++; } if (lose-- > 0) throw offline(); return { status: 409, error: "approval_required", replayed }; }, async () => {
+    assert.deepEqual(await assign(), { why: null, asked: true }, "ยื่นใหม่"); lose = 2; assert.equal((await assign()).why.unsure, true); assert.equal(made, 2);
+    assert.deepEqual(await assign(), { why: null, asked: true, old: true }, "คำตอบเดิม ไม่มีคำขอใหม่"); assert.equal(made, 2); assert.deepEqual(await assign(), { why: null, asked: true }, "กดอีกครั้ง = ยื่นจริง"); assert.equal(made, 3);
+    lose = 1; assert.deepEqual(await assign(), { why: null, asked: true }, "ส่งซ้ำเองในการกดครั้งเดียว = คำขอยังใหม่"); assert.equal(made, 4);
+  });
+  assert.match(tr("th")("sentApprovalOld"), /ไม่ได้ส่งใหม่/); uses("DealSheets.tsx", 'r.old ? "old" : "new"', '"sentApprovalOld"'); ok("R2-5 a replayed answer is not called a new approval request");
 }
 console.log(n, "groups passed");

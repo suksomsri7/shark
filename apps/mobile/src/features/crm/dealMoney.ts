@@ -134,6 +134,22 @@ export function linesRisk(mine: LinesBody, now: Pick<Deal, "items" | "valueSatan
   return !now.items.length && now.valueSatang > 0 ? "replace" : null;
 }
 
+declare const passed: unique symbol;
+/** ใบผ่านด่านของการบันทึก — 🔴 สร้างได้จาก saveStep ที่เดียว และ useDeal.saveLines รับเฉพาะใบนี้ ⇒ จอไม่มีทางส่งโดยไม่ผ่านด่าน */
+export type LinesGo = { readonly [passed]: true; mine: LinesBody; base: LinesBody; tried: boolean; /** ผู้ใช้เห็นหน้ายืนยันแล้วว่ามูลค่าเดิมจะหาย */ sure: boolean };
+export type SaveStep = { do: "stop"; bad: CrmKey } | { do: "close" } | { do: "ask" } | { do: "send"; go: LinesGo };
+/** กดบันทึก (หรือยืนยัน) แล้วทำอะไร · `asking` = หน้ายืนยันกำลังแสดงอยู่ตอนกด · `tried` = ครั้งก่อนไม่รู้ผล */
+export function saveStep(x: { draft: LinesDraft; base: LinesBody; now: Pick<Deal, "items" | "valueSatang">; tried: boolean; asking: boolean }): SaveStep {
+  if (!endOffOk(x.draft.endOff)) return { do: "stop", bad: "badOff" };
+  const mine = linesBody(x.draft);
+  if (!mine) return { do: "stop", bad: "needItem" };
+  if (sameLines(mine, x.base) && !x.tried) return { do: "close" };
+  const risk = linesRisk(mine, x.now);
+  if (risk === "offOnly") return { do: "stop", bad: "offNeedsItem" };
+  if (risk === "empty" && !x.asking) return { do: "ask" };
+  return { do: "send", go: { mine, base: x.base, tried: x.tried, sure: risk === "empty" } as LinesGo };
+}
+
 /** เปิดแผ่นพร้อมร่างที่ค้างจากครั้งก่อน (บันทึกล้มหลังปิดแผ่น): ของจริงยังเหมือนตอนเริ่มแก้ = คืนร่าง · ไม่งั้นเริ่มจากของจริง */
 export type LinesKept = { draft: LinesDraft; base: LinesBody };
 export function openLines(d: Pick<Deal, "items" | "discountBp">, kept?: LinesKept): { draft: LinesDraft; base: LinesBody; from: "server" | "kept" | "already" | "clash" } {

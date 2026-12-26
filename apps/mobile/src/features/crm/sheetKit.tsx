@@ -121,13 +121,16 @@ export function SureView({ testID, title, effects, error, go, busy = false, disa
   const t = useCrmT();
   return (
     <>
-      <SheetTitle title={title} />
+      {/* เครื่องเล็ก/ตัวอักษรใหญ่: เนื้อเลื่อนได้ ปุ่มกับเหตุผลที่ปุ่มปิดอยู่ในจอเสมอ */}
+      <FadeList testID={`${testID}.sure`}>
+        <SheetTitle title={title} />
+        <View testID={`${testID}.effects`} style={styles.effects}>
+          {effects.map((x) => (
+            <Text key={x} style={[styles.effect, { color: c.text }]}>{`• ${x}`}</Text>
+          ))}
+        </View>
+      </FadeList>
       {note}
-      <View testID={`${testID}.effects`} style={styles.effects}>
-        {effects.map((x) => (
-          <Text key={x} style={[styles.effect, { color: c.text }]}>{`• ${x}`}</Text>
-        ))}
-      </View>
       <ErrorText testID={`${testID}.error`} text={error} />
       <View style={styles.two}>
         <View style={styles.second}>

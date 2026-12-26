@@ -9,7 +9,7 @@ import { emitChanged, onChanged, say } from "./bus";
 import { saveLinesFlow, withApproval } from "./dealAct";
 import { dealGo } from "./dealCmd";
 import { isBoss } from "./dealMenu";
-import { DOC_BODY, type DocKind, type LinesBody } from "./dealMoney";
+import { DOC_BODY, type DocKind, type LinesGo } from "./dealMoney";
 import { DealStore, type DealData, type DealNotice, type Forecast } from "./dealStore";
 import { draftOf, returnNote, takeNote } from "./drafts";
 import { askOwner, learnDeal, runAct, type Target } from "./entityAct";
@@ -192,8 +192,8 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       async (reason: string) => {
         store?.commitTick();
         store?.expect("deleted"); // คำตอบหายแล้วโหลดไม่พบ = ลบสำเร็จ ไม่ใช่ "คนอื่นลบ"
-        const why = await act("delete", reason, dealGo.remove(did, reason), "none");
-        if (why && !why.unsure) store?.expect(null);
+        const r = await act("delete", reason, dealGo.remove(did, reason), "none");
+        const why = store ? store.settleDelete(r) : r;
         if (!why && store?.live.alive) {
           store.removed();
           setData(null);
@@ -217,9 +217,9 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       },
       [act, did],
     ),
-    /** op deals.lines.set — อ่านของจริงก่อน (deals.get) แล้วค่อยแทนที่ทั้งชุด */
+    /** op deals.lines.set — อ่านของจริงก่อน (deals.get) แล้วค่อยแทนที่ทั้งชุด · รับเฉพาะใบผ่านด่านจาก saveStep (dealMoney.ts) */
     saveLines: useCallback(
-      async (mine: LinesBody, base: LinesBody, tried: boolean, sure: boolean) => {
+      async ({ mine, base, tried, sure }: LinesGo) => {
         if (!scope) return { why: { text: tRef.current("failed"), unsure: false }, asked: false, now: null };
         const r = await saveLinesFlow({
           base,

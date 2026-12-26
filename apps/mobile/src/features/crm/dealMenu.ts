@@ -42,3 +42,5 @@ export const pipelineChoices = (list: readonly { id: string; name: string; archi
 export const reopenEffects = (d: Pick<Deal, "stageId" | "stages" | "hasDocs">): CrmKey[] => [kindOf(d) === "WON" ? "reopenWon" : "reopenLost", ...(d.hasDocs ? (["reopenDocs"] as const) : []), "reopenLog"];
 export const REASON_MIN = 5;
 export const reopenReady = (x: { stageId: string | null; reason: string; known: boolean }): boolean => !!x.stageId && x.reason.trim().length >= REASON_MIN && x.known;
+/** ลบดีล: ผลที่จะเกิด · คำขออนุมัติส่วนลดที่ค้างถูกยกเลิกตาม (deals.ts deleteDeal → cancelRequest) */
+export const deleteEffects = (d: Pick<Deal, "waitingApproval">): CrmKey[] => ["deleteSub", ...(d.waitingApproval ? (["deletePending"] as const) : [])];

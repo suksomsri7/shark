@@ -42,7 +42,8 @@ export function timelineFetch<S>(o: { open(go: (s: S) => Promise<Page>): Promise
 }
 /** จอแสดงอะไร · `owner` = ดีลของแถบนี้: ok เห็น · wait กำลังถาม · fail ถามไม่ได้/ไม่พบ — "ว่าง" พูดได้เมื่อรู้ว่าเห็นดีลเท่านั้น */
 export type TimelineView = "loading" | "error" | "owner-error" | "empty" | "rows";
-export function timelineView(x: { list: "loading" | "error" | "empty" | "rows"; rows: number; owner: "ok" | "wait" | "fail" }): TimelineView {
+export function timelineView(x: { list: "loading" | "error" | "empty" | "rows"; rows: number; owner: "ok" | "wait" | "fail"; /** ยังไม่ได้ถามรายการ รอรู้ระบบจากดีล */ held?: boolean }): TimelineView {
+  if (x.held) return x.owner === "fail" ? "owner-error" : "loading";
   if (x.list !== "empty") return x.list;
   if (x.rows) return "rows"; // ไม่มีกิจกรรมแต่ดีลเคยย้ายขั้น
   return x.owner === "ok" ? "empty" : x.owner === "wait" ? "loading" : "owner-error";

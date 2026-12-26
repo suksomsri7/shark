@@ -32,6 +32,8 @@ export const th3 = {
   closeDay: "คาดว่าปิดได้",
   // ── ส่งขออนุมัติ (409 approval_required) ──
   sentApproval: "ส่งขออนุมัติแล้ว จะเปลี่ยนเมื่อผู้อนุมัติกดผ่าน",
+  // คำตอบเดิมของครั้งก่อน (รหัสกันซ้ำเดิม): ไม่มีคำขอใบใหม่ และไม่รู้ว่าใบเดิมรออยู่หรือถูกปฏิเสธไปแล้ว
+  sentApprovalOld: "เคยส่งขออนุมัติโอนดีลนี้ไปแล้ว ครั้งนี้ไม่ได้ส่งใหม่ ถ้าคำขอนั้นไม่ผ่าน กดโอนอีกครั้งเพื่อขอใหม่",
   // ── ย้ายสายงาน ──
   pipelineSub: "ตอนนี้อยู่สายงาน “{name}” · ย้ายแล้วดีลจะเริ่มที่ขั้นแรกของสายงานใหม่",
   pipelineNone: "ร้านนี้ยังไม่มีสายงานขายอื่นให้ย้ายไป",
@@ -57,6 +59,7 @@ export const th3 = {
   // ── ลบดีล ──
   deleteTitle: "ลบดีล “{title}”",
   deleteSub: "ลบแล้วกู้คืนไม่ได้ · รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป · ไฟล์แนบจะถูกถอดออกจากดีล · โน้ตและสายยังอยู่กับลูกค้า",
+  deletePending: "คำขออนุมัติส่วนลดที่รออยู่จะถูกยกเลิก",
   deleteGo: "ลบดีล",
   deleting: "กำลังลบ…",
   dealDeleted: "ลบดีล “{title}” แล้ว",
@@ -134,7 +137,8 @@ export const th3 = {
   emptyTitle: "บันทึกโดยไม่มีรายการสินค้า",
   emptyEffects: "ดีลจะไม่มีรายการสินค้า · มูลค่าเดิมจะหายไป ระบบคิดมูลค่าจากรายการ ไม่มีรายการจึงเป็นศูนย์ · กรอกมูลค่าเองใหม่ได้ที่เมนู “แก้ชื่อ มูลค่า วันปิด”",
   emptyGo: "ยืนยันบันทึก",
-  emptyChanged: "มูลค่าดีลเพิ่งเปลี่ยนจากที่อื่น จึงยังไม่ได้บันทึก ตรวจแล้วกดบันทึกอีกครั้ง",
+  emptyChanged: "มูลค่าดีลเพิ่งเปลี่ยนจากที่อื่น จึงยังไม่ได้บันทึก ตอนนี้แสดงข้อมูลล่าสุดแล้ว ตรวจแล้วแก้อีกครั้ง",
+  itemsNotSaved: "รายการที่คุณเพิ่งแก้ยังไม่ได้บันทึก",
   editItem: "แก้รายการที่ {n}",
   docOldItems: "มีรายการที่รออนุมัติส่วนลดอยู่ เอกสารนี้จะใช้รายการชุดเดิมที่ใช้อยู่ตอนนี้",
   docNoQuoteAfter: "ดีลนี้ยังไม่มีใบเสนอราคา ถ้าออกใบแจ้งหนี้ก่อน จะออกใบเสนอราคาของดีลนี้ไม่ได้อีก",
@@ -200,6 +204,7 @@ export const en3: Record<keyof typeof th3, string> = {
   needValue: "Enter a value first (0 is fine if you do not know yet)",
   closeDay: "Expected close",
   sentApproval: "Sent for approval. It will change once approved.",
+  sentApprovalOld: "This handover was already sent for approval, so nothing new was sent. If that request was declined, hand it over again to ask once more.",
   pipelineSub: "Now in “{name}” · The deal will start at the first stage of the new pipeline",
   pipelineNone: "This shop has no other pipeline to move to",
   pipelineStart: "Starts at {stage}",
@@ -221,6 +226,7 @@ export const en3: Record<keyof typeof th3, string> = {
   noOpenStage: "This pipeline has no open stage yet. Add one on your shop's website first.",
   deleteTitle: "Delete “{title}”",
   deleteSub: "This cannot be undone · Items, stage history and extra fields of the deal are removed · Attached files are taken off the deal · Notes and calls stay with the customer",
+  deletePending: "The discount request waiting for approval is cancelled",
   deleteGo: "Delete deal",
   deleting: "Deleting…",
   dealDeleted: "Deleted “{title}”",
@@ -295,7 +301,8 @@ export const en3: Record<keyof typeof th3, string> = {
   emptyTitle: "Save with no items",
   emptyEffects: "The deal will have no items · The current value goes away. The system works out the value from the items, so with none it becomes zero · You can type a value again from “Edit name, value, close date”",
   emptyGo: "Yes, save",
-  emptyChanged: "The deal value was just changed somewhere else, so nothing was saved. Check it and press save again.",
+  emptyChanged: "The deal value was just changed somewhere else, so nothing was saved. The latest is shown now. Check and edit again.",
+  itemsNotSaved: "The items you just edited were not saved",
   editItem: "Edit item {n}",
   docOldItems: "Some items are waiting for discount approval. This document will use the items in use now.",
   docNoQuoteAfter: "This deal has no quotation yet. Once an invoice is issued, a quotation can no longer be added.",

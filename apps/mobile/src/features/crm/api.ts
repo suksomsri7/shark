@@ -17,6 +17,8 @@ export class CrmApiError extends ApiError {
     messageTh?: string,
     readonly messageEn?: string,
     readonly hint?: string,
+    /** คำตอบเดิมที่เซิร์ฟเวอร์จำไว้กับรหัสกันซ้ำ (net.ts isReplay) */
+    readonly replayed = false,
   ) {
     super(status, code, messageTh);
   }
@@ -60,7 +62,7 @@ async function send<T>(scope: Scope, method: Method, path: string, o: CallOpts, 
   const qs = q.length ? `?${new URLSearchParams(q).toString()}` : "";
   const res = await fetch(`${BASE_URL}/api/mobile/v1/crm${path}${qs}`, { method, headers, signal, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
   const json = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message_th?: string; message_en?: string; hint?: string } } | null;
-  if (!res.ok || !json) throw new CrmApiError(res.status, json?.error?.code ?? "error", json?.error?.message_th, json?.error?.message_en, json?.error?.hint);
+  if (!res.ok || !json) throw new CrmApiError(res.status, json?.error?.code ?? "error", json?.error?.message_th, json?.error?.message_en, json?.error?.hint, res.headers?.get("Idempotent-Replayed") === "true");
   return json.data as T;
 }
 
@@ -89,8 +91,8 @@ export function crmErrorText(e: unknown): string {
 }
 
 /** คำสั่งเขียนล้ม → ข้อความ + รู้ผลแน่ไหม · ไม่รู้ผล = ห้ามพูดว่ายังไม่ได้บันทึก */
-export type Why = { text: string; unsure: boolean };
-export const whyOf = (e: unknown): Why => (unsureOf(e) ? { text: crmTranslate(getLang(), "unsure"), unsure: true } : { text: crmErrorText(e), unsure: false });
+export type Why = { text: string; unsure: boolean; /** 404: ไม่พบใบที่สั่ง */ missing?: true };
+export const whyOf = (e: unknown): Why => (unsureOf(e) ? { text: crmTranslate(getLang(), "unsure"), unsure: true } : { text: crmErrorText(e), unsure: false, ...(statusOf(e) === 404 ? { missing: true as const } : {}) });
 
 /** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */
 /** `missing` = 404: ไม่พบ หรือไม่มีสิทธิ์ดู (ลองใหม่ก็ได้ผลเดิม) */

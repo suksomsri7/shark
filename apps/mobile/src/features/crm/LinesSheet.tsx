@@ -8,7 +8,7 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { say } from "./bus";
-import { LINES_MAX, blankLine, endOffOk, lineProblem, linesBody, linesRisk, linesWhy, openLines, sameLines, typedNumber, qtyText, type LineDraft, type LinesDraft, type LinesKept } from "./dealMoney";
+import { LINES_MAX, blankLine, lineProblem, linesBody, linesRisk, linesWhy, openLines, saveStep, typedNumber, qtyText, type LineDraft, type LinesDraft, type LinesKept } from "./dealMoney";
 import type { Deal } from "./dealStore";
 import { typedBaht } from "./format";
 import { Box, ChipWrap, ErrorText, FadeList, FieldLabel, FreshNote, PickChip, SheetTitle, SureView, TextLink } from "./sheetKit";
@@ -36,6 +36,7 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
   const [bad, setBad] = useState<string | null>(null);
   /** หน้ายืนยัน: บันทึกแล้วมูลค่าเดิมของดีลหาย */
   const [sure, setSure] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   /** เคยส่งแล้วไม่รู้ผล (ครั้งนี้หรือครั้งก่อนที่ปิดแผ่นไป) */
   const tried = useRef(!!kept?.unsure);
   const asked = useRef(false);
@@ -60,6 +61,7 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
   const why = linesWhy(d);
   const put = (draft: LinesDraft) => {
     setBad(null);
+    setUnsaved(false);
     setForm((f) => f && { ...f, draft });
   };
   const openRow = (x: LineDraft) => {
@@ -78,30 +80,31 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
     put({ ...form.draft, rows: rows.some((x) => x.key === row.key) ? rows.map((x) => (x.key === row.key ? row : x)) : [...rows, row] });
     setRow(null);
   };
-  const save = (yes = false) => {
+  // ปุ่มบันทึกและปุ่มยืนยันเรียกตัวเดียวกัน · ต้องยืนยันก่อนไหม/ส่งได้ไหม ตัดสินที่ saveStep
+  const save = () => {
     if (!form || why) return;
-    if (!endOffOk(form.draft.endOff)) return setBad(t("badOff"));
-    const mine = linesBody(form.draft);
-    if (!mine) return setBad(t("needItem"));
-    if (sameLines(mine, form.base) && !tried.current) return close();
-    const risk = linesRisk(mine, d);
-    if (risk === "offOnly") return setBad(t("offNeedsItem"));
-    if (risk === "empty" && !yes) return setSure(true);
-    setSure(false);
     const { draft, base } = form;
-    const again = tried.current;
+    const step = saveStep({ draft, base, now: d, tried: tried.current, asking: sure });
+    if (step.do === "close") return close();
+    if (step.do === "ask") return setSure(true);
+    setSure(false);
+    if (step.do === "stop") return setBad(t(step.bad));
+    setUnsaved(false);
     void s.run(
       async () => {
-        const r = await ctl.saveLines(mine, base, again, yes);
+        const r = await ctl.saveLines(step.go);
         asked.current = r.asked;
         tried.current = !!r.why?.unsure;
         if (r.now) setForm(openLines(r.now)); // ของจริงเปลี่ยนไปแล้ว: เริ่มใหม่จากของจริง
+        setUnsaved(!!r.unsaved);
         return r.why;
       },
       close,
       () => ({ draft, base }),
     );
   };
+  /** คนอื่นยื่นส่วนลด/ปิดดีลระหว่างแก้: จอแสดงของจริงแล้ว ต้องบอกว่าที่พิมพ์ไม่ได้เข้าระบบ */
+  const lostText = unsaved ? <Text testID="crm.deal.items.unsaved" accessibilityLiveRegion="polite" style={[styles.note, { color: c.status.fail }]}>{t("itemsNotSaved")}</Text> : null;
 
   const field = (k: "qty" | "price" | "off" | "note", label: CrmKey, type: (x: string) => string, numeric = true, max = 20) =>
     row ? (
@@ -120,7 +123,7 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
     return (
       <CrmSheet visible onClose={close} onBack={() => setSure(false)} testID="crm.deal.lines-sheet">
         {/* op: deals.lines.set (ชุดว่าง) — บอกผลเป็นคำ ไม่คิดยอดเอง */}
-        <SureView testID="crm.deal.items.empty" title={t("emptyTitle")} effects={t("emptyEffects").split(" · ")} go={t("emptyGo")} busy={s.busy} onBack={() => setSure(false)} onGo={() => save(true)} />
+        <SureView testID="crm.deal.items.empty" title={t("emptyTitle")} effects={t("emptyEffects").split(" · ")} go={t("emptyGo")} busy={s.busy} onBack={() => setSure(false)} onGo={save} />
       </CrmSheet>
     );
   return (
@@ -129,7 +132,10 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
         <SheetTitle title={!row ? t("editItems") : no >= 0 ? t("editItem", { n: no + 1 }) : t("newItem")} />
         {form ? null : <FreshNote fresh={fresh} testID="crm.deal.items" />}
         {why ? (
-          <Text testID="crm.deal.items.why" style={[styles.note, { color: c.textDim }]}>{t(why)}</Text>
+          <>
+            {lostText}
+            <Text testID="crm.deal.items.why" style={[styles.note, { color: c.textDim }]}>{t(why)}</Text>
+          </>
         ) : !form ? null : row ? (
           <>
             <FadeList key="row" testID="crm.deal.item.list">
@@ -181,9 +187,10 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
               <Text style={[styles.note, { color: c.textDim }]}>{t("totalLater")}</Text>
               {replaces ? <Text testID="crm.deal.items.replaces" style={[styles.note, { color: c.textDim }]}>{t("valueReplaced")}</Text> : null}
               <ErrorText testID="crm.deal.items.error" text={bad ?? s.error} />
+              {lostText}
             </FadeList>
             <View style={styles.cta}>
-              <CtaButton flat testID="crm.deal.items.save" label={t(s.busy ? "saving" : "save")} disabled={s.busy} onPress={() => save()} />
+              <CtaButton flat testID="crm.deal.items.save" label={t(s.busy ? "saving" : "save")} disabled={s.busy} onPress={save} />
             </View>
           </>
         )}

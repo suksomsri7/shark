@@ -35,12 +35,14 @@ export function TimelineBody({ of, sys, tenantId, wide, moves = NO_MOVES, owner,
   const lang = useLang();
   const insets = useSafeAreaInsets();
   useHardwareBack(onClose);
-  const s = useTimeline(of, sys, tenantId, rev, seen);
+  // ลิงก์ตรงของดีลที่ไม่มี sys: รอผล deals.get บอกระบบ แล้วถามรายการรอบเดียว
+  const held = !!owner && !sys;
+  const s = useTimeline(of, sys, tenantId, rev, seen, held);
   const [pulling, setPulling] = useState(false);
   const now = Date.now();
   const rows = mergeTimeline(s.acts, moves, s.more, s.filter);
   const none = emptyOf(s.filter);
-  const view = timelineView({ list: s.view, rows: rows.length, owner: !owner || owner.ready ? "ok" : owner.fail ? "fail" : "wait" });
+  const view = timelineView({ list: s.view, rows: rows.length, owner: !owner || owner.ready ? "ok" : owner.fail ? "fail" : "wait", held });
   const failRow = s.fail ? (
     <View testID="crm.timeline.list-error" accessibilityLiveRegion="polite" style={styles.fail}>
       <Text style={[styles.failT, { color: c.status.fail }]}>{t(s.failed === "more" ? "moreFailed" : "refreshFailed", { why: s.fail.text })}</Text>
