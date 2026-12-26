@@ -410,14 +410,19 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
   if (target) for (const [k, v] of Object.entries(own)) if (v === p.params.id) skip.add(k);
   for (const k of ["stageId", "sequenceId", "userId"]) if (typeof b[k] === "string" && names.nameFor(k, b[k] as string) !== undefined) skip.add(k);
   if (b.userId === null) skip.add("userId");
-  if (targets.length > 0) for (const k of [...Object.keys(own), ...TARGET_KEYS]) skip.add(k); // `targets` บอกชื่อครบทุกตัวแล้ว
   const lines = detailLines({ ...own, ...b }, names, skip).map((d) => `${d.label}: ${d.value}`);
   // H2-R3b ▸ ค่าคอมมิชชัน: หัวของการ์ด/บันทึกภายในบอกยอดเหมือนเดิม · AI ภายนอกไม่ได้ยอดที่อ่านจากฐาน ◂
   const publicHead = [...parts, ...free].map(cardBody).join(" · ");
+  // 🔴 คำสั่งที่บอกเป้าหมาย: ข้อเท็จจริงของเซิร์ฟเวอร์ → เป้าหมายจริง → ค่าที่ผู้เรียกพิมพ์ (บรรทัดละค่า) — พิมพ์ชื่อปลอมในโน้ต/ผลสายให้ขึ้นก่อนไม่ได้ ·
+  //   `targets` ว่าง (แก้ใบในห้องที่มีคนมองไม่เห็นบางตัว) = บรรทัดเป้าหมายจากชื่อที่กรองแล้ว ("ไม่พบในร้าน …") ◂
+  if (NAMED_TARGET_OPS.has(p.op.id)) {
+    const all = { ...own, ...b };
+    const isTarget = (k: string) => k in own || TARGET_KEYS.includes(k);
+    const pick = (want: boolean) => detailLines(Object.fromEntries(Object.entries(all).filter(([k]) => isTarget(k) === want && !shown.includes(k))), names, want ? undefined : skip).map((d) => `${d.label}: ${d.value}`);
+    return { text: [parts.map(cardBody).join(" · "), ...(targets.length > 0 ? targets.map(cardText) : pick(true)), ...free.map(cardBody), ...pick(false)].join("\n"), publicHead };
+  }
   if (p.op.id === "commissions.approve" && target) return { text: [`${publicHead} · ${target}`, ...lines].join("\n"), publicHead };
   // ชื่อแถวของร้านอยู่บรรทัดที่สองเสมอ — บรรทัดหัวกลับไปถึง AI ที่เสนอ (คีย์ API ไม่มีคนให้ตัดสินการมองเห็น) ◂
-  // 🔴 คำสั่งที่บอกเป้าหมาย: ข้อเท็จจริงของเซิร์ฟเวอร์ → ชื่อเป้าหมายจริง → ค่าที่ผู้เรียกพิมพ์ (บรรทัดละค่า) — พิมพ์ชื่อปลอมในโน้ต/ผลสายให้ขึ้นก่อนชื่อจริงไม่ได้ ◂
-  if (targets.length > 0) return { text: [parts.map(cardBody).join(" · "), ...targets.map(cardText), ...free.map(cardBody), ...lines].join("\n"), publicHead };
   return { text: [publicHead, ...(target ? [`ของ: ${target}`] : []), ...lines].join("\n"), publicHead };
 }
 

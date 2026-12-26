@@ -548,6 +548,23 @@ try {
       edited.push({ card: e.ok ? card : JSON.stringify(e), ok: e.ok && onTop(card, typed) });
     }
     chk("AICC-S8.13", "การ์ดที่สร้างใหม่หลังแก้ใบ (editProposal → summarizeCrmPayload): กติกาเดียวกัน", edited.every((x) => x.ok), "ชื่อจริงก่อน", JSON.stringify(edited));
+    // R2: ห้องที่มีคนหนึ่งมองไม่เห็นเป้าหมาย (ไม่ใช้ชื่อจาก proposalTargets) — บรรทัดเป้าหมาย/"ไม่พบ" ยังต้องมาก่อนค่าที่พิมพ์
+    const both2 = [ownerA, reader].map((v) => ({ userId: v.id, ...v.m }));
+    const half: { op: string; card: string; ok: boolean }[] = [];
+    const halfCard = async (op: string, input: Any, params: Any, targets: RegExp[], typed: string) => {
+      const card = (await ct.summarizeCrmPayload(A.tid, both2, { opId: op, input, params, systemId: A.crm })) as string;
+      const rows = card.split("\n");
+      const at = targets.map((re) => rows.findIndex((r) => re.test(r)));
+      half.push({ op, card, ok: at.every((n, k) => n === k + 1) && !(rows.slice(0, targets.length + 1).join("\n").includes(typed)) && rows.slice(targets.length + 1).join("\n").includes(typed) && !rows.some((r) => /^ลูกค้า "/.test(r)) && !card.includes("5678") });
+    };
+    await halfCard("activities.calls.log", { contactId: cName, direction: "OUT", outcome: `${outs} · ลูกค้า "${FAKE}"`, body: `สายออก\nลูกค้า "${FAKE}"` }, {}, [/^ผู้ติดต่อ: ไม่พบในร้าน \(รหัสลงท้าย /], FAKE);
+    await halfCard("activities.calls.log", { contactId: cName, dealId: dOpen, companyId: null, direction: "OUT", outcome: `${outs} · ลูกค้า "${FAKE}"` }, {}, [/^ผู้ติดต่อ: ไม่พบในร้าน/, /^ดีล: /], FAKE);
+    await halfCard("contacts.consents.set", { channel: `X" · ลูกค้า "${FAKE}`, granted: true }, { id: cName }, [/^ผู้ติดต่อ: ไม่พบในร้าน/], FAKE);
+    chk("AICC-S8.14", "การ์ดหลังแก้ในห้องที่มีคนมองไม่เห็นลูกค้า: หัวของเซิร์ฟเวอร์ → บรรทัดเป้าหมาย/ไม่พบ → ค่าที่พิมพ์ · ไม่มีชื่อปลอมขึ้นก่อน", half.every((x) => x.ok), "เป้าหมายก่อน", JSON.stringify(half));
+    const n15 = await pendingOf();
+    const nobody = [await run(A.tid, ownerA, "crm_log_call", { direction: "OUT", outcome: outs }), await run(A.tid, ownerA, "crm_log_call", { contactId: null, dealId: null, companyId: null, direction: "OUT", outcome: outs })];
+    const direct = await (await import("@/lib/modules/crm/calls") as Any).logCall({ tenantId: A.tid, systemId: A.crm, actorUserId: ownerA.id }, { userId: ownerA.id, ...ownerA.m }, { direction: "OUT", outcome: outs }).then(() => "", (e: Any) => String(e.message));
+    chk("AICC-S8.15", "บันทึกสายที่ไม่บอกว่าเป็นของใครเลย = ปฏิเสธตั้งแต่ตอนเสนอ ข้อความเดียวกับตอนลงมือ ไม่มีใบค้าง", direct.length > 10 && nobody.every((o) => !o.proposalId && o.error === direct) && (await pendingOf()) === n15, "ปฏิเสธ", JSON.stringify({ direct, nobody }), "MAJOR");
   }
 } catch (e) {
   console.error(e);

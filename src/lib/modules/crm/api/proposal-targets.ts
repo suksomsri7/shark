@@ -5,6 +5,7 @@
 
 import type { MemberActor } from "@/lib/modules/member";
 import { crmCan } from "../access";
+import { ACTIVITY_NO_TARGET_MSG } from "../activities-shared";
 import { contactLabel } from "../contacts-shared";
 import { prisma } from "../db";
 import { companyWhere, contactWhere, dealWhere } from "../where";
@@ -61,7 +62,9 @@ async function nameOf(ctx: Scope, who: MemberActor | null, t: Target): Promise<s
 /** ชื่อเป้าหมายทุกตัวของข้อเสนอ เช่น `ลูกค้า "สมใจ"` · ตัวใดตัวหนึ่งมองไม่เห็น = ไม่พบทั้งใบ */
 export async function proposalTargets(ctx: Scope, who: MemberActor | null, opId: string, input: unknown, params: Record<string, string>): Promise<{ ok: true; names: string[] } | { ok: false; error: string }> {
   const names: string[] = [];
-  for (const t of targetsOf(opId, typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {}, params)) {
+  const targets = targetsOf(opId, typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {}, params);
+  if (opId === "activities.calls.log" && targets.length === 0) return { ok: false, error: ACTIVITY_NO_TARGET_MSG };
+  for (const t of targets) {
     const name = await nameOf(ctx, who, t);
     if (name === null) return { ok: false, error: NOT_FOUND[t.kind] };
     names.push(`${t.label} "${shown(name)}"`);
