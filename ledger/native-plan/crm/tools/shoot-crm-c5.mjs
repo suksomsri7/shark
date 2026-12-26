@@ -9,7 +9,10 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { patchDist } from "./r3-flows.mjs";
-import { SCENES } from "./c5-flows.mjs";
+import { SCENES as C5 } from "./c5-flows.mjs";
+import { SCENES as R1 } from "./r1-flows.mjs";
+// SCENES=r1 = ฉากรอบ R1 เท่านั้น · SCENES=all = ทั้งสองชุด · ปริยาย = ชุด C5 เดิม
+const SCENES = process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : C5;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(process.env.QC_OUT ?? join(HERE, "../c5-shots"));
@@ -110,7 +113,7 @@ function answer(w, spec, m, r, q, b) {
     if (!op && m === "PATCH") { Object.assign(d, b); return { dealId: d.id }; }
     if (!op && m === "DELETE") { delete w.deals[d.id]; return { ok: true }; }
     if (op === "stage") { d.stageId = b.stageId; return { ok: true }; }
-    if (op === "owner") { d.ownerUserId = b.ownerUserId; if (w.loseSight) d.hiddenNow = true; return { ok: true }; }
+    if (op === "owner") { if (w.ownerApproval) return new Err(409, "approval_required", "ส่งขออนุมัติแล้ว"); d.ownerUserId = b.ownerUserId; if (w.loseSight) d.hiddenNow = true; return { ok: true }; }
     if (op === "pipeline") { d.pipelineId = b.pipelineId; d.stageId = PIPES.find((p) => p.id === b.pipelineId).stages[0].id; return { ok: true }; }
     if (op === "reopen") { if (kind === "OPEN") return new Err(409, "conflict", "ดีลเปิดอยู่แล้ว"); d.stageId = b.stageId; d.lostReason = null; return { ok: true }; }
     if (op === "lines") { d.lines = b.lines.map((k) => line(`l${++w.seq}n`, k.name, k.qty, k.unitPriceSatang, { discountBp: k.discountBp ?? 0, vatRateBp: k.vatRateBp ?? null, note: k.note ?? null, productId: k.productId ?? null })); d.discountBp = b.discountBp ?? 0; return { ok: true }; }
@@ -132,6 +135,8 @@ function answer(w, spec, m, r, q, b) {
   }
   if (m === "POST" && r === "/activities") { w.acts.unshift(act(`new${++w.seq}`, b.type, b.title, NOW, { body: b.body ?? null, dealId: b.dealId ?? null, contactId: b.contactId ?? null })); return { activityId: `new${w.seq}` }; }
   if (m === "GET" && r === "/contacts") return { items: q.get("leadStatus") ? [] : PEOPLE, nextCursor: null };
+  // R1: contacts.brief — ตอบเฉพาะลูกค้าที่ผู้ใช้เห็น (w.brief: "sees" ปริยาย · 404/403 = ข้อผิดพลาด · "empty" = ไม่เห็น ตอบรายการว่าง)
+  if (m === "GET" && r === "/contacts/brief") { if (w.brief === 404) return nf("ลูกค้า"); if (w.brief === 403) return new Err(403, "scope_missing", "ไม่มีสิทธิ์"); return { items: w.brief === "empty" ? [] : (q.get("ids") ?? "").split(",").filter(Boolean).map((id) => ({ contactId: id, name: "x" })) }; }
   if (m === "GET" && (x = /^\/contacts\/([^/]+)$/.exec(r))) { const c = PEOPLE.find((k) => k.id === x[1]); return c ? { contact: { ...c, phone: w.staff ? "xxxxxxx678" : c.phone, email: w.staff ? "m***@andaman.co" : c.email }, owner: { id: "u1", name: "ธนา" }, company: c.companyName ? { id: "f1", name: c.companyName } : null, deals: [], timeline: w.acts.map(() => ({})), consent: { memberLinked: false, optOut: false, trackingOptOut: false, channels: [] } } : nf("ลูกค้า"); }
   if (m === "GET" && r === "/companies") return { items: FIRMS, total: 2, nextCursor: null };
   if (m === "GET" && (x = /^\/companies\/([^/]+)$/.exec(r))) { const f = FIRMS.find((k) => k.id === x[1]); return f ? { company: { ...f, phone: "076123456", email: "info@andaman.co" }, owner: { id: "u1", name: "ธนา" }, kpis: { openDealCount: 2, wonDealCount: 1, wonValueSatang: 100, outstandingSatang: 0 }, contacts: [], deals: [], documents: [], timeline: [], accountLinked: false } : nf("บริษัท"); }

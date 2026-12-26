@@ -4196,5 +4196,1169 @@
   ],
   "writes": [],
   "unmocked": []
+ },
+ {
+  "scene": "r1-lines-pending",
+  "checks": [
+   {
+    "what": "ก1: หลังมีคำขออนุมัติค้าง กดบันทึก = ไม่มี PUT lines เลย",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "ก1: บอกเหตุผลเรื่องรออนุมัติ (ข้อความในแผ่น)",
+    "pass": true,
+    "ev": {
+     "why": "มีรายการที่รออนุมัติส่วนลดอยู่ ตัวเลขนี้เป็นชุดที่ใช้อยู่ตอนนี้ แก้ได้อีกครั้งเมื่อรู้ผล",
+     "err": null,
+     "sheet": "แก้รายการสินค้า | มีรายการที่รออนุมัติส่วนลดอยู่ ตัวเลขนี้เป็นชุดที่ใช้อยู่ตอนนี้ แก้ได้อีกครั้งเมื่อรู้ผล"
+    }
+   },
+   {
+    "what": "ก1: เซิร์ฟเวอร์จำลองยังไม่ถูกเขียนทับ (ไม่มีแถวค่าเรือ · ยังรออนุมัติ)",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r1-lines-pending"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-lines-empty",
+  "checks": [
+   {
+    "what": "ก2: เอารายการออกหมดแล้วบันทึก = ขึ้นหน้ายืนยัน ยังไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "ก2: หน้ายืนยันบอกผล (มูลค่าเดิมหาย/เป็นศูนย์)",
+    "pass": true,
+    "ev": {
+     "eff": "• ดีลจะไม่มีรายการสินค้า | • มูลค่าเดิมจะหายไป ระบบคิดมูลค่าจากรายการ ไม่มีรายการจึงเป็นศูนย์ | • กรอกมูลค่าเองใหม่ได้ที่เมนู “แก้ชื่อ มูลค่า วันปิด”",
+     "whole": "บันทึกโดยไม่มีรายการสินค้า | • ดีลจะไม่มีรายการสินค้า | • มูลค่าเดิมจะหายไป ระบบคิดมูลค่าจากรายการ ไม่มีรายการจึงเป็นศูนย์ | • กรอกมูลค่าเองใหม่ได้ที่เมนู “แก้ชื่อ มูลค่า วันปิด” | กลับ | ยืนยันบันทึก"
+    }
+   },
+   {
+    "what": "ก2: ยกเลิก (กลับ) = ไม่ส่ง กลับไปแผ่นรายการ",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "ก2: ยืนยัน = PUT เดียว { lines: [], discountBp: 0 }",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /deals/d1/lines",
+      "body": {
+       "lines": [],
+       "discountBp": 0
+      },
+      "key": "jprlfg",
+      "out": 200
+     }
+    ]
+   },
+   {
+    "what": "ก2: แผ่นปิดหลังบันทึก",
+    "pass": true,
+    "ev": "บันทึกรายการแล้ว | "
+   }
+  ],
+  "shots": [
+   "r1-lines-emptied",
+   "r1-lines-empty-confirm"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zhot-h7efnskor8ih4ijprlfg",
+    "body": {
+     "lines": [],
+     "discountBp": 0
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-lines-empty-en",
+  "checks": [
+   {
+    "what": "ก2: เอารายการออกหมดแล้วบันทึก = ขึ้นหน้ายืนยัน ยังไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "ก2: หน้ายืนยันบอกผล (มูลค่าเดิมหาย/เป็นศูนย์)",
+    "pass": true,
+    "ev": {
+     "eff": "• The deal will have no items | • The current value goes away. The system works out the value from the items, so with none it becomes zero | • You can type a value again from “Edit name, value, close date”",
+     "whole": "Save with no items | • The deal will have no items | • The current value goes away. The system works out the value from the items, so with none it becomes zero | • You can type a value again from “Edit name, value, close date” | Back | Yes, save"
+    }
+   }
+  ],
+  "shots": [
+   "r1-lines-emptied-en",
+   "r1-lines-empty-confirm-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-lines-offonly",
+  "checks": [
+   {
+    "what": "ก2: ไม่มีรายการ + ส่วนลดท้ายดีล = ไม่ส่ง · ไม่ขึ้นหน้ายืนยัน · บอกเหตุผล",
+    "pass": true,
+    "ev": {
+     "err": "ยังไม่มีรายการสินค้าให้ลด เพิ่มรายการก่อน หรือเอาส่วนลดท้ายดีลออก",
+     "sent": []
+    }
+   }
+  ],
+  "shots": [
+   "r1-lines-offonly"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-lines-replaces",
+  "checks": [
+   {
+    "what": "ก2: ดีลที่กรอกมูลค่าเอง + เพิ่มรายการแรก = มีบรรทัดบอกว่ามูลค่าเดิมจะถูกแทน",
+    "pass": true,
+    "ev": "มูลค่าที่กรอกไว้จะถูกแทนด้วยยอดที่ระบบคิดจากรายการสินค้า"
+   }
+  ],
+  "shots": [
+   "r1-lines-replaces"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-timeline-titles",
+  "checks": [
+   {
+    "what": "ก3: โน้ตที่มีหัวเรื่องแยกจากเนื้อ = แสดงหัวเรื่อง + เนื้อ",
+    "pass": true,
+    "ev": "ธ | ธนา  โน้ต · วันนี้ 08:30 | ลูกค้าขอเลื่อนโอนเป็น 5 ม.ค. | คุยกับฝ่ายบัญชีแล้ว รออีเมลยืนยัน"
+   },
+   {
+    "what": "ก3: โน้ตที่หัวเรื่อง = ต้นเนื้อ (จากแอป) ไม่แสดงซ้ำ",
+    "pass": true,
+    "ev": "ธ | ธนา  โน้ต · อ. 24 ธ.ค. 16:40 | ส่งใบเสนอราคาทางไลน์แล้ว"
+   },
+   {
+    "what": "ท7: สายที่ระบบตั้งชื่อเอง ไม่แสดง \"โทรออก — รับสาย\" ซ้ำ",
+    "pass": true,
+    "ev": "ธ | ธนา  โทรออก · รับสาย · อ. 24 ธ.ค. 11:00 | คุยเรื่องวันเดินทาง"
+   },
+   {
+    "what": "ท7: สายที่คนพิมพ์ชื่อเอง ยังแสดงชื่อ",
+    "pass": true,
+    "ev": "ธ | ธนา  โทรออก · รับสาย · จ. 23 ธ.ค. 10:00 | โทรตามเรื่องชุดดำน้ำ | ขอไซส์เพิ่ม"
+   }
+  ],
+  "shots": [
+   "r1-timeline-titles"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-reopen-won",
+  "checks": [
+   {
+    "what": "ก4: เปิดดีลที่ชนะอีกครั้ง — หน้ายืนยันมีข้อความเรื่องค่าคอม",
+    "pass": true,
+    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ค่าคอมมิชชันจากการชนะดีลนี้ที่ยังไม่เข้ารอบจ่ายจะถูกลบ และคิดใหม่เมื่อชนะอีกครั้ง | • ส่วนที่เข้ารอบจ่ายหรือจ่ายไปแล้วจะถูกถอนคืน และไม่คิดให้อีก | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
+   },
+   {
+    "what": "ก4: ข้อความค่าคอม 2 ข้อ (ยังไม่เข้ารอบ = ลบ · เข้ารอบ/จ่ายแล้ว = ถอนคืน)",
+    "pass": true,
+    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ค่าคอมมิชชันจากการชนะดีลนี้ที่ยังไม่เข้ารอบจ่ายจะถูกลบ และคิดใหม่เมื่อชนะอีกครั้ง | • ส่วนที่เข้ารอบจ่ายหรือจ่ายไปแล้วจะถูกถอนคืน และไม่คิดให้อีก | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
+   },
+   {
+    "what": "ก4: ไม่มีคำสั่งเขียนก่อนกดยืนยัน",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยืนยันเปิดอีกครั้งไม่ใช่สีเตือนลบ (ข้อมูลสี)",
+    "pass": true,
+    "ev": {
+     "bg": "rgb(26, 26, 24)"
+    }
+   }
+  ],
+  "shots": [
+   "r1-reopen-won"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-reopen-won-dark",
+  "checks": [
+   {
+    "what": "ก4: เปิดดีลที่ชนะอีกครั้ง — หน้ายืนยันมีข้อความเรื่องค่าคอม",
+    "pass": true,
+    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ค่าคอมมิชชันจากการชนะดีลนี้ที่ยังไม่เข้ารอบจ่ายจะถูกลบ และคิดใหม่เมื่อชนะอีกครั้ง | • ส่วนที่เข้ารอบจ่ายหรือจ่ายไปแล้วจะถูกถอนคืน และไม่คิดให้อีก | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
+   },
+   {
+    "what": "ก4: ข้อความค่าคอม 2 ข้อ (ยังไม่เข้ารอบ = ลบ · เข้ารอบ/จ่ายแล้ว = ถอนคืน)",
+    "pass": true,
+    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ค่าคอมมิชชันจากการชนะดีลนี้ที่ยังไม่เข้ารอบจ่ายจะถูกลบ และคิดใหม่เมื่อชนะอีกครั้ง | • ส่วนที่เข้ารอบจ่ายหรือจ่ายไปแล้วจะถูกถอนคืน และไม่คิดให้อีก | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
+   },
+   {
+    "what": "ก4: ไม่มีคำสั่งเขียนก่อนกดยืนยัน",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยืนยันเปิดอีกครั้งไม่ใช่สีเตือนลบ (ข้อมูลสี)",
+    "pass": true,
+    "ev": {
+     "bg": "rgb(242, 242, 247)"
+    }
+   }
+  ],
+  "shots": [
+   "r1-reopen-won-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-reopen-won-en",
+  "checks": [
+   {
+    "what": "ก4: เปิดดีลที่ชนะอีกครั้ง — หน้ายืนยันมีข้อความเรื่องค่าคอม",
+    "pass": true,
+    "ev": "• The deal goes back to เสนอราคา | • It will no longer count as won until it is closed again | • Commission from winning this deal that is not in a pay run yet is removed, and worked out again if the deal is won again | • Commission already in a pay run or paid is taken back, and is not given again | • Who reopened it and why will be recorded"
+   },
+   {
+    "what": "ก4: ข้อความค่าคอม 2 ข้อ (ยังไม่เข้ารอบ = ลบ · เข้ารอบ/จ่ายแล้ว = ถอนคืน)",
+    "pass": true,
+    "ev": "• The deal goes back to เสนอราคา | • It will no longer count as won until it is closed again | • Commission from winning this deal that is not in a pay run yet is removed, and worked out again if the deal is won again | • Commission already in a pay run or paid is taken back, and is not given again | • Who reopened it and why will be recorded"
+   },
+   {
+    "what": "ก4: ไม่มีคำสั่งเขียนก่อนกดยืนยัน",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยืนยันเปิดอีกครั้งไม่ใช่สีเตือนลบ (ข้อมูลสี)",
+    "pass": true,
+    "ev": {
+     "bg": "rgb(26, 26, 24)"
+    }
+   }
+  ],
+  "shots": [
+   "r1-reopen-won-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-reopen-lost",
+  "checks": [
+   {
+    "what": "ก4: ดีลที่แพ้ — ข้อความเปิดอีกครั้งไม่พูดเรื่องค่าคอม",
+    "pass": true,
+    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • เหตุผลที่แพ้จะถูกล้าง | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
+   }
+  ],
+  "shots": [
+   "r1-reopen-lost"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-reopen-open",
+  "checks": [
+   {
+    "what": "ก4: ดีลที่เปิดอยู่ ไม่มีปุ่มเปิดอีกครั้ง (ข้อความค่าคอมจึงไม่โผล่)",
+    "pass": true,
+    "ev": ""
+   },
+   {
+    "what": "ก4: เมนูดีลเปิด ไม่มีคำว่าค่าคอม",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r1-reopen-open-menu"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-tl-deal-404",
+  "checks": [
+   {
+    "what": "ท1: ดีลที่ deals.get ตอบ 404 + แถบว่าง = \"ไม่พบ หรือคุณไม่มีสิทธิ์ดู\" ไม่ใช่ \"ยังไม่มีความเคลื่อนไหว\"",
+    "pass": true,
+    "ev": " | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+   },
+   {
+    "what": "ท1: มีปุ่มกลับ ไม่มีปุ่มลองใหม่ (404)",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r1-tl-deal-404"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-tl-contact-404",
+  "checks": [
+   {
+    "what": "ท1: ลูกค้าที่ contacts.brief ตอบ 404 + แถบว่าง = \"ไม่พบ หรือคุณไม่มีสิทธิ์ดู\"",
+    "pass": true,
+    "ev": " | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+   },
+   {
+    "what": "ท1: ถาม contacts.brief ครั้งเดียว · ไม่เปิด contacts.get (ไม่ใช่การเปิดดูข้อมูลติดต่อ)",
+    "pass": true,
+    "ev": {
+     "brief": 1,
+     "get": 0
+    }
+   }
+  ],
+  "shots": [
+   "r1-tl-contact-404"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-tl-contact-hidden",
+  "checks": [
+   {
+    "what": "ท1: ลูกค้าที่ contacts.brief ตอบ empty + แถบว่าง = \"ไม่พบ หรือคุณไม่มีสิทธิ์ดู\"",
+    "pass": true,
+    "ev": " | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+   },
+   {
+    "what": "ท1: ถาม contacts.brief ครั้งเดียว · ไม่เปิด contacts.get (ไม่ใช่การเปิดดูข้อมูลติดต่อ)",
+    "pass": true,
+    "ev": {
+     "brief": 1,
+     "get": 0
+    }
+   }
+  ],
+  "shots": [
+   "r1-tl-contact-hidden"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-tl-contact-empty",
+  "checks": [
+   {
+    "what": "ท1: ลูกค้าที่เห็นได้แต่ว่างจริง = \"ยังไม่มีความเคลื่อนไหว\" ไม่ใช่ไม่พบ",
+    "pass": true,
+    "ev": "ยังไม่มีความเคลื่อนไหว | จดโน้ตหรือโทรหาลูกค้า แล้วจะขึ้นที่นี่"
+   },
+   {
+    "what": "ท1: ถาม contacts.brief ครั้งเดียว",
+    "pass": true,
+    "ev": [
+     "?ids=c1"
+    ]
+   }
+  ],
+  "shots": [
+   "r1-tl-contact-empty"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-tl-contact-rows",
+  "checks": [
+   {
+    "what": "ท1: ลูกค้าที่มีแถว = ไม่ถาม contacts.brief เลย",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-tl-deal-empty",
+  "checks": [
+   {
+    "what": "ท1: ดีลที่เห็นได้แต่ว่างจริง = \"ยังไม่มีความเคลื่อนไหว\"",
+    "pass": true,
+    "ev": "ยังไม่มีความเคลื่อนไหว | จดโน้ตหรือโทรหาลูกค้า แล้วจะขึ้นที่นี่"
+   },
+   {
+    "what": "ท1: ใช้ผล deals.get ที่จอถามอยู่แล้ว (ไม่มีคำขอ deals.get ซ้ำนอกจากของแถบเอง ≤ 2)",
+    "pass": true,
+    "ev": {
+     "deals_get": 1,
+     "brief": 0
+    }
+   }
+  ],
+  "shots": [
+   "r1-tl-deal-empty"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-edit-cal-390",
+  "checks": [
+   {
+    "what": "ท3 390: ปฏิทิน 6 สัปดาห์ (ส.ค. 2026) — เลื่อนถึงสุดได้ เห็นวันที่ 31 ครบ",
+    "pass": true,
+    "ev": {
+     "afterOpen": {
+      "top": 146,
+      "client": 574,
+      "height": 720,
+      "atEnd": true,
+      "scrollable": true
+     },
+     "atEnd": {
+      "top": 146,
+      "client": 574,
+      "height": 720,
+      "atEnd": true,
+      "scrollable": true
+     },
+     "seenEnd": {
+      "top": 649,
+      "bottom": 693,
+      "vh": 844,
+      "right": 116,
+      "vw": 390,
+      "clear": true
+     }
+    }
+   },
+   {
+    "what": "ท3 390: เมื่อเลื่อนสุด วันสุดท้ายไม่ถูกปุ่มบันทึกบัง (elementFromPoint = วันนั้นเอง)",
+    "pass": true,
+    "ev": {
+     "seenEnd": {
+      "top": 649,
+      "bottom": 693,
+      "vh": 844,
+      "right": 116,
+      "vw": 390,
+      "clear": true
+     },
+     "saveEnd": {
+      "top": 756,
+      "bottom": 814,
+      "vh": 844,
+      "right": 370,
+      "vw": 390,
+      "clear": true
+     }
+    }
+   },
+   {
+    "what": "ท3 390: มีสัญญาณว่ามีต่อ (ส่วนจาง list.more) ก่อนเลื่อนสุด และหายเมื่อสุด",
+    "pass": true,
+    "ev": {
+     "ก่อนเลื่อน": false,
+     "เมื่อสุด": false,
+     "afterOpen": {
+      "top": 146,
+      "client": 574,
+      "height": 720,
+      "atEnd": true,
+      "scrollable": true
+     }
+    }
+   },
+   {
+    "what": "ท3 390: เลื่อนกลับบนสุด ส่วนจางกลับมา (ถ้ายังเลื่อนได้)",
+    "pass": true,
+    "ev": {
+     "backTop": true,
+     "scrollable": true
+    }
+   },
+   {
+    "what": "ท3 390: ปุ่มบันทึกอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 756,
+     "bottom": 814,
+     "vh": 844,
+     "right": 370,
+     "vw": 390,
+     "clear": true
+    }
+   },
+   {
+    "what": "ท3 390: เปิดปฏิทินแล้วเลื่อนเองไปให้เห็น (บันทึกค่า — ข้อมูลประกอบ)",
+    "pass": true,
+    "ev": {
+     "เห็นวัน31ทันทีหลังเปิด": {
+      "top": 649,
+      "bottom": 693,
+      "vh": 844,
+      "right": 116,
+      "vw": 390,
+      "clear": true
+     },
+     "เลื่อนเอง": 146
+    }
+   }
+  ],
+  "shots": [
+   "r1-edit-closed-390",
+   "r1-edit-cal-open-390",
+   "r1-edit-cal-end-390"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-edit-cal-360",
+  "checks": [
+   {
+    "what": "ท3 360: ปฏิทิน 6 สัปดาห์ (ส.ค. 2026) — เลื่อนถึงสุดได้ เห็นวันที่ 31 ครบ",
+    "pass": true,
+    "ev": {
+     "afterOpen": {
+      "top": 238,
+      "client": 482,
+      "height": 720,
+      "atEnd": true,
+      "scrollable": true
+     },
+     "atEnd": {
+      "top": 238,
+      "client": 482,
+      "height": 720,
+      "atEnd": true,
+      "scrollable": true
+     },
+     "seenEnd": {
+      "top": 545,
+      "bottom": 589,
+      "vh": 740,
+      "right": 108,
+      "vw": 360,
+      "clear": true
+     }
+    }
+   },
+   {
+    "what": "ท3 360: เมื่อเลื่อนสุด วันสุดท้ายไม่ถูกปุ่มบันทึกบัง (elementFromPoint = วันนั้นเอง)",
+    "pass": true,
+    "ev": {
+     "seenEnd": {
+      "top": 545,
+      "bottom": 589,
+      "vh": 740,
+      "right": 108,
+      "vw": 360,
+      "clear": true
+     },
+     "saveEnd": {
+      "top": 652,
+      "bottom": 710,
+      "vh": 740,
+      "right": 340,
+      "vw": 360,
+      "clear": true
+     }
+    }
+   },
+   {
+    "what": "ท3 360: มีสัญญาณว่ามีต่อ (ส่วนจาง list.more) ก่อนเลื่อนสุด และหายเมื่อสุด",
+    "pass": true,
+    "ev": {
+     "ก่อนเลื่อน": false,
+     "เมื่อสุด": false,
+     "afterOpen": {
+      "top": 238,
+      "client": 482,
+      "height": 720,
+      "atEnd": true,
+      "scrollable": true
+     }
+    }
+   },
+   {
+    "what": "ท3 360: เลื่อนกลับบนสุด ส่วนจางกลับมา (ถ้ายังเลื่อนได้)",
+    "pass": true,
+    "ev": {
+     "backTop": true,
+     "scrollable": true
+    }
+   },
+   {
+    "what": "ท3 360: ปุ่มบันทึกอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 652,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   },
+   {
+    "what": "ท3 360: เปิดปฏิทินแล้วเลื่อนเองไปให้เห็น (บันทึกค่า — ข้อมูลประกอบ)",
+    "pass": true,
+    "ev": {
+     "เห็นวัน31ทันทีหลังเปิด": {
+      "top": 545,
+      "bottom": 589,
+      "vh": 740,
+      "right": 108,
+      "vw": 360,
+      "clear": true
+     },
+     "เลื่อนเอง": 238
+    }
+   }
+  ],
+  "shots": [
+   "r1-edit-closed-360",
+   "r1-edit-cal-open-360",
+   "r1-edit-cal-end-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-item-head-390",
+  "checks": [
+   {
+    "what": "ท4 390: หัวแผ่นแก้แถวสินค้า = \"แก้รายการที่ 2\"",
+    "pass": true,
+    "ev": "แก้รายการที่ 2 | ชื่อสินค้าหรือบริการ | จำนวน | ราคาต่อหน่วย (บาท) | เพิ่มรายละเอียด | กลับ | เอารายการนี้ออก | ใช้รายกา"
+   },
+   {
+    "what": "ท4 390: ชิปภาษีอยู่ในจอ ไม่ล้นขวา/ซ้าย",
+    "pass": true,
+    "ev": {
+     "vw": 390,
+     "chips": [
+      {
+       "id": "vat.auto",
+       "l": 20,
+       "r": 149,
+       "t": 596,
+       "h": 44,
+       "txt": "ตามระบบบัญชี"
+      },
+      {
+       "id": "em.vat.7",
+       "l": 157,
+       "r": 247,
+       "t": 596,
+       "h": 44,
+       "txt": "ภาษี 7%"
+      },
+      {
+       "id": "em.vat.0",
+       "l": 255,
+       "r": 344,
+       "t": 596,
+       "h": 44,
+       "txt": "ภาษี 0%"
+      },
+      {
+       "id": "vat.none",
+       "l": 20,
+       "r": 124,
+       "t": 648,
+       "h": 44,
+       "txt": "ยกเว้นภาษี"
+      }
+     ]
+    }
+   },
+   {
+    "what": "ท4 390: ชิปภาษีไม่ถูกตัดข้อความ (ความสูง ≥ ข้อความ 1 บรรทัด)",
+    "pass": true,
+    "ev": [
+     [
+      "ตามระบบบัญชี",
+      44
+     ],
+     [
+      "ภาษี 7%",
+      44
+     ],
+     [
+      "ภาษี 0%",
+      44
+     ],
+     [
+      "ยกเว้นภาษี",
+      44
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "r1-item-head-390",
+   "r1-item-chips-390"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-item-head-360",
+  "checks": [
+   {
+    "what": "ท4 360: หัวแผ่นแก้แถวสินค้า = \"แก้รายการที่ 2\"",
+    "pass": true,
+    "ev": "แก้รายการที่ 2 | ชื่อสินค้าหรือบริการ | จำนวน | ราคาต่อหน่วย (บาท) | เพิ่มรายละเอียด | กลับ | เอารายการนี้ออก | ใช้รายกา"
+   },
+   {
+    "what": "ท4 360: ชิปภาษีอยู่ในจอ ไม่ล้นขวา/ซ้าย",
+    "pass": true,
+    "ev": {
+     "vw": 360,
+     "chips": [
+      {
+       "id": "vat.auto",
+       "l": 20,
+       "r": 149,
+       "t": 584,
+       "h": 44,
+       "txt": "ตามระบบบัญชี"
+      },
+      {
+       "id": "em.vat.7",
+       "l": 157,
+       "r": 247,
+       "t": 584,
+       "h": 44,
+       "txt": "ภาษี 7%"
+      },
+      {
+       "id": "em.vat.0",
+       "l": 20,
+       "r": 110,
+       "t": 636,
+       "h": 44,
+       "txt": "ภาษี 0%"
+      },
+      {
+       "id": "vat.none",
+       "l": 118,
+       "r": 222,
+       "t": 636,
+       "h": 44,
+       "txt": "ยกเว้นภาษี"
+      }
+     ]
+    }
+   },
+   {
+    "what": "ท4 360: ชิปภาษีไม่ถูกตัดข้อความ (ความสูง ≥ ข้อความ 1 บรรทัด)",
+    "pass": true,
+    "ev": [
+     [
+      "ตามระบบบัญชี",
+      44
+     ],
+     [
+      "ภาษี 7%",
+      44
+     ],
+     [
+      "ภาษี 0%",
+      44
+     ],
+     [
+      "ยกเว้นภาษี",
+      44
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "r1-item-head-360",
+   "r1-item-chips-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-owner-resend",
+  "checks": [
+   {
+    "what": "โอน: คำตอบหาย แล้วกดซ้ำ = Idempotency-Key เดียวทุกครั้ง · เนื้อเดียว",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "zbccb0",
+       "out": "lost"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "zbccb0",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "zbccb0",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "zbccb0",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "zbccb0",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "zbccb0",
+       "out": "lost (ตอบซ้ำ)"
+      }
+     ],
+     "แผ่นเปิด": true,
+     "ข้อความ": "เปลี่ยนผู้ดูแล | ธนา (ฉัน) |  | ปุ๊ก | ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+    }
+   },
+   {
+    "what": "โอน: เซิร์ฟเวอร์จำลองจำรหัส ⇒ ครั้งหลัง ๆ ได้คำตอบเดิม (คำขออนุมัติใบเดียว)",
+    "pass": true,
+    "ev": {
+     "ตอบซ้ำ": 5
+    }
+   },
+   {
+    "what": "โอน: ผู้ดูแลไม่เปลี่ยน (รออนุมัติ)",
+    "pass": true,
+    "ev": "u1"
+   }
+  ],
+  "shots": [
+   "r1-owner-resend"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost"
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-doc-draft",
+  "checks": [
+   {
+    "what": "ท6: ใบเสนอราคาฉบับร่าง = ชื่อ \"ใบเสนอราคา ฉบับร่าง\" + บรรทัดรอง \"ยังไม่ส่งลูกค้า\"",
+    "pass": true,
+    "ev": [
+     "ใบเสนอราคา ฉบับร่าง | ยังไม่ส่งลูกค้า · ยอดในเอกสาร ฿102,720"
+    ]
+   }
+  ],
+  "shots": [
+   "r1-doc-draft"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-delete",
+  "checks": [
+   {
+    "what": "ก4 (ข้อสังเกต): หน้าแรกของลบดี (ช่องเหตุผล) ไม่มีข้อความผล — ข้อความผลอยู่หน้ายืนยัน",
+    "pass": true,
+    "ev": "ลบดีลนี้ | ทริปบริษัทประจำปี | เหตุผล (อย่างน้อย 5 ตัวอักษร) | ต่อไป"
+   },
+   {
+    "what": "ก4: หน้ายืนยันลบ — ไฟล์แนบ/ข้อมูลเพิ่มเติมของดีลอยู่ในข้อความ",
+    "pass": true,
+    "ev": {
+     "eff": "• ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า",
+     "whole": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
+    }
+   },
+   {
+    "what": "ก4: ปุ่มยืนยันลบ = แดงเตือนของธีม rgb(229, 72, 77)",
+    "pass": true,
+    "ev": {
+     "bg": "rgb(229, 72, 77)",
+     "ตัวหนังสือ": "rgb(255, 255, 255)",
+     "สีแถวลบในเมนู": "rgb(229, 72, 77)"
+    }
+   },
+   {
+    "what": "ยังไม่มีคำสั่งเขียน",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r1-delete-1",
+   "r1-delete-2"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-delete-dark",
+  "checks": [
+   {
+    "what": "ก4 (ข้อสังเกต): หน้าแรกของลบดี (ช่องเหตุผล) ไม่มีข้อความผล — ข้อความผลอยู่หน้ายืนยัน",
+    "pass": true,
+    "ev": "ลบดีลนี้ | ทริปบริษัทประจำปี | เหตุผล (อย่างน้อย 5 ตัวอักษร) | ต่อไป"
+   },
+   {
+    "what": "ก4: หน้ายืนยันลบ — ไฟล์แนบ/ข้อมูลเพิ่มเติมของดีลอยู่ในข้อความ",
+    "pass": true,
+    "ev": {
+     "eff": "• ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า",
+     "whole": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
+    }
+   },
+   {
+    "what": "ก4: ปุ่มยืนยันลบ = แดงเตือนของธีม rgb(229, 72, 77)",
+    "pass": true,
+    "ev": {
+     "bg": "rgb(229, 72, 77)",
+     "ตัวหนังสือ": "rgb(255, 255, 255)",
+     "สีแถวลบในเมนู": "rgb(255, 107, 107)"
+    }
+   },
+   {
+    "what": "ยังไม่มีคำสั่งเขียน",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r1-delete-1-dark",
+   "r1-delete-2-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-delete-en",
+  "checks": [
+   {
+    "what": "ก4 (ข้อสังเกต): หน้าแรกของลบดี (ช่องเหตุผล) ไม่มีข้อความผล — ข้อความผลอยู่หน้ายืนยัน",
+    "pass": true,
+    "ev": "Delete this deal | ทริปบริษัทประจำปี | Reason (at least 5 characters) | Next"
+   },
+   {
+    "what": "ก4: หน้ายืนยันลบ — ไฟล์แนบ/ข้อมูลเพิ่มเติมของดีลอยู่ในข้อความ",
+    "pass": true,
+    "ev": {
+     "eff": "• This cannot be undone | • Items, stage history and extra fields of the deal are removed | • Attached files are taken off the deal | • Notes and calls stay with the customer",
+     "whole": "Delete “ทริปบริษัทประจำปี” | • This cannot be undone | • Items, stage history and extra fields of the deal are removed | • Attached files are taken off the deal | • Notes and calls stay with the customer | Back | Delete deal"
+    }
+   },
+   {
+    "what": "ก4: ปุ่มยืนยันลบ = แดงเตือนของธีม rgb(229, 72, 77)",
+    "pass": true,
+    "ev": {
+     "bg": "rgb(229, 72, 77)",
+     "ตัวหนังสือ": "rgb(255, 255, 255)",
+     "สีแถวลบในเมนู": "rgb(229, 72, 77)"
+    }
+   },
+   {
+    "what": "ยังไม่มีคำสั่งเขียน",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r1-delete-1-en",
+   "r1-delete-2-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-tl-contact-403",
+  "checks": [
+   {
+    "what": "ท1: ลูกค้าที่ contacts.brief ตอบ 403 + แถบว่าง = จอผิดพลาด ไม่ใช่ \"ยังไม่มีความเคลื่อนไหว\" (403 = ข้อความสิทธิ์ของระบบ ตามมติผู้คุม ไม่ใช่ \"ไม่พบ\")",
+    "pass": true,
+    "ev": " | คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน | กลับ"
+   },
+   {
+    "what": "ท1: ถาม contacts.brief ครั้งเดียว · ไม่เปิด contacts.get (ไม่ใช่การเปิดดูข้อมูลติดต่อ)",
+    "pass": true,
+    "ev": {
+     "brief": 1,
+     "get": 0
+    }
+   }
+  ],
+  "shots": [
+   "r1-tl-contact-403"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-delete-lost",
+  "checks": [
+   {
+    "what": "ท5: ลบดีลแล้วคำตอบหาย → ข้อความ \"ลบดีล … แล้ว\" (ไม่ใช่แถบแดง/ไม่พบ)",
+    "pass": true,
+    "ev": {
+     "toast": "ลบดีล “ทริปบริษัทประจำปี” แล้ว | ",
+     "err": null,
+     "แผ่นเปิด": false,
+     "url": "/crm/n/deals?sys=crm1"
+    }
+   },
+   {
+    "what": "ท5: DELETE รหัสกันซ้ำเดียว (ตัวส่งเองลองซ้ำด้วยรหัสเดิม ได้คำตอบซ้ำ) · ดีลหายจากเซิร์ฟเวอร์จำลอง",
+    "pass": true,
+    "ev": [
+     {
+      "r": "DELETE /deals/n1",
+      "body": {
+       "confirm": true,
+       "reason": "ใส่ผิดใบ"
+      },
+      "key": "hiapdz",
+      "out": "lost"
+     },
+     {
+      "r": "DELETE /deals/n1",
+      "body": {
+       "confirm": true,
+       "reason": "ใส่ผิดใบ"
+      },
+      "key": "hiapdz",
+      "out": "lost (ตอบซ้ำ)"
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "r1-delete-lost"
+  ],
+  "writes": [
+   {
+    "r": "DELETE /deals/n1",
+    "key": "crm-m538zfag-cr39ij2fvb4v3bhiapdz",
+    "body": {
+     "confirm": true,
+     "reason": "ใส่ผิดใบ"
+    },
+    "out": "lost"
+   },
+   {
+    "r": "DELETE /deals/n1",
+    "key": "crm-m538zfag-cr39ij2fvb4v3bhiapdz",
+    "body": {
+     "confirm": true,
+     "reason": "ใส่ผิดใบ"
+    },
+    "out": "lost",
+    "replay": true
+   }
+  ],
+  "unmocked": []
  }
 ]
