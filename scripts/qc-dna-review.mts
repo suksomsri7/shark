@@ -16,6 +16,7 @@
 //   ⚠️ ห้ามแตะ src/lib/platform/cron.ts (Builder 0072 ถืออยู่ — Fable wire เอง)
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-dna-review"); // 🔴 กัน prod: .env ดิบ = production · export env ของ .env.qc มาก่อน หรือ QC_ENV_FILE=.env.qc
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ตรวจพฤติกรรมของ AI ของเราเอง ◂
 const { prisma } = await import("@/lib/core/db");
 const sys = await import("@/lib/modules/system/service");
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";

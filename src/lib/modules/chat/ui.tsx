@@ -1,3 +1,4 @@
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { prisma } from "@/lib/core/db";
 import { publicOrigin } from "@/lib/core/origin";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -110,8 +111,9 @@ export async function ChatInboxSection({
   const crmPanel = crmTarget ? (await crm.crmUiVersion({ tenantId, systemId: crmTarget.systemId })) === 2 : false;
 
   // ปุ่มที่ "กินเงินของร้าน" ต้องเปิดใช้ **และ** มีสิทธิ์ทั้งคู่ ไม่งั้นไม่ต้องโชว์เลย
-  const canSuggest = setting.aiSuggestEnabled && can("chat.ai.suggest");
-  const canTranslate = setting.translateEnabled && can("chat.translate.use");
+  const ownAi = ownAiEnabled(); // H2 ▸ ปิด = ไม่มีปุ่มร่าง/แปล/เก็บตัวอย่าง ◂
+  const canSuggest = ownAi && setting.aiSuggestEnabled && can("chat.ai.suggest");
+  const canTranslate = ownAi && setting.translateEnabled && can("chat.translate.use");
 
   return (
     <>
@@ -499,6 +501,7 @@ export async function ChatChannelsSection({
       {/* ── ผู้ช่วย AI + การแปล ────────────────────────────────────────────
           🔴 ทั้งคู่ปิดอยู่โดยค่าเริ่มต้นเพราะ **มีค่าใช้จ่ายจริงต่อครั้ง** — ของที่กินเงินของร้าน
              ต้องให้เจ้าของกดเปิดเอง · ไม่เปิด = ปุ่มในกล่องแชทไม่โผล่เลย (ไม่ใช่โผล่แล้วกดไม่ได้) */}
+      {ownAiEnabled() && (<>
       <div className="card">
         <h2 className="text-sm font-medium">ผู้ช่วย AI และการแปลภาษา</h2>
         <p className="mt-1 text-xs text-[color:var(--color-muted)]">
@@ -601,6 +604,7 @@ export async function ChatChannelsSection({
           </ul>
         )}
       </div>
+      </>)}
     </section>
   );
 }

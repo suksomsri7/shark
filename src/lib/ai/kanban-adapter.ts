@@ -15,9 +15,14 @@ import { visibleBoardsWhere } from "@/lib/modules/kanban/access";
  */
 export type KanbanToolViewer = { userId: string; membership: MembershipCtx };
 
-/** native B2b ▸ บอร์ดที่ผู้ถามมองเห็น — ใช้กับ **ทุก** การค้นชื่อ/เลขการ์ดก่อนสร้างข้อเสนอ · คีย์ API (ไม่มีผู้ถาม) = ทุกบอร์ด (D18) ◂ */
-export function boardsSeenBy(viewer: KanbanToolViewer | null | undefined): Prisma.KanbanBoardWhereInput {
+/** คนที่ชื่อต้องมองเห็นได้: คนเดียว (ผู้ถาม) · หลายคน (ทุกคนที่จะอ่านการ์ดหลังแก้ใบ — ต้องเห็นครบทุกคน) · null = คีย์ API */
+export type KanbanSight = KanbanToolViewer | readonly KanbanToolViewer[] | null | undefined;
+const isMany = (v: KanbanSight): v is readonly KanbanToolViewer[] => Array.isArray(v);
+
+/** native B2b ▸ บอร์ดที่ผู้ถามมองเห็น — ใช้กับ **ทุก** การค้นชื่อ/เลขการ์ดก่อนสร้างข้อเสนอ · คีย์ API (ไม่มีผู้ถาม) = ทุกบอร์ด (D18) · หลายคน = เฉพาะบอร์ดที่ทุกคนเห็น ◂ */
+export function boardsSeenBy(viewer: KanbanSight): Prisma.KanbanBoardWhereInput {
   if (!viewer) return {};
+  if (isMany(viewer)) return { AND: viewer.map((v) => boardsSeenBy(v)) };
   const { role, unitAccess, permissions } = viewer.membership;
   return visibleBoardsWhere({ userId: viewer.userId, role, unitAccess, permissions });
 }

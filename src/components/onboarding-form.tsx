@@ -23,7 +23,7 @@ export function OnboardingForm() {
           className="rounded-lg border px-3 py-3 text-base outline-none focus:border-[color:var(--color-accent)]"
         />
         <p className="text-xs text-[color:var(--color-muted)]">
-          เดี๋ยว AI จะถามคุณไม่กี่ข้อ แล้วประกอบระบบให้เหมาะกับกิจการของคุณเอง — ไม่ต้องเลือกเมนูเยอะ ๆ
+          เดี๋ยวเราถามคุณไม่กี่ข้อ แล้วประกอบระบบให้เหมาะกับกิจการของคุณเอง — ไม่ต้องเลือกเมนูเยอะ ๆ
         </p>
       </div>
 
@@ -31,7 +31,7 @@ export function OnboardingForm() {
         <p className="text-sm text-[color:var(--color-danger)]">{state.message}</p>
       )}
       <button type="submit" disabled={pending} className="btn btn-primary py-3">
-        {pending ? "กำลังสร้าง..." : "เริ่มต้น — คุยกับ AI ผู้ช่วย"}
+        {pending ? "กำลังสร้าง..." : "เริ่มต้น"}
       </button>
     </form>
   );

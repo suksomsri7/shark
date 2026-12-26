@@ -8,6 +8,7 @@
 //   F7 ชุดข้อเสนอ: ทีละใบ · ทั้งชุด (สองชั้นเมื่อมีใบกลับไม่ได้) · ใบที่ทำแล้วข้าม
 //   F8 กดยืนยันพร้อมกันสองครั้ง = ลงครั้งเดียว
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string }; pinQcAccountClock: () => Promise<Date> };
 accEnv.loadQcEnv();
 await accEnv.pinQcAccountClock();

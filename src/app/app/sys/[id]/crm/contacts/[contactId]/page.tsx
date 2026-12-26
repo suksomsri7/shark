@@ -30,6 +30,7 @@ import { SequenceEnrollButton } from "@/components/crm/sequences/SequenceEnrollB
 import { CrmClickToCall } from "@/components/crm/call/CrmClickToCall";
 // CRM C3.4 ▸ ผู้ช่วย AI ในหน้า (client · ปุ่มเรียก server action `_actions/ai.ts` → crm.aiBridges.runAssist) ◂
 import { CrmAiPanel } from "@/components/crm/ai/CrmAiPanel";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { bookingLinkFor, callAiStatus } from "@/lib/modules/crm/calls";
 import { CRM_RECORDING_MAX_BYTES } from "@/lib/modules/crm/calls-shared";
 import { ACTIVITY_OUTCOMES_DEFAULT, thaiDateLabel, thaiTimeLabel } from "@/lib/modules/crm/activities-shared";
@@ -399,9 +400,11 @@ export default async function Contact360Page({
           <CrmFilesBlock ctx={ctx} actor={actor} entityType="CONTACT" entityId={c.id} />
           {/* ◂ CRM C1.6 */}
           {/* CRM C3.4 ▸ ผู้ช่วย AI: ทำไมคะแนนร้อน · ร่างข้อความปิดการขาย (แทนป้าย "เปิดใช้เมื่อพร้อม" ของ C1.4) ◂ */}
-          <div className="flex min-w-0 flex-col" data-testid="contact-360-ai">
-            <CrmAiPanel systemId={id} entity="contact" entityId={c.id} />
-          </div>
+          {ownAiEnabled() && (
+            <div className="flex min-w-0 flex-col" data-testid="contact-360-ai">
+              <CrmAiPanel systemId={id} entity="contact" entityId={c.id} />
+            </div>
+          )}
 
           <section className="card flex flex-col gap-2 p-4 text-sm" data-testid="contact-360-connections">
             <h2 className="font-semibold">🔗 การเชื่อมต่อ</h2>

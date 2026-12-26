@@ -11,6 +11,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { useRouter } from "next/navigation";
 import { MemberIcon } from "./MemberIcon";
 import { countSegmentAction } from "@/lib/modules/member/segments-actions";
@@ -41,6 +42,7 @@ const DEFAULT_LINE = "สวัสดีค่ะคุณ {ชื่อ} สม
 const baht = (satang: number): string => `฿${Math.round(satang / 100).toLocaleString("th-TH")}`;
 
 export function CampaignWizard({ systemId, shopName, segments, vouchers, canManage }: CampaignWizardProps) {
+  const ownAi = useOwnAi(); // H2 ◂
   const router = useRouter();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -319,9 +321,11 @@ export function CampaignWizard({ systemId, shopName, segments, vouchers, canMana
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn text-sm" disabled title="ผู้ช่วย AI ร่างข้อความให้ — เปิดใช้ที่ M3.10">
-                <MemberIcon name="bolt" size="sm" /> ให้ AI ร่าง
-              </button>
+              {ownAi && (
+                <button type="button" className="btn text-sm" disabled title="ผู้ช่วย AI ร่างข้อความให้ — เปิดใช้ที่ M3.10">
+                  <MemberIcon name="bolt" size="sm" /> ให้ AI ร่าง
+                </button>
+              )}
               <select
                 data-testid="campaign-voucher"
                 value={voucherId}

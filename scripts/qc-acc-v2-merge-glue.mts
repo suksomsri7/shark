@@ -8,6 +8,7 @@
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-acc-v2-merge-glue");
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 for (const k of Object.keys(process.env)) if (/^(RESEND_|SHARK_BUNNY_|SHARK_AI_KEY)/.test(k)) delete process.env[k];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

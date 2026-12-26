@@ -39,6 +39,7 @@ const accEnv = (await import("./acc-v2-env.mts" as string)) as {
 };
 const { loadQcEnv, QC } = accEnv;
 const { host } = loadQcEnv();
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ตรวจพฤติกรรมของ AI ของเราเอง ◂
 
 const { readFileSync } = await import("node:fs");
 const { prisma } = await import("@/lib/core/db");

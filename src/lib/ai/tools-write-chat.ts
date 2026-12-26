@@ -6,6 +6,7 @@
 // แชทภายใน (meeting/actions.ts): โพสต์/ตอบเธรด (meeting.message.post + สมาชิกห้อง) · สร้างห้อง · เข้าห้องสาธารณะ · เชิญสมาชิก
 //   ลงมือ "ในนามคนกด" ⇒ ผู้เสนอและคนกดต้องเป็นคน (tool-access: kind ของ meeting = คีย์ API/งานภายในไม่ยื่น + ปฏิเสธ)
 
+import { card, cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { prisma } from "@/lib/core/db";
 import { aiActorUserId } from "./actor";
 import { CARD_BODY_MAX, meetingChannelOf, systemOf, visibleConversation } from "./proposals-batch-b";
@@ -57,7 +58,7 @@ const assign = writeTool(
     }
     if ((c.assigneeUserId ?? null) === (target?.userId ?? null)) return json({ error: "ห้องนี้มีผู้ดูแลตามที่ขออยู่แล้ว" });
     const from = c.assigneeUserId ? ((await staffOf(ctx.tenantId, c.assigneeUserId, "chat"))?.name ?? "พนักงาน") : "ไม่มีผู้ดูแล";
-    const summary = `ห้องแชทของ ${whoOf(c)}: เปลี่ยนผู้ดูแลจาก ${from} เป็น ${target ? target.name : "ไม่มีผู้ดูแล"}`;
+    const summary = card`ห้องแชทของ ${whoOf(c)}: เปลี่ยนผู้ดูแลจาก ${from} เป็น ${target ? target.name : "ไม่มีผู้ดูแล"}`;
     return proposeB(ctx, "chat_assign", summary, { conversationId: c.id, systemId: c.systemId, assigneeUserId: target?.userId ?? null, expectAssignee: c.assigneeUserId ?? null });
   },
 );
@@ -79,7 +80,7 @@ const setStatus = writeTool(
     const c = await conv(ctx, str(a.conversationId, 60));
     if (!c) return NO_CONV;
     if (c.status === status) return json({ error: `ห้องนี้อยู่ในสถานะ "${STATUS_TH[status]}" อยู่แล้ว` });
-    return proposeB(ctx, "chat_set_status", `ห้องแชทของ ${whoOf(c)}: เปลี่ยนสถานะจาก "${STATUS_TH[c.status] ?? c.status}" เป็น "${STATUS_TH[status]}"`, {
+    return proposeB(ctx, "chat_set_status", card`ห้องแชทของ ${whoOf(c)}: เปลี่ยนสถานะจาก "${STATUS_TH[c.status] ?? c.status}" เป็น "${STATUS_TH[status]}"`, {
       conversationId: c.id, systemId: c.systemId, status, expectStatus: c.status,
     });
   },
@@ -104,7 +105,7 @@ const link = writeTool(
     if (c.contact.customerId) return json({ error: "ลูกค้ารายนี้ผูกกับสมาชิกแล้ว" });
     const setting = await prisma.chatSetting.findFirst({ where: { tenantId: ctx.tenantId, systemId: c.systemId }, select: { memberSystemId: true } });
     if (!setting?.memberSystemId) return json({ error: "ระบบแชทนี้ยังไม่ได้เชื่อมระบบสมาชิก — ตั้งที่หน้าตั้งค่าแชทก่อน" });
-    const summary = `ผูก ${whoOf(c)} (ห้องแชท) กับสมาชิกเบอร์ ${phone} — ถ้ายังไม่มีสมาชิกเบอร์นี้ ระบบจะสร้างสมาชิกใหม่`;
+    const summary = card`ผูก ${whoOf(c)} (ห้องแชท) กับสมาชิกเบอร์ ${phone} — ถ้ายังไม่มีสมาชิกเบอร์นี้ ระบบจะสร้างสมาชิกใหม่`;
     return proposeB(ctx, "chat_link_customer", summary, { conversationId: c.id, systemId: c.systemId, contactId: c.contactId, phone });
   },
 );
@@ -131,7 +132,7 @@ const tag = writeTool(
     const has = tags.some((x) => x.toLocaleLowerCase() === t.toLocaleLowerCase());
     if (has === on) return json({ error: on ? "ห้องนี้มีป้ายนี้อยู่แล้ว" : "ห้องนี้ไม่มีป้ายนี้" });
     if (on && tags.length >= 8) return json({ error: "ห้องนี้มีป้ายครบ 8 แล้ว — เอาป้ายเดิมออกก่อน" });
-    return proposeB(ctx, "chat_tag", `${on ? "ติด" : "เอา"}ป้าย "${t}" ${on ? "ให้" : "ออกจาก"}ห้องแชทของ ${whoOf(c)}`, {
+    return proposeB(ctx, "chat_tag", card`${on ? "ติด" : "เอา"}ป้าย "${t}" ${on ? "ให้" : "ออกจาก"}ห้องแชทของ ${whoOf(c)}`, {
       conversationId: c.id, systemId: c.systemId, tag: t, on,
     });
   },
@@ -166,7 +167,7 @@ const post = writeTool(
       const parent = await prisma.meetingMessage.findFirst({ where: { id: parentId, tenantId: ctx.tenantId, channelId: ch.id, systemId: ch.systemId, threadParentId: null, deletedAt: null }, select: { id: true } });
       if (!parent) return json({ error: "ไม่พบข้อความต้นเธรดนี้ในห้อง" });
     }
-    const summary = `${parentId ? "ตอบเธรด" : "โพสต์"}ในห้อง #${ch.name} ในนามผู้กดยืนยัน:\n${body}`;
+    const summary = `${parentId ? "ตอบเธรด" : "โพสต์"}ในห้อง #${cardText(ch.name)} ในนามผู้กดยืนยัน:\n${cardBody(body)}`;
     return proposeB(ctx, "meeting_post", summary, { systemId: ch.systemId, channelId: ch.id, body, ...(parentId ? { threadParentId: parentId } : {}) });
   },
 );
@@ -200,7 +201,7 @@ const createChannel = writeTool(
     if (await prisma.meetingChannel.findFirst({ where: { tenantId: ctx.tenantId, systemId: sys.id, name }, select: { id: true } })) return json({ error: "มีห้องชื่อนี้แล้ว" });
     const kind = a.private === true ? "PRIVATE" : "PUBLIC";
     const topic = str(a.topic, 200);
-    return proposeB(ctx, "meeting_create_channel", `สร้างห้อง${kind === "PRIVATE" ? "ส่วนตัว" : "สาธารณะ"} #${name}${topic ? ` (หัวข้อ: ${topic})` : ""} — ผู้กดยืนยันเป็นแอดมินห้อง`, {
+    return proposeB(ctx, "meeting_create_channel", card`สร้างห้อง${kind === "PRIVATE" ? "ส่วนตัว" : "สาธารณะ"} #${name}${topic ? ` (หัวข้อ: ${topic})` : ""} — ผู้กดยืนยันเป็นแอดมินห้อง`, {
       systemId: sys.id, name, kind, ...(topic ? { topic } : {}),
     });
   },
@@ -217,7 +218,7 @@ const join = writeTool(
     const ch = await meetingChannelOf(ctx.tenantId, str(a.channelId, 60));
     if (!me || !ch || ch.kind !== "PUBLIC") return json({ error: "ไม่พบห้องสาธารณะนี้" }); // ห้องส่วนตัว = ตอบเหมือนไม่มี
     if (await (await meSvc()).isChannelMember(ch.id, me)) return json({ error: `คุณอยู่ในห้อง #${ch.name} แล้ว` });
-    return proposeB(ctx, "meeting_join_channel", `เข้าร่วมห้อง #${ch.name} (ผู้กดยืนยันเป็นผู้เข้าร่วม)`, { systemId: ch.systemId, channelId: ch.id });
+    return proposeB(ctx, "meeting_join_channel", card`เข้าร่วมห้อง #${ch.name} (ผู้กดยืนยันเป็นผู้เข้าร่วม)`, { systemId: ch.systemId, channelId: ch.id });
   },
 );
 
@@ -240,7 +241,7 @@ const invite = writeTool(
     const target = await staffOf(ctx.tenantId, str(a.member, 80), "meeting");
     if (!target) return json({ error: "ไม่พบพนักงานชื่อนี้ในร้าน (ใช้ชื่อเต็มหรือ user id)" });
     if (await svc.isChannelMember(ch.id, target.userId)) return json({ error: `${target.name} อยู่ในห้องนี้แล้ว` });
-    return proposeB(ctx, "meeting_invite", `เชิญ ${target.name} เข้าห้อง${ch.kind === "PRIVATE" ? "ส่วนตัว" : ""} #${ch.name} (ผู้กดยืนยันต้องเป็นแอดมินห้อง)`, {
+    return proposeB(ctx, "meeting_invite", card`เชิญ ${target.name} เข้าห้อง${ch.kind === "PRIVATE" ? "ส่วนตัว" : ""} #${ch.name} (ผู้กดยืนยันต้องเป็นแอดมินห้อง)`, {
       systemId: ch.systemId, channelId: ch.id, targetUserId: target.userId, targetName: target.name,
     });
   },

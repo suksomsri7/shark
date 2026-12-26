@@ -30,6 +30,7 @@ import { sequenceOptions } from "@/lib/modules/crm/sequences";
 import { SequenceBulkEnroll } from "@/components/crm/sequences/SequenceBulkEnroll";
 // CRM C2.4 ▸ อ่านนามบัตรด้วย AI → ข้อเสนอผู้ติดต่อใหม่ของระบบนี้ (รูปไม่ถูกเก็บ) — ใบ C2.4 เป็นเจ้าของ ◂
 import { CrmCardScanButton } from "@/components/crm/call/CrmCardScanButton";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { crmCan } from "@/lib/modules/crm/access";
 import { CRM_CARD_MAX_BYTES } from "@/lib/modules/crm/calls-shared";
 // CRM C3.2 ▸ บันทึก/ลบมุมมองของรายชื่อผู้ติดต่อ (objectKey "contact" · ทีมจริง) ◂
@@ -175,7 +176,7 @@ export default async function ContactsPage({
       <ModuleTabs items={crmNavItems(id)} />
 
       {/* CRM C2.4 ▸ นามบัตร → ผู้ติดต่อใหม่ (ต้องมีคีย์ crm.contact.create — คนที่ไม่มีสิทธิ์ไม่เห็นกล่องนี้เลย) ◂ */}
-      {crmCan(actor, "crm.contact.create") && (
+      {ownAiEnabled() && crmCan(actor, "crm.contact.create") && (
         <section className="card flex flex-col gap-2 p-3" data-testid="crm-card-scan-block">
           <CrmCardScanButton systemId={id} maxCardBytes={CRM_CARD_MAX_BYTES} />
         </section>

@@ -7,6 +7,7 @@
 //    ให้สตริงต่างกัน ⇒ hydration error (บทเรียน K1.5 · `Card.tsx` ใช้วิธีเดียวกัน แต่ไฟล์นั้นเป็น
 //    "use client" จึง import ข้ามมาที่นี่ไม่ได้ — ตัวเลข offset/ชื่อเดือนจึงซ้ำกัน 2 ที่โดยตั้งใจ)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R2 ▸ ข้อความตามสวิตช์ ◂
 import type { KanbanActivityDto } from "./types";
 // K3.1 — ป้ายชนิดของการเชื่อม (ไฟล์บริสุทธิ์ ไม่แตะ prisma — ฝั่ง client เรียกไฟล์นี้ได้)
 import { linkTypeTh } from "./link-labels";
@@ -93,7 +94,8 @@ function fieldsTh(data: Record<string, unknown>): string | null {
  * ของที่ถูกลบไปแล้ว (คอลัมน์/ป้าย/คน) จะไม่มีชื่อใน `names` ⇒ ประโยคเลี่ยงไปพูดแบบไม่ระบุชื่อ
  * แทนที่จะโชว์ id ดิบให้ผู้ใช้เห็น
  */
-export function describeActivity(item: Pick<KanbanActivityDto, "type" | "data" | "names">): string {
+/** `ownAi` = สวิตช์ AI ของเราเอง — จอ "use client" ต้องส่งค่าจาก `useOwnAi()` เอง (env ไม่มีฝั่งเบราว์เซอร์) */
+export function describeActivity(item: Pick<KanbanActivityDto, "type" | "data" | "names">, ownAi: boolean = ownAiEnabled()): string {
   const { data, names } = item;
   switch (item.type) {
     case "BOARD_CREATED":
@@ -187,12 +189,13 @@ export function describeActivity(item: Pick<KanbanActivityDto, "type" | "data" |
       return `ถอดการเชื่อมกับ${linkTypeTh(data.linkType)}`;
     // K3.5 — ผู้ช่วย AI: ประโยคต้องบอกว่า "คนสั่ง AI ให้ทำ" ไม่ใช่ "คนทำเอง" (§8.3 ห้ามปลอมเป็นคน)
     case "AI_SUGGESTED": {
+      const doer = ownAi ? "ผู้ช่วย AI" : " AI"; // H2-R2 ◂
       if (data.kind === "checklist") {
         const n = typeof data.count === "number" ? data.count : null;
-        return `เพิ่มเช็คลิสต์จากข้อเสนอของผู้ช่วย AI${n ? ` (${n} รายการ)` : ""}`;
+        return `เพิ่มเช็คลิสต์จากข้อเสนอของ${doer}${n ? ` (${n} รายการ)` : ""}`;
       }
-      if (data.kind === "summary") return "ให้ผู้ช่วย AI สรุปการ์ดนี้";
-      return "ใช้ผู้ช่วย AI กับการ์ดนี้";
+      if (data.kind === "summary") return `ให้${doer} สรุปการ์ดนี้`;
+      return `ใช้${doer} กับการ์ดนี้`;
     }
     default:
       return "มีการเปลี่ยนแปลง";

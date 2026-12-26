@@ -8,6 +8,7 @@ import { prisma } from "@/lib/core/db";
 import { agentUndoGate, agentUndoOn } from "@/lib/ai/immediate";
 import { AT_ONCE_STATES, UNDO_MAX, listAtOnce, undoAtOnce, type AtOnceState } from "@/lib/ai/immediate-log";
 import type { OAuthPrincipal } from "@/lib/oauth/grants";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // Q5 (รวม B2) ▸ คำตามสวิตช์ ◂
 import type { McpToolDef } from "./protocol";
 import { INTENT_PROPERTY } from "./tools";
 
@@ -67,7 +68,7 @@ export async function runAtOnceTool(p: OAuthPrincipal, name: string, args: Recor
   const known = write ? ["ids"] : ["state", "take", "cursor"];
   const odd = Object.keys(args).filter((k) => !known.includes(k));
   if (odd.length) return bad(`ไม่รู้จักช่อง ${odd.slice(0, 5).join(", ")}`);
-  if (write && !p.propose) return { ok: false, write, code: "insufficient_scope", message: "การเชื่อมหรือปลายทางนี้เป็นแบบอ่านอย่างเดียว — ให้คนกดย้อนในแอปเลขา (Read-only connection.)" };
+  if (write && !p.propose) return { ok: false, write, code: "insufficient_scope", message: `การเชื่อมหรือปลายทางนี้เป็นแบบอ่านอย่างเดียว — ให้คนกดย้อนใน${ownAiEnabled() ? "แอปเลขา" : "แอป"} (Read-only connection.)` };
   if (write) {
     const ids = args.ids;
     if (!Array.isArray(ids) || ids.length === 0 || ids.length > UNDO_MAX || !ids.every((x) => typeof x === "string" && x.length > 0 && x.length <= 60)) return bad(`ids ต้องเป็นรายการรหัส 1–${UNDO_MAX} รายการ`);

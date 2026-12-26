@@ -1,3 +1,4 @@
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { notFound } from "next/navigation";
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
@@ -56,7 +57,7 @@ export default async function MemberReviewsPage({
     listReviews(ctx, actor, { ...filters, take }),
     reviewFilterOptions(ctx, actor),
     getReviewSettings(ctx),
-    summarize(ctx, actor, {}).catch((): ReviewSummary | null => null),
+    ownAiEnabled() ? summarize(ctx, actor, {}).catch((): ReviewSummary | null => null) : null, // H2 ▸ ปิด = ไม่มีการ์ดสรุป ไม่คำนวณ ◂
   ]);
 
   const basePath = `/app/sys/${id}/member/reviews`;

@@ -1,7 +1,7 @@
 // POST แชท AI → SSE (text/event-stream) · แต่ละ event = data: {type,...}\n\n จบด้วย done/error
 // (ledger/MOBILE_PLAN.md M-11) — ครอบ sendMobileChat (wrap sendMessage เดิม)
 import { requireMobile, mobileError } from "@/lib/mobile/auth";
-import { mobileDenied, mobileAiCtx, AI_CHAT } from "@/lib/mobile/guard";
+import { mobileDenied, mobileAiCtx, AI_CHAT, ownAiOff } from "@/lib/mobile/guard";
 import { sendMobileChat } from "@/lib/mobile/chat";
 import { errDetail, logOps } from "@/lib/core/ops"; // SEC S3a.1-S2 ▸ R-Z26 ◂
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db"; // SEC S3a.1-S1 R-Z9
@@ -26,6 +26,8 @@ export async function POST(req: Request) {
   if (!g.ok) return mobileError(g);
   const denied = mobileDenied(g, AI_CHAT); // HOTFIX 2026-10-01: same key as the web door
   if (denied) return denied;
+  const off = ownAiOff(); // H1 ◂
+  if (off) return off;
   // SEC S3a.1-S1 ▸ R-Z9: เพดานอัตรา (ก่อนอ่าน body · 429 มาตรฐาน + Retry-After) ◂
   const rl = await checkRateLimitDb(`ai-chat:${g.ctx.tenantId}:${g.user.id}`, { limit: CHAT_SEND_PER_MINUTE, windowMs: 60_000 });
   if (!rl.ok) {

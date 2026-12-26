@@ -45,6 +45,7 @@ import {
 } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
 import { useLang, useT, type I18nKey } from "@/src/i18n";
+import { secretaryHome, useOwnAi } from "@/src/lib/own-ai";
 import { F, useTheme } from "@/src/theme/index";
 import { radii, spacing, type as T } from "@/src/theme/tokens";
 
@@ -72,6 +73,7 @@ export type BusinessSettingsEmbed = { tenantId: string; header: ReactNode; topBa
 export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSettingsEmbed } = {}) {
   const { c } = useTheme();
   const t = useT();
+  const ownAi = useOwnAi();
   const lang = useLang();
   const router = useRouter();
   const { tenantId: raw } = useLocalSearchParams<{ tenantId: string }>();
@@ -129,12 +131,12 @@ export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSett
       const opts = { tenantId };
       void Promise.all([
         secGet("secretary/access", undefined, opts).catch(() => null),
-        secGet("secretary/rules", undefined, opts).catch(() => null),
-        secGet("secretary/after-hours", undefined, opts).catch(() => null),
+        ownAi ? secGet("secretary/rules", undefined, opts).catch(() => null) : Promise.resolve(null), // AI ของเราปิด = ไม่เรียกกฎ/ตอบนอกเวลา (ใบ H3)
+        ownAi ? secGet("secretary/after-hours", undefined, opts).catch(() => null) : Promise.resolve(null),
       ]).then(([acc, rules, ah]) => {
         if (!live) return;
         setSummary({
-          access: acc ? (acc.items ?? []).filter((i) => i.level !== "OFF").length : null,
+          access: acc ? (acc.items ?? []).filter((i) => i.level !== "OFF" && (ownAi || !i.alwaysOn)).length : null,
           rules: rules ? Object.values(rules.rules ?? {}).filter((r) => r?.enabled).length : null,
           afterHours: ah ? !!ah.reply : null,
         });
@@ -142,10 +144,10 @@ export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSett
       return () => {
         live = false;
       };
-    }, [tenantId, allowed, tick]),
+    }, [tenantId, allowed, tick, ownAi]),
   );
 
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/secretary"));
+  const back = () => (router.canGoBack() ? router.back() : router.replace(secretaryHome(ownAi)));
   const retry = () => {
     setState("loading");
     setTick((x) => x + 1);
@@ -362,14 +364,16 @@ export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSett
   const typeLabel = profile?.businessType ? t(`biz.type.${profile.businessType}` as I18nKey) : undefined;
   const docs = profile?.docs ?? null;
   const hoursText = profile ? (profile.hours.available ? (hoursSummary(profile.hours.days) ?? t("bizset.hours.unset")) : undefined) : undefined;
-  const secRows: { key: string; icon: IconName; title: I18nKey; path: Href; value?: string }[] = [
-    { key: "access", icon: "key", title: "bizset.sec.access", path: "/secretary/settings/access", value: summary.access === null ? undefined : t("bizset.sec.accessN", { n: summary.access }) },
+  const secRowsAll: { key: string; icon: IconName; title: I18nKey; path: Href; value?: string; sub?: I18nKey }[] = [
+    { key: "access", icon: "key", title: ownAi ? "bizset.sec.access" : "ownai.set.access", path: "/secretary/settings/access", value: summary.access === null ? undefined : t(ownAi ? "bizset.sec.accessN" : "ownai.set.accessN", { n: summary.access }) },
     { key: "rules", icon: "shield", title: "bizset.sec.rules", path: "/secretary/settings/rules", value: summary.rules === null ? undefined : t("bizset.sec.rulesN", { n: summary.rules }) },
     { key: "knowledge", icon: "book-open", title: "bizset.sec.knowledge", path: "/secretary/settings/knowledge" },
-    { key: "customers", icon: "message-square", title: "bizset.sec.customers", path: "/secretary/settings/customers", value: summary.afterHours === null ? undefined : t(summary.afterHours ? "bizset.on" : "bizset.off") },
+    { key: "customers", icon: "message-square", title: ownAi ? "bizset.sec.customers" : "ownai.set.customers", path: "/secretary/settings/customers", value: summary.afterHours === null ? undefined : t(summary.afterHours ? "bizset.on" : "bizset.off") },
     // 22 ธ.ค. (เจ้าของสั่งเอาออก): "โควตางาน · แพ็กเกจ" (/secretary/settings/quota ยังอยู่) · "ระบบของร้าน" (ใช้ปุ่ม ⊞ บนราง / ท้ายแผ่นเลือกกิจการแทน)
-    { key: "log", icon: "list", title: "sec.title.settingsLog", path: "/secretary/settings/log" },
+    { key: "log", icon: "list", title: ownAi ? "sec.title.settingsLog" : "ownai.set.log", path: "/secretary/settings/log" },
   ];
+  // ใบ H3: AI ของเราปิด ⇒ ซ่อน กฎ · ความรู้ (และโควตา/เลขาของฉัน ที่ไม่มีแถวอยู่แล้ว)
+  const secRows = ownAi ? secRowsAll : secRowsAll.filter((r) => r.key !== "rules" && r.key !== "knowledge");
   const initials = bizInitials(name0);
 
   return (
@@ -447,7 +451,7 @@ export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSett
               onPress={profile.hours.available ? () => open("hours") : undefined}
             />
 
-            <SectionLabel>{t("bizset.group.sec")}</SectionLabel>
+            <SectionLabel>{t(ownAi ? "bizset.group.sec" : "ownai.set.group")}</SectionLabel>
             {!isActive ? <Text style={[styles.hint, { color: c.textMuted }]}>{t("bizset.switchHint")}</Text> : null}
             {secRows.map((r) => (
               <SettingRow key={r.key} testID={`biz-set-row-${r.key}`} icon={r.icon} title={t(r.title)} value={r.value} onPress={() => void goActive(r.path)} />

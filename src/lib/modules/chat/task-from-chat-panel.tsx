@@ -5,6 +5,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { ThaiDatePicker } from "@/components/kanban/ThaiDatePicker";
 import { Icon } from "./icons";
 import {
@@ -37,6 +38,7 @@ type FormState = {
 };
 
 export function TaskFromChatPanel({ conversationId, onClose, onCreated }: TaskFromChatPanelProps) {
+  const ownAi = useOwnAi(); // H2 ◂
   const [view, setView] = useState<TaskFromChatDraftView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
@@ -148,6 +150,7 @@ export function TaskFromChatPanel({ conversationId, onClose, onCreated }: TaskFr
 
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 py-2.5">
         {/* ── กล่องฟ้า "ผู้ช่วย AI เตรียมให้แล้ว" ── */}
+        {ownAi && (
         <div className="rounded-xl border border-[#cddafc] bg-[#eef3fe] p-2.5">
           <p className="flex items-center gap-1.5 text-[13px] font-bold text-[color:var(--color-accent)]">
             <Icon name="sparkle" size="sm" />
@@ -158,6 +161,7 @@ export function TaskFromChatPanel({ conversationId, onClose, onCreated }: TaskFr
             และร่างเช็คลิสต์ให้ · แก้ไขได้ก่อนบันทึก
           </p>
         </div>
+        )}
 
         {err && (
           <p data-testid="task-from-chat-error" className="rounded-lg bg-[#fdeceb] px-3 py-2 text-[12.5px] text-[#b42318]">
@@ -254,7 +258,7 @@ export function TaskFromChatPanel({ conversationId, onClose, onCreated }: TaskFr
                       title="วันนี้มาจากการอ่านข้อความของลูกค้า — ตรวจอีกครั้งก่อนบันทึก"
                       className="shrink-0 rounded-md bg-[#eef3fe] px-1.5 py-0.5 text-[10.5px] font-bold text-[color:var(--color-accent)]"
                     >
-                      AI
+                      {ownAi ? "AI" : "ตรวจวันที่"}
                     </span>
                   )}
                 </div>
@@ -290,7 +294,7 @@ export function TaskFromChatPanel({ conversationId, onClose, onCreated }: TaskFr
 
             {/* ── รายละเอียด (สรุปจากแชท) ── */}
             <label className="flex flex-col gap-1">
-              <span className="text-[12px] font-semibold text-[#3f4652]">รายละเอียด (สรุปจากแชท)</span>
+              <span className="text-[12px] font-semibold text-[#3f4652]">{ownAi ? "รายละเอียด (สรุปจากแชท)" : "รายละเอียด (จากข้อความในแชท)"}</span>
               <textarea
                 data-testid="task-from-chat-description"
                 value={form.description}

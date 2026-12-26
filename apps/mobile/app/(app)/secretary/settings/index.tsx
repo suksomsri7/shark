@@ -12,6 +12,7 @@ import { SecTopBar, TenantTitle } from "@/src/components/secretary/SecTopBar";
 import { SettingRow } from "@/src/components/secretary/SettingRow";
 import { BIZ_SETTING_ROLES } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useT } from "@/src/i18n";
 import { F, useTheme } from "@/src/theme/index";
 import { spacing, type as T } from "@/src/theme/tokens";
@@ -21,6 +22,7 @@ export default function SecretarySettingsScreen() {
   const { c } = useTheme();
   const wide = useWideScreen();
   const t = useT();
+  const ownAi = useOwnAi();
   const router = useRouter();
   const { tenants, activeTenantId } = useAuth();
   const role = tenants.find((x) => x.tenantId === activeTenantId)?.role;
@@ -37,6 +39,8 @@ export default function SecretarySettingsScreen() {
       {/* 22 ธ.ค.: แถว "เลขาของฉัน" (/secretary/settings/secretary) เจ้าของสั่งเอาออกก่อน — หน้ายังเข้าได้จาก บัญชีของฉัน → ภาษา */}
       <SettingRow testID="sec-settings-row-account" icon="user-check" title={t("sec.title.settingsAccount")} sub={t("sec.set.row.account")} onPress={() => router.push("/secretary/settings/account")} />
       <SettingRow testID="sec-settings-row-theme" icon="droplet" title={t("theme.title")} sub={t("theme.row.sub")} onPress={() => router.push("/secretary/settings/theme")} />
+      {/* ใบ H3: AI ของเราปิด ⇒ ศูนย์ช่วยเหลือมีทางเข้าที่นี่ (ปุ่ม ? บนแถบยังซ่อน) */}
+      {ownAi ? null : <SettingRow testID="sec-settings-row-help" icon="help-circle" title={t("ownai.help.title")} sub={t("ownai.help.sub")} onPress={() => router.push("/secretary/help")} />}
       <SectionLabel testID="sec-settings-biz">{t("sec.set.group.biz")}</SectionLabel>
       <View style={styles.tenant}>
         <TenantTitle big testID="sec-settings-tenant" />
@@ -51,7 +55,7 @@ export default function SecretarySettingsScreen() {
     <AiryScreen testID="sec-settings" topBar={wide ? topBar : undefined}>
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
         {header}
-        <SettingRow testID="sec-settings-row-log" icon="list" title={t("sec.title.settingsLog")} sub={t("sec.set.row.log")} onPress={() => router.push("/secretary/settings/log")} />
+        <SettingRow testID="sec-settings-row-log" icon="list" title={ownAi ? t("sec.title.settingsLog") : t("ownai.set.log")} sub={ownAi ? t("sec.set.row.log") : t("ownai.set.row.log")} onPress={() => router.push("/secretary/settings/log")} />
       </ScrollView>
     </AiryScreen>
   );

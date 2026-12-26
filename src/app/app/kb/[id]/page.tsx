@@ -1,3 +1,4 @@
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { notFound } from "next/navigation";
 import { requireTenant } from "@/lib/core/context";
 import { getArticle } from "@/lib/modules/kb/service";
@@ -39,7 +40,7 @@ export default async function EditKbArticlePage({
 
       {!article.active && (
         <p className="rounded-lg border border-[color:var(--color-warning,#e0a800)] px-3 py-2 text-xs text-[color:var(--color-muted)]">
-          บทความนี้ปิดใช้งานอยู่ — จะไม่ปรากฏในการค้นหาของทีมและผู้ช่วย AI
+          บทความนี้ปิดใช้งานอยู่ — จะไม่ปรากฏในการค้นหาของทีมและ{ownAiEnabled() ? "ผู้ช่วย AI" : " AI ภายนอก"}
         </p>
       )}
 

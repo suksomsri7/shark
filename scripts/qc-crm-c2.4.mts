@@ -248,6 +248,7 @@ if (!FORCE && !BUILT) {
 
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 const { host } = accEnv.loadQcEnv();
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ตรวจพฤติกรรมของ AI ของเราเอง ◂
 
 // ─── nothing reaches the network: fake storage identity + AI keys removed + EVERY fetch stubbed ───
 const rand = Math.random().toString(36).slice(2, 8).replace(/[^a-z]/g, "q");

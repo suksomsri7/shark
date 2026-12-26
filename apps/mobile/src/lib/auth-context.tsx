@@ -1,6 +1,7 @@
 // สถานะ auth กลางของแอป — token/กิจการ active/รายชื่อกิจการ + bootstrap จาก SecureStore ตอนเปิดแอป
 // กติกา flow (คำสั่งเจ้าของ): เปิดแอปบังคับ login → มี token แต่ไม่มีกิจการ → DNA Wizard สร้างกิจการแรก
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { AppState } from "react-native";
 import { api, ApiError } from "@/src/api/client";
 import {
   clearSession,
@@ -13,6 +14,7 @@ import {
 } from "@/src/lib/session";
 import { currentPushToken, resetPushRegistration } from "@/src/lib/push-register";
 import { clearSignedUp, dropHeldCode, markSignedUp } from "@/src/lib/post-signup";
+import { setOwnAi } from "@/src/lib/own-ai";
 
 // ธีมกิจการต่อ membership — ตรงกับ `branding` ที่ /api/mobile/me ส่งมา (null เมื่อร้านไม่ได้เปิด applyMobile)
 export type Branding = {
@@ -22,6 +24,9 @@ export type Branding = {
   accentFg: string;
   navTone: "LIGHT" | "BRAND" | "DARK";
 };
+
+/** กลับเข้าแอป = อ่านค่าสวิตช์ใหม่ ไม่ถี่กว่านี้ */
+const SWITCH_REFRESH_MS = 5 * 60_000;
 
 export type TenantRow = {
   tenantId: string;
@@ -42,7 +47,7 @@ export type TenantRow = {
 // phone: null = บัญชีเดิมยังไม่ผูกเบอร์ → ยามพาไป /phone (R8 · S2.12) · ไม่มีฟิลด์ = ไม่บังคับ
 // email: null = บัญชีที่สมัครด้วยเบอร์ (อีเมล placeholder · R-S1.19a) · pendingEmail = อีเมลที่ยังไม่ยืนยัน
 // appleLinked: true = อีเมลซ่อนของ Apple (S1.14b) · null/ไม่มีฟิลด์ = ไม่ทราบ (ไม่ใช่ false)
-type Me = { user: { id: string; email: string | null; name: string | null; phone?: string | null; pendingEmail?: string | null; appleLinked?: boolean | null }; memberships: TenantRow[] };
+type Me = { features?: { ownAi?: boolean } | null; user: { id: string; email: string | null; name: string | null; phone?: string | null; pendingEmail?: string | null; appleLinked?: boolean | null }; memberships: TenantRow[] };
 
 type AuthState = {
   ready: boolean; // bootstrap จาก SecureStore เสร็จหรือยัง (ก่อน ready อย่าเพิ่ง redirect)
@@ -73,6 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const me = await api<Me>("/api/mobile/me", { tenant: false });
       setUser(me.user);
       setTenants(me.memberships);
+      setOwnAi(me.features?.ownAi); // ไม่มีช่อง/false = ปิด (ใบ H3)
       return me;
     } catch (e) {
       // 28 พ.ย. (เจ้าของเจอ): token หมดอายุ (ครบ 90 วัน/ไม่ใช้ 30 วัน) → /me 401 → tenants ว่าง → Gate เคยพาเข้า /dna
@@ -80,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (e instanceof ApiError && e.status === 401) {
         resetPushRegistration();
         await clearSession();
+        setOwnAi(false);
         setTok(null); setUser(null); setTenants([]); setActive(null);
       }
       return null; // ออฟไลน์ — user ยัง null ⇒ Gate ไม่พาเข้า /dna (ดู app/_layout.tsx)
@@ -149,6 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearSignedUp();
     dropHeldCode();
     await clearSession();
+    setOwnAi(false);
     setTok(null); setUser(null); setTenants([]); setActive(null);
   }, []);
 
@@ -166,6 +174,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     return !!me;
   }, [loadMe, activeTenantId]);
+
+  // H3-R1: กลับเข้าแอป (≥ 5 นาทีจากครั้งก่อน) ⇒ อ่าน /me ใหม่ "เฉพาะค่าสวิตช์ AI ของเรา"
+  //   ไม่เรียก refreshMe: ไม่แตะผู้ใช้/รายชื่อกิจการ/กิจการ active และไม่ออกจากระบบเมื่อ 401 — ล้ม = คงค่าเดิม
+  useEffect(() => {
+    if (!ready || !token) return;
+    let live = true;
+    let last = Date.now();
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s !== "active" || Date.now() - last < SWITCH_REFRESH_MS) return;
+      last = Date.now();
+      api<Me>("/api/mobile/me", { tenant: false })
+        .then((me) => {
+          if (live) setOwnAi(me.features?.ownAi); // ออกจากระบบ/เปลี่ยนบัญชีระหว่างรอ = ทิ้งผล
+        })
+        .catch(() => {});
+    });
+    return () => {
+      live = false;
+      sub.remove();
+    };
+  }, [ready, token]);
 
   const value = useMemo(
     () => ({ ready, token, user, tenants, activeTenantId, activeBranding, signIn, signOut, switchTenant, refreshMe }),

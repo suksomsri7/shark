@@ -15,10 +15,12 @@
 // 🔴 สวิตช์รายร้าน `openTaskFromChat` คือด่านจริงทั้งสองจังหวะ — ปิดอยู่ = ผู้ช่วยเสนอไม่ได้เลย
 //    (ไม่ใช่ "เสนอได้แต่กดแล้วพัง") ⇒ AI ไม่มีทางข้ามสวิตช์ที่เจ้าของร้านปิดไว้
 
+import { cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { z } from "zod";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { ApiError } from "@/lib/api/respond";
 import { defineOp, type ApiOp } from "@/lib/api/op";
+import { thaiDayTime } from "@/lib/modules/kanban/activity-text";
 import { chatTaskButtonConfig } from "@/lib/modules/kanban/integrations";
 // 🔴 import แบบขี้เกียจ: task-from-chat → chat/guard → core/context → lib/env (parse process.env ตอน import)
 //    ถ้า import static ทะเบียน tool จะโหลดไม่ได้ในบริบทที่ไม่มี env (fitness F10.1 ใน pre-commit hook)
@@ -123,6 +125,22 @@ async function resolveColumn(
 
 // ───────────────────────── ตัวเตรียมข้อเสนอ ─────────────────────────
 
+/** "จากแชทของ <ลูกค้า>" ของการ์ดยืนยันที่สร้างใหม่หลังแก้ใบ (คำเดียวกับตอนเสนอ) */
+export async function chatCardSource(tenantId: string, conversationId: unknown): Promise<string> {
+  const conv = typeof conversationId === "string" ? await findConversation(tenantId, conversationId) : null;
+  return `จากแชทของ ${conv?.contactName ?? "ลูกค้า"}`;
+}
+
+/** ทุกช่องที่จะลงการ์ดนอกจากหัว — คนกดยืนยันต้องเห็นสิ่งที่ AI เขียนครบ (อยู่ใต้บรรทัดหัว ⇒ ไม่กลับไปถึง AI) */
+export function chatCardLines(body: Record<string, unknown>): string[] {
+  const steps = Array.isArray(body.checklist) ? body.checklist : [];
+  return [
+    ...(typeof body.description === "string" && body.description.trim() ? [`รายละเอียด: ${cardBody(body.description)}`] : []),
+    ...(typeof body.dueAt === "string" ? [`กำหนดส่ง: ${thaiDayTime(body.dueAt)}`] : []),
+    ...steps.map((x, i) => `เช็กลิสต์ ${i + 1}: ${cardText(x)}`),
+  ];
+}
+
 export const CARD_FROM_CHAT_ADAPTER: KanbanToolAdapter = {
   args: fromChatArgs,
   description:
@@ -171,7 +189,7 @@ export const CARD_FROM_CHAT_ADAPTER: KanbanToolAdapter = {
         `จากแชทของ ${conv.contactName ?? "ลูกค้า"}`,
         `ลงบอร์ด ${board.name}`,
         `(อ่าน ${draft.readCount} ข้อความล่าสุด)`,
-      ].join(" · "),
+      ].map(cardText).join(" · "),
     };
   },
 };

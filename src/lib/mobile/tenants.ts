@@ -1,6 +1,7 @@
 // สร้างกิจการใหม่ + ผูกคนสร้างเป็น OWNER — single source ของ logic นี้
 // (ทั้ง onboarding เว็บ createTenantAction และ POST /api/mobile/tenants เรียกตัวนี้ ห้าม copy สองที่)
 // ห้าม import next/* ที่นี่ — ไฟล์นี้ถูก import โดย route ที่ oracle เรียก handler ตรงนอก Next context
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { SystemType, type Prisma, type Tenant } from "@prisma/client";
 import { prisma } from "@/lib/core/db";
 import { uniqueTenantSlug } from "@/lib/slug";
@@ -99,6 +100,7 @@ export async function createTenantFromApp(
 
   // ห้องแรก "ตั้งค่าเริ่มต้น" — โควตา/ล้ม ⇒ room null + logOps (ไม่ทำให้การสร้างร้านล้ม) · lazy: ไม่ลากชั้น AI เข้ากราฟของ onboarding เว็บ
   let room: CreateTenantFromAppResult["room"] = null;
+  if (!ownAiEnabled()) return { tenant, systems: made, room }; // H1 ▸ ไม่มีเลขาทำงาน = ไม่เปิดห้องแรก (ไม่ใช่ความล้ม ไม่ลง ops) ◂
   try {
     const { startRoom } = await import("@/lib/ai/secretary/rooms");
     const { aiMemberActor } = await import("@/lib/ai/actor");

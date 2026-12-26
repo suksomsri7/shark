@@ -97,7 +97,7 @@ try {
   chk("M5.2", "ข้อเสนอติดร่องรอยผู้ช่วยภายนอก (ชื่อคีย์ · ช่องทาง mcp) · อยู่ในห้องของคีย์", f5?.external?.keyName === "แอปผู้ช่วยของร้าน" && f5?.external?.channel === "mcp" && f5?.external?.keyId === kFull.id, "external", JSON.stringify(f5?.external));
   const r5b = await call(kFull.rawKey, "tools/call", { name: "account_create_contact", arguments: { kind: "VENDOR", name: "ผู้ขายจาก MCP" } });
   chk("M5.3", "เรียกครั้งที่สอง → ห้องเดียวกันของคีย์ (ไม่เปิดห้องใหม่ทุกครั้ง)", (await prisma.aiProposal.findUnique({ where: { id: r5b.json?.result?.structuredContent?.proposalId } }))?.conversationId === prop5?.conversationId, "ห้องเดิม", "");
-  const pend = await mcp.pendingExternalProposals(tid, SYS);
+  const pend = (await mcp.pendingExternalProposals({ userId: shop.owner.id, membership: ownerM }, tid, SYS)).items; // ผู้ดูบังคับส่ง: รายการเต็มเฉพาะเจ้าของร้าน
   chk("M5.4", "รายการข้อเสนอจากผู้ช่วยภายนอก (หน้าตั้งค่า) เห็น 2 ใบพร้อมชื่อคีย์", pend.length === 2 && pend.every((p: Any) => p.keyName === "แอปผู้ช่วยของร้าน"), "2", JSON.stringify(pend));
 
   // ═══ M6 เครื่องมือที่คีย์ไม่มีสิทธิ์ ═══

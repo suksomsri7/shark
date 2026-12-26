@@ -40,6 +40,7 @@ loadLegacyQcEnv("qc-chat-ai-suggest"); // 🔴 กัน prod: .env ดิบ = 
 process.env.DATABASE_URL = "postgresql://qc:qc@127.0.0.1:1/qc-no-db";
 process.env.CHAT_CREDENTIALS_KEY ??= "0".repeat(64);
 process.env.SHARK_AI_KEY = "qc-fake-key";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 delete process.env.SHARK_AI_MOCK;
 delete process.env.SHARK_AI_MODEL;
 

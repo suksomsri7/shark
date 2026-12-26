@@ -2,6 +2,7 @@
 //   ร้านทดสอบเฉพาะ: ฝังข้อผิด 1 จุดต่อเช็ก + ตัวควบคุม "เกือบผิด" → แต่ละเช็กเจอแถวที่ฝังของตัวเองเท่านั้น (precision + recall)
 //   TAXINV_REPLACED_ORIGINAL_LIVE · RECEIPT_NO_PAYMENT_ROW · DEPOSIT_TAXINV_MISSING (+ ค่าตั้งปิด = ไม่ตรวจ) · BRANCH_CODE_UNKNOWN
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 const { prisma } = await import("@/lib/core/db");

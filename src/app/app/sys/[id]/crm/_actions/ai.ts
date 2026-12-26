@@ -8,6 +8,7 @@
 // 🔴 กฎถาวร C1.11-S6.10: อ่านประตู `uiVersion` เองที่นี่ก่อนส่งต่อ (ด่านจริงครบทุกชั้นอยู่ในบริการ `crm/ai-bridges.ts`)
 // 🔴 ไม่โยน error ดิบถึงหน้าจอ — คืน `{ ok:false, error }` ภาษาไทยที่ไม่โทษผู้ใช้ (แสดง inline ไม่ใช่ alert)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ◂
 import { revalidateAndWake } from "@/lib/modules/crm/outbox-wake"; // CRM C5.4-D ▸ L3-M1b: รีเฟรชหน้า + ปลุกคิว outbox หลังเขียนสำเร็จ ◂
 import { requireTenant } from "@/lib/core/context";
 import { toMemberActor } from "@/lib/modules/member";
@@ -33,13 +34,13 @@ function failOf(e: unknown): Fail {
   if (code && /[ก-๙]/.test(msg)) return { ok: false, error: msg, code };
   // 🔴 ไม่ส่งรายละเอียดทางเทคนิค/ข้อมูลลูกค้าออกไป (log แค่ชนิด error — AUDIT-CLASS X8)
   console.error(`[crm.ai] action ล้มเหลว — ${e instanceof Error ? e.name : "unknown"}`);
-  return { ok: false, error: "ผู้ช่วย AI ทำรายการนี้ไม่สำเร็จ ระบบไม่ได้บันทึกอะไร — ลองใหม่อีกครั้ง" };
+  return { ok: false, error: `${ownAiEnabled() ? "ผู้ช่วย AI " : ""}ทำรายการนี้ไม่สำเร็จ ระบบไม่ได้บันทึกอะไร — ลองใหม่อีกครั้ง` };
 }
 
 /** ปุ่ม AI 1 ครั้ง (deal/contact/company/home) — ผล = ข้อความจากโมเดล + (ถ้ามี) ตาราง/ข้อเสนอที่รอคนกดยืนยัน */
 export async function runAssistAction(systemId: string, kind: string, targetId: string | null) {
   try {
-    if (!isAssistKind(kind)) return { ok: false as const, error: "ไม่รู้จักปุ่มผู้ช่วย AI นี้ — รีเฟรชหน้าแล้วลองใหม่" };
+    if (!isAssistKind(kind)) return { ok: false as const, error: `ไม่รู้จักปุ่ม${ownAiEnabled() ? "ผู้ช่วย AI " : ""}นี้ — รีเฟรชหน้าแล้วลองใหม่` };
     const { ctx, actor } = await session(systemId);
     const result = await runAssist(ctx, actor, { kind, id: targetId ?? null });
     return { ok: true as const, result };

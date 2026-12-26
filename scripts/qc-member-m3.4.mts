@@ -22,6 +22,7 @@ type Any = any;
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 const migDir = existsSync("prisma/migrations") ? readdirSync("prisma/migrations").find((d) => /_member_v2_h$/.test(d)) : undefined;
 if (!migDir || !existsSync("src/lib/modules/member/reviews.ts") || !existsSync("src/app/app/sys/[id]/member/reviews/page.tsx")) {

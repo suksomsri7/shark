@@ -136,7 +136,7 @@ export default function ThemeSettingsScreen() {
           </View>
           {st.perSystem ? (
             <View style={styles.list}>
-              {tiles.map((x) => {
+              {tiles.filter((x) => x.code !== "APPROVALS").map((x) => {
                 const id = st.bySystem[x.key];
                 const th = id ? themeById(st, id) : null;
                 return (

@@ -16,6 +16,7 @@
 //    import ชื่อใดก็ได้จากไฟล์เดียวกัน) — DTO อยู่ใน `types.ts` (บริสุทธิ์) ให้ `InboxPanel.tsx`
 //    `import type` ตรง ๆ ได้โดยไม่ลาก `db.ts` → `pg` ไปด้วย
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import type { KanbanCardSourceType, Prisma } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
 import { boardRole, hasBoardRole, KanbanForbiddenError, KanbanNotFoundError, visibleBoardsWhere } from "./access";
@@ -75,7 +76,7 @@ function toDto(row: InboxRow): InboxItemDto {
     title: row.title,
     note: row.note,
     source: VALID_SOURCES.has(row.source as KanbanInboxSource) ? (row.source as KanbanInboxSource) : "MANUAL",
-    sourceLabel: SOURCE_LABEL[row.source] ?? "จดไว้เอง",
+    sourceLabel: (row.source === "AI" && !ownAiEnabled() ? "จาก AI" : SOURCE_LABEL[row.source]) ?? "จดไว้เอง",
     fileIds: fileIdsOf(row.fileIds),
     status: row.status,
     movedCardId: row.movedCardId,

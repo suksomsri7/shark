@@ -17,6 +17,7 @@ import type { SecAttachment } from "./attachments";
 import type { AiRoom, Prisma } from "@prisma/client";
 import { publicNameOf } from "@/lib/core/phone-auth";
 import { prisma, tenantDb } from "@/lib/core/db";
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H1 ◂
 import { actorProblem, type AiMemberActor } from "../actor";
 import { conversationCreatorOf, newConversationId, type ConvCtx } from "../conversation-owner";
 import { balancePeek, LOW_BALANCE_MICRO } from "../credit";
@@ -158,7 +159,7 @@ export async function startRoom(ctx: { tenantId: string; actor: AiMemberActor },
   const instruction = typeof input?.instruction === "string" ? input.instruction.trim() : "";
   if (!instruction) return { ok: false, error: "empty", message: MSG_EMPTY };
   // SEC S3a.1-S1 ▸ R-Z10: ไม่มีผู้ให้บริการ = งานไม่มีใครทำ ⇒ ไม่เปิดห้อง/ไม่นับงาน ◂
-  if (!aiEnabled()) return { ok: false, error: "ai_disabled", message: MSG_AI_DISABLED };
+  if (!aiEnabled()) return { ok: false, error: "ai_disabled", message: ownAiEnabled() ? MSG_AI_DISABLED : OWN_AI_OFF_TH };
 
   let conversationId: string;
   try {

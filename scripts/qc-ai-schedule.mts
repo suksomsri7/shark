@@ -10,6 +10,7 @@
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-ai-schedule"); // 🔴 กัน prod: .env ดิบ = production · export env ของ .env.qc มาก่อน หรือ QC_ENV_FILE=.env.qc
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 const { prisma } = await import("@/lib/core/db");
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";
 const cks: { id: string; ok: boolean; sev: Sev }[] = [];
@@ -31,15 +32,15 @@ try {
     chk("SC-2.1", "tool schedule_task ลงทะเบียน", tools.toolRegistry().some((x) => x.def.name === "schedule_task"));
     // รันตรงชั่วโมง (18:00 ไทย = 11:00 UTC)
     const at18 = new Date("2026-07-18T11:00:00Z");
-    const n1 = await sc.runScheduledTasks(at18, { provider: new Scripted() });
+    const n1 = await sc.runScheduledTasks(at18, { provider: new Scripted(), tenantIds: [tid] });
     const noti = await prisma.appNotification.findFirst({ where: { tenantId: tid, title: "งานประจำจากผู้ช่วย AI" } });
     chk("SC-3.1", "ตรงชั่วโมง → รัน + noti มีผลสรุปจาก AI", n1 >= 1 && !!noti && noti.body.includes("500"));
-    const n2 = await sc.runScheduledTasks(at18, { provider: new Scripted() });
+    const n2 = await sc.runScheduledTasks(at18, { provider: new Scripted(), tenantIds: [tid] });
     chk("SC-3.2", "รันซ้ำวันเดิม → ข้าม (lastRunDay)", n2 === 0 && (await prisma.appNotification.count({ where: { tenantId: tid, title: "งานประจำจากผู้ช่วย AI" } })) === 1);
-    const n3 = await sc.runScheduledTasks(new Date("2026-07-18T12:00:00Z"), { provider: new Scripted() });
+    const n3 = await sc.runScheduledTasks(new Date("2026-07-18T12:00:00Z"), { provider: new Scripted(), tenantIds: [tid] });
     chk("SC-3.3", "ผิดชั่วโมง (19:00) → ไม่รัน", n3 === 0);
     await sc.setTaskActive(ctx, task.id, false);
-    const n4 = await sc.runScheduledTasks(new Date("2026-07-19T11:00:00Z"), { provider: new Scripted() });
+    const n4 = await sc.runScheduledTasks(new Date("2026-07-19T11:00:00Z"), { provider: new Scripted(), tenantIds: [tid] });
     chk("SC-3.4", "ปิด task → ไม่รันแม้ตรงเวลา", n4 === 0);
     const routeSrc = (await import("node:fs")).readFileSync("src/app/api/cron/hourly/route.ts", "utf8");
     chk("SC-4.1", "route /api/cron/hourly มี isCronAuthorized + runScheduledTasks", routeSrc.includes("isCronAuthorized") && routeSrc.includes("runScheduledTasks"));

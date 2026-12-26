@@ -24,6 +24,7 @@ loadLegacyQcEnv("qc-ai-tools"); // 🔴 กัน prod: .env ดิบ = product
 // ORACLE-EDIT C5.5-G1: runTool/sendMessage now take a required actor (no actor = refusal) — these checks always meant "the shop OWNER asks"
 const qcOwner = (t: string) => ({ kind: "member" as const, tenantId: t, userId: "qc-owner", membership: { role: "OWNER" as const, unitAccess: ["*"], permissions: {} } });
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 const { prisma } = await import("@/lib/core/db");
 const sys = await import("@/lib/modules/system/service");
 import type { AiChatMessage, AiProvider, AiReply, AiToolDef } from "@/lib/ai/provider";

@@ -15,6 +15,7 @@
 //  • ห้าม import prisma ตรง (fitness F5.1 เต็มเพดาน) → ทุก query ผ่าน `tenantDb`
 // ─────────────────────────────────────────────────────────────
 
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H1 ◂
 import { accountNow } from "./clock";
 import { tenantDb } from "@/lib/core/db";
 import { resolveProvider, type AiChatMessage, type AiProvider } from "@/lib/ai/provider";
@@ -314,6 +315,7 @@ export async function readBill(
     }
   }
 
+  if (!ownAiEnabled()) return skipped(OWN_AI_OFF_TH); // H1 ▸ ก่อนเขียนสถานะลงไฟล์ (ผลที่อ่านไว้แล้วข้างบนยังคืนได้) ◂
   const mime = (row.mimeType || "").toLowerCase();
   const pdfVision = process.env.SHARK_AI_PDF_VISION === "1";
   if (!IMAGE_MIMES.has(mime) && !(mime === "application/pdf" && pdfVision)) {

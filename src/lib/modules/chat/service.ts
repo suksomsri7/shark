@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { Prisma } from "@prisma/client";
 import type {
   ChatAttachment,
@@ -737,7 +738,7 @@ async function announceInbound(args: AnnounceInboundArgs): Promise<void> {
   //    ช่องทางภายนอก (LINE) จะถือว่าเรา timeout แล้ว **ยิงข้อความเดิมซ้ำ** = งานซ้ำ+บิลซ้ำ
   //    บน Vercel `after()` ผูกกับ waitUntil ⇒ งานถูกรันจนจบจริง ไม่ถูกตัดกลางคัน
   //    นอกบริบทคำขอ (สคริปต์/ข้อสอบ) `after()` โยน ⇒ ตกกลับไปทำแบบ fire-and-forget
-  if (args.messageType === "TEXT" && args.previewText.trim() !== "" && autoTranslateOn(conv.meta)) {
+  if (ownAiEnabled() && args.messageType === "TEXT" && args.previewText.trim() !== "" && autoTranslateOn(conv.meta)) { // H1 ▸ + สวิตช์ ◂
     const runTranslate = async () => {
       try {
         const { translateMessage } = await import("./translate");

@@ -1,3 +1,4 @@
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { FormField } from "@/components/ui/FormField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 
@@ -42,7 +43,7 @@ export function KbArticleForm({ action, submitLabel, defaults, serverError }: Pr
           required
           rows={10}
           defaultValue={defaults?.body ?? ""}
-          placeholder="เขียนความรู้ / คำตอบ / ขั้นตอน ให้ทีมและผู้ช่วย AI ใช้ตอบลูกค้า"
+          placeholder={ownAiEnabled() ? "เขียนความรู้ / คำตอบ / ขั้นตอน ให้ทีมและผู้ช่วย AI ใช้ตอบลูกค้า" : "เขียนความรู้ / คำตอบ / ขั้นตอน ให้ทีมใช้ตอบลูกค้า"}
           className={inputCls}
         />
       </FormField>

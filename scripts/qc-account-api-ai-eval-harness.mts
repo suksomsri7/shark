@@ -5,6 +5,7 @@
 //   H8 ด่าน live (ACCOUNT_EVAL_LIVE + --max-cost-thb) · H9 token/ค่าใช้จ่าย/สรุปต่อร้านและหมวด · H10 dry-run ประมาณการ
 //   H11/H12/H13 (ACC T7.9) เส้นทางเฉลยใช้เฉพาะเครื่องมือของสกิลที่โหลด · ขาเข้ารวม ≤ 40% ของ T7.8 · หน้าบัญชีที่เปิดอยู่โหลดหมวดของหน้าให้
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";

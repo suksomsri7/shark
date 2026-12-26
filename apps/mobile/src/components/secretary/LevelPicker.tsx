@@ -4,14 +4,18 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
 import { ACCESS_LEVELS, type AccessLevel } from "@/src/api/secretary";
 import { useT, type I18nKey } from "@/src/i18n";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useTheme } from "@/src/theme/index";
 import { radii } from "@/src/theme/tokens";
 
 const LABEL: Record<AccessLevel, I18nKey> = { OFF: "sec.access.level.off", READ: "sec.access.level.read", DRAFT: "sec.access.level.draft" };
+/** ใบ H3 (AI ของเราปิด): ป้ายระดับของ AI ภายนอก — ปิด / ดูอย่างเดียว / เสนอให้ยืนยัน · ไม่มีขั้น "ทำเองได้" */
+const LABEL_EXT: Record<AccessLevel, I18nKey> = { OFF: "sec.access.level.off", READ: "sec.access.level.read", DRAFT: "ownai.level.draft" };
 
 export function LevelPicker({ testID, value, onChange, readOnly = false }: { testID: string; value: string; onChange?: (l: AccessLevel) => void; readOnly?: boolean }) {
   const { c } = useTheme();
   const t = useT();
+  const ownAi = useOwnAi();
   return (
     <View testID={testID} style={styles.row}>
       {ACCESS_LEVELS.map((l) => {
@@ -27,16 +31,16 @@ export function LevelPicker({ testID, value, onChange, readOnly = false }: { tes
             style={[styles.opt, { backgroundColor: on ? c.accent : c.chip.bg }]}
           >
             <Text style={[styles.t, { color: on ? c.onAccent : c.textDim }, on && styles.on]} numberOfLines={1}>
-              {t(LABEL[l])}
+              {t((ownAi ? LABEL : LABEL_EXT)[l])}
             </Text>
           </Pressable>
         );
       })}
-      <View testID={`${testID}-auto`} accessibilityState={{ disabled: true }} style={[styles.opt, styles.locked, { backgroundColor: c.chip.bg }]}>
+      {ownAi ? <View testID={`${testID}-auto`} accessibilityState={{ disabled: true }} style={[styles.opt, styles.locked, { backgroundColor: c.chip.bg }]}>
         <Text style={[styles.t, { color: c.textFaint }]} numberOfLines={1}>
           {t("sec.access.level.auto")}
         </Text>
-      </View>
+      </View> : null}
     </View>
   );
 }
