@@ -5,7 +5,7 @@ import { StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen } from "@/src/components/airy";
 import { SheetLayer, useHeldWide, useSheetSlot } from "@/src/components/member/sheetLayer";
-import { SidePanel, useListColumn, useSidePanel } from "@/src/components/member/SidePanel";
+import { SidePanel, listColumn, useSidePanel } from "@/src/components/member/SidePanel";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { MemberDetail, type Hold } from "@/src/features/member/Detail";
 import { MemberHome } from "@/src/features/member/Home";
@@ -37,7 +37,7 @@ export default function MemberIndexScreen() {
 function Wide({ nav, hold, first }: { nav: Nav; hold: (v: boolean) => void; first: { id: string; systemId: string } | null }) {
   const [rev, setRev] = useState(0); // ทำรายการในแผงแล้ว ⇒ รายการข้างหลังโหลดตัวเลขใหม่
   const panel = useSidePanel(first);
-  const col = useListColumn(panel);
+  const col = listColumn(panel.area);
   const slot = useSheetSlot();
   const [sheetOpen, setSheetOpen] = useState(false);
   const onHold = useCallback((h: Hold) => (setSheetOpen(h === "sheet"), hold(!!h)), [hold]);

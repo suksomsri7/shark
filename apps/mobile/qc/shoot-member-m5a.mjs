@@ -147,6 +147,12 @@ const SHOTS = [
   ...tab("home", [{ wait: "member.home.new" }, { wait: "member.home.recent.m1" }, { absent: ["member.panel", "member.split", "member.split.pick"] }, { sleep: 400 }]),
   ...tab("panel", OPEN),
   tab1("panel-slide", [HOME, { frames: ["member.home.recent.m1", "in"] }, { wait: "member.detail.earn" }, { frames: ["member.home.recent.m2", "still"] }, { wait: "member.detail.rights-empty" }, { sleep: 400 }]),
+  // รอบ 11: รายชื่ออยู่ที่เดิมขนาดเดิมทั้งก่อน/ระหว่าง/หลังแผงเลื่อน
+  ...tab("r11-before", [HOME, { wait: "member.home.new" }, { sleep: 600 }]),
+  ...tab("r11-sliding", [HOME, { sleep: 500 }, { mark: "member.home.recent.m2" }, { tapFast: "member.home.recent.m1", ms: 120 }, { same: "member.home.recent.m2" }, { sleep: 100 }]),
+  ...tab("r11-open", [HOME, { sleep: 500 }, { mark: "member.home.recent.m2" }, { tap: "member.home.recent.m1" }, { wait: "member.detail.earn" }, { sleep: 600 }, { same: "member.home.recent.m2" }]),
+  ...tab("r11-earn", [HOME, { sleep: 500 }, { mark: "member.home.recent.m2" }, ...OPEN.slice(1), { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { same: "member.home.recent.m2" }, { sleep: 600 }]),
+  ...tab("r11-closed", [HOME, { sleep: 500 }, { mark: "member.home.recent.m2" }, ...OPEN.slice(1), { tap: "member.detail.close" }, { gone: "member.panel" }, { same: "member.home.recent.m2" }, { sleep: 400 }]),
   tab1("panel-closed", [...OPEN, { frames: ["member.detail.close", "out"] }, { wait: "member.home.new" }, { absent: ["member.panel"] }, { sleep: 400 }]),
   tab1("panel-closed-new", [...OPEN, { tap: "member.detail.close" }, { gone: "member.panel" }, { tap: "member.home.new" }, { wait: "member.new.name" }, { sleep: 500 }]),
   tab1("panel-turn", [...OPEN, { view: PT }, { apart: ["member.home.recent.m1", "member.panel"] }], { note: "เปิดแนวนอนแล้วหมุนเป็นแนวตั้ง" }),
@@ -423,6 +429,11 @@ try {
         if (st.press) { await page.keyboard.press(st.press); await sleep(300); }
         if (st.type) { const el = await page.waitForSelector(`[data-testid="${st.type[0]}"]`, { timeout: 20000 }); await el.click(); await page.keyboard.type(st.type[1], { delay: 30 }); await sleep(400); }
         if (st.sleep) await sleep(st.sleep);
+        // รายชื่อต้องอยู่ที่เดิมขนาดเดิม: mark = จำตำแหน่ง · same = ต้องเท่าเดิม · tapFast = กดแล้วถ่ายระหว่างแผงเลื่อน · url = ต้องอยู่หน้านี้
+        if (st.mark) globalThis.__marks = { ...(globalThis.__marks ?? {}), [st.mark]: await page.evaluate((id) => { const r = document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }, st.mark) };
+        if (st.same) { const now = await page.evaluate((id) => { const r = document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }, st.same); probes.push(`same ${st.same}: ${now} เดิม ${globalThis.__marks?.[st.same]}`); if (JSON.stringify(now) !== JSON.stringify(globalThis.__marks?.[st.same])) throw new Error(`รายชื่อขยับ ${now}`); }
+        if (st.tapFast) { await page.click(`[data-testid="${st.tapFast}"]`); await sleep(st.ms ?? 130); }
+        if (st.url) { const p = await page.evaluate(() => location.pathname); probes.push(`url ${p}`); if (p !== st.url) throw new Error(`url=${p}`); }
         if (st.probe) probes.push(`${st.probe}: ` + (await page.evaluate((id) => { const e = document.querySelector(`[data-testid="${id}"]`); return e ? `exists disabled=${e.getAttribute("aria-disabled") ?? e.disabled ?? "none"}` : "absent"; }, st.probe)));
         if (st.still && !(await page.$(`[data-testid="${st.still}"]`))) throw new Error("หายไปแล้ว");
         if (st.waitText) await page.waitForFunction(([id, w]) => document.querySelector(`[data-testid="${id}"]`)?.textContent.includes(w), { timeout: 12000 }, st.waitText);

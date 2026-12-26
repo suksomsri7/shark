@@ -122,7 +122,7 @@ export function GiftCards({ sys, customerId, openSell, pinCard, auto: first, wid
   const sellLabel = t("giftSellNew");
   const sheets = (
     <>
-      {sheet === "sell" ? <SellSheet systemId={systemId} shop={shop} buyer={buyer} units={units} onLock={onLock} onClose={() => setSheet(null)} /> : null}
+      {sheet === "sell" ? <SellSheet systemId={systemId} shop={shop} buyer={buyer} units={units} onLock={onLock} onClose={() => (setSheet(null), customerId && openSell && onBack())} /> : null}
       {pin ? <PinSheet systemId={systemId} card={pin} onLock={onLock} onClose={() => (setPin(null), pinCard && onBack())} onDone={() => (setPin(null), pinCard && onBack())} /> : null}
       {sheet === "reload" && card ? (
         <ReloadSheet

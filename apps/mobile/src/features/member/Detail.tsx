@@ -93,6 +93,20 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     }, [embedded]),
   );
 
+  // ขายบัตร/ออก PIN ที่จอบัตรของขวัญแล้วกลับมา = โหลดยอดเงินในบัตรและรายการสิทธิ์ใหม่ (จอนี้ไม่ถูกสร้างใหม่ จึงไม่โหลดเอง)
+  const left = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (left.current) {
+        left.current = false;
+        void load();
+      }
+      return () => {
+        left.current = true;
+      };
+    }, [load]),
+  );
+
   const show = (d: Done) => {
     if (timer.current) clearTimeout(timer.current);
     setToast({ text: d.text, bad: d.bad, eventId: d.undo?.eventId, until: d.undo?.until });

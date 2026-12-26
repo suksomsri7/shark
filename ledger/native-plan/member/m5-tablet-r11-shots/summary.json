@@ -1,0 +1,94 @@
+{
+ "generatedAt": "2026-12-26T15:42:32.895Z",
+ "now": "2026-12-24T09:00:00+07:00",
+ "results": [
+  {
+   "name": "r11-sell-panel-tablet-light-th",
+   "probes": [
+    "url /member/giftcard"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4743/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4743/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/brief",
+    "GET /rewards/redemptions",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine",
+    "GET /giftcards/settings",
+    "GET /members/brief"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  |  |  |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่ | ตรวจก่อนรับเงิน | รับเงิน | ฿1,000 | รับเงินทาง | เงินสด | บัตรของ | สมหญิง ใจดี | รับเงินจากลูกค้าให้ครบก่อนกดยืนยัน · ระบบจะออกบิลให้ทันที | แก้ไข | รับเงินแล้ว ออกบัตร"
+  },
+  {
+   "name": "r11-sell-panel-port-dark-tablet-light-th",
+   "probes": [
+    "url /member/giftcard"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4743/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4743/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/brief",
+    "GET /rewards/redemptions",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine",
+    "GET /giftcards/settings",
+    "GET /members/brief"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  |  |  |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่ | ตรวจก่อนรับเงิน | รับเงิน | ฿1,000 | รับเงินทาง | เงินสด | บัตรของ | สมหญิง ใจดี | รับเงินจากลูกค้าให้ครบก่อนกดยืนยัน · ระบบจะออกบิลให้ทันที | แก้ไข | รับเงินแล้ว ออกบัตร"
+  },
+  {
+   "name": "x-sell-closed-tablet-light-th",
+   "probes": [
+    "pin-after-close: none"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4743/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4743/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /giftcards/settings",
+    "GET /members/brief",
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzed9-00ah3w3lrj3f1wb69p2x",
+    "GET /members/brief",
+    "GET /rewards/redemptions",
+    "GET /members/brief",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  |  |  | สมาชิก |  |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก | "
+  }
+ ]
+}

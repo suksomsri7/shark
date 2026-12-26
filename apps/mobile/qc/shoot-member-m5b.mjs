@@ -201,6 +201,14 @@ const SHOTS = [
     one(`redeem-done${k}`, TAB, [...OPEN, ...RED_DONE], {}, { tab: true, ...o }),
   ]),
   one("redeem-finish", TAB, [...OPEN, ...RED_DONE, { tap: "member.redeem.finish" }, { wait: "member.detail.toast" }, { sleep: 900 }], {}, { tab: true }),
+  // รอบ 11: ขายบัตรจากแผงสมาชิก → แผ่นขาย → PIN → ปิด PIN = กลับมาที่แผงคนเดิม (รายชื่อไม่ขยับ)
+  ...[["", {}], ["-port-dark", { size: PT, dark: true }]].flatMap(([k, o]) => [
+    one(`r11-sell-panel${k}`, TAB, [...OPEN, { mark: "member.home.recent.m2" }, { tap: "member.detail.menu" }, { tap: "member.detail.gift" }, { wait: "member.sell.amount" }, { url: "/member/giftcard" }, { sleep: 400 }, { tap: "member.sell.preset.100000" }, { sleep: 300 }, { tap: "member.sell.next" }, { wait: "member.sell.submit" }, { sleep: 300 }], {}, { tab: true, ...o }),
+    one(`r11-sell-pin${k}`, TAB, [...OPEN, { tap: "member.detail.menu" }, { tap: "member.detail.gift" }, ...SELL_DONE, { overAll: "member.sell.sheet" }], {}, { tab: true, ...o }),
+    one(`r11-sell-back${k}`, TAB, [...OPEN, { mark: "member.home.recent.m2" }, { tap: "member.detail.menu" }, { tap: "member.detail.gift" }, ...SELL_DONE, { tap: "member.sell.close" }, { gone: "member.sell.sheet" }, { pinGone: true }, { wait: "member.detail.earn" }, { url: "/member" }, { same: "member.home.recent.m2" }, { sleep: 600 }], {}, { tab: true, ...o }),
+  ]),
+  one("r11-sell-cancel-back", TAB, [...OPEN, { tap: "member.detail.menu" }, { tap: "member.detail.gift" }, { wait: "member.sell.amount" }, { tapXY: [60, 60] }, { gone: "member.sell.sheet" }, { wait: "member.detail.earn" }, { url: "/member" }, { sleep: 500 }], {}, { tab: true }),
+  one("r11-sell-phone-back", M1, [{ wait: "member.detail.menu" }, { tap: "member.detail.menu" }, { tap: "member.detail.gift" }, ...SELL_DONE, { tap: "member.sell.close" }, { gone: "member.sell.sheet" }, { pinGone: true }, { wait: "member.detail.earn" }, { url: "/member/m1" }, { sleep: 600 }]),
   one("gift-menu", G, [{ wait: "member.gift.number" }, { tap: "member.gift.menu" }, { sleep: 400 }], {}, { tab: true }),
   one("gift-balance", G, BAL, {}, { tab: true }),
   one("sell-done", SELL, [...SELL_DONE, { overAll: "member.sell.sheet" }], {}, { tab: true }),
@@ -215,7 +223,7 @@ const SHOTS = [
   one("x-pin-grow", G, [...PIN_DONE, { view: T }, { wait: "member.pin.pin" }, { sleep: 300 }], { canPin: 1 }),
   one("x-sell", SELL, [...SELL_GO, { view: P }, { absent: ["member.sell.amount", "member.sell.result"] }, { tapXY: [190, 60] }, { wait: "member.sell.pin" }, { sleep: 400 }], { slow: 5000 }, { tab: true }),
   one("x-sell-grow", SELL, [...SELL_GO, { view: T }, { absent: ["member.sell.amount", "member.sell.result"] }, { wait: "member.sell.pin" }, { sleep: 400 }], { slow: 5000 }),
-  one("x-sell-closed", SELL, [...SELL_GO, { view: P }, { wait: "member.sell.pin" }, { tap: "member.sell.close" }, { gone: "member.sell.sheet" }, { wait: "member.gift.sell" }, { sleep: 2000 }, { absent: ["member.sell.sheet"] }, { view: T }, { wait: "member.gift.sell" }, { sleep: 2000 }, { absent: ["member.sell.sheet"] }, { pinGone: 1 }], { slow: 4000 }, { tab: true }),
+  one("x-sell-closed", SELL, [...SELL_GO, { view: P }, { wait: "member.sell.pin" }, { tap: "member.sell.close" }, { gone: "member.sell.sheet" }, { wait: "member.home.new" }, { sleep: 2000 }, { absent: ["member.sell.sheet"] }, { view: T }, { wait: "member.home.new" }, { sleep: 2000 }, { absent: ["member.sell.sheet"] }, { pinGone: 1 }], { slow: 4000 }, { tab: true }),
   one("x-reload", G, [...REL_GO, { view: P }, { absent: ["member.gift.toast"] }, { wait: "member.gift.toast" }, { inside: "member.gift.toast-close" }, { sleep: 300 }], { slow: 4000 }, { tab: true }),
   one("x-redeem", TAB, [...OPEN, ...RED_GO, { view: P }, { absent: ["member.redeem.qr"] }, { wait: "member.redeem.qr" }, { sleep: 400 }], { slow: 4000 }, { tab: true }),
 ];
@@ -444,6 +452,11 @@ try {
         if (st.tap) { await page.waitForSelector(`[data-testid="${st.tap}"]`, { timeout: 20000 }); await page.click(`[data-testid="${st.tap}"]`); await sleep(700); }
         if (st.type) { const el = await page.waitForSelector(`[data-testid="${st.type[0]}"]`, { timeout: 20000 }); await el.click(); await page.keyboard.type(st.type[1], { delay: 30 }); await sleep(400); }
         if (st.sleep) await sleep(st.sleep);
+        // รายชื่อต้องอยู่ที่เดิมขนาดเดิม: mark = จำตำแหน่ง · same = ต้องเท่าเดิม · tapFast = กดแล้วถ่ายระหว่างแผงเลื่อน · url = ต้องอยู่หน้านี้
+        if (st.mark) globalThis.__marks = { ...(globalThis.__marks ?? {}), [st.mark]: await page.evaluate((id) => { const r = document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }, st.mark) };
+        if (st.same) { const now = await page.evaluate((id) => { const r = document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }, st.same); probes.push(`same ${st.same}: ${now} เดิม ${globalThis.__marks?.[st.same]}`); if (JSON.stringify(now) !== JSON.stringify(globalThis.__marks?.[st.same])) throw new Error(`รายชื่อขยับ ${now}`); }
+        if (st.tapFast) { await page.click(`[data-testid="${st.tapFast}"]`); await sleep(st.ms ?? 130); }
+        if (st.url) { const p = await page.evaluate(() => location.pathname); probes.push(`url ${p}`); if (p !== st.url) throw new Error(`url=${p}`); }
         if (st.probe) probes.push(`${st.probe}: ` + (await page.evaluate((id) => { const e = document.querySelector(`[data-testid="${id}"]`); return e ? `exists disabled=${e.getAttribute("aria-disabled") ?? e.disabled ?? "none"}` : "absent"; }, st.probe)));
         if (st.inside) { const ok = await page.evaluate((id) => { const r = document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }, st.inside); if (!ok) throw new Error("ล้นขอบจอ"); }
         if (st.absent) { const l = await page.evaluate((ids) => ids.filter((id) => document.querySelector(`[data-testid="${id}"]`)), st.absent); if (l.length) throw new Error(`ยังอยู่: ${l}`); }

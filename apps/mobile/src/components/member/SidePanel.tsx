@@ -70,13 +70,10 @@ export function useSidePanel<T>(first: T | null = null): SidePanelCtl<T> {
   return { item: s.item, open, area, width: panelWidth(area), progress, show, close };
 }
 
-/** สไตล์คอลัมน์รายการบนแท็บเล็ต: กลางจอกว้างไม่เกิน 720 · แผงเปิด = เลื่อนไปอยู่กลางที่ว่างซ้ายพร้อมแผง */
-export function useListColumn(ctl: Pick<SidePanelCtl<unknown>, "open" | "area" | "width" | "progress">) {
-  const { open, area, width, progress } = ctl;
-  const rest = listBox(area, 0);
-  const shift = listBox(area, width).left - rest.left;
-  const glide = useAnimatedStyle(() => ({ transform: [{ translateX: progress.value * shift }] }));
-  return [{ marginLeft: rest.left, width: listBox(area, open ? width : 0).width }, glide];
+/** สไตล์คอลัมน์รายการบนแท็บเล็ต: กลางจอกว้างไม่เกิน 720 · อยู่ที่เดิมขนาดเดิมเสมอ แผงเลื่อนทับด้านบน (เหมือนบอร์ดงาน) */
+export function listColumn(area: number) {
+  const box = listBox(area, 0);
+  return { marginLeft: box.left, width: box.width };
 }
 
 /** วางเป็นพี่น้องตัวสุดท้ายในเนื้อของ AiryScreen (แท็บเล็ตเท่านั้น) */
