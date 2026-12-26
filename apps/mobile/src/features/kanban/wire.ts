@@ -12,6 +12,7 @@ import { named, personName } from "./people";
 import { htmlToEditable, outgoing, toStored } from "./richtext";
 import type { OvPage } from "./overview";
 import type { Hit } from "./search";
+import type { Rule, RuleKind, Run, RunsPage } from "./rulesStore";
 import type { Member, SetLabel } from "./settingsStore";
 
 export { isUnknownOp };
@@ -209,3 +210,47 @@ export const previewOf = (r: Partial<AccessPreview> | null | undefined): AccessP
 
 /** สาขา (units.list) */
 export type Unit = { id: string; name: string };
+
+// ───────── กฎอัตโนมัติ (K7b) ─────────
+const KINDS: readonly RuleKind[] = ["RULE", "CARD_BUTTON", "BOARD_BUTTON", "SCHEDULED", "DUE_DATE"];
+/** automation.rules.list — 🔴 ไม่รับ conditions/actions (มีที่อยู่เว็บฮุค) เข้าแอปเลย */
+export type ApiRule = { id: string; name: string; kind?: string; enabled?: boolean; runsThisMonth?: number; sentence?: string };
+export const ruleOf = (r: ApiRule): Rule => ({
+  id: r.id,
+  name: r.name,
+  kind: KINDS.find((k) => k === r.kind) ?? "RULE",
+  enabled: r.enabled === true,
+  runs: typeof r.runsThisMonth === "number" ? r.runsThisMonth : null,
+  sentence: typeof r.sentence === "string" && r.sentence.trim() ? r.sentence.trim() : null,
+});
+
+/** automation.runs.list */
+export type ApiRun = { id: string; ruleName?: string; status: string; detail?: string | null; cardTitle?: string | null; createdAt: string };
+export type ApiRuns = { items: ApiRun[]; nextCursor: string | null; usage?: { used?: unknown; limit?: unknown } | null };
+/** ข้อความที่เซิร์ฟเวอร์เขียนเอง (ไม่มีที่อยู่ ข้อความระบบ หรือหลายบรรทัด) ถึงจะแสดง */
+export function safeReason(s: string | null | undefined): string | null {
+  const x = (s ?? "").trim();
+  if (!x || x.length > 140 || /https?:|:\/\/|[`\r\n]|\bError\b|ECONN|ETIMEDOUT|ENOTFOUND|prisma|undefined|\bnull\b|\bat \S+ \(/i.test(x)) return null;
+  return x;
+}
+const DELETED_RULE = "กฎที่ถูกลบไปแล้ว";
+export function runOf(r: ApiRun): Run {
+  const ok = r.status !== "FAILED";
+  // "การกระทำที่ 2 (ยิงเว็บฮุคไป): …" — เว็บฮุคไม่บอกเหตุ (อาจมีโฮสต์ปลายทาง)
+  const m = ok ? null : /^การกระทำที่ (\d+) \(([^)]*)\): ([\s\S]*)$/.exec(r.detail ?? "");
+  const hook = !!m && m[2]!.startsWith("ยิงเว็บฮุค");
+  return {
+    id: r.id,
+    rule: !r.ruleName || r.ruleName === DELETED_RULE ? null : r.ruleName,
+    ok,
+    at: r.createdAt,
+    card: r.cardTitle || null,
+    fail: m ? { step: Number(m[1]), what: hook ? "webhook" : m[2]! } : null,
+    why: ok || hook ? null : safeReason(m ? m[3] : r.detail),
+  };
+}
+export const runsOf = (r: ApiRuns): RunsPage => ({
+  items: r.items.map(runOf),
+  nextCursor: r.nextCursor ?? null,
+  usage: typeof r.usage?.used === "number" && typeof r.usage.limit === "number" ? { used: r.usage.used, limit: r.usage.limit } : null,
+});

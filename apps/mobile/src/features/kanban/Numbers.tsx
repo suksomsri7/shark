@@ -1,5 +1,5 @@
 // กล่องตัวเลข (.kpi) และแถบเทียบจำนวน (.br) — จอสรุปของบอร์ด · ภาพรวมทุกบอร์ด
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { lateColors } from "./colors";
@@ -20,23 +20,35 @@ export function Kpis({ screen, items }: { screen: string; items: { id: string; n
   );
 }
 
-export function Bars({ testID, title, rows }: { testID: string; title: string; rows: Bar[] }) {
+/** `onPress` = แถวแตะได้ (ชื่อคน/บอร์ด → ดูรายการ) · ไม่ส่ง = แสดงเฉย ๆ · `skip` = แถวที่แตะไม่ได้ · `title` ว่าง = ไม่มีหัวกลุ่ม */
+export function Bars({ testID, title, rows, onPress, skip }: { testID: string; title: string; rows: Bar[]; onPress?: (key: string) => void; skip?: (key: string) => boolean }) {
   const { c } = useTheme();
   if (!rows.length) return null;
   return (
     <View testID={testID}>
-      <Sec title={title} />
+      {title ? <Sec title={title} /> : null}
       <List>
         <View style={styles.bars}>
-          {rows.map((x) => (
-            <View key={x.key} accessible accessibilityLabel={`${x.label} ${x.n}`} style={styles.br}>
-              <Text style={[styles.name, { color: c.text }]} numberOfLines={2}>
-                {x.label}
-              </Text>
-              <View style={[styles.track, { backgroundColor: c.chip.bg }]}>{x.n ? <View style={[styles.fill, { width: `${Math.max(4, Math.round(x.part * 100))}%`, backgroundColor: c.accent }]} /> : null}</View>
-              <Text style={[styles.v, { color: c.text }]}>{x.n}</Text>
-            </View>
-          ))}
+          {rows.map((x) => {
+            const body = (
+              <>
+                <Text style={[styles.name, { color: c.text }]} numberOfLines={2}>
+                  {x.label}
+                </Text>
+                <View style={[styles.track, { backgroundColor: c.chip.bg }]}>{x.n ? <View style={[styles.fill, { width: `${Math.max(4, Math.round(x.part * 100))}%`, backgroundColor: c.accent }]} /> : null}</View>
+                <Text style={[styles.v, { color: c.text }]}>{x.n}</Text>
+              </>
+            );
+            return onPress && !skip?.(x.key) ? (
+              <Pressable key={x.key} testID={`${testID}.${x.key}`} onPress={() => onPress(x.key)} accessibilityRole="button" accessibilityLabel={`${x.label} ${x.n}`} style={[styles.br, styles.brTap]}>
+                {body}
+              </Pressable>
+            ) : (
+              <View key={x.key} accessible accessibilityLabel={`${x.label} ${x.n}`} style={[styles.br, onPress && styles.brTap]}>
+                {body}
+              </View>
+            );
+          })}
         </View>
       </List>
     </View>
@@ -50,6 +62,7 @@ const styles = StyleSheet.create({
   l: { fontSize: 14, lineHeight: 20 },
   bars: { paddingVertical: 10, paddingHorizontal: 16 },
   br: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 40 },
+  brTap: { minHeight: 48 },
   name: { width: 96, fontSize: 15, lineHeight: 20 },
   track: { flex: 1, height: 12, borderRadius: 6, overflow: "hidden" },
   fill: { height: 12, borderRadius: 6 },

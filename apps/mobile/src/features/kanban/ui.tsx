@@ -1,7 +1,7 @@
 // ชิ้นส่วนเฉพาะของบอร์ดงานที่ของกลาง (components/airy) ให้ผลไม่ตรงแบบที่อนุมัติ — ควรย้ายเข้ากลางภายหลัง (รายการอยู่ใน K4-notes)
 //   ขนาดทุกค่าอ่านจาก ledger/native-plan/kanban-mockups/kb.css · สีจาก useTheme เท่านั้น
 import { useCallback, type ReactNode } from "react";
-import { BackHandler, Pressable, StyleSheet, View } from "react-native";
+import { BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/src/components/airy";
@@ -84,6 +84,32 @@ export function KbTabs<K extends string>({ tabs, value, testID, onChange }: { ta
         );
       })}
     </View>
+  );
+}
+
+/** แถวป้ายกลมเลือกได้ทีละอัน (Rules.png · Reports.png: เลือกบอร์ด · เลือกแท็บ) — เลื่อนข้างเมื่อไม่พอ · เป้าแตะสูง 44
+ *  `down` = ปุ่มที่เปิดแผ่นเลือก (ขึ้นลูกศรลง) ไม่ใช่ตัวเลือกในแถว */
+export function Pills<K extends string>({ items, value, testID, onChange, wrap = false }: { items: { key: K; label: string; down?: boolean }[]; value: K | null; testID: string; onChange: (key: K) => void; wrap?: boolean }) {
+  const { c } = useTheme();
+  const body = items.map((x) => {
+    const on = x.key === value;
+    return (
+      <Pressable key={x.key} testID={`${testID}.${x.key}`} onPress={() => onChange(x.key)} accessibilityRole={x.down ? "button" : "tab"} accessibilityState={x.down ? undefined : { selected: on }} style={[styles.pill, { backgroundColor: on ? c.accent : c.chip.bg }]}>
+        <Text style={[styles.pillT, { color: on ? c.onAccent : c.textDim }]} numberOfLines={1}>
+          {x.label}
+        </Text>
+        {x.down ? <Icon name="chevron-down" size={16} color={on ? c.onAccent : c.textDim} /> : null}
+      </Pressable>
+    );
+  });
+  return wrap ? (
+    <View accessibilityRole="tablist" style={styles.pillWrap}>
+      {body}
+    </View>
+  ) : (
+    <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} style={styles.pillScroll} contentContainerStyle={styles.pillIn}>
+      {body}
+    </ScrollView>
   );
 }
 
@@ -187,6 +213,11 @@ const styles = StyleSheet.create({
   fab: { position: "absolute", right: 20, bottom: CTA_BOTTOM, width: FAB, height: FAB, borderRadius: FAB / 2, alignItems: "center", justifyContent: "center" },
   fabWide: { right: 24 },
   ctaT: { fontSize: 16, lineHeight: 23, fontWeight: "400" },
+  pillScroll: { flexGrow: 0, marginTop: 10 },
+  pillIn: { paddingHorizontal: 20, gap: 8, paddingVertical: 2 },
+  pillWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 20, marginTop: 10 },
+  pill: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 22, paddingHorizontal: 18 },
+  pillT: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   seg: { flexDirection: "row", marginTop: 14, marginHorizontal: 20, borderRadius: 16, padding: 4 },
   segIn: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 12, minHeight: 39, paddingHorizontal: 4 },
   segT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },

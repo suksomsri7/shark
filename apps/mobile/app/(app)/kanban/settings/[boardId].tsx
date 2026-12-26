@@ -7,6 +7,7 @@ import { accessPreview, type Scope, type Unit } from "@/src/features/kanban/api"
 import { Ask, ErrorLine, NameStep } from "@/src/features/kanban/boardSheets";
 import { Choice, H2 } from "@/src/features/kanban/cardSheets";
 import { List } from "@/src/features/kanban/HomeBody";
+import { isShut } from "@/src/features/kanban/gate";
 import { accessWords } from "@/src/features/kanban/menus";
 import { unitShown, type Sees, type SetData } from "@/src/features/kanban/settingsStore";
 import { SetRow, SettingsGate, SettingsScreen } from "@/src/features/kanban/settingsUi";
@@ -14,6 +15,7 @@ import { useKbT } from "@/src/features/kanban/strings";
 import { KbSheet, SubHead } from "@/src/features/kanban/ui";
 import type { SettingsCtl } from "@/src/features/kanban/useSettings";
 import type { AccessPreview } from "@/src/features/kanban/wire";
+import { useAuth } from "@/src/lib/auth-context";
 
 type Step = "main" | "rename" | "sees" | "unit" | { sees: Sees } | { unit: Unit | null };
 
@@ -21,6 +23,7 @@ export default function KanbanSettingsScreen() {
   const t = useKbT();
   const router = useRouter();
   const [step, setStep] = useState<Step | null>(null);
+  const { user } = useAuth();
   return (
     <SettingsGate>
       {(at) => {
@@ -33,6 +36,8 @@ export default function KanbanSettingsScreen() {
                   <SetRow testID="kanban.settings.about" first title={t("nameAndSees")} value={d.sees ? t(d.sees === "PRIVATE" ? "seeMembers" : "seeAll") : null} onPress={() => setStep("main")} />
                   {d.role === "ADMIN" ? <SetRow testID="kanban.settings.members" first={false} title={t("membersTitle")} value={d.members ? t("membersN", { n: d.members.length }) : null} onPress={() => router.push({ pathname: "/kanban/members/[boardId]", params })} /> : null}
                   <SetRow testID="kanban.settings.labels" first={false} title={t("labelsTitle")} value={d.labels ? String(d.labels.length) : null} onPress={() => router.push({ pathname: "/kanban/labels/[boardId]", params })} />
+                  {/* กฎอัตโนมัติ: เงื่อนไขของ automation.rules.list = ผู้ดูแลบอร์ด + สิทธิ์ตั้งกฎ · แอปรู้สิทธิ์ล่วงหน้าไม่ได้ ⇒ ผู้ดูแลเห็นแถวนี้ แล้วซ่อนเมื่อเซิร์ฟเวอร์ปฏิเสธ */}
+                  {d.role === "ADMIN" && !isShut(`${user?.id ?? ""}:${at.activeTenantId}`, `rules:${at.boardId}`) ? <SetRow testID="kanban.settings.rules" first={false} title={t("rulesTitle")} onPress={() => router.push({ pathname: "/kanban/rules/[boardId]", params })} /> : null}
                 </List>
                 <View style={styles.gap} />
                 <List>

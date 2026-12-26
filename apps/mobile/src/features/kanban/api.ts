@@ -16,10 +16,12 @@ import type { ApiView, OvPage, ViewsApi } from "./overview";
 import { named } from "./people";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
+import type { ApiAging, ApiOverdue, ApiThroughput, ApiWorkload } from "./reports";
+import type { RulesApi, RunsApi } from "./rulesStore";
 import type { SetApi } from "./settingsStore";
 import { kbTranslate, type KbKey } from "./strings";
 import { summaryOf, type ApiSummary, type BoardSummary, type OpenCard } from "./summary";
-import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, previewOf, setLabelOf, systemsShown, tasksOf, templateOf, torn, updateBody, type AccessPreview, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
+import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, previewOf, setLabelOf, systemsShown, tasksOf, templateOf, torn, updateBody, type AccessPreview, type ApiArchive, type ApiRule, type ApiRuns, ruleOf, runsOf, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
 export type { KbLabel, Template, Unit };
 
@@ -435,6 +437,30 @@ export function settingsApi(scope: Scope, boardId: string, parts: SetParts): Set
 /** op boards.access.preview · ไม่มีคำสั่ง ช้า หรือล้ม = null (คำถามยืนยันใช้ได้ตามปกติ แค่ไม่มีจำนวน) */
 export const accessPreview = (scope: Scope, boardId: string, to: { visibility: "PRIVATE" | "TENANT" } | { unitId: string | null }): Promise<AccessPreview | null> =>
   caps.withFallback("boards.access.preview", async () => previewOf(await call<Partial<AccessPreview>>("GET", `/boards/${id(boardId)}/access-preview`, { scope, query: "visibility" in to ? to : { unitId: to.unitId ?? "none" } })), async () => null).catch(() => null);
+
+/** กฎอัตโนมัติของบอร์ด (ผูกกับ RulesStore) */
+export function rulesApi(scope: Scope, boardId: string): RulesApi {
+  return {
+    /** op automation.rules.list */
+    list: async () => (await call<ApiRule[]>("GET", `/boards/${id(boardId)}/automation/rules`, { scope })).map(ruleOf),
+    /** op automation.rules.toggle */
+    toggle: (ruleId, enabled, key) => call("PUT", `/automation/rules/${id(ruleId)}/toggle`, { scope, key, body: { enabled } }),
+    /** op automation.rules.delete (ชั้นย้อนไม่ได้ · ต้องมีเหตุผลและ confirm) */
+    drop: (ruleId, key) => call("DELETE", `/automation/rules/${id(ruleId)}`, { scope, key, body: { confirm: true, reason: "ลบกฎจากแอป Lekha" } }),
+  };
+}
+/** ประวัติการทำงานของกฎ (op automation.runs.list · เลื่อนโหลดเพิ่มด้วย nextCursor) */
+export const RUNS_PAGE = 30;
+export const runsApi = (scope: Scope, boardId: string): RunsApi => ({
+  page: async (cursor) => runsOf(await call<ApiRuns>("GET", `/boards/${id(boardId)}/automation/runs`, { scope, query: { take: String(RUNS_PAGE), ...(cursor ? { cursor } : {}) } })),
+});
+/** รายงานข้ามบอร์ด (op reports.overdue · workload · throughput · aging) · `boardId` ไม่ส่ง = ทุกบอร์ด */
+export const reportsApi = {
+  overdue: (scope: Scope, boardId: string | null) => call<ApiOverdue>("GET", "/reports/overdue", { scope, ms: SLOW_CALL_MS, query: boardId ? { boardId } : {} }),
+  workload: (scope: Scope, boardId: string | null) => call<ApiWorkload>("GET", "/reports/workload", { scope, ms: SLOW_CALL_MS, query: boardId ? { boardId } : {} }),
+  throughput: (scope: Scope, boardId: string | null, weeks: number) => call<ApiThroughput>("GET", "/reports/throughput", { scope, ms: SLOW_CALL_MS, query: { weeks: String(weeks), ...(boardId ? { boardId } : {}) } }),
+  aging: (scope: Scope, boardId: string | null) => call<ApiAging>("GET", "/reports/aging", { scope, ms: SLOW_CALL_MS, query: boardId ? { boardId } : {} }),
+};
 
 export type KanbanSystem = { id: string; label: string };
 

@@ -3,7 +3,7 @@
 //   ?sys=<systemId> (ไอคอนระบบส่งมา) = เฉพาะบอร์ดงานใบนั้น · ไม่มี = รวมทุกใบของร้าน
 //   แตะงาน: โทรศัพท์ = จอการ์ด (c/[cardId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวา (CardPanel) · ยังไม่เปิดงาน = รายการกลางจอ ไม่มีแผงว่าง
 //   หัวจอ: ค้นหา (search.tsx) · ⋯ · ปุ่ม + = จดงาน · แท็บบอร์ด = สร้างบอร์ด (newBoard.tsx)
-//   TODO(K7): แถวที่เหลือของเมนู ⋯ (SysMenu.png · มีภาพรวมทุกบอร์ดกับเปิดแบบเว็บแล้ว)
+//   เมนู ⋯: ภาพรวม · รายงาน · กฎอัตโนมัติ · เปิดแบบเว็บ (TODO: ปฏิทินงานรวม · ตั้งค่าระบบ เมื่อมีจอ)
 import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
@@ -20,6 +20,7 @@ import { BoardList, Empty, InboxList, TaskList } from "@/src/features/kanban/Hom
 import type { InboxItem } from "@/src/features/kanban/home";
 import { InboxSheet, QuickAddSheet } from "@/src/features/kanban/homeSheets";
 import { NewBoardSheet } from "@/src/features/kanban/newBoard";
+import { isShut } from "@/src/features/kanban/gate";
 import { fabShown } from "@/src/features/kanban/panel";
 import { UndoBar } from "@/src/features/kanban/sheets";
 import { useKbT } from "@/src/features/kanban/strings";
@@ -51,6 +52,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   const t = useKbT();
   const router = useRouter();
   const wide = useWideScreen();
+  const { user } = useAuth();
   const [tab, setTab] = useState<Tab>(first);
   const [refreshing, setRefreshing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -161,6 +163,13 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   // ยังโหลดรายการระบบไม่ได้ = ใช้ตัวที่แตะเข้ามา (ทางถอยไปหน้าเว็บต้องใช้ได้เสมอ)
   const home = data.systems ? (data.systems[0]?.id ?? null) : only;
   const sys = open?.sys ?? home;
+  // เมนู ⋯ ของระบบ (SysMenu.png): ภาพรวม · รายงาน · กฎอัตโนมัติ — สองแถวหลังขึ้นเมื่อยังไม่เคยถูกปฏิเสธในรอบนี้ (gate.ts) · ปฏิทินงานรวมและตั้งค่าระบบยังไม่มีจอ
+  const owner = `${user?.id ?? ""}:${tenantId}`;
+  const menuRows = [
+    { id: "overview", title: t("overviewTitle"), press: () => router.push({ pathname: "/kanban/overview", params: only ? { sys: only } : {} }) },
+    ...(home && !isShut(owner, "reports") ? [{ id: "reports", title: t("reportsTitle"), press: () => router.push({ pathname: "/kanban/reports", params: { sys: home } }) }] : []),
+    ...(home && !isShut(owner, "rules:*") ? [{ id: "rules", title: t("rulesTitle"), press: () => router.push({ pathname: "/kanban/rules/[boardId]", params: { boardId: "pick", sys: home } }) }] : []),
+  ];
   return (
     <View style={styles.root}>
       <AiryScreen testID="kanban.home" topBar={wide ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
@@ -174,7 +183,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
       {/* แผ่นอยู่นอก AiryScreen: ม่านคลุมเต็มจอรวมแถบบนสุดและรางซ้าย */}
       <QuickAddSheet ctl={ctl} open={adding && data.canAdd} start={tab === "inbox" ? null : ctl.place} onClose={() => setAdding(false)} />
       <NewBoardSheet ctl={ctl} open={making && ctl.canMakeBoard} onClose={() => setMaking(false)} onMade={(b) => router.push({ pathname: "/kanban/b/[boardId]", params: { boardId: b.id, sys: b.systemId } })} />
-      <WebMenuSheet screen="home" open={menu} title={t("title")} systemId={home} rows={noSystem ? [] : [{ id: "overview", title: t("overviewTitle"), press: () => router.push({ pathname: "/kanban/overview", params: only ? { sys: only } : {} }) }]} onClose={() => setMenu(false)} />
+      <WebMenuSheet screen="home" open={menu} title={t("title")} systemId={home} rows={noSystem ? [] : menuRows} onClose={() => setMenu(false)} />
       <InboxSheet ctl={ctl} open={item} canPlace={!!item && canPlace(item.item)} onClose={() => setItem(null)} />
       {wide && open ? <CardSheets ctl={card} /> : null}
     </View>
