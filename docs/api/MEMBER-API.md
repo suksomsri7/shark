@@ -1551,7 +1551,7 @@ Path parameters: `id` (required).
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |
 | `holdoutPct` | integer | no | Share of the audience kept as a control group that receives nothing (0-50, default 0). · min 0 · max 50 |
 | `attachVoucherTemplateId` | string or null | no | Voucher template issued to each recipient (GET /vouchers/templates). · max length 40 |
-| `couponCode` | string or null | no | max length 40 |
+| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
 | `scheduledAt` | string or null | no | ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send. · format date-time |
 
 ```bash
@@ -1576,7 +1576,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |
 | `holdoutPct` | integer | no | Share of the audience kept as a control group that receives nothing (0-50, default 0). · min 0 · max 50 |
 | `attachVoucherTemplateId` | string or null | no | Voucher template issued to each recipient (GET /vouchers/templates). · max length 40 |
-| `couponCode` | string or null | no | max length 40 |
+| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
 | `scheduledAt` | string or null | no | ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send. · format date-time |
 
 ```bash

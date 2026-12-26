@@ -9,6 +9,7 @@
 import { z } from "zod";
 import type { ApiActor } from "@/lib/api/actor";
 import { memberActorOf } from "../actor";
+import { requireKnownCoupon } from "../campaign-coupon";
 import { campaignPort, type CampaignPortCtx } from "../campaign-port";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
@@ -40,7 +41,7 @@ const fields = {
   variantB: contentSchema.nullish().describe("Optional A/B variant. Members are split deterministically."),
   holdoutPct: z.coerce.number().int().min(0).max(50).optional().describe("Share of the audience kept as a control group that receives nothing (0-50, default 0)."),
   attachVoucherTemplateId: z.string().trim().max(40).nullish().describe("Voucher template issued to each recipient (GET /vouchers/templates)."),
-  couponCode: z.string().trim().max(40).nullish(),
+  couponCode: z.string().trim().max(40).nullish().describe("Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422)."),
   scheduledAt: z.string().datetime().nullish().describe("ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send."),
 };
 
@@ -93,6 +94,7 @@ const create = defineMemberOp({
   },
   test: TEST,
   async handler({ actor, input }) {
+    await requireKnownCoupon(actor.tenantId, actor.systemId, input);
     const port = await campaignPort();
     return jsonSafe(await port.create(portCtx(actor), memberActorOf(actor), input));
   },
@@ -123,6 +125,7 @@ const update = defineMemberOp({
     .strict(),
   test: TEST,
   async handler({ actor, params, input }) {
+    await requireKnownCoupon(actor.tenantId, actor.systemId, input);
     const port = await campaignPort();
     return jsonSafe(await port.update(portCtx(actor), memberActorOf(actor), params.id ?? "", input));
   },
