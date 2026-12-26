@@ -21,8 +21,6 @@ import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { createHash, randomUUID } from "node:crypto";
 import { getChannel } from "@/lib/core/channels";
 import { tenantDb } from "@/lib/core/db";
-import { attrOf, parseAttrs, sanitizeWithPolicy } from "@/lib/core/html-allowlist";
-import { htmlToText } from "@/lib/core/sanitize";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
@@ -403,6 +401,11 @@ function prepareCall(op: ApiOp, rawArgs: unknown): PrepareResult {
   for (const [k, v] of Object.entries(op.tool?.force ?? {})) rest[k] = v;
   const parsed = validateOpInput(op, rest);
   if (!parsed.ok) return { ok: false, error: detailsMessageTh(parsed.details) };
+  // บริการปฏิเสธที่มาที่ไม่อยู่ในรายการ (422) — บอกตั้งแต่ตอนเสนอ ไม่ให้คนกดยืนยันใบที่ล้มแน่ · ไม่ทวนค่าที่ส่งมา (อาจเป็นข้อมูลติดต่อ)
+  const consents = op.id === "members.create" && isRecord(parsed.input) && Array.isArray(parsed.input.consents) ? parsed.input.consents : [];
+  if (consents.some((c) => isRecord(c) && typeof c.source === "string" && !Object.hasOwn(CONSENT_SOURCE_LABELS, c.source.trim().toUpperCase()))) {
+    return { ok: false, error: `ที่มาของความยินยอม (consents.source) ไม่อยู่ในรายการของระบบ — ไม่ต้องส่งช่องนี้ หรือใช้ ${Object.keys(CONSENT_SOURCE_LABELS).join(", ")}` };
+  }
   return { ok: true, prepared: { op, input: parsed.input, params } };
 }
 
@@ -783,40 +786,102 @@ async function referrerOf(tenantId: string, systemId: string, code: string): Pro
 const CHANNEL_TH: Record<string, string> = { LINE: "LINE", EMAIL: "อีเมล", SMS: "SMS", PUSH: "แจ้งเตือนในแอป" };
 
 const LINKS_MAX = 5;
-/** ช่องของแท็กที่พาผู้อ่านออกไปที่อื่น (ลิงก์ · พื้นที่ในรูป · ปุ่ม/ฟอร์ม) */
-const LINK_ATTRS = ["href", "action", "formaction"];
+const PATH_MAX = 80;
+const HOST_MAX = 60;
+/** ส่วนท้ายของโดเมนที่ห้ามย่อ: โดเมนที่จดทะเบียนยาวสุด 3 ชั้น (`ชื่อ.co.th`) */
+const HOST_TAIL = 3;
+/** ลงท้ายที่โปรแกรมอีเมลทำเป็นลิงก์ให้เองแม้ไม่มี `https://` (นอกนี้นับเมื่อขึ้นต้น www. หรือมีเส้นทางต่อท้าย) — กัน `menu.pdf` `Mr.Smith` */
+const BARE_TLD = /\.(?:com|net|org|info|biz|shop|store|online|site|website|xyz|top|club|live|link|click|app|dev|page|vip|pro|win|bet|fun|icu|cc|tv|me|io|ai|co|ly|gl|gg|to|in|th|cn|hk|sg|my|vn|jp|kr|tw|id|ph|la|mm|kh|ru|uk|us|eu|de|fr|au|nz|pw|ws|su|tk|ml|ga|cf|gq)$/i;
+/**
+ * ที่อยู่ทุกแบบในข้อความดิบ (เว็บ · `//โดเมน` · mailto:/tel:/อื่น ๆ · โดเมนเปล่า) — จบที่ช่องว่าง เครื่องหมายคำพูด หรือวงเล็บมุม
+ * 🔴 ทุกท่อนเริ่มที่ต้นคำเท่านั้นและตัวนับไม่ซ้อนกัน ⇒ เวลาโตตามความยาวข้อความ
+ */
+const ADDRESS = /https?:[^\s<>"'`]+|(?<![\w:.@/\\-])[\\/]{2}(?=[a-z0-9-]{1,63}\.)[^\s<>"'`]+|(?<![\w.@-])(?:mailto|tel|sms|javascript|data|line|intent):[^\s<>"'`]+|(?<![\w.@/\\-])(?:[a-z0-9](?:[a-z0-9-]{0,62})\.)+[a-z]{2,24}(?![\w@-])(?::\d{1,5})?(?:[/?#][^\s<>"'`]*)?/gi;
+/** ช่องของตัวส่งต่อที่ค่าเป็นโดเมนเปล่าได้ (ค่าที่เป็น http/`//` นับทุกช่อง) */
+const HOP_KEY = /^(?:u|q|r|to|go|url|uri|link|target|dest\w*|next|goto|continue|return\w*|redir\w*)$/i;
+const BARE_HOST = /^(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,24}(?=[:/?#]|$)/i;
 
-/** ปลายทางหนึ่งลิงก์ → โดเมน+เส้นทางจริง (ชื่อผู้ใช้หน้า `@` ตัดทิ้ง · โดเมนอักษรอื่นเป็นรูป xn-- · มีค่าต่อท้าย = `?…`) · ไม่ใช่เว็บ/อ่านไม่ออก = ค่าที่พิมพ์ · ไม่มีช่องว่างในผลเสมอ ⇒ แต่งตัวคั่นไม่ได้ */
-function linkTarget(raw: string): string {
-  let t = cardText(say(raw)).replace(/ /g, "%20");
+function webUrl(raw: string): URL | null {
   try {
     const u = new URL(raw);
-    if (u.protocol === "https:" || u.protocol === "http:") t = `${u.host}${u.pathname}${u.search ? "?…" : ""}`;
+    return (u.protocol === "https:" || u.protocol === "http:") && u.host ? u : null;
   } catch {
-    // ลิงก์รูปแปลก — แสดงตามที่พิมพ์
+    return null;
   }
-  return t.length > 200 ? `${t.slice(0, 200)}…` : t;
 }
 
-/** ปลายทางไม่ซ้ำของทุกลิงก์ในเนื้ออีเมล (อ่านจาก HTML เดิม เพราะ `htmlToText` เหลือแต่ข้อความบนลิงก์) · `null` = ไม่มีลิงก์ */
-function emailLinks(html: string): string | null {
-  const found = new Set<string>();
-  sanitizeWithPolicy(html, {
-    stripWithContent: new Set(),
-    unclosedStripDropsRest: false,
-    rewrite: (tag, closing, raw) => {
-      if (closing || tag === "link") return "";
-      const attrs = parseAttrs(raw);
-      for (const name of LINK_ATTRS) {
-        const v = attrOf(attrs, name)?.value?.trim();
-        if (v && !v.startsWith("#")) found.add(linkTarget(v));
-      }
-      return "";
-    },
-  });
+/** โดเมนบนการ์ด: ยาวเกิน = ย่อจากหน้า ("….evil.co") ส่วนท้ายที่บอกเจ้าของโดเมนอยู่ครบเสมอ */
+function shownHost(host: string): string {
+  if (host.length <= HOST_MAX) return host;
+  const labels = host.split(".");
+  let from = labels.length;
+  let size = 0;
+  while (from > 0 && (labels.length - from < HOST_TAIL || size + labels[from - 1]!.length + 1 <= HOST_MAX)) size += labels[--from]!.length + 1;
+  return `${from > 0 ? "…." : ""}${labels.slice(from).join(".")}`;
+}
+
+/** โดเมนปลายทางที่ซ่อนในเส้นทาง/ค่าต่อท้ายของลิงก์ (ตัวส่งต่อ · เข้ารหัสซ้อนได้ 3 ชั้น) ไม่รวมโดเมนของลิงก์เอง */
+function hopHosts(u: URL): string[] {
+  const out = new Set<string>();
+  const add = (raw: string) => { const h = webUrl(raw)?.host; if (h && h !== u.host) out.add(h); };
+  let t = `${u.pathname}${u.search}${u.hash}`;
+  for (let depth = 0; depth < 4; depth++) {
+    for (const part of t.split(/(?=https?:[\\/])/i)) if (/^https?:/i.test(part)) add(part.split(/[\s&<>"'`,]/, 1)[0]!);
+    for (const pair of t.split(/[?&#;]/)) {
+      const eq = pair.indexOf("=");
+      const v = pair.slice(eq + 1);
+      if (eq > 0 && (/^[\\/]{2}/.test(v) || (HOP_KEY.test(pair.slice(0, eq)) && BARE_HOST.test(v)))) add(`https:${/^[\\/]/.test(v) ? "" : "//"}${v}`);
+    }
+    const next = t.replace(/(?:%[0-9a-f]{2})+/gi, (x) => { try { return decodeURIComponent(x); } catch { return x; } });
+    if (next === t) break;
+    t = next;
+  }
+  return [...out];
+}
+
+type LinkSeen = { text: string; hosts: Iterable<string> };
+
+/** หนึ่งที่อยู่ → ข้อความบนการ์ด (ชื่อผู้ใช้หน้า `@` ตัดทิ้ง · โดเมนอักษรอื่นเป็นรูป xn-- · ค่าต่อท้าย = `?…`) · ไม่มีช่องว่างที่ผู้เขียนใส่เอง ⇒ แต่งตัวคั่นไม่ได้ */
+function linkSeen(u: URL): LinkSeen {
+  const hops = hopHosts(u);
+  const path = u.pathname.length > PATH_MAX ? `${u.pathname.slice(0, PATH_MAX)}…` : `${u.pathname}${u.search ? "?…" : u.hash && hops.length > 0 ? "#…" : ""}`;
+  const to = hops.map(shownHost).join(" ");
+  return { text: `${shownHost(u.host)}${path}${to ? ` (→ ${to})` : ""}`, hosts: [u.host, ...hops] };
+}
+
+/**
+ * ปลายทางไม่ซ้ำของทุกลิงก์ใน **ข้อความดิบ** ของอีเมล (อีเมลส่งเป็นข้อความล้วน — โปรแกรมอีเมลทำลิงก์จากตัวอักษรที่เห็น ไม่ใช่จากแท็ก) · `null` = ไม่มีลิงก์
+ * เกิน 5 = 5 ลิงก์แรก แล้วบอกทุกโดเมนที่ยังไม่ได้แสดง · เป็นข้อมูลเสริม: เนื้อเต็มอยู่บรรทัดก่อนหน้าเสมอ
+ */
+function emailLinks(raw: string): string | null {
+  const found = new Map<string, Set<string>>();
+  const add = (l: LinkSeen) => { const had = found.get(l.text) ?? new Set(); found.set(l.text, had); for (const h of l.hosts) had.add(h); };
+  for (const m of raw.matchAll(ADDRESS)) {
+    const t = m[0].replace(/[.,;:!?)\]}*]{1,20}$/, "");
+    const web = /^https?:/i.test(t) ? t : /^[\\/]{2}/.test(t) ? `https:${t}` : null;
+    if (web) {
+      const u = webUrl(web);
+      if (u) add(linkSeen(u));
+      else if (/^https?:./i.test(t)) add({ text: cardText(say(t)).slice(0, 200), hosts: [] });
+      // ข้อความติดท้ายโดเมนโดยไม่เว้นวรรค ("https://evil.coวันนี้"): โปรแกรมอีเมลส่วนใหญ่ตัดลิงก์ที่อักษรอังกฤษตัวสุดท้าย
+      const ascii = /^https?:[\\/]{1,4}((?:[a-z0-9-]{1,63}\.){1,20}[a-z]{2,24})(?=[^\x00-\x7f])/i.exec(web);
+      const cut = ascii && webUrl(`https://${ascii[1]}`);
+      if (cut) add(linkSeen(cut));
+    } else if (/^[a-z]+:/i.test(t) && !BARE_HOST.test(t)) {
+      const s = cardText(say(t));
+      add({ text: s.length > PATH_MAX ? `${s.slice(0, PATH_MAX)}…` : s, hosts: [] });
+    } else {
+      const host = BARE_HOST.exec(t)?.[0] ?? "";
+      const u = /^www\./i.test(host) || t.includes("/") || BARE_TLD.test(host) ? webUrl(`https://${t}`) : null;
+      if (u) add(linkSeen(u));
+    }
+  }
   if (found.size === 0) return null;
-  const more = found.size - LINKS_MAX;
-  return `${[...found].slice(0, LINKS_MAX).join(", ")}${more > 0 ? ` และอีก ${more} ลิงก์` : ""}`;
+  const links = [...found];
+  const more = links.slice(LINKS_MAX);
+  // ชื่อโดเมนที่ 5 ลิงก์แรกแสดงแล้วแสดงซ้ำได้ (บอกว่าที่เหลือไปไหนให้ครบ)
+  const rest = [...new Set(more.flatMap(([, hosts]) => [...hosts]))].map(shownHost).join(", ");
+  return `${links.slice(0, LINKS_MAX).map(([text]) => text).join(", ")}${more.length > 0 ? ` และอีก ${more.length} ลิงก์${rest ? `ไปที่ ${rest}` : ""}` : ""}`;
 }
 
 /**
@@ -840,9 +905,9 @@ function customerMessages(input: unknown): [string, string, string][] {
     titled("LINE", { body: c.line }, tag);
     titled("SMS", { body: c.sms }, tag);
     if (isRecord(c.email)) {
-      const html = String(c.email.body ?? "");
-      titled("EMAIL", { ...c.email, body: htmlToText(html) }, tag);
-      const links = emailLinks(html);
+      // 🔴 ส่งเป็นข้อความล้วน (`core/email.ts` ช่อง text) ⇒ แท็ก/comment ถึงมือลูกค้าเป็นตัวอักษร — แสดงดิบ ห้ามแปลง HTML
+      titled("EMAIL", c.email, tag);
+      const links = typeof c.email.body === "string" ? emailLinks(c.email.body) : null;
       if (links) add(CHANNEL_TH.EMAIL!, "ลิงก์ในอีเมล", links, tag);
     }
     if (isRecord(c.push)) titled("PUSH", c.push, tag);

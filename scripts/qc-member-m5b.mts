@@ -1686,8 +1686,8 @@ try {
     chk("10.3", "บัตรที่ขายสาขาอื่นให้สมาชิกสาขาอื่น · ร้านอื่น · ระบบอื่น · ไม่มีจริง → 404 ข้อความเดียวกัน", far.every((r) => denied(r, 404, "not_found")) && new Set(far.map((r) => r.body.error.message_th)).size === 1, "404", far.map(sum));
     const mixed = await sell(owner, { recipient: { customerId: memFar } }); // ขายที่สาขา ก · เจ้าของเป็นสมาชิกสาขา ข
     const mid = mixed.body?.data?.giftCardId as string;
-    const [mA, mB2] = [await re(cardMgrA, mid), await re(cardMgrB, mid)];
-    chk("10.16", "บัตรขายจากสาขาตน แต่เจ้าของเป็นสมาชิกที่มองไม่เห็น → ออก PIN ไม่ได้ (404 ข้อความเดียวกัน) · คนที่เห็นเจ้าของทำได้", denied(mA, 404, "not_found") && mA.body.error.message_th === far[0]!.body.error.message_th && mB2.status === 200, "404/200", [sum(mA), mB2.status]);
+    const [mB2, mA] = [await re(cardMgrB, mid), await re(cardMgrA, mid)];
+    chk("10.16", "ตัดสินด้วยสาขาที่ขายบัตร: ขายจากสาขา ก ของสมาชิกสาขา ข → คนสาขา ก ออกได้ · คนสาขา ข ออกไม่ได้ (404 ข้อความเดียวกัน)", mA.status === 200 && denied(mB2, 404, "not_found") && mB2.body.error.message_th === far[0]!.body.error.message_th, "200/404", [sum(mA).slice(0, 60), sum(mB2)]);
     chk("10.4", "ที่ปฏิเสธไม่เปลี่ยน PIN เดิม", await pinOf(sold.pin), "PIN เดิมใช้ได้", "ใช้ไม่ได้");
     await setCard(id, { pinFailedCount: 5, pinLockedUntil: new Date(Date.now() + 600_000) });
     const K = `${TAG}-pin-1`;
@@ -1745,7 +1745,7 @@ try {
     chk("10.15", "คีย์ API (แม้ชุดผู้ดูแล) ออก PIN ไม่ได้ — ต้องคนยืนยันในแอป · ตารางเครื่องมือมีเหตุผลที่ยังไม่เปิด", denied(key, 403, "human_confirmation_required") && (await pinOf(last)) && !!(mc.MEMBER_OPS_NOT_EXPOSED["giftcards.pin.reissue"] ?? mc.MEMBER_COVERAGE.prefixRules.find((r: Any) => "giftcards.pin.reissue".startsWith(r.prefix))), "403", sum(key).slice(0, 160));
   }
 
-  // ═══ 10ข ออก PIN ใหม่ × สวิตช์เห็นสมาชิกทุกสาขา (มติเจ้าของ 26 ธ.ค.: เรื่องเงิน ⇒ จำกัดตามสาขาเสมอ ไม่ขึ้นกับสวิตช์) ═══
+  // ═══ 10ข ออก PIN ใหม่ = เฉพาะบัตรที่ขายจากสาขาตน (มติ 27 ธ.ค. · ไม่ขึ้นกับสาขาของเจ้าของบัตร การมาใช้บริการ หรือสวิตช์เห็นทุกสาขา) ═══
   await cool();
   {
     const why = { confirm: true, reason: "ทดสอบสวิตช์เห็นทุกสาขา" };
@@ -1763,6 +1763,7 @@ try {
     const nearB = await card({ recipient: { customerId: memA }, unitId: UB }); // ขายที่สาขา ข · เจ้าของ = สมาชิกสาขา ก
     const printA = await card({ recipient: { print: true } });
     const printB = await card({ recipient: { print: true }, unitId: UB });
+    const noSale = await card({ recipient: { customerId: memA } }); // ข้อมูลเก่า: ไม่มีบิลขาย · เจ้าของ = สมาชิกสาขา ก
     const no404 = (await re(owner, `c${rand}ghost`)).body?.error?.message_th as string;
     const hidden = (r: Res) => denied(r, 404, "not_found") && r.body.error.message_th === no404;
     /** คนกดยืนยันที่ไม่ได้มาทางแอป (op ตรง ไม่ผ่านด่านของทางเข้าแอป) และบริการตรง — ต้องได้ผลเท่ากัน */
@@ -1782,34 +1783,48 @@ try {
 
     const on = await setAll(true);
     const seen = await app(staffA, "GET", `/members/${memFar}`);
-    const far = [farA, farB];
-    const byId = [await re(cardMgrA, farA.id), await re(cardMgrA, farB.id), await re(cardMgrA, farA.num)];
-    const kept = [await pinOk(farA, farA.pin), await pinOk(farB, farB.pin)];
-    chk("10.20", "สวิตช์เปิด: คนจำกัดสาขา ก ออก PIN ให้บัตรของสมาชิกสาขา ข ไม่ได้ แม้มองเห็นสมาชิกและบัตรขายที่สาขา ก → 404 ข้อความเดียวกับไม่มีจริง", on === true && seen.status === 200 && byId.every(hidden), "404×3", [on, seen.status, ...byId.map((r) => sum(r).slice(0, 90))]);
-    chk("10.21", "ที่ปฏิเสธ: PIN เดิมยังใช้ได้ · ไม่มีรายการ PIN_REISSUE · ไม่มี AuditLog", kept.every(Boolean) && isDeepStrictEqual(await marks(far), [0, 0]), "ใช้ได้ 0/0", [kept, await marks(far)]);
-    const m0 = await marks(far);
-    const op = [await person1(cardMgrA, [UA], farA.id), await person1(cardMgrA, [UA], farB.num), await person1(cardMgrA, [UA], `c${rand}ghost`)];
-    const sv = [await service(cardMgrA, [UA], farA), await service(cardMgrA, [UA], farB), await service(cardMgrA, [UA], { id: `c${rand}ghost` })];
-    chk("10.22", "คนยืนยันที่ไม่ผ่านด่านของทางแอป (op ตรง · บริการตรง) ก็ตัดสินด้วยสาขาของคนนั้น → 404 เท่ากับไม่มีจริง ไม่มีร่องรอย", [...op, ...sv].every((x) => x.startsWith("404 ")) && new Set([...op, ...sv]).size === 1 && isDeepStrictEqual(await marks(far), m0), "404×6", [op, sv, await marks(far)].map((x) => JSON.stringify(x).replace(/ok \d{6}/g, "ok ******")));
+    const other = [farB, nearB]; // ขายจากสาขา ข ทั้งคู่
+    const byId = [await re(cardMgrA, nearB.id), await re(cardMgrA, nearB.num), await re(cardMgrA, farB.id)];
+    const kept = [await pinOk(farB, farB.pin), await pinOk(nearB, nearB.pin)];
+    chk("10.20", "สวิตช์เปิด: คนจำกัดสาขา ก ออก PIN ให้บัตรที่ขายจากสาขา ข ไม่ได้ แม้เจ้าของบัตรเป็นสมาชิกสาขา ก → 404 ข้อความเดียวกับไม่มีจริง", on === true && seen.status === 200 && byId.every(hidden), "404×3", [on, seen.status, ...byId.map((r) => sum(r).slice(0, 90))]);
+    chk("10.21", "ที่ปฏิเสธ: PIN เดิมยังใช้ได้ · ไม่มีรายการ PIN_REISSUE · ไม่มี AuditLog", kept.every(Boolean) && isDeepStrictEqual(await marks(other), [0, 0]), "ใช้ได้ 0/0", [kept, await marks(other)]);
+    const m0 = await marks(other);
+    const op = [await person1(cardMgrA, [UA], nearB.id), await person1(cardMgrA, [UA], farB.num), await person1(cardMgrA, [UA], `c${rand}ghost`)];
+    const sv = [await service(cardMgrA, [UA], nearB), await service(cardMgrA, [UA], farB), await service(cardMgrA, [UA], { id: `c${rand}ghost` })];
+    chk("10.22", "คนยืนยันที่ไม่ผ่านด่านของทางแอป (op ตรง · บริการตรง) ก็ตัดสินด้วยสาขาของคนนั้น → 404 เท่ากับไม่มีจริง ไม่มีร่องรอย", [...op, ...sv].every((x) => x.startsWith("404 ")) && new Set([...op, ...sv]).size === 1 && isDeepStrictEqual(await marks(other), m0), "404×6", [op, sv, await marks(other)].map((x) => JSON.stringify(x).replace(/ok \d{6}/g, "ok ******")));
     let noTool = "";
-    try { noTool = `ok ${await tools.dispatchMemberKind({ tenantId: S.t, systemId: S.sys.MEMBER, ...who(cardMgrA, [UA]), proposalId: `${TAG}-${++seq}` }, "member.giftcards.pin.reissue", { opId: "giftcards.pin.reissue", systemId: S.sys.MEMBER, input: why, params: { number: nearB.id } })}`; } catch (e) { noTool = (e as Error).message; }
-    chk("10.23", "ข้อเสนอของผู้ช่วย/AI ภายนอกยังออก PIN ไม่ได้เลย (คำสั่งนี้ไม่มีเครื่องมือ)", noTool.includes("ไม่รู้จักคำสั่ง") && isDeepStrictEqual(await marks([nearB]), [0, 0]), "ไม่รู้จักคำสั่ง", noTool.slice(0, 120));
+    try { noTool = `ok ${await tools.dispatchMemberKind({ tenantId: S.t, systemId: S.sys.MEMBER, ...who(cardMgrA, [UA]), proposalId: `${TAG}-${++seq}` }, "member.giftcards.pin.reissue", { opId: "giftcards.pin.reissue", systemId: S.sys.MEMBER, input: why, params: { number: farA.id } })}`; } catch (e) { noTool = (e as Error).message; }
+    chk("10.23", "ข้อเสนอของผู้ช่วย/AI ภายนอกยังออก PIN ไม่ได้เลย (คำสั่งนี้ไม่มีเครื่องมือ)", noTool.includes("ไม่รู้จักคำสั่ง") && isDeepStrictEqual(await marks([farA]), [0, 0]), "ไม่รู้จักคำสั่ง", noTool.slice(0, 120));
     await cool();
-    const near = await re(cardMgrA, nearB.id);
-    const nearOp = await person1(cardMgrA, [UA], nearB.id);
-    const own = [await re(owner, farA.id), await re(owner, nearB.id), await re(cardMgrB, farB.id)];
-    chk("10.24", "สวิตช์เปิด: บัตรของสมาชิกสาขาตนออกได้ (แม้ขายที่สาขาอื่น) · เจ้าของร้านออกได้ทั้งสองสาขา · คนสาขา ข ออกให้สมาชิกสาขา ข ได้", near.status === 200 && nearOp.startsWith("ok ") && own.every((r) => r.status === 200) && (await pinOk(farA, own[0]!.body.data.pin)) && !(await pinOk(farA, farA.pin)), "200", [near.status, nearOp.slice(0, 3), ...own.map((r) => r.status)]);
+    const mine = await re(cardMgrA, farA.id);
+    const mineOp = await person1(cardMgrA, [UA], farA.id);
+    const own = [await re(owner, farA.id), await re(owner, nearB.id), await re(cardMgrB, nearB.id), await re(cardMgrB, farB.id)];
+    chk("10.24", "สวิตช์เปิด: บัตรที่ขายจากสาขาตนออกได้ แม้เจ้าของบัตรเป็นสมาชิกสาขาอื่น · เจ้าของร้านออกได้ทั้งสองสาขา", mine.status === 200 && mineOp.startsWith("ok ") && own.every((r) => r.status === 200) && (await pinOk(farA, own[0]!.body.data.pin)) && !(await pinOk(farA, farA.pin)), "200", [sum(mine).slice(0, 60), mineOp.slice(0, 3), ...own.map((r) => r.status)]);
     const pr = [await re(cardMgrA, printA.id), await re(cardMgrA, printB.id), await re(cardMgrB, printB.id)];
     chk("10.25", "สวิตช์เปิด: บัตรไม่มีเจ้าของ = เฉพาะที่ขายจากสาขาตน (เดิม)", pr[0]!.status === 200 && hidden(pr[1]!) && pr[2]!.status === 200, "200/404/200", pr.map((r) => r.status));
-    const visit = await P.memberActivity.create({ data: { tenantId: S.t, customerId: memFar, module: "pos", type: "VISIT", summary: "ซื้อของ", unitId: UA } });
-    const came = await re(cardMgrA, farB.id);
-    await P.memberActivity.delete({ where: { id: visit.id } });
-    const gone = await re(cardMgrA, farB.id);
-    chk("10.26", "สมาชิกสาขา ข ที่เคยซื้อที่สาขา ก = คนของสาขา ก ด้วย (ตัวตัดสินเดียวกับตอนสวิตช์ปิด)", came.status === 200 && hidden(gone), "200/404", [sum(came).slice(0, 60), gone.status]);
+
+    // ทางอ้อม: ขาย 1 บาทที่สาขา ก โดยแนบสมาชิกสาขา ข → แถวเดียวกับที่ `member-bridges.ts` recordSpendOnce เขียน
+    const { ownMemberIds } = (await import("@/lib/modules/member")) as Any;
+    const isOwn = async () => !!(await ownMemberIds({ tenantId: S.t, systemId: S.sys.MEMBER }, who(cardMgrA, [UA]), [memFar]))?.has(memFar);
+    const before = await isOwn();
+    const visit = await P.memberActivity.create({ data: { tenantId: S.t, customerId: memFar, unitId: UA, module: "pos", type: "PURCHASE", refType: "PosSale", refId: `qc-${TAG}-baht`, summary: "ชำระเงิน ฿1 (ใบเสร็จ —)", data: { netSatang: 100, receiptNo: null, pointsEarned: 0, voucherUsed: 0, stampsAdded: 0 } } });
+    const m1 = await marks([farB]);
+    const farPin = own[3]!.body?.data?.pin as string;
+    const came = [sum(await re(cardMgrA, farB.id)).slice(0, 60), await person1(cardMgrA, [UA], farB.id), await service(cardMgrA, [UA], farB)];
+    chk("10.26", "ทางอ้อม: สมาชิกสาขา ข เพิ่งถูกแนบกับบิล 1 บาทที่สาขา ก (นับเป็นคนของสาขา ก แล้ว) → บัตรที่ขายจากสาขา ข ยังออก PIN ไม่ได้ทุกทาง · PIN เดิมใช้ได้ ไม่มีร่องรอย", !before && (await isOwn()) && came.every((x) => x.startsWith("404 ")) && isDeepStrictEqual(await marks([farB]), m1) && (await pinOk(farB, farPin)), "404×3", [before, await isOwn(), came.map((x) => x.replace(/ok \d{6}/, "ok ******")), m1, await marks([farB])]);
+
+    const billOf = (await P.giftCard.findUniqueOrThrow({ where: { id: noSale.id }, select: { saleId: true } })).saleId as string;
+    await setCard(noSale.id, { saleId: null });
+    const orphan = [await re(cardMgrA, noSale.id), await re(owner, noSale.id)];
+    chk("10.28", "บัตรที่ไม่มีบิลขาย: คนจำกัดสาขาออกไม่ได้แม้เจ้าของเป็นสมาชิกสาขาตน · เจ้าของร้านออกได้", hidden(orphan[0]!) && orphan[1]!.status === 200, "404/200", orphan.map((r) => r.status));
+
     const off = await setAll(false);
     await cool();
-    const back = [await re(cardMgrA, farA.id), await re(cardMgrA, nearB.id), await re(cardMgrB, farA.id), await re(owner, farA.id)];
-    chk("10.27", "สวิตช์ปิด → ผลเท่ากับตอนเปิดทุกราย", off === false && hidden(back[0]!) && back.slice(1).every((r) => r.status === 200), "404/200×3", [off, ...back.map((r) => r.status)]);
+    const no = [await re(cardMgrA, nearB.id), await re(cardMgrA, farB.id), await re(cardMgrA, printB.id), await re(cardMgrB, farA.id), await re(cardMgrA, noSale.id)];
+    const yes = [await re(cardMgrA, farA.id), await re(cardMgrA, printA.id), await re(cardMgrB, nearB.id), await re(cardMgrB, farB.id), await re(owner, farA.id), await re(owner, nearB.id), await re(owner, noSale.id)];
+    chk("10.27", "สวิตช์ปิด → ผลเท่ากับตอนเปิดทุกราย", off === false && no.every(hidden) && yes.every((r) => r.status === 200), "404×5 200×7", [off, no.map((r) => r.status), yes.map((r) => r.status)]);
+    await setCard(noSale.id, { saleId: billOf });
+    await P.memberActivity.delete({ where: { id: visit.id } });
   }
 
   // ═══ 11 ทางคีย์ API และข้อเสนอของผู้ช่วย ต้องเข้มเท่าทางแอป ═══
