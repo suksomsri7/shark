@@ -3,7 +3,7 @@
 แต่ละ session แก้เฉพาะบล็อกของตัวเอง · บนสุดของบล็อก = ล่าสุด · คำขอรวมเข้า main เขียนที่นี่
 
 ## ฐาน (`session/native-base`)
-- ✅ 26 ธ.ค. ~22:20 ไทย · **🚀 จอ CRM (จอดีล + ชุดสอง) ขึ้น production แล้ว — main = `9f26e1f95`** · คำสั่งเจ้าของพิมพ์ในห้องฐาน: "push จอ CRM + เปิดสวิตช์ CRM ให้ SIAM DIVE CENTER + OTA · อนุญาตอ่านฐานจริงแบบอ่านอย่างเดียวเพื่อเช็กว่า CRM ของร้านเป็นรุ่น 2"
+- ✅ 26 ธ.ค. ~22:05 ไทย · **🚀 จอ CRM (จอดีล + ชุดสอง) ขึ้น production แล้ว — main = `9f26e1f95`** · คำสั่งเจ้าของพิมพ์ในห้องฐาน: "push จอ CRM + เปิดสวิตช์ CRM ให้ SIAM DIVE CENTER + OTA · อนุญาตอ่านฐานจริงแบบอ่านอย่างเดียวเพื่อเช็กว่า CRM ของร้านเป็นรุ่น 2"
   - push แบบ ff `759a73226..9f26e1f95` (ตรวจก่อนว่า origin/main ยัง `759a73226`) · Vercel `dpl_6L4qpsrVxaFJje8pdhi1QBXbxUHP` READY · ตรวจ production: /login 200 · /api/mobile/me 401 · /api/mobile/v1/crm/deals 401 · /api/mobile/v1/kanban/boards 401 · เส้นทางไม่มีจริง 404 · ไม่มี migration
   - ทรี worker VPS `/root/projects/shark-in-th` = `9f26e1f95` (ff · ไม่มี prisma/package เปลี่ยน) · crm-cron รอบนาทีหลังอัปเดต ล้ม 0
   - เช็กฐานจริง (อ่านอย่างเดียว · ธุรกรรม READ ONLY): `siam-dive-center` มี CRM 2 ใบ — ใบที่ active `cmtdvoopr000004jpf1vaply9` uiVersion 2 · อีกใบ inactive (ไม่ถูกแตะ)
