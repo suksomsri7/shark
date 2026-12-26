@@ -165,10 +165,13 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   const sys = open?.sys ?? home;
   // เมนู ⋯ ของระบบ (SysMenu.png): ภาพรวม · รายงาน · กฎอัตโนมัติ — สองแถวหลังขึ้นเมื่อยังไม่เคยถูกปฏิเสธในรอบนี้ (gate.ts) · ปฏิทินงานรวมและตั้งค่าระบบยังไม่มีจอ
   const owner = `${user?.id ?? ""}:${tenantId}`;
+  // ร้านที่มีบอร์ดงานหลายระบบ: หน้ารวมทุกระบบ แต่รายงาน/กฎของเมนูนี้เปิดได้ทีละระบบ (ระบบแรก) ⇒ ขึ้นชื่อระบบที่จะเปิดให้เห็นตรง ๆ ไม่เขียน "ทุกบอร์ด" เกินจริง (เลือกระบบเองยังไม่ทำ — K7b-notes)
+  const homeName = (data.systems?.length ?? 0) > 1 ? (data.systems?.find((x) => x.id === home)?.label ?? null) : null;
+  const sysTitle = (key: "reportsTitle" | "rulesTitle") => (homeName ? `${t(key)} · ${homeName}` : t(key));
   const menuRows = [
     { id: "overview", title: t("overviewTitle"), press: () => router.push({ pathname: "/kanban/overview", params: only ? { sys: only } : {} }) },
-    ...(home && !isShut(owner, "reports") ? [{ id: "reports", title: t("reportsTitle"), press: () => router.push({ pathname: "/kanban/reports", params: { sys: home } }) }] : []),
-    ...(home && !isShut(owner, "rules:*") ? [{ id: "rules", title: t("rulesTitle"), press: () => router.push({ pathname: "/kanban/rules/[boardId]", params: { boardId: "pick", sys: home } }) }] : []),
+    ...(home && !isShut(owner, "reports") ? [{ id: "reports", title: sysTitle("reportsTitle"), press: () => router.push({ pathname: "/kanban/reports", params: { sys: home } }) }] : []),
+    ...(home && !isShut(owner, "rules:*") ? [{ id: "rules", title: sysTitle("rulesTitle"), press: () => router.push({ pathname: "/kanban/rules/[boardId]", params: { boardId: "pick", sys: home } }) }] : []),
   ];
   return (
     <View style={styles.root}>

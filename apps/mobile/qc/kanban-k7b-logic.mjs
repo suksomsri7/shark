@@ -1,9 +1,12 @@
 // ข้อสอบตรรกะล้วนของใบ K7b: กฎอัตโนมัติ (รายการ · สวิตช์ · ลบ · ประวัติ) และรายงาน — rulesStore.ts · reports.ts · gate.ts · wire/api กับทะเบียนจริง
-// รัน (จากรากรีโป): bash scripts/iso.sh pnpm exec tsx apps/mobile/qc/kanban-k7b-logic.mjs   → JSON_SUMMARY · exit 1 เมื่อมีข้อแดง
-//   🔴 iso.sh ไม่ส่งต่อตัวแปร env — ใส่หลัง iso.sh: bash scripts/iso.sh env SERVER_ROOT=… K5_SRC=… pnpm exec tsx …
-//   SERVER_ROOT = รากโค้ดเซิร์ฟเวอร์ (อ่านทะเบียน/ตารางประตูแอปอย่างเดียว) · K5_SRC = โฟลเดอร์โค้ดที่ใส่บั๊กจงใจ (ข้อสอบต้องแดง)
+// รัน (จากรากรีโป): pnpm exec tsx apps/mobile/qc/kanban-k7b-logic.mjs   → JSON_SUMMARY · exit 1 เมื่อมีข้อแดง
+//   🔴 ต้องผ่าน `pnpm exec tsx` เท่านั้น — สั่งด้วย `node` ตรงล้มเพราะข้อสอบนำเข้าไฟล์ .ts ของเซิร์ฟเวอร์ (ทะเบียนคำสั่ง · describeRule · serialize)
+//   ตัวแปรสภาพแวดล้อม (ใส่หน้า pnpm): SERVER_ROOT=/root/projects/shark-native-kanban (ตรวจกับเซิร์ฟเวอร์รุ่นถัดไป · ไม่ใส่ = production = worktree นี้) · K5_SRC=<โฟลเดอร์สำเนา src/features/kanban ที่ใส่บั๊กจงใจ> (ข้อสอบต้องแดง)
+//   ถ้าห่อด้วย iso.sh: iso.sh ไม่ส่งต่อ env — ใส่หลัง iso.sh: bash scripts/iso.sh env SERVER_ROOT=… K5_SRC=… pnpm exec tsx …
+//   🔴 คำตอบจำลองสร้างจากรูปของเซิร์ฟเวอร์จริง: boardRow (serialize.ts) · describeRule/describeAction (automation.ts) · เทมเพลตข้อความล้ม executeActions (ตรวจว่ายังอยู่ในโค้ดเซิร์ฟเวอร์ ไม่งั้นแดง) · รูป overview (overview.ts)
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,7 +24,7 @@ const STUB = {
   "@/src/api/client": "export class ApiError extends Error { constructor(s, c, d) { super(c); this.status = s; this.code = c; this.detail = d; } } export const BASE_URL = 'http://x'; export const api = async () => ({ items: [] });",
 };
 await build({
-  stdin: { contents: ["rulesStore", "reports", "gate", "wire", "people", "strings", "net", "api"].map((f) => `export * from "./${f}.ts";`).join("\n"), resolveDir: SRC, loader: "ts" },
+  stdin: { contents: ["rulesStore", "rulesPick", "reports", "gate", "wire", "people", "strings", "net", "api"].map((f) => `export * from "./${f}.ts";`).join("\n"), resolveDir: SRC, loader: "ts" },
   bundle: true, format: "esm", platform: "node", outfile: join(dir, "m.mjs"), logLevel: "error",
   plugins: [{ name: "app", setup(b) {
     b.onResolve({ filter: /./ }, (a) => (a.path in STUB ? { path: a.path, namespace: "stub" } : null));
@@ -31,10 +34,13 @@ await build({
 });
 const M = await import(pathToFileURL(join(dir, "m.mjs")).href);
 rmSync(dir, { recursive: true, force: true });
-const { RulesStore, RunsStore, whenText, ruleOf, runOf, runsOf, safeReason, rulesApi, runsApi, reportsApi, blockOf, shutBy, isShut, resetGate, openRows, openBars, lateRows, people, loadBars, weeks, ageBars, ageCols, kbTranslate, REPORT_TABS, TAB_KEY } = M;
+const { RulesStore, RunsStore, rulesPick, dropEnd, sentenceOf, shutWhy, shutEntry, whenText, ruleOf, runOf, runsOf, safeReason, rulesApi, runsApi, reportsApi, blockOf, shutBy, isShut, resetGate, openRows, openBars, lateRows, people, loadBars, weeks, ageBars, ageCols, kbTranslate, REPORT_TABS, TAB_KEY } = M;
 const from = (f) => import(pathToFileURL(join(SERVER, "src/lib", f)).href);
 const { KANBAN_OPS } = await from("modules/kanban/api/registry.ts");
 const { KANBAN_APP_ACCESS } = await from("modules/kanban/api/app-access.ts");
+const { describeRule, describeAction } = await from("modules/kanban/automation.ts");
+const { boardRow } = await from("modules/kanban/api/serialize.ts");
+const serverSrc = (f) => readFileSync(join(SERVER, "src/lib/modules/kanban", f), "utf8");
 
 const err = (status, code = "x", messageEn) => Object.assign(new Error(code), { status, code, messageEn });
 const UNKNOWN = () => err(404, "not_found", "No API operation matches this path.");
@@ -137,7 +143,7 @@ await test("ประวัติ: หน้าแรก + โควตา · �
 await test("ประวัติล้ม: หน้าแรกล้ม = ไม่มีรายการ+ข้อผิดพลาด โหลดใหม่ได้ · หน้าถัดไปล้ม = รายการเดิมอยู่ ลองใหม่ได้ ไม่ข้ามหน้า", async () => {
   const w = runWorld([err(500, "internal"), { items: [RUN(1)], nextCursor: "c1", usage: null }, err(500, "internal"), { items: [RUN(2)], nextCursor: null, usage: null }]);
   await w.s.load(); eq([w.s.state.items, w.s.state.error.status], [null, 500], "แรกล้ม"); await w.s.load(); eq(w.s.state.error, null, "ใหม่");
-  await w.s.next(); eq([w.s.state.items.length, w.s.state.error.status, w.s.state.busy], [1, 500, false], "ถัดไปล้ม"); await w.s.next(); eq([w.s.state.items.map((x) => x.id), w.calls], [["n1", "n2"], [null, null, "c1", "c1"]], "ลองหน้าเดิม");
+  await w.s.next(); eq([w.s.state.items.length, w.s.state.error.status, w.s.state.busy], [1, 500, false], "ถัดไปล้ม"); await w.s.next(true); eq([w.s.state.items.map((x) => x.id), w.calls], [["n1", "n2"], [null, null, "c1", "c1"]], "ลองหน้าเดิม");
 });
 await test("แถวประวัติ: สำเร็จ/ล้มเป็นคำ · ล้ม = ขั้นที่ + ชื่อขั้น + เหตุที่ปลอดภัย · เว็บฮุคไม่บอกเหตุ · ข้อความระบบ/ที่อยู่ไม่ถึงจอ · กฎที่ลบแล้วเป็น null", () => {
   const f = (detail, o = {}) => runOf({ id: "x", ruleName: "กฎ", status: "FAILED", detail, createdAt: "2024-12-24T09:00:00Z", ...o });
@@ -154,7 +160,7 @@ await test("เวลาของแถว: วันนี้ · เมื่�
 
 // ───────── ทางเข้า / สิทธิ์ ─────────
 await test("ทางเข้า: 403 = ไม่มีสิทธิ์ · ไม่รู้จักคำสั่ง = รุ่นเซิร์ฟเวอร์ · เน็ตหลุด/5xx = ไม่ใช่การปิด · ปิดแล้วจำ · ไม่มีคำสั่ง = ทุกบอร์ดของร้าน · ไม่ข้ามคนหรือร้าน", () => {
-  eq([blockOf(err(403, "scope_missing")), blockOf(UNKNOWN()), blockOf(err(500)), blockOf(err(null)), blockOf(err(404, "not_found", "ไม่พบบอร์ด")), blockOf(err(405, "method_not_allowed"))], ["denied", "missing", null, null, null, "missing"], "แยก");
+  eq([blockOf(err(403, "scope_missing")), blockOf(err(403, "forbidden")), blockOf(UNKNOWN()), blockOf(err(500)), blockOf(err(null)), blockOf(err(404, "not_found", "ไม่พบบอร์ด")), blockOf(err(405, "method_not_allowed"))], ["scope", "denied", "missing", null, null, null, "missing"], "แยก (scope_missing = ขาดสิทธิ์ระดับร้าน · forbidden = ไม่ใช่ผู้ดูแลบอร์ดนี้)");
   resetGate(); shutBy("u:t", "rules:b1", "denied"); eq([isShut("u:t", "rules:b1"), isShut("u:t", "rules:b2"), isShut("u2:t", "rules:b1"), isShut("u:t2", "rules:b1")], [true, false, false, false], "เฉพาะบอร์ด");
   shutBy("u:t", "rules:b9", "missing"); eq([isShut("u:t", "rules:b2"), isShut("u:t", "rules:*"), isShut("u:t", "reports")], [true, true, false], "ทั้งร้าน"); shutBy("u:t", "reports", "denied"); eq(isShut("u:t", "reports"), true, "รายงาน"); resetGate();
 });
@@ -181,19 +187,39 @@ await test("ประตูแอปของรุ่นนี้: คำสั
 });
 
 // ───────── รายงาน ─────────
-await test("แท็บค้าง: ใช้ตัวเลขที่ boards.list ส่งมา · ขาดช่องใดช่องหนึ่ง = null ไม่เดา · เลือกบอร์ดเดียว · เซิร์ฟเวอร์ไม่ส่ง overdue = 0", () => {
-  const B = [{ id: "a", name: "ก", openCount: 8, overdueCount: 2 }, { id: "b", name: "ข", openCount: 4 }];
-  eq(openRows(B, null), [{ id: "a", name: "ก", open: 8, late: 2 }, { id: "b", name: "ข", open: 4, late: 0 }], "ทุกบอร์ด"); eq(openRows(B, "b"), [{ id: "b", name: "ข", open: 4, late: 0 }], "บอร์ดเดียว");
-  eq([openRows([{ id: "a", name: "ก" }], null), openRows([{ id: "a", name: "ก", openCount: 1 }, { id: "b", name: "ข" }], null), openRows([], null)], [null, null, null], "รุ่นก่อน"); eq(openBars(openRows(B, null)).map((x) => [x.n, x.part]), [[8, 1], [4, 0.5]], "แท่ง");
+// ───────── ก1: แท็บ "ค้าง" ───────── รูปคำตอบสร้างจากเซิร์ฟเวอร์จริง: boardRow (serialize.ts) = ไม่มี openCount · รุ่นถัดไปเติม openCount/overdueCount ใน boards.list (ops/boards.ts) · overview (overview.ts: boards[].count = ค้างทั้งหมดไม่ขึ้นกับตัวกรอง · groups[{key: boardId, rowIds}] = เฉพาะบอร์ดที่มีการ์ดตรงตัวกรอง)
+const OPEN_WORLD = [{ id: "a", name: "ก", open: 8, late: 2 }, { id: "b", name: "ข", open: 4, late: 0 }, { id: "c", name: "ค", open: 0, late: 0 }];
+const boardsSrc = serverSrc("api/ops/boards.ts");
+const SERVER_SENDS_OPEN = /openCount: n\?\.open/.test(boardsSrc); // รุ่นถัดไปส่งเอง · production ไม่ส่ง
+const boardsAnswer = (list) => list.map((b) => ({ ...boardRow({ id: b.id, name: b.name, description: null, color: "blue", unitId: null, visibility: "TENANT", status: "ACTIVE", starred: false, createdAt: new Date(), updatedAt: new Date(), _count: { cards: b.open } }), ...(SERVER_SENDS_OPEN ? { openCount: b.open, overdueCount: b.late } : {}) }));
+const overviewAnswer = (list, q) => { const only = q.search.get("board"); const pool = only ? list.filter((b) => b.id === only) : list; return { rows: [], total: pool.reduce((n, b) => n + b.late, 0), page: 1, pageSize: 1, boards: list.map((b) => ({ id: b.id, name: b.name, color: "blue", count: b.open })), ...(q.search.get("group") === "board" ? { groups: pool.filter((b) => b.late > 0).map((b) => ({ key: b.id, label: b.name, rowIds: Array.from({ length: b.late }, (_, i) => `${b.id}${i}`) })) } : {}), totals: { open: 12, overdue: 2, dueToday: 0, dueWeek: 0 } }; };
+const openRun = async (list, overview = null) => { asked.length = 0; answer = (q) => (q.path === "/boards" ? { data: boardsAnswer(list), viewerCan: { createBoard: true } } : q.path === "/overview" ? (overview ? overview(q) : { data: overviewAnswer(list, q) }) : { data: {} }); const r = await reportsApi.open(scope); return { r, paths: asked.map((q) => q.path) }; };
+await test("แท็บค้าง (ก1): boards.list ไม่ส่งตัวเลข (production) ⇒ ถอยไปใช้ overview ต่อบอร์ด · รุ่นที่ส่งเอง = ไม่ถามซ้ำ · เลือกบอร์ดแล้วตัวเลขเปลี่ยนตามบอร์ดจริง", async () => {
+  const x = await openRun(OPEN_WORLD); eq(x.paths, SERVER_SENDS_OPEN ? ["/boards"] : ["/boards", "/overview"], "คำขอ");
+  const all = openRows(x.r.boards, null, x.r.counts); eq(all, [{ id: "a", name: "ก", open: 8, late: 2 }, { id: "b", name: "ข", open: 4, late: 0 }, { id: "c", name: "ค", open: 0, late: 0 }], "ทุกบอร์ด");
+  eq([openRows(x.r.boards, "a", x.r.counts)[0].late, openRows(x.r.boards, "b", x.r.counts)[0].late, openRows(x.r.boards, "a", x.r.counts)[0].open], [2, 0, 8], "เลือกบอร์ดแล้วเปลี่ยน");
+  if (!SERVER_SENDS_OPEN) { eq(opFits("overview", asked[1]), [true, true, true, true], "overview ตรงทะเบียน"); eq([asked[1].search.get("group"), asked[1].search.get("due")], ["board", "overdue"], "ตัวกรอง"); eq(x.r.counts, { a: { open: 8, late: 2 }, b: { open: 4, late: 0 }, c: { open: 0, late: 0 } }, "counts"); }
+  else eq(x.r.counts, null, "รุ่นที่ส่งเอง ไม่ใช้ counts");
+  eq(openBars(all).map((b) => [b.n, b.part]), [[8, 1], [4, 0.5], [0, 0]], "แท่ง");
+});
+await test("แท็บค้าง: ร้านที่ไม่มีบอร์ด = [] (จอว่างปกติ ไม่ใช่ null/ข้อความ 'เซิร์ฟเวอร์รุ่นนี้…') · ไม่ยิง overview เปล่า ๆ · ไม่มีตัวเลขเลย (ไม่มีคำสั่ง/ไม่มีสิทธิ์) = null ไม่เดา · เซิร์ฟเวอร์ล้ม = โยนให้จอแสดงผิดพลาด", async () => {
+  const e = await openRun([]); eq([e.paths, openRows(e.r.boards, null, e.r.counts)], [["/boards"], []], "ไม่มีบอร์ด");
+  eq([openRows([], "x", null), openRows([{ id: "a", name: "ก", openCount: 1 }], "zzz", null)], [[], []], "บอร์ดที่เลือกไม่อยู่ในรายการ = ว่าง");
+  if (!SERVER_SENDS_OPEN) {
+    const m = await openRun(OPEN_WORLD, () => ({ status: 404, error: { code: "not_found", message_en: "No API operation matches this path." } })); eq([m.r.counts, openRows(m.r.boards, null, m.r.counts)], [null, null], "ไม่มีคำสั่ง");
+    const d = await openRun(OPEN_WORLD, () => ({ status: 403, error: { code: "scope_missing", message_en: "x" } })); eq(openRows(d.r.boards, null, d.r.counts), null, "ไม่มีสิทธิ์");
+    let thrown = null; try { await openRun(OPEN_WORLD, () => ({ status: 500, error: { code: "internal", message_en: "x" } })); } catch (x) { thrown = x; } eq(thrown?.status, 500, "5xx โยนต่อ");
+  }
+  eq([openRows([{ id: "a", name: "ก" }], null), openRows([{ id: "a", name: "ก", openCount: 1 }, { id: "b", name: "ข" }], null), openRows([{ id: "a", name: "ก", openCount: 1 }, { id: "b", name: "ข" }], null, { a: { open: 1, late: 0 } })], [null, null, null], "ขาดตัวเลขของบอร์ดใด = null ไม่เดา");
 });
 await test("ภาระงาน: แท่งตามจำนวนค้าง ใหญ่สุด = เต็ม · ยังไม่มีคนรับ = คำแทน แตะไม่ได้ · ชื่อที่เป็นอีเมล/เบอร์ไม่ถึงจอ", () => {
   const p = people({ rows: [{ userId: "u1", name: "ธนา", open: 12, overdue: 3, dueWeek: 2, done30d: 9 }, { userId: "u2", name: "puk@shop.co", open: 6, overdue: 0, dueWeek: 1, done30d: 0 }, { userId: "none", name: "ไม่มีผู้รับผิดชอบ", open: 3, overdue: 1, dueWeek: 0, done30d: 0 }] }, "th");
   eq(p.map((x) => [x.name, x.userId]), [["ธนา", "u1"], ["พนักงานที่ยังไม่ตั้งชื่อ (u2)", "u2"], ["ยังไม่มีคนรับ", null]], "ชื่อ"); eq(loadBars(p).map((b) => [b.n, b.part]), [[12, 1], [6, 0.5], [3, 0.25]], "แท่ง"); eq(p[0], { key: "u1", userId: "u1", name: "ธนา", open: 12, late: 3, week: 2, done: 9 }, "ตัวเลขตามเซิร์ฟเวอร์");
   eq(people({ rows: [] }, "en"), [], "ว่าง"); eq(people({ rows: [{ userId: "none", name: "", open: 1, overdue: 0, dueWeek: 0, done30d: 0 }] }, "en")[0].name, "Unassigned", "อังกฤษ");
 });
-await test("เลยกำหนด · ผลงาน · อายุงาน: แปลงตรงตามเซิร์ฟเวอร์ (ไม่คิดซ้ำ) · สัปดาห์ล่าสุด = สัปดาห์นี้ · ช่วงอายุไม่รู้จักข้าม", () => {
+await test("เลยกำหนด · ผลงาน · อายุงาน: แปลงตรงตามเซิร์ฟเวอร์ (ไม่คิดซ้ำ) · สัปดาห์ล่าสุด = สัปดาห์นี้ (ขึ้นก่อน) · ช่วงอายุไม่รู้จักข้าม", () => {
   eq(lateRows({ total: 3, rows: [{ cardId: "c1", title: "ก", boardName: "บ", columnName: "รอ", daysOverdue: 4, assignees: [{ userId: "u1", name: "ธนา" }, { userId: "u2", name: "a@b.co" }] }, { cardId: "c2", title: "ข", boardName: "บ", columnName: "รอ", daysOverdue: 0 }] }), [{ id: "c1", title: "ก", sub: "บ · รอ · ธนา · พนักงานที่ยังไม่ตั้งชื่อ (u2)", days: 4 }, { id: "c2", title: "ข", sub: "บ · รอ", days: 0 }], "แถว");
-  const w = weeks({ weeks: Array.from({ length: 10 }, (_, i) => ({ weekStart: `2024-${i < 5 ? "10" : "11"}-${String(7 + (i % 5) * 7).padStart(2, "0")}`, created: i, completed: i * 2 })) }, "th"); eq([w.length, w.at(-1).label, w.at(-1).completed, w.at(-1).partCompleted, w[0].created], [8, "สัปดาห์นี้", 18, 1, 2], "สัปดาห์");
+  const w = weeks({ weeks: Array.from({ length: 10 }, (_, i) => ({ weekStart: `2024-${i < 5 ? "10" : "11"}-${String(7 + (i % 5) * 7).padStart(2, "0")}`, created: i, completed: i * 2 })) }, "th"); eq([w.length, w[0].label, w[0].completed, w[0].partCompleted, w.at(-1).created], [8, "สัปดาห์นี้", 18, 1, 2], "สัปดาห์ (ล่าสุดขึ้นก่อน — สัปดาห์นี้อยู่จอแรก)");
   const a = { buckets: [{ key: "0-7", count: 6 }, { key: "8-14", count: 3 }, { key: "15-30", count: 0 }, { key: "31+", count: 1 }, { key: "99", count: 5 }], byColumn: [{ boardName: "บ", columnName: "รอ", open: 4, avgDays: 12.34, maxDays: 40 }] };
   eq(ageBars(a, "th").map((b) => [b.label, b.n, b.part]), [["ไม่เกิน 7 วัน", 6, 1], ["8–14 วัน", 3, 0.5], ["15–30 วัน", 0, 0], ["เกิน 30 วัน", 1, 1 / 6]], "ช่วง"); eq(ageCols(a, "th"), [{ key: "0", title: "บ · รอ", open: 4, line: "เฉลี่ย 12.3 วัน · นานสุด 40 วัน" }], "คอลัมน์");
 });
@@ -201,6 +227,83 @@ await test("ข้อความ: สองภาษาครบทุกคี
   const keys = [...REPORT_TABS.map((k) => TAB_KEY[k]), ...["RULE", "CARD_BUTTON", "BOARD_BUTTON", "SCHEDULED", "DUE_DATE"].map((k) => `ruleKind${k}`), "ageB0", "ageB1", "ageB2", "ageB3", "rulesTitle", "reportsTitle", "runOk", "runFail", "runWebhook", "noRules", "noRulesSub", "rulesNote", "dropRuleNote", "repWorkloadHint", "cannotRules"];
   for (const lang of ["th", "en"]) for (const k of keys) { const s = kbTranslate(lang, k); if (!s) throw new Error(`${lang} ${k}`); if (/shark/i.test(s)) throw new Error(`Shark ใน ${k}`); }
   for (const lang of ["th", "en"]) for (const k of ["rulesNote", "noRulesSub"]) if (/สร้างกฎ|แก้กฎ|ทดลอง|ส่งออก|create a rule|edit|try out|export/i.test(kbTranslate(lang, k))) throw new Error(`${k} พูดถึงสิ่งที่ยังทำไม่ได้`);
+});
+
+// ───────── ก2: เลือกบอร์ดโหมด pick + 403 ───────── (ประตูแอป: ขาดสิทธิ์ระดับร้าน = 403 scope_missing app-gateway.ts:102 · ไม่ใช่ผู้ดูแลบอร์ด = 403 forbidden)
+/** จำลอง RulesShell + useRules.onBlocked: เปิดบอร์ดที่เลือก → อ่านรายการ → ถูกปฏิเสธ = shutBy → เลือกอีกใบ (ใช้ rulesPick/blockOf/shutBy ตัวจริง) */
+function walk({ boards, first = "pick", fail }) {
+  resetGate(); const owner = "u:t"; const why = (w) => shutWhy(owner, w); let calls = 0, p;
+  for (let i = 0; i < 60; i++) { p = rulesPick({ boards, first, picked: null, why }); if (!p.current || p.note) break; calls++; const e = fail(p.current); const b = e && blockOf(e); if (!b) break; shutBy(owner, `rules:${p.current}`, b); }
+  if (p.allShut) shutEntry(owner, "rules:*", "denied");
+  return { calls, note: p.note, current: p.current, menuHidden: isShut(owner, "rules:*") };
+}
+const BS = [{ id: "b1", name: "ก" }, { id: "b2", name: "ข" }, { id: "b3", name: "ค" }];
+await test("เลือกบอร์ด (ก2): ขาดสิทธิ์ตั้งกฎระดับร้าน (scope_missing) = ถามครั้งเดียว · จอ 'ไม่มีสิทธิ์' (ไม่ใช่ 'ไม่มีบอร์ด') · แถวเมนูหายทันที", () => {
+  eq(walk({ boards: BS, fail: () => err(403, "scope_missing") }), { calls: 1, note: "denied", current: null, menuHidden: true }, "ร้านมี 3 บอร์ด ยิงครั้งเดียว");
+});
+await test("เลือกบอร์ด (ก2): ถูกปฏิเสธรายบอร์ด (forbidden) ครบทุกใบ = จอ 'ไม่มีสิทธิ์' + แถวเมนูหาย · ใบแรกปฏิเสธใบสองได้ = เข้าใบสอง ไม่ปิดเมนู · ไม่มีคำสั่ง = 'ยังใช้ในแอปไม่ได้' ถามครั้งเดียว", () => {
+  eq(walk({ boards: BS, fail: () => err(403, "forbidden") }), { calls: 3, note: "denied", current: null, menuHidden: true }, "ปฏิเสธครบ");
+  eq(walk({ boards: BS, fail: (id) => (id === "b1" ? err(403, "forbidden") : null) }), { calls: 2, note: null, current: "b2", menuHidden: false }, "ใบสองได้");
+  eq(walk({ boards: BS, fail: () => UNKNOWN() }), { calls: 1, note: "missing", current: null, menuHidden: true }, "ไม่มีคำสั่ง");
+});
+await test("เลือกบอร์ด: ร้านไม่มีบอร์ด = 'none' (จอว่างบอกขั้นถัดไป) · ยังโหลดรายชื่อไม่เสร็จ = ยังไม่ตัดสิน · เข้าจากตั้งค่าบอร์ดแล้วโดนปฏิเสธ = ไม่มีสิทธิ์ · ปฏิเสธใบหนึ่งไม่กระทบอีกใบ", () => {
+  eq(walk({ boards: [], fail: () => null }), { calls: 0, note: "none", current: null, menuHidden: false }, "ไม่มีบอร์ด");
+  eq(rulesPick({ boards: null, first: "pick", picked: null, why: () => null }).note, null, "กำลังโหลด");
+  eq(walk({ boards: BS, first: "b2", fail: () => err(403, "forbidden") }), { calls: 1, note: "denied", current: null, menuHidden: false }, "ระบุบอร์ด");
+  resetGate(); shutBy("u:t", "rules:b1", "denied"); eq(rulesPick({ boards: BS, first: "b2", picked: null, why: (w) => shutWhy("u:t", w) }).current, "b2", "อีกใบยังใช้ได้"); resetGate();
+});
+
+// ───────── ก3: ลบกฎแล้วปิดแผ่น ─────────
+await test("ผลลบกฎ (ก3): แผ่นของกฎนั้นยังเปิด = ปิดเมื่อสำเร็จ / ล้มแสดงในแผ่น · ปิดแผ่นไปแล้วหรือเปิดกฎใบอื่นอยู่ = ไม่ปิดแผ่นใบอื่น และผลล้มขึ้นแถบ (ไม่เงียบ ไม่ไปโผล่ในกฎใบอื่น)", () => {
+  eq([dropEnd(null, "r1", "r1"), dropEnd(null, "r1", "r2"), dropEnd(null, "r1", null)], [{ close: true, fail: null }, { close: false, fail: null }, { close: false, fail: null }], "สำเร็จ");
+  eq([dropEnd(err(500), "r1", "r1"), dropEnd(err(500), "r1", "r2"), dropEnd(err(500), "r1", null)], [{ close: false, fail: "sheet" }, { close: false, fail: "bar" }, { close: false, fail: "bar" }], "ล้ม");
+});
+await test("ลบกฎ (ก3): ล้มขณะแผ่นปิด = ได้ข้อผิดพลาดกลับให้ผู้เรียกแจ้ง (store ไม่เงียบเอง) · กฎยังอยู่บนจอ · ผลของกฎใบหนึ่งไม่ทำให้อีกใบเปลี่ยน", async () => {
+  const w = await open({ hold: true }); const p = w.s.drop("r1"); await flush(); w.s.toggle("r2"); await flush(); await w.free(err(500, "internal")); await w.free(); await p; await flush();
+  const e = await p; eq([e.status, w.s.data.map((r) => r.id), w.on().r2], [500, ["r1", "r2", "r3"], false], "ล้มแล้วกฎยังอยู่ · สวิตช์ของอีกใบเดินตามปกติ"); eq(w.notices.filter((n) => n.kind === "failed" && n.rule === "งานเสร็จแล้วแจ้งเจ้าของ").length, 0, "store ไม่ประกาศผลลบเอง (ผู้เรียกแจ้งตามแผ่นที่เปิดอยู่)");
+});
+
+// ───────── ก4 + ควรแก้ 1: ข้อความล้มของประวัติ / อีเมลในประโยค (รูปจริงของเซิร์ฟเวอร์) ─────────
+const AUTO = serverSrc("automation.ts");
+await test("รูปข้อความล้มของเซิร์ฟเวอร์ยังเป็นแบบที่แอปจับ (automation.ts executeActions: `${prefix}การกระทำที่ ${i+1} (${actionKindLabel}): ${why}` · prefix = `${detailPrefix} · ` · กฎ DUE_DATE ใช้ dayKey `due:YYYY-MM-DD`)", () => {
+  for (const needle of ["const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(action)}): ${why}`", "const prefix = detailPrefix ? `${detailPrefix} · ` : \"\"", "const dayKey = `due:${bkkDateStr(today)}`", "return s.split(\" \")[0] ?? a.type", "throw new Error(`ปลายทางตอบรหัส ${res.status}`)"]) if (!AUTO.includes(needle)) throw new Error(`โค้ดเซิร์ฟเวอร์เปลี่ยน ข้อสอบต้องปรับ: ${needle}`);
+});
+/** สร้างข้อความล้มด้วยเทมเพลตเดียวกับเซิร์ฟเวอร์ + ชื่อขั้นจาก describeAction ตัวจริง */
+const serverFail = (prefix, i, action, why) => `${prefix ? `${prefix} · ` : ""}การกระทำที่ ${i + 1} (${describeAction(action).split(" ")[0]}): ${why}`;
+const MOVE = { type: "move_column", params: { columnId: "c1" } }, HOOK = { type: "webhook", params: { url: "https://hook.shop.example/x?token=SECRET" } }, NOTI = { type: "notify", params: { to: "assignees", message: "ครบกำหนดแล้ว" } };
+const failOf = (detail) => runOf({ id: "x", ruleName: "กฎ", status: "FAILED", detail, createdAt: "2026-12-26T09:00:00Z" });
+await test("ประวัติล้ม (ก4): กฎตามวันครบกำหนด (ขึ้นต้น due:…) แยกขั้น/ชื่อขั้น/เหตุได้เหมือนกฎอื่น · ไม่มี 'due:' หลุดถึงจอ", () => {
+  const f = failOf(serverFail("due:2026-12-26", 0, MOVE, "คอลัมน์เต็ม (5/5)")); eq([f.fail, f.why], [{ step: 1, what: "ย้ายไปคอลัมน์" }, "คอลัมน์เต็ม (5/5)"], "due + ย้าย");
+  eq(JSON.stringify(failOf(serverFail("due:2026-12-26", 1, NOTI, "ร้านนี้ยังไม่มีเจ้าของที่จะลงชื่อความเห็นอัตโนมัติได้"))).includes("due:"), false, "ไม่มี due:");
+  const g = failOf(serverFail("", 1, NOTI, "การกระทำนี้ต้องทำกับการ์ด แต่กฎนี้ไม่ได้ผูกกับการ์ดใบไหน")); eq([g.fail, g.why], [{ step: 2, what: "แจ้งเตือนผู้รับผิดชอบ" }, "การกระทำนี้ต้องทำกับการ์ด แต่กฎนี้ไม่ได้ผูกกับการ์ดใบไหน"], "ไม่มี prefix");
+});
+await test("ประวัติล้ม (ก4): เว็บฮุคไม่บอกเหตุทุกรูป (มี/ไม่มี due: · ปลายทางตอบรหัส · ข้อความเครือข่ายดิบ · จับรูปไม่ได้แต่พูดถึงเว็บฮุค) · ไม่มีโฮสต์/URL/ข้อความระบบถึงจอ", () => {
+  for (const prefix of ["", "due:2026-12-26"]) for (const why of ["ปลายทางตอบรหัส 500", "TypeError: fetch failed", "getaddrinfo EAI_AGAIN hook.shop.example", "connect ECONNREFUSED 10.0.0.5:443", "ที่อยู่เว็บฮุคนี้ใช้ไม่ได้ hook.shop.example"]) { const f = failOf(serverFail(prefix, 0, HOOK, why)); eq([f.fail, f.why], [{ step: 1, what: "webhook" }, null], `${prefix}|${why}`); }
+  eq([failOf("เว็บฮุคตอบช้า hook.shop.example").why, failOf("due:2026-12-26 · ยิงเว็บฮุคล้ม").fail, failOf("ปลายทางเว็บฮุคของร้านไม่ตอบกลับ").why, failOf("ปลายทางเว็บฮุคของร้านไม่ตอบกลับ").fail], [null, null, null, null], "จับรูปไม่ได้แต่มีคำว่าเว็บฮุค (แม้เป็นไทยล้วน)");
+});
+await test("เหตุที่ล้มเป็นรายการอนุญาต (ก4): ไทยล้วนสั้น ๆ เท่านั้น · อักษรละติน/โฮสต์/IP/พอร์ต/@/หลายบรรทัด/ยาวเกิน = ไม่ขึ้นจอ · ข้อความไทยของเซิร์ฟเวอร์จริงผ่านตรงตัว", () => {
+  for (const bad of ["fetch failed", "TypeError: fetch failed", "getaddrinfo EAI_AGAIN hook.shop.example", "ปลายทาง hook.shop.example ไม่ตอบ", "ต่อ 10.0.0.5 ไม่ได้", "ต่อ localhost:3000 ไม่ได้", "ติดต่อ a@b.co ไม่ได้", "บรรทัด 1\nบรรทัด 2", "ก".repeat(141), "Prisma error ขัดข้อง", "ล้ม `x`", "ดู https://x.example/a"]) eq(safeReason(bad), null, bad.slice(0, 24));
+  // ข้อความไทยที่เซิร์ฟเวอร์เขียนเอง: ทุก throw new Error("…") ในส่วน runAction + ข้อความของด่านเว็บฮุคที่ไม่มีอักษรละติน ต้องผ่านตรงตัวหรือถูกกรองเพราะมีอักษรละตินเท่านั้น
+  const body = AUTO.slice(AUTO.indexOf("async function runAction"), AUTO.indexOf("async function executeActions")); const msgs = [...body.matchAll(/throw new Error\("([^"$]+)"\)/g)].map((m) => m[1]); if (msgs.length < 5) throw new Error(`พบข้อความเซิร์ฟเวอร์แค่ ${msgs.length}`);
+  for (const m of msgs) { const r = safeReason(m); if (r !== null && r !== m) throw new Error(`แก้ข้อความ: ${m}`); if (r === null && !/[A-Za-z@]|\d[.:]\d/.test(m) && m.length <= 140) throw new Error(`ข้อความไทยล้วนไม่ควรถูกกรอง: ${m}`); }
+  eq(safeReason("ปลายทางตอบรหัส 500"), "ปลายทางตอบรหัส 500", "รหัสสถานะ");
+});
+await test("ประโยคของกฎ (ควรแก้ 1): อีเมลที่เซิร์ฟเวอร์ใส่แทนชื่อคนที่ยังไม่ตั้งชื่อ ไม่ถึงจอ · ที่อยู่เว็บฮุคที่มี user:pass@host ไม่ถูกแตะ · ประโยคอื่นคงเดิม", () => {
+  const names = { users: { u1: "puk@shop.co", u2: "ธนา" }, columns: { c1: "รอตรวจ" } };
+  const asg = (u) => ({ name: "มอบหมาย", kind: "RULE", event: "kanban.card.moved", conditions: [], actions: [{ type: "assign", params: { userId: u } }] });
+  const raw = describeRule(asg("u1"), names); if (!raw.includes("puk@shop.co")) throw new Error("เซิร์ฟเวอร์ไม่ใส่อีเมลในประโยคแล้ว? ข้อสอบต้องปรับ");
+  const shown = ruleOf({ id: "r", name: "ก", kind: "RULE", enabled: true, sentence: raw }).sentence; eq([shown.includes("@"), shown.includes("พนักงานที่ยังไม่ตั้งชื่อ"), shown.startsWith("เมื่อ")], [false, true, true], "อีเมล");
+  const named = describeRule(asg("u2"), names); eq(ruleOf({ id: "r", name: "ก", sentence: named }).sentence, named, "ชื่อปกติคงเดิม");
+  const hook = describeRule({ name: "ฮุค", kind: "RULE", event: "kanban.card.moved", conditions: [], actions: [{ type: "webhook", params: { url: "https://u:pw@hook.shop.example/x?t=1" } }] }, names); eq(sentenceOf(hook), hook, "URL ไม่แตะ");
+  eq(sentenceOf(`${describeRule(asg("u1"), names)} และ ${describeAction({ type: "webhook", params: { url: "https://u:pw@h.example/x" } })}`).includes("https://u:pw@h.example/x"), true, "อีเมล + URL ในประโยคเดียว");
+});
+
+// ───────── ควรแก้ 11: หน้าถัดไปของประวัติล้ม ─────────
+await test("ประวัติ: หน้าถัดไปล้มแล้วการเลื่อนไม่ยิงซ้ำรัว (ต้องแตะลองใหม่) · ลองใหม่ใช้ cursor เดิม · แตะรัวสองที = ยิงครั้งเดียว", async () => {
+  const w = runWorld([{ items: [RUN(1)], nextCursor: "c1", usage: null }, err(500, "internal"), { items: [RUN(2)], nextCursor: null, usage: null }]);
+  await w.s.load(); await w.s.next(); eq([w.calls, w.s.state.error?.status], [[null, "c1"], 500], "ล้ม");
+  await w.s.next(); await w.s.next(); await w.s.next(); eq(w.calls.length, 2, "เลื่อนซ้ำ = ไม่ยิง");
+  await Promise.all([w.s.next(true), w.s.next(true)]); eq([w.calls, w.s.state.items.map((x) => x.id), w.s.state.error], [[null, "c1", "c1"], ["n1", "n2"], null], "ลองใหม่ cursor เดิม");
 });
 
 const failed = results.filter((r) => !r.ok);

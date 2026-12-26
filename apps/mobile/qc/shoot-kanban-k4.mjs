@@ -1085,7 +1085,9 @@ const K7A = [
 ];
 SHOTS.push(...K7A.map((x) => ({ k5: true, k5b: true, k5c: true, k7: true, ...x, name: `8-${x.name}` })));
 // ───────── กฎอัตโนมัติ · รายงาน (K7b) ─────────
-// fail: {"METHOD ทาง": 403|500|"off"|"hang"|"unknown"} · no7b: "counts" (boards.list ไม่ส่ง openCount) · rules7b: {b1:[…]} · runs7b: จำนวนแถวประวัติ
+// fail: {"METHOD ทาง": 403 (scope_missing)|"403f" (forbidden)|500|"off"|"hang"|"unknown"} · next7b: true (boards.list ส่ง openCount/overdueCount แบบรุ่นถัดไป · ค่าเริ่ม = production ไม่ส่ง) · noBoards7b / oneBoard7b · rules7b: {b1:[…]} · runs7b: จำนวนแถวประวัติ
+// ตัวเลขต่อบอร์ด (OPEN7) ใช้ทั้ง boards.list (รุ่นถัดไป) และ overview ?group=board (production) · รายงานกรองตาม boardId จริง (ลดตามสัดส่วนบอร์ด)
+const OPEN7 = { b1: [14, 3], b6: [7, 1], b7: [5, 0] };
 const RB = "/kanban/rules/b1?sys=kb1", RP = "/kanban/reports?sys=kb1";
 const RULE = (id, name, sentence, o = {}) => ({ id, name, kind: o.kind ?? "RULE", event: null, enabled: o.on ?? true, runsThisMonth: o.runs ?? 0, sentence, conditions: [], actions: [{ type: "notify", params: {} }], scheduleCron: null, dueOffsetDays: null });
 const RULES7 = () => ({
@@ -1100,7 +1102,7 @@ const RULES7 = () => ({
 });
 const RUNS7 = (n) => Array.from({ length: n }, (_, i) => {
   const at = new Date(Date.parse(NOW) - (i * 47 + 12) * 60_000).toISOString();
-  const bad = i === 2 ? "การกระทำที่ 2 (ย้ายไปคอลัมน์): คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน" : i === 5 ? "การกระทำที่ 1 (ยิงเว็บฮุคไป): connect ECONNREFUSED 10.0.0.1:443" : null;
+  const bad = i === 2 ? "การกระทำที่ 2 (ย้ายไปคอลัมน์): คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน" : i === 5 ? "การกระทำที่ 1 (ยิงเว็บฮุคไป): connect ECONNREFUSED 10.0.0.1:443" : i === 4 ? "due:2026-12-26 · การกระทำที่ 1 (ย้ายไปคอลัมน์): คอลัมน์เต็ม (5/5)" : i === 6 ? "due:2026-12-26 · การกระทำที่ 2 (ยิงเว็บฮุคไป): ปลายทางตอบรหัส 500" : null;
   return { id: `run${i + 1}`, ruleId: "ru1", ruleName: i === 7 ? "กฎที่ถูกลบไปแล้ว" : ["งานเสร็จแล้วแจ้งเจ้าของ", "งานด่วนมอบให้ผู้จัดการ", "เตือนงานเลยกำหนด"][i % 3], status: bad ? "FAILED" : "OK", detail: bad, cardId: i % 2 ? null : `r${(i % 5) + 1}`, cardTitle: i % 2 ? null : ["เติมถังอากาศ 12 ใบ", "ต่อทะเบียนเรือ Sea Fox", "ทำใบเสนอราคาทริป 3 วัน"][i % 3], createdAt: at };
 });
 const WEEKS7 = () => Array.from({ length: 8 }, (_, i) => ({ weekStart: new Date(Date.parse("2024-11-04T00:00:00+07:00") + i * 7 * 86_400_000 + 7 * 3600_000).toISOString().slice(0, 10), created: [9, 12, 7, 11, 14, 10, 8, 13][i], completed: [6, 10, 9, 8, 12, 11, 7, 10][i] }));
@@ -1109,21 +1111,24 @@ function k7bApi(m, r, q, raw, spec, h) {
   const f = spec.fail?.[`${m} ${r}`];
   if (f === "hang") return "hang";
   if (f === "off") return "off";
+  if (f === "403f") return [403, { error: { code: "forbidden", message_th: "ต้องเป็นผู้ดูแลบอร์ดนี้", message_en: "Forbidden" } }];
   if (f === "unknown") return [404, { error: { code: "not_found", message_th: "ไม่พบปลายทางนี้", message_en: "No API operation matches this path." } }];
   if (f) return [f, { error: { code: f === 403 ? "scope_missing" : "internal", message_th: f === 403 ? "ต้องเป็นผู้ดูแลบอร์ดและมีสิทธิ์ตั้งกฎอัตโนมัติ" : "ทดสอบ: ระบบขัดข้อง ลองใหม่อีกครั้ง", message_en: f === 403 ? "Forbidden" : "Something went wrong" } }];
   const body = raw ? JSON.parse(raw) : {};
   h.k7b ??= { rules: spec.rules7b ?? RULES7(), runs: RUNS7(spec.runs7b ?? 36) };
   const d = h.k7b;
   let x;
-  if (m === "GET" && r === "/boards") return ok(BOARD_LIST.slice(0, 3).map((b, i) => ({ ...b, ...(spec.no7b === "counts" ? {} : { openCount: [14, 7, 5][i], overdueCount: [3, 1, 0][i] }) })));
+  if (m === "GET" && r === "/boards") return ok(spec.noBoards7b ? [] : BOARD_LIST.slice(0, spec.oneBoard7b ? 1 : 3).map((b, i) => ({ ...b, ...(spec.next7b ? { openCount: OPEN7[b.id]?.[0] ?? 0, overdueCount: OPEN7[b.id]?.[1] ?? 0 } : {}) })));
   if (m === "GET" && (x = /^\/boards\/([^/]+)\/automation\/rules$/.exec(r))) return ok(d.rules[x[1]] ?? []);
   if (m === "PUT" && (x = /^\/automation\/rules\/([^/]+)\/toggle$/.exec(r))) { for (const l of Object.values(d.rules)) { const q2 = l.find((y) => y.id === x[1]); if (q2) q2.enabled = body.enabled; } return ok({ ok: true, ruleId: x[1], enabled: body.enabled }); }
   if (m === "DELETE" && (x = /^\/automation\/rules\/([^/]+)$/.exec(r))) { if (body.confirm !== true || !(body.reason?.length >= 5)) return [422, { error: { code: "confirm_required", message_th: "ขาด confirm" } }]; for (const k of Object.keys(d.rules)) d.rules[k] = d.rules[k].filter((y) => y.id !== x[1]); return ok({ ok: true, ruleId: x[1] }); }
-  if (m === "GET" && /^\/boards\/[^/]+\/automation\/runs$/.test(r)) { const take = Number(q.take ?? 50), from = q.cursor ? Number(q.cursor) : 0; const items = d.runs.slice(from, from + take); return ok({ items, nextCursor: from + take < d.runs.length ? String(from + take) : null, usage: { used: 14, limit: 1000 } }); }
-  if (m === "GET" && r === "/reports/workload") return ok({ rows: [["u1", "ธนา", 12, 3, 4, 9], ["u2", "สมชาย", 9, 1, 2, 7], ["u3", "ปุ๊ก", 8, 0, 3, 5], ["u4", "นิด", 4, 0, 1, 2], ["none", "ไม่มีผู้รับผิดชอบ", 3, 1, 0, 0]].map(([userId, name, open, overdue, dueWeek, done30d]) => ({ userId, name, open, overdue, dueWeek, done30d })) });
+  if (m === "GET" && /^\/boards\/[^/]+\/automation\/runs$/.test(r)) { const take = Number(q.take ?? 50), from = q.cursor ? Number(q.cursor) : 0; const items = d.runs.slice(from, from + take); return ok({ items, nextCursor: from + take < d.runs.length ? String(from + take) : null, usage: { used: d.runs.length ? 14 : 0, limit: 1000 } }); }
+  const part = (n) => (q.boardId ? Math.ceil(n / 3) : n); // รายงานของบอร์ดเดียว = ตัวเลขน้อยลง (ตัวจำลองกรองตาม boardId จริง)
+  if (m === "GET" && r === "/reports/workload") return ok({ rows: [["u1", "ธนา", 12, 3, 4, 9], ["u2", "สมชาย", 9, 1, 2, 7], ["u3", "ปุ๊ก", 8, 0, 3, 5], ["u4", "นิด", 4, 0, 1, 2], ["none", "ไม่มีผู้รับผิดชอบ", 3, 1, 0, 0]].map(([userId, name, open, overdue, dueWeek, done30d]) => ({ userId, name, open: part(open), overdue: part(overdue), dueWeek: part(dueWeek), done30d: part(done30d) })) });
   if (m === "GET" && r === "/reports/overdue") return ok({ total: 7, rows: [["r2", "ต่อทะเบียนเรือ Sea Fox", "งานร้าน ป่าตอง", "รอทำ", 3, "สมชาย"], ["o2", "เปลี่ยนน้ำมันเครื่องเรือ", "ซ่อมบำรุงเรือ", "รอทำ", 1, "สมชาย"], ["o3", "ส่งใบเสนอราคากลุ่มบริษัท", "งานขาย", "กำลังคุย", 1, "ธนา"], ["o9", "ตามจ่ายค่าท่าเรือ", "งานร้าน ป่าตอง", "รอทำ", 0, null]].map(([cardId, title, boardName, columnName, daysOverdue, who]) => ({ cardId, cardNo: 1, title, boardId: "b1", boardName, columnName, dueAt: D("2024-12-21T20:00:00+07:00"), daysOverdue, assignees: who ? [{ userId: "u2", name: who }] : [] })) });
   if (m === "GET" && r === "/reports/throughput") return ok({ weeks: WEEKS7() });
   if (m === "GET" && r === "/reports/aging") return ok({ buckets: [{ key: "0-7", label: "0-7 วัน", count: 14 }, { key: "8-14", label: "8-14 วัน", count: 6 }, { key: "15-30", label: "15-30 วัน", count: 3 }, { key: "31+", label: "31+ วัน", count: 1 }], byColumn: [{ boardId: "b1", boardName: "งานร้าน ป่าตอง", columnName: "รอทำ", open: 9, avgDays: 12.4, maxDays: 38 }, { boardId: "b6", boardName: "งานขาย", columnName: "กำลังคุย", open: 5, avgDays: 6.2, maxDays: 15 }] });
+  if (m === "GET" && r === "/overview" && q.group === "board") { const ids = Object.keys(OPEN7); return ok({ rows: [], total: 0, page: 1, pageSize: 1, boards: ids.map((id) => ({ id, name: id, color: "SLATE", count: OPEN7[id][0] })), groups: ids.filter((id) => OPEN7[id][1] > 0).map((id) => ({ key: id, label: id, rowIds: Array.from({ length: OPEN7[id][1] }, (_, i) => `${id}-${i}`) })) }); }
   if (m === "GET" && r === "/overview") { const who = q.assignee; const rows = OV.filter((y) => y.assignees[0]?.userId === who); return ok({ rows, total: rows.length, page: 1, pageSize: 200, boards: [...new Map(rows.map((y) => [y.boardId, { id: y.boardId, name: y.boardName, color: "SLATE", count: 1 }])).values()], groups: [] }); }
   return null;
 }
@@ -1135,11 +1140,16 @@ const K7B = [
   { name: "rules-en-light", route: RB, lang: "en", writes: [], expect: "Rules on this board", steps: rl7 },
   { name: "tab-rules-th-light", route: RB, tab: true, writes: [], steps: rl7 },
   { name: "tab-rules-th-dark", route: RB, tab: true, dark: true, writes: [], steps: rl7 },
-  { name: "rules-empty-th-light", route: "/kanban/rules/b7?sys=kb1", expect: "บอร์ดนี้ยังไม่มีกฎอัตโนมัติ", absent: ["kanban.rules.history"], steps: [{ wait: "kanban.rules.empty" }, { sleep: 400 }] },
+  { name: "rules-empty-th-light", route: "/kanban/rules/b7?sys=kb1", expect: "บอร์ดนี้ยังไม่มีกฎอัตโนมัติ", steps: [{ wait: "kanban.rules.empty" }, { wait: "kanban.rules.history" }, { sleep: 400 }] },
+  { name: "rules-empty-runs-th-light", route: "/kanban/rules/b7?sys=kb1", runs7b: 0, writes: [], expect: "ยังไม่มีกฎที่ทำงาน", steps: [{ wait: "kanban.rules.empty" }, { tap: "kanban.rules.history" }, { wait: "kanban.rules.runs-empty" }, { sleep: 400 }] },
   { name: "rules-pick-th-light", route: "/kanban/rules/pick?sys=kb1", writes: [], steps: rl7 },
   { name: "rules-denied-th-light", route: RB, fail: { "GET /boards/b1/automation/rules": 403 }, expect: "ต้องเป็นผู้ดูแลบอร์ดนี้และมีสิทธิ์ตั้งกฎอัตโนมัติ", steps: [{ wait: "kanban.rules.denied" }, { sleep: 500 }] },
-  { name: "rules-denied-next-th-light", route: "/kanban/rules/pick?sys=kb1", fail: { "GET /boards/b1/automation/rules": 403 }, expect: "ลูกค้าใหม่แจ้งทีมขาย", writes: [], steps: [{ wait: "kanban.rules.row.ru5" }, { sleep: 500 }] },
-  { name: "rules-missing-th-light", route: RB, fail: { "GET /boards/b1/automation/rules": "unknown" }, expect: "ยังไม่รองรับกฎอัตโนมัติ", steps: [{ wait: "kanban.rules.denied" }, { sleep: 500 }] },
+  { name: "rules-denied-next-th-light", route: "/kanban/rules/pick?sys=kb1", fail: { "GET /boards/b1/automation/rules": "403f" }, expect: "ลูกค้าใหม่แจ้งทีมขาย", writes: [], steps: [{ wait: "kanban.rules.row.ru5" }, { sleep: 500 }] },
+  { name: "rules-pick-scope-th-light", route: "/kanban/rules/pick?sys=kb1", fail: { "GET /boards/b1/automation/rules": 403 }, expect: "ต้องเป็นผู้ดูแลบอร์ดนี้และมีสิทธิ์ตั้งกฎอัตโนมัติ", absent: ["kanban.rules.no-board"], noGet: /^\/boards\/b[23]\/automation\/rules$/, steps: [{ wait: "kanban.rules.denied" }, { sleep: 600 }] },
+  { name: "rules-pick-missing-th-light", route: "/kanban/rules/pick?sys=kb1", fail: { "GET /boards/b1/automation/rules": "unknown" }, expect: "กฎอัตโนมัติยังใช้ในแอปไม่ได้", absent: ["kanban.rules.no-board"], steps: [{ wait: "kanban.rules.denied" }, { sleep: 500 }] },
+  { name: "rules-noboard-th-light", route: "/kanban/rules/pick?sys=kb1", noBoards7b: true, expect: "ร้านนี้ยังไม่มีบอร์ด", steps: [{ wait: "kanban.rules.no-board" }, { sleep: 400 }] },
+  { name: "rules-oneboard-th-light", route: RB, oneBoard7b: true, writes: [], steps: [...rl7, { wait: "kanban.rules.board-name" }] },
+  { name: "rules-missing-th-light", route: RB, fail: { "GET /boards/b1/automation/rules": "unknown" }, expect: "กฎอัตโนมัติยังใช้ในแอปไม่ได้", steps: [{ wait: "kanban.rules.denied" }, { sleep: 500 }] },
   { name: "rules-error-th-light", route: RB, fail: { "GET /boards/b1/automation/rules": "off" }, expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.rules.load-error" }, { sleep: 400 }] },
   { name: "rule-switched-th-light", route: RB, writes: ["PUT /automation/rules/ru4/toggle"], body: { enabled: true }, steps: [...rl7, { tap: "kanban.rules.switch.ru4" }, { sleep: 800 }] },
   { name: "rule-switch-failed-th-light", route: RB, fail: { "PUT /automation/rules/ru4/toggle": 500 }, writes: ["PUT /automation/rules/ru4/toggle"], expect: "เปลี่ยนสวิตช์ของกฎ “ปุ่มลัด: ส่งสรุปงานประจำวัน” ไม่สำเร็จ · ทดสอบ: ระบบขัดข้อง", steps: [...rl7, { tap: "kanban.rules.switch.ru4" }, { sleep: 1000 }] },
@@ -1154,6 +1164,7 @@ const K7B = [
   ...both("runs", { route: RB, writes: [], expect: "เดือนนี้ใช้ไป 14 จาก 1000 ครั้ง", steps: [...rl7, { tap: "kanban.rules.history" }, { wait: "kanban.rules.run.run1" }, { sleep: 600 }] }),
   { name: "runs-en-light", route: RB, lang: "en", writes: [], steps: [...rl7, { tap: "kanban.rules.history" }, { wait: "kanban.rules.run.run1" }, { sleep: 600 }] },
   { name: "runs-failed-th-light", route: RB, writes: [], expect: "ทำไม่สำเร็จที่ขั้นที่ 2 (ย้ายไปคอลัมน์) — คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน", steps: [...rl7, { tap: "kanban.rules.history" }, { wait: "kanban.rules.run.run3" }, { sleep: 600 }] },
+  { name: "runs-due-failed-th-light", route: RB, writes: [], expect: "ทำไม่สำเร็จที่ขั้นที่ 1 (ย้ายไปคอลัมน์) — คอลัมน์เต็ม (5/5)", steps: [...rl7, { tap: "kanban.rules.history" }, { wait: "kanban.rules.run.run5" }, { sleep: 600 }] },
   { name: "runs-more-th-light", route: RB, writes: [], expect: "ดูเพิ่ม", steps: [...rl7, { tap: "kanban.rules.history" }, { wait: "kanban.rules.runs-more" }, { sleep: 300 }] },
   { name: "runs-paged-th-light", route: RB, writes: [], absent: ["kanban.rules.runs-more"], steps: [...rl7, { tap: "kanban.rules.history" }, { tap: "kanban.rules.runs-more" }, { wait: "kanban.rules.run.run36" }, { sleep: 500 }] },
   { name: "runs-empty-th-light", route: RB, runs7b: 0, expect: "ยังไม่มีกฎที่ทำงาน", steps: [...rl7, { tap: "kanban.rules.history" }, { wait: "kanban.rules.runs-empty" }, { sleep: 500 }] },
@@ -1173,7 +1184,10 @@ const K7B = [
   { name: "tab-late-th-light", route: RP, tab: true, writes: [], steps: tabRp("overdue", "kanban.reports.late.r2") },
   { name: "open-th-light", route: RP, writes: [], expect: "งานค้างแต่ละบอร์ด", steps: tabRp("open", "kanban.reports.open-bars") },
   { name: "open-dark-th-dark", route: RP, dark: true, writes: [], steps: tabRp("open", "kanban.reports.open-bars") },
-  { name: "open-old-th-light", route: RP, no7b: "counts", writes: [], expect: "เซิร์ฟเวอร์รุ่นนี้ยังไม่ส่งตัวเลขงานค้างของแต่ละบอร์ด", steps: tabRp("open", "kanban.reports.open-none") },
+  { name: "open-next-th-light", route: RP, next7b: true, writes: [], expect: "งานค้างแต่ละบอร์ด", steps: tabRp("open", "kanban.reports.open-bars") },
+  { name: "open-none-th-light", route: RP, fail: { "GET /overview": "unknown" }, writes: [], expect: "ยังดูตัวเลขงานค้างของแต่ละบอร์ดในแอปไม่ได้", steps: tabRp("open", "kanban.reports.open-none") },
+  { name: "open-noboard-th-light", route: RP, noBoards7b: true, writes: [], expect: "ร้านนี้ยังไม่มีบอร์ด", steps: tabRp("open", "kanban.reports.no-board") },
+  { name: "open-picked-th-light", route: RP, writes: [], steps: [...tabRp("open", "kanban.reports.open-bars"), { tap: "kanban.reports.board" }, { tap: "kanban.reports.board.b6" }, { sleep: 900 }] },
   ...both("through", { route: RP, writes: [], expect: "สร้างใหม่เทียบกับเสร็จ รายสัปดาห์", steps: tabRp("throughput", "kanban.reports.throughput") }),
   { name: "through-en-light", route: RP, lang: "en", writes: [], steps: tabRp("throughput", "kanban.reports.throughput") },
   ...both("aging", { route: RP, writes: [], expect: "งานค้างมานานแค่ไหน", steps: tabRp("aging", "kanban.reports.age-bars") }),
@@ -1181,7 +1195,7 @@ const K7B = [
   { name: "board-sheet-th-light", route: RP, writes: [], steps: [...rp7, { tap: "kanban.reports.board" }, { wait: "kanban.reports.board.b6" }, { sleep: 400 }] },
   { name: "board-picked-th-light", route: RP, writes: [], expect: "งานขาย", steps: [...rp7, { tap: "kanban.reports.board" }, { tap: "kanban.reports.board.b6" }, { sleep: 900 }] },
   { name: "reports-denied-th-light", route: RP, fail: { "GET /reports/workload": 403 }, expect: "ต้องได้รับสิทธิ์ดูรายงานจากเจ้าของร้านก่อน", absent: ["kanban.reports.tab.workload"], steps: [{ wait: "kanban.reports.denied" }, { sleep: 500 }] },
-  { name: "reports-missing-th-light", route: RP, fail: { "GET /reports/workload": "unknown" }, expect: "ยังไม่รองรับรายงานในแอป", steps: [{ wait: "kanban.reports.denied" }, { sleep: 500 }] },
+  { name: "reports-missing-th-light", route: RP, fail: { "GET /reports/workload": "unknown" }, expect: "รายงานยังใช้ในแอปไม่ได้", steps: [{ wait: "kanban.reports.denied" }, { sleep: 500 }] },
   { name: "reports-error-th-light", route: RP, fail: { "GET /reports/workload": "off" }, expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.reports.load-error" }, { sleep: 400 }] },
   // ── ทางเข้า ──
   { name: "menu-th-light", route: "/kanban?sys=kb1", k6: true, expect: "กฎอัตโนมัติ", steps: [...home, { tap: "kanban.home.menu" }, { wait: "kanban.home.menu.rules" }, { sleep: 400 }] },

@@ -14,7 +14,7 @@ import { Chip, Empty, List, Sec } from "@/src/features/kanban/HomeBody";
 import { rowChip } from "@/src/features/kanban/home";
 import { Bars } from "@/src/features/kanban/Numbers";
 import { overviewQuery, type OvPage } from "@/src/features/kanban/overview";
-import { ageBars, ageCols, REPORT_TABS, lateRows, loadBars, openBars, openRows, people, TAB_KEY, weeks, type ApiAging, type ApiOverdue, type ApiThroughput, type ApiWorkload, type Person, type ReportTab } from "@/src/features/kanban/reports";
+import { ageBars, ageCols, REPORT_TABS, lateRows, loadBars, openBars, openRows, people, TAB_KEY, weeks, type ApiAging, type ApiOverdue, type ApiThroughput, type ApiWorkload, type OpenCounts, type Person, type ReportTab } from "@/src/features/kanban/reports";
 import { Note } from "@/src/features/kanban/settingsUi";
 import { useKbT } from "@/src/features/kanban/strings";
 import { KbLoadError, KbSheet, Pills } from "@/src/features/kanban/ui";
@@ -43,10 +43,10 @@ function Reports({ tenantId, sys }: { tenantId: string; sys: string }) {
   const { c } = useTheme();
   const lang = useLang();
   const router = useRouter();
-  const ctl = useReports({ tenantId, sys });
+  const [bar, setBar] = useState<Bar | null>(null);
+  const ctl = useReports({ tenantId, sys, say: (text) => setBar((old) => ({ text, bad: true, long: true, id: (old?.id ?? 0) + 1 })) });
   const [pickBoard, setPickBoard] = useState(false);
   const [who, setWho] = useState<Person | null>(null);
-  const [bar, setBar] = useState<Bar | null>(null);
   useBarTimer(bar, (id) => setBar((b) => (b?.id === id ? null : b)));
   useLekaaFabHidden(true);
   const { boards, tab, board, slot } = ctl;
@@ -56,7 +56,7 @@ function Reports({ tenantId, sys }: { tenantId: string; sys: string }) {
   const header = (
     <>
       <Pills testID="kanban.reports.tab" items={REPORT_TABS.map((k) => ({ key: k, label: t(TAB_KEY[k]) }))} value={tab} onChange={ctl.setTab} />
-      <Pills testID="kanban.reports" items={[{ key: "board", label: boardName, down: true }]} value={null} onChange={() => setPickBoard(true)} />
+      <Pills testID="kanban.reports" items={[{ key: "board", label: boardName, down: true, a11y: `${t("repBoard")}: ${boardName}` }]} value={null} onChange={() => setPickBoard(true)} />
     </>
   );
   return (
@@ -69,7 +69,7 @@ function Reports({ tenantId, sys }: { tenantId: string; sys: string }) {
         ) : !slot?.data ? (
           <View style={styles.state}>{slot?.error ? <KbLoadError testID="kanban.reports.load-error" fail={kbLoadFail(slot.error)} onRetry={ctl.retry} /> : <Loading testID="kanban.reports.loading" />}</View>
         ) : (
-          <ScrollView testID={`kanban.reports.${tab}`} style={styles.root} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={ctl.refreshing} onRefresh={() => void ctl.refresh()} tintColor={c.textMuted} />}>
+          <ScrollView testID={`kanban.reports.${tab}`} style={styles.root} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={ctl.refreshing} onRefresh={ctl.refresh} tintColor={c.textMuted} />}>
             <Body tab={tab} data={slot.data} board={board} lang={lang} onWho={setWho} onCard={openCard} />
           </ScrollView>
         )}
@@ -93,7 +93,9 @@ function Body({ tab, data, board, lang, onWho, onCard }: BodyProps) {
   const t = useKbT();
   const { c } = useTheme();
   if (tab === "open") {
-    const rows = openRows((data as { id: string; name: string; openCount?: number; overdueCount?: number }[]) ?? [], board);
+    const d = data as { boards: { id: string; name: string; openCount?: number; overdueCount?: number }[]; counts: OpenCounts | null };
+    if (!d.boards.length) return <Empty testID="kanban.reports.no-board" icon="grid" title={t("repNoBoard")} sub={t("repNoBoardSub")} />;
+    const rows = openRows(d.boards, board, d.counts);
     if (!rows) return <Empty testID="kanban.reports.open-none" icon="info" title={t("repOpenNone")} />;
     if (!rows.length) return <Empty testID="kanban.reports.empty" icon="check" title={t("repEmpty")} sub={t("repEmptySub")} />;
     const late = rows.map((r) => ({ key: r.id, label: r.name, n: r.late, part: 0 }));
@@ -264,6 +266,11 @@ function PersonSheet({ who, board, scope, onClose, onCard }: { who: Person | nul
                 const chip = rowChip(r.dueAt, null, now, lang);
                 return <TapRow key={r.id} testID={`kanban.reports.person.${r.id}`} first={i === 0} title={r.title} sub={r.boardName} chip={chip?.text ?? ""} late={chip?.tone === "late"} flat onPress={() => onCard(r.id)} />;
               })}
+              {page.total > page.rows.length ? (
+                <Text testID="kanban.reports.person-more" style={[styles.personLine, { color: c.textDim, paddingTop: 10 }]}>
+                  {t("repPersonMore", { n: page.rows.length, total: page.total })}
+                </Text>
+              ) : null}
             </ScrollView>
           )}
         </>

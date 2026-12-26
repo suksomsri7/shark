@@ -3,21 +3,26 @@
 //   แล้วซ่อนเมื่อเซิร์ฟเวอร์ปฏิเสธ (403) หรือไม่รู้จักคำสั่ง (รุ่นเซิร์ฟเวอร์ก่อน) · ออกจากจอแล้วเข้าใหม่ ทางเข้าไม่กลับมา
 import { isUnknownOp, statusOf } from "./net";
 
-export type Block = "denied" | "missing";
+/** `denied` = 403 เฉพาะเรื่องนี้ (เช่น ไม่ใช่ผู้ดูแลบอร์ดนี้) · `scope` = 403 `scope_missing` ของประตูแอป = ขาดสิทธิ์ระดับร้านของคำสั่ง ทุกบอร์ดเหมือนกันหมด · `missing` = เซิร์ฟเวอร์รุ่นนี้ไม่มีคำสั่ง */
+export type Block = "denied" | "scope" | "missing";
+const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? "");
 /** 403 = คนนี้ไม่มีสิทธิ์ · ไม่รู้จักคำสั่ง = เซิร์ฟเวอร์รุ่นนี้ไม่มี · อย่างอื่น (เน็ต · 5xx) = ไม่ใช่การปิด ลองใหม่ได้ */
 export function blockOf(e: unknown): Block | null {
   if (isUnknownOp(e)) return "missing";
-  return statusOf(e) === 403 ? "denied" : null;
+  if (statusOf(e) !== 403) return null;
+  return codeOf(e) === "scope_missing" ? "scope" : "denied";
 }
 
-const shut = new Set<string>();
+const shut = new Map<string, Block>();
 /** `owner` = ผู้ใช้:ร้าน · `what` = "reports" หรือ "rules:<boardId>" · "rules:*" = ทุกบอร์ด */
 const keyOf = (owner: string, what: string) => `${owner}|${what}`;
-export const shutEntry = (owner: string, what: string): void => void shut.add(keyOf(owner, what));
-export const isShut = (owner: string, what: string): boolean => shut.has(keyOf(owner, what)) || (what.startsWith("rules:") && shut.has(keyOf(owner, "rules:*")));
-/** ปิดทางเข้าตามเหตุ: เซิร์ฟเวอร์ไม่มีคำสั่ง = ทุกบอร์ดของร้านนี้ · ไม่มีสิทธิ์ = เฉพาะที่ถูกปฏิเสธ */
+export const shutEntry = (owner: string, what: string, why: Block = "denied"): void => void shut.set(keyOf(owner, what), why);
+/** เหตุที่ปิด (null = ยังเปิด) · "rules:*" ที่ปิดไว้ครอบทุกบอร์ด */
+export const shutWhy = (owner: string, what: string): Block | null => shut.get(keyOf(owner, what)) ?? (what.startsWith("rules:") ? (shut.get(keyOf(owner, "rules:*")) ?? null) : null);
+export const isShut = (owner: string, what: string): boolean => shutWhy(owner, what) !== null;
+/** ปิดทางเข้าตามเหตุ: ไม่มีคำสั่ง หรือขาดสิทธิ์ระดับร้าน = ทุกบอร์ดของร้านนี้ (ลองอีกบอร์ดก็ได้ผลเดิม) · ไม่ใช่ผู้ดูแลบอร์ด = เฉพาะที่ถูกปฏิเสธ */
 export function shutBy(owner: string, what: string, why: Block): void {
-  shutEntry(owner, why === "missing" && what.startsWith("rules:") ? "rules:*" : what);
+  shutEntry(owner, why !== "denied" && what.startsWith("rules:") ? "rules:*" : what, why);
 }
 /** ข้อสอบเท่านั้น */
 export const resetGate = (): void => shut.clear();

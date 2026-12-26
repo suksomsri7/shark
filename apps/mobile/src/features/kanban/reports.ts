@@ -1,5 +1,5 @@
 // รายงาน (K7b · N25 · Reports.png) — ตัวเลขทั้งหมดคิดที่เซิร์ฟเวอร์ (reports.*) แอปแปลงเป็นแถบ/แถวเท่านั้น · ล้วน ไม่แตะ React (ข้อสอบ: apps/mobile/qc/kanban-k7b-logic.mjs)
-//   แท็บ "ค้าง": ไม่มีคำสั่ง reports.open ในประตูแอป ⇒ ใช้ตัวเลขที่ boards.list ส่งมากับแต่ละบอร์ด (openCount/overdueCount · K3) ไม่มี = บอกตรง ๆ ไม่เดาตัวเลข
+//   แท็บ "ค้าง": ไม่มีคำสั่ง reports.open ในประตูแอป ⇒ ใช้ openCount/overdueCount ที่ boards.list ส่งมา (รุ่นถัดไป) · ไม่มี = ถอยไปใช้ overview ต่อบอร์ด (homeApi.counts) · ยังไม่มี = บอกตรง ๆ ไม่เดาตัวเลข
 import type { CalLang } from "@/src/lib/cal-date";
 import type { Bar } from "./summary";
 import { weekLabel } from "./summary";
@@ -18,13 +18,21 @@ export type ApiWorkload = { rows: { userId: string; name: string; open: number; 
 export type ApiThroughput = { weeks: { weekStart: string; created: number; completed: number }[] };
 export type ApiAging = { buckets: { key: string; count: number }[]; byColumn: { boardName: string; columnName: string; open: number; avgDays: number; maxDays: number }[] };
 
-// ───────── ค้าง (จากรายการบอร์ด) ─────────
+// ───────── ค้าง (จากรายการบอร์ด · ถอยไปใช้ overview) ─────────
 export type OpenBoard = { id: string; name: string; open: number; late: number };
-/** null = เซิร์ฟเวอร์ไม่ส่งจำนวนมากับรายการบอร์ด (รุ่นก่อน) ⇒ จอบอกตรง ๆ */
-export function openRows(boards: readonly { id: string; name: string; openCount?: number; overdueCount?: number }[], only: string | null): OpenBoard[] | null {
+/** ตัวเลขต่อบอร์ดจาก `homeApi.counts` (overview?group=board&due=overdue · เปิดในประตูแอปทั้งสองรุ่น · แท็บบอร์ดใช้ตัวเดียวกัน) */
+export type OpenCounts = Record<string, { open: number; late: number }>;
+/** ตัวเลขของเซิร์ฟเวอร์: `boards.list` ส่ง openCount/overdueCount มาเมื่อเป็นรุ่นถัดไป · รุ่น production ไม่ส่ง ⇒ ใช้ `counts` แทน
+ *  null = ไม่มีตัวเลขเลยสำหรับบางบอร์ด (ไม่เดา · จอบอกว่าดูในแอปไม่ได้) · ร้านที่ไม่มีบอร์ด = [] (จอว่างปกติ) */
+export function openRows(boards: readonly { id: string; name: string; openCount?: number; overdueCount?: number }[], only: string | null, counts: OpenCounts | null = null): OpenBoard[] | null {
   const pick = only ? boards.filter((b) => b.id === only) : boards;
-  if (!pick.length || pick.some((b) => typeof b.openCount !== "number")) return null;
-  return pick.map((b) => ({ id: b.id, name: b.name, open: b.openCount!, late: b.overdueCount ?? 0 }));
+  const rows: OpenBoard[] = [];
+  for (const b of pick) {
+    const open = typeof b.openCount === "number" ? b.openCount : counts?.[b.id]?.open;
+    if (typeof open !== "number") return null;
+    rows.push({ id: b.id, name: b.name, open, late: typeof b.overdueCount === "number" ? b.overdueCount : (counts?.[b.id]?.late ?? 0) });
+  }
+  return rows;
 }
 export const openBars = (rows: readonly OpenBoard[]): Bar[] => {
   const most = Math.max(1, ...rows.map((r) => r.open));
@@ -54,7 +62,8 @@ export type Week = { key: string; label: string; created: number; completed: num
 export function weeks(r: ApiThroughput, lang: CalLang): Week[] {
   const last = r.weeks.slice(-WEEKS);
   const most = Math.max(1, ...last.flatMap((w) => [w.created, w.completed]));
-  return last.map((w, i) => ({ key: w.weekStart, label: i === last.length - 1 ? kbTranslate(lang, "thisWeek") : weekLabel(w.weekStart, lang), created: w.created, completed: w.completed, partCreated: w.created / most, partCompleted: w.completed / most }));
+  // เซิร์ฟเวอร์ส่งเก่าสุดก่อน (สัปดาห์นี้ท้ายสุด) · จอเอาล่าสุดขึ้นก่อน เพื่อสัปดาห์นี้อยู่ในจอแรก
+  return last.map((w, i) => ({ key: w.weekStart, label: i === last.length - 1 ? kbTranslate(lang, "thisWeek") : weekLabel(w.weekStart, lang), created: w.created, completed: w.completed, partCreated: w.created / most, partCompleted: w.completed / most })).reverse();
 }
 
 // ───────── อายุงาน ─────────

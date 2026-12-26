@@ -215,38 +215,48 @@ export type Unit = { id: string; name: string };
 const KINDS: readonly RuleKind[] = ["RULE", "CARD_BUTTON", "BOARD_BUTTON", "SCHEDULED", "DUE_DATE"];
 /** automation.rules.list — 🔴 ไม่รับ conditions/actions (มีที่อยู่เว็บฮุค) เข้าแอปเลย */
 export type ApiRule = { id: string; name: string; kind?: string; enabled?: boolean; runsThisMonth?: number; sentence?: string };
+/** อีเมลที่เซิร์ฟเวอร์ใส่ในประโยคแทนชื่อคนที่ยังไม่ตั้งชื่อ (`automation.ts` `name ?? email`) → คำแทนเดียวกับ people.ts · ที่อยู่เว็บฮุค (`https://user:pw@host/…`) ผ่านไปทั้งก้อน ไม่แตะ */
+const URL_OR_EMAIL = /(https?:\/\/[^\s“”"'‘’<>]+)|([^\s@“”"'‘’()<>,]+@[^\s@“”"'‘’()<>,]+\.[A-Za-z]{2,})/g;
+export const sentenceOf = (s: string): string => s.replace(URL_OR_EMAIL, (m, url?: string) => (url ? m : personName(m)));
 export const ruleOf = (r: ApiRule): Rule => ({
   id: r.id,
   name: r.name,
   kind: KINDS.find((k) => k === r.kind) ?? "RULE",
   enabled: r.enabled === true,
   runs: typeof r.runsThisMonth === "number" ? r.runsThisMonth : null,
-  sentence: typeof r.sentence === "string" && r.sentence.trim() ? r.sentence.trim() : null,
+  sentence: typeof r.sentence === "string" && r.sentence.trim() ? sentenceOf(r.sentence.trim()) : null,
 });
 
 /** automation.runs.list */
 export type ApiRun = { id: string; ruleName?: string; status: string; detail?: string | null; cardTitle?: string | null; createdAt: string };
 export type ApiRuns = { items: ApiRun[]; nextCursor: string | null; usage?: { used?: unknown; limit?: unknown } | null };
-/** ข้อความที่เซิร์ฟเวอร์เขียนเอง (ไม่มีที่อยู่ ข้อความระบบ หรือหลายบรรทัด) ถึงจะแสดง */
+/** เหตุที่ล้มที่ยอมให้ขึ้นจอ = รายการอนุญาต (ไม่ใช่รายการห้าม): ข้อความไทยสั้น ๆ ที่เซิร์ฟเวอร์เขียนเอง
+ *  มีได้เฉพาะอักษรไทย ตัวเลข ช่องว่าง และ ( ) / · — – - , . % “ ” ‘ ’ " ' ! ? : ⇒ ไม่มีอักษรละติน (ไม่มี `fetch failed` · `getaddrinfo` · ชื่อโฮสต์ · URL) · ไม่มี @ · ไม่มีเลขจุดคั่น (IP) หรือ :พอร์ต · ไม่หลายบรรทัด · ไม่ยาวเกิน 140 */
+const SAFE_CHARS = /^[฀-๿0-9 ()/·—–\-,.%“”‘’"'!?:]+$/;
+const THAI = /[฀-๿]/;
 export function safeReason(s: string | null | undefined): string | null {
   const x = (s ?? "").trim();
-  if (!x || x.length > 140 || /https?:|:\/\/|[`\r\n]|\bError\b|ECONN|ETIMEDOUT|ENOTFOUND|prisma|undefined|\bnull\b|\bat \S+ \(/i.test(x)) return null;
+  if (!x || x.length > 140 || !THAI.test(x) || !SAFE_CHARS.test(x) || /\d[.:]\d|:\d|\.\d/.test(x)) return null;
   return x;
 }
 const DELETED_RULE = "กฎที่ถูกลบไปแล้ว";
+/** `automation.ts` executeActions: `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel}): ${why}` · กฎ "ตามวันครบกำหนด" มี prefix `due:YYYY-MM-DD · ` (dayKey ของ sweepDueDateRules) */
+const FAIL_DETAIL = /^(?:due:\d{4}-\d{2}-\d{2} · )?การกระทำที่ (\d+) \(([^)]*)\): ([\s\S]*)$/;
 export function runOf(r: ApiRun): Run {
   const ok = r.status !== "FAILED";
-  // "การกระทำที่ 2 (ยิงเว็บฮุคไป): …" — เว็บฮุคไม่บอกเหตุ (อาจมีโฮสต์ปลายทาง)
-  const m = ok ? null : /^การกระทำที่ (\d+) \(([^)]*)\): ([\s\S]*)$/.exec(r.detail ?? "");
-  const hook = !!m && m[2]!.startsWith("ยิงเว็บฮุค");
+  const detail = r.detail ?? "";
+  const m = ok ? null : FAIL_DETAIL.exec(detail);
+  // เว็บฮุคไม่บอกเหตุ (อาจมีโฮสต์ปลายทาง) · จับรูปไม่ได้แต่ข้อความพูดถึงเว็บฮุค = ไม่บอกเหตุเหมือนกัน
+  const hook = m ? m[2]!.startsWith("ยิงเว็บฮุค") : !ok && detail.includes("เว็บฮุค");
+  const what = m ? (hook ? "webhook" : (safeReason(m[2]) ?? "")) : "";
   return {
     id: r.id,
     rule: !r.ruleName || r.ruleName === DELETED_RULE ? null : r.ruleName,
     ok,
     at: r.createdAt,
     card: r.cardTitle || null,
-    fail: m ? { step: Number(m[1]), what: hook ? "webhook" : m[2]! } : null,
-    why: ok || hook ? null : safeReason(m ? m[3] : r.detail),
+    fail: m ? { step: Number(m[1]), what } : null,
+    why: ok || hook ? null : safeReason(m ? m[3] : detail),
   };
 }
 export const runsOf = (r: ApiRuns): RunsPage => ({

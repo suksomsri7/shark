@@ -37,7 +37,7 @@ export default function KanbanSettingsScreen() {
                   {d.role === "ADMIN" ? <SetRow testID="kanban.settings.members" first={false} title={t("membersTitle")} value={d.members ? t("membersN", { n: d.members.length }) : null} onPress={() => router.push({ pathname: "/kanban/members/[boardId]", params })} /> : null}
                   <SetRow testID="kanban.settings.labels" first={false} title={t("labelsTitle")} value={d.labels ? String(d.labels.length) : null} onPress={() => router.push({ pathname: "/kanban/labels/[boardId]", params })} />
                   {/* กฎอัตโนมัติ: เงื่อนไขของ automation.rules.list = ผู้ดูแลบอร์ด + สิทธิ์ตั้งกฎ · แอปรู้สิทธิ์ล่วงหน้าไม่ได้ ⇒ ผู้ดูแลเห็นแถวนี้ แล้วซ่อนเมื่อเซิร์ฟเวอร์ปฏิเสธ */}
-                  {d.role === "ADMIN" && !isShut(`${user?.id ?? ""}:${at.activeTenantId}`, `rules:${at.boardId}`) ? <SetRow testID="kanban.settings.rules" first={false} title={t("rulesTitle")} onPress={() => router.push({ pathname: "/kanban/rules/[boardId]", params })} /> : null}
+                  {d.role === "ADMIN" && !isShut(`${user?.id ?? ""}:${at.activeTenantId}`, `rules:${at.boardId}`) ? <SetRow testID="kanban.settings.rules" first={false} title={t("rulesTitle")} onPress={() => router.push({ pathname: "/kanban/rules/[boardId]", params: { ...params, name: d.name } })} /> : null}
                 </List>
                 <View style={styles.gap} />
                 <List>

@@ -5,7 +5,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "@/src/lib/auth-context";
 import { kbErrorText, kbLoadFail, newKey, rulesApi, runsApi, type KbLoadFail } from "./api";
 import { emitChanged, emitLate } from "./bus";
-import { blockOf, shutBy } from "./gate";
+import { blockOf, shutBy, type Block } from "./gate";
 import { RulesStore, RunsStore, type Rule, type RulesNotice, type RunsState } from "./rulesStore";
 import { useKbT, type KbT } from "./strings";
 import { useBarTimer, type Bar } from "./useBoard";
@@ -21,13 +21,18 @@ export function useRules({ boardId, boardName, sys, tenantId, onBlock }: { board
   const owner = `${user?.id ?? ""}:${tenantId}`;
   const [data, setData] = useState<Rule[] | null>(null);
   const [error, setError] = useState<KbLoadFail | null>(null);
-  const [blocked, setBlocked] = useState<"denied" | "missing" | null>(null);
+  const [blocked, setBlocked] = useState<Block | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [bar, setBar] = useState<Bar | null>(null);
   const alive = useRef(true);
   const ref = useRef({ t, onBlock, boardName });
   ref.current = { t, onBlock, boardName };
   const say = (text: string) => setBar((old) => ({ text, bad: true, long: true, id: (old?.id ?? 0) + 1 }));
+  /** ผลล้มที่รู้หลังแผ่น/จอถูกปิด: จอยังอยู่ = แถบ · ออกจากจอไปแล้ว = ส่งต่อให้จอที่อยู่ข้างหน้า (bus emitLate) */
+  const tell = (text: string) => {
+    if (alive.current) say(text);
+    else emitLate({ owner, cardId: `rules:${boardId}`, title: ref.current.boardName, text: `${ref.current.boardName} · ${text}` });
+  };
   const [store] = useState(
     () =>
       new RulesStore({
@@ -35,11 +40,7 @@ export function useRules({ boardId, boardName, sys, tenantId, onBlock }: { board
         newKey,
         sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
         onData: setData,
-        onNotice: (n) => {
-          const text = textOf(n, ref.current.t);
-          if (alive.current) say(text);
-          else emitLate({ owner, cardId: `rules:${boardId}`, title: ref.current.boardName, text: `${ref.current.boardName} · ${text}` });
-        },
+        onNotice: (n) => tell(textOf(n, ref.current.t)),
         onLoadError: (e) => setError(e === null ? null : kbLoadFail(e)),
         onBlocked: (e) => {
           const why = blockOf(e);
@@ -83,6 +84,8 @@ export function useRules({ boardId, boardName, sys, tenantId, onBlock }: { board
     },
     bar,
     closeBar: () => setBar(null),
+    say,
+    tell,
     /** ข้อความสำเร็จบนแถบ (ไม่ใช่ข้อผิดพลาด) */
     toast: (text: string) => setBar((old) => ({ text, id: (old?.id ?? 0) + 1 })),
     back: () => router.canGoBack() && router.back(),
@@ -98,5 +101,6 @@ export function useRuns({ boardId, sys, tenantId, on }: { boardId: string; sys: 
     if (on) void store.load();
     return () => store.setAlive(false);
   }, [store, on]);
-  return { state, next: () => void store.next(), reload: () => void store.load() };
+  /** `next` = เลื่อนใกล้ท้าย (ล้มแล้วไม่ยิงซ้ำเอง) · `retry` = แตะปุ่มลองใหม่ */
+  return { state, next: () => void store.next(), retry: () => void store.next(true), reload: () => void store.load() };
 }

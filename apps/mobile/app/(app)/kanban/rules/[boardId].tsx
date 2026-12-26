@@ -2,8 +2,8 @@
 //   เข้าจาก: ตั้งค่าบอร์ด (ผู้ดูแลบอร์ด) · เมนู ⋯ ของระบบ (boardId = "pick" = บอร์ดแรกที่เปิดได้)
 //   🔴 ไม่มีปุ่มสร้าง/แก้/ทดลองกฎ (ตัวสร้างทีละขั้นเป็นใบ K7c) · ประโยคของกฎมาจากเซิร์ฟเวอร์ แอปไม่ประกอบเอง
 //   ผู้ดูแลบอร์ด + สิทธิ์ตั้งกฎ = เงื่อนไขของ automation.rules.list · แอปรู้สิทธิ์ล่วงหน้าไม่ได้ ⇒ 403 = ซ่อนทางเข้าจนปิดแอป (gate.ts)
-import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -12,7 +12,10 @@ import { kanbanApi, kbErrorText, kbLoadFail, type KbLoadFail } from "@/src/featu
 import { Ask } from "@/src/features/kanban/boardSheets";
 import { H2 } from "@/src/features/kanban/cardSheets";
 import { KbFrame } from "@/src/features/kanban/frame";
-import { isShut } from "@/src/features/kanban/gate";
+import { shutEntry, shutWhy } from "@/src/features/kanban/gate";
+import { statusOf } from "@/src/features/kanban/net";
+import { dropEnd, rulesPick } from "@/src/features/kanban/rulesPick";
+import { useLateFails } from "@/src/features/kanban/useLate";
 import { Chip, Empty, List, Sec } from "@/src/features/kanban/HomeBody";
 import { whenText, type Rule, type Run } from "@/src/features/kanban/rulesStore";
 import { Note, SetRow } from "@/src/features/kanban/settingsUi";
@@ -28,7 +31,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 const PICK = "pick";
 
 export default function KanbanRulesScreen() {
-  const params = useLocalSearchParams<{ boardId: string; sys?: string }>();
+  const params = useLocalSearchParams<{ boardId: string; sys?: string; name?: string }>();
   const router = useRouter();
   const { activeTenantId } = useAuth();
   const sys = one(params.sys);
@@ -36,13 +39,13 @@ export default function KanbanRulesScreen() {
     if (activeTenantId && !sys) router.replace("/kanban");
   }, [activeTenantId, sys, router]);
   if (!activeTenantId || !sys) return null;
-  return <RulesShell key={activeTenantId} tenantId={activeTenantId} sys={sys} first={one(params.boardId) || PICK} />;
+  return <RulesShell key={activeTenantId} tenantId={activeTenantId} sys={sys} first={one(params.boardId) || PICK} hintName={one(params.name)} />;
 }
 
 type Board = { id: string; name: string };
 
 /** เลือกบอร์ด · ไม่มีสิทธิ์/ไม่มีบอร์ด/โหลดรายการบอร์ดไม่ได้ — จอที่ไม่ต้องใช้ข้อมูลกฎ */
-function RulesShell({ tenantId, sys, first }: { tenantId: string; sys: string; first: string }) {
+function RulesShell({ tenantId, sys, first, hintName }: { tenantId: string; sys: string; first: string; /** ชื่อบอร์ดที่จอก่อนหน้าส่งมา (ใช้เมื่อโหลดรายชื่อบอร์ดไม่ได้) */ hintName: string }) {
   const t = useKbT();
   const router = useRouter();
   const { user } = useAuth();
@@ -61,37 +64,61 @@ function RulesShell({ tenantId, sys, first }: { tenantId: string; sys: string; f
     );
     return () => void (on = false);
   }, [tenantId, sys, again]);
-  const explicit = first === PICK ? null : first;
-  const open = (boards ?? []).filter((b) => !isShut(owner, `rules:${b.id}`));
-  const current = picked ?? explicit ?? open[0]?.id ?? null;
-  const name = boards?.find((b) => b.id === current)?.name ?? "";
+  const pick = rulesPick({ boards, first, picked, why: (w) => shutWhy(owner, w) });
+  const { open, current } = pick;
+  // เลือกบอร์ดแรกที่เปิดกฎได้แล้วถูกปฏิเสธครบทุกใบ = ปิดแถวเมนูด้วย (ไม่ให้เข้ามาลองไล่ทีละบอร์ดอีก)
+  useEffect(() => {
+    if (pick.allShut) (shutEntry(owner, "rules:*", "denied"), redraw((n) => n + 1));
+  }, [pick.allShut, owner]);
+  const name = boards?.find((b) => b.id === current)?.name ?? (current === first ? hintName : "");
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban", params: { sys } }));
   const chips = open.length > 1 || (open.length === 1 && open[0]!.id !== current) ? <Pills testID="kanban.rules.board" items={open.map((b) => ({ key: b.id, label: b.name }))} value={current} onChange={setPicked} /> : null;
-  if (current && !isShut(owner, `rules:${current}`)) return <RulesPage key={current} boardId={current} boardName={name} sys={sys} tenantId={tenantId} header={chips} onBack={back} onBlock={() => redraw((n) => n + 1)} />;
-  const note = current ? t(isShut(owner, "rules:*") ? "rulesMissing" : "rulesDenied") : null;
+  // ป้ายเลือกบอร์ดมีเมื่อมีหลายบอร์ด · มีบอร์ดเดียวหรือรายชื่อโหลดไม่ได้ = บอกชื่อบอร์ดที่กำลังดูเป็นบรรทัดเดียว (กันลบ/ปิดกฎผิดบอร์ด)
+  const head = chips ?? (name ? <BoardLine name={name} /> : null);
+  if (current && !pick.note) return <RulesPage key={current} boardId={current} boardName={name} sys={sys} tenantId={tenantId} header={head} onBack={back} onBlock={() => redraw((n) => n + 1)} />;
+  const note = pick.note;
   return (
     <KbFrame screen="rules" title={t("rulesTitle")} sys={sys} onBack={back} header={chips} bar={null} onCloseBar={() => {}}>
       <View style={styles.state}>
-        {note ? <Empty testID="kanban.rules.denied" icon="lock" title={note} /> : !boards && !fail ? <Loading testID="kanban.rules.loading" /> : fail ? <KbLoadError testID="kanban.rules.load-error" fail={fail} onRetry={() => (setFail(null), setAgain((n) => n + 1))} /> : <Empty testID="kanban.rules.no-board" icon="grid" title={t("noRulesBoard")} />}
+        {note === "denied" || note === "missing" ? (
+          <Empty testID="kanban.rules.denied" icon="lock" title={t(note === "missing" ? "rulesMissing" : "rulesDenied")} />
+        ) : !boards && !fail ? (
+          <Loading testID="kanban.rules.loading" />
+        ) : fail ? (
+          <KbLoadError testID="kanban.rules.load-error" fail={fail} onRetry={() => (setFail(null), setAgain((n) => n + 1))} />
+        ) : (
+          <Empty testID="kanban.rules.no-board" icon="grid" title={t("noRulesBoard")} sub={t("noRulesBoardSub")} />
+        )}
       </View>
     </KbFrame>
   );
 }
 
+/** ชื่อบอร์ดที่กำลังดูกฎ (เมื่อไม่มีป้ายเลือกบอร์ด) */
+function BoardLine({ name }: { name: string }) {
+  const { c } = useTheme();
+  return (
+    <Text testID="kanban.rules.board-name" numberOfLines={1} style={[styles.boardLine, { color: c.textDim }]}>
+      {name}
+    </Text>
+  );
+}
+
 function RulesPage({ boardId, boardName, sys, tenantId, header, onBack, onBlock }: { boardId: string; boardName: string; sys: string; tenantId: string; header: ReactNode; onBack: () => void; onBlock: () => void }) {
   const t = useKbT();
+  const { c } = useTheme();
   const ctl = useRules({ boardId, boardName, sys, tenantId, onBlock });
   const [openId, setOpenId] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
   const rules = ctl.data;
-  const month = rules && rules.every((r) => r.runs !== null) ? rules.reduce((n, r) => n + (r.runs ?? 0), 0) : null;
+  useLateFails(tenantId, ctl.say); // ผลล้มของสวิตช์/ลบที่ทิ้งไว้จากบอร์ดอื่น/จอก่อนหน้า
   return (
     <View style={styles.root}>
       <KbFrame screen="rules" title={t("rulesTitle")} sys={sys} onBack={onBack} header={header} bar={ctl.bar} onCloseBar={ctl.closeBar}>
         {!rules ? (
           <View style={styles.state}>{ctl.error ? <KbLoadError testID="kanban.rules.load-error" fail={ctl.error} onRetry={() => void ctl.store.load()} /> : <Loading testID="kanban.rules.loading" />}</View>
         ) : (
-          <ScrollView testID="kanban.rules.body" style={styles.root} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
+          <ScrollView testID="kanban.rules.body" style={styles.root} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={ctl.refreshing} onRefresh={() => void ctl.refresh()} tintColor={c.textMuted} />}>
             {!rules.length ? (
               <Empty testID="kanban.rules.empty" icon="zap" title={t("noRules")} sub={t("noRulesSub")} />
             ) : (
@@ -102,17 +129,18 @@ function RulesPage({ boardId, boardName, sys, tenantId, header, onBack, onBlock 
                     <RuleRow key={r.id} rule={r} first={i === 0} can={ctl.store.can} onOpen={() => setOpenId(r.id)} onToggle={() => ctl.store.toggle(r.id)} />
                   ))}
                 </List>
-                <View style={styles.gap} />
-                <List>
-                  <SetRow testID="kanban.rules.history" first title={t("rulesHistory")} value={month === null ? null : t("rulesHistoryMonth", { n: month })} onPress={() => setHistory(true)} />
-                </List>
-                <Note>{t("rulesNote")}</Note>
               </>
             )}
+            {/* ประวัติอยู่เสมอ แม้ไม่มีกฎ (ลบกฎใบสุดท้ายแล้ว ประวัติที่ผ่านมายังอยู่) · ตัวเลขโควตาอยู่ในแผ่นประวัติ (ของเซิร์ฟเวอร์) ไม่บวกเองบนแถว */}
+            <View style={styles.gap} />
+            <List>
+              <SetRow testID="kanban.rules.history" first title={t("rulesHistory")} value={null} onPress={() => setHistory(true)} />
+            </List>
+            {rules.length ? <Note>{t("rulesNote")}</Note> : null}
           </ScrollView>
         )}
       </KbFrame>
-      <RuleSheet ctl={ctl} rule={rules?.find((r) => r.id === openId) ?? null} onClose={() => setOpenId(null)} />
+      <RuleSheet ctl={ctl} rule={rules?.find((r) => r.id === openId) ?? null} openId={openId} onClose={() => setOpenId(null)} />
       <RunsSheet on={history} boardId={boardId} sys={sys} tenantId={tenantId} onClose={() => setHistory(false)} />
     </View>
   );
@@ -134,58 +162,76 @@ function RuleRow({ rule, first, can, onOpen, onToggle }: { rule: Rule; first: bo
           </Text>
         ) : null}
       </Pressable>
-      <View style={styles.sw}>
-        {/* op: automation.rules.toggle */}
-        <Switch testID={`kanban.rules.switch.${rule.id}`} value={rule.enabled} disabled={!can} onValueChange={onToggle} accessibilityLabel={t("ruleSwitch", { name: rule.name })} accessibilityState={{ checked: rule.enabled, disabled: !can }} trackColor={{ false: c.chip.bg, true: c.accent }} thumbColor={rule.enabled ? c.onAccent : c.surface} {...({ activeThumbColor: c.onAccent } as object)} />
-      </View>
+      {/* ทั้งแถบขวาของแถว (กว้าง 64 สูงเท่าแถว) เป็นปุ่มสลับ · ตัว Switch เป็นภาพ ไม่รับแตะ · เสียงอ่านจอจุดเดียว role switch · op: automation.rules.toggle */}
+      <Pressable testID={`kanban.rules.switch.${rule.id}`} onPress={onToggle} disabled={!can} accessibilityRole="switch" accessibilityLabel={t("ruleSwitch", { name: rule.name })} accessibilityState={{ checked: rule.enabled, disabled: !can }} style={styles.sw}>
+        <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Switch value={rule.enabled} disabled={!can} onValueChange={() => {}} trackColor={{ false: c.chip.bg, true: c.accent }} thumbColor={rule.enabled ? c.onAccent : c.surface} {...({ activeThumbColor: c.onAccent } as object)} />
+        </View>
+      </Pressable>
     </View>
   );
 }
 
-/** รายละเอียดอ่านอย่างเดียว + ลบกฎ (ถามก่อน — ย้อนไม่ได้) */
-function RuleSheet({ ctl, rule, onClose }: { ctl: RulesCtl; rule: Rule | null; onClose: () => void }) {
-  const { c } = useTheme();
+/** รายละเอียดอ่านอย่างเดียว + ลบกฎ (ถามก่อน — ย้อนไม่ได้) · `openId` = กฎที่แผ่นเปิดอยู่ตอนนี้ (ผลลบที่มาช้าใช้ตัดสินว่าจะปิดแผ่น/บอกที่ไหน) */
+function RuleSheet({ ctl, rule, openId, onClose }: { ctl: RulesCtl; rule: Rule | null; openId: string | null; onClose: () => void }) {
   const t = useKbT();
+  const shown = useRef(openId);
+  shown.current = openId;
   const [ask, setAsk] = useState(false);
+  const close = () => (setAsk(false), onClose());
+  return (
+    <KbSheet visible={!!rule} onClose={close} onBack={ask ? () => setAsk(false) : close} testID="kanban.rules.sheet">
+      {/* key = รหัสกฎ: กำลังบันทึก/ข้อความล้ม เป็นของกฎใบนั้นใบเดียว ไม่ไหลไปกฎใบอื่น */}
+      {rule ? <RuleDetail key={rule.id} ctl={ctl} rule={rule} ask={ask} setAsk={setAsk} shown={() => shown.current} onClose={close} t={t} /> : null}
+    </KbSheet>
+  );
+}
+
+function RuleDetail({ ctl, rule, ask, setAsk, shown, onClose, t }: { ctl: RulesCtl; rule: Rule; ask: boolean; setAsk: (on: boolean) => void; shown: () => string | null; onClose: () => void; t: KbT }) {
+  const { c } = useTheme();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const close = () => (setAsk(false), setError(null), onClose());
+  const here = useRef(true);
+  useEffect(() => () => void (here.current = false), []);
+  useEffect(() => {
+    if (!ask) setError(null);
+  }, [ask]);
+  const reason = (e: unknown) => (statusOf(e) === 403 ? t("cannotRules") : kbErrorText(e));
   const drop = async () => {
-    if (!rule || busy) return;
+    if (busy) return;
     setBusy(true);
     const e = await ctl.store.drop(rule.id);
-    setBusy(false);
+    const end = dropEnd(e, rule.id, shown());
+    if (here.current) setBusy(false);
     if (e === null) {
       ctl.toast(t("ruleDropped", { name: rule.name }));
-      close();
-    } else setError(e instanceof Error && e.message === "denied" ? t("cannotRules") : kbErrorText(e));
+      if (end.close) onClose();
+    } else if (end.fail === "sheet" && here.current) setError(reason(e));
+    else ctl.tell(`${t("dropRuleFail", { name: rule.name })} · ${reason(e)}`); // แผ่นปิดไปแล้ว: ไม่เงียบ — ขึ้นแถบ (ออกจากจอแล้ว = ส่งต่อจอถัดไป)
   };
-  return (
-    <KbSheet visible={!!rule} onClose={close} onBack={ask ? () => (setAsk(false), setError(null)) : close} testID="kanban.rules.sheet">
-      {!rule ? null : ask ? (
-        // op: automation.rules.delete
-        <Ask title={t("dropRuleAsk", { name: rule.name })} note={t("dropRuleNote")} error={error} yes={busy ? t("saving") : t("deleteYes")} busy={busy} onBack={() => (setAsk(false), setError(null))} onYes={() => void drop()} />
-      ) : (
-        <>
-          <H2>{rule.name}</H2>
-          {rule.sentence ? (
-            <Text testID="kanban.rules.sentence" selectable style={[styles.sentence, { color: c.text }]}>
-              {rule.sentence}
-            </Text>
-          ) : null}
-          <View>
-            <SetRow testID="kanban.rules.state" flat first title={t("ruleStatus")} value={t(rule.enabled ? "ruleOn" : "ruleOff")} />
-            <SetRow testID="kanban.rules.kind" flat first={false} title={t("ruleKindWord")} value={t(`ruleKind${rule.kind}`)} />
-            {rule.runs !== null ? <SetRow testID="kanban.rules.runs" flat first={false} title={t("rulesHistory")} value={t("ruleRunsMonth", { n: rule.runs })} /> : null}
-          </View>
-          {ctl.store.can ? (
-            <Pressable testID="kanban.rules.drop" accessibilityRole="button" onPress={() => setAsk(true)} style={styles.drop}>
-              <Text style={[styles.dropT, { color: c.status.fail }]}>{t("dropRule")}</Text>
-            </Pressable>
-          ) : null}
-        </>
-      )}
-    </KbSheet>
+  const back = () => setAsk(false);
+  return ask ? (
+    // op: automation.rules.delete
+    <Ask title={t("dropRuleAsk", { name: rule.name })} note={t("dropRuleNote")} error={error} yes={busy ? t("saving") : t("deleteYes")} busy={busy} onBack={back} onYes={() => void drop()} />
+  ) : (
+    <>
+      <H2>{rule.name}</H2>
+      {rule.sentence ? (
+        <Text testID="kanban.rules.sentence" selectable style={[styles.sentence, { color: c.text }]}>
+          {rule.sentence}
+        </Text>
+      ) : null}
+      <View>
+        <SetRow testID="kanban.rules.state" flat first title={t("ruleStatus")} value={t(rule.enabled ? "ruleOn" : "ruleOff")} />
+        <SetRow testID="kanban.rules.kind" flat first={false} title={t("ruleKindWord")} value={t(`ruleKind${rule.kind}`)} />
+        {rule.runs !== null ? <SetRow testID="kanban.rules.runs" flat first={false} title={t("rulesHistory")} value={t("ruleRunsMonth", { n: rule.runs })} /> : null}
+      </View>
+      {ctl.store.can ? (
+        <Pressable testID="kanban.rules.drop" accessibilityRole="button" onPress={() => setAsk(true)} style={styles.drop}>
+          <Text style={[styles.dropT, { color: c.status.fail }]}>{t("dropRule")}</Text>
+        </Pressable>
+      ) : null}
+    </>
   );
 }
 
@@ -224,7 +270,7 @@ function RunsSheet({ on, boardId, sys, tenantId, onClose }: { on: boolean; board
             <RunRow key={r.id} run={r} first={i === 0} now={now} lang={lang} t={t} />
           ))}
           {s.error !== null ? (
-            <Pressable testID="kanban.rules.runs-retry" accessibilityRole="button" onPress={runs.next} style={styles.more}>
+            <Pressable testID="kanban.rules.runs-retry" accessibilityRole="button" onPress={runs.retry} style={styles.more}>
               <Text style={[styles.moreT, { color: c.text }]}>{`${kbErrorText(s.error)} · ${t("retry")}`}</Text>
             </Pressable>
           ) : s.busy ? (
@@ -243,7 +289,7 @@ function RunsSheet({ on, boardId, sys, tenantId, onClose }: { on: boolean; board
 function RunRow({ run, first, now, lang, t }: { run: Run; first: boolean; now: number; lang: "th" | "en"; t: KbT }) {
   const { c } = useTheme();
   const what = run.fail?.what === "webhook" ? t("runWebhook") : run.fail?.what;
-  const why = run.ok ? null : run.fail ? t(run.why ? "runStepFailWhy" : "runStepFail", { n: run.fail.step, what: what ?? "", why: run.why ?? "" }) : (run.why ?? t("runFailPlain"));
+  const why = run.ok ? null : run.fail ? t(run.fail.what ? (run.why ? "runStepFailWhy" : "runStepFail") : run.why ? "runStepOnlyWhy" : "runStepOnly", { n: run.fail.step, what: what ?? "", why: run.why ?? "" }) : (run.why ?? t("runFailPlain"));
   return (
     <View testID={`kanban.rules.run.${run.id}`} accessible accessibilityLabel={[run.rule ?? t("ruleDeletedName"), t(run.ok ? "runOk" : "runFail"), whenText(run.at, now, lang), why].filter(Boolean).join(", ")} style={[styles.run, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
       <View style={styles.runMain}>
@@ -270,7 +316,8 @@ const styles = StyleSheet.create({
   rowMain: { flex: 1, minWidth: 0, minHeight: 64, justifyContent: "center", paddingVertical: 10, paddingRight: 8 },
   rowT: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   rowS: { fontSize: 15, lineHeight: 21, marginTop: 2 },
-  sw: { minWidth: 60, minHeight: 56, alignItems: "center", justifyContent: "center" },
+  sw: { alignSelf: "stretch", minWidth: 64, minHeight: 64, alignItems: "center", justifyContent: "center" },
+  boardLine: { fontSize: 16, lineHeight: 22, fontWeight: "600", paddingHorizontal: 20, paddingTop: 10 },
   sentence: { fontSize: 16, lineHeight: 24, paddingBottom: 10 },
   drop: { minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: 10 },
   dropT: { fontSize: 16, lineHeight: 23, fontWeight: "600" },

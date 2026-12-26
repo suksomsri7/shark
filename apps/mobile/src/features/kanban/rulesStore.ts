@@ -218,9 +218,9 @@ export class RunsStore {
     this.put({ items: null, busy: true, error: null, more: false });
     await this.fetch(my, true);
   }
-  /** หน้าถัดไป · กำลังโหลดอยู่ หรือหมดแล้ว = ไม่ทำอะไร · ล้ม = รายการเดิมอยู่ มีข้อผิดพลาด แตะลองใหม่ได้ */
-  async next(): Promise<void> {
-    if (this.state.busy || !this.state.items || !this.state.more) return;
+  /** หน้าถัดไป · กำลังโหลดอยู่ หรือหมดแล้ว = ไม่ทำอะไร · ล้ม = รายการเดิมอยู่ มีข้อผิดพลาด · `retry` (แตะปุ่มลองใหม่) เท่านั้นที่ยิงซ้ำ ไม่ใช่การเลื่อน */
+  async next(retry = false): Promise<void> {
+    if (this.state.busy || !this.state.items || !this.state.more || (this.state.error !== null && !retry)) return;
     const my = ++this.seq;
     this.put({ busy: true, error: null });
     await this.fetch(my, false);

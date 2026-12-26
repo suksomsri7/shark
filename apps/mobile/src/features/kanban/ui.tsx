@@ -1,6 +1,6 @@
 // ชิ้นส่วนเฉพาะของบอร์ดงานที่ของกลาง (components/airy) ให้ผลไม่ตรงแบบที่อนุมัติ — ควรย้ายเข้ากลางภายหลัง (รายการอยู่ใน K4-notes)
 //   ขนาดทุกค่าอ่านจาก ledger/native-plan/kanban-mockups/kb.css · สีจาก useTheme เท่านั้น
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -89,12 +89,20 @@ export function KbTabs<K extends string>({ tabs, value, testID, onChange }: { ta
 
 /** แถวป้ายกลมเลือกได้ทีละอัน (Rules.png · Reports.png: เลือกบอร์ด · เลือกแท็บ) — เลื่อนข้างเมื่อไม่พอ · เป้าแตะสูง 44
  *  `down` = ปุ่มที่เปิดแผ่นเลือก (ขึ้นลูกศรลง) ไม่ใช่ตัวเลือกในแถว */
-export function Pills<K extends string>({ items, value, testID, onChange, wrap = false }: { items: { key: K; label: string; down?: boolean }[]; value: K | null; testID: string; onChange: (key: K) => void; wrap?: boolean }) {
+export function Pills<K extends string>({ items, value, testID, onChange, wrap = false }: { items: { key: K; label: string; down?: boolean; /** เสียงอ่านจอ (ไม่ส่ง = ใช้ label) */ a11y?: string }[]; value: K | null; testID: string; onChange: (key: K) => void; wrap?: boolean }) {
   const { c } = useTheme();
+  const scroll = useRef<ScrollView>(null);
+  const at = useRef(new Map<string, number>());
+  /** ป้ายที่เลือกอยู่ท้ายแถว = เลื่อนเข้ามาในจอ (ไม่งั้นมองไม่เห็นว่าเลือกอะไร) */
+  const show = useCallback(() => {
+    const x = value === null ? undefined : at.current.get(value);
+    if (x !== undefined) scroll.current?.scrollTo({ x: Math.max(0, x - 20), animated: false });
+  }, [value]);
+  useEffect(show, [show]);
   const body = items.map((x) => {
     const on = x.key === value;
     return (
-      <Pressable key={x.key} testID={`${testID}.${x.key}`} onPress={() => onChange(x.key)} accessibilityRole={x.down ? "button" : "tab"} accessibilityState={x.down ? undefined : { selected: on }} style={[styles.pill, { backgroundColor: on ? c.accent : c.chip.bg }]}>
+      <Pressable key={x.key} testID={`${testID}.${x.key}`} onLayout={(e) => (at.current.set(x.key, e.nativeEvent.layout.x), on && show())} onPress={() => onChange(x.key)} accessibilityRole={x.down ? "button" : "tab"} accessibilityLabel={x.a11y ?? x.label} accessibilityState={x.down ? undefined : { selected: on }} style={[styles.pill, { backgroundColor: on ? c.accent : c.chip.bg }]}>
         <Text style={[styles.pillT, { color: on ? c.onAccent : c.textDim }]} numberOfLines={1}>
           {x.label}
         </Text>
@@ -102,12 +110,13 @@ export function Pills<K extends string>({ items, value, testID, onChange, wrap =
       </Pressable>
     );
   });
+  const role = items.every((x) => x.down) ? undefined : "tablist";
   return wrap ? (
-    <View accessibilityRole="tablist" style={styles.pillWrap}>
+    <View accessibilityRole={role} style={styles.pillWrap}>
       {body}
     </View>
   ) : (
-    <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} style={styles.pillScroll} contentContainerStyle={styles.pillIn}>
+    <ScrollView ref={scroll} horizontal accessibilityRole={role} showsHorizontalScrollIndicator={false} style={styles.pillScroll} contentContainerStyle={styles.pillIn}>
       {body}
     </ScrollView>
   );

@@ -11,12 +11,12 @@ import type { ApiMoved, CardApi, CardInfo, Person } from "./cardStore";
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
-import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
+import { CALL_MS, inProgress, isUnknownOp, SLOW_CALL_MS, statusOf, withDeadline } from "./net";
 import type { ApiView, OvPage, ViewsApi } from "./overview";
 import { named } from "./people";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
-import type { ApiAging, ApiOverdue, ApiThroughput, ApiWorkload } from "./reports";
+import type { ApiAging, ApiOverdue, ApiThroughput, ApiWorkload, OpenCounts } from "./reports";
 import type { RulesApi, RunsApi } from "./rulesStore";
 import type { SetApi } from "./settingsStore";
 import { kbTranslate, type KbKey } from "./strings";
@@ -460,6 +460,17 @@ export const reportsApi = {
   workload: (scope: Scope, boardId: string | null) => call<ApiWorkload>("GET", "/reports/workload", { scope, ms: SLOW_CALL_MS, query: boardId ? { boardId } : {} }),
   throughput: (scope: Scope, boardId: string | null, weeks: number) => call<ApiThroughput>("GET", "/reports/throughput", { scope, ms: SLOW_CALL_MS, query: { weeks: String(weeks), ...(boardId ? { boardId } : {}) } }),
   aging: (scope: Scope, boardId: string | null) => call<ApiAging>("GET", "/reports/aging", { scope, ms: SLOW_CALL_MS, query: boardId ? { boardId } : {} }),
+  /** แท็บ "ค้าง" (ไม่มีคำสั่ง reports.open) · op boards.list — รุ่นถัดไปส่ง openCount/overdueCount มาเอง · รุ่น production ไม่ส่ง ⇒ ถอยไปใช้ overview ต่อบอร์ดตัวเดียวกับแท็บบอร์ด (homeApi.counts) · ไม่มีคำสั่ง/ไม่มีสิทธิ์ = ไม่มีตัวเลข (counts = null) */
+  open: async (scope: Scope): Promise<{ boards: ApiBoard[]; counts: OpenCounts | null }> => {
+    const boards = await kanbanApi.boards(scope);
+    if (boards.every((b) => typeof b.openCount === "number")) return { boards, counts: null };
+    try {
+      return { boards, counts: await homeApi(scope.tenantId).counts(scope.systemId) };
+    } catch (e) {
+      if (isUnknownOp(e) || statusOf(e) === 403) return { boards, counts: null };
+      throw e;
+    }
+  },
 };
 
 export type KanbanSystem = { id: string; label: string };
