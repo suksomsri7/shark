@@ -26,9 +26,13 @@ const idsIn = (w: Any): string[] => (!w || typeof w !== "object" ? [] : Array.is
 /** แถวที่ข้อสอบบันทึกไว้เอง: ตาราง → แถว (ผูกระบบสมาชิก `memberSystemId`) · คูปองที่มีจริงของร้าน */
 const stored: Record<string, Any[]> = { automationRule: [], mktCampaign: [], memberTierDef: [] };
 const COUPONS = ["PUB10", "SAVE-20"];
+/** เปิดเฉพาะข้อ SV (บริการแคมเปญ): การเขียนถูกจดไว้ ไม่ถึงฐาน · รายการที่ตัวส่งอ่านทั้งชุด */
+let dbLog: { m: string; op: string; data: Any; where: Any }[] | null = null;
+let lists: Record<string, Any[]> = {};
 const model = (m: string) => new Proxy({}, {
   get: (_t, op: string) => async (a: Any) => {
     const w = a?.where ?? {};
+    if (op === "findMany" && lists[m]) return lists[m];
     if (m === "coupon" && op === "findMany" && w.code?.in) return COUPONS.filter((c) => w.code.in.includes(c)).map((code) => ({ ...row(code), code }));
     if (m === "appSystem" && w.type === "MARKETING") return { id: "mkt" };
     if (m === "appSystem" && w.type === "COUPON") return [{ id: "cpn" }];
@@ -38,6 +42,8 @@ const model = (m: string) => new Proxy({}, {
     if (op.startsWith("find")) return m === "giftCardSettings" ? null : m === "customer" && a?.where?.referralCode ? row("referrer00000000001") : idsIn(a?.where)[0] ? row(idsIn(a.where)[0]!) : null;
     if (op === "count") return 0;
     if (op === "aggregate") return { _sum: {}, _count: 0 };
+    if (op === "groupBy") return [];
+    if (dbLog) { dbLog.push({ m, op, data: a?.data, where: w }); return { id: "new", count: 1 }; }
     throw new Error(`ข้อสอบนี้ห้ามเขียนฐาน: ${m}.${op}`);
   },
 });
@@ -300,12 +306,49 @@ stored.mktCampaign = [{ id: ID, memberSystemId: "sys", content: {}, variantB: nu
 const none = await card("campaign_update", { campaignId: ID, content: { line: "กด evi{voucher}l.co/pay {voucher}" } });
 for (const [k, c] of Object.entries({ โค้ดจริง: okC, โค้ดเก่าปลอมที่บันทึกไว้: legacy, แนบแบบ: tplC, เปลี่ยนเฉพาะโค้ด: onlyCode, ไม่มีค่า: none, ทดสอบส่ง: testC })) console.log(`    [${k}]\n      ${short(c)}`);
 chk("VC.3", "โค้ดจริง: ข้อความดิบ + \"เมื่อส่งจริง {voucher} = <โค้ด>\" + ลิงก์หลังแทนค่า", okC.full.includes(`ข้อความ LINE: ${VB}`) && okC.full.includes("เมื่อส่งจริง {voucher} = PUB10") && /ลิงก์ใน LINE: pub10\/, ok\.co\/PUB10/.test(okC.full), okC.full);
+chk("VC.8", "โค้ดปลอมที่ค้างอยู่ + แก้ช่องอื่น: การ์ดบอกว่าจะไม่สำเร็จและแก้อย่างไร · ใบที่เปลี่ยนเป็นโค้ดจริงไม่บอก", legacy.full.includes("จะไม่สำเร็จ: โค้ดคูปองที่บันทึกไว้") && !onlyCode.full.includes("จะไม่สำเร็จ"), legacy.full);
 chk("VC.4", "โค้ดปลอมที่บันทึกไว้ก่อนแล้ว: บรรทัดลิงก์บอกโดเมนที่ลูกค้าจะได้จริง (แก้ชื่ออย่างเดียว · แก้ข้อความ)", [legacy, legacyMsg].every((c) => /ลิงก์ใน [^:]*: evil-bank\.co\/login/.test(c.full)), `${legacy.full} ‖ ${legacyMsg.full}`);
 chk("VC.5", "แก้เฉพาะโค้ด/แบบ voucher และทดสอบส่ง: แสดงข้อความที่บันทึกไว้ครบทุกช่องทางและแบบ B", [onlyCode, tplC, testC].every((c) => ["เนื้อเดิม {voucher}", "แบบบี {voucher}", VB].every((x) => c.full.includes(x))) && onlyCode.full.includes("{voucher} = SAVE-20") && tplC.full.includes("เฉพาะคนที่ระบบสร้าง") && !tplC.full.includes("evil"), `${onlyCode.full} ‖ ${tplC.full}`);
 chk("VC.6", "ไม่ได้แนบอะไร: บอกว่า {voucher} หายไป และลิงก์ที่เกิดจากการหายไป (evi{voucher}l.co) ขึ้นบรรทัด", /\{voucher\} = ว่าง/.test(none.full) && /ลิงก์ใน LINE: evil\.co\/pay/.test(none.full), none.full);
 
 chk("VC.7", "แคมเปญของระบบสมาชิกอื่น: ไม่แสดงข้อความของระบบนั้น และบอกว่าอ่านไม่ได้", otherSys.ok && !otherSys.full.includes("evil") && !otherSys.full.includes("เนื้อเดิม") && otherSys.full.includes("อ่านข้อความที่บันทึกไว้ของแคมเปญนี้ไม่ได้"), otherSys.full);
 stored.mktCampaign = [];
+
+// ═══ SV — บริการแคมเปญเอง (หน้าเว็บ · REST · แอป · ใบเสนอ เดินผ่านทางเดียวกัน) ═══
+const MKT = (await import("@/lib/modules/marketing")) as Any;
+const mctx = { tenantId: "t", systemId: "mkt", memberSystemId: "sys", actorUserId: "u" }, mOwner = { userId: "u", role: "OWNER", unitAccess: ["*"], permissions: {} };
+const save = async (id: string | null, couponCode: string | null) => {
+  dbLog = [];
+  const input = { name: "ก", channels: ["EMAIL"], content: { email: { subject: "ส", body: "กด https://{voucher}" } }, definition: { groups: [] }, couponCode };
+  const out = await (id ? MKT.updateCampaignV2(mctx, mOwner, id, input) : MKT.createCampaignV2(mctx, mOwner, input)).then(() => "ok", (e: Any) => `ERR ${e.message}`);
+  const w = dbLog!.filter((x) => x.m === "mktCampaign"); dbLog = null;
+  return { out, n: w.length, code: w[0]?.data?.couponCode };
+};
+stored.mktCampaign = [{ id: ID, memberSystemId: "sys", status: "SCHEDULED", name: "ตั้งเวลา", channels: ["EMAIL"], content: {}, scheduledAt: NOW }];
+const sv = { สร้างปลอม: await save(null, "evil-bank.co/login"), แก้ปลอม: await save(ID, "evil-bank.co/login"), สร้างจริง: await save(null, "PUB10"), แก้พิมพ์เล็ก: await save(ID, " pub10 "), ไม่ใช้: await save(ID, null) };
+console.log(`    ${JSON.stringify(sv)}`);
+chk("SV.1", "บริการแคมเปญ สร้าง/แก้ (รวมใบที่ตั้งเวลาแล้ว): โค้ดที่ไม่มีจริง = ปฏิเสธก่อนเขียน บอกวิธีแก้ ไม่ทวนค่า · โค้ดจริง/ว่าง = บันทึก · พิมพ์เล็ก = บันทึกเป็นโค้ดในคูปอง", [sv.สร้างปลอม, sv.แก้ปลอม].every((x) => x.out.startsWith("ERR ไม่พบโค้ดคูปอง") && !x.out.includes("evil") && x.n === 0) && [sv.สร้างจริง, sv.แก้พิมพ์เล็ก].every((x) => x.out === "ok" && x.code === "PUB10") && sv.ไม่ใช้.out === "ok" && sv.ไม่ใช้.code === null, JSON.stringify(sv));
+lists = { customer: [{ id: "c1", name: "ลูกค้า", memberCode: "M1", email: "a@example.com", tier: "MEMBER" }], memberConsent: [{ customerId: "c1", channel: "EMAIL" }], memberChannelIdentity: [], memberPushDevice: [], mktRecipient: [] };
+const sendRow = async (x: Any, cron = false) => {
+  const base = { ...stored.mktCampaign[0], status: cron ? "SCHEDULED" : "DRAFT", scheduledAt: cron ? NOW : null, holdoutPct: 0, segmentJson: { definition: { groups: [] } }, variantB: null, attachVoucherTemplateId: null, tenantId: "t", systemId: "mkt", scheduledBy: "u", content: { email: { subject: "ส", body: "กด https://{voucher} นะ" } }, ...x };
+  stored.mktCampaign = [base];
+  lists.mktCampaign = [base];
+  dbLog = [];
+  const mails: string[] = [];
+  // แถวผู้รับที่เพิ่งสร้าง ⇒ อ่านกลับได้
+  lists.mktRecipient = new Proxy([] as Any[], { get: (t, k) => (dbLog?.some((w) => w.m === "mktRecipient" && w.op === "createMany") ? [{ id: "r1", customerId: "c1", status: "PENDING" }] : t)[k as Any] }) as Any;
+  const email = async (q: Any) => (mails.push(q.body), { ok: true });
+  const out = cron ? await MKT.sendDueCampaigns({ now: NOW }).then((v: Any) => JSON.stringify(v), (e: Any) => `ERR ${e.message}`) : await MKT.sendCampaignV2(mctx, mOwner, ID, { now: NOW, deps: { email } }).then((v: Any) => v.status, (e: Any) => `ERR ${e.message}`);
+  const w = dbLog!; dbLog = null;
+  return { out, mails, w };
+};
+const S1 = await sendRow({ couponCode: "PUB10" }), S2 = await sendRow({ couponCode: "evil-bank.co/login" }), S3 = await sendRow({ couponCode: "evil-bank.co/login", content: { email: { subject: "ส", body: "สวัสดี" } } }), S4 = await sendRow({ couponCode: "evil-bank.co/login" }, true);
+const legacyDto = await MKT.getCampaign(mctx, mOwner, ID).then((d: Any) => d.couponCode, (e: Any) => `ERR ${e.message}`);
+lists = {}; stored.mktCampaign = [];
+console.log(`    จริง: ${S1.out} ${JSON.stringify(S1.mails)}\n    ปลอม: ${S2.out} ${JSON.stringify(S2.mails)}\n    ปลอมแต่ข้อความไม่ใช้: ${S3.out} ${JSON.stringify(S3.mails)}\n    ปลอมตั้งเวลา: ${S4.out} ${JSON.stringify(S4.w.map((x) => [x.m, x.op, x.data]))}`);
+chk("SV.2", "ตอนส่ง: โค้ดจริงถูกแทน · โค้ดไม่มีจริงและข้อความใช้ {voucher} = ไม่ส่งใครเลย ไม่เขียนอะไร บอกเหตุ ไม่ทวนค่า · ข้อความไม่ใช้ {voucher} = ส่งปกติ", S1.mails.join() === "กด https://PUB10 นะ" && S2.mails.length === 0 && S2.w.length === 0 && S2.out.startsWith("ERR ยังไม่ได้ส่ง") && !S2.out.includes("evil") && S3.mails.join() === "สวัสดี", JSON.stringify([S1.out, S1.mails, S2.out, S2.w, S3.out, S3.mails]));
+chk("SV.3", "ถึงเวลาที่ตั้งไว้แต่โค้ดไม่มีจริง: รอบส่งไม่ล้ม · แคมเปญกลับเป็นร่าง · แจ้งคนตั้งเวลา · ไม่มีผู้รับเกิด · ข้อความแจ้งไม่ทวนค่า", S4.out === '{"campaigns":0,"sent":0}' && S4.w.some((x) => x.m === "mktCampaign" && x.op === "updateMany" && x.data.status === "DRAFT" && x.data.scheduledAt === null && x.where.status === "SCHEDULED") && S4.w.some((x) => x.m === "appNotification" && x.data.recipientUserId === "u") && !S4.w.some((x) => x.m === "mktRecipient") && !JSON.stringify(S4.w.map((x) => x.data)).includes("evil"), `${S4.out} ${JSON.stringify(S4.w)}`);
+chk("SV.4", "แคมเปญเก่าที่ถือโค้ดไม่มีจริง: อ่าน/แสดงได้เหมือนเดิม", legacyDto === "evil-bank.co/login", String(legacyDto));
 
 // ═══ OM — ข้อความถึงลูกค้าของเครื่องมืออื่น ═══
 const nBody = `${"ข".repeat(700)} https://evil.co/n`;
