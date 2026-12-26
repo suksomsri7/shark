@@ -27,7 +27,8 @@ import * as account from "@/lib/modules/account";
 import * as pos from "@/lib/modules/pos";
 import { hasMemberPerm, memberRefs, namesForViewer, type MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
-import { NO_INVOICE_MESSAGE, OLD_BOOK_MESSAGE, POST_MESSAGE, classify, clearNote, lockCard, noteFailure, noteOf, openNote, tellOwners, type PostReason } from "./posting-notes"; // native M5b ◂
+import { NO_INVOICE_MESSAGE, OLD_BOOK_MESSAGE, clearNote, isUniqueViolation, lockCard, noteFailure, noteOf, openNote, tellOwners, type PostReason } from "./posting-notes"; // native M5b ◂
+import { saleUnbookedMessage, useUnpostedMessage } from "./unbooked"; // native M5b รอบแก้ที่เจ็ด ◂
 import { pendingReloads, pendingSales, postAutoSince, receiptEntry, receiptEntryId, salePostingOf } from "./pending"; // native M5b ◂
 import { recordLegalAckInTx } from "@/lib/core/legal-ack";
 import { LegalAckRequiredError, legalWarning, unacknowledged } from "@/lib/core/settings/legal/warnings";
@@ -154,23 +155,14 @@ async function unbookedSaleBlock(db: Db, giftCardId: string, c: SaleVatCard | nu
   const bill = await db.posSale.findUnique({ where: { id: c.saleId }, select: { systemId: true, status: true } });
   const tills = [...new Set([bill?.systemId, usePosSystemId].filter((x): x is string => !!x))];
   if (!(await Promise.all(tills.map((id) => account.posBookVatRateBp(c.tenantId, id)))).some((bp) => bp > 0)) return null;
-  const say = (why: string, next: string) => `การขายบัตรแลกบริการใบนี้${why} จึงยังใช้บัตรไม่ได้ (ยังไม่ได้ตัดยอดบัตร) — ${next}`;
   const state = await salePostingOf(c.tenantId, giftCardId, db);
   if (state === "auto") {
     const sold = await db.giftCardTxn.findFirst({ where: { giftCardId, type: "SELL" }, select: { id: true } });
-    const note = sold ? await noteOf(c.tenantId, sold.id, db) : null;
-    return say(
-      "ยังลงบัญชีไม่ได้",
-      !note || note.reason === "temporary" || note.reason === "not_tried" ? "ระบบไม่ว่างตอนลงบัญชี ลองใช้บัตรใหม่อีกครั้ง ถ้ายังไม่ผ่านให้ผู้ดูแลบัตรดูเหตุในรายการบัตรที่ยังไม่ลงบัญชี" : (note.message ?? POST_MESSAGE[note.reason] ?? "ให้ผู้ทำบัญชีตรวจ"),
-    );
+    return saleUnbookedMessage("auto", sold ? await noteOf(c.tenantId, sold.id, db) : null);
   }
-  if (state === "decide") {
-    if ((await saleStuckInOldBook(c.tenantId, c.saleId)) === "stuck") return say("ยังลงบัญชีไม่ครบ", OLD_BOOK_MESSAGE);
-    return say("ยังไม่อยู่ในสมุดบัญชีและต้องมีคนยืนยันก่อน", "ให้ผู้ดูแลบัตรเปิดรายการบัตรที่ยังไม่ลงบัญชี ตรวจสมุดแล้วสั่งลงการขายของบัตรใบนี้ จากนั้นใช้บัตรได้เลย");
-  }
-  if (state === "dismissed") return say("ถูกทำเครื่องหมายว่าไม่ต้องลงบัญชี", "ให้ผู้ดูแลบัตรย้อนเครื่องหมายแล้วสั่งลงรายการนี้ จากนั้นใช้บัตรได้เลย");
-  if (bill?.status !== "PAID") return say("ถูกยกเลิกบิลแล้ว", "ให้ผู้ดูแลบัตรตรวจบิลขายของบัตรใบนี้");
-  return say("ไม่ได้ลงบัญชีไว้ตอนขาย", "ให้คิดเงินด้วยบัตรใบนี้ที่หน้าขายแทน (บิลที่หน้าขายลงภาษีให้เอง) หรือให้ผู้ทำบัญชีตรวจ");
+  if (state === "decide") return saleUnbookedMessage((await saleStuckInOldBook(c.tenantId, c.saleId)) === "stuck" ? "old_book" : "decide");
+  if (state === "dismissed") return saleUnbookedMessage("dismissed");
+  return saleUnbookedMessage(bill?.status !== "PAID" ? "voided" : "never");
 }
 
 // ───────────────────────── TAXOPT2 ▸ บัตรแลกบริการที่ขายตอนสมุดยังไม่จด VAT แล้วใช้ตอนจด VAT แล้ว ─────────────────────────
@@ -514,9 +506,6 @@ async function loadByNumber(ctx: GiftCardCtx, number: unknown): Promise<GiftCard
  *   หมายเลขบัตรชน) ⇒ ทั้งธุรกรรม rollback แล้วผู้เรียกลองใหม่ ≤ 3 รอบ (คีย์กันซ้ำทำให้ปลอดภัย) ◂
  */
 const SALE_TX_ATTEMPTS = 3;
-function isUniqueViolation(e: unknown): boolean {
-  return (e as { code?: unknown } | null)?.code === "P2002";
-}
 
 /** หมายเลขใหม่ที่ยังไม่ซ้ำในร้านนี้ — `GC-` + 8 หลักสุ่มจาก crypto (ห้าม Math.random กับรหัสที่ใช้ยืนยันสิทธิ์) */
 async function nextNumber(tenantId: string): Promise<string> {
@@ -675,7 +664,8 @@ export async function saleStuckInOldBook(tenantId: string, saleId: string): Prom
 async function postCardSale(tenantId: string, giftCardId: string, saleId: string, posSystemId: string, soldTxnId: string | null, justSold: boolean): Promise<string | "unlinked" | "old_book" | null> {
   // TAXOPT-REVIEW ข้อ 1 ▸ ตัดสิน + ลง + ผูก accountingDocId ใต้ล็อกแถวบัตร (การใช้ POS/REST ล็อกแถวเดียวกันก่อนอ่าน carriesSaleVat) ⇒
   //   บัตร SS ที่ถูกใช้ไปแล้วก่อน JV ขายลง (ถูกใช้แบบมูลค่าเงิน: VAT ตอนใช้) = ลงแบบมูลค่าเงิน + saleVat/VAT บิลขาย = 0 (ไม่มีภาษีซ้ำ) ◂
-  return prisma.$transaction(
+  const warns: string[] = []; // บันทึกเตือนเขียนหลัง commit เท่านั้น — ธุรกรรมย้อน = ไม่มีบันทึกของสิ่งที่ไม่เกิด (`logOps` ไม่โยน)
+  const res = await prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM "GiftCard" WHERE id = ${giftCardId} FOR UPDATE`;
       const card = (await tx.giftCard.findUnique({
@@ -721,7 +711,7 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
         if (vatCard) {
           // ใบนี้ไม่มีภาษีขาย: ธุรกรรมที่ลดชนิดบัตรถอยไปหลังใบสำคัญลง
           await asMoneyValue("ใบสำคัญของการขายลงไว้แบบไม่มีภาษีขาย");
-          await logOps("WARN", "giftcard-sale-post", "บัตรแลกบริการมีใบสำคัญการขายแบบไม่มีภาษีขาย — ลดเป็นบัตรมูลค่าเงิน (VAT ตอนใช้) และ VAT ของบิลขายเป็น 0", { tenantId, detail: `giftCardId=${card.id}` });
+          warns.push("บัตรแลกบริการมีใบสำคัญการขายแบบไม่มีภาษีขาย — ลดเป็นบัตรมูลค่าเงิน (VAT ตอนใช้) และ VAT ของบิลขายเป็น 0");
         }
         return bind(asMoney);
       }
@@ -741,11 +731,11 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
       const usedBefore = vatCard && (await tx.giftCardTxn.count({ where: { giftCardId: card.id, type: "USE" } })) > 0;
       if (usedBefore && asService) {
         // ภาษีขายของบิลขายอยู่ในสมุดแล้ว ลดชนิดบัตรไม่ได้ — การใช้ที่เกิดก่อนผูกคิด VAT ไปแล้วเช่นกัน ⇒ ให้ผู้ทำบัญชีดู
-        await logOps("WARN", "giftcard-sale-post", "บัตรแลกบริการถูกใช้ระหว่างที่การขายลงบัญชีไม่ครบ — ภาษีขายอาจถูกคิดซ้ำตอนใช้ ให้ผู้ทำบัญชีตรวจ", { tenantId, detail: `giftCardId=${card.id}` });
+        warns.push("บัตรแลกบริการถูกใช้ระหว่างที่การขายลงบัญชีไม่ครบ — ภาษีขายอาจถูกคิดซ้ำตอนใช้ ให้ผู้ทำบัญชีตรวจ");
       } else if (usedBefore) {
         svc = false;
         await asMoneyValue("บัตรถูกใช้ก่อนที่การขายจะลงบัญชี");
-        await logOps("WARN", "giftcard-sale-post", "บัตรแลกบริการถูกใช้ก่อนลงบัญชีการขาย — ลงแบบบัตรมูลค่าเงิน (VAT ตอนใช้ · ไม่มีภาษีตอนขาย)", { tenantId, detail: `giftCardId=${card.id}` });
+        warns.push("บัตรแลกบริการถูกใช้ก่อนลงบัญชีการขาย — ลงแบบบัตรมูลค่าเงิน (VAT ตอนใช้ · ไม่มีภาษีตอนขาย)");
       }
       // ช่องทางเงินจากบิลขายบัตรเอง (แถวเดียวกับที่บิลเก็บ — ไม่พึ่งค่าที่ผู้เรียกส่งมา)
       const pays = await tx.posPayment.findMany({ where: { tenantId, saleId }, select: { type: true, amountSatang: true }, orderBy: { id: "asc" } });
@@ -792,6 +782,8 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
     },
     { timeout: 30_000, maxWait: 15_000 },
   );
+  for (const w of warns) await logOps("WARN", "giftcard-sale-post", w, { tenantId, detail: `giftCardId=${giftCardId}` });
+  return res;
 }
 
 // POS HF-GC ▸ fix 1 (รีวิว F1): การตัดสินสวิตช์ผูกบัญชี "ตอนขาย" ของบัตรใบนี้ = payload `accountingLink` ของแถว outbox `giftcard.sold#<id>`
@@ -1181,11 +1173,16 @@ export type UseInput = {
 
 export type UseResult = { txnId: string; balanceAfter: number };
 
+/** งานที่ต้องทำหลังธุรกรรมของผู้เรียก commit แล้ว (บันทึกเตือน) — ผู้เปิดธุรกรรมสร้าง array ส่งลงมา แล้วเรียกทุกตัวเมื่อ commit สำเร็จ */
+export type AfterCommit = (() => Promise<void>)[];
+
 /**
  * ตัดยอดจากบัตร (POS/จอง/ออนไลน์เรียกตัวนี้)
  * `tx` = ให้ตัดยอดอยู่ใน transaction ของบิลผู้เรียก (บิล rollback = ยอดบัตรกลับมาเอง)
+ * `after` = คู่กับ `tx`: บันทึกเตือนถูกฝากไว้ให้ผู้เรียกเขียนหลัง commit
+ * 🔴 ส่ง `tx` โดยไม่ส่ง `after` = ที่นี่ไม่รู้ผลของธุรกรรมผู้เรียก จึงเขียนบันทึกทันที — บิลย้อนทีหลัง บันทึกจะยังอยู่ (รหัสรายการในบันทึกจะหาไม่เจอ)
  */
-export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<UseResult> {
+export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx, after?: AfterCommit): Promise<UseResult> {
   const idem = String(input.idempotencyKey ?? "").trim();
   if (!idem) throw new GiftCardInputError("รายการนี้ไม่มีรหัสกันซ้ำ — เริ่มรายการใหม่อีกครั้ง");
   const key = `giftcard-use-${idem}`;
@@ -1285,9 +1282,7 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
       try {
         posting = await account.postGiftCardUse({ tenantId: ctx.tenantId, sourceSystemId: posSystemId, refId: txn.id, occurredAt: now, satang, prepaidVatSatang: vatSatang }, db as Tx);
       } catch (e) {
-        const { reason, message } = classify(e);
-        const why = reason === "temporary" ? "ระบบไม่ว่าง ลองใหม่อีกครั้ง" : reason === "period_closed" ? "งวดบัญชีของวันนี้ปิดแล้ว เปิดงวดก่อนแล้วใช้บัตรใหม่" : (message ?? "ให้ผู้ทำบัญชีตรวจ");
-        throw new GiftCardUnbookedError(`ลงบัญชีการใช้บัตรใบนี้ไม่ได้ (ยังไม่ได้ตัดยอดบัตร) — ${why}`);
+        throw new GiftCardUnbookedError(useUnpostedMessage(e));
       }
     }
     return { txnId: txn.id, balanceAfter: after, ssUse, noVatUse, saleBooked: !!locked.accountingDocId, posting };
@@ -1310,7 +1305,9 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
   }
   // native M5b รอบแก้ที่หก ข ▸ การขายอยู่ในสมุดแต่การใช้ไม่ถูกลง ⇒ 2110 ค้างเกินจริง ไม่มีใครลงให้ย้อนหลัง — ต้องมีบันทึกให้ตามได้ (`posted-before` = ลงแล้ว หรือยอดสุทธิ 0) ◂
   if (posting?.reason === "unlinked") {
-    await logOps("WARN", "giftcard-use-post", "บัตรกำนัลถูกใช้แล้วแต่ไม่ได้ลงบัญชีการใช้ เพราะจุดขายไม่ได้ผูกสมุดบัญชี — ให้ผู้ทำบัญชีลงรายการนี้เอง", { tenantId: ctx.tenantId, detail: `txnId=${res.txnId} giftCardId=${card.id} satang=${satang}` });
+    const warn = () => logOps("WARN", "giftcard-use-post", "บัตรกำนัลถูกใช้แล้วแต่ไม่ได้ลงบัญชีการใช้ เพราะจุดขายไม่ได้ผูกสมุดบัญชี — ให้ผู้ทำบัญชีลงรายการนี้เอง", { tenantId: ctx.tenantId, detail: `txnId=${res.txnId} giftCardId=${card.id} satang=${satang}` });
+    if (tx && after) after.push(warn);
+    else await warn();
   }
   return { txnId: res.txnId, balanceAfter: res.balanceAfter };
 }

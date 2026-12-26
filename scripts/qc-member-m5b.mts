@@ -1488,7 +1488,7 @@ try {
         for (const hold of ["old_book", "decide", "dismissed", "voided", "never"]) all.push([`ขาย:${hold}`, M.saleUnbookedMessage(hold)]);
         all.push(["ขาย:ไม่มีแถวค้าง", M.saleUnbookedMessage("auto", null)]);
         for (const reason of Object.keys(Notes.POST_MESSAGE)) for (const [k, message] of [["ปริยาย", null], ["ยาวสุด", long], ["เล่มเดิม", Notes.OLD_BOOK_MESSAGE], ["ใบกำกับ", Notes.NO_INVOICE_MESSAGE]]) all.push([`ขาย:${reason}/${k}`, M.saleUnbookedMessage("auto", { reason, message })]);
-        const legal = Object.assign(new Error(long), { name: "LegalAckRequiredError", code: "LEGAL_ACK_REQUIRED" });
+        const legal = Object.assign(new Error(long), { name: "LegalAckRequiredError", warnings: [] });
         for (const [k, e] of [["ชั่วคราว", known("P2034")], ["ชนค่าไม่ซ้ำ", known("P2002")], ["งวดปิด", new Error("งวดบัญชีปิดแล้ว")], ["ไม่รับ", new Error("boom")], ["ไม่รับ/ยาวสุด", new Error(long)], ["ยืนยันคำเตือน", legal]] as const) all.push([`ใช้:${k}`, M.useUnpostedMessage(e)]);
       }
       const lens = all.map(([k, m]) => [k, m.length] as const);

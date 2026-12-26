@@ -16,6 +16,7 @@
 
 // 🔴 ใช้ `tenantDb` เท่านั้น (ผูก tenant ให้แล้ว) — โมดูลนี้ไม่ import `prisma` ดิบ (ด่าน F5)
 import { createHash } from "node:crypto";
+import { getChannel } from "@/lib/core/channels";
 import { tenantDb } from "@/lib/core/db";
 import { htmlToText } from "@/lib/core/sanitize";
 import type { MembershipCtx } from "@/lib/core/rbac";
@@ -467,6 +468,39 @@ async function seesTargets(target: MemberToolCtx | string, prepared: Prepared, t
   return ids.every((id) => seen.has(id));
 }
 
+/**
+ * ความยินยอมรับข่าวสารที่การสมัครสมาชิกจะบันทึก (PDPA) — คนกดยืนยันต้องเห็นก่อนเสมอ · ไม่มีอะไรจะบันทึก = ไม่มีบรรทัด
+ * อ่านแบบเดียวกับตอนบันทึก (`normalizeConsents` · `consentEverywhere`): รหัสตัวใหญ่ · ช่องซ้ำ = ค่าแรก · ช่องที่ระบุเองชนะสวิตช์รวม
+ */
+function consentParts(body: Record<string, unknown>): string[] {
+  const given = new Map<string, boolean>();
+  for (const c of Array.isArray(body.consents) ? body.consents : []) {
+    if (!isRecord(c) || typeof c.channel !== "string") continue;
+    const key = c.channel.trim().toUpperCase();
+    if (!given.has(key)) given.set(key, c.granted === true);
+  }
+  const names = (granted: boolean) => [...given].filter(([, g]) => g === granted).map(([k]) => getChannel(k)?.label ?? k).join(", ");
+  const [yes, no] = [names(true), names(false)];
+  const all = body.marketingConsent === true;
+  const out: string[] = [];
+  if (all) out.push(`ลูกค้ายินยอมรับข่าวสารจากร้านทุกช่องทาง${no ? ` ยกเว้น ${no}` : ""}`);
+  if (yes) out.push(`ลูกค้ายินยอมรับข่าวสารทาง ${yes}`);
+  if (no && !all) out.push(`ลูกค้าไม่ยินยอมรับข่าวสารทาง ${no}`);
+  return out;
+}
+
+const PERSON_FIELD_TH: Record<string, string> = { firstName: "ชื่อ", lastName: "นามสกุล", name: "ชื่อ", nickname: "ชื่อเล่น", phone: "เบอร์โทร", email: "อีเมล", birthDate: "วันเกิด", gender: "เพศ" };
+
+/** ชื่อช่องข้อมูลส่วนบุคคลที่จะถูกบันทึก/แก้ — ชื่อช่องเท่านั้น ค่าไม่ขึ้นการ์ด (สรุปถูกอ้างต่อในบันทึกการกระทำ) */
+async function personFieldNames(body: Record<string, unknown>, tenantId: string, systemId: string): Promise<string> {
+  const custom = isRecord(body.fields) ? Object.keys(body.fields) : [];
+  const keys = [...Object.keys(PERSON_FIELD_TH).filter((k) => typeof body[k] === "string" && body[k] !== ""), ...custom];
+  const unknown = custom.filter((k) => !PERSON_FIELD_TH[k]);
+  const defs = unknown.length ? await tenantDb({ tenantId, systemId }).memberField.findMany({ where: { key: { in: unknown } }, select: { key: true, label: true } }) : [];
+  const label = new Map(defs.map((d) => [d.key, d.label]));
+  return [...new Set(keys.map((k) => PERSON_FIELD_TH[k] ?? label.get(k) ?? k))].join(", ");
+}
+
 async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
   const { op, input, params } = prepared;
   const body = isRecord(input) ? input : {};
@@ -480,6 +514,21 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     parts.push(`"${label || String(body.phone ?? "")}"`);
   }
   if (typeof body.name === "string") parts.push(`"${body.name}"`);
+  // native M5b รอบแก้ที่เจ็ด ▸ อยู่ต้นการ์ด: ที่อื่นแสดงแค่ 200 ตัวแรกของสรุป ◂
+  if (op.id === "members.create") parts.push(...consentParts(body));
+  if (op.id === "members.create" || op.id === "members.update") {
+    const names = await personFieldNames(body, tenantId, systemId);
+    if (names) parts.push(`${op.id === "members.create" ? "บันทึกข้อมูล" : "แก้ข้อมูล"}: ${names}`);
+  }
+  if (op.id === "notifications.settings.set") {
+    if (body.respectConsent === false) parts.push("คำเตือน: ปิดการส่งตามความยินยอม — ระบบจะส่งแจ้งเตือนแม้ลูกค้าไม่ได้ยินยอมรับข่าวสาร");
+    if (body.respectConsent === true) parts.push("ส่งเฉพาะช่องทางที่ลูกค้ายินยอมรับข่าวสาร");
+    if (typeof body.transactionalOverride === "boolean") parts.push(body.transactionalOverride ? "แจ้งเตือนเกี่ยวกับรายการของลูกค้าส่งได้แม้ไม่ได้ยินยอมรับข่าวสาร" : "แจ้งเตือนเกี่ยวกับรายการของลูกค้าต้องได้รับความยินยอมก่อน");
+    if (isRecord(body.quietHours)) {
+      const q = body.quietHours;
+      parts.push(`ช่วงเวลาห้ามส่ง${typeof q.enabled === "boolean" ? (q.enabled ? " เปิด" : " ปิด") : ""}${typeof q.from === "string" ? ` ตั้งแต่ ${q.from}` : ""}${typeof q.to === "string" ? ` ถึง ${q.to}` : ""}`);
+    }
+  }
   if (typeof body.status === "string") parts.push(`สถานะ ${body.status}`);
   if (typeof body.channel === "string") parts.push(`ช่องทาง ${body.channel}`);
   if (typeof body.granted === "boolean") parts.push(body.granted ? "ยินยอมรับข่าวสาร" : "ไม่ยินยอมรับข่าวสาร");

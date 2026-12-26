@@ -82,10 +82,16 @@ export const OLD_BOOK_MESSAGE = "ใบสำคัญของการขา�
 /** ใบสำคัญลงแล้วแต่ออกใบกำกับไม่สำเร็จ (บัญชีไม่บอกเหตุกลับมา) — ระหว่างนี้บัตรใช้ไม่ได้ จึงห้ามบอกแค่ว่า "ระบบไม่ว่าง" */
 export const NO_INVOICE_MESSAGE = "ลงใบสำคัญการขายแล้ว แต่ยังออกใบกำกับภาษีอย่างย่อไม่สำเร็จ บัตรใบนี้จึงยังใช้ไม่ได้ — สั่งลงรายการนี้อีกครั้ง ถ้ายังไม่ผ่านให้ผู้ทำบัญชีตรวจสมุดบัญชี";
 
-/** ข้อผิดของบัญชี → เหตุ + ข้อความไทยที่ให้คนอ่านได้ */
+/** ชนค่าไม่ซ้ำ (P2002) — สองรายการเขียนพร้อมกันพอดี เช่นเลขที่ใบสำคัญ */
+export const isUniqueViolation = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "P2002";
+
+/**
+ * ข้อผิดของบัญชี → เหตุ + ข้อความไทยที่ให้คนอ่านได้
+ * ชนค่าไม่ซ้ำ = ชั่วคราว: ธุรกรรมย้อนแล้ว ลองใหม่ได้เลขใหม่ (ต่างจาก `isDbError` กลางที่ถือว่าถาวร) · ไม่ทำให้งานรายวันวน: ทุกเหตุถูกเว้นระยะ 1·2·4·7 วันเท่ากันใน `postings.ts` `defer`
+ */
 export function classify(e: unknown): { reason: PostReason; message: string | null } {
   const text = e instanceof Error ? e.message : "";
-  const reason: PostReason = isDbError(e) ? "temporary" : isLegalAckRequiredError(e) ? "legal_ack" : /งวด.*(ปิด|ล็อก)/.test(text) ? "period_closed" : "rejected";
+  const reason: PostReason = isDbError(e) || isUniqueViolation(e) ? "temporary" : isLegalAckRequiredError(e) ? "legal_ack" : /งวด.*(ปิด|ล็อก)/.test(text) ? "period_closed" : "rejected";
   // ข้อความของบัญชี (ไทย) บอกเหตุตรงกว่าข้อความกลาง · ข้อความเทคนิคของฐานห้ามหลุด
   return { reason, message: reason === "rejected" && /[ก-๙]/.test(text) ? text.slice(0, 200) : POST_MESSAGE[reason] };
 }
