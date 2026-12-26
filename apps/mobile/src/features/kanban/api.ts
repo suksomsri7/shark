@@ -17,6 +17,8 @@ import { named } from "./people";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
 import type { ApiAging, ApiOverdue, ApiThroughput, ApiWorkload, OpenCounts } from "./reports";
+import type { ApiRuleFull } from "./ruleForm";
+import type { DryResult, Item, RuleFormApi } from "./ruleFormStore";
 import type { RulesApi, RunsApi } from "./rulesStore";
 import type { SetApi } from "./settingsStore";
 import { kbTranslate, type KbKey } from "./strings";
@@ -29,6 +31,8 @@ export class KanbanApiError extends ApiError {
   messageEn?: string;
   /** 429: เซิร์ฟเวอร์ให้รอกี่วินาที */
   retryAfterSec?: number;
+  /** 422 validation: ช่องที่ไม่ผ่าน (`error.details[].path` เช่น `actions.0`) */
+  paths?: string[];
   constructor(status: number, code: string, messageTh?: string, messageEn?: string) {
     super(status, code, messageTh);
     this.messageEn = messageEn;
@@ -59,10 +63,11 @@ async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortS
   if (method !== "GET") headers["Idempotency-Key"] = o.key ?? newKey();
   const qs = o.query ? `?${new URLSearchParams(o.query).toString()}` : "";
   const res = await fetch(`${BASE_URL}/api/mobile/v1/kanban${path}${qs}`, { method, headers, signal, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
-  const json = (await res.json().catch(() => null)) as Partial<Envelope<T>> & { error?: { code?: string; message_th?: string; message_en?: string } } | null;
+  const json = (await res.json().catch(() => null)) as Partial<Envelope<T>> & { error?: { code?: string; message_th?: string; message_en?: string; details?: { path?: unknown }[] } } | null;
   if (!res.ok || !json) {
     const e = new KanbanApiError(res.status, json?.error?.code ?? "error", json?.error?.message_th, json?.error?.message_en);
     if (res.status === 429) e.retryAfterSec = Number(res.headers.get("retry-after")) || undefined;
+    if (Array.isArray(json?.error?.details)) e.paths = json.error.details.map((d) => String(d?.path ?? ""));
     throw e;
   }
   return json as Envelope<T>;
@@ -449,6 +454,40 @@ export function rulesApi(scope: Scope, boardId: string): RulesApi {
     drop: (ruleId, key) => call("DELETE", `/automation/rules/${id(ruleId)}`, { scope, key, body: { confirm: true, reason: "ลบกฎจากแอป Lekha" } }),
   };
 }
+type ApiField = { id: string; name: string; type?: Item["type"]; options?: { choices?: unknown } | null };
+/** ผลลองที่เซิร์ฟเวอร์ให้ข้อความการกระทำมาด้วย (มีที่อยู่เว็บฮุค) — จอไม่ใช้ ไม่รับเข้ามา */
+type ApiDry = { matched: { cardId: string; cardNo?: number | null; title: string }[]; total: number };
+/** ตัวสร้าง/แก้กฎ (ผูกกับ RuleFormStore) */
+export function ruleFormApi(scope: Scope, boardId: string): RuleFormApi {
+  const b = `/boards/${id(boardId)}`;
+  const columns = async (at: string): Promise<Item[]> => (await kanbanApi.board(scope, at)).columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn }));
+  return {
+    /** op automation.rules.list (ไม่มีคำสั่งอ่านทีละใบ) */
+    rule: async (ruleId) => (await call<ApiRuleFull[]>("GET", `${b}/automation/rules`, { scope })).find((r) => r.id === ruleId) ?? null,
+    list: async (key) => {
+      if (key === "columns") return columns(boardId);
+      /** op labels.list */
+      if (key === "labels") return (await kanbanApi.labels(scope, boardId)).map((x) => ({ id: x.id, name: x.name, color: x.color }));
+      if (key === "people") return (await kanbanApi.assignable(scope, boardId)).map((x) => ({ id: x.userId, name: x.name }));
+      /** op fields.list */
+      if (key === "fields") return (await call<ApiField[]>("GET", `${b}/fields`, { scope })).map((x) => ({ id: x.id, name: x.name, type: x.type, choices: Array.isArray(x.options?.choices) ? x.options.choices.map(String) : [] }));
+      /** op templates.cards.list */
+      if (key === "templates") return (await call<{ id: string; name: string }[]>("GET", `${b}/card-templates`, { scope })).map((x) => ({ id: x.id, name: x.name }));
+      if (key === "boards") return (await kanbanApi.boards(scope)).map((x) => ({ id: x.id, name: x.name }));
+      return columns(key.slice("cols:".length));
+    },
+    /** op automation.rules.create */
+    create: (body, key) => call("POST", `${b}/automation/rules`, { scope, key, body }),
+    /** op automation.rules.update — เฉพาะช่องที่เปลี่ยน */
+    update: (ruleId, body, key) => call("PATCH", `/automation/rules/${id(ruleId)}`, { scope, key, body }),
+    /** op automation.rules.dryRun — อ่านอย่างเดียว ไม่เขียนอะไร */
+    dry: async (body): Promise<DryResult> => {
+      const r = await call<ApiDry>("POST", `${b}/automation/rules/dry-run`, { scope, ms: SLOW_CALL_MS, body: { ...body, days: DRY_DAYS } });
+      return { total: r.total, cards: r.matched.map((x) => ({ id: x.cardId, no: x.cardNo ?? null, title: x.title })) };
+    },
+  };
+}
+export const DRY_DAYS = 30;
 /** ประวัติการทำงานของกฎ (op automation.runs.list · เลื่อนโหลดเพิ่มด้วย nextCursor) */
 export const RUNS_PAGE = 30;
 export const runsApi = (scope: Scope, boardId: string): RunsApi => ({

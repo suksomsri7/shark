@@ -183,7 +183,7 @@ await test("คำขอตรงทาง/method/schema ของทะเบ�
 await test("ประตูแอปของรุ่นนี้: คำสั่งที่จอเรียกเปิดทั้งหมด · ส่งออก CSV ไม่ถูกเรียก · กฎ: รายการต้องผู้ดูแลบอร์ด+สิทธิ์ (guard) · ประวัติต้องมีสิทธิ์ตั้งกฎ", async () => {
   const need = ["automation.rules.list", "automation.rules.toggle", "automation.rules.delete", "automation.runs.list", "reports.overdue", "reports.workload", "reports.throughput", "reports.aging"];
   eq(need.filter((id) => !KANBAN_APP_ACCESS.open[id]), [], "เปิด"); eq(opOf("automation.rules.delete").kind, "danger", "ลบ = danger"); eq(!!KANBAN_APP_ACCESS.open["automation.rules.list"].guard, true, "guard"); eq(KANBAN_APP_ACCESS.open["automation.rules.list"].can, ["kanban.automation.manage"], "สิทธิ์");
-  const src = (await import("node:fs")).readFileSync(join(SRC, "api.ts"), "utf8"); eq(/reports\/export|\/export/.test(src), false, "ไม่เรียกส่งออก"); eq(/automation\/rules["`'][^)]*\{ scope, key, body: \{ name|dryRun|\/dry-run/.test(src), false, "ไม่มีสร้าง/ทดลอง");
+  const src = (await import("node:fs")).readFileSync(join(SRC, "api.ts"), "utf8"); eq(/reports\/export|\/export/.test(src), false, "ไม่เรียกส่งออก"); // สร้าง/แก้/ทดลองกฎเข้ามาในใบ K7c (ข้อสอบ kanban-k7c-logic.mjs)
 });
 
 // ───────── รายงาน ─────────
@@ -226,7 +226,7 @@ await test("เลยกำหนด · ผลงาน · อายุงาน
 await test("ข้อความ: สองภาษาครบทุกคีย์ที่จอใช้ · ทุกแท็บมีชื่อ · ไม่มีคำว่า Shark · ไม่มีปุ่มสร้าง/ส่งออกในข้อความ", () => {
   const keys = [...REPORT_TABS.map((k) => TAB_KEY[k]), ...["RULE", "CARD_BUTTON", "BOARD_BUTTON", "SCHEDULED", "DUE_DATE"].map((k) => `ruleKind${k}`), "ageB0", "ageB1", "ageB2", "ageB3", "rulesTitle", "reportsTitle", "runOk", "runFail", "runWebhook", "noRules", "noRulesSub", "rulesNote", "dropRuleNote", "repWorkloadHint", "cannotRules"];
   for (const lang of ["th", "en"]) for (const k of keys) { const s = kbTranslate(lang, k); if (!s) throw new Error(`${lang} ${k}`); if (/shark/i.test(s)) throw new Error(`Shark ใน ${k}`); }
-  for (const lang of ["th", "en"]) for (const k of ["rulesNote", "noRulesSub"]) if (/สร้างกฎ|แก้กฎ|ทดลอง|ส่งออก|create a rule|edit|try out|export/i.test(kbTranslate(lang, k))) throw new Error(`${k} พูดถึงสิ่งที่ยังทำไม่ได้`);
+  for (const lang of ["th", "en"]) for (const k of ["rulesNote", "noRulesSub"]) if (/ส่งออก|export/i.test(kbTranslate(lang, k))) throw new Error(`${k} พูดถึงสิ่งที่ยังทำไม่ได้`);
 });
 
 // ───────── ก2: เลือกบอร์ดโหมด pick + 403 ───────── (ประตูแอป: ขาดสิทธิ์ระดับร้าน = 403 scope_missing app-gateway.ts:102 · ไม่ใช่ผู้ดูแลบอร์ด = 403 forbidden)

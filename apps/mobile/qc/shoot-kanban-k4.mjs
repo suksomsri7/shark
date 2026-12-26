@@ -1210,6 +1210,91 @@ const K7B = [
   { name: "settings-rules-open-th-light", route: SB, k7: true, steps: [...st7, { tap: "kanban.settings.rules" }, ...rl7] },
 ];
 SHOTS.push(...K7B.map((x) => ({ k5: true, k5b: true, k5c: true, k7b: true, ...x, name: `9-${x.name}` })));
+// ───────── ตัวสร้าง/แก้กฎ (K7c) ─────────
+// ใช้ตัวจำลองของ K7b ต่อ · dry7c: จำนวนการ์ดที่ตรง (ไม่ส่ง = 12) · fail แบบ "422:ข้อความ" = เซิร์ฟเวอร์ไม่รับ (ข้อความตามโค้ดจริง automation.ts)
+const RF = "/kanban/rule/new?boardId=b1&sys=kb1&name=" + encodeURIComponent("งานร้าน ป่าตอง");
+const RE = (id) => RF.replace("/new?", `/${id}?`);
+const FULL = (id, name, o) => ({ id, name, kind: "RULE", event: null, enabled: true, runsThisMonth: 3, sentence: "เมื่อการ์ดถูกย้ายเข้าคอลัมน์ “เสร็จแล้ว” ในบอร์ดนี้ ให้ทำ แจ้งเตือนผู้ดูแลบอร์ด “งานเสร็จแล้ว”", scheduleCron: null, dueOffsetDays: null, conditions: [], ...o });
+const RULES7C = () => ({ ...RULES7(), b1: [
+  FULL("ru1", "งานเสร็จแล้วแจ้งเจ้าของ", { event: "kanban.card.moved", conditions: [{ field: "column", op: "is", value: "k4" }], actions: [{ type: "notify", params: { to: ["u1"], message: "งานเสร็จแล้ว" } }] }),
+  FULL("ru2", "ส่งเข้าระบบบัญชี", { event: "kanban.card.completed", sentence: "เมื่องานเสร็จ ในบอร์ดนี้ ให้ทำ แจ้งเตือนผู้ดูแลบอร์ด “ส่งแล้ว” และ ยิงเว็บฮุคไป https://hook.shop.example/…", conditions: [{ field: "label", op: "has", value: "l1" }], actions: [{ type: "notify", params: { to: "admins", message: "ส่งแล้ว" } }, { type: "webhook", params: { url: "https://hook.shop.example/…" } }] }),
+  ...RULES7().b1.slice(2),
+] });
+const FIELDS7C = [["f1", "ชื่อลูกค้า", "TEXT", {}], ["f2", "ยอดขาย", "NUMBER", { unit: "บาท" }], ["f3", "จ่ายแล้ว", "CHECKBOX", {}], ["f4", "ขนาดกลุ่ม", "SELECT", { choices: ["เล็ก", "กลาง", "ใหญ่"] }], ["f5", "วันส่งของ", "DATE", {}]].map(([id, name, type, options], i) => ({ id, boardId: "b1", name, type, options, showOnCard: false, sortOrder: i }));
+function k7cApi(m, r, raw, spec) {
+  const ok = (data) => [200, { data }];
+  const f = spec.fail?.[`${m} ${r}`];
+  if (typeof f === "string" && f.startsWith("422:")) return [422, { error: { code: "unprocessable", message_th: f.slice(4), message_en: "The request could not be completed." } }];
+  if (f) return null; // ที่เหลือให้ k7bApi ตอบ
+  if (m === "GET" && r === "/boards/b1/fields") return ok(FIELDS7C);
+  if (m === "GET" && r === "/boards/b1/card-templates") return ok([{ id: "tp1", name: "ออกทริปวันเดียว" }, { id: "tp2", name: "รับเรือกลับ" }]);
+  if (m === "POST" && r === "/boards/b1/automation/rules/dry-run") { const n = spec.dry7c ?? 12; const t = ["เติมถังอากาศ 12 ใบ ก่อนทริปพรุ่งนี้เช้า", "ต่อทะเบียนเรือ Sea Fox", "เช็กสต็อกตะกั่วและชุดเว็ตสูท ไซซ์ M", "ทำใบเสนอราคาทริป 3 วัน 2 คืน"]; return ok({ total: n, matched: Array.from({ length: n }, (_, i) => ({ cardId: `m${i}`, cardNo: 31 + i, title: t[i % 4], actions: ["x"] })) }); }
+  if (m === "POST" && r === "/boards/b1/automation/rules") { const b = JSON.parse(raw); return ok({ id: "ru9", boardId: "b1", enabled: true, ...b }); }
+  if (m === "PATCH" && /^\/automation\/rules\//.test(r)) return ok({ id: r.split("/").at(-1), boardId: "b1", ...JSON.parse(raw) });
+  return null;
+}
+const K = "kanban.rule.", go7 = { tap: `${K}next` };
+const s1 = [{ wait: `${K}when.moved` }, { sleep: 700 }], s2 = [...s1, go7, { wait: `${K}cards.all` }], s3 = [...s2, go7, { wait: `${K}do.notify` }], s3w = [...s3, { tap: `${K}to` }, { tap: `${K}pick.who.u1` }, { tap: `${K}pick.done` }, { sleep: 300 }], s4 = [...s3, go7, { wait: `${K}name` }], s4w = [...s3w, go7, { wait: `${K}name` }];
+const four = (pre, o) => [["1", s1], ["2", s2], ["3", s3w], ["4", s4w]].map(([n, steps]) => ({ name: `${pre}${n}`, route: RF, writes: [], steps, ...o }));
+const doAct = (type) => (type === "notify" ? s3 : ["assign", "move_column", "add_label"].includes(type) ? [...s3, { tap: `${K}do.${type}` }] : [...s3, { tap: `${K}do.other` }, { tap: `${K}pick.do.${type}` }]);
+const act = (type, more = [], o = {}) => ({ name: `do-${type}`, route: RF, writes: [], steps: [...doAct(type), ...more, { sleep: 400 }], ...o });
+const SAVED = "POST /boards/b1/automation/rules", DRY = `${SAVED}/dry-run`;
+const NAME7 = { fill: [`${K}name`, "งานเสร็จแล้วแจ้งเจ้าของ"] };
+const K7C = [
+  ...four("s", {}).map((x) => ({ ...x, name: `${x.name}-th-light` })), ...four("s", { dark: true }).map((x) => ({ ...x, name: `${x.name}-th-dark` })), ...four("s", { lang: "en" }).map((x) => ({ ...x, name: `${x.name}-en-light` })), ...four("tab-s", { tab: true }).map((x) => ({ ...x, name: `${x.name}-th-light` })),
+  { name: "s4-tried", route: RF, writes: [DRY], expect: "การ์ด 12 ใบ", steps: [...s4w, NAME7, { tap: `${K}try` }, { sleep: 700 }] },
+  { name: "s4-tried-list", route: RF, writes: [DRY], expect: "#31", steps: [...s4w, { tap: `${K}try` }, { tap: `${K}try-toggle` }, { sleep: 500 }] },
+  { name: "s4-tried-none", route: RF, dry7c: 0, writes: [DRY], expect: "ยังไม่มีการ์ดที่ตรง", steps: [...s4w, { tap: `${K}try` }, { sleep: 700 }] },
+  { name: "s4-try-fail", route: RF, fail: { [DRY]: 500 }, writes: [DRY], expect: "ลองไม่สำเร็จ", steps: [...s4w, { tap: `${K}try` }, { sleep: 700 }] },
+  { name: "s4-tried-en-dark", route: RF, lang: "en", dark: true, writes: [DRY], steps: [...s4w, { tap: `${K}try` }, { tap: `${K}try-toggle` }, { sleep: 500 }] },
+  { name: "s1-other", route: RF, writes: [], expect: "ทำขั้นตอนครบทุกข้อ", steps: [...s1, { tap: `${K}when.other` }, { sleep: 400 }] },
+  { name: "s1-other-on", route: RF, writes: [], steps: [...s1, { tap: `${K}when.other` }, { tap: `${K}pick.when.completed` }, { sleep: 400 }] },
+  { name: "s1-column", route: RF, writes: [], expect: "คอลัมน์ไหนก็ได้", steps: [...s1, { tap: `${K}column` }, { sleep: 400 }] },
+  { name: "s1-due", route: RF, writes: [], steps: [...s1, { tap: `${K}when.due` }, { tap: `${K}due` }, { tap: `${K}pick.due.before` }, { fill: [`${K}due-days`, "2"] }, { sleep: 400 }] },
+  { name: "s1-due-sheet", route: RF, writes: [], steps: [...s1, { tap: `${K}when.due` }, { tap: `${K}due` }, { sleep: 400 }] },
+  { name: "s1-due-bad", route: RF, writes: [], expect: "1 ถึง 30", steps: [...s1, { tap: `${K}when.due` }, { tap: `${K}due` }, { tap: `${K}pick.due.after` }, { fill: [`${K}due-days`, "45"] }, go7, { sleep: 400 }] },
+  { name: "s1-schedule", route: RF, writes: [], expect: "จันทร์ พุธ", steps: [...s1, { tap: `${K}when.schedule` }, { tap: `${K}weekdays` }, { tap: `${K}pick.day.1` }, { tap: `${K}pick.day.3` }, { tap: `${K}pick.done` }, { sleep: 400 }] },
+  { name: "s1-days", route: RF, writes: [], steps: [...s1, { tap: `${K}when.schedule` }, { tap: `${K}weekdays` }, { tap: `${K}pick.day.1` }, { sleep: 400 }] },
+  { name: "s1-hour", route: RF, writes: [], steps: [...s1, { tap: `${K}when.schedule` }, { tap: `${K}hour` }, { sleep: 400 }] },
+  { name: "s1-button", route: RF, writes: [], steps: [...s1, { tap: `${K}when.button` }, { sleep: 400 }] },
+  { name: "s2-label", route: RF, writes: [], steps: [...s2, { tap: `${K}cards.label-has` }, { sleep: 500 }] },
+  { name: "s2-more", route: RF, writes: [], expect: "ช่องข้อมูลของบอร์ด", steps: [...s2, { tap: `${K}cards.more` }, { sleep: 400 }] },
+  { name: "s2-fields", route: RF, writes: [], expect: "ช่องที่เป็นวันที่", steps: [...s2, { tap: `${K}cards.more` }, { tap: `${K}pick.conds.custom_field` }, { sleep: 600 }] },
+  { name: "s2-many", route: RF, writes: [], expect: "การ์ดต้องตรงทุกข้อ", steps: [...s2, { tap: `${K}cards.label-has` }, { tap: `${K}pick.cond.l1` }, { tap: `${K}cond-add` }, { tap: `${K}pick.conds.due-within_days` }, { tap: `${K}cond-add` }, { tap: `${K}pick.conds.custom_field` }, { tap: `${K}pick.cond.f2` }, { tap: `${K}cond.2.op` }, { tap: `${K}pick.op.gt` }, { fill: [`${K}cond.2.text`, "5000"] }, { sleep: 400 }] },
+  { name: "s2-none", route: RF, writes: [], expect: "ไม่ดูเงื่อนไข", steps: [...s1, { tap: `${K}when.schedule` }, go7, { wait: `${K}no-conds` }, { sleep: 400 }] },
+  { name: "s3-other", route: RF, writes: [], expect: "เปิดคำขออนุมัติ", steps: [...s3, { tap: `${K}do.other` }, { sleep: 400 }] },
+  { name: "s3-who", route: RF, writes: [], expect: "ผู้ดูแลบอร์ดและเจ้าของร้าน", steps: [...s3, { tap: `${K}to` }, { sleep: 600 }] },
+  { name: "s3-cardless", route: RF, writes: [], steps: [...s1, { tap: `${K}when.schedule` }, go7, go7, { wait: `${K}cardless` }, { sleep: 400 }] },
+  act("notify", []), act("assign", [{ tap: `${K}person` }, { tap: `${K}pick.ref.u2` }]), act("move_column", [{ tap: `${K}to-column` }, { tap: `${K}pick.ref.k3` }]), act("add_label", [{ tap: `${K}label` }, { tap: `${K}pick.ref.l1` }]),
+  act("comment", [{ type: [`${K}text`, "ส่งมอบแล้ว ขอบคุณทีมงาน"] }]), act("set_due", [{ tap: `${K}due-from` }, { tap: `${K}pick.two.true` }]), act("add_checklist", [{ type: [`${K}steps-text`, "นับถัง"] }]), act("create_card", [{ type: [`${K}card-title`, "ตามลูกค้าต่อ"] }, { tap: `${K}to-board` }, { tap: `${K}pick.ref.b6` }, { sleep: 500 }]), act("remove_label", []), act("unassign_all", []), act("archive", []), act("open_approval", [{ type: [`${K}baht`, "12500.50"] }]), act("webhook", [{ type: [`${K}url`, "https://hook.shop.example/in/abc"] }]),
+  { name: "do-open_approval-bad", route: RF, writes: [], expect: "ทศนิยมไม่เกิน 2 ตำแหน่ง", steps: [...doAct("open_approval"), { type: [`${K}baht`, "12.345"] }, go7, { sleep: 400 }] },
+  { name: "do-create_card-en-dark", route: RF, lang: "en", dark: true, writes: [], steps: [...doAct("create_card"), { sleep: 500 }] },
+  { name: "s3-many", route: RF, writes: [], expect: "2. ย้ายไป", steps: [...s3, { tap: `${K}act-add` }, { tap: `${K}do.move_column` }, { tap: `${K}to-column` }, { tap: `${K}pick.ref.k3` }, go7, { wait: `${K}act.1` }, { sleep: 400 }] },
+  { name: "s3-many-tab-dark", route: RF, tab: true, dark: true, writes: [], steps: [...s3, { tap: `${K}act-add` }, { tap: `${K}do.assign` }, { tap: `${K}person` }, { tap: `${K}pick.ref.u2` }, go7, { wait: `${K}act.1` }, { sleep: 400 }] },
+  { name: "s3-empty-next", route: RF, writes: [], expect: "เลือกคนก่อน", steps: [...s3, { tap: `${K}do.assign` }, go7, { sleep: 400 }] },
+  { name: "saved", route: RB, writes: [SAVED], body: { name: "เข้า เสร็จแล้ว → แจ้งเตือนคน", kind: "RULE", event: "kanban.card.moved", conditions: [{ field: "column", op: "is", value: "k4" }], actions: [{ type: "notify", params: { to: "admins", message: "{ชื่อการ์ด} ย้ายเข้า เสร็จแล้ว" } }] }, expect: "บันทึกกฎ “เข้า เสร็จแล้ว → แจ้งเตือนคน” แล้ว", steps: [...rl7, { tap: "kanban.rules.add" }, ...s4, go7, { wait: "kanban.rules.toast" }, { sleep: 400 }] },
+  { name: "saving", route: RF, fail: { [SAVED]: "hang" }, writes: [SAVED], expect: "กำลังบันทึก", absent: [`${K}back`], steps: [...s4, go7, { sleep: 500 }] },
+  { name: "save-422", route: RF, fail: { [SAVED]: "422:คอลัมน์ที่เลือกไม่ได้อยู่ในบอร์ดนี้" }, writes: [SAVED], expect: "คอลัมน์ที่เลือกไม่อยู่ในบอร์ดนี้แล้ว", steps: [...s4, go7, { wait: `${K}error` }, { sleep: 400 }] },
+  { name: "save-500", route: RF, fail: { [SAVED]: 500 }, writes: [SAVED], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...s4, go7, { wait: `${K}error` }, { sleep: 400 }] },
+  { name: "save-offline", route: RF, fail: { [SAVED]: "off" }, writes: [SAVED, SAVED], expect: "อาจบันทึกไปแล้ว", steps: [...s4, go7, { wait: `${K}error` }, { sleep: 400 }] },
+  { name: "save-403", route: RF, fail: { [SAVED]: 403 }, writes: [SAVED], expect: "ยังไม่มีสิทธิ์ตั้งกฎ", steps: [...s4, go7, { wait: `${K}error` }, { sleep: 400 }] },
+  { name: "ask", route: RF, writes: [], expect: "ทิ้งที่กรอกไว้ใช่ไหม", steps: [...s1, { tap: `${K}when.created` }, { tap: `${K}back` }, { sleep: 400 }] },
+  { name: "ask-en-dark", route: RF, lang: "en", dark: true, writes: [], steps: [...s1, { tap: `${K}when.created` }, { tap: `${K}back` }, { sleep: 400 }] },
+  { name: "edit", route: RE("ru1"), writes: [], expect: "แก้กฎ", steps: s1 },
+  { name: "edit-4", route: RE("ru1"), writes: [], expect: "แจ้งเตือนธนา", steps: s4 },
+  { name: "edit-mask-list", route: RE("ru2"), writes: [], expect: "ส่งข้อมูลไปเว็บฮุค", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, { wait: `${K}act.1` }, { sleep: 400 }] },
+  { name: "edit-mask-open", route: RE("ru2"), writes: [], expect: "ระบบใช้ที่อยู่เดิมต่อ", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, { tap: `${K}act.1.open` }, { sleep: 400 }] },
+  { name: "edit-mask-block", route: RE("ru2"), writes: [], expect: "พิมพ์ที่อยู่เต็มใหม่", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, { tap: `${K}act.1.up` }, go7, { sleep: 400 }] },
+  { name: "edit-mask-name", route: RE("ru2"), writes: ["PATCH /automation/rules/ru2"], body: { name: "ชื่อใหม่" }, steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, go7, { fill: [`${K}name`, "ชื่อใหม่"] }, go7, { sleep: 700 }] },
+  { name: "edit-gone", route: RE("zzz"), writes: [], expect: "กฎนี้ถูกลบไปแล้ว", steps: [{ wait: `${K}gone` }, { sleep: 400 }] },
+  { name: "edit-load-error", route: RE("ru1"), fail: { "GET /boards/b1/automation/rules": "off" }, writes: [], expect: "เชื่อมต่อไม่ได้", steps: [{ wait: `${K}load-error` }, { sleep: 400 }] },
+  { name: "list-th-light", route: RB, writes: [], sized: { "kanban.rules.add": 60 }, expect: "แตะกฎเพื่อแก้ ทดลอง หรือลบ", steps: rl7 }, { name: "list-th-dark", route: RB, dark: true, writes: [], steps: rl7 }, { name: "list-en-light", route: RB, lang: "en", writes: [], steps: rl7 }, { name: "tab-list-th-light", route: RB, tab: true, writes: [], steps: rl7 },
+  { name: "list-empty", route: "/kanban/rules/b7?sys=kb1", writes: [], expect: "แตะ + เพื่อสร้างกฎแรก", steps: [{ wait: "kanban.rules.empty" }, { wait: "kanban.rules.add" }, { sleep: 400 }] },
+  { name: "list-sheet", route: RB, writes: [], expect: "แก้กฎ", steps: [...rl7, { tap: "kanban.rules.row.ru1" }, { wait: "kanban.rules.edit" }, { sleep: 500 }] }, { name: "list-sheet-tab", route: RB, tab: true, writes: [], absent: ["kanban.rules.add"], steps: [...rl7, { tap: "kanban.rules.row.ru1" }, { wait: "kanban.rules.edit" }, { sleep: 500 }] },
+  { name: "list-edit", route: RB, writes: [], expect: "แก้กฎ", steps: [...rl7, { tap: "kanban.rules.row.ru1" }, { tap: "kanban.rules.edit" }, ...s1] },
+  { name: "list-deleting", route: RB, fail: { "DELETE /automation/rules/ru2": "hang" }, writes: ["DELETE /automation/rules/ru2"], expect: "กำลังลบ…", steps: [...rl7, { tap: "kanban.rules.row.ru2" }, { tap: "kanban.rules.drop" }, { tap: "kanban.board-menu.confirm" }, { sleep: 500 }] },
+];
+SHOTS.push(...K7C.map((x) => ({ k5: true, k5b: true, k5c: true, k7b: true, k7c: true, rules7b: RULES7C(), ...x, name: `10-${x.name}` })));
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 /** SHOTS_PREFIX=9- = ทุกภาพของใบนั้น */
 const PREFIX = process.env.SHOTS_PREFIX ?? null;
@@ -1312,7 +1397,7 @@ try {
     if (skip(spec.name)) continue;
     const dark = !!spec.dark;
     const size = spec.size ?? (spec.tab ? T : P);
-    const outDir = spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
+    const outDir = spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
     mkdirSync(outDir, { recursive: true });
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
@@ -1341,6 +1426,10 @@ try {
       if (spec.two && m === "GET" && r === "/boards" && req.headers()["x-shark-system"] === "kb1") return j(200, { data: [{ id: "k1b", name: "งานคลังสินค้า", unitId: null, cardCount: 4, starred: false }] });
       let x;
       if (spec.k5b && m !== "GET") writes.push({ what: `${m} ${r}`, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
+      if (spec.k7c) {
+        const got = k7cApi(m, r, req.postData(), spec);
+        if (got) return j(got[0], got[1]);
+      }
       if (spec.k7b) {
         const got = k7bApi(m, r, Object.fromEntries(u.searchParams), req.postData(), spec, k5c);
         if (got === "off") return void req.abort("internetdisconnected");
@@ -1584,8 +1673,9 @@ const PAIRS5D = [["search", "TabSearch", "d-tab-search-th-light"], ["search-card
 const PAIRS6 = [["list", "ListView", "6-list-th-light"], ["select", "ListSelect", "6-select-th-light"], ["people", "PickPeople", "6-many-people-th-light"], ["labels", "PickLabels", "6-many-labels-th-light"], ["due", "DueSheet", "6-many-due-th-light"], ["summary", "Summary", "6-summary-th-light"], ["overview", "Overview", "6-overview-th-light"], ["overview-filtered", "Overview", "6-overview-filtered-th-light"], ["sysmenu", "SysMenu", "6-home-menu-th-light"], ["boardmenu", "BoardMenu", "6-list-from-menu-th-light"]];
 const PAIRS7 = [["settings", "BoardSettings", "8-settings-th-light"], ["settings-dark", "BoardSettingsDark", "8-settings-th-dark"], ["members", "Members", "8-members-th-light"], ["members-full", "Members", "8-members-full-th-light"], ["labels", "Labels", "8-labels-th-light"], ["labels-full", "Labels", "8-labels-full-th-light"], ["boardmenu", "BoardMenu", "8-menu-th-light"]];
 const PAIRS7B = [["rules", "Rules", "9-rules-th-light"], ["rules-dark", "RulesDark", "9-rules-th-dark"], ["reports", "Reports", "9-workload-th-light"], ["sysmenu", "SysMenu", "9-menu-th-light"]];
+const PAIRS7C = [["s1", "RuleBuilder", "10-s1-th-light"], ["s2", "RuleStep2", "10-s2-th-light"], ["s3", "RuleStep3", "10-s3-th-light"], ["s4", "RuleStep4", "10-s4-tried"], ["who", "PickPeople", "10-s3-who"], ["label", "PickLabels", "10-s2-label"]];
 const PAIRS3 = [["boards", "Boards", "k3-boards-th-light"]];
-for (const [name, mock, shot, dir] of [...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")]), ...PAIRS7B.map((x) => [...x, join(OUT, "../k7b")])]) {
+for (const [name, mock, shot, dir] of [...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")]), ...PAIRS7B.map((x) => [...x, join(OUT, "../k7b")]), ...PAIRS7C.map((x) => [...x, join(OUT, "../k7c")])]) {
   if (skip(shot)) continue;
   const a = join(MOCK, `${mock}.png`), b = join(dir, `${shot}.png`);
   if (!existsSync(a) || !existsSync(b)) continue;

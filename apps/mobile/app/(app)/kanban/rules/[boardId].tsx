@@ -1,10 +1,10 @@
-// กฎอัตโนมัติของบอร์ด (K7b · แบบ Rules.png · RulesDark.png) — รายการกฎ + สวิตช์เปิด/ปิด + แตะดู/ลบ + ประวัติการทำงาน
+// กฎอัตโนมัติของบอร์ด (K7b · แบบ Rules.png · RulesDark.png) — รายการกฎ + สวิตช์เปิด/ปิด + แตะดู/แก้/ลบ + ประวัติการทำงาน
 //   เข้าจาก: ตั้งค่าบอร์ด (ผู้ดูแลบอร์ด) · เมนู ⋯ ของระบบ (boardId = "pick" = บอร์ดแรกที่เปิดได้)
-//   🔴 ไม่มีปุ่มสร้าง/แก้/ทดลองกฎ (ตัวสร้างทีละขั้นเป็นใบ K7c) · ประโยคของกฎมาจากเซิร์ฟเวอร์ แอปไม่ประกอบเอง
+//   + / แก้กฎ = ตัวสร้างทีละขั้น (rule/[ruleId] · K7c) · ประโยคของกฎมาจากเซิร์ฟเวอร์ แอปไม่ประกอบเอง
 //   ผู้ดูแลบอร์ด + สิทธิ์ตั้งกฎ = เงื่อนไขของ automation.rules.list · แอปรู้สิทธิ์ล่วงหน้าไม่ได้ ⇒ 403 = ซ่อนทางเข้าจนปิดแอป (gate.ts)
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
@@ -12,16 +12,20 @@ import { kanbanApi, kbErrorText, kbLoadFail, type KbLoadFail } from "@/src/featu
 import { Ask } from "@/src/features/kanban/boardSheets";
 import { H2 } from "@/src/features/kanban/cardSheets";
 import { KbFrame } from "@/src/features/kanban/frame";
-import { shutWhy } from "@/src/features/kanban/gate";
+import { isShut, shutWhy } from "@/src/features/kanban/gate";
 import { statusOf } from "@/src/features/kanban/net";
+import { fabShown } from "@/src/features/kanban/panel";
+import { takeWord } from "@/src/features/kanban/ruleFormStore";
 import { dropEnd, rulesPick, settleMenu, sheetBack } from "@/src/features/kanban/rulesPick";
 import { useLateFails } from "@/src/features/kanban/useLate";
 import { Chip, Empty, List, Sec } from "@/src/features/kanban/HomeBody";
 import { whenText, type Rule, type Run } from "@/src/features/kanban/rulesStore";
 import { Note, SetRow } from "@/src/features/kanban/settingsUi";
 import { useKbT, type KbT } from "@/src/features/kanban/strings";
-import { KbLoadError, KbSheet, Pills } from "@/src/features/kanban/ui";
+import { AddFab, CtaButton, KbLoadError, KbSheet, LIST_PAD, Pills } from "@/src/features/kanban/ui";
+import { RULE_WRITE } from "@/src/features/kanban/useRuleForm";
 import { useRules, useRuns, type RulesCtl } from "@/src/features/kanban/useRules";
+import { useWideScreen } from "@/src/components/ui/page";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
@@ -111,14 +115,30 @@ function RulesPage({ boardId, boardName, sys, tenantId, header, onBack, onBlock 
   const [openId, setOpenId] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
   const rules = ctl.data;
+  const router = useRouter();
+  const wide = useWideScreen();
+  const { user } = useAuth();
+  const owner = `${user?.id ?? ""}:${tenantId}`;
+  /** สร้าง/แก้ได้: อ่านกฎได้แล้ว ไม่เคยถูกปฏิเสธ และเซิร์ฟเวอร์มีคำสั่ง */
+  const canWrite = !!rules && ctl.store.can && !isShut(owner, RULE_WRITE);
+  const openForm = (ruleId: string) => router.push({ pathname: "/kanban/rule/[ruleId]", params: { ruleId, boardId, sys, name: boardName } });
+  // ตัวสร้างกฎปิดไปแล้วฝากคำไว้: "บันทึกกฎ … แล้ว"
+  const toast = useRef(ctl.toast);
+  toast.current = ctl.toast;
+  useFocusEffect(
+    useCallback(() => {
+      const word = takeWord(`${owner}:${boardId}`);
+      if (word) toast.current(t(word.key, { name: word.name }));
+    }, [owner, boardId, t]),
+  );
   useLateFails(tenantId, ctl.say); // ผลล้มของสวิตช์/ลบที่ทิ้งไว้จากบอร์ดอื่น/จอก่อนหน้า
   return (
     <View style={styles.root}>
-      <KbFrame screen="rules" title={t("rulesTitle")} sys={sys} onBack={onBack} header={header} bar={ctl.bar} onCloseBar={ctl.closeBar}>
+      <KbFrame screen="rules" title={t("rulesTitle")} sys={sys} onBack={onBack} header={header} bar={ctl.bar} onCloseBar={ctl.closeBar} fab={fabShown({ canAdd: canWrite, panelOpen: false, wide, sheetOpen: !!openId || history }) ? <AddFab testID="kanban.rules.add" label={t("newRule")} wide={wide} onPress={() => openForm("new")} /> : null}>
         {!rules ? (
           <View style={styles.state}>{ctl.error ? <KbLoadError testID="kanban.rules.load-error" fail={ctl.error} onRetry={() => void ctl.store.load()} /> : <Loading testID="kanban.rules.loading" />}</View>
         ) : (
-          <ScrollView testID="kanban.rules.body" style={styles.root} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={ctl.refreshing} onRefresh={() => void ctl.refresh()} tintColor={c.textMuted} />}>
+          <ScrollView testID="kanban.rules.body" style={styles.root} contentContainerStyle={[styles.page, canWrite && { paddingBottom: LIST_PAD }]} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={ctl.refreshing} onRefresh={() => void ctl.refresh()} tintColor={c.textMuted} />}>
             {!rules.length ? (
               <Empty testID="kanban.rules.empty" icon="zap" title={t("noRules")} sub={t("noRulesSub")} />
             ) : (
@@ -140,7 +160,7 @@ function RulesPage({ boardId, boardName, sys, tenantId, header, onBack, onBlock 
           </ScrollView>
         )}
       </KbFrame>
-      <RuleSheet ctl={ctl} rule={rules?.find((r) => r.id === openId) ?? null} openId={openId} onClose={() => setOpenId(null)} />
+      <RuleSheet ctl={ctl} rule={rules?.find((r) => r.id === openId) ?? null} openId={openId} onEdit={canWrite ? (id) => (setOpenId(null), openForm(id)) : null} onClose={() => setOpenId(null)} />
       <RunsSheet on={history} boardId={boardId} sys={sys} tenantId={tenantId} onClose={() => setHistory(false)} />
     </View>
   );
@@ -172,8 +192,8 @@ function RuleRow({ rule, first, can, onOpen, onToggle }: { rule: Rule; first: bo
   );
 }
 
-/** รายละเอียดอ่านอย่างเดียว + ลบกฎ (ถามก่อน — ย้อนไม่ได้) · `openId` = กฎที่แผ่นเปิดอยู่ตอนนี้ (ผลลบที่มาช้าใช้ตัดสินว่าจะปิดแผ่น/บอกที่ไหน) */
-function RuleSheet({ ctl, rule, openId, onClose }: { ctl: RulesCtl; rule: Rule | null; openId: string | null; onClose: () => void }) {
+/** รายละเอียด + แก้กฎ (เปิดตัวสร้าง) + ลบกฎ (ถามก่อน — ย้อนไม่ได้) · `openId` = กฎที่แผ่นเปิดอยู่ตอนนี้ (ผลลบที่มาช้าใช้ตัดสินว่าจะปิดแผ่น/บอกที่ไหน) */
+function RuleSheet({ ctl, rule, openId, onEdit, onClose }: { ctl: RulesCtl; rule: Rule | null; openId: string | null; /** null = แก้ในแอปไม่ได้ */ onEdit: ((id: string) => void) | null; onClose: () => void }) {
   const t = useKbT();
   const shown = useRef(openId);
   shown.current = openId;
@@ -196,12 +216,12 @@ function RuleSheet({ ctl, rule, openId, onClose }: { ctl: RulesCtl; rule: Rule |
   return (
     <KbSheet visible={!!rule} onClose={close} onBack={back} testID="kanban.rules.sheet">
       {/* key = รหัสกฎ: กำลังบันทึก/ข้อความล้ม เป็นของกฎใบนั้นใบเดียว ไม่ไหลไปกฎใบอื่น */}
-      {rule ? <RuleDetail key={rule.id} ctl={ctl} rule={rule} ask={ask} setAsk={setAsk} busy={busy} setBusyId={setBusyId} shown={() => shown.current} asking={() => askRef.current} onClose={close} t={t} /> : null}
+      {rule ? <RuleDetail key={rule.id} ctl={ctl} rule={rule} ask={ask} setAsk={setAsk} busy={busy} setBusyId={setBusyId} shown={() => shown.current} asking={() => askRef.current} onEdit={onEdit} onClose={close} t={t} /> : null}
     </KbSheet>
   );
 }
 
-function RuleDetail({ ctl, rule, ask, setAsk, busy, setBusyId, shown, asking, onClose, t }: { ctl: RulesCtl; rule: Rule; ask: boolean; setAsk: (on: boolean) => void; busy: boolean; setBusyId: (id: string | null | ((old: string | null) => string | null)) => void; shown: () => string | null; asking: () => boolean; onClose: () => void; t: KbT }) {
+function RuleDetail({ ctl, rule, ask, setAsk, busy, setBusyId, shown, asking, onEdit, onClose, t }: { ctl: RulesCtl; rule: Rule; ask: boolean; setAsk: (on: boolean) => void; busy: boolean; setBusyId: (id: string | null | ((old: string | null) => string | null)) => void; shown: () => string | null; asking: () => boolean; onEdit: ((id: string) => void) | null; onClose: () => void; t: KbT }) {
   const { c } = useTheme();
   const [error, setError] = useState<string | null>(null);
   const here = useRef(true);
@@ -225,7 +245,7 @@ function RuleDetail({ ctl, rule, ask, setAsk, busy, setBusyId, shown, asking, on
   const back = () => setAsk(false);
   return ask ? (
     // op: automation.rules.delete
-    <Ask title={t("dropRuleAsk", { name: rule.name })} note={t("dropRuleNote")} error={error} yes={busy ? t("saving") : t("deleteYes")} busy={busy} lockBack={busy} onBack={back} onYes={() => void drop()} />
+    <Ask title={t("dropRuleAsk", { name: rule.name })} note={t("dropRuleNote")} error={error} yes={busy ? t("deleting") : t("deleteYes")} busy={busy} lockBack={busy} onBack={back} onYes={() => void drop()} />
   ) : (
     <>
       <H2>{rule.name}</H2>
@@ -239,6 +259,11 @@ function RuleDetail({ ctl, rule, ask, setAsk, busy, setBusyId, shown, asking, on
         <SetRow testID="kanban.rules.kind" flat first={false} title={t("ruleKindWord")} value={t(`ruleKind${rule.kind}`)} />
         {rule.runs !== null ? <SetRow testID="kanban.rules.runs" flat first={false} title={t("rulesHistory")} value={t("ruleRunsMonth", { n: rule.runs })} /> : null}
       </View>
+      {onEdit ? (
+        <View style={styles.edit}>
+          <CtaButton flat testID="kanban.rules.edit" label={t("editRule")} onPress={() => onEdit(rule.id)} />
+        </View>
+      ) : null}
       {ctl.store.can ? (
         <Pressable testID="kanban.rules.drop" accessibilityRole="button" onPress={() => setAsk(true)} style={styles.drop}>
           <Text style={[styles.dropT, { color: c.status.fail }]}>{t("dropRule")}</Text>
@@ -332,6 +357,7 @@ const styles = StyleSheet.create({
   sw: { alignSelf: "stretch", minWidth: 64, minHeight: 64, alignItems: "center", justifyContent: "center" },
   boardLine: { fontSize: 16, lineHeight: 22, fontWeight: "600", paddingHorizontal: 20, paddingTop: 10 },
   sentence: { fontSize: 16, lineHeight: 24, paddingBottom: 10 },
+  edit: { marginTop: 14 },
   drop: { minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: 10 },
   dropT: { fontSize: 16, lineHeight: 23, fontWeight: "600" },
   usage: { fontSize: 15, lineHeight: 21, paddingBottom: 8 },
