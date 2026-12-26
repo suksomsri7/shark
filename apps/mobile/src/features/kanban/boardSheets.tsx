@@ -1,5 +1,5 @@
 // แผ่นเมนู ⋯ ของบอร์ด (BoardMenu.png) และเมนูของคอลัมน์ (ColumnMenu.png) — วางนอก AiryScreen
-//   แสดงเฉพาะแถวที่คนนี้ทำได้และทำจบได้ในแอป · ยังไม่มีจอ: ปฏิทิน ไทม์ไลน์ ประวัติ · ปุ่มลัด เพดานงาน ย้ายการ์ดทั้งหมด · แถวไหนขึ้นเมื่อไร: menus.ts
+//   แสดงเฉพาะแถวที่คนนี้ทำได้และทำจบได้ในแอป · ยังไม่มีจอ: ประวัติ · ปุ่มลัด เพดานงาน ย้ายการ์ดทั้งหมด · แถวไหนขึ้นเมื่อไร: menus.ts
 //   ชื่อที่พิมพ์: ส่งแล้วแผ่นค้างจนรู้ผล · ล้ม = บอกในแผ่น ข้อความยังอยู่ · ปิดแผ่นไปก่อน = บอกบนแถบของจอ
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -26,8 +26,10 @@ type Props = {
   systemId: string | null;
   setOpen: (m: BoardMenu | null) => void;
   onArchiveList: () => void;
-  /** ดูเป็นรายการ · ดูสรุป · ตั้งค่าบอร์ด */
-  onView: (view: "list" | "summary" | "settings") => void;
+  /** ทางเข้าที่เซิร์ฟเวอร์ปิดให้คนนี้แล้ว (gate.ts) = ไม่แสดงแถว */
+  canOpen: (view: "calendar" | "timeline") => boolean;
+  /** ดูเป็นรายการ · ปฏิทิน · ไทม์ไลน์ · ดูสรุป · ตั้งค่าบอร์ด */
+  onView: (view: "list" | "calendar" | "timeline" | "summary" | "settings") => void;
   /** ไปดูคอลัมน์ลำดับนี้ (เพิ่งเลื่อน/เพิ่งเพิ่ม) */
   onShow: (index: number) => void;
   /** เก็บบอร์ดแล้ว */
@@ -112,13 +114,15 @@ function CloseNow({ run }: { run: () => void }) {
 
 type Switches = { flip: (at: string, denied: KbKey, sent: Promise<unknown>) => void; error: string | null };
 
-function Menu({ data, store, systemId, setOpen, onArchiveList, onView, flip, error }: Props & Switches) {
+function Menu({ data, store, systemId, setOpen, onArchiveList, canOpen, onView, flip, error }: Props & Switches) {
   const t = useKbT();
   const { starred, watching } = data;
   const web = useOpenAsWeb(systemId);
   const close = () => setOpen(null);
   const rows: Record<BoardRow, { title: string; go?: boolean; on?: boolean; press: () => void }> = {
     list: { title: t("viewList"), go: true, press: () => (close(), onView("list")) },
+    calendar: { title: t("viewCalendar"), go: true, press: () => (close(), onView("calendar")) },
+    timeline: { title: t("viewTimeline"), go: true, press: () => (close(), onView("timeline")) },
     summary: { title: t("viewSummary"), go: true, press: () => (close(), onView("summary")) },
     star: { title: t(starred ? "unstar" : "star"), press: () => (void store.setFlag("starred", !starred), close()) }, // op: boards.star
     watch: { title: t("watchBoard"), on: !!watching, press: () => flip("watch", "cannotFlag", store.setFlag("watching", !watching)) }, // op: boards.watch / boards.unwatch — แผ่นค้างไว้
@@ -131,7 +135,7 @@ function Menu({ data, store, systemId, setOpen, onArchiveList, onView, flip, err
     <>
       <H2>{data.name}</H2>
       <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
-        {boardRows(data).map((id, i) => (
+        {boardRows(data, canOpen).map((id, i) => (
           <Row key={id} testID={`kanban.board-menu.${id}`} first={i === 0} {...rows[id]} />
         ))}
         {/* ไม่เรียก op — ทางถอยของกลาง (CONTRACT 4ก) */}

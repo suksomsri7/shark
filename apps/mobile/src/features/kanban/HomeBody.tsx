@@ -14,7 +14,7 @@ import { useKbT, type KbKey } from "./strings";
 
 const GROUP: Record<GroupKey, KbKey> = { overdue: "overdue", today: "today", week: "thisWeek", later: "later", none: "noDate" };
 
-export function Sec({ title, n, late = false }: { title: string; n?: number; late?: boolean }) {
+export function Sec({ title, n, late = false }: { title: string; n?: number | string; late?: boolean }) {
   const { c } = useTheme();
   const color = late ? lateColors(c).fg : c.textDim;
   return (

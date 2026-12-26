@@ -273,13 +273,13 @@ function LabelPick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClo
 }
 
 /** เฉพาะกำหนดส่ง (เตือน/วันเริ่ม/ทำซ้ำ = ใบถัดไป) · แอปไม่มีตัวเลือกวันเวลาของเครื่อง ⇒ ปฏิทินเดือนของแอป + แตะชั่วโมง/นาที */
-export function DuePick({ cur, clear = !!cur, onSave, onClose }: { cur: string | null; /** มีแถว "เอากำหนดส่งออก" */ clear?: boolean; onSave: (dueAt: string | null) => void; onClose: () => void }) {
+export function DuePick({ cur, day: start, clear = !!cur, onSave, onClose }: { cur: string | null; /** ยังไม่มีกำหนดส่ง: วันที่เลือกไว้ให้ก่อน (วันที่กำลังดูบนปฏิทิน) */ day?: string; /** มีแถว "เอากำหนดส่งออก" */ clear?: boolean; onSave: (dueAt: string | null) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
   const [at] = useState(() => Date.now()); // ค่าที่เลือกให้เองต้องไม่ขยับระหว่างแผ่นเปิด
   const now = dayOfMs(at);
-  const [pick, setPick] = useState<{ day?: string; min?: number }>({});
+  const [pick, setPick] = useState<{ day?: string; min?: number }>(() => (start && !cur ? { day: start } : {}));
   const { day, min, changed } = dueDraft(cur, pick, at);
   const setDay = (d: string) => setPick((p) => ({ ...p, day: d }));
   const setMin = (m: number) => setPick((p) => ({ ...p, min: m }));

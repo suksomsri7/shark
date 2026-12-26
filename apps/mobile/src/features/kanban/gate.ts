@@ -17,12 +17,18 @@ const shut = new Map<string, Block>();
 /** `owner` = ผู้ใช้:ร้าน · `what` = "reports" หรือ "rules:<boardId>" · "rules:*" = ทุกบอร์ด */
 const keyOf = (owner: string, what: string) => `${owner}|${what}`;
 export const shutEntry = (owner: string, what: string, why: Block = "denied"): void => void shut.set(keyOf(owner, what), why);
+/** ทางเข้าที่ปิดได้ทั้งรายบอร์ด (`<เรื่อง>:<boardId>`) และทุกบอร์ดของร้าน (`<เรื่อง>:*`) */
+const FAMILIES = ["rules", "calendar", "timeline", "calendarAll"];
+const allOf = (what: string): string | null => {
+  const f = what.slice(0, what.indexOf(":"));
+  return FAMILIES.includes(f) ? `${f}:*` : null;
+};
 /** เหตุที่ปิด (null = ยังเปิด) · "rules:*" ที่ปิดไว้ครอบทุกบอร์ด */
-export const shutWhy = (owner: string, what: string): Block | null => shut.get(keyOf(owner, what)) ?? (what.startsWith("rules:") ? (shut.get(keyOf(owner, "rules:*")) ?? null) : null);
+export const shutWhy = (owner: string, what: string): Block | null => shut.get(keyOf(owner, what)) ?? shut.get(keyOf(owner, allOf(what) ?? what)) ?? null;
 export const isShut = (owner: string, what: string): boolean => shutWhy(owner, what) !== null;
 /** ปิดทางเข้าตามเหตุ: ไม่มีคำสั่ง หรือขาดสิทธิ์ระดับร้าน = ทุกบอร์ดของร้านนี้ (ลองอีกบอร์ดก็ได้ผลเดิม) · ไม่ใช่ผู้ดูแลบอร์ด = เฉพาะที่ถูกปฏิเสธ */
 export function shutBy(owner: string, what: string, why: Block): void {
-  shutEntry(owner, why !== "denied" && what.startsWith("rules:") ? "rules:*" : what, why);
+  shutEntry(owner, (why !== "denied" && allOf(what)) || what, why);
 }
 /** แถวเมนู "กฎอัตโนมัติ" ของระบบ (ต่อระบบ) — แยกจากแถวกฎในตั้งค่าบอร์ด `rules:<boardId>` (ต่อบอร์ด) · ปิดเมื่อไม่มีบอร์ดใดของระบบนี้ที่คนนี้เปิดกฎได้ */
 export const rulesMenuKey = (sys: string): string => `rulesMenu:${sys}`;

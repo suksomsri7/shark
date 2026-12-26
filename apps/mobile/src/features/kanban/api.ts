@@ -8,11 +8,13 @@ import { getToken } from "@/src/lib/session";
 import type { ArchApi } from "./archiveStore";
 import type { BoardFetch, ManageApi, ManyApi, ManyResult } from "./boardStore";
 import type { ApiMoved, CardApi, CardInfo, Person } from "./cardStore";
+import { allCalOf, allCalQuery, boardCalOf, boardCalQuery, type AllCal, type ApiAllCal, type ApiBoardCal, type CalData, type CalQuery } from "./calView";
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
 import { CALL_MS, inProgress, isUnknownOp, SLOW_CALL_MS, statusOf, withDeadline } from "./net";
 import type { ApiView, OvPage, ViewsApi } from "./overview";
+import type { Dates, Truth } from "./planStore";
 import { named } from "./people";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
@@ -22,6 +24,7 @@ import type { DryResult, Item, RuleFormApi } from "./ruleFormStore";
 import type { RulesApi, RunsApi } from "./rulesStore";
 import type { SetApi } from "./settingsStore";
 import { kbTranslate, type KbKey } from "./strings";
+import { timelineOf, timelineQuery, type ApiTimeline, type TimeData, type TimeQuery } from "./timeView";
 import { summaryOf, type ApiSummary, type BoardSummary, type OpenCard } from "./summary";
 import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, previewOf, setLabelOf, systemsShown, tasksOf, templateOf, torn, updateBody, type AccessPreview, type ApiArchive, type ApiRule, type ApiRuns, ruleOf, runsOf, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
@@ -509,6 +512,25 @@ export const reportsApi = {
       if (isUnknownOp(e) || statusOf(e) === 403) return { boards, counts: null };
       throw e;
     }
+  },
+};
+
+/** ปฏิทินของบอร์ด · ไทม์ไลน์ · ปฏิทินงานรวม (K7d) */
+export const planApi = {
+  /** op boards.calendar */
+  boardCal: async (scope: Scope, boardId: string, q: CalQuery): Promise<CalData> => boardCalOf(await call<ApiBoardCal>("GET", `/boards/${id(boardId)}/calendar`, { scope, ms: SLOW_CALL_MS, query: boardCalQuery(q) })),
+  /** op calendar */
+  allCal: async (scope: Scope, q: Pick<CalQuery, "from" | "to">): Promise<AllCal> => allCalOf(await call<ApiAllCal>("GET", "/calendar", { scope, ms: SLOW_CALL_MS, query: allCalQuery(q) })),
+  /** op boards.timeline */
+  timeline: async (scope: Scope, boardId: string, q: TimeQuery): Promise<TimeData> => timelineOf(await call<ApiTimeline>("GET", `/boards/${id(boardId)}/timeline`, { scope, ms: SLOW_CALL_MS, query: timelineQuery(q) })),
+  /** op cards.setDue (กำหนดส่งอย่างเดียว · วันเริ่มของการ์ดไม่ถูกแตะ) */
+  setDue: (scope: Scope, cardId: string, to: Dates, key: string) => call("POST", `/cards/${id(cardId)}/due`, { scope, key, body: { dueAt: to.dueAt ?? null } }),
+  /** op cards.update (วันเริ่ม + กำหนดส่ง) */
+  setRange: (scope: Scope, cardId: string, to: Dates, key: string) => call("PATCH", `/cards/${id(cardId)}`, { scope, key, body: { startAt: to.startAt ?? null, dueAt: to.dueAt ?? null } }),
+  /** op cards.get — ใบสะท้อนได้ค่าของต้นฉบับ */
+  truth: async (scope: Scope, cardId: string): Promise<Truth> => {
+    const c = await call<{ startAt?: string | null; dueAt: string | null; mirror?: { isMirror?: boolean } }>("GET", `/cards/${id(cardId)}`, { scope });
+    return { startAt: c.startAt ?? null, dueAt: c.dueAt, mirror: c.mirror?.isMirror === true };
   },
 };
 

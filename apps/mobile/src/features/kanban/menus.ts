@@ -10,11 +10,13 @@ export const BOARD_RESTORABLE: boolean = false;
 /** มีอะไรให้ทำกับคอลัมน์ไหม */
 export const canColumns = (m: Manage): boolean => m.addColumn || m.renameColumn || m.moveColumn || m.doneColumn || m.dropColumn;
 
-export type BoardRow = "list" | "summary" | "star" | "watch" | "columns" | "archived" | "settings" | "archive";
-/** แถวของเมนู ⋯ ตามลำดับในแบบ BoardMenu.png */
-export function boardRows({ manage, role, starred, watching }: Pick<BoardData, "manage" | "role" | "starred" | "watching">): BoardRow[] {
+export type BoardRow = "list" | "calendar" | "timeline" | "summary" | "star" | "watch" | "columns" | "archived" | "settings" | "archive";
+/** แถวของเมนู ⋯ ตามลำดับในแบบ BoardMenu.png · `open` = ทางเข้าปฏิทิน/ไทม์ไลน์ยังไม่ถูกเซิร์ฟเวอร์ปิด (gate.ts) */
+export function boardRows({ manage, role, starred, watching }: Pick<BoardData, "manage" | "role" | "starred" | "watching">, open: (row: "calendar" | "timeline") => boolean = () => true): BoardRow[] {
   const on: [BoardRow, boolean][] = [
     ["list", true],
+    ["calendar", open("calendar")],
+    ["timeline", open("timeline")],
     ["summary", true],
     ["star", starred !== null],
     ["watch", watching !== null], // ขึ้นเมื่อเซิร์ฟเวอร์บอกสถานะปัจจุบันเท่านั้น

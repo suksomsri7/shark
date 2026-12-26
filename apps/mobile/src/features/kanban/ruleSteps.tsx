@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import {
-  ACT_MAIN, ACT_MORE, actSay, actsKept, addCond, CARD_VAR, cardless, clock, COND_MAIN, COND_MORE, condKey, condSay, cronOf, cronText, daysWord, DUE_MODES, dueMode, dueWord, dropAct, dropCond, dryCount, dryLook, drySay, editAct, editCond, editField, fieldValueWord, fits, hasCard, hoisted,
+  ACT_MAIN, ACT_MORE, actSay, actsKept, addCond, CARD_VAR, cardless, clock, COND_MAIN, COND_MORE, condKey, condSay, cronOf, cronText, daysWord, DUE_MODES, dueMode, dueWord, dropAct, dropCond, dryCount, dryLook, drySay, editAct, editCond, editField, fieldValueWord, fieldWait, fits, hasCard, hoisted,
   isMaskedUrl, isTick, MAX_ITEMS, messageOf, moveAct, NAME_MAX, nameOf, newAct, newCond, OPS_OF, pickField, setActType, setDueMode, setHoist, setWhen, skipsBlank, SOURCES, toWord, usesConds, WHEN_MAIN, WHEN_MORE, whenKey, whenSay, type Act, type ActType, type Cond, type CondKey, type FieldOp, type ListKey, type WhenKey,
 } from "./ruleForm";
 import type { Item } from "./ruleFormStore";
@@ -168,6 +168,7 @@ function CondCard({ f, c, i, open, ask }: P & { c: Cond; i: number; ask: (key: C
   const type = field?.type ?? null;
   const ops = type ? OPS_OF[type] : [];
   const tick = isTick(c, type);
+  const wait = key === "custom_field" ? fieldWait(c, w) : null;
   const value = c.field === "column" ? w.name("columns", c.value) : c.field === "label" ? w.name("labels", c.value) : c.field === "assignee" ? w.name("people", c.value) : c.field === "source" ? t(`rbSrc${c.value}` as KbKey) : "";
   const sheet = known && key !== "custom_field" ? ask(key, c) : null;
   return (
@@ -183,7 +184,9 @@ function CondCard({ f, c, i, open, ask }: P & { c: Cond; i: number; ask: (key: C
             value={t(`rbOp_${c.op}` as KbKey)}
             onPress={ops.some((o) => o !== c.op) ? () => open({ kind: "list", id: "op", title: t("rbCompare"), rows: () => ops.map((o: FieldOp) => ({ id: o, title: t(`rbOp_${o}`), on: c.op === o, pick: () => store.set((d) => editField(d, c.k, { op: o }, type)) })) }) : undefined}
           />
-          {tick || (type === "SELECT" && field?.choices?.length) ? (
+          {wait ? (
+            <InRow testID={`${id}.wait`} label={t("rbValue")} value={wait} />
+          ) : tick || (type === "SELECT" && field?.choices?.length) ? (
             <InRow
               testID={`${id}.pick`}
               label={t("rbValue")}

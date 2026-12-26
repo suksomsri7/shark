@@ -12,7 +12,7 @@ export type ListOpts = { group: GroupBy; sort: SortBy; done: boolean };
 export const LIST_START: ListOpts = { group: "column", sort: "due", done: false };
 
 export type RowLine = { kind: "row"; key: string; id: string; title: string; sub: string; chip: DueChip | null; done: boolean; first: boolean; last: boolean };
-export type Line = { kind: "head"; key: string; title: string; n: number; late: boolean } | RowLine;
+export type Line = { kind: "head"; key: string; title: string; /** จำนวน หรือคำ ("2 งาน") */ n: number | string; late: boolean } | RowLine;
 export type Section = { key: string; title: string; /** ปริยาย = จำนวนแถว */ n?: number; late?: boolean; rows: Omit<RowLine, "kind" | "key" | "first" | "last">[] };
 
 export function linesOf(sections: readonly Section[]): Line[] {
