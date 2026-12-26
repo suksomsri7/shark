@@ -797,7 +797,7 @@ function requireManage(actor: MemberActor): void {
   }
 }
 
-/** ขอบเขตสาขาของผู้ใช้ (§6.1) — ผสมกับเงื่อนไขของกลุ่มด้วย AND เสมอ */
+/** ขอบเขตสาขาของผู้ใช้ (§6.1) — ผสมกับเงื่อนไขของกลุ่มด้วย AND เสมอ (สวิตช์ "เห็นทุกสาขา" ไม่ขยายกลุ่มลูกค้า) */
 function scopeWhere(actor: MemberActor): Prisma.CustomerWhereInput | null {
   if (!isUnitScoped(actor)) return null;
   return { homeUnitId: { in: actor.unitAccess } };

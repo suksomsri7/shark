@@ -70,6 +70,21 @@ export async function listCoupons(tenantId: string, systemId: string, activeOnly
   });
 }
 
+/**
+ * คูปองทั่วไปที่ใช้ได้ตอนนี้ ในระบบคูปองเดียวกับคูปองใบนี้ — ไม่รวมโค้ดเฉพาะคน (`perMemberCode` = สิทธิ์ของลูกค้ารายคน)
+ * อ่านใหม่ทั้งชุดแทนการกรองรายการที่ได้มา: ใบเฉพาะคนจำนวนมากดันคูปองทั่วไปตกจำนวนจำกัดของรายการนั้นได้
+ */
+export async function listSharedCouponsBeside(tenantId: string, couponId: string, take = 50): Promise<Coupon[]> {
+  const at = await prisma.coupon.findFirst({ where: { id: couponId, tenantId }, select: { systemId: true } });
+  if (!at) return [];
+  const now = new Date();
+  return prisma.coupon.findMany({
+    where: { tenantId, systemId: at.systemId, active: true, perMemberCode: false, AND: [{ OR: [{ startAt: null }, { startAt: { lte: now } }] }, { OR: [{ endAt: null }, { endAt: { gte: now } }] }] },
+    orderBy: { createdAt: "desc" },
+    take,
+  });
+}
+
 export async function getCoupon(tenantId: string, systemId: string, couponId: string) {
   return prisma.coupon.findFirst({ where: { id: couponId, tenantId, systemId } });
 }

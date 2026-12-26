@@ -162,7 +162,8 @@ export async function applyPointAdjust(
 //   ใช้ทั้งใน `adjustWithApproval` (ด้านล่าง) และให้กฎอัตโนมัติ CRM ตรวจตอนบันทึก (ผ่าน facade point → member) — ห้ามก๊อปเพดาน/บทบาทไปไว้ที่อื่น
 //   DIRECT = ทำได้ทันที · APPROVAL = ต้องเข้าสายอนุมัติ (MANAGER เกินเพดาน) · REFUSED = ทำเองไม่ได้ (STAFF เกินเพดาน)
 export type ManualAdjustVerdict = "DIRECT" | "APPROVAL" | "REFUSED";
-function adjustVerdictOf(cap: number | null, actor: MemberActor, delta: number): ManualAdjustVerdict {
+/** ใช้ร่วมกับการให้แต้มจากยอดซื้อ (`purchase.ts` · native M5a) — เพดาน/บทบาทอยู่ที่นี่ที่เดียว */
+export function adjustVerdictOf(cap: number | null, actor: MemberActor, delta: number): ManualAdjustVerdict {
   if (actor.role === "OWNER" || cap === null || Math.abs(delta) <= cap) return "DIRECT";
   return actor.role === "STAFF" ? "REFUSED" : "APPROVAL";
 }

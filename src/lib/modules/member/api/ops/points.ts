@@ -11,8 +11,11 @@
 
 import { z } from "zod";
 import * as point from "@/lib/modules/point";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { loadVisibleMember } from "../../profile";
 import { quoteApply } from "../../wallet";
 import { memberActorOf, memberCtxOf } from "../actor";
+import { recordedUnitOf } from "../app-loyalty";
 import { loyaltyCtx, pointCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
@@ -95,7 +98,7 @@ const quoteEarn = defineMemberOp({
   kind: "read",
   action: "member.point.read",
   summary:
-    "How many points this cart would earn this member, with the rule by rule breakdown. Writes nothing, so call it as often as the cart changes.",
+    "How many points this cart would earn this member, with the rule by rule breakdown, the base rate (`satangPerPoint`, null when the shop has turned points off) and today's daily cap (`daily.cap`, `daily.earned`, `daily.remaining`; null when there is none). Writes nothing, so call it as often as the cart changes.",
   label: "คิดแต้มที่จะได้",
   tool: { name: "member_points_quote_earn", hint: "Use this to answer \"how many points would this bill earn\". Amounts are in satang. Writes nothing." },
   input: z
@@ -107,7 +110,7 @@ const quoteEarn = defineMemberOp({
     .strict(),
   test: "M2.10-S5.1",
   async handler({ actor, input }) {
-    const b = await loyaltyCtx(actor, input.cart?.unitId ?? null);
+    const b = await loyaltyCtx(actor, recordedUnitOf(actor, input.cart?.unitId)); // สาขาที่จะบันทึกเป็นตัวเลือกระบบแต้ม — ตัวเดียวกับ earnPurchase
     const result = await point.computeEarn(pointCtx(b), {
       customerId: input.customerId,
       ...(input.cart
@@ -169,6 +172,65 @@ const quoteBurn = defineMemberOp({
       note: line?.note ?? null,
       reason: conflict?.message ?? null,
     });
+  },
+});
+
+const EARN_REFUSED_EN: Record<point.PurchaseEarnRefusal, string> = {
+  points_off: "This shop has turned off earning points.",
+  below_minimum: "This amount is too small to earn a single point.",
+  daily_cap: "This member has already earned the daily maximum.",
+  over_limit: "This amount earns more points than you may give on your own.",
+};
+
+/** สาขาที่บันทึกจริง ฝากจาก handler ให้ `auditExtra` (ได้ `input` ก้อนเดียวกัน) โดยไม่เพิ่มช่องในคำตอบ */
+const earnUnit = new WeakMap<object, string | null>();
+
+const earnPurchase = defineMemberOp({
+  id: "points.earnPurchase",
+  method: "POST",
+  path: "/members/{id}/points/earn-purchase",
+  kind: "write",
+  // คีย์ปรับแต้ม ไม่ใช่คีย์ประทับตรา: ยอดซื้อมาจากคนกรอก (ไม่มีบิลยืนยัน) — ความเสี่ยงเท่ากับการให้แต้มด้วยมือ
+  action: "member.point.adjust",
+  summary:
+    "Give a member the points a purchase earns. Send the amount spent, never a number of points: the shop's own earning rules, tier multiplier, daily cap and expiry apply exactly as they do at the register. Not tied to a bill, so do not use it for a sale the register already rewarded. An amount that earns nothing answers 409 with the reason in `hint` (`below_minimum`, `daily_cap` or `points_off`). Above the shop's manual adjustment ceiling the answer is `{ pending: true, approvalRequestId, points }` and nothing moves until it is approved; a staff member of a shop without an approval chain gets 409 `over_limit`.",
+  label: "ให้แต้มจากยอดซื้อ",
+  input: z
+    .object({
+      amountSatang: z.number().int().min(1).max(point.MAX_PURCHASE_SATANG).describe("Amount spent, in satang."),
+      unitId: z.string().trim().max(40).nullish().describe("Branch of the purchase. Decides which point system applies."),
+      note: z.string().trim().max(200).nullish().describe("Shown on the member's point history, for example a paper receipt number."),
+    })
+    .strict(),
+  test: "M5.1-S7",
+  auditExtra: ({ input, data }) => {
+    const r = data as point.EarnFromPurchaseResult | point.EarnFromPurchasePending;
+    return {
+      amountSatang: (input as { amountSatang: number }).amountSatang,
+      points: r.points,
+      unitId: earnUnit.get(input as object) ?? null,
+      ...("pending" in r ? { pending: true, approvalRequestId: r.approvalRequestId } : { ledgerId: r.ledgerId }),
+    };
+  },
+  async handler({ actor, params, input, idempotencyKey }) {
+    const member = await loadVisibleMember(memberCtxOf(actor), memberActorOf(actor), idOf(params.id));
+    const unitId = recordedUnitOf(actor, input.unitId);
+    earnUnit.set(input, unitId);
+    const b = await loyaltyCtx(actor, unitId);
+    try {
+      return jsonSafe(
+        await point.earnFromPurchase(pointCtx(b), memberActorOf(actor), {
+          customerId: member.id,
+          amountSatang: input.amountSatang,
+          unitId,
+          note: input.note ?? null,
+          idempotencyKey: `api.points.earnPurchase:${idempotencyKey}`,
+        }),
+      );
+    } catch (e) {
+      if (!(e instanceof point.PurchaseEarnRefused)) throw e;
+      throw nothingWritten(new ApiError(409, "state_conflict", e.message, EARN_REFUSED_EN[e.reason], e.reason));
+    }
   },
 });
 
@@ -432,6 +494,7 @@ export const POINTS_OPS: ApiOp[] = [
   ledger,
   quoteEarn,
   quoteBurn,
+  earnPurchase,
   credit,
   adjust,
   transfer,

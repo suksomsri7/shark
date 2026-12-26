@@ -5,8 +5,9 @@
 
 import { CHANNELS } from "@/lib/core/channels";
 import { defineMemberOp, type ApiOp } from "../op";
-import { memberApiRoleForScopes } from "../actor";
+import { memberActorOf, memberApiRoleForScopes, memberCtxOf } from "../actor";
 import { channelsWithStatus } from "../../channels-status";
+import { actionUnits } from "../../units";
 
 const ping = defineMemberOp({
   id: "ping",
@@ -49,4 +50,20 @@ const channelsList = defineMemberOp({
   },
 });
 
-export const CORE_OPS: ApiOp[] = [ping, channelsList];
+const unitsMine = defineMemberOp({
+  id: "units.mine",
+  method: "GET",
+  path: "/units/mine",
+  kind: "read",
+  action: "member.customer.read",
+  summary:
+    "Branches of this member system the caller can record work at (id and name). Use the ids as `unitId` or `homeUnitId`. `scoped: true` means the caller is limited to these branches, so one of them has to be sent when there is more than one.",
+  label: "สาขาที่ทำรายการได้",
+  test: "M5.1-S16",
+  async handler({ actor }) {
+    const { items, scoped } = await actionUnits(memberCtxOf(actor), memberActorOf(actor));
+    return { items, total: items.length, scoped };
+  },
+});
+
+export const CORE_OPS: ApiOp[] = [ping, channelsList, unitsMine];

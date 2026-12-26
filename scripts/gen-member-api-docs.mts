@@ -670,6 +670,7 @@ const SAMPLE_BY_NAME: Record<string, unknown> = {
 
 /** ตัวอย่างที่ชื่อฟิลด์เดียวกันแต่ความหมายต่างกันตาม op */
 const SAMPLE_BY_OP_FIELD: Record<string, unknown> = {
+  "consents.set.source": "API",
   "tiers.create.key": "gold",
   "tiers.create.name": "ทอง",
   "fields.sections.create.key": "health",
@@ -679,9 +680,9 @@ const SAMPLE_BY_OP_FIELD: Record<string, unknown> = {
 };
 
 function sampleValue(name: string, schema: JsonSchema, opId?: string): unknown {
-  if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0];
   const perOp = opId === undefined ? undefined : SAMPLE_BY_OP_FIELD[`${opId}.${name}`];
   if (perOp !== undefined) return perOp;
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0];
   const known = SAMPLE_BY_NAME[name];
   if (known !== undefined) return known;
   const t = typeof schema.type === "string" ? schema.type : "string";
@@ -814,6 +815,14 @@ function firstSentence(text: string): string {
   const m = /^(.+?\.)(\s|$)/.exec(text);
   return m ? m[1]! : text;
 }
+
+/** หมายเหตุสำหรับคนเขียนโค้ดเชื่อม — อยู่ในคู่มือเท่านั้น (ไม่ไปถึงคำอธิบายเครื่องมือของ AI ซึ่งห้ามชวนให้อ้างที่มาเอง) */
+const OP_NOTES: Record<string, string> = {
+  "members.create":
+    "**Where consent came from.** Called with an API key or over MCP, every consent - in `consents[]`, or filled in by `marketingConsent: true` - is recorded with source `API` (shown to the shop as \"ผ่านระบบภายนอก\"). A `source` sent in `consents[]` is accepted but not used. A shop website or signup kiosk connected with an API key therefore always records `API` too.",
+  "consents.set":
+    "**Where consent came from.** Called with an API key or over MCP, the answer is always recorded with source `API` (shown to the shop as \"ผ่านระบบภายนอก\"). Any other `source` is accepted but not used.",
+};
 
 function signupSection(ops: ApiOp[]): string[] {
   const pub = ops.filter((o) => memberAuthOf(o) === "public");
@@ -963,6 +972,7 @@ export function renderDocs(ops: ApiOp[] = MEMBER_OPS): string {
       const table = op.method === "GET" ? queryTable(operation) : fieldTable(bodySchemaOf(operation) ?? {});
       if (table.length > 0) push(...table, "");
       else push(op.method === "GET" ? "No query parameters." : "No body fields.", "");
+      if (OP_NOTES[op.id]) push(OP_NOTES[op.id]!, "");
       push("```bash", ...curlExample(op, operation), "```", "");
     }
   }

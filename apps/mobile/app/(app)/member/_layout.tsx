@@ -1,9 +1,20 @@
-// โซน "สมาชิก" ของแอปพนักงาน (M3.11 · ภาพ 28) — Stack ซ้อนใน Drawer ของกิจการ
-// ค้น/สแกน (index) → สรุปสมาชิก ([customerId]) → ประทับสแตมป์ (stamp) · ปุ่มกลับย้อนตาม stack จริง
-// (ถ้าวางเป็นจอของ Drawer ตรง ๆ "กลับ" จะเด้งไปหน้าแรกของ Drawer แทนจอก่อนหน้า)
+// โซนสมาชิก (native M5a) — Stack ซ้อนใน Drawer ของกิจการ แบบเดียวกับ customers/kanban
+// หน้าแรก (index) → สมาชิกรายคน ([customerId]) · รอรับของรางวัล (fulfil) · สมัครสมาชิก (new) · แผ่นให้แต้ม/ประทับตราเปิดในจอสมาชิกรายคน
 import { Stack } from "expo-router";
-import { C } from "@/src/theme";
+import { useSecretaryZone } from "@/src/api/secretary";
+import { ThemedStatusBar } from "@/src/components/airy";
+import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
+import { useTheme } from "@/src/theme/index";
+
+export const unstable_settings = { initialRouteName: "index" };
 
 export default function MemberLayout() {
-  return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: "slide_from_right" }} />;
+  const { c } = useTheme();
+  useSecretaryZone(); // ภาษา + badge ของรางซ้าย
+  return (
+    <BusinessSwitcherHost>
+      <ThemedStatusBar />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg.base }, animation: "slide_from_right" }} />
+    </BusinessSwitcherHost>
+  );
 }

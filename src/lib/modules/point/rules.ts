@@ -27,6 +27,7 @@ import {
   parseHhMm,
   pointError,
   prisma,
+  type Client,
   type PointCtx,
 } from "./internal";
 import type { EarnBreakdownRow } from "./lots";
@@ -244,26 +245,31 @@ export type ComputeEarnResult = {
   breakdown: EarnBreakdownRow[];
   base: { satang: number; points: number };
   cappedBy?: "dailyCap";
+  /** อัตราฐานที่ใช้คิด (สตางค์ต่อ 1 แต้ม · ก่อนตัวคูณ) — null = ร้านปิดการให้แต้ม */
+  satangPerPoint: number | null;
+  /** เพดานต่อวันของคนนี้ ณ ก่อนรายการนี้ — null = ร้านไม่ตั้งเพดาน (หรือคิดเฉพาะโบนัสเหตุการณ์) */
+  daily: { cap: number; earned: number; remaining: number } | null;
 };
 
-const EMPTY_RESULT: ComputeEarnResult = { points: 0, breakdown: [], base: { satang: 0, points: 0 } };
+const EMPTY_RESULT: ComputeEarnResult = { points: 0, breakdown: [], base: { satang: 0, points: 0 }, satangPerPoint: null, daily: null };
 
 /**
  * คิดแต้มที่สมาชิกจะได้จากบิล/เหตุการณ์ — **อ่านอย่างเดียว ไม่เขียนอะไรลงฐานข้อมูล**
+ * `client` = tx ของผู้เรียกที่ถือล็อกเพดานต่อวันอยู่ (`purchase.ts`) · ไม่ส่ง = ฐานกลางเหมือนเดิม
  * (POS เรียกตอนแสดงตัวอย่างบนหน้าขาย แล้วเรียกอีกครั้งตอนปิดบิลจริง ⇒ ต้องไม่มีผลข้างเคียง)
  */
-export async function computeEarn(ctx: PointCtx, input: ComputeEarnInput): Promise<ComputeEarnResult> {
+export async function computeEarn(ctx: PointCtx, input: ComputeEarnInput, client: Client = prisma): Promise<ComputeEarnResult> {
   const now = input.now ?? new Date();
-  const settings = await getSettings(prisma, ctx.tenantId);
+  const settings = await getSettings(client, ctx.tenantId);
   if (!settings.active) return { ...EMPTY_RESULT, breakdown: [] };
 
-  const customer = await prisma.customer.findFirst({
+  const customer = await client.customer.findFirst({
     where: { id: input.customerId, tenantId: ctx.tenantId },
     select: { id: true, tierDefId: true },
   });
   if (!customer) throw pointError("ไม่พบสมาชิกคนนี้ในร้านนี้ — ตรวจว่าเลือกสมาชิกถูกคนแล้วหรือยัง");
 
-  const rules = await prisma.pointRule.findMany({
+  const rules = await client.pointRule.findMany({
     where: { tenantId: ctx.tenantId, systemId: ctx.systemId, active: true },
     orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
   });
@@ -377,8 +383,9 @@ export async function computeEarn(ctx: PointCtx, input: ComputeEarnInput): Promi
 
   // ── 6. เพดานต่อวัน (นับเฉพาะแต้มจากการขาย) ──
   let cappedBy: "dailyCap" | undefined;
-  if (settings.dailyCap !== null && salePoints > 0) {
-    const earnedToday = await prisma.pointLedger.aggregate({
+  let daily: ComputeEarnResult["daily"] = null;
+  if (settings.dailyCap !== null && sale) {
+    const earnedToday = await client.pointLedger.aggregate({
       where: {
         tenantId: ctx.tenantId,
         systemId: ctx.systemId,
@@ -390,6 +397,7 @@ export async function computeEarn(ctx: PointCtx, input: ComputeEarnInput): Promi
     });
     const already = earnedToday._sum.delta ?? 0;
     const room = Math.max(0, settings.dailyCap - already);
+    daily = { cap: settings.dailyCap, earned: already, remaining: room };
     if (salePoints > room) {
       breakdown.push({
         kind: "DAILY_CAP",
@@ -420,5 +428,7 @@ export async function computeEarn(ctx: PointCtx, input: ComputeEarnInput): Promi
     breakdown,
     base: { satang: baseSatang, points: basePoints },
     ...(cappedBy ? { cappedBy } : {}),
+    satangPerPoint,
+    daily,
   };
 }

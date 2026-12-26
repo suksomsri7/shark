@@ -7,8 +7,10 @@
 //    ในสายตาของ HTTP แต่ต้องได้ตราใบเดียว ⇒ ส่ง `Idempotency-Key` ต่อลงไปให้ชั้นบริการด้วย
 
 import { z } from "zod";
+import { ApiError } from "@/lib/api/respond";
 import * as stamp from "@/lib/modules/stamp";
 import { memberActorOf, memberCtxOf } from "../actor";
+import { recordedUnitOf } from "../app-loyalty";
 import { memberScopedCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
@@ -158,17 +160,20 @@ const add = defineMemberOp({
   test: "M2.10-S2.2",
   async handler({ actor, params, input, idempotencyKey }) {
     const customerId = idOf(params.id);
-    return jsonSafe(
-      await stamp.addStamp(memberScopedCtx(memberCtxOf(actor)), memberActorOf(actor), {
-        cardId: input.cardId,
-        customerId,
-        ...(input.count === undefined ? {} : { count: input.count }),
-        refType: "MANUAL",
-        ...(input.unitId === undefined ? {} : { unitId: input.unitId }),
-        ...(input.byPin === undefined ? {} : { byPin: input.byPin }),
-        idempotencyKey: `api.stamps.add:${idempotencyKey ?? `${customerId}:${input.cardId}:${Date.now()}`}`,
-      }),
-    );
+    // native M5a: คนในแอป — ใบที่ตั้ง PIN ต้อง PIN ตรง (เท่าจอเดิม) และตราเกิดที่สาขาของคนนั้น · คีย์ API/ข้อเสนอ = เดิม
+    const unitId = recordedUnitOf(actor, input.unitId);
+    const [sctx, who] = [memberScopedCtx(memberCtxOf(actor)), memberActorOf(actor)];
+    const res = await stamp.addStamp(sctx, who, {
+      cardId: input.cardId,
+      customerId,
+      ...(input.count === undefined ? {} : { count: input.count }),
+      refType: "MANUAL",
+      ...(unitId === null ? {} : { unitId }),
+      ...(input.byPin === undefined ? {} : { byPin: input.byPin }),
+      ...(actor.via === "app" ? { requireStaffPin: true } : {}),
+      idempotencyKey: `api.stamps.add:${idempotencyKey ?? `${customerId}:${input.cardId}:${Date.now()}`}`,
+    });
+    return jsonSafe(actor.via === "app" ? { ...res, undoUntil: await stamp.ownUndoUntil(sctx, who, res.eventId) } : res);
   },
 });
 
@@ -183,9 +188,15 @@ const voidEvent = defineMemberOp({
   tool: { name: "member_stamp_void", hint: "Use to cancel a stamping made by mistake (the stamp event id comes from member_stamp_progress or member_activity). Needs a human to confirm." },
   test: "M2.10-S1.1",
   async handler({ actor, params }) {
-    return jsonSafe(
-      await stamp.voidStampEvent(memberScopedCtx(memberCtxOf(actor)), memberActorOf(actor), { eventId: idOf(params.id) }),
-    );
+    const [sctx, who, eventId] = [memberScopedCtx(memberCtxOf(actor)), memberActorOf(actor), idOf(params.id)];
+    // native M5a: ในแอป คนที่ไม่มีสิทธิ์จัดการตรา ยกเลิกได้เฉพาะตราที่ตัวเองเพิ่งประทับ (เปิดด้วย `can` ในตารางทางเข้าแอป)
+    if (actor.via !== "app" || actor.can("member.loyalty.manage")) return jsonSafe(await stamp.voidStampEvent(sctx, who, { eventId }));
+    try {
+      return jsonSafe(await stamp.voidOwnStamp(sctx, who, { eventId }));
+    } catch (e) {
+      if (e instanceof stamp.StampForbiddenError) throw new ApiError(403, "scope_missing", e.message, "Only a stamp you added yourself within the last 2 minutes can be undone without the manage permission.");
+      throw e;
+    }
   },
 });
 

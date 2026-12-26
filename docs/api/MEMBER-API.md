@@ -1,7 +1,7 @@
 # Lekaa Member API
 
 Machine readable contract: `/api/v1/member/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 213 operations.
+Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 223 operations.
 Generated from the operation registry by `scripts/gen-member-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -130,7 +130,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 98 of the 213 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 101 of the 223 operations.
 
 #### `apikeys.list`
 
@@ -252,7 +252,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/fields/layout" \
 
 #### `giftcards.balance`
 
-**GET /giftcards/{number}/balance** - What is left on a card, when it expires and whether it is usable. No PIN needed; a card of another shop answers 404. · scope: `member.customer.read` · read · AI tool: `member_giftcard_balance`
+**GET /giftcards/{number}/balance** - What is left on a card, when it expires, whether it is usable and whether it can be topped up. No PIN needed, and the answer never says whose card it is. A number that is not a card of this member system answers `null`. Lookups are capped (30 a minute and 500 a day per caller, 3000 a day per shop; 429 above that) because the answer reveals whether a number exists. · scope: `member.customer.read` · read · AI tool: `member_giftcard_balance`
 
 Path parameters: `number` (required).
 
@@ -260,6 +260,19 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/123/balance" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `giftcards.postings.pending`
+
+**GET /giftcards/postings/pending** - Gift card sales and top-ups whose money was taken but which are not in the accounting book yet, oldest first (up to 200; `total` counts them all). `reason` says why: `not_tried`, `temporary` and `waiting_sale` are retried by the daily job; `period_closed`, `legal_ack`, `book_unlinked` and `rejected` need a person to fix the cause (the job keeps retrying, at most 7 days apart); `needs_decision` is never posted on its own, because the shop may already have booked it by hand, there is no proof it was meant to be booked, or its point of sale was linked to another book after the money was taken (`message` says so); `sale_excluded` is a top-up of a card whose sale was marked as not to be posted. `needsAction: true` means a person has to act. Answer a row with `giftcards.postings.post` or `giftcards.postings.dismiss`. `status=dismissed` lists the rows marked as not to be posted, with the reason given in `message`. Cards sold while posting to the book was off, or before the point of sale was linked to a book, are not listed: they are never posted. · scope: `member.giftcard.manage` · read
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `status` | enum("open", "dismissed") | no | Default `open`. |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/postings/pending" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -712,7 +725,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/duplicates/123" \
 
 #### `members.duplicates.list`
 
-**GET /members/duplicates** - Pairs of members the system believes are the same person, newest first, with the reason and a confidence score. · scope: `member.customer.merge` · read · AI tool: `member_duplicates`
+**GET /members/duplicates** - Pairs of members the system believes are the same person, newest first, with the reason and a confidence score. Reads what earlier scans, imports and staff already recorded and never scans by itself: call POST /members/duplicates/scan to look for new pairs. · scope: `member.customer.merge` · read · AI tool: `member_duplicates`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -840,7 +853,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/points/quote-burn" \
 
 #### `points.quoteEarn`
 
-**POST /points/quote-earn** - How many points this cart would earn this member, with the rule by rule breakdown. Writes nothing, so call it as often as the cart changes. · scope: `member.point.read` · read · AI tool: `member_points_quote_earn`
+**POST /points/quote-earn** - How many points this cart would earn this member, with the rule by rule breakdown, the base rate (`satangPerPoint`, null when the shop has turned points off) and today's daily cap (`daily.cap`, `daily.earned`, `daily.remaining`; null when there is none). Writes nothing, so call it as often as the cart changes. · scope: `member.point.read` · read · AI tool: `member_points_quote_earn`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1272,6 +1285,17 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/segments" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `settings.visibility.get`
+
+**GET /settings/visibility** - Whether staff who are limited to a branch can see every member of this member system (`allBranches`). Off by default: they see members of their own branches and members who have visited them. · scope: `member.customer.read` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/settings/visibility" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `settings.get`
 
 **GET /settings** - Settings of this member system in one call: reviews, the referral programme, member notifications (templates, quiet hours, consent switches), gift cards and the scheduled report email. · scope: `member.settings.manage` · read · AI tool: `member_settings`
@@ -1374,6 +1398,17 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/tiers" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `units.mine`
+
+**GET /units/mine** - Branches of this member system the caller can record work at (id and name). Use the ids as `unitId` or `homeUnitId`. `scoped: true` means the caller is limited to these branches, so one of them has to be sent when there is more than one. · scope: `member.customer.read` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/units/mine" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `vouchers.templates.list`
 
 **GET /vouchers/templates** - The voucher templates the shop has set up, with how many were issued from each. · scope: `member.promo.manage` · read · AI tool: `member_voucher_templates`
@@ -1448,7 +1483,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 107 of the 213 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 112 of the 223 operations.
 
 #### `apikeys.create`
 
@@ -1857,7 +1892,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/fields" \
 
 #### `giftcards.reload`
 
-**POST /giftcards/{number}/reload** - Top a card up with more money, taken through POS like a sale. Only works when the shop allows reloading, and only for money-value cards: a specified-service card (`vatTiming` SPECIFIED_SERVICE) cannot be topped up - sell a new card instead. · scope: `member.giftcard.sell` · write
+**POST /giftcards/{number}/reload** - Top a card up with more money, taken through POS like a sale. Only works when the shop allows reloading, and only for money-value cards: a specified-service card (`vatTiming` SPECIFIED_SERVICE) cannot be topped up - sell a new card instead. The branch must be one the caller works in. Each call counts as a card lookup (same caps as `giftcards.balance`, 429 above them) and a number that is not a card of this member system answers 404. · scope: `member.giftcard.sell` · write
 
 Path parameters: `number` (required).
 
@@ -1915,7 +1950,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/transfer" \
 
 #### `giftcards.use`
 
-**POST /giftcards/{number}/use** - Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. A specified-service card sold while the book was not VAT registered and used after it registered is refused (409) until the owner chooses, per card, whether its use carries VAT (`giftcards.preRegVat`): CHARGE books it like a money-value card, NO_VAT books the full amount as revenue without output VAT. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead. · scope: `member.giftcard.sell` · write
+**POST /giftcards/{number}/use** - Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. A specified-service card sold while the book was not VAT registered and used after it registered is refused (409) until the owner chooses, per card, whether its use carries VAT (`giftcards.preRegVat`): CHARGE books it like a money-value card, NO_VAT books the full amount as revenue without output VAT. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead. Each call counts as a card lookup (same caps as `giftcards.balance`, 429 above them) and a number that is not a card of this member system answers 404. · scope: `member.giftcard.sell` · write
 
 Path parameters: `number` (required).
 
@@ -1931,6 +1966,52 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/use" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"pin":"example pin","satang":1,"saleId":"example saleId"}'
+```
+
+#### `giftcards.postings.dismiss`
+
+**POST /giftcards/postings/{id}/dismiss** - Mark one row of `giftcards.postings.pending` as already booked by hand, or not to be booked: the daily job and every other path then skip it. A reason is required and kept in the audit log (for example the voucher number). When the row is the sale of a card, the system also stops posting that card's top-ups, its expiry and use through `giftcards.use` or `wallet.apply`: the accountant books those by hand. It does NOT stop a SHARK POS bill paid with the card: that bill is still booked as usual and takes the amount off prepaid gift cards (Dr 2110), so nothing is booked by hand for it, and the liability of the sale (Cr 2110) must really be in the book or 2110 goes negative. Undo with `giftcards.postings.restore`. Refused (409) when the row is already in the book, or when it is the sale of a specified-service card that carried VAT: without that sale in the book, VAT would be charged again when the card is used. The shop owner gets an in-app notice. · scope: `member.giftcard.manage` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why the system must not post it. Kept in the audit log. · min length 5 · max length 300 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/postings/123/dismiss" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log"}'
+```
+
+#### `giftcards.postings.post`
+
+**POST /giftcards/postings/{id}/post** - Post one row of `giftcards.postings.pending` to the accounting book now, dated the day the money was taken. Check first that the shop has not booked it by hand. It goes to the book the point of sale is linked to now. Answers `posted: true` when it is in the book (also when it already was - it is never posted twice), or `posted: false` with `reason` and `message` when the book refuses it for now; the daily job then keeps trying, so do not send it again. A top-up can only be posted after the sale of its card (409 until then), and a row marked as not to be posted must be restored first (409). · scope: `member.giftcard.manage` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/postings/123/post" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `giftcards.postings.restore`
+
+**POST /giftcards/postings/{id}/restore** - Undo `giftcards.postings.dismiss`: the row goes back to what it was before - retried by the daily job, or waiting for a decision when it is an older row. · scope: `member.giftcard.manage` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/postings/123/restore" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
 ```
 
 #### `giftcards.preRegVat`
@@ -2208,7 +2289,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/me/rewards/redeem" \
 
 #### `consents.set`
 
-**PUT /members/{id}/consents** - Record that a member agreed to, or withdrew consent for, one channel. Always send where the answer came from; that is what makes the record defensible later. · scope: `member.customer.update` · write · AI tool: `member_consent_set`
+**PUT /members/{id}/consents** - Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). · scope: `member.customer.update` · write · AI tool: `member_consent_set`
 
 Path parameters: `id` (required).
 
@@ -2216,15 +2297,17 @@ Path parameters: `id` (required).
 | --- | --- | --- | --- |
 | `channel` | string | yes | Channel key from GET /channels that can carry consent. · min length 1 · max length 30 |
 | `granted` | boolean | yes | - |
-| `source` | enum("SIGNUP_FORM", "LIFF", "STAFF", "IMPORT", "API", "CUSTOMER_SELF") | yes | Where this answer came from. An outside integration should send API. |
+| `source` | enum("SIGNUP_FORM", "LIFF", "STAFF", "IMPORT", "API", "CUSTOMER_SELF") | yes | Send API. Called with an API key or by an AI, the answer is always recorded as API, whatever is sent here. |
 | `policyVersion` | integer or null | no | Privacy policy version the customer agreed to, when there is one. · min 1 |
+
+**Where consent came from.** Called with an API key or over MCP, the answer is always recorded with source `API` (shown to the shop as "ผ่านระบบภายนอก"). Any other `source` is accepted but not used.
 
 ```bash
 curl -sS -X PUT "https://shark.in.th/api/v1/member/members/123/consents" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
-  -d '{"channel":"LINE","granted":true,"source":"SIGNUP_FORM"}'
+  -d '{"channel":"LINE","granted":true,"source":"API"}'
 ```
 
 #### `coupons.saveToWallet`
@@ -2320,6 +2403,26 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/points/credit" \
   -d '{"points":1,"reason":"reason for the audit log"}'
 ```
 
+#### `points.earnPurchase`
+
+**POST /members/{id}/points/earn-purchase** - Give a member the points a purchase earns. Send the amount spent, never a number of points: the shop's own earning rules, tier multiplier, daily cap and expiry apply exactly as they do at the register. Not tied to a bill, so do not use it for a sale the register already rewarded. An amount that earns nothing answers 409 with the reason in `hint` (`below_minimum`, `daily_cap` or `points_off`). Above the shop's manual adjustment ceiling the answer is `{ pending: true, approvalRequestId, points }` and nothing moves until it is approved; a staff member of a shop without an approval chain gets 409 `over_limit`. · scope: `member.point.adjust` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `amountSatang` | integer | yes | Amount spent, in satang. · min 1 · max 100000000 |
+| `unitId` | string or null | no | Branch of the purchase. Decides which point system applies. · max length 40 |
+| `note` | string or null | no | Shown on the member's point history, for example a paper receipt number. · max length 200 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/points/earn-purchase" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"amountSatang":1}'
+```
+
 #### `points.transfer`
 
 **POST /members/{id}/points/transfer** - Move points from this member to another one. Only the member themself may do this, from a customer session and with a one time code they just received; a shop key is refused on purpose. · scope: `member.point.transfer` · write
@@ -2378,7 +2481,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/reviews/request"
 
 #### `rewards.redeem`
 
-**POST /members/{id}/rewards/redeem** - Redeem a reward for a member. The points or stamps are taken now and the answer carries the QR code the member shows when they come to collect. · scope: `member.loyalty.read` · write · AI tool: `member_rewards_redeem`
+**POST /members/{id}/rewards/redeem** - Redeem a reward for a member. Needs the permission to hand rewards over; the member and the branch must be ones the caller works with (404 otherwise). The points or stamps are taken now and the answer carries the QR code the member shows when they come to collect. · scope: `member.loyalty.fulfil` · write · AI tool: `member_rewards_redeem`
 
 Path parameters: `id` (required).
 
@@ -2481,7 +2584,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/touch" \
 
 #### `wallet.apply`
 
-**POST /members/{id}/wallet/apply** - Actually spend the chosen rights on an open sale: vouchers are marked used, points are burned, the gift card is charged. Everything happens inside the sale's transaction, so if one right cannot be used nothing at all is spent. · scope: `member.customer.update` · write
+**POST /members/{id}/wallet/apply** - Actually spend the chosen rights on an open sale: vouchers are marked used, points are burned, the gift card is charged. Everything happens inside the sale's transaction, so if one right cannot be used nothing at all is spent. A gift card in `choices` counts as a card lookup (same caps as `giftcards.balance`, 429 above them). · scope: `member.customer.update` · write
 
 Path parameters: `id` (required).
 
@@ -2532,6 +2635,18 @@ No body fields.
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/member/members/duplicates/123/dismiss" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `members.duplicates.scan`
+
+**POST /members/duplicates/scan** - Scan the shop's contacts for people who look like the same person (same tax id, same phone, or a very similar name) and record the new pairs, so GET /members/duplicates can list them. Pairs already merged or dismissed are left alone and no member is changed. Returns `newPairs` and `openPairs`, counting only pairs the caller can see (up to the 200 newest). Limited to 2 scans per shop every 5 minutes (429 `rate_limited`). · scope: `member.customer.merge` · write
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/members/duplicates/scan" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)"
 ```
@@ -2610,12 +2725,15 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/resolve" \
 | `gender` | string or null | no | max length 20 |
 | `fields` | object | no | Custom field values keyed by field key, as listed by GET /fields/layout. |
 | `consents` | array of object | no | Marketing consent per channel, using the keys from GET /channels. · max 20 items |
+| `marketingConsent` | boolean | no | One switch for the whole shop: true records consent for every channel the shop can actually send on today. A channel listed in `consents` keeps the value given there. |
 | `source` | enum("WALK_IN", "POS", "BOOKING", "LINE_OA", "LIFF", "WEB_FORM", "CHAT", "REFERRAL", "IMPORT", "CRM", "CAMPAIGN", "API", "MARKETPLACE", "APP", "OTHER") | yes | How this person reached the shop. An API key that does not know should send API. |
 | `sourceDetail` | object | no | Free form detail of the source, for example { linkCode: 'fb-sep' }. |
 | `sourceChannel` | string or null | no | Channel key from GET /channels, when the source is a channel. · max length 30 |
 | `referralCode` | string or null | no | Referral code of the member who introduced this person. · max length 40 |
 | `homeUnitId` | string or null | no | Business unit id of the branch this member belongs to. · max length 40 |
 | `tags` | array of string | no | max 30 items |
+
+**Where consent came from.** Called with an API key or over MCP, every consent - in `consents[]`, or filled in by `marketingConsent: true` - is recorded with source `API` (shown to the shop as "ผ่านระบบภายนอก"). A `source` sent in `consents[]` is accepted but not used. A shop website or signup kiosk connected with an API key therefore always records `API` too.
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/member/members" \
@@ -3010,7 +3128,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/rewards/123" \
 
 #### `rewards.cancel`
 
-**POST /rewards/redemptions/{id}/cancel** - Cancel a redemption and give the points, stamps and stock back to the member. · scope: `member.loyalty.fulfil` · write · AI tool: `member_reward_cancel`
+**POST /rewards/redemptions/{id}/cancel** - Cancel a redemption and give the points, stamps and stock back to the member. Cancelling again refunds nothing more and says `already: true`. · scope: `member.loyalty.fulfil` · write · AI tool: `member_reward_cancel`
 
 Path parameters: `id` (required).
 
@@ -3028,7 +3146,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/rewards/redemptions/123/canc
 
 #### `rewards.fulfil`
 
-**POST /rewards/redemptions/{id}/fulfil** - Mark a redemption as collected. Calling it twice is safe; the second call changes nothing. · scope: `member.loyalty.fulfil` · write · AI tool: `member_reward_fulfil`
+**POST /rewards/redemptions/{id}/fulfil** - Mark a redemption as collected. Calling it twice is safe: the second call changes nothing and says `already: true` with who handed it over and when. · scope: `member.loyalty.fulfil` · write · AI tool: `member_reward_fulfil`
 
 Path parameters: `id` (required).
 
@@ -3623,7 +3741,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Danger operations
 
-Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 213 operations.
+Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 10 of the 223 operations.
 
 #### `apikeys.revoke`
 
@@ -3661,6 +3779,25 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/send" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"confirm":true,"reason":"reason for the audit log"}'
+```
+
+#### `giftcards.pin.reissue`
+
+**POST /giftcards/{number}/pin/reissue** - Issue a new PIN for an existing gift card, for when the buyer never received it or lost it. `{number}` is the card number or its `giftCardId`. The old PIN stops working immediately, a lock caused by wrong PINs is lifted, and the balance does not change. The new PIN and the full card number (`cardNumber`) are returned once: a replay with the same Idempotency-Key answers `null` for both, so send a new request to issue another PIN. Refused for a frozen or expired card. Send `confirm: true` and a `reason`; who asked and why is kept in the audit log. Only a person signed in to the app can do this: an API key gets 403 `human_confirmation_required`. · scope: `member.giftcard.manage` · danger
+
+Path parameters: `number` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why a new PIN is needed. Kept in the audit log. · min length 5 · max length 300 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/pin/reissue" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log","confirm":true}'
 ```
 
 #### `members.merge`
@@ -3764,6 +3901,24 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/segments/123" \
   -d '{"reason":"reason for the audit log","confirm":true}'
 ```
 
+#### `settings.visibility.set`
+
+**PUT /settings/visibility** - Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data: staff can find and open every member, give points, stamp cards and hand over rewards. Editing, tagging, suspending, merging and linking members of other branches stays refused, their sensitive fields stay hidden, and work is still recorded at the staff member's own branch. · scope: `member.privacy.manage` · danger
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `allBranches` | boolean | yes | - |
+| `reason` | string | yes | Why the setting is changing. Stored in the audit log. · min length 5 · max length 200 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/member/settings/visibility" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"allBranches":true,"reason":"reason for the audit log","confirm":true}'
+```
+
 #### `webhooks.delete`
 
 **DELETE /webhooks/{id}** - Delete an endpoint and its delivery log. Deliveries still queued for it are dropped. · scope: `member.api.manage` · danger
@@ -3859,7 +4014,7 @@ Tools carrying the destructive flag: `member_merge`, `member_tier_set_manual`, `
 | `member_reward_toggle` | `rewards.toggle` | write | `member.loyalty.manage` |
 | `member_reward_update` | `rewards.update` | write | `member.loyalty.manage` |
 | `member_rewards_list` | `rewards.list` | read | `member.loyalty.read` |
-| `member_rewards_redeem` | `rewards.redeem` | write | `member.loyalty.read` |
+| `member_rewards_redeem` | `rewards.redeem` | write | `member.loyalty.fulfil` |
 | `member_search` | `members.search` | read | `member.customer.read` |
 | `member_set_owner` | `members.setOwner` | write | `member.customer.update` |
 | `member_set_status` | `members.setStatus` | write | `member.customer.update` |

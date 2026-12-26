@@ -27,6 +27,8 @@ export const MEMBER_NOT_EXPOSED_REASON_TH = {
   dup_voucher_issue: "ออกโค้ดคูปองเฉพาะคนซ้ำกับ member_vouchers_issue (สิทธิ์เฉพาะคนผ่าน voucher ที่มีบันทึกเจ้าของ)",
   layout: "จัดลำดับ/ลบหมวด/แทนตัวเลือกทั้งชุดบนหน้าจัดฟอร์ม (ลากวาง) — งานจัดหน้าจอที่ต้องเห็นผลทันที",
   settings_blob: "ตั้งค่ารวมทั้งระบบในก้อนเดียว (ปนค่าบัตรกำนัลและรอบส่งรายงาน) — แต่ละเรื่องมีเครื่องมือของตัวเอง (review_settings_set · referral_program_set · notification_settings_set · member_point_settings_set)",
+  native_pending: "คำสั่งใหม่ของจอแอป (M5a) — ชื่อเครื่องมือยื่นขอ session ฐานแล้ว (ledger/native-plan/REQUESTS.md) จะเปิดพร้อมการประกาศชั้นความเสี่ยง",
+  giftcard_pin: "ออก PIN ใหม่ของบัตรของขวัญ (ชั้น 4 — คนถือ PIN ใช้เงินในบัตรได้ทันที) — ผู้ดูแลบัตรทำในจอแอปและจด PIN ให้ลูกค้าเอง · PIN ห้ามผ่านห้องแชทของผู้ช่วย",
   beacon: "ตัวนับการเปิดลิงก์สมัคร (หน้าสมัครเรียกเอง) — ไม่ใช่คำสั่งของคน",
   // INTEGRATION (TAXOPT2 × AI-COVERAGE) ▸ เลนภาษีบัตรกำนัลตัดสินแล้ว: เปิดเป็นเครื่องมือ **เฉพาะ** ตั้งค่าบัตร (`member_giftcards_settings_set`) + การเลือกการคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT
   //   (`member_giftcards_prereg_vat`) — ทั้งคู่เป็นข้อเสนอให้คนยืนยันทุกครั้ง · การ์ดบอก ก่อน → หลัง ของทุกช่อง + คำเตือนเมื่อปิดลงบัญชี/ปิดใช้บัตร (TAXOPT2 REVIEW-FIX S6) · จำนวนบัตร/ข้อมูลตอนขาย (N4 · S2b) ·
@@ -94,6 +96,12 @@ export const MEMBER_OPS_NOT_EXPOSED: Readonly<Record<string, MemberNotExposedRea
   "fields.choices.replace": "layout",
   "settings.set": "settings_blob",
   "sources.touch": "beacon",
+  "members.duplicates.scan": "native_pending",
+  "points.earnPurchase": "native_pending",
+  "units.mine": "native_pending",
+  "settings.visibility.get": "native_pending",
+  "settings.visibility.set": "access",
+  "giftcards.pin.reissue": "giftcard_pin",
 };
 
 /**

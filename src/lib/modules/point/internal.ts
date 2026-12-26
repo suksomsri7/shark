@@ -27,6 +27,14 @@ export function pointError(message: string): Error {
   return new Error(message);
 }
 
+/** แต้มคงเหลือไม่พอ (ข้อความเดิม · native M5b: ผู้เรียกแยกเหตุได้โดยไม่ต้องอ่านข้อความ) */
+export class PointShortError extends Error {
+  constructor(have: number, need: number) {
+    super(`แต้มคงเหลือไม่พอ (มี ${have} แต้ม ต้องใช้ ${need} แต้ม)`);
+    this.name = "PointShortError";
+  }
+}
+
 export async function withTx<T>(client: Client, fn: (tx: Client) => Promise<T>): Promise<T> {
   if ("$transaction" in client && typeof client.$transaction === "function") {
     return (client as PrismaClient).$transaction((tx) => fn(tx));

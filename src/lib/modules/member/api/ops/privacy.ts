@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import * as privacy from "../../privacy";
-import { memberActorOf, memberCtxOf } from "../actor";
+import { memberActorOf, memberCtxOf, recordedConsentSource } from "../actor";
 import { jsonSafe } from "../serialize";
 import { defineMemberOp, type ApiOp } from "../op";
 
@@ -41,7 +41,7 @@ const consentsSet = defineMemberOp({
   kind: "write",
   action: "member.customer.update",
   summary:
-    "Record that a member agreed to, or withdrew consent for, one channel. Always send where the answer came from; that is what makes the record defensible later.",
+    "Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`).",
   label: "บันทึกความยินยอม",
   tool: { name: "member_consent_set", hint: "Only after the customer themself said yes or no to being contacted." },
   input: z
@@ -50,13 +50,13 @@ const consentsSet = defineMemberOp({
       granted: z.boolean(),
       source: z
         .enum(["SIGNUP_FORM", "LIFF", "STAFF", "IMPORT", "API", "CUSTOMER_SELF"])
-        .describe("Where this answer came from. An outside integration should send API."),
+        .describe("Send API. Called with an API key or by an AI, the answer is always recorded as API, whatever is sent here."),
       policyVersion: z.coerce.number().int().min(1).nullish().describe("Privacy policy version the customer agreed to, when there is one."),
     })
     .strict(),
   test: "M1.11-S2.7",
   async handler({ actor, params, input }) {
-    const res = await privacy.setConsent(memberCtxOf(actor), memberActorOf(actor), requiredId(params.id), input);
+    const res = await privacy.setConsent(memberCtxOf(actor), memberActorOf(actor), requiredId(params.id), { ...input, source: recordedConsentSource(actor, input.source) });
     return jsonSafe(res);
   },
 });

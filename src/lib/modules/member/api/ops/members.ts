@@ -7,13 +7,17 @@
 
 import { z } from "zod";
 import { csvRow } from "@/lib/core/csv";
-import { ApiError } from "@/lib/api/respond";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { listActivity } from "../../activity";
 import * as importer from "../../import";
 import { linkIdentityToMember } from "../../identities";
-import { exportMembers, listMembers, type ListMembersOptions, type MemberSort } from "../../list";
+import { exportMembers, listMembers, ownMemberIds, type ListMembersOptions, type MemberSort } from "../../list";
+import { channelsWithStatus } from "../../channels-status";
 import * as profile from "../../profile";
-import { memberActorOf, memberCtxOf } from "../actor";
+import { maskIdentity } from "../../contact-mask";
+import { memberActorOf, memberCtxOf, recordedConsentSource } from "../actor";
+import { recordedUnitOf, seesMember } from "../app-loyalty";
+import { as400 } from "../http-errors";
 import { identityRow, jsonSafe } from "../serialize";
 import { defineMemberOp, type ApiOp } from "../op";
 
@@ -241,7 +245,8 @@ const membersIdentitiesList = defineMemberOp({
     const [brief] = await profile.briefFor(memberCtxOf(actor), memberActorOf(actor), [id]);
     if (!brief) throw new ApiError(404, "not_found", "ไม่พบสมาชิกคนนี้ในระบบสมาชิกที่เปิดอยู่", "Member not found.");
     const rows = await profile.listIdentities(memberCtxOf(actor), id);
-    return { items: rows.map(identityRow), total: rows.length };
+    const own = await ownMemberIds(memberCtxOf(actor), memberActorOf(actor), [id]);
+    return { items: rows.map((r) => identityRow(own && !own.has(id) ? maskIdentity(r) : r)), total: rows.length };
   },
 });
 
@@ -251,7 +256,7 @@ const membersDuplicates = defineMemberOp({
   path: "/members/duplicates",
   kind: "read",
   action: "member.customer.merge",
-  summary: "Pairs of members the system believes are the same person, newest first, with the reason and a confidence score.",
+  summary: "Pairs of members the system believes are the same person, newest first, with the reason and a confidence score. Reads what earlier scans, imports and staff already recorded and never scans by itself: call POST /members/duplicates/scan to look for new pairs.",
   label: "รายการคนซ้ำ",
   tool: { name: "member_duplicates", hint: "Use this to answer 'do we have duplicate customers' before proposing a merge." },
   input: z
@@ -259,7 +264,7 @@ const membersDuplicates = defineMemberOp({
     .strict(),
   test: "M1.11-S1.2",
   async handler({ actor, input }) {
-    const pairs = await profile.findDuplicates(memberCtxOf(actor), memberActorOf(actor), {
+    const pairs = await profile.listDuplicates(memberCtxOf(actor), memberActorOf(actor), {
       ...(input.status ? { status: input.status } : {}),
     });
     return jsonSafe({ items: pairs, total: pairs.length });
@@ -280,7 +285,7 @@ const membersDuplicatesCompare = defineMemberOp({
     const pairId = idParam(params.pairId, "คู่ที่อาจซ้ำ");
     const ctx = memberCtxOf(actor);
     const me = memberActorOf(actor);
-    const pair = (await profile.findDuplicates(ctx, me, { status: "OPEN" })).find((p) => p.id === pairId);
+    const [pair] = await profile.listDuplicates(ctx, me, { status: "OPEN", pairId });
     if (!pair) {
       throw new ApiError(404, "not_found", "ไม่พบคู่ที่อาจซ้ำคู่นี้ (อาจถูกตัดสินไปแล้ว)", "Duplicate pair not found.");
     }
@@ -306,10 +311,14 @@ const createInput = z
     gender: z.string().trim().max(20).nullish(),
     fields: fieldValues.optional(),
     consents: z
-      .array(z.object({ channel: z.string().trim().max(30), granted: z.boolean(), source: z.string().trim().max(30).optional() }).strict())
+      .array(z.object({ channel: z.string().trim().max(30), granted: z.boolean(), source: z.string().trim().max(30).optional().describe("Kept for compatibility: called with an API key or by an AI, consent is always recorded as API, whatever is sent here.") }).strict())
       .max(20)
       .optional()
       .describe("Marketing consent per channel, using the keys from GET /channels."),
+    marketingConsent: z
+      .boolean()
+      .optional()
+      .describe("One switch for the whole shop: true records consent for every channel the shop can actually send on today. A channel listed in `consents` keeps the value given there."),
     source: z.enum(SOURCES).describe("How this person reached the shop. An API key that does not know should send API."),
     sourceDetail: z.record(z.string(), z.string()).optional().describe("Free form detail of the source, for example { linkCode: 'fb-sep' }."),
     sourceChannel: z.string().trim().max(30).nullish().describe("Channel key from GET /channels, when the source is a channel."),
@@ -318,6 +327,14 @@ const createInput = z
     tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   })
   .strict();
+
+/** ความยินยอมของทุกช่องทางที่ร้านส่งได้จริงวันนี้ (`channelsWithStatus`) — ช่องที่ระบุมาเองคงค่าเดิม */
+type GivenConsent = { channel: string; granted: boolean; source?: string };
+async function consentEverywhere(tenantId: string, given: GivenConsent[]): Promise<GivenConsent[]> {
+  const named = new Set(given.map((c) => c.channel.toUpperCase()));
+  const rest = (await channelsWithStatus(tenantId)).filter((c) => c.canConsent && c.connected && !named.has(c.key));
+  return [...given, ...rest.map((c) => ({ channel: c.key, granted: true }))];
+}
 
 const membersCreate = defineMemberOp({
   id: "members.create",
@@ -337,12 +354,28 @@ const membersCreate = defineMemberOp({
   input: createInput,
   test: "M1.11-S2.4",
   async handler({ actor, input, idempotencyKey }) {
-    const res = await profile.createMember(memberCtxOf(actor), memberActorOf(actor), {
-      ...input,
+    const { marketingConsent, ...fields } = input;
+    const consents = marketingConsent ? await consentEverywhere(actor.tenantId, input.consents ?? []) : input.consents;
+    const create = async () => profile.createMember(memberCtxOf(actor), memberActorOf(actor), {
+      ...fields,
+      ...(consents ? { consents: consents.map((c) => ({ ...c, source: recordedConsentSource(actor, c.source) })) } : {}),
+      // native M5a: คนในแอปที่ดูแลสาขาเดียว = สมาชิกของสาขานั้น (ไม่เติม = สมัครเสร็จแล้วคนสมัครเปิดดูไม่ได้) · คีย์ API/ข้อเสนอ = ค่าที่ส่งมา
+      homeUnitId: recordedUnitOf(actor, input.homeUnitId),
       // ที่มาแบบละเอียด: บันทึกชื่อคีย์ไว้เสมอ ⇒ ย้อนอ่านได้ว่า "แอปไหนพาคนนี้เข้ามา"
       sourceDetail: { ...(input.sourceDetail ?? {}), apiKeyName: actor.keyName },
       idempotencyKey: idempotencyKey ?? null,
     });
+    const res = await create().catch(async (e: unknown) => {
+      // native M5a: คนอื่นสมัครเบอร์/อีเมลนี้สำเร็จระหว่างที่คำขอนี้กำลังเขียน (ชน unique) — บอกตามจริงแทน 422 กว้าง ๆ · ธุรกรรมย้อนแล้ว ไม่มีอะไรค้าง
+      const taken = actor.via === "app" && !(e instanceof Error && "status" in e) ? await profile.memberIdByContact(memberCtxOf(actor), input) : null;
+      if (!taken) throw e;
+      if (!(await seesMember(actor, taken))) return { created: false as const, customerId: taken };
+      throw nothingWritten(new ApiError(409, "duplicate", "เบอร์หรืออีเมลนี้เป็นสมาชิกอยู่แล้ว", "This phone or email is already a member.", "already_member"));
+    });
+    // native M5a: ซ้ำกับคนที่ผู้สมัครมองไม่เห็น — ห้ามคืนชื่อ/รหัส/แต้ม (พิมพ์เบอร์ไล่ดูลูกค้าสาขาอื่นได้) · ไม่มีอะไรถูกเขียน
+    if (actor.via === "app" && !res.created && !(await seesMember(actor, res.customerId))) {
+      throw nothingWritten(new ApiError(409, "duplicate", "เบอร์/อีเมลนี้เป็นสมาชิกอยู่แล้ว ให้ผู้จัดการตรวจ", "A member with this phone or email already exists. Ask a manager to check.", "member_of_other_branch"));
+    }
     return jsonSafe(res);
   },
 });
@@ -433,6 +466,22 @@ const membersSetOwner = defineMemberOp({
   },
 });
 
+// ชั้น 2: เพิ่มเฉพาะรายการ "น่าจะซ้ำ" ให้คนตัดสิน — ไม่แตะสมาชิก ไม่ส่งอะไรออก · คู่ที่ตัดสินแล้วไม่ถูกเปิดใหม่
+const membersDuplicatesScan = defineMemberOp({
+  id: "members.duplicates.scan",
+  method: "POST",
+  path: "/members/duplicates/scan",
+  kind: "write",
+  action: "member.customer.merge",
+  summary:
+    "Scan the shop's contacts for people who look like the same person (same tax id, same phone, or a very similar name) and record the new pairs, so GET /members/duplicates can list them. Pairs already merged or dismissed are left alone and no member is changed. Returns `newPairs` and `openPairs`, counting only pairs the caller can see (up to the 200 newest). Limited to 2 scans per shop every 5 minutes (429 `rate_limited`).",
+  label: "สแกนหาคนซ้ำ",
+  test: "M5.3-S4",
+  async handler({ actor }) {
+    return as400(() => profile.scanDuplicates(memberCtxOf(actor), memberActorOf(actor)));
+  },
+});
+
 const membersDuplicatesDismiss = defineMemberOp({
   id: "members.duplicates.dismiss",
   method: "POST",
@@ -511,7 +560,7 @@ const membersResolve = defineMemberOp({
     .strict(),
   test: "M1.11-S2.8",
   async handler({ actor, input }) {
-    const res = await profile.linkIdentity(memberCtxOf(actor), input);
+    const res = await profile.linkIdentity(memberCtxOf(actor), input, memberActorOf(actor));
     return jsonSafe(res);
   },
 });
@@ -675,6 +724,7 @@ export const MEMBERS_OPS: ApiOp[] = [
   membersSetStatus,
   membersSetTags,
   membersSetOwner,
+  membersDuplicatesScan,
   membersDuplicatesDismiss,
   membersIdentitiesLink,
   membersIdentitiesUnlink,

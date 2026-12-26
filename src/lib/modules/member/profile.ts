@@ -22,9 +22,12 @@ import * as party from "@/lib/modules/party";
 import * as point from "@/lib/modules/point";
 import * as approval from "@/lib/modules/approval/service";
 import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
+import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { prisma } from "./db";
-import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
-import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
+import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
+import { actorScopeWhere, inOwnBranches, seesAllBranches } from "./visibility";
+import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
+import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
 import * as tiers from "./tiers";
@@ -102,8 +105,11 @@ export type Member360Field = {
   type: string;
   /** M1.7 — ฟิลด์อ่อนไหวที่ actor คนนี้ดูไม่ได้: `hidden: true` + `value: null` (ค่าไม่เคยถูกส่งออกไป) */
   hidden: boolean;
+  /** `null` = ว่าง · `hidden` · หรือ `masked` (ห้ามเอา `display` ของฟิลด์แบบนั้นไปเขียนกลับ) */
   value: fields.MemberFieldValueInput;
   display: string;
+  /** native M5a — ช่องทางติดต่อของสมาชิกนอกสาขาตน (เห็นเพราะสวิตช์): `display` = แบบปิดบัง · มีคีย์นี้เฉพาะเมื่อปิดบัง */
+  masked?: true;
 };
 
 export type Member360Section = {
@@ -287,15 +293,10 @@ function parseYmd(value: string): Date {
   return new Date(Date.UTC(y, m - 1, d));
 }
 
-/** เบอร์แบบปิดบัง — เห็นต้น 3 ท้าย 4 พอให้ยืนยันตัวตนที่หน้าร้าน ไม่พอให้เอาไปโทรหา */
-export function maskPhone(phone: string | null | undefined): string {
-  const digits = (phone ?? "").replace(/\D/g, "");
-  if (digits.length < 7) return "xxx-xxx-xxxx";
-  return `${digits.slice(0, 3)}-xxx-${digits.slice(-4)}`;
-}
+export { maskPhone };
 
 /** รูปแบบเบอร์ที่โมดูลอื่นอาจเก็บไว้ (0…, +66…, 66…) — ใช้ตอนนับ "ห้องแชทของคนนี้" */
-function phoneVariants(phone: string | null | undefined): string[] {
+export function phoneVariants(phone: string | null | undefined): string[] {
   const raw = (phone ?? "").trim();
   if (!raw) return [];
   const norm = party.normalizePartyPhone(raw);
@@ -386,9 +387,9 @@ export function displayOf(
  * ตีกลับรอบ 2 ข้อ 2 — resolve id→ชื่อของฟิลด์ LOOKUP แบบ batch (1 query ต่อ target ที่ใช้จริงในหน้านั้น
  * ไม่ใช่ 1 query ต่อฟิลด์) ใช้ได้ทั้งฟิลด์ระบบ (homeUnitId target UNIT · ownerUserId target USER) และ
  * ฟิลด์กำหนดเอง (เช่น instructorId target EMPLOYEE) — id ที่หาไม่เจอ (ถูกลบไปแล้ว) ไม่ใส่ลง map
- * (`displayOf` คืน "(ถูกลบ)" เอง) · อ่านอย่างเดียวข้ามโมดูล (แบบเดียวกับ `connectionsOf`/`privacy.ts` — ดูหมายเหตุหัวไฟล์)
+ * (`displayOf` คืน "(ถูกลบ)" เอง) · `viewer` = คนดู: ปลายทางที่เป็นสมาชิกสาขาอื่น (เห็นเพราะสวิตช์) ชื่อที่เป็นเบอร์/อีเมลถูกปิดบัง · อ่านอย่างเดียวข้ามโมดูล (แบบเดียวกับ `connectionsOf`/`privacy.ts` — ดูหมายเหตุหัวไฟล์)
  */
-export async function resolveLookupNames(ctx: MemberCtx, entries: { target: string | undefined; id: string }[]): Promise<Map<string, string>> {
+export async function resolveLookupNames(ctx: MemberCtx, entries: { target: string | undefined; id: string }[], viewer?: MemberActor): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const byTarget = new Map<string, string[]>();
   for (const e of entries) {
@@ -429,8 +430,12 @@ export async function resolveLookupNames(ctx: MemberCtx, entries: { target: stri
           return;
         }
         case "CUSTOMER": {
-          const rows = await prisma.customer.findMany({ where: { tenantId: ctx.tenantId, id: { in: ids } }, select: { id: true, name: true, firstName: true, lastName: true, memberCode: true } });
-          for (const r of rows) out.set(r.id, r.name ?? ([r.firstName, r.lastName].filter(Boolean).join(" ") || r.memberCode || r.id));
+          const rows = await prisma.customer.findMany({ where: { tenantId: ctx.tenantId, id: { in: ids } }, select: { id: true, name: true, firstName: true, lastName: true, memberCode: true, homeUnitId: true } });
+          const hide = !!viewer && (await seesAllBranches(ctx));
+          for (const r of rows) {
+            const name = r.name ?? ([r.firstName, r.lastName].filter(Boolean).join(" ") || r.memberCode || r.id);
+            out.set(r.id, hide && !(await inOwnBranches(ctx, viewer, r)) ? maskContactText(name) : name);
+          }
           return;
         }
         default:
@@ -470,21 +475,26 @@ async function loadCustomer(ctx: MemberCtx, id: string, tx?: Tx): Promise<Custom
   return row;
 }
 
+/** ลูกค้าที่ล็อกอินเอง = ของตัวเองเท่านั้น · พนักงาน = สมาชิกในสาขาตน (`inOwnBranches`) */
+async function isOwn(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<boolean> {
+  if (actor.role === "CUSTOMER") return actor.customerId === customer.id;
+  return inOwnBranches(ctx, actor, customer);
+}
+
 /**
- * ขอบเขตสาขา (§6.1): STAFF/MANAGER ที่ถูกจำกัดสาขา เห็นสมาชิกที่ **สาขาหลัก** อยู่ในสิทธิ์ตน
+ * ด่าน **มองเห็น** (§6.1): STAFF/MANAGER ที่ถูกจำกัดสาขา เห็นสมาชิกที่ **สาขาหลัก** อยู่ในสิทธิ์ตน
  * หรือสมาชิกที่ **เคยมาใช้บริการที่สาขาตน** (MemberActivity.unitId) — นอกนั้น = ไม่พบ (ไม่ใช่ 403)
+ * เว้นแต่ร้านเปิดสวิตช์ให้เห็นทุกสาขา (`visibility.ts`) · คืน `own: false` = เห็นเพราะสวิตช์ ⇒ ผู้เรียกต้องปิดข้อมูลอ่อนไหว + ช่องทางติดต่อ (`contact-mask.ts`)
  */
-async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow, tx?: Tx): Promise<void> {
-  if (actor.role === "CUSTOMER") {
-    if (actor.customerId !== customer.id) throw new MemberNotFoundError(NOT_FOUND_MSG);
-    return;
-  }
-  if (!isUnitScoped(actor)) return;
-  if (coversUnit(actor, customer.homeUnitId)) return;
-  const seen = await db(tx).memberActivity.count({
-    where: { tenantId: ctx.tenantId, customerId: customer.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } },
-  });
-  if (seen === 0) throw new MemberNotFoundError(NOT_FOUND_MSG);
+async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<{ own: boolean }> {
+  const own = await isOwn(ctx, actor, customer);
+  if (!own && (actor.role === "CUSTOMER" || !(await seesAllBranches(ctx)))) throw new MemberNotFoundError(NOT_FOUND_MSG);
+  return { own };
+}
+
+/** ด่าน **แก้ไขได้** — ทางเขียนข้อมูลสมาชิกใช้ตัวนี้เสมอ: สวิตช์ "เห็นทุกสาขา" ไม่ทำให้แก้สมาชิกสาขาอื่นได้ */
+async function assertEditable(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<void> {
+  if (!(await isOwn(ctx, actor, customer))) throw new MemberNotFoundError(NOT_FOUND_MSG);
 }
 
 /**
@@ -495,15 +505,17 @@ export async function loadVisibleMember(
   ctx: MemberCtx,
   actor: MemberActor,
   customerId: string,
-): Promise<{ id: string; partyId: string | null; homeUnitId: string | null; memberCode: string; name: string }> {
+): Promise<{ id: string; partyId: string | null; homeUnitId: string | null; memberCode: string; name: string; own: boolean }> {
   const row = await loadCustomer(ctx, String(customerId ?? ""));
-  await assertVisible(ctx, actor, row);
+  const { own } = await assertVisible(ctx, actor, row);
+  const name = row.name ?? ([row.firstName, row.lastName].filter(Boolean).join(" ") || row.memberCode || "");
   return {
     id: row.id,
     partyId: row.partyId,
     homeUnitId: row.homeUnitId,
     memberCode: row.memberCode ?? "",
-    name: row.name ?? ([row.firstName, row.lastName].filter(Boolean).join(" ") || row.memberCode || ""),
+    name: own ? name : maskContactText(name),
+    own,
   };
 }
 
@@ -574,6 +586,11 @@ async function briefsOf(ctx: MemberCtx, rows: CustomerRow[]): Promise<MemberBrie
 async function briefOf(ctx: MemberCtx, row: CustomerRow): Promise<MemberBrief> {
   const [brief] = await briefsOf(ctx, [row]);
   return brief as MemberBrief;
+}
+
+/** การ์ดของคนที่ซ้ำ: คนที่ผู้สมัครเห็นเพราะสวิตช์ ต้องปิดบังเหมือนทุกทาง · คนที่มองไม่เห็นเลย = พฤติกรรมเดิม (ทางแอปตัดเองที่ op) */
+async function duplicateBrief(ctx: MemberCtx, actor: MemberActor, row: CustomerRow): Promise<MemberBrief> {
+  return (await briefFor(ctx, actor, [row.id]))[0] ?? briefOf(ctx, row);
 }
 
 // ───────────────────────── กิจกรรม · audit · event ─────────────────────────
@@ -669,6 +686,11 @@ async function findExisting(ctx: MemberCtx, keys: { phone?: string | null; email
   return null;
 }
 
+/** native M5a — id ของสมาชิกที่ใช้เบอร์/อีเมลนี้อยู่ในระบบนี้ (ผู้เรียกต้องตรวจการมองเห็นเอง) */
+export async function memberIdByContact(ctx: MemberCtx, keys: { phone?: string | null; email?: string | null }): Promise<string | null> {
+  return (await findExisting(ctx, { phone: normPhone(keys.phone), email: normEmail(keys.email) }))?.id ?? null;
+}
+
 /**
  * สมัครสมาชิกใหม่ (§5.2)
  *
@@ -727,7 +749,7 @@ export async function createMember(ctx: MemberCtx, actor: MemberActor, input: Cr
         customerId: already.id,
         memberCode: already.memberCode ?? "",
         partyId: already.partyId,
-        duplicate: tx ? undefined : await briefOf(ctx, already),
+        duplicate: tx ? undefined : await duplicateBrief(ctx, actor, already),
       };
     }
   }
@@ -739,7 +761,7 @@ export async function createMember(ctx: MemberCtx, actor: MemberActor, input: Cr
       customerId: existing.id,
       memberCode: existing.memberCode ?? "",
       partyId: existing.partyId,
-      duplicate: tx ? undefined : await briefOf(ctx, existing),
+      duplicate: tx ? undefined : await duplicateBrief(ctx, actor, existing),
     };
   }
 
@@ -1039,7 +1061,7 @@ async function mutate(
     requirePerm(actor, "member.customer.update", "แก้ไขข้อมูลสมาชิก");
   }
   const customer = await loadCustomer(ctx, id);
-  await assertVisible(ctx, actor, customer);
+  await assertEditable(ctx, actor, customer);
 
   const outcome = await prisma.$transaction(
     async (tx) => {
@@ -1121,7 +1143,7 @@ export async function setTags(
   input: { add?: string[]; remove?: string[] },
 ): Promise<MemberBrief> {
   const customer = await loadCustomer(ctx, id);
-  await assertVisible(ctx, actor, customer);
+  await assertEditable(ctx, actor, customer);
   const remove = new Set((input.remove ?? []).map((t) => String(t).trim()));
   const current = tagsOf(customer).filter((t) => !remove.has(t));
   for (const raw of input.add ?? []) {
@@ -1174,10 +1196,11 @@ async function connectionsOf(ctx: MemberCtx, customer: CustomerRow): Promise<Mem
  * โปรไฟล์ 360° ของสมาชิก 1 คน (§5.2 · §6.3)
  * ส่วน/ฟิลด์อ่อนไหวที่ actor ดูไม่ได้ → `visible: false` + `fields: []` (ค่าไม่ถูกใส่ลง DTO เลย)
  * ส่วนที่ดูได้และนโยบายสั่งให้บันทึก → เขียน `MemberAccessLog` + ยิง `member.sensitive.viewed`
+ * สมาชิกที่เห็นเพราะสวิตช์ "เห็นทุกสาขา" เท่านั้น → ช่องทางติดต่อทุกช่องเป็นแบบปิดบัง (`contact-mask.ts`)
  */
 export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: string): Promise<Member360> {
   const customer = await loadCustomer(ctx, id);
-  await assertVisible(ctx, actor, customer);
+  const { own } = await assertVisible(ctx, actor, customer);
 
   const [layout, values, tier, identities, consents, attributions, connections, points, owner, homeUnitRow] = await Promise.all([
     fields.listLayout(ctx),
@@ -1222,6 +1245,9 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
     progressToNext = null;
   }
 
+  /** ข้อความที่คนพิมพ์เอง (ชื่อ · แท็ก) — สมัครด้วยเบอร์อย่างเดียว ชื่อ = เบอร์ */
+  const typed = (v: string): string => (own ? v : maskContactText(v));
+  const typedOrNull = (v: string | null): string | null => (v === null ? null : typed(v));
   const bag = values[customer.id] ?? {};
   // ตีกลับรอบ 2 ข้อ 2 — resolve ชื่อของทุกฟิลด์ LOOKUP ในเลย์เอาต์นี้ครั้งเดียว (ไม่ query ต่อฟิลด์ตอนวนลูป)
   const lookupNames = await resolveLookupNames(
@@ -1230,6 +1256,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
       .flatMap((s) => s.fields)
       .filter((f) => f.type === "LOOKUP")
       .map((f) => ({ target: f.options.target, id: typeof bag[f.key] === "string" ? (bag[f.key] as string) : "" })),
+    actor.role === "CUSTOMER" ? undefined : actor,
   );
   const sections: Member360Section[] = [];
   for (const s of layout.sections) {
@@ -1244,7 +1271,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
     };
     if (s.sensitive) {
       const decision = await evaluateSensitiveAccess(ctx, actor, { targetType: "SECTION", targetId: s.id, customerId: customer.id });
-      if (!decision.allowed) {
+      if (!own || !decision.allowed) {
         sections.push({ ...base, visible: false, fields: [] });
         continue;
       }
@@ -1265,7 +1292,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
         const ok = await evaluateSensitiveAccess(ctx, actor, { targetType: "FIELD", targetId: f.id, customerId: customer.id });
         // M1.7 — ดูไม่ได้ ≠ ไม่มีฟิลด์: ส่งหัวฟิลด์ไปให้หน้าจอวาดกล่อง "ซ่อน" ได้ (§6.4)
         //   แต่ **ค่าไม่ถูกใส่ลง DTO เลย** (null) เหมือนกติกาของส่วนอ่อนไหวทั้งกล่อง
-        if (!ok.allowed) {
+        if (!own || !ok.allowed) {
           list.push({ id: f.id, key: f.key, label: f.label, type: f.type, hidden: true, value: null, display: "ซ่อน" });
           continue;
         }
@@ -1280,7 +1307,9 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
         }
       }
       const value = bag[f.key] ?? null;
-      list.push({ id: f.id, key: f.key, label: f.label, type: f.type, hidden: false, value, display: displayOf(f, value, lookupNames) });
+      const display = displayOf(f, value, lookupNames);
+      const shown = own ? display : maskContactValue(f, display);
+      list.push({ id: f.id, key: f.key, label: f.label, type: f.type, hidden: false, ...(shown === display ? { value, display } : { value: null, display: shown, masked: true as const }) });
     }
     sections.push({ ...base, visible: true, fields: list });
   }
@@ -1305,17 +1334,17 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
     profile: {
       id: customer.id,
       memberCode: customer.memberCode ?? "",
-      name: customer.name ?? [customer.firstName, customer.lastName].filter(Boolean).join(" "),
-      firstName: customer.firstName,
-      lastName: customer.lastName,
-      nickname: customer.nickname,
-      phone: customer.phone,
-      phoneMasked: maskPhone(customer.phone),
-      email: customer.email,
+      name: typed(customer.name ?? [customer.firstName, customer.lastName].filter(Boolean).join(" ")),
+      firstName: typedOrNull(customer.firstName),
+      lastName: typedOrNull(customer.lastName),
+      nickname: typedOrNull(customer.nickname),
+      phone: own ? customer.phone : null,
+      phoneMasked: own ? maskPhone(customer.phone) : maskStrangerPhone(customer.phone),
+      email: own ? customer.email : null,
       birthDate: customer.birthDate,
       gender: customer.gender,
       status: customer.status,
-      tags: tagsOf(customer),
+      tags: tagsOf(customer).map(typed),
       ownerUserId: customer.ownerUserId,
       ownerName: owner?.name ?? owner?.email ?? null,
       owner: owner ? { name: owner.name ?? owner.email ?? "" } : null,
@@ -1345,8 +1374,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
       id: i.id,
       channel: i.channel,
       channelLabel: getChannel(i.channel)?.label ?? i.channel,
-      externalId: i.externalId,
-      displayName: i.displayName,
+      ...(own ? { externalId: i.externalId, displayName: i.displayName } : maskIdentity({ externalId: i.externalId, displayName: i.displayName })),
       verified: i.verified,
       linkedBy: i.linkedBy,
       linkedAt: i.linkedAt,
@@ -1396,8 +1424,11 @@ export async function memberRefs(ctx: MemberCtx, customerIds: string[]): Promise
   }));
 }
 
-/** การ์ดย่อของสมาชิกหลายคน (กรองตามขอบเขตสาขาของ actor) — facade ให้แผงข้างของโมดูลอื่น */
-export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: string[]): Promise<MemberBrief[]> {
+/**
+ * การ์ดย่อของสมาชิกหลายคน (กรองตามขอบเขตสาขาของ actor) — facade ให้แผงข้างของโมดูลอื่น
+ * `ownBranches` = ผู้เรียกกำลังจะเขียน/ผูกของให้คนนี้ ⇒ ใช้ด่านแก้ไขได้ (ไม่ถามสวิตช์ "เห็นทุกสาขา")
+ */
+export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: string[], opts: { ownBranches?: boolean } = {}): Promise<MemberBrief[]> {
   const ids = [...new Set((customerIds ?? []).filter((x) => typeof x === "string" && x))];
   if (ids.length === 0) return [];
   // CRM C5.5-fix14 r3 (รีวิว RV14-1) ▸ ด่านซ้อน: อ่านโมดูลสมาชิกไม่ได้ = ไม่เห็นใครเลย (เดิมตรวจแค่ขอบเขตสาขา ⇒ ผู้เรียกจากโมดูลอื่น
@@ -1407,15 +1438,18 @@ export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: 
     where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId },
   });
   const visible: CustomerRow[] = [];
+  const strangers = new Set<string>();
   for (const row of rows) {
     try {
-      await assertVisible(ctx, actor, row);
+      if (opts.ownBranches) await assertEditable(ctx, actor, row);
+      else if (!(await assertVisible(ctx, actor, row)).own) strangers.add(row.id);
       visible.push(row);
     } catch {
       // มองไม่เห็น = ไม่อยู่ในผลลัพธ์ (เงียบ — ไม่บอกว่ามีคนนี้อยู่จริง §6.4)
     }
   }
-  return briefsOf(ctx, visible);
+  const phoneOf = new Map(visible.map((r) => [r.id, r.phone]));
+  return (await briefsOf(ctx, visible)).map((b) => (strangers.has(b.id) ? { ...b, name: maskContactText(b.name), phoneMasked: maskStrangerPhone(phoneOf.get(b.id)) } : b));
 }
 
 // ───────────────────────── ตัวตนหลายช่องทาง (D18) ─────────────────────────
@@ -1428,15 +1462,17 @@ function assertChannel(channel: string): string {
   return key;
 }
 
-/** สมาชิกที่ชื่อคล้ายกับชื่อที่แสดงในช่องทางนั้น (ไว้ให้คนเลือกเองเมื่อระบบไม่กล้าเดา) */
-async function nameCandidates(ctx: MemberCtx, displayName: string | null | undefined): Promise<MemberBrief[]> {
+/** สมาชิกที่ชื่อคล้ายกับชื่อที่แสดงในช่องทางนั้น (ไว้ให้คนเลือกเองเมื่อระบบไม่กล้าเดา) · `viewer` ที่ถูกจำกัดสาขา = เฉพาะคนในสาขาตน (รายชื่อนี้มีไว้ผูก ไม่ใช่แค่ดู ⇒ ไม่ถามสวิตช์ "เห็นทุกสาขา") */
+async function nameCandidates(ctx: MemberCtx, displayName: string | null | undefined, viewer?: MemberActor): Promise<MemberBrief[]> {
   const q = (displayName ?? "").trim();
   if (q.length < 2) return [];
+  const own = viewer ? actorScopeWhere(viewer) : null;
   const rows = await prisma.customer.findMany({
     where: {
       tenantId: ctx.tenantId,
       memberSystemId: ctx.systemId,
       status: { not: "MERGED" },
+      ...(own ? { AND: [own] } : {}),
       OR: [
         { name: { contains: q, mode: "insensitive" } },
         { firstName: { contains: q, mode: "insensitive" } },
@@ -1454,9 +1490,11 @@ async function nameCandidates(ctx: MemberCtx, displayName: string | null | undef
  *
  * กติกาจับคู่ **ตายตัว** (ห้ามสลับลำดับ): เบอร์ → อีเมล → id ช่องทางที่เคยผูก → ไม่ตรง = คืนรายชื่อให้เลือกเอง
  * ชนกัน (id นี้เป็นของคนหนึ่ง แต่เบอร์/อีเมลชี้อีกคน) → CONFLICT + บันทึกคู่ "อาจเป็นคนเดียวกัน"
- * ไม่มี actor เพราะเป็นทางเข้าของระบบ (แชท/อีคอมเมิร์ซ/LIFF) — ด่านสิทธิ์อยู่ที่ผู้เรียก
+ * ทางเข้าของระบบ (แชท/อีคอมเมิร์ซ/LIFF) ไม่มี actor — ด่านสิทธิ์อยู่ที่ผู้เรียก
+ * native M5a รอบแก้ที่หก ▸ `viewer` = คนที่สั่ง (`members.resolve`): ถูกจำกัดสาขาแล้วเบอร์/อีเมล **หรือ** id ช่องทางเป็นของคนสาขาอื่น = "ไม่ตรงกับใคร" และไม่ผูกอะไร
+ *   (ผูกช่องทาง = แก้ไขสมาชิก ⇒ เฉพาะสาขาตน ไม่ถามสวิตช์) · ลำดับจับคู่ไม่เปลี่ยน: เบอร์เป็นของคนสาขาอื่น = ไม่เลื่อนไปลองอีเมล/id ช่องทาง ◂
  */
-export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput): Promise<LinkIdentityResult> {
+export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, viewer?: MemberActor): Promise<LinkIdentityResult> {
   const channel = assertChannel(input.channel);
   const externalId = String(input.externalId ?? "").trim();
   if (!externalId) throw new MemberInputError("ไม่มีรหัสผู้ใช้ของช่องทางนี้ส่งมา จึงผูกกับสมาชิกไม่ได้");
@@ -1473,6 +1511,14 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput): Pr
   const matched = byPhone ?? byEmail;
   const matchedBy: LinkIdentityResult["matchedBy"] = byPhone ? "PHONE" : byEmail ? "EMAIL" : existing ? "CHANNEL_ID" : null;
 
+  if (viewer && isUnitScoped(viewer)) {
+    // ตรวจทั้งคนที่เบอร์/อีเมลชี้ และเจ้าของ id ช่องทางเดิม ก่อนกติกาชนกันข้างล่าง (ซึ่งบอกว่ามีคนผูกอยู่และเขียนคู่ซ้ำ)
+    const holder = existing && existing.customerId !== matched?.id ? await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId }, select: { id: true, homeUnitId: true } }) : null;
+    for (const hit of [matched, holder]) {
+      if (hit && !(await inOwnBranches(ctx, viewer, hit))) return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
+    }
+  }
+
   // ชนกัน: id ช่องทางนี้เป็นของอีกคน — ระบบไม่เดา ให้คนตัดสิน (พร้อมคู่ "อาจเป็นคนเดียวกัน")
   if (existing && matched && matched.id !== existing.customerId) {
     const other = await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId } });
@@ -1487,7 +1533,7 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput): Pr
 
   const customerId = matched?.id ?? existing?.customerId ?? null;
   if (!customerId) {
-    return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName) };
+    return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
   }
 
   const now = new Date();
@@ -1590,17 +1636,60 @@ export async function unlinkIdentity(ctx: MemberCtx, actor: MemberActor, identit
 
 // ───────────────────────── คนซ้ำ / รวมคน ─────────────────────────
 
-/** คู่สมาชิกที่ระบบสงสัยว่าเป็นคนเดียวกัน (สแกนผ่านตัวตนกลางแล้วแปลงกลับเป็นสมาชิกของระบบนี้) */
-export async function findDuplicates(
+/** เพดานการสแกนต่อร้าน — เทียบชื่อทุกคู่ของผู้ติดต่อทั้งร้าน (ทางหน้าเว็บไม่นับ เหมือนเดิม) */
+const DUP_SCAN_RATE = { limit: 2, windowMs: 5 * 60_000 } as const;
+
+/**
+ * สแกนผู้ติดต่อทั้งร้านแล้วบันทึกคู่ที่ยังไม่เคยเจอ → id ของแถวใหม่ · แถวเดิม (รวมที่ตัดสินแล้ว) ไม่ถูกแตะ
+ * แทรกแบบข้ามคีย์ซ้ำ ⇒ สแกนพร้อมกันหลายคำขอไม่ชน (`party.recordMergeCandidates` อ่านก่อนเขียนทีละแถว จึงชนได้)
+ */
+async function recordDuplicatePairs(tenantId: string): Promise<Set<string>> {
+  const pairs = await party.findDuplicateCandidates(tenantId);
+  const made = new Set<string>();
+  for (let i = 0; i < pairs.length; i += 1000) {
+    const rows = await prisma.partyMergeCandidate.createManyAndReturn({
+      data: pairs.slice(i, i + 1000).map((p) => ({ tenantId, ...p })),
+      skipDuplicates: true,
+      select: { id: true },
+    });
+    for (const r of rows) made.add(r.id);
+  }
+  return made;
+}
+
+/** ทางของหน้าเว็บ "ตัวซ้ำ": สแกนก่อนแล้วคืนรายการสด — **เขียนฐาน** ⇒ คำสั่งอ่านของ API/เครื่องมือห้ามใช้ ให้ใช้ `listDuplicates` */
+export async function findDuplicates(ctx: MemberCtx, actor: MemberActor, opts: { status?: string } = {}): Promise<DuplicatePairDto[]> {
+  requirePerm(actor, "member.customer.merge", "รวมสมาชิกที่ซ้ำกัน");
+  await recordDuplicatePairs(ctx.tenantId);
+  return listDuplicates(ctx, actor, opts);
+}
+
+/** สแกนหาคู่ซ้ำใหม่ (คำสั่งเขียน · จำกัดความถี่ต่อร้าน) — ตัวเลขนับเฉพาะคู่ที่ผู้เรียกมองเห็นใน `listDuplicates` */
+export async function scanDuplicates(ctx: MemberCtx, actor: MemberActor): Promise<{ newPairs: number; openPairs: number }> {
+  requirePerm(actor, "member.customer.merge", "สแกนหาสมาชิกที่ซ้ำกัน");
+  const rl = await checkRateLimitDb(`member:dup-scan:${ctx.tenantId}`, DUP_SCAN_RATE);
+  if (!rl.ok) {
+    const min = Math.max(1, Math.ceil((rl.retryAfterSec ?? 60) / 60));
+    throw new MemberRateLimitError(`ร้านนี้เพิ่งสแกนหาสมาชิกซ้ำไป — ดูรายการที่มีอยู่ได้เลย หรือรออีกประมาณ ${min} นาทีแล้วสแกนใหม่`);
+  }
+  const made = await recordDuplicatePairs(ctx.tenantId);
+  const open = await listDuplicates(ctx, actor);
+  return { newPairs: open.filter((p) => made.has(p.id)).length, openPairs: open.length };
+}
+
+/**
+ * คู่สมาชิกที่ระบบสงสัยว่าเป็นคนเดียวกัน — 🔴 **อ่านแถวที่บันทึกไว้แล้วเท่านั้น ไม่สแกน ไม่เขียน**
+ * `pairId` = เจาะจงคู่เดียว (ไม่ติดเพดาน 200 แถวล่าสุดของร้าน)
+ */
+export async function listDuplicates(
   ctx: MemberCtx,
   actor: MemberActor,
-  opts: { status?: string } = {},
+  opts: { status?: string; pairId?: string } = {},
 ): Promise<DuplicatePairDto[]> {
   requirePerm(actor, "member.customer.merge", "รวมสมาชิกที่ซ้ำกัน");
   const status = (opts.status ?? "OPEN").toUpperCase();
-  await party.recordMergeCandidates(ctx.tenantId);
   const rows = await prisma.partyMergeCandidate.findMany({
-    where: { tenantId: ctx.tenantId, status: status as "OPEN" },
+    where: { tenantId: ctx.tenantId, status: status as "OPEN", ...(opts.pairId ? { id: opts.pairId } : {}) },
     orderBy: { createdAt: "desc" },
     take: 200,
   });
@@ -1616,7 +1705,7 @@ export async function findDuplicates(
   const visible: CustomerRow[] = [];
   for (const c of customers) {
     try {
-      await assertVisible(ctx, actor, c);
+      await assertEditable(ctx, actor, c);
       visible.push(c);
     } catch {
       // นอกขอบเขตสาขา — ไม่โผล่ในรายการคนซ้ำ
@@ -1687,14 +1776,18 @@ async function doMerge(
   if (merge.status === "MERGED" || keep.status === "MERGED") {
     throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
   }
-  await assertVisible(ctx, actor, keep);
-  await assertVisible(ctx, actor, merge);
+  await assertEditable(ctx, actor, keep);
+  await assertEditable(ctx, actor, merge);
 
   const pointSystemId = await pointSystemOf(ctx);
   const mergeBalance = pointSystemId ? await point.getBalance(pointSystemId, merge.id) : 0;
 
+  // `await import` ด้วยเหตุผลเดียวกับ `mergeProgress` ข้างล่าง (วงกลมตอนโหลดโมดูล)
+  const { lockStampsForMerge } = await import("@/lib/modules/stamp");
   await prisma.$transaction(
     async (tx) => {
+      await lockStampsForMerge(ctx, { keepId: keep.id, mergeId: merge.id }, tx); // 🔴 ก่อนแตะแถวสมาชิก/แต้ม — ลำดับล็อกเดียวกับการประทับ (stamp/service.ts `lockHolder`)
+
       // (1) ค่าฟิลด์ที่คนเลือกให้ใช้ของฝั่ง B
       const chosen = Object.entries(input.fieldChoices ?? {}).filter(([, side]) => side === "B").map(([key]) => key);
       if (chosen.length > 0) {
@@ -1902,8 +1995,8 @@ export async function mergeMembers(ctx: MemberCtx, actor: MemberActor, input: Me
     // ตรวจให้ครบก่อนยื่น (ยื่นคำขอที่ทำไม่ได้อยู่แล้ว = ผู้อนุมัติเสียเวลาเปล่า)
     const keep = await loadCustomer(ctx, input.keepId);
     const merge = await loadCustomer(ctx, input.mergeId);
-    await assertVisible(ctx, actor, keep);
-    await assertVisible(ctx, actor, merge);
+    await assertEditable(ctx, actor, keep);
+    await assertEditable(ctx, actor, merge);
     if (merge.status === "MERGED" || keep.status === "MERGED") {
       throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
     }
