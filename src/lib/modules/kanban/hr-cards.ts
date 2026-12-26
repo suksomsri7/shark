@@ -10,6 +10,7 @@
 
 import { Prisma } from "@prisma/client";
 import { hrCardsIn } from "@/lib/ai/kanban-hr-mask";
+import { logOps } from "@/lib/core/ops";
 import { prisma } from "./db";
 import type { KanbanCtx } from "./types";
 
@@ -34,6 +35,25 @@ export async function hrCardsAmong(tenantId: string, cardIds: string[]): Promise
 
 /** ชื่อแทนของการ์ดงานบุคคลในใบเตือน/อีเมลสรุป (K3k) — ใบเตือนออกไปถึงกล่องอีเมลและจอล็อก ใครเปิดบอร์ดได้กดลิงก์ไปอ่านชื่อจริง */
 export const HR_CARD_NOTICE_TH = "การ์ดงานบุคคล";
+
+/**
+ * เหมือน `hrCardsAmong` แต่ตัดสินไม่ได้ (คิวรีล้ม) = ถือว่าเป็นงานบุคคลทั้งหมด (K3k-R1 M1) — ปิดชื่อไว้ก่อนดีกว่าหลุด
+ * และร้านเดียวล้มต้องไม่ทำให้ร้านอื่นไม่ได้ใบเตือน · เรียกต่อร้าน
+ */
+export async function hrCardsOrAll(tenantId: string, cardIds: string[]): Promise<Set<string>> {
+  try {
+    return await hrCardsAmong(tenantId, cardIds);
+  } catch (e) {
+    await logOps("ERROR", "kanban.notice", `ตัดสินการ์ดงานบุคคลไม่ได้ — ใช้คำกลางแทนชื่อการ์ด ${cardIds.length} ใบ`, { detail: errKind(e), tenantId });
+    return new Set(cardIds);
+  }
+}
+
+/** ชนิดของ error อย่างเดียว ไม่มีข้อความ — ข้อความอาจมีชื่อการ์ด/ชื่อคนติดมา */
+export function errKind(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  return `${e instanceof Error ? e.name : "ไม่ใช่ Error"}${typeof code === "string" ? ` [${code}]` : ""}`;
+}
 
 async function hrAmong(tenantId: string, where: Prisma.Sql): Promise<Set<string>> {
   const suspects = await prisma.$queryRaw<{ id: string }[]>`

@@ -122,7 +122,12 @@ export type KanbanNotifyManyInput = Omit<KanbanNotifyInput, "recipientUserId" | 
 export async function notifyKanbanUsers(
   input: KanbanNotifyManyInput & { strict?: boolean },
 ): Promise<{ notified: number; pushed: number }> {
-  const targets = [...new Set(input.recipientUserIds.filter(Boolean))];
+  const asked = [...new Set(input.recipientUserIds.filter(Boolean))];
+  if (asked.length === 0) return { notified: 0, pushed: 0 };
+  // 🔴 K3k-R1 (S1): ถอนสิทธิ์/พ้นสภาพ = `acceptedAt` เป็น null แต่แถวยังอยู่ และชื่อยังค้างบนการ์ด/บอร์ด/กฎ ⇒ กรองที่จุดร่วมนี้
+  //    ใครไม่ใช่พนักงานที่ยังใช้งานของร้านนี้ ไม่ได้ใบ อีเมล หรือ push ของบอร์ดงานทางใดเลย ไม่ว่าผู้เรียกเลือกผู้รับมาอย่างไร
+  const staff = new Set((await prisma.membership.findMany({ where: { tenantId: input.tenantId, userId: { in: asked }, acceptedAt: { not: null } }, select: { userId: true } })).map((m) => m.userId));
+  const targets = asked.filter((u) => staff.has(u));
   if (targets.length === 0) return { notified: 0, pushed: 0 };
 
   const { getUserPreferences } = input.byPreference

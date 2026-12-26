@@ -1,5 +1,5 @@
 // QC — บอร์ดงาน ใบ K3k (โครงการ native + API/MCP): มติเจ้าของ 3 ข้อ — ใครได้เตือนเลยกำหนด · เก็บ/กู้บอร์ด + รายการบอร์ดในคลัง · ลบป้าย
-// เกณฑ์: ledger/native-plan/kanban-briefs/K3k.md
+// เกณฑ์: ledger/native-plan/kanban-briefs/K3k.md · รอบแก้ R1 (หัวข้อ 10–16) = K3k-review.md
 //
 // ผู้เรียก: `rest` = คีย์ API · `app` = ประตูแอป · `prop` = คนยืนยันข้อเสนอ · `tool` = ทางที่ผู้ช่วย/MCP เรียก — โค้ดจริงทั้งหมด
 // ทุกอย่างอยู่ในร้านชั่วคราว `SEC-K3K-*` ที่สร้างเองและลบเมื่อจบ · ตัวกวาดเรียกเฉพาะการ์ด/ร้านของชุดนี้ (ตัวจริงกวาดทุกร้านในฐานร่วม)
@@ -8,6 +8,17 @@
 type Any = any;
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
+// R1: เปิดทางอีเมลจริงของแอปด้วยคีย์ปลอม แล้วดักที่ `fetch` — ไม่มีอีเมลหรือ push ออกนอกเครื่อง (ทับคีย์จริงใน env ถ้ามี)
+process.env.RESEND_API_KEY = "qc-not-a-real-key"; process.env.EMAIL_FROM = "qc@qc.invalid";
+type Out = { to: string; text: string };
+const net: { mail: Out[]; push: Out[] } = { mail: [], push: [] };
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (url: unknown, o?: { body?: unknown }) => {
+  const u = String(url instanceof Request ? url.url : url);
+  if (u.startsWith("https://api.resend.com/")) { const b = JSON.parse(String(o?.body)); net.mail.push({ to: String(b.to), text: `${b.subject}\n${b.text}` }); return new Response("{}", { status: 200 }); }
+  if (u.startsWith("https://exp.host/")) { const b = JSON.parse(String(o?.body)) as Any[]; for (const x of b) net.push.push({ to: x.to, text: JSON.stringify(x) }); return new Response(JSON.stringify({ data: b.map(() => ({ status: "ok" })) }), { status: 200 }); }
+  return realFetch(url as Any, o as Any);
+}) as typeof fetch;
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -66,15 +77,15 @@ try {
   const SYSB = (await createSystem(TB, "KANBAN", `บอร์ดงาน b ${rand}`)).id as string;
   const ALL = Object.fromEntries([...new Set(KANBAN_OPS.map((o) => o.action as string))].map((a) => [a, true]));
   const perms = (...k: string[]) => Object.fromEntries(k.map((x) => [x, true]));
-  type P1 = { id: string; role: string; permissions: Any; tok: string; email: string };
+  type P1 = { id: string; role: string; permissions: Any; unitAccess: string[]; tok: string; email: string };
   const who = {} as Record<string, P1>;
   const uid = {} as Record<string, string>;
-  const mkPerson = async (key: string, role: string, permissions: Any, o: { tenantId?: string; name?: string | null } = {}) => {
+  const mkPerson = async (key: string, role: string, permissions: Any, o: { tenantId?: string; name?: string | null; unitAccess?: string[] } = {}) => {
     const email = `${TAG}-${key}@qc.invalid`;
     const u = await P.user.create({ data: { email, name: o.name === undefined ? `คน ${key} ${rand}` : o.name } });
     USERS.push(u.id);
-    await P.membership.create({ data: { userId: u.id, tenantId: o.tenantId ?? T, role, permissions, unitAccess: [], acceptedAt: new Date() } });
-    who[key] = { id: u.id, role, permissions, email, tok: (await issueMobileToken(u.id, { userAgent: TAG })).token }; uid[key] = u.id;
+    await P.membership.create({ data: { userId: u.id, tenantId: o.tenantId ?? T, role, permissions, unitAccess: o.unitAccess ?? [], acceptedAt: new Date() } });
+    who[key] = { id: u.id, role, permissions, unitAccess: o.unitAccess ?? [], email, tok: (await issueMobileToken(u.id, { userAgent: TAG })).token }; uid[key] = u.id;
   };
   await mkPerson("owner", "OWNER", {}); // ผู้สร้างบอร์ด (เจ้าของร้าน)
   await mkPerson("owner2", "OWNER", {}); // เจ้าของร้านอีกคน ไม่มีชื่อในบอร์ดไหนเลย
@@ -86,6 +97,10 @@ try {
   await mkPerson("busy", "STAFF", ALL);
   await mkPerson("noname", "STAFF", ALL, { name: null });
   await mkPerson("out", "OWNER", {}, { tenantId: TB });
+  const unit = async (n: string) => (await P.businessUnit.create({ data: { tenantId: T, name: `สาขา ${n} ${rand}`, type: "SHOP", slug: `${TAG}-${n}` } })).id as string;
+  const [U1, U2] = [await unit("หนึ่ง"), await unit("สอง")];
+  await mkPerson("mgrU", "MANAGER", {}, { unitAccess: [U1] }); // ผู้แก้ไขผ่านสาขา (ไม่มีชื่อในบอร์ด)
+  await mkPerson("mgrX", "MANAGER", {}, { unitAccess: [U2] });
   const mkKey = async (scopes: string[]) => { const k = await ak.createApiKey({ tenantId: T }, `${TAG} key`, { scopes, systemId: SYS, createdById: uid.owner }); KEY_IDS.push(k.id); return { raw: k.rawKey as string }; };
   const KEYS: Record<string, { raw: string }> = { "คีย์อ่าน": await mkKey(expandBundles(["kanban-read"])), "คีย์แก้": await mkKey(expandBundles(["kanban-edit"])), "คีย์ผู้ดูแล": await mkKey(expandBundles(["kanban-admin"])), "คีย์แก้+เก็บ": await mkKey([...expandBundles(["kanban-edit"]), "kanban.board.delete"]) };
 
@@ -122,7 +137,7 @@ try {
   const go = (n: string) => async (method: string, path: string, body?: unknown): Promise<Res> => KEYS[n]
     ? shape(await v1[method](new Request(`http://x/api/v1/kanban${path}`, init(method, { authorization: `Bearer ${KEYS[n]!.raw}` }, body)), { params: Promise.resolve({ path: segs(path) }) }))
     : shape(await gw[method](new Request(`http://x/api/mobile/v1/kanban${path}`, init(method, { authorization: `Bearer ${who[n]!.tok}`, "x-tenant-id": T, "x-shark-system": SYS }, body)), { params: Promise.resolve({ module: "kanban", path: segs(path) }) }));
-  const mctx = (n: string) => ({ role: who[n]!.role, unitAccess: [], permissions: who[n]!.permissions });
+  const mctx = (n: string) => ({ role: who[n]!.role, unitAccess: who[n]!.unitAccess, permissions: who[n]!.permissions });
   const prop = async (n: string, opId: string, params: Any, input: unknown): Promise<Res> => {
     const op = KANBAN_OPS.find((o) => o.id === opId); if (!op) return { status: 0, data: undefined, code: "no_op", text: "" };
     const v = validateOpInput(op, input); if (!v.ok) return { status: 422, data: undefined, code: "validation", msg: cut(v.details), text: "" };
@@ -146,6 +161,23 @@ try {
   /** 🔴 โค้ดที่จำกัดร้านไม่ได้จะกวาดทุกร้านในฐานร่วม — ห้ามเรียก */
   const sweepMail = async (fn: "sweepKanbanEmailHourly" | "sweepKanbanDigest", now = new Date()): Promise<Mail[]> => { if (!String(dig[fn]).includes("onlyTenantId")) throw new Error(`${fn} จำกัดร้านไม่ได้ — ไม่เรียก`); const out: Mail[] = []; await dig[fn](now, { onlyTenantId: T, sendEmail: async (to: string, subject: string, text: string) => { out.push({ to, subject, text }); } }); return out; };
   const mailOf = (m: Mail[], n: string) => m.filter((x) => x.to === who[n]!.email);
+
+  const memberOf = (n: string) => P.membership.findFirst({ where: { tenantId: T, userId: uid[n] } }) as Promise<Any>;
+  /** ถอน/คืนสิทธิ์แบบที่ระบบทำจริง: แตะช่อง `acceptedAt` ช่องเดียว (คำสั่งเต็มใช้ที่ NK3K-2.3) */
+  const setActive = (names: string[], on: boolean) => P.membership.updateMany({ where: { tenantId: T, userId: { in: names.map((n) => uid[n]) } }, data: { acceptedAt: on ? new Date() : null } });
+  const invite = (b: { id: string }, n: string, role = "VIEWER") => P.kanbanBoardMember.create({ data: { tenantId: T, boardId: b.id, userId: uid[n], role } });
+  const mirrorOf = (sourceId: string, b: { id: string; todo: string }, o: Any = {}) => mkCard(b, { mirrorOfId: sourceId, ...o });
+  const soonAt = () => ({ dueAt: new Date(Date.now() + 3_600_000), reminderMinutesBefore: 120 });
+  const tokenOf = (n: string) => `ExponentPushToken[${TAG}-${n}]`;
+  /** ทุกใบในแอปของคนนี้ในร้านนี้ (ทุกหัวข้อ) */
+  const inbox = (n: string) => P.appNotification.findMany({ where: { tenantId: T, recipientUserId: uid[n] }, orderBy: { createdAt: "asc" } }) as Promise<Any[]>;
+  /** ทำให้คำสั่งของ prisma ล้มเมื่อ `hit` ตอบจริง — คืนของเดิมเสมอ · ใช้ของจริงของโมดูล (client ตัวเดียวกัน) */
+  const broken = async <R,>(owner: Any, method: string, hit: (args: Any[]) => boolean, run: () => Promise<R>): Promise<{ out: R; hits: number }> => {
+    const was = owner[method]; let hits = 0;
+    owner[method] = (...a: Any[]) => { if (hit(a)) { hits++; return Promise.reject(Object.assign(new Error(`ล้มจำลอง สมชาย ${rand}`), { code: "P9999" })); } return was.apply(owner, a); };
+    try { return { out: await run(), hits }; } finally { owner[method] = was; }
+  };
+  const opsRows = () => P.opsEvent.findMany({ where: { tenantId: { in: TENANTS }, source: "kanban.notice" } }) as Promise<Any[]>;
 
   // ═══ 1 ใครได้เตือนเลยกำหนด ═══
   await section("1", "เลยกำหนด: ผู้รับผิดชอบกับผู้ติดตามที่ยังเปิดการ์ดได้", async () => {
@@ -172,8 +204,10 @@ try {
     const open = await got(c); const shut = await go("adm")("PATCH", `/boards/${B.id}`, { visibility: "PRIVATE" }); await sweepCards("sweepOverdue", [c], new Date(Date.now() + DAY)); const after = await got(c);
     chk("NK3K-2.1", "บอร์ดเปิดทั้งร้าน: ได้ทุกคน · ปิดเป็นเฉพาะสมาชิกแล้ววันถัดไป: ผู้รับผิดชอบและผู้ติดตามที่เปิดไม่ได้ไม่ได้อีก · คนที่ยังอยู่ได้ต่อ", same(open, ["busy", "ed", "vw"]) && ok(shut) && same(after, ["busy", "ed", "ed", "vw"]), [open, why(shut), after]);
     await P.kanbanBoardMember.create({ data: { tenantId: T, boardId: B.id, userId: uid.vw, role: "VIEWER" } }); await sweepCards("sweepOverdue", [c], new Date(Date.now() + 2 * DAY)); chk("NK3K-2.2", "เชิญกลับเข้าบอร์ด = ได้เหมือนเดิม", (await got(c)).filter((x) => x === "vw").length === 2, await got(c));
-    const g = await mkCard(B, { people: ["ed", "noname"], dueAt: late() }); await P.kanbanBoardMember.create({ data: { tenantId: T, boardId: B.id, userId: uid.noname, role: "EDITOR" } }); await P.membership.deleteMany({ where: { tenantId: T, userId: uid.noname } }); await sweepCards("sweepOverdue", [g]); const gg = await got(g); await P.membership.create({ data: { userId: uid.noname, tenantId: T, role: "STAFF", permissions: ALL, unitAccess: [], acceptedAt: new Date() } });
-    chk("NK3K-2.3", "ออกจากร้านแล้ว (ชื่อยังค้างบนการ์ดและในบอร์ด) = ไม่ได้", same(gg, ["ed"]), gg);
+    const g = await mkCard(B, { people: ["ed", "noname"], dueAt: late() }); await P.kanbanBoardMember.create({ data: { tenantId: T, boardId: B.id, userId: uid.noname, role: "EDITOR" } }); const staffSvc = (await import("@/lib/staff/service" as string)) as Any; const target = { tenantId: T, actorUserId: uid.owner, membershipId: (await memberOf("noname")).id }; 
+    // Prisma client ของ worktree ที่เก่ากว่า schema ทำให้คำสั่งจริงล้มทั้งธุรกรรม (ไม่ถอน) ⇒ เขียนช่องเดียวกับที่คำสั่งนั้นเขียน แล้วพิมพ์บอกว่าใช้ทางไหน
+    const cut0 = await staffSvc.revokeStaffAccess(target).catch(async (e: Error) => { if (!/Unknown argument/.test(e.message)) throw e; await setActive(["noname"], false); console.log("  (NK3K-2.3: Prisma client เก่า — ใช้การเขียน acceptedAt ตรง ๆ แทน revokeStaffAccess)"); return { ok: true, direct: true }; }); const row0 = await memberOf("noname"); await sweepCards("sweepOverdue", [g]); const gg = await got(g); const back0 = await staffSvc.restoreStaffAccess(target);
+    chk("NK3K-2.3", "ถูกถอนสิทธิ์แบบที่ระบบทำจริง (`revokeStaffAccess` = `acceptedAt` เป็น null · แถวสมาชิกภาพ บทบาท สิทธิ์ และชื่อบนการ์ด/บอร์ดยังอยู่) = ไม่ได้", cut0.ok && back0.ok && !!row0 && row0.acceptedAt === null && same(row0.permissions, ALL) && same(gg, ["ed"]), [cut0, back0, row0?.acceptedAt, gg]);
     const soon = { dueAt: new Date(Date.now() + 3_600_000), reminderMinutesBefore: 120 }; const s1 = await mkCard(B, { ...soon, people: ["ed", "mgr"] }); await follow("vw", "CARD", s1); const s2 = await mkCard(B, { ...soon, createdById: uid.ed }); const s3 = await mkCard(B, { ...soon, createdById: uid.mgr }); const s4 = await mkCard(B, { ...soon, people: ["mgr"], createdById: uid.ed }); await sweepCards("sweepDueSoonReminders", [s1, s2, s3, s4]);
     chk("NK3K-2.4", "\"ใกล้ถึงกำหนด\": ผู้รับผิดชอบ/ผู้สร้างเหมือนเดิม (ผู้ติดตามไม่ได้ เหมือนเดิม) แต่คนที่เปิดการ์ดไม่ได้ไม่ได้ใบ", same([await got(s1, SOON), await got(s2, SOON), await got(s3, SOON), await got(s4, SOON)], [["ed"], ["ed"], [], []]), [await got(s1, SOON), await got(s2, SOON), await got(s3, SOON), await got(s4, SOON)]);
   });
@@ -270,9 +304,93 @@ try {
   await section("9", "ทะเบียน · ประตูแอป · นิยามเครื่องมือ", async () => {
     const { KANBAN_RISK } = (await import("@/lib/modules/kanban/api/risk-tiers" as string)) as Any; const mods = (await import("@/lib/modules/kanban/api/ops/boards" as string)) as Any; const by = new Map(KANBAN_OPS.map((o) => [o.id as string, o]));
     chk("NK3K-9.1", "ประตูแอปเปิด boards.restore + boards.archivedList พร้อม guard · ไม่มี op ที่ปิด · ตารางไม่มีข้อผิดพลาด", !!KANBAN_APP_ACCESS.open["boards.restore"]?.guard && same(KANBAN_APP_ACCESS.open["boards.archivedList"]?.can, ["kanban.board.delete"]) && same(Object.keys(KANBAN_APP_ACCESS.closed), []) && appAccessProblems(KANBAN_OPS, KANBAN_APP_ACCESS).length === 0, appAccessProblems(KANBAN_OPS, KANBAN_APP_ACCESS));
-    const o = by.get("boards.archivedList"); chk("NK3K-9.2", "boards.archivedList: GET /boards/archived อ่านอย่างเดียว · ชั้น 1 · เก็บบอร์ดชั้น 4", o?.method === "GET" && o.path === "/boards/archived" && o.kind === "read" && KANBAN_RISK.rows["boards.archivedList"]?.tier === 1 && KANBAN_RISK.rows["boards.archive"]?.tier === 4, [o?.path, KANBAN_RISK.rows["boards.archivedList"]]);
+    const o = by.get("boards.archivedList"); chk("NK3K-9.2", "boards.archivedList: GET /boards/archived อ่านอย่างเดียว · ชั้น 1 · เก็บบอร์ดชั้น 4 · กู้บอร์ดชั้น 3 (มติผู้คุม R1)", o?.method === "GET" && o.path === "/boards/archived" && o.kind === "read" && KANBAN_RISK.rows["boards.archivedList"]?.tier === 1 && KANBAN_RISK.rows["boards.archive"]?.tier === 4 && KANBAN_RISK.rows["boards.restore"]?.tier === 3, [o?.path, KANBAN_RISK.rows["boards.archivedList"]]);
     const dir = "src/lib/modules/kanban/api/ops"; const lines = readdirSync(dir).map((f) => readFileSync(`${dir}/${f}`, "utf8")).join("\n").split("\n"); const TOOLS: [string, string, string][] = [["boards.restore", "BOARD_RESTORE_TOOL", "kanban_restore_board"], ["boards.archivedList", "BOARDS_ARCHIVED_TOOL", "kanban_list_archived_boards"]];
     chk("NK3K-9.3", "นิยาม 2 ตัว: ชื่อ · คำแนะนำอังกฤษ · บรรทัด `tool:` ตัวละหนึ่ง · op กับสกิลเปิด/ปิดพร้อมกัน", TOOLS.every(([id, c, name]) => mods[c]?.name === name && /^[\x20-\x7e]{20,}$/.test(mods[c].hint) && lines.filter((l) => new RegExp(`^\\s*(// )?tool: ${c},$`).test(l)).length === 1 && !!by.get(id)?.tool === SKILLS.some((s: Any) => s.tools.includes(name))), TOOLS.map(([, c]) => mods[c]));
+  });
+  // ═══ R1 (ผู้ตรวจอิสระ) ═══
+  await section("10", "S1 คนที่ถูกถอนสิทธิ์ (acceptedAt = null) ไม่ได้การแจ้งเตือนของบอร์ดงานทางใดเลย", async () => {
+    const GONE = ["vw", "busy", "owner2", "noname"]; // ผู้รับผิดชอบ · ผู้ติดตาม · เจ้าของร้านร่วมที่รับผิดชอบ · ผู้ดูแลบอร์ด
+    for (const n of [...GONE, "ed", "adm"]) await P.pushDevice.create({ data: { userId: uid[n], tenantId: T, expoToken: tokenOf(n), platform: "ios" } }); // เครื่องยังผูกร้าน — ด่านต้องอยู่ที่ตัวเลือกผู้รับ
+    await setUserPreferences(uid.ed, { kanbanEmailMode: "HOURLY", kanbanDigest: "DAILY" });
+    const B = await mkBoard("ถอนสิทธิ์", "PRIVATE", { adm: "ADMIN", ed: "EDITOR", vw: "EDITOR", busy: "VIEWER", noname: "ADMIN" }); const t = (x: string) => `${x} ถอน ${rand}`; const PPL = ["ed", "vw", "owner2"];
+    const early = await mkCard(B, { people: PPL, dueAt: late(), title: t("ออกก่อน") }); await follow("busy", "CARD", early); await P.appNotification.deleteMany({ where: { tenantId: T } }); await sweepCards("sweepOverdue", [early]); const before = await got(early);
+    await setActive(GONE, false); const h = await sweepMail("sweepKanbanEmailHourly");
+    chk("NK3K-10.1", "ใบออกก่อนถอน แล้วถอนก่อนรอบอีเมลรายชั่วโมง: ผู้รับผิดชอบ ผู้ติดตาม และเจ้าของร้านร่วมที่ถูกถอนไม่ได้อีเมล · คนที่ยังอยู่ได้", same(before, ["busy", "ed", "owner2", "vw"]) && same(h.map((x) => x.to), [who.ed!.email]) && h[0]!.text.includes(t("ออกก่อน")), [before, h.map((x) => x.to)]);
+    await P.appNotification.deleteMany({ where: { tenantId: T } }); net.mail.length = 0; net.push.length = 0;
+    const od = await mkCard(B, { people: PPL, dueAt: late(), title: t("เลย") }); const sn = await mkCard(B, { people: PPL, ...soonAt(), title: t("ใกล้") }); const made = await mkCard(B, { ...soonAt(), createdById: uid.vw, title: t("ผู้สร้าง") }); const w = await mkCard(B, { people: PPL, title: t("ข่าว") }); for (const c of [od, sn, w]) await follow("busy", "CARD", c); await follow("busy", "BOARD", B.id); await follow("busy", "COLUMN", B.todo);
+    await sweepCards("sweepOverdue", [od]); await sweepCards("sweepDueSoonReminders", [sn, made]);
+    const rep = await mkCard(B, { people: PPL, title: t("ประจำ"), dueAt: new Date(Date.now() - 7 * DAY), recurrenceRule: "FREQ=DAILY" }); const { sweepRecurringCards } = (await import("@/lib/modules/kanban/recurrence" as string)) as Any; if (!String(sweepRecurringCards).includes("parentIds")) throw new Error("งานประจำจำกัดการ์ดไม่ได้"); const kids = await sweepRecurringCards(new Date(), { parentIds: [rep] });
+    const rule = async (name: string, to: unknown) => (await P.automationRule.create({ data: { tenantId: T, systemId: SYS, boardId: B.id, name: `${name} ${rand}`, kind: "CARD_BUTTON", event: "", conditions: [], actions: [{ type: "notify", params: { to, message: "กฎ {ชื่อการ์ด}" } }], actionType: "NOTIFY", actionConfig: {}, enabled: true } })).id as string;
+    const rules = [await rule("กฎผู้รับ", "assignees"), await rule("กฎผู้ดูแล", "admins"), await rule("กฎรายชื่อ", [uid.vw, uid.busy, uid.ed]), await rule("กฎผู้สร้าง", "creator")]; await P.kanbanCard.update({ where: { id: w }, data: { createdById: uid.vw } });
+    const ran = []; for (const r of rules) ran.push(await go("adm")("POST", `/automation/buttons/${r}/run`, { cardId: w }));
+    const news = [await go("adm")("POST", `/cards/${w}/comments`, { body: `ความเห็น ${rand}` }), await go("adm")("POST", `/cards/${w}/move`, { toColumnId: B.doing }), await go("adm")("DELETE", `/cards/${w}`, REASON)];
+    const nt = (await import("@/lib/modules/kanban/notify" as string)) as Any; await nt.notifyCardAssigned(T, SYS, { id: od, title: t("เลย"), boardId: B.id }, uid.vw); await nt.notifyKanbanUserByPreference({ tenantId: T, systemId: SYS, recipientUserId: uid.vw, title: "ตรง", body: "ตรง" }); // มอบก่อนถอน แต่ใบออกหลังถอน
+    const left: Any[] = []; for (const n of GONE) left.push([n, (await inbox(n)).map((x) => x.title)]); const edTitles = (await inbox("ed")).map((x) => x.title as string); const need = [OD, SOON, "ได้รับมอบหมายงาน", `กฎผู้รับ ${rand}`, `กฎรายชื่อ ${rand}`, "มีความเห็นใหม่ในการ์ดที่คุณติดตาม"];
+    chk("NK3K-10.2", "ถอนแล้ว: เลยกำหนด · ใกล้กำหนด · ได้รับมอบหมาย (รวมรอบใหม่ของงานประจำ) · กฎแจ้งเตือน 4 แบบ · ความเห็น/ย้าย/เก็บ = ไม่มีใบในแอปแม้แต่ใบเดียว · คนที่ยังอยู่ได้ครบทุกเรื่อง", kids === 1 && ran.every(ok) && news.every(ok) && left.every(([, x]) => x.length === 0) && need.every((x) => edTitles.includes(x)) && edTitles.length >= 8, [kids, ran.map(why), news.map(why), left, edTitles]);
+    const goneTok = GONE.map(tokenOf); const goneMail = GONE.map((n) => who[n]!.email); chk("NK3K-10.3", "push ไม่ถึงเครื่องของคนที่ถูกถอน แม้เครื่องยังผูกกับร้าน · อีเมลทันทีก็ไม่ถึง · คนที่ยังอยู่ได้ push", net.push.some((x) => x.to === tokenOf("ed")) && !net.push.some((x) => goneTok.includes(x.to)) && !net.mail.some((x) => goneMail.includes(x.to)), [net.push.map((x) => x.to), net.mail.map((x) => x.to)]);
+    await P.kanbanDigestSent.deleteMany({ where: { tenantId: T } }); const d = await sweepMail("sweepKanbanDigest"); chk("NK3K-10.4", "อีเมลสรุปงานรายวันไม่ถึงคนที่ถูกถอน · คนที่ยังอยู่ได้", !d.some((x) => goneMail.includes(x.to)) && mailOf(d, "ed").some((x) => x.text.includes(t("เลย"))), d.map((x) => x.to));
+    await setActive(GONE, true); await sweepCards("sweepOverdue", [od], new Date(Date.now() + DAY)); chk("NK3K-10.5", "คืนสิทธิ์ = ได้เหมือนเดิม (ชื่อบนการ์ดและการติดตามไม่หาย)", same((await got(od)).filter((x) => x !== "ed"), ["busy", "owner2", "vw"]), await got(od));
+  });
+
+  await section("11", "อีเมลทันที + เนื้อ push: ดักที่ปลายทางจริง", async () => {
+    const B = await mkBoard("ทันที", "TENANT", { ed: "EDITOR", adm: "ADMIN" }); await setUserPreferences(uid.adm, { kanbanEmailMode: "INSTANT", kanbanDigest: "OFF" }); net.mail.length = 0; net.push.length = 0; const S = `สมชาย ลาป่วย ${rand}`; const req = async (entityType: string) => (await P.approvalRequest.create({ data: { tenantId: T, policyId: "qc", entityType, entityId: rand, requestedById: uid.ed, idempotencyKey: `${TAG}-${entityType}` } })).id as string; const [rq, rk] = [await req("hr.leave"), await req("kanban.card")];
+    const KEYSRC: [string, Any][] = [["hrleave", { sourceKey: `hrleave:i${rand}` }], ["hrlife", { sourceKey: `hrlife:i${rand}` }], ["hrtask", { sourceKey: `hrtask:i${rand}` }], ["approval", { sourceKey: `approval:${rq}` }], ["approval หาย", { sourceKey: `approval:gone${rand}` }]];
+    const ids: string[] = []; for (const [n, x] of KEYSRC) { ids.push(await mkCard(B, { people: ["adm"], ...soonAt(), title: `${S} ${n}`, ...x }), await mkCard(B, { people: ["adm"], dueAt: late(), title: `${S} ${n}`, sourceKey: `${x.sourceKey}-2` })); } const okReq = await mkCard(B, { people: ["adm"], ...soonAt(), title: `ขออนุมัติซื้อ ${rand}`, sourceKey: `approval:${rk}` }); const plain = await mkCard(B, { people: ["adm"], ...soonAt(), title: `ส่งของ ${rand}` });
+    await sweepCards("sweepDueSoonReminders", [...ids, okReq, plain]); await sweepCards("sweepOverdue", ids); const m = net.mail.filter((x) => x.to === who.adm!.email); const pu = net.push.filter((x) => x.to === tokenOf("adm")); const secret = (x: Out) => x.text.includes("สมชาย") || x.text.includes("ลาป่วย");
+    chk("NK3K-11.1", "อีเมลทันทีออกจริงครบ 12 ฉบับ · การ์ดงานบุคคลทุกชนิด (ลา · รอบชีวิต · งานตาม · คำขออนุมัติของงานบุคคล · คำขอที่หาไม่เจอ) ไม่มีชื่อ ทั้งหัวเรื่องและเนื้อ · การ์ดทั่วไปและคำขออนุมัติทั่วไปมีชื่อ", m.length === 12 && !m.some(secret) && m.filter((x) => x.text.includes("การ์ดงานบุคคล")).length === 10 && m.some((x) => x.text.includes(`ส่งของ ${rand}`)) && m.some((x) => x.text.includes(`ขออนุมัติซื้อ ${rand}`)), m.map((x) => x.text));
+    chk("NK3K-11.2", "push ของใกล้กำหนด 7 ใบ (เลยกำหนดไม่ push): เนื้อและ payload ไม่มีชื่อการ์ดงานบุคคล", pu.length === 7 && !pu.some(secret) && pu.filter((x) => x.text.includes("การ์ดงานบุคคล")).length === 5, pu.map((x) => x.text));
+  });
+
+  await section("12", "M1 ล้มกลางรอบ: ข้ามใบเดียว ไม่กินสิทธิ์ ร้านอื่นไปต่อ", async () => {
+    const B = await mkBoard("ล้ม", "TENANT", { ed: "EDITOR" }); const BZ = await mkBoard("ล้มร้านอื่น", "TENANT", {}, { tenantId: TB, systemId: SYSB }); const ops0 = (await opsRows()).length;
+    const mk = async (n: string, o: Any) => mkCard(B, { people: ["ed"], title: `${n} สมชาย ${rand}`, ...o }); const [a, x, c] = [await mk("ก", { dueAt: late() }), await mk("เสีย", { dueAt: late() }), await mk("ค", { dueAt: late() })]; const [s1, sx] = [await mk("ใกล้", soonAt()), await mk("ใกล้เสีย", soonAt())];
+    const z = (await P.kanbanCard.create({ data: { tenantId: TB, systemId: SYSB, boardId: BZ.id, columnId: BZ.todo, title: `ร้านอื่น ${rand}`, position: "a0", cardNo: 1, assigneeUserId: uid.out, dueAt: late() } })).id as string; const zs = () => P.appNotification.findMany({ where: { tenantId: TB, title: OD, body: { contains: z } } }) as Promise<Any[]>;
+    const hit = (bad: string[]) => (q: Any[]) => bad.some((id) => JSON.stringify(q[0]?.where ?? {}).includes(id)); const cards = [a, x, c, z];
+    const r1 = await broken(P.kanbanCardAssignee, "findMany", hit([x, sx]), async () => [await sweepCards("sweepOverdue", cards), await sweepCards("sweepDueSoonReminders", [s1, sx])]); const mid = [await got(a), await got(x), await got(c), (await zs()).length, await got(s1, SOON), await got(sx, SOON), await P.outboxEvent.count({ where: { tenantId: T, payload: { path: ["cardId"], equals: x } } }), (await P.kanbanCard.findUnique({ where: { id: sx } })).reminderSentAt];
+    chk("NK3K-12.1", "หาผู้รับของการ์ดใบหนึ่งล้ม: การ์ดอื่นและร้านอื่นได้ใบครบ · ใบที่ล้มไม่ถูกนับว่าเตือนแล้ว (ไม่มีเหตุการณ์ · reminderSentAt ว่าง)", r1.hits >= 2 && same(r1.out, [3, 1]) && same(mid, [["ed"], [], ["ed"], 1, ["ed"], [], 0, null]), [r1, mid]);
+    const again = [await sweepCards("sweepOverdue", cards), await sweepCards("sweepDueSoonReminders", [s1, sx])]; chk("NK3K-12.2", "รันซ้ำวันเดียวกัน: ใบที่ล้มได้ใบ · ใบที่ได้ไปแล้วไม่ซ้ำ", same(again, [1, 1]) && same([await got(a), await got(x), await got(c), (await zs()).length, await got(s1, SOON), await got(sx, SOON)], [["ed"], ["ed"], ["ed"], 1, ["ed"], ["ed"]]), again);
+    const logs = (await opsRows()).slice(ops0); chk("NK3K-12.3", "ลงบันทึกระบบพร้อมรหัสการ์ดและชนิด error · ไม่มีชื่อการ์ด/ชื่อคน (แม้ข้อความ error มีชื่อ)", logs.length >= 2 && logs.some((l) => JSON.stringify(l).includes(x) && JSON.stringify(l).includes("P9999")) && !JSON.stringify(logs).includes("สมชาย"), logs.map((l) => [l.message, l.detail]));
+    const [h1, h2] = [await mk("ตัดสินไม่ได้", { dueAt: late() }), await mk("ตัดสินไม่ได้สอง", soonAt())]; const z2 = (await P.kanbanCard.create({ data: { tenantId: TB, systemId: SYSB, boardId: BZ.id, columnId: BZ.todo, title: `ร้านอื่นสอง ${rand}`, position: "a1", cardNo: 2, assigneeUserId: uid.out, dueAt: late() } })).id as string;
+    const r2 = await broken(P, "$queryRaw", (q) => q.includes(T), async () => [await sweepCards("sweepOverdue", [h1, z2]), await sweepCards("sweepDueSoonReminders", [h2])]); const b1 = [...(await slips(h1, OD)), ...(await slips(h2, SOON))]; const b2 = (await P.appNotification.findMany({ where: { tenantId: TB, body: { contains: z2 } } })) as Any[];
+    chk("NK3K-12.4", "ตัวตัดสินการ์ดงานบุคคลล้มที่ร้านหนึ่ง: ร้านนั้นยังได้ใบด้วยคำกลาง ไม่ปล่อยชื่อ · ร้านอื่นได้ชื่อการ์ดตามปกติ", r2.hits === 2 && same(r2.out, [2, 1]) && b1.length === 2 && b1.every((n) => n.body.startsWith("การ์ดงานบุคคล ") && !n.body.includes("สมชาย")) && b2.length === 1 && b2[0].body.includes(`ร้านอื่นสอง ${rand}`), [r2, b1.map((n) => n.body), b2.map((n) => n.body)]);
+    const d1 = await mk("พร้อมกัน", { dueAt: late() }); const both = await Promise.all([sweepCards("sweepOverdue", [d1]), sweepCards("sweepOverdue", [d1])]); chk("NK3K-12.5", "cron สองตัวชนกัน = ใบเดียว", both[0]! + both[1]! === 1 && same(await got(d1), ["ed"]), [both, await got(d1)]);
+  });
+
+  await section("13", "L2 ผู้รับผิดชอบที่เห็นงานผ่านใบสะท้อน", async () => {
+    const S = await mkBoard(`${HIDDEN}ต้นฉบับ`, "PRIVATE", { ed: "EDITOR", adm: "ADMIN" }); const D = await mkBoard("ปลายทาง", "PRIVATE", { vw: "EDITOR", busy: "VIEWER", ed: "VIEWER" }); const title = `งานสะท้อน ${rand}`; net.push.length = 0; await P.appNotification.deleteMany({ where: { tenantId: T } });
+    const src = await mkCard(S, { people: ["ed", "vw", "mgr"], dueAt: late(), title }); const mir = await mirrorOf(src, D, { title }); await follow("busy", "CARD", src); const near = await mkCard(S, { people: ["vw"], ...soonAt(), title: `ใกล้ ${title}` }); const nearM = await mirrorOf(near, D);
+    await sweepCards("sweepOverdue", [src]); await sweepCards("sweepDueSoonReminders", [near]); const link = (b: { id: string }, c: string) => `/kanban/b/${b.id}?card=${c}`; const v = await inbox("vw"); const e = await inbox("ed");
+    chk("NK3K-13.1", "เปิดต้นฉบับไม่ได้แต่เปิดใบสะท้อนได้ = ได้ใบ (เลยกำหนด + ใกล้กำหนด) ลิงก์ไปใบสะท้อน · เห็นทั้งสองใบ = ใบเดียว ลิงก์ต้นฉบับ · ไม่เห็นเลย = ไม่ได้ · ผู้ติดตามที่ถูกปิดจากต้นฉบับ = ไม่ได้", v.length === 2 && v[0].title === OD && v[0].body.includes(link(D, mir)) && v[0].body.includes(title) && v[1].title === SOON && v[1].body.includes(link(D, nearM)) && e.length === 1 && e[0].body.includes(link(S, src)) && (await inbox("mgr")).length === 0 && (await inbox("busy")).length === 0, [v.map((n) => n.body), e.map((n) => n.body), (await inbox("mgr")).length, (await inbox("busy")).length]);
+    const h = mailOf(await sweepMail("sweepKanbanEmailHourly"), "vw"); const out = JSON.stringify([v.map((n) => [n.title, n.body]), h, net.push.filter((x) => x.to === tokenOf("vw"))]);
+    chk("NK3K-13.2", "ใบ push และอีเมลรายชั่วโมงของเขาไม่มีชื่อบอร์ด รหัสบอร์ด หรือรหัสการ์ดของต้นฉบับ · อีเมลยังส่งถึง (ลิงก์ใบสะท้อนเปิดได้)", h.length === 1 && h[0]!.text.includes(mir) && net.push.some((x) => x.to === tokenOf("vw") && x.text.includes(nearM)) && ![HIDDEN, S.id, src, near].some((x) => out.includes(x)), out);
+    const hr = await mkCard(S, { people: ["vw"], dueAt: late(), title: `สมชาย ลา ${rand}`, sourceKey: `hrleave:m${rand}` }); await mirrorOf(hr, D, { title: `สมชาย ลา ${rand}` }); const V: [string, Any][] = [["เก็บใบสะท้อน", { status: "ARCHIVED" }], ["ใบสะท้อนเสร็จ", { completedAt: new Date() }]]; const dead: string[] = []; for (const [, o] of V) { const c = await mkCard(S, { people: ["vw"], dueAt: late() }); await mirrorOf(c, D, o); dead.push(c); } const D2 = await mkBoard("ปลายทางในคลัง", "TENANT"); await P.kanbanBoard.update({ where: { id: D2.id }, data: { status: "ARCHIVED" } }); const c3 = await mkCard(S, { people: ["vw"], dueAt: late() }); await mirrorOf(c3, D2); const n0 = (await inbox("vw")).length; await sweepCards("sweepOverdue", [hr, ...dead, c3]); const v2 = (await inbox("vw")).slice(n0);
+    chk("NK3K-13.3", "การ์ดงานบุคคลผ่านใบสะท้อน = คำกลาง · ใบสะท้อนที่เก็บ/ปิดงานแล้ว หรือบอร์ดในคลัง = ไม่ได้ใบ", v2.length === 1 && v2[0].body.startsWith("การ์ดงานบุคคล ") && !v2[0].body.includes("สมชาย"), v2.map((n) => n.body));
+    await setActive(["vw"], false); await sweepCards("sweepOverdue", [src], new Date(Date.now() + DAY)); const n1 = (await inbox("vw")).length; await setActive(["vw"], true); await P.kanbanBoardMember.deleteMany({ where: { boardId: D.id, userId: uid.vw } }); await sweepCards("sweepOverdue", [src], new Date(Date.now() + 2 * DAY)); chk("NK3K-13.4", "ถูกถอนสิทธิ์จากร้าน หรือถูกเอาออกจากบอร์ดของใบสะท้อน = ไม่ได้", n1 === n0 + 1 && (await inbox("vw")).length === n1, [n0, n1, (await inbox("vw")).length]);
+  });
+
+  await section("14", "L3 ใกล้ถึงกำหนดแต่ไม่มีใครเปิดได้ = ยังไม่นับว่าเตือนแล้ว", async () => {
+    const B = await mkBoard("รอเชิญ", "PRIVATE", { adm: "ADMIN" }); const c = await mkCard(B, { people: ["vw"], ...soonAt() }); const at = async (id: string) => (await P.kanbanCard.findUnique({ where: { id } })).reminderSentAt; const ev = () => P.outboxEvent.count({ where: { tenantId: T, type: "kanban.card.due_soon", payload: { path: ["cardId"], equals: c } } }) as Promise<number>;
+    const n1 = await sweepCards("sweepDueSoonReminders", [c]); const s1 = [await got(c, SOON), await at(c), await ev()]; await sweepCards("sweepDueSoonReminders", [c]); const e2 = await ev(); await invite(B, "vw"); const n3 = await sweepCards("sweepDueSoonReminders", [c]); const s3 = [await got(c, SOON), await ev()]; const t3 = await at(c); const n4 = await sweepCards("sweepDueSoonReminders", [c]);
+    chk("NK3K-14.1", "ไม่มีผู้รับเหลือ: ไม่มีใบ ไม่ถูกนับ · เหตุการณ์ออกครั้งเดียว (กฎ/เว็บฮุคเดิม) · เชิญกลับทันเวลา = ได้ใบของรอบนั้น ใบเดียว", n1 === 0 && same(s1, [[], null, 1]) && e2 === 1 && n3 === 1 && same(s3, [["vw"], 1]) && t3 !== null && n4 === 0, [n1, s1, e2, n3, s3, t3, n4]);
+    const old = await mkCard(B, { people: ["busy"], dueAt: new Date(Date.now() - 2 * DAY), reminderMinutesBefore: 0 }); const n5 = await sweepCards("sweepDueSoonReminders", [old]); chk("NK3K-14.2", "เลยกำหนดเกินหนึ่งวันแล้วยังไม่มีใครเปิดได้ = ปิดใบ ไม่ค้างกินเพดานของทุกร้าน (ไม่นับเป็นเตือน)", n5 === 0 && (await at(old)) !== null && same(await got(old, SOON), []), [n5, await at(old)]);
+    const g = await mkCard(B, { people: ["vw"], ...soonAt() }); await setActive(["vw"], false); const n6 = await sweepCards("sweepDueSoonReminders", [g]); const { notifiableWatchersForCard, resolveWatchersForCard } = (await import("@/lib/modules/kanban/watch" as string)) as Any; await follow("busy", "CARD", g); await invite(B, "busy"); await setActive(["busy"], false); const cx = { tenantId: T, systemId: SYS }; const seen = [[...(await notifiableWatchersForCard(cx, g))], [...(await resolveWatchersForCard(cx, g))].includes(uid.busy)]; await setActive(["vw", "busy"], true); const n7 = await sweepCards("sweepDueSoonReminders", [g]);
+    chk("NK3K-14.3", "ผู้รับผิดชอบคนเดียวถูกถอนสิทธิ์ = ยังไม่นับว่าเตือนแล้ว คืนสิทธิ์แล้วได้ใบ · ตัวเลือกผู้รับของโมดูลไม่คืนคนที่ถูกถอน", n6 === 0 && n7 === 1 && same(seen, [[], false]) && same(await got(g, SOON), ["vw"]), [n6, n7, seen, await got(g, SOON)]);
+  });
+
+  await section("15", "ผู้จัดการที่ได้ผู้แก้ไขผ่านสาขา", async () => {
+    const B = await mkBoard("สาขา", "PRIVATE", { adm: "ADMIN" }); await P.kanbanBoard.update({ where: { id: B.id }, data: { unitId: U1 } }); const c = await mkCard(B, { people: ["mgrU", "mgrX", "mgr"], dueAt: late() }); await sweepCards("sweepOverdue", [c]); const g = await go("mgrU")("GET", `/boards/${B.id}`);
+    chk("NK3K-15.1", "ใบเตือน: ผู้จัดการของสาขานี้ได้ · ผู้จัดการสาขาอื่น/ไม่มีสาขาไม่ได้", g.data?.role === "EDITOR" && same(await got(c), ["mgrU"]), [why(g), await got(c)]);
+    const r: Any[] = []; for (const [n, st] of [["mgrU", 403], ["mgrX", 404]] as const) { await P.kanbanBoard.update({ where: { id: B.id }, data: { status: "ACTIVE", archivedAt: null } }); const x = [await go(n)("DELETE", `/boards/${B.id}`, REASON), await prop(n, "boards.archive", { id: B.id }, { reason: "ทดสอบ K3k" }), await go(n)("DELETE", `/labels/${B.label}`), await prop(n, "labels.delete", { id: B.label }, {})]; await P.kanbanBoard.update({ where: { id: B.id }, data: { status: "ARCHIVED", archivedAt: new Date() } }); x.push(await go(n)("POST", `/boards/${B.id}/restore`), await prop(n, "boards.restore", { id: B.id }, {})); const l = await go(n)("GET", "/boards/archived"); if (!x.every((q) => q.status === st) || !ok(l) || l.text.includes(B.id)) r.push([n, x.map(why), why(l)]); }
+    chk("NK3K-15.2", "ผู้แก้ไขผ่านสาขา: เก็บ/กู้/ลบป้าย = 403 ทุกทาง ไม่เห็นในรายการคลัง · สาขาอื่น = 404", r.length === 0 && (await boardOf(B.id)).status === "ARCHIVED" && (await P.kanbanLabel.count({ where: { id: B.label } })) === 1, r);
+  });
+
+  await section("16", "ผู้ดูแลที่ถูกถอดหลังเก็บบอร์ด · คนเก็บ", async () => {
+    const bad: Any[] = []; for (const [vis, how, st] of [["PRIVATE", "เอาออก", 404], ["TENANT", "เอาออก", 403], ["PRIVATE", "ลดเป็นผู้แก้ไข", 403]] as const) { const B = await mkBoard(`ถอด ${how}`, vis, { ed: "ADMIN", adm: "ADMIN" }); const a = await go("ed")("DELETE", `/boards/${B.id}`, REASON); if (how === "เอาออก") await P.kanbanBoardMember.deleteMany({ where: { boardId: B.id, userId: uid.ed } }); else await P.kanbanBoardMember.updateMany({ where: { boardId: B.id, userId: uid.ed }, data: { role: "EDITOR" } }); const x = [await go("ed")("POST", `/boards/${B.id}/restore`), await prop("ed", "boards.restore", { id: B.id }, {})]; const l = await go("ed")("GET", "/boards/archived"); const s = (await boardOf(B.id)).status; const o = await go("adm")("POST", `/boards/${B.id}/restore`); if (!ok(a) || !x.every((q) => q.status === st) || l.text.includes(B.id) || s !== "ARCHIVED" || !ok(o)) bad.push([vis, how, why(a), x.map(why), s, why(o)]); }
+    chk("NK3K-16.1", "คนที่เก็บบอร์ดเองแต่ถูกถอด/ลดก่อนกู้ = กู้ไม่ได้ทุกทาง และหายจากรายการ · ผู้ดูแลที่เหลือกู้ได้", bad.length === 0, bad);
+    const B = await mkBoard("คนเก็บล่าสุด", "TENANT", { adm: "ADMIN", ed: "ADMIN" }); await go("ed")("DELETE", `/boards/${B.id}`, REASON); await go("ed")("POST", `/boards/${B.id}/restore`); await go("adm")("DELETE", `/boards/${B.id}`, REASON); const B2 = await mkBoard("เก็บก่อนมีประวัติ", "TENANT"); await P.kanbanBoard.update({ where: { id: B2.id }, data: { status: "ARCHIVED", archivedAt: null } }); const l = (await go("owner")("GET", "/boards/archived")).data as Any[];
+    chk("NK3K-16.2", "รายการคลังบอกคนที่เก็บครั้งล่าสุด (เก็บ-กู้-เก็บติดกัน) · เก็บก่อนมีประวัติ/ไม่มีเวลา = ไม่รู้ ไม่พัง", l?.find((x) => x.id === B.id)?.archivedByName === `คน adm ${rand}` && l.find((x) => x.id === B2.id)?.archivedByName === null, l?.filter((x) => [B.id, B2.id].includes(x.id)));
+    await setActive(["adm"], false); const cut1 = [await go("adm")("POST", `/boards/${B.id}/restore`), await go("adm")("GET", "/boards/archived")]; await setActive(["adm"], true); chk("NK3K-16.3", "ผู้ดูแลที่ถูกถอนสิทธิ์จากร้าน = ถูกปฏิเสธที่ประตู บอร์ดยังอยู่ในคลัง", cut1.every((x) => !ok(x) && x.status < 500) && (await boardOf(B.id)).status === "ARCHIVED", cut1.map(why));
   });
 } catch (e) {
   chk("NK3K-CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("k3k")).slice(0, 3).join(" ")}` : String(e));

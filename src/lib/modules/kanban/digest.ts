@@ -18,7 +18,7 @@
 import type { Prisma } from "@prisma/client";
 import { canReadKanban, toActor, visibleBoardsWhere } from "./access";
 import { prisma } from "./db";
-import { HR_CARD_NOTICE_TH, hrCardsAmong } from "./hr-cards";
+import { HR_CARD_NOTICE_TH, hrCardsOrAll } from "./hr-cards";
 import { DUE_NOTICE } from "./notify";
 import type { KanbanActor } from "./types";
 
@@ -141,7 +141,7 @@ export async function sweepKanbanEmailHourly(now: Date = new Date(), deps?: Dige
   let sentCount = 0;
   for (const g of groups.values()) {
     const membership = await prisma.membership.findFirst({
-      where: { tenantId: g.tenantId, userId: g.userId },
+      where: { tenantId: g.tenantId, userId: g.userId, acceptedAt: { not: null } }, // ใบออกก่อนถูกถอนสิทธิ์ = ไม่ตามไปทางอีเมล (K3k-R1 S1)
       select: { role: true, unitAccess: true, permissions: true },
     });
     if (!membership) continue; // ไม่ใช่พนักงานของร้านนี้แล้ว — ไม่ส่งอะไรทั้งนั้น
@@ -244,7 +244,7 @@ async function buildDigest(
   const tomorrowStart = todayStart + DAY_MS;
   const weekEnd = bkkWeekStartMs(nowMs) + 7 * DAY_MS;
   const out: DigestContent = { overdue: [], today: [], week: [], newlyAssigned: [] };
-  const hr = await hrCardsAmong(tenantId, cards.map((c) => c.id)); // K3k: อีเมลไม่บอกชื่อการ์ดงานบุคคล
+  const hr = await hrCardsOrAll(tenantId, cards.map((c) => c.id)); // K3k: อีเมลไม่บอกชื่อการ์ดงานบุคคล
   const newIds = new Set(assigneeRows.filter((a) => a.assignedAt.getTime() >= sinceMs).map((a) => a.cardId));
 
   for (const c of cards) {

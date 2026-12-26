@@ -159,7 +159,7 @@ try {
   const oP = await notifCount(U.pook, /เลยกำหนด/, "QC K2.11 เลยกำหนด");
   chk("K2.11-S6.1", "🔴 sweepOverdue(now) → การ์ดค้างที่ dueAt < วันนี้ (ไทย) ยิง outbox kanban.card.overdue key kanban.overdue.{cardId}.{yyyy-mm-dd} + ใบ 'เลยกำหนดส่ง' ให้ผู้รับผิดชอบ 1 ครั้ง/การ์ด/วัน · รันซ้ำวันเดียวกัน = ไม่เพิ่ม (คืน 0) · payload มี overdueDays ≥ 1", o1 >= 1 && o2 === 0 && !!obO && (obO.payload as Any).overdueDays >= 1 && oP === 1, "≥1 แล้ว 0 · pook 1", `${o1}/${o2} · outbox=${!!obO} · pook=${oP}`);
   const o3 = await rm.sweepOverdue(kq.dayFromToday(1, 10));
-  chk("K2.11-S6.2", "วันถัดไป → key ใหม่ (…2026-10-01) ยิงอีกครั้ง · ไม่ push (§7.4) · ผู้ดูแลบอร์ดที่ถูกเชิญชัด (ADMIN) ได้ใบด้วย — D20: ไม่รวม OWNER โดยนัย", o3 >= 1 && !!(await prisma.outboxEvent.findFirst({ where: { tenantId: tid, idempotencyKey: `kanban.overdue.${od.id}.2026-10-01` } })) && (await notifCount(U.owner, /เลยกำหนด/, "QC K2.11 เลยกำหนด")) === 0, "≥1 · owner 0", `${o3} · owner=${await notifCount(U.owner, /เลยกำหนด/, "QC K2.11 เลยกำหนด")}`);
+  chk("K2.11-S6.2", "วันถัดไป → key ใหม่ (…2026-10-01) ยิงอีกครั้ง · ไม่ push (§7.4) · เจ้าของร้านที่ไม่ได้รับผิดชอบ/ติดตามไม่ได้ใบ (K3k แทน D20: ผู้ดูแลบอร์ดก็ไม่ได้เพราะตำแหน่ง — ข้อนี้ตรวจเฉพาะเจ้าของร้าน · ครบที่ NK3K-1.1)", o3 >= 1 && !!(await prisma.outboxEvent.findFirst({ where: { tenantId: tid, idempotencyKey: `kanban.overdue.${od.id}.2026-10-01` } })) && (await notifCount(U.owner, /เลยกำหนด/, "QC K2.11 เลยกำหนด")) === 0, "≥1 · owner 0", `${o3} · owner=${await notifCount(U.owner, /เลยกำหนด/, "QC K2.11 เลยกำหนด")}`);
 
   // ═══ S7 อีเมลสรุป (digest) ═══
   await prefs.setUserPreferences(U.pook, { kanbanDigest: "DAILY" });

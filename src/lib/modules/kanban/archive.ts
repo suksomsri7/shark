@@ -92,6 +92,9 @@ export async function listArchived(
   return { cards, columns };
 }
 
+/** ระยะห่างสูงสุดระหว่างเวลาที่บอร์ดถูกเก็บกับแถวประวัติของมัน (นาฬิกาแอปกับฐานไม่ตรงกันเป๊ะ) */
+const ARCHIVE_LOG_NEAR_MS = 10 * 60_000;
+
 export type ArchivedBoardDto = { id: string; name: string; archivedAt: string | null; archivedByName: string | null; cardCount: number };
 
 /**
@@ -114,7 +117,12 @@ export async function listArchivedBoards(ctx: KanbanCtx, except?: (boardIds: str
   const [counts, last] = await Promise.all([
     activeCountsByBoard(ctx, ids, await except?.(ids)),
     // คนที่เก็บ = ประวัติ "เก็บบอร์ด" แถวล่าสุด (ตัวบอร์ดจดแค่เวลา) · เก็บไว้ก่อนมีประวัติ = ไม่รู้
-    prisma.kanbanActivity.findMany({ where: { tenantId: ctx.tenantId, boardId: { in: ids }, type: "BOARD_ARCHIVED" }, orderBy: { createdAt: "desc" }, distinct: ["boardId"], select: { boardId: true, actorUserId: true } }),
+    // เขียนในธุรกรรมเดียวกับ `archivedAt` ⇒ ดูเฉพาะช่วงเวลานั้น (ดัชนี boardId+createdAt) ไม่ไล่ประวัติทั้งบอร์ด
+    prisma.kanbanActivity.findMany({
+      where: { tenantId: ctx.tenantId, type: "BOARD_ARCHIVED", OR: boards.flatMap((b) => (b.archivedAt ? [{ boardId: b.id, createdAt: { gte: new Date(b.archivedAt.getTime() - ARCHIVE_LOG_NEAR_MS), lte: new Date(b.archivedAt.getTime() + ARCHIVE_LOG_NEAR_MS) } }] : [])) },
+      orderBy: { createdAt: "asc" }, // แถวหลังทับแถวก่อนใน Map ข้างล่าง = ได้คนล่าสุด
+      select: { boardId: true, actorUserId: true },
+    }),
   ]);
   const byIds = [...new Set(last.flatMap((a) => (a.actorUserId ? [a.actorUserId] : [])))];
   const users = byIds.length ? await prisma.user.findMany({ where: { id: { in: byIds } }, select: { id: true, name: true } }) : [];

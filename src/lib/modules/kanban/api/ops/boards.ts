@@ -72,7 +72,7 @@ export const BOARD_UPDATE_TOOL: ApiOpTool = { name: "kanban_update_board", hint:
 /** ชั้น 4 */
 export const BOARD_ARCHIVE_TOOL: ApiOpTool = { name: "kanban_archive_board", hint: "Use this when a whole board should disappear for the entire team. For one task use kanban_archive_card.", risk: "DESTRUCTIVE" };
 
-/** K3k — ชั้น 2 (คำสั่งย้อนของการเก็บบอร์ด) */
+/** K3k — ชั้น 3 (ทั้งทีมได้บอร์ดคืน ใบเตือน งานประจำ และกฎกลับมาทำงาน · คำสั่งย้อนของมัน = เก็บบอร์ด ชั้น 4) */
 export const BOARD_RESTORE_TOOL: ApiOpTool = { name: "kanban_restore_board", hint: "Use this to bring a whole archived board back for the team. Get the board id from kanban_list_archived_boards." };
 /** ชั้น 1 */
 export const BOARDS_ARCHIVED_TOOL: ApiOpTool = { name: "kanban_list_archived_boards", hint: "Use this to find a board that was archived, before restoring it. It lists only the boards this person may restore." };
