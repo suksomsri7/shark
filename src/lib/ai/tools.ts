@@ -60,7 +60,10 @@ import { bahtText2 } from "./payload-detail"; // H2-R1 ◂
 import { actorCanConfirmKind, kindAllowedByAccess, toolVerdict } from "./tool-access";
 import { contactWhere, crmApi } from "@/lib/modules/crm";
 import { visibleCustomerIds } from "@/lib/modules/member/service";
-import { toMemberActor } from "@/lib/modules/member/access";
+import { isUnitScoped, toMemberActor } from "@/lib/modules/member/access";
+import { listMembers, ownMemberIds } from "@/lib/modules/member/list";
+import { seesAllBranches } from "@/lib/modules/member/visibility";
+import { maskContactText, maskPhone, maskStrangerPhone } from "@/lib/modules/member/contact-mask";
 import { listPending as approvalListPending } from "@/lib/modules/approval/service";
 import { accountCanMember } from "@/lib/modules/account"; // audit 1214 RV2 (A2 พบเพิ่ม) ▸ financial_summary ดูรายจ่ายตามสิทธิ์ฝั่งจ่าย ◂
 import { entityLabel as approvalEntityLabel } from "@/lib/modules/approval/labels"; // HR LEAVE-3 ▸ W10: ป้ายชนิดคำขอแบบหน้าอนุมัติ ◂
@@ -142,6 +145,35 @@ async function visibleMembers<T extends { id: string; memberSystemId: string | n
   const visible = new Set<string>();
   for (const [systemId, ids] of bySystem) for (const id of await visibleCustomerIds(tenantId, systemId, viewer, ids)) visible.add(id);
   return rows.filter((r) => visible.has(r.id));
+}
+
+/**
+ * ผลค้นสมาชิกของ customer_search · customer_points — 🔴 ไม่มีเบอร์ดิบไม่ว่าใครถาม (กติกาเดียวกับ `members.list`):
+ *   คนในสาขาตน/เห็นทั้งร้าน = `maskPhone` · คนที่เห็นเพราะสวิตช์ "เห็นทุกสาขา" = `maskStrangerPhone` + ชื่อผ่าน `maskContactText`
+ * ระบบสมาชิกที่เปิดสวิตช์ให้ผู้ถามที่จำกัดสาขา ค้นด้วย `listMembers` เท่านั้น: เบอร์บางส่วนของคนสาขาอื่นไม่เจอ · เบอร์เต็มนับเพดาน
+ *   — ห้ามเรียกเฉพาะตอนเจอคนสาขาอื่น (ครั้งที่ไม่เจอก็ต้องนับ ไม่งั้นไล่เดาได้ไม่จำกัด)
+ */
+async function searchMembers(actor: AiActor, tenantId: string, query: string, take: number) {
+  let rows = await visibleMembers(actor, tenantId, await memberListCustomers(tenantId, query));
+  const strangers = new Set<string>();
+  const viewer = memberActorOf(actor);
+  if (viewer && isUnitScoped(viewer)) {
+    const systems = await tenantDb({ tenantId }).appSystem.findMany({ where: { type: "MEMBER" }, select: { id: true } });
+    for (const { id: systemId } of systems) {
+      const ctx = { tenantId, systemId, actorUserId: viewer.userId || null };
+      if (!(await seesAllBranches(ctx))) continue;
+      const ids = (await listMembers(ctx, viewer, { q: query, take })).items.map((r) => r.id);
+      const own = await ownMemberIds(ctx, viewer, ids);
+      for (const id of ids) if (own && !own.has(id)) strangers.add(id);
+      rows = [...rows.filter((r) => r.memberSystemId !== systemId), ...(await prisma.customer.findMany({ where: { tenantId, memberSystemId: systemId, id: { in: ids } } }))];
+    }
+    rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+  return rows.slice(0, take).map(({ phone, ...c }) => ({
+    ...c,
+    name: c.name && strangers.has(c.id) ? maskContactText(c.name) : c.name,
+    phoneMasked: strangers.has(c.id) ? maskStrangerPhone(phone) : phone ? maskPhone(phone) : null,
+  }));
 }
 
 /**
@@ -289,14 +321,13 @@ const customerSearch: AiTool = {
   },
   async execute(ctx, args) {
     const query = String(asRecord(args).query ?? "").trim();
-    // listCustomers เป็น tenant-scoped อยู่แล้ว (กรอง tenantId ให้) — ค้นชื่อ/เบอร์/รหัสสมาชิก
-    // CRM C5.5-G1 ▸ เหลือเฉพาะสมาชิกที่ผู้ถามมองเห็น (ขอบเขตสาขาของโมดูลสมาชิก) ◂
-    const rows = await visibleMembers(ctx.actor, ctx.tenantId, await memberListCustomers(ctx.tenantId, query));
+    // CRM C5.5-G1 ▸ เหลือเฉพาะสมาชิกที่ผู้ถามมองเห็น (ขอบเขตสาขาของโมดูลสมาชิก) ◂ · เบอร์ปิดบังเสมอ (searchMembers)
+    const rows = await searchMembers(ctx.actor, ctx.tenantId, query, 10);
     return JSON.stringify({
-      ลูกค้า: rows.slice(0, 10).map((c) => ({
+      ลูกค้า: rows.map((c) => ({
         id: c.id, // SEC S3a.1-R2 ▸ R-Z42: memberId สำหรับ pos_create_sale ◂
         ชื่อ: c.name ?? "ไม่ระบุชื่อ",
-        เบอร์: c.phone ?? null,
+        เบอร์: c.phoneMasked,
         ระดับ: c.tier,
         รหัสสมาชิก: c.memberCode,
       })),
@@ -2238,17 +2269,16 @@ const customerPoints: AiTool = {
     const query = String(asRecord(args).query ?? "").trim();
     if (!query) return JSON.stringify({ ข้อความ: "ยังไม่ได้ระบุชื่อ/เบอร์/รหัสสมาชิกของลูกค้า" });
     // CRM C5.5-G1 ▸ เฉพาะสมาชิกที่ผู้ถามมองเห็น (ไม่เห็น = "ไม่พบ" เหมือนหน้าสมาชิก ไม่บอกว่ามีอยู่) ◂
-    const rows = await visibleMembers(ctx.actor, ctx.tenantId, await memberListCustomers(ctx.tenantId, query));
+    const rows = await searchMembers(ctx.actor, ctx.tenantId, query, 5);
     if (rows.length === 0) {
       return JSON.stringify({ ข้อความ: `ไม่พบลูกค้าที่ตรงกับ "${query}"` });
     }
-    const top = rows.slice(0, 5);
     const withPoints = await Promise.all(
-      top.map(async (c) => {
+      rows.map(async (c) => {
         const points = c.memberSystemId ? await getCustomerPoints(ctx.tenantId, c.memberSystemId, c.id) : 0;
         return {
           ชื่อ: c.name ?? "ไม่ระบุชื่อ",
-          เบอร์: c.phone ?? null,
+          เบอร์: c.phoneMasked,
           รหัสสมาชิก: c.memberCode ?? null,
           แต้มคงเหลือ: points,
         };
