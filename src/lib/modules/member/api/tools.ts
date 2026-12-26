@@ -666,26 +666,19 @@ async function seesTargets(target: MemberToolCtx | string, prepared: Prepared, t
 
 /**
  * ความยินยอมรับข่าวสารที่การสมัครสมาชิกจะบันทึก (PDPA) — คนกดยืนยันต้องเห็นก่อนเสมอ · ไม่มีอะไรจะบันทึก = ไม่มีบรรทัด
- * มีความยินยอมจะบันทึก = บอกที่มาเสมอ (ไม่ส่ง = "ผ่านระบบภายนอก" ค่าเดียวกับที่ `ops/members.ts` `withConsentSource` บันทึก)
- *   ผู้เรียกส่งที่มาเอง = "(ผู้เรียกระบุเอง)" ต่อท้าย — ระบบยืนยันแทนไม่ได้ว่าจริง (ทุกทางที่มาถึงการ์ดนี้คือ AI/คีย์ API เป็นคนกรอก)
- * 🔴 บรรทัดนี้อยู่ก่อนเป้าหมาย ⇒ ประกอบจากค่าในทะเบียนเท่านั้น: รหัสช่องทาง/ที่มาที่ไม่รู้จัก = คำคงที่ (ค่าที่พิมพ์มาอยู่ในบรรทัดรายละเอียด)
+ * มีความยินยอมจะบันทึก = บอกที่มาเสมอ: ทุกทางที่มาถึงการ์ดนี้คือ AI/คีย์ API ⇒ บันทึก `API` เสมอ (`api/actor.ts` `recordedConsentSource`) · ค่าที่ผู้เรียกอ้างไม่ขึ้นการ์ด
+ * 🔴 บรรทัดนี้อยู่ก่อนเป้าหมาย ⇒ ประกอบจากค่าในทะเบียนเท่านั้น: รหัสช่องทางที่ไม่รู้จัก = คำคงที่ (ค่าที่พิมพ์มาอยู่ในบรรทัดรายละเอียด)
  * อ่านแบบเดียวกับตอนบันทึก (`normalizeConsents` · `consentEverywhere`): รหัสตัวใหญ่ · ช่องซ้ำ = ค่าแรก · ช่องที่ระบุเองชนะสวิตช์รวม
  */
-const DEFAULT_CONSENT_SOURCE = CONSENT_SOURCE_LABELS.API;
-const claimedSource = (v: string): string => {
-  const src = v.trim().toUpperCase();
-  return `${Object.hasOwn(CONSENT_SOURCE_LABELS, src) ? CONSENT_SOURCE_LABELS[src as keyof typeof CONSENT_SOURCE_LABELS] : "ที่มาที่ระบบไม่รู้จัก"} (ผู้เรียกระบุเอง)`;
-};
+const CONSENT_FROM = `ที่มาของความยินยอม: ${CONSENT_SOURCE_LABELS.API}`;
 
 function consentParts(body: Record<string, unknown>): string[] {
   const given = new Map<string, boolean>();
-  const from = new Map<string, string>();
   for (const c of Array.isArray(body.consents) ? body.consents : []) {
     if (!isRecord(c) || typeof c.channel !== "string") continue;
     const key = c.channel.trim().toUpperCase();
     if (given.has(key)) continue;
     given.set(key, c.granted === true);
-    from.set(key, typeof c.source === "string" ? claimedSource(c.source) : DEFAULT_CONSENT_SOURCE);
   }
   const label = (k: string) => getChannel(k)?.label ?? "ช่องทางที่ระบบไม่รู้จัก";
   const names = (granted: boolean) => [...new Set([...given].filter(([, g]) => g === granted).map(([k]) => label(k)))].join(", ");
@@ -695,9 +688,7 @@ function consentParts(body: Record<string, unknown>): string[] {
   if (all) out.push(`ลูกค้ายินยอมรับข่าวสารจากร้านทุกช่องทางที่ร้านเชื่อมต่ออยู่${no ? ` ยกเว้น ${no}` : ""}`);
   if (yes) out.push(`ลูกค้ายินยอมรับข่าวสารทาง ${yes}`);
   if (no && !all) out.push(`ลูกค้าไม่ยินยอมรับข่าวสารทาง ${no}`);
-  const sources = new Set([...from.values(), ...(all ? [DEFAULT_CONSENT_SOURCE] : [])]); // สวิตช์รวมเติมช่องที่เหลือโดยไม่มีที่มา
-  if (sources.size === 1) out.push(`ที่มาของความยินยอม: ${[...sources][0]}`);
-  else if (sources.size > 1) out.push(`ที่มาของความยินยอม: ${[...new Set([...from].map(([k, v]) => `${label(k)} = ${v}`)), ...(all ? [`ช่องทางอื่น = ${DEFAULT_CONSENT_SOURCE}`] : [])].join(", ")}`);
+  if (out.length > 0) out.push(CONSENT_FROM);
   return out;
 }
 
@@ -892,8 +883,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   const channelKnown = typeof body.channel === "string" && (body.channel === "PUSH" || !!getChannel(body.channel.toUpperCase()));
   if (typeof body.channel === "string") parts.push(`ช่องทาง ${channelKnown ? body.channel : "ที่ระบบไม่รู้จัก"}`);
   if (typeof body.granted === "boolean") parts.push(body.granted ? "ยินยอมรับข่าวสาร" : "ไม่ยินยอมรับข่าวสาร");
-  const consentSource = op.id === "consents.set" && typeof body.source === "string";
-  if (consentSource) parts.push(`ที่มาของความยินยอม: ${claimedSource(String(body.source))}`);
+  if (op.id === "consents.set") parts.push(CONSENT_FROM);
   if (Array.isArray(body.add) && body.add.length > 0) parts.push(`เพิ่มแท็ก ${body.add.map((t) => maskContactText(String(t))).join(", ")}`);
   if (Array.isArray(body.remove) && body.remove.length > 0) parts.push(`เอาแท็กออก ${body.remove.map((t) => maskContactText(String(t))).join(", ")}`);
   // M2.10 — ชุดสอง: การ์ดยืนยันต้องบอก "เท่าไหร่" ให้ชัด (แต้ม/เงิน/จำนวนตรา) ก่อนคนกดยืนยัน
@@ -1007,7 +997,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   //   โมเดล/บันทึกได้แค่บรรทัดแรก · คนที่ยืนยันงานนี้ไม่ได้เห็นแบบปิดเบอร์/อีเมล (ai/pii-view.ts) ◂
   const skip = new Set([...HEAD_KEYS, ...shownIds]);
   if (keyKnown) skip.add("key");
-  if (consentSource) skip.add("source");
+  if (op.id === "consents.set") skip.add("source");
   if (body.channel !== undefined && !channelKnown) skip.delete("channel");
   if (Array.isArray(body.customerIds)) skip.add("customerIds"); // หัวบอกจำนวนแล้ว
   const coded = typeof body.couponCode === "string" && body.couponCode.trim() ? [`โค้ดคูปอง: ${cardBody(await couponCodeText(tenantId, systemId, body.couponCode.trim()))}`] : [];
@@ -1017,7 +1007,9 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
     const by = nameAt("referrerCustomerId", referrer.referrerCustomerId);
     coded.push(`รหัสผู้แนะนำ: ${cardBody(refCode)} (${by ? `ผู้แนะนำ: ${by}` : "ไม่พบสมาชิกที่ใช้รหัสนี้ หรือคุณไม่มีสิทธิ์ดู"})`);
   }
-  const lines = [...names.lines({ ...own, ...body }, skip).map((d) => `${d.label}: ${d.value}`), ...coded, ...messages.map(([, label, text]) => `${label}: ${text}`)].map(maskGiftNumbers);
+  // ที่มาของความยินยอมที่ผู้เรียกอ้างไม่ถูกบันทึก ⇒ ไม่แสดง
+  const shown = Array.isArray(body.consents) ? { ...body, consents: body.consents.map((c) => (isRecord(c) ? Object.fromEntries(Object.entries(c).filter(([k]) => k !== "source")) : c)) } : body;
+  const lines = [...names.lines({ ...own, ...shown }, skip).map((d) => `${d.label}: ${d.value}`), ...coded, ...messages.map(([, label, text]) => `${label}: ${text}`)].map(maskGiftNumbers);
   return { text: [head, ...lines].join("\n"), publicHead };
 }
 
