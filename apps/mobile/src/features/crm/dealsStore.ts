@@ -1,0 +1,100 @@
+// สถานะของจอดีล: จอ = base (เซิร์ฟเวอร์ยืนยันแล้ว) + คำสั่งย้ายที่ยังไม่รู้ผล (moves.ops) เสมอ — ล้วน ไม่แตะ React
+import { Live } from "./live";
+import { locate, placeDeal, reuse, type StageCol } from "./model";
+import { Moves, type Ask, type LateMove, type MoveBody, type MoveNotice } from "./moves";
+import type { Whose } from "./whose";
+
+export type Board = { pipelineId: string; cols: StageCol[] };
+/** whose = ข้อมูลชุดนี้เป็นของใคร (ป้ายตัวกรองอ่านจากตรงนี้เท่านั้น) · canTeam = มีดีลของคนอื่นให้ดู */
+export type Loaded = Board & { whose: Whose; canTeam: boolean };
+export type DealsData = Loaded & { canMove: boolean; now: number };
+
+export type DealsDeps = {
+  board(): Promise<Loaded>;
+  send(dealId: string, body: MoveBody, key: string): Promise<unknown>;
+  missingOf(e: unknown): string[];
+  newKey(): string;
+  nowMs(): number;
+  sleep(ms: number): Promise<void>;
+  onData(d: DealsData): void;
+  onNotice(n: MoveNotice): void;
+  onAsk(a: Ask): void;
+  onLoadError(e: unknown | null): void;
+  /** ย้ายสำเร็จที่เซิร์ฟเวอร์ — แผงดีลที่เปิดอยู่ข้าง ๆ ต้องโหลดใหม่ */
+  onWritten(): void;
+  /** ชุดข้อมูลของใครขึ้นจอแล้ว */
+  onShown(whose: Whose): void;
+  /** จอนี้ถูกจออื่นบังอยู่ (ยังไม่ถูกถอด) */
+  hidden(): boolean;
+  onLate(m: LateMove): void;
+};
+
+export class DealsStore {
+  data: DealsData | null = null;
+  readonly live: Live<Loaded>;
+  readonly moves: Moves;
+  private base: StageCol[] = [];
+
+  constructor(private readonly deps: DealsDeps) {
+    this.live = new Live<Loaded>({
+      fetch: () => deps.board(),
+      sleep: deps.sleep,
+      accept: (b) => {
+        this.base = b.cols;
+        deps.onLoadError(null);
+        deps.onShown(b.whose);
+        this.put({ whose: b.whose, canTeam: b.canTeam || (this.data?.canTeam ?? false), pipelineId: b.pipelineId, cols: reuse(this.data?.cols ?? [], this.view()), canMove: !this.moves.off, now: deps.nowMs() });
+      },
+      fail: (e, first, quiet) => {
+        if (first) deps.onLoadError(e);
+        else if (!quiet) deps.onNotice({ kind: "failed", error: e });
+      },
+    });
+    this.moves = new Moves({
+      send: deps.send,
+      newKey: deps.newKey,
+      sleep: deps.sleep,
+      missingOf: deps.missingOf,
+      changed: () => this.live.whenIdle(() => this.draw()),
+      confirmed: (op) => {
+        this.base = placeDeal(this.base, op.deal.id, op.to.id);
+        deps.onWritten();
+      },
+      notice: (n) => this.live.whenIdle(() => deps.onNotice(n)),
+      ask: (a) => this.live.whenIdle(() => deps.onAsk(a)),
+      gone: () => !this.live.alive || deps.hidden(),
+      late: deps.onLate,
+      denied: () => this.live.whenIdle(() => this.data && this.put({ ...this.data, canMove: false })),
+      begin: () => this.live.begin(),
+      end: () => this.live.end(),
+      stageOf: (id) => locate(this.view(), id)?.stage.id ?? null,
+    });
+  }
+
+  private put(d: DealsData): void {
+    this.data = d;
+    this.deps.onData(d);
+  }
+  private view(): StageCol[] {
+    return this.moves.ops.reduce<StageCol[]>((cols, op) => placeDeal(cols, op.deal.id, op.to.id), this.base);
+  }
+  private draw(): void {
+    if (this.data) this.put({ ...this.data, cols: reuse(this.data.cols, this.view()) });
+  }
+
+  /** ถามเบื้องหลังแล้วพบว่ามีดีลของคนอื่น */
+  teamSeen(): void {
+    this.live.whenIdle(() => this.data && !this.data.canTeam && this.put({ ...this.data, canTeam: true }));
+  }
+
+  /** ลากไปวางขั้นอื่น */
+  move(dealId: string, toStageId: string): void {
+    const cols = this.data?.cols ?? [];
+    const at = locate(cols, dealId);
+    const to = cols.find((x) => x.id === toStageId);
+    if (!at || !to) return;
+    const bare = (x: StageCol) => ({ id: x.id, name: x.name, kind: x.kind });
+    this.moves.move({ deal: { id: at.card.id, title: at.card.title }, from: bare(at.stage), to: bare(to) });
+    this.draw(); // 🔴 วาดเดี๋ยวนี้แม้การ์ดลอยยังบังอยู่ (`busy`) — ใบจริงต้องอยู่ที่ใหม่ก่อนการ์ดลอยหาย ไม่งั้นเห็นเด้งกลับ
+  }
+}

@@ -365,3 +365,6 @@ export function fileSizeLabel(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+/** กิจกรรมที่ไม่ผูกกับใครเลย — ข้อความเดียวกันทั้งตอนบันทึกและตอนผู้ช่วยเสนอ */
+export const ACTIVITY_NO_TARGET_MSG = "เลือกก่อนว่ากิจกรรมนี้เป็นของใคร — ผู้ติดต่อ บริษัท ดีล หรือรายการ อย่างน้อยหนึ่งอย่าง";

@@ -68,6 +68,9 @@ export const CRM_OPS_NOT_EXPOSED: Readonly<Record<string, CrmNotExposedReason>> 
   "emails.templates.delete": "danger_rule",
   "scoring.recompute": "danger_rule",
   "commissions.reject": "danger_rule",
+  "deals.reopen": "danger_rule",
+  "contacts.restore": "danger_rule",
+  "companies.restore": "danger_rule",
 };
 
 export const CRM_OPS_VIA_TOOL: Readonly<Record<string, string>> = {};

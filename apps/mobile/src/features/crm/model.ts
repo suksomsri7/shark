@@ -1,0 +1,69 @@
+// ข้อมูลของจอดีล + การย้ายขั้นแบบบริสุทธิ์ (ไม่แตะ React/เครือข่าย)
+// 🔴 แอปไม่บวกเงินเอง: ย้ายดีลแล้วยอดของสองขั้นนั้น = "ยังไม่รู้" (null) จนกว่าเซิร์ฟเวอร์ตอบชุดใหม่
+
+export type StageKind = "OPEN" | "WON" | "LOST";
+export type Stage = { id: string; name: string; kind: StageKind };
+export type DealCard = {
+  id: string;
+  title: string;
+  /** บริษัท · ผู้ติดต่อ */
+  who: string;
+  valueSatang: number;
+  owner: string | null;
+  /** วันที่ระบบทำเครื่องหมายว่านิ่ง */
+  stalledAt: string | null;
+  nextAt: string | null;
+  kind: StageKind;
+};
+export type StageCol = Stage & {
+  /** จำนวนจริงของขั้น (การ์ดที่ส่งมาไม่เกิน 60 ใบ) */
+  count: number;
+  /** null = เพิ่งย้าย รอตัวเลขจากเซิร์ฟเวอร์ */
+  sumSatang: number | null;
+  cards: DealCard[];
+};
+
+export function locate(cols: readonly StageCol[], dealId: string): { card: DealCard; stage: StageCol } | null {
+  for (const stage of cols) {
+    const card = stage.cards.find((x) => x.id === dealId);
+    if (card) return { card, stage };
+  }
+  return null;
+}
+
+/** วางดีลที่หัวขั้นปลายทาง (เซิร์ฟเวอร์เรียงตามเวลาที่เข้าขั้น ใหม่สุดก่อน) · หาไม่เจอ/อยู่แล้ว = ไม่เปลี่ยน */
+export function placeDeal(cols: readonly StageCol[], dealId: string, toStageId: string): StageCol[] {
+  const from = locate(cols, dealId);
+  const to = cols.find((x) => x.id === toStageId);
+  if (!from || !to || from.stage.id === toStageId) return [...cols];
+  const card: DealCard = { ...from.card, kind: to.kind, stalledAt: null };
+  return cols.map((x) => {
+    if (x.id === toStageId) return { ...x, count: x.count + 1, sumSatang: null, cards: [card, ...x.cards] };
+    if (x.id === from.stage.id) return { ...x, count: Math.max(0, x.count - 1), sumSatang: null, cards: x.cards.filter((k) => k.id !== dealId) };
+    return x;
+  });
+}
+
+/** ใช้ของเดิมต่อเมื่อเนื้อหาไม่เปลี่ยน ⇒ โหลดใหม่แล้วการ์ด/คอลัมน์ที่ไม่เปลี่ยนไม่ต้องวาดซ้ำ */
+export function reuse(prev: readonly StageCol[], next: readonly StageCol[]): StageCol[] {
+  const cards = new Map(prev.flatMap((x) => x.cards).map((x) => [x.id, x]));
+  const cols = new Map(prev.map((x) => [x.id, x]));
+  return next.map((col) => {
+    const list = col.cards.map((x) => {
+      const o = cards.get(x.id);
+      return o && JSON.stringify(o) === JSON.stringify(x) ? o : x;
+    });
+    const o = cols.get(col.id);
+    const same = o && o.name === col.name && o.kind === col.kind && o.count === col.count && o.sumSatang === col.sumSatang && o.cards.length === list.length && list.every((x, i) => x === o.cards[i]);
+    return same ? o : { ...col, cards: list };
+  });
+}
+
+export const totalOf = (cols: readonly StageCol[]): number => cols.reduce((n, x) => n + x.count, 0);
+export const openCount = (cols: readonly StageCol[]): number => cols.reduce((n, x) => n + (x.kind === "OPEN" ? x.count : 0), 0);
+
+/** อักษรย่อของคน: ข้ามคำนำหน้า และสระหน้าของไทย ("คุณมานพ" → "ม") */
+export function initialOf(name: string): string {
+  const s = name.trim().replace(/^(คุณ|นางสาว|นาย|นาง)\s*(?=\S)/, "");
+  return (s.match(/[^\sเแโใไ]/u)?.[0] ?? "?").toUpperCase();
+}

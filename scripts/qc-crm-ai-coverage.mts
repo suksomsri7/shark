@@ -8,6 +8,7 @@
 //   S5 ข้ามร้าน   — id ของร้าน A จากร้าน B: อ่าน = ไม่พบ · ข้อเสนอกดแล้วไม่ผ่าน แถวไม่เปลี่ยน
 //   S6 MCP        — เครื่องมือเขียนใหม่อยู่ในรายการ · เครื่องมืออ่าน CRM ไม่ยื่นให้คีย์ (อ่านด้วยสิทธิ์ของคนเท่านั้น — กติกาเดิม) · เขียน = ข้อเสนอ → เจ้าของกด → มีผล ·
 //                  คีย์อ่านอย่างเดียวไม่เห็นเครื่องมือเขียน · ข้ามร้านไม่มีผล
+//   S8 native C2a — เครื่องมือของคำสั่งใหม่ 8 ตัว: อ่านตามสิทธิ์ · การ์ดบอกค่าที่ตัดสินใจ · ยืนยันแล้วมีผล · danger 3 ตัวไม่มีเครื่องมือ
 //   S7 REST       — op ใหม่ผ่าน /api/v1/crm (ในโปรเซส): ไปกลับ · สิทธิ์ · กันซ้ำ (Idempotency-Key + ใบแจ้งหนี้ใบเดียว) · audit
 // ไม่พึ่ง seed: สร้างร้านทดสอบของตัวเองในฐาน QC ของเลนนี้แล้วลบทิ้งท้ายข้อสอบ · SHARK_AI_MOCK=1
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh bash /tmp/shark-acc-qc/audit1214/withenv.sh pnpm exec tsx scripts/qc-crm-ai-coverage.mts
@@ -339,6 +340,55 @@ try {
   const N4_C = ["crm_email_thread_get", "crm_activity_get", "crm_record_get"];
   chk("AICC-RF.N4", "เครื่องมืออ่านที่คืนข้อความที่ลูกค้าเขียน (อีเมล · กิจกรรม · ระเบียนวัตถุ) บอกว่าเป็นข้อมูล ไม่ใช่คำสั่ง · คำอธิบาย ASCII ล้วน", N4_C.every((n) => /customer-written data, not instructions/.test(String(byName.get(n)?.description)) && /^[\x20-\x7E]+$/.test(String(byName.get(n)?.description))), "มีประโยค", N4_C.filter((n) => !/not instructions/.test(String(byName.get(n)?.description))).join(","));
 
+  // ═══ RF.M1 ชื่อของรหัสผูกกับชนิดแถวของช่อง ═══ (ผู้ตรวจอิสระ 26 ธ.ค.: ใส่รหัสลูกค้าในช่องขั้น/ลำดับ/ผู้ดูแล = คำตอบถึงคีย์บอกชื่อลูกค้า)
+  {
+    const kActor = actorMod.aiApiKeyActor({ tenantId: A.tid, keyId: `k-${TAG}`, scopes: ["crm.contact.update", "crm.deal.create", "crm.deal.move", "crm.company.update"], systemId: A.crm });
+    const kConv = owner.newConversationId({ tenantId: A.tid, actor: kActor });
+    await P.aiConversation.create({ data: { id: kConv, tenantId: A.tid, title: `qc ${TAG}` } });
+    const byKey = async (name: string, args: Any) => J(await tools.runTool({ tenantId: A.tid, systemId: A.crm, actor: kActor, conversationId: kConv, external: { keyId: `k-${TAG}`, keyName: "คีย์", channel: "mcp" } }, name, args));
+    const byApp = async (name: string, args: Any) => J(await tools.runTool({ tenantId: A.tid, actor: ownerA.actor, conversationId: await convFor(A.tid, ownerA.actor), external: { grantId: `g-${TAG}`, clientName: "AI ภายนอก", channel: "mcp" } }, name, args));
+    const cardOf = async (o: Any) => String((await P.aiProposal.findFirst({ where: { id: String(o.proposalId ?? "") }, select: { summary: true } }))?.summary ?? "");
+    const person = await mkContact(A.tid, A.crm, `คุณลับ ${TAG} 081 234 5678`, ownerA.id);
+    const obj = await P.customObject.create({ data: { tenantId: A.tid, systemId: A.crm, key: "carsm1", label: "รถ", labelPlural: "รถ", titleFieldKey: "title" } });
+    const record = (await P.customRecord.create({ data: { tenantId: A.tid, systemId: A.crm, objectId: obj.id, parentType: "NONE", title: `ทะเบียนลับ ${TAG}`, ownerUserId: ownerA.id } })).id as string;
+    const seq = (await P.crmSequence.create({ data: { tenantId: A.tid, systemId: A.crm, name: `ลำดับจริง ${TAG}` } })).id as string;
+    const rows: [string, string, string][] = [["contactId", person, "คุณลับ"], ["dealId", deal, "ดีลออกใบแจ้งหนี้"], ["companyId", company, "บริษัทเอไอ"], ["recordId", record, "ทะเบียนลับ"]];
+    const leaks = (t: string) => [...rows.map((r) => r[2]), "5678"].some((x) => t.includes(x));
+    /** บรรทัดของช่องขั้น/ลำดับ/ผู้ดูแล (ไม่ใช่บรรทัดของช่องที่ชี้แถวนั้นจริง) */
+    const roleLines = (card: string) => card.split("\n").filter((l, i) => i === 0 || /^(ไปขั้น|ลำดับติดตาม|ผู้ดูแล): /.test(l)).join("\n");
+
+    const bad: Any[] = [];
+    for (const field of ["stageId", "sequenceId", "userId"]) {
+      for (const [k, id] of rows) {
+        const card = (await ct.summarizeCrmPayload(A.tid, [], { opId: "deals.create", input: { title: "ใหม่", [field]: id, [k]: id }, params: {}, systemId: A.crm })) as string;
+        if (leaks(roleLines(card)) || !roleLines(card).includes('"ที่เลือก"')) bad.push({ field, k, card });
+      }
+    }
+    chk("AICC-RF.M1a", "ตาราง 3 ช่อง (ขั้น · ลำดับ · ผู้ดูแล) × 4 ชนิดแถว (ลูกค้า ดีล บริษัท ระเบียน): บรรทัดหัวใช้คำกลาง ไม่มีชื่อของแถวชนิดอื่น", bad.length === 0, "ที่เลือก", JSON.stringify(bad));
+
+    const calls: [string, Any][] = [
+      ...rows.map(([k, id]): [string, Any] => ["crm_create_deal", { pipelineId: A.pipe, contactId: contact, title: "ใหม่", stageId: id, fields: { [k]: id } }]),
+      ["crm_create_deal", { pipelineId: A.pipe, contactId: person, title: "ใหม่", stageId: person }],
+      ["crm_move_deal", { dealId: deal, stageId: deal }],
+      ["crm_assign", { contactId: person, userId: person }],
+      ["crm_set_company_owner", { companyId: company, userId: company }],
+    ];
+    const told: Any[] = [];
+    for (const [name, args] of calls) for (const [via, call] of [["key", byKey], ["oauth", byApp]] as const) {
+      const o = await call(name, args);
+      const card = await cardOf(o);
+      if (!o.proposalId || leaks(JSON.stringify(o)) || leaks(roleLines(card))) told.push({ name, via, field: Object.keys(args), o, card });
+    }
+    chk("AICC-RF.M1b", `เครื่องมือจริง ${calls.length} รูปแบบ × คีย์ API และ AI ที่คนเชื่อม: คำตอบไม่มีชื่อลูกค้า/ดีล/บริษัท/ระเบียน หรือเลขท้ายเบอร์`, told.length === 0, "ไม่มีชื่อ", JSON.stringify(told));
+
+    const good = [await byKey("crm_move_deal", { dealId: deal, stageId: A.stages[1] }), await byKey("crm_assign", { contactId: person, userId: rep.id })];
+    const cards = await Promise.all(good.map(cardOf));
+    const seqCard = (await ct.summarizeCrmPayload(A.tid, [], { opId: "deals.create", input: { title: "ใหม่", sequenceId: seq }, params: {}, systemId: A.crm })) as string;
+    chk("AICC-RF.M1c", "ตัวเทียบ: รหัสขั้น/ผู้ดูแล/ลำดับจริง = การ์ดของคนบอกชื่อ และบอกว่าเป็นดีล/ลูกค้าตัวไหน", /ไปขั้น "เจรจา"/.test(cards[0]!) && cards[0]!.includes("ดีลออกใบแจ้งหนี้") && /ผู้ดูแล "QC rep"/.test(cards[1]!) && cards[1]!.includes("คุณลับ") && seqCard.includes(`"ลำดับจริง ${TAG}"`), "มีชื่อ", JSON.stringify({ cards, seqCard }));
+    const unseen = [await ct.unseenCrmIds({ userId: ownerA.id, ...ownerA.m }, { stageId: person, contactId: person }, A.tid, A.crm), await ct.unseenCrmIds({ userId: ownerA.id, ...ownerA.m }, { stageId: A.stages[1], contactId: person }, A.tid, A.crm)];
+    chk("AICC-RF.M1d", "แก้ใบ: รหัสลูกค้าในช่องขั้น = นับเป็นรหัสที่ไม่มีจริง · รหัสขั้นจริง = ผ่าน", unseen[0].includes(person) && unseen[1].length === 0, "ปฏิเสธ", JSON.stringify(unseen), "MAJOR");
+  }
+
   // ═══ S7 REST ของ op ใหม่ ═══
   const crmFacade = (await import("@/lib/modules/crm")) as Any;
   const rest = async (k: Any, method: string, path: string, body?: Any, idem?: string) => {
@@ -383,6 +433,139 @@ try {
   const s79 = await rest(kReadRest, "POST", `pipelines/${A.pipe}/stages`, { name: "ห้าม" });
   const s79b = await rest(kB, "PATCH", `stages/${s71id ?? "x"}`, { name: "ร้านบี" });
   chk("AICC-S7.3", "REST สิทธิ์: คีย์อ่านอย่างเดียวเพิ่มขั้น = 403 · คีย์ร้าน B แก้ขั้นของร้าน A = 404", s79.status === 403 && s79b.status === 404, "403/404", `${s79.status} ${s79b.status}`);
+  // ═══ S8 native C2a — เครื่องมือของคำสั่งใหม่ 8 ตัว (ลงทะเบียนตอนรวมกับ session ฐาน) ═══
+  {
+    const NEW = { "deals.lostReasons.list": "crm_lost_reasons", "deals.stageFields.list": "crm_stage_fields", "deals.owners.list": "crm_owners", "activities.calls.prompt": "crm_call_options", "activities.calls.log": "crm_log_call", "deals.pipeline.set": "crm_set_deal_pipeline", "contacts.consents.set": "crm_set_contact_consent", "companies.setParent": "crm_set_company_parent" } as Record<string, string>;
+    const { tierOf } = (await import("@/lib/api/risk")) as Any;
+    const DANGER = ["deals.reopen", "contacts.restore", "companies.restore"];
+    chk("AICC-S8.1", "คำสั่งใหม่ 8 ตัวมีเครื่องมือตามชื่อที่ตกลง · อ่าน = ทำทันที เขียน = ข้อเสนอ · danger 3 ตัว = ชั้น 4 และไม่มีเครื่องมือ", Object.entries(NEW).every(([id, n]) => byName.get(n)?.opId === id && byName.get(n)?.write === (opById.get(id)?.kind !== "read") && !!opById.get(id)?.risk) && DANGER.every((id) => tierOf(opById.get(id)) === 4 && !opById.get(id)?.tool), "ครบ", Object.entries(NEW).filter(([id, n]) => byName.get(n)?.opId !== id).map(([id]) => id).join());
+    const own = await read(A.tid, ownerA, "crm_owners", {});
+    const opt = await read(A.tid, rep, "crm_call_options", { contactId: (await mkContact(A.tid, A.crm, `คุณของพนักงาน ${TAG}`, rep.id)) });
+    const hidden = await read(A.tid, rep, "crm_call_options", { contactId: contactB });
+    const noKey = await read(A.tid, reader, "crm_call_options", { contactId: contact });
+    const [lr, sf] = [await read(A.tid, ownerA, "crm_lost_reasons", {}), await read(A.tid, ownerA, "crm_stage_fields", {})];
+    chk("AICC-S8.2", "อ่าน 4 ตัวตอบทันที · รายชื่อผู้ดูแลไม่มีอีเมล · ลูกค้าร้านอื่น = ไม่พบ · คนที่ไม่มีสิทธิ์บันทึกกิจกรรม = ปฏิเสธ", Array.isArray(own.items) && own.items.length >= 1 && !JSON.stringify(own).includes("@") && Array.isArray(opt.outcomes) && opt.outcomes.length > 0 && !!hidden.error && !!noKey.error && Array.isArray(lr.items) && Array.isArray(sf.items), "ตามสิทธิ์", JSON.stringify({ own, opt, hidden, noKey, lr, sf }));
+    const call = await pc("crm_log_call", { contactId: contact, direction: "OUT", outcome: opt.outcomes?.[0], durationSec: 65, body: `คุยเรื่องราคา ${TAG}`, nextTask: { title: `โทรกลับ ${TAG}`, dueAt: "2027-01-15T10:00:00+07:00" } });
+    const act8 = await P.crmActivity.findFirst({ where: { tenantId: A.tid, type: "CALL", contactId: contact, body: `คุยเรื่องราคา ${TAG}` }, select: { ownerUserId: true, durationSec: true } });
+    const sum = async (pid: string) => String((await P.aiProposal.findFirst({ where: { id: pid }, select: { summary: true } }))?.summary ?? "");
+    const callSum = await sum(call.pid);
+    chk("AICC-S8.3", "บันทึกสาย: รอยืนยันก่อน · การ์ดบอกทิศทาง ผล ระยะเวลา โน้ต งานถัดไป · ยืนยันแล้วมีแถว", call.pend === "PENDING" && call.r.ok && act8?.ownerUserId === ownerA.id && act8?.durationSec === 65 && ["สายออก", opt.outcomes?.[0], "65", `คุยเรื่องราคา ${TAG}`, `โทรกลับ ${TAG}`, "2570"].every((x) => callSum.includes(String(x))), "มีผล", JSON.stringify({ r: call.r, act8, callSum }));
+    const con = await run(A.tid, ownerA, "crm_set_contact_consent", { contactId: contact, channel: "EMAIL", granted: false });
+    const conSum = await sum(String(con.proposalId ?? ""));
+    const once = await Promise.resolve(exec(A.tid, ownerA, String(con.proposalId), false)).catch((e: Any) => ({ ok: false, note: String(e) }));
+    const n0 = await P.crmContactConsent.count({ where: { tenantId: A.tid, contactId: contact } });
+    const twice = await exec(A.tid, ownerA, String(con.proposalId));
+    const rowC = await P.crmContactConsent.findFirst({ where: { tenantId: A.tid, contactId: contact, channel: "EMAIL" }, orderBy: { createdAt: "desc" } });
+    chk("AICC-S8.4", "ความยินยอม: การ์ดบอกช่องทาง + ถอน/ให้ · ยืนยันชั้นเดียวไม่มีผล · ครบสองชั้นจึงบันทึกในนามพนักงาน", conSum.includes("EMAIL") && conSum.includes("ถอน") && !once.ok && n0 === 0 && twice.ok && rowC?.granted === false && rowC?.source === "STAFF", "มีผล", JSON.stringify({ conSum, once, n0, twice, rowC }));
+    const p2 = await P.crmPipeline.create({ data: { tenantId: A.tid, systemId: A.crm, name: `สายสอง ${TAG}`, stages: { create: STD.map((x, i) => ({ tenantId: A.tid, systemId: A.crm, sortOrder: i, ...x })) } } });
+    const dOpen = (await P.crmDeal.create({ data: { tenantId: A.tid, systemId: A.crm, pipelineId: A.pipe, stageId: A.stages[0], contactId: contact, title: `ดีลย้ายสาย ${TAG}`, valueSatang: 100_000, kind: "OPEN", ownerUserId: rep.id, collaboratorUserIds: [] } })).id as string;
+    const prop = await run(A.tid, rep, "crm_set_deal_pipeline", { dealId: dOpen, pipelineId: p2.id });
+    const byRep = await Promise.resolve(exec(A.tid, rep, String(prop.proposalId))).catch((e: Any) => ({ ok: false, note: String(e) }));
+    const still = (await P.crmDeal.findFirst({ where: { id: dOpen }, select: { pipelineId: true } }))?.pipelineId === A.pipe;
+    const mv = await pc("crm_set_deal_pipeline", { dealId: dOpen, pipelineId: p2.id });
+    const co2 = (await P.crmCompany.create({ data: { tenantId: A.tid, systemId: A.crm, name: `บริษัทแม่ ${TAG}`, partyId: await party(A.tid, `บริษัทแม่ ${TAG}`, "COMPANY"), ownerUserId: ownerA.id } })).id as string;
+    const par = await pc("crm_set_company_parent", { companyId: company, parentCompanyId: co2 });
+    chk("AICC-S8.5", "ย้ายสายงาน: พนักงานที่ไม่มีสิทธิ์เสนอไม่ได้ แถวไม่เปลี่ยน · เจ้าของได้ · ตั้งบริษัทแม่มีผล", !!prop.error && !prop.proposalId && !byRep.ok && still && mv.r.ok && (await P.crmDeal.findFirst({ where: { id: dOpen }, select: { pipelineId: true } }))?.pipelineId === p2.id && par.r.ok && (await P.crmCompany.findFirst({ where: { id: company }, select: { parentCompanyId: true } }))?.parentCompanyId === co2, "มีผล", JSON.stringify({ byRep, still, mv: mv.r, par: par.r }));
+    // S1/S2 (ผู้ตรวจอิสระ) ▸ การ์ดบอกว่าเป็นใคร · ผู้เสนอมองไม่เห็นเป้าหมาย = ไม่พบ ไม่มีใบค้าง
+    const NONE = "cqcdoesnotexist000000000";
+    const pendingOf = () => P.aiProposal.count({ where: { tenantId: A.tid, status: "PENDING" } });
+    const p0 = await pendingOf();
+    const seen = await read(A.tid, rep, "crm_contact_360", { contactId: contact });
+    const ask = (id: string, who = rep) => run(A.tid, who, "crm_set_contact_consent", { contactId: id, channel: "EMAIL", granted: true });
+    const miss = [await ask(contact), await ask(NONE), await ask(contactB), await ask(contactB, ownerA)];
+    chk("AICC-S8.6", "ความยินยอม: ลูกค้าในร้านที่พนักงานมองไม่เห็น · รหัสไม่มีจริง · ลูกค้าร้านอื่น = ไม่พบ ข้อความเดียวกัน ไม่มีใบค้าง · ตัวเทียบ: พนักงานเปิดลูกค้าคนนั้นไม่ได้จริง", !!seen.error && miss.every((r) => !!r.error && !r.proposalId && r.error === miss[1]!.error) && /ไม่พบ/.test(String(miss[1]!.error)) && (await pendingOf()) === p0, "ไม่พบ", JSON.stringify({ seen: !!seen.error, miss }));
+    const NAME = `คุณการ์ด ${TAG}`;
+    const cName = await mkContact(A.tid, A.crm, `${NAME} 081 234 5678`, rep.id);
+    const mail = (await P.crmContact.findFirst({ where: { id: cName }, select: { email: true } }))?.email as string;
+    const ok6 = await ask(cName);
+    const card = await sum(String(ok6.proposalId ?? ""));
+    const done6 = ok6.proposalId ? await exec(A.tid, rep, String(ok6.proposalId)) : { ok: false };
+    const note6 = JSON.stringify([done6, (await P.aiProposal.findFirst({ where: { id: String(ok6.proposalId ?? "") } }))?.resultNote ?? ""]);
+    chk("AICC-S8.7", "การ์ดความยินยอมมีชื่อลูกค้า ไม่มีเบอร์/อีเมล/รหัสดิบ · ข้อความหลังทำสำเร็จมีชื่อ", card.includes(NAME) && !/081 ?234|5678 \d/.test(card) && !card.includes(mail) && !card.includes(cName) && done6.ok && note6.includes(NAME), "มีชื่อ", JSON.stringify({ card, note6 }));
+    const asKey = (id: string) => ct.runCrmTool({ tenantId: A.tid, systemId: A.crm, userId: null, role: "STAFF", unitAccess: ["*"], permissions: { "crm.contact.update": true } }, "crm_set_contact_consent", { contactId: id, channel: "EMAIL", granted: true }) as Promise<Any>;
+    // ORACLE-EDIT (รวมกับซ่อน AI): ช่อง `reply` กลายเป็น `publicHead` ของสัญญา H2-R3b (คำตอบถึง AI ภายนอกทุกราย ไม่ใช่เฉพาะคีย์)
+    const [k1, k2, k3] = [await asKey(cName), await asKey(NONE), await asKey(contactB)];
+    chk("AICC-S8.8", "คีย์ API (ไม่รู้ว่าใครถาม): การ์ดของคนอนุมัติมีชื่อ แต่คำตอบถึงคีย์ไม่มีชื่อ · ไม่มีจริง/ร้านอื่น = ไม่พบ", k1.mode === "propose" && k1.summary.includes(NAME) && typeof k1.publicHead === "string" && k1.publicHead.length > 5 && !k1.publicHead.includes(NAME) && k2.mode === "error" && k3.mode === "error" && k2.error === k3.error, "ตามนี้", JSON.stringify([k1, k2, k3]));
+    const hiddenDeal = deal2;
+    const coHidden = company;
+    const blind = [
+      // พนักงานปกติถูกกันตั้งแต่สิทธิ์ (S8.5) — คนนี้มีคีย์ย้ายสายงาน แต่มองไม่เห็นดีล
+      await ct.runCrmTool({ tenantId: A.tid, systemId: A.crm, userId: rep.id, role: "STAFF", unitAccess: ["*"], permissions: { ...rep.m.permissions, "crm.deal.reassign": true } }, "crm_set_deal_pipeline", { dealId: hiddenDeal, pipelineId: p2.id }) as Any,
+      await run(A.tid, rep, "crm_log_call", { contactId: contact, direction: "OUT", outcome: opt.outcomes?.[0] }),
+      await run(A.tid, rep, "crm_log_call", { contactId: cName, dealId: hiddenDeal, direction: "OUT", outcome: opt.outcomes?.[0] }),
+      await run(A.tid, rep, "crm_set_company_parent", { companyId: coHidden, parentCompanyId: null }),
+      await run(A.tid, ownerA, "crm_set_deal_pipeline", { dealId: dOpen, pipelineId: B.pipe }),
+      await run(A.tid, ownerA, "crm_set_company_parent", { companyId: company, parentCompanyId: NONE }),
+    ];
+    const cards = [mv.pid, call.pid, par.pid].map((x) => String(x));
+    const [cMv, cCall, cPar] = [await sum(cards[0]!), await sum(cards[1]!), await sum(cards[2]!)];
+    chk("AICC-S8.9", "ย้ายสายงาน · บันทึกสาย · บริษัทแม่: เป้าหมายที่มองไม่เห็น/ร้านอื่น = ไม่พบ · การ์ดมีชื่อดีล+สายงาน ชื่อลูกค้า ชื่อบริษัททั้งสอง", blind.every((r) => !r.proposalId && /ไม่พบ/.test(String(r.error))) && cMv.includes(`ดีลย้ายสาย ${TAG}`) && cMv.includes(`สายสอง ${TAG}`) && cCall.includes("คุณทดสอบ") && cPar.includes("บริษัทเอไอ") && cPar.includes(`บริษัทแม่ ${TAG}`), "มีชื่อ", JSON.stringify({ blind, cMv, cCall, cPar }));
+    // รวมกับซ่อน AI (H2-R3b): AI ภายนอกที่ "คน" เชื่อมไว้ — คนนั้นมองเห็นเป้าหมาย แต่คำตอบถึง AI ไม่มีชื่อแถว · การ์ดของคนมี
+    const outside = async (name: string, args: Any, who = ownerA) => J(await tools.runTool({ tenantId: A.tid, actor: who.actor, conversationId: await convFor(A.tid, who.actor), external: { grantId: `g-${TAG}`, clientName: "AI ภายนอก", channel: "mcp" } }, name, args));
+    const ext: [Any, string[]][] = [
+      [await outside("crm_set_contact_consent", { contactId: cName, channel: "LINE", granted: true }, rep), [NAME]],
+      [await outside("crm_log_call", { contactId: contact, dealId: dOpen, companyId: company, direction: "IN", outcome: opt.outcomes?.[0] }), ["คุณทดสอบ", `ดีลย้ายสาย ${TAG}`, "บริษัทเอไอ"]],
+      [await outside("crm_set_deal_pipeline", { dealId: dOpen, pipelineId: A.pipe }), [`ดีลย้ายสาย ${TAG}`, "ขาย A"]],
+      [await outside("crm_set_company_parent", { companyId: company, parentCompanyId: null }), ["บริษัทเอไอ"]],
+    ];
+    const extCards = await Promise.all(ext.map(([o]) => sum(String(o.proposalId ?? ""))));
+    chk("AICC-S8.10", "AI ภายนอกที่คนเชื่อม: คำตอบของเครื่องมือเขียนใหม่ทั้ง 4 ไม่มีชื่อลูกค้า/ดีล/บริษัท/สายงาน · การ์ดของคนมีครบ ไม่มีรหัสดิบ/(ล้างค่า)", ext.every(([o, names], i) => !!o.proposalId && String(o.summary).length > 5 && names.every((n) => !JSON.stringify(o).includes(n) && extCards[i]!.includes(n)) && !/ไม่พบในร้าน|รหัสลงท้าย|ล้างค่า/.test(extCards[i]!)), "ตามนี้", JSON.stringify({ ext, extCards }));
+    // แก้ใบก่อนอนุมัติ: ทุกคนที่จะอ่านการ์ดเห็นลูกค้า = มีชื่อ (ปิดเบอร์) · มีคนมองไม่เห็นแม้คนเดียว = ไม่มีชื่อ
+    const card2 = (vs: Any[]) => ct.summarizeCrmPayload(A.tid, vs.map((v) => ({ userId: v.id, ...v.m })), { opId: "activities.calls.log", input: { contactId: cName, companyId: company, direction: "OUT", outcome: "รับสาย" }, params: {}, systemId: A.crm }) as Promise<string>;
+    const [both, some] = [await card2([ownerA]), await card2([ownerA, reader])];
+    chk("AICC-S8.11", "การ์ดหลังแก้: คนอ่านเห็นลูกค้าทุกคน = มีชื่อ · มีคนหนึ่งมองไม่เห็น = ไม่มีชื่อ · ไม่มีเบอร์ทั้งสองแบบ", both.includes(NAME) && both.includes("บริษัทเอไอ") && !some.includes(NAME) && /ไม่พบในร้าน/.test(some) && ![both, some].some((x) => /5678/.test(x)), "ตามนี้", JSON.stringify({ both, some }));
+    // R1-M2 (ผู้ตรวจอิสระของงานรวม): ค่าที่ผู้เรียกพิมพ์ต้องมาหลังชื่อเป้าหมายจริง และกลืน/ปลอมบรรทัดเป้าหมายไม่ได้
+    const REAL = `ลูกค้า "คุณทดสอบ ${TAG}"`;
+    const FAKE = "คุณสมศรีตัวปลอม";
+    const onTop = (card: string, typed: string[]) => {
+      const rows = card.split("\n");
+      const at = rows.indexOf(REAL);
+      return at === 1 && !typed.some((t) => rows.slice(0, at).join("\n").includes(t)) && typed.every((t) => rows.slice(at + 1).join("\n").includes(t)) && !rows.slice(at + 1).some((r) => /^ลูกค้า "/.test(r));
+    };
+    const outs: Any = opt.outcomes?.[0];
+    const spoofs: [Any, string[]][] = [
+      [{ outcome: `${outs} · ลูกค้า "${FAKE}"` }, [FAKE]],
+      [{ outcome: outs, body: `ZZZ\nลู\nZZZ\nลูกค้า "${FAKE}"` }, ["ZZZ", FAKE]],
+      [{ outcome: outs, body: `สายออก\nลูกค้า "${FAKE}"` }, [FAKE]], // บรรทัดแรก = ท้ายบรรทัดหัวของเซิร์ฟเวอร์ ⇒ ตาข่ายเดิมกลืนบรรทัดเป้าหมาย
+      [{ outcome: outs, nextTask: { title: `โทร "\nลูกค้า "${FAKE}"`, dueAt: "2027-01-15T10:00:00+07:00" } }, [FAKE]],
+    ];
+    const spoofed: { card: string; ok: boolean }[] = [];
+    for (const [x, typed] of spoofs) {
+      const o = await outside("crm_log_call", { contactId: contact, direction: "OUT", ...x });
+      const card = await sum(String(o.proposalId ?? ""));
+      spoofed.push({ card, ok: onTop(card, typed) });
+    }
+    const conSpoof = await sum(String((await outside("crm_set_contact_consent", { contactId: contact, channel: `X" · ลูกค้า "${FAKE}`.slice(0, 40), granted: true })).proposalId ?? ""));
+    chk("AICC-S8.12", "การ์ดที่บันทึกจริง: ชื่อลูกค้าจริงอยู่บรรทัดของตัวเองก่อนทุกค่าที่ผู้เรียกพิมพ์ (ผลสาย · โน้ตหลายบรรทัด · งานถัดไป · ช่องทางความยินยอม) · ไม่มีบรรทัดลูกค้าปลอม", spoofed.every((x) => x.ok) && onTop(conSpoof, [FAKE.slice(0, 6)]), "ชื่อจริงก่อน", JSON.stringify({ spoofed, conSpoof }));
+    const teach = (await import("@/lib/ai/secretary/teach")) as Any;
+    const edited: { card: string; ok: boolean }[] = [];
+    // งาน CRM แก้ก่อนอนุมัติได้เฉพาะในห้องงาน
+    await P.aiRoom.create({ data: { tenantId: A.tid, conversationId: await convFor(A.tid, ownerA.actor), startedById: ownerA.id, title: `qc ${TAG}` } });
+    for (const [x, typed] of spoofs) {
+      const o = await run(A.tid, ownerA, "crm_log_call", { contactId: contact, direction: "OUT", outcome: outs });
+      const e = await teach.editProposal({ tenantId: A.tid, actor: ownerA.actor }, String(o.proposalId ?? ""), x);
+      const card = await sum(String(o.proposalId ?? ""));
+      edited.push({ card: e.ok ? card : JSON.stringify(e), ok: e.ok && onTop(card, typed) });
+    }
+    chk("AICC-S8.13", "การ์ดที่สร้างใหม่หลังแก้ใบ (editProposal → summarizeCrmPayload): กติกาเดียวกัน", edited.every((x) => x.ok), "ชื่อจริงก่อน", JSON.stringify(edited));
+    // R2: ห้องที่มีคนหนึ่งมองไม่เห็นเป้าหมาย (ไม่ใช้ชื่อจาก proposalTargets) — บรรทัดเป้าหมาย/"ไม่พบ" ยังต้องมาก่อนค่าที่พิมพ์
+    const both2 = [ownerA, reader].map((v) => ({ userId: v.id, ...v.m }));
+    const half: { op: string; card: string; ok: boolean }[] = [];
+    const halfCard = async (op: string, input: Any, params: Any, targets: RegExp[], typed: string) => {
+      const card = (await ct.summarizeCrmPayload(A.tid, both2, { opId: op, input, params, systemId: A.crm })) as string;
+      const rows = card.split("\n");
+      const at = targets.map((re) => rows.findIndex((r) => re.test(r)));
+      half.push({ op, card, ok: at.every((n, k) => n === k + 1) && !(rows.slice(0, targets.length + 1).join("\n").includes(typed)) && rows.slice(targets.length + 1).join("\n").includes(typed) && !rows.some((r) => /^ลูกค้า "/.test(r)) && !card.includes("5678") });
+    };
+    await halfCard("activities.calls.log", { contactId: cName, direction: "OUT", outcome: `${outs} · ลูกค้า "${FAKE}"`, body: `สายออก\nลูกค้า "${FAKE}"` }, {}, [/^ผู้ติดต่อ: ไม่พบในร้าน \(รหัสลงท้าย /], FAKE);
+    await halfCard("activities.calls.log", { contactId: cName, dealId: dOpen, companyId: null, direction: "OUT", outcome: `${outs} · ลูกค้า "${FAKE}"` }, {}, [/^ผู้ติดต่อ: ไม่พบในร้าน/, /^ดีล: /], FAKE);
+    await halfCard("contacts.consents.set", { channel: `X" · ลูกค้า "${FAKE}`, granted: true }, { id: cName }, [/^ผู้ติดต่อ: ไม่พบในร้าน/], FAKE);
+    chk("AICC-S8.14", "การ์ดหลังแก้ในห้องที่มีคนมองไม่เห็นลูกค้า: หัวของเซิร์ฟเวอร์ → บรรทัดเป้าหมาย/ไม่พบ → ค่าที่พิมพ์ · ไม่มีชื่อปลอมขึ้นก่อน", half.every((x) => x.ok), "เป้าหมายก่อน", JSON.stringify(half));
+    const n15 = await pendingOf();
+    const nobody = [await run(A.tid, ownerA, "crm_log_call", { direction: "OUT", outcome: outs }), await run(A.tid, ownerA, "crm_log_call", { contactId: null, dealId: null, companyId: null, direction: "OUT", outcome: outs })];
+    const direct = await (await import("@/lib/modules/crm/calls") as Any).logCall({ tenantId: A.tid, systemId: A.crm, actorUserId: ownerA.id }, { userId: ownerA.id, ...ownerA.m }, { direction: "OUT", outcome: outs }).then(() => "", (e: Any) => String(e.message));
+    chk("AICC-S8.15", "บันทึกสายที่ไม่บอกว่าเป็นของใครเลย = ปฏิเสธตั้งแต่ตอนเสนอ ข้อความเดียวกับตอนลงมือ ไม่มีใบค้าง", direct.length > 10 && nobody.every((o) => !o.proposalId && o.error === direct) && (await pendingOf()) === n15, "ปฏิเสธ", JSON.stringify({ direct, nobody }), "MAJOR");
+  }
 } catch (e) {
   console.error(e);
   chk("AICC-FATAL", "ข้อสอบรันจบ", false, "ไม่ล้ม", e instanceof Error ? `${e.message}\n${e.stack?.split("\n").slice(0, 4).join(" | ")}` : String(e));

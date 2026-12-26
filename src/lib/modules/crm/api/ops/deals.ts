@@ -6,6 +6,7 @@
 // AUDIT-CLASS X9: delete = danger · APPROVAL_REQUIRED ของรายการสินค้า = 409 approval_required + approvalRequestId (ไม่มีอะไรถูกใช้จริง)
 
 import { z } from "zod";
+import { actorVia } from "@/lib/api/actor";
 import * as deals from "../../deals";
 import * as pipelines from "../../pipelines";
 import { DEAL_SORTS, FORECAST_CATEGORIES, FORECAST_GROUPS } from "../../deals-shared";
@@ -155,7 +156,7 @@ const create = defineCrmOp({
     if (!(await contacts.briefFor(crmCtxOf(actor), crmActorOf(actor), { contactId: input.contactId }))) throw crmApiError(404, "not_found", "ไม่พบผู้ติดต่อนี้ในระบบ CRM นี้", "The contact was not found in this CRM system.");
     assertNoTeamFilter(actor, "ดีล");
     assertOwnerInFilter(actor, input.ownerUserId ?? actor.userId ?? null);
-    const deal = await deals.createDeal(crmCtxOf(actor), crmActorOf(actor), { ...input, sourceKind: "API" });
+    const deal = await deals.createDeal(crmCtxOf(actor), crmActorOf(actor), { ...input, sourceKind: actorVia(actor) === "app" ? null : "API" }); // native C2a-R1 ▸ คนเปิดเองในแอป = เท่าปุ่มเว็บ (ไม่ระบุที่มา) ◂
     return { dealId: deal.id, deal };
   },
 });

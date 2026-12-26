@@ -45,7 +45,7 @@ import { notifyStaff, type CrmNotifyDeps } from "./notifications";
 import { CRM_STALE_DAYS_DEFAULT } from "./notifications-shared";
 import { crmStaleDaysDefaultOf } from "./settings";
 // CRM C1.6 ▸ การ์ดบอร์ดงานของดีลใน getDeal360 ◂
-import { auditSystemActivity, dealKanbanCards, recordSystemActivityInTx, type DealKanbanCard } from "./activities";
+import { auditSystemActivity, dealKanbanCards, mentionOptions, recordSystemActivityInTx, type DealKanbanCard } from "./activities";
 import {
   HIDDEN_CONTACT_NAME, // CRM C5.5-fix10 ◂
   DEAL_BOARD_CARDS_MAX,
@@ -2277,6 +2277,17 @@ export async function lostReasonOptions(ctx: DealsCtx, actor: MemberActor): Prom
 export async function ownerOptions(ctx: DealsCtx, actor: MemberActor): Promise<{ id: string; name: string }[]> {
   const a = await enter(ctx, actor);
   return companies.ownerOptions(coCtx(ctx), a);
+}
+
+/**
+ * native C2a ▸ คนที่รับเป็นผู้ดูแลได้จริง: อยู่ใน `ownerOptions` และรับคำเชิญแล้ว + ใช้ CRM ได้ (`mentionOptions` — ไม่รวมตัวเอง จึงเติมตัวเอง)
+ * ชื่อที่ตั้งเป็นอีเมล = "ผู้ใช้" (ไม่คืนข้อมูลติดต่อของพนักงาน) · หน้าเว็บยังใช้ `ownerOptions` เดิม ◂
+ */
+export async function assignableOwners(ctx: DealsCtx, actor: MemberActor): Promise<{ id: string; name: string; me: boolean }[]> {
+  const a = await enter(ctx, actor);
+  const [all, crm] = await Promise.all([companies.ownerOptions(coCtx(ctx), a), mentionOptions(ctx, a)]);
+  const ok = new Set([a.userId, ...crm.map((m) => m.id)]);
+  return all.filter((o) => ok.has(o.id)).map((o) => ({ id: o.id, name: !o.name.trim() || o.name.includes("@") ? "ผู้ใช้" : o.name, me: o.id === a.userId }));
 }
 
 /** บริษัทที่ผู้ติดต่อคนนี้อยู่ (ลิงก์ที่ยังใช้งาน) — ช่องเลือกบริษัทของฟอร์มเพิ่มดีล */
