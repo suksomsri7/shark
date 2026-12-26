@@ -7,11 +7,12 @@ import { useFront, useLeave } from "./useFront";
 import { crmApi, isDenied, loadFail, newKey, openIn, whyOf, type LoadFail, type Scope, type Why } from "./api";
 import { emitChanged, onChanged, say } from "./bus";
 import { saveLinesFlow, withApproval } from "./dealAct";
+import { dealGo } from "./dealCmd";
 import { isBoss } from "./dealMenu";
 import { DOC_BODY, type DocKind, type LinesBody } from "./dealMoney";
 import { DealStore, type DealData, type DealNotice, type Forecast } from "./dealStore";
 import { draftOf, returnNote, takeNote } from "./drafts";
-import { learnDeal, runAct, type Target } from "./entityAct";
+import { askOwner, learnDeal, runAct, type Target } from "./entityAct";
 import type { Ask, Extra } from "./moves";
 import { useCrmT } from "./strings";
 import { lateMoveText, moveBar, useBar } from "./useBar";
@@ -62,7 +63,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       newKey,
       nowMs: () => Date.now(),
       sleep,
-      onLoaded: (v) => learnDeal({ who: owner, kind: "deal", id: dealId }, v.deal.docs.map((x) => x.type)),
+      onLoaded: (v) => learnDeal({ who: owner, kind: "deal", id: dealId }, v.deal.docs.map((x) => x.type), v.deal.ownerId),
       onData: (d) => {
         setData(d);
         setScope((s) => (s?.systemId === at ? s : sc()));
@@ -87,13 +88,13 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
         emitChanged("deal", tenantId); // จอดีลต้องแสดงขั้นจริง (ไม่ได้คำตอบ = อาจย้ายไปแล้วก็ได้)
         say({ owner, text: lateMoveText(m, tRef.current), bad: true });
       },
-      onGone: (title) => {
+      onGone: (title, by) => {
         setData(null);
         setAsk(null);
         setSheet(null);
         clear();
         emitChanged("deal", tenantId); // การ์ดหายจากจอดีล
-        say({ owner, text: tRef.current("dealGone", { title }), bad: true, leaving: true });
+        say({ owner, text: tRef.current(by === "deleted" ? "dealDeleted" : by === "moved" ? "dealHanded" : "dealGone", { title }), bad: !by, leaving: true });
         leave();
       },
     });
@@ -139,6 +140,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
   const draft = draftOf(owner, dealId ?? "");
   // ── แผ่นของดีล: ใบ/ระบบจับไว้ตอนกด · รหัสกันซ้ำคงเดิมเมื่อยังไม่รู้ผล (entityAct.ts) ──
   const did = dealId ?? "";
+  const ownerNow = data?.deal.ownerId ?? null;
   const act = useCallback(
     async (name: string, body: unknown, go: (s: Scope, key: string) => Promise<unknown>, load: "all" | "none" = "all"): Promise<Why | null> => {
       if (!store || !scope) return { text: tRef.current("failed"), unsure: false };
@@ -171,16 +173,27 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
     edit: useCallback((body: { title?: string; valueSatang?: number; expectedCloseAt?: string | null }) => act("edit", body, (s, k) => crmApi.updateDeal(s, did, body, k)), [act, did]),
     setForecast: useCallback((v: Forecast) => act("forecast", v, (s, k) => crmApi.updateDeal(s, did, { forecastCategory: v }, k)), [act, did]),
     /** op deals.reassign — โอนแล้วตัวเองมองไม่เห็น = โหลดซ้ำได้ 404 แล้วปิดเอง */
-    assign: useCallback((userId: string) => withApproval((watch) => act("owner", userId, (s, k) => watch(() => crmApi.assignDeal(s, did, userId, k)))), [act, did]),
+    assign: useCallback(
+      async (userId: string) => {
+        askOwner({ who: owner, kind: "deal", id: did }, ownerNow);
+        store?.expect("moved");
+        const r = await withApproval((watch) => act("owner", userId, (s, k) => watch(() => dealGo.assign(did, userId)(s, k))));
+        if (r.asked || (r.why && !r.why.unsure)) store?.expect(null);
+        return r;
+      },
+      [act, did, owner, ownerNow, store],
+    ),
     /** op deals.pipeline.set */
     movePipeline: useCallback((pipelineId: string) => act("pipeline", pipelineId, (s, k) => crmApi.setPipeline(s, did, pipelineId, k)), [act, did]),
     /** op deals.reopen */
-    reopen: useCallback((body: { stageId: string; reason: string }) => act("reopen", body, (s, k) => crmApi.reopenDeal(s, did, body, k)), [act, did]),
+    reopen: useCallback((body: { stageId: string; reason: string }) => act("reopen", body, dealGo.reopen(did, body)), [act, did]),
     /** op deals.delete — สำเร็จ = ปิดจอ/แผงเอง (ข้อความขึ้นที่จอถัดไป) */
     remove: useCallback(
       async (reason: string) => {
         store?.commitTick();
-        const why = await act("delete", reason, (s, k) => crmApi.deleteDeal(s, did, reason, k), "none");
+        store?.expect("deleted"); // คำตอบหายแล้วโหลดไม่พบ = ลบสำเร็จ ไม่ใช่ "คนอื่นลบ"
+        const why = await act("delete", reason, dealGo.remove(did, reason), "none");
+        if (why && !why.unsure) store?.expect(null);
         if (!why && store?.live.alive) {
           store.removed();
           setData(null);
@@ -197,7 +210,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       async (doc: DocKind) => {
         let created = true;
         const why = await act(doc, DOC_BODY[doc], async (s, k) => {
-          const r = await crmApi.issueDoc(s, did, doc, DOC_BODY[doc], k);
+          const r = await dealGo.issue(did, doc)(s, k);
           created = r?.created !== false;
         });
         return { why, created };

@@ -1,6 +1,6 @@
 // ความเคลื่อนไหวเต็มจอ (C5 · แบบ Timeline.png) — โทรศัพท์เปิดจากจอดีล/ลูกค้า · แท็บเล็ตปกติเป็นเนื้อในแผง มาที่นี่เฉพาะลิงก์ตรง
 //   params: dealId หรือ contactId · ?sys=<systemId> (ไม่มี = หาเอง)
-//   ของลูกค้าไม่เรียก contacts.get (เปิดดูหนึ่งครั้ง = ร่องรอยการเข้าดูข้อมูลติดต่อหนึ่งแถว)
+//   ของลูกค้าไม่เรียก contacts.get (แถบว่าง = ถาม contacts.brief ว่ามองเห็นไหม ครั้งเดียว · เปิดดูหนึ่งครั้ง = ร่องรอยการเข้าดูข้อมูลติดต่อหนึ่งแถว)
 import { useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useWideScreen } from "@/src/components/ui/page";
@@ -38,7 +38,7 @@ function OfDeal(p: Props) {
   useEar(who, (s) => ctl.say(s.text, s.bad), true);
   return (
     <CrmShell testID="crm.timeline" wide={wide} sys={p.sys} tenantId={tenantId} home="/crm/n/deals" still={false}>
-      <TimelineBody of={{ kind: "deal", id: p.id }} sys={p.sys} tenantId={tenantId} wide={wide} moves={ctl.data?.deal.history} rev={ctl.noted} bar={ctl.bar} onCloseBar={ctl.closeBar} foot={ctl.data ? <DealFoot ctl={ctl} data={ctl.data} wide={wide} /> : undefined} onClose={close} />
+      <TimelineBody of={{ kind: "deal", id: p.id }} sys={p.sys ?? ctl.scope?.systemId ?? null} tenantId={tenantId} wide={wide} moves={ctl.data?.deal.history} owner={{ ready: !!ctl.data, fail: ctl.error, retry: ctl.retry }} rev={ctl.noted} bar={ctl.bar} onCloseBar={ctl.closeBar} foot={ctl.data ? <DealFoot ctl={ctl} data={ctl.data} wide={wide} /> : undefined} onClose={close} />
     </CrmShell>
   );
 }

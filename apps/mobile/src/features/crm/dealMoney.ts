@@ -28,12 +28,20 @@ const WHY: Partial<Record<DocState, CrmKey>> = { voided: "whyVoided", invoiced: 
 /** เหตุผลที่ปุ่มปิดอยู่ (null = กดได้ หรือมีใบแล้ว) */
 export const docWhy = (s: DocState): CrmKey | null => WHY[s] ?? null;
 
-/** ปุ่มหลักของจอรายการสินค้า: ใบเสนอราคาก่อน · มีแล้ว = ใบแจ้งหนี้ · มีครบ = ไม่มีปุ่ม */
+/** บอกในแผ่นก่อนกด (ไม่ขวาง — เว็บออกได้เหมือนกัน): เอกสารใช้ชุดเดิมขณะมีส่วนลดรออนุมัติ · ออกใบแจ้งหนี้ก่อน = ออกใบเสนอราคาไม่ได้อีก (app-view.ts quoteBeforeInvoice) */
+export const docNotes = (kind: DocKind, d: Pick<Deal, "docs" | "waitingApproval">): CrmKey[] => [
+  ...(d.waitingApproval ? (["docOldItems"] as const) : []),
+  ...(kind === "invoice" && !d.docs.some((x) => x.type === TYPE.quote) ? (["docNoQuoteAfter"] as const) : []),
+];
+
+/** ปุ่มหลักของจอรายการสินค้า: ใบเสนอราคาก่อน · มีแล้ว/ถูกยกเลิก = ใบแจ้งหนี้ · ลูกค้าปฏิเสธใบเสนอราคา = ไม่ชวน (ยังออกได้จากเมนู ⋯) · มีครบ = ไม่มีปุ่ม */
 export function nextDoc(d: Money): { kind: DocKind; off: CrmKey | null } | null {
   const q = docState("quote", d);
-  if (q !== "has") return { kind: "quote", off: docWhy(q) };
+  if (q !== "has" && q !== "voided") return { kind: "quote", off: docWhy(q) };
   const i = docState("invoice", d);
-  return i === "has" ? null : { kind: "invoice", off: docWhy(i) };
+  const no = d.docs.filter((x) => x.type === TYPE.quote && !dead(x.status));
+  if (i === "has" || (no.length && no.every((x) => x.status === "REJECTED"))) return null;
+  return { kind: "invoice", off: docWhy(i) };
 }
 export const docLabel = (type: string): CrmKey => (type === "QUOTATION" ? "doc_QUOTATION" : type === "INVOICE" ? "doc_INVOICE" : "doc_OTHER");
 const STATUS: Record<string, CrmKey> = { DRAFT: "ds_DRAFT", AWAITING_ACCEPT: "ds_AWAITING_ACCEPT", ACCEPTED: "ds_ACCEPTED", REJECTED: "ds_REJECTED", AWAITING_PAYMENT: "ds_AWAITING_PAYMENT", PARTIAL: "ds_PARTIAL", PAID: "ds_PAID", VOIDED: "ds_CANCEL", CANCELLED: "ds_CANCEL" };

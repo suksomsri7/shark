@@ -52,6 +52,9 @@ export type DealFetch = { deal: Deal; tasks: Task[] | null };
 export type DealData = DealFetch & { canMove: boolean; canTick: boolean; canNote: boolean; done: ReadonlySet<string>; now: number };
 export type DealNotice = MoveNotice | { kind: "ticked"; taskId: string } | { kind: "noted" } | { kind: "cannot"; what: "tick" | "note" };
 
+/** คำสั่งของเราเองที่ทำให้ใบนี้หายไปได้ (ใช้เลือกข้อความเมื่อโหลดแล้วไม่พบ) */
+export type GoneBy = "deleted" | "moved";
+
 export type DealDeps = {
   open(): Promise<DealFetch>;
   send(dealId: string, body: MoveBody, key: string): Promise<unknown>;
@@ -75,7 +78,7 @@ export type DealDeps = {
   onLate(what: "tick" | "note", title: string, unsure: boolean): void;
   onLateMove(m: LateMove): void;
   /** ดีลที่เปิดอยู่ถูกลบ/โอนไปจนมองไม่เห็นแล้ว — ครั้งเดียว · ข้อมูลบนจอถูกทิ้งแล้ว */
-  onGone(title: string): void;
+  onGone(title: string, by: GoneBy | null): void;
 };
 
 export class DealStore {
@@ -86,6 +89,7 @@ export class DealStore {
   private done = new Set<string>();
   private wait: { id: string; key: string } | null = null;
   private off = { tick: false, note: false };
+  private mine: GoneBy | null = null;
   private readonly seers = new Set<Seen>();
 
   constructor(private readonly deps: DealDeps) {
@@ -94,6 +98,7 @@ export class DealStore {
       sleep: deps.sleep,
       accept: (v) => {
         this.base = v;
+        this.mine = null; // ยังเห็นดีลอยู่ = คำสั่งนั้นไม่ได้ทำให้หาย · หายทีหลังเป็นเรื่องอื่น
         const left = new Set((v.tasks ?? []).map((x) => x.id));
         for (const id of this.done) if (!left.has(id)) this.done.delete(id);
         deps.onLoadError(null);
@@ -109,7 +114,7 @@ export class DealStore {
           this.data = null;
           this.wait = null; // ปิดงานของดีลที่มองไม่เห็นแล้วไม่ได้
           deps.onLoadError(e);
-          return deps.onGone(title);
+          return deps.onGone(title, s === 404 ? this.mine : null);
         }
         if (first || !this.base) deps.onLoadError(e);
         else if (!quiet) deps.onNotice({ kind: "failed", error: e });
@@ -146,7 +151,7 @@ export class DealStore {
     void this.live.load(true);
     return () => void this.seers.delete(on);
   }
-  /** คำสั่งเขียนหนึ่งตัวจากแผ่นของดีล: จอเปลี่ยนจากการโหลดซ้ำเท่านั้น (ยอดเงิน/ขั้น/เอกสารคิดที่เซิร์ฟเวอร์) · ถูกปฏิเสธชัดเจน = ไม่โหลด · ไม่รู้ผล = ถามของจริง + จอดีลถามด้วย */
+  /** คำสั่งเขียนหนึ่งตัวจากแผ่นของดีล: จอเปลี่ยนจากการโหลดซ้ำเท่านั้น (ยอดเงิน/ขั้น/เอกสารคิดที่เซิร์ฟเวอร์) · ไม่มีสิทธิ์ = ไม่โหลด · ไม่รู้ผล = ถามของจริง + จอดีลถามด้วย */
   async write<R>(fn: () => Promise<R>, after: After<DealFetch, R> = { load: "all" }): Promise<R> {
     this.live.begin();
     let r: R;
@@ -155,12 +160,16 @@ export class DealStore {
     } catch (e) {
       const s = statusOf(e);
       if (unsureOf(e)) this.deps.onWritten();
-      this.live.end(s !== 403 && s !== 422);
+      this.live.end(s !== 403); // 422 = ปุ่มเปิดอยู่เพราะจอเก่า ⇒ โหลดของจริง
       throw e;
     }
     this.deps.onWritten();
     this.live.end(after.load !== "none");
     return r;
+  }
+  /** สั่งลบ/โอนเอง (ก่อนส่ง) · null = ถูกปฏิเสธชัดเจน */
+  expect(by: GoneBy | null): void {
+    this.mine = by;
   }
   /** ลบดีลสำเร็จแล้ว: ทิ้งข้อมูล ไม่ถามซ้ำให้ได้ 404 (ไม่ใช่ "ถูกลบโดยคนอื่น") */
   removed(): void {

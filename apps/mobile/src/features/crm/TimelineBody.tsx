@@ -13,7 +13,8 @@ import type { StageMove } from "./dealStore";
 import { TextLink } from "./sheetKit";
 import { UndoBar } from "./sheets";
 import { useCrmT } from "./strings";
-import { FILTERS, actLine, emptyOf, mergeTimeline, moveLine, type Entry } from "./timeline";
+import { FILTERS, actLine, emptyOf, mergeTimeline, moveLine, timelineView, type Entry } from "./timeline";
+import type { LoadFail } from "./api";
 import { CrmTopBar } from "./TopBar";
 import { EmptyView, LoadErrorView } from "./ui";
 import type { Bar } from "./useBar";
@@ -25,19 +26,21 @@ const NO_MOVES: readonly StageMove[] = [];
 /** เนื้อยาวกว่านี้ = พับ แตะเพื่ออ่านทั้งหมด */
 const FOLD = 6;
 
-export function TimelineBody({ of, sys, tenantId, wide, moves = NO_MOVES, rev = 0, bar, onCloseBar, foot, onClose }: { of: TimelineOf; sys: string | null; tenantId: string; wide: boolean; moves?: readonly StageMove[]; /** เปลี่ยน = โหลดใหม่ (จดโน้ตสำเร็จ) */ rev?: number; bar: Bar | null; onCloseBar: () => void; /** แถบล่าง (จดโน้ตของดีล · มีแถบข้อความในตัว) */ foot?: ReactNode; onClose: () => void }) {
+/** ดีลของแถบนี้โหลดได้ไหม (deals.get ที่จอเรียกอยู่แล้ว) — แถบว่างเพราะมองไม่เห็นดีล ≠ ยังไม่มีความเคลื่อนไหว */
+export type OwnerLoad = { ready: boolean; fail: LoadFail | null; retry: () => void };
+
+export function TimelineBody({ of, sys, tenantId, wide, moves = NO_MOVES, owner, seen, rev = 0, bar, onCloseBar, foot, onClose }: { of: TimelineOf; sys: string | null; tenantId: string; wide: boolean; moves?: readonly StageMove[]; owner?: OwnerLoad; /** รู้แล้วว่าเห็นลูกค้าคนนี้ */ seen?: boolean; /** เปลี่ยน = โหลดใหม่ (จดโน้ตสำเร็จ) */ rev?: number; bar: Bar | null; onCloseBar: () => void; /** แถบล่าง (จดโน้ตของดีล · มีแถบข้อความในตัว) */ foot?: ReactNode; onClose: () => void }) {
   const t = useCrmT();
   const { c } = useTheme();
   const lang = useLang();
   const insets = useSafeAreaInsets();
   useHardwareBack(onClose);
-  const s = useTimeline(of, sys, tenantId, rev);
+  const s = useTimeline(of, sys, tenantId, rev, seen);
   const [pulling, setPulling] = useState(false);
   const now = Date.now();
   const rows = mergeTimeline(s.acts, moves, s.more, s.filter);
   const none = emptyOf(s.filter);
-  // ไม่มีกิจกรรมแต่ดีลเคยย้ายขั้น = ยังมีแถวให้ดู
-  const view = s.view === "empty" && rows.length ? "rows" : s.view;
+  const view = timelineView({ list: s.view, rows: rows.length, owner: !owner || owner.ready ? "ok" : owner.fail ? "fail" : "wait" });
   const failRow = s.fail ? (
     <View testID="crm.timeline.list-error" accessibilityLiveRegion="polite" style={styles.fail}>
       <Text style={[styles.failT, { color: c.status.fail }]}>{t(s.failed === "more" ? "moreFailed" : "refreshFailed", { why: s.fail.text })}</Text>
@@ -64,6 +67,10 @@ export function TimelineBody({ of, sys, tenantId, wide, moves = NO_MOVES, rev = 
       ) : view === "error" && s.fail ? (
         <View style={styles.state}>
           <LoadErrorView testID="crm.timeline.load-error" fail={s.fail} onRetry={s.retry} onBack={onClose} />
+        </View>
+      ) : view === "owner-error" && owner?.fail ? (
+        <View style={styles.state}>
+          <LoadErrorView testID="crm.timeline.load-error" fail={owner.fail} onRetry={owner.retry} onBack={onClose} />
         </View>
       ) : view === "empty" ? (
         <EmptyView testID="crm.timeline.empty" title={t(none.title)} sub={t(none.sub)} />

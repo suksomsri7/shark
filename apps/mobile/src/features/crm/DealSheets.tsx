@@ -8,13 +8,14 @@ import { useTheme } from "@/src/theme/index";
 import { crmApi, crmErrorText } from "./api";
 import { useAlready } from "./ContactSheets";
 import { DayBox, MonthPick } from "./DayPick";
+import { deleteReady, ownerTap } from "./dealCmd";
 import { dealPatch, fieldsOf, lockedFields, valueProblem } from "./dealEdit";
-import { REASON_MIN, dealMenu, kindOf, pipelineChoices, reopenEffects, reopenReady } from "./dealMenu";
-import { QUOTE_DAYS, docState, docWhy, type DocKind } from "./dealMoney";
+import { dealMenu, kindOf, pipelineChoices, reopenEffects, reopenReady } from "./dealMenu";
+import { QUOTE_DAYS, docNotes, docState, docWhy, type DocKind } from "./dealMoney";
 import type { Deal, Forecast } from "./dealStore";
 import { money, typedBaht } from "./format";
 import { LinesSheet } from "./LinesSheet";
-import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, FreshNote, MenuRow, SheetTitle, SureView, TextLink } from "./sheetKit";
+import { Box, BusyText, ChoiceRow, ErrorText, FadeList, FieldLabel, FreshNote, MenuRow, SheetTitle, SureView, TextLink } from "./sheetKit";
 import { useCrmT, type CrmKey } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import type { DealCtl } from "./useDeal";
@@ -93,7 +94,7 @@ function Edit({ ctl, d }: P) {
       <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
         <SheetTitle title={t("editDeal")} />
         {e.ready ? null : <FreshNote fresh={e.fresh} testID="crm.deal.edit" />}
-        <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <FadeList testID="crm.deal.edit.list" toEnd={day}>
           <FieldLabel text={labels.title} />
           <Box testID="crm.deal.edit.title" label={labels.title} value={e.v.title} editable={!off.title && e.ready} onChangeText={(x) => e.type("title", x)} maxLength={200} />
           {why(off.title)}
@@ -114,7 +115,7 @@ function Edit({ ctl, d }: P) {
           ) : null}
           {e.v.closeAt ? <TextLink testID="crm.deal.edit.day-clear" label={t("clearDate")} disabled={!e.ready} onPress={() => (setDay(false), e.type("closeAt", ""))} /> : null}
           <ErrorText testID="crm.deal.edit.error" text={bad ?? e.error} />
-        </ScrollView>
+        </FadeList>
         <View style={styles.cta}>
           <CtaButton flat testID="crm.deal.edit.save" label={t(e.busy ? "saving" : "save")} disabled={e.busy || !e.ready} onPress={save} />
         </View>
@@ -161,12 +162,16 @@ function Owner({ ctl, d }: P) {
   const o = useList(() => (ctl.scope ? crmApi.owners(ctl.scope) : null));
   const fresh = useFresh(ctl.store);
   const asked = useRef(false);
+  const [to, setTo] = useState<string | null>(null);
   const okText = () => t(asked.current ? "sentApproval" : "saved");
   const s = useSend({ who: ctl.who, what: t("changeOwner"), title: d.title, okText, lateOk: () => (asked.current ? t("sentApproval") : t("lateSaved", { what: t("changeOwner"), title: d.title })) });
+  // ครั้งก่อนไม่รู้ผล แล้วค่าจริงบอกว่าโอนแล้ว = จบ · ยังคนเดิม = กดซ้ำได้คำขอใบเดิม (entityAct.ts askOwner)
+  useAlready(s.unsure && !s.busy && !!to && d.ownerId === to, ctl, t("saved"));
   const pick = (id: string) =>
-    d.ownerId === id && !s.unsure
+    ownerTap({ now: d.ownerId, to: id, unsure: s.unsure }) === "close"
       ? ctl.close()
       : void s.run(async () => {
+          setTo(id);
           const r = await ctl.assign(id);
           asked.current = r.asked;
           return r.why;
@@ -246,23 +251,28 @@ function Pipeline({ ctl, d }: P) {
 }
 
 /** สองจังหวะของงานชั้น 4: กรอก → หน้ายืนยันที่บอกผล → ส่ง (ไม่ใช้ Alert) */
-function TwoStep({ id, ctl, title, sub, fresh, ready, sure, effects, go, going, busy, error, onSend, children }: { id: string; ctl: DealCtl; title: string; sub: string; fresh: Fresh; ready: boolean; /** หัวของหน้ายืนยัน */ sure: string; effects: string[]; go: string; going: string; busy: boolean; error: string | null; onSend: () => void; children: ReactNode }) {
+function TwoStep({ id, ctl, title, sub, danger, fresh, unsure, ready, sure, effects, go, going, busy, error, onSend, children }: { id: string; ctl: DealCtl; title: string; sub: string; /** ย้อนไม่ได้ */ danger?: boolean; fresh: Fresh; /** ครั้งล่าสุดไม่รู้ผล */ unsure: boolean; ready: boolean; /** หัวของหน้ายืนยัน */ sure: string; effects: string[]; go: string; going: string; busy: boolean; error: string | null; onSend: () => void; children: ReactNode }) {
   const t = useCrmT();
   const pad = useSheetPad();
   const [step, setStep] = useState<1 | 2>(1);
+  const { retry } = fresh;
+  // ไม่รู้ผล = ถามค่าจริงก่อนให้กดยืนยันอีก (แบบเดียวกับออกเอกสาร)
+  useEffect(() => {
+    if (unsure) retry();
+  }, [unsure, retry]);
   const two = step === 2;
   return (
     <CrmSheet visible onClose={ctl.close} onBack={() => (two ? setStep(1) : ctl.setSheet("menu"))} testID={`crm.deal.${id}-sheet`}>
       {two ? (
-        <SureView testID={`crm.deal.${id}`} title={sure} effects={effects} error={error} go={busy ? going : go} busy={busy} disabled={!ready} onBack={() => setStep(1)} onGo={onSend} />
+        <SureView testID={`crm.deal.${id}`} title={sure} effects={effects} error={error} note={<FreshNote fresh={fresh} testID={`crm.deal.${id}`} />} go={busy ? going : go} busy={busy} danger={danger} disabled={!ready} onBack={() => setStep(1)} onGo={onSend} />
       ) : (
         <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
           <SheetTitle title={title} sub={sub} />
           <FreshNote fresh={fresh} testID={`crm.deal.${id}`} />
-          <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <FadeList testID={`crm.deal.${id}.list`}>
             {children}
             <ErrorText testID={`crm.deal.${id}.error`} text={error} />
-          </ScrollView>
+          </FadeList>
           <View style={styles.cta}>
             <CtaButton flat testID={`crm.deal.${id}.next`} label={t("reopenNext")} disabled={busy || !ready} onPress={() => setStep(2)} />
           </View>
@@ -292,6 +302,7 @@ function Reopen({ ctl, d }: P) {
       title={t("reopenDeal")}
       sub={t("reopenSub")}
       fresh={fresh}
+      unsure={s.unsure}
       ready={reopenReady({ stageId: to, reason, known: fresh.state === "ok" })}
       sure={t("reopenSure", { title: d.title })}
       effects={[...(stage ? [t("reopenWhere", { stage: stage.name })] : []), ...reopenEffects(d).flatMap((k) => t(k).split(" · "))]}
@@ -319,7 +330,7 @@ function Delete({ ctl, d }: P) {
   const gone = () => t("dealDeleted", { title: d.title });
   const s = useSend<string>({ who: ctl.who, what: t("deleteGo"), title: d.title, okText: gone, lateOk: gone, leaving: true, draftKey: key, why: kept?.why });
   return (
-    <TwoStep id="delete" ctl={ctl} title={t("deleteDeal")} sub={d.title} fresh={fresh} ready={reason.trim().length >= REASON_MIN && fresh.state === "ok"} sure={t("deleteTitle", { title: d.title })} effects={t("deleteSub").split(" · ")} go={t("deleteGo")} going={t("deleting")} busy={s.busy} error={s.error} onSend={() => void s.run(() => ctl.remove(reason.trim()), ctl.close, () => reason)}>
+    <TwoStep id="delete" danger ctl={ctl} title={t("deleteDeal")} sub={d.title} fresh={fresh} unsure={s.unsure} ready={deleteReady({ reason, known: fresh.state === "ok" })} sure={t("deleteTitle", { title: d.title })} effects={t("deleteSub").split(" · ")} go={t("deleteGo")} going={t("deleting")} busy={s.busy} error={s.error} onSend={() => void s.run(() => ctl.remove(reason.trim()), ctl.close, () => reason)}>
       <FieldLabel text={t("reason")} />
       <Box testID="crm.deal.delete.reason" label={t("reason")} value={reason} onChangeText={setReason} maxLength={500} autoFocus />
     </TwoStep>
@@ -363,6 +374,7 @@ function Doc({ ctl, d, kind }: P & { kind: DocKind }) {
       {/* ยอดจากเซิร์ฟเวอร์ (deals.get) */}
       {line(t("docAmount"), money(d.valueSatang), true)}
       {kind === "quote" ? <Text style={[styles.note, { color: c.textDim }]}>{t("quoteDays", { n: QUOTE_DAYS })}</Text> : null}
+      {st === "ok" ? docNotes(kind, d).map((k) => <Text key={k} testID={`crm.deal.${kind}.note.${k}`} style={[styles.note, { color: c.textDim }]}>{t(k)}</Text>) : null}
       <FreshNote fresh={fresh} testID={`crm.deal.${kind}`} />
       <ErrorText testID={`crm.deal.${kind}.error`} text={known && why ? t(why) : known && s.unsure ? t("docNotYet") : s.error} />
       <View style={styles.cta}>

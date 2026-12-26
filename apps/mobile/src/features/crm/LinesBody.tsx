@@ -80,7 +80,7 @@ function Main({ ctl, d }: { ctl: DealCtl; d: Deal }) {
       <View style={styles.head}>
         <Section title={t("items")} n={d.items.length} />
         {/* op: deals.lines.set */}
-        {off ? null : <TextLink testID="crm.deal-lines.edit" label={t(d.items.length ? "edit" : "addItem")} onPress={() => ctl.setSheet("lines")} />}
+        {off ? null : <TextLink quiet testID="crm.deal-lines.edit" label={t(d.items.length ? "edit" : "addItem")} onPress={() => ctl.setSheet("lines")} />}
       </View>
       {off ? <Text testID="crm.deal-lines.edit-why" style={[styles.note, { color: c.textDim }]}>{t(off)}</Text> : null}
       <List>

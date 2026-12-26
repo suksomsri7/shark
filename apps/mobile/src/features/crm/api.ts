@@ -67,6 +67,9 @@ async function send<T>(scope: Scope, method: Method, path: string, o: CallOpts, 
 /** ขาดสิทธิ์ของปุ่มนั้น (ไม่ใช่แค่ดีลใบนี้) */
 export const isDenied = (e: unknown): boolean => codeOf(e) === "scope_missing";
 
+/** คำสั่งรายการตอบว่าง แต่ตัวตั้งของมันมองไม่เห็น = ไม่พบ หรือไม่มีสิทธิ์ดู (รูปเดียวกับ 404 ของเซิร์ฟเวอร์) */
+export const notSeen = (): Error => new CrmApiError(404, "not_found");
+
 /** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน) */
 export function crmErrorText(e: unknown): string {
   const lang = getLang();
@@ -217,6 +220,8 @@ export const crmApi = {
     const r = await call<{ items: ApiAct[]; nextCursor: string | null }>(s, "GET", "/activities", { query: { ...q, take: "30" }, signal });
     return { items: r.items.map(actOf), next: r.nextCursor };
   },
+  /** op contacts.brief — เห็นลูกค้าคนนี้ไหม (การ์ดย่อ ไม่มีเบอร์/อีเมล · ไม่ใช่การเปิดดูข้อมูลติดต่อ) */
+  seesContact: async (s: Scope, contactId: string, signal?: AbortSignal): Promise<boolean> => (await call<Items<unknown>>(s, "GET", "/contacts/brief", { query: { ids: contactId }, signal })).items.length > 0,
   /** op deals.get อย่างเดียว (อ่านของจริงก่อนแทนที่รายการสินค้าทั้งชุด) */
   dealNow: async (s: Scope, dealId: string): Promise<Deal> => dealOf(await call<ApiDeal>(s, "GET", `/deals/${id(dealId)}`)),
   /** op deals.update — เฉพาะช่องที่แก้ */

@@ -17,7 +17,7 @@ const STUBS = {
   "expo-router": "export const useFocusEffect=()=>{throw new Error('expo-router')};",
 };
 const out = await build({
-  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
+  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
   bundle: true,
   write: false,
   format: "esm",
@@ -1386,5 +1386,80 @@ const G = m.dealMoney, U = m.dealMenu;
   const all = (l, d) => U.reopenEffects(mkDeal(d)).flatMap((k) => tr(l)(k).split(" · ")); assert.equal(all("th", { deal: { stageId: "won" } }).filter((x) => /ค่าคอมมิชชัน|ถอนคืน/.test(x)).length, 2); assert.equal(all("en", { deal: { stageId: "won" } }).filter((x) => /[Cc]ommission/.test(x)).length, 2); assert.ok(!all("th", { deal: { stageId: "lost" } }).some((x) => /ค่าคอม/.test(x)), "ดีลที่แพ้ไม่มีค่าคอมจากการชนะ");
   assert.match(tr("th")("deleteSub"), /ไฟล์แนบจะถูกถอด/); assert.match(tr("en")("deleteSub"), /files/i); assert.equal(tr("th")("deleteSub").split(" · ").length, 4); uses("DealSheets.tsx", "reopenEffects(d).flatMap(");
   ok("R1-4 reopening a won deal says what happens to commission; deleting says files are taken off");
+}
+let srvSees = true;
+// ท1: แถบเวลาว่างเพราะมองไม่เห็น ≠ ยังไม่มีความเคลื่อนไหว
+{
+  const T = m.timeline, api = m.api, rig = (o = {}) => {
+    const sv = { sees: true, acts: [], down: false, asked: [], ...o }; let st = null, seen = !!o.seen;
+    const p = new m.pagedSearch.PagedSearch({ delay: 0, setTimer: (f) => (f(), null), clearTimer() {}, onState: (x) => (st = x), fetch: T.timelineFetch({
+      open: async (go) => (await api.openIn("t", "s", go)).value, notSeen: api.notSeen,
+      list: async (s, a) => (sv.asked.push("list"), { items: sv.acts, next: null }), sees: o.deal ? null : async (s) => seen || m.api.crmApi.seesContact(s, "c 1") }) });
+    return { sv, p, see: (owner = "ok", rows = sv.acts.length) => T.timelineView({ list: m.pagedSearch.listView(st), rows, owner }), st: () => st };
+  };
+  await withServer((c) => (c.path.startsWith("/contacts/brief") ? { data: { items: srvSees ? [{ contactId: "c 1" }] : [] } } : { status: 500, error: "x" }), async (calls) => {
+    srvSees = false; let r = rig(); await r.p.reload(); assert.equal(r.see(), "error"); const f = api.loadFail(r.st().error); assert.equal(f.missing, true, "จอขึ้น ไม่พบ หรือคุณไม่มีสิทธิ์ดู + ปุ่มกลับ"); assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), ["GET /contacts/brief?ids=c+1"], "ไม่ใช่ contacts.get (ร่องรอยการเปิดดู)");
+    srvSees = true; calls.length = 0; r = rig(); await r.p.reload(); assert.equal(r.see(), "empty"); r.p.setQuery("NOTE"); await settle(); await r.p.refresh(); assert.equal(r.see(), "empty"); assert.equal(calls.length, 1, "รู้แล้วไม่ถามซ้ำ");
+    calls.length = 0; r = rig({ acts: [{ id: "1" }] }); await r.p.reload(); assert.equal(r.see(), "rows"); assert.equal(calls.length, 0, "มีแถว = ไม่มีคำขอเพิ่ม"); r = rig({ seen: true }); await r.p.reload(); assert.equal(r.see(), "empty"); r = rig({ deal: true }); await r.p.reload(); assert.equal(calls.length, 0, "ดีลใช้ผล deals.get ที่จอถามอยู่แล้ว");
+    assert.deepEqual(["ok", "wait", "fail"].map((o) => r.see(o)), ["empty", "loading", "owner-error"]); assert.equal(r.see("wait", 1), "rows"); assert.equal(T.timelineView({ list: "error", rows: 0, owner: "ok" }), "error"); assert.equal(T.timelineView({ list: "loading", rows: 3, owner: "ok" }), "loading");
+  });
+  // ไม่รู้ระบบ (ลิงก์ตรง): ไม่เห็นในระบบแรก = ไปหาในระบบถัดไป
+  let tried = []; const page = await T.timelineFetch({ open: async (go) => { for (const s of ["s1", "s2"]) try { return await go(s); } catch (e) { if (e.status !== 404) throw e; } throw api.notSeen(); }, list: async (s) => (tried.push(s), { items: [], next: null }), sees: async (s) => s === "s2", notSeen: api.notSeen })({ q: "" }, new AbortController().signal); assert.deepEqual([tried, page.items], [["s1", "s2"], []]);
+  uses("TimelineBody.tsx", "timelineView({ list: s.view, rows: rows.length, owner:", "fail={owner.fail}"); uses("useTimeline.ts", "timelineFetch<Scope>({", "crmApi.seesContact(x, id, signal)"); uses("../../../app/(app)/crm/n/timeline.tsx", "owner={{ ready: !!ctl.data, fail: ctl.error"); uses("SidePanels.tsx", "owner={{ ready: !!deal.data, fail: deal.error", "seen={!!contact.data}");
+  ok("R1-5 an empty timeline of something you cannot see says so; at most one extra request");
+}
+// ท3 · ท6 · ท7 · ต่ำ 12
+{
+  const below = m.geometry.moreBelow; assert.deepEqual([[0, 0, 900], [0, 400, 400], [0, 400, 403], [0, 400, 620], [100, 400, 620], [220, 400, 620], [220, 400, 700]].map(([y, view, all]) => below({ y, view, all })), [false, false, false, true, true, false, true], "เนื้อหายาวขึ้นหลังเลื่อนสุด = ส่วนจางกลับมา");
+  uses("sheetKit.tsx", "moreBelow(Object.assign(at.current, x))"); uses("DealSheets.tsx", '<FadeList testID="crm.deal.edit.list" toEnd={day}>'); assert.equal(src("LinesSheet.tsx").match(/<FadeList /g).length, 2);
+  for (const l of ["th", "en"]) assert.ok(!/ร่าง|draft/i.test(tr(l)("ds_DRAFT")), "หัวแถวบอกว่าเป็นฉบับร่างแล้ว");
+  const now = Date.parse("2026-12-26T05:00:00Z"), call = (o, lang = "th") => m.timeline.actLine(wire.actOf({ id: "c", type: "CALL", title: "โทรออก — รับสาย", body: null, direction: "OUT", outcome: "รับสาย", ownerName: "ธนา", createdAt: "2026-12-26T04:00:00Z", startAt: "2026-12-26T03:12:00Z", dueAt: null, doneAt: "x", ...o }), now, lang, tr(lang));
+  assert.deepEqual([call({}).title, call({}, "en").title, call({ direction: "IN", title: "สายเข้า — รับสาย" }).title, call({ title: "คุยเรื่องราคา" }).title, call({ outcome: "ไม่รับ" }).title], [null, null, null, "คุยเรื่องราคา", "โทรออก — รับสาย"]);
+  assert.equal(call({}).meta, "โทรออก · รับสาย · วันนี้ 10:12"); assert.match(call({ startAt: "2026-12-24T09:40:00Z" }).meta, /24 ธ\.ค\. 16:40 · จดเมื่อ วันนี้ 11:00$/);
+  ok("R1-6 sheets show there is more below; no doubled words; a call logged later says when it was logged");
+}
+// ท5 · ต่ำ 2 · 10 · 13: ลบ/โอนแล้วคำตอบหาย — ผ่าน DealStore + runAct + คำขอจริง
+{
+  let who = 0; const Goer = m.dealCmd.dealGo;
+  const rig = async (reply) => {
+    const at = { who: `z${++who}:t`, kind: "deal", id: "d" }, gone = [], sv = { owner: "u1", there: true, gets: 0 };
+    const st = new DealStore({ open: async () => { sv.gets++; if (!sv.there) throw err(404, "not_found"); return { deal: mkDeal({ deal: { ownerUserId: sv.owner } }), tasks: null }; }, onLoaded: (v) => m.entityAct.learnDeal(at, [], v.deal.ownerId), send: async () => {}, complete: async () => {}, note: async () => {}, missingOf, isDenied: () => false, newKey: () => "k", nowMs: () => 0, sleep: () => new Promise(() => {}), onData() {}, onNotice() {}, onAsk() {}, onLoadError() {}, onWritten() {}, hidden: () => false, onLate() {}, onLateMove() {}, onGone: (t, by) => gone.push(by) });
+    await st.live.load(); const S = { tenantId: "t", systemId: "s" };
+    const remove = async () => { st.expect("deleted"); const w = await m.entityAct.runAct(st, at, "delete", "ซ้ำกับดีลอื่น", (k) => Goer.remove("d", "ซ้ำกับดีลอื่น")(S, k), { load: "none" }, async () => {}); if (w && !w.unsure) st.expect(null); return w; };
+    const assign = (to) => { m.entityAct.askOwner(at, st.data.deal.ownerId); st.expect("moved"); return m.dealAct.withApproval((watch) => m.entityAct.runAct(st, at, "owner", to, (k) => watch(() => Goer.assign("d", to)(S, k)), { load: "all" }, async () => {})); };
+    return { st, sv, gone, remove, assign };
+  };
+  let r, lose = 0; const seen = new Map(), asked = []; // เซิร์ฟเวอร์: รหัสเดิม = คำตอบเดิม
+  await withServer((c) => { if (!seen.has(c.key)) { if (c.method === "DELETE") r.sv.there = false; else asked.push(c.body.ownerUserId); seen.set(c.key, c.method === "DELETE" ? { data: { deleted: true } } : { status: 409, error: "approval_required" }); } if (lose-- > 0) throw offline(); return seen.get(c.key); }, async (calls) => {
+    r = await rig(); lose = 2; assert.equal((await r.remove()).unsure, true); await settle(); assert.deepEqual(r.gone, ["deleted"], "เราเพิ่งลบเอง แล้วโหลดไม่พบ = ลบแล้ว"); assert.deepEqual(calls.map((c) => [c.method, c.path, c.body]), Array(2).fill(["DELETE", "/deals/d", { confirm: true, reason: "ซ้ำกับดีลอื่น" }]));
+    r = await rig(); r.sv.there = false; await r.st.live.load(true); assert.deepEqual(r.gone, [null], "ไม่ได้สั่งเอง = ข้อความเดิม");
+    // โอน: ยื่นขออนุมัติแล้วแต่คำตอบหาย ผู้ดูแลยังคนเดิม กดซ้ำ = ใบเดิม
+    r = await rig(); calls.length = 0; lose = 2; const w = await r.assign("u2"); assert.equal(w.why.unsure, true); assert.equal(w.asked, false); await settle(); await r.st.live.load(true); assert.equal(r.st.data.deal.ownerId, "u1"); const again = await r.assign("u2"); assert.deepEqual(again, { why: null, asked: true }); assert.equal(asked.length, 1, "คำขออนุมัติใบเดียว"); assert.equal(new Set(calls.map((c) => c.key)).size, 1); assert.deepEqual([calls[0].method, calls[0].path, calls[0].body], ["PUT", "/deals/d/owner", { ownerUserId: "u2" }]);
+    // เห็นผู้ดูแลเปลี่ยนแล้ว = คำสั่งใหม่
+    r = await rig(); lose = 2; await r.assign("u2"); r.sv.owner = "u3"; await r.st.live.load(true); calls.length = 0; await r.assign("u2"); assert.equal(asked.length, 3); assert.equal(calls.length, 1);
+    r = await rig(); r.sv.there = false; lose = 2; await r.assign("u2"); await settle(); assert.deepEqual(r.gone, ["moved"], "โอนแล้วตัวเองมองไม่เห็น"); r = await rig(); lose = 2; await r.assign("u2"); await settle(); r.sv.there = false; await r.st.live.load(true); assert.deepEqual(r.gone, [null], "เห็นดีลอยู่หลังคำสั่งนั้นแล้ว หายทีหลัง = เรื่องอื่น");
+  });
+  r = await rig(); const g = r.sv.gets; await assert.rejects(r.st.write(async () => { throw err(422, "validation"); })); await settle(); assert.equal(r.sv.gets, g + 1, "422 = จอเก่า โหลดของจริง"); await assert.rejects(r.st.write(async () => { throw err(403, "scope_missing"); })); await settle(); assert.equal(r.sv.gets, g + 1);
+  uses("useDeal.ts", 'by === "deleted" ? "dealDeleted" : by === "moved" ? "dealHanded" : "dealGone"', 'store?.expect("deleted")', 'store?.expect("moved")', "askOwner({ who: owner", "v.deal.ownerId)", "store.removed();");
+  ok("R1-7 delete or hand over with a lost answer: says what we did, one approval request, stale buttons reload");
+}
+// ชั้นต่อสายของจอ: เส้นทาง + เนื้อของคำสั่งที่แก้ยาก · เมื่อไรกดได้
+{
+  await withServer(() => ({ data: { created: true } }), async (calls) => {
+    const S = { tenantId: "t", systemId: "s" }, D = m.dealCmd.dealGo; await D.issue("a/b", "quote")(S, "k1"); await D.issue("d", "invoice")(S, "k2"); await D.remove("d", "ซ้ำกับดีลอื่น")(S, "k3"); await D.reopen("d", { stageId: "a", reason: "ลูกค้ากลับมา" })(S, "k4"); await D.assign("d", "u2")(S, "k5");
+    assert.deepEqual(calls.map((c) => [c.method, c.path, c.body, c.key]), [["POST", "/deals/a%2Fb/quotation", { validDays: 30 }, "k1"], ["POST", "/deals/d/invoice", {}, "k2"], ["DELETE", "/deals/d", { confirm: true, reason: "ซ้ำกับดีลอื่น" }, "k3"], ["POST", "/deals/d/reopen", { confirm: true, stageId: "a", reason: "ลูกค้ากลับมา" }, "k4"], ["PUT", "/deals/d/owner", { ownerUserId: "u2" }, "k5"]]);
+  });
+  const C = m.dealCmd; assert.deepEqual([["เหตุผล", true], ["  ab  ", true], ["เหตุผล", false], ["", true]].map(([reason, known]) => C.deleteReady({ reason, known })), [true, false, false, false]);
+  assert.deepEqual([["u1", "u1", false], ["u1", "u1", true], ["u1", "u2", false], [null, "u2", false]].map(([now, to, unsure]) => C.ownerTap({ now, to, unsure })), ["close", "send", "send", "send"]);
+  uses("useDeal.ts", "dealGo.issue(did, doc)(s, k)", 'dealGo.remove(did, reason), "none")', "dealGo.reopen(did, body)", "dealGo.assign(did, userId)(s, k)"); assert.ok(!/crmApi\.(issueDoc|deleteDeal|reopenDeal|assignDeal)/.test(src("useDeal.ts")), "คำขอประกอบที่ dealCmd.ts ที่เดียว");
+  uses("DealSheets.tsx", 'deleteReady({ reason, known: fresh.state === "ok" })', "ownerTap({ now: d.ownerId, to: id, unsure: s.unsure })", "useState<1 | 2>(1)", "disabled={!ready}", "if (unsure) retry();", '<TwoStep id="delete" danger'); uses("ui.tsx", "danger ? c.danger.bg", "danger ? c.danger.fg");
+  uses("LinesBody.tsx", 'sum(t("total"), money(d.valueSatang), "total", true)');
+  // เอกสาร: บอกก่อนกด · ปุ่มหลัก
+  assert.deepEqual(G.docNotes("invoice", mkDeal()), ["docNoQuoteAfter"]); assert.deepEqual(G.docNotes("quote", mkDeal({ deal: { hasPendingLines: true } })), ["docOldItems"]); assert.deepEqual(G.docNotes("invoice", mkDeal({ docs: [DOC("QUOTATION")] })), []);
+  assert.deepEqual(G.nextDoc(mkDeal({ docs: [DOC("QUOTATION", "VOIDED")] })), { kind: "invoice", off: null }, "ใบเสนอราคาถูกยกเลิก = ไปต่อที่ใบแจ้งหนี้"); assert.equal(G.nextDoc(mkDeal({ docs: [DOC("QUOTATION", "REJECTED")] })), null, "ลูกค้าปฏิเสธ = ไม่ชวน"); assert.equal(G.nextDoc(mkDeal({ docs: [DOC("QUOTATION", "VOIDED"), DOC("INVOICE")] })), null);
+  for (const stageId of ["lost", "won"]) assert.deepEqual(U.dealMenu(mkDeal({ deal: { stageId } }), true).filter((x) => /quote|invoice/.test(x.key)).map((x) => x.off), [null, null], "ดีลที่ปิดแล้วออกเอกสารได้เท่าเว็บ");
+  // 403 ของปุ่มที่ยังซ่อนไม่ได้: พูดเรื่องสิทธิ์ ไม่ใช่ระบบล่ม
+  for (const e of [new m.api.CrmApiError(403, "scope_missing"), new m.api.CrmApiError(403, "forbidden"), new m.api.CrmApiError(403, "forbidden", "Your API key is not allowed")]) { const x = m.api.whyOf(e); assert.equal(x.unsure, false); assert.match(x.text, /สิทธิ์/); }
+  ok("R1-8 the requests behind issue, delete, reopen and hand over; when their buttons may be pressed; what is said first");
 }
 console.log(n, "groups passed");

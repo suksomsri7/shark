@@ -16,14 +16,22 @@ const slotName = (name: string) => (name === "restore" ? "archive" : name);
 /** คำสั่ง "ตั้งค่า" ของลูกค้า/บริษัท (ความยินยอมดูแลเองใน consentSheet.ts learnConsent) */
 const SETS = ["edit", "lead", "tags", "owner", "archive", "forecast", "pipeline", "reopen", "delete", "lines"];
 /** ได้ค่าจริงของใบนี้จากเซิร์ฟเวอร์แล้ว ⇒ กดครั้งต่อไปเป็นคำสั่งใหม่ — คนอื่นอาจเปลี่ยนไปหลังคำขอเก่าที่ไม่รู้ผล รหัสเดิมจะได้คำตอบเก่าโดยไม่บันทึก */
-export function learnEntity(at: Target): void {
-  for (const name of SETS) forgetKeys(slotOf(at, name));
+export function learnEntity(at: Target, keep?: string): void {
+  for (const name of SETS) if (name !== keep) forgetKeys(slotOf(at, name));
   editDoubtOf(slotOf(at, "edit")).known();
 }
 
+/** ผู้ดูแลของดีลก่อนสั่งโอนครั้งล่าสุด */
+const ownerBefore = new Map<string, string | null>();
+/** กำลังจะโอน — 🔴 ผู้ดูแลยังคนเดิม ≠ ไม่มีอะไรเกิดขึ้น (อาจยื่นขออนุมัติไปแล้ว ซึ่ง deals.get ไม่บอก) ⇒ คงรหัสเดิมจนเห็นผู้ดูแลเปลี่ยน กดซ้ำ = คำขอใบเดิม */
+export const askOwner = (at: Target, now: string | null): void => void ownerBefore.set(slotOf(at, "owner"), now);
+
 /** ได้ดีลจากเซิร์ฟเวอร์แล้ว · 🔴 ออกเอกสารต่างจากคำสั่งตั้งค่า: ยังไม่เห็นใบ ≠ ไม่ได้ออก (คำขอเดิมอาจยังไปไม่ถึง) ⇒ คงรหัสเดิมไว้จนเห็นใบจริง */
-export function learnDeal(at: Target, docTypes: readonly string[]): void {
-  learnEntity(at);
+export function learnDeal(at: Target, docTypes: readonly string[], ownerId?: string | null): void {
+  const slot = slotOf(at, "owner");
+  const same = ownerId !== undefined && ownerBefore.has(slot) && ownerBefore.get(slot) === ownerId;
+  if (!same) ownerBefore.delete(slot);
+  learnEntity(at, same ? "owner" : undefined);
   if (docTypes.includes("QUOTATION")) forgetKeys(slotOf(at, "quote"));
   if (docTypes.includes("INVOICE")) forgetKeys(slotOf(at, "invoice"));
 }

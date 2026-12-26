@@ -112,3 +112,6 @@ export function edgePull(armed: number, px: number, w: number): number {
   if (px > w - EDGE_X && (armed & EDGE_RIGHT) !== 0) return Math.min(1, (px - w + EDGE_X) / EDGE_X);
   return 0;
 }
+
+/** รายการเลื่อนยังมีต่อข้างล่างไหม (ขึ้นส่วนจางที่ขอบล่าง) — เผื่อเศษพิกเซล 4 */
+export const moreBelow = (x: { y: number; view: number; all: number }): boolean => x.view > 0 && x.y + x.view < x.all - 4;

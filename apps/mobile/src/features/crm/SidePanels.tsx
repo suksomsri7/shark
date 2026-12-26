@@ -59,8 +59,8 @@ export function useSidePanels({ sys, tenantId, who, wide, nav }: { sys: string |
 
   let body: ReactNode = null;
   const at = (item?.kind === "deal" ? deal : contact).scope?.systemId ?? sys;
-  if (item?.view === "timeline" && item.kind === "deal") body = <TimelineBody key={`t:${item.id}`} of={{ kind: "deal", id: item.id }} sys={at} tenantId={tenantId} wide={wide} moves={deal.data?.deal.history} rev={deal.noted} bar={deal.bar} onCloseBar={deal.closeBar} foot={deal.data ? <DealFoot ctl={deal} data={deal.data} wide={wide} /> : undefined} onClose={back} />;
-  else if (item?.view === "timeline" && item.kind === "contact") body = <TimelineBody key={`t:${item.id}`} of={{ kind: "contact", id: item.id }} sys={at} tenantId={tenantId} wide={wide} bar={contact.bar} onCloseBar={contact.closeBar} onClose={back} />;
+  if (item?.view === "timeline" && item.kind === "deal") body = <TimelineBody key={`t:${item.id}`} of={{ kind: "deal", id: item.id }} sys={at} tenantId={tenantId} wide={wide} moves={deal.data?.deal.history} owner={{ ready: !!deal.data, fail: deal.error, retry: deal.retry }} rev={deal.noted} bar={deal.bar} onCloseBar={deal.closeBar} foot={deal.data ? <DealFoot ctl={deal} data={deal.data} wide={wide} /> : undefined} onClose={back} />;
+  else if (item?.view === "timeline" && item.kind === "contact") body = <TimelineBody key={`t:${item.id}`} of={{ kind: "contact", id: item.id }} seen={!!contact.data} sys={at} tenantId={tenantId} wide={wide} bar={contact.bar} onCloseBar={contact.closeBar} onClose={back} />;
   else if (item?.view === "lines") body = <LinesBody key={`l:${item.id}`} ctl={deal} wide={wide} onClose={back} />;
   else if (item?.kind === "contact") body = <ContactBody key={item.id} ctl={contact} wide={wide} nav={inside} onClose={back} />;
   else if (item?.kind === "company") body = <CompanyBody key={item.id} ctl={company} wide={wide} nav={inside} onClose={back} />;

@@ -2,7 +2,7 @@
 //   🔴 ไม่แสดงยอดของแถวที่กำลังแก้และไม่แสดงยอดรวม: เซิร์ฟเวอร์คิดให้หลังบันทึก
 //   🔴 คำสั่งแทนที่ทั้งชุด: เริ่มจากค่าที่เพิ่งถามจริง และก่อนส่งอ่านซ้ำ — คนอื่นแก้ไปแล้ว = ไม่ทับ
 import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
@@ -11,7 +11,7 @@ import { say } from "./bus";
 import { LINES_MAX, blankLine, endOffOk, lineProblem, linesBody, linesRisk, linesWhy, openLines, sameLines, typedNumber, qtyText, type LineDraft, type LinesDraft, type LinesKept } from "./dealMoney";
 import type { Deal } from "./dealStore";
 import { typedBaht } from "./format";
-import { Box, ChipWrap, ErrorText, FieldLabel, FreshNote, PickChip, SheetTitle, SureView, TextLink } from "./sheetKit";
+import { Box, ChipWrap, ErrorText, FadeList, FieldLabel, FreshNote, PickChip, SheetTitle, SureView, TextLink } from "./sheetKit";
 import { useCrmT, type CrmKey } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import type { DealCtl } from "./useDeal";
@@ -110,7 +110,8 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
         <Box testID={`crm.deal.item.${k}`} label={t(label)} value={row[k]} keyboardType={numeric ? "decimal-pad" : "default"} maxLength={max} onChangeText={(x) => (setRowBad(null), setRow({ ...row, [k]: type(x) }))} />
       </>
     ) : null;
-  const known = !!form?.draft.rows.some((x) => x.key === row?.key);
+  /** แถวที่กำลังแก้เป็นรายการที่เท่าไร (−1 = รายการใหม่) */
+  const no = form?.draft.rows.findIndex((x) => x.key === row?.key) ?? -1;
   const mineNow = form && linesBody(form.draft);
   const replaces = !!mineNow && linesRisk(mineNow, d) === "replace";
   // ยังไม่มีรายการสักแถว: ปุ่มย้อน = ปิดแผ่น ไม่ใช่กลับไปรายการว่าง
@@ -125,13 +126,13 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
   return (
     <CrmSheet visible onClose={close} onBack={row ? backRow : close} testID="crm.deal.lines-sheet">
       <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
-        <SheetTitle title={t(row ? (known ? "edit" : "newItem") : "editItems")} />
+        <SheetTitle title={!row ? t("editItems") : no >= 0 ? t("editItem", { n: no + 1 }) : t("newItem")} />
         {form ? null : <FreshNote fresh={fresh} testID="crm.deal.items" />}
         {why ? (
           <Text testID="crm.deal.items.why" style={[styles.note, { color: c.textDim }]}>{t(why)}</Text>
         ) : !form ? null : row ? (
           <>
-            <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <FadeList key="row" testID="crm.deal.item.list">
               <FieldLabel text={t("itemName")} />
               <Box testID="crm.deal.item.name" label={t("itemName")} value={row.name} maxLength={200} autoFocus={!row.name} onChangeText={(x) => (setRowBad(null), setRow({ ...row, name: x }))} />
               {field("qty", "itemQty", (x) => typedNumber(x, 3))}
@@ -152,15 +153,15 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
               )}
               <ErrorText testID="crm.deal.item.error" text={rowBad && t(rowBad)} />
               {form.draft.rows.length ? <TextLink testID="crm.deal.item.back" label={t("back")} onPress={() => setRow(null)} /> : null}
-              {known ? <TextLink testID="crm.deal.item.remove" label={t("itemRemove")} onPress={() => (put({ ...form.draft, rows: form.draft.rows.filter((x) => x.key !== row.key) }), setRow(null))} /> : null}
-            </ScrollView>
+              {no >= 0 ? <TextLink testID="crm.deal.item.remove" label={t("itemRemove")} onPress={() => (put({ ...form.draft, rows: form.draft.rows.filter((x) => x.key !== row.key) }), setRow(null))} /> : null}
+            </FadeList>
             <View style={styles.cta}>
               <CtaButton flat testID="crm.deal.item.use" label={t("itemUse")} onPress={keepRow} />
             </View>
           </>
         ) : (
           <>
-            <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <FadeList key="rows" testID="crm.deal.items.list">
               {form.draft.rows.length ? null : <Text style={[styles.note, { color: c.textDim }]}>{t("noItems")}</Text>}
               {form.draft.rows.map((x, i) => {
                 const sub = [t("qtyPrice", { qty: qtyText(Number(x.qty) || 0), price: `฿${x.price || "0"}` }), x.off ? t("lineOff", { pct: x.off }) : null].filter(Boolean).join(" · ");
@@ -180,7 +181,7 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
               <Text style={[styles.note, { color: c.textDim }]}>{t("totalLater")}</Text>
               {replaces ? <Text testID="crm.deal.items.replaces" style={[styles.note, { color: c.textDim }]}>{t("valueReplaced")}</Text> : null}
               <ErrorText testID="crm.deal.items.error" text={bad ?? s.error} />
-            </ScrollView>
+            </FadeList>
             <View style={styles.cta}>
               <CtaButton flat testID="crm.deal.items.save" label={t(s.busy ? "saving" : "save")} disabled={s.busy} onPress={() => save()} />
             </View>
@@ -194,7 +195,6 @@ export function LinesSheet({ ctl, d }: { ctl: DealCtl; d: Deal }) {
 const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
-  scroll: { flexGrow: 0, flexShrink: 1 },
   cta: { paddingTop: 12 },
   note: { fontSize: 15, lineHeight: 22, paddingTop: 8, paddingHorizontal: 4 },
   row: { minHeight: 60, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },

@@ -1,9 +1,10 @@
 // ชิ้นส่วนเล็กของแผ่นล่างชุด C4 (เมนู · ตัวเลือก · ช่องพิมพ์ · ข้อความผิดพลาด) — ขนาดตามแบบ NewTask/ContactMenu/QuickLead
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icon, type IconName } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
+import { moreBelow } from "./geometry";
 import { useCrmT } from "./strings";
 import { CtaButton } from "./ui";
 import type { Fresh } from "./useFresh";
@@ -141,24 +142,36 @@ export function SureView({ testID, title, effects, error, go, busy = false, disa
 }
 
 const FADE = 8; // แถบไล่สี 8 ชั้น (ไม่พึ่งโมดูล native ที่ตัวแอปที่ติดตั้งไปแล้วอาจไม่มี)
-/** รายการเลื่อนที่ยาวถึงขอบล่างจอ (`pad` = ระยะล่างของแผ่นที่กินเข้าไป): ยังมีต่อ = จางลงที่ขอบล่าง · เลื่อนสุดแล้ว = หาย */
-export function FadeList({ testID, pad, children }: { testID: string; pad: number; children: ReactNode }) {
+/** รายการเลื่อนในแผ่น: ยังมีต่อ = จางลงที่ขอบล่าง · เลื่อนสุดแล้ว = หาย · `pad` = ระยะล่างของแผ่นที่กินเข้าไป (รายการยาวถึงขอบล่างจอ · มีปุ่มข้างล่าง = 0)
+ *  `toEnd` เปลี่ยนเป็นจริง = เนื้อหาที่เพิ่งโผล่อยู่ท้ายรายการ เลื่อนไปให้เห็นครบ (ปฏิทิน) */
+export function FadeList({ testID, pad = 0, toEnd = false, children }: { testID: string; pad?: number; toEnd?: boolean; children: ReactNode }) {
   const { c } = useTheme();
-  const [view, setView] = useState(0);
-  const [all, setAll] = useState(0);
-  const [end, setEnd] = useState(false);
-  const more = view > 0 && all > view + 4 && !end;
+  const [more, setMore] = useState(false);
+  const at = useRef({ y: 0, view: 0, all: 0 });
+  const see = (x: Partial<typeof at.current>) => setMore(moreBelow(Object.assign(at.current, x)));
+  const list = useRef<ScrollView>(null);
+  const jump = useRef(false);
+  useLayoutEffect(() => {
+    jump.current = toEnd;
+  }, [toEnd]);
   return (
     <View style={[styles.fadeBox, { marginBottom: -pad }]}>
       <ScrollView
+        ref={list}
         testID={testID}
+        keyboardShouldPersistTaps="handled"
         style={styles.fadeList}
         contentContainerStyle={{ paddingBottom: pad }}
         persistentScrollbar
         scrollEventThrottle={32}
-        onLayout={(e) => setView(e.nativeEvent.layout.height)}
-        onContentSizeChange={(_w, h) => setAll(h)}
-        onScroll={({ nativeEvent: e }) => setEnd(e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 4)}
+        onLayout={(e) => see({ view: e.nativeEvent.layout.height })}
+        onContentSizeChange={(_w, h) => {
+          see({ all: h });
+          if (!jump.current) return;
+          jump.current = false;
+          list.current?.scrollToEnd({ animated: true });
+        }}
+        onScroll={({ nativeEvent: e }) => see({ y: e.contentOffset.y, view: e.layoutMeasurement.height, all: e.contentSize.height })}
       >
         {children}
       </ScrollView>
@@ -212,11 +225,11 @@ export function ErrorText({ text, testID }: { text: string | null | undefined; t
   ) : null;
 }
 
-export function TextLink({ label, testID, disabled = false, onPress }: { label: string; testID: string; disabled?: boolean; onPress?: () => void }) {
+export function TextLink({ label, testID, disabled = false, quiet = false, onPress }: { label: string; testID: string; disabled?: boolean; /** คำสั่งรองข้างหัวข้อ (สีเทาตามแบบ) */ quiet?: boolean; onPress?: () => void }) {
   const { c } = useTheme();
   return (
     <Pressable testID={testID} disabled={disabled || !onPress} onPress={onPress} accessibilityRole="button" accessibilityState={{ disabled: disabled || !onPress }} style={styles.link}>
-      <Text style={[styles.linkT, { color: disabled || !onPress ? c.btnOff.fg : c.text }]}>{label}</Text>
+      <Text style={[styles.linkT, { color: disabled || !onPress ? c.btnOff.fg : quiet ? c.textDim : c.text }]}>{label}</Text>
     </Pressable>
   );
 }

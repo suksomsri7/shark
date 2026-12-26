@@ -1,28 +1,35 @@
 // ต่อแถบเวลา (op activities.list) เข้ากับ React — หน้าถัดไป/ลองใหม่/ทิ้งคำตอบเก่า = pagedSearch.ts · ตัวกรอง = คำค้นของมัน
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { crmApi, loadFail, openIn } from "./api";
+import { crmApi, loadFail, notSeen, openIn, type Scope } from "./api";
 import { onChanged } from "./bus";
 import { PagedSearch, listView, type PagedState } from "./pagedSearch";
-import { wordOf, type Filter } from "./timeline";
+import { timelineFetch, wordOf, type Filter } from "./timeline";
 import { useFront } from "./useFront";
 import type { Act } from "./wire";
 
 export type TimelineOf = { kind: "deal" | "contact"; id: string };
-export function useTimeline(of: TimelineOf, sys: string | null, tenantId: string, rev: number) {
+export function useTimeline(of: TimelineOf, sys: string | null, tenantId: string, rev: number, /** รู้แล้วว่าเห็นลูกค้าคนนี้ (แผงเปิดจากจอลูกค้า) */ seen = false) {
   const [filter, setFilterState] = useState<Filter>("all");
   const [state, setState] = useState<PagedState<Act, null> | null>(null);
   const front = useFront();
   const { kind, id } = of;
+  const seenRef = useRef(seen);
+  seenRef.current = seen;
   const s = useMemo(() => {
     let at = sys;
     return new PagedSearch<Act, null>({
       delay: 0, // เลือกตัวกรอง ไม่ใช่การพิมพ์
-      fetch: async ({ q, cursor }, signal) => {
-        const r = await openIn(tenantId, at, (x) => crmApi.activities(x, { ...(kind === "deal" ? { dealId: id } : { contactId: id }), type: q || undefined, cursor }, signal));
-        at = r.systemId;
-        return { ...r.value, meta: null };
-      },
+      fetch: timelineFetch<Scope>({
+        open: async (go) => {
+          const r = await openIn(tenantId, at, go);
+          at = r.systemId;
+          return r.value;
+        },
+        list: (x, { q, cursor }, signal) => crmApi.activities(x, { ...(kind === "deal" ? { dealId: id } : { contactId: id }), type: q || undefined, cursor }, signal),
+        sees: kind === "contact" ? async (x, signal) => seenRef.current || crmApi.seesContact(x, id, signal) : null,
+        notSeen,
+      }),
       onState: setState,
     });
   }, [kind, id, sys, tenantId]);
