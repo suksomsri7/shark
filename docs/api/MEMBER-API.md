@@ -289,7 +289,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/settings" \
 
 #### `giftcards.list`
 
-**GET /giftcards** - Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. An API key gets the full card number in `number` next to `numberMasked`; an AI caller gets both masked, and `q` then matches a card only when the number is complete and each search counts as a card lookup (same caps as `giftcards.balance`, 429 above them) - work with the `id` instead. · scope: `member.giftcard.manage` · read
+**GET /giftcards** - Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. An API key gets the full card number in `number` next to `numberMasked`; an AI caller gets both masked, and `q` then matches a card only when the number is complete and each search with a complete number counts as a card lookup (same caps as `giftcards.balance`, 429 above them) - work with the `id` instead. · scope: `member.giftcard.manage` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |

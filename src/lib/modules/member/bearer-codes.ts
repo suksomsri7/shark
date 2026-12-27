@@ -1,4 +1,4 @@
-// bearer-codes.ts — รูปของรหัสที่ "ใครถือก็ใช้ได้" ในข้อความ และการตัดข้อความที่ไม่ตัดกลางรหัส (รอบ 17 · 17ค)
+// bearer-codes.ts — รูปของรหัสที่ "ใครถือก็ใช้ได้" ในข้อความ และการตัดข้อความที่ไม่ตัดกลางรหัส (รอบ 17 · 17ค · 17ง)
 //
 // ไฟล์ปลายทาง (ไม่ import อะไรที่แตะฐาน): ไทม์ไลน์ · รีวิว · ทางแอป · ทาง AI ใช้ตัวเดียวกัน
 
@@ -32,12 +32,49 @@ export const CODE_IN_TEXT = new RegExp(
   "g",
 );
 
+/**
+ * โค้ดคูปองเฉพาะคนที่คนพิมพ์ = `<โค้ดต้นแบบ>-<สุ่ม 6 ตัว>` (`coupon/service.ts` issuePerMemberCodes) — รูปเดียวกับเลขเอกสาร/รุ่นสินค้า
+ * ⇒ ปิดเฉพาะที่ตามหลังคำว่า "โค้ด/คูปอง" และ 6 ตัวท้ายมีทั้งตัวอักษรและตัวเลข (ที่สุ่มได้ตัวอักษรล้วน/เลขล้วน หรือไม่มีคำนำ = ปิดไม่ได้)
+ */
+export const PERSONAL_IN_TEXT = /(?<=(?:คูปอง|โค้ด|[Cc]oupon|[Cc]ode)[\s:：="'“(]{0,3})[A-Za-z0-9][A-Za-z0-9_-]{0,38}-(?=[A-Z]*\d)(?=\d*[A-Z])[A-Z0-9]{6}(?![A-Za-z0-9_-])/g;
+
+/** ใช้แทนแบบปิดบังที่อ่านแล้วไม่รู้ว่าเป็นรหัส (โค้ดสั้น · โค้ดที่ถูกตัดท้าย · โค้ดภาษาไทย · โค้ดที่ปิดแล้วเหมือนเบอร์โทร) */
+export const HIDDEN_CODE = "(โค้ดถูกปิด)";
+/** ปลายทาง webhook ที่อ่านไม่ออก */
+export const HIDDEN_URL = "(อ่านที่อยู่ไม่ได้)";
+
+/**
+ * ทุกรูปที่ตัวปิดของทาง AI ผลิต (`maskExternalId` = หัว 2 ตัว + x 4–8 ตัว + ท้าย 2 ตัว) — AI อ่านแล้วส่งกลับมาเขียน = ข้อความจริงหาย
+ *   voucher `V-xxxxU7` · บัตร/เครดิตร้าน `GCxxxxxxx77` · คูปองเฉพาะคน `PUxxxxxxxxP9` · ท่อนที่ถูกปิดของ webhook · สองคำข้างบน
+ * ไม่นับ: xxxx ที่ไม่มีหัวท้ายแบบโค้ด · หัวท้ายเป็นเลขล้วน (เบอร์/เลขบัตรประชาชนที่คนปิดเอง) · `GC-****3377` (เลขปิดบังที่ร้านใช้อ้างบัตรจริง ไม่ได้แทนข้อความของใคร)
+ * 🔴 รูปใหม่ของตัวปิดต้องอยู่ที่นี่ด้วย (ข้อสอบ AS.45)
+ */
+const MASKED_IN_TEXT = new RegExp(
+  [
+    `(?<![A-Za-z0-9_])(?:[Vv](?:${DASH}| )x{4,8}${C}{2}|[GgSs][Cc]x{4,8}\\d{2}|(?!\\d\\dx+\\d)[A-Za-z0-9][A-Za-z0-9_-]x{4,8}[A-Z0-9]{2})${END}`,
+    `https?://[^\\s"'<>]*(?:/…(?=[/?\\s"'<>]|$)|\\?…)`,
+    ...[HIDDEN_CODE, HIDDEN_URL].map((t) => t.replace(/[()]/g, "\\$&")),
+  ].join("|"),
+);
+
+/** มีข้อความช่องใดชั้นใดที่เป็นรูปปิดบังของเราไหม */
+export function hasMasked(v: unknown): boolean {
+  if (typeof v === "string") return MASKED_IN_TEXT.test(v);
+  return typeof v === "object" && v !== null && Object.values(v).some(hasMasked);
+}
+
+/** ปิดรหัสหนึ่งตัวให้ `hasMasked` จำได้เสมอ */
+export function veilCode(code: string): string {
+  const m = maskExternalId(code);
+  return MASKED_IN_TEXT.test(m) ? m : HIDDEN_CODE;
+}
+
 /** รหัสในข้อความ → แบบปิดบัง */
 export const maskCodes = (text: string): string => text.replace(CODE_IN_TEXT, maskExternalId);
 
-/** ตัดให้เหลือไม่เกิน `keep` ตัวแล้วต่อ `…` — จุดตัดอยู่กลางรหัส = ตัดก่อนรหัสทั้งตัว (รหัสครึ่งตัวตัวปิดบังจับไม่ได้) */
+/** ตัดให้เหลือไม่เกิน `keep` ตัวแล้วต่อ `…` — จุดตัดอยู่กลางรหัส = ตัดก่อนรหัสทั้งตัว (รหัสครึ่งตัวตัวปิดบังจับไม่ได้ · รวมโค้ดคูปองเฉพาะคน) */
 export function cutText(text: string, keep: number): string {
   let at = keep;
-  for (const m of text.matchAll(CODE_IN_TEXT)) if (m.index < at && m.index + m[0].length > at) at = m.index;
+  for (const m of [...text.matchAll(CODE_IN_TEXT), ...text.matchAll(PERSONAL_IN_TEXT)]) if (m.index < at && m.index + m[0].length > at) at = m.index;
   return `${text.slice(0, at)}…`;
 }

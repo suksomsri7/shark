@@ -904,7 +904,7 @@ const reasonOf = (e: unknown): string => errDetail(e).replace(/\S+@\S+/g, "(อ�
  * cron รายชั่วโมง (`platform/cron.ts` → `memberReportsEmail`) — ทุกระบบ MEMBER ที่เปิดส่งและถึงเวลา (`dueNow`): อีเมล 1 ฉบับ/ระบบ/วัน แล้วบันทึก lastSentDate
  * 🔴 จองวันก่อนส่งใต้ล็อกแถว (ตัดสินซ้ำหลังได้ล็อก) ⇒ cron ซ้อนกันไม่ส่งซ้ำ และไม่ทับค่าที่คนเพิ่งบันทึก · ส่งพังคืนค่าเดิมให้รอบถัดไปลองใหม่ (เฉพาะคนที่ยังไม่ได้ · ไม่เกิน `MAX_FAILS` รอบต่อวัน)
  *    process ตายระหว่างจองกับส่งเสร็จ = วันนั้นถูกจดว่าส่งแล้วทั้งที่ยังไม่ได้ส่ง (หนี้: ต้องมีสถานะ "กำลังส่ง")
- * ร้านหนึ่งล้มขั้นไหนก็ตาม (รวมล็อกหมดเวลา) = นับว่าไม่สำเร็จแล้วไปร้านถัดไป · รอบที่มีร้านไม่สำเร็จ = OpsEvent สรุปหนึ่งแถว
+ * ร้านหนึ่งล้มขั้นไหนก็ตาม (รวมล็อกหมดเวลา) = นับว่าไม่สำเร็จแล้วไปร้านถัดไป · รอบที่มีร้านไม่สำเร็จ = OpsEvent สรุปหนึ่งแถว (WARN — ยังลองใหม่ · ERROR เฉพาะตอนหยุดลองหรือคืนวันไม่ได้)
  */
 export async function runScheduledReports(opts: { now?: Date; deps?: { email?: ReportEmailSender } } = {}): Promise<{ sent: number; skipped: number; failed: number }> {
   const clock = nowOf(opts);
@@ -921,6 +921,7 @@ export async function runScheduledReports(opts: { now?: Date; deps?: { email?: R
     const ctx: MemberCtx = { tenantId: sys.tenantId, systemId: sys.id, actorUserId: null };
     /** งานที่จองไว้ + ค่าก่อนจอง — มีเมื่อจองสำเร็จแล้วเท่านั้น (ล้มก่อนนั้น = ไม่มีอะไรต้องคืน) */
     let claim: { due: Due; before: ReportSchedule; state: SendState } | null = null;
+    let maybeSent = false;
     try {
       claim = !dueNow(sys.settings, clock)
         ? null
@@ -963,21 +964,22 @@ export async function runScheduledReports(opts: { now?: Date; deps?: { email?: R
       const r = await send({ systemId: sys.id, day: claim.due.day, to, subject: `รายงานสมาชิก ${shop} · ${dateTh}`, text, attachments });
       if (r?.ok === false) {
         claim.state.delivered.push(...(r.delivered ?? []));
+        maybeSent = r.error === "PROVIDER_409";
         throw new Error(`ผู้ให้บริการอีเมลไม่รับ (${r.error ?? "ไม่ทราบเหตุ"})`);
       }
       sent += 1;
     } catch (e) {
       failures.push(`${sys.id}: ${reasonOf(e)}`);
-      if (claim) await giveBack(ctx, claim);
+      if (claim) await giveBack(ctx, claim, maybeSent);
       console.warn(`[member-reports] ส่งอีเมลรายงานของระบบ ${sys.id} ไม่สำเร็จ:`, reasonOf(e));
     }
   }
-  if (failures.length > 0) await logOps("ERROR", OPS_SOURCE, `ส่งอีเมลรายงานสมาชิกไม่สำเร็จ ${failures.length} ระบบ (สำเร็จ ${sent})`, { detail: failures.slice(0, 20).join("\n") });
+  if (failures.length > 0) await logOps("WARN", OPS_SOURCE, `ส่งอีเมลรายงานสมาชิกไม่สำเร็จ ${failures.length} ระบบ (สำเร็จ ${sent})`, { detail: failures.slice(0, 20).join("\n") });
   return { sent, skipped, failed: failures.length };
 }
 
-/** ส่งไม่สำเร็จ: คืนวันส่งล่าสุดเดิม ⇒ รอบถัดไปลองใหม่ได้ · คืนไม่ได้ (ลองสองครั้ง) = วันนั้นหาย ต้องมีคนรู้ */
-async function giveBack(ctx: MemberCtx, claim: { due: Due; before: ReportSchedule; state: SendState }): Promise<void> {
+/** `maybeSent` = รอบนี้ผู้รับที่เหลือทุกคนได้ 409 (กุญแจของฉบับนี้ถูกใช้ไปแล้ว) · ส่งไม่สำเร็จ: คืนวันส่งล่าสุดเดิม ⇒ รอบถัดไปลองใหม่ได้ · คืนไม่ได้ (ลองสองครั้ง) = วันนั้นหาย ต้องมีคนรู้ */
+async function giveBack(ctx: MemberCtx, claim: { due: Due; before: ReportSchedule; state: SendState }, maybeSent: boolean): Promise<void> {
   const state: SendState = { ...claim.state, fails: claim.state.fails + 1 };
   const put = () =>
     prisma.$transaction(async (tx) => {
@@ -992,5 +994,5 @@ async function giveBack(ctx: MemberCtx, claim: { due: Due; before: ReportSchedul
     await logOps("ERROR", OPS_SOURCE, `คืนวันส่งรายงานไม่ได้ — รายงานของวันที่ ${claim.due.day} จะไม่ถูกส่งซ้ำ`, { tenantId: ctx.tenantId, detail: `systemId=${ctx.systemId} ${reasonOf(e)}` });
     return;
   }
-  if (state.fails >= MAX_FAILS) await logOps("ERROR", OPS_SOURCE, `หยุดลองส่งรายงานของวันที่ ${claim.due.day} หลังล้มติดกัน ${MAX_FAILS} รอบ — ตรวจรายชื่ออีเมลผู้รับในหน้าตั้งเวลาส่งรายงาน`, { tenantId: ctx.tenantId, detail: `systemId=${ctx.systemId}` });
+  if (state.fails >= MAX_FAILS) await logOps("ERROR", OPS_SOURCE, `หยุดลองส่งรายงานของวันที่ ${claim.due.day} หลังล้มติดกัน ${MAX_FAILS} รอบ — ${maybeSent ? "ผู้ให้บริการแจ้งว่าฉบับนี้อาจส่งไปแล้ว" : "ตรวจรายชื่ออีเมลผู้รับในหน้าตั้งเวลาส่งรายงาน"}`, { tenantId: ctx.tenantId, detail: `systemId=${ctx.systemId}` });
 }

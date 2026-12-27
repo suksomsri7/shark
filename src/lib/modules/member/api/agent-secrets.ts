@@ -1,4 +1,4 @@
-// agent-secrets.ts — รหัสที่ "ใครถือก็ใช้ได้" ไม่ออกในคำตอบของเครื่องมือ AI (รอบ 17 · 17ค)
+// agent-secrets.ts — รหัสที่ "ใครถือก็ใช้ได้" ไม่ออกในคำตอบของเครื่องมือ AI (รอบ 17 · 17ค · 17ง)
 //
 // โค้ด voucher = แบบปิดบัง (ตัวเดียวกับทางแอป) · รหัสรับของรางวัล = ไม่ส่งเลย (6 ตัว ปิดบังหัวท้ายแล้วเดาที่เหลือได้)
 // AI ทำงานต่อด้วย `id` ของใบอยู่แล้ว (`voucherIds` ของ wallet.quote · `redemptionId` ของการส่งมอบ) จึงไม่ต้องใช้รหัส
@@ -8,42 +8,64 @@
 // ไม่ปิด: โค้ดคูปองทั่วไปของร้าน (ใครพิมพ์ก็ใช้ได้อยู่แล้ว และ `wallet.quote` รับเป็นโค้ด) · รหัสสมาชิก · โค้ดแนะนำเพื่อน
 
 import type { ApiActor } from "@/lib/api/actor";
-import { maskCodes } from "../bearer-codes";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { CODE_IN_TEXT, HIDDEN_CODE, HIDDEN_URL, PERSONAL_IN_TEXT, hasMasked, veilCode } from "../bearer-codes";
 import { publicCouponCodes } from "./campaign-coupon";
 import { maskExternalId } from "./serialize";
 
 type Row = Record<string, unknown>;
-const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Date);
+/** วัตถุธรรมดาเท่านั้น — Date · Decimal · Map · Buffer ส่งผ่านตามเดิม */
+const isRow = (v: unknown): v is Row => {
+  if (typeof v !== "object" || v === null) return false;
+  const proto: unknown = Object.getPrototypeOf(v);
+  return proto === null || proto === Object.prototype;
+};
 const each = (v: unknown, f: (r: Row) => Row): unknown => (Array.isArray(v) ? v.map((x) => (isRow(x) ? f(x) : x)) : v);
 const maskCode = (r: Row): Row => (typeof r.code === "string" ? { ...r, code: maskExternalId(r.code) } : r);
 const dropPickup = (r: Row): Row => ({ ...r, ...("code" in r ? { code: null } : {}), ...("qrCode" in r ? { qrCode: null } : {}) });
 
-/**
- * โค้ดคูปองเฉพาะคนที่คนพิมพ์ = `<โค้ดต้นแบบ>-<สุ่ม 6 ตัว>` (`coupon/service.ts` issuePerMemberCodes) — รูปเดียวกับเลขเอกสาร/รุ่นสินค้า
- * ⇒ ปิดเฉพาะที่ตามหลังคำว่า "โค้ด/คูปอง" และ 6 ตัวท้ายมีทั้งตัวอักษรและตัวเลข (ที่สุ่มได้ตัวอักษรล้วน/เลขล้วน หรือไม่มีคำนำ = ปิดไม่ได้)
- */
-const PERSONAL_IN_TEXT = /(?<=(?:คูปอง|โค้ด|[Cc]oupon|[Cc]ode)[\s:：="'“(]{0,3})[A-Za-z0-9][A-Za-z0-9_-]{0,38}-(?=[A-Z]*\d)(?=\d*[A-Z])[A-Z0-9]{6}(?![A-Za-z0-9_-])/g;
-
 /** ไม่ใช่ข้อความที่คนพิมพ์โค้ดลงไปได้ — ปิดแล้ว AI อ้างต่อไม่ได้ */
 const KEEP: ReadonlySet<string> = new Set(["memberCode", "href"]);
 
-type How = { known?: readonly string[]; /** ข้อความที่ร้านจะส่งออก (แคมเปญ · แม่แบบ): โค้ดหลังคำว่า "โค้ด" คือโค้ดแจกทั่วไป */ outgoing?: boolean };
+type How = {
+  /** รหัสที่รู้แน่ว่าลับ ปิดทุกที่รวมในลิงก์ */
+  known?: readonly string[];
+  /** โค้ดทั่วไปของร้านที่รูปชนกับรหัสลับ (`V-SUMMER`) — ออกตามจริง */
+  open?: { has(code: string): boolean };
+  /** ข้อความที่ร้านจะส่งออก (แคมเปญ · journey · แม่แบบ): โค้ดหลังคำว่า "โค้ด" คือโค้ดแจกทั่วไป และไม่ปิดภายในลิงก์ (ปิดแล้วลิงก์เสีย) */
+  outgoing?: boolean;
+};
+const LINK_IN_TEXT = /(https?:\/\/[\w\-.~:/?#[\]@!$&'()*+,;=%]+)/gi;
 
-/** รหัสในทุกข้อความทุกชั้น + `data.code`/`data.number` ของแถว voucher/บัตรในไทม์ไลน์ (รูปอื่นก็ปิด) */
-function maskTexts(v: unknown, how: How = {}): unknown {
+/** รหัสในทุกข้อความทุกชั้น + `data.code`/`data.number` ของแถว voucher/บัตรในไทม์ไลน์ (รูปอื่นก็ปิด) · `above` = วัตถุชั้นนอก (วนกลับ = ตัดทิ้ง) */
+function maskTexts(v: unknown, how: How = {}, above: readonly unknown[] = []): unknown {
   if (typeof v === "string") {
-    const t = maskCodes((how.known ?? []).reduce((s, c) => s.replaceAll(c, maskExternalId(c)), v));
-    return how.outgoing ? t : t.replace(PERSONAL_IN_TEXT, maskExternalId);
+    const hide = (c: string): string => (how.open?.has(c) ? c : veilCode(c));
+    const plain = (t: string): string => { const s = t.replace(CODE_IN_TEXT, hide); return how.outgoing ? s : s.replace(PERSONAL_IN_TEXT, hide); };
+    const t = (how.known ?? []).reduce((s, c) => s.replaceAll(c, veilCode(c)), v);
+    return how.outgoing ? t.split(LINK_IN_TEXT).map((x, i) => (i % 2 ? x : plain(x))).join("") : plain(t);
   }
-  if (Array.isArray(v)) return v.map((x) => maskTexts(x, how));
-  if (!isRow(v)) return v;
+  const list = Array.isArray(v);
+  if (!list && !isRow(v)) return v;
+  if (above.includes(v)) return null;
+  const path = [...above, v];
+  if (list) return v.map((x) => maskTexts(x, how, path));
   const own = (v.module === "voucher" || v.module === "giftcard") && isRow(v.data) ? [v.data.code, v.data.number].filter((c): c is string => typeof c === "string" && c.length >= 4) : [];
   const next = own.length ? { ...how, known: own } : how;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, KEEP.has(k) ? x : maskTexts(x, next)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, KEEP.has(k) ? x : maskTexts(x, next, path)]));
+}
+
+/** ในคำตอบนี้ ตัวไหนรูปเหมือนรหัสลับแต่เป็นโค้ดคูปองทั่วไปของร้าน (ถามฐานเฉพาะเมื่อมีรูปนั้น · เลขบัตรไม่ถาม) · `also` = ค่าในช่องคูปอง */
+async function openCodes(d: unknown, actor: ApiActor, how: How, also: readonly string[] = []): Promise<Set<string>> {
+  const codes = new Set(also);
+  maskTexts(d, { ...how, open: { has: (c) => (/^[gs]c/i.test(c) ? false : !!codes.add(c)) } });
+  return codes.size ? publicCouponCodes(actor.tenantId, actor.systemId, [...codes]) : codes;
 }
 
 const texts = (d: unknown): unknown => maskTexts(d);
-const outgoing = (d: unknown): unknown => maskTexts(d, { outgoing: true });
+const outgoing = async (d: unknown, actor: ApiActor): Promise<unknown> => maskTexts(d, { outgoing: true, open: await openCodes(d, actor, { outgoing: true }) });
+/** คำตอบที่ทวนโค้ดคูปองที่ผู้ถามส่งมา */
+const quoted = async (d: unknown, actor: ApiActor): Promise<unknown> => maskTexts(d, { open: await openCodes(d, actor, {}) });
 /** ช่องที่ต้องปิดเฉพาะ แล้วตามด้วยข้อความทุกช่อง */
 const andTexts = (f: (d: Row) => unknown) => (d: unknown): unknown => (isRow(d) ? texts(f(d)) : texts(d));
 const items = (f: (r: Row) => Row) => andTexts((d) => ({ ...d, items: each(d.items, f) }));
@@ -52,20 +74,18 @@ const items = (f: (r: Row) => Row) => andTexts((d) => ({ ...d, items: each(d.ite
 const maskCard = (r: Row): Row => ({ ...r, number: r.numberMasked ?? null });
 
 /** คูปอง: โค้ดทั่วไปออกตามจริงแม้รูปชนกับโค้ด voucher (`V-SUMMER`) · โค้ดเฉพาะคนปิด */
-const coupon = (r: Row): Row => ({ ...(texts(r) as Row), ...("code" in r ? { code: r.perMemberCode === true ? maskExternalId(String(r.code ?? "")) : r.code } : {}) });
+const coupon = (r: Row): Row => ({ ...(texts(r) as Row), ...("code" in r ? { code: r.perMemberCode === true ? veilCode(String(r.code ?? "")) : r.code } : {}) });
 
 /** แคมเปญ: โค้ดคูปองที่ไม่ใช่โค้ดทั่วไปของร้าน (แถวเก่าถือโค้ดเฉพาะคนไว้) ปิดทั้งช่องและในข้อความของใบนั้น */
 async function campaigns(d: unknown, actor: ApiActor): Promise<unknown> {
   const rows = isRow(d) && Array.isArray(d.items) ? d.items : [d];
-  const codes = [...new Set(rows.flatMap((r) => (isRow(r) && typeof r.couponCode === "string" && r.couponCode.trim() ? [r.couponCode] : [])))];
-  const shared = codes.length ? await publicCouponCodes(actor.tenantId, actor.systemId, codes) : new Set<string>();
+  const shared = await openCodes(d, actor, { outgoing: true }, rows.flatMap((r) => (isRow(r) && typeof r.couponCode === "string" && r.couponCode.trim() ? [r.couponCode] : [])));
   const one = (r: unknown): unknown => {
     const code = isRow(r) && typeof r.couponCode === "string" ? r.couponCode : "";
-    if (!code) return outgoing(r);
-    const open = shared.has(code);
-    return { ...(maskTexts(r, { outgoing: true, known: open ? [] : [code] }) as Row), couponCode: open ? code : maskExternalId(code) };
+    const how: How = { outgoing: true, open: shared };
+    return !code || shared.has(code) ? { ...(maskTexts(r, how) as Row), ...(code ? { couponCode: code } : {}) } : { ...(maskTexts(r, { ...how, known: [code] }) as Row), couponCode: veilCode(code) };
   };
-  return isRow(d) && Array.isArray(d.items) ? { ...(outgoing({ ...d, items: null }) as Row), items: d.items.map(one) } : one(d);
+  return isRow(d) && Array.isArray(d.items) ? { ...(maskTexts({ ...d, items: null }, { outgoing: true, open: shared }) as Row), items: d.items.map(one) } : one(d);
 }
 
 /** ท่อนของทางเดินยาวเท่านี้ = น่าจะเป็นโทเคน (เว็บแชทหลายเจ้าฝังโทเคนในทางเดินของ webhook) */
@@ -77,7 +97,7 @@ function maskUrl(raw: string): string {
     const path = u.pathname.split("/").map((p) => (p.length >= TOKEN_LEN ? "…" : p)).join("/");
     return `${u.protocol}//${u.host}${path}${u.search || u.hash ? "?…" : ""}`;
   } catch {
-    return "(อ่านที่อยู่ไม่ได้)";
+    return HIDDEN_URL;
   }
 }
 const urls = (v: unknown): unknown => (typeof v === "string" ? v.replace(/https?:\/\/[^\s"'<>]+/gi, maskUrl) : v);
@@ -106,13 +126,13 @@ const FOR_AGENT: Readonly<Record<string, Hide>> = {
     "reviews.settings.get", "referrals.program.get", "settings.get", "points.rules.list", "tiers.list", "tiers.rules.get", "fields.layout", "segments.fields", "segments.list", "segments.get",
     "privacy.policies.list", "privacy.sensitive.list", "sources.links.list", "join.form",
   ]),
+  ...all(quoted, ["coupons.validate", "wallet.quote"]), // voucher ที่แบบไม่มีชื่อ ใช้โค้ดเป็นป้าย
   // เรื่องของคนและเหตุการณ์: ชื่อ หมายเหตุ เหตุผล ไทม์ไลน์ ฟิลด์ที่ร้านเพิ่มเอง
   ...all(texts, [
     "members.get", "members.activity", "members.history", "members.summary", "members.list", "members.search", "members.brief", "members.identities.list", "members.duplicates.list", "members.duplicates.compare", "members.recommendOffer",
     "segments.members", "segments.count", "consents.get", "privacy.hrPositions", "privacy.accessLog", "privacy.requests.list",
     "tiers.history", "tiers.evaluate", "tiers.rules.dryRun", "points.ledger", "points.balance", "points.expiring", "points.quoteEarn", "points.quoteBurn", "stamps.progress", "stamps.stats",
-    "wallet.quote", // voucher ที่แบบไม่มีชื่อ ใช้โค้ดเป็นป้าย
-    "rewards.redemptions.lookup", "coupons.validate", "giftcards.balance", "giftcards.postings.pending",
+    "rewards.redemptions.lookup", "giftcards.balance", "giftcards.postings.pending",
     "journeys.runs", "reviews.list", "reviews.get", "reviews.summary", "reviews.stats", "referrals.list", "referrals.leaderboard", "referrals.stats", "notifications.stats",
     "units.mine", "sources.report", "reports.rfm", "reports.tiers", "reports.promotions", "reports.sources", "reports.export", "apikeys.list",
   ]),
@@ -143,4 +163,10 @@ function codesIn(v: unknown): string[] {
 }
 
 /** ข้อความผลหลังคนกดยืนยัน (`AiProposal.resultNote` — โมเดลอ่านกลับได้): รหัสที่คำสั่งเพิ่งออกให้ไม่อยู่ในข้อความ */
-export const maskResultNote = (note: string, data: unknown): string => maskCodes(codesIn(data).reduce((t, c) => t.replaceAll(c, "x".repeat(c.length)), note));
+export const maskResultNote = (note: string, data: unknown): string => codesIn(data).reduce((t, c) => t.replaceAll(c, HIDDEN_CODE), note).replace(CODE_IN_TEXT, veilCode);
+
+export const MASKED_INPUT_TH = "ข้อความนี้มีส่วนที่ถูกปิดบัง ส่งเฉพาะช่องที่จะแก้ หรือพิมพ์ข้อความจริงใหม่";
+/** 🔴 คำสั่งเขียนจาก AI ที่พกข้อความที่ตัวปิดข้างบนผลิต = ไม่ทำ (เขียนทับข้อความจริงที่จะส่งถึงลูกค้า) · ใช้ที่ `defineMemberOp` และก่อนออกข้อเสนอใน `runMemberTool` */
+export function refuseMasked(input: unknown, params?: unknown): void {
+  if (hasMasked(input) || hasMasked(params)) throw nothingWritten(new ApiError(422, "unprocessable", MASKED_INPUT_TH, "This text contains masked parts. Send only the fields you are changing, or write the real text again."));
+}

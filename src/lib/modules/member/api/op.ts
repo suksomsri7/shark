@@ -11,7 +11,7 @@
 import type { ZodType } from "zod";
 import { isAgentActor } from "@/lib/api/actor";
 import { defineOp, type ApiOp, type ApiOpCtx } from "@/lib/api/op";
-import { agentSecretsOf } from "./agent-secrets";
+import { agentSecretsOf, refuseMasked } from "./agent-secrets";
 
 export type { ApiOp, ApiOpCtx, ApiOpKind, ApiMethod, ApiRateKind } from "@/lib/api/op";
 
@@ -90,6 +90,13 @@ export function defineMemberOp<S extends ZodType | undefined = undefined>(def: M
     base.handler = async (c) => {
       const data = await run(c);
       return isAgentActor(c.actor) ? await hide(data, c.actor) : data;
+    };
+  }
+  if (def.kind !== "read") {
+    const run = base.handler;
+    base.handler = async (c) => {
+      if (isAgentActor(c.actor)) refuseMasked(c.input, c.params); // รอบ 17ง ▸ AI ส่งข้อความที่ถูกปิดกลับมาเขียน ◂
+      return run(c);
     };
   }
   const op: MemberApiOp = { ...base, auth, scope: auth === "public" ? null : auth === "customer" ? "customer" : def.action };

@@ -237,11 +237,11 @@ const restoreFails = async (times: number) => {
 await restoreFails(1);
 chk("LS.20", "คืนวันเดิมล้มครั้งแรก: ลองซ้ำแล้วสำเร็จ รอบถัดไปลองส่งใหม่ได้", last() === "2026-12-01" && events(/คืนวัน/).length === 0, { last: last(), ev: T.opsEvent });
 await restoreFails(2);
-chk("LS.21", "คืนวันเดิมล้มสองครั้ง: มีเหตุการณ์บันทึก ไม่มีที่อยู่อีเมล", last() === "2026-12-27" && events(/คืนวัน/).length === 1 && events(/คืนวัน/)[0].tenantId === "t" && !addressIn(), { last: last(), ev: T.opsEvent });
+chk("LS.21", "คืนวันเดิมล้มสองครั้ง: มีเหตุการณ์บันทึก ไม่มีที่อยู่อีเมล", last() === "2026-12-27" && events(/คืนวัน/).length === 1 && events(/คืนวัน/)[0].tenantId === "t" && events(/คืนวัน/)[0].level === "ERROR" && !addressIn(), { last: last(), ev: T.opsEvent });
 world(); mailStatus = () => 500;
 T.appSystem!.push({ ...structuredClone(T.appSystem![0]), id: "sysb", tenantId: "t2" });
 await reports.runScheduledReports({ now: day });
-chk("LS.22", "รอบที่มีร้านส่งไม่สำเร็จ: เหตุการณ์สรุปหนึ่งแถวต่อรอบ (ระดับ ERROR) บอกจำนวน ไม่มีที่อยู่อีเมล", events(/ไม่สำเร็จ 2/).length === 1 && events(/ไม่สำเร็จ 2/)[0].level === "ERROR" && !addressIn(), T.opsEvent);
+chk("LS.22", "รอบที่มีร้านส่งไม่สำเร็จ: เหตุการณ์สรุปหนึ่งแถวต่อรอบ (ระดับ WARN) บอกจำนวน ไม่มีที่อยู่อีเมล", events(/ไม่สำเร็จ 2/).length === 1 && events(/ไม่สำเร็จ 2/)[0].level === "WARN" && !addressIn(), T.opsEvent);
 world();
 await reports.runScheduledReports({ now: day });
 chk("LS.23", "รอบที่สำเร็จ: ไม่มีเหตุการณ์", (T.opsEvent ?? []).length === 0, T.opsEvent);
@@ -271,7 +271,7 @@ chk("LS.26", "ขาดการติดต่อหลังผู้ให้
 world(); settings().member.reports.schedule.emails = ["a@b.co", "bad@b.co"]; settings().member.reports.schedule.hour = 0; mailStatus = (to) => (to === "bad@b.co" ? 422 : 200);
 let lost = 0;
 for (let h = 0; h < 24; h++) lost += (await reports.runScheduledReports({ now: at(`2026-12-27T${String(h).padStart(2, "0")}:05`) })).failed;
-chk("LS.27", "ผู้รับที่ส่งไม่ได้ทั้งวัน: ลองไม่เกินหกรอบ บันทึกเหตุหยุดครั้งเดียว ไม่มีที่อยู่ในเหตุการณ์ · คนที่รับได้ได้ฉบับเดียว", lost === 6 && mails.filter((m) => m.to === "bad@b.co").length === 6 && mails.filter((m) => m.to === "a@b.co").length === 1 && events(/หยุดลอง/).length === 1 && !addressIn(), { lost, n: mails.length, ev: T.opsEvent });
+chk("LS.27", "ผู้รับที่ส่งไม่ได้ทั้งวัน: ลองไม่เกินหกรอบ บันทึกเหตุหยุดครั้งเดียว ไม่มีที่อยู่ในเหตุการณ์ · คนที่รับได้ได้ฉบับเดียว", lost === 6 && mails.filter((m) => m.to === "bad@b.co").length === 6 && mails.filter((m) => m.to === "a@b.co").length === 1 && events(/หยุดลอง/).length === 1 && events(/หยุดลอง/)[0].level === "ERROR" && /ตรวจรายชื่ออีเมลผู้รับ/.test(events(/หยุดลอง/)[0].message) && !addressIn(), { lost, n: mails.length, ev: T.opsEvent });
 const nextDay = await reports.runScheduledReports({ now: at("2026-12-28T00:05") });
 chk("LS.28", "วันถัดไป: เริ่มลองใหม่ และรายชื่อ \"ได้แล้ว\" ของวันก่อนไม่ถูกใช้", nextDay.failed === 1 && mails.filter((m) => m.to === "a@b.co").length === 2 && kept().delivered?.date === "2026-12-28", { nextDay, kept: kept() });
 await reports.setReportSchedule(C, BOSS, { emails: ["new@b.co"] });
@@ -284,6 +284,12 @@ for (let h = 0; h < 8; h++) await reports.runScheduledReports({ now: at(`2026-12
 await reports.setReportSchedule(C, BOSS, { emails: ["fixed@b.co"] }); mailStatus = () => 200;
 chk("LS.31", "คนแก้รายชื่อหลังระบบหยุดลอง: วันเดียวกันส่งใหม่ได้", (await reports.runScheduledReports({ now: at("2026-12-27T09:05") })).sent === 1 && mails.at(-1)!.to === "fixed@b.co", { mails: mails.length, kept: kept() });
 chk("LS.32", "ข้อสอบไม่แก้ค่าตั้งต้นร่วม", SCHEDULE.hour === 0 && SCHEDULE.emails.join() === "a@b.co" && SCHEDULE.lastSentDate === "2026-12-01", SCHEDULE);
+world(); settings().member.reports.schedule.hour = 0;
+{ const real = globalThis.fetch; let first = true;
+  globalThis.fetch = (async (u: Any, i: Any) => { await (real as Any)(u, i); if (first) { first = false; throw new Error("socket hang up"); } return new Response("{}", { status: 409 }); }) as Any;
+  for (let h = 0; h < 8; h++) await reports.runScheduledReports({ now: at(`2026-12-27T0${h}:05`) });
+  globalThis.fetch = real; }
+chk("LS.33", "ผู้ให้บริการรับฉบับแรกแล้วสายหลุด รอบต่อไปตอบ 409 จนหยุดลอง: บอกว่าอาจส่งไปแล้ว ไม่ชวนไปแก้รายชื่อผู้รับ", events(/หยุดลอง/).length === 1 && /ผู้ให้บริการแจ้งว่าฉบับนี้อาจส่งไปแล้ว/.test(events(/หยุดลอง/)[0].message) && !/ตรวจรายชื่อ/.test(events(/หยุดลอง/)[0].message), T.opsEvent);
 
 // ═══ AS ═══
 const V = "V-QRSTU7", V2 = "V-WXYZ23", CODE6 = "KLMNP4", QR = "qr-0123456789abcdef", OLD6 = "RSTUV8", PERSONAL = "PUB10-ZZTOP9", GC1 = "GC-48213377", SC1 = "SC-90215564";
@@ -376,7 +382,7 @@ const readIds: string[] = MEMBER_OPS.filter((o: Any) => o.kind === "read").map((
 const cleared: string[] = (AGENT_CLEARED_OPS ?? []).flatMap((g: Any) => g.ops), hidden: string[] = AGENT_SECRET_OPS ?? [];
 const unsorted = readIds.filter((id) => !cleared.includes(id) && !agentSecretsOf(id)), both = cleared.filter((id) => agentSecretsOf(id)), gone = [...cleared, ...hidden].filter((id) => !readIds.includes(id)), dup = cleared.filter((id, i) => cleared.indexOf(id) !== i);
 chk("AS.22", `กวาดทะเบียน: คำสั่งอ่านทั้ง ${readIds.length} ตัวอยู่ในตารางตัวปิด หรือในรายชื่อ "ตรวจแล้วไม่คืนรหัส" อย่างใดอย่างหนึ่ง · ไม่มีชื่อค้าง · ทุกกลุ่มมีเหตุผล`, readIds.length > 90 && unsorted.length + both.length + gone.length + dup.length === 0 && (AGENT_CLEARED_OPS ?? []).every((g: Any) => g.why?.length > 5), { unsorted, both, gone, dup });
-const quote = JSON.stringify(agentSecretsOf("wallet.quote")?.({ lines: [{ kind: "VOUCHER", ref: "v0", label: V }] }) ?? V);
+const quote = JSON.stringify((await agentSecretsOf("wallet.quote")?.({ lines: [{ kind: "VOUCHER", ref: "v0", label: V }] }, BOT)) ?? V);
 chk("AS.23", "คิดส่วนลดทาง AI: voucher ที่ไม่มีชื่อ ป้ายไม่ใช่โค้ดเต็ม และยังอ้างด้วยรหัสใบได้", leaks(quote).length === 0 && quote.includes('"v0"'), quote);
 const badDoc = ["vouchers.list", "giftcards.list"].filter((id) => { const o = op(id); return !/AI/.test(o.summary) || !/\bid\b/i.test(o.input.shape.q.description) || !/AI/.test(o.input.shape.q.description); });
 chk("AS.24", "คำอธิบายช่อง q ของรายการ voucher/บัตร: บอกว่า AI เห็นแบบปิดบังและให้อ้างด้วย id", badDoc.length === 0, badDoc);
@@ -453,6 +459,60 @@ for (const [id, data] of [
   ["coupons.issuePerMember", { ok: true, issued: 1, coupons: [{ customerId: "m1", couponId: "c9", code: PERSONAL }], note_th: `ออกโค้ด ${PERSONAL} แล้ว` }],
 ] as [string, Any][]) after17.push([id, mt.noteOf ? leaks(mt.noteOf(op(id), data)) : ["ไม่มีตัวให้ตรวจ"], mt.noteOf?.(op(id), data)]);
 chk("AS.39", "ข้อความผลหลังคนยืนยัน (ออก voucher · แลกรางวัล · ออกโค้ดคูปองรายคน): ไม่มีโค้ด แม้ผลลัพธ์พกโค้ดมาในชื่อ/หมายเหตุ", after17.every(([, l, t]) => l.length === 0 && /เรียบร้อยแล้ว/.test(t)), after17);
+
+// ═══ รอบ 17ง — AI เขียนข้อความที่ถูกปิดบังกลับไม่ได้ · โค้ดทั่วไปและลิงก์ในข้อความขาออกอ่านได้ ═══
+const LINK = "https://shop.co/v-shaped-pillow", OUT = `ใช้โค้ด V-SUMMER ดู ${LINK} แทน ${V}`, SEEN = `ใช้โค้ด V-SUMMER ดู ${LINK} แทน V-xxxxU7`;
+T.coupon!.push({ ...T.coupon![0], id: "cS", code: "V-SUMMER", name: "ซัมเมอร์" });
+T.mktCampaign!.push({ ...T.mktCampaign![1], id: "cp9", name: "โปร", couponCode: "V-SUMMER", content: { line: OUT, email: { subject: "เก่า", body: OUT } } });
+T.automationRule![0]!.actions = [{ type: "SEND_MESSAGE", params: { text: OUT } }];
+T.appSystem!.find((s) => s.id === "sys")!.settings = { member: { notifications: { templates: { [evs[0]!]: { channels: { LINE: { enabled: true, body: OUT } } } } } } };
+const HID = /ถูกปิดบัง.*ส่งเฉพาะช่องที่จะแก้/;
+const tool = (name: string, args: Any) => mt.runMemberTool(WHO, name, args).then((x: Any) => x, (e: Any) => ({ mode: "throw", error: String(e) }));
+const denied = (x: Any) => x.mode === "error" && HID.test(x.error);
+const cg = (await tool("campaign_get", { campaignId: "cp9" })).result ?? {};
+chk("AS.40", "แคมเปญทาง AI: โค้ดทั่วไปของใบ (รูปชนโค้ด voucher) และลิงก์อ่านได้ตามจริง · โค้ด voucher ในข้อความเดียวกันยังถูกปิด", cg.couponCode === "V-SUMMER" && cg.content?.line === SEEN && cg.content?.email?.body === SEEN, cg);
+const back = await tool("campaign_update", { campaignId: "cp9", content: { ...cg.content, email: { ...cg.content?.email, subject: "ใหม่" } } }), only = await tool("campaign_update", { campaignId: "cp9", name: "โปรใหม่" }), fresh = await tool("campaign_update", { campaignId: "cp9", content: { line: `ใช้โค้ด V-SUMMER ดู ${LINK}` } });
+chk("AS.41", "อ่าน campaign_get แล้วเขียนข้อความที่ถูกปิดกลับ: ถูกปฏิเสธพร้อมบอกทาง · ส่งเฉพาะช่องที่แก้ หรือข้อความจริงใหม่: ผ่าน", denied(back) && only.mode === "propose" && fresh.mode === "propose", { back, only: only.error, fresh: fresh.error });
+const jgS = JSON.stringify((await tool("journey_get", { journeyId: "j1" })).result ?? {});
+const jBack = await tool("journey_update", { journeyId: "j1", actions: [{ type: "SEND_MESSAGE", params: { text: SEEN } }] }), jOnly = await tool("journey_update", { journeyId: "j1", name: "วันเกิดใหม่" });
+chk("AS.42", "journey ทาง AI: โค้ดทั่วไปและลิงก์อ่านได้ · เขียนขั้นที่ถูกปิดกลับถูกปฏิเสธ · แก้เฉพาะชื่อผ่าน", jgS.includes(SEEN) && denied(jBack) && jOnly.mode === "propose", { jgS, jBack, jOnly: jOnly.error });
+const ntS = JSON.stringify((await tool("notification_templates", {})).result ?? {});
+const nBack = await tool("notification_template_set", { key: evs[0], channels: { LINE: { body: SEEN } } }), nOnly = await tool("notification_template_set", { key: evs[0], channels: { LINE: { enabled: false } } });
+chk("AS.43", "แม่แบบแจ้งเตือนทาง AI: โค้ดทั่วไปและลิงก์อ่านได้ · เขียนข้อความที่ถูกปิดกลับถูกปฏิเสธ · เปิด/ปิดช่องทางอย่างเดียวผ่าน", ntS.includes(SEEN) && denied(nBack) && nOnly.mode === "propose", { ntS, nBack, nOnly: nOnly.error });
+// ผู้เรียกที่ไม่ใช่ AI และ AI ที่ทำทันที (ไม่ผ่าน runMemberTool)
+const write = (actor: Any, input: Any) => op("campaigns.update").handler({ actor, params: { id: "cp9" }, input, requestId: "q", idempotencyKey: null }).then(() => "ผ่าน", (e: Any) => (HID.test(e.message_th ?? "") && /masked/.test(e.message_en ?? "") ? "ปฏิเสธ" : String(e?.message ?? e)));
+const sale = { content: { line: "ลดราคา V-xxxxER กับ GCxxxxxxx77" } };
+const wApp = await write(APP, sale), wKey = await write(KEY, sale), wYes = await write({ ...APP, via: undefined }, sale), wAuto = await write(AUTO, sale), wBot = await write(BOT, sale);
+chk("AS.44", "ข้อความรูปปิดบังจากคนในแอป คีย์ API ของร้าน และคนกดยืนยัน: เขียนได้ตามเดิม · AI ที่ทำทันทีและ AI ในนามคน: ถูกปฏิเสธ (ไทยและอังกฤษ)", wApp === "ผ่าน" && wKey === "ผ่าน" && wYes === "ผ่าน" && wAuto === "ปฏิเสธ" && wBot === "ปฏิเสธ", { wApp, wKey, wYes, wAuto, wBot });
+// ทุกรูปที่ตัวปิดผลิตได้ ตัวปฏิเสธรู้จัก
+const { hasMasked } = (await import("@/lib/modules/member/bearer-codes")) as Any;
+const known17 = hasMasked ?? (() => false);
+const made: [string, string][] = [...TYPOS, V, V2, GC1, SC1, `ออก voucher (${V.slice(0, 5)}…`, `(${V.slice(0, 6)}…`, `(${V.slice(0, 7)}…`, "(V-ABCDE2345…", "(GC-48213…", "(GC-4821337…", "โค้ด 2026-ABCD12", "โค้ด 08-ABCD12", "คูปอง A-1B2C3D"].map((t) => [t, said(t)]);
+for (const code of ["NEW10", "NEW123", "evil.co/login", "โปรหน้าร้อน", PERSONAL]) { T.mktCampaign!.push({ ...T.mktCampaign![1], id: "cpX", couponCode: code, content: { line: `ใช้ ${code} เลย` } }); const g = JSON.parse(await as(BOT, "campaigns.get", { id: "cpX" })); T.mktCampaign!.pop(); made.push([code, g.content.line], [`ช่องคูปอง ${code}`, g.couponCode]); }
+for (const [u, e] of [["https://u:pw@ex.co/hook/in?token=abc#k", ""], ["https://hooks.slack.com/services/T0/B1/abcdefghijklmnopqrstuvwx", ""], ["https://ex.co/abcdefghijklmnopqrstuvwx/in", ""], ["https://ex.co/a", "fetch https://ex.co/a?key=s3cret failed"], ["https://ex.co/a", "fetch https://[bad failed"]] as const) { const h = (await agentSecretsOf("webhooks.deliveries")({ items: [{ url: u, lastError: e }] }, BOT)).items[0]; made.push([u + e, e ? h.lastError : h.url]); }
+const slipped = made.filter(([, m]) => !known17(m)), asIs = made.filter(([t, m]) => t === m);
+for (const [id, , t] of after17) made.push([String(id), t]);
+chk("AS.45", `ทุกรูปที่ตัวปิดผลิต (${made.length}): ตัวปฏิเสธรู้จัก แม้ซ้อนอยู่ในอาร์เรย์/วัตถุ`, slipped.length === 0 && asIs.length === 0 && known17({ a: [{ b: ["ok", "V-xxxxU7"] }] }), { slipped, asIs });
+const HUMAN = [...WORDS, "xxxx", "เบอร์ xxxx", "xxxxxx", "โค้ด xxxxx", "08xxxxxx12", "081xxxx234", "66xxxxxx89", "1xxxxxxx3456", "boxxxxer", "V-NECK", "V-xxx", "V-XXXXU7", "GC-****3377", "SC-••••5564", LINK, "https://ex.co/a?b=c", "ดูต่อที่ https://ex.co/a…", "size XXL", V, GC1, PERSONAL];
+const falsely = HUMAN.filter((t) => known17(t));
+chk("AS.46", "คำธรรมดา xxxx เบอร์/เลขบัตรประชาชนที่คนปิดเอง เลขบัตรแบบ ****3377 ลิงก์ และโค้ดจริง: ไม่ถูกมองเป็นข้อความที่ถูกปิดบัง", !!hasMasked && falsely.length === 0, falsely);
+const quoted = await agentSecretsOf("wallet.quote")({ applied: { coupon: { code: "V-SUMMER" } }, conflicts: [{ ref: V }] }, BOT), validated = await as(BOT, "coupons.validate", {}, { code: "V-SUMMER", amountSatang: 5000 });
+chk("AS.47", "ตรวจคูปอง และคิดส่วนลดทาง AI: โค้ดทั่วไปรูป V- อ่านได้ โค้ด voucher ปิด", quoted.applied.coupon.code === "V-SUMMER" && quoted.conflicts[0].ref !== V && validated.includes('"V-SUMMER"'), { quoted, validated });
+const { cutText } = (await import("@/lib/modules/member/bearer-codes")) as Any;
+const halves = Array.from({ length: 22 }, (_, k) => cutText(`แจกโค้ด ${PERSONAL} ให้ลูกค้า`, k + 3)).filter((t: string) => /PUB/.test(t) && !t.includes(PERSONAL));
+chk("AS.48", "ตัดข้อความที่มีโค้ดคูปองเฉพาะคน: ไม่ตัดกลางโค้ดทุกตำแหน่ง", halves.length === 0, halves);
+for (const k of Object.keys(buckets)) delete buckets[k];
+for (const q of ["สมชาย", "4821", "GC-4"]) await as(BOT, "giftcards.list", {}, { q });
+const byWord = Object.keys(buckets).length;
+await as(BOT, "giftcards.list", {}, { q: GC1.toLowerCase() });
+const byNumber = Object.values(buckets).map((b: Any) => b.count).join();
+await as(BOT, "giftcards.list", {}, { q: GC1.slice(3) });
+chk("AS.49", "ค้นบัตรทาง AI: พิมพ์ชื่อหรือเลขไม่ครบไม่กินเพดาน · เลขครบ (มี/ไม่มี GC-) นับทุกครั้ง", byWord === 0 && byNumber !== "" && Object.values(buckets).some((b: Any) => b.count === 2), { byWord, byNumber, buckets });
+class Money { constructor(public v: string) {} toString() { return this.v; } }
+const odd = { big: BigInt(7), when: new Date(5), map: new Map([["a", 1]]), buf: Buffer.from("ab"), money: new Money("1.50"), bare: Object.assign(Object.create(null), { t: V }), same: [{ t: V }] } as Any;
+odd.self = odd;
+const walked = (() => { try { return agentSecretsOf("points.ledger")(odd, BOT); } catch (e) { return { err: String(e) } as Any; } })();
+chk("AS.50", "ตัวเดินผลลัพธ์: ชนิดพิเศษส่งผ่านตามเดิม วัตถุวนไม่ค้าง ข้อความในวัตถุธรรมดายังปิด", !walked.err && walked.big === BigInt(7) && walked.when === odd.when && walked.map === odd.map && walked.buf === odd.buf && walked.money === odd.money && walked.bare?.t === "V-xxxxU7" && walked.same[0].t === "V-xxxxU7" && walked.self === null, walked.err ?? Object.keys(walked));
 
 console.log(`\nผ่าน ${n - fails.length}/${n}${fails.length ? ` · ตก ${fails.join(" ")}` : ""}`);
 process.exit(fails.length ? 1 : 0);
