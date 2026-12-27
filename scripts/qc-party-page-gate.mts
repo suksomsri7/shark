@@ -1,6 +1,6 @@
 // QC — หน้าโปรไฟล์ผู้ติดต่อ `/app/party/{id}`: สิทธิ์บอร์ดงานอย่างเดียวเปิดไม่ได้ (คำสั่งเจ้าของ 27 ธ.ค. 2569 — แทนข้อกำหนดเดิมของ K3.4)
 // + ป๊อปอัป "เพิ่มการเชื่อม" ของบอร์ดงาน: ค้นล้ม = แสดงข้อความของเซิร์ฟเวอร์ ไม่ใช่ "ไม่พบผู้ติดต่อ" (PPG-3.*)
-// ไม่ใช้ฐานข้อมูล · หน้าตรวจด้วยการอ่านซอร์ส · ป๊อปอัปรันคอมโพเนนต์จริงกับ hook จำลอง · รัน: pnpm exec tsx scripts/qc-party-page-gate.mts
+// ไม่ใช้ฐานข้อมูล · หน้าและป๊อปอัปรันโค้ดจริงกับของรอบข้างจำลอง · รัน: pnpm exec tsx scripts/qc-party-page-gate.mts
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 
@@ -66,10 +66,37 @@ chk("PPG-2.1", "หน้าเรียก canOpenParty แล้ว notFound()
 chk("PPG-2.2", "หน้าไม่ตัดสินสิทธิ์เอง (ไม่มีคีย์สิทธิ์ใด ๆ ในหน้า)", !/["'`](kanban|crm|member|account|party)\.["'`*]/.test(page));
 chk("PPG-2.3", "ไม่ผ่านด่านกับไม่พบผู้ติดต่อ = notFound() เหมือนกัน", (page.match(/notFound\(\);/g) ?? []).length === 2 && /if \(!party\) notFound\(\);/.test(page));
 
-const [head, crm, rows, box] = [page.split("const party = await")[0]!, page.split("const crmSystem = ")[1] ?? "", page.split("const contactRows")[1] ?? "", page.split('data-testid="party-contact"')[1] ?? ""];
-chk("PPG-2.4", "ข้อมูลติดต่อ · ปุ่มดูใน CRM · บล็อก CRM ผูกกับ canSeeContact ทุกจุด (คนมีบอร์ดงาน + บัญชีไม่เห็น)",
-  /const canSeeContact = canSeePartyContact\(auth\.active\.role, permissions\);/.test(head) && /^canSeeContact\s*\?/.test(crm) && /^[^=]*= canSeeContact\s*\?/.test(rows) && /^[\s\S]*?\{!canSeeContact \? \(/.test(box.split("contactRows")[0]!) && /\{canSeeContact && <PartyCrmBlock/.test(page)
-  && !/party\.(phone|email|taxId|branchCode|address)/.test(page.replace(rows.split(": [];")[0]!, "")));
+// รันหน้าจริงกับข้อมูลจำลอง แล้วค้นทั้งต้นไม้ (รวม props ที่ส่งให้คอมโพเนนต์ลูก) — ส่งก้อน party ทั้งก้อนลงจอ = เจอค่าลับ = แดง
+const SECRET = { phone: "SECRET-phone", email: "SECRET-email", taxId: "SECRET-tax", branchCode: "SECRET-branch", address: "SECRET-address" };
+const pageJs = ts.transpileModule(readFileSync(`${DIR}/page.tsx`, "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "null", esModuleInterop: true } }).outputText;
+async function openPage(permissions: Perms) {
+  const reads: string[] = [];
+  const named = (name: string) => Object.assign(() => null, { label: name });
+  const mods: Record<string, unknown> = {
+    "next/link": { default: named("Link") },
+    "next/navigation": { notFound: () => { throw new Error("NOT_FOUND"); } },
+    "@/lib/core/context": { requireTenant: async () => ({ user: { id: "u" }, active: { tenantId: "t", role: "STAFF", unitAccess: ["*"], permissions } }) },
+    "@/lib/core/db": { tenantDb: () => ({ appSystem: { findMany: async () => [{ id: "k" }], findFirst: async () => (reads.push("crm"), { id: "crm-sys" }) } }) },
+    "@/lib/modules/party": { getProfile: async () => (reads.push("party"), { id: "p1", kind: "PERSON", name: "ชื่อผู้ติดต่อ", createdAt: new Date(0), mergedIntoId: null, ...SECRET }) },
+    "@/lib/modules/kanban/links": { listCardsForTarget: async () => [{ cardId: "c", cardNo: 7, title: "งานที่เชื่อม", boardId: "b", boardName: "บอร์ด", columnName: "ทำ", dueAt: null, status: "ACTIVE" }] },
+    "@/lib/modules/kanban/access": { toActor: () => ({}) },
+    "@/components/ui/PageHeader": { PageHeader: named("PageHeader") },
+    "@/components/ui/EmptyState": { EmptyState: named("EmptyState") },
+    "@/lib/ui/date": { formatThaiDate: () => "วันที่" },
+    "@/lib/modules/crm/ui": { PartyCrmBlock: named("PartyCrmBlock") },
+    "./access": access,
+  };
+  const need = (id: string) => { if (!(id in mods)) throw new Error(`หน้า import เพิ่ม: ${id} — เติมตัวจำลองในข้อสอบ`); const m = mods[id] as object; return "default" in m ? { __esModule: true, ...m } : m; };
+  const h = (type: any, props: unknown, ...kids: unknown[]) => ({ type: typeof type === "string" ? type : type.label, props, kids });
+  const mod = { exports: {} as any };
+  new Function("h", "require", "module", "exports", pageJs)(h, need, mod, mod.exports);
+  try { return { reads, out: JSON.stringify(await mod.exports.default({ params: Promise.resolve({ partyId: "p1" }) })) }; }
+  catch (e) { return { reads, out: (e as Error).message }; }
+}
+const [nameOnly, full, boardOnly] = [await openPage({ ...kanban, "account.doc.view": true }), await openPage({ ...kanban, "crm.contact.read": true }), await openPage(kanban)];
+chk("PPG-2.4", "บอร์ดงาน + บัญชี: ได้ชื่อ + งานที่เชื่อม · ไม่มีข้อมูลติดต่อ/ปุ่ม CRM/บล็อก CRM หลุดไปที่ใดในหน้า", nameOnly.out.includes("ชื่อผู้ติดต่อ") && nameOnly.out.includes("งานที่เชื่อม") && !/SECRET|PartyCrmBlock|party-open-crm/.test(nameOnly.out) && !nameOnly.reads.includes("crm"), nameOnly);
+chk("PPG-2.5", "ตัวควบคุม: คนมีสิทธิ์ CRM เห็นข้อมูลติดต่อครบ + ปุ่ม + บล็อก CRM", Object.values(SECRET).every((v) => full.out.includes(v)) && /PartyCrmBlock/.test(full.out) && /party-open-crm/.test(full.out), full);
+chk("PPG-2.6", "บอร์ดงานอย่างเดียว: ไม่พบหน้า และไม่อ่านผู้ติดต่อเลย", boardOnly.out === "NOT_FOUND" && boardOnly.reads.length === 0, boardOnly);
 
 // ═══ 3. ป๊อปอัป "เพิ่มการเชื่อม": รันคอมโพเนนต์จริง (AddLinkPanel) กับ hook/ตัวค้นจำลอง แล้วอ่านข้อความบนจอทีละจังหวะ ═══
 const src = readFileSync("src/components/kanban/CardLinks.tsx", "utf8");
@@ -119,9 +146,18 @@ const DENY = "คุณไม่มีสิทธิ์ดูรายชื่
   p.type("กก"); p.type("กกก"); p.calls[2]!.resolve({ ok: true, results: [{ id: "2", name: "ผลใหม่" }] }); await tick(); p.calls[1]!.reject(new Error("late")); await tick();
   chk("PPG-3.9", "คำตอบเก่าที่มาช้าไม่ทับผลใหม่", p.screen().includes("ผลใหม่") && p.error() === null, p.screen());
 }
-// action: ไม่มีสิทธิ์แก้การ์ด = ตอบเป็นข้อความ ไม่ throw · ข้อความดิบไม่ออก (ผูก session เรียกตรงไม่ได้ ⇒ อ่านซอร์ส)
+// ข้อความล้มของตัวค้น: เรียกฟังก์ชันจริง
+const { partySearchFailure } = (await import("@/lib/modules/kanban/links" as string)) as { partySearchFailure?: (e: unknown) => string };
+const { KanbanForbiddenError, KanbanNotFoundError } = (await import("@/lib/modules/kanban/access" as string)) as Record<string, new (m: string) => Error>;
+const { ForbiddenError } = (await import("@/lib/core/rbac" as string)) as { ForbiddenError: new (q: { module: string; action: string }) => Error };
+const said = (e: unknown) => partySearchFailure?.(e);
+const raws: unknown[] = [new Error('relation "x" does not exist'), new TypeError("fetch failed"), new KanbanNotFoundError!("ดิบ"), Object.assign(new Error("ดิบ"), { name: "KanbanForbiddenError" }), "ข้อความดิบ", { message: "ดิบ" }, null, undefined];
+chk("PPG-3.10", "ความผิดพลาดอื่นทุกแบบ (รวมข้อความดิบของฐานข้อมูล) = ข้อความกลาง", raws.every((e) => said(e) === "ค้นหาไม่สำเร็จ ลองอีกครั้ง"), raws.map(said));
+chk("PPG-3.11", "ไม่มีสิทธิ์ดูผู้ติดต่อ = ข้อความสิทธิ์นั้น · ไม่มีสิทธิ์แก้การ์ด = ข้อความคนอ่าน ไม่มีชื่อคีย์", said(new KanbanForbiddenError!(DENY)) === DENY && said(new ForbiddenError({ module: "kanban", action: "kanban.card.update" })) === "คุณไม่มีสิทธิ์แก้ไขการ์ด — ขอสิทธิ์จากเจ้าของร้าน", said(new ForbiddenError({ module: "kanban", action: "kanban.card.update" })));
+// action ผูก session เรียกตรงไม่ได้ ⇒ อ่านซอร์ส: ตรวจสิทธิ์อยู่ใน try และ message ออกได้แค่ทางฟังก์ชันนี้ (นอกจาก "ข้อมูลไม่ครบ")
 const act = code("src/lib/modules/kanban/actions.ts").split("export async function searchPartyForLinkAction")[1]?.split("\n}\n")[0] ?? "";
-chk("PPG-3.10", "ตัวค้นตรวจสิทธิ์แก้การ์ดใน try · ส่งออกเฉพาะข้อความสิทธิ์ที่รู้จัก", /try\s*\{\s*assertKanbanCan\(/.test(act) && (act.match(/\be\.message/g) ?? []).length === 1 && /instanceof KanbanForbiddenError\)[^;]*e\.message/.test(act) && /instanceof ForbiddenError\)[^;]*คุณไม่มีสิทธิ์แก้ไขการ์ด/.test(act), act);
+const messages = [...act.split("requireTenant()")[1]?.matchAll(/message:\s*([^}]+?)\s*\}/g) ?? []].map((m) => m[1]);
+chk("PPG-3.12", "action ตรวจสิทธิ์แก้การ์ดใน try และส่งข้อความล้มผ่าน partySearchFailure ทางเดียว", /try\s*\{\s*assertKanbanCan\(/.test(act) && JSON.stringify(messages) === JSON.stringify(['"ข้อมูลไม่ครบ"', "partySearchFailure(e)"]), messages);
 
 console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.filter((c) => c.ok).length, findings: cks.filter((c) => !c.ok).map((c) => ({ id: c.id, severity: c.sev })) })}`);
 process.exit(cks.every((c) => c.ok) ? 0 : 1);

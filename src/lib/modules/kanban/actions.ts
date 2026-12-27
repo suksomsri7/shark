@@ -55,8 +55,7 @@ import { parsePreferences, setUserPreferences } from "./preferences";
 import { requireActor, unwatch, watch } from "./watch";
 // K3.1 — เชื่อมข้อมูล SHARK (ด่านบทบาทบอร์ด EDITOR/VIEWER ตรวจใน `links.ts`/`link-resolvers.ts` เอง
 // ที่นี่ตรวจแค่ชั้นสิทธิ์โมดูล เหมือน action อื่นของไฟล์นี้)
-import { addLink, removeLink, searchPartiesForLink } from "./links";
-import { KanbanForbiddenError } from "./access";
+import { addLink, partySearchFailure, removeLink, searchPartiesForLink } from "./links";
 // K3.9 — ที่อยู่อีเมลของบอร์ด (ด่าน ADMIN ของบอร์ดตรวจใน `boards-email.ts` เอง)
 import { ensureEmailKey, rotateEmailKey } from "./boards-email";
 // K3.2 — สวิตช์ "การเชื่อมต่อ" รายร้าน (เก็บใน AppSystem.settings.integrations)
@@ -2134,10 +2133,7 @@ export async function searchPartyForLinkAction(input: {
     assertKanbanCan(auth, "kanban.card.update");
     return { ok: true as const, results: await searchPartiesForLink(ctx, input.q ?? "") };
   } catch (e) {
-    // ป๊อปอัปแสดงข้อความนี้ตรง ๆ ⇒ ส่งออกเฉพาะข้อความสิทธิ์ที่เขียนไว้ให้คนอ่าน ความผิดพลาดอื่นใช้ข้อความกลาง
-    if (e instanceof KanbanForbiddenError) return { ok: false as const, message: e.message };
-    if (e instanceof ForbiddenError) return { ok: false as const, message: "คุณไม่มีสิทธิ์แก้ไขการ์ด — ขอสิทธิ์จากเจ้าของร้าน" };
-    return { ok: false as const, message: "ค้นหาไม่สำเร็จ ลองอีกครั้ง" };
+    return { ok: false as const, message: partySearchFailure(e) };
   }
 }
 
