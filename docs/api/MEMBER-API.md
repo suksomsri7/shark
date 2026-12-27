@@ -171,7 +171,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/campaigns/123/stats" \
 
 #### `campaigns.get`
 
-**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `sending` is `true`; `status` changes to `SENT` (with `sentAt`) only when the last message is out. · scope: `member.promo.read` · read · AI tool: `campaign_get`
+**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `sending` is `true`; `status` changes to `SENT` (with `sentAt`) only when the last message is out. `note` and `note_th` appear when a scheduled campaign will not be sent, or went back to draft, because whoever scheduled it is unknown, left the shop or can no longer manage campaigns. · scope: `member.promo.read` · read · AI tool: `campaign_get`
 
 Path parameters: `id` (required).
 
@@ -1537,7 +1537,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/test" \
 
 #### `campaigns.update`
 
-**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). The same two fields say when a saved older campaign will not be sent on its own, or cannot be sent at all (create a new one). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent or cancelled at the same moment the answer is 409 too - read it again. A stored audience that cannot be read must be replaced in the same call (422). · scope: `member.promo.manage` · write · AI tool: `campaign_update`
+**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). The same two fields say when a saved older campaign will not be sent on its own, or cannot be sent at all (create a new one). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent or cancelled at the same moment the answer is 409 too - read it again. A stored audience that cannot be read must be replaced in the same call (422). Saving a campaign that stays scheduled makes you the one it is sent for: at the send time your permissions count, not those of whoever scheduled it before. · scope: `member.promo.manage` · write · AI tool: `campaign_update`
 
 Path parameters: `id` (required).
 
@@ -1556,6 +1556,8 @@ Path parameters: `id` (required).
 
 **When an edited campaign will not be sent on its own.** If the stored `scheduledAt` is in the past and the call does not set a new time in the future, the campaign goes back to `DRAFT` with no `scheduledAt`. A campaign with no member system recorded on it (created before campaigns were separated by member system) is different: the hourly job never sends it. Editing it saves the status and time as usual, but no edit changes that, not even a new future time - create a new campaign to send it. In both cases the answer also carries `note` (English) and `note_th` (Thai) next to `id`.
 
+**Whose permissions a scheduled campaign is sent with.** The last person or API key that saved the campaign while it had a send time (created it with `scheduledAt`, set or changed the time, changed anything else in it, or called `send` before the time). Their permissions are read again at the send time, so the result is the same as if they pressed send at that moment: a voucher they may not issue, or may not issue to a customer of another branch, fails for that recipient only. If that person has left the shop, that key was revoked or expired, or either can no longer manage campaigns, nothing is sent: the campaign goes back to `DRAFT`, the shop is notified once, and `GET /campaigns/{id}` carries `note` and `note_th`. Set the send time again to send it with your own permissions.
+
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
@@ -1566,7 +1568,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
 
 #### `campaigns.create`
 
-**POST /campaigns** - Create a campaign as a draft (or scheduled, with `scheduledAt`). Nobody receives anything until POST /campaigns/{id}/send or the scheduled time. Monthly campaign limits of the shop's plan apply. · scope: `member.promo.manage` · write · AI tool: `campaign_draft_message`
+**POST /campaigns** - Create a campaign as a draft (or scheduled, with `scheduledAt`). Nobody receives anything until POST /campaigns/{id}/send or the scheduled time. A scheduled campaign is sent with the permissions the person or API key that scheduled it has at that time, not the shop owner's. Monthly campaign limits of the shop's plan apply. · scope: `member.promo.manage` · write · AI tool: `campaign_draft_message`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3766,7 +3768,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/api-keys/123" \
 
 #### `campaigns.send`
 
-**POST /campaigns/{id}/send** - Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. Refused when the campaign is being sent right now (409), when its audience cannot be read, and for a campaign made on the first-generation marketing page, edited or not (create a new campaign to send it). An older campaign with no member system recorded on it is never sent by the scheduler: with a `scheduledAt` in the future nobody receives it and the answer carries `note` (English) and `note_th` (Thai). `status` in the answer is the campaign's real status when this call ended. · scope: `member.promo.manage` · danger
+**POST /campaigns/{id}/send** - Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. Refused when the campaign is being sent right now (409), when its audience cannot be read, and for a campaign made on the first-generation marketing page, edited or not (create a new campaign to send it). An older campaign with no member system recorded on it is never sent by the scheduler: with a `scheduledAt` in the future nobody receives it and the answer carries `note` (English) and `note_th` (Thai). A campaign handed to the scheduler is sent with the permissions you have at the send time. `status` in the answer is the campaign's real status when this call ended. · scope: `member.promo.manage` · danger
 
 Path parameters: `id` (required).
 

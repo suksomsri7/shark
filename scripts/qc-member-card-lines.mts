@@ -767,7 +767,7 @@ chk("RD.7", "คนสั่งยังมีสิทธิ์ = ส่งต�
 const KEY = { userId: "boss", role: "STAFF", unitAccess: ["*"], permissions: { "member.promo.manage": true, "member.promo.issue": true }, apiRole: "OPERATE", keyId: "k1" }, byKey = (deps: Any) => MKT.sendCampaignV2({ ...mctx, actorUserId: "boss" }, KEY, ID, { deps });
 staff = { boss: { ...ST, userId: "boss", role: "OWNER", permissions: {} } }; stored.apiKey = [{ id: "k1", scopesJson: Object.keys(KEY.permissions), createdById: "boss" }];
 const keyHalf = await dies(handRow({ attachVoucherTemplateId: "tpl1" }), [], byKey, nth("mktRecipient", "update", 2)), keyNext = await rc(aged(keyHalf.c, HOUR), keyHalf.r, live2()); stored.apiKey = [];
-const keyDead = await rc(aged(keyHalf.c, HOUR), keyHalf.r, live2()); delete stored.apiKey; staff = { st: ST };
+const keyDead = await rc(aged(keyHalf.c, HOUR), keyHalf.r, live2()); delete stored.apiKey; staff = { st: ST, u: { ...ST, userId: "u", role: "OWNER" } }; // "u" = เจ้าของ ตั้งเวลาใบข้างล่าง
 chk("RD.14", "สั่งส่งผ่านคีย์ API แล้วโปรเซสดับ: รับช่วงด้วยสิทธิ์ของคีย์ (ไม่ใช่ของเจ้าของที่ออกคีย์) · คีย์ถูกปิดแล้ว = ปิดเป็นส่งไม่ครบ", ["p04", "p05"].every((x) => errOfP(keyNext, x).includes(CAP)) && keyNext.mails.length === 0 && keyDead.mails.length === 0 && keyDead.c.sentAt !== null && told(keyDead).some((t) => t.includes("ส่งไม่ครบ")), `${j(errs(keyNext))} ‖ ${brief(keyDead)}`);
 chk("RD.8", "แก้ใบที่กำลังส่ง/ค้าง: 409 ที่บอกว่ายกเลิกได้", /^409 .*ยกเลิก/.test(midPatch), midPatch);
 

@@ -233,6 +233,9 @@ export type CampaignDto = {
   sentAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  /** คนตั้งเวลาไม่มีสิทธิ์แล้ว/ไม่รู้ว่าใคร: จะไม่ถูกส่งตามเวลา หรือถูกดึงกลับเป็นร่างแล้ว — อังกฤษ/ไทย (เฉพาะตอนเปิดดูใบเดียว) */
+  note?: string;
+  note_th?: string;
 };
 
 export type CampaignRecipientRow = {
