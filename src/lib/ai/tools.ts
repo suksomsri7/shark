@@ -32,7 +32,7 @@ import { posTools } from "./tools-pos"; // POS P3.9 ▸ R1 ◂
 import { isHrApprovalEntity } from "@/lib/modules/hr/api/caller"; // HRAPI-INT-2B ◂
 import { hrApprovalsHiddenFrom, hrHiddenFrom, hrRegistryTools, hrSharedChatRefusal, hrSystemForCaller, hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
 // MCP batch A (16 ธ.ค.) ▸ เครื่องมืออ่านของระบบบาง 7 ระบบ (นัด · คิว · แชทลูกค้า · แชทภายใน · คลังความรู้ · คูปอง · สินค้า/สต็อก) ◂
-import { apptScopeOf, apptSkipNotes, bookingReadTools } from "./tools-booking";
+import { apptHidden, apptScopeOf, apptSkipNotes, bookingReadTools } from "./tools-booking";
 import { queueReadTools } from "./tools-queue";
 import { chatReadTools } from "./tools-chat";
 import { meetingReadTools } from "./tools-meeting";
@@ -1233,7 +1233,7 @@ const bookingCreateAppointment: AiTool = {
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
     const hhmm = `${String(Math.floor(startMin / 60)).padStart(2, "0")}:${String(startMin % 60).padStart(2, "0")}`;
-    const summary = card`จองนัด "${serviceName}" ${dateStr} ${hhmm} น. ให้ ${customerName}`;
+    const summary = card`จองนัด "${serviceName}" ${dateStr} ${hhmm} น. ให้ ${customerName}${unitName ? ` ที่ "${unitName}"` : ""}`;
     return propose(ctx, "booking_create_appointment", summary, payload);
   },
 };
@@ -1305,7 +1305,7 @@ const queueIssueTicket: AiTool = {
     if (customerName) payload.customerName = customerName;
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    const summary = card`ออกบัตรคิว${typeName ? ` "${typeName}"` : ""}${customerName ? ` ให้ ${customerName}` : ""}`;
+    const summary = card`ออกบัตรคิว${typeName ? ` "${typeName}"` : ""}${customerName ? ` ให้ ${customerName}` : ""}${unitName ? ` ที่ "${unitName}"` : ""}`;
     return propose(ctx, "queue_issue_ticket", summary, payload);
   },
 };
@@ -1613,7 +1613,8 @@ const refundBookingDeposit: AiTool = {
       where: { tenantId: ctx.tenantId, id: appointmentId, ...unitWhere(ctx.actor) },
       select: { id: true, unitId: true, customerName: true, startAt: true },
     });
-    if (!appt) return JSON.stringify({ error: "ไม่พบนัดหมายนี้ในร้าน", suggestion: "ตรวจนัดหมายอีกครั้ง หรือถามผู้ใช้ว่านัดของใคร" });
+    // AIGAP รอบ 2 ▸ การ์ดมีชื่อลูกค้า + ยอด ⇒ ต้องดูนัดของสาขานี้ได้ (คิวแถวเดียว — กติกาเดียวกับ booking_*) ◂
+    if (!appt || (await apptHidden(ctx, appt.unitId))) return JSON.stringify({ error: "ไม่พบนัดหมายนี้ในร้าน", suggestion: "ตรวจนัดหมายอีกครั้ง หรือถามผู้ใช้ว่านัดของใคร" });
     const { depositInfo } = await import("@/lib/modules/booking/deposit");
     const info = await depositInfo({ tenantId: ctx.tenantId, unitId: appt.unitId }, appt.id);
     if (!info || info.state === "REFUNDED") return JSON.stringify({ error: info ? "มัดจำของนัดนี้คืนไปแล้ว" : "นัดนี้ไม่มีมัดจำให้คืน" });

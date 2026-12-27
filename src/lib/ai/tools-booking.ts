@@ -40,7 +40,7 @@ const bookingUnits = (ctx: ToolCtx, unitId?: string) => visibleUnitsOf(ctx, "BOO
  * ผู้ถามเข้าสาขานี้ได้แต่ดูนัดไม่ได้ไหม: กิจการ BOOKING ที่เปิดคิวแถวเดียว ต้องผ่าน lineAccess(m).view (ด่านของหน้าคิววันนี้/ปฏิทินนัด)
  *   OWNER · คีย์ API = ไม่ตัด — กติกาเดียวของเครื่องมืออ่านนัดทุกตัว (booking_* · today_appointments · upcoming_schedule)
  */
-async function apptHidden(ctx: ToolCtx, unitId: string): Promise<boolean> {
+export async function apptHidden(ctx: ToolCtx, unitId: string): Promise<boolean> {
   const m = aiActorMembership(ctx.actor);
   if (ctx.actor.kind === "apiKey" || m?.role === "OWNER") return false;
   const [{ lineSettingsOf }, { lineAccess }] = await Promise.all([import("@/lib/modules/booking/planner-run"), import("@/lib/modules/booking/line-access")]);
