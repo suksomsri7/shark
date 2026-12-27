@@ -361,6 +361,25 @@ try {
     const d = await appSee(); const inGet = d.get.columns.flatMap((c: Any) => c.cards).map((x: Any) => x.id); const onB = hrs.slice(0, -1);
     chk("NK3F-12.4", "จอแอป: เห็นครบทุกใบตามลำดับจริง และทุกตัวเลขนับรวมเท่าเดิม ไม่มีช่อง hrCards", onB.every((id) => inGet.includes(id) && d.list.some((x: Any) => x.id === id) && d.find.data.some((x: Any) => x.id === id)) && d.get.cardCount === app0.get.cardCount + 13 && d.sum.cardCount === app0.sum.cardCount + 13 && d.sum.openCount === app0.sum.openCount + 11 && d.find.total === app0.find.total + 13 && !("hrCards" in d.find) && d.get.columns.find((c: Any) => c.id === B.doing).cards[0].id === hrs[1], [d.get.cardCount, app0.get.cardCount, d.sum.openCount, app0.sum.openCount, d.find.total, app0.find.total]);
     const { TOOL_ROWS } = (await import("@/lib/modules/kanban/hr-cards" as string).catch(() => ({}))) as Any; const { readFileSync: rf } = await import("node:fs"); chk("NK3F-12.5", "เพดานแถวตรงกับ MAX_ROWS ของฐาน", TOOL_ROWS === Number(/const MAX_ROWS = (\d+)/.exec(rf("src/lib/ai/kanban-ops.ts", "utf8"))?.[1]), TOOL_ROWS);
+
+    // K3q: กำหนดส่งเท่ากันหมด → ลำดับต้องเป็น createdAt แล้ว id · แทรกสลับลำดับ, createdAt ซ้ำทีละ 3 ใบ, id เรียงสวนกับ createdAt ⇒ เรียงด้วยตัวใดตัวเดียวไม่ผ่าน
+    const { overdue } = (await import("@/lib/modules/kanban/reports" as string)) as Any; const { loadActor } = (await import("@/lib/modules/kanban/members" as string)) as Any; const edA = await loadActor(web("ed"));
+    const tieDue = new Date(Date.now() - 4 * DAY); const tieBase = Date.now() - 9 * DAY;
+    const ties = async (b: Board, mark: string, n: number, extra: (k: number) => Any = () => ({})) => {
+      const idOf = (k: number) => `nk3q${rand}${mark}${String(Math.floor((n - 1 - k) / 3)).padStart(4, "0")}${k % 3}`;
+      const order = Array.from({ length: n }, (_, i) => (i * 7) % n); // n ต้องหาร 7 ไม่ลงตัว
+      await P.kanbanCard.createMany({ data: order.map((k) => ({ id: idOf(k), tenantId: T, systemId: SYS, boardId: b.id, columnId: b.todo, title: `เท่ากัน ${mark}${k} ${rand}`, position: `c${mark}${String(k).padStart(5, "0")}V`, cardNo: no++, dueAt: tieDue, createdAt: new Date(tieBase + Math.floor(k / 3) * 60_000), ...extra(k) })) });
+      return Array.from({ length: n }, (_, k) => idOf(k));
+    };
+    const read = async (b: Board, hrApart: boolean) => { const r = await overdue(web("ed"), edA, { now: new Date(), boardId: b.id, hrApart }); return { total: r.total as number, ids: r.rows.map((x: Any) => x.cardId) as string[], rows: r.rows as Any[] }; };
+    const Q = await newBoard("กำหนดเท่ากัน"); const want = await ties(Q, "p", 12); const q0 = [await read(Q, true), await read(Q, false), await read(Q, true)];
+    const wantHr = await ties(Q, "h", 15, (k) => ({ sourceKey: `hrleave:k3q${k}${rand}` })); const q1 = [await read(Q, true), await read(Q, true)]; const viaTool = (await tool("owner", "kanban_overdue_report", { boardId: Q.id })).result;
+    chk("NK3F-12.6", "K3q: กำหนดส่งเท่ากัน = เรียงตามเวลาสร้างแล้ว id ทุกครั้ง · เพิ่มการ์ดงานบุคคล 15 ใบ แถวทั่วไปเหมือนเดิม แล้วต่อด้วยงานบุคคล 8 ใบแรกตามลำดับเดียวกัน", q0.every((r) => r.total === 12 && same(r.ids, want)) && q1.every((r) => r.total === 12 && same(r.ids, [...want, ...wantHr.slice(0, 8)])) && same(viaTool?.rows?.map((x: Any) => x.cardId), q1[0]!.ids), [q0.map((r) => r.ids.map((x) => want.indexOf(x))), q1.map((r) => r.ids.map((x) => (want.includes(x) ? want.indexOf(x) : `h${wantHr.indexOf(x)}`)))]);
+    const Q5 = await newBoard("เกินเพดาน"); const want5 = await ties(Q5, "c", 510); const c0 = await read(Q5, true); await ties(Q5, "g", 3, (k) => ({ sourceKey: `hrleave:k3qg${k}${rand}` })); const c1 = await read(Q5, true);
+    chk("NK3F-12.7", "K3q: เท่ากัน 510 ใบ เพดาน 500 = 500 ใบแรกตามลำดับเดิมเสมอ มีหรือไม่มีการ์ดงานบุคคล", c0.total === 510 && c1.total === 510 && same(c0.ids, want5.slice(0, 500)) && same(c1.ids, c0.ids), [c0.total, c1.total, c0.ids.length, c0.ids.slice(0, 12).map((x) => want5.indexOf(x)), c1.ids.slice(0, 12).map((x) => want5.indexOf(x))]);
+    const [pa, pb, pc] = [uid.busy!, uid.busy2!, uid.ed!].sort() as [string, string, string]; const t0 = tieBase; // pc ก่อน (เวลามอบหมายเก่าสุด) แล้ว pa pb เวลาเท่ากัน → userId
+    for (const [userId, at0] of [[pb, t0 + 60_000], [pa, t0 + 60_000], [pc, t0]] as const) await P.kanbanCardAssignee.create({ data: { cardId: want[0]!, userId, tenantId: T, assignedAt: new Date(at0) } });
+    const who2 = [await read(Q, true), await read(Q, false)].map((r) => r.rows.find((x: Any) => x.cardId === want[0])?.assignees.map((a: Any) => a.userId)); chk("NK3F-12.8", "K3q: ผู้รับผิดชอบในรายงานเรียงตามเวลาที่ได้รับมอบหมายแล้ว userId", who2.every((x) => same(x, [pc, pa, pb])), who2.map((x) => x?.map((u: string) => [pa, pb, pc].indexOf(u))));
   });
   await section("10", "นิยามเครื่องมือ 12 ตัว · ประตูแอป", async () => {
     const mods = Object.assign({}, ...(await Promise.all(["cards", "overview", "views", "checklists", "inbox"].map((f) => import(`@/lib/modules/kanban/api/ops/${f}` as string))))) as Any; const by = new Map(KANBAN_OPS.map((o) => [o.id as string, o])); const mine = await mkCard(M);

@@ -203,9 +203,10 @@ export async function overdue(ctx: KanbanCtx, actor: KanbanActor, opts: ReportBa
         boardId: true,
         dueAt: true,
         column: { select: { name: true } },
-        assignees: { select: { userId: true } },
+        assignees: { select: { userId: true }, orderBy: [{ assignedAt: "asc" }, { userId: "asc" }] },
       },
-      orderBy: { dueAt: "asc" },
+      // K3q: ปิดท้ายด้วย `id` — กำหนดส่งเท่ากันแล้วลำดับ (และใบที่คร่อมเพดาน) ต้องไม่ขึ้นกับแผนคิวรี
+      orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
       take,
     });
   const [total, plainCards, hrCards] = await Promise.all([prisma.kanbanCard.count({ where: plain }), rowsOf(plain, 500), hr.size > 0 ? rowsOf({ ...where, id: { in: [...hr] } }, TOOL_ROWS) : []]);
