@@ -9,6 +9,7 @@
 //             ครอบ executeProposal (คนกด) · runKind · executePlan
 //
 // ทางเรียก = ของจริง: เครื่องมือผ่าน `runTool` (ตัวเดียวกับ MCP/REST/แชท · ส่ง access จาก getAccess) · ข้อเสนอสร้างด้วยเครื่องมือเองแล้วยืนยันด้วย executeProposal
+//   รอบ 2: ชื่อสาขาซ้อนกันไม่ลงผิดสาขา · ร้านหลายสาขาต้องระบุ · บอกชื่อสาขาบนการ์ด/ผล · คนไม่มีสิทธิ์กดแล้วใบยังรอ
 // รัน: bash /root/projects/shark-native-kfix/scripts/studio-run.sh --vps qc qc-ai-tool-gaps (ฐาน QC เท่านั้น)
 process.env.SHARK_AI_MOCK = "1";
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
@@ -55,7 +56,7 @@ try {
   // ═════════════════════════ ตั้งร้าน ═════════════════════════
   const t = await prisma.tenant.create({ data: { name: "QC AIGAP", slug: `qc-aigap-${stamp}` } });
   tid = t.id;
-  const mkUnit = (type: "BOOKING" | "QUEUE" | "HOTEL", name: string) =>
+  const mkUnit = (type: "BOOKING" | "QUEUE" | "HOTEL" | "CLINIC", name: string) =>
     prisma.businessUnit.create({ data: { tenantId: tid, type, name, slug: `aigap-${type.toLowerCase()}-${stamp}-${Math.random().toString(36).slice(2, 7)}` } });
   // ลำดับการสร้าง = ลำดับใน resolveUnit (createdAt)
   const bkA = await mkUnit("BOOKING", "นัดเหนือ");
@@ -63,16 +64,21 @@ try {
   const bkL = await mkUnit("BOOKING", "นัดแถวเดียว"); // เปิดคิวแถวเดียว (การอ่าน)
   const qA = await mkUnit("QUEUE", "คิวเหนือ");
   const qB = await mkUnit("QUEUE", "คิวใต้ลับ");
+  // ชื่อซ้อนกัน (รอบ 2) — "สาขา 10" เกิดก่อน "สาขา 1": จับแบบบางส่วนตัวแรกจะได้ผิดสาขาแม้เจ้าของพิมพ์ชื่อตรงตัว
+  const bk10 = await mkUnit("BOOKING", "สาขา 10");
+  const bk1 = await mkUnit("BOOKING", "สาขา 1");
+  const q10 = await mkUnit("QUEUE", "สาขา 10");
+  const q1 = await mkUnit("QUEUE", "สาขา 1");
   const hotel = await mkUnit("HOTEL", "ที่พักรวม");
   const roomType = await prisma.hotelRoomType.create({ data: { tenantId: tid, unitId: hotel.id, name: "ห้องวิว" } });
 
   const seat: Record<string, { svc: string; staff: string }> = {};
-  for (const u of [bkA, bkB, bkL]) {
+  for (const u of [bkA, bkB, bkL, bk10, bk1]) {
     const s = await prisma.bookingService.create({ data: { tenantId: tid, unitId: u.id, name: "ตัดผม", durationMin: 30, priceSatang: 50000, depositSatang: 10000 } });
     const f = await prisma.bookingStaff.create({ data: { tenantId: tid, unitId: u.id, name: "ช่างกลาง" } });
     seat[u.id] = { svc: s.id, staff: f.id };
   }
-  for (const u of [qA, qB]) await prisma.queueType.create({ data: { tenantId: tid, unitId: u.id, code: "GENERAL", name: "ทั่วไป", prefix: "A" } });
+  for (const u of [qA, qB, q10, q1]) await prisma.queueType.create({ data: { tenantId: tid, unitId: u.id, code: "GENERAL", name: "ทั่วไป", prefix: "A" } });
 
   const appt = (unitId: string, name: string, day: string, o: { status?: "CONFIRMED" | "CANCELLED"; depositSatang?: number; hhmm?: string } = {}) =>
     prisma.appointment.create({
@@ -107,6 +113,7 @@ try {
   const CAL = { "calendar.event.read": true };
   const STAFF_A: M = { role: "STAFF", unitAccess: [bkA.id, qA.id], permissions: { ...CAL, "booking.appointment.create": true, "queue.ticket.issue": true, "inventory.item.read": true, "booking.queue.operate": true } };
   const STAFF_AB: M = { ...STAFF_A, unitAccess: [bkA.id, bkB.id, qA.id, qB.id] };
+  const STAFF_10: M = { ...STAFF_A, unitAccess: [bk10.id, q10.id] };
   const MGR_A: M = { role: "MANAGER", unitAccess: [bkA.id, qA.id], permissions: {} };
   const NO_UNIT_OF_TYPE: M = { ...STAFF_A, unitAccess: [hotel.id] };
   const NO_INV: M = { role: "STAFF", unitAccess: [bkA.id], permissions: { ...CAL, "booking.queue.operate": true } };
@@ -175,6 +182,20 @@ try {
       const only = await run(who("u-nlo", NO_LINE_ONLY), tool);
       chk(id(9), `${tool}: คนที่มีแต่สาขาแถวเดียว ไม่ได้ชื่อลูกค้า และคำตอบบอกว่าดูนัดไม่ได้ (ไม่ใช่ "ไม่มีนัด" เฉย ๆ)`, !only.includes("ลูกค้าแถวเดียว") && (isErr(only) || Array.isArray(parse(only).ข้าม)), only);
     }
+    // รอบ 2 (R3) refund_booking_deposit: การ์ดมีชื่อลูกค้า + ยอด ⇒ ต้องผ่านด่านดูนัดของสาขาเดียวกัน (หน้าเว็บสาขาแถวเดียว = notFound ทั้งคิวมัดจำ)
+    const due = await prisma.appointment.create({ data: { tenantId: tid, unitId: bkL.id, staffId: seat[bkL.id]!.staff, serviceId: seat[bkL.id]!.svc, startAt: at(bkkDay(-3), "09:00"), endAt: at(bkkDay(-3), "09:30"), customerName: "ค้างคืนแถวเดียว", customerPhone: "1", status: "CANCELLED", depositSatang: 10000, depositPaidAt: new Date() } });
+    const refund = async (uid: string, m: M, appointmentId: string) => {
+      const a = who(uid, { ...m, permissions: { ...m.permissions, "booking.deposit.refund": true } });
+      const conv = (await prisma.aiConversation.create({ data: { id: owner$.newConversationId({ tenantId: tid, actor: a }), tenantId: tid, title: "refund" } })).id;
+      const text = await run(a, "refund_booking_deposit", { appointmentId }, conv);
+      return { text, card: (await prisma.aiProposal.findFirst({ where: { conversationId: conv }, select: { summary: true } }))?.summary ?? "" };
+    };
+    const rl = await refund("u-l", LINE, due.id);
+    chk("AIGAP-2.41", "[คุม] refund_booking_deposit: คนที่ดูคิวสาขาแถวเดียวได้ = เสนอได้ การ์ดมีชื่อลูกค้า", !isErr(rl.text) && rl.card.includes("ค้างคืนแถวเดียว"), rl);
+    const rn = await refund("u-nl", NO_LINE, due.id);
+    const rx = await refund("u-nl", NO_LINE, "no-such-appointment");
+    chk("AIGAP-2.42", "refund_booking_deposit: คนที่ไม่ผ่าน lineAccess = ไม่พบนัด (ข้อความเดียวกับรหัสที่ไม่มีจริง) ไม่มีการ์ด", isErr(rn.text) && rn.card === "" && rn.text === rx.text, [rn, rx]);
+
     const n = parse(await run(who("u-nl", NO_LINE), "upcoming_schedule"));
     const o = parse(await run(who("u-owner", OWNER), "upcoming_schedule"));
     chk("AIGAP-2.31", "[คุม] upcoming_schedule: ส่วนเข้าพักเหมือนเดิม (คนที่เข้าสาขาที่พักได้ = เท่าเจ้าของ)", JSON.stringify(n.การเข้าพัก).includes("แขกพักจริง") && JSON.stringify(n.การเข้าพัก) === JSON.stringify(o.การเข้าพัก), [n.การเข้าพัก, o.การเข้าพัก]);
@@ -188,12 +209,12 @@ try {
     (await prisma.aiConversation.create({ data: { id: owner$.newConversationId({ tenantId: tid, actor }), tenantId: tid, title: "aigap" } })).id;
   const kinds = [
     {
-      n: 1, kind: "booking_create_appointment" as const, near: bkA, far: bkB, secret: ["นัดใต้ลับ", "นัดแถวเดียว"],
+      n: 1, kind: "booking_create_appointment" as const, near: bkA, far: bkB, u1: bk1, u10: bk10, secret: ["นัดใต้ลับ", "นัดแถวเดียว", "สาขา 1"],
       args: (customer: string, unitName?: string): J => ({ serviceName: "ตัดผม", dateStr: bkkDay(5), startMin: 540 + 30 * slot++, customerName: customer, customerPhone: "0812345678", ...(unitName ? { unitName } : {}) }),
       count: (customer: string, unitId?: string) => prisma.appointment.count({ where: { tenantId: tid, customerName: customer, ...(unitId ? { unitId } : {}) } }),
     },
     {
-      n: 2, kind: "queue_issue_ticket" as const, near: qA, far: qB, secret: ["คิวใต้ลับ"],
+      n: 2, kind: "queue_issue_ticket" as const, near: qA, far: qB, u1: q1, u10: q10, secret: ["คิวใต้ลับ", "สาขา 1"],
       args: (customer: string, unitName?: string): J => ({ customerName: customer, ...(unitName ? { unitName } : {}) }),
       count: (customer: string, unitId?: string) => prisma.queueTicket.count({ where: { tenantId: tid, contactName: customer, ...(unitId ? { unitId } : {}) } }),
     },
@@ -204,8 +225,9 @@ try {
     /** ผู้ยืนยันสั่ง AI เอง → เครื่องมือสร้างข้อเสนอในห้องของเขา → เขากดยืนยัน (ทางของแอปที่เชื่อม OAuth) */
     const confirm = async (uid: string, m: M, args: J): Promise<{ ok: boolean; note: string }> => {
       const actor = who(uid, m);
-      const out = parse(await run(actor, k.kind, args, await convOf(actor)));
-      const p = await prisma.aiProposal.findFirst({ where: { tenantId: tid, kind: k.kind, status: "PENDING" }, orderBy: { createdAt: "desc" }, select: { id: true } });
+      const conversationId = await convOf(actor);
+      const out = parse(await run(actor, k.kind, args, conversationId));
+      const p = await prisma.aiProposal.findFirst({ where: { tenantId: tid, kind: k.kind, conversationId }, select: { id: true } });
       if (!p) return { ok: false, note: `NO_PROPOSAL ${JSON.stringify(out)}` };
       const r = await props.executeProposal(m, { tenantId: tid }, p.id, { userId: uid });
       return { ok: r.ok, note: r.note };
@@ -251,10 +273,69 @@ try {
     const n2 = await direct(STAFF_A, k.args("ชื่อไม่มีจริงรันไคนด์", "สาขาไม่มีจริง"));
     chk(id(16), `${k.kind}: runKind ชื่อที่ไม่มีจริง — ข้อความมีเฉพาะสาขาที่คนนั้นเข้าได้`, !n2.ok && n2.note.includes(k.near.name) && clean(n2.note), n2);
     chk(id(17), `${k.kind}: ชี้สาขาที่เข้าไม่ได้ = ข้อความเดียวกับสาขาที่ไม่มีจริง (แยกไม่ออก)`, !x1.ok && !n1.ok && x1.note.replaceAll(k.far.name, "@") === n1.note.replaceAll("สาขาไม่มีจริง", "@"), [x1.note, n1.note]);
+    // รอบ 2: คนสั่งกับคนกดอาจเป็นคนละคน ⇒ ร้านหลายสาขาต้องระบุเสมอ (ร้านสาขาเดียวลงเลย = qc-ai-phase-b1 B1-2.1 B1-4.1)
     const n3 = await confirm("u-a", STAFF_A, k.args("ไม่ระบุพนักงานเหนือ"));
-    chk(id(18), `${k.kind}: ไม่ระบุสาขา + ทำได้สาขาเดียว = ลงสาขานั้น ไม่เปิดชื่อสาขาอื่น`, n3.ok && clean(n3.note) && (await k.count("ไม่ระบุพนักงานเหนือ", k.near.id)) === 1, n3);
+    chk(id(18), `${k.kind}: ไม่ระบุสาขาในร้านหลายสาขา = ให้ระบุ (แม้ทำได้สาขาเดียว) · รายชื่อมีเฉพาะสาขาที่ทำได้`, !n3.ok && n3.note.includes("กรุณาระบุ") && n3.note.includes(k.near.name) && clean(n3.note) && (await k.count("ไม่ระบุพนักงานเหนือ")) === 0, n3);
     const n4 = await confirm("u-z", NO_UNIT_OF_TYPE, k.args("ไม่มีสาขาเลย", k.far.name));
+    // ── รอบ 2 (R1ก) ชื่อซ้อนกัน ──
+    const o1 = await confirm("u-ten", STAFF_10, k.args("ซ้อนชื่อผิดสาขา", "สาขา 1"));
+    chk(id(21), `${k.kind}: ระบุ "สาขา 1" แต่คนกดทำได้แค่ "สาขา 10" = ไม่เกิดอะไรในร้าน`, !o1.ok && (await k.count("ซ้อนชื่อผิดสาขา")) === 0, o1);
+    const o2 = await confirm("u-ten", STAFF_10, k.args("ซ้อนชื่อไม่มีจริง", "สาขาไม่มีจริง"));
+    chk(id(22), `${k.kind}: ข้อความของข้อก่อน = เดียวกับชื่อที่ไม่มีจริง`, !o1.ok && !o2.ok && o1.note.replace('"สาขา 1"', "@") === o2.note.replace('"สาขาไม่มีจริง"', "@"), [o1.note, o2.note]);
+    const o3 = await confirm("u-ten", STAFF_10, k.args("ซ้อนชื่อถูกสาขา", "สาขา 10"));
+    chk(id(23), `[คุม] ${k.kind}: คนเดียวกันระบุ "สาขา 10" = เกิดในสาขา 10`, o3.ok && (await k.count("ซ้อนชื่อถูกสาขา", k.u10.id)) === 1, o3);
+    const o4 = await confirm("u-owner", OWNER, k.args("เจ้าของชื่อตรงตัว", " สาขา 1 "));
+    chk(id(24), `${k.kind}: เจ้าของพิมพ์ชื่อตรงตัว "สาขา 1" = ลงสาขา 1 ไม่ใช่สาขา 10`, o4.ok && (await k.count("เจ้าของชื่อตรงตัว", k.u1.id)) === 1, o4);
+    const o5 = await confirm("u-owner", OWNER, k.args("เจ้าของชื่อกำกวม", "สาขา"));
+    chk(id(25), `${k.kind}: คำที่ตรงหลายสาขา = ให้ระบุให้ชัด ไม่เดา`, !o5.ok && o5.note.includes("กรุณาระบุ") && o5.note.includes("สาขา 10, สาขา 1") && (await k.count("เจ้าของชื่อกำกวม")) === 0, o5);
+    const o6 = await confirm("u-ten", STAFF_10, k.args("พนักงานชื่อกำกวม", "สาขา"));
+    chk(id(26), `${k.kind}: คำที่ตรงหลายสาขาแต่ทำได้สาขาเดียว = ให้ระบุให้ชัด รายชื่อมีเฉพาะสาขาที่ทำได้`, !o6.ok && o6.note.endsWith("ที่มี: สาขา 10") && (await k.count("พนักงานชื่อกำกวม")) === 0, o6);
+    const o7 = await confirm("u-a", STAFF_A, k.args("บางส่วนไม่ซ้ำ", "เหนือ"));
+    chk(id(27), `[คุม] ${k.kind}: คำบางส่วนที่ตรงสาขาเดียวในร้าน = ยังใช้ได้`, o7.ok && (await k.count("บางส่วนไม่ซ้ำ", k.near.id)) === 1, o7);
+    const o8 = await confirm("u-a", STAFF_A, k.args("บางส่วนสาขาอื่น", "ใต้"));
+    chk(id(28), `${k.kind}: คำบางส่วนที่ตรงเฉพาะสาขาที่ทำไม่ได้ = เหมือนชื่อที่ไม่มีจริง`, !o8.ok && o8.note.replace('"ใต้"', "@") === n1.note.replace('"สาขาไม่มีจริง"', "@") && (await k.count("บางส่วนสาขาอื่น")) === 0, [o8.note, n1.note]);
+    // ── รอบ 2 (R1ค) บอกชื่อสาขา ──
+    chk(id(31), `${k.kind}: ข้อความสำเร็จบอกชื่อสาขาที่ลงจริง (ทั้งกดยืนยันและ runKind)`, c1.ok && c1.note.includes(k.near.name) && c4.ok && c4.note.includes(k.near.name) && o7.note.includes(k.near.name), [c1.note, c4.note, o7.note]);
+    // ── รอบ 2 (R2) คนที่ไม่มีสิทธิ์สาขากด = ใบไม่ตาย · ห้องเลขาร่วม: ผู้จัดการสาขาเหนือกดก่อน แล้วเจ้าของกด ──
+    const mgr = who("u-m", MGR_A);
+    const room = await convOf(mgr);
+    await prisma.aiRoom.create({ data: { conversationId: room, tenantId: tid, startedById: "u-m", title: "ห้องร่วม", members: { create: [{ tenantId: tid, userId: "u-m", addedById: "u-m" }] } } });
+    await run(mgr, k.kind, k.args("ใบไม่ตาย", k.far.name), room);
+    const card = await prisma.aiProposal.findFirstOrThrow({ where: { tenantId: tid, conversationId: room, kind: k.kind } });
+    chk(id(32), `${k.kind}: การ์ดข้อเสนอบอกชื่อสาขาที่ AI ระบุ`, card.summary.includes(k.far.name), card.summary);
+    const statusOf = async (pid: string) => (await prisma.aiProposal.findUniqueOrThrow({ where: { id: pid }, select: { status: true } })).status;
+    const p1 = await props.executeProposal(MGR_A, { tenantId: tid }, card.id, { userId: "u-m" });
+    chk(id(33), `${k.kind}: ผู้จัดการที่ทำสาขานั้นไม่ได้กด = ปฏิเสธ ใบยังรอ (PENDING) ไม่เกิดอะไร`, !p1.ok && (await statusOf(card.id)) === "PENDING" && (await k.count("ใบไม่ตาย")) === 0 && clean(p1.note.replace(`"${k.far.name}"`, "")), [p1, await statusOf(card.id)]);
+    const p2 = await props.executeProposal(OWNER, { tenantId: tid }, card.id, { userId: "u-owner" });
+    const p3 = await props.executeProposal(OWNER, { tenantId: tid }, card.id, { userId: "u-owner" });
+    chk(id(34), `${k.kind}: เจ้าของกดใบเดียวกันต่อ = สำเร็จในสาขาที่ระบุ · กดซ้ำ = ไม่เกิดซ้ำ`, p2.ok && !p3.ok && (await k.count("ใบไม่ตาย", k.far.id)) === 1 && (await k.count("ใบไม่ตาย")) === 1, [p2, p3]);
+    const ghost = await prisma.aiProposal.findMany({ where: { tenantId: tid, kind: k.kind, payload: { path: ["customerName"], string_starts_with: "ชื่อไม่มีจริง" } }, select: { status: true } });
+    const hidden = await prisma.aiProposal.findMany({ where: { tenantId: tid, kind: k.kind, payload: { path: ["customerName"], equals: "ข้ามสาขากดยืนยัน" } }, select: { status: true } });
+    chk(id(35), `${k.kind}: สถานะใบของสาขาที่เข้าไม่ได้ = เดียวกับชื่อที่ไม่มีจริง (สถานะไม่บอกใบ้ว่าสาขามีอยู่)`, ghost.length === 1 && hidden.length === 1 && ghost[0]!.status === hidden[0]!.status && ghost[0]!.status === "PENDING", [ghost, hidden]);
+
     chk(id(19), `${k.kind}: คนที่ไม่มีสาขาชนิดนี้เลย = ไม่เกิดอะไร ไม่เปิดชื่อสาขาใด`, !n4.ok && (await k.count("ไม่มีสาขาเลย")) === 0 && !n4.note.includes(k.near.name) && !n4.note.replace(`"${k.far.name}"`, "").includes(k.far.name), n4);
+  }
+
+  // kind ที่ไม่ส่งด่านสาขา — ข้อความและการเลือกสาขาต้องเหมือนเดิมทุกตัวอักษร
+  {
+    const c1 = await mkUnit("CLINIC", "คลินิก 10");
+    const c2 = await mkUnit("CLINIC", "คลินิก 1");
+    const say = async (kind: "clinic_create_patient" | "restaurant_close_bill", payload: J): Promise<string> => {
+      try {
+        return await props.runKind(OWNER, tid, kind, payload, `aigap-${stamp}-${Math.random()}`, "u-owner");
+      } catch (e) {
+        return `ERR ${e instanceof Error ? e.message : String(e)}`;
+      }
+    };
+    const a = await say("clinic_create_patient", { name: "คนไข้", phone: "1", unitName: "ไม่มีจริง" });
+    chk("AIGAP-3.301", "[คุม] kind อื่น: ชื่อไม่มีจริง = ข้อความเดิมทุกตัวอักษร", a === `ERR ไม่พบคลินิก "ไม่มีจริง" — ที่มี: คลินิก 10, คลินิก 1`, a);
+    const b = await say("clinic_create_patient", { name: "คนไข้", phone: "1" });
+    chk("AIGAP-3.302", "[คุม] kind อื่น: ไม่ระบุสาขา = ข้อความเดิมทุกตัวอักษร", b === "ERR มีหลายสาขา กรุณาระบุคลินิก — ที่มี: คลินิก 10, คลินิก 1", b);
+    const c = await say("restaurant_close_bill", { tableName: "1" });
+    chk("AIGAP-3.303", "[คุม] kind อื่น: ร้านไม่มีหน่วยชนิดนี้ = ข้อความเดิมทุกตัวอักษร", c === "ERR ยังไม่มีร้านอาหารในร้าน", c);
+    await say("clinic_create_patient", { name: "คนไข้ซ้อน", phone: "1", unitName: "คลินิก 1" });
+    const hit = await prisma.clinicPatient.findMany({ where: { tenantId: tid, name: "คนไข้ซ้อน" }, select: { unitId: true } });
+    chk("AIGAP-3.304", "[คุม] kind อื่น: การเลือกสาขาแบบเดิมไม่เปลี่ยน (ตัวแรกที่ชื่อมีคำนี้)", hit.length === 1 && hit[0]!.unitId === c1.id && c1.id !== c2.id, hit);
   }
 
   // สภาพของ MCP วันนี้ (บันทึกไว้อ่าน ไม่ใช่ข้อสอบ): เครื่องมือไหนถูกยื่นในร้านที่เปิดระบบตามที่หน้าเว็บสร้างได้
