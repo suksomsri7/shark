@@ -37,11 +37,11 @@ export function PlainIconBtn({ icon, label, testID, onPress }: { icon: IconName;
 }
 
 /** ปุ่มหลัก (.cta) — ไอคอน 22 ห่างคำ 8 · น้ำหนัก/ขนาดตัวอักษรตามภาพที่อนุมัติ */
-export function CtaButton({ label, testID, icon, flat = false, quiet = false, disabled = false, onPress }: { label: string; testID: string; icon?: IconName; /** ในแผ่น = ไม่มีเงา */ flat?: boolean; /** ปุ่มรองคู่กับปุ่มหลัก (ยกเลิก) */ quiet?: boolean; disabled?: boolean; onPress: () => void }) {
+export function CtaButton({ label, testID, icon, flat = false, quiet = false, danger = false, disabled = false, onPress }: { label: string; testID: string; icon?: IconName; /** ในแผ่น = ไม่มีเงา */ flat?: boolean; /** ปุ่มรองคู่กับปุ่มหลัก (ยกเลิก) */ quiet?: boolean; /** ลบ/ย้อนไม่ได้ = แดงของธีม */ danger?: boolean; disabled?: boolean; onPress: () => void }) {
   const { c } = useTheme();
-  const fg = disabled ? c.btnOff.fg : quiet ? c.text : c.onAccent;
+  const fg = disabled ? c.btnOff.fg : quiet ? c.text : danger ? c.danger.fg : c.onAccent;
   return (
-    <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }} style={[styles.cta, { backgroundColor: disabled ? c.btnOff.bg : quiet ? c.chip.bg : c.accent }, flat || quiet || disabled ? null : shadow(c.accentShadow)]}>
+    <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }} style={[styles.cta, { backgroundColor: disabled ? c.btnOff.bg : quiet ? c.chip.bg : danger ? c.danger.bg : c.accent }, flat || quiet || disabled ? null : shadow(c.accentShadow)]}>
       {icon ? <Icon name={icon} size={22} color={fg} /> : null}
       <Text style={[styles.ctaT, { color: fg }]}>{label}</Text>
     </Pressable>
@@ -115,11 +115,11 @@ export function CrmSheet({ visible, onClose, onBack = onClose, testID, children 
 export function LoadErrorView({ fail, testID, onRetry, onBack }: { fail: LoadFail; testID: string; onRetry: () => void; onBack?: () => void }) {
   const { c } = useTheme();
   const t = useCrmT();
-  const gone = !!fail.missing && !!onBack;
+  const gone = (!!fail.missing || !!fail.denied) && !!onBack;
   return (
     <View testID={testID} style={styles.err}>
-      <Icon name={fail.offline ? "wifi-off" : "alert-circle"} size={30} color={c.textDim} />
-      <Text style={[styles.errT, { color: c.text }]}>{gone ? t("notFoundHere") : fail.text}</Text>
+      <Icon name={fail.offline ? "wifi-off" : fail.denied ? "lock" : "alert-circle"} size={30} color={c.textDim} />
+      <Text style={[styles.errT, { color: c.text }]}>{gone && fail.missing ? t("notFoundHere") : fail.text}</Text>
       <Pressable testID={`${testID}-${gone ? "back" : "retry"}`} onPress={gone ? onBack : onRetry} accessibilityRole="button" style={[styles.retry, { backgroundColor: c.accent }]}>
         <Text style={[styles.retryT, { color: c.onAccent }]}>{t(gone ? "back" : "retry")}</Text>
       </Pressable>
@@ -127,7 +127,23 @@ export function LoadErrorView({ fail, testID, onRetry, onBack }: { fail: LoadFai
   );
 }
 
+/** จอว่าง (แบบ Empty.png): หัวข้อ · หนึ่งบรรทัดบอกขั้นถัดไป · ปุ่มเริ่ม (ถ้ามี) */
+export function EmptyView({ title, sub, testID, children }: { title: string; sub: string; testID: string; children?: ReactNode }) {
+  const { c } = useTheme();
+  return (
+    <View testID={testID} style={styles.empty}>
+      <Text style={[styles.emptyT, { color: c.text }]}>{title}</Text>
+      <Text style={[styles.emptyS, { color: c.textDim }]}>{sub}</Text>
+      {children ? <View style={styles.emptyB}>{children}</View> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 20, paddingBottom: 120 },
+  emptyT: { fontSize: 22, lineHeight: 30, fontWeight: "700", textAlign: "center" },
+  emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center" },
+  emptyB: { minWidth: 128, marginTop: 14 },
   ib: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   cta: { height: CTA_H, borderRadius: CTA_H / 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   fab: { position: "absolute", right: 20, bottom: CTA_BOTTOM, width: FAB, height: FAB, borderRadius: FAB / 2, alignItems: "center", justifyContent: "center" },

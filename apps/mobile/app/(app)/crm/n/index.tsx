@@ -88,7 +88,7 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
         middle={wide ? <CrmTabBar at="today" count={count} nav={nav} wide /> : undefined}
         right={
           <>
-            <PlainIconBtn testID="crm.today.search" icon="search" label={t("search")} />
+            <PlainIconBtn testID="crm.today.search" icon="search" label={t("search")} onPress={nav.search} />
             <PlainIconBtn testID="crm.today.menu" icon="more-horizontal" label={t("sysMenu")} onPress={() => setMenu(true)} />
           </>
         }
@@ -121,7 +121,7 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
         {side.panel}
       </AiryScreen>
       {side.sheets}
-      <WebMenuSheet open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? null} onClose={() => setMenu(false)} />
+      <WebMenuSheet open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? sys} onClose={() => setMenu(false)} />
       {/* op: activities.log */}
       <NewTaskSheet open={adding} scope={h.home?.scope ?? null} who={who} about={null} onClose={() => setAdding(false)} />
     </View>
