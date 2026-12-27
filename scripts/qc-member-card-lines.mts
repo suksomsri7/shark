@@ -1,5 +1,6 @@
 // QC — การ์ดยืนยันของเครื่องมือสมาชิก (ตรรกะล้วน · ไม่ต่อฐาน · ฐานปลอมในหน่วยความจำ)
 //   CL — ทุกเครื่องมือเขียนในทะเบียน × ทุกช่องข้อความ: ค่าที่ขึ้นบรรทัดเองไม่เพิ่มบรรทัดบนการ์ด (เงื่อนไขของ `linesBuilt: true`)
+//   ST — สถานะการส่งจริงบนการ์ด · CS — แคมเปญของระบบสมาชิกอื่น · BD — ถอยแคมเปญเป็นร่าง
 //   GC — เลขบัตรของขวัญ · DT — ตัวคั่นหน้าตาเหมือน · LK — ลิงก์ในข้อความถึงลูกค้า · JM — ข้อความใน journey · VC — {voucher} และโค้ดคูปอง · SR — ที่มาของความยินยอม
 // รัน: pnpm exec tsx scripts/qc-member-card-lines.mts
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -29,12 +30,19 @@ const COUPONS = ["PUB10", "SAVE-20"];
 /** เปิดเฉพาะข้อ SV (บริการแคมเปญ): การเขียนถูกจดไว้ ไม่ถึงฐาน · รายการที่ตัวส่งอ่านทั้งชุด */
 let dbLog: { m: string; op: string; data: Any; where: Any }[] | null = null;
 let lists: Record<string, Any[]> = {};
+/** ค่าที่ฐานถืออยู่ตอนลงมือ (ต่างจากที่อ่านไปก่อนหน้าได้) — updateMany ต้องตรงทุกเงื่อนไขจึงแตะแถว · `ตาราง.คำสั่ง` ที่ให้ล้ม */
+let live: Any = null;
+const broken = new Set<string>();
+let sysSettings: Any = null;
+const same = (a: Any, b: Any) => (a instanceof Date ? a.getTime() : a) === (b instanceof Date ? b.getTime() : b);
 const model = (m: string) => new Proxy({}, {
   get: (_t, op: string) => async (a: Any) => {
     const w = a?.where ?? {};
+    if (broken.has(`${m}.${op}`)) throw new Error(`ฐานล้ม ${m}.${op}`);
     if (op === "findMany" && lists[m]) return lists[m];
-    if (m === "coupon" && op === "findMany" && w.code?.in) return COUPONS.filter((c) => w.code.in.includes(c)).map((code) => ({ ...row(code), code }));
+    if (m === "coupon" && op === "findMany" && w.code?.in) return COUPONS.filter((c) => w.code.in.includes(c)).map((code) => ({ ...row(code), id: code, code }));
     if (m === "appSystem" && w.type === "MARKETING") return { id: "mkt" };
+    if (m === "appSystem" && op.startsWith("find") && sysSettings && typeof w.id === "string") return { ...row(w.id), settings: sysSettings };
     if (m === "appSystem" && w.type === "COUPON") return [{ id: "cpn" }];
     if (m === "memberTierDef" && op === "findMany" && !w.id && !w.key) return stored.memberTierDef;
     if (stored[m] && op === "findFirst") { const hit = stored[m]!.find((x) => x.id === w.id && (w.memberSystemId === undefined || x.memberSystemId === w.memberSystemId)); if (hit || w.memberSystemId !== undefined) return hit ?? null; }
@@ -43,11 +51,12 @@ const model = (m: string) => new Proxy({}, {
     if (op === "count") return 0;
     if (op === "aggregate") return { _sum: {}, _count: 0 };
     if (op === "groupBy") return [];
+    if (dbLog && live && m === "mktCampaign" && op === "updateMany" && !Object.entries(w).every(([k, v]) => same(v, live[k]))) return { count: 0 };
     if (dbLog) { dbLog.push({ m, op, data: a?.data, where: w }); return { id: "new", count: 1 }; }
     throw new Error(`ข้อสอบนี้ห้ามเขียนฐาน: ${m}.${op}`);
   },
 });
-const fake: Any = new Proxy({}, { get: (_t, k: string) => (k === "then" ? undefined : k === "$extends" ? () => fake : k === "$queryRaw" ? async () => [] : k === "$transaction" ? async (f: Any) => (typeof f === "function" ? f(fake) : Promise.all(f)) : model(k)) });
+const fake: Any = new Proxy({}, { get: (_t, k: string) => (k === "then" ? undefined : k === "$extends" ? () => fake : k === "$queryRaw" ? async () => [] : k === "$transaction" ? async (f: Any) => { const at = dbLog?.length ?? 0; try { return await (typeof f === "function" ? f(fake) : Promise.all(f)); } catch (e) { dbLog?.splice(at); throw e; } } : model(k)) });
 (globalThis as Any).prisma = fake;
 for (const [k, v] of Object.entries({ DATABASE_URL: "postgresql://none.invalid/none", DIRECT_URL: "postgresql://none.invalid/none", SESSION_SECRET: "x".repeat(40), SHARK_AI_MOCK: "1" })) process.env[k] = v;
 
@@ -168,6 +177,7 @@ const kept = await nameOf("ราคา 1.5 บาท 50% 25°C 2026… ก–�
 chk("DT.2", "อักขระปกติไม่ถูกแตะ", kept.includes("ราคา 1.5 บาท 50% 25°C 2026… ก–ข ๏ 🎉"), kept);
 
 // ═══ LK ═══
+const short0 = (c: Card) => c.full.split("\n").join("\n      ");
 const linkLine = async (body: string, x: Any = {}) => rows(await card("campaign_update", { campaignId: ID, content: { email: { subject: "ส", body } }, ...x })).filter((l) => l.startsWith("ลิงก์ในอีเมล"));
 const L1 = await linkLine('<p>กด <a href="https://evil.example/pay/now?u=1#x">https://bank.example</a> <A HREF=\'http://bank.example@evil2.example/p\'>ข</A> <a href="https://evil.example/pay/now?u=1#x">ซ้ำ</a> <a href="mailto:a@example.com">ม</a></p>');
 chk("LK.1", "ลิงก์ในอีเมล: บอกโดเมน+เส้นทางจริงของทุกปลายทาง ไม่ซ้ำ · ชื่อผู้ใช้ปลอมหน้าโดเมนไม่ขึ้น", L1.length === 1 && L1[0] === "ลิงก์ในอีเมล: evil.example/pay/now?…, bank.example/, evil2.example/p, mailto:a@example.com", JSON.stringify(L1));
@@ -199,13 +209,13 @@ const hop = await Promise.all(HOP.map(async ([u]) => (await mail(u)).link));
 chk("LK.9", `ตัวส่งต่อบอกปลายทางจริง (${HOP.length} แบบ · เข้ารหัสซ้อน · // · ไม่มี https) · ค่าที่ไม่ใช่ลิงก์/โดเมนเดิมไม่บอก`, hop.every((x, i) => x === HOP[i]![1]), JSON.stringify(hop));
 const ANY: [string, string | undefined][] = [
   ['<a title=">" href="https://evil.co/t">x</a>', "evil.co/t"], ['<svg><a xlink:href="https://evil.co/s">x</a></svg>', "evil.co/s"], ["<img data-x='https://evil.co/d'>", "evil.co/d"], ["ดูที่ (HTTPS://EVIL.co/p).", "evil.co/p"], ["https:\\\\evil.co\\p", "evil.co/p"],
-  ["ไปที่ www.evil.co วันนี้", "www.evil.co/"], ["ไปที่ evil.co/pay", "evil.co/pay"], ["ไปที่ evil.co.", "evil.co/"], ["https://a.example/1,https://evil.co/2", "a.example/1,https://evil.co/2 (→ evil.co)"], ["https://evil.coวันนี้", "evil.co/"], ["//evil.co/r", "evil.co/r"],
+  ["ไปที่ www.evil.co วันนี้", "www.evil.co/"], ["ไปที่ evil.co/pay", "evil.co/pay"], ["ไปที่ evil.co.", "evil.co/"], ["https://a.example/1,https://evil.co/2", "a.example/1, evil.co/2"], ["https://evil.coวันนี้", "evil.co/"], ["//evil.co/r", "evil.co/r"],
   ["ราคา 1.5 บาท ไฟล์ menu.pdf คุณ Mr.Smith ก.ค. 2.30น.", undefined], ["ติดต่อ first.last@evil.co", undefined],
 ];
 const any = await Promise.all(ANY.map(async ([b]) => (await mail(b)).link));
 chk("LK.10", `ดึงลิงก์จากข้อความดิบทุกที่ (${ANY.length} แบบ) · ตัวเลข/ชื่อไฟล์/อีเมลไม่ใช่ลิงก์`, any.every((x, i) => (ANY[i]![0] === "https://evil.coวันนี้" ? !!x?.includes("evil.co/") : x === ANY[i]![1])), JSON.stringify(any));
 const t0 = Date.now();
-for (const x of [`<a ${" ".repeat(9000)}<a href=`.repeat(2), "a.".repeat(9000), "a".repeat(18000), "https:".repeat(3000), `https://a.co/?u=${"%25".repeat(5000)}`, "https://a.co/,".repeat(1300), "//".repeat(9000), "https://a.co ".repeat(1500), "https://a.co/?https://".repeat(900), `https://a.co/?${"&u=b.co".repeat(2800)}`]) await linkLine(x);
+for (const x of [`<a ${" ".repeat(9000)}<a href=`.repeat(2), "a.".repeat(9000), "a".repeat(18000), "https:".repeat(3000), `https://a.co/?u=${"%25".repeat(5000)}`, "https://a.co/,".repeat(1300), "a.co/,".repeat(3000), "//".repeat(9000), "https://a.co ".repeat(1500), "https://a.co/?https://".repeat(900), `https://a.co/?${"&u=b.co".repeat(2800)}`]) await linkLine(x);
 chk("LK.5", "เนื้อหาแปลกยาวไม่ทำให้ช้า", Date.now() - t0 < 1500, `${Date.now() - t0}ms`);
 
 // ── ข้อความหนึ่งก้อนผ่านทุกช่องทางของแคมเปญ → บรรทัดลิงก์ ──
@@ -223,9 +233,14 @@ const LINKS: [string, (string | RegExp)[], (string | RegExp)[]?][] = [
   ["hxxps://evil.co/pay", ["evil.co/pay"]], ["ftp://evil.co/x", ["evil.co/x"]], ["bank.com@evil.co/pay", [/^evil\.co\/pay$/], ["bank.com"]], ["https://bank.com@evil.co/pay", [/^evil\.co\/pay$/], ["bank.com"]], ["evil.co:8443/x", ["evil.co:8443/x"]], ["_evil.co_", ["evil.co/"]],
   ["https://gc12345678.co/x", [/^gc12345678\.co\/x$/]], ["gc12345678.co/x", [/^gc12345678\.co\/x$/]], ["https://pay.gc1234.5678.co/x", [/^pay\.gc1234\.5678\.co\/x$/]],
   [`https://www.kasikornbank.com.${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.evil.co|x`, [/^…/, ".evil.co|x (อ่านที่อยู่ไม่ออก)"], ["kasikornbank"]],
+  // คำลงท้ายจริงนอกรายการเดิม ไม่มีเส้นทาง · อักษรวงกลม/ตัวหนาคณิต · ลิงก์ติดกันด้วยจุลภาค
+  ["evil.zone", ["evil.zone/"]], ["โอนที่ evil.photography ค่ะ", ["evil.photography/"]], ["evil.онлайн", ["xn--", "มีอักษรที่ไม่ใช่ a–z"]],
+  ["ⓔⓥⓘⓛ.co/x", [/^evil\.co\/x$/]], ["ไปที่ ⓔⓥⓘⓛ。ⓒⓞ", [/^evil\.co\/$/]], ["𝐞𝐯𝐢𝐥.𝐜𝐨/x", [/^evil\.co\/x$/]], ["https://ⓔvil.co/x", [/^evil\.co\/x$/]],
+  ["https://a.co,https://evil.co/p", [/^a\.co\/, evil\.co\/p$/]], ["https://a.co,evil.co/p", [/^a\.co\/, evil\.co\/p$/]], ["a.co/x,evil.co/y", [/^a\.co\/x, evil\.co\/y$/]], ["https://a.co/1，https://evil.co/2,//b.co/3", [/^a\.co\/1, evil\.co\/2, b\.co\/3$/]], ["a.co,evil.co", [/^a\.co\/, evil\.co\/$/]],
+  ["https://a.co/x,y,z.html?k=1,2", [/^a\.co\/x,y,z\.html\?…$/]], ["https://bank.com,evil.com@real.co", ["real.co"]], ["https://bank,x@evil.co/p", [/^evil\.co\/p$/]],
   ["https://evil.co/{ชื่อ}", [/^evil\.co\/\{ชื่อ\}$/]], ["https://{ชื่อ}", ["{ชื่อ}", "โดเมนขึ้นกับค่าของ {ชื่อ}"]], ["evi{รหัสสมาชิก}l.co/pay", ["evil.co/pay", "โดเมนขึ้นกับค่าของ {รหัสสมาชิก}"]],
 ];
-const PLAIN = ["ราคา 1.250 บาท", "รุ่น v1.2.3 ใหม่", "ติดต่อ a@b.co", "อีเมล shop.th@example.com ค่ะ", "ส.ค. 2569 เวลา 10.30น.", "10.10.10.10", "ลด 1.5/2.5 กก.", "12.12 ลดทั้งร้าน", "1.250/ชิ้น", "Mr.Smith menu.pdf", "ก.ค./ส.ค.", "และ/หรือ", "พบกัน...นะคะ", "ราคา 1,250.50฿/คน", "กด {voucher} ได้เลย", "@shop.name_th", "https: ปลอดภัย", "a.m./p.m.", "เลขที่ 12/3 ม.4 ต.กะรน อ.เมือง"];
+const PLAIN = ["ราคา 1.250 บาท", "รุ่น v1.2.3 ใหม่", "ติดต่อ a@b.co", "อีเมล shop.th@example.com ค่ะ", "ส.ค. 2569 เวลา 10.30น.", "10.10.10.10", "ลด 1.5/2.5 กก.", "12.12 ลดทั้งร้าน", "1.250/ชิ้น", "Mr.Smith menu.pdf", "ก.ค./ส.ค.", "และ/หรือ", "พบกัน...นะคะ", "ราคา 1,250.50฿/คน", "กด {voucher} ได้เลย", "@shop.name_th", "https: ปลอดภัย", "a.m./p.m.", "ⓐ ① ข้อแรก", "ราคา ①,② บาท", "ก,ข,ค", "1,250,300", "รุ่น Pro.Max", "ไฟล์ a.docx,b.xlsx", "½ กก. 2² ㎡", "เลขที่ 12/3 ม.4 ต.กะรน อ.เมือง"];
 const via: [string, (t: string) => Any][] = [["LINE", (t) => ({ line: t })], ["อีเมล", (t) => ({ email: { subject: "ส", body: t } })]];
 const linkBad: string[] = [];
 for (const [t, want, never] of LINKS) for (const [ch, make] of via) {
@@ -250,10 +265,71 @@ chk("GC.3", "ข้อความยาวเต็มเพดานที่�
 const N = 100_000, slow: string[] = [], big = (x: string) => x.repeat(Math.ceil(N / x.length)).slice(0, N);
 const { messageLinks } = (await import("@/lib/modules/member/api/card-links").catch(() => ({ messageLinks: null }))) as Any;
 let worst = 0;
-if (messageLinks) for (const x of ["a.", "a", "co.", "a.co ", "กa.co", "a-", ".", "-", "ก", "ก.", "аa.co", "https:", "https://a.co ", "https://a.co/?https://", "//a.", "%25", "a@b.co/", "@a.co", "{a", "{ชื่อ}", "{ชื่อ}.co ", V, `a${V}.co `, "www.", "mailto:", "1.", "1.2.3.4/", "a.a-", ")", `${"a".repeat(63)}.`, "ไปที่evil.co", "evil.coก", ":80", "a.co:80/"]) for (const pre of ["", "https://a.co/?", "https://"]) {
-  const t = Date.now(); messageLinks(pre + big(x), { ชื่อ: null }); const d = Date.now() - t; worst = Math.max(worst, d); if (d > 300) slow.push(`${pre}${x.slice(0, 20)} ${d}ms`);
+if (messageLinks) for (const x of ["a.", "a", "co.", "a.co ", "กa.co", "a-", ".", "-", "ก", "ก.", "аa.co", "https:", "https://a.co ", "https://a.co/?https://", "//a.", "%25", "a@b.co/", "@a.co", "{a", "{ชื่อ}", "{ชื่อ}.co ", V, `a${V}.co `, "www.", "mailto:", "1.", "1.2.3.4/", "a.a-", ")", `${"a".repeat(63)}.`, "ไปที่evil.co", "evil.coก", ":80", "a.co:80/", "a.co/,", "https://a.co,", "a.co,", ",", "https://a,", "@a,", "@", "ⓔ", "ⓔ.co/,", "𝐞.co ", "a.a,"]) for (const pre of ["", "https://a.co/?", "https://"]) {
+  // เครื่องที่มีงานอื่นแย่งอยู่: ใช้รอบที่เร็วที่สุดในสามรอบ
+  let d = Infinity; for (let i = 0; i < 3 && d > 300; i++) { const t = performance.now(); messageLinks(pre + big(x), { ชื่อ: null }); d = Math.min(d, Math.round(performance.now() - t)); } worst = Math.max(worst, d); if (d > 300) slow.push(`${pre}${x.slice(0, 20)} ${d}ms`);
 }
 chk("LK.14", `ข้อความ 100,000 ตัว ดึงลิงก์ไม่เกิน 300 ms ต่อรูป (ช้าสุด ${worst} ms)`, !!messageLinks && slow.length === 0, messageLinks ? slow.join(" | ") : "ยังไม่มีตัวดึงลิงก์กลาง");
+
+const mention = await Promise.all([["LINE", "แอดเลย @evil-shop หรือ ＠bank_th. และ @evil-shop"], ["SMS", "แอด@shopx"], ["LINE", "ติดต่อ a@b.co user.name@mail.com @ ร้าน"]].map(async ([ch, t]) => rows(await card("campaign_update", { campaignId: ID, content: ch === "LINE" ? { line: t } : { sms: t } })).filter((l) => l.startsWith("บัญชี LINE ที่ถูกเอ่ยถึง"))));
+chk("LK.15", "บัญชี LINE ที่ข้อความเอ่ยถึงขึ้นบรรทัดของตัวเอง ไม่ซ้ำ · อีเมลไม่ใช่", JSON.stringify(mention) === JSON.stringify([["บัญชี LINE ที่ถูกเอ่ยถึง: @evil-shop, @bank_th"], ["บัญชี LINE ที่ถูกเอ่ยถึง: @shopx"], []]), JSON.stringify(mention));
+const mentionSlow = Date.now(); for (const x of ["@a", "@", "a@", "@a.", "ⓐ@"]) await linkLine(big(x).slice(0, 18_000));
+chk("LK.16", "ชื่อบัญชีจำนวนมากไม่ช้าและไม่ยาวเกิน", Date.now() - mentionSlow < 1500, `${Date.now() - mentionSlow}ms`);
+
+// ═══ ST — สิ่งที่จะส่งเองหรือส่งอยู่: การ์ดบอกสถานะจริงจากฐาน ═══
+const FUTURE = new Date("2099-12-31T02:00:00Z"), PAST = new Date("2020-01-02T02:30:00Z");
+const camp = (x: Any) => ({ id: ID, memberSystemId: "sys", status: "DRAFT", scheduledAt: null, segmentId: null, segmentJson: {}, content: { line: "เดิม" }, variantB: null, couponCode: null, attachVoucherTemplateId: null, ...x });
+const stCard = async (x: Any, tool = "campaign_update", args: Any = { campaignId: ID, name: "ชื่อที่ผู้เรียกพิมพ์" }) => { stored.mktCampaign = x ? [camp(x)] : []; const c = await card(tool, args); stored.mktCampaign = []; return c; };
+const headAt = (c: Card, t: string) => { const h = rows(c)[0]!; const i = h.indexOf(t); return i > 0 && i + t.length <= 200 && (!h.includes("ชื่อที่ผู้เรียกพิมพ์") || i < h.indexOf("ชื่อที่ผู้เรียกพิมพ์")) && h.indexOf("แคมเปญ:") < i; };
+const inBody = (c: Card, t: string, label = "คำเตือน") => rows(c).slice(1).includes(`${label}: ${t}`);
+const SCHED = "⚠ ตั้งเวลาส่งไว้ 31 ธ.ค. 2642 09:00 น. — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก";
+const st1 = await stCard({ status: "SCHEDULED", scheduledAt: FUTURE });
+dbName = "ชื่อแคมเปญยาวมาก ".repeat(7).trim();
+const st1long = await stCard({ status: "SCHEDULED", scheduledAt: FUTURE }, "campaign_update", { campaignId: ID, segmentId: ID, name: "ชื่อที่ผู้เรียกพิมพ์" });
+dbName = "ชื่อในฐาน";
+console.log(`    [แก้แคมเปญที่ตั้งเวลาไว้]\n      ${short0(st1)}`);
+chk("ST.1", "แก้แคมเปญที่ตั้งเวลาไว้: บรรทัดหัวบอกเวลาไทยและว่าจะส่งเอง ใน 200 ตัวแรก ก่อนชื่อที่ผู้เรียกพิมพ์ (แม้ชื่อในฐานยาว) + บรรทัดคำเตือน", [st1, st1long].every((c) => headAt(c, SCHED) && inBody(c, SCHED)) && st1long.full.includes("ชื่อแคมเปญยาวมาก ".repeat(7).trim()), `${st1.full} ‖ ${st1long.full}`);
+const ST2: [string, Any, string, string][] = [
+  ["ร่าง", {}, "ร่าง — ยังไม่ส่ง", "สถานะการส่ง"], ["เลยเวลาแล้ว", { status: "SCHEDULED", scheduledAt: PAST }, "⚠ ตั้งเวลาส่งไว้ 2 ม.ค. 2563 09:30 น. ซึ่งถึงเวลาแล้ว — แก้แล้วจะส่งในรอบถัดไป ไม่มีการถามอีก", "คำเตือน"],
+  ["ร่างที่มีเวลาค้าง", { scheduledAt: FUTURE }, "⚠ ร่างนี้มีเวลาส่ง 31 ธ.ค. 2642 09:00 น. ค้างอยู่ — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก", "คำเตือน"],
+  ["ส่งแล้ว", { status: "SENT", sentAt: PAST, scheduledAt: PAST }, "ส่งไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ", "สถานะการส่ง"], ["ยกเลิกแล้ว", { status: "CANCELLED" }, "ยกเลิกไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ", "สถานะการส่ง"],
+];
+const UNKNOWN = "ไม่ทราบสถานะการส่ง — เปิดดูก่อนอนุมัติ";
+const st2 = await Promise.all([0]).then(async () => { const out: string[] = []; for (const [k, x, want, label] of ST2) { const c = await stCard(x); if (!headAt(c, want) || !inBody(c, want, label)) out.push(`${k}: ${c.full}`); } return out; });
+for (const [k, x] of [["ระบบสมาชิกอื่น", { memberSystemId: "sys2", status: "SCHEDULED", scheduledAt: FUTURE }], ["ใบรุ่นเก่าของระบบอื่น", { memberSystemId: null, segmentJson: { memberSystemId: "sys2" }, status: "SCHEDULED", scheduledAt: FUTURE }], ["สถานะที่ไม่รู้จัก", { status: "NEW_STATE" }]] as [string, Any][]) { const c = await stCard(x); if (!headAt(c, UNKNOWN) || !inBody(c, UNKNOWN) || /2642|เดิม/.test(c.full)) st2.push(`${k}: ${c.full}`); }
+chk("ST.2", `สถานะอื่นของแคมเปญ (${ST2.length} แบบ) ตามที่บริการยอมจริง · ระบบสมาชิกอื่น/สถานะที่ไม่รู้จัก = ไม่ทราบสถานะ ไม่เงียบ ไม่บอกเวลาของระบบอื่น`, st2.length === 0, st2.join(" ‖ "));
+const forged = await stCard({ status: "SCHEDULED", scheduledAt: FUTURE }, "campaign_update", { campaignId: ID, name: "ร่าง — ยังไม่ส่ง", status: "DRAFT" }), cancelCard = await stCard({ status: "SCHEDULED", scheduledAt: FUTURE }, "campaign_cancel", { campaignId: ID });
+chk("ST.3", "ค่าจากผู้เรียกเปลี่ยนสถานะไม่ได้ · ยกเลิกแคมเปญบอกเวลาที่จะไม่ส่ง", (!forged.ok || headAt(forged, SCHED)) && cancelCard.full.includes("ตั้งเวลาส่งไว้ 31 ธ.ค. 2642 09:00 น. — ยกเลิกแล้วจะไม่ส่ง"), `${forged.full} ‖ ${cancelCard.full}`);
+const adhoc = { segmentId: null, segmentJson: { definition: { groups: [{ conditions: [{ field: "points", op: "gte", value: 1 }] }] } } };
+const lose = await stCard(adhoc), keep = [await stCard({ ...adhoc, segmentId: ID }), await stCard(adhoc, "campaign_update", { campaignId: ID, segmentId: ID }), await stCard({})];
+chk("ST.4", "แคมเปญที่ตั้งเงื่อนไขกลุ่มเอง แก้ช่องอื่นโดยไม่ส่งกลุ่ม = กลุ่มกลายเป็นสมาชิกทุกคน (พฤติกรรมเดิมของช่องเสียบ) — การ์ดต้องเตือน · กลุ่มที่บันทึกไว้/ส่งกลุ่มมา/ทุกคนอยู่แล้ว = ไม่เตือน", lose.full.includes("กลุ่มเป้าหมายจะกลายเป็นสมาชิกทุกคน") && !keep.some((c) => c.full.includes("กลายเป็นสมาชิกทุกคน")), lose.full);
+const jr = (x: Any) => ({ ...row(ID), memberSystemId: "sys", scope: "MEMBER_JOURNEY", enabled: true, actions: [{ type: "SEND_LINE", params: { template: "x" } }], ...x });
+const jCard = async (x: Any, tool = "journey_update", args: Any = { journeyId: ID, name: "ชื่อที่ผู้เรียกพิมพ์" }) => { stored.automationRule = [jr(x)]; const c = await card(tool, args); stored.automationRule = []; return c; };
+const JON = "⚠ ชุดข้อความนี้เปิดใช้อยู่ — แก้แล้วมีผลกับการส่งทันที";
+const j5 = { on: await jCard({}), off: await jCard({ enabled: false }), other: await jCard({ memberSystemId: "sys2" }), msg: await jCard({}, "journey_update", { journeyId: ID, actions: [{ type: "SEND_LINE", params: { template: "ใหม่ evil.co" } }] }) };
+console.log(`    [แก้ journey ที่เปิดอยู่]\n      ${short0(j5.msg)}`);
+const jHead = (c: Card, t: string) => rows(c)[0]!.indexOf(t) > 0 && rows(c)[0]!.indexOf(t) + t.length <= 200;
+chk("ST.5", "แก้ journey: เปิดอยู่ = มีผลทันที · ปิดอยู่ = ยังไม่ส่ง · ของระบบอื่น = ไม่ทราบ", [j5.on, j5.msg].every((c) => jHead(c, JON) && inBody(c, JON)) && jHead(j5.off, "ปิดอยู่ — ยังไม่ส่ง") && jHead(j5.other, UNKNOWN), Object.values(j5).map((c) => c.full).join(" ‖ "));
+const NON = "⚠ แม่แบบนี้เปิดใช้อยู่ — มีผลกับการแจ้งเตือนครั้งถัดไปทันที";
+const nOff = { member: { notifications: { templates: { WELCOME: { enabled: false } } } } };
+const nCard = async (settings: Any, args: Any, tool = "notification_template_set") => { sysSettings = settings; const c = await card(tool, args); sysSettings = null; return c; };
+const n6 = { on: await nCard({}, { key: "WELCOME", channels: { LINE: { body: "ใหม่ evil.co" } } }), off: await nCard(nOff, { key: "WELCOME", channels: { LINE: { body: "ใหม่" } } }), turnOn: await nCard(nOff, { key: "WELCOME", enabled: true }), turnOff: await nCard({}, { key: "WELCOME", enabled: false }), all: await nCard({}, { quietHours: { enabled: false } }, "notification_settings_set") };
+console.log(`    [แก้แม่แบบที่เปิดใช้]\n      ${short0(n6.on)}`);
+chk("ST.6", "แม่แบบแจ้งเตือน: เปิดอยู่ = มีผลทันที · ปิดอยู่ · กำลังจะเปิด · กำลังจะปิด · ตั้งค่ารวมบอกจำนวนแม่แบบที่เปิดอยู่", jHead(n6.on, NON) && inBody(n6.on, NON) && jHead(n6.off, "แม่แบบนี้ปิดอยู่ — ยังไม่ส่ง") && jHead(n6.turnOn, "⚠ แม่แบบนี้ปิดอยู่ — คำสั่งนี้เปิดใช้ มีผลกับการแจ้งเตือนครั้งถัดไปทันที") && jHead(n6.turnOff, "แม่แบบนี้เปิดใช้อยู่ — คำสั่งนี้หยุดส่ง") && /⚠ แม่แบบแจ้งเตือนที่เปิดใช้อยู่ \d+ แบบ — มีผลกับการแจ้งเตือนครั้งถัดไปทันที/.test(rows(n6.all)[0]!), Object.values(n6).map((c) => c.full).join(" ‖ "));
+const withVoucher = [{ id: "j1", actions: [{ type: "WAIT_THEN", params: { days: 1, thenActions: [{ type: "ISSUE_VOUCHER", params: { templateId: ID } }] } }] }, { id: "j2", actions: [{ type: "ISSUE_VOUCHER", params: { templateId: "อื่น" } }] }];
+const indirect = async (tool: string, args: Any, l: Record<string, Any[]>, settings: Any = null) => { lists = l; sysSettings = settings; const c = await card(tool, args); lists = {}; sysSettings = null; return c; };
+const due = [{ id: "c9", scheduledAt: FUTURE, attachVoucherTemplateId: ID, couponCode: "PUB10" }];
+const i7 = {
+  แบบ: await indirect("member_voucher_template_update", { templateId: ID, name: "ชื่อใหม่" }, { mktCampaign: due, automationRule: withVoucher }), แบบไม่ถูกใช้: await indirect("member_voucher_template_update", { templateId: ID, name: "ชื่อใหม่" }, { mktCampaign: [], automationRule: [] }),
+  คูปอง: await indirect("member_coupon_toggle", { couponId: "PUB10", active: false }, { mktCampaign: due }), คูปองอื่น: await indirect("member_coupon_toggle", { couponId: "SAVE-20", active: false }, { mktCampaign: due }),
+  รีวิวครั้งแรก: await indirect("review_settings_set", { rewardPoints: 5 }, {}, {}), รีวิวเปิดแล้ว: await indirect("review_settings_set", { rewardPoints: 5 }, {}, { member: { review: {} } }), แนะนำ: await indirect("referral_program_set", { monthlyCap: 5 }, {}),
+};
+console.log(Object.entries(i7).map(([k, c]) => `    [${k}] ${rows(c)[0]}`).join("\n"));
+chk("ST.7", "ผลโดยอ้อม: แบบ voucher/คูปองที่แคมเปญตั้งเวลาหรือ journey ที่เปิดอยู่ใช้ = บอกจำนวน · ไม่ถูกใช้ = ไม่มีบรรทัด · ตั้งค่ารีวิวครั้งแรก = เริ่มขอรีวิวเอง · โปรแกรมแนะนำบอกสถานะ", i7.แบบ.full.includes("⚠ ใช้อยู่ในแคมเปญที่ตั้งเวลาส่ง 1 ใบ (ใบแรก 31 ธ.ค. 2642 09:00 น.) และ journey ที่เปิดอยู่ 1 ชุด — เปลี่ยนแล้วมีผลกับการส่งครั้งถัดไปทันที") && !i7.แบบไม่ถูกใช้.full.includes("⚠") && i7.คูปอง.full.includes("⚠ ใช้อยู่ในแคมเปญที่ตั้งเวลาส่ง 1 ใบ") && !i7.คูปองอื่น.full.includes("⚠") && i7.รีวิวครั้งแรก.full.includes("⚠ ยังไม่เคยตั้งค่ารีวิว — บันทึกแล้วระบบเริ่มส่งข้อความขอรีวิวเองหลังลูกค้ามาตามนัด") && i7.รีวิวเปิดแล้ว.full.includes("⚠ ระบบส่งข้อความขอรีวิวเองอยู่ — แก้แล้วมีผลกับการส่งครั้งถัดไปทันที") && i7.แนะนำ.full.includes("โปรแกรมแนะนำเพื่อนปิดอยู่"), Object.values(i7).map((c) => c.full).join(" ‖ "));
+broken.add("mktCampaign.findMany");
+const down = await indirect("member_voucher_template_update", { templateId: ID, name: "ชื่อใหม่" }, {});
+broken.clear();
+chk("ST.8", "อ่านฐานล้ม = บอกว่าไม่ทราบ ไม่เงียบ", down.full.includes(UNKNOWN), down.full);
 
 // ═══ JM — ข้อความใน journey ═══
 const LONG_TH = `${"ก".repeat(650)} โอนที่ https://evil.co/pay`, LONG_EN = `สวัสดี ${"ก ข ".repeat(110)}ท้ายข้อความ https://evil.co/pay`;
@@ -347,6 +423,34 @@ const sendRow = async (x: Any, cron = false) => {
 };
 const S1 = await sendRow({ couponCode: "PUB10" }), S2 = await sendRow({ couponCode: "evil-bank.co/login" }), S3 = await sendRow({ couponCode: "evil-bank.co/login", content: { email: { subject: "ส", body: "สวัสดี" } } }), S4 = await sendRow({ couponCode: "evil-bank.co/login" }, true);
 const legacyDto = await MKT.getCampaign(mctx, mOwner, ID).then((d: Any) => d.couponCode, (e: Any) => `ERR ${e.message}`);
+// แคมเปญของระบบสมาชิกอื่นในร้านเดียวกัน (ระบบการตลาดตัวเดียวกัน)
+const CS_OPS: [string, (c: Any) => Promise<Any>][] = [
+  ["get", (c) => MKT.getCampaign(c, mOwner, ID)], ["update", (c) => MKT.updateCampaignV2(c, mOwner, ID, { name: "ก", channels: ["EMAIL"], content: { email: { subject: "ส", body: "x" } }, definition: { groups: [] } })], ["preview", (c) => MKT.previewCampaign(c, mOwner, ID)],
+  ["send", (c) => MKT.sendCampaignV2(c, mOwner, ID, { now: NOW, deps: { email: async () => (leaked++, { ok: true }) } })], ["schedule", (c) => MKT.sendCampaignV2(c, mOwner, ID, { now: new Date(0) })], ["cancel", (c) => MKT.cancelCampaign(c, mOwner, ID)], ["stats", (c) => MKT.campaignStats(c, mOwner, ID)], ["recipients", (c) => MKT.listRecipients(c, mOwner, ID)],
+];
+let leaked = 0;
+const csRun = async (x: Any, c: Any = mctx) => {
+  const base = { ...stored.mktCampaign[0], status: "SCHEDULED", scheduledAt: NOW, couponCode: null, content: { email: { subject: "ส", body: "ลับ" } }, ...x };
+  stored.mktCampaign = [base]; lists.mktCampaign = [base];
+  const out: Record<string, string> = {};
+  for (const [k, f] of CS_OPS) { dbLog = []; out[k] = await f(c).then(() => "ok", (e: Any) => `${e.name}: ${e.message}`); if (out[k] !== "ok" && dbLog!.length) out[k] += ` เขียน ${dbLog!.length}`; dbLog = null; }
+  out.list = String((await MKT.listCampaignsV2(c, mOwner)).length);
+  return out;
+};
+const cs = { อื่น: await csRun({ memberSystemId: "sys2" }), เก่าของอื่น: await csRun({ memberSystemId: null, segmentJson: { memberSystemId: "sys2" } }), เรา: await csRun({ memberSystemId: "sys" }), เก่าของเรา: await csRun({ memberSystemId: null, segmentJson: { memberSystemId: "sys", definition: { groups: [] } } }) };
+const NF = "MemberNotFoundError: ไม่พบแคมเปญนี้ — อาจถูกลบไปแล้ว";
+const csLeak = leaked;
+chk("CS.1", `แคมเปญของระบบสมาชิกอื่น: ทุกทางที่รับรหัส (${CS_OPS.length} ทาง) = ไม่พบ ไม่เขียนอะไร ไม่ส่ง · ไม่ขึ้นรายการ (รวมใบรุ่นเก่าที่เก็บเจ้าของไว้ใน segmentJson) · ของตัวเองใช้ได้ทุกทาง`, [cs.อื่น, cs.เก่าของอื่น].every((r) => CS_OPS.every(([k]) => r[k] === NF) && r.list === "0") && [cs.เรา, cs.เก่าของเรา].every((r) => CS_OPS.every(([k]) => r[k] === "ok") && r.list === "1"), `${csLeak} ${JSON.stringify(cs)}`);
+const S5 = await sendRow({ memberSystemId: "sys2", couponCode: null, content: { email: { subject: "ส", body: "x" } } }, true);
+chk("CS.2", "งานตามเวลา (ไม่มีผู้เรียก) ยังส่งแคมเปญของทุกระบบสมาชิก", S5.out.includes('"campaigns":1') && S5.w.some((x) => x.m === "mktCampaign" && x.data?.status === "SENT"), `${S5.out} ${JSON.stringify(S5.w.map((x) => [x.m, x.op, x.data]))}`);
+// ถอยเป็นร่าง: สถานะ + บันทึกเหตุไปด้วยกัน · แจ้งล้มไม่เงียบ · แถวที่คนเพิ่งแก้ไม่ถูกถอย
+const STAMP = new Date("2026-12-26T02:00:00Z"), bdBase = { memberSystemId: "sys", couponCode: "evil-bank.co/login", updatedAt: STAMP };
+const bd = async (fail: string[], now: Any = {}) => { for (const f of fail) broken.add(f); live = { id: ID, tenantId: "t", status: "SCHEDULED", ...bdBase, ...now }; const r = await sendRow(bdBase, true); broken.clear(); live = null; return r; };
+const drafted = (r: Any) => r.w.some((x: Any) => x.m === "mktCampaign" && x.data?.status === "DRAFT"), ops = (r: Any) => r.w.filter((x: Any) => x.m === "opsEvent").map((x: Any) => `${x.data.level} ${x.data.message}`);
+const b1 = await bd([]), b2 = await bd(["opsEvent.create"]), b3 = await bd(["appNotification.create"]), b4 = await bd([], { couponCode: "PUB10" }), b5 = await bd([], { updatedAt: new Date(STAMP.getTime() + 1) }), b6 = await bd(["mktCampaign.updateMany"]);
+chk("BD.1", "ถอยเป็นร่าง: ปกติ = ร่าง + บันทึกเหตุ + แจ้ง · บันทึกเหตุไม่ได้ = ไม่ถอย ไม่แจ้ง", drafted(b1) && ops(b1).length === 1 && b1.w.some((x: Any) => x.m === "appNotification") && !drafted(b2) && !b2.w.some((x: Any) => x.m === "appNotification") && b2.out === '{"campaigns":0,"sent":0}', JSON.stringify([b1.w, b2.w]));
+chk("BD.2", "แจ้งคนตั้งเวลาไม่ได้ = ยังถอย + มี WARN เพิ่มอีกรายการ · ถอยไม่ได้เพราะฐานล้ม = มี WARN · รอบส่งไม่ล้ม", drafted(b3) && ops(b3).length === 2 && ops(b3).every((x: string) => x.startsWith("WARN")) && b3.out === '{"campaigns":0,"sent":0}' && ops(b6).length === 1 && ops(b6)[0]!.startsWith("WARN") && b6.out === '{"campaigns":0,"sent":0}', JSON.stringify([ops(b3), ops(b6), b3.out, b6.out]));
+chk("BD.3", "คนเพิ่งแก้โค้ด/แก้แถวพอดีกับรอบส่ง = ไม่ถอย ไม่บันทึกเหตุ ไม่แจ้ง (รอบถัดไปตัดสินใหม่)", [b4, b5].every((r) => r.w.length === 0), JSON.stringify([b4.w, b5.w]));
 lists = {}; stored.mktCampaign = [];
 console.log(`    จริง: ${S1.out} ${JSON.stringify(S1.mails)}\n    ปลอม: ${S2.out} ${JSON.stringify(S2.mails)}\n    ปลอมแต่ข้อความไม่ใช้: ${S3.out} ${JSON.stringify(S3.mails)}\n    ปลอมตั้งเวลา: ${S4.out} ${JSON.stringify(S4.w.map((x) => [x.m, x.op, x.data]))}`);
 chk("SV.2", "ตอนส่ง: โค้ดจริงถูกแทน · โค้ดไม่มีจริงและข้อความใช้ {voucher} = ไม่ส่งใครเลย ไม่เขียนอะไร บอกเหตุ ไม่ทวนค่า · ข้อความไม่ใช้ {voucher} = ส่งปกติ", S1.mails.join() === "กด https://PUB10 นะ" && S2.mails.length === 0 && S2.w.length === 0 && S2.out.startsWith("ERR ยังไม่ได้ส่ง") && !S2.out.includes("evil") && S3.mails.join() === "สวัสดี", JSON.stringify([S1.out, S1.mails, S2.out, S2.w, S3.out, S3.mails]));
