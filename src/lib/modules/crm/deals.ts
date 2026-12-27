@@ -1239,8 +1239,10 @@ export type DealApproval = { requestId: string; kind: "DISCOUNT" | "REASSIGN"; s
  * native C2b ▸ คำขออนุมัติที่ยังเกี่ยวกับสภาพปัจจุบันของดีล (R2):
  *   ส่วนลด — ดีลพักรายการไว้ (`pendingApprovalRequestId`) = ใบนั้นใบเดียว**ทุกสถานะ** (ผู้ยื่นถอนเอง = CANCELLED ทั้งที่รายการยังพักอยู่ ·
  *     APPROVED/REJECTED ชั่วครู่ก่อนคิวส่งผล) · ไม่ได้พัก = ใบล่าสุดที่ไม่ผ่าน จนกว่าจะตั้งรายการสำเร็จหลังยื่นใบนั้น
- *   โอน — แต่ละใบตัดสินเอง ใบของคนอื่นไม่บังกัน: รอ = ทุกใบ · อนุมัติแล้ว = ทุกใบที่ดีลยังไม่ย้าย (ไม่มีการโอนหลัง**ตัดสิน**) ·
- *     ไม่ผ่าน = เฉพาะใบล่าสุดของผู้ขอคนนั้น และไม่มีการโอนหลังยื่น · ถอนแล้ว = ไม่นับ
+ *   โอน — แต่ละใบตัดสินเอง ใบของคนอื่นไม่บังกัน: รอ = ทุกใบ · อนุมัติแล้ว = ทุกใบที่ดีลยังไม่ย้าย · ไม่ผ่าน = เฉพาะใบล่าสุดของผู้ขอคนนั้น ·
+ *     สองสถานะหลังหายเมื่อมีการโอนหลัง**ตัดสิน** (โอนระหว่างรอไม่นับ — ผู้ขอยังไม่รู้ผล) · ถอนแล้ว = ไม่นับ ·
+ *     อนุมัติแล้วแต่ทำตามไม่ได้แล้ว (ดีลปิด · ผู้รับไม่ใช่คนของร้านที่รับคำเชิญแล้ว) = ไม่แสดง
+ *   ชื่อคน = `shownName` ทุกผู้เรียก (รวมคีย์ API) — ไม่มีอีเมลพนักงาน
  *   ไม่มีรายการ/ตัวเลขของคำขอส่วนลด (หน้าเว็บบอกแค่ว่ามี) · ดีลที่มองไม่เห็น = NOT_FOUND
  *   อ่าน ApprovalRequest ก่อน — ดีลที่ไม่มีคำขอ (กรณีปกติ) ไม่แตะ AuditLog ซึ่งไม่มีดัชนี targetId ◂
  */
@@ -1271,23 +1273,29 @@ export async function dealApprovals(ctx: DealsCtx, actor: MemberActor, id: strin
   const lastDone = (action: string) => done.find((d) => d.action === action)?._max.createdAt?.getTime() ?? 0;
   const [linesSet, moved] = [lastDone("crm.deal.lines.set"), lastDone("crm.deal.reassign")];
   const told = new Set<string>();
-  const shown = maybe.flatMap((r) => {
+  const relevant = maybe.flatMap((r) => {
     const n = noteOf.get(r.id);
     const row = { requestId: r.id, kind: r.kind, status: r.status, actorId: n ? n.actorId : r.requestedById, createdAt: n?.createdAt ?? r.createdAt, to: null as string | null };
     if (r.kind === "DISCOUNT") return held || linesSet <= r.createdAt.getTime() ? [row] : [];
     if (!n) return []; // ไม่รู้ว่าขอโอนให้ใคร — ไม่เดา
     if (deal.ownerUserId === n.to && (n.team ? deal.teamId === n.team : home)) return []; // ดีลอยู่กับผู้รับแล้ว
-    if (r.status === "REJECTED" && moved > r.createdAt.getTime()) return [];
+    if (r.status !== "PENDING" && moved > (r.decidedAt ?? r.createdAt).getTime()) return [];
     if (r.status === "APPROVED") {
       const same = JSON.stringify([r.requestedById, n.to, n.team]);
-      if (moved > (r.decidedAt ?? r.createdAt).getTime() || told.has(same)) return [];
+      if (deal.kind !== "OPEN" || told.has(same)) return [];
       told.add(same);
     }
     return [{ ...row, to: n.to }];
   });
+  /** ผู้รับของใบที่อนุมัติแล้วรอโอน (null = ใบนี้ไม่ต้องดูผู้รับ) — ค้นสมาชิกเฉพาะเมื่อมีใบแบบนี้ */
+  const takerOf = (r: (typeof relevant)[number]) => (r.status === "APPROVED" ? r.to : null);
+  const takers = relevant.flatMap((r) => takerOf(r) ?? []);
+  const active = new Set(takers.length ? (await prisma.membership.findMany({ where: { tenantId: ctx.tenantId, userId: { in: takers }, acceptedAt: { not: null } }, select: { userId: true } })).map((m) => m.userId) : []);
+  const shown = relevant.filter((r) => { const to = takerOf(r); return to === null || active.has(to); });
   shown.sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
   const people = await userNames(ctx, shown.flatMap((r) => [r.actorId, r.to]));
-  return shown.map((r) => ({ requestId: r.requestId, kind: r.kind, status: r.status, requestedAt: r.createdAt.toISOString(), byUserId: r.actorId, byName: r.actorId ? (people.get(r.actorId) ?? null) : null, toOwnerUserId: r.to, ownerName: r.to ? (people.get(r.to) ?? null) : null }));
+  const nameOf = (id: string | null) => (id && people.has(id) ? shownName(people.get(id)) : null);
+  return shown.map((r) => ({ requestId: r.requestId, kind: r.kind, status: r.status, requestedAt: r.createdAt.toISOString(), byUserId: r.actorId, byName: nameOf(r.actorId), toOwnerUserId: r.to, ownerName: nameOf(r.to) }));
 }
 
 /** หมวดพยากรณ์ (PIPELINE · BEST_CASE · COMMIT · OMITTED) */
@@ -1975,6 +1983,9 @@ async function pageIdsSql(where: Prisma.Sql, orderBy: readonly Record<string, un
 
 type CardRow = Prisma.CrmDealGetPayload<{ include: { contact: { select: { name: true; score: true } }; stage: { select: { name: true; probability: true } } } }>;
 
+/** ชื่อคนที่ส่งออกได้ทุกผู้เรียก: ไม่มีชื่อ หรือชื่อเป็นอีเมล (`userNames` ใช้อีเมลแทนชื่อที่ว่าง) = "ผู้ใช้" */
+const shownName = (name: string | null | undefined): string => (!name?.trim() || name.includes("@") ? "ผู้ใช้" : name);
+
 async function userNames(ctx: DealsCtx, ids: (string | null | undefined)[]): Promise<Map<string, string>> {
   const uniq = [...new Set(ids.filter((x): x is string => !!x))];
   if (uniq.length === 0) return new Map();
@@ -2422,7 +2433,7 @@ export async function assignableOwners(ctx: DealsCtx, actor: MemberActor): Promi
   const a = await enter(ctx, actor);
   const [all, crm] = await Promise.all([companies.ownerOptions(coCtx(ctx), a), mentionOptions(ctx, a)]);
   const ok = new Set([a.userId, ...crm.map((m) => m.id)]);
-  return all.filter((o) => ok.has(o.id)).map((o) => ({ id: o.id, name: !o.name.trim() || o.name.includes("@") ? "ผู้ใช้" : o.name, me: o.id === a.userId }));
+  return all.filter((o) => ok.has(o.id)).map((o) => ({ id: o.id, name: shownName(o.name), me: o.id === a.userId }));
 }
 
 /** บริษัทที่ผู้ติดต่อคนนี้อยู่ (ลิงก์ที่ยังใช้งาน) — ช่องเลือกบริษัทของฟอร์มเพิ่มดีล */
