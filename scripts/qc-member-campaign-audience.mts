@@ -20,6 +20,12 @@ let tid = "";
 const j = (x: Any) => JSON.stringify(x);
 /** jsonb เรียงคีย์ใหม่ ⇒ เทียบโครงสร้างโดยเรียงคีย์ก่อน */
 const canon = (x: Any): string => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+/** ลบ voucher ที่แคมเปญของชุดนี้ออก (พร้อมร่องรอย) */
+const dropVouchers = async (id: string) => {
+  const vs = (await P.voucher.findMany({ where: { tenantId: tid, origin: "CAMPAIGN", originRef: { path: ["campaignId"], equals: id } }, select: { id: true } })).map((v: Any) => v.id);
+  for (const v of vs) await P.outboxEvent.deleteMany({ where: { tenantId: tid, type: { startsWith: "voucher." }, payload: { path: ["voucherId"], equals: v } } });
+  if (vs.length) { await P.memberActivity.deleteMany({ where: { tenantId: tid, module: "voucher", refId: { in: vs } } }); await P.voucher.deleteMany({ where: { id: { in: vs } } }); }
+};
 try {
   const scope = await mq.resolveMemberScope(prisma);
   if (!scope) throw new Error("ยังไม่ได้ seed");
@@ -90,6 +96,14 @@ try {
   };
   const same = (a: Any, b: string[]) => j(a) === j(b), size = (a: Any) => (Array.isArray(a) ? `${a.length} คน` : String(a));
 
+  /** ใบรุ่นเก่า (คอลัมน์ `memberSystemId` ว่าง): แก้กี่ครั้งก็ไม่ถูกส่งเอง — บันทึกได้ คำตอบบอกเหตุ คอลัมน์ยังว่าง ถึงเวลาแล้วงานตามเวลาไม่ทำใบนี้และไม่มีแถวผู้รับ · กลุ่มเดิมวัดจากพรีวิว */
+  const NEVER = "แคมเปญรุ่นเก่านี้ระบบจะไม่ส่งเอง แม้ตั้งเวลาไว้ — สร้างแคมเปญใหม่เพื่อส่ง";
+  const oldStays = async (id: string, r: Any, want: number): Promise<string> => {
+    const c = await row(id), pv = await MKT.previewCampaign(ctx, owner, id), got = await cronRecipients(id), n = await P.mktRecipient.count({ where: { campaignId: id } }), after = await row(id);
+    const no = [r.status === 200 && r.body?.note_th === NEVER && /will not be sent on its own/.test(r.body?.note ?? "") ? "" : `คำตอบ ${r.status} ${j(r.body)}`, c.memberSystemId === null && after.memberSystemId === null ? "" : "คอลัมน์เจ้าของถูกเขียน", pv.audience === want ? "" : `กลุ่ม ${pv.audience} ควรเป็น ${want}`, String(got).startsWith("งานตามเวลาไม่ได้ทำใบนี้") && n === 0 && after.status === "SCHEDULED" ? "" : `งานตามเวลาทำใบนี้: ${size(got)} ผู้รับ ${n} ${after.status}`].filter(Boolean);
+    return no.join(", ");
+  };
+
   // ═══ CA.1 — แก้ชื่ออย่างเดียว: ผู้รับชุดเดิม ═══
   const own = await create({ definition: unitDef(E.units.kata) }), bound = await create({ segmentId: seg.id });
   await S.saveSegment(mctx, owner, { id: seg.id, name: `${tag} กลุ่ม`, definition: unitDef(E.units.kata), scope: "TEAM" }); // กลุ่มถูกแก้หลังแช่แข็งลงแคมเปญ
@@ -102,11 +116,12 @@ try {
     const card = await runMemberTool({ tenantId: tid, systemId: SYS, userId: owner.userId, role: owner.role, unitAccess: owner.unitAccess, permissions: owner.permissions }, "campaign_update", { campaignId: id, ...body });
     console.log(`    [การ์ด ${label}]\n      ${String(card.summary ?? card.error).split("\n").join("\n      ")}`);
     const r = await rest("PATCH", ["campaigns", id], body), c = await row(id), kept = c.scheduledAt?.getTime() === FUTURE.getTime();
+    if (label.startsWith("รุ่นแรก")) { const no = await oldStays(id, r, want.length); console.log(`    ${label}: PATCH ${r.status} · ${no || "ไม่ถูกส่งเอง กลุ่มเดิม"}`); if (!kept || no) bad1.push(`${label}: ${kept ? "" : "เวลาเปลี่ยน "}${no}`); continue; }
     const got = await cronRecipients(id);
     console.log(`    ${label}: PATCH ${r.status} · ผู้รับ ${want.length} คน → ${size(got)}`);
     if (r.status !== 200 || !kept || !same(got, want)) bad1.push(`${label}: PATCH ${r.status} ${r.body?.error?.message_th ?? ""} · ควรได้ ${want.length} คน งานตามเวลาจะส่ง ${size(got)}${same(got, everyone) ? " (สมาชิกทุกคน)" : ""}`);
   }
-  chk("CA.1", "PATCH ที่ไม่ส่งกลุ่มมา (5 ใบ: เงื่อนไขเอง · ผูกกลุ่ม · รุ่นแรก): เวลาเดิม และผู้รับที่งานตามเวลาใช้เป็นชุดเดิม", bad1.length === 0, bad1.join(" ‖ "));
+  chk("CA.1", "PATCH ที่ไม่ส่งกลุ่มมา (5 ใบ): เวลาเดิม กลุ่มเดิม · มีเจ้าของ (เงื่อนไขเอง · ผูกกลุ่ม) = งานตามเวลาส่งถึงชุดเดิม · รุ่นแรก 3 ใบ = งานตามเวลาไม่ส่ง + คำตอบมีหมายเหตุ", bad1.length === 0, bad1.join(" ‖ "));
   const plain = await old(rule, null), pvOld = await MKT.previewCampaign(ctx, owner, plain);
   chk("CA.2", "ใบรุ่นแรกที่ยังไม่เคยแก้: พรีวิวนับกลุ่มที่บันทึกไว้", pvOld.audience === v1(rule).length, `${pvOld.audience} ควรเป็น ${v1(rule).length}`);
 
@@ -123,7 +138,7 @@ try {
   await P.mktCampaign.update({ where: { id: late[0] }, data: { scheduledAt: past } });
   const r5 = [await rest("PATCH", ["campaigns", late[0]!], { name: `${tag} เลย` }), await rest("PATCH", ["campaigns", late[1]!], { name: `${tag} เลย` })], c5 = await Promise.all(late.map(row));
   console.log(`    คำตอบ ${j(r5.map((r) => r.body))}`);
-  chk("CA.5", "เวลาส่งเดิมผ่านไปแล้ว ไม่ได้ส่งเวลาใหม่ = กลับเป็นร่าง ล้างเวลา คำตอบบอกเหตุ (รวมใบรุ่นแรก)", r5.every((r) => r.status === 200 && /กลับเป็นร่าง/.test(r.body?.note ?? "")) && c5.every((c) => c.status === "DRAFT" && c.scheduledAt === null), j(c5.map((c) => [c.status, c.scheduledAt])));
+  chk("CA.5", "เวลาส่งเดิมผ่านไปแล้ว ไม่ได้ส่งเวลาใหม่ = กลับเป็นร่าง ล้างเวลา คำตอบบอกเหตุ · ใบรุ่นแรก = คงเวลาไว้ ไม่ถูกประทับเจ้าของ บอกว่าระบบจะไม่ส่งเอง", r5.every((r) => r.status === 200) && /กลับเป็นร่าง/.test(r5[0]!.body?.note_th ?? "") && /back to draft/.test(r5[0]!.body?.note ?? "") && c5[0].status === "DRAFT" && c5[0].scheduledAt === null && r5[1]!.body?.note_th === NEVER && c5[1].status === "SCHEDULED" && c5[1].scheduledAt?.getTime() === past.getTime() && c5[1].memberSystemId === null, j(c5.map((c) => [c.status, c.scheduledAt])));
   // ═══ CA.7 — ใบรุ่นแรก ═══
   const V1 = (await import("@/lib/modules/marketing/service" as string)) as Any, v1ctx = { tenantId: tid, systemId: ctx.systemId };
   const recs = (id: string) => P.mktRecipient.findMany({ where: { campaignId: id }, select: { customerId: true, status: true, sentAt: true }, orderBy: { customerId: "asc" } });
@@ -139,9 +154,9 @@ try {
     if (![409, 422].includes(r.status) || j(a) !== j(b) || ev !== 0 || (await row(id)).status !== st) bad7.push(`${k}: ${r.status} ${j(r.body)} ผู้รับ ${j(a.reduce((m: Any, x: Any) => ({ ...m, [x.status]: (m[x.status] ?? 0) + 1 }), {}))}`);
   }
   const p3 = await rest("PATCH", ["campaigns", old3], { name: `${tag} พร้อมส่ง` }), s3 = await pressSend(old3);
-  chk("CA.7", "ใบรุ่นแรก (ส่งแล้ว · แก้แล้วถูกกดส่งบนเว็บรุ่นแรก · ร่างที่ยังไม่บันทึกใหม่): POST send ถูกปฏิเสธ แถวผู้รับไม่เปลี่ยน ไม่มีเหตุการณ์ส่ง · แก้แล้วส่งได้", bad7.length === 0 && p2.status === 200 && p3.status === 200 && s3.status === 200 && same((await recs(old3)).map((x: Any) => x.customerId), v1(rule)), `${bad7.join(" ‖ ")} · ${p3.status}/${s3.status} ${j(s3.body)}`);
-  const idle = { inactiveDays: 3000 }, idleId = await old(idle), pIdle = await rest("PATCH", ["campaigns", idleId], { name: `${tag} ไม่มานาน` }), gotIdle = await cronRecipients(idleId);
-  chk("CA.8", `ใบรุ่นแรก "ไม่มาเกิน N วัน" บนฐานจริง: ผู้รับ ${v1(idle).length} คนตามกติการุ่นแรก`, pIdle.status === 200 && proper(v1(idle)) && same(gotIdle, v1(idle)), size(gotIdle));
+  chk("CA.7", "ใบรุ่นแรก (ส่งแล้ว · แก้แล้วถูกกดส่งบนเว็บรุ่นแรก · ร่างที่ยังไม่บันทึกใหม่): POST send ถูกปฏิเสธ แถวผู้รับไม่เปลี่ยน ไม่มีเหตุการณ์ส่ง · แก้ชื่อแล้วกดส่งก็ยังปฏิเสธ บอกให้สร้างใบใหม่", bad7.length === 0 && p2.status === 200 && p3.status === 200 && s3.status === 422 && /สร้างแคมเปญใหม่/.test(s3.body?.error?.message_th ?? "") && (await recs(old3)).length === 0 && (await outbox(old3)) === 0, `${bad7.join(" ‖ ")} · ${p3.status}/${s3.status} ${j(s3.body)}`);
+  const idle = { inactiveDays: 3000 }, idleId = await old(idle), pIdle = await rest("PATCH", ["campaigns", idleId], { name: `${tag} ไม่มานาน` }), noIdle = await oldStays(idleId, pIdle, v1(idle).length);
+  chk("CA.8", `ใบรุ่นแรก "ไม่มาเกิน N วัน" บนฐานจริง: กลุ่ม ${v1(idle).length} คนตามกติการุ่นแรก · แก้แล้วไม่ถูกส่งเอง`, proper(v1(idle)) && noIdle === "", noIdle);
 
   // ═══ CA.9 — ชนกับงานตามเวลา ═══
   const due9 = async (n: number) => { const ids = await Promise.all(Array.from({ length: n }, () => create({ definition: unitDef(E.units.kata) }))); const base = Date.UTC(1991, 0, 1 + slot++ * 2); for (const [i, id] of ids.entries()) { await quiet(id); await P.mktCampaign.update({ where: { id }, data: { scheduledAt: new Date(base + i * 60_000) } }); } return { ids, now: new Date(base + 3_600_000) }; };
@@ -158,17 +173,29 @@ try {
   const got9 = await run9!, st9 = await Promise.all(line9.ids.map(async (id) => [(await row(id)).status, (await recs(id)).length]));
   console.log(`    แก้/ยกเลิก ${j(act9)} · งานตามเวลา ${j(got9)} · ใบ ${j(st9)}`);
   chk("CA.9", "แก้/ยกเลิกหลังใบถูกดึงรายการแต่ก่อนถึงคิว = ไม่ส่งใคร สถานะตามที่คนสั่ง (ใบแรกที่ไม่ถูกแตะส่งครบ)", j(act9) === "[200,200]" && got9.campaigns === 1 && j(st9) === j([["SENT", kata.length], ["DRAFT", 0], ["CANCELLED", 0]]), j([act9, got9, st9]));
-  const dbl = await due9(1), r2x = await Promise.all([MKT.sendDueCampaigns({ now: dbl.now }), MKT.sendDueCampaigns({ now: dbl.now })]), rec2 = await recs(dbl.ids[0]!);
-  chk("CA.10", "งานตามเวลาสองรอบซ้อน: ใบเดียวกันทำครั้งเดียว", r2x[0].campaigns + r2x[1].campaigns === 1 && same(rec2.map((x: Any) => x.customerId), kata) && (await row(dbl.ids[0]!)).status === "SENT", j([r2x, rec2.length]));
+  // วนหลายรอบบนใบเดิม (ล้างผู้รับแล้วตั้งเวลาใหม่ ⇒ ไม่กินเพดานแคมเปญ) · รอบสองเริ่มช้ากว่าทีละน้อย ให้ชนกันหลายจังหวะ
+  const ROUNDS = 12, dbl = await due9(1), dblId = dbl.ids[0]!, bad10: string[] = [];
+  for (let i = 0; i < ROUNDS; i++) {
+    const now = new Date(dbl.now.getTime() + i * 60_000);
+    if (i > 0) { await P.mktRecipient.deleteMany({ where: { campaignId: dblId } }); await P.mktCampaign.update({ where: { id: dblId }, data: { status: "SCHEDULED", sentAt: null, scheduledAt: new Date(now.getTime() - 60_000) } }); }
+    const pair = await Promise.all([MKT.sendDueCampaigns({ now }), wait(i * 4).then(() => MKT.sendDueCampaigns({ now }))]), rec = await recs(dblId), st = (await row(dblId)).status;
+    if (pair[0].campaigns + pair[1].campaigns !== 1 || !same(rec.map((x: Any) => x.customerId), kata) || st !== "SENT") bad10.push(`รอบ ${i}: ${j([pair, rec.length, st])}`);
+  }
+  chk("CA.10", `งานตามเวลาสองรอบซ้อน (${ROUNDS} ครั้ง): ใบเดียวกันทำครั้งเดียวทุกครั้ง`, bad10.length === 0, bad10.join(" ‖ "));
   // กดส่งซ้อนสองครั้งพร้อมแนบ voucher — ตัวส่งจำลอง (ไม่มีข้อความจริง) · ทุกคนได้ไม่เกินหนึ่งฉบับ หนึ่งใบ
   const V = (await import("@/lib/modules/voucher" as string)) as Any, tpl = await V.createTemplate(mctx, owner, { name: `${tag} ฿50`, kind: "FIXED", value: 5_000, config: { stackWithCoupon: true, unitIds: [] }, validDays: 30, origin: "CAMPAIGN" });
   made.templates.push(tpl.id);
-  const vId = await create({ definition: unitDef(E.units.patong), channels: ["LINE"], content: { line: "ทดสอบ {voucher}" }, attachVoucherTemplateId: tpl.id, scheduledAt: null }), calls: string[] = [], never = async () => { throw new Error("ห้ามออกช่องอื่น"); };
-  const deps = { line: async (q: Any) => { calls.push(q.customerId); await wait(20); return { ok: true }; }, email: never, sms: never, push: never };
-  const race = await Promise.all([0, 1].map(() => MKT.sendCampaignV2(ctx, owner, vId, { deps }).then((v: Any) => `ส่ง ${v.sent}`, (e: Any) => `ปฏิเสธ ${e.message}`)));
-  const vs = await P.voucher.findMany({ where: { tenantId: tid, origin: "CAMPAIGN", originRef: { path: ["campaignId"], equals: vId } }, select: { customerId: true } });
-  console.log(`    กดส่งซ้อน ${j(race)} · ตัวส่งจำลองถูกเรียก ${calls.length} ครั้ง ${new Set(calls).size} คน · voucher ${vs.length} ใบ`);
-  chk("CA.11", "กดส่งซ้อนสองครั้ง: รอบเดียวส่ง อีกรอบถูกปฏิเสธ · คนละหนึ่งฉบับ หนึ่ง voucher", calls.length > 0 && new Set(calls).size === calls.length && race.filter((x) => x.startsWith("ปฏิเสธ")).length === 1 && vs.length === calls.length && new Set(vs.map((v: Any) => v.customerId)).size === vs.length, j([race, calls.length, vs.length]));
+  const vId = await create({ definition: unitDef(E.units.patong), channels: ["LINE"], content: { line: "ทดสอบ {voucher}" }, attachVoucherTemplateId: tpl.id, scheduledAt: null }), never = async () => { throw new Error("ห้ามออกช่องอื่น"); };
+  const bad11: string[] = [];
+  for (let i = 0; i < ROUNDS; i++) {
+    if (i > 0) { await dropVouchers(vId); await P.mktRecipient.deleteMany({ where: { campaignId: vId } }); await P.mktCampaign.update({ where: { id: vId }, data: { status: "DRAFT", sentAt: null } }); }
+    const calls: string[] = [], deps = { line: async (q: Any) => { calls.push(q.customerId); await wait(20); return { ok: true }; }, email: never, sms: never, push: never };
+    const race = await Promise.all([0, 1].map((k) => wait(k * i * 4).then(() => MKT.sendCampaignV2(ctx, owner, vId, { deps })).then((v: Any) => `ส่ง ${v.sent}`, (e: Any) => `ปฏิเสธ ${e.message}`)));
+    const vs = await P.voucher.findMany({ where: { tenantId: tid, origin: "CAMPAIGN", originRef: { path: ["campaignId"], equals: vId } }, select: { customerId: true } });
+    if (i === 0) console.log(`    กดส่งซ้อน ${j(race)} · ตัวส่งจำลองถูกเรียก ${calls.length} ครั้ง ${new Set(calls).size} คน · voucher ${vs.length} ใบ`);
+    if (!(calls.length > 0 && new Set(calls).size === calls.length && race.filter((x) => x.startsWith("ปฏิเสธ")).length === 1 && vs.length === calls.length && new Set(vs.map((v: Any) => v.customerId)).size === vs.length)) bad11.push(`รอบ ${i}: ${j([race, calls.length, vs.length])}`);
+  }
+  chk("CA.11", `กดส่งซ้อนสองครั้ง (${ROUNDS} รอบ): รอบเดียวส่ง อีกรอบถูกปฏิเสธ · คนละหนึ่งฉบับ หนึ่ง voucher ทุกรอบ`, bad11.length === 0, bad11.join(" ‖ "));
   await P.mktRecipient.updateMany({ where: { campaignId: vId, status: "SENT" }, data: { status: "SKIPPED" } }); // ตัวส่งจำลอง ไม่ใช่ข้อความจริง (CA.6 นับเฉพาะของจริง)
 
   // ═══ CA.12 — กลุ่มที่อ่านไม่ออก/ใช้ไม่ได้ ═══
@@ -256,9 +283,7 @@ try {
   const d = async (f: () => Promise<unknown>) => { try { await f(); } catch (e) { console.log(`  เก็บกวาดไม่ได้: ${e instanceof Error ? e.message.slice(0, 200) : e}`); } };
   const own = { campaignId: { in: made.campaigns } };
   for (const id of made.campaigns) await d(async () => {
-    const vs = (await P.voucher.findMany({ where: { tenantId: tid, origin: "CAMPAIGN", originRef: { path: ["campaignId"], equals: id } }, select: { id: true } })).map((v: Any) => v.id);
-    for (const v of vs) await P.outboxEvent.deleteMany({ where: { tenantId: tid, type: { startsWith: "voucher." }, payload: { path: ["voucherId"], equals: v } } });
-    if (vs.length) { await P.memberActivity.deleteMany({ where: { tenantId: tid, module: "voucher", refId: { in: vs } } }); await P.voucher.deleteMany({ where: { id: { in: vs } } }); }
+    await dropVouchers(id);
     await P.opsEvent.deleteMany({ where: { tenantId: tid, detail: { contains: id } } });
   });
   await d(() => P.voucherTemplate.deleteMany({ where: { id: { in: made.templates } } })); await d(() => P.appNotification.deleteMany({ where: { tenantId: tid, title: { contains: "QCAUD-" } } }));
