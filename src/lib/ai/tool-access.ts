@@ -105,7 +105,7 @@ export const HAND_TOOL_ACCESS: Readonly<Record<string, HandRule>> = {
   // ── อ่าน · ประตูเว็บกรองรายแถวด้วยผู้อนุมัติ (approval/service listPending) ──
   approvals_pending: { needs: [], needsPerson: true },
   // ── อ่าน · มีคีย์ ──
-  // ระบบแลกรางวัลรุ่นเดิม: หน้า reward/history (REWARD_PAGE_KEYS.history ใน modules/reward/ui.tsx) เปิดเมื่อถือคีย์ใดคีย์หนึ่ง — คืนชื่อลูกค้า + โค้ดรับของ
+  // ระบบแลกรางวัลรุ่นเดิม: หน้า reward/history (REWARD_PAGE_KEYS.history ใน modules/reward/ui.tsx) เปิดเมื่อถือคีย์ใดคีย์หนึ่ง — คืนชื่อลูกค้า (โค้ดรับของไม่คืนให้ AI)
   reward_list_redemptions: {
     needs: [],
     needsAny: [

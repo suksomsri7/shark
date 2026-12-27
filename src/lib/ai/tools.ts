@@ -395,12 +395,12 @@ const kbSearch: AiTool = {
   },
 };
 
-// ── reward_list_redemptions — ประวัติการแลกรางวัลของร้าน (อ่าน) ──
+// ── reward_list_redemptions — ประวัติการแลกรางวัลของร้าน (อ่าน) · 🔴 ห้ามคืน r.code: โค้ดรับของ 6 ตัว ใครถือก็รับของได้ ──
 const rewardListRedemptionsTool: AiTool = {
   def: {
     name: "reward_list_redemptions",
     description:
-      "ดูประวัติการแลกรางวัลด้วยแต้มของร้าน (ล่าสุดก่อน) — คืนชื่อรางวัล ชื่อลูกค้า โค้ดรับของ แต้มที่ใช้ และสถานะ (รอรับของ/รับแล้ว/ยกเลิก)",
+      "ดูประวัติการแลกรางวัลด้วยแต้มของร้าน (ล่าสุดก่อน) — คืนชื่อรางวัล ชื่อลูกค้า แต้มที่ใช้ และสถานะ (รอรับของ/รับแล้ว/ยกเลิก) · ไม่คืนโค้ดรับของ (ใครถือก็รับของได้ — ให้ดูที่หน้าระบบแลกรางวัล)",
     parameters: {
       type: "object",
       properties: {
@@ -424,7 +424,6 @@ const rewardListRedemptionsTool: AiTool = {
       ประวัติการแลกรางวัล: rows.map((r) => ({
         รางวัล: r.rewardName,
         ลูกค้า: r.customerName,
-        โค้ด: r.code,
         แต้มที่ใช้: r.pointsCost,
         สถานะ: STATUS_TH[r.status] ?? r.status,
         เมื่อ: safeDate(r.createdAt),
