@@ -21,11 +21,14 @@
 // ── การจองใบก่อนส่ง (สองรอบซ้อน · คนแก้/ยกเลิกชนกับงานตามเวลา) ──────────────
 //   enum ไม่มีสถานะ "กำลังส่ง" ⇒ จอง = เปลี่ยนใบเป็น SENT ทั้งที่ `sentAt` ยังว่าง ในคำสั่งเดียวที่ผูกค่าที่อ่านมา (`runSend`)
 //   ใบที่จองแล้ว: งานตามเวลารอบอื่นมองไม่เห็น · แก้ไม่ได้ (SENT) · ยกเลิกได้ · ส่งจบ = ใส่ `sentAt` · ล้มก่อนจบ = คืนสถานะเดิม
-//   โปรเซสดับกลางคัน = ค้างเป็น SENT + `sentAt` ว่าง ⇒ งานตามเวลารอบหลังรับไปทำต่อ (`stalled`)
+//   ข้อมูลจอง (`Claim`) อยู่ในช่อง `claim` ของ `stats` เขียนด้วยคำสั่งจองเดียวกัน — ไม่ใช้ `updatedAt` เป็นเวลาจอง เพราะการเขียนอื่นขยับได้
+//   โปรเซสดับกลางคัน = ค้างเป็น SENT + `sentAt` ว่าง + ข้อมูลจองเก่า ⇒ งานตามเวลารอบหลังรับไปทำต่อ (`stalled`)
+//   🔴 `updatedAt` = "คนแก้ใบ/สถานะเปลี่ยน" เท่านั้น (ใช้จับการแก้ชนกัน) — สรุปผล (`refreshStats`) ต้องไม่ขยับ
 //   ผู้รับก็จองทีละคน (`status = "SENDING"`) ⇒ คนที่ไม่รู้ผลไม่ถูกส่งซ้ำ และยกเลิกกลางทางหยุดคนที่เหลือได้จริง
 //
 //   ส่วน "การตัดสินใจ" ทุกอย่าง (ใครเข้ากลุ่ม · ออก voucher · ส่งไลน์) ยังผ่าน facade เท่านั้น
 
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { sha256 } from "@/lib/core/hash";
@@ -223,6 +226,8 @@ type CampaignRow = {
   scheduledAt: Date | null;
   scheduledBy: string | null;
   sentAt: Date | null;
+  /** สรุปผล + ข้อมูลจองของใบที่กำลังส่ง (`claimOf`) */
+  stats?: Prisma.JsonValue;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -247,8 +252,19 @@ const clash = (): MemberConflictError => nothingWritten(new MemberConflictError(
 const LEASE_MS = 30 * 60_000;
 /** รับช่วงต่อเฉพาะที่เพิ่งดับ — เก่ากว่านี้ข้อความอาจไม่ทันเหตุแล้ว ให้คนสั่งเอง */
 const RESUME_MS = 48 * 60 * 60_000;
-const claimed = (row: CampaignRow): boolean => row.status === "SENT" && !row.sentAt;
-const stalled = (row: CampaignRow, now: Date): boolean => claimed(row) && row.updatedAt.getTime() <= now.getTime() - LEASE_MS;
+/** รอบส่งที่ถือใบอยู่ · `at` = เวลาจอง (มิลลิวินาที — ฐานเทียบมากน้อยได้) */
+type Claim = { id: string; at: number };
+
+const record = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+/** ข้อมูลจองของใบที่กำลังส่ง — ใบที่ส่งจบ/ยกเลิกแล้ว หรือไม่ได้ถูกจองผ่าน `runSend` = null */
+function claimOf(row: Pick<CampaignRow, "status" | "sentAt" | "stats">): Claim | null {
+  const c = record(record(row.stats).claim);
+  return row.status === "SENT" && !row.sentAt && typeof c.id === "string" && typeof c.at === "number" ? (c as Claim) : null;
+}
+const claimed = (row: CampaignRow): boolean => claimOf(row) !== null;
+const stalled = (row: CampaignRow, now: Date): boolean => (claimOf(row)?.at ?? Infinity) <= now.getTime() - LEASE_MS;
+/** เงื่อนไข "ใบยังอยู่ในมือรอบส่งนี้" — ถูกยกเลิก ส่งจบ หรือรอบอื่นรับช่วงไปแล้ว = ไม่ตรง */
+const heldBy = (claim: Claim) => ({ status: "SENT" as const, sentAt: null, stats: { path: ["claim", "id"], equals: claim.id } });
 
 function channelsOf(row: { channels: string[] }): CampaignChannel[] {
   return row.channels.filter(isCampaignChannel);
@@ -915,16 +931,17 @@ async function runSend(
     );
   }
 
-  const claim = await prisma.mktCampaign.updateMany({
+  const claim: Claim = { id: randomUUID(), at: now.getTime() };
+  const got = await prisma.mktCampaign.updateMany({
     where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, sentAt: row.sentAt, updatedAt: row.updatedAt, ...(row.status === "SCHEDULED" ? { scheduledAt: { lte: now } } : {}) },
-    data: { status: "SENT", sentAt: null },
+    data: { status: "SENT", sentAt: null, stats: { ...record(row.stats), claim } as Prisma.InputJsonValue },
   });
-  if (claim.count === 0) throw clash();
+  if (got.count === 0) throw clash();
   try {
-    return await deliver(ctx, row, actor, now, plans, couponCode, { ...defaultDeps(ctx.tenantId, null), ...(depsIn ?? {}) });
+    return await deliver(ctx, row, claim, actor, now, plans, couponCode, { ...defaultDeps(ctx.tenantId, null), ...(depsIn ?? {}) });
   } catch (e) {
     // ล้มก่อนจบ = คืนใบ (ส่งต่อได้ คนที่ได้ไปแล้วไม่ได้ซ้ำ) · ถูกยกเลิกระหว่างนั้น/จบแล้ว = ไม่ตรงเงื่อนไข ไม่แตะ
-    await prisma.mktCampaign.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, status: "SENT", sentAt: null }, data: { status: row.status as CampaignStatus, sentAt: row.sentAt } }).catch(() => null);
+    await prisma.mktCampaign.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, ...heldBy(claim) }, data: { status: row.status as CampaignStatus, sentAt: row.sentAt, stats: row.stats ?? Prisma.DbNull } }).catch(() => null);
     throw e;
   }
 }
@@ -932,7 +949,7 @@ async function runSend(
 const UNKNOWN_OUTCOME_TH = "ระบบหยุดกลางคันตอนส่งถึงคนนี้ ไม่ทราบว่าได้รับหรือไม่ — ไม่ส่งซ้ำ";
 
 /** ส่งใบที่จองแล้ว */
-async function deliver(ctx: CampaignCtx, row: CampaignRow, actor: MemberActor, now: Date, plans: Plan[], couponCode: string, deps: Required<CampaignDeps>): Promise<SendCampaignResult> {
+async function deliver(ctx: CampaignCtx, row: CampaignRow, claim: Claim, actor: MemberActor, now: Date, plans: Plan[], couponCode: string, deps: Required<CampaignDeps>): Promise<SendCampaignResult> {
   const sendPlans = plans.filter((p) => p.kind === "SEND");
   await prisma.mktRecipient.updateMany({ where: { tenantId: ctx.tenantId, campaignId: row.id, status: "SENDING" }, data: { status: "SKIPPED", error: UNKNOWN_OUTCOME_TH } });
 
@@ -997,7 +1014,7 @@ async function deliver(ctx: CampaignCtx, row: CampaignRow, actor: MemberActor, n
 
   // ใบที่จองแล้วแก้ไม่ได้ ⇒ ไม่ตรงเงื่อนไข = ถูกยกเลิกระหว่างส่ง: ไม่ทับสถานะ แต่บอกว่าออกไปแล้วกี่คน
   const closed = await prisma.mktCampaign.updateMany({
-    where: { id: row.id, tenantId: ctx.tenantId, status: "SENT", sentAt: null },
+    where: { id: row.id, tenantId: ctx.tenantId, ...heldBy(claim) },
     data: { sentAt: row.sentAt ?? now, audienceCount },
   });
   if (closed.count === 0 && sent > 0) {
@@ -1158,7 +1175,7 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
     where: {
       OR: [
         { status: "SCHEDULED", scheduledAt: { not: null, lte: now } },
-        { status: "SENT", sentAt: null, updatedAt: { lte: new Date(now.getTime() - LEASE_MS), gte: new Date(now.getTime() - RESUME_MS) } },
+        { status: "SENT", sentAt: null, AND: [{ stats: { path: ["claim", "at"], lte: now.getTime() - LEASE_MS } }, { stats: { path: ["claim", "at"], gte: now.getTime() - RESUME_MS } }] },
       ],
     },
     select: { id: true, tenantId: true, systemId: true, memberSystemId: true, segmentJson: true, scheduledBy: true },
@@ -1346,7 +1363,7 @@ function viewOf(variant: CampaignVariant, b: StatBucket): CampaignVariantStatVie
 
 const VARIANT_ORDER: CampaignVariant[] = ["A", "B", "HOLDOUT"];
 
-/** คำนวณใหม่จากผู้รับแล้วเขียนลง CampaignVariantStat + สรุปที่ตัวแคมเปญ (เรียกซ้ำได้เสมอ) */
+/** คำนวณใหม่จากผู้รับแล้วเขียนลง CampaignVariantStat + สรุปที่ตัวแคมเปญ (เรียกซ้ำได้เสมอ · ไม่ขยับ `updatedAt` ของแคมเปญ) */
 async function refreshStats(tenantId: string, campaignId: string): Promise<CampaignStatsView | null> {
   const camp = await prisma.mktCampaign.findFirst({ where: { id: campaignId, tenantId }, select: { id: true, systemId: true } });
   if (!camp) return null;
@@ -1411,19 +1428,10 @@ async function refreshStats(tenantId: string, campaignId: string): Promise<Campa
     total,
   };
 
-  await prisma.mktCampaign.update({
-    where: { id: campaignId },
-    data: {
-      stats: asJson({
-        sent: total.sent,
-        opened: total.opened,
-        used: total.used,
-        saleSatang: total.saleSatang,
-        costSatang: total.costSatang,
-        roi: total.roi,
-      }),
-    },
-  });
+  // 🔴 คำสั่งดิบ: `update` ของ Prisma ขยับ `updatedAt` ทุกครั้ง ⇒ เปิดสถิติ/บิลเข้า ทำให้คนที่กำลังแก้หรืองานที่กำลังจองได้ 409
+  //    ข้อมูลจองอยู่ก้อนเดียวกัน — เก็บไว้ถ้าใบยังส่งอยู่ (อ่านจากแถวล่าสุดในคำสั่งเดียว)
+  const summary = JSON.stringify({ sent: total.sent, opened: total.opened, used: total.used, saleSatang: total.saleSatang, costSatang: total.costSatang, roi: total.roi });
+  await prisma.$executeRaw`UPDATE "MktCampaign" SET "stats" = ${summary}::jsonb || CASE WHEN "status" = 'SENT' AND "sentAt" IS NULL AND "stats"->'claim' IS NOT NULL THEN jsonb_build_object('claim', "stats"->'claim') ELSE '{}'::jsonb END WHERE "id" = ${campaignId} AND "tenantId" = ${tenantId}`;
   return view;
 }
 
