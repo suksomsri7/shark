@@ -235,7 +235,7 @@ Path parameters: `id` (required).
 | `column` | string | no | Column id — only cards currently in that column. · max length 40 |
 | `from` | string | yes | Start of the window (inclusive). · format date-time |
 | `to` | string | yes | End of the window (exclusive). · format date-time |
-| `includeExternal` | enum("true", "false") | no | Mix in read-only events from the shop's other calendars, limited to what the caller may see: bookings and hotel stays (with the customer's name) need calendar.event.read, leave needs hr.leave.read; the rest is left out without an error. The window may then be at most 62 days (422 otherwise). Default false. |
+| `includeExternal` | enum("true", "false") | no | Mix in read-only events from the shop's other calendars, limited to what the caller may see: bookings and hotel stays (with the customer's name) need calendar.event.read, leave needs hr.leave.read; the rest is left out without an error. The window may then be at most 62 days and `to` must not be before `from` (422 otherwise). Default false. |
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/calendar?from=example%20from&to=example%20to" \

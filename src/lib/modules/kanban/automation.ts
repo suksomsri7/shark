@@ -47,6 +47,7 @@ import { cardLink, notifyKanbanUsers } from "./notify";
 import { whoSeesBoard } from "./watch";
 import { createCard } from "./service";
 import type { KanbanActor, KanbanCtx } from "./types";
+import { errKind } from "./hr-cards";
 import { personName } from "./people";
 import { isMaskedWebhookUrl, maskRuleUrls } from "./webhook-mask";
 
@@ -978,12 +979,13 @@ async function firstActiveColumnId(tenantId: string, systemId: string, boardId: 
 
 /**
  * ขั้นแจ้งเตือนที่ไม่มีใครรับใบได้ ไม่ใช่ความผิดพลาด (K3l) — ข้ามขั้นนี้ ทำขั้นถัดไป เหตุลงประวัติ
- * 🔴 ห้ามใช้กับขั้นที่ข้ามแล้วงานหาย: "สร้างการ์ด" ที่สร้างไม่ได้ = ล้มเสมอ (K3n G2 · `createCardColumn`)
+ * 🔴 ห้ามใช้กับขั้นที่ข้ามแล้วงานหาย: "สร้างการ์ด" ที่สร้างไม่ได้ = ล้มเสมอ (K3n G2 · `usableTarget`)
  */
 class StepSkipped extends Error {}
 
 /** คำที่บอกว่ารอบนั้นมีขั้นถูกข้าม (`AutomationRun.detail`) — ตารางไม่มีสถานะแยก จึงอ่านจากคำนี้ */
 const SKIPPED_TH = "ข้ามการกระทำที่ ";
+const NOTHING_DONE_TH = " · ยังไม่ได้ทำขั้นใดของกฎนี้";
 
 /** ลงมือทำ 1 การกระทำ — ล้มแล้ว throw ข้อความไทย (ผู้เรียกจับไปเขียน AutomationRun FAILED) */
 async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCard | null, deps?: AutomationDepsK): Promise<void> {
@@ -1126,7 +1128,7 @@ async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCa
       return;
     }
     case "create_card": {
-      const columnId = await createCardColumn(scope, action.params);
+      const columnId = usableTarget(await readTarget(scope, action.params));
       const created = await createCard({
         tenantId: scope.tenantId,
         systemId: scope.systemId,
@@ -1164,19 +1166,28 @@ async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCa
  * คอลัมน์ปลายทางของ "สร้างการ์ด" — ใช้ไม่ได้ = โยนเหตุภาษาคน (K3n G2: ไม่มีการข้ามอีก — ใบใหม่ไม่เกิดต้องขึ้นว่าล้ม)
  * 🔴 ข้อความห้ามมีชื่อบอร์ดปลายทาง: ผู้ดูแลบอร์ดของกฎอาจมองไม่เห็นบอร์ดนั้น
  */
-async function createCardColumn(scope: RunScope, to: { boardId: string; columnId?: string | null }): Promise<string> {
+function usableTarget(t: CardTarget): string {
+  if (t.board && t.board.status !== "ACTIVE") throw new Error("บอร์ดปลายทางอยู่ในคลัง — กู้บอร์ดหรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
+  if (t.named) {
+    if (!t.column) throw new Error("ไม่พบคอลัมน์ปลายทาง — แก้กฎให้ชี้คอลัมน์ที่ใช้งานอยู่");
+    if (t.column.status !== "ACTIVE") throw new Error("คอลัมน์ปลายทางอยู่ในคลัง — กู้คอลัมน์หรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
+  }
+  if (!t.column) throw new Error("บอร์ดปลายทางไม่มีคอลัมน์ที่ใช้งานได้");
+  return t.column.id;
+}
+
+type CardTarget = { board: { status: string } | null; /** กฎระบุคอลัมน์ไว้ (ไม่ใช่ = คอลัมน์แรกที่ใช้งาน) */ named: boolean; column: { id: string; status: string } | null };
+
+/** อ่านปลายทางจากฐานอย่างเดียว ไม่ตัดสิน — error จากตัวนี้เป็นของดิบเสมอ ส่วน error จาก `usableTarget` เป็นข้อความของเราเสมอ (K3p L3) */
+async function readTarget(scope: RunScope, to: { boardId: string; columnId?: string | null }): Promise<CardTarget> {
   const at = { tenantId: scope.tenantId, systemId: scope.systemId };
   const board = await prisma.kanbanBoard.findFirst({ where: { id: to.boardId, ...at }, select: { status: true } });
-  if (board && board.status !== "ACTIVE") throw new Error("บอร์ดปลายทางอยู่ในคลัง — กู้บอร์ดหรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
   if (to.columnId) {
-    const col = await prisma.kanbanColumn.findFirst({ where: { id: to.columnId, boardId: to.boardId, ...at }, select: { status: true } });
-    if (!col) throw new Error("ไม่พบคอลัมน์ปลายทาง — แก้กฎให้ชี้คอลัมน์ที่ใช้งานอยู่");
-    if (col.status !== "ACTIVE") throw new Error("คอลัมน์ปลายทางอยู่ในคลัง — กู้คอลัมน์หรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
-    return to.columnId;
+    const column = await prisma.kanbanColumn.findFirst({ where: { id: to.columnId, boardId: to.boardId, ...at }, select: { id: true, status: true } });
+    return { board, named: true, column };
   }
   const first = await firstActiveColumnId(scope.tenantId, scope.systemId, to.boardId);
-  if (!first) throw new Error("บอร์ดปลายทางไม่มีคอลัมน์ที่ใช้งานได้");
-  return first;
+  return { board, named: false, column: first ? { id: first, status: "ACTIVE" } : null };
 }
 
 /**
@@ -1207,10 +1218,18 @@ async function executeActions(
   };
   for (const [i, action] of actions.entries()) {
     if (action.type !== "create_card") continue;
+    let target: CardTarget;
     try {
-      await createCardColumn(scope, action.params);
+      target = await readTarget(scope, action.params);
     } catch (e) {
-      return fail(i, e, " · ยังไม่ได้ทำขั้นใดของกฎนี้");
+      // 🔴 K3p L3: ตัวกรองของปุ่ม (`buttonStepMessage`) ถือว่ามีอักษรไทย = ข้อความของเรา ⇒ error ดิบห้ามต่อคำไทย ต้องแทนทั้งก้อน
+      await logOps("WARN", "kanban.automation", "ตรวจปลายทางของขั้นสร้างการ์ดไม่ได้ — กฎไม่ได้ทำขั้นใด", { tenantId: scope.tenantId, detail: `rule ${scope.ruleId} · step ${i + 1} · ${errKind(e)}` });
+      return fail(i, new Error("ตรวจปลายทางของการ์ดใหม่ไม่สำเร็จ ลองใหม่อีกครั้ง"), NOTHING_DONE_TH);
+    }
+    try {
+      usableTarget(target);
+    } catch (e) {
+      return fail(i, e, NOTHING_DONE_TH);
     }
   }
   for (const [i, action] of actions.entries()) {
