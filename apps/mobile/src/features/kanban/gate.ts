@@ -14,11 +14,11 @@ export function blockOf(e: unknown): Block | null {
 }
 
 const shut = new Map<string, Block>();
-/** `owner` = ผู้ใช้:ร้าน · `what` = "reports" หรือ "rules:<boardId>" · "rules:*" = ทุกบอร์ด */
+/** `owner` = ผู้ใช้:ร้าน · `what` = "reports" · "shelf:<ระบบ>" (บอร์ดในคลัง) หรือ "rules:<boardId>" · "rules:*" = ทุกบอร์ด */
 const keyOf = (owner: string, what: string) => `${owner}|${what}`;
 export const shutEntry = (owner: string, what: string, why: Block = "denied"): void => void shut.set(keyOf(owner, what), why);
 /** ทางเข้าที่ปิดได้ทั้งรายบอร์ด (`<เรื่อง>:<boardId>`) และทุกบอร์ดของร้าน (`<เรื่อง>:*`) */
-const FAMILIES = ["rules", "calendar", "timeline", "calendarAll"];
+const FAMILIES = ["rules", "calendar", "timeline", "calendarAll", "shelf"];
 const allOf = (what: string): string | null => {
   const f = what.slice(0, what.indexOf(":"));
   return FAMILIES.includes(f) ? `${f}:*` : null;

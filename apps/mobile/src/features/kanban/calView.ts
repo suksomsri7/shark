@@ -55,7 +55,8 @@ export function applyCal<D extends CalData>(d: D, edits: readonly Edit[], now: n
   return { ...d, days, tray };
 }
 /** เดือน/สัปดาห์ที่ยังไม่ได้โหลด แต่ใบที่เพิ่งตั้งวันอยู่ในช่วงนั้น (ตั้งวันข้ามเดือน) ⇒ ตารางว่างที่วางใบนั้นได้ทันที */
-export function earlyCal<D extends CalData>(last: D, edits: readonly Edit[], q: Pick<CalQuery, "from" | "to">): D | null {
+export function earlyCal<D extends CalData>(last: D, edits: readonly Edit[], q: Pick<CalQuery, "from" | "to"> & { who?: Who }, lastQ: { who?: Who } = q): D | null {
+  if (whoKey(q.who) !== whoKey(lastQ.who)) return null; // กรองคนละคน: ที่จำไว้เป็นงานของคนอื่น รอโหลดของจริง
   const inside = edits.filter((e) => e.to.dueAt && Date.parse(e.to.dueAt) >= Date.parse(q.from) && Date.parse(e.to.dueAt) < Date.parse(q.to));
   const known = [...last.tray, ...Object.values(last.days).flatMap((x) => x.cards)];
   const cards = inside.flatMap((e) => known.find((x) => x.id === e.cardId) ?? []);
@@ -95,6 +96,7 @@ export function windowOf(days: readonly string[]): { from: string; to: string } 
 // ───────── คำขอ ─────────
 export type Who = "me" | { userId: string; name: string } | null;
 export type CalQuery = { from: string; to: string; who: Who; done: boolean; ext: boolean };
+export const whoKey = (w: Who | undefined): string => (w === "me" ? "me" : (w?.userId ?? ""));
 export const whoParam = (w: Who): Record<string, string> => (w ? { assignee: w === "me" ? "me" : w.userId } : {});
 /** op boards.calendar */
 export const boardCalQuery = (q: CalQuery): Record<string, string> => ({ from: q.from, to: q.to, ...whoParam(q.who), ...(q.done ? {} : { status: "open" }), ...(q.ext ? { includeExternal: "true" } : {}) });

@@ -9,12 +9,14 @@ export type Dates = { startAt?: string | null; dueAt?: string | null };
 /** หนึ่งการตั้งวัน · `to` มีเฉพาะช่องที่เปลี่ยน (ช่องที่ไม่มี = เซิร์ฟเวอร์คงไว้) · `was` = ค่าเดิมของช่องพวกนั้น (การย้อน: ค่าที่เราเพิ่งเขียน) */
 export type Edit = { cardId: string; title: string; to: Dates; was: Dates };
 /** ของจริงของการ์ดก่อนเขียน (cards.get · ใบสะท้อน = ค่าของต้นฉบับ) */
-export type Truth = { startAt: string | null; dueAt: string | null; mirror: boolean };
+export type Truth = { startAt: string | null; dueAt: string | null; mirror: boolean; /** บอร์ดเพิ่งถูกเก็บเข้าคลัง */ shelved?: boolean };
 export type PlanNotice =
   | { kind: "set"; undo: Edit }
   | { kind: "undone"; cardId: string }
   /** งานจากบอร์ดอื่น: ตั้งวันจากที่นี่จะไปทับวันของต้นฉบับ — ไม่ได้ส่งอะไร */
   | { kind: "mirror"; edit: Edit }
+  /** บอร์ดอยู่ในคลังแล้ว — ไม่ได้ส่งอะไร */
+  | { kind: "shelved"; edit: Edit }
   /** วันเริ่มของการ์ด (`start`) อยู่หลังวันที่เลือก — ไม่ได้ส่งอะไร */
   | { kind: "order"; edit: Edit; start: string }
   /** มีคนแก้วันหลังจากเรา — ไม่ได้ย้อน (ไม่ทับของเขา) */
@@ -29,7 +31,7 @@ export type PlanDeps<Q, D> = {
   load(q: Q): Promise<D>;
   apply(d: D, edits: readonly Edit[], now: number): D;
   /** ช่วงใหม่ยังไม่มีข้อมูล แต่ใบที่เพิ่งตั้งวันอยู่ในช่วงนี้ = โครงว่างจากข้อมูลล่าสุด ให้ใบนั้นขึ้นจอทันที · null = รอโหลด */
-  early?(last: D, edits: readonly Edit[], q: Q): D | null;
+  early?(last: D, edits: readonly Edit[], q: Q, /** คำถามที่ได้ `last` มา */ lastQ: Q): D | null;
   /** ไม่มี = จออ่านอย่างเดียว */
   save?(e: Edit, key: string): Promise<unknown>;
   /** ของจริงก่อนเขียน — จอที่เขียนได้ต้องมี */
@@ -48,6 +50,8 @@ export type PlanDeps<Q, D> = {
   /** 403/ไม่รู้จักคำสั่งตอนโหลด = true (จอขึ้นข้อความ ไม่ใช่จอผิดพลาด) */
   blocked(e: unknown): boolean;
   onWritten?(): void;
+  /** เริ่มแก้ใบนี้ (อีกครั้ง) — ปุ่มย้อนกลับของครั้งก่อนใช้ไม่ได้แล้ว */
+  onStart?(cardId: string): void;
 };
 class Stop extends Error {
   constructor(readonly note: PlanNotice) {
@@ -59,7 +63,7 @@ const KEEP = 8;
 
 export class PlanStore<Q, D> {
   private slots = new Map<string, D>();
-  private last: D | null = null;
+  private last: { q: Q; d: D } | null = null;
   private error: unknown | null = null;
   private seq = 0;
   private writes = 0;
@@ -79,7 +83,7 @@ export class PlanStore<Q, D> {
   get state(): PlanState<Q, D> {
     const now = this.deps.nowMs();
     const edits = [...this.sure.values(), ...[...this.wait.values()].map((x) => x.edit)];
-    const base = this.slots.get(this.deps.keyOf(this.q)) ?? (edits.length && this.last && this.error === null ? (this.deps.early?.(this.last, edits, this.q) ?? null) : null);
+    const base = this.slots.get(this.deps.keyOf(this.q)) ?? (edits.length && this.last && this.error === null ? (this.deps.early?.(this.last.d, edits, this.q, this.last.q) ?? null) : null);
     return { q: this.q, data: base && this.deps.apply(base, edits, now), error: this.error, now, can: !!base && !!this.deps.save && !this.denied && (this.deps.can?.(base) ?? true) };
   }
   private emit(): void {
@@ -130,18 +134,30 @@ export class PlanStore<Q, D> {
     if (!this.alive || my !== this.seq) return;
     if (at !== this.writes || this.pending) {
       // ช่วงที่ยังไม่เคยเห็น: ขึ้นจอได้เลย (ที่ตั้งไว้ทับอยู่ข้างบน ยังไม่ล้าง `sure`) แล้วค่อยอ่านใหม่
-      if (!this.slots.has(k)) this.keep(k, d);
+      if (!this.slots.has(k)) this.keep(k, d, q);
       if (!this.pending) return this.load(quiet, attempt); // ยังมีที่รอผล = โหลดเองเมื่อครบ (ดู run)
       return;
     }
     this.sure.clear();
-    this.keep(k, d);
+    this.keep(k, d, q);
   }
-  private keep(k: string, d: D): void {
+  /** ทั้งบอร์ดถูกเก็บ/กู้: ช่วงอื่นที่จำไว้ใช้ไม่ได้แล้ว (กลับไปเดือนก่อนต้องไม่แวบงานของบอร์ดที่เก็บไป) */
+  forget(): void {
+    this.trim();
+    void this.load(true);
+  }
+  /** เหลือไว้แค่ช่วงที่กำลังดู */
+  private trim(): void {
+    const k = this.deps.keyOf(this.q);
+    const here = this.slots.get(k);
+    this.slots.clear();
+    if (here) this.slots.set(k, here);
+  }
+  private keep(k: string, d: D, q: Q): void {
     this.slots.delete(k);
     this.slots.set(k, d);
     for (const old of this.slots.keys()) if (this.slots.size > KEEP) this.slots.delete(old);
-    this.last = d;
+    this.last = { q, d };
     this.error = null;
     this.emit();
   }
@@ -168,6 +184,7 @@ export class PlanStore<Q, D> {
     const n = ++this.n;
     const { cardId: id, title } = e;
     this.wait.set(id, { n, edit: e });
+    this.deps.onStart?.(id);
     this.pending++;
     this.writes++;
     this.emit();
@@ -177,7 +194,10 @@ export class PlanStore<Q, D> {
       let lost = false;
       try {
         if (this.denied) throw new Stop({ kind: "denied", edit: e });
-        const real = await this.deps.truth!(id);
+        // อ่านอย่างเดียว ลองซ้ำได้: เน็ตสะดุดครั้งเดียวไม่ควรทำให้ตั้งวันไม่สำเร็จ · ล้มสองครั้ง = ไม่เขียน (ห้ามเขียนแบบไม่รู้ของจริง)
+        const read = () => this.deps.truth!(id);
+        const real = await read().catch((x) => (unanswered(x) ? read() : Promise.reject(x)));
+        if (real.shelved) throw new Stop({ kind: "shelved", edit: e });
         if (real.mirror) throw new Stop({ kind: "mirror", edit: e });
         // ย้อนรอบก่อนถึงเซิร์ฟเวอร์แล้วแต่คำตอบหาย = เหมือนสำเร็จ ไม่ต้องเขียนซ้ำ
         const there = back && same(real, e.to);
@@ -189,13 +209,12 @@ export class PlanStore<Q, D> {
         const was = pick(real, e.to);
         if (!there) await sendKeyed(() => save(e, key), this.deps.sleep);
         this.sure.set(id, { ...e, to: { ...this.sure.get(id)?.to, ...e.to } });
-        const here = this.slots.get(this.deps.keyOf(this.q));
-        this.slots.clear(); // ช่วงอื่นที่จำไว้เก่าแล้ว
-        if (here) this.slots.set(this.deps.keyOf(this.q), here);
+        this.trim(); // ช่วงอื่นที่จำไว้เก่าแล้ว
         this.deps.onWritten?.();
+        const newer = this.wait.get(id)?.n !== n; // แก้ใบเดิมอีกครั้งระหว่างรอ: ปุ่มย้อนของครั้งนี้จะไปชนครั้งใหม่ ⇒ รอผลครั้งหลังครั้งเดียว
         if (back) {
           if (this.alive) this.deps.onNotice({ kind: "undone", cardId: id });
-        } else if (this.alive) this.deps.onNotice({ kind: "set", undo: { cardId: id, title, to: was, was: e.to } });
+        } else if (this.alive && !newer) this.deps.onNotice({ kind: "set", undo: { cardId: id, title, to: was, was: e.to } });
       } catch (x) {
         if (x instanceof Stop) this.tell(x.note, title);
         else {

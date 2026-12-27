@@ -37,6 +37,10 @@ export function unanswered(e: unknown): boolean {
   const s = statusOf(e);
   return s === null || (codeOf(e) === "error" && !(s >= 400 && s < 500));
 }
+/** 409 ที่มีได้หลายเหตุ (มีคนแก้ก่อน · คอลัมน์เต็ม · บอร์ดอยู่ในคลัง) — คำสั่งเขียนไม่บอกว่าเหตุไหน (`lib/api/idempotency.ts` ทิ้ง `details`) ⇒ อ่านบอร์ดยืนยัน */
+export const clashed = (e: unknown) => statusOf(e) === 409 && codeOf(e) === "state_conflict";
+/** ดูบอร์ดจริงแล้วพบว่าอยู่ในคลัง — ไม่ใช่คำตอบของเซิร์ฟเวอร์ (ข้อความอยู่ใน api.ts `kbErrorText`) */
+export class ShelvedError extends Error {}
 /** เซิร์ฟเวอร์ยังทำคำสั่งคีย์นี้อยู่ */
 export const inProgress = (e: unknown) => codeOf(e) === "idempotency_in_progress";
 
