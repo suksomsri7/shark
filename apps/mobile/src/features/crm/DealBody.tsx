@@ -242,7 +242,7 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
 function Approvals({ ctl, deal }: { ctl: DealCtl; deal: Deal }) {
   const { c } = useTheme();
   const t = useCrmT();
-  const rows = approvalRows(deal, t);
+  const rows = approvalRows(deal, t, ctl.viewer);
   if (!rows.length) return null;
   return (
     <View testID="crm.deal.approvals">
@@ -255,7 +255,7 @@ function Approvals({ ctl, deal }: { ctl: DealCtl; deal: Deal }) {
               {x.sub ? <Text style={[styles.s, { color: c.textDim }]}>{x.sub}</Text> : null}
               {x.go ? (
                 // op: deals.reassign — ในแผ่นเปลี่ยนผู้ดูแล
-                <Pressable testID={`crm.deal.approval.${x.id}.go`} onPress={() => ctl.setSheet("owner")} accessibilityRole="button" style={[styles.reopen, styles.hand, { backgroundColor: c.chip.bg }]}>
+                <Pressable testID={`crm.deal.approval.${x.id}.go`} onPress={() => ctl.setSheet(x.sheet)} accessibilityRole="button" style={[styles.reopen, styles.hand, { backgroundColor: c.chip.bg }]}>
                   <Text style={[styles.reopenT, { color: c.text }]}>{x.go}</Text>
                 </Pressable>
               ) : null}

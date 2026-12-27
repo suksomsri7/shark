@@ -17,5 +17,5 @@ export const dealGo = {
 
 /** ปุ่มลบกดได้: มีเหตุผล + รู้ค่าจริงของดีลแล้ว */
 export const deleteReady = (x: { reason: string; known: boolean }): boolean => x.reason.trim().length >= REASON_MIN && x.known;
-/** แตะชื่อผู้ดูแล: คนเดิม = ปิดแผ่น ไม่ส่ง · ครั้งก่อนไม่รู้ผล = คนที่เห็นอาจไม่จริง ⇒ ส่ง */
-export const ownerTap = (x: { now: string | null; to: string; unsure: boolean }): "close" | "send" => (x.now === x.to && !x.unsure ? "close" : "send");
+/** แตะชื่อผู้ดูแล: คนเดิม = ปิดแผ่น ไม่ส่ง · ครั้งก่อนไม่รู้ผล = คนที่เห็นอาจไม่จริง ⇒ ส่ง · `approved` = อนุมัติให้โอนถึงคนนี้แล้วแต่ยังไม่ครบ (ผู้ดูแลถูกคนแต่ดีลยังอยู่คนละทีม) ⇒ ส่ง */
+export const ownerTap = (x: { now: string | null; to: string; unsure: boolean; approved?: boolean }): "close" | "send" => (x.now === x.to && !x.unsure && !x.approved ? "close" : "send");

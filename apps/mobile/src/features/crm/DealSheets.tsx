@@ -6,7 +6,7 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { crmApi, crmErrorText } from "./api";
-import { askedText, handoverNote } from "./approvals";
+import { askedText, ownerRows } from "./approvals";
 import { useAlready } from "./ContactSheets";
 import { DayBox, MonthPick } from "./DayPick";
 import { deleteReady, ownerTap } from "./dealCmd";
@@ -164,20 +164,19 @@ function Owner({ ctl, d }: P) {
   const fresh = useFresh(ctl.store);
   const asked = useRef<"no" | "new" | "old">("no");
   const [to, setTo] = useState<string | null>(null);
-  const me = o.list?.find((x) => x.me)?.id ?? null;
   const said = useRef<CrmKey>("sentApprovalOld");
   const okText = () => t(asked.current === "no" ? "saved" : said.current);
   const s = useSend({ who: ctl.who, what: t("changeOwner"), title: d.title, okText, lateOk: () => (asked.current !== "no" ? okText() : t("lateSaved", { what: t("changeOwner"), title: d.title })) });
   // ครั้งก่อนไม่รู้ผล แล้วค่าจริงบอกว่าโอนแล้ว = จบ · ยังคนเดิม = กดซ้ำได้คำขอใบเดิม (entityAct.ts askOwner)
   useAlready(s.unsure && !s.busy && !!to && d.ownerId === to, ctl, t("saved"));
-  const pick = (id: string) =>
-    ownerTap({ now: d.ownerId, to: id, unsure: s.unsure }) === "close"
+  const pick = (id: string, approved: boolean) =>
+    ownerTap({ now: d.ownerId, to: id, unsure: s.unsure, approved }) === "close"
       ? ctl.close()
       : void s.run(async () => {
           setTo(id);
           const r = await ctl.assign(id);
           asked.current = !r.asked ? "no" : r.old ? "old" : "new";
-          said.current = askedText({ replayed: asked.current === "old", approvals: d.approvals, toId: id, me });
+          said.current = askedText({ replayed: asked.current === "old", approvals: d.approvals, toId: id, viewer: ctl.viewer });
           return r.why;
         }, ctl.close);
   return (
@@ -186,10 +185,9 @@ function Owner({ ctl, d }: P) {
       <FreshNote fresh={fresh} testID="crm.deal.owner" />
       {o.list ? (
         <ScrollView style={styles.scroll}>
-          {o.list.map((x, i) => {
-            const note = handoverNote(d.approvals, x.id, me);
-            return <ChoiceRow key={x.id} first={i === 0} disabled={s.busy || fresh.state !== "ok" || note === "waiting"} testID={`crm.deal.owner.${x.id}`} label={x.me ? `${x.name} (${t("me")})` : x.name} sub={note ? t(note === "waiting" ? "hoWaiting" : "hoApproved") : undefined} on={d.ownerId === x.id} onPress={() => pick(x.id)} />;
-          })}
+          {ownerRows(o.list, d.approvals, ctl.viewer, !s.busy && fresh.state === "ok").map((x, i) => (
+            <ChoiceRow key={x.id} first={i === 0} disabled={x.off} testID={`crm.deal.owner.${x.id}`} label={x.me ? `${x.name} (${t("me")})` : x.name} sub={x.note ? t(x.note) : undefined} on={d.ownerId === x.id} onPress={() => pick(x.id, x.approved)} />
+          ))}
         </ScrollView>
       ) : (
         <Waiting error={o.error} again={o.again} testID="crm.deal.owner" />

@@ -9,6 +9,7 @@ import { emitChanged, onChanged, say } from "./bus";
 import { saveLinesFlow, withApproval } from "./dealAct";
 import { dealGo } from "./dealCmd";
 import { isBoss } from "./dealMenu";
+import { viewerOf } from "./approvals";
 import { DOC_BODY, type DocKind, type LinesGo } from "./dealMoney";
 import { DealStore, type DealData, type DealNotice, type Forecast } from "./dealStore";
 import { draftOf, returnNote, takeNote } from "./drafts";
@@ -28,7 +29,9 @@ export type DealCtl = ReturnType<typeof useDeal>;
 export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | null; sys: string | null; tenantId: string; /** ดีลถูกลบ/โอนจนมองไม่เห็น ⇒ ปิดจอ/แผง */ onGone: () => void }) {
   const t = useCrmT();
   const { user, tenants } = useAuth();
-  const boss = isBoss(tenants.find((x) => x.tenantId === tenantId)?.role);
+  const role = tenants.find((x) => x.tenantId === tenantId)?.role;
+  const boss = isBoss(role);
+  const viewer = useMemo(() => viewerOf(user?.id, role), [user?.id, role]);
   const owner = `${user?.id ?? ""}:${tenantId}`;
   const [data, setData] = useState<DealData | null>(null);
   const [error, setError] = useState<LoadFail | null>(null);
@@ -165,6 +168,8 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
     store,
     /** เจ้าของร้าน/ผู้จัดการ */
     boss,
+    /** คนที่เปิดดู (คำขอโอน — approvals.ts) */
+    viewer,
     sheet,
     setSheet,
     close: useCallback(() => setSheet(null), []),
