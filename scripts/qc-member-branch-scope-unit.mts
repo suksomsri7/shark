@@ -543,6 +543,9 @@ await section("E1", async () => {
   world(); await privacy.requestErase(ctx, me("mB"), "mB", "LIFF"); T.approvalPolicy = [{ id: "pe", tenantId: "t", entityType: "member.erase", active: true, unitId: null, systemId: null, minAmountSatang: null, maxAmountSatang: null, steps: [{ order: 1, approverRole: "OWNER" }] }];
   const late = [await run(() => privacy.requestErase(ctx, FREE["เจ้าของ"], "mB", "STAFF")), await run(() => privacy.requestErase(ctx, FREE["เจ้าของ"], "mB", "STAFF"))];
   chk("E1.5", "ร้านเพิ่งตั้งสายอนุมัติหลังลูกค้าขอ: เจ้าของกด = คำขอเดิมเข้าสายอนุมัติครั้งเดียว ไม่ลบทันที", late.every((r) => r.val?.status === "PENDING" && r.val?.approvalRequestId) && T.approvalRequest!.length === 1 && !erased("mB") && state() === "ERASE:PENDING", [late, state()]);
+  world(false, true); await privacy.requestErase(ctx, me("mB"), "mB", "LIFF"); T.approvalPolicy = [];
+  const off = await run(() => privacy.requestErase(ctx, FREE["เจ้าของ"], "mB", "STAFF"));
+  chk("E1.6", "คำขอเข้าสายอนุมัติแล้วร้านถอดสายทีหลัง: กดลบ = ยังรอผลอนุมัติใบเดิม ไม่ลบข้ามสาย", off.val?.status === "PENDING" && !erased("mB") && state() === "ERASE:PENDING", [off, state()]);
 });
 
 console.log("\n── W ปุ่มหน้าเว็บส่งคนกดจริง ──");
