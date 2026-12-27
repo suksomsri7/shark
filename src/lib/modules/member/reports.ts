@@ -17,6 +17,7 @@
 
 import { Prisma } from "@prisma/client";
 import { csvRow } from "@/lib/core/csv";
+import { sha256 } from "@/lib/core/hash";
 import { prisma } from "./db";
 import { hasMemberPerm, isUnitScoped, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError } from "./errors";
@@ -731,11 +732,20 @@ function readSchedule(settings: unknown): ReportSchedule {
   };
 }
 
-function withSchedule(settings: unknown, schedule: ReportSchedule): Prisma.InputJsonValue {
+/** ใครได้รายงานของวันไหนไปแล้ว — ส่งได้ไม่ครบทุกคน รอบถัดไปต้องส่งเฉพาะคนที่เหลือ */
+type Delivered = { date: string; emails: string[] };
+
+/** `delivered` ไม่ส่ง = คงเดิม */
+function withSchedule(settings: unknown, schedule: ReportSchedule, delivered?: Delivered): Prisma.InputJsonValue {
   const root = asRecord(settings) ?? {};
   const member = asRecord(root.member) ?? {};
   const reports = asRecord(member.reports) ?? {};
-  return { ...root, member: { ...member, reports: { ...reports, schedule } } } as Prisma.InputJsonValue;
+  return { ...root, member: { ...member, reports: { ...reports, schedule, ...(delivered ? { delivered } : {}) } } } as Prisma.InputJsonValue;
+}
+
+function deliveredOn(settings: unknown, day: string): string[] {
+  const raw = asRecord(asRecord(asRecord(asRecord(settings)?.member)?.reports)?.delivered);
+  return raw?.date === day && Array.isArray(raw.emails) ? raw.emails.filter((e): e is string => typeof e === "string") : [];
 }
 
 export async function getReportSchedule(ctx: MemberCtx): Promise<ReportSchedule> {
@@ -806,16 +816,34 @@ export type ReportEmailRequest = {
   text: string;
   attachments: { filename: string; content: string; contentType: "text/csv" }[];
 };
-export type ReportEmailSender = (req: ReportEmailRequest) => Promise<unknown>;
+/** 🔴 ส่งไม่ออกต้องบอก: โยน หรือ `ok: false` (`delivered` = คนที่ได้ไปแล้ว รอบถัดไปไม่ส่งซ้ำ) */
+export type ReportEmailResult = { ok: boolean; delivered?: string[]; error?: string };
+export type ReportEmailSender = (req: ReportEmailRequest) => Promise<ReportEmailResult | void>;
 
-/** ตัวส่งจริงปริยาย — `core/email.sendEmail` (ข้อความล้วน ส่งทีละผู้รับ · ยังแนบไฟล์ไม่ได้ → บอกทางไปหน้ารายงานในเนื้อความ) */
+/**
+ * ตัวส่งจริงปริยาย (ข้อความล้วน ส่งทีละผู้รับ · ยังแนบไฟล์ไม่ได้ → บอกทางไปหน้ารายงานในเนื้อความ)
+ * 🔴 ไม่ใช่ `sendEmail`: ตัวนั้นไม่บอกผล ⇒ ผู้ให้บริการปฏิเสธก็ถูกจดว่าส่งแล้ว รายงานวันนั้นหาย
+ */
 const defaultEmailSender: ReportEmailSender = async (req) => {
-  const { sendEmail } = await import("@/lib/core/email");
+  const { sendEmailRich } = await import("@/lib/core/email");
   const text = req.attachments.length
     ? `${req.text}\n\nไฟล์ CSV (${req.attachments.map((a) => a.filename).join(", ")}) ดาวน์โหลดได้จากปุ่ม "ส่งออก CSV" ในหน้ารายงาน`
     : req.text;
-  for (const to of req.to) await sendEmail(to, req.subject, text);
-  return { ok: true };
+  const delivered: string[] = [];
+  const refused = new Set<string>();
+  for (const to of req.to) {
+    // ที่อยู่จำลองของบัญชีที่สมัครด้วยเบอร์: ไม่มีกล่องจริง — ข้าม (เท่ากับ `sendEmail`)
+    if (/@phone\.shark\.in\.th$/i.test(to)) {
+      delivered.push(to);
+      continue;
+    }
+    // ไม่ส่ง `html` = ผู้ให้บริการได้ข้อความล้วน เท่ากับ `sendEmail` · กุญแจกันซ้ำ: ขาดการติดต่อหลังผู้ให้บริการรับไปแล้ว ส่งเนื้อเดิมซ้ำไม่ออกสองฉบับ
+    const mail = { to: [to], subject: req.subject, text };
+    const r = await sendEmailRich({ ...mail, idempotencyKey: `member-report-${sha256(JSON.stringify(mail))}` } as Parameters<typeof sendEmailRich>[0]);
+    if (r.ok) delivered.push(to);
+    else refused.add(r.error ?? "UNKNOWN");
+  }
+  return refused.size ? { ok: false, delivered, error: [...refused].join(" ") } : { ok: true };
 };
 
 /** actor ของ cron — ทำงานแทนเจ้าของร้านที่ตั้งเวลาไว้ (สิทธิ์ถูกตรวจแล้วตอนกดบันทึกการตั้งเวลา) */
@@ -833,7 +861,8 @@ async function reportLink(systemId: string): Promise<string> {
 /**
  * cron รายชั่วโมง (`platform/cron.ts` → `memberReportsEmail`) — ทุกระบบ MEMBER ที่เปิดส่ง:
  * ชั่วโมงไทยของ now ≥ hour และยังไม่ได้ส่งวันไทยนี้ → อีเมล 1 ฉบับ/ระบบ แล้วบันทึก lastSentDate
- * 🔴 จองวันก่อนส่งใต้ล็อกแถว (อ่านตารางส่งซ้ำหลังได้ล็อก) ⇒ cron ซ้อนกันไม่ส่งซ้ำ และไม่ทับค่าที่คนเพิ่งบันทึก · ส่งพังคืนค่าเดิมให้รอบถัดไปลองใหม่
+ * 🔴 จองวันก่อนส่งใต้ล็อกแถว (อ่านตารางส่งซ้ำหลังได้ล็อก) ⇒ cron ซ้อนกันไม่ส่งซ้ำ และไม่ทับค่าที่คนเพิ่งบันทึก · ส่งพังคืนค่าเดิมให้รอบถัดไปลองใหม่ (เฉพาะคนที่ยังไม่ได้)
+ * ร้านหนึ่งล้มขั้นไหนก็ตาม (รวมล็อกหมดเวลา) = นับว่าไม่สำเร็จแล้วไปร้านถัดไป
  */
 export async function runScheduledReports(opts: { now?: Date; deps?: { email?: ReportEmailSender } } = {}): Promise<{ sent: number; skipped: number; failed: number }> {
   const now = nowOf(opts);
@@ -851,27 +880,33 @@ export async function runScheduledReports(opts: { now?: Date; deps?: { email?: R
   for (const sys of systems) {
     const due = (s: ReportSchedule): boolean => s.enabled && s.emails.length > 0 && hourNow >= s.hour && s.lastSentDate !== today;
     const ctx: MemberCtx = { tenantId: sys.tenantId, systemId: sys.id, actorUserId: null };
-    const schedule = !due(readSchedule(sys.settings))
-      ? null
-      : await prisma.$transaction(async (tx) => {
-          const locked = await lockMemberSettings(tx, ctx);
-          const cur = readSchedule(locked?.root);
-          if (!locked || !due(cur)) return null;
-          await tx.appSystem.updateMany({ where: { id: sys.id }, data: { settings: withSchedule(locked.root, { ...cur, lastSentDate: today }) } });
-          return cur;
-        });
-    if (!schedule) {
-      skipped += 1;
-      continue;
-    }
+    /** ค่าก่อนจองวัน — มีเมื่อจองสำเร็จแล้วเท่านั้น (ล้มก่อนนั้น = ไม่มีอะไรต้องคืน) */
+    let before: ReportSchedule | null = null;
+    let got: string[] = [];
     try {
+      const claim = !due(readSchedule(sys.settings))
+        ? null
+        : await prisma.$transaction(async (tx) => {
+            const locked = await lockMemberSettings(tx, ctx);
+            const cur = readSchedule(locked?.root);
+            if (!locked || !due(cur)) return null;
+            await tx.appSystem.updateMany({ where: { id: sys.id }, data: { settings: withSchedule(locked.root, { ...cur, lastSentDate: today }) } });
+            return { schedule: cur, got: deliveredOn(locked.root, today) };
+          });
+      const to = claim ? claim.schedule.emails.filter((e) => !claim.got.includes(e)) : [];
+      if (!claim || to.length === 0) {
+        skipped += 1;
+        continue;
+      }
+      before = claim.schedule;
+      got = claim.got;
       const [tenant, ov, link] = await Promise.all([
         prisma.tenant.findUnique({ where: { id: sys.tenantId }, select: { name: true } }),
         overview(ctx, SYSTEM_ACTOR, { months: 12, now }),
         reportLink(sys.id),
       ]);
       const attachments: ReportEmailRequest["attachments"] = [];
-      for (const tab of schedule.tabs) {
+      for (const tab of before.tabs) {
         const f = await exportCsv(ctx, SYSTEM_ACTOR, tab, { now });
         attachments.push({ filename: f.filename, content: f.csv, contentType: "text/csv" });
       }
@@ -887,18 +922,25 @@ export async function runScheduledReports(opts: { now?: Date; deps?: { email?: R
         `ต้นทุนโปรโมชันเดือนนี้ ${baht(ov.promoCostMonthSatang)}`,
         ...(link ? ["", `ดูรายงานเต็ม: ${link}`] : []),
       ].join("\n");
-      await send({ to: schedule.emails, subject: `รายงานสมาชิก ${shop} · ${dateTh}`, text, attachments });
+      const r = await send({ to, subject: `รายงานสมาชิก ${shop} · ${dateTh}`, text, attachments });
+      if (r?.ok === false) {
+        got = [...got, ...(r.delivered ?? [])];
+        throw new Error(`ผู้ให้บริการอีเมลไม่รับ (${r.error ?? "ไม่ทราบเหตุ"})`);
+      }
       sent += 1;
     } catch (e) {
       failed += 1;
+      const lastSentDate = before?.lastSentDate ?? null;
       // คืนวันส่งล่าสุดเดิม ⇒ cron รอบถัดไปของวันเดียวกันลองใหม่ได้
-      await prisma
-        .$transaction(async (tx) => {
-          const locked = await lockMemberSettings(tx, ctx);
-          if (!locked) return;
-          await tx.appSystem.update({ where: { id: sys.id }, data: { settings: withSchedule(locked.root, { ...readSchedule(locked.root), lastSentDate: schedule.lastSentDate }) } });
-        })
-        .catch(() => undefined);
+      if (before)
+        await prisma
+          .$transaction(async (tx) => {
+            const locked = await lockMemberSettings(tx, ctx);
+            if (!locked) return;
+            const settings = withSchedule(locked.root, { ...readSchedule(locked.root), lastSentDate }, got.length ? { date: today, emails: got } : undefined);
+            await tx.appSystem.update({ where: { id: sys.id }, data: { settings } });
+          })
+          .catch(() => undefined);
       console.warn(`[member-reports] ส่งอีเมลรายงานของระบบ ${sys.id} ไม่สำเร็จ:`, e instanceof Error ? e.message : e);
     }
   }

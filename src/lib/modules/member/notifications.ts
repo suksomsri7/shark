@@ -176,7 +176,7 @@ function mergeSettings(base: NotificationSettingsValue, patch: SettingsPatch | n
 }
 
 async function loadSettingsValue(ctx: MemberCtx): Promise<NotificationSettingsValue> {
-  const sys = await prisma.appSystem.findUnique({ where: { id: ctx.systemId }, select: { settings: true } });
+  const sys = await prisma.appSystem.findFirst({ where: { id: ctx.systemId, tenantId: ctx.tenantId }, select: { settings: true } });
   const patch = readNotifSettings(sys?.settings ?? null);
   return mergeSettings(defaultNotificationSettings(), patch);
 }
