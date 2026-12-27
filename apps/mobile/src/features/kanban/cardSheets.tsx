@@ -17,6 +17,7 @@ import { dotColor } from "./colors";
 import { MonthDays } from "./DayGrid";
 import { leaveDetail } from "./drafts";
 import { dueDraft } from "./due";
+import { ItemSheets } from "./itemSheets";
 import { plainOf } from "./richtext";
 import { MoveSheet } from "./sheets";
 import { useKbT, type KbKey } from "./strings";
@@ -58,6 +59,7 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
       <KbSheet visible={sheet === "labels" && can.label} onClose={close} testID="kanban.labels.sheet">
         <LabelPick ctl={ctl} data={data} onClose={close} />
       </KbSheet>
+      <ItemSheets ctl={ctl} data={data} />
       {sheet === "detail" && can.edit ? <DetailSheet ctl={ctl} data={data} onClose={close} /> : null}
     </>
   );
@@ -72,7 +74,7 @@ export function H2({ children }: { children: ReactNode }) {
   );
 }
 
-/** แบบ CardMenu.png — เฉพาะแถวที่ทำได้จริง · ยังไม่มีจอ: แนบไฟล์ · เพิ่มรายละเอียด (วันเริ่ม ทำซ้ำ เชื่อมข้อมูล) */
+/** แบบ CardMenu.png — เฉพาะแถวที่ทำได้จริง · ยังไม่มีจอ: เพิ่มรายละเอียด (วันเริ่ม ทำซ้ำ เชื่อมข้อมูล) */
 function CardMenu({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
@@ -81,6 +83,7 @@ function CardMenu({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClos
   const rows: { id: string; label: string; go: () => void }[] = [
     ...(can.move ? [{ id: "move", label: t("moveOther"), go: () => ctl.openSheet("move") }] : []), // แผ่นย้าย (op: cards.move)
     ...(can.toBoard ? [{ id: "board", label: t("moveBoardTitle"), go: () => ctl.openSheet("board") }] : []), // แผ่นเลือกบอร์ด (op: cards.moveToBoard)
+    ...(can.attach ? [{ id: "attach", label: t("attach"), go: () => (ctl.setPane("files"), ctl.openSheet("attach")) }] : []), // จอไฟล์ + แผ่นเลือกที่มา (op: attachments.create)
     ...(can.steps ? [{ id: "step", label: t("addStepFull"), go: ctl.askStep }] : []), // ช่องพิมพ์ขั้นตอนบนการ์ด (op: checklist-items.create)
     ...(can.watch ? [{ id: "watch", label: t(card.watching ? "unwatchCard" : "watchCard"), go: () => store?.watch(!card.watching) }] : []), // op: cards.watch / cards.unwatch
     ...(can.copy ? [{ id: "copy", label: t("duplicate"), go: () => store?.duplicate() }] : []), // op: cards.duplicate

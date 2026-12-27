@@ -12,7 +12,9 @@ export function memoryDb(seed) {
   const OPS = { in: (x, v) => v.includes(x), notIn: (x, v) => !v.includes(x), not: (x, v) => x !== v, gte: (x, v) => x != null && x >= v, lte: (x, v) => x != null && x <= v, lt: (x, v) => x != null && x < v, gt: (x, v) => x != null && x > v, contains: (x, v) => String(x ?? "").includes(v), mode: () => true, equals: (x, v) => x === v };
   const same = (a, b) => (a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : (a ?? null) === (b ?? null));
   // ความสัมพันธ์ที่ทางของใบนี้ใช้ · ไม่รู้จัก = โยน (ไม่ตอบเงียบ ๆ ให้ข้อสอบเขียวผิด)
-  const REL = { "kanbanBoard.members": ["kanbanBoardMember", "boardId"], "kanbanBoard.stars": ["kanbanBoardStar", "boardId"], "kanbanBoard.columns": ["kanbanColumn", "boardId"], "kanbanBoard.cards": ["kanbanCard", "boardId"], "kanbanColumn.cards": ["kanbanCard", "columnId"], "kanbanLabel.cards": ["kanbanCardLabel", "labelId"] };
+  const REL = { "kanbanBoard.members": ["kanbanBoardMember", "boardId"], "kanbanBoard.stars": ["kanbanBoardStar", "boardId"], "kanbanBoard.columns": ["kanbanColumn", "boardId"], "kanbanBoard.cards": ["kanbanCard", "boardId"], "kanbanColumn.cards": ["kanbanCard", "columnId"], "kanbanLabel.cards": ["kanbanCardLabel", "labelId"], "kanbanCard.assignees": ["kanbanCardAssignee", "cardId"], "kanbanCard.cardLabels": ["kanbanCardLabel", "cardId"] };
+  // ความสัมพันธ์ไปหาแม่ (K7f: ความเห็น/ไฟล์ → การ์ด)
+  const UP = { "kanbanComment.card": ["kanbanCard", "cardId"], "kanbanAttachment.card": ["kanbanCard", "cardId"], "kanbanCard.board": ["kanbanBoard", "boardId"], "kanbanCard.column": ["kanbanColumn", "columnId"], "kanbanCardLabel.label": ["kanbanLabel", "labelId"] };
   const kids = (table, row, rel, q = {}) => { const r = REL[`${table}.${rel}`]; if (!r) throw new Error(`ฐานจำลองไม่รู้จัก ${table}.${rel}`); return find(r[0], { ...q, where: { AND: [{ [r[1]]: row.id }, q.where ?? {}] } }); };
   const fits = (table, row, where = {}) => Object.entries(where).every(([k, v]) => {
     if (v === undefined) return true;
@@ -20,6 +22,7 @@ export function memoryDb(seed) {
     if (k === "OR") return v.some((w) => fits(table, row, w));
     if (k === "NOT") return ![v].flat().some((w) => fits(table, row, w));
     if (REL[`${table}.${k}`]) { const l = kids(table, row, k); return v.some ? l.some((x) => fits(REL[`${table}.${k}`][0], x, v.some)) : v.none ? !l.some((x) => fits(REL[`${table}.${k}`][0], x, v.none)) : true; }
+    if (UP[`${table}.${k}`]) { const [t, key] = UP[`${table}.${k}`]; const p = (T[t] ?? []).find((x) => x.id === row[key]); return !!p && fits(t, p, v); }
     if (v && typeof v === "object" && !(v instanceof Date)) return Object.entries(v).every(([o, y]) => { if (!OPS[o]) throw new Error(`ฐานจำลองไม่รู้จัก ${k}.${o}`); return y instanceof Date || row[k] instanceof Date ? OPS[o](row[k]?.getTime?.() ?? row[k], y?.getTime?.() ?? y) : OPS[o](row[k] ?? null, y); });
     return same(row[k], v);
   });
@@ -28,6 +31,7 @@ export function memoryDb(seed) {
     for (const [k, v] of Object.entries(select ?? include ?? {})) {
       if (!v) continue;
       if (k === "_count") out._count = Object.fromEntries(Object.entries(v.select).map(([r, q]) => [r, kids(table, row, r, q === true ? {} : q).length]));
+      else if (UP[`${table}.${k}`]) { const [t, key] = UP[`${table}.${k}`]; const p = (T[t] ?? []).find((x) => x.id === row[key]); out[k] = p ? shape(t, p, v === true ? {} : v) : null; }
       else if (REL[`${table}.${k}`]) out[k] = kids(table, row, k, v === true ? {} : v);
       else out[k] = structuredClone(row[k]) ?? null;
     }
@@ -139,12 +143,28 @@ export function shotSeed({ now, who = "u1", edit = "" }) {
   if (edit === "none") s.kanbanBoard = s.kanbanBoard.filter((b) => b.status === "ACTIVE");
   if (edit === "allGone") s.kanbanBoard = s.kanbanBoard.filter((b) => b.status !== "ACTIVE");
   if (edit === "last") s.kanbanBoard = s.kanbanBoard.filter((b) => b.id === "b1" || b.status !== "ACTIVE");
+  // K7f: การ์ด r1 ตามแบบ Comments/Files · "k7f-empty" ไม่มีไฟล์/ความเห็น · "k7f-view" u3 เป็นผู้ดู · "k7f-none" u3 เป็นผู้แก้ไขที่ไม่มีสิทธิ์ความเห็น/แนบ · "k7f-host" ไฟล์อยู่ที่โฮสต์อื่น
+  if (edit.startsWith("k7f")) {
+    const say = (id, authorUserId, body, x, o = {}) => ({ id, tenantId: "t", cardId: "r1", authorUserId, body, mentions: [], aiGenerated: false, automationRuleId: null, editedAt: null, deletedAt: null, createdAt: at(x), ...o });
+    s.kanbanComment = edit === "k7f-empty" ? [] : [say("c1", "u1", "ถังเปล่ามี 14 ใบ พอสำหรับทริปนี้ @[สมชาย](u2) ช่วยเช็กวาล์วให้ด้วยนะ", "2026-12-22T15:20:00"), say("c2", "u2", "ได้ครับ เย็นนี้เช็กให้", "2026-12-22T15:32:00"), say("c3", "u3", "เช็กกับกัปตันแล้ว เรือออก 7 โมงตรง ต้องขนถังขึ้นรถก่อน 6 โมง", "2026-12-23T08:40:00", { editedAt: at("2026-12-23T08:45:00") })];
+    const file = (id, name, contentType, bytes, uploadedById, x) => ({ id, tenantId: "t", cardId: "r1", fileId: `a-${id}`, name, contentType, bytes, uploadedById, deletedAt: null, createdAt: at(x) });
+    s.kanbanAttachment = edit === "k7f-empty" ? [] : [file("f1", "ถังที่ต้องเติม.jpg", "image/jpeg", 1258291, "u1", "2026-12-23T08:00:00"), file("f2", "ใบตรวจแรงดัน.pdf", "application/pdf", 312000, "u2", "2026-12-22T10:00:00")];
+    s.fileAsset = s.kanbanAttachment.map((a) => ({ id: a.fileId, tenantId: "t", cdnUrl: `https://${edit === "k7f-host" ? "files.example.com" : "shark-in-th.b-cdn.net"}/t/t/attachment/${a.id}.jpg` }));
+    const r1 = s.kanbanCard.find((c) => c.id === "r1"); r1.coverFileId = "a-f1"; r1.description = "ใช้ถัง 12 ลิตร เช็กวาล์วทุกใบ";
+    const u3 = s.membership.find((m) => m.userId === "u3");
+    if (edit === "k7f-view") s.kanbanBoardMember.find((m) => m.boardId === "b1" && m.userId === "u3").role = "VIEWER";
+    if (edit === "k7f-none") u3.permissions = { "kanban.board.read": true };
+    s.membership.forEach((m) => (m.acceptedAt = at("2026-01-01T00:00:00")));
+  }
   void now; void who;
   return s;
 }
 if (process.argv.includes("--serve")) {
   const { createServer } = await import("node:http");
   const RD = Date; let delta = 0;
+  // ที่เก็บไฟล์จำลอง: ค่าทดสอบ + ดัก PUT ไม่ให้ออกเน็ต
+  Object.assign(process.env, { SHARK_BUNNY_ZONE: "test", SHARK_BUNNY_KEY: "test", SHARK_BUNNY_CDN: "https://shark-in-th.b-cdn.net" });
+  const net = globalThis.fetch; globalThis.fetch = async (u, o) => (String(u).startsWith("https://sg.storage.bunnycdn.com/") ? { ok: true, status: 201 } : net(u, o));
   globalThis.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + delta); } static now() { return RD.now() + delta; } };
   const S = await shelfServer(process.env.SERVER_ROOT); const dbs = new Map(); let turn = Promise.resolve();
   const srv = createServer((req, res) => {

@@ -103,12 +103,24 @@ export function htmlToEditable(html: string | null | undefined): { text: string;
 /** ข้อความในช่องแก้ → ข้อความที่แสดง (เอาเครื่องหมายหนา/เอียงออก) */
 export const plainOf = (text: string): string => text.replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/\*([^*\n]+)\*/g, "$1");
 
+/** `@[ชื่อ](userId)` ในความเห็น */
+const MENTION = /@\[([^\]\n]{1,200})\]\([^()\s]{1,60}\)/g;
+/** ความเห็น → ข้อความในช่องแก้ (คนที่ถูกเรียกเห็นเป็น "@ชื่อ" ไม่ใช่รหัส) */
+export const commentToEdit = (body: string): string => body.replace(MENTION, "@$1");
+/** ข้อความในช่องแก้ → ที่ส่ง: "@ชื่อ" ที่มีอยู่เดิมในความเห็นนั้นกลับเป็นการเรียกคนเดิม · ลบชื่อออก = ไม่เรียกแล้ว · ชื่อยาวมาก่อน ("@สมชาย" ไม่กลายเป็น "@สม" + "ชาย") */
+export function commentFromEdit(text: string, body: string): string {
+  const marks = new Map([...body.matchAll(MENTION)].map((m) => [`@${m[1]}`, m[0]]));
+  if (!marks.size) return text;
+  const names = [...marks.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return text.replace(new RegExp(names.join("|"), "g"), (n) => marks.get(n)!);
+}
+
 export type BodyPart = { text: string; mention: boolean };
 /** ความเห็น: `@[ชื่อ](userId)` → "@ชื่อ" ตัวหนา */
 export function commentParts(body: string): BodyPart[] {
   const parts: BodyPart[] = [];
   let at = 0;
-  for (const m of body.matchAll(/@\[([^\]\n]{1,200})\]\([^()\s]{1,60}\)/g)) {
+  for (const m of body.matchAll(MENTION)) {
     if (m.index > at) parts.push({ text: body.slice(at, m.index), mention: false });
     parts.push({ text: `@${m[1]}`, mention: true });
     at = m.index + m[0].length;

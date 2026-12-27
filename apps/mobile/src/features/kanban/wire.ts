@@ -4,7 +4,7 @@
 //   เขียน (2): ช่องใหม่ในคำสั่งเดิม = ห้ามลอง (schema ของรุ่นก่อนเป็น .strict() ⇒ ช่องเกิน = 422 เหมือนกรอกผิด) ส่งเมื่อคำตอบอ่านพิสูจน์แล้วว่าเป็นรุ่นใหม่
 import type { ArchCard, ArchColumn } from "./archiveStore";
 import type { ViewerCan } from "./boardStore";
-import type { CardInfo, Person } from "./cardStore";
+import type { CardFile, CardInfo, Person } from "./cardStore";
 import type { HomeBoard, HomeTask } from "./home";
 import type { BoardRole } from "./model";
 import { isUnknownOp } from "./net";
@@ -56,14 +56,20 @@ export type KbLabel = { id: string; name: string; color: string };
 /** สิ่งที่ผู้ใช้คนนี้ทำกับการ์ดได้จริง (สิทธิ์ ∩ บทบาท ∩ สถานะการ์ด) */
 export type CardViewer = Record<"update" | "move" | "complete" | "archive" | "restore" | "comment" | "assign" | "label", boolean> & { /** K3d · ไม่มี = เซิร์ฟเวอร์ย้ายข้ามบอร์ดไม่ได้ */ moveToBoard?: boolean };
 
+type ApiFileRow = { id: string; name: string; contentType: string; bytes?: number; url: string; isCover: boolean; createdAt: string };
+/** คำตอบของ attachments.create */
+export type ApiFile = ApiFileRow & { uploadedByName: string };
+/** "—" = เซิร์ฟเวอร์ไม่รู้ว่าใครแนบ ⇒ ไม่แสดง */
+export const fileOf = (f: ApiFileRow, by: string): CardFile => ({ id: f.id, name: f.name, image: f.contentType.startsWith("image/"), url: f.url, by: by.trim() === "—" ? "" : personName(by), at: f.createdAt, cover: f.isCover, ...(typeof f.bytes === "number" ? { bytes: f.bytes } : {}) });
+
 /** ช่องของ cards.get (CardDetailDto) ที่จอใช้ */
 export type ApiCardBack = {
   description: string | null;
   dueAt: string | null;
   status: "ACTIVE" | "ARCHIVED";
   checklists: { id: string; title: string; items: { id: string; text: string; done: boolean }[] }[];
-  comments: { id: string; body: string; author: { userId?: string; name: string }; createdAt: string; automationRuleId: string | null; aiGenerated: boolean }[];
-  attachments: { id: string; name: string; contentType: string; url: string; isCover: boolean; uploadedBy: { name: string }; createdAt: string }[];
+  comments: { id: string; body: string; author: { userId?: string; name: string }; createdAt: string; editedAt?: string | null; automationRuleId: string | null; aiGenerated: boolean }[];
+  attachments: (ApiFileRow & { uploadedBy: { name: string } })[];
   mirror: { isMirror: boolean; sourceBoardId?: string | null };
   contentVersion?: string;
   watching?: boolean;
@@ -105,8 +111,8 @@ export function cardOf(cardId: string, full: ApiCardFull, back: ApiCardBack): Ca
     text: d.text,
     lossy: d.lossy,
     checklists: back.checklists.map((l) => ({ id: l.id, title: l.title, items: l.items.map((s) => ({ id: s.id, text: s.text, done: s.done })) })),
-    comments: back.comments.map((x) => ({ id: x.id, name: personName(x.author.name, x.author.userId), body: x.body, at: x.createdAt, by: x.automationRuleId ? "rule" : x.aiGenerated ? "assistant" : "person" })),
-    files: back.attachments.map((f) => ({ id: f.id, name: f.name, image: f.contentType.startsWith("image/"), url: f.url, by: personName(f.uploadedBy.name), at: f.createdAt, cover: f.isCover })),
+    comments: back.comments.map((x) => ({ id: x.id, name: personName(x.author.name, x.author.userId), body: x.body, at: x.createdAt, by: x.automationRuleId ? "rule" : x.aiGenerated ? "assistant" : "person", ...(x.author.userId ? { userId: x.author.userId } : {}), ...(x.editedAt ? { edited: true as const } : {}) })),
+    files: back.attachments.map((f) => fileOf(f, f.uploadedBy.name)),
     ...(full.isMirror !== undefined ? { sourceKnown: true } : {}),
     ...(tags.length === full.labels.length && full.isMirror !== undefined ? { tags } : {}),
     ...(full.role ? { role: full.role } : {}),

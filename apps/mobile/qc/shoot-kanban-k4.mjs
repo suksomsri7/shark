@@ -1466,8 +1466,9 @@ async function k7eApi(m, r, q, req, spec, sid) {
   if (spec.k3l && spec.shut7 && /^\/cards\//.test(r)) return [409, { error: { code: "state_conflict", message_th: "บอร์ดนี้ถูกเก็บเข้าคลังแล้ว — กู้คืนบอร์ดก่อนจึงแก้ไขได้", message_en: "This board is archived. Restore the board first." } }];
   const f = spec.fail?.[`${m} ${r}`];
   if (f === "hang" || f === "off") return f;
+  if (f === 413) return [413, { nope: 1 }]; // โฮสต์ตัดคำขอเอง ไม่มีซองของเรา
   if (f) return [f, { error: { code: f === 403 ? "scope_missing" : "internal", message_th: f === 403 ? "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้" : "ทดสอบ: ระบบขัดข้อง ลองใหม่อีกครั้ง", message_en: f === 403 ? "No permission" : "Something went wrong" } }];
-  if (!/^\/(boards|units)(\/|$)/.test(r) || /\/(table|assignees|automation)/.test(r)) return null;
+  if (spec.k7f ? !/^\/(boards|units|cards|comments|attachments)(\/|$)/.test(r) || /\/(table|automation)/.test(r) : !/^\/(boards|units)(\/|$)/.test(r) || /\/(table|assignees|automation)/.test(r)) return null;
   const raw = req.postData();
   const a = await shelfAsk(spec, sid, { method: m, path: r, query: q, ...(raw ? { body: JSON.parse(raw) } : {}), key: req.headers()["idempotency-key"] });
   return [a.status, a.json];
@@ -1529,6 +1530,37 @@ SHOTS.push(...[{ name: "cal-shelved", route: CA, writes: [], expect: "ยัง�
 // ปุ่ม "เปิดแบบเว็บ" ของจอกฎ/รายงาน (ข้อมูลของ K7b)
 SHOTS.push(...[{ name: "web-rules", route: RB, fail: { "GET /boards/b1/automation/rules": "unknown" }, expect: "เปิดแบบเว็บ", steps: [{ wait: "kanban.rules.open-web" }, { sleep: 500 }] }, { name: "web-rules-dark-en", route: RB, dark: true, lang: "en", fail: { "GET /boards/b1/automation/rules": "unknown" }, steps: [{ wait: "kanban.rules.open-web" }, { sleep: 500 }] }, { name: "web-reports", route: RP, fail: { "GET /reports/workload": "unknown" }, expect: "เปิดแบบเว็บ", steps: [{ wait: "kanban.reports.open-web" }, { sleep: 500 }] }, { name: "web-reports-open", route: RP, fail: { "GET /overview": "unknown" }, steps: tabRp("open", "kanban.reports.open-web") }, { name: "web-reports-go", route: RP, fail: { "GET /reports/workload": "unknown" }, web: "/app/sys/kb1", elsewhere: true, steps: [{ wait: "kanban.reports.open-web" }, { tap: "kanban.reports.open-web" }, { sleep: 900 }] }, { name: "tab-web-rules", route: RB, tab: true, fail: { "GET /boards/b1/automation/rules": "unknown" }, steps: [{ wait: "kanban.rules.open-web" }, { sleep: 500 }] }].map((x) => ({ k5: true, k5b: true, k5c: true, k7b: true, k7eOut: true, ...x, name: `12-${x.name}` })));
 
+// ───────── แก้/ลบความเห็น · ไฟล์แนบ (K7f) — การ์ด ความเห็น ไฟล์ บอร์ด ตอบโดยคำสั่งตัวจริงบนฐานจำลองทั้งหมด ─────────
+// who7e = คนที่เปิดแอป (รหัสผู้ใช้ของแอปตรงกัน) · seed7e: "k7f" | "k7f-empty" | "k7f-view" | "k7f-none" | "k7f-host" · step {pick:[testID, ไฟล์]} = เลือกไฟล์จริงผ่านหน้าต่างเลือกไฟล์ของเบราว์เซอร์ · no7f = ผู้ใช้ไม่ให้สิทธิ์กล้อง/รูป (จำลอง)
+const PIC7 = { img: join(COPY, "qc-tank.jpg"), big: join(COPY, "qc-big.jpg"), mov: join(COPY, "clip.mp4") };
+const cm7f = [...onCard(), { tap: "kanban.card.comments" }, { wait: "kanban.comments.list" }, { sleep: 500 }], fl7f = [...onCard(), { tap: "kanban.card.files" }, { wait: "kanban.files.list" }, { sleep: 900 }];
+const cmMenu = [...cm7f, { tap: "kanban.comments.menu.c1" }, { wait: "kanban.comment.edit" }, { sleep: 400 }], cmEdit = [...cmMenu, { tap: "kanban.comment.edit" }, { wait: "kanban.comment.editing" }, { sleep: 400 }], cmAsk = [...cmMenu, { tap: "kanban.comment.drop" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }];
+const cmSave = [...cmEdit, { fill: ["kanban.card.comment", "ถังเปล่ามี 15 ใบ @สมชาย ช่วยเช็กวาล์วให้ด้วย"] }, { tap: "kanban.card.send" }, { sleep: 900 }];
+const flAdd = [...fl7f, { tap: "kanban.files.add" }, { wait: "kanban.attach.camera" }, { sleep: 400 }], flUp = (f) => [...flAdd, { pick: ["kanban.attach.library", f] }, { sleep: 1200 }], flMenu = [...fl7f, { tap: "kanban.files.menu.f2" }, { wait: "kanban.file.drop" }, { sleep: 400 }], flAsk = [...flMenu, { tap: "kanban.file.drop" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }];
+const PATCHC = "PATCH /comments/c1", DELC = "DELETE /comments/c1", UP7 = "POST /cards/r1/attachments", DELF = "DELETE /attachments/f2", NOCM = ["kanban.comments.menu.c1", "kanban.comments.menu.c2", "kanban.comments.menu.c3"], NOFL = ["kanban.files.add", "kanban.files.menu.f1", "kanban.files.menu.f2"];
+const two7f = (name, x) => [{ name, ...x }, { name: `${name}-dark-en`, dark: true, lang: "en", ...x, expect: undefined }];
+const panel7f = [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, { wait: "kanban.card.title" }, { sleep: 700 }];
+const K7F = [
+  ...looks("comments", { writes: [], expect: "กดค้างที่ความเห็น", steps: cm7f }), ...two7f("comment-menu", { writes: [], steps: cmMenu }), { name: "comment-hold", writes: [], expect: "ทำอะไรกับความเห็นนี้", steps: [...cm7f, { hold: ["kanban.comments.mine", 700] }, { wait: "kanban.comment.sheet" }, { sleep: 400 }] },
+  { name: "comment-menu-other", writes: [], absent: ["kanban.comment.edit"], steps: [...cm7f, { tap: "kanban.comments.menu.c2" }, { wait: "kanban.comment.drop" }, { sleep: 400 }] },
+  ...looks("editing", { writes: [], expect: "กำลังแก้ความเห็น", value: ["kanban.card.comment", "ถังเปล่ามี 14 ใบ พอสำหรับทริปนี้ @สมชาย ช่วยเช็กวาล์วให้ด้วยนะ"], steps: cmEdit }), { name: "edit-cancel", writes: [], absent: ["kanban.comment.editing"], value: ["kanban.card.comment", ""], steps: [...cmEdit, { tap: "kanban.comment.cancel" }, { sleep: 400 }] },
+  { name: "edited", writes: [PATCHC], body: { body: "ถังเปล่ามี 15 ใบ @[สมชาย](u2) ช่วยเช็กวาล์วให้ด้วย" }, expect: "แก้ไขแล้ว", absent: ["kanban.comment.editing"], steps: cmSave }, { name: "edit-wait", fail: { [PATCHC]: "hang" }, writes: [PATCHC], expect: "กำลังบันทึก", absent: ["kanban.comments.menu.c1"], steps: cmSave },
+  ...two7f("edit-failed", { fail: { [PATCHC]: 500 }, writes: [PATCHC], value: ["kanban.card.comment", "ถังเปล่ามี 15 ใบ @สมชาย ช่วยเช็กวาล์วให้ด้วย"], expect: "กำลังแก้ความเห็น", steps: cmSave }),
+  ...looks("comment-ask", { writes: [], expect: "ยังไม่ลบ", steps: cmAsk }), { name: "comment-dropped", writes: [DELC], expect: "ลบความเห็นแล้ว", absent: ["kanban.card.undo", "kanban.comments.menu.c1"], steps: [...cmAsk, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.card.toast" }, { sleep: 500 }] }, { name: "comment-drop-failed", fail: { [DELC]: 500 }, writes: [DELC], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...cmAsk, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.card.error" }, { sleep: 500 }] }, { name: "comment-kept", writes: [], absent: ["kanban.comment.sheet"], steps: [...cmAsk, { tap: "kanban.board-menu.cancel" }, { sleep: 400 }] },
+  { name: "comments-view", who7e: "u3", role: "STAFF", seed7e: "k7f-view", absent: ["kanban.comments.menu.c1", "kanban.comments.menu.c2", "kanban.card.comment"], steps: cm7f }, { name: "comments-none", who7e: "u3", role: "STAFF", seed7e: "k7f-none", absent: [...NOCM, "kanban.card.comment"], steps: cm7f }, { name: "comments-prod", srv7e: "prod", writes: [], steps: cm7f }, { name: "comments-360-en", size: { w: 360, h: 780 }, lang: "en", steps: cm7f },
+  // ไฟล์
+  ...looks("files", { writes: [], expect: "1.2 MB", steps: fl7f }), ...two7f("files-empty", { seed7e: "k7f-empty", expect: "ยังไม่มีไฟล์", steps: fl7f }), ...looks("add", { writes: [], expect: "เลือกรูปในเครื่อง", steps: flAdd }), { name: "add-denied", no7f: "denied", writes: [], expect: "ยังไม่ได้อนุญาตให้ใช้กล้อง", steps: [...flAdd, { tap: "kanban.attach.camera" }, { wait: "kanban.attach.settings" }, { sleep: 400 }] }, { name: "add-denied-dark-en", dark: true, lang: "en", no7f: "denied", writes: [], steps: [...flAdd, { tap: "kanban.attach.library" }, { wait: "kanban.attach.settings" }, { sleep: 400 }] },
+  { name: "uploading", fail: { [UP7]: "hang" }, writes: [UP7], expect: "กำลังอัปโหลด", steps: flUp(PIC7.img) }, { name: "uploading-dark-en", dark: true, lang: "en", fail: { [UP7]: "hang" }, steps: flUp(PIC7.img) }, { name: "uploaded", writes: [UP7], expect: "qc-tank.jpg", absent: ["kanban.files.uploading", "kanban.files.failed"], steps: flUp(PIC7.img) }, ...two7f("upload-failed", { fail: { [UP7]: 500 }, writes: [UP7], expect: "อัปโหลดไม่สำเร็จ", absent: ["kanban.card.error"], steps: flUp(PIC7.img) }), { name: "upload-413", fail: { [UP7]: 413 }, writes: [UP7], expect: "ไฟล์ใหญ่เกิน 3 MB", absent: ["kanban.files.retry"], steps: flUp(PIC7.img) }, { name: "upload-retry", fail: { [UP7]: 500 }, writes: [UP7, UP7], absent: ["kanban.files.failed"], expect: "qc-tank.jpg", steps: [...flUp(PIC7.img), { fail7: { [UP7]: undefined } }, { tap: "kanban.files.retry" }, { sleep: 1200 }] },
+  ...two7f("too-big", { writes: [], expect: "ไฟล์ใหญ่เกิน 3 MB", above: [["kanban.card.error", "kanban.files.add"]], steps: flUp(PIC7.big) }), { name: "bad-type", writes: [], expect: "แนบได้เฉพาะรูป", steps: [...flAdd, { pick: ["kanban.attach.file", PIC7.mov] }, { sleep: 900 }] },
+  ...two7f("file-menu", { writes: [], steps: flMenu }), ...looks("file-ask", { writes: [], expect: "ยังไม่ลบ", steps: flAsk }), { name: "file-dropped", writes: [DELF], expect: "ลบไฟล์แล้ว", absent: ["kanban.card.undo", "kanban.files.menu.f2"], above: [["kanban.card.toast", "kanban.files.add"]], steps: [...flAsk, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.card.toast" }, { sleep: 500 }] },
+  { name: "photo", writes: [], steps: [...fl7f, { tap: "kanban.files.open.f1" }, { wait: "kanban.photo.image" }, { sleep: 900 }] }, { name: "photo-closed", absent: ["kanban.photo"], steps: [...fl7f, { tap: "kanban.files.open.f1" }, { tap: "kanban.photo.close" }, { sleep: 400 }] }, { name: "files-host", seed7e: "k7f-host", writes: [], expect: "ลองเปิดแบบเว็บแทน", steps: [...fl7f, { tap: "kanban.files.open.f2" }, { wait: "kanban.files.open-web" }, { sleep: 400 }] },
+  { name: "files-view", who7e: "u3", role: "STAFF", seed7e: "k7f-view", absent: NOFL, steps: fl7f }, { name: "files-none", who7e: "u3", role: "STAFF", seed7e: "k7f-none", absent: NOFL, steps: fl7f }, { name: "files-prod", srv7e: "prod", writes: [], steps: fl7f },
+  // การ์ด · เมนู · แผงขวาของแท็บเล็ต
+  { name: "card", steps: onCard() }, { name: "card-empty", seed7e: "k7f-empty", expect: "ยังไม่มีไฟล์", steps: onCard() }, { name: "card-menu", expect: "แนบไฟล์หรือรูป", steps: [...onCard(), { tap: "kanban.card.menu" }, { wait: "kanban.menu.attach" }, { sleep: 400 }] }, { name: "card-menu-attach", expect: "แนบจาก", steps: [...onCard(), { tap: "kanban.card.menu" }, { tap: "kanban.menu.attach" }, { wait: "kanban.attach.camera" }, { sleep: 400 }] },
+  { name: "tab-panel-comments", route: BV, tab: true, expect: "กดค้างที่ความเห็น", absent: ["kanban.board.add"], steps: [...panel7f, { tap: "kanban.card.comments" }, { wait: "kanban.comments.list" }, { sleep: 500 }] }, { name: "tab-panel-files", route: BV, tab: true, steps: [...panel7f, { tap: "kanban.card.files" }, { wait: "kanban.files.list" }, { sleep: 900 }] }, { name: "tab-panel-ask-dark", route: BV, tab: true, dark: true, steps: [...panel7f, { tap: "kanban.card.files" }, { tap: "kanban.files.menu.f2" }, { tap: "kanban.file.drop" }, { sleep: 500 }] },
+];
+SHOTS.push(...K7F.map((x) => ({ k5: true, k5b: true, k5c: true, k7e: true, k7f: true, route: C1, seed7e: "k7f", now: NOW7D, ...x, name: `13-${x.name}` })));
+
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 /** SHOTS_PREFIX=9- = ทุกภาพของใบนั้น */
 const PREFIX = process.env.SHOTS_PREFIX ?? null;
@@ -1556,6 +1588,9 @@ function prepare() {
   const loginPath = join(COPY, "app/login.tsx");
   const login = readFileSync(loginPath, "utf8");
   if (!login.includes("QC ONLY PATCH")) writeFileSync(loginPath, login.replace(/GoogleSignin\.configure\(\{[\s\S]*?\}\);/, (m) => `// QC ONLY PATCH\ntry {\n  ${m}\n} catch {\n  /* web */\n}`));
+  // ผู้ใช้ไม่ให้สิทธิ์กล้อง/รูป: เบราว์เซอร์ตอบ "อนุญาต" เสมอ จึงจำลองที่ปากทางของตัวเลือก
+  const pickPath = join(COPY, "src/features/kanban/filePick.ts");
+  writeFileSync(pickPath, readFileSync(pickPath, "utf8").replace("Promise<PickResult> {\n", "Promise<PickResult> {\n  const qcNo = (globalThis as { __pickNo?: \"denied\" }).__pickNo; // QC ONLY PATCH\n  if (qcNo) return { no: qcNo };\n"));
   sh("npx expo export --platform web --dev --output-dir dist --clear", COPY);
 }
 
@@ -1619,6 +1654,11 @@ if (process.env.QC_PREPARE === "1") {
   if (process.env.QC_SKIP_EXPORT !== "1") prepare();
   server = await serve(join(COPY, "dist"), PORT);
 }
+if (!SHOTS.some((s) => s.k7f && !skip(s.name))) { /* ไม่ใช้ไฟล์ตัวอย่าง */ }
+else {
+  execSync(`convert -size 900x700 gradient:"#7fb7d8"-"#1f4e6b" -fill "#e8b13a" -draw "roundrectangle 180,180 300,600 50,50" -draw "roundrectangle 390,140 510,600 50,50" -draw "roundrectangle 600,180 720,600 50,50" -quality 80 "${PIC7.img}"`);
+  writeFileSync(PIC7.big, Buffer.concat([readFileSync(PIC7.img), Buffer.alloc(3.2 * 1024 * 1024)])); writeFileSync(PIC7.mov, "x");
+}
 const BASE = process.env.QC_BASE ?? `http://127.0.0.1:${PORT}`;
 const UDD = `/tmp/chr-k4-${process.pid}`;
 const browser = await puppeteer.launch({ executablePath: "/usr/bin/chromium-browser", headless: true, args: ["--no-sandbox", "--disable-gpu", "--font-render-hinting=none", "--hide-scrollbars", `--user-data-dir=${UDD}`] });
@@ -1631,7 +1671,7 @@ try {
     if (skip(spec.name)) continue;
     const dark = !!spec.dark;
     const size = spec.size ?? (spec.tab ? T : P);
-    const outDir = spec.k7e || spec.k7eOut ? join(OUT, "../k7e") : spec.k7d ? join(OUT, "../k7d") : spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
+    const outDir = spec.k7f ? join(OUT, "../k7f") : spec.k7e || spec.k7eOut ? join(OUT, "../k7e") : spec.k7d ? join(OUT, "../k7d") : spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
     mkdirSync(outDir, { recursive: true });
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
@@ -1647,12 +1687,13 @@ try {
     const boardOf = (id) => (live[id] ??= structuredClone(BOARDS[id]?.(spec.roles?.[id])));
     page.on("request", (req) => {
       const u = new URL(req.url());
+      if (u.host === "shark-in-th.b-cdn.net") return void req.respond({ status: 200, headers: cors, contentType: "image/jpeg", body: readFileSync(PIC7.img) }); // ไฟล์จำลอง ไม่ออกเน็ต
       if (u.host !== "shark.in.th") return void req.continue();
       const j = (status, body) => { const send = () => req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) }); return slowRead && req.method() === "GET" && /\/cards\//.test(u.pathname) ? void setTimeout(() => void send().catch(() => {}), slowRead) : send(); };
       const m = req.method(), p = u.pathname;
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
       reqs.push(`${m} ${p}`);
-      if (p === "/api/mobile/me") return j(200, spec.role ? { ...ME, memberships: [{ ...ME.memberships[0], role: spec.role }] } : ME);
+      if (p === "/api/mobile/me") return j(200, spec.k7f && spec.who7e ? { user: { ...ME.user, id: spec.who7e, name: "ปุ๊ก" }, memberships: [{ ...ME.memberships[0], role: spec.role }] } : spec.role ? { ...ME, memberships: [{ ...ME.memberships[0], role: spec.role }] } : ME);
       if (p === "/api/mobile/secretary/systems") return spec.home === "off" ? void req.abort("internetdisconnected") : j(200, spec.home === "nosys" ? { items: [] } : spec.two ? { items: [...SYSTEMS.items, { ...SYSTEMS.items[0], key: "s-kb2", href: "/app/sys/kb2", label: "บอร์ดคลังสินค้า" }] } : SYSTEMS);
       const K = "/api/mobile/v1/kanban";
       if (!p.startsWith(K)) { unmocked.push(`${m} ${p}`); return j(404, { error: "not_found" }); }
@@ -1782,7 +1823,8 @@ try {
       return j(404, { error: { code: "not_found" } });
     });
     await page.evaluateOnNewDocument(
-      (mode, lang, nowIso, place) => {
+      (mode, lang, nowIso, place, no) => {
+        if (no) globalThis.__pickNo = no;
         localStorage.clear();
         localStorage.setItem("shark_theme", mode);
         localStorage.setItem("shark_token", "qc-mock");
@@ -1801,6 +1843,7 @@ try {
       spec.lang ?? "th",
       spec.now ?? NOW,
       spec.place ? JSON.stringify(spec.place) : null,
+      spec.no7f ?? null,
     );
     const errors = [], notes = [];
     let shotTaken = false;
@@ -1825,6 +1868,7 @@ try {
         if (st.other7e) spec.shut7 = true;
         if (st.other7e) await shelfAsk(spec, spec.name, { method: "DELETE", path: `/boards/${st.other7e}`, key: `other-${spec.name}`, body: { confirm: true, reason: "เก็บจากเครื่องอื่น" } }, "u1");
         if (st.back7e) spec.shut7 = false; // กำลังจะกู้บอร์ด
+        if (st.pick) { const [fc] = await Promise.all([page.waitForFileChooser({ timeout: 10000 }), page.click(`[data-testid="${st.pick[0]}"]`)]); await fc.accept([st.pick[1]]); await sleep(500); }
         if (st.fail7) spec.fail = { ...spec.fail, ...st.fail7 };
         if (st.gone) await page.waitForSelector(`[data-testid="${st.gone}"]`, { hidden: true, timeout: 5000 });
         if (st.drag) {
@@ -1945,8 +1989,9 @@ const PAIRS7B = [["rules", "Rules", "9-rules-th-light"], ["rules-dark", "RulesDa
 const PAIRS7C = [["s1", "RuleBuilder", "10-s1-th-light"], ["s2", "RuleStep2", "10-s2-th-light"], ["s3", "RuleStep3", "10-s3-th-light"], ["s4", "RuleStep4", "10-s4-tried"], ["who", "PickPeople", "10-s3-who"], ["label", "PickLabels", "10-s2-label"]];
 const PAIRS7D = [["calendar", "Calendar", "11-cal-done-th-light"], ["calendar-dark", "CalendarDark", "11-cal-done-th-dark"], ["timeline", "Timeline", "11-time-th-light"], ["due", "DueSheet", "11-cal-due"], ["range", "DueSheet", "11-time-range"], ["boardmenu", "BoardMenu", "11-menu-board"], ["sysmenu", "SysMenu", "11-menu-sys"]];
 const PAIRS7E = [["settings", "BoardSettings", "12-settings-th-light"], ["settings-dark", "BoardSettingsDark", "12-settings-th-dark"], ["boards", "Boards", "12-boards-th-light"], ["list", "Archive", "12-list-th-light"], ["sysmenu", "SysMenu", "12-menu"]];
+const PAIRS7F = [["comments", "Comments", "13-comments-th-light"], ["files", "Files", "13-files-th-light"], ["files-add", "Files", "13-add-th-light"], ["card", "Card", "13-card"], ["card-menu", "CardMenu", "13-card-menu"]];
 const PAIRS3 = [["boards", "Boards", "k3-boards-th-light"]];
-for (const [name, mock, shot, dir] of [...PAIRS7E.map((x) => [...x, join(OUT, "../k7e")]), ...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")]), ...PAIRS7B.map((x) => [...x, join(OUT, "../k7b")]), ...PAIRS7C.map((x) => [...x, join(OUT, "../k7c")]), ...PAIRS7D.map((x) => [...x, join(OUT, "../k7d")])]) {
+for (const [name, mock, shot, dir] of [...PAIRS7F.map((x) => [...x, join(OUT, "../k7f")]), ...PAIRS7E.map((x) => [...x, join(OUT, "../k7e")]), ...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")]), ...PAIRS7B.map((x) => [...x, join(OUT, "../k7b")]), ...PAIRS7C.map((x) => [...x, join(OUT, "../k7c")]), ...PAIRS7D.map((x) => [...x, join(OUT, "../k7d")])]) {
   if (skip(shot)) continue;
   const a = join(MOCK, `${mock}.png`), b = join(dir, `${shot}.png`);
   if (!existsSync(a) || !existsSync(b)) continue;

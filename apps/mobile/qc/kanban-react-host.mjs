@@ -12,7 +12,8 @@ export const settle = async (ms = 30) => {
   for (let i = 0; i < 40; i++) await new Promise((ok) => setImmediate(ok));
 };
 
-export async function reactHost({ build, src, mobile, files }) {
+/** `auth` = ตัวแทนของคนที่ล็อกอิน (ไม่ส่ง = ผู้ใช้ u เจ้าของร้าน) */
+export async function reactHost({ build, src, mobile, files, auth }) {
   const need = createRequire(join(mobile, "package.json"));
   const STUB = {
     "expo-router": `import { useEffect, useSyncExternalStore } from "react";
@@ -23,7 +24,7 @@ export async function reactHost({ build, src, mobile, files }) {
     "react-native": "export const AppState = { addEventListener: () => ({ remove() {} }) }; export const Keyboard = { dismiss() {} }; export const Platform = { OS: 'ios' };",
     "@/src/i18n": "export const useLang = () => 'th'; export const getLang = () => 'th';",
     "@/src/lib/session": "export const getToken = async () => 'tok';",
-    "@/src/lib/auth-context": "const A = { user: { id: 'u' }, tenants: [{ tenantId: 't', role: 'OWNER' }] }; export const useAuth = () => A;",
+    "@/src/lib/auth-context": auth ?? "const A = { user: { id: 'u' }, tenants: [{ tenantId: 't', role: 'OWNER' }] }; export const useAuth = () => A;",
     "@/src/api/client": "export class ApiError extends Error { constructor(s, c, d) { super(c); this.status = s; this.code = c; this.detail = d; } } export const BASE_URL = 'http://x'; export const api = async (p) => { (globalThis.__apiAsked ??= []).push(p); return globalThis.__api ?? { items: [] }; };",
     "expo-secure-store": "export const getItemAsync = async () => null; export const setItemAsync = async () => {}; export const deleteItemAsync = async () => {};",
   };

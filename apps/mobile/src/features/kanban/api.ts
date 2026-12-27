@@ -3,12 +3,13 @@
 //   ทำไมไม่ใช้ `api()` ของ client.ts ตรง ๆ: ใส่ header เพิ่มไม่ได้ (X-Shark-System · Idempotency-Key) และอ่าน error แบบ { error: "รหัส" }
 //   แต่ซองของประตูนี้คือ { error: { code, message_th, message_en } }
 import { ApiError, BASE_URL, api } from "@/src/api/client";
-import { getLang } from "@/src/i18n";
+import { getLang, type Lang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
 import type { ArchApi } from "./archiveStore";
 import type { BoardFetch, ManageApi, ManyApi, ManyResult } from "./boardStore";
 import type { ApiMoved, CardApi, CardInfo, Person } from "./cardStore";
 import { allCalOf, allCalQuery, boardCalOf, boardCalQuery, type AllCal, type ApiAllCal, type ApiBoardCal, type CalData, type CalQuery } from "./calView";
+import { FILE_MAX_MB, FileError, FILES_PER_CARD, readBase64, UPLOAD_MS, type FileNo } from "./files";
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
@@ -27,7 +28,7 @@ import type { ShelfApi } from "./shelfStore";
 import { kbTranslate, type KbKey } from "./strings";
 import { timelineOf, timelineQuery, type ApiTimeline, type TimeData, type TimeQuery } from "./timeView";
 import { summaryOf, type ApiSummary, type BoardSummary, type OpenCard } from "./summary";
-import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, previewOf, setLabelOf, shelvedOf, systemsShown, tasksOf, templateOf, torn, updateBody, type AccessPreview, type ApiArchive, type ApiRule, type ApiRuns, type ApiShelved, ruleOf, runsOf, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
+import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, previewOf, setLabelOf, shelvedOf, systemsShown, tasksOf, templateOf, torn, updateBody, type AccessPreview, type ApiArchive, type ApiRule, type ApiRuns, type ApiShelved, ruleOf, runsOf, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiFile, fileOf, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
 export type { KbLabel, Template, Unit };
 
@@ -77,10 +78,15 @@ async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortS
   return json as Envelope<T>;
 }
 
+const FILE_NO: Record<FileNo, KbKey> = { type: "fileType", big: "fileBig", empty: "fileEmpty", full: "fileFull", gone: "fileGone" };
+/** เหตุที่แนบไฟล์ไม่ได้ เป็นภาษาคน พร้อมขีดจำกัดจริง */
+export const fileNoText = (lang: Lang, why: FileNo): string => kbTranslate(lang, FILE_NO[why], { mb: FILE_MAX_MB, max: FILES_PER_CARD });
 /** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน เช่น "คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน") · `other` = ใช้เมื่อเซิร์ฟเวอร์ไม่มีข้อความที่ขึ้นจอได้ */
 export function kbErrorText(e: unknown, other: KbKey = "failed"): string {
   const lang = getLang();
   if (e instanceof ShelvedError) return kbTranslate(lang, "shelfHere");
+  if (e instanceof FileError) return fileNoText(lang, e.why);
+  if (e instanceof ApiError && e.status === 413) return fileNoText(lang, "big"); // โฮสต์ตัดคำขอใหญ่ก่อนถึงระบบเรา (ไม่มีซองของเรา)
   if (!(e instanceof ApiError)) return kbTranslate(lang, "offline");
   if (e.status === 401) return kbTranslate(lang, "signedOut");
   // รหัสกันกดซ้ำเป็นเรื่องภายใน — ห้ามข้อความเทคนิคของเซิร์ฟเวอร์หลุดถึงจอ
@@ -175,6 +181,21 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
     dropStep: (stepId, key) => w("DELETE", `/checklist-items/${id(stepId)}`, key),
     /** op comments.create */
     comment: (body, key) => w("POST", `${c}/comments`, key, { body }),
+    /** op comments.update (เฉพาะผู้เขียน) */
+    editComment: async (commentId, body, key) => {
+      const r = await w<{ body: string; editedAt: string | null }>("PATCH", `/comments/${id(commentId)}`, key, { body });
+      return { body: r.body, edited: !!r.editedAt };
+    },
+    /** op comments.delete — ไม่มีคำสั่งกู้คืน */
+    dropComment: (commentId, key) => w("DELETE", `/comments/${id(commentId)}`, key),
+    /** op attachments.create — เนื้อไฟล์อ่านตอนส่ง (ลองใหม่ = อ่านไฟล์เดิมในเครื่องอีกครั้ง) */
+    attach: async (file, key) => {
+      const dataBase64 = await readBase64(file.uri);
+      const r = await call<ApiFile>("POST", `${c}/attachments`, { scope: scope(), key, ms: UPLOAD_MS, body: { filename: file.name, contentType: file.type, dataBase64 } });
+      return fileOf(r, r.uploadedByName);
+    },
+    /** op attachments.delete — ไม่มีคำสั่งกู้คืน */
+    dropFile: (fileId, key) => w("DELETE", `/attachments/${id(fileId)}`, key),
   };
 }
 

@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Keyboard } from "react-native";
 import { ApiError } from "@/src/api/client";
+import { getLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
-import { cardWrites, kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLabel, type KbLoadFail, type Scope } from "./api";
+import { cardWrites, kanbanApi, kanbanSystems, fileNoText, kbErrorText, kbLoadFail, newKey, type KbLabel, type KbLoadFail, type Scope } from "./api";
 import { emitChanged, emitDated, emitLate, onChanged, onLate } from "./bus";
 import type { BoardFetch } from "./boardStore";
-import { CardStore, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
-import { notesOf, returnComment, takeComment } from "./drafts";
+import { CardStore, GoneError, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
+import { notesOf, returnComment, returnEdit, startEdit, stopEdit, takeComment, takeEdit } from "./drafts";
+import type { Picked } from "./files";
 import { lateText } from "./lateText";
 import { movedText } from "./movedText";
 import { statusOf } from "./net";
@@ -16,14 +18,24 @@ import { personName } from "./people";
 import { useKbT, type KbKey, type KbT } from "./strings";
 import { useBarTimer, type Bar } from "./useBoard";
 
-export type CardSheet = "move" | "menu" | "people" | "due" | "labels" | "detail" | "board";
+export type CardSheet = "move" | "menu" | "people" | "due" | "labels" | "detail" | "board" | "comment" | "file" | "attach";
 export type CardPane = "card" | "comments" | "files";
-type State = { key: string; data: CardData | null; error: KbLoadFail | null; bar: Bar<CardUndo> | null; sheet: CardSheet | null; pane: CardPane; labels: KbLabel[]; /** เปลี่ยน = ช่องความเห็นอ่านข้อความใหม่ */ rev: number; /** เพิ่ม = เปิดช่องพิมพ์ขั้นตอน (จากเมนู ⋯) */ stepAsk: number };
-const blank = (key: string): State => ({ key, data: null, error: null, bar: null, sheet: null, pane: "card", labels: [], rev: 0, stepAsk: 0 });
+type State = { key: string; data: CardData | null; error: KbLoadFail | null; bar: Bar<CardUndo> | null; sheet: CardSheet | null; /** ความเห็น/ไฟล์ของแผ่นที่เปิดอยู่ */ target: string | null; /** รูปที่เปิดเต็มจอ (id ของไฟล์) */ photo: string | null; pane: CardPane; labels: KbLabel[]; /** เปลี่ยน = ช่องความเห็นอ่านข้อความใหม่ */ rev: number; /** เพิ่ม = เปิดช่องพิมพ์ขั้นตอน (จากเมนู ⋯) */ stepAsk: number };
+const blank = (key: string): State => ({ key, data: null, error: null, bar: null, sheet: null, target: null, photo: null, pane: "card", labels: [], rev: 0, stepAsk: 0 });
 /** แผ่นไหนต้องมีสิทธิ์อะไร — สิทธิ์หายขณะแผ่นเปิด = แผ่นปิด */
-const NEEDS: Record<CardSheet, keyof CardCan> = { move: "move", menu: "menu", people: "people", due: "edit", labels: "label", detail: "edit", board: "toBoard" };
+const NEEDS: Record<Exclude<CardSheet, "comment" | "file">, keyof CardCan> = { move: "move", menu: "menu", people: "people", due: "edit", labels: "label", detail: "edit", board: "toBoard", attach: "attach" };
+/** ความเห็น/ไฟล์: ดูรายชิ้น — ชิ้นหาย (มีคนลบ) หรือทำอะไรไม่ได้แล้ว = แผ่นปิด */
+export function sheetOk(d: CardData, sheet: CardSheet, target: string | null): boolean {
+  if (sheet === "comment") {
+    const may = d.card.comments.find((x) => x.id === target)?.may;
+    return !!may && (may.edit || may.drop);
+  }
+  if (sheet === "file") return d.can.dropFile && d.card.files.some((x) => x.id === target);
+  return d.can[NEEDS[sheet]];
+}
 
-const DENIED: Record<CardGroup, KbKey> = { move: "cannotMove", edit: "cannotEdit", label: "cannotLabel", comment: "cannotComment", archive: "cannotArchive", copy: "cannotCopy", watch: "cannotEdit", toBoard: "cannotMoveBoard" };
+const DENIED: Record<CardGroup, KbKey> = { move: "cannotMove", edit: "cannotEdit", label: "cannotLabel", comment: "cannotComment", archive: "cannotArchive", copy: "cannotCopy", watch: "cannotEdit", toBoard: "cannotMoveBoard", attach: "cannotAttach" };
+const shortName = (n: string): string => (n.length > 30 ? `${n.slice(0, 18)}…${n.slice(-10)}` : n);
 function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"> {
   switch (n.kind) {
     case "moved":
@@ -40,6 +52,16 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
     case "restored":
     case "commented":
       return { text: t(n.kind) };
+    case "commentGone":
+      return { text: t(n.mine ? "commentDropped" : n.kept ? "commentGoneKept" : "commentGone"), ...(n.kept ? { bad: true, long: true } : {}) };
+    case "fileGone":
+      return { text: t(n.mine ? "fileDropped" : "fileGoneAway") };
+    case "fileNo":
+      return { text: [t("fileNo", { name: shortName(n.name), why: fileNoText(getLang(), n.why) }), n.n > 1 ? t("fileNoMore", { n: n.n - 1 }) : ""].filter(Boolean).join(" · "), bad: true, long: true };
+    case "fileFail":
+      return { text: t("fileFail", { name: shortName(n.name) }), bad: true };
+    case "noWay":
+      return { text: t("noWay"), bad: true };
     case "copied":
       return { text: t("copied"), undo: n.undo };
     case "copyGone":
@@ -105,6 +127,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       });
     };
     let system = sys;
+    let pane: CardPane = "card";
     let barId = 0;
     /** บอร์ดที่ถามรายการป้ายไปแล้ว (ย้ายการ์ดข้ามบอร์ด = ถามใหม่) */
     let labelsAsked: string | null = null;
@@ -180,6 +203,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
           return { card, board: await boardOf(card.boardId).catch((e) => boardFrom(card, e, shut?.id === card.boardId && !(shut.refused && shut === known) ? shut.board : null)) };
         },
       },
+      ...(uid ? { me: uid } : {}),
       newKey,
       nowMs: () => Date.now(),
       sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
@@ -188,7 +212,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
         if (back) up = null;
         // เหตุที่ไม่จริงแล้วก่อนได้บอก: บอร์ดกลับมา · ไม่มีข้อความค้างแล้ว
         if (reason?.shelf ? !data.shelved : reason?.unsent && !data.unsent.title && !data.unsent.detail) reason = null;
-        patch((s) => ({ data, bar: s.bar?.shelf && !data.shelved ? null : s.bar, sheet: s.sheet && data.can[NEEDS[s.sheet]] ? s.sheet : null }));
+        patch((s) => ({ data, bar: s.bar?.shelf && !data.shelved ? null : s.bar, sheet: s.sheet && sheetOk(data, s.sheet, s.target) ? s.sheet : null, photo: data.card.files.some((f) => f.id === s.photo) ? s.photo : null }));
         if (back) showReason();
       },
       onUnsaved: () => {
@@ -197,6 +221,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
         showReason();
       },
       onNotice: (n, late) => {
+        if (n.kind === "fileFail" && pane === "files") return;
         if (late && up?.undo) return void (reason = { ...barOf(n, env.current.t, ""), of: store.data?.card.title ?? "" });
         if (n.kind !== "stepGone") store.flush(); // แถบอื่นมาแทน = ย้อนการลบไม่ได้แล้ว
         if (n.kind === "pickColumn") return patch((s) => (s.data?.can.move ? { sheet: "move" } : {}));
@@ -204,7 +229,10 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
         say(barOf(n, env.current.t, done));
       },
       // มี error = ไม่มีเนื้อหาบนจอแล้ว (เปิดไม่ได้ หรือการ์ดหาย/ถูกถอดจากบอร์ดขณะเปิดอยู่)
-      onLoadError: (e) => patch(e === null ? { error: null } : { error: kbLoadFail(e), data: null, sheet: null, pane: "card" }),
+      onLoadError: (e) => {
+        if (e !== null) pane = "card";
+        patch(e === null ? { error: null } : { error: kbLoadFail(e), data: null, sheet: null, photo: null, pane: "card" });
+      },
       onWritten: (boardId) => emitChanged("card", boardId),
       onDated: () => emitDated(cardId),
       notes,
@@ -215,7 +243,10 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       if (reason) emitLate({ owner, cardId, title: reason.of });
       reason = null;
     };
-    return { store, patch, scope, say, clear, showReason, leave, notes, owner, sys: () => system, /** บอร์ดที่รู้ว่าอยู่ในคลังเพิ่งเปลี่ยนสถานะ = ถูกกู้แล้ว */ unshut: () => void (shut = null) };
+    return { store, patch, scope, /** หน้าย่อยที่เปิดอยู่ */ setPane: (p: CardPane) => {
+      pane = p;
+      patch({ pane: p });
+    }, say, clear, showReason, leave, notes, owner, sys: () => system, /** บอร์ดที่รู้ว่าอยู่ในคลังเพิ่งเปลี่ยนสถานะ = ถูกกู้แล้ว */ unshut: () => void (shut = null) };
   }, [cardId, sys, tenantId, uid]);
 
   const store = box?.store;
@@ -286,28 +317,70 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       box?.patch({ error: null });
       void store?.load();
     },
-    openSheet: (sheet: CardSheet | null) => {
+    openSheet: (sheet: CardSheet | null, target: string | null = null) => {
       Keyboard.dismiss(); // ช่องชื่อ/ขั้นตอนที่พิมพ์ค้างอยู่บันทึกก่อน
-      box?.patch({ sheet });
+      box?.patch({ sheet, target });
     },
     askStep: () => box?.patch((s) => ({ stepAsk: s.stepAsk + 1 })),
     setPane: (pane: CardPane) => {
       Keyboard.dismiss();
-      box?.patch({ pane });
+      box?.setPane(pane);
     },
     /** ข้อความในช่องความเห็น — ไม่อยู่ใน state ของจอ (พิมพ์แล้วไม่ต้องวาดทั้งจอ) และจำต่อการ์ด */
-    comment: () => box?.notes.comment ?? "",
+    comment: () => box?.notes.editing?.text ?? box?.notes.comment ?? "",
     setComment: (x: string) => {
-      if (box) box.notes.comment = x;
+      const e = box?.notes.editing;
+      if (e && e.text !== x) Object.assign(e, { text: x, key: null }); // คนละข้อความ = คีย์กันซ้ำคนละตัว
+      else if (box && !e) box.notes.comment = x;
     },
+    /** ความเห็นที่กำลังแก้อยู่ในช่องพิมพ์ */
+    editing: box?.notes.editing?.id ?? null,
+    /** ข้อที่แก้ไม่สำเร็จ ข้อความพักไว้ */
+    keptEdit: (id: string): boolean => box?.notes.edits.has(id) ?? false,
+    editComment: (id: string) => {
+      const row = box?.store.data?.card.comments.find((x) => x.id === id);
+      if (!box || !row?.may?.edit) return;
+      startEdit(box.notes, id, row.body);
+      box.patch((s) => ({ rev: s.rev + 1 }));
+    },
+    cancelEdit: () => {
+      const id = box?.notes.editing?.id;
+      if (!box || !id) return;
+      stopEdit(box.notes, id);
+      box.patch((s) => ({ rev: s.rev + 1 }));
+    },
+    /** จอถามยืนยันแล้ว */
+    dropComment: (id: string) => {
+      if (!box) return;
+      stopEdit(box.notes, id);
+      box.patch((s) => ({ rev: s.rev + 1 }));
+      box.store.dropComment(id);
+    },
+    attach: (files: Picked[]) => box?.store.attach(files),
+    /** รูปเต็มจอ */
+    showPhoto: (photo: string | null) => box?.patch({ photo }),
     me: user ? ({ userId: user.id, name: personName(user.name, user.id) } satisfies Person) : null,
     /** op comments.create — ช่องว่างทันที · ส่งไม่สำเร็จ = ข้อความกลับมาในช่อง */
     send: async () => {
       if (!box?.store.data?.can.comment) return;
       const { patch, notes } = box;
+      const bump = () => patch((s) => ({ rev: s.rev + 1 }));
+      if (notes.editing) {
+        // op comments.update
+        const e = takeEdit(notes, newKey);
+        if (!e) return;
+        bump();
+        if (e.same) return;
+        try {
+          await box.store.editComment(e.was.id, e.body, e.key);
+        } catch (err) {
+          returnEdit(notes, e, err, err instanceof GoneError);
+          bump();
+        }
+        return;
+      }
       const out = takeComment(notes, newKey);
       if (!out) return;
-      const bump = () => patch((s) => ({ rev: s.rev + 1 }));
       bump();
       try {
         await box.store.comment(out.text, user?.name ?? "", out.key);
