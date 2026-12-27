@@ -20,6 +20,7 @@ import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
 import { WebMenuSheet } from "@/src/features/crm/WebMenu";
 import { AddFab, CrmTabs, LIST_PAD, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
+import { firmLine } from "@/src/features/crm/customers";
 import { useCustomers } from "@/src/features/crm/useCustomers";
 import { useHome, useTodayCount } from "@/src/features/crm/useHome";
 import { useBar } from "@/src/features/crm/useBar";
@@ -243,9 +244,9 @@ function PersonRow({ p, edge, onOpen, onCall }: { p: Person; edge: Edge; onOpen:
 function FirmRow({ f, edge, onOpen }: { f: Firm; edge: Edge; onOpen: (id: string) => void }) {
   const { c } = useTheme();
   const t = useCrmT();
-  const sub = [f.industry, f.archived ? t("archivedChip") : f.openDeals ? t("openDealsN", { n: f.openDeals }) : t("noDealYet")].filter(Boolean).join(" · ");
+  const { sub, value } = firmLine(f, t);
   return (
-    <Pressable testID={`crm.customers.firm.${f.id}`} onPress={() => onOpen(f.id)} accessibilityRole="button" accessibilityLabel={`${f.name} ${sub}`} style={[cardStyles.row, styles.row, styles.hit, edge]}>
+    <Pressable testID={`crm.customers.firm.${f.id}`} onPress={() => onOpen(f.id)} accessibilityRole="button" accessibilityLabel={[f.name, sub, value].filter(Boolean).join(" ")} style={[cardStyles.row, styles.row, styles.hit, edge]}>
       <Avatar name={f.name} />
       <View style={cardStyles.mid}>
         <Text style={[cardStyles.t, { color: c.text }]} numberOfLines={1}>
@@ -255,6 +256,8 @@ function FirmRow({ f, edge, onOpen }: { f: Firm; edge: Edge; onOpen: (id: string
           {sub}
         </Text>
       </View>
+      {/* ยอดจากเซิร์ฟเวอร์ (companies.list seen) */}
+      {value ? <Text style={[styles.amt, { color: c.text }]}>{value}</Text> : null}
     </Pressable>
   );
 }
@@ -281,5 +284,6 @@ const styles = StyleSheet.create({
   listWide: { width: "100%", maxWidth: 720, alignSelf: "center" },
   more: { paddingVertical: 16 },
   row: { minHeight: 64, paddingVertical: 8, paddingLeft: 12, paddingRight: 10, gap: 6 },
+  amt: { fontSize: 17, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"], paddingRight: 4 },
   hit: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
 });

@@ -55,10 +55,15 @@ export function lateDays(iso: string, now: number): number {
   return day ? Math.max(0, Math.round((dayStartMs(dayOfMs(now)) - dayStartMs(day)) / DAY)) : 0;
 }
 
+/** ป้ายงานนัด: โทร/นัดพบ บอกชนิด · อย่างอื่น = "นัด …" */
+const nextKey = (type: string | undefined) => (type === "CALL" ? "callOn" : type === "MEETING" ? "meetOn" : "nextOn") as "callOn" | "meetOn" | "nextOn";
 export type DealChip = { text: string; tone: "plain" | "red" | "line" };
-/** ชิปเดียวของการ์ด: นิ่ง > นัดที่เลย > นัดถัดไป > ยังไม่มีงานนัด · ดีลที่ปิดแล้วไม่มีชิป */
-export function dealChip(k: Pick<DealCard, "kind" | "stalledAt" | "nextAt">, now: number, lang: CalLang, wide: boolean): DealChip | null {
-  if (k.kind !== "OPEN") return null;
+/** ชิปเดียวของการ์ด: นิ่ง > นัดที่เลย > นัดถัดไป > ยังไม่มีงานนัด · ดีลที่ปิดแล้ว = "ปิดเมื่อ …" (รู้วันปิด) */
+export function dealChip(k: Pick<DealCard, "kind" | "stalledAt" | "nextAt" | "nextType" | "closedAt">, now: number, lang: CalLang, wide: boolean): DealChip | null {
+  if (k.kind !== "OPEN") {
+    const day = k.closedAt ? dayOfIso(k.closedAt) : null;
+    return day ? { text: crmTranslate(lang, "closedOn", { when: dayText(day, now, lang) }), tone: "line" } : null;
+  }
   if (k.stalledAt) {
     const n = Math.max(0, Math.floor((now - Date.parse(k.stalledAt)) / DAY)); // นับแบบเดียวกับเว็บ (crm/brief.ts)
     return { text: n > 0 ? crmTranslate(lang, "staleDays", { n }) : crmTranslate(lang, "stale"), tone: "red" };
@@ -67,7 +72,7 @@ export function dealChip(k: Pick<DealCard, "kind" | "stalledAt" | "nextAt">, now
   const late = lateDays(k.nextAt, now);
   if (late) return { text: crmTranslate(lang, "lateDays", { n: late }), tone: "red" };
   const when = whenText(k.nextAt, now, lang);
-  return { text: wide ? when : crmTranslate(lang, "nextOn", { when }), tone: "plain" };
+  return { text: wide ? when : crmTranslate(lang, nextKey(k.nextType), { when }), tone: "plain" };
 }
 
 /** "2 ชม. ที่แล้ว" · "เมื่อวาน" — เวลาที่ผ่านมา (จัดรูปอย่างเดียว) */

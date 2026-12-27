@@ -1,8 +1,22 @@
 // ตัวกรองของแท็บลูกค้า: "ของฉัน / ทั้งทีม" + รวมที่เก็บเข้าคลัง — กติกาเดียวกับจอดีล (whose.ts): ไม่เดาจากบทบาท ดูจากคำตอบ · ธง `seesOthers` มา = ใช้ธง ไม่ถามเพิ่ม
 //   ของตัวเองเป็นศูนย์ = รอคำตอบทั้งทีมก่อน (ห้ามบอกว่า "ยังไม่มีลูกค้า" ก่อนรู้) · ทีมมีและผู้ใช้ยังไม่ได้เลือกเอง = เปิดเป็น "ทั้งทีม" ให้เลย (มติเจ้าของ 26 ธ.ค.)
 //   ป้ายบนจออ่านจาก `meta` ของแถวที่แสดงเท่านั้น · เปลี่ยนไม่สำเร็จ = กลับไปขอแบบที่อยู่บนจอ — ล้วน ไม่แตะ React
+import { money } from "./format";
 import type { Memo } from "./remember";
+import type { CrmT } from "./strings";
 import type { Whose } from "./whose";
+import type { CompanyFull, Firm } from "./wire";
+
+/** แถวบริษัท (แบบ Companies.png): "3 คน · 2 ดีลเปิดอยู่" + มูลค่าดีลเปิด — ตัวเลขจากเซิร์ฟเวอร์เท่าที่คนนี้เห็น
+ *  🔴 0 = ไม่มี หรือไม่มีสิทธิ์อ่าน ⇒ ไม่เขียนว่า "0 คน" / "ยังไม่มีดีล" · `seen` ไม่มา = บรรทัดเดิม ไม่มียอด */
+export function firmLine(f: Pick<Firm, "industry" | "archived" | "openDeals" | "seen">, t: CrmT): { sub: string; value: string | null } {
+  const { seen: s } = f;
+  const join = (...x: (string | null)[]) => x.filter(Boolean).join(" · ");
+  if (!s) return { sub: join(f.industry, f.archived ? t("archivedChip") : f.openDeals ? t("openDealsN", { n: f.openDeals }) : t("noDealYet")), value: null };
+  return { sub: join(s.people ? t("peopleN", { n: s.people }) : null, f.archived ? t("archivedChip") : s.openDeals ? t("openDealsN", { n: s.openDeals }) : t("noOpenDeal")), value: s.openValueSatang > 0 ? money(s.openValueSatang) : null };
+}
+/** ช่องแรกของจอบริษัท (แบบ Company.png): มูลค่าดีลเปิด + จำนวน · ไม่มียอด = จำนวนอย่างเดียวแบบเดิม */
+export const openKpi = (d: Pick<CompanyFull, "openDeals" | "openValueSatang">, t: CrmT): { big: string; label: string } => (d.openValueSatang === undefined ? { big: String(d.openDeals), label: t("kpiOpen") } : { big: money(d.openValueSatang), label: t("kpiOpenN", { n: d.openDeals }) });
 
 export type Meta = { whose: Whose; archived: boolean };
 type Row = { ownerId: string | null };

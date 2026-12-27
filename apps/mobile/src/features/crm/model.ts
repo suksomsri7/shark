@@ -13,6 +13,10 @@ export type DealCard = {
   /** วันที่ระบบทำเครื่องหมายว่านิ่ง */
   stalledAt: string | null;
   nextAt: string | null;
+  /** ชนิดของงานนัดถัดไป (CALL · MEETING …) */
+  nextType?: string;
+  /** ปิดดีลเมื่อไร (ชนะ/แพ้) */
+  closedAt?: string;
   kind: StageKind;
 };
 export type StageCol = Stage & {
@@ -21,7 +25,19 @@ export type StageCol = Stage & {
   /** null = เพิ่งย้าย รอตัวเลขจากเซิร์ฟเวอร์ */
   sumSatang: number | null;
   cards: DealCard[];
+  /** โหลดใบถัดไปของขั้นนี้ · null = ครบแล้ว · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน (โหลดต่อไม่ได้) */
+  next?: string | null;
+  /** กำลังโหลดเพิ่ม/ล้ม */
+  more?: "loading" | "failed";
 };
+/** ยอดรวมทั้งกระดานจากเซิร์ฟเวอร์ (ตัวกรองเดียวกับคอลัมน์ · เดือน = ปฏิทินไทย) */
+export type Totals = { openCount: number; openSumSatang: number; wonCount: number; wonSatang: number };
+/** ต่อหน้าถัดไปท้ายขั้น (ใบซ้ำข้าม) */
+export function addPage(col: StageCol, p: { cards: readonly DealCard[]; next: string | null }): StageCol {
+  const had = new Set(col.cards.map((x) => x.id));
+  const { more: _more, ...rest } = col;
+  return { ...rest, next: p.next, cards: [...col.cards, ...p.cards.filter((x) => !had.has(x.id))] };
+}
 
 export function locate(cols: readonly StageCol[], dealId: string): { card: DealCard; stage: StageCol } | null {
   for (const stage of cols) {
@@ -54,7 +70,7 @@ export function reuse(prev: readonly StageCol[], next: readonly StageCol[]): Sta
       return o && JSON.stringify(o) === JSON.stringify(x) ? o : x;
     });
     const o = cols.get(col.id);
-    const same = o && o.name === col.name && o.kind === col.kind && o.count === col.count && o.sumSatang === col.sumSatang && o.cards.length === list.length && list.every((x, i) => x === o.cards[i]);
+    const same = o && o.name === col.name && o.kind === col.kind && o.count === col.count && o.sumSatang === col.sumSatang && o.next === col.next && o.more === col.more && o.cards.length === list.length && list.every((x, i) => x === o.cards[i]);
     return same ? o : { ...col, cards: list };
   });
 }

@@ -11,9 +11,8 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { DealsCanvas } from "@/src/features/crm/DealsCanvas";
-import { money } from "@/src/features/crm/format";
+import { boardSummary } from "@/src/features/crm/boardSummary";
 import { blankBoard } from "@/src/features/crm/dealsStore";
-import { openCount } from "@/src/features/crm/model";
 import { MoveSheets } from "@/src/features/crm/MoveSheets";
 import { fabShown } from "@/src/features/crm/panel";
 import { useSidePanels } from "@/src/features/crm/SidePanels";
@@ -103,7 +102,6 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
 
   const cols = data?.cols ?? [];
   const canAdd = allowed(data?.can?.create);
-  const stage = cols[Math.min(page, cols.length - 1)];
   const sheetOpen = choosing || menu || !!d.ask || side.sheetOpen;
   const blank = !!data && blankBoard(data);
   const add = () => router.push({ pathname: "/crm/n/new-deal", params: { ...(d.systemId ? { sys: d.systemId } : {}), ...(data ? { pl: data.pipelineId } : {}) } });
@@ -114,8 +112,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
   const tabs = <CrmTabBar at="deals" count={todayN} nav={nav} wide={wide} />;
-  // ยอดเงินจากเซิร์ฟเวอร์เท่านั้น · เพิ่งย้าย = ยังไม่แสดงจนได้ตัวเลขใหม่ · แท็บเล็ต: ยอดรวมทุกขั้นเซิร์ฟเวอร์ยังไม่ส่ง จึงบอกแค่จำนวน
-  const summary = wide ? t("openCount", { n: openCount(cols) }) : stage ? [t("stageCount", { n: stage.count }), stage.sumSatang === null ? null : money(stage.sumSatang)].filter(Boolean).join(" · ") : "";
+  const summary = data ? boardSummary(data, page, wide, t) : "";
   const filter = (
     <View style={styles.filter}>
       {/* op: deals.board */}
@@ -169,6 +166,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
           cover={side.cover}
           tail={side.tail}
           onOpen={open}
+          onMore={d.more} // op: deals.list (ใบถัดไปของขั้น)
           onDrop={d.move} // op: deals.move
           setBusy={d.setBusy}
           demoOver={demoOver}

@@ -2,12 +2,12 @@
 import { approvalsOf, linesWait, type ApiApproval } from "./approvals";
 import type { Board } from "./dealsStore";
 import type { Deal, Forecast, Task } from "./dealStore";
-import type { DealCard, Stage, StageKind } from "./model";
+import type { DealCard, Stage, StageKind, Totals } from "./model";
 import { canOf, type ActCan, type BoardCan, type CompanyCan, type ContactCan, type DealCan } from "./viewerCan";
 
 type ApiStage = { id: string; name: string; kind: StageKind };
-type ApiCard = { id: string; title: string; companyName: string | null; contactName: string | null; valueSatang: number; ownerName: string | null; stale?: boolean; stalledAt: string | null; nextActivityAt: string | null; kind: StageKind };
-export type ApiBoard = { pipeline: { id: string }; columns: { stageId: string; name: string; kind: StageKind; count: number; sumSatang: number; cards: ApiCard[] }[]; /** C2b */ viewerCan?: unknown };
+type ApiCard = { id: string; title: string; companyName: string | null; contactName: string | null; valueSatang: number; ownerName: string | null; stale?: boolean; stalledAt: string | null; nextActivityAt: string | null; kind: StageKind; /** C2b */ closedAt?: string | null; nextActivity?: { type: string; at: string | null } | null };
+export type ApiBoard = { pipeline: { id: string }; columns: { stageId: string; name: string; kind: StageKind; count: number; sumSatang: number; cards: ApiCard[]; /** C2b */ nextCursor?: string | null }[]; /** C2b */ viewerCan?: unknown; totals?: { openCount: number; openSumSatang: number; wonThisMonthCount: number; wonThisMonthSatang: number } };
 
 const joined = (...x: (string | null | undefined)[]) => x.filter((s): s is string => !!s?.trim()).join(" · ");
 
@@ -18,13 +18,21 @@ const cardOf = (k: ApiCard): DealCard => ({
   valueSatang: k.valueSatang,
   owner: k.ownerName,
   stalledAt: k.stalledAt,
-  nextAt: k.nextActivityAt,
+  // 🔴 `nextActivityAt` ไม่มีใครเขียน (null เสมอ) — ใช้เมื่อ `nextActivity` ไม่มาเท่านั้น
+  nextAt: k.nextActivity === undefined ? k.nextActivityAt : (k.nextActivity?.at ?? null),
+  ...(k.nextActivity?.at ? { nextType: k.nextActivity.type } : {}),
+  ...(k.closedAt ? { closedAt: k.closedAt } : {}),
   kind: k.kind,
 });
+/** op deals.list ของขั้นเดียว */
+export type ApiCards = { items: ApiCard[]; nextCursor: string | null };
+export const cardsOf = (r: ApiCards): { cards: DealCard[]; next: string | null } => ({ cards: r.items.map(cardOf), next: r.nextCursor });
+const totalsOf = (t: ApiBoard["totals"]): { totals?: Totals } => (t ? { totals: { openCount: t.openCount, openSumSatang: t.openSumSatang, wonCount: t.wonThisMonthCount, wonSatang: t.wonThisMonthSatang } } : {});
 export const boardOf = (b: ApiBoard): Board => ({
   pipelineId: b.pipeline.id,
   ...canOf<BoardCan>(b.viewerCan),
-  cols: b.columns.map((x) => ({ id: x.stageId, name: x.name, kind: x.kind, count: x.count, sumSatang: x.sumSatang, cards: x.cards.map(cardOf) })),
+  ...totalsOf(b.totals),
+  cols: b.columns.map((x) => ({ id: x.stageId, name: x.name, kind: x.kind, count: x.count, sumSatang: x.sumSatang, cards: x.cards.map(cardOf), ...(x.nextCursor === undefined ? {} : { next: x.nextCursor }) })),
 });
 
 const stageOf = (s: ApiStage): Stage => ({ id: s.id, name: s.name, kind: s.kind });
@@ -241,10 +249,12 @@ export type ApiPeople = { items: ApiPerson[]; nextCursor: string | null; /** C2b
 /** หน้าของรายการลูกค้า/บริษัท · `others` = มีสิทธิ์ดูของคนอื่น (ไม่มา = ไม่มีคีย์) */
 export const pageOf = <A, T>(r: { items: A[]; nextCursor: string | null; seesOthers?: boolean }, one: (x: A) => T): { items: T[]; next: string | null; others?: boolean } => ({ items: r.items.map(one), next: r.nextCursor, ...(typeof r.seesOthers === "boolean" ? { others: r.seesOthers } : {}) });
 
-/** บริษัทในรายการ (op companies.list) — 🔴 openDealCount ในรายการเป็นตัวเลขแคชของเซิร์ฟเวอร์ (หน้ารายตัวใช้ kpis) */
-export type ApiFirm = { id: string; name: string; industry?: string | null; openDealCount?: number; archivedAt?: string | null; ownerUserId?: string | null };
-export type Firm = { id: string; name: string; industry: string | null; openDeals: number; archived: boolean; ownerId: string | null };
-export const firmOf = (x: ApiFirm): Firm => ({ id: x.id, name: x.name, industry: blank(x.industry), openDeals: x.openDealCount ?? 0, archived: !!x.archivedAt, ownerId: x.ownerUserId ?? null });
+/** เท่าที่คนเปิดเห็น (0 = ไม่มี หรือไม่มีสิทธิ์อ่าน) */
+export type FirmSeen = { people: number; openDeals: number; openValueSatang: number };
+/** บริษัทในรายการ (op companies.list) — 🔴 openDealCount ในรายการเป็นตัวเลขแคชทั้งระบบ ใช้เมื่อ `seen` ไม่มาเท่านั้น */
+export type ApiFirm = { id: string; name: string; industry?: string | null; openDealCount?: number; archivedAt?: string | null; ownerUserId?: string | null; /** C2b */ seen?: { contactCount: number; openDealCount: number; openValueSatang: number } };
+export type Firm = { id: string; name: string; industry: string | null; openDeals: number; archived: boolean; ownerId: string | null; seen?: FirmSeen };
+export const firmOf = (x: ApiFirm): Firm => ({ id: x.id, name: x.name, industry: blank(x.industry), openDeals: x.openDealCount ?? 0, archived: !!x.archivedAt, ownerId: x.ownerUserId ?? null, ...(x.seen ? { seen: { people: x.seen.contactCount, openDeals: x.seen.openDealCount, openValueSatang: x.seen.openValueSatang } } : {}) });
 export type ApiFirms = { items: ApiFirm[]; total: number; nextCursor: string | null; /** C2b */ seesOthers?: boolean };
 
 export type DealRow = { id: string; title: string; stage: string; kind: StageKind; valueSatang: number };
@@ -302,7 +312,7 @@ export type ContactFetch = { contact: ContactFull; tasks: Task[] | null; acts?: 
 export type ApiCompany360 = {
   company: { id: string; name: string; industry?: string | null; archivedAt?: string | null; ownerUserId?: string | null; phone?: string | null; email?: string | null };
   owner: { id: string; name: string } | null;
-  kpis: { openDealCount: number; wonDealCount: number; wonValueSatang: number; outstandingSatang: number };
+  kpis: { /** C2b */ openValueSatang?: number; openDealCount: number; wonDealCount: number; wonValueSatang: number; outstandingSatang: number };
   contacts: { contactId: string; name: string; roleLabel: string; jobTitle: string | null; isPrimary: boolean; channel: "LINE" | "EMAIL" | "PHONE" | null; /** C2b */ phone?: string | null }[];
   deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
   documents: unknown[];
@@ -321,6 +331,8 @@ export type CompanyFull = {
   ownerId: string | null;
   owner: string | null;
   openDeals: number;
+  /** มูลค่าดีลที่เปิดอยู่ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+  openValueSatang?: number;
   wonValueSatang: number;
   outstandingSatang: number;
   accountLinked: boolean;
@@ -340,6 +352,7 @@ export const companyOf = (d: ApiCompany360): CompanyFull => ({
   ownerId: d.owner?.id ?? d.company.ownerUserId ?? null,
   owner: d.owner?.name ?? null,
   openDeals: d.kpis.openDealCount,
+  ...(d.kpis.openValueSatang === undefined ? {} : { openValueSatang: d.kpis.openValueSatang }),
   wonValueSatang: d.kpis.wonValueSatang,
   outstandingSatang: d.kpis.outstandingSatang,
   accountLinked: !!d.accountLinked,
@@ -397,7 +410,7 @@ export const personRow = (c: ContactFull): Person => ({
   id: c.id, name: c.name, firstName: c.firstName, lastName: c.lastName, company: c.company, phone: c.phone, phoneHidden: c.phoneHidden, phoneText: c.phoneText, email: c.email, emailHidden: c.emailHidden,
   lead: c.lead, source: c.source, ownerId: c.ownerId, ownerName: c.owner, tags: c.tags, archived: c.archived, jobTitle: c.jobTitle, createdAt: c.createdAt,
 });
-export const firmRow = (d: CompanyFull): Firm => ({ id: d.id, name: d.name, industry: d.industry, openDeals: d.openDeals, archived: d.archived, ownerId: d.ownerId });
+export const firmRow = (d: CompanyFull): Firm => ({ id: d.id, name: d.name, industry: d.industry, openDeals: d.openDeals, archived: d.archived, ownerId: d.ownerId, ...(d.openValueSatang === undefined ? {} : { seen: { people: d.people.length, openDeals: d.openDeals, openValueSatang: d.openValueSatang } }) });
 
 // ───────────────────────── C5: ค้นหาทั้งระบบ · แถบเวลา ─────────────────────────
 /** op search — ไม่เกิน 10 ต่อกลุ่ม · 🔴 คำตอบไม่บอกว่าเจอเพราะช่องไหน และจอห้ามบอกเอง (คนที่ดูเบอร์/อีเมลไม่ได้ เซิร์ฟเวอร์ค้นจากชื่ออย่างเดียว) */

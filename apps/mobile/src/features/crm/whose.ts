@@ -46,6 +46,11 @@ export class WhoseReader {
     if (this.chosen) this.deps.saved?.().set(w);
   }
 
+  /** ผู้ดูแลของชุดที่อยู่บนจอ (โหลดต่อท้ายขั้นต้องใช้ตัวกรองเดียวกัน) · undefined = ทั้งทีม */
+  shownOwner(): string | undefined {
+    return this.seen === "mine" ? (this.me ?? undefined) : undefined;
+  }
+
   async read(): Promise<Loaded> {
     const saved = this.seen === null && !this.chosen ? this.deps.saved?.().get() : null;
     if (saved) {

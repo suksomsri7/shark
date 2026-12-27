@@ -10,7 +10,7 @@ import type { ConsentWas } from "./expected";
 import { CALL_MS, codeOf, inProgress, isClash, keyring, statusOf, unsureOf, withDeadline } from "./net";
 import { crmTranslate } from "./strings";
 import { canOf, type ActCan } from "./viewerCan";
-import { actOf, boardOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, hitsOf, leadOf, missingFieldOf, pageOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type Act, type ApiAct, type ApiActivity, type ApiBoard, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiSearch, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Found, type Hit, type Lead, type LeadStatus, type LostReason, type Owner, type PhoneRead, type StageField, type TodayTask } from "./wire";
+import { actOf, boardOf, cardsOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, hitsOf, leadOf, missingFieldOf, pageOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type Act, type ApiAct, type ApiActivity, type ApiBoard, type ApiCards, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiSearch, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Found, type Hit, type Lead, type LeadStatus, type LostReason, type Owner, type PhoneRead, type StageField, type TodayTask } from "./wire";
 
 export class CrmApiError extends ApiError {
   constructor(
@@ -112,6 +112,8 @@ type Items<T> = { items: T[] };
 export const crmApi = {
   /** op deals.board — ไม่ส่ง owner = ทุกดีลที่คนนี้เห็น */
   board: async (s: Scope, owner?: string): Promise<Board> => boardOf(await call<ApiBoard>(s, "GET", "/deals/board", { query: { owner } })),
+  /** op deals.list — ใบถัดไปของขั้นหนึ่งบนกระดาน (เรียงแบบเดียวกับกระดาน) */
+  stagePage: async (s: Scope, q: { pipelineId: string; stage: string; cursor: string; owner?: string }) => cardsOf(await call<ApiCards>(s, "GET", "/deals", { query: { pipelineId: q.pipelineId, stage: q.stage, sort: "-stageEnteredAt", cursor: q.cursor, owner: q.owner, take: "60" } })),
   /** op deals.owners.list → รหัสของตัวเอง (null = ไม่อยู่ในรายชื่อ) */
   me: async (s: Scope): Promise<string | null> => (await call<Items<{ id: string; me: boolean }>>(s, "GET", "/deals/owners")).items.find((x) => x.me)?.id ?? null,
   /** op deals.get + activities.list (งานที่ค้างของดีล · อ่านไม่ได้ = ไม่แสดงหมวดงาน) */

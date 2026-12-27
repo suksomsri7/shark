@@ -10,6 +10,7 @@ import { Avatar } from "./DealCardView";
 import { CallBtn, Chip, List, Section, SoonRow, cardStyles } from "./cards";
 import { money } from "./format";
 import { UndoBar } from "./sheets";
+import { openKpi } from "./customers";
 import { useCrmT } from "./strings";
 import { CrmTopBar } from "./TopBar";
 import { LoadErrorView, PlainIconBtn } from "./ui";
@@ -67,6 +68,7 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
   const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true)); // เบอร์ที่มากับแถว · ไม่มี = ขอตอนกด (op contacts.get)
   const [refreshing, setRefreshing] = useState(false);
   const d = ctl.data!;
+  const open = openKpi(d, t);
   return (
     <ScrollView
       testID="crm.company.scroll"
@@ -104,8 +106,8 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
       {/* ตัวเลขจาก kpis: ดีลที่เปิดอยู่ · ค้างชำระ (เชื่อมบัญชีแล้ว) หรือยอดที่ปิดได้ */}
       <View style={styles.kpis}>
         <View testID="crm.company.kpi.open" style={[styles.kpi, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-          <Text style={[styles.kpiN, { color: c.text }]}>{d.openDeals}</Text>
-          <Text style={[cardStyles.s, { color: c.textDim }]}>{t("kpiOpen")}</Text>
+          <Text style={[styles.kpiN, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>{open.big}</Text>
+          <Text style={[cardStyles.s, { color: c.textDim }]}>{open.label}</Text>
         </View>
         <View testID="crm.company.kpi.money" style={[styles.kpi, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
           <Text style={[styles.kpiN, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>

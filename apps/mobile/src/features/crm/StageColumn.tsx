@@ -1,7 +1,7 @@
 // ขั้นหนึ่งของกระดานดีล: รายการเลื่อนแนวตั้ง การ์ดวาง absolute ตามความสูงที่วัดครั้งเดียว (onLayout) — โครงจาก features/kanban/BoardColumn.tsx
 //   ต่างจากบอร์ดงาน: ดีลไม่มีลำดับในขั้น ⇒ ระหว่างลากการ์ดอื่นไม่ขยับ มีแค่กรอบประที่เดิมของใบที่ยก · การ์ดเลื่อนที่เฉพาะตอนข้อมูลเปลี่ยน
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import Animated, { scrollTo, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { Text } from "@/src/components/ui/text";
@@ -15,7 +15,7 @@ import { useCrmT } from "./strings";
 
 const PAGE_SIZE = 20;
 const FIRST = CARD_GAP;
-/** บรรทัด "แสดง 60 จาก 120" */
+/** ท้ายขั้น: ปุ่มโหลดเพิ่ม (เซิร์ฟเวอร์รุ่นก่อน: บรรทัด "แสดง 60 จาก 120") */
 const MORE_H = 48;
 
 export type ColumnProps = {
@@ -38,6 +38,8 @@ export type ColumnProps = {
   onRefresh: (index: number) => void;
   openId: string | null;
   onTap: (dealId: string) => void;
+  /** โหลดใบถัดไปของขั้น · `again` = แตะเอง */
+  onMore: (stageId: string, again: boolean) => void;
 };
 
 /** ความสูงคาดไว้ก่อนวัดจริง (การ์ดยังซ่อนอยู่จนวัดเสร็จ) */
@@ -115,10 +117,15 @@ export const StageColumn = memo(function StageColumn(p: ColumnProps) {
   // ── เลื่อนแนวตั้ง ──
   const ref = useAnimatedRef<Animated.ScrollView>();
   const near = useSharedValue(false);
-  const grow = useCallback(() => setLimit((n) => n + PAGE_SIZE), []);
+  // ใกล้ท้าย: วาดเพิ่มจากที่มี · วาดครบแล้วและเซิร์ฟเวอร์ยังมีต่อ = ขอใบถัดไป (กำลังโหลด/ล้ม = ไม่ขอซ้ำเอง)
+  const { onMore } = p;
+  const auto = !!stage.next && !stage.more;
+  const next = useRef(() => {});
+  next.current = () => (limit < total ? setLimit((n) => n + PAGE_SIZE) : auto && onMore(colId, false));
+  const grow = useCallback(() => next.current(), []);
   useEffect(() => {
-    near.value = limit >= total;
-  }, [limit, total, near]);
+    near.value = limit >= total && !auto;
+  }, [limit, total, auto, near]);
   const growAt = layout.end;
   const onScroll = useAnimatedScrollHandler({
     onScroll: (e) => {
@@ -141,7 +148,8 @@ export const StageColumn = memo(function StageColumn(p: ColumnProps) {
     },
   );
 
-  const cut = stage.count > total && limit >= total && total > 0; // เซิร์ฟเวอร์ส่งการ์ดมาไม่เกิน 60 ใบต่อขั้น
+  const ended = limit >= total && total > 0;
+  const cut = ended && (stage.next === undefined ? stage.count > total : !!stage.next); // เซิร์ฟเวอร์ส่งการ์ดมาไม่เกิน 60 ใบต่อขั้น
   const at = p.liftedId ? shown.findIndex((x) => x.id === p.liftedId) : -1;
   const list = mounted ? (
     <Animated.ScrollView
@@ -160,7 +168,14 @@ export const StageColumn = memo(function StageColumn(p: ColumnProps) {
         {shown.map((card, i) => (
           <CardSlot key={card.id} card={card} home={layout.tops[i]!} ready={layout.ready[i]!} colId={colId} pad={pad} wide={wide} ui={ui} now={p.now} onHeight={onHeight} selected={p.openId === card.id} onTap={p.onTap} />
         ))}
-        {cut ? <Text style={[styles.more, { top: layout.end, color: c.textDim }]}>{t("someOf", { n: total, all: stage.count })}</Text> : null}
+        {!cut ? null : stage.next === undefined ? (
+          <Text style={[styles.more, { top: layout.end, color: c.textDim }]}>{t("someOf", { n: total, all: stage.count })}</Text>
+        ) : (
+          // op: deals.list
+          <Pressable testID={`crm.deals.more.${index}`} disabled={stage.more === "loading"} onPress={() => onMore(colId, true)} accessibilityRole="button" accessibilityState={{ busy: stage.more === "loading" }} style={[styles.moreBtn, { top: layout.end }]}>
+            {stage.more === "loading" ? <ActivityIndicator size="small" color={c.textDim} /> : <Text style={[styles.moreT, { color: stage.more === "failed" ? c.status.fail : c.text }]}>{stage.more === "failed" ? t("moreRetry") : t("moreOf", { n: total, all: stage.count })}</Text>}
+          </Pressable>
+        )}
       </View>
     </Animated.ScrollView>
   ) : null;
@@ -238,6 +253,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   empty: { fontSize: 16, lineHeight: 23, textAlign: "center", paddingTop: 28, paddingHorizontal: 20 },
   more: { position: "absolute", left: 20, right: 20, height: MORE_H, paddingTop: 14, fontSize: 14, lineHeight: 20, textAlign: "center" },
+  moreBtn: { position: "absolute", left: 20, right: 20, height: MORE_H, alignItems: "center", justifyContent: "center" },
+  moreT: { fontSize: 14, lineHeight: 20, fontWeight: "600", textAlign: "center" },
   slot: { position: "absolute", top: 0 },
   unmeasured: { opacity: 0 },
   ghost: { position: "absolute", borderWidth: 2, borderStyle: "dashed", borderRadius: CARD_RADIUS },
