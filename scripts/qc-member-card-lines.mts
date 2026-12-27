@@ -1,5 +1,6 @@
 // QC — การ์ดยืนยันของเครื่องมือสมาชิก (ตรรกะล้วน · ไม่ต่อฐาน · ฐานปลอมในหน่วยความจำ)
 //   CL — ทุกเครื่องมือเขียนในทะเบียน × ทุกช่องข้อความ: ค่าที่ขึ้นบรรทัดเองไม่เพิ่มบรรทัดบนการ์ด (เงื่อนไขของ `linesBuilt: true`)
+//   RC — ทางที่ข้อความแคมเปญออกถึงลูกค้า (ใบรุ่นแรก · ชนกับงานตามเวลา · กลุ่มที่อ่านไม่ออก · การ์ด)
 //   AU — กลุ่มเป้าหมายของแคมเปญหลังแก้ (คงเดิม/เปลี่ยน/ทุกคน) · FK — แก้ทีละช่อง · HL — คำเตือนอยู่ใน 200 ตัวแรก
 //   ST — สถานะการส่งจริงบนการ์ด · CS — แคมเปญของระบบสมาชิกอื่น · BD — ถอยแคมเปญเป็นร่าง
 //   GC — เลขบัตรของขวัญ · DT — ตัวคั่นหน้าตาเหมือน · LK — ลิงก์ในข้อความถึงลูกค้า · JM — ข้อความใน journey · VC — {voucher} และโค้ดคูปอง · SR — ที่มาของความยินยอม
@@ -46,11 +47,30 @@ const hits = (w: Any, c: Any): boolean => Object.entries(w ?? {}).every(([k, v]:
   if (v === null || typeof v !== "object") return x === v;
   return Object.entries(v).every(([op, y]: [string, Any]) => { if (op === "in") return y.includes(x); if (op === "notIn") return !y.includes(x); if (op === "not") return x !== y; if (op === "gte") return x >= n(y); if (op === "lte") return x <= n(y); if (op === "gt") return x > n(y); if (op === "lt") return x < n(y); throw new Error(`ฐานปลอมไม่รู้จัก ${k}.${op}`); });
 });
+/** เปิดเฉพาะข้อ RC: ใบแคมเปญ + ผู้รับที่จำสถานะจริง (เขียนแล้วอ่านกลับได้ · updateMany ต้องตรงเงื่อนไข) · onOp = แทรกเหตุการณ์ก่อนคำสั่ง */
+let table: { c: Any[]; r: Any[] } | null = null;
+let onOp: ((m: string, op: string, t: { c: Any[]; r: Any[] }) => void | Promise<void>) | null = null;
+let clock = 0;
+const tableOp = (m: string, op: string, a: Any): Any => {
+  const camp = m === "mktCampaign", rows = camp ? table!.c : table!.r, w = a?.where ?? {}, got = rows.filter((x) => hits(w, x));
+  const write = (x: Any) => Object.assign(x, Object.fromEntries(Object.entries(a.data).filter(([, v]) => v !== undefined)), camp && a.data.updatedAt === undefined ? { updatedAt: new Date(Date.now() + ++clock) } : {});
+  if (op === "findFirst" || op === "findUnique") return got[0] ? structuredClone(got[0]) : null;
+  if (op === "findMany") return structuredClone(got.slice(0, a?.take ?? got.length));
+  if (op === "count") return got.length;
+  if (op === "groupBy") { const by = a.by[0]; return [...new Set(got.map((x) => x[by]))].map((v) => ({ [by]: v, _count: { _all: got.filter((x) => x[by] === v).length } })); }
+  dbLog?.push({ m, op, data: a?.data, where: w });
+  if (op === "update") { if (!got[0]) throw new Error("ไม่พบแถว"); return structuredClone(write(got[0])); }
+  if (op === "updateMany") { got.forEach(write); return { count: got.length }; }
+  if (op === "createMany") { let k = 0; for (const d of a.data) if (!rows.some((x) => x.campaignId === d.campaignId && x.customerId === d.customerId)) { rows.push({ id: `r-${d.customerId}`, status: "PENDING", sentAt: null, openedAt: null, usedAt: null, voucherId: null, saleSatang: null, ...d }); k++; } return { count: k }; }
+  throw new Error(`ฐานปลอมไม่รู้จัก ${m}.${op}`);
+};
 const same = (a: Any, b: Any) => (a instanceof Date ? a.getTime() : a) === (b instanceof Date ? b.getTime() : b);
 const model = (m: string) => new Proxy({}, {
   get: (_t, op: string) => async (a: Any) => {
     const w = a?.where ?? {};
     if (broken.has(`${m}.${op}`)) throw new Error(`ฐานล้ม ${m}.${op}`);
+    if (table) await onOp?.(m, op, table);
+    if (table && (m === "mktCampaign" || m === "mktRecipient")) return tableOp(m, op, a);
     if (people && m === "customer" && (op === "findMany" || op === "count")) { const got = people.filter((c) => hits(w, c)); return op === "count" ? got.length : got; }
     if (op === "findMany" && lists[m]) return lists[m];
     if (m === "coupon" && op === "findMany" && w.code?.in) return COUPONS.filter((c) => w.code.in.includes(c)).map((code) => ({ ...row(code), id: code, code }));
@@ -489,7 +509,7 @@ const patch = async (from: Any, input: Any, op = "campaigns.update"): Promise<{ 
   stored.mktCampaign = [from]; stored.memberSegment = [seg()]; dbLog = [];
   let out = "ok", reply: Any = null;
   try { reply = (await runOp(MEMBER_OPS.find((o: Any) => o.id === op), API, { input, params: { id: ID }, requestId: "r" })).data; } catch (e) { const m = errOf(e); out = `${m.status} ${m.message_th}`; }
-  const w = dbLog!.filter((x) => x.m === "mktCampaign" && (x.op === "update" || x.op === "create")); dbLog = null;
+  const w = dbLog!.filter((x) => x.m === "mktCampaign" && (x.op === "update" || x.op === "updateMany" || x.op === "create")); dbLog = null;
   const wrote = w[0]?.data ?? null;
   return { out, reply, wrote, after: wrote ? { ...from, ...Object.fromEntries(Object.entries(wrote).filter(([, v]) => v !== undefined).map(([k, v]) => [k, k === "variantB" && v && typeof v === "object" && !Object.keys(v as Any).length ? null : v])) } : from };
 };
@@ -590,6 +610,134 @@ chk("HL.1", `คำเตือนสถานะการส่งจบภา�
 const onlyOthers = await indirect("member_coupon_toggle", { couponId: CP, active: false }, { mktCampaign: others }), noOthers = await indirect("member_coupon_toggle", { couponId: "SAVE-20", active: false }, { mktCampaign: due });
 console.log(`    [คูปองที่ระบบอื่นใช้ร่วม]\n      ${short0(onlyOthers)}`);
 chk("HL.2", "คูปองที่แคมเปญของระบบสมาชิกอื่นในร้านใช้: บอกจำนวนเท่านั้น ไม่มีชื่อ/เวลา (ไม่นับคูปองอื่น) · ไม่มีใครใช้ = ไม่มีบรรทัด", onlyOthers.full.includes(ALSO) && !/ชื่อลับ|2641|2642|ใบแรก/.test(onlyOthers.full) && !noOthers.full.includes("⚠"), `${onlyOthers.full} ‖ ${noOthers.full}`);
+// ═══ RC — ทางที่ข้อความแคมเปญออกถึงลูกค้า (ฐานปลอมที่จำสถานะ: ใบ + ผู้รับ · แทรกเหตุการณ์ระหว่างคำสั่งได้) ═══
+const { sendCampaign: sendV1 } = (await import("@/lib/modules/marketing/service")) as Any;
+const crew = people!, P6 = Array.from({ length: 6 }, (_v, i) => ({ ...crew[i]!, email: `p${i}@example.com`, visits12m: i }));
+people = P6;
+type Run = { mails: string[]; w: Any[]; c: Any; r: Any[]; out: string };
+const mailTo = (box: string[], extra?: (n: number) => Promise<void>) => ({ email: async (q: Any) => { box.push(q.customerId); await extra?.(box.length); return { ok: true }; } });
+/** ใบ + ผู้รับที่จำสถานะ แล้วลงมือ `act` · hook ถูกเรียกก่อนทุกคำสั่งของฐาน */
+const rc = async (c: Any, r: Any[], act: (deps: Any, box: string[]) => Promise<Any>, hook: typeof onOp = null, extra?: (n: number) => Promise<void>): Promise<Run> => {
+  table = { c: [structuredClone(c)], r: structuredClone(r) }; onOp = hook; dbLog = []; stored.memberSegment = [seg()];
+  lists = { memberConsent: P6.map((x) => ({ customerId: x.id, channel: "EMAIL" })), memberChannelIdentity: [], memberPushDevice: [] };
+  const mails: string[] = [];
+  const out = await act(mailTo(mails, extra), mails).then((v: Any) => `ok ${j(v)}`, (e: Any) => { const m = errOf(e); return `${m.status} ${m.message_th}`; });
+  const got = { mails, w: dbLog!, c: table!.c[0], r: table!.r, out };
+  table = null; onOp = null; dbLog = null; lists = {};
+  return got;
+};
+const mailRow = (x: Any = {}) => auRow({ status: "DRAFT", scheduledAt: null, channel: "EMAIL", channels: ["EMAIL"], content: { email: { subject: "ส", body: "โปร" } }, segmentJson: { definition: DEF(2) }, updatedAt: new Date(Date.now() - 3 * DAYS), ...x });
+const v1Row = (x: Any = {}) => mailRow({ memberSystemId: null, channels: [], content: {}, message: "โปรเก่า", segmentJson: { memberSystemId: "sys" }, ...x });
+const v1Recip = (id: string, x: Any = {}) => ({ id: `r-${id}`, campaignId: ID, customerId: id, status: "PENDING", sentAt: new Date("2026-01-01T00:00:00Z"), variant: null, channel: null, error: null, ...x });
+const send = (now?: Date) => (deps: Any) => MKT.sendCampaignV2(mctx, mOwner, ID, { deps, ...(now ? { now } : {}) });
+/** งานตามเวลา: ฉีดตัวส่งจำลองไม่ได้ (โค้ดก่อนแก้) = ไม่ให้ใครยินยอม ⇒ ไม่มีข้อความจริงออก */
+const cronDeps = /opts\.deps/.test(String(MKT.sendDueCampaigns));
+const DUE = new Date("2026-12-26T05:00:00Z"), at = (ms: number) => new Date(DUE.getTime() + ms), cron = (now = at(1)) => (deps: Any) => { if (!cronDeps) lists.memberConsent = []; return MKT.sendDueCampaigns({ now, deps }); };
+const wrote = (x: Run) => x.w.filter((q) => ["mktCampaign", "mktRecipient", "outboxEvent"].includes(q.m));
+const told = (x: Run) => x.w.filter((q) => q.m === "appNotification").map((q) => `${q.data.title} | ${q.data.body}`), opsOf = (x: Run) => x.w.filter((q) => q.m === "opsEvent").map((q) => `${q.data.level} ${q.data.source} ${q.data.message}`);
+const brief = (x: Run) => j({ out: x.out, mails: x.mails, status: x.c.status, sentAt: x.c.sentAt, scheduledAt: x.c.scheduledAt, r: x.r.map((q) => [q.customerId, q.status]), told: told(x), ops: opsOf(x) });
+
+// ── ข้อ 1: ใบรุ่นแรก ──
+const oldSent = v1Row({ status: "SENT", sentAt: new Date("2026-01-01T00:00:00Z") });
+const f1 = {
+  ส่งแล้วรุ่นแรก: await rc(oldSent, ["p00", "p01", "p02"].map((i) => v1Recip(i)), send()),
+  ร่างรุ่นแรก: await rc(v1Row(), [], send()), ร่างรุ่นแรกตั้งเวลา: await rc(v1Row({ scheduledAt: FUTURE }), [], send()),
+};
+const patched = (await patch(v1Row(), { name: "แก้แล้ว" })).after;
+const faked = await rc(patched, [], async () => sendV1({ tenantId: "t", systemId: "mkt" }, ID));
+const f1b = { เว็บรุ่นแรกหลังแก้: await rc(faked.c, faked.r.map((x) => ({ error: null, status: "PENDING", ...x })), send()), เว็บรุ่นแรกหลังแก้มีเวลา: await rc({ ...faked.c, scheduledAt: FUTURE }, faked.r.map((x) => ({ error: null, status: "PENDING", ...x })), send()), แก้แล้ว: await rc(patched, [], send()), มีร่องรอย: await rc(mailRow({ segmentJson: { definition: { groups: [] } } }), [v1Recip("p01")], send()), ตั้งเวลา: await rc(v1Row({ status: "SCHEDULED", scheduledAt: DUE }), [], cron()) };
+for (const [k, x] of Object.entries({ ...f1, ...f1b })) console.log(`    [${k}] ${brief(x)}`);
+chk("RC.1", "ใบรุ่นแรกที่ขึ้นว่าส่งแล้ว/ยังไม่เคยบันทึกในระบบใหม่: ส่ง/ตั้งเวลา = ปฏิเสธ บอกวิธีทำต่อ ไม่มีอีเมล ไม่เขียนอะไร", Object.values(f1).every((x) => /^(409|422) /.test(x.out) && /รุ่นแรก/.test(x.out) && x.mails.length === 0 && wrote(x).length === 0) && /สร้างแคมเปญใหม่/.test(f1.ส่งแล้วรุ่นแรก.out) && /บันทึก/.test(f1.ร่างรุ่นแรก.out), Object.values(f1).map(brief).join(" ‖ "));
+chk("RC.2", "ใบรุ่นแรกที่แก้แล้ว + ปุ่มส่งของเว็บรุ่นแรก (SENT ปลอม · แถวผู้รับมี sentAt): ส่งซ้ำไม่ได้ แม้มีเวลาส่งในอนาคตค้าง", faked.c.status === "SENT" && faked.r.length === 6 && [f1b.เว็บรุ่นแรกหลังแก้, f1b.เว็บรุ่นแรกหลังแก้มีเวลา].every((x) => /^(409|422) /.test(x.out) && x.mails.length === 0 && x.c.status === "SENT"), `${brief(faked)} ‖ ${brief(f1b.เว็บรุ่นแรกหลังแก้)} ‖ ${brief(f1b.เว็บรุ่นแรกหลังแก้มีเวลา)}`);
+chk("RC.3", "ใบรุ่นแรกที่แก้และบันทึกแล้ว = ส่งได้ปกติ · คนที่มี sentAt แล้วไม่ได้ซ้ำในทุกกรณี", f1b.แก้แล้ว.out.startsWith("ok") && f1b.แก้แล้ว.mails.length === 6 && f1b.มีร่องรอย.out.startsWith("ok") && j([...f1b.มีร่องรอย.mails].sort()) === j(P6.map((x) => x.id).filter((x) => x !== "p01")), `${brief(f1b.แก้แล้ว)} ‖ ${brief(f1b.มีร่องรอย)}`);
+chk("RC.4", "งานตามเวลาเจอใบรุ่นแรกที่ตั้งเวลา: ไม่ส่ง กลับเป็นร่าง แจ้ง+บันทึกเหตุ ไม่ค้างเงียบ", f1b.ตั้งเวลา.mails.length === 0 && f1b.ตั้งเวลา.c.status === "DRAFT" && f1b.ตั้งเวลา.c.scheduledAt === null && told(f1b.ตั้งเวลา).length === 1 && opsOf(f1b.ตั้งเวลา).length === 1, brief(f1b.ตั้งเวลา));
+
+// ── ข้อ 2: ชนกับงานตามเวลา ──
+const dueRow = (x: Any = {}) => mailRow({ status: "SCHEDULED", scheduledAt: DUE, scheduledBy: "u", ...x });
+const once = (when: (m: string, op: string, n: number) => boolean, what: (c: Any) => void | Promise<void>): typeof onOp => { let done = false, n = 0; return async (m, op, t) => { if (done || !when(m, op, ++n)) return; done = true; await what(t.c[0]); }; };
+const touch = (c: Any, x: Any) => Object.assign(c, x, { updatedAt: new Date(Date.now() + 5) });
+const afterList = (m: string, op: string) => m === "mktCampaign" && op === "findFirst"; // รายการถูกดึงไปแล้ว ใบถูกอ่านทีละใบ
+const inPlan = (m: string, op: string) => m === "customer" && op === "findMany"; // อ่านใบแล้ว ยังไม่เริ่มส่ง
+const cr = async (what: Any, when: typeof afterList = afterList) => rc(dueRow(), [], cron(), once(when, (c) => { touch(c, what); }));
+const f2 = { แก้เป็นร่าง: await cr({ status: "DRAFT", scheduledAt: null }), ยกเลิก: await cr({ status: "CANCELLED" }), เลื่อนเวลา: await cr({ scheduledAt: FUTURE }), แก้ข้อความหลังอ่าน: await cr({ content: { email: { subject: "ส", body: "ใหม่" } } }, inPlan), ยกเลิกหลังอ่าน: await cr({ status: "CANCELLED" }, inPlan), ปกติ: await rc(dueRow(), [], cron()) };
+for (const [k, x] of Object.entries(f2)) console.log(`    [${k}] ${brief(x)}`);
+const untouched = (x: Run, status: string) => x.mails.length === 0 && x.r.length === 0 && x.c.status === status;
+chk("RC.5", "ใบที่ถูกแก้/ยกเลิก/เลื่อนเวลา หลังถูกดึงรายการแต่ก่อนส่ง = ไม่ส่งใคร ไม่ทับสถานะ", untouched(f2.แก้เป็นร่าง, "DRAFT") && untouched(f2.ยกเลิก, "CANCELLED") && untouched(f2.เลื่อนเวลา, "SCHEDULED") && untouched(f2.แก้ข้อความหลังอ่าน, "SCHEDULED") && untouched(f2.ยกเลิกหลังอ่าน, "CANCELLED") && f2.ปกติ.c.status === "SENT" && f2.ปกติ.c.sentAt !== null && f2.ปกติ.r.length === 4, Object.entries(f2).map(([k, x]) => `${k} ${brief(x)}`).join(" ‖ "));
+const two = await rc(dueRow(), [], async (d) => { return Promise.all([cron()(d), cron()(d)]); }), twoSend = await rc(mailRow(), [], async (d) => Promise.all([0, 1].map(() => send()(d).then((v: Any) => v.sent, (e: Any) => errOf(e).status))));
+console.log(`    [สองรอบซ้อน] ${brief(two)}\n    [กดส่งซ้อน] ${brief(twoSend)}`);
+const rounds = (x: Run) => (JSON.parse(x.out.slice(3)) as Any[]);
+chk("RC.6", "งานตามเวลาสองรอบซ้อน / กดส่งซ้อนสองครั้ง: ใบเดียวส่งรอบเดียว คนละฉบับเดียว รอบที่ชนได้ 409", rounds(two).reduce((s, x) => s + x.campaigns, 0) === 1 && new Set(two.mails).size === two.mails.length && twoSend.mails.length === 4 && new Set(twoSend.mails).size === 4 && j(rounds(twoSend).sort()) === j([4, 409]), `${brief(two)} ‖ ${brief(twoSend)}`);
+const swallow = (c: Any) => { touch(c, { status: "SENT", sentAt: DUE }); };
+const doPatch = async () => (await runOp(MEMBER_OPS.find((o: Any) => o.id === "campaigns.update"), API, { input: { name: "ทับ" }, params: { id: ID }, requestId: "r" })).data;
+const anyWrite = (m: string, o: string) => m === "mktCampaign" && (o === "update" || o === "updateMany");
+const f2w = { แก้ชนส่ง: await rc(dueRow({ scheduledAt: FUTURE }), [], doPatch, once(anyWrite, swallow)), ยกเลิกชนส่ง: await rc(dueRow({ scheduledAt: FUTURE }), [], () => MKT.cancelCampaign(mctx, mOwner, ID), once(anyWrite, swallow)), แก้ชนแก้: await rc(dueRow({ scheduledAt: FUTURE }), [], doPatch, once((m, o) => m === "mktCampaign" && o === "findFirst", () => {})) };
+let reads = 0; const twoEdits = await rc(dueRow({ scheduledAt: FUTURE }), [], doPatch, async (m, o, t) => { if (m === "mktCampaign" && o === "findFirst" && ++reads === 2) touch(t.c[0], { content: { email: { subject: "ส", body: "คนอื่นเพิ่งแก้" } } }); });
+console.log(`    [แก้ชนส่ง] ${brief(f2w.แก้ชนส่ง)}\n    [ยกเลิกชนส่ง] ${brief(f2w.ยกเลิกชนส่ง)}\n    [สองคนแก้พร้อมกัน] ${twoEdits.out} ${j(twoEdits.c.content)}`);
+const CLASH = "409 แคมเปญกำลังถูกส่งหรือเพิ่งถูกแก้ ลองใหม่";
+chk("RC.7", "แก้/ยกเลิกชนกับงานที่เพิ่งส่งเสร็จ = 409 ไม่ทับ SENT · สองคนแก้พร้อมกัน = 409 ไม่ทับของคนแรก · ไม่ชน = ผ่าน", [f2w.แก้ชนส่ง, f2w.ยกเลิกชนส่ง].every((x) => x.out === CLASH && x.c.status === "SENT" && x.c.name === "แคมเปญเดิม") && f2w.แก้ชนแก้.out.startsWith("ok") && twoEdits.out === CLASH && twoEdits.c.content.email.body === "คนอื่นเพิ่งแก้", `${brief(f2w.แก้ชนส่ง)} ‖ ${brief(f2w.ยกเลิกชนส่ง)} ‖ ${twoEdits.out}`);
+let midPatch = "";
+const stop = await rc(mailRow({ scheduledBy: "u" }), [], send(), null, async (k) => { if (k === 2) await MKT.cancelCampaign(mctx, mOwner, ID); }), editMid = await rc(mailRow(), [], send(), null, async (k) => { if (k === 2) midPatch = await doPatch().then(() => "ok", (e: Any) => `${errOf(e).status} ${errOf(e).message_th}`); });
+console.log(`    [ยกเลิกระหว่างส่ง] ${brief(stop)}\n    [แก้ระหว่างส่ง] ${midPatch} · ${brief(editMid)}`);
+chk("RC.8", "ยกเลิกระหว่างส่ง: คนที่เหลือไม่ได้รับ สถานะยังเป็นยกเลิก บันทึกเหตุ + แจ้งว่าออกไปแล้วกี่คน · แก้ระหว่างส่ง = 409 ใบส่งครบตามเดิม", stop.mails.length === 2 && stop.c.status === "CANCELLED" && opsOf(stop).some((x) => x.startsWith("WARN")) && told(stop).some((x) => x.includes("2 คน")) && midPatch.startsWith("409 ") && editMid.mails.length === 4 && editMid.c.status === "SENT" && editMid.c.name === "แคมเปญเดิม", `${brief(stop)} ‖ ${midPatch} ${brief(editMid)}`);
+const HALF = [{ ...v1Recip("p02"), status: "SENT", variant: "A", channel: "EMAIL" }, { ...v1Recip("p03"), status: "SENDING", sentAt: null }, { ...v1Recip("p04"), sentAt: null }];
+const claimed = (ago: number) => dueRow({ status: "SENT", sentAt: null, updatedAt: at(-ago) });
+const boom = async (c: Any, act: Any) => { broken.add("mktRecipient.createMany"); const x = await rc(c, [], act); broken.clear(); return x; };
+const f2r = { ค้างกลางคัน: await rc(claimed(2 * 3_600_000), HALF, cron()), กำลังส่งอยู่: await rc(claimed(60_000), HALF, cron()), ค้างนานมาก: await rc(claimed(9 * DAYS), HALF, cron()), ฐานล้มระหว่างส่ง: await boom(dueRow(), cron()), กดซ้ำระหว่างส่ง: await rc({ ...claimed(0), updatedAt: new Date(), scheduledAt: null }, HALF, send()) };
+for (const [k, x] of Object.entries(f2r)) console.log(`    [${k}] ${brief(x)}`);
+chk("RC.9", "งานที่ดับกลางคัน: รอบถัดไปทำต่อเฉพาะคนที่ยังไม่ถึงคิว (คนที่ไม่รู้ผลไม่ส่งซ้ำ) · ที่กำลังส่งอยู่/ค้างนานมากไม่ถูกแตะ · ฐานล้มก่อนส่ง = กลับไปรอตามเวลาเดิม · กดส่งซ้ำระหว่างส่ง = 409", !f2r.ค้างกลางคัน.mails.some((x) => x === "p02" || x === "p03") && f2r.ค้างกลางคัน.c.sentAt !== null && f2r.ค้างกลางคัน.r.length === 4 && !f2r.ค้างกลางคัน.r.some((x) => x.status === "SENDING") && [f2r.กำลังส่งอยู่, f2r.ค้างนานมาก].every((x) => x.mails.length === 0 && x.c.sentAt === null && x.r.length === 3) && f2r.ฐานล้มระหว่างส่ง.c.status === "SCHEDULED" && f2r.กดซ้ำระหว่างส่ง.out.startsWith("409 ") && f2r.กดซ้ำระหว่างส่ง.mails.length === 0, Object.entries(f2r).map(([k, x]) => `${k} ${brief(x)}`).join(" ‖ "));
+
+// ── ข้อ 3 + 5: กลุ่มที่อ่านไม่ออก/ใช้ไม่ได้ ──
+const NOPE = { groups: [{ conditions: [{ field: "nope", op: "eq", value: 1 }] }] };
+const ODD: [string, Any][] = [["tags", { tags: ["VIP"], memberSystemId: "sys" }], ["birthdayMonth", { birthdayMonth: 5 }], ["minSpent", { minSpent: 5000 }], ["null", null], ["array", [1]], ["string", "x"], ["กลุ่มไม่มีเงื่อนไข", { segmentId: "x", name: "VIP", definition: null }], ["ระดับ+tags", { tier: "GOLD", tags: ["a"] }], ["definition:false", { definition: false }], ["definition:{}", { definition: {} }], ["definition+คีย์แปลก", { definition: { groups: [] }, tags: ["VIP"] }], ["definition.tags", { definition: { groups: [], tags: ["VIP"] } }], ["tier ไม่ใช่ข้อความ", { tier: 5 }], ["ยอดไม่ใช่ตัวเลข", { minSpentSatang: "abc" }]];
+const EVERY: [string, Any][] = [["{}", {}], ["memberSystemId", { memberSystemId: "sys" }], ["groups ว่าง", { definition: { groups: [] } }], ["groups ว่าง+เจ้าของ", { memberSystemId: "sys", definition: { groups: [] } }], ["กลุ่มทุกคน", { segmentId: "x", name: "ทุกคน", definition: { groups: [] } }]];
+const UNREAD = "อ่านกลุ่มเป้าหมายไม่ออก — ต้องตั้งกลุ่มใหม่ก่อนส่ง", oddBad: string[] = [];
+let oddCard: Card | null = null;
+const cardOf = async (c: Any, args: Any = { name: "ใหม่" }, s: Any = {}, who: Any = WHO) => { stored.mktCampaign = [c]; stored.memberSegment = [seg(s)]; const o = await mt.runMemberTool(who, "campaign_update", { campaignId: ID, ...args }); stored.mktCampaign = []; return (o.mode === "propose" ? { ok: true, full: o.summary, pub: o.publicHead, payload: o.payload } : { ok: false, full: `ERR ${j(o)}`, pub: "", payload: null }) as Card; };
+const previewOf = async (c: Any) => { stored.mktCampaign = [c]; const x = await MKT.previewCampaign(mctx, mOwner, ID).then((v: Any) => `ok ${v.audience}`, (e: Any) => e.message); stored.mktCampaign = []; return x; };
+for (const [k, s] of ODD) {
+  const c = dueRow({ segmentJson: s }), sent = await rc(c, [], cron()), hand = await rc({ ...c, status: "DRAFT", scheduledAt: null }, [], send()), p = await patch({ ...c, scheduledAt: FUTURE }, { name: "ใหม่" }), fix = await patch({ ...c, scheduledAt: FUTURE }, { definition: DEF(3) }), cd = await cardOf({ ...c, scheduledAt: FUTURE }), pv = await previewOf(c);
+  oddCard ??= cd;
+  const no = [sent.r.length || sent.mails.length ? "งานตามเวลาส่ง" : "", sent.c.status !== "DRAFT" || told(sent).length !== 1 || opsOf(sent).length !== 1 ? `ไม่ถอยเป็นร่าง/ไม่แจ้ง (${sent.c.status})` : "", hand.mails.length || hand.out.startsWith("ok") ? `กดส่งแล้วออก ${hand.mails.length}` : "", p.out === "ok" || !/ส่งกลุ่ม/.test(p.out) ? `PATCH {name} ${p.out}` : "", fix.out !== "ok" ? `PATCH กลุ่มใหม่ ${fix.out}` : "", !cd.full.includes(`กลุ่มเป้าหมาย: ${UNREAD}`) || /ทุกคน/.test(cd.full) ? "การ์ดไม่บอก" : "", !pv.includes("อ่านกลุ่มเป้าหมายไม่ออก") ? `พรีวิว ${pv}` : ""].filter(Boolean);
+  if (no.length) oddBad.push(`${k}: ${no.join(", ")}`);
+}
+for (const [k, s] of EVERY) { const pv = await previewOf(dueRow({ segmentJson: s })); if (pv !== "ok 6") oddBad.push(`${k} ควรเป็นทุกคน: ${pv}`); }
+console.log(`    [การ์ดกลุ่มที่อ่านไม่ออก]\n      ${short0(oddCard!)}`);
+chk("RC.10", `เงื่อนไขกลุ่มที่อ่านไม่ออก (${ODD.length} รูป): งานตามเวลาไม่ส่ง ถอยเป็นร่าง+แจ้ง · กดส่งไม่ออก · การ์ด/พรีวิวบอกว่าอ่านไม่ออก · PATCH ที่ไม่ส่งกลุ่ม = ปฏิเสธบอกให้ส่งกลุ่ม · รูปที่หมายถึงทุกคนจริง (${EVERY.length}) ยังเป็นทุกคน`, oddBad.length === 0, oddBad.join(" ‖ "));
+const rest5 = async (op: string, input: Any) => { stored.mktCampaign = [mailRow()]; stored.memberSegment = [seg()]; dbLog = []; const x = await runOp(MEMBER_OPS.find((o: Any) => o.id === op), API, { input, params: { id: ID }, requestId: "r" }).then(() => ({ status: 200 }), (e: Any) => errOf(e)); const n = dbLog!.filter((q) => q.m === "mktCampaign").length; dbLog = null; stored.mktCampaign = []; return { ...x, n }; };
+const NEW = { name: "ก", channels: ["LINE"], content: { line: "x" } }, STATUS_BAD = { groups: [{ conditions: [{ field: "status", op: "gte", value: 1 }] }] };
+const f5 = [await rest5("campaigns.create", { ...NEW, definition: NOPE }), await rest5("campaigns.update", { definition: NOPE }), await rest5("campaigns.update", { definition: STATUS_BAD }), await rest5("campaigns.update", { definition: { tags: ["VIP"] } }), await rest5("campaigns.update", { definition: { groups: [], tags: ["VIP"] } })];
+const direct = await (async () => { stored.mktCampaign = [mailRow()]; dbLog = []; const o = await MKT.updateCampaignV2(mctx, mOwner, ID, { ...NEW, definition: NOPE }).then(() => "ok", (e: Any) => e.message); const n = dbLog!.length; dbLog = null; stored.mktCampaign = []; return `${n} ${o}`; })();
+const segBad = await (async () => { stored.mktCampaign = [mailRow()]; stored.memberSegment = [seg({ definition: { tags: ["VIP"] } })]; dbLog = []; const o = await MKT.updateCampaignV2(mctx, mOwner, ID, { ...NEW, segmentId: ID }).then(() => "ok", (e: Any) => e.message); const n = dbLog!.length; dbLog = null; stored.mktCampaign = []; return `${n} ${o}`; })();
+const brokenDue = await rc(dueRow({ segmentJson: { definition: NOPE } }), [], cron());
+console.log(`    ${j(f5)}\n    ${direct}\n    [กลุ่มที่บันทึกไว้นิยามเสีย] ${segBad}\n    ${brief(brokenDue)}`);
+chk("RC.11", "definition ที่ใช้ไม่ได้ (สร้าง/แก้ · REST และบริการตรง · กลุ่มที่บันทึกไว้ซึ่งนิยามเสีย): 422 บอกช่องที่ใช้ไม่ได้ ไม่เขียน · ใบเก่าที่ถือไว้: งานตามเวลาถอยเป็นร่าง+แจ้ง", f5.every((x: Any) => x.status === 422 && x.n === 0 && x.details?.[0]?.path === "definition") && f5[0]!.message_th.includes("nope") && direct.startsWith("0 ") && direct.includes("nope") && segBad.startsWith("0 ") && !segBad.endsWith("ok") && brokenDue.c.status === "DRAFT" && brokenDue.c.scheduledAt === null && told(brokenDue).length === 1 && opsOf(brokenDue).length === 1, `${j(f5)} ‖ ${direct} ‖ ${segBad} ‖ ${brief(brokenDue)}`);
+
+// ── ข้อ 4 + 6: การ์ด ──
+people = crew;
+const T_CH = "⚠ กลุ่มเป้าหมายเปลี่ยน", pick = (v: string) => ({ groups: [{ conditions: [{ field: "memberCode", op: "in", value: v.split(",") }] }] });
+const seven = auRow({ segmentJson: { definition: DEF(5) } });
+const f4 = { เท่าทุกคน: await cardOf(seven, { definition: DEF(0) }), คนละกลุ่มเท่ากัน: await cardOf(seven, { definition: pick("M0,M1,M2,M3,M4,M5,M6") }), เล็กลงแต่คนละคน: await cardOf(seven, { definition: pick("M0,M1") }), เดิมอ่านไม่ออก: await cardOf(auRow({ segmentJson: { tags: ["VIP"] } }), { definition: DEF(3) }), เงื่อนไขเดิม: await cardOf(seven, { definition: DEF(5) }), กว้างขึ้น: await cardOf(seven, { definition: DEF(2) }) };
+const newAll = await (async () => { const o = await mt.runMemberTool(WHO, "campaign_draft_message", { ...NEW, definition: DEF(0) }); return { ok: true, full: o.summary ?? j(o), pub: o.publicHead ?? "", payload: null } as Card; })();
+broken.add("mktCampaign.findFirst"); const noCard = (e: Any): Card => ({ ok: false, full: `โยน ${e.message}`, pub: "", payload: null }), blind = [await cardOf(seven).catch(noCard), await cardOf(seven, { definition: DEF(3) }).catch(noCard)]; broken.clear();
+for (const [k, c] of Object.entries({ ...f4, สร้างเท่าทุกคน: newAll, อ่านใบเดิมไม่ได้: blind[0]!, อ่านใบเดิมไม่ได้เปลี่ยนกลุ่ม: blind[1]! })) console.log(`    [การ์ด ${k}]\n      ${short0(c)}`);
+const hasW = (c: Card, t: string) => warns(c).some((w) => w.startsWith(t));
+chk("RC.12", "คำเตือนกลุ่ม: จำนวน = ทุกคนแม้เงื่อนไขไม่ว่าง (สร้าง/แก้) · คนละกลุ่มขนาดเท่ากัน/เล็กลงแต่มีคนใหม่/กลุ่มเดิมอ่านไม่ออก = เปลี่ยน · เงื่อนไขเดิม = ไม่เตือน", [f4.เท่าทุกคน, newAll].every((c) => hasW(c, T_ALL)) && [f4.คนละกลุ่มเท่ากัน, f4.เล็กลงแต่คนละคน, f4.เดิมอ่านไม่ออก].every((c) => hasW(c, T_CH)) && warns(f4.เงื่อนไขเดิม).length === 1 && hasW(f4.กว้างขึ้น, "⚠ กลุ่มเป้าหมายกว้างขึ้น จาก 7 เป็น 10 คน"), [...Object.values(f4), newAll].map((c) => `${aud(c)} ${j(warns(c))}`).join(" ‖ "));
+chk("RC.13", "อ่านแคมเปญเดิมไม่ได้: \"ไม่ทราบกลุ่มเป้าหมาย\" ไม่ใช่ \"สมาชิกทุกคน (คงเดิม)\"", blind.every((c) => c.ok && hasW(c, blind.indexOf(c) === 0 ? "⚠ ไม่ทราบกลุ่มเป้าหมาย" : T_CH) && !/ทุกคน/.test(c.full)) && aud(blind[0]!) === "กลุ่มเป้าหมาย: ไม่ทราบกลุ่มเป้าหมาย — เปิดดูก่อนอนุมัติ", blind.map((c) => c.full).join(" ‖ "));
+const segCard = await cardOf(seven, { segmentId: ID }), segNew = await (async () => { stored.memberSegment = [seg()]; return (await mt.runMemberTool(WHO, "campaign_draft_message", { ...NEW, segmentId: ID })).payload; })();
+const confirm = async (payload: Any, op: string, s: Any) => { stored.mktCampaign = [seven]; stored.memberSegment = [seg(s)]; dbLog = []; const o = await mt.dispatchMemberKind({ ...WHO, role: "OWNER", userId: "u", proposalId: "p" }, `member.${op}`, payload).then(() => "ok", (e: Any) => e.message); const n = dbLog!.filter((x) => x.m === "mktCampaign").length; dbLog = null; stored.mktCampaign = []; return `${n} ${o}`; };
+const f4d = [await confirm(segCard.payload, "campaigns.update", {}), await confirm(segCard.payload, "campaigns.update", { definition: DEF(1) }), await confirm(segNew, "campaigns.create", { definition: DEF(1) }), await confirm(segNew, "campaigns.create", { name: "เปลี่ยนชื่อ" }), await confirm({ ...segCard.payload, audienceSeen: undefined }, "campaigns.update", { definition: DEF(1) })];
+console.log(`    ${j(f4d)}`);
+chk("RC.14", "กลุ่มที่บันทึกไว้ถูกแก้ระหว่างออกการ์ดกับกดยืนยัน = ปฏิเสธให้เสนอใหม่ ไม่เขียน · ไม่ถูกแก้/แค่เปลี่ยนชื่อ/ใบเก่าที่ไม่มีลายนิ้วมือ = ผ่าน", f4d[0] === "1 ok" && [f4d[1], f4d[2]].every((x) => x!.startsWith("0 ") && x!.includes("กลุ่มถูกแก้หลังจากเสนอ")) && f4d[3] === "1 ok" && f4d[4] === "1 ok", j(f4d));
+const BR = { ...WHO, unitAccess: ["A"] }, scoped = [await cardOf(seven, { definition: DEF(2) }, {}, BR), await cardOf(seven, { name: "x" }, {}, BR), await cardOf(seven, { segmentId: null }, {}, BR), await cardOf(seven, { definition: DEF(9) }, {}, BR)];
+console.log(`    [คนจำกัดสาขา]\n      ${scoped.map((c) => `${aud(c)} ${j(warns(c))}`).join("\n      ")}\n    [publicHead] ${f4.กว้างขึ้น.pub}`);
+chk("RC.15", "จำนวนคน: บรรทัดที่คืน AI ภายนอกไม่มีตัวเลขคน (ยังบอกว่ากว้างขึ้น/ทุกคน) · คนจำกัดสาขาเห็นเป็นคำ · คนไม่ถูกจำกัดเห็นตัวเลขเดิม", [...Object.values(f4), newAll, ...scoped].every((c) => !/\d[\d,]* (?:เป็น|คน)|\d คน/.test(c.pub)) && f4.กว้างขึ้น.pub.includes("⚠ กลุ่มเป้าหมายกว้างขึ้น") && f4.เท่าทุกคน.pub.includes(T_ALL) && scoped.every((c) => c.ok && !/\d คน/.test(c.full)) && hasW(scoped[0]!, "⚠ กลุ่มเป้าหมายกว้างขึ้น") && aud(scoped[0]!).endsWith("(กว้างขึ้น)") && aud(scoped[1]!).endsWith("(คงเดิม)") && hasW(scoped[2]!, T_ALL) && aud(scoped[3]!).endsWith("(แคบลง)") && aud(f4.กว้างขึ้น).includes("10 คน (เดิม 7 คน)"), `${[...Object.values(f4), newAll].map((c) => c.pub).join(" ‖ ")} ‖ ${scoped.map((c) => c.full).join(" ‖ ")}`);
+
+// ── ข้อ 7: อ่านใบบอกกลุ่มที่จะใช้ส่งจริง ──
+const seen7 = async (s: Any, x: Any = {}) => { stored.mktCampaign = [auRow({ segmentJson: s, ...x })]; const d = (await runOp(MEMBER_OPS.find((o: Any) => o.id === "campaigns.get"), API, { input: {}, params: { id: ID }, requestId: "r" })).data; stored.mktCampaign = []; return d?.audience; };
+const f7 = [await seen7({ definition: { groups: [] } }), await seen7({ definition: DEF(5) }), await seen7({ segmentId: "s", name: "ประจำ", definition: DEF(9) }, { segmentId: "s" }), await seen7({ tier: "GOLD", minSpentSatang: 300_000, memberSystemId: "sys" }), await seen7({ tags: ["VIP"] }), await seen7({ definition: NOPE }), await seen7({ memberSystemId: "sys" })];
+console.log(`    ${f7.map(j).join("\n    ")}`);
+chk("RC.16", "GET /campaigns/{id}: audience บอกชนิด เงื่อนไขที่แช่แข็งไว้ และประโยคไทย · อ่านไม่ออก/ใช้ไม่ได้ = unreadable ไม่ล้ม", j(f7.map((x) => x?.kind)) === j(["everyone", "definition", "segment", "legacy", "unreadable", "unreadable", "everyone"]) && j(f7[1]?.definition) === j(DEF(5)) && j(f7[2]?.definition) === j(DEF(9)) && f7[1]?.summary_th === "จำนวนครั้ง 12 เดือน ตั้งแต่ 5 ครั้ง" && f7[2]?.summary_th.includes("ประจำ") && f7[3]?.summary_th === "ระดับ GOLD · ยอดซื้อขั้นต่ำ 3,000 บาท" && f7[4]?.summary_th.includes("อ่านกลุ่มเป้าหมายไม่ออก") && f7[0]?.summary_th === "สมาชิกทุกคน" && !j(f7).includes(" คน\""), j(f7));
+
 people = null; stored.mktCampaign = []; stored.memberSegment = [];
 
 // ═══ OM — ข้อความถึงลูกค้าของเครื่องมืออื่น ═══
