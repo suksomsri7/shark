@@ -14,13 +14,13 @@ export type Member = Person & { role: BoardRole; shop: string };
 export type SetLabel = { id: string; name: string; color: string; cards: number | null };
 export type LabelText = { name: string; color: string };
 /** ส่วนที่แก้ได้ · null = ไม่รู้/ดูไม่ได้ */
-export type SetBase = { name: string; sees: Sees | null; unitId: string | null; unitName: string | null; members: Member[] | null; labels: SetLabel[] | null; /** สาขาที่ย้ายไปได้ · null = โหลดไม่ได้ · ไม่มี = ไม่ได้ถาม (เปลี่ยนสาขาไม่ได้อยู่แล้ว) */ units?: { id: string; name: string }[] | null };
+export type SetBase = { name: string; sees: Sees | null; unitId: string | null; unitName: string | null; members: Member[] | null; labels: SetLabel[] | null; /** สาขาที่ย้ายไปได้ · null = โหลดไม่ได้ · ไม่มี = ไม่ได้ถาม (เปลี่ยนสาขาไม่ได้อยู่แล้ว) */ units?: { id: string; name: string }[] | null; /** การ์ดบนบอร์ด (ในคำถามก่อนเก็บ) */ cards?: number; /** บอร์ดอยู่ในคลังแล้ว */ archived?: true };
 export type SetRead = SetBase & { role: BoardRole; viewerCan?: ViewerCan | null };
 
-const WHAT = ["rename", "sees", "unit", "members", "labelAdd", "labelEdit", "labelDrop"] as const;
+const WHAT = ["rename", "sees", "unit", "members", "labelAdd", "labelEdit", "labelDrop", "archive"] as const;
 export type SetWhat = (typeof WHAT)[number];
 export type SetCan = Record<SetWhat, boolean>;
-export type SetData = SetBase & { role: BoardRole; can: SetCan };
+export type SetData = SetBase & { role: BoardRole; can: SetCan; /** อยู่ในคลัง: คนนี้กู้ได้ไหม (null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก) */ canRestore?: boolean | null };
 export type SetNotice =
   | { kind: "denied"; what: SetWhat }
   /** names = คนที่ยังไม่ได้เพิ่ม */
@@ -33,6 +33,7 @@ export type SetApi = {
   addMember(userId: string, role: BoardRole, key: string): Promise<unknown>;
   setRole(userId: string, role: BoardRole, key: string): Promise<unknown>;
   dropMember(userId: string, key: string): Promise<unknown>;
+  archive(key: string): Promise<{ changed?: boolean }>;
   addLabel(l: LabelText, key: string): Promise<{ id: string; name: string; color: string }>;
   editLabel(id: string, l: Partial<LabelText>, key: string): Promise<unknown>;
   dropLabel(id: string, key: string): Promise<unknown>;
@@ -107,12 +108,13 @@ export class SettingsStore {
       labelAdd: edit && v?.createLabel !== false, // เปิดอยู่แล้วทุกรุ่น — ไม่บอกสิทธิ์รายข้อ = ปิดเมื่อถูกปฏิเสธ
       labelEdit: edit && v?.editLabel === true,
       labelDrop: edit && v?.deleteLabel === true,
+      archive: v?.archiveBoard === true, // เซิร์ฟเวอร์รวมบทบาท + สิทธิ์ + "ยังไม่อยู่ในคลัง" มาแล้ว · รุ่นก่อน K3k ไม่บอก = ไม่มีปุ่ม (เก็บแล้วกู้จากแอปไม่ได้)
     };
     return Object.fromEntries(WHAT.map((k) => [k, on[k] && !this.denied && !this.deps.shut.has(k)])) as SetCan;
   }
   private emit(): void {
     if (!this.base) return;
-    this.data = { ...this.ops.reduce((b, play) => play(b), this.base), role: this.info.role, can: this.can() };
+    this.data = { ...this.ops.reduce((b, play) => play(b), this.base), role: this.info.role, can: this.can(), ...(this.base.archived ? { canRestore: this.info.viewerCan?.restoreBoard ?? null } : {}) };
     if (this.alive) this.deps.onData(this.data);
   }
 
@@ -213,6 +215,13 @@ export class SettingsStore {
   /** op boards.update (ชื่ออย่างเดียว) */
   rename(name: string): Promise<void> {
     return this.typed({ what: "rename", at: "name", sig: name, play: (b) => ({ ...b, name }), send: (key) => this.deps.api.rename(name, key) });
+  }
+  /** op boards.archive — ผู้เรียกถามยืนยันแล้ว · โยน error ให้แผ่นแสดง · false = อยู่ในคลังอยู่แล้ว ไม่ได้เขียนอะไร */
+  async archive(): Promise<boolean> {
+    if (!this.can().archive) throw new Dropped(); // สิทธิ์เพิ่งหาย: ห้ามถือว่าเก็บแล้ว
+    let changed = true;
+    await this.typed({ what: "archive", at: "archive", sig: "1", play: (b) => b, send: async (key) => void (changed = (await this.deps.api.archive(key)).changed !== false) });
+    return changed;
   }
   /** op boards.update { visibility } — ผู้เรียกถามยืนยันแล้ว */
   setSees(sees: Sees): void {

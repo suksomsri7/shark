@@ -343,7 +343,8 @@ try {
     const lr = JSON.stringify(await call(G.tk, "kanban_list_rules", { boardId: b.id }));
     const { listRules } = (await import("@/lib/modules/kanban/automation" as string)) as Any;
     const web = JSON.stringify(await listRules({ tenantId: T, systemId: SYS, actorUserId: OWNER.userId }, { userId: OWNER.userId, role: "OWNER", unitAccess: ["*"], permissions: {} }, b.id));
-    chk("X.2", "รายการกฎทาง AI ไม่มีอีเมลพนักงานที่ไม่ได้ตั้งชื่อ · หน้าจอเดิมไม่เปลี่ยน", lr.includes("มอบหมาย") && !lr.includes("@qc.invalid") && web.includes("@qc.invalid"), [lr, web]);
+    const { personName } = (await import("@/lib/modules/kanban/people" as string)) as Any;
+    chk("X.2", "รายการกฎทาง AI ไม่มีอีเมลพนักงานที่ไม่ได้ตั้งชื่อ · หน้าเว็บก็ไม่แสดงอีเมล แสดงคำกลาง (K3b)", lr.includes("มอบหมาย") && !lr.includes("@qc.invalid") && web.includes("มอบหมาย") && !web.includes("@qc.invalid") && web.includes(personName(NN.userId, null)), [lr, web]);
     // สวิตช์ถูกปิดหลังจอง ก่อนย้าย
     const c = await mkCard("ปิดหลังจอง", B.todo);
     const bad: string[] = [];

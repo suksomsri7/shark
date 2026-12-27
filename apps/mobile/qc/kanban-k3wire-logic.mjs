@@ -210,8 +210,8 @@ await test("ข1 ชื่อก็เหมือนกัน · คำตอ�
 await test("409 จากรุ่นเนื้อหา: ข้อความอยู่ใน “ยังไม่ได้บันทึก” · โหลดการ์ดใหม่ · บันทึกซ้ำถามก่อนทับ แล้วส่งด้วยรุ่นล่าสุด", async () => {
   const r = await cardRig(page()); r.s.describe("ของฉัน"); await flush();
   await r.no("update", err(409, "state_conflict"));
-  eq([r.kinds(), r.s.data.unsent.detail, r.waiting()], ["described,conflict", { text: "ของฉัน", was: "ก" }, "open"], "เก็บไว้");
-  await r.ok("open", page({ text: "ของเขา", version: "v9" }));
+  eq([r.kinds(), r.s.data.unsent.detail, r.waiting()], ["described", { text: "ของฉัน", was: "ก" }, "open"], "เก็บไว้ · ยังไม่บอกเหตุ (บอร์ดในคลังใช้รหัสเดียวกัน — K7e R2)");
+  await r.ok("open", page({ text: "ของเขา", version: "v9" })); eq(r.kinds(), "described,conflict", "อ่านของจริงแล้วจึงบอก");
   eq([r.s.data.card.text, r.s.data.unsent.detail.text, r.s.describe("ของฉัน", "ก")], ["ของเขา", "ของฉัน", "changed"], "ถามก่อน");
   r.s.describe("ของฉัน", "ก", true); await flush();
   eq((await r.ok("update", { contentVersion: "v10" })).args[0], { description: "ของฉัน", version: "v9" }, "ทับโดยตั้งใจ"); eq(r.s.data.unsent.detail, null, "ไม่ค้าง");

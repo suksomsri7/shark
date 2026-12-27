@@ -8,7 +8,7 @@
 import type { BoardFetch } from "./boardStore";
 import { blankNotes, sameKey, type CardNotes, type Kept, type KeptStep } from "./drafts";
 import { applyMove, indexOfOrigin, locate, replayMove, type Anchors, type BoardRole, type KbColumn, type Origin } from "./model";
-import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
+import { clashed, codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 import { htmlToEditable, plainOf, toStored } from "./richtext";
 import type { CardPatch, CardViewer } from "./wire";
 
@@ -78,7 +78,7 @@ export type CardCan = Record<CardGroup, boolean> & { complete: boolean; people: 
 export const blindMirror = (k: CardInfo): boolean => k.mirror && !k.sourceKnown;
 /** ข้อความที่พิมพ์แล้วยังไม่ได้บันทึก */
 export type Unsent = { title: Kept | null; detail: Kept | null; steps: Pick<KeptStep, "id" | "listId" | "text">[] };
-export type CardData = { card: CardInfo; columns: KbColumn[]; can: CardCan; unsent: Unsent; now: number };
+export type CardData = { card: CardInfo; columns: KbColumn[]; /** บอร์ดของการ์ดอยู่ในคลัง (จาก boards.get): แก้อะไรไม่ได้ จอแสดงข้อความเดียวกับจอบอร์ด · restore null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก */ shelved?: { restore: boolean | null }; can: CardCan; unsent: Unsent; now: number };
 export type Tag = { id: string; name: string };
 /** add/remove = เฉพาะที่ผู้ใช้เปลี่ยน · all = ชุดเต็มหลังแก้ (ทางถอยของเซิร์ฟเวอร์รุ่นก่อนที่ตั้งได้แต่ทั้งชุด) */
 export type SetChange = { all: string[]; add: string[]; remove: string[] };
@@ -97,7 +97,7 @@ export type CardNotice =
   | { kind: "undone" }
   /** บันทึกรายละเอียดแล้ว / คืนข้อความเดิมแล้ว */
   | { kind: "described"; undo: CardUndo }
-  | { kind: "detailBack" }
+  | { kind: "detailBack"; /** ข้อความเดิมของรายละเอียด (ไม่ใช่คน/ป้าย) */ detail?: true }
   /** step = ขั้นตอนถูกลบจริงไปแล้ว · detail = รายละเอียดถูกแก้ต่อไปแล้ว */
   | { kind: "undoGone"; step?: boolean; detail?: boolean }
   /** ย้อนการย้ายข้ามบอร์ดไม่ได้ — เหตุอยู่ในข้อความของเซิร์ฟเวอร์ (คอลัมน์เต็ม · มีคนย้ายต่อ · หมดเวลา) */
@@ -116,6 +116,8 @@ export type CardNotice =
   | { kind: "denied"; what: CardGroup }
   /** มีคนแก้การ์ดก่อน ยังไม่ได้บันทึก — ข้อความอยู่ใน "ยังไม่ได้บันทึก" */
   | { kind: "conflict" }
+  /** ยังไม่ได้บันทึกเพราะบอร์ดอยู่ในคลัง (ข้อความที่พิมพ์ยังอยู่) */
+  | { kind: "shelved" }
   /** ไม่รู้คอลัมน์เดิม ให้จอเปิดแผ่นเลือกคอลัมน์ */
   | { kind: "pickColumn" }
   /** บอร์ดยังไม่มีคอลัมน์งานเสร็จ (บอร์ดเปล่าที่เพิ่งสร้าง) — ไม่ได้ส่งอะไร */
@@ -158,17 +160,22 @@ export type CardDeps = {
   nowMs(): number;
   sleep(ms: number): Promise<void>;
   onData(d: CardData): void;
-  onNotice(n: CardNotice): void;
+  /** `late` = เหตุของคำสั่งก่อนหน้าที่เพิ่งรู้หลังอ่านของจริง (เซิร์ฟเวอร์ที่บอกรุ่นเนื้อหาเท่านั้น) ⇒ ไม่ทับแถบที่ยังย้อนได้ */
+  onNotice(n: CardNotice, late?: boolean): void;
+  /** รายละเอียดที่แถบบอกว่าบันทึกแล้ว ยังไม่ได้บันทึก — เหตุตามมาหลังอ่านของจริง */
+  onUnsaved?(): void;
   onLoadError(e: unknown | null): void;
   /** บันทึกที่เซิร์ฟเวอร์สำเร็จ ⇒ จอบอร์ดโหลดใหม่ */
   onWritten(boardId: string): void;
+  /** ตั้งกำหนดส่งของใบนี้สำเร็จ (จอปฏิทินข้างหลังล้างข้อความล้มของใบนี้) */
+  onDated?(): void;
   /** ที่เก็บข้อความที่ยังไม่ได้บันทึก (อยู่นานกว่าจอ) */
   notes?: CardNotes;
   /** คำสั่งล้มหลังปิดจอไปแล้ว ⇒ ให้จออื่นบอกผู้ใช้ */
   onLateFail?(cardTitle: string): void;
 };
 
-type Base = { card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; copyOk: boolean; /** เซิร์ฟเวอร์คืนรหัสย้อนของการย้าย (K3f) */ sets: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
+type Base = { shelved?: { restore: boolean | null }; card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; copyOk: boolean; /** เซิร์ฟเวอร์คืนรหัสย้อนของการย้าย (K3f) */ sets: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
 type Apply = (b: Base) => Base;
 /** silent = บอร์ดไม่แสดงสิ่งนี้ (ขั้นตอน ความเห็น) ไม่ต้องให้บอร์ดโหลดใหม่ */
 type Op = { apply: Apply; silent?: boolean; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void };
@@ -205,6 +212,8 @@ export class CardStore {
   private copying = false;
   /** ชื่อป้าย → id ที่เคยเห็น */
   private tags = new Map<string, string>();
+  /** คำสั่งได้ 409 แล้วยังไม่ได้อ่านของจริง: บอร์ดอยู่ในคลังหรือไม่ · held = "มีคนแก้ก่อน" ที่ยังไม่ได้บอก เพราะอาจไม่ใช่เหตุนั้น */
+  private clash: { error: unknown; held: boolean; title: string } | null = null;
   private readonly notes: CardNotes;
 
   constructor(private readonly deps: CardDeps) {
@@ -213,6 +222,9 @@ export class CardStore {
 
   setAlive(on: boolean): void {
     this.alive = on;
+    if (on || !this.clash) return;
+    if (this.clash.held) this.deps.onLateFail?.(this.clash.title); // ปิดจอก่อนได้บอก
+    this.clash = null;
   }
 
   private now(): string {
@@ -224,7 +236,8 @@ export class CardStore {
   private emit(): void {
     const v = this.view();
     if (!v || !this.alive) return;
-    const edit = v.role === "EDITOR" || v.role === "ADMIN";
+    const live = !v.shelved && !v.card.archived;
+    const edit = !v.shelved && (v.role === "EDITOR" || v.role === "ADMIN");
     const w = v.card.viewer; // รู้สิทธิ์จริงตั้งแต่แรก · ไม่มี = เดาจากบทบาท แล้วปิดเมื่อถูกปฏิเสธ
     const ok = (g: CardGroup, may: keyof CardViewer) => edit && (!w || w[may] === true) && !v.card.archived && !this.denied.has(g);
     const move = ok("move", "move") && (!!w || v.moveOk);
@@ -234,11 +247,12 @@ export class CardStore {
     const steps = ok("edit", "update") && !blindMirror(v.card);
     // ใบสะท้อน: สำเนาจะได้แต่เปลือก (เนื้อหาอยู่ที่ต้นฉบับ) ⇒ ไม่มีแถวนี้
     const copy = edit && v.copyOk && !v.card.archived && !v.card.mirror && !this.denied.has("copy") && !!this.deps.api.duplicate;
-    const toBoard = w?.moveToBoard === true && !v.card.archived && !this.denied.has("toBoard") && !!this.deps.api.toBoard;
-    const watch = v.card.watching !== undefined && !v.card.archived && !this.denied.has("watch") && !!this.deps.api.watch;
+    const toBoard = w?.moveToBoard === true && live && !this.denied.has("toBoard") && !!this.deps.api.toBoard;
+    const watch = v.card.watching !== undefined && live && !this.denied.has("watch") && !!this.deps.api.watch;
     this.data = {
       card: v.card,
       columns: v.columns,
+      ...(v.shelved ? { shelved: v.shelved } : {}),
       can: {
         move,
         complete: w ? ok("move", "complete") : move,
@@ -273,6 +287,7 @@ export class CardStore {
       r = await this.deps.api.open();
     } catch (e) {
       if (!this.alive || my !== this.seq) return;
+      this.explain(null);
       // การ์ดหาย/ถูกถอดจากบอร์ดขณะเปิดอยู่ ⇒ ปิดเนื้อหา แม้เป็นการโหลดเบื้องหลัง
       if (statusOf(e) === 403 || statusOf(e) === 404) {
         this.base = null;
@@ -295,9 +310,19 @@ export class CardStore {
     if (at !== this.writes) return this.load(quiet);
     this.unsure = false;
     for (const l of r.card.tags ?? []) this.tags.set(l.name, l.id);
-    this.base = { card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true, copyOk: !r.board.viewerCan || r.board.viewerCan.createCard === true, sets: r.board.viewerCan?.bulkUpdate !== undefined };
+    this.base = { ...(r.board.archived ? { shelved: { restore: r.board.viewerCan?.restoreBoard ?? null } } : {}), card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true, copyOk: !r.board.viewerCan || r.board.viewerCan.createCard === true, sets: r.board.viewerCan?.bulkUpdate !== undefined };
     this.deps.onLoadError(null);
     this.emit();
+    this.explain(!!r.board.archived);
+  }
+  /** บอกเหตุของ 409 ตามของจริงที่เพิ่งอ่าน · null = อ่านไม่ได้: ใช้คำของเซิร์ฟเวอร์ แล้วรอการอ่านครั้งถัดไป */
+  private explain(shelved: boolean | null): void {
+    const x = this.clash;
+    if (!x) return;
+    this.clash = shelved === null ? { ...x, held: false } : null;
+    const late = !!this.base?.card.version;
+    if (shelved) this.deps.onNotice({ kind: "shelved" }, late);
+    else if (x.held) this.deps.onNotice(shelved === null ? { kind: "failed", error: x.error } : { kind: "conflict" }, late);
   }
 
   /** ขึ้นจอทันที → ส่งตามคิว → ยืนยันลง base หรือเอาออก · `send` คืนวิธีลง base ได้เอง (เช่นใส่ id จริง) */
@@ -333,8 +358,11 @@ export class CardStore {
         else if (!(e instanceof Dropped)) {
           const lost = unanswered(e);
           if (lost) this.gen++; // เน็ตตาย: ที่ค้างคิวไม่ต้องรอหมดเวลาทีละตัว
-          const clash = op.field && this.base?.card.version && statusOf(e) === 409 && codeOf(e) === "state_conflict";
-          if (this.alive) this.deps.onNotice(clash ? { kind: "conflict" } : { kind: "failed", error: e, n: lost ? this.pending : 1 });
+          // "มีคนแก้ก่อน" บอกหลังอ่านของจริงแล้วเท่านั้น (บอร์ดในคลังใช้รหัสเดียวกัน) · คำสั่งอื่นคำของเซิร์ฟเวอร์ตรงเหตุอยู่แล้ว
+          const held = clashed(e) && !!op.field && !!this.base?.card.version;
+          if (this.alive && clashed(e)) this.clash = { error: e, held: held || !!this.clash?.held, title };
+          if (this.alive && held && op.field === "detail") this.deps.onUnsaved?.();
+          if (this.alive && !held) this.deps.onNotice({ kind: "failed", error: e, n: lost ? this.pending : 1 });
         }
         throw e;
       } finally {
@@ -355,9 +383,14 @@ export class CardStore {
     if (!this.data?.can[group]) {
       more.keep?.(null); // สิทธิ์เพิ่งถูกปิดระหว่างพิมพ์
       this.emit();
+      if (more.keep) this.kept();
       return;
     }
     void this.write(group, apply, send, undefined, more).catch(() => {});
+  }
+  /** ข้อความที่พิมพ์ค้างไม่ได้ส่งเพราะบอร์ดเพิ่งถูกเก็บ (ช่องพิมพ์ถูกถอดไปแล้ว) = บอก ไม่เก็บเงียบ */
+  private kept(): void {
+    if (this.data?.shelved && this.alive) this.deps.onNotice({ kind: "shelved" });
   }
   private keyed<T>(run: (key: string) => Promise<T>): () => Promise<T> {
     const key = this.deps.newKey();
@@ -448,6 +481,7 @@ export class CardStore {
     const put = onCard((k) => ({ ...k, dueAt }));
     this.go("edit", put, async () => {
       const r = await send();
+      this.deps.onDated?.();
       return (b) => {
         const n = put(b);
         if (!n.card.version) return n;
@@ -728,7 +762,8 @@ export class CardStore {
     };
     if (!this.data?.can.steps) {
       keep(null);
-      return this.emit();
+      this.emit();
+      return this.kept();
     }
     const list = known ?? `tmp-l${this.tmp}`;
     const put = (listId: string, s: Step | null): Apply => onCard((k) => {
@@ -851,7 +886,7 @@ export class CardStore {
     if (u.kind === "detail") {
       // เทียบแบบที่เซิร์ฟเวอร์เก็บ (โหลดใหม่แล้วช่องว่างซ้ำหายไป ไม่ใช่มีคนแก้)
       if (!d?.can.edit || toStored(d.card.text) !== toStored(u.saved)) return this.deps.onNotice({ kind: "undoGone", detail: true });
-      this.deps.onNotice({ kind: "detailBack" });
+      this.deps.onNotice({ kind: "detailBack", detail: true });
       return this.setDetail(u.back, u.saved);
     }
     if (!d?.can.move) return;
