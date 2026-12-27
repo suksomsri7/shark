@@ -5,11 +5,11 @@
 // ⇒ path ไม่มี `/sys/{id}` (ต่างจากหน้าอื่นในแอป) และรวบงานจากบอร์ดงาน **ทุกระบบ** ของร้านมาไว้ที่เดียว
 //
 // 🔴 สิทธิ์ 2 ชั้น (fail-closed ทั้งคู่)
-//   ชั้นที่ 1 "เปิดหน้านี้ได้ไหม" = OWNER/MANAGER หรือมีคีย์ `crm.*` / `member.*` / `kanban.*` ตัวใดตัวหนึ่ง
-//   ชั้นที่ 2 "เห็นข้อมูลติดต่อไหม" = OWNER/MANAGER หรือมีคีย์ `crm.*` / `member.*` เท่านั้น
-//     ⇒ พนักงานที่เจ้าของติ๊กให้แค่บอร์ดงาน เห็น **ชื่อ + งานที่เชื่อม** เท่านั้น
-//        ไม่เห็นเบอร์/อีเมล/เลขผู้เสียภาษี/ที่อยู่ (ต่อยอดกติกาเดียวกับ K3.1 ที่ซ่อนชื่อลูกค้าในหลังการ์ด
-//        จากคนที่ไม่มีสิทธิ์โมดูลปลายทาง — ข้อมูลติดต่อของลูกค้าไม่ใช่ของแถมของสิทธิ์บอร์ดงาน)
+//   ชั้นที่ 1 "เปิดหน้านี้ได้ไหม" = OWNER/MANAGER หรือมีคีย์ `crm.*` / `member.*` หรือ `kanban.*` คู่กับ `account.*` (`canOpenParty` ใน ./access)
+//     ⇒ ใครเห็นชื่อ + ปุ่ม "เปิด" ในแถวเชื่อมของการ์ด (ด่าน PARTY.canView) ต้องเปิดหน้านี้ได้ · คีย์บอร์ดงานหรือบัญชีอย่างเดียวเปิดไม่ได้
+//        (คำสั่งเจ้าของ 27 ธ.ค. 2569)
+//   ชั้นที่ 2 "เห็นข้อมูลติดต่อไหม" = OWNER/MANAGER หรือมีคีย์ `crm.*` / `member.*` เท่านั้น (`canSeePartyContact`)
+//     ⇒ คนที่เปิดได้เพราะบอร์ดงาน + บัญชี เห็น **ชื่อ + งานที่เชื่อม** เท่านั้น ไม่เห็นเบอร์/อีเมล/เลขผู้เสียภาษี/ที่อยู่
 // 🔴 ไม่พบ / เป็นผู้ติดต่อของร้านอื่น → `notFound()` เสมอ (ห้ามบอกว่า "มีอยู่แต่คุณไม่มีสิทธิ์" —
 //    นั่นคือการยืนยันให้คนเดา id ว่าลูกค้ารายนี้มีตัวตนในร้านไหน)
 // 🔴 ผู้ติดต่ออ่านผ่าน facade `@/lib/modules/party` เท่านั้น (ห้ามล้วงตาราง Party จากหน้านี้ตรง ๆ) ·
@@ -29,13 +29,9 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { formatThaiDate } from "@/lib/ui/date";
 // CRM C1.11 ▸ บล็อก CRM (ผู้ติดต่อ · บริษัท · ดีลเปิด) ของระบบ CRM ใหม่ (uiVersion 2) — ผ่านการมองเห็นของ CRM · ระบบ v1 ไม่เพิ่มอะไร ◂
 import { PartyCrmBlock } from "@/lib/modules/crm/ui";
+import { canOpenParty, canSeePartyContact } from "./access";
 
 const KIND_LABEL: Record<string, string> = { PERSON: "บุคคล", COMPANY: "นิติบุคคล" };
-
-/** มีคีย์สิทธิ์สักตัวที่ขึ้นต้นด้วย prefix นี้ไหม (เช่น "crm.") — ค่าอื่นที่ไม่ใช่ `true` ไม่นับ */
-function hasPermPrefix(permissions: Record<string, unknown>, prefix: string): boolean {
-  return Object.entries(permissions).some(([k, v]) => k.startsWith(prefix) && v === true);
-}
 
 type CardRow = CardForTargetDto & { systemId: string };
 
@@ -48,12 +44,10 @@ export default async function PartyProfilePage({
   const auth = await requireTenant();
   const tenantId = auth.active.tenantId;
   const permissions = (auth.active.permissions ?? {}) as Record<string, unknown>;
-  const isBoss = auth.active.role === "OWNER" || auth.active.role === "MANAGER";
 
   // ── ชั้นที่ 1: เปิดหน้านี้ได้ไหม ────────────────────────────────────────────
-  const canSeeContact = isBoss || hasPermPrefix(permissions, "crm.") || hasPermPrefix(permissions, "member.");
-  const canOpen = canSeeContact || hasPermPrefix(permissions, "kanban.");
-  if (!canOpen) notFound();
+  const canSeeContact = canSeePartyContact(auth.active.role, permissions);
+  if (!canOpenParty(auth.active.role, permissions)) notFound();
 
   const party = await getProfile(tenantId, partyId);
   if (!party) notFound();
@@ -81,7 +75,7 @@ export default async function PartyProfilePage({
     for (const r of rows) cards.push({ ...r, systemId: sys.id });
   }
 
-  // ปุ่ม "ดูใน CRM" โผล่เฉพาะคนที่เห็นข้อมูลติดต่ออยู่แล้ว (คนที่มีแค่บอร์ดงานกดไปก็โดนกันที่ปลายทาง)
+  // ปุ่ม "ดูใน CRM" โผล่เฉพาะคนที่เห็นข้อมูลติดต่ออยู่แล้ว (คนที่มีแค่บอร์ดงาน + บัญชีกดไปก็โดนกันที่ปลายทาง)
   const crmSystem = canSeeContact
     ? await db.appSystem.findFirst({
         where: { type: "CRM", active: true },
