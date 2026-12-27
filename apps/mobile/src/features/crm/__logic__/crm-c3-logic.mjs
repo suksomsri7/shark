@@ -1780,4 +1780,17 @@ async function guardRig(sv) {
   for (const status of [404, 403]) await withServer((c) => (/activities/.test(c.path) ? { status, error: "not_found" } : { data: contact360({ optOut: false, trackingOptOut: false }) }), async () => assert.equal((await api.crmApi.contact(SC, "c1")).tasks, null)); await withServer((c) => (/activities/.test(c.path) ? { data: { items: [] } } : { status: 404, error: "not_found" }), async () => assert.rejects(api.crmApi.contact(SC, "c1"), (e) => e.status === 404));
   ok("C5b-10 timeline of something you cannot see: the server's 404 is enough; an older server is asked once more as before");
 }
+// 5: เฉพาะที่เก็บเข้าคลัง + กู้คืน
+{
+  const old = row("1"), gone = { ...row("2"), archived: true }, V = (modern) => customerRig((a) => ({ ...pageOf(a.only ? [gone] : a.archived ? [old, gone] : [old]), ...(modern ? { others: true } : {}) })), O = m.customers.onlyPick;
+  let r = V(true); await r.ps.reload(); await settle(); assert.equal(r.view.modern, true); assert.ok(!("only" in r.calls[0]), "รายการปกติ = คำขอเดิม"); await r.pick(O(true)); assert.deepEqual(r.calls.at(-1), { q: "", archived: true, only: true, owner: "u" }); assert.deepEqual(r.ps.state.meta, { whose: "mine", archived: true, only: true }); assert.deepEqual(r.ps.state.items.map((x) => x.id), ["2"]);
+  assert.equal(r.view.keeps(gone), true); assert.equal(r.view.keeps({ ...gone, archived: false }), false, "กู้คืนแล้ว = หายจากรายการคลัง"); await r.pick({ whose: "team" }); assert.equal(r.ps.state.meta.only, true, "เปลี่ยน ของฉัน/ทั้งทีม = ยังดูคลังอยู่");
+  await r.pick({ archived: true }); assert.deepEqual(r.ps.state.meta, { whose: "team", archived: true }, "เลือก รวมที่เก็บเข้าคลัง = เลิกเฉพาะ"); await r.pick(O(true)); await r.pick(O(false)); assert.deepEqual(r.ps.state.meta, { whose: "team", archived: false });
+  // หน้าถัดไปใช้ตัวกรองของชุดบนจอ · เปลี่ยนไม่สำเร็จ = ป้ายเดิม
+  let down = false; const p = customerRig((a) => { if (down) throw offline(); return { ...pageOf([gone], a.cursor ? null : "n"), others: true }; }); await p.ps.reload(); await p.pick(O(true)); await p.ps.more(); assert.deepEqual([p.calls.at(-1).cursor, p.calls.at(-1).only], ["n", true]); down = true; await p.pick(O(false)); assert.equal(p.ps.state.meta.only, true); down = false; await p.ps.refresh(); assert.equal(p.calls.at(-1).only, true);
+  r = V(false); await r.ps.reload(); await settle(); assert.equal(r.view.modern, false, "รุ่นก่อน = ไม่มีแถว เฉพาะที่เก็บเข้าคลัง");
+  await withServer(() => ({ data: { items: [], nextCursor: null } }), async (calls) => { for (const f of ["people", "firms"]) { await m.api.crmApi[f](SC, { archived: true, only: true }); await m.api.crmApi[f](SC, { archived: true }); } assert.deepEqual(calls.map((c) => c.path.split("?")[1]), ["archivedOnly=true&take=30", "includeArchived=true&take=30", "archivedOnly=true&take=30", "includeArchived=true&take=30"]); });
+  uses("../../../app/(app)/crm/n/customers.tsx", "{list.modern ? (", 'testID="crm.customers.archived-only"', 'testID="crm.customers.archived"'); assert.deepEqual(CAN.contactMenu({ archived: true, can: { restore: true } }), ["restore"]);
+  ok("C5b-5 archived-only list, restored ones leave it; older server = no such filter");
+}
 console.log(n, "groups passed");

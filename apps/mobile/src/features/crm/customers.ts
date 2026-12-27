@@ -18,9 +18,12 @@ export function firmLine(f: Pick<Firm, "industry" | "archived" | "openDeals" | "
 /** ช่องแรกของจอบริษัท (แบบ Company.png): มูลค่าดีลเปิด + จำนวน · ไม่มียอด = จำนวนอย่างเดียวแบบเดิม */
 export const openKpi = (d: Pick<CompanyFull, "openDeals" | "openValueSatang">, t: CrmT): { big: string; label: string } => (d.openValueSatang === undefined ? { big: String(d.openDeals), label: t("kpiOpen") } : { big: money(d.openValueSatang), label: t("kpiOpenN", { n: d.openDeals }) });
 
-export type Meta = { whose: Whose; archived: boolean };
+/** `archived` = รวมที่เก็บเข้าคลัง · `only` = เฉพาะที่เก็บเข้าคลัง (มีคีย์เมื่อเลือกเท่านั้น) */
+export type Meta = { whose: Whose; archived: boolean; only?: true };
+/** เลือก "เฉพาะที่เก็บเข้าคลัง" · เลือกอีกครั้ง = กลับเป็นรายการปกติ */
+export const onlyPick = (on: boolean): { archived: boolean; only: boolean } => ({ archived: on, only: on });
 type Row = { ownerId: string | null };
-type Ask = { q: string; cursor?: string; owner?: string; archived: boolean; take?: number };
+type Ask = { q: string; cursor?: string; owner?: string; archived: boolean; only?: true; take?: number };
 export type Page<T> = { items: T[]; next: string | null; /** ธง `seesOthers` · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */ others?: boolean };
 export type PageMeta<T> = Page<T> & { meta: Meta };
 
@@ -31,6 +34,9 @@ export const sawOthers = (items: readonly Row[], me: string): boolean => items.s
 export class CustomerView {
   whose: Whose;
   archived = false;
+  only = false;
+  /** เซิร์ฟเวอร์รู้จักช่องของ C2b (`archivedOnly` · `force`) — รุ่นก่อนปฏิเสธช่องที่ไม่รู้จัก จึงห้ามส่ง */
+  modern = false;
   /** มีของคนอื่นให้ดู */
   team = false;
   private seen: Meta | null = null;
@@ -47,13 +53,13 @@ export class CustomerView {
     this.team = w === "team";
   }
   /** คืน false = ขอแบบนี้อยู่แล้ว */
-  pick(p: Partial<Meta>): boolean {
+  pick(p: { whose?: Whose; archived?: boolean; only?: boolean }): boolean {
     if (p.whose && this.me) {
       this.chosen = true;
       if (p.whose === this.whose) this.saved.set(p.whose);
     }
-    const next = { whose: this.me ? (p.whose ?? this.whose) : "team", archived: p.archived ?? this.archived };
-    if (next.whose === this.whose && next.archived === this.archived) return false;
+    const next = { whose: this.me ? (p.whose ?? this.whose) : "team", archived: p.archived ?? this.archived, only: p.only ?? (p.archived === undefined && this.only) };
+    if (next.whose === this.whose && next.archived === this.archived && next.only === this.only) return false;
     Object.assign(this, next);
     return true;
   }
@@ -62,22 +68,28 @@ export class CustomerView {
     this.seen = m;
     this.whose = m.whose;
     this.archived = m.archived;
+    this.only = !!m.only;
     if (this.chosen && this.me) this.saved.set(m.whose);
   }
   matches(m: Meta | null): boolean {
-    return !!m && m.whose === this.whose && m.archived === this.archived;
+    return !!m && m.whose === this.whose && m.archived === this.archived && !!m.only === this.only;
   }
 
   /** อ่านหนึ่งหน้า · `onTeam` = รู้ทีหลังว่ามีของคนอื่น */
   async read<T extends Row>(kind: string, a: { q: string; cursor?: string }, fetch: (a: Ask, signal?: AbortSignal) => Promise<Page<T>>, signal: AbortSignal, onTeam: () => void): Promise<PageMeta<T>> {
-    const want: Meta = { whose: this.whose, archived: this.archived };
+    const only = this.only ? { only: true as const } : {};
+    const want: Meta = { whose: this.whose, archived: this.archived, ...only };
     const { me } = this;
     // หน้าถัดไป = ของชุดที่อยู่บนจอ
     if (a.cursor) {
       const at = this.seen ?? want;
-      return { ...(await fetch({ ...a, archived: at.archived, owner: at.whose === "mine" && me ? me : undefined }, signal)), meta: at };
+      return { ...(await fetch({ ...a, archived: at.archived, ...(at.only ? { only: true as const } : {}), owner: at.whose === "mine" && me ? me : undefined }, signal)), meta: at };
     }
-    const get = (owner?: string) => fetch({ q: a.q, archived: want.archived, owner }, signal);
+    const get = async (owner?: string) => {
+      const p = await fetch({ q: a.q, archived: want.archived, ...only, owner }, signal);
+      this.modern = p.others !== undefined;
+      return p;
+    };
     try {
       if (!me || want.whose === "team") return { ...(await get()), meta: want };
       const mine = await get(me);
@@ -111,6 +123,7 @@ export class CustomerView {
       if (!signal.aborted && this.seen && this.matches(want)) {
         this.whose = this.seen.whose;
         this.archived = this.seen.archived;
+        this.only = !!this.seen.only;
       }
       throw e;
     }
@@ -120,6 +133,6 @@ export class CustomerView {
   keeps(row: Row & { archived: boolean }): boolean {
     const at = this.seen;
     if (!at) return true;
-    return (at.archived || !row.archived) && (at.whose === "team" || row.ownerId === this.me);
+    return (at.only ? row.archived : at.archived || !row.archived) && (at.whose === "team" || row.ownerId === this.me);
   }
 }

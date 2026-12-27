@@ -75,7 +75,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
   const { rows, view } = list;
   const searching = !!list.q.trim();
   const [pulling, setPulling] = useState(false);
-  const filterText = [t(list.mode), list.archived ? t("withArchived") : null].filter(Boolean).join(" · ");
+  const filterText = [t(list.mode), list.only ? t("archivedOnly") : list.archived ? t("withArchived") : null].filter(Boolean).join(" · ");
   const field = t(list.kind === "people" ? "searchCustomers" : "searchFirms");
   // มีแถวอยู่แล้วแต่คำขอล่าสุดล้ม: บอกเหนือรายการ (หน้าถัดไปล้ม = บอกท้ายรายการ)
   const failText = list.error ? (list.failed === "more" ? t("moreFailed", { why: list.error }) : t("refreshFailed", { why: list.error })) : null;
@@ -141,8 +141,8 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
             </View>
           ) : view === "empty" ? (
             <View testID="crm.customers.empty" style={[styles.state, styles.empty]}>
-              <Text style={[styles.emptyT, { color: c.text }]}>{searching ? t(list.kind === "people" ? "noneFound" : "noFirmFound") : t(list.kind === "people" ? "noPeople" : "noFirms")}</Text>
-              <Text style={[styles.emptyS, { color: c.textDim }]}>{searching ? t(list.canTeam && list.mode === "mine" ? "noneFoundSub" : "noneFoundTry") : t(list.kind === "people" ? "noPeopleSub" : "noFirmsSub")}</Text>
+              <Text style={[styles.emptyT, { color: c.text }]}>{searching ? t(list.kind === "people" ? "noneFound" : "noFirmFound") : list.only ? t("noArchived") : t(list.kind === "people" ? "noPeople" : "noFirms")}</Text>
+              <Text style={[styles.emptyS, { color: c.textDim }]}>{searching ? t(list.canTeam && list.mode === "mine" ? "noneFoundSub" : "noneFoundTry") : list.only ? t("noArchivedSub") : t(list.kind === "people" ? "noPeopleSub" : "noFirmsSub")}</Text>
             </View>
           ) : (
             <FlatList
@@ -201,12 +201,24 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
         <ChoiceRow
           testID="crm.customers.archived"
           label={t("withArchived")}
-          on={list.archived}
+          on={list.archived && !list.only}
           onPress={() => {
             setChoosing(false);
-            list.setArchived(!list.archived);
+            list.setArchived(!list.archived || list.only);
           }}
         />
+        {/* archivedOnly (C2b) · เซิร์ฟเวอร์รุ่นก่อนไม่รู้จัก = ไม่มีแถวนี้ */}
+        {list.modern ? (
+          <ChoiceRow
+            testID="crm.customers.archived-only"
+            label={t("archivedOnly")}
+            on={list.only}
+            onPress={() => {
+              setChoosing(false);
+              list.setOnly(!list.only);
+            }}
+          />
+        ) : null}
       </WhoseSheet>
       <LeadSheets scope={h.home?.scope ?? null} who={who} adding={adding} onClose={() => setAdding(null)} onOpenContact={(id) => (setAdding(null), openPerson(id))} onOpenCompany={(id) => (setAdding(null), openFirm(id))} />
       {side.sheets}

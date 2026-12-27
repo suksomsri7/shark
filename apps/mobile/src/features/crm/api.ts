@@ -107,8 +107,8 @@ export function loadFail(e: unknown): LoadFail {
 const id = encodeURIComponent;
 /** งานของดีล/ลูกค้าอ่านไม่ได้ = จอไม่มีหมวดงาน · 404 = มองไม่เห็นตัวลูกค้า/ดีล ซึ่งคำสั่งหลักตอบเองอยู่แล้ว */
 const noTasks = (e: unknown): boolean => statusOf(e) === 403 || statusOf(e) === 404;
-type ListAsk = { q?: string; owner?: string; cursor?: string; /** รวมที่เก็บเข้าคลัง */ archived?: boolean; take?: number };
-const listQuery = (a: ListAsk) => ({ q: a.q || undefined, owner: a.owner, cursor: a.cursor, includeArchived: a.archived ? "true" : undefined, take: String(a.take ?? 30) });
+type ListAsk = { q?: string; owner?: string; cursor?: string; /** รวมที่เก็บเข้าคลัง */ archived?: boolean; /** เฉพาะที่เก็บเข้าคลัง (ส่งได้เฉพาะเซิร์ฟเวอร์รุ่น C2b) */ only?: boolean; take?: number };
+const listQuery = (a: ListAsk) => ({ q: a.q || undefined, owner: a.owner, cursor: a.cursor, includeArchived: a.archived && !a.only ? "true" : undefined, archivedOnly: a.only ? "true" : undefined, take: String(a.take ?? 30) });
 type Items<T> = { items: T[] };
 
 export const crmApi = {

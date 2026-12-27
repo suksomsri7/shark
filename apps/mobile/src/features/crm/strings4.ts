@@ -32,6 +32,10 @@ export const th4 = {
   closedOn: "ปิดเมื่อ {when}",
   moreOf: "โหลดเพิ่ม · แสดง {n} จาก {all} ดีล",
   moreRetry: "โหลดเพิ่มไม่สำเร็จ แตะเพื่อลองใหม่",
+  // ── เก็บเข้าคลัง ──
+  archivedOnly: "เฉพาะที่เก็บเข้าคลัง",
+  noArchived: "ไม่มีรายการที่เก็บเข้าคลัง",
+  noArchivedSub: "ที่เก็บเข้าคลังแล้วจะอยู่ที่นี่ เปิดดูแล้วกู้คืนได้จากเมนูของรายการนั้น",
   // ── มีคนเปลี่ยนไปก่อน (409) ──
   clashNoRead: "มีการแก้ไปก่อนแล้ว และยังโหลดค่าล่าสุดไม่ได้ ตรวจดูก่อนกดอีกครั้ง",
   leadChanged: "มีคนเปลี่ยนสถานะไปก่อนแล้ว ตอนนี้เป็น “{now}” จึงไม่ได้เปลี่ยนให้ ถ้ายังต้องการ เลือกอีกครั้ง",
@@ -68,6 +72,9 @@ export const en4: Record<keyof typeof th4, string> = {
   closedOn: "Closed {when}",
   moreOf: "Load more · Showing {n} of {all} deals",
   moreRetry: "Could not load more. Tap to try again.",
+  archivedOnly: "Archived only",
+  noArchived: "Nothing is archived",
+  noArchivedSub: "Archived ones show up here. Open one and restore it from its menu.",
   clashNoRead: "This was changed first, and the latest value could not be loaded. Check before trying again.",
   leadChanged: "Someone changed the status first. It is now “{now}”, so yours was not applied. Choose again if you still want to change it.",
   consentChanged: "{label}: something was recorded first. The latest is shown now. Choose again if it is wrong.",
