@@ -2,9 +2,10 @@
 import { Live } from "./live";
 import { locate, placeDeal, reuse, type StageCol } from "./model";
 import { Moves, type Ask, type LateMove, type MoveBody, type MoveNotice } from "./moves";
+import { allowed, type BoardCan } from "./viewerCan";
 import type { Whose } from "./whose";
 
-export type Board = { pipelineId: string; cols: StageCol[] };
+export type Board = { pipelineId: string; cols: StageCol[]; /** ธงสิทธิ์ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */ can?: BoardCan };
 /** whose = ข้อมูลชุดนี้เป็นของใคร (ป้ายตัวกรองอ่านจากตรงนี้เท่านั้น) · canTeam = มีดีลของคนอื่นให้ดู */
 export type Loaded = Board & { whose: Whose; canTeam: boolean };
 export type DealsData = Loaded & { canMove: boolean; now: number };
@@ -43,7 +44,7 @@ export class DealsStore {
         this.base = b.cols;
         deps.onLoadError(null);
         deps.onShown(b.whose);
-        this.put({ whose: b.whose, canTeam: b.canTeam || (this.data?.canTeam ?? false), pipelineId: b.pipelineId, cols: reuse(this.data?.cols ?? [], this.view()), canMove: !this.moves.off, now: deps.nowMs() });
+        this.put({ ...b, canTeam: b.canTeam || (this.data?.canTeam ?? false), cols: reuse(this.data?.cols ?? [], this.view()), canMove: !this.moves.off && allowed(b.can?.move), now: deps.nowMs() });
       },
       fail: (e, first, quiet) => {
         if (first) deps.onLoadError(e);

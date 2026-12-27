@@ -21,6 +21,7 @@ import { sendKeyed, statusOf } from "./net";
 import { keepDraftsOf, settleSheet } from "./sheetSend";
 import { Box, ChipWrap, ErrorText, FieldLabel, MenuRow, PickChip, SheetTitle, TextLink } from "./sheetKit";
 import { useCrmT } from "./strings";
+import { leadRight } from "./viewerCan";
 import { CrmSheet, CtaButton, LoadErrorView, useSheetPad } from "./ui";
 import { lateText, useSend } from "./useSend";
 import { personRow, type CallPrompt } from "./wire";
@@ -199,7 +200,7 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSen
       async (): Promise<Why | null> => {
         const r = await logThenAsk({
           log,
-          canEdit: () => on.current && canEditContact(who, tenants.find((x) => x.tenantId === scope.tenantId)?.role), // ปิดแผ่นไปแล้ว = ไม่ต้องอ่าน ไม่ชวน
+          canEdit: () => on.current && leadRight(prompt.canUpdateContact, () => canEditContact(who, tenants.find((x) => x.tenantId === scope.tenantId)?.role)), // ปิดแผ่นไปแล้ว = ไม่ต้องอ่าน ไม่ชวน
           read: async () => (await crmApi.contact(scope, ask.contactId, null)).contact,
           sleep,
         });

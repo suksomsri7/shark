@@ -3,10 +3,11 @@
 //   🔴 งานที่รอส่งมีได้ทีละงาน (กลไกเดียวกับ dealStore.ts)
 import { Live } from "./live";
 import { sendKeyed, unsureOf } from "./net";
+import { allowed, type ActCan } from "./viewerCan";
 import type { Lead, TodayTask } from "./wire";
 
-export type TodayLoad = { overdue: TodayTask[]; today: TodayTask[]; moreOverdue: boolean; moreToday: boolean; leads: Lead[]; moreLeads: boolean };
-export type TodayData = TodayLoad & { canTick: boolean; done: ReadonlySet<string>; now: number };
+export type TodayLoad = { overdue: TodayTask[]; today: TodayTask[]; moreOverdue: boolean; moreToday: boolean; leads: Lead[]; moreLeads: boolean; /** ธงสิทธิ์ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */ can?: ActCan };
+export type TodayData = TodayLoad & { canTick: boolean; /** เพิ่มงานติดตามได้ */ canAdd: boolean; done: ReadonlySet<string>; now: number };
 export type TodayNotice = { kind: "ticked"; taskId: string } | { kind: "undone" } | { kind: "cannot" } | { kind: "failed"; error: unknown };
 
 /** เลขบนแท็บ "วันนี้" = งานเลยกำหนด + งานวันนี้ ที่ยังไม่ได้ติ๊ก (ตามคำตอบของเซิร์ฟเวอร์) */
@@ -64,7 +65,7 @@ export class TodayStore {
   private put(): void {
     const b = this.base;
     if (!b) return;
-    this.data = { ...b, canTick: !this.off, done: new Set(this.done), now: this.deps.nowMs() };
+    this.data = { ...b, canTick: !this.off && allowed(b.can?.complete), canAdd: allowed(b.can?.create), done: new Set(this.done), now: this.deps.nowMs() };
     this.deps.onData(this.data);
   }
   private titleOf(id: string): string {

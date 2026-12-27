@@ -12,12 +12,13 @@ import { consentRows, type SheetRow } from "./consentSheet";
 import { NewTaskSheet } from "./NewTaskSheet";
 import { Box, BusyText, ChoiceRow, ErrorText, FadeList, FieldLabel, FreshNote, MenuRow, SheetTitle } from "./sheetKit";
 import { dropDraft } from "./sheetSend";
-import { useCrmT } from "./strings";
+import { useCrmT, type CrmKey } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import type { ContactCtl } from "./useContact";
 import { useEditForm } from "./useEditForm";
 import { useFresh } from "./useFresh";
 import type { CrmNav } from "./useNav";
+import { contactMenu, type ContactRow } from "./viewerCan";
 import { lateText, useKept, useSend } from "./useSend";
 import { LEADS, type ContactFull } from "./wire";
 
@@ -42,33 +43,35 @@ export function ContactSheets({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
     </>
   );
 }
+const MENU: Record<ContactRow, { sheet: NonNullable<ContactCtl["sheet"]> | null; label: CrmKey; arrow?: false }> = {
+  restore: { sheet: "archive", label: "restore", arrow: false },
+  edit: { sheet: "edit", label: "editInfo" },
+  "new-deal": { sheet: null, label: "newDealWith" },
+  status: { sheet: "status", label: "status" },
+  tags: { sheet: "tags", label: "tags" },
+  owner: { sheet: "owner", label: "changeOwner" },
+  consent: { sheet: "consent", label: "consentMenu" },
+  archive: { sheet: "archive", label: "archive", arrow: false },
+};
+/** แถวไหนมี = contactMenu (viewerCan.ts) */
 function Menu({ ctl, nav, p }: { ctl: ContactCtl; nav: CrmNav; p: ContactFull }) {
   const t = useCrmT();
-  const open = ctl.sheet === "menu";
-  const go = (k: NonNullable<ContactCtl["sheet"]>) => () => ctl.setSheet(k);
+  const { c } = useTheme();
+  const rows = contactMenu(p);
+  const value: Partial<Record<ContactRow, string | undefined>> = { status: t(`lead_${p.lead}`), tags: p.tags.join(", "), owner: p.owner ?? undefined };
+  const go = (k: ContactRow) => () => {
+    const { sheet } = MENU[k];
+    if (sheet) return ctl.setSheet(sheet);
+    ctl.close();
+    nav.newDeal({ id: p.id, name: p.name });
+  };
   return (
-    <CrmSheet visible={open} onClose={ctl.close} testID="crm.contact.menu-sheet">
+    <CrmSheet visible={ctl.sheet === "menu"} onClose={ctl.close} testID="crm.contact.menu-sheet">
       <SheetTitle title={p.name} />
-      {p.archived ? (
-        <MenuRow first arrow={false} testID="crm.contact.menu.restore" label={t("restore")} onPress={go("archive")} />
-      ) : (
-        <>
-          <MenuRow first testID="crm.contact.menu.edit" label={t("editInfo")} onPress={go("edit")} />
-          <MenuRow
-            testID="crm.contact.menu.new-deal"
-            label={t("newDealWith")}
-            onPress={() => {
-              ctl.close();
-              nav.newDeal({ id: p.id, name: p.name });
-            }}
-          />
-          <MenuRow testID="crm.contact.menu.status" label={t("status")} value={t(`lead_${p.lead}`)} onPress={go("status")} />
-          <MenuRow testID="crm.contact.menu.tags" label={t("tags")} value={p.tags.join(", ")} onPress={go("tags")} />
-          <MenuRow testID="crm.contact.menu.owner" label={t("changeOwner")} value={p.owner ?? undefined} onPress={go("owner")} />
-          <MenuRow testID="crm.contact.menu.consent" label={t("consentMenu")} onPress={go("consent")} />
-          <MenuRow arrow={false} testID="crm.contact.menu.archive" label={t("archive")} onPress={go("archive")} />
-        </>
-      )}
+      {rows.map((k, i) => (
+        <MenuRow key={k} first={i === 0} testID={`crm.contact.menu.${k}`} label={t(MENU[k].label)} value={value[k]} arrow={MENU[k].arrow} onPress={go(k)} />
+      ))}
+      {rows.length ? null : <Text testID="crm.contact.menu.none" style={[styles.empty, { color: c.textDim }]}>{t("restoreAsk")}</Text>}
     </CrmSheet>
   );
 }

@@ -17,7 +17,7 @@ const STUBS = {
   "expo-router": "export const useFocusEffect=()=>{throw new Error('expo-router')};",
 };
 const out = await build({
-  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
+  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd", "viewerCan"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
   bundle: true,
   write: false,
   format: "esm",
@@ -1537,5 +1537,56 @@ let srvSees = true;
     lose = 1; assert.deepEqual(await assign(), { why: null, asked: true }, "ส่งซ้ำเองในการกดครั้งเดียว = คำขอยังใหม่"); assert.equal(made, 4);
   });
   assert.match(tr("th")("sentApprovalOld"), /ไม่ได้ส่งใหม่/); uses("DealSheets.tsx", 'r.old ? "old" : "new"', '"sentApprovalOld"'); ok("R2-5 a replayed answer is not called a new approval request");
+}
+// ═════════════════════════ C5 ส่วน ข — ช่องใหม่ของคำสั่ง C2b ═════════════════════════
+//   ทุกกลุ่ม: ช่องใหม่มา = ใช้ช่องนั้น · ช่องใหม่ไม่มา (เซิร์ฟเวอร์รุ่นก่อน) = เหมือนเดิมทุกประการ
+const CAN = m.viewerCan;
+const dealWith = (extra, o) => wire.dealOf({ ...apiDeal(o), ...extra });
+// 1: ธงสิทธิ์
+{
+  const rows = (can, o, boss = false) => U.dealMenu(dealWith(can ? { viewerCan: can } : {}, o), boss).map((x) => x.key), ALL = ["quote", "invoice", "edit", "owner", "forecast", "delete"];
+  assert.ok(!("can" in mkDeal()), "ไม่มีธง = ไม่มีคีย์"); assert.deepEqual(rows(null), ALL); assert.deepEqual(rows({}), ALL, "ธงไม่ครบ = ตัวที่ไม่มาแสดงตามเดิม");
+  for (const [flag, key] of [["quote", "quote"], ["invoice", "invoice"], ["edit", "edit"], ["reassign", "owner"], ["forecast", "forecast"], ["delete", "delete"]]) { assert.deepEqual(rows({ [flag]: false }), ALL.filter((k) => k !== key), flag); assert.deepEqual(rows({ [flag]: true }), ALL); }
+  // ธงชนะตำแหน่งในร้าน ทั้งสองทาง
+  assert.ok(rows({ changePipeline: true }).includes("pipeline")); assert.ok(!rows({ changePipeline: false }, {}, true).includes("pipeline")); assert.ok(rows(null, {}, true).includes("pipeline"));
+  const won = { deal: { stageId: "won" } }; assert.ok(rows({ reopen: true }, won).includes("reopen")); assert.ok(!rows({ reopen: false }, won, true).includes("reopen")); assert.ok(!rows({ reopen: true }, {}, true).includes("reopen"), "ดีลเปิดอยู่");
+  assert.deepEqual([[{ reopen: true }, won, false], [{ reopen: false }, won, true], [null, won, true], [null, won, false], [{ reopen: true }, {}, true]].map(([c, o, b]) => U.mayReopen(dealWith(c ? { viewerCan: c } : {}, o), b)), [true, false, true, false, false]);
+  assert.deepEqual([[{ move: false }], [{ move: true }], [null], [{ move: false }, won]].map(([c, o]) => U.moveWhy(dealWith(c ? { viewerCan: c } : {}, o))), ["cannotMove", null, null, null]);
+  // ปุ่มหลักของจอรายการสินค้า = ปิดพร้อมเหตุผล · เหตุเรื่องเอกสารมาก่อน
+  assert.deepEqual(G.nextDoc(dealWith({ viewerCan: { quote: false } })), { kind: "quote", off: "noRight" }); assert.deepEqual(G.nextDoc(dealWith({ viewerCan: { quote: false } }, { deal: { valueSatang: 0 } })), { kind: "quote", off: "whyNoValue" }); assert.deepEqual(G.nextDoc(dealWith({ viewerCan: { invoice: false } }, { docs: [DOC("QUOTATION")] })), { kind: "invoice", off: "noRight" }); assert.deepEqual(G.nextDoc(dealWith({ viewerCan: { quote: true } })), { kind: "quote", off: null });
+  assert.equal(G.linesWhy(dealWith({ viewerCan: { lines: false } })), "cannotLines"); assert.equal(G.linesWhy(dealWith({ viewerCan: { lines: true } })), null); assert.equal(G.linesWhy(dealWith({ viewerCan: { lines: false } }, won)), "closedLines");
+  uses("DealBody.tsx", "moveWhy(deal)", "mayReopen(deal, ctl.boss)", 'allowed(deal.can?.edit) ? () => ctl.setSheet("edit") : undefined', 'allowed(deal.can?.reassign) ? () => ctl.setSheet("owner") : undefined');
+  ok("C5b-1 deal buttons follow the server's flags; no flags = as before");
+}
+{
+  // จอดีลรายตัวและกระดาน: ลาก · ติ๊ก · จดโน้ต
+  const deal = async (can) => { const st = new DealStore({ open: async () => ({ deal: dealWith(can ? { viewerCan: can } : {}), tasks: [] }), missingOf, isDenied: () => false, newKey: () => "k", nowMs: () => 0, sleep: async () => {}, onData() {}, onNotice() {}, onAsk() {}, onLoadError() {}, onWritten() {}, hidden: () => false, onLate() {}, onLateMove() {}, onGone() {} }); await st.live.load(); return [st.data.canMove, st.data.canTick, st.data.canNote]; };
+  assert.deepEqual(await deal(null), [true, true, true]); assert.deepEqual(await deal({ move: false, completeTask: true, note: false }), [false, true, false]); assert.deepEqual(await deal({ completeTask: false }), [true, false, true]);
+  const col = { stageId: "a", name: "a", kind: "OPEN", count: 0, sumSatang: 0, cards: [] }, board = async (can) => { const b = wire.boardOf({ pipeline: { id: "p" }, columns: [col], ...(can ? { viewerCan: can } : {}) }); const st = new DealsStore({ board: async () => ({ ...b, whose: "mine", canTeam: false }), missingOf, newKey: () => "k", nowMs: () => 0, sleep: async () => {}, onData() {}, onNotice() {}, onAsk() {}, onLoadError() {}, onShown() {}, onWritten() {}, hidden: () => false, onLate() {} }); await st.live.load(); return [st.data.canMove, CAN.allowed(st.data.can?.create)]; };
+  assert.deepEqual(await board(null), [true, true]); assert.deepEqual(await board({ move: false, create: false }), [false, false]); assert.deepEqual(await board({ move: true, create: true }), [true, true]);
+  const today = async (can) => { const r = todayRig({ overdue: [tk("o")], today: [], moreOverdue: false, moreToday: false, leads: [], ...(can ? { can } : {}) }); await r.st.live.load(); r.st.tick("o"); return [r.st.data.canTick, r.st.data.canAdd]; };
+  assert.deepEqual(await today(null), [true, true]); assert.deepEqual(await today({ complete: false, create: false }), [false, false]);
+  uses("../../../app/(app)/crm/n/index.tsx", "fabShown({ canAdd: d.canAdd", "disabled={!d.canAdd}"); uses("../../../app/(app)/crm/n/deals.tsx", "allowed(data?.can?.create)", "fabShown({ canAdd,", "disabled={!canAdd}");
+  await withServer((c) => (/activities/.test(c.path) ? { data: { items: [], nextCursor: null, viewerCan: { complete: true, create: false } } } : { data: { ...contact360({ optOut: false, trackingOptOut: false }), viewerCan: { update: true, linkCompany: false } } }), async () => {
+    assert.deepEqual((await m.api.crmApi.todayTasks(SC, "today")).can, { complete: true, create: false }); const d = await m.api.crmApi.contact(SC, "c1"); assert.deepEqual([d.acts, d.contact.can], [{ complete: true, create: false }, { update: true, linkCompany: false }]); assert.deepEqual((await m.api.crmApi.contact(SC, "c1", d.tasks, d.acts)).acts, d.acts, "ถามเฉพาะตัวลูกค้า = ธงของงานคงเดิม");
+  });
+  await withServer((c) => (/activities/.test(c.path) ? { data: { items: [], nextCursor: null } } : { data: contact360({ optOut: false, trackingOptOut: false }) }), async () => { const d = await m.api.crmApi.contact(SC, "c1"); assert.ok(!("acts" in d) && !("can" in d.contact)); assert.ok(!("can" in (await m.api.crmApi.todayTasks(SC, "today")))); });
+  ok("C5b-1 dragging, ticking, notes and the + button follow the flags; no flags = as before");
+}
+{
+  // เมนูลูกค้า/บริษัท
+  const C = (can, archived = false) => CAN.contactMenu({ archived, ...CAN.canOf(can) }), ALL = ["edit", "new-deal", "status", "tags", "owner", "consent", "archive"];
+  assert.deepEqual(C(undefined), ALL); assert.deepEqual(C(undefined, true), ["restore"]); assert.deepEqual(C({ update: false }), ["new-deal", "status", "owner", "consent", "archive"], "ป้ายใช้สิทธิ์เดียวกับแก้ไข"); assert.deepEqual(C({ setLeadStatus: false, setConsents: false, archive: false, setOwner: false }), ["edit", "new-deal", "tags"]); assert.deepEqual(C({ restore: false }, true), []);
+  assert.deepEqual(C({ update: true, linkCompany: false }), ALL, "เปลี่ยนบริษัทไม่ได้ ≠ แก้ลูกค้าไม่ได้"); assert.ok(!/companyId/.test(src("ContactSheets.tsx")), "แผ่นแก้ลูกค้าไม่มีช่องบริษัท จึงไม่ส่ง companyId");
+  const F = (can, archived = false) => CAN.companyMenu({ archived, ...CAN.canOf(can) }); assert.deepEqual(F(undefined), ["edit", "owner", "archive"]); assert.deepEqual(F({ update: false, setOwner: false }), ["archive"]); assert.deepEqual(F({ restore: false }, true), []); assert.deepEqual(F(undefined, true), ["restore"]);
+  assert.deepEqual([[true, undefined], [false, undefined], [true, false], [false, false], [false, true]].map(([phone, create]) => CAN.noteButton({ phone, create })), ["second", "main", "none", "off", "main"]); assert.deepEqual(CAN.canOf({ a: true, b: null, c: "x", d: false }), { can: { a: true, d: false } }); assert.deepEqual([CAN.canOf(undefined), CAN.canOf(null)], [{}, {}]);
+  uses("ContactSheets.tsx", "contactMenu(p)"); uses("CompanySheets.tsx", "companyMenu(d)"); uses("ContactBody.tsx", "noteButton({ phone: !!phone, create: d?.acts?.create })");
+  // คำชวนหลังโทร: ธงมา = ไม่เดา
+  const I = m.callInvite; assert.deepEqual([[true, false], [false, true], [undefined, true], [undefined, false]].map(([flag, guess]) => CAN.leadRight(flag, () => guess)), [true, false, true, false]);
+  assert.equal(I.shouldInvite({ logged: null, canEdit: true, asked: false, now: { lead: "NEW", archived: false, can: { setLeadStatus: false } } }), false, "ค่าที่เพิ่งอ่านบอกว่าเปลี่ยนไม่ได้"); assert.equal(I.shouldInvite({ logged: null, canEdit: true, asked: false, now: { lead: "NEW", archived: false, can: { setLeadStatus: true } } }), true);
+  uses("CallHost.tsx", "leadRight(prompt.canUpdateContact, () => canEditContact(who,");
+  const ST = src("strings4.ts"), names = [...new Set([...ST.matchAll(/^  (\w+): /gm)].map((k) => k[1]))], holes = (x) => (x.match(/\{\w+\}/g) ?? []).sort().join();
+  assert.ok(!/shark|pipeline|เลขา|Lekha|\bAI\b/i.test(ST)); assert.equal(ST.match(/[ก-๙]\{\w+\}|\{\w+\}[ก-๙]/g), null); for (const k of names) { assert.ok(tr("th")(k) && tr("en")(k), k); assert.ok(!/[ก-๙]/.test(tr("en")(k)), k); assert.equal(holes(tr("th")(k)), holes(tr("en")(k)), k); }
+  ok("C5b-1 customer and company menus, note button and the invite after a call follow the flags; no flags = as before");
 }
 console.log(n, "groups passed");

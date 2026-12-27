@@ -8,6 +8,7 @@ import type { Deal, DealFetch, Forecast } from "./dealStore";
 import type { MoveBody } from "./moves";
 import { CALL_MS, codeOf, inProgress, keyring, statusOf, unsureOf, withDeadline } from "./net";
 import { crmTranslate } from "./strings";
+import { canOf, type ActCan } from "./viewerCan";
 import { actOf, boardOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, hitsOf, leadOf, missingFieldOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type Act, type ApiAct, type ApiActivity, type ApiBoard, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiSearch, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Firm, type Found, type Hit, type Lead, type LeadStatus, type LostReason, type Owner, type Person, type PhoneRead, type StageField, type TodayTask } from "./wire";
 
 export class CrmApiError extends ApiError {
@@ -145,9 +146,9 @@ export const crmApi = {
   /** op deals.owners.list */
   owners: async (s: Scope): Promise<Owner[]> => (await call<Items<Owner>>(s, "GET", "/deals/owners")).items,
   /** op activities.list (scope=mine · status=overdue|today) — `more` = ยังมีเกิน 100 */
-  todayTasks: async (s: Scope, status: "overdue" | "today"): Promise<{ items: TodayTask[]; more: boolean }> => {
-    const r = await call<{ items: ApiTodayActivity[]; nextCursor: string | null }>(s, "GET", "/activities", { query: { scope: "mine", status, take: "100" } });
-    return { items: todayOf(r.items), more: !!r.nextCursor };
+  todayTasks: async (s: Scope, status: "overdue" | "today"): Promise<{ items: TodayTask[]; more: boolean; can?: ActCan }> => {
+    const r = await call<{ items: ApiTodayActivity[]; nextCursor: string | null; viewerCan?: unknown }>(s, "GET", "/activities", { query: { scope: "mine", status, take: "100" } });
+    return { items: todayOf(r.items), more: !!r.nextCursor, ...canOf<ActCan>(r.viewerCan) };
   },
   /** op contacts.list (owner=ตัวเอง · leadStatus=NEW) — ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ */
   newLeads: async (s: Scope, owner: string): Promise<{ items: Lead[]; more: boolean }> => {
@@ -165,17 +166,18 @@ export const crmApi = {
     return { items: r.items.map(firmOf), next: r.nextCursor };
   },
   /** op contacts.get + activities.list (งานค้างของลูกค้า · อ่านไม่ได้ = ไม่แสดงหมวดงาน) · ส่ง `tasks` มา = ใช้ชุดเดิม ไม่ถามงานซ้ำ */
-  contact: async (s: Scope, contactId: string, tasks?: ContactFetch["tasks"]): Promise<ContactFetch> => {
+  contact: async (s: Scope, contactId: string, tasks?: ContactFetch["tasks"], /** ธงของงานชุดเดิม */ acts?: ActCan): Promise<ContactFetch> => {
     const get = call<ApiContact360>(s, "GET", `/contacts/${id(contactId)}`);
-    if (tasks !== undefined) return { contact: contactOf(await get), tasks };
+    if (tasks !== undefined) return { contact: contactOf(await get), tasks, ...(acts ? { acts } : {}) };
     const [c, a] = await Promise.all([
       get,
-      call<Items<ApiActivity>>(s, "GET", "/activities", { query: { contactId, status: "pending", take: "100" } }).catch((e: unknown) => {
+      call<Items<ApiActivity> & { viewerCan?: unknown }>(s, "GET", "/activities", { query: { contactId, status: "pending", take: "100" } }).catch((e: unknown) => {
         if (statusOf(e) === 403) return null;
         throw e;
       }),
     ]);
-    return { contact: contactOf(c), tasks: a ? tasksOf(a.items) : null };
+    const can = canOf<ActCan>(a?.viewerCan).can;
+    return { contact: contactOf(c), tasks: a ? tasksOf(a.items) : null, ...(can ? { acts: can } : {}) };
   },
   /** op companies.get */
   company: async (s: Scope, companyId: string): Promise<CompanyFull> => companyOf(await call<ApiCompany360>(s, "GET", `/companies/${id(companyId)}`)),

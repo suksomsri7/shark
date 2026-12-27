@@ -26,6 +26,7 @@ import { useDeals } from "@/src/features/crm/useDeals";
 import { useTodayCount } from "@/src/features/crm/useHome";
 import { useEar } from "@/src/features/crm/useFront";
 import { useNav } from "@/src/features/crm/useNav";
+import { allowed } from "@/src/features/crm/viewerCan";
 import { memo } from "@/src/features/crm/remember";
 import { useAuth } from "@/src/lib/auth-context";
 import { shadow, useTheme } from "@/src/theme/index";
@@ -100,6 +101,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   }, [parent, still]);
 
   const cols = data?.cols ?? [];
+  const canAdd = allowed(data?.can?.create);
   const stage = cols[Math.min(page, cols.length - 1)];
   const sheetOpen = choosing || menu || !!d.ask || side.sheetOpen;
   // ไม่มีดีลให้เห็นเลยสักใบ (รวมของคนอื่นที่คนนี้มองเห็น) = จอว่างพร้อมปุ่มเริ่ม
@@ -149,7 +151,8 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
         <View testID="crm.deals.empty" style={[styles.state, styles.empty]}>
           <Text style={[styles.emptyT, { color: c.text }]}>{t(cols.length ? "noDeals" : "noStages")}</Text>
           <Text style={[styles.emptyS, { color: c.textDim }]}>{t(cols.length ? "noDealsSub" : "noStagesSub")}</Text>
-          <View style={styles.emptyB}>{cols.length ? <CtaButton flat testID="crm.deals.first" label={t("firstDeal")} onPress={add} /> : <CtaButton flat testID="crm.deals.reload" label={t("retry")} onPress={() => void load()} />}</View>
+          <View style={styles.emptyB}>{cols.length ? <CtaButton flat testID="crm.deals.first" label={t("firstDeal")} disabled={!canAdd} onPress={add} /> : <CtaButton flat testID="crm.deals.reload" label={t("retry")} onPress={() => void load()} />}</View>
+          {cols.length && !canAdd ? <Text testID="crm.deals.add-why" style={[styles.emptyS, { color: c.textDim }]}>{t("cannotCreate")}</Text> : null}
         </View>
       ) : (
         <DealsCanvas
@@ -177,7 +180,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
         <View pointerEvents="none" testID="crm.deals.drag-hint" style={styles.hint}>
           <Text style={[styles.hintT, { color: c.textDim, backgroundColor: c.bg.base }]}>{t(wide ? "dragHintWide" : "dragHint")}</Text>
         </View>
-      ) : data && !blank && cols.length && fabShown({ canAdd: true, panelOpen: side.isOpen, dragging, wide, sheetOpen }) ? (
+      ) : data && !blank && cols.length && fabShown({ canAdd, panelOpen: side.isOpen, dragging, wide, sheetOpen }) ? (
         <AddFab testID="crm.deals.add" label={t("addDeal")} wide={wide} onPress={add} />
       ) : null}
       {dragging ? null : <UndoBar screen="deals" bar={d.bar} onUndo={d.undo} onClose={d.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />}

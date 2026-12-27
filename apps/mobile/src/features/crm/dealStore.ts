@@ -7,6 +7,7 @@ import { Live } from "./live";
 import type { Stage } from "./model";
 import { Moves, type Ask, type LateMove, type MoveBody, type MoveNotice } from "./moves";
 import { sendKeyed, statusOf, unsureOf } from "./net";
+import { allowed, type DealCan } from "./viewerCan";
 
 export type Task = { id: string; title: string; at: string | null };
 export type Forecast = "PIPELINE" | "BEST_CASE" | "COMMIT" | "OMITTED";
@@ -47,6 +48,8 @@ export type Deal = {
   /** จำนวนความเคลื่อนไหว ("34+" = เซิร์ฟเวอร์ส่งมาแค่ส่วนล่าสุด) */
   moves: string;
   lostReason: string | null;
+  /** ธงสิทธิ์ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+  can?: DealCan;
 };
 /** tasks null = คนนี้ไม่มีสิทธิ์อ่านงาน */
 export type DealFetch = { deal: Deal; tasks: Task[] | null };
@@ -206,7 +209,7 @@ export class DealStore {
   private put(): void {
     const b = this.base;
     if (!b) return;
-    this.data = { deal: { ...b.deal, stageId: this.stageId()! }, tasks: b.tasks, canMove: !this.moves.off, canTick: !this.off.tick, canNote: !this.off.note, done: new Set(this.done), now: this.deps.nowMs() };
+    this.data = { deal: { ...b.deal, stageId: this.stageId()! }, tasks: b.tasks, canMove: !this.moves.off && allowed(b.deal.can?.move), canTick: !this.off.tick && allowed(b.deal.can?.completeTask), canNote: !this.off.note && allowed(b.deal.can?.note), done: new Set(this.done), now: this.deps.nowMs() };
     this.deps.onData(this.data);
   }
 

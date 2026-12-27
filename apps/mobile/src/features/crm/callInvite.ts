@@ -2,9 +2,9 @@
 import type { Why } from "./api";
 import type { ContactFull } from "./wire";
 
-export type LeadNow = Pick<ContactFull, "lead" | "archived">;
+export type LeadNow = Pick<ContactFull, "lead" | "archived" | "can">;
 
-// ── สิทธิ์แก้ลูกค้า ── เซิร์ฟเวอร์ยังไม่บอกในคำตอบ ⇒ ใช้เฉพาะที่รู้แน่ · ไม่รู้ = ไม่ชวน
+// ── สิทธิ์แก้ลูกค้า ── ธงของเซิร์ฟเวอร์มาก่อน (viewerCan.ts leadRight) · ที่นี่ใช้เมื่อธงไม่มา (เซิร์ฟเวอร์รุ่นก่อน): ใช้เฉพาะที่รู้แน่ · ไม่รู้ = ไม่ชวน
 //   เจ้าของ/ผู้จัดการมีสิทธิ์นี้เสมอ (crm/access.ts crmCan) · พนักงาน = เคยแก้ลูกค้าสำเร็จ/เคยถูกปฏิเสธ ในการเปิดแอปครั้งนี้
 const learned = new Map<string, boolean>();
 /** ผลของคำสั่งแก้ลูกค้า (คีย์เดียวกันทุกคำสั่ง: crm.contact.update) · `who` = คน+ร้าน */
@@ -12,7 +12,7 @@ export const learnEditRight = (who: string, ok: boolean): void => void learned.s
 export const canEditContact = (who: string, role: string | null | undefined): boolean => learned.get(who) ?? (role === "OWNER" || role === "MANAGER");
 
 /** ควรชวนไหม · `logged` = ผลของการบันทึกสาย (null = สำเร็จแน่) · `now` = ค่าที่เพิ่งโหลดหลังบันทึก (null = โหลดไม่ได้) · `asked` = ชวนไปแล้วสำหรับการบันทึกนี้ */
-export const shouldInvite = (x: { logged: Why | null; canEdit: boolean; now: LeadNow | null; asked: boolean }): boolean => x.logged === null && x.canEdit && !x.asked && !!x.now && x.now.lead === "NEW" && !x.now.archived;
+export const shouldInvite = (x: { logged: Why | null; canEdit: boolean; now: LeadNow | null; asked: boolean }): boolean => x.logged === null && x.canEdit && !x.asked && !!x.now && x.now.lead === "NEW" && !x.now.archived && x.now.can?.setLeadStatus !== false;
 
 /** รอค่าล่าสุดไม่เกินนี้ (เน็ตช้า = ปิดแผ่นตามปกติ ไม่ชวน) */
 export const INVITE_WAIT_MS = 2500;

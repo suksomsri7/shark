@@ -10,6 +10,7 @@ import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
 import { Field } from "./cards";
 import { Avatar } from "./DealCardView";
+import { mayReopen, moveWhy } from "./dealMenu";
 import type { Deal, DealData, Task } from "./dealStore";
 import { dayText, lateDays, money, whenText } from "./format";
 import { UndoBar } from "./sheets";
@@ -19,6 +20,7 @@ import { LoadErrorView, PlainIconBtn } from "./ui";
 import type { DealCtl } from "./useDeal";
 import { useHardwareBack } from "./useFront";
 import { useCall, type CrmNav } from "./useNav";
+import { allowed } from "./viewerCan";
 
 function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
@@ -142,6 +144,8 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
   const { deal, tasks, now } = data;
   const [refreshing, setRefreshing] = useState(false);
   const closed = deal.stages.find((x) => x.id === deal.stageId)?.kind !== "OPEN";
+  const noMove = moveWhy(deal);
+  const reopen = mayReopen(deal, ctl.boss);
   const left = tasks?.filter((x) => !data.done.has(x.id)).length ?? 0;
   // ขอเบอร์ตอนกด (op contacts.get) แล้วจำสายไว้ที่ callStore ของ CRM ใหม่ ⇒ กลับเข้าแอปแล้วแผ่นบันทึกสายใหม่เด้งเอง · แผ่นของจอเดิมไม่เด้งซ้อน
   const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true));
@@ -170,11 +174,12 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
         {money(deal.valueSatang)}
       </Text>
       <Stepper deal={deal} enabled={data.canMove && !closed} onMove={ctl.move} />
+      {noMove ? <Text testID="crm.deal.move-why" style={[styles.note, styles.noMove, { color: c.textDim }]}>{t(noMove)}</Text> : null}
       {closed ? (
         <View style={styles.closed}>
-          <Text testID="crm.deal.closed" style={[styles.note, styles.fill, { color: c.textDim }]}>{t(ctl.boss ? "closedBoss" : "closedAsk")}</Text>
+          <Text testID="crm.deal.closed" style={[styles.note, styles.fill, { color: c.textDim }]}>{t(reopen ? "closedBoss" : "closedAsk")}</Text>
           {/* op: deals.reopen (ผู้จัดการขึ้นไป) — เปิดแผ่นยืนยันสองจังหวะ */}
-          {ctl.boss ? (
+          {reopen ? (
             <Pressable testID="crm.deal.reopen" onPress={() => ctl.setSheet("reopen")} accessibilityRole="button" style={[styles.reopen, { backgroundColor: c.chip.bg }]}>
               <Text style={[styles.reopenT, { color: c.text }]}>{t("reopenDeal")}</Text>
             </Pressable>
@@ -200,8 +205,8 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
 
       <List style={styles.gap12}>
         <Field first testID="crm.deal.next-step" label={t("nextStep")} value={deal.nextStep} empty={t("notSet")} />
-        <Field testID="crm.deal.close-at" label={t("closeAt")} value={deal.closeAt ? dayText(deal.closeAt, now, lang) : null} empty={t("noDate")} onPress={() => ctl.setSheet("edit")} />
-        <Field testID="crm.deal.owner" label={t("owner")} value={deal.owner} empty={t("nobody")} onPress={() => ctl.setSheet("owner")} />
+        <Field testID="crm.deal.close-at" label={t("closeAt")} value={deal.closeAt ? dayText(deal.closeAt, now, lang) : null} empty={t("noDate")} onPress={allowed(deal.can?.edit) ? () => ctl.setSheet("edit") : undefined} />
+        <Field testID="crm.deal.owner" label={t("owner")} value={deal.owner} empty={t("nobody")} onPress={allowed(deal.can?.reassign) ? () => ctl.setSheet("owner") : undefined} />
         {deal.lostReason ? <Field testID="crm.deal.lost-reason" label={t("lostWhy")} value={deal.lostReason} empty="" /> : null}
       </List>
 
@@ -289,6 +294,7 @@ const styles = StyleSheet.create({
   step: { height: 44, borderRadius: 14, paddingHorizontal: 11, justifyContent: "center", minWidth: 44, alignItems: "center" },
   stepT: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
   note: { fontSize: 14, lineHeight: 20, paddingHorizontal: 4 },
+  noMove: { paddingTop: 8 },
   closed: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 10 },
   reopen: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: "center" },
   reopenT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },

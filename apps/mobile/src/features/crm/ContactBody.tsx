@@ -16,6 +16,7 @@ import { CrmTopBar } from "./TopBar";
 import { LoadErrorView, PlainIconBtn } from "./ui";
 import type { ContactCtl } from "./useContact";
 import { useCall, type CrmNav } from "./useNav";
+import { allowed, noteButton } from "./viewerCan";
 
 export function ContactBody({ ctl, wide, nav, onClose }: { ctl: ContactCtl; wide: boolean; nav: CrmNav; onClose: () => void }) {
   const t = useCrmT();
@@ -37,6 +38,8 @@ export function ContactBody({ ctl, wide, nav, onClose }: { ctl: ContactCtl; wide
   const pad = Math.max(10, (wide ? 22 : 26) - insets.bottom);
   const [h, setH] = useState(0);
   const phone = d?.contact.phone ?? null;
+  const note = noteButton({ phone: !!phone, create: d?.acts?.create });
+  const strong = note === "main";
   return (
     <View style={cardStyles.fill}>
       {/* op: contacts.get */}
@@ -47,10 +50,14 @@ export function ContactBody({ ctl, wide, nav, onClose }: { ctl: ContactCtl; wide
           {d.contact.archived ? null : (
             <View onLayout={(e) => setH(e.nativeEvent.layout.height)} style={[styles.foot, { backgroundColor: c.bg.base, borderTopColor: c.divider, paddingBottom: pad }]}>
               {/* ไม่มีเบอร์ให้โทร (ไม่มี/ปิดตามสิทธิ์) = ไม่มีปุ่มโทร "จดโน้ต" เป็นปุ่มหลักแทน */}
-              <Pressable testID="crm.contact.note" onPress={() => ctl.setSheet("note")} accessibilityRole="button" style={[styles.btn, phone ? { backgroundColor: c.chip.bg } : [styles.main, { backgroundColor: c.accent }]]}>
-                <Icon name="file-text" size={20} color={phone ? undefined : c.onAccent} />
-                <Text style={[styles.btnT, { color: phone ? c.text : c.onAccent }]}>{t("writeNote")}</Text>
-              </Pressable>
+              {note === "off" ? (
+                <Text testID="crm.contact.note-why" style={[styles.why, { color: c.textDim }]}>{t("cannotNote")}</Text>
+              ) : note === "none" ? null : (
+                <Pressable testID="crm.contact.note" onPress={() => ctl.setSheet("note")} accessibilityRole="button" style={[styles.btn, strong ? [styles.main, { backgroundColor: c.accent }] : { backgroundColor: c.chip.bg }]}>
+                  <Icon name="file-text" size={20} color={strong ? c.onAccent : undefined} />
+                  <Text style={[styles.btnT, { color: strong ? c.onAccent : c.text }]}>{t("writeNote")}</Text>
+                </Pressable>
+              )}
               {phone ? (
                 // เบอร์ที่จอนี้แสดงอยู่แล้ว (op contacts.get)
                 <Pressable testID="crm.contact.call" onPress={() => call(d.contact.id, null, phone)} accessibilityRole="button" style={[styles.btn, styles.main, { backgroundColor: c.accent }]}>
@@ -123,7 +130,7 @@ function Main({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
       <List style={styles.gap14}>
         <Field first testID="crm.contact.phone" label={t("phone")} value={p.phoneHidden ? t("hiddenByRight") : p.phoneText} dim={p.phoneHidden} empty={t("none")} />
         <Field testID="crm.contact.email" label={t("email")} value={p.emailHidden ? t("hiddenByRight") : p.email} dim={p.emailHidden} empty={t("none")} />
-        <Field testID="crm.contact.owner" label={t("owner")} value={ctl.data!.contact.owner} empty={t("nobody")} onPress={p.archived ? undefined : () => ctl.setSheet("owner")} />
+        <Field testID="crm.contact.owner" label={t("owner")} value={ctl.data!.contact.owner} empty={t("nobody")} onPress={p.archived || !allowed(p.can?.setOwner) ? undefined : () => ctl.setSheet("owner")} />
       </List>
 
       <Section title={t("deals")} n={p.deals.length} />
@@ -162,7 +169,7 @@ function Main({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
                 </View>
               );
             })}
-            {p.archived ? null : (
+            {p.archived || !allowed(ctl.data!.acts?.create) ? null : (
               <Pressable testID="crm.contact.add-task" onPress={() => ctl.setSheet("task")} accessibilityRole="button" style={[cardStyles.row, tasks.length > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
                 <Icon name="plus" size={20} />
                 <Text style={[cardStyles.t, { color: c.text }]}>{t("newTask")}</Text>
@@ -199,5 +206,6 @@ const styles = StyleSheet.create({
   foot: { flexDirection: "row", gap: 10, paddingTop: 10, paddingHorizontal: 16, borderTopWidth: 1 },
   btn: { height: 54, borderRadius: 27, paddingHorizontal: 22, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   main: { flex: 1 },
+  why: { flex: 1, fontSize: 15, lineHeight: 21, textAlign: "center", paddingVertical: 12 },
   btnT: { fontSize: 16, lineHeight: 23, fontWeight: "500" },
 });

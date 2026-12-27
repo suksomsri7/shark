@@ -3,6 +3,7 @@
 import type { Deal, DealLine } from "./dealStore";
 import { DEAL_MAX_SATANG, satangOf } from "./format";
 import type { CrmKey } from "./strings";
+import { allowed, whyOff } from "./viewerCan";
 
 // ───────────────────────── ออกเอกสาร ─────────────────────────
 export type DocKind = "quote" | "invoice";
@@ -13,7 +14,7 @@ const TYPE = { quote: "QUOTATION", invoice: "INVOICE" } as const;
 const dead = (status: string) => status === "VOIDED" || status === "CANCELLED";
 
 export type DocState = "ok" | "has" | "voided" | "invoiced" | "noValue" | "differs";
-type Money = Pick<Deal, "docs" | "items" | "valueSatang" | "quoteDiffers">;
+type Money = Pick<Deal, "docs" | "items" | "valueSatang" | "quoteDiffers" | "can">;
 /** ดูจากชนิดเอกสารจริงใน `docs` (ไม่ดูรหัสที่ดีลชี้) — เงื่อนไขเดียวกับเซิร์ฟเวอร์ (app-view.ts quoteBeforeInvoice · deals.ts quoteCore/invoiceCore) */
 export function docState(kind: DocKind, d: Money): DocState {
   const mine = d.docs.filter((x) => x.type === TYPE[kind]);
@@ -37,11 +38,11 @@ export const docNotes = (kind: DocKind, d: Pick<Deal, "docs" | "waitingApproval"
 /** ปุ่มหลักของจอรายการสินค้า: ใบเสนอราคาก่อน · มีแล้ว/ถูกยกเลิก = ใบแจ้งหนี้ · ลูกค้าปฏิเสธใบเสนอราคา = ไม่ชวน (ยังออกได้จากเมนู ⋯) · มีครบ = ไม่มีปุ่ม */
 export function nextDoc(d: Money): { kind: DocKind; off: CrmKey | null } | null {
   const q = docState("quote", d);
-  if (q !== "has" && q !== "voided") return { kind: "quote", off: docWhy(q) };
+  if (q !== "has" && q !== "voided") return { kind: "quote", off: docWhy(q) ?? whyOff(d.can?.quote, "noRight") };
   const i = docState("invoice", d);
   const no = d.docs.filter((x) => x.type === TYPE.quote && !dead(x.status));
   if (i === "has" || (no.length && no.every((x) => x.status === "REJECTED"))) return null;
-  return { kind: "invoice", off: docWhy(i) };
+  return { kind: "invoice", off: docWhy(i) ?? whyOff(d.can?.invoice, "noRight") };
 }
 export const docLabel = (type: string): CrmKey => (type === "QUOTATION" ? "doc_QUOTATION" : type === "INVOICE" ? "doc_INVOICE" : "doc_OTHER");
 const STATUS: Record<string, CrmKey> = { DRAFT: "ds_DRAFT", AWAITING_ACCEPT: "ds_AWAITING_ACCEPT", ACCEPTED: "ds_ACCEPTED", REJECTED: "ds_REJECTED", AWAITING_PAYMENT: "ds_AWAITING_PAYMENT", PARTIAL: "ds_PARTIAL", PAID: "ds_PAID", VOIDED: "ds_CANCEL", CANCELLED: "ds_CANCEL" };
@@ -163,8 +164,9 @@ export function openLines(d: Pick<Deal, "items" | "discountBp">, kept?: LinesKep
 /** รูปที่เซิร์ฟเวอร์ใช้ปิดเบอร์/อีเมลในข้อความ (serialize.ts maskContactValue) */
 export const hasMasked = (x: string | null | undefined): boolean => !!x && /x{5,}\d{1,3}(?!\d)|\*\*\*@/i.test(x);
 /** แก้รายการได้ไหม — 🔴 คำสั่งส่งทั้งชุด: มีแถวที่ถูกปิดเบอร์ = ส่งกลับไปแล้วข้อความจริงจะหาย จึงปิดทั้งจอแก้ */
-export function linesWhy(d: Pick<Deal, "items" | "waitingApproval" | "stageId" | "stages">): CrmKey | null {
+export function linesWhy(d: Pick<Deal, "items" | "waitingApproval" | "stageId" | "stages" | "can">): CrmKey | null {
   if (d.stages.find((x) => x.id === d.stageId)?.kind !== "OPEN") return "closedLines";
+  if (!allowed(d.can?.lines)) return "cannotLines";
   if (d.waitingApproval) return "waitApproval";
   return d.items.some((x) => hasMasked(x.name) || hasMasked(x.note)) ? "hiddenLines" : null;
 }

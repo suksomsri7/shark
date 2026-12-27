@@ -33,7 +33,7 @@ export function useToday(home: Home | null, tenantId: string, who: string) {
     const st: TodayStore = new TodayStore({
       open: async () => {
         const [o, d, leads] = await Promise.all([crmApi.todayTasks(scope, "overdue"), crmApi.todayTasks(scope, "today"), me ? crmApi.newLeads(scope, me) : Promise.resolve({ items: [], more: false })]);
-        return { overdue: o.items, today: d.items, moreOverdue: o.more, moreToday: d.more, leads: leads.items, moreLeads: leads.more };
+        return { overdue: o.items, today: d.items, moreOverdue: o.more, moreToday: d.more, leads: leads.items, moreLeads: leads.more, can: o.can ?? d.can };
       },
       complete: (id, key) => crmApi.complete(scope, id, key),
       isDenied,

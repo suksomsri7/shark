@@ -2,10 +2,11 @@
 import type { Board } from "./dealsStore";
 import type { Deal, Forecast, Task } from "./dealStore";
 import type { DealCard, Stage, StageKind } from "./model";
+import { canOf, type ActCan, type BoardCan, type CompanyCan, type ContactCan, type DealCan } from "./viewerCan";
 
 type ApiStage = { id: string; name: string; kind: StageKind };
 type ApiCard = { id: string; title: string; companyName: string | null; contactName: string | null; valueSatang: number; ownerName: string | null; stale?: boolean; stalledAt: string | null; nextActivityAt: string | null; kind: StageKind };
-export type ApiBoard = { pipeline: { id: string }; columns: { stageId: string; name: string; kind: StageKind; count: number; sumSatang: number; cards: ApiCard[] }[] };
+export type ApiBoard = { pipeline: { id: string }; columns: { stageId: string; name: string; kind: StageKind; count: number; sumSatang: number; cards: ApiCard[] }[]; /** C2b */ viewerCan?: unknown };
 
 const joined = (...x: (string | null | undefined)[]) => x.filter((s): s is string => !!s?.trim()).join(" · ");
 
@@ -21,6 +22,7 @@ const cardOf = (k: ApiCard): DealCard => ({
 });
 export const boardOf = (b: ApiBoard): Board => ({
   pipelineId: b.pipeline.id,
+  ...canOf<BoardCan>(b.viewerCan),
   cols: b.columns.map((x) => ({ id: x.stageId, name: x.name, kind: x.kind, count: x.count, sumSatang: x.sumSatang, cards: x.cards.map(cardOf) })),
 });
 
@@ -42,6 +44,8 @@ export type ApiDeal = {
   contact: { id: string; name: string };
   owner: { name: string } | null;
   lostReason: { label: string } | null;
+  // ── C2b (เซิร์ฟเวอร์รุ่นก่อนไม่ส่ง) ──
+  viewerCan?: unknown;
 };
 /** เซิร์ฟเวอร์ใส่กิจกรรมในไทม์ไลน์แค่ 30 รายการล่าสุด ⇒ ถึงเพดาน = มี + ต่อท้าย */
 const TIMELINE_ACTS = 30;
@@ -74,6 +78,7 @@ export const dealOf = (d: ApiDeal): Deal => ({
   history: (d.history ?? []).map((x) => ({ id: x.id, from: x.fromStageName, to: x.toStageName, by: x.byName, at: x.enteredAt })),
   moves: movesOf(d.timeline ?? []),
   lostReason: d.lostReason?.label ?? null,
+  ...canOf<DealCan>(d.viewerCan),
 });
 
 export type ApiActivity = { id: string; type: string; title: string; dueAt: string | null; startAt: string | null; doneAt: string | null };
@@ -239,6 +244,8 @@ export type ApiContact360 = {
   deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
   timeline: unknown[];
   consent: { memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: { channel: string; label: string; granted: boolean | null }[] };
+  /** C2b */
+  viewerCan?: unknown;
 };
 export type ContactFull = Person & {
   companyId: string | null;
@@ -252,6 +259,8 @@ export type ContactFull = Person & {
   channels: ConsentChannel[];
   /** เปิดอยู่ ⇒ ผู้ดูแลที่แสดง */
   owner: string | null;
+  /** ธงสิทธิ์ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+  can?: ContactCan;
 };
 /** เซิร์ฟเวอร์ใส่ความเคลื่อนไหวของลูกค้า/บริษัทแค่ 50 รายการล่าสุด */
 const TIMELINE_360 = 50;
@@ -271,9 +280,11 @@ export const contactOf = (d: ApiContact360): ContactFull => {
     memberLinked: !!d.consent?.memberLinked,
     emailBounced: !!d.consent?.emailBounced,
     channels: (d.consent?.channels ?? []).map((x) => ({ channel: x.channel, label: x.label, granted: x.granted })),
+    ...canOf<ContactCan>(d.viewerCan),
   };
 };
-export type ContactFetch = { contact: ContactFull; tasks: Task[] | null };
+/** `acts` = ธงของงาน/โน้ตจาก activities.list ของลูกค้าคนนี้ */
+export type ContactFetch = { contact: ContactFull; tasks: Task[] | null; acts?: ActCan };
 
 export type ApiCompany360 = {
   company: { id: string; name: string; industry?: string | null; archivedAt?: string | null; ownerUserId?: string | null; phone?: string | null; email?: string | null };
@@ -284,6 +295,8 @@ export type ApiCompany360 = {
   documents: unknown[];
   timeline: unknown[];
   accountLinked: boolean;
+  /** C2b */
+  viewerCan?: unknown;
 };
 export type CompanyFull = {
   id: string;
@@ -302,6 +315,7 @@ export type CompanyFull = {
   deals: DealRow[];
   docs: number;
   moves: string;
+  can?: CompanyCan;
 };
 export const companyOf = (d: ApiCompany360): CompanyFull => ({
   id: d.company.id,
@@ -320,6 +334,7 @@ export const companyOf = (d: ApiCompany360): CompanyFull => ({
   deals: d.deals.map((x) => ({ id: x.id, title: x.title, stage: x.stageName, kind: x.kind, valueSatang: x.valueSatang })),
   docs: d.documents?.length ?? 0,
   moves: capped(d.timeline?.length ?? 0),
+  ...canOf<CompanyCan>(d.viewerCan),
 });
 
 /** op contacts.create — created:false = มีคนนี้อยู่แล้ว (เบอร์/อีเมลตรง) · `duplicates` = เจอเพราะอะไร · `contact` = คนเดิม */
@@ -345,7 +360,7 @@ export function missingFieldOf(e: unknown): string | null {
 }
 
 /** op activities.calls.prompt */
-export type CallPrompt = { contact: { id: string; name: string }; deal: { id: string; title: string } | null; outcomes: string[]; directions: ("OUT" | "IN")[] };
+export type CallPrompt = { contact: { id: string; name: string }; deal: { id: string; title: string } | null; outcomes: string[]; directions: ("OUT" | "IN")[]; /** C2b */ canUpdateContact?: boolean };
 
 /** คำนำหน้าที่เว้นวรรคก่อนชื่อ — รายการเดียวกับเซิร์ฟเวอร์ (contacts.ts HONORIFIC_SPACED · ใช้เฉพาะทางเข้าเก่า `contacts.create` ไม่แยกให้) */
 const HONORIFIC = new Set(["นางสาว", "นาง", "นาย", "น.ส.", "ด.ช.", "ด.ญ.", "เด็กชาย", "เด็กหญิง", "คุณ", "ดร.", "นพ.", "พญ.", "ทพ.", "ทพญ.", "mr.", "mr", "mrs.", "mrs", "ms.", "ms", "miss", "dr.", "dr"]);
