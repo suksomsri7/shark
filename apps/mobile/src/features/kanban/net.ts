@@ -5,17 +5,26 @@ export const CALL_MS = 15_000;
 /** งานอ่านหนัก (boards.table) */
 export const SLOW_CALL_MS = 30_000;
 
-/** ทำงานให้จบในเวลา · เกิน = ยกเลิกคำขอแล้วโยน (ปลายทางเห็นเป็น "ไม่ได้คำตอบ" เหมือนเน็ตหลุด) */
-export function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+/** ทำงานให้จบในเวลา · เกิน = ยกเลิกคำขอแล้วโยน (ปลายทางเห็นเป็น "ไม่ได้คำตอบ" เหมือนเน็ตหลุด) · `stop` = ผู้เรียกไม่ต้องการคำตอบแล้ว */
+export function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, stop?: AbortSignal): Promise<T> {
   const ctl = new AbortController();
   return new Promise<T>((ok, no) => {
+    const quit = () => {
+      no(new Error("stopped"));
+      ctl.abort();
+    };
+    if (stop?.aborted) return quit();
+    stop?.addEventListener("abort", quit);
     const h = setTimeout(() => {
       no(new Error("timeout"));
       ctl.abort();
     }, ms);
     run(ctl.signal)
       .then(ok, no)
-      .finally(() => clearTimeout(h));
+      .finally(() => {
+        clearTimeout(h);
+        stop?.removeEventListener("abort", quit);
+      });
   });
 }
 
@@ -31,20 +40,44 @@ export function unanswered(e: unknown): boolean {
 /** เซิร์ฟเวอร์ยังทำคำสั่งคีย์นี้อยู่ */
 export const inProgress = (e: unknown) => codeOf(e) === "idempotency_in_progress";
 
+/** ประตูแอปบอกว่าไม่มีเส้นทางนี้ (src/lib/api/dispatch.ts · app-gateway.ts)
+ *  405 method_not_allowed = มีเส้นทางแต่คนละ method · 404 not_found = ไม่มีเส้นทาง
+ *  🔴 404 ของ "ไม่พบการ์ด/บอร์ด" ใช้รหัสเดียวกัน ⇒ แยกด้วยข้อความอังกฤษคงที่ของประตู */
+export function isUnknownOp(e: unknown): boolean {
+  if (statusOf(e) === 405) return codeOf(e) === "method_not_allowed";
+  const en = (e as { messageEn?: unknown } | null)?.messageEn;
+  return statusOf(e) === 404 && codeOf(e) === "not_found" && typeof en === "string" && /^No (API )?operation matches this path\.?$/.test(en);
+}
+
 const POLL_MS = 2000;
 const POLLS = 3;
 /** โหลดของจริงหลังคำสั่งล้มไม่สำเร็จ (เน็ตยังไม่กลับ) ⇒ ลองเองเป็นระยะ */
 export const RESYNC_MS = [3000, 6000, 12_000, 30_000, 30_000, 30_000];
 
-/** ส่งคำสั่งเขียน (`go` ต้องใช้คีย์เดิมทุกครั้ง): ไม่ได้คำตอบ ⇒ ส่งซ้ำหนึ่งครั้ง · เซิร์ฟเวอร์ยังทำอยู่ ⇒ รอแล้วถามผล */
-export async function sendKeyed<T>(go: () => Promise<T>, sleep: (ms: number) => Promise<void>): Promise<T> {
+const WAITS = 5;
+/** ส่งถี่เกินเพดาน: เซิร์ฟเวอร์บอกว่าต้องรอกี่วินาที (Retry-After) · ไม่บอก = 10 */
+export const waitMs = (e: unknown): number | null => {
+  if (statusOf(e) !== 429) return null;
+  const s = (e as { retryAfterSec?: unknown }).retryAfterSec;
+  return Math.min(60, Math.max(1, typeof s === "number" && Number.isFinite(s) ? s : 10)) * 1000;
+};
+
+/** `onWait` = ผู้เรียกยอมรอเมื่อส่งถี่เกินเพดาน (งานหลายใบ) แล้วส่งใหม่ด้วยคีย์เดิม · ไม่ส่ง = 429 เป็นข้อผิดพลาดปกติ
+ *  ส่งคำสั่งเขียน (`go` ต้องใช้คีย์เดิมทุกครั้ง): ไม่ได้คำตอบ ⇒ ส่งซ้ำหนึ่งครั้ง · เซิร์ฟเวอร์ยังทำอยู่ ⇒ รอแล้วถามผล */
+export async function sendKeyed<T>(go: () => Promise<T>, sleep: (ms: number) => Promise<void>, onWait?: () => void, maxPolls = POLLS): Promise<T> {
   let resent = false;
+  let waits = 0;
   for (let polls = 0; ; ) {
     try {
       return await go();
     } catch (e) {
-      if (unanswered(e) && !resent) resent = true;
-      else if (inProgress(e) && polls < POLLS) {
+      const rest = onWait ? waitMs(e) : null;
+      if (rest !== null && waits < WAITS) {
+        waits++;
+        onWait!();
+        await sleep(rest + 500);
+      } else if (unanswered(e) && !resent) resent = true;
+      else if (inProgress(e) && polls < maxPolls) {
         polls++;
         await sleep(POLL_MS);
       } else throw e;

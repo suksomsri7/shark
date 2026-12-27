@@ -35,6 +35,8 @@ export function unanswered(e: unknown): boolean {
   const s = statusOf(e);
   return s === null || (codeOf(e) === "error" && !(s >= 400 && s < 500));
 }
+/** คำตอบนี้เป็นของเดิมที่เซิร์ฟเวอร์จำไว้กับรหัสกันซ้ำ (หัว Idempotent-Replayed) — ครั้งนี้ไม่ได้ทำอะไรใหม่ */
+export const isReplay = (e: unknown): boolean => typeof e === "object" && e !== null && (e as { replayed?: unknown }).replayed === true;
 /** เซิร์ฟเวอร์ยังทำคำสั่งคีย์นี้อยู่ */
 export const inProgress = (e: unknown) => codeOf(e) === "idempotency_in_progress";
 
