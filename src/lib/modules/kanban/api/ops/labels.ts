@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { createLabel, deleteLabel, listLabels, updateLabel } from "../../labels";
 import { assertBoardRole, assertLabelRole } from "../../members";
+import { issueLabelUndoToken } from "../../my-tasks";
 import { kanbanCtxOf } from "../actor";
 import type { ApiActor } from "@/lib/api/actor";
 import type { ApiOpTool } from "@/lib/api/op";
@@ -65,7 +66,7 @@ const labelsCreate = defineKanbanOp({
   path: "/boards/{id}/labels",
   kind: "write",
   action: "kanban.label.manage",
-  summary: "Create a label on a board. Labels belong to one board, not to the whole shop.",
+  summary: "Create a label on a board. Labels belong to one board, not to the whole shop. `undoToken` for POST /undo (5 minutes, single use; null when the key has no owning user) removes the label again while no card carries it and nobody changed it; it only needs the EDITOR role.",
   label: "สร้างป้ายกำกับ",
   // tool: LABEL_CREATE_TOOL,
   input: labelsCreateInput,
@@ -75,7 +76,9 @@ const labelsCreate = defineKanbanOp({
     const boardId = params.id!;
     await assertBoardRole(ctx, boardId, "EDITOR");
     const label = await createLabel(ctx, boardId, { name: input.name, color: input.color });
-    return { id: label.id, boardId: label.boardId, name: label.name, color: label.color, sortOrder: label.sortOrder };
+    // K3l (L1): ผู้แก้ไขย้อนป้ายที่เพิ่งพิมพ์ผิดเองได้ โดยไม่ได้สิทธิ์ลบป้าย · สร้างแล้ว ⇒ ออก token ไม่ได้ไม่ทำให้ล้ม
+    const undoToken = ctx.actorUserId ? await issueLabelUndoToken(ctx, ctx.actorUserId, { labelId: label.id, boardId, name: label.name, color: label.color }).catch(() => null) : null;
+    return { id: label.id, boardId: label.boardId, name: label.name, color: label.color, sortOrder: label.sortOrder, undoToken };
   },
 });
 

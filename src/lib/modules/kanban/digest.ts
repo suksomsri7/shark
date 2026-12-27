@@ -3,7 +3,7 @@
 //   1) `sweepKanbanEmailHourly` — "สรุปรายชั่วโมง": รวมใบแจ้งเตือนของบอร์ดงานที่ยังไม่ได้อ่านและยังไม่เคย
 //      ส่งอีเมล ของคนที่ตั้ง `kanbanEmailMode = HOURLY` (ค่าเริ่มต้น) เป็นอีเมล **ฉบับเดียวต่อคนต่อร้าน**
 //   2) `sweepKanbanDigest` — "อีเมลสรุปงาน" รายวัน/รายสัปดาห์: เลยกำหนด · ถึงกำหนดวันนี้ · สัปดาห์นี้ ·
-//      ได้รับมอบหมายใหม่ ของงานที่ฉันรับผิดชอบหรือติดตาม
+//      ได้รับมอบหมายใหม่ ของงานที่ฉันรับผิดชอบ และการ์ดที่ฉันกดติดตามใบนั้นเอง (`DIGEST_FOLLOWS`)
 //
 // 🔴 `deps.sendEmail` ฉีดได้ (แพตเทิร์นเดียวกับ `automation.ts` deps.post) — ข้อสอบดักอีเมลที่ปลายทางจริง
 //    ไม่ต้องพึ่ง `RESEND_API_KEY` · ของจริง = `sendEmail` ของ core เมื่อ `emailEnabled` เท่านั้น
@@ -21,6 +21,7 @@ import { prisma } from "./db";
 import { HR_CARD_NOTICE_TH, hrCardsOrAll } from "./hr-cards";
 import { DUE_NOTICE } from "./notify";
 import type { KanbanActor } from "./types";
+import { dueAudience } from "./watch";
 
 const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
@@ -30,6 +31,12 @@ const HOURLY_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const KANBAN_LINK_MARK = "/kanban/";
 /** จำนวนรายการสูงสุดต่อหัวข้อในอีเมลสรุป (อีเมลคือสรุป ไม่ใช่รายงาน — ที่เหลือกดเข้าไปดูในแอป) */
 const DIGEST_SECTION_MAX = 20;
+
+/**
+ * การติดตามแบบไหนที่ดึงงานเข้าอีเมลสรุป (K3m · มติแทนเจ้าของ 27 ธ.ค. รอเจ้าของยืนยัน) — เฉพาะการ์ดที่กดติดตามใบนั้นโดยตรง ขอบเขตเดียวกับใบเตือนกำหนดส่ง
+ * ย้อนมติ = เติม "COLUMN", "BOARD" ที่นี่ที่เดียว · ข่าวความเห็น/ย้าย/เก็บของผู้ติดตามคอลัมน์/บอร์ดไม่ผ่านค่านี้ (`notify.ts` + อีเมลรายชั่วโมง)
+ */
+const DIGEST_FOLLOWS: ("CARD" | "COLUMN" | "BOARD")[] = ["CARD"];
 
 export type DigestDeps = {
   /** ฉีดตัวส่งอีเมลเข้ามา (ข้อสอบ/งานทดสอบ) — ไม่ส่งมา = ใช้ตัวจริงเมื่อ `emailEnabled` */
@@ -88,12 +95,13 @@ const cardIdOf = (body: string): string => [...body.matchAll(/[?&]card=([\w-]+)/
 
 /**
  * ใบเตือนกำหนดส่งที่ผู้รับเปิดการ์ดไม่ได้แล้ว (K3k) — ใบออกตอนที่ยังเปิดได้ แต่ถูกเอาออกจากบอร์ดก่อนรอบอีเมล ⇒ ไม่ส่งชื่อการ์ดตามไป
+ * บอร์ดถูกเก็บเข้าคลังก่อนรอบอีเมลก็เช่นกัน (K3l)
  * เฉพาะใบเตือนกำหนดส่ง: ใบ "ได้รับมอบหมาย" ถึงคนนอกบอร์ดโดยตั้งใจ (หัวไฟล์ `watch.ts`)
  */
 async function closedDueNotices(tenantId: string, actor: KanbanActor, items: readonly { id: string; title: string; body: string }[]): Promise<Set<string>> {
   const due = items.filter((i) => i.title === DUE_NOTICE.soon || i.title === DUE_NOTICE.overdue).map((i) => ({ id: i.id, cardId: cardIdOf(i.body) }));
   if (due.length === 0) return new Set();
-  const open = await prisma.kanbanCard.findMany({ where: { tenantId, id: { in: due.map((d) => d.cardId) }, board: visibleBoardsWhere(actor) }, select: { id: true } });
+  const open = await prisma.kanbanCard.findMany({ where: { tenantId, id: { in: due.map((d) => d.cardId) }, board: { status: "ACTIVE", ...visibleBoardsWhere(actor) } }, select: { id: true } });
   const seen = new Set(open.map((c) => c.id));
   return new Set(due.filter((d) => !seen.has(d.cardId)).map((d) => d.id));
 }
@@ -198,7 +206,35 @@ function isEmptyDigest(c: DigestContent): boolean {
   return c.overdue.length === 0 && c.today.length === 0 && c.week.length === 0 && c.newlyAssigned.length === 0;
 }
 
-/** เนื้อหาของสรุป 1 ฉบับ (คน 1 คน ในร้าน 1 ร้าน) — ขอบเขต = การ์ดที่ฉันรับผิดชอบหรือติดตาม */
+/** เพดานการ์ดที่อ่านต่อคนต่อฉบับ */
+const DIGEST_CARDS_MAX = 300;
+
+type DigestCard = { id: string; title: string; dueAt: Date | null; boardName: string };
+
+/**
+ * งานที่ฉันรับผิดชอบแต่เปิดบอร์ดของต้นฉบับไม่ได้ เปิดได้แค่ใบสะท้อน (K3n) — ตัดสินด้วย `dueAudience` ตัวเดียวกับใบเตือนกำหนดส่ง
+ * 🔴 ชื่อบอร์ดในบรรทัดเป็นของใบสะท้อนเสมอ ห้ามมีชื่อบอร์ดต้นฉบับ · `id` คงเป็นของต้นฉบับ (ใช้หาคำกลางงานบุคคลและเวลาที่ได้รับมอบหมาย ไม่ออกในอีเมล)
+ */
+async function assignedViaMirror(tenantId: string, userId: string, assignedIds: string[], seen: ReadonlySet<string>): Promise<DigestCard[]> {
+  const mine = await prisma.kanbanCard.findMany({
+    where: { tenantId, status: "ACTIVE", completedAt: null, mirrorOfId: null, OR: [{ assigneeUserId: userId }, { id: { in: assignedIds } }], board: { status: "ACTIVE" } },
+    select: { id: true, title: true, dueAt: true, systemId: true, boardId: true, assigneeUserId: true, createdById: true },
+    orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+    take: DIGEST_CARDS_MAX,
+  });
+  const closed = mine.filter((c) => !seen.has(c.id));
+  if (closed.length === 0) return [];
+  const audience = await dueAudience(tenantId, closed, "overdue");
+  const at = closed.flatMap((card) => {
+    const seat = audience.get(card.id)?.seats.find((s) => s.userIds.includes(userId));
+    return seat && seat.cardId !== card.id ? [{ card, boardId: seat.boardId }] : [];
+  });
+  if (at.length === 0) return [];
+  const names = new Map((await prisma.kanbanBoard.findMany({ where: { tenantId, id: { in: at.map((x) => x.boardId) } }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
+  return at.map(({ card, boardId }) => ({ id: card.id, title: card.title, dueAt: card.dueAt, boardName: names.get(boardId) ?? "" }));
+}
+
+/** เนื้อหาของสรุป 1 ฉบับ (คน 1 คน ในร้าน 1 ร้าน) — ขอบเขต = การ์ดที่ฉันรับผิดชอบ + ที่ติดตามตาม `DIGEST_FOLLOWS` */
 async function buildDigest(
   tenantId: string,
   actor: KanbanActor,
@@ -207,7 +243,7 @@ async function buildDigest(
 ): Promise<DigestContent> {
   const [watchRows, assigneeRows] = await Promise.all([
     prisma.kanbanWatcher.findMany({
-      where: { tenantId, userId: actor.userId },
+      where: { tenantId, userId: actor.userId, targetType: { in: DIGEST_FOLLOWS } },
       select: { targetType: true, targetId: true },
     }),
     prisma.kanbanCardAssignee.findMany({
@@ -227,7 +263,7 @@ async function buildDigest(
   if (columnIds.length) or.push({ columnId: { in: columnIds } });
   if (boardIds.length) or.push({ boardId: { in: boardIds } });
 
-  const cards = await prisma.kanbanCard.findMany({
+  const open = await prisma.kanbanCard.findMany({
     where: {
       tenantId,
       status: "ACTIVE",
@@ -237,8 +273,11 @@ async function buildDigest(
     },
     select: { id: true, title: true, dueAt: true, board: { select: { name: true } } },
     orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
-    take: 300,
+    take: DIGEST_CARDS_MAX,
   });
+  const viaMirror = await assignedViaMirror(tenantId, actor.userId, assigneeRows.map((a) => a.cardId), new Set(open.map((c) => c.id)));
+  const dueMs = (c: DigestCard) => c.dueAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  const cards: DigestCard[] = [...open.map((c) => ({ id: c.id, title: c.title, dueAt: c.dueAt, boardName: c.board.name })), ...viaMirror].sort((a, b) => dueMs(a) - dueMs(b));
 
   const todayStart = bkkDayStartMs(nowMs);
   const tomorrowStart = todayStart + DAY_MS;
@@ -248,7 +287,7 @@ async function buildDigest(
   const newIds = new Set(assigneeRows.filter((a) => a.assignedAt.getTime() >= sinceMs).map((a) => a.cardId));
 
   for (const c of cards) {
-    const line: DigestLine = { title: hr.has(c.id) ? HR_CARD_NOTICE_TH : c.title, boardName: c.board.name, dueAt: c.dueAt };
+    const line: DigestLine = { title: hr.has(c.id) ? HR_CARD_NOTICE_TH : c.title, boardName: c.boardName, dueAt: c.dueAt };
     if (newIds.has(c.id) && out.newlyAssigned.length < DIGEST_SECTION_MAX) out.newlyAssigned.push(line);
     if (!c.dueAt) continue;
     const due = c.dueAt.getTime();

@@ -210,6 +210,26 @@ export async function deleteLabel(ctx: KanbanCtx, labelId: string): Promise<{ ca
   }, LABEL_TX);
 }
 
+/** สิ่งที่ `KanbanUndoToken` ของการสร้างป้ายจำไว้ (K3l) */
+export type LabelCreateUndo = { labelId: string; boardId: string; name: string; color: string };
+
+/**
+ * ย้อนป้ายที่เพิ่งสร้าง (K3l L1) — ผู้แก้ไขของบอร์ดพอ เพราะยังไม่มีงานใบไหนเสียอะไร · ลบป้ายที่ใช้แล้ว = `deleteLabel` (ผู้ดูแลบอร์ด)
+ * ไม่ย้อนเมื่อ: มีการ์ดติดป้ายนี้แล้ว (นับการ์ดในคลังด้วย) หรือชื่อ/สีถูกแก้ต่อ · คืนข้อความเหตุ, `null` = ย้อนแล้ว
+ * 🔴 ล็อกแถวป้ายก่อนนับ: การติดป้ายถือล็อกอ้างอิงของแถวนี้อยู่ ⇒ ไม่มีช่องที่การ์ดเพิ่งติดแล้วป้ายหาย
+ */
+export async function undoCreateLabel(ctx: KanbanCtx, undo: LabelCreateUndo): Promise<string | null> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "KanbanLabel" WHERE "id" = ${undo.labelId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+    const label = await tx.kanbanLabel.findFirst({ where: { id: undo.labelId, boardId: undo.boardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { name: true, color: true, _count: { select: { cards: true } } } });
+    if (!label) return "ป้ายนี้ถูกลบไปแล้ว";
+    if (label._count.cards > 0) return "มีการ์ดใช้ป้ายนี้แล้ว ต้องให้ผู้ดูแลบอร์ดเป็นคนลบ";
+    if (label.name !== undo.name || label.color !== undo.color) return "ป้ายนี้ถูกแก้ชื่อหรือสีหลังจากนั้นแล้ว";
+    await tx.kanbanLabel.delete({ where: { id: undo.labelId } });
+    return null;
+  }, LABEL_TX);
+}
+
 /**
  * ตัวจริงของการเปลี่ยนป้ายทุกแบบ (K3b): ตั้งทั้งชุด · ติด 1 ใบ · เอาออก 1 ใบ — `next` คิดชุดใหม่จากชุดล่าสุดหลังได้ล็อก
  * - `mustBelong` = ป้ายที่ต้องเป็นของ "บอร์ดเดียวกับการ์ด (ต้นฉบับ)" ไม่งั้นโยน และไม่เขียนอะไรเลย

@@ -144,7 +144,7 @@ export async function listMyCards(tenantId: string, systemId: string, userId: st
       systemId,
       status: "ACTIVE",
       OR: [{ assigneeUserId: userId }, ...(assignedIds.length ? [{ id: { in: assignedIds } }] : [])],
-      ...(actor ? { board: visibleBoardsWhere(actor) } : {}),
+      board: { status: "ACTIVE", ...(actor ? visibleBoardsWhere(actor) : {}) },
     },
     include: { board: { select: { name: true } }, column: { select: { name: true } } },
     // กำหนดส่งก่อน (หน้า "งานของฉัน" จัดกลุ่มตามวัน) แล้วค่อยลำดับในคอลัมน์ (position → sortOrder → createdAt)

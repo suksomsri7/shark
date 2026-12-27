@@ -71,6 +71,8 @@ const viewsCreate = defineKanbanOp({
   },
 });
 
+const VIEW_NOT_FOUND_TH = "ไม่พบมุมมองนี้";
+
 const viewsDelete = defineKanbanOp({
   id: "views.delete",
   method: "DELETE",
@@ -83,7 +85,7 @@ const viewsDelete = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    await deleteView(ctx, kanbanActorOf(actor), params.id!);
+    await hideNotFound(VIEW_NOT_FOUND_TH, () => deleteView(ctx, kanbanActorOf(actor), params.id!));
     return { ok: true, viewId: params.id! };
   },
 });
@@ -111,7 +113,7 @@ const viewsUpdate = defineKanbanOp({
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.config !== undefined ? { config: input.config } : {}),
     };
-    return hideNotFound("ไม่พบมุมมองนี้", () => updateView(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, patch));
+    return hideNotFound(VIEW_NOT_FOUND_TH, () => updateView(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, patch));
   },
 });
 

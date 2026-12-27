@@ -19,6 +19,7 @@ import {
   listRules,
   listRunsPage,
   runButton,
+  type SkippedStep,
   toggleRule,
   updateRule,
   usageThisMonth,
@@ -107,7 +108,7 @@ const automationRulesToggle = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
-    const rule = await toggleRule(ctx, kanbanActorOf(actor), params.id!, input.enabled);
+    const rule = await hideNotFound(RULE_NOT_FOUND_TH, () => toggleRule(ctx, kanbanActorOf(actor), params.id!, input.enabled));
     return { ok: true, ruleId: rule.id, enabled: rule.enabled };
   },
 });
@@ -198,7 +199,7 @@ const automationRunsList = defineKanbanOp({
   path: "/boards/{id}/automation/runs",
   kind: "read",
   action: "kanban.automation.manage",
-  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. Requires the ADMIN role on the board.",
+  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board.",
   label: "บันทึกการทำงานของกฎอัตโนมัติ",
   input: z
     .object({
@@ -273,7 +274,7 @@ const automationButtonsRun = defineKanbanOp({
   path: "/automation/buttons/{id}/run",
   kind: "write",
   action: "kanban.card.update",
-  summary: "Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs.",
+  summary: "Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. When the board or column of a card to create is archived or gone, the button answers 422 before the first step and does nothing: this card is not moved, finished or archived. A notification nobody can receive because they cannot open this board is passed over and listed in `skipped` (`step` counts from 1, with the reason in Thai); the other steps still run. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs.",
   label: "กดปุ่มอัตโนมัติ",
   input: z.object({ cardId: z.string().min(1).max(40).optional().describe("Card to act on. Required for CARD_BUTTON, ignored for BOARD_BUTTON.") }).strict(),
   test: "NK2A-1.S1",
@@ -288,14 +289,15 @@ const automationButtonsRun = defineKanbanOp({
     if (onCard && input.cardId && actions.some((a) => TOUCHES_PEOPLE_OR_LABELS.has(a.type ?? "")) && (await buttonCardIsMirror(ctx, params.id!, input.cardId))) {
       throw nothingWritten(new ApiError(409, "state_conflict", "การ์ดนี้เป็นการ์ดสะท้อน — ปุ่มที่แตะผู้รับผิดชอบหรือป้ายต้องกดที่ต้นฉบับ", "This card is a mirror. Buttons that change assignees or labels must be run on the source card. Nothing was changed."));
     }
+    let skipped: SkippedStep[];
     try {
-      await runButton(ctx, self, params.id!, input.cardId ? { cardId: input.cardId } : {});
+      ({ skipped } = await runButton(ctx, self, params.id!, input.cardId ? { cardId: input.cardId } : {}));
     } catch (e) {
       const message = e instanceof Error ? buttonStepMessage(e.message) : null;
       if (!message) throw e;
-      throw new ApiError(422, "unprocessable", message, "One step of this button failed. Steps before it stay done. A board ADMIN can read the reason in GET /boards/{id}/automation/runs.");
+      throw new ApiError(422, "unprocessable", message, "One step of this button failed. Steps before it stay done, except when a card to create has no usable target: then no step was started. A board ADMIN can read the reason in GET /boards/{id}/automation/runs.");
     }
-    return { ok: true, ruleId: params.id! };
+    return { ok: true, ruleId: params.id!, skipped };
   },
 });
 
