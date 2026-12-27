@@ -3905,7 +3905,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/segments/123" \
 
 #### `settings.visibility.set`
 
-**PUT /settings/visibility** - Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data: staff can find and open every member, give points, stamp cards and hand over rewards. Editing, tagging, suspending, merging and linking members of other branches stays refused, their sensitive fields stay hidden, and work is still recorded at the staff member's own branch. · scope: `member.privacy.manage` · danger
+**PUT /settings/visibility** - Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data, and opens counter work only: staff can find and open every member, see balances, give points for a purchase, stamp cards, and redeem rewards for them at the staff member's own branch. Back-office work stays limited to the staff member's own branches whether this is on or off: adjusting points, cancelling stamps, handing over or cancelling redemptions made elsewhere, vouchers and personal coupons, tiers, editing, tagging, suspending, merging, linking and erasing members. Sensitive fields of members of other branches stay hidden. · scope: `member.privacy.manage` · danger
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |

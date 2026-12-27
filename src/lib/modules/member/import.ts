@@ -17,7 +17,7 @@ import { publicOrigin } from "@/lib/core/origin";
 import * as party from "@/lib/modules/party";
 import { prisma } from "./db";
 import { hasMemberPerm, coversUnit, type MemberActor } from "./access";
-import { MemberForbiddenError, MemberInputError } from "./errors";
+import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import * as fieldsMod from "./fields";
 import * as profile from "./profile";
@@ -375,8 +375,15 @@ export async function importMembers(
         skipped++;
         continue;
       }
-      await profile.updateMember(ctx, actor, existing.id, { fields: values });
-      updated++;
+      try {
+        await profile.updateMember(ctx, actor, existing.id, { fields: values });
+        updated++;
+      } catch (e) {
+        if (!(e instanceof MemberNotFoundError)) throw e;
+        // คนเดิมสังกัดสาขาที่ผู้นำเข้าไม่ได้ดูแล (รอบ 16) — แถวนี้ไม่แก้ แถวอื่นเดินต่อ
+        failed++;
+        errors.push({ row: rowNum, message: e.message });
+      }
       continue;
     }
 

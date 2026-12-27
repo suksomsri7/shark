@@ -18,12 +18,12 @@ import { randomCode, randomToken } from "@/lib/core/hash";
 import { emitOutbox } from "@/lib/core/outbox";
 import { MEMBER_LIMITS, hasMemberPerm, maskContactText, memberLimitError, ownMemberIds, visibleMemberIds, type MemberActor } from "@/lib/modules/member";
 import { burnFifo, getBalance, refundedPointsOf, reverseWithLots } from "@/lib/modules/point";
-import { coversUnit } from "@/lib/modules/member/access";
+import { coversUnit, isUnitScoped } from "@/lib/modules/member/access";
 import { mayHandleValue, mayHandleValues } from "@/lib/modules/member/visibility";
 import { useStamps, refundStamps, refundedStampsOf, usedStampsOf } from "@/lib/modules/stamp";
 // 🔴 prisma ผ่าน `./service` (ไม่ใช่ `@/lib/core/db` ตรง) — กัน fitness F5 เพิ่มไฟล์ใหม่ที่แตะ prisma ดิบ
 //    (v1 `service.ts` import ตัวจริงไว้แล้ว นับเป็น 1 ไฟล์ในเพดานเดิม — ที่นี่แค่ยืมมาใช้ต่อ)
-import { prisma, redeemedUnitOf, resolveMemberSystemIds, resolvePointSystemId } from "./service";
+import { assertCounterRedeem, prisma, redeemedUnitOf, resolveMemberSystemIds, resolvePointSystemId } from "./service";
 
 type Tx = Prisma.TransactionClient;
 
@@ -418,6 +418,8 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
   const key = typeof input.idempotencyKey === "string" ? input.idempotencyKey.trim() : "";
   if (!key) throw new Error("รายการนี้ไม่มีรหัสกันซ้ำ — รีเฟรชหน้าแล้วลองใหม่อีกครั้ง");
   assertRedeem(actor, input.customerId);
+  // รอบ 16: คนที่ถูกจำกัดสาขา = มองเห็นลูกค้าตามสวิตช์ + อ้างได้เฉพาะสาขาตน ทุกทางที่เรียกมา (ลูกค้าเอง · หน้าขาย · คีย์ · เจ้าของ ไม่ติดด่านนี้)
+  if (isUnitScoped(actor)) await assertCounterRedeem(actor, { tenantId: ctx.tenantId, rewardSystemId: ctx.systemId, customerId: input.customerId, unitId: input.unitId });
 
   const replay = await prisma.rewardRedemption.findUnique({
     where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey: key } },

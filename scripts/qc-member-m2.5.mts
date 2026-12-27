@@ -265,11 +265,11 @@ try {
     rd?.ok === true && v1u?.status === "USED" && !!v1u.usedAt && v1u.usedRef?.saleId === `${tag}-sale1` && v1u.usedRef?.discountSatang === 30_000 && !!obU && obU.payload.saleId === `${tag}-sale1` && obU.payload.customerId === m(1).id && thai(eTwice) && race.filter((r) => r.status === "fulfilled").length === 1 && !!eWrongCust && !!eCancelledRd && inTx?.ok === true && (await vrow(vU.id))?.status === "USED",
     "USED ครั้งเดียว", `rd=${JSON.stringify(rd)} st=${v1u?.status} ref=${JSON.stringify(v1u?.usedRef)} ob=${!!obU} twice=${eTwice?.message?.slice(0, 40)} race=${race.map((r) => r.status).join(",")} wrong=${!!eWrongCust} cancelled=${!!eCancelledRd} tx=${JSON.stringify(inTx)}`);
 
-  const rl = await V.release(ctx, { voucherId: v1.id, reason: "void บิล" });
+  const rl = await V.release(ctx, owner, { voucherId: v1.id, reason: "void บิล" });
   const v1r = await vrow(v1.id);
-  const rl2 = await V.release(ctx, { voucherId: v1.id });
+  const rl2 = await V.release(ctx, owner, { voucherId: v1.id });
   await P.voucher.update({ where: { id: vU.id }, data: { expiresAt: new Date(Date.now() - 86_400_000) } });
-  const rlExp = await V.release(ctx, { voucherId: vU.id, reason: "void" });
+  const rlExp = await V.release(ctx, owner, { voucherId: vU.id, reason: "void" });
   const vUr = await vrow(vU.id);
   chk("M2.5-S4.2", "release: USED → ACTIVE (usedAt/usedRef ล้าง) {ok, changed true} · release ซ้ำ → {changed false} · ใบที่หมดอายุระหว่างใช้ → ACTIVE + expiresAt = now + 7 วัน (§11.5)",
     rl?.ok === true && rl.changed === true && v1r?.status === "ACTIVE" && v1r.usedAt === null && rl2?.changed === false && rlExp?.ok === true && vUr?.status === "ACTIVE" && Math.abs(new Date(vUr.expiresAt).getTime() - (Date.now() + 7 * 86_400_000)) < 600_000,

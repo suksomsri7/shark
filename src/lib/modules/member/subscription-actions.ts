@@ -3,11 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { requireTenant } from "@/lib/core/context";
 import { assertCan } from "@/lib/core/rbac";
+import { toMemberActor } from "./access";
 import {
-  cancelSubscription,
+  cancelSubscriptionAs,
   createPlan,
   setPlanActive,
-  subscribe,
+  subscribeAs,
   type Ctx,
 } from "./subscription";
 
@@ -83,7 +84,7 @@ export async function subscribeAction(formData: FormData) {
   const startAt = startRaw ? new Date(startRaw) : undefined;
   // วิธีจ่าย (เก็บเงินจริงผ่าน POS) — เงินสด/พร้อมเพย์ · ค่าอื่น → เงินสด
   const payMethod = String(formData.get("payMethod") ?? "") === "PROMPTPAY" ? "PROMPTPAY" : "CASH";
-  await subscribe(ctx, {
+  await subscribeAs(ctx, toMemberActor(auth.user.id, auth.active), {
     customerId,
     planId,
     startAt: startAt && !Number.isNaN(startAt.getTime()) ? startAt : undefined,
@@ -100,6 +101,6 @@ export async function cancelSubscriptionAction(formData: FormData) {
   const subId = String(formData.get("subId") ?? "");
   if (!systemId || !subId) return;
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
-  await cancelSubscription(ctx, subId);
+  await cancelSubscriptionAs(ctx, toMemberActor(auth.user.id, auth.active), subId);
   revalidate(systemId);
 }

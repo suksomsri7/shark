@@ -1096,7 +1096,8 @@ try {
     const wr = [
       await err(() => profile.updateMember(...who, far.id, { fields: echo })),
       await err(() => (MEMBER_OPS as Any[]).find((o) => o.id === "members.update").handler({ actor: apiActor, params: { id: far.id }, input: { fields: echo } })),
-      await err(() => importer.importMembers(...who, { rows: [{ p: far.v.phone, e: String(echo.email) }], mapping: { p: "phone", e: "email" }, options: { onDuplicate: "update" } })),
+      // รอบ 16: แถวของคนที่แก้ไม่ได้ = รายงานเป็นแถวผิดพลาด ไม่ล้มทั้งไฟล์ (เดิมโยน MemberNotFoundError กลางไฟล์)
+      await importer.importMembers(...who, { rows: [{ p: far.v.phone, e: String(echo.email) }], mapping: { p: "phone", e: "email" }, options: { onDuplicate: "update" } }).then((r: Any) => (r.updated === 0 && r.failed === 1 && r.errors[0]?.message.startsWith("ไม่พบสมาชิก") ? "MemberNotFoundError" : JSON.stringify(r)), (e: Error) => `โยน ${e.name}`),
     ];
     const viaGate = await app(staffA, "PATCH", `/members/${far.id}`, { fields: echo });
     const tagged = await list.bulkSetTags(...who, [far.id], { add: ["x"] });

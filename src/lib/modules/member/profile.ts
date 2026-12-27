@@ -492,8 +492,17 @@ async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: Custo
   return { own };
 }
 
-/** ด่าน **แก้ไขได้** — ทางเขียนข้อมูลสมาชิกใช้ตัวนี้เสมอ: สวิตช์ "เห็นทุกสาขา" ไม่ทำให้แก้สมาชิกสาขาอื่นได้ */
-async function assertEditable(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<void> {
+/**
+ * ด่าน **แก้ไขได้** — ทางเขียนข้อมูลสมาชิกใช้ตัวนี้เสมอ: คนที่ถูกจำกัดสาขา = สมาชิกที่ **สังกัด** สาขาที่ดูแลเท่านั้น
+ * 🔴 รอบ 16: นิยามเดียวกับ `visibility.mayHandleValue` — ไม่ถามสวิตช์ ไม่นับ "เคยใช้บริการ" (แก้ได้ = ย้ายสังกัด/ผูกไลน์/รวมคนได้ ⇒ ถึงมูลค่าของเขา)
+ */
+function assertEditable(actor: MemberActor, customer: CustomerRow): void {
+  const ok = actor.role === "CUSTOMER" ? actor.customerId === customer.id : coversUnit(actor, customer.homeUnitId);
+  if (!ok) throw new MemberNotFoundError(NOT_FOUND_MSG);
+}
+
+/** ด่าน **ติดแท็กได้** — แท็กไม่ใช่มูลค่า: ยังนับ "เคยใช้บริการที่สาขาตน" (รอบ 16) · ไม่ถามสวิตช์ */
+async function assertTaggable(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<void> {
   if (!(await isOwn(ctx, actor, customer))) throw new MemberNotFoundError(NOT_FOUND_MSG);
 }
 
@@ -525,6 +534,23 @@ function assertUnitAllowed(actor: MemberActor, unitId: string | null | undefined
   if (!coversUnit(actor, unitId)) {
     throw new MemberForbiddenError("ตั้งสาขาหลักเป็นสาขาที่คุณไม่ได้ดูแลไม่ได้ — เลือกสาขาที่คุณมีสิทธิ์");
   }
+}
+
+/** สาขาหลักที่ส่งมาทาง `fields` (ฟิลด์ระบบ `homeUnitId` ชี้คอลัมน์เดียวกัน) — ไม่ได้ส่ง = undefined */
+function homeInFields(fields: Record<string, unknown> | null | undefined): string | null | undefined {
+  if (!fields || !Object.hasOwn(fields, "homeUnitId")) return undefined;
+  const v = fields.homeUnitId;
+  return v === null || v === undefined ? null : trimOrNull(String(v));
+}
+
+/**
+ * ย้ายสาขาสังกัดได้ไหม (รอบ 16) — สังกัด = ใครทำงานมูลค่ากับคนนี้ได้ ⇒ ต้องดูแลทั้งสาขาเดิมและสาขาใหม่
+ * ไม่มีสังกัดเดิม: คนที่ถูกจำกัดสาขาตั้งให้ไม่ได้ (ยกเว้นตอนสมัครใหม่ ซึ่งไม่ผ่านที่นี่)
+ */
+function assertHomeMove(actor: MemberActor, from: string | null, to: string | null): void {
+  if (from === to) return;
+  if (!coversUnit(actor, from)) throw new MemberNotFoundError(NOT_FOUND_MSG);
+  assertUnitAllowed(actor, to);
 }
 
 // ───────────────────────── ระดับ · แต้ม · การ์ดย่อ ─────────────────────────
@@ -733,6 +759,7 @@ export async function createMember(ctx: MemberCtx, actor: MemberActor, input: Cr
   let source = normalizeSource(input.source);
   const homeUnitId = trimOrNull(input.homeUnitId);
   assertUnitAllowed(actor, homeUnitId);
+  assertUnitAllowed(actor, homeInFields(input.fields));
 
   const idempotencyKey = trimOrNull(input.idempotencyKey);
   if (idempotencyKey) {
@@ -986,6 +1013,10 @@ async function applyPatch(
   const data: Prisma.CustomerUpdateInput = {};
   const isCustomer = actor.role === "CUSTOMER";
 
+  const viaFields = homeInFields(patch.fields);
+  if (viaFields !== undefined) assertHomeMove(actor, customer.homeUnitId, viaFields);
+  if (patch.homeUnitId !== undefined) assertHomeMove(actor, customer.homeUnitId, trimOrNull(patch.homeUnitId));
+
   if (patch.fields && Object.keys(patch.fields).length > 0) {
     const res = await fields.setFieldValues(
       ctx,
@@ -1016,9 +1047,7 @@ async function applyPatch(
   }
 
   if (patch.homeUnitId !== undefined) {
-    const homeUnitId = trimOrNull(patch.homeUnitId);
-    assertUnitAllowed(actor, homeUnitId);
-    data.homeUnitId = homeUnitId;
+    data.homeUnitId = trimOrNull(patch.homeUnitId);
     changedKeys.push("homeUnitId");
   }
 
@@ -1050,7 +1079,7 @@ async function mutate(
   actor: MemberActor,
   id: string,
   patch: UpdateMemberInput,
-  opts: { action: string; type?: string; summary?: string },
+  opts: { action: string; type?: string; summary?: string; gate?: "tags" },
 ): Promise<MemberBrief> {
   const isCustomer = actor.role === "CUSTOMER";
   if (isCustomer) {
@@ -1061,7 +1090,8 @@ async function mutate(
     requirePerm(actor, "member.customer.update", "แก้ไขข้อมูลสมาชิก");
   }
   const customer = await loadCustomer(ctx, id);
-  await assertEditable(ctx, actor, customer);
+  if (opts.gate === "tags") await assertTaggable(ctx, actor, customer);
+  else assertEditable(actor, customer);
 
   const outcome = await prisma.$transaction(
     async (tx) => {
@@ -1143,7 +1173,7 @@ export async function setTags(
   input: { add?: string[]; remove?: string[] },
 ): Promise<MemberBrief> {
   const customer = await loadCustomer(ctx, id);
-  await assertEditable(ctx, actor, customer);
+  await assertTaggable(ctx, actor, customer);
   const remove = new Set((input.remove ?? []).map((t) => String(t).trim()));
   const current = tagsOf(customer).filter((t) => !remove.has(t));
   for (const raw of input.add ?? []) {
@@ -1151,6 +1181,7 @@ export async function setTags(
     if (t && !current.includes(t)) current.push(t);
   }
   return mutate(ctx, actor, id, { tags: current }, {
+    gate: "tags",
     action: "member.tags.changed",
     type: "TAGS_CHANGED",
     summary: `แก้ไขแท็ก (${current.join(", ") || "ไม่มีแท็ก"})`,
@@ -1426,9 +1457,10 @@ export async function memberRefs(ctx: MemberCtx, customerIds: string[]): Promise
 
 /**
  * การ์ดย่อของสมาชิกหลายคน (กรองตามขอบเขตสาขาของ actor) — facade ให้แผงข้างของโมดูลอื่น
- * `ownBranches` = ผู้เรียกกำลังจะเขียน/ผูกของให้คนนี้ ⇒ ใช้ด่านแก้ไขได้ (ไม่ถามสวิตช์ "เห็นทุกสาขา")
+ * `ownBranches` = ไม่ถามสวิตช์ "เห็นทุกสาขา" (สาขาตน + เคยใช้บริการ — แผงสมาชิกในแชท)
+ * `editable` = ผู้เรียกกำลังจะเขียน/ผูกของให้คนนี้ ⇒ ด่านแก้ไขได้ (สังกัดสาขาตนเท่านั้น · รอบ 16)
  */
-export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: string[], opts: { ownBranches?: boolean } = {}): Promise<MemberBrief[]> {
+export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: string[], opts: { ownBranches?: boolean; editable?: boolean } = {}): Promise<MemberBrief[]> {
   const ids = [...new Set((customerIds ?? []).filter((x) => typeof x === "string" && x))];
   if (ids.length === 0) return [];
   // CRM C5.5-fix14 r3 (รีวิว RV14-1) ▸ ด่านซ้อน: อ่านโมดูลสมาชิกไม่ได้ = ไม่เห็นใครเลย (เดิมตรวจแค่ขอบเขตสาขา ⇒ ผู้เรียกจากโมดูลอื่น
@@ -1441,7 +1473,8 @@ export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: 
   const strangers = new Set<string>();
   for (const row of rows) {
     try {
-      if (opts.ownBranches) await assertEditable(ctx, actor, row);
+      if (opts.editable) assertEditable(actor, row);
+      else if (opts.ownBranches) await assertTaggable(ctx, actor, row);
       else if (!(await assertVisible(ctx, actor, row)).own) strangers.add(row.id);
       visible.push(row);
     } catch {
@@ -1705,7 +1738,7 @@ export async function listDuplicates(
   const visible: CustomerRow[] = [];
   for (const c of customers) {
     try {
-      await assertEditable(ctx, actor, c);
+      assertEditable(actor, c); // เฉพาะคู่ที่คนนี้กดรวมได้จริง
       visible.push(c);
     } catch {
       // นอกขอบเขตสาขา — ไม่โผล่ในรายการคนซ้ำ
@@ -1776,8 +1809,8 @@ async function doMerge(
   if (merge.status === "MERGED" || keep.status === "MERGED") {
     throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
   }
-  await assertEditable(ctx, actor, keep);
-  await assertEditable(ctx, actor, merge);
+  assertEditable(actor, keep);
+  assertEditable(actor, merge);
 
   const pointSystemId = await pointSystemOf(ctx);
   const mergeBalance = pointSystemId ? await point.getBalance(pointSystemId, merge.id) : 0;
@@ -1996,8 +2029,8 @@ export async function mergeMembers(ctx: MemberCtx, actor: MemberActor, input: Me
     // ตรวจให้ครบก่อนยื่น (ยื่นคำขอที่ทำไม่ได้อยู่แล้ว = ผู้อนุมัติเสียเวลาเปล่า)
     const keep = await loadCustomer(ctx, input.keepId);
     const merge = await loadCustomer(ctx, input.mergeId);
-    await assertEditable(ctx, actor, keep);
-    await assertEditable(ctx, actor, merge);
+    assertEditable(actor, keep);
+    assertEditable(actor, merge);
     if (merge.status === "MERGED" || keep.status === "MERGED") {
       throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
     }

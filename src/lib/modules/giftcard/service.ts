@@ -1105,6 +1105,11 @@ export async function mayReissuePin(ctx: GiftCardCtx, actor: MemberActor, card: 
   return !!sale && coversUnit(actor, sale.unitId);
 }
 
+/** ระงับ · ปลดระงับ · โอนเจ้าของโดยพนักงาน (รอบ 16) = กฎสาขาเดียวกับการออก PIN: บัตรที่ขายจากสาขาตน · ไม่ใช่ = เหมือนไม่มีบัตรนี้ */
+async function assertOwnCard(ctx: GiftCardCtx, actor: MemberActor, card: { saleId: string | null }): Promise<void> {
+  if (!(await mayReissuePin(ctx, actor, card))) throw new GiftCardNotFoundError();
+}
+
 export type ReissuePinResult = { giftCardId: string; number: string; /** คืนครั้งเดียว — ยิงซ้ำด้วยคีย์เดิมได้ `null` */ pin: string | null };
 
 /**
@@ -1546,6 +1551,7 @@ export async function transfer(
     }
   } else {
     assertManage(actor);
+    await assertOwnCard(ctx, actor, card);
   }
 
   assertUsable(card);
@@ -1586,6 +1592,7 @@ export async function suspend(
 ): Promise<{ ok: true }> {
   assertManage(actor);
   const card = await loadByNumber(ctx, input.number);
+  await assertOwnCard(ctx, actor, card);
   if (card.status === "SUSPENDED") return { ok: true };
   await prisma.$transaction(async (tx) => {
     const upd = await tx.giftCard.update({ where: { id: card.id }, data: { status: "SUSPENDED" }, select: { balanceSatang: true } }); // POS HF-GC ▸ H1: ยอดจากแถวที่ล็อก ◂
@@ -1613,6 +1620,7 @@ export async function unsuspend(
 ): Promise<{ ok: true; status: GiftCardStatus }> {
   assertManage(actor);
   const card = await loadByNumber(ctx, input.number);
+  await assertOwnCard(ctx, actor, card);
   if (card.status !== "SUSPENDED") return { ok: true, status: card.status };
   // ปลดระงับแล้วกลับไปสถานะที่ "ควรจะเป็น" ตามยอดคงเหลือ (ยอด 0 = ใช้หมด ไม่ใช่พร้อมใช้)
   const status: GiftCardStatus = card.balanceSatang > 0 ? "ACTIVE" : "DEPLETED";

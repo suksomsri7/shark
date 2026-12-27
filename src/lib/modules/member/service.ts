@@ -9,7 +9,7 @@ import type { MemberTier, Prisma, PrismaClient } from "@prisma/client";
 import * as party from "@/lib/modules/party";
 import { MemberConflictError, MemberForbiddenError } from "./errors";
 import type { MemberActor } from "./access";
-import { inOwnBranches } from "./visibility";
+import { mayHandleValue } from "./visibility";
 
 // Member (แกนกลาง CRM) — service ที่โมดูลอื่นเรียก (contract 2.6/2.7)
 // รับ client optional เพื่อ join transaction ของผู้เรียก (Booking/POS)
@@ -202,7 +202,7 @@ export async function findOrCreate(
 
 // ── แก้ไขข้อมูลสมาชิก (backoffice) — scope tenant · กันเบอร์/อีเมลชนสมาชิกอื่นในระบบเดียวกัน ──
 // patch: field ที่ไม่ส่ง = คงค่าเดิม (undefined = ไม่แตะ) · ส่ง null/"" = ล้างค่า
-// ใครแก้ใครได้ = ด่าน "แก้ไขได้" เดียวกับ `profile.ts updateMember` (สาขาตน · ไม่ถามสวิตช์) · ไม่ได้ = ไม่พบ (รอบ 16)
+// ใครแก้ใครได้ = ด่าน "แก้ไขได้" เดียวกับ `profile.ts updateMember` (สังกัดสาขาตน · ไม่ถามสวิตช์) · ไม่ได้ = ไม่พบ (รอบ 16)
 // กติกา: ต้องเหลือชื่อหรือเบอร์อย่างน้อย 1 อย่าง · เบอร์/อีเมลซ้ำสมาชิกอื่น (memberSystem เดียวกัน) → throw ไทย
 export async function updateCustomer(
   ctx: { tenantId: string },
@@ -218,7 +218,7 @@ export async function updateCustomer(
   const existing = await prisma.customer.findFirst({
     where: { id: customerId, tenantId: ctx.tenantId },
   });
-  if (!existing || !(await inOwnBranches(ctx, actor, existing))) throw new Error("ไม่พบสมาชิกนี้");
+  if (!existing || !(await mayHandleValue({ tenantId: ctx.tenantId, systemId: existing.memberSystemId }, actor, { customerId }))) throw new Error("ไม่พบสมาชิกนี้");
 
   const name = patch.name !== undefined ? patch.name?.trim() || null : existing.name;
   const phone = patch.phone !== undefined ? normPhone(patch.phone) : existing.phone;

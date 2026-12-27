@@ -953,6 +953,8 @@ async function voidEventInTx(tx: Tx, ctx: StampCtx, eventId: string, byUserId: s
     if (isOwnFresh(target, by.actor.userId)) ownerUserId = by.actor.userId;
     else target = null;
   }
+  // คนประทับกับตราของคนอื่นนอกสาขา = ไม่มีจริง (เท่ากับ `reachesStampEvent`) · ในสาขา = 403 ให้ตามผู้จัดการ
+  if (target && by?.ownOnly && !isOwnStamp(target, by.actor.userId) && !(await mayVoid(ctx, by.actor, target, tx))) target = null;
   if (target) await lockHolder(tx, target.progress.cardId, target.progress.customerId);
   const ev = target && (await load()); // อ่านใหม่หลังได้ล็อก — ยอดบนใบอาจขยับระหว่างรอ
   if (!ev) throw new StampNotFoundError("ไม่พบรายการตราที่จะยกเลิก — รีเฟรชประวัติแล้วลองใหม่อีกครั้ง");

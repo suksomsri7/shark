@@ -2,8 +2,10 @@ import { prisma } from "@/lib/core/db";
 import { randomCode } from "@/lib/core/hash";
 import type { PointDoer } from "@/lib/modules/point";
 import * as point from "@/lib/modules/point/service";
-import { isUnitScoped, type MemberActor } from "@/lib/modules/member/access";
+import { coversUnit, isUnitScoped, type MemberActor } from "@/lib/modules/member/access";
+import { MemberInputError, MemberNotFoundError } from "@/lib/modules/member/errors";
 import { inOwnBranches, mayHandleValue, seesAllBranches } from "@/lib/modules/member/visibility";
+import { usedStampsOf } from "@/lib/modules/stamp";
 
 // M2.4 — re-export ตัวเดียวกันให้ `v2.ts`/`reward-actions.ts` ใช้ต่อ (import ผ่าน `./service` แทน
 // `@/lib/core/db` ตรง) — กัน fitness F5 (ratchet "ห้ามเพิ่มไฟล์ที่แตะ prisma ดิบ") เพิ่มไฟล์ใหม่ในโมดูลนี้
@@ -57,6 +59,20 @@ export const redeemedUnitOf = (actor: MemberActor, sent: string | null | undefin
 const memberOf = async (tenantId: string, rewardSystemId: string, customerId: string) =>
   prisma.customer.findFirst({ where: { id: customerId, tenantId, memberSystemId: { in: await resolveMemberSystemIds(tenantId, rewardSystemId) } }, select: { id: true, homeUnitId: true, memberSystemId: true } });
 
+/**
+ * คนนี้แลกให้ลูกค้าคนนี้ที่สาขานี้ได้ไหม — งานเคาน์เตอร์ ⇒ ด่าน "มองเห็น" ตามสวิตช์ + สาขาที่อ้างต้องเป็นสาขาที่ดูแล
+ * (กฎเดียวกับ `member/api/app-loyalty.ts assertRedeemFor` ของแอป/ข้อเสนอ) · คืนสาขาที่จะบันทึก
+ * `mustPick` = ดูแลหลายสาขาแล้วไม่บอก ให้เลือก (หน้าเดิมยังไม่ส่งสาขา ⇒ `redeemAs` ยอมว่าง)
+ */
+export async function assertCounterRedeem(actor: MemberActor, x: { tenantId: string; rewardSystemId: string; customerId: string; unitId?: string | null; mustPick?: boolean }): Promise<string | null> {
+  const c = await memberOf(x.tenantId, x.rewardSystemId, x.customerId);
+  if (!c || !((await inOwnBranches(x, actor, c)) || (await seesAllBranches({ tenantId: x.tenantId, systemId: c.memberSystemId })))) throw new MemberNotFoundError("ไม่พบสมาชิกคนนี้ — เลือกสมาชิกใหม่อีกครั้ง");
+  if (x.unitId && !coversUnit(actor, x.unitId)) throw new MemberNotFoundError("ไม่พบสาขานี้ในสาขาที่คุณดูแล — เลือกสาขาใหม่อีกครั้ง");
+  const unitId = redeemedUnitOf(actor, x.unitId);
+  if (x.mustPick && !unitId && isUnitScoped(actor)) throw new MemberInputError("คุณดูแลหลายสาขา — เลือกสาขาที่แลกก่อน");
+  return unitId;
+}
+
 /** ใบแลกนี้ทำต่อโดยคนนี้ได้ไหม — กฎเดียวกับ `v2.ts handledRedemption` */
 async function handles(doer: Doer, r: { tenantId: string; systemId: string; customerId: string; redeemedUnitId: string | null } | null): Promise<boolean> {
   if (!r || "system" in doer) return !!r;
@@ -70,7 +86,7 @@ type RedeemInput = {
   pointSystemId: string;
   rewardId: string;
   customerId: string;
-  /** สาขาที่แลก — ไม่บอก = สาขาเดียวที่คนทำดูแล */
+  /** สาขาที่แลก — ไม่บอก = สาขาเดียวที่คนทำดูแล · คนที่ถูกจำกัดสาขาบอกได้เฉพาะสาขาที่ดูแล */
   unitId?: string | null;
 };
 type RedeemResult = { ok: true; code: string } | { ok: false; reason: string };
@@ -84,11 +100,7 @@ export function redeem(input: RedeemInput): Promise<RedeemResult> {
 // งานเคาน์เตอร์ ⇒ ใครแลกให้ใครได้ = ด่าน "มองเห็น" ตามสวิตช์ (ไม่ใช่กฎมูลค่าหลังร้าน)
 export async function redeemAs(input: RedeemInput, doer: Doer): Promise<RedeemResult> {
   try {
-    if (!("system" in doer)) {
-      const c = await memberOf(input.tenantId, input.rewardSystemId, input.customerId);
-      if (!c || !((await inOwnBranches(input, doer, c)) || (await seesAllBranches({ tenantId: input.tenantId, systemId: c.memberSystemId })))) throw new Error("ไม่พบสมาชิกคนนี้ — เลือกสมาชิกใหม่อีกครั้ง");
-    }
-    const redeemedUnitId = "system" in doer ? (input.unitId ?? null) : redeemedUnitOf(doer, input.unitId);
+    const redeemedUnitId = "system" in doer ? (input.unitId ?? null) : await assertCounterRedeem(doer, input);
     const code = redeemCode();
     await prisma.$transaction(async (tx) => {
       const reward = await tx.reward.findFirst({
@@ -281,6 +293,8 @@ export async function cancelRedemptionAs(
       });
       if (!r) throw new Error("ไม่พบรายการแลก");
       if (r.status === "CANCELLED") return; // idempotent — ยกเลิกไปแล้ว ไม่ทำซ้ำ (กันคืนแต้ม/สต็อกซ้ำ)
+      // ทางนี้คืนตราไม่ได้ ⇒ ใบที่แลกด้วยตราล้วนยังยกเลิกที่นี่ไม่ได้เหมือนเดิม (เดิมล้มด้วยข้อความภายใน "points ต้อง > 0")
+      if (r.pointsCost <= 0 && (await usedStampsOf({ tenantId }, `reward:${r.id}`, tx))) throw new Error("รายการนี้แลกด้วยตรา — ยกเลิกที่หน้า สมาชิก → รางวัล → รับของ เพื่อคืนตราให้ลูกค้า");
       // claim อะตอมมิก: PENDING/FULFILLED → CANCELLED (ผู้ชนะเท่านั้นได้คืนแต้ม)
       const claimed = await tx.rewardRedemption.updateMany({
         where: {
@@ -293,7 +307,7 @@ export async function cancelRedemptionAs(
       });
       if (claimed.count === 0) return; // แข่งแพ้ — คนอื่นยกเลิกไปก่อน
       // คืนแต้มเป๊ะตามที่เคยหัก (idempotencyKey ผูก redemptionId → กันคืนซ้ำ)
-      if (pointSystemId) {
+      if (pointSystemId && r.pointsCost > 0) {
         await point.credit(
           {
             tenantId,
