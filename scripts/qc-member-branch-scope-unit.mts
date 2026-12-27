@@ -571,10 +571,12 @@ await section("Z4", async () => {
   twins(); cust("mB").email = "Other@x.com";
   const moved = [await save({ email: "OTHER@x.com" }), await save({ email: "New@X.com" })]; const now_ = cust("mA").email; moved.push(await save({ email: "" }));
   chk("Z4.7", "หน้าแก้ข้อมูลแบบเดิม: เปลี่ยนอีเมลจริง = ตรวจซ้ำไม่สนตัวพิมพ์ แล้วเก็บเป็นตัวเล็กเหมือนเดิม · ล้างค่าได้", !moved[0]!.ok && moved[1]!.ok && now_ === "new@x.com" && moved[2]!.ok && cust("mA").email === null, [moved, now_, cust("mA").email]);
-  const dead = async (held?: string) => { world(); cust("mA").status = "MERGED"; cust("mA").phone = null; cust("mA").email = "gone@x.com"; if (held) T.memberChannelIdentity = [idRow(held)]; const r = await link("mA"); return [r.status, r.msg, writes.length, owners()]; };
+  const dead = async (held?: string, email: string | null = "gone@x.com") => { world(); cust("mA").status = "MERGED"; cust("mA").phone = null; cust("mA").email = email; if (held) T.memberChannelIdentity = [idRow(held)]; const r = await link("mA"); return [r.status, r.msg, writes.length, owners()]; };
   world(); const none = (await link("ghost")).msg;
-  const deads = [await dead(), await dead("mA2")];
-  chk("Z4.8", "ผูกไลน์ให้สมาชิกที่ถูกรวมไปแล้ว = ไม่พบ เท่าสมาชิกที่ไม่มีจริง ไม่เขียน", JSON.stringify(deads) === JSON.stringify([[404, none, 0, ""], [404, none, 0, "mA2"]]), [none, deads]);
+  const deads = [await dead(), await dead("mA2"), await dead(undefined, null)];
+  world(); Object.assign(cust("mA"), { status: "MERGED", email: "gone@x.com" });
+  const old_ = [await run(() => call("members.resolve", FREE["เจ้าของ"], {}, { channel: "LINE", externalId: "Umine", phone: "0811111111" })), await run(() => call("members.resolve", FREE["เจ้าของ"], {}, { channel: "LINE", externalId: "Umine", email: "gone@x.com" }))].map((x) => x.val?.customerId ?? null);
+  chk("Z4.8", "ผูกไลน์ให้สมาชิกที่ถูกรวมไปแล้ว = ไม่พบ เท่าสมาชิกที่ไม่มีจริง ไม่เขียน (แม้ไม่มีเบอร์/อีเมล) · จับคู่จากเบอร์/อีเมลเดิมของเขาไม่ได้", JSON.stringify(deads) === JSON.stringify([[404, none, 0, ""], [404, none, 0, "mA2"], [404, none, 0, ""]]) && old_.every((x) => x === null) && !T.memberChannelIdentity!.length, [none, deads, old_]);
   world(); T.memberField!.push(field("line2", "TEXT", { isSystem: false, systemKey: null, unique: true, label: "เลขบัตร" })); T.memberFieldValue = [{ id: "fv", tenantId: "t", customerId: "mB", fieldId: "f-line2", valueText: "777" }];
   const rest = [await setMail("mA", "b_1@x.com"), await setMail("mA", "B_1@X.com"), await run(() => profile.updateMember(ctx, staffA, "mA", { fields: { line2: "777" } }))];
   chk("Z4.9", "ค่าซ้ำตอนแก้สมาชิก: รหัสสถานะและข้อความที่ผู้เรียกเห็นเหมือนเดิม", JSON.stringify(rest.map((r) => [r.status, r.msg])) === JSON.stringify([[422, 'มีสมาชิกคนอื่นใช้ email "b_1@x.com" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่'], [422, 'มีสมาชิกคนอื่นใช้ email "B_1@X.com" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่'], [409, 'มีสมาชิกคนอื่นใช้ค่า "777" ในฟิลด์ "เลขบัตร" อยู่แล้ว — ฟิลด์นี้ตั้งไว้ว่าห้ามซ้ำ']]), rest);
@@ -611,7 +613,7 @@ await section("I1", async () => {
 });
 
 await section("I2", async () => {
-  const shop = () => { world(); T.businessUnit = [["ua", "สาขาป่าตอง"], ["ub", "Kata Beach"], ["uc", "ซ้ำ"], ["u2", "ซ้ำ"], ["uz", "ร้านระบบอื่น"], ["uold", "ปิดแล้ว", "ARCHIVED"]].map(([id, name, status]) => ({ id, tenantId: "t", name, status: status ?? "ACTIVE" })).concat([{ id: "ux", tenantId: "อื่น", name: "ร้านคนอื่น", status: "ACTIVE" }]); T.appSystemUnit!.push({ tenantId: "t", unitId: "u2", type: "MEMBER", systemId: "sys" }); };
+  const shop = () => { world(); T.businessUnit = [["ua", "สาขาป่าตอง"], ["ub", "Kata Beach"], ["uc", "ซ้ำ"], ["u2", "ซ้ำ"], ["uz", "ร้านระบบอื่น"], ["uold", "ปิดแล้ว", "ARCHIVED"]].map(([id, name, status]) => ({ id, tenantId: "t", name, status: status ?? "ACTIVE" })).concat([{ id: "ux", tenantId: "อื่น", name: "ร้านคนอื่น", status: "ACTIVE" }]); for (const unitId of ["u2", "uold"]) T.appSystemUnit!.push({ tenantId: "t", unitId, type: "MEMBER", systemId: "sys" }); };
   const go = async (a: Any, rows: Any[], homeUnitId?: string, onDuplicate = "update") => { shop(); SESSION = a; const r = await importA.importMembersAction({ systemId: "sys", rows, mapping: { p: "phone", h: "homeUnitId", n: "firstName" }, options: { onDuplicate, ...(homeUnitId ? { homeUnitId } : {}) } }); return { ok: r.ok, reason: r.reason ?? "", up: r.data?.updated, made: r.data?.created, errs: (r.data?.errors ?? []).map((e: Any) => `${e.row}:${e.message}`), homes: ["mA", "mB", "mNone"].map((m) => cust(m).homeUnitId).join() }; };
   const tel = { mA: "0811111111", mB: "0855555555", mNone: "0877777777" };
   const boss = FREE["เจ้าของ"];
