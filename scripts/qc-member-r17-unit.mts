@@ -162,7 +162,7 @@ T = {
   appSystem: [["sys", "MEMBER"], ["rwd", "REWARD"], ["cpn", "COUPON"], ["pt", "POINT"]].map(([id, type]) => ({ id, tenantId: "t", type, name: id, active: true, settings: {}, createdAt: new Date(1) })),
   appSystemUnit: ["MEMBER:sys", "REWARD:rwd", "COUPON:cpn", "POINT:pt"].map((x) => { const [type, systemId] = x.split(":"); return { tenantId: "t", unitId: "ua", type, systemId }; }),
   businessUnit: [{ id: "ua", tenantId: "t", name: "สาขา ก", status: "ACTIVE", sortOrder: 0 }],
-  customer: [{ id: "m1", tenantId: "t", memberSystemId: "sys", homeUnitId: "ua", name: "สมชาย", memberCode: "M1", status: "ACTIVE", tier: "MEMBER", tags: [], createdAt: new Date(1), lastActivityAt: null, spent12mSatang: 0n, visits12m: 0, birthDate: null }],
+  customer: [{ id: "m1", tenantId: "t", memberSystemId: "sys", homeUnitId: "ua", name: "สมชาย", memberCode: "M1", status: "ACTIVE", tier: "MEMBER", tags: [], createdAt: new Date(1), lastActivityAt: null, spent12mSatang: BigInt(0), visits12m: 0, birthDate: null }],
   voucher: [V, V2].map((code, i) => ({ id: `v${i}`, tenantId: "t", systemId: "sys", customerId: "m1", code, kind: "FIXED", value: 5000, config: {}, origin: "MANUAL", status: "ACTIVE", issuedAt: new Date(NOW), expiresAt: new Date(NOW + 9e8), usedAt: null, template: { name: "ลด 50" } })),
   reward: [{ id: "rw", tenantId: "t", systemId: "rwd", name: "แก้ว", kind: "ITEM" }],
   rewardRedemption: [[CODE6, QR], [OLD6, null]].map(([code, qrCode], i) => ({ id: `r${i}`, tenantId: "t", systemId: "rwd", rewardId: "rw", customerId: "m1", code, qrCode, status: "PENDING", pointsCost: 1, createdAt: new Date(NOW), expiresAt: new Date(NOW + 9e8) })),
