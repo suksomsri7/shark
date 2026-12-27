@@ -519,7 +519,25 @@ try {
       if (reg.KANBAN?.ready) {
         const kb = "apps/mobile/src/features/kanban";
         const home = homes.find((x) => x.k === "KANBAN")!.s;
-        const W = (await import(`../${kb}/wire` as string).catch((e) => ({ err: String(e) }))) as Any;
+        // wire.ts ดึงโมดูลของแอป (เช่น "@/src/i18n" ผ่าน people.ts) ที่รันนอกแอปไม่ได้ ⇒ มัดรวมด้วย esbuild: ไฟล์ในโฟลเดอร์ (./x) ใช้ตัวจริง · ที่เหลือ (alias/แพ็กเกจ) เป็นตัวแทนเปล่า — ข้อนี้ใช้แค่ systemsShown ซึ่งเป็นฟังก์ชันล้วน
+        const W = (await (async () => {
+          try {
+            const rq = createRequire(import.meta.url);
+            const { build } = createRequire(rq.resolve("tsx"))("esbuild") as Any;
+            const out = await build({
+              entryPoints: [`${process.cwd()}/${kb}/wire.ts`], bundle: true, write: false, format: "cjs", platform: "node", logLevel: "silent",
+              plugins: [{ name: "stub", setup(bd: Any) {
+                bd.onResolve({ filter: /^[^./]/ }, (x: Any) => (x.kind === "entry-point" ? undefined : { path: x.path, namespace: "stub" }));
+                bd.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "const p = new Proxy(function () {}, { get: () => p, apply: () => p }); module.exports = p;", loader: "js" }));
+              } }],
+            });
+            const m: Any = { exports: {} };
+            new Function("module", "exports", "require", out.outputFiles[0].text)(m, m.exports, rq);
+            return m.exports;
+          } catch (e) {
+            return { err: String(e) };
+          }
+        })()) as Any;
         const two = [{ id: "s1" }, { id: "s2" }];
         const pick = W.err ? W.err : ["s2", null, "ร้านอื่น"].map((x) => W.systemsShown(two, x).map((y: Any) => y.id).join());
         const wired = [/const sys = one\(params\.sys\) \|\| null/.test(home), /key=\{`\$\{activeTenantId\}:\$\{sys \?\? ""\}`\}/.test(home), /only=\{sys\}/.test(home), /useHome\(\{ tenantId, sys: only,/.test(home), /homeApi\(tenantId, sys\)/.test(src(`${kb}/useHome.ts`)), /systemsShown\(await kanbanSystems\(tenantId\), sys\)/.test(src(`${kb}/api.ts`))];
