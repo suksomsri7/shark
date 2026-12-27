@@ -39,6 +39,7 @@ import { linkRanges, messageLinks, usesVar, type MessageVars } from "./card-link
 import { CHANNEL_TH, contentMessages, journeyMessages, plainMessage, REVIEW_REQUEST_TEXT, templateMessages, type MessageLine } from "./card-messages";
 import { TEMPLATE_KEYS } from "./ops/fields";
 import { MEMBER_OPS } from "./registry";
+import { sendStatus, sendStatusLine, storedCampaign } from "./send-status";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ผู้กระทำ (actor) ของฝั่ง AI
@@ -789,6 +790,9 @@ async function couponCodeText(tenantId: string, systemId: string, code: string):
   return rows.length > 0 && rows.every((r) => !r.perMemberCode) ? rows[0]!.code : `${rows.length > 0 ? "โค้ดเฉพาะคน" : "ไม่ใช่โค้ดสาธารณะของร้าน"} (ลงท้าย ${code.slice(-4)})`;
 }
 
+/** ชื่อเป้าหมายบนบรรทัดหัวเมื่อมีสถานะการส่งต่อท้าย — ยาวกว่านี้ดันสถานะพ้น 200 ตัวแรก (ชื่อเต็มอยู่บรรทัดรายละเอียด) */
+const TARGET_NAME_MAX = 60;
+
 /** ช่องใน input ที่ชี้เป้าหมายของงาน (ไม่ใช่ค่าที่จะบันทึก) — ขึ้นหัวก่อนข้อความที่ผู้เรียกพิมพ์ */
 const TARGET_KEYS = ["segmentId", "campaignId", "rewardId"];
 
@@ -802,17 +806,6 @@ async function storedJourneyActions(tenantId: string, systemId: string, id: stri
   if (!id) return null;
   const row = await tenantDb({ tenantId }).automationRule.findFirst({ where: { id, memberSystemId: systemId, scope: "MEMBER_JOURNEY" }, select: { actions: true } });
   return row && Array.isArray(row.actions) ? row.actions : null;
-}
-
-type StoredCampaign = { content: unknown; variantB: unknown; couponCode: string | null; attachVoucherTemplateId: string | null };
-
-/** แคมเปญที่บันทึกไว้ — ระบบการตลาดตัวเดียวกับตอนลงมือ (`resolveCampaignCtx`) และต้องเป็นของระบบสมาชิกนี้ */
-async function storedCampaign(tenantId: string, systemId: string, id: string | undefined): Promise<StoredCampaign | null> {
-  if (!id) return null;
-  const home = await tenantDb({ tenantId }).appSystem.findFirst({ where: { type: "MARKETING" }, orderBy: { createdAt: "asc" }, select: { id: true } });
-  if (!home) return null;
-  const row = await tenantDb({ tenantId, systemId: home.id }).mktCampaign.findFirst({ where: { id }, select: { memberSystemId: true, content: true, variantB: true, couponCode: true, attachVoucherTemplateId: true } });
-  return row && (row.memberSystemId ?? systemId) === systemId ? row : null;
 }
 
 /** คำสั่งที่ข้อความมาจากขั้นของ journey */
@@ -960,20 +953,28 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   const who = own.customerId ? nameAt("customerId", own.customerId) : null;
   if (who) pushLooked(`สมาชิก "${who}"`), shownIds.add("customerId");
   // 🔴 เป้าหมายจริงจากเซิร์ฟเวอร์มาก่อนทุกข้อความที่ผู้เรียกพิมพ์ (กันปลอมชื่อเป้าหมาย) · รหัสที่รูปไม่ใช่รหัสแถว = คำคงที่ ค่าที่พิมพ์มาอยู่ในบรรทัดรายละเอียด
+  // สถานะการส่งจากฐาน (ตั้งเวลาไว้ · เปิดใช้อยู่) ถัดจากเป้าหมายใน path ก่อนค่าที่ผู้เรียกส่งมาทุกตัว
+  const status = await sendStatus({ opId: op.id, input: isRecord(input) ? input : {}, params, tenantId, systemId });
   const targets = { ...own, ...Object.fromEntries(TARGET_KEYS.filter((k) => typeof body[k] === "string" && body[k] !== "").map((k) => [k, String(body[k])])) };
+  let said = params.key !== undefined; // เป้าหมายเป็นเหตุการณ์/แม่แบบ = ขึ้นหลังชื่อเหตุการณ์
+  const sayStatus = () => { if (!said) parts.push(...status); said = true; };
   for (const [k, id] of Object.entries(targets)) {
+    if (!(k in own)) sayStatus();
     if (!/^id$|Id$/.test(k) || shownIds.has(k)) continue;
     const d = names.lines({ [k]: id })[0];
     if (!d) continue;
     const known = names.nameFor(k, id) !== undefined || /^[\w-]{16,64}$/.test(id);
-    if (known) shownIds.add(k);
-    pushLooked(`${d.label}: ${!known ? "รหัสไม่ถูกต้อง" : d.value}`);
+    const name = [...d.value];
+    const long = known && k in own && status.length > 0 && name.length > TARGET_NAME_MAX;
+    if (known && !long) shownIds.add(k);
+    pushLooked(`${d.label}: ${!known ? "รหัสไม่ถูกต้อง" : long ? `${name.slice(0, TARGET_NAME_MAX).join("")}…` : d.value}`);
   }
+  sayStatus();
   if (nameAt("tierDefId", body.tierDefId)) pushLooked(`เป็นระดับ "${nameAt("tierDefId", body.tierDefId)}"`), shownIds.add("tierDefId");
   if (nameAt("mergeId", body.mergeId)) pushLooked(`รวมกับ "${nameAt("mergeId", body.mergeId)}"`), shownIds.add("mergeId");
   if (nameAt("templateId", body.templateId)) pushLooked(`แบบ "${nameAt("templateId", body.templateId)}"`), shownIds.add("templateId");
   const keyKnown = typeof params.key === "string" && (op.id === "fields.templates.apply" ? TEMPLATE_KEYS.includes(params.key) : !!getNotifEvent(params.key.toUpperCase()));
-  if (typeof params.key === "string" && params.key) parts.push(`${op.id === "fields.templates.apply" ? "แม่แบบ" : "เหตุการณ์"} ${keyKnown ? params.key : "ที่ระบบไม่รู้จัก"}`);
+  if (typeof params.key === "string" && params.key) parts.push(`${op.id === "fields.templates.apply" ? "แม่แบบ" : "เหตุการณ์"} ${keyKnown ? params.key : "ที่ระบบไม่รู้จัก"}`, ...status);
 
   if (typeof body.firstName === "string" || typeof body.phone === "string") {
     const label = [body.firstName, body.lastName].filter((x) => typeof x === "string").join(" ").trim();
@@ -1131,7 +1132,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   }
   // ที่มาของความยินยอมที่ผู้เรียกอ้างไม่ถูกบันทึก ⇒ ไม่แสดง
   const shown = Array.isArray(body.consents) ? { ...body, consents: body.consents.map((c) => (isRecord(c) ? Object.fromEntries(Object.entries(c).filter(([k]) => k !== "source")) : c)) } : body;
-  const lines = [...names.lines({ ...own, ...shown }, skip).map((d) => `${d.label}: ${d.value}`), ...coded, ...[...messages, ...descriptionLinks(body), ...linkedNames(op, isRecord(input) ? input : {})].map(([, label, text]) => `${label}: ${text}`)].map(maskGiftNumbers);
+  const lines = [...names.lines({ ...own, ...shown }, skip).map((d) => `${d.label}: ${d.value}`), ...coded, ...status.map(sendStatusLine), ...[...messages, ...descriptionLinks(body), ...linkedNames(op, isRecord(input) ? input : {})].map(([, label, text]) => `${label}: ${text}`)].map(maskGiftNumbers);
   return { text: [head, ...lines].join("\n"), publicHead };
 }
 
