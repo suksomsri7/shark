@@ -116,7 +116,8 @@ try {
   const kidsOf = (ids: string[]) => P.kanbanCard.findMany({ where: { recurrenceParentId: { in: ids } }, orderBy: [{ createdAt: "asc" }, { cardNo: "asc" }], select: { recurrenceParentId: true, recurrenceKey: true, tenantId: true } }) as Promise<Any[]>;
   const served = async (ids: string[]) => new Set((await kidsOf(ids)).map((x) => x.recurrenceParentId)).size;
   const drop = (ids: string[]) => P.kanbanCard.deleteMany({ where: { recurrenceParentId: { in: ids } } });
-  const logs = () => P.opsEvent.findMany({ where: { source: "kanban.recurrence", OR: [{ tenantId: { in: TENANTS } }, { detail: { contains: T } }, { detail: { contains: TB } }] }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }) as Promise<Any[]>;
+  const logs = () => P.opsEvent.findMany({ where: { source: { startsWith: "kanban.recurrence" }, OR: [{ tenantId: { in: TENANTS } }, { detail: { contains: T } }, { detail: { contains: TB } }] }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }) as Promise<Any[]>;
+  const cuts = async () => (await logs()).filter((o) => o.source === "kanban.recurrence.cut");
   /** บอร์ดที่สร้างใบใหม่ไม่ได้จริง: ตำแหน่งของใบสุดท้ายในคอลัมน์แรกเสีย ⇒ คำนวณตำแหน่งถัดไปโยนทุกครั้ง */
   const brokenBoard = async (n: string) => { const b = await mkBoard(n); await mkCard(b, { position: "~เสีย" }); return b; };
 
@@ -148,14 +149,21 @@ try {
     // เพดานต่อร้าน
     const many: string[] = []; for (let i = 0; i < 7; i++) many.push(await dueA(20 + i)); const two = [await mkCard(Rb, { dueAt: on(-3), recurrenceRule: "FREQ=DAILY" }, BB), await mkCard(Rb, { dueAt: on(-4), recurrenceRule: "FREQ=DAILY" }, BB)];
     const capped = await limited({ perTenant: 3, total: 5 }, () => sweep(on(5), [...many, ...two])); const [nA, nB] = [await served(many), await served(two)];
-    chk("NK3R-1.7", "เพดานต่อร้าน 3 รวม 5: ร้านใหญ่ 7 ใบได้ 3 ร้านเล็กได้ครบ 2 · รอบที่ทำไม่ครบมีบันทึก", capped === 5 && nA === 3 && nB === 2 && (await logs()).some((o) => o.level === "WARN" && (o.detail ?? "").includes(T) && !(o.detail ?? "").includes(TB)), [capped, nA, nB, (await logs()).map((o) => o.message)]);
+    chk("NK3R-1.7", "เพดานต่อร้าน 3 รวม 5: ร้านใหญ่ 7 ใบได้ 3 ร้านเล็กได้ครบ 2 · รอบที่ทำไม่ครบลง ERROR พร้อมจำนวนใบและร้าน", capped === 5 && nA === 3 && nB === 2 && (await cuts()).some((o) => o.message.includes("เหลือ 4 ใบใน 1 ร้าน") && o.detail === `${T} 4`), [capped, nA, nB, (await logs()).map((o) => o.message)]);
     const more = [await limited({ perTenant: 3, total: 5 }, () => sweep(on(5), [...many, ...two])), await limited({ perTenant: 3, total: 5 }, () => sweep(on(5), [...many, ...two]))];
     chk("NK3R-1.8", "กวาดซ้ำวันเดียวกันเก็บใบที่เหลือต่อ (ใบที่ทำแล้วไม่กินเพดาน) จนครบ ไม่มีลูกซ้ำ", same(more, [3, 1]) && (await kidsOf([...many, ...two])).length === 9, [more, (await kidsOf([...many, ...two])).length]);
     // ร้านที่เริ่มก่อนหมุนตามวัน ⇒ สามวันติดกันมีทั้งวันที่ร้านใหญ่ได้คิวแรกและวันที่ร้านเล็กได้คิวแรก
     const turns: number[][] = []; for (const d of [6, 7, 8]) { await drop([...many, ...two]); const n = await limited({ total: 4, group: 2 }, () => sweep(on(d), [...many, ...two])); turns.push([Number(n), await served(many), await served(two)]); }
     chk("NK3R-1.9", "ร้านละก้อนวนกัน: เพดานรวมหมดกลางทางแล้วร้านเล็กยังได้ครบ ไม่ว่าร้านไหนได้คิวแรก", turns.every((t) => same(t, [4, 2, 2])), turns);
-    const none = await limited({ ms: -1 }, () => sweep(on(9), good));
-    chk("NK3R-1.10", "หมดเวลา = หยุดโดยไม่โยน และมีบันทึก", none === 0 && (await logs()).filter((o) => o.level === "WARN").length >= 3, [none]);
+    const c0 = (await cuts()).length; const none = await limited({ ms: -1, untimed: 0 }, () => sweep(on(9), [...good, ...two])); const c1 = (await cuts()).slice(c0);
+    chk("NK3R-1.10", "หมดเวลา = หยุดโดยไม่โยน · ERROR บอกจำนวนใบและร้านครบ รวมร้านที่ยังไม่ได้เปิดดู", none === 0 && c1.length === 1 && c1[0].message.includes("เหลือ 5 ใบใน 2 ร้าน") && c1[0].detail.includes(`${T} 3`) && c1[0].detail.includes(`${TB} 2`), [none, c1]);
+    const free = await limited({ ms: -1 }, () => sweep(on(9), good)); const part = await limited({ ms: -1, untimed: 2 }, () => sweep(on(30), good)); const c2 = (await cuts()).slice(c0 + 1);
+    chk("NK3R-1.14", "นาฬิกาไม่ตัดงานก่อนสร้างครบจำนวนที่ของเดิมเคยได้ · เกินจำนวนนั้นแล้วหมดเวลา = หยุด ใบที่เหลือลงบันทึก", free === 3 && part === 2 && c2.length === 1 && c2[0].message.includes("เหลือ 1 ใบใน 1 ร้าน"), [free, part, c2]);
+    const c3 = (await cuts()).length; const slow = await limited({ ms: -1 }, () => sweep(on(31), [bad, good[0]!])); const c4 = (await cuts()).slice(c3);
+    chk("NK3R-1.15", "มีใบล้มแล้วหมดเวลา = หยุดทันที (ฐานค้างไม่ลาก cron ทั้งก้อน) และลงบันทึก", slow === 0 && c4.length === 1 && c4[0].message.includes("เหลือ 1 ใบใน 1 ร้าน"), [slow, c4]);
+    const c5 = (await cuts()).length; const all = await limited({ scan: 2 }, () => sweep(on(32), good)); const again = await limited({ scan: 3 }, () => sweep(on(32), good)); const c6 = (await cuts()).slice(c5);
+    chk("NK3R-1.16", "อ่านชนเพดานการอ่าน = ERROR พร้อมจำนวนที่ยังไม่ได้อ่าน · ครบพอดีไม่ลง", all === 2 && again === 1 && c6.length === 1 && c6[0].message.includes("อ่านไม่ครบ 1 ใบใน 1 ร้าน"), [all, again, c6]);
+    chk("NK3R-1.17", "บันทึกของรอบมีแต่รหัสร้านกับจำนวน ไม่มีชื่อการ์ด/คน", (await cuts()).every((o) => o.level === "ERROR" && /^(\S+ \d+( · )?)+$/.test(o.detail) && !/งาน \d|คน /.test(o.message)), (await cuts()).map((o) => o.detail));
 
     // อดตายถาวร
     const stuck: string[] = []; for (let i = 0; i < 3; i++) stuck.push(await dueA(200 + i, {}, X)); const ok4: string[] = []; for (let i = 0; i < 4; i++) ok4.push(await dueA(100 + i)); let days = 0;
@@ -169,6 +177,38 @@ try {
     // เลขการ์ดชนกัน: ลูกไม่เกิด ต้องนับเป็นล้ม ไม่ใช่ "มีคนทำแล้ว"
     const N = await mkBoard("เลขชน"); await P.kanbanBoard.update({ where: { id: N.id }, data: { cardNoSeq: 899_999 } }); await mkCard(N, { cardNo: 900_000 }); const cn = await mkCard(N, { dueAt: on(-1), recurrenceRule: "FREQ=DAILY" }); const rn = await sweep(on(0), [cn]);
     chk("NK3R-1.13", "ลูกไม่เกิดเพราะเลขการ์ดชน = มีบันทึกว่าล้ม (เดิมเงียบ)", rn === 0 && (await served([cn])) === 0 && (await logs()).some((o) => o.level === "ERROR" && (o.detail ?? "").includes(cn)), [rn]);
+  });
+
+  await section("1b", "งานประจำ: ลองซ้ำ · บอร์ดในคลัง · งานหลังสร้าง · รอบแปลก", async () => {
+    const B = await mkBoard("ลองซ้ำ"); const daily = (o: Any = {}, b = B) => mkCard(b, { dueAt: on(-1), recurrenceRule: "FREQ=DAILY", ...o });
+    /** ธุรกรรมแรกล้มครั้งเดียว (ใบแรกของรอบ) · `before` = สิ่งที่คนทำระหว่างรอลองซ้ำ */
+    const once = async (run: () => Promise<Any>, before?: () => Promise<unknown>) => { const was = P.$transaction; let left = 1; P.$transaction = async (...a: Any[]) => { if (left-- > 0) { await before?.(); throw new Error("สะดุด"); } return was.apply(P, a); }; try { return await run(); } finally { P.$transaction = was; } };
+    const n0 = (await logs()).length; const two = [await daily(), await daily()]; const r1 = await once(() => sweep(on(0), two));
+    chk("NK3R-1.18", "ฐานสะดุดครั้งเดียว: ลองซ้ำท้ายรอบสำเร็จ ครบทุกใบ ไม่ลงบันทึกว่าล้ม", r1 === 2 && (await served(two)) === 2 && (await logs()).length === n0, [r1, await served(two)]);
+    const Z = await mkBoard("พัก"); const shelf = (b: Board, s: string) => P.kanbanBoard.update({ where: { id: b.id }, data: { status: s } }); const cs = [await daily(), await daily({}, Z), await daily(), await daily()];
+    const acts: [string, () => Promise<unknown>][] = [["แม่ถูกเก็บ", () => P.kanbanCard.update({ where: { id: cs[0] }, data: { status: "ARCHIVED" } })], ["บอร์ดเข้าคลัง", () => shelf(Z, "ARCHIVED")], ["เลิกทำซ้ำ", () => P.kanbanCard.update({ where: { id: cs[2] }, data: { recurrenceRule: null } })], ["เลื่อนกำหนดไปข้างหน้า", () => P.kanbanCard.update({ where: { id: cs[3] }, data: { dueAt: on(9) } })]];
+    const wrong: Any[] = []; for (const [i, [name, act]] of acts.entries()) { const r = await once(() => sweep(on(0), [cs[i]!]), act); if (r !== 0 || (await served([cs[i]!])) !== 0) wrong.push([name, r]); }
+    chk("NK3R-1.19", "ระหว่างรอลองซ้ำ แม่ถูกเก็บ/บอร์ดเข้าคลัง/เลิกทำซ้ำ/เลื่อนวัน = ไม่สร้างลูก และไม่นับว่าล้ม", wrong.length === 0 && (await logs()).length === n0, wrong);
+    const inZ = [await daily({}, Z)]; const r2 = await sweep(on(0), inZ); await shelf(Z, "ACTIVE"); const r3 = await sweep(on(0), inZ);
+    chk("NK3R-1.20", "บอร์ดในคลังไม่สร้างลูก · กู้บอร์ดแล้วสร้าง", r2 === 0 && r3 === 1, [r2, r3]);
+
+    const c = await daily(); for (const n of ["adm", "ed"]) await P.kanbanCardAssignee.create({ data: { cardId: c, userId: uid[n], tenantId: T } }); const slips = () => P.appNotification.count({ where: { tenantId: T } }) as Promise<number>;
+    const fail1 = async (o: Any, m: string, run: () => Promise<Any>) => { const was = o[m]; let left = 1; o[m] = (...a: Any[]) => (left-- > 0 ? Promise.reject(new Error(`ลับ${rand}`)) : was.apply(o, a)); try { return await run(); } finally { o[m] = was; } };
+    const s0 = await slips(); const r4 = await fail1(P.kanbanActivity, "count", () => sweep(on(0), [c])); const l4 = (await logs()).slice(n0); const s1 = await slips(); const r5 = await sweep(on(1), [c]); const s2 = await slips();
+    chk("NK3R-1.21", "หาผู้รับใบแจ้งไม่ได้หลังการ์ดเกิด: นับว่าเกิด 1 ใบ ไม่สร้างซ้ำ ลงบันทึกชนิด error เท่านั้น · รอบปกติแจ้งครบสองคน", r4 === 1 && (await kidsOf([c])).length === 2 && l4.length === 1 && /แจ้งผู้รับผิดชอบไม่สำเร็จ/.test(l4[0].message) && / Error$/.test(l4[0].detail) && !JSON.stringify(l4).includes(`ลับ${rand}`) && s1 === s0 && r5 === 1 && s2 === s0 + 2, [r4, r5, s0, s1, s2, l4]);
+    const r6 = await fail1(P.appNotification, "create", () => sweep(on(2), [c])); chk("NK3R-1.22", "ใบแจ้งของคนหนึ่งเขียนไม่ได้: อีกคนยังได้ · ลงบันทึก · นับว่าเกิด", r6 === 1 && (await slips()) === s2 + 1 && (await logs()).length === n0 + 2, [r6, await slips(), (await logs()).slice(n0)]);
+
+    // รอบแปลก (ยกจากชุดของผู้ตรวจ) — วันที่ควรเกิดเขียนไว้ตรง ๆ
+    const d = (s: string) => new Date(`${s}+07:00`);
+    const odd: [string, Any, string[]][] = [
+      ["ทุก 2 สัปดาห์ จ. ศ.", { dueAt: d("2027-01-21T00:30:00"), recurrenceRule: "FREQ=WEEKLY;BYDAY=MO,FR;INTERVAL=2" }, ["2027-01-22", "2027-02-01", "2027-02-05"]],
+      ["ทุกวันที่ 31", { dueAt: d("2027-01-15T10:00:00"), recurrenceRule: "FREQ=MONTHLY;BYMONTHDAY=31" }, ["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]],
+      ["ทุก 2 เดือน วันที่ 31", { dueAt: d("2026-12-31T23:00:00"), recurrenceRule: "FREQ=MONTHLY;BYMONTHDAY=31;INTERVAL=2" }, ["2027-02-28", "2027-04-30"]],
+      ["รายวันจากห้าทุ่มห้าสิบเก้า", { dueAt: d("2027-04-28T23:59:59"), recurrenceRule: "FREQ=DAILY" }, ["2027-04-29", "2027-04-30"]],
+    ];
+    const ids: string[] = []; for (const [, o] of odd) ids.push(await mkCard(B, o)); for (const day of ["2027-01-22", "2027-01-25", "2027-01-29", "2027-01-31", "2027-02-01", "2027-02-05", "2027-02-08", "2027-02-27", "2027-02-28", "2027-03-01", "2027-03-31", "2027-04-29", "2027-04-30"]) await sweep(d(`${day}T03:00:00`), ids);
+    const kids = (await P.kanbanCard.findMany({ where: { recurrenceParentId: { in: ids } }, select: { recurrenceParentId: true, recurrenceKey: true, dueAt: true } })) as Any[]; const gotDays = ids.map((id) => kids.filter((x) => x.recurrenceParentId === id).map((x) => x.recurrenceKey.slice(-10)).sort());
+    chk("NK3R-1.23", "ทุก 2 สัปดาห์ · สิ้นเดือน (เดือนสั้นใช้วันสุดท้าย) · ทุก 2 เดือน · ใกล้เที่ยงคืน: เกิดตรงวันเท่านั้น กำหนดส่งคงเวลาเดิม", same(gotDays, odd.map((x) => x[2])) && kids.every((x) => { const o = odd[ids.indexOf(x.recurrenceParentId)]![1]; return x.dueAt.getTime() === d(`${x.recurrenceKey.slice(-10)}T${new Date(o.dueAt.getTime() + 7 * 3_600_000).toISOString().slice(11, 19)}`).getTime(); }), gotDays);
   });
 
   // ═══ 2 ประวัติของกฎ ═══
@@ -249,7 +289,7 @@ try {
   await new Promise((r) => setTimeout(r, 2000));
   for (const x of [...KEY_IDS, ...USERS]) await del(() => P.chatRateBucket.deleteMany({ where: { key: { contains: x } } }));
   if (TENANTS.length > 0) {
-    for (const id of TENANTS) await del(() => P.opsEvent.deleteMany({ where: { source: "kanban.recurrence", detail: { contains: id } } }));
+    for (const id of TENANTS) await del(() => P.opsEvent.deleteMany({ where: { source: { startsWith: "kanban.recurrence" }, detail: { contains: id } } }));
     const inList = TENANTS.map((x) => `'${x}'`).join(",");
     const tables = ((await P.$queryRawUnsafe(`select c.table_name from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema='public' and c.column_name='tenantId' and t.table_type='BASE TABLE'`)) as Any[]).map((r) => r.table_name as string);
     const dirty = async () => ((await P.$queryRawUnsafe(tables.map((t) => `SELECT '${t}' AS t WHERE EXISTS (SELECT 1 FROM "${t}" WHERE "tenantId" IN (${inList}))`).join(" UNION ALL "))) as Any[]).map((r) => r.t as string);
