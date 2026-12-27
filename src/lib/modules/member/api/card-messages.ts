@@ -3,7 +3,7 @@
 //      คนยืนยันต้องเห็นเครื่องหมายตรงของจริง ⇒ ทุกข้อความอยู่บรรทัดของตัวเองท้ายการ์ด ห้ามขึ้นหัว · ทุกช่องทางมีบรรทัดลิงก์
 import { cardBody } from "@/lib/core/card-text";
 import { JOURNEY_ACTION_CHANNEL, journeyActionLabel } from "../journeys-shared";
-import { hiddenCount, messageLinks, type MessageVars } from "./card-links";
+import { hiddenCount, lineMentions, messageLinks, type MessageVars } from "./card-links";
 
 /** [ช่องทาง (ขึ้นหัว) · ชื่อบรรทัด · ข้อความ] */
 export type MessageLine = [channel: string, label: string, text: string];
@@ -20,6 +20,8 @@ function piece({ channel, texts, links, hidden, vars }: Piece): MessageLine[] {
   const all = given.map((t) => t.raw).join("\n");
   const to = messageLinks(all, vars);
   if (to) out.push([channel, links, to]);
+  const who = lineMentions(all);
+  if (who) out.push([channel, "บัญชี LINE ที่ถูกเอ่ยถึง", who]);
   const n = hiddenCount(all);
   if (n > 0) out.push([channel, hidden, `คำเตือน: ข้อความมีอักขระซ่อน ${n.toLocaleString("th-TH")} ตัว (มองไม่เห็นบนการ์ดนี้ แต่อยู่ในข้อความที่จะส่งจริง)`]);
   return out;
