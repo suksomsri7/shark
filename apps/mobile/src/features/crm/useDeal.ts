@@ -63,7 +63,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       newKey,
       nowMs: () => Date.now(),
       sleep,
-      onLoaded: (v) => learnDeal({ who: owner, kind: "deal", id: dealId }, v.deal.docs.map((x) => x.type), v.deal.ownerId),
+      onLoaded: (v) => learnDeal({ who: owner, kind: "deal", id: dealId }, v.deal.docs.map((x) => x.type), v.deal.approvals ? undefined : v.deal.ownerId),
       onData: (d) => {
         setData(d);
         setScope((s) => (s?.systemId === at ? s : sc()));

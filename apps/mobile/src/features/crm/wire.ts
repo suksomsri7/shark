@@ -1,4 +1,5 @@
 // คำตอบของประตูแอป (/api/mobile/v1/crm) → ข้อมูลของจอ — 🔴 ที่เดียวที่รู้รูปคำตอบของเซิร์ฟเวอร์ (สัญญา: C2a-notes.md · ยังรอผู้ตรวจอิสระ อาจขยับ)
+import { approvalsOf, linesWait, type ApiApproval } from "./approvals";
 import type { Board } from "./dealsStore";
 import type { Deal, Forecast, Task } from "./dealStore";
 import type { DealCard, Stage, StageKind } from "./model";
@@ -46,6 +47,7 @@ export type ApiDeal = {
   lostReason: { label: string } | null;
   // ── C2b (เซิร์ฟเวอร์รุ่นก่อนไม่ส่ง) ──
   viewerCan?: unknown;
+  approvals?: ApiApproval[];
 };
 /** เซิร์ฟเวอร์ใส่กิจกรรมในไทม์ไลน์แค่ 30 รายการล่าสุด ⇒ ถึงเพดาน = มี + ต่อท้าย */
 const TIMELINE_ACTS = 30;
@@ -73,12 +75,13 @@ export const dealOf = (d: ApiDeal): Deal => ({
   discountSatang: d.discountSatang ?? 0,
   docs: (d.docs ?? []).map((x) => ({ id: x.id, type: x.docType, no: x.docNo ?? null, status: x.status, totalSatang: x.grandTotal })),
   hasDocs: !!(d.deal.quotationDocId || d.deal.invoiceDocId),
-  waitingApproval: !!d.deal.hasPendingLines,
+  waitingApproval: linesWait(!!d.deal.hasPendingLines, approvalsOf(d.approvals).approvals),
   quoteDiffers: !!d.quotationDiffers,
   history: (d.history ?? []).map((x) => ({ id: x.id, from: x.fromStageName, to: x.toStageName, by: x.byName, at: x.enteredAt })),
   moves: movesOf(d.timeline ?? []),
   lostReason: d.lostReason?.label ?? null,
   ...canOf<DealCan>(d.viewerCan),
+  ...approvalsOf(d.approvals),
 });
 
 export type ApiActivity = { id: string; type: string; title: string; dueAt: string | null; startAt: string | null; doneAt: string | null };

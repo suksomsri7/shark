@@ -8,6 +8,7 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
+import { approvalRows } from "./approvals";
 import { Field } from "./cards";
 import { Avatar } from "./DealCardView";
 import { mayReopen, moveWhy } from "./dealMenu";
@@ -187,6 +188,8 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
         </View>
       ) : null}
 
+      <Approvals ctl={ctl} deal={deal} />
+
       <List style={styles.gap14}>
         <View style={[styles.row, styles.person]}>
           {/* แตะแถว = เปิดลูกค้ารายคน (op contacts.get) */}
@@ -232,6 +235,35 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
         <LinkRow testID="crm.deal.timeline" label={t("activity")} value={deal.moves} onPress={() => nav.timeline({ kind: "deal", id: deal.id })} />
       </List>
     </ScrollView>
+  );
+}
+
+/** คำขออนุมัติที่ยังเกี่ยวกับดีลตอนนี้ — ข้อความ/ปุ่มมาจาก approvalRows · อนุมัติโอนแล้ว = ต้องโอนด้วยมือ (เปิดแผ่นเปลี่ยนผู้ดูแล) */
+function Approvals({ ctl, deal }: { ctl: DealCtl; deal: Deal }) {
+  const { c } = useTheme();
+  const t = useCrmT();
+  const rows = approvalRows(deal, t);
+  if (!rows.length) return null;
+  return (
+    <View testID="crm.deal.approvals">
+      <Text accessibilityRole="header" style={[styles.sec, { color: c.textDim }]}>{t("approvals")}</Text>
+      <List>
+        {rows.map((x, i) => (
+          <View key={x.id} testID={`crm.deal.approval.${x.id}`} style={[styles.row, styles.ask, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+            <View style={styles.mid}>
+              <Text style={[x.todo ? styles.t : styles.val, { color: c.text }]}>{x.text}</Text>
+              {x.sub ? <Text style={[styles.s, { color: c.textDim }]}>{x.sub}</Text> : null}
+              {x.go ? (
+                // op: deals.reassign — ในแผ่นเปลี่ยนผู้ดูแล
+                <Pressable testID={`crm.deal.approval.${x.id}.go`} onPress={() => ctl.setSheet("owner")} accessibilityRole="button" style={[styles.reopen, styles.hand, { backgroundColor: c.chip.bg }]}>
+                  <Text style={[styles.reopenT, { color: c.text }]}>{x.go}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        ))}
+      </List>
+    </View>
   );
 }
 
@@ -294,6 +326,8 @@ const styles = StyleSheet.create({
   step: { height: 44, borderRadius: 14, paddingHorizontal: 11, justifyContent: "center", minWidth: 44, alignItems: "center" },
   stepT: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
   note: { fontSize: 14, lineHeight: 20, paddingHorizontal: 4 },
+  ask: { paddingVertical: 10 },
+  hand: { alignSelf: "flex-start", marginTop: 8 },
   noMove: { paddingTop: 8 },
   closed: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 10 },
   reopen: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: "center" },

@@ -17,7 +17,7 @@ const STUBS = {
   "expo-router": "export const useFocusEffect=()=>{throw new Error('expo-router')};",
 };
 const out = await build({
-  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd", "viewerCan"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
+  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd", "viewerCan", "approvals"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
   bundle: true,
   write: false,
   format: "esm",
@@ -1588,5 +1588,35 @@ const dealWith = (extra, o) => wire.dealOf({ ...apiDeal(o), ...extra });
   const ST = src("strings4.ts"), names = [...new Set([...ST.matchAll(/^  (\w+): /gm)].map((k) => k[1]))], holes = (x) => (x.match(/\{\w+\}/g) ?? []).sort().join();
   assert.ok(!/shark|pipeline|เลขา|Lekha|\bAI\b/i.test(ST)); assert.equal(ST.match(/[ก-๙]\{\w+\}|\{\w+\}[ก-๙]/g), null); for (const k of names) { assert.ok(tr("th")(k) && tr("en")(k), k); assert.ok(!/[ก-๙]/.test(tr("en")(k)), k); assert.equal(holes(tr("th")(k)), holes(tr("en")(k)), k); }
   ok("C5b-1 customer and company menus, note button and the invite after a call follow the flags; no flags = as before");
+}
+// 8: คำขออนุมัติของดีล
+{
+  const P = m.approvals, th = tr("th"), A = (o) => ({ requestId: "r1", kind: "REASSIGN", status: "PENDING", requestedAt: "2026-12-26T00:00:00Z", byUserId: "u1", byName: "แอน", toOwnerUserId: "u2", ownerName: "บี", ...o }), D = (list, can, o) => dealWith({ ...(list ? { approvals: list } : {}), ...(can ? { viewerCan: can } : {}) }, o);
+  const rows = (list, can = { reassign: true }, lang = "th") => P.approvalRows(D(list, can), tr(lang)), texts = (...a) => rows(...a).map((x) => x.text);
+  // ช่องไม่มา = ไม่มีอะไรขึ้นจอ และรออนุมัติดูจาก hasPendingLines แบบเดิม
+  assert.ok(!("approvals" in mkDeal())); assert.deepEqual(P.approvalRows(mkDeal(), th), []); assert.equal(mkDeal({ deal: { hasPendingLines: true } }).waitingApproval, true); assert.equal(G.linesWhy(mkDeal({ deal: { hasPendingLines: true } })), "waitApproval");
+  // วนทุกแถว ตามลำดับที่ได้
+  assert.deepEqual(texts([A(), A({ requestId: "r2", byUserId: "u3", byName: "วี" })]), ["แอน ขอโอนให้ บี · รออนุมัติ", "วี ขอโอนให้ บี · รออนุมัติ"]);
+  assert.deepEqual(texts([A({ status: "REJECTED" }), A({ requestId: "r2", byName: "วี", status: "APPROVED" })]), ["คำขอโอนให้ บี ของ แอน ไม่ผ่าน", "อนุมัติให้โอนถึง บี แล้ว แต่ดีลยังไม่ย้าย"]);
+  // อนุมัติแล้วยังไม่ย้าย: มีสิทธิ์ = ปุ่ม · ไม่มี = แจ้งผู้จัดการ · ธงไม่มา = แสดงปุ่ม (รับ 403 ในแผ่น)
+  const ok1 = [A({ status: "APPROVED" })]; assert.deepEqual(rows(ok1).map((x) => [x.go, x.sub, x.todo]), [["โอนให้ บี", null, true]]); assert.deepEqual(rows(ok1, { reassign: false }).map((x) => [x.go, x.sub]), [[null, "แจ้งผู้จัดการให้โอนดีลนี้ให้"]]); assert.equal(rows(ok1, null)[0].go, "โอนให้ บี");
+  // ชื่อ: "ผู้ใช้" แสดงตามนั้น · null = ออกจากร้านแล้ว · เอาผู้ดูแลออก · สถานะที่ไม่รู้จัก/ถอนการโอน = ไม่แสดง
+  assert.deepEqual(texts([A({ byName: "ผู้ใช้", ownerName: "ผู้ใช้" })]), ["ผู้ใช้ ขอโอนให้ ผู้ใช้ · รออนุมัติ"]); assert.match(texts([A({ byName: null })])[0], /^คนที่ออกจากร้านแล้ว ขอโอนให้ บี/); assert.deepEqual(rows([A({ status: "APPROVED", ownerName: null })]).map((x) => x.go), [null]);
+  assert.deepEqual(rows([A({ toOwnerUserId: null, ownerName: null }), A({ toOwnerUserId: null, ownerName: null, status: "APPROVED" })]).map((x) => [x.text, x.go]), [["แอน ขอเอาผู้ดูแลออก · รออนุมัติ", null], ["อนุมัติให้เอาผู้ดูแลออกแล้ว แต่ดีลยังไม่เปลี่ยน", null]]); assert.deepEqual(rows([A({ status: "CANCELLED" }), A({ status: "NEW_STATE" }), A({ kind: "OTHER" })]), []);
+  // ส่วนลด: status ชี้ขาด ไม่ใช่ hasPendingLines
+  const off = (status, by = "แอน") => A({ kind: "DISCOUNT", status, byName: by, toOwnerUserId: null, ownerName: null }), parked = { deal: { hasPendingLines: true } };
+  assert.deepEqual(["PENDING", "APPROVED", "REJECTED", "CANCELLED"].map((x) => texts([off(x)])[0]), ["รออนุมัติส่วนลด · แอน", "อนุมัติส่วนลดแล้ว กำลังปรับรายการ", "ส่วนลดไม่ผ่าน ตั้งรายการใหม่ได้", "ถอนคำขอส่วนลดแล้ว ตั้งรายการใหม่ได้"]);
+  assert.deepEqual(["PENDING", "APPROVED", "REJECTED", "CANCELLED"].map((x) => G.linesWhy(D([off(x)], null, parked))), ["waitApproval", "waitApproval", null, null], "ถอนแล้ว = แก้รายการได้ ห้ามบอกว่ารอ"); assert.equal(D([], null, parked).waitingApproval, true, "ไม่มีแถวแต่ดีลพักรายการ = รอไว้ก่อน"); assert.equal(D([A()], null).waitingApproval, false, "คำขอโอนไม่เกี่ยวกับรายการ"); assert.deepEqual(U.deleteEffects(D([off("CANCELLED")], null, parked)), ["deleteSub"]);
+  // 🔴 ไม่มีข้อความไหนบอกว่าดีลจะย้ายเอง ทั้งสองภาษา
+  for (const l of ["th", "en"]) for (const k of ["sentHandover", "sentHandoverSeen", "ap_move_PENDING", "ap_move_APPROVED", "ap_clear_APPROVED", "askHandover", "hoWaiting", "hoApproved"]) assert.ok(!/จะย้าย|จะเปลี่ยน|will (move|change)|once approved/i.test(tr(l)(k, { by: "a", to: "b" })), `${l} ${k}`);
+  // แผ่นโอน: ใช้ผลจริงแทนการเดา
+  const H = P.handoverNote, list = D([A(), A({ requestId: "r2", byUserId: "u3", toOwnerUserId: "u4", ownerName: "ซี" }), A({ requestId: "r3", toOwnerUserId: "u5", status: "APPROVED" }), A({ requestId: "r4", toOwnerUserId: "u6", status: "REJECTED" })]).approvals;
+  assert.deepEqual(["u2", "u4", "u5", "u6", "u9"].map((to) => H(list, to, "u1")), ["waiting", null, "approved", null, null], "คำขอของคนอื่น/ไม่ผ่านแล้ว = กดขอเองได้"); assert.equal(H(list, "u2", null), null); assert.equal(H(undefined, "u2", "u1"), null);
+  assert.deepEqual([[false, list, "u6"], [false, list, "u2"], [true, list, "u6"], [true, undefined, "u6"], [false, undefined, "u6"]].map(([replayed, approvals, toId]) => P.askedText({ replayed, approvals, toId, me: "u1" })), ["sentHandover", "sentHandoverSeen", "sentHandoverSeen", "sentApprovalOld", "sentHandover"]);
+  uses("DealBody.tsx", "approvalRows(deal, t)", '<Approvals ctl={ctl} deal={deal} />'); uses("LinesBody.tsx", "approvalRows(d, t)"); uses("DealSheets.tsx", "handoverNote(d.approvals, x.id, me)", 'note === "waiting"', "askedText({ replayed:"); const own = src("DealSheets.tsx"), O = own.slice(own.indexOf("function Owner("), own.indexOf("const LEVELS")); assert.ok(!/"sentApproval"|message/.test(O));
+  // รู้คำขอจริงแล้ว = ไม่ยึดรหัสเดิม (ใบที่ไม่ผ่านขอใหม่ได้ทันที) · ไม่รู้ = ยึดไว้จนเห็นผู้ดูแลเปลี่ยน (เดิม)
+  uses("useDeal.ts", "v.deal.approvals ? undefined : v.deal.ownerId)");
+  for (const knows of [true, false]) { const at = { who: `h${knows}:t`, kind: "deal", id: "d" }, keys = []; const st = new m.entityStore.EntityStore({ open: async () => ({}), titleOf: () => "", sleep: async () => {}, onData() {}, onLoadError() {}, onGone() {} }); await st.live.load(); const go = () => (m.entityAct.askOwner(at, "u1"), m.entityAct.runAct(st, at, "owner", "u2", async (k) => { keys.push(k); throw offline(); }, { load: "none" }, async () => {})); await go(); m.entityAct.learnDeal(at, [], knows ? undefined : "u1"); await go(); assert.equal(new Set(keys).size, knows ? 2 : 1); }
+  ok("C5b-8 approval requests: every row, by status, approved handovers are done by hand; without the field = as before");
 }
 console.log(n, "groups passed");

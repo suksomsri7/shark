@@ -2,6 +2,7 @@
 //   ติ๊กเสร็จ: ระบบไม่มีคำสั่งเปิดงานกลับ ⇒ ขึ้นจอทันที แล้วส่ง activities.complete เมื่อแถบย้อนกลับหมดเวลา/ถูกแทน/ออกจากจอ (`commitTick`)
 //   🔴 งานที่รอส่งมีได้ทีละงาน = งานที่แถบย้อนกลับบนจอพูดถึงอยู่
 import type { Why } from "./api";
+import type { Approval } from "./approvals";
 import type { After, Seen } from "./entityStore";
 import { Live } from "./live";
 import type { Stage } from "./model";
@@ -40,7 +41,7 @@ export type Deal = {
   docs: DealDoc[];
   /** ดีลชี้เอกสารบัญชีอยู่ (รวมใบที่อ่านไม่ได้ จึงไม่อยู่ใน `docs`) */
   hasDocs: boolean;
-  /** มีรายการที่รออนุมัติส่วนลด (ตัวเลขบนจอ = ชุดเดิมที่ใช้อยู่) */
+  /** มีรายการที่รออนุมัติส่วนลด (ตัวเลขบนจอ = ชุดเดิมที่ใช้อยู่) · ผู้ยื่นถอนแล้ว = false (approvals.ts linesWait) */
   waitingApproval: boolean;
   /** รายการเปลี่ยนไปหลังออกใบเสนอราคา */
   quoteDiffers: boolean;
@@ -50,6 +51,8 @@ export type Deal = {
   lostReason: string | null;
   /** ธงสิทธิ์ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
   can?: DealCan;
+  /** คำขออนุมัติที่ยังเกี่ยวกับดีลตอนนี้ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+  approvals?: Approval[];
 };
 /** tasks null = คนนี้ไม่มีสิทธิ์อ่านงาน */
 export type DealFetch = { deal: Deal; tasks: Task[] | null };
