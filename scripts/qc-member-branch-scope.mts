@@ -1,0 +1,302 @@
+// QC — รอบ 16: งานหลังร้านที่แตะมูลค่า จำกัดตามสาขาเสมอ (ฐานจริง QC) · ทางบริการ + ทาง REST/แอป + ข้อเสนอ AI ที่คนกดยืนยัน
+//   X = ข้ามระบบสมาชิกในร้านเดียวกัน (บั๊กเดิม) · W = หกงาน × ใคร × สวิตช์ · B = คนเคยซื้อ · R = สาขาที่แลก · S = ย้อนตราตัวเอง · U = สาขาที่ส่งมอบ · L = ทางเก่า
+//
+// ร้านชั่วคราว `qc-m16-<rand>-*` สร้างเองลบเองเมื่อจบ (ไม่แตะ seed) · ต้องมีคอลัมน์ RewardRedemption.redeemedUnitId แล้ว
+// คู่กับชุดฐานปลอม scripts/qc-member-branch-scope-unit.mts
+// รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-member-branch-scope.mts
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
+accEnv.loadQcEnv();
+import { randomBytes } from "node:crypto";
+
+const { prisma } = await import("@/lib/core/db");
+const P = prisma as Any;
+const cks: { id: string; ok: boolean }[] = [];
+const cut = (v: unknown, n = 1500) => (typeof v === "string" ? v : JSON.stringify(v) ?? String(v)).slice(0, n);
+const chk = (id: string, name: string, ok: boolean, act: unknown) => {
+  cks.push({ id: `M16-${id}`, ok: !!ok });
+  console.log(`  ${ok ? "✅" : "❌"} [M16-${id}] ${name}${ok ? "" : ` — ${cut(act)}`}`);
+};
+const rand = randomBytes(4).toString("hex");
+const TAG = `qc-m16-${rand}`;
+const TENANTS: string[] = [];
+const USERS: string[] = [];
+const KEY_IDS: string[] = [];
+type Handler = (req: Request, ctx: { params: Promise<Any> }) => Promise<Response>;
+type Out = { ok: boolean; status: number; msg: string; val?: Any };
+
+try {
+  const gw = (await import("@/app/api/mobile/v1/[module]/[...path]/route" as string)) as Record<string, Handler>;
+  const rest = (await import("@/app/api/v1/member/[...path]/route" as string)) as Record<string, Handler>;
+  const { createSystem, linkUnit } = (await import("@/lib/modules/system/service")) as Any;
+  const { issueMobileToken } = await import("@/lib/mobile/auth");
+  const ak = (await import("@/lib/api-keys/service" as string)) as Any;
+  const { expandBundles } = (await import("@/lib/api-keys/scopes" as string)) as Any;
+  const { mapError } = (await import("@/lib/api/respond")) as Any;
+  const { toMemberActor } = (await import("@/lib/modules/member")) as Any;
+  const { setSeesAllBranches } = (await import("@/lib/modules/member/visibility")) as Any;
+  const point = (await import("@/lib/modules/point")) as Any;
+  const stamp = (await import("@/lib/modules/stamp")) as Any;
+  const reward = (await import("@/lib/modules/reward")) as Any;
+  const voucher = (await import("@/lib/modules/voucher")) as Any;
+  const tiers = (await import("@/lib/modules/member/tiers")) as Any;
+  const approval = (await import("@/lib/modules/approval/service")) as Any;
+  const tools = (await import("@/lib/modules/member/api/tools" as string)) as Any;
+  const oldPoint = (await import("@/lib/modules/point/service")) as Any;
+  const oldReward = (await import("@/lib/modules/reward/service")) as Any;
+
+  let seq = 0;
+  const run = async (f: () => Promise<Any>): Promise<Out> => { try { return { ok: true, status: 200, msg: "", val: await f() }; } catch (e) { const m = mapError(e); return { ok: false, status: m.status, msg: m.message_th }; } };
+  const http = async (h: Handler, url: string, method: string, headers: Record<string, string>, params: Any, body?: unknown): Promise<Out> => {
+    const r = await h(new Request(url, { method, headers: { ...headers, ...(method === "GET" ? {} : { "idempotency-key": `${TAG}-${++seq}`, "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) }), { params: Promise.resolve(params) });
+    const b = (await r.json().catch(() => null)) as Any;
+    return { ok: r.status === 200, status: r.status, msg: b?.error?.message_th ?? "", val: b?.data };
+  };
+  const segs = (p: string) => p.split("?")[0]!.split("/").filter(Boolean);
+  /** ถังจำกัดอัตรา (แอป · เครื่องมือ) — ชุดนี้ยิงถี่กว่าคนจริง */
+  const cool = async () => { for (const k of [...KEY_IDS, ...USERS, ...TENANTS]) await P.chatRateBucket.deleteMany({ where: { key: { contains: k } } }).catch(() => null); };
+
+  // ═══ ร้าน: สาขา ก ข ค · ระบบสมาชิกหลัก + ระบบสมาชิกที่สอง ═══
+  const T = (await P.tenant.create({ data: { name: `QC M16 ${rand}`, slug: `${TAG}-a` } })).id as string;
+  TENANTS.push(T);
+  const mkUnit = async (s: string) => (await P.businessUnit.create({ data: { tenantId: T, type: "SHOP", name: `สาขา ${s} ${rand}`, slug: `${TAG}-${s}` } })).id as string;
+  const [UA, UB, UC] = [await mkUnit("ก"), await mkUnit("ข"), await mkUnit("ค")];
+  const sys: Record<string, string> = {};
+  for (const type of ["MEMBER", "POINT", "REWARD"]) {
+    sys[type] = (await createSystem(T, type, `${type} ${rand}`)).id;
+    for (const u of [UA, UB, UC]) await linkUnit(T, sys[type], u);
+  }
+  const SYS = sys.MEMBER!;
+  const SYS2 = (await createSystem(T, "MEMBER", `สมาชิกสอง ${rand}`)).id as string;
+  await P.pointSettings.create({ data: { tenantId: T, satangPerPoint: 2500, adjustApprovalOver: 500 } });
+  type Who = { userId: string; role: string; unitAccess: string[]; permissions: Any; tok: string };
+  const person = async (s: string, role: string, keys: string[], unitAccess: string[]): Promise<Who> => {
+    const u = await P.user.create({ data: { email: `${TAG}-${s}@qc.invalid`, name: `คน ${s} ${rand}` } });
+    USERS.push(u.id);
+    const permissions = Object.fromEntries(keys.map((k) => [k, true]));
+    await P.membership.create({ data: { userId: u.id, tenantId: T, role, permissions, unitAccess, acceptedAt: new Date() } });
+    return { userId: u.id, role, unitAccess, permissions, tok: (await issueMobileToken(u.id, { userAgent: TAG })).token };
+  };
+  const owner = await person("owner", "OWNER", [], []);
+  const mgrA = await person("mgr-a", "MANAGER", [], [UA]);
+  const mgrAll = await person("mgr-all", "MANAGER", [], ["*"]);
+  const mgrB = await person("mgr-b", "MANAGER", [], [UB]);
+  const stamperA = await person("stamper-a", "STAFF", ["member.loyalty.stamp"], [UA]);
+  const actorOf = (w: Who) => toMemberActor(w.userId, w);
+  const ctxOf = (w: Who, systemId = SYS) => ({ tenantId: T, systemId, actorUserId: w.userId });
+  const pctx = (w: Who) => ({ tenantId: T, systemId: sys.POINT, memberSystemId: SYS, actorUserId: w.userId });
+  const rctx = (w: Who) => ({ tenantId: T, systemId: sys.REWARD, memberSystemId: SYS, pointSystemId: sys.POINT, actorUserId: w.userId });
+  const k = await ak.createApiKey({ tenantId: T }, "QC M16", { scopes: expandBundles(["member-admin"]), systemId: SYS, createdById: owner.userId });
+  KEY_IDS.push(k.id);
+  const app = (w: Who, method: string, path: string, body?: unknown) => http(gw[method]!, `http://x/api/mobile/v1/member${path}`, method, { authorization: `Bearer ${w.tok}`, "x-tenant-id": T, "x-shark-system": SYS }, { module: "member", path: segs(path) }, body);
+  const api = (method: string, path: string, body?: unknown) => http(rest[method]!, `http://x/api/v1/member${path}`, method, { authorization: `Bearer ${k.rawKey}`, "x-shark-system": SYS }, { path: segs(path) }, body);
+  const must = (r: Out, what: string): Any => { if (!r.ok) throw new Error(`fixture ${what}: ${r.status} ${r.msg}`); return r.val; };
+  const setAll = async (on: boolean) => { await setSeesAllBranches(ctxOf(owner), actorOf(owner), on); };
+  /** ข้อเสนอ AI: เจ้าของให้ AI เสนอ แล้วคน `w` เป็นคนกดยืนยัน */
+  /** `swap` = เปลี่ยนรหัสเป้าหมายในข้อเสนอที่บันทึกไว้ (รหัสที่ไม่มีจริง เสนอไม่ได้ตั้งแต่ต้น) */
+  const aiConfirm = async (w: Who, tool: string, args: Any, swap?: [string, string]): Promise<Out> => {
+    const o = await tools.runMemberTool({ tenantId: T, systemId: SYS, userId: owner.userId, role: "OWNER", unitAccess: ["*"], permissions: {} }, tool, args);
+    if (o.mode !== "propose") throw new Error(`fixture เสนอ ${tool}: ${cut(o, 300)}`);
+    return run(() => tools.dispatchMemberKind({ tenantId: T, systemId: SYS, userId: w.userId, role: w.role, unitAccess: w.unitAccess, permissions: w.permissions, proposalId: `${TAG}-p${++seq}` }, o.kind, swap ? JSON.parse(JSON.stringify(o.payload).replaceAll(swap[0], swap[1])) : o.payload));
+  };
+
+  let tel = 0;
+  const mkMember = async (name: string, homeUnitId: string | null) => {
+    const id = must(await api("POST", "/members", { firstName: `${name}${rand}`, phone: `08${String(10_000_000 + ((parseInt(rand, 16) + ++tel * 7919) % 89_999_999))}`, source: "WALK_IN", ...(homeUnitId ? { homeUnitId } : {}) }), `member ${name}`).customerId as string;
+    must(await api("POST", `/members/${id}/points/credit`, { points: 400, reason: "ตั้งต้นข้อสอบ" }), "credit");
+    return id;
+  };
+  const mA = await mkMember("ใกล้", UA);
+  const mB = await mkMember("ไกล", UB);
+  const mVisit = await mkMember("แวะ", UB);
+  await P.memberActivity.create({ data: { tenantId: T, customerId: mVisit, module: "pos", type: "VISIT", summary: "ซื้อของ", unitId: UA } });
+  const card = must(await api("POST", "/stamps/cards", { name: `บัตร ${rand}`, slots: 30, ruleKind: "MANUAL", rewardKind: "POINTS", rewardConfig: { points: 5 }, ruleConfig: { perDayMax: 30 } }), "card").id as string;
+  const rw = must(await api("POST", "/rewards", { name: `แก้ว ${rand}`, kind: "ITEM", pointsCost: 1 }), "reward").id as string;
+  const tierRow = async (key: string) => (await P.memberTierDef.create({ data: { tenantId: T, systemId: SYS, key: `${key}${rand}`, name: `${key} ${rand}`, color: "BLUE", sortOrder: 90 + ++seq } })).id as string;
+  const tier1 = await tierRow("tone");
+
+  const newEvent = async (m: string, unitId?: string) => must(await api("POST", `/members/${m}/stamps`, { cardId: card, ...(unitId ? { unitId } : {}) }), "stamp").eventId as string;
+  /** ใบแลก: `unitId` = สาขาที่แลก · ไม่บอก = ว่าง (แบบแลกทางไลน์/ใบเก่า) */
+  const newRed = async (m: string, unitId?: string) => (await reward.redeemV2(rctx(owner), actorOf(owner), { rewardId: rw, customerId: m, ...(unitId ? { unitId } : {}), idempotencyKey: `${TAG}-r${++seq}` })).redemptionId as string;
+  const newVou = async (m: string) => must(await api("POST", "/vouchers", { customerIds: [m], origin: "API", adhoc: { kind: "FIXED", value: 5_000, validDays: 30 } }), "voucher") && ((await P.voucher.findFirst({ where: { customerId: m }, orderBy: { createdAt: "desc" } })).id as string);
+  const redOf = (id: string) => P.rewardRedemption.findUnique({ where: { id } });
+
+  /** มูลค่าทั้งร้าน + คำขออนุมัติ — ปฏิเสธแล้วต้องเท่าเดิมทุกตัว */
+  const snap = async () => {
+    const w = { tenantId: T };
+    return JSON.stringify(await Promise.all([
+      P.pointLedger.aggregate({ where: w, _sum: { delta: true }, _count: { _all: true } }), P.stampEvent.count({ where: w }), P.stampCardProgress.aggregate({ where: w, _sum: { stamps: true } }),
+      P.rewardRedemption.groupBy({ by: ["status"], where: w, _count: { _all: true }, orderBy: { status: "asc" } }), P.voucher.groupBy({ by: ["status"], where: w, _count: { _all: true }, orderBy: { status: "asc" } }),
+      P.customer.findMany({ where: w, select: { id: true, tierDefId: true }, orderBy: { id: "asc" } }), P.memberTierHistory.count({ where: w }), P.approvalRequest.count({ where: w }), P.pointAdjustRequest.count({ where: w }),
+    ]));
+  };
+  const GHOST = `c${rand}ghost`;
+
+  // ═══ X ข้ามระบบสมาชิกในร้านเดียวกัน ═══
+  console.log("── X ระบบสมาชิกอื่นในร้านเดียวกัน ──");
+  {
+    const c2 = await P.customer.create({ data: { tenantId: T, memberSystemId: SYS2, name: `ระบบสอง${rand}`, memberCode: `Z${rand}`, status: "ACTIVE", homeUnitId: UA } });
+    const card2 = await P.stampCard.create({ data: { tenantId: T, systemId: SYS2, name: "ระบบสอง", slots: 10, ruleKind: "MANUAL", ruleConfig: {}, rewardKind: "POINTS", rewardConfig: {} } });
+    const prog2 = await P.stampCardProgress.create({ data: { tenantId: T, cardId: card2.id, customerId: c2.id, stamps: 3 } });
+    const ev2 = (await P.stampEvent.create({ data: { tenantId: T, progressId: prog2.id, type: "ADD", count: 1, refType: "MANUAL", unitId: UA, idempotencyKey: `${TAG}-e2` } })).id as string;
+    const vou = await newVou(mA);
+    const tpl = await P.voucher.findUnique({ where: { id: vou } });
+    const { id: _i, code: _c, createdAt: _d, updatedAt: _u, idempotencyKey: _k, ...copy } = tpl;
+    const v2 = (await P.voucher.create({ data: { ...copy, originRef: copy.originRef ?? undefined, usedRef: undefined, systemId: SYS2, customerId: c2.id, code: `Q${rand}`.toUpperCase(), ...("idempotencyKey" in tpl ? { idempotencyKey: `${TAG}-v2` } : {}) } })).id as string;
+    const s0 = await snap();
+    const st = [await run(() => stamp.voidStampEvent(ctxOf(mgrAll), actorOf(mgrAll), { eventId: ev2 })), await run(() => stamp.voidStampEvent(ctxOf(owner), actorOf(owner), { eventId: ev2 })), await run(() => stamp.voidStampEvent(ctxOf(owner), actorOf(owner), { eventId: GHOST })), await api("POST", `/stamps/events/${ev2}/void`, {})];
+    chk("X.1", "ผู้มีสิทธิ์จัดการของระบบสมาชิกหลัก ยกเลิกตราของระบบสมาชิกที่สอง → ไม่พบ · ตราไม่เปลี่ยน", st.every((r) => r.status === 404 && r.msg === st[2]!.msg) && (await snap()) === s0, [st, (await snap()) === s0]);
+    const vs = [await run(() => voucher.cancel(ctxOf(mgrAll), actorOf(mgrAll), { voucherId: v2, reason: "ทดสอบ" })), await run(() => voucher.cancel(ctxOf(owner), actorOf(owner), { voucherId: v2, reason: "ทดสอบ" })), await run(() => voucher.cancel(ctxOf(owner), actorOf(owner), { voucherId: GHOST, reason: "ทดสอบ" })), await api("POST", `/vouchers/${v2}/cancel`, { reason: "ทดสอบ" })];
+    chk("X.2", "ยกเลิก voucher ของระบบสมาชิกที่สอง → ไม่พบ · ใบยังใช้ได้", vs.every((r) => r.status === 404 && r.msg === vs[2]!.msg) && (await P.voucher.findUnique({ where: { id: v2 } })).status === "ACTIVE", vs);
+    const adj = [await run(() => point.adjustWithApproval(pctx(owner), actorOf(owner), { customerId: c2.id, delta: 5, reason: "x" })), await run(() => tiers.setManualTier(ctxOf(owner), actorOf(owner), c2.id, { tierDefId: tier1, reason: "x" }))];
+    chk("X.3", "ปรับแต้ม/ตั้งระดับให้สมาชิกของระบบสมาชิกที่สอง → ไม่พบ", adj.every((r) => r.status === 404) && (await P.pointLedger.count({ where: { customerId: c2.id } })) === 0, adj);
+    const own = await run(() => stamp.voidStampEvent(ctxOf(owner, SYS2), actorOf(owner), { eventId: ev2 }));
+    chk("X.4", "จากระบบสมาชิกที่สองเอง ยกเลิกได้ปกติ", own.ok, own);
+  }
+
+  // ═══ W หกงาน ═══
+  console.log("── W หกงาน × สามทาง × สวิตช์ ──");
+  type Work = { id: string; name: string; make: (m: string) => Promise<string>; svc: (w: Who, id: string) => Promise<Any>; http?: (id: string) => [string, Any]; tool: [string, (id: string) => Any]; inApp?: boolean };
+  const WORKS: Work[] = [
+    { id: "point", name: "ปรับแต้ม", make: async (m) => m, svc: (w, id) => point.adjustWithApproval(pctx(w), actorOf(w), { customerId: id, delta: 5, reason: "ทดสอบ" }), http: (id) => [`/members/${id}/points/adjust`, { delta: 5, reason: "ทดสอบระบบ", confirm: true }], tool: ["member_points_credit", (id) => ({ customerId: id, points: 5, reason: "ทดสอบ" })] },
+    { id: "stamp", name: "ยกเลิกตรา", make: (m) => newEvent(m), svc: (w, id) => stamp.voidStampEvent(ctxOf(w), actorOf(w), { eventId: id }), http: (id) => [`/stamps/events/${id}/void`, {}], tool: ["member_stamp_void", (id) => ({ eventId: id })], inApp: true },
+    { id: "fulfil", name: "ส่งมอบของรางวัล", make: (m) => newRed(m), svc: (w, id) => reward.fulfilV2(rctx(w), actorOf(w), { redemptionId: id, unitId: w.unitAccess.find((u) => u !== "*") ?? UA }), http: (id) => [`/rewards/redemptions/${id}/fulfil`, {}], tool: ["member_reward_fulfil", (id) => ({ redemptionId: id })], inApp: true },
+    { id: "cancel", name: "ยกเลิกการแลก", make: (m) => newRed(m), svc: (w, id) => reward.cancelV2(rctx(w), actorOf(w), { redemptionId: id, reason: "ทดสอบ" }), http: (id) => [`/rewards/redemptions/${id}/cancel`, { reason: "ทดสอบ" }], tool: ["member_reward_cancel", (id) => ({ redemptionId: id, reason: "ทดสอบ" })], inApp: true },
+    { id: "voucher", name: "ยกเลิก voucher", make: (m) => newVou(m), svc: (w, id) => voucher.cancel(ctxOf(w), actorOf(w), { voucherId: id, reason: "ทดสอบ" }), http: (id) => [`/vouchers/${id}/cancel`, { reason: "ทดสอบ" }], tool: ["member_voucher_cancel", (id) => ({ voucherId: id, reason: "ทดสอบ" })] },
+    { id: "tier", name: "ตั้งระดับ", make: async (m) => (await P.customer.update({ where: { id: m }, data: { tierDefId: null } }), m), svc: (w, id) => tiers.setManualTier(ctxOf(w), actorOf(w), id, { tierDefId: tier1, reason: "ทดสอบระบบ" }), http: (id) => [`/members/${id}/tier`, { tierDefId: tier1, reason: "ทดสอบระบบ", confirm: true }], tool: ["member_tier_set_manual", (id) => ({ customerId: id, tierDefId: tier1, reason: "ทดสอบระบบ" })] },
+  ];
+  await P.approvalPolicy.deleteMany({ where: { tenantId: T } });
+  for (const w of WORKS) for (const on of [false, true]) {
+    await cool();
+    await setAll(on);
+    const bad: unknown[] = [];
+    const [far, visit] = [await w.make(mB), await w.make(mVisit)];
+    const ghost: Record<string, Out> = { บริการ: await run(() => w.svc(mgrA, GHOST)), ...(w.inApp ? { แอป: await app(mgrA, "POST", ...w.http!(GHOST)) } : {}), "ข้อเสนอ AI": await aiConfirm(mgrA, w.tool[0], w.tool[1](far), [far, GHOST]) };
+    // มีสายอนุมัติเปิดอยู่ระหว่างปฏิเสธ: ถ้าด่านอยู่ผิดที่ จะเกิดคำขอค้าง
+    const pol = [await approval.createPolicy({ tenantId: T }, { name: "แต้ม", entityType: "member.point.adjust", steps: [{ order: 1, approverRole: "OWNER" }] }), await approval.createPolicy({ tenantId: T }, { name: "ระดับ", entityType: "member.tier.manual", steps: [{ order: 1, approverRole: "OWNER" }] })];
+    const s0 = await snap();
+    for (const id of [far, visit]) {
+      const got: Record<string, Out> = { บริการ: await run(() => w.svc(mgrA, id)), ...(w.inApp ? { แอป: await app(mgrA, "POST", ...w.http!(id)) } : {}), "ข้อเสนอ AI": await aiConfirm(mgrA, w.tool[0], w.tool[1](id)) };
+      if (w.id === "point") got["เกินเพดาน"] = await run(() => point.adjustWithApproval(pctx(mgrA), actorOf(mgrA), { customerId: id, delta: 900, reason: "ทดสอบ" }));
+      for (const [way, r] of Object.entries(got)) { const g = ghost[way] ?? ghost["บริการ"]!; if (r.ok || r.msg !== g.msg || (way !== "ข้อเสนอ AI" && r.status !== 404) || !r.msg.startsWith("ไม่พบ")) bad.push([way, id === far ? "ไกล" : "เคยซื้อ", r, g.msg]); }
+    }
+    if ((await snap()) !== s0) bad.push("มูลค่า/คำขออนุมัติขยับ");
+    for (const p of pol) await approval.setPolicyActive({ tenantId: T }, p.id, false);
+    chk(`W.${w.id}.${on ? "เปิด" : "ปิด"}.1`, `${w.name} · สวิตช์${on ? "เปิด" : "ปิด"}: ผู้จัดการสาขา ก กับของสาขา ข (และคนที่แค่เคยซื้อที่ ก) → "ไม่พบ" ข้อความเท่าของที่ไม่มีจริง ทุกทาง · ไม่มีมูลค่าขยับ ไม่มีคำขออนุมัติค้าง`, bad.length === 0, bad);
+    const oks: [string, Out][] = [];
+    oks.push(["สาขา ก บริการ", await run(async () => w.svc(mgrA, await w.make(mA)))]);
+    if (w.inApp) oks.push(["สาขา ก แอป", await app(mgrA, "POST", ...w.http!(await w.make(mA)))]);
+    oks.push(["สาขา ก ข้อเสนอ AI", await aiConfirm(mgrA, w.tool[0], w.tool[1](await w.make(mA)))]);
+    oks.push(["ผู้จัดการ ข บริการ", await run(() => w.svc(mgrB, far))]);
+    oks.push(["เจ้าของ บริการ", await run(async () => w.svc(owner, await w.make(mB)))]);
+    oks.push(["ผู้จัดการทุกสาขา", await run(async () => w.svc(mgrAll, await w.make(mB)))]);
+    oks.push(["เจ้าของ ข้อเสนอ AI", await aiConfirm(owner, w.tool[0], w.tool[1](await w.make(mB)))]);
+    oks.push(["คีย์ API", await api("POST", ...w.http!(await w.make(mB)))]);
+    chk(`W.${w.id}.${on ? "เปิด" : "ปิด"}.2`, `${w.name} · สวิตช์${on ? "เปิด" : "ปิด"}: ของสาขาตัวเองได้ · เจ้าของ/ผู้จัดการทุกสาขา/คีย์ API ได้ทุกสาขา`, oks.every(([, r]) => r.ok), oks.filter(([, r]) => !r.ok));
+  }
+
+  // ═══ R สาขาที่แลก ═══
+  console.log("── R สาขาที่แลก ──");
+  {
+    await cool();
+    await setAll(true);
+    const viaApp = async (m: string) => must(await app(mgrA, "POST", `/members/${m}/rewards/redeem`, { rewardId: rw }), "แลกในแอป").redemptionId as string;
+    const [r1, r2] = [await viaApp(mB), await viaApp(mB)];
+    const rec = (await redOf(r1)).redeemedUnitId;
+    const [f, c] = [await app(mgrA, "POST", `/rewards/redemptions/${r1}/fulfil`, {}), await app(mgrA, "POST", `/rewards/redemptions/${r2}/cancel`, { reason: "ทดสอบ" })];
+    chk("R.1", "แลกที่สาขา ก ให้ลูกค้าสังกัด ข แล้วส่งมอบ/ยกเลิกโดยคนสาขา ก → ได้ · บันทึกสาขาที่แลก", rec === UA && f.ok && c.ok && c.val?.refundedPoints === 1, [rec, f, c]);
+    const [n1, atB] = [await newRed(mB), await newRed(mA, UB)];
+    const ghost = await app(mgrA, "POST", `/rewards/redemptions/${GHOST}/fulfil`, {});
+    const no = [await app(mgrA, "POST", `/rewards/redemptions/${n1}/fulfil`, {}), await app(mgrA, "POST", `/rewards/redemptions/${atB}/fulfil`, {})];
+    chk("R.2", "ใบที่ไม่รู้สาขาที่แลก (ไลน์/ใบเก่า) ของลูกค้าสังกัด ข · ใบที่แลกที่สาขา ข → คนสาขา ก ไม่พบ", (await redOf(n1)).redeemedUnitId === null && no.every((r) => r.status === 404 && r.msg === ghost.msg), [no, ghost]);
+    const list = (await app(mgrA, "GET", "/rewards/redemptions?status=PENDING&take=200")).val?.items as Any[];
+    const mine = await newRed(mA);
+    const list2 = (await app(mgrA, "GET", "/rewards/redemptions?status=PENDING&take=200")).val?.items as Any[];
+    const press = [] as Any[];
+    for (const x of list2) press.push(await app(mgrA, "POST", `/rewards/redemptions/${x.id}/fulfil`, {}));
+    chk("R.3", "รายการรอรับของในแอป (สวิตช์เปิด): ไม่มีใบที่กดส่งมอบไม่ได้ · ทุกใบที่เห็นกดส่งมอบได้จริง", !list.some((x) => [n1, atB].includes(x.id)) && list2.some((x) => x.id === mine) && press.every((r) => r.ok), [list.length, list2.length, press.filter((r) => !r.ok)]);
+    const cashier = { userId: mgrA.userId, role: "STAFF", unitAccess: [], permissions: { "member.customer.read": true, "member.customer.create": true, "member.loyalty.fulfil": true } }; // = pos/register-member.ts delegatedActor
+    const pos = [await run(() => reward.fulfilV2(rctx(mgrA), cashier, { redemptionId: n1, unitId: UA })), await run(() => reward.fulfilV2(rctx(mgrA), cashier, { redemptionId: atB, unitId: UA }))];
+    chk("R.4", "หน้าขายส่งมอบได้ทุกกรณี (ใบของสาขาอื่น · ใบไม่รู้สาขา)", pos.every((r) => r.ok), pos);
+    const far = await newRed(mA);
+    const wrong = [await run(() => reward.fulfilV2(rctx(mgrA), actorOf(mgrA), { redemptionId: far, unitId: UB })), await app(mgrA, "POST", `/rewards/redemptions/${far}/fulfil`, { unitId: UB }), await aiConfirm(mgrA, "member_reward_fulfil", { redemptionId: far, unitId: UB })];
+    const still = (await redOf(far)).status;
+    const good = await aiConfirm(mgrA, "member_reward_fulfil", { redemptionId: far });
+    chk("R.5", "ส่งมอบโดยอ้างสาขาที่ไม่ได้ดูแล → ปฏิเสธทุกทาง · ข้อเสนอ AI ที่ไม่บอกสาขา บันทึกสาขาเดียวที่คนยืนยันดูแล", wrong.every((r) => !r.ok) && still === "PENDING" && good.ok && (await redOf(far)).fulfilledUnitId === UA, [wrong, still, good]);
+  }
+
+  // ═══ S ย้อนตราตัวเอง ═══
+  console.log("── S ย้อนตราตัวเอง ──");
+  {
+    await cool();
+    await setAll(true);
+    const add = async (w: Who, m: string) => must(await app(w, "POST", `/members/${m}/stamps`, { cardId: card }), "ประทับในแอป").eventId as string;
+    const [e1, e2] = [await add(stamperA, mB), await newEvent(mB)];
+    await P.stampEvent.update({ where: { id: e1 }, data: { unitId: null } }); // ไม่รู้สาขา ⇒ ตกไปทางสาขาสังกัด (ข)
+    await setAll(false);
+    const [mine, hers] = [await app(stamperA, "POST", `/stamps/events/${e1}/void`, {}), await app(stamperA, "POST", `/stamps/events/${e2}/void`, {})];
+    chk("S.1", "คนประทับสาขา ก ย้อนตราที่ตัวเองเพิ่งกดให้ลูกค้าสังกัด ข ได้ (แม้ปิดสวิตช์แล้ว) · ตราของคนอื่นไม่ได้", mine.ok && mine.val?.voided === 1 && !hers.ok, [mine, hers]);
+    await setAll(true);
+    const e3 = await add(mgrA, mB);
+    await P.stampEvent.update({ where: { id: e3 }, data: { unitId: null, createdAt: new Date(Date.now() - 121_000) } });
+    const e4 = await newEvent(mB, UA);
+    const [late, atA] = [await app(mgrA, "POST", `/stamps/events/${e3}/void`, {}), await app(mgrA, "POST", `/stamps/events/${e4}/void`, {})];
+    chk("S.2", "ผู้จัดการสาขา ก: ตราเก่าเกิน 2 นาทีของลูกค้าสังกัด ข ที่ไม่รู้สาขา → ไม่พบ · ตราที่ประทับที่สาขา ก → ได้", late.status === 404 && atA.ok, [late, atA]);
+  }
+
+  // ═══ A อนุมัติแล้วไม่ตรวจซ้ำ ═══
+  console.log("── A หลังอนุมัติ ──");
+  {
+    await setAll(false);
+    const pol = await approval.createPolicy({ tenantId: T }, { name: "แต้มสอง", entityType: "member.point.adjust", steps: [{ order: 1, approverRole: "OWNER" }] });
+    const m = await mkMember("ขออนุมัติ", UA);
+    const ask = await run(() => point.adjustWithApproval(pctx(mgrA), actorOf(mgrA), { customerId: m, delta: 900, reason: "ทดสอบ" }));
+    await P.customer.update({ where: { id: m }, data: { homeUnitId: UB } });
+    await approval.decide({ userId: owner.userId, role: "OWNER", unitAccess: [], permissions: {} }, { tenantId: T }, ask.val?.approvalRequestId ?? "-", { decision: "APPROVED" });
+    await point.applyPointAdjustApproved({ approvalRequestId: ask.val?.approvalRequestId ?? "-", tenantId: T, approved: true });
+    const got = await P.pointLedger.findFirst({ where: { customerId: m, delta: 900 } });
+    await approval.setPolicyActive({ tenantId: T }, pol.id, false);
+    chk("A.1", "ยื่นตอนลูกค้าอยู่สาขาตน แล้วลูกค้าย้ายสาขาก่อนอนุมัติ → อนุมัติแล้วแต้มเข้า (ไม่ตรวจสาขาซ้ำ)", ask.val?.pending === true && !!got, [ask, got]);
+  }
+
+  // ═══ L ทางเก่า ═══
+  console.log("── L ทางเก่าที่ฐานจะย้ายผู้เรียกมา ──");
+  {
+    const a = actorOf(mgrA);
+    const adj = (id: string, who: Any = a) => run(() => oldPoint.adjustPointsAs({ tenantId: T, systemId: sys.POINT, customerId: id, delta: 3, idempotencyKey: `${TAG}-l${++seq}` }, who));
+    const old = (fn: string, id: string, who: Any = a) => run(async () => { const r = await oldReward[fn](T, sys.REWARD, id, who); if (!r.ok) throw new Error(r.reason); return r; });
+    const [rB1, rB2, rA1, rA2] = [await newRed(mB), await newRed(mB), await newRed(mA), await newRed(mA)];
+    const s0 = await snap();
+    const no = [await adj(mB), await adj(mVisit), await adj(GHOST), await old("fulfillRedemptionAs", rB1), await old("fulfillRedemptionAs", GHOST), await old("cancelRedemptionAs", rB2), await old("cancelRedemptionAs", GHOST)];
+    const quiet = (await snap()) === s0;
+    const yes = [await adj(mA), await adj(mB, actorOf(owner)), await old("fulfillRedemptionAs", rA1), await old("cancelRedemptionAs", rA2), await old("cancelRedemptionAs", rB2, actorOf(owner))];
+    chk("L.1", "ปรับแต้ม/ส่งมอบ/ยกเลิกการแลก ทางเก่า: นอกสาขา = ไม่พบเหมือนของที่ไม่มีจริง ไม่ขยับ · ในสาขา/เจ้าของได้", no.every((r) => !r.ok && r.msg.startsWith("ไม่พบ")) && no[0]!.msg === no[2]!.msg && no[3]!.msg === no[4]!.msg && no[5]!.msg === no[6]!.msg && quiet && yes.every((r) => r.ok), [no, quiet, yes]);
+  }
+} catch (e) {
+  chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: ${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-branch-scope")).slice(0, 3).join(" ")}` : String(e));
+} finally {
+  const del = async (fn: () => Promise<unknown>) => { try { await fn(); } catch { /* ลำดับ FK — รอบถัดไป */ } };
+  await new Promise((r) => setTimeout(r, 1500));
+  const ids = TENANTS.filter((x) => /^[a-z0-9]+$/i.test(x));
+  for (const k of [...KEY_IDS, ...USERS, ...TENANTS]) await del(() => P.chatRateBucket.deleteMany({ where: { key: { contains: k } } }));
+  if (ids.length > 0) {
+    const inList = ids.map((x) => `'${x}'`).join(",");
+    const tables = ((await P.$queryRawUnsafe(`select table_name from information_schema.columns where table_schema='public' and column_name='tenantId'`).catch(() => [])) as Any[]).map((r) => r.table_name as string).filter((t) => /^[A-Za-z_]+$/.test(t));
+    const dirty = async () => ((await P.$queryRawUnsafe(tables.map((t) => `SELECT '${t}' AS t WHERE EXISTS (SELECT 1 FROM "${t}" WHERE "tenantId" IN (${inList}))`).join(" UNION ALL "))) as Any[]).map((r) => r.t as string);
+    let left = await dirty();
+    for (let pass = 0; pass < 6 && left.length > 0; pass++) {
+      for (const id of ids) for (const t of left) await del(() => P.$transaction([P.$executeRaw`SELECT set_config('shark.ledger_purge', ${id}, true)`, P.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "tenantId" = '${id}'`)]));
+      left = await dirty();
+    }
+    for (const id of ids) await del(() => P.tenant.delete({ where: { id } }));
+    for (const id of USERS) await del(() => P.user.delete({ where: { id } }));
+    const [tn, us] = [await P.tenant.count({ where: { id: { in: ids } } }), await P.user.count({ where: { id: { in: USERS } } })];
+    chk("CLEAN", "เก็บกวาดครบ", left.length === 0 && tn === 0 && us === 0, `${left.join(" ")} tenants=${tn} users=${us}`);
+  }
+  await prisma.$disconnect();
+}
+const f = cks.filter((c) => !c.ok);
+console.log(`\n===== QC Member รอบ 16 สาขาของมูลค่า (ฐานจริง) =====\nผ่าน ${cks.length - f.length}/${cks.length}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.length - f.length, findings: f.map((c) => c.id) })}`);
+process.exit(f.length > 0 ? 1 : 0);
