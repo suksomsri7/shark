@@ -36,10 +36,14 @@ import type {
   KanbanCtx,
   KanbanTagColor,
 } from "./types";
+import { personName } from "./people";
 // re-export ให้ผู้เรียกนอกโมดูล (service.ts/page.tsx) ใช้ชื่อเดิมได้จากที่นี่เหมือนเดิม
 export type { BoardCalendarDto, CalCardDto, CalDayDto, CalExternalDto } from "./types";
 
 const DAY_MS = 86_400_000;
+
+/** ช่วงยาวสุดต่อคำขอเมื่อขอรายการระบบอื่น (K3n) — จอเว็บขอเดือน ±6 วัน (ไม่เกิน 43) แอปขอไม่เกิน 6 สัปดาห์ (42) · กันกวาดนัดย้อนหลังหลายปีในคำขอเดียว */
+export const EXTERNAL_MAX_DAYS = 62;
 
 /** "YYYY-MM-DD" ตามวันที่ไทยของเวลา `ms` — คีย์ของ `BoardCalendarDto.days` */
 function bkkDayKey(ms: number): string {
@@ -148,7 +152,7 @@ export async function listBoardCalendar(
     (() => {
       const assigneeUserIds = Array.from(new Set(shownIds.flatMap((id) => assigneeIdsOfCard.get(id) ?? [])));
       return assigneeUserIds.length
-        ? prisma.user.findMany({ where: { id: { in: assigneeUserIds } }, select: { id: true, name: true, email: true } })
+        ? prisma.user.findMany({ where: { id: { in: assigneeUserIds } }, select: { id: true, name: true } })
         : Promise.resolve([]);
     })(),
   ]);
@@ -158,7 +162,7 @@ export async function listBoardCalendar(
     list.push({ name: row.label.name, color: row.label.color as KanbanTagColor });
     labelsOfCard.set(row.cardId, list);
   }
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const nowMs = opts.now.getTime();
   const toDto = (c: RawCalCard): CalCardDto => ({

@@ -8,11 +8,9 @@ import type { AppAccessTable, AppGuard } from "@/lib/api/app-access";
 import { evaluate } from "@/lib/core/rbac";
 import { KanbanForbiddenError } from "../access";
 import { canManageAutomation } from "../automation";
-import { assertBoardRole, assertColumnRole } from "../members";
+import { assertBoardRole, assertColumnRole, assertLabelRole } from "../members";
 import { kanbanActorOf, kanbanCtxOf } from "./actor";
 import { assertCardEditor, hideNotFound } from "./guards";
-
-const NO_WEB_BUTTON = "เว็บไม่มีปุ่มนี้ — ไม่มีสิทธิ์ของปุ่มให้เทียบ";
 
 const COMMENT = ["kanban.card.comment", "kanban.card.update"] as const;
 const ATTACH = ["kanban.card.attach", "kanban.card.update"] as const;
@@ -34,6 +32,12 @@ const boardAdmin: AppGuard = async ({ actor, params }) => {
   await assertBoardRole(kanbanCtxOf(actor), params.id ?? "", "ADMIN");
 };
 
+const ACCESS = "kanban.board.member.manage";
+
+const labelBoardAdmin: AppGuard = async ({ actor, params }) => {
+  await hideNotFound("ไม่พบป้ายกำกับนี้", () => assertLabelRole(kanbanCtxOf(actor), params.id ?? "", "ADMIN"));
+};
+
 /** หน้ากฎอัตโนมัติ: ผู้ดูแลบอร์ด + ได้รับสิทธิ์ตั้งกฎชัด ๆ (ผู้จัดการไม่ได้โดยปริยาย) */
 const rulesAdmin: AppGuard = async (ctx) => {
   await boardAdmin(ctx);
@@ -50,13 +54,6 @@ const keyManager = (platform?: "api.key.create" | "api.key.revoke"): AppGuard =>
   throw new KanbanForbiddenError("ต้องมีสิทธิ์จัดการสมาชิกบอร์ดและสิทธิ์จัดการคีย์ API จึงจะทำรายการนี้ได้");
 };
 
-/** เว็บมีแต่งานของตัวเอง — op อ่านด้วยบทบาทของฉันแต่ id ของเขา จึงเห็นการ์ดในบอร์ดส่วนตัวของเขาได้ */
-const ownTasks: AppGuard = ({ actor, input }) => {
-  if (input.userId !== undefined && input.userId !== actor.userId) {
-    throw new ApiError(403, "forbidden", "ดูงานของคนอื่นจากหน้านี้ไม่ได้ — ดูได้เฉพาะงานของคุณ", "Only your own tasks are available here.");
-  }
-};
-
 export const KANBAN_APP_ACCESS: AppAccessTable = {
   open: {
     "ping": { input: "", web: "lib/modules/kanban/access.ts:59 canReadKanban" },
@@ -64,10 +61,19 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "boards.get": { input: "", web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:97 getBoardView" },
     "boards.summary": { input: "", web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:158 boardSummary" },
     "boards.create": { input: "color description name template unitId visibility", web: "lib/modules/kanban/actions.ts:1184 createBoardFromTemplateAction", fields: { description: [], color: [] } },
-    "boards.update": { input: "color description name unitId visibility", web: "lib/modules/kanban/actions.ts:226 renameBoardAction", fields: { description: [], color: [], unitId: [], visibility: [] } },
+    "boards.update": { input: "color description name unitId visibility", web: "lib/modules/kanban/actions.ts:226 renameBoardAction", fields: { description: [], color: [], unitId: [ACCESS], visibility: [ACCESS] } },
     "boards.archive": { input: "reason", web: "lib/modules/kanban/actions.ts:250 archiveBoardAction" },
+    // K3k: เว็บไม่มีปุ่มกู้ — เกณฑ์กู้ = เกณฑ์เก็บ (สิทธิ์ของปุ่มเก็บ + ผู้ดูแลบอร์ด) · ตัว op ตรวจเองด้วย
+    "boards.restore": { input: "", web: "lib/modules/kanban/actions.ts:250 archiveBoardAction", guard: boardAdmin },
+    "boards.archivedList": { input: "", web: "lib/modules/kanban/actions.ts:250 archiveBoardAction", can: ["kanban.board.delete"] },
     "boards.star": { input: "starred", web: "lib/modules/kanban/actions.ts:239 starBoardAction" },
     "boards.members.list": { input: "", web: "app/app/sys/[id]/kanban/b/[boardId]/settings/[tab]/page.tsx:129 listMembers", pageCan: ["kanban.board.read"], guard: boardAdmin },
+    // K3i: เว็บยังไม่มีปุ่มจัดการสมาชิก ("เร็ว ๆ นี้") — เทียบกับปุ่มของผู้ดูแลบอร์ดที่ใช้คีย์สิทธิ์เดียวกัน · บทบาทผู้ดูแลตรวจใน service หลังล็อก
+    "boards.members.add": { input: "role userId", web: "lib/modules/kanban/actions.ts:2168 ensureEmailKeyAction" },
+    "boards.members.update": { input: "role", web: "lib/modules/kanban/actions.ts:2168 ensureEmailKeyAction" },
+    "boards.members.remove": { input: "reason", web: "lib/modules/kanban/actions.ts:2168 ensureEmailKeyAction" },
+    "boards.access.preview": { input: "unitId visibility", web: "app/app/sys/[id]/kanban/b/[boardId]/settings/[tab]/page.tsx:129 listMembers", pageCan: ["kanban.board.read"], guard: boardAdmin },
+    "boards.assignees.list": { input: "q", web: "lib/modules/kanban/actions.ts:976 listMentionTargetsAction" },
     "boards.activity": { input: "cursor take", web: "lib/modules/kanban/actions.ts:1122 listBoardActivityAction" },
     "boards.archived": { input: "q", web: "lib/modules/kanban/actions.ts:1334 listArchivedAction" },
     "boards.table": { input: "assignee column due group label page pageSize q sort status", web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:188 listBoardTable" },
@@ -82,7 +88,7 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "cards.list": { input: "assignee columnId includeArchived q status", web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:97 getBoardView" },
     "cards.get": { input: "", web: "lib/modules/kanban/actions.ts:507 getCardDetailAction" },
     "cards.create": { input: "assigneeUserId columnId description dueAt labels startAt title", web: "lib/modules/kanban/actions.ts:372 createCardAction", fields: { labels: ["kanban.label.manage"], description: ["kanban.card.update"], startAt: ["kanban.card.update"] }, guard: columnOfBoard },
-    "cards.update": { input: "description dueAt reminderMinutesBefore startAt title", web: "lib/modules/kanban/actions.ts:522 updateCardFieldsAction" },
+    "cards.update": { input: "description descriptionFormat dueAt ifContentVersion reminderMinutesBefore startAt title", web: "lib/modules/kanban/actions.ts:522 updateCardFieldsAction" },
     "cards.move": { input: "afterCardId beforeCardId force toColumnId", web: "lib/modules/kanban/actions.ts:443 moveCardAction", fields: { force: [] } },
     "cards.archive": { input: "reason", web: "lib/modules/kanban/actions.ts:582 archiveCardAction" },
     "cards.restore": { input: "", web: "lib/modules/kanban/actions.ts:599 restoreCardAction", can: ["kanban.card.update"] },
@@ -98,6 +104,9 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "cards.setDue": { input: "dueAt reminderMinutesBefore startAt", web: "lib/modules/kanban/actions.ts:522 updateCardFieldsAction" },
     "labels.list": { input: "", web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:97 getBoardView" },
     "labels.create": { input: "color name", web: "lib/modules/kanban/actions.ts:716 createLabelAction" },
+    "labels.update": { input: "color name", web: "lib/modules/kanban/actions.ts:716 createLabelAction" },
+    // ผู้ดูแลบอร์ดเท่านั้น — ตัว op ตรวจเองทุกทางแล้ว (K3k) guard คงไว้ซ้ำสองชั้น
+    "labels.delete": { input: "", web: "lib/modules/kanban/actions.ts:716 createLabelAction", guard: labelBoardAdmin },
     "checklists.create": { input: "title", web: "lib/modules/kanban/actions.ts:743 createChecklistAction" },
     "checklists.update": { input: "title", web: "lib/modules/kanban/actions.ts:762 renameChecklistAction" },
     "checklists.delete": { input: "", web: "lib/modules/kanban/actions.ts:782 deleteChecklistAction" },
@@ -113,8 +122,8 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "attachments.create": { input: "contentType dataBase64 filename", web: "lib/modules/kanban/actions.ts:1018 uploadAttachmentAction", can: ATTACH },
     "attachments.delete": { input: "", web: "lib/modules/kanban/actions.ts:1046 removeAttachmentAction", can: ATTACH },
     "cards.cover": { input: "attachmentId", web: "lib/modules/kanban/actions.ts:1065 setCoverAction", can: ATTACH },
-    "search": { input: "assignee board cursor due label q status take", web: "lib/modules/kanban/actions.ts:1155 searchCardsAction" },
-    "my-tasks": { input: "userId", web: "app/app/sys/[id]/kanban/my-tasks/page.tsx:26 myTasksOverview", pageCan: ["kanban.board.read"], guard: ownTasks },
+    "search": { input: "assignee board boardId cursor due label q sort status take", web: "lib/modules/kanban/actions.ts:1155 searchCardsAction" },
+    "my-tasks": { input: "userId", web: "app/app/sys/[id]/kanban/my-tasks/page.tsx:26 myTasksOverview", pageCan: ["kanban.board.read"] }, // งานของคนอื่น = 403 ในตัว op (K3c)
     "templates.list": { input: "", web: "app/app/sys/[id]/kanban/boards/page.tsx:23 boardsHome" },
     "views.list": { input: "", web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:125 listViews" },
     "views.create": { input: "config name scope", web: "lib/modules/kanban/actions.ts:1646 saveViewAction" },
@@ -126,7 +135,7 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "templates.cards.list": { input: "", web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:194 listCardTemplates" },
     "templates.cards.create": { input: "name", web: "lib/modules/kanban/actions.ts:1872 saveCardTemplateAction", can: ["kanban.board.read"] },
     "inbox.list": { input: "", web: "app/app/sys/[id]/kanban/my-tasks/page.tsx:27 listInbox", pageCan: ["kanban.board.read"] },
-    "inbox.quickAdd": { input: "title", web: "lib/modules/kanban/actions.ts:2018 quickAddInboxAction", can: ["kanban.board.read"] },
+    "inbox.quickAdd": { input: "note title", web: "lib/modules/kanban/actions.ts:2018 quickAddInboxAction", can: ["kanban.board.read"] },
     "inbox.move": { input: "assigneeUserIds boardId columnId dueAt", web: "lib/modules/kanban/actions.ts:2035 moveInboxToBoardAction" },
     "automation.rules.list": { input: "", web: "app/app/sys/[id]/kanban/automation/page.tsx:34 canManageAutomation", can: ["kanban.automation.manage"], guard: rulesAdmin },
     "automation.rules.create": { input: "actions conditions dueOffsetDays event kind name scheduleCron", web: "lib/modules/kanban/automation-actions.ts:58 createRuleAction" },
@@ -161,8 +170,8 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "watching.list": { input: "", web: "app/app/sys/[id]/kanban/my-tasks/page.tsx:26 myTasksOverview", pageCan: ["kanban.board.read"] },
     "calendar": { input: "board from month to", web: "app/app/sys/[id]/kanban/calendar/page.tsx:37 canReadKanban" },
     "overview": { input: "assignee board column due group label page pageSize q sort status", web: "app/app/sys/[id]/kanban/overview/page.tsx:49 canReadKanban" },
-    "cards.bulk": { input: "addAssigneeUserIds addLabelIds cardIds dueAt removeAssigneeUserIds removeLabelIds toColumnId", web: "lib/modules/kanban/actions.ts:1386 bulkUpdateAction" },
-    "cards.bulkArchive": { input: "cardIds reason", web: "lib/modules/kanban/actions.ts:1386 bulkUpdateAction" },
+    "cards.bulk": { input: "addAssigneeUserIds addLabelIds cardIds dueAt removeAssigneeUserIds removeLabelIds skipProblems toColumnId", web: "lib/modules/kanban/actions.ts:1386 bulkUpdateAction" },
+    "cards.bulkArchive": { input: "cardIds reason skipProblems", web: "lib/modules/kanban/actions.ts:1386 bulkUpdateAction" },
     "cards.createFromTemplate": { input: "assigneeUserIds columnId dueAt title", web: "lib/modules/kanban/actions.ts:1886 createCardFromTemplateAction" },
     "templates.cards.update": { input: "description name title", web: "lib/modules/kanban/actions.ts:1921 updateCardTemplateAction" },
     "templates.cards.delete": { input: "", web: "lib/modules/kanban/actions.ts:1947 deleteCardTemplateAction" },
@@ -170,6 +179,19 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "fields.reorder": { input: "fieldIds", web: "lib/modules/kanban/actions.ts:1812 reorderFieldsAction" },
     "inbox.dismiss": { input: "", web: "lib/modules/kanban/actions.ts:2057 dismissInboxAction" },
     "reports.export.csv": { input: "boardId kind", web: "lib/modules/kanban/actions.ts:1444 exportReportCsvAction" },
+    // ── K3b: op ใหม่ 8 ── ปุ่มเว็บที่ทำงานเดียวกัน (แผ่นคน/ป้ายส่งทั้งชุด · ย้ายออกจากคอลัมน์เสร็จ · ปัดรายการทิ้ง) — บทบาทบอร์ด/เจ้าของรายการตรวจใน op เอง
+    "cards.assignees.change": { input: "add remove", web: "lib/modules/kanban/actions.ts:643 setCardAssigneesAction" },
+    "cards.labels.change": { input: "add remove", web: "lib/modules/kanban/actions.ts:623 setCardLabelsAction", can: ["kanban.label.manage"] },
+    "cards.assignees.add": { input: "userId", web: "lib/modules/kanban/actions.ts:643 setCardAssigneesAction" },
+    "cards.assignees.remove": { input: "", web: "lib/modules/kanban/actions.ts:643 setCardAssigneesAction" },
+    "cards.labels.add": { input: "labelId", web: "lib/modules/kanban/actions.ts:623 setCardLabelsAction", can: ["kanban.label.manage"] },
+    "cards.labels.remove": { input: "", web: "lib/modules/kanban/actions.ts:623 setCardLabelsAction", can: ["kanban.label.manage"] },
+    "cards.reopen": { input: "", web: "lib/modules/kanban/actions.ts:443 moveCardAction" },
+    "inbox.reopen": { input: "", web: "lib/modules/kanban/actions.ts:2057 dismissInboxAction" },
+    // ── K3d ── เว็บไม่มีปุ่มย้ายข้ามบอร์ด (`moveCard` ปฏิเสธ) — เปิดเพราะแบบจอแอปที่อนุมัติแล้วมีแถวนี้ · สิทธิ์ = ปุ่มย้ายการ์ด (แถวนี้)
+    //   + สิทธิ์เพิ่มการ์ด + เก็บการ์ด และผู้แก้ไขทั้งสองบอร์ด (ตรวจใน op เอง)
+    "cards.moveToBoard": { input: "afterCardId beforeCardId boardId columnId", web: "lib/modules/kanban/actions.ts:443 moveCardAction" },
+    "units.list": { input: "", web: "lib/modules/kanban/actions.ts:1184 createBoardFromTemplateAction" }, // ช่อง "สาขา" ของกล่องสร้างบอร์ด
     "undo": { input: "token", web: "lib/modules/kanban/actions.ts:1308 undoAction" },
     "views.update": { input: "config name", web: "lib/modules/kanban/actions.ts:1666 updateViewAction" },
     "views.reorder": { input: "viewIds", web: "lib/modules/kanban/actions.ts:1710 reorderViewsAction" },
@@ -183,13 +205,6 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "settings.apiKeys.create": { input: "bundle name ttlDays", web: "app/app/sys/[id]/kanban/settings/page.tsx:84 createKanbanApiKeyAction", can: ["kanban.board.read"], guard: keyManager("api.key.create") },
     "settings.apiKeys.revoke": { input: "reason", web: "app/app/sys/[id]/kanban/settings/page.tsx:85 revokeKanbanApiKeyAction", can: ["kanban.board.read"], guard: keyManager("api.key.revoke") },
   },
-  closed: {
-    "boards.restore": NO_WEB_BUTTON,
-    "boards.members.add": NO_WEB_BUTTON,
-    "boards.members.update": NO_WEB_BUTTON,
-    "boards.members.remove": NO_WEB_BUTTON,
-    "labels.update": NO_WEB_BUTTON,
-    "labels.delete": NO_WEB_BUTTON,
-  },
+  closed: {},
   undecided: [],
 };

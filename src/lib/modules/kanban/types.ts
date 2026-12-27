@@ -128,6 +128,8 @@ export type BoardColumnDto = {
 
 export type CardDetailDto = {
   id: string;
+  /** รุ่นของเนื้อหา (ชื่อ รายละเอียด วัน เตือน) — ส่งกลับใน `cards.update` เป็น `ifContentVersion` (K3b) */
+  contentVersion: string;
   /** HTML ที่ผ่าน sanitizeDescription แล้ว (renderDescription ทำตอนบันทึกฝั่ง client ก่อนส่งมา) */
   description: string | null;
   dueAt: string | null;
@@ -535,6 +537,8 @@ export type MyTasksOverviewDto = {
   /** K1.7: รายการเช็คลิสต์ที่มอบหมายให้ฉัน (ข้ามทุกบอร์ด) — มาจาก `listMyChecklistItems` เดิม */
   checklistItems: MyChecklistItemDto[];
   /** K2.11: การ์ดที่ฉันติดตามแต่ไม่ได้รับผิดชอบ (บล็อก "ที่ฉันติดตาม") */
+  /** งานค้างเกินเพดานต่อครั้ง ⇒ รายการนี้ไม่ครบ (K3b) */
+  truncated: boolean;
   watching: MyWatchingCardDto[];
 };
 
@@ -910,11 +914,24 @@ export type ReportKind = "overdue" | "workload" | "throughput" | "aging";
 // 🔴 "ข้อความล้วน" คือหัวใจของ DTO ชุดนี้: ปลายทางคือโมเดลภาษาและผู้เชื่อมต่อภายนอก ซึ่งไม่ควรได้ HTML
 //    (โมเดลจะลอก markup ออกไปในคำตอบ · ผู้เชื่อมต่อจะเอาไปโชว์ดิบ ๆ) ⇒ แปลงที่ต้นทางที่เดียว
 
-export type CardFullChecklistDto = { title: string; items: { text: string; done: boolean }[] };
-export type CardFullCommentDto = { author: string; body: string; at: string; byAi: boolean };
+export type CardFullChecklistDto = { id: string; title: string; items: { id: string; text: string; done: boolean }[] };
+export type CardFullCommentDto = {
+  id: string;
+  authorUserId: string;
+  author: string;
+  body: string;
+  at: string;
+  editedAt: string | null;
+  /** ผู้ช่วยเขียน (คนสั่งคือ `author`) */
+  byAi: boolean;
+  /** กฎอัตโนมัติเขียน ไม่ใช่คน */
+  byRule: boolean;
+};
 
 export type CardFullDetailDto = {
   cardId: string;
+  /** รุ่นของเนื้อหา (ชื่อ รายละเอียด วัน เตือน) — ส่งกลับใน `cards.update` เป็น `ifContentVersion` (K3b) */
+  contentVersion: string;
   cardNo: number | null;
   title: string;
   /** รายละเอียดเป็น **ข้อความล้วน** (แปลงจาก HTML แล้ว) — "" เมื่อยังไม่ได้เขียน */
@@ -927,7 +944,16 @@ export type CardFullDetailDto = {
   startAt: string | null;
   reminderMinutesBefore: number | null;
   completedAt: string | null;
-  labels: string[];
+  /** K3b: มี id/สี (เดิมเป็นชื่อล้วน) · การ์ดสะท้อน = ป้ายของต้นฉบับ */
+  labels: BoardLabelDto[];
+  /** คอลัมน์ที่ใช้งานอยู่ของบอร์ดที่เปิดการ์ดนี้ เรียงซ้ายไปขวา (K3b) */
+  columns: { id: string; name: string; isDoneColumn: boolean }[];
+  /** K3b — ใบนี้เป็นการ์ดสะท้อน: เนื้อหา คน ป้าย มาจากต้นฉบับ · `sourceArchived` = ต้นฉบับอยู่ในคลัง แก้เนื้อหาไม่ได้ */
+  isMirror: boolean;
+  sourceArchived: boolean;
+  attachments: KanbanAttachmentDto[];
+  /** ความเห็นทั้งหมด (`comments` คืนแค่ล่าสุด) */
+  commentCount: number;
   checklists: CardFullChecklistDto[];
   /** ความเห็นล่าสุด ≤ 20 ใบ (ไม่รวมที่ลบแล้ว) เรียงเก่า→ใหม่ */
   comments: CardFullCommentDto[];
@@ -976,6 +1002,8 @@ export type CrossBoardResult = {
   /** บอร์ดทุกใบที่ actor มองเห็น (ACTIVE) พร้อมจำนวนการ์ดค้าง — ใช้ทำตัวกรอง `overview-boards` (ไม่หดตาม `filters.board` ที่เลือกไว้) */
   boards: CrossBoardBoardDto[];
   groups?: CrossBoardGroupDto[];
+  /** ตัวเลข 4 ค่าของงานที่ผ่านตัวกรองทุกหน้า (K3f · `totals` ของ op ไม่ขึ้นกับตัวกรอง) */
+  filteredTotals: CrossBoardTotalsDto;
 };
 
 /** ตัวเลข 4 ค่าหัวหน้าเพจ (ค้าง/เลยกำหนด/วันนี้/สัปดาห์นี้) — ข้ามบอร์ดทั้งหมดที่ actor มองเห็น ไม่ผูกกับตัวกรอง/แบ่งหน้า */

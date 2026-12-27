@@ -134,7 +134,8 @@ function legacyMyTasks(description: string): AiTool {
       const include = { board: { select: { name: true } }, column: { select: { name: true } } } as const;
       // CRM C5.5-G1 ▸ เฉพาะการ์ดบนบอร์ดที่ผู้ถามมองเห็น (`visibleBoardsWhere` ของบอร์ดงาน — ตัวเดียวกับทุกรายการ §6.2) · คีย์ API = ทุกบอร์ด (D18) ◂
       const m = aiActorMembership(ctx.actor);
-      const boardScope = m ? { board: visibleBoardsWhere({ userId: aiActorUserId(ctx.actor) ?? "", role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }) } : {};
+      //   K3l: บอร์ดในคลัง = งานพักไว้ ไม่อยู่ในรายการ (เงื่อนไขเดียวกับ "งานของฉัน" ของจอ — `kanban/my-tasks.ts`) · ทุกผู้เรียกรวมคีย์
+      const boardScope = { board: { status: "ACTIVE" as const, ...(m ? visibleBoardsWhere({ userId: aiActorUserId(ctx.actor) ?? "", role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }) : {}) } };
       const order = [{ dueAt: { sort: "asc" as const, nulls: "last" as const } }, { createdAt: "asc" as const }];
       if (assignee) {
         const members = await prisma.membership.findMany({

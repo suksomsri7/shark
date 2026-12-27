@@ -9,6 +9,9 @@ export const KANBAN_LIMITS = Object.freeze({
   /** ไฟล์แนบต่อการ์ด + ขนาดต่อไฟล์ (K1.9 · เท่าแชท) */
   attachmentsPerCard: 20,
   attachmentMaxBytes: 10 * 1024 * 1024,
+  /** ผู้รับผิดชอบ/ป้ายต่อการ์ด 1 ใบ — เท่าเพดาน input ของ `cards.assignees.set` / `cards.labels.set` (K3b) */
+  assigneesPerCard: 20,
+  labelsPerCard: 20,
   /** รายการเช็คลิสต์ต่อการ์ด (K1.7) */
   checklistItemsPerCard: 50,
   /** ความยาวความเห็น 1 ใบ (K1.8) — กันวางข้อความยาวผิดปกติลงกล่องความเห็น */

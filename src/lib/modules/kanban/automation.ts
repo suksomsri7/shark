@@ -41,11 +41,14 @@ import { addItem as addChecklistItem, createChecklist } from "./checklists";
 import { prisma } from "./db";
 import { setCardLabels } from "./labels";
 import { KANBAN_LIMITS } from "./limits";
-import { assertBoardRole } from "./members";
+import { assertBoardRole, visibleCardTitles } from "./members";
 import { moveCard } from "./moves";
 import { cardLink, notifyKanbanUsers } from "./notify";
+import { whoSeesBoard } from "./watch";
 import { createCard } from "./service";
 import type { KanbanActor, KanbanCtx } from "./types";
+import { errKind } from "./hr-cards";
+import { personName } from "./people";
 import { isMaskedWebhookUrl, maskRuleUrls } from "./webhook-mask";
 
 export { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
@@ -189,7 +192,12 @@ export type KanbanRuleRunDto = {
   cardId: string | null;
   cardTitle: string | null;
   createdAt: Date;
+  /** รอบนี้มีขั้นที่ถูกข้าม (K3l) — รอบที่สำเร็จ: เหตุอยู่ใน `detail` · รอบที่ล้ม: `detail` บอกเหตุที่ล้ม แล้วต่อท้ายด้วยเลขขั้นที่ข้าม */
+  skippedSteps: boolean;
 };
+
+/** `step` นับจาก 1 ตามลำดับในกฎ */
+export type SkippedStep = { step: number; reason: string };
 
 export type KanbanDryRunMatch = { cardId: string; cardNo: number | null; title: string; actions: string[] };
 export type KanbanDryRunResult = { matched: KanbanDryRunMatch[]; total: number };
@@ -531,20 +539,20 @@ export function describeCron(raw: string): string {
 
 // ═══════════════════════════ โหลดชื่อของบอร์ด (สำหรับประโยค) ═══════════════════════════
 
-/** `hideEmail` = ผู้เรียกเป็นผู้ช่วย AI: คนที่ไม่ได้ตั้งชื่อแสดงเป็น "พนักงาน" ไม่ใช่อีเมล */
-async function loadNames(ctx: KanbanCtx, boardId: string, hideEmail = false): Promise<KanbanRuleNames> {
+/** คนที่ไม่ได้ตั้งชื่อไม่ถูกแทนด้วยอีเมล ไม่ว่าใครเรียก (`personName`) */
+async function loadNames(ctx: KanbanCtx, boardId: string): Promise<KanbanRuleNames> {
   const [columns, labels, fields, members] = await Promise.all([
     prisma.kanbanColumn.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
     prisma.kanbanLabel.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
     prisma.kanbanCustomField.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
-    prisma.membership.findMany({ where: { tenantId: ctx.tenantId }, select: { userId: true, user: { select: { name: true, email: true } } } }),
+    prisma.membership.findMany({ where: { tenantId: ctx.tenantId }, select: { userId: true, user: { select: { name: true } } } }),
   ]);
   const dict = (rows: { id: string; name: string }[]) => Object.fromEntries(rows.map((r) => [r.id, r.name]));
   return {
     columns: dict(columns),
     labels: dict(labels),
     fields: dict(fields),
-    users: Object.fromEntries(members.map((m) => [m.userId, m.user.name ?? (hideEmail ? null : m.user.email) ?? "พนักงาน"])),
+    users: Object.fromEntries(members.map((m) => [m.userId, personName(m.userId, m.user.name)])),
   };
 }
 
@@ -630,12 +638,13 @@ export async function deleteRule(ctx: KanbanCtx, actor: KanbanActor, ruleId: str
 /**
  * รายการกฎของบอร์ด (VIEWER+ อ่านได้ — เห็นว่าอะไรทำงานอยู่เบื้องหลังการ์ดของตัวเอง)
  * 🔴 URL เต็มเห็นเฉพาะคนที่จัดการกฎได้ (ด่านเดียวกับ `assertRuleAdmin`) · `hideWebhooks` = ผู้เรียกเป็นผู้ช่วย AI (ปิดบังแม้คนที่ถามเป็นผู้ดูแล)
+ *   K3a เคยปิดทั้งรายการเพราะที่อยู่เว็บฮุครั่ว — ตัวปิดของฐานปิดที่ต้นเหตุแล้ว จึงกลับมาให้อ่านได้ (รวม main 25 ธ.ค.)
  */
 export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string, opts: { hideWebhooks?: boolean } = {}): Promise<KanbanRuleDto[]> {
   const { role } = await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
   const [rows, names] = await Promise.all([
     prisma.automationRule.findMany({ where: { tenantId: ctx.tenantId, boardId }, orderBy: { createdAt: "asc" } }),
-    loadNames(ctx, boardId, opts.hideWebhooks),
+    loadNames(ctx, boardId),
   ]);
   const since = bkkMonthStart(new Date());
   const counts = await prisma.automationRun.groupBy({
@@ -675,7 +684,7 @@ export async function listRuns(
     orderBy: { createdAt: "desc" },
     take,
   });
-  return runDtos(runs);
+  return runDtos(ctx, runs);
 }
 
 /**
@@ -698,20 +707,19 @@ export async function listRunsPage(
   const runs = rows.slice(0, take);
   const last = runs[runs.length - 1];
   return {
-    items: await runDtos(runs),
+    items: await runDtos(ctx, runs),
     nextCursor: rows.length > take && last ? encodeCursor({ at: last.createdAt, id: last.id }) : null,
   };
 }
 
-async function runDtos(runs: AutomationRun[]): Promise<KanbanRuleRunDto[]> {
+async function runDtos(ctx: KanbanCtx, runs: AutomationRun[]): Promise<KanbanRuleRunDto[]> {
   const ruleIds = [...new Set(runs.map((r) => r.ruleId))];
   const cardIds = [...new Set(runs.map((r) => r.cardId).filter((v): v is string => !!v))];
-  const [rules, cards] = await Promise.all([
+  const [rules, cardTitle] = await Promise.all([
     ruleIds.length ? prisma.automationRule.findMany({ where: { id: { in: ruleIds } }, select: { id: true, name: true } }) : [],
-    cardIds.length ? prisma.kanbanCard.findMany({ where: { id: { in: cardIds } }, select: { id: true, title: true } }) : [],
+    visibleCardTitles(ctx, cardIds),
   ]);
   const ruleName = new Map(rules.map((r) => [r.id, r.name]));
-  const cardTitle = new Map(cards.map((c) => [c.id, c.title]));
   return runs.map((r) => ({
     id: r.id,
     ruleId: r.ruleId,
@@ -723,6 +731,7 @@ async function runDtos(runs: AutomationRun[]): Promise<KanbanRuleRunDto[]> {
     cardId: r.cardId,
     cardTitle: r.cardId ? (cardTitle.get(r.cardId) ?? null) : null,
     createdAt: r.createdAt,
+    skippedSteps: r.detail?.includes(SKIPPED_TH) ?? false,
   }));
 }
 
@@ -968,6 +977,16 @@ async function firstActiveColumnId(tenantId: string, systemId: string, boardId: 
   return col?.id ?? null;
 }
 
+/**
+ * ขั้นแจ้งเตือนที่ไม่มีใครรับใบได้ ไม่ใช่ความผิดพลาด (K3l) — ข้ามขั้นนี้ ทำขั้นถัดไป เหตุลงประวัติ
+ * 🔴 ห้ามใช้กับขั้นที่ข้ามแล้วงานหาย: "สร้างการ์ด" ที่สร้างไม่ได้ = ล้มเสมอ (K3n G2 · `usableTarget`)
+ */
+class StepSkipped extends Error {}
+
+/** คำที่บอกว่ารอบนั้นมีขั้นถูกข้าม (`AutomationRun.detail`) — ตารางไม่มีสถานะแยก จึงอ่านจากคำนี้ */
+const SKIPPED_TH = "ข้ามการกระทำที่ ";
+const NOTHING_DONE_TH = " · ยังไม่ได้ทำขั้นใดของกฎนี้";
+
 /** ลงมือทำ 1 การกระทำ — ล้มแล้ว throw ข้อความไทย (ผู้เรียกจับไปเขียน AutomationRun FAILED) */
 async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCard | null, deps?: AutomationDepsK): Promise<void> {
   const ctx = scopeCtx(scope);
@@ -1071,6 +1090,9 @@ async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCa
         recipients = needCard().assigneeIds;
       }
       if (recipients.length === 0) return;
+      // K3l (L5): ใบมีชื่อการ์ด/บอร์ดและลิงก์ ⇒ ถึงเฉพาะคนที่เปิดบอร์ดของกฎได้ตอนนี้ (รวมคนที่ร้านเลือกชื่อไว้เอง)
+      recipients = await whoSeesBoard(scope.tenantId, scope.boardId, recipients);
+      if (recipients.length === 0) throw new StepSkipped("ไม่มีผู้รับที่เปิดบอร์ดนี้ได้");
       const message = await fillTemplate(action.params.message, scope, card);
       const link = card ? cardLink(scope.systemId, scope.boardId, card.id) : "";
       // K3.9 — กฎเดียวแจ้งหลายคน (ผู้ดูแลบอร์ด/ผู้รับผิดชอบ) ⇒ push รอบเดียว ไม่ใช่ต่อคน
@@ -1106,8 +1128,7 @@ async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCa
       return;
     }
     case "create_card": {
-      const columnId = action.params.columnId ?? (await firstActiveColumnId(scope.tenantId, scope.systemId, action.params.boardId));
-      if (!columnId) throw new Error("บอร์ดปลายทางไม่มีคอลัมน์ที่ใช้งานได้");
+      const columnId = usableTarget(await readTarget(scope, action.params));
       const created = await createCard({
         tenantId: scope.tenantId,
         systemId: scope.systemId,
@@ -1142,8 +1163,37 @@ async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCa
 }
 
 /**
- * ลงมือทำทั้งชุดตามลำดับ + บันทึก `AutomationRun` 1 แถวต่อการทำงาน 1 ครั้ง
+ * คอลัมน์ปลายทางของ "สร้างการ์ด" — ใช้ไม่ได้ = โยนเหตุภาษาคน (K3n G2: ไม่มีการข้ามอีก — ใบใหม่ไม่เกิดต้องขึ้นว่าล้ม)
+ * 🔴 ข้อความห้ามมีชื่อบอร์ดปลายทาง: ผู้ดูแลบอร์ดของกฎอาจมองไม่เห็นบอร์ดนั้น
+ */
+function usableTarget(t: CardTarget): string {
+  if (t.board && t.board.status !== "ACTIVE") throw new Error("บอร์ดปลายทางอยู่ในคลัง — กู้บอร์ดหรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
+  if (t.named) {
+    if (!t.column) throw new Error("ไม่พบคอลัมน์ปลายทาง — แก้กฎให้ชี้คอลัมน์ที่ใช้งานอยู่");
+    if (t.column.status !== "ACTIVE") throw new Error("คอลัมน์ปลายทางอยู่ในคลัง — กู้คอลัมน์หรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
+  }
+  if (!t.column) throw new Error("บอร์ดปลายทางไม่มีคอลัมน์ที่ใช้งานได้");
+  return t.column.id;
+}
+
+type CardTarget = { board: { status: string } | null; /** กฎระบุคอลัมน์ไว้ (ไม่ใช่ = คอลัมน์แรกที่ใช้งาน) */ named: boolean; column: { id: string; status: string } | null };
+
+/** อ่านปลายทางจากฐานอย่างเดียว ไม่ตัดสิน — error จากตัวนี้เป็นของดิบเสมอ ส่วน error จาก `usableTarget` เป็นข้อความของเราเสมอ (K3p L3) */
+async function readTarget(scope: RunScope, to: { boardId: string; columnId?: string | null }): Promise<CardTarget> {
+  const at = { tenantId: scope.tenantId, systemId: scope.systemId };
+  const board = await prisma.kanbanBoard.findFirst({ where: { id: to.boardId, ...at }, select: { status: true } });
+  if (to.columnId) {
+    const column = await prisma.kanbanColumn.findFirst({ where: { id: to.columnId, boardId: to.boardId, ...at }, select: { id: true, status: true } });
+    return { board, named: true, column };
+  }
+  const first = await firstActiveColumnId(scope.tenantId, scope.systemId, to.boardId);
+  return { board, named: false, column: first ? { id: first, status: "ACTIVE" } : null };
+}
+
+/**
+ * ลงมือทำทั้งชุดตามลำดับ + บันทึก `AutomationRun` 1 แถวต่อการทำงาน 1 ครั้ง · `skipped` = ขั้นแจ้งเตือนที่ไม่มีผู้รับ (`StepSkipped`) ไม่ทำให้รอบล้ม
  * 🔴 D21: การกระทำที่ k ล้ม = **หยุด** (ไม่ทำที่เหลือ · ไม่ลองใหม่อัตโนมัติ) แล้วบันทึก FAILED
+ * 🔴 K3n G2: ปลายทางของ "สร้างการ์ด" ทุกขั้นถูกตรวจ **ก่อนขั้นแรก** — ใช้ไม่ได้แม้ขั้นเดียว = ไม่ทำขั้นใดเลย (ใบเดิมถูกเก็บ/ปิดไปก่อนทั้งที่ใบใหม่ไม่เกิด = งานหายจากทั้งสองบอร์ด)
  */
 async function executeActions(
   scope: RunScope,
@@ -1151,25 +1201,50 @@ async function executeActions(
   card: RuleCard | null,
   deps?: AutomationDepsK,
   detailPrefix?: string,
-): Promise<"OK" | "FAILED"> {
+): Promise<{ status: "OK" | "FAILED"; skipped: SkippedStep[] }> {
   const prefix = detailPrefix ? `${detailPrefix} · ` : "";
-  for (let i = 0; i < actions.length; i++) {
+  const skipped: SkippedStep[] = [];
+  const skippedText = () => skipped.map((x) => `${SKIPPED_TH}${x.step} (${actionKindLabel(actions[x.step - 1]!)}): ${x.reason}`).join(" · ");
+  const fail = async (i: number, e: unknown, after = ""): Promise<{ status: "FAILED"; skipped: SkippedStep[] }> => {
+    // 🔴 แอปกับ `buttonStepMessage` อ่านรูปนี้จากหัวข้อความ — ห้ามเปลี่ยน · ขั้นที่ข้ามต่อท้ายแค่เลขขั้น (แอปไม่แสดงเหตุที่ยาวเกิน 140 ตัว)
+    const passed = skipped.length ? ` · ${SKIPPED_TH}${skipped.map((x) => x.step).join(", ")}` : "";
     const action = actions[i]!;
+    const why = `${e instanceof Error ? e.message : String(e)}${after}`;
+    const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(action)}): ${why}`.slice(0, 500 - passed.length);
+    await prisma.automationRun
+      .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "FAILED", detail: detail + passed, boardId: scope.boardId, cardId: card?.id ?? null } })
+      .catch(() => {});
+    return { status: "FAILED", skipped };
+  };
+  for (const [i, action] of actions.entries()) {
+    if (action.type !== "create_card") continue;
+    let target: CardTarget;
+    try {
+      target = await readTarget(scope, action.params);
+    } catch (e) {
+      // 🔴 K3p L3: ตัวกรองของปุ่ม (`buttonStepMessage`) ถือว่ามีอักษรไทย = ข้อความของเรา ⇒ error ดิบห้ามต่อคำไทย ต้องแทนทั้งก้อน
+      await logOps("WARN", "kanban.automation", "ตรวจปลายทางของขั้นสร้างการ์ดไม่ได้ — กฎไม่ได้ทำขั้นใด", { tenantId: scope.tenantId, detail: `rule ${scope.ruleId} · step ${i + 1} · ${errKind(e)}` });
+      return fail(i, new Error("ตรวจปลายทางของการ์ดใหม่ไม่สำเร็จ ลองใหม่อีกครั้ง"), NOTHING_DONE_TH);
+    }
+    try {
+      usableTarget(target);
+    } catch (e) {
+      return fail(i, e, NOTHING_DONE_TH);
+    }
+  }
+  for (const [i, action] of actions.entries()) {
     try {
       await runAction(action, scope, card, deps);
     } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
-      const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(action)}): ${why}`.slice(0, 500);
-      await prisma.automationRun
-        .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "FAILED", detail, boardId: scope.boardId, cardId: card?.id ?? null } })
-        .catch(() => {});
-      return "FAILED";
+      if (!(e instanceof StepSkipped)) return fail(i, e);
+      skipped.push({ step: i + 1, reason: e.message });
     }
   }
+  const detail = [detailPrefix, skippedText()].filter(Boolean).join(" · ").slice(0, 500) || null;
   await prisma.automationRun
-    .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "OK", detail: detailPrefix ?? null, boardId: scope.boardId, cardId: card?.id ?? null } })
+    .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "OK", detail, boardId: scope.boardId, cardId: card?.id ?? null } })
     .catch(() => {});
-  return "OK";
+  return { status: "OK", skipped };
 }
 
 async function scopeOfRule(rule: AutomationRule & { boardId: string }, actorUserId: string | null, actor: KanbanActor): Promise<RunScope | null> {
@@ -1429,7 +1504,7 @@ export async function runButton(
   actor: KanbanActor,
   ruleId: string,
   input?: { cardId?: string },
-): Promise<{ ok: true }> {
+): Promise<{ ok: true; skipped: SkippedStep[] }> {
   const rule = await requireRule(ctx, ruleId);
   if (rule.kind !== "CARD_BUTTON" && rule.kind !== "BOARD_BUTTON") throw new KanbanNotFoundError("กฎนี้ไม่ใช่ปุ่มอัตโนมัติ");
   if (!rule.enabled) throw new Error("ปุ่มนี้ถูกปิดใช้งานอยู่");
@@ -1446,12 +1521,12 @@ export async function runButton(
   if (await overQuota(scope.tenantId, scope.boardId, scope.boardName, new Date())) {
     throw limitError(`บอร์ดนี้ใช้โควตากฎอัตโนมัติครบ ${KANBAN_LIMITS.automationRunsPerMonth} ครั้งของเดือนนี้แล้ว`);
   }
-  const status = await executeActions(scope, readActions(rule.actions), card, undefined);
+  const { status, skipped } = await executeActions(scope, readActions(rule.actions), card, undefined);
   if (status === "FAILED") {
     const last = await prisma.automationRun.findFirst({ where: { ruleId: rule.id }, orderBy: { createdAt: "desc" }, select: { detail: true } });
     throw new Error(last?.detail ?? "ทำรายการของปุ่มนี้ไม่สำเร็จ");
   }
-  return { ok: true };
+  return { ok: true, skipped };
 }
 
 /**
