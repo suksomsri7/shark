@@ -640,7 +640,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/tier" \
 
 #### `vouchers.forMember`
 
-**GET /members/{id}/vouchers** - The vouchers one member is holding. · scope: `member.promo.read` · read · AI tool: `member_vouchers_of_member`
+**GET /members/{id}/vouchers** - The vouchers one member is holding. An API key gets full codes; the AI tool gets voucher codes partly hidden. · scope: `member.promo.read` · read · AI tool: `member_vouchers_of_member`
 
 Path parameters: `id` (required).
 
@@ -673,7 +673,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/wallet/quote" \
 
 #### `wallet.get`
 
-**GET /members/{id}/wallet** - Everything this member can spend: point balance and the lots expiring soon, vouchers, coupons, gift cards, rewards waiting to be collected, stamp cards and the benefits of their tier. · scope: `member.customer.read` · read · AI tool: `member_wallet`
+**GET /members/{id}/wallet** - Everything this member can spend: point balance and the lots expiring soon, vouchers, coupons, gift cards, rewards waiting to be collected, stamp cards and the benefits of their tier. An API key gets full codes; the AI tool gets voucher codes partly hidden and no pick-up codes - work with the ids instead. · scope: `member.customer.read` · read · AI tool: `member_wallet`
 
 Path parameters: `id` (required).
 
@@ -1440,7 +1440,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/vouchers/validate" \
 
 #### `vouchers.list`
 
-**GET /vouchers** - Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month. · scope: `member.promo.read` · read · AI tool: `member_vouchers_list`
+**GET /vouchers** - Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month. An API key gets full codes; the AI tool gets voucher codes partly hidden, and `q` then matches a code only when it is complete. · scope: `member.promo.read` · read · AI tool: `member_vouchers_list`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |

@@ -9,7 +9,9 @@
 // ⚠️ ห้าม import `./registry` จากที่นี่ (registry → ops/* → op.ts เป็นวงกลม — บทเรียนเดียวกับบัญชี/บอร์ดงาน)
 
 import type { ZodType } from "zod";
+import { isAgentActor } from "@/lib/api/actor";
 import { defineOp, type ApiOp, type ApiOpCtx } from "@/lib/api/op";
+import { agentSecretsOf } from "./agent-secrets";
 
 export type { ApiOp, ApiOpCtx, ApiOpKind, ApiMethod, ApiRateKind } from "@/lib/api/op";
 
@@ -82,6 +84,14 @@ export function defineMemberOp<S extends ZodType | undefined = undefined>(def: M
     module: "member",
     auditAction: `member.api.${def.id}`,
   });
+  const hide = agentSecretsOf(def.id); // รอบ 17 ▸ ผู้เรียกเป็น AI = รหัสที่ใครถือก็ใช้ได้ถูกปิด ◂
+  if (hide) {
+    const run = base.handler;
+    base.handler = async (c) => {
+      const data = await run(c);
+      return isAgentActor(c.actor) ? hide(data) : data;
+    };
+  }
   const op: MemberApiOp = { ...base, auth, scope: auth === "public" ? null : auth === "customer" ? "customer" : def.action };
   return op;
 }

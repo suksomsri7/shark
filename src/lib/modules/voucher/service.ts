@@ -226,6 +226,8 @@ export type ListVouchersOptions = {
   take?: number;
   /** native M5a ▸ คนดู: ชื่อที่เป็นเบอร์/อีเมลของสมาชิกสาขาอื่นปิดบัง (ไม่ส่ง = งานเบื้องหลัง/หน้าเดิม) ◂ */
   viewer?: MemberActor;
+  /** รอบ 17 ▸ ผู้เรียกเห็นโค้ดแบบปิดบัง: คำค้นตรงกับโค้ดได้ต่อเมื่อส่งมาเต็ม (ไล่เดาทีละตัวไม่ได้) ◂ */
+  codeExact?: boolean;
 };
 
 // ───────────────────────── ตัวช่วยพื้นฐาน ─────────────────────────
@@ -1303,7 +1305,7 @@ export async function listVouchers(ctx: VoucherCtx, opts: ListVouchersOptions = 
   const rows = (q
     ? all.filter(
         (r) =>
-          r.code.toLowerCase().includes(needle) ||
+          (opts.codeExact ? r.code.toLowerCase() === needle : r.code.toLowerCase().includes(needle)) ||
           r.name.toLowerCase().includes(needle) ||
           r.customerName.toLowerCase().includes(needle),
       )
