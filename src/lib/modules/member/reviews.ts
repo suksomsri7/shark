@@ -27,7 +27,7 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { canSpend, chargeUsageSafe } from "@/lib/ai/credit";
 import { resolveProvider } from "@/lib/ai/provider";
 import { earnWithLot, resolvePointSystemIds } from "@/lib/modules/point";
-import { cutText } from "./bearer-codes";
+import { cutText, maskCodes } from "./bearer-codes";
 import { prisma } from "./db";
 import { canReadMember, hasMemberPerm, isUnitScoped, canManageSettings, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
@@ -1176,7 +1176,7 @@ export async function summarize(
       const svcs = svcIds.length ? await prisma.bookingService.findMany({ where: { id: { in: svcIds }, tenantId: ctx.tenantId }, select: { id: true, name: true } }) : [];
       const svcName = new Map(svcs.map((s) => [s.id, s.name]));
       // ส่งเฉพาะคะแนน/ข้อความรีวิว/ชื่อบริการ — ไม่มีชื่อ/ช่องทางติดต่อของลูกค้าใน prompt
-      const lines = rows.slice(0, 80).map((r) => `- rating ${r.rating}/5${r.serviceId && svcName.get(r.serviceId) ? ` | service: ${svcName.get(r.serviceId)}` : ""} | text: ${scrubDigits(excerpt(r.body, 240) || "(no text)")}`);
+      const lines = rows.slice(0, 80).map((r) => `- rating ${r.rating}/5${r.serviceId && svcName.get(r.serviceId) ? ` | service: ${svcName.get(r.serviceId)}` : ""} | text: ${scrubDigits(maskCodes(excerpt(r.body, 240)) || "(no text)")}`);
       const system =
         "You are an analyst for a small Thai business. Summarize the customer reviews below. " +
         'Reply with JSON only: {"strengths": "...", "frequent": "..."}. ' +
