@@ -20,6 +20,7 @@ const cut = (v: unknown, n = 900) => (typeof v === "string" ? v : (JSON.stringif
 const chk = (id: string, n: string, ok: unknown, act: unknown = "", s: Sev = "CRITICAL") => {
   cks.push({ id, ok: !!ok, sev: s });
   console.log(`  ${ok ? "✅" : "❌"} [${id}] ${n}${ok ? "" : ` — act ${cut(act)}`}`);
+  if (!ok) for (const t of trouble.splice(0)) console.log(`  ▸ [${id}] ${troubleLine(t)}`);
 };
 const rand = randomBytes(4).toString("hex");
 const TAG = `qc-ncrm2-${rand}`;
@@ -33,14 +34,20 @@ type Call = (method: string, path: string, body?: unknown) => Promise<Res>;
 const { GENERIC_ACTION_FAILED } = (await import("@/lib/core/errors" as string)) as { GENERIC_ACTION_FAILED: string };
 
 // ── ธงสิทธิ์: แยก "ธงผิดจริง" ออกจาก "ฐานสะดุด" (C2b-review2 ส่วน ก) ──
-/** การเชื่อมต่อสะดุดเท่านั้น: 503 · หรือ 422 ข้อความกลาง (SQL ดิบที่ต่อฐานไม่ติดตอบแบบนี้ — respond.ts ยังไม่รู้จัก) · 500/403/404/409/422 อื่น = คำตอบจริง */
-const stumbled = (r: Res) => r.status === 503 || (r.status === 422 && r.msg === GENERIC_ACTION_FAILED);
+/** สะดุดเท่านั้น: 503 · 409 "ไม่รู้ผล" (รูปของ 503 ในคำสั่งเขียน) · 422 ข้อความกลาง (SQL ดิบล้ม/ตารางหายชั่วครู่ — และบั๊กที่โยน error ดิบ) · 500/403/404/409/422 อื่น = คำตอบจริง */
+const stumbled = (r: Res) => r.status === 503 || (r.status === 409 && r.code === "idempotency_outcome_unknown") || (r.status === 422 && r.msg === GENERIC_ACTION_FAILED);
+/** คำขอที่สะดุดแล้วไม่มีใครลองใหม่สำเร็จ — ข้อที่ล้มพิมพ์ออกมาเอง (C2b-review3 R3-6) · ไม่เปลี่ยนผลของข้อไหน */
+const trouble: { who: string; r: Res; after: string }[] = [];
+const noted = (who: string, r: Res): Res => { if (stumbled(r)) trouble.push({ who, r, after: cks.at(-1)?.id ?? "เริ่ม" }); return r; };
+const troubleLine = (t: (typeof trouble)[number]) => `คน: ${t.who} · คำสั่ง: ${t.r.req} · HTTP ${t.r.status} · ตอบ: ${t.r.text} · (ยิงหลังข้อ ${t.after}) — น่าจะเป็นเหตุภายนอกบนฐานร่วม · ถ้ารันซ้ำแล้วล้มข้อเดิม = บั๊กจริง`;
 const stumbles: string[] = [];
 /** ลองใหม่เฉพาะคำขอที่ฐานสะดุด (อ่าน 3 ครั้ง · คำสั่ง 2 ครั้ง) และพิมพ์ทุกครั้ง · คำตอบจริงทุกแบบส่งต่อทันที ไม่มีการลองใหม่ */
 const steady = (label: string, call: Call, log: (x: string) => void = (x) => { stumbles.push(x); console.log(`  ⚠️ ฐานสะดุด (ลองใหม่): ${x}`); }): Call => async (m, p, b) => {
+  const failed = new Set<Res>();
   for (let i = 1; ; i++) {
     const r = await call(m, p, b);
-    if (!stumbled(r)) return r;
+    if (!stumbled(r)) { for (let k = trouble.length - 1; k >= 0; k--) if (failed.has(trouble[k]!.r)) trouble.splice(k, 1); return r; }
+    failed.add(r);
     log(`${label} · ${r.req} · ครั้งที่ ${i} · HTTP ${r.status} · ${r.text}`);
     if (i >= (m === "GET" ? 3 : 2)) return r;
     await new Promise((ok) => setTimeout(ok, 1_000 * i));
@@ -48,8 +55,8 @@ const steady = (label: string, call: Call, log: (x: string) => void = (x) => { s
 };
 type Bad = { kind: "ธงผิดจริง" | "ฐานสะดุดไม่หาย" | "อ่านจอไม่ได้"; who: string; flag: string; value: unknown; req: string; status: number | string; body: string };
 const badOf = (who: string, flag: string, value: unknown, r: Res, kind: Bad["kind"] = stumbled(r) ? "ฐานสะดุดไม่หาย" : "ธงผิดจริง"): Bad => ({ kind, who, flag, value, req: r.req, status: r.status, body: r.text });
-/** true ⇒ ไม่ 403 · false ⇒ 403 · ไม่มีธง / ตอบ ≥ 500 = ไม่ผ่านเสมอ (เกณฑ์เดิม) */
-const judge = (who: string, flag: string, value: unknown, r: Res): Bad[] => (typeof value !== "boolean" || (value === true) === (r.status === 403) || r.status >= 500 ? [badOf(who, flag, value, r)] : []);
+/** true ⇒ ไม่ 403 · false ⇒ 403 · ไม่มีธง / ตอบ ≥ 500 / ลองครบแล้วยังสะดุด = ไม่ผ่านเสมอไม่ว่าธงเป็นอะไร */
+const judge = (who: string, flag: string, value: unknown, r: Res): Bad[] => (typeof value !== "boolean" || (value === true) === (r.status === 403) || r.status >= 500 || stumbled(r) ? [badOf(who, flag, value, r)] : []);
 /** พิมพ์ทุกแถวเต็ม ๆ ไม่ตัด แล้วคืนสรุปจำนวนต่อชนิดให้บรรทัดผล */
 const tell = (id: string, bad: Bad[]) => {
   for (const b of bad) console.log(`  ▸ [${id}] ${b.kind} · คน: ${b.who} · ธง: ${b.flag} = ${String(b.value)} · คำสั่ง: ${b.req} · HTTP ${b.status} · ตอบ: ${b.body}`);
@@ -175,7 +182,8 @@ try {
   const dMix = await mkDeal({}, W, `ดีลปน ${rand}`, cH, own);
   await P.crmDeal.update({ where: { id: dMix }, data: { companyId: coH } });
 
-  const mkKey = async (bundle: string) => { const k = await ak.createApiKey({ tenantId: T }, `${TAG} ${bundle}`, { scopes: expandBundles([bundle]), systemId: SYS, createdById: uid.owner }); KEY_IDS.push(k.id); return k.rawKey as string; };
+  const KEY_NAME = new Map<string, string>();
+  const mkKey = async (bundle: string) => { const k = await ak.createApiKey({ tenantId: T }, `${TAG} ${bundle}`, { scopes: expandBundles([bundle]), systemId: SYS, createdById: uid.owner }); KEY_IDS.push(k.id); KEY_NAME.set(k.rawKey, `คีย์ ${bundle}`); return k.rawKey as string; };
   const kAdmin = await mkKey("crm.admin");
   const [kRead, kOp] = [await mkKey("crm.readonly"), await mkKey("crm.operate")];
 
@@ -190,8 +198,8 @@ try {
     return { method, headers, body: body === undefined || method === "GET" ? undefined : JSON.stringify(body) };
   };
   const segs = (p: string) => p.split("?")[0]!.split("/").filter(Boolean);
-  const app = async (name: string, method: string, path: string, body?: unknown, idem?: string | null, extra: Record<string, string> = {}) => shape(await gw[method](new Request(`http://x/api/mobile/v1/crm${path}`, await init(method, { authorization: `Bearer ${who[name]!.tok}`, "x-tenant-id": T, "x-shark-system": SYS, ...extra }, body, idem)), { params: Promise.resolve({ module: "crm", path: segs(path) }) }), `${method} ${path} (แอป)`);
-  const rest = async (raw: string, method: string, path: string, body?: unknown) => shape(await v1[method](new Request(`http://x/api/v1/crm${path}`, await init(method, { authorization: `Bearer ${raw}` }, body)), { params: Promise.resolve({ path: segs(path) }) }), `${method} ${path} (คีย์)`);
+  const app = async (name: string, method: string, path: string, body?: unknown, idem?: string | null, extra: Record<string, string> = {}) => noted(name, await shape(await gw[method](new Request(`http://x/api/mobile/v1/crm${path}`, await init(method, { authorization: `Bearer ${who[name]!.tok}`, "x-tenant-id": T, "x-shark-system": SYS, ...extra }, body, idem)), { params: Promise.resolve({ module: "crm", path: segs(path) }) }), `${method} ${path} (แอป)`));
+  const rest = async (raw: string, method: string, path: string, body?: unknown) => noted(KEY_NAME.get(raw) ?? "คีย์", await shape(await v1[method](new Request(`http://x/api/v1/crm${path}`, await init(method, { authorization: `Bearer ${raw}` }, body)), { params: Promise.resolve({ path: segs(path) }) }), `${method} ${path} (คีย์)`));
   const why = (r: Res) => ({ s: r.status, c: r.code, m: r.msg });
   const leak = (r: Res) => r.text.includes(SECRET);
 
@@ -273,10 +281,15 @@ try {
       return { bad, flags, st };
     };
     { // ตัวเทียบของตัวตรวจเอง: สะดุดแล้วหาย = ผ่านพร้อมคำเตือน · ธงผิดจริงและของหลุด = จบที่ครั้งแรก ไม่ลองใหม่
-      const fake = (...seqOf: [number, string?][]) => { const c = { n: 0, call: (async (m: string, p: string) => { const [status, msg] = seqOf[Math.min(c.n++, seqOf.length - 1)]!; return { status, data: null, msg, text: `ตอบ ${status}`, headers: new Headers(), req: `${m} ${p}` }; }) as Call }; return c; };
-      const go = async (value: unknown, m: string, ...q: [number, string?][]) => { const f = fake(...q); const w: string[] = []; const res = await steady("เทียบ", f.call, (x) => w.push(x))(m, "/x"); return [f.n, w.length, judge("เทียบ", "x", value, res).map((b) => b.kind).join()]; };
-      const got = [await go(true, "GET", [503], [422, GENERIC_ACTION_FAILED], [200]), await go(true, "PUT", [403], [200]), await go(false, "PUT", [200], [403]), await go(false, "PUT", [409], [403]), await go(false, "PUT", [422, "ยอดไม่ถูกต้อง"], [403]), await go(true, "PUT", [500], [200]), await go(undefined, "PUT", [200]), await go(false, "PUT", [503], [403]), await go(false, "PUT", [503]), await go(true, "GET", [503])];
-      chk("C7.2-S1.0", "ตัวตรวจธงแยกเหตุถูก: ลองใหม่เฉพาะฐานสะดุด (503 · 422 ข้อความกลาง) และเตือนทุกครั้ง · ธงไม่ตรงผล/500/ไม่มีธง = ล้มทันทีไม่ลองใหม่ · สะดุดไม่หาย = ล้ม", same(got, [[3, 2, ""], [1, 0, "ธงผิดจริง"], [1, 0, "ธงผิดจริง"], [1, 0, "ธงผิดจริง"], [1, 0, "ธงผิดจริง"], [1, 0, "ธงผิดจริง"], [1, 0, "ธงผิดจริง"], [2, 1, ""], [2, 2, "ฐานสะดุดไม่หาย"], [3, 3, "ฐานสะดุดไม่หาย"]]), got);
+      const fake = (...seqOf: [number, string?, string?][]) => { const c = { n: 0, call: (async (m: string, p: string) => { const [status, msg, code] = seqOf[Math.min(c.n++, seqOf.length - 1)]!; return { status, data: null, msg, code, text: `ตอบ ${status}`, headers: new Headers(), req: `${m} ${p}` }; }) as Call }; return c; };
+      const go = async (value: unknown, m: string, ...q: [number, string?, string?][]) => { const f = fake(...q); const w: string[] = []; const res = await steady("เทียบ", f.call, (x) => w.push(x))(m, "/x"); return [f.n, w.length, judge("เทียบ", "x", value, res).map((b) => b.kind).join()]; };
+      const LOST: [number, string, string] = [409, "ไม่รู้ผล", "idempotency_outcome_unknown"]; const VAGUE: [number, string] = [422, GENERIC_ACTION_FAILED];
+      const got = [await go(true, "GET", [503], [422, GENERIC_ACTION_FAILED], [200]), await go(true, "PUT", [403], [200]), await go(false, "PUT", [200], [403]), await go(false, "PUT", [409], [403]), await go(false, "PUT", [422, "ยอดไม่ถูกต้อง"], [403]), await go(true, "PUT", [500], [200]), await go(undefined, "PUT", [200]), await go(false, "PUT", [503], [403]), await go(false, "PUT", [503]), await go(true, "GET", [503]), await go(true, "GET", VAGUE), await go(true, "PUT", VAGUE), await go(false, "PUT", VAGUE), await go(false, "PUT", LOST, [403]), await go(true, "PUT", LOST, [200]), await go(true, "PUT", LOST), await go(false, "PUT", LOST), await go(false, "PUT", [409, "มีคนแก้ไปแล้ว", "state_conflict"], [403])];
+      chk("C7.2-S1.0", "ตัวตรวจธงแยกเหตุถูก: ลองใหม่เฉพาะฐานสะดุด (503 · 409 ไม่รู้ผล · 422 ข้อความกลาง) และเตือนทุกครั้ง · ธงไม่ตรงผล/500/ไม่มีธง = ล้มทันทีไม่ลองใหม่ · สะดุดไม่หาย = ล้มไม่ว่าธงเป็นอะไร", same(got, [[3, 2, ""], [1, 0, "ธงผิดจริง"], [1, 0, "ธงผิดจริง"], [1, 0, "ธงผิดจริง"], [1, 0, "ธงผิดจริง"], [1, 0, "ธงผิดจริง"], [1, 0, "ธงผิดจริง"], [2, 1, ""], [2, 2, "ฐานสะดุดไม่หาย"], [3, 3, "ฐานสะดุดไม่หาย"], [3, 3, "ฐานสะดุดไม่หาย"], [2, 2, "ฐานสะดุดไม่หาย"], [2, 2, "ฐานสะดุดไม่หาย"], [2, 1, ""], [2, 1, ""], [2, 2, "ฐานสะดุดไม่หาย"], [2, 2, "ฐานสะดุดไม่หาย"], [1, 0, "ธงผิดจริง"]]), got);
+      // ตัวบอกเหตุของข้อนอกกลุ่มธง: สะดุดแล้วหาย = ไม่จด · ไม่หาย = จดคน/คำสั่ง/HTTP/คำตอบ · คำตอบจริง = ไม่จด
+      const had = trouble.splice(0); const via = (f: { call: Call }): Call => async (m, p, b) => noted("คนเทียบ", await f.call(m, p, b));
+      await steady("เทียบ", via(fake(VAGUE, [200])), () => undefined)("GET", "/หาย"); await via(fake([403]))("PUT", "/จริง"); const none = trouble.length; await via(fake(VAGUE))("PUT", "/ค้าง"); await via(fake(LOST))("PUT", "/ไม่รู้ผล"); const lines = trouble.splice(0).map(troubleLine); trouble.push(...had);
+      chk("C7.2-S1.14", "ข้อนอกกลุ่มธงที่ล้มบอกคำขอที่สะดุด (คน · คำสั่ง · HTTP · คำตอบ · น่าจะเป็นเหตุภายนอกบนฐานร่วม) · คำขอที่ลองใหม่แล้วหายและคำตอบจริงไม่ถูกอ้าง", none === 0 && lines.length === 2 && ["คน: คนเทียบ", "PUT /ค้าง", "HTTP 422", "ตอบ: ตอบ 422", "น่าจะเป็นเหตุภายนอกบนฐานร่วม"].every((x) => lines[0]!.includes(x)) && lines[1]!.includes("PUT /ไม่รู้ผล · HTTP 409"), { none, lines });
     }
     const seenBy: Record<string, { bad: Bad[]; flags: Record<string, unknown>; st: Record<string, number> }> = {};
     for (const [n, call, me] of [["owner", by("owner"), uid.owner], ["mgr", by("mgr"), uid.mgr], ["a", by("a"), uid.a], ["ax", by("ax"), uid.ax], ["fin", by("fin"), uid.fin], ["ro", by("ro"), uid.ro], ["คีย์ admin", key(kAdmin), uid.owner], ["คีย์ operate", key(kOp), uid.owner], ["คีย์ readonly", key(kRead), uid.owner]] as [string, Call, string][]) seenBy[n] = await prove(n, call, me);
@@ -525,6 +538,20 @@ try {
     // N1: ผู้รับเป็นผู้ดูแลเดิมที่ย้ายทีมไปแล้ว ดีลค้างทีมเก่า ⇒ คำขอยังรอจริง
     const d5 = await copyDeal(dA, { ownerUserId: uid.b }); const q6 = await give3("v", "b", d5); const z1 = await see3("v", d5); await decide(q6, "APPROVED"); const z2 = await see3("v", d5); const mv = await give3("owner", "b", d5); const z3 = await see3("owner", d5); const team5 = ((await P.crmDeal.findUnique({ where: { id: d5 } })) as Any).teamId;
     chk("C7.2-S12.8", "ขอดึงดีลตามผู้ดูแลที่ย้ายทีมไปแล้ว (ผู้รับ = ผู้ดูแลเดิม ดีลยังอยู่ทีมเก่า): ขึ้นว่ารอ / อนุมัติแล้ว จนกว่าดีลจะย้ายทีมจริง", q6.status === 409 && !!idOf(q6) && z1 === "v>b:PENDING" && z2 === "v>b:APPROVED" && mv.status === 200 && team5 === TEAMB && z3 === "", { q6: why(q6), z1, z2, mv: why(mv), team5, z3 });
+    // R3-3: โอนกันในทีมระหว่างรอ แล้วใบเดิมไม่ผ่าน = ผู้ขอต้องรู้ผล (ใบล่าสุดของผู้ขอ) · โอนหลังตัดสิน = เงียบ
+    const d6 = await copyDeal(dA, { ownerUserId: uid.v }); const q7 = await give3("v", "b", d6); const mid6 = await give3("owner", "a", d6); await decide(q7, "REJECTED"); const u1 = await see3("owner", d6); const q8 = await give3("v", "lead", d6); const u2 = await see3("owner", d6); await decide(q8, "REJECTED"); const u3 = await see3("owner", d6); await give3("owner", "v", d6); const u4 = await see3("owner", d6);
+    chk("C7.2-S12.9", "ดีลถูกโอนในทีมระหว่างรอ แล้วคำขอเดิมไม่ผ่าน: ยังบอกว่าไม่ผ่าน · ขอใหม่แล้วใบเก่าหลีกให้ใบล่าสุดของผู้ขอนั้น · มีการโอนหลังตัดสิน = เงียบ", mid6.status === 200 && same([u1, u2, u3, u4], ["v>b:REJECTED", "v>lead:PENDING", "v>lead:REJECTED", ""]), { q7: why(q7), mid6: why(mid6), q8: why(q8), u1, u2, u3, u4 });
+    // R3-4: อนุมัติแล้วแต่ทำตามไม่ได้แล้ว
+    await mkPerson("gone", "STAFF", DEF); uid.gone = who.gone!.id; const d7 = await copyDeal(dA, { ownerUserId: uid.v }); const q9 = await give3("v", "gone", d7); await decide(q9, "APPROVED"); const st7 = async () => ((await app("owner", "GET", `/deals/${d7}`)).data?.approvals as Any[])?.map((x) => x.status).join(); const kindTo = (data: Any) => P.crmDeal.update({ where: { id: d7 }, data }); const memb = { userId_tenantId: { userId: uid.gone!, tenantId: T } };
+    const k0 = await st7(); await kindTo({ kind: "WON", stageId: W.st["ชนะ"], closedAt: new Date() }); const k1 = await st7(); await kindTo({ kind: "LOST", stageId: W.st["แพ้"], closedAt: new Date() }); const k2 = await st7(); await kindTo({ kind: "OPEN", stageId: W.st["เริ่ม"], closedAt: null }); const k3 = await st7();
+    await P.membership.update({ where: memb, data: { acceptedAt: null } }); const k4 = await st7(); await P.membership.update({ where: memb, data: { acceptedAt: new Date() } }); const k5 = await st7(); await P.membership.delete({ where: memb }); const k6 = await st7();
+    chk("C7.2-S12.10", "อนุมัติให้โอนแล้วแต่ทำตามไม่ได้แล้ว = ไม่ขึ้นค้าง: ดีลชนะ · ดีลแพ้ · ผู้รับยังไม่รับคำเชิญ · ผู้รับออกจากร้าน (ตัวเทียบ: ดีลเปิด + ผู้รับอยู่ = ขึ้น)", same([k0, k1, k2, k3, k4, k5, k6], ["APPROVED", "", "", "APPROVED", "", "APPROVED", ""]), { q9: why(q9), k: [k0, k1, k2, k3, k4, k5, k6] });
+    // R3-5: ผู้ขอไม่มีชื่อ · ผู้รับไม่มีชื่อ/ชื่อเป็นอีเมล — ไม่มีผู้เรียกไหนได้อีเมลพนักงาน
+    await P.membership.updateMany({ where: { userId: { in: [uid.noname, uid.mail] }, tenantId: T }, data: { permissions: { ...ALLK, "crm._maxReassignPerDay": 0 } } });
+    const d8 = await copyDeal(dA, { ownerUserId: uid.noname }); const q10 = await give3("noname", "mail", d8); await P.crmDeal.update({ where: { id: d8 }, data: { ownerUserId: uid.mail } }); const q11 = await give3("mail", "noname", d8); await P.crmDeal.update({ where: { id: d8 }, data: { ownerUserId: uid.v } });
+    const ways: Record<string, Any> = { แอป: (await app("owner", "GET", `/deals/${d8}`)).data?.approvals, บริการ: await deals.dealApprovals(cx(), act("owner"), d8) }; for (const [k, raw] of [["คีย์ readonly", kRead], ["คีย์ operate", kOp], ["คีย์ admin", kAdmin]] as const) ways[k] = (await rest(raw, "GET", `/deals/${d8}`)).data?.approvals;
+    chk("C7.2-S12.11", "ชื่อผู้ขอ/ผู้รับในคำขอที่ค้าง: ไม่ได้ตั้งชื่อหรือตั้งชื่อเป็นอีเมล = \"ผู้ใช้\" ทุกผู้เรียก (แอป · บริการ · คีย์ API 3 ชุด) ไม่มีอีเมลพนักงาน", [q10, q11].every((r) => r.status === 409 && !!idOf(r)) && Object.values(ways).every((v: Any) => v?.length === 2 && v.every((x: Any) => x.byName === "ผู้ใช้" && x.ownerName === "ผู้ใช้" && !!x.byUserId && !!x.toOwnerUserId) && !JSON.stringify(v).includes("@")), { q: [q10, q11].map(why), ways });
+    await P.membership.updateMany({ where: { userId: { in: [uid.noname, uid.mail] }, tenantId: T }, data: { permissions: DEF } });
     await P.membership.updateMany({ where: { userId: { in: [uid.v, uid.ax] }, tenantId: T }, data: { permissions: ALLK } });
   }
 
@@ -597,5 +624,6 @@ const f = cks.filter((c) => !c.ok);
 console.log(`\n===== QC native CRM C2b =====\nผ่าน ${cks.length - f.length}/${cks.length}`);
 console.log(`FINDINGS: CRITICAL ${f.filter((c) => c.sev === "CRITICAL").length} · MAJOR ${f.filter((c) => c.sev === "MAJOR").length} · MINOR ${f.filter((c) => c.sev === "MINOR").length}`);
 console.log(`คำเตือนฐานสะดุดระหว่างตรวจธง: ${stumbles.length} ครั้ง${stumbles.length ? " (รายละเอียดอยู่ในบรรทัด ⚠️)" : ""}`);
+for (const t of trouble) console.log(`  ⚠️ สะดุดแต่ไม่มีข้อไหนล้มตามหลัง: ${troubleLine(t)}`);
 console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.length - f.length, findings: f.map((c) => c.id), infraRetries: stumbles.length })}`);
 process.exit(f.length > 0 ? 1 : 0);
