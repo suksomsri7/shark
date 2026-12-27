@@ -720,7 +720,7 @@ const boardsCalendarInput = z
     ...boardFiltersInput,
     from: isoDateTime.describe("Start of the window (inclusive)."),
     to: isoDateTime.describe("End of the window (exclusive)."),
-    includeExternal: z.enum(["true", "false"]).transform((v) => v === "true").optional().describe("Mix in read-only events from the shop's other calendars, limited to what the caller may see: bookings and hotel stays (with the customer's name) need calendar.event.read, leave needs hr.leave.read; the rest is left out without an error. The window may then be at most 62 days (422 otherwise). Default false."),
+    includeExternal: z.enum(["true", "false"]).transform((v) => v === "true").optional().describe("Mix in read-only events from the shop's other calendars, limited to what the caller may see: bookings and hotel stays (with the customer's name) need calendar.event.read, leave needs hr.leave.read; the rest is left out without an error. The window may then be at most 62 days and `to` must not be before `from` (422 otherwise). Default false."),
   })
   .strict();
 
@@ -738,6 +738,10 @@ const boardsCalendar = defineKanbanOp({
     const ctx = kanbanCtxOf(actor);
     // K3n L-c: ตารางความเสี่ยงตัด `includeExternal` จากเครื่องมือ แต่ตัวรันกลางยังไม่บังคับ ⇒ ผู้ช่วย/MCP ที่อ่านแทนคนไม่ได้รายการระบบอื่นแม้ส่งช่องนี้มา
     const includeExternal = input.includeExternal === true && !isAgentActor(actor);
+    if (includeExternal && Date.parse(input.to) < Date.parse(input.from)) {
+      const th = "วันสิ้นสุดต้องไม่ก่อนวันเริ่ม";
+      throw new ApiError(422, "validation", th, "`to` must not be before `from`.", undefined, [{ path: "to", message: th }]);
+    }
     if (includeExternal && Date.parse(input.to) - Date.parse(input.from) > EXTERNAL_MAX_DAYS * 86_400_000) {
       const th = `ขอรายการจากระบบอื่นได้ครั้งละไม่เกิน ${EXTERNAL_MAX_DAYS} วัน`;
       throw new ApiError(422, "validation", th, `With includeExternal the window may be at most ${EXTERNAL_MAX_DAYS} days. Ask for shorter windows.`, undefined, [{ path: "to", message: th }]);

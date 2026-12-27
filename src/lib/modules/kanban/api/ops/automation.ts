@@ -295,7 +295,7 @@ const automationButtonsRun = defineKanbanOp({
     } catch (e) {
       const message = e instanceof Error ? buttonStepMessage(e.message) : null;
       if (!message) throw e;
-      throw new ApiError(422, "unprocessable", message, "One step of this button failed. Steps before it stay done, except when a card to create has no usable target: then no step was started. A board ADMIN can read the reason in GET /boards/{id}/automation/runs.");
+      throw new ApiError(422, "unprocessable", message, "One step of this button failed. Steps before it stay done, except when the target of a card to create is not usable or could not be checked: then no step was started. A board ADMIN can read the reason in GET /boards/{id}/automation/runs.");
     }
     return { ok: true, ruleId: params.id!, skipped };
   },
