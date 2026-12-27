@@ -441,8 +441,9 @@ await section("Z1", async () => {
   chk("Z1.2", "แผงแชทผูก: ลูกค้าสาขาตน (รวมย้ายระหว่างคนในสาขาตน) · เจ้าของ/ไม่จำกัดสาขา = ได้เหมือนเดิม", yes.every((r) => r.ok) && yes.map((r) => r.login).join() === "mA,mA2,mB,mA,mNone", yes);
   const auto = async (a: Any, phone: string, room?: string) => { world(); T.chatContact![0].phone = phone; if (room) T.chatContact![0].customerId = room; SESSION = a; const r = await chatA.linkContactAction("cv", { contactId: "ct", method: "AUTO" }); return [r.ok, r.data?.customerId ?? null, await loginAs()]; };
   const autos = [await auto(staffA, "0855555555"), await auto(staffA, "0866666666"), await auto(staffA, "0811111111"), await auto(FREE["เจ้าของ"], "0855555555"), await auto(staffA, "", "mB")];
-  world(); T.chatContact![0].phone = "0855555555"; await bridge.linkContact({ ...ctx, actorUserId: null }, { contactId: "ct" });
-  chk("Z1.3", "แผงแชทแบบจับคู่เอง (AUTO) กดโดยคน: เบอร์ของคนสาขาอื่น = ไม่ผูก · สาขาตน/เจ้าของ = ผูก · งานอัตโนมัติของแชทในห้องที่พนักงานไม่เคยผูก = ผูกตามเบอร์เหมือนเดิม", JSON.stringify(autos) === JSON.stringify([[true, null, null], [true, null, null], [true, "mA", "mA"], [true, "mB", "mB"], [true, null, null]]) && owners() === "mB", [autos, owners()]);
+  const robot = async (channel: string) => { world(); Object.assign(T.chatContact![0], { phone: "0855555555", channel }); await bridge.linkContact({ ...ctx, actorUserId: null }, { contactId: "ct" }); return T.memberChannelIdentity!.map((r) => `${r.channel}:${r.customerId}`).join(); };
+  const robots = [await robot("WEBCHAT"), await robot("LINE")];
+  chk("Z1.3", "แผงแชทแบบจับคู่เอง (AUTO) กดโดยคน: เบอร์ของคนสาขาอื่น = ไม่ผูก · สาขาตน/เจ้าของ = ผูก · งานอัตโนมัติในห้องที่พนักงานไม่เคยผูก: แชทหน้าเว็บ (เบอร์มาจากช่องทาง) = ผูกตามเบอร์เหมือนเดิม · ไลน์ (ไม่เคยส่งเบอร์ เบอร์จึงมาจากคนพิมพ์) = ไม่ผูก", JSON.stringify(autos) === JSON.stringify([[true, null, null], [true, null, null], [true, "mA", "mA"], [true, "mB", "mB"], [true, null, null]]) && JSON.stringify(robots) === JSON.stringify(["WEBCHAT:mB", ""]), [autos, robots]);
   // ส่งแบบ "จับคู่เอง" พร้อมรหัสลูกค้ามาด้วย = เลือกคนเอง ⇒ ด่านเดียวกับ MANUAL
   const mixed: unknown[] = [];
   for (const [a, id, o] of [[staffA, "mB", {}], [staffA, "mVisit", {}], [staffA, "mA", { held: "mB" }], [staffA, "mA", {}], [FREE["เจ้าของ"], "mB", {}]] as [Any, string, Any][]) { world(); if (o.held) T.memberChannelIdentity = [idRow(o.held)]; SESSION = a; const r = await chatA.linkContactAction("cv", { contactId: "ct", customerId: id, method: "AUTO" }); mixed.push([r.ok, await loginAs(), T.chatContact![0].customerId]); }
@@ -453,18 +454,56 @@ await section("Z6", async () => {
   const chat = (await import("@/lib/modules/chat/service")) as Any;
   const open = () => { world(); T.appSystem!.push({ id: "chat", tenantId: "t", type: "CHAT", active: true }); Object.assign(T.chatContact![0], { systemId: "chat", channelConnectionId: "cn" }); Object.assign(T.chatConversation![0], { lastMessageAt: new Date(), channel: "LINE", unitId: null, status: "OPEN" }); T.chatChannelConnection = [{ id: "cn", tenantId: "t", systemId: "chat", type: "LINE" }]; };
   const byHand = (x: Any) => chat.linkCustomer({ tenantId: "t", systemId: "chat", contactId: "ct", actorUserId: "me", unitAccess: ["ua"], ...x });
-  const inbound = async (x: Any = {}) => (await chat.receiveExternalInbound({ connection: { id: "cn", tenantId: "t", systemId: "chat", type: "LINE", defaultUnitId: null }, externalUserId: "Umine", body: "สวัสดี", ...x })).ok;
+  const inbound = async (x: Any = {}, type = "LINE") => (await chat.receiveExternalInbound({ connection: { id: "cn", tenantId: "t", systemId: "chat", type, defaultUnitId: null }, externalUserId: "Umine", body: "สวัสดี", ...x })).ok;
+  const web = () => { T.chatContact![0].channel = "WEBCHAT"; T.chatConversation![0].channel = "WEBCHAT"; T.chatChannelConnection![0].type = "WEBCHAT"; };
   open();
   const steps = [(await byHand({ phone: "0855555555" })).ok, (await byHand({ customerId: null })).ok, T.chatContact![0].phone, await inbound(), await inbound()];
   chk("Z6.1", "ห้องที่พนักงานเคยผูกด้วยเบอร์ลูกค้าสาขาอื่นแล้วถอด: ข้อความเข้าไม่จับคู่จากเบอร์ที่ค้าง — ไม่มีแถวผูก ห้องว่าง ล็อกอินไลน์ไม่ได้", steps[0] && steps[1] && steps[3] && steps[4] && T.memberChannelIdentity!.length === 0 && !T.chatContact![0].customerId && (await loginAs()) === null, [steps, T.memberChannelIdentity]);
-  open(); T.chatConversation!.push({ id: "cv2", tenantId: "t", systemId: "chat", contactId: "other" }); T.chatConversationEvent = [{ id: "e1", tenantId: "t", conversationId: "cv2", type: "CUSTOMER_LINKED" }, { id: "e2", tenantId: "t", conversationId: "cv", type: "ASSIGNED" }, { id: "e3", tenantId: "อื่น", conversationId: "cv", type: "CUSTOMER_LINKED" }];
-  const fresh = [await inbound({ phone: "0855555555" }), owners(), T.chatContact![0].customerId, await loginAs()];
-  chk("Z6.2", "ห้องที่พนักงานไม่เคยผูก (เหตุการณ์ของห้องอื่น/ชนิดอื่นไม่นับ) + เบอร์มาจากช่องทางเอง = จับคู่เองเหมือนเดิม", JSON.stringify(fresh) === JSON.stringify([true, "mB", "mB", "mB"]), fresh);
+  open(); web(); T.chatConversation!.push({ id: "cv2", tenantId: "t", systemId: "chat", contactId: "other" }); T.chatConversationEvent = [{ id: "e1", tenantId: "t", conversationId: "cv2", type: "CUSTOMER_LINKED" }, { id: "e2", tenantId: "t", conversationId: "cv", type: "ASSIGNED" }, { id: "e3", tenantId: "อื่น", conversationId: "cv", type: "CUSTOMER_LINKED" }];
+  const fresh = [await inbound({ phone: "0855555555" }, "WEBCHAT"), owners(), T.chatContact![0].customerId, T.chatContact![0].linkedBy];
+  chk("Z6.2", "แชทหน้าเว็บที่พนักงานไม่เคยผูก (เหตุการณ์ของห้องอื่น/ชนิดอื่นไม่นับ) + เบอร์มาจากช่องทางเอง = จับคู่เองเหมือนเดิม", JSON.stringify(fresh) === JSON.stringify([true, "mB", "mB", "PHONE"]), fresh);
   open(); await byHand({ phone: "0855555555" }); await byHand({ customerId: null }); T.memberChannelIdentity = [idRow("mA")];
   const known = [await inbound(), T.chatContact![0].customerId, owners()];
   open(); await byHand({ phone: "0855555555" }); await byHand({ customerId: null }); SESSION = FREE["เจ้าของ"];
   const boss = await chatA.linkContactAction("cv", { contactId: "ct", method: "AUTO" });
+  // อีเมลมาจากช่องทางเสมอ (ไม่มีทางให้พนักงานพิมพ์) ⇒ ห้องที่เคยผูกมือยังจับคู่ด้วยอีเมลได้
+  const byMail = async (setup: () => void, type: string) => { open(); setup(); T.chatContact![0].email = "b_1@x.com"; const did = [(await byHand({ phone: "0811111111" })).ok, (await byHand({ customerId: null })).ok]; return [...did, await inbound({}, type), T.chatContact![0].customerId, T.chatContact![0].linkedBy]; };
+  const mails = [await byMail(web, "WEBCHAT"), await byMail(() => {}, "LINE")];
+  chk("Z6.4", "ห้องที่เคยผูกมือแล้วถอด: อีเมลที่มาจากช่องทางยังจับคู่เองได้ (ทิ้งเฉพาะเบอร์)", mails.every((m) => JSON.stringify(m) === JSON.stringify([true, true, true, "mB", "EMAIL"])), mails);
+  // ผู้ติดต่อไลน์ที่ยังไม่มีห้อง: กดปุ่มเมนูในไลน์ (postback) → ผูกด้วยเบอร์ → ถอด (ไม่มีเหตุการณ์เพราะยังไม่มีห้อง) → ข้อความแรก · เส้นรับข้อความตัวจริงทั้งหมด
+  const line = ((await import("@/lib/modules/chat/adapter")) as Any).getAdapter("LINE");
+  const real = { verifyWebhook: line.verifyWebhook, getProfile: line.getProfile };
+  Object.assign(line, { verifyWebhook: () => true, getProfile: async () => ({}) });
+  try {
+    const { POST } = (await import("@/app/api/chat/webhook/[connectionId]/route")) as Any;
+    let no = 0;
+    const hook = async (ev: Any) => (await POST(new Request("http://x", { method: "POST", body: JSON.stringify({ events: [{ webhookEventId: `ev${++no}`, timestamp: Date.now(), source: { type: "user", userId: "Umine" }, ...ev }] }) }), { params: Promise.resolve({ connectionId: "cn" }) })).status;
+    open(); T.chatContact = []; T.chatConversation = []; T.chatWebhookLog = []; Object.assign(T.chatChannelConnection![0], { status: "ACTIVE", credentials: {}, meta: {}, defaultUnitId: null });
+    const press = [await hook({ type: "postback", postback: { data: "x=1" } }), T.chatContact!.length, T.chatConversation!.length];
+    const made = { contactId: T.chatContact![0]?.id };
+    const did = [(await byHand({ ...made, phone: "0855555555" })).ok, (await byHand({ ...made, customerId: null })).ok, T.chatConversationEvent!.length];
+    const said = [await hook({ type: "message", message: { id: "m1", type: "text", text: "สวัสดี" } }), T.chatConversation!.length, T.chatMessage?.length ?? 0];
+    chk("Z6.5", "ผู้ติดต่อไลน์ที่ยังไม่มีห้อง (กดปุ่มเมนู): ผูกด้วยเบอร์ลูกค้าสาขาอื่น → ถอด → ข้อความแรก = ไม่มีแถวผูก ห้องว่าง ล็อกอินไลน์ไม่ได้ (เส้นรับข้อความตัวจริง)", JSON.stringify([press, did, said]) === JSON.stringify([[200, 1, 0], [true, true, 0], [200, 1, 1]]) && T.memberChannelIdentity!.length === 0 && !T.chatContact![0].customerId && (await loginAs()) === null, [press, did, said, T.memberChannelIdentity, T.chatContact]);
+  } finally { Object.assign(line, real); }
   chk("Z6.3", "ห้องที่เคยผูกมือ: ไลน์ที่ผูกกับใครอยู่แล้วยังตามคนนั้น (ไม่ใช้เบอร์ค้าง) · เจ้าของกดจับคู่เอง = ใช้เบอร์ในห้องได้", JSON.stringify(known) === JSON.stringify([true, "mA", "mA"]) && boss.ok && boss.data.customerId === "mB", [known, boss]);
+});
+await section("Z7", async () => {
+  const two = { ...staffA, unitAccess: ["ua", "ub"] };
+  const bad: string[] = [];
+  for (const [who, a, mine] of [["ก", staffA, ["mA"]], ["ก+ข", two, ["mA", "mB", "mVisit"]], ["เจ้าของ", FREE["เจ้าของ"], ["mA", "mB", "mVisit", "mNone"]]] as [string, Any, string[]][])
+    for (const room of [null, "mA", "mB", "mVisit", "mNone"]) for (const row of [null, "mA", "mB", "mVisit", "mNone"]) {
+      world(); if (row) T.memberChannelIdentity = [idRow(row)];
+      const got = await vis.mayTakeRoom(ctx, a, { channel: "LINE", externalUserId: "Umine", customerId: room });
+      if (got !== [room, row].every((x) => !x || mine.includes(x))) bad.push(`${who} ห้อง=${room} ไลน์=${row} → ${got}`);
+    }
+  chk("Z7.1", "ย้ายห้องแชทได้เมื่อทั้งเจ้าของห้อง **และ** เจ้าของไลน์สังกัดสาขาตน (คนละสาขากัน ทั้งสองทิศ = ไม่ได้)", bad.length === 0, bad);
+  const split = async (room: string, row: string) => { world(); T.memberChannelIdentity = [idRow(row)]; T.chatContact![0].customerId = room; SESSION = staffA; const r = await chatA.linkContactAction("cv", { contactId: "ct", customerId: "mA2", method: "MANUAL" }); return [r.ok, T.chatContact![0].customerId, owners()]; };
+  const got = [await split("mA", "mB"), await split("mB", "mA"), await split("mA", "mA")];
+  chk("Z7.2", "แผงแชท: ห้องเป็นของคนสาขาตนแต่ไลน์เป็นของคนสาขาอื่น (และกลับกัน) = ผูกใหม่ไม่ได้ ไม่ขยับ", JSON.stringify(got) === JSON.stringify([[false, "mA", "mB"], [false, "mB", "mA"], [true, "mA2", "mA2"]]), got);
+  // แถวของร้านอื่น/ช่องทางอื่นที่รหัสเดียวกัน วางไว้ก่อนแถวจริง
+  const seen = async (rows: Any[]) => { world(); T.memberChannelIdentity = rows; return vis.mayTakeRoom(ctx, staffA, { channel: "LINE", externalUserId: "Umine", customerId: null }); };
+  const decoy = [await seen([idRow("mA", { id: "x1", tenantId: "อื่น" }), idRow("mB")]), await seen([idRow("mA", { id: "x2", channel: "WHATSAPP" }), idRow("mB")]), await seen([idRow("mB", { id: "x3", channel: "WHATSAPP" })]), await seen([idRow("mB", { id: "x4", tenantId: "อื่น" }), idRow("mA")])];
+  chk("Z7.3", "หาเจ้าของไลน์เฉพาะแถวของร้านนี้และช่องทางของห้องนี้", JSON.stringify(decoy) === JSON.stringify([false, false, true, true]), decoy);
 });
 await section("Z2", async () => {
   const go = async (a: Any, phone: string, o: Any = {}) => { world(o.sw); if (o.held) T.memberChannelIdentity = [idRow(o.held)]; const before = T.customer!.length; SESSION = a; const r = await chatA.registerFromChatAction("cv", { contactId: "ct", firstName: "ใหม่", phone }); return { ok: r.ok, reason: r.reason ?? "", made: T.customer!.length - before, wrote: writes.length, login: await loginAs(), home: T.customer!.find((c) => c.firstName === "ใหม่")?.homeUnitId ?? null }; };
@@ -532,9 +571,10 @@ await section("Z4", async () => {
   twins(); cust("mB").email = "Other@x.com";
   const moved = [await save({ email: "OTHER@x.com" }), await save({ email: "New@X.com" })]; const now_ = cust("mA").email; moved.push(await save({ email: "" }));
   chk("Z4.7", "หน้าแก้ข้อมูลแบบเดิม: เปลี่ยนอีเมลจริง = ตรวจซ้ำไม่สนตัวพิมพ์ แล้วเก็บเป็นตัวเล็กเหมือนเดิม · ล้างค่าได้", !moved[0]!.ok && moved[1]!.ok && now_ === "new@x.com" && moved[2]!.ok && cust("mA").email === null, [moved, now_, cust("mA").email]);
-  const dead = async (held?: string) => { world(); cust("mA").status = "MERGED"; cust("mA").phone = null; cust("mA").email = "gone@x.com"; if (held) T.memberChannelIdentity = [idRow(held)]; const r = await link("mA"); return [r.ok, r.val?.customerId ?? null, r.val?.identityId ?? null, writes.length, owners()]; };
+  const dead = async (held?: string) => { world(); cust("mA").status = "MERGED"; cust("mA").phone = null; cust("mA").email = "gone@x.com"; if (held) T.memberChannelIdentity = [idRow(held)]; const r = await link("mA"); return [r.status, r.msg, writes.length, owners()]; };
+  world(); const none = (await link("ghost")).msg;
   const deads = [await dead(), await dead("mA2")];
-  chk("Z4.8", "ผูกไลน์ให้สมาชิกที่ถูกรวมไปแล้ว = ไม่ผูก ไม่เขียน (ตอบว่าไม่ตรงกับใครเหมือนเดิม)", JSON.stringify(deads) === JSON.stringify([[true, null, null, 0, ""], [true, null, null, 0, "mA2"]]), deads);
+  chk("Z4.8", "ผูกไลน์ให้สมาชิกที่ถูกรวมไปแล้ว = ไม่พบ เท่าสมาชิกที่ไม่มีจริง ไม่เขียน", JSON.stringify(deads) === JSON.stringify([[404, none, 0, ""], [404, none, 0, "mA2"]]), [none, deads]);
   world(); T.memberField!.push(field("line2", "TEXT", { isSystem: false, systemKey: null, unique: true, label: "เลขบัตร" })); T.memberFieldValue = [{ id: "fv", tenantId: "t", customerId: "mB", fieldId: "f-line2", valueText: "777" }];
   const rest = [await setMail("mA", "b_1@x.com"), await setMail("mA", "B_1@X.com"), await run(() => profile.updateMember(ctx, staffA, "mA", { fields: { line2: "777" } }))];
   chk("Z4.9", "ค่าซ้ำตอนแก้สมาชิก: รหัสสถานะและข้อความที่ผู้เรียกเห็นเหมือนเดิม", JSON.stringify(rest.map((r) => [r.status, r.msg])) === JSON.stringify([[422, 'มีสมาชิกคนอื่นใช้ email "b_1@x.com" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่'], [422, 'มีสมาชิกคนอื่นใช้ email "B_1@X.com" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่'], [409, 'มีสมาชิกคนอื่นใช้ค่า "777" ในฟิลด์ "เลขบัตร" อยู่แล้ว — ฟิลด์นี้ตั้งไว้ว่าห้ามซ้ำ']]), rest);
@@ -568,6 +608,31 @@ await section("I1", async () => {
   const dupFile = async (mail: string, card = "", own?: string) => { world(); if (own) cust("mA").email = own; T.memberField!.push(field("card", "TEXT", { isSystem: false, systemKey: null, unique: true, label: "เลขบัตร" })); T.memberFieldValue = [{ id: "fv", tenantId: "t", customerId: "mB", fieldId: "f-card", valueText: "777" }]; SESSION = A; const r = await importA.importMembersAction({ systemId: "sys", rows: [{ p: "0890000001", n: "ใหม่1" }, { p: "0811111111", n: "สอง", e: mail }, { p: "0890000003", n: "ใหม่3", c: card }, { p: "0890000004", n: "ใหม่4" }], mapping: { p: "phone", n: "firstName", e: "email", c: "card" }, options: { onDuplicate: "update" } }); return [r.ok, r.data?.created, r.data?.updated, r.data?.failed, r.data?.errors?.map((e: Any) => `${e.row}:${e.message.includes("อยู่แล้ว")}`).join(), T.auditLog!.filter((x) => x.action === "member.import").length, cust("mA").firstName ?? null]; };
   const dups = [await dupFile("B_1@x.com"), await dupFile("b_1@x.com"), await dupFile("mine@x.com", "777"), await dupFile("mine@x.com", "778"), await dupFile("b_1@x.com", "", "B_1@x.com")];
   chk("I1.5", "แถวที่อีเมล/ฟิลด์ห้ามซ้ำไปตรงกับคนอื่น (ต่างตัวพิมพ์ · ตรงทุกตัวอักษร · แถวสร้างใหม่) = แถวผิดพลาดแถวเดียว แถวอื่นเดินต่อ มีสรุปและบันทึก", JSON.stringify(dups) === JSON.stringify([[true, 3, 0, 1, "2:true", 1, null], [true, 3, 0, 1, "2:true", 1, null], [true, 2, 1, 1, "3:true", 1, "สอง"], [true, 3, 1, 0, "", 1, "สอง"], [true, 3, 0, 1, "2:true", 1, null]]), dups);
+});
+
+await section("I2", async () => {
+  const shop = () => { world(); T.businessUnit = [["ua", "สาขาป่าตอง"], ["ub", "Kata Beach"], ["uc", "ซ้ำ"], ["u2", "ซ้ำ"], ["uz", "ร้านระบบอื่น"], ["uold", "ปิดแล้ว", "ARCHIVED"]].map(([id, name, status]) => ({ id, tenantId: "t", name, status: status ?? "ACTIVE" })).concat([{ id: "ux", tenantId: "อื่น", name: "ร้านคนอื่น", status: "ACTIVE" }]); T.appSystemUnit!.push({ tenantId: "t", unitId: "u2", type: "MEMBER", systemId: "sys" }); };
+  const go = async (a: Any, rows: Any[], homeUnitId?: string, onDuplicate = "update") => { shop(); SESSION = a; const r = await importA.importMembersAction({ systemId: "sys", rows, mapping: { p: "phone", h: "homeUnitId", n: "firstName" }, options: { onDuplicate, ...(homeUnitId ? { homeUnitId } : {}) } }); return { ok: r.ok, reason: r.reason ?? "", up: r.data?.updated, made: r.data?.created, errs: (r.data?.errors ?? []).map((e: Any) => `${e.row}:${e.message}`), homes: ["mA", "mB", "mNone"].map((m) => cust(m).homeUnitId).join() }; };
+  const tel = { mA: "0811111111", mB: "0855555555", mNone: "0877777777" };
+  const boss = FREE["เจ้าของ"];
+  const two = { ...staffA, role: "MANAGER", unitAccess: ["ua", "ub"] };
+  const byName = [await go(boss, [{ p: tel.mNone, h: "สาขาป่าตอง" }]), await go(boss, [{ p: tel.mNone, h: "  kata   BEACH " }]), await go(boss, [{ p: tel.mNone, h: "ua" }]), await go(boss, [{ p: tel.mA, h: "Kata Beach" }]), await go(two, [{ p: tel.mA, h: "Kata Beach" }])];
+  chk("I2.1", "นำเข้าแบบอัปเดตของเดิม \"เบอร์ + ชื่อสาขา\": เจ้าของตั้งสาขาให้ลูกค้าที่ยังไม่มี/ย้ายได้ (ไม่สนตัวพิมพ์ ช่องว่างเกิน · รหัสภายในยังใช้ได้) · คนดูแลสองสาขาย้ายระหว่างสาขาตนได้", byName.every((r) => r.ok && r.up === 1 && !r.errs.length) && JSON.stringify(byName.map((r) => r.homes)) === JSON.stringify(["ua,ub,ua", "ua,ub,ub", "ua,ub,ua", "ub,ub,", "ub,ub,"]), byName);
+  const limited = [await go(A, [{ p: tel.mNone, h: "สาขาป่าตอง" }, { p: tel.mA, n: "เดินต่อ", h: "สาขาป่าตอง" }]), await go(A, [{ p: tel.mA, h: "Kata Beach" }]), await go(A, [{ p: tel.mB, h: "สาขาป่าตอง" }])];
+  chk("I2.2", "คนจำกัดสาขาทำแบบเดียวกัน: ลูกค้าไม่มีสาขา/สาขาอื่น/ย้ายออก = แถวผิดพลาด สาขาไม่เปลี่ยน แถวอื่นเดินต่อ", limited.every((r) => r.ok && r.errs.length === 1 && r.errs[0].startsWith("1:") && r.homes === "ua,ub,") && limited[0]!.up === 1 && limited[1]!.up === 0, limited);
+  const wrong = await go(boss, [{ p: tel.mNone, h: "ป่าตองง" }, { p: tel.mNone, h: "ซ้ำ" }, { p: tel.mNone, h: "ร้านระบบอื่น" }, { p: tel.mNone, h: "ปิดแล้ว" }, { p: tel.mNone, h: "ร้านคนอื่น" }, { p: tel.mNone, h: "ux" }, { p: "0890000009", h: "ป่าตองง" }, { p: tel.mA, n: "เดินต่อ", h: "" }]);
+  chk("I2.3", "ชื่อสาขาที่ไม่พบ/ซ้ำกัน/ของระบบสมาชิกอื่น/ปิดแล้ว/ของร้านอื่น = แถวผิดพลาดบอกชื่อนั้น ไม่หยุดทั้งไฟล์ ไม่สร้างลูกค้า · ช่องว่าง = ไม่แตะสาขา", wrong.ok && wrong.up === 1 && wrong.made === 0 && wrong.errs.length === 7 && ["ป่าตองง", "ซ้ำ", "ร้านระบบอื่น", "ปิดแล้ว", "ร้านคนอื่น", "ux", "ป่าตองง"].every((x, i) => wrong.errs[i].startsWith(`${i + 1}:`) && wrong.errs[i].includes(`"${x}"`)) && wrong.homes === "ua,ub,", wrong);
+  shop(); SESSION = boss; const pv = await importA.previewImportAction({ systemId: "sys", rows: [{ p: tel.mNone, h: "สาขาป่าตอง" }, { p: tel.mNone, h: "ป่าตองง" }], mapping: { p: "phone", h: "homeUnitId" } });
+  chk("I2.4", "ขั้นตรวจไฟล์บอกชื่อสาขาที่ไม่พบตั้งแต่ก่อนนำเข้า ไม่เขียนอะไร", pv.ok && pv.data.warn === 1 && pv.data.err === 1 && pv.data.sample[1].message.includes("ป่าตองง") && cust("mNone").homeUnitId === null, pv);
+  const picked = [await go(boss, [{ p: tel.mNone }], "ua"), await go(boss, [{ p: tel.mNone, h: "Kata Beach" }], "ua"), await go(boss, [{ p: tel.mNone, h: "" }, { p: tel.mB, h: "" }], "ua"), await go(boss, [{ p: tel.mNone, n: "x" }]), await go(A, [{ p: tel.mNone }, { p: tel.mA }], "ua"), await go(two, [{ p: tel.mA }], "ub")];
+  chk("I2.5", "ช่อง \"สาขาหลัก\" ของหน้านำเข้า + อัปเดตของเดิม: ย้ายลูกค้าเดิมจริง (คอลัมน์ในไฟล์ชนะ) · ไม่เลือก = ไม่แตะ · คนจำกัดสาขาตั้งให้ลูกค้าไม่มีสาขาไม่ได้", JSON.stringify(picked.map((r) => [r.up, r.errs.length, r.homes])) === JSON.stringify([[1, 0, "ua,ub,ua"], [1, 0, "ua,ub,ub"], [2, 0, "ua,ua,ua"], [1, 0, "ua,ub,"], [1, 1, "ua,ub,"], [1, 0, "ub,ub,"]]), picked);
+  const off = [await go(boss, [{ p: "0890000009" }], "ux"), await go(boss, [{ p: tel.mNone }], "ghost")];
+  chk("I2.6", "เลือกสาขาที่ไม่มีในร้านในช่อง \"สาขาหลัก\" = บอกตั้งแต่ต้น ไม่เขียนอะไร", off.every((r) => !r.ok && r.reason.includes("สาขา") && r.homes === "ua,ub,"), off);
+  shop(); T.memberField!.push(field("fav", "LOOKUP", { isSystem: false, systemKey: null, label: "สาขาที่ไปบ่อย", options: { target: "UNIT" } })); SESSION = boss;
+  const other = await importA.importMembersAction({ systemId: "sys", rows: [{ p: tel.mA, f: "ghost" }, { p: "0890000009", f: "ghost" }, { p: tel.mB, f: "ub" }], mapping: { p: "phone", f: "fav" }, options: { onDuplicate: "update" } });
+  chk("I2.7", "ฟิลด์อื่นที่อ้างรายการที่ไม่มีจริง = แถวผิดพลาด แถวอื่นเดินต่อ", other.ok && other.data.updated === 1 && other.data.errors.map((e: Any) => e.row).join() === "1,2" && other.data.errors.every((e: Any) => e.message.includes("สาขาที่ไปบ่อย")), other);
+  const rest = await run(() => profile.updateMember(ctx, boss, "mA", { fields: { fav: "ghost" } }));
+  chk("I2.8", "แก้สมาชิกรายคนด้วยรายการที่ไม่มีจริง: รหัสสถานะและข้อความเหมือนเดิม", JSON.stringify([rest.status, rest.msg]) === JSON.stringify([404, 'ไม่พบสาขาที่เลือกไว้ในฟิลด์ "สาขาที่ไปบ่อย" ภายในร้านนี้ — เลือกใหม่จากรายการ']), rest);
 });
 
 console.log("\n── E ลบข้อมูล: ลูกค้าขอไว้ก่อน แล้วร้านกดลบ ──");
