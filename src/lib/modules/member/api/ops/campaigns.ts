@@ -108,7 +108,7 @@ const update = defineMemberOp({
   path: "/campaigns/{id}",
   kind: "write",
   action: "member.promo.manage",
-  summary: "Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent or cancelled at the same moment the answer is 409 too - read it again. A stored audience that cannot be read must be replaced in the same call (422).",
+  summary: "Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). The same two fields say when a saved older campaign will not be sent on its own, or cannot be sent at all (create a new one). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent or cancelled at the same moment the answer is 409 too - read it again. A stored audience that cannot be read must be replaced in the same call (422).",
   label: "แก้แคมเปญ",
   tool: { name: "campaign_update", hint: "Use to change a draft campaign's wording or audience by its id. It cannot set or change a send time (scheduling is done on screen) and never sends anything. Needs a human to confirm.", omit: ["scheduledAt"] },
   input: z
@@ -156,14 +156,15 @@ const testSend = defineMemberOp({
   path: "/campaigns/{id}/test",
   kind: "write",
   action: "member.promo.manage",
-  summary: "Render the campaign message with sample values and email it to the person behind the API key (never to a member). Answers the rendered preview even when no email could be sent.",
+  summary: "Render the campaign message with sample values and email it to the person behind the API key (never to a member). Answers the rendered preview even when no email could be sent; `note` and `note_th` (both Thai) then say why.",
   label: "ทดสอบส่งแคมเปญ",
   tool: { name: "campaign_test_send", hint: "Sends a rendered test of the campaign to the person confirming (never to a member). Needs a human to confirm." },
   input: z.object({ channel: z.enum(CHANNELS).optional().describe("Which channel's text to render. Default: email if the campaign has one, else its first channel.") }).strict(),
   test: TEST,
   async handler({ actor, params, input }) {
     const port = await campaignPort();
-    return jsonSafe(await port.testSend(portCtx(actor), memberActorOf(actor), params.id ?? "", { channel: input.channel ?? null }));
+    const r = (await port.testSend(portCtx(actor), memberActorOf(actor), params.id ?? "", { channel: input.channel ?? null })) as { note?: string | null };
+    return jsonSafe({ ...r, note_th: r.note ?? null }); // `note` เดิมเป็นไทยอยู่แล้ว — คงไว้ และตอบ `note_th` ชื่อเดียวกับคำสั่งอื่น
   },
 });
 

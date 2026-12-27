@@ -1519,7 +1519,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/cancel" \
 
 #### `campaigns.testSend`
 
-**POST /campaigns/{id}/test** - Render the campaign message with sample values and email it to the person behind the API key (never to a member). Answers the rendered preview even when no email could be sent. · scope: `member.promo.manage` · write · AI tool: `campaign_test_send`
+**POST /campaigns/{id}/test** - Render the campaign message with sample values and email it to the person behind the API key (never to a member). Answers the rendered preview even when no email could be sent; `note` and `note_th` (both Thai) then say why. · scope: `member.promo.manage` · write · AI tool: `campaign_test_send`
 
 Path parameters: `id` (required).
 
@@ -1537,7 +1537,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/test" \
 
 #### `campaigns.update`
 
-**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent or cancelled at the same moment the answer is 409 too - read it again. A stored audience that cannot be read must be replaced in the same call (422). · scope: `member.promo.manage` · write · AI tool: `campaign_update`
+**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). The same two fields say when a saved older campaign will not be sent on its own, or cannot be sent at all (create a new one). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent or cancelled at the same moment the answer is 409 too - read it again. A stored audience that cannot be read must be replaced in the same call (422). · scope: `member.promo.manage` · write · AI tool: `campaign_update`
 
 Path parameters: `id` (required).
 

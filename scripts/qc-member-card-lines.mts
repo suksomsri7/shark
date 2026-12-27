@@ -957,7 +957,8 @@ chk("PT.11", "ยืนยันการ์ดแล้วใบจะไม่
   const s11: string[] = [], s11own: string[] = []; let hits11 = 0;
   for (const [k, make] of STUCK3) for (const [why, x] of STALE) for (const [who, go] of [["งานตามเวลา", due()], ["กดส่งซ้ำ", send()]] as [string, (d: Any) => Promise<Any>][]) {
     const plain11 = await rc(make(x), [], (d) => go(d)); if (plain11.mails.length !== 4 || plain11.c.status !== "SENT") s11own.push(`${k} ${why} ${who}: ${brief(plain11)}`);
-    for (let at11 = 0, more = true; more; at11++) {
+    // จุด 0 ของการกดส่ง = แก้เสร็จก่อนใบถูกอ่าน ⇒ คนสั่งส่งเนื้อหาใหม่เอง ถูกแล้ว จึงเริ่มที่จุด 1
+    for (let at11 = who === "กดส่งซ้ำ" ? 1 : 0, more = true; more; at11++) {
       let i = 0, busy = false, saved: Any = null, first11 = 0; more = false;
       const x11 = await rc(make(x), [], async (d) => { onOp = async () => { if (busy || more || i++ !== at11) return; more = busy = true; saved = await rewrite(); busy = false; }; await go(d).catch(() => null); onOp = null; first11 = table!.r.filter((q) => q.status === "SENT").length; return due(HOURLY)(d); });
       if (!saved) continue;

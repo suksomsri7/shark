@@ -42,7 +42,7 @@ export type MemberCampaignPort = {
   list(c: CampaignPortCtx, actor: MemberActor): Promise<unknown>;
   get(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   create(c: CampaignPortCtx, actor: MemberActor, input: CampaignPortInput): Promise<{ id: string }>;
-  /** `note` (อังกฤษ) + `note_th` (ไทย) = บันทึกแล้วแต่แคมเปญจะไม่ถูกส่งเอง (เวลาส่งเดิมผ่านไปแล้ว · ใบรุ่นเก่า) */
+  /** `note` (อังกฤษ) + `note_th` (ไทย) = บันทึกแล้วแต่แคมเปญจะไม่ถูกส่งเอง (เวลาส่งเดิมผ่านไปแล้ว · ใบรุ่นเก่า) หรือส่งไม่ได้เลย (ใบรุ่นแรก) */
   update(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignPortInput): Promise<{ id: string; note?: string; note_th?: string }>;
   preview(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   testSend(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignTestInput): Promise<unknown>;

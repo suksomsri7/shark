@@ -4,11 +4,11 @@
 import { tenantDb } from "@/lib/core/db";
 import { getNotifEvent } from "../notification-events";
 import type { NotifTemplateConfig } from "../notifications-shared";
-import { campaignMessage } from "./campaign-audience";
+import { campaignMessage, isFirstGen } from "./campaign-audience";
 import { couponsByCode } from "./campaign-coupon";
 import { campaignOwner, campaignSending } from "./campaign-port";
 
-export type StoredCampaign = { memberSystemId: string | null; status: string; scheduledAt: Date | null; sendClaimedAt: Date | null; sendStartedAt: Date | null; sendClaimBy: string | null; segmentId: string | null; segmentJson: unknown; content: unknown; variantB: unknown; couponCode: string | null; attachVoucherTemplateId: string | null };
+export type StoredCampaign = { memberSystemId: string | null; firstGen: boolean; status: string; scheduledAt: Date | null; sendClaimedAt: Date | null; sendStartedAt: Date | null; sendClaimBy: string | null; segmentId: string | null; segmentJson: unknown; content: unknown; variantB: unknown; couponCode: string | null; attachVoucherTemplateId: string | null };
 
 /** ระบบการตลาดของร้าน — ตัวเดียวกับตอนลงมือ (`resolveCampaignCtx`) */
 async function marketingDb(tenantId: string) {
@@ -21,7 +21,7 @@ export async function storedCampaign(tenantId: string, systemId: string, id: str
   if (!id) return null;
   const db = await marketingDb(tenantId);
   const row = await db?.mktCampaign.findFirst({ where: { id }, select: { memberSystemId: true, status: true, scheduledAt: true, sendClaimedAt: true, sendStartedAt: true, sendClaimBy: true, segmentId: true, segmentJson: true, channel: true, message: true, channels: true, content: true, variantB: true, couponCode: true, attachVoucherTemplateId: true } });
-  return row && (campaignOwner(row) ?? systemId) === systemId ? { ...row, ...campaignMessage(row) } : null;
+  return row && (campaignOwner(row) ?? systemId) === systemId ? { ...row, firstGen: isFirstGen(row), ...campaignMessage(row) } : null;
 }
 
 /** รหัสแคมเปญที่เป็นของระบบสมาชิกนี้ (ตัวตัดสินเดียวกับ `storedCampaign`) */
@@ -62,6 +62,7 @@ async function campaignStatus({ opId, params, tenantId, systemId }: Ask): Promis
   if (c.status === "CANCELLED") return ["ยกเลิกไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ"];
   if (c.status !== "DRAFT" && c.status !== "SCHEDULED") return [UNKNOWN_SEND_STATUS];
   if (stuck && (!at || c.scheduledAt!.getTime() <= Date.now())) return [`⚠ ส่งไปบางส่วนแล้วค้าง — แก้แล้ว${at && !c.memberSystemId ? "" : "กลับเป็นร่าง "}ระบบจะไม่ส่งต่อให้คนที่เหลือเอง`];
+  if (c.firstGen && !(at && !c.memberSystemId)) return ["⚠ แคมเปญรุ่นเก่านี้ส่งไม่ได้ — สร้างแคมเปญใหม่เพื่อส่ง"]; // กดส่งเองก็ถูกปฏิเสธ (`sendRefusal`) · มีเวลาส่งและไม่มีเจ้าของ = ข้อความด้านล่าง
   return [
     !at
       ? "ร่าง — ยังไม่ส่ง"

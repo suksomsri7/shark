@@ -601,7 +601,7 @@ export {
 export { CAMPAIGN_LEASE_MS, campaignOwner, campaignSending, registerMemberCampaignPort } from "./api/campaign-port";
 export { memberActorForKey } from "./api/actor";
 export { knownCouponCode, UNKNOWN_COUPON_TH } from "./api/campaign-coupon";
-export { audienceChange, AudienceError, audienceProblem, audienceWhere, campaignMessage, frozenAudience, ONE_AUDIENCE_TH, twoAudiences, UNREADABLE_TH } from "./api/campaign-audience";
+export { audienceChange, AudienceError, audienceProblem, audienceWhere, campaignMessage, frozenAudience, isFirstGen, ONE_AUDIENCE_TH, twoAudiences, UNREADABLE_TH } from "./api/campaign-audience";
 export { audienceView } from "./api/card-audience";
 export type { CampaignPortCtx, CampaignPortInput, CampaignTestInput, MemberCampaignPort } from "./api/campaign-port";
 

@@ -136,6 +136,9 @@ export async function audience422<T>(run: Promise<T>): Promise<T> {
 
 // ───────────────────────── ช่องทาง/ข้อความของใบรุ่นแรก ─────────────────────────
 
+/** ใบจากหน้าการตลาดรุ่นแรก (คอลัมน์ `channels` ว่าง หรือเคยว่างแล้วถูกแก้ = `segmentJson.firstGen`) — แก้ได้ แต่ส่งไม่ได้ · ใช้กับแถวดิบ ก่อน `campaignMessage` เติมช่องทาง */
+export const isFirstGen = (row: { channels?: string[] | null; segmentJson?: unknown }): boolean => (row.channels ?? []).length === 0 || rec(row.segmentJson).firstGen === true;
+
 const LEGACY_TITLE = "ข่าวสารจากร้าน";
 
 /** ใบรุ่นแรกเก็บช่องทางเดียว + ข้อความเดียว (`channel` · `message`) — อ่านเป็นรูป v2 ⇒ แก้ช่องอื่นได้โดยข้อความเดิมไม่หาย · ใบ v2 คืนตามเดิม */
