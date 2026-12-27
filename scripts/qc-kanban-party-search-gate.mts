@@ -1,5 +1,6 @@
 // QC — บอร์ดงาน: ช่องค้นผู้ติดต่อของป๊อปอัป "เพิ่มการเชื่อม" ใช้ด่านเดียวกับลิงก์ชนิด PARTY (K3o)
 // ข้อสอบเรียก `searchPartiesForLink` (ทางค้นเดียวของโมดูล — `searchPartyForLinkAction` เรียกตัวนี้) ด้วย ctx แบบเดียวกับที่ action ประกอบ
+// + ประวัติการ์ด/บอร์ดไม่ส่งชื่อของสิ่งที่ผูกไว้ (`data.label`) ให้ใคร ยกเว้นลิงก์ URL (NKPS-9.*)
 // ทุกอย่างอยู่ในร้านชั่วคราว `SEC-K3O-*` ที่สร้างเองและลบเมื่อจบ
 // รัน (จาก worktree): bash <kfix>/scripts/studio-run.sh --vps qc qc-kanban-party-search-gate
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -46,6 +47,7 @@ try {
     boardAll: { role: "STAFF", permissions: { "kanban.*": true }, unitAccess: ["*"], see: false, note: "พนักงานมีสิทธิ์บอร์ดงานทุกข้อ" },
     off: { role: "STAFF", permissions: { ...base, "crm.contact.read": false, "account.*": false }, unitAccess: ["*"], see: false, note: "พนักงานที่ปิดสิทธิ์ CRM/บัญชีไว้ (ค่า false)" },
     other: { role: "STAFF", permissions: { ...base, "pos.*": true, "booking.*": true }, unitAccess: ["*"], see: false, note: "พนักงานมีสิทธิ์ระบบอื่นที่ไม่ใช่ CRM/บัญชี/ผู้ติดต่อ" },
+    member: { role: "STAFF", permissions: { ...base, "member.*": true, "member.profile.read": true }, unitAccess: ["*"], see: false, note: "พนักงานมีสิทธิ์สมาชิกอย่างเดียว" },
     crm: { role: "STAFF", permissions: { ...base, "crm.contact.read": true }, unitAccess: ["*"], see: true, note: "พนักงานมีสิทธิ์ CRM" },
     account: { role: "STAFF", permissions: { ...base, "account.doc.view": true }, unitAccess: ["*"], see: true, note: "พนักงานมีสิทธิ์บัญชี" },
     party: { role: "STAFF", permissions: { ...base, "party.*": true }, unitAccess: ["*"], see: true, note: "พนักงานมีสิทธิ์ผู้ติดต่อ" },
@@ -92,6 +94,56 @@ try {
   const callers = files.filter((f) => /\bsearchByName\s*\(/.test(readFileSync(`src/lib/modules/kanban/${f}`, "utf8")));
   const act = readFileSync("src/lib/modules/kanban/actions.ts", "utf8").split("export async function searchPartyForLinkAction")[1]?.split("\n}\n")[0] ?? "";
   chk("NKPS-8", "ทะเบียนผู้ติดต่อถูกค้นจาก links.ts ที่เดียว และ action ส่งข้อความล้มกลับ", isDeepStrictEqual(callers, ["links.ts"]) && /searchPartiesForLink\(ctx,/.test(act) && /ok: false as const, message: e instanceof Error \? e\.message/.test(act), { callers }, "MAJOR");
+
+  // ═══ ประวัติ: ชื่อของสิ่งที่ผูกไว้ไม่ออก ═══
+  const svc = (await import("@/lib/modules/kanban/service" as string)) as Any;
+  const act9 = (await import("@/lib/modules/kanban/activity" as string)) as Any;
+  const { matchOp } = (await import("@/lib/modules/kanban/api/registry" as string)) as Any;
+  const { kanbanApiKeyActor } = (await import("@/lib/modules/kanban/api/actor" as string)) as Any;
+  const { cardCompleted } = (await import("@/lib/platform/kanban-outbound" as string)) as Any;
+  const ownerId = people.owner!.id!;
+  const octx = ctxOf(people.owner!);
+  const board = await svc.createBoard({ tenantId: A.id, systemId: A.sys, name: `บอร์ด ${rand}`, visibility: "TENANT", createdById: ownerId });
+  const col = await P.kanbanColumn.findFirst({ where: { boardId: board.id } }) ?? await svc.createColumn({ tenantId: A.id, systemId: A.sys, boardId: board.id, name: "รอทำ" });
+  const card = await svc.createCard({ tenantId: A.id, systemId: A.sys, columnId: col.id, title: `การ์ด ${rand}`, createdById: ownerId });
+  const pid = (await P.party.findFirst({ where: { tenantId: A.id, name: names[0] } })).id as string;
+  const URL_LABEL = `สเปกอุปกรณ์ ${rand}`;
+  const link = await lk.addLink(octx, card.id, { linkType: "PARTY", linkId: pid, label: names[0] }); // ป๊อปอัปส่งชื่อเป็น label แบบนี้
+  const url = await lk.addLink(octx, card.id, { linkType: "URL", linkId: "https://example.com/spec.pdf", label: URL_LABEL });
+  await lk.removeLink(octx, card.id, link.id);
+  await lk.addLink(octx, card.id, { linkType: "PARTY", linkId: pid, label: names[0] }); // ผูกกลับ
+  await lk.removeLink(octx, card.id, url.id);
+  // แถวเก่าของทุกชนิดที่ไม่ใช่ URL + แถวที่ไม่บอกชนิด
+  const kinds = [...(lk.LINK_TYPE_KINDS as string[]).filter((k) => k !== "URL"), null];
+  await P.kanbanActivity.createMany({ data: kinds.flatMap((k) => ["LINK_ADDED", "LINK_REMOVED"].map((type) => ({ tenantId: A.id, boardId: board.id, cardId: card.id, actorUserId: ownerId, type, data: { ...(k ? { linkType: k } : {}), label: `${WORD} ${k}` } }))) });
+  // รอยเอกสารบัญชีตอนปิดการ์ด — เรียกตัวเขียนจริง (ลิงก์สร้างตรง เพราะตัวเขียนไม่อ่านเอกสาร)
+  await P.kanbanCardLink.create({ data: { tenantId: A.id, systemId: A.sys, cardId: card.id, linkType: "ACCOUNT_DOC", linkId: `doc-${rand}`, label: `${WORD} ใบแจ้งหนี้` } });
+  await cardCompleted({ tenantId: A.id, type: "kanban.card.completed", payload: { cardId: card.id, boardId: board.id, completedAt: new Date().toISOString(), actorUserId: ownerId } });
+  const raw = (await P.kanbanActivity.findMany({ where: { tenantId: A.id, cardId: card.id } })) as Any[];
+  const LINKS = 5 + kinds.length * 2;
+  const isLink = (t: string) => t === "LINK_ADDED" || t === "LINK_REMOVED";
+  chk("NKPS-9.0", "ตัวควบคุม: ในฐานมีชื่ออยู่จริง (ผูก 2 · ถอด 1 · แถวเก่าทุกชนิด · รอยเอกสาร)", raw.filter((r) => isLink(r.type)).length === LINKS && raw.filter((r) => JSON.stringify(r.data).includes(WORD)).length === LINKS - 2 + 1 && raw.some((r) => r.data?.outbound === "ACCOUNT_DOC"), raw.map((r) => [r.type, r.data]));
+
+  const key = kanbanApiKeyActor({ tenantId: A.id, systemId: A.sys, keyId: `k-${rand}`, keyName: "qc", scopes: ["kanban.board.read"] });
+  const rest = async (kind: "cards" | "boards", id: string) => { const m = matchOp("GET", [kind, id, "activity"]); return m.op.handler({ actor: key, params: m.params, input: { take: 100 } }); };
+  const reads: Record<string, () => Promise<Any>> = {};
+  for (const n of ["board", "owner"]) {
+    const c = ctxOf(people[n]!);
+    reads[`${n}.card`] = () => act9.listCardActivity(c, card.id, { take: 100 });
+    reads[`${n}.board`] = () => act9.listBoardActivity(c, board.id, { take: 100 });
+    reads[`${n}.timeline`] = async () => { const r = await act9.listCardTimeline(c, card.id, { take: 100 }); return { ...r, items: r.items.filter((i: Any) => i.kind === "activity").map((i: Any) => i.activity ?? i) }; };
+  }
+  reads["key.card"] = () => rest("cards", card.id);
+  reads["key.board"] = () => rest("boards", board.id);
+  for (const [n, read] of Object.entries(reads)) {
+    const r = await read().catch((e: Any) => ({ items: [], error: String(e?.message ?? e) }));
+    const text = JSON.stringify(r);
+    const rows = r.items.filter((i: Any) => isLink(i.type)) as Any[];
+    chk(`NKPS-9.${n}.name`, `${n}: อ่านประวัติครบทุกแถว แต่ไม่มีชื่อของสิ่งที่ผูกไว้ทั้งก้อน`, rows.length === LINKS && !text.includes(WORD), r.error ?? { rows: rows.length, leaked: r.items.filter((i: Any) => JSON.stringify(i).includes(WORD)).length });
+    const urls = rows.filter((i) => i.data.linkType === "URL");
+    const doc = r.items.find((i: Any) => i.data?.outbound === "ACCOUNT_DOC");
+    chk(`NKPS-9.${n}.keep`, `${n}: ป้ายของลิงก์ URL ยังอยู่ทั้งตอนผูกและถอด · ชนิดของลิงก์และรอยเอกสารช่องอื่นยังอยู่`, urls.length === 2 && urls.every((i) => i.data.label === URL_LABEL) && rows.filter((i) => i.data.linkType === "PARTY").length === 5 && doc?.data.linkId === `doc-${rand}`, r.error ?? { urls, doc });
+  }
 } catch (e) {
   chk("NKPS-CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.message.slice(-600)} ${e.stack?.split("\n").slice(1, 4).join(" ")}` : String(e));
 } finally {
