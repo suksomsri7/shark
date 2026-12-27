@@ -95,6 +95,9 @@ try {
   const jb = await J.createFromPreset(ctx, owner, "birthday", { templateId: T300.id }); made.journeys.push(jb.id);
   const jn = await J.createFromPreset(ctx, owner, "new_member"); made.journeys.push(jn.id);
   const ji = await J.createFromPreset(ctx, owner, "inactive", { templateId: T300.id }); made.journeys.push(ji.id);
+  // ORACLE-EDIT M3.3-S8.1 (27 ธ.ค.): ตั้ง holdout 0 ทันทีที่สร้าง (เดิมตั้งหลัง emit/drain ของ S2.1–S2.3) — ลำดับ ไม่ใช่การผ่อนเกณฑ์ (`holdout.entered === 0` คงเดิม):
+  //   สมาชิก seed ที่ "หายเกิน 60 วัน" แล้วเข้า journey นี้ตั้งแต่รอบ emit/drain นั้นด้วย holdout 10% และใครตกกลุ่มเทียบขึ้นกับ hash ของ rule.id ที่สุ่มทุกรอบ ⇒ แดงแบบสุ่ม
+  await P.automationRule.update({ where: { id: ji.id }, data: { holdoutPct: 0 } });
   const ja = await J.createFromPreset(ctx, owner, "at_risk"); made.journeys.push(ja.id);
   const jns = await J.createFromPreset(ctx, owner, "no_show", { templateId: T300.id }); made.journeys.push(jns.id);
   const jr = await J.createFromPreset(ctx, owner, "review"); made.journeys.push(jr.id);
@@ -144,7 +147,6 @@ try {
   chk("M3.3-S2.4", "runDueWaits ตอนนี้ → 0 (ยังไม่ถึง) · now+8 วัน → run 7 วัน OK (thenActions SEND_LINE เรียก deps.line ให้ N) · run 30 วันยัง WAITING · finishedAt ตั้ง", due0?.ran === 0 && due7?.ran >= 1 && w7b?.status === "OK" && !!w7b.finishedAt && d2.calls.line.some((c) => c.customerId === N) && !!w30, "7 วันทำ · 30 รอ", `due0=${JSON.stringify(due0)} due7=${JSON.stringify(due7)} w7=${w7b?.status} line=${d2.calls.line.length} w30=${!!w30}`);
 
   // (3) inactive — member.inactive days 60 · เงื่อนไข tier ≥ silver + consent LINE
-  await P.automationRule.update({ where: { id: ji.id }, data: { holdoutPct: 0 } });
   const silver = await P.memberTierDef.findFirst({ where: { systemId: SYS, key: "silver" } });
   const I1 = await mkCust("หาย"); const I2 = await mkCust("หายไม่ยินยอม");
   await T.applyTierChange(ctx as Any, I1, silver.id, "MANUAL", { qc: tag }, { byUserId: owner.userId });
@@ -321,6 +323,7 @@ try {
 
   // ═══ S8 stats ═══
   const stI = await J.journeyStats(ctx, owner, ji.id, { days: 30 });
+  console.log(`    journeyStats(inactive): entered ${stI?.entered} · holdout.entered ${stI?.holdout?.entered}`);
   chk("M3.3-S8.1", "journeyStats(inactive): entered = run เข้า (OK+HOLDOUT) · perStep มี label ไทย + count (ISSUE_VOUCHER = จำนวน voucher · WAIT_THEN = จำนวน WAITING/OK ของขั้นนั้น) · results {sent, used ≥ 1 (I4 ใช้ voucher), usedPct, saleSatang, costSatang ≥ 30000, roi} · holdout {entered 0, converted 0} · recent[] มีชื่อ · daily[]", stI?.entered >= 2 && Array.isArray(stI.perStep) && stI.perStep.every((s: Any) => /[ก-๙]/.test(s.label) && typeof s.count === "number") && stI.results?.used >= 1 && stI.results.costSatang >= 30_000 && typeof stI.results.roi === "number" && stI.holdout?.entered === 0 && Array.isArray(stI.recent) && stI.recent.every((r: Any) => !!r.name) && Array.isArray(stI.daily), "สถิติครบ", JSON.stringify(stI).slice(0, 300));
   const stH = await J.journeyStats(ctx, owner, jh.id, { days: 30 });
   const listJ = await J.listJourneys(ctx, owner);
