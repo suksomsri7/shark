@@ -15,7 +15,7 @@
 // 🔴 การอ่าน "สิ่งที่ actor เห็น" ผ่าน `./where.ts` `dealWhere(ctx, actor)` เท่านั้น (R-A — C1.7 แทนไส้ใน)
 // 🔴 facade บัญชี/สมาชิก/สายอนุมัติ/คลัง โหลดตอนใช้ (dynamic import) — crm facade ถูก import จากโมดูลบัญชี (account→crm) ⇒ import หัวไฟล์ = วงโหลด (TDZ)
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { MemberSource, Prisma } from "@prisma/client";
 import type { CrmDeal, CrmForecastCategory, CrmStage, CrmStageKind } from "@prisma/client";
 import { writeAudit } from "@/lib/core/audit";
@@ -185,7 +185,7 @@ const NOT_FOUND_MSG = "ไม่พบดีลนี้ในระบบ CRM �
 const RACE_MSG = "ดีลนี้เพิ่งถูกแก้จากที่อื่นพร้อมกัน ระบบจึงยังไม่บันทึก — รีเฟรชหน้าแล้วลองอีกครั้ง";
 const CLOSED_MSG = "ดีลนี้ปิดแล้ว (ชนะ/แพ้) จึงแก้รายการหรือมูลค่าไม่ได้ — ให้ผู้จัดการเปิดดีลใหม่ก่อนถ้าต้องการแก้";
 
-const fail = (code: DealsError["code"], message: string, extra: { missing?: string[]; approvalRequestId?: string } = {}) => new DealsError(code, message, extra);
+const fail = (code: DealsError["code"], message: string, extra: { missing?: string[]; approvalRequestId?: string; current?: string } = {}) => new DealsError(code, message, extra);
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const newSeq = () => randomUUID().replace(/-/g, "");
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
@@ -238,6 +238,23 @@ function need(who: Who, key: string): void {
   if (who && !crmCan(who, key)) throw fail("FORBIDDEN", crmForbiddenMessage(key));
 }
 // ◂ CRM C1.7
+
+// native C2b ▸ คีย์ของคำสั่งเขียนต่อดีล — คำสั่งและธง `dealRights` อ่านจากตารางเดียวกัน (ห้ามพิมพ์คีย์ซ้ำที่อื่น) ◂
+const DEAL_KEY = {
+  move: "crm.deal.move", reopen: "crm.deal.move", edit: "crm.deal.update", changePipeline: "crm.deal.update", reassign: "crm.deal.update",
+  forecast: "crm.deal.forecast", lines: "crm.deal.lines", quote: "crm.deal.quote", invoice: "crm.deal.quote", delete: "crm.deal.delete",
+} as const;
+/** §11.3: ดีลที่ปิดแล้ว (ชนะ/แพ้) ย้าย/เปิดใหม่ได้เฉพาะผู้จัดการขึ้นไป */
+const closedToStaff = (who: Who, kind: string) => kind !== "OPEN" && !isManager(who);
+export type DealRights = Record<keyof typeof DEAL_KEY, boolean>;
+/** คนนี้ถูกปฏิเสธด้วยเหตุสิทธิ์ไหม ต่อคำสั่ง (ดีลที่มองเห็นแล้ว) — ไม่รวมเหตุอื่น เช่นดีลปิดแล้วแก้รายการไม่ได้ */
+export function dealRights(who: MemberActor, kind: DealKind): DealRights {
+  const out = Object.fromEntries(Object.entries(DEAL_KEY).map(([k, key]) => [k, crmCan(who, key)])) as DealRights;
+  out.move &&= !closedToStaff(who, kind);
+  out.reopen &&= isManager(who);
+  out.changePipeline &&= isManager(who);
+  return out;
+}
 
 /** error จากบริการอื่น (บริษัท · engine ฟิลด์ · สมาชิก) → DealsError · error ของฐานข้อมูลโยนต่อตามจริง */
 function mapError(e: unknown): unknown {
@@ -843,7 +860,7 @@ function lineRow(ctx: DealsCtx, dealId: string, l: NormalizedDealLine, i: number
 export async function moveDeal(ctx: DealsCtx, actor: MemberActor, id: string, input: MoveDealInput): Promise<DealDto> {
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, id);
-  need(a, "crm.deal.move");
+  need(a, DEAL_KEY.move);
   return (await moveCore(ctx, a, id, input, {})).deal;
 }
 
@@ -902,7 +919,7 @@ async function moveCore(ctx: DealsCtx, who: Who, id: string, input: MoveDealInpu
     if (deal.stageId === target.id) return { row: deal, changed: false, histId: null, from: deal.stageId, reopened: false };
     const fromClosed = deal.kind !== "OPEN";
     // §11.3: ออกจาก WON/LOST = เปิดดีลใหม่ — ผู้จัดการ/เจ้าของร้านเท่านั้น
-    if (fromClosed && !isManager(who)) {
+    if (closedToStaff(who, deal.kind)) {
       throw fail("FORBIDDEN", "ดีลที่ปิดแล้ว (ชนะ/แพ้) เปิดใหม่หรือย้ายได้เฉพาะผู้จัดการหรือเจ้าของร้าน — ขอให้ผู้จัดการช่วยดำเนินการ");
     }
     // รีวิว C1.5 S3 · AUDIT-CLASS X9: ปิด → เปิด = "เปิดดีลใหม่" ต้องผ่าน reopenDeal (ยืนยัน + เหตุผล) เท่านั้น · ทาง v1 คงพฤติกรรมเดิม
@@ -1012,7 +1029,7 @@ export async function reopenDeal(ctx: DealsCtx, actor: MemberActor, id: string, 
   const a = await enter(ctx, actor);
   if (!isManager(a)) throw fail("FORBIDDEN", "การเปิดดีลที่ปิดแล้วทำได้เฉพาะผู้จัดการหรือเจ้าของร้าน — ขอให้ผู้จัดการช่วยดำเนินการ");
   const deal = await loadDeal(ctx, a, id);
-  need(a, "crm.deal.move");
+  need(a, DEAL_KEY.reopen);
   if (deal.kind === "OPEN") throw fail("VALIDATION", "ดีลนี้ยังเปิดอยู่ ไม่ต้องเปิดใหม่");
   const pipe = await loadPipeline(ctx, deal.pipelineId);
   const want = str(opts?.stageId);
@@ -1027,7 +1044,7 @@ export async function changePipeline(ctx: DealsCtx, actor: MemberActor, id: stri
   const a = await enter(ctx, actor);
   if (!isManager(a)) throw fail("FORBIDDEN", "การย้ายดีลข้าม pipeline ทำได้เฉพาะผู้จัดการหรือเจ้าของร้าน");
   await loadDeal(ctx, a, id);
-  need(a, "crm.deal.update");
+  need(a, DEAL_KEY.changePipeline);
   const pipe = await loadPipeline(ctx, input?.pipelineId, prisma, { live: true });
   const first = pipe.stages.find((s) => s.kind === "OPEN");
   if (!first) throw fail("VALIDATION", "pipeline ปลายทางยังไม่มีขั้นที่เปิดอยู่ — เพิ่มขั้นก่อน");
@@ -1109,10 +1126,10 @@ function jsonSafe(o: Record<string, unknown>): Record<string, unknown> {
  * teamId ที่ส่งมา = ดีลย้ายไปทีมนั้นด้วย (ต้องเป็นทีมของร้านนี้ที่ยังไม่เก็บถาวร) · ไม่ส่ง + ข้ามทีม = ดีลย้ายไปทีมของผู้ดูแลคนใหม่
  *   (อยู่ทีมเดียว = ทีมนั้น · ไม่อยู่ทีมไหน = ดีลไม่มีทีม · หลายทีม = VALIDATION ให้เลือกทีม พร้อมรายชื่อทีม) — รีวิว C1.7 ข้อ 7
  */
-export async function reassignDeal(ctx: DealsCtx, actor: MemberActor, id: string, input: { ownerUserId: string | null; teamId?: string | null }): Promise<DealDto> {
+export async function reassignDeal(ctx: DealsCtx, actor: MemberActor, id: string, input: { ownerUserId: string | null; teamId?: string | null }, opts: { reusePending?: boolean } = {}): Promise<DealDto> {
   const a = await enter(ctx, actor);
   const pre = await loadDeal(ctx, a, id);
-  need(a, "crm.deal.update");
+  need(a, DEAL_KEY.reassign);
   const owner = str(input?.ownerUserId);
   if (owner) await assertMembers(ctx, [owner]);
   const teamIn = str(input?.teamId);
@@ -1182,12 +1199,13 @@ export async function reassignDeal(ctx: DealsCtx, actor: MemberActor, id: string
   const first = await apply(true);
   if (!first.over) return toDto(first.row);
   // เกินเพดานของวันนี้ ⇒ สายอนุมัติ `crm.reassign` (R-C.10) — คำขอใหม่ต่อการยื่น · ดีลยังไม่เปลี่ยน
-  const sub = await (await approvalFacade()).submitForApproval(
-    { tenantId: ctx.tenantId },
-    { entityType: "crm.reassign", entityId: `${pre.id}:${newSeq()}`, systemId: ctx.systemId, requestedById: a.userId },
-  );
+  const request = { entityType: "crm.reassign", entityId: `${pre.id}:${newSeq()}`, systemId: ctx.systemId, requestedById: a.userId };
+  const sub = opts.reusePending
+    ? await askReassignOnce(ctx, pre.id, { ownerUserId: owner, teamId: teamIn ?? null }, request)
+    : await (await approvalFacade()).submitForApproval({ tenantId: ctx.tenantId }, request);
   if ("requestId" in sub) {
-    await audit(ctx, "crm.deal.reassign.pending", pre.id, { after: { approvalRequestId: sub.requestId, ownerUserId: owner, teamId: teamIn ?? null } });
+    if ("reused" in sub && sub.reused) throw fail("APPROVAL_REQUIRED", "เคยส่งคำขออนุมัติโอนดีลนี้ให้คนเดียวกันไว้แล้วและยังรอตัดสิน ครั้งนี้จึงไม่ได้ส่งใหม่", { approvalRequestId: sub.requestId });
+    if (!opts.reusePending) await audit(ctx, "crm.deal.reassign.pending", pre.id, { after: { approvalRequestId: sub.requestId, ownerUserId: owner, teamId: teamIn ?? null } });
     throw fail("APPROVAL_REQUIRED", "โอนดีลข้ามทีมวันนี้ครบจำนวนที่ทำได้เองแล้ว ระบบส่งคำขออนุมัติให้ผู้จัดการแล้ว — ดีลจะย้ายเมื่อได้รับอนุมัติ", { approvalRequestId: sub.requestId });
   }
   const second = await apply(false);
@@ -1196,11 +1214,95 @@ export async function reassignDeal(ctx: DealsCtx, actor: MemberActor, id: string
 }
 // ◂ CRM C1.7
 
+const REASSIGN_PENDING = "crm.deal.reassign.pending";
+/**
+ * native C2b ▸ ยื่นคำขอโอนครั้งเดียวต่อ (ผู้ขอ · ดีล · ผู้รับ · ทีม): ใบเดิมของคนเดียวกันยังรอตัดสิน = คืนใบเดิม · ไม่มี = ยื่น + เขียนแถวบันทึกที่จำผู้รับไว้ **ใน tx เดียว**
+ *   ใต้ล็อกต่อดีล ⇒ ล้มหลังยื่น = ไม่มีคำขอค้างที่หาไม่เจอ · ยิงพร้อมกัน = ใบเดียว · ใบที่ถูกปฏิเสธ/ยกเลิก/อนุมัติแล้วไม่ถูกใช้ซ้ำ ◂
+ */
+async function askReassignOnce(ctx: DealsCtx, dealId: string, to: { ownerUserId: string | null; teamId: string | null }, request: { entityType: string; entityId: string; systemId: string; requestedById: string }): Promise<{ autoApproved: true } | { requestId: string; reused: boolean }> {
+  const { submitForApproval } = await approvalFacade();
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:reassign-ask:${ctx.tenantId}:${dealId}`}, 0))`;
+    const asked = await tx.auditLog.findMany({ where: { tenantId: ctx.tenantId, action: REASSIGN_PENDING, targetId: dealId }, orderBy: { createdAt: "desc" }, take: 50, select: { after: true } });
+    const ids = asked.flatMap(({ after: x }) => (isObj(x) && (x.ownerUserId ?? null) === to.ownerUserId && (x.teamId ?? null) === to.teamId && typeof x.approvalRequestId === "string" ? [x.approvalRequestId] : []));
+    const open = ids.length ? await tx.approvalRequest.findFirst({ where: { id: { in: ids }, tenantId: ctx.tenantId, entityType: request.entityType, requestedById: request.requestedById, status: "PENDING" }, orderBy: { createdAt: "desc" }, select: { id: true } }) : null;
+    if (open) return { requestId: open.id, reused: true };
+    const sub = await submitForApproval({ tenantId: ctx.tenantId }, request, { tx });
+    if (!("requestId" in sub)) return sub;
+    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, actorId: actorIdOf(ctx), actorType: ctx.actorUserId ? "USER" : "SYSTEM", action: REASSIGN_PENDING, targetType: "CrmDeal", targetId: dealId, after: { approvalRequestId: sub.requestId, ...to } } });
+    return { requestId: sub.requestId, reused: false };
+  }, TX_OPTS);
+}
+
+export type DealApproval = { requestId: string; kind: "DISCOUNT" | "REASSIGN"; status: "PENDING" | "REJECTED" | "APPROVED" | "CANCELLED"; requestedAt: string; byUserId: string | null; byName: string | null; toOwnerUserId: string | null; ownerName: string | null };
+/**
+ * native C2b ▸ คำขออนุมัติที่ยังเกี่ยวกับสภาพปัจจุบันของดีล (R2):
+ *   ส่วนลด — ดีลพักรายการไว้ (`pendingApprovalRequestId`) = ใบนั้นใบเดียว**ทุกสถานะ** (ผู้ยื่นถอนเอง = CANCELLED ทั้งที่รายการยังพักอยู่ ·
+ *     APPROVED/REJECTED ชั่วครู่ก่อนคิวส่งผล) · ไม่ได้พัก = ใบล่าสุดที่ไม่ผ่าน จนกว่าจะตั้งรายการสำเร็จหลังยื่นใบนั้น
+ *   โอน — แต่ละใบตัดสินเอง ใบของคนอื่นไม่บังกัน: รอ = ทุกใบ · อนุมัติแล้ว = ทุกใบที่ดีลยังไม่ย้าย · ไม่ผ่าน = เฉพาะใบล่าสุดของผู้ขอคนนั้น ·
+ *     สองสถานะหลังหายเมื่อมีการโอนหลัง**ตัดสิน** (โอนระหว่างรอไม่นับ — ผู้ขอยังไม่รู้ผล) · ถอนแล้ว = ไม่นับ ·
+ *     อนุมัติแล้วแต่ทำตามไม่ได้แล้ว (ดีลปิด · ผู้รับไม่ใช่คนของร้านที่รับคำเชิญแล้ว) = ไม่แสดง
+ *   ชื่อคน = `shownName` ทุกผู้เรียก (รวมคีย์ API) — ไม่มีอีเมลพนักงาน
+ *   ไม่มีรายการ/ตัวเลขของคำขอส่วนลด (หน้าเว็บบอกแค่ว่ามี) · ดีลที่มองไม่เห็น = NOT_FOUND
+ *   อ่าน ApprovalRequest ก่อน — ดีลที่ไม่มีคำขอ (กรณีปกติ) ไม่แตะ AuditLog ซึ่งไม่มีดัชนี targetId ◂
+ */
+export async function dealApprovals(ctx: DealsCtx, actor: MemberActor, id: string): Promise<DealApproval[]> {
+  const a = await enter(ctx, actor);
+  const deal = await loadDeal(ctx, a, id);
+  const held = deal.pendingApprovalRequestId;
+  const ofDeal = { tenantId: ctx.tenantId, entityId: { startsWith: `${deal.id}:` } };
+  const pick = { orderBy: { createdAt: "desc" as const }, select: { id: true, status: true, createdAt: true, decidedAt: true, requestedById: true } };
+  const [discounts, moves] = await Promise.all([
+    prisma.approvalRequest.findMany({ where: { ...ofDeal, entityType: "crm.discount", ...(held ? { id: held } : { status: { not: "CANCELLED" } }) }, ...pick, take: 1 }),
+    prisma.approvalRequest.findMany({ where: { ...ofDeal, entityType: "crm.reassign", status: { not: "CANCELLED" } }, ...pick, take: 100 }),
+  ]);
+  const maybe = [
+    ...discounts.filter((r) => held || r.status === "REJECTED").map((r) => ({ ...r, kind: "DISCOUNT" as const })),
+    ...moves.filter((r) => r.status !== "REJECTED" || moves.find((x) => x.requestedById === r.requestedById) === r).map((r) => ({ ...r, kind: "REASSIGN" as const })),
+  ];
+  if (maybe.length === 0) return [];
+  // แถวบันทึกเขียนพร้อม/หลังคำขอเสมอ (เผื่อนาฬิกาต่างเครื่อง 1 นาที) ⇒ อ่านเฉพาะช่วงหลังใบเก่าสุดที่จะแสดง
+  const about = { tenantId: ctx.tenantId, targetId: deal.id, createdAt: { gte: new Date(Math.min(...maybe.map((r) => r.createdAt.getTime())) - 60_000) } };
+  const [notes, done, home] = await Promise.all([
+    prisma.auditLog.findMany({ where: { ...about, action: { in: [REASSIGN_PENDING, "crm.deal.lines.pending"] } }, orderBy: { createdAt: "desc" }, take: 200, select: { actorId: true, after: true, createdAt: true } }),
+    prisma.auditLog.groupBy({ by: ["action"], where: { ...about, action: { in: ["crm.deal.lines.set", "crm.deal.reassign"] } }, _max: { createdAt: true } }),
+    // ผู้ดูแลปัจจุบันอยู่ทีมของดีลไหม — ไม่อยู่ = คำขอโอนให้เขาคือ "ดึงดีลตามทีม" ซึ่งยังไม่เกิด
+    deal.teamId && deal.ownerUserId ? prisma.teamMember.findFirst({ where: { tenantId: ctx.tenantId, teamId: deal.teamId, userId: deal.ownerUserId, team: { archivedAt: null } }, select: { teamId: true } }) : true,
+  ]);
+  const noteOf = new Map(notes.flatMap((n) => (isObj(n.after) && typeof n.after.approvalRequestId === "string" ? [[n.after.approvalRequestId, { actorId: n.actorId, createdAt: n.createdAt, to: str(n.after.ownerUserId), team: str(n.after.teamId) }] as const] : [])));
+  const lastDone = (action: string) => done.find((d) => d.action === action)?._max.createdAt?.getTime() ?? 0;
+  const [linesSet, moved] = [lastDone("crm.deal.lines.set"), lastDone("crm.deal.reassign")];
+  const told = new Set<string>();
+  const relevant = maybe.flatMap((r) => {
+    const n = noteOf.get(r.id);
+    const row = { requestId: r.id, kind: r.kind, status: r.status, actorId: n ? n.actorId : r.requestedById, createdAt: n?.createdAt ?? r.createdAt, to: null as string | null };
+    if (r.kind === "DISCOUNT") return held || linesSet <= r.createdAt.getTime() ? [row] : [];
+    if (!n) return []; // ไม่รู้ว่าขอโอนให้ใคร — ไม่เดา
+    if (deal.ownerUserId === n.to && (n.team ? deal.teamId === n.team : home)) return []; // ดีลอยู่กับผู้รับแล้ว
+    if (r.status !== "PENDING" && moved > (r.decidedAt ?? r.createdAt).getTime()) return [];
+    if (r.status === "APPROVED") {
+      const same = JSON.stringify([r.requestedById, n.to, n.team]);
+      if (deal.kind !== "OPEN" || told.has(same)) return [];
+      told.add(same);
+    }
+    return [{ ...row, to: n.to }];
+  });
+  /** ผู้รับของใบที่อนุมัติแล้วรอโอน (null = ใบนี้ไม่ต้องดูผู้รับ) — ค้นสมาชิกเฉพาะเมื่อมีใบแบบนี้ */
+  const takerOf = (r: (typeof relevant)[number]) => (r.status === "APPROVED" ? r.to : null);
+  const takers = relevant.flatMap((r) => takerOf(r) ?? []);
+  const active = new Set(takers.length ? (await prisma.membership.findMany({ where: { tenantId: ctx.tenantId, userId: { in: takers }, acceptedAt: { not: null } }, select: { userId: true } })).map((m) => m.userId) : []);
+  const shown = relevant.filter((r) => { const to = takerOf(r); return to === null || active.has(to); });
+  shown.sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
+  const people = await userNames(ctx, shown.flatMap((r) => [r.actorId, r.to]));
+  const nameOf = (id: string | null) => (id && people.has(id) ? shownName(people.get(id)) : null);
+  return shown.map((r) => ({ requestId: r.requestId, kind: r.kind, status: r.status, requestedAt: r.createdAt.toISOString(), byUserId: r.actorId, byName: nameOf(r.actorId), toOwnerUserId: r.to, ownerName: nameOf(r.to) }));
+}
+
 /** หมวดพยากรณ์ (PIPELINE · BEST_CASE · COMMIT · OMITTED) */
 export async function setForecastCategory(ctx: DealsCtx, actor: MemberActor, id: string, category: string): Promise<DealDto> {
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, id);
-  need(a, "crm.deal.forecast");
+  need(a, DEAL_KEY.forecast);
   const cat = cleanCategory(category);
   return simpleUpdate(ctx, a, id, (d) => (d.forecastCategory === cat ? { data: {}, keys: [] } : { data: { forecastCategory: cat }, keys: ["forecastCategory"] }));
 }
@@ -1209,7 +1311,7 @@ export async function setForecastCategory(ctx: DealsCtx, actor: MemberActor, id:
 export async function setNextStep(ctx: DealsCtx, actor: MemberActor, id: string, text: string | null): Promise<DealDto> {
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, id);
-  need(a, "crm.deal.update");
+  need(a, DEAL_KEY.edit);
   const v = cleanNote(text, "ขั้นถัดไป");
   return simpleUpdate(ctx, a, id, (d) => (d.nextStep === v ? { data: {}, keys: [] } : { data: { nextStep: v }, keys: ["nextStep"] }));
 }
@@ -1230,7 +1332,7 @@ export async function setCollaborators(ctx: DealsCtx, actor: MemberActor, id: st
 export async function updateDeal(ctx: DealsCtx, actor: MemberActor, id: string, input: UpdateDealInput): Promise<DealDto> {
   const a = await enter(ctx, actor);
   const pre = await loadDeal(ctx, a, id);
-  need(a, "crm.deal.update");
+  need(a, DEAL_KEY.edit);
   const fields = isObj(input?.fields) ? { ...input.fields } : {};
   const merged: UpdateDealInput = { ...input };
   // ฟิลด์ระบบที่ส่งมาใน `fields` → เส้นทางของไฟล์นี้ (ตัวตรวจเดียวกัน · วันไทย) · key ที่ engine ปฏิเสธ (governed) ถูก engine ปฏิเสธเอง
@@ -1288,20 +1390,33 @@ export async function updateDeal(ctx: DealsCtx, actor: MemberActor, id: string, 
 /** CRM C5.4-C ▸ L2-m3: เพดานของ `ApprovalRequest.amountSatang` (คอลัมน์ Int · 2³¹−1 สตางค์ ≈ ฿21.47 ล้าน) ◂ */
 const APPROVAL_AMOUNT_MAX = 2_147_483_647;
 
+type LineRevRow = { productId: string | null; name: string; qty: { toString(): string }; unitPriceSatang: number; discountBp: number; vatRateBp: number | null; note: string | null };
+/** native C2b ▸ ลายนิ้วมือของสิ่งที่การตั้งรายการจะเขียนทับ (รายการตามลำดับ · ส่วนลดท้ายดีล · มูลค่า · คำขอส่วนลดที่ค้าง) — แก้ชื่อ/ย้ายขั้นไม่เปลี่ยน ◂ */
+function linesRevOf(deal: Pick<CrmDeal, "discountBp" | "valueSatang" | "pendingApprovalRequestId">, rows: readonly LineRevRow[]): string {
+  const lines = rows.map((l) => [l.productId, l.name, l.qty.toString(), l.unitPriceSatang, l.discountBp, l.vatRateBp, l.note]);
+  return createHash("sha256").update(JSON.stringify([deal.discountBp, deal.valueSatang, deal.pendingApprovalRequestId, lines])).digest("hex").slice(0, 24);
+}
+async function assertLinesAsSeen(db: Db, deal: CrmDeal, expected: string | null | undefined): Promise<void> {
+  if (!expected) return;
+  const current = linesRevOf(deal, await db.crmDealLine.findMany({ where: { dealId: deal.id }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }));
+  if (current !== expected) throw fail("CONFLICT", "มีคนแก้รายการสินค้า ส่วนลด หรือยื่นขออนุมัติของดีลนี้หลังจากที่คุณเปิดดู ระบบจึงยังไม่บันทึก — ดูรายการล่าสุดแล้วแก้อีกครั้ง", { current });
+}
+
 /**
  * แทนที่รายการสินค้าทั้งชุด — มูลค่า = Σ ยอดบรรทัด − ส่วนลดท้ายดีล (สุทธิ ก่อน VAT)
  * AUDIT-CLASS X3: แทนที่ทั้งชุดใน tx เดียวใต้ล็อกแถวดีล ⇒ ยิงพร้อมกันได้ชุดใดชุดหนึ่งเสมอ ไม่มีวันปนกัน (แถว + มูลค่า + ส่วนลดมาจากชุดเดียวกัน)
  * ส่วนลดบรรทัดใด/ท้ายดีล > เพดานของผู้ทำ (`crm._maxDealDiscountBp` ?? 1000) ⇒ ยื่นสายอนุมัติ `crm.discount` (คำขอใหม่ทุกครั้งที่ยื่น —
  *   entityId = `<dealId>:<รหัสการยื่น>`) · มีสายอนุมัติ ⇒ พักไว้ที่ pendingLines (รายการ/มูลค่าเดิมไม่ถูกแตะ) · ไม่มีสาย = ใช้ทันที
  */
-export async function setLines(ctx: DealsCtx, actor: MemberActor, dealId: string, input: SetLinesInput): Promise<SetLinesResult> {
+export async function setLines(ctx: DealsCtx, actor: MemberActor, dealId: string, input: SetLinesInput, opts: { expected?: string | null } = {}): Promise<SetLinesResult> {
   const a = await enter(ctx, actor);
   try {
     // AUDIT-CLASS X6: ตัวตรวจเดียวกับหน้าจอ (deals-shared.checkDealLines) — จำนวน/ราคา/ส่วนลด/ชื่อ/จำนวนบรรทัด/เพดานมูลค่า
     const pre = await loadDeal(ctx, a, dealId);
-    need(a, "crm.deal.lines");
+    need(a, DEAL_KEY.lines);
     const c = await checkLinesOrThrow(ctx, input?.lines, input?.discountBp ?? 0);
     if (pre.kind !== "OPEN") throw fail("VALIDATION", CLOSED_MSG);
+    await assertLinesAsSeen(prisma, pre, opts.expected); // ก่อนยื่นคำขอใด ๆ · ตรวจซ้ำใต้ล็อกแถวดีล (native C2b)
     const cap = discountCapOf(a);
     const over = c.dealDiscountBp > cap || c.lines.some((l) => l.discountBp > cap);
     if (over) {
@@ -1319,12 +1434,17 @@ export async function setLines(ctx: DealsCtx, actor: MemberActor, dealId: string
         const requestId = sub.requestId;
         const row = await withDealLocks(ctx, a, dealId, {}, async (tx, deal) => {
           if (deal.kind !== "OPEN") throw fail("VALIDATION", CLOSED_MSG);
+          await assertLinesAsSeen(tx, deal, opts.expected);
           const r = await tx.crmDeal.update({
             where: { id: deal.id },
             data: { pendingLines: { lines: c.lines, discountBp: c.dealDiscountBp } as unknown as Prisma.InputJsonValue, pendingApprovalRequestId: requestId },
           });
           await emitDeal(tx, ctx, EVT.updated, deal.id, submission, { dealId: deal.id, changedKeys: ["pendingLines"], approvalRequestId: requestId });
           return r;
+        }).catch(async (e: unknown) => {
+          // native C2b ▸ คนอื่นแก้แทรกหลังยื่น: ไม่มีอะไรถูกพักไว้ ⇒ ถอนคำขอที่เพิ่งยื่น ◂
+          if (e instanceof DealsError && e.current) await (await approvalFacade()).cancelRequest({ tenantId: ctx.tenantId }, requestId);
+          throw e;
         });
         await audit(ctx, "crm.deal.lines.pending", row.id, { after: { approvalRequestId: requestId, lines: c.lines.length, valueSatang: c.valueSatang, discountBp: c.dealDiscountBp, discountSatang, ...(approvalAmountCapped ? { approvalAmountCapped: true } : {}) } });
         return { status: "APPROVAL_REQUIRED", approvalRequestId: requestId, deal: toDto(row) };
@@ -1332,6 +1452,7 @@ export async function setLines(ctx: DealsCtx, actor: MemberActor, dealId: string
     }
     const row = await withDealLocks(ctx, a, dealId, {}, async (tx, deal) => {
       if (deal.kind !== "OPEN") throw fail("VALIDATION", CLOSED_MSG);
+      await assertLinesAsSeen(tx, deal, opts.expected);
       return applyLinesInTx(tx, ctx, deal, c.lines, c.dealDiscountBp, c.valueSatang, newSeq());
     });
     await audit(ctx, "crm.deal.lines.set", row.id, { after: { lines: c.lines.length, valueSatang: row.valueSatang, discountBp: row.discountBp } });
@@ -1479,7 +1600,7 @@ async function quoteCore(ctx: DealsCtx, who: Who, dealId: string, opts: { validD
 export async function issueQuotation(ctx: DealsCtx, actor: MemberActor, dealId: string, opts: { validDays?: number | null; note?: string | null } = {}): Promise<{ docId: string; created: boolean }> {
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, dealId);
-  need(a, "crm.deal.quote");
+  need(a, DEAL_KEY.quote);
   const r = await quoteCore(ctx, a, dealId, opts ?? {});
   if (!r.ok) throw fail("VALIDATION", r.reason);
   return { docId: r.docId, created: r.created };
@@ -1489,7 +1610,7 @@ export async function issueQuotation(ctx: DealsCtx, actor: MemberActor, dealId: 
 export async function issueInvoice(ctx: DealsCtx, actor: MemberActor, dealId: string): Promise<{ docId: string; created: boolean }> {
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, dealId);
-  need(a, "crm.deal.quote");
+  need(a, DEAL_KEY.invoice);
   return invoiceCore(ctx, a, dealId);
 }
 
@@ -1588,7 +1709,7 @@ export async function deleteDeal(ctx: DealsCtx, actor: MemberActor, id: string, 
   const reason = reasonOf(opts, "ลบดีล");
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, id);
-  need(a, "crm.deal.delete");
+  need(a, DEAL_KEY.delete);
   const out = await withDealLocks(ctx, a, id, {}, async (tx, deal) => {
     if (deal.kind === "WON") throw fail("CONFLICT", "ดีลที่ชนะแล้วลบไม่ได้ (เป็นประวัติยอดขาย) — ถ้าบันทึกผิด ให้ผู้จัดการเปิดดีลใหม่แล้วย้ายเป็นแพ้พร้อมเหตุผล");
     if (deal.quotationDocId || deal.invoiceDocId) throw fail("CONFLICT", "ดีลนี้มีเอกสารบัญชีผูกอยู่ (ใบเสนอราคา/ใบแจ้งหนี้) จึงลบไม่ได้ — ย้ายเป็นแพ้พร้อมเหตุผลแทน");
@@ -1862,6 +1983,9 @@ async function pageIdsSql(where: Prisma.Sql, orderBy: readonly Record<string, un
 
 type CardRow = Prisma.CrmDealGetPayload<{ include: { contact: { select: { name: true; score: true } }; stage: { select: { name: true; probability: true } } } }>;
 
+/** ชื่อคนที่ส่งออกได้ทุกผู้เรียก: ไม่มีชื่อ หรือชื่อเป็นอีเมล (`userNames` ใช้อีเมลแทนชื่อที่ว่าง) = "ผู้ใช้" */
+const shownName = (name: string | null | undefined): string => (!name?.trim() || name.includes("@") ? "ผู้ใช้" : name);
+
 async function userNames(ctx: DealsCtx, ids: (string | null | undefined)[]): Promise<Map<string, string>> {
   const uniq = [...new Set(ids.filter((x): x is string => !!x))];
   if (uniq.length === 0) return new Map();
@@ -1915,6 +2039,7 @@ async function toCards(ctx: DealsCtx, viewer: MemberActor, rows: CardRow[]): Pro
     stageId: r.stageId,
     probability: r.probabilityOverride ?? r.stage?.probability ?? 0,
     tags: r.tags,
+    closedAt: iso(r.closedAt),
   }));
 }
 
@@ -1968,8 +2093,35 @@ export async function listDeals(ctx: DealsCtx, actor: MemberActor, input: DealLi
 type BoardCardSqlRow = {
   id: string; title: string; companyId: string | null; contactId: string; contactName: string | null; contactScore: number | null; valueSatang: number;
   ownerUserId: string | null; expectedCloseAt: Date | null; stalledAt: Date | null; nextActivityAt: Date | null; nextStep: string | null;
-  kind: string; stageId: string; probabilityOverride: number | null; stageName: string | null; stageProbability: number | null; tags: string[];
+  kind: string; stageId: string; probabilityOverride: number | null; stageName: string | null; stageProbability: number | null; tags: string[]; closedAt: Date | null;
 };
+
+type BoardInput = DealListInput & { pipelineId?: string | null };
+/** สายงานของกระดาน + เงื่อนไข SQL ของดีลบนกระดาน (`vis` = visibleDealSql ของผู้เรียก + ตัวกรอง) — ใช้ร่วมกันทั้งคอลัมน์และยอดสรุป */
+async function boardScope(ctx: DealsCtx, a: MemberActor, input: BoardInput, vis: Prisma.Sql): Promise<{ pipe: PipelineWithStages; where: Prisma.Sql }> {
+  const pid =
+    str(input?.pipelineId) ??
+    (await prisma.crmPipeline.findFirst({ where: { ...identityScope(ctx), archivedAt: null }, orderBy: [{ isDefault: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true } }))?.id;
+  const pipe = await loadPipeline(ctx, pid);
+  const eff = await effectiveListInput(ctx, a, { ...(input ?? {}), pipelineId: pipe.id, stage: null });
+  // เดิม: AND[dealWhere, listWhere({ ...input, pipelineId, stage: null }), { pipelineId }] — `stage: null` ที่ส่งตรงถูกตัดทิ้งตอนรวมกับ
+  //   มุมมองที่บันทึก (ค่าว่างไม่ทับ) ⇒ ขั้นของมุมมองยังมีผล · ใช้ตัวกรองที่รวมแล้วชุดเดียวกัน (ความหมายเท่าเดิม)
+  return { pipe, where: Prisma.sql`${await listSqlWhere(ctx, a, eff, "d", vis)} AND d."pipelineId" = ${pipe.id}` };
+}
+
+/** native C2b ▸ ดีลที่ชนะในเดือนนี้ (ปฏิทินไทย) ของกระดานเดียวกัน ตัวกรองและการมองเห็นชุดเดียวกัน — มูลค่า = มูลค่าที่ชนะ (ไม่มี = มูลค่าดีล แบบเดียวกับ `toDto`) ◂ */
+export async function wonThisMonth(ctx: DealsCtx, actor: MemberActor, input: BoardInput = {}): Promise<{ count: number; sumSatang: number }> {
+  return crmScope(async () => {
+    const a = await enter(ctx, actor);
+    const { where } = await boardScope(ctx, a, input, await visibleDealSql(ctx, a, "d"));
+    const today = thaiDayUtc(new Date())!;
+    const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1) - 7 * 3_600_000); // 00:00 ไทยของวันที่ 1
+    const [r] = await prisma.$queryRaw<{ n: number; sum: bigint }[]>`
+      SELECT count(*)::int AS "n", COALESCE(sum(COALESCE(d."wonValueSatang", d."valueSatang")), 0)::bigint AS "sum"
+        FROM "CrmDeal" d WHERE ${where} AND d."kind" = 'WON' AND d."closedAt" >= ${tsSql(from)}`;
+    return { count: r?.n ?? 0, sumSatang: Number(r?.sum ?? 0) };
+  });
+}
 
 /**
  * กระดาน: หนึ่งคอลัมน์ต่อขั้น (เรียง sortOrder) · จำนวน/ยอดรวม/ยอดถ่วงน้ำหนักต่อคอลัมน์รวมใน SQL (groupBy) · การ์ดต่อคอลัมน์ ≤ DEAL_BOARD_CARDS_MAX
@@ -1981,14 +2133,7 @@ type BoardCardSqlRow = {
 export async function getBoard(ctx: DealsCtx, actor: MemberActor, input: DealListInput & { pipelineId?: string | null } = {}): Promise<BoardDto> {
   return crmScope(async () => {
     const a = await enter(ctx, actor);
-    const pid =
-      str(input?.pipelineId) ??
-      (await prisma.crmPipeline.findFirst({ where: { ...identityScope(ctx), archivedAt: null }, orderBy: [{ isDefault: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true } }))?.id;
-    const pipe = await loadPipeline(ctx, pid);
-    const eff = await effectiveListInput(ctx, a, { ...(input ?? {}), pipelineId: pipe.id, stage: null });
-    // เดิม: AND[dealWhere, listWhere({ ...input, pipelineId, stage: null }), { pipelineId }] — `stage: null` ที่ส่งตรงถูกตัดทิ้งตอนรวมกับ
-    //   มุมมองที่บันทึก (ค่าว่างไม่ทับ) ⇒ ขั้นของมุมมองยังมีผล · ใช้ตัวกรองที่รวมแล้วชุดเดียวกัน (ความหมายเท่าเดิม)
-    const where = Prisma.sql`${await listSqlWhere(ctx, a, eff, "d", await visibleDealSql(ctx, a, "d"))} AND d."pipelineId" = ${pipe.id}`;
+    const { pipe, where } = await boardScope(ctx, a, input, await visibleDealSql(ctx, a, "d"));
     const stageIds = pipe.stages.map((s) => s.id);
     // R-E.8 (รีวิว C1.5): จำนวน/ยอด/ถ่วงน้ำหนักต่อคอลัมน์รวมใน SQL เป็น bigint (ยอดรวม > 2³¹ ไม่ล้น) — ขอบเขตจาก dealSql
     const [agg, cardRows] = await Promise.all([
@@ -2009,7 +2154,7 @@ export async function getBoard(ctx: DealsCtx, actor: MemberActor, input: DealLis
             )
             SELECT d."id", d."title", d."companyId", d."contactId", c."name" AS "contactName", c."score" AS "contactScore", d."valueSatang",
                    d."ownerUserId", d."expectedCloseAt", d."stalledAt", d."nextActivityAt", d."nextStep", d."kind"::text AS "kind",
-                   d."stageId", d."probabilityOverride", st."name" AS "stageName", st."probability" AS "stageProbability", d."tags"
+                   d."stageId", d."probabilityOverride", st."name" AS "stageName", st."probability" AS "stageProbability", d."tags", d."closedAt"
               FROM ranked r
               JOIN "CrmDeal" d ON d."id" = r."id"
               LEFT JOIN "CrmContact" c ON c."id" = d."contactId"
@@ -2184,6 +2329,7 @@ export async function getDeal360(ctx: DealsCtx, actor: MemberActor, id: string):
       stages: pipe.stages.map((s) => ({ ...stageDto(s), current: s.id === deal.stageId })),
       lines,
       pendingLines: pending,
+      linesRev: linesRevOf(deal, lineRows),
       subtotalSatang: totals.subtotalSatang,
       discountSatang: totals.discountSatang,
       history,
@@ -2287,7 +2433,7 @@ export async function assignableOwners(ctx: DealsCtx, actor: MemberActor): Promi
   const a = await enter(ctx, actor);
   const [all, crm] = await Promise.all([companies.ownerOptions(coCtx(ctx), a), mentionOptions(ctx, a)]);
   const ok = new Set([a.userId, ...crm.map((m) => m.id)]);
-  return all.filter((o) => ok.has(o.id)).map((o) => ({ id: o.id, name: !o.name.trim() || o.name.includes("@") ? "ผู้ใช้" : o.name, me: o.id === a.userId }));
+  return all.filter((o) => ok.has(o.id)).map((o) => ({ id: o.id, name: shownName(o.name), me: o.id === a.userId }));
 }
 
 /** บริษัทที่ผู้ติดต่อคนนี้อยู่ (ลิงก์ที่ยังใช้งาน) — ช่องเลือกบริษัทของฟอร์มเพิ่มดีล */
