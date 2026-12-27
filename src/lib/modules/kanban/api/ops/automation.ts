@@ -199,7 +199,7 @@ const automationRunsList = defineKanbanOp({
   path: "/boards/{id}/automation/runs",
   kind: "read",
   action: "kanban.automation.manage",
-  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. `skippedSteps` is true when the run went through but some step was passed over (`detail` says which and why, in Thai). Requires the ADMIN role on the board.",
+  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. `skippedSteps` is true when some step was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board.",
   label: "บันทึกการทำงานของกฎอัตโนมัติ",
   input: z
     .object({

@@ -169,7 +169,7 @@ export async function assertActiveColumnRole(ctx: KanbanCtx, columnId: string, n
 /** บอร์ดที่กำลังจะรับการ์ดใหม่ต้องยังไม่ถูกเก็บเข้าคลัง (K3c) — เรียกหลังตรวจบทบาทแล้วเสมอ (คนที่มองไม่เห็นบอร์ดต้องได้ 404 ไม่ใช่คำตอบนี้) */
 export async function assertBoardOpen(ctx: KanbanCtx, boardId: string): Promise<void> {
   const open = await prisma.kanbanBoard.count({ where: { id: boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" } });
-  if (open !== 1) throw new KanbanBoardArchivedError();
+  if (open !== 1) throw new KanbanBoardArchivedError("เพิ่มการ์ด", boardId);
 }
 
 /** บอร์ดของคอลัมน์ที่ยังใช้งานอยู่ในระบบนี้ (K2c ก3) — ไม่ตรวจสิทธิ์ · ไม่มี/ร้านอื่น/เก็บเข้าคลังแล้ว = null */

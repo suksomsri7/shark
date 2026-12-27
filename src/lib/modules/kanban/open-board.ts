@@ -59,5 +59,5 @@ export async function assertNotShelved(ctx: KanbanCtx, target: OpenBoardTarget, 
   if (!seat || seat.status === "ACTIVE") return;
   if (!hasBoardRole(await boardRoleOf(ctx, seat.boardId), need)) return;
   if (seat.sourceCardId && (await editableElsewhere(ctx, seat.sourceCardId))) return;
-  throw new KanbanBoardArchivedError(need === "VIEWER" ? "เปิดดู" : "แก้ไข");
+  throw new KanbanBoardArchivedError(need === "VIEWER" ? "เปิดดู" : "แก้ไข", seat.boardId);
 }

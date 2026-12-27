@@ -15,7 +15,7 @@
 //    K3k-R2 (มติเจ้าของ): ใบเตือนกำหนดส่งนับเฉพาะผู้ติดตาม **การ์ดใบนั้นโดยตรง** — ติดตามคอลัมน์/บอร์ดได้ข่าวอื่นครบ (ความเห็น/ย้าย/เก็บ) แต่ไม่ได้ใบนี้
 //    K3k-R1: คนที่ถูกถอนสิทธิ์จากร้านไม่ได้อะไรเลยทุกกรณี — กรองซ้ำที่จุดส่งร่วม `notify.ts` `notifyKanbanUsers`
 
-import type { Role } from "@prisma/client";
+import type { Prisma, Role } from "@prisma/client";
 import { boardRole, KanbanNotFoundError, toActor, visibleBoardsWhere } from "./access";
 import { prisma } from "./db";
 import { assertBoardRole, loadActor } from "./members";
@@ -189,6 +189,11 @@ export type DueAudience = { asked: string[]; owners: string[]; seats: DueSeat[];
  * ไม่มีคอลัมน์ใหม่: `KanbanCard.reminderSentAt` เหลือความหมาย "รอบนี้จบแล้ว ไม่ต้องกวาดอีก"
  */
 export const soonKey = (cardId: string, dueAt?: Date): string => `soon:${cardId}:${dueAt?.toISOString() ?? ""}`;
+
+/** กำหนดส่งเปลี่ยน = รอบใหม่ของทุกคน (เลื่อนออกแล้วเลื่อนกลับวันเดิมก็ต้องได้ใบอีก) */
+export async function forgetSoonNotices(tx: Prisma.TransactionClient, tenantId: string, cardId: string): Promise<void> {
+  await tx.kanbanDigestSent.deleteMany({ where: { tenantId, periodKey: { startsWith: soonKey(cardId) } } });
+}
 
 /**
  * ใครได้ใบเตือนกำหนดส่งของการ์ดเหล่านี้ (ร้านเดียวกัน) — อ่านเป็นก้อน ไม่ใช่ต่อการ์ด

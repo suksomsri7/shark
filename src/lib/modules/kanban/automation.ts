@@ -191,7 +191,7 @@ export type KanbanRuleRunDto = {
   cardId: string | null;
   cardTitle: string | null;
   createdAt: Date;
-  /** รอบนี้ทำงานได้ แต่มีขั้นที่ถูกข้าม — เหตุอยู่ใน `detail` (K3l) */
+  /** รอบนี้มีขั้นที่ถูกข้าม (K3l) — รอบที่สำเร็จ: เหตุอยู่ใน `detail` · รอบที่ล้ม: `detail` บอกเหตุที่ล้ม แล้วต่อท้ายด้วยเลขขั้นที่ข้าม */
   skippedSteps: boolean;
 };
 
@@ -985,21 +985,6 @@ class StepSkipped extends Error {}
 /** คำที่บอกว่ารอบนั้นมีขั้นถูกข้าม (`AutomationRun.detail`) — ตารางไม่มีสถานะแยก จึงอ่านจากคำนี้ */
 const SKIPPED_TH = "ข้ามการกระทำที่ ";
 
-/** คอลัมน์ปลายทางของ "สร้างการ์ด" · บอร์ด/คอลัมน์อยู่ในคลัง = ข้ามขั้น · ไม่มีจริง = ล้มตามเดิม */
-async function createCardColumn(scope: RunScope, to: { boardId: string; columnId?: string | null }): Promise<string> {
-  const at = { tenantId: scope.tenantId, systemId: scope.systemId };
-  const board = await prisma.kanbanBoard.findFirst({ where: { id: to.boardId, ...at }, select: { status: true } });
-  if (board && board.status !== "ACTIVE") throw new StepSkipped("บอร์ดปลายทางอยู่ในคลัง — กู้บอร์ดหรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
-  if (to.columnId) {
-    const col = await prisma.kanbanColumn.findFirst({ where: { id: to.columnId, boardId: to.boardId, ...at }, select: { status: true } });
-    if (col && col.status !== "ACTIVE") throw new StepSkipped("คอลัมน์ปลายทางอยู่ในคลัง — กู้คอลัมน์หรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
-    return to.columnId;
-  }
-  const first = await firstActiveColumnId(scope.tenantId, scope.systemId, to.boardId);
-  if (!first) throw new Error("บอร์ดปลายทางไม่มีคอลัมน์ที่ใช้งานได้");
-  return first;
-}
-
 /** ลงมือทำ 1 การกระทำ — ล้มแล้ว throw ข้อความไทย (ผู้เรียกจับไปเขียน AutomationRun FAILED) */
 async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCard | null, deps?: AutomationDepsK): Promise<void> {
   const ctx = scopeCtx(scope);
@@ -1175,6 +1160,21 @@ async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCa
   }
 }
 
+/** คอลัมน์ปลายทางของ "สร้างการ์ด" · บอร์ด/คอลัมน์อยู่ในคลัง = ข้ามขั้น · ไม่มีจริง = ล้มตามเดิม */
+async function createCardColumn(scope: RunScope, to: { boardId: string; columnId?: string | null }): Promise<string> {
+  const at = { tenantId: scope.tenantId, systemId: scope.systemId };
+  const board = await prisma.kanbanBoard.findFirst({ where: { id: to.boardId, ...at }, select: { status: true } });
+  if (board && board.status !== "ACTIVE") throw new StepSkipped("บอร์ดปลายทางอยู่ในคลัง — กู้บอร์ดหรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
+  if (to.columnId) {
+    const col = await prisma.kanbanColumn.findFirst({ where: { id: to.columnId, boardId: to.boardId, ...at }, select: { status: true } });
+    if (col && col.status !== "ACTIVE") throw new StepSkipped("คอลัมน์ปลายทางอยู่ในคลัง — กู้คอลัมน์หรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
+    return to.columnId;
+  }
+  const first = await firstActiveColumnId(scope.tenantId, scope.systemId, to.boardId);
+  if (!first) throw new Error("บอร์ดปลายทางไม่มีคอลัมน์ที่ใช้งานได้");
+  return first;
+}
+
 /**
  * ลงมือทำทั้งชุดตามลำดับ + บันทึก `AutomationRun` 1 แถวต่อการทำงาน 1 ครั้ง · `skipped` = ขั้นที่ถูกข้าม (`StepSkipped`) ไม่ทำให้รอบล้ม
  * 🔴 D21: การกระทำที่ k ล้ม = **หยุด** (ไม่ทำที่เหลือ · ไม่ลองใหม่อัตโนมัติ) แล้วบันทึก FAILED
@@ -1199,10 +1199,11 @@ async function executeActions(
         continue;
       }
       const why = e instanceof Error ? e.message : String(e);
-      // เหตุที่ล้มขึ้นก่อนเสมอ (`buttonStepMessage` อ่านจากหัวข้อความ)
-      const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(action)}): ${why}${skipped.length ? ` · ${skippedText()}` : ""}`.slice(0, 500);
+      // 🔴 แอปกับ `buttonStepMessage` อ่านรูปนี้จากหัวข้อความ — ห้ามเปลี่ยน · ขั้นที่ข้ามต่อท้ายแค่เลขขั้น (แอปไม่แสดงเหตุที่ยาวเกิน)
+      const passed = skipped.length ? ` · ${SKIPPED_TH}${skipped.map((x) => x.step).join(", ")}` : "";
+      const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(action)}): ${why}`.slice(0, 500 - passed.length);
       await prisma.automationRun
-        .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "FAILED", detail, boardId: scope.boardId, cardId: card?.id ?? null } })
+        .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "FAILED", detail: detail + passed, boardId: scope.boardId, cardId: card?.id ?? null } })
         .catch(() => {});
       return { status: "FAILED", skipped };
     }

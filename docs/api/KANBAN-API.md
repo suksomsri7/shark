@@ -205,7 +205,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/automation/rules" 
 
 #### `automation.runs.list`
 
-**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. `skippedSteps` is true when the run went through but some step was passed over (`detail` says which and why, in Thai). Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
+**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. `skippedSteps` is true when some step was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
 
 Path parameters: `id` (required).
 

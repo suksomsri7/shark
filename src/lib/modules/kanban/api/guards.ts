@@ -35,7 +35,9 @@ export async function boardOpenOrRetry<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (e) {
-    throw e instanceof KanbanBoardArchivedError ? nothingWritten(e) : e;
+    if (!(e instanceof KanbanBoardArchivedError)) throw e;
+    // K3l: `details` บอกบอร์ดที่ต้องกู้ · ทางเขียนยังไม่ถึงผู้เรียก เพราะ `lib/api/idempotency.ts` ทิ้ง `details` (ขอฐานไว้ตั้งแต่ K3b)
+    throw nothingWritten(new ApiError(409, "state_conflict", e.message, "This board is archived. Restore the board first.", undefined, e.boardId ? [{ path: "boardId", message: e.boardId }] : undefined));
   }
 }
 

@@ -27,7 +27,7 @@ import { listComments } from "./comments";
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
 import { lockColumns, moveCard, TX_OPTS } from "./moves";
 import { cardLink, notifyCardAssigned, notifyWatchers } from "./notify";
-import { cardWatchState, soonKey } from "./watch";
+import { cardWatchState, forgetSoonNotices } from "./watch";
 import { keyBetween } from "./ordering";
 import { describeRecurrence } from "./recurrence";
 import { publishBoardSignal, boardSignal } from "./realtime";
@@ -575,7 +575,7 @@ export async function updateCardFields(
   // "แตะฟิลด์ไหนบ้าง" ส่วน CARD_DUE_SET เป็นชนิดของตัวเองเพราะกำหนดส่งคือสิ่งที่ทีมตามหาในประวัติบ่อยที่สุด
   const fields = Object.keys(input).filter((k) => input[k as keyof UpdateCardFieldsInput] !== undefined);
   const updated = await prisma.$transaction(async (tx) => {
-    if (data.reminderSentAt === null) await tx.kanbanDigestSent.deleteMany({ where: { tenantId: ctx.tenantId, periodKey: { startsWith: soonKey(before.id) } } }); // K3l: เลื่อนวันแล้วเลื่อนกลับ = รอบใหม่ของทุกคน
+    if (data.reminderSentAt === null) await forgetSoonNotices(tx, ctx.tenantId, before.id); // K3l: เลื่อนวันแล้วเลื่อนกลับ = รอบใหม่ของทุกคน
     if (opts.ifContentVersion !== undefined) {
       // K3b: เทียบหลังได้ล็อก — สองคนบันทึกพร้อมกันต้องมีคนเดียวที่ผ่าน
       await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${before.id} FOR UPDATE`;
