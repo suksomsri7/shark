@@ -334,7 +334,7 @@ try {
     const c = await say("restaurant_close_bill", { tableName: "1" });
     chk("AIGAP-3.303", "[คุม] kind อื่น: ร้านไม่มีหน่วยชนิดนี้ = ข้อความเดิมทุกตัวอักษร", c === "ERR ยังไม่มีร้านอาหารในร้าน", c);
     await say("clinic_create_patient", { name: "คนไข้ซ้อน", phone: "1", unitName: "คลินิก 1" });
-    const hit = await prisma.clinicPatient.findMany({ where: { tenantId: tid, name: "คนไข้ซ้อน" }, select: { unitId: true } });
+    const hit = await prisma.patientRecord.findMany({ where: { tenantId: tid, name: "คนไข้ซ้อน" }, select: { unitId: true } });
     chk("AIGAP-3.304", "[คุม] kind อื่น: การเลือกสาขาแบบเดิมไม่เปลี่ยน (ตัวแรกที่ชื่อมีคำนี้)", hit.length === 1 && hit[0]!.unitId === c1.id && c1.id !== c2.id, hit);
   }
 
