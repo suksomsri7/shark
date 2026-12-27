@@ -34,6 +34,7 @@ import { getNotifEvent } from "../notification-events";
 import { journeyPreset } from "../journey-presets";
 import type { JourneyAction } from "../journeys-shared";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
+import { maskResultNote } from "./agent-secrets";
 import { couponsByCode, unknownCouponCode, UNKNOWN_COUPON_TH } from "./campaign-coupon";
 import { linkRanges, messageLinks, usesVar, type MessageVars } from "./card-links";
 import { CHANNEL_TH, contentMessages, journeyMessages, plainMessage, REVIEW_REQUEST_TEXT, templateMessages, type MessageLine } from "./card-messages";
@@ -744,14 +745,15 @@ function memberExtraParts(body: Record<string, unknown>, edit: boolean): string[
 }
 
 /**
- * เลขบัตรของขวัญเต็มในข้อความ → เหลือ 4 ตัวท้าย (ทุกบรรทัดของการ์ด) · รูปจริง = `GC-` + 8 หลัก (`nextNumber` ใน giftcard/service.ts)
+ * เลขบัตรของขวัญ (`GC-`) และเครดิตร้าน (`SC-`) เต็มในข้อความ → เหลือ 4 ตัวท้าย (ทุกบรรทัดของการ์ด) · รูปจริง = คำนำ + 8 หลัก (`nextNumber` ใน giftcard/service.ts)
  *   อ่านแบบ NFKC ทีละอักขระ (เต็มความกว้าง) + เลขไทย + ขีดทุกแบบ · คั่นได้ด้วย `GIFT_SEP` (รวมวงเล็บและ `⏎` ของ `cardBody`) · มีคำว่า "เลขที่/no." คั่นหน้าเลขได้
  *   ต้องขึ้นต้นคำ (`XGC2026` ไม่ใช่เลขบัตร) และครบ 8 หลักพอดี · ไม่ใช่เลขบัตร: วันที่ (`GC 2026 12 31`) · รหัสสั้นตามด้วยยอด (`GC 1234 5000 บาท`)
  *   อยู่ในลิงก์เว็บ (`https://gc12345678.co/x`) = ไม่ปิด: คนอนุมัติต้องเห็นชื่อโดเมนจริง
  *   ขีดติด `GC` (`GC-1234 5678 บาท`) = เลขบัตรเสมอแม้ตามด้วยหน่วย: แยกจากรหัส+ยอดด้วยรูปไม่ได้ ปิดเกินดีกว่าเลขหลุด · เว้นยอดที่คั่นหลักพัน (`GC-1234 5,000 บาท`)
+ *   `SC` เป็นชื่อรุ่นสินค้าได้: ต้องมีตัวคั่นก่อนเลข และสี่หลัก + ยอดพร้อมหน่วย (`SC-2000 1500 บาท`) ไม่ใช่เลขบัตร
  */
 const GIFT_SEP = "[-\\s:#/,._⏎()\\[\\]{}=~]{0,4}";
-const GIFT_NUMBER = new RegExp(`(?<![A-Za-z0-9])GC(-?)${GIFT_SEP}(?:(?:หมายเลข|เลขที่|เลข|number|no|№)${GIFT_SEP})?(\\d(?:${GIFT_SEP}\\d){7})(?!\\d)`, "gi");
+const GIFT_NUMBER = new RegExp(`(?<![A-Za-z0-9])(?:GC|(SC)(?!\\d))(-?)${GIFT_SEP}(?:(?:หมายเลข|เลขที่|เลข|number|no|№)${GIFT_SEP})?(\\d(?:${GIFT_SEP}\\d){7})(?!\\d)`, "gi");
 const GIFT_LOOKALIKE = /^(?:(?:19|2[0-6])\d\d\D+(?:0[1-9]|1[0-2])\D+(?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])\D+(?:0[1-9]|1[0-2])\D+(?:19|2[0-6])\d\d)$/;
 const AMOUNT_AFTER = /^\s?(?:บาท|฿|แต้ม|คะแนน|ใบ|คน|baht|thb)/i;
 
@@ -766,7 +768,7 @@ function maskGiftNumbers(t: string): string {
   let last = 0;
   let links: [number, number][] | null = null;
   for (const m of folded.matchAll(GIFT_NUMBER)) {
-    const digits = m[2]!;
+    const digits = m[3]!;
     const end = m.index + m[0].length;
     // ตำแหน่งแบบนับอักขระ → แบบที่ `linkRanges` ใช้ (อิโมจินับสอง)
     if (!links) {
@@ -777,8 +779,8 @@ function maskGiftNumbers(t: string): string {
     }
     if (links.some(([a, b]) => a < end && b > m.index)) continue;
     if (GIFT_LOOKALIKE.test(digits)) continue;
-    if ((m[1] ? /[\s⏎]\d{1,3}(?:,\d{3})+$/ : /[\s⏎][\d,.]+$/).test(digits) && AMOUNT_AFTER.test(folded.slice(end))) continue;
-    out += `${chars.slice(last, m.index).join("")}GC-****${chars.slice(m.index, end).filter((_c, i) => /\d/.test(m[0][i]!)).slice(-4).join("")}`;
+    if ((m[2] && !m[1] ? /[\s⏎]\d{1,3}(?:,\d{3})+$/ : /[\s⏎][\d,.]+$/).test(digits) && AMOUNT_AFTER.test(folded.slice(end))) continue;
+    out += `${chars.slice(last, m.index).join("")}${m[1] ? "SC" : "GC"}-****${chars.slice(m.index, end).filter((_c, i) => /\d/.test(m[0][i]!)).slice(-4).join("")}`;
     last = end;
   }
   return out + chars.slice(last).join("");
@@ -886,7 +888,7 @@ async function customerMessages(prepared: Prepared, tenantId: string, systemId: 
       lines.push(["", "ตัวแปรในข้อความ", `เมื่อส่งจริง {voucher} = ${value}`]);
     }
     // บริการไม่บันทึกแคมเปญที่ถือโค้ดที่ไม่มีจริง แม้โค้ดนั้นค้างมาก่อนและครั้งนี้แก้ช่องอื่น
-    if (op.id === "campaigns.update" && code && input.couponCode === undefined && coupons.length === 0) lines.push(["", "จะไม่สำเร็จ", `โค้ดคูปองที่บันทึกไว้ในแคมเปญนี้ใช้ไม่ได้ — ${UNKNOWN_COUPON_TH}`]);
+    if (op.id === "campaigns.update" && code && input.couponCode === undefined && coupons.every((c) => c.perMemberCode)) lines.push(["", "จะไม่สำเร็จ", `โค้ดคูปองที่บันทึกไว้ในแคมเปญนี้ใช้ไม่ได้ — ${UNKNOWN_COUPON_TH}`]);
     if (op.id !== "campaigns.create" && !cur && input.content === undefined) lines.push(["", "ข้อความ", "ระบบอ่านข้อความที่บันทึกไว้ของแคมเปญนี้ไม่ได้ — เปิดดูบนหน้าจอก่อนยืนยัน"]);
     return [...lines, ...(await linkedTierNames(tenantId, systemId, uses("ระดับ")))];
   }
@@ -1353,7 +1355,7 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
 }
 
 /** ข้อความผลลัพธ์ภาษาไทยที่แสดงใต้การ์ดยืนยัน */
-function noteOf(op: ApiOp, data: unknown): string {
+export function noteOf(op: ApiOp, data: unknown): string {
   const d = isRecord(data) ? data : {};
   const bits: string[] = [];
   if (typeof d.memberCode === "string" && d.memberCode) bits.push(`รหัสสมาชิก ${d.memberCode}`);
@@ -1363,5 +1365,5 @@ function noteOf(op: ApiOp, data: unknown): string {
   if (d.applied === true) bits.push("มีผลแล้ว");
   if (d.pending === true) bits.push("ส่งเข้าสายอนุมัติแล้ว รอผู้มีอำนาจอนุมัติ");
   if (typeof d.note_th === "string" && d.note_th) bits.push(cardText(d.note_th)); // เช่น แคมเปญที่บันทึกแล้วแต่จะไม่ถูกส่ง
-  return bits.length > 0 ? `${op.label}เรียบร้อยแล้ว — ${bits.join(" · ")}` : `${op.label}เรียบร้อยแล้ว`;
+  return bits.length > 0 ? `${op.label}เรียบร้อยแล้ว — ${maskResultNote(bits.join(" · "), data)}` : `${op.label}เรียบร้อยแล้ว`;
 }

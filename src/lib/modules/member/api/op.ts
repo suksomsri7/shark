@@ -89,7 +89,7 @@ export function defineMemberOp<S extends ZodType | undefined = undefined>(def: M
     const run = base.handler;
     base.handler = async (c) => {
       const data = await run(c);
-      return isAgentActor(c.actor) ? hide(data) : data;
+      return isAgentActor(c.actor) ? await hide(data, c.actor) : data;
     };
   }
   const op: MemberApiOp = { ...base, auth, scope: auth === "public" ? null : auth === "customer" ? "customer" : def.action };

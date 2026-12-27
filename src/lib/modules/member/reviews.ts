@@ -27,6 +27,7 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { canSpend, chargeUsageSafe } from "@/lib/ai/credit";
 import { resolveProvider } from "@/lib/ai/provider";
 import { earnWithLot, resolvePointSystemIds } from "@/lib/modules/point";
+import { cutText } from "./bearer-codes";
 import { prisma } from "./db";
 import { canReadMember, hasMemberPerm, isUnitScoped, canManageSettings, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
@@ -1103,7 +1104,7 @@ function monthRange(month: string): { from: Date; to: Date; prev: string } {
 
 const excerpt = (s: string | null, n = 48): string => {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
-  return t.length > n ? `${t.slice(0, n)}…` : t;
+  return t.length > n ? cutText(t, n) : t;
 };
 
 /** แปลผล AI (JSON) — เพี้ยน/ว่าง = null (ใช้สรุปจากข้อมูลตรง ๆ แทน) */

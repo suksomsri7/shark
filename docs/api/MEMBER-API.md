@@ -289,7 +289,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/settings" \
 
 #### `giftcards.list`
 
-**GET /giftcards** - Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. An API key gets the full card number in `number` next to `numberMasked`; an AI caller gets both masked, and `q` then matches a card only when the number is complete - work with the `id` instead. · scope: `member.giftcard.manage` · read
+**GET /giftcards** - Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. An API key gets the full card number in `number` next to `numberMasked`; an AI caller gets both masked, and `q` then matches a card only when the number is complete and each search counts as a card lookup (same caps as `giftcards.balance`, 429 above them) - work with the `id` instead. · scope: `member.giftcard.manage` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1551,7 +1551,7 @@ Path parameters: `id` (required).
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |
 | `holdoutPct` | integer | no | Share of the audience kept as a control group that receives nothing (0-50, default 0). · min 0 · max 50 |
 | `attachVoucherTemplateId` | string or null | no | Voucher template issued to each recipient (GET /vouchers/templates). · max length 40 |
-| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
+| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code, or a personal code issued to one member, is refused (422). · max length 40 |
 | `scheduledAt` | string or null | no | ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send. · format date-time |
 
 **When an edited campaign will not be sent on its own.** If the stored `scheduledAt` is in the past and the call does not set a new time in the future, the campaign goes back to `DRAFT` with no `scheduledAt`. A campaign with no member system recorded on it (created before campaigns were separated by member system) is different: the hourly job never sends it. Editing it saves the status and time as usual, but no edit changes that, not even a new future time - create a new campaign to send it. In both cases the answer also carries `note` (English) and `note_th` (Thai) next to `id`.
@@ -1578,7 +1578,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |
 | `holdoutPct` | integer | no | Share of the audience kept as a control group that receives nothing (0-50, default 0). · min 0 · max 50 |
 | `attachVoucherTemplateId` | string or null | no | Voucher template issued to each recipient (GET /vouchers/templates). · max length 40 |
-| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
+| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code, or a personal code issued to one member, is refused (422). · max length 40 |
 | `scheduledAt` | string or null | no | ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send. · format date-time |
 
 ```bash

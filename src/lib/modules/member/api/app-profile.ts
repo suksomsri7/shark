@@ -8,9 +8,9 @@
 
 import type { AppOpen } from "@/lib/api/app-access";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { maskCodes } from "../bearer-codes";
 import { briefFor } from "../profile";
 import { memberActorOf, memberCtxOf } from "./actor";
-import { CODE_IN_TEXT } from "./agent-secrets";
 import { cover, coverContact, coverOwn, hiddenContacts, linkedNames, shownName, viewerOf, type HiddenContact } from "./app-contact";
 import { maskExternalId } from "./serialize";
 
@@ -33,12 +33,12 @@ const TIER = ["id", "key", "name", "color"] as const;
 /** ไทม์ไลน์ (ทุกโมดูล — Journey เขียนโค้ด voucher ลงแถวของตัวเอง): โค้ด voucher/เลขบัตรกำนัล · id ของช่องทาง · เบอร์/อีเมลที่ดูไม่ได้ ในข้อความปิดบัง (เข้มกว่าแท็บประวัติบนเว็บ) */
 function historyRow(h: Row, externalIds: string[], hidden: HiddenContact): Row {
   const d = (h.data ?? {}) as Row;
-  // `data.code` ของโมดูลอื่นไม่ใช่โค้ดที่ใช้แลก (แถวซื้อออนไลน์ = เลขออเดอร์) — โค้ด voucher ในข้อความของทุกแถวจับด้วย CODE_IN_TEXT ข้างล่าง
+  // `data.code` ของโมดูลอื่นไม่ใช่โค้ดที่ใช้แลก (แถวซื้อออนไลน์ = เลขออเดอร์) — โค้ด voucher ในข้อความของทุกแถวจับด้วย maskCodes ข้างล่าง
   const codes = (h.module === "voucher" || h.module === "giftcard" ? [d.code, d.number] : []).filter((c): c is string => typeof c === "string" && c.length >= 4);
   const hide = (v: unknown): unknown => {
     if (typeof v !== "string") return null;
     const s = [...codes, ...externalIds].reduce((t, c) => t.replaceAll(c, maskExternalId(c)), v);
-    return coverContact(s.replace(CODE_IN_TEXT, maskExternalId), hidden);
+    return coverContact(maskCodes(s), hidden);
   };
   return {
     ...pick(h, ["id", "at", "kind", "module", "type"]),

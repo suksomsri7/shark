@@ -49,7 +49,7 @@ const list = defineMemberOp({
   rate: "report",
   action: "member.giftcard.manage",
   summary:
-    "Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. An API key gets the full card number in `number` next to `numberMasked`; an AI caller gets both masked, and `q` then matches a card only when the number is complete - work with the `id` instead.",
+    "Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. An API key gets the full card number in `number` next to `numberMasked`; an AI caller gets both masked, and `q` then matches a card only when the number is complete and each search counts as a card lookup (same caps as `giftcards.balance`, 429 above them) - work with the `id` instead.",
   label: "รายการบัตรกำนัล",
   input: z
     .object({
@@ -60,6 +60,7 @@ const list = defineMemberOp({
     .strict(),
   test: "M2.10-S1.1",
   async handler({ actor, input }) {
+    if (isAgentActor(actor) && input.q) await countCardLookup(actor); // เลขครบก็ยังไล่ลองได้ ⇒ นับถังเดียวกับการเช็คยอด
     const b = await loyaltyCtx(actor);
     const res = await giftcard.list(giftCardCtx(b), {
       viewer: memberActorOf(actor),
