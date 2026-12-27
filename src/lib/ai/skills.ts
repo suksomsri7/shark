@@ -738,7 +738,7 @@ const SKILL_TABLE: Skill[] = [
       "kanban_overdue_report", "kanban_workload_report", "kanban_list_rules",
       // K3.5: อ่าน — การ์ดฉบับเต็ม (ข้อความล้วน + เช็คลิสต์ + ความเห็น + การเชื่อมข้อมูล)
       "kanban_card_detail",
-      // K3k: อ่าน — บอร์ดในคลังที่คนที่เชื่อมกู้ได้ (ผ่านคีย์ API = ปฏิเสธ เพราะไม่รู้ว่าใครถาม)
+      // K3k: อ่าน — บอร์ดในคลังที่คนที่เชื่อมกู้ได้ (ไม่ยื่นให้คีย์ API เพราะไม่รู้ว่าใครถาม — `tool-access.ts` DENY_KEY_KANBAN_ARCHIVED)
       "kanban_list_archived_boards",
       // เขียน (ผ่านการยืนยันของเจ้าของ)
       "kanban_create_board", "kanban_create_card", "kanban_update_card", "kanban_move_card",
