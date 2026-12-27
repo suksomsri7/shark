@@ -24,8 +24,8 @@ const hit = (r: Any, w: Any): boolean => Object.entries(w ?? {}).every(([k, v]: 
   if (k === "OR") return v.some((x: Any) => hit(r, x));
   if (!isObj(v)) return same(r[k], v);
   if (Array.isArray(v.path)) return same(v.path.reduce((o: Any, x: string) => o?.[x], r[k]), v.equals);
-  if (!Object.keys(v).some((x) => ["in", "not", "gt", "gte", "lt", "lte"].includes(x))) return k in r ? true : hit(r, v); // คีย์ผสมแบบ a_b_c
-  return Object.entries(v).every(([o, x]: [string, Any]) => (o === "in" ? x.includes(r[k]) : o === "not" ? !same(r[k], x) : o === "gt" ? r[k] > x : o === "gte" ? r[k] >= x : o === "lt" ? r[k] < x : o === "lte" ? r[k] <= x : true));
+  if (!Object.keys(v).some((x) => ["in", "not", "gt", "gte", "lt", "lte", "contains"].includes(x))) return k in r ? true : hit(r, v); // คีย์ผสมแบบ a_b_c
+  return Object.entries(v).every(([o, x]: [string, Any]) => (o === "contains" ? String(r[k] ?? "").includes(x) : o === "in" ? x.includes(r[k]) : o === "not" ? !same(r[k], x) : o === "gt" ? r[k] > x : o === "gte" ? r[k] >= x : o === "lt" ? r[k] < x : o === "lte" ? r[k] <= x : true));
 });
 const copy = (r: Any) => (r ? structuredClone(r) : null);
 
@@ -37,6 +37,8 @@ const take = async (who: Any) => { while (holder && holder !== who) await free; 
 let cut: (() => Promise<unknown>) | null = null;
 let cutting: Promise<unknown> = Promise.resolve();
 let lockedReads = 0;
+/** id ของระบบที่ขอล็อกแล้วล้ม (ฐานตอบช้าเกินกำหนด) */
+let stuck = "";
 const intrude = async (locked: boolean) => {
   const f = cut;
   if (!f) return;
@@ -67,11 +69,19 @@ const table = (m: string, who: Any) => new Proxy({}, { get: (_t, op: string) => 
 const client = (who: Any): Any => new Proxy({}, { get: (_t, k: string) => {
   if (k === "then") return undefined;
   if (k === "$extends") return () => client(who);
-  if (k === "$executeRaw") return async () => 0;
+  // ค่าตั้งรีวิวเขียนด้วย SQL (`jsonb_set` ทับเฉพาะคีย์เดียวของ member): พารามิเตอร์ = คีย์ · ค่า · ระบบ · ร้าน
+  if (k === "$executeRaw") return async (q: Any, ...v: Any[]) => {
+    if (!/UPDATE "AppSystem"/.test(q.join("?")) || v.length !== 4) return 0;
+    await take(who);
+    const got = (T.appSystem ?? []).filter((r) => r.id === v[2] && r.tenantId === v[3]);
+    for (const r of got) r.settings.member[v[0]] = JSON.parse(v[1]);
+    return got.length;
+  };
   if (k === "$queryRaw") return async (q: Any, ...v: Any[]) => {
     const sql = String(q?.raw ? q.join("?") : q?.sql ?? q);
     if (!/FROM "AppSystem"/.test(sql)) return [];
     if (!/FOR UPDATE/.test(sql) || !who) throw new Error("อ่าน AppSystem ด้วย SQL ต้องล็อกแถวในธุรกรรม");
+    if (stuck && v.includes(stuck)) throw new Error("canceling statement due to lock timeout");
     while (holder && holder !== who) await free; // ตรวจกับจองในจังหวะเดียว
     if (!holder) { holder = who; free = new Promise((r) => (who.release = () => { holder = null; r(); })); }
     lockedReads++;
@@ -87,12 +97,23 @@ const client = (who: Any): Any => new Proxy({}, { get: (_t, k: string) => {
   return table(k, who);
 } });
 (globalThis as Any).prisma = client(null);
-for (const [k, v] of Object.entries({ DATABASE_URL: "postgresql://none.invalid/none", DIRECT_URL: "postgresql://none.invalid/none", SESSION_SECRET: "x".repeat(40), SHARK_AI_MOCK: "1" })) process.env[k] = v;
+for (const [k, v] of Object.entries({ DATABASE_URL: "postgresql://none.invalid/none", DIRECT_URL: "postgresql://none.invalid/none", SESSION_SECRET: "x".repeat(40), SHARK_AI_MOCK: "1", RESEND_API_KEY: "re_qc_fake" })) process.env[k] = v;
+// ไม่มีทางออกเน็ต: ทุกคำขอเข้าตัวจำลองนี้ (ผู้ให้บริการอีเมลตอบตามที่ข้อสอบสั่ง)
+const mails: { to: string; key: string | null; subject: string; text: string; html?: unknown }[] = [];
+let mailStatus: (to: string) => number = () => 200;
+globalThis.fetch = (async (url: Any, init: Any) => {
+  if (String(url) !== "https://api.resend.com/emails") throw new Error(`ข้อสอบนี้ห้ามออกเน็ต: ${url}`);
+  const b = JSON.parse(init.body), to = [b.to].flat().join(",");
+  mails.push({ to, key: new Headers(init.headers).get("Idempotency-Key"), subject: b.subject, text: b.text, html: b.html });
+  const status = mailStatus(to);
+  return new Response(JSON.stringify(status === 200 ? { id: "m" } : { message: "ไม่รับ" }), { status });
+}) as Any;
 
 const vis = (await import("@/lib/modules/member/visibility")) as Any;
 const notif = (await import("@/lib/modules/member/notifications")) as Any;
 const reports = (await import("@/lib/modules/member/reports")) as Any;
 const privacy = (await import("@/lib/modules/member/privacy")) as Any;
+const reviews = (await import("@/lib/modules/member/reviews")) as Any;
 const point = (await import("@/lib/modules/point")) as Any;
 
 // ═══ LS ═══
@@ -101,7 +122,7 @@ const BOSS = { userId: "o", role: "OWNER", unitAccess: ["*"], permissions: {} };
 const SCHEDULE = { enabled: true, emails: ["a@b.co"], hour: 0, tabs: ["points"], lastSentDate: "2026-12-01" };
 const world = () => {
   T = { appSystem: [{ id: "sys", tenantId: "t", type: "MEMBER", name: "s", active: true, updatedAt: new Date(1), settings: { native: { enabled: true }, member: { visibility: { allBranches: false }, reports: { schedule: SCHEDULE }, review: { on: 1 } } } }], tenant: [{ id: "t", name: "ร้าน", slug: "s" }] };
-  cut = null; lockedReads = 0;
+  cut = null; lockedReads = 0; stuck = ""; mails.length = 0; mailStatus = () => 200;
 };
 const settings = () => T.appSystem![0]!.settings;
 const openSwitch = () => vis.setSeesAllBranches(C, BOSS, true);
@@ -154,15 +175,57 @@ const wrong = await Promise.all([
   privacy.setAutoEraseYears({ ...C, tenantId: "x" }, BOSS, 3), point.setPointExtras({ tenantId: "x", systemId: "sys" }, { requireOtp: false }),
 ].map((p: Promise<unknown>) => p.then(() => "เขียนได้", (e: Any) => (/ไม่พบระบบสมาชิก/.test(e.message) ? "" : e.message))));
 chk("LS.11", "ระบบของร้านอื่น: ไม่พบ ไม่มีอะไรถูกเขียน", wrong.every((x) => x === "") && settings().member.notifications === undefined, wrong);
+world();
+T.appSystem!.push({ ...structuredClone(T.appSystem![0]), id: "sysb", tenantId: "t2" });
+T.tenant!.push({ id: "t2", name: "ร้านสอง", slug: "s2" });
+stuck = "sys";
+const got: string[] = [];
+const round = await reports.runScheduledReports({ now: day, deps: { email: async (q: Any) => { got.push(q.subject); return { ok: true }; } } }).then((x: Any) => x, (e: Any) => `ERR ${e?.message}`);
+chk("LS.12", "ร้านแรกล็อกค่าตั้งไม่ได้ (หมดเวลา): นับว่าไม่สำเร็จ ร้านถัดไปยังได้รายงาน และร้านแรกยังไม่ถูกจดว่าส่งแล้ว", round.failed === 1 && round.sent === 1 && got.length === 1 && got[0]!.includes("ร้านสอง") && settings().member.reports.schedule.lastSentDate === "2026-12-01", { round, got });
+world();
+cut = () => reviews.setReviewSettings(C, BOSS, { rewardPoints: 30 });
+await reviews.setReviewSettings(C, BOSS, { askAfterHours: 48 });
+await cutting;
+chk("LS.13", "ค่าตั้งรีวิวสองช่องพร้อมกัน: อยู่ครบทั้งสอง คีย์อื่นไม่หาย", settings().member.review.askAfterHours === 48 && settings().member.review.rewardPoints === 30 && settings().member.visibility && settings().native?.enabled === true, settings().member.review);
+const noShop = await reviews.setReviewSettings({ ...C, tenantId: "x" }, BOSS, { askAfterHours: 5 }).then(() => "เขียนได้", (e: Any) => e.message);
+chk("LS.14", "ค่าตั้งรีวิวของร้านอื่น: ไม่พบ ไม่ถูกเขียน", /ไม่พบระบบสมาชิก/.test(noShop) && settings().member.review.askAfterHours === 48, noShop);
+const last = () => settings().member.reports.schedule.lastSentDate;
+world();
+const refusedRound = await reports.runScheduledReports({ now: day, deps: { email: async () => ({ ok: false }) } });
+chk("LS.15", "ตัวส่งตอบว่าไม่สำเร็จโดยไม่โยน: นับว่าไม่สำเร็จ และคืนวันเดิมให้ลองใหม่", refusedRound.failed === 1 && refusedRound.sent === 0 && last() === "2026-12-01", { refusedRound, last: last() });
+world();
+mailStatus = () => 500;
+const down = await reports.runScheduledReports({ now: day });
+const downLast = last();
+mailStatus = () => 200;
+const later = await reports.runScheduledReports({ now: new Date(day.getTime() + 36e5) });
+chk("LS.16", "ตัวส่งจริง ผู้ให้บริการอีเมลปฏิเสธ: ไม่ถูกจดว่าส่งแล้ว · รอบชั่วโมงถัดไปส่งใหม่และจดวันนี้ · อีเมลเป็นข้อความล้วนเหมือนเดิม", down.failed === 1 && down.sent === 0 && downLast === "2026-12-01" && later.sent === 1 && last() === "2026-12-27" && mails.length === 2 && mails[1]!.html === undefined && mails[1]!.text.includes("ส่งออก CSV"), { down, downLast, later, mails });
+world();
+settings().member.reports.schedule.emails = ["a@b.co", "bad@b.co", "0812345678@phone.shark.in.th"];
+mailStatus = (to) => (to === "bad@b.co" ? 422 : 200);
+const half = await reports.runScheduledReports({ now: day });
+const halfLast = last();
+mailStatus = () => 200;
+const rest = await reports.runScheduledReports({ now: new Date(day.getTime() + 36e5) });
+const to = mails.map((m) => m.to);
+const after = await reports.runScheduledReports({ now: new Date(day.getTime() + 72e5) });
+chk("LS.17", "ผู้รับหลายคน คนหนึ่งส่งไม่ออก: รอบถัดไปส่งเฉพาะคนที่ยังไม่ได้ คนที่ได้แล้วไม่ได้ซ้ำ · ที่อยู่จำลองของเบอร์โทรไม่ถูกส่ง", half.failed === 1 && halfLast === "2026-12-01" && rest.sent === 1 && to.join() === "a@b.co,bad@b.co,bad@b.co" && last() === "2026-12-27" && after.sent === 0 && mails.length === 3, { half, halfLast, rest, to, after });
+chk("LS.18", "วันใหม่: ทุกคนได้รายงานอีกครั้ง", (await reports.runScheduledReports({ now: new Date(day.getTime() + 864e5) })).sent === 1 && mails.length === 5, mails.map((m) => m.to));
+world();
+T.appSystem![0]!.settings.member.notifications = { respectConsent: false };
+chk("LS.19", "อ่านค่าแจ้งเตือนของระบบร้านอื่น: ได้ค่าเริ่มต้น ไม่ใช่ค่าของร้านนั้น", (await notif.getNotificationSettings({ ...C, tenantId: "x" })).respectConsent === true && (await notif.getNotificationSettings(C)).respectConsent === false);
 
 // ═══ AS ═══
-const V = "V-QRSTU7", V2 = "V-WXYZ23", CODE6 = "KLMNP4", QR = "qr-0123456789abcdef", OLD6 = "RSTUV8", PERSONAL = "PUB10-ZZTOP9";
+const V = "V-QRSTU7", V2 = "V-WXYZ23", CODE6 = "KLMNP4", QR = "qr-0123456789abcdef", OLD6 = "RSTUV8", PERSONAL = "PUB10-ZZTOP9", GC1 = "GC-48213377", SC1 = "SC-90215564";
 const NOW = Date.now();
 T = {
   appSystem: [["sys", "MEMBER"], ["rwd", "REWARD"], ["cpn", "COUPON"], ["pt", "POINT"]].map(([id, type]) => ({ id, tenantId: "t", type, name: id, active: true, settings: {}, createdAt: new Date(1) })),
   appSystemUnit: ["MEMBER:sys", "REWARD:rwd", "COUPON:cpn", "POINT:pt"].map((x) => { const [type, systemId] = x.split(":"); return { tenantId: "t", unitId: "ua", type, systemId }; }),
   businessUnit: [{ id: "ua", tenantId: "t", name: "สาขา ก", status: "ACTIVE", sortOrder: 0 }],
-  customer: [{ id: "m1", tenantId: "t", memberSystemId: "sys", homeUnitId: "ua", name: "สมชาย", memberCode: "M1", status: "ACTIVE", tier: "MEMBER", tags: [], createdAt: new Date(1), lastActivityAt: null, spent12mSatang: BigInt(0), visits12m: 0, birthDate: null }],
+  customer: [{ id: "m1", tenantId: "t", memberSystemId: "sys", homeUnitId: "ua", name: "สมชาย", memberCode: "M1", partyId: "p1", status: "ACTIVE", tier: "MEMBER", tags: [], createdAt: new Date(1), lastActivityAt: null, spent12mSatang: BigInt(0), visits12m: 0, birthDate: null }],
+  giftCard: [{ id: "g1", tenantId: "t", systemId: "sys", kind: "GIFT", number: GC1, initialSatang: 100, balanceSatang: 100, status: "ACTIVE", buyerCustomerId: "m1", ownerCustomerId: "m1", recipientContact: null, expiresAt: null, accountingDocId: null, saleId: null, vatTiming: "MONEY_VALUE", saleVatSatang: 0, preRegUseVat: null, createdAt: new Date(NOW) }],
+  pointLedger: [{ id: "l1", tenantId: "t", systemId: "pt", customerId: "m1", unitId: "ua", delta: 5, type: "ADJUST", reason: `ชดเชย voucher ${V}`, refType: null, refId: null, createdAt: new Date(NOW) }],
+  partyMergeCandidate: [{ id: "pair", tenantId: "t", partyAId: "p1", partyBId: "p2", status: "OPEN", reason: "ชื่อคล้าย", createdAt: new Date(NOW) }],
   voucher: [V, V2].map((code, i) => ({ id: `v${i}`, tenantId: "t", systemId: "sys", customerId: "m1", code, kind: "FIXED", value: 5000, config: {}, origin: "MANUAL", status: "ACTIVE", issuedAt: new Date(NOW), expiresAt: new Date(NOW + 9e8), usedAt: null, template: { name: "ลด 50" } })),
   reward: [{ id: "rw", tenantId: "t", systemId: "rwd", name: "แก้ว", kind: "ITEM" }],
   rewardRedemption: [[CODE6, QR], [OLD6, null]].map(([code, qrCode], i) => ({ id: `r${i}`, tenantId: "t", systemId: "rwd", rewardId: "rw", customerId: "m1", code, qrCode, status: "PENDING", pointsCost: 1, createdAt: new Date(NOW), expiresAt: new Date(NOW + 9e8) })),
@@ -170,10 +233,12 @@ T = {
   memberActivity: [
     { id: "a1", tenantId: "t", customerId: "m1", module: "voucher", type: "VOUCHER_ISSUED", summary: `ได้รับ voucher "ลด 50" (${V}) หมดอายุ`, data: { code: V }, refType: "Voucher", refId: "v0", unitId: "ua", actorUserId: null, createdAt: new Date(NOW) },
     { id: "a2", tenantId: "t", customerId: "m1", module: "journey", type: "JOURNEY_RUN", summary: `ออก voucher: สำเร็จ (${V2})`, data: null, refType: null, refId: null, unitId: "ua", actorUserId: null, createdAt: new Date(NOW - 1) },
+    { id: "a3", tenantId: "t", customerId: "m1", module: "pos", type: "NOTE", summary: `คืนเป็นเครดิตร้าน ${SC1} จากบัตร ${GC1} (เสื้อ V-NECK รุ่น SC-2000)`, data: null, refType: null, refId: null, unitId: "ua", actorUserId: null, createdAt: new Date(NOW - 2) },
   ],
   automationRule: [{ id: "j1", tenantId: "t", memberSystemId: "sys", scope: "MEMBER_JOURNEY", name: "วันเกิด", enabled: true, event: "x", trigger: {}, actions: [], conditions: null, holdoutPct: 0, createdAt: new Date(1), updatedAt: new Date(1), stats: null }],
   automationRun: [{ id: "run1", tenantId: "t", ruleId: "j1", customerId: "m1", parentRunId: null, stepIndex: null, isMain: true, status: "OK", detail: `ออก voucher: สำเร็จ (${V})`, startedAt: new Date(NOW), createdAt: new Date(NOW), finishedAt: new Date(NOW), payload: { steps: [{ note: V }] } }],
 };
+T.customer!.push({ ...T.customer![0], id: "m2", memberCode: "M2", partyId: "p2" });
 const mt = (await import("@/lib/modules/member/api/tools")) as Any;
 const { MEMBER_OPS } = (await import("@/lib/modules/member/api/registry")) as Any;
 const { runOpAsActor } = (await import("@/lib/api/run")) as Any;
@@ -184,12 +249,13 @@ const { MEMBER_APP_ACCESS } = (await import("@/lib/modules/member/api/app-access
 const WHO = { tenantId: "t", systemId: "sys", userId: "o", role: "OWNER", unitAccess: ["*"], permissions: {} };
 const ai = async (tool: string, args: Any) => { const o = await mt.runMemberTool(WHO, tool, args); return o.mode === "read" ? JSON.stringify(o.result) : `ERR ${JSON.stringify(o)}`; };
 const op = (id: string) => MEMBER_OPS.find((o: Any) => o.id === id);
-const as = async (actor: Any, id: string, params: Any = {}, input: Any = {}) => JSON.stringify(actor === BOT ? await op(id).handler({ actor, params, input, requestId: "q", idempotencyKey: null }) : (await runOpAsActor(op(id), actor, { input, params, requestId: "q" })).data);
-const KEY = memberApiKeyActor({ tenantId: "t", systemId: "sys", keyId: "k", keyName: "k", scopes: ["member.customer.read", "member.promo.read", "member.promo.manage", "member.loyalty.read", "member.settings.manage", "member.report.view"] });
+const as = async (actor: Any, id: string, params: Any = {}, input: Any = {}) => JSON.stringify(actor === BOT || actor === AUTO ? await op(id).handler({ actor, params, input, requestId: "q", idempotencyKey: null }) : (await runOpAsActor(op(id), actor, { input, params, requestId: "q" })).data);
+const KEY = memberApiKeyActor({ tenantId: "t", systemId: "sys", keyId: "k", keyName: "k", scopes: ["member.customer.read", "member.promo.read", "member.promo.manage", "member.loyalty.read", "member.settings.manage", "member.report.view", "member.giftcard.manage"] });
 const APP = { ...mt.userActor("t", "sys", { role: "OWNER", unitAccess: ["*"], permissions: {} }, "o"), via: "app" };
 const BOT = { ...mt.userActor("t", "sys", { role: "OWNER", unitAccess: ["*"], permissions: {} }, "o"), via: "assistant" };
+const AUTO = { ...BOT, via: "mcp-auto" };
 const inApp = async (id: string, params: Any = {}, input: Any = {}) => JSON.stringify(await MEMBER_APP_ACCESS.open[id].filter(JSON.parse(await as(APP, id, params, input)), { actor: APP, params, input }));
-const SECRETS = [V, V2, CODE6, QR, OLD6, PERSONAL];
+const SECRETS = [V, V2, CODE6, QR, OLD6, PERSONAL, GC1, SC1];
 const leaks = (s: string) => SECRETS.filter((x) => s.includes(x));
 const M = { customerId: "m1" }, P = { id: "m1" };
 
@@ -216,6 +282,33 @@ const aw = await inApp("wallet.get", P), ar = await inApp("rewards.redemptions.l
 chk("AS.14", "ทางแอป: เท่าเดิม (คนที่ส่งมอบได้เห็นรหัสรับของ · ไม่มีโค้ด voucher)", aw.includes(QR) && aw.includes(OLD6) && !aw.includes(V) && ar.includes(CODE6), { aw, ar });
 const web = await as({ ...APP, via: undefined }, "wallet.get", P);
 chk("AS.15", "คนกดยืนยันข้อเสนอ (ไม่ใช่ AI อ่าน): ไม่ถูกปิด", web.includes(V), web);
+const gl = await as(BOT, "giftcards.list"), gk = await as(KEY, "giftcards.list");
+chk("AS.16", "รายการบัตรของขวัญ (ผู้เรียก = AI): ไม่มีเลขบัตรเต็ม แถวและเลขปิดบังยังอยู่ · คีย์ API ของร้านได้เลขเต็มเท่าเดิม", leaks(gl).length === 0 && gl.includes('"g1"') && gl.includes("GC-****3377") && gk.includes(GC1), { gl, gk });
+const gq = async (who: Any, q: string) => (await as(who, "giftcards.list", {}, { q })).includes('"g1"');
+chk("AS.17", "ค้นบัตรของขวัญทาง AI: ส่วนของเลขไม่ตรงใบใด · เลขครบ (มี/ไม่มี GC-) ค้นได้ · คีย์ API ค้นบางส่วนได้เท่าเดิม", !(await gq(BOT, "GC-4")) && !(await gq(BOT, "4821337")) && !(await gq(BOT, "3377")) && (await gq(BOT, GC1.toLowerCase())) && (await gq(BOT, GC1.slice(3))) && (await gq(KEY, "4821")));
+const cmp = await as(BOT, "members.duplicates.compare", { pairId: "pair" }), cmpKey = await as(APP, "members.duplicates.compare", { pairId: "pair" }), led = await as(BOT, "points.ledger", P);
+chk("AS.18", "เทียบสมาชิกซ้ำ และสมุดแต้มทาง AI: ไม่มีโค้ดเต็มในไทม์ไลน์/เหตุผล · คนดูในแอปเห็นตามเดิม", leaks(cmp).length === 0 && cmp.includes("ได้รับ voucher") && cmpKey.includes(V) && leaks(led).length === 0 && led.includes("ชดเชย voucher"), { cmp: leaks(cmp), n: cmp.length, led });
+const { CODE_IN_TEXT, agentSecretsOf, AGENT_SECRET_OPS, AGENT_CLEARED_OPS } = (await import("@/lib/modules/member/api/agent-secrets")) as Any;
+const swap = (t: string) => t.replace(CODE_IN_TEXT, "#");
+const REAL = ["V-ABC234", "V-ABCDE23456", "GC-00000000", "SC-12345678", "ใบ(V-QRSTU7)หมด", "เลขGC-48213377แล้ว"], PLAIN = ["V-NECK", "V-NECKS", "V-LINE", "SC-2000", "SC-20", "GC-1234", "V-ABC2345", "V-ABCD10", "GC-123456789", "GC-ABCDEFGH", "SC-20261", "SV-ABC234", "GC-****3377"];
+const missed = REAL.filter((t) => swap(t) === t), over = PLAIN.filter((t) => swap(t) !== t);
+chk("AS.19", "รูปโค้ดในข้อความ: โค้ดจริง (V- 6/10 ตัว · GC-/SC- 8 หลัก) ถูกปิด · คำธรรมดาไม่ถูกปิด", missed.length === 0 && over.length === 0, { missed, over });
+const tl = await ai("member_activity", M);
+chk("AS.20", "ไทม์ไลน์ทาง AI ที่มีเลข GC-/SC-: ปิดเลขบัตร คำ V-NECK และ SC-2000 ยังอ่านได้", !tl.includes(GC1) && !tl.includes(SC1) && tl.includes("V-NECK") && tl.includes("SC-2000") && tl.includes("คืนเป็นเครดิตร้าน"), tl);
+const auto: [string, Any, string][] = [["wallet.get", P, "v0"], ["vouchers.list", {}, "v0"], ["vouchers.forMember", P, "v0"], ["rewards.redemptions.list", {}, "r0"], ["coupons.list", {}, "c1"], ["giftcards.list", {}, "g1"], ["members.activity", P, "ได้รับ voucher"], ["members.get", P, "ได้รับ voucher"]];
+const loose: Any[] = [];
+for (const [id, params, must] of auto) { const s = await as(AUTO, id, params); if (leaks(s).length || !s.includes(must)) loose.push([id, leaks(s)]); }
+if ((await as(AUTO, "vouchers.list", {}, { q: V.slice(0, 5) })).includes('"v0"')) loose.push("vouchers.list ค้นบางส่วน");
+if ((await as(AUTO, "giftcards.list", {}, { q: "4821" })).includes('"g1"')) loose.push("giftcards.list ค้นบางส่วน");
+chk("AS.21", "AI ที่ทำทันทีไม่มีคนกด (mcp-auto): ถูกปิดเหมือน AI อื่นทุกคำสั่ง", loose.length === 0, loose);
+const readIds: string[] = MEMBER_OPS.filter((o: Any) => o.kind === "read").map((o: Any) => o.id);
+const cleared: string[] = (AGENT_CLEARED_OPS ?? []).flatMap((g: Any) => g.ops), hidden: string[] = AGENT_SECRET_OPS ?? [];
+const unsorted = readIds.filter((id) => !cleared.includes(id) && !agentSecretsOf(id)), both = cleared.filter((id) => agentSecretsOf(id)), gone = [...cleared, ...hidden].filter((id) => !readIds.includes(id)), dup = cleared.filter((id, i) => cleared.indexOf(id) !== i);
+chk("AS.22", `กวาดทะเบียน: คำสั่งอ่านทั้ง ${readIds.length} ตัวอยู่ในตารางตัวปิด หรือในรายชื่อ "ตรวจแล้วไม่คืนรหัส" อย่างใดอย่างหนึ่ง · ไม่มีชื่อค้าง · ทุกกลุ่มมีเหตุผล`, readIds.length > 90 && unsorted.length + both.length + gone.length + dup.length === 0 && (AGENT_CLEARED_OPS ?? []).every((g: Any) => g.why?.length > 5), { unsorted, both, gone, dup });
+const quote = JSON.stringify(agentSecretsOf("wallet.quote")?.({ lines: [{ kind: "VOUCHER", ref: "v0", label: V }] }) ?? V);
+chk("AS.23", "คิดส่วนลดทาง AI: voucher ที่ไม่มีชื่อ ป้ายไม่ใช่โค้ดเต็ม และยังอ้างด้วยรหัสใบได้", leaks(quote).length === 0 && quote.includes('"v0"'), quote);
+const badDoc = ["vouchers.list", "giftcards.list"].filter((id) => { const o = op(id); return !/AI/.test(o.summary) || !/\bid\b/i.test(o.input.shape.q.description) || !/AI/.test(o.input.shape.q.description); });
+chk("AS.24", "คำอธิบายช่อง q ของรายการ voucher/บัตร: บอกว่า AI เห็นแบบปิดบังและให้อ้างด้วย id", badDoc.length === 0, badDoc);
 
 console.log(`\nผ่าน ${n - fails.length}/${n}${fails.length ? ` · ตก ${fails.join(" ")}` : ""}`);
 process.exit(fails.length ? 1 : 0);
