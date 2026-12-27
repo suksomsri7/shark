@@ -20,9 +20,10 @@ import type { MemberStatus } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
 import { chatChannelToKey, getChannel, type ChannelKey } from "@/lib/core/channels";
 import { prisma } from "./db";
-import { canReadMember, coversUnit, isUnitScoped, soleUnit, type MemberActor } from "./access";
+import { canReadMember, coversUnit, soleUnit, type MemberActor } from "./access";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import type { MemberCtx } from "./privacy";
+import { mayTakeRoom } from "./visibility";
 import * as fields from "./fields";
 import {
   briefFor,
@@ -56,15 +57,15 @@ async function loadContact(ctx: MemberCtx, contactId: string) {
  * (คู่กับด่านลูกค้าปลายทางใน `linkManual`) · ไม่ใช่ = เหมือนไม่มีห้องนี้
  */
 async function assertMayTakeOver(ctx: MemberCtx, contact: ChatContactRow, viewer: MemberActor | undefined): Promise<void> {
-  if (!viewer || !isUnitScoped(viewer)) return;
-  const row = await prisma.memberChannelIdentity.findFirst({
-    where: { tenantId: ctx.tenantId, channel: chatChannelToKey(contact.channel), externalId: contact.externalUserId },
-    select: { customerId: true },
-  });
-  const ids = [row?.customerId, contact.customerId].filter((x): x is string => !!x);
-  if (ids.length === 0) return;
-  const holders = await prisma.customer.findMany({ where: { id: { in: ids }, tenantId: ctx.tenantId }, select: { homeUnitId: true } });
-  if (holders.some((h) => !coversUnit(viewer, h.homeUnitId))) throw new MemberNotFoundError(NO_CONTACT);
+  if (viewer && !(await mayTakeRoom(ctx, viewer, contact))) throw new MemberNotFoundError(NO_CONTACT);
+}
+
+/**
+ * พนักงานเคยผูกห้องนี้ผ่านระบบแชทไหม (เหตุการณ์ `CUSTOMER_LINKED` — ถอดแล้วยังอยู่ในประวัติห้อง)
+ * เบอร์ของห้องแบบนี้อาจเป็นเบอร์ที่พนักงานพิมพ์แล้วค้างไว้หลังถอด ไม่ใช่เบอร์ที่ลูกค้าให้มาทางช่องทาง
+ */
+async function staffLinkedBefore(ctx: MemberCtx, contactId: string): Promise<boolean> {
+  return (await prisma.chatConversationEvent.count({ where: { tenantId: ctx.tenantId, type: "CUSTOMER_LINKED", conversation: { contactId } } })) > 0;
 }
 
 // ───────────────────────── linkContact (§9.3 · D18) ─────────────────────────
@@ -159,6 +160,7 @@ async function linkManual(
  * - มี `customerId`/`method: "MANUAL"` → ผูกตามที่เลือกตรง ๆ (ข้ามการจับคู่อัตโนมัติ)
  * - ไม่ระบุ → idempotent: ห้องนี้ผูกอยู่แล้ว (ChatContact.customerId) → คืนค่าเดิมทันที ไม่เขียนซ้ำ ไม่ยิง event ซ้ำ
  *   ยังไม่ผูก → จับคู่อัตโนมัติผ่าน `linkIdentity` (เบอร์ → อีเมล → id ช่องทางเดิม) แล้วยิง `chat.contact.linked` ต่อ
+ *   🔴 งานอัตโนมัติ (ไม่มีคนกด) ไม่ใช้เบอร์ของห้องที่พนักงานเคยผูกมือ — ไม่งั้น "ผูกด้วยเบอร์ลูกค้าสาขาอื่น → ถอด → ส่งข้อความ" ได้สิทธิ์ล็อกอินเป็นเขา (รอบ 16)
  * - `viewer` = คนที่กด (รอบ 16 · ต้องส่งทุกครั้งที่มีคนกด): ถูกจำกัดสาขา = ผูกได้เฉพาะลูกค้าที่สังกัดสาขาตน · ไม่ส่ง = งานอัตโนมัติของแชท
  */
 export async function linkContact(ctx: MemberCtx, input: LinkContactInput, viewer?: MemberActor): Promise<LinkContactResult> {
@@ -177,10 +179,11 @@ export async function linkContact(ctx: MemberCtx, input: LinkContactInput, viewe
   }
 
   const channel = chatChannelToKey(contact.channel);
+  const phone = !viewer && contact.phone && (await staffLinkedBefore(ctx, contact.id)) ? null : contact.phone;
   const r = await linkIdentity(ctx, {
     channel,
     externalId: contact.externalUserId,
-    phone: contact.phone,
+    phone,
     email: contact.email,
     displayName: contact.displayName,
     contactId: contact.id,

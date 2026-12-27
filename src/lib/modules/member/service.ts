@@ -222,7 +222,9 @@ export async function updateCustomer(
 
   const name = patch.name !== undefined ? patch.name?.trim() || null : existing.name;
   const phone = patch.phone !== undefined ? normPhone(patch.phone) : existing.phone;
-  const email = patch.email !== undefined ? normEmail(patch.email) : existing.email;
+  // ต่างจากของเดิมแค่ตัวพิมพ์ = ไม่ได้เปลี่ยน ⇒ คงค่าเดิม (เขียนตัวเล็กทับ = ข้อมูลเก่าสองคนที่ต่างแค่ตัวพิมพ์กลายเป็นอีเมลเดียวกัน แล้วการค้นจับคนผิด)
+  const emailChanged = patch.email !== undefined && normEmail(patch.email) !== normEmail(existing.email);
+  const email = emailChanged ? normEmail(patch.email) : existing.email;
 
   if (!name && !phone) throw new Error("ต้องมีชื่อหรือเบอร์อย่างน้อย 1 อย่าง");
 
@@ -233,7 +235,7 @@ export async function updateCustomer(
     });
     if (dupPhone) throw new Error("เบอร์นี้มีสมาชิกอื่นในระบบใช้แล้ว");
   }
-  if (email && email !== existing.email?.toLowerCase()) {
+  if (email && emailChanged) {
     const dupEmail = await prisma.customer.findFirst({
       where: { memberSystemId: existing.memberSystemId, email: ciEquals(email), id: { not: customerId } },
     });

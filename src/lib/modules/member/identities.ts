@@ -24,7 +24,7 @@ export type LinkToMemberInput = {
   contactId?: string | null;
 };
 
-/** ผูก id ช่องทางภายนอกเข้ากับสมาชิกที่ระบุ — ชนกับคนอื่น = 409 (ไม่แย่งของใคร) */
+/** ผูก id ช่องทางภายนอกเข้ากับสมาชิกที่ระบุ — ชนกับคนอื่น = 409 (ไม่แย่งของใคร) · คนนั้นอยู่สาขาที่ผู้สั่งมองไม่เห็น = 404 ไม่บอกว่ามีคนผูกอยู่ (รอบ 16) */
 export async function linkIdentityToMember(
   ctx: MemberCtx,
   actor: MemberActor,
@@ -54,5 +54,5 @@ export async function linkIdentityToMember(
     displayName: input.displayName ?? null,
     contactId: input.contactId ?? null,
     ...(input.verified === undefined ? {} : { verified: input.verified }),
-  }, undefined, customerId); // เบอร์/อีเมลของคนนี้ดันไปตรงกับอีกคน (ข้อมูลซ้ำในระบบ) = โยนก่อนเขียน ให้ไปรวมคนซ้ำก่อน
+  }, actor, customerId); // เบอร์/อีเมลของคนนี้ดันไปตรงกับอีกคน (ข้อมูลซ้ำในระบบ) = โยนก่อนเขียน ให้ไปรวมคนซ้ำก่อน
 }

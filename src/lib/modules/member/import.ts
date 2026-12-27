@@ -17,7 +17,7 @@ import { publicOrigin } from "@/lib/core/origin";
 import * as party from "@/lib/modules/party";
 import { prisma } from "./db";
 import { coversUnit, hasMemberPerm, soleUnit, type MemberActor } from "./access";
-import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
+import { MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberValueTakenError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import * as fieldsMod from "./fields";
 import * as profile from "./profile";
@@ -361,6 +361,12 @@ export async function importMembers(
   let candidates = 0;
   let failed = 0;
   const errors: ImportRowError[] = [];
+  /** ผิดเฉพาะแถวนี้ (ค่าห้ามซ้ำไปตรงกับคนอื่น) → จดแล้วแถวอื่นเดินต่อ · อย่างอื่นโยนต่อ */
+  const rowFailed = (row: number, e: unknown, alsoNotFound = false) => {
+    if (!(e instanceof MemberValueTakenError || (alsoNotFound && e instanceof MemberNotFoundError))) throw e;
+    failed++;
+    errors.push({ row, message: e.message });
+  };
 
   for (let i = 0; i < input.rows.length; i++) {
     const row = input.rows[i]!;
@@ -384,23 +390,26 @@ export async function importMembers(
         await profile.updateMember(ctx, actor, existing.id, { fields: values });
         updated++;
       } catch (e) {
-        if (!(e instanceof MemberNotFoundError)) throw e;
-        // คนเดิมสังกัดสาขาที่ผู้นำเข้าไม่ได้ดูแล (รอบ 16) — แถวนี้ไม่แก้ แถวอื่นเดินต่อ
-        failed++;
-        errors.push({ row: rowNum, message: e.message });
+        rowFailed(rowNum, e, true); // ไม่พบ = คนเดิมสังกัดสาขาที่ผู้นำเข้าไม่ได้ดูแล (รอบ 16) — แถวนี้ไม่แก้
       }
       continue;
     }
 
     const { core, rest } = splitCoreFields(values);
-    const res = await profile.createMember(ctx, actor, {
-      ...core,
-      fields: rest,
-      source,
-      sourceDetail: fileName ? { fileName } : undefined,
-      homeUnitId,
-      tags: importTags,
-    });
+    let res: profile.CreateMemberResult;
+    try {
+      res = await profile.createMember(ctx, actor, {
+        ...core,
+        fields: rest,
+        source,
+        sourceDetail: fileName ? { fileName } : undefined,
+        homeUnitId,
+        tags: importTags,
+      });
+    } catch (e) {
+      rowFailed(rowNum, e);
+      continue;
+    }
     if (!res.created) {
       skipped++; // createMember ตัดสินเองว่าซ้ำ (เกิดได้เฉพาะโหมด candidate ที่ไม่เช็คซ้ำล่วงหน้า)
       continue;

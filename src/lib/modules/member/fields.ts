@@ -34,7 +34,7 @@ import { ciEquals } from "@/lib/core/ci-equals";
 import { prisma } from "./db";
 import type { MemberActor } from "./access";
 import type { SensitiveDecision, SensitiveTargetType } from "./privacy";
-import { MemberInputError, MemberNotFoundError } from "./errors";
+import { MemberInputError, MemberNotFoundError, MemberValueTakenError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import { TEMPLATES, type MemberTemplateField, type MemberTemplateSection } from "./templates";
 
@@ -1640,7 +1640,7 @@ async function assertValueNotTaken(
     // อีเมลที่ต่างแค่ตัวพิมพ์ = คนเดียวกัน (การจับคู่ช่องทาง/ตรวจซ้ำตอนสมัครเทียบแบบไม่สนตัวพิมพ์) · ของเดิมที่ซ้ำอยู่แล้วและไม่ได้เปลี่ยนคน = ไม่ขวาง
     if (target.column === "email" && String(value).toLowerCase() !== (customer.email ?? "").toLowerCase()) {
       const twin = await db.customer.count({ where: { tenantId: ctx.tenantId, memberSystemId: ctx.systemId, id: { not: customerId }, email: ciEquals(String(value)) } });
-      if (twin > 0) throw new Error(`มีสมาชิกคนอื่นใช้ ${field.label} "${shown}" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่`);
+      if (twin > 0) throw new MemberValueTakenError(`มีสมาชิกคนอื่นใช้ ${field.label} "${shown}" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่`);
     }
     const taken = await db.customer.count({
       where: {
@@ -1650,7 +1650,7 @@ async function assertValueNotTaken(
         ...({ [target.column as string]: systemColumnValue(field, value) } as Prisma.CustomerWhereInput),
       },
     });
-    if (taken > 0) throw new Error(`มีสมาชิกคนอื่นใช้ ${field.label} "${shown}" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่`);
+    if (taken > 0) throw new MemberValueTakenError(`มีสมาชิกคนอื่นใช้ ${field.label} "${shown}" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่`);
     return;
   }
   const cell = cellOf(field.type, value);
@@ -1682,7 +1682,7 @@ async function assertValueNotTaken(
       break;
   }
   const taken = await db.memberFieldValue.count({ where: match });
-  if (taken > 0) throw new Error(`มีสมาชิกคนอื่นใช้ค่า "${shown}" ในฟิลด์ "${field.label}" อยู่แล้ว — ฟิลด์นี้ตั้งไว้ว่าห้ามซ้ำ`);
+  if (taken > 0) throw new MemberValueTakenError(`มีสมาชิกคนอื่นใช้ค่า "${shown}" ในฟิลด์ "${field.label}" อยู่แล้ว — ฟิลด์นี้ตั้งไว้ว่าห้ามซ้ำ`);
 }
 
 // ───────────────────────── ตัวกรอง → Prisma where ของ Customer ─────────────────────────

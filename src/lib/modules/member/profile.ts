@@ -25,7 +25,7 @@ import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
-import { actorScopeWhere, inOwnBranches, seesAllBranches } from "./visibility";
+import { actorScopeWhere, inOwnBranches, mayTakeRoom, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
 import * as fields from "./fields";
@@ -1527,7 +1527,7 @@ async function nameCandidates(ctx: MemberCtx, displayName: string | null | undef
  * native M5a รอบแก้ที่หก ▸ `viewer` = คนที่สั่ง (`members.resolve`): ถูกจำกัดสาขาแล้วเบอร์/อีเมล **หรือ** id ช่องทางเป็นของคนสาขาอื่น = "ไม่ตรงกับใคร" และไม่ผูกอะไร
  *   (ผูกช่องทาง = แก้ไขสมาชิก ⇒ ไม่ถามสวิตช์) · ลำดับจับคู่ไม่เปลี่ยน: เบอร์เป็นของคนสาขาอื่น = ไม่เลื่อนไปลองอีเมล/id ช่องทาง ◂
  * รอบ 16: ผูกได้ = ล็อกอินเป็นลูกค้าคนนั้นได้ ⇒ `viewer` ผูกได้เฉพาะคนที่**สังกัด**สาขาตน · แค่เคยแวะ = ตอบว่าเป็นใคร (ไม่มี `identityId`) แต่ไม่เขียนอะไร
- * `onlyId` = ผู้เรียกรู้แล้วว่าจะผูกให้ใคร: เบอร์/อีเมลชี้คนอื่น = โยนก่อนเขียน
+ * `onlyId` = ผู้เรียกรู้แล้วว่าจะผูกให้ใคร: เบอร์/อีเมลชี้คนอื่น = โยนก่อนเขียน · คนนั้นถูกรวมไปแล้ว = ไม่ผูก · id ช่องทาง/ห้องเป็นของคนที่ `viewer` มองไม่เห็น = "ไม่พบ" (ไม่บอกว่ามีคนผูกอยู่)
  */
 export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, viewer?: MemberActor, onlyId?: string): Promise<LinkIdentityResult> {
   const channel = assertChannel(input.channel);
@@ -1546,8 +1546,8 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
   let matched = byPhone ?? byEmail;
   if (onlyId && matched?.id !== onlyId) {
     if (matched) throw new MemberInputError("เบอร์หรืออีเมลของสมาชิกคนนี้ตรงกับสมาชิกอีกคนในระบบ — รวมคนซ้ำให้เรียบร้อยก่อนแล้วค่อยผูกช่องทาง");
-    matched = await prisma.customer.findFirst({ where: { id: onlyId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId } }); // อีเมลเก่าที่เก็บเป็นตัวพิมพ์ใหญ่ค้นไม่เจอ
-    if (!matched) throw new MemberNotFoundError();
+    matched = await prisma.customer.findFirst({ where: { id: onlyId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: { not: "MERGED" } } }); // อีเมลเก่าที่เก็บเป็นตัวพิมพ์ใหญ่ค้นไม่เจอ
+    if (!matched) return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
   }
   const matchedBy: LinkIdentityResult["matchedBy"] = byPhone ? "PHONE" : matched ? "EMAIL" : existing ? "CHANNEL_ID" : null;
 
@@ -1556,14 +1556,14 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
     // ตรวจทั้งคนที่เบอร์/อีเมลชี้ และเจ้าของ id ช่องทางเดิม ก่อนกติกาชนกันข้างล่าง (ซึ่งบอกว่ามีคนผูกอยู่และเขียนคู่ซ้ำ)
     const holder = existing && existing.customerId !== matched?.id ? await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId }, select: { id: true, homeUnitId: true } }) : null;
     for (const hit of [matched, holder]) {
+      if (hit && onlyId && !(await inOwnBranches(ctx, viewer, hit))) throw new MemberNotFoundError();
       if (hit && !(await inOwnBranches(ctx, viewer, hit))) return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
       if (hit && !coversUnit(viewer, hit.homeUnitId)) mayLink = false;
     }
-    // ห้องแชทที่แนบมาเป็นของลูกค้าสาขาอื่นอยู่ = ไม่ย้ายห้อง
+    // ห้องแชทที่แนบมา (หรือบัญชีแชทของห้องนั้น) เป็นของลูกค้าสาขาอื่นอยู่ = ไม่ย้ายห้อง — ด่านเดียวกับแผงแชท
     const roomId = trimOrNull(input.contactId);
-    const room = roomId ? await prisma.chatContact.findFirst({ where: { id: roomId, tenantId: ctx.tenantId }, select: { customerId: true } }) : null;
-    const guest = room?.customerId ? await prisma.customer.findFirst({ where: { id: room.customerId, tenantId: ctx.tenantId }, select: { homeUnitId: true } }) : null;
-    if (guest && !coversUnit(viewer, guest.homeUnitId)) mayLink = false;
+    const room = roomId ? await prisma.chatContact.findFirst({ where: { id: roomId, tenantId: ctx.tenantId }, select: { channel: true, externalUserId: true, customerId: true } }) : null;
+    if (room && !(await mayTakeRoom(ctx, viewer, room))) mayLink = false;
   }
 
   // ชนกัน: id ช่องทางนี้เป็นของอีกคน — ระบบไม่เดา ให้คนตัดสิน (พร้อมคู่ "อาจเป็นคนเดียวกัน")

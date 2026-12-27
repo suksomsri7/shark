@@ -14,6 +14,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/core/audit";
+import { chatChannelToKey } from "@/lib/core/channels";
 import { canManagePrivacy, coversUnit, isUnitScoped, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
 import { prisma } from "./db";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
@@ -35,6 +36,26 @@ export async function inOwnBranches(
     where: { tenantId: ctx.tenantId, customerId: customer.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } },
   });
   return seen > 0;
+}
+
+/**
+ * คนที่กดย้ายห้องแชทนี้ (และบัญชีแชทของห้อง) ไปให้ลูกค้าคนอื่นได้ไหม (รอบ 16) — ผูกห้องได้ = ลูกค้าคนนั้นล็อกอินด้วยบัญชีแชทนี้ได้
+ * ถูกจำกัดสาขา = ไม่ได้เมื่อห้อง **หรือ** บัญชีแชทของห้องเป็นของลูกค้าที่ไม่ได้สังกัดสาขาตน (ห้องที่ยังไม่บันทึกลูกค้าแต่บัญชีผูกอยู่แล้วก็นับ)
+ */
+export async function mayTakeRoom(
+  ctx: Pick<Ctx, "tenantId">,
+  viewer: MemberActor,
+  room: { channel: Parameters<typeof chatChannelToKey>[0]; externalUserId: string; customerId: string | null },
+): Promise<boolean> {
+  if (!isUnitScoped(viewer)) return true;
+  const row = await prisma.memberChannelIdentity.findFirst({
+    where: { tenantId: ctx.tenantId, channel: chatChannelToKey(room.channel), externalId: room.externalUserId },
+    select: { customerId: true },
+  });
+  const ids = [row?.customerId, room.customerId].filter((x): x is string => !!x);
+  if (ids.length === 0) return true;
+  const holders = await prisma.customer.findMany({ where: { id: { in: ids }, tenantId: ctx.tenantId }, select: { homeUnitId: true } });
+  return holders.every((h) => coversUnit(viewer, h.homeUnitId));
 }
 
 /** รายการมีมูลค่าหนึ่งรายการ: ของสมาชิกคนไหน และเกิดที่สาขาไหน (ว่าง = ไม่รู้ ⇒ ใช้สาขาสังกัดของสมาชิก) */
