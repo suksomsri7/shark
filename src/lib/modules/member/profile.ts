@@ -1525,9 +1525,11 @@ async function nameCandidates(ctx: MemberCtx, displayName: string | null | undef
  * ชนกัน (id นี้เป็นของคนหนึ่ง แต่เบอร์/อีเมลชี้อีกคน) → CONFLICT + บันทึกคู่ "อาจเป็นคนเดียวกัน"
  * ทางเข้าของระบบ (แชท/อีคอมเมิร์ซ/LIFF) ไม่มี actor — ด่านสิทธิ์อยู่ที่ผู้เรียก
  * native M5a รอบแก้ที่หก ▸ `viewer` = คนที่สั่ง (`members.resolve`): ถูกจำกัดสาขาแล้วเบอร์/อีเมล **หรือ** id ช่องทางเป็นของคนสาขาอื่น = "ไม่ตรงกับใคร" และไม่ผูกอะไร
- *   (ผูกช่องทาง = แก้ไขสมาชิก ⇒ เฉพาะสาขาตน ไม่ถามสวิตช์) · ลำดับจับคู่ไม่เปลี่ยน: เบอร์เป็นของคนสาขาอื่น = ไม่เลื่อนไปลองอีเมล/id ช่องทาง ◂
+ *   (ผูกช่องทาง = แก้ไขสมาชิก ⇒ ไม่ถามสวิตช์) · ลำดับจับคู่ไม่เปลี่ยน: เบอร์เป็นของคนสาขาอื่น = ไม่เลื่อนไปลองอีเมล/id ช่องทาง ◂
+ * รอบ 16: ผูกได้ = ล็อกอินเป็นลูกค้าคนนั้นได้ ⇒ `viewer` ผูกได้เฉพาะคนที่**สังกัด**สาขาตน · แค่เคยแวะ = ตอบว่าเป็นใคร (ไม่มี `identityId`) แต่ไม่เขียนอะไร
+ * `onlyId` = ผู้เรียกรู้แล้วว่าจะผูกให้ใคร: เบอร์/อีเมลชี้คนอื่น = โยนก่อนเขียน
  */
-export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, viewer?: MemberActor): Promise<LinkIdentityResult> {
+export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, viewer?: MemberActor, onlyId?: string): Promise<LinkIdentityResult> {
   const channel = assertChannel(input.channel);
   const externalId = String(input.externalId ?? "").trim();
   if (!externalId) throw new MemberInputError("ไม่มีรหัสผู้ใช้ของช่องทางนี้ส่งมา จึงผูกกับสมาชิกไม่ได้");
@@ -1541,21 +1543,28 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
 
   const byPhone = phone ? await findExisting(ctx, { phone }) : null;
   const byEmail = !byPhone && email ? await findExisting(ctx, { email }) : null;
-  const matched = byPhone ?? byEmail;
-  const matchedBy: LinkIdentityResult["matchedBy"] = byPhone ? "PHONE" : byEmail ? "EMAIL" : existing ? "CHANNEL_ID" : null;
+  let matched = byPhone ?? byEmail;
+  if (onlyId && matched?.id !== onlyId) {
+    if (matched) throw new MemberInputError("เบอร์หรืออีเมลของสมาชิกคนนี้ตรงกับสมาชิกอีกคนในระบบ — รวมคนซ้ำให้เรียบร้อยก่อนแล้วค่อยผูกช่องทาง");
+    matched = await prisma.customer.findFirst({ where: { id: onlyId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId } }); // อีเมลเก่าที่เก็บเป็นตัวพิมพ์ใหญ่ค้นไม่เจอ
+    if (!matched) throw new MemberNotFoundError();
+  }
+  const matchedBy: LinkIdentityResult["matchedBy"] = byPhone ? "PHONE" : matched ? "EMAIL" : existing ? "CHANNEL_ID" : null;
 
+  let mayLink = true;
   if (viewer && isUnitScoped(viewer)) {
     // ตรวจทั้งคนที่เบอร์/อีเมลชี้ และเจ้าของ id ช่องทางเดิม ก่อนกติกาชนกันข้างล่าง (ซึ่งบอกว่ามีคนผูกอยู่และเขียนคู่ซ้ำ)
     const holder = existing && existing.customerId !== matched?.id ? await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId }, select: { id: true, homeUnitId: true } }) : null;
     for (const hit of [matched, holder]) {
       if (hit && !(await inOwnBranches(ctx, viewer, hit))) return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
+      if (hit && !coversUnit(viewer, hit.homeUnitId)) mayLink = false;
     }
   }
 
   // ชนกัน: id ช่องทางนี้เป็นของอีกคน — ระบบไม่เดา ให้คนตัดสิน (พร้อมคู่ "อาจเป็นคนเดียวกัน")
   if (existing && matched && matched.id !== existing.customerId) {
     const other = await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId } });
-    if (other?.partyId && matched.partyId) {
+    if (mayLink && other?.partyId && matched.partyId) {
       await party.recordMergeCandidatePair(ctx.tenantId, other.partyId, matched.partyId, byPhone ? "PHONE" : "NAME_SIMILAR");
     }
     throw new MemberConflictError(
@@ -1568,6 +1577,7 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
   if (!customerId) {
     return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
   }
+  if (!mayLink) return { customerId, matchedBy, candidates: [] };
 
   const now = new Date();
   const identityId = await prisma.$transaction(async (tx) => {
@@ -1654,7 +1664,9 @@ export async function unlinkIdentity(ctx: MemberCtx, actor: MemberActor, identit
     throw new MemberForbiddenError("ถอดการผูกช่องทางได้เฉพาะผู้จัดการขึ้นไป — แจ้งผู้จัดการสาขาให้ช่วยดำเนินการ");
   }
   const row = await prisma.memberChannelIdentity.findFirst({ where: { id: identityId, tenantId: ctx.tenantId } });
-  if (!row) throw new MemberNotFoundError("ไม่พบการผูกช่องทางนี้ (อาจถูกถอดไปแล้ว)");
+  // รอบ 16: เจ้าของแถวต้องอยู่ในระบบสมาชิกนี้และสังกัดสาขาที่คนนี้ดูแล — ไม่ใช่ = เหมือนไม่มีแถวนี้
+  const holder = row && (await prisma.customer.findFirst({ where: { id: row.customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId }, select: { homeUnitId: true } }));
+  if (!row || !holder || !coversUnit(actor, holder.homeUnitId)) throw new MemberNotFoundError("ไม่พบการผูกช่องทางนี้ (อาจถูกถอดไปแล้ว)");
   await prisma.memberChannelIdentity.delete({ where: { id: row.id } });
   await writeAudit({
     tenantId: ctx.tenantId,

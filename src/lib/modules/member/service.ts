@@ -233,9 +233,9 @@ export async function updateCustomer(
     });
     if (dupPhone) throw new Error("เบอร์นี้มีสมาชิกอื่นในระบบใช้แล้ว");
   }
-  if (email && email !== existing.email) {
+  if (email && email !== existing.email?.toLowerCase()) {
     const dupEmail = await prisma.customer.findFirst({
-      where: { memberSystemId: existing.memberSystemId, email, id: { not: customerId } },
+      where: { memberSystemId: existing.memberSystemId, email: ciEquals(email), id: { not: customerId } },
     });
     if (dupEmail) throw new Error("อีเมลนี้มีสมาชิกอื่นในระบบใช้แล้ว");
   }

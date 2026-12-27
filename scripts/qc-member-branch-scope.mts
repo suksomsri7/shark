@@ -1,6 +1,7 @@
 // QC — รอบ 16: งานหลังร้านที่แตะมูลค่า จำกัดตามสาขาเสมอ (ฐานจริง QC) · ทางบริการ + ทาง REST/แอป + ข้อเสนอ AI ที่คนกดยืนยัน
 //   X = ข้ามระบบสมาชิกในร้านเดียวกัน (บั๊กเดิม) · W = หกงาน × ใคร × สวิตช์ · B = คนเคยซื้อ · R = สาขาที่แลก · S = ย้อนตราตัวเอง · U = สาขาที่ส่งมอบ · L = ทางเก่า
 //   รอบ 16ข: Y = ของมูลค่าที่เหลือ + แก้ไข/รวม/ลบ · H = ย้ายสาขาสังกัด + ลูกค้าไม่มีสังกัด · D = แลกจากหน้าเว็บ/สวิตช์ปิด · K = หน้าขายจริง + งานของบิล · P = ผู้เสนอที่จำกัดสาขา
+//   รอบ 16ค (ต่อท้าย Y): แผงแชทผูก/สมัครจากแชท · members.resolve · identities.link/unlink · นำเข้าไฟล์ · ลบข้อมูลที่ลูกค้าขอไว้ก่อน — ตามด้วยล็อกอินไลน์จริง
 //
 // ร้านชั่วคราว `qc-m16-<rand>-*` สร้างเองลบเองเมื่อจบ (ไม่แตะ seed) · ต้องมีคอลัมน์ RewardRedemption.redeemedUnitId แล้ว
 // คู่กับชุดฐานปลอม scripts/qc-member-branch-scope-unit.mts
@@ -140,7 +141,7 @@ try {
     return JSON.stringify(await Promise.all([
       P.pointLedger.aggregate({ where: w, _sum: { delta: true }, _count: { _all: true } }), P.stampEvent.count({ where: w }), P.stampCardProgress.aggregate({ where: w, _sum: { stamps: true } }),
       P.rewardRedemption.groupBy({ by: ["status"], where: w, _count: { _all: true }, orderBy: { status: "asc" } }), P.voucher.groupBy({ by: ["status"], where: w, _count: { _all: true }, orderBy: { status: "asc" } }),
-      P.customer.findMany({ where: w, select: { id: true, tierDefId: true, homeUnitId: true, status: true, ownerUserId: true, name: true }, orderBy: { id: "asc" } }), P.coupon.count({ where: w }), P.memberChannelIdentity.count({ where: w }), P.memberPrivacyRequest.count({ where: w }),
+      P.customer.findMany({ where: w, select: { id: true, tierDefId: true, homeUnitId: true, status: true, ownerUserId: true, name: true }, orderBy: { id: "asc" } }), P.coupon.count({ where: w }), P.memberChannelIdentity.findMany({ where: w, select: { id: true, customerId: true, externalId: true, verified: true }, orderBy: { id: "asc" } }), P.memberPrivacyRequest.count({ where: w }),
       P.giftCard.findMany({ where: w, select: { id: true, status: true, ownerCustomerId: true }, orderBy: { id: "asc" } }), P.memberSubscription.groupBy({ by: ["status"], where: w, _count: { _all: true }, orderBy: { status: "asc" } }), P.memberTierHistory.count({ where: w }), P.approvalRequest.count({ where: w }), P.pointAdjustRequest.count({ where: w }),
     ]));
   };
@@ -360,6 +361,140 @@ try {
     await setAll(false);
     const tag = [await app(mgrA, "PUT", `/members/${mVisit}/tags`, { add: ["ก"] }), await app(mgrA, "PUT", `/members/${mB}/tags`, { add: ["ก"] })];
     chk("Y.tags", "ติดแท็กในแอปคงเดิม: คนที่เคยซื้อที่สาขา ก ได้ · คนสาขา ข ไม่พบ", tag[0]!.ok && tag[1]!.status === 404, tag);
+  }
+
+  // ═══ Y (รอบ 16ค) ผูกช่องทาง · นำเข้าไฟล์ · ลบข้อมูลที่ลูกค้าขอไว้ก่อน ═══
+  console.log("── Y ผูกช่องทาง · นำเข้า · ลบข้อมูล ──");
+  {
+    await cool();
+    await P.approvalPolicy.deleteMany({ where: { tenantId: T } });
+    const { createRequire } = await import("node:module");
+    const { resolve } = await import("node:path");
+    const req = createRequire(import.meta.url);
+    let me: Who = mgrA;
+    const stub = (f: string, exports: Any) => { req.cache[f] = { id: f, filename: f, path: resolve(f, ".."), loaded: true, exports: { ...(req.cache[f]?.exports ?? {}), ...exports }, children: [], paths: [] } as never; };
+    stub(resolve(import.meta.dirname, "../src/lib/core/context.ts"), { requireTenant: async () => ({ user: { id: me.userId }, active: { tenantId: T, tenant: { id: T }, role: me.role, unitAccess: me.unitAccess, permissions: me.permissions } }) });
+    stub(req.resolve("next/cache"), { revalidatePath: () => {} });
+    const chatA = (await import("@/lib/modules/member/chat-actions" as string)) as Any;
+    const importA = (await import("@/lib/modules/member/import-actions" as string)) as Any;
+    const { loginWithLine } = (await import("@/lib/modules/member/customer-session")) as Any;
+    const privacy = (await import("@/lib/modules/member/privacy")) as Any;
+    const { linkContact } = (await import("@/lib/modules/member")) as Any;
+    const CHAT = (await createSystem(T, "CHAT", `แชท ${rand}`)).id as string;
+    await P.chatSetting.upsert({ where: { systemId: CHAT }, create: { tenantId: T, systemId: CHAT, memberSystemId: SYS }, update: { memberSystemId: SYS } });
+    const phoneOf = async (id: string) => (await P.customer.findUnique({ where: { id }, select: { phone: true } })).phone as string;
+    const newPhone = () => `08${String(10_000_000 + ((parseInt(rand, 16) + ++tel * 7919) % 89_999_999))}`;
+    /** ห้องแชทไลน์ใหม่ (บัญชีไลน์ใหม่ทุกครั้ง) · `held` = บัญชีไลน์นี้ผูกกับใครอยู่แล้ว */
+    const room = async (held?: string, phone?: string) => {
+      const line = `U${TAG}${++seq}`;
+      const c = (await P.chatContact.create({ data: { tenantId: T, systemId: CHAT, channel: "LINE", externalUserId: line, displayName: `ห้อง ${rand}`, ...(phone ? { phone } : {}) } })).id as string;
+      const v = (await P.chatConversation.create({ data: { tenantId: T, systemId: CHAT, channel: "LINE", contactId: c, lastMessagePreview: "สวัสดี", lastMessageAt: new Date() } })).id as string;
+      if (held) await P.memberChannelIdentity.create({ data: { tenantId: T, customerId: held, channel: "LINE", externalId: line, linkedBy: "MANUAL" } });
+      return { line, c, v };
+    };
+    type Room = Awaited<ReturnType<typeof room>>;
+    const act = (r: Any): Out => ({ ok: r.ok, status: r.ok ? 200 : 0, msg: r.reason ?? "", val: r.data });
+    const pick = async (w: Who, r: Room, customerId: string) => { me = w; return act(await chatA.linkContactAction(r.v, { contactId: r.c, customerId, method: "MANUAL" })); };
+    const auto = async (w: Who, r: Room) => { me = w; return act(await chatA.linkContactAction(r.v, { contactId: r.c, method: "AUTO" })); };
+    const signup = async (w: Who, r: Room, phone: string) => { me = w; return act(await chatA.registerFromChatAction(r.v, { contactId: r.c, firstName: `แชท${rand}`, phone })); };
+    /** เข้าสู่ระบบลูกค้าด้วยบัญชีไลน์นี้ → เป็นใคร (null = ไม่ได้ session) */
+    const loginAs = async (line: string) => {
+      const from = await P.customerSession.count({ where: { tenantId: T } });
+      const r = await loginWithLine(`${TAG}-a`, { lineUserId: line });
+      if (r.needsJoin) return null;
+      if ((await P.customerSession.count({ where: { tenantId: T } })) !== from + 1) return "ไม่มีแถว session";
+      return (await P.customerSession.findFirst({ where: { tenantId: T }, orderBy: { createdAt: "desc" } })).customerId as string;
+    };
+    const roomOf = async (r: Room) => (await P.chatContact.findUnique({ where: { id: r.c } })).customerId as string | null;
+
+    const bad: unknown[] = [];
+    for (const on of [false, true]) {
+      await setAll(on);
+      const g = await room();
+      const ghost = await pick(mgrA, g, GHOST);
+      for (const [n, m] of [["ไกล", mB], ["เคยซื้อ", mVisit], ["ไร้สังกัด", mNone]] as const) {
+        const [a, b, held] = [await room(), await room(), await room(m)];
+        const s0 = await snap();
+        const got = [await pick(mgrA, a, m), await signup(mgrA, b, await phoneOf(m)), await pick(mgrA, held, mA), await signup(mgrA, held, newPhone())];
+        const who = [await loginAs(a.line), await loginAs(b.line), await loginAs(held.line)];
+        if (got.some((r) => r.ok) || got[0]!.msg !== ghost.msg || !got[2]!.msg.startsWith("ไม่พบ") || !got[3]!.msg.startsWith("ไม่พบ") || !got[1]!.msg.includes("ให้ผู้จัดการตรวจ") || (await snap()) !== s0 || JSON.stringify(who) !== JSON.stringify([null, null, m]) || (await roomOf(a)) || (await roomOf(b)) || (await roomOf(held))) bad.push([on, n, got, ghost, who]);
+      }
+    }
+    chk("Y.chat.1", "แผงแชท (ผูกกับสมาชิก · สมัครใหม่จากแชทด้วยเบอร์ของเขา · แย่งไลน์ที่ผูกอยู่): คนจำกัดสาขากับลูกค้าสาขา ข/ที่แค่เคยซื้อ/ไม่มีสังกัด = ไม่ได้ ไม่ขยับ · ล็อกอินไลน์นั้นไม่ได้ session ของเขา", bad.length === 0, bad);
+    await setAll(false);
+    const [r1, r2, r3, r4, r5] = [await room(), await room(), await room(), await room(mB), await room()];
+    const yes = [await pick(mgrA, r1, mA), await signup(mgrA, r2, newPhone()), await signup(mgrA, r3, await phoneOf(mA)), await pick(owner, r4, mNone), await signup(mgrAC, r5, newPhone())];
+    const homes = [await P.customer.findUnique({ where: { id: yes[1]!.val?.customerId ?? GHOST } }), await P.customer.findUnique({ where: { id: yes[4]!.val?.customerId ?? GHOST } })];
+    chk("Y.chat.2", "แผงแชท: ลูกค้าสาขาตน · คนใหม่ · คนเดิมสาขาตน · เจ้าของ = ได้ และล็อกอินไลน์ได้ · คนใหม่สังกัดสาขาเดียวที่ผู้กดดูแล (ดูแลสองสาขา = ว่าง)", yes.every((r) => r.ok) && (await loginAs(r1.line)) === mA && (await loginAs(r2.line)) === yes[1]!.val.customerId && (await loginAs(r3.line)) === mA && (await loginAs(r4.line)) === mNone && homes[0]?.homeUnitId === UA && homes[1]?.homeUnitId === null, [yes, homes.map((h) => h?.homeUnitId)]);
+    const [a1, a2] = [await room(undefined, await phoneOf(mB)), await room(undefined, await phoneOf(mB))];
+    const byHand = await auto(mgrA, a1);
+    await linkContact({ tenantId: T, systemId: SYS, actorUserId: null }, { contactId: a2.c });
+    chk("Y.chat.3", "จับคู่เองจากเบอร์ในห้อง: คนจำกัดสาขากดกับเบอร์ของคนสาขา ข = ไม่ผูก · งานอัตโนมัติของแชทเหมือนเดิม", byHand.ok && byHand.val.customerId === null && (await loginAs(a1.line)) === null && (await loginAs(a2.line)) === mB, [byHand, await roomOf(a2)]);
+
+    await cool();
+    const line = () => `U${TAG}${++seq}`;
+    const res = async (w: Who, phone: string, externalId: string) => op("members.resolve", w, {}, { channel: "LINE", externalId, phone });
+    const [l1, l2, l3] = [line(), line(), line()];
+    const s1 = await snap();
+    const [rv, rb] = [await res(mgrA, await phoneOf(mVisit), l1), await res(mgrA, await phoneOf(mB), l2)];
+    const still = (await snap()) === s1;
+    const ra = await res(mgrA, await phoneOf(mA), l3);
+    chk("Y.resolve", "members.resolve: คนที่แค่เคยซื้อ = บอกว่าเป็นใครแต่ไม่ผูก · คนสาขา ข = ไม่พบ · สาขาตน = ผูก · ล็อกอินไลน์ที่ไม่ได้ผูกไม่ได้ session", rv.val?.customerId === mVisit && !rv.val?.identityId && rb.ok && rb.val.customerId === null && still && (await loginAs(l1)) === null && (await loginAs(l2)) === null && ra.val?.customerId === mA && (await loginAs(l3)) === mA, [rv, rb, still, ra]);
+
+    const mail = `far_${rand}@qc.invalid`;
+    await P.customer.update({ where: { id: mB }, data: { email: mail } });
+    const twin = (await P.customer.create({ data: { tenantId: T, memberSystemId: SYS, name: `แฝด${rand}`, memberCode: `T${rand}`, status: "ACTIVE", homeUnitId: UA, email: mail.toUpperCase() } })).id as string;
+    const solo = (await P.customer.create({ data: { tenantId: T, memberSystemId: SYS, name: `เดี่ยว${rand}`, memberCode: `S${rand}`, status: "ACTIVE", homeUnitId: UA, email: `Solo_${rand}@QC.invalid` } })).id as string;
+    const [l4, l5] = [line(), line()];
+    const s2 = await snap();
+    const clash = await op("members.identities.link", mgrA, { id: twin }, { channel: "LINE", externalId: l4 });
+    const clean = (await snap()) === s2 && (await P.memberChannelIdentity.count({ where: { tenantId: T, externalId: l4 } })) === 0;
+    const mine = await op("members.identities.link", mgrA, { id: solo }, { channel: "LINE", externalId: l5 });
+    const setMail = (m: string, email: string) => op("members.update", mgrA, { id: m }, { fields: { email } });
+    const mails = [await setMail(mA, `Far_${rand}@QC.invalid`), await setMail(mA, `farX${rand}@qc.invalid`), await setMail(twin, `FAR_${rand}@qc.invalid`)];
+    chk("Y.identities", "ผูกไลน์ให้สมาชิกที่อีเมลตรงกับคนอื่นแบบต่างตัวพิมพ์ = ปฏิเสธโดยไม่มีแถวค้าง ล็อกอินไม่ได้ · อีเมลตัวพิมพ์ใหญ่ที่ไม่ซ้ำใครผูกลงตัวเอง · ตั้งอีเมลซ้ำแบบต่างตัวพิมพ์ไม่ได้ (อักษร _ ไม่ใช่ตัวแทน) · ของเดิมที่ซ้ำอยู่แล้วยังแก้ได้", clash.status === 409 && clean && (await loginAs(l4)) === null && mine.val?.customerId === solo && (await loginAs(l5)) === solo && !mails[0]!.ok && mails[1]!.ok && mails[2]!.ok, [clash, clean, mine, mails]);
+
+    const rowOf = async (m: string, systemId = SYS) => (await P.memberChannelIdentity.create({ data: { tenantId: T, customerId: m, channel: "WHATSAPP", externalId: `wa-${TAG}-${++seq}-${systemId.slice(-4)}`, linkedBy: "MANUAL" } })).id as string;
+    const off = (w: Who, id: string) => op("members.identities.unlink", w, { id: mA, identityId: id }, {});
+    const c2 = await P.customer.create({ data: { tenantId: T, memberSystemId: SYS2, name: `ถอดระบบสอง${rand}`, memberCode: `Y${rand}`, status: "ACTIVE", homeUnitId: UA } });
+    const far = [await rowOf(mB), await rowOf(mVisit), await rowOf(mNone), await rowOf(c2.id, SYS2)];
+    const noRow = await off(mgrA, GHOST);
+    const no = await Promise.all(far.map((id) => off(mgrA, id)));
+    const kept = await P.memberChannelIdentity.count({ where: { id: { in: far } } });
+    const ok = [await off(mgrA, await rowOf(mA)), await off(owner, far[0]!)];
+    chk("Y.unlink", "ถอดช่องทาง: ลูกค้านอกสาขา/ระบบสมาชิกอื่น = 404 เท่าแถวที่ไม่มีจริง แถวยังอยู่ครบ · สาขาตน/เจ้าของ ถอดได้", no.every((r) => r.status === 404 && r.msg === noRow.msg) && kept === 4 && ok.every((r) => r.ok), [noRow, no, kept, ok]);
+
+    await cool();
+    const mover = await mkMember("ย้ายไฟล์", UA);
+    const moverPhone = await phoneOf(mover);
+    const file = async (w: Who, rows: Any[], onDuplicate: string) => { me = w; return act(await importA.importMembersAction({ systemId: SYS, rows, mapping: { p: "phone", n: "firstName", h: "homeUnitId" }, options: { onDuplicate, fileName: `${TAG}.csv` } })); };
+    const [p1, p2, p3, p4] = [newPhone(), newPhone(), newPhone(), newPhone()];
+    const f1 = await file(mgrA, [{ p: p1, n: "หนึ่ง", h: UA }, { p: p2, n: "สอง", h: UB }, { p: moverPhone, n: "ย้าย", h: UB }, { p: await phoneOf(mB), n: "ขโมย", h: UA }, { p: p3, n: "ห้า", h: "" }], "update");
+    const f2 = await file(owner, [{ p: p4, n: "เจ้าของ", h: "" }], "skip");
+    const homeOfPhone = async (p: string) => (await P.customer.findFirst({ where: { tenantId: T, phone: p }, select: { homeUnitId: true } }))?.homeUnitId;
+    chk("Y.import", "นำเข้าไฟล์: แถวที่ระบุสาขาที่ไม่ได้ดูแล (สร้างใหม่/แก้คนเดิม) และแถวของลูกค้าสาขา ข = แถวผิดพลาด แถวอื่นเดินต่อ มีสรุป+บันทึก · ไม่ระบุสาขา = สาขาเดียวที่ดูแล (เจ้าของ = ว่าง)", f1.ok && f1.val.created === 2 && f1.val.updated === 0 && f1.val.failed === 3 && f1.val.errors.map((e: Any) => e.row).join() === "2,3,4" && (await homeOfPhone(moverPhone)) === UA && (await homeOfPhone(p2)) === undefined && (await homeOfPhone(p3)) === UA && f2.val?.created === 1 && (await homeOfPhone(p4)) === null && (await P.auditLog.count({ where: { tenantId: T, action: "member.import" } })) === 2, [f1, f2]);
+
+    const self = (id: string) => ({ userId: "", role: "CUSTOMER", unitAccess: [], permissions: {}, customerId: id });
+    const erase = (w: Who, id: string) => run(() => privacy.requestErase(ctxOf(w), actorOf(w), id, "STAFF"));
+    const ask = (id: string) => run(() => privacy.requestErase({ tenantId: T, systemId: SYS, actorUserId: null }, self(id), id, "LIFF"));
+    const reqs = async (id: string) => ((await P.memberPrivacyRequest.findMany({ where: { tenantId: T, customerId: id } })) as Any[]).map((r) => `${r.type}:${r.status}`).join();
+    const gone = async (id: string) => (await P.customer.findUnique({ where: { id } })).name === privacy.ERASED_NAME;
+    const [e1, e2, e3] = [await mkMember("ลบหนึ่ง", UB), await mkMember("ลบสอง", UB), await mkMember("ลบสาม", UB)];
+    const asked = [await ask(e1), await ask(e1)];
+    const held = [await gone(e1), await reqs(e1)];
+    const branch = await erase(bossA, e1);
+    const boss = await erase(owner, e1);
+    chk("Y.erase.1", "ลูกค้าขอลบเอง (ร้านไม่มีสายอนุมัติ) = ค้างรอร้าน · คนจำกัดสาขาอื่นกดไม่ได้ · เจ้าของกด = ลบจริง ปิดคำขอเดิม ไม่เกิดคำขอซ้อน", asked.every((r) => r.val?.status === "PENDING") && JSON.stringify(held) === JSON.stringify([false, "ERASE:PENDING"]) && branch.status === 404 && boss.val?.status === "DONE" && (await gone(e1)) && (await reqs(e1)) === "ERASE:DONE", [asked, held, branch, boss, await reqs(e1)]);
+    await ask(e3);
+    const pol = await approval.createPolicy({ tenantId: T }, { name: "ลบข้อมูล", entityType: "member.erase", steps: [{ order: 1, approverRole: "OWNER" }] });
+    const first = await ask(e2);
+    const again = await erase(owner, e2);
+    const late = [await erase(owner, e3), await erase(owner, e3)];
+    const mid = [await gone(e2), await reqs(e2), await gone(e3), await P.approvalRequest.count({ where: { tenantId: T, entityType: "member.erase" } })];
+    await privacy.applyEraseApproved(ctxOf(owner), { requestId: first.val.requestId, approved: true });
+    chk("Y.erase.2", "มีสายอนุมัติ: เจ้าของกดซ้ำ = คำขอเดิม รออนุมัติ ไม่ลบ · คำขอที่ค้างก่อนตั้งสาย = เข้าสายครั้งเดียว · อนุมัติแล้วลบและปิดคำขอที่ลูกค้าขอเอง", again.val?.requestId === first.val?.requestId && again.val?.status === "PENDING" && late.every((r) => r.val?.status === "PENDING" && r.val?.approvalRequestId) && JSON.stringify(mid) === JSON.stringify([false, "ERASE:PENDING", false, 2]) && (await gone(e2)) && (await reqs(e2)) === "ERASE:DONE", [first, again, late, mid, await reqs(e2)]);
+    await approval.setPolicyActive({ tenantId: T }, pol.id, false);
+    await P.customer.update({ where: { id: mB }, data: { email: null } });
   }
 
   // ═══ H ย้ายสาขาสังกัด ═══

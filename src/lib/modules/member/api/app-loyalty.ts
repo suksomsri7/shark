@@ -15,7 +15,7 @@ import * as stamp from "@/lib/modules/stamp";
 import { getUnitSystems } from "@/lib/modules/system";
 import * as voucher from "@/lib/modules/voucher";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
-import { isUnitScoped } from "../access";
+import { isUnitScoped, soleUnit } from "../access";
 import { maskContactText } from "../contact-mask";
 import { MemberNotFoundError } from "../errors";
 import { ownMemberIds } from "../list";
@@ -64,8 +64,7 @@ const handledRedemption: AppGuard = async ({ actor, params }) => {
 
 /** คนที่ถูกจำกัดสาขาและดูแลสาขาเดียว = สาขานั้น · นอกนั้น null */
 export function soleUnitOf(actor: ApiActor): string | null {
-  const m = memberActorOf(actor);
-  return isUnitScoped(m) && m.unitAccess.length === 1 ? m.unitAccess[0]! : null;
+  return soleUnit(memberActorOf(actor));
 }
 
 /** สาขาที่จะบันทึกกับงานนี้: ที่ส่งมา → (เฉพาะแอป) สาขาเดียวที่คนนี้ดูแล → null · คีย์ API/ข้อเสนอ = ค่าที่ส่งมาเท่านั้น */

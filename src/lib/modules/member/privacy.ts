@@ -1166,6 +1166,7 @@ export async function requestExport(
  * คำขอ "ลบข้อมูลของฉัน" — **ต้องผ่านสายอนุมัติกลางเสมอ** (§11.8 · D8)
  * ไม่มีนโยบายอนุมัติในร้าน = `autoApproved` ⇒ ลบทันที (เจ้าของร้านตั้งนโยบายเองได้ที่หน้าอนุมัติ)
  * ขอซ้ำระหว่างที่คำขอเดิมยังค้าง = คืนคำขอเดิม (ไม่สร้างซ้อน · ปุ่มกดรัวไม่พัง)
+ * ลูกค้าขอเองไว้แล้วผู้มีสิทธิ์ลบกด (รอบ 16): คำขอเดิมใบนั้นเดินต่อ — ไม่มีนโยบาย = ลบทันที · มี = เข้าสายอนุมัติ
  */
 export async function requestErase(
   ctx: MemberCtx,
@@ -1193,9 +1194,10 @@ export async function requestErase(
     where: { tenantId: ctx.tenantId, customerId, type: { in: ["DELETE", "ERASE"] }, status: { in: ["PENDING", "APPROVED"] } },
     orderBy: { createdAt: "desc" },
   });
-  if (pending) return { requestId: pending.id, ...(pending.approvalRequestId ? { approvalRequestId: pending.approvalRequestId } : {}), status: pending.status };
+  // ลูกค้ากดซ้ำ · หรือคำขอเข้าสายอนุมัติแล้ว = คืนคำขอเดิม · ที่เหลือ (ลูกค้าขอไว้ ร้านไม่มีสายอนุมัติ) = ผู้มีสิทธิ์กำลังตัดสิน ⇒ ใช้คำขอเดิมเดินต่อ
+  if (pending && (self || pending.approvalRequestId)) return { requestId: pending.id, ...(pending.approvalRequestId ? { approvalRequestId: pending.approvalRequestId } : {}), status: pending.status };
 
-  const request = await prisma.memberPrivacyRequest.create({
+  const request = pending ?? await prisma.memberPrivacyRequest.create({
     data: { tenantId: ctx.tenantId, customerId, type, status: "PENDING", requestedVia: source },
     select: { id: true },
   });
@@ -1206,7 +1208,7 @@ export async function requestErase(
     action: "member.erase",
     targetType: "Customer",
     targetId: customerId,
-    after: { requestId: request.id, via: source, step: "requested", ...(self ? { by: "customer" } : {}), ...(reason ? { reason } : {}) },
+    after: { requestId: request.id, via: source, step: pending ? "confirmed" : "requested", ...(self ? { by: "customer" } : {}), ...(reason ? { reason } : {}) },
   });
   if (self) {
     // ลูกค้าขอเอง → เปิดคำขออนุมัติให้ร้านเห็นเสมอ (มีนโยบาย = เข้าสายอนุมัติ · ไม่มี = ค้าง PENDING รอร้านกด)
@@ -1272,9 +1274,8 @@ export async function eraseMember(
       where: {
         tenantId: ctx.tenantId,
         customerId,
-        type: "DELETE",
+        type: { in: ["DELETE", "ERASE"] }, // ลบแล้ว = คำขอลบทุกใบของคนนี้จบ ไม่ว่าลูกค้าหรือร้านเป็นคนขอ
         status: { in: ["PENDING", "APPROVED"] },
-        ...(options.requestId ? { id: options.requestId } : {}),
       },
       data: { status: "DONE", doneAt: new Date() },
     });

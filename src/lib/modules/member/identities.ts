@@ -46,7 +46,7 @@ export async function linkIdentityToMember(
     );
   }
 
-  const res = await linkIdentity(ctx, {
+  return linkIdentity(ctx, {
     channel: input.channel,
     externalId: input.externalId,
     phone: customer.phone,
@@ -54,10 +54,5 @@ export async function linkIdentityToMember(
     displayName: input.displayName ?? null,
     contactId: input.contactId ?? null,
     ...(input.verified === undefined ? {} : { verified: input.verified }),
-  });
-  if (res.customerId && res.customerId !== customerId) {
-    // เบอร์/อีเมลของคนนี้ดันไปตรงกับอีกคน (ข้อมูลซ้ำในระบบ) — ไม่เขียนทับ ให้ไปรวมคนซ้ำก่อน
-    throw new MemberInputError("เบอร์หรืออีเมลของสมาชิกคนนี้ตรงกับสมาชิกอีกคนในระบบ — รวมคนซ้ำให้เรียบร้อยก่อนแล้วค่อยผูกช่องทาง");
-  }
-  return res;
+  }, undefined, customerId); // เบอร์/อีเมลของคนนี้ดันไปตรงกับอีกคน (ข้อมูลซ้ำในระบบ) = โยนก่อนเขียน ให้ไปรวมคนซ้ำก่อน
 }

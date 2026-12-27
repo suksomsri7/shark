@@ -20,8 +20,8 @@ import type { MemberStatus } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
 import { chatChannelToKey, getChannel, type ChannelKey } from "@/lib/core/channels";
 import { prisma } from "./db";
-import { canReadMember, type MemberActor } from "./access";
-import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
+import { canReadMember, coversUnit, isUnitScoped, soleUnit, type MemberActor } from "./access";
+import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import type { MemberCtx } from "./privacy";
 import * as fields from "./fields";
 import {
@@ -43,10 +43,28 @@ function trimOrNull(v: unknown): string | null {
 
 type ChatContactRow = Awaited<ReturnType<typeof loadContact>>;
 
+const NO_CONTACT = "ไม่พบห้องแชทนี้ในร้าน (อาจถูกลบไปแล้ว)";
+
 async function loadContact(ctx: MemberCtx, contactId: string) {
   const row = await prisma.chatContact.findFirst({ where: { id: contactId, tenantId: ctx.tenantId } });
-  if (!row) throw new MemberNotFoundError("ไม่พบห้องแชทนี้ในร้าน (อาจถูกลบไปแล้ว)");
+  if (!row) throw new MemberNotFoundError(NO_CONTACT);
   return row;
+}
+
+/**
+ * รอบ 16: ผูกห้องได้ = ลูกค้าคนนั้นล็อกอินด้วยบัญชีแชทนี้ได้ ⇒ คนที่ถูกจำกัดสาขาย้ายห้อง/บัญชีแชทออกจากลูกค้าที่ไม่ได้สังกัดสาขาตนไม่ได้
+ * (คู่กับด่านลูกค้าปลายทางใน `linkManual`) · ไม่ใช่ = เหมือนไม่มีห้องนี้
+ */
+async function assertMayTakeOver(ctx: MemberCtx, contact: ChatContactRow, viewer: MemberActor | undefined): Promise<void> {
+  if (!viewer || !isUnitScoped(viewer)) return;
+  const row = await prisma.memberChannelIdentity.findFirst({
+    where: { tenantId: ctx.tenantId, channel: chatChannelToKey(contact.channel), externalId: contact.externalUserId },
+    select: { customerId: true },
+  });
+  const ids = [row?.customerId, contact.customerId].filter((x): x is string => !!x);
+  if (ids.length === 0) return;
+  const holders = await prisma.customer.findMany({ where: { id: { in: ids }, tenantId: ctx.tenantId }, select: { homeUnitId: true } });
+  if (holders.some((h) => !coversUnit(viewer, h.homeUnitId))) throw new MemberNotFoundError(NO_CONTACT);
 }
 
 // ───────────────────────── linkContact (§9.3 · D18) ─────────────────────────
@@ -83,12 +101,14 @@ async function linkManual(
   ctx: MemberCtx,
   contact: ChatContactRow,
   customerId: string,
+  viewer?: MemberActor,
 ): Promise<LinkContactResult> {
   const customer = await prisma.customer.findFirst({
     where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: { not: "MERGED" as MemberStatus } },
-    select: { id: true, partyId: true },
+    select: { id: true, partyId: true, homeUnitId: true },
   });
-  if (!customer) throw new MemberNotFoundError("ไม่พบสมาชิกที่จะผูก (อาจถูกลบหรือรวมไปแล้ว)");
+  if (!customer || (viewer && !coversUnit(viewer, customer.homeUnitId))) throw new MemberNotFoundError("ไม่พบสมาชิกที่จะผูก (อาจถูกลบหรือรวมไปแล้ว)");
+  await assertMayTakeOver(ctx, contact, viewer);
 
   const channel = chatChannelToKey(contact.channel);
   const externalId = contact.externalUserId;
@@ -139,18 +159,20 @@ async function linkManual(
  * - มี `customerId`/`method: "MANUAL"` → ผูกตามที่เลือกตรง ๆ (ข้ามการจับคู่อัตโนมัติ)
  * - ไม่ระบุ → idempotent: ห้องนี้ผูกอยู่แล้ว (ChatContact.customerId) → คืนค่าเดิมทันที ไม่เขียนซ้ำ ไม่ยิง event ซ้ำ
  *   ยังไม่ผูก → จับคู่อัตโนมัติผ่าน `linkIdentity` (เบอร์ → อีเมล → id ช่องทางเดิม) แล้วยิง `chat.contact.linked` ต่อ
+ * - `viewer` = คนที่กด (รอบ 16 · ต้องส่งทุกครั้งที่มีคนกด): ถูกจำกัดสาขา = ผูกได้เฉพาะลูกค้าที่สังกัดสาขาตน · ไม่ส่ง = งานอัตโนมัติของแชท
  */
-export async function linkContact(ctx: MemberCtx, input: LinkContactInput): Promise<LinkContactResult> {
+export async function linkContact(ctx: MemberCtx, input: LinkContactInput, viewer?: MemberActor): Promise<LinkContactResult> {
   const contact = await loadContact(ctx, input.contactId);
   const forcedCustomerId = trimOrNull(input.customerId);
 
   if (input.method === "MANUAL" || forcedCustomerId) {
     if (!forcedCustomerId) throw new MemberInputError("เลือกผูกด้วยมือต้องระบุสมาชิกที่จะผูกด้วย");
-    return linkManual(ctx, contact, forcedCustomerId);
+    return linkManual(ctx, contact, forcedCustomerId, viewer);
   }
 
   // idempotent — ห้องนี้ผูกอยู่แล้ว (เรียกซ้ำจากข้อความถัดไปในห้องเดิม) ไม่ต้องจับคู่ใหม่/ยิง event ซ้ำ
   if (contact.customerId) {
+    if (viewer && (await briefFor(ctx, viewer, [contact.customerId], { ownBranches: true })).length === 0) return { customerId: null, matchedBy: null, candidates: [] };
     return { customerId: contact.customerId, matchedBy: "CHANNEL_ID", candidates: [] };
   }
 
@@ -162,8 +184,8 @@ export async function linkContact(ctx: MemberCtx, input: LinkContactInput): Prom
     email: contact.email,
     displayName: contact.displayName,
     contactId: contact.id,
-  });
-  if (!r.customerId || !r.matchedBy) {
+  }, viewer);
+  if (!r.customerId || !r.matchedBy || !r.identityId) {
     return { customerId: null, matchedBy: null, candidates: r.candidates };
   }
   const customer = await prisma.customer.findFirst({ where: { id: r.customerId }, select: { partyId: true } });
@@ -378,6 +400,7 @@ export type RegisterFromChatResult = { customerId: string; memberCode: string };
  * สมัครสมาชิกใหม่จากห้องแชทโดยตรง (พนักงานกด "สมัครใหม่จากแชท" ในแผงข้าง)
  * ที่มา = CHAT ปกติ · ช่องทาง LINE → source พิเศษ `LINE_OA` (ตรงกับที่มาที่ร้านคุ้นเคยอยู่แล้ว)
  * สมัครเสร็จ → ผูกห้องนี้ให้ทันที (MANUAL) ไม่ต้องกดผูกซ้ำ
+ * รอบ 16: เบอร์/อีเมลเป็นของสมาชิกเดิม = ผูกให้เฉพาะเมื่อคนเดิมสังกัดสาขาที่ผู้กดดูแล · ผู้กดดูแลสาขาเดียว = คนใหม่สังกัดสาขานั้น
  */
 export async function registerFromChat(
   ctx: MemberCtx,
@@ -385,6 +408,7 @@ export async function registerFromChat(
   input: RegisterFromChatInput,
 ): Promise<RegisterFromChatResult> {
   const contact = await loadContact(ctx, input.contactId);
+  await assertMayTakeOver(ctx, contact, actor); // ก่อนสร้าง — ไม่งั้นได้สมาชิกใหม่ค้างทั้งที่ผูกไม่ได้
   const channelKey = chatChannelToKey(contact.channel);
   const source = channelKey === "LINE" ? "LINE_OA" : "CHAT";
   const phone = trimOrNull(input.phone) ?? contact.phone ?? null;
@@ -399,8 +423,13 @@ export async function registerFromChat(
     source,
     sourceChannel: channelKey,
     sourceDetail: { contactId: contact.id },
+    homeUnitId: soleUnit(actor),
   });
+  if (!created.created) {
+    const [mine] = await briefFor(ctx, actor, [created.customerId], { editable: true });
+    if (!mine) throw new MemberConflictError("เบอร์/อีเมลนี้เป็นสมาชิกอยู่แล้ว ให้ผู้จัดการตรวจ"); // ข้อความเดียวกับสมัครในแอป
+  }
 
-  await linkManual(ctx, contact, created.customerId);
+  await linkManual(ctx, contact, created.customerId); // ด่านสาขาตรวจครบแล้วข้างบน (คนใหม่ของคนดูแลหลายสาขายังไม่มีสังกัด จึงถามซ้ำไม่ได้)
   return { customerId: created.customerId, memberCode: created.memberCode };
 }
