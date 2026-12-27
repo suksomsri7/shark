@@ -25,6 +25,7 @@ import type { KanbanCardSourceType } from "@prisma/client";
 import type { KanbanActor, KanbanCtx, KanbanLinkKind, KanbanLinkRole } from "./types";
 // CRM C1.6 ▸ ด่านการมองเห็นบอร์ดของโมดูลนี้เอง (visibleBoardOptions ท้ายไฟล์) · +KanbanActor ในบรรทัดบน ◂
 import { visibleBoardsWhere, KanbanForbiddenError, KanbanNotFoundError } from "./access";
+import { ForbiddenError } from "@/lib/core/rbac";
 
 // ── ทางเข้าเดียว: ผู้เรียกทุกคน import จาก `@/lib/modules/kanban/links` ──
 export {
@@ -701,3 +702,13 @@ async function maskCardsInTx(
   return out;
 }
 // ◂ CRM C3.9-fix
+
+/**
+ * ข้อความเมื่อป๊อปอัป "เพิ่มการเชื่อม" ค้นผู้ติดต่อไม่ได้ — ป๊อปอัปแสดงข้อความนี้ตรง ๆ
+ * ⇒ ส่งออกเฉพาะข้อความสิทธิ์ที่เขียนไว้ให้คนอ่าน ความผิดพลาดอื่น (เช่น ข้อความดิบของฐานข้อมูล) ใช้ข้อความกลาง
+ */
+export function partySearchFailure(e: unknown): string {
+  if (e instanceof KanbanForbiddenError) return e.message;
+  if (e instanceof ForbiddenError) return "คุณไม่มีสิทธิ์แก้ไขการ์ด — ขอสิทธิ์จากเจ้าของร้าน";
+  return "ค้นหาไม่สำเร็จ ลองอีกครั้ง";
+}
