@@ -12,7 +12,6 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { kanbanSystems, kbErrorText, kbLoadFail, newKey, readOverview, viewsApi } from "@/src/features/kanban/api";
 import { NameStep } from "@/src/features/kanban/boardSheets";
-import { onChanged } from "@/src/features/kanban/bus";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets, Choice, H2 } from "@/src/features/kanban/cardSheets";
@@ -31,6 +30,7 @@ import { CtaButton, CTA_H, KbLoadError, KbSheet, Opt, PlainIconBtn } from "@/src
 import { useBarTimer, type Bar } from "@/src/features/kanban/useBoard";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
+import { useLookAgain } from "@/src/features/kanban/useLookAgain";
 import { systemsShown } from "@/src/features/kanban/wire";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
@@ -123,10 +123,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
       return () => sub.remove();
     }, [look, readViews]),
   );
-  useEffect(() => {
-    const offs = [onChanged("card", null, () => void look.again()), onChanged("shelf", null, () => void look.again())]; // แก้ในแผงการ์ดข้าง ๆ · เก็บ/กู้ทั้งบอร์ด
-    return () => offs.forEach((off) => off());
-  }, [look]);
+  useLookAgain(look);
 
   const apply = (next: OvFilter) => {
     setSheet(null);

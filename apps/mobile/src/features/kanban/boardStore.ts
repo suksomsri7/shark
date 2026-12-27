@@ -7,7 +7,7 @@
 //   คำสั่งย้ายส่งทีละตัวตามลำดับ (`queue`) เพราะตัวถัดไปอ้างเพื่อนบ้านที่ตัวก่อนหน้าเพิ่งย้าย
 //   `epoch` เพิ่มทุกครั้งที่การ์ดเปลี่ยนที่ ⇒ การ์ดรู้ว่าระยะเลื่อนหลบของการลากรอบก่อนใช้ไม่ได้แล้ว (ดู drag.ts)
 import { applyMove, asBefore, indexOfOrigin, locate, placeColumn, putBack, replayMove, reuseCards, samePlaces, type Anchors, type Beside, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
-import { codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, unanswered, isUnknownOp } from "./net";
+import { clashed, codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, ShelvedError, unanswered, isUnknownOp } from "./net";
 import type { Person, Tag } from "./cardStore";
 
 /** สิทธิ์จริงของคนที่เปิดบอร์ด (boards.get.viewerCan · อ่านใน wire.ts) · ช่องที่ไม่มี = เซิร์ฟเวอร์ไม่บอก ใช้บทบาทบอร์ด */
@@ -66,6 +66,8 @@ export type Notice =
   | { kind: "tooMany" }
   /** ทุกใบเป็นอย่างที่สั่งอยู่แล้ว ไม่ได้ส่งอะไร */
   | { kind: "same" }
+  /** ยังไม่ได้บันทึกเพราะบอร์ดอยู่ในคลัง (คำสั่งได้ 409 แล้วอ่านของจริงพบ) */
+  | { kind: "shelved" }
   | { kind: "denied"; what: keyof Can | keyof CanMany | keyof Manage | "flag" }
   /** many = ทั้งชุดไม่ได้ทำ (การกระทำ · จำนวน) */
   /** load = โหลดบอร์ดไม่ได้ (ไม่ใช่คำสั่งของผู้ใช้) */
@@ -162,6 +164,8 @@ export class BoardStore {
   private writes = 0;
   private stale = false;
   private unsure = false;
+  /** คำสั่งล่าสุดได้ 409: เหตุจริงดูจากการโหลดครั้งถัดไป */
+  private clash = false;
   private seq = 0;
   private lastMove = 0;
   /** คำสั่งที่เข้าคิวก่อนเน็ตหลุด/ถูกปิดสิทธิ์ ไม่ส่งต่อ */
@@ -332,6 +336,8 @@ export class BoardStore {
       this.starKnown = b.starred !== undefined;
       this.deps.onLoadError(null);
       this.put({ ...(b.archived ? { archived: { restore: b.viewerCan?.restoreBoard ?? null } } : {}), name: b.name, role: b.role, can: this.canOf(b), bulk: this.bulkOf(b.role), manage: this.manageOf(b.role), starred: this.seen("starred"), watching: this.seen("watching"), columns: this.base, epoch: (d?.epoch ?? 0) + 1, now: this.deps.nowMs(), ...this.limits() });
+      if (this.clash && b.archived) this.deps.onNotice({ kind: "shelved" }); // แผ่นที่พิมพ์อยู่ปิดไปพร้อมจอ ข้อความในแผ่นหายไปด้วย
+      this.clash = false;
     });
     await again;
   }
@@ -375,6 +381,7 @@ export class BoardStore {
       } catch (e) {
         drop();
         this.stale = true;
+        this.clash ||= clashed(e);
         if (statusOf(e) === 403) {
           this.gen++;
           this.deny("move", e);
@@ -419,6 +426,7 @@ export class BoardStore {
       } catch (e) {
         drop();
         this.stale = true;
+        this.clash ||= clashed(e);
         if (statusOf(e) === 403) {
           this.gen++;
           this.deny("move", e);
@@ -737,9 +745,11 @@ export class BoardStore {
     this.begin();
     this.queue = this.queue.then(async () => {
       try {
-        const { columns } = await this.deps.api.board();
+        const { columns, archived } = await this.deps.api.board();
         this.base = columns;
         this.sync();
+        // รหัสย้อนถูกปฏิเสธเพราะบอร์ดอยู่ในคลัง: ไม่ใช่หมดเวลาหรือมีคนแก้ต่อ และย้อนเองทีละใบก็ไม่ได้ — รหัสยังไม่ถูกใช้ กู้บอร์ดแล้วลองใหม่ได้
+        if (archived) throw new ShelvedError();
         /** ours = ยังเป็นอย่างที่เราทำไว้ · home = กลับแล้ว · touched = ไม่ใช่ทั้งสองอย่าง (คนอื่นแก้ ย้าย หรือเก็บต่อ) */
         const stateOf = (p: Picked): "ours" | "home" | "touched" => {
           const at = locate(columns, p.card.id);
@@ -762,7 +772,9 @@ export class BoardStore {
         if (mine.length) this.manyBack({ cards: mine, act }, all, this.ops.reduce<KbColumn[]>((c, play) => play(c), columns));
         else this.backSaid(act, all);
       } catch (e) {
-        this.tell({ kind: "backLeft", left: rest.left + cards.length, error: e, again: { ...u, tokens: [], check: [...ids] } });
+        const tokens = e instanceof ShelvedError ? u.tokens.filter((x) => x.ids.some((id) => want.has(id))) : [];
+        const byToken = new Set(tokens.flatMap((x) => x.ids));
+        this.tell({ kind: "backLeft", left: rest.left + cards.length, error: e, again: { ...u, tokens, check: ids.filter((id) => !byToken.has(id)) } });
       } finally {
         this.stale = true;
         this.end();
@@ -896,6 +908,7 @@ export class BoardStore {
       this.whenIdle(() => this.deps.onNotice({ kind: "added", col: this.data?.columns.find((x) => x.id === columnId)?.name ?? "" }));
     } catch (e) {
       this.stale = true; // อาจสร้างไปแล้วแต่คำตอบไม่ถึง หรือคอลัมน์ไม่อยู่แล้ว ⇒ ให้จอตรงของจริงก่อนกดซ้ำ
+      this.clash ||= clashed(e);
       if (statusOf(e) === 403) this.deny("create", e);
       throw e;
     } finally {
@@ -929,6 +942,7 @@ export class BoardStore {
         failed = e;
         drop();
         this.stale = true;
+        this.clash ||= clashed(e);
         if (statusOf(e) === 403) {
           this.gen++;
           this.deny(what, e);
@@ -1004,6 +1018,7 @@ export class BoardStore {
       return r;
     } catch (e) {
       this.stale = true;
+      this.clash ||= clashed(e);
       if (statusOf(e) === 403) this.deny(what, e);
       throw e;
     } finally {

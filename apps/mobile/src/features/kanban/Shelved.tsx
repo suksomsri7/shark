@@ -2,7 +2,6 @@
 import { useState, type ReactNode } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import { Empty } from "./Empty";
@@ -32,19 +31,23 @@ export function ShelfBars({ ctl, bottom, onOpen, children }: { ctl: ShelfCtl; bo
 }
 
 /** จอของบอร์ดที่อยู่ในคลัง (คนอื่นเก็บขณะเราเปิดอยู่ · ลิงก์เก่า · การ์ดของบอร์ดนั้นจาก "งานของฉัน")
- *  `restore` = คนนี้กู้ได้ · null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก: กู้ในแอปไม่ได้ เหลือทางถอยไปหน้าเว็บ (🔴 หน้าเว็บวันนี้ไม่มีปุ่มกู้บอร์ด — ห้ามเขียนว่ากู้ที่นั่นได้)
+ *  `restore` = คนนี้กู้ได้ · null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก: กู้ในแอปไม่ได้ (🔴 ไม่มีปุ่ม "เปิดแบบเว็บ": หน้าเว็บไม่มีปุ่มกู้และไม่แสดงบอร์ดนี้ = ทางตัน)
+ *  `onLeave` = เรียกก่อนไปหน้ารวมบอร์ด (แผงการ์ดของแท็บเล็ตปิดตัวเอง — ปลายทางอาจเป็นจอเดิมที่แผงทับอยู่)
  *  `onRefresh` = อ่านของจริงใหม่ (รอคนอื่นกู้อยู่ ไม่ต้องออกแล้วเข้าใหม่) */
-export function ShelvedNote({ board, restore, ctl, onRefresh }: { board: ShelfRef; restore: boolean | null; ctl: ShelfCtl; onRefresh: () => Promise<void> }) {
+export function ShelvedNote({ board, restore, ctl, onRefresh, onLeave }: { board: ShelfRef; restore: boolean | null; ctl: ShelfCtl; onRefresh: () => Promise<void>; onLeave?: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const router = useRouter();
-  const web = useOpenAsWeb(board.systemId || null);
   const [pulling, setPulling] = useState(false);
   const busy = ctl.data.busy.includes(board.id);
   const pull = async () => {
     setPulling(true);
     await onRefresh();
     setPulling(false);
+  };
+  const go = () => {
+    onLeave?.();
+    router.dismissTo(boardsTab(board.systemId));
   };
   return (
     <View testID="kanban.shelved" style={styles.note}>
@@ -54,9 +57,7 @@ export function ShelvedNote({ board, restore, ctl, onRefresh }: { board: ShelfRe
       <View style={styles.btns}>
         {/* op: boards.restore */}
         {restore ? <CtaButton testID="kanban.shelved.restore" label={t(busy ? "shelfRestoringBtn" : "shelfRestore")} disabled={busy} onPress={() => ctl.restore(board)} /> : null}
-        <CtaButton quiet={!!restore} testID="kanban.shelved.boards" label={t("shelfGo")} onPress={() => router.dismissTo(boardsTab(board.systemId))} />
-        {/* ไม่เรียก op — ทางถอยแบบเดียวกับเมนู ⋯ */}
-        {restore === null ? <CtaButton quiet testID="kanban.shelved.open-web" label={web.label} onPress={web.open} /> : null}
+        <CtaButton quiet={!!restore} testID="kanban.shelved.boards" label={t("shelfGo")} onPress={go} />
       </View>
     </View>
   );

@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
   page: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 150 },
   row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 66, paddingLeft: 16, paddingRight: 14, paddingVertical: 10 },
   mid: { flex: 1, minWidth: 0 },
-  t: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  t: { fontSize: 16, lineHeight: 26, fontWeight: "600" }, // 22 = สระบนของบรรทัดที่ถูกตัดทิ้งโผล่ใต้บรรทัดที่สอง · แถวชื่อบรรทัดเดียวสูงเท่าเดิม (66)
   s: { fontSize: 14, lineHeight: 20 },
   n: { fontSize: 15, lineHeight: 21 },
   inside: { fontSize: 16, lineHeight: 23, paddingTop: 12, paddingBottom: 18 },

@@ -105,7 +105,8 @@ function Field({ label, first, testID, spoken, onPress, children }: { label: str
   );
 }
 
-export function CardBody({ ctl, wide, onClose }: { ctl: CardCtl; wide: boolean; onClose: () => void }) {
+/** `full` = จอเต็มของการ์ดเอง (`onClose` = ย้อนกลับ) · ไม่ส่ง = แผงในจออื่น (`onClose` = ปิดแผง) */
+export function CardBody({ ctl, wide, full = false, onClose }: { ctl: CardCtl; wide: boolean; full?: boolean; onClose: () => void }) {
   const { pane, setPane, data } = ctl;
   const shelf = useShelf({ tenantId: ctl.tenantId, sys: ctl.systemId, list: false }); // บอร์ดของการ์ดอยู่ในคลัง: กู้จากที่นี่ได้
   const shelved = data?.shelved;
@@ -128,7 +129,7 @@ export function CardBody({ ctl, wide, onClose }: { ctl: CardCtl; wide: boolean; 
       {data && shelved ? (
         <>
           <KbTopBar quiet screen="card" title={data.card.boardName} wide={wide} onBack={onClose} />
-          <ShelvedNote board={{ id: data.card.boardId, name: data.card.boardName, systemId: ctl.systemId ?? "" }} restore={shelved.restore} ctl={shelf} onRefresh={ctl.reload} />
+          <ShelvedNote board={{ id: data.card.boardId, name: data.card.boardName, systemId: ctl.systemId ?? "" }} restore={shelved.restore} ctl={shelf} onRefresh={ctl.reload} onLeave={full ? undefined : onClose} />
         </>
       ) : data && pane === "comments" ? (
         <Comments ctl={ctl} data={data} wide={wide} />

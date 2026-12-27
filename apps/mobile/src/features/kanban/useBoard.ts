@@ -81,6 +81,8 @@ function barOf(n: Notice, t: KbT, max: number): Omit<Bar, "id"> {
       return { text: t(n.on ? "doneColumnOn" : "doneColumnOff", { col: n.col }) };
     case "flag":
       return { text: t(n.flag === "starred" ? (n.on ? "starredNow" : "unstarred") : n.on ? "watchedBoard" : "unwatchedBoard") };
+    case "shelved":
+      return { text: t("unsavedShelf"), bad: true, long: true };
     case "denied":
       return { text: t(DENIED[n.what]), bad: true };
     case "failed":

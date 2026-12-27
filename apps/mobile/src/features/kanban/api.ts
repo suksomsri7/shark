@@ -12,7 +12,7 @@ import { allCalOf, allCalQuery, boardCalOf, boardCalQuery, type AllCal, type Api
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
-import { CALL_MS, inProgress, isUnknownOp, SLOW_CALL_MS, statusOf, withDeadline } from "./net";
+import { CALL_MS, inProgress, isUnknownOp, ShelvedError, SLOW_CALL_MS, statusOf, withDeadline } from "./net";
 import type { ApiView, OvPage, ViewsApi } from "./overview";
 import type { Dates, Truth } from "./planStore";
 import { named } from "./people";
@@ -80,6 +80,7 @@ async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortS
 /** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน เช่น "คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน") · `other` = ใช้เมื่อเซิร์ฟเวอร์ไม่มีข้อความที่ขึ้นจอได้ */
 export function kbErrorText(e: unknown, other: KbKey = "failed"): string {
   const lang = getLang();
+  if (e instanceof ShelvedError) return kbTranslate(lang, "shelfHere");
   if (!(e instanceof ApiError)) return kbTranslate(lang, "offline");
   if (e.status === 401) return kbTranslate(lang, "signedOut");
   // รหัสกันกดซ้ำเป็นเรื่องภายใน — ห้ามข้อความเทคนิคของเซิร์ฟเวอร์หลุดถึงจอ
