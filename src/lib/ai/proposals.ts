@@ -2058,7 +2058,7 @@ class UnitNotChosen extends Error {}
 
 /**
  * AIGAP ก16 ▸ สาขาของข้อเสนอสร้างนัด/ออกบัตรคิว = สาขาที่ "คนกดยืนยัน" กดปุ่มเดียวกันบนเว็บได้ (bookForCustomerAction · issueTicketAction)
- * - ไม่เดา: ชื่อตรงตัวก่อน · คำบางส่วนใช้ได้เมื่อตรงสาขาเดียวในทั้งร้าน · ไม่ระบุใช้ได้เมื่อร้านมีสาขาเดียว (คนสั่งกับคนกดอาจเป็นคนละคน)
+ * - ไม่เดา: ร้านหลายสาขารับเฉพาะชื่อตรงตัว ("สาขา 1" ที่ปิดไปแล้วต้องไม่ลง "สาขา 10") · คำบางส่วน/ไม่ระบุใช้ได้เมื่อร้านมีสาขาเดียว
  * - สาขาที่คนกดทำไม่ได้: ไม่ถูกเลือก · ไม่มีชื่อในข้อความ · ระบุมาตรง ๆ = ข้อความเดียวกับชื่อที่ไม่มีจริง ◂
  */
 async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kind: "booking_create_appointment" | "queue_issue_ticket", unitName: unknown): Promise<{ id: string; name: string }> {
@@ -2074,16 +2074,15 @@ async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kin
   const mine = all.filter(can);
   if (mine.length === 0) throw new UnitNotChosen(`ยังไม่มี${label}ในร้านที่คุณทำรายการนี้ได้`);
   const names = (units: { name: string }[]) => units.map((u) => u.name).join(", ");
+  const AGAIN = " · ใบนี้แก้ชื่อสาขาไม่ได้ ให้สั่งใหม่พร้อมชื่อสาขาเต็ม";
   const wanted = String(unitName ?? "").trim();
   if (!wanted) {
     if (all.length === 1) return mine[0]!;
-    throw new UnitNotChosen(`มีหลายสาขา กรุณาระบุ${label} — ที่มี: ${names(mine)}`);
+    throw new UnitNotChosen(`มีหลายสาขา กรุณาระบุ${label} — ที่มี: ${names(mine)}${AGAIN}`);
   }
-  const exact = all.filter((u) => u.name.trim() === wanted);
-  const hits = exact.length > 0 ? exact : all.filter((u) => u.name.includes(wanted));
-  const ok = hits.filter(can);
-  if (ok.length === 0) throw new UnitNotChosen(`ไม่พบ${label} "${wanted}" — ที่มี: ${names(mine)}`);
-  if (exact.length === 0 && hits.length > 1) throw new UnitNotChosen(`"${wanted}" ตรงกับหลายสาขา กรุณาระบุชื่อเต็มของ${label} — ที่มี: ${names(ok)}`);
+  const ok = mine.filter((u) => u.name.trim() === wanted || (all.length === 1 && u.name.includes(wanted)));
+  if (ok.length === 0) throw new UnitNotChosen(`ไม่พบ${label} "${wanted}" — ที่มี: ${names(mine)}${AGAIN}`);
+  if (ok.length > 1) throw new UnitNotChosen(`มีสาขาชื่อ "${wanted}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง`);
   return ok[0]!;
 }
 
