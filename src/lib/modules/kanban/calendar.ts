@@ -10,6 +10,7 @@
 //    ฟังก์ชันของไฟล์นี้ออกไปด้วย ถ้า import กลับเข้า service.ts จะเกิด import วน
 // 🔴 `kanban→calendar` เป็นเส้นข้ามโมดูลที่ Fable อนุมัติแล้ว (ledger/KANBAN-RUN.md §K3.2 ท้ายกล่อง
 //    "เส้น import ข้ามโมดูลที่ Fable อนุมัติ" · ลงทะเบียนใน `scripts/fitness.mts` ALLOWED_EDGES)
+import { evaluate } from "@/lib/core/rbac";
 import { prisma } from "./db";
 import { assertBoardRole, assertCardRole } from "./members";
 import { updateCardFields } from "./cards";
@@ -70,7 +71,7 @@ export type ListBoardCalendarInput = {
   /** เวลาอ้างอิง (จาก server เดียวกับที่ใช้เรนเดอร์ทั้งหน้า) — ใช้คิด `isOverdue`/`filters.due` */
   now: Date;
   filters?: BoardFilters;
-  /** true = ผสมงานอ่านอย่างเดียวจากปฏิทินกลางของร้าน (ใบลา/นัดหมาย/เข้าพัก) */
+  /** true = ผสมงานอ่านอย่างเดียวจากปฏิทินกลางของร้าน — นัดหมาย/เข้าพักต้องมีสิทธิ์ดูปฏิทินรวม · ใบลาต้องมีสิทธิ์ดูใบลา · ไม่มีสิทธิ์ = ไม่มีแถว ไม่ใช่ error */
   includeExternal?: boolean;
 };
 
@@ -183,7 +184,11 @@ export async function listBoardCalendar(
     // ของ K1.15/D18 หลุดเข้าไปเป็นฟิลด์แปลกปลอม
     const membership = { role: actor.role, unitAccess: actor.unitAccess, permissions: actor.permissions };
     const events = await getCalendarEvents({ tenantId: ctx.tenantId, membership }, { from: opts.from, to: opts.to });
+    // 🔴 K3n G1: `getCalendarEvents` กรองนัดหมาย/เข้าพักด้วยสาขาอย่างเดียว — ด่าน "ดูปฏิทินรวมของร้าน" เป็นหน้าที่ของผู้เรียก (เหมือน `calendar/actions.ts`)
+    //   ไม่มีสิทธิ์ = ไม่มีชื่อลูกค้า/ผู้เข้าพักบนบอร์ด · ใบลาผ่านด่าน `hr.leave.read` ข้างในมาแล้ว จึงไม่ตัดซ้ำ
+    const seesShopCalendar = evaluate(membership, { module: "calendar", action: "calendar.event.read" });
     for (const ev of events) {
+      if (ev.kind !== "HR_LEAVE" && !seesShopCalendar) continue;
       const startMs = Math.max(ev.startAt.getTime(), fromMs);
       const endMs = Math.max(Math.min(ev.endAt.getTime(), toMs), startMs + 1);
       const startDay = dayIndexOf(startMs);
