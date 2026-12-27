@@ -13,11 +13,13 @@ import { SCENES as C5 } from "./c5-flows.mjs";
 import { SCENES as R1 } from "./r1-flows.mjs";
 import { SCENES as R2 } from "./r2-flows.mjs";
 import { SCENES as M } from "./m-flows.mjs";
+import { SCENES as B, answerB } from "./b-flows.mjs"; // SCENES=b = C5 ส่วน ข · โลกที่มี w.b ตอบด้วย answerB (รุ่นใหม่/รุ่นเก่าแบบเข้มงวด)
+const ISB = process.env.SCENES === "b";
 // SCENES=r1 = ฉากรอบ R1 เท่านั้น · SCENES=all = ทั้งสองชุด · ปริยาย = ชุด C5 เดิม
-const SCENES = process.env.SCENES === "m" ? M : process.env.SCENES === "r2" ? R2 : process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : process.env.SCENES === "all2" ? [...C5, ...R1, ...R2] : C5;
+const SCENES = ISB ? B : process.env.SCENES === "m" ? M : process.env.SCENES === "r2" ? R2 : process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : process.env.SCENES === "all2" ? [...C5, ...R1, ...R2] : C5;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = resolve(process.env.QC_OUT ?? join(HERE, "../c5-shots"));
+const OUT = resolve(process.env.QC_OUT ?? join(HERE, ISB ? "../c5b-shots" : "../c5-shots"));
 const MOCK = join(HERE, "../mockups/png");
 const DIST = resolve(process.env.QC_DIST ?? "/tmp/crm-c5/dist");
 const PORT = Number(process.env.QC_PORT ?? 4796);
@@ -184,10 +186,10 @@ try {
       if (rule?.how === "err") { ent.out = rule.status; return j(rule.status, { error: { code: rule.code ?? "internal", message_th: rule.th ?? "ขัดข้อง", message_en: rule.en ?? "error" } }); }
       const run = () => {
         if (key && w.keys.has(key)) { ent.replay = true; return w.keys.get(key); }
-        const a = answer(w, spec, m, r, q, b);
+        const base = () => answer(w, spec, m, r, q, b), a = w.b ? answerB({ w, m, r, q, b, Err, compute, base }) : base();
         const v = a === null ? { status: 404, body: { error: { code: "not_found" } } } : a instanceof Err ? { status: a.status, body: a.body } : { status: 200, body: { data: a } };
         if (a === null) st.unmocked.push(line);
-        if (key) w.keys.set(key, v);
+        if (key && !(w.b && v.body.error?.code === "state_conflict")) w.keys.set(key, v); // state_conflict ไม่ถูกจำ (สัญญา C2b)
         return v;
       };
       if (rule?.how === "hold") { const v = rule.early ? run() : null; return void st.held.push(() => { const k = v ?? run(); ent.out = k.status; j(k.status, clone(k.body)); }); }
@@ -237,12 +239,12 @@ try {
     try { await h.goto(spec.route); if (spec.ready !== null) await h.wait(spec.ready); await sleep(spec.settle ?? 1500); await spec.run(h); } catch (e) { h.ck("ฉากจบโดยไม่ล้ม", false, String(e.message).slice(0, 260)); await page.screenshot({ path: `/tmp/crm-c5/fail-${spec.name}.png` }).catch(() => {}); }
     if (st.errors.length) h.ck("ไม่มี pageerror", false, st.errors);
     results.push({ scene: spec.name, checks: st.checks, shots: st.shots, writes: st.bodies.map(({ m, r, key, body, out, replay }) => ({ r: `${m} ${r}`, key, body, out, replay })), unmocked: [...new Set(st.unmocked)] });
-    if (spec.mock) for (const [mock, shot] of spec.mock) { const a = join(MOCK, `${mock}.png`), b = join(OUT, `${shot}.png`); if (existsSync(a) && existsSync(b)) execFileSync("convert", [a, "-background", "gray50", "-gravity", "east", "-splice", "8x0", b, "+append", join(OUT, `pair-${mock}.png`)]); }
+    if (spec.mock) for (const [mock, shot] of spec.mock) { const a = join(MOCK, `${mock}.png`), b = join(OUT, `${shot}.png`); if (existsSync(a) && existsSync(b)) execFileSync("convert", [a, "-background", "gray50", "-gravity", "east", "-splice", "8x0", b, "+append", join(OUT, `${ISB ? "b-" : ""}pair-${mock}.png`)]); }
     await page.close();
   }
 } finally {
   await browser.close(); server.close();
-  const f = join(OUT, "c5-mock.json"), old = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : [];
+  const f = join(OUT, ISB ? "b-mock.json" : "c5-mock.json"), old = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : [];
   const names = new Set(results.map((x) => x.scene)), all = [...old.filter((x) => !names.has(x.scene)), ...results];
   writeFileSync(f, JSON.stringify(all, null, 1));
   const n = (l) => l.flatMap((x) => x.checks);

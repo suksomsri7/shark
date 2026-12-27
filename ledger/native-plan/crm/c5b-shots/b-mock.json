@@ -1,0 +1,4805 @@
+[
+ {
+  "scene": "b-flag-deal-each",
+  "checks": [
+   {
+    "what": "1 ธงครบ true: เมนูดีลครบ 7 แถว",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "owner",
+     "forecast",
+     "pipeline",
+     "delete"
+    ]
+   },
+   {
+    "what": "1 quote=false: หายเฉพาะแถว quote",
+    "pass": true,
+    "ev": [
+     "invoice",
+     "edit",
+     "owner",
+     "forecast",
+     "pipeline",
+     "delete"
+    ]
+   },
+   {
+    "what": "1 invoice=false: หายเฉพาะแถว invoice",
+    "pass": true,
+    "ev": [
+     "quote",
+     "edit",
+     "owner",
+     "forecast",
+     "pipeline",
+     "delete"
+    ]
+   },
+   {
+    "what": "1 edit=false: หายเฉพาะแถว edit",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "owner",
+     "forecast",
+     "pipeline",
+     "delete"
+    ]
+   },
+   {
+    "what": "1 reassign=false: หายเฉพาะแถว owner",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "forecast",
+     "pipeline",
+     "delete"
+    ]
+   },
+   {
+    "what": "1 forecast=false: หายเฉพาะแถว forecast",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "owner",
+     "pipeline",
+     "delete"
+    ]
+   },
+   {
+    "what": "1 delete=false: หายเฉพาะแถว delete",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "owner",
+     "forecast",
+     "pipeline"
+    ]
+   },
+   {
+    "what": "1 changePipeline=false: หายเฉพาะแถว pipeline",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "owner",
+     "forecast",
+     "delete"
+    ]
+   },
+   {
+    "what": "1: ไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-lines-none",
+  "checks": [
+   {
+    "what": "1 lines/quote=false: ปุ่มแก้+ออกเอกสารปิดหรือซ่อน พร้อมเหตุผล",
+    "pass": true,
+    "ev": {
+     "why": [
+      "คุณยังไม่มีสิทธิ์แก้รายการสินค้า ให้ผู้จัดการเปิดสิทธิ์ก่อน",
+      "คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+     ],
+     "issue": [
+      "crm.deal-lines.issue.quote"
+     ]
+    }
+   },
+   {
+    "what": "1: กดปุ่มที่ปิด = ไม่มีแผ่น ไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-flag-lines-none"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-reopen-true-staff",
+  "checks": [
+   {
+    "what": "1 reopen ธง=true บทบาท=STAFF: ปุ่มเปิดอีกครั้ง มี",
+    "pass": true,
+    "ev": "ดีลนี้ปิดแล้ว"
+   },
+   {
+    "what": "1 changePipeline ธง=true บทบาท=STAFF: แถวย้ายสายงาน มี",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "owner",
+     "forecast",
+     "pipeline",
+     "delete"
+    ]
+   }
+  ],
+  "shots": [
+   "b-flag-reopen-true-staff"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-reopen-false-owner",
+  "checks": [
+   {
+    "what": "1 reopen ธง=false บทบาท=OWNER: ปุ่มเปิดอีกครั้ง ไม่มี",
+    "pass": true,
+    "ev": "ดีลนี้ปิดแล้ว ให้ผู้จัดการเปิดอีกครั้งถ้าต้องการแก้"
+   },
+   {
+    "what": "1 changePipeline ธง=false บทบาท=OWNER: แถวย้ายสายงาน ไม่มี",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "owner",
+     "forecast",
+     "delete"
+    ]
+   }
+  ],
+  "shots": [
+   "b-flag-reopen-false-owner"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-reopen-old-staff",
+  "checks": [
+   {
+    "what": "1 reopen ธง=undefined บทบาท=STAFF: ปุ่มเปิดอีกครั้ง ไม่มี",
+    "pass": true,
+    "ev": "ดีลนี้ปิดแล้ว ให้ผู้จัดการเปิดอีกครั้งถ้าต้องการแก้"
+   },
+   {
+    "what": "1 changePipeline ธง=undefined บทบาท=STAFF: แถวย้ายสายงาน ไม่มี",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "owner",
+     "forecast",
+     "delete"
+    ]
+   }
+  ],
+  "shots": [
+   "b-flag-reopen-old-staff"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-reopen-old-owner",
+  "checks": [
+   {
+    "what": "1 reopen ธง=undefined บทบาท=OWNER: ปุ่มเปิดอีกครั้ง มี",
+    "pass": true,
+    "ev": "ดีลนี้ปิดแล้ว"
+   },
+   {
+    "what": "1 changePipeline ธง=undefined บทบาท=OWNER: แถวย้ายสายงาน มี",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "owner",
+     "forecast",
+     "pipeline",
+     "delete"
+    ]
+   }
+  ],
+  "shots": [
+   "b-flag-reopen-old-owner"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-board-move",
+  "checks": [
+   {
+    "what": "1 กระดาน move=false: กดค้างไม่ยกการ์ด · ไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": {
+     "up": false,
+     "sent": []
+    }
+   },
+   {
+    "what": "ข้อมูล: ปล่อยเมาส์แล้วแผงดีลเปิด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1 create=false: ไม่มีปุ่ม +",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-flag-board-move"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-board-ok",
+  "checks": [
+   {
+    "what": "1 create=true: มีปุ่ม +",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1 กระดาน move=true: ลากย้ายได้ คำขอเดียว",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /deals/n1/stage",
+      "body": {
+       "stageId": "s2"
+      },
+      "key": "3qecex",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "PUT /deals/n1/stage",
+    "key": "crm-m538zcy1-3i322k0quyu2k03qecex",
+    "body": {
+     "stageId": "s2"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-board-empty",
+  "checks": [
+   {
+    "what": "1 กระดานว่าง + create=false: ปุ่มเริ่มปิด + เหตุผล",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์เปิดดีล ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+   },
+   {
+    "what": "1: กดแล้วอยู่ที่เดิม",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-flag-board-empty"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-today",
+  "checks": [
+   {
+    "what": "1 วันนี้ create=false: ไม่มีปุ่ม +",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1 complete=false: ติ๊กไม่ได้ ไม่มีคำขอเขียน (รอ 6 วิ เกินช่วงเลิกทำ)",
+    "pass": true,
+    "ev": {
+     "มีวงกลม": true,
+     "ปิด": true,
+     "sent": [],
+     "แถบ": null
+    }
+   }
+  ],
+  "shots": [
+   "b-flag-today"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-today-ok",
+  "checks": [
+   {
+    "what": "1 create=true: มีปุ่ม +",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1 complete=true: ติ๊กแล้วส่ง complete ครั้งเดียว",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /activities/o2/complete",
+      "body": {},
+      "key": "6rczga",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /activities/o2/complete",
+    "key": "crm-m538zboh-q1uq8rhfwjojm36rczga",
+    "body": {},
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-today-empty",
+  "checks": [
+   {
+    "what": "1 วันนี้ว่าง + create=false: ปุ่มปิด + เหตุผล",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์เพิ่มงานติดตาม ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+   }
+  ],
+  "shots": [
+   "b-flag-today-empty"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-contact-each",
+  "checks": [
+   {
+    "what": "1 ลูกค้า ธงครบ true: 7 แถว (+เปิดดีลใหม่)",
+    "pass": true,
+    "ev": [
+     "edit",
+     "new-deal",
+     "status",
+     "tags",
+     "owner",
+     "consent",
+     "archive"
+    ]
+   },
+   {
+    "what": "1 ลูกค้า update=false: หายเฉพาะ edit,tags",
+    "pass": true,
+    "ev": [
+     "new-deal",
+     "status",
+     "owner",
+     "consent",
+     "archive"
+    ]
+   },
+   {
+    "what": "1 ลูกค้า setLeadStatus=false: หายเฉพาะ status",
+    "pass": true,
+    "ev": [
+     "edit",
+     "new-deal",
+     "tags",
+     "owner",
+     "consent",
+     "archive"
+    ]
+   },
+   {
+    "what": "1 ลูกค้า setOwner=false: หายเฉพาะ owner",
+    "pass": true,
+    "ev": [
+     "edit",
+     "new-deal",
+     "status",
+     "tags",
+     "consent",
+     "archive"
+    ]
+   },
+   {
+    "what": "1 ลูกค้า setConsents=false: หายเฉพาะ consent",
+    "pass": true,
+    "ev": [
+     "edit",
+     "new-deal",
+     "status",
+     "tags",
+     "owner",
+     "archive"
+    ]
+   },
+   {
+    "what": "1 ลูกค้า archive=false: หายเฉพาะ archive",
+    "pass": true,
+    "ev": [
+     "edit",
+     "new-deal",
+     "status",
+     "tags",
+     "owner",
+     "consent"
+    ]
+   },
+   {
+    "what": "1 linkCompany=false: ปุ่มแก้ไขยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1 linkCompany=false: แผ่นแก้ไม่มีช่องบริษัท",
+    "pass": true,
+    "ev": "แก้ไขข้อมูล | ชื่อ | นามสกุล | เบอร์โทร | อีเมล | ตำแหน่ง | บันทึก"
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-contact-none",
+  "checks": [
+   {
+    "what": "1 ลูกค้า acts=false: ไม่มีจดโน้ต · ไม่มีเพิ่มงาน · ปุ่มโทรยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1 setOwner=false: แตะผู้ดูแลไม่เปิดแผ่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1: แตะงานของลูกค้า ไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "1: เหลือแต่เปิดดีลใหม่ (คำตอบไม่มีธงนี้)",
+    "pass": true,
+    "ev": [
+     "new-deal"
+    ]
+   },
+   {
+    "what": "1 ไม่มีเบอร์ + จดโน้ตไม่ได้: เหตุผลแทนปุ่ม",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์จดโน้ต"
+   },
+   {
+    "what": "1 เก็บแล้ว + restore=false: ไม่มีปุ่มกู้คืน มีคำบอก",
+    "pass": true,
+    "ev": "เก็บเข้าคลังแล้ว ให้ผู้จัดการกู้คืนถ้าต้องการใช้อีก"
+   }
+  ],
+  "shots": [
+   "b-flag-contact-none",
+   "b-flag-contact-none-menu",
+   "b-flag-contact-nophone",
+   "b-flag-contact-archived"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-contact-none-dark",
+  "checks": [
+   {
+    "what": "1 ลูกค้า acts=false: ไม่มีจดโน้ต · ไม่มีเพิ่มงาน · ปุ่มโทรยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-flag-contact-none-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-contact-none-en",
+  "checks": [
+   {
+    "what": "1 ลูกค้า acts=false: ไม่มีจดโน้ต · ไม่มีเพิ่มงาน · ปุ่มโทรยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-flag-contact-none-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-company-each",
+  "checks": [
+   {
+    "what": "1 บริษัท ธงครบ true: แก้ ผู้ดูแล เก็บ",
+    "pass": true,
+    "ev": [
+     "edit",
+     "owner",
+     "archive"
+    ]
+   },
+   {
+    "what": "1 บริษัท update=false: หายเฉพาะ edit",
+    "pass": true,
+    "ev": [
+     "owner",
+     "archive"
+    ]
+   },
+   {
+    "what": "1 บริษัท setOwner=false: หายเฉพาะ owner",
+    "pass": true,
+    "ev": [
+     "edit",
+     "archive"
+    ]
+   },
+   {
+    "what": "1 บริษัท archive=false: หายเฉพาะ archive",
+    "pass": true,
+    "ev": [
+     "edit",
+     "owner"
+    ]
+   },
+   {
+    "what": "1 บริษัทไม่มีสิทธิ์สักข้อ (ยังไม่เก็บ): ปุ่ม ⋯/เมนูไม่ว่างหรือไม่มีปุ่ม",
+    "pass": true,
+    "ev": {
+     "ปุ่ม": true
+    }
+   },
+   {
+    "what": "1 เมนูบริษัทที่ไม่ได้เก็บเข้าคลัง ต้องไม่บอกว่า \"เก็บเข้าคลังแล้ว\"",
+    "pass": false,
+    "ev": "อันดามัน ทัวร์ | เก็บเข้าคลังแล้ว ให้ผู้จัดการกู้คืนถ้าต้องการใช้อีก"
+   },
+   {
+    "what": "1 บริษัทเก็บแล้ว + restore=false: คำบอก",
+    "pass": true,
+    "ev": "เก็บเข้าคลังแล้ว ให้ผู้จัดการกู้คืนถ้าต้องการใช้อีก"
+   }
+  ],
+  "shots": [
+   "b-flag-company-none"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-old-deal-staff",
+  "checks": [
+   {
+    "what": "1 รุ่นเก่า พนักงาน: แถวตามเดิม (ออกสองใบ แก้ ผู้ดูแล มั่นใจ ลบ · ไม่มีย้ายสายงาน)",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "owner",
+     "forecast",
+     "delete"
+    ]
+   },
+   {
+    "what": "8 รุ่นเก่า: ไม่มีหมวดคำขออนุมัติ · ไม่มีเหตุผลย้ายขั้น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1 รุ่นเก่า: แตะขั้นย้ายได้ตามเดิม",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /deals/d1/stage",
+      "body": {
+       "stageId": "s3"
+      },
+      "key": "qmo0bz",
+      "out": 200
+     }
+    ]
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-old-deal-staff",
+   "b-old-deal-staff-menu"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/stage",
+    "key": "crm-m538zddi-airjnrkx38g7e8qmo0bz",
+    "body": {
+     "stageId": "s3"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-old-contact-staff",
+  "checks": [
+   {
+    "what": "1 รุ่นเก่า พนักงาน: จดโน้ต เพิ่มงาน โทร ครบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1 รุ่นเก่า: เมนูครบ 7 แถว",
+    "pass": true,
+    "ev": [
+     "edit",
+     "new-deal",
+     "status",
+     "tags",
+     "owner",
+     "consent",
+     "archive"
+    ]
+   },
+   {
+    "what": "1 รุ่นเก่า บริษัท: ครบ 3",
+    "pass": true,
+    "ev": [
+     "edit",
+     "owner",
+     "archive"
+    ]
+   },
+   {
+    "what": "4 รุ่นเก่า บริษัท: ช่องดีลเปิด = จำนวนอย่างเดียว ไม่มี ฿",
+    "pass": true,
+    "ev": "2 | ดีลที่เปิดอยู่"
+   },
+   {
+    "what": "1 รุ่นเก่า วันนี้: มีปุ่ม +",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-old-contact-staff",
+   "b-old-company"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-invite-new-staff-true",
+  "checks": [
+   {
+    "what": "1 คำชวน STAFF ธง=true: ถูกชวน",
+    "pass": true,
+    "ev": {
+     "inv": true,
+     "calls": 1
+    }
+   },
+   {
+    "what": "7 คำชวน → เปลี่ยน: body มี expected",
+    "pass": true,
+    "ev": {
+     "s": [
+      {
+       "r": "PUT /contacts/c2/lead-status",
+       "body": {
+        "leadStatus": "CONTACTED",
+        "expected": "NEW"
+       },
+       "key": "9zuknz",
+       "out": 200
+      }
+     ],
+     "อ่านก่อนเขียน": 1
+    }
+   }
+  ],
+  "shots": [
+   "b-invite-new-staff-true"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities/calls",
+    "key": "crm-m538zc00-zd69b0dpcctlyb33dslw",
+    "body": {
+     "contactId": "c2",
+     "direction": "OUT",
+     "outcome": "ติดต่อได้ — คุยแล้ว",
+     "durationSec": 192,
+     "startAt": "2024-12-25T01:56:48.907Z"
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /contacts/c2/lead-status",
+    "key": "crm-m538zee7-mkwffqiz57jl819zuknz",
+    "body": {
+     "leadStatus": "CONTACTED",
+     "expected": "NEW"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-invite-new-staff-false",
+  "checks": [
+   {
+    "what": "1 คำชวน STAFF ธง=false: ไม่ถูกชวน",
+    "pass": true,
+    "ev": {
+     "inv": false,
+     "calls": 1
+    }
+   },
+   {
+    "what": "แผ่นปิด",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-invite-new-staff-false"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities/calls",
+    "key": "crm-m538zc0t-jrkhudsf4ekpu2zwg7fg",
+    "body": {
+     "contactId": "c2",
+     "direction": "OUT",
+     "outcome": "ติดต่อได้ — คุยแล้ว",
+     "durationSec": 192,
+     "startAt": "2024-12-25T01:56:48.947Z"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-invite-new-owner-false",
+  "checks": [
+   {
+    "what": "1 คำชวน OWNER ธง=false: ไม่ถูกชวน",
+    "pass": true,
+    "ev": {
+     "inv": false,
+     "calls": 1
+    }
+   },
+   {
+    "what": "แผ่นปิด",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-invite-new-owner-false"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities/calls",
+    "key": "crm-m538zc47-wom31lay71fw8rmoj72v",
+    "body": {
+     "contactId": "c2",
+     "direction": "OUT",
+     "outcome": "ติดต่อได้ — คุยแล้ว",
+     "durationSec": 192,
+     "startAt": "2024-12-25T01:56:51.456Z"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-invite-old-staff",
+  "checks": [
+   {
+    "what": "1 คำชวน STAFF ธง=undefined: ไม่ถูกชวน",
+    "pass": true,
+    "ev": {
+     "inv": false,
+     "calls": 1
+    }
+   },
+   {
+    "what": "แผ่นปิด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-invite-old-staff"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities/calls",
+    "key": "crm-m538zc2a-145mge2086wyuc6js3ls",
+    "body": {
+     "contactId": "c2",
+     "direction": "OUT",
+     "outcome": "ติดต่อได้ — คุยแล้ว",
+     "durationSec": 192,
+     "startAt": "2024-12-25T01:56:49.061Z"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-invite-old-owner",
+  "checks": [
+   {
+    "what": "1 คำชวน OWNER ธง=undefined: ถูกชวน",
+    "pass": true,
+    "ev": {
+     "inv": true,
+     "calls": 1
+    }
+   },
+   {
+    "what": "7 คำชวน → เปลี่ยน: body ไม่มี expected",
+    "pass": true,
+    "ev": {
+     "s": [
+      {
+       "r": "PUT /contacts/c2/lead-status",
+       "body": {
+        "leadStatus": "CONTACTED"
+       },
+       "key": "7tosr8",
+       "out": 200
+      }
+     ],
+     "อ่านก่อนเขียน": 2
+    }
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-invite-old-owner"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities/calls",
+    "key": "crm-m538zc19-2tegtk6be437kw650em7",
+    "body": {
+     "contactId": "c2",
+     "direction": "OUT",
+     "outcome": "ติดต่อได้ — คุยแล้ว",
+     "durationSec": 192,
+     "startAt": "2024-12-25T01:56:49.022Z"
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /contacts/c2/lead-status",
+    "key": "crm-m538zefg-ymnuyhoeojpim87tosr8",
+    "body": {
+     "leadStatus": "CONTACTED"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-invite-clash-other",
+  "checks": [
+   {
+    "what": "7 คำชวนชนกับ QUALIFIED: ส่งครั้งเดียว ไม่ส่งทับ · เซิร์ฟเวอร์ยังเป็น QUALIFIED",
+    "pass": true,
+    "ev": {
+     "sent": [
+      {
+       "r": "PUT /contacts/c2/lead-status",
+       "body": {
+        "leadStatus": "CONTACTED",
+        "expected": "NEW"
+       },
+       "key": "5t3lvz",
+       "out": 409
+      }
+     ],
+     "แผ่น": "บันทึกสายแล้ว | เปลี่ยนสถานะ คุณเจน เป็น “ติดต่อแล้ว” ไหม | สถานะลูกค้าถูกเปลี่ยนไปแล้ว จึงไม่ได้แก้ | ปิด",
+     "แถบ": null,
+     "ป้าย": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | จ | คุณเจน | มีโอกาส | เบอร์โทร | 0812345678 | อีเมล | man"
+    }
+   }
+  ],
+  "shots": [
+   "b-invite-clash-other"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities/calls",
+    "key": "crm-m538zc10-jnri0yd0c4oxungdu9dg",
+    "body": {
+     "contactId": "c2",
+     "direction": "OUT",
+     "outcome": "ติดต่อได้ — คุยแล้ว",
+     "durationSec": 192,
+     "startAt": "2024-12-25T01:56:48.993Z"
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /contacts/c2/lead-status",
+    "key": "crm-m538zdzp-fa3u272ba7fvas5t3lvz",
+    "body": {
+     "leadStatus": "CONTACTED",
+     "expected": "NEW"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-invite-clash-same",
+  "checks": [
+   {
+    "what": "7 คำชวนชนกับ CONTACTED: ส่งครั้งเดียว ไม่ส่งทับ · เซิร์ฟเวอร์ยังเป็น CONTACTED",
+    "pass": true,
+    "ev": {
+     "sent": [
+      {
+       "r": "PUT /contacts/c2/lead-status",
+       "body": {
+        "leadStatus": "CONTACTED",
+        "expected": "NEW"
+       },
+       "key": "l0rzcu",
+       "out": 409
+      }
+     ],
+     "แผ่น": null,
+     "แถบ": "บันทึกแล้ว | ",
+     "ป้าย": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | จ | คุณเจน | ติดต่อแล้ว | เบอร์โทร | 0812345678 | อีเมล | "
+    }
+   }
+  ],
+  "shots": [
+   "b-invite-clash-same"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities/calls",
+    "key": "crm-m538zbza-yi3ds51zi20s8hvk2je5",
+    "body": {
+     "contactId": "c2",
+     "direction": "OUT",
+     "outcome": "ติดต่อได้ — คุยแล้ว",
+     "durationSec": 192,
+     "startAt": "2024-12-25T01:56:48.884Z"
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /contacts/c2/lead-status",
+    "key": "crm-m538zdxw-ylxq3z50fwtwhwl0rzcu",
+    "body": {
+     "leadStatus": "CONTACTED",
+     "expected": "NEW"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-whose-deals-new-true",
+  "checks": [
+   {
+    "what": "2 ดีล new-true: คำขอกระดาน 1 ครั้ง",
+    "pass": true,
+    "ev": [
+     "?owner=u1"
+    ]
+   },
+   {
+    "what": "2 ดีล new-true: ตัวเลือกทั้งทีม มี",
+    "pass": true,
+    "ev": {
+     "has": true,
+     "opt": true
+    }
+   }
+  ],
+  "shots": [
+   "b-whose-deals-new-true"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-whose-deals-new-false",
+  "checks": [
+   {
+    "what": "2 ดีล new-false: คำขอกระดาน 1 ครั้ง",
+    "pass": true,
+    "ev": [
+     "?owner=u1"
+    ]
+   },
+   {
+    "what": "2 ดีล new-false: ตัวเลือกทั้งทีม ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": true,
+     "opt": false
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-whose-deals-old",
+  "checks": [
+   {
+    "what": "2 ดีล old: คำขอกระดาน 2 ครั้ง",
+    "pass": true,
+    "ev": [
+     "?owner=u1",
+     ""
+    ]
+   },
+   {
+    "what": "2 ดีล old: ตัวเลือกทั้งทีม มี",
+    "pass": true,
+    "ev": {
+     "has": true,
+     "opt": true
+    }
+   }
+  ],
+  "shots": [
+   "b-whose-deals-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-whose-deals-auto-new",
+  "checks": [
+   {
+    "what": "2: ของตัวเองไม่มีแต่ทีมมี = เปิดเป็นทั้งทีมเอง · คำขอ 2 ครั้ง (ของฉัน → ทีม)",
+    "pass": true,
+    "ev": {
+     "ป้าย": "ทั้งทีม | ",
+     "g": [
+      "?owner=u1",
+      ""
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "b-whose-deals-auto-new"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-whose-deals-auto-old",
+  "checks": [
+   {
+    "what": "2: ของตัวเองไม่มีแต่ทีมมี = เปิดเป็นทั้งทีมเอง · คำขอ 2 ครั้ง (ของฉัน → ทีม)",
+    "pass": true,
+    "ev": {
+     "ป้าย": "ทั้งทีม | ",
+     "g": [
+      "?owner=u1",
+      ""
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "b-whose-deals-auto-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-whose-deals-noneall",
+  "checks": [
+   {
+    "what": "2: ทั้งทีมก็ไม่มี = จอว่างพร้อมปุ่มเริ่ม",
+    "pass": true,
+    "ev": [
+     "?owner=u1",
+     ""
+    ]
+   }
+  ],
+  "shots": [
+   "b-whose-deals-noneall"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-whose-cust-new-true",
+  "checks": [
+   {
+    "what": "2 ลูกค้า new-true: คำขอรายการ ครั้งเดียว",
+    "pass": true,
+    "ev": [
+     "?owner=u1&take=30"
+    ]
+   },
+   {
+    "what": "2 ลูกค้า new-true: ทั้งทีม มี",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "5 new-true: แถวเฉพาะที่เก็บเข้าคลัง มี",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "2 บริษัท new-true: คำขอรายการ",
+    "pass": true,
+    "ev": [
+     "?owner=u1&take=30"
+    ]
+   }
+  ],
+  "shots": [
+   "b-whose-cust-new-true"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-whose-cust-new-false",
+  "checks": [
+   {
+    "what": "2 ลูกค้า new-false: คำขอรายการ ครั้งเดียว",
+    "pass": true,
+    "ev": [
+     "?owner=u1&take=30"
+    ]
+   },
+   {
+    "what": "2 ลูกค้า new-false: ทั้งทีม ไม่มี",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "5 new-false: แถวเฉพาะที่เก็บเข้าคลัง มี",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "2 บริษัท new-false: คำขอรายการ",
+    "pass": true,
+    "ev": [
+     "?owner=u1&take=30"
+    ]
+   }
+  ],
+  "shots": [
+   "b-whose-cust-new-false"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-whose-cust-old",
+  "checks": [
+   {
+    "what": "2 ลูกค้า old: คำขอรายการ มีคำขอเสริม",
+    "pass": true,
+    "ev": [
+     "?owner=u1&take=30",
+     "?take=100"
+    ]
+   },
+   {
+    "what": "2 ลูกค้า old: ทั้งทีม มี",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "5 old: แถวเฉพาะที่เก็บเข้าคลัง ไม่มี",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "2 บริษัท old: คำขอรายการ",
+    "pass": true,
+    "ev": [
+     "?owner=u1&take=30"
+    ]
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-whose-cust-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-today-num",
+  "checks": [
+   {
+    "what": "3 today เบอร์=num: contacts.get 0 ครั้ง · โทรเลขที่มากับแถว",
+    "pass": true,
+    "ev": {
+     "ขอ": 0,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-today-null",
+  "checks": [
+   {
+    "what": "3 today เบอร์=null: contacts.get 1 ครั้ง · โทรเลขที่ขอมา",
+    "pass": true,
+    "ev": {
+     "ขอ": 1,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-today-mask",
+  "checks": [
+   {
+    "what": "3 today เบอร์=mask: contacts.get 1 ครั้ง · โทรเลขที่ขอมา",
+    "pass": true,
+    "ev": {
+     "ขอ": 1,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-today-old",
+  "checks": [
+   {
+    "what": "3 today เบอร์=old: contacts.get 1 ครั้ง · โทรเลขที่ขอมา",
+    "pass": true,
+    "ev": {
+     "ขอ": 1,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-deal-num",
+  "checks": [
+   {
+    "what": "3 deal เบอร์=num: contacts.get 0 ครั้ง · โทรเลขที่มากับแถว",
+    "pass": true,
+    "ev": {
+     "ขอ": 0,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-deal-null",
+  "checks": [
+   {
+    "what": "3 deal เบอร์=null: contacts.get 1 ครั้ง · โทรเลขที่ขอมา",
+    "pass": true,
+    "ev": {
+     "ขอ": 1,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-deal-mask",
+  "checks": [
+   {
+    "what": "3 deal เบอร์=mask: contacts.get 1 ครั้ง · โทรเลขที่ขอมา",
+    "pass": true,
+    "ev": {
+     "ขอ": 1,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-deal-old",
+  "checks": [
+   {
+    "what": "3 deal เบอร์=old: contacts.get 1 ครั้ง · โทรเลขที่ขอมา",
+    "pass": true,
+    "ev": {
+     "ขอ": 1,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-company-num",
+  "checks": [
+   {
+    "what": "3 company เบอร์=num: contacts.get 0 ครั้ง · โทรเลขที่มากับแถว",
+    "pass": true,
+    "ev": {
+     "ขอ": 0,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-company-null",
+  "checks": [
+   {
+    "what": "3 company เบอร์=null: contacts.get 1 ครั้ง · โทรเลขที่ขอมา",
+    "pass": true,
+    "ev": {
+     "ขอ": 1,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-company-mask",
+  "checks": [
+   {
+    "what": "3 company เบอร์=mask: contacts.get 1 ครั้ง · โทรเลขที่ขอมา",
+    "pass": true,
+    "ev": {
+     "ขอ": 1,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tel-company-old",
+  "checks": [
+   {
+    "what": "3 company เบอร์=old: contacts.get 1 ครั้ง · โทรเลขที่ขอมา",
+    "pass": true,
+    "ev": {
+     "ขอ": 1,
+     "เปิดโทร": true,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firms",
+  "checks": [
+   {
+    "what": "4 แถวบริษัท: 3 คน · 2 ดีลเปิดอยู่ ฿156,000",
+    "pass": true,
+    "ev": "อ | อันดามัน ทัวร์ | 3 คน · 2 ดีลเปิดอยู่ | ฿156,000"
+   },
+   {
+    "what": "4: ยอด 0 = ไม่มี ฿0",
+    "pass": true,
+    "ev": "ร | โรงแรมกะตะ ซีวิว | 1 คน · ไม่มีดีลที่เปิดอยู่"
+   },
+   {
+    "what": "4: ไม่ใช้จำนวนแคช 99",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-firms"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firms-dark",
+  "checks": [],
+  "shots": [
+   "b-firms-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firms-en",
+  "checks": [],
+  "shots": [
+   "b-firms-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firms-360",
+  "checks": [],
+  "shots": [
+   "b-firms-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firms-old",
+  "checks": [
+   {
+    "what": "4 รุ่นเก่า: บรรทัดเดิม ไม่มีคน/ยอด",
+    "pass": true,
+    "ev": "อ | อันดามัน ทัวร์ | บริษัททัวร์ · 99 ดีลเปิดอยู่"
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-firms-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-company",
+  "checks": [
+   {
+    "what": "4 จอบริษัท: มูลค่าดีลเปิด + จำนวน",
+    "pass": true,
+    "ev": "฿156,000 | ดีลที่เปิดอยู่ 2"
+   }
+  ],
+  "shots": [
+   "b-company"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-company-dark",
+  "checks": [
+   {
+    "what": "4 จอบริษัท: มูลค่าดีลเปิด + จำนวน",
+    "pass": true,
+    "ev": "฿156,000 | ดีลที่เปิดอยู่ 2"
+   }
+  ],
+  "shots": [
+   "b-company-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-deals",
+  "checks": [
+   {
+    "what": "4 หัวจอดีล (โทรศัพท์) = 3 ดีล · ฿218,000",
+    "pass": true,
+    "ev": "3 ดีล · ฿218,000"
+   },
+   {
+    "what": "4 ชิปการ์ด: นัดโทร วันนี้ 14:00 · นิ่ง 9 วัน · นัด ศ. 27",
+    "pass": true,
+    "ev": [
+     "ทริปดำน้ำกรุ๊ป 12 คน | ฿96,000 | อันดามัน ทัวร์ · คุณมานพ | นัดโทร วันนี้ 14:00 | ธ",
+     "คอร์ส Open Water 4 คน | ฿62,000 | คุณศิริพร | นิ่ง 9 วัน | ธ",
+     "เช่าเรือเหมาลำ 2 วัน | ฿60,000 | บลูโอเชียน จำกัด · คุณเค็น | นัด ศ. 27 ธ.ค. | ธ"
+    ]
+   },
+   {
+    "what": "4 ขั้นชนะ: ชนะเดือนนี้ 1 ดีล · ฿45,000 · การ์ดปิดเมื่อ 22 ธ.ค.",
+    "pass": true,
+    "ev": [
+     "ชนะเดือนนี้ 1 ดีล · ฿45,000",
+     "คอร์ส Rescue 3 คน | ฿45,000 | คุณเค็น | ปิดเมื่อ 22 ธ.ค. | ธ"
+    ]
+   }
+  ],
+  "shots": [
+   "b-deals",
+   "b-deals-won"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-deals-dark",
+  "checks": [],
+  "shots": [
+   "b-deals-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-deals-en",
+  "checks": [],
+  "shots": [
+   "b-deals-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-deals-360",
+  "checks": [],
+  "shots": [
+   "b-deals-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-deals-old",
+  "checks": [
+   {
+    "what": "4 รุ่นเก่า หัวจอ: ตามเดิม",
+    "pass": true,
+    "ev": "3 ดีล · ฿218,000"
+   },
+   {
+    "what": "4 รุ่นเก่า การ์ด: ไม่มีนัด = ยังไม่มีงานนัด",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "4 รุ่นเก่า ขั้นชนะ: ไม่มี \"ชนะเดือนนี้\" ไม่มี \"ปิดเมื่อ\"",
+    "pass": true,
+    "ev": [
+     "1 ดีล · ฿45,000",
+     "คอร์ส Rescue 3 คน | ฿45,000 | คุณเค็น | ธ"
+    ]
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-deals-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tabdeals",
+  "checks": [
+   {
+    "what": "4 แท็บเล็ต: 9 ดีล · ฿612,000 · ชนะเดือนนี้ 1 ดีล · ฿45,000",
+    "pass": true,
+    "ev": "9 ดีลเปิดอยู่ · ฿612,000 · ชนะเดือนนี้ 1 ดีล · ฿45,000"
+   },
+   {
+    "what": "4 แท็บเล็ต: บรรทัดสรุปไม่ถูกตัด",
+    "pass": true,
+    "ev": {
+     "sw": 974,
+     "cw": 974
+    }
+   }
+  ],
+  "shots": [
+   "b-tabdeals"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tabdeals-1024",
+  "checks": [
+   {
+    "what": "4 แท็บเล็ต: 9 ดีล · ฿612,000 · ชนะเดือนนี้ 1 ดีล · ฿45,000",
+    "pass": true,
+    "ev": "9 ดีลเปิดอยู่ · ฿612,000 · ชนะเดือนนี้ 1 ดีล · ฿45,000"
+   },
+   {
+    "what": "4 แท็บเล็ต: บรรทัดสรุปไม่ถูกตัด",
+    "pass": true,
+    "ev": {
+     "sw": 818,
+     "cw": 818
+    }
+   }
+  ],
+  "shots": [
+   "b-tabdeals-1024"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tabdeals-1024-dark",
+  "checks": [
+   {
+    "what": "4 แท็บเล็ต: 9 ดีล · ฿612,000 · ชนะเดือนนี้ 1 ดีล · ฿45,000",
+    "pass": true,
+    "ev": "9 ดีลเปิดอยู่ · ฿612,000 · ชนะเดือนนี้ 1 ดีล · ฿45,000"
+   },
+   {
+    "what": "4 แท็บเล็ต: บรรทัดสรุปไม่ถูกตัด",
+    "pass": true,
+    "ev": {
+     "sw": 818,
+     "cw": 818
+    }
+   }
+  ],
+  "shots": [
+   "b-tabdeals-1024-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tabdeals-1024-en",
+  "checks": [
+   {
+    "what": "4 แท็บเล็ต: บรรทัดสรุปไม่ถูกตัด",
+    "pass": true,
+    "ev": {
+     "sw": 828,
+     "cw": 828
+    }
+   }
+  ],
+  "shots": [
+   "b-tabdeals-1024-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tabdeals-old",
+  "checks": [
+   {
+    "what": "4 รุ่นเก่า แท็บเล็ต: จำนวนอย่างเดียว ไม่มี ฿",
+    "pass": true,
+    "ev": "9 ดีลเปิดอยู่"
+   }
+  ],
+  "shots": [
+   "b-tabdeals-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-deals-moved",
+  "checks": [
+   {
+    "what": "4: เพิ่งย้าย ยังไม่ได้ตัวเลขใหม่ = ไม่แสดงยอดเก่า",
+    "pass": true,
+    "ev": "9 ดีลเปิดอยู่"
+   },
+   {
+    "what": "4: ได้ตัวเลขใหม่แล้วยอดกลับมา",
+    "pass": true,
+    "ev": "9 ดีลเปิดอยู่ · ฿612,000 · ชนะเดือนนี้ 1 ดีล · ฿45,000"
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "PUT /deals/m1/stage",
+    "key": "crm-m538zd2s-mh7a35zvxn2czczubsra",
+    "body": {
+     "stageId": "s2"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-more",
+  "checks": [
+   {
+    "what": "4 เลื่อนถึงท้าย: ครบ 125 ใบ ลำดับถูก ไม่ซ้ำ ไม่ข้าม",
+    "pass": true,
+    "ev": {
+     "ได้": 125,
+     "ต่าง": -1,
+     "unique": 125
+    }
+   },
+   {
+    "what": "4: คำขอต่อ 2 ครั้ง ด้วย cursor + ตัวกรองเดิม (owner=u1)",
+    "pass": true,
+    "ev": [
+     "?pipelineId=p1&stage=s1&sort=-stageEnteredAt&cursor=v60&owner=u1&take=60",
+     "?pipelineId=p1&stage=s1&sort=-stageEnteredAt&cursor=v120&owner=u1&take=60"
+    ]
+   },
+   {
+    "what": "ข้อมูล: คำขอแรกเกิดเมื่อเลื่อนใกล้ท้าย",
+    "pass": true,
+    "ev": {
+     "หลังเลื่อน12ครั้ง": 1
+    }
+   },
+   {
+    "what": "4: ปุ่มโหลดเพิ่มหายเมื่อครบ",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-more-end"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-more-overlap",
+  "checks": [
+   {
+    "what": "4 เลื่อนถึงท้าย: ครบ 125 ใบ ลำดับถูก ไม่ซ้ำ ไม่ข้าม",
+    "pass": true,
+    "ev": {
+     "ได้": 125,
+     "ต่าง": -1,
+     "unique": 125
+    }
+   },
+   {
+    "what": "4: คำขอต่อ 2 ครั้ง ด้วย cursor + ตัวกรองเดิม (owner=u1)",
+    "pass": true,
+    "ev": [
+     "?pipelineId=p1&stage=s1&sort=-stageEnteredAt&cursor=v60&owner=u1&take=60",
+     "?pipelineId=p1&stage=s1&sort=-stageEnteredAt&cursor=v120&owner=u1&take=60"
+    ]
+   },
+   {
+    "what": "ข้อมูล: คำขอแรกเกิดเมื่อเลื่อนใกล้ท้าย",
+    "pass": true,
+    "ev": {
+     "หลังเลื่อน12ครั้ง": 1
+    }
+   },
+   {
+    "what": "4: ปุ่มโหลดเพิ่มหายเมื่อครบ",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-more-overlap-end"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-more-fail",
+  "checks": [
+   {
+    "what": "4 โหลดต่อล้ม: บอก + ไม่ขอซ้ำเอง",
+    "pass": true,
+    "ev": {
+     "n": 1,
+     "t": "โหลดเพิ่มไม่สำเร็จ แตะเพื่อลองใหม่"
+    }
+   },
+   {
+    "what": "4: แตะลองใหม่ = ได้ใบเพิ่ม",
+    "pass": true,
+    "ev": 80
+   }
+  ],
+  "shots": [
+   "b-more-fail"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-more-old",
+  "checks": [
+   {
+    "what": "4 รุ่นเก่า: \"แสดง 60 ดีลล่าสุด จาก 125 ดีล\" · ไม่ขอหน้าถัดไป",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-more-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-archived",
+  "checks": [
+   {
+    "what": "5: คำขอมี archivedOnly=true · รายการเหลือเฉพาะที่เก็บ",
+    "pass": true,
+    "ev": "?owner=u1&archivedOnly=true&take=30"
+   },
+   {
+    "what": "5 กู้คืน: ถามค่าจริงก่อน (อ่านเพิ่ม ≥1)",
+    "pass": true,
+    "ev": 1
+   },
+   {
+    "what": "5: POST restore ครั้งเดียว ลูกค้ากลับมา",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /contacts/c3/restore",
+      "body": {
+       "confirm": true,
+       "reason": "ลูกค้ากลับมาซื้อ"
+      },
+      "key": "umsh9t",
+      "out": 200
+     }
+    ]
+   },
+   {
+    "what": "5: กลับรายการคลัง — แถวหายไป",
+    "pass": true,
+    "ev": {
+     "ว่าง": "ไม่มีรายการที่เก็บเข้าคลัง | ที่เก็บเข้าคลังแล้วจะอยู่ที่นี่ เปิดดูแล้วกู้คืนได้จากเมนูของรายการนั้น",
+     "ป้าย": "ของฉัน · เฉพาะที่เก็บเข้าคลัง | "
+    }
+   },
+   {
+    "what": "5: เลือกอีกครั้ง = กลับรายการปกติ มีคนที่กู้คืน",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "5 บริษัท: เฉพาะที่เก็บเข้าคลัง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "5 บริษัท: กู้คืนได้",
+    "pass": true,
+    "ev": {
+     "r": "POST /companies/f5/restore",
+     "body": {
+      "confirm": true,
+      "reason": "กลับมาใช้งาน"
+     },
+     "key": "u3e73x",
+     "out": 200
+    }
+   }
+  ],
+  "shots": [
+   "b-archived-pick",
+   "b-archived-list",
+   "b-archived-menu",
+   "b-archived-restore",
+   "b-archived-after",
+   "b-archived-firms"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c3/restore",
+    "key": "crm-m538zi06-1pbthl8wgsgtsaumsh9t",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้ากลับมาซื้อ"
+    },
+    "out": 200
+   },
+   {
+    "r": "POST /companies/f5/restore",
+    "key": "crm-m538zs5g-oe0bptekdhadi1u3e73x",
+    "body": {
+     "confirm": true,
+     "reason": "กลับมาใช้งาน"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-archived-dark",
+  "checks": [
+   {
+    "what": "5: คำขอมี archivedOnly=true · รายการเหลือเฉพาะที่เก็บ",
+    "pass": true,
+    "ev": "?owner=u1&archivedOnly=true&take=30"
+   }
+  ],
+  "shots": [
+   "b-archived-pick-dark",
+   "b-archived-list-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-archived-en",
+  "checks": [
+   {
+    "what": "5: คำขอมี archivedOnly=true · รายการเหลือเฉพาะที่เก็บ",
+    "pass": true,
+    "ev": "?owner=u1&archivedOnly=true&take=30"
+   }
+  ],
+  "shots": [
+   "b-archived-pick-en",
+   "b-archived-list-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-archived-raced",
+  "checks": [
+   {
+    "what": "5: คนอื่นกู้คืนไปแล้ว = แผ่นปิดเอง 0 คำขอเขียน",
+    "pass": true,
+    "ev": "กู้คืนแล้ว | "
+   }
+  ],
+  "shots": [
+   "b-archived-raced"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-archived-none",
+  "checks": [
+   {
+    "what": "5: คลังว่าง = บอกว่าไม่มี",
+    "pass": true,
+    "ev": {
+     "t": "ไม่มีรายการที่เก็บเข้าคลัง | ที่เก็บเข้าคลังแล้วจะอยู่ที่นี่ เปิดดูแล้วกู้คืนได้จากเมนูของรายการนั้น",
+     "g": [
+      "?owner=u1&take=30",
+      "?owner=u1&leadStatus=NEW&take=20",
+      "?owner=u1&archivedOnly=true&take=30",
+      "?archivedOnly=true&take=30"
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "b-archived-none"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firm-ask",
+  "checks": [
+   {
+    "what": "6: ถามก่อน ยังไม่เพิ่ม · body force:false",
+    "pass": true,
+    "ev": {
+     "t": "มีบริษัทนี้อยู่แล้วหรือเปล่า | ชื่อคล้ายกับบริษัทที่มีอยู่ ยังไม่ได้เพิ่ม | อ | อันดามัน ทัวร์ |  | เปิดดูบริษัทนี้ | ไม่ใช่บริษัทเดียวกัน — สร้างต่อ",
+     "s": [
+      {
+       "r": "POST /companies",
+       "body": {
+        "name": "อันดามัน ทัวร์ จำกัด",
+        "force": false
+       },
+       "key": "pc0tji",
+       "out": 200
+      }
+     ]
+    }
+   },
+   {
+    "what": "6 สร้างต่อ (กดรัว 6): คำขอเดียว force:true รหัสใหม่ เพิ่มบริษัทเดียว แผ่นปิด",
+    "pass": true,
+    "ev": {
+     "s": [
+      {
+       "r": "POST /companies",
+       "body": {
+        "name": "อันดามัน ทัวร์ จำกัด",
+        "force": true
+       },
+       "key": "1u2qki",
+       "out": 200
+      }
+     ],
+     "แถบ": "เพิ่มบริษัท อันดามัน ทัวร์ จำกัด แล้ว | "
+    }
+   }
+  ],
+  "shots": [
+   "b-firm-ask",
+   "b-firm-ask-done"
+  ],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd9u-isow4zyxcv2oimpc0tji",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": false
+    },
+    "out": 200
+   },
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zepd-jmr1jw3he7c0121u2qki",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": true
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firm-ask-dark",
+  "checks": [
+   {
+    "what": "6: ถามก่อน ยังไม่เพิ่ม · body force:false",
+    "pass": true,
+    "ev": {
+     "t": "มีบริษัทนี้อยู่แล้วหรือเปล่า | ชื่อคล้ายกับบริษัทที่มีอยู่ ยังไม่ได้เพิ่ม | อ | อันดามัน ทัวร์ |  | เปิดดูบริษัทนี้ | ไม่ใช่บริษัทเดียวกัน — สร้างต่อ",
+     "s": [
+      {
+       "r": "POST /companies",
+       "body": {
+        "name": "อันดามัน ทัวร์ จำกัด",
+        "force": false
+       },
+       "key": "n5p956",
+       "out": 200
+      }
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "b-firm-ask-dark"
+  ],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd76-daub0haff71u1fn5p956",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": false
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firm-ask-en",
+  "checks": [
+   {
+    "what": "6: ถามก่อน ยังไม่เพิ่ม · body force:false",
+    "pass": true,
+    "ev": {
+     "t": "Is this company already here? | The name is close to an existing company. Nothing was added yet. | อ | อันดามัน ทัวร์ |  | Open this company | Not the same company — add it",
+     "s": [
+      {
+       "r": "POST /companies",
+       "body": {
+        "name": "อันดามัน ทัวร์ จำกัด",
+        "force": false
+       },
+       "key": "08gmzo",
+       "out": 200
+      }
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "b-firm-ask-en"
+  ],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd59-zvxe3r46ttbe5908gmzo",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": false
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firm-ask-360",
+  "checks": [
+   {
+    "what": "6: ถามก่อน ยังไม่เพิ่ม · body force:false",
+    "pass": true,
+    "ev": {
+     "t": "มีบริษัทนี้อยู่แล้วหรือเปล่า | ชื่อคล้ายกับบริษัทที่มีอยู่ ยังไม่ได้เพิ่ม | อ | อันดามัน ทัวร์ |  | เปิดดูบริษัทนี้ | ไม่ใช่บริษัทเดียวกัน — สร้างต่อ",
+     "s": [
+      {
+       "r": "POST /companies",
+       "body": {
+        "name": "อันดามัน ทัวร์ จำกัด",
+        "force": false
+       },
+       "key": "xdqhg8",
+       "out": 200
+      }
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "b-firm-ask-360"
+  ],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd5h-us7n073j9tf9agxdqhg8",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": false
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firm-ask-open",
+  "checks": [
+   {
+    "what": "6 เปิดดูบริษัทนี้ = จอบริษัทเดิม ไม่เพิ่ม",
+    "pass": true,
+    "ev": "/crm/n/co/f1?sys=crm1"
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd5b-jsmme6u92fllzd194myn",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": false
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firm-ask-many",
+  "checks": [
+   {
+    "what": "6 คล้าย 8 ราย 360×740: ปุ่มสร้างต่ออยู่ในจอ · เห็นทุกชื่อเมื่อเลื่อน",
+    "pass": true,
+    "ev": {
+     "k": {
+      "top": 652,
+      "bottom": 710,
+      "vh": 740,
+      "right": 340,
+      "vw": 360,
+      "clear": true
+     },
+     "n": 8
+    }
+   },
+   {
+    "what": "6: แตะชื่อ = เปิดรายนั้น",
+    "pass": true,
+    "ev": "/crm/n/co/g2?sys=crm1"
+   }
+  ],
+  "shots": [
+   "b-firm-ask-many"
+  ],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zdeb-ovgoc6mji75ztxwu90ho",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": false
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firm-ask-closed",
+  "checks": [
+   {
+    "what": "6 ปิดแผ่นระหว่างรอ: บอกว่ายังไม่ได้เพิ่มเพราะชื่อคล้าย",
+    "pass": true,
+    "ev": " | บริษัทใหม่ “อันดามัน ทัวร์ จำกัด” ยังไม่ได้บันทึก · มีบริษัทชื่อคล้ายกันอยู่แล้ว · เปิดแผ่นเดิมอีกครั้ง สิ่งที่พิมพ์ยังอยู่ | "
+   }
+  ],
+  "shots": [
+   "b-firm-ask-closed"
+  ],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd44-hnwfzfk49vynyeu4bvw0",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": false
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firm-ask-old",
+  "checks": [
+   {
+    "what": "6 รุ่นเก่า: เพิ่มเลยแล้วเตือน · body ไม่มี force",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /companies",
+      "body": {
+       "name": "อันดามัน ทัวร์ จำกัด"
+      },
+      "key": "jyl458",
+      "out": 200
+     }
+    ]
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-firm-ask-old"
+  ],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd28-0n7z8ijrh4tqhxjyl458",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tab-approvals",
+  "checks": [
+   {
+    "what": "8 แท็บเล็ต: หมวดคำขอในแผง",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-tab-approvals"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tab-firms",
+  "checks": [
+   {
+    "what": "4 แท็บเล็ต: รายการบริษัท + แผง",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-tab-firms"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tab-ask",
+  "checks": [
+   {
+    "what": "6 แท็บเล็ต: แผ่นถาม",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-tab-ask"
+  ],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd64-w1ngbog3yby56ah2nnoc",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": false
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-deal-none",
+  "checks": [
+   {
+    "what": "1 ย้ายขั้น=false: มีเหตุผลใต้แถบขั้น",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์ย้ายขั้นดีล ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+   },
+   {
+    "what": "1: แตะขั้น · ติ๊กงาน · วันปิด · ผู้ดูแล = ไม่มีคำขอเขียน ไม่มีแผ่นเปิด",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "1 note=false: ไม่มีช่องจดโน้ต",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1: เมนูดีลเมื่อไม่มีสิทธิ์สักข้อ — ไม่มีแถวคำสั่ง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "1: เมนูดีลที่ไม่มีแถว ต้องไม่ว่างเปล่า (มีคำบอกนอกจากชื่อดีล)",
+    "pass": false,
+    "ev": "ทริปดำน้ำกรุ๊ป 12 คน"
+   }
+  ],
+  "shots": [
+   "b-flag-deal-none",
+   "b-flag-deal-none-menu"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-deal-none-dark",
+  "checks": [
+   {
+    "what": "1 ย้ายขั้น=false: มีเหตุผลใต้แถบขั้น",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์ย้ายขั้นดีล ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+   }
+  ],
+  "shots": [
+   "b-flag-deal-none-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-deal-none-en",
+  "checks": [
+   {
+    "what": "1 ย้ายขั้น=false: มีเหตุผลใต้แถบขั้น",
+    "pass": true,
+    "ev": "You do not have permission to move deals. Ask your manager."
+   }
+  ],
+  "shots": [
+   "b-flag-deal-none-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-flag-deal-none-360",
+  "checks": [
+   {
+    "what": "1 ย้ายขั้น=false: มีเหตุผลใต้แถบขั้น",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์ย้ายขั้นดีล ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+   }
+  ],
+  "shots": [
+   "b-flag-deal-none-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-ok-new",
+  "checks": [
+   {
+    "what": "7 สถานะ new: body",
+    "pass": true,
+    "ev": {
+     "r": "PUT /contacts/c1/lead-status",
+     "body": {
+      "leadStatus": "NURTURE",
+      "expected": "QUALIFIED"
+     },
+     "key": "xb2rdq",
+     "out": 200
+    }
+   },
+   {
+    "what": "7 ไลน์ (ไม่เคยถาม) new: body",
+    "pass": true,
+    "ev": {
+     "channel": "LINE",
+     "granted": true,
+     "expected": {
+      "granted": null,
+      "at": null
+     }
+    }
+   },
+   {
+    "what": "7 ไลน์กดต่อ new: ใช้ at จากคำตอบก่อนหน้า",
+    "pass": true,
+    "ev": {
+     "r": "PUT /contacts/c1/consents",
+     "body": {
+      "channel": "LINE",
+      "granted": false,
+      "expected": {
+       "granted": true,
+       "at": "2024-12-25T02:00:01.000Z"
+      }
+     },
+     "key": "z6seup",
+     "out": 200
+    }
+   },
+   {
+    "what": "7 อีเมล new: at ตรงกับที่แสดง",
+    "pass": true,
+    "ev": {
+     "channel": "EMAIL",
+     "granted": false,
+     "expected": {
+      "granted": true,
+      "at": "2024-12-05T03:00:00.000Z"
+     }
+    }
+   },
+   {
+    "what": "7 รายการสินค้า new: มี expected=linesRev",
+    "pass": true,
+    "ev": {
+     "expected": "rljl8n0",
+     "r0": "rljl8n0",
+     "อ่าน": 3
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zcuo-6lw5rwsea1p6yixb2rdq",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "QUALIFIED"
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zfcz-niarnhwwjzyea3u3z2tf",
+    "body": {
+     "channel": "LINE",
+     "granted": true,
+     "expected": {
+      "granted": null,
+      "at": null
+     }
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zgcd-9td8iz3fab3hkzz6seup",
+    "body": {
+     "channel": "LINE",
+     "granted": false,
+     "expected": {
+      "granted": true,
+      "at": "2024-12-25T02:00:01.000Z"
+     }
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zhbr-tg66i1exlqrw0y8pnvup",
+    "body": {
+     "channel": "EMAIL",
+     "granted": false,
+     "expected": {
+      "granted": true,
+      "at": "2024-12-05T03:00:00.000Z"
+     }
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zd79-k8jvhf7pvsn7ilzhab2b",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0,
+     "expected": "rljl8n0"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-ok-old",
+  "checks": [
+   {
+    "what": "7 สถานะ old: body",
+    "pass": true,
+    "ev": {
+     "r": "PUT /contacts/c1/lead-status",
+     "body": {
+      "leadStatus": "NURTURE"
+     },
+     "key": "3s0ozy",
+     "out": 200
+    }
+   },
+   {
+    "what": "7 ไลน์ (ไม่เคยถาม) old: body",
+    "pass": true,
+    "ev": {
+     "channel": "LINE",
+     "granted": true
+    }
+   },
+   {
+    "what": "7 ไลน์กดต่อ old: ใช้ at จากคำตอบก่อนหน้า",
+    "pass": true,
+    "ev": {
+     "r": "PUT /contacts/c1/consents",
+     "body": {
+      "channel": "LINE",
+      "granted": false
+     },
+     "key": "0b3d9n",
+     "out": 200
+    }
+   },
+   {
+    "what": "7 อีเมล old: at ตรงกับที่แสดง",
+    "pass": true,
+    "ev": {
+     "channel": "EMAIL",
+     "granted": false
+    }
+   },
+   {
+    "what": "7 รายการสินค้า old: ไม่มี expected",
+    "pass": true,
+    "ev": {
+     "r0": "rljl8n0",
+     "อ่าน": 4
+    }
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zcsz-155rrzw07bjlgm3s0ozy",
+    "body": {
+     "leadStatus": "NURTURE"
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zf9t-g7tuzx8md4gs1sx2iyyz",
+    "body": {
+     "channel": "LINE",
+     "granted": true
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zg94-0r5kumbjibn1n90b3d9n",
+    "body": {
+     "channel": "LINE",
+     "granted": false
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zh8j-u3nlskkp5vn6g0l65ylv",
+    "body": {
+     "channel": "EMAIL",
+     "granted": false
+    },
+    "out": 200
+   },
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zd9n-vacctqyeerqu9u2sp5fs",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-lead-same",
+  "checks": [
+   {
+    "what": "7 สถานะชน (same): ส่งครั้งเดียว ได้ 409 ไม่ส่งซ้ำเอง",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /contacts/c1/lead-status",
+      "body": {
+       "leadStatus": "NURTURE",
+       "expected": "QUALIFIED"
+      },
+      "key": "llyqx5",
+      "out": 409
+     }
+    ]
+   },
+   {
+    "what": "7: ค่าจริง = ที่ตั้งใจ ⇒ บอกสำเร็จ แผ่นปิด ป้ายถูก",
+    "pass": true,
+    "ev": {
+     "toast": "บันทึกแล้ว | ",
+     "e": null
+    }
+   }
+  ],
+  "shots": [
+   "b-exp-lead-same"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zctb-7o9mgyt7go6igollyqx5",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "QUALIFIED"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-lead-lost",
+  "checks": [
+   {
+    "what": "7 R3-2: ไม่รู้ผล → กดใหม่ชนค่าของตัวเอง = บอกสำเร็จ ไม่ใช่มีคนเปลี่ยน",
+    "pass": true,
+    "ev": {
+     "mid": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+     "หลัง": null,
+     "toast": "บันทึกแล้ว | ",
+     "s": [
+      {
+       "r": "PUT /contacts/c1/lead-status",
+       "body": {
+        "leadStatus": "NURTURE",
+        "expected": "QUALIFIED"
+       },
+       "key": "v1wlsk",
+       "out": "lost"
+      },
+      {
+       "r": "PUT /contacts/c1/lead-status",
+       "body": {
+        "leadStatus": "NURTURE",
+        "expected": "QUALIFIED"
+       },
+       "key": "v1wlsk",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "PUT /contacts/c1/lead-status",
+       "body": {
+        "leadStatus": "NURTURE",
+        "expected": "NURTURE"
+       },
+       "key": "4u6qc1",
+       "out": 200
+      }
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "b-exp-lead-lost"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zct1-l1hnnb5jazcentv1wlsk",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "QUALIFIED"
+    },
+    "out": "lost"
+   },
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zct1-l1hnnb5jazcentv1wlsk",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "QUALIFIED"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zfkd-qwsfzawh1ekzr84u6qc1",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "NURTURE"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-lead-503",
+  "checks": [
+   {
+    "what": "7 503 ข้อความกลาง = \"ยังไม่รู้ว่าบันทึกสำเร็จไหม\" (หรือจออ่านแล้วรู้ผล)",
+    "pass": true,
+    "ev": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+   },
+   {
+    "what": "7 503 → กดใหม่ = สำเร็จ",
+    "pass": true,
+    "ev": {
+     "s": [
+      {
+       "r": "PUT /contacts/c1/lead-status",
+       "body": {
+        "leadStatus": "NURTURE",
+        "expected": "QUALIFIED"
+       },
+       "key": "02btib",
+       "out": 503
+      },
+      {
+       "r": "PUT /contacts/c1/lead-status",
+       "body": {
+        "leadStatus": "NURTURE",
+        "expected": "NURTURE"
+       },
+       "key": "t24u7l",
+       "out": 200
+      }
+     ],
+     "toast": "บันทึกแล้ว | ",
+     "e": null
+    }
+   }
+  ],
+  "shots": [
+   "b-exp-lead-503"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zctg-pydug49mai3q6v02btib",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "QUALIFIED"
+    },
+    "out": 503
+   },
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zf7l-wwiuzulqvckgvst24u7l",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "NURTURE"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-lead-422",
+  "checks": [
+   {
+    "what": "7 422 ข้อความกลาง = \"ยังไม่รู้ว่าบันทึกสำเร็จไหม\" (หรือจออ่านแล้วรู้ผล)",
+    "pass": true,
+    "ev": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+   },
+   {
+    "what": "7 422 → กดใหม่ = สำเร็จ",
+    "pass": true,
+    "ev": {
+     "s": [
+      {
+       "r": "PUT /contacts/c1/lead-status",
+       "body": {
+        "leadStatus": "NURTURE",
+        "expected": "QUALIFIED"
+       },
+       "key": "k7qsxl",
+       "out": 422
+      },
+      {
+       "r": "PUT /contacts/c1/lead-status",
+       "body": {
+        "leadStatus": "NURTURE",
+        "expected": "NURTURE"
+       },
+       "key": "oy12xn",
+       "out": 200
+      }
+     ],
+     "toast": "บันทึกแล้ว | ",
+     "e": null
+    }
+   }
+  ],
+  "shots": [
+   "b-exp-lead-422"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zctf-587kk5mr8si9u2k7qsxl",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "QUALIFIED"
+    },
+    "out": 422
+   },
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zf7x-4g4myzpakifvjjoy12xn",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "NURTURE"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-lines-other",
+  "checks": [
+   {
+    "what": "7 รายการชน: ส่งครั้งเดียว 409 · ของคนอื่นไม่ถูกทับ · แผ่นเริ่มจากของจริง + ข้อความ",
+    "pass": true,
+    "ev": {
+     "e": "รายการนี้เพิ่งถูกแก้จากที่อื่น จึงยังไม่ได้บันทึกของคุณ ตอนนี้แสดงรายการล่าสุดแล้ว ตรวจแล้วแก้อีกครั้ง",
+     "unsaved": null
+    }
+   },
+   {
+    "what": "7: แก้ต่อแล้วบันทึก = สำเร็จ มีครบสองรายการ",
+    "pass": true,
+    "ev": [
+     409,
+     200
+    ]
+   }
+  ],
+  "shots": [
+   "b-exp-lines-other"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538ze98-0fnxa75x0qiqymqroliw",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0,
+     "expected": "rljl8n0"
+    },
+    "out": 409
+   },
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zi0f-kv7qp1rsi1fk13k04y9s",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ของคนอื่น",
+       "qty": 1,
+       "unitPriceSatang": 50000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0,
+     "expected": "riapyq8"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-lines-same",
+  "checks": [
+   {
+    "what": "7 รายการ: คำตอบหาย → กดใหม่ชนของตัวเอง = สำเร็จ แผ่นปิด แถวไม่ซ้ำ",
+    "pass": true,
+    "ev": {
+     "mid": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+     "s": [
+      [
+       "PUT /deals/d1/lines",
+       "lost"
+      ],
+      [
+       "PUT /deals/d1/lines",
+       "lost (ตอบซ้ำ)"
+      ],
+      [
+       "PUT /deals/d1/lines",
+       409
+      ]
+     ],
+     "toast": "บันทึกรายการแล้ว | "
+    }
+   }
+  ],
+  "shots": [
+   "b-exp-lines-same"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zdwo-pu30rtth0vhwn44js9f6",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0,
+     "expected": "rljl8n0"
+    },
+    "out": "lost"
+   },
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zdwo-pu30rtth0vhwn44js9f6",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0,
+     "expected": "rljl8n0"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zgf4-k0ehwk3m0nrhiau56n0c",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0,
+     "expected": "rljl8n0"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-many",
+  "checks": [
+   {
+    "what": "8: หลายแถวพร้อมกันครบ 5",
+    "pass": true,
+    "ev": "คำขออนุมัติ | รออนุมัติส่วนลด · แอน | แอน ขอโอนให้ ปุ๊ก · รออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ผู้ใช้ ของ ผู้ใช้ ไม่ผ่าน | คนที่ออกจากร้านแล้ว ขอเอาผู้ดูแลออก · รออนุมัติ"
+   },
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (จอดีล)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "8: ไม่มีอีเมลในชื่อ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "8: \"โอนให้ ปุ๊ก\" เปิดแผ่นผู้ดูแล ผู้รับมีป้าย อนุมัติแล้ว รอโอน",
+    "pass": true,
+    "ev": "เปลี่ยนผู้ดูแล | ธนา (ฉัน) |  | ปุ๊ก | อนุมัติแล้ว รอโอน"
+   },
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (แผ่นผู้ดูแล)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "8: เลือกแล้ว = โอนครั้งเดียว แถวหายทั้งสองใบของปุ๊ก",
+    "pass": true,
+    "ev": {
+     "s": [
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "d1inn5",
+       "out": 200
+      }
+     ],
+     "t": "คำขออนุมัติ | รออนุมัติส่วนลด · แอน | คำขอโอนให้ ผู้ใช้ ของ ผู้ใช้ ไม่ผ่าน | คนที่ออกจากร้านแล้ว ขอเอาผู้ดูแลออก · รออนุมัติ"
+    }
+   }
+  ],
+  "shots": [
+   "b-ap-many",
+   "b-ap-many-rows",
+   "b-ap-owner-sheet"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zdyk-7mddsrbz8o8x01d1inn5",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-many-dark",
+  "checks": [
+   {
+    "what": "8: หลายแถวพร้อมกันครบ 5",
+    "pass": true,
+    "ev": "คำขออนุมัติ | รออนุมัติส่วนลด · แอน | แอน ขอโอนให้ ปุ๊ก · รออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ผู้ใช้ ของ ผู้ใช้ ไม่ผ่าน | คนที่ออกจากร้านแล้ว ขอเอาผู้ดูแลออก · รออนุมัติ"
+   },
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (จอดีล)",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-ap-many-dark",
+   "b-ap-many-dark-rows"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-many-en",
+  "checks": [
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (จอดีล)",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-ap-many-en",
+   "b-ap-many-en-rows"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-many-360",
+  "checks": [
+   {
+    "what": "8: หลายแถวพร้อมกันครบ 5",
+    "pass": true,
+    "ev": "คำขออนุมัติ | รออนุมัติส่วนลด · แอน | แอน ขอโอนให้ ปุ๊ก · รออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ผู้ใช้ ของ ผู้ใช้ ไม่ผ่าน | คนที่ออกจากร้านแล้ว ขอเอาผู้ดูแลออก · รออนุมัติ"
+   },
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (จอดีล)",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-ap-many-360",
+   "b-ap-many-360-rows"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-cancelled-off",
+  "checks": [
+   {
+    "what": "8 cancelled-off: ข้อความ",
+    "pass": true,
+    "ev": "คำขออนุมัติ | ถอนคำขอส่วนลดแล้ว ตั้งรายการใหม่ได้"
+   },
+   {
+    "what": "8 cancelled-off: จอรายการสินค้า แก้ได้ + ข้อความเดียวกัน",
+    "pass": true,
+    "ev": {
+     "off": false,
+     "why": null,
+     "ap": "ถอนคำขอส่วนลดแล้ว ตั้งรายการใหม่ได้"
+    }
+   },
+   {
+    "what": "8 ถอนแล้ว: ตั้งรายการใหม่ได้จริง",
+    "pass": true,
+    "ev": [
+     200
+    ]
+   }
+  ],
+  "shots": [
+   "b-ap-cancelled-off",
+   "b-ap-cancelled-off-lines"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zdqd-n8ehrqz6xcgxavylr3pe",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0,
+     "expected": "ra2qbqv"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-rejected-off",
+  "checks": [
+   {
+    "what": "8 rejected-off: ข้อความ",
+    "pass": true,
+    "ev": "คำขออนุมัติ | ส่วนลดไม่ผ่าน ตั้งรายการใหม่ได้"
+   },
+   {
+    "what": "8 rejected-off: จอรายการสินค้า แก้ได้ + ข้อความเดียวกัน",
+    "pass": true,
+    "ev": {
+     "off": false,
+     "why": null,
+     "ap": "ส่วนลดไม่ผ่าน ตั้งรายการใหม่ได้"
+    }
+   }
+  ],
+  "shots": [
+   "b-ap-rejected-off",
+   "b-ap-rejected-off-lines"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-approved-staff",
+  "checks": [
+   {
+    "what": "8 อนุมัติแล้วยังไม่ย้าย · ไม่มีสิทธิ์: ให้แจ้งผู้จัดการ ไม่มีปุ่ม",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | แจ้งผู้จัดการให้โอนดีลนี้ให้"
+   },
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (พนักงาน)",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-ap-approved-staff"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-approved-staff-dark",
+  "checks": [
+   {
+    "what": "8 อนุมัติแล้วยังไม่ย้าย · ไม่มีสิทธิ์: ให้แจ้งผู้จัดการ ไม่มีปุ่ม",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | แจ้งผู้จัดการให้โอนดีลนี้ให้"
+   },
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (พนักงาน)",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-ap-approved-staff-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-approved-staff-en",
+  "checks": [
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (พนักงาน)",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-ap-approved-staff-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-approved-boss",
+  "checks": [
+   {
+    "what": "8 อนุมัติแล้วยังไม่ย้าย · มีสิทธิ์: ปุ่มโอนให้ ปุ๊ก",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก"
+   }
+  ],
+  "shots": [
+   "b-ap-approved-boss"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-clear",
+  "checks": [
+   {
+    "what": "8 เอาผู้ดูแลออก / ผู้รับออกจากร้านแล้ว: ไม่มีปุ่มโอน",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้เอาผู้ดูแลออกแล้ว แต่ดีลยังไม่เปลี่ยน | ให้ผู้จัดการเอาผู้ดูแลออกจากหน้าเว็บของร้าน | อนุมัติให้โอนถึง คนที่ออกจากร้านแล้ว แล้ว แต่ดีลยังไม่ย้าย | แจ้งผู้จัดการให้โอนดีลนี้ให้"
+   },
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (เอาผู้ดูแลออก)",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "b-ap-clear"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-ask",
+  "checks": [
+   {
+    "what": "8 ขอโอนเกินเพดาน: ส่งคำขอถึงผู้จัดการแล้ว · ไม่แสดงข้อความเซิร์ฟเวอร์",
+    "pass": true,
+    "ev": {
+     "toast": "ส่งคำขอถึงผู้จัดการแล้ว ดีลยังอยู่กับผู้ดูแลเดิม | ",
+     "s": [
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "ar6yye",
+       "out": 409
+      }
+     ]
+    }
+   },
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (หลังส่งคำขอ)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "8: หมวดคำขอขึ้นว่ารอ",
+    "pass": true,
+    "ev": "คำขออนุมัติ | ธนา ขอโอนให้ ปุ๊ก · รออนุมัติ"
+   },
+   {
+    "what": "8: คำขอของเรายังรอ = แถวนั้นปิด + บอก ไม่ส่งซ้ำ",
+    "pass": true,
+    "ev": "เปลี่ยนผู้ดูแล | ธนา (ฉัน) |  | ปุ๊ก | คำขอของคุณรออนุมัติอยู่"
+   }
+  ],
+  "shots": [
+   "b-ap-ask",
+   "b-ap-ask-again"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcv0-vmv5ydx2dbni4kar6yye",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-ask-old",
+  "checks": [
+   {
+    "what": "8: ไม่มีข้อความว่าดีลจะย้ายเอง (รุ่นเก่า หลังส่งคำขอ)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "8 รุ่นเก่า: ไม่มีหมวดคำขอ · มีข้อความส่งคำขอ",
+    "pass": true,
+    "ev": "ส่งคำขอถึงผู้จัดการแล้ว ดีลยังอยู่กับผู้ดูแลเดิม | "
+   },
+   {
+    "what": "รุ่นเก่า: ไม่มีพารามิเตอร์ที่เซิร์ฟเวอร์ไม่รู้จักถูกส่งเลย (expected · force · archivedOnly)",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "b-ap-ask-old"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcv9-5iun1ok886zo4ortna1c",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-consent-other",
+  "checks": [
+   {
+    "what": "7 ความยินยอมชน (other): ส่งครั้งเดียว 409 ไม่ทับ",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /contacts/c1/consents",
+      "body": {
+       "channel": "LINE",
+       "granted": true,
+       "expected": {
+        "granted": null,
+        "at": null
+       }
+      },
+      "key": "oqt9li",
+      "out": 409
+     }
+    ]
+   },
+   {
+    "what": "7: ไม่เท่า = ข้อความ + ปุ่มที่เลือกเป็นค่าจริง",
+    "pass": true,
+    "ev": {
+     "e": "ไลน์: มีการบันทึกไปก่อนแล้ว ตอนนี้แสดงค่าล่าสุด ถ้าไม่ตรงให้เลือกอีกครั้ง",
+     "เลือก": "no"
+    }
+   },
+   {
+    "what": "7: กดอีกครั้ง = expected ใหม่ (at ของคนอื่น) สำเร็จ",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /contacts/c1/consents",
+      "body": {
+       "channel": "LINE",
+       "granted": true,
+       "expected": {
+        "granted": false,
+        "at": "2024-12-25T01:59:00.000Z"
+       }
+      },
+      "key": "8axs22",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "b-exp-consent-other"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zd1j-0vu68nbigvoerooqt9li",
+    "body": {
+     "channel": "LINE",
+     "granted": true,
+     "expected": {
+      "granted": null,
+      "at": null
+     }
+    },
+    "out": 409
+   },
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zf99-4opt86s47qwjk08axs22",
+    "body": {
+     "channel": "LINE",
+     "granted": true,
+     "expected": {
+      "granted": false,
+      "at": "2024-12-25T01:59:00.000Z"
+     }
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-consent-same",
+  "checks": [
+   {
+    "what": "7 ความยินยอมชน (same): ส่งครั้งเดียว 409 ไม่ทับ",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /contacts/c1/consents",
+      "body": {
+       "channel": "SMS",
+       "granted": true,
+       "expected": {
+        "granted": false,
+        "at": "2024-12-06T04:00:00.000Z"
+       }
+      },
+      "key": "ce98yp",
+      "out": 409
+     }
+    ]
+   },
+   {
+    "what": "7: ค่าจริงเท่าที่ตั้งใจ = บันทึกแล้ว ไม่มีข้อความแดง",
+    "pass": true,
+    "ev": {
+     "e": null,
+     "toast": "บันทึกแล้ว | ",
+     "เลือก": "yes"
+    }
+   }
+  ],
+  "shots": [
+   "b-exp-consent-same"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zcyn-sxjkjgubq0myhtce98yp",
+    "body": {
+     "channel": "SMS",
+     "granted": true,
+     "expected": {
+      "granted": false,
+      "at": "2024-12-06T04:00:00.000Z"
+     }
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-consent-lost",
+  "checks": [
+   {
+    "what": "7 คำตอบหาย: จบที่ค่าจริง (รับ) ไม่มีข้อความว่ามีคนเปลี่ยน",
+    "pass": true,
+    "ev": {
+     "mid": {
+      "e": null,
+      "เลือก": "yes"
+     },
+     "e": null,
+     "s": [
+      {
+       "r": "PUT /contacts/c1/consents",
+       "body": {
+        "channel": "LINE",
+        "granted": true,
+        "expected": {
+         "granted": null,
+         "at": null
+        }
+       },
+       "key": "j8m52c",
+       "out": "lost"
+      },
+      {
+       "r": "PUT /contacts/c1/consents",
+       "body": {
+        "channel": "LINE",
+        "granted": true,
+        "expected": {
+         "granted": null,
+         "at": null
+        }
+       },
+       "key": "j8m52c",
+       "out": "lost (ตอบซ้ำ)"
+      }
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "b-exp-consent-lost"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zcya-zd3d9m59gj32waj8m52c",
+    "body": {
+     "channel": "LINE",
+     "granted": true,
+     "expected": {
+      "granted": null,
+      "at": null
+     }
+    },
+    "out": "lost"
+   },
+   {
+    "r": "PUT /contacts/c1/consents",
+    "key": "crm-m538zcya-zd3d9m59gj32waj8m52c",
+    "body": {
+     "channel": "LINE",
+     "granted": true,
+     "expected": {
+      "granted": null,
+      "at": null
+     }
+    },
+    "out": "lost",
+    "replay": true
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-pending-off",
+  "checks": [
+   {
+    "what": "8 pending-off: ข้อความ",
+    "pass": true,
+    "ev": "คำขออนุมัติ | รออนุมัติส่วนลด · แอน"
+   },
+   {
+    "what": "8 pending-off: จอรายการสินค้า แก้ไม่ได้ + ข้อความเดียวกัน",
+    "pass": true,
+    "ev": {
+     "off": null,
+     "why": "มีรายการที่รออนุมัติส่วนลดอยู่ ตัวเลขนี้เป็นชุดที่ใช้อยู่ตอนนี้ แก้ได้อีกครั้งเมื่อรู้ผล",
+     "ap": "รออนุมัติส่วนลด · แอน"
+    }
+   }
+  ],
+  "shots": [
+   "b-ap-pending-off",
+   "b-ap-pending-off-lines"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-approved-off",
+  "checks": [
+   {
+    "what": "8 approved-off: ข้อความ",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติส่วนลดแล้ว กำลังปรับรายการ"
+   },
+   {
+    "what": "8 approved-off: จอรายการสินค้า แก้ไม่ได้ + ข้อความเดียวกัน",
+    "pass": true,
+    "ev": {
+     "off": null,
+     "why": "มีรายการที่รออนุมัติส่วนลดอยู่ ตัวเลขนี้เป็นชุดที่ใช้อยู่ตอนนี้ แก้ได้อีกครั้งเมื่อรู้ผล",
+     "ap": "อนุมัติส่วนลดแล้ว กำลังปรับรายการ"
+    }
+   }
+  ],
+  "shots": [
+   "b-ap-approved-off",
+   "b-ap-approved-off-lines"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-lead-other",
+  "checks": [
+   {
+    "what": "7 สถานะชน (other): ส่งครั้งเดียว ได้ 409 ไม่ส่งซ้ำเอง",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /contacts/c1/lead-status",
+      "body": {
+       "leadStatus": "NURTURE",
+       "expected": "QUALIFIED"
+      },
+      "key": "fuy3xa",
+      "out": 409
+     }
+    ]
+   },
+   {
+    "what": "7: ไม่เท่า ⇒ บอกค่าจริง + มีคนเปลี่ยนไปก่อน",
+    "pass": true,
+    "ev": "มีคนเปลี่ยนสถานะไปก่อนแล้ว ตอนนี้เป็น “ไม่ตรงกลุ่ม” จึงไม่ได้เปลี่ยนให้ ถ้ายังต้องการ เลือกอีกครั้ง"
+   },
+   {
+    "what": "7: ตัวที่เลือกบนแผ่น = ค่าจริง",
+    "pass": true,
+    "ev": [
+     [
+      "crm.contact.status.UNQUALIFIED",
+      true
+     ]
+    ]
+   },
+   {
+    "what": "7: เลือกอีกครั้งเอง = ส่งพร้อมค่าใหม่ สำเร็จ",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /contacts/c1/lead-status",
+      "body": {
+       "leadStatus": "NURTURE",
+       "expected": "UNQUALIFIED"
+      },
+      "key": "c9wkmy",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "b-exp-lead-other"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zd0b-ymrj6v9v4qdohgfuy3xa",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "QUALIFIED"
+    },
+    "out": 409
+   },
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zf6b-mdm6xnshffxm3jc9wkmy",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "UNQUALIFIED"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-lead-other-dark",
+  "checks": [
+   {
+    "what": "7 สถานะชน (other): ส่งครั้งเดียว ได้ 409 ไม่ส่งซ้ำเอง",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /contacts/c1/lead-status",
+      "body": {
+       "leadStatus": "NURTURE",
+       "expected": "QUALIFIED"
+      },
+      "key": "hdm25a",
+      "out": 409
+     }
+    ]
+   },
+   {
+    "what": "7: ไม่เท่า ⇒ บอกค่าจริง + มีคนเปลี่ยนไปก่อน",
+    "pass": true,
+    "ev": "มีคนเปลี่ยนสถานะไปก่อนแล้ว ตอนนี้เป็น “ไม่ตรงกลุ่ม” จึงไม่ได้เปลี่ยนให้ ถ้ายังต้องการ เลือกอีกครั้ง"
+   },
+   {
+    "what": "7: ตัวที่เลือกบนแผ่น = ค่าจริง",
+    "pass": true,
+    "ev": [
+     [
+      "crm.contact.status.UNQUALIFIED",
+      true
+     ]
+    ]
+   },
+   {
+    "what": "7: เลือกอีกครั้งเอง = ส่งพร้อมค่าใหม่ สำเร็จ",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /contacts/c1/lead-status",
+      "body": {
+       "leadStatus": "NURTURE",
+       "expected": "UNQUALIFIED"
+      },
+      "key": "h7r9oc",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "b-exp-lead-other-dark"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zcqm-2onaxoxf15gbthhdm25a",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "QUALIFIED"
+    },
+    "out": 409
+   },
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zex0-27b13qb9uqcregh7r9oc",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "UNQUALIFIED"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-exp-lead-other-en",
+  "checks": [
+   {
+    "what": "7 สถานะชน (other): ส่งครั้งเดียว ได้ 409 ไม่ส่งซ้ำเอง",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /contacts/c1/lead-status",
+      "body": {
+       "leadStatus": "NURTURE",
+       "expected": "QUALIFIED"
+      },
+      "key": "ilhj6b",
+      "out": 409
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "b-exp-lead-other-en"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/lead-status",
+    "key": "crm-m538zcso-xgckyyja5px190ilhj6b",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "QUALIFIED"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-never",
+  "checks": [
+   {
+    "what": "9 never: ที่มา/เวลา",
+    "pass": true,
+    "ev": "ยังไม่เคยถามลูกค้า · ส่งได้เฉพาะช่องทางที่ยินยอมด้านล่าง | null"
+   },
+   {
+    "what": "9 never: ปุ่มที่เลือก = ไม่มี",
+    "pass": true,
+    "ev": "none"
+   },
+   {
+    "what": "9 ไม่เคยถาม → กดรับ = บันทึกได้ แล้วขึ้นพนักงานบันทึก",
+    "pass": true,
+    "ev": {
+     "s": [
+      {
+       "r": "PUT /contacts/c1/opt-out",
+       "body": {
+        "optOut": false,
+        "source": "STAFF"
+       },
+       "key": "gl96c2",
+       "out": 200
+      }
+     ],
+     "t": "พนักงานบันทึก · วันนี้ 09:00"
+    }
+   }
+  ],
+  "shots": [
+   "b-mkt-never",
+   "b-mkt-never-pressed"
+  ],
+  "writes": [
+   {
+    "r": "PUT /contacts/c1/opt-out",
+    "key": "crm-m538zdbh-tljxx66v0abqp2gl96c2",
+    "body": {
+     "optOut": false,
+     "source": "STAFF"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-never-dark",
+  "checks": [
+   {
+    "what": "9 never: ที่มา/เวลา",
+    "pass": true,
+    "ev": "ยังไม่เคยถามลูกค้า · ส่งได้เฉพาะช่องทางที่ยินยอมด้านล่าง | null"
+   },
+   {
+    "what": "9 never: ปุ่มที่เลือก = ไม่มี",
+    "pass": true,
+    "ev": "none"
+   }
+  ],
+  "shots": [
+   "b-mkt-never-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-never-en",
+  "checks": [],
+  "shots": [
+   "b-mkt-never-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-never-360",
+  "checks": [
+   {
+    "what": "9 never: ที่มา/เวลา",
+    "pass": true,
+    "ev": "ยังไม่เคยถามลูกค้า · ส่งได้เฉพาะช่องทางที่ยินยอมด้านล่าง | null"
+   },
+   {
+    "what": "9 never: ปุ่มที่เลือก = ไม่มี",
+    "pass": true,
+    "ev": "none"
+   }
+  ],
+  "shots": [
+   "b-mkt-never-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-self",
+  "checks": [
+   {
+    "what": "9 self: ที่มา/เวลา",
+    "pass": true,
+    "ev": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง | ลูกค้ายืนยันเอง · ศ. 20 ธ.ค. 13:05"
+   },
+   {
+    "what": "9 self: ปุ่มที่เลือก = yes",
+    "pass": true,
+    "ev": "yes"
+   }
+  ],
+  "shots": [
+   "b-mkt-self"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-self-dark",
+  "checks": [
+   {
+    "what": "9 self: ที่มา/เวลา",
+    "pass": true,
+    "ev": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง | ลูกค้ายืนยันเอง · ศ. 20 ธ.ค. 13:05"
+   },
+   {
+    "what": "9 self: ปุ่มที่เลือก = yes",
+    "pass": true,
+    "ev": "yes"
+   }
+  ],
+  "shots": [
+   "b-mkt-self-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-self-en",
+  "checks": [],
+  "shots": [
+   "b-mkt-self-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-self-360",
+  "checks": [
+   {
+    "what": "9 self: ที่มา/เวลา",
+    "pass": true,
+    "ev": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง | ลูกค้ายืนยันเอง · ศ. 20 ธ.ค. 13:05"
+   },
+   {
+    "what": "9 self: ปุ่มที่เลือก = yes",
+    "pass": true,
+    "ev": "yes"
+   }
+  ],
+  "shots": [
+   "b-mkt-self-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-staff",
+  "checks": [
+   {
+    "what": "9 staff: ที่มา/เวลา",
+    "pass": true,
+    "ev": "ลูกค้าขอไม่รับข่าวสาร · ไม่ส่งข่าวสารทุกช่องทาง แต่ยังส่งเอกสารซื้อขายได้ | พนักงานบันทึก · วันนี้ 08:15"
+   },
+   {
+    "what": "9 staff: ปุ่มที่เลือก = no",
+    "pass": true,
+    "ev": "no"
+   }
+  ],
+  "shots": [
+   "b-mkt-staff"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-api",
+  "checks": [
+   {
+    "what": "9 api: ที่มา/เวลา",
+    "pass": true,
+    "ev": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง | ระบบภายนอกบันทึก · 2 พ.ย. 2566 09:30"
+   },
+   {
+    "what": "9 api: ปุ่มที่เลือก = yes",
+    "pass": true,
+    "ev": "yes"
+   }
+  ],
+  "shots": [
+   "b-mkt-api"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-mkt-old",
+  "checks": [
+   {
+    "what": "9 รุ่นเก่า: คำเดิม ไม่มีบรรทัดที่มา ไม่มี \"ยังไม่เคยถาม\" ที่แถวข่าวสาร",
+    "pass": true,
+    "ev": "ส่งข่าวสารได้ · เฉพาะช่องทางที่ยินยอมด้านล่าง"
+   }
+  ],
+  "shots": [
+   "b-mkt-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tl-contact-hidden-new",
+  "checks": [
+   {
+    "what": "9 แถบเวลา contact hidden new: ไม่พบ/ไม่มีสิทธิ์",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ความเคลื่อนไหว | ทั้งหมด | โน้ต | สาย |  | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+   },
+   {
+    "what": "9: contacts.brief ไม่ถาม",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "b-tl-contact-hidden-new"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tl-contact-empty-new",
+  "checks": [
+   {
+    "what": "9 แถบเวลา contact empty new: ยังไม่มีความเคลื่อนไหว",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ความเคลื่อนไหว | ทั้งหมด | โน้ต | สาย | ยังไม่มีความเคลื่อนไหว | จดโน้ตหรือโทรหาลูกค้า แล้วจะขึ้นที่นี่"
+   },
+   {
+    "what": "9: contacts.brief ไม่ถาม",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "b-tl-contact-empty-new"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tl-deal-hidden-new",
+  "checks": [
+   {
+    "what": "9 แถบเวลา deal hidden new: ไม่พบ/ไม่มีสิทธิ์",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ความเคลื่อนไหว | ทั้งหมด | โน้ต | สาย |  | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+   },
+   {
+    "what": "9: contacts.brief ไม่ถาม",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "b-tl-deal-hidden-new"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tl-deal-empty-new",
+  "checks": [
+   {
+    "what": "9 แถบเวลา deal empty new: ยังไม่มีความเคลื่อนไหว",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ความเคลื่อนไหว | ทั้งหมด | โน้ต | สาย | ยังไม่มีความเคลื่อนไหว | จดโน้ตหรือโทรหาลูกค้า แล้วจะขึ้นที่นี่ | "
+   },
+   {
+    "what": "9: contacts.brief ไม่ถาม",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "b-tl-deal-empty-new"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tl-contact-hidden-old",
+  "checks": [
+   {
+    "what": "9 แถบเวลา contact hidden old: ไม่พบ/ไม่มีสิทธิ์",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ความเคลื่อนไหว | ทั้งหมด | โน้ต | สาย |  | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+   },
+   {
+    "what": "9: contacts.brief 1 ครั้ง (ทางสำรองเดิม)",
+    "pass": true,
+    "ev": 1
+   }
+  ],
+  "shots": [
+   "b-tl-contact-hidden-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tl-contact-empty-old",
+  "checks": [
+   {
+    "what": "9 แถบเวลา contact empty old: ยังไม่มีความเคลื่อนไหว",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ความเคลื่อนไหว | ทั้งหมด | โน้ต | สาย | ยังไม่มีความเคลื่อนไหว | จดโน้ตหรือโทรหาลูกค้า แล้วจะขึ้นที่นี่"
+   },
+   {
+    "what": "9: contacts.brief 1 ครั้ง (ทางสำรองเดิม)",
+    "pass": true,
+    "ev": 1
+   }
+  ],
+  "shots": [
+   "b-tl-contact-empty-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tl-deal-hidden-old",
+  "checks": [
+   {
+    "what": "9 แถบเวลา deal hidden old: ไม่พบ/ไม่มีสิทธิ์",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ความเคลื่อนไหว | ทั้งหมด | โน้ต | สาย |  | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+   },
+   {
+    "what": "9: contacts.brief ไม่ถาม",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "b-tl-deal-hidden-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-tl-deal-empty-old",
+  "checks": [
+   {
+    "what": "9 แถบเวลา deal empty old: ยังไม่มีความเคลื่อนไหว",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ความเคลื่อนไหว | ทั้งหมด | โน้ต | สาย | ยังไม่มีความเคลื่อนไหว | จดโน้ตหรือโทรหาลูกค้า แล้วจะขึ้นที่นี่ | "
+   },
+   {
+    "what": "9: contacts.brief ไม่ถาม",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "b-tl-deal-empty-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firm-ask-lost",
+  "checks": [
+   {
+    "what": "6 คำตอบหายแล้วกดซ้ำ: รหัสเดียว บริษัทเดียว แผ่นปิด",
+    "pass": true,
+    "ev": {
+     "e": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+     "s": [
+      {
+       "r": "POST /companies",
+       "body": {
+        "name": "อันดามัน ทัวร์ จำกัด",
+        "force": true
+       },
+       "key": "qmkg1v",
+       "out": "lost"
+      },
+      {
+       "r": "POST /companies",
+       "body": {
+        "name": "อันดามัน ทัวร์ จำกัด",
+        "force": true
+       },
+       "key": "qmkg1v",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "POST /companies",
+       "body": {
+        "name": "อันดามัน ทัวร์ จำกัด",
+        "force": true
+       },
+       "key": "qmkg1v",
+       "out": "200 (ตอบซ้ำ)"
+      }
+     ]
+    }
+   },
+   {
+    "what": "6: ข้อความไม่บอกว่ายังไม่ได้บันทึก",
+    "pass": true,
+    "ev": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+   }
+  ],
+  "shots": [
+   "b-firm-ask-lost"
+  ],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd7u-du82np9dl1me9wi7giib",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": false
+    },
+    "out": 200
+   },
+   {
+    "r": "POST /companies",
+    "key": "crm-m538ze93-joynib6g7j66t8qmkg1v",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": true
+    },
+    "out": "lost"
+   },
+   {
+    "r": "POST /companies",
+    "key": "crm-m538ze93-joynib6g7j66t8qmkg1v",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": true
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "POST /companies",
+    "key": "crm-m538ze93-joynib6g7j66t8qmkg1v",
+    "body": {
+     "name": "อันดามัน ทัวร์ จำกัด",
+     "force": true
+    },
+    "out": 200,
+    "replay": true
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-firm-ask-lost1",
+  "checks": [
+   {
+    "what": "6: ไม่รู้ผล = ข้อความ แผ่นยังเปิด",
+    "pass": true,
+    "ev": {
+     "e": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+     "off": false,
+     "ในจอ": {
+      "top": 756,
+      "bottom": 814,
+      "vh": 844,
+      "right": 370,
+      "vw": 390,
+      "clear": true
+     }
+    }
+   },
+   {
+    "what": "6 ไม่คล้าย + คำตอบหาย + กดซ้ำ: รหัสเดียว บริษัทเดียว",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /companies",
+      "body": {
+       "name": "ชื่อใหม่ไม่คล้ายใคร",
+       "force": false
+      },
+      "key": "dy5hpm",
+      "out": "lost"
+     },
+     {
+      "r": "POST /companies",
+      "body": {
+       "name": "ชื่อใหม่ไม่คล้ายใคร",
+       "force": false
+      },
+      "key": "dy5hpm",
+      "out": "lost (ตอบซ้ำ)"
+     },
+     {
+      "r": "POST /companies",
+      "body": {
+       "name": "ชื่อใหม่ไม่คล้ายใคร",
+       "force": false
+      },
+      "key": "dy5hpm",
+      "out": "200 (ตอบซ้ำ)"
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "b-firm-ask-lost1",
+   "b-firm-ask-lost1-2"
+  ],
+  "writes": [
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd76-53dgw7hww4rzhqdy5hpm",
+    "body": {
+     "name": "ชื่อใหม่ไม่คล้ายใคร",
+     "force": false
+    },
+    "out": "lost"
+   },
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd76-53dgw7hww4rzhqdy5hpm",
+    "body": {
+     "name": "ชื่อใหม่ไม่คล้ายใคร",
+     "force": false
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "POST /companies",
+    "key": "crm-m538zd76-53dgw7hww4rzhqdy5hpm",
+    "body": {
+     "name": "ชื่อใหม่ไม่คล้ายใคร",
+     "force": false
+    },
+    "out": 200,
+    "replay": true
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-ap-loop",
+  "checks": [
+   {
+    "what": "8 (ข้อมูล) ผู้ขอที่เพดานยังเต็มกด โอนให้: ได้คำขอใบใหม่อีก",
+    "pass": true,
+    "ev": {
+     "แถบ": "ส่งคำขอถึงผู้จัดการแล้ว ดีลยังอยู่กับผู้ดูแลเดิม | ",
+     "หมวด": "คำขออนุมัติ | ธนา ขอโอนให้ ปุ๊ก · รออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก"
+    }
+   }
+  ],
+  "shots": [
+   "b-ap-loop"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zche-h8g89h1sks23794jk6my",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "b-more-still",
+  "checks": [
+   {
+    "what": "4 ถึงท้ายแล้วอยู่นิ่ง: ใบใหม่ขึ้นเองหลังโหลดเสร็จ",
+    "pass": true,
+    "ev": {
+     "ก่อน": 60,
+     "หลัง": 80,
+     "เหลือให้เลื่อน": 2480,
+     "ปุ่ม": null
+    }
+   }
+  ],
+  "shots": [
+   "b-more-still-loading",
+   "b-more-still"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "b-archived-auto-team",
+  "checks": [
+   {
+    "what": "5: คลังของฉันว่างแต่ทีมมี → ปิดตัวกรองแล้วกลับเป็น \"ของฉัน\" (ไม่เคยเลือกทั้งทีม)",
+    "pass": false,
+    "ev": {
+     "ตอนดูคลัง": "ทั้งทีม · เฉพาะที่เก็บเข้าคลัง | ",
+     "หลังปิด": "ทั้งทีม | "
+    }
+   }
+  ],
+  "shots": [
+   "b-archived-auto-team"
+  ],
+  "writes": [],
+  "unmocked": []
+ }
+]
