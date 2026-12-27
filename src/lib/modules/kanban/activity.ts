@@ -100,6 +100,18 @@ function idOf(value: unknown): string | null {
 }
 
 /**
+ * `data` ที่ส่งออกได้ — ตัด `label` ของสิ่งที่การ์ดผูกไว้ออกให้ผู้อ่านทุกคน (คนเห็นบอร์ดไม่จำเป็นต้องมีสิทธิ์เห็นชื่อลูกค้า/ดีล/เอกสาร)
+ * 🔴 ตัดตอนอ่าน เพราะแถวเก่าเก็บชื่อไว้แล้วและประวัติเป็น append-only · ตัดสินรายคนไม่ได้เพราะแถวไม่ได้เก็บ `linkId`
+ *    คง `label` ไว้เฉพาะลิงก์ URL (ข้อความที่คนตั้งเอง) · แถว `outbound` = รอยเอกสารบัญชีตอนปิดการ์ด (`platform/kanban-outbound.ts`)
+ */
+function publicData(type: KanbanActivityType, data: Record<string, unknown>): Record<string, unknown> {
+  const internalLink = (type === "LINK_ADDED" || type === "LINK_REMOVED") && data.linkType !== "URL";
+  if (!internalLink && !("outbound" in data)) return data;
+  const { label: _label, ...rest } = data;
+  return rest;
+}
+
+/**
  * แปลงแถวดิบ → DTO พร้อมชื่อที่ resolve แล้ว (คิวรีคงที่ 4 ตัวต่อหน้า ไม่ว่าจะกี่แถว)
  * ของที่ถูกลบไปแล้วจะไม่มีชื่อ — จอมีประโยคสำรองให้ (`describeActivity`) ไม่โชว์ id ดิบ
  * 🔴 K3d: การ์ดย้ายข้ามบอร์ดได้ ⇒ ประวัติของบอร์ด/การ์ดหนึ่งอ้างถึงของบอร์ดอื่นได้ — ชื่อคอลัมน์/ป้าย/การ์ดของบอร์ดที่ผู้อ่าน
@@ -188,7 +200,7 @@ async function toDtos(ctx: KanbanCtx, rows: ActivityRow[], openBoardId: string):
       actor: row.actorUserId
         ? { userId: row.actorUserId, name: nameOfUser.get(row.actorUserId) ?? row.actorUserId }
         : null,
-      data,
+      data: publicData(row.type, data),
       names,
       createdAt: row.createdAt.toISOString(),
     };
