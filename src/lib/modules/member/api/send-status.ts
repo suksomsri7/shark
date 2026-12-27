@@ -61,7 +61,7 @@ async function campaignStatus({ opId, params, tenantId, systemId }: Ask): Promis
   if (c.status === "SENT") return ["ส่งไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ"];
   if (c.status === "CANCELLED") return ["ยกเลิกไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ"];
   if (c.status !== "DRAFT" && c.status !== "SCHEDULED") return [UNKNOWN_SEND_STATUS];
-  if (stuck && (!at || c.scheduledAt!.getTime() <= Date.now())) return ["⚠ ส่งไปบางส่วนแล้วค้าง — แก้แล้วกลับเป็นร่าง ระบบจะไม่ส่งต่อให้คนที่เหลือเอง"];
+  if (stuck && (!at || c.scheduledAt!.getTime() <= Date.now())) return [`⚠ ส่งไปบางส่วนแล้วค้าง — แก้แล้ว${at && !c.memberSystemId ? "" : "กลับเป็นร่าง "}ระบบจะไม่ส่งต่อให้คนที่เหลือเอง`];
   return [
     !at
       ? "ร่าง — ยังไม่ส่ง"

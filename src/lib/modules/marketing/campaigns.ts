@@ -130,7 +130,11 @@ export type SendCampaignResult = {
   failed: number;
   skipped: number;
   holdout: number;
+  /** สถานะจริงของใบเมื่อรอบนี้จบ (ถูกคนแก้/ยกเลิกตัดหน้า = ไม่ใช่ SENT) */
   status: CampaignStatus;
+  /** ตั้งเวลาไว้แต่ระบบจะไม่ส่งเอง (ใบรุ่นเก่า) — อังกฤษ/ไทย */
+  note?: string;
+  note_th?: string;
 };
 
 // ───────────────────────── ตัวช่วยพื้นฐาน ─────────────────────────
@@ -215,7 +219,7 @@ type CampaignRow = {
   /** ใบรุ่นแรก: ช่องทางเดียว + ข้อความเดียว (`campaignMessage` แปลงเป็นสองช่องล่าง) */
   channel?: string;
   message?: string;
-  /** ใบรุ่นแรกที่ยังไม่เคยบันทึกในระบบใหม่ (คอลัมน์ `channels` ว่าง) — แก้ได้ แต่ส่งไม่ได้ */
+  /** ใบจากหน้าการตลาดรุ่นแรก (คอลัมน์ `channels` ว่าง หรือเคยว่างแล้วถูกแก้ที่นี่ = `segmentJson.firstGen`) — แก้ได้ แต่ส่งไม่ได้ */
   firstGen?: boolean;
   channels: string[];
   content: Prisma.JsonValue;
@@ -241,7 +245,7 @@ type CampaignRow = {
 const ownsRow = (ctx: CampaignCtx, row: CampaignRow): boolean => (campaignOwner(row) ?? ctx.memberSystemId) === ctx.memberSystemId;
 
 /** ใบรุ่นแรกอ่านช่องทาง/ข้อความเป็นรูป v2 */
-const readRow = (row: CampaignRow): CampaignRow => ({ ...row, firstGen: (row.channels ?? []).length === 0, ...(campaignMessage(row) as { channels: string[]; content: Prisma.JsonValue }) });
+const readRow = (row: CampaignRow): CampaignRow => ({ ...row, firstGen: (row.channels ?? []).length === 0 || (row.segmentJson as { firstGen?: unknown } | null)?.firstGen === true, ...(campaignMessage(row) as { channels: string[]; content: Prisma.JsonValue }) });
 
 /** 🔴 ทุกทางที่รับรหัสแคมเปญผ่านตัวนี้: ของร้านอื่น ระบบการตลาดอื่น หรือระบบสมาชิกอื่น = ไม่พบ */
 async function loadRow(ctx: CampaignCtx, id: string): Promise<CampaignRow> {
@@ -267,9 +271,9 @@ const NOT_SENDING = { sendClaimedAt: null, sendClaimId: null };
 const SEND_OVER = { ...NOT_SENDING, sendClaimBy: null, sendStartedAt: null };
 /** เงื่อนไข "ไม่มีรอบไหนส่งอยู่" */
 const free = (now: Date): Prisma.MktCampaignWhereInput => ({ OR: [{ sendClaimedAt: null }, { sendClaimedAt: { lt: new Date(now.getTime() - CAMPAIGN_LEASE_MS) } }] });
-/** งานตามเวลาต้องทำใบนี้ไหม: ถึงเวลาที่ตั้งไว้ หรือคนกดส่งเองแล้วค้าง */
+/** งานตามเวลาต้องทำใบนี้ไหม: ถึงเวลาที่ตั้งไว้ (เฉพาะใบที่คอลัมน์ `memberSystemId` มีค่า) หรือคนกดส่งเองแล้วค้าง */
 const isDue = (row: CampaignRow, now: Date): boolean =>
-  row.status !== "CANCELLED" && !campaignSending(row, now) && ((row.status === "SCHEDULED" && !!row.scheduledAt && row.scheduledAt.getTime() <= now.getTime()) || (!!row.sendClaimBy && !!row.sendStartedAt && row.sendStartedAt.getTime() <= now.getTime()));
+  row.status !== "CANCELLED" && !campaignSending(row, now) && ((row.status === "SCHEDULED" && !!row.memberSystemId && !!row.scheduledAt && row.scheduledAt.getTime() <= now.getTime()) || (!!row.sendClaimBy && !!row.sendStartedAt && row.sendStartedAt.getTime() <= now.getTime()));
 /** ส่วนของใบที่แผนส่งคิดจากมัน — เปลี่ยนระหว่างอ่านกับจอง = แผนใช้ไม่ได้ */
 const sendable = (row: CampaignRow): string =>
   JSON.stringify([row.name, row.channels, row.content, row.variantB, row.holdoutPct, row.segmentJson, row.memberSystemId, row.attachVoucherTemplateId, row.couponCode, row.scheduledAt]);
@@ -415,6 +419,7 @@ const OWNERLESS_NOTE = {
  * 🔴 การแก้เฉย ๆ ต้องไม่ทำให้ใบที่รอบส่งไม่ส่งกลายเป็นใบที่ถูกส่งเอง:
  *   ใบมีเจ้าของ: เวลาเดิมผ่านไปแล้วและไม่มีเวลาใหม่ในอนาคต = กลับเป็นร่าง + หมายเหตุ
  *   ใบรุ่นเก่า (คอลัมน์ `memberSystemId` ว่าง) รอบส่งข้ามเสมอ ⇒ **ห้ามเขียนคอลัมน์นี้ที่นี่ไม่ว่ากรณีใด** (เขียนที่ `createCampaignV2` ที่เดียว) · ตั้งกลุ่มใหม่ = จำเจ้าของไว้ใน `segmentJson` (`campaignOwner` อ่านได้)
+ *     ใบจากหน้าการตลาดรุ่นแรก: การแก้เติม `channels` ⇒ จำไว้ใน `segmentJson.firstGen` ว่ายังส่งไม่ได้ (ระบบเดิมส่งใบแบบนี้ไม่ถึงใคร — แก้ชื่อแล้วต้องไม่กลายเป็นใบที่ส่งได้)
  * 🔴 เขียนผูกสถานะและ "ไม่มีรอบไหนส่งอยู่": กำลังส่ง/เพิ่งส่งจบ/เพิ่งถูกยกเลิก = 409 ไม่ทับ · สองคนแก้พร้อมกัน = คนหลังทับ · ใบที่ส่งค้างแล้วถูกแก้ = ระบบไม่ส่งต่อเอง
  */
 export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id: string, input: SaveCampaignInput): Promise<{ id: string; note?: string; note_th?: string }> {
@@ -431,7 +436,8 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
   const problem = keep ? await audienceProblem({ tenantId: ctx.tenantId, systemId: ctx.memberSystemId, actorUserId: ctx.actorUserId ?? null }, row.segmentJson) : null;
   if (problem) throw new AudienceError(`${problem === UNREADABLE_TH ? "อ่านกลุ่มเป้าหมายเดิมของแคมเปญนี้ไม่ออก" : `กลุ่มเป้าหมายเดิมของแคมเปญนี้ใช้ไม่ได้ (${problem})`} — ส่งกลุ่มเป้าหมายใหม่มาด้วย (segmentId หรือ definition)`);
   const picked = keep ? null : await segmentSnapshot(ctx, actor, input);
-  const seg = picked && ownerless ? { ...picked, segmentJson: asJson({ ...(picked.segmentJson as Record<string, unknown>), memberSystemId: ctx.memberSystemId }) } : (picked ?? {});
+  const mark = { ...(picked && ownerless ? { memberSystemId: ctx.memberSystemId } : {}), ...(row.firstGen ? { firstGen: true } : {}) };
+  const seg = { ...(picked ?? {}), ...(Object.keys(mark).length > 0 ? { segmentJson: asJson({ ...((picked?.segmentJson ?? row.segmentJson) as Record<string, unknown>), ...mark }) } : {}) };
   const wanted = input.scheduledAt === undefined ? row.scheduledAt : v.scheduledAt;
   const past = (d: Date | null): boolean => d !== null && d.getTime() <= Date.now();
   const lapsed = !ownerless && past(row.scheduledAt) && past(wanted);
@@ -846,12 +852,12 @@ const blocked = (message: string, source: string, why: string): CampaignBlockedE
 
 /**
  * ใบรุ่นแรก: ปุ่มส่งของหน้าการตลาดรุ่นแรกแค่บันทึกรายชื่อแล้วขึ้นว่า "ส่งแล้ว" (แถวผู้รับ PENDING ที่มี `sentAt` — ระบบนี้ไม่มีวันสร้างแถวแบบนั้น)
- * ⇒ ส่งต่อจากใบนั้น = โปรเก่าออกจริงถึงทุกคน · ต้องถูกบันทึกผ่านระบบนี้สักครั้งก่อน และใบที่ถูกปุ่มนั้นกดแล้วส่งไม่ได้อีก
+ * ⇒ ส่งต่อจากใบนั้น = โปรเก่าออกจริงถึงทุกคน · ใบจากหน้านั้นส่งไม่ได้เลย (แก้แล้วก็ตาม) ต้องสร้างใบใหม่ — ระบบเดิมส่งใบแบบนี้แล้วไม่ถึงใคร
  */
 async function sendRefusal(ctx: CampaignCtx, row: CampaignRow): Promise<CampaignBlockedError | null> {
   const fake = row.status === "SENT" && (row.firstGen || (await prisma.mktRecipient.findFirst({ where: { tenantId: ctx.tenantId, campaignId: row.id, status: "PENDING", sentAt: { not: null } }, select: { id: true } })));
   if (fake) return blocked("แคมเปญนี้ถูกกดส่งจากหน้าการตลาดรุ่นแรก ซึ่งบันทึกรายชื่อไว้แต่ไม่ได้ส่งข้อความจริง จึงส่งต่อจากใบนี้ไม่ได้ — สร้างแคมเปญใหม่แล้วส่งใบใหม่แทน", "campaign-first-gen", "ใบรุ่นแรกที่ถูกกดส่งไปแล้ว");
-  if (row.firstGen) return blocked("แคมเปญนี้สร้างจากหน้าการตลาดรุ่นแรก — ตรวจช่องทาง ข้อความ และกลุ่มเป้าหมาย แล้วบันทึกอีกครั้งก่อน จึงจะส่งได้", "campaign-first-gen", "ใบรุ่นแรกที่ยังไม่ได้บันทึกในระบบใหม่");
+  if (row.firstGen) return blocked("แคมเปญรุ่นเก่านี้สร้างจากหน้าการตลาดรุ่นแรก ส่งจากใบนี้ไม่ได้ — สร้างแคมเปญใหม่เพื่อส่ง", "campaign-first-gen", "ใบจากหน้าการตลาดรุ่นแรก");
   return null;
 }
 
@@ -872,14 +878,15 @@ export async function sendCampaignV2(
   if (refusal) throw refusal;
 
   // ตั้งเวลาไว้ข้างหน้า → ยังไม่ส่ง (cron รายชั่วโมงมารับช่วงเมื่อถึงเวลา)
-  if (row.status !== "SENT" && row.scheduledAt && row.scheduledAt.getTime() > now.getTime()) {
+  //   ใบรุ่นเก่าที่ส่งแล้วแต่มีเวลาในอนาคต: ระบบเดิมก็ไม่ส่ง
+  if ((row.status !== "SENT" || !row.memberSystemId) && row.scheduledAt && row.scheduledAt.getTime() > now.getTime()) {
     await whereOf(ctx, row);
     const set = await prisma.mktCampaign.updateMany({
       where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, scheduledAt: row.scheduledAt, ...free(now) },
       data: { ...SEND_OVER, status: "SCHEDULED", scheduledBy: ctx.actorUserId ?? null },
     });
     if (set.count === 0) throw clash();
-    return { sent: 0, failed: 0, skipped: 0, holdout: 0, status: "SCHEDULED" };
+    return { sent: 0, failed: 0, skipped: 0, holdout: 0, status: "SCHEDULED", ...(row.memberSystemId ? {} : OWNERLESS_NOTE) };
   }
 
   return runSend(ctx, row, actor, { by: actor.keyId ? `${KEY_PREFIX}${actor.keyId}` : ctx.actorUserId || actor.userId || "ไม่ทราบ", hand: true }, now, opts.deps);
@@ -988,6 +995,11 @@ async function runSend(
   // §11.6 — เพดานข้อความต่อวันของร้าน · ตรวจ **ก่อน** สร้างแถวผู้รับใด ๆ
   const { cap, remaining } = await remainingMessagesToday(ctx.tenantId, now);
   if (sendPlans.length > remaining) {
+    // งานตามเวลาลองใหม่ทุกชั่วโมง (พรุ่งนี้โควตาคืน) แต่ไม่ตลอดไป: เลยเวลาที่ตั้งไว้เกิน `RESUME_MS` = หยุด บอกคนสั่ง
+    const since = row.sendStartedAt ?? row.scheduledAt;
+    if (auto && since && since.getTime() < now.getTime() - RESUME_MS) {
+      throw blocked(`ร้านส่งข้อความถึงลูกค้าได้วันละ ${cap.toLocaleString("th-TH")} ข้อความ แต่แคมเปญนี้ต้องส่ง ${sendPlans.length.toLocaleString("th-TH")} ข้อความ และส่งไม่ได้ภายใน 48 ชั่วโมงหลังเวลาที่ตั้งไว้ ระบบจึงหยุดลอง — แบ่งกลุ่มเป้าหมายให้เล็กลงแล้วตั้งเวลาใหม่`, "campaign-quota", "ผู้รับเกินเพดานข้อความต่อวันนานเกิน 48 ชั่วโมง");
+    }
     throw memberLimitError(
       `ร้านส่งข้อความถึงลูกค้าได้วันละ ${cap.toLocaleString("th-TH")} ข้อความ — วันนี้เหลือ ${remaining.toLocaleString("th-TH")} ข้อความ แต่แคมเปญนี้ต้องส่ง ${sendPlans.length.toLocaleString("th-TH")} ข้อความ (ตั้งเวลาเป็นพรุ่งนี้ หรือแบ่งส่งเป็นรอบได้)`,
     );
@@ -1059,7 +1071,8 @@ async function deliver(ctx: CampaignCtx, row: CampaignRow, round: Round, actor: 
   // รอบส่งซ้ำ: คนที่เคย PENDING/FAILED แล้วตอนนี้ส่งไม่ได้แล้ว → ข้ามพร้อมเหตุผลใหม่
   for (const p of plans) {
     if (held && p.kind === "SKIP" && p.existingId) {
-      await prisma.mktRecipient.update({ where: { id: p.existingId }, data: { status: "SKIPPED", error: p.reason } });
+      // 🔴 แผนคิดก่อนจองใบ: ระหว่างนั้นรอบอื่นอาจส่งถึงคนนี้ไปแล้ว ⇒ เขียนได้เฉพาะแถวที่ยังไม่ส่ง และใบยังอยู่ในมือรอบนี้ (เงื่อนไขเดียวกับ `sendOne`)
+      await prisma.mktRecipient.updateMany({ where: unsent(ctx, round, p.existingId), data: { status: "SKIPPED", error: p.reason } });
     }
   }
 
@@ -1099,9 +1112,11 @@ async function deliver(ctx: CampaignCtx, row: CampaignRow, round: Round, actor: 
     where: mine,
     data: { ...SEND_OVER, status: "SENT", sentAt: row.sentAt ?? now, audienceCount },
   });
-  const cancelled = closed.count === 0 && (await prisma.mktCampaign.count({ where: { id: row.id, tenantId: ctx.tenantId, status: "CANCELLED" } })) > 0;
+  const left = closed.count > 0 ? null : await prisma.mktCampaign.findFirst({ where: { id: row.id, tenantId: ctx.tenantId }, select: { status: true, sendClaimId: true } });
+  const status: CampaignStatus = closed.count > 0 ? "SENT" : left ? statusOf(left) : "CANCELLED";
+  const cancelled = closed.count === 0 && status === "CANCELLED";
   if (cancelled) await dropQueue(ctx, row.id, ["PENDING"]);
-  else if (closed.count === 0) await logOps("WARN", "campaign-resume", "รอบส่งหยุดนานเกินอายุการจอง รอบใหม่รับช่วงไปแล้ว", { tenantId: ctx.tenantId, detail: `campaignId=${row.id}` });
+  else if (closed.count === 0) await logOps("WARN", "campaign-resume", left?.sendClaimId || status === "SENT" ? "รอบส่งหยุดนานเกินอายุการจอง รอบใหม่รับช่วงไปแล้ว" : "รอบส่งหยุดนานเกินอายุการจอง แล้วแคมเปญถูกแก้ — หยุดส่งให้คนที่เหลือ", { tenantId: ctx.tenantId, detail: `campaignId=${row.id}` });
 
   const counts = await prisma.mktRecipient.groupBy({
     by: ["status"],
@@ -1139,7 +1154,7 @@ async function deliver(ctx: CampaignCtx, row: CampaignRow, round: Round, actor: 
     });
   }
 
-  return { sent, failed, skipped: countOf("SKIPPED"), holdout: countOf("HOLDOUT"), status: cancelled ? "CANCELLED" : "SENT" };
+  return { sent, failed, skipped: countOf("SKIPPED"), holdout: countOf("HOLDOUT"), status };
 }
 
 /** voucher ของแคมเปญนี้ที่เคยออกไปแล้ว (กันออกซ้ำตอนส่งรอบสอง) */
@@ -1153,6 +1168,9 @@ async function existingCampaignVouchers(ctx: CampaignCtx, row: CampaignRow): Pro
   for (const v of rows) if (v.customerId) out.set(v.customerId, { id: v.id, code: v.code });
   return out;
 }
+
+/** แถวผู้รับที่ยังไม่ส่ง ของใบที่อยู่ในมือรอบนี้ */
+const unsent = (ctx: CampaignCtx, round: Round, id: string): Prisma.MktRecipientWhereInput => ({ id, tenantId: ctx.tenantId, status: { in: ["PENDING", "FAILED"] }, sentAt: null, campaign: { sendClaimId: round.id } });
 
 /** ส่งถึงคนเดียว — จองแถวผู้รับก่อน (`SENDING`) ในคำสั่งเดียวกับการตรวจว่าใบยังอยู่ในมือรอบนี้ · `null` = จองไม่ได้ (ถูกยกเลิก/รอบอื่นรับช่วง/มีคนทำไปแล้ว) ไม่ส่ง */
 async function sendOne(
@@ -1170,7 +1188,7 @@ async function sendOne(
   now: Date,
 ): Promise<boolean | null> {
   const m = plan.member;
-  const mine = await prisma.mktRecipient.updateMany({ where: { id: recipientId, status: { in: ["PENDING", "FAILED"] }, sentAt: null, campaign: { sendClaimId: round.id } }, data: { status: "SENDING" } });
+  const mine = await prisma.mktRecipient.updateMany({ where: unsent(ctx, round, recipientId), data: { status: "SENDING" } });
   if (mine.count === 0) return null;
 
   // 1) แนบ voucher รายคน (idempotent ต่อ สมาชิก+แคมเปญ) — ต้องมีก่อนเขียนข้อความ เพราะข้อความอ้างรหัสใบ
@@ -1190,7 +1208,7 @@ async function sendOne(
       );
       if ("pending" in res && res.pending) {
         await prisma.mktRecipient.update({
-          where: { id: recipientId },
+          where: { id: recipientId, tenantId: ctx.tenantId },
           data: { status: "FAILED", error: VOUCHER_PENDING_TH },
         });
         return false;
@@ -1203,7 +1221,7 @@ async function sendOne(
     } catch (e) {
       const rule = e instanceof VoucherForbiddenError || e instanceof VoucherInputError;
       await prisma.mktRecipient.update({
-        where: { id: recipientId },
+        where: { id: recipientId, tenantId: ctx.tenantId },
         data: { status: "FAILED", error: `${rule ? VOUCHER_REFUSED_TH : "ออก voucher ให้คนนี้ไม่สำเร็จ: "}${(e instanceof Error ? e.message : String(e)).slice(0, 200)}` },
       });
       return false;
@@ -1242,7 +1260,7 @@ async function sendOne(
   }
 
   await prisma.mktRecipient.update({
-    where: { id: recipientId },
+    where: { id: recipientId, tenantId: ctx.tenantId },
     data: {
       status: result.ok ? "SENT" : "FAILED",
       channel: plan.pick.channel,
@@ -1262,6 +1280,7 @@ async function sendOne(
  * cron รายชั่วโมง — แคมเปญที่ตั้งเวลาไว้และถึงเวลาแล้ว + ใบที่คนกดส่งเองแล้วค้างกลางคัน (ทุกร้าน)
  * 🔴 ข้ามใบที่ถูกยกเลิก/ส่งแล้ว/มีรอบอื่นส่งอยู่เสมอ · ร้านเดียวพังต้องไม่ล้มทั้งรอบ และต้องไม่เงียบ (OpsEvent)
  * 🔴 รายการที่ดึงมาเก่าได้เสมอ (ใบก่อนหน้าใช้เวลาหลายนาที): ตรวจซ้ำจากแถวที่อ่านใหม่ แล้ว `runSend` จองใบก่อนส่ง
+ * 🔴 ใบรุ่นเก่า (คอลัมน์ `memberSystemId` ว่าง) ไม่ถูกส่งตามเวลา แม้ `segmentJson` จะจำเจ้าของไว้ — ระบบเดิมข้ามใบแบบนี้เสมอ · กรองในคำสั่งค้น ไม่ให้กินที่คิว · คนกดส่งเองแล้วค้าง = ส่งต่อได้ (ระบบเดิมยอมให้กดส่ง)
  * ส่งต่อใบที่ค้าง: คนที่ได้ไปแล้ว/ไม่รู้ผลไม่ถูกส่งซ้ำ · ใบที่คนกดส่งเอง = ทำด้วยสิทธิ์ของคนนั้น (`senderActor`) · เกิน `RESUME_MS` = ปิด + แจ้ง
  */
 export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?: CampaignDeps } = {}): Promise<{ campaigns: number; sent: number }> {
@@ -1273,7 +1292,7 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
         free(start),
         {
           OR: [
-            { status: "SCHEDULED", scheduledAt: { not: null, lte: start } },
+            { status: "SCHEDULED", memberSystemId: { not: null }, scheduledAt: { not: null, lte: start } },
             { status: { not: "CANCELLED" }, sendClaimBy: { not: null }, sendStartedAt: { not: null, lte: start } },
           ],
         },
@@ -1299,7 +1318,7 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
       if (!isDue(row, now)) continue;
       const sender: Sender = row.sendClaimBy ? { by: row.sendClaimBy, hand: true } : { by: c.scheduledBy, hand: false };
       ctx.actorUserId = sender.by?.startsWith(KEY_PREFIX) ? null : sender.by;
-      const refusal = ctx.memberSystemId ? await sendRefusal(ctx, row) : blocked("ไม่ทราบว่าแคมเปญนี้เป็นของระบบสมาชิกใด — ตรวจกลุ่มเป้าหมายแล้วบันทึกอีกครั้งก่อนส่ง", "campaign-first-gen", "ไม่มีระบบสมาชิกเจ้าของใบ");
+      const refusal = ctx.memberSystemId ? await sendRefusal(ctx, row) : blocked(`แคมเปญรุ่นเก่านี้หยุดกลางคันระหว่างส่ง และไม่ได้บันทึกไว้ว่าเป็นของระบบสมาชิกใด ระบบจึงส่งต่อเองไม่ได้ — ${AGAIN_TH}`, "campaign-first-gen", "ไม่มีระบบสมาชิกเจ้าของใบ");
       if (refusal) throw refusal;
       if (row.sendStartedAt && row.sendStartedAt.getTime() < now.getTime() - RESUME_MS) throw blocked(`ระบบหยุดกลางคันระหว่างส่งและส่งต่อไม่สำเร็จภายใน 48 ชั่วโมง จึงหยุดส่ง (ข้อความอาจไม่ทันเหตุแล้ว) — ${AGAIN_TH}`, "campaign-stuck", "ค้างเกิน 48 ชั่วโมง");
       // ใบตั้งเวลา: cron ทำงานแทนคนที่กดตั้งเวลาไว้ — สิทธิ์ถูกตรวจไปแล้วตอนกด (ที่นี่ไม่มีคนกดปุ่ม)
@@ -1628,7 +1647,7 @@ export async function listRecipients(ctx: CampaignCtx, actor: MemberActor, id: s
     customerId: r.customerId,
     name: (r.customerId ? nameOf.get(r.customerId) : null) ?? "สมาชิก",
     variant: (r.variant === "B" ? "B" : r.variant === "HOLDOUT" ? "HOLDOUT" : "A") as CampaignVariant,
-    status: (["PENDING", "SENT", "FAILED", "SKIPPED", "HOLDOUT"].includes(r.status) ? r.status : "PENDING") as RecipientStatus,
+    status: (["PENDING", "SENDING", "SENT", "FAILED", "SKIPPED", "HOLDOUT"].includes(r.status) ? r.status : "PENDING") as RecipientStatus,
     channel: isCampaignChannel(r.channel ?? "") ? (r.channel as CampaignChannel) : null,
     error: r.error,
     sentAt: r.sentAt,

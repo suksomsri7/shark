@@ -47,8 +47,10 @@ export const UNREADABLE_TH = "อ่านกลุ่มเป้าหมา�
 /** กลุ่มเป้าหมายใช้ส่งไม่ได้ — REST ตอบ 422 ชี้ช่อง `definition` (`audience422`) */
 export class AudienceError extends MemberInputError {}
 
-const FROZEN_KEYS = ["definition", "segmentId", "name", "memberSystemId"];
-const LEGACY_KEYS = ["tier", "minSpentSatang", "inactiveDays", "memberSystemId"];
+/** `memberSystemId` = เจ้าของใบรุ่นเก่า · `firstGen` = ใบจากหน้าการตลาดรุ่นแรกที่ถูกแก้แล้ว (marketing/campaigns.ts) — ไม่ใช่เงื่อนไขของกลุ่ม */
+const MARKS = ["memberSystemId", "firstGen"];
+const FROZEN_KEYS = ["definition", "segmentId", "name", ...MARKS];
+const LEGACY_KEYS = ["tier", "minSpentSatang", "inactiveDays", ...MARKS];
 const only = (o: Rec, keys: string[]): boolean => Object.keys(o).every((k) => keys.includes(k));
 /** ไม่มีกลุ่มย่อย หรือมีกลุ่มย่อยที่ว่าง = สมาชิกทุกคน (กติกาเดียวกับ `evaluateSegment`) */
 const everyGroup = (groups: { conditions: unknown[] }[]): boolean => groups.length === 0 || groups.some((g) => g.conditions.length === 0);

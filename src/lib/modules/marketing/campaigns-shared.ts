@@ -120,10 +120,11 @@ export const CAMPAIGN_STATUS_LABELS: Readonly<Record<CampaignStatus, string>> = 
   CANCELLED: "ยกเลิกแล้ว",
 });
 
-export type RecipientStatus = "PENDING" | "SENT" | "FAILED" | "SKIPPED" | "HOLDOUT";
+export type RecipientStatus = "PENDING" | "SENDING" | "SENT" | "FAILED" | "SKIPPED" | "HOLDOUT";
 
 export const RECIPIENT_STATUS_LABELS: Readonly<Record<RecipientStatus, string>> = Object.freeze({
   PENDING: "รอส่ง",
+  SENDING: "กำลังส่ง",
   SENT: "ส่งแล้ว",
   FAILED: "ส่งไม่สำเร็จ",
   SKIPPED: "ข้าม",
