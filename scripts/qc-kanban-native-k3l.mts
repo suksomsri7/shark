@@ -178,7 +178,7 @@ try {
     owner[method] = (...a: Any[]) => { if (hit(a)) { hits++; return Promise.reject(Object.assign(new Error(`ล้มจำลอง สมชาย ${rand}`), { code: "P9999" })); } return was.apply(owner, a); };
     try { return { out: await run(), hits }; } finally { owner[method] = was; }
   };
-  const opsRows = () => P.opsEvent.findMany({ where: { tenantId: { in: TENANTS }, source: "kanban.notice" } }) as Promise<Any[]>;
+  const opsRows = () => P.opsEvent.findMany({ where: { tenantId: { in: TENANTS }, source: "kanban.notice" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }) as Promise<Any[]>;
 
 
   const { SHELVED_OPS } = (await import("@/lib/modules/kanban/api/shelved" as string).catch(() => ({ SHELVED_OPS: {} }))) as { SHELVED_OPS: Record<string, { at: string; need: string }> };
