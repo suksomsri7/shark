@@ -201,7 +201,7 @@ try {
     // รอบแปลก (ยกจากชุดของผู้ตรวจ) — วันที่ควรเกิดเขียนไว้ตรง ๆ
     const d = (s: string) => new Date(`${s}+07:00`);
     const odd: [string, Any, string[]][] = [
-      ["ทุก 2 สัปดาห์ จ. ศ.", { dueAt: d("2027-01-21T00:30:00"), recurrenceRule: "FREQ=WEEKLY;BYDAY=MO,FR;INTERVAL=2" }, ["2027-01-22", "2027-02-01", "2027-02-05"]],
+      ["ทุก 2 สัปดาห์ จ. ศ.", { dueAt: d("2027-01-21T00:30:00"), recurrenceRule: "FREQ=WEEKLY;BYDAY=MO,FR;INTERVAL=2" }, ["2027-01-22", "2027-02-01", "2027-02-05", "2027-03-01", "2027-04-30"]],
       ["ทุกวันที่ 31", { dueAt: d("2027-01-15T10:00:00"), recurrenceRule: "FREQ=MONTHLY;BYMONTHDAY=31" }, ["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]],
       ["ทุก 2 เดือน วันที่ 31", { dueAt: d("2026-12-31T23:00:00"), recurrenceRule: "FREQ=MONTHLY;BYMONTHDAY=31;INTERVAL=2" }, ["2027-02-28", "2027-04-30"]],
       ["รายวันจากห้าทุ่มห้าสิบเก้า", { dueAt: d("2027-04-28T23:59:59"), recurrenceRule: "FREQ=DAILY" }, ["2027-04-29", "2027-04-30"]],
