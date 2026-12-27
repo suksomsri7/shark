@@ -197,7 +197,7 @@ try {
   await cool();
   const redA = await redeem(S.key, memA, rwAny);
   const redFar = await redeem(S.key, memFar, rwAny);
-  const redVisit = await redeem(S.key, memVisit, rwAny);
+  const redVisit = await redeem(S.key, memVisit, rwAny, UA); // รอบ 16: ลูกค้าสังกัด ข ที่แลกที่สาขา ก — ใบเป็นของสาขาที่แลก คนสาขา ก จึงเห็นในรอรับ/ส่งมอบ/ยกเลิกได้ (เดิมได้เพราะ "เคยแวะ")
   const redX = await redeem(X.key, memX, rwX);
   {
     const [o, r, f, v, n] = [await app(owner, "GET", `/members/${memA}/wallet`), await app(reader, "GET", `/members/${memA}/wallet`), await app(fulfiller, "GET", `/members/${memA}/wallet`), await app(staffA, "GET", `/members/${memVisit}/wallet`), await app(nobody, "GET", `/members/${memA}/wallet`)];
@@ -447,7 +447,7 @@ try {
     chk("10.3", "ไม่มีสิทธิ์ส่งมอบ → 403 · ทั้งหมดไม่มีแถวเปลี่ยน", no.every((r) => denied(r, 403, "scope_missing")) && (await snap()) === s0, "403", no.map(sum));
     const onlyB = await redeem(S.key, memVisit, rwOnlyB, UB);
     const wrongBranch = await f(staffA, onlyB.id);
-    chk("10.4", "ของที่รับได้เฉพาะสาขา ข · พนักงานสาขา ก ส่งมอบไม่ได้ (ใช้สาขาของตัวเอง)", denied(wrongBranch, 422) && (await statusOf(onlyB.id)) === "PENDING", "422", sum(wrongBranch));
+    chk("10.4", "ใบที่แลกที่สาขา ข · พนักงานสาขา ก ส่งมอบไม่ได้ (รอบ 16: ไม่พบ — เดิม 422 เพราะเห็นสมาชิกจาก \"เคยแวะ\")", denied(wrongBranch, 404, "not_found") && (await statusOf(onlyB.id)) === "PENDING", "404", sum(wrongBranch));
     const visitB = await redeem(S.key, memVisit, rwAny);
     const [g1, g2, g3] = [await f(staffA, redA.id, {}, `${TAG}-f1`), await f(staffA, redA.id, {}, `${TAG}-f1`), await f(staffA, redA.id)];
     const row = await P.rewardRedemption.findUnique({ where: { id: redA.id } });
@@ -1002,7 +1002,7 @@ try {
     const bare = async (unit: string, i: number) => must(await api(S.key, "POST", "/members", { phone: phone(i), source: "WALK_IN", homeUnitId: unit }), "bare").customerId as string;
     const [mineBare, farBare] = [await bare(UA, 441), await bare(UB, 442)];
     must(await api(S.key, "POST", `/members/${farBare}/points/credit`, { points: 400, reason: "ตั้งต้น" }), "credit");
-    const redFar2 = await redeem(S.key, farBare, rwAny);
+    const redFar2 = await redeem(S.key, farBare, rwAny, UA); // รอบ 16: แลกที่สาขา ก จึงยังอยู่ในรอรับของคนสาขา ก (ข้อนี้วัดการปิดบังชื่อ)
     const get = (w: Who, id: string) => app(w, "GET", `/members/${id}`);
     const fieldsOf = (d: Any): Any[] => (d?.sections ?? []).flatMap((s: Any) => s.fields);
     const pick = (d: Any, key: string) => fieldsOf(d).find((f) => f.key === key);
