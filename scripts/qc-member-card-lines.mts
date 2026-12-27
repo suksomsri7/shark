@@ -1,6 +1,7 @@
 // QC — การ์ดยืนยันของเครื่องมือสมาชิก (ตรรกะล้วน · ไม่ต่อฐาน · ฐานปลอมในหน่วยความจำ)
 //   CL — ทุกเครื่องมือเขียนในทะเบียน × ทุกช่องข้อความ: ค่าที่ขึ้นบรรทัดเองไม่เพิ่มบรรทัดบนการ์ด (เงื่อนไขของ `linesBuilt: true`)
 //   RC — ทางที่ข้อความแคมเปญออกถึงลูกค้า (ใบรุ่นแรก · ชนกับงานตามเวลา · กลุ่มที่อ่านไม่ออก · การ์ด)
+//   RD — การจองใบแคมเปญ: เวลาจองไม่ขึ้นกับการเขียนอื่น · ยกเลิกแทรก · รับช่วงด้วยสิทธิ์คนสั่ง · ใบค้างเกิน 48 ชม. ไม่เงียบ
 //   AU — กลุ่มเป้าหมายของแคมเปญหลังแก้ (คงเดิม/เปลี่ยน/ทุกคน) · FK — แก้ทีละช่อง · HL — คำเตือนอยู่ใน 200 ตัวแรก
 //   ST — สถานะการส่งจริงบนการ์ด · CS — แคมเปญของระบบสมาชิกอื่น · BD — ถอยแคมเปญเป็นร่าง
 //   GC — เลขบัตรของขวัญ · DT — ตัวคั่นหน้าตาเหมือน · LK — ลิงก์ในข้อความถึงลูกค้า · JM — ข้อความใน journey · VC — {voucher} และโค้ดคูปอง · SR — ที่มาของความยินยอม
@@ -43,6 +44,8 @@ const hits = (w: Any, c: Any): boolean => Object.entries(w ?? {}).every(([k, v]:
   if (v === undefined || k === "tenantId" || k === "memberSystemId") return true;
   if (k === "AND") return (Array.isArray(v) ? v : [v]).every((x: Any) => hits(x, c));
   if (k === "OR") return v.some((x: Any) => hits(x, c));
+  if (k === "campaign" && table) { const of = table.c.find((q) => q.id === c.campaignId); return !!of && hits(v, of); }
+  if (v && Array.isArray(v.path)) { const got = v.path.reduce((o: Any, p: string) => o?.[p], c[k]); return got !== undefined && Object.entries(v).every(([op, y]: [string, Any]) => (op === "path" ? true : op === "equals" ? got === y : op === "lte" ? got <= y : op === "gte" ? got >= y : (() => { throw new Error(`ฐานปลอมไม่รู้จัก ${k}.${op}`); })())); }
   const x = c[k] instanceof Date ? c[k].getTime() : c[k], n = (y: Any) => (y instanceof Date ? y.getTime() : y);
   if (v === null || typeof v !== "object") return x === v;
   if (v instanceof Date) return x === v.getTime();
@@ -52,6 +55,19 @@ const hits = (w: Any, c: Any): boolean => Object.entries(w ?? {}).every(([k, v]:
 let table: { c: Any[]; r: Any[] } | null = null;
 let onOp: ((m: string, op: string, t: { c: Any[]; r: Any[] }) => void | Promise<void>) | null = null;
 let clock = 0;
+/** คนในร้าน (`membership`) · เพดานของร้าน — null = ฐานปลอมตอบตามปกติ */
+let staff: Record<string, Any> | null = null;
+let limits: Any = null;
+/** คำสั่งดิบเดียวที่ข้อสอบนี้รู้จัก: เขียนสรุปผลลง `stats` โดยไม่แตะ `updatedAt` (เก็บข้อมูลจองของใบที่กำลังส่งไว้) */
+const rawExec = async (sql: TemplateStringsArray, ...v: Any[]) => {
+  const text = sql.join("?");
+  if (!/UPDATE "MktCampaign"\s+SET "stats" =/.test(text) || /"updatedAt"/.test(text)) throw new Error(`ข้อสอบนี้ห้ามเขียนฐานด้วยคำสั่งดิบ: ${text.slice(0, 120)}`);
+  const c = table?.c.find((x) => v.includes(x.id) && v.includes(x.tenantId));
+  if (!c) return table ? 0 : 1;
+  const keep = /'claim'/.test(text) && c.status === "SENT" && !c.sentAt ? c.stats?.claim : undefined;
+  c.stats = { ...JSON.parse(v.find((x) => typeof x === "string" && x.startsWith("{"))), ...(keep ? { claim: keep } : {}) };
+  return 1;
+};
 const tableOp = (m: string, op: string, a: Any): Any => {
   const camp = m === "mktCampaign", rows = camp ? table!.c : table!.r, w = a?.where ?? {}, got = rows.filter((x) => hits(w, x));
   const write = (x: Any) => Object.assign(x, Object.fromEntries(Object.entries(a.data).filter(([, v]) => v !== undefined)), camp && a.data.updatedAt === undefined ? { updatedAt: new Date(Date.now() + ++clock) } : {});
@@ -73,6 +89,8 @@ const model = (m: string) => new Proxy({}, {
     if (table) await onOp?.(m, op, table);
     if (table && (m === "mktCampaign" || m === "mktRecipient")) return tableOp(m, op, a);
     if (people && m === "customer" && (op === "findMany" || op === "count")) { const got = people.filter((c) => hits(w, c)); return op === "count" ? got.length : got; }
+    if (staff && m === "membership") return staff[w.userId] ?? null;
+    if (limits && m === "tenant") return { limits };
     if (op === "findMany" && lists[m]) return lists[m];
     if (m === "coupon" && op === "findMany" && w.code?.in) return COUPONS.filter((c) => w.code.in.includes(c)).map((code) => ({ ...row(code), id: code, code }));
     if (m === "appSystem" && w.type === "MARKETING") return { id: "mkt" };
@@ -90,7 +108,7 @@ const model = (m: string) => new Proxy({}, {
     throw new Error(`ข้อสอบนี้ห้ามเขียนฐาน: ${m}.${op}`);
   },
 });
-const fake: Any = new Proxy({}, { get: (_t, k: string) => (k === "then" ? undefined : k === "$extends" ? () => fake : k === "$queryRaw" ? async () => [] : k === "$transaction" ? async (f: Any) => { const at = dbLog?.length ?? 0; try { return await (typeof f === "function" ? f(fake) : Promise.all(f)); } catch (e) { dbLog?.splice(at); throw e; } } : model(k)) });
+const fake: Any = new Proxy({}, { get: (_t, k: string) => (k === "then" ? undefined : k === "$extends" ? () => fake : k === "$queryRaw" ? async () => [] : k === "$executeRaw" ? rawExec : k === "$transaction" ? async (f: Any) => { const at = dbLog?.length ?? 0; try { return await (typeof f === "function" ? f(fake) : Promise.all(f)); } catch (e) { dbLog?.splice(at); throw e; } } : model(k)) });
 (globalThis as Any).prisma = fake;
 for (const [k, v] of Object.entries({ DATABASE_URL: "postgresql://none.invalid/none", DIRECT_URL: "postgresql://none.invalid/none", SESSION_SECRET: "x".repeat(40), SHARK_AI_MOCK: "1" })) process.env[k] = v;
 
@@ -681,11 +699,92 @@ const stop = await rc(mailRow({ scheduledBy: "u" }), [], send(), null, async (k)
 console.log(`    [ยกเลิกระหว่างส่ง] ${brief(stop)}\n    [แก้ระหว่างส่ง] ${midPatch} · ${brief(editMid)}`);
 chk("RC.8", "ยกเลิกระหว่างส่ง: คนที่เหลือไม่ได้รับ สถานะยังเป็นยกเลิก บันทึกเหตุ + แจ้งว่าออกไปแล้วกี่คน · แก้ระหว่างส่ง = 409 ใบส่งครบตามเดิม", stop.mails.length === 2 && stop.c.status === "CANCELLED" && opsOf(stop).some((x) => x.startsWith("WARN")) && told(stop).some((x) => x.includes("2 คน")) && midPatch.startsWith("409 ") && editMid.mails.length === 4 && editMid.c.status === "SENT" && editMid.c.name === "แคมเปญเดิม", `${brief(stop)} ‖ ${midPatch} ${brief(editMid)}`);
 const HALF = [{ ...v1Recip("p02"), status: "SENT", variant: "A", channel: "EMAIL" }, { ...v1Recip("p03"), status: "SENDING", sentAt: null }, { ...v1Recip("p04"), sentAt: null }];
-const claimed = (ago: number) => dueRow({ status: "SENT", sentAt: null, updatedAt: at(-ago) });
+const claimed = (ago: number) => dueRow({ status: "SENT", sentAt: null, updatedAt: at(-ago), stats: { claim: { id: "เดิม", at: at(-ago).getTime(), by: "u", hand: false, sentAt: null } } });
 const boom = async (c: Any, act: Any) => { broken.add("mktRecipient.createMany"); const x = await rc(c, [], act); broken.clear(); return x; };
-const f2r = { ค้างกลางคัน: await rc(claimed(2 * 3_600_000), HALF, cron()), กำลังส่งอยู่: await rc(claimed(60_000), HALF, cron()), ค้างนานมาก: await rc(claimed(9 * DAYS), HALF, cron()), ฐานล้มระหว่างส่ง: await boom(dueRow(), cron()), กดซ้ำระหว่างส่ง: await rc({ ...claimed(0), updatedAt: new Date(), scheduledAt: null }, HALF, send()) };
+const f2r = { ค้างกลางคัน: await rc(claimed(2 * 3_600_000), HALF, cron()), กำลังส่งอยู่: await rc(claimed(60_000), HALF, cron()), ค้างนานมาก: await rc(claimed(9 * DAYS), HALF, cron()), ฐานล้มระหว่างส่ง: await boom(dueRow(), cron()), กดซ้ำระหว่างส่ง: await rc({ ...claimed(DUE.getTime() - Date.now()), scheduledAt: null }, HALF, send()) };
 for (const [k, x] of Object.entries(f2r)) console.log(`    [${k}] ${brief(x)}`);
-chk("RC.9", "งานที่ดับกลางคัน: รอบถัดไปทำต่อเฉพาะคนที่ยังไม่ถึงคิว (คนที่ไม่รู้ผลไม่ส่งซ้ำ) · ที่กำลังส่งอยู่/ค้างนานมากไม่ถูกแตะ · ฐานล้มก่อนส่ง = กลับไปรอตามเวลาเดิม · กดส่งซ้ำระหว่างส่ง = 409", !f2r.ค้างกลางคัน.mails.some((x) => x === "p02" || x === "p03") && f2r.ค้างกลางคัน.c.sentAt !== null && f2r.ค้างกลางคัน.r.length === 4 && !f2r.ค้างกลางคัน.r.some((x) => x.status === "SENDING") && [f2r.กำลังส่งอยู่, f2r.ค้างนานมาก].every((x) => x.mails.length === 0 && x.c.sentAt === null && x.r.length === 3) && f2r.ฐานล้มระหว่างส่ง.c.status === "SCHEDULED" && f2r.กดซ้ำระหว่างส่ง.out.startsWith("409 ") && f2r.กดซ้ำระหว่างส่ง.mails.length === 0, Object.entries(f2r).map(([k, x]) => `${k} ${brief(x)}`).join(" ‖ "));
+chk("RC.9", "งานที่ดับกลางคัน: รอบถัดไปทำต่อเฉพาะคนที่ยังไม่ถึงคิว (คนที่ไม่รู้ผลไม่ส่งซ้ำ) · ที่กำลังส่งอยู่ไม่ถูกแตะ · ค้างนานมากไม่ส่ง · ฐานล้มก่อนส่ง = กลับไปรอตามเวลาเดิม · กดส่งซ้ำระหว่างส่ง = 409", !f2r.ค้างกลางคัน.mails.some((x) => x === "p02" || x === "p03") && f2r.ค้างกลางคัน.c.sentAt !== null && f2r.ค้างกลางคัน.r.length === 4 && !f2r.ค้างกลางคัน.r.some((x) => x.status === "SENDING") && [f2r.กำลังส่งอยู่, f2r.ค้างนานมาก].every((x) => x.mails.length === 0 && x.r.length === 3) && f2r.กำลังส่งอยู่.c.sentAt === null && f2r.ฐานล้มระหว่างส่ง.c.status === "SCHEDULED" && f2r.กดซ้ำระหว่างส่ง.out.startsWith("409 ") && f2r.กดซ้ำระหว่างส่ง.mails.length === 0, Object.entries(f2r).map(([k, x]) => `${k} ${brief(x)}`).join(" ‖ "));
+
+// ═══ RD — การจองใบ (โปรเซสดับจริง = คำสั่งค้างไม่กลับมา แล้วเลื่อนเวลาของใบย้อนหลัง) ═══
+const HOUR = 3_600_000, MIN = 60_000, forever = new Promise<never>(() => {});
+/** ลงมือแล้วโปรเซสดับก่อนคำสั่ง `when` — ได้สภาพฐานตอนนั้น */
+const dies = async (c: Any, r: Any[], act: (deps: Any) => Promise<Any>, when: (m: string, op: string, n: number) => boolean): Promise<Run> => {
+  let dead!: () => void, k = 0; const gone = new Promise<string>((ok) => { dead = () => ok("ดับ"); });
+  return rc(c, r, (d) => Promise.race([gone, act(d)]), async (m, op) => { if (when(m, op, ++k)) { dead(); await forever; } });
+};
+const nth = (m: string, op: string, k: number) => { let i = 0; return (a: string, b: string) => a === m && b === op && ++i === k; };
+/** ใบเดิมเมื่อเวลาผ่านไป `ms` (ย้อนทุกค่าเวลาที่ใบถือ) */
+const aged = (c: Any, ms: number) => ({ ...structuredClone(c), updatedAt: new Date(c.updatedAt.getTime() - ms), ...(c.stats?.claim ? { stats: { ...c.stats, claim: { ...c.stats.claim, at: c.stats.claim.at - ms } } } : {}) });
+const nowRow = (x: Any = {}) => mailRow({ status: "SCHEDULED", scheduledAt: new Date(Date.now() - MIN), scheduledBy: "u", updatedAt: new Date(Date.now() - 3 * DAYS), ...x });
+const live2 = (ms = 0) => (deps: Any) => MKT.sendDueCampaigns({ now: new Date(Date.now() + ms), deps }), view = () => MKT.campaignStats(mctx, mOwner, ID);
+const each = (...x: Run[]) => { const all = x.flatMap((q) => q.mails); return all.length === 4 && new Set(all).size === 4; };
+const toWhom = (x: Run) => x.w.filter((q) => q.m === "appNotification").map((q) => q.data.recipientUserId ?? "ทั้งร้าน");
+
+// ── S1: เวลาจองไม่ขยับเพราะมีคนเปิดสถิติ/มีบิลเข้า ──
+const half = await dies(nowRow(), [], live2(), nth("mktRecipient", "update", 3)); // คนแรกสองคนได้แล้ว คนที่สามออกไปแต่ยังไม่บันทึกผล
+const noView = await rc(aged(half.c, HOUR), half.r, live2()), viewed = await rc(aged(half.c, 45 * MIN), half.r, async (d) => { await view(); return live2(15 * MIN)(d); });
+console.log(`    [ดับกลางคัน] ${brief(half)}\n    [รอบถัดไป] ${brief(noView)}\n    [มีคนเปิดสถิติก่อนรอบถัดไป] ${brief(viewed)}`);
+chk("RD.1", "แคมเปญใหญ่ที่ส่งไม่จบในรอบ: รอบถัดไปส่งต่อจนครบ คนละครั้งเดียว — มีคนเปิดสถิติระหว่างนั้นก็ยังส่งต่อ", half.mails.length === 3 && [noView, viewed].every((x) => each(half, x) && x.c.status === "SENT" && x.c.sentAt !== null && x.out === 'ok {"campaigns":1,"sent":1}'), [half, noView, viewed].map(brief).join(" ‖ "));
+const revive = await rc(aged(half.c, 9 * DAYS), half.r, async (d) => { await view(); return live2(31 * MIN)(d); });
+chk("RD.2", "ใบค้าง 9 วันแล้วมีคนเปิดสถิติ: รอบถัดไปไม่ส่งโปรเก่าถึงคนที่เหลือ", revive.mails.length === 0, brief(revive));
+const bill = await (async () => { stored.posSale = [{ id: "s1", memberId: "p02", grandTotalSatang: 100, paidAt: new Date(), createdAt: new Date() }]; const r = half.r.map((x) => (x.customerId === "p02" ? { ...x, sentAt: new Date(Date.now() - 2 * HOUR) } : x)); let used = false; const x = await rc(aged(half.c, HOUR), r, live2(), async (m, op, t) => { if (used || !inPlan(m, op)) return; used = true; await MKT.trackUseFromSale("t", "s1"); if (!t.r.some((q) => q.usedAt)) throw new Error("บิลไม่ถูกนับ"); }); delete stored.posSale; return x; })();
+const billNew = await rc(nowRow(), [], live2(), once(inPlan, async () => { await view(); }));
+chk("RD.3", "บิลเข้า/เปิดสถิติระหว่างอ่านใบกับจอง: จองสำเร็จ ส่งครบ (ใบใหม่และใบที่รับช่วง)", each(half, bill) && bill.c.sentAt !== null && billNew.mails.length === 4 && billNew.c.sentAt !== null, `${brief(bill)} ‖ ${brief(billNew)}`);
+const editSeen = await rc(nowRow({ scheduledAt: FUTURE }), [], doPatch, async (m, o, t) => { if (m === "coupon" || (m === "mktCampaign" && o === "updateMany" && !t.c[0]._v)) { t.c[0]._v = 1; await view(); } });
+chk("RD.4", "เปิดสถิติระหว่างคนกำลังแก้: แก้สำเร็จ ไม่ใช่ 409", editSeen.out.startsWith("ok") && editSeen.c.name === "ทับ", brief(editSeen));
+
+// ── S2: ยกเลิกแทรก ──
+const cutIn = async (when: (m: string, op: string) => boolean, act: Any = live2()) => { let said: Any = null, before = -1; const box: string[] = []; const x = await rc(nowRow(), [], (d, b) => { box.length = 0; Object.assign(box, { b }); return act(d); }, once(when, async () => { before = (box as Any).b.length; said = await MKT.cancelCampaign(mctx, mOwner, ID); })); return { x, said, before }; };
+const f3 = { ก่อนสร้างแถวผู้รับ: await cutIn(nth("mktRecipient", "createMany", 1)), หลังสร้างก่อนคนแรก: await cutIn(nth("mktRecipient", "findMany", 2)), หลังคนที่สอง: await cutIn(nth("mktRecipient", "updateMany", 4)), กดส่งเองก่อนสร้างแถว: await cutIn(nth("mktRecipient", "createMany", 1), send()) };
+for (const [k, q] of Object.entries(f3)) console.log(`    [ยกเลิก ${k}] ${j(q.said)} ออกก่อนยกเลิก ${q.before} · ${brief(q.x)}`);
+chk("RD.5", "ยกเลิกแทรก (ก่อนสร้างแถวผู้รับ · หลังสร้างก่อนคนแรก · หลังคนที่สอง · กดส่งเอง): ไม่มีข้อความออกหลังจุดยกเลิก ไม่มีใครค้าง \"รอส่ง\" · คำตอบบอกจำนวนที่ออกไปแล้ว", Object.values(f3).every((q) => q.before >= 0 && q.x.mails.length === q.before && q.x.c.status === "CANCELLED" && !q.x.r.some((r) => r.status === "PENDING" || r.status === "SENDING") && q.said?.status === "CANCELLED" && q.said.alreadySent === q.before) && f3.หลังคนที่สอง.before === 2, Object.entries(f3).map(([k, q]) => `${k} ออกก่อน ${q.before} ตอบ ${j(q.said)} ${brief(q.x)}`).join(" ‖ "));
+
+// ── S3: คนกดส่งเองแล้วโปรเซสดับ → งานตามเวลารับช่วงด้วยสิทธิ์จริงของคนนั้น ──
+const ST = { userId: "st", role: "STAFF", unitAccess: ["*"], permissions: { "member.promo.manage": true, "member.promo.issue": true } }, stCtx = { ...mctx, actorUserId: "st" };
+const TPL = { ...row("tpl1"), systemId: "sys", kind: "FIXED", value: 9_000_000, config: {}, active: true, validDays: 30 };
+const bySt = (deps: Any) => MKT.sendCampaignV2(stCtx, ST, ID, { deps });
+const handRow = (x: Any = {}) => mailRow({ content: { email: { subject: "ส", body: "โปร" } }, ...x });
+stored.voucherTemplate = [TPL]; staff = { st: ST };
+const stHalf = await dies(handRow({ attachVoucherTemplateId: "tpl1" }), [], bySt, nth("mktRecipient", "update", 2)), stNext = await rc(aged(stHalf.c, HOUR), stHalf.r, live2());
+const errs = (x: Run) => x.r.map((q) => [q.customerId, q.status, String(q.error ?? "").slice(0, 90)]);
+console.log(`    [พนักงานกดส่งแล้วดับ] ${j(errs(stHalf))}\n    [งานตามเวลารับช่วง] ${stNext.out} ${j(errs(stNext))}`);
+const CAP = "พนักงานออก voucher ได้ไม่เกิน", errOfP = (x: Run, id: string) => String(x.r.find((q) => q.customerId === id)?.error ?? "");
+chk("RD.6", "พนักงานกดส่งแคมเปญที่แนบ voucher เกินเพดานของตัวเองแล้วโปรเซสดับ: งานตามเวลารับช่วงด้วยสิทธิ์พนักงาน (เกินเพดานเหมือนเดิม ไม่ใช่สิทธิ์เจ้าของ) และไม่ลองคนที่ถูกปฏิเสธไปแล้วซ้ำ", errOfP(stHalf, "p02").includes(CAP) && stNext.mails.length === 0 && ["p02", "p04", "p05"].every((x) => errOfP(stNext, x).includes(CAP)) && !stNext.w.some((q) => q.m === "mktRecipient" && q.data?.status === "SENDING" && q.where.id === "r-p02") && stNext.w.every((q) => q.m !== "voucher"), `${j(errs(stHalf))} ‖ ${stNext.out} ${j(errs(stNext))}`);
+const stPlain = await dies(handRow(), [], bySt, nth("mktRecipient", "update", 3)), ok3 = await rc(aged(stPlain.c, HOUR), stPlain.r, live2());
+staff = {}; const gone3 = await rc(aged(stPlain.c, HOUR), stPlain.r, live2());
+staff = { st: { ...ST, permissions: {} } }; const weak3 = await rc(aged(stPlain.c, HOUR), stPlain.r, live2());
+staff = { st: ST }; const stop3 = await rc(aged(stPlain.c, HOUR), stPlain.r, live2(), nth3());
+function nth3(): typeof onOp { const hit = nth("mktRecipient", "update", 1); return async (m, op) => { if (hit(m, op)) await MKT.cancelCampaign(mctx, mOwner, ID); }; }
+for (const [k, x] of Object.entries({ ยังมีสิทธิ์: ok3, ออกจากร้านแล้ว: gone3, ถูกถอดสิทธิ์: weak3, ยกเลิกระหว่างรับช่วง: stop3 })) console.log(`    [รับช่วงใบที่กดส่งเอง · คนสั่ง${k}] ${brief(x)} → ${j(toWhom(x))}`);
+chk("RD.7", "คนสั่งยังมีสิทธิ์ = ส่งต่อครบ · ออกจากร้าน/ถูกถอดสิทธิ์ = ไม่ส่งต่อ ปิดเป็นส่งไม่ครบ แจ้งทั้งร้าน+บันทึกเหตุ · แจ้งเตือนอื่นถึงคนสั่ง", each(stPlain, ok3) && ok3.c.sentAt !== null && [gone3, weak3].every((x) => x.mails.length === 0 && x.c.status === "SENT" && x.c.sentAt !== null && opsOf(x).length === 1 && told(x).some((t) => t.includes("ส่งไม่ครบ")) && j(toWhom(x)) === '["ทั้งร้าน"]') && j(toWhom(stop3)) === '["st"]', [ok3, gone3, weak3, stop3].map((x) => `${brief(x)} ${j(toWhom(x))}`).join(" ‖ "));
+chk("RD.8", "แก้ใบที่กำลังส่ง/ค้าง: 409 ที่บอกว่ายกเลิกได้", /^409 .*ยกเลิก/.test(midPatch), midPatch);
+
+// ── S4: ค้างเกิน 48 ชม. ไม่เงียบ · error ระหว่างรับช่วงไม่เงียบ ──
+const stale4 = await rc(aged(stPlain.c, 49 * HOUR), stPlain.r, live2()), again4 = await rc(aged(stale4.c, 0), stale4.r, live2(HOUR)), press4 = await rc(stale4.c, stale4.r, bySt);
+limits = { member: { messagesPerDay: 1 } }; const quota4 = await rc(aged(stPlain.c, HOUR), stPlain.r, live2()); limits = null;
+for (const [k, x] of Object.entries({ "ค้างเกิน 48 ชม.": stale4, รอบต่อมา: again4, คนกดส่งต่อเอง: press4, เกินโควตาตอนรับช่วง: quota4 })) console.log(`    [${k}] ${brief(x)} → ${j(toWhom(x))}`);
+chk("RD.9", "ค้างเกิน 48 ชม.: ปิดเป็นส่งไม่ครบ ไม่ส่งใคร แจ้งคนสั่ง + WARN พร้อมจำนวนที่ส่งแล้ว/ที่เหลือ ครั้งเดียว · คนกดส่งต่อเองได้เฉพาะคนที่เหลือ", stale4.mails.length === 0 && stale4.c.status === "SENT" && stale4.c.sentAt !== null && opsOf(stale4).length === 1 && opsOf(stale4)[0]!.startsWith("WARN") && /sent=2 left=1 unknown=1/.test(j(stale4.w.filter((q) => q.m === "opsEvent"))) && told(stale4).length === 1 && /2 คน.*1 คน/.test(told(stale4)[0] ?? "") && j(toWhom(stale4)) === '["st"]' && again4.mails.length === 0 && again4.w.length === 0 && press4.mails.length === 1 && each(stPlain, press4), [stale4, again4, press4].map((x) => `${brief(x)} ${j(toWhom(x))}`).join(" ‖ "));
+chk("RD.10", "รับช่วงแล้วเกินโควตาวันนี้: ไม่ส่ง ใบยังรอรอบถัดไป และมี WARN บอกเหตุ (ไม่กลืน)", quota4.mails.length === 0 && quota4.c.sentAt === null && opsOf(quota4).length === 1 && opsOf(quota4)[0]!.startsWith("WARN"), brief(quota4));
+
+// ── S5 ──
+const DONE = new Date("2026-12-01T03:00:00Z"), doneRow = handRow({ status: "SENT", sentAt: DONE }), doneR = [{ ...v1Recip("p02"), status: "SENT", variant: "A", channel: "EMAIL" }];
+const reDie = await dies(doneRow, doneR, bySt, nth("mktRecipient", "update", 2)), reNext = await rc(aged(reDie.c, HOUR), reDie.r, live2()), reOld = await rc(aged(reDie.c, 3 * DAYS), reDie.r, live2());
+chk("RD.11", "ใบที่ส่งจบแล้วถูกกดส่งซ้ำแล้วโปรเซสดับ: เวลาส่งเดิมไม่หาย (รับช่วงจบ · ปิดเพราะค้างนาน)", reDie.c.sentAt === null && [reNext, reOld].every((x) => x.c.sentAt?.getTime() === DONE.getTime()), [reDie, reNext, reOld].map(brief).join(" ‖ "));
+let open!: () => void; const gate = new Promise<void>((ok) => { open = ok; }), slowBox: { a: Any; b: Any } = { a: null, b: null };
+const lag1 = await rc(nowRow(), [], async (d) => {
+  let k = 0, in2!: () => void; const at2 = new Promise<void>((ok) => { in2 = ok; });
+  const first = MKT.sendDueCampaigns({ now: new Date(), deps: { email: async (q: Any) => { if (++k === 2) { in2(); await gate; } return d.email(q); } } });
+  await at2; Object.assign(table!.c[0], aged(table!.c[0], 31 * MIN)); slowBox.b = await live2()(d); open(); slowBox.a = await first; return slowBox;
+});
+staff = null; delete stored.voucherTemplate;
+console.log(`    [รอบแรกช้าเกิน 30 นาทีแต่ยังไม่ตาย] ${brief(lag1)}`);
+chk("RD.12", "รอบแรกช้าเกิน 30 นาทีแต่ยังไม่ตาย รอบสองรับช่วง: คนละครั้งเดียว · ไม่มีแจ้งเตือนว่า \"ถูกยกเลิก\"", each(lag1) && lag1.c.status === "SENT" && lag1.c.sentAt !== null && !told(lag1).some((t) => t.includes("ยกเลิก")) && !opsOf(lag1).some((t) => t.includes("ยกเลิก")), brief(lag1));
+const sendingRow = auRow({ status: "SENT", sentAt: null, stats: { claim: { id: "x", at: Date.now(), by: "u", hand: true, sentAt: null } } }), head5 = async (c: Any, tool: string, args: Any) => { stored.mktCampaign = [c]; stored.memberSegment = [seg()]; const o = await card(tool, { campaignId: ID, ...args }); stored.mktCampaign = []; return o.full; };
+const c5 = [await head5(sendingRow, "campaign_cancel", {}), await head5(sendingRow, "campaign_update", { name: "x" }), await head5({ ...sendingRow, sentAt: DONE }, "campaign_cancel", {})];
+const get5 = async (c: Any) => { stored.mktCampaign = [c]; const d = (await runOp(MEMBER_OPS.find((o: Any) => o.id === "campaigns.get"), API, { input: {}, params: { id: ID }, requestId: "r" })).data; stored.mktCampaign = []; return d; };
+const g5 = [await get5(sendingRow), await get5({ ...sendingRow, sentAt: DONE })];
+console.log(`    ${c5.map((x) => x.split("\n")[0]).join("\n    ")}`);
+chk("RD.13", "ใบที่กำลังส่ง: การ์ดยกเลิกบอกว่ายกเลิกแล้วหยุดคนที่เหลือ (ไม่ใช่ \"ส่งไปแล้ว\") · การ์ดแก้บอกว่ากำลังส่ง · GET มี sending: true และไม่เผยข้อมูลจอง · ส่งจบแล้วเหมือนเดิม", c5[0]!.includes("⚠ กำลังส่งอยู่ — ยกเลิกแล้วจะหยุดคนที่เหลือ") && !c5[0]!.includes("ถอนข้อความคืนไม่ได้") && c5[1]!.includes("กำลังส่งอยู่") && c5[2]!.includes("ส่งไปแล้ว — ถอนข้อความคืนไม่ได้") && g5[0]?.sending === true && g5[1]?.sending === false && !j(g5).includes("claim"), `${c5.join(" ‖ ")} ${j(g5.map((x) => x?.sending))}`);
 
 // ── ข้อ 3 + 5: กลุ่มที่อ่านไม่ออก/ใช้ไม่ได้ ──
 const NOPE = { groups: [{ conditions: [{ field: "nope", op: "eq", value: 1 }] }] };
