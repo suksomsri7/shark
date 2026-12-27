@@ -747,6 +747,15 @@ chk("RD.4", "เปิดสถิติระหว่างคนกำลั�
 
 // ── S2: ยกเลิกแทรก ──
 const cutIn = async (when: (m: string, op: string) => boolean, act: Any = live2()) => { let said: Any = null, before = -1; const box: string[] = []; const x = await rc(nowRow(), [], (d, b) => { box.length = 0; Object.assign(box, { b }); return act(d); }, once(when, async () => { before = (box as Any).b.length; said = await MKT.cancelCampaign(mctx, mOwner, ID); })); return { x, said, before }; };
+// ยกเลิกตอนข้อความของคนที่สองกำลังออก: ผู้ส่งบันทึกผลแทรกก่อนคำสั่งที่ k ของการยกเลิกได้ทุกจุด ⇒ ฉบับนั้นต้องอยู่ใน "ส่งแล้ว" หรือ "กำลังออก" ช่องใดช่องหนึ่งเสมอ
+const inAir: string[] = []; let airPts = 0;
+for (const at of [new Date(), new Date("1997-01-01T00:00:00Z")]) for (let k = 0; k < 30; k++) {
+  let said: Any = null, i = 0, hit = false; const mails: string[] = [];
+  const x = await rc(nowRow({ scheduledAt: new Date(at.getTime() - 60_000) }), [], async () => MKT.sendDueCampaigns({ now: at, deps: { email: async (q: Any) => { mails.push(q.customerId); if (mails.length === 2) { onOp = (_m, _o, t) => { if (!hit && i++ === k) { hit = true; Object.assign(t.r.find((y) => y.customerId === q.customerId), { status: "SENT", sentAt: at }); } }; said = await MKT.cancelCampaign(mctx, mOwner, ID, { now: at }); onOp = null; } return { ok: true }; } } }));
+  airPts++; if (mails.length !== 2 || said?.alreadySent + said?.inFlight !== 2 || x.r.some((y) => ["PENDING", "SENDING"].includes(y.status)) || x.r.filter((y) => y.status === "SENT").length !== 2) inAir.push(`${at.getUTCFullYear()} #${k}: ${mails.length} ${j(said)} ${brief(x)}`);
+  if (!hit) break; // จุดสุดท้าย = ผู้ส่งบันทึกผลหลังคำตอบยกเลิก
+}
+chk("RD.5b", `ยกเลิกตอนข้อความกำลังออก (${airPts} จุดที่ผู้ส่งบันทึกผลแทรก · เวลาจริงและเวลาจำลอง): ไม่มีฉบับใหม่ออกหลังคำตอบ · คำตอบนับฉบับที่กำลังออกครบเสมอ`, airPts >= 8 && inAir.length === 0, inAir.join(" ‖ "));
 const f3 = { ก่อนสร้างแถวผู้รับ: await cutIn(nth("mktRecipient", "createMany", 1)), หลังสร้างก่อนคนแรก: await cutIn(nth("mktRecipient", "findMany", 2)), หลังคนที่สอง: await cutIn(nth("mktRecipient", "updateMany", 4)), กดส่งเองก่อนสร้างแถว: await cutIn(nth("mktRecipient", "createMany", 1), send()) };
 for (const [k, q] of Object.entries(f3)) console.log(`    [ยกเลิก ${k}] ${j(q.said)} ออกก่อนยกเลิก ${q.before} · ${brief(q.x)}`);
 chk("RD.5", "ยกเลิกแทรก (ก่อนสร้างแถวผู้รับ · หลังสร้างก่อนคนแรก · หลังคนที่สอง · กดส่งเอง): ไม่มีข้อความออกหลังจุดยกเลิก ไม่มีใครค้าง \"รอส่ง\" · คำตอบบอกจำนวนที่ออกไปแล้ว", Object.values(f3).every((q) => q.before >= 0 && q.x.mails.length === q.before && q.x.c.status === "CANCELLED" && !q.x.r.some((r) => r.status === "PENDING" || r.status === "SENDING") && q.said?.status === "CANCELLED" && q.said.alreadySent === q.before) && f3.หลังคนที่สอง.before === 2, Object.entries(f3).map(([k, q]) => `${k} ออกก่อน ${q.before} ตอบ ${j(q.said)} ${brief(q.x)}`).join(" ‖ "));

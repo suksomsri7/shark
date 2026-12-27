@@ -218,7 +218,8 @@ try {
   if (r13[0]!.body?.id) made.campaigns.push(r13[0]!.body.id);
   const seen13 = await rest("GET", ["campaigns", edit13], undefined), now13 = await row(edit13);
   console.log(`    ${j(r13.map((r) => r.body?.error))}\n    GET audience ${j(seen13.body?.audience)}`);
-  chk("CA.13", "definition ที่ใช้ไม่ได้ = 422 ชี้ช่อง definition ไม่บันทึก · GET บอกเงื่อนไขที่จะใช้ส่งจริง", r13.every((r) => r.status === 422 && r.body?.error?.details?.[0]?.path === "definition" && r.body.error.message_th.includes("nope")) && canon(now13.segmentJson) === canon(was13.segmentJson) && (await P.mktCampaign.count({ where: { tenantId: tid, name: { startsWith: tag } } })) === (await P.mktCampaign.count({ where: { id: { in: made.campaigns } } })) && n13 > 0 && seen13.body?.audience?.kind === "definition" && canon(seen13.body.audience.definition) === canon(unitDef(E.units.kata)) && /สาขาหลัก/.test(seen13.body.audience.summary_th), j([r13, seen13.body?.audience]));
+  chk("CA.13b", "คำตอบ 422 ของ definition ที่ใช้ไม่ได้ชี้ช่องใน error.details (ชั้นกันส่งซ้ำของ REST ต้องไม่ทิ้ง details)", r13.every((r) => r.body?.error?.details?.[0]?.path === "definition"), j(r13.map((r) => r.body?.error)));
+  chk("CA.13", "definition ที่ใช้ไม่ได้ = 422 บอกช่องที่ผิดเป็นภาษาไทย ไม่บันทึก · GET บอกเงื่อนไขที่จะใช้ส่งจริง", r13.every((r) => r.status === 422 && r.body.error.message_th.includes("nope")) && canon(now13.segmentJson) === canon(was13.segmentJson) && (await P.mktCampaign.count({ where: { tenantId: tid, name: { startsWith: tag } } })) === (await P.mktCampaign.count({ where: { id: { in: made.campaigns } } })) && n13 > 0 && seen13.body?.audience?.kind === "definition" && canon(seen13.body.audience.definition) === canon(unitDef(E.units.kata)) && /สาขาหลัก/.test(seen13.body.audience.summary_th), j([r13, seen13.body?.audience]));
   // ═══ CA.14–CA.18 — การจองใบ (ตัวส่งจำลองทุกช่อง) ═══
   const HOUR = 3_600_000, MIN = 60_000, NO_CLAIM = ["sendClaimedAt", "sendClaimId", "sendClaimBy", "sendStartedAt"];
   const out = (box: string[], on?: (n: number) => Promise<void>) => ({ line: async (q: Any) => { box.push(q.customerId); await on?.(box.length); return { ok: true }; }, email: never, sms: never, push: never });
@@ -253,7 +254,7 @@ try {
   const create0 = P.mktRecipient.createMany;
   for (const [k, where] of [["ก่อนสร้างแถว", "ก่อน"], ["หลังสร้างแถว", "หลัง"], ["หลังคนที่สอง", "คน"]] as [string, string][]) {
     const id = await lineCampaign(`ยกเลิก${k}`), at = at14(), box: string[] = []; await setDue(id, at);
-    let said: Any = null; const stop = async () => { said = await MKT.cancelCampaign(ctx, owner, id); };
+    let said: Any = null; const stop = async () => { said = await MKT.cancelCampaign(ctx, owner, id, { now: at }); }; // รอบส่งของชุดนี้อยู่ในปี 1997: ไม่บอกเวลา = การจองดู "หมดอายุ" แล้วคนที่กำลังส่งถูกนับเป็นรอบที่ดับไปแล้ว
     if (where !== "คน") P.mktRecipient.createMany = async (a: Any) => { if (where === "ก่อน") await stop(); const r = await create0(a); if (where === "หลัง") await stop(); return r; };
     try { await due14(at, box, 0, async (n) => { if (where === "คน" && n === 2) await stop(); }); } finally { P.mktRecipient.createMany = create0; }
     const t = await tally(id), c = await row(id), allowed = where === "คน" ? 2 : 0;
