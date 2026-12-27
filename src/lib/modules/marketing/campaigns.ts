@@ -1464,7 +1464,7 @@ async function dropQueue(ctx: CampaignCtx, campaignId: string, status: Recipient
 }
 
 /** `alreadySent` = ข้อความที่ออกไปแล้ว (ถอนไม่ได้) · `inFlight` = กำลังออกตอนที่กดยกเลิก (รู้ผลทีหลัง) */
-export async function cancelCampaign(ctx: CampaignCtx, actor: MemberActor, id: string): Promise<{ status: CampaignStatus; stopped: number; alreadySent: number; inFlight: number }> {
+export async function cancelCampaign(ctx: CampaignCtx, actor: MemberActor, id: string, opts: { now?: Date } = {}): Promise<{ status: CampaignStatus; stopped: number; alreadySent: number; inFlight: number }> {
   requireManage(actor);
   const row = await loadRow(ctx, id);
   // ล้าง `sendClaimId` ในคำสั่งเดียวกัน ⇒ รอบที่กำลังส่งจองคนถัดไปไม่ได้และหยุดเอง (เหลือได้แค่คนที่กำลังออกอยู่พอดี)
@@ -1473,9 +1473,11 @@ export async function cancelCampaign(ctx: CampaignCtx, actor: MemberActor, id: s
   // ที่ส่งไปแล้วถอนไม่ได้ (โลกจริงก็ถอนไม่ได้) — หยุดเฉพาะคิวที่ยังไม่ถึง
   const stopped = await dropQueue(ctx, row.id, ["PENDING", "FAILED"]);
   // ไม่มีรอบไหนส่งอยู่ ⇒ แถว "กำลังส่ง" คือของรอบที่ดับไปแล้ว ไม่มีใครมาบันทึกผลให้
-  if (!campaignSending(row, new Date())) await settleUnknown(prisma, ctx, row.id);
-  const countOf = (status: string) => prisma.mktRecipient.count({ where: { tenantId: ctx.tenantId, campaignId: row.id, status } });
-  const [alreadySent, inFlight] = [await countOf("SENT"), await countOf("SENDING")];
+  if (!campaignSending(row, opts.now ?? new Date())) await settleUnknown(prisma, ctx, row.id);
+  // 🔴 คำสั่งเดียว: นับทีละสถานะ = ฉบับที่เพิ่งออกเสร็จระหว่างสองคำสั่งหายจากทั้งสองช่อง
+  const counts = await prisma.mktRecipient.groupBy({ by: ["status"], where: { tenantId: ctx.tenantId, campaignId: row.id }, _count: { _all: true } });
+  const countOf = (status: RecipientStatus): number => counts.find((c) => c.status === status)?._count._all ?? 0;
+  const [alreadySent, inFlight] = [countOf("SENT"), countOf("SENDING")];
   await refreshStats(ctx.tenantId, row.id);
   return { status: "CANCELLED", stopped, alreadySent, inFlight };
 }
