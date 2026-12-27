@@ -21,7 +21,7 @@ const { dueDraft } = await (async () => {
   const dir = mkdtempSync(join(tmpdir(), "k5a-"));
   await build({ entryPoints: [join(SRC, "due.ts")], bundle: true, format: "esm", platform: "node", outfile: join(dir, "m.mjs"), logLevel: "error", plugins: [{ name: "app", setup(b) {
     b.onResolve({ filter: /^(react|@\/src\/i18n)$/ }, (a) => ({ path: a.path, namespace: "stub" }));
-    b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export const useCallback = (f) => f; export const useLang = () => 'th';" }));
+    b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export const useCallback = (f) => f; export const useLang = () => 'th'; export const getLang = () => 'th';" }));
     b.onResolve({ filter: /^@\/src\// }, (a) => ({ path: join(HERE, "..", a.path.slice(2) + ".ts") }));
   } }] });
   const m = await import(pathToFileURL(join(dir, "m.mjs")).href);

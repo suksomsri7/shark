@@ -8,7 +8,7 @@ import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
-import { Chip, Field, List, Section, SoonRow, cardStyles } from "./cards";
+import { Chip, Field, List, Section, cardStyles } from "./cards";
 import { lateDays, money, whenText } from "./format";
 import { UndoBar } from "./sheets";
 import { useCrmT } from "./strings";
@@ -173,7 +173,11 @@ function Main({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
       ) : null}
 
       <List style={styles.gap12}>
-        <SoonRow first testID="crm.contact.timeline" label={t("timeline")} value={p.moves} />
+        <Pressable testID="crm.contact.timeline" onPress={() => nav.timeline({ kind: "contact", id: p.id })} accessibilityRole="button" accessibilityLabel={`${t("activity")} ${p.moves}`} style={cardStyles.row}>
+          <Text style={[cardStyles.t, cardStyles.mid, { color: c.text }]}>{t("activity")}</Text>
+          <Text style={[styles.val, { color: c.textDim }]}>{p.moves}</Text>
+          <Icon name="chevron-right" size={18} color={c.textDim} />
+        </Pressable>
       </List>
     </ScrollView>
   );
