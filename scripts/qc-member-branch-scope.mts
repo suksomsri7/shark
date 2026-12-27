@@ -20,6 +20,11 @@ const chk = (id: string, name: string, ok: boolean, act: unknown) => {
   cks.push({ id: `M16-${id}`, ok: !!ok });
   console.log(`  ${ok ? "✅" : "❌"} [M16-${id}] ${name}${ok ? "" : ` — ${cut(act)}`}`);
 };
+/** หมวดทั้งหมดตามลำดับที่รัน — ล้มกลางทางแล้วต้องบอกว่าหมวดไหนยังไม่ได้รัน (ตัวเลข "ผ่าน n/m" นับเฉพาะข้อที่รันแล้ว) */
+const PLAN: [string, string][] = [["X", "ข้ามระบบสมาชิก"], ["W", "หกงาน"], ["R", "สาขาที่แลก"], ["S", "ย้อนตราตัวเอง"], ["A", "หลังอนุมัติ"], ["L", "ทางเก่า"], ["Y", "ของมูลค่าที่เหลือ"], ["Y2", "ผูกช่องทาง/นำเข้า/ลบข้อมูล"], ["H", "สาขาสังกัด"], ["D", "แลกของรางวัล"], ["K", "หน้าขาย"], ["P", "ผู้เสนอที่จำกัดสาขา"]];
+let at = -1;
+const begin = (id: string, title: string) => { at++; if (PLAN[at]?.[0] !== id) throw new Error(`หมวด ${id} ไม่ตรงลำดับใน PLAN`); console.log(`── ${id} ${title} ──`); };
+let notRun: string[] = [];
 const rand = randomBytes(4).toString("hex");
 const TAG = `qc-m16-${rand}`;
 const TENANTS: string[] = [];
@@ -148,7 +153,7 @@ try {
   const GHOST = `c${rand}ghost`;
 
   // ═══ X ข้ามระบบสมาชิกในร้านเดียวกัน ═══
-  console.log("── X ระบบสมาชิกอื่นในร้านเดียวกัน ──");
+  begin("X", "ระบบสมาชิกอื่นในร้านเดียวกัน");
   {
     const c2 = await P.customer.create({ data: { tenantId: T, memberSystemId: SYS2, name: `ระบบสอง${rand}`, memberCode: `Z${rand}`, status: "ACTIVE", homeUnitId: UA } });
     const card2 = await P.stampCard.create({ data: { tenantId: T, systemId: SYS2, name: "ระบบสอง", slots: 10, ruleKind: "MANUAL", ruleConfig: {}, rewardKind: "POINTS", rewardConfig: {} } });
@@ -170,7 +175,7 @@ try {
   }
 
   // ═══ W หกงาน ═══
-  console.log("── W หกงาน × สามทาง × สวิตช์ ──");
+  begin("W", "หกงาน × สามทาง × สวิตช์");
   type Work = { id: string; name: string; make: (m: string) => Promise<string>; svc: (w: Who, id: string) => Promise<Any>; http?: (id: string) => [string, Any]; tool: [string, (id: string) => Any]; inApp?: boolean };
   const WORKS: Work[] = [
     { id: "point", name: "ปรับแต้ม", make: async (m) => m, svc: (w, id) => point.adjustWithApproval(pctx(w), actorOf(w), { customerId: id, delta: 5, reason: "ทดสอบ" }), http: (id) => [`/members/${id}/points/adjust`, { delta: 5, reason: "ทดสอบระบบ", confirm: true }], tool: ["member_points_credit", (id) => ({ customerId: id, points: 5, reason: "ทดสอบ" })] },
@@ -211,7 +216,7 @@ try {
   }
 
   // ═══ R สาขาที่แลก ═══
-  console.log("── R สาขาที่แลก ──");
+  begin("R", "สาขาที่แลก");
   {
     await cool();
     await setAll(true);
@@ -241,7 +246,7 @@ try {
   }
 
   // ═══ S ย้อนตราตัวเอง ═══
-  console.log("── S ย้อนตราตัวเอง ──");
+  begin("S", "ย้อนตราตัวเอง");
   {
     await cool();
     await setAll(true);
@@ -260,7 +265,7 @@ try {
   }
 
   // ═══ A อนุมัติแล้วไม่ตรวจซ้ำ ═══
-  console.log("── A หลังอนุมัติ ──");
+  begin("A", "หลังอนุมัติ");
   {
     await setAll(false);
     const pol = await approval.createPolicy({ tenantId: T }, { name: "แต้มสอง", entityType: "member.point.adjust", steps: [{ order: 1, approverRole: "OWNER" }] });
@@ -275,7 +280,7 @@ try {
   }
 
   // ═══ L ทางเก่า ═══
-  console.log("── L ทางเก่าที่ฐานจะย้ายผู้เรียกมา ──");
+  begin("L", "ทางเก่าที่ฐานจะย้ายผู้เรียกมา");
   {
     const a = actorOf(mgrA);
     const adj = (id: string, who: Any = a) => run(() => oldPoint.adjustPointsAs({ tenantId: T, systemId: sys.POINT, customerId: id, delta: 3, idempotencyKey: `${TAG}-l${++seq}` }, who));
@@ -288,7 +293,7 @@ try {
     chk("L.1", "ปรับแต้ม/ส่งมอบ/ยกเลิกการแลก ทางเก่า: นอกสาขา = ไม่พบเหมือนของที่ไม่มีจริง ไม่ขยับ · ในสาขา/เจ้าของได้", no.every((r) => !r.ok && r.msg.startsWith("ไม่พบ")) && no[0]!.msg === no[2]!.msg && no[3]!.msg === no[4]!.msg && no[5]!.msg === no[6]!.msg && quiet && yes.every((r) => r.ok), [no, quiet, yes]);
   }
   // ═══ Y ของมูลค่าที่เหลือ + แก้ไข/รวม/ลบ (รอบ 16ข) ═══
-  console.log("── Y ส่วนที่เหลือของกฎ ──");
+  begin("Y", "ส่วนที่เหลือของกฎ");
   const asUser = (w: Who) => ({ kind: "user", module: "member", tenantId: T, systemId: SYS, userId: w.userId, keyName: "ข้อเสนอ", scopes: [], membership: { role: w.role, unitAccess: w.unitAccess, permissions: w.permissions }, can: () => true });
   /** ลงมือแบบคนที่กดยืนยันข้อเสนอ — คำสั่งที่ยังไม่มีเครื่องมือ AI ก็ยิงได้ */
   const op = (id: string, w: Who, params: Any, input: Any) => run(() => (MEMBER_OPS as Any[]).find((o) => o.id === id).handler({ actor: asUser(w), params, input, idempotencyKey: `${TAG}-o${++seq}` }));
@@ -364,7 +369,7 @@ try {
   }
 
   // ═══ Y (รอบ 16ค) ผูกช่องทาง · นำเข้าไฟล์ · ลบข้อมูลที่ลูกค้าขอไว้ก่อน ═══
-  console.log("── Y ผูกช่องทาง · นำเข้า · ลบข้อมูล ──");
+  begin("Y2", "ผูกช่องทาง · นำเข้า · ลบข้อมูล");
   {
     await cool();
     await P.approvalPolicy.deleteMany({ where: { tenantId: T } });
@@ -382,6 +387,9 @@ try {
     const { linkContact } = (await import("@/lib/modules/member")) as Any;
     const CHAT = (await createSystem(T, "CHAT", `แชท ${rand}`)).id as string;
     await P.chatSetting.upsert({ where: { systemId: CHAT }, create: { tenantId: T, systemId: CHAT, memberSystemId: SYS }, update: { memberSystemId: SYS } });
+    // ร้านชั่วคราวยังไม่มีทะเบียนฟิลด์ (นำเข้าไฟล์และแก้อีเมลอ้างฟิลด์ระบบ) — ใส่เท่าที่ข้อนี้ใช้ ค่าเดียวกับ member-backfill-fields
+    const sec = (await P.memberSection.create({ data: { tenantId: T, systemId: SYS, objectKey: "customer", key: "main", label: "ข้อมูลหลัก", isSystem: true } })).id as string;
+    for (const [key, type, x] of [["phone", "TEXT", { unique: true }], ["email", "TEXT", { unique: true }], ["firstName", "TEXT", {}], ["homeUnitId", "LOOKUP", { options: { target: "UNIT" } }]] as [string, string, Any][]) await P.memberField.create({ data: { tenantId: T, systemId: SYS, objectKey: "customer", sectionId: sec, key, label: key, type, isSystem: true, systemKey: key, ...x } });
     const phoneOf = async (id: string) => (await P.customer.findUnique({ where: { id }, select: { phone: true } })).phone as string;
     const newPhone = () => `08${String(10_000_000 + ((parseInt(rand, 16) + ++tel * 7919) % 89_999_999))}`;
     /** ห้องแชทไลน์ใหม่ (บัญชีไลน์ใหม่ทุกครั้ง) · `held` = บัญชีไลน์นี้ผูกกับใครอยู่แล้ว */
@@ -498,7 +506,7 @@ try {
   }
 
   // ═══ H ย้ายสาขาสังกัด ═══
-  console.log("── H สาขาสังกัด ──");
+  begin("H", "สาขาสังกัด");
   {
     await cool();
     const homeOf = async (id: string) => (await P.customer.findUnique({ where: { id }, select: { homeUnitId: true } })).homeUnitId as string | null;
@@ -526,7 +534,7 @@ try {
   }
 
   // ═══ D แลกให้ลูกค้า: หน้าเว็บ · สวิตช์ปิด · อ้างสาขาอื่น ═══
-  console.log("── D แลกของรางวัล ──");
+  begin("D", "แลกของรางวัล");
   {
     await cool();
     const { createRequire } = await import("node:module");
@@ -561,14 +569,15 @@ try {
     const st = (await redOf(waiting)).status;
     const ok = await op("rewards.fulfil", mgrAC, { id: waiting }, { unitId: UC });
     chk("D.4", "ข้อเสนอส่งมอบของคนดูแลหลายสาขาที่ไม่บอกสาขา = 422 ให้ระบุ (ไม่เดาสาขาแรกของร้าน) · ใบไม่มีจริงตอบเหมือนกัน · บอกแล้วบันทึกสาขานั้น", multi.every((r) => r.status === 422 && r.msg === multi[0]!.msg && r.msg.includes("สาขา")) && st === "PENDING" && ok.ok && (await redOf(waiting)).fulfilledUnitId === UC, [multi, st, ok]);
-    const zero = must(await api("POST", "/rewards", { name: `ฟรี ${rand}`, kind: "ITEM", pointsCost: 0, stock: 5 }), "reward0").id as string;
+    const zero = must(await api("POST", "/rewards", { name: `ฟรี ${rand}`, kind: "ITEM", pointsCost: 1, stock: 5 }), "reward0").id as string;
+    await P.reward.update({ where: { id: zero }, data: { pointsCost: 0 } }); // ตั้ง 0 แต้มผ่านระบบไม่ได้แล้ว — แถวแบบนี้คือของเก่าที่ค้างในฐาน
     const free = (await reward.redeemV2(rctx(owner), actorOf(owner), { rewardId: zero, customerId: mA, idempotencyKey: `${TAG}-z` })).redemptionId as string;
     const c0 = await oldReward.cancelRedemptionAs(T, sys.REWARD, free, actorOf(mgrA));
     chk("D.5", "ยกเลิกทางเก่า ของรางวัล 0 แต้ม: ได้ คืนสต็อก ไม่มีรายการแต้ม", c0.ok === true && (await redOf(free)).status === "CANCELLED" && (await P.reward.findUnique({ where: { id: zero } })).stock === 5, c0);
   }
 
   // ═══ K หน้าขายจริง + งานของบิล ═══
-  console.log("── K หน้าขาย ──");
+  begin("K", "หน้าขาย");
   {
     await setAll(false);
     const { registerFulfilReward } = (await import("@/lib/modules/pos/register-member" as string)) as Any;
@@ -599,7 +608,7 @@ try {
   }
 
   // ═══ P ผู้เสนอที่จำกัดสาขา ═══
-  console.log("── P ผู้เสนอที่จำกัดสาขา ──");
+  begin("P", "ผู้เสนอที่จำกัดสาขา");
   {
     await cool();
     await P.approvalPolicy.deleteMany({ where: { tenantId: T } });
@@ -619,8 +628,10 @@ try {
     }
     chk("P.1", "คนจำกัดสาขาให้ AI เสนอแล้วกดยืนยันเอง (หกงาน × สวิตช์): ลูกค้าที่แค่เคยซื้อ = ไม่พบ ไม่ขยับ · ของสาขาตัวเอง = ได้ · สวิตช์ปิด เสนอกับคนสาขา ข ไม่ได้ตั้งแต่ต้น", bad.length === 0, bad);
   }
+  if (at !== PLAN.length - 1) throw new Error("รันไม่ครบทุกหมวดใน PLAN");
 } catch (e) {
-  chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: ${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-branch-scope")).slice(0, 3).join(" ")}` : String(e));
+  notRun = PLAN.slice(at + 1).map(([id, t]) => `${id} ${t}`);
+  chk("CRASH", `จบโดยไม่ล้มกลางทาง — ล้มในหมวด ${at < 0 ? "เตรียมร้าน" : `${PLAN[at]![0]} (ข้อที่เหลือของหมวดนี้ไม่ได้รัน)`} · หมวดที่ยังไม่ได้รัน: ${notRun.join(" · ") || "ไม่มี"}`, false, e instanceof Error ? `${e.name}: ${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-branch-scope")).slice(0, 3).join(" ")}` : String(e));
 } finally {
   const del = async (fn: () => Promise<unknown>) => { try { await fn(); } catch { /* ลำดับ FK — รอบถัดไป */ } };
   await new Promise((r) => setTimeout(r, 1500));
@@ -643,6 +654,6 @@ try {
   await prisma.$disconnect();
 }
 const f = cks.filter((c) => !c.ok);
-console.log(`\n===== QC Member รอบ 16 สาขาของมูลค่า (ฐานจริง) =====\nผ่าน ${cks.length - f.length}/${cks.length}`);
-console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.length - f.length, findings: f.map((c) => c.id) })}`);
+console.log(`\n===== QC Member รอบ 16 สาขาของมูลค่า (ฐานจริง) =====\n${cks.some((c) => c.id === "M16-CRASH") ? `🔴 ล้มกลางทาง — ตัวเลขนี้ไม่ใช่ผลทั้งชุด · ยังไม่ได้รัน: ${notRun.join(" · ") || "ส่วนที่เหลือของหมวดสุดท้าย"}\n` : ""}ผ่าน ${cks.length - f.length}/${cks.length}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.length - f.length, findings: f.map((c) => c.id), ...(cks.some((c) => c.id === "M16-CRASH") ? { crashed: true, notRun } : {}) })}`);
 process.exit(f.length > 0 ? 1 : 0);

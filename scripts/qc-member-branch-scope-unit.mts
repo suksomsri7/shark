@@ -416,7 +416,7 @@ const field = (key: string, type = "TEXT", x: Any = {}) => ({ id: `f-${key}`, te
 const world = (sw = false, policy = false) => {
   reset(sw, policy);
   T.tenant = [{ id: "t", slug: "shop" }]; T.memberChannelIdentity = []; T.customerSession = []; T.partyMergeCandidate = [];
-  T.memberField = [field("phone", "PHONE"), field("email", "EMAIL"), field("firstName"), field("homeUnitId", "LOOKUP", { options: { target: "UNIT" } })];
+  T.memberField = [field("phone"), field("email"), field("firstName"), field("homeUnitId", "LOOKUP", { options: { target: "UNIT" } })];
   T.chatContact = [{ id: "ct", tenantId: "t", channel: "LINE", externalUserId: "Umine", displayName: "ทดสอบ", phone: null, email: null, customerId: null, partyId: null }];
   T.chatConversation = [{ id: "cv", tenantId: "t", systemId: "chat", contactId: "ct" }]; T.chatSetting = [{ systemId: "chat", memberSystemId: "sys" }];
   Object.entries({ mA: "0811111111", mB: "0855555555", mVisit: "0866666666", mNone: "0877777777" }).forEach(([id, phone]) => { cust(id).phone = phone; });
