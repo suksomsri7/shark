@@ -1,6 +1,6 @@
 // QC — การ์ดยืนยันของเครื่องมือสมาชิก (ตรรกะล้วน · ไม่ต่อฐาน · ฐานปลอมในหน่วยความจำ)
 //   CL — ทุกเครื่องมือเขียนในทะเบียน × ทุกช่องข้อความ: ค่าที่ขึ้นบรรทัดเองไม่เพิ่มบรรทัดบนการ์ด (เงื่อนไขของ `linesBuilt: true`)
-//   ST — สถานะการส่งจริงบนการ์ด · CS — แคมเปญของระบบสมาชิกอื่น · BD — ถอยแคมเปญเป็นร่าง
+//   ST — สถานะการส่งจริงบนการ์ด · CS — แคมเปญของระบบสมาชิกอื่น · BD — ถอยแคมเปญเป็นร่าง · PT — แก้แคมเปญที่เวลาส่งผ่านไปแล้ว
 //   GC — เลขบัตรของขวัญ · DT — ตัวคั่นหน้าตาเหมือน · LK — ลิงก์ในข้อความถึงลูกค้า · JM — ข้อความใน journey · VC — {voucher} และโค้ดคูปอง · SR — ที่มาของความยินยอม
 // รัน: pnpm exec tsx scripts/qc-member-card-lines.mts
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -39,7 +39,7 @@ const model = (m: string) => new Proxy({}, {
   get: (_t, op: string) => async (a: Any) => {
     const w = a?.where ?? {};
     if (broken.has(`${m}.${op}`)) throw new Error(`ฐานล้ม ${m}.${op}`);
-    if (op === "findMany" && lists[m]) return lists[m];
+    if (op === "findMany" && lists[m]) return typeof lists[m] === "function" ? (lists[m] as Any)(w) : lists[m];
     if (m === "coupon" && op === "findMany" && w.code?.in) return COUPONS.filter((c) => w.code.in.includes(c)).map((code) => ({ ...row(code), id: code, code }));
     if (m === "appSystem" && w.type === "MARKETING") return { id: "mkt" };
     if (m === "appSystem" && op.startsWith("find") && sysSettings && typeof w.id === "string") return { ...row(w.id), settings: sysSettings };
@@ -290,9 +290,11 @@ const st1long = await stCard({ status: "SCHEDULED", scheduledAt: FUTURE }, "camp
 dbName = "ชื่อในฐาน";
 console.log(`    [แก้แคมเปญที่ตั้งเวลาไว้]\n      ${short0(st1)}`);
 chk("ST.1", "แก้แคมเปญที่ตั้งเวลาไว้: บรรทัดหัวบอกเวลาไทยและว่าจะส่งเอง ใน 200 ตัวแรก ก่อนชื่อที่ผู้เรียกพิมพ์ (แม้ชื่อในฐานยาว) + บรรทัดคำเตือน", [st1, st1long].every((c) => headAt(c, SCHED) && inBody(c, SCHED)) && st1long.full.includes("ชื่อแคมเปญยาวมาก ".repeat(7).trim()), `${st1.full} ‖ ${st1long.full}`);
+const LAPSED = "⚠ เวลาส่งเดิม 2 ม.ค. 2563 09:30 น. ผ่านไปแล้ว — แก้แล้วกลับเป็นร่าง ไม่ส่งจนกว่าจะตั้งเวลาใหม่";
+console.log(`    [แก้แคมเปญที่เวลาส่งผ่านไปแล้ว]\n      ${short0(await stCard({ status: "SCHEDULED", scheduledAt: PAST }))}`);
 const ST2: [string, Any, string, string][] = [
-  ["ร่าง", {}, "ร่าง — ยังไม่ส่ง", "สถานะการส่ง"], ["เลยเวลาแล้ว", { status: "SCHEDULED", scheduledAt: PAST }, "⚠ ตั้งเวลาส่งไว้ 2 ม.ค. 2563 09:30 น. ซึ่งถึงเวลาแล้ว — แก้แล้วจะส่งในรอบถัดไป ไม่มีการถามอีก", "คำเตือน"],
-  ["ร่างที่มีเวลาค้าง", { scheduledAt: FUTURE }, "⚠ ร่างนี้มีเวลาส่ง 31 ธ.ค. 2642 09:00 น. ค้างอยู่ — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก", "คำเตือน"],
+  ["ร่าง", {}, "ร่าง — ยังไม่ส่ง", "สถานะการส่ง"], ["เลยเวลาแล้ว", { status: "SCHEDULED", scheduledAt: PAST }, LAPSED, "คำเตือน"],
+  ["ร่างที่มีเวลาค้างซึ่งเลยแล้ว", { scheduledAt: PAST }, LAPSED, "คำเตือน"], ["ร่างที่มีเวลาค้าง", { scheduledAt: FUTURE }, "⚠ ร่างนี้มีเวลาส่ง 31 ธ.ค. 2642 09:00 น. ค้างอยู่ — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก", "คำเตือน"],
   ["ส่งแล้ว", { status: "SENT", sentAt: PAST, scheduledAt: PAST }, "ส่งไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ", "สถานะการส่ง"], ["ยกเลิกแล้ว", { status: "CANCELLED" }, "ยกเลิกไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ", "สถานะการส่ง"],
 ];
 const UNKNOWN = "ไม่ทราบสถานะการส่ง — เปิดดูก่อนอนุมัติ";
@@ -452,6 +454,45 @@ const b1 = await bd([]), b2 = await bd(["opsEvent.create"]), b3 = await bd(["app
 chk("BD.1", "ถอยเป็นร่าง: ปกติ = ร่าง + บันทึกเหตุ + แจ้ง · บันทึกเหตุไม่ได้ = ไม่ถอย ไม่แจ้ง", drafted(b1) && ops(b1).length === 1 && b1.w.some((x: Any) => x.m === "appNotification") && !drafted(b2) && !b2.w.some((x: Any) => x.m === "appNotification") && b2.out === '{"campaigns":0,"sent":0}', JSON.stringify([b1.w, b2.w]));
 chk("BD.2", "แจ้งคนตั้งเวลาไม่ได้ = ยังถอย + มี WARN เพิ่มอีกรายการ · ถอยไม่ได้เพราะฐานล้ม = มี WARN · รอบส่งไม่ล้ม", drafted(b3) && ops(b3).length === 2 && ops(b3).every((x: string) => x.startsWith("WARN")) && b3.out === '{"campaigns":0,"sent":0}' && ops(b6).length === 1 && ops(b6)[0]!.startsWith("WARN") && b6.out === '{"campaigns":0,"sent":0}', JSON.stringify([ops(b3), ops(b6), b3.out, b6.out]));
 chk("BD.3", "คนเพิ่งแก้โค้ด/แก้แถวพอดีกับรอบส่ง = ไม่ถอย ไม่บันทึกเหตุ ไม่แจ้ง (รอบถัดไปตัดสินใหม่)", [b4, b5].every((r) => r.w.length === 0), JSON.stringify([b4.w, b5.w]));
+// ═══ PT — เวลาส่งที่ผ่านไปแล้ว: แก้ใบผ่าน REST จริง (op → ช่องเสียบ → บริการ) แล้วรันรอบส่งตามเวลาตัวจริงกับแถวที่ได้ ═══
+const patchOp = MEMBER_OPS.find((o: Any) => o.id === "campaigns.update"), pKey: Any = { kind: "user", module: "member", tenantId: "t", systemId: "sys", userId: "u", scopes: [], membership: { role: "OWNER", unitAccess: ["*"], permissions: {} }, can: () => true };
+((await import("@/lib/member-api-ports")) as Any).registerMemberApiPorts(); // ข้อ VC.2 เสียบตัวแทนไว้ ⇒ เสียบตัวจริงกลับ
+const LATER = new Date(FUTURE.getTime() + 60_000);
+const meets = (x: Any, w: Any) => Object.entries(w).every(([k, c]: [string, Any]) => (c && typeof c === "object" && !(c instanceof Date) ? (!("not" in c) || !same(x[k], c.not)) && (!c.lte || (x[k] && x[k] <= c.lte)) : same(x[k], c)));
+const pt = async (x: Any, input: Any | null, at = new Date()) => {
+  let now: Any = { ...camp({ tenantId: "t", systemId: "mkt", name: "ก", channels: ["EMAIL"], holdoutPct: 0, scheduledBy: "ก่อน", sentAt: null, updatedAt: STAMP, segmentJson: { definition: { groups: [] } }, content: { email: { subject: "ส", body: "สวัสดี" } } }), ...x };
+  stored.mktCampaign = [now]; dbLog = [];
+  const answer = input ? await patchOp.handler({ actor: pKey, params: { id: ID }, input }).catch((e: Any) => ({ err: e.message })) : null;
+  for (const w of dbLog!.filter((w) => w.m === "mktCampaign")) now = { ...now, ...w.data };
+  stored.mktCampaign = [now]; dbLog = [];
+  lists.mktCampaign = ((w: Any) => [now].filter((r) => meets(r, w))) as Any;
+  lists.mktRecipient = new Proxy([] as Any[], { get: (t, k) => (dbLog?.some((w) => w.m === "mktRecipient" && w.op === "createMany") ? [{ id: "r1", customerId: "c1", status: "PENDING" }] : t)[k as Any] }) as Any;
+  const cron = await MKT.sendDueCampaigns({ now: at });
+  const people = dbLog!.filter((w) => w.m === "mktRecipient" && w.op === "createMany").flatMap((w) => w.data).length;
+  dbLog = null;
+  return { answer, status: now.status, at: now.scheduledAt?.toISOString() ?? null, by: now.scheduledBy, cron: cron.campaigns, people };
+};
+const OWNERS: [string, Any][] = [["มีเจ้าของ", { memberSystemId: "sys" }], ["รุ่นแรกไม่มีเจ้าของ", { memberSystemId: null }], ["รุ่นแรกเจ้าของอยู่ใน segmentJson", { memberSystemId: null, segmentJson: { memberSystemId: "sys", definition: { groups: [] } } }]];
+const TOLD = "เวลาส่งเดิมผ่านไปแล้ว — กลับเป็นร่าง ตั้งเวลาใหม่เพื่อส่ง";
+const pt1: string[] = [], pt2: string[] = [], pt3: string[] = [];
+for (const [who, own] of OWNERS) {
+  for (const [k, input] of [["ชื่อ", { name: "ใหม่" }], ["ส่งเวลาเดิมมาด้วย", { name: "ใหม่", scheduledAt: PAST.toISOString() }], ["ส่งเวลาอื่นในอดีต", { scheduledAt: NOW.toISOString() }]] as [string, Any][]) {
+    const r = await pt({ ...own, status: "SCHEDULED", scheduledAt: PAST }, input);
+    if (r.status !== "DRAFT" || r.at !== null || r.by !== null || r.cron !== 0 || r.people !== 0 || r.answer?.id !== ID || r.answer?.note_th !== TOLD || !r.answer?.note) pt1.push(`${who} ${k}: ${JSON.stringify(r)}`);
+  }
+  const keep = await pt({ ...own, status: "SCHEDULED", scheduledAt: FUTURE }, { name: "ใหม่" });
+  if (keep.status !== "SCHEDULED" || keep.at !== FUTURE.toISOString() || keep.cron !== 0 || keep.people !== 0 || JSON.stringify(keep.answer) !== JSON.stringify({ id: ID })) pt2.push(`${who}: ${JSON.stringify(keep)}`);
+  const again = await pt({ ...own, status: "SCHEDULED", scheduledAt: PAST }, { scheduledAt: FUTURE.toISOString() }, LATER);
+  if (again.status !== "SCHEDULED" || again.at !== FUTURE.toISOString() || again.by !== "u" || again.cron !== 1 || again.people !== 1 || JSON.stringify(again.answer) !== JSON.stringify({ id: ID })) pt3.push(`${who}: ${JSON.stringify(again)}`);
+}
+chk("PT.1", "ตั้งเวลาไว้ในอดีต (มีเจ้าของ/รุ่นแรก) → PATCH โดยไม่มีเวลาใหม่ในอนาคต: เป็นร่าง ไม่มีเวลา ไม่มีคนตั้งเวลา · คำตอบบอกเหตุ · รอบส่งตัวจริงไม่ส่งใคร", pt1.length === 0, pt1.join(" ‖ "));
+chk("PT.2", "ตั้งเวลาไว้ในอนาคต → PATCH ชื่อ: เวลาและสถานะคงเดิม ยังไม่ส่ง คำตอบไม่มีหมายเหตุ", pt2.length === 0, pt2.join(" ‖ "));
+chk("PT.3", "เวลาเดิมในอดีต + ส่งเวลาใหม่ในอนาคต: ตั้งเวลาใหม่ได้ และส่งเมื่อถึงเวลานั้น", pt3.length === 0, pt3.join(" ‖ "));
+const p4 = [await pt({ memberSystemId: null }, { scheduledAt: PAST.toISOString() }), await pt({ memberSystemId: null, status: "SCHEDULED", scheduledAt: FUTURE }, { scheduledAt: PAST.toISOString() })], p4own = await pt({}, { scheduledAt: PAST.toISOString() });
+chk("PT.4", "ใบรุ่นแรกที่ถูกตั้งเวลาเป็นอดีต (เดิมรอบส่งข้ามตลอด) = เป็นร่าง ไม่ส่ง · ใบที่มีเจ้าของ = ส่งรอบถัดไปเหมือนเดิม", p4.every((r) => r.status === "DRAFT" && r.at === null && r.people === 0 && r.answer?.note_th) && p4own.status === "SCHEDULED" && p4own.people === 1, JSON.stringify([p4, p4own]));
+const p5 = [await pt({ status: "SCHEDULED", scheduledAt: PAST }, null), await pt({ memberSystemId: null, status: "SCHEDULED", scheduledAt: PAST }, null)];
+chk("PT.5", "ตัวเทียบ — ไม่ถูกแก้: ใบที่มีเจ้าของถึงเวลาแล้วส่ง · ใบรุ่นแรกถูกข้าม", p5[0]!.people === 1 && p5[0]!.status === "SCHEDULED" && p5[1]!.people === 0, JSON.stringify(p5));
+
 lists = {}; stored.mktCampaign = [];
 console.log(`    จริง: ${S1.out} ${JSON.stringify(S1.mails)}\n    ปลอม: ${S2.out} ${JSON.stringify(S2.mails)}\n    ปลอมแต่ข้อความไม่ใช้: ${S3.out} ${JSON.stringify(S3.mails)}\n    ปลอมตั้งเวลา: ${S4.out} ${JSON.stringify(S4.w.map((x) => [x.m, x.op, x.data]))}`);
 chk("SV.2", "ตอนส่ง: โค้ดจริงถูกแทน · โค้ดไม่มีจริงและข้อความใช้ {voucher} = ไม่ส่งใครเลย ไม่เขียนอะไร บอกเหตุ ไม่ทวนค่า · ข้อความไม่ใช้ {voucher} = ส่งปกติ", S1.mails.join() === "กด https://PUB10 นะ" && S2.mails.length === 0 && S2.w.length === 0 && S2.out.startsWith("ERR ยังไม่ได้ส่ง") && !S2.out.includes("evil") && S3.mails.join() === "สวัสดี", JSON.stringify([S1.out, S1.mails, S2.out, S2.w, S3.out, S3.mails]));
