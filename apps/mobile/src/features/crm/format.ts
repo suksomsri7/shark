@@ -21,7 +21,7 @@ export function kpiFit(texts: readonly string[], row: number, scale = 1): { size
   const em = Math.max(...texts.map((s) => [...s].reduce((n, x) => n + (x === "," || x === "." ? 0.3 : 0.63), 0)));
   const seen = (box: number) => Math.floor((box - KPI_PAD * 2) / em);
   const half = seen((row - KPI_GAP) / 2), stack = half < KPI_MIN;
-  return { size: Math.min(KPI_MAX, (stack ? seen(row) : half) / scale), stack };
+  return { size: Math.max(1, Math.min(KPI_MAX, (stack ? seen(row) : half) / scale)), stack };
 }
 
 /** สิ่งที่พิมพ์ในช่องเงิน → "12,500.5" (ตัดตัวอื่นทิ้ง · ทศนิยมไม่เกิน 2) */
