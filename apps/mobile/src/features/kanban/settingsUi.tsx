@@ -1,4 +1,4 @@
-// โครงของจอตั้งค่าบอร์ด · สมาชิก · ป้าย (K7a · แบบ BoardSettings / Members / Labels) — จอเต็มทีละเรื่อง
+// โครงของจอตั้งค่าบอร์ด · สมาชิก · ป้าย · ช่องข้อมูลเพิ่มเติม (K7a · แบบ BoardSettings / Members / Labels) — จอเต็มทีละเรื่อง
 //   แท็บเล็ต: คอลัมน์เดียวกลางจอ ไม่แบ่งสองคอลัมน์ (คำเจ้าของ 24 ธ.ค.) · params ทุกจอ: boardId · sys
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
@@ -37,7 +37,7 @@ export function SettingsGate({ children }: { children: (at: At & { activeTenantI
   return activeTenantId && sys && boardId ? children({ boardId, sys, activeTenantId }) : null;
 }
 
-type Screen = "settings" | "members" | "labels";
+type Screen = "settings" | "members" | "labels" | "fields";
 export function SettingsScreen({ boardId, sys, activeTenantId, screen, parts, title, add, sheet, children }: At & { activeTenantId: string; screen: Screen; parts: SetParts; title: string; /** ปุ่ม + · on = คนนี้ทำได้ */ add?: { label: string; on: (d: SetData) => boolean; press: () => void; /** แผ่นเปิดอยู่ */ hide: boolean }; /** แผ่นล่าง (นอก AiryScreen) */ sheet: (ctl: SettingsCtl, d: SetData) => ReactNode; children: (ctl: SettingsCtl, d: SetData) => ReactNode }) {
   const { c } = useTheme();
   const router = useRouter();

@@ -4,6 +4,7 @@
 //   🔴 คำสั่งที่ประตูแอปยังปิด (สมาชิก · ใครเห็นได้ · สาขา · แก้/ลบป้าย) = เปิดเมื่อเซิร์ฟเวอร์บอก viewerCan เป็น true เท่านั้น ไม่ลองส่ง
 import type { ViewerCan } from "./boardStore";
 import type { Person } from "./cardStore";
+import type { FieldKind, FieldOptions } from "./fieldValue";
 import type { BoardRole } from "./model";
 import { codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, unanswered, isUnknownOp } from "./net";
 
@@ -13,11 +14,14 @@ export type Member = Person & { role: BoardRole; shop: string };
 /** `cards` = ติดอยู่กี่การ์ด (null = เซิร์ฟเวอร์ไม่บอก) */
 export type SetLabel = { id: string; name: string; color: string; cards: number | null };
 export type LabelText = { name: string; color: string };
+/** ช่องข้อมูลเพิ่มเติม · `kind` null = ชนิดที่แอปรุ่นนี้ไม่รู้จัก · `show` = แสดงบนหน้าการ์ด */
+export type SetField = { id: string; name: string; kind: FieldKind | null; options: FieldOptions; show: boolean };
+export type NewField = { name: string; kind: FieldKind; options?: FieldOptions; show: boolean };
 /** ส่วนที่แก้ได้ · null = ไม่รู้/ดูไม่ได้ */
-export type SetBase = { name: string; sees: Sees | null; unitId: string | null; unitName: string | null; members: Member[] | null; labels: SetLabel[] | null; /** สาขาที่ย้ายไปได้ · null = โหลดไม่ได้ · ไม่มี = ไม่ได้ถาม (เปลี่ยนสาขาไม่ได้อยู่แล้ว) */ units?: { id: string; name: string }[] | null; /** การ์ดบนบอร์ด (ในคำถามก่อนเก็บ) */ cards?: number; /** บอร์ดอยู่ในคลังแล้ว */ archived?: true };
+export type SetBase = { name: string; sees: Sees | null; unitId: string | null; unitName: string | null; members: Member[] | null; labels: SetLabel[] | null; /** ไม่มี = จอนี้ไม่ได้ถาม */ fields?: SetField[] | null; /** เซิร์ฟเวอร์ไม่ให้คนนี้ดู หรือไม่มีคำสั่ง ⇒ ไม่มีทางเข้า */ noFields?: true; /** สาขาที่ย้ายไปได้ · null = โหลดไม่ได้ · ไม่มี = ไม่ได้ถาม (เปลี่ยนสาขาไม่ได้อยู่แล้ว) */ units?: { id: string; name: string }[] | null; /** การ์ดบนบอร์ด (ในคำถามก่อนเก็บ) */ cards?: number; /** บอร์ดอยู่ในคลังแล้ว */ archived?: true };
 export type SetRead = SetBase & { role: BoardRole; viewerCan?: ViewerCan | null };
 
-const WHAT = ["rename", "sees", "unit", "members", "labelAdd", "labelEdit", "labelDrop", "archive"] as const;
+const WHAT = ["rename", "sees", "unit", "members", "labelAdd", "labelEdit", "labelDrop", "fields", "archive"] as const;
 export type SetWhat = (typeof WHAT)[number];
 export type SetCan = Record<SetWhat, boolean>;
 export type SetData = SetBase & { role: BoardRole; can: SetCan; /** อยู่ในคลัง: คนนี้กู้ได้ไหม (null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก) */ canRestore?: boolean | null };
@@ -37,6 +41,11 @@ export type SetApi = {
   addLabel(l: LabelText, key: string): Promise<{ id: string; name: string; color: string }>;
   editLabel(id: string, l: Partial<LabelText>, key: string): Promise<unknown>;
   dropLabel(id: string, key: string): Promise<unknown>;
+  addField?(f: NewField, key: string): Promise<SetField>;
+  editField?(id: string, patch: Partial<NewField>, key: string): Promise<SetField>;
+  dropField?(id: string, key: string): Promise<unknown>;
+  /** ครบทุกช่องของบอร์ดตามลำดับใหม่ */
+  orderFields?(ids: string[], key: string): Promise<unknown>;
 };
 export type SetDeps = {
   api: SetApi;
@@ -60,7 +69,7 @@ export const lastAdmin = (l: readonly Member[] | null, userId: string): boolean 
   const a = (l ?? []).filter((m) => m.role === "ADMIN");
   return a.length === 1 && a[0]!.userId === userId;
 };
-export const sameName = (l: readonly SetLabel[] | null, name: string, but?: string): boolean => (l ?? []).some((x) => x.id !== but && x.name === name);
+export const sameName = (l: readonly { id: string; name: string }[] | null | undefined, name: string, but?: string): boolean => (l ?? []).some((x) => x.id !== but && x.name === name);
 
 /** แถว "สาขา" ขึ้นไหม: โหลดรายชื่อสาขาไม่ได้ · มีสาขาแต่ไม่รู้ชื่อ = ไม่ขึ้น */
 export const unitShown = (d: Pick<SetBase, "unitId" | "unitName" | "units">): boolean => d.units !== null && (!d.unitId || !!d.unitName);
@@ -71,6 +80,18 @@ type Play = (b: SetBase) => SetBase;
 type Write<T> = { what: SetWhat; /** ของชิ้นเดียวกัน (คีย์กันซ้ำผูกกับชิ้น) */ at: string; sig: string; play: Play; send: (key: string) => Promise<T>; land?: (r: T) => Play; /** ผู้เรียกแสดงข้อผิดพลาดเอง */ quiet?: boolean; /** ต้องอ่านของจริงหลังสำเร็จ (กระทบสิทธิ์ของตัวเอง · ยังไม่รู้บทบาทในร้านของคนที่เพิ่ม) */ reread?: boolean };
 const membersOf = (fn: (l: Member[]) => Member[]): Play => (b) => (b.members ? { ...b, members: fn(b.members) } : b);
 const labelsOf = (fn: (l: SetLabel[]) => SetLabel[]): Play => (b) => (b.labels ? { ...b, labels: fn(b.labels) } : b);
+const fieldsOf = (fn: (l: SetField[]) => SetField[]): Play => (b) => (b.fields ? { ...b, fields: fn(b.fields) } : b);
+/** กำลังสร้าง ยังไม่มี id จริง */
+export const isFresh = (x: { id: string }): boolean => x.id.startsWith("new-");
+/** สลับกับช่องข้าง ๆ · อยู่สุดแล้วหรือช่องข้าง ๆ ยังสร้างไม่เสร็จ = ไม่ขยับ */
+export function shiftField(l: SetField[], id: string, by: -1 | 1): SetField[] {
+  const i = l.findIndex((x) => x.id === id);
+  const other = l[i + by];
+  if (i < 0 || !other || isFresh(l[i]!) || isFresh(other)) return l;
+  const out = [...l];
+  [out[i], out[i + by]] = [other, l[i]!];
+  return out;
+}
 
 export class SettingsStore {
   data: SetData | null = null;
@@ -108,6 +129,7 @@ export class SettingsStore {
       labelAdd: edit && v?.createLabel !== false, // เปิดอยู่แล้วทุกรุ่น — ไม่บอกสิทธิ์รายข้อ = ปิดเมื่อถูกปฏิเสธ
       labelEdit: edit && v?.editLabel === true,
       labelDrop: edit && v?.deleteLabel === true,
+      fields: admin && !!this.base?.fields, // ผู้ดูแลบอร์ดเท่านั้น ไม่มีสิทธิ์รายข้อ (fields.ts assertBoardRole ADMIN)
       archive: v?.archiveBoard === true, // เซิร์ฟเวอร์รวมบทบาท + สิทธิ์ + "ยังไม่อยู่ในคลัง" มาแล้ว · รุ่นก่อน K3k ไม่บอก = ไม่มีปุ่ม (เก็บแล้วกู้จากแอปไม่ได้)
     };
     return Object.fromEntries(WHAT.map((k) => [k, on[k] && !this.denied && !this.deps.shut.has(k)])) as SetCan;
@@ -276,5 +298,31 @@ export class SettingsStore {
   dropLabel(id: string): void {
     if (!this.data?.labels?.some((x) => x.id === id)) return;
     void this.write({ what: "labelDrop", at: `label|${id}`, sig: "drop", play: labelsOf((x) => x.filter((q) => q.id !== id)), send: (key) => this.deps.api.dropLabel(id, key) });
+  }
+
+  /** op fields.create — ท้ายรายการ */
+  addField(f: NewField): Promise<void> {
+    const id = `new-${++this.temp}`;
+    return this.typed({ what: "fields", at: "field|new", sig: JSON.stringify(f), play: fieldsOf((x) => [...x, { id, name: f.name, kind: f.kind, options: f.options ?? {}, show: f.show }]), send: (key) => this.deps.api.addField!(f, key), land: (r) => fieldsOf((x) => (x.some((q) => q.id === r.id) ? x : [...x, r])) });
+  }
+  /** op fields.update — ส่งเฉพาะช่องที่เปลี่ยน · `options` แทนของเดิมทั้งก้อน ⇒ ผู้เรียกส่งครบ */
+  async editField(id: string, f: Pick<NewField, "name" | "options" | "show">): Promise<void> {
+    const was = this.data?.fields?.find((x) => x.id === id);
+    if (!was) return;
+    const patch: Partial<NewField> = { ...(f.name !== was.name ? { name: f.name } : {}), ...(f.options && JSON.stringify(f.options) !== JSON.stringify(was.options) ? { options: f.options } : {}), ...(f.show !== was.show ? { show: f.show } : {}) };
+    if (!Object.keys(patch).length) return;
+    return this.typed({ what: "fields", at: `field|${id}`, sig: JSON.stringify(patch), play: fieldsOf((x) => x.map((q) => (q.id === id ? { ...q, ...patch } : q))), send: (key) => this.deps.api.editField!(id, patch, key), land: (r) => fieldsOf((x) => x.map((q) => (q.id === id ? r : q))) });
+  }
+  /** op fields.delete — ผู้เรียกถามยืนยันแล้ว (ค่าบนการ์ดทุกใบหายถาวร) */
+  dropField(id: string): void {
+    if (!this.data?.fields?.some((x) => x.id === id)) return;
+    void this.write({ what: "fields", at: `field|${id}`, sig: "drop", play: fieldsOf((x) => x.filter((q) => q.id !== id)), send: (key) => this.deps.api.dropField!(id, key) });
+  }
+  /** op fields.reorder — ลำดับคิดตอนถึงคิวส่ง (ครั้งก่อนหน้าและช่องที่เพิ่งสร้าง/ลบลง base แล้ว) */
+  shiftField(id: string, by: -1 | 1): void {
+    const now = this.data?.fields;
+    if (!now || shiftField(now, id, by) === now) return;
+    const play = fieldsOf((x) => shiftField(x, id, by));
+    void this.write({ what: "fields", at: "field|order", sig: `${++this.temp}`, play, send: (key) => this.deps.api.orderFields!(play(this.base!).fields!.map((x) => x.id), key) });
   }
 }

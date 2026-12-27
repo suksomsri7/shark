@@ -18,12 +18,12 @@ import { personName } from "./people";
 import { useKbT, type KbKey, type KbT } from "./strings";
 import { useBarTimer, type Bar } from "./useBoard";
 
-export type CardSheet = "move" | "menu" | "people" | "due" | "labels" | "detail" | "board" | "comment" | "file" | "attach";
+export type CardSheet = "move" | "menu" | "people" | "due" | "labels" | "detail" | "board" | "comment" | "file" | "attach" | "field";
 export type CardPane = "card" | "comments" | "files";
-type State = { key: string; data: CardData | null; error: KbLoadFail | null; bar: Bar<CardUndo> | null; sheet: CardSheet | null; /** ความเห็น/ไฟล์ของแผ่นที่เปิดอยู่ */ target: string | null; /** รูปที่เปิดเต็มจอ (id ของไฟล์) */ photo: string | null; pane: CardPane; labels: KbLabel[]; /** เปลี่ยน = ช่องความเห็นอ่านข้อความใหม่ */ rev: number; /** เพิ่ม = เปิดช่องพิมพ์ขั้นตอน (จากเมนู ⋯) */ stepAsk: number };
+type State = { key: string; data: CardData | null; error: KbLoadFail | null; bar: Bar<CardUndo> | null; sheet: CardSheet | null; /** ความเห็น/ไฟล์/ช่องข้อมูลของแผ่นที่เปิดอยู่ */ target: string | null; /** รูปที่เปิดเต็มจอ (id ของไฟล์) */ photo: string | null; pane: CardPane; labels: KbLabel[]; /** เปลี่ยน = ช่องความเห็นอ่านข้อความใหม่ */ rev: number; /** เพิ่ม = เปิดช่องพิมพ์ขั้นตอน (จากเมนู ⋯) */ stepAsk: number };
 const blank = (key: string): State => ({ key, data: null, error: null, bar: null, sheet: null, target: null, photo: null, pane: "card", labels: [], rev: 0, stepAsk: 0 });
 /** แผ่นไหนต้องมีสิทธิ์อะไร — สิทธิ์หายขณะแผ่นเปิด = แผ่นปิด */
-const NEEDS: Record<Exclude<CardSheet, "comment" | "file">, keyof CardCan> = { move: "move", menu: "menu", people: "people", due: "edit", labels: "label", detail: "edit", board: "toBoard", attach: "attach" };
+const NEEDS: Record<Exclude<CardSheet, "comment" | "file" | "field">, keyof CardCan> = { move: "move", menu: "menu", people: "people", due: "edit", labels: "label", detail: "edit", board: "toBoard", attach: "attach" };
 /** ความเห็น/ไฟล์: ดูรายชิ้น — ชิ้นหาย (มีคนลบ) หรือทำอะไรไม่ได้แล้ว = แผ่นปิด */
 export function sheetOk(d: CardData, sheet: CardSheet, target: string | null): boolean {
   if (sheet === "comment") {
@@ -31,6 +31,7 @@ export function sheetOk(d: CardData, sheet: CardSheet, target: string | null): b
     return !!may && (may.edit || may.drop);
   }
   if (sheet === "file") return d.can.dropFile && d.card.files.some((x) => x.id === target);
+  if (sheet === "field") return d.can.fields && !!d.card.fields?.some((x) => x.id === target);
   return d.can[NEEDS[sheet]];
 }
 
@@ -85,6 +86,9 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
       return { text: t("labelsChanged"), bad: true };
     case "conflict":
       return { text: t("conflict"), bad: true, unsent: true };
+    case "datesConflict":
+    case "fieldGone":
+      return { text: t(n.kind), bad: true, long: true };
     case "shelved":
       return { text: t("unsavedShelf"), bad: true, long: true, shelf: true };
     case "noDoneColumn":
@@ -254,6 +258,8 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
 
   const store = box?.store;
   const boardId = st.data?.card.boardId;
+  /** ใบสะท้อน: ป้ายและช่องข้อมูลเป็นของบอร์ดต้นฉบับ */
+  const homeId = st.data?.card.labelBoardId;
   useEffect(() => {
     if (!store || !box) return;
     store.setAlive(true);
@@ -287,9 +293,9 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       box.unshut();
       again();
     };
-    const offs = [onChanged("board", boardId, again), onChanged("home", boardId, again), onChanged("shelf", boardId, shelf)];
+    const offs = [onChanged("board", boardId, again), onChanged("home", boardId, again), onChanged("shelf", boardId, shelf), ...(homeId && homeId !== boardId ? [onChanged("board", homeId, again)] : [])];
     return () => offs.forEach((off) => off());
-  }, [store, box, boardId]);
+  }, [store, box, boardId, homeId]);
 
   const closeBar = useCallback(
     (id?: number) => {
@@ -359,6 +365,8 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       box.patch((s) => ({ rev: s.rev + 1 }));
       box.store.dropComment(id);
     },
+    /** ปิดแผ่นไปก่อนแล้วคำขอล้ม */
+    fail: (e: unknown) => box?.say({ text: kbErrorText(e), bad: true }),
     attach: (files: Picked[]) => box?.store.attach(files),
     /** รูปเต็มจอ */
     showPhoto: (photo: string | null) => box?.patch({ photo }),

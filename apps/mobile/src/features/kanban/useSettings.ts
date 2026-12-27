@@ -11,7 +11,7 @@ import { useKbT, type KbKey, type KbT } from "./strings";
 import { useBarTimer, type Bar } from "./useBoard";
 import { useLateFails } from "./useLate";
 
-const DENIED: Record<SetWhat, KbKey> = { rename: "cannotRenameBoard", sees: "cannotSetting", unit: "cannotSetting", members: "cannotMembers", labelAdd: "cannotLabels", labelEdit: "cannotLabels", labelDrop: "cannotLabels", archive: "cannotArchiveBoard" };
+const DENIED: Record<SetWhat, KbKey> = { rename: "cannotRenameBoard", sees: "cannotSetting", unit: "cannotSetting", members: "cannotMembers", labelAdd: "cannotLabels", labelEdit: "cannotLabels", labelDrop: "cannotLabels", fields: "cannotFields", archive: "cannotArchiveBoard" };
 const textOf = (n: SetNotice, t: KbT): string => (n.kind === "denied" ? t(DENIED[n.what]) : [n.names?.length ? t("notAdded", { names: n.names.join(", ") }) : "", kbErrorText(n.error)].filter(Boolean).join(" · "));
 /** สิทธิ์ที่ถูกปฏิเสธไปแล้ว — จำไว้จนปิดแอป (ออกแล้วเข้าจอใหม่ปุ่มไม่กลับมา) */
 const shuts = new Map<string, Set<SetWhat>>();

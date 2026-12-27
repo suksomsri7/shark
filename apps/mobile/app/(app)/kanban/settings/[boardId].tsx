@@ -1,5 +1,5 @@
 // ตั้งค่าบอร์ด (K7a · แบบ BoardSettings.png) — เปิดจากเมนู ⋯ ของบอร์ด · แถวสั้น ๆ เข้าเรื่องทีละจอ (ไม่ใช่แท็บแบบหน้าเดิม)
-//   แสดงเฉพาะแถวที่มีจอแล้ว: ชื่อและคนที่เห็นได้ (แผ่น) · สมาชิก (ผู้ดูแลบอร์ดเท่านั้น) · ป้าย · คลังเก็บ · ท้ายจอ: เก็บบอร์ดเข้าคลัง (ผู้ดูแลบอร์ด/เจ้าของร้านที่มีสิทธิ์ · K7e)
+//   แสดงเฉพาะแถวที่มีจอแล้ว: ชื่อและคนที่เห็นได้ (แผ่น) · สมาชิก (ผู้ดูแลบอร์ดเท่านั้น) · ป้าย · ช่องข้อมูลเพิ่มเติม (ผู้ดูแลบอร์ด · K7g) · คลังเก็บ · ท้ายจอ: เก็บบอร์ดเข้าคลัง (ผู้ดูแลบอร์ด/เจ้าของร้านที่มีสิทธิ์ · K7e)
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -47,6 +47,7 @@ export default function KanbanSettingsScreen() {
                   <SetRow testID="kanban.settings.about" first title={t("nameAndSees")} value={d.sees ? t(d.sees === "PRIVATE" ? "seeMembers" : "seeAll") : null} onPress={() => setStep("main")} />
                   {d.role === "ADMIN" ? <SetRow testID="kanban.settings.members" first={false} title={t("membersTitle")} value={d.members ? t("membersN", { n: d.members.length }) : null} onPress={() => router.push({ pathname: "/kanban/members/[boardId]", params })} /> : null}
                   <SetRow testID="kanban.settings.labels" first={false} title={t("labelsTitle")} value={d.labels ? String(d.labels.length) : null} onPress={() => router.push({ pathname: "/kanban/labels/[boardId]", params })} />
+                  {d.role === "ADMIN" && !d.noFields ? <SetRow testID="kanban.settings.fields" first={false} title={t("fieldsTitle")} value={d.fields ? String(d.fields.length) : null} onPress={() => router.push({ pathname: "/kanban/fields/[boardId]", params })} /> : null}
                   {/* กฎอัตโนมัติ: เงื่อนไขของ automation.rules.list = ผู้ดูแลบอร์ด + สิทธิ์ตั้งกฎ · แอปรู้สิทธิ์ล่วงหน้าไม่ได้ ⇒ ผู้ดูแลเห็นแถวนี้ แล้วซ่อนเมื่อเซิร์ฟเวอร์ปฏิเสธ */}
                   {d.role === "ADMIN" && !isShut(`${user?.id ?? ""}:${at.activeTenantId}`, `rules:${at.boardId}`) ? <SetRow testID="kanban.settings.rules" first={false} title={t("rulesTitle")} onPress={() => router.push({ pathname: "/kanban/rules/[boardId]", params: { ...params, name: d.name } })} /> : null}
                 </List>

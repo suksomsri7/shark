@@ -14,7 +14,9 @@ import { blindMirror, type CardComment, type CardData, type Checklist, type Step
 import { dotColor, lateColors } from "./colors";
 import type { Kept } from "./drafts";
 import { dueChip, dueText, whenText } from "./due";
+import { fieldText } from "./fieldValue";
 import { initialOf } from "./model";
+import { remindSay, repeatText } from "./repeat";
 import { commentParts, plainOf } from "./richtext";
 import { SHELVED_BAR, ShelfBars, ShelvedNote } from "./Shelved";
 import { UndoBar } from "./sheets";
@@ -189,10 +191,25 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
       </Field>
     ));
   }
-  if (due || can.edit) {
+  // เตือน: เฉพาะเมื่อยังจะเตือนจริง (มีกำหนดส่ง ยังไม่เสร็จ) · ทำซ้ำ: กฎยังอยู่แม้ไม่มีกำหนดส่ง แต่เซิร์ฟเวอร์ไม่ทำงาน
+  const marks: { id: string; icon: "bell" | "repeat"; text: string }[] = [
+    ...(card.dueAt && !card.completedAt && typeof card.remind === "number" ? [{ id: "remind", icon: "bell" as const, text: remindSay(card.remind, lang) }] : []),
+    ...(card.bornFrom ? [{ id: "born", icon: "repeat" as const, text: card.bornFrom.title ? t("bornFrom", { title: card.bornFrom.title }) : t("bornFromHidden") }] : card.rule ? [{ id: "repeat", icon: "repeat" as const, text: card.dueAt ? repeatText(card.rule, lang) : t("repeatPaused", { x: repeatText(card.rule, lang) }) }] : []),
+  ];
+  if (due || can.edit || marks.length) {
     rows.push((first) => (
-      <Field key="d" first={first} testID="kanban.card.due" label={t("due")} spoken={due || t("noDue")} onPress={can.edit ? () => openSheet("due") : undefined}>
+      <Field key="d" first={first} testID="kanban.card.due" label={t("due")} spoken={[due || t("noDue"), ...marks.map((m) => `${t(m.icon === "bell" ? "remindRow" : "repeatRow")} ${m.text}`)].join(" · ")} onPress={can.edit ? () => openSheet("due") : undefined}>
         {due ? <Text style={[styles.t, { color: isLate ? lateColors(c).fg : c.text }]}>{due}</Text> : hint(t("noDue"))}
+        {marks.map((m) => (
+          <View key={m.id} testID={`kanban.card.mark.${m.id}`} style={styles.mark}>
+            <View style={styles.markI}>
+              <Icon name={m.icon} size={16} color={c.textDim} />
+            </View>
+            <Text style={[styles.val, styles.shrink, { color: c.textDim }]} numberOfLines={2}>
+              {m.text}
+            </Text>
+          </View>
+        ))}
       </Field>
     ));
   }
@@ -283,6 +300,7 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
         ) : null}
         {rows.length ? <List>{rows.map((r, i) => r(i === 0))}</List> : null}
         <Steps ctl={ctl} data={data} />
+        <MoreInfo ctl={ctl} data={data} />
         <More ctl={ctl} data={data} />
       </ScrollView>
     </>
@@ -453,6 +471,38 @@ function StepInput({ first, onAdd, onDone }: { first: boolean; onAdd: (text: str
         }}
         style={[styles.step, styles.stepIn, { color: c.text }]}
       />
+    </View>
+  );
+}
+
+/** ช่องข้อมูลเพิ่มเติมของบอร์ด (K7g) — บอร์ดไม่มีช่อง = ไม่มีส่วนนี้ · ผู้ดู = อ่านอย่างเดียว · แตะ = แผ่นกรอกตามชนิด (fieldSheets.tsx · op: cards.fields.set) */
+function MoreInfo({ ctl, data }: { ctl: CardCtl; data: CardData }) {
+  const { c } = useTheme();
+  const t = useKbT();
+  const lang = useLang();
+  const { fields } = data.card;
+  if (!fields?.length) return null;
+  return (
+    <View testID="kanban.card.fields">
+      <View style={styles.sec}>
+        <Text accessibilityRole="header" style={[styles.secT, { color: c.textDim }]}>
+          {t("moreInfo")}
+        </Text>
+      </View>
+      <List>
+        {fields.map((f, i) => {
+          const text = fieldText(f, lang);
+          const edit = data.can.fields && f.kind !== null;
+          const empty = text === "—";
+          return (
+            <Field key={f.id} first={i === 0} testID={`kanban.card.field.${f.id}`} label={f.name} spoken={empty ? t("fieldEmpty") : text} onPress={edit ? () => ctl.openSheet("field", f.id) : undefined}>
+              <Text selectable={!edit} numberOfLines={edit ? 3 : undefined} style={[empty ? styles.val : styles.t, styles.tall, { color: empty ? c.textDim : c.text }]}>
+                {text}
+              </Text>
+            </Field>
+          );
+        })}
+      </List>
     </View>
   );
 }
@@ -645,6 +695,9 @@ const styles = StyleSheet.create({
   t: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   s: { fontSize: 14, lineHeight: 20 },
   val: { fontSize: 15, lineHeight: 21 },
+  tall: { paddingTop: 4, marginTop: -4 }, // วรรณยุกต์ซ้อนสระ ("ติ๊ก") ไม่ถูกตัดหัวเมื่อจำกัดบรรทัด
+  mark: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingTop: 2 },
+  markI: { height: 21, justifyContent: "center" },
   bold: { fontWeight: "700" },
   chip: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 10, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 4, maxWidth: "100%" },
   chipT: { fontSize: 13, lineHeight: 18, fontWeight: "600", paddingTop: 3, marginTop: -3, flexShrink: 1 },

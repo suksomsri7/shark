@@ -155,7 +155,7 @@ export function AddCardSheet({
 }
 
 /** แถบเหนือปุ่มหลัก (แบบ Empty.png): ผลการย้าย + ย้อนกลับ · ข้อผิดพลาดใช้แถบเดียวกันมีไอคอนเตือน */
-export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom, stacked = false }: { bar: Bar<unknown> | null; screen?: "board" | "card" | "home" | "search" | "archive" | "list" | "overview" | "settings" | "members" | "labels" | "rules" | "reports" | "calendar" | "timeline" | "shelf" | "archived-boards"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number; /** เรียงกับแถบอื่นในกล่องของผู้เรียก (ไม่ลอยเอง) */ stacked?: boolean }) {
+export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom, stacked = false }: { bar: Bar<unknown> | null; screen?: "board" | "card" | "home" | "search" | "archive" | "list" | "overview" | "settings" | "members" | "labels" | "fields" | "rules" | "reports" | "calendar" | "timeline" | "shelf" | "archived-boards"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number; /** เรียงกับแถบอื่นในกล่องของผู้เรียก (ไม่ลอยเอง) */ stacked?: boolean }) {
   const { c } = useTheme();
   const t = useKbT();
   // accessibilityLiveRegion เป็นของ Android · iOS ต้องสั่งอ่านเอง

@@ -5,6 +5,7 @@
 import type { ArchCard, ArchColumn } from "./archiveStore";
 import type { ViewerCan } from "./boardStore";
 import type { CardFile, CardInfo, Person } from "./cardStore";
+import { kindOf, optionsOf, type CardField, type FieldValue } from "./fieldValue";
 import type { HomeBoard, HomeTask } from "./home";
 import type { BoardRole } from "./model";
 import { isUnknownOp } from "./net";
@@ -13,7 +14,7 @@ import { htmlToEditable, outgoing, toStored } from "./richtext";
 import type { OvPage } from "./overview";
 import type { Hit } from "./search";
 import type { Rule, RuleKind, Run, RunsPage } from "./rulesStore";
-import type { Member, SetLabel } from "./settingsStore";
+import type { Member, SetField, SetLabel } from "./settingsStore";
 import type { ShelfBoard } from "./shelfStore";
 
 export { isUnknownOp };
@@ -73,7 +74,17 @@ export type ApiCardBack = {
   mirror: { isMirror: boolean; sourceBoardId?: string | null };
   contentVersion?: string;
   watching?: boolean;
+  // ใบสะท้อน = ค่าของต้นฉบับทั้งหมด
+  reminderMinutesBefore?: number | null;
+  recurrenceRule?: string | null;
+  /** ใบที่ระบบสร้างจากงานซ้ำ · ชื่อใบแม่ null = มองไม่เห็นใบแม่ */
+  recurrenceParentId?: string | null;
+  recurrenceParentTitle?: string | null;
+  customFields?: ApiCardField[];
 };
+/** ช่องของ `customFields` และคำตอบของ cards.fields.set · `value` ของวันที่ = ISO */
+export type ApiCardField = { fieldId: string; name: string; type: string; options?: unknown; value: FieldValue; display?: string };
+export const cardFieldOf = (f: ApiCardField): CardField => ({ id: f.fieldId, name: f.name, kind: kindOf(f.type), options: optionsOf(f.options), value: f.value ?? null, ...(f.display ? { display: f.display } : {}) });
 /** ช่องของ cards.detail (CardFullDetailDto) ที่ cards.get ไม่มี · ตั้งแต่ `role` ลงไป = รุ่นใหม่เท่านั้น */
 export type ApiCardFull = {
   title: string;
@@ -120,10 +131,17 @@ export function cardOf(cardId: string, full: ApiCardFull, back: ApiCardBack): Ca
     ...(back.contentVersion ? { version: back.contentVersion } : {}),
     ...(typeof back.watching === "boolean" ? { watching: back.watching } : {}),
     ...(back.mirror.sourceBoardId ? { labelBoardId: back.mirror.sourceBoardId } : {}),
+    ...(back.reminderMinutesBefore !== undefined ? { remind: back.reminderMinutesBefore } : {}),
+    ...(back.recurrenceRule !== undefined ? { rule: back.recurrenceRule } : {}),
+    ...(back.recurrenceParentId ? { bornFrom: { title: back.recurrenceParentTitle ?? null } } : {}),
+    ...(back.customFields ? { fields: back.customFields.map(cardFieldOf) } : {}),
   };
 }
 
 export type CardPatch = {
+  /** กำหนดส่ง + เตือนก่อน (แผ่นกำหนดส่ง) ไปในคำขอเดียว */
+  dueAt?: string | null;
+  remind?: number | null;
   title?: string;
   description?: string | null;
   /** ต่างจากของเดิมแค่เอาเครื่องหมายหนา/เอียงออก */
@@ -132,8 +150,8 @@ export type CardPatch = {
   version?: string;
 };
 /** เนื้อคำขอของ cards.update */
-export function updateBody({ title, description, unmark, version }: CardPatch): Record<string, unknown> {
-  const out: Record<string, unknown> = title === undefined ? {} : { title };
+export function updateBody({ title, description, unmark, version, dueAt, remind }: CardPatch): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...(title === undefined ? {} : { title }), ...(dueAt === undefined ? {} : { dueAt }), ...(remind === undefined ? {} : { reminderMinutesBefore: remind }) };
   if (version) out.ifContentVersion = version;
   if (description === undefined) return out;
   if (!version) out.description = description ? outgoing(description) : description;
@@ -209,6 +227,10 @@ export const hasMenuCan = (v: Partial<Record<string, unknown>> | null | undefine
 export type ApiMember = { userId: string; name: string; role: BoardRole; tenantRole: string };
 export const memberOf = (m: ApiMember): Member => ({ userId: m.userId, name: personName(m.name, m.userId), role: m.role, shop: m.tenantRole });
 export const setLabelOf = (l: KbLabel & { cardCount?: number }): SetLabel => ({ id: l.id, name: l.name, color: l.color, cards: l.cardCount ?? null });
+
+/** fields.list */
+export type ApiSetField = { id: string; name: string; type: string; options?: unknown; showOnCard?: boolean };
+export const setFieldOf = (f: ApiSetField): SetField => ({ id: f.id, name: f.name, kind: kindOf(f.type), options: optionsOf(f.options), show: f.showOnCard === true });
 
 /** boards.access.preview (K3i): ถ้าเปลี่ยนแล้วกี่คนเสีย/ได้การมองเห็น · กี่คนในนั้นยังมีงานค้าง · การ์ดกี่ใบที่บอร์ดอื่นยังเห็นผ่านใบสะท้อน */
 export type AccessPreview = { losing: number; gaining: number; losingAssignees: number; mirrorsElsewhere: number };
