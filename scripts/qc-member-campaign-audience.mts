@@ -275,11 +275,17 @@ try {
   const after18 = await rest("GET", ["campaigns", c18], undefined);
   chk("CA.18", "ระหว่างส่ง: GET sending: true · PATCH = 409 บอกว่ายกเลิกได้ · ส่งจบ sending: false", mid18[0]?.body?.sending === true && mid18[1]?.status === 409 && /ยกเลิก/.test(mid18[1]?.body?.error?.message_th ?? "") && after18.body?.sending === false && after18.body?.status === "SENT" && once14(box18, want14), j([mid18.map((x) => [x?.status, x?.body?.sending, x?.body?.error?.message_th]), after18.body?.sending, box18.length]));
   await settle(c18);
-  // ═══ CA.19–CA.23 — ใบที่ตั้งเวลาไว้ส่งด้วยสิทธิ์ปัจจุบันของคนที่ตั้งเวลา/แก้ล่าสุด (ตัวส่งจำลองทุกช่อง) ═══
+  // ═══ CA.19–CA.23 — ใบที่ตั้งเวลาไว้ส่งด้วยสิทธิ์ปัจจุบันของผู้รับผิดชอบการส่ง (ตัวส่งจำลองทุกช่อง) ═══
   const tu = await P.user.create({ data: { email: `${tag.toLowerCase()}@qc.invalid`, name: `${tag} พนักงาน` } }); made.users.push(tu.id);
   const PERMS = { "member.promo.manage": true, "member.promo.issue": true, "member.customer.read": true, "member.customer.update": true }, mem = { userId: tu.id, tenantId: tid, role: "STAFF", unitAccess: [E.units.patong], permissions: PERMS, acceptedAt: new Date() };
   await P.membership.create({ data: mem });
   const tmp = { userId: tu.id as string, role: "STAFF", unitAccess: [E.units.patong], permissions: PERMS }, tctx = { ...ctx, actorUserId: tu.id };
+  // ลูกค้าสาขากะตะที่รับ LINE ได้: ข้อมูลตั้งต้นผูก LINE เฉพาะคนของป่าตอง ⇒ ไม่มีใครให้ "ลูกค้าสาขาอื่น" วัด (ลบตอนจบ — ช่องทาง/ความยินยอมหายตามสมาชิก)
+  for (let i = 0; i < 2; i++) {
+    const c = await P.customer.create({ data: { tenantId: tid, memberSystemId: SYS, name: `${tag} กะตะ ${i}`, homeUnitId: E.units.kata } }); made.customers.push(c.id);
+    await P.memberChannelIdentity.create({ data: { tenantId: tid, customerId: c.id, channel: "LINE", externalId: `${tag}-kata-${i}`, linkedBy: "MANUAL" } });
+    await P.memberConsent.create({ data: { tenantId: tid, customerId: c.id, channel: "LINE", granted: true, source: "STAFF", grantedAt: new Date() } });
+  }
   const big = await V.createTemplate(mctx, owner, { name: `${tag} ฿900`, kind: "FIXED", value: 90_000, config: { stackWithCoupon: true, unitIds: [] }, validDays: 30, origin: "CAMPAIGN" }); made.templates.push(big.id);
   const both19 = { groups: [{ conditions: [{ field: "unit", op: "in", value: [E.units.patong, E.units.kata] }] }] };
   const inp = (name: string, x: Any = {}) => ({ name: `${tag} ${name}`, channels: ["LINE"], content: { line: "ทดสอบสิทธิ์ {voucher}" }, definition: both19, attachVoucherTemplateId: tpl.id, scheduledAt: FUTURE, ...x });
@@ -305,12 +311,12 @@ try {
     await MKT.updateCampaignV2(tctx, tmp, c20, inp("คนตั้งเวลาไม่อยู่แล้ว", { attachVoucherTemplateId: null, content: { line: "ทดสอบสิทธิ์" } })); await lose();
     const x = await run19(c20), again = await due14(x.at, x.box, 2 * HOUR), c = await row(c20), t = await toldOf("คนตั้งเวลาไม่อยู่แล้ว"), view = await rest("GET", ["campaigns", c20], undefined);
     console.log(`    [คนตั้งเวลา${k}] ${j(x.r)} ${c.status} · แจ้ง ${j(t)} · GET ${j(view.body?.note_th)}`);
-    if (x.r.campaigns || again.campaigns || x.box.length || (await recs(c20)).length || c.status !== "DRAFT" || c.scheduledAt !== null || t.length !== 1 || t[0].recipientUserId !== null || !/ตั้งเวลาใหม่/.test(t[0].body) || !/กลับเป็นร่าง/.test(view.body?.note_th ?? "") || !/back to draft/.test(view.body?.note ?? "")) bad20.push(`${k}: ${j([x.r, x.box.length, c.status, t.length, view.body?.note_th])}`);
+    if (x.r.campaigns || again.campaigns || x.box.length || (await recs(c20)).length || c.status !== "DRAFT" || c.scheduledAt !== null || t.length !== 1 || t[0].recipientUserId !== null || !/สร้างแคมเปญใหม่/.test(t[0].body) || !/กลับเป็นร่าง/.test(view.body?.note_th ?? "") || !/back to draft/.test(view.body?.note ?? "")) bad20.push(`${k}: ${j([x.r, x.box.length, c.status, t.length, view.body?.note_th])}`);
   }
   chk("CA.20", "คนตั้งเวลาถูกถอดสิทธิ์/ถูกยกเลิกการเข้าร้าน/ออกจากร้านก่อนถึงเวลา: ส่ง 0 ฉบับ กลับเป็นร่าง แจ้งทั้งร้านครั้งเดียว GET บอกเหตุ", bad20.length === 0, bad20.join(" ‖ "));
   await P.appNotification.deleteMany({ where: { tenantId: tid, title: { contains: `${tag} คนตั้งเวลาไม่อยู่แล้ว` } } }); await P.mktCampaign.update({ where: { id: c20 }, data: { status: "SCHEDULED", scheduledBy: null } });
   const x21 = await run19(c20), c21 = await row(c20), t21 = await toldOf("คนตั้งเวลาไม่อยู่แล้ว");
-  chk("CA.21", "ใบตั้งเวลาที่ไม่รู้ว่าใครตั้ง: ไม่ส่ง กลับเป็นร่าง แจ้งทั้งร้านให้ตั้งเวลาใหม่", x21.r.campaigns === 0 && x21.box.length === 0 && c21.status === "DRAFT" && c21.scheduledAt === null && t21.length === 1 && /ตั้งเวลาใหม่/.test(t21[0].body), j([x21.r, x21.box.length, c21.status, t21]));
+  chk("CA.21", "ใบตั้งเวลาที่ไม่รู้ว่าใครตั้ง: ไม่ส่ง กลับเป็นร่าง แจ้งทั้งร้านให้สร้างแคมเปญใหม่", x21.r.campaigns === 0 && x21.box.length === 0 && c21.status === "DRAFT" && c21.scheduledAt === null && t21.length === 1 && /สร้างแคมเปญใหม่/.test(t21[0].body), j([x21.r, x21.box.length, c21.status, t21]));
 
   await P.membership.create({ data: mem });
   const c22 = await plan19(ctx, owner, "คนแก้ล่าสุด", { attachVoucherTemplateId: big.id }); await MKT.updateCampaignV2(tctx, tmp, c22, inp("คนแก้ล่าสุด", { attachVoucherTemplateId: big.id, scheduledAt: undefined }));
