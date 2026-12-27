@@ -7,7 +7,7 @@ import type { Board } from "./dealsStore";
 import type { Deal, DealFetch, Forecast } from "./dealStore";
 import type { MoveBody } from "./moves";
 import type { ConsentWas } from "./expected";
-import { CALL_MS, codeOf, inProgress, isClash, keyring, statusOf, unsureOf, withDeadline } from "./net";
+import { answeredUnsure, CALL_MS, codeOf, inProgress, isClash, keyring, statusOf, unsureOf, withDeadline } from "./net";
 import { crmTranslate } from "./strings";
 import { canOf, type ActCan } from "./viewerCan";
 import { actOf, boardOf, cardsOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, hitsOf, leadOf, missingFieldOf, pageOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type Act, type ApiAct, type ApiActivity, type ApiBoard, type ApiCards, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiSearch, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Found, type Hit, type Lead, type LeadStatus, type LostReason, type Owner, type PhoneRead, type StageField, type TodayTask } from "./wire";
@@ -96,6 +96,9 @@ export function crmErrorText(e: unknown): string {
 export type Why = { text: string; unsure: boolean; /** 404: ไม่พบใบที่สั่ง */ missing?: true; /** `expected` ไม่ตรง: มีคนเปลี่ยนไปก่อน ไม่มีอะไรถูกเขียน (expected.ts) */ clash?: true };
 export const whyOf = (e: unknown): Why => (unsureOf(e) ? { text: crmTranslate(getLang(), "unsure"), unsure: true } : { text: crmErrorText(e), unsure: false, ...(statusOf(e) === 404 ? { missing: true as const } : {}), ...(isClash(e) ? { clash: true as const } : {}) });
 
+/** ข้อความในแถบเมื่อล้ม · `wrote` = เป็นคำสั่งเขียน: คำตอบที่ไม่บอกผล = "ยังไม่รู้ว่าบันทึกสำเร็จไหม" · โหลดข้อมูลล้ม = ข้อความเดิม */
+export const failText = (e: unknown, wrote: boolean | undefined): string => (wrote && answeredUnsure(e) ? crmTranslate(getLang(), "unsure") : crmErrorText(e));
+
 /** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */
 /** `missing` = 404: ไม่พบ หรือไม่มีสิทธิ์ดู (ลองใหม่ก็ได้ผลเดิม) */
 export type LoadFail = { text: string; offline: boolean; missing?: boolean; /** 403: ไม่มีสิทธิ์ (ลองใหม่ก็ได้ผลเดิม) */ denied?: boolean };
@@ -178,6 +181,8 @@ export const crmApi = {
     const can = canOf<ActCan>(a?.viewerCan).can;
     return { contact: contactOf(c), tasks: a ? tasksOf(a.items) : null, ...(can ? { acts: can } : {}) };
   },
+  /** โหลดลูกค้าที่เปิดอยู่ซ้ำ · `self` = ถามเฉพาะตัวลูกค้า งานและธงของงานใช้ชุดบนจอ */
+  contactPart: (s: Scope, contactId: string, part: "all" | "self", prev: ContactFetch | null | undefined): Promise<ContactFetch> => (part === "self" && prev ? crmApi.contact(s, contactId, prev.tasks, prev.acts) : crmApi.contact(s, contactId)),
   /** op companies.get */
   company: async (s: Scope, companyId: string): Promise<CompanyFull> => companyOf(await call<ApiCompany360>(s, "GET", `/companies/${id(companyId)}`)),
   /** op contacts.create — คืนคนเดิมเมื่อเบอร์/อีเมลตรง (created:false) · force = บันทึกเป็นคนใหม่ */

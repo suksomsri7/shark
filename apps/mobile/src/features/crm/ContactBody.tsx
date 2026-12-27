@@ -16,7 +16,7 @@ import { CrmTopBar } from "./TopBar";
 import { LoadErrorView, PlainIconBtn } from "./ui";
 import type { ContactCtl } from "./useContact";
 import { useCall, type CrmNav } from "./useNav";
-import { allowed, noteButton } from "./viewerCan";
+import { contactTaps, noteButton } from "./viewerCan";
 
 export function ContactBody({ ctl, wide, nav, onClose }: { ctl: ContactCtl; wide: boolean; nav: CrmNav; onClose: () => void }) {
   const t = useCrmT();
@@ -86,6 +86,7 @@ function Main({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
   const [refreshing, setRefreshing] = useState(false);
   const { contact: p, tasks } = ctl.data!;
   const now = Date.now();
+  const may = contactTaps({ archived: p.archived, can: p.can, acts: ctl.data!.acts });
   const sub = [p.company, p.jobTitle].filter(Boolean).join(" · ");
   return (
     <ScrollView
@@ -130,7 +131,7 @@ function Main({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
       <List style={styles.gap14}>
         <Field first testID="crm.contact.phone" label={t("phone")} value={p.phoneHidden ? t("hiddenByRight") : p.phoneText} dim={p.phoneHidden} empty={t("none")} />
         <Field testID="crm.contact.email" label={t("email")} value={p.emailHidden ? t("hiddenByRight") : p.email} dim={p.emailHidden} empty={t("none")} />
-        <Field testID="crm.contact.owner" label={t("owner")} value={ctl.data!.contact.owner} empty={t("nobody")} onPress={p.archived || !allowed(p.can?.setOwner) ? undefined : () => ctl.setSheet("owner")} />
+        <Field testID="crm.contact.owner" label={t("owner")} value={ctl.data!.contact.owner} empty={t("nobody")} onPress={may.owner ? () => ctl.setSheet("owner") : undefined} />
       </List>
 
       <Section title={t("deals")} n={p.deals.length} />
@@ -169,7 +170,7 @@ function Main({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
                 </View>
               );
             })}
-            {p.archived || !allowed(ctl.data!.acts?.create) ? null : (
+            {!may.addTask ? null : (
               <Pressable testID="crm.contact.add-task" onPress={() => ctl.setSheet("task")} accessibilityRole="button" style={[cardStyles.row, tasks.length > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
                 <Icon name="plus" size={20} />
                 <Text style={[cardStyles.t, { color: c.text }]}>{t("newTask")}</Text>

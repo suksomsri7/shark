@@ -34,6 +34,11 @@ const ownAsk = (list: readonly Approval[], v: Viewer, toId: string | null): "wai
 const NAMELESS = "ผู้ใช้";
 const known = (name: string) => name !== NAMELESS;
 
+/** ใต้หัวรายการสินค้า: เหตุที่แก้ไม่ได้ + คำขอส่วนลด · มีคำขอให้เล่าแล้ว = ไม่พูด "มีรายการที่รออนุมัติ" ซ้ำอีกบรรทัด */
+export function linesNotes(off: CrmKey | null, ask: string | null): { why: CrmKey | null; ask: string | null } {
+  return { why: off === "waitApproval" && ask ? null : off, ask };
+}
+
 export type ApprovalRow = {
   id: string;
   kind: Approval["kind"];

@@ -20,7 +20,7 @@ import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
 import { WebMenuSheet } from "@/src/features/crm/WebMenu";
 import { AddFab, CrmTabs, LIST_PAD, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
-import { firmLine } from "@/src/features/crm/customers";
+import { archiveNote, firmLine } from "@/src/features/crm/customers";
 import { useCustomers } from "@/src/features/crm/useCustomers";
 import { useHome, useTodayCount } from "@/src/features/crm/useHome";
 import { useBar } from "@/src/features/crm/useBar";
@@ -76,6 +76,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
   const searching = !!list.q.trim();
   const [pulling, setPulling] = useState(false);
   const filterText = [t(list.mode), list.only ? t("archivedOnly") : list.archived ? t("withArchived") : null].filter(Boolean).join(" · ");
+  const seeing = archiveNote(list);
   const field = t(list.kind === "people" ? "searchCustomers" : "searchFirms");
   // มีแถวอยู่แล้วแต่คำขอล่าสุดล้ม: บอกเหนือรายการ (หน้าถัดไปล้ม = บอกท้ายรายการ)
   const failText = list.error ? (list.failed === "more" ? t("moreFailed", { why: list.error }) : t("refreshFailed", { why: list.error })) : null;
@@ -123,7 +124,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
             {/* ป้าย = ของแถวที่แสดงอยู่ (เปลี่ยนเมื่อข้อมูลชุดใหม่ขึ้นจอ) */}
             <Pressable testID="crm.customers.whose" onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whoseCustomers")} ${filterText}`} accessibilityState={{ busy: list.switching }} style={[styles.whose, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
               <Text style={[styles.whoseT, { color: c.text }]} numberOfLines={1}>
-                {filterText}
+                {t(list.mode)}
               </Text>
               {list.switching ? <ActivityIndicator size="small" color={c.textDim} /> : <Icon name="chevron-down" size={18} />}
             </Pressable>
@@ -131,6 +132,11 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
               <CrmTabs testID="crm.customers.kind" inline value={list.kind} onChange={list.setKind} tabs={[{ key: "people", label: t("people") }, { key: "firms", label: t("firms") }]} />
             </View>
           </View>
+          {seeing ? (
+            <Text testID="crm.customers.archive-note" style={[styles.seeing, { color: c.textDim }]}>
+              {t(seeing)}
+            </Text>
+          ) : null}
           {view === "loading" ? (
             <View style={styles.state}>
               <Loading testID="crm.customers.loading" />
@@ -286,6 +292,7 @@ const styles = StyleSheet.create({
   filter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingTop: 10, paddingHorizontal: 20, paddingBottom: 6 },
   whose: { flexShrink: 1, height: 44, borderRadius: 12, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 5 },
   whoseT: { flexShrink: 1, fontSize: 15, lineHeight: 21, fontWeight: "600" },
+  seeing: { fontSize: 14, lineHeight: 20, fontWeight: "600", paddingHorizontal: 24, paddingBottom: 4 },
   seg: { width: 168 },
   segEn: { width: 204 }, // "Companies" ยาวกว่า "บริษัท"
   fail: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 4, paddingBottom: 6 },

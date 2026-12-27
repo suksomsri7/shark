@@ -10,7 +10,7 @@ import { useTheme } from "@/src/theme/index";
 import { CARD_RADIUS, DealCardView } from "./DealCardView";
 import { CARD_GAP, COL_BOTTOM, COL_HEAD, COL_PAD, COL_TOP, COL_W, MOVE_MS, PAGE_PAD, type ColGeo, type DragUi } from "./drag";
 import { dealChip, money } from "./format";
-import type { DealCard, StageCol } from "./model";
+import { drawMore, type DealCard, type StageCol } from "./model";
 import { useCrmT } from "./strings";
 
 const PAGE_SIZE = 20;
@@ -54,6 +54,12 @@ export const StageColumn = memo(function StageColumn(p: ColumnProps) {
   const pad = wide ? COL_PAD : PAGE_PAD;
   const [limit, setLimit] = useState(PAGE_SIZE);
   const total = stage.cards.length;
+  const had = useRef(total);
+  useEffect(() => {
+    const was = had.current;
+    had.current = total;
+    setLimit((n) => drawMore(n, was, total, PAGE_SIZE));
+  }, [total]);
   const shown = useMemo(() => (mounted ? stage.cards.slice(0, limit) : []), [mounted, stage.cards, limit]);
 
   // ── ความสูงจริง: onLayout ของหลายใบมาพร้อมกัน ⇒ รวมเป็นการวาดครั้งเดียวต่อเฟรม ──

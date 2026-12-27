@@ -34,6 +34,10 @@ export function companyMenu(d: { archived: boolean; can?: CompanyCan }): Company
   const rows: [CompanyRow, boolean | undefined][] = d.archived ? [["restore", c.restore]] : [["edit", c.update], ["owner", c.setOwner], ["archive", c.archive]];
   return rows.filter(([, f]) => allowed(f)).map(([k]) => k);
 }
+/** เมนู ⋯ ที่ไม่มีแถวเลยพูดว่าอะไร (ลูกค้า · บริษัท · ดีล ใช้กติกาเดียวกัน) · null = มีแถว */
+export const menuNone = (rows: number, archived = false): CrmKey | null => (rows ? null : archived ? "restoreAsk" : "viewOnly");
+/** จุดที่กดแก้ได้บนจอลูกค้า: แถวผู้ดูแล · แถวเพิ่มงาน — เก็บเข้าคลังแล้ว = ไม่มี */
+export const contactTaps = (x: { archived: boolean; can?: ContactCan; acts?: ActCan }): { owner: boolean; addTask: boolean } => ({ owner: !x.archived && allowed(x.can?.setOwner), addTask: !x.archived && allowed(x.acts?.create) });
 /** ปุ่ม "จดโน้ต" ใต้จอลูกค้า: มีเบอร์ = ปุ่มรองคู่ปุ่มโทร · ไม่มีเบอร์ = ปุ่มหลัก · จดไม่ได้: ปุ่มรองซ่อน ปุ่มหลักปิดพร้อมเหตุผล */
 export const noteButton = (x: { phone: boolean; create: boolean | undefined }): "main" | "second" | "off" | "none" => (allowed(x.create) ? (x.phone ? "second" : "main") : x.phone ? "none" : "off");
 

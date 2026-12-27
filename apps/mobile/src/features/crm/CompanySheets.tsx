@@ -7,7 +7,7 @@ import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, FreshNote, MenuRow, Sh
 import { dropDraft } from "./sheetSend";
 import { useCrmT } from "./strings";
 import { useTheme } from "@/src/theme/index";
-import { companyMenu } from "./viewerCan";
+import { companyMenu, menuNone } from "./viewerCan";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import { useAlready } from "./ContactSheets";
 import type { CompanyCtl } from "./useCompany";
@@ -38,6 +38,7 @@ function Menu({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
   const t = useCrmT();
   const { c } = useTheme();
   const rows = companyMenu(d);
+  const none = menuNone(rows.length, d.archived);
   const label = { restore: "restore", edit: "editInfo", owner: "changeOwner", archive: "archive" } as const;
   return (
     <CrmSheet visible={ctl.sheet === "menu"} onClose={ctl.close} testID="crm.company.menu-sheet">
@@ -45,7 +46,7 @@ function Menu({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
       {rows.map((k, i) => (
         <MenuRow key={k} first={i === 0} arrow={k === "edit" || k === "owner"} testID={`crm.company.menu.${k}`} label={t(label[k])} value={k === "owner" ? (d.owner ?? undefined) : undefined} onPress={() => ctl.setSheet(k === "restore" ? "archive" : k)} />
       ))}
-      {rows.length ? null : <Text testID="crm.company.menu.none" style={[styles.none, { color: c.textDim }]}>{t("restoreAsk")}</Text>}
+      {!none ? null : <Text testID="crm.company.menu.none" style={[styles.none, { color: c.textDim }]}>{t(none)}</Text>}
     </CrmSheet>
   );
 }

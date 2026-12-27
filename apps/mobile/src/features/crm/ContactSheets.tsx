@@ -20,7 +20,7 @@ import type { ContactCtl } from "./useContact";
 import { useEditForm } from "./useEditForm";
 import { useFresh } from "./useFresh";
 import type { CrmNav } from "./useNav";
-import { contactMenu, type ContactRow } from "./viewerCan";
+import { contactMenu, menuNone, type ContactRow } from "./viewerCan";
 import { lateText, useKept, useSend } from "./useSend";
 import { LEADS, type ContactFull } from "./wire";
 
@@ -60,6 +60,7 @@ function Menu({ ctl, nav, p }: { ctl: ContactCtl; nav: CrmNav; p: ContactFull })
   const t = useCrmT();
   const { c } = useTheme();
   const rows = contactMenu(p);
+  const none = menuNone(rows.length, p.archived);
   const value: Partial<Record<ContactRow, string | undefined>> = { status: t(`lead_${p.lead}`), tags: p.tags.join(", "), owner: p.owner ?? undefined };
   const go = (k: ContactRow) => () => {
     const { sheet } = MENU[k];
@@ -73,7 +74,7 @@ function Menu({ ctl, nav, p }: { ctl: ContactCtl; nav: CrmNav; p: ContactFull })
       {rows.map((k, i) => (
         <MenuRow key={k} first={i === 0} testID={`crm.contact.menu.${k}`} label={t(MENU[k].label)} value={value[k]} arrow={MENU[k].arrow} onPress={go(k)} />
       ))}
-      {rows.length ? null : <Text testID="crm.contact.menu.none" style={[styles.empty, { color: c.textDim }]}>{t("restoreAsk")}</Text>}
+      {!none ? null : <Text testID="crm.contact.menu.none" style={[styles.empty, { color: c.textDim }]}>{t(none)}</Text>}
     </CrmSheet>
   );
 }

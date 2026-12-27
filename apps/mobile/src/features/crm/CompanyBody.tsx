@@ -8,7 +8,7 @@ import { Text } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
 import { CallBtn, Chip, List, Section, SoonRow, cardStyles } from "./cards";
-import { money } from "./format";
+import { kpiSize, money } from "./format";
 import { UndoBar } from "./sheets";
 import { openKpi } from "./customers";
 import { useCrmT } from "./strings";
@@ -69,6 +69,12 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
   const [refreshing, setRefreshing] = useState(false);
   const d = ctl.data!;
   const open = openKpi(d, t);
+  const paid = money(d.accountLinked ? d.outstandingSatang : d.wonValueSatang);
+  const kpi = (text: string) => (
+    <Text style={[styles.kpiN, { color: c.text, fontSize: kpiSize(text) }]} numberOfLines={1} adjustsFontSizeToFit>
+      {text}
+    </Text>
+  );
   return (
     <ScrollView
       testID="crm.company.scroll"
@@ -106,13 +112,11 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
       {/* ตัวเลขจาก kpis: ดีลที่เปิดอยู่ · ค้างชำระ (เชื่อมบัญชีแล้ว) หรือยอดที่ปิดได้ */}
       <View style={styles.kpis}>
         <View testID="crm.company.kpi.open" style={[styles.kpi, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-          <Text style={[styles.kpiN, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>{open.big}</Text>
+          {kpi(open.big)}
           <Text style={[cardStyles.s, { color: c.textDim }]}>{open.label}</Text>
         </View>
         <View testID="crm.company.kpi.money" style={[styles.kpi, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-          <Text style={[styles.kpiN, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
-            {money(d.accountLinked ? d.outstandingSatang : d.wonValueSatang)}
-          </Text>
+          {kpi(paid)}
           <Text style={[cardStyles.s, { color: c.textDim }]}>{t(d.accountLinked ? "kpiOwed" : "kpiWon")}</Text>
         </View>
       </View>
@@ -182,7 +186,7 @@ const styles = StyleSheet.create({
   chips: { flexDirection: "row", paddingTop: 12 },
   kpis: { flexDirection: "row", gap: 12, paddingTop: 16 },
   kpi: { flex: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 14 },
-  kpiN: { fontSize: 26, lineHeight: 33, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  kpiN: { lineHeight: 33, fontWeight: "700", fontVariant: ["tabular-nums"] },
   hit: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   rowTall: { minHeight: 62, paddingVertical: 9 },
   amt: { fontSize: 17, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },

@@ -23,6 +23,7 @@ import type { DealCtl } from "./useDeal";
 import { useEditForm } from "./useEditForm";
 import { useFresh, type Fresh } from "./useFresh";
 import { useKept, useSend } from "./useSend";
+import { menuNone } from "./viewerCan";
 
 type P = { ctl: DealCtl; d: Deal };
 /** คีย์ของสิ่งที่พิมพ์ค้างไว้ของแผ่นนี้ */
@@ -49,7 +50,9 @@ export function DealSheets({ ctl }: { ctl: DealCtl }) {
 
 function Menu({ ctl, d }: P) {
   const t = useCrmT();
+  const { c } = useTheme();
   const rows = dealMenu(d, ctl.boss);
+  const none = menuNone(rows.length);
   const value = (k: string) => (k === "owner" ? (d.owner ?? undefined) : k === "forecast" && d.forecast ? t(`fc_${d.forecast}`) : undefined);
   return (
     <CrmSheet visible={ctl.sheet === "menu"} onClose={ctl.close} testID="crm.deal.menu-sheet">
@@ -58,6 +61,7 @@ function Menu({ ctl, d }: P) {
         {rows.map((x, i) => (
           <MenuRow key={x.key} first={i === 0} testID={`crm.deal.menu.${x.key}`} label={t(x.label)} value={value(x.key)} off={x.off ? t(x.off) : null} danger={x.key === "delete"} arrow={x.key !== "delete"} onPress={() => ctl.setSheet(x.key)} />
         ))}
+        {none ? <Text testID="crm.deal.menu.none" style={[styles.none, { color: c.textDim }]}>{t(none)}</Text> : null}
       </ScrollView>
     </CrmSheet>
   );
@@ -404,6 +408,7 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
   cta: { paddingTop: 14 },
   note: { fontSize: 15, lineHeight: 22, paddingTop: 6, paddingHorizontal: 4 },
+  none: { fontSize: 15, lineHeight: 22, paddingVertical: 12 },
   wait: { paddingVertical: 24, textAlign: "center", fontSize: 16, lineHeight: 23 },
   pair: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16 },
   pairL: { fontSize: 15, lineHeight: 21 },

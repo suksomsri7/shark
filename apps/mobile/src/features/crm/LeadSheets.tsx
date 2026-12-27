@@ -8,7 +8,7 @@ import { useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
 import { crmApi, keyed, newKey, whyOf, type Scope } from "./api";
 import { emitChanged } from "./bus";
-import { companyBody, companyNext, type Like } from "./companyFlow";
+import { companyBody, companyNext, companyTries, type Like } from "./companyFlow";
 import { leadFlow } from "./leadFlow";
 import { Box, ErrorText, FieldLabel, SheetTitle, TextLink } from "./sheetKit";
 import { useCrmT } from "./strings";
@@ -153,14 +153,17 @@ function CompanyBody({ scope, who, look, onClose, onOpen }: { scope: Scope; who:
   const n = name.trim();
   const s = useSend<string>({ who, what: t("newCompany"), title: n, okText: t("companyAdded", { name: n }), draftKey, why: kept?.why, lateOk: () => t(alike.current.length ? "companyAddedLike" : "companyAdded", { name: n }) });
   const error = s.error === t("companyAskLate") ? null : s.error; // ขณะแผ่นเปิด = ขึ้นหน้าถามแทนข้อความ
-  const save = (sure: boolean) => {
+  const [tries] = useState(companyTries);
+  const save = (yes: boolean) => {
     if (!n) return setBad(t("needName2"));
     setSame(null);
+    const sure = look ? tries.sure(yes) : yes;
     const body = companyBody(n, { look, sure });
     void s.run(
       async () => {
         try {
           const r = await keyed({ who, scope, body, op: "companies.create" }, (key) => crmApi.createCompany(scope, body, key));
+          const doubted = tries.answered();
           const next = companyNext(r, sure);
           if (next.do === "same") {
             setAsk([]);
@@ -169,12 +172,13 @@ function CompanyBody({ scope, who, look, onClose, onOpen }: { scope: Scope; who:
           }
           if (next.do === "ask") {
             setAsk(next.like);
-            return t("companyAskLate");
+            return t(doubted ? "companyAskDoubt" : "companyAskLate");
           }
           alike.current = next.do === "warn" ? next.like : [];
           emitChanged("people", scope.tenantId);
           return null;
         } catch (e) {
+          tries.failed(e);
           return whyOf(e);
         }
       },

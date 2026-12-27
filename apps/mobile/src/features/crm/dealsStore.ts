@@ -1,6 +1,6 @@
 // สถานะของจอดีล: จอ = base (เซิร์ฟเวอร์ยืนยันแล้ว) + คำสั่งย้ายที่ยังไม่รู้ผล (moves.ops) เสมอ — ล้วน ไม่แตะ React
 import { Live } from "./live";
-import { addPage, locate, placeDeal, reuse, totalOf, type DealCard, type StageCol, type Totals } from "./model";
+import { addPage, locate, onePlace, placeDeal, reuse, totalOf, type DealCard, type StageCol, type Totals } from "./model";
 import { Moves, type Ask, type LateMove, type MoveBody, type MoveNotice } from "./moves";
 import { allowed, type BoardCan } from "./viewerCan";
 import type { Whose } from "./whose";
@@ -45,6 +45,8 @@ export class DealsStore {
   private team = false;
   /** ขั้นที่โหลดเพิ่มไว้ → กี่ใบ (โหลดซ้ำแล้วต้องไม่หดกลับเหลือหน้าแรก) */
   private readonly depth = new Map<string, number>();
+  /** กระดานชุดที่เท่าไร — หน้าต่อที่ขอไว้กับชุดก่อนหน้าใช้ไม่ได้ แม้จุดต่อเท่าเดิม (ดีลอาจย้ายขั้นไปแล้ว) */
+  private gen = 0;
 
   constructor(private readonly deps: DealsDeps) {
     this.live = new Live<Loaded>({
@@ -52,6 +54,7 @@ export class DealsStore {
       sleep: deps.sleep,
       accept: (b) => {
         this.base = b.cols;
+        this.gen++;
         deps.onLoadError(null);
         deps.onShown(b.whose);
         this.put({ ...b, canTeam: b.canTeam || (b.can?.seesOthers === undefined && (this.team || (this.data?.canTeam ?? false))), cols: reuse(this.data?.cols ?? [], this.view()), canMove: !this.moves.off && allowed(b.can?.move), now: deps.nowMs() });
@@ -85,7 +88,7 @@ export class DealsStore {
   private async read(): Promise<Loaded> {
     const b = await this.deps.board();
     if (this.data && b.whose !== this.data.whose) this.depth.clear(); // คนละชุด เริ่มใหม่
-    return this.depth.size ? { ...b, cols: await Promise.all(b.cols.map((x) => this.deepen(x))) } : b;
+    return this.depth.size ? { ...b, cols: onePlace(await Promise.all(b.cols.map((x) => this.deepen(x))), b.cols) } : b;
   }
   private async deepen(col: StageCol): Promise<StageCol> {
     const want = this.depth.get(col.id) ?? 0;
@@ -103,10 +106,13 @@ export class DealsStore {
     const col = this.base.find((x) => x.id === stageId);
     const cursor = col?.next;
     if (!page || !cursor || col.more === "loading" || (col.more === "failed" && !again)) return;
+    const { gen } = this;
     const set = (fn: (x: StageCol) => StageCol) =>
       this.live.whenIdle(() => {
-        // กระดานถูกโหลดใหม่ระหว่างทาง (จุดต่อเปลี่ยน) = ผลนี้เป็นของชุดเก่า
+        if (gen !== this.gen) return; // กระดานถูกโหลดใหม่ระหว่างทาง = ผลนี้เป็นของชุดเก่า
+        const was = this.base;
         this.base = this.base.map((x) => (x.id === stageId && x.next === cursor ? fn(x) : x));
+        this.base = onePlace(this.base, was);
         this.draw();
       });
     set((x) => ({ ...x, more: "loading" }));

@@ -1863,4 +1863,72 @@ async function guardRig(sv) {
   const d = CS.consentCommand("marketing", true).patch({ contact: p("API"), tasks: null }); assert.equal(d.contact.optOut, false); assert.equal(CS.valueOf(d.contact, "marketing"), true); assert.equal(CS.marketingFrom(d.contact), null); assert.ok(!("marketing" in CS.consentCommand("marketing", true).patch({ contact: { optOut: true }, tasks: null }).contact), "ช่องไม่มา = ไม่แต่งขึ้นเอง");
   ok("C5b-R1-2 who recorded the marketing consent: staff, or through an outside system; never says the customer confirmed it");
 }
+// ข้อ 3 · 4: เมนู ⋯ ที่ไม่มีแถว + จุดกดของจอลูกค้า + โหลดซ้ำแล้วธงของงานไม่หาย
+{
+  const none = (rows, archived) => { const k = CAN.menuNone(rows.length, archived); return k && tr("th")(k); }, off = { update: false, setOwner: false, archive: false, restore: false };
+  assert.match(none(CAN.companyMenu({ archived: false, can: off }), false), /ดูข้อมูลนี้ได้อย่างเดียว/); assert.ok(!/เก็บเข้าคลัง/.test(none(CAN.companyMenu({ archived: false, can: off }), false)), "บริษัทที่ยังใช้งานอยู่"); assert.match(none(CAN.companyMenu({ archived: true, can: off }), true), /^เก็บเข้าคลังแล้ว/); assert.match(none(CAN.contactMenu({ archived: true, can: off }), true), /^เก็บเข้าคลังแล้ว/);
+  const bare0 = dealWith({ viewerCan: Object.fromEntries(["reopen", "quote", "invoice", "edit", "reassign", "forecast", "changePipeline", "delete"].map((k) => [k, false])) }); assert.match(none(U.dealMenu(bare0, true)), /ดูข้อมูลนี้ได้อย่างเดียว/); assert.equal(none(U.dealMenu(mkDeal(), false)), null); assert.equal(none(CAN.companyMenu({ archived: false })), null, "ธงไม่มา = เมนูเดิม");
+  uses("CompanySheets.tsx", "menuNone(rows.length, d.archived)", 'testID="crm.company.menu.none"', "{t(none)}"); uses("ContactSheets.tsx", "menuNone(rows.length, p.archived)", "{t(none)}"); uses("DealSheets.tsx", "menuNone(rows.length)", 'testID="crm.deal.menu.none"', "{t(none)}"); for (const f of ["CompanySheets.tsx", "ContactSheets.tsx", "DealSheets.tsx"]) assert.ok(!src(f).includes("restoreAsk"), f);
+  const T = CAN.contactTaps; assert.deepEqual([T({ archived: false }), T({ archived: true }), T({ archived: false, can: { setOwner: false }, acts: { create: true } }), T({ archived: false, can: { setOwner: true }, acts: { create: false } })], [{ owner: true, addTask: true }, { owner: false, addTask: false }, { owner: false, addTask: true }, { owner: true, addTask: false }]); uses("ContactBody.tsx", "contactTaps({ archived: p.archived, can: p.can, acts: ctl.data!.acts })", 'may.owner ? () => ctl.setSheet("owner") : undefined', "!may.addTask ? null : (");
+  await withServer((c) => (/activities/.test(c.path) ? { data: { items: [], nextCursor: null, viewerCan: { create: false } } } : { data: contact360({ optOut: false, trackingOptOut: false }) }), async (calls) => {
+    const P = m.api.crmApi.contactPart, a = await P(SC, "c1", "all", null); assert.equal(calls.length, 2); const b = await P(SC, "c1", "self", a); assert.equal(calls.length, 3, "ถามเฉพาะตัวลูกค้า"); assert.deepEqual([b.acts, b.tasks], [{ create: false }, []]); await P(SC, "c1", "all", a); assert.equal(calls.length, 5); await P(SC, "c1", "self", null); assert.equal(calls.length, 7);
+  });
+  uses("useContact.ts", "crmApi.contactPart(s, cid, part, prev)"); ok("C5b-R1-3 an empty menu says view only, or archived only when it is; contact taps and flags survive a partial reload");
+}
+// ข้อ 5: ออกจากโหมดคลัง = กลับไปดูของใครเหมือนก่อนเข้า
+{
+  const O = m.customers.onlyPick, mine = row("1"), theirs = { ...row("2", "z"), archived: true }, rig = (all = [mine]) => customerRig((a) => ({ ...pageOf(a.only ? (a.owner ? [] : [theirs]) : a.owner ? [mine] : all), others: true })), at = (r) => [r.ps.state.meta.whose, !!r.ps.state.meta.only];
+  let r = rig(); await r.ps.reload(); await settle(); assert.deepEqual(at(r), ["mine", false]); await r.pick(O(true)); assert.deepEqual(at(r), ["team", true], "ของฉันไม่มีที่เก็บ = เปิดทั้งทีมให้"); await r.pick(O(false)); assert.deepEqual(at(r), ["mine", false], "ไม่เคยเลือกทั้งทีม");
+  await r.pick(O(true)); await r.pick({ archived: true }); assert.deepEqual([...at(r), r.ps.state.meta.archived], ["mine", false, true], "ออกไป รวมที่เก็บเข้าคลัง ก็เหมือนกัน");
+  r = rig(); await r.ps.reload(); await settle(); await r.pick({ whose: "team" }); await r.pick(O(true)); await r.pick(O(false)); assert.deepEqual(at(r), ["team", false], "เลือกทั้งทีมไว้เอง"); r = rig(); await r.ps.reload(); await settle(); await r.pick(O(true)); await r.pick({ whose: "team" }); await r.pick(O(false)); assert.deepEqual(at(r), ["team", false], "เลือกเองระหว่างดูคลัง = ค่าที่เลือก");
+  const N = m.customers.archiveNote; assert.deepEqual([N({ archived: true, only: true }), N({ archived: true, only: false }), N({ archived: false, only: false })], ["seeingArchivedOnly", "seeingWithArchived", null]); uses("../../../app/(app)/crm/n/customers.tsx", "archiveNote(list)", 'testID="crm.customers.archive-note"', "{t(list.mode)}");
+  ok("C5b-R1-5 leaving the archived-only list goes back to whose list was open before; the archive filter is spelled out under the bar");
+}
+// ข้อ 6ก: "สร้างต่อ" หลังไม่รู้ผล — ไม่ได้บริษัทที่สอง
+{
+  const F = m.companyFlow, NAME = "อันดามัน", vague = { status: 422, error: "validation", th: "ทำรายการไม่สำเร็จ — ลองใหม่อีกครั้ง" }, unknown = { status: 409, error: "idempotency_outcome_unknown" };
+  for (const [name, bad, stored] of [["422 กลาง", vague, true], ["ไม่รู้ผล", unknown, true], ["เน็ตหลุด", null, false]]) {
+    const firms = [{ companyId: "old", name: "อันดามัน ทัวร์" }], keys = new Map(), sent = []; let lose = 1; const tries = F.companyTries(), who = `co${name}`;
+    const press = async (yes, look = true) => { const sure = look ? tries.sure(yes) : yes, body = F.companyBody(NAME, { look, sure }); try { const r = await m.api.keyed({ who, op: "companies.create", body }, (k) => m.api.crmApi.createCompany(SC, body, k)); return [F.companyNext(r, sure), tries.answered()]; } catch (e) { tries.failed(e); return m.api.whyOf(e); } };
+    await withServer((c) => { sent.push(c.body.force); if (keys.has(c.key)) return keys.get(c.key); if (c.body.force === false && firms.length) return { data: { companyId: null, created: false, duplicateOf: null, candidates: firms.map((x) => ({ ...x })) } }; const id = `n${firms.length}`; firms.push({ companyId: id, name: NAME }); const good = { data: { companyId: id, created: true, duplicateOf: null, candidates: [] } }; if (lose-- > 0) { keys.set(c.key, stored ? bad : good); if (!stored) throw offline(); return bad; } keys.set(c.key, good); return good; }, async () => {
+      assert.equal((await press(false))[0].do, "ask"); assert.equal((await press(true)).unsure, true, name); assert.equal(firms.length, 2, "ลงไปแล้วแต่ไม่รู้ผล");
+      const [next, doubted] = await press(true); assert.equal(firms.filter((x) => x.name === NAME).length, 1, `${name}: ไม่ได้บริษัทซ้ำ`);
+      if (!stored) { assert.deepEqual([next.do, sent], ["done", [false, true, true]], "ไม่ได้คำตอบ = รหัสเดิม"); return; }
+      assert.deepEqual([next.do, doubted, sent.at(-1)], ["ask", true, false], "ดูรายชื่อก่อน"); assert.ok(next.like.some((x) => x.name === NAME), "บริษัทที่เพิ่งเพิ่มอยู่ในรายชื่อ"); assert.equal((await press(true))[0].do, "done", "เห็นแล้วยังยืนยัน = เพิ่มจริง"); assert.equal(sent.at(-1), true);
+    });
+  }
+  assert.equal(F.storedDoubt(Object.assign(err(422, "validation"), { detail: "ชื่อยาวเกินไป" })), false); assert.equal(F.storedDoubt(err(409, "idempotency_in_progress")), false);
+  uses("LeadSheets.tsx", "look ? tries.sure(yes) : yes", "tries.failed(e);", "tries.answered()", 'doubted ? "companyAskDoubt" : "companyAskLate"'); ok("C5b-R1-6a adding a company again after an unclear answer looks at the list first");
+}
+// ข้อ 6ข: ดีลหนึ่งใบขั้นเดียว
+{
+  const X = m.model, col = (id, ids, next = null) => ({ ...S(id, "OPEN", ids.map((k) => card(k))), next });
+  assert.deepEqual(X.addPage(col("a", ["1", "2"], "2"), { cards: [card("2"), card("3")], next: null }).cards.map((x) => x.id), ["1", "2", "3"], "ใบซ้ำในขั้นเดียวกันถูกตัด");
+  const both = X.onePlace([col("a", ["1", "9"]), col("b", ["9", "3"])], [col("a", ["1"]), col("b", ["9"])]); assert.deepEqual(both.map((c) => c.cards.map((x) => x.id)), [["1"], ["9", "3"]], "กระดานชนะหน้าต่อ"); const same = [col("a", ["1"])]; assert.equal(X.onePlace(same, same)[0], same[0], "ไม่ซ้ำ = คอลัมน์เดิม ไม่วาดใหม่");
+  const make = () => { const o = { a: ["1", "2"], b: ["3"], page: ["8", "9"], gate: null, asked: 0 }; const st = new DealsStore({ board: async () => ({ pipelineId: "p", whose: "mine", canTeam: false, cols: [col("a", o.a, o.a.at(-1)), col("b", o.b)] }), page: async () => { o.asked++; const cards = o.page.map((k) => card(k)); if (o.gate) await o.gate; return { cards, next: null }; }, send: async () => {}, missingOf, newKey: () => "k", nowMs: () => 0, sleep: async () => {}, onData() {}, onNotice() {}, onAsk() {}, onLoadError() {}, onWritten() {}, onShown() {}, hidden: () => false, onLate() {} }); return { o, st, ids: (i) => st.data.cols[i].cards.map((x) => x.id) }; };
+  // กำลังโหลดท้ายขั้น ก แล้วดีล 9 ถูกย้ายไป ข และกระดานโหลดใหม่ โดยจุดต่อของ ก เท่าเดิม
+  let r = make(), go; await r.st.live.load(); r.o.gate = new Promise((y) => (go = y)); const p = r.st.more("a"); r.o.b = ["9", "3"]; await r.st.live.load(true); go(); await p; await settle(); assert.deepEqual([r.ids(0), r.ids(1)], [["1", "2"], ["9", "3"]], "ผลของชุดเก่าถูกทิ้ง"); assert.equal(r.st.data.cols[0].more, undefined, "ไม่ค้างว่ากำลังโหลด"); r.o.gate = null; r.o.page = ["8"]; await r.st.more("a"); assert.deepEqual([r.ids(0), r.o.asked], [["1", "2", "8"], 2], "ขอใหม่ได้");
+  // คนอื่นย้ายดีลหลังกระดานขึ้นจอ: หน้าต่อมีใบที่กระดานบอกว่าอยู่ขั้นอื่น · โหลดซ้ำแบบคงจำนวนใบ ก็ต้องไม่ซ้ำ
+  r = make(); r.o.b = ["9"]; await r.st.live.load(); await r.st.more("a"); assert.deepEqual([r.ids(0), r.ids(1)], [["1", "2", "8"], ["9"]]); await r.st.live.load(true); assert.deepEqual([r.ids(0), r.ids(1)], [["1", "2", "8"], ["9"]]);
+  assert.deepEqual([[60, 60, 120], [20, 60, 120], [20, 5, 6], [20, 0, 60], [20, 20, 19]].map(([l, a, b]) => X.drawMore(l, a, b, 20)), [80, 20, 20, 20, 20]); uses("StageColumn.tsx", "drawMore(n, was, total, PAGE_SIZE)");
+  ok("C5b-R1-6b a page asked for before the board reloaded is dropped; one deal is never in two stages");
+}
+// ข้อ 6ค: 422 ข้อความกลางของ ลากย้าย · ติ๊ก · โน้ต · งานวันนี้
+{
+  const vague = Object.assign(err(422, "validation"), { detail: "ทำรายการไม่สำเร็จ — ลองใหม่อีกครั้ง" }), th = tr("th"), unsure = th("unsure"), bar = (r) => m.useBar.moveBar(r.notes.at(-1), th, () => {}).text;
+  let r = await dealRig({ move() { throw vague; } }); r.st.move("b"); await settle(); assert.equal(bar(r), unsure, "ลากย้าย"); assert.equal(r.st.data.deal.stageId, "a", "กลับไปขั้นจริงจากการโหลดซ้ำ");
+  r = await dealRig({ complete() { throw vague; } }); r.st.tick("t1"); r.st.commitTick(); await settle(); assert.equal(bar(r), unsure, "ติ๊ก");
+  const n = await dealRig(); n.st.deps.note = async () => { throw vague; }; await assert.rejects(n.st.note("x", "k")); assert.equal(bar(n), unsure, "โน้ต");
+  const say = (e, wrote) => m.useBar.moveBar({ kind: "failed", error: e, ...(wrote ? { wrote } : {}) }, th, () => {}).text, api = (s, c, d) => new m.api.CrmApiError(s, c, d);
+  assert.equal(say(api(500, "internal"), true), unsure); assert.equal(say(api(500, "internal")), th("failed"), "โหลดข้อมูลล้ม ≠ ไม่รู้ว่าบันทึกไหม"); assert.equal(say(api(422, "validation", "ช่องนี้ว่างไม่ได้"), true), "ช่องนี้ว่างไม่ได้"); assert.equal(say(offline(), true), th("offline")); assert.equal(say(api(409, "idempotency_outcome_unknown"), true), th("notSure"));
+  const late = m.useBar.lateMoveText({ title: "D", to: "b", others: 0, error: vague }, th); assert.match(late, /^ยังไม่รู้ว่าดีล “D” ย้ายไป b แล้วหรือไม่/); assert.ok(!/ยังไม่ได้ย้าย|เชื่อมต่อไม่ได้/.test(late)); assert.match(m.useBar.lateMoveText({ title: "D", to: "b", others: 0, error: offline() }, th), /^เชื่อมต่อไม่ได้/);
+  const t0 = todayRig({ overdue: [tk("o")], today: [], moreOverdue: false, moreToday: false, leads: [] }); await t0.st.live.load(); t0.log.fail = true; t0.st.tick("o"); t0.st.commitTick(); await settle(); assert.equal(t0.notes.at(-1).wrote, true); uses("useToday.ts", "failText(n.error, n.wrote)");
+  ok("C5b-R1-6c an unclear answer to a move, a tick or a note is called unclear, not failed");
+}
+// ต7 + ข้อ 7: บรรทัดเดียวเรื่องเดียว · ยอดที่มีเศษสตางค์
+{
+  const L = m.approvals.linesNotes; assert.deepEqual([L("waitApproval", "รอ"), L("waitApproval", null), L("closedLines", "ไม่ผ่าน"), L(null, "ไม่ผ่าน"), L(null, null)], [{ why: null, ask: "รอ" }, { why: "waitApproval", ask: null }, { why: "closedLines", ask: "ไม่ผ่าน" }, { why: null, ask: "ไม่ผ่าน" }, { why: null, ask: null }]); uses("LinesBody.tsx", "linesNotes(off,");
+  const K = m.format.kpiSize, wide = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0) * K(x); assert.equal(K("2"), 26); assert.ok(K("฿156,000") >= 24); for (const x of ["฿156,000.50", "฿1,234,567.89", "฿99,999,999.99"]) assert.ok(wide(x) <= 122 && K(x) >= 13, `${x} ${K(x)}`); uses("CompanyBody.tsx", "fontSize: kpiSize(text)", "{kpi(open.big)}", "{kpi(paid)}");
+  ok("C5b-R1-7 one line per story on the items screen; company totals with satang fit the box");
+}
 console.log(n, "groups passed");

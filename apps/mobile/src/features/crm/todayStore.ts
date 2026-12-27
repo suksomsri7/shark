@@ -8,7 +8,7 @@ import type { Lead, TodayTask } from "./wire";
 
 export type TodayLoad = { overdue: TodayTask[]; today: TodayTask[]; moreOverdue: boolean; moreToday: boolean; leads: Lead[]; moreLeads: boolean; /** ธงสิทธิ์ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */ can?: ActCan };
 export type TodayData = TodayLoad & { canTick: boolean; /** เพิ่มงานติดตามได้ */ canAdd: boolean; done: ReadonlySet<string>; now: number };
-export type TodayNotice = { kind: "ticked"; taskId: string } | { kind: "undone" } | { kind: "cannot" } | { kind: "failed"; error: unknown };
+export type TodayNotice = { kind: "ticked"; taskId: string } | { kind: "undone" } | { kind: "cannot" } | { kind: "failed"; error: unknown; wrote?: true };
 
 /** เลขบนแท็บ "วันนี้" = งานเลยกำหนด + งานวันนี้ ที่ยังไม่ได้ติ๊ก (ตามคำตอบของเซิร์ฟเวอร์) */
 export const countOf = (d: Pick<TodayData, "overdue" | "today" | "done">): number => [...d.overdue, ...d.today].filter((x) => !d.done.has(x.id)).length;
@@ -109,7 +109,7 @@ export class TodayStore {
         if (no) this.off = true;
         if (this.live.alive) this.put();
         if (!this.live.alive || this.deps.hidden()) return this.deps.onLate(w.title, unsureOf(e));
-        this.deps.onNotice(no ? { kind: "cannot" } : { kind: "failed", error: e });
+        this.deps.onNotice(no ? { kind: "cannot" } : { kind: "failed", error: e, wrote: true });
       })
       .finally(() => this.live.end());
     return true;

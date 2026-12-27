@@ -15,7 +15,7 @@ export type ContactCtl = ReturnType<typeof useContact>;
 
 export function useContact(o: { contactId: string | null; sys: string | null; tenantId: string; who: string; onGone: () => void }) {
   const id = o.contactId;
-  const e = useEntity<ContactFetch>({ id, sys: o.sys, tenantId: o.tenantId, who: o.who, open: (s, cid, part, prev) => crmApi.contact(s, cid, part === "self" ? prev?.tasks : undefined, prev?.acts), titleOf: (d) => d.contact.name, kind: "people", rowOf: (d) => personRow(d.contact), goneText: "contactGone", onGone: o.onGone, onLoaded: (d) => learnConsent(deskOf(o.who, d.contact.id), { who: o.who, kind: "people", id: d.contact.id }, d.contact) });
+  const e = useEntity<ContactFetch>({ id, sys: o.sys, tenantId: o.tenantId, who: o.who, open: (s, cid, part, prev) => crmApi.contactPart(s, cid, part, prev), titleOf: (d) => d.contact.name, kind: "people", rowOf: (d) => personRow(d.contact), goneText: "contactGone", onGone: o.onGone, onLoaded: (d) => learnConsent(deskOf(o.who, d.contact.id), { who: o.who, kind: "people", id: d.contact.id }, d.contact) });
   const [sheet, setSheet] = useState<ContactSheetKind | null>(null);
   const [owners, setOwners] = useState<Owner[] | "error" | null>(null);
   useEffect(() => {

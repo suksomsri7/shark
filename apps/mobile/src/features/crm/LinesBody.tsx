@@ -6,7 +6,7 @@ import { Loading } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
-import { approvalRows } from "./approvals";
+import { approvalRows, linesNotes } from "./approvals";
 import { Chip, List, Section, cardStyles } from "./cards";
 import { docLabel, docStatus, lineNotes, linesWhy, nextDoc, pctText, qtyText } from "./dealMoney";
 import type { Deal } from "./dealStore";
@@ -54,7 +54,7 @@ function Main({ ctl, d }: { ctl: DealCtl; d: Deal }) {
   const { c } = useTheme();
   const [pulling, setPulling] = useState(false);
   const off = linesWhy(d);
-  const ask = approvalRows(d, t).find((x) => x.kind === "DISCOUNT");
+  const say = linesNotes(off, approvalRows(d, t).find((x) => x.kind === "DISCOUNT")?.text ?? null);
   const edge = { borderTopWidth: 1, borderTopColor: c.divider };
   const sum = (label: string, value: string, id: string, big: boolean) => (
     <View testID={`crm.deal-lines.${id}`} style={[cardStyles.row, big ? styles.total : styles.sum, d.items.length > 0 && edge]}>
@@ -84,8 +84,8 @@ function Main({ ctl, d }: { ctl: DealCtl; d: Deal }) {
         {/* op: deals.lines.set */}
         {off ? null : <TextLink quiet testID="crm.deal-lines.edit" label={t(d.items.length ? "edit" : "addItem")} onPress={() => ctl.setSheet("lines")} />}
       </View>
-      {off ? <Text testID="crm.deal-lines.edit-why" style={[styles.note, { color: c.textDim }]}>{t(off)}</Text> : null}
-      {ask ? <Text testID="crm.deal-lines.approval" style={[styles.note, { color: c.text }]}>{ask.text}</Text> : null}
+      {say.why ? <Text testID="crm.deal-lines.edit-why" style={[styles.note, { color: c.textDim }]}>{t(say.why)}</Text> : null}
+      {say.ask ? <Text testID="crm.deal-lines.approval" style={[styles.note, { color: c.text }]}>{say.ask}</Text> : null}
       <List>
         {d.items.length ? (
           d.items.map((x, i) => {

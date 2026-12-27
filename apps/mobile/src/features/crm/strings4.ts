@@ -2,6 +2,7 @@
 export const th4 = {
   // ── สิทธิ์ ──
   restoreAsk: "เก็บเข้าคลังแล้ว ให้ผู้จัดการกู้คืนถ้าต้องการใช้อีก",
+  viewOnly: "คุณดูข้อมูลนี้ได้อย่างเดียว ถ้าต้องแก้ไข ให้ผู้จัดการเปิดสิทธิ์",
   // ── คำขออนุมัติของดีล ── 🔴 ห้ามเขียนว่าดีลจะย้ายเอง
   approvals: "คำขออนุมัติ",
   leftShop: "คนที่ออกจากร้านแล้ว",
@@ -50,6 +51,8 @@ export const th4 = {
   by_unknown: "มีการบันทึกไว้",
   // ── เก็บเข้าคลัง ──
   archivedOnly: "เฉพาะที่เก็บเข้าคลัง",
+  seeingArchivedOnly: "กำลังดูเฉพาะที่เก็บเข้าคลัง",
+  seeingWithArchived: "กำลังดูรวมที่เก็บเข้าคลัง",
   noArchived: "ไม่มีรายการที่เก็บเข้าคลัง",
   noArchivedSub: "ที่เก็บเข้าคลังแล้วจะอยู่ที่นี่ เปิดดูแล้วกู้คืนได้จากเมนูของรายการนั้น",
   // ── บริษัทชื่อคล้าย ──
@@ -57,8 +60,10 @@ export const th4 = {
   companyAskSub: "ชื่อคล้ายกับบริษัทที่มีอยู่ ยังไม่ได้เพิ่ม",
   companyAskOpen: "เปิดดูบริษัทนี้",
   companyAskNew: "ไม่ใช่บริษัทเดียวกัน — สร้างต่อ",
+  companyAskDoubt: "ครั้งก่อนไม่รู้ว่าเพิ่มสำเร็จไหม ถ้ามีชื่อที่เพิ่งพิมพ์อยู่ด้านบน แปลว่าเพิ่มแล้ว แตะเพื่อเปิดดูก่อนสร้างต่อ",
   companyAskLate: "มีบริษัทชื่อคล้ายกันอยู่แล้ว",
   // ── มีคนเปลี่ยนไปก่อน (409) ──
+  lateUnsureMove: "ยังไม่รู้ว่าดีล {title} ย้ายไป {to} แล้วหรือไม่ ดูขั้นของดีลก่อนย้ายใหม่",
   clashNoRead: "มีการแก้ไปก่อนแล้ว และยังโหลดค่าล่าสุดไม่ได้ ตรวจดูก่อนกดอีกครั้ง",
   leadChanged: "มีคนเปลี่ยนสถานะไปก่อนแล้ว ตอนนี้เป็น “{now}” จึงไม่ได้เปลี่ยนให้ ถ้ายังต้องการ เลือกอีกครั้ง",
   consentChanged: "{label}: มีการบันทึกไปก่อนแล้ว ตอนนี้แสดงค่าล่าสุด ถ้าไม่ตรงให้เลือกอีกครั้ง",
@@ -66,6 +71,7 @@ export const th4 = {
 };
 export const en4: Record<keyof typeof th4, string> = {
   restoreAsk: "This is archived. Ask your manager to restore it if you need it again.",
+  viewOnly: "You can only view this. Ask your manager if you need to edit it.",
   approvals: "Approval requests",
   leftShop: "someone who left the shop",
   ap_off_PENDING: "Discount waiting for approval · {by}",
@@ -110,13 +116,17 @@ export const en4: Record<keyof typeof th4, string> = {
   by_outside: "Recorded through an outside system",
   by_unknown: "Recorded",
   archivedOnly: "Archived only",
+  seeingArchivedOnly: "Showing archived only",
+  seeingWithArchived: "Showing archived ones too",
   noArchived: "Nothing is archived",
   noArchivedSub: "Archived ones show up here. Open one and restore it from its menu.",
   companyAskTitle: "Is this company already here?",
   companyAskSub: "The name is close to an existing company. Nothing was added yet.",
   companyAskOpen: "Open this company",
   companyAskNew: "Not the same company — add it",
+  companyAskDoubt: "We do not know if the last try worked. If the name you typed is listed above, it was added. Open it before adding again.",
   companyAskLate: "A company with a similar name already exists",
+  lateUnsureMove: "We do not know if {title} moved to {to}. Check its stage before moving it again.",
   clashNoRead: "This was changed first, and the latest value could not be loaded. Check before trying again.",
   leadChanged: "Someone changed the status first. It is now “{now}”, so yours was not applied. Choose again if you still want to change it.",
   consentChanged: "{label}: something was recorded first. The latest is shown now. Choose again if it is wrong.",

@@ -3,7 +3,7 @@
 //   ป้ายบนจออ่านจาก `meta` ของแถวที่แสดงเท่านั้น · เปลี่ยนไม่สำเร็จ = กลับไปขอแบบที่อยู่บนจอ — ล้วน ไม่แตะ React
 import { money } from "./format";
 import type { Memo } from "./remember";
-import type { CrmT } from "./strings";
+import type { CrmKey, CrmT } from "./strings";
 import type { Whose } from "./whose";
 import type { CompanyFull, Firm } from "./wire";
 
@@ -20,6 +20,8 @@ export const openKpi = (d: Pick<CompanyFull, "openDeals" | "openValueSatang">, t
 
 /** `archived` = รวมที่เก็บเข้าคลัง · `only` = เฉพาะที่เก็บเข้าคลัง (มีคีย์เมื่อเลือกเท่านั้น) */
 export type Meta = { whose: Whose; archived: boolean; only?: true };
+/** บรรทัดใต้ตัวกรอง: กำลังดูคลังแบบไหน (ป้ายตัวกรองแคบ แสดงได้แค่ ของฉัน/ทั้งทีม) */
+export const archiveNote = (x: { archived: boolean; only: boolean }): CrmKey | null => (x.only ? "seeingArchivedOnly" : x.archived ? "seeingWithArchived" : null);
 /** เลือก "เฉพาะที่เก็บเข้าคลัง" · เลือกอีกครั้ง = กลับเป็นรายการปกติ */
 export const onlyPick = (on: boolean): { archived: boolean; only: boolean } => ({ archived: on, only: on });
 type Row = { ownerId: string | null };
@@ -40,6 +42,8 @@ export class CustomerView {
   /** มีของคนอื่นให้ดู */
   team = false;
   private seen: Meta | null = null;
+  /** ของใครที่ดูอยู่ก่อนเข้า "เฉพาะที่เก็บเข้าคลัง" (หรือที่เลือกเองระหว่างนั้น) — ในโหมดคลังจออาจสลับเป็นทั้งทีมเอง ออกแล้วต้องกลับมาที่ค่านี้ */
+  private before: Whose | null = null;
   private chosen: boolean;
   private readonly asked = new Set<string>();
   /** `me` null = ไม่อยู่ในรายชื่อผู้ดูแล ⇒ ไม่มี "ของฉัน" */
@@ -58,7 +62,9 @@ export class CustomerView {
       this.chosen = true;
       if (p.whose === this.whose) this.saved.set(p.whose);
     }
-    const next = { whose: this.me ? (p.whose ?? this.whose) : "team", archived: p.archived ?? this.archived, only: p.only ?? (p.archived === undefined && this.only) };
+    const only = p.only ?? (p.archived === undefined && this.only);
+    const next = { whose: this.me ? (p.whose ?? (this.only && !only ? this.before : null) ?? this.whose) : ("team" as const), archived: p.archived ?? this.archived, only };
+    if (only && (!this.only || p.whose)) this.before = p.whose ?? this.whose;
     if (next.whose === this.whose && next.archived === this.archived && next.only === this.only) return false;
     Object.assign(this, next);
     return true;

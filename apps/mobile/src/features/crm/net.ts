@@ -109,6 +109,9 @@ export const sameKey = (e: unknown): boolean => unanswered(e) || inProgress(e);
 /** ผลของคำสั่งเขียนที่ล้ม "ไม่รู้แน่" ไหม (เซิร์ฟเวอร์อาจบันทึกไปแล้ว) — ใช้เลือกข้อความ: ห้ามบอกว่า "ยังไม่ได้บันทึก" */
 export const unsureOf = (e: unknown): boolean => sameKey(e) || codeOf(e) === "idempotency_outcome_unknown" || (statusOf(e) ?? 0) >= 500 || vague(e);
 
+/** ได้คำตอบแล้วแต่คำตอบนั้นไม่บอกว่าบันทึกไปหรือยัง (422 ข้อความกลาง · 5xx) — ใช้กับคำสั่งเขียนเท่านั้น */
+export const answeredUnsure = (e: unknown): boolean => vague(e) || (!unanswered(e) && (statusOf(e) ?? 0) >= 500);
+
 /** ปุ่มบันทึกที่สร้างของได้ชิ้นเดียว: กดซ้ำระหว่างส่ง/หลังสำเร็จ (จอกำลังเลื่อนออก) = ไม่ทำอะไร · ล้ม = กดใหม่ได้ */
 export function saveOnce(newKey: () => string) {
   const tries = attempt(newKey);

@@ -262,7 +262,7 @@ export class DealStore {
         if (no) this.off.tick = true;
         if (this.live.alive) this.put();
         if (this.away()) return this.deps.onLate("tick", this.base?.deal.title ?? "", unsureOf(e));
-        this.deps.onNotice(no ? { kind: "cannot", what: "tick" } : { kind: "failed", error: e });
+        this.deps.onNotice(no ? { kind: "cannot", what: "tick" } : { kind: "failed", error: e, wrote: true });
       })
       .finally(() => this.live.end());
     return true;
@@ -280,7 +280,7 @@ export class DealStore {
         this.off.note = true;
         this.put();
         this.deps.onNotice({ kind: "cannot", what: "note" });
-      } else this.deps.onNotice({ kind: "failed", error: e });
+      } else this.deps.onNotice({ kind: "failed", error: e, wrote: true });
       throw e;
     } finally {
       this.live.end();

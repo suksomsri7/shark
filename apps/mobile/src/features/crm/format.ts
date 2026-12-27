@@ -11,6 +11,12 @@ export function money(satang: number): string {
   return `${satang < 0 ? "-" : ""}฿${whole}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
 }
 
+/** ขนาดตัวเลขใหญ่ของจอบริษัทให้พอหนึ่งบรรทัดในกล่องครึ่งจอที่กว้าง 360 (เหลือให้ตัวอักษร 122) — `adjustsFontSizeToFit` ไม่ทำงานบนเว็บ จึงคิดขนาดเริ่มเอง */
+export function kpiSize(text: string): number {
+  const em = [...text].reduce((n, x) => n + (x === "," || x === "." ? 0.3 : 0.63), 0);
+  return Math.max(12, Math.min(26, Math.floor(122 / em)));
+}
+
 /** สิ่งที่พิมพ์ในช่องเงิน → "12,500.5" (ตัดตัวอื่นทิ้ง · ทศนิยมไม่เกิน 2) */
 export function typedBaht(raw: string): string {
   const x = raw.replace(/[๐-๙]/g, (d) => String("๐๑๒๓๔๕๖๗๘๙".indexOf(d))).replace(/[^\d.]/g, "");
