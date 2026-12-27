@@ -216,7 +216,7 @@ type CampaignRow = {
 const ownsRow = (ctx: CampaignCtx, row: CampaignRow): boolean => (campaignOwner(row) ?? ctx.memberSystemId) === ctx.memberSystemId;
 
 /** ใบรุ่นแรกอ่านช่องทาง/ข้อความเป็นรูป v2 */
-const readRow = (row: CampaignRow): CampaignRow => ({ ...row, ...(campaignMessage(row) as Pick<CampaignRow, "channels" | "content">) });
+const readRow = (row: CampaignRow): CampaignRow => ({ ...row, ...(campaignMessage(row) as { channels: string[]; content: Prisma.JsonValue }) });
 
 /** 🔴 ทุกทางที่รับรหัสแคมเปญผ่านตัวนี้: ของร้านอื่น ระบบการตลาดอื่น หรือระบบสมาชิกอื่น = ไม่พบ */
 async function loadRow(ctx: CampaignCtx, id: string): Promise<CampaignRow> {
