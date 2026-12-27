@@ -4,6 +4,13 @@
 ใบงาน: `ledger/native-plan/base/HIDE-AI-WORKORDER.md` (อยู่บนสาขา `session/native-base`) · ใบเริ่มงาน: `shark-native-plan/ledger/native-plan/KICKOFF-hideai.md`
 ไฟล์นี้แยกจาก `ledger/native-plan/STATUS.md` ของฐาน เพื่อไม่ให้ชนกันตอนรวมสาขา
 
+## 📌 อัปเดต 28 ธ.ค. 06:00 ไทย — งานใหม่ AIGAP2 (อ่านก่อนบล็อกถัดไป)
+- เจ้าของพิมพ์สั่งในห้องนี้ ~05:50: "เริ่มปิดช่องข้ามสาขาของข้อเสนอที่เหลือ ข้อสอบแดงก่อน สาขาแยก ส่งฐานรวม"
+- worktree `/root/projects/shark-native-aigaps2` สาขา `wip/ai-proposal-branch-gaps` ตั้งบน `wip/ai-tools-fix-integrate` `bfde84048` ของฐาน (ก้อน AIGAP รอบก่อนยังไม่อยู่ใน main `de266ca21`) · HEAD ตอนเริ่ม `ec4a67677`
+- ขอบเขต: 9 kind + cancel_appointment/cancel_reservation · ไม่เดาสาขา/ไม่หลุดชื่อ (รวม pos_create_sale) · รหัสออเดอร์ซ้ำข้ามสาขา · ปฏิเสธตั้งแต่ตอนเสนอ · แผนหลายขั้น (ถ้าแคบ) · queue_waiting (commit แยก) · ไม่แตะ openedSystemTypes/mcp/REST/เว็บ/บัญชี
+- ตัวแทนผู้สร้างกำลังทำ (ข้อสอบ `scripts/qc-ai-proposal-branch-gaps.mts` · รายงาน `ledger/ai-gaps/REPORT-AIGAP2.md`) · แจ้งฐานแล้ว รอคำตอบ 3 ข้อ
+- ต่อไป: อ่าน diff+log เอง → ผู้ตรวจอิสระ (ตัวแทนคนละตัว ไม่เห็นรายงานผู้สร้าง) → push สาขา (ไม่ใช่ main) → ส่งฐาน → รายงานเจ้าของ
+
 ## 📌 อัปเดต 28 ธ.ค. 01:30 ไทย — ตัวแก้ช่องสิทธิ์เครื่องมือ AI ส่งห้องฐานแล้ว (อ่านก่อนบล็อกถัดไป)
 - สาขา `origin/wip/ai-tool-access-gaps` HEAD `8dd88654e` (ฐาน `c83571b48`) · worktree `/root/projects/shark-native-aigaps` · รายงาน `ledger/ai-gaps/REPORT.md` (รอบ 1–3) · **ไม่ push main**
 - ช่องทั้ง 3 เรื่องเป็นจริง · ข้อสอบ `scripts/qc-ai-tool-gaps.mts` แดงก่อนแก้ทุกรอบ เขียว 118/118 (ตัวแทนรัน · ผู้คุมอ่าน log+diff)
