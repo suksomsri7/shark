@@ -1473,8 +1473,10 @@ const queueWaiting: AiTool = {
     parameters: NO_ARGS,
   },
   async execute(ctx) {
+    // CRM C5.5-G1 ▸ สาขาที่ผู้ถามเปิดได้ · AIGAP2 ▸ บัตรของกิจการจองคิวแถวเดียวอยู่บนจอที่ต้องผ่าน lineAccess (หน้าบัตรคิวพาไปจอนั้น) ◂
+    const scope = await apptScopeOf(ctx);
     const tickets = await prisma.queueTicket.findMany({
-      where: { tenantId: ctx.tenantId, status: "WAITING", ...unitWhere(ctx.actor) }, // CRM C5.5-G1 ▸ สาขาที่ผู้ถามเปิดได้ ◂
+      where: { tenantId: ctx.tenantId, status: "WAITING", ...scope.where },
       orderBy: { seq: "asc" },
       include: { type: { select: { name: true } } },
     });
