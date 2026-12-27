@@ -301,6 +301,9 @@ const K3 = [
   { name: "card-readonly-th-light", route: C1, can: ["update", "move", "complete", "archive", "comment", "assign", "label"], absent: ["kanban.card.comment", "kanban.card.done", "kanban.card.column", "kanban.card.step-add.0"], steps: onCard() },
   { name: "card-conflict-th-light", route: C1, rich: {}, writes: ["PATCH /cards/r1"], expect: "มีคนแก้การ์ดนี้ก่อนหน้านี้", steps: [...onCard(), { other: { rename: "เติมถังอากาศ 20 ใบ" } }, { tap: "kanban.card.title" }, { fill: ["kanban.card.title-input", "เติมถังอากาศ 14 ใบ"] }, { key: "Enter" }, { wait: "kanban.card.title-unsaved" }, { sleep: 700 }] },
   { name: "card-conflict-en-light", route: C1, lang: "en", rich: {}, expect: "Someone changed this card first", steps: [...onCard(), { other: { rename: "Fill 20 tanks" } }, { tap: "kanban.card.title" }, { fill: ["kanban.card.title-input", "Fill 14 tanks"] }, { key: "Enter" }, { wait: "kanban.card.title-unsaved" }, { sleep: 700 }] },
+  // K7e-R3: รู้ว่ายังไม่ได้บันทึก แต่ยังอ่านของจริงไม่จบ · เหตุที่มาช้ากว่าแถบย้อนของสิ่งที่เพิ่งกด
+  { name: "card-held-detail-th-light", route: C1, rich: {}, writes: ["PATCH /cards/r1"], absent: ["kanban.card.undo", "kanban.card.toast", "kanban.card.error"], steps: [...sheet("kanban.card.detail", "kanban.detail.input"), { fill: ["kanban.detail.input", "ใช้ถัง 15 ลิตร"] }, { other: { description: "<p>เปลี่ยนเป็นถัง 10 ลิตร</p>" } }, { slow: 12000 }, { tap: "kanban.detail.save" }, { wait: "kanban.card.detail-unsaved" }, { sleep: 700 }] },
+  ...[{ name: "card-late-th-light", expect: "มีคนแก้การ์ดนี้ก่อนหน้านี้" }, { name: "card-late-en-dark", lang: "en", dark: true, expect: "Someone changed this card first" }].map(({ dark, ...x }) => ({ route: C1, rich: {}, ...(dark ? { dark } : {}), writes: ["PATCH /cards/r1", "POST /cards/r1/complete"], absent: ["kanban.card.undo"], steps: [...onCard(), { other: { rename: "เติมถังอากาศ 20 ใบ" } }, { slow: 1500 }, { tap: "kanban.card.title" }, { fill: ["kanban.card.title-input", "เติมถังอากาศ 14 ใบ"] }, { key: "Enter" }, { wait: "kanban.card.title-unsaved" }, { tap: "kanban.card.done" }, { wait: "kanban.card.undo" }, { sleep: 2600 }, ...(dark ? [] : [{ shot: true }]), { wait: "kanban.card.error" }, { sleep: 400 }], ...x })),
   { name: "card-conflict-detail-th-light", route: C1, rich: {}, writes: ["PATCH /cards/r1", "PATCH /cards/r1"], absent: ["kanban.detail.sheet", "kanban.card.detail-unsaved"], expect: "ใช้ถัง 15 ลิตร", steps: [...sheet("kanban.card.detail", "kanban.detail.input"), { fill: ["kanban.detail.input", "ใช้ถัง 15 ลิตร"] }, { other: { description: "<p>เปลี่ยนเป็นถัง 10 ลิตร</p>" } }, { tap: "kanban.detail.save" }, { wait: "kanban.card.detail-unsaved" }, { sleep: 700 }, { tap: "kanban.card.detail" }, { tap: "kanban.detail.save" }, { wait: "kanban.detail.clash" }, { shot: true }, { tap: "kanban.detail.save" }, { sleep: 600 }] },
   { name: "card-reopen-th-light", route: DONE1, writes: ["POST /cards/x1/reopen"], expect: "ย้ายไป “รอทำ” แล้ว", steps: [...onCard(), { tap: "kanban.card.done" }, { wait: "kanban.card.undo" }, { sleep: 700 }] },
   { name: "card-reopen-old-th-light", srv: "old", route: DONE1, writes: ["POST /cards/x1/reopen"], steps: [...onCard(), { tap: "kanban.card.done" }, { wait: "kanban.move.sheet" }, { sleep: 700 }] },
@@ -1638,13 +1641,14 @@ try {
     const other = [], unmocked = [], posts = [], writes = [], reqs = [], consoleErr = [];
     // ข้อมูลบอร์ดต่อเพจ (ย้ายแล้วจำไว้)
     const k3h = {};
+    let slowRead = 0; // {slow: ms} = การอ่านการ์ดตอบช้าตั้งแต่นี้
     const live = {}, rich = spec.rich ? { r1: { ...RICH(), ...spec.rich } } : {}, hm = {}, k5c = { rich };
     if (spec.archCard) rich.a1 = { description: null, people: null, checklists: [], comments: [], attachments: [], archivedCard: card("a1", "k2", "ส่งชุดเว็ตสูทไปซ่อม"), boardId: "b1", columnId: "k2" };
     const boardOf = (id) => (live[id] ??= structuredClone(BOARDS[id]?.(spec.roles?.[id])));
     page.on("request", (req) => {
       const u = new URL(req.url());
       if (u.host !== "shark.in.th") return void req.continue();
-      const j = (status, body) => req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) });
+      const j = (status, body) => { const send = () => req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) }); return slowRead && req.method() === "GET" && /\/cards\//.test(u.pathname) ? void setTimeout(() => void send().catch(() => {}), slowRead) : send(); };
       const m = req.method(), p = u.pathname;
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
       reqs.push(`${m} ${p}`);
@@ -1853,6 +1857,7 @@ try {
         }
         if (st.fill) { await (await page.waitForSelector(`[data-testid="${st.fill[0]}"]`, { timeout: 20000 })).click(); await page.keyboard.down("Control"); await page.keyboard.press("a"); await page.keyboard.up("Control"); await page.type(`[data-testid="${st.fill[0]}"]`, st.fill[1]); }
         // คนอื่นแก้การ์ดระหว่างนั้น แล้วผู้ใช้กลับเข้าแอป · vis = สถานะแอป (hidden = พับไป)
+        if (st.slow) slowRead = st.slow;
         if (st.other) { if (st.other.rename) for (const b of Object.values(live)) for (const cl of b.columns) for (const k of cl.cards) if (k.id === "r1") k.title = st.other.rename; Object.assign(rich.r1, st.other); k3h.ver = (k3h.ver ?? 1) + 1; }
         if (st.db7) k5c.db7.kanbanCard.find((k) => k.id === st.db7[0]).dueAt = Z7(st.db7[1]); // คนอื่นแก้กำหนดส่ง
         if (st.arch7) k5c.db7.kanbanBoard.find((b) => b.id === "b1").status = "ARCHIVED"; // คนอื่นเก็บบอร์ดขณะปฏิทิน/ไทม์ไลน์เปิดค้าง
