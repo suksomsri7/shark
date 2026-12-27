@@ -2,7 +2,8 @@
 //   แก้แคมเปญผ่าน REST จริง (คีย์จริง · ในโปรเซส) → งานตามเวลาจริง `sendDueCampaigns` → รายชื่อผู้รับที่งานนั้นบันทึก
 //   🔴 ไม่มีข้อความออกจริง: ทุกใบใช้ช่องทาง push และตรวจก่อนทุกครั้งว่า "จะส่งจริง" = 0 คน (ไม่มีใครลงเครื่อง) — ทั้งกลุ่มถูกบันทึกเป็น "ข้าม"
 //   🔴 งานตามเวลาทำทุกร้านในฐาน ⇒ ใบของชุดนี้ถูกตั้งเวลาเป็นปี 1990 แล้วเรียกงานที่ "ตอนนี้ = ปี 1990": ใบของชุดอื่น/ร้านอื่นยังไม่ถึงเวลา
-//   สร้างและลบของตัวเองทั้งหมด (รันซ้ำได้)
+//   CA.14–CA.18 (การจองใบ) ใช้ตัวส่งจำลองทุกช่อง · "โปรเซสดับ" = ตัวส่งที่ไม่ตอบกลับมา แล้วเรียกงานตามเวลาของเวลาถัดไป
+//   สร้างและลบของตัวเองทั้งหมด (รันซ้ำได้) · ใช้เพดานแคมเปญต่อเดือนของร้าน: เหลือไม่พอ = หยุดบอกตรง ๆ ตั้งแต่ต้น
 // requires: member-seed
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -17,6 +18,8 @@ const P = prisma as Any, tag = `QCAUD-${Date.now().toString(36)}`;
 const made = { campaigns: [] as string[], segments: [] as string[], keys: [] as string[], customers: [] as string[], templates: [] as string[] };
 let tid = "";
 const j = (x: Any) => JSON.stringify(x);
+/** jsonb เรียงคีย์ใหม่ ⇒ เทียบโครงสร้างโดยเรียงคีย์ก่อน */
+const canon = (x: Any): string => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 try {
   const scope = await mq.resolveMemberScope(prisma);
   if (!scope) throw new Error("ยังไม่ได้ seed");
@@ -46,6 +49,10 @@ try {
   // เก็บของค้างจากรอบก่อนที่ถูกตัดกลางคัน (ชื่อขึ้นต้นด้วยป้ายของชุดนี้เท่านั้น)
   const stale = (await P.mktCampaign.findMany({ where: { tenantId: tid, name: { startsWith: "QCAUD-" } }, select: { id: true } })).map((c: Any) => c.id);
   if (stale.length) { await P.mktRecipient.deleteMany({ where: { campaignId: { in: stale } } }); await P.mktCampaign.deleteMany({ where: { id: { in: stale } } }); console.log(`    ลบแคมเปญค้างของชุดนี้ ${stale.length} ใบ`); }
+  const NEED = 40, { MEMBER_LIMITS } = (await import("@/lib/modules/member" as string)) as Any, cap = Number(((await P.tenant.findUnique({ where: { id: tid }, select: { limits: true } }))?.limits as Any)?.member?.campaignsPerMonth ?? MEMBER_LIMITS.campaignsPerMonth);
+  const used = await P.mktCampaign.count({ where: { tenantId: tid, systemId: ctx.systemId, createdAt: { gte: new Date(`${new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 7)}-01T00:00:00+07:00`) } } });
+  console.log(`    แคมเปญเดือนนี้ของร้าน (ไม่รวมของชุดนี้) ${used}/${cap} · ชุดนี้ใช้ไม่เกิน ${NEED}`);
+  if (cap - used < NEED) throw new Error(`เพดานแคมเปญต่อเดือนของร้านทดสอบไม่พอ: เหลือ ${cap - used} ใบ ต้องใช้ ${NEED} — เป็นของชุดอื่น ชุดนี้ไม่ลบให้`);
   await P.memberSegment.deleteMany({ where: { tenantId: tid, name: { startsWith: "QCAUD-" } } });
   await P.customer.deleteMany({ where: { tenantId: tid, name: { startsWith: "QCAUD-" } } });
   // สมาชิกของชุดนี้ที่ไม่มีความเคลื่อนไหวมานาน ⇒ กติกา "ไม่มาเกิน N วัน" ของใบรุ่นแรกแบ่งกลุ่มได้แน่นอนไม่ว่าฐานจะ seed เมื่อไร
@@ -167,7 +174,7 @@ try {
   // ═══ CA.12 — กลุ่มที่อ่านไม่ออก/ใช้ไม่ได้ ═══
   const NOPE = { groups: [{ conditions: [{ field: "nope", op: "eq", value: 1 }] }] }, bad12: string[] = [];
   for (const [k, frozen] of [["tags", { tags: ["VIP"] }], ["null", null], ["กลุ่มไม่มีเงื่อนไข", { segmentId: "x", name: "VIP", definition: null }], ["เงื่อนไขใช้ไม่ได้", { definition: NOPE }]] as [string, Any][]) {
-    const id = await create({ definition: unitDef(E.units.kata) });
+    const id = await create({ name: `${tag} เสีย ${k}`, definition: unitDef(E.units.kata) });
     await prisma.$executeRaw`UPDATE "MktCampaign" SET "segmentJson" = ${JSON.stringify(frozen)}::jsonb WHERE "id" = ${id}`;
     const card = await runMemberTool({ tenantId: tid, systemId: SYS, userId: owner.userId, role: owner.role, unitAccess: owner.unitAccess, permissions: owner.permissions }, "campaign_update", { campaignId: id, name: `${tag} x` }), view = await rest("GET", ["campaigns", id], undefined), p = await rest("PATCH", ["campaigns", id], { name: `${tag} x` });
     await quiet(id);
@@ -178,11 +185,68 @@ try {
     if (view.body?.audience?.kind !== "unreadable" || p.status !== 422 || r.campaigns !== 0 || c.status !== "DRAFT" || c.scheduledAt !== null || n !== 0 || ops !== 1 || told.length === 0 || !/กลุ่มเป้าหมาย/.test(String(card.summary)) || /สมาชิกทุกคน/.test(String(card.summary))) bad12.push(`${k}: ${j({ kind: view.body?.audience?.kind, patch: p.status, run: r, status: c.status, n, ops, told: told.length })}`);
   }
   chk("CA.12", "กลุ่มที่อ่านไม่ออก/ใช้ไม่ได้: GET บอก unreadable · PATCH ที่ไม่ส่งกลุ่ม = 422 · งานตามเวลาไม่ส่งใคร ถอยเป็นร่าง + แจ้ง + บันทึกเหตุ", bad12.length === 0, bad12.join(" ‖ "));
-  const n13 = await P.mktCampaign.count({ where: { tenantId: tid } }), r13 = [await rest("POST", ["campaigns"], { name: `${tag} เสีย`, channels: ["PUSH"], content, definition: NOPE }), await rest("PATCH", ["campaigns", idleId], { definition: NOPE })];
+  const edit13 = await create({ definition: unitDef(E.units.kata) }), was13 = await row(edit13);
+  const n13 = await P.mktCampaign.count({ where: { tenantId: tid } }), r13 = [await rest("POST", ["campaigns"], { name: `${tag} เสีย`, channels: ["PUSH"], content, definition: NOPE }), await rest("PATCH", ["campaigns", edit13], { definition: NOPE })];
   if (r13[0]!.body?.id) made.campaigns.push(r13[0]!.body.id);
-  const seen13 = await rest("GET", ["campaigns", await create({ definition: unitDef(E.units.kata) })], undefined);
+  const seen13 = await rest("GET", ["campaigns", edit13], undefined), now13 = await row(edit13);
   console.log(`    ${j(r13.map((r) => r.body?.error))}\n    GET audience ${j(seen13.body?.audience)}`);
-  chk("CA.13", "definition ที่ใช้ไม่ได้ = 422 ชี้ช่อง definition ไม่บันทึก · GET บอกเงื่อนไขที่จะใช้ส่งจริง", r13[0]!.status === 422 && r13[0]!.body?.error?.details?.[0]?.path === "definition" && r13[0]!.body.error.message_th.includes("nope") && [409, 422].includes(r13[1]!.status) && (await P.mktCampaign.count({ where: { tenantId: tid } })) === n13 + 1 && seen13.body?.audience?.kind === "definition" && j(seen13.body.audience.definition) === j(unitDef(E.units.kata)) && /สาขาหลัก/.test(seen13.body.audience.summary_th), j([r13, seen13.body?.audience]));
+  chk("CA.13", "definition ที่ใช้ไม่ได้ = 422 ชี้ช่อง definition ไม่บันทึก · GET บอกเงื่อนไขที่จะใช้ส่งจริง", r13.every((r) => r.status === 422 && r.body?.error?.details?.[0]?.path === "definition" && r.body.error.message_th.includes("nope")) && canon(now13.segmentJson) === canon(was13.segmentJson) && (await P.mktCampaign.count({ where: { tenantId: tid, name: { startsWith: tag } } })) === (await P.mktCampaign.count({ where: { id: { in: made.campaigns } } })) && n13 > 0 && seen13.body?.audience?.kind === "definition" && canon(seen13.body.audience.definition) === canon(unitDef(E.units.kata)) && /สาขาหลัก/.test(seen13.body.audience.summary_th), j([r13, seen13.body?.audience]));
+  // ═══ CA.14–CA.18 — การจองใบ (ตัวส่งจำลองทุกช่อง) ═══
+  const HOUR = 3_600_000, MIN = 60_000, NO_CLAIM = ["sendClaimedAt", "sendClaimId", "sendClaimBy", "sendStartedAt"];
+  const out = (box: string[], on?: (n: number) => Promise<void>) => ({ line: async (q: Any) => { box.push(q.customerId); await on?.(box.length); return { ok: true }; }, email: never, sms: never, push: never });
+  /** ลงมือแล้ว "โปรเซสดับ" ตอนกำลังส่งคนที่ `k` (คำสั่งค้างไม่กลับมา) */
+  const diesAt = async (box: string[], k: number, act: (deps: Any) => Promise<Any>) => { let dead!: () => void; const gone = new Promise<string>((ok) => { dead = () => ok("ดับ"); }); const r = await Promise.race([gone, act(out(box, async (n) => { if (n === k) { dead(); await new Promise<never>(() => {}); } })).then((v: Any) => `จบก่อนดับ ${j(v)}`)]); if (r !== "ดับ") throw new Error(`จำลองโปรเซสดับไม่ได้: ${r}`); };
+  const lineCampaign = async (name: string) => create({ name: `${tag} ${name}`, definition: unitDef(E.units.patong), channels: ["LINE"], content: { line: "ทดสอบการจอง" }, scheduledAt: null });
+  const at14 = () => new Date(Date.UTC(1997, 0, 1 + slot++ * 20)), setDue = async (id: string, at: Date) => P.mktCampaign.update({ where: { id }, data: { status: "SCHEDULED", scheduledAt: new Date(at.getTime() - MIN), scheduledBy: owner.userId } });
+  const due14 = (at: Date, box: string[], ms = 0, on?: (n: number) => Promise<void>) => MKT.sendDueCampaigns({ now: new Date(at.getTime() + ms), deps: out(box, on) });
+  const tally = async (id: string) => (await recs(id)).reduce((m: Any, x: Any) => ({ ...m, [x.status]: (m[x.status] ?? 0) + 1 }), {});
+  const settle = async (id: string) => P.mktRecipient.updateMany({ where: { campaignId: id, status: "SENT" }, data: { status: "SKIPPED" } }); // ตัวส่งจำลอง (CA.6 นับเฉพาะของจริง)
+  const opsN = (id: string) => P.opsEvent.count({ where: { tenantId: tid, detail: { contains: id } } }), toldOf = (name: string) => P.appNotification.findMany({ where: { tenantId: tid, title: { contains: `${tag} ${name}` } }, select: { title: true, body: true, recipientUserId: true } });
+  const clean = (c: Any) => NO_CLAIM.every((x) => c[x] === null), once14 = (box: string[], want: number) => box.length === want && new Set(box).size === want;
+
+  const c14 = await lineCampaign("ส่งต่อ"), a14 = at14(), box14: string[] = [], want14 = (await MKT.previewCampaign(ctx, owner, c14)).willSend;
+  if (want14 < 4) throw new Error(`กลุ่มทดสอบรับไลน์ได้ ${want14} คน ต้องมีอย่างน้อย 4`);
+  await setDue(c14, a14);
+  await diesAt(box14, 3, (deps) => MKT.sendDueCampaigns({ now: a14, deps }));
+  const mid14 = await row(c14), busy14 = await due14(a14, box14, 5 * MIN); await MKT.campaignStats(ctx, owner, c14); const seen14 = await row(c14);
+  const next14 = await due14(a14, box14, 45 * MIN), end14 = await row(c14), t14 = await tally(c14);
+  console.log(`    [ส่งต่อ] ระหว่างดับ ${mid14.status} · รอบที่มาก่อนหมดอายุ ${j(busy14)} · รอบถัดไป ${j(next14)} · ${end14.status} ${j(t14)} · ตัวส่งถูกเรียก ${box14.length}/${want14}`);
+  chk("CA.14", "โปรเซสดับกลางคัน: สถานะยังเป็นตั้งเวลา · การจองที่ยังไม่หมดอายุไม่ถูกแย่ง · เปิดสถิติไม่ขยับใบ · รอบถัดไปส่งต่อจนครบคนละครั้งเดียว แล้วล้างช่องจอง", mid14.status === "SCHEDULED" && !!mid14.sendClaimId && busy14.campaigns === 0 && seen14.updatedAt.getTime() === mid14.updatedAt.getTime() && seen14.sendClaimId === mid14.sendClaimId && seen14.stats?.sent === 2 && next14.campaigns === 1 && once14(box14, want14) && end14.status === "SENT" && !!end14.sentAt && clean(end14) && t14.SENT === want14 - 1 && !t14.PENDING && !t14.SENDING, j([mid14.status, busy14, next14, t14, box14.length, want14, end14.status]));
+  await settle(c14);
+
+  const c15 = await lineCampaign("ค้างนาน"), a15 = at14(), box15: string[] = []; await setDue(c15, a15);
+  await diesAt(box15, 2, (deps) => MKT.sendDueCampaigns({ now: a15, deps })); await MKT.campaignStats(ctx, owner, c15);
+  const late15 = await due14(a15, box15, 49 * HOUR), again15 = await due14(a15, box15, 51 * HOUR), end15 = await row(c15), told15 = await toldOf("ค้างนาน"), ops15 = await opsN(c15);
+  console.log(`    [ค้างเกิน 48 ชม.] ${j(late15)} ${end15.status} ${j(await tally(c15))} · แจ้ง ${j(told15)}`);
+  chk("CA.15", "ค้างเกิน 48 ชม. (มีคนเปิดสถิติ): ไม่ส่งโปรเก่า ปิดเป็นส่งไม่ครบ แจ้งคนตั้งเวลา + บันทึกเหตุครั้งเดียว", late15.campaigns === 0 && again15.campaigns === 0 && box15.length === 2 && end15.status === "SENT" && !!end15.sentAt && clean(end15) && told15.length === 1 && told15[0].recipientUserId === owner.userId && /ส่งไม่ครบ/.test(told15[0].title) && ops15 === 1, j([late15, box15.length, end15.status, told15.length, ops15]));
+  await settle(c15);
+
+  const bad16: string[] = [];
+  const create0 = P.mktRecipient.createMany;
+  for (const [k, where] of [["ก่อนสร้างแถว", "ก่อน"], ["หลังสร้างแถว", "หลัง"], ["หลังคนที่สอง", "คน"]] as [string, string][]) {
+    const id = await lineCampaign(`ยกเลิก${k}`), at = at14(), box: string[] = []; await setDue(id, at);
+    let said: Any = null; const stop = async () => { said = await MKT.cancelCampaign(ctx, owner, id); };
+    if (where !== "คน") P.mktRecipient.createMany = async (a: Any) => { if (where === "ก่อน") await stop(); const r = await create0(a); if (where === "หลัง") await stop(); return r; };
+    try { await due14(at, box, 0, async (n) => { if (where === "คน" && n === 2) await stop(); }); } finally { P.mktRecipient.createMany = create0; }
+    const t = await tally(id), c = await row(id), allowed = where === "คน" ? 2 : 0;
+    console.log(`    [ยกเลิก${k}] ตอบ ${j(said)} · ออก ${box.length} · ${c.status} ${j(t)}`);
+    if (!said || box.length !== allowed || c.status !== "CANCELLED" || !clean(c) || t.PENDING || t.SENDING || said.alreadySent + said.inFlight !== allowed) bad16.push(`${k}: ${j([said, box.length, c.status, t])}`);
+    await settle(id);
+  }
+  chk("CA.16", "ยกเลิกแทรก (ก่อนสร้างแถวผู้รับ · หลังสร้าง · หลังคนที่สอง): ไม่มีข้อความออกหลังคำตอบยกเลิก · คำตอบบอกจำนวนที่ออกไปแล้ว", bad16.length === 0, bad16.join(" ‖ "));
+
+  const pm = (await prisma.membership.findFirst({ where: { tenantId: tid, userId: E.users.staff.pook.userId } }))! as Any, pook = { userId: pm.userId, role: pm.role, unitAccess: pm.unitAccess, permissions: pm.permissions };
+  const hand = async (name: string, by: string) => { const id = await lineCampaign(name), at = at14(), box: string[] = []; await diesAt(box, 2, (deps) => MKT.sendCampaignV2({ ...ctx, actorUserId: by }, pook, id, { now: at, deps })); const mid = await row(id), r = await due14(at, box, HOUR); return { id, box, mid, r, end: await row(id) }; };
+  const h1 = await hand("กดเอง", pook.userId), h2 = await hand("คนสั่งหายไป", `${tag}-ไม่มีคนนี้`), told17 = await toldOf("คนสั่งหายไป");
+  console.log(`    [กดเองแล้วดับ] ${h1.mid.status}/${h1.mid.sendClaimBy === pook.userId} → ${j(h1.r)} ${h1.end.status} ออก ${h1.box.length} · [คนสั่งไม่อยู่ในร้าน] ${j(h2.r)} ${h2.end.status} ออก ${h2.box.length} แจ้ง ${j(told17)}`);
+  chk("CA.17", "กดส่งเองแล้วโปรเซสดับ: คงเป็นร่าง จำคนสั่ง งานตามเวลาส่งต่อให้ครบ · คนสั่งไม่อยู่ในร้าน = ไม่ส่งต่อ ปิดเป็นส่งไม่ครบ แจ้งทั้งร้าน", h1.mid.status === "DRAFT" && h1.mid.sendClaimBy === pook.userId && h1.r.campaigns === 1 && once14(h1.box, want14) && h1.end.status === "SENT" && clean(h1.end) && h2.r.campaigns === 0 && h2.box.length === 2 && h2.end.status === "SENT" && clean(h2.end) && told17.length === 1 && told17[0].recipientUserId === null, j([h1.r, h1.box.length, h1.end.status, h2.r, h2.box.length, h2.end.status, told17]));
+  await settle(h1.id); await settle(h2.id);
+
+  const c18 = await lineCampaign("กำลังส่ง"), box18: string[] = []; let mid18: Any[] = [];
+  await MKT.sendCampaignV2(ctx, owner, c18, { deps: out(box18, async (n) => { if (n === 1) mid18 = [await rest("GET", ["campaigns", c18], undefined), await rest("PATCH", ["campaigns", c18], { name: `${tag} แทรก` })]; }) });
+  const after18 = await rest("GET", ["campaigns", c18], undefined);
+  chk("CA.18", "ระหว่างส่ง: GET sending: true · PATCH = 409 บอกว่ายกเลิกได้ · ส่งจบ sending: false", mid18[0]?.body?.sending === true && mid18[1]?.status === 409 && /ยกเลิก/.test(mid18[1]?.body?.error?.message_th ?? "") && after18.body?.sending === false && after18.body?.status === "SENT" && once14(box18, want14), j([mid18.map((x) => [x?.status, x?.body?.sending, x?.body?.error?.message_th]), after18.body?.sending, box18.length]));
+  await settle(c18);
   const sentAny = await P.mktRecipient.count({ where: { campaignId: { in: made.campaigns }, status: "SENT" } });
   chk("CA.6", "ไม่มีข้อความออกจริงจากชุดนี้", sentAny === 0, String(sentAny));
 } catch (e) {

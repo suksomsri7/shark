@@ -269,7 +269,7 @@ const SEND_OVER = { ...NOT_SENDING, sendClaimBy: null, sendStartedAt: null };
 const free = (now: Date): Prisma.MktCampaignWhereInput => ({ OR: [{ sendClaimedAt: null }, { sendClaimedAt: { lt: new Date(now.getTime() - CAMPAIGN_LEASE_MS) } }] });
 /** งานตามเวลาต้องทำใบนี้ไหม: ถึงเวลาที่ตั้งไว้ หรือคนกดส่งเองแล้วค้าง */
 const isDue = (row: CampaignRow, now: Date): boolean =>
-  row.status !== "CANCELLED" && !campaignSending(row, now) && ((row.status === "SCHEDULED" && !!row.scheduledAt && row.scheduledAt.getTime() <= now.getTime()) || (!!row.sendClaimBy && !!row.sendStartedAt));
+  row.status !== "CANCELLED" && !campaignSending(row, now) && ((row.status === "SCHEDULED" && !!row.scheduledAt && row.scheduledAt.getTime() <= now.getTime()) || (!!row.sendClaimBy && !!row.sendStartedAt && row.sendStartedAt.getTime() <= now.getTime()));
 /** ส่วนของใบที่แผนส่งคิดจากมัน — เปลี่ยนระหว่างอ่านกับจอง = แผนใช้ไม่ได้ */
 const sendable = (row: CampaignRow): string =>
   JSON.stringify([row.name, row.channels, row.content, row.variantB, row.holdoutPct, row.segmentJson, row.memberSystemId, row.attachVoucherTemplateId, row.couponCode, row.scheduledAt]);
@@ -1261,7 +1261,7 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
         {
           OR: [
             { status: "SCHEDULED", scheduledAt: { not: null, lte: start } },
-            { status: { not: "CANCELLED" }, sendClaimBy: { not: null }, sendStartedAt: { not: null } },
+            { status: { not: "CANCELLED" }, sendClaimBy: { not: null }, sendStartedAt: { not: null, lte: start } },
           ],
         },
       ],
