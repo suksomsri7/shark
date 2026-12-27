@@ -284,7 +284,7 @@ function Consent({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
             <Text style={[styles.tagT, { color: c.text }]}>{nameOf(x)}</Text>
             <View style={x.row === "marketing" && (p.marketing === undefined ? styles.sub2 : styles.sub3)}>
               {stateOf(x, `crm.contact.${x.row}`)}
-              {x.row === "marketing" && from && !x.saving ? <Text testID="crm.contact.marketing-from" style={[styles.sub, { color: c.textDim }]}>{[from.by ? t(from.by) : null, atText(from.at, Date.now(), lang)].filter(Boolean).join(" · ")}</Text> : null}
+              {x.row === "marketing" && from && !x.saving ? <Text testID="crm.contact.marketing-from" style={[styles.sub, { color: c.textDim }]}>{`${t(from.by)} · ${atText(from.at, Date.now(), lang)}`}</Text> : null}
             </View>
             {pair(x, `crm.contact.${x.row}`, true)}
           </View>

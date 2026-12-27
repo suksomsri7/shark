@@ -32,11 +32,17 @@ export function mainRows(p: Values): MainRow[] {
   ];
 }
 
-const BY: Record<string, "by_self" | "by_staff" | "by_chat" | "by_file" | "by_other"> = { CUSTOMER_SELF: "by_self", PORTAL: "by_self", UNSUBSCRIBE: "by_self", SIGNUP_FORM: "by_self", LIFF: "by_self", WEB_FORM: "by_self", STAFF: "by_staff", CHAT: "by_chat", IMPORT: "by_file", API: "by_other" };
-/** ใต้แถวข่าวสาร: ใครบันทึก เมื่อไร · null = ไม่รู้ (ไม่มา · ไม่เคยถาม · บันทึกล่าสุดไม่ตรงกับค่าที่ใช้อยู่ = ไม่อ้าง) · ที่มาที่ไม่รู้จัก = บอกแค่เวลา */
-export function marketingFrom(p: Pick<ContactFull, "optOut" | "marketing">): { by: (typeof BY)[string] | null; at: string } | null {
+/** ที่มาของแถวข่าวสาร → คำบนจอ (ข้อความอยู่ที่ strings4.ts by_* ที่เดียว)
+ *  🔴 หลักฐานตามกฎหมาย: ห้ามเขียนว่า "ลูกค้ายืนยัน/กรอกเอง" ถ้าระบบพิสูจน์ไม่ได้ — ไม่มีแบบฟอร์มหรือหน้าลูกค้าตัวไหนของเซิร์ฟเวอร์เขียนแถวนี้เลย ผู้เขียนมีแค่ contacts.ts setOptOut กับการรวมลูกค้า:
+ *    คนกดในแอป/เว็บ = STAFF · คีย์/AI = API · ค่าอื่นทั้งหมด (CUSTOMER_SELF PORTAL UNSUBSCRIBE SIGNUP_FORM LIFF WEB_FORM CHAT IMPORT) = แถวเก่าที่คีย์ภายนอกอ้างที่มาเอง (ก่อน C2b ข้อ 16) ⇒ "ผ่านระบบภายนอก" เหมือนกัน
+ *    (กดเลิกรับจากอีเมล = แถวช่องทาง EMAIL ไม่ใช่แถวนี้)
+ *  เมื่อเซิร์ฟเวอร์มีแบบฟอร์มที่เขียนแถวนี้เองจริง ค่อยเพิ่มคำ "ลูกค้ากรอกเอง" ให้ค่านั้น */
+type From = "by_staff" | "by_outside" | "by_unknown";
+const BY: Record<string, From> = { STAFF: "by_staff", ...Object.fromEntries(["API", "CUSTOMER_SELF", "PORTAL", "UNSUBSCRIBE", "SIGNUP_FORM", "LIFF", "WEB_FORM", "CHAT", "IMPORT"].map((k) => [k, "by_outside" as const])) };
+/** ใต้แถวข่าวสาร: ใครบันทึก เมื่อไร · null = ไม่รู้ (ไม่มา · ไม่เคยถาม · บันทึกล่าสุดไม่ตรงกับค่าที่ใช้อยู่ = ไม่อ้าง · เพิ่งกดและยังไม่ได้เวลาจากเซิร์ฟเวอร์) · ที่มาที่ไม่รู้จัก = คำกลาง ไม่เดา */
+export function marketingFrom(p: Pick<ContactFull, "optOut" | "marketing">): { by: From; at: string } | null {
   const m = p.marketing;
-  return m && m.granted === !p.optOut ? { by: BY[m.source] ?? null, at: m.at } : null;
+  return m && m.at && m.granted === !p.optOut ? { by: BY[m.source] ?? "by_unknown", at: m.at } : null;
 }
 
 export type Choice = { key: "yes" | "no"; yes: boolean; label: "marketingYes" | "marketingNo" | "trackingYes" | "trackingNo" | "consentYes" | "consentNo" };
@@ -70,7 +76,7 @@ export function consentCommand(row: ConsentRow, yes: boolean, /** ลูกค�
   const optOut = !yes;
   if (row === "marketing")
     return { name: "optout", body: optOut, go: async (s, id, k) => confirm((await crmApi.setOptOut(s, id, optOut, k))?.marketingOptOut, optOut), // เวลา/ที่มาจริงมาจากการโหลดซ้ำ (consentSheet.ts) · ระหว่างนั้นปุ่มที่กดต้องไฮไลต์แล้ว
-      patch: (d) => withContact(d, { optOut, ...(d.contact.marketing === undefined ? {} : { marketing: { granted: !optOut, source: "STAFF", at: new Date().toISOString() } }) }) };
+      patch: (d) => withContact(d, { optOut, ...(d.contact.marketing === undefined ? {} : { marketing: { granted: !optOut, source: "STAFF", at: "" /* เวลาเครื่องไม่ใช่หลักฐาน */ } }) }) };
   if (row === "tracking")
     return { name: "tracking", body: optOut, go: async (s, id, k) => confirm((await crmApi.setTracking(s, id, optOut, k))?.trackingOptOut, optOut), patch: (d) => withContact(d, { trackingOptOut: optOut }) };
   const channel = row.slice(3);
