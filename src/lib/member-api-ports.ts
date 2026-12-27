@@ -27,6 +27,7 @@ import {
 import {
   audienceChange,
   registerMemberCampaignPort,
+  sentFields,
   type CampaignPortCtx,
   type CampaignPortInput,
   type MemberActor,
@@ -95,7 +96,8 @@ export function registerMemberApiPorts(): void {
         attachVoucherTemplateId: cur.attachVoucherTemplateId,
         couponCode: cur.couponCode,
       };
-      return updateCampaignV2(ctx, actor, id, asSaveInput(input, base));
+      // `base` เติมค่าเดิมทุกช่อง ⇒ บริการแยกไม่ออกว่าผู้เรียกส่งช่องไหนมาเอง: บอกรายชื่อช่องไปด้วย · `seenAt` = ใบที่ `base` มาจาก (ถูกแก้หลังจากนี้ = ไม่เขียนทับ)
+      return updateCampaignV2(ctx, actor, id, asSaveInput(input, base), { sent: sentFields(input), seenAt: input.expectedUpdatedAt ? new Date(input.expectedUpdatedAt) : cur.updatedAt });
     },
     async preview(c, actor, id) {
       return previewCampaign(await toCtx(c, false), actor, id);

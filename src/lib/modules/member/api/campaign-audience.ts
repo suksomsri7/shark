@@ -33,6 +33,15 @@ export function audienceChange(input: AudienceInput): AudienceChange {
   return input.segmentId === null ? { definition: { groups: [] } } : { keep: true };
 }
 
+/** ช่องของแคมเปญที่ผู้เรียกส่งมาเองจริง ๆ (ไม่นับ `definition: null` ลอย ๆ ซึ่งแปลว่าคงกลุ่มเดิม) */
+export function sentFields(input: Record<string, unknown>): string[] {
+  const keep = audienceChange(input).keep === true;
+  return Object.keys(input).filter((k) => input[k] !== undefined && k !== "expectedUpdatedAt" && !(keep && (k === "segmentId" || k === "definition")));
+}
+
+/** 🔴 ส่ง "สาระการส่ง" มาเอง (เวลา · ผู้รับ · voucher · ช่องทาง · ข้อความ — ทุกช่องยกเว้นชื่อ) = ผู้เรียกรับผิดชอบการส่งใบที่ตั้งเวลาไว้แทนคนเดิม · แก้ชื่ออย่างเดียว = คนเดิม */
+export const takesOver = (sent: readonly string[]): boolean => sent.some((k) => k !== "name");
+
 export function requireOneAudience(input: AudienceInput): void {
   if (twoAudiences(input)) throw nothingWritten(new ApiError(422, "unprocessable", ONE_AUDIENCE_TH, "Send either segmentId or definition, not both."));
 }
@@ -47,8 +56,8 @@ export const UNREADABLE_TH = "อ่านกลุ่มเป้าหมา�
 /** กลุ่มเป้าหมายใช้ส่งไม่ได้ — REST ตอบ 422 ชี้ช่อง `definition` (`audience422`) */
 export class AudienceError extends MemberInputError {}
 
-/** `memberSystemId` = เจ้าของใบรุ่นเก่า · `firstGen` = ใบจากหน้าการตลาดรุ่นแรกที่ถูกแก้แล้ว (marketing/campaigns.ts) — ไม่ใช่เงื่อนไขของกลุ่ม */
-const MARKS = ["memberSystemId", "firstGen"];
+/** `memberSystemId` = เจ้าของใบรุ่นเก่า · `firstGen` = ใบจากหน้าการตลาดรุ่นแรกที่ถูกแก้แล้ว · `voucherMark` = แบบ voucher ตอนที่ผู้รับผิดชอบยืนยัน (marketing/campaigns.ts) — ไม่ใช่เงื่อนไขของกลุ่ม */
+const MARKS = ["memberSystemId", "firstGen", "voucherMark"];
 const FROZEN_KEYS = ["definition", "segmentId", "name", ...MARKS];
 const LEGACY_KEYS = ["tier", "minSpentSatang", "inactiveDays", ...MARKS];
 const only = (o: Rec, keys: string[]): boolean => Object.keys(o).every((k) => keys.includes(k));
@@ -138,6 +147,9 @@ export async function audience422<T>(run: Promise<T>): Promise<T> {
 
 /** ใบจากหน้าการตลาดรุ่นแรก (คอลัมน์ `channels` ว่าง หรือเคยว่างแล้วถูกแก้ = `segmentJson.firstGen`) — แก้ได้ แต่ส่งไม่ได้ · ใช้กับแถวดิบ ก่อน `campaignMessage` เติมช่องทาง */
 export const isFirstGen = (row: { channels?: string[] | null; segmentJson?: unknown }): boolean => (row.channels ?? []).length === 0 || rec(row.segmentJson).firstGen === true;
+
+/** ลายนิ้วมือของแบบ voucher ที่ผู้รับผิดชอบการส่งยืนยันไว้ (`describeTemplate().mark`) · ไม่มี = ใบที่ตั้งเวลาก่อนมีด่านนี้ */
+export const voucherMark = (segmentJson: unknown): string | null => { const v = rec(segmentJson).voucherMark; return typeof v === "string" && v ? v : null; };
 
 const LEGACY_TITLE = "ข่าวสารจากร้าน";
 

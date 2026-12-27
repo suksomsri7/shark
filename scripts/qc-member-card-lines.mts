@@ -1095,27 +1095,28 @@ chk("PT.11", "ยืนยันการ์ดแล้วใบจะไม่
 
   // แทรกทุกจุด: คนสิทธิ์น้อยแก้ระหว่างที่เจ้าของกำลังบันทึก/ยืนยัน/กดส่ง
   const EVB = { email: { subject: "ส", body: "ของพนักงาน" } };
-  const sweep = async (from: Any, main: (d: Any) => Promise<Any>, side: () => Promise<Any>, after = true) => {
+  const sweep = async (from: Any, main: (d: Any) => Promise<Any>, side: () => Promise<Any>, cap = 0) => {
     let pts = 0, late = 0; const bad: string[] = [];
     for (let i = 0; i < 80; i++) {
       let k = 0, hit = "", busy = false; const bodies: string[] = [];
       const x = await rc(from, [], async (d) => {
         const dd = { ...d, email: async (q: Any) => { bodies.push(q.body); return d.email(q); } };
         onOp = async (m, o) => { if (busy || hit || k++ !== i) return; busy = true; hit = `${m}.${o}`; await side().catch(() => null); busy = false; };
-        const a = await main(dd).then((v: Any) => v, (e: Any) => `ERR ${e.message}`); onOp = null; if (after) { await dueAt()(dd); await dueAt(DAYS + 2 * HOURLY)(dd); } return a;
+        const a = await main(dd).then((v: Any) => v, (e: Any) => `ERR ${e.message}`); onOp = null; await dueAt()(dd); await dueAt(DAYS + 2 * HOURLY)(dd); return a;
       });
       if (!hit) break;
       pts++; if (/ERR (แคมเปญนี้เพิ่งถูกแก้|แคมเปญหรือแบบ voucher)/.test(x.out)) late++;
-      if (x.c.scheduledBy === "u" && (issued(x).length > 0 || bodies.includes("ของพนักงาน"))) bad.push(`#${i} ${hit} ออก ${issued(x).length} ${j(bodies)} ${x.out.slice(0, 600)}`);
+      if (x.c.scheduledBy === "u" && (issued(x).length > cap || bodies.includes("ของพนักงาน"))) bad.push(`#${i} ${hit} ออก ${issued(x).length} ${j(bodies)} ${x.out.slice(0, 600)}`);
     }
     return { pts, late, bad };
   };
   const plainB = held("u", { attachVoucherTemplateId: null }), evil = () => viaOp(S1, "campaigns.update", { attachVoucherTemplateId: BIG, content: EVB }), all = () => viaOp(S1, "campaigns.update", { definition: { groups: [] } });
   const cardB = await ask(plainB, { content: { email: { subject: "ส", body: "ของเจ้าของ" } } });
   const sw = { ชื่อ: await sweep(plainB, () => viaOp(BOSS, "campaigns.update", { name: "ชื่อเจ้าของ" }), evil), ชื่อกับกลุ่ม: await sweep(held("st"), () => viaOp(BOSS, "campaigns.update", { name: "ชื่อเจ้าของ" }), all), ยืนยันการ์ดแก้ข้อความ: await sweep(plainB, () => conf(BOSS, cardB.payload), () => viaOp(S1, "campaigns.update", { attachVoucherTemplateId: BIG })) };
+  const stRow = held("st"), wide = await sweep(stRow, () => viaOp(BOSS, "campaigns.update", { content: { email: { subject: "ส", body: "ของเจ้าของ" } }, expectedUpdatedAt: stRow.updatedAt.toISOString() }), all, 4); // เจ้าของเห็นกลุ่ม 4 คน พนักงานขยายเป็นทุกคน (6)
   const press = await sweep(plainB, () => MKT.sendCampaignV2(cx(BOSS), BOSS, ID, {}), evil);
   console.log(`    แทรก: ${j(sw)}\n    กดส่งก่อนเวลา: ${j(press)}`);
-  chk("RS.2", "พนักงานแก้ voucher/ข้อความ/กลุ่มแทรกทุกจุดระหว่างที่เจ้าของแก้ชื่อหรือยืนยันการ์ด: ของพนักงานไม่ออกด้วยสิทธิ์เจ้าของสักจุด · คนที่มาทีหลังได้ 409/ให้เสนอใหม่", Object.values(sw).every((x) => x.pts >= 5 && x.bad.length === 0 && x.late > 0), j(sw));
+  chk("RS.2", "พนักงานแก้ voucher/ข้อความ/กลุ่มแทรกทุกจุดระหว่างที่เจ้าของแก้ชื่อหรือยืนยันการ์ด: ของพนักงานไม่ออกด้วยสิทธิ์เจ้าของสักจุด · คนที่มาทีหลังได้ 409/ให้เสนอใหม่", [...Object.values(sw), wide].every((x) => x.pts >= 5 && x.bad.length === 0 && x.late > 0) && wide.late >= wide.pts - 1, j([sw, wide]));
   chk("RS.3", "เจ้าของกดส่งใบก่อนเวลา: พนักงานแก้หลังจากที่คำสั่งอ่านใบแล้ว = 409 ไม่รับผิดชอบแทน (แก้ก่อนอ่าน = คำตอบบอก voucher ที่แนบ)", press.pts >= 4 && press.late === press.pts - 1 && press.bad.length === 1 && press.bad[0]!.includes("voucher ที่แนบ"), j(press));
 
   // ส่งสาระการส่งมาเอง = รับผิดชอบทั้งใบ และถูกบอก

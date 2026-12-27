@@ -34,6 +34,8 @@ export type CampaignPortInput = {
   attachVoucherTemplateId?: string | null;
   couponCode?: string | null;
   scheduledAt?: string | null;
+  /** ใบที่ผู้เรียกอ่านไป (`updatedAt`) — ใบถูกแก้หลังจากนั้น = 409 */
+  expectedUpdatedAt?: string;
 };
 
 export type CampaignTestInput = { channel?: string | null };
@@ -41,8 +43,8 @@ export type CampaignTestInput = { channel?: string | null };
 export type MemberCampaignPort = {
   list(c: CampaignPortCtx, actor: MemberActor): Promise<unknown>;
   get(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
-  create(c: CampaignPortCtx, actor: MemberActor, input: CampaignPortInput): Promise<{ id: string }>;
-  /** `note` (อังกฤษ) + `note_th` (ไทย) = บันทึกแล้วแต่แคมเปญจะไม่ถูกส่งเอง (เวลาส่งเดิมผ่านไปแล้ว · ใบรุ่นเก่า) หรือส่งไม่ได้เลย (ใบรุ่นแรก) */
+  create(c: CampaignPortCtx, actor: MemberActor, input: CampaignPortInput): Promise<{ id: string; note?: string; note_th?: string }>;
+  /** `note` (อังกฤษ) + `note_th` (ไทย) = ใบที่ตั้งเวลาไว้จะส่งด้วยสิทธิ์ของใคร แนบ voucher อะไร · หรือบันทึกแล้วแต่จะไม่ถูกส่งเอง/ส่งไม่ได้เลย เพราะอะไร */
   update(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignPortInput): Promise<{ id: string; note?: string; note_th?: string }>;
   preview(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   testSend(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignTestInput): Promise<unknown>;

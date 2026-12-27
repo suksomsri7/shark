@@ -54,7 +54,7 @@ const members = async (ctx: Scope, where: Prisma.CustomerWhereInput): Promise<nu
 
 /** คำเตือน: `pub` = ฉบับที่คืน AI ภายนอก (ไม่มีจำนวนคน — จำนวนนับทั้งระบบ) */
 export type AudienceWarning = { text: string; pub: string };
-export type AudienceCard = { text: string; warn: AudienceWarning[]; /** กลุ่มที่บันทึกไว้ + ลายนิ้วมือของเงื่อนไขที่การ์ดแสดง — ตอนลงมือต้องยังเป็นเงื่อนไขนี้ (`segmentUnchanged`) */ seen?: { segmentId: string; hash: string } };
+export type AudienceCard = { text: string; warn: AudienceWarning[]; /** กลุ่มที่บันทึกไว้ + ลายนิ้วมือของเงื่อนไขที่การ์ดแสดง — ตอนลงมือต้องยังเป็นเงื่อนไขนี้ (`segmentUnchanged`) */ seen?: { segmentId: string; hash: string }; /** จำนวนคนที่ `text` บอก (คนที่ถูกจำกัดสาขาไม่เห็น) */ people?: number };
 
 const segmentRow = (ctx: Scope, id: string) => tenantDb(ctx).memberSegment.findFirst({ where: { id }, select: { name: true, definition: true, scope: true, ownerUserId: true } });
 
@@ -107,7 +107,7 @@ export async function audienceCard({ create, input, stored, tenantId, systemId, 
               : before.hash !== audienceHash(after) && (n === before.n || before.both < n) // แคบลงโดยไม่มีคนใหม่ = ไม่เตือน
                 ? [same(CHANGED)]
                 : [];
-    return { text, warn, ...(segmentId ? { seen: { segmentId, hash: audienceHash(after) } } : {}) };
+    return { text, warn, ...(numbers ? { people: n } : {}), ...(segmentId ? { seen: { segmentId, hash: audienceHash(after) } } : {}) };
   } catch (e) {
     if (e instanceof MemberInputError) return e.message === UNREADABLE_TH ? { text: UNREADABLE_TH, warn: [same("⚠ อ่านกลุ่มเป้าหมายไม่ออก — คำสั่งนี้จะไม่สำเร็จ ต้องส่งกลุ่มใหม่มาด้วย")] } : { text: `เงื่อนไขใช้ไม่ได้ — ${clean(e.message)}`, warn: [same("⚠ เงื่อนไขกลุ่มใช้ไม่ได้ — คำสั่งนี้จะไม่สำเร็จ")] };
     return { text: "ระบบอ่านกลุ่มเป้าหมายไม่ได้ — เปิดดูก่อนอนุมัติ", warn: [same(UNKNOWN)] };
