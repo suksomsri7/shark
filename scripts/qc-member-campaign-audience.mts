@@ -5,6 +5,9 @@
 //   CA.14–CA.18 (การจองใบ) ใช้ตัวส่งจำลองทุกช่อง · "โปรเซสดับ" = ตัวส่งที่ไม่ตอบกลับมา แล้วเรียกงานตามเวลาของเวลาถัดไป
 //   CA.19–CA.23 (สิทธิ์ของคนตั้งเวลา) ใช้พนักงานชั่วคราวที่ชุดนี้สร้างเอง (จำกัดสาขาป่าตอง) และตัวส่งจำลอง
 //   CA.24–CA.25 แก้แบบ voucher ใต้ใบที่ตั้งเวลาไว้ · ยกเลิกชนรอบส่งที่เพิ่งเริ่ม (ตัวส่งจำลอง)
+//   CA.26 กดส่งใบที่ถึงเวลาแล้วสะดุดหลังมีคนได้รับไป 2 คน แล้วแบบ voucher ถูกแก้ = ปิดเป็นส่งไม่ครบ ไม่กลับเป็นร่าง (ตัวส่งจำลอง)
+//   🔴 ห้ามรันชุดนี้ซ้อนกันสองที่ (ตัวเก็บกวาดต้นชุดลบของทุกรอบที่มีป้าย `QCAUD-` รวมรอบที่กำลังวิ่ง) — ตรวจต้นชุด: เจอของที่เพิ่งสร้างไม่เกิน 10 นาที = หยุด ไม่ลบ
+//   🔴 ห้ามรันพร้อม `qc-member-m3.2` (ชุดนั้นเปลี่ยนเพดานข้อความของร้านเดียวกันชั่วคราว และทั้งสองชุดกินเพดานแคมเปญต่อเดือนร่วมกัน) — ตรวจไม่ได้จากในชุดนี้ ผู้รันต้องดูเอง
 //   สร้างและลบของตัวเองทั้งหมด (รันซ้ำได้) · ใช้เพดานแคมเปญต่อเดือนของร้าน: เหลือไม่พอ = หยุดบอกตรง ๆ ตั้งแต่ต้น
 // requires: member-seed
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,6 +33,13 @@ const dropVouchersWhere = async (where: Any) => {
 };
 const dropVouchers = (id: string) => dropVouchersWhere({ originRef: { path: ["campaignId"], equals: id } });
 /** ของค้างจากรอบก่อนที่ถูกตัดกลางคัน — เฉพาะที่มีป้ายของชุดนี้ (`QCAUD-` · อีเมล `qcaud-…@qc.invalid`) ห้ามแตะของชุดอื่น · เรียกก่อนสร้างของรอบนี้ */
+const RUNNING_MS = 10 * 60_000;
+/** มีรอบอื่นของชุดนี้กำลังวิ่ง (หรือเพิ่งถูกตัด) — ชุดนี้สร้างของเรื่อย ๆ ตลอดรอบ ⇒ ชิ้นล่าสุดอายุน้อย = ห้ามลบ */
+const refuseIfRunning = async () => {
+  const where = { tenantId: tid, name: { startsWith: "QCAUD-" }, createdAt: { gte: new Date(Date.now() - RUNNING_MS) } };
+  const newest = (await Promise.all([P.apiKey, P.mktCampaign, P.voucherTemplate].map((m) => m.findFirst({ where, orderBy: { createdAt: "desc" }, select: { name: true, createdAt: true } })))).filter(Boolean).sort((a: Any, b: Any) => b.createdAt - a.createdAt)[0] as Any;
+  if (newest) throw new Error(`หยุด ไม่ลบอะไร: มีรอบอื่นของชุดนี้กำลังวิ่งหรือเพิ่งถูกตัดกลางคัน ("${newest.name}" สร้างเมื่อ ${Math.round((Date.now() - newest.createdAt.getTime()) / 1000)} วินาทีก่อน) — ห้ามรันซ้อน ถ้าไม่มีรอบอื่นแล้วให้รออีก ${Math.ceil((RUNNING_MS - (Date.now() - newest.createdAt.getTime())) / 60_000)} นาทีแล้วรันใหม่`);
+};
 const sweepStale = async () => {
   const mine = { tenantId: tid, name: { startsWith: "QCAUD-" } }, idsOf = async (m: Any, where: Any): Promise<string[]> => (await m.findMany({ where, select: { id: true } })).map((x: Any) => x.id);
   const camps = await idsOf(P.mktCampaign, mine), tpls = await idsOf(P.voucherTemplate, mine), users = await idsOf(P.user, { email: { startsWith: "qcaud-", endsWith: "@qc.invalid" } }), n: Record<string, number> = { แคมเปญ: camps.length, "แบบ voucher": tpls.length, ผู้ใช้: users.length };
@@ -50,6 +60,7 @@ try {
   const scope = await mq.resolveMemberScope(prisma);
   if (!scope) throw new Error("ยังไม่ได้ seed");
   tid = scope.tenantId; const SYS = scope.systemId;
+  await refuseIfRunning();
   await sweepStale();
   const E = JSON.parse(readFileSync(mq.MQC.expectedPath, "utf8"));
   const MKT = (await import("@/lib/modules/marketing" as string)) as Any;
@@ -73,7 +84,7 @@ try {
   const row = (id: string) => P.mktCampaign.findUnique({ where: { id } });
   const FUTURE = new Date(Date.now() + 400 * 86_400_000), content = { push: { title: "ทดสอบ", body: "ข้อความทดสอบ {ชื่อ}" } };
 
-  const NEED = 43, { MEMBER_LIMITS } = (await import("@/lib/modules/member" as string)) as Any, cap = Number(((await P.tenant.findUnique({ where: { id: tid }, select: { limits: true } }))?.limits as Any)?.member?.campaignsPerMonth ?? MEMBER_LIMITS.campaignsPerMonth);
+  const NEED = 44, { MEMBER_LIMITS } = (await import("@/lib/modules/member" as string)) as Any, cap = Number(((await P.tenant.findUnique({ where: { id: tid }, select: { limits: true } }))?.limits as Any)?.member?.campaignsPerMonth ?? MEMBER_LIMITS.campaignsPerMonth);
   const used = await P.mktCampaign.count({ where: { tenantId: tid, systemId: ctx.systemId, createdAt: { gte: new Date(`${new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 7)}-01T00:00:00+07:00`) } } });
   console.log(`    แคมเปญเดือนนี้ของร้าน (ไม่รวมของชุดนี้) ${used}/${cap} · ชุดนี้ใช้ไม่เกิน ${NEED}`);
   if (cap - used < NEED) throw new Error(`เพดานแคมเปญต่อเดือนของร้านทดสอบไม่พอ: เหลือ ${cap - used} ใบ ต้องใช้ ${NEED} — เป็นของชุดอื่น ชุดนี้ไม่ลบให้`);
@@ -368,6 +379,18 @@ try {
   console.log(`    [ยกเลิกชนรอบเริ่ม] ตอบ ${j(said25)} · ออก ${box25.length} · ${end25.status} ${j(n25)}`);
   chk("CA.25", "ยกเลิกชนรอบส่งที่เพิ่งเริ่ม: กดครั้งเดียวสำเร็จ · ส่งแล้ว + กำลังออก = ฉบับที่ออกจริง · ไม่มีฉบับออกหลังคำตอบ", box25.length === 1 && said25?.status === "CANCELLED" && said25.alreadySent + said25.inFlight === 1 && end25.status === "CANCELLED" && clean(end25) && n25.SENT === 1 && !n25.PENDING && !n25.SENDING, j([said25, box25.length, end25.status, n25]));
   await settle(c25);
+
+  // ═══ CA.26 — เจ้าของกดส่งใบที่ถึงเวลาแล้ว ออกไป 2 คนแล้วฐานสะดุด · แบบ voucher ถูกแก้ก่อนกด ⇒ งานตามเวลาส่งต่อไม่ได้ ═══
+  const t26 = await V.createTemplate(mctx, owner, { name: `${tag} แก้ก่อนกดส่ง`, kind: "FIXED", value: 5_000, config: { unitIds: [], stackWithCoupon: true }, validDays: 30, origin: "CAMPAIGN" }); made.templates.push(t26.id);
+  const c26 = await plan19(ctx, owner, "สะดุดหลังส่งบางคน", { attachVoucherTemplateId: t26.id, definition: unitDef(E.units.patong) }), a26 = at14(), box26: string[] = [], claim0 = P.mktRecipient.updateMany; let broke26 = false;
+  await P.mktCampaign.update({ where: { id: c26 }, data: { scheduledAt: new Date(a26.getTime() - MIN) } }); await V.updateTemplate(mctx, owner, t26.id, { value: 6_000 });
+  P.mktRecipient.updateMany = async (a: Any) => { if (!broke26 && box26.length === 2) { broke26 = true; throw new Error("ฐานสะดุด (จำลอง)"); } return claim0(a); };
+  let hand26 = ""; try { hand26 = await MKT.sendCampaignV2(ctx, owner, c26, { now: a26, deps: out(box26) }).then(() => "ส่งจบ", (e: Any) => e.message); } finally { P.mktRecipient.updateMany = claim0; }
+  const back26 = await row(c26), r26 = await due14(a26, box26, HOUR), again26 = await due14(a26, box26, 2 * HOUR), end26 = await row(c26), n26 = await tally(c26), told26 = await toldOf("สะดุดหลังส่งบางคน"), first26 = box26.length;
+  const rest26 = await MKT.sendCampaignV2(ctx, owner, c26, { now: new Date(a26.getTime() + 3 * HOUR), deps: out(box26) }).catch((e: Any) => e.message);
+  console.log(`    [สะดุดหลังส่งบางคน] กดส่ง ${hand26} → ${back26.status} เริ่มส่ง ${j(back26.sendStartedAt)} · งานตามเวลา ${j(r26)} ${end26.status} ${j(n26)} · แจ้ง ${j(told26)} · ส่งอีกครั้ง ${j(rest26)} รวม ${box26.length} คน`);
+  chk("CA.26", "กดส่งใบที่ถึงเวลา ออกไป 2 คนแล้วสะดุด + แบบ voucher ถูกแก้: ปิดเป็นส่งไม่ครบ ไม่กลับเป็นร่าง แจ้งครั้งเดียวให้เลือกกลุ่มที่ไม่รวม 2 คน · ส่งอีกครั้ง = เฉพาะคนที่เหลือ", broke26 && back26.status === "SCHEDULED" && back26.sendStartedAt === null && r26.campaigns === 0 && again26.campaigns === 0 && first26 === 2 && end26.status === "SENT" && !!end26.sentAt && clean(end26) && n26.SENT === 2 && told26.length === 1 && /ส่งไม่ครบ/.test(told26[0].title) && /ไม่รวม 2 คนที่ได้รับไปแล้ว/.test(told26[0].body) && box26.length > 2 && new Set(box26).size === box26.length, j([hand26, back26.status, r26, end26.status, n26, told26, rest26, box26.length]));
+  await settle(c26);
   const sentAny = await P.mktRecipient.count({ where: { campaignId: { in: made.campaigns }, status: "SENT" } });
   chk("CA.6", "ไม่มีข้อความออกจริงจากชุดนี้", sentAny === 0, String(sentAny));
 } catch (e) {
@@ -380,7 +403,7 @@ try {
     await dropVouchers(id);
     await P.opsEvent.deleteMany({ where: { tenantId: tid, detail: { contains: id } } });
   });
-  await d(() => P.voucherTemplate.deleteMany({ where: { id: { in: made.templates } } })); await d(() => P.appNotification.deleteMany({ where: { tenantId: tid, title: { contains: "QCAUD-" } } }));
+  await d(() => P.voucherTemplate.deleteMany({ where: { id: { in: made.templates } } })); await d(() => P.appNotification.deleteMany({ where: { tenantId: tid, title: { contains: tag } } })); // เฉพาะของรอบนี้ (หยุดเพราะมีรอบอื่นวิ่งอยู่ = ต้องไม่ลบของรอบนั้น)
   await d(() => P.campaignVariantStat.deleteMany({ where: own })); await d(() => P.mktRecipient.deleteMany({ where: own })); await d(() => P.mktCampaign.deleteMany({ where: { id: { in: made.campaigns } } }));
   for (const id of made.campaigns) await d(() => P.outboxEvent.deleteMany({ where: { tenantId: tid, type: "campaign.sent", idempotencyKey: { startsWith: `campaign.sent#${id}#` } } }));
   await d(() => P.memberSegment.deleteMany({ where: { id: { in: made.segments } } })); await d(() => P.apiKey.deleteMany({ where: { id: { in: made.keys } } }));
