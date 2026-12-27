@@ -355,9 +355,10 @@ try {
     const s3 = await confirm("u-a", STAFF_A, k.args("สาขาเดียวชื่อผิด", k.far.name));
     chk(id(53), `[คุม] ${k.kind}: ร้านสาขาเดียว + ชื่อที่ไม่เกี่ยว = ไม่พบ ไม่ลง`, !s3.ok && s3.note.includes("ไม่พบ") && (await k.count("สาขาเดียวชื่อผิด")) === 0, s3);
     // เหลือสาขาเดียว แต่ชื่อที่ระบุเป็นชื่อเต็มของที่อื่นในร้าน (ปิดไปแล้ว · คนละชนิด) = ตั้งใจหมายถึงที่นั่น ⇒ ห้ามลงสาขานี้แทน
-    await mkClosed(k.n === 1 ? "BOOKING" : "QUEUE", "เหนือ");
+    const gone = await mkClosed(k.n === 1 ? "BOOKING" : "QUEUE", "เหนือ");
     const s4 = await confirm("u-owner", OWNER, k.args("สาขาเดียวแต่ชื่อที่ปิดแล้ว", "เหนือ"));
     chk(id(54), `${k.kind}: เหลือสาขาเดียว + ระบุชื่อเต็มของสาขาที่ปิดแล้ว = ไม่ลงสาขาที่เหลือ · ใบยังรอ`, !s4.ok && s4.status === "PENDING" && (await k.count("สาขาเดียวแต่ชื่อที่ปิดแล้ว")) === 0, s4);
+    await prisma.businessUnit.delete({ where: { id: gone.id } }); // รอบของอีก kind ใช้คำว่า "เหนือ" เป็นคำบางส่วน
     if (k.n === 1) await mkUnit("HOTEL", "หนือ");
     const s5 = await confirm("u-owner", OWNER, k.args("สาขาเดียวแต่ชื่อต่างชนิด", "หนือ"));
     chk(id(55), `${k.kind}: เหลือสาขาเดียว + ระบุชื่อเต็มของกิจการคนละชนิด = ไม่ลงสาขาที่เหลือ`, !s5.ok && (await k.count("สาขาเดียวแต่ชื่อต่างชนิด")) === 0, s5);
