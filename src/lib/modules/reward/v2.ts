@@ -16,10 +16,8 @@
 import type { Prisma, Reward as RewardRow, RewardKind as RewardKindT, RewardRedemption as RedemptionRow } from "@prisma/client";
 import { randomCode, randomToken } from "@/lib/core/hash";
 import { emitOutbox } from "@/lib/core/outbox";
-import { MEMBER_LIMITS, hasMemberPerm, maskContactText, memberLimitError, ownMemberIds, visibleMemberIds, type MemberActor } from "@/lib/modules/member";
+import { MEMBER_LIMITS, coversUnit, hasMemberPerm, isUnitScoped, maskContactText, mayHandleValue, mayHandleValues, memberLimitError, ownMemberIds, visibleMemberIds, type MemberActor } from "@/lib/modules/member";
 import { burnFifo, getBalance, refundedPointsOf, reverseWithLots } from "@/lib/modules/point";
-import { coversUnit, isUnitScoped } from "@/lib/modules/member/access";
-import { mayHandleValue, mayHandleValues } from "@/lib/modules/member/visibility";
 import { useStamps, refundStamps, refundedStampsOf, usedStampsOf } from "@/lib/modules/stamp";
 // 🔴 prisma ผ่าน `./service` (ไม่ใช่ `@/lib/core/db` ตรง) — กัน fitness F5 เพิ่มไฟล์ใหม่ที่แตะ prisma ดิบ
 //    (v1 `service.ts` import ตัวจริงไว้แล้ว นับเป็น 1 ไฟล์ในเพดานเดิม — ที่นี่แค่ยืมมาใช้ต่อ)

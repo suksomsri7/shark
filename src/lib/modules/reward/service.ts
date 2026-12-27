@@ -92,7 +92,7 @@ type RedeemInput = {
 type RedeemResult = { ok: true; code: string } | { ok: false; reason: string };
 
 /** @deprecated รอบ 16: ฐานจะย้ายผู้เรียกไป `redeemAs` แล้วลบ — ทางนี้ไม่ตรวจว่าใครทำ */
-export function redeem(input: RedeemInput): Promise<RedeemResult> {
+export async function redeem(input: RedeemInput): Promise<RedeemResult> {
   return redeemAs(input, LEGACY);
 }
 
@@ -241,7 +241,7 @@ export async function listRedemptions(
 }
 
 /** @deprecated รอบ 16: ฐานจะย้ายผู้เรียกไป `fulfillRedemptionAs` แล้วลบ — ทางนี้ไม่ตรวจว่าใครทำ */
-export function fulfillRedemption(tenantId: string, rewardSystemId: string, redemptionId: string): Promise<{ ok: boolean; reason?: string }> {
+export async function fulfillRedemption(tenantId: string, rewardSystemId: string, redemptionId: string): Promise<{ ok: boolean; reason?: string }> {
   return fulfillRedemptionAs(tenantId, rewardSystemId, redemptionId, LEGACY);
 }
 
@@ -272,7 +272,7 @@ export async function fulfillRedemptionAs(
 }
 
 /** @deprecated รอบ 16: ฐานจะย้ายผู้เรียกไป `cancelRedemptionAs` แล้วลบ — ทางนี้ไม่ตรวจว่าใครทำ */
-export function cancelRedemption(tenantId: string, rewardSystemId: string, redemptionId: string): Promise<{ ok: boolean; reason?: string }> {
+export async function cancelRedemption(tenantId: string, rewardSystemId: string, redemptionId: string): Promise<{ ok: boolean; reason?: string }> {
   return cancelRedemptionAs(tenantId, rewardSystemId, redemptionId, LEGACY);
 }
 

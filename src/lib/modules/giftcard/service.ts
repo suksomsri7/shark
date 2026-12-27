@@ -25,8 +25,7 @@ import { writeAudit } from "@/lib/core/audit"; // TAXOPT-REVIEW ข้อ 6 ◂
 import { callerTx } from "@/lib/core/caller-tx"; // HF-TX ▸ createSale ในธุรกรรมของเรา (ซ่อน $transaction · ไม่มี savepoint ซ้อน) ◂
 import * as account from "@/lib/modules/account";
 import * as pos from "@/lib/modules/pos";
-import { hasMemberPerm, memberRefs, namesForViewer, type MemberActor } from "@/lib/modules/member";
-import { coversUnit, isUnitScoped } from "@/lib/modules/member/access";
+import { coversUnit, hasMemberPerm, isUnitScoped, memberRefs, namesForViewer, type MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
 import { NO_INVOICE_MESSAGE, OLD_BOOK_MESSAGE, clearNote, isUniqueViolation, lockCard, noteFailure, noteOf, openNote, tellOwners, type PostReason } from "./posting-notes"; // native M5b ◂
 import { saleUnbookedMessage, useUnpostedMessage } from "./unbooked"; // native M5b รอบแก้ที่เจ็ด ◂

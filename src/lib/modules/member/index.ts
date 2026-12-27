@@ -29,7 +29,9 @@ export type { MemberActor } from "./access";
 // `hasMemberPerm` เปิดผ่าน facade (M2.6) — โมดูลที่ถือของมีมูลค่าของสมาชิก (บัตรกำนัล/voucher)
 // ต้องตัดสินคีย์ `member.*` ด้วยกติกาเดียวกับโมดูลสมาชิก (§6.1 · MANAGER ไม่ได้ 4 คีย์ยกเว้นโดยปริยาย)
 // ⇒ ห้าม copy ตรรกะไปไว้ที่โมดูลตัวเอง (ด่านที่ก๊อปไว้หลายที่ = วันหนึ่งจะไม่ตรงกันเงียบ ๆ)
-export { toMemberActor, hasMemberPerm, canReadMember } from "./access";
+export { toMemberActor, hasMemberPerm, canReadMember, coversUnit, isUnitScoped } from "./access";
+// รอบ 16 — กฎสาขาของงานที่แตะมูลค่า: โมดูลแต้ม/ตรา/ของรางวัล/voucher ถามที่เดียวกัน (ห้าม copy ไปตัดสินเอง)
+export { mayHandleValue, mayHandleValues } from "./visibility";
 export { MemberNotFoundError, MemberForbiddenError, MemberInputError, MemberConflictError } from "./errors";
 // M2.4 — โมดูลที่บังคับเพดานของตัวเอง (รางวัล/voucher ฯลฯ) อ่านค่า/สร้าง error เพดานผ่านทะเบียนกลางนี้
 // (ทะเบียนเดียว = ข้อความ "ถึงเพดานแพ็กเกจ" คำเดียวกันทั้งระบบ — ห้าม copy ไปประกาศเองที่โมดูลอื่น)

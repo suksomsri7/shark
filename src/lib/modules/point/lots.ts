@@ -14,10 +14,7 @@
 // 🔴 ยอดติดลบยอมได้ (§11.4): void บิลที่ลูกค้าใช้แต้มไปแล้ว → ล็อต remaining ติดลบ · ล็อตถัดไปหักก่อน
 
 import { emitOutbox } from "@/lib/core/outbox";
-import { benefitsFor } from "@/lib/modules/member";
-import { isUnitScoped, type MemberActor } from "@/lib/modules/member/access";
-import { MemberNotFoundError } from "@/lib/modules/member/errors";
-import { mayHandleValues } from "@/lib/modules/member/visibility";
+import { MemberNotFoundError, benefitsFor, isUnitScoped, mayHandleValues, type MemberActor } from "@/lib/modules/member";
 import {
   addMonths,
   balanceIn,

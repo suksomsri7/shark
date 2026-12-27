@@ -25,12 +25,12 @@ import {
   briefFor,
   hasMemberPerm,
   logActivity,
+  mayHandleValue,
   memberLimitError,
   memberRefs,
   namesForViewer,
   type MemberActor,
 } from "@/lib/modules/member";
-import { mayHandleValue } from "@/lib/modules/member/visibility";
 import { prisma } from "./db";
 import { VoucherForbiddenError, VoucherInputError, VoucherNotFoundError, VoucherStateError } from "./errors";
 
