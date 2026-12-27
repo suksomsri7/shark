@@ -30,6 +30,7 @@ import {
   namesForViewer,
   type MemberActor,
 } from "@/lib/modules/member";
+import { mayHandleValue } from "@/lib/modules/member/visibility";
 import { prisma } from "./db";
 import { VoucherForbiddenError, VoucherInputError, VoucherNotFoundError, VoucherStateError } from "./errors";
 
@@ -1082,7 +1083,7 @@ export async function releaseForSale(
   return { released };
 }
 
-/** ยกเลิกใบ (ออกผิดคน/ผิดมูลค่า) — ใบที่ลูกค้าใช้ไปแล้วยกเลิกไม่ได้ (ต้อง void บิลก่อน) */
+/** ยกเลิกใบ (ออกผิดคน/ผิดมูลค่า) · ใบของระบบสมาชิกนี้ และเจ้าของใบสังกัดสาขาที่คนนี้ดูแล (รอบ 16) ไม่งั้น = ไม่พบ — ใบที่ลูกค้าใช้ไปแล้วยกเลิกไม่ได้ (ต้อง void บิลก่อน) */
 export async function cancel(
   ctx: VoucherCtx,
   actor: MemberActor,
@@ -1092,8 +1093,8 @@ export async function cancel(
   const reason = String(input?.reason ?? "").trim();
   if (!reason) throw new VoucherInputError("กรุณาระบุเหตุผลก่อนยกเลิก voucher (ลูกค้าอาจถามภายหลัง)");
 
-  const row = await prisma.voucher.findFirst({ where: { id: input.voucherId, tenantId: ctx.tenantId } });
-  if (!row) throw new VoucherNotFoundError();
+  const row = await prisma.voucher.findFirst({ where: { id: input.voucherId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
+  if (!row || !(await mayHandleValue(ctx, actor, { customerId: row.customerId }))) throw new VoucherNotFoundError();
   if (row.status === "USED") {
     throw new VoucherStateError("voucher ใบนี้ถูกใช้กับบิลไปแล้ว — ยกเลิกบิลนั้นก่อน ใบจึงจะกลับมาให้จัดการได้");
   }

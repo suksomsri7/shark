@@ -2,11 +2,13 @@
 //
 // เก็บที่ `AppSystem.settings.member.visibility.allBranches` · ไม่มีค่า = ปิด = ขอบเขตสาขาเดิม (§6.1)
 // 🔴 มีสองด่าน ห้ามปนกัน:
-//    "มองเห็น"  = สาขาตน (`inOwnBranches`) หรือสวิตช์เปิด — ค้น/เปิดดูสมาชิก · ให้แต้ม · ประทับ/ย้อนตรา · ส่งมอบ/ยกเลิกการแลก · ดูกระเป๋าสิทธิ์
+//    "มองเห็น"  = สาขาตน (`inOwnBranches`) หรือสวิตช์เปิด — ค้น/เปิดดูสมาชิก · ให้แต้มจากยอดซื้อ · ประทับตรา · แลกของรางวัล · ดูกระเป๋าสิทธิ์
 //    "แก้ไขได้" = สาขาตนเท่านั้น ไม่ถามสวิตช์ — แก้ข้อมูล · สถานะ · ผู้ดูแล · แท็ก · รวมคน · ผูกช่องทาง · ออก voucher · ออก PIN ใหม่ของบัตรของขวัญ (มติเจ้าของ 26 ธ.ค.)
 //    ข้อมูลอ่อนไหวของสมาชิกนอกสาขาตนปิดเสมอ แม้นโยบายปริยาย `sameUnitOnly: false` (ก่อนมีสวิตช์ ด่านสาขากันไว้ก่อนถึงนโยบาย)
 //    ช่องทางติดต่อ (เบอร์ · อีเมล · ไลน์ · เฟซบุ๊ก) ของสมาชิกนอกสาขาตน = แบบปิดบังเสมอ ทุกทางที่คืนข้อมูลรายคน (`contact-mask.ts`)
 //    ไม่แตะ: สิทธิ์ (คีย์ `member.*`) · สาขาที่ลงรายการ/ตั้งสาขาหลักได้ · ไฟล์ส่งออก · รายงาน · กลุ่มลูกค้า · แผงสมาชิกในแชท
+// 🔴 ด่านที่สาม (รอบ 16 · มติเจ้าของ 27 ธ.ค.) "ทำงานหลังร้านที่แตะมูลค่าได้" = `mayHandleValue` — แคบกว่าสองด่านบน: ไม่ถามสวิตช์ และไม่นับ "เคยใช้บริการ"
+//    ปรับแต้ม · ยกเลิกตรา · ส่งมอบ/ยกเลิกการแลก · ยกเลิก voucher · ตั้งระดับมือ (งานเคาน์เตอร์ตอนขายยังใช้ด่าน "มองเห็น")
 // ไฟล์ปลายทาง (ไม่ import บริการอื่นของโมดูล) — โมดูลสแตมป์ใช้ร่วมได้โดยไม่เกิดวงโหลด
 
 import type { Prisma } from "@prisma/client";
@@ -32,6 +34,25 @@ export async function inOwnBranches(
     where: { tenantId: ctx.tenantId, customerId: customer.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } },
   });
   return seen > 0;
+}
+
+/** รายการมีมูลค่าหนึ่งรายการ: ของสมาชิกคนไหน และเกิดที่สาขาไหน (ว่าง = ไม่รู้ ⇒ ใช้สาขาสังกัดของสมาชิก) */
+export type ValueItem = { customerId: string; recordUnitId?: string | null };
+
+/**
+ * คนนี้ทำงานหลังร้านที่แตะมูลค่ากับรายการนี้ได้ไหม (รอบ 16) — ไม่ถูกจำกัดสาขา = ได้เสมอ · จำกัดสาขา = รายการของสาขาที่ดูแลเท่านั้น
+ * 🔴 ไม่ถามสวิตช์ "เห็นสมาชิกทุกสาขา" และไม่นับ "เคยซื้อ/เคยแวะ" (ทำให้เกิดเองได้ด้วยบิล 1 บาท) · ผู้เรียกตอบ "ไม่พบ" ข้อความเดียวกับรายการที่ไม่มีจริง
+ * `ctx.systemId` = ระบบสมาชิก · ไม่พบสมาชิกในระบบนี้และไม่รู้สาขาของรายการ = ไม่ได้
+ */
+export async function mayHandleValues(ctx: Pick<Ctx, "tenantId" | "systemId">, actor: MemberActor, items: ValueItem[], db: Pick<Prisma.TransactionClient, "customer"> = prisma): Promise<boolean[]> {
+  if (!isUnitScoped(actor)) return items.map(() => true);
+  const byHome = [...new Set(items.filter((x) => !x.recordUnitId).map((x) => x.customerId))];
+  const rows = byHome.length ? await db.customer.findMany({ where: { id: { in: byHome }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId }, select: { id: true, homeUnitId: true } }) : [];
+  const home = new Map(rows.map((r) => [r.id, r.homeUnitId]));
+  return items.map((x) => coversUnit(actor, x.recordUnitId || home.get(x.customerId)));
+}
+export async function mayHandleValue(ctx: Pick<Ctx, "tenantId" | "systemId">, actor: MemberActor, x: ValueItem, db?: Pick<Prisma.TransactionClient, "customer">): Promise<boolean> {
+  return (await mayHandleValues(ctx, actor, [x], db))[0]!;
 }
 
 /** ขอบเขตสาขาของ actor (§6.1) — homeUnitId ในสิทธิ์ตน หรือเคยมีกิจกรรมที่สาขาตน

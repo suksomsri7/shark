@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireTenant } from "@/lib/core/context";
 import { assertCan } from "@/lib/core/rbac";
+import { toMemberActor } from "./access";
 import { updateCustomer } from "./service";
 
 // Member customer actions — ตรวจสิทธิ์โมดูล member
@@ -40,7 +41,7 @@ export async function updateCustomerAction(
   const marketingConsent = formData.get("marketingConsent") != null;
 
   try {
-    await updateCustomer({ tenantId: auth.active.tenantId }, customerId, {
+    await updateCustomer({ tenantId: auth.active.tenantId }, toMemberActor(auth.user.id, auth.active), customerId, {
       name,
       phone,
       email,

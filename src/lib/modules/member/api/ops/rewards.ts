@@ -248,12 +248,14 @@ const fulfil = defineMemberOp({
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
     // native M5a: ในแอป สาขาที่ส่งมา = ที่บันทึกว่าส่งมอบ (ระบบรางวัลหาแบบเดียวกับหน้าเว็บ) · คีย์ API = เดิม
-    const b = await loyaltyCtx(actor, actor.via === "app" ? null : (input.unitId ?? null));
+    // รอบ 16: คนยืนยันข้อเสนอที่ไม่บอกสาขา = สาขาเดียวที่เขาดูแล (เดิมตกไปสาขาแรกของร้าน) · ดูแลหลายสาขา = บริการให้เลือก
+    const sent = input.unitId || soleUnitOf(actor);
+    const b = await loyaltyCtx(actor, actor.via === "app" ? null : sent);
     try {
       return jsonSafe(
         await reward.fulfilV2(rewardCtx(b), memberActorOf(actor), {
           redemptionId: idOf(params.id),
-          unitId: recordedUnitOf(actor, input.unitId) ?? b.systems.unitId ?? "",
+          unitId: sent ?? b.systems.unitId ?? "",
         }),
       );
     } catch (e) {

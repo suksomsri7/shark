@@ -68,7 +68,7 @@ const NOW = Date.now();
 const reset = (allBranches = false, policy = false) => {
   writes = [];
   const c = (id: string, homeUnitId: string | null, memberSystemId = "sys") => ({ id, tenantId: "t", memberSystemId, homeUnitId, name: `ชื่อ ${id}`, memberCode: id, phone: null, email: null, marketingConsent: false, consentAt: null, partyId: "p", status: "ACTIVE", tierDefId: "tdOld" });
-  const red = (id: string, customerId: string, redeemedUnitId: string | null, status = "PENDING") => ({ id, tenantId: "t", systemId: "rwd", rewardId: "rw", customerId, redeemedUnitId, status, pointsCost: 0, code: id, qrCode: `q-${id}`, expiresAt: new Date(NOW + 9e8), createdAt: new Date(NOW), updatedAt: new Date(NOW) });
+  const red = (id: string, customerId: string, redeemedUnitId: string | null, status = "PENDING") => ({ id, tenantId: "t", systemId: "rwd", rewardId: "rw", customerId, redeemedUnitId, status, pointsCost: 1, code: id, qrCode: `q-${id}`, expiresAt: new Date(NOW + 9e8), createdAt: new Date(NOW), updatedAt: new Date(NOW) });
   const ev = (id: string, progressId: string, unitId: string | null, byUserId = "someone", ago = 0, x: Any = {}) => ({ id, tenantId: "t", progressId, type: "ADD", refType: "MANUAL", refId: null, count: 1, unitId, byUserId, createdAt: new Date(NOW - ago), ...x });
   const v = (id: string, customerId: string, systemId = "sys", status = "ACTIVE") => ({ id, tenantId: "t", systemId, customerId, status, originRef: null });
   T = {

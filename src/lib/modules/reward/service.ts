@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/core/db";
 import { randomCode } from "@/lib/core/hash";
+import type { PointDoer } from "@/lib/modules/point";
 import * as point from "@/lib/modules/point/service";
+import { isUnitScoped, type MemberActor } from "@/lib/modules/member/access";
+import { inOwnBranches, mayHandleValue, seesAllBranches } from "@/lib/modules/member/visibility";
 
 // M2.4 — re-export ตัวเดียวกันให้ `v2.ts`/`reward-actions.ts` ใช้ต่อ (import ผ่าน `./service` แทน
 // `@/lib/core/db` ตรง) — กัน fitness F5 (ratchet "ห้ามเพิ่มไฟล์ที่แตะ prisma ดิบ") เพิ่มไฟล์ใหม่ในโมดูลนี้
@@ -43,15 +46,49 @@ export async function removeReward(tenantId: string, rewardId: string) {
   await prisma.reward.updateMany({ where: { id: rewardId, tenantId }, data: { active: false } });
 }
 
-// แลกรางวัล: หักแต้ม (จาก pointSystem) + สร้าง redemption + ตัดสต็อก (atomic)
-export async function redeem(input: {
+// รอบ 16 — ทางเก่าทุกตัวที่แตะมูลค่ามีคู่ชื่อ `*As` ที่บังคับบอกว่าใครทำ (คน = ตรวจสาขา · `{ system }` = งานของระบบ ไม่ตรวจ)
+type Doer = PointDoer;
+const LEGACY: Doer = { system: "ผู้เรียกเดิมที่ยังไม่ส่งคนทำ" };
+
+/** สาขาที่แลกที่จะบันทึก: ที่ผู้เรียกบอก → สาขาเดียวที่คนนี้ดูแล → ว่าง (ห้ามใส่สาขาสังกัดของสมาชิกแทน — นั่นไม่ใช่ที่ที่แลก) */
+export const redeemedUnitOf = (actor: MemberActor, sent: string | null | undefined): string | null =>
+  sent || (isUnitScoped(actor) && actor.unitAccess.length === 1 ? actor.unitAccess[0]! : null);
+
+const memberOf = async (tenantId: string, rewardSystemId: string, customerId: string) =>
+  prisma.customer.findFirst({ where: { id: customerId, tenantId, memberSystemId: { in: await resolveMemberSystemIds(tenantId, rewardSystemId) } }, select: { id: true, homeUnitId: true, memberSystemId: true } });
+
+/** ใบแลกนี้ทำต่อโดยคนนี้ได้ไหม — กฎเดียวกับ `v2.ts handledRedemption` */
+async function handles(doer: Doer, r: { tenantId: string; systemId: string; customerId: string; redeemedUnitId: string | null } | null): Promise<boolean> {
+  if (!r || "system" in doer) return !!r;
+  const systemId = (await memberOf(r.tenantId, r.systemId, r.customerId))?.memberSystemId ?? "";
+  return mayHandleValue({ tenantId: r.tenantId, systemId }, doer, { customerId: r.customerId, recordUnitId: r.redeemedUnitId });
+}
+
+type RedeemInput = {
   tenantId: string;
   rewardSystemId: string;
   pointSystemId: string;
   rewardId: string;
   customerId: string;
-}): Promise<{ ok: true; code: string } | { ok: false; reason: string }> {
+  /** สาขาที่แลก — ไม่บอก = สาขาเดียวที่คนทำดูแล */
+  unitId?: string | null;
+};
+type RedeemResult = { ok: true; code: string } | { ok: false; reason: string };
+
+/** @deprecated รอบ 16: ฐานจะย้ายผู้เรียกไป `redeemAs` แล้วลบ — ทางนี้ไม่ตรวจว่าใครทำ */
+export function redeem(input: RedeemInput): Promise<RedeemResult> {
+  return redeemAs(input, LEGACY);
+}
+
+// แลกรางวัล: หักแต้ม (จาก pointSystem) + สร้าง redemption + ตัดสต็อก (atomic)
+// งานเคาน์เตอร์ ⇒ ใครแลกให้ใครได้ = ด่าน "มองเห็น" ตามสวิตช์ (ไม่ใช่กฎมูลค่าหลังร้าน)
+export async function redeemAs(input: RedeemInput, doer: Doer): Promise<RedeemResult> {
   try {
+    if (!("system" in doer)) {
+      const c = await memberOf(input.tenantId, input.rewardSystemId, input.customerId);
+      if (!c || !((await inOwnBranches(input, doer, c)) || (await seesAllBranches({ tenantId: input.tenantId, systemId: c.memberSystemId })))) throw new Error("ไม่พบสมาชิกคนนี้ — เลือกสมาชิกใหม่อีกครั้ง");
+    }
+    const redeemedUnitId = "system" in doer ? (input.unitId ?? null) : redeemedUnitOf(doer, input.unitId);
     const code = redeemCode();
     await prisma.$transaction(async (tx) => {
       const reward = await tx.reward.findFirst({
@@ -84,6 +121,7 @@ export async function redeem(input: {
           customerId: input.customerId,
           pointsCost: reward.pointsCost,
           code,
+          redeemedUnitId,
           status: "PENDING",
         },
       });
@@ -190,16 +228,22 @@ export async function listRedemptions(
   });
 }
 
+/** @deprecated รอบ 16: ฐานจะย้ายผู้เรียกไป `fulfillRedemptionAs` แล้วลบ — ทางนี้ไม่ตรวจว่าใครทำ */
+export function fulfillRedemption(tenantId: string, rewardSystemId: string, redemptionId: string): Promise<{ ok: boolean; reason?: string }> {
+  return fulfillRedemptionAs(tenantId, rewardSystemId, redemptionId, LEGACY);
+}
+
 // ── ทำเครื่องหมาย "รับของแล้ว" (PENDING → FULFILLED) — idempotent, CANCELLED ห้าม fulfill ──
-export async function fulfillRedemption(
+export async function fulfillRedemptionAs(
   tenantId: string,
   rewardSystemId: string,
   redemptionId: string,
+  doer: Doer,
 ): Promise<{ ok: boolean; reason?: string }> {
   const r = await prisma.rewardRedemption.findFirst({
     where: { id: redemptionId, tenantId, systemId: rewardSystemId },
   });
-  if (!r) return { ok: false, reason: "ไม่พบรายการแลก" };
+  if (!r || !(await handles(doer, r))) return { ok: false, reason: "ไม่พบรายการแลก" };
   if (r.status === "FULFILLED") return { ok: true }; // idempotent
   if (r.status === "CANCELLED") return { ok: false, reason: "รายการนี้ถูกยกเลิกแล้ว" };
   // guard PENDING → FULFILLED แบบอะตอมมิก (กันแข่งกันกด)
@@ -215,13 +259,20 @@ export async function fulfillRedemption(
   return { ok: true };
 }
 
+/** @deprecated รอบ 16: ฐานจะย้ายผู้เรียกไป `cancelRedemptionAs` แล้วลบ — ทางนี้ไม่ตรวจว่าใครทำ */
+export function cancelRedemption(tenantId: string, rewardSystemId: string, redemptionId: string): Promise<{ ok: boolean; reason?: string }> {
+  return cancelRedemptionAs(tenantId, rewardSystemId, redemptionId, LEGACY);
+}
+
 // ── ยกเลิก + คืนแต้ม + คืนสต็อก (atomic) — idempotent (CANCELLED แล้วไม่ error) ──
 // คืนแต้มเป๊ะตาม pointsCost ผ่าน point.credit (refType/refId ตรงกับตอน burn) · คืน stock +1 ถ้ามีจำกัด
-export async function cancelRedemption(
+export async function cancelRedemptionAs(
   tenantId: string,
   rewardSystemId: string,
   redemptionId: string,
+  doer: Doer,
 ): Promise<{ ok: boolean; reason?: string }> {
+  if (!(await handles(doer, await prisma.rewardRedemption.findFirst({ where: { id: redemptionId, tenantId, systemId: rewardSystemId } })))) return { ok: false, reason: "ไม่พบรายการแลก" };
   const pointSystemId = await resolvePointSystemId(tenantId, rewardSystemId);
   try {
     await prisma.$transaction(async (tx) => {

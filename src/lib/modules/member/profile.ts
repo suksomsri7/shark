@@ -1856,6 +1856,7 @@ async function doMerge(
             reason: `MERGE โอนแต้มไปสมาชิกที่เก็บไว้ (${keep.memberCode ?? keep.id})`,
             idempotencyKey: `member-merge-out-${keep.id}-${merge.id}`,
           },
+          { system: "รวมสมาชิก (ตรวจสิทธิ์ที่ mergeMembers แล้ว)" },
           tx,
         );
       }

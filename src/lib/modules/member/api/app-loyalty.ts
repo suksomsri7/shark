@@ -1,8 +1,8 @@
 // app-loyalty.ts — เงื่อนไขเฉพาะทางเข้าแอปของตรา/แต้ม/ของรางวัล/กระเป๋าสิทธิ์/บัตรของขวัญ (native M5a · M5b) · ใช้จาก `app-access.ts` + ops
 //
 // บริการของตรา แต้ม และของรางวัลเขียนให้ผู้เรียกที่เห็นทั้งร้าน (หน้าขาย · คีย์ API) — ไม่ตรวจว่าพนักงานคนนี้มองเห็นสมาชิกคนนั้นไหม
-// 🔴 id ที่ไม่ใช่สมาชิก (เหตุการณ์ตรา · ใบแลก): หาเจ้าของก่อน แล้วใช้การมองเห็นตัวเดียวกับหน้าโปรไฟล์ (`loadVisibleMember`)
-//    มองไม่เห็น = ไม่มีจริง = คำตอบเดียวกันทุกตัวอักษร (ไม่บอกใบ้ว่ามีรายการนั้นในสาขาอื่น)
+// 🔴 id ที่ไม่ใช่สมาชิก (เหตุการณ์ตรา · ใบแลก): ยกเลิก/ส่งมอบ = งานที่แตะมูลค่า ⇒ ถามกฎสาขาของโมดูลเจ้าของ (รอบ 16 `mayHandleValue` — ไม่ใช่การมองเห็น)
+//    ทำไม่ได้ = ไม่มีจริง = คำตอบเดียวกันทุกตัวอักษร (ไม่บอกใบ้ว่ามีรายการนั้นในสาขาอื่น)
 // 🔴 คำตอบประกอบจากรายชื่อช่องที่อนุญาต — ช่องใหม่ของบริการไม่ออกเองจนกว่าจะเติมที่นี่
 
 import type { ApiActor } from "@/lib/api/actor";
@@ -52,14 +52,12 @@ export const visibleMember: AppGuard = async ({ actor, params }) => {
   await loadVisibleMember(memberCtxOf(actor), memberActorOf(actor), params.id ?? "");
 };
 
-const visibleStampEvent: AppGuard = async ({ actor, params }) => {
-  const owner = await stamp.customerOfStampEvent(memberScopedCtx(memberCtxOf(actor)), params.id ?? "");
-  if (!owner || !(await seesMember(actor, owner))) throw notFound("ไม่พบรายการตราที่จะยกเลิก — รีเฟรชแล้วลองใหม่อีกครั้ง");
+const reachableStampEvent: AppGuard = async ({ actor, params }) => {
+  if (!(await stamp.reachesStampEvent(memberScopedCtx(memberCtxOf(actor)), memberActorOf(actor), params.id ?? ""))) throw notFound("ไม่พบรายการตราที่จะยกเลิก — รีเฟรชประวัติแล้วลองใหม่อีกครั้ง"); // ข้อความเดียวกับบริการ
 };
 
-const visibleRedemption: AppGuard = async ({ actor, params }) => {
-  const owner = await reward.customerOfRedemption(rewardCtx(await loyaltyCtx(actor)), params.id ?? "");
-  if (!owner || !(await seesMember(actor, owner))) throw notFound("ไม่พบรายการแลกของรางวัลนี้ — รีเฟรชแล้วลองใหม่อีกครั้ง");
+const handledRedemption: AppGuard = async ({ actor, params }) => {
+  if (!(await reward.handledRedemption(rewardCtx(await loyaltyCtx(actor)), memberActorOf(actor), params.id ?? ""))) throw notFound("ไม่พบรายการแลกของรางวัลนี้ — รีเฟรชแล้วลองใหม่อีกครั้ง");
 };
 
 // ───────────────────────── สาขาไหน ─────────────────────────
@@ -111,7 +109,7 @@ export const stampAddGuard: AppGuard = async (c) => {
   await visibleMember(c);
   await assertOwnUnit(c.actor, text(c.input.unitId));
 };
-export const stampVoidGuard = visibleStampEvent;
+export const stampVoidGuard = reachableStampEvent;
 
 /**
  * PIN ของใบสแตมป์ — บังคับเท่าจอแอปเดิม (`staff-app.ts#staffStamp`) และนับครั้งที่เดาในถังเดียวกัน (5 ครั้ง/15 นาที ต่อคนต่อใบ)
@@ -136,10 +134,10 @@ export const quoteEarnGuard: AppGuard = async ({ actor, input }) => {
 };
 
 export const fulfilGuard: AppGuard = async (c) => {
-  await visibleRedemption(c);
+  await handledRedemption(c);
   await assertBranchChosen(c.actor, "unitId", text(c.input.unitId), "เลือกสาขาที่ส่งมอบก่อน");
 };
-export const cancelGuard = visibleRedemption;
+export const cancelGuard = handledRedemption;
 
 /** แลกให้สมาชิกคนนี้ที่สาขานี้ได้ไหม — ด่านเดียวของทุกทาง (แอป · คีย์ API · ข้อเสนอที่คนกดยืนยัน) */
 export async function assertRedeemFor(actor: ApiActor, customerId: string, unitId: unknown): Promise<void> {

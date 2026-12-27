@@ -25,7 +25,7 @@ import { coversUnit, hasMemberPerm, type MemberActor } from "@/lib/modules/membe
 import { logOps } from "@/lib/core/ops";
 import { isDatabaseError, isDbError } from "@/lib/modules/member/db-errors";
 import { MEMBER_LIMITS, memberLimitError } from "@/lib/modules/member/limits";
-import { seesAllBranches } from "@/lib/modules/member/visibility";
+import { mayHandleValue, seesAllBranches } from "@/lib/modules/member/visibility";
 import { prisma } from "./db";
 import { StampForbiddenError, StampInputError, StampNotFoundError, StampShortError, StampStateError } from "./errors";
 
@@ -918,31 +918,45 @@ export async function staffPinCheck(ctx: StampCtx, cardId: string): Promise<{ re
 
 // ───────────────────────── ยกเลิกตรา ─────────────────────────
 
-/** native M5a — เหตุการณ์ตรานี้เป็นของสมาชิกคนไหน (เฉพาะบัตรของระบบสมาชิกนี้) · ไม่มี = null */
-export async function customerOfStampEvent(ctx: StampCtx, eventId: string): Promise<string | null> {
-  const ev = await prisma.stampEvent.findFirst({
-    where: { id: eventId, tenantId: ctx.tenantId, progress: { card: { systemId: ctx.systemId } } },
-    select: { progress: { select: { customerId: true } } },
-  });
-  return ev?.progress.customerId ?? null;
-}
 
 /** คนที่ประทับเอง ยกเลิกตราของตัวเองได้ภายในเวลานี้ (native M5a · มติผู้คุม) */
 const OWN_UNDO_MS = 2 * 60_000;
 const isOwnStamp = (ev: { type: string; refType: string | null; byUserId: string | null }, userId: string): boolean =>
   !!userId && ev.type === "ADD" && ev.refType === "MANUAL" && ev.byUserId === userId;
+const isOwnFresh = (ev: { type: string; refType: string | null; byUserId: string | null; createdAt: Date }, userId: string): boolean =>
+  isOwnStamp(ev, userId) && Date.now() - ev.createdAt.getTime() <= OWN_UNDO_MS;
+
+/** สาขาของตรา = ที่ประทับ · ไม่รู้ = สาขาสังกัดของสมาชิก (รอบ 16) */
+const mayVoid = (ctx: StampCtx, actor: MemberActor, ev: { unitId: string | null; progress: { customerId: string } }, db?: Tx): Promise<boolean> =>
+  mayHandleValue(ctx, actor, { customerId: ev.progress.customerId, recordUnitId: ev.unitId }, db);
+
+/**
+ * ตรานี้คนนี้ยุ่งได้ไหม (ทางเข้าแอปถามก่อนแถวกันซ้ำ · ไม่ได้ = ไม่มีจริง): บัตรของระบบสมาชิกนี้ และเป็นตราของสาขาตน หรือที่ตัวเองประทับ
+ * สิทธิ์ (จัดการ/ประทับ) และเวลา 2 นาทีให้บริการตัดสินเอง
+ */
+export async function reachesStampEvent(ctx: StampCtx, actor: MemberActor, eventId: string): Promise<boolean> {
+  const ev = await prisma.stampEvent.findFirst({ where: { id: eventId, tenantId: ctx.tenantId, progress: { card: { systemId: ctx.systemId } } }, include: { progress: true } });
+  return !!ev && (isOwnStamp(ev, actor.userId) || (await mayVoid(ctx, actor, ev)));
+}
 
 /**
  * ยกเลิกตรา 1 รายการ — ทำได้เฉพาะตราที่ยังไม่ถูกยกเลิก และใบยังไม่ถูกปิด (ปิดแล้ว = จ่ายรางวัลไปแล้ว)
- * `ownerUserId` = ยกเลิกในฐานะคนประทับ: ต้องเป็นตราที่คนนี้กดเองและยังไม่เกิน `OWN_UNDO_MS`
+ * เฉพาะบัตรของระบบสมาชิก `ctx.systemId`
+ * `by.ownOnly` = ยกเลิกในฐานะคนประทับ: ต้องเป็นตราที่คนนี้กดเองและยังไม่เกิน `OWN_UNDO_MS`
+ * `by` แบบจัดการ (รอบ 16): ตราของสาขาตน — นอกสาขาทำได้เฉพาะที่ตัวเองเพิ่งกด นอกนั้น = ไม่พบ · ไม่ส่ง `by` = งานอัตโนมัติ (ยกเลิกบิล)
  */
-async function voidEventInTx(tx: Tx, ctx: StampCtx, eventId: string, byUserId: string | null, ownerUserId?: string): Promise<boolean> {
-  const load = () => tx.stampEvent.findFirst({ where: { id: eventId, tenantId: ctx.tenantId }, include: { progress: true } });
-  const target = await load();
+async function voidEventInTx(tx: Tx, ctx: StampCtx, eventId: string, byUserId: string | null, by?: { actor: MemberActor; ownOnly?: true }): Promise<boolean> {
+  const load = () => tx.stampEvent.findFirst({ where: { id: eventId, tenantId: ctx.tenantId, progress: { card: { systemId: ctx.systemId } } }, include: { progress: true } });
+  let target = await load();
+  let ownerUserId = by?.ownOnly ? by.actor.userId : undefined;
+  if (target && by && !by.ownOnly && !(await mayVoid(ctx, by.actor, target, tx))) {
+    if (isOwnFresh(target, by.actor.userId)) ownerUserId = by.actor.userId;
+    else target = null;
+  }
   if (target) await lockHolder(tx, target.progress.cardId, target.progress.customerId);
   const ev = target && (await load()); // อ่านใหม่หลังได้ล็อก — ยอดบนใบอาจขยับระหว่างรอ
   if (!ev) throw new StampNotFoundError("ไม่พบรายการตราที่จะยกเลิก — รีเฟรชประวัติแล้วลองใหม่อีกครั้ง");
-  if (ownerUserId !== undefined && !(isOwnStamp(ev, ownerUserId) && Date.now() - ev.createdAt.getTime() <= OWN_UNDO_MS)) {
+  if (ownerUserId !== undefined && !isOwnFresh(ev, ownerUserId)) {
     throw new StampForbiddenError("ยกเลิกได้เฉพาะตราที่คุณประทับเองภายใน 2 นาที — ให้ผู้จัดการร้านยกเลิกรายการนี้แทน");
   }
   if (ev.type !== "ADD") throw new StampStateError("ยกเลิกได้เฉพาะรายการ \"ประทับตรา\" เท่านั้น");
@@ -976,7 +990,7 @@ async function voidEventInTx(tx: Tx, ctx: StampCtx, eventId: string, byUserId: s
 
 export async function voidStampEvent(ctx: StampCtx, actor: MemberActor, input: { eventId: string }): Promise<{ voided: number }> {
   assertManage(actor);
-  await prisma.$transaction((tx) => voidEventInTx(tx, ctx, input.eventId, actor.userId ?? ctx.actorUserId ?? null));
+  await prisma.$transaction((tx) => voidEventInTx(tx, ctx, input.eventId, actor.userId ?? ctx.actorUserId ?? null, { actor }));
   return { voided: 1 };
 }
 
@@ -985,7 +999,7 @@ export async function voidOwnStamp(ctx: StampCtx, actor: MemberActor, input: { e
   if (!hasMemberPerm(actor, "member.loyalty.stamp") || !actor.userId) {
     throw new StampForbiddenError("บัญชีของคุณยังไม่ได้รับสิทธิ์ประทับสแตมป์ — ขอสิทธิ์จากเจ้าของร้านก่อน");
   }
-  await prisma.$transaction((tx) => voidEventInTx(tx, ctx, input.eventId, actor.userId, actor.userId));
+  await prisma.$transaction((tx) => voidEventInTx(tx, ctx, input.eventId, actor.userId, { actor, ownOnly: true }));
   return { voided: 1 };
 }
 
@@ -1003,12 +1017,12 @@ export async function ownUndoUntil(ctx: StampCtx, actor: MemberActor, eventId: s
 export async function voidStampsForSale(ctx: StampCtx, input: { saleId: string }): Promise<{ voided: number }> {
   const events = await prisma.stampEvent.findMany({
     where: { tenantId: ctx.tenantId, type: "ADD", refType: "SALE", refId: input.saleId },
-    select: { id: true },
+    select: { id: true, progress: { select: { card: { select: { systemId: true } } } } },
   });
   let voided = 0;
   for (const ev of events) {
     try {
-      await prisma.$transaction((tx) => voidEventInTx(tx, ctx, ev.id, ctx.actorUserId ?? null));
+      await prisma.$transaction((tx) => voidEventInTx(tx, { ...ctx, systemId: ev.progress.card.systemId }, ev.id, ctx.actorUserId ?? null)); // บิลเดียวอาจประทับหลายระบบสมาชิก
       voided += 1;
     } catch {
       // ยกเลิกไปแล้ว / ใบปิดไปแล้ว → ข้าม (idempotent)

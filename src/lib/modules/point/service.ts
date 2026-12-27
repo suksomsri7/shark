@@ -5,6 +5,9 @@
 //    ⇒ วางไว้ตรงกลางกันวงกลม · prisma ดิบเข้าผ่าน `./db` ที่เดียว (fitness F5.1)
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import type { MemberActor } from "@/lib/modules/member/access";
+import { MemberNotFoundError } from "@/lib/modules/member/errors";
+import { mayHandleValue } from "@/lib/modules/member/visibility";
 import {
   addMonths,
   applyDelta,
@@ -16,6 +19,7 @@ import {
   withTx,
   writeLedger,
   type Client,
+  type PointCtx,
 } from "./internal";
 import { earnWithLot, usesOf } from "./lots";
 
@@ -303,21 +307,40 @@ export async function setPointSettings(
 
 // ── ปรับ/แจกแต้มด้วยมือ (พนักงาน) — type ADJUST ──
 // delta > 0 = แจก · delta < 0 = หัก (กันแต้มติดลบ) · idempotent ผ่าน key (คีย์เดิมไม่เบิ้ล)
-export async function adjustPoints(
-  input: {
-    tenantId: string;
-    systemId: string;
-    customerId: string;
-    unitId?: string;
-    delta: number;
-    reason?: string;
-    idempotencyKey: string;
-  },
-  client: Client = prisma,
-): Promise<{ balance: number }> {
+export type AdjustPointsInput = {
+  tenantId: string;
+  systemId: string;
+  customerId: string;
+  unitId?: string;
+  delta: number;
+  reason?: string;
+  idempotencyKey: string;
+};
+
+/** ใครเป็นคนทำ: คนจริง (ตรวจสาขา) หรืองานของระบบ (บอกเหตุผล · ไม่ตรวจ) — บังคับส่ง ไม่มีค่าปริยายที่แปลว่า "อนุญาต" */
+export type PointDoer = MemberActor | { system: string };
+
+/**
+ * ใครปรับแต้มของใครได้ — จุดเดียวของทุกทาง (หน้าเว็บ · REST · ข้อเสนอที่คนกดยืนยัน · ทางเก่า): สมาชิกของระบบที่ผูกกับระบบแต้มนี้
+ * และสาขาสังกัดเป็นสาขาที่คนนี้ดูแล (รอบ 16) · ไม่ได้ = "ไม่พบ" เหมือนคนที่ไม่มีจริง
+ */
+export async function assertAdjustable(ctx: PointCtx, actor: MemberActor, customerId: string, client: Client = prisma): Promise<void> {
+  const units = ctx.memberSystemId ? [] : await client.appSystemUnit.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { unitId: true } });
+  const systems = ctx.memberSystemId ? [ctx.memberSystemId] : (await client.appSystemUnit.findMany({ where: { tenantId: ctx.tenantId, type: "MEMBER", unitId: { in: units.map((u) => u.unitId) } }, select: { systemId: true } })).map((l) => l.systemId);
+  const c = await client.customer.findFirst({ where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: { in: systems } }, select: { memberSystemId: true } });
+  if (!c || !(await mayHandleValue({ tenantId: ctx.tenantId, systemId: c.memberSystemId }, actor, { customerId }, client))) throw new MemberNotFoundError();
+}
+
+/** @deprecated รอบ 16: ฐานจะย้ายผู้เรียก (`lib/actions/systems.ts` · `lib/ai/proposals.ts`) ไป `adjustPointsAs` แล้วลบ — ทางนี้ไม่ตรวจว่าใครทำ */
+export function adjustPoints(input: AdjustPointsInput, client: Client = prisma): Promise<{ balance: number }> {
+  return adjustPointsAs(input, { system: "ผู้เรียกเดิมที่ยังไม่ส่งคนทำ" }, client);
+}
+
+export async function adjustPointsAs(input: AdjustPointsInput, doer: PointDoer, client: Client = prisma): Promise<{ balance: number }> {
   if (!Number.isInteger(input.delta) || input.delta === 0) {
     throw new Error("จำนวนแต้มต้องเป็นจำนวนเต็มที่ไม่เท่ากับ 0");
   }
+  if (!("system" in doer)) await assertAdjustable(input, doer, input.customerId, client);
   return withTx(client, async (tx) => {
     // ยิงซ้ำคีย์เดิม → คืนยอดปัจจุบัน ไม่ทำรายการใหม่ (กันเบิ้ล + กัน guard พลาดตอน re-run)
     const dup = await tx.pointLedger.findUnique({
