@@ -23,9 +23,12 @@ export async function reactHost({ build, src, mobile, files, auth }) {
       const R = {}; export const useRouter = () => R;`,
     "react-native": "export const AppState = { addEventListener: () => ({ remove() {} }) }; export const Keyboard = { dismiss() {} }; export const Platform = { OS: 'ios' };",
     "@/src/i18n": "export const useLang = () => 'th'; export const getLang = () => 'th';",
-    "@/src/lib/session": "export const getToken = async () => 'tok';",
+    "@/src/lib/session": "export const getToken = async () => globalThis.__token ?? 'tok';",
     "@/src/lib/auth-context": auth ?? "const A = { user: { id: 'u' }, tenants: [{ tenantId: 't', role: 'OWNER' }] }; export const useAuth = () => A;",
     "@/src/api/client": "export class ApiError extends Error { constructor(s, c, d) { super(c); this.status = s; this.code = c; this.detail = d; } } export const BASE_URL = 'http://x'; export const api = async (p) => { (globalThis.__apiAsked ??= []).push(p); return globalThis.__api ?? { items: [] }; };",
+    // ตัวเลือกของเครื่อง: คำตอบ = globalThis.__pick(ชื่อคำสั่ง, ตัวเลือก)
+    "expo-image-picker": "const f = (n) => async (o) => globalThis.__pick(n, o); export const requestCameraPermissionsAsync = f('permCamera'), requestMediaLibraryPermissionsAsync = f('permLibrary'), launchCameraAsync = f('camera'), launchImageLibraryAsync = f('library'); export const UIImagePickerPreferredAssetRepresentationMode = { Automatic: 'automatic', Compatible: 'compatible', Current: 'current' };",
+    "expo-document-picker": "export const getDocumentAsync = async (o) => globalThis.__pick('document', o);",
     "expo-secure-store": "export const getItemAsync = async () => null; export const setItemAsync = async () => {}; export const deleteItemAsync = async () => {};",
   };
   const dir = mkdtempSync(join(tmpdir(), "kreact-"));

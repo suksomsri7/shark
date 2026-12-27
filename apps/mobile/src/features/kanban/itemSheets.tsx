@@ -182,7 +182,7 @@ function Photo({ file, onClose }: { file: CardFile; onClose: () => void }) {
   return (
     <View testID="kanban.photo" accessibilityViewIsModal style={[StyleSheet.absoluteFill, styles.dark]}>
       <Pressable onPress={onClose} accessible={false} style={StyleSheet.absoluteFill} />
-      <Image testID="kanban.photo.image" source={{ uri: file.url }} resizeMode="contain" accessible accessibilityRole="image" accessibilityLabel={file.name} onLoad={() => setState("ok")} onError={() => setState("bad")} style={[styles.full, { marginTop: insets.top + 52, marginBottom: insets.bottom + 12 }]} />
+      <Image testID="kanban.photo.image" source={{ uri: file.url }} resizeMode="contain" resizeMethod="resize" accessible accessibilityRole="image" accessibilityLabel={file.name} onLoad={() => setState("ok")} onError={() => setState("bad")} style={[styles.full, { marginTop: insets.top + 52, marginBottom: insets.bottom + 12 }]} />
       {state === "ok" ? null : (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.center]}>
           {state === "bad" ? <Text style={styles.white}>{t("cannotOpenFile")}</Text> : <Loading testID="kanban.photo.loading" />}

@@ -2,7 +2,9 @@
 // รัน (จากรากรีโป): pnpm exec tsx apps/mobile/qc/kanban-k7f-logic.mjs   → รุ่น production (worktree นี้)
 //   รุ่นถัดไป: SERVER_ROOT=/root/projects/shark-native-kanban TSX_TSCONFIG_PATH=/root/projects/shark-native-kanban/tsconfig.json · K5_SRC=<สำเนาที่ใส่บั๊กจงใจ> (ต้องแดง)
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { memoryDb, shelfSeed, shelfServer, useDb } from "./kanban-shelf-server.mjs";
@@ -23,13 +25,17 @@ const { bytesMatchDeclaredType } = await server("modules/kanban/attachments.ts")
 const NEXT = !!S.ops.find((o) => o.id === "boards.archivedList");
 globalThis.__api = { items: [{ code: "KANBAN", href: "/app/sys/s1", label: "บอร์ดงาน" }] };
 globalThis.__me = { user: { id: "u3", name: "ปุ๊ก" }, tenants: [] };
-const H = await reactHost({ build, src: SRC, mobile: MOBILE, files: ["useCard", "cardStore", "files", "richtext", "drafts", "gate", "bus", "bar", "strings", "wire"], auth: "export const useAuth = () => globalThis.__me;" });
+const H = await reactHost({ build, src: SRC, mobile: MOBILE, files: ["useCard", "cardStore", "files", "richtext", "drafts", "gate", "bus", "bar", "strings", "wire", "filePick", "photoBytes"].filter((f) => existsSync(join(SRC, `${f}.ts`))), auth: "export const useAuth = () => globalThis.__me;" });
 const F = H.M;
 
 // ───────── ไฟล์ในเครื่อง (ตัวแทนของ XMLHttpRequest/FileReader) ─────────
 const disk = new Map();
 let reads = 0;
-const PNG = (n = 40) => { const b = new Uint8Array(n); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); return b; };
+const bytes = (...p) => new Uint8Array(Buffer.concat(p.map((x) => (typeof x === "string" ? Buffer.from(x, "latin1") : Buffer.from(x)))));
+const be32 = (n) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const chunk = (type, d = []) => bytes(be32(d.length), type, d, [0, 0, 0, 0]);
+/** โครง PNG ครบ ยาว n ไบต์ (เนื้อภาพเป็นศูนย์) */
+const PNG = (n = 100) => bytes([0x89], "PNG\r\n\x1a\n", chunk("IHDR", new Uint8Array(13)), chunk("IDAT", new Uint8Array(Math.max(0, n - 57))), chunk("IEND"));
 const PDF = (n = 40) => { const b = new Uint8Array(n); b.set([0x25, 0x50, 0x44, 0x46]); return b; };
 globalThis.XMLHttpRequest = class { open(_, u) { this.u = u; } send() { reads++; setTimeout(() => { const b = disk.get(this.u); if (!b) return this.onerror(); this.response = new Blob([b]); this.onload(); }, 0); } };
 globalThis.FileReader = class { readAsDataURL(b) { void b.arrayBuffer().then((x) => { this.result = `data:application/octet-stream;base64,${Buffer.from(x).toString("base64")}`; this.onload(); }); } };
@@ -109,6 +115,8 @@ async function card(cardId = "k1", cap = 200) {
   if (r.error) throw r.error; if (!r.value.data) throw new Error(`เปิดการ์ดไม่ได้: ${r.value.error?.text}`);
   return { r, get v() { return r.value; }, get d() { return r.value.data; }, get c() { return r.value.data.card.comments; }, get f() { return r.value.data.card.files; }, one: (id) => r.value.data.card.comments.find((x) => x.id === id), unmount: () => { open.splice(open.indexOf(r), 1); return r.unmount(); } };
 }
+/** รอจนไม่มีไฟล์กำลังส่ง (ไฟล์ใหญ่บนเครื่องที่งานแน่นใช้เวลาไม่แน่นอน) */
+const idle = async (k) => { await settle(30); for (let i = 0; i < 300 && k.d.uploads.some((u) => u.busy); i++) await settle(30); await settle(30); };
 const inDb = (id) => db.T.kanbanComment.find((x) => x.id === id);
 const fileDb = (id) => db.T.kanbanAttachment.find((x) => x.id === id);
 
@@ -119,13 +127,13 @@ await test("สัญญา: 5 คำสั่งเปิดในประต�
   const HEAD = { "image/webp": "RIFF0000WEBP", "image/gif": "GIF89a", "image/heic": "0000ftypheic", "image/heif": "0000ftypmif1", "audio/wav": "RIFF0000WAVE", "audio/x-wav": "RIFF0000WAVE", "audio/ogg": "OggS", "audio/mp4": "0000ftyp", "audio/x-m4a": "0000ftyp", "audio/mpeg": "ID3", "audio/aac": "ADIF", "application/pdf": "%PDF", "text/plain": "x" };
   const RAW = { "image/png": PNG(), "image/jpeg": [0xff, 0xd8, 0xff], "application/msword": [0xd0, 0xcf, 0x11, 0xe0], "audio/webm": [0x1a, 0x45, 0xdf, 0xa3] };
   const real = Object.keys(ALLOWED_UPLOAD_TYPES).filter((t) => bytesMatchDeclaredType(t, RAW[t] ? new Uint8Array(RAW[t]) : HEAD[t] ? new Uint8Array(Buffer.from(HEAD[t])) : new Uint8Array([0x50, 0x4b, 3, 4])));
-  eq(Object.keys(F.FILE_TYPES).sort(), real.sort(), "ชนิด"); for (const t of real) eq(F.FILE_TYPES[t], ALLOWED_UPLOAD_TYPES[t], `นามสกุล ${t}`);
+  const mine = real.filter((t) => !/hei[cf]$/.test(t)); eq(Object.keys(F.FILE_TYPES).sort(), mine.sort(), "ชนิด (ไม่มี HEIC โดยตั้งใจ)"); for (const t of mine) eq(F.FILE_TYPES[t], ALLOWED_UPLOAD_TYPES[t], `นามสกุล ${t}`);
   eq([F.FILES_PER_CARD, F.FILE_MAX_BYTES <= KANBAN_LIMITS.attachmentMaxBytes], [KANBAN_LIMITS.attachmentsPerCard, true], "เพดาน");
   if (Math.ceil(F.FILE_MAX_BYTES / 3) * 4 + 1000 > 4.5 * 1024 * 1024) throw new Error("คำขอเกินเพดานของโฮสต์");
 });
 await test("ชนิด/ชื่อ/ขนาดของไฟล์ที่เลือก: เครื่องไม่บอก = ดูนามสกุล · บอกชัดว่าเป็นอย่างอื่น = เชื่อเครื่อง · รูปที่แปลงแล้วได้นามสกุลใหม่ · ชื่อยาวถูกตัดแต่คงนามสกุล", async () => {
   eq([["image/jpg", "a.jpg"], ["", "ใบเสร็จ.PDF"], ["application/octet-stream", "a.xlsx"], ["application/zip", "a.docx"], ["application/x-msdownload", "a.png"], ["video/mp4", "a.mp4"], ["text/csv", "a.csv"], [undefined, "ไม่มีนามสกุล"], ["image/svg+xml", "a.svg"], ["audio/x-wav; codecs=1", "a.wav"], ["audio/mp4a-latm", "a.m4a"]].map(([m, n]) => F.typeOf(m, n)), ["image/jpeg", "application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/x-msdownload", "video/mp4", "text/csv", "", "image/svg+xml", "audio/x-wav", "audio/mp4"], "ชนิด");
-  eq([F.nameOf("IMG_1.HEIC", "image/jpeg", "x"), F.nameOf(null, "image/jpeg", "รูปถ่าย 27-12 14.05.jpg"), F.nameOf("a.jpeg", "image/jpeg", "x"), F.nameOf("  ", "application/pdf", "ไฟล์")], ["IMG_1.jpg", "รูปถ่าย 27-12 14.05.jpg", "a.jpeg", "ไฟล์"], "ชื่อ");
+  eq([F.nameOf("IMG_1.HEIC", "image/jpeg", "x"), F.nameOf(null, "image/jpeg", "รูปถ่าย 27-12 14.05.jpg"), F.nameOf("a.jpeg", "image/jpeg", "x"), F.nameOf("  ", "application/pdf", "ไฟล์")], ["IMG_1.jpg", "รูปถ่าย 27-12 14.05.jpg", "a.jpeg", "ไฟล์.pdf"], "ชื่อ");
   const long = F.nameOf(`${"ก".repeat(300)}.pdf`, "application/pdf", "x"); eq([long.length, long.endsWith(".pdf")], [200, true], "ยาว");
   eq([F.sizeText(10), F.sizeText(1_258_291), F.sizeText(3 * 1024 * 1024)], ["1 KB", "1.2 MB", "3 MB"], "ขนาด");
 });
@@ -242,7 +250,7 @@ await test("ใหญ่เกิน · ชนิดไม่รับ · เก
   for (let i = 0; i < 16; i++) db.T.kanbanAttachment.push({ ...fileDb("f1"), id: `z${i}` }); await k.v.reload(); await settle(); eq([k.f.length, k.v.store.room()], [20, 0], "เต็ม"); const n = writes().length; k.v.attach([pick("เกิน.png")]); await settle(60); eq(writes().length, n, "ไม่ส่ง"); has(k.v.bar.text, "20 ไฟล์", "เหตุ");
 });
 await test("เครื่องไม่บอกขนาด (0): ตรวจตอนอ่านจริง — ใหญ่เกิน/ว่าง ไม่ถูกส่ง แถวแดงบอกเหตุ ไม่มีลองอีกครั้ง · อ่านไฟล์ไม่ได้ = ลองใหม่ได้", async () => {
-  const k = await card(); k.v.attach([pick("b.png", "image/png", PNG(F.FILE_MAX_BYTES + 1), 0), pick("e.txt", "text/plain", new Uint8Array(0), 0), { ...pick("g.png"), uri: "file:///หาย" }]); await settle(200);
+  const k = await card(); k.v.attach([pick("b.png", "image/png", PNG(F.FILE_MAX_BYTES + 1), 0), pick("e.txt", "text/plain", new Uint8Array(0), 0), { ...pick("g.png"), uri: "file:///หาย" }]); await idle(k);
   eq([writes(), k.d.uploads.map((u) => [u.busy, u.error.why, F.canRetry(u.error)])], [[], [[false, "big", false], [false, "empty", false], [false, "gone", true]]], "แถว"); eq(F.canRetry({ status: 413 }), false, "โฮสต์ตัด");
 });
 await test("อัปโหลดล้ม: แถวแดงอยู่ต่อ · ลองอีกครั้งใช้ไฟล์เดิม ไม่ต้องเลือกใหม่ · รู้ว่าล้ม = คีย์ใหม่ · ไม่รู้ผล = คีย์เดิม ไม่ได้ไฟล์ซ้ำ · กดรัวส่งครั้งเดียว · กากบาทเอาออก", async () => {
@@ -275,6 +283,112 @@ await test("แผ่นความเห็นปิดเองเมื่�
   eq([F.sheetOk(k.d, "comment", "c2"), F.sheetOk(k.d, "comment", "c3"), F.sheetOk(k.d, "attach", null), F.sheetOk({ ...k.d, can: { ...k.d.can, attach: false } }, "attach", null)], [false, true, true, false], "กติกา");
 });
 
+// ───────── R1: ค่าที่ตัวเลือกของเครื่องคืนจริง · ไบต์จริง · พิกัดในรูป ─────────
+const TMP = mkdtempSync(join(tmpdir(), "k7f-img-"));
+const im = (...a) => execFileSync("convert", a, { maxBuffer: 1 << 28 });
+const file = (name, b) => { const p = join(TMP, name); writeFileSync(p, b); return p; };
+const pixels = (b, ext, ...ops) => im(file(`p.${ext}`, b), ...ops, "-depth", "8", "rgba:-");
+const JPEG = new Uint8Array(im("-size", "64x40", "gradient:red-blue", "-quality", "70", "-strip", "jpg:-"));
+const PROG = new Uint8Array(im("-size", "64x40", "plasma:red-blue", "-interlace", "JPEG", "-define", "jpeg:restart-interval=4", "-quality", "70", "-strip", "jpg:-"));
+/** ส่วน EXIF จริง: Orientation + ยี่ห้อ + พิกัด 7°53'12" N (ii = ลำดับไบต์แบบ Intel) */
+function exif(turn = 1, ii = true) {
+  const n16 = (n) => (ii ? [n & 255, n >> 8] : [n >> 8, n & 255]), n32 = (n) => (ii ? be32(n).reverse() : be32(n)), e = (tag, type, n, v) => [...n16(tag), ...n16(type), ...n32(n), ...v];
+  const gps = 8 + 2 + 36 + 4, lat = gps + 2 + 24 + 4;
+  const t = bytes(ii ? "II" : "MM", n16(42), n32(8), n16(3), e(0x010f, 2, 4, [83, 69, 67, 0]), e(0x0112, 3, 1, [...n16(turn), 0, 0]), e(0x8825, 4, 1, n32(gps)), n32(0), n16(2), e(1, 2, 2, [78, 0, 0, 0]), e(2, 5, 3, n32(lat)), n32(0), n32(7), n32(1), n32(53), n32(1), n32(12), n32(1));
+  return bytes("Exif\0\0", t);
+}
+const app = (m, d) => bytes([0xff, m], [(d.length + 2) >> 8, (d.length + 2) & 255], d);
+/** ไฟล์แบบกล้องมือถือ: EXIF+GPS · XMP · IPTC · หมายเหตุ · ภาพซ้อนที่มี EXIF ของตัวเอง + วิดีโอต่อท้าย */
+const camera = (turn = 1, ii = true, base = JPEG) => bytes(base.subarray(0, 2), app(0xe1, exif(turn, ii)), app(0xe1, bytes("http://ns.adobe.com/xap/1.0/\0", "<x exif:GPSLatitude='7,53N'/>")), app(0xed, bytes("Photoshop 3.0\0", "Phuket")), app(0xfe, bytes("GPS 7.88")), app(0xe2, bytes("MPF\0", new Uint8Array(20))), app(0xe2, bytes("ICC_PROFILE\0\x01\x01", new Uint8Array(30))), base.subarray(2), base.subarray(0, 2), app(0xe1, exif(1)), base.subarray(2), "SEFT mp4 GPSLatitude");
+const LEAK = /Exif\0\0II|GPS|Phuket|SEC\0|7,53N|MPF|adobe\.com\/xap/;
+const latin = (b) => Buffer.from(b).toString("latin1");
+const sent = () => net.asked.filter((q) => q.path === "/cards/k1/attachments").map((q) => ({ name: q.body.filename, type: q.body.contentType, b: new Uint8Array(Buffer.from(q.body.dataBase64, "base64")) }));
+/** ตัวเลือกรูปคืนของจริงตามโค้ด native 57.0.7: ชนิดและขนาดเป็นของต้นฉบับ ไฟล์ที่ uri เป็นไฟล์ที่เขียนใหม่แล้ว */
+let asked = [];
+const picker = (assets, granted = true) => { asked = []; globalThis.__pick = async (n, o) => { asked.push([n, o]); return n.startsWith("perm") ? { granted } : { canceled: !assets, assets: assets?.map((a) => { const uri = `file:///data/cache/ImagePicker/${a.fileName ?? "x"}`; disk.set(uri, a.b); const { b, ...rest } = a; return { uri, ...rest }; }) ?? null }; }; };
+const heicBytes = bytes([0, 0, 0, 24], "ftypheic", new Uint8Array(200));
+await test("Android: คลังรูป/กล้องคืนขนาดและชนิดของต้นฉบับ แต่ไฟล์เป็น JPEG ที่บีบแล้ว ⇒ แนบสำเร็จทุกใบ ชนิด+นามสกุลตามไบต์จริง", async () => {
+  picker([{ fileName: "20261227_101500.heic", mimeType: "image/heic", fileSize: 4_800_000, b: camera() }, { fileName: "s.webp", mimeType: "image/webp", fileSize: 5_000_000, b: JPEG }, { fileName: "g.gif", mimeType: "image/gif", fileSize: 900, b: JPEG }, { fileName: "IMG_1.jpg", mimeType: "image/jpeg", fileSize: 8_000_000, b: JPEG }, { fileName: "p.png", mimeType: "image/png", fileSize: 6_000_000, b: PNG(500) }, { fileName: "b.bmp", mimeType: "image/bmp", fileSize: 6_000_000, b: JPEG }]);
+  const k = await card(); const r = await F.pickFiles("library", 20, "รูปถ่าย"); k.v.attach(r.files); await idle(k);
+  eq([k.d.uploads.map((u) => u.error?.detail ?? u.error?.why), k.v.bar, k.f.length], [[], null, 9], "แนบครบ"); eq(sent().map((x) => [x.name, x.type]), [["20261227_101500.jpg", "image/jpeg"], ["s.jpg", "image/jpeg"], ["g.jpg", "image/jpeg"], ["IMG_1.jpg", "image/jpeg"], ["p.png", "image/png"], ["b.jpg", "image/jpeg"]], "ชนิด");
+  picker([{ fileName: "8f3a-uuid.jpeg", mimeType: "image/jpeg", fileSize: 9_000_000, b: camera(6) }]); const c = await F.pickFiles("camera", 1, "รูปถ่าย"); k.v.attach(c.files); await settle(120); if (!/^รูปถ่าย \d\d-\d\d \d\d\.\d\d\.jpg$/.test(sent().at(-1).name)) throw new Error(sent().at(-1).name); eq(k.f.length, 10, "กล้อง");
+});
+await test("ขนาดวัดจากไบต์ที่จะส่งจริง: ตัวเลือกบอกเล็กแต่จริงเกิน 3 MB = ไม่ส่ง · เกินเพราะวิดีโอที่กล้องต่อท้าย = ตัดแล้วส่งได้", async () => {
+  const big = bytes(JPEG.subarray(0, 2), app(0xfe, new Uint8Array(10)), JPEG.subarray(2, -2), new Uint8Array(F.FILE_MAX_BYTES), [0xff, 0xd9]); const k = await card();
+  picker([{ fileName: "big.jpg", mimeType: "image/jpeg", fileSize: 1000, b: big }, { fileName: "motion.jpg", mimeType: "image/jpeg", fileSize: 1000, b: bytes(JPEG, new Uint8Array(4_000_000)) }]); k.v.attach((await F.pickFiles("library", 20, "x")).files); await idle(k); eq([k.d.uploads.map((u) => [u.file.name, u.error.why, F.canRetry(u.error)]), sent().map((x) => [x.name, x.b.length === JPEG.length])], [[["big.jpg", "big", false]], [["motion.jpg", true]]], "ผล");
+});
+await test("iPhone: ขอรูปแบบที่ระบบแปลงเป็น JPEG ให้ · ถ้ายังได้ HEIC ดิบ (มีพิกัดที่ตัดไม่ได้) = ไม่ส่ง บอกเหตุ ไม่มีลองอีกครั้ง · ไม่ให้สิทธิ์/ยกเลิก/เปิดไม่ได้ แยกกัน", async () => {
+  picker([{ fileName: "IMG_0001.HEIC", mimeType: "image/heic", fileSize: 2_000_000, b: heicBytes }]); const k = await card(); const r = await F.pickFiles("library", 5, "x"); eq([asked[1][1].preferredAssetRepresentationMode, asked[1][1].exif, asked[1][1].quality < 1, asked[1][1].selectionLimit], ["compatible", false, true, 5], "ตัวเลือก");
+  k.v.attach(r.files); await settle(120); eq([sent().length, k.d.uploads.map((u) => [u.error.why, F.canRetry(u.error)])], [0, [["heic", false]]], "HEIC"); picker([], false); eq([await F.pickFiles("camera", 1, "x"), await F.pickFiles("library", 1, "x")], [{ no: "denied" }, { no: "denied" }], "สิทธิ์"); picker(null); eq(await F.pickFiles("library", 1, "x"), { files: [] }, "ยกเลิก"); globalThis.__pick = async (n) => { if (n.startsWith("perm")) return { granted: true }; throw new Error("ไม่มีกล้อง"); }; eq(await F.pickFiles("camera", 1, "x"), { no: "broken" }, "เปิดไม่ได้");
+});
+await test("เลือกไฟล์: JPEG ที่มีพิกัดถูกตัดเหมือนกัน แม้ตั้งนามสกุลอื่น · HEIC ไม่รับ · PDF ปลอม = ไม่ส่ง · เอกสารส่งไบต์เดิมทุกตัว · ขนาดที่ตัวเลือกไฟล์บอกใช้คัดก่อนอ่าน", async () => {
+  const doc = async (name, mimeType, b, size = b.length) => { const uri = `file:///cache/DocumentPicker/${name}`; disk.set(uri, b); globalThis.__pick = async () => ({ canceled: false, assets: [{ uri, name, mimeType, size }] }); return (await F.pickFiles("file", 5, "x")).files; };
+  const k = await card(); k.v.attach(await doc("สแกน.pdf", "application/pdf", camera())); await settle(120); eq([sent()[0].name, sent()[0].type, LEAK.test(latin(sent()[0].b))], ["สแกน.jpg", "image/jpeg", false], "JPEG ปลอมชื่อ"); const pdf = bytes("%PDF-1.4 GPS ในเอกสาร", new Uint8Array(300)); k.v.attach(await doc("a.pdf", "application/pdf", pdf)); await settle(120); eq(Buffer.from(sent()[1].b).equals(Buffer.from(pdf)), true, "PDF เดิม");
+  const n = sent().length; k.v.attach(await doc("x.heic", "image/heic", heicBytes)); await settle(80); has(k.v.bar.text, "HEIC", "เหตุ"); k.v.attach(await doc("y.pdf", "application/pdf", bytes("ไม่ใช่", new Uint8Array(100)))); k.v.attach(await doc("z.txt", "text/plain", heicBytes)); await settle(120); eq([sent().length, k.d.uploads.map((u) => u.error.why)], [n, ["type", "heic"]], "ไม่ส่ง"); reads = 0; k.v.attach(await doc("ใหญ่.pdf", "application/pdf", pdf, F.FILE_MAX_BYTES + 1)); await settle(60); eq(reads, 0, "คัดก่อนอ่าน");
+});
+await test("พิกัดในรูป: ไฟล์แบบกล้องมี GPS จริง (อ่านด้วยโปรแกรมอื่นเจอ) → หลังตัดไม่เหลือ GPS/ยี่ห้อ/XMP/IPTC/ภาพซ้อน/ของต่อท้าย · ภาพเหมือนเดิมทุกจุด · โปรไฟล์สีอยู่", async () => {
+  for (const [what, base] of [["ธรรมดา", JPEG], ["โปรเกรสซีฟ+restart", PROG]]) for (const ii of [true, false]) {
+    const raw = camera(1, ii, base); has(execFileSync("identify", ["-format", "%[EXIF:GPSLatitude]", `${file("g.jpg", raw)}[0]`], { stdio: ["ignore", "pipe", "ignore"] }).toString(), "7/1", "ตัวอย่างมีพิกัด"); if (!LEAK.test(latin(raw))) throw new Error("ตัวจับไม่ทำงาน");
+    const out = F.cleanJpeg(raw); eq([LEAK.test(latin(out)), latin(out).includes("ICC_PROFILE"), execFileSync("identify", ["-format", "%[EXIF:*]", file("o.jpg", out)]).toString()], [false, true, ""], what); eq(pixels(out, "jpg", "+profile", "*").equals(pixels(base, "jpg")), true, `ภาพ ${what}`); eq(Buffer.from(F.cleanJpeg(out)).equals(Buffer.from(out)), true, "ทำซ้ำได้เท่าเดิม");
+  }
+});
+await test("ทิศภาพ: ตัดแล้วเหลือแท็กเดียวคือ Orientation ค่าเดิม ⇒ รูปไม่ตะแคง (หมุนตามแท็กแล้วได้ภาพเดียวกัน) ทั้งแบบ Intel และ Motorola", async () => {
+  for (const turn of [2, 3, 6, 8]) for (const ii of [true, false]) { const raw = camera(turn, ii), out = F.cleanJpeg(raw); eq([execFileSync("identify", ["-format", "%[EXIF:*]", file("o.jpg", out)]).toString().trim(), LEAK.test(latin(out).replace("Exif\0\0MM", ""))], [`exif:Orientation=${turn}`, false], `ทิศ ${turn}`); eq(pixels(out, "jpg", "-auto-orient", "+profile", "*").equals(pixels(bytes(JPEG.subarray(0, 2), app(0xe1, exif(turn)), JPEG.subarray(2)), "jpg", "-auto-orient")), true, `หมุน ${turn}`); }
+});
+await test("PNG/WebP: ตัด eXIf ข้อความแฝง XMP และของต่อท้าย ภาพเหมือนเดิม · ไฟล์เสียหรือขาดท่อน = ไม่ส่ง (ไม่ปล่อยของที่ตัดไม่ได้)", async () => {
+  const png = new Uint8Array(im("-size", "20x20", "gradient:red-blue", "-strip", "png:-")), dirty = bytes(png.subarray(0, 33), chunk("eXIf", exif().subarray(6)), chunk("iTXt", bytes("XML:com.adobe.xmp\0GPS")), chunk("tEXt", bytes("Comment\0Phuket")), png.subarray(33), "GPS"); const p = F.cleanPng(dirty); eq([LEAK.test(latin(p)), pixels(p, "png").equals(pixels(png, "png"))], [false, true], "PNG");
+  const vp8 = new Uint8Array(im("-size", "20x20", "gradient:red-blue", "-strip", "webp:-")), le = (n) => be32(n).reverse(), part = (t, d) => bytes(t, le(d.length), d, d.length % 2 ? [0] : []), body = bytes("WEBP", part("VP8X", [0x0c, 0, 0, 0, 19, 0, 0, 19, 0, 0]), vp8.subarray(12), part("EXIF", exif()), part("XMP ", bytes("<GPS/>"))), webp = bytes("RIFF", le(body.length), body), w = F.cleanWebp(webp); eq([LEAK.test(latin(w)), w[20], pixels(w, "webp").equals(pixels(vp8, "webp"))], [false, 0, true], "WebP");
+  eq([F.cleanJpeg(bytes([0xff, 0xd8, 0xff], new Uint8Array(50))), F.cleanJpeg(camera().subarray(0, 60)), F.cleanPng(png.subarray(0, 60)), F.cleanWebp(webp.subarray(0, 25))], [null, null, null, null], "เสีย"); const k = await card(); k.v.attach([pick("เสีย.jpg", "image/jpeg", bytes([0xff, 0xd8, 0xff], new Uint8Array(50)), 0)]); await settle(80); eq([sent().length, k.d.uploads[0].error.why], [0, "broken"], "ไม่ส่ง"); k.v.attach([pick("w.webp", "image/webp", webp, 0), pick("d.png", "image/png", dirty, 0)]); await idle(k); eq(sent().map((x) => [x.type, LEAK.test(latin(x.b))]), [["image/webp", false], ["image/png", false]], "ผ่านทางแนบจริง"); for (const n of [0, 1, 2, 3, 100, 8191, 8192, 8193]) { const b = Uint8Array.from({ length: n }, (_, i) => (i * 7) & 255); const s = F.toBase64(b); eq([s, Buffer.from(F.fromBase64(s)).equals(Buffer.from(b))], [Buffer.from(b).toString("base64"), true], `base64 ${n}`); }
+});
+await test("เซิร์ฟเวอร์ตรวจเนื้อแล้วไม่รับ (422 จริง) = แถวแดงบอกเหตุ ไม่มีลองอีกครั้ง · 500 เน็ต 403 ยังลองได้", async () => {
+  const k = await card(); k.v.attach([pick("ปลอม.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes("ไม่ใช่ zip", new Uint8Array(50)))]); await settle(120); const e = k.d.uploads[0].error; eq([sent().length, e.status, F.canRetry(e)], [1, 422, false], "422"); has(e.detail, "ไม่ตรงกับชนิด", "คำของเซิร์ฟเวอร์"); eq([400, 413, 415, 500, 503, 409, 403].map((status) => F.canRetry({ status })), [false, false, false, true, true, true, true], "ตาราง");
+});
+await test("สลับบัญชีขณะคิวค้าง: ไฟล์ที่เหลือไม่ถูกส่งในชื่อคนใหม่ · กลับมาเป็นคนเดิมแล้วลองใหม่ได้", async () => {
+  const k = await card(); const go = gate((q) => q.path === "/cards/k1/attachments"); k.v.attach([pick("1.png"), pick("2.png")]); await settle(60); globalThis.__token = "ของคนอื่น"; try { await go(); await settle(80); eq([sent().map((x) => x.name), k.d.uploads.map((u) => [u.file.name, u.error?.why, F.canRetry(u.error)])], [["1.png"], [["2.png", "left", true]]], "หยุด"); } finally { delete globalThis.__token; } k.v.store.retryFile(k.d.uploads[0].id); await settle(80); eq([sent().map((x) => x.name), k.d.uploads], [["1.png", "2.png"], []], "ลองใหม่");
+});
+await test("ความเห็นที่เพิ่งส่ง: แก้ได้ ลบได้ทันทีโดยไม่ต้องโหลดใหม่ · ไฟล์ที่เพิ่งแนบ: ลบได้ทันที", async () => {
+  const k = await card(); k.v.setComment("พิมพ์ผิด"); void k.v.send(); await settle(80); const id = k.c.at(-1).id; eq([k.c.at(-1).may, id.startsWith("tmp-")], [{ edit: true, drop: true }, false], "ปุ่ม"); const gets = net.asked.filter((q) => q.method === "GET").length; await startEdit(k, id, "พิมพ์ถูก"); void k.v.send(); await settle(80); eq([inDb(id).body, k.c.at(-1).body, k.c.at(-1).may.edit], ["พิมพ์ถูก", "พิมพ์ถูก", true], "แก้"); k.v.dropComment(id); await settle(80); eq([!!inDb(id).deletedAt, net.asked.filter((q) => q.method === "GET").length], [true, gets], "ลบ ไม่โหลดใหม่");
+  k.v.attach([pick("n.png")]); await settle(80); const f = k.f.at(-1); k.v.store.dropFile(f.id); await settle(80); eq([k.f.length, !!fileDb(f.id).deletedAt], [3, true], "ไฟล์");
+});
+await test("แก้ความเห็นที่เรียกคน: ไม่แก้ = ไม่ส่ง แม้ชื่อซ้ำ · ชื่อซ้ำคนละคนคงคนเดิมตามลำดับ · ไม่แน่ใจ = ไม่เรียก · ชื่อที่ขึ้นต้นเหมือนไม่ถูกกลืน · ภาษาไทยเขียนติดกันได้", async () => {
+  const two = "@[สมชาย](u2) กับ @[สมชาย](u5) ช่วยที"; const ed = (text, body) => F.commentFromEdit(text, body);
+  eq([ed(F.commentToEdit(two), two), ed("@สมชาย กับ @สมชาย ช่วยทีนะ", two), ed("ด่วน @สมชาย กับ @สมชาย", two)], [two, "@[สมชาย](u2) กับ @[สมชาย](u5) ช่วยทีนะ", "ด่วน @[สมชาย](u2) กับ @[สมชาย](u5)"], "ซ้ำ"); eq([ed("@สมชาย ช่วยที", two), ed("@สมชาย @สมชาย @สมชาย", two)], ["@สมชาย ช่วยที", "@สมชาย @สมชาย @สมชาย"], "ไม่แน่ใจ");
+  eq([ed("@สม และ @สมหญิง", "@[สม](u9)"), ed("@สมหญิง", "@[สม](u9)"), ed("@สม ไปที่ @สมหญิง", "@[สม](u9) ไป")], ["@[สม](u9) และ @สมหญิง", "@สมหญิง", "@[สม](u9) ไปที่ @สมหญิง"], "ขึ้นต้นเหมือน"); eq([ed("@สมชายช่วยดูนะ", "@[สมชาย](u2)ช่วยดู"), ed("นะ ฝาก@สมชายช่วยดู", "ฝาก@[สมชาย](u2)ช่วยดู"), ed("@สมชายx", "@[สมชาย](u2)")], ["@[สมชาย](u2)ช่วยดูนะ", "นะ ฝาก@[สมชาย](u2)ช่วยดู", "@สมชายx"], "เขียนติดกัน"); eq(ed("@สมชาย เดิม @สมชาย ใหม่", "@สมชาย เดิม @[สมชาย](u2)"), "@[สมชาย](u2) เดิม @[สมชาย](u2) ใหม่", "ชื่อเดียวคนเดียว");
+  Object.assign(inDb("c1"), { body: two }); const k = await card(); await startEdit(k, "c1"); void k.v.send(); await settle(60); eq([writes(), k.v.editing], [[], null], "กดส่งเฉย ๆ"); await startEdit(k, "c1", "@สมชาย กับ @สมชาย ช่วยทีครับ "); void k.v.send(); await settle(60); eq(inDb("c1").body, "@[สมชาย](u2) กับ @[สมชาย](u5) ช่วยทีครับ", "ลงฐาน");
+});
+await test("ยาวเกินหลังแปลงชื่อกลับ: บอกก่อนส่งว่าเกินกี่ตัว ยังอยู่ในโหมดแก้ ไม่ยิงเซิร์ฟเวอร์ · พอดีเพดาน = ส่งได้จริง", async () => {
+  const k = await card(); const tail = " @สมชาย"; await startEdit(k, "c1", "ก".repeat(5000 - tail.length) + tail); void k.v.send(); await settle(60); eq([writes(), k.v.editing], [[], "c1"], "ไม่ส่ง"); has(k.v.bar.text, "6 ตัวอักษร", "เกิน"); k.v.setComment("ก".repeat(5000 - tail.length - 6) + tail); void k.v.send(); await settle(60); eq([inDb("c1").body.length, k.v.editing], [KANBAN_LIMITS.commentMaxChars, null], "พอดี");
+});
+await test("ค้างแก้ไว้แล้วปิดการ์ด: เปิดใหม่ไม่อยู่ในโหมดแก้ (แป้นพิมพ์ไม่เด้ง) · ข้อความพักที่แถว กดแก้ไขแล้วทำต่อได้ · ยังไม่ได้เปลี่ยน = ไม่มีป้าย", async () => {
+  let k = await card(); await startEdit(k, "c1", "ค้างไว้"); await k.unmount(); k = await card(); eq([k.v.editing, k.v.comment(), k.v.keptEdit("c1")], [null, "", true], "เปิดใหม่"); await startEdit(k, "c1"); eq(k.v.comment(), "ค้างไว้", "ทำต่อ"); k.v.cancelEdit(); await settle(); await startEdit(k, "c1"); await k.unmount(); k = await card(); eq([k.v.editing, k.v.keptEdit("c1")], [null, false], "ไม่ได้เปลี่ยน");
+});
+
+// ───────── R1: ชิ้นจอจริง — ที่อยู่ที่ส่งให้ Image และ Linking ─────────
+const ui = await (async () => {
+  const dir = mkdtempSync(join(tmpdir(), "k7f-ui-")), real = /^\.\/(CardFiles|itemSheets|boardSheets|files|photoBytes|ui|richtext|strings|due|colors)$/;
+  const code = readdirSync(SRC).filter((f) => /\.tsx?$/.test(f)).map((f) => readFileSync(join(SRC, f), "utf8")).join("\n"); const names = (path) => [...new Set([...code.matchAll(/^import \{([^}]*)\} from "([^"]+)";/gm)].filter((m) => m[2] === path).flatMap((m) => m[1].split(",").map((x) => x.trim()).filter((x) => x && !x.startsWith("type ")).map((x) => x.split(" as ")[0])))];
+  const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive || k === "toString" ? () => "#000" : k === "then" ? undefined : any), apply: () => any }); globalThis.__uiAny = any; globalThis.__opened = [];
+  await build({ stdin: { contents: 'export { Files } from "./CardFiles.tsx"; export { ItemSheets } from "./itemSheets.tsx";', resolveDir: SRC, loader: "ts" }, bundle: true, format: "cjs", platform: "node", jsx: "automatic", outfile: join(dir, "u.cjs"), logLevel: "error", plugins: [{ name: "ui", setup(b) {
+    b.onResolve({ filter: /./ }, (a) => (a.kind === "entry-point" || real.test(a.path) || /\.tsx$/.test(a.path) ? null : { path: a.path, namespace: "stub" }));
+    b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({ contents: { "react/jsx-runtime": "exports.Fragment='F'; exports.jsx=exports.jsxs=(type,props)=>({type,props});", react: "exports.useEffect=()=>{}; exports.useState=(x)=>[typeof x==='function'?x():x,()=>{}]; exports.useRef=(x)=>({current:x}); exports.useCallback=(f)=>f; exports.useMemo=(f)=>f();", "react-native": `${names("react-native").map((n) => `exports.${n}=${JSON.stringify(n)};`).join("")} exports.StyleSheet={create:(x)=>x,absoluteFill:{}}; exports.Platform={OS:"android"}; exports.Linking={openURL:async(u)=>void __opened.push(u)};`, "@/src/i18n": "exports.useLang=()=>'th'; exports.getLang=()=>'th';", "expo-router": "exports.useFocusEffect=()=>{};", "@/src/components/ui/text": "exports.Text='Text'; exports.TextInput='TextInput';", "@/src/components/ui/page": "exports.useWideScreen=()=>false;", "react-native-safe-area-context": "exports.useSafeAreaInsets=()=>({bottom:0,top:0});", "@/src/lib/cal-date": "exports.dayOfIso=exports.dayOfMs=()=>'d'; exports.addDays=()=>''; exports.shortDate=()=>'x y'; exports.hhmm=()=>'1';", "./TopBar": "exports.KbTopBar='TopBar';", "./frame": "exports.OpenWeb='OpenWeb';", "./cardSheets": "exports.H2='H2';", "./api": "exports.kbErrorText=()=>'เหตุ';" }[a.path] ?? names(a.path).map((n) => `exports.${n}=globalThis.__uiAny;`).join("") }));
+  } }] });
+  const M = createRequire(join(dir, "x.js"))(join(dir, "u.cjs")); rmSync(dir, { recursive: true, force: true });
+  const flat = (e) => (e == null || typeof e === "boolean" ? [] : Array.isArray(e) ? e.flatMap(flat) : typeof e !== "object" ? [{ text: String(e) }] : typeof e.type === "function" && e.type !== any ? flat(e.type(e.props)) : [{ type: e.type, ...e.props, style: Object.assign({}, ...[e.props.style].flat(9).filter((x) => x && typeof x === "object")) }, ...flat(e.props.children)]);
+  return (c, p) => flat({ type: M[c], props: p });
+})();
+const OK_URL = "https://shark-in-th.b-cdn.net/t/t/attachment/a.jpg", BAD_URLS = ["https://evil.com/a.jpg", "http://shark.in.th/a.jpg", "https://shark.in.th@evil.com/a"];
+const files7 = (l) => l.map((url, i) => ({ id: `f${i}`, name: `f${i}`, image: true, url, by: "", at: "", cover: i === 0, bytes: 5 }));
+const ctl7 = (o = {}) => ({ sheet: null, target: null, photo: null, systemId: "s1", openSheet() {}, setPane() {}, showPhoto() {}, store: {}, ...o });
+await test("ที่อยู่ที่ส่งให้ Image/Linking จริง: ตรงกับที่เซิร์ฟเวอร์ให้ทุกตัว ไม่มีโทเคน/หัวคำขอ/พารามิเตอร์เพิ่ม · โฮสต์อื่นไม่ถูกโหลดและไม่ถูกเปิด · รูปย่อถอดรหัสแบบย่อ", async () => {
+  const list = files7([OK_URL, ...BAD_URLS]); list.push({ ...list[0], id: "d", image: false }, { ...list[1], id: "x", image: false }); const data = { can: { attach: true, dropFile: true }, card: { files: list, comments: [] }, uploads: [], now: 0 }; const shown = []; const l = ui("Files", { ctl: ctl7({ showPhoto: (id) => shown.push(id) }), data, wide: false });
+  const imgs = l.filter((x) => x.type === "Image"); eq(imgs.map((x) => [x.source, x.resizeMethod, x.style.width, x.style.height]), [[{ uri: OK_URL }, "resize", 44, 44]], "รูปย่อ"); globalThis.__opened.length = 0; for (const x of l.filter((y) => /^kanban\.files\.open/.test(y.testID ?? ""))) x.onPress(); eq([globalThis.__opened, shown], [[OK_URL], ["f0"]], "เปิด");
+  eq(["f0", "f1", "f2", "f3"].map((photo) => ui("ItemSheets", { ctl: ctl7({ photo }), data }).filter((x) => x.type === "Image").map((x) => [x.source, x.resizeMethod])), [[[{ uri: OK_URL }, "resize"]], [], [], []], "เต็มจอ");
+});
+await test("ปุ่ม + หายเมื่อแผ่นเปิดหรือไม่มีสิทธิ์ · แถวล้ม: เหตุตัวหนังสือ 16 · 422 ไม่มีปุ่มลองอีกครั้ง มีกากบาท", async () => {
+  const up = (error) => ({ id: "u", file: { uri: "file:///a", name: "a", type: "image/png", size: 0 }, key: "k", busy: false, error }); const see = (o, can = true, error = { status: 422 }) => ui("Files", { ctl: ctl7(o), data: { can: { attach: can, dropFile: can }, card: { files: [], comments: [] }, uploads: [up(error)], now: 0 }, wide: false }); const ids = (l) => ["add", "retry", "forget"].map((x) => l.some((y) => y.testID === `kanban.files.${x}`));
+  eq([ids(see({})), ids(see({ sheet: "attach" })), ids(see({}, false)), ids(see({}, true, { status: 500 }))], [[true, false, true], [false, false, true], [false, false, true], [true, true, true]], "ปุ่ม"); const l = see({}); const why = l.find((x) => x.accessibilityLiveRegion === "polite"); eq(why.style.fontSize >= 16, true, "ขนาด");
+});
+
 // ───────── บอร์ดในคลัง · การ์ดในคลัง ─────────
 await test("บอร์ดถูกเก็บขณะเปิดการ์ด: แก้/แนบแล้วจอรู้ว่าอยู่ในคลัง ปุ่มหาย ไม่วน · ข้อความและไฟล์ที่ค้างไม่หาย · กู้บอร์ดแล้วส่งต่อได้", async () => {
   const k = await card(); await startEdit(k, "c1", "ค้าง"); const b = db.T.kanbanBoard.find((x) => x.id === "b1"); b.status = "ARCHIVED"; b.archivedAt = new Date(); void k.v.send(); await settle(80); k.v.attach([pick("ค้าง.png")]); await settle(120);
@@ -299,6 +413,7 @@ await test("ข้อความใหม่มีครบสองภาษ�
   for (const k of [...a.keys()].filter((k) => /^(file|comment|attach|upload|from[CLF]|no(Camera|Photos|Files|Way)|pickBroken|toSettings|cannotAttach|photoWord)/.test(k))) { if (!b.get(k)) throw new Error(`ไม่มีอังกฤษ ${k}`); eq((b.get(k).match(/\{\w+\}/g) ?? []).sort(), (a.get(k).match(/\{\w+\}/g) ?? []).sort(), k); if (/shark/i.test(a.get(k) + b.get(k))) throw new Error(k); }
 });
 
+rmSync(TMP, { recursive: true, force: true });
 const bad = results.filter((r) => !r.ok);
 console.log(`\n${results.length - bad.length}/${results.length} ผ่าน · เซิร์ฟเวอร์${NEXT ? "รุ่นถัดไป" : "รุ่น production"}`);
 process.exit(bad.length ? 1 : 0);

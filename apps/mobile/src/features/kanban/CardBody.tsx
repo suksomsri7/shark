@@ -535,7 +535,7 @@ function Comments({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boo
                 </Text>
               ))}
             </Text>
-            {ctl.keptEdit(x.id) ? <Text style={[styles.s, { color: c.status.fail }]}>{t("commentKept")}</Text> : null}
+            {ctl.keptEdit(x.id) ? <Text style={[styles.body, { color: c.status.fail }]}>{t("commentKept")}</Text> : null}
           </Message>
         ))}
         {hint ? <Text style={[styles.note, { color: c.textDim }]}>{t(hint)}</Text> : null}

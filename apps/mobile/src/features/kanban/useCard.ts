@@ -9,7 +9,7 @@ import { cardWrites, kanbanApi, kanbanSystems, fileNoText, kbErrorText, kbLoadFa
 import { emitChanged, emitDated, emitLate, onChanged, onLate } from "./bus";
 import type { BoardFetch } from "./boardStore";
 import { CardStore, GoneError, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
-import { notesOf, returnComment, returnEdit, startEdit, stopEdit, takeComment, takeEdit } from "./drafts";
+import { editOver, notesOf, parkEdit, returnComment, returnEdit, startEdit, stopEdit, takeComment, takeEdit } from "./drafts";
 import type { Picked } from "./files";
 import { lateText } from "./lateText";
 import { movedText } from "./movedText";
@@ -54,6 +54,8 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
       return { text: t(n.kind) };
     case "commentGone":
       return { text: t(n.mine ? "commentDropped" : n.kept ? "commentGoneKept" : "commentGone"), ...(n.kept ? { bad: true, long: true } : {}) };
+    case "commentLong":
+      return { text: t("commentLong", { n: n.over }), bad: true };
     case "fileGone":
       return { text: t(n.mine ? "fileDropped" : "fileGoneAway") };
     case "fileNo":
@@ -142,6 +144,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
     };
     const owner = `${uid}:${tenantId}`;
     const notes = notesOf(owner, cardId);
+    parkEdit(notes);
     const scope = (): Scope => ({ tenantId, systemId: system! });
     /** ลิงก์ตรงไม่รู้ระบบ = ไล่ระบบบอร์ดงานของร้านจนเจอ (แบบเดียวกับ useBoard) */
     const read = async (): ReturnType<typeof kanbanApi.card> => {
@@ -367,6 +370,8 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       const bump = () => patch((s) => ({ rev: s.rev + 1 }));
       if (notes.editing) {
         // op comments.update
+        const over = editOver(notes);
+        if (over) return box.say(barOf({ kind: "commentLong", over }, t, ""));
         const e = takeEdit(notes, newKey);
         if (!e) return;
         bump();

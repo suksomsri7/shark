@@ -107,12 +107,44 @@ export const plainOf = (text: string): string => text.replace(/\*\*([^*\n]+)\*\*
 const MENTION = /@\[([^\]\n]{1,200})\]\([^()\s]{1,60}\)/g;
 /** ความเห็น → ข้อความในช่องแก้ (คนที่ถูกเรียกเห็นเป็น "@ชื่อ" ไม่ใช่รหัส) */
 export const commentToEdit = (body: string): string => body.replace(MENTION, "@$1");
-/** ข้อความในช่องแก้ → ที่ส่ง: "@ชื่อ" ที่มีอยู่เดิมในความเห็นนั้นกลับเป็นการเรียกคนเดิม · ลบชื่อออก = ไม่เรียกแล้ว · ชื่อยาวมาก่อน ("@สมชาย" ไม่กลายเป็น "@สม" + "ชาย") */
+/** ตัวที่ต่อจากชื่อแล้วทำให้กลายเป็นคำอื่น (อักษร สระ วรรณยุกต์ ตัวเลข) */
+const WORD = /[\p{L}\p{M}\p{N}_]/u;
+/** ข้อความในช่องแก้ → ที่ส่ง: "@ชื่อ" ที่มีอยู่เดิมกลับเป็นการเรียกคนเดิม
+ *  - ไม่ได้แก้ = ข้อความเดิมทุกตัว
+ *  - อยู่ในส่วนต้น/ท้ายที่ไม่ถูกแตะ = คนเดิมแน่นอน (ภาษาไทยเขียนติดกันได้ "@สมชายช่วยดู")
+ *  - อยู่ในส่วนที่แก้ = ต้องจบคำหลังชื่อ ("@สมหญิง" ไม่ใช่ "@สม" + "หญิง")
+ *  - ชื่อเดียวกันหลายคน = จับคู่ตามลำดับ และเฉพาะเมื่อยังมีครบจำนวนเดิม
+ *  🔴 ไม่แน่ใจ = เหลือเป็นข้อความธรรมดา (ไม่เรียกใคร) ดีกว่าเรียกผิดคน */
 export function commentFromEdit(text: string, body: string): string {
-  const marks = new Map([...body.matchAll(MENTION)].map((m) => [`@${m[1]}`, m[0]]));
-  if (!marks.size) return text;
-  const names = [...marks.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return text.replace(new RegExp(names.join("|"), "g"), (n) => marks.get(n)!);
+  const old = commentToEdit(body);
+  if (text.trim() === old.trim()) return body;
+  const marks: { name: string; mark: string; at: number }[] = [];
+  let cut = 0; // ตำแหน่งในข้อความที่แสดง = ตำแหน่งจริง − ส่วนที่ซ่อน
+  for (const m of body.matchAll(MENTION)) {
+    marks.push({ name: `@${m[1]}`, mark: m[0], at: m.index - cut });
+    cut += m[0].length - m[1]!.length - 1;
+  }
+  if (!marks.length) return text;
+  let head = 0;
+  while (head < old.length && head < text.length && old[head] === text[head]) head++;
+  let tail = 0;
+  while (tail < old.length - head && tail < text.length - head && old[old.length - 1 - tail] === text[text.length - 1 - tail]) tail++;
+  const names = [...new Set(marks.map((m) => m.name))].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const find = new RegExp(names.join("|"), "g");
+  const count = (s: string, name: string) => [...s.matchAll(find)].filter((m) => m[0] === name).length;
+  const nth = new Map<string, number>();
+  return text.replace(find, (name, at: number) => {
+    const same = marks.filter((m) => m.name === name);
+    const k = nth.get(name) ?? 0;
+    nth.set(name, k + 1);
+    const end = at + name.length;
+    const ends = !WORD.test(text[end] ?? "");
+    const inHead = same.some((m) => m.at === at) && (end < head || (end === head && ends));
+    const inTail = at >= text.length - tail && same.some((m) => m.at === at - text.length + old.length);
+    if (!inHead && !inTail && !ends) return name;
+    if (new Set(same.map((m) => m.mark)).size === 1) return same[0]!.mark;
+    return count(old, name) === same.length && count(text, name) === same.length ? same[k]!.mark : name;
+  });
 }
 
 export type BodyPart = { text: string; mention: boolean };

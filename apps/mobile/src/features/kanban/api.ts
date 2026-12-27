@@ -9,7 +9,7 @@ import type { ArchApi } from "./archiveStore";
 import type { BoardFetch, ManageApi, ManyApi, ManyResult } from "./boardStore";
 import type { ApiMoved, CardApi, CardInfo, Person } from "./cardStore";
 import { allCalOf, allCalQuery, boardCalOf, boardCalQuery, type AllCal, type ApiAllCal, type ApiBoardCal, type CalData, type CalQuery } from "./calView";
-import { FILE_MAX_MB, FileError, FILES_PER_CARD, readBase64, UPLOAD_MS, type FileNo } from "./files";
+import { FILE_MAX_MB, FileError, FILES_PER_CARD, bodyOf, UPLOAD_MS, type FileNo } from "./files";
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
@@ -78,7 +78,7 @@ async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortS
   return json as Envelope<T>;
 }
 
-const FILE_NO: Record<FileNo, KbKey> = { type: "fileType", big: "fileBig", empty: "fileEmpty", full: "fileFull", gone: "fileGone" };
+const FILE_NO: Record<FileNo, KbKey> = { type: "fileType", big: "fileBig", empty: "fileEmpty", full: "fileFull", gone: "fileGone", heic: "fileHeic", broken: "fileBroken", left: "fileLeft" };
 /** เหตุที่แนบไฟล์ไม่ได้ เป็นภาษาคน พร้อมขีดจำกัดจริง */
 export const fileNoText = (lang: Lang, why: FileNo): string => kbTranslate(lang, FILE_NO[why], { mb: FILE_MAX_MB, max: FILES_PER_CARD });
 /** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน เช่น "คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน") · `other` = ใช้เมื่อเซิร์ฟเวอร์ไม่มีข้อความที่ขึ้นจอได้ */
@@ -189,10 +189,15 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
     /** op comments.delete — ไม่มีคำสั่งกู้คืน */
     dropComment: (commentId, key) => w("DELETE", `/comments/${id(commentId)}`, key),
     /** op attachments.create — เนื้อไฟล์อ่านตอนส่ง (ลองใหม่ = อ่านไฟล์เดิมในเครื่องอีกครั้ง) */
-    attach: async (file, key) => {
-      const dataBase64 = await readBase64(file.uri);
-      const r = await call<ApiFile>("POST", `${c}/attachments`, { scope: scope(), key, ms: UPLOAD_MS, body: { filename: file.name, contentType: file.type, dataBase64 } });
+    attach: async (file, key, still) => {
+      const body = await bodyOf(file);
+      if (still && !(await still())) throw new FileError("left");
+      const r = await call<ApiFile>("POST", `${c}/attachments`, { scope: scope(), key, ms: UPLOAD_MS, body });
       return fileOf(r, r.uploadedByName);
+    },
+    still: () => {
+      const then = getToken();
+      return async () => (await then) === (await getToken());
     },
     /** op attachments.delete — ไม่มีคำสั่งกู้คืน */
     dropFile: (fileId, key) => w("DELETE", `/attachments/${id(fileId)}`, key),

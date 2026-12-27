@@ -12,7 +12,7 @@ export type KeptStep = { id: string; listId: string | null; text: string; key: s
 /** กำลังแก้ความเห็นหนึ่งข้อ · body = ความเห็นเดิม (มีรหัสคนที่ถูกเรียก) · key: คีย์ของครั้งก่อนที่ไม่รู้ผล */
 export type Editing = { id: string; text: string; body: string; key: string | null };
 /** ไฟล์ที่ยังไม่ถึงเซิร์ฟเวอร์ · busy = กำลังส่ง/รอคิว · error = ส่งไม่สำเร็จ แตะลองใหม่ได้ด้วยไฟล์เดิม */
-export type Upload = { id: string; file: Picked; key: string; busy: boolean; error: unknown };
+export type Upload = { id: string; file: Picked; key: string; busy: boolean; error: unknown; /** ยังเป็นคนเดิมที่ล็อกอินอยู่ไหม (ตั้งตอนเลือกไฟล์) */ still?: () => Promise<boolean> };
 export type CardNotes = {
   editing: Editing | null;
   /** แก้ความเห็นไม่สำเร็จขณะกำลังแก้ข้ออื่นอยู่ */
@@ -75,13 +75,23 @@ export function stopEdit(n: CardNotes, id: string): void {
   if (n.editing?.id === id) n.editing = null;
   n.edits.delete(id);
 }
+/** เซิร์ฟเวอร์นับหลังแปลงการเรียกชื่อกลับเป็นรหัส ซึ่งยาวกว่าที่เห็นในช่อง (kanban/limits.ts commentMaxChars) */
+export const COMMENT_MAX = 5000;
+/** ยาวเกินกี่ตัว (0 = ส่งได้) */
+export const editOver = (n: CardNotes): number => (n.editing ? Math.max(0, commentFromEdit(n.editing.text.trim(), n.editing.body).length - COMMENT_MAX) : 0);
+/** เปิดการ์ดขึ้นมาใหม่ = ไม่อยู่ในโหมดแก้ (แป้นพิมพ์ไม่เด้งเอง) · ข้อความที่แก้ค้างพักไว้ที่แถว กดแก้ไขเพื่อทำต่อ */
+export function parkEdit(n: CardNotes): void {
+  const e = n.editing;
+  if (e && e.text !== commentToEdit(e.body)) n.edits.set(e.id, e);
+  n.editing = null;
+}
 /** หยิบข้อความที่แก้ไปส่ง · null = ว่าง (ไม่ส่ง) · same = ไม่ได้เปลี่ยน ปิดเฉย ๆ */
 export function takeEdit(n: CardNotes, newKey: () => string): { was: Editing; body: string; key: string; same: boolean } | null {
   const e = n.editing;
   if (!e || !e.text.trim()) return null;
   n.editing = null;
   const body = commentFromEdit(e.text.trim(), e.body);
-  return { was: e, body, key: e.key ?? newKey(), same: body === e.body.trim() };
+  return { was: e, body, key: e.key ?? newKey(), same: body.trim() === e.body.trim() };
 }
 /** แก้ไม่สำเร็จ: กลับไปโหมดแก้พร้อมข้อความที่พิมพ์ · กำลังแก้ข้ออื่นอยู่แล้ว = พักไว้ที่แถวนั้น · `gone` = ความเห็นถูกลบไปแล้ว ⇒ ข้อความไปอยู่ในช่องเขียนใหม่ */
 export function returnEdit(n: CardNotes, sent: { was: Editing; key: string }, e: unknown, gone: boolean): void {

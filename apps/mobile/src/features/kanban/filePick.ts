@@ -1,5 +1,7 @@
 // ตัวเลือกไฟล์ของเครื่อง: กล้อง · คลังรูป · ไฟล์ (โมดูลที่ติดตั้งอยู่แล้ว) — จอเรียก แล้วส่งรายการให้ store
-//   รูปบีบอัดเป็น JPEG ก่อนเสมอ (คุณภาพ 0.5) เพราะส่งได้ไฟล์ละ 3MB · 🔴 ยังไม่เคยลองบนเครื่องจริง
+//   รูปขอแบบบีบ (คุณภาพ 0.5) เพราะส่งได้ไฟล์ละ 3MB · 🔴 ยังไม่เคยลองบนเครื่องจริง
+//   🔴 ห้ามเชื่อขนาดและชนิดที่ตัวเลือกรูปคืนมา (57.0.7 อ่านจากโค้ด native): Android คืนทั้งสองอย่างของ "ต้นฉบับ" ทั้งที่ไฟล์ถูกเขียนใหม่เป็น JPEG แล้ว ⇒ size 0 และชนิดจริงดูจากไบต์ตอนส่ง (files.ts bodyOf)
+//   iPhone: ค่าปริยายให้ HEIC ดิบที่ไม่ถูกบีบ ⇒ ขอแบบ Compatible ระบบแปลงเป็น JPEG ให้
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { FILE_TYPES, nameOf, typeOf, type Picked } from "./files";
@@ -22,13 +24,13 @@ export async function pickFiles(from: PickFrom, room: number, word: string): Pro
     const camera = from === "camera";
     const may = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!may.granted) return { no: "denied" };
-    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.5, allowsEditing: false, exif: false };
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.5, allowsEditing: false, exif: false, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible };
     const r = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync({ ...opts, allowsMultipleSelection: true, selectionLimit: Math.max(1, Math.min(10, room)) });
     if (r.canceled) return { files: [] };
     return {
       files: r.assets.map((a, i) => {
-        const type = typeOf(a.mimeType ?? "image/jpeg", a.fileName ?? a.uri);
-        return { uri: a.uri, type, name: nameOf(camera ? null : a.fileName, type, photoName(word, i)), size: a.fileSize ?? 0 };
+        const said = typeOf(a.mimeType, a.fileName ?? a.uri);
+        return { uri: a.uri, type: said in FILE_TYPES ? said : "image/jpeg", name: (camera ? null : a.fileName) || photoName(word, i), size: 0 };
       }),
     };
   } catch {

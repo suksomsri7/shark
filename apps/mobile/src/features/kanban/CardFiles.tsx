@@ -24,7 +24,7 @@ function Thumb({ image, uri, children }: { image: boolean; uri: string | null; c
   const [bad, setBad] = useState<string | null>(null);
   return (
     <View style={[styles.thumb, { backgroundColor: c.chip.bg }]}>
-      {children ?? (image && uri && bad !== uri ? <Image source={{ uri }} onError={() => setBad(uri)} accessibilityIgnoresInvertColors style={styles.img} /> : <Icon name={image ? "image" : "file"} size={22} />)}
+      {children ?? (image && uri && bad !== uri ? <Image source={{ uri }} resizeMethod="resize" onError={() => setBad(uri)} accessibilityIgnoresInvertColors style={styles.img} /> : <Icon name={image ? "image" : "file"} size={22} />)}
     </View>
   );
 }
@@ -60,7 +60,7 @@ export function Files({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide:
                       <Text style={[styles.t, { color: c.text }]} numberOfLines={1} ellipsizeMode="middle">
                         {f.name}
                       </Text>
-                      <Text style={[styles.s, { color: bad?.id === f.id ? c.status.fail : c.textDim }]} numberOfLines={2}>
+                      <Text style={[bad?.id === f.id ? styles.no : styles.s, { color: bad?.id === f.id ? c.status.fail : c.textDim }]} numberOfLines={2}>
                         {bad?.id === f.id ? t(bad.web ? "fileWebOnly" : "cannotOpenFile") : sub}
                       </Text>
                     </View>
@@ -93,7 +93,7 @@ export function Files({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide:
         ) : null}
       </ScrollView>
       {/* แผ่นเลือกที่มา → op: attachments.create */}
-      {can.attach ? <AddFab testID="kanban.files.add" label={t("attach")} wide={wide} onPress={() => ctl.openSheet("attach")} /> : null}
+      {can.attach && !ctl.sheet ? <AddFab testID="kanban.files.add" label={t("attach")} wide={wide} onPress={() => ctl.openSheet("attach")} /> : null}
     </>
   );
 }
@@ -113,7 +113,7 @@ function UploadRow({ ctl, up, retry, line }: { ctl: CardCtl; up: Upload; retry: 
           <Text style={[styles.t, { color: c.text }]} numberOfLines={1} ellipsizeMode="middle">
             {file.name}
           </Text>
-          <Text accessibilityLiveRegion="polite" style={[styles.s, { color: busy ? c.textDim : c.status.fail }]}>
+          <Text accessibilityLiveRegion="polite" style={[busy ? styles.s : styles.no, { color: busy ? c.textDim : c.status.fail }]}>
             {busy ? t("uploading") : t("uploadFail", { why: kbErrorText(up.error) })}
           </Text>
           {!busy && retry ? (
@@ -140,6 +140,7 @@ const styles = StyleSheet.create({
   img: { width: 44, height: 44 },
   t: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   s: { fontSize: 14, lineHeight: 20 },
+  no: { fontSize: 16, lineHeight: 22 },
   cover: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
   coverT: { fontSize: 13, lineHeight: 18, fontWeight: "600", paddingTop: 3, marginTop: -3 },
   again: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center", paddingRight: 16 },

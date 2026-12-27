@@ -128,6 +128,7 @@ export type CardNotice =
   | { kind: "commented" }
   | { kind: "commentGone"; /** เราเพิ่งลบเอง · ไม่มี = คนอื่นลบไปก่อน */ mine?: true; /** ข้อความที่แก้ค้างไว้ย้ายไปช่องเขียนใหม่ */ kept?: true }
   | { kind: "fileGone"; mine?: true }
+  | { kind: "commentLong"; over: number }
   /** ไม่ได้ส่งเลย: ชนิด/ขนาด/จำนวน · n = จำนวนไฟล์ที่ถูกคัดออก */
   | { kind: "fileNo"; name: string; why: FileNo; n: number }
   /** ส่งไฟล์ไม่สำเร็จ — แถวแดงในจอไฟล์ลองใหม่ได้ (จอไฟล์เปิดอยู่ = ไม่ขึ้นแถบซ้ำ) */
@@ -182,7 +183,9 @@ export type CardApi = {
   /** op comments.delete */
   dropComment?(commentId: string, key: string): Promise<unknown>;
   /** op attachments.create */
-  attach?(file: Picked, key: string): Promise<CardFile>;
+  attach?(file: Picked, key: string, still?: () => Promise<boolean>): Promise<CardFile>;
+  /** จำคนที่ล็อกอินอยู่ตอนนี้ → ถามได้ทีหลังว่ายังเป็นคนเดิมไหม (คิวส่งไฟล์ห้ามไปในชื่อคนอื่น) */
+  still?(): () => Promise<boolean>;
   /** op attachments.delete */
   dropFile?(fileId: string, key: string): Promise<unknown>;
 };
@@ -897,7 +900,7 @@ export class CardStore {
   /** op comments.create — โยน error เพื่อให้ช่องพิมพ์คืนข้อความ (แถบบอกเหตุไปแล้ว) */
   async comment(body: string, name: string, key: string): Promise<void> {
     if (!this.data?.can.comment) return;
-    const row: CardComment = { id: `tmp-${++this.tmp}`, name, body, at: this.now(), by: "person" };
+    const row: CardComment = { id: `tmp-${++this.tmp}`, name, body, at: this.now(), by: "person", ...(this.deps.me ? { userId: this.deps.me } : {}) };
     const put = (c: CardComment): Apply => onCard((k) => ({ ...k, comments: k.comments.some((x) => x.id === c.id) ? k.comments : [...k.comments, c] }));
     await this.write("comment", put(row), async () => {
       const r = await sendKeyed(() => this.deps.api.comment(body, key), this.deps.sleep);
@@ -966,7 +969,7 @@ export class CardStore {
       return;
     }
     const { ok, no } = sortPicked(list, this.room());
-    const ups = ok.map((file): Upload => ({ id: `up-${this.deps.newKey()}`, file, key: this.deps.newKey(), busy: true, error: null }));
+    const ups = ok.map((file): Upload => ({ id: `up-${this.deps.newKey()}`, file, key: this.deps.newKey(), busy: true, error: null, still: this.deps.api.still?.() }));
     this.notes.uploads = [...this.notes.uploads, ...ups];
     this.emit();
     if (no.length) this.deps.onNotice({ kind: "fileNo", name: no[0]!.name, why: no[0]!.why, n: no.length });
@@ -980,7 +983,7 @@ export class CardStore {
   retryFile(id: string): void {
     const u = this.notes.uploads.find((x) => x.id === id);
     if (!u || u.busy || !this.data?.can.attach) return;
-    this.sendFile(this.putUpload({ ...u, busy: true, error: null }));
+    this.sendFile(this.putUpload({ ...u, busy: true, error: null, still: this.deps.api.still?.() }));
   }
   /** กากบาทของแถวที่ล้ม */
   forgetFile(id: string): void {
@@ -997,7 +1000,7 @@ export class CardStore {
     const { notes } = this;
     notes.line = notes.line.then(async () => {
       try {
-        const file = await sendKeyed(() => this.deps.api.attach!(u.file, u.key), this.deps.sleep);
+        const file = await sendKeyed(() => this.deps.api.attach!(u.file, u.key, u.still), this.deps.sleep);
         notes.uploads = notes.uploads.filter((x) => x.id !== u.id);
         notes.heard?.(file, null, u.file.name);
       } catch (e) {
