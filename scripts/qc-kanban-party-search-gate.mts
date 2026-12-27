@@ -93,7 +93,7 @@ try {
   const files = (readdirSync("src/lib/modules/kanban", { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f));
   const callers = files.filter((f) => /\bsearchByName\s*\(/.test(readFileSync(`src/lib/modules/kanban/${f}`, "utf8")));
   const act = readFileSync("src/lib/modules/kanban/actions.ts", "utf8").split("export async function searchPartyForLinkAction")[1]?.split("\n}\n")[0] ?? "";
-  chk("NKPS-8", "ทะเบียนผู้ติดต่อถูกค้นจาก links.ts ที่เดียว และ action ส่งข้อความล้มกลับ", isDeepStrictEqual(callers, ["links.ts"]) && /searchPartiesForLink\(ctx,/.test(act) && /ok: false as const, message: e instanceof Error \? e\.message/.test(act), { callers }, "MAJOR");
+  chk("NKPS-8", "ทะเบียนผู้ติดต่อถูกค้นจาก links.ts ที่เดียว และ action ส่งข้อความล้มกลับ", isDeepStrictEqual(callers, ["links.ts"]) && /searchPartiesForLink\(ctx,/.test(act) && /e instanceof KanbanForbiddenError\) return \{ ok: false as const, message: e\.message \}/.test(act), { callers }, "MAJOR");
 
   // ═══ ประวัติ: ชื่อของสิ่งที่ผูกไว้ไม่ออก ═══
   const svc = (await import("@/lib/modules/kanban/service" as string)) as Any;
