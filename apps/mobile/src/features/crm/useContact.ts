@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { crmApi } from "./api";
 import { deskOf, type DeskView } from "./consentDesk";
 import { consentSender, learnConsent } from "./consentSheet";
+import { emitChanged } from "./bus";
+import { leadSender } from "./expected";
 import { useEntity } from "./useEntity";
 import { personRow, type ContactFetch, type ContactFull, type LeadStatus, type Owner } from "./wire";
 
@@ -35,6 +37,7 @@ export function useContact(o: { contactId: string | null; sys: string | null; te
   }, [sheet, scope, owners]);
 
   const { act, store } = e;
+  const { tenantId } = o;
   const cid = id ?? "";
   // ความยินยอม: ตัวคุมอยู่นอกแผ่น (ปิดแผ่น/เปิดจอเดียวกันอีกใบ ยังรู้ว่าคำขอไหนไม่รู้ผล) — กติกาอยู่ใน consentDesk.ts
   const desk = useMemo(() => (id ? deskOf(o.who, id) : null), [o.who, id]);
@@ -57,13 +60,13 @@ export function useContact(o: { contactId: string | null; sys: string | null; te
     close: useCallback(() => setSheet(null), []),
     /** ทุกตัวคืนเหตุผลที่ล้ม (null = สำเร็จ) · จอเปลี่ยนค่าจากคำตอบของเซิร์ฟเวอร์ และถามใหม่เฉพาะส่วนที่คำตอบไม่บอก */
     edit: useCallback((body: Record<string, unknown>) => act("edit", body, (s, k) => crmApi.updateContact(s, cid, body, k), { load: "self", people: true }), [act, cid]),
-    setLead: useCallback((v: LeadStatus) => act("lead", v, (s, k) => crmApi.setLead(s, cid, v, k), { load: "none", patch: (d) => withContact(d, { lead: v }), people: true }), [act, cid]),
+    setLead: useCallback((v: LeadStatus) => leadSender(act, cid, () => emitChanged("contact", tenantId))(v, store?.data?.contact), [act, cid, store, tenantId]),
     setTags: useCallback((body: { add?: string[]; remove?: string[] }) => act("tags", body, (s, k) => crmApi.setTags(s, cid, body, k), { load: "none", patch: (d, r) => (Array.isArray(r?.tags) ? withContact(d, { tags: r.tags }) : d) }), [act, cid]),
     assign: useCallback((userId: string | null) => act("owner", userId, (s, k) => crmApi.assignContact(s, cid, userId, k), { load: "all", people: true }), [act, cid]),
     desk,
     consent,
     /** บันทึกความยินยอมหนึ่งแถว · `yes` = ลูกค้ายอมรับ · 🔴 เรียกผ่าน `consentRows` (ปุ่มของแผ่น) เท่านั้น */
-    sendConsent: useMemo(() => consentSender(act, cid, linked), [act, cid, linked]),
+    sendConsent: useMemo(() => consentSender(act, cid, linked).seeing(() => store?.data?.contact), [act, cid, linked, store]),
     archive: useCallback((reason: string) => act("archive", reason, (s, k) => crmApi.archiveContact(s, cid, reason, k), { load: "none", patch: (d) => withContact(d, { archived: true }), people: true }), [act, cid]),
     restore: useCallback((reason: string) => act("restore", reason, (s, k) => crmApi.restoreContact(s, cid, reason, k), { load: "none", patch: (d) => withContact(d, { archived: false }), people: true }), [act, cid]),
     note: useCallback((text: string) => act("note", text, (s, k) => crmApi.noteOn(s, { contactId: cid }, text, k), { load: "self" }), [act, cid]),

@@ -17,7 +17,7 @@ const STUBS = {
   "expo-router": "export const useFocusEffect=()=>{throw new Error('expo-router')};",
 };
 const out = await build({
-  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd", "viewerCan", "approvals"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
+  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd", "viewerCan", "approvals", "expected"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
   bundle: true,
   write: false,
   format: "esm",
@@ -572,7 +572,7 @@ async function withServer(reply, run) {
     const c = { method: o.method, path: String(url).replace("/api/mobile/v1/crm", ""), body: o.body ? JSON.parse(o.body) : undefined, key: o.headers["Idempotency-Key"] };
     calls.push(c);
     const r = await reply(c);
-    return { headers: { get: (k) => (k === "Idempotent-Replayed" && r.replayed ? "true" : null) }, ok: !r.error, status: r.status ?? 200, json: async () => (r.error ? { error: { code: r.error, message_th: r.th } } : { data: r.data }) };
+    return { headers: { get: (k) => (k === "Idempotent-Replayed" && r.replayed ? "true" : null) }, ok: !r.error, status: r.status ?? 200, json: async () => (r.error ? { error: { code: r.error, message_th: r.th, hint: r.hint } } : { data: r.data }) };
   };
   try {
     return await run(calls);
@@ -1618,5 +1618,83 @@ const dealWith = (extra, o) => wire.dealOf({ ...apiDeal(o), ...extra });
   uses("useDeal.ts", "v.deal.approvals ? undefined : v.deal.ownerId)");
   for (const knows of [true, false]) { const at = { who: `h${knows}:t`, kind: "deal", id: "d" }, keys = []; const st = new m.entityStore.EntityStore({ open: async () => ({}), titleOf: () => "", sleep: async () => {}, onData() {}, onLoadError() {}, onGone() {} }); await st.live.load(); const go = () => (m.entityAct.askOwner(at, "u1"), m.entityAct.runAct(st, at, "owner", "u2", async (k) => { keys.push(k); throw offline(); }, { load: "none" }, async () => {})); await go(); m.entityAct.learnDeal(at, [], knows ? undefined : "u1"); await go(); assert.equal(new Set(keys).size, knows ? 2 : 1); }
   ok("C5b-8 approval requests: every row, by status, approved handovers are done by hand; without the field = as before");
+}
+// 7: `expected` กันเขียนทับ + กติกา "กดแล้วไม่รู้ผล" (R3-2)
+/** เซิร์ฟเวอร์ลูกค้าหนึ่งคนตามสัญญา C2b · `modern` = รู้จัก `expected` (รุ่นก่อนปฏิเสธช่องที่ไม่รู้จัก) · `lose` = บันทึกแล้วแต่คำตอบหาย */
+function guardServer(o = {}) {
+  const sv = { modern: true, lead: "NEW", ch: { granted: null, at: null }, lose: 0, writes: 0, puts: [], gets: 0, blind: false, clock: 0, seen: new Map(), ...o };
+  sv.touch = (granted) => { sv.ch = { granted, at: `2026-12-27T00:00:0${++sv.clock}.000Z` }; };
+  sv.reply = (c) => {
+    if (c.method === "GET") { sv.gets++; if (sv.blind) throw offline(); return { data: { ...contact360({ optOut: false, trackingOptOut: false, channels: [{ channel: "LINE", label: "LINE", ...sv.ch }] }), contact: { id: "c1", name: "ก", leadStatus: sv.lead, tags: [] }, ...(sv.modern ? { viewerCan: { setLeadStatus: true } } : {}) } }; }
+    sv.puts.push(c); const e = c.body.expected;
+    if (e !== undefined && !sv.modern) return { status: 422, error: "validation", th: "ช่องที่ไม่รู้จัก" };
+    if (!sv.seen.has(c.key)) {
+      const now = c.path.endsWith("lead-status") ? sv.lead : JSON.stringify(sv.ch), want = c.path.endsWith("lead-status") ? e : e && JSON.stringify({ granted: e.granted, at: e.at });
+      if (e !== undefined && want !== now) return { status: 409, error: "state_conflict", th: "มีคนแก้", hint: `current: ${c.path.endsWith("lead-status") ? now : "x"}` };
+      sv.writes++; if (c.path.endsWith("lead-status")) sv.lead = c.body.leadStatus; else sv.touch(c.body.granted);
+      sv.seen.set(c.key, c.path.endsWith("lead-status") ? {} : { channel: "LINE", granted: sv.ch.granted, ...(sv.modern ? { at: sv.ch.at } : {}) });
+    }
+    if (sv.lose > 0) { sv.lose--; throw offline(); }
+    return { data: sv.seen.get(c.key) };
+  };
+  return sv;
+}
+async function guardRig(sv) {
+  const at = { who: `g${Math.random()}`, kind: "people", id: "c1" }, desk = m.consentDesk.deskOf(at.who, "c1"), told = []; let moved = 0;
+  const st = new m.entityStore.EntityStore({ open: (part, prev) => m.api.crmApi.contact(SC, "c1", part === "self" ? prev?.tasks : null), titleOf: () => "", sleep: () => new Promise(() => {}), onData() {}, onLoadError() {}, onGone() {}, onLoaded: (d) => { m.entityAct.learnEntity(at); m.consentSheet.learnConsent(desk, at, d.contact); } });
+  await st.live.load(); const act = (name, body, go, after) => m.entityAct.runAct(st, at, name, body, (k) => go(SC, k), after, async () => {});
+  const send = m.consentSheet.consentSender(act, "c1", false).seeing(() => st.data.contact), lead = async (v) => { const w = await m.expected.leadSender(act, "c1", () => moved++)(v, st.data.contact); await settle(); return w; };
+  const tap = async (key) => { const b = m.consentSheet.consentRows({ p: st.data.contact, at: desk.view(), desk, known: true, from: st, send, done: (w) => told.push(w) }).find((x) => x.row === "ch:LINE").buttons.find((x) => x.key === key); b.press(); await settle(); };
+  return { st, desk, lead, tap, told, moved: () => moved };
+}
+{
+  const E = m.expected, clash = Object.assign(err(409, "state_conflict", "current: CONTACTED")), plain = err(409, "state_conflict");
+  assert.equal(m.api.whyOf(clash).clash, true); assert.equal(m.api.whyOf(plain).clash, undefined, "409 ตัวอื่นที่ใช้รหัสเดียวกัน = ข้อความของเซิร์ฟเวอร์ตามเดิม");
+  const vague = Object.assign(err(422, "validation"), { detail: "ทำรายการไม่สำเร็จ — ลองใหม่อีกครั้ง" }); assert.equal(m.net.unsureOf(vague), true, "422 ข้อความกลาง = ไม่รู้ผล"); assert.equal(m.net.unsureOf(Object.assign(err(422, "validation"), { detail: "เบอร์ไม่ถูกต้อง" })), false);
+  // ส่งอะไร: ช่องใหม่ไม่มา = ไม่ส่ง
+  const c = { lead: "NEW", channels: [{ channel: "LINE", label: "LINE", granted: null, at: null }, { channel: "SMS", label: "SMS", granted: true }] }; assert.equal(E.leadExpected(c), undefined); assert.equal(E.consentExpected(c, "LINE"), undefined); assert.equal(E.leadExpected({ ...c, can: {} }), "NEW"); assert.deepEqual(["LINE", "SMS", "FAX"].map((x) => E.consentExpected({ ...c, can: {} }, x)), [{ granted: null, at: null }, { granted: true, at: null }, undefined], "ส่ง at เสมอ แม้ null");
+  // สถานะลูกค้า
+  let sv = guardServer(); await withServer(sv.reply, async () => {
+    let r = await guardRig(sv); assert.equal(await r.lead("CONTACTED"), null); assert.deepEqual(sv.puts[0].body, { leadStatus: "CONTACTED", expected: "NEW" }); assert.equal(r.st.data.contact.lead, "CONTACTED");
+    sv.lead = "QUALIFIED"; const w = await r.lead("NURTURE"); assert.equal(sv.lead, "QUALIFIED", "ไม่ทับของคนอื่น"); assert.match(w.text, /“มีโอกาส”/); assert.equal(w.unsure, false); assert.equal(r.st.data.contact.lead, "QUALIFIED", "จอแสดงค่าจริง"); assert.equal(sv.writes, 1, "ไม่ส่งซ้ำเอง"); assert.equal(r.moved(), 1);
+    assert.equal(await r.lead("NURTURE"), null, "กดเองอีกครั้งหลังเห็นค่าจริง = ส่งได้");
+    // บันทึกแล้วคำตอบหาย แล้วโหลดค่าจริงไม่ได้ → กดใหม่ (รหัสใหม่) ชนกับค่าของเราเอง = สำเร็จ ไม่บอกว่ามีคนแก้
+    sv.lose = 2; sv.blind = true; assert.equal((await r.lead("CONTACTED")).unsure, true); assert.equal(r.st.data.contact.lead, "NURTURE"); sv.blind = false; for (const k of [...sv.seen.keys()]) sv.seen.delete(k); assert.equal(await r.lead("CONTACTED"), null); assert.equal(sv.puts.at(-1).body.expected, "NURTURE"); assert.equal(r.st.data.contact.lead, "CONTACTED");
+    // ชนแล้วอ่านค่าไม่ได้ = ไม่รู้ผล ห้ามพูดว่ายังไม่ได้บันทึก
+    sv.lead = "NEW"; sv.blind = true; assert.deepEqual(await r.lead("QUALIFIED"), { text: tr("th")("clashNoRead"), unsure: true });
+  });
+  sv = guardServer({ modern: false }); await withServer(sv.reply, async () => { const r = await guardRig(sv); assert.equal(await r.lead("CONTACTED"), null); assert.deepEqual(sv.puts[0].body, { leadStatus: "CONTACTED" }, "เซิร์ฟเวอร์รุ่นก่อน = เนื้อเดิม"); sv.lead = "QUALIFIED"; assert.equal(await r.lead("NURTURE"), null, "ทับได้เหมือนเดิม"); });
+  // ความยินยอม
+  sv = guardServer(); await withServer(sv.reply, async () => {
+    const r = await guardRig(sv); await r.tap("yes"); assert.deepEqual(sv.puts[0].body, { channel: "LINE", granted: true, expected: { granted: null, at: null } }); const at1 = sv.ch.at; await r.tap("no"); assert.deepEqual(sv.puts[1].body.expected, { granted: true, at: at1 }, "at ของคำตอบ = expected ของครั้งถัดไป ไม่ต้องโหลดซ้ำ"); assert.equal(sv.gets, 1);
+    // คนอื่นบันทึก "ไม่รับ" ทับ (ค่าเท่ากันแต่คนละครั้ง) แล้วเรากด "รับ" = ชน
+    sv.touch(false); await r.tap("yes"); assert.equal(sv.ch.granted, false); assert.match(r.desk.view().error, /^LINE: /); assert.equal(r.st.data.contact.channels[0].at, sv.ch.at, "จอถือค่าล่าสุดแล้ว"); assert.equal(r.desk.view().unsure.length, 0); const n = sv.puts.length; await settle(); assert.equal(sv.puts.length, n, "ไม่ส่งทับเอง");
+    await r.tap("yes"); assert.equal(sv.ch.granted, true); assert.equal(r.desk.view().error, null);
+    // คำตอบหาย + โหลดไม่ได้ → กดซ้ำ ชนกับของเราเอง = สำเร็จ
+    sv.lose = 2; sv.blind = true; await r.tap("no"); assert.equal(r.desk.view().unsure.length, 1); sv.blind = false; sv.seen.clear(); await r.tap("no"); assert.equal(r.told.at(-1), null); assert.deepEqual(r.desk.view(), { busy: null, error: null, unsure: [] }); assert.equal(r.st.data.contact.channels[0].granted, false);
+  });
+  sv = guardServer({ modern: false }); await withServer(sv.reply, async () => { const r = await guardRig(sv); await r.tap("yes"); assert.deepEqual(sv.puts[0].body, { channel: "LINE", granted: true }); assert.equal(sv.ch.granted, true); });
+  uses("useContact.ts", "leadSender(act, cid,", "(v, store?.data?.contact)", "consentSender(act, cid, linked).seeing(() => store?.data?.contact)");
+  ok("C5b-7 status and consent: never overwrite someone else, our own lost answer counts as done; older server = same request as before");
+}
+{
+  // คำชวนหลังโทร
+  const I = m.callInvite, seen = { lead: "NEW", archived: false, can: {} }, clash = { text: "x", unsure: false, clash: true }; let reads = 0, wrote = 0; const told = [];
+  const go = (o) => I.markContacted({ seen, tried: false, read: async () => (reads++, { lead: "NEW", archived: false }), write: async () => (wrote++, null), whyRead: m.api.whyOf, tell: (p) => told.push(p && p.lead), ...o });
+  assert.deepEqual(await go(), { why: null, moved: null }); assert.deepEqual([reads, wrote, told.at(-1)], [0, 1, "CONTACTED"], "กันทับที่เซิร์ฟเวอร์ = ไม่อ่านก่อนเขียน");
+  assert.deepEqual(await go({ write: async () => clash, read: async () => ({ lead: "CONTACTED", archived: false }) }), { why: null, moved: null }, "ครั้งก่อนลงแล้ว"); assert.deepEqual(await go({ write: async () => clash, read: async () => ({ lead: "QUALIFIED", archived: false }) }), { why: null, moved: "status" }); assert.equal(told.at(-1), "QUALIFIED"); wrote = 0; assert.equal((await go({ write: async () => (wrote++, clash) })).why, clash); assert.equal(wrote, 1, "ไม่ส่งทับเอง");
+  assert.equal((await go({ write: async () => ({ text: "", unsure: true }) })).why.unsure, true); assert.equal(told.at(-1), null); assert.equal((await go({ write: async () => clash, read: async () => { throw offline(); } })).moved, null);
+  reads = 0; await go({ seen: null }); assert.equal(reads, 1, "เซิร์ฟเวอร์รุ่นก่อน = อ่านก่อนเขียน"); uses("CallHost.tsx", "seen: guard ? seen : null", 'crmApi.setLead(scope, contactId, "CONTACTED", key, "NEW")', "const guard = guarded(seen);");
+  // รายการสินค้า
+  const L2 = { ...LINE, id: "l2", name: "รถ" }, D = (rev, o) => dealWith(rev ? { linesRev: rev } : {}, o), d = D("v1", { lines: [LINE] }), base = G.bodyOfDeal(d), mine = G.linesBody(G.draftOfLines(D(null, { lines: [LINE, L2] }))); assert.equal(base.rev, "v1"); assert.ok(!("rev" in G.bodyOfDeal(D(null, { lines: [LINE] })))); assert.ok(!("rev" in mine)); assert.ok(G.sameLines(base, G.bodyOfDeal(D("v2", { lines: [LINE] }))), "เทียบรายการ ไม่ใช่รุ่น");
+  let got = [], gets = 0; const flow = (o = {}) => { const { now, ...x } = o; return m.dealAct.saveLinesFlow({ base, mine, tried: false, sure: false, read: async () => (gets++, now ?? d), write: async (e) => (got.push(e), { why: null, asked: false }), whyRead: m.api.whyOf, clash: "ชน", say: (k) => k, ...x }); }, hit = async (e) => (got.push(e), { why: clash, asked: false });
+  assert.deepEqual(await flow(), { why: null, asked: false, now: null }); assert.deepEqual([got, gets], [["v1"], 0], "ส่งรุ่นที่เห็น ไม่อ่านก่อน");
+  got = []; const other = D("v2", { lines: [{ ...LINE, qty: 1 }] }); let r = await flow({ write: hit, now: other }); assert.deepEqual([r.why.text, r.now, got.length], ["ชน", other, 1], "คนอื่นแก้ = บอก + แสดงของจริง ไม่ส่งซ้ำ"); assert.deepEqual(await flow({ write: hit, tried: true, now: D("v2", { lines: [LINE, L2] }) }), { why: null, asked: false, now: null }, "ของจริงตรงกับที่ส่ง = ครั้งก่อนบันทึกแล้ว");
+  got = []; r = await flow({ write: hit, now: D("v2", { lines: [LINE], deal: { hasPendingLines: true } }) }); assert.deepEqual([r.why.text, r.unsaved, got.length], ["waitApproval", true, 1], "คนอื่นยื่นส่วนลด (รายการเท่าเดิม)"); r = await flow({ write: hit, now: D("v2", { lines: [LINE] }) }); assert.equal(r.why.text, "ชน", "รายการเท่าเดิมแต่รุ่นเปลี่ยน (มูลค่า) = ไม่ส่งทับเอง");
+  assert.deepEqual((await flow({ write: hit, read: async () => { throw offline(); } })).why, { text: "clashNoRead", unsure: true }); assert.deepEqual(await flow({ write: async () => ({ why: null, asked: true }) }), { why: null, asked: true, now: null });
+  // จับรุ่นตอนเปิดแผ่น · ผ่านด่านไปกับใบเดียวกัน · รุ่นก่อน = อ่านก่อนเขียน ไม่ส่ง expected
+  assert.equal(G.openLines(d).base.rev, "v1"); assert.equal(G.saveStep({ draft: G.draftOfLines(D(null, { lines: [LINE, L2] })), base, now: D("v9", { lines: [LINE] }), tried: false, asking: false }).go.base.rev, "v1", "ข้อมูลข้างหลังโหลดใหม่ ไม่เปลี่ยนรุ่นที่จับไว้"); got = []; gets = 0; await flow({ base: G.bodyOfDeal(D(null, { lines: [LINE] })) }); assert.deepEqual([got, gets], [[undefined], 1]);
+  uses("useDeal.ts", "{ ...mine, expected }", "expected === undefined ? mine : { mine, expected }"); await withServer(() => ({ data: {} }), async (calls) => { await m.api.crmApi.setLines(SC, "d", { ...mine, expected: "v1" }, "k"); assert.equal(calls[0].body.expected, "v1"); assert.ok(!("rev" in calls[0].body)); });
+  ok("C5b-7 call invite and items: the server guards the write, the screen reads only after a conflict; older server = read first as before");
 }
 console.log(n, "groups passed");

@@ -26,7 +26,7 @@ export function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promis
   });
 }
 
-const read = (e: unknown) => (typeof e === "object" && e !== null ? (e as { status?: unknown; code?: unknown }) : {});
+const read = (e: unknown) => (typeof e === "object" && e !== null ? (e as { status?: unknown; code?: unknown; detail?: unknown; hint?: unknown }) : {});
 export const statusOf = (e: unknown): number | null => (typeof read(e).status === "number" ? (read(e).status as number) : null);
 export const codeOf = (e: unknown): string => (typeof read(e).code === "string" ? (read(e).code as string) : "");
 
@@ -37,6 +37,10 @@ export function unanswered(e: unknown): boolean {
 }
 /** คำตอบนี้เป็นของเดิมที่เซิร์ฟเวอร์จำไว้กับรหัสกันซ้ำ (หัว Idempotent-Replayed) — ครั้งนี้ไม่ได้ทำอะไรใหม่ */
 export const isReplay = (e: unknown): boolean => typeof e === "object" && e !== null && (e as { replayed?: unknown }).replayed === true;
+/** 422 ข้อความกลางของเซิร์ฟเวอร์ (respond.ts: ข้อผิดพลาดที่ไม่รู้จัก รวมสายขาดหลังบันทึก) = ไม่รู้ผล ไม่ใช่ข้อมูลผิด (C2b R3-2) */
+export const vague = (e: unknown): boolean => statusOf(e) === 422 && typeof read(e).detail === "string" && /^ทำรายการไม่สำเร็จ\s*—\s*ลองใหม่อีกครั้ง/.test((read(e).detail as string).trim());
+/** ค่าที่จอส่งไปกันทับ (`expected`) ไม่ตรงกับค่าปัจจุบัน — ไม่มีอะไรถูกเขียน (409 ตัวอื่นที่ใช้รหัสเดียวกันไม่มี hint นี้) */
+export const isClash = (e: unknown): boolean => codeOf(e) === "state_conflict" && typeof read(e).hint === "string" && (read(e).hint as string).startsWith("current: ");
 /** เซิร์ฟเวอร์ยังทำคำสั่งคีย์นี้อยู่ */
 export const inProgress = (e: unknown) => codeOf(e) === "idempotency_in_progress";
 
@@ -103,7 +107,7 @@ export function keyring(newKey: () => string) {
 export const sameKey = (e: unknown): boolean => unanswered(e) || inProgress(e);
 
 /** ผลของคำสั่งเขียนที่ล้ม "ไม่รู้แน่" ไหม (เซิร์ฟเวอร์อาจบันทึกไปแล้ว) — ใช้เลือกข้อความ: ห้ามบอกว่า "ยังไม่ได้บันทึก" */
-export const unsureOf = (e: unknown): boolean => sameKey(e) || codeOf(e) === "idempotency_outcome_unknown" || (statusOf(e) ?? 0) >= 500;
+export const unsureOf = (e: unknown): boolean => sameKey(e) || codeOf(e) === "idempotency_outcome_unknown" || (statusOf(e) ?? 0) >= 500 || vague(e);
 
 /** ปุ่มบันทึกที่สร้างของได้ชิ้นเดียว: กดซ้ำระหว่างส่ง/หลังสำเร็จ (จอกำลังเลื่อนออก) = ไม่ทำอะไร · ล้ม = กดใหม่ได้ */
 export function saveOnce(newKey: () => string) {

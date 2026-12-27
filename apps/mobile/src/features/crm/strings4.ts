@@ -22,6 +22,10 @@ export const th4 = {
   hoApproved: "อนุมัติแล้ว รอโอน",
   sentHandover: "ส่งคำขอถึงผู้จัดการแล้ว ดีลยังอยู่กับผู้ดูแลเดิม",
   sentHandoverSeen: "เคยส่งคำขอนี้แล้ว ครั้งนี้ไม่ได้ส่งใหม่ ดูผลได้ที่หน้าดีล",
+  // ── มีคนเปลี่ยนไปก่อน (409) ──
+  clashNoRead: "มีการแก้ไปก่อนแล้ว และยังโหลดค่าล่าสุดไม่ได้ ตรวจดูก่อนกดอีกครั้ง",
+  leadChanged: "มีคนเปลี่ยนสถานะไปก่อนแล้ว ตอนนี้เป็น “{now}” จึงไม่ได้เปลี่ยนให้ ถ้ายังต้องการ เลือกอีกครั้ง",
+  consentChanged: "{label}: มีการบันทึกไปก่อนแล้ว ตอนนี้แสดงค่าล่าสุด ถ้าไม่ตรงให้เลือกอีกครั้ง",
   cannotLines: "คุณยังไม่มีสิทธิ์แก้รายการสินค้า ให้ผู้จัดการเปิดสิทธิ์ก่อน",
 };
 export const en4: Record<keyof typeof th4, string> = {
@@ -45,5 +49,8 @@ export const en4: Record<keyof typeof th4, string> = {
   hoApproved: "Approved, not handed over yet",
   sentHandover: "Your request was sent to the manager. The deal stays with the current owner.",
   sentHandoverSeen: "You already sent this request, so nothing new was sent. See the result on the deal.",
+  clashNoRead: "This was changed first, and the latest value could not be loaded. Check before trying again.",
+  leadChanged: "Someone changed the status first. It is now “{now}”, so yours was not applied. Choose again if you still want to change it.",
+  consentChanged: "{label}: something was recorded first. The latest is shown now. Choose again if it is wrong.",
   cannotLines: "You do not have permission to edit items. Ask your manager.",
 };

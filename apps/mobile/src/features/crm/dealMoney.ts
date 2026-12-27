@@ -117,12 +117,16 @@ export function linesBody(d: LinesDraft): LinesBody | null {
     discountBp: end,
   };
 }
+/** ชุดที่เห็นตอนเริ่มแก้ · `rev` = รุ่นของชุดนั้น (deals.get `linesRev`) ส่งเป็น `expected` — 🔴 จับไว้ตอนเปิดแผ่น ไม่อัปเดตระหว่างแก้ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+export type LinesBase = LinesBody & { rev?: string };
 /** ชุดที่เซิร์ฟเวอร์ใช้อยู่ ในรูปเดียวกับที่ส่ง */
-export const bodyOfDeal = (d: Pick<Deal, "items" | "discountBp">): LinesBody => ({
+export const bodyOfDeal = (d: Pick<Deal, "items" | "discountBp" | "linesRev">): LinesBase => ({
   lines: d.items.map((x) => ({ name: x.name.trim().replace(/\s+/g, " "), qty: x.qty, unitPriceSatang: x.unitSatang, discountBp: x.discountBp, ...(x.productId ? { productId: x.productId } : {}), ...(x.vatBp === null ? {} : { vatRateBp: x.vatBp }), ...(x.note?.trim() ? { note: x.note.trim() } : {}) })),
   discountBp: d.discountBp,
+  ...(d.linesRev ? { rev: d.linesRev } : {}),
 });
-export const sameLines = (a: LinesBody, b: LinesBody): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** เทียบรายการ+ส่วนลด (ไม่ดูรุ่น) */
+export const sameLines = (a: LinesBody, b: LinesBody): boolean => JSON.stringify([a.lines, a.discountBp]) === JSON.stringify([b.lines, b.discountBp]);
 
 /** คำสั่งนี้แทนที่ทั้งชุด ⇒ ก่อนส่งเทียบกับของจริงที่เพิ่งอ่าน: ตรงกับที่จะส่ง = ทำไปแล้ว · ต่างจากตอนเริ่มแก้ = คนอื่นแก้ ห้ามทับ */
 export const linesStep = (x: { base: LinesBody; now: LinesBody; mine: LinesBody }): "send" | "already" | "clash" => (sameLines(x.now, x.mine) ? "already" : sameLines(x.now, x.base) ? "send" : "clash");
@@ -137,10 +141,10 @@ export function linesRisk(mine: LinesBody, now: Pick<Deal, "items" | "valueSatan
 
 declare const passed: unique symbol;
 /** ใบผ่านด่านของการบันทึก — 🔴 สร้างได้จาก saveStep ที่เดียว และ useDeal.saveLines รับเฉพาะใบนี้ ⇒ จอไม่มีทางส่งโดยไม่ผ่านด่าน */
-export type LinesGo = { readonly [passed]: true; mine: LinesBody; base: LinesBody; tried: boolean; /** ผู้ใช้เห็นหน้ายืนยันแล้วว่ามูลค่าเดิมจะหาย */ sure: boolean };
+export type LinesGo = { readonly [passed]: true; mine: LinesBody; base: LinesBase; tried: boolean; /** ผู้ใช้เห็นหน้ายืนยันแล้วว่ามูลค่าเดิมจะหาย */ sure: boolean };
 export type SaveStep = { do: "stop"; bad: CrmKey } | { do: "close" } | { do: "ask" } | { do: "send"; go: LinesGo };
 /** กดบันทึก (หรือยืนยัน) แล้วทำอะไร · `asking` = หน้ายืนยันกำลังแสดงอยู่ตอนกด · `tried` = ครั้งก่อนไม่รู้ผล */
-export function saveStep(x: { draft: LinesDraft; base: LinesBody; now: Pick<Deal, "items" | "valueSatang">; tried: boolean; asking: boolean }): SaveStep {
+export function saveStep(x: { draft: LinesDraft; base: LinesBase; now: Pick<Deal, "items" | "valueSatang">; tried: boolean; asking: boolean }): SaveStep {
   if (!endOffOk(x.draft.endOff)) return { do: "stop", bad: "badOff" };
   const mine = linesBody(x.draft);
   if (!mine) return { do: "stop", bad: "needItem" };
@@ -152,8 +156,8 @@ export function saveStep(x: { draft: LinesDraft; base: LinesBody; now: Pick<Deal
 }
 
 /** เปิดแผ่นพร้อมร่างที่ค้างจากครั้งก่อน (บันทึกล้มหลังปิดแผ่น): ของจริงยังเหมือนตอนเริ่มแก้ = คืนร่าง · ไม่งั้นเริ่มจากของจริง */
-export type LinesKept = { draft: LinesDraft; base: LinesBody };
-export function openLines(d: Pick<Deal, "items" | "discountBp">, kept?: LinesKept): { draft: LinesDraft; base: LinesBody; from: "server" | "kept" | "already" | "clash" } {
+export type LinesKept = { draft: LinesDraft; base: LinesBase };
+export function openLines(d: Pick<Deal, "items" | "discountBp" | "linesRev">, kept?: LinesKept): { draft: LinesDraft; base: LinesBase; from: "server" | "kept" | "already" | "clash" } {
   const now = bodyOfDeal(d);
   if (!kept) return { draft: draftOfLines(d), base: now, from: "server" };
   const mine = linesBody(kept.draft);

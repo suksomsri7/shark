@@ -53,6 +53,8 @@ export type Deal = {
   can?: DealCan;
   /** คำขออนุมัติที่ยังเกี่ยวกับดีลตอนนี้ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
   approvals?: Approval[];
+  /** รุ่นของรายการ/ส่วนลด/มูลค่า (กันเขียนทับ) · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+  linesRev?: string;
 };
 /** tasks null = คนนี้ไม่มีสิทธิ์อ่านงาน */
 export type DealFetch = { deal: Deal; tasks: Task[] | null };

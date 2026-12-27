@@ -6,7 +6,8 @@ import { getToken } from "@/src/lib/session";
 import type { Board } from "./dealsStore";
 import type { Deal, DealFetch, Forecast } from "./dealStore";
 import type { MoveBody } from "./moves";
-import { CALL_MS, codeOf, inProgress, keyring, statusOf, unsureOf, withDeadline } from "./net";
+import type { ConsentWas } from "./expected";
+import { CALL_MS, codeOf, inProgress, isClash, keyring, statusOf, unsureOf, withDeadline } from "./net";
 import { crmTranslate } from "./strings";
 import { canOf, type ActCan } from "./viewerCan";
 import { actOf, boardOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, hitsOf, leadOf, missingFieldOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type Act, type ApiAct, type ApiActivity, type ApiBoard, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiSearch, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Firm, type Found, type Hit, type Lead, type LeadStatus, type LostReason, type Owner, type Person, type PhoneRead, type StageField, type TodayTask } from "./wire";
@@ -92,8 +93,8 @@ export function crmErrorText(e: unknown): string {
 }
 
 /** คำสั่งเขียนล้ม → ข้อความ + รู้ผลแน่ไหม · ไม่รู้ผล = ห้ามพูดว่ายังไม่ได้บันทึก */
-export type Why = { text: string; unsure: boolean; /** 404: ไม่พบใบที่สั่ง */ missing?: true };
-export const whyOf = (e: unknown): Why => (unsureOf(e) ? { text: crmTranslate(getLang(), "unsure"), unsure: true } : { text: crmErrorText(e), unsure: false, ...(statusOf(e) === 404 ? { missing: true as const } : {}) });
+export type Why = { text: string; unsure: boolean; /** 404: ไม่พบใบที่สั่ง */ missing?: true; /** `expected` ไม่ตรง: มีคนเปลี่ยนไปก่อน ไม่มีอะไรถูกเขียน (expected.ts) */ clash?: true };
+export const whyOf = (e: unknown): Why => (unsureOf(e) ? { text: crmTranslate(getLang(), "unsure"), unsure: true } : { text: crmErrorText(e), unsure: false, ...(statusOf(e) === 404 ? { missing: true as const } : {}), ...(isClash(e) ? { clash: true as const } : {}) });
 
 /** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */
 /** `missing` = 404: ไม่พบ หรือไม่มีสิทธิ์ดู (ลองใหม่ก็ได้ผลเดิม) */
@@ -187,8 +188,8 @@ export const crmApi = {
   createCompany: async (s: Scope, body: { name: string }, key: string): Promise<CompanyCreated> => companyCreatedOf(await call<ApiCompanyCreated>(s, "POST", "/companies", { key, body })),
   /** op contacts.update */
   updateContact: (s: Scope, contactId: string, body: Record<string, unknown>, key: string) => call<unknown>(s, "PATCH", `/contacts/${id(contactId)}`, { key, body }),
-  /** op contacts.setLeadStatus */
-  setLead: (s: Scope, contactId: string, leadStatus: LeadStatus, key: string) => call<unknown>(s, "PUT", `/contacts/${id(contactId)}/lead-status`, { key, body: { leadStatus } }),
+  /** op contacts.setLeadStatus · `expected` = สถานะที่เห็น (expected.ts) */
+  setLead: (s: Scope, contactId: string, leadStatus: LeadStatus, key: string, expected?: LeadStatus) => call<unknown>(s, "PUT", `/contacts/${id(contactId)}/lead-status`, { key, body: { leadStatus, ...(expected ? { expected } : {}) } }),
   /** op contacts.setTags */
   setTags: (s: Scope, contactId: string, body: { add?: string[]; remove?: string[] }, key: string) => call<{ tags?: string[] }>(s, "PUT", `/contacts/${id(contactId)}/tags`, { key, body }),
   /** op contacts.assign */
@@ -196,8 +197,8 @@ export const crmApi = {
   /** op contacts.setOptOut / contacts.setTrackingOptOut — ต้องส่ง source: STAFF */
   setOptOut: (s: Scope, contactId: string, optOut: boolean, key: string) => call<{ marketingOptOut?: boolean }>(s, "PUT", `/contacts/${id(contactId)}/opt-out`, { key, body: { optOut, source: "STAFF" } }),
   setTracking: (s: Scope, contactId: string, optOut: boolean, key: string) => call<{ trackingOptOut?: boolean }>(s, "PUT", `/contacts/${id(contactId)}/tracking-opt-out`, { key, body: { optOut, source: "STAFF" } }),
-  /** op contacts.consents.set */
-  setConsent: (s: Scope, contactId: string, channel: string, granted: boolean, key: string) => call<{ channel?: string; granted?: boolean }>(s, "PUT", `/contacts/${id(contactId)}/consents`, { key, body: { channel, granted } }),
+  /** op contacts.consents.set · `expected` = ค่า+เวลาที่เห็น (expected.ts) */
+  setConsent: (s: Scope, contactId: string, channel: string, granted: boolean, key: string, expected?: ConsentWas) => call<{ channel?: string; granted?: boolean; at?: string | null }>(s, "PUT", `/contacts/${id(contactId)}/consents`, { key, body: { channel, granted, ...(expected ? { expected } : {}) } }),
   /** op contacts.archive / contacts.restore (ต้อง confirm + เหตุผล) */
   archiveContact: (s: Scope, contactId: string, reason: string, key: string) => call<unknown>(s, "POST", `/contacts/${id(contactId)}/archive`, { key, body: { confirm: true, reason } }),
   restoreContact: (s: Scope, contactId: string, reason: string, key: string) => call<unknown>(s, "POST", `/contacts/${id(contactId)}/restore`, { key, body: { confirm: true, reason } }),

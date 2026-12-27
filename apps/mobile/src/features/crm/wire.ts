@@ -38,6 +38,8 @@ export type ApiDeal = {
   subtotalSatang?: number;
   discountSatang?: number;
   docs?: ApiDoc[];
+  /** C2b */
+  linesRev?: string;
   quotationDiffers?: boolean;
   history?: { id: string; fromStageName: string | null; toStageName: string; byName: string | null; enteredAt: string }[];
   timeline: { kind?: string }[];
@@ -82,6 +84,7 @@ export const dealOf = (d: ApiDeal): Deal => ({
   lostReason: d.lostReason?.label ?? null,
   ...canOf<DealCan>(d.viewerCan),
   ...approvalsOf(d.approvals),
+  ...(d.linesRev ? { linesRev: d.linesRev } : {}),
 });
 
 export type ApiActivity = { id: string; type: string; title: string; dueAt: string | null; startAt: string | null; doneAt: string | null };
@@ -238,7 +241,7 @@ export const firmOf = (x: ApiFirm): Firm => ({ id: x.id, name: x.name, industry:
 export type ApiFirms = { items: ApiFirm[]; total: number; nextCursor: string | null };
 
 export type DealRow = { id: string; title: string; stage: string; kind: StageKind; valueSatang: number };
-export type ConsentChannel = { channel: string; label: string; granted: boolean | null };
+export type ConsentChannel = { channel: string; label: string; granted: boolean | null; /** บันทึกล่าสุดเมื่อไร (ใช้กันเขียนทับ) */ at?: string | null };
 
 export type ApiContact360 = {
   contact: ApiPerson;
@@ -246,7 +249,7 @@ export type ApiContact360 = {
   company: { id: string; name: string } | null;
   deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
   timeline: unknown[];
-  consent: { memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: { channel: string; label: string; granted: boolean | null }[] };
+  consent: { memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: ConsentChannel[] };
   /** C2b */
   viewerCan?: unknown;
 };
@@ -282,7 +285,7 @@ export const contactOf = (d: ApiContact360): ContactFull => {
     trackingOptOut: d.consent?.trackingOptOut ?? !!d.contact.trackingOptOut,
     memberLinked: !!d.consent?.memberLinked,
     emailBounced: !!d.consent?.emailBounced,
-    channels: (d.consent?.channels ?? []).map((x) => ({ channel: x.channel, label: x.label, granted: x.granted })),
+    channels: (d.consent?.channels ?? []).map((x) => ({ channel: x.channel, label: x.label, granted: x.granted, ...(x.at === undefined ? {} : { at: x.at }) })),
     ...canOf<ContactCan>(d.viewerCan),
   };
 };

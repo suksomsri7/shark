@@ -217,7 +217,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       },
       [act, did],
     ),
-    /** op deals.lines.set — อ่านของจริงก่อน (deals.get) แล้วค่อยแทนที่ทั้งชุด · รับเฉพาะใบผ่านด่านจาก saveStep (dealMoney.ts) */
+    /** op deals.lines.set — กันทับด้วยรุ่นที่เห็นตอนเปิดแผ่น (`base.rev`) · เซิร์ฟเวอร์รุ่นก่อน = อ่านของจริงก่อนแล้วค่อยแทนที่ทั้งชุด · รับเฉพาะใบผ่านด่านจาก saveStep (dealMoney.ts) */
     saveLines: useCallback(
       async ({ mine, base, tried, sure }: LinesGo) => {
         if (!scope) return { why: { text: tRef.current("failed"), unsure: false }, asked: false, now: null };
@@ -226,7 +226,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
           mine,
           tried,
           read: () => crmApi.dealNow(scope, did),
-          write: () => withApproval((watch) => act("lines", mine, (s, k) => watch(() => crmApi.setLines(s, did, mine, k)))),
+          write: (expected) => withApproval((watch) => act("lines", expected === undefined ? mine : { mine, expected }, (s, k) => watch(() => crmApi.setLines(s, did, expected === undefined ? mine : { ...mine, expected }, k)))),
           whyRead: whyOf,
           clash: tRef.current(tried ? "itemsClashTried" : "itemsClash"),
           sure,

@@ -1,10 +1,13 @@
 // แผ่นความยินยอมทั้งแผ่นเป็นข้อมูล: ป้าย → ปุ่มที่ไฮไลต์ → ค่าที่ส่งเมื่อกด — ล้วน ไม่แตะ React
 //   🔴 แผ่นจริง (ContactSheets Consent) และข้อสอบเรียกตัวเดียวกันนี้ · แผ่นแค่วาด `on` `disabled` และเรียก `press` ห้ามคำนวณเอง
-import { forgetKeys, type Scope, type Why } from "./api";
+import { getLang } from "@/src/i18n";
+import { crmApi, forgetKeys, type Scope, type Why } from "./api";
 import { channelState, choicesOf, consentCommand, mainRows, valueOf, type Choice, type ChannelState, type ConsentRow, type MainRow, type MainState } from "./consent";
 import type { ConsentDesk, DeskView, Press } from "./consentDesk";
 import { slotOf, type Target } from "./entityAct";
 import type { After } from "./entityStore";
+import { settleClash } from "./expected";
+import { crmTranslate } from "./strings";
 import type { ContactFetch, ContactFull } from "./wire";
 
 export type SheetButton = { key: Choice["key"]; label: Choice["label"]; on: boolean; disabled: boolean; press(): void };
@@ -57,13 +60,24 @@ export function consentRows(o: Ask): SheetRow[] {
 
 /** ตัวส่งคำสั่งของจอลูกค้า (useEntity `act`) */
 export type ConsentAct = (name: string, body: unknown, go: (scope: Scope, key: string) => Promise<unknown>, after: After<ContactFetch, unknown>) => Promise<Why | null>;
-/** ส่งค่าที่กดหนึ่งแถว · ลูกค้าผูกสมาชิก: ปิดรับข่าวสาร = ระบบสมาชิกถอนทุกช่องทางด้วย ⇒ ถามค่าจริงใหม่ */
-export const consentSender =
-  (act: ConsentAct, contactId: string, linked: boolean) =>
-  (row: ConsentRow, yes: boolean): Promise<Why | null> => {
-    const x = consentCommand(row, yes);
-    return act(x.name, x.body, (s, k) => x.go(s, contactId, k), { load: linked && row !== "tracking" ? "self" : "none", patch: x.patch });
-  };
+/** ส่งค่าที่กดหนึ่งแถว · ลูกค้าผูกสมาชิก: ปิดรับข่าวสาร = ระบบสมาชิกถอนทุกช่องทางด้วย ⇒ ถามค่าจริงใหม่
+ *  `.seeing(now)` = รู้ว่าลูกค้าบนจอเป็นอย่างไร ณ ตอนส่ง ⇒ รายช่องทางส่ง `expected` กันเขียนทับ (ค่าที่กดต่อคิวไว้ใช้ค่าหลังคำสั่งก่อนหน้า) */
+export function consentSender(act: ConsentAct, contactId: string, linked: boolean) {
+  const make =
+    (now?: () => ContactFull | null | undefined) =>
+    async (row: ConsentRow, yes: boolean): Promise<Why | null> => {
+      const seen = now?.();
+      const x = consentCommand(row, yes, seen);
+      let sc: Scope | null = null;
+      const why = await act(x.name, x.body, (s, k) => ((sc = s), x.go(s, contactId, k)), { load: linked && row !== "tracking" ? "self" : "none", patch: x.patch });
+      return settleClash(why, {
+        read: async () => (sc ? (await crmApi.contact(sc, contactId, null)).contact : undefined),
+        same: (p) => valueOf(p, row) === yes,
+        changed: () => crmTranslate(getLang(), "consentChanged", { label: seen?.channels.find((c) => `ch:${c.channel}` === row)?.label ?? "" }),
+      });
+    };
+  return Object.assign(make(), { seeing: make });
+}
 /** ได้ค่าจริงจากเซิร์ฟเวอร์: จบเรื่องที่ค้าง · กดครั้งต่อไปของแถวที่เคยไม่รู้ผล = คำสั่งใหม่ ไม่ใช่คำตอบเก่า */
 export function learnConsent(desk: ConsentDesk, at: Target, p: Ask["p"]): void {
   for (const row of desk.loaded(p)) forgetKeys(slotOf(at, consentCommand(row, true).name));

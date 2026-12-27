@@ -77,6 +77,7 @@ export class ConsentDesk {
     else if (why.unsure) this.unsure.set(p.row, { row: p.row, yes: p.yes, checked: false });
     else {
       this.error = why.text;
+      if (why.clash) this.unsure.delete(p.row); // อ่านค่าปัจจุบันมาแล้ว รู้ผลแน่ (expected.ts)
       this.queue.clear(); // ถูกปฏิเสธชัดเจน: ให้คนเห็นเหตุผลก่อน
     }
     const [next] = this.queue.values();

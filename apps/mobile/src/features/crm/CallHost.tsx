@@ -24,7 +24,8 @@ import { useCrmT } from "./strings";
 import { leadRight } from "./viewerCan";
 import { CrmSheet, CtaButton, LoadErrorView, useSheetPad } from "./ui";
 import { lateText, useSend } from "./useSend";
-import { personRow, type CallPrompt } from "./wire";
+import { guarded } from "./expected";
+import { personRow, type CallPrompt, type ContactFull } from "./wire";
 
 const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -101,7 +102,7 @@ function CallLogSheet({ ask, draft, who, onSend, onClose }: { ask: CallBack; dra
   /** ขั้นเลือกวันของงานถัดไป — อยู่ที่นี่เพื่อให้ปุ่มย้อนของ Android ถอยหนึ่งขั้น ไม่ปิดทั้งแผ่น */
   const [picking, setPicking] = useState(false);
   /** บันทึกสายแล้ว ลูกค้ายังเป็น "ใหม่" ⇒ แผ่นเดิมเปลี่ยนเป็นคำชวน */
-  const [invite, setInvite] = useState(false);
+  const [invite, setInvite] = useState<ContactFull | null>(null);
   const ready = !!draft;
   useEffect(() => {
     if (ready) return;
@@ -118,9 +119,9 @@ function CallLogSheet({ ask, draft, who, onSend, onClose }: { ask: CallBack; dra
   return (
     <CrmSheet visible onClose={onClose} onBack={picking ? () => setPicking(false) : onClose} testID="crm.call.sheet">
       {prompt && invite ? (
-        <Invite scope={scope} contactId={ask.contactId} name={prompt.contact.name} who={who} onClose={onClose} />
+        <Invite scope={scope} contactId={ask.contactId} name={prompt.contact.name} seen={invite} who={who} onClose={onClose} />
       ) : prompt ? (
-        <Form scope={scope} ask={ask} prompt={prompt} draft={draft} who={who} picking={picking} setPicking={setPicking} onSend={onSend} onInvite={() => (setPicking(false), setInvite(true))} onClose={onClose} />
+        <Form scope={scope} ask={ask} prompt={prompt} draft={draft} who={who} picking={picking} setPicking={setPicking} onSend={onSend} onInvite={(p) => (setPicking(false), setInvite(p))} onClose={onClose} />
       ) : fail ? (
         fail.gone ? (
           <View>
@@ -137,7 +138,7 @@ function CallLogSheet({ ask, draft, who, onSend, onClose }: { ask: CallBack; dra
   );
 }
 
-function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSend, onInvite, onClose }: { scope: Scope; ask: CallBack; prompt: CallPrompt; draft: Draft | null; who: string; picking: boolean; setPicking: (on: boolean) => void; onSend: () => void; onInvite: () => void; onClose: () => void }) {
+function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSend, onInvite, onClose }: { scope: Scope; ask: CallBack; prompt: CallPrompt; draft: Draft | null; who: string; picking: boolean; setPicking: (on: boolean) => void; onSend: () => void; onInvite: (seen: ContactFull) => void; onClose: () => void }) {
   const { c } = useTheme();
   const { tenants } = useAuth();
   const t = useCrmT();
@@ -196,12 +197,13 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSen
       }
     };
     let invite = false;
+    let seen: ContactFull | null = null;
     await settleSheet(
       async (): Promise<Why | null> => {
         const r = await logThenAsk({
           log,
           canEdit: () => on.current && leadRight(prompt.canUpdateContact, () => canEditContact(who, tenants.find((x) => x.tenantId === scope.tenantId)?.role)), // ปิดแผ่นไปแล้ว = ไม่ต้องอ่าน ไม่ชวน
-          read: async () => (await crmApi.contact(scope, ask.contactId, null)).contact,
+          read: async () => (seen = (await crmApi.contact(scope, ask.contactId, null)).contact),
           sleep,
         });
         invite = r.invite;
@@ -211,7 +213,7 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSen
         isOpen: () => on.current,
         // แผ่นปิดเอง = รู้ว่าบันทึกแล้ว · ปิดไปก่อน = บอกที่จอที่เห็นอยู่ · สำเร็จแล้วไม่ปลดล็อก — แตะซ้ำระหว่างแผ่นเลื่อนออก = ไม่มีแถวที่สอง
         done: (late) => late && say({ owner: who, text: t("lateSaved", { what: t("callLog"), title: prompt.contact.name }), bad: false }),
-        close: () => (invite ? onInvite() : onClose()),
+        close: () => (invite && seen ? onInvite(seen) : onClose()),
         failed: (why) => {
           lock.current = false;
           setBusy(false);
@@ -292,16 +294,19 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSen
 }
 
 /** บันทึกสายสำเร็จแล้ว ลูกค้ายังเป็น "ใหม่" — ชวนเปลี่ยนเป็น "ติดต่อแล้ว" (op contacts.setLeadStatus) · ล้ม = บอกในแผ่น หัวยังเป็น "บันทึกสายแล้ว" */
-function Invite({ scope, contactId, name, who, onClose }: { scope: Scope; contactId: string; name: string; who: string; onClose: () => void }) {
+function Invite({ scope, contactId, name, seen, who, onClose }: { scope: Scope; contactId: string; name: string; /** ลูกค้าที่เพิ่งอ่านหลังบันทึกสาย */ seen: ContactFull; who: string; onClose: () => void }) {
   const t = useCrmT();
   const s = useSend({ who, what: t("status"), title: name, okText: t("saved") });
   /** เปลี่ยนไม่ได้อีกแล้ว (คนอื่นเปลี่ยนไปก่อน/ถูกเก็บเข้าคลัง) = ไม่มีปุ่มให้กดซ้ำ */
   const [over, setOver] = useState(false);
+  /** เซิร์ฟเวอร์กันทับเองได้ = ส่งพร้อมสถานะที่เห็น ("ใหม่") · ไม่ได้ = อ่านก่อนเขียนแบบเดิม */
+  const guard = guarded(seen);
   const change = () =>
     s.run(async () => {
       const at = { who, kind: "people", id: contactId };
       const read = async () => (await crmApi.contact(scope, contactId, null)).contact;
       const r = await markContacted({
+        seen: guard ? seen : null,
         tried: s.unsure,
         read,
         whyRead: whyOf,
@@ -311,7 +316,7 @@ function Invite({ scope, contactId, name, who, onClose }: { scope: Scope; contac
         },
         write: async () => {
           try {
-            await keyed({ ...at, name: "lead", body: "CONTACTED" }, (key) => sendKeyed(() => crmApi.setLead(scope, contactId, "CONTACTED", key), sleep), slotOf(at, "lead"));
+            await keyed({ ...at, name: "lead", body: guard ? { v: "CONTACTED", expected: "NEW" } : "CONTACTED" }, (key) => sendKeyed(() => (guard ? crmApi.setLead(scope, contactId, "CONTACTED", key, "NEW") : crmApi.setLead(scope, contactId, "CONTACTED", key)), sleep), slotOf(at, "lead"));
             learnEditRight(who, true);
             return null;
           } catch (e) {

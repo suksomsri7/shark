@@ -3,6 +3,7 @@
 //   🔴 ทุกปุ่มมีค่าตายตัว (รับ / ไม่รับ) — ห้ามมีปุ่มที่ "สลับค่า": ค่าบนจออาจเปลี่ยนเองจากการโหลดก่อนนิ้วแตะ
 //   ป้ายในแอปเป็นประโยคบวก (หน้าเว็บใช้ "ไม่รับข่าวสารการตลาด" + checked = optOut — ความหมายเดียวกัน คนละด้าน)
 import { crmApi, type Scope } from "./api";
+import { consentExpected, type ConsentWas } from "./expected";
 import type { ConsentChannel, ContactFetch, ContactFull } from "./wire";
 
 /** marketing = รับข่าวสาร · tracking = ให้ติดตาม · ch:<ช่องทาง> = ความยินยอมรายช่องทาง */
@@ -51,22 +52,31 @@ const confirm = (got: unknown, sent: boolean): void => {
 export type ConsentCommand = {
   /** ชื่อช่องของรหัสกันกดซ้ำ */
   name: string;
-  body: boolean;
+  body: boolean | { yes: boolean; was: ConsentWas };
   go(s: Scope, contactId: string, key: string): Promise<unknown>;
-  patch(d: ContactFetch): ContactFetch;
+  patch(d: ContactFetch, r?: unknown): ContactFetch;
 };
 /** แถว + ค่าที่ผู้ใช้กด (`yes` = ลูกค้ายอมรับ) → op contacts.setOptOut · contacts.setTrackingOptOut · contacts.consents.set */
-export function consentCommand(row: ConsentRow, yes: boolean): ConsentCommand {
+export function consentCommand(row: ConsentRow, yes: boolean, /** ลูกค้าที่เห็นบนจอตอนส่ง (รายช่องทางส่ง `expected`) */ seen?: ContactFull | null): ConsentCommand {
   const optOut = !yes;
   if (row === "marketing")
     return { name: "optout", body: optOut, go: async (s, id, k) => confirm((await crmApi.setOptOut(s, id, optOut, k))?.marketingOptOut, optOut), patch: (d) => withContact(d, { optOut }) };
   if (row === "tracking")
     return { name: "tracking", body: optOut, go: async (s, id, k) => confirm((await crmApi.setTracking(s, id, optOut, k))?.trackingOptOut, optOut), patch: (d) => withContact(d, { trackingOptOut: optOut }) };
   const channel = row.slice(3);
+  const was = consentExpected(seen, channel);
   return {
     name: `consent:${channel}`,
-    body: yes,
-    go: async (s, id, k) => confirm((await crmApi.setConsent(s, id, channel, yes, k))?.granted, yes),
-    patch: (d) => withContact(d, { channels: d.contact.channels.map((x) => (x.channel === channel ? { ...x, granted: yes } : x)) }),
+    body: was ? { yes, was } : yes,
+    go: async (s, id, k) => {
+      const r = await crmApi.setConsent(s, id, channel, yes, k, was);
+      confirm(r?.granted, yes);
+      return r;
+    },
+    // `at` ของคำตอบ = `expected` ของการกดครั้งถัดไป
+    patch: (d, r) => {
+      const at = (r as { at?: string | null } | undefined)?.at;
+      return withContact(d, { channels: d.contact.channels.map((x) => (x.channel === channel ? { ...x, granted: yes, ...(at === undefined ? {} : { at }) } : x)) });
+    },
   };
 }
