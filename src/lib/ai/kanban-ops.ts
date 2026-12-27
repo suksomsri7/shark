@@ -23,7 +23,7 @@ import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/api/run";
-import { KanbanNotFoundError } from "@/lib/modules/kanban/access";
+import { KanbanBoardArchivedError, KanbanNotFoundError } from "@/lib/modules/kanban/access";
 import { KANBAN_DENY_TH, kanbanCtxOf, kanbanScopesCan } from "@/lib/modules/kanban/api/actor";
 import { boardRolesOf } from "@/lib/modules/kanban/members";
 // ประโยควันเวลาไทย (ไฟล์บริสุทธิ์ของโมดูล ไม่แตะ prisma) — การ์ดยืนยันต้องอ่านออกว่า "วันไหน"
@@ -478,18 +478,42 @@ async function nameOfCard(tenantId: string, systemId: string, cardId: unknown, v
   return row ? `${row.cardNo ? `#${row.cardNo} ` : ""}${row.title}` : null;
 }
 
+/** รหัสการ์ด/บอร์ด/คอลัมน์/ป้ายทุกตัวที่คำสั่งนี้อ้าง (path + input) */
+function targetIdsOf(p: Prepared): { cards: string[]; boards: string[]; columns: string[]; labels: string[] } {
+  const body = isRecord(p.input) ? p.input : {};
+  const ids = (...vs: unknown[]) => [...new Set(vs.flat().filter((v): v is string => typeof v === "string" && v !== ""))];
+  const own = (prefix: string) => (p.op.path === prefix || p.op.path.startsWith(`${prefix}/`) ? p.params.id : undefined);
+  return {
+    cards: ids(own("/cards/{id}"), body.beforeCardId, body.afterCardId, body.cardIds),
+    boards: ids(own("/boards/{id}"), body.boardId, body.toBoardId),
+    columns: ids(body.columnId, body.toColumnId),
+    labels: ids(body.labelIds),
+  };
+}
+
+/**
+ * K3l ▸ คำสั่งเขียนที่ชี้ของบนบอร์ดในคลัง = ปฏิเสธตั้งแต่ตอนเสนอ ด้วยประโยคเดียวกับ 409 ตอนลงมือ (เดิมคนกดยืนยันแล้วค่อยล้ม)
+ *   🔴 เรียกหลัง `unseenTarget` เสมอ และดูเฉพาะบอร์ดที่ผู้ถามมองเห็น — บอร์ดลับต้องได้ "ไม่พบ" ไม่ใช่คำว่าคลัง · คีย์ API (viewer null) เห็นทุกบอร์ด (D18)
+ *   ยกเว้น: กู้บอร์ด (ทำกับบอร์ดในคลังโดยนิยาม) และคำสั่งอ่าน
+ *   เปิดเครื่องมือ "ตั้งค่าบอร์ด" เพิ่มเมื่อไร (`/boards/{id}` ที่ไม่ใช่เนื้อหา — ใช้กับบอร์ดในคลังได้ตาม `api/shelved.ts`) ต้องมาเพิ่มข้อยกเว้นที่นี่ ◂
+ */
+async function shelvedTarget(p: Prepared, tenantId: string, systemId: string, viewer: KanbanToolViewer | null): Promise<string | null> {
+  if (p.op.kind === "read" || p.op.id === "boards.restore") return null;
+  const { cards, boards, columns } = targetIdsOf(p);
+  if (cards.length + boards.length + columns.length === 0) return null;
+  const shelved = await tenantDb({ tenantId, systemId }).kanbanBoard.findFirst({
+    where: { AND: [{ status: { not: "ACTIVE" } }, boardsSeenBy(viewer), { OR: [{ id: { in: boards } }, { cards: { some: { id: { in: cards } } } }, { columns: { some: { id: { in: columns } } } }] }] },
+    select: { id: true },
+  });
+  return shelved ? new KanbanBoardArchivedError(boards.includes(shelved.id) ? "เพิ่มการ์ด" : "แก้ไข").message : null;
+}
+
 /**
  * B2-R1 (R1-3) ▸ ข้อเสนออ้างของที่ผู้ถามมองไม่เห็น = ปฏิเสธตั้งแต่ตอนเสนอ ด้วยประโยคเดียวกับรหัสที่ไม่มีจริง
  *   (เดิมสร้างใบไม่มีชื่อ — ในห้องร่วม คนที่เห็นบอร์ดนั้นอาจกดยืนยันโดยไม่รู้ว่าเป็นของอะไร) · null = ครบทุกตัว ◂
  */
 async function unseenTarget(p: Prepared, tenantId: string, systemId: string, viewer: KanbanToolViewer): Promise<string | null> {
-  const body = isRecord(p.input) ? p.input : {};
-  const ids = (...vs: unknown[]) => [...new Set(vs.flat().filter((v): v is string => typeof v === "string" && v !== ""))];
-  const own = (prefix: string) => (p.op.path === prefix || p.op.path.startsWith(`${prefix}/`) ? p.params.id : undefined);
-  const cards = ids(own("/cards/{id}"), body.beforeCardId, body.afterCardId, body.cardIds);
-  const boards = ids(own("/boards/{id}"), body.boardId, body.toBoardId);
-  const columns = ids(body.columnId, body.toColumnId);
-  const labels = ids(body.labelIds);
+  const { cards, boards, columns, labels } = targetIdsOf(p);
   const db = tenantDb({ tenantId, systemId });
   const board = boardsSeenBy(viewer);
   if (cards.length > 0 && (await db.kanbanCard.count({ where: { id: { in: cards }, board } })) !== cards.length) return "ไม่พบการ์ดนี้";
@@ -610,9 +634,9 @@ export async function runKanbanTool(
   const prepared = prep.prepared;
 
   if (needsProposal("kanban", prepared.op)) {
-    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด · ตอนนี้ตรวจแค่ว่ามองเห็นของที่อ้างครบ)
-    const unseen = viewer ? await unseenTarget(prepared, tenantId, system.id, viewer) : null;
-    if (unseen) return { mode: "error", error: unseen };
+    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด · ตอนนี้ตรวจแค่ว่ามองเห็นของที่อ้างครบ และไม่ได้อยู่บนบอร์ดในคลัง)
+    const refused = (viewer ? await unseenTarget(prepared, tenantId, system.id, viewer) : null) ?? (await shelvedTarget(prepared, tenantId, system.id, viewer));
+    if (refused) return { mode: "error", error: refused };
     const summary = await summarize(prepared, tenantId, system.id, viewer);
     return {
       mode: "propose",
