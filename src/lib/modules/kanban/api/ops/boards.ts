@@ -409,7 +409,7 @@ const boardsRestore = defineKanbanOp({
   action: "kanban.board.delete",
   summary: "Bring an archived board back into the app, with its columns, cards and members. Who may restore it = who may archive it: the ADMIN role on that board (the shop owner always has it). A board that is not archived is left as it is (`changed` = false).",
   label: "กู้บอร์ดคืน",
-  // tool: BOARD_RESTORE_TOOL,
+  tool: BOARD_RESTORE_TOOL,
   test: "K1.15-S1.3",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
@@ -428,7 +428,7 @@ const boardsArchivedList = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Archived boards the caller may restore with POST /boards/{id}/restore, last archived first: name, when and by whom it was archived (`archivedByName`; null when not recorded) and how many active cards it holds. Boards the caller can see but is not an ADMIN of are left out. Needs the permission kanban.board.delete. For the archived cards and columns of one board use GET /boards/{id}/archive. Read through an assistant tool, cards opened from HR records are not counted.",
   label: "บอร์ดที่เก็บเข้าคลัง",
-  // tool: BOARDS_ARCHIVED_TOOL,
+  tool: BOARDS_ARCHIVED_TOOL,
   test: "NK3K-6.1",
   async handler({ actor }) {
     // ผู้ช่วยที่ผ่านคีย์ไม่รู้ว่าใครถาม — ปฏิเสธ ไม่ตอบรายการว่างที่อ่านว่า "ไม่มีบอร์ดในคลัง"

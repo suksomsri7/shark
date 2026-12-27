@@ -447,7 +447,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123" \
 
 #### `boards.archivedList`
 
-**GET /boards/archived** - Archived boards the caller may restore with POST /boards/{id}/restore, last archived first: name, when and by whom it was archived (`archivedByName`; null when not recorded) and how many active cards it holds. Boards the caller can see but is not an ADMIN of are left out. Needs the permission kanban.board.delete. For the archived cards and columns of one board use GET /boards/{id}/archive. Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.board.read` · read
+**GET /boards/archived** - Archived boards the caller may restore with POST /boards/{id}/restore, last archived first: name, when and by whom it was archived (`archivedByName`; null when not recorded) and how many active cards it holds. Boards the caller can see but is not an ADMIN of are left out. Needs the permission kanban.board.delete. For the archived cards and columns of one board use GET /boards/{id}/archive. Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.board.read` · read · AI tool: `kanban_list_archived_boards`
 
 No query parameters.
 
@@ -1088,7 +1088,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/members" \
 
 #### `boards.restore`
 
-**POST /boards/{id}/restore** - Bring an archived board back into the app, with its columns, cards and members. Who may restore it = who may archive it: the ADMIN role on that board (the shop owner always has it). A board that is not archived is left as it is (`changed` = false). · scope: `kanban.board.delete` · write
+**POST /boards/{id}/restore** - Bring an archived board back into the app, with its columns, cards and members. Who may restore it = who may archive it: the ADMIN role on that board (the shop owner always has it). A board that is not archived is left as it is (`changed` = false). · scope: `kanban.board.delete` · write · AI tool: `kanban_restore_board`
 
 Path parameters: `id` (required).
 
@@ -2449,7 +2449,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/settings/api-keys/123" \
 
 ## AI tools
 
-22 of these operations are also exposed to the SHARK assistant as tools of the `tasks` skill.
+24 of these operations are also exposed to the SHARK assistant as tools of the `tasks` skill.
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 Tools carrying the destructive flag: `kanban_archive_card`.
@@ -2467,12 +2467,14 @@ Tools carrying the destructive flag: `kanban_archive_card`.
 | `kanban_create_card` | `cards.create` | write | `kanban.card.create` |
 | `kanban_get_board` | `boards.get` | read | `kanban.board.read` |
 | `kanban_inbox_add` | `inbox.quickAdd` | write | `kanban.card.create` |
+| `kanban_list_archived_boards` | `boards.archivedList` | read | `kanban.board.read` |
 | `kanban_list_boards` | `boards.list` | read | `kanban.board.read` |
 | `kanban_list_cards` | `cards.list` | read | `kanban.board.read` |
 | `kanban_list_rules` | `automation.rules.list` | read | `kanban.board.read` |
 | `kanban_move_card` | `cards.move` | write | `kanban.card.move` |
 | `kanban_my_tasks` | `my-tasks` | read | `kanban.board.read` |
 | `kanban_overdue_report` | `reports.overdue` | read | `kanban.report.view` |
+| `kanban_restore_board` | `boards.restore` | write | `kanban.board.delete` |
 | `kanban_search_cards` | `search` | read | `kanban.board.read` |
 | `kanban_set_due` | `cards.setDue` | write | `kanban.card.update` |
 | `kanban_set_labels` | `cards.labels.set` | write | `kanban.card.update` |
@@ -2492,7 +2494,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/tasks" -H "Authorization: Bearer 
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The task board skill is listed only when the shop has an active task board system and the key is allowed to call at least one of its tools. A shop without task boards, or a key whose scopes reach none of the tools, gets 404 from `https://shark.in.th/api/v1/ai/skills/tasks` - the same answer as a skill that does not exist, so nothing leaks about what is behind the wall.
 
-`GET https://shark.in.th/api/v1/ai/skills/tasks` returns the 22 tools (10 read, 12 write or danger) in OpenAI function-calling shape, so they can be handed to the model without conversion:
+`GET https://shark.in.th/api/v1/ai/skills/tasks` returns the 24 tools (11 read, 13 write or danger) in OpenAI function-calling shape, so they can be handed to the model without conversion:
 
 ```text
 { "id": "tasks", "label": "งานและบอร์ด", "summary": "...", "tools": [

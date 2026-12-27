@@ -24,7 +24,8 @@ import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/api/run";
 import { KanbanNotFoundError } from "@/lib/modules/kanban/access";
-import { KANBAN_DENY_TH, kanbanScopesCan } from "@/lib/modules/kanban/api/actor";
+import { KANBAN_DENY_TH, kanbanCtxOf, kanbanScopesCan } from "@/lib/modules/kanban/api/actor";
+import { boardRolesOf } from "@/lib/modules/kanban/members";
 // ประโยควันเวลาไทย (ไฟล์บริสุทธิ์ของโมดูล ไม่แตะ prisma) — การ์ดยืนยันต้องอ่านออกว่า "วันไหน"
 import { thaiDayTime } from "@/lib/modules/kanban/activity-text";
 import { KANBAN_OPS } from "@/lib/modules/kanban/api/registry";
@@ -495,6 +496,11 @@ async function unseenTarget(p: Prepared, tenantId: string, systemId: string, vie
   if (boards.length > 0 && (await db.kanbanBoard.count({ where: { AND: [{ id: { in: boards } }, board] } })) !== boards.length) return "ไม่พบบอร์ดนี้";
   if (columns.length > 0 && (await db.kanbanColumn.count({ where: { id: { in: columns }, board } })) !== columns.length) return "ไม่พบคอลัมน์นี้";
   if (labels.length > 0 && (await db.kanbanLabel.count({ where: { id: { in: labels }, board } })) !== labels.length) return "ไม่พบป้ายนี้";
+  // กู้บอร์ด (K3k): บอร์ดที่เห็นแต่ไม่ได้ดูแล = คำตอบเดียวกับไม่มีจริง — ตรงกับรายการบอร์ดในคลังซึ่งไม่บอกว่ามีใบนั้น
+  if (p.op.id === "boards.restore") {
+    const roles = await boardRolesOf(kanbanCtxOf(assistantActor(tenantId, systemId, viewer)), boards);
+    if (boards.some((id) => roles.get(id) !== "ADMIN")) return "ไม่พบบอร์ดนี้";
+  }
   return null;
 }
 
