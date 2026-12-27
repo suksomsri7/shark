@@ -57,7 +57,7 @@
 งานเขียนทุกตัวต้องมี `Idempotency-Key` · **503 = ยังไม่รู้ผล** → ส่งรหัสเดิม เนื้อเดิมซ้ำได้เสมอ (ยังไม่เกิด = ทำใหม่ · เกิดแล้ว = ได้ผลเดิม) · 409 `state_conflict` และ 422 = ปฏิเสธแน่นอน ไม่มีอะไรถูกบันทึก
 
 ## 1. `wallet.get` — ช่องที่เพิ่ม
-- รอบ 17 (27 ธ.ค.) — ทางเครื่องมือ AI/MCP: โค้ด voucher ปิดบัง (`V-xxxxAB`) · รหัสรับของไม่ส่ง (ใช้ `id`/`redemptionId` ต่อได้) · โค้ดคูปองทั่วไปของร้านยังส่ง · แอป คีย์ API ของร้าน และลูกค้าเอง = เท่าเดิม · ใช้แบบเดียวกันกับ `vouchers.list/forMember` `rewards.redemptions.list` และข้อความในไทม์ไลน์ (`members.get/activity/history/summary`) — ตาราง `member/api/agent-secrets.ts`
+- รอบ 17 (27 ธ.ค.) — ทางเครื่องมือ AI/MCP: โค้ด voucher ปิดบัง (`V-xxxxAB`) · รหัสรับของไม่ส่ง (ใช้ `id`/`redemptionId` ต่อได้) · โค้ดคูปองทั่วไปของร้านยังส่ง · แอป คีย์ API ของร้าน และลูกค้าเอง = เท่าเดิม · ใช้แบบเดียวกันกับ `vouchers.list/forMember` `rewards.redemptions.list` `giftcards.list` (เลขบัตรปิดบัง · ค้นด้วยเลขครบเท่านั้น) และข้อความในไทม์ไลน์/เหตุผล (`members.get/activity/history/summary/duplicates.compare` `points.ledger`) — ตาราง `member/api/agent-secrets.ts` · **เฉพาะคำสั่งในทะเบียนสมาชิก** เครื่องมือรุ่นแรกของฐานยังเหลือตาม `R17-BASE-REQUEST.md`
 - `can: { redeem, sellGiftCard }` — สิทธิ์จริงของคนนี้ (`member.loyalty.fulfil` · `member.giftcard.sell`)
 - `vouchers[].minSatang` — ขั้นต่ำของบิล · ไม่มี = `null`
 
