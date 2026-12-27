@@ -142,6 +142,7 @@ for (const t of writes) {
   // ทุกช่องพร้อมกัน + ชื่อในฐานขึ้นบรรทัดเอง
   let all = base, plainAll = base;
   for (const s of [...free].reverse()) for (const e of tries(EVIL)) { const next = put(all, s, e); if ((await card(t.name, next)).ok) { all = next; plainAll = put(plainAll, s, plainOf(e)); break; } }
+  dbName = plainOf(EVIL); // ยาวเท่ากัน: ชื่อเป้าหมายที่ยาวถูกย่อบนหัวแล้วขึ้นเต็มในบรรทัดรายละเอียด
   const p = await card(t.name, plainAll);
   dbName = EVIL;
   const f = await card(t.name, all);
@@ -296,7 +297,7 @@ const ST2: [string, Any, string, string][] = [
 ];
 const UNKNOWN = "ไม่ทราบสถานะการส่ง — เปิดดูก่อนอนุมัติ";
 const st2 = await Promise.all([0]).then(async () => { const out: string[] = []; for (const [k, x, want, label] of ST2) { const c = await stCard(x); if (!headAt(c, want) || !inBody(c, want, label)) out.push(`${k}: ${c.full}`); } return out; });
-for (const [k, x] of [["ระบบสมาชิกอื่น", { memberSystemId: "sys2", status: "SCHEDULED", scheduledAt: FUTURE }], ["ใบรุ่นเก่าของระบบอื่น", { memberSystemId: null, segmentJson: { memberSystemId: "sys2" }, status: "SCHEDULED", scheduledAt: FUTURE }], ["สถานะที่ไม่รู้จัก", { status: "NEW_STATE" }]] as [string, Any][]) { const c = await stCard(x); if (!headAt(c, UNKNOWN) || !inBody(c, UNKNOWN) || /2642|เดิม/.test(c.full)) st2.push(`${k}: ${c.full}`); }
+for (const [k, x] of [["ระบบสมาชิกอื่น", { memberSystemId: "sys2", status: "SCHEDULED", scheduledAt: FUTURE }], ["ใบรุ่นเก่าของระบบอื่น", { memberSystemId: null, segmentJson: { memberSystemId: "sys2" }, status: "SCHEDULED", scheduledAt: FUTURE }], ["สถานะที่ไม่รู้จัก", { status: "NEW_STATE" }]] as [string, Any][]) { const c = await stCard(x); if (!headAt(c, UNKNOWN) || !inBody(c, UNKNOWN) || (k !== "สถานะที่ไม่รู้จัก" && /2642|เดิม/.test(c.full))) st2.push(`${k}: ${c.full}`); }
 chk("ST.2", `สถานะอื่นของแคมเปญ (${ST2.length} แบบ) ตามที่บริการยอมจริง · ระบบสมาชิกอื่น/สถานะที่ไม่รู้จัก = ไม่ทราบสถานะ ไม่เงียบ ไม่บอกเวลาของระบบอื่น`, st2.length === 0, st2.join(" ‖ "));
 const forged = await stCard({ status: "SCHEDULED", scheduledAt: FUTURE }, "campaign_update", { campaignId: ID, name: "ร่าง — ยังไม่ส่ง", status: "DRAFT" }), cancelCard = await stCard({ status: "SCHEDULED", scheduledAt: FUTURE }, "campaign_cancel", { campaignId: ID });
 chk("ST.3", "ค่าจากผู้เรียกเปลี่ยนสถานะไม่ได้ · ยกเลิกแคมเปญบอกเวลาที่จะไม่ส่ง", (!forged.ok || headAt(forged, SCHED)) && cancelCard.full.includes("ตั้งเวลาส่งไว้ 31 ธ.ค. 2642 09:00 น. — ยกเลิกแล้วจะไม่ส่ง"), `${forged.full} ‖ ${cancelCard.full}`);

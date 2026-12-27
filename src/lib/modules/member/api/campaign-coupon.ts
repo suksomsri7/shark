@@ -14,9 +14,9 @@ async function couponSystemIds(tenantId: string, systemId: string): Promise<stri
 }
 
 /** คูปองที่ใช้โค้ดนี้ (โค้ดในฐานเป็นตัวใหญ่เสมอ — พิมพ์เล็กก็คือใบเดียวกัน) */
-export async function couponsByCode(tenantId: string, systemId: string, code: string): Promise<{ code: string; perMemberCode: boolean }[]> {
+export async function couponsByCode(tenantId: string, systemId: string, code: string): Promise<{ id: string; code: string; perMemberCode: boolean }[]> {
   const ids = await couponSystemIds(tenantId, systemId);
-  return (await Promise.all(ids.map((id) => tenantDb({ tenantId, systemId: id }).coupon.findMany({ where: { code: { in: [code, code.toUpperCase()] } }, select: { code: true, perMemberCode: true } })))).flat();
+  return (await Promise.all(ids.map((id) => tenantDb({ tenantId, systemId: id }).coupon.findMany({ where: { code: { in: [code, code.toUpperCase()] } }, select: { id: true, code: true, perMemberCode: true } })))).flat();
 }
 
 /** โค้ดตามที่บันทึกในคูปองจริง · null = ไม่มีคูปองนี้ (คูปองที่ปิด/หมดอายุยังนับว่ามี) */
