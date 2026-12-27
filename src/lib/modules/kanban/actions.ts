@@ -55,7 +55,7 @@ import { parsePreferences, setUserPreferences } from "./preferences";
 import { requireActor, unwatch, watch } from "./watch";
 // K3.1 — เชื่อมข้อมูล SHARK (ด่านบทบาทบอร์ด EDITOR/VIEWER ตรวจใน `links.ts`/`link-resolvers.ts` เอง
 // ที่นี่ตรวจแค่ชั้นสิทธิ์โมดูล เหมือน action อื่นของไฟล์นี้)
-import { addLink, removeLink, searchPartiesForLink } from "./links";
+import { addLink, partySearchFailure, removeLink, searchPartiesForLink } from "./links";
 // K3.9 — ที่อยู่อีเมลของบอร์ด (ด่าน ADMIN ของบอร์ดตรวจใน `boards-email.ts` เอง)
 import { ensureEmailKey, rotateEmailKey } from "./boards-email";
 // K3.2 — สวิตช์ "การเชื่อมต่อ" รายร้าน (เก็บใน AppSystem.settings.integrations)
@@ -2127,13 +2127,13 @@ export async function searchPartyForLinkAction(input: {
   q: string;
 }): Promise<{ ok: true; results: { id: string; name: string }[] } | { ok: false; message: string }> {
   const auth = await requireTenant();
-  assertKanbanCan(auth, "kanban.card.update");
   if (!input.systemId) return { ok: false as const, message: "ข้อมูลไม่ครบ" };
   const ctx = ctxOf(auth, input.systemId);
   try {
+    assertKanbanCan(auth, "kanban.card.update");
     return { ok: true as const, results: await searchPartiesForLink(ctx, input.q ?? "") };
   } catch (e) {
-    return { ok: false as const, message: e instanceof Error ? e.message : "ค้นหาไม่สำเร็จ" };
+    return { ok: false as const, message: partySearchFailure(e) };
   }
 }
 
