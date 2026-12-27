@@ -24,20 +24,26 @@ const UI = `import { useRef, useLayoutEffect, createElement, Fragment } from "re
     useLayoutEffect(() => { if (props.ref && typeof props.ref === "object") props.ref.current = { focus() {}, scrollTo: (o) => S.scrolls.push(o), scrollToEnd: () => S.scrolls.push("end") }; });
     return type === "Text" ? null : createElement(Fragment, null, props.children);
   };`;
-const RN = `${UI} export const View = make("View"), Pressable = make("Pressable"), ScrollView = make("ScrollView"), Image = make("Image"), ActivityIndicator = () => null, RefreshControl = () => null, FlatList = make("FlatList");
+const RN = `${UI} export const View = make("View"), Pressable = make("Pressable"), ScrollView = make("ScrollView"), Image = make("Image"), ActivityIndicator = () => null, RefreshControl = () => null;
+  const Flat = make("FlatList"); export const FlatList = (p) => createElement(Flat, p, p.ListHeaderComponent, p.data?.length ? p.data.map((item, index) => createElement(Fragment, { key: p.keyExtractor ? p.keyExtractor(item, index) : index }, p.renderItem({ item, index }))) : p.ListEmptyComponent, p.ListFooterComponent);
   const off = () => ({ remove() {} }); export const AppState = { addEventListener: off }, BackHandler = { addEventListener: off }, Keyboard = { dismiss() {}, addListener: off }, Platform = { OS: "android", select: (x) => x.android ?? x.default }, AccessibilityInfo = { announceForAccessibility() {} }, Linking = { openURL: async () => {}, openSettings: async () => {} };
   export const StyleSheet = { create: (x) => x, absoluteFill: {}, hairlineWidth: 1, flatten: (x) => Object.assign({}, ...[x].flat(9).filter((y) => y && typeof y === "object")) }; export const useWindowDimensions = () => ({ width: 390, height: 844 });`;
 const COMMON = {
   "@/src/components/ui/text": `${UI} export const Text = make("Text"), TextInput = make("TextInput");`,
-  "@/src/components/ui/page": "export const useWideScreen = () => globalThis.__wide === true;",
+  "@/src/components/ui/page": "export const useWideScreen = () => globalThis.__wide === true; export const PAGE_MAX_WIDTH = 1100;",
   "@/src/components/airy": `${UI} export const Icon = () => null, Loading = make("Loading"), AiryScreen = make("AiryScreen");`,
   "@/src/components/lekaa/core": `${UI} export const KeyboardFrame = make("KeyboardFrame"), useLekaaSuppress = () => {}, useLekaaFabHidden = () => {};`,
   "@/src/components/secretary/SettingRow": `${UI} export const Toggle = make("Toggle");`,
+  "@/src/components/ui/rail": "export const RAIL_W = 72;",
+  // K7h: จอบอร์ด/รายการ/ภาพรวมทั้งจอ (แผงข้างของแท็บเล็ต)
+  "react-native-reanimated": `${UI} const A = { View: make("View"), ScrollView: make("ScrollView") }; export default A; export const useSharedValue = (v) => useRef({ value: v }).current, useAnimatedStyle = () => ({}), withTiming = (v, _o, done) => (done && setTimeout(() => done(true), 0), v);`,
+  "react-native-worklets": "export const scheduleOnRN = (f, ...a) => f(...a);",
   "react-native-safe-area-context": "export const useSafeAreaInsets = () => ({ top: 0, bottom: 0, left: 0, right: 0 });",
 };
 /** ของกลางที่ไม่ได้ระบุ: ชื่อไหนก็ได้ = ค่าที่เรียก/อ่านต่อได้เรื่อย ๆ เป็นสตริงว่างเมื่อแปลง */
 const ANY = "const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive || k === 'toString' ? () => '#000' : k === 'then' || k === '$$typeof' ? undefined : any), apply: () => any }); module.exports = Object.create(new Proxy({}, { get: (_, k) => (k === '__esModule' ? true : k === 'useTheme' ? () => ({ c: any }) : any) }));";
-export async function reactHost({ build, src, mobile, files, auth, screens = [] }) {
+/** `swap` = {ชื่อไฟล์ใน src: โค้ดแทน} — ชิ้นที่ไม่มีทางวาดนอกเครื่อง (กระดานลาก) */
+export async function reactHost({ build, src, mobile, app = join(mobile, "app/(app)/kanban"), files, auth, screens = [], swap = {} }) {
   const need = createRequire(join(mobile, "package.json"));
   const STUB = {
     "expo-router": `import { useEffect, useSyncExternalStore } from "react";
@@ -56,7 +62,7 @@ export async function reactHost({ build, src, mobile, files, auth, screens = [] 
     "expo-secure-store": "export const getItemAsync = async () => null; export const setItemAsync = async () => {}; export const deleteItemAsync = async () => {};",
   };
   if (screens.length) Object.assign(STUB, COMMON, { "react-native": RN });
-  const at = (f) => (f.startsWith("app:") ? join(mobile, "app/(app)/kanban", f.slice(4)) : `./${f}`);
+  const at = (f) => (f.startsWith("app:") ? join(app, f.slice(4)) : `./${f}`);
   const dir = mkdtempSync(join(tmpdir(), "kreact-"));
   await build({
     stdin: { contents: [...files.map((f) => `export * from "./${f}.ts";`), ...screens.map((f, i) => (f.startsWith("app:") ? `export { default as Screen${i} } from ${JSON.stringify(at(f))};` : `export * from "${at(f)}";`)), 'export { createElement } from "react"; export { createRoot } from "react-dom/client";'].join("\n"), resolveDir: src, loader: "ts" },
@@ -64,6 +70,8 @@ export async function reactHost({ build, src, mobile, files, auth, screens = [] 
     plugins: [{ name: "host", setup(b) {
       b.onResolve({ filter: /./ }, (a) => (a.path in STUB ? { path: a.path, namespace: "stub" } : null));
       b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({ contents: STUB[a.path], resolveDir: mobile }));
+      b.onResolve({ filter: /^(@\/src\/features\/kanban|\.)\// }, (a) => (a.path.split("/").pop() in swap ? { path: a.path.split("/").pop(), namespace: "swap" } : null));
+      b.onLoad({ filter: /.*/, namespace: "swap" }, (a) => ({ contents: `${UI}\n${swap[a.path]}`, resolveDir: mobile }));
       b.onResolve({ filter: /^react(-dom)?($|\/)/ }, (a) => (a.importer.includes("node_modules") ? null : { path: need.resolve(a.path) }));
       b.onResolve({ filter: /^@\/src\/features\/kanban\// }, (a) => { const f = join(src, a.path.split("/").pop()); return { path: existsSync(`${f}.ts`) ? `${f}.ts` : `${f}.tsx` }; });
       if (screens.length) b.onResolve({ filter: /^(@\/src\/(components|theme)\/|expo-|react-native-)/ }, (a) => ({ path: a.path, namespace: "any" }));
@@ -88,6 +96,8 @@ export async function reactHost({ build, src, mobile, files, auth, screens = [] 
     screen: {
       get,
       has: (id) => !!get(id),
+      /** กดค้าง */
+      hold: async (id) => { need1(id).props.onLongPress({ nativeEvent: { pageY: 0 } }); await settle(20); },
       /** ข้อความทั้งหมดบนจอ */
       text: () => [...S.nodes].filter((n) => n.type === "Text").map((n) => n.text).join("\n"),
       ids: (re) => [...S.nodes].map((n) => n.props.testID).filter((x) => x && re.test(x)),

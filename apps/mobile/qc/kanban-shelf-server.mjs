@@ -23,6 +23,7 @@ export function memoryDb(seed) {
     if (k === "AND") return [v].flat().every((w) => fits(table, row, w));
     if (k === "OR") return v.some((w) => fits(table, row, w));
     if (PAIR.includes(k)) return fits(table, row, v);
+    if (v && typeof v === "object" && Array.isArray(v.path)) return same(v.path.reduce((x, y) => x?.[y], row[k]), v.equals); // ช่องใน Json (K7h: ประวัติของแม่แบบ)
     if (k === "NOT") return ![v].flat().some((w) => fits(table, row, w));
     if (REL[`${table}.${k}`]) { const l = kids(table, row, k); return v.some ? l.some((x) => fits(REL[`${table}.${k}`][0], x, v.some)) : v.none ? !l.some((x) => fits(REL[`${table}.${k}`][0], x, v.none)) : true; }
     if (UP[`${table}.${k}`]) { const [t, key] = UP[`${table}.${k}`]; const p = (T[t] ?? []).find((x) => x.id === row[key]); return !!p && fits(t, p, v); }
@@ -40,15 +41,17 @@ export function memoryDb(seed) {
     }
     return out;
   };
-  const by = (o) => (a, b) => { for (const x of [o ?? []].flat()) { const [k, d] = Object.entries(x)[0]; const dir = typeof d === "object" ? d.sort : d; const [p, q] = [a[k], b[k]].map((y) => y?.getTime?.() ?? y); if (p === q) continue; if (p == null) return 1; if (q == null) return -1; return (p < q ? -1 : 1) * (dir === "desc" ? -1 : 1); } return 0; };
+  const by = (o) => (a, b) => { for (const x of [o ?? []].flat()) { const [k, d] = Object.entries(x)[0]; const dir = typeof d === "object" ? d.sort : d; const [p, q] = [a[k], b[k]].map((y) => (k === "scope" ? ["PRIVATE", "BOARD"].indexOf(y) : (y?.getTime?.() ?? y))); /* enum เรียงตามลำดับประกาศใน schema */ if (p === q) continue; if (p == null) return 1; if (q == null) return -1; return (p < q ? -1 : 1) * (dir === "desc" ? -1 : 1); } return 0; };
   const find = (table, q = {}) => (T[table] ?? []).filter((r) => fits(table, r, q.where)).sort(by(q.orderBy)).slice(0, q.take ?? Infinity).map((r) => shape(table, r, q));
+  // ค่าเริ่มต้นของ schema ที่บริการไม่ได้ส่งเอง (K7h)
+  const BORN = { kanbanBoardView: () => ({ sortOrder: 0, updatedAt: new Date() }), kanbanCard: () => ({ status: "ACTIVE", mirrorOfId: null, completedAt: null, startAt: null, archivedAt: null, assigneeUserId: null, labels: [], recurrenceRule: null, recurrenceParentId: null, reminderSentAt: null, updatedAt: new Date() }) };
   const table = (name) => ({
     findMany: async (q) => find(name, q),
     findFirst: async (q) => find(name, q)[0] ?? null,
     findUnique: async (q) => find(name, q)[0] ?? null,
     count: async (q) => find(name, { where: q?.where }).length,
     groupBy: async ({ by: keys, where }) => { const g = new Map(); for (const r of find(name, { where })) { const k = JSON.stringify(keys.map((x) => r[x])); g.set(k, { ...Object.fromEntries(keys.map((x) => [x, r[x]])), _count: { _all: (g.get(k)?._count._all ?? 0) + 1 } }); } return [...g.values()]; },
-    create: async (q) => { if (name === "apiIdempotency" && T.apiIdempotency?.some((r) => r.keyId === q.data.keyId && r.idemKey === q.data.idemKey)) throw Object.assign(new Error("unique"), { code: "P2002" }); const row = { id: `m${++n}`, createdAt: new Date(), status: null, ...structuredClone(q.data) }; (T[name] ??= []).push(row); return shape(name, row, q); },
+    create: async (q) => { if (name === "apiIdempotency" && T.apiIdempotency?.some((r) => r.keyId === q.data.keyId && r.idemKey === q.data.idemKey)) throw Object.assign(new Error("unique"), { code: "P2002" }); const row = { id: `m${++n}`, createdAt: new Date(), status: null, ...BORN[name]?.(), ...structuredClone(q.data) }; (T[name] ??= []).push(row); return shape(name, row, q); },
     createMany: async ({ data }) => { for (const d of [data].flat()) (T[name] ??= []).push({ id: `m${++n}`, createdAt: new Date(), ...structuredClone(d) }); return { count: [data].flat().length }; },
     update: async (q) => { const r = (T[name] ?? []).find((x) => fits(name, x, q.where)); if (!r) throw Object.assign(new Error("ไม่พบแถว"), { code: "P2025" }); Object.assign(r, structuredClone(q.data)); return shape(name, r, q); },
     // K7g: ช่องข้อมูลเพิ่มเติม · ลบนิยามช่อง = ค่าของทุกการ์ดหายตาม (FK onDelete: Cascade ใน prisma/schema/kanban.prisma)
