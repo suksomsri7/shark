@@ -2,10 +2,11 @@
 //
 // ไม่อยู่ในตาราง = ใช้ได้ตามเดิม หรือตรวจเองแล้ว: `cards.create` `cards.moveToBoard` `cards.createFromTemplate` `inbox.move` `undo` ตรวจในตัว ·
 //   `cards.unwatch` `columns.unwatch` เลิกติดตามได้เสมอ · `boards.*` ที่เหลือ/ป้าย/ช่องข้อมูล/มุมมอง/แม่แบบ/กฎ = ตั้งค่าบอร์ด
-// 🔴 op ใหม่ที่อ่านหรือเขียนการ์ด/คอลัมน์ต้องมาต่อที่นี่ — ข้อสอบ NK3L-2.0 ไล่ทะเบียนทั้งชุด
+//   K3m (มติผู้คุม): `boards.saveAsTemplate` และ `automation.runs.list` อ่านชื่อการ์ดของบอร์ดในคลังได้ต่อ — ผู้ดูแลบอร์ดเท่านั้น: แม่แบบเป็นงานตั้งค่า · บันทึกของกฎใช้ไล่เหตุหลังเก็บ
+// 🔴 op ใหม่ที่อ่านหรือเขียนการ์ด/คอลัมน์ต้องมาต่อที่นี่ — ข้อสอบ NK3L-2.0 ไล่ทะเบียนทั้งชุด (คำสั่งอ่านนอกตารางถูกเรียกจริงกับบอร์ดในคลัง)
 
 import type { ApiActor } from "@/lib/api/actor";
-import { assertNotShelved, type OpenBoardNeed, type OpenBoardTarget } from "../open-board";
+import { assertNotShelved, sameNotFound, type OpenBoardNeed, type OpenBoardTarget } from "../open-board";
 import { kanbanCtxOf } from "./actor";
 import { boardOpenOrRetry } from "./guards";
 
@@ -16,6 +17,7 @@ export const SHELVED_OPS: Readonly<Record<string, Rule>> = Object.fromEntries([
   // อ่านการ์ด
   ...all("card", "VIEWER", "cards.get", "cards.detail", "cards.activity", "comments.list", "attachments.list", "cards.links.list", "cards.watch"),
   ...all("board", "VIEWER", "cards.list", "boards.summary", "boards.table", "boards.calendar", "boards.timeline", "boards.activity", "boards.export.csv"),
+  ...all("board", "ADMIN", "automation.rules.dryRun"), // คืนชื่อการ์ดของทั้งบอร์ด
   ...all("column", "VIEWER", "columns.watch"),
   // เขียนการ์ด
   ...all("card", "EDITOR", "cards.update", "cards.move", "cards.archive", "cards.restore", "cards.duplicate", "cards.mirror", "cards.complete", "cards.reopen", "cards.setDue"),
@@ -36,4 +38,14 @@ export const SHELVED_OPS: Readonly<Record<string, Rule>> = Object.fromEntries([
 ]);
 
 /** ยังไม่เขียนอะไร ⇒ กู้บอร์ดแล้วส่งซ้ำด้วย Idempotency-Key เดิมได้ */
-export const shelfGate = (actor: ApiActor, rule: Rule, id: string): Promise<void> => boardOpenOrRetry(() => assertNotShelved(kanbanCtxOf(actor), rule.at, id, rule.need));
+const shelfGate = (actor: ApiActor, rule: Rule, id: string): Promise<void> => boardOpenOrRetry(() => assertNotShelved(kanbanCtxOf(actor), rule.at, id, rule.need));
+
+/** ด่าน + ตัวคำสั่ง โดยคำตอบ "ไม่พบ" ของบอร์ดที่มองไม่เห็นเหมือนของที่ไม่มีจริงทุกตัวอักษร */
+export async function runOpenOnly<T>(actor: ApiActor, rule: Rule, id: string, run: () => Promise<T>): Promise<T> {
+  try {
+    await shelfGate(actor, rule, id);
+    return await run();
+  } catch (e) {
+    throw await sameNotFound(kanbanCtxOf(actor), rule.at, id, e);
+  }
+}

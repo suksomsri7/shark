@@ -195,6 +195,15 @@ export async function forgetSoonNotices(tx: Prisma.TransactionClient, tenantId: 
   await tx.kanbanDigestSent.deleteMany({ where: { tenantId, periodKey: { startsWith: soonKey(cardId) } } });
 }
 
+/** หลักฐานใช้กันซ้ำแค่ช่วงรอบกำหนดส่งยังเปิด (ออกก่อนกำหนดไม่เกิน 2 วัน และปิดเมื่อถึงกำหนด) — 90 วันจึงพ้นมานานแล้ว */
+const SOON_KEEP_MS = 90 * 86_400_000;
+
+/** ล้างหลักฐานใบใกล้ถึงกำหนดที่เก่ากว่า 90 วันของทุกร้าน (K3m L7) — ไม่แตะหลักฐานอีเมลสรุป · `cardIds` = จำกัดเฉพาะการ์ด (ข้อสอบบนฐานร่วม) */
+export async function purgeSoonNotices(now: Date, cardIds?: string[]): Promise<void> {
+  const keys = cardIds ? cardIds.map((id) => soonKey(id)) : ["soon:"];
+  await prisma.kanbanDigestSent.deleteMany({ where: { sentAt: { lt: new Date(now.getTime() - SOON_KEEP_MS) }, OR: keys.map((k) => ({ periodKey: { startsWith: k } })) } });
+}
+
 /**
  * ใครได้ใบเตือนกำหนดส่งของการ์ดเหล่านี้ (ร้านเดียวกัน) — อ่านเป็นก้อน ไม่ใช่ต่อการ์ด
  * - ผู้รับผิดชอบ + คนที่ติดตาม **การ์ดใบนี้โดยตรง** ทั้ง `overdue` และ `soon` · `soon` ที่ไม่มีผู้รับผิดชอบเลย = ผู้สร้างการ์ดแทน (เขาตั้งเตือนให้ตัวเอง)

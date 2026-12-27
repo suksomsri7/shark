@@ -17,7 +17,7 @@ import { scheduleDrain } from "@/lib/outbox-consumers";
 import { prisma } from "./db";
 import { errKind, HR_CARD_NOTICE_TH, hrCardsOrAll } from "./hr-cards";
 import { cardLink, DUE_NOTICE, notifyKanbanUsers } from "./notify";
-import { dueAudience, soonKey, type DueAudience, type DueCard, type DueSeat } from "./watch";
+import { dueAudience, purgeSoonNotices, soonKey, type DueAudience, type DueCard, type DueSeat } from "./watch";
 
 const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
@@ -79,7 +79,7 @@ async function eachCard<T extends SweepCard>(round: Round, cards: readonly T[], 
   const all = await dueAudience(tenantId, cards, round.kind).catch(() => null);
   let used = 0;
   for (const card of cards) {
-    if (used >= room) break; // ครบเพดานของร้าน — ใบที่เหลือรอบหน้า
+    if (used >= room || Date.now() >= round.until) break; // ครบเพดานของร้าน/หมดเวลา — ใบที่เหลือรอบหน้า
     const once = async (who: DueAudience) => run(card, who, hr.has(card.id) ? HR_CARD_NOTICE_TH : `"${card.title}"`);
     const fresh = async () => (await dueAudience(tenantId, [card], round.kind)).get(card.id)!;
     try {
@@ -94,23 +94,31 @@ async function eachCard<T extends SweepCard>(round: Round, cards: readonly T[], 
 
 /** ของที่ล้มในรอบ — ลองอีกครั้งเดียวท้ายรอบ (K3l N2: "เลยกำหนด" วิ่งวันละครั้ง ไม่มีใครรันซ้ำให้) */
 type Retry = { tenantId: string; cardId: string; run: () => Promise<void> };
-type Round = { kind: "soon" | "overdue"; startedAt: Date; retry: Retry[] };
+/** `until` = เวลาหมดของทั้งรอบ รวมการลองซ้ำ (K3m L4) */
+type Round = { kind: "soon" | "overdue"; startedAt: Date; until: number; retry: Retry[] };
+const newRound = (kind: Round["kind"]): Round => ({ kind, startedAt: new Date(), until: Date.now() + SWEEP_LIMITS.ms, retry: [] });
 
-/** ลองซ้ำ แล้วลงบันทึกเฉพาะที่ยังล้ม — log มีแต่รหัสการ์ดกับชนิด error */
+/** ลองซ้ำทีละเรื่อง (เรื่องหนึ่งล้มไม่ทิ้งเรื่องที่เหลือ) แล้วลงบันทึกเฉพาะที่ยังล้ม/หมดเวลา — log มีแต่รหัสการ์ดกับชนิด error */
 async function runRetries(round: Round): Promise<void> {
   const failed = new Map<string, string[]>();
-  for (const r of round.retry.splice(0)) {
+  const attempt = async (r: Retry): Promise<void> => {
     try {
+      if (Date.now() >= round.until) throw new RetryTimeUp("หมดเวลา");
       await r.run();
-      for (const send of round.retry.splice(0)) await send.run(); // ลองซ้ำแล้วบันทึกผ่าน แต่ใบออกไม่ได้
     } catch (e) {
-      failed.set(r.tenantId, [...(failed.get(r.tenantId) ?? []), `${r.cardId} ${errKind(e)}`]);
+      failed.set(r.tenantId, [...(failed.get(r.tenantId) ?? []), `${r.cardId} ${e instanceof RetryTimeUp ? e.message : errKind(e)}`]);
     }
+  };
+  for (const r of round.retry.splice(0)) {
+    await attempt(r);
+    for (const send of round.retry.splice(0)) await attempt(send); // ลองซ้ำแล้วบันทึกผ่าน แต่ใบออกไม่ได้
   }
   for (const [tenantId, list] of failed) {
     await logOps("ERROR", "kanban.notice", `${DUE_NOTICE[round.kind]}: ${list.length} การ์ดที่ทำไม่สำเร็จหลังลองซ้ำ`, { tenantId, detail: list.slice(0, 20).join(" · ") });
   }
 }
+
+class RetryTimeUp extends Error {}
 
 type Where = Prisma.KanbanCardWhereInput;
 
@@ -123,9 +131,8 @@ async function sweepByTenant(round: Round, turn: number, where: Where, list: (wh
   const heads = await prisma.kanbanCard.groupBy({ by: ["tenantId"], where, orderBy: { tenantId: "asc" } });
   const spin = <T,>(rows: T[], at: number): T[] => [...rows.slice(at % (rows.length || 1)), ...rows.slice(0, at % (rows.length || 1))];
   const queue: { tenantId: string; ids?: string[]; used: number }[] = spin(heads, turn).map((h) => ({ tenantId: h.tenantId, used: 0 }));
-  const until = Date.now() + SWEEP_LIMITS.ms;
   let total = 0;
-  for (let q = queue.shift(); q && total < SWEEP_LIMITS.total && Date.now() < until; q = queue.shift()) {
+  for (let q = queue.shift(); q && total < SWEEP_LIMITS.total && Date.now() < round.until; q = queue.shift()) {
     try {
       if (!q.ids) {
         const ids = await list({ AND: [where, { tenantId: q.tenantId }] });
@@ -203,7 +210,7 @@ async function sendDue(round: Round, card: SweepCard, seats: DueSeat[], text: st
  */
 export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepOpts = {}): Promise<number> {
   const nowMs = now.getTime();
-  const round: Round = { kind: "soon", startedAt: new Date(), retry: [] };
+  const round = newRound("soon");
   const where = {
     ...(opts.cardIds ? { id: { in: opts.cardIds } } : {}),
     status: "ACTIVE",
@@ -277,7 +284,7 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
 export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {}): Promise<number> {
   const todayStartMs = bkkDayStartMs(now.getTime());
   const todayKey = bkkDateStr(now.getTime());
-  const round: Round = { kind: "overdue", startedAt: new Date(), retry: [] };
+  const round = newRound("overdue");
   const where = {
     ...(opts.cardIds ? { id: { in: opts.cardIds } } : {}),
     status: "ACTIVE",
@@ -315,5 +322,6 @@ export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {})
     });
   });
   if (fired > 0) scheduleDrain();
+  await purgeSoonNotices(now, opts.cardIds).catch((e) => logOps("WARN", "kanban.notice", "ล้างหลักฐานใบใกล้ถึงกำหนดที่เก่าแล้วไม่สำเร็จ", { detail: errKind(e) })); // K3m L7 · เกาะรอบรายวัน
   return fired;
 }

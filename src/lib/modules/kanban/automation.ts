@@ -1176,7 +1176,18 @@ async function createCardColumn(scope: RunScope, to: { boardId: string; columnId
 }
 
 /**
- * ลงมือทำทั้งชุดตามลำดับ + บันทึก `AutomationRun` 1 แถวต่อการทำงาน 1 ครั้ง · `skipped` = ขั้นที่ถูกข้าม (`StepSkipped`) ไม่ทำให้รอบล้ม
+ * ขั้นที่เหลือทำให้การ์ดต้นทางหายจากงานไหม: เก็บเข้าคลัง หรือย้ายเข้าคอลัมน์เสร็จ (K3m M2) — ใบใหม่สร้างไม่ได้แล้วยังเก็บ/ปิดใบเดิม = งานหายจากทั้งสองบอร์ด
+ * อ่านไม่ได้ = ถือว่าใช่ (หยุดไว้ก่อนดีกว่างานหาย)
+ */
+async function closesCard(scope: RunScope, rest: KanbanRuleAction[]): Promise<boolean> {
+  if (rest.some((a) => a.type === "archive")) return true;
+  const columnIds = rest.flatMap((a) => (a.type === "move_column" ? [a.params.columnId] : []));
+  if (columnIds.length === 0) return false;
+  return prisma.kanbanColumn.count({ where: { id: { in: columnIds }, tenantId: scope.tenantId, systemId: scope.systemId, isDoneColumn: true } }).then((n) => n > 0, () => true);
+}
+
+/**
+ * ลงมือทำทั้งชุดตามลำดับ + บันทึก `AutomationRun` 1 แถวต่อการทำงาน 1 ครั้ง · `skipped` = ขั้นที่ถูกข้าม (`StepSkipped`) ไม่ทำให้รอบล้ม เว้นแต่สร้างใบใหม่ไม่ได้แล้วขั้นที่เหลือจะเก็บ/ปิดใบเดิม (`closesCard`)
  * 🔴 D21: การกระทำที่ k ล้ม = **หยุด** (ไม่ทำที่เหลือ · ไม่ลองใหม่อัตโนมัติ) แล้วบันทึก FAILED
  */
 async function executeActions(
@@ -1194,11 +1205,12 @@ async function executeActions(
     try {
       await runAction(action, scope, card, deps);
     } catch (e) {
-      if (e instanceof StepSkipped) {
+      const halt = e instanceof StepSkipped && action.type === "create_card" && (await closesCard(scope, actions.slice(i + 1)));
+      if (e instanceof StepSkipped && !halt) {
         skipped.push({ step: i + 1, reason: e.message });
         continue;
       }
-      const why = e instanceof Error ? e.message : String(e);
+      const why = `${e instanceof Error ? e.message : String(e)}${halt ? " · การ์ดใบนี้จึงยังไม่ถูกเก็บหรือปิด" : ""}`;
       // 🔴 แอปกับ `buttonStepMessage` อ่านรูปนี้จากหัวข้อความ — ห้ามเปลี่ยน · ขั้นที่ข้ามต่อท้ายแค่เลขขั้น (แอปไม่แสดงเหตุที่ยาวเกิน)
       const passed = skipped.length ? ` · ${SKIPPED_TH}${skipped.map((x) => x.step).join(", ")}` : "";
       const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(action)}): ${why}`.slice(0, 500 - passed.length);

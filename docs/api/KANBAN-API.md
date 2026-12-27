@@ -168,7 +168,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/assignees" \
 
 #### `automation.rules.dryRun`
 
-**POST /boards/{id}/automation/rules/dry-run** - Preview which existing cards a not-yet-saved rule would match, and what it would do to them. Nothing is written. · scope: `kanban.automation.manage` · read
+**POST /boards/{id}/automation/rules/dry-run** - Preview which existing cards a not-yet-saved rule would match, and what it would do to them. Nothing is written. 409 when its board is archived. · scope: `kanban.automation.manage` · read
 
 Path parameters: `id` (required).
 
@@ -205,7 +205,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/automation/rules" 
 
 #### `automation.runs.list`
 
-**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. `skippedSteps` is true when some step was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
+**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is `FAILED`, not skipped, when a later step would archive or finish the source card. `skippedSteps` is true when some step was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
 
 Path parameters: `id` (required).
 
@@ -810,7 +810,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/attachments/123" \
 
 #### `automation.buttons.run`
 
-**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A step whose target board or column is archived, or a notification nobody can receive because they cannot open this board, is passed over and listed in `skipped` (`step` counts from 1, with the reason in Thai); the other steps still run. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. 409 when its board is archived. · scope: `kanban.card.update` · write
+**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A step whose target board or column is archived, or a notification nobody can receive because they cannot open this board, is passed over and listed in `skipped` (`step` counts from 1, with the reason in Thai); the other steps still run. Exception: when the card to create has an archived target and a later step archives this card or moves it to a done column, the button stops there (422) and this card stays where it is. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 

@@ -5,7 +5,7 @@
 // 🔴 409 ให้เฉพาะคนที่มองเห็นบอร์ดและบทบาทถึงอยู่แล้ว — นอกนั้นปล่อยให้คำสั่งตอบ 404/403 ของมันเอง (ห้ามยืนยันว่ามีบอร์ดลับ)
 // ปุ่มเว็บเรียก service ตรง ไม่ผ่านที่นี่
 
-import { hasBoardRole, KanbanBoardArchivedError } from "./access";
+import { hasBoardRole, KanbanBoardArchivedError, KanbanNotFoundError } from "./access";
 import { prisma } from "./db";
 import { boardRoleOf, boardRolesOf } from "./members";
 import type { KanbanCtx } from "./types";
@@ -47,17 +47,44 @@ async function seatOf(ctx: KanbanCtx, target: OpenBoardTarget, id: string): Prom
   }
 }
 
-/** ต้นฉบับอยู่บอร์ดในคลัง แต่ผู้เรียกแก้ผ่านใบสะท้อนบนบอร์ดที่ยังใช้งานได้ (เท่า `checklists.assertContentEditor`) — บอร์ดนั้นยังทำงานต่อได้ */
-async function editableElsewhere(ctx: KanbanCtx, sourceCardId: string): Promise<boolean> {
-  const seats = await prisma.kanbanCard.findMany({ where: { mirrorOfId: sourceCardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", board: { status: "ACTIVE" } }, select: { boardId: true } });
-  return [...(await boardRolesOf(ctx, seats.map((s) => s.boardId))).values()].some((r) => hasBoardRole(r, "EDITOR"));
+/** บอร์ดของใบสะท้อนที่ผู้เรียกแก้เช็กลิสต์ผ่านได้ (เท่า `checklists.assertContentEditor`): `open` = มีบอร์ดที่ใช้งานอยู่ · `shelved` = บอร์ดในคลังใบแรก */
+async function mirrorSeats(ctx: KanbanCtx, sourceCardId: string): Promise<{ open: boolean; shelved: string | null }> {
+  const seats = await prisma.kanbanCard.findMany({ where: { mirrorOfId: sourceCardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { boardId: true, board: { select: { status: true } } } });
+  const roles = await boardRolesOf(ctx, seats.map((s) => s.boardId));
+  const mine = seats.filter((s) => hasBoardRole(roles.get(s.boardId) ?? null, "EDITOR"));
+  return { open: mine.some((s) => s.board.status === "ACTIVE"), shelved: mine.find((s) => s.board.status !== "ACTIVE")?.boardId ?? null };
 }
 
-/** โยน `KanbanBoardArchivedError` (409) เมื่อของชิ้นนี้อยู่บนบอร์ดในคลังที่ผู้เรียกมีบทบาทถึง `need` · ไม่พบ/มองไม่เห็น/บทบาทไม่ถึง = เงียบ */
+/**
+ * โยน `KanbanBoardArchivedError` (409) เมื่อของชิ้นนี้อยู่บนบอร์ดในคลังที่ผู้เรียกมีบทบาทถึง `need` · ไม่พบ/มองไม่เห็น/บทบาทไม่ถึง = เงียบ
+ * เช็กลิสต์แก้ผ่านใบสะท้อนได้ (มติเจ้าของ) ⇒ ดูบอร์ดที่ผู้เรียก **เข้าถึงผ่าน** (K3m M1): มีทางไหนเป็นบอร์ดที่ใช้งานอยู่ = ผ่าน ·
+ *   บทบาทที่ต้นฉบับไม่ถึงและใบสะท้อนอยู่ในคลังทั้งหมด = 409 รหัสบอร์ดของใบสะท้อน 🔴 ห้ามมีรหัสต้นฉบับ (เขาอาจมองไม่เห็นบอร์ดนั้น)
+ */
 export async function assertNotShelved(ctx: KanbanCtx, target: OpenBoardTarget, id: string, need: OpenBoardNeed): Promise<void> {
   const seat = await seatOf(ctx, target, id);
-  if (!seat || seat.status === "ACTIVE") return;
-  if (!hasBoardRole(await boardRoleOf(ctx, seat.boardId), need)) return;
-  if (seat.sourceCardId && (await editableElsewhere(ctx, seat.sourceCardId))) return;
-  throw new KanbanBoardArchivedError(need === "VIEWER" ? "เปิดดู" : "แก้ไข", seat.boardId);
+  if (!seat || (seat.status === "ACTIVE" && !seat.sourceCardId)) return;
+  const direct = hasBoardRole(await boardRoleOf(ctx, seat.boardId), need);
+  if (direct && seat.status === "ACTIVE") return;
+  const mirrors = seat.sourceCardId ? await mirrorSeats(ctx, seat.sourceCardId) : { open: false, shelved: null };
+  const shelvedAt = direct ? seat.boardId : mirrors.shelved;
+  if (mirrors.open || !shelvedAt) return;
+  throw new KanbanBoardArchivedError(need === "VIEWER" ? "เปิดดู" : "แก้ไข", shelvedAt);
+}
+
+const NOT_FOUND_TH: Readonly<Record<OpenBoardTarget, string>> = {
+  board: "ไม่พบบอร์ดนี้",
+  card: "ไม่พบการ์ดนี้",
+  column: "ไม่พบคอลัมน์นี้",
+  checklist: "ไม่พบเช็คลิสต์นี้",
+  checklistItem: "ไม่พบรายการเช็คลิสต์นี้",
+  comment: "ไม่พบความเห็นนี้",
+  attachment: "ไม่พบไฟล์แนบนี้",
+  rule: "ไม่พบกฎอัตโนมัตินี้",
+};
+
+/** "ไม่พบ" ที่เกิดเพราะผู้เรียกมองไม่เห็นบอร์ดของของชิ้นนี้ = ข้อความเดียวกับของที่ไม่มีจริง (K3m) · เหตุอื่นหลังมองเห็นแล้ว (เช่น คอลัมน์ปลายทาง) คงข้อความเดิม */
+export async function sameNotFound(ctx: KanbanCtx, target: OpenBoardTarget, id: string, e: unknown): Promise<unknown> {
+  if (!(e instanceof KanbanNotFoundError)) return e;
+  const seat = await seatOf(ctx, target, id);
+  return seat && (await boardRoleOf(ctx, seat.boardId)) !== null ? e : new KanbanNotFoundError(NOT_FOUND_TH[target]);
 }

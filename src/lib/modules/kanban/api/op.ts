@@ -10,7 +10,7 @@
 
 import type { ZodType } from "zod";
 import { defineOp, type ApiOp, type ApiOpCtx } from "@/lib/api/op";
-import { SHELVED_OPS, shelfGate } from "./shelved";
+import { runOpenOnly, SHELVED_OPS } from "./shelved";
 
 export type { ApiOp, ApiOpCtx, ApiOpKind, ApiMethod, ApiRateKind } from "@/lib/api/op";
 
@@ -27,10 +27,7 @@ export function defineKanbanOp<S extends ZodType | undefined = undefined>(def: K
   // K3l: บอร์ดในคลัง = 409 ก่อนถึงตัวคำสั่ง — ครอบที่นี่ ทุกทางเข้า (REST · แอป · เครื่องมือ · ยืนยันข้อเสนอ) จึงได้ด่านเดียวกัน
   const run = op.handler;
   op.summary = `${op.summary} 409 when its board is archived.`;
-  op.handler = async (ctx) => {
-    await shelfGate(ctx.actor, rule, ctx.params.id ?? "");
-    return run(ctx);
-  };
+  op.handler = async (ctx) => runOpenOnly(ctx.actor, rule, ctx.params.id ?? "", async () => run(ctx));
   return op;
 }
 
