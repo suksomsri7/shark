@@ -19,8 +19,12 @@ export async function actionUnits(ctx: MemberCtx, actor: MemberActor): Promise<{
   return { items: units.filter((u) => coversUnit(actor, u.id)), scoped: isUnitScoped(actor) };
 }
 
-/** ชื่อสาขาที่คนพิมพ์: ไม่สนตัวพิมพ์ใหญ่เล็กและช่องว่างเกิน */
-const nameKey = (s: string): string => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+/**
+ * ชื่อสาขาที่คนพิมพ์: ไม่สนตัวพิมพ์ใหญ่เล็ก ช่องว่างเกิน และวิธีพิมพ์สระอำ
+ * NFKC แยก "ำ" เป็น "ํ" + "า" แต่ไม่สลับลำดับกับวรรณยุกต์ ("น้ำ" → น ้ ํ า · พิมพ์แยกเองมักได้ น ํ ้ า) จึงย้ายวรรณยุกต์มาไว้หน้า "ํ" เอง
+ */
+const nameKey = (s: string): string =>
+  s.normalize("NFKC").replace(/\u0E4D([\u0E48-\u0E4B])/g, "$1\u0E4D").trim().replace(/\s+/g, " ").toLowerCase();
 
 /**
  * ตัวแปลง "สาขาที่เขียนในไฟล์" → รหัสสาขา (นำเข้าไฟล์ · รอบ 16จ): รหัสภายในของร้านนี้ หรือชื่อสาขาที่ใช้กับระบบสมาชิกนี้

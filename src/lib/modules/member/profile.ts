@@ -988,7 +988,7 @@ async function afterMutation(
   ctx: MemberCtx,
   customerId: string,
   changedKeys: string[],
-  audit: { action: string; after?: unknown },
+  audit: { action: string; before?: unknown; after?: unknown },
 ): Promise<void> {
   await writeAudit({
     tenantId: ctx.tenantId,
@@ -996,6 +996,7 @@ async function afterMutation(
     action: audit.action,
     targetType: "Customer",
     targetId: customerId,
+    before: audit.before,
     after: audit.after ?? { changedKeys },
   });
 }
@@ -1116,7 +1117,13 @@ async function mutate(
     { timeout: 30_000, maxWait: 15_000 },
   );
 
-  await afterMutation(ctx, customer.id, outcome.changedKeys, { action: opts.action });
+  // เปลี่ยนสาขาประจำ = จดสาขาเดิมกับใหม่ไว้ด้วย (ย้ายผิดแล้วต้องหาทางกลับได้)
+  const home = patch.homeUnitId !== undefined ? trimOrNull(patch.homeUnitId) : homeInFields(patch.fields);
+  const moved = home !== undefined && home !== customer.homeUnitId && outcome.changedKeys.includes("homeUnitId");
+  await afterMutation(ctx, customer.id, outcome.changedKeys, {
+    action: opts.action,
+    ...(moved ? { before: { homeUnitId: customer.homeUnitId }, after: { changedKeys: outcome.changedKeys, homeUnitId: home } } : {}),
+  });
   return briefOf(ctx, await loadCustomer(ctx, id));
 }
 

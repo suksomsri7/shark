@@ -334,7 +334,8 @@ export type ImportResult = {
  * แถว err ข้ามและรายงานใน `errors[]` (แถวอื่นเดินต่อ) · `onDuplicate`:
  *   "skip"      — เจอสมาชิกเดิม (เบอร์/อีเมลตรง) → ข้าม ไม่แตะ
  *   "update"    — เจอสมาชิกเดิม → แก้เฉพาะคอลัมน์ที่ส่งมา (ค่าเดิมของคอลัมน์ที่ไม่ได้ส่งไม่ถูกแตะ)
- *                 + ย้ายไปสาขาที่เลือกทั้งไฟล์ (`homeUnitId` · แถวที่ระบุสาขาเองใช้ของแถว) ผ่านด่านย้ายสาขาของ `updateMember`
+ *                 + สาขาที่เลือกทั้งไฟล์ (`homeUnitId`) เติมให้เฉพาะคนที่ยังไม่มีสาขา — ย้ายคนที่มีสาขาแล้วต้องระบุในคอลัมน์สาขาของแถวนั้น
+ *                 (กดพลาดครั้งเดียวย้ายทั้งไฟล์แล้วย้อนไม่ได้) · ทั้งสองทางผ่านด่านย้ายสาขาของ `updateMember`
  *   "candidate" — ไม่เช็คซ้ำล่วงหน้า (ให้ `createMember` ตัดสินเอง): ชนเบอร์/อีเมลจริง → `created:false` → skip ·
  *                 ไม่ชน → สร้างใหม่ แล้วตรวจชื่อคล้ายแยกต่างหาก เจอ → ตั้ง PartyMergeCandidate (candidates++)
  */
@@ -395,7 +396,7 @@ export async function importMembers(
         continue;
       }
       try {
-        const move = chosen && !values.homeUnitId && existing.homeUnitId !== chosen;
+        const move = chosen && !values.homeUnitId && !existing.homeUnitId;
         await profile.updateMember(ctx, actor, existing.id, { fields: values, ...(move ? { homeUnitId: chosen } : {}) });
         updated++;
       } catch (e) {
