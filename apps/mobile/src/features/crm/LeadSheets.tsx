@@ -11,7 +11,7 @@ import { emitChanged } from "./bus";
 import { companyBody, companyNext, companyTries, type Like } from "./companyFlow";
 import { leadFlow } from "./leadFlow";
 import { Box, ErrorText, FieldLabel, SheetTitle, TextLink } from "./sheetKit";
-import { useCrmT } from "./strings";
+import { useCrmT, type CrmKey } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import { useKept, useSend } from "./useSend";
 import { contactTypedOk, type Person } from "./wire";
@@ -186,7 +186,7 @@ function CompanyBody({ scope, who, look, onClose, onOpen }: { scope: Scope; who:
       () => name,
     );
   };
-  if (ask.length) return <CompanyAsk like={ask} busy={s.busy} error={error} onOpen={onOpen} onNew={() => save(true)} />;
+  if (ask.length) return <CompanyAsk sub={tries.askSub()} like={ask} busy={s.busy} error={error} onOpen={onOpen} onNew={() => save(true)} />;
   if (like.length)
     return (
       <View testID="crm.company-new.like">
@@ -219,12 +219,12 @@ function CompanyBody({ scope, who, look, onClose, onOpen }: { scope: Scope; who:
 }
 
 /** บริษัทชื่อคล้าย (แบบ QuickLeadDup): แตะชื่อ = เปิดดู · รายเดียว = ปุ่มหลักเปิดดู · "สร้างต่อ" = เพิ่มทั้งที่คล้าย */
-function CompanyAsk({ like, busy, error, onOpen, onNew }: { like: Like[]; busy: boolean; error: string | null; onOpen: (id: string) => void; onNew: () => void }) {
+function CompanyAsk({ sub, like, busy, error, onOpen, onNew }: { sub: CrmKey | null; like: Like[]; busy: boolean; error: string | null; onOpen: (id: string) => void; onNew: () => void }) {
   const { c } = useTheme();
   const t = useCrmT();
   return (
     <View testID="crm.company-new.ask" style={styles.shrink}>
-      <SheetTitle title={t("companyAskTitle")} sub={t("companyAskSub")} />
+      <SheetTitle title={t("companyAskTitle")} sub={sub ? t(sub) : undefined} />
       <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
         {like.map((x, i) => (
           <Pressable key={x.id} testID={`crm.company-new.ask.${i}`} onPress={() => onOpen(x.id)} accessibilityRole="button" accessibilityLabel={x.name ?? t("company")} style={[styles.card, { borderColor: c.divider }]}>

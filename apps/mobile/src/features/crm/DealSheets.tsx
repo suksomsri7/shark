@@ -9,7 +9,7 @@ import { crmApi, crmErrorText } from "./api";
 import { askedText, ownerRows } from "./approvals";
 import { useAlready } from "./ContactSheets";
 import { DayBox, MonthPick } from "./DayPick";
-import { deleteReady, ownerTap } from "./dealCmd";
+import { deleteReady, ownerDone, ownerTap, type OwnerTry } from "./dealCmd";
 import { dealPatch, fieldsOf, lockedFields, valueProblem } from "./dealEdit";
 import { dealMenu, deleteEffects, kindOf, pipelineChoices, reopenEffects, reopenReady } from "./dealMenu";
 import { QUOTE_DAYS, docNotes, docState, docWhy, type DocKind } from "./dealMoney";
@@ -167,17 +167,17 @@ function Owner({ ctl, d }: P) {
   const o = useList(() => (ctl.scope ? crmApi.owners(ctl.scope) : null));
   const fresh = useFresh(ctl.store);
   const asked = useRef<"no" | "new" | "old">("no");
-  const [to, setTo] = useState<string | null>(null);
+  const [tried, setTried] = useState<OwnerTry | null>(null);
   const said = useRef<CrmKey>("sentApprovalOld");
   const okText = () => t(asked.current === "no" ? "saved" : said.current);
   const s = useSend({ who: ctl.who, what: t("changeOwner"), title: d.title, okText, lateOk: () => (asked.current !== "no" ? okText() : t("lateSaved", { what: t("changeOwner"), title: d.title })) });
   // ครั้งก่อนไม่รู้ผล แล้วค่าจริงบอกว่าโอนแล้ว = จบ · ยังคนเดิม = กดซ้ำได้คำขอใบเดิม (entityAct.ts askOwner)
-  useAlready(s.unsure && !s.busy && !!to && d.ownerId === to, ctl, t("saved"));
+  useAlready(ownerDone({ tried, unsure: s.unsure, busy: s.busy, now: d.ownerId, open: kindOf(d) === "OPEN", approvals: d.approvals }), ctl, t("saved"));
   const pick = (id: string, approved: boolean) =>
     ownerTap({ now: d.ownerId, to: id, unsure: s.unsure, approved }) === "close"
       ? ctl.close()
       : void s.run(async () => {
-          setTo(id);
+          setTried({ to: id, was: d.ownerId, approved });
           const r = await ctl.assign(id);
           asked.current = !r.asked ? "no" : r.old ? "old" : "new";
           said.current = askedText({ replayed: asked.current === "old", approvals: d.approvals, toId: id, viewer: ctl.viewer });

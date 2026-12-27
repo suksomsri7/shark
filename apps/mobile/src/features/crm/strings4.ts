@@ -2,7 +2,7 @@
 export const th4 = {
   // ── สิทธิ์ ──
   restoreAsk: "เก็บเข้าคลังแล้ว ให้ผู้จัดการกู้คืนถ้าต้องการใช้อีก",
-  viewOnly: "คุณดูข้อมูลนี้ได้อย่างเดียว ถ้าต้องแก้ไข ให้ผู้จัดการเปิดสิทธิ์",
+  menuNothing: "ไม่มีรายการที่คุณแก้ได้จากเมนูนี้ ถ้าต้องแก้ไข ให้ผู้จัดการเปิดสิทธิ์",
   // ── คำขออนุมัติของดีล ── 🔴 ห้ามเขียนว่าดีลจะย้ายเอง
   approvals: "คำขออนุมัติ",
   leftShop: "คนที่ออกจากร้านแล้ว",
@@ -19,6 +19,8 @@ export const th4 = {
   ap_own: "อนุมัติแล้ว · แจ้งผู้จัดการให้โอนให้ {to}",
   ap_own_boss: "อนุมัติแล้ว · แจ้งเจ้าของร้านหรือผู้จัดการคนอื่นให้โอนให้ {to}",
   stillOwner: "คุณโอนเองไม่ได้ ดีลยังอยู่กับผู้ดูแลเดิม",
+  ap_wait: "คำขอโอนดีล · รออนุมัติ",
+  ap_yes: "คำขอโอนดีล · อนุมัติแล้ว",
   ap_no: "คำขอโอนดีลไม่ผ่าน",
   ap_no_to: "คำขอโอนให้ {to} ไม่ผ่าน",
   ap_no_by: "คำขอโอนดีลของ {by} ไม่ผ่าน",
@@ -71,7 +73,7 @@ export const th4 = {
 };
 export const en4: Record<keyof typeof th4, string> = {
   restoreAsk: "This is archived. Ask your manager to restore it if you need it again.",
-  viewOnly: "You can only view this. Ask your manager if you need to edit it.",
+  menuNothing: "There is nothing you can edit from this menu. Ask your manager for access if you need to make changes.",
   approvals: "Approval requests",
   leftShop: "someone who left the shop",
   ap_off_PENDING: "Discount waiting for approval · {by}",
@@ -87,6 +89,8 @@ export const en4: Record<keyof typeof th4, string> = {
   ap_own: "Approved · Ask your manager to hand it to {to}",
   ap_own_boss: "Approved · Ask the shop owner or another manager to hand it to {to}",
   stillOwner: "You cannot hand it over yourself. The deal stays with the current owner.",
+  ap_wait: "Handover request · Waiting for approval",
+  ap_yes: "Handover request · Approved",
   ap_no: "The handover request was declined",
   ap_no_to: "The request to hand this to {to} was declined",
   ap_no_by: "The handover request by {by} was declined",

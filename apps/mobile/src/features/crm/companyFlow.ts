@@ -1,6 +1,7 @@
 // เพิ่มบริษัท: ดูชื่อคล้ายก่อนเพิ่ม (C2b `force`) — ล้วน ไม่แตะ React
 //   `look` = เซิร์ฟเวอร์รู้จัก `force` (customers.ts modern) · รุ่นก่อนไม่รู้จัก ⇒ ไม่ส่ง และทำแบบเดิม (เพิ่มเลยแล้วเตือนทีหลัง)
 import { sameKey, unsureOf } from "./net";
+import type { CrmKey } from "./strings";
 import type { CompanyCreated } from "./wire";
 
 /** เนื้อที่ส่ง · `sure` = ผู้ใช้เห็นรายชื่อแล้วยืนยันว่าคนละบริษัท (เนื้อต่างกัน = รหัสกันกดซ้ำใหม่เอง) */
@@ -12,18 +13,24 @@ export const storedDoubt = (e: unknown): boolean => unsureOf(e) && !sameKey(e);
 /** จำว่าครั้งก่อนค้างแบบนั้นไหม · เห็นรายชื่อล่าสุดแล้ว = จบ */
 export function companyTries() {
   let doubt = false;
+  /** มีครั้งที่ไม่รู้ผลค้างอยู่ (ทุกแบบ รวมเน็ตหลุด) — จนกว่าจะได้คำตอบที่ไม่มีข้อสงสัยก่อนหน้า */
+  let unclear = false;
   return {
     /** ส่งแบบ "ยืนยันแล้ว" ได้ไหม */
     sure: (yes: boolean): boolean => yes && !doubt,
     failed(e: unknown): void {
       doubt ||= storedDoubt(e);
+      unclear ||= unsureOf(e);
     },
     /** ได้คำตอบ · คืน true = คำตอบนี้มาหลังครั้งที่ไม่รู้ผล (บอกให้ดูว่าบริษัทที่เพิ่งเพิ่มอยู่ในรายชื่อหรือยัง) */
     answered(): boolean {
       const was = doubt;
       doubt = false;
+      unclear = was;
       return was;
     },
+    /** บรรทัดรองของหน้าถาม "…ยังไม่ได้เพิ่ม" · อาจเพิ่มไปแล้ว = ไม่พูด (เหลือคำเตือนบรรทัดเดียว) */
+    askSub: (): CrmKey | null => (unclear ? null : "companyAskSub"),
   };
 }
 

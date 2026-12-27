@@ -11,10 +11,17 @@ export function money(satang: number): string {
   return `${satang < 0 ? "-" : ""}฿${whole}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
 }
 
-/** ขนาดตัวเลขใหญ่ของจอบริษัทให้พอหนึ่งบรรทัดในกล่องครึ่งจอที่กว้าง 360 (เหลือให้ตัวอักษร 122) — `adjustsFontSizeToFit` ไม่ทำงานบนเว็บ จึงคิดขนาดเริ่มเอง */
-export function kpiSize(text: string): number {
-  const em = [...text].reduce((n, x) => n + (x === "," || x === "." ? 0.3 : 0.63), 0);
-  return Math.max(12, Math.min(26, Math.floor(122 / em)));
+/** แถวตัวเลขของจอบริษัท: ช่องไฟระหว่างสองกล่อง · ขอบในซ้าย/ขวาของกล่อง (จอใช้ค่าเดียวกัน) */
+export const KPI_GAP = 12;
+export const KPI_PAD = 16;
+const KPI_MAX = 26, KPI_MIN = 12;
+/** ขนาดตัวเลขใหญ่ของสองกล่อง (ใช้ขนาดเดียวกัน) ให้ตัวยาวสุดพอหนึ่งบรรทัด — `adjustsFontSizeToFit` ไม่ทำงานบนเว็บ จึงคิดขนาดเริ่มเอง
+ *  `row` = ความกว้างจริงของแถว · `scale` = ขนาดตัวอักษรของเครื่อง · วางข้างกันแล้วตัวที่เห็นเล็กกว่า 12 = `stack` (กล่องละแถว) — ตัวเลขเงินห้ามถูกตัด */
+export function kpiFit(texts: readonly string[], row: number, scale = 1): { size: number; stack: boolean } {
+  const em = Math.max(...texts.map((s) => [...s].reduce((n, x) => n + (x === "," || x === "." ? 0.3 : 0.63), 0)));
+  const seen = (box: number) => Math.floor((box - KPI_PAD * 2) / em);
+  const half = seen((row - KPI_GAP) / 2), stack = half < KPI_MIN;
+  return { size: Math.min(KPI_MAX, (stack ? seen(row) : half) / scale), stack };
 }
 
 /** สิ่งที่พิมพ์ในช่องเงิน → "12,500.5" (ตัดตัวอื่นทิ้ง · ทศนิยมไม่เกิน 2) */
