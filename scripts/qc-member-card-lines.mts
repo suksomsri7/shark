@@ -100,7 +100,7 @@ const model = (m: string) => new Proxy({}, {
     if (stored[m] && op === "findFirst") { const hit = stored[m]!.find((x) => x.id === w.id && (w.memberSystemId === undefined || x.memberSystemId === w.memberSystemId)); if (hit || w.memberSystemId !== undefined) return hit ?? null; }
     if (op === "findMany") return m === "appSystem" ? [] : idsIn(a?.where).map(row);
     if (op.startsWith("find")) return m === "giftCardSettings" ? null : m === "customer" && a?.where?.referralCode ? row("referrer00000000001") : idsIn(a?.where)[0] ? row(idsIn(a.where)[0]!) : null;
-    if (op === "count") return 0;
+    if (op === "count") return m === "mktCampaign" && w.stats ? 1 : 0; // "ใบยังอยู่ในมือรอบนี้ไหม" — ฐานปลอมแบบไม่จำสถานะ = ยังอยู่
     if (op === "aggregate") return { _sum: {}, _count: 0 };
     if (op === "groupBy") return [];
     if (dbLog && live && m === "mktCampaign" && op === "updateMany" && !Object.entries(w).every(([k, v]) => same(v, live[k]))) return { count: 0 };
