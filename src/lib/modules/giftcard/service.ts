@@ -2018,6 +2018,9 @@ export type GiftCardKpi = {
   preRegPromptActive: boolean;
 };
 
+/** เลขบัตรครบใบ (มี/ไม่มี `GC-`) → เลข 8 หลัก · อย่างอื่น = null · 🔴 ตัวค้นแบบ `numberExact` และตัวนับเพดานค้นใช้ตัวนี้ตัวเดียว: ค้นเจอได้ = ถูกนับ */
+export const fullCardDigits = (q: string | null | undefined): string | null => /^(?:GC-)?(\d{8})$/i.exec((q ?? "").trim())?.[1] ?? null;
+
 export async function list(
   ctx: GiftCardCtx,
   input: { status?: GiftCardStatus | null; q?: string | null; take?: number; preReg?: "UNDECIDED" | null /* TAXOPT2 REVIEW-FIX S3 ▸ ตัวกรอง "ยังไม่ได้เลือก" ◂ */; viewer?: MemberActor /* native M5a ▸ คนดู: ชื่อที่เป็นเบอร์/อีเมลของสมาชิกสาขาอื่นปิดบัง ◂ */; numberExact?: boolean /* รอบ 17 ▸ ผู้เรียกเห็นเลขแบบปิดบัง: คำค้นตรงได้ต่อเมื่อส่งเลขมาครบ (ไล่เดาทีละหลักไม่ได้) ◂ */ } = {},
@@ -2025,12 +2028,13 @@ export async function list(
   const take = Math.min(Math.max(1, Number(input.take) || 50), 200);
   const q = String(input.q ?? "").trim();
   const digits = q.toUpperCase().replace(/^GC-/, "");
+  const full = fullCardDigits(q);
   const where: Prisma.GiftCardWhereInput = {
     tenantId: ctx.tenantId,
     systemId: ctx.systemId,
     kind: "GIFT", // POS P2.9 ▸ fix1 F4: หน้ารายการบัตรกำนัลไม่แสดงเครดิตร้าน ◂
     ...(input.status ? { status: input.status } : {}),
-    ...(q ? { number: input.numberExact ? { in: [digits, `GC-${digits}`] } : { contains: digits, mode: "insensitive" as const } } : {}),
+    ...(q ? { number: input.numberExact ? { in: full ? [full, `GC-${full}`] : [] } : { contains: digits, mode: "insensitive" as const } } : {}),
     ...(input.preReg === "UNDECIDED" ? PRE_REG_UNDECIDED_WHERE : {}),
   };
   const cards = await prisma.giftCard.findMany({ where, orderBy: { createdAt: "desc" }, take });

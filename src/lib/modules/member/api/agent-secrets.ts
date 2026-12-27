@@ -10,6 +10,7 @@
 import type { ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { CODE_IN_TEXT, HIDDEN_CODE, HIDDEN_URL, PERSONAL_IN_TEXT, hasMasked, veilCode } from "../bearer-codes";
+import { isMaskedContact } from "../contact-mask";
 import { publicCouponCodes } from "./campaign-coupon";
 import { maskExternalId } from "./serialize";
 
@@ -34,16 +35,24 @@ type How = {
   open?: { has(code: string): boolean };
   /** ข้อความที่ร้านจะส่งออก (แคมเปญ · journey · แม่แบบ): โค้ดหลังคำว่า "โค้ด" คือโค้ดแจกทั่วไป และไม่ปิดภายในลิงก์ (ปิดแล้วลิงก์เสีย) */
   outgoing?: boolean;
+  /** ช่องที่ไม่ใช่ข้อความ ส่งตามเดิม: โค้ดสั้นของใบเก่า (`ED`) อยู่ใน `SCHEDULED` และในรหัสอ้างอิงได้ */
+  fixed?: RegExp;
 };
+/** ช่องของแคมเปญที่ระบบกำหนดเอง */
+const CAMPAIGN_FIXED = /^(?:id|status|channels?)$|(?:Id|At)$/;
 const LINK_IN_TEXT = /(https?:\/\/[\w\-.~:/?#[\]@!$&'()*+,;=%]+)/gi;
 
 /** รหัสในทุกข้อความทุกชั้น + `data.code`/`data.number` ของแถว voucher/บัตรในไทม์ไลน์ (รูปอื่นก็ปิด) · `above` = วัตถุชั้นนอก (วนกลับ = ตัดทิ้ง) */
 function maskTexts(v: unknown, how: How = {}, above: readonly unknown[] = []): unknown {
   if (typeof v === "string") {
-    const hide = (c: string): string => (how.open?.has(c) ? c : veilCode(c));
-    const plain = (t: string): string => { const s = t.replace(CODE_IN_TEXT, hide); return how.outgoing ? s : s.replace(PERSONAL_IN_TEXT, hide); };
-    const t = (how.known ?? []).reduce((s, c) => s.replaceAll(c, veilCode(c)), v);
-    return how.outgoing ? t.split(LINK_IN_TEXT).map((x, i) => (i % 2 ? x : plain(x))).join("") : plain(t);
+    const cover = (veil: (c: string) => string): string => {
+      const hide = (c: string): string => (how.open?.has(c) ? c : veil(c));
+      const plain = (t: string): string => { const s = t.replace(CODE_IN_TEXT, hide); return how.outgoing ? s : s.replace(PERSONAL_IN_TEXT, hide); };
+      const t = (how.known ?? []).reduce((s, c) => s.replaceAll(c, () => veil(c)), v);
+      return how.outgoing ? t.split(LINK_IN_TEXT).map((x, i) => (i % 2 ? x : plain(x))).join("") : plain(t);
+    };
+    const out = cover(veilCode);
+    return out === v || hasMasked(out) ? out : cover(() => HIDDEN_CODE); // โค้ดติดตัวอักษรข้างเคียง ("codeV-xxxxSL") ตัวปฏิเสธจำรูป x ไม่ได้
   }
   const list = Array.isArray(v);
   if (!list && !isRow(v)) return v;
@@ -52,7 +61,7 @@ function maskTexts(v: unknown, how: How = {}, above: readonly unknown[] = []): u
   if (list) return v.map((x) => maskTexts(x, how, path));
   const own = (v.module === "voucher" || v.module === "giftcard") && isRow(v.data) ? [v.data.code, v.data.number].filter((c): c is string => typeof c === "string" && c.length >= 4) : [];
   const next = own.length ? { ...how, known: own } : how;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, KEEP.has(k) ? x : maskTexts(x, next, path)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, KEEP.has(k) || (how.fixed?.test(k) && [x].flat().every((y) => typeof y === "string")) ? x : maskTexts(x, next, path)]));
 }
 
 /** ในคำตอบนี้ ตัวไหนรูปเหมือนรหัสลับแต่เป็นโค้ดคูปองทั่วไปของร้าน (ถามฐานเฉพาะเมื่อมีรูปนั้น · เลขบัตรไม่ถาม) · `also` = ค่าในช่องคูปอง */
@@ -82,7 +91,7 @@ async function campaigns(d: unknown, actor: ApiActor): Promise<unknown> {
   const shared = await openCodes(d, actor, { outgoing: true }, rows.flatMap((r) => (isRow(r) && typeof r.couponCode === "string" && r.couponCode.trim() ? [r.couponCode] : [])));
   const one = (r: unknown): unknown => {
     const code = isRow(r) && typeof r.couponCode === "string" ? r.couponCode : "";
-    const how: How = { outgoing: true, open: shared };
+    const how: How = { outgoing: true, open: shared, fixed: CAMPAIGN_FIXED };
     return !code || shared.has(code) ? { ...(maskTexts(r, how) as Row), ...(code ? { couponCode: code } : {}) } : { ...(maskTexts(r, { ...how, known: [code] }) as Row), couponCode: veilCode(code) };
   };
   return isRow(d) && Array.isArray(d.items) ? { ...(maskTexts({ ...d, items: null }, { outgoing: true, open: shared }) as Row), items: d.items.map(one) } : one(d);
@@ -166,7 +175,10 @@ function codesIn(v: unknown): string[] {
 export const maskResultNote = (note: string, data: unknown): string => codesIn(data).reduce((t, c) => t.replaceAll(c, HIDDEN_CODE), note).replace(CODE_IN_TEXT, veilCode);
 
 export const MASKED_INPUT_TH = "ข้อความนี้มีส่วนที่ถูกปิดบัง ส่งเฉพาะช่องที่จะแก้ หรือพิมพ์ข้อความจริงใหม่";
+const maskedContact = (v: unknown): boolean => typeof v === "object" && v !== null && Object.entries(v).some(([k, x]) => isMaskedContact(k, x) || maskedContact(x));
+/** ข้อความรูปปิดบังช่องใดก็ได้ หรือเบอร์/อีเมลรูปปิดบังในช่องเบอร์/อีเมล */
+export const carriesMasked = (input: unknown, params?: unknown): boolean => hasMasked(input) || hasMasked(params) || maskedContact(input);
 /** 🔴 คำสั่งเขียนจาก AI ที่พกข้อความที่ตัวปิดข้างบนผลิต = ไม่ทำ (เขียนทับข้อความจริงที่จะส่งถึงลูกค้า) · ใช้ที่ `defineMemberOp` และก่อนออกข้อเสนอใน `runMemberTool` */
 export function refuseMasked(input: unknown, params?: unknown): void {
-  if (hasMasked(input) || hasMasked(params)) throw nothingWritten(new ApiError(422, "unprocessable", MASKED_INPUT_TH, "This text contains masked parts. Send only the fields you are changing, or write the real text again."));
+  if (carriesMasked(input, params)) throw nothingWritten(new ApiError(422, "unprocessable", MASKED_INPUT_TH, "This text contains masked parts. Send only the fields you are changing, or write the real text again."));
 }

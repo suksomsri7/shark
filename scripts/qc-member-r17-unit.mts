@@ -507,12 +507,59 @@ const byWord = Object.keys(buckets).length;
 await as(BOT, "giftcards.list", {}, { q: GC1.toLowerCase() });
 const byNumber = Object.values(buckets).map((b: Any) => b.count).join();
 await as(BOT, "giftcards.list", {}, { q: GC1.slice(3) });
-chk("AS.49", "ค้นบัตรทาง AI: พิมพ์ชื่อหรือเลขไม่ครบไม่กินเพดาน · เลขครบ (มี/ไม่มี GC-) นับทุกครั้ง", byWord === 0 && byNumber !== "" && Object.values(buckets).some((b: Any) => b.count === 2), { byWord, byNumber, buckets });
+const counted2 = Object.values(buckets).some((b: Any) => b.count === 2);
+// ทุกรูปที่ค้นเจอบัตรได้ต้องถูกนับ
+const D8 = GC1.slice(3), forms: [string, number, number][] = [];
+for (const q of [GC1, GC1.toLowerCase(), D8, ` ${GC1} `, `GC-${GC1}`, `gc-${GC1}`, `GC-gc-${D8}`, `GC-GC-${GC1}`, `GC ${D8}`, `GC- ${D8}`, `GC -${D8}`, `GC–${D8}`, `GC−${D8}`, `GC${D8}`, `GC-${D8.slice(0, 4)}-${D8.slice(4)}`, `${D8.slice(0, 4)} ${D8.slice(4)}`, `-${D8}`, `${D8}\n`, `\u00a0${GC1}\ufeff`, `GC-${D8}0`, `บัตร ${GC1} ของคุณสมชาย`, `${GC1},GC-00000000`, `GC-${[...D8].map((c) => String.fromCharCode(0x0e50 + Number(c))).join("")}`, `GC-${[...D8].map((c) => String.fromCharCode(0xff10 + Number(c))).join("")}`]) {
+  for (const k of Object.keys(buckets)) delete buckets[k];
+  const r = JSON.parse(await as(BOT, "giftcards.list", {}, { q }));
+  forms.push([q, r.rows.length, Object.values(buckets).reduce((a: number, b: Any) => a + b.count, 0)]);
+}
+const free17 = forms.filter(([, rows, count]) => rows > 0 && count === 0), foundBy = forms.filter(([, rows]) => rows > 0).length;
+chk("AS.49", `ค้นบัตรทาง AI: พิมพ์ชื่อหรือเลขไม่ครบไม่กินเพดาน · เลขครบ (มี/ไม่มี GC-) นับทุกครั้ง · ทุกรูปที่ค้นเจอบัตร (${foundBy} จาก ${forms.length}) ถูกนับ`, byWord === 0 && byNumber !== "" && counted2 && foundBy >= 4 && free17.length === 0, { byWord, byNumber, counted2, foundBy, free17 });
 class Money { constructor(public v: string) {} toString() { return this.v; } }
 const odd = { big: BigInt(7), when: new Date(5), map: new Map([["a", 1]]), buf: Buffer.from("ab"), money: new Money("1.50"), bare: Object.assign(Object.create(null), { t: V }), same: [{ t: V }] } as Any;
 odd.self = odd;
 const walked = (() => { try { return agentSecretsOf("points.ledger")(odd, BOT); } catch (e) { return { err: String(e) } as Any; } })();
 chk("AS.50", "ตัวเดินผลลัพธ์: ชนิดพิเศษส่งผ่านตามเดิม วัตถุวนไม่ค้าง ข้อความในวัตถุธรรมดายังปิด", !walked.err && walked.big === BigInt(7) && walked.when === odd.when && walked.map === odd.map && walked.buf === odd.buf && walked.money === odd.money && walked.bare?.t === "V-xxxxU7" && walked.same[0].t === "V-xxxxU7" && walked.self === null, walked.err ?? Object.keys(walked));
+
+// ═══ รอบ 17จ ═══
+// สุ่ม (seed คงที่) โค้ดทุกรูปกับบริบทที่ติดกัน: ข้อความใดที่ตัวปิดเปลี่ยน ตัวปฏิเสธต้องรู้จักทั้งข้อความ
+let seed = 1712;
+const rnd = (k: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * k); };
+const one17 = <X,>(xs: readonly X[]): X => xs[rnd(xs.length)]!;
+const run17 = (k: number, a: string) => Array.from({ length: k }, () => a[rnd(a.length)]).join("");
+const UP = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", NUM = "0123456789";
+const coded = [() => `V-${run17(6, UP)}`, () => `v-${run17(6, UP).toLowerCase()}`, () => `V–${run17(6, UP)}`, () => `V ${run17(6, UP)}`, () => `V-${run17(10, UP)}`, () => `V-${run17(3 + rnd(6), UP)}…`, () => `GC-${run17(8, NUM)}`, () => `GC${run17(8, NUM)}`, () => `SC-${run17(4, NUM)} ${run17(4, NUM)}`, () => `SC-${run17(6, NUM)}…`, () => `SALE-${run17(6, UP)}`, () => `${run17(1 + rnd(8), `${UP}abcxyz_-`)}-${run17(6, UP)}`];
+const BEFORE = ["", " ", "code", "Code", "coupon", "code:", "โค้ด", "โค้ด ", "คูปอง “", "x_", "_", "a", "Z", "7", "99 ", "(", "-", "utm_campaign=xmas_", "https://ex.co/?utm_campaign=xmas_", "https://ex.co/", "แจก,"], AFTER = ["", " ", "a", "Z", "7", "_", "_x", "ครับ", " บาท", "-", "-AB12CD", "…", "/a", ".", ")", "\n", ",x", "code"];
+const piece = (c: string) => `${one17(BEFORE)}${c}${one17(AFTER)}`;
+const slip: Any[] = [];
+let changed17 = 0;
+const seen17 = (from: string, to: string) => { if (from !== to) { changed17++; if (!known17(to)) slip.push([from, to]); } };
+for (let i = 0; i < 6000; i++) { const t = piece(one17(coded)()) + (rnd(3) ? "" : piece(one17(coded)())); seen17(t, said(t)); }
+for (let i = 0; i < 2000; i++) {
+  const c = one17([one17(coded)(), "SALE-AB12CD", run17(1 + rnd(12), `${UP}-_`)]), t = piece(c), g = await agentSecretsOf("campaigns.get")({ couponCode: c, content: { line: t } }, BOT);
+  seen17(t, g.content.line);
+  seen17(c, g.couponCode);
+}
+const fixed17 = ["codeV-SZK4SL", "ใช้ codeV-SZK4SL นะ"].map((t) => [t, said(t)]);
+for (const t of ["x_SALE-M475RG", "https://ex.co/?utm_campaign=xmas_SALE-M475RG"]) fixed17.push([t, (await agentSecretsOf("campaigns.get")({ couponCode: "SALE-M475RG", content: { line: t } }, BOT)).content.line]);
+for (const [t, o] of fixed17) if (t === o || !known17(o)) slip.push([t, o]);
+chk("AS.51", `สุ่ม 8,000 ข้อความที่โค้ดติดกับตัวอักษร ตัวเลข ขีดล่าง คำว่า code และลิงก์: ทุกข้อความที่ถูกปิด (${changed17}) ตัวปฏิเสธรู้จัก`, changed17 >= 5000 && slip.length === 0, { changed17, missed: slip.length, some: slip.slice(0, 6) });
+const c10 = await agentSecretsOf("campaigns.get")({ id: "cmC10xyz", segmentId: "sgC10", attachVoucherTemplateId: "C10", couponCode: "C10", status: "SCHEDULED", channels: ["LINE"], scheduledAt: "2026-10-10T00:00:00.000Z", name: "ลด C10", content: { line: "ใช้ C10 เลย" } }, BOT);
+const shortC = (await agentSecretsOf("campaigns.list")({ items: [{ id: "a1", couponCode: "ED", status: "SCHEDULED", channels: ["EDM"], content: { line: "ใช้ ED เลย" } }] }, BOT)).items[0];
+chk("AS.52", "แคมเปญเก่าที่โค้ดสั้น (C10 · ED): สถานะ รหัสอ้างอิง ช่องทาง และวันเวลาคงเดิม · ช่องคูปอง ชื่อ และข้อความยังถูกปิด", c10.id === "cmC10xyz" && c10.segmentId === "sgC10" && c10.attachVoucherTemplateId === "C10" && c10.status === "SCHEDULED" && c10.scheduledAt === "2026-10-10T00:00:00.000Z" && shortC.status === "SCHEDULED" && shortC.channels[0] === "EDM" && ![c10.couponCode, c10.name, c10.content.line].some((x: string) => x.includes("C10")) && ![shortC.couponCode, shortC.content.line].some((x: string) => x.includes("ED")), { c10, shortC });
+// ช่องทางติดต่อรูปปิดบัง: เฉพาะช่องเบอร์/อีเมลของคำสั่งเขียนทาง AI
+const { maskPhone, maskStrangerPhone } = (await import("@/lib/modules/member/contact-mask")) as Any;
+const shut: Any[] = [], wide: Any[] = [];
+const upd = (fields: Any) => tool("member_update", { customerId: "m1", fields });
+for (const f of [...["0812345678", "021234567", "1234567", ""].flatMap((p) => [{ phone: maskPhone(p) }, { phone: maskStrangerPhone(p) }]), { phone: "081xxx1234" }, { phone2: "081-XXX-1234" }, { email: "•••@gmail.com" }]) { const r = await upd(f); if (!denied(r)) shut.push([f, r]); }
+const reg = await tool("member_register", { phone: "081-xxx-1234", source: "WALK_IN" });
+if (!denied(reg)) shut.push(["member_register", reg]);
+for (const f of [{ phone: "081-234-5678" }, { phone: "02-123-4567 x12" }, { email: "xxx@gmail.com" }, { firstName: "Maxxx" }, { note: "โทร 081-xxx-1234" }]) { const r = await upd(f); if (denied(r)) wide.push([f, r]); }
+const direct = (actor: Any) => op("members.update").handler({ actor, params: { id: "m1" }, input: { fields: { phone: "081-xxx-1234" } }, requestId: "q", idempotencyKey: null }).then(() => false, (e: Any) => HID.test(e.message_th ?? ""));
+const dApp = await direct(APP), dKey = await direct(KEY), dAuto = await direct(AUTO);
+chk("AS.53", "AI ส่งเบอร์/อีเมลรูปปิดบังมาเขียน: ถูกปฏิเสธ · ค่าจริง ต่อเบอร์ภายใน และข้อความอื่นผ่าน · แอปและคีย์ API ไม่เปลี่ยน", shut.length === 0 && wide.length === 0 && !dApp && !dKey && dAuto, { shut, wide, dApp, dKey, dAuto });
 
 console.log(`\nผ่าน ${n - fails.length}/${n}${fails.length ? ` · ตก ${fails.join(" ")}` : ""}`);
 process.exit(fails.length ? 1 : 0);

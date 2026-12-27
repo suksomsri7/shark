@@ -33,8 +33,7 @@ import { CONSENT_SOURCE_LABELS } from "../member-source-labels";
 import { getNotifEvent } from "../notification-events";
 import { journeyPreset } from "../journey-presets";
 import type { JourneyAction } from "../journeys-shared";
-import { MASKED_INPUT_TH, maskResultNote } from "./agent-secrets";
-import { hasMasked } from "../bearer-codes";
+import { carriesMasked, MASKED_INPUT_TH, maskResultNote } from "./agent-secrets";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
 import { couponsByCode, unknownCouponCode, UNKNOWN_COUPON_TH } from "./campaign-coupon";
 import { linkRanges, messageLinks, usesVar, type MessageVars } from "./card-links";
@@ -1229,7 +1228,7 @@ export async function runMemberTool(
 
   if (needsProposal("member", prepared.op)) {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
-    if (hasMasked(prepared.input) || hasMasked(prepared.params)) return { mode: "error", error: MASKED_INPUT_TH }; // รอบ 17ง: คนกดยืนยันไม่ใช่ AI ⇒ ต้องหยุดตั้งแต่ก่อนออกข้อเสนอ
+    if (carriesMasked(prepared.input, prepared.params)) return { mode: "error", error: MASKED_INPUT_TH }; // รอบ 17ง: คนกดยืนยันไม่ใช่ AI ⇒ ต้องหยุดตั้งแต่ก่อนออกข้อเสนอ
     if (!(await seesTargets(target, prepared, tenantId, system.id))) return { mode: "error", error: "ไม่พบสมาชิกนี้" };
     const badCoupon = prepared.op.id === "campaigns.create" || prepared.op.id === "campaigns.update" ? await unknownCouponCode(tenantId, system.id, prepared.input) : null;
     if (badCoupon) return { mode: "error", error: badCoupon };

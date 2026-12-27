@@ -60,7 +60,7 @@ const list = defineMemberOp({
     .strict(),
   test: "M2.10-S1.1",
   async handler({ actor, input }) {
-    if (isAgentActor(actor) && /^(?:GC-)?\d{8}$/i.test(input.q ?? "")) await countCardLookup(actor); // เลขครบก็ยังไล่ลองได้ ⇒ นับถังเดียวกับการเช็คยอด · ชื่อ/เลขไม่ครบไม่ตรงใบใดอยู่แล้ว (`numberExact`)
+    if (isAgentActor(actor) && giftcard.fullCardDigits(input.q)) await countCardLookup(actor); // เลขครบก็ยังไล่ลองได้ ⇒ นับถังเดียวกับการเช็คยอด · ชื่อ/เลขไม่ครบไม่ตรงใบใดอยู่แล้ว (`numberExact`)
     const b = await loyaltyCtx(actor);
     const res = await giftcard.list(giftCardCtx(b), {
       viewer: memberActorOf(actor),
