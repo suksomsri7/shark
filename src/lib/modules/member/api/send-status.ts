@@ -38,7 +38,7 @@ function shopTime(d: Date): string {
 
 type Ask = { opId: string; input: Record<string, unknown>; params: Record<string, string>; tenantId: string; systemId: string };
 
-/** แคมเปญ: ตามที่ `updateCampaignV2`/`sendDueCampaigns` ทำจริง — แก้แล้วเวลาเดิมในอนาคตคงอยู่ (แถวที่มีเวลา = ตั้งเวลาส่ง) · เวลาที่ผ่านไปแล้ว = กลับเป็นร่าง · ใบรุ่นแรกที่ไม่มีเจ้าของ = รอบส่งข้ามเสมอ (ทางเครื่องมือส่งเวลาใหม่ไม่ได้) */
+/** แคมเปญ: ตามที่ `updateCampaignV2`/`sendDueCampaigns` ทำจริง — แก้แล้วเวลาเดิมในอนาคตคงอยู่ (แถวที่มีเวลา = ตั้งเวลาส่ง) · เวลาที่ผ่านไปแล้ว = กลับเป็นร่าง · ใบรุ่นแรกที่ไม่มีเจ้าของ = รอบส่งข้ามเสมอ แม้ตั้งเวลาใหม่ */
 async function campaignStatus({ opId, input, params, tenantId, systemId }: Ask): Promise<string[]> {
   const c = await storedCampaign(tenantId, systemId, params.id);
   if (!c) return [UNKNOWN_SEND_STATUS];
@@ -54,7 +54,7 @@ async function campaignStatus({ opId, input, params, tenantId, systemId }: Ask):
     !at
       ? "ร่าง — ยังไม่ส่ง"
       : !c.memberSystemId
-        ? "⚠ แคมเปญนี้ตั้งเวลาไว้ก่อนระบบแยกแคมเปญตามระบบสมาชิก — ระบบจะไม่ส่งใบนี้เอง ตั้งเวลาใหม่ (เวลาอื่นในอนาคต) เพื่อส่ง"
+        ? "⚠ แคมเปญรุ่นเก่านี้ระบบจะไม่ส่งเอง แม้ตั้งเวลาไว้ — สร้างแคมเปญใหม่เพื่อส่ง"
         : c.scheduledAt!.getTime() <= Date.now()
           ? `⚠ เวลาส่งเดิม ${at} ผ่านไปแล้ว — แก้แล้วกลับเป็นร่าง ไม่ส่งจนกว่าจะตั้งเวลาใหม่`
           : c.status === "DRAFT"

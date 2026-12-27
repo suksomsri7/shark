@@ -341,16 +341,15 @@ const LAPSED_NOTE = {
   note_th: "เวลาส่งเดิมผ่านไปแล้ว — กลับเป็นร่าง ตั้งเวลาใหม่เพื่อส่ง",
 };
 const OWNERLESS_NOTE = {
-  note: "This campaign was scheduled before campaigns were separated by member system - it will not be sent on its own. Set a different future time to send it.",
-  note_th: "แคมเปญนี้ตั้งเวลาไว้ก่อนระบบแยกแคมเปญตามระบบสมาชิก — ระบบจะไม่ส่งใบนี้เอง ตั้งเวลาใหม่ (เวลาอื่นในอนาคต) เพื่อส่ง",
+  note: "This older campaign will not be sent on its own, even with a send time set - create a new campaign to send it.",
+  note_th: "แคมเปญรุ่นเก่านี้ระบบจะไม่ส่งเอง แม้ตั้งเวลาไว้ — สร้างแคมเปญใหม่เพื่อส่ง",
 };
 
 /**
  * 🔴 การแก้เฉย ๆ ต้องไม่ทำให้ใบที่รอบส่งไม่ส่งกลายเป็นใบที่ถูกส่งเอง
  *    ใบมีเจ้าของ: เวลาเดิมผ่านไปแล้วและไม่มีเวลาใหม่ในอนาคต = กลับเป็นร่าง
- *    ใบรุ่นแรก (คอลัมน์ `memberSystemId` ว่าง) รอบส่งข้ามเสมอ ⇒ **ห้ามเติมคอลัมน์นี้** จนกว่าผู้เรียกจะตั้งเวลาอื่นในอนาคตเอง —
- *    เติมเมื่อไร คำสั่งถัดไปที่พกเวลาอดีตหรือกดส่งจะกลายเป็นส่งจริง · เจ้าของจำไว้ใน `segmentJson` (`campaignOwner` อ่านได้)
- *    (ช่องเสียบเติมเวลาเดิมมาให้เมื่อผู้เรียกไม่ส่ง ⇒ ที่นี่ "เวลาเท่าเดิม" = ไม่ได้ตั้งใหม่)
+ *    ใบรุ่นแรก (คอลัมน์ `memberSystemId` ว่าง) รอบส่งข้ามเสมอ ⇒ **ห้ามเติมคอลัมน์นี้ไม่ว่ากรณีใด** แม้ผู้เรียกตั้งเวลาใหม่เอง —
+ *    เติมเมื่อไร ใบที่ไม่เคยถูกส่งจะถูกส่งเมื่อถึงเวลา (และกลุ่มอาจถูกล้างเป็นทุกคนในคำสั่งเดียวกัน) · เจ้าของจำไว้ใน `segmentJson` (`campaignOwner` อ่านได้)
  */
 export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id: string, input: SaveCampaignInput): Promise<{ id: string; note?: string; note_th?: string }> {
   requireManage(actor);
@@ -363,14 +362,12 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
   const seg = await segmentSnapshot(ctx, actor, input);
   const now = Date.now();
   const past = (d: Date | null): boolean => d !== null && d.getTime() <= now;
-  const newTime = v.scheduledAt !== null && !past(v.scheduledAt) && v.scheduledAt.getTime() !== row.scheduledAt?.getTime();
-  const ownerless = !row.memberSystemId && !newTime;
+  const ownerless = !row.memberSystemId;
   const lapsed = !ownerless && past(v.scheduledAt) && past(row.scheduledAt);
   const scheduledAt = lapsed ? null : v.scheduledAt;
   await prisma.mktCampaign.update({
     where: { id: row.id },
     data: {
-      memberSystemId: ownerless ? null : ctx.memberSystemId,
       name: v.name,
       channel: v.channels[0]!,
       channels: v.channels,
