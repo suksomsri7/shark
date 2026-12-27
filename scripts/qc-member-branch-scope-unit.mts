@@ -2,6 +2,7 @@
 //   G = จุดกลาง `mayHandleValue` · A = ปรับแต้ม · S = ยกเลิกตรา · R = ส่งมอบ/ยกเลิกการแลก/แลก · V = ยกเลิก voucher · T = ตั้งระดับ
 //   L = ทางเก่าที่บังคับ actor · C = แก้ข้อมูลหน้าเดิม · P = ด่านทางแอป + รายการรอรับของ
 //   H = สาขาสังกัด (ย้าย/แก้ไข/รวม) · D = ปุ่มแลกของหน้าเว็บ · Y = ออก/คืน voucher · คูปองรายคน · บัตรของขวัญ · ลบข้อมูล · แพ็กเกจ
+//   รอบ 16ค: Z = ผูก/ถอดช่องทาง (แผงแชท · resolve · identities) · I = นำเข้าไฟล์ · E = ลบข้อมูลที่ลูกค้าขอไว้ก่อน · W = ปุ่มหน้าเว็บส่งคนกดจริง
 // คู่กับชุดฐานจริง scripts/qc-member-branch-scope.mts · รัน: pnpm exec tsx scripts/qc-member-branch-scope-unit.mts
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -17,6 +18,8 @@ const chk = (id: string, name: string, ok: unknown, detail: unknown = "") => {
 let T: Record<string, Any[]> = {};
 let writes: string[] = [];
 let ids = 0;
+/** "ตาราง.คำสั่ง" ที่ให้ล้มเหมือนฐานมีปัญหา */
+let BOOM = "";
 const REL: Record<string, Record<string, [string, string]>> = {
   stampEvent: { progress: ["stampCardProgress", "progressId"] },
   stampCardProgress: { card: ["stampCard", "cardId"] },
@@ -34,6 +37,7 @@ const hit = (m: string, r: Any, w: Any): boolean => Object.entries(w ?? {}).ever
   if (rel) { const p = (T[rel[0]] ?? []).find((x) => x.id === r[rel[1]]); return !!p && hit(rel[0], p, v); }
   if (!isObj(v)) return same(r[k], v);
   if (Array.isArray(v.path)) return same(v.path.reduce((o: Any, x: string) => o?.[x], r[k]), v.equals); // ช่อง JSON
+  if (v.mode === "insensitive") return typeof r[k] === "string" && r[k].toLowerCase() === String(v.equals ?? "\u0000").replace(/\\(.)/g, "$1").toLowerCase(); // ciEquals
   if (!Object.keys(v).some((x) => COND.includes(x))) return hit(m, r, v); // คีย์ผสมแบบ a_b
   return Object.entries(v).every(([o, x]: [string, Any]) => (o === "in" ? x.includes(r[k]) : o === "notIn" ? !x.includes(r[k]) : o === "not" ? !same(r[k], x) : o === "gt" ? r[k] > x : o === "gte" ? r[k] >= x : o === "lt" ? r[k] < x : o === "lte" ? r[k] <= x : o === "equals" ? same(r[k], x) : String(r[k]).startsWith(x)));
 });
@@ -52,6 +56,7 @@ const table = (m: string) => new Proxy({}, { get: (_t, op: string) => async (a: 
   if (op === "count") return found().length;
   if (op === "aggregate") return { _sum: {}, _count: { _all: found().length } };
   if (op === "groupBy") return [];
+  if (BOOM === `${m}.${op}`) throw new Error("ฐานล่ม");
   writes.push(`${m}.${op}`);
   const make = (d: Any) => { const r = put({ id: `n${++ids}`, createdAt: new Date(), updatedAt: new Date() }, d); rows.push(r); return r; };
   if (op === "create") return out(m, make(a.data), a);
@@ -399,6 +404,166 @@ await section("Y12", async () => {
   const go = async (a: Any, input: Any, id = "rA") => { reset(); const r = await run(() => call("rewards.fulfil", a, { id }, input)); return { ...r, at: T.rewardRedemption!.find((x) => x.id === id)?.fulfilledUnitId ?? null, wrote: writes.length }; };
   const [none, noneGhost, uc, sole, boss] = [await go(two, {}), await go(two, {}, "ghost"), await go(two, { unitId: "uc" }), await go(staffA, {}), await go(FREE["เจ้าของ"], {})];
   chk("Y12.1", "ส่งมอบผ่านข้อเสนอ: ดูแลหลายสาขาไม่บอกสาขา = 422 ให้ระบุสาขา ไม่เดาสาขาแรก (ใบไม่มีจริงตอบเหมือนกัน) · บอกแล้วได้ · สาขาเดียว = สาขานั้น · เจ้าของเดิม", none.status === 422 && none.msg.includes("สาขา") && none.wrote === 0 && noneGhost.msg === none.msg && uc.at === "uc" && sole.at === "ua" && boss.ok, [none, noneGhost, uc, sole, boss]);
+});
+
+console.log("\n── Z ผูกช่องทาง: ผูกได้ = ล็อกอินเป็นลูกค้าคนนั้นได้ (แผงแชท · resolve · identities · ถอด) ──");
+const chatA = (await import("@/lib/modules/member/chat-actions")) as Any;
+const bridge = (await import("@/lib/modules/member/chat-bridge")) as Any;
+const custSession = (await import("@/lib/modules/member/customer-session")) as Any;
+const cust = (id: string) => T.customer!.find((c) => c.id === id)!;
+const field = (key: string, type = "TEXT", x: Any = {}) => ({ id: `f-${key}`, tenantId: "t", systemId: "sys", objectKey: "customer", sectionId: "sec", sortOrder: 0, key, systemKey: key, isSystem: true, label: key, type, options: {}, archivedAt: null, required: false, unique: key === "phone" || key === "email", trackHistory: false, ...x });
+/** ห้องแชทไลน์ "Umine" ที่ยังไม่ผูก · เบอร์: mA 0811 · mB 0855 · mVisit 0866 · mNone 0877 */
+const world = (sw = false, policy = false) => {
+  reset(sw, policy);
+  T.tenant = [{ id: "t", slug: "shop" }]; T.memberChannelIdentity = []; T.customerSession = []; T.partyMergeCandidate = [];
+  T.memberField = [field("phone", "PHONE"), field("email", "EMAIL"), field("firstName"), field("homeUnitId", "LOOKUP", { options: { target: "UNIT" } })];
+  T.chatContact = [{ id: "ct", tenantId: "t", channel: "LINE", externalUserId: "Umine", displayName: "ทดสอบ", phone: null, email: null, customerId: null, partyId: null }];
+  T.chatConversation = [{ id: "cv", tenantId: "t", systemId: "chat", contactId: "ct" }]; T.chatSetting = [{ systemId: "chat", memberSystemId: "sys" }];
+  Object.entries({ mA: "0811111111", mB: "0855555555", mVisit: "0866666666", mNone: "0877777777" }).forEach(([id, phone]) => { cust(id).phone = phone; });
+  cust("mB").email = "b_1@x.com";
+  writes = [];
+};
+const idRow = (customerId: string, x: Any = {}) => ({ id: `id-${customerId}`, tenantId: "t", customerId, channel: "LINE", externalId: "Umine", displayName: null, contactId: null, verified: false, linkedBy: "MANUAL", linkedAt: new Date(NOW), lastSeenAt: null, ...x });
+const loginAs = async () => { const r = await custSession.loginWithLine("shop", { lineUserId: "Umine" }); return r.needsJoin ? null : T.customerSession!.at(-1)?.customerId ?? "?"; };
+const owners = () => T.memberChannelIdentity!.map((r) => r.customerId).join();
+await section("Z1", async () => {
+  const link = async (a: Any, customerId: string, o: Any = {}) => { world(o.sw); if (o.held) T.memberChannelIdentity = [idRow(o.held)]; if (o.room) T.chatContact![0].customerId = o.room; SESSION = a; const r = await chatA.linkContactAction("cv", { contactId: "ct", customerId, method: "MANUAL" }); return { ok: r.ok, reason: r.reason ?? "", wrote: writes.length, login: await loginAs(), room: T.chatContact![0].customerId }; };
+  const bad: unknown[] = [];
+  for (const sw of [false, true]) {
+    const ghost = await link(staffA, "ghost", { sw });
+    for (const m of ["mB", "mVisit", "mNone", "mSys2"]) { const r = await link(staffA, m, { sw }); if (r.ok || r.wrote || r.login || r.reason !== ghost.reason || !r.reason.startsWith("ไม่พบ")) bad.push([sw, m, r, ghost.reason]); }
+    for (const held of ["mB", "mVisit", "mNone"]) { const r = await link(staffA, "mA", { sw, held }); if (r.ok || r.wrote || r.login !== held || !r.reason.startsWith("ไม่พบ")) bad.push([sw, "ย้ายแถวของ", held, r]); }
+    const room = await link(staffA, "mA", { sw, room: "mB" }); if (room.ok || room.wrote || !room.reason.startsWith("ไม่พบ")) bad.push([sw, "ห้องที่ผูก mB อยู่", room]);
+  }
+  chk("Z1.1", "แผงแชท \"ผูกกับสมาชิก\": คนจำกัดสาขาผูกให้ลูกค้าที่ไม่ได้สังกัดสาขาตนไม่ได้ (รวมแค่เคยแวะ) และแย่งไลน์/ห้องที่เป็นของลูกค้าสาขาอื่นไม่ได้ · \"ไม่พบ\" ไม่เขียน ล็อกอินไม่ได้ · สวิตช์ไม่มีผล", bad.length === 0, bad);
+  const yes = [await link(staffA, "mA"), await link(staffA, "mA2", { held: "mA" }), await link(FREE["เจ้าของ"], "mB"), await link(FREE["ไม่จำกัด *"], "mA", { held: "mB" }), await link(FREE["ไม่จำกัด []"], "mNone", { room: "mB" })];
+  chk("Z1.2", "แผงแชทผูก: ลูกค้าสาขาตน (รวมย้ายระหว่างคนในสาขาตน) · เจ้าของ/ไม่จำกัดสาขา = ได้เหมือนเดิม", yes.every((r) => r.ok) && yes.map((r) => r.login).join() === "mA,mA2,mB,mA,mNone", yes);
+  const auto = async (a: Any, phone: string, room?: string) => { world(); T.chatContact![0].phone = phone; if (room) T.chatContact![0].customerId = room; SESSION = a; const r = await chatA.linkContactAction("cv", { contactId: "ct", method: "AUTO" }); return [r.ok, r.data?.customerId ?? null, await loginAs()]; };
+  const autos = [await auto(staffA, "0855555555"), await auto(staffA, "0866666666"), await auto(staffA, "0811111111"), await auto(FREE["เจ้าของ"], "0855555555"), await auto(staffA, "", "mB")];
+  world(); T.chatContact![0].phone = "0855555555"; await bridge.linkContact({ ...ctx, actorUserId: null }, { contactId: "ct" });
+  chk("Z1.3", "แผงแชทแบบจับคู่เอง (AUTO) กดโดยคน: เบอร์ของคนสาขาอื่น = ไม่ผูก · สาขาตน/เจ้าของ = ผูก · งานอัตโนมัติของแชท (ไม่มีคนกด) เหมือนเดิม", JSON.stringify(autos) === JSON.stringify([[true, null, null], [true, null, null], [true, "mA", "mA"], [true, "mB", "mB"], [true, null, null]]) && owners() === "mB", [autos, owners()]);
+});
+await section("Z2", async () => {
+  const go = async (a: Any, phone: string, o: Any = {}) => { world(o.sw); if (o.held) T.memberChannelIdentity = [idRow(o.held)]; const before = T.customer!.length; SESSION = a; const r = await chatA.registerFromChatAction("cv", { contactId: "ct", firstName: "ใหม่", phone }); return { ok: r.ok, reason: r.reason ?? "", made: T.customer!.length - before, wrote: writes.length, login: await loginAs(), home: T.customer!.find((c) => c.firstName === "ใหม่")?.homeUnitId ?? null }; };
+  const bad: unknown[] = [];
+  for (const sw of [false, true]) for (const p of ["0855555555", "0866666666", "0877777777"]) { const r = await go(staffA, p, { sw }); if (r.ok || r.wrote || r.login || !r.reason.includes("ให้ผู้จัดการตรวจ")) bad.push([sw, p, r]); }
+  const held = await go(staffA, "0899999999", { held: "mB" });
+  if (held.ok || held.made || held.login !== "mB") bad.push(["ไลน์นี้เป็นของ mB แต่สมัครเบอร์ใหม่", held]);
+  chk("Z2.1", "สมัครใหม่จากแชทด้วยเบอร์ของลูกค้าสาขาอื่น/ไม่มีสังกัด: ไม่ผูก ไม่เขียน บอกให้ผู้จัดการตรวจ · ห้องที่ไลน์เป็นของลูกค้าสาขาอื่น = ไม่สร้างคนใหม่มาแย่ง", bad.length === 0, bad);
+  const two = { ...staffA, unitAccess: ["ua", "uc"] };
+  const yes = [await go(staffA, "0899999999"), await go(staffA, "0811111111"), await go(two, "0899999999"), await go(FREE["เจ้าของ"], "0899999999"), await go(FREE["เจ้าของ"], "0855555555")];
+  chk("Z2.2", "สมัครจากแชท: คนใหม่/คนเดิมสาขาตน = ผูกให้ · เจ้าของผูกคนเดิมได้ทุกสาขา · สังกัดของคนใหม่ = สาขาเดียวที่ผู้กดดูแล (หลายสาขา/เจ้าของ = ว่างเหมือนเดิม)", yes.every((r) => r.ok && r.login) && JSON.stringify(yes.map((r) => [r.made, r.home])) === JSON.stringify([[1, "ua"], [0, null], [1, null], [1, null], [0, null]]) && yes[4]!.login === "mB", yes);
+});
+await section("Z3", async () => {
+  const go = async (a: Any, input: Any, o: Any = {}) => { world(o.sw); if (o.held) T.memberChannelIdentity = [idRow(o.held)]; const r = await run(() => call("members.resolve", a, {}, { channel: "LINE", externalId: "Umine", ...input })); return { status: r.status, id: r.val?.customerId ?? null, by: r.val?.matchedBy ?? null, linked: !!r.val?.identityId, wrote: writes.length, login: await loginAs() }; };
+  const visit = [await go(staffA, { phone: "0866666666" }), await go(staffA, { phone: "0866666666" }, { held: "mVisit" }), await go(staffA, { verified: true }, { held: "mVisit" })];
+  chk("Z3.1", "members.resolve กับคนที่แค่เคยแวะ: ยังตอบว่าเป็นใคร (อ่านเหมือนเดิม) แต่ไม่ผูก ไม่เขียนแถว", visit.every((r) => r.id === "mVisit" && !r.linked && !r.wrote) && visit.map((r) => r.by).join() === "PHONE,PHONE,CHANNEL_ID" && visit[0]!.login === null, visit);
+  const clash = await go(staffA, { phone: "0811111111" }, { held: "mVisit" });
+  const far = [await go(staffA, { phone: "0855555555" }), await go(staffA, { phone: "0811111111" }, { held: "mB" })];
+  chk("Z3.2", "members.resolve: ไลน์ของคนที่แค่เคยแวะ + เบอร์คนสาขาตน = 409 ไม่เขียนอะไร · คนสาขาอื่น = ไม่พบเหมือนเดิม", clash.status === 409 && !clash.wrote && clash.login === "mVisit" && far.every((r) => r.status === 200 && r.id === null && !r.wrote), [clash, far]);
+  const yes = [await go(staffA, { phone: "0811111111" }), await go(FREE["เจ้าของ"], { phone: "0866666666" })];
+  chk("Z3.3", "members.resolve: สาขาตน/เจ้าของ ผูกได้เหมือนเดิม", yes[0]!.login === "mA" && yes[1]!.login === "mVisit" && yes.every((r) => r.linked), yes);
+});
+await section("Z4", async () => {
+  const link = (m: string) => run(() => call("members.identities.link", staffA, { id: m }, { channel: "LINE", externalId: "Umine" }));
+  const setMail = (m: string, email: string) => run(() => profile.updateMember(ctx, staffA, m, { fields: { email } }));
+  // ข้อมูลที่ซ้ำอยู่ก่อนแล้ว: mA ไม่มีเบอร์ อีเมลต่างตัวพิมพ์กับ mB
+  world(); cust("mA").phone = null; cust("mA").email = "B_1@x.com";
+  const dup = await link("mA");
+  chk("Z4.1", "ผูกไลน์ให้สมาชิกที่อีเมลไปตรงกับคนอื่น (ต่างตัวพิมพ์) = ปฏิเสธก่อนเขียน ไม่มีแถวค้างของอีกคน ล็อกอินไม่ได้", !dup.ok && T.memberChannelIdentity!.length === 0 && !writes.length && (await loginAs()) === null, [dup, T.memberChannelIdentity, writes]);
+  world(); cust("mA").phone = null; cust("mA").email = "Me@X.com";
+  const odd = await link("mA");
+  chk("Z4.2", "สมาชิกที่อีเมลมีตัวพิมพ์ใหญ่ (ไม่ซ้ำใคร) ผูกได้ ลงที่ตัวเขาเอง", odd.ok && odd.val.customerId === "mA" && (await loginAs()) === "mA", odd);
+  world();
+  const near = await setMail("mA", "B_1@X.com");
+  const wild = await setMail("mA", "bX1@x.com");
+  const lit = await setMail("mA", "b%@x.com");
+  chk("Z4.3", "ตั้งอีเมลที่ซ้ำคนอื่นแบบต่างตัวพิมพ์ไม่ได้ · อักษร _ % ในอีเมลไม่ถูกตีความเป็นตัวแทน", !near.ok && near.msg !== "" && wild.ok && lit.ok, [near, wild, lit]);
+  world(); cust("mA").email = "B_1@x.com";
+  const keep = [await run(() => profile.updateMember(ctx, staffA, "mA", { fields: { email: "B_1@x.com", firstName: "แก้ได้" } })), await setMail("mA", "b_1@X.com"), await setMail("mA", "b_1@x.com")];
+  chk("Z4.4", "ข้อมูลเดิมที่ซ้ำอยู่แล้วยังแก้ช่องอื่นได้ (อีเมลไม่เปลี่ยนคน = ไม่ตรวจ) · เปลี่ยนให้ตรงกันทุกตัวอักษรยังไม่ได้เหมือนเดิม", keep[0]!.ok && cust("mA").firstName === "แก้ได้" && keep[1]!.ok && !keep[2]!.ok, keep);
+  world(); cust("mB").email = "Mix_1@X.com";
+  const old = await run(() => members.updateCustomer({ tenantId: "t" }, staffA, "mA", { email: "mix_1@x.com" }));
+  chk("Z4.5", "หน้าแก้ข้อมูลแบบเดิม: อีเมลซ้ำคนอื่นแบบต่างตัวพิมพ์ = ไม่ได้เหมือนกัน", !old.ok, old);
+});
+await section("Z5", async () => {
+  const go = async (a: Any, owner: string, id = `id-${owner}`) => { world(); T.memberChannelIdentity = [idRow(owner)]; const r = await run(() => call("members.identities.unlink", a, { id: owner, identityId: id }, {})); return { ...r, left: T.memberChannelIdentity!.length }; };
+  const ghost = await go(A, "mB", "ghost");
+  const no = [await go(A, "mB"), await go(A, "mVisit"), await go(A, "mNone"), await go(A, "mSys2"), await go(FREE["เจ้าของ"], "mSys2")];
+  const yes = [await go(A, "mA"), await go(FREE["เจ้าของ"], "mB"), await go(FREE["ไม่จำกัด *"], "mNone")];
+  chk("Z5.1", "ถอดไลน์: ลูกค้านอกสาขา/คนละระบบสมาชิก = ไม่พบเท่าแถวที่ไม่มีจริง แถวยังอยู่ · สาขาตน/เจ้าของ/ไม่จำกัด = ได้", ghost.status === 404 && no.every((r) => r.status === 404 && r.msg === ghost.msg && r.left === 1) && yes.every((r) => r.ok && r.left === 0), [ghost, no, yes]);
+});
+
+console.log("\n── I นำเข้าไฟล์ ──");
+const importA = (await import("@/lib/modules/member/import-actions")) as Any;
+await section("I1", async () => {
+  const map = { p: "phone", n: "firstName", h: "homeUnitId" };
+  const go = async (a: Any, rows: Any[], onDuplicate: string, homeUnitId?: string) => { world(); SESSION = a; const r = await importA.importMembersAction({ systemId: "sys", rows, mapping: map, options: { onDuplicate, ...(homeUnitId ? { homeUnitId } : {}) } }); return { ...(r.data ?? { reason: r.reason }), at: r.data?.errors?.map((e: Any) => e.row).join() ?? "", audit: T.auditLog!.filter((x) => x.action === "member.import").length, homes: T.customer!.filter((c) => /^ใหม่/.test(c.firstName ?? "")).map((c) => c.homeUnitId) }; };
+  const fresh = (h: string[]) => h.map((x, i) => ({ p: `089000000${i}`, n: `ใหม่${i}`, h: x }));
+  const made = await go(A, fresh(["ua", "ub", "ua"]), "skip");
+  const moved = await go(A, [{ p: "0890000001", n: "ใหม่1", h: "ua" }, { p: "0811111111", n: "ย้าย", h: "ub" }, { p: "0890000003", n: "ใหม่3", h: "ua" }], "update");
+  chk("I1.1", "แถวที่ระบุสาขาที่ไม่ได้ดูแล (สร้างใหม่ · แก้คนเดิม) = แถวผิดพลาดแถวเดียว แถวอื่นเดินต่อ มีสรุปและบันทึก · ลูกค้าเดิมไม่ถูกย้าย/แก้", made.created === 2 && made.failed === 1 && made.at === "2" && made.audit === 1 && moved.created === 2 && moved.updated === 0 && moved.at === "2" && moved.audit === 1 && cust("mA").homeUnitId === "ua" && cust("mA").firstName !== "ย้าย", [made, moved]);
+  world(); SESSION = A;
+  const pv = await importA.previewImportAction({ systemId: "sys", rows: fresh(["ua", "ub"]), mapping: map });
+  chk("I1.2", "ตรวจไฟล์ก่อนนำเข้าบอกแถวเดียวกันว่าผิด", pv.data?.ok === 1 && pv.data?.err === 1 && pv.data.sample[1].status === "err", pv);
+  const sole = [await go(A, fresh([""]), "skip"), await go({ ...A, unitAccess: ["ua", "uc"] }, fresh([""]), "skip"), await go(FREE["เจ้าของ"], fresh(["", "ub"]), "skip"), await go({ ...A, unitAccess: ["ua", "uc"] }, fresh(["", "ua"]), "skip", "uc")];
+  chk("I1.3", "ไม่ระบุสาขา: ดูแลสาขาเดียว = สังกัดสาขานั้น · หลายสาขา/เจ้าของ = ว่างเหมือนเดิม · ที่ระบุมา (ทั้งไฟล์/รายแถว) = ตามที่ระบุ", JSON.stringify(sole.map((r) => r.homes)) === JSON.stringify([["ua"], [null], [null, "ub"], ["uc", "ua"]]), sole);
+  const boom = async (table: string, onDuplicate: string, phone: string) => { world(); SESSION = A; BOOM = table; const r = await importA.importMembersAction({ systemId: "sys", rows: [{ p: phone, n: "x", h: "ua" }], mapping: map, options: { onDuplicate } }).finally(() => { BOOM = ""; }); return [r.ok, r.data ?? null]; };
+  const err = [await boom("customer.update", "update", "0811111111"), await boom("customer.create", "skip", "0890000001")];
+  const noPerm = await go({ ...staffA, permissions: { "member.customer.import": true, "member.customer.read": true } }, fresh(["ua"]), "skip");
+  chk("I1.4", "ข้อผิดพลาดที่ไม่ใช่เรื่องสาขา (ฐานล่ม · ไม่มีสิทธิ์สร้างสมาชิก) ยังโผล่ ไม่ถูกกลืนเป็นแถวผิดพลาด", err.every((x) => x[0] === false) && !!noPerm.reason, [err, noPerm]);
+});
+
+console.log("\n── E ลบข้อมูล: ลูกค้าขอไว้ก่อน แล้วร้านกดลบ ──");
+await section("E1", async () => {
+  const me = (m: string) => ({ userId: "", role: "CUSTOMER", unitAccess: [], permissions: {}, customerId: m });
+  const state = () => T.memberPrivacyRequest!.map((r) => `${r.type}:${r.status}`).join();
+  const erased = (m: string) => cust(m).name === privacy.ERASED_NAME && cust(m).phone === null;
+  world(); await privacy.requestErase(ctx, me("mB"), "mB", "LIFF");
+  const twice = await run(() => privacy.requestErase(ctx, me("mB"), "mB", "LIFF"));
+  const before = [erased("mB"), state()];
+  const boss = await run(() => privacy.requestErase(ctx, FREE["เจ้าของ"], "mB", "STAFF"));
+  chk("E1.1", "ไม่มีสายอนุมัติ: ลูกค้าขอเอง = ค้างรอร้าน (ขอซ้ำไม่ลบ) · เจ้าของกดลบ = ลบจริง ปิดคำขอค้างของลูกค้า ไม่เกิดคำขอซ้อน", JSON.stringify(before) === JSON.stringify([false, "ERASE:PENDING"]) && twice.val?.status === "PENDING" && boss.val?.status === "DONE" && erased("mB") && state() === "ERASE:DONE", [before, twice, boss, state()]);
+  world(); await privacy.requestErase(ctx, me("mB"), "mB", "LIFF");
+  const no = [await run(() => privacy.requestErase(ctx, staffA, "mB", "STAFF")), await run(() => privacy.requestErase(ctx, { ...FREE["ไม่จำกัด []"], permissions: { "member.customer.read": true } }, "mB", "STAFF"))];
+  chk("E1.2", "คนจำกัดสาขาอื่น/คนไม่มีสิทธิ์ลบ กดไม่ได้ คำขอของลูกค้ายังค้าง", no[0]!.status === 404 && no[1]!.status === 403 && !erased("mB") && state() === "ERASE:PENDING", [no, state()]);
+  world(); await privacy.requestErase(ctx, me("mB"), "mB", "LIFF"); T.memberPrivacyRequest!.push({ id: "old", tenantId: "t", customerId: "mB", type: "DELETE", status: "APPROVED", createdAt: new Date(NOW - 9e6) });
+  await privacy.eraseMember(ctx, "mB", { requestId: "old" });
+  const both = state();
+  world(); await privacy.requestErase(ctx, me("mA"), "mA", "LIFF"); await privacy.requestErase(ctx, me("mB"), "mB", "LIFF"); await privacy.eraseMember(ctx, "mB");
+  chk("E1.3", "ลบแล้วปิดคำขอค้างของคนนั้นครบทั้งสองชนิด · คำขอของคนอื่นไม่ถูกแตะ", both === "ERASE:DONE,DELETE:DONE" && state() === "ERASE:PENDING,ERASE:DONE", [both, state()]);
+  world(false, true); const own = await run(() => privacy.requestErase(ctx, me("mB"), "mB", "LIFF"));
+  const wait = await run(() => privacy.requestErase(ctx, FREE["เจ้าของ"], "mB", "STAFF"));
+  const mid = [erased("mB"), state(), T.approvalRequest!.length];
+  await privacy.applyEraseApproved(ctx, { requestId: own.val.requestId, approved: true });
+  chk("E1.4", "มีสายอนุมัติ: เจ้าของกดซ้ำ = คืนคำขอเดิม รออนุมัติ ไม่ลบ ไม่ยื่นซ้อน · อนุมัติแล้วลบและปิดคำขอ (ชนิดที่ลูกค้าขอเอง)", wait.val?.status === "PENDING" && wait.val?.requestId === own.val?.requestId && wait.val?.approvalRequestId === own.val?.approvalRequestId && JSON.stringify(mid) === JSON.stringify([false, "ERASE:PENDING", 1]) && erased("mB") && state() === "ERASE:DONE", [own, wait, mid, state()]);
+  world(); await privacy.requestErase(ctx, me("mB"), "mB", "LIFF"); T.approvalPolicy = [{ id: "pe", tenantId: "t", entityType: "member.erase", active: true, unitId: null, systemId: null, minAmountSatang: null, maxAmountSatang: null, steps: [{ order: 1, approverRole: "OWNER" }] }];
+  const late = [await run(() => privacy.requestErase(ctx, FREE["เจ้าของ"], "mB", "STAFF")), await run(() => privacy.requestErase(ctx, FREE["เจ้าของ"], "mB", "STAFF"))];
+  chk("E1.5", "ร้านเพิ่งตั้งสายอนุมัติหลังลูกค้าขอ: เจ้าของกด = คำขอเดิมเข้าสายอนุมัติครั้งเดียว ไม่ลบทันที", late.every((r) => r.val?.status === "PENDING" && r.val?.approvalRequestId) && T.approvalRequest!.length === 1 && !erased("mB") && state() === "ERASE:PENDING", [late, state()]);
+});
+
+console.log("\n── W ปุ่มหน้าเว็บส่งคนกดจริง ──");
+await section("W1", async () => {
+  const subA = (await import("@/lib/modules/member/subscription-actions")) as Any;
+  const custA = (await import("@/lib/modules/member/customer-actions")) as Any;
+  const dupA = (await import("@/lib/modules/member/duplicates-actions")) as Any;
+  const form = (o: Record<string, string>) => { const f = new FormData(); Object.entries(o).forEach(([k, v]) => f.set(k, v)); return f; };
+  const join = async (a: Any, customerId: string) => { reset(); T.memberSubscription = []; SESSION = a; const r = await run(() => subA.subscribeAction(form({ systemId: "sys", customerId, planId: "plan" }))); return [r.status, T.memberSubscription!.length]; };
+  const quit = async (a: Any, subId: string) => { reset(); SESSION = a; const r = await run(() => subA.cancelSubscriptionAction(form({ systemId: "sys", subId }))); return [r.status, T.memberSubscription!.find((x) => x.id === subId)?.status]; };
+  const got = [await join(staffA, "mB"), await join(staffA, "mVisit"), await join(staffA, "mA"), await join(FREE["เจ้าของ"], "mB"), await quit(staffA, "sB"), await quit(staffA, "sA"), await quit(FREE["เจ้าของ"], "sB")];
+  chk("W1.1", "แพ็กเกจ (สมัคร/ยกเลิก): คนจำกัดสาขากับลูกค้าสาขาอื่น = ไม่พบ ไม่เขียน · สาขาตน/เจ้าของได้", JSON.stringify(got) === JSON.stringify([[404, 0], [404, 0], [200, 1], [200, 1], [404, "ACTIVE"], [200, "CANCELLED"], [200, "CANCELLED"]]), got);
+  const edit = async (a: Any, customerId: string) => { reset(); SESSION = a; const r = await custA.updateCustomerAction({ status: "idle" }, form({ customerId, name: "ใหม่" })); return [r.status, r.message ?? "", cust(customerId)?.name === "ใหม่"]; };
+  const [far, visit, ghost, near, boss] = [await edit(staffA, "mB"), await edit(staffA, "mVisit"), await edit(staffA, "ghost"), await edit(staffA, "mA"), await edit(FREE["เจ้าของ"], "mB")];
+  chk("W1.2", "แก้ข้อมูลหน้าเดิม: ใช้สาขาของคนที่กดจริง", [far, visit].every((x) => x[0] === "error" && !x[2] && x[1] === ghost![1]) && near![2] === true && boss![2] === true, [far, visit, ghost, near, boss]);
+  const pairs = async (a: Any, sw = false) => { reset(sw); ["mA", "mA2", "mB", "mVisit"].forEach((id) => { cust(id).partyId = `p-${id}`; }); T.partyMergeCandidate = [["mA", "mA2"], ["mA", "mVisit"], ["mA2", "mB"]].map(([x, y]) => ({ id: `${x}+${y}`, tenantId: "t", status: "OPEN", partyAId: `p-${x}`, partyBId: `p-${y}`, reason: "PHONE" })); SESSION = a; const r = await dupA.findDuplicatesAction({ systemId: "sys" }); return r.ok ? r.data.map((x: Any) => x.id).join(" ") : r.reason; };
+  const seen = [await pairs(A), await pairs(A, true), await pairs(FREE["เจ้าของ"])];
+  chk("W1.3", "หน้าตัวซ้ำ: คนจำกัดสาขาเห็นเฉพาะคู่ที่กดรวมได้จริง (คนที่แค่เคยแวะไม่นับ) · เจ้าของเห็นครบ", seen[0] === "mA+mA2" && seen[1] === "mA+mA2" && seen[2] === "mA+mA2 mA+mVisit mA2+mB", seen);
+});
+await section("W2", async () => {
+  reset(); const c = await run(() => call("coupons.issuePerMember", A, { id: "cp" }, { customerIds: ["mA", " mA ", "mA", "mA2"] }));
+  const made = T.coupon!.length - 1;
+  reset(); const v0 = T.voucher!.length; const v = await run(() => call("vouchers.issue", A, {}, { customerIds: ["mA", "mA", "mA2"], origin: "MANUAL", adhoc: { kind: "FIXED", value: 500, validDays: 30 } }));
+  chk("W2.1", "ชื่อผู้รับซ้ำ: คูปองรายคน/voucher ออกคนละหนึ่งใบ", c.ok && made === 2 && v.ok && T.voucher!.length - v0 === 2, [c, made, v, T.voucher!.length - v0]);
 });
 
 console.log(`\n===== รอบ 16 สาขาของมูลค่า (ฐานปลอม) =====\nผ่าน ${n - fails.length}/${n}`);
