@@ -23,6 +23,7 @@ import { MemberForbiddenError, MemberInputError } from "./errors";
 import { journeyReportRows } from "./journeys";
 import { memberSourceLabel } from "./member-source-labels";
 import type { MemberCtx } from "./profile";
+import { lockMemberSettings } from "./settings-lock";
 import {
   DAY_MS,
   REPORT_SCHEDULE_DEFAULT,
@@ -758,14 +759,8 @@ function normalizeEmails(raw: unknown): string[] {
   return out;
 }
 
-export async function setReportSchedule(ctx: MemberCtx, actor: MemberActor, input: ReportScheduleInput): Promise<ReportSchedule> {
-  if (!hasMemberPerm(actor, "member.settings.manage")) {
-    throw new MemberForbiddenError("บัญชีของคุณยังไม่ได้รับสิทธิ์ตั้งเวลาส่งรายงาน — ขอสิทธิ์ \"ตั้งค่าระบบสมาชิก\" จากเจ้าของร้านก่อน");
-  }
-  const patch = (input ?? {}) as Record<string, unknown>;
-  const sys = await prisma.appSystem.findFirst({ where: { id: ctx.systemId, tenantId: ctx.tenantId, type: "MEMBER" }, select: { settings: true } });
-  if (!sys) throw new MemberInputError("ไม่พบระบบสมาชิกนี้ในร้าน — รีเฟรชหน้าแล้วลองใหม่");
-  const cur = readSchedule(sys.settings);
+/** ค่าเดิม + ช่องที่ส่งมา (ตรวจทุกช่อง · ผิด = โยน ยังไม่มีอะไรถูกเขียน) */
+function patchedSchedule(cur: ReportSchedule, patch: Record<string, unknown>): ReportSchedule {
   const next: ReportSchedule = { ...cur, emails: [...cur.emails], tabs: [...cur.tabs] };
 
   if (patch.emails !== undefined) next.emails = normalizeEmails(patch.emails);
@@ -788,8 +783,21 @@ export async function setReportSchedule(ctx: MemberCtx, actor: MemberActor, inpu
   if (next.enabled && next.emails.length === 0) {
     throw new MemberInputError("เปิดส่งอัตโนมัติต้องมีอีเมลผู้รับอย่างน้อย 1 รายการ");
   }
-  await prisma.appSystem.update({ where: { id: ctx.systemId }, data: { settings: withSchedule(sys.settings, next) } });
   return next;
+}
+
+export async function setReportSchedule(ctx: MemberCtx, actor: MemberActor, input: ReportScheduleInput): Promise<ReportSchedule> {
+  if (!hasMemberPerm(actor, "member.settings.manage")) {
+    throw new MemberForbiddenError("บัญชีของคุณยังไม่ได้รับสิทธิ์ตั้งเวลาส่งรายงาน — ขอสิทธิ์ \"ตั้งค่าระบบสมาชิก\" จากเจ้าของร้านก่อน");
+  }
+  const patch = (input ?? {}) as Record<string, unknown>;
+  return prisma.$transaction(async (tx) => {
+    const locked = await lockMemberSettings(tx, ctx);
+    if (!locked) throw new MemberInputError("ไม่พบระบบสมาชิกนี้ในร้าน — รีเฟรชหน้าแล้วลองใหม่");
+    const next = patchedSchedule(readSchedule(locked.root), patch);
+    await tx.appSystem.update({ where: { id: ctx.systemId }, data: { settings: withSchedule(locked.root, next) } });
+    return next;
+  });
 }
 
 export type ReportEmailRequest = {
@@ -825,7 +833,7 @@ async function reportLink(systemId: string): Promise<string> {
 /**
  * cron รายชั่วโมง (`platform/cron.ts` → `memberReportsEmail`) — ทุกระบบ MEMBER ที่เปิดส่ง:
  * ชั่วโมงไทยของ now ≥ hour และยังไม่ได้ส่งวันไทยนี้ → อีเมล 1 ฉบับ/ระบบ แล้วบันทึก lastSentDate
- * 🔴 จองวันก่อนส่งด้วย compare-and-set (`updatedAt` เดิม) ⇒ cron ซ้อนกันไม่ส่งซ้ำ · ส่งพังคืนค่าเดิมให้รอบถัดไปลองใหม่
+ * 🔴 จองวันก่อนส่งใต้ล็อกแถว (อ่านตารางส่งซ้ำหลังได้ล็อก) ⇒ cron ซ้อนกันไม่ส่งซ้ำ และไม่ทับค่าที่คนเพิ่งบันทึก · ส่งพังคืนค่าเดิมให้รอบถัดไปลองใหม่
  */
 export async function runScheduledReports(opts: { now?: Date; deps?: { email?: ReportEmailSender } } = {}): Promise<{ sent: number; skipped: number; failed: number }> {
   const now = nowOf(opts);
@@ -834,27 +842,28 @@ export async function runScheduledReports(opts: { now?: Date; deps?: { email?: R
   const send = opts.deps?.email ?? defaultEmailSender;
   const systems = await prisma.appSystem.findMany({
     where: { type: "MEMBER", active: true, settings: { path: ["member", "reports", "schedule", "enabled"], equals: true } },
-    select: { id: true, tenantId: true, name: true, settings: true, updatedAt: true },
+    select: { id: true, tenantId: true, name: true, settings: true },
     take: 1000,
   });
   let sent = 0;
   let skipped = 0;
   let failed = 0;
   for (const sys of systems) {
-    const schedule = readSchedule(sys.settings);
-    if (!schedule.enabled || schedule.emails.length === 0 || hourNow < schedule.hour || schedule.lastSentDate === today) {
-      skipped += 1;
-      continue;
-    }
-    const claimed = await prisma.appSystem.updateMany({
-      where: { id: sys.id, updatedAt: sys.updatedAt },
-      data: { settings: withSchedule(sys.settings, { ...schedule, lastSentDate: today }) },
-    });
-    if (claimed.count !== 1) {
-      skipped += 1;
-      continue;
-    }
+    const due = (s: ReportSchedule): boolean => s.enabled && s.emails.length > 0 && hourNow >= s.hour && s.lastSentDate !== today;
     const ctx: MemberCtx = { tenantId: sys.tenantId, systemId: sys.id, actorUserId: null };
+    const schedule = !due(readSchedule(sys.settings))
+      ? null
+      : await prisma.$transaction(async (tx) => {
+          const locked = await lockMemberSettings(tx, ctx);
+          const cur = readSchedule(locked?.root);
+          if (!locked || !due(cur)) return null;
+          await tx.appSystem.updateMany({ where: { id: sys.id }, data: { settings: withSchedule(locked.root, { ...cur, lastSentDate: today }) } });
+          return cur;
+        });
+    if (!schedule) {
+      skipped += 1;
+      continue;
+    }
     try {
       const [tenant, ov, link] = await Promise.all([
         prisma.tenant.findUnique({ where: { id: sys.tenantId }, select: { name: true } }),
@@ -883,9 +892,12 @@ export async function runScheduledReports(opts: { now?: Date; deps?: { email?: R
     } catch (e) {
       failed += 1;
       // คืนวันส่งล่าสุดเดิม ⇒ cron รอบถัดไปของวันเดียวกันลองใหม่ได้
-      const fresh = await prisma.appSystem.findUnique({ where: { id: sys.id }, select: { settings: true } });
-      await prisma.appSystem
-        .update({ where: { id: sys.id }, data: { settings: withSchedule(fresh?.settings ?? sys.settings, { ...readSchedule(fresh?.settings ?? sys.settings), lastSentDate: schedule.lastSentDate }) } })
+      await prisma
+        .$transaction(async (tx) => {
+          const locked = await lockMemberSettings(tx, ctx);
+          if (!locked) return;
+          await tx.appSystem.update({ where: { id: sys.id }, data: { settings: withSchedule(locked.root, { ...readSchedule(locked.root), lastSentDate: schedule.lastSentDate }) } });
+        })
         .catch(() => undefined);
       console.warn(`[member-reports] ส่งอีเมลรายงานของระบบ ${sys.id} ไม่สำเร็จ:`, e instanceof Error ? e.message : e);
     }

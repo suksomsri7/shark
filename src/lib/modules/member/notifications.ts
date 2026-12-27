@@ -16,6 +16,7 @@ import { hasMemberPerm, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getConsents, type MemberCtx } from "./privacy";
 import { pointsOfMany } from "./profile";
+import { lockMemberSettings } from "./settings-lock";
 import { getNotifEvent, NOTIF_CHANNELS, NOTIF_TIMINGS, varsUsedIn, type NotifChannel } from "./notification-events";
 import {
   defaultNotificationSettings,
@@ -180,12 +181,16 @@ async function loadSettingsValue(ctx: MemberCtx): Promise<NotificationSettingsVa
   return mergeSettings(defaultNotificationSettings(), patch);
 }
 
-async function saveSettingsValue(ctx: MemberCtx, next: NotificationSettingsValue): Promise<void> {
-  const sys = await prisma.appSystem.findUnique({ where: { id: ctx.systemId }, select: { settings: true } });
-  const settings = asRecord(sys?.settings) ?? {};
-  const member = asRecord(settings.member) ?? {};
-  const nextSettings = { ...settings, member: { ...member, notifications: next } };
-  await prisma.appSystem.update({ where: { id: ctx.systemId }, data: { settings: nextSettings as Prisma.InputJsonValue } });
+/** แก้จากค่าล่าสุดใต้ล็อกแถว — สองคนแก้คนละเทมเพลตพร้อมกันต้องอยู่ครบทั้งคู่ */
+async function changeSettingsValue(ctx: MemberCtx, change: (cur: NotificationSettingsValue) => NotificationSettingsValue): Promise<NotificationSettingsValue> {
+  return prisma.$transaction(async (tx) => {
+    const cur = await lockMemberSettings(tx, ctx);
+    if (!cur) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
+    const next = change(mergeSettings(defaultNotificationSettings(), readNotifSettings(cur.root)));
+    const settings = { ...cur.root, member: { ...cur.member, notifications: next } } as Prisma.InputJsonValue;
+    await tx.appSystem.update({ where: { id: ctx.systemId }, data: { settings } });
+    return next;
+  });
 }
 
 /** ค่าตั้งค่าการแจ้งเตือนของระบบนี้ (รวม `smsAvailable` ที่คำนวณสด) */
@@ -227,11 +232,8 @@ export async function setTemplate(ctx: MemberCtx, actor: MemberActor, key: strin
       }
     }
   }
-  const settings = await loadSettingsValue(ctx);
-  const nextTemplate = mergeTemplate(settings.templates[key], patch);
-  const nextSettings: NotificationSettingsValue = { ...settings, templates: { ...settings.templates, [key]: nextTemplate } };
-  await saveSettingsValue(ctx, nextSettings);
-  return nextTemplate;
+  const saved = await changeSettingsValue(ctx, (cur) => ({ ...cur, templates: { ...cur.templates, [key]: mergeTemplate(cur.templates[key], patch) } }));
+  return saved.templates[key];
 }
 
 export type SetNotificationSettingsPatch = {
@@ -249,9 +251,7 @@ export async function setNotificationSettings(ctx: MemberCtx, actor: MemberActor
   if (patch.quietHours?.to !== undefined && !/^\d{2}:\d{2}$/.test(patch.quietHours.to)) {
     throw new MemberInputError('รูปแบบเวลาต้องเป็น "HH:MM" เช่น 08:00');
   }
-  const settings = await loadSettingsValue(ctx);
-  const nextSettings = mergeSettings(settings, patch);
-  await saveSettingsValue(ctx, nextSettings);
+  const nextSettings = await changeSettingsValue(ctx, (cur) => mergeSettings(cur, patch));
   return { ...nextSettings, smsAvailable: getSmsProvider() !== null };
 }
 
