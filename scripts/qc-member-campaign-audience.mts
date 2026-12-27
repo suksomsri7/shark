@@ -37,10 +37,16 @@ try {
   made.keys.push(k.id);
   const rest = async (method: string, path: string[], body: Any): Promise<{ status: number; body: Any }> => {
     const r: Response = await dispatch(method, new Request(`http://qc.local/api/v1/member/${path.join("/")}`, { method, headers: { authorization: `Bearer ${k.rawKey}`, "content-type": "application/json", "idempotency-key": `${tag}-${Math.random().toString(36).slice(2)}` }, body: JSON.stringify(body) }), { path });
-    return { status: r.status, body: await r.json().catch(() => null) };
+    const out: Any = await r.json().catch(() => null);
+    return { status: r.status, body: out?.data ?? out };
   };
   const row = (id: string) => P.mktCampaign.findUnique({ where: { id } });
   const FUTURE = new Date(Date.now() + 400 * 86_400_000), content = { push: { title: "ทดสอบ", body: "ข้อความทดสอบ {ชื่อ}" } };
+
+  // เก็บของค้างจากรอบก่อนที่ถูกตัดกลางคัน (ชื่อขึ้นต้นด้วยป้ายของชุดนี้เท่านั้น)
+  const stale = (await P.mktCampaign.findMany({ where: { tenantId: tid, name: { startsWith: "QCAUD-" } }, select: { id: true } })).map((c: Any) => c.id);
+  if (stale.length) { await P.mktRecipient.deleteMany({ where: { campaignId: { in: stale } } }); await P.mktCampaign.deleteMany({ where: { id: { in: stale } } }); console.log(`    ลบแคมเปญค้างของชุดนี้ ${stale.length} ใบ`); }
+  await P.memberSegment.deleteMany({ where: { tenantId: tid, name: { startsWith: "QCAUD-" } } });
 
   // ── คนในร้าน และผู้รับที่ควรได้ (คำนวณจากตารางสมาชิกตรง ๆ ไม่ผ่านโค้ดที่ตรวจ) ──
   const all: Any[] = await prisma.customer.findMany({ where: { tenantId: tid, memberSystemId: SYS, status: { not: "MERGED" as Any } }, orderBy: { id: "asc" } });
