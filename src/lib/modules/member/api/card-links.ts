@@ -3,6 +3,7 @@
 //   🔴 บอกโดเมนจริงเสมอ: ตัดอักขระซ่อนก่อนดึง · อักษรนอก a–z เป็นรูป xn-- พร้อมคำเตือน · แยกคำไม่ได้แน่ชัด = แสดงทุกแบบ
 //   🔴 ทุก regex เป็นชุดอักขระเดียวหรือมีเพดานตัวนับ ⇒ เวลาโตตามความยาวข้อความ
 import { cardText } from "@/lib/core/card-text";
+import { BARE_TLD, IDN_TLD } from "./card-tlds";
 
 const LINKS_MAX = 5;
 const PATH_MAX = 80;
@@ -12,14 +13,6 @@ const HOST_LIMIT = 253;
 /** ส่วนท้ายของโดเมนที่ห้ามย่อ: โดเมนที่จดทะเบียนยาวสุด 3 ชั้น (`ชื่อ.co.th`) */
 const HOST_TAIL = 3;
 
-/** ลงท้ายที่โปรแกรมปลายทางทำเป็นลิงก์ให้เองแม้ไม่มี `https://` และไม่มีเส้นทาง (นอกนี้นับเมื่อขึ้นต้น www. หรือมีเส้นทาง/scheme) — กัน `menu.pdf` `Mr.Smith` */
-const BARE_TLD = new Set(
-  ("com net org info biz mobi asia name shop store online site website space xyz top club live link click app dev page cloud digital email agency group center solutions services support news media today world life fun vip pro win bet casino loan money finance bank cash credit icu buzz rest work tech one monster quest cyou sbs lol zip mov " +
-    "cc tv me io ai co ly gl gg to in th cn hk mo sg my vn jp kr tw id ph la mm kh ru uk ua by kz us ca mx br ar cl eu de fr it es pt nl be ch at se no fi dk pl cz sk hu ro bg gr tr il ae sa ir pk bd lk np au nz pw ws su tk ml ga cf gq st sh ac im is lt lv ee ge am az uz mn").split(" "),
-);
-/** ลงท้ายอักษรประจำชาติที่มีจริง */
-const IDN_TLD = new Set(["ไทย", "คอม", "рф", "中国", "中國", "香港", "台灣", "台湾", "한국", "ලංකා", "భారత్", "भारत"]);
-
 /** อักษรของภาษาที่เขียนติดกันไม่เว้นวรรค — ติดหน้า/หลังโดเมนได้โดยเป็นคำคนละคำ */
 const SPACELESS = "\\p{scx=Thai}\\p{scx=Lao}\\p{scx=Khmer}\\p{scx=Myanmar}\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Hangul}";
 const DOT = ".\\u3002\\uff0e\\uff61";
@@ -27,7 +20,10 @@ const RUN = new RegExp(`[\\p{L}\\p{M}\\p{N}${DOT}-]+`, "gu");
 const SEGMENT = new RegExp(`[^${SPACELESS}]+`, "gu");
 const HAS_SPACELESS = new RegExp(`[${SPACELESS}]`, "u");
 const DOTS = new RegExp(`[${DOT}]`, "g");
-const AFTER_HOST = /(?::\d{1,5}(?!\d))?(?:[/?#\\][^\s<>"'`]*)?/uy;
+/** ส่วนหลังโดเมน — มีเพดาน: โดเมนสั้น ๆ ที่ติดกันเป็นพันชุดจะได้ไม่อ่านท้ายข้อความซ้ำทุกชุด */
+const AFTER_HOST = /(?::\d{1,5}(?!\d))?(?:[/?#\\][^\s<>"'`]{0,600})?/uy;
+/** จุลภาคที่ตามด้วยที่อยู่อีกอัน (`https://a.co/1,https://b.co` · `a.co/x,b.co/y`) — กลุ่ม 1 = โดเมนเปล่า */
+const NEXT_LINK = new RegExp(`[,\\u3001\\uff0c](?=(?:h(?:tt|xx)ps?|s?ftps?):|[\\\\/]{2}|((?:[\\p{L}\\p{M}\\p{N}-]{1,63}[${DOT}]){1,8}[\\p{L}\\p{M}]{2,24})(?![\\p{L}\\p{M}\\p{N}${DOT}-]))`, "giu");
 /** ที่อยู่ที่บอก scheme · `//โดเมน` · mailto:/tel:/อื่น ๆ — จบที่ช่องว่าง เครื่องหมายคำพูด หรือวงเล็บมุม */
 const SCHEMED = new RegExp(`(?:h(?:tt|xx)ps?|s?ftps?):[^\\s<>"'\`]+|(?<![\\w:.@/\\\\-])[\\\\/]{2}(?=[\\p{L}\\p{M}\\p{N}-]{1,63}[${DOT}])[^\\s<>"'\`]+|(?<![\\w.@-])(?:mailto|tel|sms|javascript|data|line|intent):[^\\s<>"'\`]+`, "giu");
 const WEB_SCHEME = /^(h(?:tt|xx)ps?|s?ftps?):/i;
@@ -115,6 +111,72 @@ function unreadable(t: string): LinkSeen {
 
 // ───────────────────────── หาที่อยู่ในข้อความ ─────────────────────────
 
+/** อักขระแต่งรูป (วงกลม `ⓔ` · ตัวหนาคณิต `𝐞` · เต็มความกว้าง `ｅ`) ที่เบราว์เซอร์อ่านเป็น a–z/0–9 */
+const STYLED = /[\u2070-\u209c\u2100-\u214f\u2460-\u24ff\u3248-\u32ff\uff01-\uff5e\u{1d400}-\u{1d7ff}\u{1f100}-\u{1f1ff}\u{1fbf0}-\u{1fbf9}]/gu;
+
+/** ข้อความที่ยุบอักขระแต่งรูปแล้ว + ตัวแปลงตำแหน่งกลับไปที่ข้อความเดิม (หนึ่งตัวอาจยุบแล้วสั้น/ยาวกว่าเดิม) */
+function plainLetters(raw: string): { text: string; at: (i: number) => number } {
+  const moved: [number, number][] = []; // [ตำแหน่งใหม่, ตำแหน่งเดิม] หลังตัวที่ความยาวเปลี่ยน
+  let shift = 0;
+  const text = raw.replace(STYLED, (c, i: number) => {
+    const n = c.normalize("NFKC");
+    if (!/^[a-z0-9@]+$/i.test(n)) return c;
+    if (n.length !== c.length) { shift += n.length - c.length; moved.push([i + c.length + shift, i + c.length]); }
+    return n;
+  });
+  if (moved.length === 0) return { text, at: (i) => i };
+  return {
+    text,
+    at: (i) => {
+      let a = 0;
+      let b = moved.length;
+      while (a < b) { const m = (a + b) >> 1; if (moved[m]![0] <= i) a = m + 1; else b = m; }
+      return a === 0 ? i : moved[a - 1]![1] + (i - moved[a - 1]![0]);
+    },
+  };
+}
+
+/** ตัวหาตำแหน่งถัดไปที่จำค่าล่าสุด (ถามจากหน้าไปหลังเท่านั้น ⇒ อ่านข้อความรอบเดียว) · ไม่มี = ความยาวข้อความ */
+function nextOf(t: string, find: RegExp): (from: number) => number {
+  let hit = -1;
+  return (from) => {
+    if (hit < from) { find.lastIndex = from; hit = find.exec(t)?.index ?? t.length; }
+    return hit;
+  };
+}
+
+const startsLink = (m: RegExpMatchArray): boolean => m[1] === undefined || isHost(m[1].replace(DOTS, "."), false);
+
+/** จุลภาคแรกที่ขึ้นต้นที่อยู่อันใหม่ */
+function nextLinkAt(t: string): number | undefined {
+  for (const m of t.matchAll(NEXT_LINK)) if (startsLink(m)) return m.index;
+  return undefined;
+}
+
+/**
+ * ที่อยู่หลายอันที่ติดกันด้วยจุลภาค → แยกเป็นชิ้น [เริ่ม, จบ, เป็นโดเมนเปล่า]
+ *   ในส่วนโดเมน จุลภาคที่ยังมี `@` ตามหลัง = ชื่อผู้ใช้ (`https://bank.com,evil.com@real.co`) ห้ามแยก — ปลายทางจริงอยู่หลัง `@`
+ */
+function commaParts(t: string): [number, number, boolean][] {
+  const out: [number, number, boolean][] = [];
+  const slash = nextOf(t, /[\\/?#]/g);
+  const at = nextOf(t, /@/g);
+  const hostAt = (from: number) => { HOST_START.lastIndex = from; return from + HOST_START.exec(t)![0].length; };
+  let start = 0;
+  let bare = false;
+  let hostEnd = slash(hostAt(0));
+  for (const m of t.matchAll(NEXT_LINK)) {
+    if (!startsLink(m)) continue;
+    if (m.index < hostEnd && at(m.index) < hostEnd) continue;
+    out.push([start, m.index, bare]);
+    start = m.index + 1;
+    bare = m[1] !== undefined;
+    hostEnd = slash(hostAt(start));
+  }
+  return [...out, [start, t.length, bare]];
+}
+const HOST_START = /(?:[a-z]{3,5}:)?[\\/]*/iy;
+
 /** ตัดจุด/ขีดหัวท้าย (เดินทีละตัว — ข้อความจุดล้วนไม่ช้า) */
 function trimHost(s: string): string {
   let a = 0;
@@ -189,8 +251,8 @@ function addresses(text: string): Address[] {
     return seen.get(key)!;
   };
   const fixed: Address[] = [];
-  for (const m of text.matchAll(SCHEMED)) {
-    const t = m[0].replace(TAIL_MARKS, "");
+  for (const [at, whole] of [...text.matchAll(SCHEMED)].flatMap((m) => commaParts(m[0]).flatMap(([a, b, bare]): [number, string][] => (bare ? [] : [[m.index + a, m[0].slice(a, b)]])))) {
+    const t = whole.replace(TAIL_MARKS, "");
     const links: LinkSeen[] = [];
     const scheme = WEB_SCHEME.exec(t)?.[1]?.toLowerCase();
     if (scheme || /^[\\/]{2}/.test(t)) {
@@ -208,7 +270,7 @@ function addresses(text: string): Address[] {
       const s = cardText(t).replace(/[\s,]+/g, "");
       links.push({ text: s.length > PATH_MAX ? `${s.slice(0, PATH_MAX)}…` : s, hosts: [] });
     }
-    if (links.length > 0) fixed.push({ start: m.index, end: m.index + t.length, links });
+    if (links.length > 0) fixed.push({ start: at, end: at + t.length, links });
   }
   let next = 0; // ที่อยู่ใน `fixed` ที่ยังไม่ผ่าน
   let covered = 0;
@@ -222,7 +284,8 @@ function addresses(text: string): Address[] {
     const end = m.index + run.length;
     if (text[end] === "@") continue; // ชื่อหน้า @ (`bank.com@evil.co/pay`) — ปลายทางจริงอยู่หลัง @
     AFTER_HOST.lastIndex = end;
-    const tail = stop && stop.start === end ? "" : AFTER_HOST.exec(text)![0].replace(TAIL_MARKS, "");
+    const after = stop && stop.start === end ? "" : AFTER_HOST.exec(text)![0];
+    const tail = after.slice(0, nextLinkAt(after)).replace(TAIL_MARKS, "");
     const strong = /^(?::\d|[\\/])/.test(tail);
     if (text[m.index - 1] === "@" && !strong) continue; // อีเมล · ชื่อบัญชี
     const links: LinkSeen[] = [];
@@ -240,7 +303,22 @@ function addresses(text: string): Address[] {
 }
 
 /** ช่วงของข้อความที่เป็นลิงก์เว็บ [เริ่ม, จบ) — ตัวปิดเลขบัตรของขวัญห้ามแตะ (ชื่อโดเมนจริงต้องอ่านได้) */
-export const linkRanges = (text: string): [number, number][] => addresses(text).filter((a) => a.links.some((l) => l.hosts.length > 0)).map((a) => [a.start, a.end]);
+export function linkRanges(raw: string): [number, number][] {
+  const { text, at } = plainLetters(raw);
+  return addresses(text).filter((a) => a.links.some((l) => l.hosts.length > 0)).map((a) => [at(a.start), at(a.end)]);
+}
+
+// ───────────────────────── บัญชี LINE ที่ถูกเอ่ยถึง ─────────────────────────
+
+const MENTION = /(?<![a-z0-9._%+-])@([a-z0-9][a-z0-9._-]{1,30})/gi;
+const MENTIONS_MAX = 10;
+
+/** `@ชื่อบัญชี` (LINE ทำเป็นปุ่มเปิดบัญชีนั้นได้) · อีเมล/ชื่อผู้ใช้หน้าโดเมนไม่นับ · `null` = ไม่มี */
+export function lineMentions(raw: string): string | null {
+  const names = [...new Set([...plainLetters(raw.replace(HIDDEN, "")).text.matchAll(MENTION)].map((m) => `@${m[1]!.toLowerCase().replace(/[._-]{1,30}$/, "")}`))].filter((x) => x.length > 2);
+  if (names.length === 0) return null;
+  return `${names.slice(0, MENTIONS_MAX).join(", ")}${names.length > MENTIONS_MAX ? ` และอีก ${names.length - MENTIONS_MAX} บัญชี` : ""}`;
+}
 
 // ───────────────────────── บรรทัดลิงก์ ─────────────────────────
 
@@ -273,7 +351,7 @@ export function messageLinks(raw: string, vars: MessageVars = {}): string | null
   const read = (text: string, onlyNew: boolean) => {
     const hidden = text.search(HIDDEN) >= 0;
     for (const t of hidden ? [text.replace(HIDDEN, ""), text.replace(HIDDEN, " ")] : [text]) {
-      for (const { links } of addresses(t)) for (const l of links) {
+      for (const { links } of addresses(plainLetters(t).text)) for (const l of links) {
         if (onlyNew && l.hosts.length > 0 && l.hosts.every((h) => known.has(h))) continue;
         const inHost = names.filter((_n, i) => l.hosts[0]?.includes(`${mark}${String.fromCharCode(97 + (i % 26))}q`));
         const label = `${unmark(l.text)}${inHost.length > 0 ? ` (โดเมนขึ้นกับค่าของ ${inHost.map((n) => `{${n}}`).join(" ")})` : ""}`;
