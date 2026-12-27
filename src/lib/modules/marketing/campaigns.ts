@@ -929,11 +929,10 @@ async function backToDraft(ctx: CampaignCtx, row: CampaignRow, { message: reason
   let tally = "";
   try {
     const done = await prisma.$transaction(async (tx) => {
-      const res = await tx.mktCampaign.updateMany(
-        half
-          ? { where: { id: row.id, tenantId, status: row.status as CampaignStatus, ...free(now) }, data: { ...SEND_OVER, status: "SENT", sentAt: row.sentAt ?? now } }
-          : { where: { id: row.id, tenantId, status: row.status as CampaignStatus, couponCode: row.couponCode, updatedAt: row.updatedAt, ...free(now) }, data: { ...SEND_OVER, status: "DRAFT", scheduledAt: null } },
-      );
+      const still = { id: row.id, tenantId, status: row.status as CampaignStatus, ...free(now) };
+      const res = half
+        ? await tx.mktCampaign.updateMany({ where: still, data: { ...SEND_OVER, status: "SENT", sentAt: row.sentAt ?? now } })
+        : await tx.mktCampaign.updateMany({ where: { ...still, couponCode: row.couponCode, updatedAt: row.updatedAt }, data: { ...SEND_OVER, status: "DRAFT", scheduledAt: null } });
       if (res.count === 0) return false;
       if (half) {
         const unknown = await settleUnknown(tx, ctx, row.id);
@@ -1006,7 +1005,7 @@ type Round = { id: string; clock: () => Date };
 const UNKNOWN_OUTCOME_TH = "ระบบหยุดกลางคันตอนส่งถึงคนนี้ ไม่ทราบว่าได้รับหรือไม่ — ไม่ส่งซ้ำ";
 
 /** แถวที่ค้าง "กำลังส่ง" จากรอบที่ดับไปแล้ว — ไม่รู้ผล จึงไม่ส่งซ้ำ */
-const settleUnknown = async (db: Pick<Prisma.TransactionClient, "mktRecipient">, ctx: CampaignCtx, campaignId: string): Promise<number> =>
+const settleUnknown = async (db: { mktRecipient: Prisma.TransactionClient["mktRecipient"] }, ctx: CampaignCtx, campaignId: string): Promise<number> =>
   (await db.mktRecipient.updateMany({ where: { tenantId: ctx.tenantId, campaignId, status: "SENDING" }, data: { status: "SKIPPED", error: UNKNOWN_OUTCOME_TH } })).count;
 
 /** ส่งใบที่จองแล้ว */
