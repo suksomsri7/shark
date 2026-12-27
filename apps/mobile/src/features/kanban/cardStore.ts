@@ -97,7 +97,7 @@ export type CardNotice =
   | { kind: "undone" }
   /** บันทึกรายละเอียดแล้ว / คืนข้อความเดิมแล้ว */
   | { kind: "described"; undo: CardUndo }
-  | { kind: "detailBack" }
+  | { kind: "detailBack"; /** ข้อความเดิมของรายละเอียด (ไม่ใช่คน/ป้าย) */ detail?: true }
   /** step = ขั้นตอนถูกลบจริงไปแล้ว · detail = รายละเอียดถูกแก้ต่อไปแล้ว */
   | { kind: "undoGone"; step?: boolean; detail?: boolean }
   /** ย้อนการย้ายข้ามบอร์ดไม่ได้ — เหตุอยู่ในข้อความของเซิร์ฟเวอร์ (คอลัมน์เต็ม · มีคนย้ายต่อ · หมดเวลา) */
@@ -160,7 +160,10 @@ export type CardDeps = {
   nowMs(): number;
   sleep(ms: number): Promise<void>;
   onData(d: CardData): void;
-  onNotice(n: CardNotice): void;
+  /** `late` = เหตุของคำสั่งก่อนหน้าที่เพิ่งรู้หลังอ่านของจริง (เซิร์ฟเวอร์ที่บอกรุ่นเนื้อหาเท่านั้น) ⇒ ไม่ทับแถบที่ยังย้อนได้ */
+  onNotice(n: CardNotice, late?: boolean): void;
+  /** รายละเอียดที่แถบบอกว่าบันทึกแล้ว ยังไม่ได้บันทึก — เหตุตามมาหลังอ่านของจริง */
+  onUnsaved?(): void;
   onLoadError(e: unknown | null): void;
   /** บันทึกที่เซิร์ฟเวอร์สำเร็จ ⇒ จอบอร์ดโหลดใหม่ */
   onWritten(boardId: string): void;
@@ -317,8 +320,9 @@ export class CardStore {
     const x = this.clash;
     if (!x) return;
     this.clash = shelved === null ? { ...x, held: false } : null;
-    if (shelved) this.deps.onNotice({ kind: "shelved" });
-    else if (x.held) this.deps.onNotice(shelved === null ? { kind: "failed", error: x.error } : { kind: "conflict" });
+    const late = !!this.base?.card.version;
+    if (shelved) this.deps.onNotice({ kind: "shelved" }, late);
+    else if (x.held) this.deps.onNotice(shelved === null ? { kind: "failed", error: x.error } : { kind: "conflict" }, late);
   }
 
   /** ขึ้นจอทันที → ส่งตามคิว → ยืนยันลง base หรือเอาออก · `send` คืนวิธีลง base ได้เอง (เช่นใส่ id จริง) */
@@ -357,6 +361,7 @@ export class CardStore {
           // "มีคนแก้ก่อน" บอกหลังอ่านของจริงแล้วเท่านั้น (บอร์ดในคลังใช้รหัสเดียวกัน) · คำสั่งอื่นคำของเซิร์ฟเวอร์ตรงเหตุอยู่แล้ว
           const held = clashed(e) && !!op.field && !!this.base?.card.version;
           if (this.alive && clashed(e)) this.clash = { error: e, held: held || !!this.clash?.held, title };
+          if (this.alive && held && op.field === "detail") this.deps.onUnsaved?.();
           if (this.alive && !held) this.deps.onNotice({ kind: "failed", error: e, n: lost ? this.pending : 1 });
         }
         throw e;
@@ -881,7 +886,7 @@ export class CardStore {
     if (u.kind === "detail") {
       // เทียบแบบที่เซิร์ฟเวอร์เก็บ (โหลดใหม่แล้วช่องว่างซ้ำหายไป ไม่ใช่มีคนแก้)
       if (!d?.can.edit || toStored(d.card.text) !== toStored(u.saved)) return this.deps.onNotice({ kind: "undoGone", detail: true });
-      this.deps.onNotice({ kind: "detailBack" });
+      this.deps.onNotice({ kind: "detailBack", detail: true });
       return this.setDetail(u.back, u.saved);
     }
     if (!d?.can.move) return;

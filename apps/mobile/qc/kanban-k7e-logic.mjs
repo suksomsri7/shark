@@ -315,6 +315,102 @@ await test("ร1 ย้อนกลับหลังบอร์ดถูกเ
   s.move("k1", "c2", 0); await settle(80); await archiveByOther(); r.value.undo(); await settle(120); eq([said.at(-1), r.value.bar?.text], [NOT_SAVED, NOT_SAVED], "ใบเดียว"); await backAgain(); eq(r.value.bar, null, "กู้แล้วแถบหาย");
 });
 
+// ───────── R3: 409 กับ production วันนี้ (เซิร์ฟเวอร์ไม่บอกรุ่นเนื้อหา) — ข้อความและลำดับคำขอตรึงไว้ทั้งตาราง · ตารางนี้เขียวกับโค้ดก่อน R3 ด้วย ─────────
+const bare = ({ contentVersion: _, ...x }) => x;
+/** การ์ดของ production: ไม่มี contentVersion */
+const prod = (q) => (q.method === "GET" && q.path === "/cards/k1" ? { json: { data: bare(back2) } } : q.path === "/cards/k1/detail" ? { json: { data: bare(full2) } } : own(q));
+const WHY = (th, code = "state_conflict") => ({ status: 409, error: { code, message_th: th, message_en: "Conflict" } });
+const FULL = WHY("คอลัมน์ “เสร็จแล้ว” เต็มแล้ว (5/5)"), OTHER = WHY("ทำรายการนี้ไม่ได้ตอนนี้");
+const asks = () => net.asked.map((q) => `${q.method} ${q.path}`);
+const CARD_READ = ["GET /cards/k1/detail", "GET /cards/k1", "GET /boards/b1"];
+/** ค้างคำสั่งเขียนและการอ่านแยกกัน — ปล่อยทีละขั้น */
+const twoGates = () => { const w = {}, wait = { write: new Promise((ok) => (w.write = ok)), read: new Promise((ok) => (w.read = ok)) }; net.hold = (q) => wait[isWrite(q) ? "write" : "read"]; return async (k) => { w[k](); await settle(80); }; };
+/** ยิงคำสั่งขณะการอ่านทุกตัวค้าง ⇒ ข้อความที่ขึ้นตอนนั้นมาจากคำตอบของคำสั่งล้วน ๆ แล้วปล่อยให้อ่านจนจบ */
+async function shoot(x, go, answer, data = prod) {
+  net.cut = (q) => (isWrite(q) ? answer(q) : data(q)); net.asked = []; x.said.length = 0; const free = twoGates(); go(x.s ?? x.r.value.store); await settle(); await free("write"); const first = [...x.said], sent = asks().filter((l) => !l.startsWith("GET")); await free("read"); net.hold = null;
+  return { first, said: [...x.said], sent, asks: asks() };
+}
+const PROD_CARD = [
+  ["ชื่อ (เหตุอื่น)", (s) => s.rename("ชื่อใหม่"), OTHER, ["PATCH /cards/k1"], [], (s) => s.data.unsent.title?.text === "ชื่อใหม่"],
+  ["รายละเอียด (เหตุอื่น)", (s) => s.describe("ข้อความใหม่"), OTHER, ["PATCH /cards/k1"], ["บันทึกรายละเอียดแล้ว"], (s) => s.data.unsent.detail?.text === "ข้อความใหม่"],
+  ["ย้ายเข้าคอลัมน์เต็ม", (s) => s.move("c2"), FULL, ["POST /cards/k1/move"], ["ย้ายไป “เสร็จแล้ว” แล้ว"], (s) => s.data.card.columnId === "c1"],
+  ["ทำเสร็จ", (s) => void s.toggleDone(), FULL, ["POST /cards/k1/complete"], ["เสร็จแล้ว"], (s) => s.data.card.completedAt === null],
+  ["เก็บการ์ด", (s) => s.archive(), OTHER, ["DELETE /cards/k1"], [], (s) => !s.data.card.archived],
+  ["รหัสกันกดซ้ำชน", (s) => s.rename("ชื่อใหม่"), WHY("Idempotency-Key ซ้ำกับคำขออื่น", "idempotency_conflict"), ["PATCH /cards/k1"], [], (s) => s.data.unsent.title?.text === "ชื่อใหม่"],
+];
+for (const [what, go, answer, sent, before, kept] of PROD_CARD) await test(`น4 production จอการ์ด ${what}: ได้ 409 = คำของเซิร์ฟเวอร์ทันทีก่อนอ่านอะไร · ไม่เปลี่ยนเป็นเหตุอื่นทีหลัง · อ่านใหม่ชุดเดียวเท่าเดิม`, async () => {
+  const k = (net.cut = prod, await cardSaid()); const got = await shoot(k, go, () => answer); const word = answer.error.code === "state_conflict" ? answer.error.message_th : "ทำรายการไม่สำเร็จ";
+  eq([got.first.length, got.first.slice(0, -1).every((x, i) => x.includes(before[i])), got.first.at(-1).startsWith(word), got.said], [before.length + 1, true, true, got.first], `ข้อความ ${got.said}`); eq([got.sent, got.asks], [sent, [...sent, ...CARD_READ]], "คำขอ"); eq([kept(k.r.value.store), k.r.value.data.can.edit, k.r.value.bar.bad, !!k.r.value.bar.undo], [true, true, true, false], "จอ");
+});
+await test("น4 production สองคนแก้พร้อมกัน: ไม่มี 409 ไม่มีคำเตือน · คำขอไม่มีรุ่นเนื้อหา ไม่อ่านเพิ่ม", async () => {
+  net.cut = prod; const k = await cardSaid(); const seen = []; const got = await shoot(k, (s) => { s.rename("ชื่อของเรา"); s.describe("ข้อความของเรา"); }, (q) => (seen.push(Object.keys(q.body).sort()), { json: { data: {} } }), (q) => (q.path === "/cards/k1/detail" ? { json: { data: { ...bare(full2), title: "ของอีกคน" } } } : prod(q)));
+  eq([got.said, got.asks, seen], [["บันทึกรายละเอียดแล้ว"], ["PATCH /cards/k1", "PATCH /cards/k1"], [["title"], ["description"]]], "คำขอ"); eq([k.r.value.data.card.title, k.r.value.data.unsent.title, !!k.r.value.bar.undo], ["ชื่อของเรา", null, true], "จอ");
+});
+const manyAble = async () => { const real = await S.call({ method: "GET", path: "/boards/b1" }); const can = { ...(real.json.data.viewerCan ?? {}), moveCard: true, createCard: true, bulkUpdate: true, bulkArchive: true }; return (q) => (q.path === "/boards/b1" && !isWrite(q) ? { json: { data: { ...real.json.data, status: statusOf("b1"), viewerCan: can } } } : own(q)); };
+for (const [what, go, answer, sent, before, word] of [
+  ["ลากเข้าคอลัมน์เต็ม", (s) => s.move("k1", "c2", 0), FULL, ["POST /cards/k1/move"], 1, FULL.error.message_th],
+  ["ย้ายหลายใบ", (s) => s.moveMany(["k1", "k2"], "c2"), FULL, ["POST /boards/b1/cards/bulk"], 1, `ยังไม่ได้ย้าย 2 งาน · ${FULL.error.message_th}`],
+  ["ทำเสร็จหลายใบ", (s) => s.finishMany(["k1", "k2"]), OTHER, ["POST /boards/b1/cards/bulk"], 1, `ยังไม่ได้ทำเสร็จ 2 งาน · ${OTHER.error.message_th}`],
+]) await test(`น4 production จอบอร์ด ${what}: ได้ 409 = คำของเซิร์ฟเวอร์ทันที การ์ดกลับที่เดิม · อ่านบอร์ดครั้งเดียว`, async () => {
+  const data = await manyAble(); net.cut = data; const b = await boardSaid(); const got = await shoot(b, go, () => answer, data); eq([got.first.at(-1), got.said.length, got.said.at(-1)], [word, got.first.length, word], "ข้อความ"); if (got.first.length > before + 1) throw new Error(`ข้อความเกิน ${got.first}`); eq([got.sent, got.asks], [sent, [...sent, "GET /boards/b1"]], "คำขอ"); eq(b.r.value.data.columns.map((c) => c.cards.map((x) => x.id)), [["k1", "k2"], []], "ที่เดิม");
+});
+await test("น4 production เพิ่มการ์ดได้ 409: เหตุไปที่แผ่น ไม่มีแถบ · อ่านบอร์ดครั้งเดียว", async () => {
+  const data = await manyAble(); net.cut = data; const b = await boardSaid(); let bad = null; const got = await shoot(b, (s) => void s.addCard("c1", "ใหม่", "a").catch((e) => (bad = e)), () => OTHER, data); eq([bad?.status, bad?.detail, got.said, got.asks], [409, OTHER.error.message_th, [], ["POST /boards/b1/cards", "GET /boards/b1"]], "ผล");
+});
+await test("น4 คอลัมน์เต็มครั้งก่อน อ่านแล้วบอร์ดยังใช้งานอยู่ · บอร์ดถูกเก็บทีหลังโดยคนอื่น = จออยู่ในคลัง ไม่ขึ้นว่ายังไม่ได้บันทึกลอย ๆ (จอบอร์ดและจอการ์ด)", async () => {
+  const data = await manyAble(); net.cut = data; const b = await boardSaid(); await shoot(b, (s) => s.move("k1", "c2", 0), () => FULL, data); b.r.value.closeBar(); await settle(); b.said.length = 0; net.cut = data; await took(); eq([!!b.r.value.data.archived, b.said, b.r.value.bar], [true, [], null], "บอร์ด"); await b.r.unmount();
+  await backAgain(); for (const srv of [prod, own2]) { net.cut = srv; const k = await cardSaid(); await shoot(k, (s) => s.move("c2"), () => FULL, srv); k.r.value.closeBar(); await settle(); k.said.length = 0; net.cut = srv; await took(); eq([!!k.r.value.data.shelved, k.said, k.r.value.bar], [true, [], null], "การ์ด"); await k.r.unmount(); await backAgain(); }
+});
+await test("น4 การ์ดถูกย้ายออกจากบอร์ดที่อยู่ในคลัง แล้วอ่านบอร์ดใหม่ล้ม: ไม่ล็อกตามบอร์ดเก่า", async () => {
+  for (const srv of [prod, own2]) { net.cut = srv; const { r } = await cardSaid(); await took(); eq(!!r.value.data.shelved, true, "ในคลัง"); net.cut = (q) => (q.path === "/cards/k1/detail" ? { json: { data: { ...srv(q).json.data, board: { id: "b2", name: "งานขาย" }, column: { id: "c4" }, columns: [{ id: "c4", name: "ลูกค้าใหม่", isDoneColumn: false }] } } } : q.path === "/boards/b2" && !isWrite(q) ? "off" : srv(q)); await r.value.reload(); await settle(60); eq([r.value.data.card.boardId, r.value.data.shelved, r.value.data.can.edit], ["b2", undefined, true], "บอร์ดใหม่"); await r.unmount(); net.cut = null; await backAgain(); }
+});
+
+// ───────── R3: เซิร์ฟเวอร์ที่บอกรุ่นเนื้อหา — แถบไม่บอกว่าบันทึกแล้วทั้งที่ยังไม่ได้ · เหตุที่มาช้าไม่ทับแถบย้อน · ปลดล็อกเมื่ออ่านการ์ดได้ ─────────
+const SAVED = "บันทึกรายละเอียดแล้ว", CONFLICT = "มีคนแก้การ์ดนี้ก่อนหน้านี้";
+/** แก้ชื่อได้ 409 · คำสั่งอื่นสำเร็จ */
+const onlyText = (q) => (q.path === "/cards/k1" && q.method === "PATCH" ? EDITED : { json: { data: { ok: true, ...(/board$/.test(q.path) ? { boardId: "b2", boardName: "งานขาย", columnId: "c4", undoToken: "TB" } : {}) } } });
+await test("น1 บันทึกรายละเอียดได้ 409: แถบ “บันทึกแล้ว · ย้อนกลับ” หายทันทีที่รู้ ก่อนอ่านจบ ข้อความรออยู่ · อ่านแล้วบอกเหตุ · ย้อนรายละเอียดได้ 409 = “เอากลับมาแล้ว” หายด้วย · แถบของเรื่องอื่นไม่โดน", async () => {
+  net.cut = (q) => (isWrite(q) ? EDITED : own2(q)); const { r, said } = await cardSaid(); let go = twoGates(); r.value.store.describe("ข้อความใหม่"); await settle(); eq([r.value.bar?.text, !!r.value.bar?.undo], [SAVED, true], "กำลังส่ง"); await go("write"); eq([said, r.value.bar, r.value.data.unsent.detail?.text], [[SAVED], null, "ข้อความใหม่"], "รออ่าน"); await go("read"); net.hold = null; has(r.value.bar?.text, CONFLICT, "เหตุ"); await r.unmount();
+  net.cut = (q) => (isWrite(q) ? { json: { data: { contentVersion: "v1" } } } : own2(q)); const b = await cardSaid(); b.r.value.store.describe("ข้อความสอง"); await settle(60); eq([b.r.value.bar?.text, !!b.r.value.bar?.undo], [SAVED, true], "สำเร็จ = แถบอยู่"); net.cut = (q) => (isWrite(q) ? EDITED : own2(q)); go = twoGates(); b.r.value.undo(); await settle(); await go("write"); eq([b.said, b.r.value.bar], [[SAVED, "เอากลับมาแล้ว"], null], "ย้อนล้ม"); await go("read"); net.hold = null; await b.r.unmount();
+  net.cut = (q) => (isWrite(q) ? (q.body?.title ? EDITED : { json: { data: { contentVersion: "v1" } } }) : own2(q)); const c = await cardSaid(); go = gate((q) => q.method === "GET"); c.r.value.store.describe("ข้อความสาม"); c.r.value.store.rename("ชื่อใหม่"); await settle(60); eq([c.r.value.bar?.text, !!c.r.value.bar?.undo], [SAVED, true], "ชื่อล้ม รายละเอียดบันทึกแล้วจริง"); await go(); await c.r.unmount();
+  net.cut = (q) => (isWrite(q) ? (q.method === "PATCH" ? EDITED : { json: { data: { ok: true } } }) : own2(q)); const d = await cardSaid(); go = twoGates(); d.r.value.store.describe("ข้อความสี่"); d.r.value.store.toggleDone(); await settle(); const id = d.r.value.bar?.id; await go("write"); eq([d.r.value.bar?.id === id, !!d.r.value.bar?.undo, d.r.value.bar?.text === SAVED], [true, true, false], "แถบของสิ่งที่กดทีหลังอยู่"); await go("read"); net.hold = null;
+});
+/** แก้ชื่อ (409) แล้วกดอย่างอื่นก่อนอ่านจบ */
+const lateReason = async (then = (s) => void s.toggleDone(), srv = own2) => { let writesTo = onlyText; net.cut = (q) => (isWrite(q) && q.path !== "/boards/b1" ? writesTo(q) : srv(q)); const x = await cardSaid(); for (const w of ["title", "detail"]) x.r.value.store.discard(w); /* ข้อความค้างของข้อก่อนหน้า (จำข้ามจอ) */ const go = gate((q) => q.method === "GET"); x.r.value.store.rename("ชื่อใหม่"); await settle(40); then(x.r.value.store); await settle(40); const id = x.r.value.bar?.id; await go(); await settle(100); return { ...x, id, answer: (f) => (writesTo = f) }; };
+await test("น2 เหตุที่มาช้าไม่ทับแถบย้อนที่เพิ่งกด (แถบเดิม เวลาเดิม) · แถบหมดเวลาเอง = เหตุขึ้นต่อ", async () => {
+  const { r, said, id } = await lateReason(); eq([r.value.bar?.id === id, !!r.value.bar?.undo, said.length, r.value.data.unsent.title.text], [true, true, 1, "ชื่อใหม่"], "แถบย้อน"); await settle(5000); has(r.value.bar?.text, CONFLICT, "หมดเวลา"); eq([said.length, r.value.bar.bad, !!r.value.bar.undo], [2, true, false], "เหตุ"); r.value.closeBar(); await settle(); eq(r.value.bar, null, "บอกครั้งเดียว");
+});
+await test("น2 กดปิดแถบ = เหตุขึ้นต่อ · กดย้อน = ย้อนได้ แล้วเหตุขึ้นหลังข้อความของการย้อน · แถบย้อนใหม่มาแทน = รอต่อ", async () => {
+  const a = await lateReason(); a.r.value.closeBar(); await settle(); has(a.r.value.bar?.text, CONFLICT, "ปิด"); await a.r.unmount();
+  const b = await lateReason(); net.asked = []; b.r.value.undo(); await settle(80); eq([writes().length, b.r.value.data.card.columnId, b.said.some((x) => x.includes(CONFLICT))], [1, "c1", false], "ย้อน"); b.r.value.closeBar(b.r.value.bar.id); await settle(); has(b.r.value.bar?.text, CONFLICT, "หลังย้อน"); await b.r.unmount();
+  const c = await lateReason(); c.r.value.store.move("c2"); await settle(60); eq([!!c.r.value.bar.undo, c.said.length], [true, 2], "แถบใหม่"); c.r.value.closeBar(); await settle(); has(c.r.value.bar?.text, CONFLICT, "ครบ");
+});
+await test("น2 ย้อนการย้ายข้ามบอร์ด (ผลมาทีหลัง): เหตุไม่แทรกก่อนผล แล้วขึ้นหลังแถบของผล", async () => {
+  const { r, said } = await lateReason((s) => void s.moveToBoard({ boardId: "b2", column: { id: "c4", name: "ลูกค้าใหม่", isDoneColumn: false } }, "kk").catch(() => {})); eq([said.length, !!r.value.bar?.undo], [1, true], "ย้ายแล้ว"); const go = twoGates(); r.value.undo(); await settle(); eq(r.value.bar, null, "รอผล"); await go("write"); await go("read"); net.hold = null; eq([said.length, said.at(-1).includes(CONFLICT)], [2, false], "ผล"); r.value.closeBar(); await settle(); has(r.value.bar?.text, CONFLICT, "เหตุ");
+});
+await test("น2 แถบลบขั้นตอน: เหตุที่มาช้าไม่ทำให้ลบจริงก่อนเวลา ย้อนได้ แล้วเหตุขึ้น", async () => {
+  const { r } = await lateReason((s) => s.removeStep("s1")); eq([writes().filter((w) => w.startsWith("DELETE")), !!r.value.bar?.undo], [[], true], "ยังไม่ลบ"); r.value.undo(); await settle(60); eq([writes().filter((w) => w.startsWith("DELETE")), r.value.data.card.checklists[0].items.length], [[], 1], "ย้อน"); has(r.value.bar?.text, CONFLICT, "เหตุ");
+});
+await test("น2 เหตุ “อยู่ในคลัง” ที่มาช้า: รอแถบย้อนเหมือนกัน ไม่หาย · กู้บอร์ดก่อนได้บอก = ไม่บอกเรื่องที่ไม่จริงแล้ว", async () => {
+  const closing = (s) => { void s.toggleDone(); Object.assign(db.T.kanbanBoard.find((b) => b.id === "b1"), { status: "ARCHIVED", archivedAt: new Date() }); };
+  const a = await lateReason(closing); eq([!!a.r.value.data.shelved, a.said.includes(NOT_SAVED), !!a.r.value.bar?.undo], [true, false, true], "รอ"); a.r.value.closeBar(); await settle(); eq(a.r.value.bar?.text, NOT_SAVED, "ขึ้น"); await a.r.unmount(); await backAgain();
+  const b = await lateReason(closing); await backAgain(); b.r.value.closeBar(); await settle(); eq([b.r.value.bar, b.said.includes(NOT_SAVED)], [null, false], "กู้แล้ว");
+});
+await test("น2 production: ลำดับแถบเดิมทุกจังหวะ — คำของเซิร์ฟเวอร์ทันที แล้วแถบของสิ่งที่กดทีหลัง · บอร์ดถูกเก็บระหว่างนั้น = เหตุขึ้นทันทีตามเดิม (ไม่ต่อคิว)", async () => {
+  const a = await lateReason(undefined, prod); eq([a.said, !!a.r.value.bar?.undo], [[EDITED.error.message_th, a.r.value.bar?.text], true], "ปกติ"); a.r.value.closeBar(); await settle(); eq(a.r.value.bar, null, "ไม่มีอะไรตามมา"); await a.r.unmount();
+  const b = await lateReason((s) => { void s.toggleDone(); Object.assign(db.T.kanbanBoard.find((x) => x.id === "b1"), { status: "ARCHIVED", archivedAt: new Date() }); }, prod); eq([b.said.length, b.said[0], b.said.at(-1), b.r.value.bar?.text], [3, EDITED.error.message_th, NOT_SAVED, NOT_SAVED], "ถูกเก็บ");
+});
+await test("น2 ปิดจอก่อนได้บอกเหตุ = จออื่นบอก · บันทึกข้อความใหม่สำเร็จหรือทิ้งไปแล้ว = ไม่บอกว่ายังไม่ได้บันทึก · ไม่มีแถบย้อน = บอกทันทีเหมือนเดิม", async () => {
+  const a = await lateReason(); await a.r.unmount(); const heard = []; F.onLate("u:t", null, (l) => heard.push(...l.map((x) => x.title)))(); eq(heard, [K1.title], "จออื่น");
+  const b = await lateReason(); b.r.value.store.discard("title"); await settle(); b.r.value.closeBar(); await settle(); eq(b.r.value.bar, null, "ทิ้งแล้ว"); await b.r.unmount();
+  const c = await lateReason((s) => s.watch(true)); has(c.r.value.bar?.text, CONFLICT, "ทันที");
+});
+await test("น3 เซิร์ฟเวอร์ที่ไม่ให้อ่านการ์ดของบอร์ดในคลัง: อ่านการ์ดได้อีก = ปลดล็อกแม้อ่านบอร์ดล้ม · เซิร์ฟเวอร์ที่อ่านได้เสมอ (production) = ยังล็อก แม้มีรุ่นเนื้อหา", async () => {
+  const boardDown = (srv) => (q) => (q.path === "/boards/b1" && !isWrite(q) ? "off" : srv(q)); const active = () => Object.assign(db.T.kanbanBoard.find((b) => b.id === "b1"), { status: "ACTIVE", archivedAt: null });
+  net.cut = k3l; const a = await cardSaid(); await took(); eq([!!a.r.value.data.shelved, a.r.value.data.can.edit], [true, false], "ในคลัง"); net.cut = boardDown(k3l); await a.r.value.reload(); await settle(60); eq([!!a.r.value.data.shelved, a.r.value.data.can.edit], [true, false], "ยังอยู่ในคลัง อ่านอะไรไม่ได้"); active(); await a.r.value.reload(); await settle(60); eq([a.r.value.data.shelved, a.r.value.data.can.edit], [undefined, true], "กู้จากเครื่องอื่น"); await a.r.unmount();
+  for (const srv of [prod, own2]) { net.cut = srv; const b = await cardSaid(); await took(); net.cut = boardDown(srv); for (let i = 0; i < 2; i++) { await b.r.value.reload(); await settle(60); eq([!!b.r.value.data.shelved, b.r.value.data.can.edit], [true, false], "ยังล็อก"); } await b.r.unmount(); active(); }
+});
+
 // ───────── R2: จำว่าอยู่ในคลัง · การฟัง ─────────
 await test("ร2 รู้แล้วว่าอยู่ในคลัง แล้วอ่านบอร์ดล้มเพราะเน็ต/500: ยังแก้ไม่ได้ สิทธิ์กู้เท่าเดิม · อ่านได้ว่าใช้งานอยู่ = แก้ได้ · กู้จากในแอป (bus) แล้วเน็ตล้ม = แก้ได้ · ใบอื่นไม่ติดไปด้วย", async () => {
   net.cut = own2; const { r } = await cardSaid(); await took(); const want = { restore: NEXT ? true : null }; eq(r.value.data.shelved, want, "ในคลัง");

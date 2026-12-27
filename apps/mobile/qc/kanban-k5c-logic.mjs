@@ -348,7 +348,9 @@ await test(`ทุกคำสั่งของใบนี้: เส้นท
   eq((await kanbanApi.search(scope, {}, stop)).total, 41, "ยอดรวมอยู่ข้าง data");
 });
 await test("ของที่ตั้งใจไม่ทำ ยังเป็นจริงอยู่: กู้บอร์ดปิดในประตูแอป · ย้ายการ์ดไม่มีช่องบอร์ดปลายทาง", () => {
-  eq(["boards.restore" in KANBAN_APP_ACCESS.closed, KANBAN_OPS.find((o) => o.id === "cards.move").input.safeParse({ toColumnId: "x", toBoardId: "b" }).success], [true, false], "คำขอค้าง");
+  // เซิร์ฟเวอร์สองรุ่น: ก่อน K3k `boards.restore` ปิดในประตูแอป · ตั้งแต่ K3k (มี `boards.archivedList`) เปิดแล้วและจอ K7e ใช้กู้บอร์ด
+  const k3k = KANBAN_OPS.some((o) => o.id === "boards.archivedList");
+  eq(["boards.restore" in KANBAN_APP_ACCESS.closed, KANBAN_OPS.find((o) => o.id === "cards.move").input.safeParse({ toColumnId: "x", toBoardId: "b" }).success], [!k3k, false], "คำขอค้าง");
   eq(archiveOf({ cards: [{ id: "1", title: "ก", archivedAt: null, archivedBy: { name: "ธนา" }, columnName: null }], columns: [] }).cards[0], { id: "1", title: "ก", at: null, by: "ธนา", column: null }, "รูปแถว");
 });
 
