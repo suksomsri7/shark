@@ -118,7 +118,7 @@ export function answerB({ w, m, r, q, b, Err, compute, base }) {
   }
   return base();
 }
-const ap = (requestId, kind, status, o = {}) => ({ requestId, kind, status, requestedAt: iso("2024-12-24T10:00:00+07:00"), byUserId: "u7", byName: "วี", toOwnerUserId: kind === "REASSIGN" ? "u3" : null, ownerName: kind === "REASSIGN" ? "ปุ๊ก" : null, ...o });
+const ap = (requestId, kind, status, o = {}) => ({ requestId, kind, status, requestedAt: iso("2024-12-25T08:00:00+07:00") /* วันเดียวกับ NOW: ขอก่อนวันนี้ = ผู้ขอลองโอนเองได้ (C5b-R2) */, byUserId: "u7", byName: "วี", toOwnerUserId: kind === "REASSIGN" ? "u3" : null, ownerName: kind === "REASSIGN" ? "ปุ๊ก" : null, ...o });
 
 // ───────── ตัวช่วย ─────────
 const dim = (h, sheet) => h.page.evaluate((s) => document.querySelector(s)?.click(), sel(`${sheet}-dim`)).then(() => h.sleep(600));
