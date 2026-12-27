@@ -627,7 +627,7 @@ await section("I2", async () => {
   shop(); SESSION = boss; const pv = await importA.previewImportAction({ systemId: "sys", rows: [{ p: tel.mNone, h: "สาขาป่าตอง" }, { p: tel.mNone, h: "ป่าตองง" }], mapping: { p: "phone", h: "homeUnitId" } });
   chk("I2.4", "ขั้นตรวจไฟล์บอกชื่อสาขาที่ไม่พบตั้งแต่ก่อนนำเข้า ไม่เขียนอะไร", pv.ok && pv.data.warn === 1 && pv.data.err === 1 && pv.data.sample[1].message.includes("ป่าตองง") && cust("mNone").homeUnitId === null, pv);
   const picked = [await go(boss, [{ p: tel.mNone }], "ua"), await go(boss, [{ p: tel.mNone, h: "Kata Beach" }], "ua"), await go(boss, [{ p: tel.mNone, h: "" }, { p: tel.mB, h: "" }], "ua"), await go(boss, [{ p: tel.mNone, n: "x" }]), await go(A, [{ p: tel.mNone }, { p: tel.mA }], "ua"), await go(two, [{ p: tel.mA }], "ub"), await go(boss, [{ p: tel.mNone }], "kata beach")];
-  chk("I2.5", "ช่อง \"สาขาหลัก\" ของหน้านำเข้า + อัปเดตของเดิม: ย้ายลูกค้าเดิมจริง (คอลัมน์ในไฟล์ชนะ) · ไม่เลือก = ไม่แตะ · คนจำกัดสาขาตั้งให้ลูกค้าไม่มีสาขาไม่ได้", JSON.stringify(picked.map((r) => [r.up, r.errs.length, r.homes])) === JSON.stringify([[1, 0, "ua,ub,ua"], [1, 0, "ua,ub,ub"], [2, 0, "ua,ua,ua"], [1, 0, "ua,ub,"], [1, 1, "ua,ub,"], [1, 0, "ub,ub,"], [1, 0, "ua,ub,ub"]]), picked);
+  chk("I2.5", "ช่อง \"สาขาหลัก\" ของหน้านำเข้า + อัปเดตของเดิม: เติมให้เฉพาะลูกค้าที่ยังไม่มีสาขา คนที่มีแล้วไม่ย้าย (คอลัมน์ในไฟล์ชนะ) · ไม่เลือก = ไม่แตะ · คนจำกัดสาขาตั้งให้ลูกค้าไม่มีสาขาไม่ได้", JSON.stringify(picked.map((r) => [r.up, r.errs.length, r.homes])) === JSON.stringify([[1, 0, "ua,ub,ua"], [1, 0, "ua,ub,ub"], [2, 0, "ua,ub,ua"], [1, 0, "ua,ub,"], [1, 1, "ua,ub,"], [1, 0, "ua,ub,"], [1, 0, "ua,ub,ub"]]), picked);
   const off = [await go(boss, [{ p: "0890000009" }], "ux"), await go(boss, [{ p: tel.mNone }], "ghost")];
   chk("I2.6", "เลือกสาขาที่ไม่มีในร้านในช่อง \"สาขาหลัก\" = บอกตั้งแต่ต้น ไม่เขียนอะไร", off.every((r) => !r.ok && r.reason.includes("สาขา") && r.homes === "ua,ub,"), off);
   shop(); T.memberField!.push(field("fav", "LOOKUP", { isSystem: false, systemKey: null, label: "สาขาที่ไปบ่อย", options: { target: "UNIT" } })); SESSION = boss;
@@ -635,6 +635,21 @@ await section("I2", async () => {
   chk("I2.7", "ฟิลด์อื่นที่อ้างรายการที่ไม่มีจริง = แถวผิดพลาด แถวอื่นเดินต่อ", other.ok && other.data.updated === 1 && other.data.errors.map((e: Any) => e.row).join() === "1,2" && other.data.errors.every((e: Any) => e.message.includes("สาขาที่ไปบ่อย")), other);
   const rest = await run(() => profile.updateMember(ctx, boss, "mA", { fields: { fav: "ghost" } }));
   chk("I2.8", "แก้สมาชิกรายคนด้วยรายการที่ไม่มีจริง: รหัสสถานะและข้อความเหมือนเดิม", JSON.stringify([rest.status, rest.msg]) === JSON.stringify([404, 'ไม่พบสาขาที่เลือกไว้ในฟิลด์ "สาขาที่ไปบ่อย" ภายในร้านนี้ — เลือกใหม่จากรายการ']), rest);
+  // ช่องสาขาหลัก = เติมคนที่ยังว่าง · ย้ายคนที่มีสาขาแล้ว = คอลัมน์สาขาในไฟล์ของแถวนั้นเท่านั้น
+  const mix = await go(boss, [{ p: tel.mB, n: "ข", h: "" }, { p: tel.mNone, h: "" }, { p: tel.mA, h: "Kata Beach" }], "ua");
+  const logOf = (id: string) => T.auditLog!.filter((x) => x.targetId === id && x.action === "member.updated").map((x) => [x.before ?? null, x.after]);
+  chk("I2.9", "เจ้าของเลือกช่องสาขา ก + อัปเดตของเดิม: คนสาขา ข ไม่ย้าย (ข้อมูลอื่นแก้ได้) · คนไม่มีสาขาได้สาขา ก · แถวที่ใส่คอลัมน์สาขาย้ายได้ · บันทึกเก็บสาขาเดิมเฉพาะแถวที่เปลี่ยนสาขา", mix.ok && mix.up === 3 && !mix.errs.length && mix.homes === "ub,ub,ua" && cust("mB").firstName === "ข" && JSON.stringify(logOf("mA")) === JSON.stringify([[{ homeUnitId: "ua" }, { changedKeys: ["homeUnitId"], homeUnitId: "ub" }]]) && JSON.stringify(logOf("mNone")) === JSON.stringify([[{ homeUnitId: null }, { changedKeys: ["homeUnitId"], homeUnitId: "ua" }]]) && JSON.stringify(logOf("mB")) === JSON.stringify([[null, { changedKeys: ["firstName"] }]]), [mix, logOf("mA"), logOf("mNone"), logOf("mB")]);
+  shop(); SESSION = boss; const skip = await importA.importMembersAction({ systemId: "sys", rows: [{ p: tel.mNone, n: "x" }], mapping: { p: "phone", n: "firstName" }, options: { onDuplicate: "skip", homeUnitId: "ua" } });
+  chk("I2.10", "โหมดข้าม + ช่องสาขาหลัก: ลูกค้าเดิมที่ยังไม่มีสาขา = ข้าม 1 คน สาขาคงว่าง ข้อมูลไม่ถูกแก้", skip.ok && skip.data.skipped === 1 && skip.data.updated === 0 && cust("mNone").homeUnitId === null && !cust("mNone").firstName, [skip, cust("mNone")]);
+  const loose = async (h: string) => { shop(); T.appSystemUnit = T.appSystemUnit!.filter((x) => x.type !== "MEMBER"); SESSION = boss; const r = await importA.importMembersAction({ systemId: "sys", rows: [{ p: tel.mNone, h }], mapping: { p: "phone", h: "homeUnitId" }, options: { onDuplicate: "update" } }); return [r.data?.updated, r.data?.failed, cust("mNone").homeUnitId]; };
+  const free = [await loose("สาขาป่าตอง"), await loose("ร้านระบบอื่น"), await loose("ปิดแล้ว"), await loose("ร้านคนอื่น")];
+  chk("I2.11", "ระบบสมาชิกที่ไม่ผูกสาขาใดเลย: ใส่ชื่อสาขาไหนของร้านก็ได้ · สาขาที่ปิดแล้ว/ของร้านอื่น = ไม่พบ", JSON.stringify(free) === JSON.stringify([[1, 0, "ua"], [1, 0, "uz"], [0, 1, null], [0, 1, null]]), free);
+  // สระอำ: ตัวเดียว (U+0E33) · แยก "ํ" + "า" · แยกแล้ววรรณยุกต์อยู่หลัง "ํ" — ทดสอบทั้งฝั่งไฟล์และฝั่งชื่อสาขาที่ร้านตั้ง
+  const AM = ["บางน\u0E49\u0E33", "บางน\u0E49\u0E4D\u0E32", "บางน\u0E4D\u0E49\u0E32"];
+  const spell = async (unitName: string, h: string) => { shop(); T.businessUnit!.find((u) => u.id === "ua").name = unitName; SESSION = boss; const r = await importA.importMembersAction({ systemId: "sys", rows: [{ p: tel.mNone, h }], mapping: { p: "phone", h: "homeUnitId" }, options: { onDuplicate: "update" } }); return r.data?.updated === 1 && cust("mNone").homeUnitId === "ua"; };
+  const am: boolean[] = []; for (const u of AM) for (const h of AM) am.push(await spell(u, h));
+  am.push(await spell("สาขาตลาดคำ", "สาขาตลาดค\u0E4D\u0E32"));
+  chk("I2.12", "ชื่อสาขาที่มีสระอำ: พิมพ์แบบตัวเดียวหรือแบบแยกตัว (มี/ไม่มีวรรณยุกต์) = สาขาเดียวกัน ทั้งในไฟล์และในชื่อที่ร้านตั้ง · คำอื่นยังไม่พบ", am.every(Boolean) && !(await spell("บางน้ำ", "บางนา")), am);
 });
 
 console.log("\n── E ลบข้อมูล: ลูกค้าขอไว้ก่อน แล้วร้านกดลบ ──");
