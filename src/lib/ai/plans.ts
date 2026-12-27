@@ -14,7 +14,7 @@ import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
-import { closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";
+import { branchGateNote, closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";
 import { isBatchBKind } from "./kind-tables";
 import type { ConvCtx } from "./conversation-owner";
 import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S2 R-Z34 ◂
@@ -193,6 +193,10 @@ export async function executePlan(
     return { ok: false, results: [], doneCount: 0, needsSecondConfirm: true };
   }
 
+  // AIGAP2 ▸ ขั้นใดเป็นสาขาที่คนกดทำไม่ได้ ⇒ ไม่ทำสักขั้น · แผน **คง PENDING** ให้คนที่ทำได้กดต่อ · runKind ยังตรวจซ้ำรายขั้น ◂
+  const branchBlock = await planBranchBlock(ctx.tenantId, m, preSteps);
+  if (branchBlock) return { ok: false, results: [branchBlock], doneCount: 0 };
+
   // กันแข่งกันกด: claim อะตอมมิก PENDING→RUNNING ก่อนลงมือ (ผู้ชนะเท่านั้นได้ทำ)
   const claim = await tenantDb(ctx).aiPlan.updateMany({
     where: { id: planId, status: "PENDING" },
@@ -260,6 +264,16 @@ async function planLevelBlock(tenantId: string, steps: readonly StepState[]): Pr
   } catch {
     return { summary: "", ok: false, note: ownAiEnabled() ? "ตรวจสิทธิ์ของเลขาไม่ได้ชั่วคราว ลองใหม่อีกครั้ง" : "ตรวจสิทธิ์ของ AI ภายนอกไม่ได้ชั่วคราว ลองใหม่อีกครั้ง" };
   }
+}
+
+// AIGAP2 ▸ ขั้นแรกที่ด่านสาขาของข้อเสนอเดี่ยวไม่ยอม (null = ผ่านทุกขั้น) · รับชำระค่าเรียนที่อยู่หลังขั้นสมัครเรียน = ข้าม (แถวอาจเพิ่งเกิดในแผนนี้ — dispatch ตรวจเอง) ◂
+async function planBranchBlock(tenantId: string, m: MembershipCtx, steps: readonly StepState[]): Promise<PlanStepResult | null> {
+  for (const [i, st] of steps.entries()) {
+    if (st.kind === "school_mark_paid" && steps.slice(0, i).some((p) => p.kind === "school_enroll")) continue;
+    const note = await branchGateNote(tenantId, m, st.kind, st.payload);
+    if (note) return { summary: String(st.summary ?? ""), ok: false, note };
+  }
+  return null;
 }
 
 // SEC S1.7 ▸ R-S1.7a ด่านผู้อนุมัติของแผน (null = ผ่าน) — โหลดโมดูลไม่ได้ = ปฏิเสธไทย (ปิดไว้ก่อน) ◂
