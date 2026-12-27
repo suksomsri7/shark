@@ -24,6 +24,7 @@ const REL: Record<string, Record<string, [string, string]>> = {
   stampEvent: { progress: ["stampCardProgress", "progressId"] },
   stampCardProgress: { card: ["stampCard", "cardId"] },
   rewardRedemption: { reward: ["reward", "rewardId"] },
+  chatConversationEvent: { conversation: ["chatConversation", "conversationId"] },
 };
 const isObj = (v: Any) => v && typeof v === "object" && !(v instanceof Date) && !Array.isArray(v);
 const same = (a: Any, b: Any) => (a instanceof Date ? a.getTime() : (a ?? null)) === (b instanceof Date ? b.getTime() : (b ?? null));
@@ -418,7 +419,7 @@ const world = (sw = false, policy = false) => {
   T.tenant = [{ id: "t", slug: "shop" }]; T.memberChannelIdentity = []; T.customerSession = []; T.partyMergeCandidate = [];
   T.memberField = [field("phone"), field("email"), field("firstName"), field("homeUnitId", "LOOKUP", { options: { target: "UNIT" } })];
   T.chatContact = [{ id: "ct", tenantId: "t", channel: "LINE", externalUserId: "Umine", displayName: "ทดสอบ", phone: null, email: null, customerId: null, partyId: null }];
-  T.chatConversation = [{ id: "cv", tenantId: "t", systemId: "chat", contactId: "ct" }]; T.chatSetting = [{ systemId: "chat", memberSystemId: "sys" }];
+  T.chatConversation = [{ id: "cv", tenantId: "t", systemId: "chat", contactId: "ct" }]; T.chatConversationEvent = []; T.chatSetting = [{ systemId: "chat", memberSystemId: "sys" }];
   Object.entries({ mA: "0811111111", mB: "0855555555", mVisit: "0866666666", mNone: "0877777777" }).forEach(([id, phone]) => { cust(id).phone = phone; });
   cust("mB").email = "b_1@x.com";
   writes = [];
@@ -441,7 +442,29 @@ await section("Z1", async () => {
   const auto = async (a: Any, phone: string, room?: string) => { world(); T.chatContact![0].phone = phone; if (room) T.chatContact![0].customerId = room; SESSION = a; const r = await chatA.linkContactAction("cv", { contactId: "ct", method: "AUTO" }); return [r.ok, r.data?.customerId ?? null, await loginAs()]; };
   const autos = [await auto(staffA, "0855555555"), await auto(staffA, "0866666666"), await auto(staffA, "0811111111"), await auto(FREE["เจ้าของ"], "0855555555"), await auto(staffA, "", "mB")];
   world(); T.chatContact![0].phone = "0855555555"; await bridge.linkContact({ ...ctx, actorUserId: null }, { contactId: "ct" });
-  chk("Z1.3", "แผงแชทแบบจับคู่เอง (AUTO) กดโดยคน: เบอร์ของคนสาขาอื่น = ไม่ผูก · สาขาตน/เจ้าของ = ผูก · งานอัตโนมัติของแชท (ไม่มีคนกด) เหมือนเดิม", JSON.stringify(autos) === JSON.stringify([[true, null, null], [true, null, null], [true, "mA", "mA"], [true, "mB", "mB"], [true, null, null]]) && owners() === "mB", [autos, owners()]);
+  chk("Z1.3", "แผงแชทแบบจับคู่เอง (AUTO) กดโดยคน: เบอร์ของคนสาขาอื่น = ไม่ผูก · สาขาตน/เจ้าของ = ผูก · งานอัตโนมัติของแชทในห้องที่พนักงานไม่เคยผูก = ผูกตามเบอร์เหมือนเดิม", JSON.stringify(autos) === JSON.stringify([[true, null, null], [true, null, null], [true, "mA", "mA"], [true, "mB", "mB"], [true, null, null]]) && owners() === "mB", [autos, owners()]);
+  // ส่งแบบ "จับคู่เอง" พร้อมรหัสลูกค้ามาด้วย = เลือกคนเอง ⇒ ด่านเดียวกับ MANUAL
+  const mixed: unknown[] = [];
+  for (const [a, id, o] of [[staffA, "mB", {}], [staffA, "mVisit", {}], [staffA, "mA", { held: "mB" }], [staffA, "mA", {}], [FREE["เจ้าของ"], "mB", {}]] as [Any, string, Any][]) { world(); if (o.held) T.memberChannelIdentity = [idRow(o.held)]; SESSION = a; const r = await chatA.linkContactAction("cv", { contactId: "ct", customerId: id, method: "AUTO" }); mixed.push([r.ok, await loginAs(), T.chatContact![0].customerId]); }
+  chk("Z1.4", "แผงแชทส่ง AUTO พร้อมรหัสลูกค้า: ใช้ด่านเดียวกับเลือกเอง — ลูกค้า/ไลน์ของสาขาอื่นไม่ได้ · สาขาตน/เจ้าของได้", JSON.stringify(mixed) === JSON.stringify([[false, null, null], [false, null, null], [false, "mB", null], [true, "mA", "mA"], [true, "mB", "mB"]]), mixed);
+});
+await section("Z6", async () => {
+  // ระบบแชทตัวจริงทั้งเส้น: พนักงานผูกด้วยเบอร์ → ถอด → ลูกค้าส่งข้อความ → จับคู่เอง
+  const chat = (await import("@/lib/modules/chat/service")) as Any;
+  const open = () => { world(); T.appSystem!.push({ id: "chat", tenantId: "t", type: "CHAT", active: true }); Object.assign(T.chatContact![0], { systemId: "chat", channelConnectionId: "cn" }); Object.assign(T.chatConversation![0], { lastMessageAt: new Date(), channel: "LINE", unitId: null, status: "OPEN" }); T.chatChannelConnection = [{ id: "cn", tenantId: "t", systemId: "chat", type: "LINE" }]; };
+  const byHand = (x: Any) => chat.linkCustomer({ tenantId: "t", systemId: "chat", contactId: "ct", actorUserId: "me", unitAccess: ["ua"], ...x });
+  const inbound = async (x: Any = {}) => (await chat.receiveExternalInbound({ connection: { id: "cn", tenantId: "t", systemId: "chat", type: "LINE", defaultUnitId: null }, externalUserId: "Umine", body: "สวัสดี", ...x })).ok;
+  open();
+  const steps = [(await byHand({ phone: "0855555555" })).ok, (await byHand({ customerId: null })).ok, T.chatContact![0].phone, await inbound(), await inbound()];
+  chk("Z6.1", "ห้องที่พนักงานเคยผูกด้วยเบอร์ลูกค้าสาขาอื่นแล้วถอด: ข้อความเข้าไม่จับคู่จากเบอร์ที่ค้าง — ไม่มีแถวผูก ห้องว่าง ล็อกอินไลน์ไม่ได้", steps[0] && steps[1] && steps[3] && steps[4] && T.memberChannelIdentity!.length === 0 && !T.chatContact![0].customerId && (await loginAs()) === null, [steps, T.memberChannelIdentity]);
+  open(); T.chatConversation!.push({ id: "cv2", tenantId: "t", systemId: "chat", contactId: "other" }); T.chatConversationEvent = [{ id: "e1", tenantId: "t", conversationId: "cv2", type: "CUSTOMER_LINKED" }, { id: "e2", tenantId: "t", conversationId: "cv", type: "ASSIGNED" }, { id: "e3", tenantId: "อื่น", conversationId: "cv", type: "CUSTOMER_LINKED" }];
+  const fresh = [await inbound({ phone: "0855555555" }), owners(), T.chatContact![0].customerId, await loginAs()];
+  chk("Z6.2", "ห้องที่พนักงานไม่เคยผูก (เหตุการณ์ของห้องอื่น/ชนิดอื่นไม่นับ) + เบอร์มาจากช่องทางเอง = จับคู่เองเหมือนเดิม", JSON.stringify(fresh) === JSON.stringify([true, "mB", "mB", "mB"]), fresh);
+  open(); await byHand({ phone: "0855555555" }); await byHand({ customerId: null }); T.memberChannelIdentity = [idRow("mA")];
+  const known = [await inbound(), T.chatContact![0].customerId, owners()];
+  open(); await byHand({ phone: "0855555555" }); await byHand({ customerId: null }); SESSION = FREE["เจ้าของ"];
+  const boss = await chatA.linkContactAction("cv", { contactId: "ct", method: "AUTO" });
+  chk("Z6.3", "ห้องที่เคยผูกมือ: ไลน์ที่ผูกกับใครอยู่แล้วยังตามคนนั้น (ไม่ใช้เบอร์ค้าง) · เจ้าของกดจับคู่เอง = ใช้เบอร์ในห้องได้", JSON.stringify(known) === JSON.stringify([true, "mA", "mA"]) && boss.ok && boss.data.customerId === "mB", [known, boss]);
 });
 await section("Z2", async () => {
   const go = async (a: Any, phone: string, o: Any = {}) => { world(o.sw); if (o.held) T.memberChannelIdentity = [idRow(o.held)]; const before = T.customer!.length; SESSION = a; const r = await chatA.registerFromChatAction("cv", { contactId: "ct", firstName: "ใหม่", phone }); return { ok: r.ok, reason: r.reason ?? "", made: T.customer!.length - before, wrote: writes.length, login: await loginAs(), home: T.customer!.find((c) => c.firstName === "ใหม่")?.homeUnitId ?? null }; };
@@ -466,6 +489,18 @@ await section("Z3", async () => {
   const room = async (a: Any, held: string | null) => { world(); T.chatContact![0].customerId = held; const r = await run(() => call("members.resolve", a, {}, { channel: "WHATSAPP", externalId: "w1", phone: "0811111111", contactId: "ct" })); return [r.val?.customerId, !!r.val?.identityId, T.chatContact![0].customerId]; };
   const rooms = [await room(staffA, "mB"), await room(staffA, "mVisit"), await room(staffA, null), await room(staffA, "mA2"), await room(FREE["เจ้าของ"], "mB")];
   chk("Z3.4", "members.resolve ที่แนบห้องแชท: ห้องที่ผูกกับลูกค้าสาขาอื่นอยู่ = ไม่ย้ายห้อง ไม่ผูก · ห้องว่าง/ห้องของสาขาตน/เจ้าของ = ได้", JSON.stringify(rooms) === JSON.stringify([["mA", false, "mB"], ["mA", false, "mVisit"], ["mA", true, "mA"], ["mA", true, "mA"], ["mA", true, "mA"]]), rooms);
+  // ห้องที่ยังไม่บันทึกลูกค้า แต่ไลน์ของห้องผูกกับลูกค้าอยู่แล้ว
+  const byRow = async (a: Any, held: string) => { world(); T.memberChannelIdentity = [idRow(held)]; const r = await run(() => call("members.resolve", a, {}, { channel: "WHATSAPP", externalId: "w1", phone: "0811111111", contactId: "ct" })); return [r.val?.customerId, !!r.val?.identityId, T.chatContact![0].customerId, owners()]; };
+  const rows = [await byRow(staffA, "mB"), await byRow(staffA, "mVisit"), await byRow(staffA, "mA2"), await byRow(FREE["เจ้าของ"], "mB")];
+  chk("Z3.5", "members.resolve ที่แนบห้องแชท: ไลน์ของห้องเป็นของลูกค้าสาขาอื่น (ห้องยังว่าง) = ไม่ย้ายห้อง ไม่ผูก เท่าแผงแชท · สาขาตน/เจ้าของ = ได้", JSON.stringify(rows) === JSON.stringify([["mA", false, null, "mB"], ["mA", false, null, "mVisit"], ["mA", true, "mA", "mA2,mA"], ["mA", true, "mA", "mB,mA"]]), rows);
+  // ชนกัน: ใครได้รู้ว่ามีคนผูกอยู่ และใครทำให้เกิดคู่ "อาจเป็นคนเดียวกัน"
+  const hit409 = async (a: Any, op: string, held: string, to: string) => { world(); ["mA", "mA2", "mB", "mVisit"].forEach((id) => { cust(id).partyId = `p-${id}`; }); T.party = ["mA", "mA2", "mB", "mVisit"].map((id) => ({ id: `p-${id}`, tenantId: "t", name: id })); T.memberChannelIdentity = [idRow(held)]; const at = { channel: "LINE", externalId: "Umine" }; const r = await run(() => (op === "link" ? call("members.identities.link", a, { id: to }, at) : call("members.resolve", a, {}, { ...at, phone: cust(to).phone }))); return { status: r.status, msg: r.msg, pairs: T.partyMergeCandidate!.length, owners: owners() }; };
+  const ghost = await run(() => call("members.identities.link", staffA, { id: "ghost" }, { channel: "LINE", externalId: "Umine" }));
+  const farRow = await hit409(staffA, "link", "mB", "mA");
+  chk("Z3.6", "ผูกไลน์ที่เป็นของลูกค้าสาขาอื่น: ตอบไม่พบเหมือนไม่มีจริง ไม่บอกว่ามีคนผูกอยู่ ไม่เกิดคู่ซ้ำข้ามสาขา", ghost.status === 404 && farRow.status === 404 && farRow.msg === ghost.msg && farRow.pairs === 0 && farRow.owners === "mB", [ghost, farRow]);
+  const visits = [await hit409(staffA, "link", "mVisit", "mA"), await hit409(staffA, "resolve", "mVisit", "mA"), await hit409(staffA, "resolve", "mA", "mVisit")];
+  const same_ = [await hit409(staffA, "link", "mA2", "mA"), await hit409(staffA, "resolve", "mA", "mA"), await hit409(FREE["เจ้าของ"], "link", "mB", "mA"), await hit409(FREE["ไม่จำกัด *"], "resolve", "mB", "mA"), await hit409(FREE["คีย์ API"], "link", "mB", "mA")];
+  chk("Z3.7", "ชนกับคนที่แค่เคยแวะ (มองเห็นได้) = 409 แต่ไม่เกิดคู่ซ้ำข้ามสาขา · ในสาขาตน/เจ้าของ/ไม่จำกัด/คีย์ = 409 และตั้งคู่ซ้ำเหมือนเดิม", visits.every((r) => r.status === 409 && r.pairs === 0) && JSON.stringify(same_.map((r) => [r.status, r.pairs])) === JSON.stringify([[409, 1], [200, 0], [409, 1], [409, 1], [409, 1]]), [visits, same_]);
 });
 await section("Z4", async () => {
   const link = (m: string) => run(() => call("members.identities.link", staffA, { id: m }, { channel: "LINE", externalId: "Umine" }));
@@ -488,6 +523,21 @@ await section("Z4", async () => {
   world(); cust("mB").email = "Mix_1@X.com";
   const old = await run(() => members.updateCustomer({ tenantId: "t" }, staffA, "mA", { email: "mix_1@x.com" }));
   chk("Z4.5", "หน้าแก้ข้อมูลแบบเดิม: อีเมลซ้ำคนอื่นแบบต่างตัวพิมพ์ = ไม่ได้เหมือนกัน", !old.ok, old);
+  const save = (patch: Any) => run(() => members.updateCustomer({ tenantId: "t" }, staffA, "mA", patch));
+  const twins = () => { world(); cust("mA").email = "B_1@x.com"; };
+  twins(); const who = await profile.memberIdByContact(ctx, { email: "b_1@x.com" });
+  const whole = await save({ name: "แก้ชื่อ", phone: "0811111111", email: "B_1@x.com" }); const after = [cust("mA").email, cust("mA").name, await profile.memberIdByContact(ctx, { email: "b_1@x.com" })];
+  const lower = await save({ email: " b_1@X.com " }); after.push(cust("mA").email);
+  chk("Z4.6", "หน้าแก้ข้อมูลแบบเดิม: บันทึกทั้งฟอร์มโดยอีเมลต่างแค่ตัวพิมพ์ = คงอีเมลเดิมไว้ ไม่เขียนตัวเล็กทับ (สองคนไม่กลายเป็นอีเมลเดียวกัน ค้นแล้วได้คนเดิม) · ช่องอื่นบันทึกได้", who === "mB" && whole.ok && lower.ok && JSON.stringify(after) === JSON.stringify(["B_1@x.com", "แก้ชื่อ", "mB", "B_1@x.com"]), [who, whole, lower, after]);
+  twins(); cust("mB").email = "Other@x.com";
+  const moved = [await save({ email: "OTHER@x.com" }), await save({ email: "New@X.com" })]; const now_ = cust("mA").email; moved.push(await save({ email: "" }));
+  chk("Z4.7", "หน้าแก้ข้อมูลแบบเดิม: เปลี่ยนอีเมลจริง = ตรวจซ้ำไม่สนตัวพิมพ์ แล้วเก็บเป็นตัวเล็กเหมือนเดิม · ล้างค่าได้", !moved[0]!.ok && moved[1]!.ok && now_ === "new@x.com" && moved[2]!.ok && cust("mA").email === null, [moved, now_, cust("mA").email]);
+  const dead = async (held?: string) => { world(); cust("mA").status = "MERGED"; cust("mA").phone = null; cust("mA").email = "gone@x.com"; if (held) T.memberChannelIdentity = [idRow(held)]; const r = await link("mA"); return [r.ok, r.val?.customerId ?? null, r.val?.identityId ?? null, writes.length, owners()]; };
+  const deads = [await dead(), await dead("mA2")];
+  chk("Z4.8", "ผูกไลน์ให้สมาชิกที่ถูกรวมไปแล้ว = ไม่ผูก ไม่เขียน (ตอบว่าไม่ตรงกับใครเหมือนเดิม)", JSON.stringify(deads) === JSON.stringify([[true, null, null, 0, ""], [true, null, null, 0, "mA2"]]), deads);
+  world(); T.memberField!.push(field("line2", "TEXT", { isSystem: false, systemKey: null, unique: true, label: "เลขบัตร" })); T.memberFieldValue = [{ id: "fv", tenantId: "t", customerId: "mB", fieldId: "f-line2", valueText: "777" }];
+  const rest = [await setMail("mA", "b_1@x.com"), await setMail("mA", "B_1@X.com"), await run(() => profile.updateMember(ctx, staffA, "mA", { fields: { line2: "777" } }))];
+  chk("Z4.9", "ค่าซ้ำตอนแก้สมาชิก: รหัสสถานะและข้อความที่ผู้เรียกเห็นเหมือนเดิม", JSON.stringify(rest.map((r) => [r.status, r.msg])) === JSON.stringify([[422, 'มีสมาชิกคนอื่นใช้ email "b_1@x.com" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่'], [422, 'มีสมาชิกคนอื่นใช้ email "B_1@X.com" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่'], [409, 'มีสมาชิกคนอื่นใช้ค่า "777" ในฟิลด์ "เลขบัตร" อยู่แล้ว — ฟิลด์นี้ตั้งไว้ว่าห้ามซ้ำ']]), rest);
 });
 await section("Z5", async () => {
   const go = async (a: Any, owner: string, id = `id-${owner}`) => { world(); T.memberChannelIdentity = [idRow(owner)]; const r = await run(() => call("members.identities.unlink", a, { id: owner, identityId: id }, {})); return { ...r, left: T.memberChannelIdentity!.length }; };
@@ -515,6 +565,9 @@ await section("I1", async () => {
   const err = [await boom("customer.update", "update", "0811111111"), await boom("customer.create", "skip", "0890000001")];
   const noPerm = await go({ ...staffA, permissions: { "member.customer.import": true, "member.customer.read": true } }, fresh(["ua"]), "skip");
   chk("I1.4", "ข้อผิดพลาดที่ไม่ใช่เรื่องสาขา (ฐานล่ม · ไม่มีสิทธิ์สร้างสมาชิก) ยังโผล่ ไม่ถูกกลืนเป็นแถวผิดพลาด", err.every((x) => x[0] === false) && !!noPerm.reason, [err, noPerm]);
+  const dupFile = async (mail: string, card = "") => { world(); T.memberField!.push(field("card", "TEXT", { isSystem: false, systemKey: null, unique: true, label: "เลขบัตร" })); T.memberFieldValue = [{ id: "fv", tenantId: "t", customerId: "mB", fieldId: "f-card", valueText: "777" }]; SESSION = A; const r = await importA.importMembersAction({ systemId: "sys", rows: [{ p: "0890000001", n: "ใหม่1" }, { p: "0811111111", n: "สอง", e: mail }, { p: "0890000003", n: "ใหม่3", c: card }, { p: "0890000004", n: "ใหม่4" }], mapping: { p: "phone", n: "firstName", e: "email", c: "card" }, options: { onDuplicate: "update" } }); return [r.ok, r.data?.created, r.data?.updated, r.data?.failed, r.data?.errors?.map((e: Any) => `${e.row}:${e.message.includes("อยู่แล้ว")}`).join(), T.auditLog!.filter((x) => x.action === "member.import").length, cust("mA").firstName ?? null]; };
+  const dups = [await dupFile("B_1@x.com"), await dupFile("b_1@x.com"), await dupFile("mine@x.com", "777"), await dupFile("mine@x.com", "778")];
+  chk("I1.5", "แถวที่อีเมล/ฟิลด์ห้ามซ้ำไปตรงกับคนอื่น (ต่างตัวพิมพ์ · ตรงทุกตัวอักษร · แถวสร้างใหม่) = แถวผิดพลาดแถวเดียว แถวอื่นเดินต่อ มีสรุปและบันทึก", JSON.stringify(dups) === JSON.stringify([[true, 3, 0, 1, "2:true", 1, null], [true, 3, 0, 1, "2:true", 1, null], [true, 2, 1, 1, "3:true", 1, "สอง"], [true, 3, 1, 0, "", 1, "สอง"]]), dups);
 });
 
 console.log("\n── E ลบข้อมูล: ลูกค้าขอไว้ก่อน แล้วร้านกดลบ ──");
