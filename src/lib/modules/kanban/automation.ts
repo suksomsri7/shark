@@ -1197,7 +1197,9 @@ async function executeActions(
   const fail = async (i: number, e: unknown, after = ""): Promise<{ status: "FAILED"; skipped: SkippedStep[] }> => {
     // 🔴 แอปกับ `buttonStepMessage` อ่านรูปนี้จากหัวข้อความ — ห้ามเปลี่ยน · ขั้นที่ข้ามต่อท้ายแค่เลขขั้น (แอปไม่แสดงเหตุที่ยาวเกิน 140 ตัว)
     const passed = skipped.length ? ` · ${SKIPPED_TH}${skipped.map((x) => x.step).join(", ")}` : "";
-    const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(actions[i]!)}): ${e instanceof Error ? e.message : String(e)}${after}`.slice(0, 500 - passed.length);
+    const action = actions[i]!;
+    const why = `${e instanceof Error ? e.message : String(e)}${after}`;
+    const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(action)}): ${why}`.slice(0, 500 - passed.length);
     await prisma.automationRun
       .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "FAILED", detail: detail + passed, boardId: scope.boardId, cardId: card?.id ?? null } })
       .catch(() => {});
