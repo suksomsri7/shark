@@ -3,12 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "@/src/lib/auth-context";
 import { getToken } from "@/src/lib/session";
-import { homeApi, kanbanApi, kbErrorText, newKey } from "./api";
+import { homeApi, kanbanApi, kbErrorText, newKey, type NewBoard, type Unit } from "./api";
 import { emitChanged, onChanged } from "./bus";
 import type { Place } from "./home";
 import { HomeStore, type HomeData, type HomeNotice, type HomeUndo, type NewTask } from "./homeStore";
 import { clearPlaces, readPlace, savePlace } from "./lastPlace";
 import { statusOf } from "./net";
+import { personName } from "./people";
 import { useKbT, type KbT } from "./strings";
 import { useBarTimer, type Bar } from "./useBoard";
 
@@ -42,6 +43,7 @@ export function useHome({ tenantId, sys, beside, counts }: { tenantId: string; s
   const [bar, setBar] = useState<Bar<HomeUndo> | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [noMake, setNoMake] = useState(false);
   const barId = useRef(0);
   const tRef = useRef(t);
   tRef.current = t;
@@ -143,9 +145,29 @@ export function useHome({ tenantId, sys, beside, counts }: { tenantId: string; s
     place,
     store,
     load,
+    /** สร้างบอร์ดได้ไหม — เซิร์ฟเวอร์บอก (boards.list viewerCan.createBoard) · รุ่นก่อนไม่บอก: เจ้าของ/ผู้จัดการผ่านเสมอ (rbac evaluate) พนักงาน = ไม่แสดง */
+    canMakeBoard: !!data.make && (data.make.can ?? (role === "OWNER" || role === "MANAGER")) && !noMake,
+    /** รุ่นที่บอกสิทธิ์ใส่ผู้สร้างเป็นผู้ดูแลบอร์ดแล้ว · รุ่นก่อน: คนที่ไม่ใช่เจ้าของจะเปิดบอร์ดเปล่าที่ตัวเองสร้างไม่ได้ */
+    canBlankBoard: data.make?.can === true || role === "OWNER",
+    /** op boards.create */
+    makeBoard: async (b: NewBoard, key: string): Promise<{ id: string; systemId: string }> => {
+      const systemId = data.make?.systemId ?? "";
+      try {
+        return { id: (await kanbanApi.makeBoard({ tenantId, systemId }, b, key)).id, systemId };
+      } catch (e) {
+        if (statusOf(e) === 403) {
+          setNoMake(true);
+          setBar({ text: tRef.current("cannotMakeBoard"), bad: true, id: ++barId.current });
+        }
+        throw e;
+      }
+    },
+    templates: () => kanbanApi.templates({ tenantId, systemId: data.make?.systemId ?? "" }),
+    /** สาขาที่เลือกได้ · [] = ไม่แสดงแถว */
+    units: (): Promise<Unit[]> => kanbanApi.units({ tenantId, systemId: data.make?.systemId ?? "" }),
     focus,
     closeBar,
-    me: user ? { userId: user.id, name: user.name ?? user.email ?? "" } : null,
+    me: user ? { userId: user.id, name: personName(user.name, user.id) } : null,
     undo: () => {
       if (!bar?.undo) return;
       setBar(null);
