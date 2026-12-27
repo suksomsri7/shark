@@ -1554,6 +1554,8 @@ Path parameters: `id` (required).
 | `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
 | `scheduledAt` | string or null | no | ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send. · format date-time |
 
+**A send time that has already passed.** If the campaign's stored `scheduledAt` is in the past and the call does not set a new time in the future, the campaign goes back to `DRAFT` with no `scheduledAt`, so the edit never sends it. The answer then also carries `note` (English) and `note_th` (Thai) next to `id`; send a future `scheduledAt` to schedule it again.
+
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \

@@ -38,7 +38,7 @@ function shopTime(d: Date): string {
 
 type Ask = { opId: string; input: Record<string, unknown>; params: Record<string, string>; tenantId: string; systemId: string };
 
-/** แคมเปญ: ตามที่ `updateCampaignV2`/`sendDueCampaigns` ทำจริง — แก้แล้วเวลาเดิมคงอยู่ และแถวที่มีเวลา = ตั้งเวลาส่ง */
+/** แคมเปญ: ตามที่ `updateCampaignV2`/`sendDueCampaigns` ทำจริง — แก้แล้วเวลาเดิมในอนาคตคงอยู่ (แถวที่มีเวลา = ตั้งเวลาส่ง) · เวลาที่ผ่านไปแล้ว = กลับเป็นร่าง (ทางเครื่องมือส่งเวลาใหม่ไม่ได้) */
 async function campaignStatus({ opId, input, params, tenantId, systemId }: Ask): Promise<string[]> {
   const c = await storedCampaign(tenantId, systemId, params.id);
   if (!c) return [UNKNOWN_SEND_STATUS];
@@ -54,7 +54,7 @@ async function campaignStatus({ opId, input, params, tenantId, systemId }: Ask):
     !at
       ? "ร่าง — ยังไม่ส่ง"
       : c.scheduledAt!.getTime() <= Date.now()
-        ? `⚠ ตั้งเวลาส่งไว้ ${at} ซึ่งถึงเวลาแล้ว — แก้แล้วจะส่งในรอบถัดไป ไม่มีการถามอีก`
+        ? `⚠ เวลาส่งเดิม ${at} ผ่านไปแล้ว — แก้แล้วกลับเป็นร่าง ไม่ส่งจนกว่าจะตั้งเวลาใหม่`
         : c.status === "DRAFT"
           ? `⚠ ร่างนี้มีเวลาส่ง ${at} ค้างอยู่ — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`
           : `⚠ ตั้งเวลาส่งไว้ ${at} — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`,
