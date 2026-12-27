@@ -1,6 +1,6 @@
 // แผ่นกรอกช่องข้อมูลเพิ่มเติมบนการ์ด (K7g · op: cards.fields.set) — หนึ่งแผ่นต่อชนิด
 //   ข้อความ/ตัวเลข: แผ่นค้างจนรู้ผล ล้มแล้วที่พิมพ์ยังอยู่ · วันที่/ตัวเลือก/ช่องติ๊ก: แตะ = เลือกและปิดแผ่น ล้มแล้วค่าเดิมกลับ บอกบนแถบ
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
@@ -28,15 +28,24 @@ export function FieldSheet({ ctl, data }: { ctl: CardCtl; data: CardData }) {
   );
 }
 
+/** แถบ "ล้างแล้ว · ย้อนกลับ" อยู่บนจอการ์ด ⇒ ปิดแผ่นก่อน */
+function clear(ctl: CardCtl, f: CardField, onClose: () => void) {
+  ctl.keepField(f.id, null);
+  onClose();
+  ctl.store?.clearField(f.id);
+}
 /** "ล้างค่า" — มีเมื่อช่องมีค่า */
 function Clear({ show, onPress }: { show: boolean; onPress: () => void }) {
-  const { c } = useTheme();
   const t = useKbT();
-  return show ? (
-    <Pressable testID="kanban.field.clear" onPress={onPress} accessibilityRole="button" style={styles.clear}>
-      <Text style={[styles.link, { color: c.text }]}>{t("fieldClear")}</Text>
+  return show ? <Link testID="kanban.field.clear" label={t("fieldClear")} onPress={onPress} /> : null;
+}
+function Link({ testID, label, onPress }: { testID: string; label: string; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" style={styles.clear}>
+      <Text style={[styles.link, { color: c.text }]}>{label}</Text>
     </Pressable>
-  ) : null;
+  );
 }
 
 function TypeField({ ctl, f, onClose }: Props) {
@@ -44,16 +53,34 @@ function TypeField({ ctl, f, onClose }: Props) {
   const t = useKbT();
   const pad = useSheetPad();
   const [was] = useState(f.value); // คนอื่นแก้ระหว่างเปิดแผ่น: กดบันทึกโดยไม่ได้พิมพ์ต้องไม่ทับ
-  const [text, setText] = useState(editText(was));
+  const [kept] = useState(() => ctl.keptField(f.id)); // ที่พิมพ์ไว้คราวก่อนแล้วบันทึกไม่สำเร็จ
+  const [text, setText] = useState(kept ?? editText(was));
   const [bad, setBad] = useState<KbKey | null>(null);
   const { busy, error, run } = useSubmit(onClose, ctl.fail);
   const number = f.kind === "NUMBER";
-  const send = (value: FieldValue) => void run(async () => ctl.store?.setField(f.id, value, true), () => {});
+  // กดบันทึกแล้วยังไม่สำเร็จ แผ่นหายไม่ว่าเหตุใด (บอร์ดถูกเก็บ สิทธิ์หาย ผู้ใช้ปิด) = เก็บที่พิมพ์ไว้ แถวบนการ์ดบอก · ไม่เคยกดบันทึก = ทิ้ง
+  const last = useRef({ text, sent: kept !== null, keep: ctl.keepField });
+  last.current.text = text;
+  last.current.keep = ctl.keepField;
+  useEffect(() => () => void (last.current.sent ? last.current.keep(f.id, last.current.text) : undefined), [f.id]);
+  const send = (value: FieldValue) => {
+    last.current.sent = true;
+    void run(async () => {
+      await ctl.store?.setField(f.id, value, true);
+      last.current.sent = false;
+      last.current.keep(f.id, null);
+    }, () => {});
+  };
+  const drop = () => {
+    last.current.sent = false;
+    ctl.keepField(f.id, null);
+    onClose();
+  };
   const submit = () => {
     if (busy) return;
     const x = number ? typedNumber(text) : typedText(text);
     if (!x.ok) return setBad(x.why);
-    if (x.value === was) return onClose();
+    if (x.value === was) return drop();
     send(x.value);
   };
   return (
@@ -76,7 +103,7 @@ function TypeField({ ctl, f, onClose }: Props) {
       </View>
       <ErrorLine text={bad ? t(bad) : error} />
       <CtaButton flat testID="kanban.field.save" label={busy ? t("saving") : t("save")} disabled={busy} onPress={submit} />
-      <Clear show={was !== null && !busy} onPress={() => send(null)} />
+      {kept !== null && !busy ? <Link testID="kanban.field.drop-typed" label={t("dropTyped")} onPress={drop} /> : <Clear show={f.value !== null && !busy} onPress={() => ((last.current.sent = false), clear(ctl, f, onClose))} />}
     </KeyboardFrame>
   );
 }
@@ -103,7 +130,7 @@ function PickField({ ctl, f, onClose }: Props) {
           <Choice key={String(x.v)} testID={`kanban.field.pick.${i}`} first={i === 0} on={x.v === f.value} lead={null} lines={3} title={x.title} sub={x.sub} onPress={() => (x.v === f.value ? onClose() : put(x.v))} />
         ))}
       </ScrollView>
-      <Clear show={f.value !== null} onPress={() => put(null)} />
+      <Clear show={f.value !== null} onPress={() => clear(ctl, f, onClose)} />
     </>
   );
 }
@@ -136,7 +163,7 @@ function DateField({ ctl, f, onClose }: Props) {
           <MonthDays testID="kanban.field.day" ym={ym} selected={day} today={now} onPick={(d) => (d === day ? onClose() : put(dateValue(d)))} />
         </View>
       </ScrollView>
-      <Clear show={f.value !== null} onPress={() => put(null)} />
+      <Clear show={f.value !== null} onPress={() => clear(ctl, f, onClose)} />
     </>
   );
 }

@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 export function memoryDb(seed) {
   const T = structuredClone(seed);
   let n = 0;
-  const OPS = { in: (x, v) => v.includes(x), notIn: (x, v) => !v.includes(x), not: (x, v) => x !== v, gte: (x, v) => x != null && x >= v, lte: (x, v) => x != null && x <= v, lt: (x, v) => x != null && x < v, gt: (x, v) => x != null && x > v, contains: (x, v) => String(x ?? "").includes(v), mode: () => true, equals: (x, v) => x === v };
+  const OPS = { in: (x, v) => v.includes(x), notIn: (x, v) => !v.includes(x), not: (x, v) => x !== v, gte: (x, v) => x != null && x >= v, lte: (x, v) => x != null && x <= v, lt: (x, v) => x != null && x < v, gt: (x, v) => x != null && x > v, startsWith: (x, v) => String(x ?? "").startsWith(v), contains: (x, v) => String(x ?? "").includes(v), mode: () => true, equals: (x, v) => x === v };
   const same = (a, b) => (a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : (a ?? null) === (b ?? null));
   // ความสัมพันธ์ที่ทางของใบนี้ใช้ · ไม่รู้จัก = โยน (ไม่ตอบเงียบ ๆ ให้ข้อสอบเขียวผิด)
   const REL = { "kanbanBoard.members": ["kanbanBoardMember", "boardId"], "kanbanBoard.stars": ["kanbanBoardStar", "boardId"], "kanbanBoard.columns": ["kanbanColumn", "boardId"], "kanbanBoard.cards": ["kanbanCard", "boardId"], "kanbanColumn.cards": ["kanbanCard", "columnId"], "kanbanLabel.cards": ["kanbanCardLabel", "labelId"], "kanbanCard.assignees": ["kanbanCardAssignee", "cardId"], "kanbanCard.cardLabels": ["kanbanCardLabel", "cardId"], "kanbanChecklist.items": ["kanbanChecklistItem", "checklistId"] };
@@ -175,6 +175,8 @@ export function shotSeed({ now, who = "u1", edit = "" }) {
     s.kanbanCustomFieldValue = [v("fa", { valueText: "081-234-5678 คุณนัท" }), v("fb", { valueNumber: 4500 }), v("fd", { valueOption: edit === "k7g-odd" ? "ด่วนมาก" : "สูง" }), v("fe", { valueBool: true })];
     if (edit === "k7g-plain" || edit === "k7g-nodue") r1.recurrenceRule = null;
     if (edit === "k7g-nodue") Object.assign(r1, { dueAt: null, reminderMinutesBefore: null });
+    if (edit === "k7g-spent") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: null }); // เวลาเตือนที่เก็บอยู่ผ่านไปแล้ว
+    if (edit === "k7g-early") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: "FREQ=DAILY", dueAt: at("2026-12-28T18:00:00"), startAt: at("2026-12-26T00:00:00") });
     if (edit === "k7g-odd") Object.assign(r1, { reminderMinutesBefore: 10080, recurrenceRule: "FREQ=DAILY;INTERVAL=3", dueAt: at("2026-12-31T18:00:00") });
     if (edit === "k7g-born") Object.assign(r1, { recurrenceRule: null, recurrenceParentId: "r2" });
     if (edit === "k7g-mirror") { Object.assign(s.kanbanCard.find((c) => c.id === "r2"), { recurrenceRule: "FREQ=DAILY", reminderMinutesBefore: 1440, boardId: "b6", columnId: "c-b6" }); Object.assign(r1, { mirrorOfId: "r2", dueAt: null, reminderMinutesBefore: null, recurrenceRule: null }); s.kanbanCustomField[0].boardId = "b6"; }

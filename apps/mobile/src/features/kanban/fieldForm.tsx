@@ -10,21 +10,23 @@ import { ErrorLine, useSubmit } from "./boardSheets";
 import { H2 } from "./cardSheets";
 import { FIELD_KINDS, FIELD_NAME_MAX, KIND_KEY, typedChoices, UNIT_MAX, type FieldKind, type FieldOptions } from "./fieldValue";
 import { PickChip, PickChips } from "./planRows";
-import { sameName, type SetData, type SetField } from "./settingsStore";
+import { FieldClashError, mergeChoices, sameName, type SetData, type SetField } from "./settingsStore";
 import { useKbT } from "./strings";
 import { CtaButton, useSheetPad } from "./ui";
 import type { SettingsCtl } from "./useSettings";
 
-export function FieldForm({ ctl, d, field, onClose, onDrop }: { ctl: SettingsCtl; d: SetData; field?: SetField; onClose: () => void; onDrop?: () => void }) {
+/** ที่แก้ค้างไว้ตอนไปหน้าถามลบ */
+export type FieldDraft = { was?: SetField; name: string; kind: FieldKind | null; choices: string; unit: string; show: boolean };
+export function FieldForm({ ctl, d, field, draft, onClose, onDrop }: { draft?: FieldDraft | null; ctl: SettingsCtl; d: SetData; field?: SetField; onClose: () => void; onDrop?: (draft: FieldDraft) => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const pad = useSheetPad();
-  const [was] = useState(field); // ค่าตอนเปิดแผ่น — ช่องที่ไม่ได้แตะต้องไม่ทับของที่คนอื่นเพิ่งแก้
-  const [name, setName] = useState(was?.name ?? "");
-  const [kind, setKind] = useState<FieldKind | null>(was ? was.kind : "TEXT");
-  const [choices, setChoices] = useState((was?.options.choices ?? []).join("\n"));
-  const [unit, setUnit] = useState(was?.options.unit ?? "");
-  const [show, setShow] = useState(was?.show ?? false);
+  const [was, setWas] = useState(draft ? draft.was : field); // ค่าตอนเปิดแผ่น — ช่องที่ไม่ได้แตะต้องไม่ทับของที่คนอื่นเพิ่งแก้
+  const [name, setName] = useState(draft?.name ?? was?.name ?? "");
+  const [kind, setKind] = useState<FieldKind | null>(draft ? draft.kind : was ? was.kind : "TEXT");
+  const [choices, setChoices] = useState(draft?.choices ?? (was?.options.choices ?? []).join("\n"));
+  const [unit, setUnit] = useState(draft?.unit ?? was?.options.unit ?? "");
+  const [show, setShow] = useState(draft?.show ?? was?.show ?? false);
   const [bad, setBad] = useState<string | null>(null);
   const { busy, error, run } = useSubmit(onClose, ctl.fail);
   const touch = (fn: () => void) => () => (setBad(null), fn());
@@ -45,7 +47,17 @@ export function FieldForm({ ctl, d, field, onClose, onDrop }: { ctl: SettingsCtl
     void run(async () => {
       if (!field) return kind && ctl.store.addField({ name: n, kind, ...(options ? { options } : {}), show });
       const same = JSON.stringify(options) === JSON.stringify(was?.options);
-      return ctl.store.editField(field.id, { name: n === was?.name ? field.name : n, ...(options && !same ? { options } : {}), show: show === was?.show ? field.show : show });
+      try {
+        await ctl.store.editField(field.id, { name: n === was?.name ? field.name : n, ...(options && !same ? { options } : {}), show: show === was?.show ? field.show : show }, was?.options);
+      } catch (e) {
+        if (e instanceof FieldClashError && was) {
+          // รวมของเขากับของเราให้ดูก่อน กดบันทึกอีกครั้งจึงส่ง
+          setChoices(mergeChoices(was.options.choices ?? [], options?.choices ?? [], e.latest.choices ?? []).join("\n"));
+          if (unit.trim() === (was.options.unit ?? "")) setUnit(e.latest.unit ?? "");
+          setWas({ ...was, options: e.latest });
+        }
+        throw e;
+      }
     }, () => {});
   };
   const input = (testID: string, label: string, value: string, onChange: (x: string) => void, max: number, focus = false) => (
@@ -87,7 +99,7 @@ export function FieldForm({ ctl, d, field, onClose, onDrop }: { ctl: SettingsCtl
       <ErrorLine text={bad ?? error} />
       <CtaButton flat testID="kanban.fields.submit" label={busy ? t("saving") : field ? t("save") : t("addField")} disabled={!name.trim() || busy} onPress={submit} />
       {onDrop ? (
-        <Pressable testID="kanban.fields.drop" accessibilityRole="button" onPress={onDrop} style={styles.drop}>
+        <Pressable testID="kanban.fields.drop" accessibilityRole="button" onPress={() => onDrop({ was, name, kind, choices, unit, show })} style={styles.drop}>
           <Text style={[styles.dropT, { color: c.status.fail }]}>{t("dropField")}</Text>
         </Pressable>
       ) : null}

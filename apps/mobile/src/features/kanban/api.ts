@@ -24,7 +24,7 @@ import type { ApiAging, ApiOverdue, ApiThroughput, ApiWorkload, OpenCounts } fro
 import type { ApiRuleFull } from "./ruleForm";
 import type { DryResult, Item, RuleFormApi } from "./ruleFormStore";
 import type { RulesApi, RunsApi } from "./rulesStore";
-import type { SetApi } from "./settingsStore";
+import { FieldClashError, type SetApi } from "./settingsStore";
 import type { ShelfApi } from "./shelfStore";
 import { kbTranslate, type KbKey } from "./strings";
 import { timelineOf, timelineQuery, type ApiTimeline, type TimeData, type TimeQuery } from "./timeView";
@@ -86,6 +86,7 @@ export const fileNoText = (lang: Lang, why: FileNo): string => kbTranslate(lang,
 export function kbErrorText(e: unknown, other: KbKey = "failed"): string {
   const lang = getLang();
   if (e instanceof ShelvedError) return kbTranslate(lang, "shelfHere");
+  if (e instanceof FieldClashError) return kbTranslate(lang, "fieldClash");
   if (e instanceof FileError) return fileNoText(lang, e.why);
   if (e instanceof ApiError && e.status === 413) return fileNoText(lang, "big"); // โฮสต์ตัดคำขอใหญ่ก่อนถึงระบบเรา (ไม่มีซองของเรา)
   if (!(e instanceof ApiError)) return kbTranslate(lang, "offline");

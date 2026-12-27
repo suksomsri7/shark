@@ -494,11 +494,13 @@ function MoreInfo({ ctl, data }: { ctl: CardCtl; data: CardData }) {
           const text = fieldText(f, lang);
           const edit = data.can.fields && f.kind !== null;
           const empty = text === "—";
+          const kept = ctl.keptField(f.id) !== null; // พิมพ์แล้วบันทึกไม่สำเร็จ
           return (
-            <Field key={f.id} first={i === 0} testID={`kanban.card.field.${f.id}`} label={f.name} spoken={empty ? t("fieldEmpty") : text} onPress={edit ? () => ctl.openSheet("field", f.id) : undefined}>
+            <Field key={f.id} first={i === 0} testID={`kanban.card.field.${f.id}`} label={f.name} spoken={kept ? t(edit ? "unsavedEdit" : "unsaved") : empty ? t("fieldEmpty") : text} onPress={edit ? () => ctl.openSheet("field", f.id) : undefined}>
               <Text selectable={!edit} numberOfLines={edit ? 3 : undefined} style={[empty ? styles.val : styles.t, styles.tall, { color: empty ? c.textDim : c.text }]}>
                 {text}
               </Text>
+              {kept ? <Text style={[styles.val, { color: c.status.fail }]}>{t(edit ? "unsavedEdit" : "unsaved")}</Text> : null}
             </Field>
           );
         })}

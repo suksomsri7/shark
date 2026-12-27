@@ -81,6 +81,15 @@ type Write<T> = { what: SetWhat; /** ของชิ้นเดียวกั�
 const membersOf = (fn: (l: Member[]) => Member[]): Play => (b) => (b.members ? { ...b, members: fn(b.members) } : b);
 const labelsOf = (fn: (l: SetLabel[]) => SetLabel[]): Play => (b) => (b.labels ? { ...b, labels: fn(b.labels) } : b);
 const fieldsOf = (fn: (l: SetField[]) => SetField[]): Play => (b) => (b.fields ? { ...b, fields: fn(b.fields) } : b);
+/** มีคนแก้ตัวเลือก/หน่วยของช่องนี้หลังจากที่แผ่นเปิด — ยังไม่ได้ส่งอะไร · latest = ค่าล่าสุดที่อ่านได้ */
+export class FieldClashError extends Error {
+  constructor(readonly latest: FieldOptions) {
+    super("field options changed");
+  }
+}
+/** รวมตัวเลือกสามทาง: รายการล่าสุด − ที่เราเอาออก + ที่เราเพิ่ม */
+export const mergeChoices = (was: readonly string[], mine: readonly string[], latest: readonly string[]): string[] => [...latest.filter((x) => mine.includes(x) || !was.includes(x)), ...mine.filter((x) => !latest.includes(x) && !was.includes(x))];
+const sameOptions = (a: FieldOptions, b: FieldOptions): boolean => JSON.stringify([a.choices ?? [], a.unit ?? "", a.decimals ?? null]) === JSON.stringify([b.choices ?? [], b.unit ?? "", b.decimals ?? null]);
 /** กำลังสร้าง ยังไม่มี id จริง */
 export const isFresh = (x: { id: string }): boolean => x.id.startsWith("new-");
 /** สลับกับช่องข้าง ๆ · อยู่สุดแล้วหรือช่องข้าง ๆ ยังสร้างไม่เสร็จ = ไม่ขยับ */
@@ -306,7 +315,12 @@ export class SettingsStore {
     return this.typed({ what: "fields", at: "field|new", sig: JSON.stringify(f), play: fieldsOf((x) => [...x, { id, name: f.name, kind: f.kind, options: f.options ?? {}, show: f.show }]), send: (key) => this.deps.api.addField!(f, key), land: (r) => fieldsOf((x) => (x.some((q) => q.id === r.id) ? x : [...x, r])) });
   }
   /** op fields.update — ส่งเฉพาะช่องที่เปลี่ยน · `options` แทนของเดิมทั้งก้อน ⇒ ผู้เรียกส่งครบ */
-  async editField(id: string, f: Pick<NewField, "name" | "options" | "show">): Promise<void> {
+  async editField(id: string, f: Pick<NewField, "name" | "options" | "show">, /** options ตอนเปิดแผ่น ⇒ อ่านของจริงก่อน ไม่ตรงกัน = ไม่ส่ง (เซิร์ฟเวอร์ไม่มีด่านรุ่น — เหลือช่องแคบ ๆ ระหว่างอ่านกับเขียน) */ from?: FieldOptions): Promise<void> {
+    if (f.options && from) {
+      await this.load(true);
+      const now = this.data?.fields?.find((x) => x.id === id);
+      if (now && !sameOptions(now.options, from)) throw new FieldClashError(now.options);
+    }
     const was = this.data?.fields?.find((x) => x.id === id);
     if (!was) return;
     const patch: Partial<NewField> = { ...(f.name !== was.name ? { name: f.name } : {}), ...(f.options && JSON.stringify(f.options) !== JSON.stringify(was.options) ? { options: f.options } : {}), ...(f.show !== was.show ? { show: f.show } : {}) };

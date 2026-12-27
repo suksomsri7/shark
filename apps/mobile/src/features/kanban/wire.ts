@@ -75,6 +75,7 @@ export type ApiCardBack = {
   contentVersion?: string;
   watching?: boolean;
   // ใบสะท้อน = ค่าของต้นฉบับทั้งหมด
+  startAt?: string | null;
   reminderMinutesBefore?: number | null;
   recurrenceRule?: string | null;
   /** ใบที่ระบบสร้างจากงานซ้ำ · ชื่อใบแม่ null = มองไม่เห็นใบแม่ */
@@ -131,6 +132,7 @@ export function cardOf(cardId: string, full: ApiCardFull, back: ApiCardBack): Ca
     ...(back.contentVersion ? { version: back.contentVersion } : {}),
     ...(typeof back.watching === "boolean" ? { watching: back.watching } : {}),
     ...(back.mirror.sourceBoardId ? { labelBoardId: back.mirror.sourceBoardId } : {}),
+    ...(back.startAt !== undefined ? { startAt: back.startAt } : {}),
     ...(back.reminderMinutesBefore !== undefined ? { remind: back.reminderMinutesBefore } : {}),
     ...(back.recurrenceRule !== undefined ? { rule: back.recurrenceRule } : {}),
     ...(back.recurrenceParentId ? { bornFrom: { title: back.recurrenceParentTitle ?? null } } : {}),
@@ -139,8 +141,9 @@ export function cardOf(cardId: string, full: ApiCardFull, back: ApiCardBack): Ca
 }
 
 export type CardPatch = {
-  /** กำหนดส่ง + เตือนก่อน (แผ่นกำหนดส่ง) ไปในคำขอเดียว */
+  /** กำหนดส่ง + วันเริ่ม + เตือนก่อน (แผ่นกำหนดส่ง) ไปในคำขอเดียว */
   dueAt?: string | null;
+  startAt?: string | null;
   remind?: number | null;
   title?: string;
   description?: string | null;
@@ -150,8 +153,8 @@ export type CardPatch = {
   version?: string;
 };
 /** เนื้อคำขอของ cards.update */
-export function updateBody({ title, description, unmark, version, dueAt, remind }: CardPatch): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...(title === undefined ? {} : { title }), ...(dueAt === undefined ? {} : { dueAt }), ...(remind === undefined ? {} : { reminderMinutesBefore: remind }) };
+export function updateBody({ title, description, unmark, version, dueAt, startAt, remind }: CardPatch): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...(title === undefined ? {} : { title }), ...(dueAt === undefined ? {} : { dueAt }), ...(startAt === undefined ? {} : { startAt }), ...(remind === undefined ? {} : { reminderMinutesBefore: remind }) };
   if (version) out.ifContentVersion = version;
   if (description === undefined) return out;
   if (!version) out.description = description ? outgoing(description) : description;

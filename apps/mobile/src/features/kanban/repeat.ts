@@ -129,13 +129,23 @@ const dayTime = (ms: number, lang: CalLang): string => {
   const d = new Date(ms + BKK);
   return `${shortDate(d.toISOString().slice(0, 10), lang)} ${minuteText(d.getUTCHours() * 60 + d.getUTCMinutes())}`;
 };
-export function remindNote(dueMs: number, min: number | null, now: number, done: boolean, lang: CalLang): string | null {
+/** `saved` = กำหนดส่งและค่าเตือนที่เซิร์ฟเวอร์เก็บอยู่ · 🔴 เซิร์ฟเวอร์เตือนครั้งเดียวต่อกำหนดส่ง (`reminders.ts` กรอง reminderSentAt null · `cards.ts` ล้างเฉพาะเมื่อวันเปลี่ยน)
+ *  ⇒ วันเดิม + ค่าที่เก็บอยู่ถึงเวลาแล้ว = ตั้งค่าไหนใหม่ก็ไม่เตือนอีก · อนุมานไม่ได้: เคยเตือนแล้วเอาออก แล้วตั้งใหม่ (ไม่มี reminderSentAt ในคำตอบ) */
+export type SavedRemind = { dueMs: number; remind: number | null };
+export function remindNote(dueMs: number, min: number | null, now: number, done: boolean, lang: CalLang, saved: SavedRemind | null = null): string | null {
   const t = tOf(lang);
   if (min === null) return null;
   if (done) return t("remindDone");
+  if (saved && saved.dueMs === dueMs && saved.remind !== null && remindAt(dueMs, saved.remind, now).past) return t("remindSpent");
   const { at, past } = remindAt(dueMs, min, now);
   const x = past ? t("remindPast") : t("remindWhen", { d: dayTime(at, lang) });
   return min > REMIND_REACH ? `${x} · ${t("remindReach")}` : x;
+}
+/** ใบที่ระบบสร้างเกิดตีสามของวันส่ง (`createRecurringChild` คัดลอกค่าเตือนมาด้วย) ⇒ เวลาเตือนที่อยู่ก่อนนั้นผ่านไปแล้ว รอบต้นชั่วโมงถัดไปส่งทันที
+ *  คืนเวลาที่จะเตือนจริง "04:00" · null = เตือนตามที่ตั้งได้ */
+export function bornLate(dueMs: number, min: number): string | null {
+  const born = Math.floor((dueMs + BKK) / DAY) * DAY - BKK + RUN_AT;
+  return remindAt(dueMs, min, born).past ? minuteText((((born + HOUR + BKK) % DAY) / HOUR | 0) * 60) : null;
 }
 export function repeatNote(rule: string | null, dueMs: number, now: number, lang: CalLang): string | null {
   const t = tOf(lang);

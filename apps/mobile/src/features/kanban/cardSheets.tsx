@@ -1,4 +1,4 @@
-// แผ่นล่างของจอการ์ด (วางนอก AiryScreen): ย้าย · เมนู · ผู้รับผิดชอบ (PickPeople.png) · กำหนดส่ง+เตือน+ทำซ้ำ (DueSheet.png) · ป้าย (PickLabels.png) · รายละเอียด
+// แผ่นล่างของจอการ์ด (วางนอก AiryScreen): ย้าย · เมนู · ผู้รับผิดชอบ (PickPeople.png) · กำหนดส่ง+เตือน+วันเริ่ม+ทำซ้ำ (DueSheet.png) · ป้าย (PickLabels.png) · รายละเอียด
 //   เลือกแล้วกด เสร็จ/บันทึก จึงส่ง · ปิดแผ่นเฉย ๆ = ไม่เปลี่ยนอะไร (ยกเว้นรายละเอียด: ปิด = บันทึก ข้อความยาวห้ามหาย) · ผลขึ้นจอทันที ผิดพลาดบอกบนแถบของจอการ์ด
 //   🔴 แผ่นจำแค่ "ข้อที่ผู้ใช้แตะ" ที่เหลืออ่านจากค่าล่าสุดของการ์ดเสมอ · คน/ป้ายเลือกได้เมื่อรายการโหลดสำเร็จแล้วเท่านั้น
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -19,7 +19,7 @@ import { leaveDetail } from "./drafts";
 import { dueDraft } from "./due";
 import { FieldSheet } from "./fieldSheets";
 import { ItemSheets } from "./itemSheets";
-import { planOf, PlanRows, type PlanOpen, type PlanPick } from "./planRows";
+import { planOf, PlanRows, startOf, type PlanOpen, type PlanPick } from "./planRows";
 import { plainOf } from "./richtext";
 import { MoveSheet } from "./sheets";
 import { useKbT, type KbKey } from "./strings";
@@ -278,7 +278,7 @@ function LabelPick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClo
   );
 }
 
-/** กำหนดส่ง · `plan` (จอการ์ด) = มีแถวเตือนก่อนและทำซ้ำด้วย บันทึกพร้อมกัน · วันเริ่มตั้งที่ไทม์ไลน์ (ยังไม่มีแถวที่นี่) · แอปไม่มีตัวเลือกวันเวลาของเครื่อง ⇒ ปฏิทินเดือนของแอป + แตะชั่วโมง/นาที */
+/** กำหนดส่ง · `plan` (จอการ์ด) = มีแถวเตือนก่อน วันเริ่ม และทำซ้ำด้วย บันทึกพร้อมกัน · แอปไม่มีตัวเลือกวันเวลาของเครื่อง ⇒ ปฏิทินเดือนของแอป + แตะชั่วโมง/นาที */
 export function DuePick({ cur, day: start, clear = !!cur, plan, onSave, onClose }: { plan?: { card: CardInfo; canRepeat: boolean; onSave: (p: DatePlan) => void }; cur: string | null; /** ยังไม่มีกำหนดส่ง: วันที่เลือกไว้ให้ก่อน (วันที่กำลังดูบนปฏิทิน) */ day?: string; /** มีแถว "เอากำหนดส่งออก" */ clear?: boolean; onSave: (dueAt: string | null) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
@@ -291,6 +291,17 @@ export function DuePick({ cur, day: start, clear = !!cur, plan, onSave, onClose 
   const setMin = (m: number) => setPick((p) => ({ ...p, min: m }));
   const [open, setOpen] = useState<"day" | "time" | PlanOpen | null>(null);
   const [more, setMore] = useState<PlanPick>({ repeat: null });
+  const dueAt = isoAt(day, 0, min);
+  /** วันเริ่มหลังกำหนดส่ง = บอก ไม่ส่ง */
+  const bad = !!plan && plan.card.startAt !== undefined && startOf(plan.card, more, Date.parse(dueAt)).bad;
+  // กางแถว = เลื่อนแถวนั้นขึ้นบนสุด (จอเตี้ยเห็นตัวเลือกและคำอธิบายครบ) — รอวัดความสูงใหม่ก่อน
+  const scroll = useRef<ScrollView>(null);
+  const rowAt = useRef<Partial<Record<PlanOpen, number>>>({});
+  const show = useRef<PlanOpen | null>(null);
+  const unfold = (o: PlanOpen | null) => {
+    show.current = o;
+    setOpen(o);
+  };
   const [ym, setYm] = useState(ymOf(day));
   const quick = [
     { key: "today" as const, day: now },
@@ -311,10 +322,29 @@ export function DuePick({ cur, day: start, clear = !!cur, plan, onSave, onClose 
     </Pressable>
   );
   const hour = Math.floor(min / 60);
+  const save = () => {
+    if (plan) {
+      const p = planOf(plan.card, more, day, Date.parse(dueAt));
+      // ยังไม่มีกำหนดส่งและไม่ได้แตะวัน: มาเอากฎที่หยุดไว้ออกอย่างเดียว ⇒ ไม่ตั้งวันให้
+      const ruleOnly = !cur && pick.day === undefined && pick.min === undefined && p.rule === null && p.remind === undefined && p.startAt === undefined;
+      plan.onSave({ ...(changed && !ruleOnly ? { dueAt } : {}), ...p });
+    } else if (changed) onSave(dueAt);
+    onClose();
+  };
   return (
     <>
       <H2>{t("due")}</H2>
-      <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={scroll}
+        testID="kanban.due.scroll"
+        style={styles.list}
+        showsVerticalScrollIndicator={false}
+        onContentSizeChange={() => {
+          const y = show.current && rowAt.current[show.current];
+          show.current = null;
+          if (typeof y === "number") scroll.current?.scrollTo({ y, animated: true });
+        }}
+      >
         <View style={styles.chips}>
           {quick.map((x) =>
             chip(x.key, t(x.key), x.day === day, () => {
@@ -348,20 +378,21 @@ export function DuePick({ cur, day: start, clear = !!cur, plan, onSave, onClose 
             <View style={styles.grid}>{[0, 10, 15, 20, 30, 45].map((m) => cell(`minute.${m}`, String(m).padStart(2, "0"), m === min % 60, () => setMin(hour * 60 + m)))}</View>
           </>
         ) : null}
-        {plan ? <PlanRows card={plan.card} canRepeat={plan.canRepeat} day={day} min={min} now={at} open={open === "remind" || open === "repeat" ? open : null} setOpen={setOpen} pick={more} setPick={setMore} /> : null}
+        {plan ? <PlanRows card={plan.card} canRepeat={plan.canRepeat} day={day} min={min} now={at} open={open === "day" || open === "time" ? null : open} setOpen={unfold} onAt={(o, y) => void (rowAt.current[o] = y)} pick={more} setPick={setMore} /> : null}
       </ScrollView>
-      {/* op: cards.setDue · มีเตือนก่อนด้วย = cards.update · ทำซ้ำ = cards.recurrence.set */}
+      {bad ? (
+        <Text testID="kanban.due.bad" accessibilityLiveRegion="polite" style={[styles.bad, { color: c.status.fail }]}>
+          {t("rangeBad")}
+        </Text>
+      ) : null}
+      {/* op: cards.setDue · มีเตือนก่อน/วันเริ่มด้วย = cards.update · ทำซ้ำ = cards.recurrence.set */}
       <View style={styles.cta}>
         <CtaButton
           flat
           testID="kanban.due.save"
           label={t("save")}
-          onPress={() => {
-            const dueAt = isoAt(day, 0, min);
-            if (plan) plan.onSave({ ...(changed ? { dueAt } : {}), ...planOf(plan.card, more, day) });
-            else if (changed) onSave(dueAt);
-            onClose();
-          }}
+          disabled={bad}
+          onPress={save}
         />
       </View>
       {clear ? (
@@ -493,6 +524,7 @@ const styles = StyleSheet.create({
   note: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingTop: 10 },
   link: { fontSize: 15, lineHeight: 22, fontWeight: "600", textDecorationLine: "underline" },
   clear: { minHeight: 44, alignItems: "center", justifyContent: "flex-end" },
+  bad: { fontSize: 16, lineHeight: 23, paddingTop: 10 },
   chips: { flexDirection: "row", flexWrap: "wrap", columnGap: 8, rowGap: 2, paddingBottom: 7, marginTop: -3 },
   chipHit: { paddingVertical: 3 },
   chip: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },

@@ -79,6 +79,7 @@ export type CardInfo = {
   /** ฉันติดตามการ์ดนี้อยู่ไหม · ไม่มี = ไม่รู้ ⇒ ไม่แสดงแถว */
   watching?: boolean;
   // ── K7g · ไม่มี = เซิร์ฟเวอร์ไม่บอก ⇒ จอไม่แสดงแถว ──
+  startAt?: string | null;
   /** เตือนกี่นาทีก่อนกำหนดส่ง */
   remind?: number | null;
   /** กฎทำซ้ำ (repeat.ts) */
@@ -115,6 +116,8 @@ export type CardUndo = { kind: "move"; origin: Origin; /** วันที่เ
   | { kind: "board"; token: string; from: string }
   /** กลับด้านของที่เซิร์ฟเวอร์บอกว่าเพิ่ม/เอาออกจริง */
   | { kind: "people"; add: Person[]; remove: Person[] }
+  /** ค่าของช่องก่อนล้าง */
+  | { kind: "field"; id: string; name: string; value: FieldValue }
   | { kind: "labels"; add: Tag[]; remove: Tag[] };
 export type CardNotice =
   | { kind: "moved"; col: string; undo: CardUndo }
@@ -153,8 +156,12 @@ export type CardNotice =
   | { kind: "conflict" }
   /** เหมือนข้างบน แต่เป็นกำหนดส่ง/เตือนก่อน — ไม่มีข้อความค้างให้แตะ เปิดแผ่นตั้งใหม่ */
   | { kind: "datesConflict" }
-  /** ช่องข้อมูลที่กำลังกรอกถูกลบไปแล้ว */
-  | { kind: "fieldGone" }
+  /** ช่องที่กำลังกรอกไม่มีบนการ์ดนี้แล้ว (ช่องถูกลบ · การ์ดย้ายบอร์ด) · kept = ที่พิมพ์ไว้ย้ายไปช่องความเห็น */
+  | { kind: "fieldGone"; kept?: true }
+  | { kind: "fieldCleared"; name: string; undo: CardUndo }
+  | { kind: "fieldUndoGone"; name: string }
+  /** วัน/เตือน/วันเริ่มบันทึกแล้ว เหลือทำซ้ำที่ล้ม */
+  | { kind: "repeatFailed"; error: unknown }
   /** ยังไม่ได้บันทึกเพราะบอร์ดอยู่ในคลัง (ข้อความที่พิมพ์ยังอยู่) */
   | { kind: "shelved" }
   /** ไม่รู้คอลัมน์เดิม ให้จอเปิดแผ่นเลือกคอลัมน์ */
@@ -233,10 +240,10 @@ export type CardDeps = {
 type Base = { shelved?: { restore: boolean | null }; card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; copyOk: boolean; /** เซิร์ฟเวอร์คืนรหัสย้อนของการย้าย (K3f) */ sets: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
 type Apply = (b: Base) => Base;
 /** silent = บอร์ดไม่แสดงสิ่งนี้ (ขั้นตอน ความเห็น) ไม่ต้องให้บอร์ดโหลดใหม่ */
-type Op = { apply: Apply; silent?: boolean; /** กำหนดส่ง/เตือนก่อน (มีด่านรุ่นเนื้อหา แต่ไม่มีข้อความที่พิมพ์) */ dates?: true; /** ผู้เรียกแสดงข้อผิดพลาดเอง (แผ่นค้างรอผล) */ quiet?: true; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void; /** สิทธิ์ตัดสินรายชิ้น: 403 ที่ไม่ใช่สิทธิ์รายข้อ = ชิ้นนี้ชิ้นเดียว (ไม่ใช่ทั้งการ์ด) */ one?: string; /** คำสั่งที่ใช้ — เซิร์ฟเวอร์ไม่รู้จัก = ซ่อนทางเข้า */ way?: Way };
+type Op = { apply: Apply; silent?: boolean; /** กำหนดส่ง/เตือนก่อน (มีด่านรุ่นเนื้อหา แต่ไม่มีข้อความที่พิมพ์) */ dates?: true; /** ผู้เรียกแสดงข้อผิดพลาดเอง (แผ่นค้างรอผล) */ quiet?: true; /** คำบอกเมื่อล้มแทนคำทั่วไป */ failed?: (e: unknown) => CardNotice; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void; /** สิทธิ์ตัดสินรายชิ้น: 403 ที่ไม่ใช่สิทธิ์รายข้อ = ชิ้นนี้ชิ้นเดียว (ไม่ใช่ทั้งการ์ด) */ one?: string; /** คำสั่งที่ใช้ — เซิร์ฟเวอร์ไม่รู้จัก = ซ่อนทางเข้า */ way?: Way };
 type Way = "editComment" | "dropComment" | "attach" | "dropFile" | "repeat" | "field";
 /** ที่เปลี่ยนในแผ่นกำหนดส่ง · ไม่มีช่อง = ไม่ได้แตะ */
-export type DatePlan = { dueAt?: string | null; remind?: number | null; rule?: string | null };
+export type DatePlan = { dueAt?: string | null; startAt?: string | null; remind?: number | null; rule?: string | null };
 const onCard = (fn: (k: CardInfo) => CardInfo): Apply => (b) => ({ ...b, card: fn(b.card) });
 const onSteps = (fn: (l: Step[], listId: string) => Step[]): Apply => onCard((k) => ({ ...k, checklists: k.checklists.map((l) => ({ ...l, items: fn(l.items, l.id) })) }));
 
@@ -448,7 +455,7 @@ export class CardStore {
           const held = clashed(e) && (!!op.field || !!op.dates) && !!this.base?.card.version;
           if (this.alive && clashed(e)) this.clash = { error: e, held: held || !!this.clash?.held, title, dates: held ? !!op.dates && (!this.clash?.held || !!this.clash.dates) : this.clash?.dates };
           if (this.alive && held && op.field === "detail") this.deps.onUnsaved?.();
-          if (this.alive && !held && !op.quiet) this.deps.onNotice({ kind: "failed", error: e, n: lost ? this.pending : 1 });
+          if (this.alive && !held && !op.quiet) this.deps.onNotice(op.failed?.(e) ?? { kind: "failed", error: e, n: lost ? this.pending : 1 });
         }
         throw e;
       } finally {
@@ -564,24 +571,27 @@ export class CardStore {
     this.emit();
   }
   /** แผ่นกำหนดส่งทั้งใบ — วัน+เตือนก่อน = คำขอเดียว (cards.update · มีด่านรุ่นเนื้อหา) · วันอย่างเดียว = cards.setDue เหมือนเดิม · ทำซ้ำ = cards.recurrence.set ส่งหลังวันสำเร็จเท่านั้น (กฎนับจากวันส่ง) */
-  setPlan({ dueAt, remind, rule }: DatePlan): void {
+  setPlan({ dueAt, startAt, remind, rule }: DatePlan): void {
     const now = this.data?.card;
     if (!now || !this.data?.can.edit) return;
     const moved = dueAt !== undefined && dueAt !== now.dueAt;
     const bell = remind !== undefined && remind !== (now.remind ?? null) && dueAt !== null;
-    let dated = !moved && !bell;
+    const begin = startAt !== undefined && startAt !== (now.startAt ?? null);
+    const dates = moved || bell || begin;
+    let dated = !dates;
     const sent = () => {
       dated = true;
-      if (moved) this.deps.onDated?.();
+      if (moved || begin) this.deps.onDated?.();
     };
-    if (bell) this.update({ ...(moved ? { dueAt } : {}), remind }, onCard((k) => ({ ...k, ...(moved ? { dueAt } : {}), remind })), { dates: true }, sent);
+    const patch = { ...(moved ? { dueAt } : {}), ...(begin ? { startAt } : {}), ...(bell ? { remind } : {}) };
+    if (bell || begin) this.update(patch, onCard((k) => ({ ...k, ...patch, ...(patch.dueAt === null ? { remind: null } : {}) })), { dates: true }, sent);
     else if (moved) this.setDue(dueAt, sent);
     if (rule === undefined || rule === (now.rule ?? null) || !this.data?.can.repeat) return;
     const send = this.keyed((key) => this.deps.api.setRepeat!(rule, key));
     this.go("edit", onCard((k) => ({ ...k, rule })), async () => {
       if (!dated) throw new Dropped(); // วันไม่ได้บันทึก — เหตุบอกไปแล้ว
       await send();
-    }, { silent: true, way: "repeat" });
+    }, { silent: true, way: "repeat", ...(dates ? { failed: (error: unknown): CardNotice => ({ kind: "repeatFailed", error }) } : {}) });
   }
   setDue(dueAt: string | null, sent: () => void = () => this.deps.onDated?.()): void {
     if (dueAt === this.data?.card.dueAt) return;
@@ -612,9 +622,18 @@ export class CardStore {
     await this.write("edit", put(value), async () => {
       const r = await this.orGone(send);
       if (r !== null) return put(r);
-      if (this.alive) this.deps.onNotice({ kind: "fieldGone" });
+      const kept = f.kind === "TEXT" && typeof value === "string";
+      if (kept) this.notes.comment = this.notes.comment.trim() ? `${value}\n${this.notes.comment}` : value;
+      if (this.alive) this.deps.onNotice({ kind: "fieldGone", ...(kept ? { kept } : {}) });
       return onCard((k) => ({ ...k, fields: k.fields?.filter((x) => x.id !== id) }));
     }, undefined, { silent: true, way: "field", ...(quiet ? { quiet } : {}) });
+  }
+  /** ล้างค่า — ไม่ถามก่อน แต่ย้อนได้: แอปถือค่าเดิมอยู่ ส่งกลับด้วยคำสั่งเดียวกัน */
+  clearField(id: string): void {
+    const f = this.data?.card.fields?.find((x) => x.id === id);
+    if (!f || f.value === null || !this.data?.can.fields) return;
+    this.deps.onNotice({ kind: "fieldCleared", name: f.name, undo: { kind: "field", id, name: f.name, value: f.value } });
+    void this.setField(id, null).catch(() => {});
   }
   /** ย้อนได้เมื่อเซิร์ฟเวอร์บอกว่าอะไรเปลี่ยนจริง (รุ่นก่อนไม่บอก = ไม่มีแถบ เหมือนเดิม) · ย้อน = กลับด้านเฉพาะส่วนนั้น ของที่คนอื่นแก้ระหว่างนั้นอยู่ครบ */
   private offerBack(kind: "peopleChanged" | "labelsSaved", r: SetResult, back: (add: string[], remove: string[]) => CardUndo, quiet: boolean): void {
@@ -1112,6 +1131,11 @@ export class CardStore {
       if (cur.length !== d.card.labels.length) return this.deps.onNotice({ kind: "undoGone" }); // มีป้ายที่ไม่รู้ id — ส่งไปป้ายนั้นอาจหลุด
       this.deps.onNotice({ kind: "detailBack" });
       return this.setLabels([...cur.filter((l) => !u.remove.some((x) => x.name === l.name)), ...u.add.filter((x) => !cur.some((l) => l.name === x.name))], undefined, true);
+    }
+    if (u.kind === "field") {
+      if (!d?.can.fields || d.card.fields?.find((x) => x.id === u.id)?.value !== null) return this.deps.onNotice({ kind: "fieldUndoGone", name: u.name });
+      this.deps.onNotice({ kind: "detailBack" });
+      return void this.setField(u.id, u.value).catch(() => {});
     }
     if (u.kind === "copy") {
       if (!d?.can.archive) return;

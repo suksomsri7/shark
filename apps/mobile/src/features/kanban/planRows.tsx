@@ -1,15 +1,18 @@
-// แถว "เตือนก่อน" และ "ทำซ้ำ" ในแผ่นกำหนดส่งของการ์ด (DueSheet.png · K7g) — แตะแถว = กางตัวเลือกใต้แถว · ส่งพร้อมปุ่มบันทึกของแผ่น
+// แถว "เตือนก่อน" "วันเริ่ม" และ "ทำซ้ำ" ในแผ่นกำหนดส่งของการ์ด (DueSheet.png · K7g) — แตะแถว = กางตัวเลือกใต้แถว · ส่งพร้อมปุ่มบันทึกของแผ่น
 //   คำอธิบายใต้ตัวเลือกบอกสิ่งที่เซิร์ฟเวอร์จะทำจริง (repeat.ts)
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { dateNum, wdShortOf } from "@/src/lib/cal-date";
+import { addMonths, dateNum, dayOfMs, monthYear, shortDate, wdShortOf, ymOf } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
 import type { CardInfo } from "./cardStore";
-import { DAY_CODE, dueMsOf, flipDay, KINDS, remindNote, remindOptions, remindText, repeatDraft, repeatNote, repeatText, type RepeatKind, type RepeatPick } from "./repeat";
+import { MonthDays } from "./DayGrid";
+import { bornLate, DAY_CODE, dueMsOf, flipDay, KINDS, remindNote, remindOptions, remindText, repeatDraft, repeatNote, repeatText, type RepeatKind, type RepeatPick } from "./repeat";
 import { useKbT, type KbKey } from "./strings";
+import { rangeDraft } from "./timeView";
+import { PlainIconBtn } from "./ui";
 
 /** แถวของแผ่นที่กางได้ (.opt .lbl) · ไม่ส่ง onPress = ดูได้อย่างเดียว ไม่มีลูกศร */
 export function FoldRow({ testID, label, value, open = false, onPress }: { testID: string; label: string; value: string; open?: boolean; onPress?: () => void }) {
@@ -63,11 +66,13 @@ function Why({ testID, text }: { testID: string; text: string | null }) {
 }
 
 const KIND: Record<Exclude<RepeatKind, "monthly">, KbKey> = { none: "repeatNone", daily: "repeatDaily", weekly: "repeatWeek", biweekly: "repeatTwoWeeks" };
-export type PlanOpen = "remind" | "repeat";
+export type PlanOpen = "remind" | "start" | "repeat";
 /** ที่แตะแล้วในแผ่น · `remind` ไม่มี = ไม่ได้แตะ */
-export type PlanPick = { remind?: number | null; repeat: RepeatPick | null };
+export type PlanPick = { remind?: number | null; /** วันเริ่ม (วันไทย) · null = เอาออก */ start?: string | null; repeat: RepeatPick | null };
+/** วันเริ่มเทียบกำหนดส่งที่เลือกอยู่ — ตรรกะเดียวกับแผ่นของไทม์ไลน์ (timeView.ts) */
+export const startOf = (card: CardInfo, pick: PlanPick, dueMs: number) => rangeDraft({ startAt: card.startAt ?? null, dueAt: new Date(dueMs).toISOString() }, pick.start === undefined ? {} : { start: pick.start });
 
-export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, pick, setPick }: { card: CardInfo; canRepeat: boolean; day: string; min: number; now: number; open: PlanOpen | null; setOpen: (o: PlanOpen | null) => void; pick: PlanPick; setPick: (p: PlanPick) => void }) {
+export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, onAt, pick, setPick }: { /** ตำแหน่งบนสุดของแถวที่กางได้ (แผ่นเลื่อนไปหาเมื่อกาง) */ onAt?: (o: PlanOpen, y: number) => void; card: CardInfo; canRepeat: boolean; day: string; min: number; now: number; open: PlanOpen | null; setOpen: (o: PlanOpen | null) => void; pick: PlanPick; setPick: (p: PlanPick) => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
@@ -77,11 +82,16 @@ export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, pick, 
   const rule = card.rule ?? null;
   const rep = repeatDraft(rule, pick.repeat, day);
   const fold = (o: PlanOpen) => () => setOpen(open === o ? null : o);
+  const start = startOf(card, pick, due);
+  const [ym, setYm] = useState(() => ymOf(start.start ?? day));
+  const at = (o: PlanOpen) => (e: { nativeEvent: { layout: { y: number } } }) => onAt?.(o, e.nativeEvent.layout.y);
+  const late = rep.rule !== null && remind !== null ? bornLate(due, remind) : null;
+  const saved = card.dueAt ? { dueMs: Date.parse(card.dueAt), remind: cur } : null;
   const kindText = (k: RepeatKind) => (k === "monthly" ? t("repeatMonthly", { d: dateNum(day) }) : t(KIND[k]));
   return (
     <>
       {card.remind !== undefined ? (
-        <>
+        <View onLayout={at("remind")}>
           <FoldRow testID="kanban.due.remind" label={t("remindRow")} value={remindText(remind, lang)} open={open === "remind"} onPress={fold("remind")} />
           {open === "remind" ? (
             <>
@@ -90,13 +100,33 @@ export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, pick, 
                   <PickChip key={String(x)} testID={`kanban.due.remind.${x ?? "none"}`} label={remindText(x, lang)} on={x === remind} onPress={() => setPick({ ...pick, remind: x })} />
                 ))}
               </PickChips>
-              <Why testID="kanban.due.remind-note" text={remindNote(due, remind, now, !!card.completedAt, lang)} />
+              <Why testID="kanban.due.remind-note" text={remindNote(due, remind, now, !!card.completedAt, lang, saved)} />
             </>
           ) : null}
-        </>
+        </View>
+      ) : null}
+      {card.startAt !== undefined ? (
+        <View onLayout={at("start")}>
+          <FoldRow testID="kanban.due.start" label={t("startDay")} value={start.start ? shortDate(start.start, lang) : t("startNone")} open={open === "start"} onPress={fold("start")} />
+          {open === "start" ? (
+            <View style={styles.cal}>
+              <View style={styles.month}>
+                <PlainIconBtn testID="kanban.due.start.prev" icon="chevron-left" label={t("prevMonth")} onPress={() => setYm(addMonths(ym, -1))} />
+                <Text style={[styles.monthT, { color: c.text }]}>{monthYear(ym, lang)}</Text>
+                <PlainIconBtn testID="kanban.due.start.next" icon="chevron-right" label={t("nextMonth")} onPress={() => setYm(addMonths(ym, 1))} />
+              </View>
+              <MonthDays testID="kanban.due.start.day" ym={ym} selected={start.start ?? ""} today={dayOfMs(now)} onPick={(d) => setPick({ ...pick, start: d })} />
+              {start.start ? (
+                <Pressable testID="kanban.due.start.clear" onPress={() => setPick({ ...pick, start: null })} accessibilityRole="button" style={styles.clear}>
+                  <Text style={[styles.link, { color: c.text }]}>{t("startClear")}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
       ) : null}
       {card.rule !== undefined ? (
-        <>
+        <View testID="kanban.due.repeat-box" onLayout={at("repeat")}>
           <FoldRow testID="kanban.due.repeat" label={t("repeatRow")} value={repeatText(rep.rule, lang)} open={open === "repeat"} onPress={canRepeat ? fold("repeat") : undefined} />
           {canRepeat && open === "repeat" ? (
             <>
@@ -107,7 +137,7 @@ export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, pick, 
                 ))}
               </PickChips>
               {rep.kind === "weekly" || rep.kind === "biweekly" ? (
-                <View accessibilityLabel={t("repeatPickDays")} style={styles.week}>
+                <View testID="kanban.due.repeat.days" accessibilityLabel={t("repeatPickDays")} style={styles.week}>
                   {DAY_CODE.map((d, i) => {
                     const on = rep.days.includes(d);
                     return (
@@ -120,16 +150,17 @@ export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, pick, 
               ) : null}
             </>
           ) : null}
-          <Why testID="kanban.due.repeat-note" text={!canRepeat ? (card.bornFrom ? (card.bornFrom.title ? t("repeatBorn", { title: card.bornFrom.title }) : t("repeatBornHidden")) : card.mirror ? t("repeatMirror") : null) : open === "repeat" || rep.changed ? repeatNote(rep.rule, due, now, lang) : null} />
-        </>
+          <Why testID="kanban.due.repeat-note" text={[!canRepeat ? (card.bornFrom ? (card.bornFrom.title ? t("repeatBorn", { title: card.bornFrom.title }) : t("repeatBornHidden")) : card.mirror ? t("repeatMirror") : null) : open === "repeat" || rep.changed ? repeatNote(rep.rule, due, now, lang) : null, late ? t("repeatRemind", { time: late }) : null].filter(Boolean).join("\n") || null} />
+        </View>
       ) : null}
     </>
   );
 }
 /** ที่จะส่งเมื่อกดบันทึก · วันแรกของสัปดาห์ที่ไม่ได้แตะตามวันส่งที่เลือก */
-export function planOf(card: CardInfo, pick: PlanPick, day: string): { remind?: number | null; rule?: string | null } {
+export function planOf(card: CardInfo, pick: PlanPick, day: string, dueMs?: number): { remind?: number | null; startAt?: string | null; rule?: string | null } {
+  const start = dueMs === undefined || card.startAt === undefined ? null : startOf(card, pick, dueMs).startAt;
   const rep = repeatDraft(card.rule ?? null, pick.repeat, day);
-  return { ...(pick.remind !== undefined && pick.remind !== (card.remind ?? null) ? { remind: pick.remind } : {}), ...(rep.changed ? { rule: rep.rule } : {}) };
+  return { ...(pick.remind !== undefined && pick.remind !== (card.remind ?? null) ? { remind: pick.remind } : {}), ...(dueMs !== undefined && card.startAt !== undefined && start !== card.startAt ? { startAt: start } : {}), ...(rep.changed ? { rule: rep.rule } : {}) };
 }
 
 const styles = StyleSheet.create({
@@ -140,7 +171,12 @@ const styles = StyleSheet.create({
   chipHit: { paddingVertical: 3 },
   chip: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },
   chipT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
-  week: { flexDirection: "row", gap: 6, paddingBottom: 10 },
+  week: { flexDirection: "row", gap: 2, paddingBottom: 10 }, // จอ 360 (แผ่นกว้าง 320): ช่องละ 44
   day: { flex: 1, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  cal: { paddingBottom: 10, paddingHorizontal: 6 }, // MonthDays ยื่นออกข้างละ 6
+  month: { flexDirection: "row", alignItems: "center", marginHorizontal: -6 },
+  monthT: { flex: 1, textAlign: "center", fontSize: 16, lineHeight: 23, fontWeight: "600" },
+  clear: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  link: { fontSize: 16, lineHeight: 23, fontWeight: "600", textDecorationLine: "underline" },
   why: { fontSize: 16, lineHeight: 23, paddingBottom: 12 },
 });

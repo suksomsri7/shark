@@ -1,11 +1,11 @@
 // ช่องข้อมูลเพิ่มเติมของบอร์ด (K7g · แบบแผนจอป้ายกำกับ Labels.png) — เข้าจากตั้งค่าบอร์ด · จัดการได้เฉพาะผู้ดูแลบอร์ด (op: fields.create/update/delete/reorder)
 //   บทบาทอื่นที่เปิดมาถึงจอนี้ = เห็นรายการอย่างเดียว (op: fields.list) · เซิร์ฟเวอร์ไม่ให้ดู = บอกว่าไม่มีสิทธิ์
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { Ask } from "@/src/features/kanban/boardSheets";
-import { FieldForm } from "@/src/features/kanban/fieldForm";
+import { FieldForm, type FieldDraft } from "@/src/features/kanban/fieldForm";
 import { FIELDS_MAX, KIND_KEY } from "@/src/features/kanban/fieldValue";
 import { Empty, List } from "@/src/features/kanban/HomeBody";
 import { isFresh, type SetData, type SetField } from "@/src/features/kanban/settingsStore";
@@ -15,7 +15,7 @@ import { KbSheet, PlainIconBtn } from "@/src/features/kanban/ui";
 import type { SettingsCtl } from "@/src/features/kanban/useSettings";
 import { useTheme } from "@/src/theme/index";
 
-type Open = { id: string | null; drop?: true };
+type Open = { id: string | null; drop?: true; /** ที่แก้ค้างไว้ก่อนกดลบ */ draft?: FieldDraft };
 /** "ตัวเลือก 3 ข้อ · แสดงบนหน้าการ์ด" · "ตัวเลข (บาท)" */
 const about = (t: KbT, f: SetField): string =>
   [f.kind === null ? t("kindOther") : f.kind === "SELECT" ? t("choicesN", { n: f.options.choices?.length ?? 0 }) : `${t(KIND_KEY[f.kind])}${f.options.unit ? ` (${f.options.unit})` : ""}`, f.show ? t("fieldShow") : ""].filter(Boolean).join(" · ");
@@ -105,14 +105,19 @@ function FieldSheet({ ctl, d, open, setOpen }: { ctl: SettingsCtl; d: SetData; o
   const f = open?.id ? d.fields?.find((x) => x.id === open.id) : undefined;
   // สิทธิ์หาย หรือช่องถูกลบไปแล้วขณะแผ่นเปิด = ไม่มีแผ่น
   const on = !!open && d.can.fields && (open.id === null || !!f);
-  const back = () => (open?.drop && f ? setOpen({ id: f.id }) : close());
+  // แผ่นหายเอง = ไม่ถือว่าเปิดอยู่ (ไม่งั้นปุ่ม + บนแท็บเล็ตไม่กลับมา)
+  const lost = !!open && !on;
+  useEffect(() => {
+    if (lost) setOpen(null);
+  }, [lost, setOpen]);
+  const back = () => (open?.drop && f ? setOpen({ id: f.id, draft: open.draft }) : close());
   return (
     <KbSheet visible={on} onClose={close} onBack={back} testID="kanban.fields.sheet">
       {!on ? null : open.drop && f ? (
         // op: fields.delete — ค่าบนการ์ดทุกใบหายถาวร ไม่มีคำสั่งกู้ ⇒ ปุ่มเด่น = ยังไม่ลบ
         <Ask danger keep title={t("dropFieldAsk", { name: f.name })} note={t("dropFieldNote")} yes={t("deleteYes")} no={t("dropFieldNo")} onBack={back} onYes={() => (ctl.store.dropField(f.id), close())} />
       ) : (
-        <FieldForm key={f?.id ?? "new"} ctl={ctl} d={d} field={f} onClose={close} onDrop={f ? () => setOpen({ id: f.id, drop: true }) : undefined} />
+        <FieldForm key={f?.id ?? "new"} ctl={ctl} d={d} field={f} draft={open.draft} onClose={close} onDrop={f ? (draft) => setOpen({ id: f.id, drop: true, draft }) : undefined} />
       )}
     </KbSheet>
   );
