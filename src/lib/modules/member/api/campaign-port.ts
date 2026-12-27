@@ -42,8 +42,8 @@ export type MemberCampaignPort = {
   list(c: CampaignPortCtx, actor: MemberActor): Promise<unknown>;
   get(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   create(c: CampaignPortCtx, actor: MemberActor, input: CampaignPortInput): Promise<{ id: string }>;
-  /** `note` = สิ่งที่เกิดนอกเหนือจากที่สั่ง (กลับเป็นร่างเพราะเวลาส่งเดิมผ่านไปแล้ว) */
-  update(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignPortInput): Promise<{ id: string; note?: string }>;
+  /** `note` (อังกฤษ) + `note_th` (ไทย) = บันทึกแล้วแต่แคมเปญจะไม่ถูกส่งเอง (เวลาส่งเดิมผ่านไปแล้ว · ใบรุ่นเก่า) */
+  update(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignPortInput): Promise<{ id: string; note?: string; note_th?: string }>;
   preview(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   testSend(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignTestInput): Promise<unknown>;
   send(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;

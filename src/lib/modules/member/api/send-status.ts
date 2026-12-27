@@ -8,7 +8,7 @@ import { campaignMessage } from "./campaign-audience";
 import { couponsByCode } from "./campaign-coupon";
 import { campaignOwner, campaignSending } from "./campaign-port";
 
-export type StoredCampaign = { status: string; scheduledAt: Date | null; sendClaimedAt: Date | null; sendStartedAt: Date | null; sendClaimBy: string | null; segmentId: string | null; segmentJson: unknown; content: unknown; variantB: unknown; couponCode: string | null; attachVoucherTemplateId: string | null };
+export type StoredCampaign = { memberSystemId: string | null; status: string; scheduledAt: Date | null; sendClaimedAt: Date | null; sendStartedAt: Date | null; sendClaimBy: string | null; segmentId: string | null; segmentJson: unknown; content: unknown; variantB: unknown; couponCode: string | null; attachVoucherTemplateId: string | null };
 
 /** ระบบการตลาดของร้าน — ตัวเดียวกับตอนลงมือ (`resolveCampaignCtx`) */
 async function marketingDb(tenantId: string) {
@@ -45,7 +45,7 @@ function shopTime(d: Date): string {
 
 type Ask = { opId: string; input: Record<string, unknown>; params: Record<string, string>; tenantId: string; systemId: string };
 
-/** แคมเปญ: ตามที่ `updateCampaignV2`/`sendDueCampaigns` ทำจริง — แก้แล้วเวลาเดิมคงอยู่ และแถวที่มีเวลา = ตั้งเวลาส่ง · เวลาเดิมผ่านไปแล้ว = กลับเป็นร่าง (กลุ่มเป้าหมายอยู่ใน card-audience.ts) */
+/** แคมเปญ: ตามที่ `updateCampaignV2`/`sendDueCampaigns` ทำจริง — แก้แล้วเวลาเดิมในอนาคตคงอยู่ (แถวที่มีเวลา = ตั้งเวลาส่ง) · เวลาที่ผ่านไปแล้ว = กลับเป็นร่าง · ใบรุ่นแรกที่ไม่มีเจ้าของ = รอบส่งข้ามเสมอ แม้ตั้งเวลาใหม่ (กลุ่มเป้าหมายอยู่ใน card-audience.ts) */
 async function campaignStatus({ opId, params, tenantId, systemId }: Ask): Promise<string[]> {
   const c = await storedCampaign(tenantId, systemId, params.id);
   if (!c) return [UNKNOWN_SEND_STATUS];
@@ -65,11 +65,13 @@ async function campaignStatus({ opId, params, tenantId, systemId }: Ask): Promis
   return [
     !at
       ? "ร่าง — ยังไม่ส่ง"
-      : c.scheduledAt!.getTime() <= Date.now()
-        ? `⚠ เวลาส่งเดิม ${at} ผ่านไปแล้ว — แก้แล้วกลับเป็นร่าง ไม่ส่งจนกว่าจะตั้งเวลาใหม่`
-        : c.status === "DRAFT"
-          ? `⚠ ร่างนี้มีเวลาส่ง ${at} ค้างอยู่ — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`
-          : `⚠ ตั้งเวลาส่งไว้ ${at} — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`,
+      : !c.memberSystemId
+        ? "⚠ แคมเปญรุ่นเก่านี้ระบบจะไม่ส่งเอง แม้ตั้งเวลาไว้ — สร้างแคมเปญใหม่เพื่อส่ง"
+        : c.scheduledAt!.getTime() <= Date.now()
+          ? `⚠ เวลาส่งเดิม ${at} ผ่านไปแล้ว — แก้แล้วกลับเป็นร่าง ไม่ส่งจนกว่าจะตั้งเวลาใหม่`
+          : c.status === "DRAFT"
+            ? `⚠ ร่างนี้มีเวลาส่ง ${at} ค้างอยู่ — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`
+            : `⚠ ตั้งเวลาส่งไว้ ${at} — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`,
   ];
 }
 

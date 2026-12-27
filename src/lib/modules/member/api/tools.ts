@@ -1389,12 +1389,12 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
 function noteOf(op: ApiOp, data: unknown): string {
   const d = isRecord(data) ? data : {};
   const bits: string[] = [];
-  if (op.id === "campaigns.update" && typeof d.note === "string") bits.push(d.note);
   if (typeof d.memberCode === "string" && d.memberCode) bits.push(`รหัสสมาชิก ${d.memberCode}`);
   if (typeof d.name === "string" && d.name) bits.push(String(d.name));
   if (typeof d.status === "string" && d.status) bits.push(`สถานะ ${d.status}`);
   if (Array.isArray(d.tags) && d.tags.length > 0) bits.push(`แท็ก ${d.tags.join(", ")}`);
   if (d.applied === true) bits.push("มีผลแล้ว");
   if (d.pending === true) bits.push("ส่งเข้าสายอนุมัติแล้ว รอผู้มีอำนาจอนุมัติ");
+  if (typeof d.note_th === "string" && d.note_th) bits.push(cardText(d.note_th)); // เช่น แคมเปญที่บันทึกแล้วแต่จะไม่ถูกส่ง
   return bits.length > 0 ? `${op.label}เรียบร้อยแล้ว — ${bits.join(" · ")}` : `${op.label}เรียบร้อยแล้ว`;
 }

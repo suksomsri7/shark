@@ -397,16 +397,27 @@ export async function createCampaignV2(ctx: CampaignCtx, actor: MemberActor, inp
   return { id: row.id };
 }
 
-const LATE_TO_DRAFT_TH = "แคมเปญกลับเป็นร่าง เพราะเวลาส่งเดิมผ่านไปแล้ว — ตั้งเวลาใหม่หรือสั่งส่งเองเมื่อพร้อม";
+/** เพิ่มในคำตอบเมื่อบันทึกแล้วแคมเปญที่มีเวลาส่งจะไม่ถูกส่งเอง (`note` อังกฤษ · `note_th` ไทย) */
+const LAPSED_NOTE = {
+  note: "The send time has already passed - the campaign is back to draft and will not be sent. Set a new time to send it.",
+  note_th: "เวลาส่งเดิมผ่านไปแล้ว — กลับเป็นร่าง ตั้งเวลาใหม่เพื่อส่ง",
+};
+const OWNERLESS_NOTE = {
+  note: "This older campaign will not be sent on its own, even with a send time set - create a new campaign to send it.",
+  note_th: "แคมเปญรุ่นเก่านี้ระบบจะไม่ส่งเอง แม้ตั้งเวลาไว้ — สร้างแคมเปญใหม่เพื่อส่ง",
+};
 
 /**
  * 🔴 สองช่องที่ "ไม่ส่งมา" (`undefined`) = คงของเดิม ไม่ใช่ค่าว่าง:
  *   กลุ่มเป้าหมาย (ไม่มีทั้ง `segmentId` และ `definition`) — ไม่แตะ `segmentJson` ที่แช่แข็งไว้ และไม่ดึงกลุ่มที่บันทึกไว้ฉบับล่าสุดมาแทน
  *     กลุ่มเดิมใช้ไม่ได้ = ปฏิเสธ ให้ส่งกลุ่มใหม่มาด้วย (บันทึกต่อไปก็ส่งไม่ได้อยู่ดี)
- *   `scheduledAt` — คงเวลาเดิมและคนตั้งเวลาเดิม · เวลาเดิมผ่านไปแล้ว = กลับเป็นร่าง (ไม่งั้นรอบส่งถัดไปส่งทันทีทั้งที่คนแค่แก้ชื่อ) + `note` บอกเหตุ
+ *   `scheduledAt` — คงเวลาเดิมและคนตั้งเวลาเดิม
+ * 🔴 การแก้เฉย ๆ ต้องไม่ทำให้ใบที่รอบส่งไม่ส่งกลายเป็นใบที่ถูกส่งเอง:
+ *   ใบมีเจ้าของ: เวลาเดิมผ่านไปแล้วและไม่มีเวลาใหม่ในอนาคต = กลับเป็นร่าง + หมายเหตุ
+ *   ใบรุ่นเก่า (คอลัมน์ `memberSystemId` ว่าง) รอบส่งข้ามเสมอ ⇒ **ห้ามเขียนคอลัมน์นี้ที่นี่ไม่ว่ากรณีใด** (เขียนที่ `createCampaignV2` ที่เดียว) · ตั้งกลุ่มใหม่ = จำเจ้าของไว้ใน `segmentJson` (`campaignOwner` อ่านได้)
  * 🔴 เขียนผูกสถานะและ "ไม่มีรอบไหนส่งอยู่": กำลังส่ง/เพิ่งส่งจบ/เพิ่งถูกยกเลิก = 409 ไม่ทับ · สองคนแก้พร้อมกัน = คนหลังทับ · ใบที่ส่งค้างแล้วถูกแก้ = ระบบไม่ส่งต่อเอง
  */
-export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id: string, input: SaveCampaignInput): Promise<{ id: string; note?: string }> {
+export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id: string, input: SaveCampaignInput): Promise<{ id: string; note?: string; note_th?: string }> {
   requireManage(actor);
   const row = await loadRow(ctx, id);
   if (campaignSending(row, new Date())) throw refuse(SENDING_TH);
@@ -415,18 +426,21 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
   }
   const v = assertInput(input);
   const couponCode = await couponToSave(ctx, input);
+  const ownerless = !row.memberSystemId;
   const keep = input.segmentId === undefined && input.definition === undefined;
   const problem = keep ? await audienceProblem({ tenantId: ctx.tenantId, systemId: ctx.memberSystemId, actorUserId: ctx.actorUserId ?? null }, row.segmentJson) : null;
   if (problem) throw new AudienceError(`${problem === UNREADABLE_TH ? "อ่านกลุ่มเป้าหมายเดิมของแคมเปญนี้ไม่ออก" : `กลุ่มเป้าหมายเดิมของแคมเปญนี้ใช้ไม่ได้ (${problem})`} — ส่งกลุ่มเป้าหมายใหม่มาด้วย (segmentId หรือ definition)`);
-  const seg = keep ? {} : await segmentSnapshot(ctx, actor, input);
-  const sameTime = input.scheduledAt === undefined || v.scheduledAt?.getTime() === row.scheduledAt?.getTime();
-  const late = sameTime && !!row.scheduledAt && row.scheduledAt.getTime() <= Date.now();
-  const scheduledAt = late ? null : sameTime ? row.scheduledAt : v.scheduledAt;
+  const picked = keep ? null : await segmentSnapshot(ctx, actor, input);
+  const seg = picked && ownerless ? { ...picked, segmentJson: asJson({ ...(picked.segmentJson as Record<string, unknown>), memberSystemId: ctx.memberSystemId }) } : (picked ?? {});
+  const wanted = input.scheduledAt === undefined ? row.scheduledAt : v.scheduledAt;
+  const past = (d: Date | null): boolean => d !== null && d.getTime() <= Date.now();
+  const lapsed = !ownerless && past(row.scheduledAt) && past(wanted);
+  const scheduledAt = lapsed ? null : wanted;
+  const sameTime = wanted?.getTime() === row.scheduledAt?.getTime();
   const saved = await prisma.mktCampaign.updateMany({
     where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, ...free(new Date()) },
     data: {
       ...SEND_OVER,
-      memberSystemId: ctx.memberSystemId, // ใบรุ่นแรกเก็บเจ้าของไว้ใน segmentJson ซึ่งอาจถูกเขียนทับ
       name: v.name,
       channel: v.channels[0]!,
       channels: v.channels,
@@ -443,7 +457,7 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
     },
   });
   if (saved.count === 0) throw clash();
-  return { id: row.id, ...(late ? { note: LATE_TO_DRAFT_TH } : {}) };
+  return { id: row.id, ...(lapsed ? LAPSED_NOTE : ownerless && scheduledAt ? OWNERLESS_NOTE : {}) };
 }
 
 async function toDto(ctx: CampaignCtx, row: CampaignRow): Promise<CampaignDto> {

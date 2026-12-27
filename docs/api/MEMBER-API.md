@@ -1554,6 +1554,8 @@ Path parameters: `id` (required).
 | `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
 | `scheduledAt` | string or null | no | New ISO time to send automatically. Leave out to keep the stored time; `null` returns the campaign to draft. · format date-time |
 
+**When an edited campaign will not be sent on its own.** If the stored `scheduledAt` is in the past and the call does not set a new time in the future, the campaign goes back to `DRAFT` with no `scheduledAt`. A campaign with no member system recorded on it (created before campaigns were separated by member system) is different: the hourly job never sends it. Editing it saves the status and time as usual, but no edit changes that, not even a new future time - create a new campaign to send it. In both cases the answer also carries `note` (English) and `note_th` (Thai) next to `id`.
+
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
