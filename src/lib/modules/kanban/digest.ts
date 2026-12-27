@@ -3,7 +3,7 @@
 //   1) `sweepKanbanEmailHourly` — "สรุปรายชั่วโมง": รวมใบแจ้งเตือนของบอร์ดงานที่ยังไม่ได้อ่านและยังไม่เคย
 //      ส่งอีเมล ของคนที่ตั้ง `kanbanEmailMode = HOURLY` (ค่าเริ่มต้น) เป็นอีเมล **ฉบับเดียวต่อคนต่อร้าน**
 //   2) `sweepKanbanDigest` — "อีเมลสรุปงาน" รายวัน/รายสัปดาห์: เลยกำหนด · ถึงกำหนดวันนี้ · สัปดาห์นี้ ·
-//      ได้รับมอบหมายใหม่ ของงานที่ฉันรับผิดชอบหรือติดตาม
+//      ได้รับมอบหมายใหม่ ของงานที่ฉันรับผิดชอบ และการ์ดที่ฉันกดติดตามใบนั้นเอง (`DIGEST_FOLLOWS`)
 //
 // 🔴 `deps.sendEmail` ฉีดได้ (แพตเทิร์นเดียวกับ `automation.ts` deps.post) — ข้อสอบดักอีเมลที่ปลายทางจริง
 //    ไม่ต้องพึ่ง `RESEND_API_KEY` · ของจริง = `sendEmail` ของ core เมื่อ `emailEnabled` เท่านั้น
@@ -30,6 +30,12 @@ const HOURLY_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const KANBAN_LINK_MARK = "/kanban/";
 /** จำนวนรายการสูงสุดต่อหัวข้อในอีเมลสรุป (อีเมลคือสรุป ไม่ใช่รายงาน — ที่เหลือกดเข้าไปดูในแอป) */
 const DIGEST_SECTION_MAX = 20;
+
+/**
+ * การติดตามแบบไหนที่ดึงงานเข้าอีเมลสรุป (K3m · มติแทนเจ้าของ 27 ธ.ค. รอเจ้าของยืนยัน) — เฉพาะการ์ดที่กดติดตามใบนั้นโดยตรง ขอบเขตเดียวกับใบเตือนกำหนดส่ง
+ * ย้อนมติ = เติม "COLUMN", "BOARD" ที่นี่ที่เดียว · ข่าวความเห็น/ย้าย/เก็บของผู้ติดตามคอลัมน์/บอร์ดไม่ผ่านค่านี้ (`notify.ts` + อีเมลรายชั่วโมง)
+ */
+const DIGEST_FOLLOWS: ("CARD" | "COLUMN" | "BOARD")[] = ["CARD"];
 
 export type DigestDeps = {
   /** ฉีดตัวส่งอีเมลเข้ามา (ข้อสอบ/งานทดสอบ) — ไม่ส่งมา = ใช้ตัวจริงเมื่อ `emailEnabled` */
@@ -199,7 +205,7 @@ function isEmptyDigest(c: DigestContent): boolean {
   return c.overdue.length === 0 && c.today.length === 0 && c.week.length === 0 && c.newlyAssigned.length === 0;
 }
 
-/** เนื้อหาของสรุป 1 ฉบับ (คน 1 คน ในร้าน 1 ร้าน) — ขอบเขต = การ์ดที่ฉันรับผิดชอบหรือติดตาม */
+/** เนื้อหาของสรุป 1 ฉบับ (คน 1 คน ในร้าน 1 ร้าน) — ขอบเขต = การ์ดที่ฉันรับผิดชอบ + ที่ติดตามตาม `DIGEST_FOLLOWS` */
 async function buildDigest(
   tenantId: string,
   actor: KanbanActor,
@@ -208,7 +214,7 @@ async function buildDigest(
 ): Promise<DigestContent> {
   const [watchRows, assigneeRows] = await Promise.all([
     prisma.kanbanWatcher.findMany({
-      where: { tenantId, userId: actor.userId },
+      where: { tenantId, userId: actor.userId, targetType: { in: DIGEST_FOLLOWS } },
       select: { targetType: true, targetId: true },
     }),
     prisma.kanbanCardAssignee.findMany({

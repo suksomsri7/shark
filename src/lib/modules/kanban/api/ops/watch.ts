@@ -13,7 +13,7 @@ import { defineKanbanOp, type ApiOp } from "../op";
 /** ชั้น 2 ทั้งสี่ — ของส่วนตัวของผู้เชื่อมต่อ */
 export const CARD_WATCH_TOOL: ApiOpTool = { name: "kanban_watch_card", hint: "Use this when someone wants to be told about changes on a task that is not theirs, including its due date reminders." };
 export const CARD_UNWATCH_TOOL: ApiOpTool = { name: "kanban_unwatch_card", hint: "Use this when someone no longer wants notifications about a task." };
-export const BOARD_WATCH_TOOL: ApiOpTool = { name: "kanban_watch_board", hint: "Use this when someone wants to be told about new comments and about tasks moved or archived on a board. It does not send due date reminders: for those watch the card itself." };
+export const BOARD_WATCH_TOOL: ApiOpTool = { name: "kanban_watch_board", hint: "Use this when someone wants to be told about new comments and about tasks moved or archived on a board. It does not send due date reminders or add these tasks to the summary e-mail: for those watch the card itself." };
 export const BOARD_UNWATCH_TOOL: ApiOpTool = { name: "kanban_unwatch_board", hint: "Use this when someone no longer wants notifications about a whole board." };
 
 const cardsWatch = defineKanbanOp({
@@ -56,7 +56,7 @@ const boardsWatch = defineKanbanOp({
   path: "/boards/{id}/watch",
   kind: "write",
   action: "kanban.board.read",
-  summary: "Start watching a board: get notified of new comments, moves and archiving of every card in it. Due date reminders are not included: they go to the people responsible for a card and to those who watch that card itself. Watching again is a no-op.",
+  summary: "Start watching a board: get notified of new comments, moves and archiving of every card in it. Due date reminders are not included, and these cards are not in the work summary e-mail either: both go to the people responsible for a card and to those who watch that card itself. Watching again is a no-op.",
   label: "ติดตามบอร์ด",
   // tool: BOARD_WATCH_TOOL,
   test: "NK2A-5.S1",
@@ -88,7 +88,7 @@ const columnsWatch = defineKanbanOp({
   path: "/columns/{id}/watch",
   kind: "write",
   action: "kanban.board.read",
-  summary: "Start watching a column: get notified of new comments, moves and archiving of every card in it. Due date reminders are not included: they go to the people responsible for a card and to those who watch that card itself. Watching again is a no-op.",
+  summary: "Start watching a column: get notified of new comments, moves and archiving of every card in it. Due date reminders are not included, and these cards are not in the work summary e-mail either: both go to the people responsible for a card and to those who watch that card itself. Watching again is a no-op.",
   label: "ติดตามคอลัมน์",
   test: "NK2A-6.S1",
   async handler({ actor, params }) {

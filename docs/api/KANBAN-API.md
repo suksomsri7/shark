@@ -1191,7 +1191,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/boards/123/watch" \
 
 #### `boards.watch`
 
-**PUT /boards/{id}/watch** - Start watching a board: get notified of new comments, moves and archiving of every card in it. Due date reminders are not included: they go to the people responsible for a card and to those who watch that card itself. Watching again is a no-op. · scope: `kanban.board.read` · write
+**PUT /boards/{id}/watch** - Start watching a board: get notified of new comments, moves and archiving of every card in it. Due date reminders are not included, and these cards are not in the work summary e-mail either: both go to the people responsible for a card and to those who watch that card itself. Watching again is a no-op. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1968,7 +1968,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/columns/123/watch" \
 
 #### `columns.watch`
 
-**PUT /columns/{id}/watch** - Start watching a column: get notified of new comments, moves and archiving of every card in it. Due date reminders are not included: they go to the people responsible for a card and to those who watch that card itself. Watching again is a no-op. 409 when its board is archived. · scope: `kanban.board.read` · write
+**PUT /columns/{id}/watch** - Start watching a column: get notified of new comments, moves and archiving of every card in it. Due date reminders are not included, and these cards are not in the work summary e-mail either: both go to the people responsible for a card and to those who watch that card itself. Watching again is a no-op. 409 when its board is archived. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -2212,7 +2212,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/settings/integrations" \
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `emailMode` | enum("OFF", "HOURLY", "INSTANT") | no | Notification e-mails: OFF, HOURLY (one bundle per hour) or INSTANT. |
-| `digest` | enum("OFF", "DAILY", "WEEKLY") | no | Work summary e-mail. |
+| `digest` | enum("OFF", "DAILY", "WEEKLY") | no | Work summary e-mail: overdue, due today, due this week and newly assigned cards. Covers cards assigned to the caller and cards they watch directly, not every card of a watched board or column. |
 
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/settings/notifications" \

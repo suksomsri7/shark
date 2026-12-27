@@ -45,7 +45,7 @@ const settingsNotifySet = defineKanbanOp({
   input: z
     .object({
       emailMode: z.enum(["OFF", "HOURLY", "INSTANT"]).optional().describe("Notification e-mails: OFF, HOURLY (one bundle per hour) or INSTANT."),
-      digest: z.enum(["OFF", "DAILY", "WEEKLY"]).optional().describe("Work summary e-mail."),
+      digest: z.enum(["OFF", "DAILY", "WEEKLY"]).optional().describe("Work summary e-mail: overdue, due today, due this week and newly assigned cards. Covers cards assigned to the caller and cards they watch directly, not every card of a watched board or column."),
     })
     .strict()
     .refine((v) => v.emailMode !== undefined || v.digest !== undefined, "Send emailMode or digest."),
