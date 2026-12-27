@@ -22,6 +22,7 @@ import * as couponSvc from "@/lib/modules/coupon/service";
 import * as kanbanSvc from "@/lib/modules/kanban/service";
 import * as posSvc from "@/lib/modules/pos/service";
 import * as bookingSvc from "@/lib/modules/booking/service";
+import { canBookingAction } from "@/lib/modules/booking/access"; // AIGAP ก16 (pure) ◂
 import * as hotelSvc from "@/lib/modules/hotel/service";
 import * as queueSvc from "@/lib/modules/queue/service";
 import * as shopSvc from "@/lib/modules/shop/service";
@@ -1129,7 +1130,9 @@ async function dispatch(
 
   if (kind === "booking_create_appointment") {
     const p = payload as BookingCreateApptPayload;
-    const unit = await resolveUnit(tenantId, { type: "BOOKING", unitName: p.unitName, label: "ร้านรับจองนัด" });
+    // AIGAP ก16 ▸ สาขา = เฉพาะที่ผู้กดยืนยันกด "จองให้ลูกค้า" บนเว็บได้ (ด่านเดียวกับ bookForCustomerAction) ◂
+    if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
+    const unit = await resolveUnit(tenantId, { type: "BOOKING", unitName: p.unitName, label: "ร้านรับจองนัด", can: (id) => canBookingAction(m, id, "bookForCustomerAction") });
     const wantSvc = String(p.serviceName ?? "").trim();
     const services = await prisma.bookingService.findMany({
       where: { tenantId, unitId: unit.id, active: true },
@@ -1203,7 +1206,9 @@ async function dispatch(
 
   if (kind === "queue_issue_ticket") {
     const p = payload as QueueIssueTicketPayload;
-    const unit = await resolveUnit(tenantId, { type: "QUEUE", unitName: p.unitName, label: "จุดออกบัตรคิว" });
+    // AIGAP ก16 ▸ สาขา = เฉพาะที่ผู้กดยืนยันกด "ออกบัตรคิว" บนเว็บได้ (ด่านเดียวกับ issueTicketAction) ◂
+    if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
+    const unit = await resolveUnit(tenantId, { type: "QUEUE", unitName: p.unitName, label: "จุดออกบัตรคิว", can: (id) => evaluate(m, { ...KIND_ACCESS.queue_issue_ticket!, unitId: id }) });
     const wantType = String(p.typeName ?? "").trim();
     const types = await prisma.queueType.findMany({
       where: { tenantId, unitId: unit.id, status: "ACTIVE" },
@@ -2022,16 +2027,19 @@ async function dispatchBookingRefundDeposit(tenantId: string, payload: Record<st
 // - type ไม่ระบุ = ทุกประเภท (เช่น POS ผูกกับหน่วยประเภทไหนก็ได้) · ระบุ = กรองเฉพาะประเภทนั้น
 // - ระบุ unitName → match ชื่อบางส่วน (contains) หรือชื่อตรง · ไม่เจอ = throw ไทย + รายชื่อที่มี
 // - ไม่ระบุ unitName และมีหน่วยเดียว → ใช้เลย · หลายหน่วย → throw ไทยชวนระบุ + รายชื่อ (LLM เอาไป ask_clarify ต่อ)
+// - AIGAP ก16 ▸ can = คนกดทำงานนี้ที่สาขานั้นได้ไหม: สาขาที่ทำไม่ได้ = เหมือนไม่มีอยู่ (ไม่ถูกเลือก · ไม่มีชื่อในข้อความใด) · ไม่ส่ง = ทุกสาขาแบบเดิม ◂
 async function resolveUnit(
   tenantId: string,
-  opts: { type?: UnitType; unitName?: string; label: string },
+  opts: { type?: UnitType; unitName?: string; label: string; can?: (unitId: string) => boolean },
 ): Promise<{ id: string; name: string }> {
-  const units = await prisma.businessUnit.findMany({
+  const can = opts.can;
+  const found = await prisma.businessUnit.findMany({
     where: { tenantId, status: "ACTIVE", ...(opts.type ? { type: opts.type } : {}) },
     orderBy: { createdAt: "asc" },
     select: { id: true, name: true },
   });
-  if (units.length === 0) throw new Error(`ยังไม่มี${opts.label}ในร้าน`);
+  const units = can ? found.filter((u) => can(u.id)) : found;
+  if (units.length === 0) throw new Error(`ยังไม่มี${opts.label}ในร้าน${can ? "ที่คุณทำรายการนี้ได้" : ""}`);
   const wanted = String(opts.unitName ?? "").trim();
   if (wanted) {
     const hit = units.find((u) => u.name.includes(wanted)) ?? units.find((u) => u.name.trim() === wanted);
