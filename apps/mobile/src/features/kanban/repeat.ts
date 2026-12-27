@@ -31,7 +31,7 @@ export function remindText(min: number | null, lang: CalLang): string {
 /** บนจอการ์ด: "เตือน 1 ชั่วโมงก่อน" */
 export const remindSay = (min: number, lang: CalLang): string => (min <= 0 ? tOf(lang)("remindSayOnTime") : tOf(lang)("remindSay", { x: remindText(min, lang) }));
 
-/** รอบแรกที่เซิร์ฟเวอร์จะส่ง · `now` เลยเวลานั้นแล้ว = `past` (เตือนไปแล้ว หรือจะเตือนในรอบต้นชั่วโมงถัดไป — แอปไม่รู้ว่าข้อไหน) */
+/** รอบแรกที่เซิร์ฟเวอร์จะส่ง · `now` เลยเวลานั้นแล้ว = `past` (ยังไม่เคยเตือน = ออกรอบต้นชั่วโมงถัดไป) */
 export function remindAt(dueMs: number, min: number, now: number): { at: number; past: boolean } {
   const at = Math.ceil((dueMs - Math.min(min, REMIND_REACH) * 60_000) / HOUR) * HOUR;
   return { at, past: at <= now };
@@ -129,17 +129,18 @@ const dayTime = (ms: number, lang: CalLang): string => {
   const d = new Date(ms + BKK);
   return `${shortDate(d.toISOString().slice(0, 10), lang)} ${minuteText(d.getUTCHours() * 60 + d.getUTCMinutes())}`;
 };
-/** `saved` = กำหนดส่งและค่าเตือนที่เซิร์ฟเวอร์เก็บอยู่ · 🔴 เซิร์ฟเวอร์เตือนครั้งเดียวต่อกำหนดส่ง (`reminders.ts` กรอง reminderSentAt null · `cards.ts` ล้างเฉพาะเมื่อวันเปลี่ยน)
- *  ⇒ วันเดิม + ค่าที่เก็บอยู่ถึงเวลาแล้ว = ตั้งค่าไหนใหม่ก็ไม่เตือนอีก · อนุมานไม่ได้: เคยเตือนแล้วเอาออก แล้วตั้งใหม่ (ไม่มี reminderSentAt ในคำตอบ) */
-export type SavedRemind = { dueMs: number; remind: number | null };
-export function remindNote(dueMs: number, min: number | null, now: number, done: boolean, lang: CalLang, saved: SavedRemind | null = null): string | null {
+/** 🔴 เซิร์ฟเวอร์เตือนครั้งเดียวต่อกำหนดส่ง (`reminders.ts` กรอง reminderSentAt null · `cards.ts` ล้างเฉพาะเมื่อวันเปลี่ยน) และแอปไม่รู้ว่าเตือนไปหรือยัง (ไม่มี reminderSentAt ในคำตอบ)
+ *  ⇒ บอกเวลาแบบไม่มีเงื่อนไขได้เฉพาะเมื่อแน่ใจว่ายังไม่เคยเตือน: วันส่งถูกเลื่อนในแผ่นนี้ (เริ่มรอบใหม่) หรือเหลือเกินช่วงที่ตัวกวาดมองเห็น (2 วัน)
+ *  `savedDue` = กำหนดส่งที่เซิร์ฟเวอร์เก็บอยู่ · เทียบเป็นนาที (แผ่นปัดวินาทีทิ้ง) */
+export function remindNote(dueMs: number, min: number | null, now: number, done: boolean, lang: CalLang, savedDue: number | null = null): string | null {
   const t = tOf(lang);
   if (min === null) return null;
   if (done) return t("remindDone");
-  if (saved && saved.dueMs === dueMs && saved.remind !== null && remindAt(dueMs, saved.remind, now).past) return t("remindSpent");
+  const moved = savedDue === null || Math.floor(savedDue / 60_000) !== Math.floor(dueMs / 60_000);
+  const sure = moved || dueMs - now > REMIND_REACH * 60_000;
   const { at, past } = remindAt(dueMs, min, now);
-  const x = past ? t("remindPast") : t("remindWhen", { d: dayTime(at, lang) });
-  return min > REMIND_REACH ? `${x} · ${t("remindReach")}` : x;
+  const x = past ? t("remindNext", { d: dayTime(Math.floor(now / HOUR) * HOUR + HOUR, lang) }) : t("remindWhen", { d: dayTime(at, lang) });
+  return [sure ? x : `${x} ${t("remindIf")}`, past && !sure ? t("remindAgain") : "", min > REMIND_REACH ? t("remindReach") : ""].filter(Boolean).join(" · ");
 }
 /** ใบที่ระบบสร้างเกิดตีสามของวันส่ง (`createRecurringChild` คัดลอกค่าเตือนมาด้วย) ⇒ เวลาเตือนที่อยู่ก่อนนั้นผ่านไปแล้ว รอบต้นชั่วโมงถัดไปส่งทันที
  *  คืนเวลาที่จะเตือนจริง "04:00" · null = เตือนตามที่ตั้งได้ */

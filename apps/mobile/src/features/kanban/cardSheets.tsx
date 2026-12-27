@@ -19,7 +19,7 @@ import { leaveDetail } from "./drafts";
 import { dueDraft } from "./due";
 import { FieldSheet } from "./fieldSheets";
 import { ItemSheets } from "./itemSheets";
-import { planOf, PlanRows, startOf, type PlanOpen, type PlanPick } from "./planRows";
+import { NO_DUE, planOf, PlanRows, startOf, type PlanOpen, type PlanPick } from "./planRows";
 import { plainOf } from "./richtext";
 import { MoveSheet } from "./sheets";
 import { useKbT, type KbKey } from "./strings";
@@ -286,13 +286,18 @@ export function DuePick({ cur, day: start, clear = !!cur, plan, onSave, onClose 
   const [at] = useState(() => Date.now()); // ค่าที่เลือกให้เองต้องไม่ขยับระหว่างแผ่นเปิด
   const now = dayOfMs(at);
   const [pick, setPick] = useState<{ day?: string; min?: number }>(() => (start && !cur ? { day: start } : {}));
-  const { day, min, changed } = dueDraft(cur, pick, at);
+  const [more, setMore] = useState<PlanPick>({ repeat: null });
+  /** ผู้ใช้เลือกวัน/เวลาเอง */
+  const touched = pick.day !== undefined || pick.min !== undefined;
+  // ยังไม่มีกำหนดส่งและยังไม่ได้แตะ: วันที่แอปเลือกให้ต้องไม่ก่อนวันเริ่มของการ์ด
+  const guess = dueDraft(cur, pick, at);
+  const first = plan && !cur && !touched ? startOf(plan.card, more, NO_DUE).start : null;
+  const { day, min, changed } = first && first > guess.day ? dueDraft(cur, { day: first }, at) : guess;
   const setDay = (d: string) => setPick((p) => ({ ...p, day: d }));
   const setMin = (m: number) => setPick((p) => ({ ...p, min: m }));
   const [open, setOpen] = useState<"day" | "time" | PlanOpen | null>(null);
-  const [more, setMore] = useState<PlanPick>({ repeat: null });
   const dueAt = isoAt(day, 0, min);
-  /** วันเริ่มหลังกำหนดส่ง = บอก ไม่ส่ง */
+  /** วันเริ่มหลังกำหนดส่ง = บอก ไม่ส่ง (วันที่แอปเลือกให้ไม่มีทางอยู่ก่อนวันเริ่ม) */
   const bad = !!plan && plan.card.startAt !== undefined && startOf(plan.card, more, Date.parse(dueAt)).bad;
   // กางแถว = เลื่อนแถวนั้นขึ้นบนสุด (จอเตี้ยเห็นตัวเลือกและคำอธิบายครบ) — รอวัดความสูงใหม่ก่อน
   const scroll = useRef<ScrollView>(null);
@@ -324,10 +329,10 @@ export function DuePick({ cur, day: start, clear = !!cur, plan, onSave, onClose 
   const hour = Math.floor(min / 60);
   const save = () => {
     if (plan) {
-      const p = planOf(plan.card, more, day, Date.parse(dueAt));
-      // ยังไม่มีกำหนดส่งและไม่ได้แตะวัน: มาเอากฎที่หยุดไว้ออกอย่างเดียว ⇒ ไม่ตั้งวันให้
-      const ruleOnly = !cur && pick.day === undefined && pick.min === undefined && p.rule === null && p.remind === undefined && p.startAt === undefined;
-      plan.onSave({ ...(changed && !ruleOnly ? { dueAt } : {}), ...p });
+      // ยังไม่มีกำหนดส่งและไม่ได้แตะวัน: มาแก้แค่วันเริ่ม/เอากฎที่หยุดไว้ออก ⇒ ไม่ตั้งกำหนดส่งให้ · เลือกเตือนหรือทำซ้ำ (ต้องมีกำหนดส่ง) หรือกดบันทึกเฉย ๆ = ใช้วันที่แสดงอยู่
+      const alone = planOf(plan.card, more, day, NO_DUE);
+      const noDue = !cur && !touched && (alone.startAt !== undefined || alone.rule === null) && alone.remind === undefined && !alone.rule;
+      plan.onSave(noDue ? alone : { ...(changed ? { dueAt } : {}), ...planOf(plan.card, more, day, Date.parse(dueAt)) });
     } else if (changed) onSave(dueAt);
     onClose();
   };

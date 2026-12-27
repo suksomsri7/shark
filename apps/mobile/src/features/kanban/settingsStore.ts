@@ -317,9 +317,12 @@ export class SettingsStore {
   /** op fields.update — ส่งเฉพาะช่องที่เปลี่ยน · `options` แทนของเดิมทั้งก้อน ⇒ ผู้เรียกส่งครบ */
   async editField(id: string, f: Pick<NewField, "name" | "options" | "show">, /** options ตอนเปิดแผ่น ⇒ อ่านของจริงก่อน ไม่ตรงกัน = ไม่ส่ง (เซิร์ฟเวอร์ไม่มีด่านรุ่น — เหลือช่องแคบ ๆ ระหว่างอ่านกับเขียน) */ from?: FieldOptions): Promise<void> {
     if (f.options && from) {
-      await this.load(true);
-      const now = this.data?.fields?.find((x) => x.id === id);
-      if (now && !sameOptions(now.options, from)) throw new FieldClashError(now.options);
+      await this.queue; // คำสั่งของเราเองที่ค้างอยู่ลงก่อน ไม่งั้นดูเหมือนคนอื่นแก้
+      const now = (await this.deps.api.read()).fields?.find((x) => x.id === id); // อ่านไม่ได้ = โยน ไม่ส่ง
+      if (now && !sameOptions(now.options, from)) {
+        void this.load(true);
+        throw new FieldClashError(now.options);
+      }
     }
     const was = this.data?.fields?.find((x) => x.id === id);
     if (!was) return;

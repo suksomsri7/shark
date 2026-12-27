@@ -7,9 +7,9 @@ import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { addMonths, dayOfIso, dayOfMs, monthYear, ymOf } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
-import { ErrorLine, useSubmit } from "./boardSheets";
+import { Ask, ErrorLine, useSubmit } from "./boardSheets";
 import { Choice, H2 } from "./cardSheets";
-import type { CardData } from "./cardStore";
+import { staleChoice, type CardData } from "./cardStore";
 import { MonthDays } from "./DayGrid";
 import { dateValue, editText, TEXT_MAX, typedNumber, typedText, type CardField, type FieldValue } from "./fieldValue";
 import { useKbT, type KbKey } from "./strings";
@@ -110,6 +110,9 @@ function TypeField({ ctl, f, onClose }: Props) {
 
 function PickField({ ctl, f, onClose }: Props) {
   const t = useKbT();
+  const [asking, setAsking] = useState(false);
+  // ตัวเลือกที่ถูกเอาออกแล้ว ล้างแล้วตั้งกลับไม่ได้ ⇒ ถามก่อน (ค่าอื่นล้างเลย มีแถบย้อนกลับ)
+  if (asking && staleChoice(f)) return <Ask danger keep title={t("fieldClearAsk", { x: String(f.value) })} note={t("fieldClearNote")} yes={t("fieldClear")} no={t("cancel")} onBack={() => setAsking(false)} onYes={() => clear(ctl, f, onClose)} />;
   const put = (v: FieldValue) => {
     onClose();
     void ctl.store?.setField(f.id, v).catch(() => {}); // เหตุขึ้นบนแถบแล้ว
@@ -119,7 +122,7 @@ function PickField({ ctl, f, onClose }: Props) {
       ? [{ v: true, title: t("ticked") }, { v: false, title: t("unticked") }]
       : [
           // คำที่ถูกเอาออกจากตัวเลือกไปแล้วแต่การ์ดนี้ยังใช้อยู่ — แสดงไว้ ไม่ปัดทิ้ง
-          ...(typeof f.value === "string" && !f.options.choices?.includes(f.value) ? [{ v: f.value, title: f.value, sub: t("fieldOldChoice") }] : []),
+          ...(staleChoice(f) ? [{ v: f.value, title: String(f.value), sub: t("fieldOldChoice") }] : []),
           ...(f.options.choices ?? []).map((x) => ({ v: x, title: x })),
         ];
   return (
@@ -130,7 +133,7 @@ function PickField({ ctl, f, onClose }: Props) {
           <Choice key={String(x.v)} testID={`kanban.field.pick.${i}`} first={i === 0} on={x.v === f.value} lead={null} lines={3} title={x.title} sub={x.sub} onPress={() => (x.v === f.value ? onClose() : put(x.v))} />
         ))}
       </ScrollView>
-      <Clear show={f.value !== null} onPress={() => clear(ctl, f, onClose)} />
+      <Clear show={f.value !== null} onPress={() => (staleChoice(f) ? setAsking(true) : clear(ctl, f, onClose))} />
     </>
   );
 }

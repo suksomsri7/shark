@@ -86,7 +86,7 @@ export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, onAt, 
   const [ym, setYm] = useState(() => ymOf(start.start ?? day));
   const at = (o: PlanOpen) => (e: { nativeEvent: { layout: { y: number } } }) => onAt?.(o, e.nativeEvent.layout.y);
   const late = rep.rule !== null && remind !== null ? bornLate(due, remind) : null;
-  const saved = card.dueAt ? { dueMs: Date.parse(card.dueAt), remind: cur } : null;
+  const saved = card.dueAt ? Date.parse(card.dueAt) : null;
   const kindText = (k: RepeatKind) => (k === "monthly" ? t("repeatMonthly", { d: dateNum(day) }) : t(KIND[k]));
   return (
     <>
@@ -157,6 +157,8 @@ export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, onAt, 
   );
 }
 /** ที่จะส่งเมื่อกดบันทึก · วันแรกของสัปดาห์ที่ไม่ได้แตะตามวันส่งที่เลือก */
+/** กำหนดส่งที่จะไม่ถูกส่ง: วันเริ่มไม่ต้องเทียบกับวันไหน */
+export const NO_DUE = Date.UTC(2900, 0, 1);
 export function planOf(card: CardInfo, pick: PlanPick, day: string, dueMs?: number): { remind?: number | null; startAt?: string | null; rule?: string | null } {
   const start = dueMs === undefined || card.startAt === undefined ? null : startOf(card, pick, dueMs).startAt;
   const rep = repeatDraft(card.rule ?? null, pick.repeat, day);

@@ -16,6 +16,7 @@ import type { Kept } from "./drafts";
 import { dueChip, dueText, whenText } from "./due";
 import { fieldText } from "./fieldValue";
 import { initialOf } from "./model";
+import { dayOfIso, shortDate } from "@/src/lib/cal-date";
 import { remindSay, repeatText } from "./repeat";
 import { commentParts, plainOf } from "./richtext";
 import { SHELVED_BAR, ShelfBars, ShelvedNote } from "./Shelved";
@@ -68,17 +69,17 @@ function List({ children, style }: { children: ReactNode; style?: object }) {
 }
 
 /** ข้อความที่พิมพ์แล้วส่งไม่สำเร็จ: ยังอยู่ แตะเพื่อทำต่อ · x = ไม่เอาแล้ว */
-function Unsaved({ testID, line, text, hint, onPress, onDrop }: { testID: string; /** อยู่ในรายการขั้นตอน · "line" = มีเส้นคั่นข้างบน */ line?: "first" | "line"; text: string; hint: string; onPress?: () => void; onDrop: () => void }) {
+function Unsaved({ testID, line, text, hint, copy = false, onPress, onDrop }: { /** กดค้างเพื่อคัดลอก (ไม่ใช่ปุ่ม) */ copy?: boolean; testID: string; /** อยู่ในรายการขั้นตอน · "line" = มีเส้นคั่นข้างบน */ line?: "first" | "line"; text: string; hint: string; onPress?: () => void; onDrop: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   return (
     <View style={[styles.unsaved, line && styles.unsavedRow, line === "line" && { borderTopWidth: 1, borderTopColor: c.divider }]}>
-      <Pressable testID={testID} disabled={!onPress} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${text} ${hint}`} style={styles.unsavedIn}>
+      <Pressable testID={testID} disabled={!onPress} onPress={onPress} accessibilityRole={copy ? "text" : "button"} accessibilityLabel={`${text} ${hint}`} style={styles.unsavedIn}>
         <View style={styles.ck}>
           <Icon name="alert-circle" size={22} color={c.status.fail} />
         </View>
         <View style={styles.mid}>
-          <Text style={[styles.t, { color: c.text }]}>{text}</Text>
+          <Text selectable={copy} style={[styles.t, { color: c.text }]}>{text}</Text>
           <Text style={[styles.s, { color: c.status.fail }]}>{hint}</Text>
         </View>
       </Pressable>
@@ -192,13 +193,14 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
     ));
   }
   // เตือน: เฉพาะเมื่อยังจะเตือนจริง (มีกำหนดส่ง ยังไม่เสร็จ) · ทำซ้ำ: กฎยังอยู่แม้ไม่มีกำหนดส่ง แต่เซิร์ฟเวอร์ไม่ทำงาน
-  const marks: { id: string; icon: "bell" | "repeat"; text: string }[] = [
+  const marks: { id: string; icon: "bell" | "repeat" | "calendar"; text: string }[] = [
+    ...(card.startAt ? [{ id: "start", icon: "calendar" as const, text: t("startMark", { d: shortDate(dayOfIso(card.startAt), lang) }) }] : []),
     ...(card.dueAt && !card.completedAt && typeof card.remind === "number" ? [{ id: "remind", icon: "bell" as const, text: remindSay(card.remind, lang) }] : []),
     ...(card.bornFrom ? [{ id: "born", icon: "repeat" as const, text: card.bornFrom.title ? t("bornFrom", { title: card.bornFrom.title }) : t("bornFromHidden") }] : card.rule ? [{ id: "repeat", icon: "repeat" as const, text: card.dueAt ? repeatText(card.rule, lang) : t("repeatPaused", { x: repeatText(card.rule, lang) }) }] : []),
   ];
   if (due || can.edit || marks.length) {
     rows.push((first) => (
-      <Field key="d" first={first} testID="kanban.card.due" label={t("due")} spoken={[due || t("noDue"), ...marks.map((m) => `${t(m.icon === "bell" ? "remindRow" : "repeatRow")} ${m.text}`)].join(" · ")} onPress={can.edit ? () => openSheet("due") : undefined}>
+      <Field key="d" first={first} testID="kanban.card.due" label={t("due")} spoken={[due || t("noDue"), ...marks.map((m) => (m.id === "start" ? m.text : `${t(m.icon === "bell" ? "remindRow" : "repeatRow")} ${m.text}`))].join(" · ")} onPress={can.edit ? () => openSheet("due") : undefined}>
         {due ? <Text style={[styles.t, { color: isLate ? lateColors(c).fg : c.text }]}>{due}</Text> : hint(t("noDue"))}
         {marks.map((m) => (
           <View key={m.id} testID={`kanban.card.mark.${m.id}`} style={styles.mark}>
@@ -480,8 +482,9 @@ function MoreInfo({ ctl, data }: { ctl: CardCtl; data: CardData }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
-  const { fields } = data.card;
-  if (!fields?.length) return null;
+  const fields = data.card.fields ?? [];
+  const lost = data.unsent.lost ?? []; // พิมพ์แล้วแต่ช่องไม่อยู่บนการ์ดนี้แล้ว: ให้คัดลอก
+  if (!fields.length && !lost.length) return null;
   return (
     <View testID="kanban.card.fields">
       <View style={styles.sec}>
@@ -504,6 +507,9 @@ function MoreInfo({ ctl, data }: { ctl: CardCtl; data: CardData }) {
             </Field>
           );
         })}
+        {lost.map((x, i) => (
+          <Unsaved key={x.id} testID="kanban.card.lost-field" line={fields.length || i ? "line" : "first"} text={x.text} hint={t("fieldLost", { name: x.name })} copy onDrop={() => ctl.store?.dropLost(x.id)} />
+        ))}
       </List>
     </View>
   );

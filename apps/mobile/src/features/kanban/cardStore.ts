@@ -104,7 +104,7 @@ export type CardCan = Record<CardGroup, boolean> & { complete: boolean; people: 
 /** การ์ดสะท้อนที่ไม่รู้คน/ป้ายจริง */
 export const blindMirror = (k: CardInfo): boolean => k.mirror && !k.sourceKnown;
 /** ข้อความที่พิมพ์แล้วยังไม่ได้บันทึก */
-export type Unsent = { title: Kept | null; detail: Kept | null; steps: Pick<KeptStep, "id" | "listId" | "text">[] };
+export type Unsent = { title: Kept | null; detail: Kept | null; steps: Pick<KeptStep, "id" | "listId" | "text">[]; /** ที่พิมพ์ในช่องข้อมูลที่ไม่อยู่บนการ์ดนี้แล้ว */ lost?: CardNotes["lost"] };
 export type CardData = { card: CardInfo; columns: KbColumn[]; /** บอร์ดของการ์ดอยู่ในคลัง (จาก boards.get): แก้อะไรไม่ได้ จอแสดงข้อความเดียวกับจอบอร์ด · restore null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก */ shelved?: { restore: boolean | null }; can: CardCan; unsent: Unsent; /** ไฟล์ที่กำลังส่ง/ส่งไม่สำเร็จ */ uploads: Upload[]; now: number };
 export type Tag = { id: string; name: string };
 /** add/remove = เฉพาะที่ผู้ใช้เปลี่ยน · all = ชุดเต็มหลังแก้ (ทางถอยของเซิร์ฟเวอร์รุ่นก่อนที่ตั้งได้แต่ทั้งชุด) */
@@ -156,10 +156,13 @@ export type CardNotice =
   | { kind: "conflict" }
   /** เหมือนข้างบน แต่เป็นกำหนดส่ง/เตือนก่อน — ไม่มีข้อความค้างให้แตะ เปิดแผ่นตั้งใหม่ */
   | { kind: "datesConflict" }
-  /** ช่องที่กำลังกรอกไม่มีบนการ์ดนี้แล้ว (ช่องถูกลบ · การ์ดย้ายบอร์ด) · kept = ที่พิมพ์ไว้ย้ายไปช่องความเห็น */
+  /** ช่องที่กำลังกรอกไม่มีบนการ์ดนี้แล้ว (ช่องถูกลบ · การ์ดย้ายบอร์ด) · kept = ที่พิมพ์ไว้แสดงเป็นแถวให้คัดลอก */
   | { kind: "fieldGone"; kept?: true }
-  | { kind: "fieldCleared"; name: string; undo: CardUndo }
-  | { kind: "fieldUndoGone"; name: string }
+  | { kind: "fieldCleared"; name: string; /** ไม่มี = ค่าเดิมตั้งกลับไม่ได้ (ตัวเลือกถูกเอาออกแล้ว) */ undo?: CardUndo }
+  /** มีคนกรอกใหม่แล้ว · old = ค่าเดิมไม่อยู่ในตัวเลือกแล้ว */
+  | { kind: "fieldUndoGone"; name: string; old?: string }
+  /** อ่านหรือส่งไม่ได้ ⇒ ยังย้อนได้ กดอีกครั้ง */
+  | { kind: "fieldUndoFail"; error: unknown; undo: CardUndo }
   /** วัน/เตือน/วันเริ่มบันทึกแล้ว เหลือทำซ้ำที่ล้ม */
   | { kind: "repeatFailed"; error: unknown }
   /** ยังไม่ได้บันทึกเพราะบอร์ดอยู่ในคลัง (ข้อความที่พิมพ์ยังอยู่) */
@@ -246,6 +249,9 @@ type Way = "editComment" | "dropComment" | "attach" | "dropFile" | "repeat" | "f
 export type DatePlan = { dueAt?: string | null; startAt?: string | null; remind?: number | null; rule?: string | null };
 const onCard = (fn: (k: CardInfo) => CardInfo): Apply => (b) => ({ ...b, card: fn(b.card) });
 const onSteps = (fn: (l: Step[], listId: string) => Step[]): Apply => onCard((k) => ({ ...k, checklists: k.checklists.map((l) => ({ ...l, items: fn(l.items, l.id) })) }));
+
+/** ค่าเป็นตัวเลือกที่ถูกเอาออกจากรายการแล้ว ⇒ ตั้งกลับไม่ได้อีก */
+export const staleChoice = (f: CardField): boolean => f.kind === "SELECT" && typeof f.value === "string" && !f.options.choices?.includes(f.value);
 
 class Dropped extends Error {}
 
@@ -343,7 +349,7 @@ export class CardStore {
         attach,
         dropFile: attach && !v.card.mirror && !this.noWay.has("dropFile") && !!this.deps.api.dropFile,
       },
-      unsent: { title: this.notes.title, detail: this.notes.detail, steps: [...this.notes.steps] },
+      unsent: { title: this.notes.title, detail: this.notes.detail, steps: [...this.notes.steps], lost: [...this.notes.lost] },
       uploads: [...this.notes.uploads],
       now: this.deps.nowMs(),
     };
@@ -613,7 +619,7 @@ export class CardStore {
     });
   }
   /** op cards.fields.set — ขึ้นจอทันที · โยนข้อผิดพลาดให้แผ่นที่รอผล (`quiet`) · ไม่ส่ง `quiet` = บอกบนแถบ */
-  async setField(id: string, value: FieldValue, quiet?: true): Promise<void> {
+  async setField(id: string, value: FieldValue, /** ค่าที่ผู้ใช้พิมพ์ในแผ่นซึ่งค้างรอผล */ quiet?: true): Promise<void> {
     const { api } = this.deps;
     const f = this.data?.card.fields?.find((x) => x.id === id);
     if (!f || !this.data?.can.fields || f.value === value) return;
@@ -622,8 +628,8 @@ export class CardStore {
     await this.write("edit", put(value), async () => {
       const r = await this.orGone(send);
       if (r !== null) return put(r);
-      const kept = f.kind === "TEXT" && typeof value === "string";
-      if (kept) this.notes.comment = this.notes.comment.trim() ? `${value}\n${this.notes.comment}` : value;
+      const kept = quiet && value !== null; // เฉพาะที่พิมพ์เอง
+      if (kept) this.notes.lost = [...this.notes.lost.filter((x) => x.id !== id), { id, name: f.name, text: String(value) }];
       if (this.alive) this.deps.onNotice({ kind: "fieldGone", ...(kept ? { kept } : {}) });
       return onCard((k) => ({ ...k, fields: k.fields?.filter((x) => x.id !== id) }));
     }, undefined, { silent: true, way: "field", ...(quiet ? { quiet } : {}) });
@@ -632,8 +638,30 @@ export class CardStore {
   clearField(id: string): void {
     const f = this.data?.card.fields?.find((x) => x.id === id);
     if (!f || f.value === null || !this.data?.can.fields) return;
-    this.deps.onNotice({ kind: "fieldCleared", name: f.name, undo: { kind: "field", id, name: f.name, value: f.value } });
+    this.deps.onNotice({ kind: "fieldCleared", name: f.name, ...(staleChoice(f) ? {} : { undo: { kind: "field", id, name: f.name, value: f.value } }) });
     void this.setField(id, null).catch(() => {});
+  }
+  /** ตั้งค่าเดิมกลับ — อ่านการ์ดจริงก่อนในคิวเดียวกัน (หลังการล้างลงแล้ว): มีคนกรอกใหม่ = ไม่ทับ · อ่านไม่ได้ = ไม่ส่ง */
+  private unclear(u: Extract<CardUndo, { kind: "field" }>): void {
+    const key = this.deps.newKey();
+    const put = (f: CardField | null): Apply => onCard((k) => ({ ...k, fields: k.fields?.flatMap((x) => (x.id !== u.id ? [x] : f ? [{ ...x, ...f }] : [])) }));
+    const say = (n: CardNotice) => void (this.alive ? this.deps.onNotice(n) : undefined);
+    void this.write("edit", onCard((k) => ({ ...k, fields: k.fields?.map((x) => (x.id === u.id ? { ...x, value: u.value } : x)) })), async () => {
+      const now = (await this.deps.api.open()).card.fields?.find((x) => x.id === u.id);
+      const no: CardNotice | null = !now ? { kind: "fieldGone" } : now.value !== null ? { kind: "fieldUndoGone", name: u.name } : staleChoice({ ...now, value: u.value }) ? { kind: "fieldUndoGone", name: u.name, old: String(u.value) } : null;
+      if (no) {
+        say(no);
+        return put(now ?? null);
+      }
+      const r = await this.orGone(() => sendKeyed(() => this.deps.api.setField!(u.id, u.value, key), this.deps.sleep));
+      say(r ? { kind: "detailBack" } : { kind: "fieldGone" });
+      return put(r);
+    }, undefined, { silent: true, way: "field", failed: (error) => ((this.usedUndo = null), { kind: "fieldUndoFail", error, undo: u }) }).catch(() => {});
+  }
+  /** กากบาทของแถว "ช่องไม่มีบนการ์ดนี้แล้ว" */
+  dropLost(id: string): void {
+    this.notes.lost = this.notes.lost.filter((x) => x.id !== id);
+    this.emit();
   }
   /** ย้อนได้เมื่อเซิร์ฟเวอร์บอกว่าอะไรเปลี่ยนจริง (รุ่นก่อนไม่บอก = ไม่มีแถบ เหมือนเดิม) · ย้อน = กลับด้านเฉพาะส่วนนั้น ของที่คนอื่นแก้ระหว่างนั้นอยู่ครบ */
   private offerBack(kind: "peopleChanged" | "labelsSaved", r: SetResult, back: (add: string[], remove: string[]) => CardUndo, quiet: boolean): void {
@@ -1134,8 +1162,7 @@ export class CardStore {
     }
     if (u.kind === "field") {
       if (!d?.can.fields || d.card.fields?.find((x) => x.id === u.id)?.value !== null) return this.deps.onNotice({ kind: "fieldUndoGone", name: u.name });
-      this.deps.onNotice({ kind: "detailBack" });
-      return void this.setField(u.id, u.value).catch(() => {});
+      return this.unclear(u);
     }
     if (u.kind === "copy") {
       if (!d?.can.archive) return;

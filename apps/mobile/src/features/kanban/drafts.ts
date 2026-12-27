@@ -26,12 +26,14 @@ export type CardNotes = {
   detail: Kept | null;
   /** ช่องข้อมูลเพิ่มเติม: รหัสช่อง → ที่พิมพ์แล้วบันทึกไม่สำเร็จ */
   fields: Map<string, string>;
+  /** พิมพ์แล้วแต่ช่องไม่อยู่บนการ์ดนี้แล้ว — แสดงไว้ให้คัดลอก (ไม่ย้ายไปช่องความเห็น: ความเห็นแจ้งเตือนถึงคนอื่น) */
+  lost: { id: string; name: string; text: string }[];
   steps: KeptStep[];
   comment: string;
   /** ความเห็นที่ส่งแล้วไม่ได้คำตอบ: ข้อความ → คีย์เดิม */
   unsure: Map<string, string>;
 };
-export const blankNotes = (): CardNotes => ({ title: null, detail: null, fields: new Map(), steps: [], comment: "", unsure: new Map(), editing: null, edits: new Map(), uploads: [], heard: null, line: Promise.resolve() });
+export const blankNotes = (): CardNotes => ({ title: null, detail: null, fields: new Map(), lost: [], steps: [], comment: "", unsure: new Map(), editing: null, edits: new Map(), uploads: [], heard: null, line: Promise.resolve() });
 
 const all = new Map<string, CardNotes>();
 export function notesOf(owner: string, cardId: string): CardNotes {

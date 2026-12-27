@@ -86,7 +86,7 @@ export const fileNoText = (lang: Lang, why: FileNo): string => kbTranslate(lang,
 export function kbErrorText(e: unknown, other: KbKey = "failed"): string {
   const lang = getLang();
   if (e instanceof ShelvedError) return kbTranslate(lang, "shelfHere");
-  if (e instanceof FieldClashError) return kbTranslate(lang, "fieldClash");
+  if (e instanceof FieldClashError) return kbTranslate(lang, "fieldClashLate");
   if (e instanceof FileError) return fileNoText(lang, e.why);
   if (e instanceof ApiError && e.status === 413) return fileNoText(lang, "big"); // โฮสต์ตัดคำขอใหญ่ก่อนถึงระบบเรา (ไม่มีซองของเรา)
   if (!(e instanceof ApiError)) return kbTranslate(lang, "offline");

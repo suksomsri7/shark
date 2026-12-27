@@ -55,6 +55,7 @@ export function FieldForm({ ctl, d, field, draft, onClose, onDrop }: { draft?: F
           setChoices(mergeChoices(was.options.choices ?? [], options?.choices ?? [], e.latest.choices ?? []).join("\n"));
           if (unit.trim() === (was.options.unit ?? "")) setUnit(e.latest.unit ?? "");
           setWas({ ...was, options: e.latest });
+          setBad(t("fieldClash"));
         }
         throw e;
       }

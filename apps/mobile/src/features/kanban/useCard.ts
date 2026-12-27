@@ -93,7 +93,9 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
     case "fieldCleared":
       return { text: t("fieldCleared", { name: shortName(n.name) }), undo: n.undo };
     case "fieldUndoGone":
-      return { text: t("fieldUndoGone", { name: shortName(n.name) }), bad: true };
+      return { text: n.old ? t("fieldUndoOld", { x: shortName(n.old) }) : t("fieldUndoGone", { name: shortName(n.name) }), bad: true, long: true };
+    case "fieldUndoFail":
+      return { text: kbErrorText(n.error), bad: true, undo: n.undo, again: true };
     case "repeatFailed":
       return { text: t("repeatFailed", { why: kbErrorText(n.error) }), bad: true, long: true };
     case "shelved":
@@ -238,7 +240,6 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
         if (n.kind === "fileFail" && pane === "files") return;
         if (late && up?.undo) return void (reason = { ...barOf(n, env.current.t, ""), of: store.data?.card.title ?? "" });
         if (n.kind !== "stepGone") store.flush(); // แถบอื่นมาแทน = ย้อนการลบไม่ได้แล้ว
-        if (n.kind === "fieldGone" && n.kept) patch((s) => ({ rev: s.rev + 1 })); // ช่องความเห็นอ่านข้อความใหม่
         if (n.kind === "pickColumn") return patch((s) => (s.data?.can.move ? { sheet: "move" } : {}));
         const done = store.data?.columns.find((x) => x.isDoneColumn)?.name ?? "";
         say(barOf(n, env.current.t, done));
