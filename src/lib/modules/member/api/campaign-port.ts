@@ -22,7 +22,7 @@ export type CampaignPortCtx = {
   actorUserId: string | null;
 };
 
-/** ข้อมูลแคมเปญตามสัญญา REST (ส่วนที่ PATCH ไม่ส่ง = ใช้ค่าเดิม) */
+/** ข้อมูลแคมเปญตามสัญญา REST (ส่วนที่ PATCH ไม่ส่ง = ใช้ค่าเดิม · กลุ่มเป้าหมาย: `audienceChange`) */
 export type CampaignPortInput = {
   name?: string;
   segmentId?: string | null;
@@ -42,7 +42,8 @@ export type MemberCampaignPort = {
   list(c: CampaignPortCtx, actor: MemberActor): Promise<unknown>;
   get(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   create(c: CampaignPortCtx, actor: MemberActor, input: CampaignPortInput): Promise<{ id: string }>;
-  update(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignPortInput): Promise<{ id: string }>;
+  /** `note` = สิ่งที่เกิดนอกเหนือจากที่สั่ง (กลับเป็นร่างเพราะเวลาส่งเดิมผ่านไปแล้ว) */
+  update(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignPortInput): Promise<{ id: string; note?: string }>;
   preview(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   testSend(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignTestInput): Promise<unknown>;
   send(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;

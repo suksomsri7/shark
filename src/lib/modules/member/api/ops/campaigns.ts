@@ -9,6 +9,7 @@
 import { z } from "zod";
 import type { ApiActor } from "@/lib/api/actor";
 import { memberActorOf } from "../actor";
+import { requireOneAudience } from "../campaign-audience";
 import { requireKnownCoupon } from "../campaign-coupon";
 import { campaignPort, type CampaignPortCtx } from "../campaign-port";
 import { defineMemberOp, type ApiOp } from "../op";
@@ -35,7 +36,7 @@ const contentSchema = z
 const fields = {
   name: z.string().trim().min(1).max(120).describe("Campaign name as the owner will read it in the report."),
   segmentId: z.string().trim().max(40).nullish().describe("A saved segment (GET /segments). The audience is frozen into the campaign when it is created."),
-  definition: z.unknown().optional().describe("An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Omit both to target every member of the system."),
+  definition: z.unknown().optional().describe("An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Send one or the other, not both (422). Omit both to target every member of the system."),
   channels: z.array(z.enum(CHANNELS)).min(1).max(4).describe("Channels in order of preference; each member gets the first channel they can receive and consented to."),
   content: contentSchema,
   variantB: contentSchema.nullish().describe("Optional A/B variant. Members are split deterministically."),
@@ -94,6 +95,7 @@ const create = defineMemberOp({
   },
   test: TEST,
   async handler({ actor, input }) {
+    requireOneAudience(input);
     await requireKnownCoupon(actor.tenantId, actor.systemId, input);
     const port = await campaignPort();
     return jsonSafe(await port.create(portCtx(actor), memberActorOf(actor), input));
@@ -106,25 +108,26 @@ const update = defineMemberOp({
   path: "/campaigns/{id}",
   kind: "write",
   action: "member.promo.manage",
-  summary: "Change a draft or scheduled campaign. Fields you leave out keep their value. A sent or cancelled campaign cannot change.",
+  summary: "Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` is sent, the campaign goes back to draft and the answer says so in `note`. A sent or cancelled campaign cannot change.",
   label: "แก้แคมเปญ",
   tool: { name: "campaign_update", hint: "Use to change a draft campaign's wording or audience by its id. It cannot set or change a send time (scheduling is done on screen) and never sends anything. Needs a human to confirm.", omit: ["scheduledAt"] },
   input: z
     .object({
       name: fields.name.optional(),
-      segmentId: fields.segmentId,
-      definition: fields.definition,
+      segmentId: fields.segmentId.describe("Switch to a saved segment; its current conditions are frozen into the campaign. Leave out `segmentId` and `definition` to keep the current audience. `null` without `definition` targets every member of the system."),
+      definition: fields.definition.describe("Switch to an ad-hoc segment definition (same shape as POST /segments/count); the campaign is no longer tied to a saved segment. Not together with `segmentId` (422)."),
       channels: fields.channels.optional(),
       content: contentSchema.optional(),
       variantB: fields.variantB,
       holdoutPct: fields.holdoutPct,
       attachVoucherTemplateId: fields.attachVoucherTemplateId,
       couponCode: fields.couponCode,
-      scheduledAt: fields.scheduledAt,
+      scheduledAt: fields.scheduledAt.describe("New ISO time to send automatically. Leave out to keep the stored time; `null` returns the campaign to draft."),
     })
     .strict(),
   test: TEST,
   async handler({ actor, params, input }) {
+    requireOneAudience(input);
     await requireKnownCoupon(actor.tenantId, actor.systemId, input);
     const port = await campaignPort();
     return jsonSafe(await port.update(portCtx(actor), memberActorOf(actor), params.id ?? "", input));

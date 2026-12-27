@@ -1537,22 +1537,22 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/test" \
 
 #### `campaigns.update`
 
-**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value. A sent or cancelled campaign cannot change. · scope: `member.promo.manage` · write · AI tool: `campaign_update`
+**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` is sent, the campaign goes back to draft and the answer says so in `note`. A sent or cancelled campaign cannot change. · scope: `member.promo.manage` · write · AI tool: `campaign_update`
 
 Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `name` | string | no | Campaign name as the owner will read it in the report. · min length 1 · max length 120 |
-| `segmentId` | string or null | no | A saved segment (GET /segments). The audience is frozen into the campaign when it is created. · max length 40 |
-| `definition` | any | no | An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Omit both to target every member of the system. |
+| `segmentId` | string or null | no | Switch to a saved segment; its current conditions are frozen into the campaign. Leave out `segmentId` and `definition` to keep the current audience. `null` without `definition` targets every member of the system. · max length 40 |
+| `definition` | any | no | Switch to an ad-hoc segment definition (same shape as POST /segments/count); the campaign is no longer tied to a saved segment. Not together with `segmentId` (422). |
 | `channels` | array of enum("LINE", "EMAIL", "SMS", "PUSH") | no | Channels in order of preference; each member gets the first channel they can receive and consented to. · max 4 items |
 | `content` | object | no | Message per channel. Every channel listed in `channels` needs its text here. |
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |
 | `holdoutPct` | integer | no | Share of the audience kept as a control group that receives nothing (0-50, default 0). · min 0 · max 50 |
 | `attachVoucherTemplateId` | string or null | no | Voucher template issued to each recipient (GET /vouchers/templates). · max length 40 |
 | `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
-| `scheduledAt` | string or null | no | ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send. · format date-time |
+| `scheduledAt` | string or null | no | New ISO time to send automatically. Leave out to keep the stored time; `null` returns the campaign to draft. · format date-time |
 
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
@@ -1570,7 +1570,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
 | --- | --- | --- | --- |
 | `name` | string | yes | Campaign name as the owner will read it in the report. · min length 1 · max length 120 |
 | `segmentId` | string or null | no | A saved segment (GET /segments). The audience is frozen into the campaign when it is created. · max length 40 |
-| `definition` | any | no | An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Omit both to target every member of the system. |
+| `definition` | any | no | An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Send one or the other, not both (422). Omit both to target every member of the system. |
 | `channels` | array of enum("LINE", "EMAIL", "SMS", "PUSH") | yes | Channels in order of preference; each member gets the first channel they can receive and consented to. · max 4 items |
 | `content` | object | yes | Message per channel. Every channel listed in `channels` needs its text here. |
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |

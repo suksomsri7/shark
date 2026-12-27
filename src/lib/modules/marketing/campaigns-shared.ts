@@ -235,6 +235,7 @@ export type CampaignRecipientRow = {
   saleSatang: number;
 };
 
+/** ตอนแก้ (`updateCampaignV2`): ไม่มีทั้ง `segmentId`/`definition` = คงกลุ่มเดิม · ไม่มี `scheduledAt` = คงเวลาเดิม */
 export type SaveCampaignInput = {
   name: string;
   segmentId?: string | null;

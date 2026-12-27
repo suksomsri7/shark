@@ -34,12 +34,14 @@ import { getNotifEvent } from "../notification-events";
 import { journeyPreset } from "../journey-presets";
 import type { JourneyAction } from "../journeys-shared";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
+import { ONE_AUDIENCE_TH, twoAudiences } from "./campaign-audience";
 import { couponsByCode, unknownCouponCode, UNKNOWN_COUPON_TH } from "./campaign-coupon";
+import { audienceCard } from "./card-audience";
 import { linkRanges, messageLinks, usesVar, type MessageVars } from "./card-links";
 import { CHANNEL_TH, contentMessages, journeyMessages, plainMessage, REVIEW_REQUEST_TEXT, templateMessages, type MessageLine } from "./card-messages";
 import { TEMPLATE_KEYS } from "./ops/fields";
 import { MEMBER_OPS } from "./registry";
-import { sendStatus, sendStatusLine, storedCampaign } from "./send-status";
+import { ownCampaignIds, sendStatus, sendStatusLine, storedCampaign } from "./send-status";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ผู้กระทำ (actor) ของฝั่ง AI
@@ -589,14 +591,19 @@ async function hideOtherSystems(names: FieldNames, tenantId: string, systemId: s
     const ok = new Set((await find({ id: { in: ids } })).map((r) => r.id));
     names.hideIds(kind, ids.filter((id) => !ok.has(id)));
   }
-  // แคมเปญ/คูปอง/รางวัล อยู่ได้ทั้งในระบบสมาชิกเองและระบบคูปอง/รางวัล/การตลาดของร้าน ⇒ ตัดเฉพาะแถวที่เป็นของระบบสมาชิกอื่น
-  const shared = ["campaignId", "couponId", "rewardId"].filter((k) => names.idsOf(k).length > 0);
+  // แคมเปญของทุกระบบสมาชิกอยู่ในระบบการตลาดตัวเดียวของร้าน ⇒ แยกด้วยเจ้าของของแคมเปญ ไม่ใช่ `systemId`
+  const campaigns = names.idsOf("campaignId");
+  if (campaigns.length > 0) {
+    const ok = await ownCampaignIds(tenantId, systemId, campaigns);
+    names.hideIds("campaignId", campaigns.filter((id) => !ok.has(id)));
+  }
+  // คูปอง/รางวัล อยู่ได้ทั้งในระบบสมาชิกเองและระบบคูปอง/รางวัลของร้าน ⇒ ตัดเฉพาะแถวที่เป็นของระบบสมาชิกอื่น
+  const shared = ["couponId", "rewardId"].filter((k) => names.idsOf(k).length > 0);
   if (shared.length === 0) return;
   const others = await tenantDb({ tenantId }).appSystem.findMany({ where: { type: "MEMBER", id: { not: systemId } }, select });
   for (const { id: other } of others) {
     const theirs = tenantDb({ tenantId, systemId: other });
     const foreign: Record<string, Find> = {
-      campaignId: (where) => theirs.mktCampaign.findMany({ where, select }),
       couponId: (where) => theirs.coupon.findMany({ where, select }),
       rewardId: (where) => theirs.reward.findMany({ where, select }),
     };
@@ -790,8 +797,22 @@ async function couponCodeText(tenantId: string, systemId: string, code: string):
   return rows.length > 0 && rows.every((r) => !r.perMemberCode) ? rows[0]!.code : `${rows.length > 0 ? "โค้ดเฉพาะคน" : "ไม่ใช่โค้ดสาธารณะของร้าน"} (ลงท้าย ${code.slice(-4)})`;
 }
 
-/** ชื่อเป้าหมายบนบรรทัดหัวเมื่อมีสถานะการส่งต่อท้าย — ยาวกว่านี้ดันสถานะพ้น 200 ตัวแรก (ชื่อเต็มอยู่บรรทัดรายละเอียด) */
+/** กล่องรวมแสดงแค่เท่านี้ของสรุป (นับแบบความยาวสตริง) — สถานะการส่งต้องจบภายในนี้ */
+const HEAD_SHOWN = 200;
+/** ชื่อเป้าหมายบนบรรทัดหัวเมื่อมีสถานะการส่งต่อท้าย: ไม่เกินกี่อักขระที่มองเห็น (ชื่อเต็มอยู่บรรทัดรายละเอียด) */
 const TARGET_NAME_MAX = 60;
+const GRAPHEMES = new Intl.Segmenter("th", { granularity: "grapheme" });
+
+/** ตัดที่ขอบอักขระที่มองเห็น (อิโมจิ/สระไม่ขาดกลาง) ให้ไม่เกินทั้งจำนวนอักขระและความยาวสตริงที่เหลือ */
+function clipName(name: string, room: number): string {
+  let out = "", n = 0;
+  for (const { segment } of GRAPHEMES.segment(name)) {
+    if (n >= TARGET_NAME_MAX || out.length + segment.length > room) return `${out}…`;
+    out += segment;
+    n++;
+  }
+  return out;
+}
 
 /** ช่องใน input ที่ชี้เป้าหมายของงาน (ไม่ใช่ค่าที่จะบันทึก) — ขึ้นหัวก่อนข้อความที่ผู้เรียกพิมพ์ */
 const TARGET_KEYS = ["segmentId", "campaignId", "rewardId"];
@@ -937,7 +958,6 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
 
   // native M5b รอบแก้ 7ข ▸ ความยินยอมมาก่อนชื่อและช่องอื่นเสมอ: กล่องรวมแสดงแค่ 200 ตัวแรกของสรุป ◂
   if (create) parts.push(...consentParts(body));
-  if (op.id === "notifications.settings.set") parts.push(...(await notifyConsentParts(body, tenantId, systemId)));
 
   // H2-R3 (ก1) ▸ รหัสใน path ใช้ชื่อช่องที่บอกชนิดแถว (customerId · segmentId …) ⇒ รู้ว่าต้องค้นตารางไหน · แสดงชื่อเฉพาะแถวที่คนถามมองเห็น ◂
   // H2-R3b ▸ หัวของการ์ด/บันทึกภายในมีชื่อสมาชิก/ระดับ/แบบเหมือนเดิม · `publicHead` (คืน AI ภายนอก) ไม่มีชื่อที่ได้จากการค้นรหัส ◂
@@ -955,6 +975,8 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   // 🔴 เป้าหมายจริงจากเซิร์ฟเวอร์มาก่อนทุกข้อความที่ผู้เรียกพิมพ์ (กันปลอมชื่อเป้าหมาย) · รหัสที่รูปไม่ใช่รหัสแถว = คำคงที่ ค่าที่พิมพ์มาอยู่ในบรรทัดรายละเอียด
   // สถานะการส่งจากฐาน (ตั้งเวลาไว้ · เปิดใช้อยู่) ถัดจากเป้าหมายใน path ก่อนค่าที่ผู้เรียกส่งมาทุกตัว
   const status = await sendStatus({ opId: op.id, input: isRecord(input) ? input : {}, params, tenantId, systemId });
+  const audience = op.id === "campaigns.create" || op.id === "campaigns.update" ? await audienceCard({ create: op.id === "campaigns.create", input: isRecord(input) ? input : {}, stored: op.id === "campaigns.update" ? (await storedCampaign(tenantId, systemId, params.id).catch(() => null))?.segmentJson : null, tenantId, systemId, viewers, clean: (v) => cardBody(say(v)) }) : null;
+  if (audience) status.push(...audience.warn);
   const targets = { ...own, ...Object.fromEntries(TARGET_KEYS.filter((k) => typeof body[k] === "string" && body[k] !== "").map((k) => [k, String(body[k])])) };
   let said = params.key !== undefined; // เป้าหมายเป็นเหตุการณ์/แม่แบบ = ขึ้นหลังชื่อเหตุการณ์
   const sayStatus = () => { if (!said) parts.push(...status); said = true; };
@@ -964,12 +986,13 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
     const d = names.lines({ [k]: id })[0];
     if (!d) continue;
     const known = names.nameFor(k, id) !== undefined || /^[\w-]{16,64}$/.test(id);
-    const name = [...d.value];
-    const long = known && k in own && status.length > 0 && name.length > TARGET_NAME_MAX;
-    if (known && !long) shownIds.add(k);
-    pushLooked(`${d.label}: ${!known ? "รหัสไม่ถูกต้อง" : long ? `${name.slice(0, TARGET_NAME_MAX).join("")}…` : d.value}`);
+    const full = cardBody(d.value);
+    const short = known && k in own && status.length > 0 ? clipName(full, HEAD_SHOWN - [...parts, `${d.label}: …`, ...status].map(cardBody).join(" · ").length) : full;
+    if (known && short === full) shownIds.add(k);
+    pushLooked(`${d.label}: ${known ? short : "รหัสไม่ถูกต้อง"}`);
   }
   sayStatus();
+  if (op.id === "notifications.settings.set") parts.push(...(await notifyConsentParts(body, tenantId, systemId)));
   if (nameAt("tierDefId", body.tierDefId)) pushLooked(`เป็นระดับ "${nameAt("tierDefId", body.tierDefId)}"`), shownIds.add("tierDefId");
   if (nameAt("mergeId", body.mergeId)) pushLooked(`รวมกับ "${nameAt("mergeId", body.mergeId)}"`), shownIds.add("mergeId");
   if (nameAt("templateId", body.templateId)) pushLooked(`แบบ "${nameAt("templateId", body.templateId)}"`), shownIds.add("templateId");
@@ -1132,7 +1155,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   }
   // ที่มาของความยินยอมที่ผู้เรียกอ้างไม่ถูกบันทึก ⇒ ไม่แสดง
   const shown = Array.isArray(body.consents) ? { ...body, consents: body.consents.map((c) => (isRecord(c) ? Object.fromEntries(Object.entries(c).filter(([k]) => k !== "source")) : c)) } : body;
-  const lines = [...names.lines({ ...own, ...shown }, skip).map((d) => `${d.label}: ${d.value}`), ...coded, ...status.map(sendStatusLine), ...[...messages, ...descriptionLinks(body), ...linkedNames(op, isRecord(input) ? input : {})].map(([, label, text]) => `${label}: ${text}`)].map(maskGiftNumbers);
+  const lines = [...names.lines({ ...own, ...shown }, skip).map((d) => `${d.label}: ${d.value}`), ...coded, ...(audience ? [`กลุ่มเป้าหมาย: ${audience.text}`] : []), ...status.map(sendStatusLine), ...[...messages, ...descriptionLinks(body), ...linkedNames(op, isRecord(input) ? input : {})].map(([, label, text]) => `${label}: ${text}`)].map(maskGiftNumbers);
   return { text: [head, ...lines].join("\n"), publicHead };
 }
 
@@ -1229,6 +1252,11 @@ export async function runMemberTool(
     if (!(await seesTargets(target, prepared, tenantId, system.id))) return { mode: "error", error: "ไม่พบสมาชิกนี้" };
     const badCoupon = prepared.op.id === "campaigns.create" || prepared.op.id === "campaigns.update" ? await unknownCouponCode(tenantId, system.id, prepared.input) : null;
     if (badCoupon) return { mode: "error", error: badCoupon };
+    if (prepared.op.id.startsWith("campaigns.")) {
+      if (isRecord(prepared.input) && twoAudiences(prepared.input)) return { mode: "error", error: ONE_AUDIENCE_TH };
+      // ของระบบสมาชิกอื่น/ไม่มีจริง = ปฏิเสธก่อนสรุป · อ่านฐานไม่ได้ = ออกการ์ดที่บอกว่าไม่ทราบสถานะ
+      if (prepared.op.id !== "campaigns.create" && (await storedCampaign(tenantId, system.id, prepared.params.id).catch(() => undefined)) === null) return { mode: "error", error: "ไม่พบแคมเปญนี้ — อาจถูกลบไปแล้ว" };
+    }
     const viewer = await viewerOf(target, tenantId);
     const { text: summary, publicHead } = await summarize(prepared, tenantId, system.id, viewer ? [viewer] : []);
     return {
@@ -1356,6 +1384,7 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
 function noteOf(op: ApiOp, data: unknown): string {
   const d = isRecord(data) ? data : {};
   const bits: string[] = [];
+  if (op.id === "campaigns.update" && typeof d.note === "string") bits.push(d.note);
   if (typeof d.memberCode === "string" && d.memberCode) bits.push(`รหัสสมาชิก ${d.memberCode}`);
   if (typeof d.name === "string" && d.name) bits.push(String(d.name));
   if (typeof d.status === "string" && d.status) bits.push(`สถานะ ${d.status}`);

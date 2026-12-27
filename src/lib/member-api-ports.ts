@@ -25,6 +25,7 @@ import {
   type SaveCampaignInput,
 } from "@/lib/modules/marketing";
 import {
+  audienceChange,
   registerMemberCampaignPort,
   type CampaignPortCtx,
   type CampaignPortInput,
@@ -42,25 +43,23 @@ function noSystem(ctx: CampaignCtx): boolean {
   return !ctx.systemId;
 }
 
-function asSaveInput(input: CampaignPortInput, base?: SaveCampaignInput): SaveCampaignInput {
+/** `base` = ค่าเดิมของใบที่กำลังแก้ (ไม่มี = สร้างใหม่) · กลุ่มเป้าหมายและเวลาส่งไม่อยู่ใน `base`: ไม่ส่งมา = ไม่ใส่ ให้บริการคงของที่บันทึกไว้เอง */
+function asSaveInput(input: CampaignPortInput, base?: Omit<SaveCampaignInput, "segmentId" | "definition" | "scheduledAt">): SaveCampaignInput {
   const pick = <K extends keyof CampaignPortInput>(k: K) => (Object.prototype.hasOwnProperty.call(input, k) ? input[k] : undefined);
-  const segmentId = pick("segmentId");
-  const definition = pick("definition");
-  const out: SaveCampaignInput = {
+  const { keep, ...audience } = audienceChange(input);
+  const scheduledAt = pick("scheduledAt");
+  return {
     name: input.name ?? base?.name ?? "",
-    segmentId: segmentId !== undefined ? segmentId : (base?.segmentId ?? null),
-    definition: definition !== undefined ? definition : base?.definition,
+    // สร้างโดยไม่บอกกลุ่ม = สมาชิกทุกคนของระบบ (แคมเปญเกิดเป็นร่างเสมอ — ยังไม่ส่งใครจนกว่าจะสั่ง send หรือตั้งเวลา)
+    ...(keep ? (base ? {} : { definition: { groups: [] } }) : audience),
     channels: input.channels ?? base?.channels ?? [],
     content: input.content ?? base?.content ?? {},
     variantB: pick("variantB") !== undefined ? input.variantB : base?.variantB,
     holdoutPct: input.holdoutPct ?? base?.holdoutPct ?? 0,
     attachVoucherTemplateId: pick("attachVoucherTemplateId") !== undefined ? input.attachVoucherTemplateId : (base?.attachVoucherTemplateId ?? null),
     couponCode: pick("couponCode") !== undefined ? input.couponCode : (base?.couponCode ?? null),
-    scheduledAt: pick("scheduledAt") !== undefined ? input.scheduledAt : (base?.scheduledAt ?? null),
+    ...(scheduledAt !== undefined ? { scheduledAt } : {}),
   };
-  // ไม่ได้เลือกกลุ่มและไม่ได้ตั้งเงื่อนไข = สมาชิกทุกคนของระบบ (แคมเปญเกิดเป็นร่างเสมอ — ยังไม่ส่งใครจนกว่าจะสั่ง send)
-  if (!out.segmentId && (out.definition === undefined || out.definition === null)) out.definition = { groups: [] };
-  return out;
 }
 
 const mask = (email: string): string => {
@@ -87,16 +86,14 @@ export function registerMemberApiPorts(): void {
     async update(c, actor, id, input) {
       const ctx = await toCtx(c, false);
       const cur = await getCampaign(ctx, actor, id);
-      const base: SaveCampaignInput = {
+      const base = {
         name: cur.name,
-        segmentId: cur.segmentId,
         channels: cur.channels,
         content: cur.content,
         variantB: cur.variantB ?? undefined,
         holdoutPct: cur.holdoutPct,
         attachVoucherTemplateId: cur.attachVoucherTemplateId,
         couponCode: cur.couponCode,
-        scheduledAt: cur.scheduledAt ? cur.scheduledAt.toISOString() : null,
       };
       return updateCampaignV2(ctx, actor, id, asSaveInput(input, base));
     },

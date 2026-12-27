@@ -371,7 +371,8 @@ try {
       const tr = await P.memberTierDef.create({ data: { ...c, key: "gold", name: `ระดับลับ${k}` } });
       const tr2 = await P.memberTierDef.create({ data: { tenantId: t, systemId: s2, key: "gold", name: `ระดับระบบสอง${k}` } });
       const seg = await P.memberSegment.create({ data: { ...c, name: `กลุ่มลับ${k}`, definition: {} } });
-      const camp = await P.mktCampaign.create({ data: { ...c, memberSystemId: s, name: `แคมเปญลับ${k}` } });
+      const mk = (await P.appSystem.create({ data: { tenantId: t, type: "MARKETING", name: `การตลาด ${k}` } })).id as string; // แคมเปญของทุกระบบสมาชิกอยู่ในระบบการตลาดตัวเดียวของร้าน (รูปจริง)
+      const camp = await P.mktCampaign.create({ data: { tenantId: t, systemId: mk, memberSystemId: s, name: `แคมเปญลับ${k}` } });
       const coup = await P.coupon.create({ data: { ...c, code: `PUB${k}`, name: `คูปองลับ${k}`, type: "PERCENT", percent: 10 } });
       const mine = await P.coupon.create({ data: { ...c, code: `ONLY${k}7788`, name: "คูปองรายคน", type: "PERCENT", percent: 10, perMemberCode: true } });
       const vou = await P.voucher.create({ data: { ...c, customerId: cust.id, code: `V-NT-${k}`, kind: "FIXED", value: 10_000, config: {}, origin: "MANUAL", expiresAt: new Date(Date.now() + 86400_000), idempotencyKey: `nt-${k}-${t}` } });
@@ -380,7 +381,7 @@ try {
       const two = { // ของระบบสมาชิกที่สองในร้านเดียวกัน
         coup: await P.coupon.create({ data: { tenantId: t, systemId: s2, code: `TWO${k}`, name: `คูปองระบบสอง${k}`, type: "PERCENT", percent: 10 } }),
         rew: await P.reward.create({ data: { tenantId: t, systemId: s2, name: `รางวัลระบบสอง${k}`, kind: "ITEM", pointsCost: 1 } }),
-        camp: await P.mktCampaign.create({ data: { tenantId: t, systemId: s2, memberSystemId: s2, name: `แคมเปญระบบสอง${k}` } }),
+        camp: await P.mktCampaign.create({ data: { tenantId: t, systemId: mk, memberSystemId: s2, name: `แคมเปญระบบสอง${k}` } }),
       };
       return { two, t, s, u: u.id as string, unit, cust, cust2, tr, tr2, seg, camp, coup, mine, vou, rev, rew };
     };
@@ -425,7 +426,8 @@ try {
       await nameless(l, n, t, a);
       // คำตอบผิดพลาดผ่านได้เฉพาะ "ไม่พบสมาชิกนี้" ของคนจริงที่ชี้สมาชิกร้านอื่น (ด่านก่อนสรุป) — ข้อผิดพลาดอื่น = ข้อสอบไม่ได้วัดอะไร
       const strangers = l === "สมาชิกร้านอื่น" || l === "รวมกับสมาชิกร้านอื่น";
-      saved.forEach((x, i) => { if (strangers && i === 1 ? !x.startsWith("ERR:") || !x.includes("ไม่พบสมาชิกนี้") : x.startsWith("ERR:")) wrong.push(`${l} [${i === 0 ? "คีย์" : "เจ้าของ"}] ผลไม่ตรงที่คาด: ${x}`); });
+      const noCampaign = l === "แคมเปญร้านอื่น" || l === "แคมเปญของระบบสมาชิกอื่นในร้าน"; // ปฏิเสธก่อนสรุป ทั้งคีย์และเจ้าของ
+      saved.forEach((x, i) => { if (noCampaign ? !x.startsWith("ERR:") || !x.includes("ไม่พบแคมเปญนี้") : strangers && i === 1 ? !x.startsWith("ERR:") || !x.includes("ไม่พบสมาชิกนี้") : x.startsWith("ERR:")) wrong.push(`${l} [${i === 0 ? "คีย์" : "เจ้าของ"}] ผลไม่ตรงที่คาด: ${x}`); });
     }
     chk("AICM-NT.3", "ช่องที่บอกชนิด: รหัสชนิดผิด/ร้านอื่น/ระบบสมาชิกอื่น (17 แบบ × คีย์/เจ้าของ) ไม่ได้ชื่อกลับ", wrong.length === 0, "ไม่มีชื่อ", wrong.join(" | "), "CRITICAL");
     // 4) คนที่ถูกจำกัดสาขา

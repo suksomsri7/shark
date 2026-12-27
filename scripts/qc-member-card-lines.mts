@@ -27,7 +27,8 @@ const row = (id: string) => ({
 const idsIn = (w: Any): string[] => (!w || typeof w !== "object" ? [] : Array.isArray(w) ? w.flatMap(idsIn) : Object.entries(w).flatMap(([k, v]: [string, Any]) => (["id", "key", "userId"].includes(k) ? (typeof v === "string" ? [v] : Array.isArray(v?.in) ? v.in : []) : k === "AND" || k === "OR" ? idsIn(v) : [])));
 /** แถวที่ข้อสอบบันทึกไว้เอง: ตาราง → แถว (ผูกระบบสมาชิก `memberSystemId`) · คูปองที่มีจริงของร้าน */
 const stored: Record<string, Any[]> = { automationRule: [], mktCampaign: [], memberTierDef: [], memberSegment: [] };
-const COUPONS = ["PUB10", "SAVE-20"];
+const CP = "PUBLIC-COUPON-2026"; // รหัสแถวในฐานปลอม = โค้ด ⇒ ตัวนี้ยาวพอเป็นรหัสจริง
+const COUPONS = ["PUB10", "SAVE-20", CP];
 /** เปิดเฉพาะข้อ SV (บริการแคมเปญ): การเขียนถูกจดไว้ ไม่ถึงฐาน · รายการที่ตัวส่งอ่านทั้งชุด */
 let dbLog: { m: string; op: string; data: Any; where: Any }[] | null = null;
 let lists: Record<string, Any[]> = {};
@@ -539,7 +540,7 @@ for (const [k, c] of Object.entries(cards)) console.log(`    [การ์ด ${
 const T_ALL = "⚠ จะส่งถึงสมาชิกทุกคน";
 chk("AU.5", "การ์ดแก้ช่องอื่น: บอกกลุ่มเป้าหมายเดิมที่จะใช้ส่งจริง (ที่แช่แข็งไว้ ไม่ใช่กลุ่มฉบับล่าสุด · ใบรุ่นแรกบอกระดับ/ยอดซื้อ/ไม่มา) + จำนวนคน ไม่เตือนเรื่องกลุ่ม", aud(cards.เงื่อนไขเอง) === "กลุ่มเป้าหมาย: จำนวนครั้ง 12 เดือน ตั้งแต่ 5 ครั้ง · ตอนนี้ 7 คน (คงเดิม)" && aud(cards.ผูกกลุ่ม) === `กลุ่มเป้าหมาย: กลุ่ม "ลูกค้าประจำ": จำนวนครั้ง 12 เดือน ตั้งแต่ 9 ครั้ง · ตอนนี้ 3 คน (คงเดิม)` && aud(cards.รุ่นแรก) === `กลุ่มเป้าหมาย: ระดับ GOLD · ยอดซื้อขั้นต่ำ 3,000 บาท · ตอนนี้ ${v1(LEGACY_RULES[0]).length} คน (คงเดิม)` && aud(cards.รุ่นแรกไม่มา).includes("ไม่มีความเคลื่อนไหวอย่างน้อย 45 วัน") && aud(cards.รุ่นแรกทุกคน).includes("สมาชิกทุกคน") && [cards.เงื่อนไขเอง, cards.ผูกกลุ่ม, cards.รุ่นแรก, cards.รุ่นแรกทุกคน].every((c) => warns(c).length === 1), [cards.เงื่อนไขเอง, cards.ผูกกลุ่ม, cards.รุ่นแรก, cards.รุ่นแรกไม่มา, cards.รุ่นแรกทุกคน].map((c) => `${aud(c)} ${j(warns(c))}`).join(" ‖ "));
 chk("AU.6", "การ์ดที่เปลี่ยนกลุ่ม: แสดงสิ่งที่จะถูกบันทึกจริง · กว้างขึ้น = เตือนพร้อมจำนวน · ทุกคน (null · เงื่อนไขว่าง · ร่างใหม่ที่ไม่ส่งกลุ่ม) = เตือนว่าจะส่งถึงทุกคน · แคบลง = ไม่เตือน · กลุ่มส่วนตัวของคนอื่นไม่บอกเงื่อนไข · เงื่อนไขใช้ไม่ได้บอกว่าส่งไม่ได้ · เงินเป็นบาท",
-  aud(cards.นิยามใหม่ให้ใบผูกกลุ่ม) === "กลุ่มเป้าหมาย: จำนวนครั้ง 12 เดือน ตั้งแต่ 3 ครั้ง · ตอนนี้ 9 คน (เดิม 3 คน)" && warns(cards.นิยามใหม่ให้ใบผูกกลุ่ม).includes("⚠ กลุ่มเป้าหมายกว้างขึ้น จาก 3 เป็น 9 คน") && warns(cards.แคบลง).length === 1 && aud(cards.กลุ่มใหม่).includes(`กลุ่ม "ลูกค้าประจำ": จำนวนครั้ง 12 เดือน ตั้งแต่ 8 ครั้ง · ตอนนี้ 4 คน`) && [cards.null, cards.กลุ่มว่าง, cards.ร่างใหม่].every((c) => warns(c).includes(T_ALL) && aud(c).includes("สมาชิกทุกคน · ตอนนี้ 12 คน")) && !cards.กลุ่มส่วนตัวของคนอื่น.full.includes("ตั้งแต่ 8") && aud(cards.กลุ่มส่วนตัวของคนอื่น).includes("ดูกลุ่มนี้ไม่ได้") && warns(cards.นิยามใช้ไม่ได้).some((w) => w.includes("ใช้ไม่ได้")) && rows(cards.นิยามใช้ไม่ได้).filter((l) => l.startsWith("กลุ่มเป้าหมาย:")).length === 1 && aud(cards.ยอดซื้อ).includes("ตั้งแต่ 5,000 บาท"), Object.entries(cards).slice(5).map(([k, c]) => `${k}: ${aud(c)} ${j(warns(c))}`).join(" ‖ "));
+  aud(cards.นิยามใหม่ให้ใบผูกกลุ่ม) === "กลุ่มเป้าหมาย: จำนวนครั้ง 12 เดือน ตั้งแต่ 3 ครั้ง · ตอนนี้ 9 คน (เดิม 3 คน)" && warns(cards.นิยามใหม่ให้ใบผูกกลุ่ม).includes("⚠ กลุ่มเป้าหมายกว้างขึ้น จาก 3 เป็น 9 คน") && warns(cards.แคบลง).length === 1 && aud(cards.กลุ่มใหม่).includes(`กลุ่ม "ลูกค้าประจำ": จำนวนครั้ง 12 เดือน ตั้งแต่ 8 ครั้ง · ตอนนี้ 4 คน`) && [cards.null, cards.กลุ่มว่าง, cards.ร่างใหม่].every((c) => warns(c).includes(T_ALL) && aud(c).includes("สมาชิกทุกคน · ตอนนี้ 12 คน")) && !cards.กลุ่มส่วนตัวของคนอื่น.full.includes("ตั้งแต่ 8") && aud(cards.กลุ่มส่วนตัวของคนอื่น).includes("ดูกลุ่มนี้ไม่ได้") && warns(cards.กลุ่มส่วนตัวของคนอื่น).includes("⚠ ไม่ทราบกลุ่มเป้าหมาย — เปิดดูก่อนอนุมัติ") && warns(cards.นิยามใช้ไม่ได้).some((w) => w.includes("ใช้ไม่ได้")) && rows(cards.นิยามใช้ไม่ได้).filter((l) => l.startsWith("กลุ่มเป้าหมาย:")).length === 1 && aud(cards.ยอดซื้อ).includes("ตั้งแต่ 5,000 บาท"), Object.entries(cards).slice(5).map(([k, c]) => `${k}: ${aud(c)} ${j(warns(c))}`).join(" ‖ "));
 
 // ── เวลาส่งเดิมผ่านไปแล้ว ──
 const late = auRow({ segmentJson: { definition: DEF(5) }, scheduledAt: PAST }), LATER = new Date("2099-01-01T00:00:00.000Z");
@@ -568,25 +569,25 @@ for (const [base, c] of [["ครบทุกช่อง", FULL], ["ผูก�
 chk("FK.1", `แก้ทีละช่อง (${EDITS.length} แบบ × ใบตั้งเงื่อนไขเอง/ผูกกลุ่ม): เปลี่ยนเฉพาะช่องที่ส่ง (${COLS.length} คอลัมน์)`, fkBad.length === 0, fkBad.join(" | "));
 
 // ═══ HL — คำเตือนสถานะการส่งจบภายใน 200 ตัวแรก แม้ชื่อยาวสุดและเป็นอิโมจิ ═══
-const NAMES = ["👨‍👩‍👧‍👦".repeat(10), "🎉".repeat(60), "แคมเปญที่นี่ขึ้นปีใหม่ ".repeat(8), "ก้ำกึ่ง".repeat(20), "x".repeat(120), `ก${"้".repeat(119)}`];
+const NAMES = ["👨‍👩‍👧‍👦".repeat(10), "🎉".repeat(60), "แคมเปญที่นี่ขึ้นปีใหม่ ".repeat(5), "ก้ำกึ่ง".repeat(17), "x".repeat(120), `ก${"้".repeat(119)}`];
 const hlBad: string[] = [];
 const ends = (label: string, c: Card, must: string[]) => { const h = rows(c)[0]!; for (const m of must) { const i = h.indexOf(m); if (i < 0 || i + m.length > 200) hlBad.push(`${label}: "${m.slice(0, 40)}…" จบที่ ${i < 0 ? "ไม่มี" : i + m.length}: ${h.slice(0, 260)}`); } };
 const USED = "⚠ ใช้อยู่ในแคมเปญที่ตั้งเวลาส่ง 1 ใบ (ใบแรก 31 ธ.ค. 2642 09:00 น.)", ALSO = "⚠ มีแคมเปญของระบบสมาชิกอื่นในร้านใช้คูปองนี้อยู่ 2 ใบ";
-const others = [{ id: "o1", memberSystemId: "sys2", scheduledAt: new Date("2098-05-05T00:00:00Z"), couponCode: "PUB10", name: "ชื่อลับ" }, { id: "o2", memberSystemId: null, segmentJson: { memberSystemId: "sys3" }, scheduledAt: FUTURE, couponCode: "pub10", name: "ชื่อลับ" }, { id: "o3", memberSystemId: "sys2", scheduledAt: FUTURE, couponCode: "SAVE-20", name: "ชื่อลับ" }];
+const others = [{ id: "o1", memberSystemId: "sys2", scheduledAt: new Date("2098-05-05T00:00:00Z"), couponCode: CP, name: "ชื่อลับ" }, { id: "o2", memberSystemId: null, segmentJson: { memberSystemId: "sys3" }, scheduledAt: FUTURE, couponCode: CP.toLowerCase(), name: "ชื่อลับ" }, { id: "o3", memberSystemId: "sys2", scheduledAt: FUTURE, couponCode: "SAVE-20", name: "ชื่อลับ" }];
 let shared: Card | null = null;
 for (const nm of NAMES) {
   dbName = nm; const at = [...nm][0]!;
   ends(`แคมเปญ ${at}`, await auCard(auRow({ ...own5, segmentJson: { definition: DEF(5) } }), { segmentId: null, name: nm }), [SCHED, T_ALL]);
   ends(`แคมเปญกลุ่มใหม่ ${at}`, await auCard(bound, { definition: DEF(3), name: nm }), [SCHED, "⚠ กลุ่มเป้าหมายกว้างขึ้น จาก 3 เป็น 9 คน"]);
   ends(`แบบ voucher ${at}`, await indirect("member_voucher_template_update", { templateId: ID, name: nm.slice(0, 80) }, { mktCampaign: due, automationRule: withVoucher }), [`${USED} และ journey ที่เปิดอยู่ 1 ชุด — เปลี่ยนแล้วมีผลกับการส่งครั้งถัดไปทันที`]);
-  shared = await indirect("member_coupon_toggle", { couponId: "PUB10", active: false }, { mktCampaign: [...due, ...others] });
-  ends(`คูปอง ${at}`, shared, [`${USED} — เปลี่ยนแล้วมีผลกับการส่งครั้งถัดไปทันที`, ALSO]);
+  shared = await indirect("member_coupon_toggle", { couponId: CP, active: false }, { mktCampaign: [{ ...due[0], couponCode: CP }, ...others] });
+  ends(`คูปอง ${at}`, shared, [`${USED} — มีผลทันที`, ALSO]);
   ends(`journey ${at}`, await jCard({ name: nm }), [JON]);
 }
 dbName = "ชื่อในฐาน";
-ends("ปิดความยินยอม", await nCard({}, { respectConsent: false, transactionalOverride: true, quietHours: { enabled: true, from: "21:00", to: "08:00" } }, "notification_settings_set"), ["แบบ — มีผลกับการแจ้งเตือนครั้งถัดไปทันที"]);
+ends("ปิดความยินยอม", await nCard({}, { respectConsent: false, transactionalOverride: true, quietHours: { enabled: true, from: "21:00", to: "08:00" } }, "notification_settings_set"), ["แบบ — มีผลกับการแจ้งเตือนครั้งถัดไปทันที", "คำเตือน: ปิดการส่งตามความยินยอม"]);
 chk("HL.1", `คำเตือนสถานะการส่งจบภายใน 200 ตัว (${NAMES.length} ชื่อยาวสุด: อิโมจิครอบครัว · อิโมจิ · ไทยมีวรรณยุกต์ · อังกฤษ × แคมเปญ/voucher/คูปอง/journey) · ปิดความยินยอม`, hlBad.length === 0, hlBad.slice(0, 6).join(" ‖ "));
-const onlyOthers = await indirect("member_coupon_toggle", { couponId: "PUB10", active: false }, { mktCampaign: others }), noOthers = await indirect("member_coupon_toggle", { couponId: "SAVE-20", active: false }, { mktCampaign: due });
+const onlyOthers = await indirect("member_coupon_toggle", { couponId: CP, active: false }, { mktCampaign: others }), noOthers = await indirect("member_coupon_toggle", { couponId: "SAVE-20", active: false }, { mktCampaign: due });
 console.log(`    [คูปองที่ระบบอื่นใช้ร่วม]\n      ${short0(onlyOthers)}`);
 chk("HL.2", "คูปองที่แคมเปญของระบบสมาชิกอื่นในร้านใช้: บอกจำนวนเท่านั้น ไม่มีชื่อ/เวลา (ไม่นับคูปองอื่น) · ไม่มีใครใช้ = ไม่มีบรรทัด", onlyOthers.full.includes(ALSO) && !/ชื่อลับ|2641|2642|ใบแรก/.test(onlyOthers.full) && !noOthers.full.includes("⚠"), `${onlyOthers.full} ‖ ${noOthers.full}`);
 people = null; stored.mktCampaign = []; stored.memberSegment = [];

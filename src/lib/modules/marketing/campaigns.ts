@@ -27,13 +27,17 @@ import { sendPushToCustomerTokens } from "@/lib/core/push";
 import { emitOutboxOutsideTx } from "@/lib/core/outbox";
 import { errDetail, logOps } from "@/lib/core/ops";
 import {
+  audienceWhere,
+  campaignMessage,
   campaignOwner,
+  frozenAudience,
   MEMBER_LIMITS,
   memberLimitError,
   canReadMember,
   hasMemberPerm,
-  evaluateSegment,
   getSegment,
+  ONE_AUDIENCE_TH,
+  twoAudiences,
   knownCouponCode,
   listTierDefs,
   MemberForbiddenError,
@@ -189,6 +193,9 @@ type CampaignRow = {
   systemId: string;
   name: string;
   status: string;
+  /** ใบรุ่นแรก: ช่องทางเดียว + ข้อความเดียว (`campaignMessage` แปลงเป็นสองช่องล่าง) */
+  channel?: string;
+  message?: string;
   channels: string[];
   content: Prisma.JsonValue;
   variantB: Prisma.JsonValue | null;
@@ -199,6 +206,7 @@ type CampaignRow = {
   attachVoucherTemplateId: string | null;
   couponCode: string | null;
   scheduledAt: Date | null;
+  scheduledBy: string | null;
   sentAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -207,17 +215,14 @@ type CampaignRow = {
 /** แคมเปญนี้เป็นของระบบสมาชิกของผู้เรียกไหม (ใบเก่าที่ไม่ได้บันทึกเจ้าของไว้เลย = เห็นได้เหมือนเดิม) */
 const ownsRow = (ctx: CampaignCtx, row: CampaignRow): boolean => (campaignOwner(row) ?? ctx.memberSystemId) === ctx.memberSystemId;
 
+/** ใบรุ่นแรกอ่านช่องทาง/ข้อความเป็นรูป v2 */
+const readRow = (row: CampaignRow): CampaignRow => ({ ...row, ...(campaignMessage(row) as Pick<CampaignRow, "channels" | "content">) });
+
 /** 🔴 ทุกทางที่รับรหัสแคมเปญผ่านตัวนี้: ของร้านอื่น ระบบการตลาดอื่น หรือระบบสมาชิกอื่น = ไม่พบ */
 async function loadRow(ctx: CampaignCtx, id: string): Promise<CampaignRow> {
   const row = await prisma.mktCampaign.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId } }) as unknown as CampaignRow | null;
   if (!row || !ownsRow(ctx, row)) throw new MemberNotFoundError("ไม่พบแคมเปญนี้ — อาจถูกลบไปแล้ว");
-  return row;
-}
-
-/** นิยามกลุ่มเป้าหมายที่ **แช่แข็งไว้ตอนสร้าง** — cron ส่งแทนได้โดยไม่ต้องมีสิทธิ์ของคนกดปุ่ม */
-function definitionOf(row: CampaignRow): unknown {
-  const seg = (row.segmentJson ?? {}) as Record<string, unknown>;
-  return seg.definition ?? { groups: [] };
+  return readRow(row);
 }
 
 function channelsOf(row: { channels: string[] }): CampaignChannel[] {
@@ -274,6 +279,7 @@ async function segmentSnapshot(
   input: SaveCampaignInput,
 ): Promise<{ segmentId: string | null; segmentJson: Prisma.InputJsonValue }> {
   const memberCtx = { tenantId: ctx.tenantId, systemId: ctx.memberSystemId, actorUserId: ctx.actorUserId ?? null };
+  if (twoAudiences(input)) throw new MemberInputError(ONE_AUDIENCE_TH);
   if (input?.segmentId) {
     const seg = await getSegment(memberCtx, actor, input.segmentId);
     return { segmentId: seg.id, segmentJson: asJson({ segmentId: seg.id, name: seg.name, definition: seg.definition }) };
@@ -335,7 +341,14 @@ export async function createCampaignV2(ctx: CampaignCtx, actor: MemberActor, inp
   return { id: row.id };
 }
 
-export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id: string, input: SaveCampaignInput): Promise<{ id: string }> {
+const LATE_TO_DRAFT_TH = "แคมเปญกลับเป็นร่าง เพราะเวลาส่งเดิมผ่านไปแล้ว — ตั้งเวลาใหม่หรือสั่งส่งเองเมื่อพร้อม";
+
+/**
+ * 🔴 สองช่องที่ "ไม่ส่งมา" (`undefined`) = คงของเดิม ไม่ใช่ค่าว่าง:
+ *   กลุ่มเป้าหมาย (ไม่มีทั้ง `segmentId` และ `definition`) — ไม่แตะ `segmentJson` ที่แช่แข็งไว้ และไม่ดึงกลุ่มที่บันทึกไว้ฉบับล่าสุดมาแทน
+ *   `scheduledAt` — คงเวลาเดิมและคนตั้งเวลาเดิม · เวลาเดิมผ่านไปแล้ว = กลับเป็นร่าง (ไม่งั้นรอบส่งถัดไปส่งทันทีทั้งที่คนแค่แก้ชื่อ) + `note` บอกเหตุ
+ */
+export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id: string, input: SaveCampaignInput): Promise<{ id: string; note?: string }> {
   requireManage(actor);
   const row = await loadRow(ctx, id);
   if (row.status === "SENT" || row.status === "CANCELLED") {
@@ -343,28 +356,30 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
   }
   const v = assertInput(input);
   const couponCode = await couponToSave(ctx, input);
-  const seg = await segmentSnapshot(ctx, actor, input);
+  const seg = input.segmentId === undefined && input.definition === undefined ? {} : await segmentSnapshot(ctx, actor, input);
+  const sameTime = input.scheduledAt === undefined || v.scheduledAt?.getTime() === row.scheduledAt?.getTime();
+  const late = sameTime && !!row.scheduledAt && row.scheduledAt.getTime() <= Date.now();
+  const scheduledAt = late ? null : sameTime ? row.scheduledAt : v.scheduledAt;
   await prisma.mktCampaign.update({
     where: { id: row.id },
     data: {
-      memberSystemId: ctx.memberSystemId, // ใบรุ่นแรกเก็บเจ้าของไว้ใน segmentJson ซึ่งกำลังถูกเขียนทับ
+      memberSystemId: ctx.memberSystemId, // ใบรุ่นแรกเก็บเจ้าของไว้ใน segmentJson ซึ่งอาจถูกเขียนทับ
       name: v.name,
       channel: v.channels[0]!,
       channels: v.channels,
       content: asJson(v.content),
       variantB: v.variantB ? asJson(v.variantB) : Prisma.DbNull,
       holdoutPct: v.holdoutPct,
-      segmentId: seg.segmentId,
-      segmentJson: seg.segmentJson,
+      ...seg,
       attachVoucherTemplateId: input?.attachVoucherTemplateId?.trim() || null,
       couponCode,
-      scheduledAt: v.scheduledAt,
-      status: v.scheduledAt ? "SCHEDULED" : "DRAFT",
-      scheduledBy: v.scheduledAt ? (ctx.actorUserId ?? null) : null,
+      scheduledAt,
+      status: scheduledAt ? "SCHEDULED" : "DRAFT",
+      scheduledBy: scheduledAt ? ((sameTime ? row.scheduledBy : null) ?? ctx.actorUserId ?? null) : null,
       message: v.content.line ?? v.content.sms ?? v.content.email?.body ?? "",
     },
   });
-  return { id: row.id };
+  return { id: row.id, ...(late ? { note: LATE_TO_DRAFT_TH } : {}) };
 }
 
 function toDto(row: CampaignRow): CampaignDto {
@@ -431,7 +446,7 @@ type AudienceMember = {
 async function audienceOf(ctx: CampaignCtx, row: CampaignRow): Promise<AudienceMember[]> {
   const memberSystemId = row.memberSystemId ?? ctx.memberSystemId;
   const memberCtx = { tenantId: ctx.tenantId, systemId: memberSystemId, actorUserId: ctx.actorUserId ?? null };
-  const where = await evaluateSegment(memberCtx, definitionOf(row));
+  const where = await audienceWhere(memberCtx, frozenAudience(row.segmentJson));
   const rows = await prisma.customer.findMany({
     where: { ...where, tenantId: ctx.tenantId, memberSystemId },
     select: { id: true, name: true, firstName: true, lastName: true, memberCode: true, email: true, phone: true, tierDefId: true, tier: true },
@@ -1305,7 +1320,7 @@ export async function listCampaignsV2(ctx: CampaignCtx, actor: MemberActor): Pro
     orderBy: { createdAt: "desc" },
     take: 200,
   })) as unknown as CampaignRow[];
-  const rows = found.filter((r) => ownsRow(ctx, r));
+  const rows = found.filter((r) => ownsRow(ctx, r)).map(readRow);
   const stats = await collectStats(ctx.tenantId, rows.map((r) => r.id));
 
   return rows.map((r) => {
