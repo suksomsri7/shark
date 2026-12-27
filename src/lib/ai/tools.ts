@@ -32,7 +32,7 @@ import { posTools } from "./tools-pos"; // POS P3.9 ▸ R1 ◂
 import { isHrApprovalEntity } from "@/lib/modules/hr/api/caller"; // HRAPI-INT-2B ◂
 import { hrApprovalsHiddenFrom, hrHiddenFrom, hrRegistryTools, hrSharedChatRefusal, hrSystemForCaller, hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
 // MCP batch A (16 ธ.ค.) ▸ เครื่องมืออ่านของระบบบาง 7 ระบบ (นัด · คิว · แชทลูกค้า · แชทภายใน · คลังความรู้ · คูปอง · สินค้า/สต็อก) ◂
-import { bookingReadTools } from "./tools-booking";
+import { apptScopeOf, apptSkipNotes, bookingReadTools } from "./tools-booking";
 import { queueReadTools } from "./tools-queue";
 import { chatReadTools } from "./tools-chat";
 import { meetingReadTools } from "./tools-meeting";
@@ -1391,12 +1391,13 @@ const todayAppointments: AiTool = {
     const start = new Date(`${today}T00:00:00+07:00`);
     const end = new Date(`${today}T00:00:00+07:00`);
     end.setDate(end.getDate() + 1);
+    const scope = await apptScopeOf(ctx); // AIGAP ก16 ▸ สาขาที่ผู้ถามเปิดได้ + ด่านคิวแถวเดียว (กติกาเดียวกับ booking_appointments) ◂
     const appts = await prisma.appointment.findMany({
       where: {
         tenantId: ctx.tenantId,
         ...(includeCancelled ? {} : { status: { notIn: ["CANCELLED", "NO_SHOW"] } }),
         startAt: { gte: start, lt: end },
-        ...unitWhere(ctx.actor), // CRM C5.5-G1 ▸ สาขาที่ผู้ถามเปิดได้ (หน้านัดหมาย = requireUnit) ◂
+        ...scope.where,
       },
       orderBy: { startAt: "asc" },
       include: { service: { select: { name: true } }, staff: { select: { name: true } } },
@@ -1414,7 +1415,7 @@ const todayAppointments: AiTool = {
         ...(deposit ? { มัดจำ: deposit } : {}),
       });
     }
-    return JSON.stringify({ วันที่: today, นัดวันนี้: rows });
+    return JSON.stringify({ วันที่: today, นัดวันนี้: rows, ...(scope.hidden.length > 0 ? { ข้าม: apptSkipNotes(scope.hidden) } : {}) });
   },
 };
 
@@ -2307,8 +2308,10 @@ const upcomingSchedule: AiTool = {
     const offBooking = moduleOff(ctx.access, "booking");
     const offHotel = moduleOff(ctx.access, "hotel");
     const offHr = moduleOff(ctx.access, "hr");
+    const apptScope = offBooking ? { where: {}, hidden: [] } : await apptScopeOf(ctx); // AIGAP ก16 ▸ เฉพาะส่วนนัด: + ด่านคิวแถวเดียว (กติกาเดียวกับ booking_appointments) ◂
     const skipped = [
       ...(offBooking ? [skippedSectionNote("booking")] : []),
+      ...apptSkipNotes(apptScope.hidden),
       ...(offHotel ? [skippedSectionNote("hotel")] : []),
       ...(offHr ? [skippedSectionNote("hr")] : []),
       ...(!offHr && hrHidden && ctx.external ? ["ข้ามวันลาของพนักงาน (แอปนี้ไม่ได้รับอนุญาตเรื่องกะ เวลา และการลา)"] : []),
@@ -2318,7 +2321,7 @@ const upcomingSchedule: AiTool = {
       offBooking
         ? Promise.resolve([])
         : prisma.appointment.findMany({
-            where: { tenantId: ctx.tenantId, ...(includeCancelled ? {} : { status: { notIn: ["CANCELLED", "NO_SHOW"] } }), startAt: { gte: from, lt: to }, ...unitWhere(ctx.actor) },
+            where: { tenantId: ctx.tenantId, ...(includeCancelled ? {} : { status: { notIn: ["CANCELLED", "NO_SHOW"] } }), startAt: { gte: from, lt: to }, ...apptScope.where },
             orderBy: { startAt: "asc" },
             take: 50,
             include: { service: { select: { name: true } } },
