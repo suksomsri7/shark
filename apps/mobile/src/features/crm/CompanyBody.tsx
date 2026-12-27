@@ -64,7 +64,7 @@ export function CompanyBody({ ctl, wide, nav, onClose }: { ctl: CompanyCtl; wide
 function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
   const { c } = useTheme();
   const t = useCrmT();
-  const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true)); // ขอเบอร์ตอนกด (op contacts.get)
+  const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true)); // เบอร์ที่มากับแถว · ไม่มี = ขอตอนกด (op contacts.get)
   const [refreshing, setRefreshing] = useState(false);
   const d = ctl.data!;
   return (
@@ -132,7 +132,7 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
                   </Text>
                 </View>
               </Pressable>
-              {x.canCall ? <CallBtn testID={`crm.company.call.${x.id}`} label={`${t("call")} ${x.name}`} disabled={calling !== null} onPress={() => call(x.id)} /> : null}
+              {x.canCall ? <CallBtn testID={`crm.company.call.${x.id}`} label={`${t("call")} ${x.name}`} disabled={calling !== null} onPress={() => call(x.id, null, x.tel)} /> : null}
             </View>
           ))
         ) : (

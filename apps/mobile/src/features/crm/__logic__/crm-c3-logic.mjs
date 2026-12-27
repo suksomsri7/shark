@@ -1697,4 +1697,19 @@ async function guardRig(sv) {
   uses("useDeal.ts", "{ ...mine, expected }", "expected === undefined ? mine : { mine, expected }"); await withServer(() => ({ data: {} }), async (calls) => { await m.api.crmApi.setLines(SC, "d", { ...mine, expected: "v1" }, "k"); assert.equal(calls[0].body.expected, "v1"); assert.ok(!("rev" in calls[0].body)); });
   ok("C5b-7 call invite and items: the server guards the write, the screen reads only after a conflict; older server = read first as before");
 }
+// 3: เบอร์ที่มากับแถว
+{
+  const w = m.wire, cs = m.callStore, T = { ...SC, contactId: "c1", dealId: null };
+  assert.deepEqual(["081-234-5678", "+66 81 234 5678", "xxxxxxx678", "XXXXXXX678", null, undefined, "", "โทร 081"].map(w.telOf), [{ tel: "0812345678" }, { tel: "+66812345678" }, {}, {}, {}, {}, {}, {}]);
+  const task = (o) => w.todayOf([{ id: "a", type: "CALL", title: "x", dueAt: "2026-12-20T03:00:00Z", startAt: null, doneAt: null, contactId: "c1", contactName: "ก", companyName: null, dealId: null, dealTitle: null, ...o }])[0];
+  const firm = (o) => w.companyOf({ company: { id: "c", name: "A" }, owner: null, kpis: {}, contacts: [{ contactId: "p", name: "ก", roleLabel: "", jobTitle: null, isPrimary: false, channel: null, ...o }], deals: [], documents: [], timeline: [], accountLinked: false }).people[0], deal = (o) => wire.dealOf({ ...apiDeal(), contact: { id: "c", name: "c", ...o } }).contact;
+  assert.equal(task({ contactPhone: "0812345678" }).tel, "0812345678"); assert.equal(deal({ phone: "0812345678" }).tel, "0812345678"); assert.deepEqual([firm({ phone: "0812345678" }).tel, firm({ phone: "0812345678" }).canCall], ["0812345678", true]);
+  for (const phone of [undefined, null, "xxxxxxx678"]) { assert.ok(!("tel" in task({ contactPhone: phone })) && !("tel" in deal({ phone })) && !("tel" in firm({ phone })), `${phone}`); assert.equal(firm({ phone, channel: "PHONE" }).canCall, true, "ปุ่มโทรยังอยู่ (ขอตอนกด)"); assert.equal(firm({ phone }).canCall, false); }
+  // กดโทร: มีเบอร์ = ไม่ขอ contacts.get · ไม่มี/ถูกปิด = ขอตอนกดแบบเดิม และเบอร์ที่ถูกปิดไม่ถูกโทร
+  const press = async (tel, answer) => { let reads = 0; const opened = []; cs.clearCall(); const r = await cs.callContact({ read: async () => (reads++, w.phoneRead(answer)), open: async (u) => opened.push(u), still: () => true }, T, tel ?? null); cs.clearCall(); return [r, reads, opened]; };
+  assert.deepEqual(await press(task({ contactPhone: "0812345678" }).tel), ["dialed", 0, ["tel:0812345678"]]); assert.deepEqual(await press(task({}).tel, "0899999999"), ["dialed", 1, ["tel:0899999999"]]); assert.deepEqual(await press(task({ contactPhone: "xxxxxxx678" }).tel, "xxxxxxx678"), ["hidden", 1, []]);
+  uses("../../../app/(app)/crm/n/index.tsx", "calls.call(x.contactId!, x.dealId, x.tel)"); uses("DealBody.tsx", "call(deal.contact.id, deal.id, deal.contact.tel)"); uses("CompanyBody.tsx", "call(x.id, null, x.tel)");
+  for (const f of readdirSync(CRM).filter((x) => /\.tsx?$/.test(x))) assert.ok(!/AsyncStorage|SecureStore|expo-file-system|MMKV|localStorage|console\.log/.test(src(f)), `${f} ห้ามเก็บถาวร/log`);
+  ok("C5b-3 a phone number that came with the row is dialled directly; masked or missing = asked on press as before");
+}
 console.log(n, "groups passed");

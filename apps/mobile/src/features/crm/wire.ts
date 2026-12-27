@@ -44,7 +44,7 @@ export type ApiDeal = {
   history?: { id: string; fromStageName: string | null; toStageName: string; byName: string | null; enteredAt: string }[];
   timeline: { kind?: string }[];
   company: { name: string } | null;
-  contact: { id: string; name: string };
+  contact: { id: string; name: string; /** C2b */ phone?: string | null };
   owner: { name: string } | null;
   lostReason: { label: string } | null;
   // ── C2b (เซิร์ฟเวอร์รุ่นก่อนไม่ส่ง) ──
@@ -61,7 +61,7 @@ export const dealOf = (d: ApiDeal): Deal => ({
   valueSatang: d.deal.valueSatang,
   stageId: d.deal.stageId,
   stages: d.stages.map(stageOf),
-  contact: { id: d.contact.id, name: d.contact.name },
+  contact: { id: d.contact.id, name: d.contact.name, ...telOf(d.contact.phone) },
   company: d.company?.name ?? null,
   nextStep: d.deal.nextStep,
   closeAt: d.deal.expectedCloseAt,
@@ -112,6 +112,11 @@ export function dialable(phone: unknown): string | null {
   if (digits.replace("+", "").length > 15) return null; // ยาวเกินเบอร์จริง (สองเบอร์ติดกัน) = ไม่เดาว่าเบอร์ไหน
   return digits.length >= (main.trim() === phone.trim() ? 3 : 9) ? digits : null;
 }
+/** เบอร์ที่มากับแถว (C2b) → `{ tel }` ใช้โทรได้เลย · ไม่มา/null/ถูกปิด (มี x)/อ่านไม่ออก = {} ⇒ ขอเบอร์ตอนกดแบบเดิม · 🔴 อยู่ในหน่วยความจำของจอเท่านั้น ห้ามเก็บถาวร */
+export function telOf(phone: unknown): { tel?: string } {
+  const tel = dialable(phone);
+  return tel ? { tel } : {};
+}
 /** เบอร์ที่ขอมาตอนกดโทร (op contacts.get) */
 export type PhoneRead = { tel: string } | { why: "none" | "hidden" | "unreadable" };
 export function phoneRead(phone: unknown): PhoneRead {
@@ -150,12 +155,12 @@ export type LeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "UNQUALIFIED" | "NU
 export const LEADS: readonly LeadStatus[] = ["NEW", "CONTACTED", "QUALIFIED", "UNQUALIFIED", "NURTURE"];
 
 /** op activities.list (งานค้าง · ของฉัน) — แถวที่ผูกกับผู้ติดต่อ/ดีล */
-export type ApiTodayActivity = ApiActivity & { contactId: string | null; contactName: string | null; companyName: string | null; dealId: string | null; dealTitle: string | null };
-export type TodayTask = { id: string; title: string; at: string | null; contactId: string | null; contactName: string | null; companyName: string | null; dealId: string | null; dealTitle: string | null };
+export type ApiTodayActivity = ApiActivity & { contactId: string | null; contactName: string | null; companyName: string | null; dealId: string | null; dealTitle: string | null; /** C2b */ contactPhone?: string | null };
+export type TodayTask = { id: string; title: string; at: string | null; contactId: string | null; contactName: string | null; companyName: string | null; dealId: string | null; dealTitle: string | null; /** เบอร์ที่โทรได้ (telOf) */ tel?: string };
 export const todayOf = (items: ApiTodayActivity[]): TodayTask[] =>
   items
     .filter((x) => !x.doneAt && x.type !== "NOTE")
-    .map((x) => ({ id: x.id, title: x.title, at: x.dueAt ?? x.startAt, contactId: x.contactId ?? null, contactName: x.contactName ?? null, companyName: x.companyName ?? null, dealId: x.dealId ?? null, dealTitle: x.dealTitle ?? null }));
+    .map((x) => ({ id: x.id, title: x.title, at: x.dueAt ?? x.startAt, contactId: x.contactId ?? null, contactName: x.contactName ?? null, companyName: x.companyName ?? null, dealId: x.dealId ?? null, dealTitle: x.dealTitle ?? null, ...telOf(x.contactPhone) }));
 
 /** ลูกค้าหนึ่งคนในรายการ (op contacts.list / contacts.search) */
 export type ApiPerson = {
@@ -226,7 +231,7 @@ export const personOf = (x: ApiPerson): Person => {
     createdAt: x.createdAt ?? null,
   };
 };
-/** แถวในจอวันนี้: ไม่เก็บเบอร์ไว้เลย — รู้แค่ว่ามีให้โทรไหม แล้วขอเบอร์ตอนกด */
+/** แถวลูกค้าใหม่ในจอวันนี้: ไม่เก็บเบอร์ — รู้แค่ว่ามีให้โทรไหม แล้วขอเบอร์ตอนกด (แถวงานใช้ telOf) */
 export type Lead = { id: string; name: string; source: string | null; createdAt: string | null; canCall: boolean };
 export const leadOf = (x: ApiPerson): Lead => {
   const p = personOf(x);
@@ -296,7 +301,7 @@ export type ApiCompany360 = {
   company: { id: string; name: string; industry?: string | null; archivedAt?: string | null; ownerUserId?: string | null; phone?: string | null; email?: string | null };
   owner: { id: string; name: string } | null;
   kpis: { openDealCount: number; wonDealCount: number; wonValueSatang: number; outstandingSatang: number };
-  contacts: { contactId: string; name: string; roleLabel: string; jobTitle: string | null; isPrimary: boolean; channel: "LINE" | "EMAIL" | "PHONE" | null }[];
+  contacts: { contactId: string; name: string; roleLabel: string; jobTitle: string | null; isPrimary: boolean; channel: "LINE" | "EMAIL" | "PHONE" | null; /** C2b */ phone?: string | null }[];
   deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
   documents: unknown[];
   timeline: unknown[];
@@ -317,7 +322,7 @@ export type CompanyFull = {
   wonValueSatang: number;
   outstandingSatang: number;
   accountLinked: boolean;
-  people: { id: string; name: string; role: string; main: boolean; canCall: boolean }[];
+  people: { id: string; name: string; role: string; main: boolean; canCall: boolean; tel?: string }[];
   deals: DealRow[];
   docs: number;
   moves: string;
@@ -336,7 +341,7 @@ export const companyOf = (d: ApiCompany360): CompanyFull => ({
   wonValueSatang: d.kpis.wonValueSatang,
   outstandingSatang: d.kpis.outstandingSatang,
   accountLinked: !!d.accountLinked,
-  people: d.contacts.map((x) => ({ id: x.contactId, name: x.name, role: [x.jobTitle ?? x.roleLabel].filter(Boolean).join(""), main: x.isPrimary, canCall: x.channel !== null })),
+  people: d.contacts.map((x) => ({ id: x.contactId, name: x.name, role: [x.jobTitle ?? x.roleLabel].filter(Boolean).join(""), main: x.isPrimary, canCall: x.channel !== null || !!dialable(x.phone), ...telOf(x.phone) })),
   deals: d.deals.map((x) => ({ id: x.id, title: x.title, stage: x.stageName, kind: x.kind, valueSatang: x.valueSatang })),
   docs: d.documents?.length ?? 0,
   moves: capped(d.timeline?.length ?? 0),

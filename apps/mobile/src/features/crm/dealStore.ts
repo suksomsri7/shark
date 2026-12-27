@@ -22,7 +22,7 @@ export type Deal = {
   valueSatang: number;
   stageId: string;
   stages: Stage[];
-  contact: { id: string; name: string };
+  contact: { id: string; name: string; /** เบอร์ที่โทรได้ (wire.ts telOf) */ tel?: string };
   company: string | null;
   nextStep: string | null;
   /** YYYY-MM-DD */

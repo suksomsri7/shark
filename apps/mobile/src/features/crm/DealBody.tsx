@@ -148,7 +148,7 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
   const noMove = moveWhy(deal);
   const reopen = mayReopen(deal, ctl.boss);
   const left = tasks?.filter((x) => !data.done.has(x.id)).length ?? 0;
-  // ขอเบอร์ตอนกด (op contacts.get) แล้วจำสายไว้ที่ callStore ของ CRM ใหม่ ⇒ กลับเข้าแอปแล้วแผ่นบันทึกสายใหม่เด้งเอง · แผ่นของจอเดิมไม่เด้งซ้อน
+  // เบอร์ที่มากับดีล · ไม่มี = ขอตอนกด (op contacts.get) แล้วจำสายไว้ที่ callStore ของ CRM ใหม่ ⇒ กลับเข้าแอปแล้วแผ่นบันทึกสายใหม่เด้งเอง · แผ่นของจอเดิมไม่เด้งซ้อน
   const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true));
   return (
     <ScrollView
@@ -200,7 +200,7 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
               <Text style={[styles.s, { color: c.textDim }]}>{[deal.company, t("primaryContact")].filter(Boolean).join(" · ")}</Text>
             </View>
           </Pressable>
-          <Pressable testID="crm.deal.call" onPress={() => call(deal.contact.id, deal.id)} disabled={calling !== null} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} accessibilityState={{ disabled: calling !== null }} style={[styles.call, { backgroundColor: c.chip.bg }]}>
+          <Pressable testID="crm.deal.call" onPress={() => call(deal.contact.id, deal.id, deal.contact.tel)} disabled={calling !== null} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} accessibilityState={{ disabled: calling !== null }} style={[styles.call, { backgroundColor: c.chip.bg }]}>
             <Icon name="phone" size={20} color={calling !== null ? c.btnOff.fg : undefined} />
           </Pressable>
         </View>

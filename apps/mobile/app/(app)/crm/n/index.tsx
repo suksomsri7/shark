@@ -171,7 +171,7 @@ function Content({ ctl, open, wide }: { ctl: TodayCtl; open: OpenRow; wide: bool
   );
 }
 
-/** แถวงาน: วงกลมติ๊ก (op activities.complete หน่วงส่ง) · ชิปเวลา · โทร (งานที่ผูกลูกค้า · ขอเบอร์ตอนกด op contacts.get) · แตะแถว = เปิดดีล/ลูกค้าที่ผูก */
+/** แถวงาน: วงกลมติ๊ก (op activities.complete หน่วงส่ง) · ชิปเวลา · โทร (งานที่ผูกลูกค้า · เบอร์ที่มากับแถว ไม่มี = ขอตอนกด op contacts.get) · แตะแถว = เปิดดีล/ลูกค้าที่ผูก */
 function Row({ task: x, first, ctl, open: openRow, calls }: { task: TodayTask; first: boolean; ctl: TodayCtl; open: OpenRow; calls: Calls }) {
   const { c } = useTheme();
   const t = useCrmT();
@@ -199,7 +199,7 @@ function Row({ task: x, first, ctl, open: openRow, calls }: { task: TodayTask; f
         </View>
         {chip ? <Chip testID={`crm.today.chip.${x.id}`} text={chip.text} tone={chip.late ? "red" : "plain"} /> : null}
       </Pressable>
-      {x.contactId ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling !== null} onPress={() => calls.call(x.contactId!, x.dealId)} /> : null}
+      {x.contactId ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling !== null} onPress={() => calls.call(x.contactId!, x.dealId, x.tel)} /> : null}
     </View>
   );
 }
