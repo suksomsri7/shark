@@ -157,7 +157,7 @@ const list = defineMemberOp({
       status: z.enum(["ACTIVE", "USED", "EXPIRED", "CANCELLED"]).optional(),
       origin: z.enum(ORIGINS).optional(),
       customerId: z.string().trim().max(40).optional(),
-      q: z.string().trim().max(60).optional().describe("Match on voucher code or member name."),
+      q: z.string().trim().max(60).optional().describe("Match on voucher code or member name. AI callers see masked codes: only a complete code matches, refer to a voucher by its id."),
       take: z.coerce.number().int().min(1).max(500).optional(),
     })
     .strict(),

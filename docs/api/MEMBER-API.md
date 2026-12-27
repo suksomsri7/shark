@@ -289,12 +289,12 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/settings" \
 
 #### `giftcards.list`
 
-**GET /giftcards** - Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. Card numbers come back masked. · scope: `member.giftcard.manage` · read
+**GET /giftcards** - Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. An API key gets the full card number in `number` next to `numberMasked`; an AI caller gets both masked, and `q` then matches a card only when the number is complete - work with the `id` instead. · scope: `member.giftcard.manage` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `status` | enum("ACTIVE", "DEPLETED", "EXPIRED", "SUSPENDED") | no | - |
-| `q` | string | no | Match on card number or the buyer's name. · max length 60 |
+| `q` | string | no | Match on card number. AI callers see masked numbers: only a complete number matches, refer to a card by its id. · max length 60 |
 | `take` | integer | no | min 1 · max 500 |
 
 ```bash
@@ -1447,7 +1447,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/vouchers/validate" \
 | `status` | enum("ACTIVE", "USED", "EXPIRED", "CANCELLED") | no | - |
 | `origin` | enum("TIER", "BIRTHDAY", "JOURNEY", "CAMPAIGN", "REDEEM", "COMPENSATION", "REFERRAL", "STAMP", "MANUAL", "API") | no | - |
 | `customerId` | string | no | max length 40 |
-| `q` | string | no | Match on voucher code or member name. · max length 60 |
+| `q` | string | no | Match on voucher code or member name. AI callers see masked codes: only a complete code matches, refer to a voucher by its id. · max length 60 |
 | `take` | integer | no | min 1 · max 500 |
 
 ```bash
