@@ -7,12 +7,15 @@
 //
 // `setCardRecurrence`/`sweepRecurringCards` แตะ prisma — อยู่ไฟล์เดียวกันตามสัญญา (ไม่แยกไฟล์)
 
+import type { Prisma } from "@prisma/client";
 import { KanbanNotFoundError } from "./access";
 import { logActivity } from "./activity-log";
 import { prisma } from "./db";
 import { assertCardRole } from "./members";
+import { errKind } from "./hr-cards";
 import { notifyCardAssigned } from "./notify";
 import { keyBetween, keysBetween } from "./ordering";
+import { logOps } from "@/lib/core/ops";
 import { emitOutbox } from "@/lib/core/outbox";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import type { KanbanActor, KanbanCtx } from "./types";
@@ -365,62 +368,138 @@ async function createRecurringChild(parent: RecurringParent, key: string, dueAt:
     );
     return true;
   } catch (e) {
-    if (isUniqueConstraintError(e)) return false; // ชนกัน (cron ซ้อน) — นับเป็น 0 ไม่ throw
+    // ชนกัน (cron ซ้อน) — ลูกของวันนี้มีแล้วจริง = นับเป็น 0 ไม่ throw · ชนดัชนีอื่น (เช่น เลขการ์ด) = ลูกไม่เกิด ต้องนับว่าล้ม (K3r)
+    if (isUniqueConstraintError(e) && (await prisma.kanbanCard.count({ where: { recurrenceParentId: parent.id, recurrenceKey: key } })) > 0) return false;
     throw e;
   }
+}
+
+/**
+ * เพดานของหนึ่งรอบ (K3r · แบบเดียวกับใบเตือน `SWEEP_LIMITS` · เป็น object ให้ข้อสอบลดค่าได้)
+ * `perTenant`/`total` นับลูกที่สร้างหรือล้ม · `group` = จำนวนที่ร้านหนึ่งได้ทำต่อหนึ่งคิว · `scan` = แม่ที่อ่านรหัสต่อร้าน · `ms` รวมการลองซ้ำ
+ */
+export const RECUR_LIMITS = { perTenant: 500, total: 3000, group: 20, scan: 20_000, ms: 60_000 };
+
+/**
+ * หมุนจุดเริ่มตามวัน — ก้าวด้วยอัตราส่วนทอง ⇒ งานรายสัปดาห์/รายเดือนที่เจอตัวกวาดทุก 7 หรือ ~30 วัน ก็ไม่ได้จุดเริ่มเดิมซ้ำ
+ * (ก้าวคงที่แบบ วัน × เพดาน หารลงตัวกับจำนวนใบได้ แล้วใบท้ายแถวอดตลอดไป)
+ */
+function fromTurn<T>(rows: T[], dayIndex: number): T[] {
+  const at = Math.floor(((dayIndex * 0.6180339887498949) % 1) * rows.length);
+  return [...rows.slice(at), ...rows.slice(0, at)];
 }
 
 /**
  * กวาดการ์ดแม่ทุกใบ (ทุกร้าน) ที่ถึงรอบวันนี้ → สร้างการ์ดลูก 1 ใบต่อใบ · idempotent ผ่าน
  * `recurrenceKey = kanban.recur.{parentId}.{yyyy-mm-dd ไทย}` (unique DB กันซ้ำเมื่อ cron ทำงานซ้อน)
  * เรียกจาก `runDailyCron` ใน try/catch ของตัวเอง · **`now` ต้องมาจากผู้เรียกเสมอ ห้ามใช้ `new Date()` ภายใน**
+ *
+ * 🔴 K3r: รอบของวันหนึ่งกวาดครั้งเดียว และพรุ่งนี้ใบรายสัปดาห์/รายเดือนไม่ตรงรอบแล้ว ⇒ ใบที่ไม่ถูกหยิบวันนี้ = ลูกของวันนี้**ไม่เกิด** (ไม่ใช่แค่ช้า) จึงต้อง
+ *   · คัดใบที่ถึงรอบก่อนนับเพดาน (เดิมหยิบแม่ 500 ใบแรกของทั้งระบบโดยไม่ดูรอบ) · ร้านละก้อนวนกันไป ร้านเดียวกินโควตาของร้านอื่นไม่ได้
+ *   · ใบหนึ่งล้ม = ใบอื่นไปต่อ (เดิมล้มใบเดียวหยุดทั้งระบบ) ลองอีกครั้งท้ายรอบ แล้วลงบันทึก — รหัสการ์ดกับชนิด error เท่านั้น
+ *   · เรียงกำหนดส่งเก่าสุดก่อน แล้ว `id` · ร้านที่มีมากกว่าหนึ่งคิวหมุนจุดเริ่มทุกวัน ⇒ ใบที่ล้มซ้ำค้างหัวแถวไม่ได้
+ * กวาดซ้ำในวันเดียวกัน = เก็บใบที่ยังไม่ได้ทำต่อ ใบที่ทำแล้วไม่กินโควตา
  */
 export async function sweepRecurringCards(now: Date, opts: { parentIds?: string[] } = {}): Promise<number> {
   const nowBkk = bkk(now.getTime());
   const todayKey = bkkDateStrOfIndex(nowBkk.dayIndex);
-  const parents = await prisma.kanbanCard.findMany({
-    where: {
-      ...(opts.parentIds ? { id: { in: opts.parentIds } } : {}), // เฉพาะข้อสอบบนฐานร่วม — cron ไม่ส่ง
-      status: "ACTIVE",
-      recurrenceRule: { not: null },
-      recurrenceParentId: null,
-      board: { status: "ACTIVE" },
-    },
-    select: {
-      id: true,
-      tenantId: true,
-      systemId: true,
-      boardId: true,
-      columnId: true,
-      title: true,
-      description: true,
-      dueAt: true,
-      reminderMinutesBefore: true,
-      recurrenceRule: true,
-      createdById: true,
-    },
-    take: 500,
-  });
-
-  let created = 0;
-  for (const parent of parents) {
-    if (!parent.dueAt || !parent.recurrenceRule) continue;
-    let parsed: ParsedRecurrence;
+  const until = Date.now() + RECUR_LIMITS.ms;
+  const timeUp = () => Date.now() >= until;
+  const keyOf = (id: string) => `kanban.recur.${id}.${todayKey}`;
+  const where = {
+    ...(opts.parentIds ? { id: { in: opts.parentIds } } : {}), // เฉพาะข้อสอบบนฐานร่วม — cron ไม่ส่ง
+    status: "ACTIVE",
+    recurrenceRule: { not: null },
+    recurrenceParentId: null,
+    dueAt: { lt: fromBkkDayIndexAndTime(nowBkk.dayIndex, 0, 0, 0) }, // วันของแม่เองคือรอบแรก (`matchesRule` นับเฉพาะวันหลังจากนั้น)
+    board: { status: "ACTIVE" },
+  } satisfies Prisma.KanbanCardWhereInput;
+  const isDue = (p: { dueAt: Date | null; recurrenceRule: string | null }): p is { dueAt: Date; recurrenceRule: string } => {
+    if (!p.dueAt || !p.recurrenceRule) return false;
     try {
-      parsed = parseRecurrenceRule(parent.recurrenceRule);
+      return matchesRule(parseRecurrenceRule(p.recurrenceRule), bkk(p.dueAt.getTime()), nowBkk);
     } catch {
-      continue; // กฎเสีย (ไม่ควรเกิดเพราะ setCardRecurrence ตรวจก่อนเขียนแล้ว) — ข้ามอย่างปลอดภัย
+      return false; // กฎเสีย (ไม่ควรเกิดเพราะ setCardRecurrence ตรวจก่อนเขียนแล้ว) — ข้ามอย่างปลอดภัย
     }
-    const anchor = bkk(parent.dueAt.getTime());
-    if (!matchesRule(parsed, anchor, nowBkk)) continue;
-    const key = `kanban.recur.${parent.id}.${todayKey}`;
-    const dueAt = fromBkkDayIndexAndTime(nowBkk.dayIndex, anchor.hour, anchor.minute, anchor.second);
-    const ok = await createRecurringChild(
-      { ...parent, dueAt: parent.dueAt, recurrenceRule: parent.recurrenceRule },
-      key,
-      dueAt,
-    );
-    if (ok) created++;
+  };
+  const make = (p: RecurringParent): Promise<boolean> => {
+    const at = bkk(p.dueAt.getTime());
+    return createRecurringChild(p, keyOf(p.id), fromBkkDayIndexAndTime(nowBkk.dayIndex, at.hour, at.minute, at.second));
+  };
+
+  const shops = await prisma.kanbanCard.groupBy({ by: ["tenantId"], where, orderBy: { tenantId: "asc" } });
+  const queue: { tenantId: string; ids?: string[]; used: number }[] = fromTurn(shops, nowBkk.dayIndex).map((s) => ({ tenantId: s.tenantId, used: 0 }));
+  const retry: RecurringParent[] = [];
+  const unfinished: string[] = [];
+  let created = 0;
+  let total = 0;
+  for (let q = queue.shift(); q; q = queue.shift()) {
+    if (total >= RECUR_LIMITS.total || timeUp()) {
+      unfinished.push(q.tenantId);
+      continue;
+    }
+    try {
+      if (!q.ids) {
+        const rows = await prisma.kanbanCard.findMany({ where: { AND: [where, { tenantId: q.tenantId }] }, select: { id: true, dueAt: true, recurrenceRule: true }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: RECUR_LIMITS.scan });
+        const ids = rows.filter(isDue).map((r) => r.id);
+        q.ids = ids.length > Math.min(RECUR_LIMITS.group, RECUR_LIMITS.perTenant) ? fromTurn(ids, nowBkk.dayIndex) : ids;
+      }
+      const ids = q.ids.slice(0, RECUR_LIMITS.group);
+      // อ่านสดทุกคิว — บางใบถูกเก็บ/เลื่อนวัน/สร้างลูกไปแล้วระหว่างรอ
+      const [rows, kids] = await Promise.all([
+        prisma.kanbanCard.findMany({
+          where: { AND: [where, { id: { in: ids } }] },
+          select: { id: true, tenantId: true, systemId: true, boardId: true, columnId: true, title: true, description: true, dueAt: true, reminderMinutesBefore: true, recurrenceRule: true, createdById: true },
+        }),
+        prisma.kanbanCard.findMany({ where: { tenantId: q.tenantId, recurrenceParentId: { in: ids }, recurrenceKey: { in: ids.map(keyOf) } }, select: { recurrenceParentId: true } }),
+      ]);
+      const made = new Set(kids.map((k) => k.recurrenceParentId));
+      const parents = new Map(rows.map((r) => [r.id, r]));
+      for (const id of ids) {
+        const p = parents.get(id);
+        if (p && isDue(p) && !made.has(id)) {
+          if (q.used >= RECUR_LIMITS.perTenant || total >= RECUR_LIMITS.total || timeUp()) break;
+          const parent: RecurringParent = { ...p, dueAt: p.dueAt, recurrenceRule: p.recurrenceRule };
+          try {
+            if (await make(parent)) {
+              created++;
+              q.used++;
+              total++;
+            }
+          } catch {
+            q.used++;
+            total++;
+            retry.push(parent);
+          }
+        }
+        q.ids.shift();
+      }
+      if (q.ids.length === 0) continue;
+      if (q.used < RECUR_LIMITS.perTenant) queue.push(q);
+      else unfinished.push(q.tenantId);
+    } catch (e) {
+      await logOps("ERROR", "kanban.recurrence", "งานประจำ: ข้ามร้านนี้ในรอบนี้", { tenantId: q.tenantId, detail: errKind(e) });
+    }
+  }
+
+  const failed = new Map<string, string[]>();
+  for (const p of retry) {
+    let why = "หมดเวลาก่อนลองซ้ำ";
+    try {
+      if (!timeUp()) {
+        if (await make(p)) created++;
+        continue;
+      }
+    } catch (e) {
+      why = errKind(e);
+    }
+    failed.set(p.tenantId, [...(failed.get(p.tenantId) ?? []), `${p.id} ${why}`]);
+  }
+  for (const [tenantId, list] of failed) {
+    await logOps("ERROR", "kanban.recurrence", `งานประจำ: ${list.length} ใบที่สร้างการ์ดของวันนี้ไม่สำเร็จหลังลองซ้ำ`, { tenantId, detail: list.slice(0, 20).join(" · ") });
+  }
+  if (unfinished.length > 0) {
+    await logOps("WARN", "kanban.recurrence", `งานประจำ: ครบเพดานของรอบก่อนทำครบ ${unfinished.length} ร้าน — กวาดซ้ำภายในวันนี้เพื่อเก็บใบที่เหลือ`, { detail: unfinished.slice(0, 20).join(" · ") });
   }
   return created;
 }
