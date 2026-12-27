@@ -171,7 +171,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/campaigns/123/stats" \
 
 #### `campaigns.get`
 
-**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `sending` is `true`; `status` changes to `SENT` (with `sentAt`) only when the last message is out. `note` and `note_th` appear when a scheduled campaign will not be sent, or went back to draft, because whoever scheduled it is unknown, left the shop or can no longer manage campaigns, or because the attached voucher template was changed after the campaign was scheduled. · scope: `member.promo.read` · read · AI tool: `campaign_get`
+**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `sending` is `true`; `status` changes to `SENT` (with `sentAt`) only when the last message is out. `note` and `note_th` appear when a scheduled campaign will not be sent, or went back to draft, because whoever scheduled it is unknown, left the shop or can no longer manage campaigns, or because the attached voucher template was changed after the campaign was scheduled. `voucherMark` is a fingerprint of the attached voucher template as it is now (`null` when there is none, or when you may not see templates); send it back as `expectedVoucherMark`. · scope: `member.promo.read` · read · AI tool: `campaign_get`
 
 Path parameters: `id` (required).
 
@@ -1505,7 +1505,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/api-keys" \
 
 #### `campaigns.cancel`
 
-**POST /campaigns/{id}/cancel** - Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled: `alreadySent` counts them, `stopped` counts the members dropped from the queue and `inFlight` the messages going out at that very moment. Works while the campaign is being sent. 409 = it finished or was changed at the same moment - call again. · scope: `member.promo.manage` · write · AI tool: `campaign_cancel`
+**POST /campaigns/{id}/cancel** - Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled: `alreadySent` counts them, `stopped` counts the members dropped from the queue and `inFlight` the messages going out at that very moment. Works while the campaign is being sent, also when sending starts at the same moment. 409 = it finished or was changed at the same moment - call again. · scope: `member.promo.manage` · write · AI tool: `campaign_cancel`
 
 Path parameters: `id` (required).
 
@@ -1537,7 +1537,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/test" \
 
 #### `campaigns.update`
 
-**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). The same two fields say when a saved older campaign will not be sent on its own, or cannot be sent at all (create a new one). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent, cancelled or edited by somebody else while you were editing the answer is 409 too and nothing is saved - read it again. Send `expectedUpdatedAt` (the `updatedAt` you read) to be refused when it changed since then. A stored audience that cannot be read must be replaced in the same call (422). A scheduled campaign is sent with the permissions of the last person or API key that sent what goes out - time, audience, voucher, channels or message: sending any field other than `name` makes that you, for the whole campaign as saved. Changing only `name` leaves it with whoever scheduled it before. `note` and `note_th` say whose permissions count and which voucher is attached. · scope: `member.promo.manage` · write · AI tool: `campaign_update`
+**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). The same two fields say when a saved older campaign will not be sent on its own, or cannot be sent at all (create a new one). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent, cancelled or edited by somebody else while you were editing the answer is 409 too and nothing is saved - read it again. Send `expectedUpdatedAt` (the `updatedAt` you read) to be refused when it changed since then, and `expectedVoucherMark` (the `voucherMark` you read) to be refused when the attached voucher template was edited since then. A stored audience that cannot be read must be replaced in the same call (422). A scheduled campaign is sent with the permissions of the last person or API key that sent what goes out - time, audience, voucher, channels or message: sending any field other than `name` makes that you, for the whole campaign as saved. Changing only `name` leaves it with whoever scheduled it before. `note` and `note_th` say whose permissions count and which voucher is attached. · scope: `member.promo.manage` · write · AI tool: `campaign_update`
 
 Path parameters: `id` (required).
 
@@ -1553,7 +1553,8 @@ Path parameters: `id` (required).
 | `attachVoucherTemplateId` | string or null | no | Voucher template issued to each recipient (GET /vouchers/templates). · max length 40 |
 | `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
 | `scheduledAt` | string or null | no | New ISO time to send automatically. Leave out to keep the stored time; `null` returns the campaign to draft. · format date-time |
-| `expectedUpdatedAt` | string | no | `updatedAt` of the campaign you read before editing. If the campaign changed since then the answer is 409 and nothing is saved. · format date-time |
+| `expectedUpdatedAt` | string | no | `updatedAt` of the campaign you read before this call. If the campaign changed since then the answer is 409 and nothing is saved or sent. · format date-time |
+| `expectedVoucherMark` | string or null | no | `voucherMark` of the campaign you read before this call (`null` = no voucher). If the voucher template this campaign would hand out is not that one any more (value, kind, conditions or validity edited, or another template) the answer is 409 and nothing is saved or sent. Leave it out when you attach another template in the same call. · max length 100 |
 
 **When an edited campaign will not be sent on its own.** If the stored `scheduledAt` is in the past and the call does not set a new time in the future, the campaign goes back to `DRAFT` with no `scheduledAt`. A campaign with no member system recorded on it (created before campaigns were separated by member system) is different: the hourly job never sends it. Editing it saves the status and time as usual, but no edit changes that, not even a new future time - create a new campaign to send it. In both cases the answer also carries `note` (English) and `note_th` (Thai) next to `id`.
 
@@ -3771,21 +3772,23 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/api-keys/123" \
 
 #### `campaigns.send`
 
-**POST /campaigns/{id}/send** - Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. Refused when the campaign is being sent right now (409), when its audience cannot be read, and for a campaign made on the first-generation marketing page, edited or not (create a new campaign to send it). An older campaign with no member system recorded on it is never sent by the scheduler: with a `scheduledAt` in the future nobody receives it and the answer carries `note` (English) and `note_th` (Thai). A campaign handed to the scheduler is sent with the permissions you have at the send time (`note` and `note_th` say so, with the attached voucher). `status` in the answer is the campaign's real status when this call ended. · scope: `member.promo.manage` · danger
+**POST /campaigns/{id}/send** - Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. Refused when the campaign is being sent right now (409), when its audience cannot be read, and for a campaign made on the first-generation marketing page, edited or not (create a new campaign to send it). An older campaign with no member system recorded on it is never sent by the scheduler: with a `scheduledAt` in the future nobody receives it and the answer carries `note` (English) and `note_th` (Thai). A campaign handed to the scheduler is sent with the permissions you have at the send time (`note` and `note_th` say so). `voucher` in the answer is the voucher template handed out with this send - `name` and `worth` (English) / `worth_th` (Thai) per recipient - or `null` when none is attached. Send `expectedUpdatedAt` and `expectedVoucherMark` (the `updatedAt` and `voucherMark` you read) to be refused (409, nothing is sent) when the campaign or its voucher template changed since then. `status` in the answer is the campaign's real status when this call ended. · scope: `member.promo.manage` · danger
 
 Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
 | `reason` | string | yes | Why this is being done, at least 5 characters. Stored in the audit log. · min length 5 |
+| `expectedUpdatedAt` | string | no | `updatedAt` of the campaign you read before this call. If the campaign changed since then the answer is 409 and nothing is saved or sent. · format date-time |
+| `expectedVoucherMark` | string or null | no | `voucherMark` of the campaign you read before this call (`null` = no voucher). If the voucher template this campaign would hand out is not that one any more (value, kind, conditions or validity edited, or another template) the answer is 409 and nothing is saved or sent. Leave it out when you attach another template in the same call. · max length 100 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/send" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
-  -d '{"confirm":true,"reason":"reason for the audit log"}'
+  -d '{"reason":"reason for the audit log","confirm":true}'
 ```
 
 #### `giftcards.pin.reissue`

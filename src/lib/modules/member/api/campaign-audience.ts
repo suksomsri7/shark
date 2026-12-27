@@ -36,7 +36,7 @@ export function audienceChange(input: AudienceInput): AudienceChange {
 /** ช่องของแคมเปญที่ผู้เรียกส่งมาเองจริง ๆ (ไม่นับ `definition: null` ลอย ๆ ซึ่งแปลว่าคงกลุ่มเดิม) */
 export function sentFields(input: Record<string, unknown>): string[] {
   const keep = audienceChange(input).keep === true;
-  return Object.keys(input).filter((k) => input[k] !== undefined && k !== "expectedUpdatedAt" && !(keep && (k === "segmentId" || k === "definition")));
+  return Object.keys(input).filter((k) => input[k] !== undefined && k !== "expectedUpdatedAt" && k !== "expectedVoucherMark" && !(keep && (k === "segmentId" || k === "definition")));
 }
 
 /** 🔴 ส่ง "สาระการส่ง" มาเอง (เวลา · ผู้รับ · voucher · ช่องทาง · ข้อความ — ทุกช่องยกเว้นชื่อ) = ผู้เรียกรับผิดชอบการส่งใบที่ตั้งเวลาไว้แทนคนเดิม · แก้ชื่ออย่างเดียว = คนเดิม */
@@ -51,7 +51,7 @@ export function requireOneAudience(input: AudienceInput): void {
 export type LegacyRule = { tier?: string; minSpentSatang?: number; inactiveDays?: number };
 export type FrozenAudience = { name: string | null; definition: unknown; legacy?: undefined } | { legacy: LegacyRule };
 
-export const UNREADABLE_TH = "อ่านกลุ่มเป้าหมายไม่ออก — ต้องตั้งกลุ่มใหม่ก่อนส่ง";
+export const UNREADABLE_TH = "อ่านกลุ่มเป้าหมายไม่ออก — ต้องตั้งกลุ่มใหม่ก่อนส่ง หรือสร้างแคมเปญใหม่";
 
 /** กลุ่มเป้าหมายใช้ส่งไม่ได้ — REST ตอบ 422 ชี้ช่อง `definition` (`audience422`) */
 export class AudienceError extends MemberInputError {}

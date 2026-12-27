@@ -46,6 +46,12 @@ const fields = {
   scheduledAt: z.string().datetime().nullish().describe("ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send."),
 };
 
+/** สิ่งที่ผู้เรียกเห็นก่อนแก้/ส่ง — ผู้ช่วย AI ไม่มีสองช่องนี้ (การ์ดที่คนยืนยันใส่ให้เอง) */
+const seenFields = {
+  expectedUpdatedAt: z.string().datetime().optional().describe("`updatedAt` of the campaign you read before this call. If the campaign changed since then the answer is 409 and nothing is saved or sent."),
+  expectedVoucherMark: z.string().max(100).nullable().optional().describe("`voucherMark` of the campaign you read before this call (`null` = no voucher). If the voucher template this campaign would hand out is not that one any more (value, kind, conditions or validity edited, or another template) the answer is 409 and nothing is saved or sent. Leave it out when you attach another template in the same call."),
+};
+
 const list = defineMemberOp({
   id: "campaigns.list",
   method: "GET",
@@ -69,7 +75,7 @@ const get = defineMemberOp({
   path: "/campaigns/{id}",
   kind: "read",
   action: "member.promo.read",
-  summary: "One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `sending` is `true`; `status` changes to `SENT` (with `sentAt`) only when the last message is out. `note` and `note_th` appear when a scheduled campaign will not be sent, or went back to draft, because whoever scheduled it is unknown, left the shop or can no longer manage campaigns, or because the attached voucher template was changed after the campaign was scheduled.",
+  summary: "One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `sending` is `true`; `status` changes to `SENT` (with `sentAt`) only when the last message is out. `note` and `note_th` appear when a scheduled campaign will not be sent, or went back to draft, because whoever scheduled it is unknown, left the shop or can no longer manage campaigns, or because the attached voucher template was changed after the campaign was scheduled. `voucherMark` is a fingerprint of the attached voucher template as it is now (`null` when there is none, or when you may not see templates); send it back as `expectedVoucherMark`.",
   label: "ดูแคมเปญ",
   tool: { name: "campaign_get", hint: "Read one campaign (audience, channels, message, schedule, status) by its id from campaign_list." },
   test: TEST,
@@ -108,9 +114,9 @@ const update = defineMemberOp({
   path: "/campaigns/{id}",
   kind: "write",
   action: "member.promo.manage",
-  summary: "Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). The same two fields say when a saved older campaign will not be sent on its own, or cannot be sent at all (create a new one). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent, cancelled or edited by somebody else while you were editing the answer is 409 too and nothing is saved - read it again. Send `expectedUpdatedAt` (the `updatedAt` you read) to be refused when it changed since then. A stored audience that cannot be read must be replaced in the same call (422). A scheduled campaign is sent with the permissions of the last person or API key that sent what goes out - time, audience, voucher, channels or message: sending any field other than `name` makes that you, for the whole campaign as saved. Changing only `name` leaves it with whoever scheduled it before. `note` and `note_th` say whose permissions count and which voucher is attached.",
+  summary: "Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). The same two fields say when a saved older campaign will not be sent on its own, or cannot be sent at all (create a new one). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent, cancelled or edited by somebody else while you were editing the answer is 409 too and nothing is saved - read it again. Send `expectedUpdatedAt` (the `updatedAt` you read) to be refused when it changed since then, and `expectedVoucherMark` (the `voucherMark` you read) to be refused when the attached voucher template was edited since then. A stored audience that cannot be read must be replaced in the same call (422). A scheduled campaign is sent with the permissions of the last person or API key that sent what goes out - time, audience, voucher, channels or message: sending any field other than `name` makes that you, for the whole campaign as saved. Changing only `name` leaves it with whoever scheduled it before. `note` and `note_th` say whose permissions count and which voucher is attached.",
   label: "แก้แคมเปญ",
-  tool: { name: "campaign_update", hint: "Use to change a draft campaign's wording or audience by its id. It cannot set or change a send time (scheduling is done on screen) and never sends anything. Needs a human to confirm.", omit: ["scheduledAt", "expectedUpdatedAt"] },
+  tool: { name: "campaign_update", hint: "Use to change a draft campaign's wording or audience by its id. It cannot set or change a send time (scheduling is done on screen) and never sends anything. Needs a human to confirm.", omit: ["scheduledAt", "expectedUpdatedAt", "expectedVoucherMark"] },
   input: z
     .object({
       name: fields.name.optional(),
@@ -123,7 +129,7 @@ const update = defineMemberOp({
       attachVoucherTemplateId: fields.attachVoucherTemplateId,
       couponCode: fields.couponCode,
       scheduledAt: fields.scheduledAt.describe("New ISO time to send automatically. Leave out to keep the stored time; `null` returns the campaign to draft."),
-      expectedUpdatedAt: z.string().datetime().optional().describe("`updatedAt` of the campaign you read before editing. If the campaign changed since then the answer is 409 and nothing is saved."),
+      ...seenFields,
     })
     .strict(),
   test: TEST,
@@ -179,12 +185,13 @@ const send = defineMemberOp({
   //     `op.kind` เองทั้งคู่ ไม่ต้องแก้ไฟล์อื่น)
   kind: "danger",
   action: "member.promo.manage",
-  summary: "Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. Refused when the campaign is being sent right now (409), when its audience cannot be read, and for a campaign made on the first-generation marketing page, edited or not (create a new campaign to send it). An older campaign with no member system recorded on it is never sent by the scheduler: with a `scheduledAt` in the future nobody receives it and the answer carries `note` (English) and `note_th` (Thai). A campaign handed to the scheduler is sent with the permissions you have at the send time (`note` and `note_th` say so, with the attached voucher). `status` in the answer is the campaign's real status when this call ended.",
+  summary: "Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. Refused when the campaign is being sent right now (409), when its audience cannot be read, and for a campaign made on the first-generation marketing page, edited or not (create a new campaign to send it). An older campaign with no member system recorded on it is never sent by the scheduler: with a `scheduledAt` in the future nobody receives it and the answer carries `note` (English) and `note_th` (Thai). A campaign handed to the scheduler is sent with the permissions you have at the send time (`note` and `note_th` say so). `voucher` in the answer is the voucher template handed out with this send - `name` and `worth` (English) / `worth_th` (Thai) per recipient - or `null` when none is attached. Send `expectedUpdatedAt` and `expectedVoucherMark` (the `updatedAt` and `voucherMark` you read) to be refused (409, nothing is sent) when the campaign or its voucher template changed since then. `status` in the answer is the campaign's real status when this call ended.",
   label: "ส่งแคมเปญ",
+  input: z.object({ reason: z.string().optional(), ...seenFields }).strict(),
   test: TEST,
-  async handler({ actor, params }) {
+  async handler({ actor, params, input }) {
     const port = await campaignPort();
-    return jsonSafe(await port.send(portCtx(actor), memberActorOf(actor), params.id ?? ""));
+    return jsonSafe(await port.send(portCtx(actor), memberActorOf(actor), params.id ?? "", { expectedUpdatedAt: input?.expectedUpdatedAt, expectedVoucherMark: input?.expectedVoucherMark }));
   },
 });
 
@@ -194,7 +201,7 @@ const cancel = defineMemberOp({
   path: "/campaigns/{id}/cancel",
   kind: "write",
   action: "member.promo.manage",
-  summary: "Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled: `alreadySent` counts them, `stopped` counts the members dropped from the queue and `inFlight` the messages going out at that very moment. Works while the campaign is being sent. 409 = it finished or was changed at the same moment - call again.",
+  summary: "Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled: `alreadySent` counts them, `stopped` counts the members dropped from the queue and `inFlight` the messages going out at that very moment. Works while the campaign is being sent, also when sending starts at the same moment. 409 = it finished or was changed at the same moment - call again.",
   label: "ยกเลิกแคมเปญ",
   tool: { name: "campaign_cancel", hint: "Use to stop a scheduled campaign before it goes out. Needs a human to confirm." },
   test: TEST,

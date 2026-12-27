@@ -36,7 +36,11 @@ export type CampaignPortInput = {
   scheduledAt?: string | null;
   /** ใบที่ผู้เรียกอ่านไป (`updatedAt`) — ใบถูกแก้หลังจากนั้น = 409 */
   expectedUpdatedAt?: string;
+  /** แบบ voucher ที่ผู้เรียกเห็น (`voucherMark` ของ `get` · null = ไม่ได้แนบ/ไม่พบแบบ) — ใบที่บันทึกจะแนบแบบที่ไม่ใช่อย่างนี้ = 409 */
+  expectedVoucherMark?: string | null;
 };
+/** สิ่งที่คนกดส่งเห็นก่อนกด (ความหมายเดียวกับตอนแก้) */
+export type CampaignSendInput = Pick<CampaignPortInput, "expectedUpdatedAt" | "expectedVoucherMark">;
 
 export type CampaignTestInput = { channel?: string | null };
 
@@ -48,7 +52,7 @@ export type MemberCampaignPort = {
   update(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignPortInput): Promise<{ id: string; note?: string; note_th?: string }>;
   preview(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   testSend(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignTestInput): Promise<unknown>;
-  send(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
+  send(c: CampaignPortCtx, actor: MemberActor, id: string, input?: CampaignSendInput): Promise<unknown>;
   cancel(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   stats(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
 };

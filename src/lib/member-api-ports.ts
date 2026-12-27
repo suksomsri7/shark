@@ -23,6 +23,7 @@ import {
   updateCampaignV2,
   type CampaignCtx,
   type SaveCampaignInput,
+  type CampaignSeenBy,
 } from "@/lib/modules/marketing";
 import {
   audienceChange,
@@ -30,6 +31,7 @@ import {
   sentFields,
   type CampaignPortCtx,
   type CampaignPortInput,
+  type CampaignSendInput,
   type MemberActor,
 } from "@/lib/modules/member";
 
@@ -62,6 +64,8 @@ function asSaveInput(input: CampaignPortInput, base?: Omit<SaveCampaignInput, "s
     ...(scheduledAt !== undefined ? { scheduledAt } : {}),
   };
 }
+
+const seenOf = (input: CampaignSendInput = {}): CampaignSeenBy => ({ seenVoucher: input.expectedVoucherMark, ...(input.expectedUpdatedAt ? { seenAt: new Date(input.expectedUpdatedAt) } : {}) });
 
 const mask = (email: string): string => {
   const [name = "", domain = ""] = email.split("@");
@@ -97,7 +101,7 @@ export function registerMemberApiPorts(): void {
         couponCode: cur.couponCode,
       };
       // `base` เติมค่าเดิมทุกช่อง ⇒ บริการแยกไม่ออกว่าผู้เรียกส่งช่องไหนมาเอง: บอกรายชื่อช่องไปด้วย · `seenAt` = ใบที่ `base` มาจาก (ถูกแก้หลังจากนี้ = ไม่เขียนทับ)
-      return updateCampaignV2(ctx, actor, id, asSaveInput(input, base), { sent: sentFields(input), seenAt: input.expectedUpdatedAt ? new Date(input.expectedUpdatedAt) : cur.updatedAt });
+      return updateCampaignV2(ctx, actor, id, asSaveInput(input, base), { ...seenOf(input), sent: sentFields(input), seenAt: input.expectedUpdatedAt ? new Date(input.expectedUpdatedAt) : cur.updatedAt });
     },
     async preview(c, actor, id) {
       return previewCampaign(await toCtx(c, false), actor, id);
@@ -134,8 +138,8 @@ export function registerMemberApiPorts(): void {
         return { preview, sent: false, sentTo: mask(to), note: "ส่งอีเมลตัวอย่างไม่สำเร็จในตอนนี้ — ตัวอย่างข้อความอยู่ด้านบน ลองใหม่อีกครั้งภายหลัง" };
       }
     },
-    async send(c, actor, id) {
-      return sendCampaignV2(await toCtx(c, false), actor, id);
+    async send(c, actor, id, input) {
+      return sendCampaignV2(await toCtx(c, false), actor, id, seenOf(input));
     },
     async cancel(c, actor, id) {
       return cancelCampaign(await toCtx(c, false), actor, id);

@@ -1366,6 +1366,9 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
     const id = isRecord(payload.params) && typeof payload.params.id === "string" ? payload.params.id : undefined;
     if (!(await campaignUnchanged({ tenantId, systemId: system.id }, id, seenCampaign, rawInput))) throw new Error("แคมเปญหรือแบบ voucher ที่แนบถูกแก้หลังจากเสนอ ให้เสนอใหม่ — สิ่งที่จะส่งไม่ตรงกับที่แสดงบนการ์ดแล้ว");
     rawInput.expectedUpdatedAt = seenCampaign.updatedAt;
+    // แบบ voucher ถูกแก้หลังด่านข้างบน = บริการปฏิเสธ (เทียบกับแบบที่มันอ่านไปใช้จริง) · คนแก้ใบเสนอให้แนบแบบอื่น = ไม่มีตัวเทียบ
+    const picked = rawInput.attachVoucherTemplateId;
+    if (picked === undefined || ((typeof picked === "string" && picked.trim()) || null) === (seenCampaign.templateId ?? null)) rawInput.expectedVoucherMark = seenCampaign.voucher ?? null;
   }
   const parsed = validateOpInput(op, rawInput);
   if (!parsed.ok) throw new Error(detailsMessageTh(parsed.details));

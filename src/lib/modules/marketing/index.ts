@@ -37,7 +37,7 @@ export {
   roiOf,
 } from "./campaigns-shared";
 
-export type { CampaignCtx, CampaignDeps, SendRequest, SendResult, SendCampaignResult, SendOptions } from "./campaigns";
+export type { CampaignCtx, CampaignDeps, CampaignSeenBy, SendRequest, SendResult, SendCampaignResult, SendOptions } from "./campaigns";
 
 export {
   /** สร้างแคมเปญ (ร่าง หรือ ตั้งเวลา) — กลุ่มเป้าหมายถูกแช่แข็งไว้ในใบ */

@@ -603,7 +603,7 @@ export { memberActorForKey } from "./api/actor";
 export { knownCouponCode, UNKNOWN_COUPON_TH } from "./api/campaign-coupon";
 export { audienceChange, AudienceError, audienceProblem, audienceWhere, campaignMessage, frozenAudience, isFirstGen, ONE_AUDIENCE_TH, sentFields, takesOver, twoAudiences, UNREADABLE_TH, voucherMark } from "./api/campaign-audience";
 export { audienceView } from "./api/card-audience";
-export type { CampaignPortCtx, CampaignPortInput, CampaignTestInput, MemberCampaignPort } from "./api/campaign-port";
+export type { CampaignPortCtx, CampaignPortInput, CampaignSendInput, CampaignTestInput, MemberCampaignPort } from "./api/campaign-port";
 
 // ── แอปพนักงาน (M3.11 · ภาพ 28) — จอสมาชิก 3 จอของ SHARK HUB ผ่าน `/api/mobile/member/*` ──
 // route ของแอปเรียกชุดนี้เท่านั้น (ไม่แตะ prisma/ตารางของโมดูล) · ทุกตัวรับ actor ของพนักงานคนนั้น
