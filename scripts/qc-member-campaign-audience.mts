@@ -4,6 +4,7 @@
 //   🔴 งานตามเวลาทำทุกร้านในฐาน ⇒ ใบของชุดนี้ถูกตั้งเวลาเป็นปี 1990 แล้วเรียกงานที่ "ตอนนี้ = ปี 1990": ใบของชุดอื่น/ร้านอื่นยังไม่ถึงเวลา
 //   CA.14–CA.18 (การจองใบ) ใช้ตัวส่งจำลองทุกช่อง · "โปรเซสดับ" = ตัวส่งที่ไม่ตอบกลับมา แล้วเรียกงานตามเวลาของเวลาถัดไป
 //   CA.19–CA.23 (สิทธิ์ของคนตั้งเวลา) ใช้พนักงานชั่วคราวที่ชุดนี้สร้างเอง (จำกัดสาขาป่าตอง) และตัวส่งจำลอง
+//   CA.24–CA.25 แก้แบบ voucher ใต้ใบที่ตั้งเวลาไว้ · ยกเลิกชนรอบส่งที่เพิ่งเริ่ม (ตัวส่งจำลอง)
 //   สร้างและลบของตัวเองทั้งหมด (รันซ้ำได้) · ใช้เพดานแคมเปญต่อเดือนของร้าน: เหลือไม่พอ = หยุดบอกตรง ๆ ตั้งแต่ต้น
 // requires: member-seed
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -21,16 +22,35 @@ let tid = "";
 const j = (x: Any) => JSON.stringify(x);
 /** jsonb เรียงคีย์ใหม่ ⇒ เทียบโครงสร้างโดยเรียงคีย์ก่อน */
 const canon = (x: Any): string => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
-/** ลบ voucher ที่แคมเปญของชุดนี้ออก (พร้อมร่องรอย) */
-const dropVouchers = async (id: string) => {
-  const vs = (await P.voucher.findMany({ where: { tenantId: tid, origin: "CAMPAIGN", originRef: { path: ["campaignId"], equals: id } }, select: { id: true } })).map((v: Any) => v.id);
+/** ลบ voucher ที่แคมเปญ/แบบของชุดนี้ออก (พร้อมร่องรอย) */
+const dropVouchersWhere = async (where: Any) => {
+  const vs = (await P.voucher.findMany({ where: { ...where, tenantId: tid, origin: "CAMPAIGN" }, select: { id: true } })).map((v: Any) => v.id);
   for (const v of vs) await P.outboxEvent.deleteMany({ where: { tenantId: tid, type: { startsWith: "voucher." }, payload: { path: ["voucherId"], equals: v } } });
   if (vs.length) { await P.memberActivity.deleteMany({ where: { tenantId: tid, module: "voucher", refId: { in: vs } } }); await P.voucher.deleteMany({ where: { id: { in: vs } } }); }
+};
+const dropVouchers = (id: string) => dropVouchersWhere({ originRef: { path: ["campaignId"], equals: id } });
+/** ของค้างจากรอบก่อนที่ถูกตัดกลางคัน — เฉพาะที่มีป้ายของชุดนี้ (`QCAUD-` · อีเมล `qcaud-…@qc.invalid`) ห้ามแตะของชุดอื่น · เรียกก่อนสร้างของรอบนี้ */
+const sweepStale = async () => {
+  const mine = { tenantId: tid, name: { startsWith: "QCAUD-" } }, idsOf = async (m: Any, where: Any): Promise<string[]> => (await m.findMany({ where, select: { id: true } })).map((x: Any) => x.id);
+  const camps = await idsOf(P.mktCampaign, mine), tpls = await idsOf(P.voucherTemplate, mine), users = await idsOf(P.user, { email: { startsWith: "qcaud-", endsWith: "@qc.invalid" } }), n: Record<string, number> = { แคมเปญ: camps.length, "แบบ voucher": tpls.length, ผู้ใช้: users.length };
+  for (const id of camps) {
+    await dropVouchers(id);
+    await P.opsEvent.deleteMany({ where: { tenantId: tid, detail: { contains: id } } });
+    await P.outboxEvent.deleteMany({ where: { tenantId: tid, type: "campaign.sent", idempotencyKey: { startsWith: `campaign.sent#${id}#` } } });
+  }
+  if (tpls.length) { await dropVouchersWhere({ templateId: { in: tpls } }); await P.voucherTemplate.deleteMany({ where: { id: { in: tpls } } }); }
+  if (camps.length) { const of = { campaignId: { in: camps } }; await P.campaignVariantStat.deleteMany({ where: of }); await P.mktRecipient.deleteMany({ where: of }); await P.mktCampaign.deleteMany({ where: { id: { in: camps } } }); }
+  n.แจ้งเตือน = (await P.appNotification.deleteMany({ where: { tenantId: tid, title: { contains: "QCAUD-" } } })).count;
+  n.กลุ่ม = (await P.memberSegment.deleteMany({ where: mine })).count; n.สมาชิก = (await P.customer.deleteMany({ where: mine })).count; n.คีย์ = (await P.apiKey.deleteMany({ where: mine })).count;
+  if (users.length) { n.สมาชิกภาพ = (await P.membership.deleteMany({ where: { tenantId: tid, userId: { in: users } } })).count; await P.user.deleteMany({ where: { id: { in: users } } }); }
+  const left = Object.entries(n).filter(([, k]) => k > 0);
+  if (left.length) console.log(`    เก็บของค้างของชุดนี้: ${left.map(([k, v]) => `${k} ${v}`).join(" · ")}`);
 };
 try {
   const scope = await mq.resolveMemberScope(prisma);
   if (!scope) throw new Error("ยังไม่ได้ seed");
   tid = scope.tenantId; const SYS = scope.systemId;
+  await sweepStale();
   const E = JSON.parse(readFileSync(mq.MQC.expectedPath, "utf8"));
   const MKT = (await import("@/lib/modules/marketing" as string)) as Any;
   const { createCampaign } = (await import("@/lib/modules/marketing/service" as string)) as Any;
@@ -53,15 +73,10 @@ try {
   const row = (id: string) => P.mktCampaign.findUnique({ where: { id } });
   const FUTURE = new Date(Date.now() + 400 * 86_400_000), content = { push: { title: "ทดสอบ", body: "ข้อความทดสอบ {ชื่อ}" } };
 
-  // เก็บของค้างจากรอบก่อนที่ถูกตัดกลางคัน (ชื่อขึ้นต้นด้วยป้ายของชุดนี้เท่านั้น)
-  const stale = (await P.mktCampaign.findMany({ where: { tenantId: tid, name: { startsWith: "QCAUD-" } }, select: { id: true } })).map((c: Any) => c.id);
-  if (stale.length) { await P.mktRecipient.deleteMany({ where: { campaignId: { in: stale } } }); await P.mktCampaign.deleteMany({ where: { id: { in: stale } } }); console.log(`    ลบแคมเปญค้างของชุดนี้ ${stale.length} ใบ`); }
-  const NEED = 40, { MEMBER_LIMITS } = (await import("@/lib/modules/member" as string)) as Any, cap = Number(((await P.tenant.findUnique({ where: { id: tid }, select: { limits: true } }))?.limits as Any)?.member?.campaignsPerMonth ?? MEMBER_LIMITS.campaignsPerMonth);
+  const NEED = 43, { MEMBER_LIMITS } = (await import("@/lib/modules/member" as string)) as Any, cap = Number(((await P.tenant.findUnique({ where: { id: tid }, select: { limits: true } }))?.limits as Any)?.member?.campaignsPerMonth ?? MEMBER_LIMITS.campaignsPerMonth);
   const used = await P.mktCampaign.count({ where: { tenantId: tid, systemId: ctx.systemId, createdAt: { gte: new Date(`${new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 7)}-01T00:00:00+07:00`) } } });
   console.log(`    แคมเปญเดือนนี้ของร้าน (ไม่รวมของชุดนี้) ${used}/${cap} · ชุดนี้ใช้ไม่เกิน ${NEED}`);
   if (cap - used < NEED) throw new Error(`เพดานแคมเปญต่อเดือนของร้านทดสอบไม่พอ: เหลือ ${cap - used} ใบ ต้องใช้ ${NEED} — เป็นของชุดอื่น ชุดนี้ไม่ลบให้`);
-  await P.memberSegment.deleteMany({ where: { tenantId: tid, name: { startsWith: "QCAUD-" } } });
-  await P.customer.deleteMany({ where: { tenantId: tid, name: { startsWith: "QCAUD-" } } });
   // สมาชิกของชุดนี้ที่ไม่มีความเคลื่อนไหวมานาน ⇒ กติกา "ไม่มาเกิน N วัน" ของใบรุ่นแรกแบ่งกลุ่มได้แน่นอนไม่ว่าฐานจะ seed เมื่อไร
   for (let i = 0; i < 2; i++) made.customers.push((await P.customer.create({ data: { tenantId: tid, memberSystemId: SYS, name: `${tag} ไม่มานาน ${i}`, updatedAt: new Date(Date.now() - 4000 * 86_400_000) } })).id);
 
@@ -332,6 +347,27 @@ try {
   await P.mktRecipient.deleteMany({ where: { campaignId: c23 } }); await P.mktCampaign.update({ where: { id: c23 }, data: { status: "SCHEDULED", sentAt: null } }); await P.apiKey.update({ where: { id: k2.id }, data: { revokedAt: new Date() } });
   const x23b = await run19(c23), end23 = await row(c23);
   chk("CA.23", "ตั้งเวลาทางคีย์ API: จำตัวคีย์ ไม่ใช่คนออกคีย์ · คีย์ใช้ได้ = ส่ง · คีย์ถูกปิด = ไม่ส่ง กลับเป็นร่าง", by23 === `apikey:${k2.id}` && x23.r.campaigns === 1 && x23.box.length > 0 && st23 === "SENT" && x23b.r.campaigns === 0 && x23b.box.length === 0 && end23.status === "DRAFT", j([by23, x23.r, st23, x23b.r, end23.status]));
+
+  // ═══ CA.24 — แบบ voucher ถูกแก้หลังตั้งเวลา (ลายนิ้วมือเขียนแล้วอ่านกลับจาก jsonb จริง) ═══
+  const t24 = await V.createTemplate(mctx, owner, { name: `${tag} แก้ทีหลัง`, kind: "FIXED", value: 5_000, config: { unitIds: [], stackWithCoupon: true }, validDays: 30, origin: "CAMPAIGN" }); made.templates.push(t24.id);
+  const c24 = await plan19(ctx, owner, "แก้แบบ", { attachVoucherTemplateId: t24.id }), mark24 = (await row(c24)).segmentJson?.voucherMark, get24 = await rest("GET", ["campaigns", c24], undefined);
+  await V.updateTemplate(mctx, owner, t24.id, { name: `${tag} แก้ทีหลัง ชื่อใหม่` });
+  const same24 = await run19(c24), box24 = same24.box.length, gave24 = (await gave(c24)).length; await wipe(c24);
+  await P.mktCampaign.update({ where: { id: c24 }, data: { status: "SCHEDULED", sentAt: null } }); await V.updateTemplate(mctx, owner, t24.id, { value: 90_000 });
+  const x24 = await run19(c24), again24 = await due14(x24.at, x24.box, 2 * HOUR), end24 = await row(c24), told24 = await toldOf("แก้แบบ"), view24 = await rest("GET", ["campaigns", c24], undefined);
+  const box24b: string[] = [], stale24 = await MKT.sendCampaignV2(ctx, owner, c24, { deps: out(box24b), seenVoucher: mark24 }).then((v: Any) => `ส่ง ${v.sent}`, (e: Any) => `ปฏิเสธ ${e.message}`);
+  console.log(`    [แก้แบบ voucher] แก้ชื่อแบบ ส่ง ${box24} voucher ${gave24} · แก้มูลค่า ${j(x24.r)} ${end24.status} แจ้ง ${j(told24)} · GET ${j(view24.body?.note_th)} · กดส่งด้วยแบบที่เห็นเดิม ${stale24}`);
+  chk("CA.24", "แบบ voucher ถูกแก้มูลค่าหลังตั้งเวลา: ส่ง 0 ฉบับ ไม่ออก voucher กลับเป็นร่าง แจ้งผู้ตั้งเวลาครั้งเดียว GET บอกเหตุ · กดส่งพร้อมแบบที่เห็นเดิม = ปฏิเสธ ไม่ส่ง · ตัวควบคุม: แก้แค่ชื่อแบบ = ส่งครบ", typeof mark24 === "string" && get24.body?.voucherMark === mark24 && same24.r.campaigns === 1 && box24 > 0 && gave24 === box24 && x24.r.campaigns === 0 && again24.campaigns === 0 && x24.box.length === 0 && (await gave(c24)).length === 0 && (await recs(c24)).length === 0 && end24.status === "DRAFT" && end24.scheduledAt === null && told24.length === 1 && told24[0].recipientUserId === owner.userId && /แบบ voucher ที่แนบถูกแก้/.test(told24[0].body) && /แบบ voucher ที่แนบถูกแก้/.test(view24.body?.note_th ?? "") && view24.body?.voucherMark !== mark24 && /^ปฏิเสธ .*แบบ voucher/.test(stale24) && box24b.length === 0, j([mark24, get24.body?.voucherMark, same24.r, box24, gave24, x24.r, x24.box.length, end24.status, told24, view24.body?.note_th, stale24]));
+
+  // ═══ CA.25 — ยกเลิกชนรอบส่งที่เพิ่งเริ่ม: การยกเลิกอ่านใบแล้ว รอบส่งจอง+ข้อความแรกกำลังออก แล้วคำสั่งยกเลิกจึงถึงฐาน ═══
+  const c25 = await lineCampaign("ยกเลิกชนรอบเริ่ม"), a25 = at14(), box25: string[] = [], upd0 = P.mktCampaign.updateMany; await setDue(c25, a25);
+  let go25!: () => void, inAir25!: () => void, run25: Any = null; const gate25 = new Promise<void>((ok) => { go25 = ok; }), air25 = new Promise<void>((ok) => { inAir25 = ok; });
+  P.mktCampaign.updateMany = async (a: Any) => { if (a?.data?.status === "CANCELLED" && !run25) { run25 = due14(a25, box25, 0, async () => { inAir25(); await gate25; }); await Promise.race([air25, run25]); } return upd0(a); };
+  let said25: Any = null; try { said25 = await MKT.cancelCampaign(ctx, owner, c25, { now: a25 }); } finally { P.mktCampaign.updateMany = upd0; go25(); await run25; }
+  const end25 = await row(c25), n25 = await tally(c25);
+  console.log(`    [ยกเลิกชนรอบเริ่ม] ตอบ ${j(said25)} · ออก ${box25.length} · ${end25.status} ${j(n25)}`);
+  chk("CA.25", "ยกเลิกชนรอบส่งที่เพิ่งเริ่ม: กดครั้งเดียวสำเร็จ · ส่งแล้ว + กำลังออก = ฉบับที่ออกจริง · ไม่มีฉบับออกหลังคำตอบ", box25.length === 1 && said25?.status === "CANCELLED" && said25.alreadySent + said25.inFlight === 1 && end25.status === "CANCELLED" && clean(end25) && n25.SENT === 1 && !n25.PENDING && !n25.SENDING, j([said25, box25.length, end25.status, n25]));
+  await settle(c25);
   const sentAny = await P.mktRecipient.count({ where: { campaignId: { in: made.campaigns }, status: "SENT" } });
   chk("CA.6", "ไม่มีข้อความออกจริงจากชุดนี้", sentAny === 0, String(sentAny));
 } catch (e) {

@@ -6,6 +6,7 @@
 //   ST — สถานะการส่งจริงบนการ์ด · CS — แคมเปญของระบบสมาชิกอื่น · BD — ถอยแคมเปญเป็นร่าง · PT — แก้แคมเปญที่เวลาส่งผ่านไปแล้ว/ใบรุ่นเก่า · SD — ใบรุ่นเก่าไม่ถูกส่งเอง และรอบส่งไม่ทับ/ไม่วน
 //   SB — ใบที่ตั้งเวลาไว้ส่งด้วยสิทธิ์ของผู้รับผิดชอบการส่ง · ไม่มีสิทธิ์แล้ว/ไม่รู้ว่าใคร = กลับเป็นร่าง + แจ้ง
 //   RS — ผู้รับผิดชอบเปลี่ยนเฉพาะเมื่อส่งสาระการส่งมาเอง · แบบ voucher ถูกแก้หลังตั้งเวลา = ไม่ส่ง · ส่งตามเวลาแล้วล้มรายคนต้องแจ้ง
+//   RT — กดส่งเองแล้วล้มไม่ทิ้งแบบ voucher ใหม่ไว้กับคนเดิม · ยกเลิกชนรอบส่งที่เพิ่งเริ่ม · แบบ voucher ที่ผู้เรียก/การ์ดเห็น = แบบที่ออก · อีเมลที่ถูกปฏิเสธ = ไม่สำเร็จ
 //   GC — เลขบัตรของขวัญ · DT — ตัวคั่นหน้าตาเหมือน · LK — ลิงก์ในข้อความถึงลูกค้า · JM — ข้อความใน journey · VC — {voucher} และโค้ดคูปอง · SR — ที่มาของความยินยอม
 // รัน: pnpm exec tsx scripts/qc-member-card-lines.mts
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -95,6 +96,7 @@ const model = (m: string) => new Proxy({}, {
     if (stored.apiKey && m === "apiKey" && op === "findFirst") return stored.apiKey.map((x) => ({ tenantId: "t", revokedAt: null, expiresAt: null, ...x })).find((x) => strict(w, x)) ?? null;
     if (m === "membership" && op === "findFirst" && w.userId) return { ...row(w.userId), role: "OWNER", unitAccess: ["*"], permissions: {} }; // ไม่ได้กำหนดคนในร้าน = เจ้าของ
     if (m === "apiKey" && op === "findFirst" && !stored.apiKey) return { id: w.id, scopesJson: ["member.promo.manage", "member.promo.issue"], createdById: "u" };
+    if (stored.voucherTemplate && m === "voucherTemplate" && op === "findFirst") return structuredClone(stored.voucherTemplate.map((x) => ({ tenantId: "t", ...x })).find((x) => strict(w, x)) ?? null);
     if (limits && m === "tenant") return { limits };
     if (op === "findMany" && lists[m]) return lists[m];
     if (m === "coupon" && op === "findMany" && w.code?.in) return COUPONS.filter((c) => w.code.in.includes(c)).map((code) => ({ ...row(code), id: code, code }));
@@ -115,7 +117,10 @@ const model = (m: string) => new Proxy({}, {
 });
 const fake: Any = new Proxy({}, { get: (_t, k: string) => (k === "then" ? undefined : k === "$extends" ? () => fake : k === "$queryRaw" ? async () => [] : k === "$executeRaw" ? rawExec : k === "$transaction" ? async (f: Any) => { const at = dbLog?.length ?? 0; try { return await (typeof f === "function" ? f(fake) : Promise.all(f)); } catch (e) { dbLog?.splice(at); throw e; } } : model(k)) });
 (globalThis as Any).prisma = fake;
-for (const [k, v] of Object.entries({ DATABASE_URL: "postgresql://none.invalid/none", DIRECT_URL: "postgresql://none.invalid/none", SESSION_SECRET: "x".repeat(40), SHARK_AI_MOCK: "1" })) process.env[k] = v;
+for (const [k, v] of Object.entries({ DATABASE_URL: "postgresql://none.invalid/none", DIRECT_URL: "postgresql://none.invalid/none", SESSION_SECRET: "x".repeat(40), SHARK_AI_MOCK: "1", RESEND_API_KEY: "re_none" })) process.env[k] = v;
+/** ไม่มีอะไรออกเครือข่าย: ผู้ให้บริการอีเมลจำลอง (รับทุกฉบับ · ข้อ RT.8 กำหนดเอง) */
+let net: ((url: string, init: Any) => Any) | null = null;
+globalThis.fetch = (async (url: Any, init: Any) => { if (!/^https:\/\/api\.resend\.com\//.test(String(url))) throw new Error(`ข้อสอบนี้ห้ามออกเครือข่าย: ${url}`); return net ? net(String(url), init) : { ok: true, json: async () => ({ id: "1" }), text: async () => "" }; }) as Any;
 
 const mt = (await import("@/lib/modules/member/api/tools")) as Any;
 const { safeCardSummary } = (await import("@/lib/core/card-text")) as Any;
@@ -1189,6 +1194,100 @@ chk("PT.11", "ยืนยันการ์ดแล้วใบจะไม่
   chk("RS.16", "คีย์หมดอายุ/ถูกปิด/ของร้านอื่น · คนที่เป็นเจ้าของร้านอื่น · ยังไม่รับเชิญ = ไม่ส่ง กลับเป็นร่าง · คีย์ที่ยังใช้ได้/สมาชิกภาพของร้านนี้ = ส่ง", Object.values(no5).every(drafted) && Object.values(yes5).every((x) => x.mails.length === 4), Object.entries({ ...no5, ...yes5 }).map(([k, x]) => `${k} ${brief(x)}`).join(" ‖ "));
   const both5 = await (async () => { staff = { u: BOSS, st: [OTHER, S1] }; const y = await rc(held("st", { scheduledAt: new Date(Date.now() - HOURLY) }), [], dueAt(0)); staff = all4; return y; })();
   chk("RS.17", "เจ้าของร้านอื่นที่เป็นพนักงานร้านนี้: ใช้สิทธิ์พนักงานของร้านนี้ (ติดเพดาน)", both5.mails.length === 0 && issued(both5).length === 0 && both5.c.status === "SENT", brief(both5));
+  // ═══ RT ═══
+  const V9 = 9_000_000, OLDMARK = String(newMark && (await rc(blank(), [], () => MKT.updateCampaignV2(cx(BOSS), BOSS, ID, body({ scheduledAt: FUT, ...SM })))).c.segmentJson.voucherMark), PAST = new Date(Date.now() - 60_000), markJ = { definition: DEF(2), voucherMark: OLDMARK };
+  // R-1 — พนักงานกดส่งใบของเจ้าของแล้วฐานล้มที่คำสั่งใดก็ได้: แบบที่ถูกแก้เป็น ฿90,000 ต้องไม่ออก (พนักงานติดเพดาน เจ้าของไม่ได้ยืนยันแบบนี้)
+  const HELD1: [string, Any][] = [["เจ้าของตั้งเวลา ถึงเวลาแล้ว", held("u", { ...SM, scheduledAt: PAST, segmentJson: markJ })], ["เจ้าของกดส่งแล้วค้าง", blank({ ...SM, sendClaimBy: "u", sendStartedAt: new Date(Date.now() - HOURLY), sendClaimedAt: new Date(Date.now() - HOURLY), sendClaimId: "ดับ", segmentJson: markJ })]], r1: string[] = [], r1ok: string[] = []; let r1pts = 0;
+  for (const [k, from] of HELD1) for (const edited of [true, false]) for (let at = 0; at < 60; at++) {
+    let i = 0, hit = "", back: Any = null;
+    const x = await withTpl(() => rc(from, [], async (d) => { if (edited) tplOf(SMALL).value = V9; onOp = async (m, o) => { if (!hit && i++ === at) { hit = `${m}.${o}`; throw new Error("ฐานสะดุด"); } }; const a = await MKT.sendCampaignV2(cx(S1), S1, ID, { deps: d }).then(() => "จบ", (e: Any) => e.message); onOp = null; const c = table!.c[0]; back = [a, c.status, c.scheduledBy, c.sendClaimBy, c.segmentJson.voucherMark === OLDMARK]; await dueAt(HOURLY)(d); await dueAt(2 * HOURLY)(d); return back; }));
+    if (!hit) break;
+    r1pts++; const own = back[1] !== "SENT" && (back[2] === "u" || back[3] === "u") && back[3] !== "st";
+    if (voids(x).includes(V9) || (own && !back[4])) r1.push(`${k} แก้แบบ=${edited} #${at} ${hit}: ${j(back)} ออก ${j(voids(x))}`);
+    if (!edited && hit === "mktRecipient.createMany" && (voids(x).length !== 4 || x.mails.length !== 4)) r1ok.push(`${k} #${at}: ${j(back)} ${brief(x)}`);
+  }
+  chk("RT.1", `พนักงานกดส่งใบของเจ้าของแล้วฐานล้ม (ใบตั้งเวลา/ใบที่เจ้าของกดค้าง · ${r1pts} จุด): ใบกลับเป็นของเจ้าของพร้อมแบบที่เจ้าของยืนยัน แบบที่แก้เป็น ฿90,000 ไม่ออกสักจุด · ไม่มีใครแก้แบบ = งานตามเวลาส่งต่อครบ`, r1pts >= 60 && r1.length === 0 && r1ok.length === 0, `${r1.length} จุด ${r1.slice(0, 4).join(" ‖ ")} ${r1ok.join(" ‖ ")}`);
+
+  // R-3 — ยกเลิกชนรอบส่งที่เพิ่งเริ่ม: รอบส่งวิ่งจนข้อความแรกกำลังออก แทรกก่อนคำสั่งที่ k ของการยกเลิก
+  const r3bad: string[] = []; let r3pts = 0, r3air = 0;
+  for (const [k, from] of [["ตั้งเวลา", held("u", { attachVoucherTemplateId: null, scheduledAt: PAST })], ["ค้างจากรอบที่ดับ", held("u", { attachVoucherTemplateId: null, scheduledAt: PAST, sendClaimId: "ดับ", sendClaimedAt: new Date(Date.now() - HOURLY), sendStartedAt: new Date(Date.now() - HOURLY) })]] as [string, Any][]) for (let at = 0; at < 30; at++) {
+    let i = 0, hit = "", said: Any = null; const mails: string[] = [];
+    const x = await rc(from, [], async () => {
+      let go!: () => void, inAirNow!: () => void, run: Any = null; const gate = new Promise<void>((ok) => { go = ok; }), air = new Promise<void>((ok) => { inAirNow = ok; });
+      onOp = async (m, o) => { if (hit || i++ !== at) return; hit = `${m}.${o}`; run = MKT.sendDueCampaigns({ now: new Date(), deps: { email: async (q: Any) => { mails.push(q.customerId); inAirNow(); await gate; return { ok: true }; } } }); await Promise.race([air, run]); };
+      said = await MKT.cancelCampaign(mctx, mOwner, ID).catch((e: Any) => e.message); onOp = null; go(); await run; return said; });
+    if (!hit) break;
+    r3pts++; if (mails.length) r3air++;
+    if (typeof said !== "object" || said.alreadySent + said.inFlight !== mails.length || x.r.filter((q) => q.status === "SENT").length !== mails.length || said.stopped + mails.length > 4 || x.c.status !== "CANCELLED" || x.r.some((q) => ["PENDING", "SENDING"].includes(q.status))) r3bad.push(`${k} #${at} ${hit}: ${j(said)} ออก ${mails.length} ${brief(x)}`);
+  }
+  chk("RT.2", `ยกเลิกชนรอบส่งที่เพิ่งเริ่ม (${r3pts} จุด · ข้อความออกจริง ${r3air} จุด): กดครั้งเดียวสำเร็จ ส่งแล้ว + กำลังออก = ฉบับที่ออกจริง`, r3pts >= 8 && r3air >= 2 && r3bad.length === 0, r3bad.join(" ‖ "));
+  const cancelWith = async (from: Any, recips: Any[], hook: (c: Any, nth: number) => void) => { let k = 0; return rc(from, recips, () => MKT.cancelCampaign(mctx, mOwner, ID), (m, o, t) => { if (m === "mktCampaign" && o === "updateMany") hook(t.c[0], ++k); }); };
+  const lagged = held("u", { attachVoucherTemplateId: null, scheduledAt: PAST, sendClaimId: "ช้า", sendClaimedAt: new Date(Date.now() - HOURLY), sendStartedAt: new Date(Date.now() - HOURLY) }), going = [{ ...v1Recip("p02"), status: "SENDING", sentAt: null }];
+  const c3 = { ผู้ส่งช้าต่ออายุพอดี: await cancelWith(lagged, going, (c, k) => { if (k === 1) c.sendClaimedAt = new Date(); }), ส่งจบพอดี: await cancelWith(held("u", { attachVoucherTemplateId: null }), [], (c, k) => { if (k === 1) Object.assign(c, { status: "SENT", sentAt: new Date() }); }), ชนไม่เลิก: await cancelWith(held("u", { attachVoucherTemplateId: null }), [], (c, k) => { c.sendClaimId = `รอบ ${k}`; }), แก้พอดี: await cancelWith(held("u", { attachVoucherTemplateId: null }), [], (c, k) => { if (k === 1) c.status = "DRAFT"; }) };
+  chk("RT.3", "ยกเลิก: ผู้ส่งที่ดูเหมือนดับเพิ่งต่ออายุ = นับฉบับที่กำลังออก · เพิ่งส่งจบพอดี = 409 ใบยังขึ้นว่าส่งแล้ว · ชนไม่เลิก = 409 ไม่วนไม่รู้จบ ใบไม่ถูกแตะ · คนเพิ่งแก้เป็นร่าง = ยกเลิกได้", /"inFlight":1/.test(c3.ผู้ส่งช้าต่ออายุพอดี.out) && c3.ผู้ส่งช้าต่ออายุพอดี.r[0].status === "SENDING" && [c3.ส่งจบพอดี, c3.ชนไม่เลิก].every((x) => /^409 .*ลองใหม่/.test(x.out)) && c3.ส่งจบพอดี.c.status === "SENT" && c3.ชนไม่เลิก.c.status === "SCHEDULED" && c3.แก้พอดี.c.status === "CANCELLED", Object.values(c3).map((x) => `${x.c.status} ${x.out}`).join(" ‖ "));
+
+  // R-4 — แบบ voucher ถูกแก้แทรกทุกจุดของคำสั่งที่ผู้เรียกบอกว่าเห็นแบบไหน
+  const TXT = { content: { email: { subject: "ส", body: "โปร" } } }, seenBy = { expectedVoucherMark: OLDMARK };
+  const cases4: [string, Any, (d: Any) => Promise<Any>][] = [
+    ["การ์ด AI แก้ข้อความ", smallRow, () => conf(BOSS, cardV.payload)],
+    ["การ์ด AI แนบแบบใหม่", held("st"), await (async () => { const o = await ask(held("st", { updatedAt: smallRow.updatedAt }), SM); return () => conf(BOSS, o.payload); })()],
+    ["PATCH ข้อความ", smallRow, () => viaOp(BOSS, "campaigns.update", { ...TXT, ...seenBy })],
+    ["PATCH ตั้งเวลาให้ร่าง", blank(SM), () => viaOp(BOSS, "campaigns.update", { scheduledAt: FUT.toISOString(), ...seenBy })],
+    ["กดส่งก่อนเวลา", smallRow, () => viaOp(BOSS, "campaigns.send", seenBy)],
+    ["กดส่งร่างทันที", blank(SM), (d) => MKT.sendCampaignV2(cx(BOSS), BOSS, ID, { deps: d, seenVoucher: OLDMARK })],
+  ], r4: string[] = [];
+  cases4[1]![1] = held("st", { updatedAt: smallRow.updatedAt });
+  for (const [k, from, main] of cases4) {
+    let pts = 0, no = 0, big = 0; const calm = await withTpl(() => rc(from, [], async (d) => { const a = await main(d); await dueAt()(d); return a; }));
+    for (let at = 0; at < 120; at++) { let i = 0, hit = ""; const x = await withTpl(() => rc(from, [], async (d) => { onOp = async (m, o) => { if (hit || i++ !== at) return; hit = `${m}.${o}`; tplOf(SMALL).value = V9; }; const a = await main(d).then((v: Any) => v, (e: Any) => `ERR ${e.message}`); onOp = null; await dueAt()(d); return a; })); if (!hit) break; pts++; if (/ERR .*แบบ voucher ที่แนบถูกแก้หลังจาก/.test(x.out)) no++; if (voids(x).includes(V9)) { big++; r4.push(`${k} #${at} ${hit} ออก ${j(voids(x))}`); } }
+    console.log(`    [แก้แบบแทรก ${k}] จุด ${pts} · ปฏิเสธ ${no} · มูลค่าใหม่ออก ${big}`);
+    if (pts < 4 || no < 2 || voids(calm).length !== 4 || voids(calm).some((v) => v !== 5_000)) r4.push(`${k}: จุด ${pts} ปฏิเสธ ${no} ไม่มีใครแก้ ${brief(calm)}`);
+  }
+  chk("RT.4", `แบบ voucher ถูกแก้แทรกทุกจุดของคำสั่งที่บอกว่าเห็นแบบไหน (การ์ด AI · PATCH · กดส่งก่อนเวลา · กดส่งทันที): มูลค่าใหม่ไม่ออกสักจุด · ไม่มีใครแก้ = ส่งครบ`, r4.length === 0, `${r4.length} ${r4.slice(0, 6).join(" ‖ ")}`);
+  const g4 = async (who: Any, from: Any, x: Any = {}) => withTpl(() => rc(from, [], async () => { Object.assign(tplOf(SMALL), x); return (await MKT.getCampaign(cx(who), who, ID)).voucherMark ?? null; }));
+  const m4 = [await g4(BOSS, smallRow), await g4(BOSS, smallRow, { value: 1 }), await g4(BOSS, smallRow, { name: "ใหม่" }), await g4(BOSS, blank()), await g4(promo, smallRow)].map((x) => x.out);
+  const none4 = await rc(blank(SM), [], () => viaOp(BOSS, "campaigns.update", { ...TXT, expectedVoucherMark: null })), none4ok = await rc(blank(), [], () => viaOp(BOSS, "campaigns.update", { ...TXT, expectedVoucherMark: null })), name4 = await rc(held("st", SM), [], () => viaOp(BOSS, "campaigns.update", { name: "ข", ...seenBy }));
+  const ai4 = [await ask(smallRow, { name: "ข", ...seenBy }), await ask(smallRow, { name: "ข", expectedVoucherMark: null })];
+  chk("RT.5", "GET บอกลายนิ้วมือของแบบที่แนบ (แก้มูลค่า = เปลี่ยน · แก้ชื่อแบบ = เท่าเดิม · ไม่แนบ/ดูแบบไม่ได้ = null) · expectedVoucherMark: null กับใบที่แนบอยู่ = 409 ไม่เขียน · ไม่นับเป็นสาระการส่ง · AI ใส่เองไม่ได้", m4[0] === `ok "${OLDMARK}"` && m4[1] !== m4[0] && m4[1] !== "ok null" && m4[2] === m4[0] && m4[3] === "ok null" && m4[4] === "ok null" && /^409 .*แบบ voucher/.test(none4.out) && none4.w.length === 0 && none4ok.out.startsWith("ok") && name4.out.startsWith("ok") && name4.c.scheduledBy === "st" && ai4.every((o) => o.mode === "error"), `${j(m4)} ‖ ${none4.out} ‖ ${none4ok.out} ‖ ${name4.c.scheduledBy} ${name4.out} ‖ ${j(ai4.map((o) => o.mode))}`);
+
+  // R-5 — กดส่งบอกสิ่งที่เห็นได้ และบอก voucher เสมอ
+  const at5 = (x: Any, ms = 0) => ({ expectedUpdatedAt: new Date(x.updatedAt.getTime() + ms).toISOString() }), plain5 = blank(), sendOp5 = op("campaigns.send");
+  const s5 = { ไม่ตรงร่าง: await rc(blank(SM), [], () => viaOp(BOSS, "campaigns.send", at5(plain5, -1))), ไม่ตรงก่อนเวลา: await rc(smallRow, [], () => viaOp(BOSS, "campaigns.send", at5(smallRow, -1))) }, f5r = blank(SM), t5 = { ก่อนเวลา: await rc(smallRow, [], () => viaOp(BOSS, "campaigns.send", at5(smallRow))), ทันที: await rc(f5r, [], (d) => MKT.sendCampaignV2(cx(BOSS), BOSS, ID, { deps: d, seenAt: f5r.updatedAt })) };
+  const n5 = await rc(blank(), [], send()), blind5 = await rc(blank(SM), [], (d) => MKT.sendCampaignV2(cx(promo), promo, ID, { deps: d }));
+  chk("RT.6", "กดส่ง: expectedUpdatedAt ไม่ตรง = 409 ไม่เขียน ไม่ส่ง · ตรง = ส่ง · คำตอบบอกชื่อแบบ + มูลค่าทั้งส่งทันทีและก่อนเวลา · ไม่แนบ = null · ดูแบบไม่ได้ = ไม่บอกชื่อ/มูลค่า · ช่องแปลกถูกปฏิเสธ · ไม่มีเครื่องมือ AI ของคำสั่งนี้", Object.values(s5).every((x) => x.out === EDITED && x.w.length === 0 && x.mails.length === 0) && t5.ก่อนเวลา.c.scheduledBy === "u" && t5.ทันที.mails.length === 4 && Object.values(t5).every((x) => x.out.includes(`"voucher":{"templateId":"${SMALL}","name":"ชื่อในฐาน","worth":"THB 50 off","worth_th":"ส่วนลด ฿50"}`)) && /"voucher":null/.test(n5.out) && blind5.out.includes(`"voucher":{"templateId":"${SMALL}","name":null,"worth":null,"worth_th":null}`) && !sendOp5.input.safeParse({ reason: "ทดสอบ", expectedUpdatedat: "x" }).success && sendOp5.input.safeParse({ reason: "ทดสอบ", ...at5(plain5), ...seenBy }).success && !sendOp5.tool && !writes.some((w) => /send/.test(w.name) && /campaign/.test(w.name) && w.name !== "campaign_test_send"), [...Object.values(s5), ...Object.values(t5), n5, blind5].map((x) => x.out).join(" ‖ "));
+
+  // N1 — เปิดดูใบที่ถอยเพราะแบบ voucher ถูกแก้
+  const view1 = await withTpl(() => rc(blank(), [], async (d) => { await plan(BOSS, SM, bump({ value: 7 }))(d); const a = await MKT.getCampaign(mctx, mOwner, ID); await MKT.updateCampaignV2(cx(BOSS), BOSS, ID, body({ name: "ใหม่" }), { sent: ["name"] }); const b = await MKT.getCampaign(mctx, mOwner, ID); return [a.status, a.note, a.note_th, "‖", b.status, b.note_th ?? null]; }));
+  chk("RT.7", "ใบที่กลับเป็นร่างเพราะแบบ voucher ถูกแก้: เปิดดูเห็น note + note_th บอกเหตุนี้ (ไม่ใช่เรื่องคนตั้งเวลา) · แก้ใบแล้ว = หายไป", /^ok \["DRAFT","[^"]*voucher template was changed[^"]*","[^"]*กลับเป็นร่าง เพราะแบบ voucher ที่แนบถูกแก้[^"]*","‖","DRAFT",null\]$/.test(view1.out), view1.out);
+
+  // R-2 — อีเมลที่ผู้ให้บริการไม่รับ = ไม่สำเร็จ · สิ่งที่ลูกค้าได้รับเท่าเดิม
+  const { sendEmail } = (await import("@/lib/core/email")) as Any, wire: Any[] = [], wire2: Any[] = [], keep8 = people;
+  net = (_u, i) => { wire.push(JSON.parse(i.body)); return { ok: true, json: async () => ({ id: "1" }), text: async () => "" }; };
+  for (const c of ["p02", "p03", "p04", "p05"]) await sendEmail(`${c.replace("p0", "p")}@example.com`, "โปร คุณ", "บรรทัดหนึ่ง\n\nบรรทัดสอง <b>&\"</b> https://shop.example/x?a=1&b=2");
+  const mail8 = { content: { email: { subject: "โปร คุณ", body: "บรรทัดหนึ่ง\n\nบรรทัดสอง <b>&\"</b> https://shop.example/x?a=1&b=2" } } }, keys8: string[] = [];
+  net = (_u, i) => { wire2.push(JSON.parse(i.body)); keys8.push(i.headers["Idempotency-Key"]); return { ok: true, json: async () => ({ id: "1" }), text: async () => "" }; };
+  const all8 = await rc(blank(mail8), [], () => MKT.sendCampaignV2(cx(BOSS), BOSS, ID, {}));
+  people = keep8!.map((c) => (c.id === "p05" ? { ...c, email: "0812345678@phone.shark.in.th" } : c)); let asked8 = 0;
+  net = (_u, i) => { asked8++; const to = String(JSON.parse(i.body).to); if (to.startsWith("p3")) return { ok: false, status: 422, text: async () => "no", json: async () => ({}) }; if (to.startsWith("p4")) throw new Error("เน็ตหลุด"); return { ok: true, json: async () => ({ id: "1" }), text: async () => "" }; };
+  const bad8 = await rc(held("u", { attachVoucherTemplateId: null, scheduledAt: PAST }), [], () => MKT.sendDueCampaigns({ now: new Date() })); net = null; people = keep8;
+  const flat = (a: Any[]) => j(a.map((x) => ({ ...x, to: [x.to].flat() })));
+  console.log(`    [คำขอถึงผู้ให้บริการอีเมล] เดิม ${j(wire[0])}\n      ใหม่ ${j(wire2[0])}\n    ${brief(bad8)} ${j(per(bad8))}`);
+  chk("RT.8", "อีเมลแคมเปญ: คำขอถึงผู้ให้บริการ (ผู้ส่ง · ผู้รับ · หัวเรื่อง · เนื้อความ และไม่มีช่องอื่น) เท่ากับทางเดิมทุกตัวอักษร · ถูกปฏิเสธ/ติดต่อไม่ได้/อีเมลสมมุติของคนที่สมัครด้วยเบอร์ = ไม่สำเร็จ พร้อมเหตุภาษาไทย และแจ้งคนตั้งเวลา", all8.r.filter((q) => q.status === "SENT").length === 4 && wire.length === 4 && flat(wire2) === flat(wire) && new Set(keys8).size === 4 && keys8.every(Boolean) && j(bad8.r.map((q) => [q.customerId, q.status]).sort()) === j([["p02", "SENT"], ["p03", "FAILED"], ["p04", "FAILED"], ["p05", "FAILED"]]) && asked8 === 3 && bad8.r.filter((q) => q.status === "FAILED").every((q) => /[ก-๙]/.test(q.error)) && told(bad8).length === 1 && /ส่งได้ 1 คน ส่งไม่สำเร็จ 3 คน/.test(told(bad8)[0]!), `${flat(wire2)} ‖ ${brief(bad8)} ${j(per(bad8))}`);
+
+  // N3 — ข้อความบอกทางที่ทำได้จริง · มีคนได้รับไปแล้ว = ไม่ชวนสร้างใบใหม่เฉย ๆ
+  const one9 = (x: Any) => [{ ...v1Recip("p02"), status: "SENT", channel: "EMAIL", variant: "A", ...x }, { ...v1Recip("p04"), sentAt: null }], broke9 = { ...mail8, content: { email: { subject: "ส", body: "ใช้ {voucher}" } }, couponCode: "GONE-1" }, NOPE9 = { definition: { groups: [{ conditions: [{ field: "nope", op: "eq", value: 1 }] }] } }, due9 = { scheduledAt: PAST, attachVoucherTemplateId: null }, died9 = { sendStartedAt: new Date(Date.now() - HOURLY), sendClaimedAt: new Date(Date.now() - HOURLY), sendClaimId: "ดับ" };
+  const fresh9 = { คูปอง: await rc(held("u", { ...due9, ...broke9 }), [], dueAt(0)), กลุ่ม: await rc(held("u", { ...due9, segmentJson: NOPE9 }), [], dueAt(0)), กลุ่มอ่านไม่ออก: await rc(held("u", { ...due9, segmentJson: { tags: 1 } }), [], dueAt(0)), กดเอง: await rc(blank(broke9), [], send()) };
+  const half9 = { คูปอง: await rc(held("u", { ...due9, ...died9, ...broke9 }), one9({}), dueAt(0)), กลุ่ม: await rc(held("u", { ...due9, ...died9, segmentJson: NOPE9 }), one9({}), dueAt(0)), แบบถูกแก้: await withTpl(() => rc(held("u", { ...due9, ...died9, ...SM, segmentJson: { ...markJ, voucherMark: "เก่า" } }), one9({}), dueAt(0))), ไม่รู้ผล: await rc(held("ไปแล้ว", { ...due9, ...died9 }), one9({ status: "SENDING", sentAt: null }), dueAt(0)) };
+  for (const [k, x] of Object.entries({ ...fresh9, ...half9 })) console.log(`    [บอกทาง ${k}] ${told(x)[0] ?? x.out}`);
+  chk("RT.9", "คูปอง/กลุ่มเสีย: ลงท้ายด้วยสร้างแคมเปญใหม่ · มีคนได้รับไปแล้ว: บอกจำนวนและให้เลือกกลุ่มที่ไม่รวมคนนั้น · ใบที่ปิดแล้วแก้ไม่ได้จึงไม่ชวนให้ส่งซ้ำเมื่อเหตุอยู่ในตัวใบ · ไม่รู้ผล = \"อาจได้รับ\"", Object.values(fresh9).every((x) => /หรือสร้างแคมเปญใหม่( ·|$)/.test(told(x)[0] ?? x.out)) && Object.values(half9).every((x) => told(x).length === 1 && /ส่งไม่ครบ/.test(told(x)[0]!) && /ถ้าสร้างแคมเปญใหม่ ให้เลือกกลุ่มที่ไม่รวม 1 คนที่ได้รับ/.test(told(x)[0]!) && !/(หรือ|— )สร้างแคมเปญใหม่/.test(told(x)[0]!)) && [half9.คูปอง, half9.กลุ่ม].every((x) => !/อีกครั้ง/.test(told(x)[0]!)) && /สั่งส่งแคมเปญนี้อีกครั้งเพื่อส่งเฉพาะคนที่เหลือ/.test(told(half9.แบบถูกแก้)[0]!) && /หรืออาจได้รับไปแล้ว/.test(told(half9.ไม่รู้ผล)[0]!), Object.values({ ...fresh9, ...half9 }).map((x) => told(x)[0] ?? x.out).join(" ‖ "));
+
+  // N5 — แบบของร้านอื่น/ระบบอื่น · ใบที่ไม่ได้ปิดไม่แจ้งผลการส่ง
+  const { describeTemplate } = (await import("@/lib/modules/voucher")) as Any, FOREIGN = "cmtplother00000000000001", tctx10 = { tenantId: "t", systemId: "sys" };
+  const see10 = async (x: Any) => { const keepT = stored.voucherTemplate!; stored.voucherTemplate = [...keepT, { ...tplOf(SMALL), id: FOREIGN, name: "ของร้านอื่น", ...x }]; const got = await describeTemplate(tctx10, FOREIGN), a = await rc(blank(), [], () => viaOp(BOSS, "campaigns.update", { scheduledAt: FUT.toISOString(), attachVoucherTemplateId: FOREIGN })); stored.voucherTemplate = keepT; return [got?.name ?? null, a.out.includes("ของร้านอื่น"), a.c.segmentJson.voucherMark ?? null]; };
+  const t10 = [await see10({ tenantId: "t2" }), await see10({ systemId: "sys2" }), await see10({})];
+  chk("RT.10", "แบบ voucher ของร้านอื่น/ระบบสมาชิกอื่น = ไม่พบ คำตอบไม่บอกชื่อ/มูลค่า ไม่จำลายนิ้วมือ · ตัวควบคุม: ของร้านนี้ = พบ", j(t10.slice(0, 2)) === j([[null, false, null], [null, false, null]]) && t10[2]![0] === "ของร้านอื่น" && t10[2]![1] === true && typeof t10[2]![2] === "string", j(t10));
+  const cut11 = await rc(blank(), [], async (d) => plan(BOSS)({ email: async (q: Any) => { await d.email(q); if (q.customerId !== "p03") return { ok: true }; await MKT.cancelCampaign(mctx, mOwner, ID); return { ok: false, error: "กล่องเต็ม" }; } }));
+  chk("RT.11", "ถูกยกเลิกระหว่างส่งและคนสุดท้ายส่งไม่สำเร็จ (รอบนี้ไม่ได้ปิดใบ): แจ้งเรื่องยกเลิกเรื่องเดียว ไม่แจ้ง \"ส่งไม่สำเร็จ\" ซ้อน", cut11.c.status === "CANCELLED" && cut11.r.some((q) => q.status === "FAILED") && told(cut11).length === 1 && /ถูกยกเลิกระหว่างส่ง/.test(told(cut11)[0]!) && F3(cut11) === 0, brief(cut11));
   staff = null; people = were; delete stored.voucherTemplate;
 }
 // ── ข้อ 3 + 5: กลุ่มที่อ่านไม่ออก/ใช้ไม่ได้ ──
