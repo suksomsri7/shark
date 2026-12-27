@@ -335,15 +335,21 @@ export async function createCampaignV2(ctx: CampaignCtx, actor: MemberActor, inp
   return { id: row.id };
 }
 
-/** เพิ่มในคำตอบเมื่อการแก้ทำให้แคมเปญกลับเป็นร่างเพราะเวลาส่งผ่านไปแล้ว */
+/** เพิ่มในคำตอบเมื่อการแก้ทำให้แคมเปญที่ตั้งเวลาไว้กลับเป็นร่าง */
 const LAPSED_NOTE = {
   note: "The send time has already passed - the campaign is back to draft and will not be sent. Set a new time to send it.",
   note_th: "เวลาส่งเดิมผ่านไปแล้ว — กลับเป็นร่าง ตั้งเวลาใหม่เพื่อส่ง",
 };
+const OWNERLESS_NOTE = {
+  note: "This campaign was scheduled before campaigns were separated by member system - it is back to draft and will not be sent. Set a new time to send it.",
+  note_th: "แคมเปญนี้ตั้งเวลาไว้ก่อนระบบแยกแคมเปญตามระบบสมาชิก — กลับเป็นร่าง ตั้งเวลาใหม่เพื่อส่ง",
+};
 
 /**
- * 🔴 เวลาที่ผ่านไปแล้วต้องไม่ทำให้ใบที่เพิ่งแก้ถูกส่งเองในรอบถัดไป: ใบเดิมเลยเวลาแล้ว (รอบส่งส่งไม่ได้หรือข้ามมาตลอด) และไม่มีเวลาใหม่ในอนาคต = กลับเป็นร่าง
- *    ใบรุ่นแรกที่ไม่มีเจ้าของ รอบส่งข้ามเสมอ แต่การแก้บันทึกเจ้าของให้ ⇒ เวลาในอดีตใช้ไม่ได้เลย ไม่ว่าเวลาเดิมเป็นอะไร
+ * 🔴 การแก้เฉย ๆ ต้องไม่ทำให้ใบที่รอบส่งไม่ส่งกลายเป็นใบที่ถูกส่งเอง
+ *    เวลาเดิมผ่านไปแล้ว (รอบส่งส่งไม่ได้หรือข้ามมาตลอด) และไม่มีเวลาใหม่ในอนาคต = กลับเป็นร่าง
+ *    ใบรุ่นแรกที่ไม่มีเจ้าของ รอบส่งข้ามเสมอ แต่การแก้บันทึกเจ้าของให้ ⇒ คงเวลาได้เฉพาะเมื่อผู้เรียกตั้งเวลาใหม่ในอนาคตเอง
+ *    (ช่องเสียบเติมเวลาเดิมมาให้เมื่อผู้เรียกไม่ส่ง ⇒ ที่นี่ "เวลาเท่าเดิม" = ไม่ได้ตั้งใหม่)
  */
 export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id: string, input: SaveCampaignInput): Promise<{ id: string; note?: string; note_th?: string }> {
   requireManage(actor);
@@ -357,7 +363,8 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
   const now = Date.now();
   const past = (d: Date | null): boolean => d !== null && d.getTime() <= now;
   const lapsed = past(v.scheduledAt) && (past(row.scheduledAt) || !row.memberSystemId);
-  const scheduledAt = lapsed ? null : v.scheduledAt;
+  const ownerless = !row.memberSystemId && v.scheduledAt !== null && v.scheduledAt.getTime() === row.scheduledAt?.getTime();
+  const scheduledAt = lapsed || ownerless ? null : v.scheduledAt;
   await prisma.mktCampaign.update({
     where: { id: row.id },
     data: {
@@ -378,7 +385,7 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
       message: v.content.line ?? v.content.sms ?? v.content.email?.body ?? "",
     },
   });
-  return { id: row.id, ...(lapsed ? LAPSED_NOTE : {}) };
+  return { id: row.id, ...(lapsed ? LAPSED_NOTE : ownerless ? OWNERLESS_NOTE : {}) };
 }
 
 function toDto(row: CampaignRow): CampaignDto {
