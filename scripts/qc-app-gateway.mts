@@ -747,26 +747,66 @@ try {
     const mids = (ml.body?.data?.items ?? []).map((x: Any) => x.id ?? x.customerId) as string[];
     chk("12.3", "สมาชิก: พนักงานสาขา A อ่าน/แก้สมาชิกสาขา B → 404 · รายชื่อไม่มีคนนั้น", mr.every((r) => denied(r, 404)) && ml.status === 200 && mids.includes(memA) && !mids.includes(memFar), "404", `${mr.map(sum).join(" | ")} ids=${mids.length} A=${mids.includes(memA)} far=${mids.includes(memFar)}`);
     // เส้นลูกของสมาชิก: ทุก op ที่ path มี /members/{id} — เปิดแล้วต้องผ่านการมองเห็น · ยังไม่เปิด = 404 อยู่แล้ว
+    // ลำดับของประตู: รูปแบบข้อมูล (422) → การมองเห็น (404) ⇒ พิสูจน์สองชั้น
+    //   ก) คำขอเดียวกันถึงสมาชิกสาขาอื่น กับ id ที่ไม่มีจริง ได้คำตอบเดียวกัน (ครอบ op ใหม่ที่ยังไม่รู้รูปแบบข้อมูล)
+    //   ข) ข้อมูลถูกรูปแบบ → 404 จริง · op เขียนที่เปิดแล้วต้องเป็น 404 ของ "สมาชิก" ไม่ใช่ของ id ปลอมใน body
     {
       await setStaff({ "member.*": true });
       const mm = (await loadAppModule("member"))!;
       const sub404: string[] = [];
       const open = new Set(appOpsOf(mm).map((o) => o.id));
-      const farSnap = async () => JSON.stringify([await P.customer.findUnique({ where: { id: memFar } }), await P.memberConsent.count({ where: { customerId: memFar } }), await P.voucher.findUnique({ where: { id: vFar } }), await P.memberAttribution.count({ where: { customerId: memFar } })], (_k, v) => (typeof v === "bigint" ? String(v) : v));
+      const farSnap = async () => {
+        const one = { tenantId: T, customerId: memFar };
+        return JSON.stringify([
+          await P.customer.findUnique({ where: { id: memFar } }), await P.voucher.findUnique({ where: { id: vFar } }),
+          ...(await Promise.all(["memberConsent", "memberAttribution", "memberChannelIdentity", "pointLedger", "pointLot", "stampEvent", "rewardRedemption"].map((t) => P[t].count({ where: t === "stampEvent" ? { tenantId: T } : one })))),
+        ], (_k, v) => (typeof v === "bigint" ? String(v) : v));
+      };
       const f0 = await farSnap();
       const lines = mm.ops.filter((o) => o.path.startsWith("/members/{id}"));
+      const why = "ข้ามสาขา ทดสอบ";
+      const emptyCart = { lines: [] };
+      /** body น้อยที่สุดที่ถูกรูปแบบของ op ที่ไม่รับ body กลาง (id ข้างในเป็นของปลอม) — op เขียนที่เปิดใหม่ต้องมาเติมที่นี่ */
+      const VALID: Record<string, Any> = {
+        "members.update": {}, "members.setStatus": { status: "SUSPENDED" }, "members.setTags": { add: ["x"] }, "members.setOwner": { ownerUserId: null },
+        "members.identities.link": { channel: "LINE", externalId: `U${rand}x` }, "members.merge": { confirm: true, mergeId: "x", reason: why },
+        "consents.set": { channel: "SMS", granted: true }, "privacy.erase": { confirm: true, reason: why }, "sources.touch": { source: "WALK_IN" },
+        "tiers.setManual": { confirm: true, tierDefId: "x", reason: why }, "points.earnPurchase": { amountSatang: 10_000 }, "points.credit": { points: 1, reason: why },
+        "points.adjust": { confirm: true, delta: 1, reason: why }, "points.transfer": { toCustomerId: "x", points: 1, otp: "0000" }, "stamps.add": { cardId: "x" },
+        "rewards.redeem": { rewardId: "x" }, "wallet.quote": { cart: emptyCart }, "wallet.apply": { saleId: "x", cart: emptyCart, choices: {} },
+        "reviews.request": { refType: "PosSale", refId: "x" }, "coupons.saveToWallet": { couponId: "x" },
+      };
+      /** ส่วน error ทั้งก้อน (ไม่มี requestId) + สถานะ */
+      const answer = (r: Res) => JSON.stringify([r.status, r.body?.error ?? r.text]);
+      const noMember = (await app("GET", "member", `/members/${memFar}`, at(tStaff, "member"))).body?.error?.message_th as string | undefined;
+      const table: string[] = [];
       for (const o of lines) {
-        const p = o.path.replace("{id}", memFar).replace(/\{[^}]+\}/g, "x");
-        const r = await app(o.method, "member", p, at(tStaff, "member", o.method === "GET" ? {} : { body: { confirm: true, reason: "ข้ามสาขา ทดสอบ", ...(o.id === "members.setTags" ? { add: ["x"] } : {}) } }));
-        const strict = o.id === "members.setTags" ? await app(o.method, "member", p, at(tStaff, "member", { body: { add: ["x"] } })) : r;
-        if (!denied(strict, 404)) sub404.push(`${o.id}: ${sum(strict)}`);
+        const ask = async (id: string, body?: Any) => app(o.method, "member", o.path.replace("{id}", id).replace(/\{[^}]+\}/g, "x"), at(tStaff, "member", body === undefined ? {} : { body }));
+        const pair = async (kind: string, body?: Any) => {
+          const [far, none] = [await ask(memFar, body), await ask(`cx_nonexistent_${rand}`, body)];
+          if (answer(far) !== answer(none)) sub404.push(`${o.id} ${kind}: สาขาอื่น ${sum(far)} ≠ ไม่มีจริง ${sum(none)}`);
+          return { far, txt: `${far.status}/${none.status}` };
+        };
+        const wide = await pair("body กลาง", o.method === "GET" ? undefined : { confirm: true, reason: why });
+        const valid = VALID[o.id];
+        const strict = valid === undefined ? null : await pair("body ถูกรูปแบบ", valid);
+        table.push(`${o.id}${open.has(o.id) ? "*" : ""} ${wide.txt}${strict ? ` ${strict.txt}` : ""}`);
+        // 422 ของ body กลางยอมรับได้เฉพาะเมื่อมี body ถูกรูปแบบมาพิสูจน์ 404 ต่อ
+        if (!denied(wide.far, 404, "not_found") && !(strict && denied(wide.far, 422, "validation"))) sub404.push(`${o.id} body กลาง: ${sum(wide.far)}`);
+        const last = (strict ?? wide).far;
+        if (strict && !denied(last, 404, "not_found")) sub404.push(`${o.id} body ถูกรูปแบบ: ${sum(last)}`);
+        if (open.has(o.id) && last.status === 404 && (!noMember || last.body?.error?.message_th !== noMember)) sub404.push(`${o.id}: 404 ไม่ใช่ของสมาชิก: ${sum(last)}`);
+        // op ที่ยังไม่เปิดตอบ 404 ก่อนอ่าน body ⇒ ตรวจรูปแบบกับ schema ตรง ๆ ไม่งั้นวันที่เปิดจะไม่ได้พิสูจน์อะไร
+        const { confirm: _c, ...plain } = valid ?? {};
+        if (valid && o.input && !o.input.safeParse(o.kind === "danger" ? plain : valid).success) sub404.push(`${o.id}: body ในข้อสอบไม่ตรง schema แล้ว`);
       }
+      console.log(`     12.10 (* = เปิดในประตูแอป · สาขาอื่น/ไม่มีจริง · body กลาง แล้ว body ถูกรูปแบบ) ${table.join(" · ")}`);
       const seen: string[] = [];
       for (const o of lines.filter((x) => open.has(x.id) && x.method === "GET")) {
         const r = await app("GET", "member", o.path.replace("{id}", memA), at(tStaff, "member"));
         if (r.status !== 200) seen.push(`${o.id}: ${sum(r)}`);
       }
-      chk("12.10", `สมาชิก: เส้นลูกทุกเส้น (${lines.length}) ของสมาชิกคนละสาขา → 404 ข้อมูลไม่เปลี่ยน · ของสาขาตัวเอง op อ่านที่เปิด 200`, lines.length > 20 && sub404.length === 0 && seen.length === 0 && (await farSnap()) === f0, "404/200", `${sub404.join(" ;; ")} || ${seen.join(" ;; ")} same=${(await farSnap()) === f0}`);
+      chk("12.10", `สมาชิก: เส้นลูกทุกเส้น (${lines.length}) ของสมาชิกคนละสาขา ตอบเหมือน id ที่ไม่มีจริงทุกตัวอักษร · ข้อมูลถูกรูปแบบ → 404 ไม่พบสมาชิก · ข้อมูลไม่เปลี่ยน · ของสาขาตัวเอง op อ่านที่เปิด 200`, lines.length > 20 && sub404.length === 0 && seen.length === 0 && (await farSnap()) === f0, "404/200", `${sub404.join(" ;; ")} || ${seen.join(" ;; ")} same=${(await farSnap()) === f0}`);
       await setStaff(all);
       await cool();
     }
