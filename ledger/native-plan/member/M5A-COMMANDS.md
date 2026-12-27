@@ -200,7 +200,7 @@ GET `/settings/visibility` → `{ allBranches }` (ปกติ `false`) · `true
 
 ## 6. รับของรางวัล (สิทธิ์ `member.loyalty.fulfil`)
 
-### GET `/rewards/redemptions?status=PENDING&take=` — รายการแลก (สิทธิ์ `member.loyalty.read` หรือ `…fulfil`)
+### GET `/rewards/redemptions?status=PENDING&take=` — รายการแลก · ชั้น 3 (อ่านรวมทั้งร้านที่คืนรหัสรับของ) · สิทธิ์ `member.loyalty.read` หรือ `…fulfil`
 `status` = `PENDING|FULFILLED|CANCELLED` · `take` สูงสุดที่ได้จริง 200 (ปกติ 50) · `unitId` = สาขาที่ **ส่งมอบแล้ว** (อย่าใช้กับ PENDING)
 แถว: `id code rewardName memberName status unitName? fulfilledByName? createdAt expiresAt` · `code` เป็น `null` เมื่อไม่มีสิทธิ์ส่งมอบ · คนสาขาเดียวเห็นเฉพาะรายการของสมาชิกที่ตัวเองมองเห็น · `total` = จำนวนแถวที่คืน ไม่ใช่ทั้งหมด · `fulfilledByName: null` = ไม่ทราบชื่อ/ไม่ได้ตั้งชื่อ
 
@@ -208,7 +208,7 @@ GET `/settings/visibility` → `{ allBranches }` (ปกติ `false`) · `true
 `data: null` = ไม่พบ (รวมคนละสาขา/ร้านอื่น · สถานะ 200) → "ไม่พบรายการที่ตรงกับรหัสนี้"
 พบ: `{ redemption{id,status,expiresAt,createdAt,pointsCost,stampsCost}, reward{id,name,kind}, member{customerId,name,memberCode,tierName?}, fulfilledBy?{name | null} }`
 
-### POST `/rewards/redemptions/{id}/fulfil` — ส่งมอบ · เขียน · ชั้น 3
+### POST `/rewards/redemptions/{id}/fulfil` — ส่งมอบ · เขียน · **ชั้น 4 ของออกจากร้านแล้ว ย้อนไม่ได้**
 `{ unitId? }` → `{ ok: true, already?, fulfilledBy?: { name }, fulfilledAt? }` · **`already: true` = มีคนส่งมอบไปก่อนแล้ว** (ใคร เมื่อไร · `fulfilledBy.name` เป็น `null` เมื่อคนนั้นไม่ได้ตั้งชื่อ → "พนักงานอีกคน") → จอต้องบอกว่า "ส่งมอบไปแล้ว" ไม่ใช่ "ส่งมอบสำเร็จ" · คนที่ดูแลหลายสาขาแบบจำกัดสาขา ต้องส่ง `unitId` (ไม่ส่ง = 422 `details[0].path = "unitId"`) · เจ้าของร้านหลายสาขาควรส่งเสมอ (ไม่ส่ง = บันทึกเป็นสาขาแรก)
 409 `state_conflict` `hint: "redemption_cancelled"` = รายการนี้ถูกยกเลิกแล้ว (รวมกรณีชนกับคนที่กดยกเลิกพร้อมกัน) **ห้ามให้ของ** · 422 = หมดอายุรับ · รับได้เฉพาะบางสาขา
 
@@ -265,14 +265,14 @@ GET `/settings/visibility` → `{ allBranches }` (ปกติ `false`) · `true
 คำถามของตาราง: พนักงานที่ถูกจำกัดสาขา ก (และถือสิทธิ์ของคำสั่งนั้น) ทำกับสมาชิกสาขา ข ที่ไม่เคยมาสาขา ก ได้ไหม · สำรวจด้วยการอ่านโค้ด (เส้นทางใต้ `src/lib/`) ไม่ได้ยิงทดสอบทีละตัว
 - **ตามสวิตช์** = เปิดทำได้ ปิดทำไม่ได้ · **ได้เสมอ** = ไม่มีด่านสาขาของสมาชิก สวิตช์ปิดก็ทำได้ · **ไม่ได้** = สาขาตนเท่านั้นเสมอ
 - "คนยืนยัน": ในแอป/หน้าเว็บ คนกดเอง · AI ภายนอก/ผู้ช่วย = ข้อเสนอที่คนกดยืนยัน (ตัดสินด้วยสิทธิ์ของคนที่กด) · คีย์ API ทำในนามร้าน เห็นทุกสาขาอยู่แล้ว จึงไม่อยู่ในตาราง
-- ชั้น = ที่จดใน `member/api/app-access.ts` และ `M3-RISK-TIERS.md` (ส่วนใหญ่ยังไม่ประกาศใน `risk-tiers.ts`) · `AL` = `modules/member/api/app-loyalty.ts`
+- ชั้น = ที่ประกาศใน `member/api/risk-tiers.ts` (คำสั่งที่ยังไม่ประกาศ = ที่จดใน `M3-RISK-TIERS.md`) · `AL` = `modules/member/api/app-loyalty.ts`
 
 | การกระทำ | ชั้น | ในแอป | ข้อเสนอของ AI ที่คนกดยืนยัน | หน้าเว็บ |
 |---|---|---|---|---|
 | **ออก PIN ใหม่** `giftcards.pin.reissue` | 4 | **ไม่ได้** ถ้าบัตรขายจากสาขาอื่น · **ได้** ถ้าขายจากสาขาตน ไม่ว่าเจ้าของบัตรเป็นสมาชิกสาขาไหน (27 ธ.ค.) | ไม่มีเครื่องมือ | ไม่มีปุ่ม |
 | **ขายบัตรให้/ในชื่อสมาชิก** `giftcards.sell` | 3 | ตามสวิตช์ (AL:201 `assertGiftSale` · เงินลงสาขาตน) · ผู้ขายเห็น PIN ตอนขาย | ตามสวิตช์ (ด่านเดียวกัน) | ได้เสมอ (`giftcard/giftcard-actions.ts:90` · บริการตรวจแค่เป็นสมาชิกของร้าน `giftcard/service.ts:578`) |
 | **เติมเงินบัตร** `giftcards.reload` | 3 | ได้เสมอเมื่อรู้เลขเต็ม (AL:224 — ตั้งใจ: บัตรใช้ได้ทุกสาขา · เงินลงสาขาตน) | ไม่มีเครื่องมือ | มี action ไม่มีปุ่ม — ได้เสมอ (`giftcard-actions.ts:123`) |
-| **ดูยอดบัตรจากเลขเต็ม** `giftcards.balance` | 1 | ได้เสมอ (AL `giftBalanceGuard` · ไม่บอกว่าเป็นของใคร · 30 ครั้ง/นาที) | ได้เสมอ (อ่าน ไม่ต้องยืนยัน) | หน้ารายการบัตรแสดงทุกใบของร้าน |
+| **ดูยอดบัตรจากเลขเต็ม** `giftcards.balance` | 2 | ได้เสมอ (AL `giftBalanceGuard` · ไม่บอกว่าเป็นของใคร · 30 ครั้ง/นาที) | ได้เสมอ (อ่าน ไม่ต้องยืนยัน) | หน้ารายการบัตรแสดงทุกใบของร้าน |
 | **ดูกระเป๋าสิทธิ์** (แต้ม · voucher · ยอดบัตร · รหัสรับของ) `wallet.get` | 1 | ตามสวิตช์ (AL:51 `visibleMember`) | ตามสวิตช์ (`member/wallet.ts:239`) | ตามสวิตช์ |
 | **ให้แต้มจากยอดซื้อ** `points.earnPurchase` | 3 | ตามสวิตช์ (AL:105 · `api/ops/points.ts:216`) · ใต้เพดานปรับแต้ม/ต่อวัน | ไม่มีเครื่องมือ | ไม่มีปุ่ม |
 | **แจกแต้มตามจำนวน** `points.credit` | 3 | ปิด (404) | **ได้เสมอ** (`member_points_credit` → `point/adjust.ts:191` ไม่ตรวจสมาชิก/สาขา · มีแค่เพดาน+สายอนุมัติ) | **ได้เสมอ** (`point/points-actions.ts:145` · หน้าแต้มเดิม `actions/systems.ts:281` ไม่ผ่านเพดานด้วย) |
@@ -280,7 +280,7 @@ GET `/settings/visibility` → `{ allBranches }` (ปกติ `false`) · `true
 | **ประทับตรา** `stamps.add` (ครบใบ = จ่ายรางวัลทันที) | 3 | ตามสวิตช์ (AL:110 · `stamp/service.ts:878`) | ตามสวิตช์ (ด่านในบริการ) · ไม่บังคับ PIN ของใบ | ไม่มีปุ่ม |
 | **ยกเลิกตรา** `stamps.void` | 3 | ตามสวิตช์ (AL:55) | **ได้เสมอ** (`stamp/service.ts:977` ตรวจแค่สิทธิ์จัดการตรา) | ไม่มีปุ่ม |
 | **แลกรางวัล** `rewards.redeem` (ตัดแต้ม/ตรา) | 3 | ตามสวิตช์ (AL:145 `assertRedeemFor`) | ตามสวิตช์ (ด่านเดียวกัน) · เครื่องมือรุ่นแรก `reward_redeem` = **ได้เสมอ** (`ai/proposals.ts:1535`) | **ได้เสมอ** (หน้าแลกของระบบรางวัลเดิม `actions/systems.ts:207`) |
-| **ส่งมอบของ** `rewards.fulfil` | 3 | ตามสวิตช์ (AL:60 `visibleRedemption`) | **ได้เสมอ** เมื่อรู้รหัสใบ (`reward/v2.ts:525` ตรวจแค่สิทธิ์) | **ได้เสมอ** (`reward-actions.ts:134`) |
+| **ส่งมอบของ** `rewards.fulfil` | 4 | ตามสวิตช์ (AL:60 `visibleRedemption`) | **ได้เสมอ** เมื่อรู้รหัสใบ (`reward/v2.ts:525` ตรวจแค่สิทธิ์) | **ได้เสมอ** (`reward-actions.ts:134`) |
 | **ยกเลิกการแลก** `rewards.cancel` (คืนแต้ม/ตรา) | 4 | ตามสวิตช์ (AL:60) | **ได้เสมอ** (`reward/v2.ts:629`) | **ได้เสมอ** (`reward-actions.ts:147`) |
 | **ออก voucher** `vouchers.issue` | 3 | ยังไม่เปิด (404) | **ไม่ได้** (`voucher/service.ts:622` `ownBranches: true`) | **ไม่ได้** (บริการเดียวกัน) |
 | **ยกเลิก voucher** `vouchers.cancel` | 4 | ยังไม่เปิด (404) | **ได้เสมอ** (`voucher/service.ts:1086` ตรวจแค่สิทธิ์จัดการโปร) | มี action ไม่มีปุ่ม — ได้เสมอ (`voucher/voucher-actions.ts:158`) |

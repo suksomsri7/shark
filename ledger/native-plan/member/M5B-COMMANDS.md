@@ -45,7 +45,7 @@
 | `rewards.list` | GET `/rewards` | `member.loyalty.fulfil` | 1 | `member_rewards_list` (มีแล้ว) |
 | `rewards.redeem` | POST `/members/{id}/rewards/redeem` | `member.loyalty.fulfil` + มองเห็นสมาชิก | 3 | `member_rewards_redeem` (มีแล้ว) |
 | `giftcards.settings.get` | GET `/giftcards/settings` | คีย์ `member.*` ตัวใดก็ได้ | 1 | `member_giftcard_settings` (ขอใหม่) |
-| `giftcards.balance` | GET `/giftcards/{number}/balance` | คีย์ `member.*` ตัวใดก็ได้ | 1 | `member_giftcard_balance` (มีแล้ว) |
+| `giftcards.balance` | GET `/giftcards/{number}/balance` | คีย์ `member.*` ตัวใดก็ได้ | 2 (เขียนตัวนับการค้นเลขบัตร) | `member_giftcard_balance` (มีแล้ว) |
 | `giftcards.sell` | POST `/giftcards` | `member.giftcard.sell` | 3 | `member_giftcards_sell` (มีแล้ว) |
 | `giftcards.reload` | POST `/giftcards/{number}/reload` | `member.giftcard.sell` | 3 | `member_giftcard_reload` (ขอใหม่) |
 | `giftcards.postings.pending` | GET `/giftcards/postings/pending` | `member.giftcard.manage` | 1 | `member_giftcards_unposted` (ขอใหม่) |
@@ -57,6 +57,7 @@
 งานเขียนทุกตัวต้องมี `Idempotency-Key` · **503 = ยังไม่รู้ผล** → ส่งรหัสเดิม เนื้อเดิมซ้ำได้เสมอ (ยังไม่เกิด = ทำใหม่ · เกิดแล้ว = ได้ผลเดิม) · 409 `state_conflict` และ 422 = ปฏิเสธแน่นอน ไม่มีอะไรถูกบันทึก
 
 ## 1. `wallet.get` — ช่องที่เพิ่ม
+- รอบ 17 (27 ธ.ค.) — ทางเครื่องมือ AI/MCP: โค้ด voucher ปิดบัง (`V-xxxxAB`) · รหัสรับของไม่ส่ง (ใช้ `id`/`redemptionId` ต่อได้) · โค้ดคูปองทั่วไปของร้านยังส่ง · แอป คีย์ API ของร้าน และลูกค้าเอง = เท่าเดิม · ใช้แบบเดียวกันกับ `vouchers.list/forMember` `rewards.redemptions.list` และข้อความในไทม์ไลน์ (`members.get/activity/history/summary`) — ตาราง `member/api/agent-secrets.ts`
 - `can: { redeem, sellGiftCard }` — สิทธิ์จริงของคนนี้ (`member.loyalty.fulfil` · `member.giftcard.sell`)
 - `vouchers[].minSatang` — ขั้นต่ำของบิล · ไม่มี = `null`
 
