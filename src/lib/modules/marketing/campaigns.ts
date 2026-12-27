@@ -25,8 +25,9 @@ import { sha256 } from "@/lib/core/hash";
 import { getSmsProvider, SMS_COST_SATANG } from "@/lib/core/sms";
 import { sendPushToCustomerTokens } from "@/lib/core/push";
 import { emitOutboxOutsideTx } from "@/lib/core/outbox";
-import { logOps } from "@/lib/core/ops";
+import { errDetail, logOps } from "@/lib/core/ops";
 import {
+  campaignOwner,
   MEMBER_LIMITS,
   memberLimitError,
   canReadMember,
@@ -200,12 +201,17 @@ type CampaignRow = {
   scheduledAt: Date | null;
   sentAt: Date | null;
   createdAt: Date;
+  updatedAt: Date;
 };
 
+/** แคมเปญนี้เป็นของระบบสมาชิกของผู้เรียกไหม (ใบเก่าที่ไม่ได้บันทึกเจ้าของไว้เลย = เห็นได้เหมือนเดิม) */
+const ownsRow = (ctx: CampaignCtx, row: CampaignRow): boolean => (campaignOwner(row) ?? ctx.memberSystemId) === ctx.memberSystemId;
+
+/** 🔴 ทุกทางที่รับรหัสแคมเปญผ่านตัวนี้: ของร้านอื่น ระบบการตลาดอื่น หรือระบบสมาชิกอื่น = ไม่พบ */
 async function loadRow(ctx: CampaignCtx, id: string): Promise<CampaignRow> {
-  const row = await prisma.mktCampaign.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId } });
-  if (!row) throw new MemberNotFoundError("ไม่พบแคมเปญนี้ — อาจถูกลบไปแล้ว");
-  return row as unknown as CampaignRow;
+  const row = await prisma.mktCampaign.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId } }) as unknown as CampaignRow | null;
+  if (!row || !ownsRow(ctx, row)) throw new MemberNotFoundError("ไม่พบแคมเปญนี้ — อาจถูกลบไปแล้ว");
+  return row;
 }
 
 /** นิยามกลุ่มเป้าหมายที่ **แช่แข็งไว้ตอนสร้าง** — cron ส่งแทนได้โดยไม่ต้องมีสิทธิ์ของคนกดปุ่ม */
@@ -341,6 +347,7 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
   await prisma.mktCampaign.update({
     where: { id: row.id },
     data: {
+      memberSystemId: ctx.memberSystemId, // ใบรุ่นแรกเก็บเจ้าของไว้ใน segmentJson ซึ่งกำลังถูกเขียนทับ
       name: v.name,
       channel: v.channels[0]!,
       channels: v.channels,
@@ -611,7 +618,7 @@ async function buildPlan(
 async function attachedVoucherValue(ctx: CampaignCtx, row: CampaignRow): Promise<number> {
   if (!row.attachVoucherTemplateId) return 0;
   const tpl = await prisma.voucherTemplate.findFirst({
-    where: { id: row.attachVoucherTemplateId, tenantId: ctx.tenantId },
+    where: { id: row.attachVoucherTemplateId, tenantId: ctx.tenantId, systemId: row.memberSystemId ?? ctx.memberSystemId },
     select: { value: true },
   });
   return tpl?.value ?? 0;
@@ -754,12 +761,36 @@ async function couponToSend(ctx: CampaignCtx, row: CampaignRow): Promise<string>
   throw new CampaignCouponError("ยังไม่ได้ส่ง — ข้อความใช้ {voucher} แต่โค้ดคูปองของแคมเปญนี้ไม่มีในระบบคูปองของร้าน · แก้โค้ดคูปองหรือเอา {voucher} ออกจากข้อความ แล้วส่งอีกครั้ง");
 }
 
-/** แคมเปญที่ตั้งเวลาไว้แต่ส่งไม่ได้เพราะโค้ดคูปอง: กลับเป็นร่าง (แก้ได้ · ไม่ถูกลองซ้ำเงียบ ๆ ทุกชั่วโมง) + แจ้งคนตั้งเวลา · ล้มเองไม่ลากแคมเปญอื่น */
+const COUPON_OPS = "campaign-coupon";
+
+/**
+ * แคมเปญที่ตั้งเวลาไว้แต่ส่งไม่ได้เพราะโค้ดคูปอง: กลับเป็นร่าง (แก้ได้ · ไม่ถูกลองซ้ำเงียบ ๆ ทุกชั่วโมง) + แจ้งคนตั้งเวลา · ไม่โยน (ไม่ลากแคมเปญอื่น) และไม่เงียบ
+ *   สถานะกับบันทึกเหตุสำเร็จหรือล้มด้วยกัน — แจ้งเตือนทำทีหลัง
+ *   ถอยเฉพาะแถวที่ยังเหมือนตอนตัดสิน: คนเพิ่งแก้โค้ด/ข้อความ/เวลา = ไม่แตะ รอบถัดไปตัดสินใหม่จากของใหม่
+ */
 async function backToDraft(ctx: CampaignCtx, row: CampaignRow, reason: string): Promise<void> {
-  const res = await prisma.mktCampaign.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, status: "SCHEDULED" }, data: { status: "DRAFT", scheduledAt: null } });
-  if (res.count === 0) return;
-  await prisma.appNotification.create({ data: { tenantId: ctx.tenantId, ...(ctx.actorUserId ? { recipientUserId: ctx.actorUserId } : {}), title: `แคมเปญ "${row.name}" ยังไม่ได้ส่งตามเวลา`, body: reason } });
-  await logOps("WARN", "campaign-coupon", "แคมเปญตั้งเวลาไม่ได้ส่ง: โค้ดคูปองไม่มีจริง", { tenantId: ctx.tenantId, detail: `campaignId=${row.id}` });
+  const tenantId = ctx.tenantId;
+  const detail = `campaignId=${row.id}`;
+  try {
+    const done = await prisma.$transaction(async (tx) => {
+      const res = await tx.mktCampaign.updateMany({
+        where: { id: row.id, tenantId, status: "SCHEDULED", couponCode: row.couponCode, updatedAt: row.updatedAt },
+        data: { status: "DRAFT", scheduledAt: null },
+      });
+      if (res.count === 0) return false;
+      await tx.opsEvent.create({ data: { level: "WARN", source: COUPON_OPS, message: "แคมเปญตั้งเวลาไม่ได้ส่ง: โค้ดคูปองไม่มีจริง — กลับเป็นร่าง", detail, tenantId } });
+      return true;
+    });
+    if (!done) return;
+  } catch (e) {
+    await logOps("WARN", COUPON_OPS, "ถอยแคมเปญที่โค้ดคูปองไม่มีจริงกลับเป็นร่างไม่ได้ — รอบถัดไปลองใหม่", { tenantId, detail: `${detail} ${errDetail(e)}` });
+    return;
+  }
+  try {
+    await prisma.appNotification.create({ data: { tenantId, ...(ctx.actorUserId ? { recipientUserId: ctx.actorUserId } : {}), title: `แคมเปญ "${row.name}" ยังไม่ได้ส่งตามเวลา`, body: reason } });
+  } catch (e) {
+    await logOps("WARN", COUPON_OPS, "แจ้งคนตั้งเวลาว่าแคมเปญกลับเป็นร่างไม่ได้", { tenantId, detail: `${detail} ${errDetail(e)}` });
+  }
 }
 
 async function runSend(
@@ -1015,7 +1046,7 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number } = {}
       sent += r.sent;
     } catch (e) {
       // ร้านนี้ส่งไม่ได้ (เพดานเต็ม/ข้อมูลไม่ครบ) → ไปต่อร้านถัดไป
-      if (row && e instanceof CampaignCouponError) await backToDraft(ctx, row, e.message).catch(() => undefined);
+      if (row && e instanceof CampaignCouponError) await backToDraft(ctx, row, e.message);
     }
   }
   return { campaigns, sent };
@@ -1269,11 +1300,12 @@ export async function campaignStats(ctx: CampaignCtx, actor: MemberActor, id: st
 
 export async function listCampaignsV2(ctx: CampaignCtx, actor: MemberActor): Promise<CampaignListRow[]> {
   requireRead(actor);
-  const rows = (await prisma.mktCampaign.findMany({
-    where: { tenantId: ctx.tenantId, systemId: ctx.systemId },
+  const found = (await prisma.mktCampaign.findMany({
+    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, OR: [{ memberSystemId: ctx.memberSystemId }, { memberSystemId: null }] },
     orderBy: { createdAt: "desc" },
     take: 200,
   })) as unknown as CampaignRow[];
+  const rows = found.filter((r) => ownsRow(ctx, r));
   const stats = await collectStats(ctx.tenantId, rows.map((r) => r.id));
 
   return rows.map((r) => {
