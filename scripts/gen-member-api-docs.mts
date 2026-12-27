@@ -823,7 +823,7 @@ const OP_NOTES: Record<string, string> = {
   "consents.set":
     "**Where consent came from.** Called with an API key or over MCP, the answer is always recorded with source `API` (shown to the shop as \"ผ่านระบบภายนอก\"). `source` can be left out; another listed value is accepted but not used, and a value outside the list answers 422 with nothing written.",
   "campaigns.update":
-    "**When an edit returns a scheduled campaign to draft.** If the campaign's stored `scheduledAt` is in the past and the call does not set a new time in the future, the campaign goes back to `DRAFT` with no `scheduledAt`, so the edit never sends it. The same happens to a campaign scheduled before campaigns were separated by member system (the hourly job never sent those), even when its time is still in the future, unless the call sets a different future time. The answer then also carries `note` (English) and `note_th` (Thai) next to `id`; send a future `scheduledAt` to schedule it again.",
+    "**When an edited campaign will not be sent on its own.** If the stored `scheduledAt` is in the past and the call does not set a new time in the future, the campaign goes back to `DRAFT` with no `scheduledAt`. A campaign created before campaigns were separated by member system is different: the hourly job never sends it, and editing it (any number of times, also with a past time or the same time again) keeps its status and time but does not change that; only setting a different future time does, and then it is sent at that time. In both cases the answer also carries `note` (English) and `note_th` (Thai) next to `id`.",
 };
 
 function signupSection(ops: ApiOp[]): string[] {

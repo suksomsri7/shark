@@ -335,20 +335,21 @@ export async function createCampaignV2(ctx: CampaignCtx, actor: MemberActor, inp
   return { id: row.id };
 }
 
-/** เพิ่มในคำตอบเมื่อการแก้ทำให้แคมเปญที่ตั้งเวลาไว้กลับเป็นร่าง */
+/** เพิ่มในคำตอบเมื่อบันทึกแล้วแคมเปญที่มีเวลาส่งจะไม่ถูกส่งเอง */
 const LAPSED_NOTE = {
   note: "The send time has already passed - the campaign is back to draft and will not be sent. Set a new time to send it.",
   note_th: "เวลาส่งเดิมผ่านไปแล้ว — กลับเป็นร่าง ตั้งเวลาใหม่เพื่อส่ง",
 };
 const OWNERLESS_NOTE = {
-  note: "This campaign was scheduled before campaigns were separated by member system - it is back to draft and will not be sent. Set a new time to send it.",
-  note_th: "แคมเปญนี้ตั้งเวลาไว้ก่อนระบบแยกแคมเปญตามระบบสมาชิก — กลับเป็นร่าง ตั้งเวลาใหม่เพื่อส่ง",
+  note: "This campaign was scheduled before campaigns were separated by member system - it will not be sent on its own. Set a different future time to send it.",
+  note_th: "แคมเปญนี้ตั้งเวลาไว้ก่อนระบบแยกแคมเปญตามระบบสมาชิก — ระบบจะไม่ส่งใบนี้เอง ตั้งเวลาใหม่ (เวลาอื่นในอนาคต) เพื่อส่ง",
 };
 
 /**
  * 🔴 การแก้เฉย ๆ ต้องไม่ทำให้ใบที่รอบส่งไม่ส่งกลายเป็นใบที่ถูกส่งเอง
- *    เวลาเดิมผ่านไปแล้ว (รอบส่งส่งไม่ได้หรือข้ามมาตลอด) และไม่มีเวลาใหม่ในอนาคต = กลับเป็นร่าง
- *    ใบรุ่นแรกที่ไม่มีเจ้าของ รอบส่งข้ามเสมอ แต่การแก้บันทึกเจ้าของให้ ⇒ คงเวลาได้เฉพาะเมื่อผู้เรียกตั้งเวลาใหม่ในอนาคตเอง
+ *    ใบมีเจ้าของ: เวลาเดิมผ่านไปแล้วและไม่มีเวลาใหม่ในอนาคต = กลับเป็นร่าง
+ *    ใบรุ่นแรก (คอลัมน์ `memberSystemId` ว่าง) รอบส่งข้ามเสมอ ⇒ **ห้ามเติมคอลัมน์นี้** จนกว่าผู้เรียกจะตั้งเวลาอื่นในอนาคตเอง —
+ *    เติมเมื่อไร คำสั่งถัดไปที่พกเวลาอดีตหรือกดส่งจะกลายเป็นส่งจริง · เจ้าของจำไว้ใน `segmentJson` (`campaignOwner` อ่านได้)
  *    (ช่องเสียบเติมเวลาเดิมมาให้เมื่อผู้เรียกไม่ส่ง ⇒ ที่นี่ "เวลาเท่าเดิม" = ไม่ได้ตั้งใหม่)
  */
 export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id: string, input: SaveCampaignInput): Promise<{ id: string; note?: string; note_th?: string }> {
@@ -362,13 +363,14 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
   const seg = await segmentSnapshot(ctx, actor, input);
   const now = Date.now();
   const past = (d: Date | null): boolean => d !== null && d.getTime() <= now;
-  const lapsed = past(v.scheduledAt) && (past(row.scheduledAt) || !row.memberSystemId);
-  const ownerless = !row.memberSystemId && v.scheduledAt !== null && v.scheduledAt.getTime() === row.scheduledAt?.getTime();
-  const scheduledAt = lapsed || ownerless ? null : v.scheduledAt;
+  const newTime = v.scheduledAt !== null && !past(v.scheduledAt) && v.scheduledAt.getTime() !== row.scheduledAt?.getTime();
+  const ownerless = !row.memberSystemId && !newTime;
+  const lapsed = !ownerless && past(v.scheduledAt) && past(row.scheduledAt);
+  const scheduledAt = lapsed ? null : v.scheduledAt;
   await prisma.mktCampaign.update({
     where: { id: row.id },
     data: {
-      memberSystemId: ctx.memberSystemId, // ใบรุ่นแรกเก็บเจ้าของไว้ใน segmentJson ซึ่งกำลังถูกเขียนทับ
+      memberSystemId: ownerless ? null : ctx.memberSystemId,
       name: v.name,
       channel: v.channels[0]!,
       channels: v.channels,
@@ -376,7 +378,7 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
       variantB: v.variantB ? asJson(v.variantB) : Prisma.DbNull,
       holdoutPct: v.holdoutPct,
       segmentId: seg.segmentId,
-      segmentJson: seg.segmentJson,
+      segmentJson: ownerless ? asJson({ ...(seg.segmentJson as Record<string, unknown>), memberSystemId: ctx.memberSystemId }) : seg.segmentJson,
       attachVoucherTemplateId: input?.attachVoucherTemplateId?.trim() || null,
       couponCode,
       scheduledAt,
@@ -385,7 +387,7 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
       message: v.content.line ?? v.content.sms ?? v.content.email?.body ?? "",
     },
   });
-  return { id: row.id, ...(lapsed ? LAPSED_NOTE : ownerless ? OWNERLESS_NOTE : {}) };
+  return { id: row.id, ...(lapsed ? LAPSED_NOTE : ownerless && scheduledAt ? OWNERLESS_NOTE : {}) };
 }
 
 function toDto(row: CampaignRow): CampaignDto {

@@ -38,7 +38,7 @@ function shopTime(d: Date): string {
 
 type Ask = { opId: string; input: Record<string, unknown>; params: Record<string, string>; tenantId: string; systemId: string };
 
-/** แคมเปญ: ตามที่ `updateCampaignV2`/`sendDueCampaigns` ทำจริง — แก้แล้วเวลาเดิมในอนาคตคงอยู่ (แถวที่มีเวลา = ตั้งเวลาส่ง) · เวลาที่ผ่านไปแล้ว หรือใบรุ่นแรกที่ไม่มีเจ้าของ = กลับเป็นร่าง (ทางเครื่องมือส่งเวลาใหม่ไม่ได้) */
+/** แคมเปญ: ตามที่ `updateCampaignV2`/`sendDueCampaigns` ทำจริง — แก้แล้วเวลาเดิมในอนาคตคงอยู่ (แถวที่มีเวลา = ตั้งเวลาส่ง) · เวลาที่ผ่านไปแล้ว = กลับเป็นร่าง · ใบรุ่นแรกที่ไม่มีเจ้าของ = รอบส่งข้ามเสมอ (ทางเครื่องมือส่งเวลาใหม่ไม่ได้) */
 async function campaignStatus({ opId, input, params, tenantId, systemId }: Ask): Promise<string[]> {
   const c = await storedCampaign(tenantId, systemId, params.id);
   if (!c) return [UNKNOWN_SEND_STATUS];
@@ -53,13 +53,13 @@ async function campaignStatus({ opId, input, params, tenantId, systemId }: Ask):
   const out = [
     !at
       ? "ร่าง — ยังไม่ส่ง"
-      : c.scheduledAt!.getTime() <= Date.now()
-        ? `⚠ เวลาส่งเดิม ${at} ผ่านไปแล้ว — แก้แล้วกลับเป็นร่าง ไม่ส่งจนกว่าจะตั้งเวลาใหม่`
-        : !c.memberSystemId
-          ? `⚠ ตั้งเวลาส่งไว้ ${at} ก่อนระบบแยกแคมเปญตามระบบสมาชิก — แก้แล้วกลับเป็นร่าง ไม่ส่งจนกว่าจะตั้งเวลาใหม่`
-        : c.status === "DRAFT"
-          ? `⚠ ร่างนี้มีเวลาส่ง ${at} ค้างอยู่ — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`
-          : `⚠ ตั้งเวลาส่งไว้ ${at} — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`,
+      : !c.memberSystemId
+        ? "⚠ แคมเปญนี้ตั้งเวลาไว้ก่อนระบบแยกแคมเปญตามระบบสมาชิก — ระบบจะไม่ส่งใบนี้เอง ตั้งเวลาใหม่ (เวลาอื่นในอนาคต) เพื่อส่ง"
+        : c.scheduledAt!.getTime() <= Date.now()
+          ? `⚠ เวลาส่งเดิม ${at} ผ่านไปแล้ว — แก้แล้วกลับเป็นร่าง ไม่ส่งจนกว่าจะตั้งเวลาใหม่`
+          : c.status === "DRAFT"
+            ? `⚠ ร่างนี้มีเวลาส่ง ${at} ค้างอยู่ — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`
+            : `⚠ ตั้งเวลาส่งไว้ ${at} — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`,
   ];
   // ช่องเสียบของแคมเปญ (`member-api-ports.ts` `update`) ไม่พาเงื่อนไขที่ตั้งเองไปด้วย ⇒ ไม่ส่งกลุ่มมา = บันทึกเป็นสมาชิกทุกคน
   const own = (c.segmentJson as { definition?: { groups?: unknown } } | null)?.definition?.groups;
