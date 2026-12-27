@@ -328,7 +328,7 @@ chk("LK.16", "ชื่อบัญชีจำนวนมากไม่ช้
 
 // ═══ ST — สิ่งที่จะส่งเองหรือส่งอยู่: การ์ดบอกสถานะจริงจากฐาน ═══
 const FUTURE = new Date("2099-12-31T02:00:00Z"), PAST = new Date("2020-01-02T02:30:00Z");
-const camp = (x: Any) => ({ id: ID, memberSystemId: "sys", status: "DRAFT", scheduledAt: null, segmentId: null, segmentJson: {}, content: { line: "เดิม" }, variantB: null, couponCode: null, attachVoucherTemplateId: null, ...x });
+const camp = (x: Any) => ({ id: ID, memberSystemId: "sys", status: "DRAFT", scheduledAt: null, segmentId: null, segmentJson: {}, channel: "LINE", message: "เดิม", channels: ["LINE"], content: { line: "เดิม" }, variantB: null, couponCode: null, attachVoucherTemplateId: null, ...x });
 const stCard = async (x: Any, tool = "campaign_update", args: Any = { campaignId: ID, name: "ชื่อที่ผู้เรียกพิมพ์" }) => { stored.mktCampaign = x ? [camp(x)] : []; const c = await card(tool, args); stored.mktCampaign = []; return c; };
 const headAt = (c: Card, t: string) => { const h = rows(c)[0]!; const i = h.indexOf(t); return i > 0 && i + t.length <= 200 && (!h.includes("ชื่อที่ผู้เรียกพิมพ์") || i < h.indexOf("ชื่อที่ผู้เรียกพิมพ์")) && h.indexOf("แคมเปญ:") < i; };
 const inBody = (c: Card, t: string, label = "คำเตือน") => rows(c).slice(1).includes(`${label}: ${t}`);
@@ -948,6 +948,42 @@ chk("PT.11", "ยืนยันการ์ดแล้วใบจะไม่
   const q2 = { ในหน้าต่าง: await rc(own(), [], due()), เกือบครบ: await rc(own(), [], due(46 * HOURLY)), เกินหน้าต่าง: await rc(own(), [], due(48 * HOURLY)), หกสิบวัน: await rc(own(), [], due(60 * DAYS)) }, half2 = await rc(own({ sendStartedAt: PASTD }), [{ ...v1Recip("p02"), status: "SENT", channel: "EMAIL", variant: "A", sentAt: PASTD }], due(49 * HOURLY)); limits = null;
   for (const [k, x] of Object.entries(q2)) console.log(`    [เกินโควตาต่อวัน ${k}] ${brief(x)}`);
   chk("SD.8", "ผู้รับเกินเพดานต่อวัน: ภายใน 48 ชม. จากเวลาที่ตั้ง = ยังรอรอบถัดไป + WARN · เกิน = กลับเป็นร่าง ล้างเวลา แจ้งคนตั้งเวลา + บันทึกเหตุครั้งเดียว ไม่ส่งใคร · ส่งไปบ้างแล้วค้าง = ปิดเป็นส่งไม่ครบเหมือนเดิม", [q2.ในหน้าต่าง, q2.เกือบครบ].every((x) => x.mails.length === 0 && x.c.status === "SCHEDULED" && x.c.scheduledAt !== null && told(x).length === 0 && opsOf(x).length === 1) && [q2.เกินหน้าต่าง, q2.หกสิบวัน].every((x) => x.mails.length === 0 && x.r.length === 0 && x.c.status === "DRAFT" && x.c.scheduledAt === null && told(x).length === 1 && /48 ชั่วโมง/.test(told(x)[0]!) && opsOf(x).length === 1) && half2.c.status === "SENT" && told(half2)[0]?.includes("ส่งไม่ครบ"), [...Object.values(q2), half2].map(brief).join(" ‖ "));
+
+  // ── S1: คนแก้ใบที่ส่งค้าง ตอนรอบใหม่อ่านใบแล้วแต่ยังไม่จอง — "คนกดส่งเองค้าง" ต้องไม่กลับมา (แทรก PATCH ก่อนทุกคำสั่งฐานทีละจุด) ──
+  staff = { u: { ...ST, userId: "u", role: "OWNER" } };
+  const gone1 = { sendClaimBy: "u", sendStartedAt: new Date(Date.now() - HOURLY) }, STALE: [string, Any][] = [["โปรเซสตาย", { ...gone1, sendClaimedAt: gone1.sendStartedAt, sendClaimId: "ดับ" }], ["ปล่อยใบหลังล้ม", { ...gone1, sendClaimedAt: null, sendClaimId: null }]];
+  const draftOf = { status: "DRAFT", scheduledAt: null, scheduledBy: null }, STUCK3: [string, (x: Any) => Any][] = [["รุ่นเก่า ร่าง", (x) => old({ ...draftOf, ...x })], ["รุ่นเก่า ตั้งเวลาอดีต", (x) => old(x)], ["มีเจ้าของ ร่าง", (x) => own({ ...draftOf, ...x })]];
+  const rewrite = () => MKT.updateCampaignV2(mctx, mOwner, ID, { name: "แก้แล้ว", channels: ["EMAIL"], content: { email: { subject: "ส", body: "ยังไม่พร้อมส่ง" } } }).then((v: Any) => v, () => null);
+  const s11: string[] = [], s11own: string[] = []; let hits11 = 0;
+  for (const [k, make] of STUCK3) for (const [why, x] of STALE) for (const [who, go] of [["งานตามเวลา", due()], ["กดส่งซ้ำ", send()]] as [string, (d: Any) => Promise<Any>][]) {
+    const plain11 = await rc(make(x), [], (d) => go(d)); if (plain11.mails.length !== 4 || plain11.c.status !== "SENT") s11own.push(`${k} ${why} ${who}: ${brief(plain11)}`);
+    for (let at11 = 0, more = true; more; at11++) {
+      let i = 0, busy = false, saved: Any = null, first11 = 0; more = false;
+      const x11 = await rc(make(x), [], async (d) => { onOp = async () => { if (busy || more || i++ !== at11) return; more = busy = true; saved = await rewrite(); busy = false; }; await go(d).catch(() => null); onOp = null; first11 = table!.r.filter((q) => q.status === "SENT").length; return due(HOURLY)(d); });
+      if (!saved) continue;
+      hits11++; if (first11 || x11.mails.length || x11.c.sendClaimBy !== null || x11.c.sendStartedAt !== null) s11.push(`${k} ${why} ${who} จุด ${at11}: ส่ง ${x11.mails.length} ${j([x11.c.sendClaimBy, x11.c.sendStartedAt])}`);
+    }
+  }
+  chk("SD.11", `ใบส่งค้างถูกแก้สำเร็จระหว่างรอบใหม่อ่านกับจอง (${STUCK3.length} ใบ × ${STALE.length} แบบค้าง × งานตามเวลา/กดส่งซ้ำ · ${hits11} จุดแทรก): รอบนั้นและรอบถัดไปส่ง 0 ฉบับ สองช่องว่าง`, hits11 >= 24 && s11.length === 0, `${s11.length} จุด: ${s11.join(" ‖ ")}`);
+  chk("SD.12", "ตัวควบคุม: ไม่มีคนแก้ = รับช่วงใบค้างแล้วส่งครบ ทั้งงานตามเวลาและกดส่งซ้ำ", s11own.length === 0, s11own.join(" ‖ "));
+  // จองได้แล้วพบว่าเนื้อหาเปลี่ยน (ผู้เขียนที่ไม่ล้างสองช่อง): ปล่อยใบโดยไม่ทิ้งรอยส่งค้าง
+  const s13: string[] = [];
+  for (const [k, from] of [["ตั้งเวลา", own()], ["ร่างค้าง", own({ ...draftOf, ...STALE[1]![1] })]] as [string, Any][]) { const x = await rc(from, [], due(), once(inPlan, (c) => { touch(c, { content: { email: { subject: "ส", body: "ใหม่" } } }); })); if (x.mails.length || ["sendClaimedAt", "sendClaimId", "sendClaimBy", "sendStartedAt"].some((f) => x.c[f] !== null)) s13.push(`${k}: ${brief(x)} ${j([x.c.sendClaimBy, x.c.sendStartedAt])}`); }
+  chk("SD.13", "จองแล้วพบว่าเนื้อหาเปลี่ยน: ไม่ส่งใคร ปล่อยใบ ช่องจองทั้งสี่ว่าง (ไม่ขึ้นว่าส่งค้าง)", s13.length === 0, s13.join(" ‖ "));
+
+  // ── N-a: ปิดใบ "ส่งไม่ครบ" ต้องไม่ทับงานของคนที่เพิ่งแก้ ──
+  const got1 = [{ ...v1Recip("p02"), status: "SENT", channel: "EMAIL", variant: "A", sentAt: PASTD }], tooOld = own({ ...draftOf, sendClaimBy: "u", sendStartedAt: new Date(Date.now() - 50 * HOURLY) });
+  let ans14: Any = null; const raced = await rc(tooOld, got1, due(), once((m, o) => m === "mktRecipient" && o === "count", async () => { ans14 = await rewrite(); })), closed14 = await rc(tooOld, got1, due());
+  chk("SD.14", "ใบส่งค้างเกินกำหนดถูกแก้สำเร็จตอนกำลังจะปิดเป็นส่งไม่ครบ: คงเป็นร่างของคนแก้ ไม่แจ้ง · ตัวควบคุม: ไม่มีคนแก้ = ปิด + แจ้ง", ans14?.id === ID && raced.c.status === "DRAFT" && raced.c.name === "แก้แล้ว" && told(raced).length === 0 && opsOf(raced).length === 0 && closed14.c.status === "SENT" && told(closed14).length === 1, `${brief(raced)} ‖ ${brief(closed14)}`);
+  staff = null;
+
+  // ── N-c: ใบจากหน้าการตลาดรุ่นแรกที่เป็นร่าง ──
+  const CANT = "แคมเปญรุ่นเก่านี้ส่งไม่ได้ — สร้างแคมเปญใหม่เพื่อส่ง", g1 = v1Row(), e1 = await patch(g1, { name: "ข" }), e2 = await patch(e1.after, { name: "ค" }), e3 = await patch(v1Row({ status: "SCHEDULED", scheduledAt: FUTURE }), { scheduledAt: null }), e4 = await patch(old(draftOf), { name: "ข" });
+  chk("SD.15", "แก้ใบรุ่นแรกที่ไม่มีเวลาส่ง (ครั้งแรก · ครั้งที่สอง · ล้างเวลา): คำตอบบอกว่าส่งไม่ได้ ให้สร้างใบใหม่ (อังกฤษ + ไทย) · ร่างรุ่นเก่าที่กดส่งได้ = ไม่มีหมายเหตุ", [e1, e2, e3].every((x) => x.out === "ok" && x.after.status === "DRAFT" && x.reply.note_th === CANT && /cannot be sent.*new campaign/.test(x.reply.note)) && e4.out === "ok" && e4.reply.note_th === undefined, j([e1, e2, e3, e4].map((x) => [x.out, x.reply])));
+  const gCards = [await stCard(g1), await stCard(e1.after), await stCard({ ...e1.after, memberSystemId: "sys", scheduledAt: FUTURE }), await stCard(old(draftOf))];
+  chk("SD.16", "การ์ดแก้ใบรุ่นแรก (ยังไม่เคยแก้ · แก้แล้ว · มีเวลา): เตือนว่าส่งไม่ได้ ไม่ใช่แค่ร่าง · ร่างรุ่นเก่าที่กดส่งได้ = ร่างตามเดิม", gCards.slice(0, 3).every((c) => headAt(c, `⚠ ${CANT}`) && inBody(c, `⚠ ${CANT}`) && !c.full.includes("ร่าง — ยังไม่ส่ง")) && inBody(gCards[3]!, "ร่าง — ยังไม่ส่ง", "สถานะการส่ง"), gCards.map((c) => c.full).join(" ‖ "));
+  stored.mktCampaign = [mailRow()]; const tryIt = (await runOp(MEMBER_OPS.find((o: Any) => o.id === "campaigns.testSend"), API, { input: {}, params: { id: ID }, requestId: "r" })).data; stored.mktCampaign = [];
+  chk("SD.17", "ทดสอบส่งที่ไม่มีอีเมลออก: มี note_th คู่กับ note เดิม", tryIt.sent === false && /[ก-๙]/.test(tryIt.note) && tryIt.note_th === tryIt.note, j(tryIt));
 
   // ── N2: การจองหมดอายุแล้วคนแก้ใบ ระหว่างที่ผู้ส่งช้ายังไม่ตาย ──
   const cut = async (input: Any, from: Any) => { let once2 = true; return rc(from, [], async (d) => MKT.sendCampaignV2(mctx, mOwner, ID, { deps: { email: async (q: Any) => { if (once2) { once2 = false; table!.c[0].sendClaimedAt = new Date(Date.now() - 11 * 60_000); await MKT.updateCampaignV2(mctx, mOwner, ID, { name: "แก้แล้ว", channels: ["EMAIL"], content: { email: { subject: "s", body: "ใหม่" } }, ...input }); } return d.email(q); } } })); };
