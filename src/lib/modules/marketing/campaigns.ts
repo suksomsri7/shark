@@ -133,7 +133,9 @@ export type SendRequest = {
 
 export type SendResult = { ok: boolean; error?: string };
 export type SendFn = (req: SendRequest) => Promise<SendResult>;
-export type CampaignDeps = { line?: SendFn; email?: SendFn; sms?: SendFn; push?: SendFn };
+/** `wait` = การรอก่อนลองส่งอีเมลซ้ำ (ฉีดแทนได้เพื่อทดสอบโดยไม่รอจริง) */
+export type CampaignDeps = { line?: SendFn; email?: SendFn; sms?: SendFn; push?: SendFn; wait?: (ms: number) => Promise<void> };
+type Senders = Required<Omit<CampaignDeps, "wait">>;
 
 export type SendCampaignResult = {
   sent: number;
@@ -917,27 +919,58 @@ export async function previewCampaign(ctx: CampaignCtx, actor: MemberActor, id: 
 function mailErrorTh(code = ""): string {
   if (code === "INVALID_HEADER" || code === "NO_RECIPIENT") return "ที่อยู่อีเมลหรือหัวเรื่องใช้ส่งไม่ได้";
   if (code === "TRANSPORT_ERROR") return "ติดต่อผู้ให้บริการอีเมลไม่ได้";
-  const status = code.replace("PROVIDER_", "");
-  return `ผู้ให้บริการอีเมลไม่รับอีเมลฉบับนี้ (${status})${status === "429" ? " — ส่งถี่เกินที่ผู้ให้บริการรับได้" : ""}`;
+  if (code === "PROVIDER_429") return "ผู้ให้บริการอีเมลยังไม่รับเพิ่มในตอนนี้ (ส่งถี่เกินหรือเกินโควตา)";
+  return `ผู้ให้บริการอีเมลไม่รับอีเมลฉบับนี้ (${code.replace("PROVIDER_", "")})`;
 }
 
-function defaultDeps(tenantId: string, systemId: string | null): Required<CampaignDeps> {
+/** ผู้ให้บริการขอให้ช้าลง (429) หรือล่มชั่วคราว (5xx): รอก่อนลองครั้งที่สอง/สาม */
+const MAIL_RETRY_MS = [1_000, 3_000];
+/** `Retry-After` นานกว่านี้ = เกินโควตา ไม่ใช่ส่งถี่ — รอไปก็ไม่ทัน ไม่ลองซ้ำ */
+const RETRY_AFTER_MAX_MS = 5_000;
+/** 🔴 รอรวมต่อรอบ (งานตามเวลาหนึ่งครั้งรวมทุกใบ · กดส่งเองหนึ่งครั้ง): คำขอ/cron มีเวลา 300 วิ รวมงานอื่น — หมดแล้วยิงคนละครั้งเดียว */
+const MAIL_WAIT_TOTAL_MS = 45_000;
+type MailPace = { left: number };
+const mailPace = (): MailPace => ({ left: MAIL_WAIT_TOTAL_MS });
+
+/**
+ * ส่งอีเมลข้อความล้วนหนึ่งฉบับแล้วบอกผลจริง · `retry` = ลองใหม่เมื่อผู้ให้บริการขอให้ช้าลง (กุญแจกันส่งซ้ำเดิม ⇒ ฉบับที่รับไปแล้วไม่ออกซ้ำ) · `code` = รหัสเหตุล้วน (ไม่มีที่อยู่ผู้รับ)
+ * 🔴 ไม่ใช่ `sendEmail`: ตัวนั้นไม่บอกผล ⇒ อีเมลที่ถูกปฏิเสธถูกนับว่าส่งแล้ว
+ */
+export async function sendPlainMail(mail: { to: [string]; subject: string; text: string }, idempotencyKey?: string, retry?: { pace: MailPace; wait: (ms: number) => Promise<void> }): Promise<SendResult & { code?: string }> {
+  // 🔴 import แบบ dynamic โดยตั้งใจ: `core/email` ลากถึง `@/lib/env` ซึ่ง **ตรวจ env ตอนโหลดไฟล์**
+  //    ไฟล์นี้ถูกดึงเข้ากราฟของ `outbox-consumers.ts` (ทะเบียนคิว) ที่ต้องอ่านได้แม้ไม่มี env
+  //    (fitness รัน 2 โหมด · บทเรียน `reference_shark_precommit_fitness_no_env`)
+  const [{ sendEmailRich }, { emailEnabled }] = await Promise.all([import("@/lib/core/email"), import("@/lib/env")]);
+  let after = 0;
+  const viaFetch: typeof fetch = async (url, init) => {
+    const res = await fetch(url, init);
+    after = Number(res.headers?.get("retry-after") ?? 0) * 1_000 || 0;
+    return res;
+  };
+  for (let i = 0; ; i++) {
+    after = 0;
+    // `html` เว้นไว้ = คำขอถึงผู้ให้บริการเป็นข้อความล้วน ผู้ส่ง หัวเรื่อง เนื้อความ เท่ากับ `sendEmail` ทุกช่อง (ข้อสอบ RT.8 เทียบสองตัวกัน) · ไม่มีกุญแจผู้ให้บริการ (dev) = ไม่ฉีด fetch ไม่งั้นข้ามทางจำลองของ `sendEmailRich`
+    const r = await sendEmailRich({ ...mail, ...(idempotencyKey ? { idempotencyKey } : {}) } as unknown as Parameters<typeof sendEmailRich>[0], emailEnabled ? { fetch: viaFetch } : undefined);
+    if (r.ok) return { ok: true };
+    const ms = Math.max(MAIL_RETRY_MS[i] ?? Infinity, after);
+    if (!retry || !/^PROVIDER_(429|5\d\d)$/.test(r.error ?? "") || after > RETRY_AFTER_MAX_MS || ms > retry.pace.left) return { ok: false, error: mailErrorTh(r.error), code: r.error };
+    retry.pace.left -= ms;
+    await retry.wait(ms);
+  }
+}
+
+function defaultDeps(tenantId: string, systemId: string | null, pace: MailPace, wait: CampaignDeps["wait"], refused: Map<string, number>): Senders {
   return {
     line: async (req) => {
       const r = await pushToContact({ tenantId, channel: "LINE", externalUserId: req.to, text: req.body, customerId: req.customerId, systemId });
       return { ok: r.ok, error: r.reason };
     },
     email: async (req) => {
-      // 🔴 import แบบ dynamic โดยตั้งใจ: `core/email` ลากถึง `@/lib/env` ซึ่ง **ตรวจ env ตอนโหลดไฟล์**
-      //    ไฟล์นี้ถูกดึงเข้ากราฟของ `outbox-consumers.ts` (ทะเบียนคิว) ที่ต้องอ่านได้แม้ไม่มี env
-      //    (fitness รัน 2 โหมด · บทเรียน `reference_shark_precommit_fitness_no_env`)
       if (/@phone\.shark\.in\.th$/i.test(req.to)) return { ok: false, error: "สมาชิกคนนี้สมัครด้วยเบอร์โทร ยังไม่มีอีเมลจริง" };
-      const { sendEmailRich } = await import("@/lib/core/email");
-      // 🔴 ไม่ใช่ `sendEmail`: ตัวนั้นไม่บอกผล ⇒ อีเมลที่ถูกปฏิเสธถูกนับว่าส่งแล้ว
-      // `html` เว้นไว้ = คำขอถึงผู้ให้บริการเป็นข้อความล้วน ผู้ส่ง หัวเรื่อง เนื้อความ เท่ากับ `sendEmail` ทุกช่อง (ข้อสอบ EM.1 เทียบสองตัวกัน)
-      const mail = { to: [req.to], subject: req.subject ?? "ข่าวสารจากร้าน", text: req.body };
-      const r = await sendEmailRich({ ...mail, idempotencyKey: `campaign-${sha256(JSON.stringify([req.recipientId, mail]))}` } as unknown as Parameters<typeof sendEmailRich>[0]);
-      return r.ok ? { ok: true } : { ok: false, error: mailErrorTh(r.error) };
+      const mail = { to: [req.to] as [string], subject: req.subject ?? "ข่าวสารจากร้าน", text: req.body };
+      const r = await sendPlainMail(mail, `campaign-${sha256(JSON.stringify([req.recipientId, mail]))}`, { pace, wait: wait ?? ((ms) => new Promise((done) => setTimeout(done, ms))) });
+      if (r.code) refused.set(r.code, (refused.get(r.code) ?? 0) + 1);
+      return { ok: r.ok, error: r.error };
     },
     sms: async (req) => {
       const provider = getSmsProvider();
@@ -1088,11 +1121,11 @@ async function tellScheduler(ctx: CampaignCtx, row: CampaignRow, source: string,
  * แคมเปญที่ตั้งเวลาไว้แต่ส่งไม่ได้จนกว่าคนจะแก้ (โค้ดคูปอง · กลุ่มเป้าหมาย · ใบรุ่นแรก · คนตั้งเวลาไม่มีสิทธิ์แล้ว): กลับเป็นร่าง (แก้ได้ · ไม่ถูกลองซ้ำเงียบ ๆ ทุกชั่วโมง) + แจ้งคนตั้งเวลา · ไม่โยน (ไม่ลากแคมเปญอื่น) และไม่เงียบ
  *   สถานะกับบันทึกเหตุสำเร็จหรือล้มด้วยกัน — แจ้งเตือนทำทีหลัง
  *   ถอย/ปิดเฉพาะแถวที่ยังเหมือนตอนตัดสิน: คนเพิ่งแก้โค้ด/ข้อความ/เวลา = ไม่แตะ รอบถัดไปตัดสินใหม่จากของใหม่
- *   ใบที่มีคนได้รับไปแล้ว (ส่งค้างกลางคัน) กลับเป็นร่างไม่ได้ = ปิดเป็นส่งแล้ว + แจ้งว่าส่งไม่ครบ พร้อมจำนวนที่ออกไปแล้ว/ที่เหลือ (แถวที่เหลือยัง "รอส่ง" ⇒ คนสั่งส่งอีกครั้งได้เฉพาะคนที่เหลือ)
+ *   🔴 ใบที่มีคนได้รับไปแล้ว (นับจากแถวผู้รับเสมอ — `sendStartedAt` ว่างได้: กดส่งเองแล้วสะดุด ใบคืนให้คนตั้งเวลาเดิม) กลับเป็นร่างไม่ได้ = ปิดเป็นส่งแล้ว + แจ้งว่าส่งไม่ครบ พร้อมจำนวนที่ออกไปแล้ว/ที่เหลือ (แถวที่เหลือยัง "รอส่ง" ⇒ คนสั่งส่งอีกครั้งได้เฉพาะคนที่เหลือ)
  */
 async function backToDraft(ctx: CampaignCtx, row: CampaignRow, { message, reason, source, why, open, fix }: CampaignBlockedError, now: Date): Promise<void> {
   const tenantId = ctx.tenantId;
-  const gone = row.sendStartedAt ? await prisma.mktRecipient.count({ where: { tenantId, campaignId: row.id, status: { in: ["SENT", "SENDING"] } } }) : 0;
+  const gone = await prisma.mktRecipient.count({ where: { tenantId, campaignId: row.id, status: { in: ["SENT", "SENDING"] } } });
   const half = gone > 0 || row.status === "SENT";
   let detail = `campaignId=${row.id}`;
   let tally = "", again = "";
@@ -1137,6 +1170,7 @@ async function runSend(
   /** งานตามเวลา: คนที่ออก voucher ให้ไม่ได้เพราะเพดาน/สิทธิ์ ไม่ถูกลองใหม่เอง (รอคนที่มีสิทธิ์สั่ง) */
   auto = false,
   seenVoucher?: string | null,
+  pace: MailPace = mailPace(),
 ): Promise<SendCampaignResult> {
   // แบบ voucher ที่จะออกทั้งรอบ: ตามเวลา/ส่งต่อ = แบบที่คนสั่งยืนยันไว้ (ถูกแก้แล้ว = ไม่ส่ง) · กดส่งเอง = แบบตอนนี้ · แก้แบบระหว่างรอบ = คนที่เหลือไม่ได้ (`issue` ตรวจซ้ำทุกคน)
   const voucher = await attachedVoucher(ctx, row);
@@ -1168,13 +1202,14 @@ async function runSend(
   });
   if (got.count === 0) throw clash();
   let changed = false, marked = false;
+  const { wait, ...senders } = depsIn ?? {}, refused = new Map<string, number>();
   try {
     changed = sendable(await loadRow(ctx, row.id)) !== sendable(row);
     if (changed) throw clash();
     // โปรเซสดับแล้วงานตามเวลาส่งต่อด้วยสิทธิ์คนกด ⇒ ต้องเป็นแบบ voucher ที่เขาเห็นตอนกด (ใบอยู่ในมือรอบนี้ ไม่มีใครแก้แทรกได้)
     marked = !auto && voucher !== null && voucher.mark !== voucherMark(row.segmentJson);
     if (marked) await prisma.mktCampaign.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, sendClaimId: claimId }, data: { segmentJson: asJson(withMark(row.segmentJson, voucher)) } });
-    const done = await deliver(ctx, row, { id: claimId, clock, auto, voucherMark: voucher?.mark ?? null }, actor, now, plans, couponCode, { ...defaultDeps(ctx.tenantId, null), ...(depsIn ?? {}) });
+    const done = await deliver(ctx, row, { id: claimId, clock, auto, voucherMark: voucher?.mark ?? null }, actor, now, plans, couponCode, { ...defaultDeps(ctx.tenantId, null, pace, wait, refused), ...senders });
     return { ...done, voucher: attachedView(actor, row.attachVoucherTemplateId, voucher) };
   } catch (e) {
     // ล้มก่อนจบ = ปล่อยใบ สถานะคงเดิม (ส่งต่อได้ คนที่ได้ไปแล้วไม่ได้ซ้ำ) · คนกดเองเห็นข้อผิดพลาดแล้ว ⇒ ไม่ส่งต่อเอง ใบกลับไปอยู่กับผู้รับผิดชอบเดิม **พร้อมแบบ voucher ที่เขายืนยัน** (ไม่งั้นแบบที่ถูกแก้ผ่านด่านแล้วออกด้วยสิทธิ์เขา) · เนื้อหาเปลี่ยนไปแล้ว = ล้างรอยส่งค้างเหมือนการแก้ใบ (รอยเดิมเป็นของเนื้อหาเก่า) · ถูกยกเลิก/รับช่วงไปแล้ว = ไม่ตรงเงื่อนไข ไม่แตะ
@@ -1182,6 +1217,9 @@ async function runSend(
       .updateMany({ where: { id: row.id, tenantId: ctx.tenantId, sendClaimId: claimId }, data: changed ? SEND_OVER : { ...NOT_SENDING, ...(auto ? {} : { sendClaimBy: row.sendClaimBy, sendStartedAt: row.sendStartedAt, ...(marked ? { segmentJson: asJson(row.segmentJson) } : {}) }) } })
       .catch(() => null);
     throw e;
+  } finally {
+    // บันทึกของ `sendEmailRich` ไม่รู้ว่าเป็นร้านไหน — หนึ่งรายการต่อรอบ มีแค่รหัสเหตุกับจำนวน (ไม่มีที่อยู่ลูกค้า)
+    if (refused.size > 0) await logOps("WARN", "campaign-email", "ผู้ให้บริการไม่รับอีเมลแคมเปญบางฉบับ", { tenantId: ctx.tenantId, detail: `campaignId=${row.id} ${[...refused].map(([code, k]) => `${code}=${k}`).join(" ")}` });
   }
 }
 
@@ -1195,7 +1233,7 @@ const settleUnknown = async (db: { mktRecipient: Prisma.TransactionClient["mktRe
   (await db.mktRecipient.updateMany({ where: { tenantId: ctx.tenantId, campaignId, status: "SENDING" }, data: { status: "SKIPPED", error: UNKNOWN_OUTCOME_TH } })).count;
 
 /** ส่งใบที่จองแล้ว */
-async function deliver(ctx: CampaignCtx, row: CampaignRow, round: Round, actor: MemberActor, now: Date, plans: Plan[], couponCode: string, deps: Required<CampaignDeps>): Promise<Omit<SendCampaignResult, "voucher">> {
+async function deliver(ctx: CampaignCtx, row: CampaignRow, round: Round, actor: MemberActor, now: Date, plans: Plan[], couponCode: string, deps: Senders): Promise<Omit<SendCampaignResult, "voucher">> {
   const sendPlans = plans.filter((p) => p.kind === "SEND");
   const mine = { id: row.id, tenantId: ctx.tenantId, sendClaimId: round.id };
   /** ต่ออายุการจอง — ไม่ได้ = ถูกยกเลิก/รอบอื่นรับช่วงไปแล้ว ต้องหยุดทันที */
@@ -1355,7 +1393,7 @@ async function sendOne(
   book: AddressBook,
   voucherByCustomer: Map<string, { id: string; code: string }>,
   couponCode: string,
-  deps: Required<CampaignDeps>,
+  deps: Senders,
   now: Date,
 ): Promise<boolean | null> {
   const m = plan.member;
@@ -1476,6 +1514,7 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
   });
   let campaigns = 0;
   let sent = 0;
+  const pace = mailPace();
   for (const c of due) {
     const now = new Date(start.getTime() + Date.now() - t0); // ใบก่อนหน้าอาจใช้หลายนาที — อายุการจองต้องนับจากตอนจองจริง
     const ctx: CampaignCtx = {
@@ -1499,7 +1538,7 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
         throw sender.hand ? blocked(`คนที่สั่งส่งแคมเปญนี้ไม่ได้อยู่ในร้านหรือไม่มีสิทธิ์จัดการแคมเปญแล้ว ระบบจึงไม่ส่งต่อให้เอง`, "campaign-resume", "คนสั่งส่งไม่มีสิทธิ์แล้ว", true) : noScheduler(row);
       }
       ctx.actorUserId = actor.userId || null;
-      const r = await runSend(ctx, row, actor, sender, now, opts.deps, true);
+      const r = await runSend(ctx, row, actor, sender, now, opts.deps, true, undefined, pace);
       campaigns += 1;
       sent += r.sent;
     } catch (e) {

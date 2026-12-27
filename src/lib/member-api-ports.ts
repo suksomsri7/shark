@@ -20,6 +20,7 @@ import {
   renderMessage,
   resolveCampaignCtx,
   sendCampaignV2,
+  sendPlainMail,
   updateCampaignV2,
   type CampaignCtx,
   type SaveCampaignInput,
@@ -130,13 +131,9 @@ export function registerMemberApiPorts(): void {
             : "ส่งตัวอย่างได้เฉพาะทางอีเมลของผู้ออกคีย์ — บัญชีผู้ออกคีย์ยังไม่มีอีเมล จึงแสดงตัวอย่างข้อความให้ดูแทน",
         };
       }
-      try {
-        const { sendEmail } = await import("@/lib/core/email");
-        await sendEmail(to, preview.subject ?? `ทดสอบข้อความแคมเปญ: ${cur.name}`, preview.body);
-        return { preview, sent: true, sentTo: mask(to), note: null };
-      } catch {
-        return { preview, sent: false, sentTo: mask(to), note: "ส่งอีเมลตัวอย่างไม่สำเร็จในตอนนี้ — ตัวอย่างข้อความอยู่ด้านบน ลองใหม่อีกครั้งภายหลัง" };
-      }
+      if (/@phone\.shark\.in\.th$/i.test(to)) return { preview, sent: false, sentTo: null, note: "บัญชีผู้ออกคีย์สมัครด้วยเบอร์โทร ยังไม่มีอีเมลจริง จึงแสดงตัวอย่างข้อความให้ดูแทน" };
+      const r = await sendPlainMail({ to: [to], subject: preview.subject ?? `ทดสอบข้อความแคมเปญ: ${cur.name}`, text: preview.body });
+      return { preview, sent: r.ok, sentTo: mask(to), note: r.ok ? null : `ส่งอีเมลตัวอย่างไม่สำเร็จ: ${r.error} — ตัวอย่างข้อความอยู่ด้านบน ลองใหม่อีกครั้งภายหลัง` };
     },
     async send(c, actor, id, input) {
       return sendCampaignV2(await toCtx(c, false), actor, id, seenOf(input));
