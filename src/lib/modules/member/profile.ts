@@ -1527,7 +1527,7 @@ async function nameCandidates(ctx: MemberCtx, displayName: string | null | undef
  * native M5a รอบแก้ที่หก ▸ `viewer` = คนที่สั่ง (`members.resolve`): ถูกจำกัดสาขาแล้วเบอร์/อีเมล **หรือ** id ช่องทางเป็นของคนสาขาอื่น = "ไม่ตรงกับใคร" และไม่ผูกอะไร
  *   (ผูกช่องทาง = แก้ไขสมาชิก ⇒ ไม่ถามสวิตช์) · ลำดับจับคู่ไม่เปลี่ยน: เบอร์เป็นของคนสาขาอื่น = ไม่เลื่อนไปลองอีเมล/id ช่องทาง ◂
  * รอบ 16: ผูกได้ = ล็อกอินเป็นลูกค้าคนนั้นได้ ⇒ `viewer` ผูกได้เฉพาะคนที่**สังกัด**สาขาตน · แค่เคยแวะ = ตอบว่าเป็นใคร (ไม่มี `identityId`) แต่ไม่เขียนอะไร
- * `onlyId` = ผู้เรียกรู้แล้วว่าจะผูกให้ใคร: เบอร์/อีเมลชี้คนอื่น = โยนก่อนเขียน · คนนั้นถูกรวมไปแล้ว = ไม่ผูก · id ช่องทาง/ห้องเป็นของคนที่ `viewer` มองไม่เห็น = "ไม่พบ" (ไม่บอกว่ามีคนผูกอยู่)
+ * `onlyId` = ผู้เรียกรู้แล้วว่าจะผูกให้ใคร: เบอร์/อีเมลชี้คนอื่น = โยนก่อนเขียน · คนนั้นถูกรวมไปแล้ว = "ไม่พบ" · id ช่องทาง/ห้องเป็นของคนที่ `viewer` มองไม่เห็น = "ไม่พบ" (ไม่บอกว่ามีคนผูกอยู่)
  */
 export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, viewer?: MemberActor, onlyId?: string): Promise<LinkIdentityResult> {
   const channel = assertChannel(input.channel);
@@ -1547,7 +1547,7 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
   if (onlyId && matched?.id !== onlyId) {
     if (matched) throw new MemberInputError("เบอร์หรืออีเมลของสมาชิกคนนี้ตรงกับสมาชิกอีกคนในระบบ — รวมคนซ้ำให้เรียบร้อยก่อนแล้วค่อยผูกช่องทาง");
     matched = await prisma.customer.findFirst({ where: { id: onlyId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: { not: "MERGED" } } }); // อีเมลเก่าที่เก็บเป็นตัวพิมพ์ใหญ่ค้นไม่เจอ
-    if (!matched) return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
+    if (!matched) throw new MemberNotFoundError();
   }
   const matchedBy: LinkIdentityResult["matchedBy"] = byPhone ? "PHONE" : matched ? "EMAIL" : existing ? "CHANNEL_ID" : null;
 

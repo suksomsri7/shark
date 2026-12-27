@@ -34,7 +34,7 @@ import { ciEquals } from "@/lib/core/ci-equals";
 import { prisma } from "./db";
 import type { MemberActor } from "./access";
 import type { SensitiveDecision, SensitiveTargetType } from "./privacy";
-import { MemberInputError, MemberNotFoundError, MemberValueTakenError } from "./errors";
+import { MemberInputError, MemberLookupMissingError, MemberNotFoundError, MemberValueTakenError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import { TEMPLATES, type MemberTemplateField, type MemberTemplateSection } from "./templates";
 
@@ -1534,7 +1534,7 @@ export async function setFieldValues(
     if (field.type === "LOOKUP") {
       const target = optionsOf(field).target ?? "CUSTOMER";
       const ok = await lookupExists(ctx, db, target, String(value));
-      if (!ok) throw new Error(`ไม่พบ${LOOKUP_LABEL[target]}ที่เลือกไว้ในฟิลด์ "${field.label}" ภายในร้านนี้ — เลือกใหม่จากรายการ`);
+      if (!ok) throw new MemberLookupMissingError(`ไม่พบ${LOOKUP_LABEL[target]}ที่เลือกไว้ในฟิลด์ "${field.label}" ภายในร้านนี้ — เลือกใหม่จากรายการ`);
     }
     if (field.unique) await assertValueNotTaken(ctx, db, field, value, customer);
   }

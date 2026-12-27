@@ -17,11 +17,12 @@ import { publicOrigin } from "@/lib/core/origin";
 import * as party from "@/lib/modules/party";
 import { prisma } from "./db";
 import { coversUnit, hasMemberPerm, soleUnit, type MemberActor } from "./access";
-import { MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberValueTakenError } from "./errors";
+import { MemberForbiddenError, MemberInputError, MemberLookupMissingError, MemberNotFoundError, MemberValueTakenError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import * as fieldsMod from "./fields";
 import * as profile from "./profile";
 import type { MemberCtx } from "./profile";
+import { unitResolver } from "./units";
 
 export type { MemberCtx } from "./profile";
 
@@ -134,13 +135,15 @@ type RowValidation = { values: Record<string, fieldsMod.MemberFieldValueInput>; 
 
 /**
  * ตรวจ 1 แถว (ไม่เขียน) — ใช้ร่วมกันทั้ง `previewImport`/`importMembers`
- * err: สาขาที่ระบุไม่ใช่สาขาที่ผู้นำเข้าดูแล (รอบ 16 — ผิดแค่แถวนี้ แถวอื่นเดินต่อ) · เบอร์ผิดจำนวนหลัก · ค่าไม่ผ่าน `checkFieldValue` (นอกตัวเลือก/ชนิดผิด/บังคับว่าง) · ไม่มีเบอร์และอีเมล
+ * สาขาหลักในไฟล์เป็นชื่อสาขาหรือรหัสภายในก็ได้ → แปลงเป็นรหัสที่นี่
+ * err: ไม่พบสาขาชื่อนั้น/ชื่อซ้ำ · สาขาที่ระบุไม่ใช่สาขาที่ผู้นำเข้าดูแล (รอบ 16 — ผิดแค่แถวนี้ แถวอื่นเดินต่อ) · เบอร์ผิดจำนวนหลัก · ค่าไม่ผ่าน `checkFieldValue` (นอกตัวเลือก/ชนิดผิด/บังคับว่าง) · ไม่มีเบอร์และอีเมล
  */
 function validateRow(
   fieldByKey: Map<string, fieldsMod.FieldDef>,
   mapping: Record<string, string>,
   row: Record<string, string>,
   actor: MemberActor,
+  unitOf: (text: string) => string,
 ): RowValidation {
   const values: Record<string, fieldsMod.MemberFieldValueInput> = {};
   for (const [header, target] of Object.entries(mapping)) {
@@ -159,7 +162,7 @@ function validateRow(
     try {
       const coerced = coerceRaw(field.type, raw);
       const value = fieldsMod.checkFieldValue(field, coerced);
-      if (value !== null) values[target] = value;
+      if (value !== null) values[target] = target === "homeUnitId" ? unitOf(String(value)) : value;
     } catch (e) {
       return { values, error: e instanceof Error ? e.message : "ข้อมูลของแถวนี้ไม่ถูกต้อง — ตรวจอีกครั้ง" };
     }
@@ -268,6 +271,7 @@ export async function previewImport(
   }
   const fieldByKey = await loadFieldByKey(ctx);
   assertMappingKnown(input.mapping, fieldByKey);
+  const unitOf = await unitResolver(ctx);
 
   let ok = 0;
   let warn = 0;
@@ -277,7 +281,7 @@ export async function previewImport(
   for (let i = 0; i < input.rows.length; i++) {
     const row = input.rows[i]!;
     const rowNum = i + 1;
-    const { values, error } = validateRow(fieldByKey, input.mapping, row, actor);
+    const { values, error } = validateRow(fieldByKey, input.mapping, row, actor, unitOf);
     if (error) {
       err++;
       if (sample.length < PREVIEW_SAMPLE_CAP) sample.push({ row: rowNum, status: "err", message: error });
@@ -330,6 +334,7 @@ export type ImportResult = {
  * แถว err ข้ามและรายงานใน `errors[]` (แถวอื่นเดินต่อ) · `onDuplicate`:
  *   "skip"      — เจอสมาชิกเดิม (เบอร์/อีเมลตรง) → ข้าม ไม่แตะ
  *   "update"    — เจอสมาชิกเดิม → แก้เฉพาะคอลัมน์ที่ส่งมา (ค่าเดิมของคอลัมน์ที่ไม่ได้ส่งไม่ถูกแตะ)
+ *                 + ย้ายไปสาขาที่เลือกทั้งไฟล์ (`homeUnitId` · แถวที่ระบุสาขาเองใช้ของแถว) ผ่านด่านย้ายสาขาของ `updateMember`
  *   "candidate" — ไม่เช็คซ้ำล่วงหน้า (ให้ `createMember` ตัดสินเอง): ชนเบอร์/อีเมลจริง → `created:false` → skip ·
  *                 ไม่ชน → สร้างใหม่ แล้วตรวจชื่อคล้ายแยกต่างหาก เจอ → ตั้ง PartyMergeCandidate (candidates++)
  */
@@ -343,7 +348,10 @@ export async function importMembers(
     throw memberLimitError(`นำเข้าได้ครั้งละไม่เกิน ${MEMBER_LIMITS.importRows.toLocaleString("th-TH")} แถว — แบ่งไฟล์เป็นหลายรอบแล้วนำเข้าใหม่`);
   }
   // ไม่ได้เลือกสาขา: คนที่ดูแลสาขาเดียว = สาขานั้น (ไม่งั้นได้สมาชิกไม่มีสังกัดที่ตัวเองทำงานต่อไม่ได้) · หลายสาขา/ไม่จำกัด = ว่างเหมือนเดิม
-  const homeUnitId = (input.options.homeUnitId ? String(input.options.homeUnitId).trim() : "") || soleUnit(actor);
+  const unitOf = await unitResolver(ctx);
+  const picked = input.options.homeUnitId ? String(input.options.homeUnitId).trim() : "";
+  const chosen = picked && unitOf(picked); // สาขาที่ไม่มีในร้าน = บอกก่อนแตะแถวแรก
+  const homeUnitId = chosen || soleUnit(actor);
   if (homeUnitId && !coversUnit(actor, homeUnitId)) {
     throw new MemberForbiddenError("นำเข้าสมาชิกเข้าสาขาที่คุณไม่ได้ดูแลไม่ได้ — เลือกสาขาที่คุณมีสิทธิ์");
   }
@@ -361,9 +369,9 @@ export async function importMembers(
   let candidates = 0;
   let failed = 0;
   const errors: ImportRowError[] = [];
-  /** ผิดเฉพาะแถวนี้ (ค่าห้ามซ้ำไปตรงกับคนอื่น) → จดแล้วแถวอื่นเดินต่อ · อย่างอื่นโยนต่อ */
+  /** ผิดเฉพาะแถวนี้ (ค่าห้ามซ้ำไปตรงกับคนอื่น · อ้างรายการที่ไม่มีจริง) → จดแล้วแถวอื่นเดินต่อ · อย่างอื่นโยนต่อ */
   const rowFailed = (row: number, e: unknown, alsoNotFound = false) => {
-    if (!(e instanceof MemberValueTakenError || (alsoNotFound && e instanceof MemberNotFoundError))) throw e;
+    if (!(e instanceof MemberValueTakenError || e instanceof MemberLookupMissingError || (alsoNotFound && e instanceof MemberNotFoundError))) throw e;
     failed++;
     errors.push({ row, message: e.message });
   };
@@ -371,7 +379,7 @@ export async function importMembers(
   for (let i = 0; i < input.rows.length; i++) {
     const row = input.rows[i]!;
     const rowNum = i + 1;
-    const { values, error } = validateRow(fieldByKey, input.mapping, row, actor);
+    const { values, error } = validateRow(fieldByKey, input.mapping, row, actor, unitOf);
     if (error) {
       failed++;
       errors.push({ row: rowNum, message: error });
@@ -387,7 +395,8 @@ export async function importMembers(
         continue;
       }
       try {
-        await profile.updateMember(ctx, actor, existing.id, { fields: values });
+        const move = chosen && !values.homeUnitId && existing.homeUnitId !== chosen;
+        await profile.updateMember(ctx, actor, existing.id, { fields: values, ...(move ? { homeUnitId: chosen } : {}) });
         updated++;
       } catch (e) {
         rowFailed(rowNum, e, true); // ไม่พบ = คนเดิมสังกัดสาขาที่ผู้นำเข้าไม่ได้ดูแล (รอบ 16) — แถวนี้ไม่แก้

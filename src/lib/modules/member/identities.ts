@@ -35,7 +35,7 @@ export async function linkIdentityToMember(
   if (!brief) throw new MemberNotFoundError();
 
   const customer = await prisma.customer.findFirst({
-    where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId },
+    where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: { not: "MERGED" } }, // ถูกรวมไปแล้ว = ไม่มีคนนี้
     select: { phone: true, email: true },
   });
   if (!customer) throw new MemberNotFoundError();

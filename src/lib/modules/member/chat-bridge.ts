@@ -160,7 +160,8 @@ async function linkManual(
  * - มี `customerId`/`method: "MANUAL"` → ผูกตามที่เลือกตรง ๆ (ข้ามการจับคู่อัตโนมัติ)
  * - ไม่ระบุ → idempotent: ห้องนี้ผูกอยู่แล้ว (ChatContact.customerId) → คืนค่าเดิมทันที ไม่เขียนซ้ำ ไม่ยิง event ซ้ำ
  *   ยังไม่ผูก → จับคู่อัตโนมัติผ่าน `linkIdentity` (เบอร์ → อีเมล → id ช่องทางเดิม) แล้วยิง `chat.contact.linked` ต่อ
- *   🔴 งานอัตโนมัติ (ไม่มีคนกด) ไม่ใช้เบอร์ของห้องที่พนักงานเคยผูกมือ — ไม่งั้น "ผูกด้วยเบอร์ลูกค้าสาขาอื่น → ถอด → ส่งข้อความ" ได้สิทธิ์ล็อกอินเป็นเขา (รอบ 16)
+ *   🔴 งานอัตโนมัติ (ไม่มีคนกด) ไม่ใช้เบอร์ที่พนักงานอาจเป็นคนพิมพ์ — ไม่งั้น "ผูกด้วยเบอร์ลูกค้าสาขาอื่น → ถอด → ส่งข้อความ" ได้สิทธิ์ล็อกอินเป็นเขา (รอบ 16)
+ *     ไลน์ = ไม่ใช้เบอร์เลย (ไลน์ไม่เคยส่งเบอร์มา · ผู้ติดต่อที่ยังไม่มีห้องถูกผูก/ถอดโดยไม่มีเหตุการณ์) · ช่องทางอื่น = ไม่ใช้เมื่อห้องเคยถูกผูกมือ
  * - `viewer` = คนที่กด (รอบ 16 · ต้องส่งทุกครั้งที่มีคนกด): ถูกจำกัดสาขา = ผูกได้เฉพาะลูกค้าที่สังกัดสาขาตน · ไม่ส่ง = งานอัตโนมัติของแชท
  */
 export async function linkContact(ctx: MemberCtx, input: LinkContactInput, viewer?: MemberActor): Promise<LinkContactResult> {
@@ -179,7 +180,7 @@ export async function linkContact(ctx: MemberCtx, input: LinkContactInput, viewe
   }
 
   const channel = chatChannelToKey(contact.channel);
-  const phone = !viewer && contact.phone && (await staffLinkedBefore(ctx, contact.id)) ? null : contact.phone;
+  const phone = !viewer && contact.phone && (contact.channel === "LINE" || (await staffLinkedBefore(ctx, contact.id))) ? null : contact.phone;
   const r = await linkIdentity(ctx, {
     channel,
     externalId: contact.externalUserId,
