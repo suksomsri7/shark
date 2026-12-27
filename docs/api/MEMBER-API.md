@@ -171,7 +171,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/campaigns/123/stats" \
 
 #### `campaigns.get`
 
-**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `status` is already `SENT`, `sentAt` is still null and `sending` is `true`. · scope: `member.promo.read` · read · AI tool: `campaign_get`
+**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `sending` is `true`; `status` changes to `SENT` (with `sentAt`) only when the last message is out. · scope: `member.promo.read` · read · AI tool: `campaign_get`
 
 Path parameters: `id` (required).
 
@@ -1505,7 +1505,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/api-keys" \
 
 #### `campaigns.cancel`
 
-**POST /campaigns/{id}/cancel** - Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled: `alreadySent` counts them, `stopped` counts the members dropped from the queue and `inFlight` the messages going out at that very moment. Works while the campaign is being sent. 409 = it started sending or was changed at the same moment - call again. · scope: `member.promo.manage` · write · AI tool: `campaign_cancel`
+**POST /campaigns/{id}/cancel** - Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled: `alreadySent` counts them, `stopped` counts the members dropped from the queue and `inFlight` the messages going out at that very moment. Works while the campaign is being sent. 409 = it finished or was changed at the same moment - call again. · scope: `member.promo.manage` · write · AI tool: `campaign_cancel`
 
 Path parameters: `id` (required).
 
@@ -1537,7 +1537,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/test" \
 
 #### `campaigns.update`
 
-**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` is sent, the campaign goes back to draft and the answer says so in `note`. A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was changed by someone else at the same moment the answer is 409 too - read it again and retry. A stored audience that cannot be read must be replaced in the same call (422). · scope: `member.promo.manage` · write · AI tool: `campaign_update`
+**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` is sent, the campaign goes back to draft and the answer says so in `note`. A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent or cancelled at the same moment the answer is 409 too - read it again. A stored audience that cannot be read must be replaced in the same call (422). · scope: `member.promo.manage` · write · AI tool: `campaign_update`
 
 Path parameters: `id` (required).
 

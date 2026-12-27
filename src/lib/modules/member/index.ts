@@ -598,7 +598,7 @@ export {
 // ── REST ชุดสาม (M3.10) — ช่องเสียบแคมเปญของ REST ระบบสมาชิก ──
 // composition root `src/lib/member-api-ports.ts` เสียบตัวจริงของ marketing เข้ามาที่นี่
 // (โมดูลสมาชิกไม่ import marketing — F2 อนุญาตทิศเดียว marketing→member)
-export { campaignOwner, registerMemberCampaignPort } from "./api/campaign-port";
+export { CAMPAIGN_LEASE_MS, campaignOwner, campaignSending, registerMemberCampaignPort } from "./api/campaign-port";
 export { memberActorForKey } from "./api/actor";
 export { knownCouponCode, UNKNOWN_COUPON_TH } from "./api/campaign-coupon";
 export { audienceChange, AudienceError, audienceProblem, audienceWhere, campaignMessage, frozenAudience, ONE_AUDIENCE_TH, twoAudiences, UNREADABLE_TH } from "./api/campaign-audience";

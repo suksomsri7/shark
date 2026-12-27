@@ -19,12 +19,11 @@
 //   **ไม่มีแถว = ยังไม่ยินยอม**
 //
 // ── การจองใบก่อนส่ง (สองรอบซ้อน · คนแก้/ยกเลิกชนกับงานตามเวลา) ──────────────
-//   enum ไม่มีสถานะ "กำลังส่ง" ⇒ จอง = เปลี่ยนใบเป็น SENT ทั้งที่ `sentAt` ยังว่าง ในคำสั่งเดียวที่ผูกค่าที่อ่านมา (`runSend`)
-//   ใบที่จองแล้ว: งานตามเวลารอบอื่นมองไม่เห็น · แก้ไม่ได้ (SENT) · ยกเลิกได้ · ส่งจบ = ใส่ `sentAt` · ล้มก่อนจบ = คืนสถานะเดิม
-//   ข้อมูลจอง (`Claim`) อยู่ในช่อง `claim` ของ `stats` เขียนด้วยคำสั่งจองเดียวกัน — ไม่ใช้ `updatedAt` เป็นเวลาจอง เพราะการเขียนอื่นขยับได้
-//   โปรเซสดับกลางคัน = ค้างเป็น SENT + `sentAt` ว่าง + ข้อมูลจองเก่า ⇒ งานตามเวลารอบหลังรับไปทำต่อ (`stalled`)
-//   🔴 `updatedAt` = "คนแก้ใบ/สถานะเปลี่ยน" เท่านั้น (ใช้จับการแก้ชนกัน) — สรุปผล (`refreshStats`) ต้องไม่ขยับ
-//   ผู้รับก็จองทีละคน (`status = "SENDING"`) ⇒ คนที่ไม่รู้ผลไม่ถูกส่งซ้ำ และยกเลิกกลางทางหยุดคนที่เหลือได้จริง
+//   จอง = เขียน `sendClaimedAt` + `sendClaimId` (รหัสสุ่มของรอบ) ในคำสั่งเดียวที่ต้องไม่มีใครถืออยู่ · `status` คงเดิมจนส่งจบจึงเป็น SENT + `sentAt`
+//   ผู้ส่งต่ออายุเป็นระยะ และทุกการเขียนของรอบผูก `sendClaimId` ของตัวเอง ⇒ ถูกยกเลิก/รอบอื่นรับช่วง = เขียนไม่ลง แล้วหยุด
+//   โปรเซสดับ = การจองหมดอายุเอง (`CAMPAIGN_LEASE_MS`) ⇒ งานตามเวลารอบถัดไปส่งต่อเฉพาะคนที่เหลือ (ใบที่คนกดส่งเอง = ด้วยสิทธิ์ของคนนั้น)
+//   `sendStartedAt` = เริ่มส่งครั้งแรก (ยังไม่จบ): เกิน `RESUME_MS` = ปิดเป็น "ส่งไม่ครบ" + แจ้ง
+//   ผู้รับก็จองทีละคน (`status = "SENDING"`) ⇒ คนที่ไม่รู้ผลไม่ถูกส่งซ้ำ
 //
 //   ส่วน "การตัดสินใจ" ทุกอย่าง (ใครเข้ากลุ่ม · ออก voucher · ส่งไลน์) ยังผ่าน facade เท่านั้น
 
@@ -42,8 +41,10 @@ import {
   audienceProblem,
   audienceView,
   audienceWhere,
+  CAMPAIGN_LEASE_MS,
   campaignMessage,
   campaignOwner,
+  campaignSending,
   frozenAudience,
   MEMBER_LIMITS,
   memberLimitError,
@@ -228,8 +229,10 @@ type CampaignRow = {
   scheduledAt: Date | null;
   scheduledBy: string | null;
   sentAt: Date | null;
-  /** สรุปผล + ข้อมูลจองของใบที่กำลังส่ง (`claimOf`) */
-  stats?: Prisma.JsonValue;
+  sendClaimedAt: Date | null;
+  sendClaimId: string | null;
+  sendClaimBy: string | null;
+  sendStartedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -247,32 +250,29 @@ async function loadRow(ctx: CampaignCtx, id: string): Promise<CampaignRow> {
   return readRow(row);
 }
 
-const SENDING_TH = "แคมเปญนี้กำลังถูกส่งอยู่ จึงแก้หรือสั่งส่งซ้ำไม่ได้จนกว่าจะส่งจบ — ถ้าต้องการหยุด ยกเลิกแคมเปญได้ (คนที่ยังไม่ถึงคิวจะไม่ได้รับ)";
+const SENDING_TH = "แคมเปญกำลังถูกส่ง แก้ไม่ได้ — ยกเลิกเพื่อหยุดคนที่เหลือได้";
+const SENDING_AGAIN_TH = "แคมเปญกำลังถูกส่งอยู่แล้ว สั่งส่งซ้ำไม่ได้จนกว่าจะส่งจบ — ยกเลิกเพื่อหยุดคนที่เหลือได้";
 const CLASH_TH = "แคมเปญกำลังถูกส่งหรือเพิ่งถูกแก้ ลองใหม่";
-const clash = (): MemberConflictError => nothingWritten(new MemberConflictError(CLASH_TH));
+const refuse = (message: string): MemberConflictError => nothingWritten(new MemberConflictError(message));
+const clash = (): MemberConflictError => refuse(CLASH_TH);
 
-/** ใบที่จองไว้ส่งนานเกินนี้โดยไม่จบ = โปรเซสดับ (เพดานเวลาของ cron/คำขอคือ 5 นาที) */
-const LEASE_MS = 30 * 60_000;
-/** รับช่วงต่อเฉพาะที่เพิ่งดับ — เก่ากว่านี้ข้อความอาจไม่ทันเหตุแล้ว: ปิดเป็น "ส่งไม่ครบ" + แจ้ง ให้คนสั่งเอง */
+/** ผู้ส่งต่ออายุการจองทุกช่วงเท่านี้ (น้อยกว่าอายุการจองมาก) */
+const RENEW_MS = 60_000;
+/** ส่งต่อเองภายในเท่านี้นับจากเริ่มส่งครั้งแรก — เก่ากว่านี้ข้อความอาจไม่ทันเหตุแล้ว: ปิดเป็น "ส่งไม่ครบ" + แจ้ง ให้คนสั่งเอง */
 const RESUME_MS = 48 * 60 * 60_000;
-/** ใครสั่งส่ง · `hand` = คนกดส่งเอง (ไม่ใช่ใบที่ถึงเวลาที่ตั้งไว้) · `keyId` = สั่งผ่านคีย์ API (สิทธิ์เป็นของคีย์ ไม่ใช่ของคนออกคีย์) */
-type Sender = { by: string | null; hand: boolean; keyId?: string };
-/** รอบส่งที่ถือใบอยู่ · `at` = เวลาจอง (มิลลิวินาที — ฐานเทียบมากน้อยได้) · `sentAt` = เวลาที่ใบเคยส่งจบก่อนถูกกดส่งซ้ำ (จบรอบนี้แล้วคืนค่าเดิม) */
-type Claim = Sender & { id: string; at: number; sentAt: string | null };
-
-const record = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
-/** ข้อมูลจองของใบที่กำลังส่ง — ใบที่ส่งจบ/ยกเลิกแล้ว หรือไม่ได้ถูกจองผ่าน `runSend` = null */
-function claimOf(row: Pick<CampaignRow, "status" | "sentAt" | "stats">): Claim | null {
-  const c = record(record(row.stats).claim);
-  return row.status === "SENT" && !row.sentAt && typeof c.id === "string" && typeof c.at === "number"
-    ? { id: c.id, at: c.at, by: typeof c.by === "string" ? c.by : null, hand: c.hand !== false, sentAt: typeof c.sentAt === "string" ? c.sentAt : null, ...(typeof c.keyId === "string" ? { keyId: c.keyId } : {}) }
-    : null;
-}
-const claimed = (row: CampaignRow): boolean => claimOf(row) !== null;
-const stalled = (row: CampaignRow, now: Date): boolean => (claimOf(row)?.at ?? Infinity) <= now.getTime() - LEASE_MS;
-const endedAt = (claim: Claim, now: Date): Date => (claim.sentAt ? new Date(claim.sentAt) : now);
-/** เงื่อนไข "ใบยังอยู่ในมือรอบส่งนี้" — ถูกยกเลิก ส่งจบ หรือรอบอื่นรับช่วงไปแล้ว = ไม่ตรง */
-const heldBy = (claim: Claim) => ({ status: "SENT" as const, sentAt: null, stats: { path: ["claim", "id"], equals: claim.id } });
+/** ใครสั่งส่ง · `hand` = คนกดส่งเอง (ไม่ใช่ใบที่ถึงเวลาที่ตั้งไว้) · `by` = User.id หรือ `apikey:<id>` (สิทธิ์เป็นของคีย์ ไม่ใช่ของคนออกคีย์) */
+type Sender = { by: string | null; hand: boolean };
+const KEY_PREFIX = "apikey:";
+const NOT_SENDING = { sendClaimedAt: null, sendClaimId: null };
+const SEND_OVER = { ...NOT_SENDING, sendClaimBy: null, sendStartedAt: null };
+/** เงื่อนไข "ไม่มีรอบไหนส่งอยู่" */
+const free = (now: Date): Prisma.MktCampaignWhereInput => ({ OR: [{ sendClaimedAt: null }, { sendClaimedAt: { lt: new Date(now.getTime() - CAMPAIGN_LEASE_MS) } }] });
+/** งานตามเวลาต้องทำใบนี้ไหม: ถึงเวลาที่ตั้งไว้ หรือคนกดส่งเองแล้วค้าง */
+const isDue = (row: CampaignRow, now: Date): boolean =>
+  row.status !== "CANCELLED" && !campaignSending(row, now) && ((row.status === "SCHEDULED" && !!row.scheduledAt && row.scheduledAt.getTime() <= now.getTime()) || (!!row.sendClaimBy && !!row.sendStartedAt));
+/** ส่วนของใบที่แผนส่งคิดจากมัน — เปลี่ยนระหว่างอ่านกับจอง = แผนใช้ไม่ได้ */
+const sendable = (row: CampaignRow): string =>
+  JSON.stringify([row.name, row.channels, row.content, row.variantB, row.holdoutPct, row.segmentJson, row.memberSystemId, row.attachVoucherTemplateId, row.couponCode, row.scheduledAt]);
 
 function channelsOf(row: { channels: string[] }): CampaignChannel[] {
   return row.channels.filter(isCampaignChannel);
@@ -404,12 +404,12 @@ const LATE_TO_DRAFT_TH = "แคมเปญกลับเป็นร่าง
  *   กลุ่มเป้าหมาย (ไม่มีทั้ง `segmentId` และ `definition`) — ไม่แตะ `segmentJson` ที่แช่แข็งไว้ และไม่ดึงกลุ่มที่บันทึกไว้ฉบับล่าสุดมาแทน
  *     กลุ่มเดิมใช้ไม่ได้ = ปฏิเสธ ให้ส่งกลุ่มใหม่มาด้วย (บันทึกต่อไปก็ส่งไม่ได้อยู่ดี)
  *   `scheduledAt` — คงเวลาเดิมและคนตั้งเวลาเดิม · เวลาเดิมผ่านไปแล้ว = กลับเป็นร่าง (ไม่งั้นรอบส่งถัดไปส่งทันทีทั้งที่คนแค่แก้ชื่อ) + `note` บอกเหตุ
- * 🔴 เขียนผูกสถานะและ `updatedAt` ที่อ่านมา: งานตามเวลาเพิ่งส่ง/คนอื่นเพิ่งแก้ = 409 ไม่ทับ · `readAt` = ค่าที่ผู้เรียกอ่านใบไปก่อนหน้า (เติมช่องที่ไม่ได้ส่งจากใบนั้น)
+ * 🔴 เขียนผูกสถานะและ "ไม่มีรอบไหนส่งอยู่": กำลังส่ง/เพิ่งส่งจบ/เพิ่งถูกยกเลิก = 409 ไม่ทับ · สองคนแก้พร้อมกัน = คนหลังทับ · ใบที่ส่งค้างแล้วถูกแก้ = ระบบไม่ส่งต่อเอง
  */
-export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id: string, input: SaveCampaignInput, readAt?: Date): Promise<{ id: string; note?: string }> {
+export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id: string, input: SaveCampaignInput): Promise<{ id: string; note?: string }> {
   requireManage(actor);
   const row = await loadRow(ctx, id);
-  if (claimed(row)) throw nothingWritten(new MemberConflictError(SENDING_TH));
+  if (campaignSending(row, new Date())) throw refuse(SENDING_TH);
   if (row.status === "SENT" || row.status === "CANCELLED") {
     throw new MemberInputError("แคมเปญที่ส่งหรือยกเลิกไปแล้วแก้ไม่ได้ — ทำสำเนาแล้วแก้ใบใหม่แทน");
   }
@@ -423,8 +423,9 @@ export async function updateCampaignV2(ctx: CampaignCtx, actor: MemberActor, id:
   const late = sameTime && !!row.scheduledAt && row.scheduledAt.getTime() <= Date.now();
   const scheduledAt = late ? null : sameTime ? row.scheduledAt : v.scheduledAt;
   const saved = await prisma.mktCampaign.updateMany({
-    where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, updatedAt: readAt ?? row.updatedAt },
+    where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, ...free(new Date()) },
     data: {
+      ...SEND_OVER,
       memberSystemId: ctx.memberSystemId, // ใบรุ่นแรกเก็บเจ้าของไว้ใน segmentJson ซึ่งอาจถูกเขียนทับ
       name: v.name,
       channel: v.channels[0]!,
@@ -451,7 +452,7 @@ async function toDto(ctx: CampaignCtx, row: CampaignRow): Promise<CampaignDto> {
     id: row.id,
     name: row.name,
     status: statusOf(row),
-    sending: row.status === "SENT" && !row.sentAt,
+    sending: campaignSending(row, new Date()),
     segmentId: row.segmentId,
     segmentName: typeof seg.name === "string" ? seg.name : null,
     audience: await audienceView({ tenantId: ctx.tenantId, systemId: row.memberSystemId ?? ctx.memberSystemId }, row.segmentJson),
@@ -852,7 +853,7 @@ export async function sendCampaignV2(
     throw new MemberInputError("แคมเปญนี้ถูกยกเลิกไปแล้ว — ทำสำเนาแล้วส่งใบใหม่ได้");
   }
   const now = opts.now ?? new Date();
-  if (claimed(row) && !stalled(row, now)) throw nothingWritten(new MemberConflictError(SENDING_TH));
+  if (campaignSending(row, now)) throw refuse(SENDING_AGAIN_TH);
   const refusal = await sendRefusal(ctx, row);
   if (refusal) throw refusal;
 
@@ -860,14 +861,14 @@ export async function sendCampaignV2(
   if (row.status !== "SENT" && row.scheduledAt && row.scheduledAt.getTime() > now.getTime()) {
     await whereOf(ctx, row);
     const set = await prisma.mktCampaign.updateMany({
-      where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, updatedAt: row.updatedAt },
-      data: { status: "SCHEDULED", scheduledBy: ctx.actorUserId ?? null },
+      where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, scheduledAt: row.scheduledAt, ...free(now) },
+      data: { ...SEND_OVER, status: "SCHEDULED", scheduledBy: ctx.actorUserId ?? null },
     });
     if (set.count === 0) throw clash();
     return { sent: 0, failed: 0, skipped: 0, holdout: 0, status: "SCHEDULED" };
   }
 
-  return runSend(ctx, row, actor, { by: ctx.actorUserId ?? null, hand: true, ...(actor.keyId ? { keyId: actor.keyId } : {}) }, now, opts.deps);
+  return runSend(ctx, row, actor, { by: actor.keyId ? `${KEY_PREFIX}${actor.keyId}` : ctx.actorUserId || actor.userId || "ไม่ทราบ", hand: true }, now, opts.deps);
 }
 
 /**
@@ -892,8 +893,8 @@ async function couponToSend(ctx: CampaignCtx, row: CampaignRow): Promise<string>
  */
 async function senderActor(tenantId: string, sender: Sender, now: Date): Promise<MemberActor | null> {
   let actor: MemberActor | null = null;
-  if (sender.keyId) {
-    const key = await prisma.apiKey.findFirst({ where: { id: sender.keyId, tenantId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: { id: true, scopesJson: true, createdById: true } });
+  if (sender.by?.startsWith(KEY_PREFIX)) {
+    const key = await prisma.apiKey.findFirst({ where: { id: sender.by.slice(KEY_PREFIX.length), tenantId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: { id: true, scopesJson: true, createdById: true } });
     if (key) actor = memberActorForKey({ keyId: key.id, scopes: Array.isArray(key.scopesJson) ? key.scopesJson.filter((x): x is string => typeof x === "string") : [], createdById: key.createdById });
   } else if (sender.by) {
     const m = await prisma.membership.findFirst({ where: { tenantId, userId: sender.by, acceptedAt: { not: null } }, select: { role: true, unitAccess: true, permissions: true } });
@@ -918,22 +919,23 @@ async function tellScheduler(ctx: CampaignCtx, row: CampaignRow, source: string,
  * แคมเปญที่ตั้งเวลาไว้แต่ส่งไม่ได้จนกว่าคนจะแก้ (โค้ดคูปอง · กลุ่มเป้าหมาย · ใบรุ่นแรก): กลับเป็นร่าง (แก้ได้ · ไม่ถูกลองซ้ำเงียบ ๆ ทุกชั่วโมง) + แจ้งคนตั้งเวลา · ไม่โยน (ไม่ลากแคมเปญอื่น) และไม่เงียบ
  *   สถานะกับบันทึกเหตุสำเร็จหรือล้มด้วยกัน — แจ้งเตือนทำทีหลัง
  *   ถอยเฉพาะแถวที่ยังเหมือนตอนตัดสิน: คนเพิ่งแก้โค้ด/ข้อความ/เวลา = ไม่แตะ รอบถัดไปตัดสินใหม่จากของใหม่
- *   ใบที่ส่งค้างกลางคัน (มีคนได้รับไปแล้ว) กลับเป็นร่างไม่ได้ = ปิดเป็นส่งแล้ว + แจ้งว่าส่งไม่ครบ พร้อมจำนวนที่ออกไปแล้ว/ที่เหลือ (แถวที่เหลือยัง "รอส่ง" ⇒ คนสั่งส่งอีกครั้งได้เฉพาะคนที่เหลือ)
+ *   ใบที่มีคนได้รับไปแล้ว (ส่งค้างกลางคัน) กลับเป็นร่างไม่ได้ = ปิดเป็นส่งแล้ว + แจ้งว่าส่งไม่ครบ พร้อมจำนวนที่ออกไปแล้ว/ที่เหลือ (แถวที่เหลือยัง "รอส่ง" ⇒ คนสั่งส่งอีกครั้งได้เฉพาะคนที่เหลือ)
  */
 async function backToDraft(ctx: CampaignCtx, row: CampaignRow, { message: reason, source, why }: CampaignBlockedError, now: Date): Promise<void> {
   const tenantId = ctx.tenantId;
-  const claim = claimOf(row);
+  const gone = row.sendStartedAt ? await prisma.mktRecipient.count({ where: { tenantId, campaignId: row.id, status: { in: ["SENT", "SENDING"] } } }) : 0;
+  const half = gone > 0 || row.status === "SENT";
   let detail = `campaignId=${row.id}`;
   let tally = "";
   try {
     const done = await prisma.$transaction(async (tx) => {
       const res = await tx.mktCampaign.updateMany(
-        claim
-          ? { where: { id: row.id, tenantId, ...heldBy(claim) }, data: { sentAt: endedAt(claim, now) } }
-          : { where: { id: row.id, tenantId, status: "SCHEDULED", couponCode: row.couponCode, updatedAt: row.updatedAt }, data: { status: "DRAFT", scheduledAt: null } },
+        half
+          ? { where: { id: row.id, tenantId, status: row.status as CampaignStatus, ...free(now) }, data: { ...SEND_OVER, status: "SENT", sentAt: row.sentAt ?? now } }
+          : { where: { id: row.id, tenantId, status: row.status as CampaignStatus, couponCode: row.couponCode, updatedAt: row.updatedAt, ...free(now) }, data: { ...SEND_OVER, status: "DRAFT", scheduledAt: null } },
       );
       if (res.count === 0) return false;
-      if (claim) {
+      if (half) {
         const unknown = await settleUnknown(tx, ctx, row.id);
         const n = async (status: RecipientStatus) => tx.mktRecipient.count({ where: { tenantId, campaignId: row.id, status } });
         const [out, left, failed] = [await n("SENT"), await n("PENDING"), await n("FAILED")];
@@ -941,20 +943,20 @@ async function backToDraft(ctx: CampaignCtx, row: CampaignRow, { message: reason
         detail += ` sent=${out} left=${left} unknown=${unknown} failed=${failed}`;
         tally = ` · ส่งไปแล้ว ${people(out)} ยังไม่ได้ส่ง ${people(left)}${unknown ? ` ไม่ทราบผล ${people(unknown)}` : ""}${failed ? ` ส่งไม่สำเร็จ ${people(failed)}` : ""}`;
       }
-      await tx.opsEvent.create({ data: { level: "WARN", source, message: claim ? `แคมเปญส่งไม่ครบ: ${why}` : `แคมเปญตั้งเวลาไม่ได้ส่ง: ${why} — กลับเป็นร่าง`, detail, tenantId } });
+      await tx.opsEvent.create({ data: { level: "WARN", source, message: half ? `แคมเปญส่งไม่ครบ: ${why}` : `แคมเปญตั้งเวลาไม่ได้ส่ง: ${why} — กลับเป็นร่าง`, detail, tenantId } });
       return true;
     });
     if (!done) return;
   } catch (e) {
-    await logOps("WARN", source, `${claim ? "ปิดแคมเปญที่ส่งค้าง" : "ถอยแคมเปญกลับเป็นร่าง"}ไม่ได้ (${why}) — รอบถัดไปลองใหม่`, { tenantId, detail: `campaignId=${row.id} ${errDetail(e)}` });
+    await logOps("WARN", source, `${half ? "ปิดแคมเปญที่ส่งค้าง" : "ถอยแคมเปญกลับเป็นร่าง"}ไม่ได้ (${why}) — รอบถัดไปลองใหม่`, { tenantId, detail: `campaignId=${row.id} ${errDetail(e)}` });
     return;
   }
-  await tellScheduler(ctx, row, source, claim ? `แคมเปญ "${row.name}" ส่งไม่ครบ` : `แคมเปญ "${row.name}" ยังไม่ได้ส่งตามเวลา`, `${reason}${tally}`);
+  await tellScheduler(ctx, row, source, half ? `แคมเปญ "${row.name}" ส่งไม่ครบ` : `แคมเปญ "${row.name}" ยังไม่ได้ส่งตามเวลา`, `${reason}${tally}`);
 }
 
 /**
  * ตรวจทุกอย่างที่ทำให้ส่งไม่ได้ → จองใบ → ส่ง
- * 🔴 จองด้วยคำสั่งเดียวที่ผูกค่าที่อ่านมา: ใบถูกแก้/ยกเลิก/เลื่อนเวลา หรืออีกรอบจองไปแล้ว = ไม่ส่งใคร (`clash`) — แผนส่งข้างล่างคิดจากใบฉบับที่จอง
+ * 🔴 จองได้รอบเดียว (คำสั่งเดียว ต้องไม่มีใครถืออยู่) · จองแล้วแก้ใบไม่ได้ ⇒ อ่านใบซ้ำ: เนื้อหาเปลี่ยนไปจากตอนคิดแผน = ปล่อยใบ ไม่ส่งใคร (`clash`)
  */
 async function runSend(
   ctx: CampaignCtx,
@@ -978,20 +980,28 @@ async function runSend(
     );
   }
 
-  const claim: Claim = { by: sender.by, hand: sender.hand, ...(sender.keyId ? { keyId: sender.keyId } : {}), id: randomUUID(), at: now.getTime(), sentAt: claimOf(row)?.sentAt ?? row.sentAt?.toISOString() ?? null };
+  const t0 = Date.now();
+  const clock = (): Date => new Date(now.getTime() + Date.now() - t0); // `now` ของผู้เรียก + เวลาที่ผ่านไปจริง
+  const claimId = randomUUID();
   const got = await prisma.mktCampaign.updateMany({
-    where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, sentAt: row.sentAt, updatedAt: row.updatedAt, ...(row.status === "SCHEDULED" ? { scheduledAt: { lte: now } } : {}) },
-    data: { status: "SENT", sentAt: null, stats: { ...record(row.stats), claim } as Prisma.InputJsonValue },
+    where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, ...(row.status === "SCHEDULED" ? { scheduledAt: { lte: now } } : {}), ...free(now) },
+    data: { sendClaimedAt: now, sendClaimId: claimId, sendClaimBy: sender.hand ? sender.by : null, sendStartedAt: (auto && row.sendStartedAt) || now },
   });
   if (got.count === 0) throw clash();
   try {
-    return await deliver(ctx, row, claim, actor, now, plans, couponCode, { ...defaultDeps(ctx.tenantId, null), ...(depsIn ?? {}) });
+    if (sendable(await loadRow(ctx, row.id)) !== sendable(row)) throw clash();
+    return await deliver(ctx, row, { id: claimId, clock }, actor, now, plans, couponCode, { ...defaultDeps(ctx.tenantId, null), ...(depsIn ?? {}) });
   } catch (e) {
-    // ล้มก่อนจบ = คืนใบ (ส่งต่อได้ คนที่ได้ไปแล้วไม่ได้ซ้ำ) · ถูกยกเลิกระหว่างนั้น/จบแล้ว = ไม่ตรงเงื่อนไข ไม่แตะ
-    await prisma.mktCampaign.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, ...heldBy(claim) }, data: { status: row.status as CampaignStatus, sentAt: row.sentAt, stats: row.stats ?? Prisma.DbNull } }).catch(() => null);
+    // ล้มก่อนจบ = ปล่อยใบ สถานะคงเดิม (ส่งต่อได้ คนที่ได้ไปแล้วไม่ได้ซ้ำ) · คนกดเองเห็นข้อผิดพลาดแล้ว ⇒ ไม่ส่งต่อเอง · ถูกยกเลิก/รับช่วงไปแล้ว = ไม่ตรงเงื่อนไข ไม่แตะ
+    await prisma.mktCampaign
+      .updateMany({ where: { id: row.id, tenantId: ctx.tenantId, sendClaimId: claimId }, data: { ...NOT_SENDING, ...(auto ? {} : { sendClaimBy: row.sendClaimBy, sendStartedAt: row.sendStartedAt }) } })
+      .catch(() => null);
     throw e;
   }
 }
+
+/** รอบส่งที่ถือใบอยู่ */
+type Round = { id: string; clock: () => Date };
 
 const UNKNOWN_OUTCOME_TH = "ระบบหยุดกลางคันตอนส่งถึงคนนี้ ไม่ทราบว่าได้รับหรือไม่ — ไม่ส่งซ้ำ";
 
@@ -1000,13 +1010,23 @@ const settleUnknown = async (db: Pick<Prisma.TransactionClient, "mktRecipient">,
   (await db.mktRecipient.updateMany({ where: { tenantId: ctx.tenantId, campaignId, status: "SENDING" }, data: { status: "SKIPPED", error: UNKNOWN_OUTCOME_TH } })).count;
 
 /** ส่งใบที่จองแล้ว */
-async function deliver(ctx: CampaignCtx, row: CampaignRow, claim: Claim, actor: MemberActor, now: Date, plans: Plan[], couponCode: string, deps: Required<CampaignDeps>): Promise<SendCampaignResult> {
+async function deliver(ctx: CampaignCtx, row: CampaignRow, round: Round, actor: MemberActor, now: Date, plans: Plan[], couponCode: string, deps: Required<CampaignDeps>): Promise<SendCampaignResult> {
   const sendPlans = plans.filter((p) => p.kind === "SEND");
-  await settleUnknown(prisma, ctx, row.id);
+  const mine = { id: row.id, tenantId: ctx.tenantId, sendClaimId: round.id };
+  /** ต่ออายุการจอง — ไม่ได้ = ถูกยกเลิก/รอบอื่นรับช่วงไปแล้ว ต้องหยุดทันที */
+  let renewedAt = round.clock().getTime();
+  const renew = async (): Promise<boolean> => {
+    const at = round.clock();
+    const ok = (await prisma.mktCampaign.updateMany({ where: mine, data: { sendClaimedAt: at } })).count > 0;
+    if (ok) renewedAt = at.getTime();
+    return ok;
+  };
+  let held = await renew();
+  if (held) await settleUnknown(prisma, ctx, row.id);
 
   // สร้างแถวที่ยังไม่มี (ครั้งเดียวต่อคน — ฐานข้อมูลกันซ้ำด้วย unique(campaignId, customerId))
   const newRows = plans.filter((p) => !p.existingId);
-  if (newRows.length > 0) {
+  if (held && newRows.length > 0) {
     await prisma.mktRecipient.createMany({
       data: newRows.map((p) => ({
         tenantId: ctx.tenantId,
@@ -1025,7 +1045,7 @@ async function deliver(ctx: CampaignCtx, row: CampaignRow, claim: Claim, actor: 
   }
   // รอบส่งซ้ำ: คนที่เคย PENDING/FAILED แล้วตอนนี้ส่งไม่ได้แล้ว → ข้ามพร้อมเหตุผลใหม่
   for (const p of plans) {
-    if (p.kind === "SKIP" && p.existingId) {
+    if (held && p.kind === "SKIP" && p.existingId) {
       await prisma.mktRecipient.update({ where: { id: p.existingId }, data: { status: "SKIPPED", error: p.reason } });
     }
   }
@@ -1045,28 +1065,30 @@ async function deliver(ctx: CampaignCtx, row: CampaignRow, claim: Claim, actor: 
   const book = await addressBookOf(ctx, row, sendPlans.map((p) => p.member));
   const voucherByCustomer = await existingCampaignVouchers(ctx, row);
 
-  // ยกเลิกแทรกระหว่างจองใบกับสร้างแถวผู้รับ: `cancelCampaign` ไม่เห็นแถวพวกนี้ ⇒ อ่านใบซ้ำก่อนส่งคนแรก
-  const held = async (): Promise<boolean> => (await prisma.mktCampaign.count({ where: { id: row.id, tenantId: ctx.tenantId, ...heldBy(claim) } })) > 0;
+  // ยกเลิกแทรกระหว่างจองใบกับสร้างแถวผู้รับ: `cancelCampaign` ไม่เห็นแถวพวกนี้ ⇒ ตรวจใบซ้ำก่อนส่งคนแรก
+  held = held && (await renew());
   let sent = 0;
   let failed = 0;
-  for (const p of (await held()) ? sendPlans : []) {
+  for (const p of sendPlans) {
+    if (held && round.clock().getTime() - renewedAt >= RENEW_MS) held = await renew();
+    if (!held) break;
     const recipientId = ids.get(p.member.id);
     if (!recipientId) continue;
-    const result = await sendOne(ctx, row, claim, actor, p, recipientId, p.variant === "B" ? contentB : content, book, voucherByCustomer, couponCode, deps, now);
+    const result = await sendOne(ctx, row, round, actor, p, recipientId, p.variant === "B" ? contentB : content, book, voucherByCustomer, couponCode, deps, now);
     if (result) sent += 1;
     else if (result === false) failed += 1;
-    else if (!(await held())) break;
+    else held = await renew(); // จองคนนี้ไม่ได้: คนอื่นทำไปแล้ว หรือใบไม่ได้อยู่ในมือเราแล้ว
   }
 
-  // ใบที่จองแล้วแก้ไม่ได้ ⇒ ไม่ตรงเงื่อนไข = ถูกยกเลิกระหว่างส่ง หรือรอบนี้ช้าเกิน 30 นาทีจนรอบอื่นรับช่วงไป: ไม่ทับสถานะ · แถวที่สร้างหลังคำสั่งยกเลิกต้องไม่ค้าง "รอส่ง"
+  // ใบที่จองแล้วแก้ไม่ได้ ⇒ ไม่ตรงเงื่อนไข = ถูกยกเลิกระหว่างส่ง หรือการจองหมดอายุจนรอบอื่นรับช่วงไป: ไม่ทับสถานะ · แถวที่สร้างหลังคำสั่งยกเลิกต้องไม่ค้าง "รอส่ง"
   const audienceCount = await prisma.mktRecipient.count({ where: { tenantId: ctx.tenantId, campaignId: row.id } });
   const closed = await prisma.mktCampaign.updateMany({
-    where: { id: row.id, tenantId: ctx.tenantId, ...heldBy(claim) },
-    data: { sentAt: endedAt(claim, now), audienceCount },
+    where: mine,
+    data: { ...SEND_OVER, status: "SENT", sentAt: row.sentAt ?? now, audienceCount },
   });
   const cancelled = closed.count === 0 && (await prisma.mktCampaign.count({ where: { id: row.id, tenantId: ctx.tenantId, status: "CANCELLED" } })) > 0;
   if (cancelled) await dropQueue(ctx, row.id, ["PENDING"]);
-  else if (closed.count === 0) await logOps("WARN", "campaign-resume", "รอบส่งช้าเกิน 30 นาที รอบใหม่รับช่วงไปแล้ว", { tenantId: ctx.tenantId, detail: `campaignId=${row.id}` });
+  else if (closed.count === 0) await logOps("WARN", "campaign-resume", "รอบส่งหยุดนานเกินอายุการจอง รอบใหม่รับช่วงไปแล้ว", { tenantId: ctx.tenantId, detail: `campaignId=${row.id}` });
 
   const counts = await prisma.mktRecipient.groupBy({
     by: ["status"],
@@ -1119,11 +1141,11 @@ async function existingCampaignVouchers(ctx: CampaignCtx, row: CampaignRow): Pro
   return out;
 }
 
-/** ส่งถึงคนเดียว — จองแถวผู้รับก่อน (`SENDING`) โดยใบต้องยังอยู่ในมือรอบนี้ · `null` = จองไม่ได้ (ถูกยกเลิก/รอบอื่นรับช่วง/มีคนทำไปแล้ว) ไม่ส่ง */
+/** ส่งถึงคนเดียว — จองแถวผู้รับก่อน (`SENDING`) ในคำสั่งเดียวกับการตรวจว่าใบยังอยู่ในมือรอบนี้ · `null` = จองไม่ได้ (ถูกยกเลิก/รอบอื่นรับช่วง/มีคนทำไปแล้ว) ไม่ส่ง */
 async function sendOne(
   ctx: CampaignCtx,
   row: CampaignRow,
-  claim: Claim,
+  round: Round,
   actor: MemberActor,
   plan: Extract<Plan, { kind: "SEND" }>,
   recipientId: string,
@@ -1135,7 +1157,7 @@ async function sendOne(
   now: Date,
 ): Promise<boolean | null> {
   const m = plan.member;
-  const mine = await prisma.mktRecipient.updateMany({ where: { id: recipientId, status: { in: ["PENDING", "FAILED"] }, sentAt: null, campaign: heldBy(claim) }, data: { status: "SENDING" } });
+  const mine = await prisma.mktRecipient.updateMany({ where: { id: recipientId, status: { in: ["PENDING", "FAILED"] }, sentAt: null, campaign: { sendClaimId: round.id } }, data: { status: "SENDING" } });
   if (mine.count === 0) return null;
 
   // 1) แนบ voucher รายคน (idempotent ต่อ สมาชิก+แคมเปญ) — ต้องมีก่อนเขียนข้อความ เพราะข้อความอ้างรหัสใบ
@@ -1224,18 +1246,24 @@ async function sendOne(
 // ───────────────────────── ตั้งเวลา / ยกเลิก ─────────────────────────
 
 /**
- * cron รายชั่วโมง — แคมเปญที่ตั้งเวลาไว้และถึงเวลาแล้ว (ทุกร้าน)
- * 🔴 ข้ามใบที่ถูกยกเลิก/ส่งแล้วเสมอ · ร้านเดียวพังต้องไม่ล้มทั้งรอบ
+ * cron รายชั่วโมง — แคมเปญที่ตั้งเวลาไว้และถึงเวลาแล้ว + ใบที่คนกดส่งเองแล้วค้างกลางคัน (ทุกร้าน)
+ * 🔴 ข้ามใบที่ถูกยกเลิก/ส่งแล้ว/มีรอบอื่นส่งอยู่เสมอ · ร้านเดียวพังต้องไม่ล้มทั้งรอบ และต้องไม่เงียบ (OpsEvent)
  * 🔴 รายการที่ดึงมาเก่าได้เสมอ (ใบก่อนหน้าใช้เวลาหลายนาที): ตรวจซ้ำจากแถวที่อ่านใหม่ แล้ว `runSend` จองใบก่อนส่ง
- * รับช่วงใบที่ค้างกลางคันด้วย (`stalled`) — คนที่ได้ไปแล้ว/ไม่รู้ผลไม่ถูกส่งซ้ำ · ใบที่คนกดส่งเอง = ทำด้วยสิทธิ์ของคนนั้น (`senderActor`)
+ * ส่งต่อใบที่ค้าง: คนที่ได้ไปแล้ว/ไม่รู้ผลไม่ถูกส่งซ้ำ · ใบที่คนกดส่งเอง = ทำด้วยสิทธิ์ของคนนั้น (`senderActor`) · เกิน `RESUME_MS` = ปิด + แจ้ง
  */
 export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?: CampaignDeps } = {}): Promise<{ campaigns: number; sent: number }> {
-  const now = opts.now ?? new Date();
+  const start = opts.now ?? new Date();
+  const t0 = Date.now();
   const due = await prisma.mktCampaign.findMany({
     where: {
-      OR: [
-        { status: "SCHEDULED", scheduledAt: { not: null, lte: now } },
-        { status: "SENT", sentAt: null, stats: { path: ["claim", "at"], lte: now.getTime() - LEASE_MS } },
+      AND: [
+        free(start),
+        {
+          OR: [
+            { status: "SCHEDULED", scheduledAt: { not: null, lte: start } },
+            { status: { not: "CANCELLED" }, sendClaimBy: { not: null }, sendStartedAt: { not: null } },
+          ],
+        },
       ],
     },
     select: { id: true, tenantId: true, systemId: true, memberSystemId: true, segmentJson: true, scheduledBy: true },
@@ -1245,6 +1273,7 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
   let campaigns = 0;
   let sent = 0;
   for (const c of due) {
+    const now = new Date(start.getTime() + Date.now() - t0); // ใบก่อนหน้าอาจใช้หลายนาที — อายุการจองต้องนับจากตอนจองจริง
     const ctx: CampaignCtx = {
       tenantId: c.tenantId,
       systemId: c.systemId,
@@ -1254,26 +1283,26 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
     let row: CampaignRow | null = null;
     try {
       row = await loadRow(ctx, c.id);
-      if (!stalled(row, now) && !(row.status === "SCHEDULED" && row.scheduledAt && row.scheduledAt.getTime() <= now.getTime())) continue;
+      if (!isDue(row, now)) continue;
+      const sender: Sender = row.sendClaimBy ? { by: row.sendClaimBy, hand: true } : { by: c.scheduledBy, hand: false };
+      ctx.actorUserId = sender.by?.startsWith(KEY_PREFIX) ? null : sender.by;
       const refusal = ctx.memberSystemId ? await sendRefusal(ctx, row) : blocked("ไม่ทราบว่าแคมเปญนี้เป็นของระบบสมาชิกใด — ตรวจกลุ่มเป้าหมายแล้วบันทึกอีกครั้งก่อนส่ง", "campaign-first-gen", "ไม่มีระบบสมาชิกเจ้าของใบ");
-      const stuck = claimOf(row);
-      const sender: Sender = stuck ?? { by: c.scheduledBy, hand: false };
-      ctx.actorUserId = sender.by;
       if (refusal) throw refusal;
-      if (stuck && stuck.at < now.getTime() - RESUME_MS) throw blocked(`ระบบหยุดกลางคันระหว่างส่งและส่งต่อไม่สำเร็จภายใน 48 ชั่วโมง จึงหยุดส่ง (ข้อความอาจไม่ทันเหตุแล้ว) — ${AGAIN_TH}`, "campaign-stuck", "ค้างเกิน 48 ชั่วโมง");
+      if (row.sendStartedAt && row.sendStartedAt.getTime() < now.getTime() - RESUME_MS) throw blocked(`ระบบหยุดกลางคันระหว่างส่งและส่งต่อไม่สำเร็จภายใน 48 ชั่วโมง จึงหยุดส่ง (ข้อความอาจไม่ทันเหตุแล้ว) — ${AGAIN_TH}`, "campaign-stuck", "ค้างเกิน 48 ชั่วโมง");
       // ใบตั้งเวลา: cron ทำงานแทนคนที่กดตั้งเวลาไว้ — สิทธิ์ถูกตรวจไปแล้วตอนกด (ที่นี่ไม่มีคนกดปุ่ม)
       const actor: MemberActor | null = sender.hand ? await senderActor(c.tenantId, sender, now) : { userId: c.scheduledBy ?? "system", role: "OWNER", unitAccess: ["*"], permissions: {} };
       if (!actor) {
         ctx.actorUserId = null; // คนสั่งรับแจ้งไม่ได้แล้ว = แจ้งทั้งร้าน
         throw blocked(`คนที่สั่งส่งแคมเปญนี้ไม่ได้อยู่ในร้านหรือไม่มีสิทธิ์จัดการแคมเปญแล้ว ระบบจึงไม่ส่งต่อให้คนที่เหลือ — ${AGAIN_TH}`, "campaign-resume", "คนสั่งส่งไม่มีสิทธิ์แล้ว");
       }
+      if (sender.hand) ctx.actorUserId = actor.userId || null;
       const r = await runSend(ctx, row, actor, sender, now, opts.deps, true);
       campaigns += 1;
       sent += r.sent;
     } catch (e) {
-      // ร้านนี้ส่งไม่ได้ (เพดานเต็ม · จองไม่ได้) → ไปต่อร้านถัดไป · ส่งไม่ได้จนกว่าคนจะแก้ → ถอยเป็นร่าง ไม่ค้างเงียบ
+      // ส่งไม่ได้จนกว่าคนจะแก้ → ถอยเป็นร่าง/ปิดใบ + แจ้ง · อีกรอบจองไปแล้ว/คนเพิ่งแก้ = ปกติ · นอกนั้น (เพดานเต็ม · ระบบสะดุด) → บันทึกเหตุ แล้วไปต่อใบถัดไป
       if (row && e instanceof CampaignBlockedError) await backToDraft(ctx, row, e, now);
-      else if (row && claimOf(row)) await logOps("WARN", "campaign-resume", "ส่งต่อแคมเปญที่ค้างกลางคันไม่ได้ — รอบถัดไปลองใหม่", { tenantId: c.tenantId, detail: `campaignId=${c.id} ${errDetail(e)}` });
+      else if (!(e instanceof MemberConflictError && e.message === CLASH_TH)) await logOps("WARN", "campaign-due", "งานตามเวลาส่งแคมเปญไม่ได้ — รอบถัดไปลองใหม่", { tenantId: c.tenantId, detail: `campaignId=${c.id} ${errDetail(e)}` });
     }
   }
   return { campaigns, sent };
@@ -1292,13 +1321,13 @@ async function dropQueue(ctx: CampaignCtx, campaignId: string, status: Recipient
 export async function cancelCampaign(ctx: CampaignCtx, actor: MemberActor, id: string): Promise<{ status: CampaignStatus; stopped: number; alreadySent: number; inFlight: number }> {
   requireManage(actor);
   const row = await loadRow(ctx, id);
-  const before = claimOf(row)?.sentAt;
-  const set = await prisma.mktCampaign.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, updatedAt: row.updatedAt }, data: { status: "CANCELLED", ...(before ? { sentAt: new Date(before) } : {}) } });
+  // ล้าง `sendClaimId` ในคำสั่งเดียวกัน ⇒ รอบที่กำลังส่งจองคนถัดไปไม่ได้และหยุดเอง (เหลือได้แค่คนที่กำลังออกอยู่พอดี)
+  const set = await prisma.mktCampaign.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus }, data: { ...SEND_OVER, status: "CANCELLED" } });
   if (set.count === 0) throw clash();
   // ที่ส่งไปแล้วถอนไม่ได้ (โลกจริงก็ถอนไม่ได้) — หยุดเฉพาะคิวที่ยังไม่ถึง
   const stopped = await dropQueue(ctx, row.id, ["PENDING", "FAILED"]);
   // ไม่มีรอบไหนส่งอยู่ ⇒ แถว "กำลังส่ง" คือของรอบที่ดับไปแล้ว ไม่มีใครมาบันทึกผลให้
-  if (!claimed(row) || stalled(row, new Date())) await settleUnknown(prisma, ctx, row.id);
+  if (!campaignSending(row, new Date())) await settleUnknown(prisma, ctx, row.id);
   const countOf = (status: string) => prisma.mktRecipient.count({ where: { tenantId: ctx.tenantId, campaignId: row.id, status } });
   const [alreadySent, inFlight] = [await countOf("SENT"), await countOf("SENDING")];
   await refreshStats(ctx.tenantId, row.id);
@@ -1509,10 +1538,9 @@ async function refreshStats(tenantId: string, campaignId: string): Promise<Campa
     total,
   };
 
-  // 🔴 คำสั่งดิบ: `update` ของ Prisma ขยับ `updatedAt` ทุกครั้ง ⇒ เปิดสถิติ/บิลเข้า ทำให้คนที่กำลังแก้หรืองานที่กำลังจองได้ 409
-  //    ข้อมูลจองอยู่ก้อนเดียวกัน — เก็บไว้ถ้าใบยังส่งอยู่ (อ่านจากแถวล่าสุดในคำสั่งเดียว)
+  // คำสั่งดิบ: เขียนเฉพาะสรุปผล ไม่ขยับ `updatedAt` (= เวลาที่คนแก้ใบ) และไม่แตะช่องจองใบ
   const summary = JSON.stringify({ sent: total.sent, opened: total.opened, used: total.used, saleSatang: total.saleSatang, costSatang: total.costSatang, roi: total.roi });
-  await prisma.$executeRaw`UPDATE "MktCampaign" SET "stats" = ${summary}::jsonb || CASE WHEN "status" = 'SENT' AND "sentAt" IS NULL AND "stats"->'claim' IS NOT NULL THEN jsonb_build_object('claim', "stats"->'claim') ELSE '{}'::jsonb END WHERE "id" = ${campaignId} AND "tenantId" = ${tenantId}`;
+  await prisma.$executeRaw`UPDATE "MktCampaign" SET "stats" = ${summary}::jsonb WHERE "id" = ${campaignId} AND "tenantId" = ${tenantId}`;
   return view;
 }
 

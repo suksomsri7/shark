@@ -52,6 +52,12 @@ model MktCampaign {
   // ใครเป็นคนกด "ตั้งเวลา" (cron ส่งแทนในนามคนนี้)
   scheduledBy    String?
 
+  // ── รอบ 15ง — การจองใบระหว่างส่ง (เพิ่มคอลัมน์ล้วน) · ใครถืออยู่ดูจากสี่ช่องนี้ ไม่ใช่ `status`/`updatedAt` ──
+  sendClaimedAt DateTime? // เวลาที่รอบส่งจอง/ต่ออายุล่าสุด (null หรือเก่าเกินอายุการจอง = ไม่มีใครส่งอยู่)
+  sendClaimId   String? // รหัสสุ่มของรอบที่ถือใบ — ยกเลิก/รอบอื่นรับช่วง = ค่านี้เปลี่ยน รอบเดิมหยุดเอง
+  sendClaimBy   String? // คนกดส่งเอง (User.id หรือ `apikey:<id>`) — null = ส่งตามเวลาที่ตั้งไว้
+  sendStartedAt DateTime? // เริ่มส่งครั้งแรกเมื่อไร (ยังไม่จบ) — นับหน้าต่างส่งต่อ · ส่งจบ/ยกเลิก/แก้ใบ = null
+
   recipients    MktRecipient[]
   variantStats  CampaignVariantStat[]
 

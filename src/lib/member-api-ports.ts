@@ -95,7 +95,7 @@ export function registerMemberApiPorts(): void {
         attachVoucherTemplateId: cur.attachVoucherTemplateId,
         couponCode: cur.couponCode,
       };
-      return updateCampaignV2(ctx, actor, id, asSaveInput(input, base), cur.updatedAt); // ช่องที่ไม่ได้ส่งเติมจาก `cur` ⇒ มีคนแก้หลังจากนั้น = 409 ไม่ทับของเขา
+      return updateCampaignV2(ctx, actor, id, asSaveInput(input, base));
     },
     async preview(c, actor, id) {
       return previewCampaign(await toCtx(c, false), actor, id);

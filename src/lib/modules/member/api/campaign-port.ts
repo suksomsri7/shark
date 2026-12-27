@@ -60,6 +60,11 @@ export function campaignOwner(row: { memberSystemId: string | null; segmentJson?
   return row.memberSystemId ?? (typeof old === "string" && old ? old : null);
 }
 
+/** อายุการจองใบของรอบส่ง: ยาวกว่าเพดานเวลาของ cron/คำขอ (300 วิ) · ผู้ส่งต่ออายุทุกนาที ⇒ เกินนี้ = โปรเซสดับ */
+export const CAMPAIGN_LEASE_MS = 10 * 60_000;
+/** มีรอบส่งถือใบอยู่ตอนนี้ไหม — ตัวตัดสินเดียวของตัวส่ง การ์ดยืนยัน และ REST */
+export const campaignSending = (row: { sendClaimedAt: Date | null }, now: Date): boolean => !!row.sendClaimedAt && row.sendClaimedAt.getTime() >= now.getTime() - CAMPAIGN_LEASE_MS;
+
 let port: MemberCampaignPort | null = null;
 
 /** เสียบตัวจริง (เรียกจาก composition root เท่านั้น · เรียกซ้ำ = ทับด้วยตัวเดิม) */
