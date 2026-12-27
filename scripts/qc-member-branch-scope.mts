@@ -437,7 +437,18 @@ try {
     const [a1, a2] = [await room(undefined, await phoneOf(mB)), await room(undefined, await phoneOf(mB))];
     const byHand = await auto(mgrA, a1);
     await linkContact({ tenantId: T, systemId: SYS, actorUserId: null }, { contactId: a2.c });
-    chk("Y.chat.3", "จับคู่เองจากเบอร์ในห้อง: คนจำกัดสาขากดกับเบอร์ของคนสาขา ข = ไม่ผูก · งานอัตโนมัติของแชทเหมือนเดิม", byHand.ok && byHand.val.customerId === null && (await loginAs(a1.line)) === null && (await loginAs(a2.line)) === mB, [byHand, await roomOf(a2)]);
+    chk("Y.chat.3", "จับคู่เองจากเบอร์ในห้อง: คนจำกัดสาขากดกับเบอร์ของคนสาขา ข = ไม่ผูก · งานอัตโนมัติของแชทในห้องที่พนักงานไม่เคยผูก (เบอร์มาจากช่องทาง) = ผูกตามเบอร์เหมือนเดิม", byHand.ok && byHand.val.customerId === null && (await loginAs(a1.line)) === null && (await loginAs(a2.line)) === mB, [byHand, await roomOf(a2)]);
+    // ระบบแชทตัวจริง: ผูกด้วยเบอร์ของคนสาขา ข → ถอด → งานอัตโนมัติของข้อความถัดไป (เบอร์ยังค้างในห้อง)
+    const chatSvc = (await import("@/lib/modules/chat/service")) as Any;
+    const a3 = await room();
+    const hand = (x: Any) => chatSvc.linkCustomer({ tenantId: T, systemId: CHAT, contactId: a3.c, actorUserId: mgrA.userId, unitAccess: mgrA.unitAccess, ...x });
+    const steps = [(await hand({ phone: await phoneOf(mB) })).ok, (await hand({ customerId: null })).ok];
+    const robot = await linkContact({ tenantId: T, systemId: SYS, actorUserId: null }, { contactId: a3.c });
+    chk("Y.chat.4", "ห้องที่พนักงานเคยผูกด้วยเบอร์ของคนสาขา ข แล้วถอด: งานอัตโนมัติไม่จับคู่จากเบอร์ที่ค้าง ไม่มีแถวผูก ล็อกอินไลน์ไม่ได้ session ของเขา", steps.every(Boolean) && robot.customerId === null && !(await roomOf(a3)) && (await P.memberChannelIdentity.count({ where: { tenantId: T, externalId: a3.line } })) === 0 && (await loginAs(a3.line)) === null, [steps, robot]);
+    const [m1, m2] = [await room(), await room()];
+    me = mgrA; const mixed = act(await chatA.linkContactAction(m1.v, { contactId: m1.c, customerId: mB, method: "AUTO" }));
+    me = mgrA; const mixedOwn = act(await chatA.linkContactAction(m2.v, { contactId: m2.c, customerId: mA, method: "AUTO" }));
+    chk("Y.chat.5", "แผงแชทส่งแบบจับคู่เองพร้อมรหัสลูกค้าสาขา ข = ไม่ได้เท่าเลือกเอง · สาขาตนได้", !mixed.ok && mixed.msg.startsWith("ไม่พบ") && (await loginAs(m1.line)) === null && mixedOwn.ok && (await loginAs(m2.line)) === mA, [mixed, mixedOwn]);
 
     await cool();
     const line = () => `U${TAG}${++seq}`;
@@ -448,6 +459,14 @@ try {
     const still = (await snap()) === s1;
     const ra = await res(mgrA, await phoneOf(mA), l3);
     chk("Y.resolve", "members.resolve: คนที่แค่เคยซื้อ = บอกว่าเป็นใครแต่ไม่ผูก · คนสาขา ข = ไม่พบ · สาขาตน = ผูก · ล็อกอินไลน์ที่ไม่ได้ผูกไม่ได้ session", rv.val?.customerId === mVisit && !rv.val?.identityId && rb.ok && rb.val.customerId === null && still && (await loginAs(l1)) === null && (await loginAs(l2)) === null && ra.val?.customerId === mA && (await loginAs(l3)) === mA, [rv, rb, still, ra]);
+    // ห้องที่ยังไม่บันทึกลูกค้า แต่ไลน์ของห้องผูกกับใครอยู่แล้ว
+    const withRoom = async (w: Who, x: Room) => op("members.resolve", w, {}, { channel: "WHATSAPP", externalId: `wa-${TAG}-r${++seq}`, phone: await phoneOf(mA), contactId: x.c });
+    const [q1, q2, q3] = [await room(mB), await room(mA), await room(mB)];
+    const s3 = await snap();
+    const w1 = await withRoom(mgrA, q1);
+    const calm = (await snap()) === s3 && !(await roomOf(q1));
+    const [w2, w3] = [await withRoom(mgrA, q2), await withRoom(owner, q3)];
+    chk("Y.resolve.room", "members.resolve ที่แนบห้องแชท: ไลน์ของห้องเป็นของคนสาขา ข (ห้องยังว่าง) = ไม่ย้ายห้อง ไม่ผูก · ห้องของสาขาตน/เจ้าของ = ได้", w1.ok && !w1.val.identityId && calm && !!w2.val?.identityId && (await roomOf(q2)) === mA && !!w3.val?.identityId && (await roomOf(q3)) === mA, [w1, calm, w2, w3]);
 
     const mail = `far_${rand}@qc.invalid`;
     await P.customer.update({ where: { id: mB }, data: { email: mail } });
@@ -462,6 +481,24 @@ try {
     const mails = [await setMail(mA, `Far_${rand}@QC.invalid`), await setMail(mA, `farX${rand}@qc.invalid`), await setMail(twin, `FAR_${rand}@qc.invalid`)];
     chk("Y.identities", "ผูกไลน์ให้สมาชิกที่อีเมลตรงกับคนอื่นแบบต่างตัวพิมพ์ = ปฏิเสธโดยไม่มีแถวค้าง ล็อกอินไม่ได้ · อีเมลตัวพิมพ์ใหญ่ที่ไม่ซ้ำใครผูกลงตัวเอง · ตั้งอีเมลซ้ำแบบต่างตัวพิมพ์ไม่ได้ (อักษร _ ไม่ใช่ตัวแทน) · ของเดิมที่ซ้ำอยู่แล้วยังแก้ได้", clash.status === 409 && clean && (await loginAs(l4)) === null && mine.val?.customerId === solo && (await loginAs(l5)) === solo && !mails[0]!.ok && mails[1]!.ok && mails[2]!.ok, [clash, clean, mine, mails]);
 
+    const { updateCustomer } = (await import("@/lib/modules/member/service")) as Any;
+    const twinMail = (await P.customer.findUnique({ where: { id: twin } })).email as string;
+    const form = await run(() => updateCustomer({ tenantId: T }, actorOf(mgrA), twin, { name: `แฝดแก้${rand}`, email: twinMail }));
+    const kept2 = await P.customer.findUnique({ where: { id: twin } });
+    const taken = await run(() => updateCustomer({ tenantId: T }, actorOf(mgrA), solo, { email: mail.toUpperCase() }));
+    chk("Y.mail", "หน้าแก้ข้อมูลแบบเดิม: บันทึกทั้งฟอร์มของคนที่อีเมลต่างจากคนสาขา ข แค่ตัวพิมพ์ = คงอีเมลเดิม ค้นด้วยอีเมลแล้วยังได้คนเดิม · เปลี่ยนไปซ้ำคนอื่นไม่ได้", form.ok && kept2.name === `แฝดแก้${rand}` && kept2.email === twinMail && twinMail !== mail && (await profile.memberIdByContact(ctxOf(owner), { email: mail })) === mB && !taken.ok, [form, kept2.email, taken]);
+    const pairs = () => P.partyMergeCandidate.count({ where: { tenantId: T } });
+    const l6 = line();
+    await P.memberChannelIdentity.create({ data: { tenantId: T, customerId: mB, channel: "LINE", externalId: l6, linkedBy: "MANUAL" } });
+    const n0 = await pairs();
+    const [noOne, his] = [await op("members.identities.link", mgrA, { id: GHOST }, { channel: "LINE", externalId: l6 }), await op("members.identities.link", mgrA, { id: mA }, { channel: "LINE", externalId: l6 })];
+    const n1 = await pairs();
+    const byOwner = await op("members.identities.link", owner, { id: mA }, { channel: "LINE", externalId: l6 });
+    const mergedOne = (await P.customer.create({ data: { tenantId: T, memberSystemId: SYS, name: `ถูกรวม${rand}`, memberCode: `G${rand}`, status: "MERGED", homeUnitId: UA, email: `gone_${rand}@qc.invalid` } })).id as string;
+    const l7 = line();
+    const dead = await op("members.identities.link", mgrA, { id: mergedOne }, { channel: "LINE", externalId: l7 });
+    chk("Y.identities.2", "ผูกไลน์ที่เป็นของคนสาขา ข = ไม่พบ (ไม่บอกว่ามีคนผูกอยู่) ไม่เกิดคู่ซ้ำข้ามสาขา · เจ้าของ = 409 เหมือนเดิม · สมาชิกที่ถูกรวมไปแล้ว = ไม่ผูก", noOne.status === 404 && his.status === 404 && his.msg === noOne.msg && n1 === n0 && byOwner.status === 409 && (await loginAs(l6)) === mB && !dead.val?.identityId && (await P.memberChannelIdentity.count({ where: { tenantId: T, externalId: l7 } })) === 0, [noOne, his, n0, n1, byOwner, dead]);
+
     const rowOf = async (m: string, systemId = SYS) => (await P.memberChannelIdentity.create({ data: { tenantId: T, customerId: m, channel: "WHATSAPP", externalId: `wa-${TAG}-${++seq}-${systemId.slice(-4)}`, linkedBy: "MANUAL" } })).id as string;
     const off = (w: Who, id: string) => op("members.identities.unlink", w, { id: mA, identityId: id }, {});
     const c2 = await P.customer.create({ data: { tenantId: T, memberSystemId: SYS2, name: `ถอดระบบสอง${rand}`, memberCode: `Y${rand}`, status: "ACTIVE", homeUnitId: UA } });
@@ -475,12 +512,15 @@ try {
     await cool();
     const mover = await mkMember("ย้ายไฟล์", UA);
     const moverPhone = await phoneOf(mover);
-    const file = async (w: Who, rows: Any[], onDuplicate: string) => { me = w; return act(await importA.importMembersAction({ systemId: SYS, rows, mapping: { p: "phone", n: "firstName", h: "homeUnitId" }, options: { onDuplicate, fileName: `${TAG}.csv` } })); };
+    const file = async (w: Who, rows: Any[], onDuplicate: string, more: Any = {}) => { me = w; return act(await importA.importMembersAction({ systemId: SYS, rows, mapping: { p: "phone", n: "firstName", h: "homeUnitId", ...more }, options: { onDuplicate, fileName: `${TAG}.csv` } })); };
     const [p1, p2, p3, p4] = [newPhone(), newPhone(), newPhone(), newPhone()];
     const f1 = await file(mgrA, [{ p: p1, n: "หนึ่ง", h: UA }, { p: p2, n: "สอง", h: UB }, { p: moverPhone, n: "ย้าย", h: UB }, { p: await phoneOf(mB), n: "ขโมย", h: UA }, { p: p3, n: "ห้า", h: "" }], "update");
     const f2 = await file(owner, [{ p: p4, n: "เจ้าของ", h: "" }], "skip");
     const homeOfPhone = async (p: string) => (await P.customer.findFirst({ where: { tenantId: T, phone: p }, select: { homeUnitId: true } }))?.homeUnitId;
     chk("Y.import", "นำเข้าไฟล์: แถวที่ระบุสาขาที่ไม่ได้ดูแล (สร้างใหม่/แก้คนเดิม) และแถวของลูกค้าสาขา ข = แถวผิดพลาด แถวอื่นเดินต่อ มีสรุป+บันทึก · ไม่ระบุสาขา = สาขาเดียวที่ดูแล (เจ้าของ = ว่าง)", f1.ok && f1.val.created === 2 && f1.val.updated === 0 && f1.val.failed === 3 && f1.val.errors.map((e: Any) => e.row).join() === "2,3,4" && (await homeOfPhone(moverPhone)) === UA && (await homeOfPhone(p2)) === undefined && (await homeOfPhone(p3)) === UA && f2.val?.created === 1 && (await homeOfPhone(p4)) === null && (await P.auditLog.count({ where: { tenantId: T, action: "member.import" } })) === 2, [f1, f2]);
+    const [p5, p6, p7, p8] = [newPhone(), newPhone(), newPhone(), newPhone()];
+    const f3 = [await file(mgrA, [{ p: p5, n: "แรก", h: "", e: `a5_${rand}@qc.invalid` }, { p: moverPhone, n: "ซ้ำ", h: UA, e: mail.toUpperCase() }, { p: p6, n: "ท้าย", h: "", e: `a6_${rand}@qc.invalid` }], "update", { e: "email" }), await file(mgrA, [{ p: p7, n: "แรก", h: "", e: `a7_${rand}@qc.invalid` }, { p: moverPhone, n: "ซ้ำ", h: UA, e: mail }, { p: p8, n: "ท้าย", h: "", e: `a8_${rand}@qc.invalid` }], "update", { e: "email" })];
+    chk("Y.import.2", "นำเข้าแบบแก้คนเดิม: แถวที่อีเมลซ้ำคนอื่น (ต่างตัวพิมพ์ · ตรงทุกตัวอักษร) = แถวผิดพลาดแถวเดียว แถวอื่นเดินต่อ มีสรุป · ลูกค้าคนนั้นไม่ถูกแก้", f3.every((r) => r.ok && r.val.created === 2 && r.val.updated === 0 && r.val.failed === 1 && r.val.errors[0].row === 2) && (await P.customer.findUnique({ where: { id: mover } })).firstName !== "ซ้ำ", f3);
 
     const self = (id: string) => ({ userId: "", role: "CUSTOMER", unitAccess: [], permissions: {}, customerId: id });
     const erase = (w: Who, id: string) => run(() => privacy.requestErase(ctxOf(w), actorOf(w), id, "STAFF"));
