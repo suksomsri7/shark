@@ -2058,7 +2058,7 @@ class UnitNotChosen extends Error {}
 
 /**
  * AIGAP ก16 ▸ สาขาของข้อเสนอสร้างนัด/ออกบัตรคิว = สาขาที่ "คนกดยืนยัน" กดปุ่มเดียวกันบนเว็บได้ (bookForCustomerAction · issueTicketAction)
- * - ไม่เดา: ร้านหลายสาขารับเฉพาะชื่อตรงตัว ("สาขา 1" ที่ปิดไปแล้วต้องไม่ลง "สาขา 10") · คำบางส่วน/ไม่ระบุใช้ได้เมื่อร้านมีสาขาเดียว
+ * - ไม่เดา: ร้านหลายสาขารับเฉพาะชื่อตรงตัว ("สาขา 1" ที่ปิดไปแล้วต้องไม่ลง "สาขา 10") · ไม่ระบุ/คำบางส่วนใช้ได้เมื่อร้านมีสาขาเดียว
  * - สาขาที่คนกดทำไม่ได้: ไม่ถูกเลือก · ไม่มีชื่อในข้อความ · ระบุมาตรง ๆ = ข้อความเดียวกับชื่อที่ไม่มีจริง ◂
  */
 async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kind: "booking_create_appointment" | "queue_issue_ticket", unitName: unknown): Promise<{ id: string; name: string }> {
@@ -2080,7 +2080,9 @@ async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kin
     if (all.length === 1) return mine[0]!;
     throw new UnitNotChosen(`มีหลายสาขา กรุณาระบุ${label} — ที่มี: ${names(mine)}${AGAIN}`);
   }
-  const ok = mine.filter((u) => u.name.trim() === wanted || (all.length === 1 && u.name.includes(wanted)));
+  // คำบางส่วน: เฉพาะร้านสาขาเดียว และไม่ใช่ชื่อเต็มของที่อื่นในร้าน (สาขาที่ปิดแล้ว · กิจการคนละชนิด) — ชื่อเต็มของที่อื่น = หมายถึงที่นั่น
+  const partial = all.length === 1 && !(await prisma.businessUnit.findMany({ where: { tenantId }, select: { name: true } })).some((u) => u.name.trim() === wanted);
+  const ok = mine.filter((u) => u.name.trim() === wanted || (partial && u.name.includes(wanted)));
   if (ok.length === 0) throw new UnitNotChosen(`ไม่พบ${label} "${wanted}" — ที่มี: ${names(mine)}${AGAIN}`);
   if (ok.length > 1) throw new UnitNotChosen(`มีสาขาชื่อ "${wanted}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง`);
   return ok[0]!;
