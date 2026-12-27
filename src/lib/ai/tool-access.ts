@@ -3,7 +3,7 @@
 // หลัก (เดียวกับ hotfix 1 ต.ค.): เครื่องมือที่แตะข้อมูลของโมดูลใด ใช้ **คีย์สิทธิ์ตัวเดียวกับประตูเว็บ/REST ของข้อมูลนั้น**
 //   ตัดสินด้วยตัวตัดสินของโมดูลนั้นเอง (CRM `crmCan` · สมาชิก `canReadMember`/`hasMemberPerm` · บัญชี `membershipCanAccount` ·
 //   บอร์ดงาน `kanbanMembershipCan` · โมดูลอื่น `evaluate` ของ RBAC กลาง) — ไม่มีคีย์สิทธิ์ใหม่
-//   ประตูเว็บที่ไม่มีคีย์อ่าน (POS · คลัง · ลา · นัด · คิว ฯลฯ — สมาชิกทุกคนของร้านเปิดหน้าได้) = ไม่มีคีย์เพิ่มจาก `ai.chat.send`
+//   ประตูเว็บที่ไม่มีคีย์อ่าน (ลา · นัด · คิว ฯลฯ — สมาชิกทุกคนของร้านเปิดหน้าได้) = ไม่มีคีย์เพิ่มจาก `ai.chat.send`
 //   ขอบเขตการมองเห็นรายแถว (สาขา/ทีม/ระบบ CRM/ผู้อนุมัติ) ตรวจในตัวเครื่องมือด้วย helper ของโมดูล (tools.ts)
 //
 // ใช้ 2 ที่ (ตารางเดียวกัน):
@@ -92,7 +92,7 @@ export const HAND_TOOL_ACCESS: Readonly<Record<string, HandRule>> = {
   list_memories: OPEN,
   // ── อ่าน · ประตูเว็บไม่มีคีย์อ่าน ──
   // POS P3.9 ▸ R1 มติ 1: sales_summary / sales_by_day ย้ายเป็นเครื่องมือของทะเบียน POS (pos.report.view + สาขา — moduleToolQuery) ◂
-  low_stock: OPEN, // inventory hub / items
+  low_stock: { needs: [INVENTORY_READ] }, // AIGAP ก1 ▸ หน้าคลังทุกหน้า = requireInventoryPage (canReadInventory) — เท่า inventory_* ◂
   pending_leaves: OPEN, // hr/leave
   kb_search: OPEN, // /app/kb
   // ── อ่าน · ประตูเว็บไม่มีคีย์ แต่ผูกสาขา (requireUnit) ⇒ กรองสาขาในเครื่องมือ ──
