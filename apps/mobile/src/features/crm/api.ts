@@ -105,6 +105,8 @@ export function loadFail(e: unknown): LoadFail {
 }
 
 const id = encodeURIComponent;
+/** งานของดีล/ลูกค้าอ่านไม่ได้ = จอไม่มีหมวดงาน · 404 = มองไม่เห็นตัวลูกค้า/ดีล ซึ่งคำสั่งหลักตอบเองอยู่แล้ว */
+const noTasks = (e: unknown): boolean => statusOf(e) === 403 || statusOf(e) === 404;
 type ListAsk = { q?: string; owner?: string; cursor?: string; /** รวมที่เก็บเข้าคลัง */ archived?: boolean; take?: number };
 const listQuery = (a: ListAsk) => ({ q: a.q || undefined, owner: a.owner, cursor: a.cursor, includeArchived: a.archived ? "true" : undefined, take: String(a.take ?? 30) });
 type Items<T> = { items: T[] };
@@ -121,7 +123,7 @@ export const crmApi = {
     const [d, a] = await Promise.all([
       call<ApiDeal>(s, "GET", `/deals/${id(dealId)}`),
       call<Items<ApiActivity>>(s, "GET", "/activities", { query: { dealId, status: "pending", take: "100" } }).catch((e: unknown) => {
-        if (statusOf(e) === 403) return null;
+        if (noTasks(e)) return null;
         throw e;
       }),
     ]);
@@ -169,7 +171,7 @@ export const crmApi = {
     const [c, a] = await Promise.all([
       get,
       call<Items<ApiActivity> & { viewerCan?: unknown }>(s, "GET", "/activities", { query: { contactId, status: "pending", take: "100" } }).catch((e: unknown) => {
-        if (statusOf(e) === 403) return null;
+        if (noTasks(e)) return null;
         throw e;
       }),
     ]);
@@ -216,10 +218,10 @@ export const crmApi = {
   // ───────── C5 ส่วน ก ─────────
   /** op search — ลูกค้า/บริษัท/ดีล ไม่เกิน 10 ต่อกลุ่ม */
   search: async (s: Scope, q: string, signal?: AbortSignal): Promise<Hit[]> => hitsOf(await call<ApiSearch>(s, "GET", "/search", { query: { q, take: "10" }, signal })),
-  /** op activities.list (ไม่ส่ง status = เพิ่มล่าสุดก่อน) — แถบเวลาของดีล/ลูกค้า */
-  activities: async (s: Scope, q: { dealId?: string; contactId?: string; type?: string; cursor?: string }, signal?: AbortSignal): Promise<{ items: Act[]; next: string | null }> => {
-    const r = await call<{ items: ApiAct[]; nextCursor: string | null }>(s, "GET", "/activities", { query: { ...q, take: "30" }, signal });
-    return { items: r.items.map(actOf), next: r.nextCursor };
+  /** op activities.list (ไม่ส่ง status = เพิ่มล่าสุดก่อน) — แถบเวลาของดีล/ลูกค้า · `told` = เซิร์ฟเวอร์รุ่นที่ตอบ 404 เองเมื่อมองไม่เห็นลูกค้า/ดีล ⇒ "ว่าง" = ว่างจริง */
+  activities: async (s: Scope, q: { dealId?: string; contactId?: string; type?: string; cursor?: string }, signal?: AbortSignal): Promise<{ items: Act[]; next: string | null; told?: true }> => {
+    const r = await call<{ items: ApiAct[]; nextCursor: string | null; viewerCan?: unknown }>(s, "GET", "/activities", { query: { ...q, take: "30" }, signal });
+    return { items: r.items.map(actOf), next: r.nextCursor, ...(r.viewerCan ? { told: true as const } : {}) };
   },
   /** op contacts.brief — เห็นลูกค้าคนนี้ไหม (การ์ดย่อ ไม่มีเบอร์/อีเมล · ไม่ใช่การเปิดดูข้อมูลติดต่อ) */
   seesContact: async (s: Scope, contactId: string, signal?: AbortSignal): Promise<boolean> => (await call<Items<unknown>>(s, "GET", "/contacts/brief", { query: { ids: contactId }, signal })).items.length > 0,

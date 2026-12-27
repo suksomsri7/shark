@@ -1767,4 +1767,17 @@ async function guardRig(sv) {
   uses("StageColumn.tsx", "stage.next === undefined ?", "onMore(colId, true)", "auto && onMore(colId, false)", "const auto = !!stage.next && !stage.more;"); uses("useDeals.ts", "owner: reader.shownOwner()");
   ok("C5b-4 a stage with more than 60 deals loads the rest, keeps its depth on refresh, drops stale pages; older server = as before");
 }
+// 10: แถบความเคลื่อนไหวของสิ่งที่มองไม่เห็น
+{
+  const T = m.timeline, api = m.api; let modern = true, visible = true, st = null;
+  const open = async () => { const p = new m.pagedSearch.PagedSearch({ delay: 0, setTimer: (f) => (f(), null), clearTimer() {}, onState: (x) => (st = x), fetch: T.timelineFetch({ open: async (go) => (await api.openIn("t", "s", go)).value, notSeen: api.notSeen, list: (s, a, signal) => api.crmApi.activities(s, { contactId: "c1", cursor: a.cursor }, signal), sees: (s, signal) => api.crmApi.seesContact(s, "c1", signal) }) }); await p.reload(); await settle(); return T.timelineView({ list: m.pagedSearch.listView(st), rows: st.items.length, owner: "ok" }); };
+  await withServer((c) => (c.path.startsWith("/contacts/brief") ? { data: { items: visible ? [{}] : [] } } : modern && !visible ? { status: 404, error: "not_found", th: "ไม่พบลูกค้าคนนี้ในระบบ CRM นี้" } : { data: { items: [], nextCursor: null, ...(modern ? { viewerCan: { complete: true, create: true } } : {}) } }), async (calls) => {
+    const asked = () => calls.splice(0).map((c) => c.path.split("?")[0]);
+    assert.equal(await open(), "empty"); assert.deepEqual(asked(), ["/activities"], "เซิร์ฟเวอร์บอกเองได้ = ไม่ถามเพิ่ม"); visible = false; assert.equal(await open(), "error"); assert.equal(api.loadFail(st.error).missing, true, "จอขึ้น ไม่พบ หรือคุณไม่มีสิทธิ์ดู"); assert.deepEqual(asked(), ["/activities"]);
+    modern = false; assert.equal(await open(), "error"); assert.equal(api.loadFail(st.error).missing, true); assert.deepEqual(asked(), ["/activities", "/contacts/brief"], "รุ่นก่อนตอบว่าง = ถามตัวลูกค้าแบบเดิม"); visible = true; assert.equal(await open(), "empty"); assert.deepEqual(asked(), ["/activities", "/contacts/brief"]);
+  });
+  // งานของลูกค้าตอบ 404/403 ไม่ทำให้จอลูกค้าที่เปิดได้กลายเป็น "ไม่พบ" · ตัวลูกค้าเอง 404 = ไม่พบ
+  for (const status of [404, 403]) await withServer((c) => (/activities/.test(c.path) ? { status, error: "not_found" } : { data: contact360({ optOut: false, trackingOptOut: false }) }), async () => assert.equal((await api.crmApi.contact(SC, "c1")).tasks, null)); await withServer((c) => (/activities/.test(c.path) ? { data: { items: [] } } : { status: 404, error: "not_found" }), async () => assert.rejects(api.crmApi.contact(SC, "c1"), (e) => e.status === 404));
+  ok("C5b-10 timeline of something you cannot see: the server's 404 is enough; an older server is asked once more as before");
+}
 console.log(n, "groups passed");
