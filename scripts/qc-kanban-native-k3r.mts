@@ -151,10 +151,10 @@ try {
     chk("NK3R-1.7", "เพดานต่อร้าน 3 รวม 5: ร้านใหญ่ 7 ใบได้ 3 ร้านเล็กได้ครบ 2 · รอบที่ทำไม่ครบมีบันทึก", capped === 5 && nA === 3 && nB === 2 && (await logs()).some((o) => o.level === "WARN" && (o.detail ?? "").includes(T) && !(o.detail ?? "").includes(TB)), [capped, nA, nB, (await logs()).map((o) => o.message)]);
     const more = [await limited({ perTenant: 3, total: 5 }, () => sweep(on(5), [...many, ...two])), await limited({ perTenant: 3, total: 5 }, () => sweep(on(5), [...many, ...two]))];
     chk("NK3R-1.8", "กวาดซ้ำวันเดียวกันเก็บใบที่เหลือต่อ (ใบที่ทำแล้วไม่กินเพดาน) จนครบ ไม่มีลูกซ้ำ", same(more, [3, 1]) && (await kidsOf([...many, ...two])).length === 9, [more, (await kidsOf([...many, ...two])).length]);
-    await drop([...many, ...two]);
-    const turns = await limited({ perTenant: 6, total: 9, group: 2 }, () => sweep(on(6), [...many, ...two]));
-    chk("NK3R-1.9", "ร้านละก้อนวนกัน: เพดานรวมหมดกลางทางแล้วร้านเล็กยังได้ครบ", turns === 8 && (await served(two)) === 2 && (await served(many)) === 6, [turns, await served(many), await served(two)]);
-    const none = await limited({ ms: -1 }, () => sweep(on(8), good));
+    // ร้านที่เริ่มก่อนหมุนตามวัน ⇒ สามวันติดกันมีทั้งวันที่ร้านใหญ่ได้คิวแรกและวันที่ร้านเล็กได้คิวแรก
+    const turns: number[][] = []; for (const d of [6, 7, 8]) { await drop([...many, ...two]); const n = await limited({ total: 4, group: 2 }, () => sweep(on(d), [...many, ...two])); turns.push([Number(n), await served(many), await served(two)]); }
+    chk("NK3R-1.9", "ร้านละก้อนวนกัน: เพดานรวมหมดกลางทางแล้วร้านเล็กยังได้ครบ ไม่ว่าร้านไหนได้คิวแรก", turns.every((t) => same(t, [4, 2, 2])), turns);
+    const none = await limited({ ms: -1 }, () => sweep(on(9), good));
     chk("NK3R-1.10", "หมดเวลา = หยุดโดยไม่โยน และมีบันทึก", none === 0 && (await logs()).filter((o) => o.level === "WARN").length >= 3, [none]);
 
     // อดตายถาวร
