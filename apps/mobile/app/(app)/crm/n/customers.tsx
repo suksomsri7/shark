@@ -220,7 +220,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
           />
         ) : null}
       </WhoseSheet>
-      <LeadSheets scope={h.home?.scope ?? null} who={who} adding={adding} onClose={() => setAdding(null)} onOpenContact={(id) => (setAdding(null), openPerson(id))} onOpenCompany={(id) => (setAdding(null), openFirm(id))} />
+      <LeadSheets scope={h.home?.scope ?? null} who={who} adding={adding} look={list.modern} onClose={() => setAdding(null)} onOpenContact={(id) => (setAdding(null), openPerson(id))} onOpenCompany={(id) => (setAdding(null), openFirm(id))} />
       {side.sheets}
       <WebMenuSheet open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? sys} onClose={() => setMenu(false)} />
     </View>

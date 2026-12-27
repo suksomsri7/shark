@@ -183,7 +183,7 @@ export const crmApi = {
   /** op contacts.create — คืนคนเดิมเมื่อเบอร์/อีเมลตรง (created:false) · force = บันทึกเป็นคนใหม่ */
   createLead: async (s: Scope, body: Record<string, unknown>, key: string): Promise<Created> => createdOf(await call<ApiCreated>(s, "POST", "/contacts", { key, body })),
   /** op companies.create — ความหมายของคำตอบอยู่ที่ wire.ts companyCreatedOf */
-  createCompany: async (s: Scope, body: { name: string }, key: string): Promise<CompanyCreated> => companyCreatedOf(await call<ApiCompanyCreated>(s, "POST", "/companies", { key, body })),
+  createCompany: async (s: Scope, body: { name: string; force?: boolean }, key: string): Promise<CompanyCreated> => companyCreatedOf(await call<ApiCompanyCreated>(s, "POST", "/companies", { key, body })),
   /** op contacts.update */
   updateContact: (s: Scope, contactId: string, body: Record<string, unknown>, key: string) => call<unknown>(s, "PATCH", `/contacts/${id(contactId)}`, { key, body }),
   /** op contacts.setLeadStatus · `expected` = สถานะที่เห็น (expected.ts) */

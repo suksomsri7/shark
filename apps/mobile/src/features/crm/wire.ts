@@ -371,9 +371,11 @@ export const createdOf = (r: ApiCreated): Created => ({ id: r.contactId, created
 /** op companies.create ตามโค้ดจริง (companies.ts createCompany):
  *  ชื่อ/โดเมนคล้ายกัน = **เพิ่มแล้ว** (`created: true`) + `candidates` ที่อาจเป็นรายเดียวกัน
  *  ตัวตนเดียวกัน (เลขภาษี) = **ไม่ได้เพิ่ม** (`created: false`) + `duplicateOf` = บริษัทเดิม · `candidates` ว่าง */
-export type ApiCompanyCreated = { companyId: string; created: boolean; duplicateOf: string | null; candidates: { companyId: string; reason?: string }[] };
-export type CompanyCreated = { kind: "created"; id: string } | { kind: "similar"; id: string; like: string[] } | { kind: "exists"; id: string };
+/** · C2b ส่ง `force: false` แล้วเจอชื่อคล้าย = **ยังไม่ได้เพิ่ม** (`companyId: null`) + `candidates` พร้อมชื่อ */
+export type ApiCompanyCreated = { companyId: string | null; created: boolean; duplicateOf: string | null; candidates: { companyId: string; name?: string | null; reason?: string }[] };
+export type CompanyCreated = { kind: "created"; id: string } | { kind: "similar"; id: string; like: string[] } | { kind: "exists"; id: string } | { kind: "ask"; like: { id: string; name: string | null }[] };
 export function companyCreatedOf(r: ApiCompanyCreated): CompanyCreated {
+  if (r.companyId === null) return { kind: "ask", like: (r.candidates ?? []).map((x) => ({ id: x.companyId, name: blank(x.name) })) };
   if (!r.created) return { kind: "exists", id: r.duplicateOf ?? r.companyId };
   const like = (r.candidates ?? []).map((x) => x.companyId).filter((x) => x !== r.companyId);
   return like.length ? { kind: "similar", id: r.companyId, like } : { kind: "created", id: r.companyId };

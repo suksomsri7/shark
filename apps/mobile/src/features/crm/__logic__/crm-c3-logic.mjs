@@ -17,7 +17,7 @@ const STUBS = {
   "expo-router": "export const useFocusEffect=()=>{throw new Error('expo-router')};",
 };
 const out = await build({
-  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd", "viewerCan", "approvals", "expected", "boardSummary"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
+  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd", "viewerCan", "approvals", "expected", "boardSummary", "companyFlow"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
   bundle: true,
   write: false,
   format: "esm",
@@ -1792,5 +1792,16 @@ async function guardRig(sv) {
   await withServer(() => ({ data: { items: [], nextCursor: null } }), async (calls) => { for (const f of ["people", "firms"]) { await m.api.crmApi[f](SC, { archived: true, only: true }); await m.api.crmApi[f](SC, { archived: true }); } assert.deepEqual(calls.map((c) => c.path.split("?")[1]), ["archivedOnly=true&take=30", "includeArchived=true&take=30", "archivedOnly=true&take=30", "includeArchived=true&take=30"]); });
   uses("../../../app/(app)/crm/n/customers.tsx", "{list.modern ? (", 'testID="crm.customers.archived-only"', 'testID="crm.customers.archived"'); assert.deepEqual(CAN.contactMenu({ archived: true, can: { restore: true } }), ["restore"]);
   ok("C5b-5 archived-only list, restored ones leave it; older server = no such filter");
+}
+// 6: เพิ่มบริษัทที่ชื่อคล้ายกับที่มีอยู่
+{
+  const F = m.companyFlow, w = m.wire; assert.deepEqual([[true, false], [true, true], [false, false], [false, true]].map(([look, sure]) => F.companyBody("อันดามัน", { look, sure })), [{ name: "อันดามัน", force: false }, { name: "อันดามัน", force: true }, { name: "อันดามัน" }, { name: "อันดามัน" }], "เซิร์ฟเวอร์รุ่นก่อน = เนื้อเดิม");
+  const firms = [{ companyId: "old", name: "อันดามัน ทัวร์", reason: "NAME" }]; let added = 0; const S6 = (modern) => (c) => (!modern && "force" in c.body ? { status: 422, error: "validation" } : c.body.force === false ? { data: { companyId: null, created: false, company: null, duplicateOf: null, candidates: firms } } : (added++, { data: { companyId: "new", created: true, duplicateOf: null, candidates: modern ? firms : [{ companyId: "old", reason: "NAME" }] } }));
+  const press = async (look, sure) => { const body = F.companyBody("อันดามัน", { look, sure }); return F.companyNext(await m.api.keyed({ op: "companies.create", body }, (k) => m.api.crmApi.createCompany(SC, body, k)), sure); };
+  await withServer(S6(true), async (calls) => { assert.deepEqual(await press(true, false), { do: "ask", like: [{ id: "old", name: "อันดามัน ทัวร์" }] }); assert.equal(added, 0, "ยังไม่ได้เพิ่ม"); assert.deepEqual(await press(true, true), { do: "done" }, "ยืนยันแล้ว = ไม่เตือนซ้ำ"); assert.equal(added, 1); assert.notEqual(calls[0].key, calls[1].key, "คำสั่งใหม่ = รหัสใหม่"); });
+  await withServer(S6(false), async () => assert.deepEqual(await press(false, false), { do: "warn", like: ["old"] }, "รุ่นก่อน = เพิ่มแล้วเตือน แบบเดิม"));
+  assert.deepEqual(F.companyNext({ kind: "exists", id: "x" }, true), { do: "same", id: "x" }); assert.deepEqual(F.companyNext({ kind: "created", id: "x" }, false), { do: "done" }); assert.deepEqual(w.companyCreatedOf({ companyId: null, created: false, duplicateOf: null, candidates: [{ companyId: "a", name: " " }] }), { kind: "ask", like: [{ id: "a", name: null }] });
+  uses("LeadSheets.tsx", "companyBody(n, { look, sure })", "companyNext(r, sure)", "onNew={() => save(true)}", "onPress={() => save(false)}"); uses("../../../app/(app)/crm/n/customers.tsx", "look={list.modern}");
+  ok("C5b-6 a similar company is shown before anything is added; older server = added then warned as before");
 }
 console.log(n, "groups passed");
