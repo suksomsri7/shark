@@ -6,11 +6,17 @@
 // ร้านชั่วคราว `qc-m16-<rand>-*` สร้างเองลบเองเมื่อจบ (ไม่แตะ seed) · ต้องมีคอลัมน์ RewardRedemption.redeemedUnitId แล้ว
 // คู่กับชุดฐานปลอม scripts/qc-member-branch-scope-unit.mts
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-member-branch-scope.mts
+// 🔴 ห้ามรันชุดนี้คู่กับชุดอื่นบนฐานเดียวกัน — ข้อความเข้าเรียก `scheduleDrain()` ซึ่งระบายคิวงานทั้งฐาน
+//    ชุดนี้ปิดการระบายของโพรเซสตัวเองไว้ (ดู "ปิดการระบายคิว") จึงไม่แตะคิวของชุดอื่น แต่ชุดอื่นที่ระบายคิวยังหยิบงานของร้านชั่วคราวนี้ได้
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 import { createHash, createHmac, randomBytes } from "node:crypto";
+
+// ปิดการระบายคิว: ช่อง "กำลังระบายอยู่" ของ core/after-drain.ts เป็นของกลางทั้งโพรเซส — จองไว้ด้วยงานที่ไม่มีวันจบ
+//   ⇒ ทุก `scheduleDrain()` ถือว่ามีคนระบายให้แล้ว ไม่แตะคิวของใคร (ข้อ DRAIN พิสูจน์ · ชุดนี้ไม่มีข้อไหนรอผลจากคิว)
+(globalThis as Any)[Symbol.for("shark.core.after-drain.state")] = { seq: 0, running: { startSeq: Infinity, done: new Promise<void>(() => {}) }, queued: null, warnedAt: 0 };
 
 const { prisma } = await import("@/lib/core/db");
 const P = prisma as Any;
@@ -35,6 +41,14 @@ type Handler = (req: Request, ctx: { params: Promise<Any> }) => Promise<Response
 type Out = { ok: boolean; status: number; msg: string; val?: Any };
 
 try {
+  {
+    const { scheduleCoalescedDrain } = await import("@/lib/core/after-drain");
+    let drained = 0;
+    for (let i = 0; i < 2; i++) scheduleCoalescedDrain(async () => { drained++; });
+    await new Promise((r) => setTimeout(r, 50));
+    chk("DRAIN", "ชุดนี้ไม่ระบายคิวงานของฐาน", drained === 0, drained);
+    if (drained) throw new Error("ปิดการระบายคิวไม่สำเร็จ — หยุดก่อนแตะฐาน");
+  }
   const gw = (await import("@/app/api/mobile/v1/[module]/[...path]/route" as string)) as Record<string, Handler>;
   const rest = (await import("@/app/api/v1/member/[...path]/route" as string)) as Record<string, Handler>;
   const { createSystem, linkUnit } = (await import("@/lib/modules/system/service")) as Any;
@@ -565,6 +579,15 @@ try {
     const given = [await byFile(owner, [[t1, `  สาขา  ก ${rand.toUpperCase()} `], [t2, "สาขาที่ไม่มี"], [moverPhone, ""]]), await homeOf(n1_), await homeOf(n2_), await byFile(owner, [[t2]], UB), await homeOf(n2_)] as Any[];
     chk("Y.import.3", "นำเข้าแบบอัปเดตของเดิมเพื่อตั้งสาขา: เจ้าของตั้งให้ลูกค้าที่ยังไม่มีสาขาได้ทั้งด้วยชื่อสาขาในไฟล์และช่องสาขาหลัก · ชื่อที่ไม่พบ = แถวผิดพลาดบอกชื่อ แถวอื่นเดินต่อ · พนักงานจำกัดสาขาทำแบบเดียวกัน = แถวผิดพลาด สาขาไม่เปลี่ยน", denied.every((x) => x.ok && x.val.failed === 1 && x.val.errors[0].row === 1) && denied[0]!.val.updated === 1 && JSON.stringify(homes0) === JSON.stringify([null, UA]) && given[0].ok && given[0].val.updated === 2 && given[0].val.failed === 1 && given[0].val.errors[0].row === 2 && given[0].val.errors[0].message.includes("สาขาที่ไม่มี") && given[1] === UA && given[2] === null && given[3].val?.updated === 1 && given[4] === UB && (await homeOf(mover)) === UA, [denied, homes0, given]);
 
+    // ช่องสาขาหลัก + อัปเดตของเดิม: เติมเฉพาะคนที่ยังไม่มีสาขา · ย้ายคนที่มีแล้ว = คอลัมน์สาขาในไฟล์เท่านั้น
+    const [n3_, atB_, byCol] = [await mkMember("ยังว่าง", null), await mkMember("อยู่สาขา ข", UB), await mkMember("ย้ายด้วยคอลัมน์", UB)];
+    const fill = await byFile(owner, [[await phoneOf(n3_)], [await phoneOf(atB_)], [await phoneOf(byCol), `สาขา ค ${rand}`]], UA);
+    const homes1 = [await homeOf(n3_), await homeOf(atB_), await homeOf(byCol)];
+    const trail = await P.auditLog.findFirst({ where: { tenantId: T, action: "member.updated", targetId: byCol }, orderBy: { createdAt: "desc" } });
+    const n4_ = await mkMember("ข้าม", null);
+    me = owner; const skipped = act(await importA.importMembersAction({ systemId: SYS, rows: [{ p: await phoneOf(n4_) }], mapping: { p: "phone" }, options: { onDuplicate: "skip", homeUnitId: UA, fileName: `${TAG}.csv` } }));
+    chk("Y.import.4", "ช่องสาขาหลัก + อัปเดตของเดิม: คนที่ยังไม่มีสาขาได้สาขา ก · คนสาขา ข ไม่ย้าย · แถวที่ใส่คอลัมน์สาขาย้ายได้ และบันทึกเก็บสาขาเดิม · โหมดข้าม = สาขาคงว่าง", fill.ok && fill.val.updated === 3 && fill.val.failed === 0 && JSON.stringify(homes1) === JSON.stringify([UA, UB, UC]) && trail?.before?.homeUnitId === UB && trail?.after?.homeUnitId === UC && skipped.val?.skipped === 1 && (await homeOf(n4_)) === null, [fill, homes1, trail?.before, trail?.after, skipped]);
+
     const self = (id: string) => ({ userId: "", role: "CUSTOMER", unitAccess: [], permissions: {}, customerId: id });
     const erase = (w: Who, id: string) => run(() => privacy.requestErase(ctxOf(w), actorOf(w), id, "STAFF"));
     const ask = (id: string) => run(() => privacy.requestErase({ tenantId: T, systemId: SYS, actorUserId: null }, self(id), id, "LIFF"));
@@ -733,7 +756,8 @@ try {
     for (const id of ids) await del(() => P.tenant.delete({ where: { id } }));
     for (const id of USERS) await del(() => P.user.delete({ where: { id } }));
     const [tn, us] = [await P.tenant.count({ where: { id: { in: ids } } }), await P.user.count({ where: { id: { in: USERS } } })];
-    chk("CLEAN", "เก็บกวาดครบ", left.length === 0 && tn === 0 && us === 0, `${left.join(" ")} tenants=${tn} users=${us}`);
+    const logs = CONNS.length ? ((await P.chatWebhookLog.count({ where: { connectionId: { in: CONNS } } })) as number) : 0;
+    chk("CLEAN", "เก็บกวาดครบ (รวมบันทึกรับข้อความของการเชื่อมต่อที่สร้าง)", left.length === 0 && tn === 0 && us === 0 && logs === 0, `${left.join(" ")} tenants=${tn} users=${us} webhookLogs=${logs}`);
   }
   await prisma.$disconnect();
 }
