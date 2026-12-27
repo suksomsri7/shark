@@ -73,7 +73,7 @@ export function answerB({ w, m, r, q, b, Err, compute, base }) {
   }
   if ((x = /^\/companies\/([^/]+)(?:\/([a-z]+))?$/.exec(r))) {
     const f = B.firms.find((k) => k.id === x[1]), op = x[2]; if (!f) return nf("บริษัท");
-    if (m === "GET") return plus({ company: { ...f, seen: undefined, phone: "076123456", email: "info@andaman.co" }, owner: { id: "u1", name: "ธนา" }, kpis: { ...(isNew ? { openValueSatang: f.seen.openValueSatang } : {}), openDealCount: f.seen.openDealCount, wonDealCount: 1, wonValueSatang: 100, outstandingSatang: 3850000 }, contacts: [["c1", "คุณมานพ ศรีสุข", "ผู้จัดการ", true], ["c4", "คุณนิดา", "บัญชี", false]].map(([contactId, name, jobTitle, isPrimary]) => ({ contactId, name, roleLabel: jobTitle, jobTitle, isPrimary, channel: "PHONE", ...(isNew ? { phone: contactId in B.phones ? B.phones[contactId] : "0812345678" } : {}) })), deals: [{ id: "d1", title: "ทริปดำน้ำกรุ๊ป 12 คน", stageName: "เสนอราคา", kind: "OPEN", valueSatang: 9600000 }, { id: "n1", title: "ทริปบริษัทประจำปี", stageName: "ลูกค้าใหม่", kind: "OPEN", valueSatang: 6000000 }], documents: [], timeline: [], accountLinked: true }, { viewerCan: { ...B.can.company } });
+    if (m === "GET") return plus({ company: { ...f, seen: undefined, phone: "076123456", email: "info@andaman.co" }, owner: { id: "u1", name: "ธนา" }, kpis: { ...(isNew ? { openValueSatang: f.seen.openValueSatang } : {}), openDealCount: f.seen.openDealCount, wonDealCount: 1, wonValueSatang: 100, outstandingSatang: B.outstanding ?? 3850000 }, contacts: [["c1", "คุณมานพ ศรีสุข", "ผู้จัดการ", true], ["c4", "คุณนิดา", "บัญชี", false]].map(([contactId, name, jobTitle, isPrimary]) => ({ contactId, name, roleLabel: jobTitle, jobTitle, isPrimary, channel: "PHONE", ...(isNew ? { phone: contactId in B.phones ? B.phones[contactId] : "0812345678" } : {}) })), deals: [{ id: "d1", title: "ทริปดำน้ำกรุ๊ป 12 คน", stageName: "เสนอราคา", kind: "OPEN", valueSatang: 9600000 }, { id: "n1", title: "ทริปบริษัทประจำปี", stageName: "ลูกค้าใหม่", kind: "OPEN", valueSatang: 6000000 }], documents: [], timeline: [], accountLinked: true }, { viewerCan: { ...B.can.company } });
     if (op === "archive" || op === "restore") { f.archivedAt = op === "archive" ? now() : null; return { ok: true }; }
     if (m === "PATCH") { Object.assign(f, b); return { ok: true }; }
     return null;
@@ -169,7 +169,7 @@ export const SCENES = [
     h.ck("1: แตะขั้น · ติ๊กงาน · วันปิด · ผู้ดูแล = ไม่มีคำขอเขียน ไม่มีแผ่นเปิด", h.st.bodies.length === 0 && !(await h.has("crm.deal.edit-sheet")) && !(await h.has("crm.deal.owner-sheet")), h.sent());
     h.ck("1 note=false: ไม่มีช่องจดโน้ต", !(await h.has("crm.deal.note")));
     await h.tap("crm.deal.menu", 700); await h.shot("b-flag-deal-none-menu");
-    h.ck("1: เมนูดีลเมื่อไม่มีสิทธิ์สักข้อ — ไม่มีแถวคำสั่ง", (await h.ids("crm.deal.menu.")).length === 0); h.ck("1: เมนูดีลที่ไม่มีแถว ต้องไม่ว่างเปล่า (มีคำบอกนอกจากชื่อดีล)", ((await h.text("crm.deal.menu-sheet")) ?? "").replace("ทริปดำน้ำกรุ๊ป 12 คน", "").trim().length > 0, await h.text("crm.deal.menu-sheet"));
+    h.ck("1: เมนูดีลเมื่อไม่มีสิทธิ์สักข้อ — ไม่มีแถวคำสั่ง (R1: ไม่นับ crm.deal.menu.none ที่เป็นคำบอก)", (await h.ids("crm.deal.menu.")).filter((x) => x !== "crm.deal.menu.none").length === 0); h.ck("1: เมนูดีลที่ไม่มีแถว ต้องไม่ว่างเปล่า (มีคำบอกนอกจากชื่อดีล)", ((await h.text("crm.deal.menu-sheet")) ?? "").replace("ทริปดำน้ำกรุ๊ป 12 คน", "").trim().length > 0, await h.text("crm.deal.menu-sheet"));
   } })),
   { name: "b-flag-lines-none", role: "STAFF", route: L(), ready: LR, setup: NEW((w, b) => off(b.can.deal)), run: async (h) => {
     const why = [await h.text("crm.deal-lines.edit-why"), await h.text("crm.deal-lines.issue-why")]; const issue = await h.ids("crm.deal-lines.issue."); await h.shot();
@@ -376,3 +376,5 @@ export const SCENES = [
   { name: "b-tab-firms", size: TAB, route: CU, ready: "crm.customers.person.c1", setup: NEW(), run: async (h) => { await firms(h); await h.tap("crm.customers.firm.f1", 1800); h.ck("4 แท็บเล็ต: รายการบริษัท + แผง", /฿156,000/.test(await h.text("crm.company.kpi.open"))); await h.shot(); } },
   { name: "b-tab-ask", size: TAB, route: CU, ready: "crm.customers.person.c1", setup: NEW(), run: async (h) => { await newFirm(h, "อันดามัน ทัวร์ จำกัด"); await h.tap("crm.company-new.save", 1300); h.ck("6 แท็บเล็ต: แผ่นถาม", await h.has("crm.company-new.ask")); await h.shot(); } },
 ];
+// ฉากรอบ R1 (br1-flows.mjs) ใช้ตัวช่วยชุดเดียวกัน
+export { S, D, L, C, CO, CU, DL, TD, N, TAB, LOOK, DR, CR, COR, NEW, OLD, ap, noSelf, MOVES_SELF, press, drag, eq, sel, off, firms, newFirm, pers, firm, MANY, old, consent, menuRows, dim, js, iso };

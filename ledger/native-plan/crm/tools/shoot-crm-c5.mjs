@@ -13,8 +13,10 @@ import { SCENES as C5 } from "./c5-flows.mjs";
 import { SCENES as R1 } from "./r1-flows.mjs";
 import { SCENES as R2 } from "./r2-flows.mjs";
 import { SCENES as M } from "./m-flows.mjs";
-import { SCENES as B, answerB } from "./b-flows.mjs"; // SCENES=b = C5 ส่วน ข · โลกที่มี w.b ตอบด้วย answerB (รุ่นใหม่/รุ่นเก่าแบบเข้มงวด)
-const ISB = process.env.SCENES === "b";
+import { SCENES as B0, answerB } from "./b-flows.mjs";
+import { SCENES as BR1 } from "./br1-flows.mjs"; // SCENES=br1 = ฉากรอบแก้ R1 ของ C5 ส่วน ข (ผู้ทดสอบ)
+const B = process.env.SCENES === "br1" ? BR1 : B0; // SCENES=b = C5 ส่วน ข · โลกที่มี w.b ตอบด้วย answerB (รุ่นใหม่/รุ่นเก่าแบบเข้มงวด)
+const ISB = process.env.SCENES === "b" || process.env.SCENES === "br1";
 // SCENES=r1 = ฉากรอบ R1 เท่านั้น · SCENES=all = ทั้งสองชุด · ปริยาย = ชุด C5 เดิม
 const SCENES = ISB ? B : process.env.SCENES === "m" ? M : process.env.SCENES === "r2" ? R2 : process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : process.env.SCENES === "all2" ? [...C5, ...R1, ...R2] : C5;
 
@@ -192,6 +194,7 @@ try {
         if (key && !(w.b && v.body.error?.code === "state_conflict")) w.keys.set(key, v); // state_conflict ไม่ถูกจำ (สัญญา C2b)
         return v;
       };
+      if (rule?.how === "hold" && rule.status) return void st.held.push(() => { ent.out = rule.status; j(rule.status, { error: { code: rule.code ?? "internal", message_th: rule.th ?? "ขัดข้อง", message_en: rule.en ?? "error" } }); }); // hold + status = ค้างไว้แล้วตอบข้อผิดพลาดตอนปล่อย (ไม่ทำคำสั่ง)
       if (rule?.how === "hold") { const v = rule.early ? run() : null; return void st.held.push(() => { const k = v ?? run(); ent.out = k.status; j(k.status, clone(k.body)); }); }
       const v = clone(run()); ent.out = v.status;
       if (rule?.how === "lost") return drop();
