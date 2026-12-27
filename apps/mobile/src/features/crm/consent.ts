@@ -8,26 +8,35 @@ import type { ConsentChannel, ContactFetch, ContactFull } from "./wire";
 
 /** marketing = รับข่าวสาร · tracking = ให้ติดตาม · ch:<ช่องทาง> = ความยินยอมรายช่องทาง */
 export type ConsentRow = "marketing" | "tracking" | `ch:${string}`;
-type Values = Pick<ContactFull, "optOut" | "trackingOptOut" | "channels">;
-/** ค่าที่เซิร์ฟเวอร์มีอยู่: ลูกค้ายอมรับไหม · null = ยังไม่เคยถาม (รายช่องทางเท่านั้น) */
+type Values = Pick<ContactFull, "optOut" | "trackingOptOut" | "channels" | "marketing">;
+/** ค่าที่เซิร์ฟเวอร์มีอยู่: ลูกค้ายอมรับไหม · null = ยังไม่เคยถาม ⇒ ไม่มีปุ่มไหนถูกเลือกไว้ กดได้ทั้งคู่ (ข่าวสาร: รู้เมื่อเซิร์ฟเวอร์ส่ง `marketing`) */
 export function valueOf(p: Values, row: ConsentRow): boolean | null {
-  if (row === "marketing") return !p.optOut;
+  if (row === "marketing") return p.optOut ? false : p.marketing === null ? null : true;
   if (row === "tracking") return !p.trackingOptOut;
   return p.channels.find((x) => `ch:${x.channel}` === row)?.granted ?? null;
 }
 
-export type MainState = "marketingOn" | "marketingNoChannel" | "marketingOff" | "trackingOn" | "trackingOff";
-export type MainRow = { row: "marketing" | "tracking"; label: "acceptMarketing" | "acceptTracking"; value: boolean; state: MainState };
+export type MainState = "marketingNeverOn" | "marketingNeverOff" | "marketingOn" | "marketingNoChannel" | "marketingOff" | "trackingOn" | "trackingOff";
+export type MainRow = { row: "marketing" | "tracking"; label: "acceptMarketing" | "acceptTracking"; value: boolean | null; state: MainState };
 /** สองแถวบนของแผ่น
+ *  `marketing: null` = ยังไม่เคยถาม บอกตรง ๆ · `marketing` ไม่มา (เซิร์ฟเวอร์รุ่นก่อน):
  *  🔴 คำตอบของเซิร์ฟเวอร์แยกไม่ได้ว่า optOut=false คือ "ลูกค้ายืนยันว่ารับ" หรือ "ยังไม่เคยแจ้ง" ⇒ คำบอกสถานะต้องไม่อ้างว่าลูกค้าตอบรับแล้ว
  *     และไม่มีช่องทางใดยินยอม = ระบบยังไม่ส่ง (consents.ts canContact ข้อ 4) */
 export function mainRows(p: Values): MainRow[] {
-  const yes = valueOf(p, "marketing")!;
+  const yes = valueOf(p, "marketing");
+  const some = p.channels.some((x) => x.granted);
   const track = valueOf(p, "tracking")!;
   return [
-    { row: "marketing", label: "acceptMarketing", value: yes, state: !yes ? "marketingOff" : p.channels.some((x) => x.granted) ? "marketingOn" : "marketingNoChannel" },
+    { row: "marketing", label: "acceptMarketing", value: yes, state: yes === false ? "marketingOff" : yes === null ? (some ? "marketingNeverOn" : "marketingNeverOff") : some ? "marketingOn" : "marketingNoChannel" },
     { row: "tracking", label: "acceptTracking", value: track, state: track ? "trackingOn" : "trackingOff" },
   ];
+}
+
+const BY: Record<string, "by_self" | "by_staff" | "by_chat" | "by_file" | "by_other"> = { CUSTOMER_SELF: "by_self", PORTAL: "by_self", UNSUBSCRIBE: "by_self", SIGNUP_FORM: "by_self", LIFF: "by_self", WEB_FORM: "by_self", STAFF: "by_staff", CHAT: "by_chat", IMPORT: "by_file", API: "by_other" };
+/** ใต้แถวข่าวสาร: ใครบันทึก เมื่อไร · null = ไม่รู้ (ไม่มา · ไม่เคยถาม · บันทึกล่าสุดไม่ตรงกับค่าที่ใช้อยู่ = ไม่อ้าง) · ที่มาที่ไม่รู้จัก = บอกแค่เวลา */
+export function marketingFrom(p: Pick<ContactFull, "optOut" | "marketing">): { by: (typeof BY)[string] | null; at: string } | null {
+  const m = p.marketing;
+  return m && m.granted === !p.optOut ? { by: BY[m.source] ?? null, at: m.at } : null;
 }
 
 export type Choice = { key: "yes" | "no"; yes: boolean; label: "marketingYes" | "marketingNo" | "trackingYes" | "trackingNo" | "consentYes" | "consentNo" };
@@ -60,7 +69,8 @@ export type ConsentCommand = {
 export function consentCommand(row: ConsentRow, yes: boolean, /** ลูกค้าที่เห็นบนจอตอนส่ง (รายช่องทางส่ง `expected`) */ seen?: ContactFull | null): ConsentCommand {
   const optOut = !yes;
   if (row === "marketing")
-    return { name: "optout", body: optOut, go: async (s, id, k) => confirm((await crmApi.setOptOut(s, id, optOut, k))?.marketingOptOut, optOut), patch: (d) => withContact(d, { optOut }) };
+    return { name: "optout", body: optOut, go: async (s, id, k) => confirm((await crmApi.setOptOut(s, id, optOut, k))?.marketingOptOut, optOut), // เวลา/ที่มาจริงมาจากการโหลดซ้ำ (consentSheet.ts) · ระหว่างนั้นปุ่มที่กดต้องไฮไลต์แล้ว
+      patch: (d) => withContact(d, { optOut, ...(d.contact.marketing === undefined ? {} : { marketing: { granted: !optOut, source: "STAFF", at: new Date().toISOString() } }) }) };
   if (row === "tracking")
     return { name: "tracking", body: optOut, go: async (s, id, k) => confirm((await crmApi.setTracking(s, id, optOut, k))?.trackingOptOut, optOut), patch: (d) => withContact(d, { trackingOptOut: optOut }) };
   const channel = row.slice(3);

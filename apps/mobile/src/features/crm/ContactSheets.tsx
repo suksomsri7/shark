@@ -7,13 +7,15 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { say } from "./bus";
-import { choicesOf } from "./consent";
+import { useLang } from "@/src/i18n";
+import { choicesOf, marketingFrom } from "./consent";
 import { consentRows, type SheetRow } from "./consentSheet";
 import { NewTaskSheet } from "./NewTaskSheet";
 import { Box, BusyText, ChoiceRow, ErrorText, FadeList, FieldLabel, FreshNote, MenuRow, SheetTitle } from "./sheetKit";
 import { dropDraft } from "./sheetSend";
 import { useCrmT, type CrmKey } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
+import { atText } from "./timeline";
 import type { ContactCtl } from "./useContact";
 import { useEditForm } from "./useEditForm";
 import { useFresh } from "./useFresh";
@@ -214,6 +216,8 @@ function Consent({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
   const { c } = useTheme();
   const pad = useSheetPad();
   const { desk, consent: at, who, store } = ctl;
+  const lang = useLang();
+  const from = marketingFrom(p);
   const fresh = useFresh(store);
   useEffect(() => desk?.sheet(), [desk]);
   if (!desk) return null;
@@ -278,7 +282,10 @@ function Consent({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
         {main.map((x, i) => (
           <View key={x.row} testID={`crm.contact.${x.row}`} style={[styles.mainRow, i > 0 && edge]}>
             <Text style={[styles.tagT, { color: c.text }]}>{nameOf(x)}</Text>
-            <View style={x.row === "marketing" && styles.sub2}>{stateOf(x, `crm.contact.${x.row}`)}</View>
+            <View style={x.row === "marketing" && (p.marketing === undefined ? styles.sub2 : styles.sub3)}>
+              {stateOf(x, `crm.contact.${x.row}`)}
+              {x.row === "marketing" && from && !x.saving ? <Text testID="crm.contact.marketing-from" style={[styles.sub, { color: c.textDim }]}>{[from.by ? t(from.by) : null, atText(from.at, Date.now(), lang)].filter(Boolean).join(" · ")}</Text> : null}
+            </View>
             {pair(x, `crm.contact.${x.row}`, true)}
           </View>
         ))}
@@ -381,6 +388,7 @@ const styles = StyleSheet.create({
   mainRow: { paddingVertical: 10 },
   saving: { fontWeight: "600" },
   sub2: { minHeight: 40 }, // สองบรรทัดเสมอ: คำสั้น/ยาวไม่ทำให้แถวล่างเลื่อน
+  sub3: { minHeight: 60 }, // + บรรทัดใครบันทึก เมื่อไร
   pairWide: { paddingTop: 8 },
   pickWide: { flex: 1, alignItems: "center" },
   slot: { minHeight: 48, justifyContent: "center", paddingBottom: 4 },

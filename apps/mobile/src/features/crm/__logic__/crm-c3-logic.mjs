@@ -1804,4 +1804,22 @@ async function guardRig(sv) {
   uses("LeadSheets.tsx", "companyBody(n, { look, sure })", "companyNext(r, sure)", "onNew={() => save(true)}", "onPress={() => save(false)}"); uses("../../../app/(app)/crm/n/customers.tsx", "look={list.modern}");
   ok("C5b-6 a similar company is shown before anything is added; older server = added then warned as before");
 }
+// 9: ที่มา/เวลาของการรับข่าวสาร
+{
+  const base = { optOut: false, trackingOptOut: false, channels: [] }, some = [{ channel: "LINE", label: "LINE", granted: true }], mk = (o) => ({ granted: true, source: "STAFF", at: "2026-12-20T03:00:00Z", ...o }), state = (p) => CS.mainRows(p)[0].state;
+  assert.deepEqual([CS.valueOf({ ...base, marketing: null }, "marketing"), CS.valueOf({ ...base, marketing: mk() }, "marketing"), CS.valueOf({ ...base, optOut: true, marketing: null }, "marketing"), CS.valueOf(base, "marketing"), CS.valueOf({ ...base, optOut: true }, "marketing")], [null, true, false, true, false]);
+  assert.deepEqual([state({ ...base, marketing: null }), state({ ...base, channels: some, marketing: null }), state({ ...base, marketing: mk() }), state({ ...base, channels: some, marketing: mk() }), state({ ...base, optOut: true, marketing: null })], ["marketingNeverOff", "marketingNeverOn", "marketingNoChannel", "marketingOn", "marketingOff"]); assert.deepEqual([state(base), state({ ...base, channels: some })], ["marketingNoChannel", "marketingOn"], "ช่องไม่มา = คำเดิม ไม่อ้างว่าไม่เคยถาม");
+  const from = (o, optOut = false) => CS.marketingFrom({ optOut, marketing: mk(o) }); assert.deepEqual(["CUSTOMER_SELF", "PORTAL", "UNSUBSCRIBE", "WEB_FORM", "STAFF", "CHAT", "IMPORT", "API", "NEW_ONE"].map((source) => from({ source }).by), ["by_self", "by_self", "by_self", "by_self", "by_staff", "by_chat", "by_file", "by_other", null]); assert.equal(from({ granted: true }, true), null, "บันทึกล่าสุดไม่ตรงกับค่าที่ใช้อยู่ = ไม่อ้างที่มา"); assert.deepEqual(from({ granted: false }, true), { by: "by_staff", at: "2026-12-20T03:00:00Z" }); assert.deepEqual([CS.marketingFrom({ optOut: false }), CS.marketingFrom({ optOut: false, marketing: null })], [null, null]);
+  for (const l of ["th", "en"]) for (const k of ["marketingNeverOn", "marketingNeverOff", "consentChanged"]) assert.ok(tr(l)(k, { label: "WhatsApp" }).length <= 100, `${l} ${k}`); for (const k of ["marketingNeverOn", "by_self", "by_staff", "by_other"]) assert.ok(!/API|STAFF|source|สถานะระบบ/.test(tr("th")(k)));
+  // ยังไม่เคยถาม: ไม่มีปุ่มถูกเลือก กด "รับ" = บันทึกการยืนยันได้ แล้วโหลดที่มา/เวลาจริง
+  for (const modern of [true, false]) {
+    const sv = { optOut: false, marketing: null, puts: 0, gets: 0 }; await withServer((c) => { if (c.method === "GET") { sv.gets++; const d = contact360({ optOut: sv.optOut, trackingOptOut: false }); return { data: modern ? { ...d, consent: { ...d.consent, marketing: sv.marketing }, viewerCan: {} } : d }; } sv.puts++; sv.optOut = c.body.optOut; sv.marketing = mk({ granted: !c.body.optOut, at: "2026-12-27T01:00:00Z" }); return { data: { marketingOptOut: c.body.optOut } }; }, async () => {
+      const at = { who: `mk${modern}`, kind: "people", id: "c1" }, desk = m.consentDesk.deskOf(at.who, "c1"), st = new m.entityStore.EntityStore({ open: () => m.api.crmApi.contact(SC, "c1", null), titleOf: () => "", sleep: () => new Promise(() => {}), onData() {}, onLoadError() {}, onGone() {} }); await st.live.load(); const send = m.consentSheet.consentSender((n0, b, go, after) => m.entityAct.runAct(st, at, n0, b, (k) => go(SC, k), after, async () => {}), "c1", false).seeing(() => st.data.contact);
+      const btns = () => m.consentSheet.consentRows({ p: st.data.contact, at: desk.view(), desk, known: true, from: st, send, done() {} })[0].buttons; assert.deepEqual(btns().map((b) => [b.on, b.disabled]), modern ? [[false, false], [false, false]] : [[true, true], [false, false]]); btns()[0].press(); await settle();
+      assert.deepEqual([sv.puts, sv.gets], modern ? [1, 2] : [0, 1]); if (modern) { assert.deepEqual(btns().map((b) => b.on), [true, false]); assert.equal(st.data.contact.marketing.at, "2026-12-27T01:00:00Z"); }
+    });
+  }
+  uses("ContactSheets.tsx", "marketingFrom(p)", 'testID="crm.contact.marketing-from"');
+  ok("C5b-9 marketing consent says who recorded it and when, or that nobody asked; older server = wording as before");
+}
 console.log(n, "groups passed");

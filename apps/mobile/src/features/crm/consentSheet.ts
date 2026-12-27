@@ -22,7 +22,7 @@ export type SheetRow = {
   buttons: SheetButton[];
 };
 type Ask = {
-  p: Pick<ContactFull, "optOut" | "trackingOptOut" | "channels">;
+  p: Pick<ContactFull, "optOut" | "trackingOptOut" | "channels" | "marketing">;
   at: DeskView | null;
   desk: Pick<ConsentDesk, "press">;
   /** โหลดค่าล่าสุดหลังเปิดแผ่นแล้ว — ก่อนหน้านั้นกดไม่ได้ (ค่าบนจออาจเก่า) */
@@ -69,7 +69,7 @@ export function consentSender(act: ConsentAct, contactId: string, linked: boolea
       const seen = now?.();
       const x = consentCommand(row, yes, seen);
       let sc: Scope | null = null;
-      const why = await act(x.name, x.body, (s, k) => ((sc = s), x.go(s, contactId, k)), { load: linked && row !== "tracking" ? "self" : "none", patch: x.patch });
+      const why = await act(x.name, x.body, (s, k) => ((sc = s), x.go(s, contactId, k)), { load: (linked && row !== "tracking") || (row === "marketing" && seen?.marketing !== undefined) ? "self" : "none", patch: x.patch });
       return settleClash(why, {
         read: async () => (sc ? (await crmApi.contact(sc, contactId, null)).contact : undefined),
         same: (p) => valueOf(p, row) === yes,

@@ -260,13 +260,15 @@ export type ApiFirms = { items: ApiFirm[]; total: number; nextCursor: string | n
 export type DealRow = { id: string; title: string; stage: string; kind: StageKind; valueSatang: number };
 export type ConsentChannel = { channel: string; label: string; granted: boolean | null; /** บันทึกล่าสุดเมื่อไร (ใช้กันเขียนทับ) */ at?: string | null };
 
+/** การรับ/ไม่รับข่าวสารครั้งล่าสุด */
+export type Marketing = { granted: boolean; source: string; at: string };
 export type ApiContact360 = {
   contact: ApiPerson;
   owner: { id: string; name: string } | null;
   company: { id: string; name: string } | null;
   deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
   timeline: unknown[];
-  consent: { memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: ConsentChannel[] };
+  consent: { /** C2b · null = ไม่เคยบันทึก */ marketing?: Marketing | null; memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: ConsentChannel[] };
   /** C2b */
   viewerCan?: unknown;
 };
@@ -284,6 +286,8 @@ export type ContactFull = Person & {
   owner: string | null;
   /** ธงสิทธิ์ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
   can?: ContactCan;
+  /** null = ไม่เคยถาม · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน (แยก "ยืนยันเอง" กับ "ไม่เคยถาม" ไม่ได้) */
+  marketing?: Marketing | null;
 };
 /** เซิร์ฟเวอร์ใส่ความเคลื่อนไหวของลูกค้า/บริษัทแค่ 50 รายการล่าสุด */
 const TIMELINE_360 = 50;
@@ -304,6 +308,7 @@ export const contactOf = (d: ApiContact360): ContactFull => {
     emailBounced: !!d.consent?.emailBounced,
     channels: (d.consent?.channels ?? []).map((x) => ({ channel: x.channel, label: x.label, granted: x.granted, ...(x.at === undefined ? {} : { at: x.at }) })),
     ...canOf<ContactCan>(d.viewerCan),
+    ...(d.consent?.marketing === undefined ? {} : { marketing: d.consent.marketing }),
   };
 };
 /** `acts` = ธงของงาน/โน้ตจาก activities.list ของลูกค้าคนนี้ */
