@@ -235,12 +235,15 @@ try {
   for (const k of kinds) {
     const id = (n: number | string) => `AIGAP-3.${k.n}${String(n).padStart(2, "0")}`;
     const clean = (s: string) => !k.secret.some((x) => s.includes(x));
+    /** AIGAP2 ▸ เครื่องมือปฏิเสธสาขาที่ไม่ระบุ/ไม่ตรงตั้งแต่ตอนเสนอแล้ว ⇒ สร้างใบแบบเดียวกันตรง ๆ (ใบเก่าที่ค้างอยู่ · คนอื่นเสนอ) เพื่อตรวจด่านของคนกดต่อ — ปฏิเสธเรื่องอื่น = ไม่สร้างให้ */
+    const stale = async (out: J, args: J, conversationId: string) =>
+      typeof out.suggestion === "string" && out.suggestion.includes("unitName") ? props.createProposal({ tenantId: tid }, { conversationId, kind: k.kind, summary: "ใบค้าง", payload: args }) : null;
     /** ผู้ยืนยันสั่ง AI เอง → เครื่องมือสร้างข้อเสนอในห้องของเขา → เขากดยืนยัน (ทางของแอปที่เชื่อม OAuth) */
     const confirm = async (uid: string, m: M, args: J): Promise<{ ok: boolean; note: string; status?: string }> => {
       const actor = who(uid, m);
       const conversationId = await convOf(actor);
       const out = parse(await run(actor, k.kind, args, conversationId));
-      const p = await prisma.aiProposal.findFirst({ where: { tenantId: tid, kind: k.kind, conversationId }, select: { id: true } });
+      const p = (await prisma.aiProposal.findFirst({ where: { tenantId: tid, kind: k.kind, conversationId }, select: { id: true } })) ?? (await stale(out, args, conversationId));
       if (!p) return { ok: false, note: `NO_PROPOSAL ${JSON.stringify(out)}` };
       const r = await props.executeProposal(m, { tenantId: tid }, p.id, { userId: uid });
       return { ok: r.ok, note: r.note, status: (await prisma.aiProposal.findUniqueOrThrow({ where: { id: p.id }, select: { status: true } })).status };
@@ -331,7 +334,7 @@ try {
     const mgr = who("u-m", MGR_A);
     const room = await convOf(mgr);
     await prisma.aiRoom.create({ data: { conversationId: room, tenantId: tid, startedById: "u-m", title: "ห้องร่วม", members: { create: [{ tenantId: tid, userId: "u-m", addedById: "u-m" }] } } });
-    await run(mgr, k.kind, k.args("ใบไม่ตาย", k.far.name), room);
+    await run(who("u-owner", OWNER), k.kind, k.args("ใบไม่ตาย", k.far.name), room); // AIGAP2 ▸ ผู้เสนอต้องเข้าสาขานั้นได้ (เดิมผู้จัดการสาขาเหนือเสนอเอง)
     const card = await prisma.aiProposal.findFirstOrThrow({ where: { tenantId: tid, conversationId: room, kind: k.kind } });
     chk(id(32), `${k.kind}: การ์ดข้อเสนอบอกชื่อสาขาที่ AI ระบุ`, card.summary.includes(k.far.name), card.summary);
     const statusOf = async (pid: string) => (await prisma.aiProposal.findUniqueOrThrow({ where: { id: pid }, select: { status: true } })).status;
