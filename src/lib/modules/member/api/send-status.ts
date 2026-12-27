@@ -8,7 +8,7 @@ import { campaignMessage } from "./campaign-audience";
 import { couponsByCode } from "./campaign-coupon";
 import { campaignOwner } from "./campaign-port";
 
-export type StoredCampaign = { status: string; scheduledAt: Date | null; segmentId: string | null; segmentJson: unknown; content: unknown; variantB: unknown; couponCode: string | null; attachVoucherTemplateId: string | null };
+export type StoredCampaign = { status: string; scheduledAt: Date | null; sentAt: Date | null; segmentId: string | null; segmentJson: unknown; content: unknown; variantB: unknown; couponCode: string | null; attachVoucherTemplateId: string | null };
 
 /** ระบบการตลาดของร้าน — ตัวเดียวกับตอนลงมือ (`resolveCampaignCtx`) */
 async function marketingDb(tenantId: string) {
@@ -20,7 +20,7 @@ async function marketingDb(tenantId: string) {
 export async function storedCampaign(tenantId: string, systemId: string, id: string | undefined): Promise<StoredCampaign | null> {
   if (!id) return null;
   const db = await marketingDb(tenantId);
-  const row = await db?.mktCampaign.findFirst({ where: { id }, select: { memberSystemId: true, status: true, scheduledAt: true, segmentId: true, segmentJson: true, channel: true, message: true, channels: true, content: true, variantB: true, couponCode: true, attachVoucherTemplateId: true } });
+  const row = await db?.mktCampaign.findFirst({ where: { id }, select: { memberSystemId: true, status: true, scheduledAt: true, sentAt: true, segmentId: true, segmentJson: true, channel: true, message: true, channels: true, content: true, variantB: true, couponCode: true, attachVoucherTemplateId: true } });
   return row && (campaignOwner(row) ?? systemId) === systemId ? { ...row, ...campaignMessage(row) } : null;
 }
 
@@ -50,10 +50,13 @@ async function campaignStatus({ opId, params, tenantId, systemId }: Ask): Promis
   const c = await storedCampaign(tenantId, systemId, params.id);
   if (!c) return [UNKNOWN_SEND_STATUS];
   const at = c.scheduledAt ? shopTime(c.scheduledAt) : null;
+  const sending = c.status === "SENT" && !c.sentAt; // จองแล้วยังส่งไม่จบ (marketing/campaigns.ts)
   if (opId === "campaigns.cancel") {
+    if (sending) return ["⚠ กำลังส่งอยู่ — ยกเลิกแล้วจะหยุดคนที่เหลือ"];
     if (c.status === "SCHEDULED" && at) return [`ตั้งเวลาส่งไว้ ${at} — ยกเลิกแล้วจะไม่ส่ง`];
     return [c.status === "SENT" ? "ส่งไปแล้ว — ถอนข้อความคืนไม่ได้" : c.status === "DRAFT" ? "ร่าง — ยังไม่ส่ง" : c.status === "CANCELLED" ? "ยกเลิกไปแล้ว" : UNKNOWN_SEND_STATUS];
   }
+  if (sending) return ["⚠ กำลังส่งอยู่ — แก้ไม่ได้จนกว่าจะส่งจบ (ยกเลิกเพื่อหยุดคนที่เหลือได้)"];
   if (c.status === "SENT") return ["ส่งไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ"];
   if (c.status === "CANCELLED") return ["ยกเลิกไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ"];
   if (c.status !== "DRAFT" && c.status !== "SCHEDULED") return [UNKNOWN_SEND_STATUS];

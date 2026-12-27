@@ -257,19 +257,20 @@ const LEASE_MS = 30 * 60_000;
 const RESUME_MS = 48 * 60 * 60_000;
 /** ใครสั่งส่ง · `hand` = คนกดส่งเอง (ไม่ใช่ใบที่ถึงเวลาที่ตั้งไว้) · `keyId` = สั่งผ่านคีย์ API (สิทธิ์เป็นของคีย์ ไม่ใช่ของคนออกคีย์) */
 type Sender = { by: string | null; hand: boolean; keyId?: string };
-/** รอบส่งที่ถือใบอยู่ · `at` = เวลาจอง (มิลลิวินาที — ฐานเทียบมากน้อยได้) */
-type Claim = Sender & { id: string; at: number };
+/** รอบส่งที่ถือใบอยู่ · `at` = เวลาจอง (มิลลิวินาที — ฐานเทียบมากน้อยได้) · `sentAt` = เวลาที่ใบเคยส่งจบก่อนถูกกดส่งซ้ำ (จบรอบนี้แล้วคืนค่าเดิม) */
+type Claim = Sender & { id: string; at: number; sentAt: string | null };
 
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 /** ข้อมูลจองของใบที่กำลังส่ง — ใบที่ส่งจบ/ยกเลิกแล้ว หรือไม่ได้ถูกจองผ่าน `runSend` = null */
 function claimOf(row: Pick<CampaignRow, "status" | "sentAt" | "stats">): Claim | null {
   const c = record(record(row.stats).claim);
   return row.status === "SENT" && !row.sentAt && typeof c.id === "string" && typeof c.at === "number"
-    ? { id: c.id, at: c.at, by: typeof c.by === "string" ? c.by : null, hand: c.hand !== false, ...(typeof c.keyId === "string" ? { keyId: c.keyId } : {}) }
+    ? { id: c.id, at: c.at, by: typeof c.by === "string" ? c.by : null, hand: c.hand !== false, sentAt: typeof c.sentAt === "string" ? c.sentAt : null, ...(typeof c.keyId === "string" ? { keyId: c.keyId } : {}) }
     : null;
 }
 const claimed = (row: CampaignRow): boolean => claimOf(row) !== null;
 const stalled = (row: CampaignRow, now: Date): boolean => (claimOf(row)?.at ?? Infinity) <= now.getTime() - LEASE_MS;
+const endedAt = (claim: Claim, now: Date): Date => (claim.sentAt ? new Date(claim.sentAt) : now);
 /** เงื่อนไข "ใบยังอยู่ในมือรอบส่งนี้" — ถูกยกเลิก ส่งจบ หรือรอบอื่นรับช่วงไปแล้ว = ไม่ตรง */
 const heldBy = (claim: Claim) => ({ status: "SENT" as const, sentAt: null, stats: { path: ["claim", "id"], equals: claim.id } });
 
@@ -450,6 +451,7 @@ async function toDto(ctx: CampaignCtx, row: CampaignRow): Promise<CampaignDto> {
     id: row.id,
     name: row.name,
     status: statusOf(row),
+    sending: row.status === "SENT" && !row.sentAt,
     segmentId: row.segmentId,
     segmentName: typeof seg.name === "string" ? seg.name : null,
     audience: await audienceView({ tenantId: ctx.tenantId, systemId: row.memberSystemId ?? ctx.memberSystemId }, row.segmentJson),
@@ -927,7 +929,7 @@ async function backToDraft(ctx: CampaignCtx, row: CampaignRow, { message: reason
     const done = await prisma.$transaction(async (tx) => {
       const res = await tx.mktCampaign.updateMany(
         claim
-          ? { where: { id: row.id, tenantId, ...heldBy(claim) }, data: { sentAt: now } }
+          ? { where: { id: row.id, tenantId, ...heldBy(claim) }, data: { sentAt: endedAt(claim, now) } }
           : { where: { id: row.id, tenantId, status: "SCHEDULED", couponCode: row.couponCode, updatedAt: row.updatedAt }, data: { status: "DRAFT", scheduledAt: null } },
       );
       if (res.count === 0) return false;
@@ -976,7 +978,7 @@ async function runSend(
     );
   }
 
-  const claim: Claim = { by: sender.by, hand: sender.hand, ...(sender.keyId ? { keyId: sender.keyId } : {}), id: randomUUID(), at: now.getTime() };
+  const claim: Claim = { by: sender.by, hand: sender.hand, ...(sender.keyId ? { keyId: sender.keyId } : {}), id: randomUUID(), at: now.getTime(), sentAt: claimOf(row)?.sentAt ?? row.sentAt?.toISOString() ?? null };
   const got = await prisma.mktCampaign.updateMany({
     where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, sentAt: row.sentAt, updatedAt: row.updatedAt, ...(row.status === "SCHEDULED" ? { scheduledAt: { lte: now } } : {}) },
     data: { status: "SENT", sentAt: null, stats: { ...record(row.stats), claim } as Prisma.InputJsonValue },
@@ -1056,13 +1058,15 @@ async function deliver(ctx: CampaignCtx, row: CampaignRow, claim: Claim, actor: 
     else if (!(await held())) break;
   }
 
-  // ใบที่จองแล้วแก้ไม่ได้ ⇒ ไม่ตรงเงื่อนไข = ถูกยกเลิกระหว่างส่ง: ไม่ทับสถานะ · แถวที่สร้างหลังคำสั่งยกเลิกต้องไม่ค้าง "รอส่ง"
+  // ใบที่จองแล้วแก้ไม่ได้ ⇒ ไม่ตรงเงื่อนไข = ถูกยกเลิกระหว่างส่ง หรือรอบนี้ช้าเกิน 30 นาทีจนรอบอื่นรับช่วงไป: ไม่ทับสถานะ · แถวที่สร้างหลังคำสั่งยกเลิกต้องไม่ค้าง "รอส่ง"
   const audienceCount = await prisma.mktRecipient.count({ where: { tenantId: ctx.tenantId, campaignId: row.id } });
   const closed = await prisma.mktCampaign.updateMany({
     where: { id: row.id, tenantId: ctx.tenantId, ...heldBy(claim) },
-    data: { sentAt: row.sentAt ?? now, audienceCount },
+    data: { sentAt: endedAt(claim, now), audienceCount },
   });
-  if (closed.count === 0) await dropQueue(ctx, row.id, ["PENDING"]);
+  const cancelled = closed.count === 0 && (await prisma.mktCampaign.count({ where: { id: row.id, tenantId: ctx.tenantId, status: "CANCELLED" } })) > 0;
+  if (cancelled) await dropQueue(ctx, row.id, ["PENDING"]);
+  else if (closed.count === 0) await logOps("WARN", "campaign-resume", "รอบส่งช้าเกิน 30 นาที รอบใหม่รับช่วงไปแล้ว", { tenantId: ctx.tenantId, detail: `campaignId=${row.id}` });
 
   const counts = await prisma.mktRecipient.groupBy({
     by: ["status"],
@@ -1071,7 +1075,7 @@ async function deliver(ctx: CampaignCtx, row: CampaignRow, claim: Claim, actor: 
   });
   const countOf = (s: RecipientStatus): number => counts.find((c) => c.status === s)?._count._all ?? 0;
 
-  if (closed.count === 0 && sent > 0) {
+  if (cancelled && sent > 0) {
     const out = countOf("SENT").toLocaleString("th-TH");
     await logOps("WARN", "campaign-cancel", "แคมเปญถูกยกเลิกระหว่างส่ง", { tenantId: ctx.tenantId, detail: `campaignId=${row.id} sent=${countOf("SENT")}` });
     await tellScheduler(ctx, row, "campaign-cancel", `แคมเปญ "${row.name}" ถูกยกเลิกระหว่างส่ง`, `ส่งข้อความออกไปแล้ว ${out} คนก่อนถูกยกเลิก (ถอนคืนไม่ได้) — คนที่เหลือไม่ได้รับ`);
@@ -1100,7 +1104,7 @@ async function deliver(ctx: CampaignCtx, row: CampaignRow, claim: Claim, actor: 
     });
   }
 
-  return { sent, failed, skipped: countOf("SKIPPED"), holdout: countOf("HOLDOUT"), status: closed.count === 0 ? "CANCELLED" : "SENT" };
+  return { sent, failed, skipped: countOf("SKIPPED"), holdout: countOf("HOLDOUT"), status: cancelled ? "CANCELLED" : "SENT" };
 }
 
 /** voucher ของแคมเปญนี้ที่เคยออกไปแล้ว (กันออกซ้ำตอนส่งรอบสอง) */
@@ -1288,7 +1292,8 @@ async function dropQueue(ctx: CampaignCtx, campaignId: string, status: Recipient
 export async function cancelCampaign(ctx: CampaignCtx, actor: MemberActor, id: string): Promise<{ status: CampaignStatus; stopped: number; alreadySent: number; inFlight: number }> {
   requireManage(actor);
   const row = await loadRow(ctx, id);
-  const set = await prisma.mktCampaign.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, updatedAt: row.updatedAt }, data: { status: "CANCELLED" } });
+  const before = claimOf(row)?.sentAt;
+  const set = await prisma.mktCampaign.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, status: row.status as CampaignStatus, updatedAt: row.updatedAt }, data: { status: "CANCELLED", ...(before ? { sentAt: new Date(before) } : {}) } });
   if (set.count === 0) throw clash();
   // ที่ส่งไปแล้วถอนไม่ได้ (โลกจริงก็ถอนไม่ได้) — หยุดเฉพาะคิวที่ยังไม่ถึง
   const stopped = await dropQueue(ctx, row.id, ["PENDING", "FAILED"]);

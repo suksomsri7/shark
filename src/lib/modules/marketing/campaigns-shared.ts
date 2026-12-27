@@ -217,6 +217,8 @@ export type CampaignDto = {
   id: string;
   name: string;
   status: CampaignStatus;
+  /** กำลังส่งอยู่ (`status` เป็น SENT แล้วแต่ยังส่งไม่จบ) — ยกเลิกเพื่อหยุดคนที่เหลือได้ */
+  sending: boolean;
   segmentId: string | null;
   segmentName: string | null;
   audience: CampaignAudience;
