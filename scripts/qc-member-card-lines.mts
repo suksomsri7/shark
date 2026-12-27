@@ -45,6 +45,7 @@ const hits = (w: Any, c: Any): boolean => Object.entries(w ?? {}).every(([k, v]:
   if (k === "OR") return v.some((x: Any) => hits(x, c));
   const x = c[k] instanceof Date ? c[k].getTime() : c[k], n = (y: Any) => (y instanceof Date ? y.getTime() : y);
   if (v === null || typeof v !== "object") return x === v;
+  if (v instanceof Date) return x === v.getTime();
   return Object.entries(v).every(([op, y]: [string, Any]) => { if (op === "in") return y.includes(x); if (op === "notIn") return !y.includes(x); if (op === "not") return x !== y; if (op === "gte") return x >= n(y); if (op === "lte") return x <= n(y); if (op === "gt") return x > n(y); if (op === "lt") return x < n(y); throw new Error(`ฐานปลอมไม่รู้จัก ${k}.${op}`); });
 });
 /** เปิดเฉพาะข้อ RC: ใบแคมเปญ + ผู้รับที่จำสถานะจริง (เขียนแล้วอ่านกลับได้ · updateMany ต้องตรงเงื่อนไข) · onOp = แทรกเหตุการณ์ก่อนคำสั่ง */

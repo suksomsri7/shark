@@ -9,7 +9,7 @@
 import { z } from "zod";
 import type { ApiActor } from "@/lib/api/actor";
 import { memberActorOf } from "../actor";
-import { requireOneAudience } from "../campaign-audience";
+import { audience422, requireOneAudience } from "../campaign-audience";
 import { requireKnownCoupon } from "../campaign-coupon";
 import { campaignPort, type CampaignPortCtx } from "../campaign-port";
 import { defineMemberOp, type ApiOp } from "../op";
@@ -35,8 +35,8 @@ const contentSchema = z
 
 const fields = {
   name: z.string().trim().min(1).max(120).describe("Campaign name as the owner will read it in the report."),
-  segmentId: z.string().trim().max(40).nullish().describe("A saved segment (GET /segments). The audience is frozen into the campaign when it is created."),
-  definition: z.unknown().optional().describe("An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Send one or the other, not both (422). Omit both to target every member of the system."),
+  segmentId: z.string().trim().max(40).nullish().describe("A saved segment (GET /segments). The audience is frozen into the campaign when it is created. A segment whose conditions cannot be evaluated is refused (422)."),
+  definition: z.unknown().optional().describe("An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Send one or the other, not both (422). Unknown fields or operators are refused (422). Omit both to target every member of the system."),
   channels: z.array(z.enum(CHANNELS)).min(1).max(4).describe("Channels in order of preference; each member gets the first channel they can receive and consented to."),
   content: contentSchema,
   variantB: contentSchema.nullish().describe("Optional A/B variant. Members are split deterministically."),
@@ -69,7 +69,7 @@ const get = defineMemberOp({
   path: "/campaigns/{id}",
   kind: "read",
   action: "member.promo.read",
-  summary: "One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule.",
+  summary: "One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `status` is already `SENT` and `sentAt` is still null.",
   label: "ดูแคมเปญ",
   tool: { name: "campaign_get", hint: "Read one campaign (audience, channels, message, schedule, status) by its id from campaign_list." },
   test: TEST,
@@ -98,7 +98,7 @@ const create = defineMemberOp({
     requireOneAudience(input);
     await requireKnownCoupon(actor.tenantId, actor.systemId, input);
     const port = await campaignPort();
-    return jsonSafe(await port.create(portCtx(actor), memberActorOf(actor), input));
+    return jsonSafe(await audience422(port.create(portCtx(actor), memberActorOf(actor), input)));
   },
 });
 
@@ -108,7 +108,7 @@ const update = defineMemberOp({
   path: "/campaigns/{id}",
   kind: "write",
   action: "member.promo.manage",
-  summary: "Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` is sent, the campaign goes back to draft and the answer says so in `note`. A sent or cancelled campaign cannot change.",
+  summary: "Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` is sent, the campaign goes back to draft and the answer says so in `note`. A sent or cancelled campaign cannot change. If the campaign is being sent or was changed by someone else at the same moment the answer is 409 - read it again and retry. A stored audience that cannot be read must be replaced in the same call (422).",
   label: "แก้แคมเปญ",
   tool: { name: "campaign_update", hint: "Use to change a draft campaign's wording or audience by its id. It cannot set or change a send time (scheduling is done on screen) and never sends anything. Needs a human to confirm.", omit: ["scheduledAt"] },
   input: z
@@ -130,7 +130,7 @@ const update = defineMemberOp({
     requireOneAudience(input);
     await requireKnownCoupon(actor.tenantId, actor.systemId, input);
     const port = await campaignPort();
-    return jsonSafe(await port.update(portCtx(actor), memberActorOf(actor), params.id ?? "", input));
+    return jsonSafe(await audience422(port.update(portCtx(actor), memberActorOf(actor), params.id ?? "", input)));
   },
 });
 
@@ -177,7 +177,7 @@ const send = defineMemberOp({
   //     `op.kind` เองทั้งคู่ ไม่ต้องแก้ไฟล์อื่น)
   kind: "danger",
   action: "member.promo.manage",
-  summary: "Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice.",
+  summary: "Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. Refused when the campaign is being sent right now (409), when its audience cannot be read, and for a campaign made on the first-generation marketing page that was never saved through this API or the campaign screen (save it once with PATCH first; one already marked as sent there needs a new campaign).",
   label: "ส่งแคมเปญ",
   test: TEST,
   async handler({ actor, params }) {
@@ -192,7 +192,7 @@ const cancel = defineMemberOp({
   path: "/campaigns/{id}/cancel",
   kind: "write",
   action: "member.promo.manage",
-  summary: "Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled.",
+  summary: "Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled. 409 = it started sending or was changed at the same moment - call again.",
   label: "ยกเลิกแคมเปญ",
   tool: { name: "campaign_cancel", hint: "Use to stop a scheduled campaign before it goes out. Needs a human to confirm." },
   test: TEST,

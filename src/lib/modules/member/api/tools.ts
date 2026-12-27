@@ -36,7 +36,7 @@ import type { JourneyAction } from "../journeys-shared";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
 import { ONE_AUDIENCE_TH, twoAudiences } from "./campaign-audience";
 import { couponsByCode, unknownCouponCode, UNKNOWN_COUPON_TH } from "./campaign-coupon";
-import { audienceCard } from "./card-audience";
+import { audienceCard, segmentUnchanged, type AudienceCard } from "./card-audience";
 import { linkRanges, messageLinks, usesVar, type MessageVars } from "./card-links";
 import { CHANNEL_TH, contentMessages, journeyMessages, plainMessage, REVIEW_REQUEST_TEXT, templateMessages, type MessageLine } from "./card-messages";
 import { TEMPLATE_KEYS } from "./ops/fields";
@@ -887,7 +887,7 @@ async function customerMessages(prepared: Prepared, tenantId: string, systemId: 
     return [...lines, ...(await linkedTierNames(tenantId, systemId, lines.some(([, , t]) => usesVar(t, "ระดับ")))), ...(steps.note ? [["", "ขั้นตอน", steps.note] as MessageLine] : [])];
   }
   if (op.id === "campaigns.create" || op.id === "campaigns.update" || op.id === "campaigns.testSend") {
-    const cur = op.id === "campaigns.create" ? null : await storedCampaign(tenantId, systemId, params.id);
+    const cur = op.id === "campaigns.create" ? null : await storedCampaign(tenantId, systemId, params.id).catch(() => null); // อ่านไม่ได้ = การ์ดบอกว่าอ่านข้อความเดิมไม่ได้
     const template = input.attachVoucherTemplateId !== undefined ? input.attachVoucherTemplateId : cur?.attachVoucherTemplateId;
     const typed = input.couponCode !== undefined ? input.couponCode : cur?.couponCode;
     const raw = typeof typed === "string" ? typed.trim() : "";
@@ -948,7 +948,7 @@ const FULL_CARD_OPS = new Set(["giftcards.settings.set", "giftcards.preRegVat", 
  * 🔴 หัวของสรุปถูกอ้างต่อในบันทึกและคืนให้ผู้เรียก — ห้ามมีเบอร์/อีเมลเต็ม: ปิดที่ค่าแต่ละตัว และปิดทั้งบรรทัดอีกชั้นสำหรับคำสั่ง `members.*`
  *    (ข้อความแคมเปญ/แจ้งเตือนของร้านไม่ขึ้นหัว — อยู่บรรทัดรายละเอียดของตัวเอง ไม่ปิด คนอนุมัติต้องอ่านข้อความจริง) · ค่าเต็มอยู่ในบรรทัดรายละเอียดเท่านั้น (H2-R2 M4)
  */
-async function summarize(prepared: Prepared, tenantId: string, systemId: string, viewers: readonly AssistantViewer[]): Promise<{ text: string; publicHead: string }> {
+async function summarize(prepared: Prepared, tenantId: string, systemId: string, viewers: readonly AssistantViewer[]): Promise<{ text: string; publicHead: string; audienceSeen?: AudienceCard["seen"] }> {
   const { op, input, params } = prepared;
   // 🔴 ทุกข้อความบนการ์ดมาจาก `body`/`own` ซึ่งผ่าน `sayDeep` แล้ว — ห้ามหยิบ `input`/`params` ดิบมาแสดง (ยกเว้น `customerMessages`: บรรทัดของตัวเองท้ายการ์ด)
   const body = isRecord(input) ? (sayDeep(input) as Record<string, unknown>) : {};
@@ -975,11 +975,12 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   // 🔴 เป้าหมายจริงจากเซิร์ฟเวอร์มาก่อนทุกข้อความที่ผู้เรียกพิมพ์ (กันปลอมชื่อเป้าหมาย) · รหัสที่รูปไม่ใช่รหัสแถว = คำคงที่ ค่าที่พิมพ์มาอยู่ในบรรทัดรายละเอียด
   // สถานะการส่งจากฐาน (ตั้งเวลาไว้ · เปิดใช้อยู่) ถัดจากเป้าหมายใน path ก่อนค่าที่ผู้เรียกส่งมาทุกตัว
   const status = await sendStatus({ opId: op.id, input: isRecord(input) ? input : {}, params, tenantId, systemId });
-  const audience = op.id === "campaigns.create" || op.id === "campaigns.update" ? await audienceCard({ create: op.id === "campaigns.create", input: isRecord(input) ? input : {}, stored: op.id === "campaigns.update" ? (await storedCampaign(tenantId, systemId, params.id).catch(() => null))?.segmentJson : null, tenantId, systemId, viewers, clean: (v) => cardBody(say(v)) }) : null;
-  if (audience) status.push(...audience.warn);
+  const audience = op.id === "campaigns.create" || op.id === "campaigns.update" ? await audienceCard({ create: op.id === "campaigns.create", input: isRecord(input) ? input : {}, stored: op.id === "campaigns.update" ? (await storedCampaign(tenantId, systemId, params.id).catch(() => null))?.segmentJson : undefined, tenantId, systemId, viewers, clean: (v) => cardBody(say(v)) }) : null;
+  const publicOf = new Map((audience?.warn ?? []).map((w) => [w.text, w.pub])); // จำนวนคนไม่ออกไปถึง AI ภายนอก
+  if (audience) status.push(...audience.warn.map((w) => w.text));
   const targets = { ...own, ...Object.fromEntries(TARGET_KEYS.filter((k) => typeof body[k] === "string" && body[k] !== "").map((k) => [k, String(body[k])])) };
   let said = params.key !== undefined; // เป้าหมายเป็นเหตุการณ์/แม่แบบ = ขึ้นหลังชื่อเหตุการณ์
-  const sayStatus = () => { if (!said) parts.push(...status); said = true; };
+  const sayStatus = () => { if (!said) for (const s of status) pushLooked(s, publicOf.get(s) ?? s); said = true; };
   for (const [k, id] of Object.entries(targets)) {
     if (!(k in own)) sayStatus();
     if (!/^id$|Id$/.test(k) || shownIds.has(k)) continue;
@@ -1156,7 +1157,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   // ที่มาของความยินยอมที่ผู้เรียกอ้างไม่ถูกบันทึก ⇒ ไม่แสดง
   const shown = Array.isArray(body.consents) ? { ...body, consents: body.consents.map((c) => (isRecord(c) ? Object.fromEntries(Object.entries(c).filter(([k]) => k !== "source")) : c)) } : body;
   const lines = [...names.lines({ ...own, ...shown }, skip).map((d) => `${d.label}: ${d.value}`), ...coded, ...(audience ? [`กลุ่มเป้าหมาย: ${audience.text}`] : []), ...status.map(sendStatusLine), ...[...messages, ...descriptionLinks(body), ...linkedNames(op, isRecord(input) ? input : {})].map(([, label, text]) => `${label}: ${text}`)].map(maskGiftNumbers);
-  return { text: [head, ...lines].join("\n"), publicHead };
+  return { text: [head, ...lines].join("\n"), publicHead, ...(audience?.seen ? { audienceSeen: audience.seen } : {}) };
 }
 
 /** H2-R3 (ก4) ▸ คำสรุปของข้อเสนอที่ถูกแก้ก่อนอนุมัติ — ตัวเดียวกับตอนเสนอ · null = ไม่รู้จักคำสั่ง ◂ */
@@ -1258,7 +1259,7 @@ export async function runMemberTool(
       if (prepared.op.id !== "campaigns.create" && (await storedCampaign(tenantId, system.id, prepared.params.id).catch(() => undefined)) === null) return { mode: "error", error: "ไม่พบแคมเปญนี้ — อาจถูกลบไปแล้ว" };
     }
     const viewer = await viewerOf(target, tenantId);
-    const { text: summary, publicHead } = await summarize(prepared, tenantId, system.id, viewer ? [viewer] : []);
+    const { text: summary, publicHead, audienceSeen } = await summarize(prepared, tenantId, system.id, viewer ? [viewer] : []);
     return {
       mode: "propose",
       kind: memberKindOf(prepared.op.id),
@@ -1270,6 +1271,7 @@ export async function runMemberTool(
         input: prepared.input,
         params: prepared.params,
         systemId: system.id,
+        ...(audienceSeen ? { audienceSeen } : {}),
       },
     };
   }
@@ -1365,6 +1367,9 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
   const actor = userActor(tenantId, system.id, m, userId);
   const body = isRecord(parsed.input) ? parsed.input : {};
   const reason = typeof body.reason === "string" ? body.reason : undefined;
+  // กลุ่มที่บันทึกไว้ถูกแก้ระหว่างออกการ์ดกับกดยืนยัน ⇒ ที่จะแช่แข็งลงแคมเปญไม่ใช่เงื่อนไขที่คนอ่าน (ใบที่เสนอก่อนมีลายนิ้วมือ/ใบที่คนแก้ให้ชี้กลุ่มอื่น = ไม่มีตัวเทียบ)
+  const seen = isRecord(payload.audienceSeen) ? payload.audienceSeen : {};
+  if (typeof seen.hash === "string" && typeof seen.segmentId === "string" && seen.segmentId === body.segmentId && !(await segmentUnchanged({ tenantId, systemId: system.id }, { segmentId: seen.segmentId, hash: seen.hash }))) throw new Error("กลุ่มถูกแก้หลังจากเสนอ ให้เสนอใหม่ — เงื่อนไขของกลุ่มเป้าหมายไม่ตรงกับที่แสดงบนการ์ดแล้ว");
   try {
     const env = await runOpAsActor(op, actor, {
       input: parsed.input,

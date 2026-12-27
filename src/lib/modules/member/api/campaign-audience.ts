@@ -3,12 +3,14 @@
 //   🔴 อ่านรูปรุ่นแรกไม่ออกแล้วถือว่า "ไม่มีเงื่อนไข" = ส่งถึงสมาชิกทุกคน ⇒ ห้ามอ่าน `segmentJson` เองที่อื่น
 import { MemberTier, type Prisma } from "@prisma/client";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { sha256 } from "@/lib/core/hash";
 import { MemberInputError } from "../errors";
 import { evaluateSegment } from "../segments";
 import { parseDefinition } from "../segments-shared";
 
 type Rec = Record<string, unknown>;
-const rec = (v: unknown): Rec => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Rec) : {});
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+const rec = (v: unknown): Rec => (isRec(v) ? v : {});
 const given = (v: unknown): boolean => v !== undefined && v !== null;
 
 // ───────────────────────── สิ่งที่ผู้เรียกส่งมา → จะเปลี่ยนกลุ่มอย่างไร ─────────────────────────
@@ -40,32 +42,57 @@ export function requireOneAudience(input: AudienceInput): void {
 export type LegacyRule = { tier?: string; minSpentSatang?: number; inactiveDays?: number };
 export type FrozenAudience = { name: string | null; definition: unknown; legacy?: undefined } | { legacy: LegacyRule };
 
-const UNREADABLE_TH = "อ่านเงื่อนไขกลุ่มเป้าหมายที่บันทึกไว้ไม่ได้ — เลือกกลุ่มเป้าหมายใหม่ก่อนส่ง";
+export const UNREADABLE_TH = "อ่านกลุ่มเป้าหมายไม่ออก — ต้องตั้งกลุ่มใหม่ก่อนส่ง";
 
-/** ค่าที่อ่านไม่ออก = โยน (ไม่ส่งใคร) ไม่ใช่ข้ามเงื่อนไข */
+/** กลุ่มเป้าหมายใช้ส่งไม่ได้ — REST ตอบ 422 ชี้ช่อง `definition` (`audience422`) */
+export class AudienceError extends MemberInputError {}
+
+const FROZEN_KEYS = ["definition", "segmentId", "name", "memberSystemId"];
+const LEGACY_KEYS = ["tier", "minSpentSatang", "inactiveDays", "memberSystemId"];
+const only = (o: Rec, keys: string[]): boolean => Object.keys(o).every((k) => keys.includes(k));
+/** ไม่มีกลุ่มย่อย หรือมีกลุ่มย่อยที่ว่าง = สมาชิกทุกคน (กติกาเดียวกับ `evaluateSegment`) */
+const everyGroup = (groups: { conditions: unknown[] }[]): boolean => groups.length === 0 || groups.some((g) => g.conditions.length === 0);
+
+/** ตีความเป็น "ทุกคน" ได้เฉพาะเมื่อไม่มีคีย์อื่นที่ตัวอ่านกำลังจะทิ้ง (`{ groups: [], tags: ["VIP"] }`) */
+function readable(definition: unknown): boolean {
+  try {
+    if (!everyGroup(parseDefinition(definition).groups)) return true;
+  } catch {
+    return false;
+  }
+  return only(definition as Rec, ["groups"]) && (definition as { groups: Rec[] }).groups.every((g) => only(g, ["conditions"]));
+}
+
+/** 🔴 อ่านไม่ออก (รูปแปลก · คีย์ที่ไม่รู้จัก · มีชื่อกลุ่มแต่ไม่มีเงื่อนไข) = โยน (ไม่ส่งใคร) ไม่ใช่ข้ามเงื่อนไข — ข้าม = ส่งถึงทุกคน */
 export function frozenAudience(segmentJson: unknown): FrozenAudience {
-  const seg = rec(segmentJson);
-  if (given(seg.definition)) return { name: typeof seg.name === "string" ? seg.name : null, definition: seg.definition };
+  if (!isRec(segmentJson)) throw new AudienceError(UNREADABLE_TH);
+  const seg = segmentJson;
+  if (given(seg.definition)) {
+    if (!only(seg, FROZEN_KEYS) || !readable(seg.definition)) throw new AudienceError(UNREADABLE_TH);
+    return { name: typeof seg.name === "string" ? seg.name : null, definition: seg.definition };
+  }
+  if (!only(seg, LEGACY_KEYS)) throw new AudienceError(UNREADABLE_TH);
   const legacy: LegacyRule = {};
   if (given(seg.tier) && seg.tier !== "") {
-    if (typeof seg.tier !== "string") throw new MemberInputError(UNREADABLE_TH);
+    if (typeof seg.tier !== "string") throw new AudienceError(UNREADABLE_TH);
     legacy.tier = seg.tier;
   }
   for (const k of ["minSpentSatang", "inactiveDays"] as const) {
     if (!given(seg[k])) continue;
     const n = Number(seg[k]);
-    if (!Number.isFinite(n)) throw new MemberInputError(UNREADABLE_TH);
+    if (!Number.isFinite(n)) throw new AudienceError(UNREADABLE_TH);
     legacy[k] = n;
   }
   return { legacy };
 }
 
-/** ไม่มีเงื่อนไขเลย หรือมีกลุ่มย่อยที่ว่าง = สมาชิกทุกคน (กติกาเดียวกับ `evaluateSegment`) */
-export function isEveryone(a: FrozenAudience): boolean {
-  if (a.legacy) return Object.keys(a.legacy).length === 0;
-  const { groups } = parseDefinition(a.definition);
-  return groups.length === 0 || groups.some((g) => g.conditions.length === 0);
-}
+/** ไม่มีเงื่อนไขเลย = สมาชิกทุกคน */
+export const isEveryone = (a: FrozenAudience): boolean => (a.legacy ? Object.keys(a.legacy).length === 0 : everyGroup(parseDefinition(a.definition).groups));
+
+const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : isRec(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+
+/** ลายนิ้วมือของเงื่อนไข (ไม่รวมชื่อกลุ่ม) — เงื่อนไขเดียวกัน = ค่าเดียวกัน */
+export const audienceHash = (a: FrozenAudience): string => sha256(JSON.stringify(sorted(a.legacy ? { legacy: a.legacy } : parseDefinition(a.definition))));
 
 const DAY_MS = 86_400_000;
 
@@ -82,6 +109,27 @@ function legacyWhere(rule: LegacyRule, now: Date): Prisma.CustomerWhereInput {
 export async function audienceWhere(ctx: { tenantId: string; systemId: string; actorUserId?: string | null }, a: FrozenAudience): Promise<Prisma.CustomerWhereInput> {
   if (!a.legacy) return evaluateSegment({ ...ctx, actorUserId: ctx.actorUserId ?? null }, a.definition);
   return { tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: { not: "MERGED" }, ...legacyWhere(a.legacy, new Date()) };
+}
+
+/** เหตุที่กลุ่มนี้ใช้ส่งไม่ได้ (รูปอ่านไม่ออก · ฟิลด์/ตัวเปรียบเทียบที่ร้านไม่มี) · null = ใช้ได้ */
+export async function audienceProblem(ctx: { tenantId: string; systemId: string; actorUserId?: string | null }, segmentJson: unknown): Promise<string | null> {
+  try {
+    await audienceWhere(ctx, frozenAudience(segmentJson));
+    return null;
+  } catch (e) {
+    if (e instanceof MemberInputError) return e.message;
+    throw e;
+  }
+}
+
+/** ชั้น REST: กลุ่มใช้ไม่ได้ = 422 ชี้ช่อง (ข้อความของฟิลด์อาจมีคำที่ตัวแปลงกลางเดาเป็นรหัสอื่น) */
+export async function audience422<T>(run: Promise<T>): Promise<T> {
+  try {
+    return await run;
+  } catch (e) {
+    if (!(e instanceof AudienceError)) throw e;
+    throw nothingWritten(new ApiError(422, "unprocessable", e.message, "The audience cannot be used. Send a valid segmentId or definition.", undefined, [{ path: "definition", message: e.message }]));
+  }
 }
 
 // ───────────────────────── ช่องทาง/ข้อความของใบรุ่นแรก ─────────────────────────

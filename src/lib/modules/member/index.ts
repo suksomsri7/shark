@@ -600,7 +600,8 @@ export {
 // (โมดูลสมาชิกไม่ import marketing — F2 อนุญาตทิศเดียว marketing→member)
 export { campaignOwner, registerMemberCampaignPort } from "./api/campaign-port";
 export { knownCouponCode, UNKNOWN_COUPON_TH } from "./api/campaign-coupon";
-export { audienceChange, audienceWhere, campaignMessage, frozenAudience, ONE_AUDIENCE_TH, twoAudiences } from "./api/campaign-audience";
+export { audienceChange, AudienceError, audienceProblem, audienceWhere, campaignMessage, frozenAudience, ONE_AUDIENCE_TH, twoAudiences, UNREADABLE_TH } from "./api/campaign-audience";
+export { audienceView } from "./api/card-audience";
 export type { CampaignPortCtx, CampaignPortInput, CampaignTestInput, MemberCampaignPort } from "./api/campaign-port";
 
 // ── แอปพนักงาน (M3.11 · ภาพ 28) — จอสมาชิก 3 จอของ SHARK HUB ผ่าน `/api/mobile/member/*` ──

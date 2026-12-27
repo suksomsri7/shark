@@ -171,7 +171,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/campaigns/123/stats" \
 
 #### `campaigns.get`
 
-**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. · scope: `member.promo.read` · read · AI tool: `campaign_get`
+**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `status` is already `SENT` and `sentAt` is still null. · scope: `member.promo.read` · read · AI tool: `campaign_get`
 
 Path parameters: `id` (required).
 
@@ -1505,7 +1505,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/api-keys" \
 
 #### `campaigns.cancel`
 
-**POST /campaigns/{id}/cancel** - Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled. · scope: `member.promo.manage` · write · AI tool: `campaign_cancel`
+**POST /campaigns/{id}/cancel** - Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled. 409 = it started sending or was changed at the same moment - call again. · scope: `member.promo.manage` · write · AI tool: `campaign_cancel`
 
 Path parameters: `id` (required).
 
@@ -1537,7 +1537,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/test" \
 
 #### `campaigns.update`
 
-**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` is sent, the campaign goes back to draft and the answer says so in `note`. A sent or cancelled campaign cannot change. · scope: `member.promo.manage` · write · AI tool: `campaign_update`
+**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` is sent, the campaign goes back to draft and the answer says so in `note`. A sent or cancelled campaign cannot change. If the campaign is being sent or was changed by someone else at the same moment the answer is 409 - read it again and retry. A stored audience that cannot be read must be replaced in the same call (422). · scope: `member.promo.manage` · write · AI tool: `campaign_update`
 
 Path parameters: `id` (required).
 
@@ -1569,8 +1569,8 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `name` | string | yes | Campaign name as the owner will read it in the report. · min length 1 · max length 120 |
-| `segmentId` | string or null | no | A saved segment (GET /segments). The audience is frozen into the campaign when it is created. · max length 40 |
-| `definition` | any | no | An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Send one or the other, not both (422). Omit both to target every member of the system. |
+| `segmentId` | string or null | no | A saved segment (GET /segments). The audience is frozen into the campaign when it is created. A segment whose conditions cannot be evaluated is refused (422). · max length 40 |
+| `definition` | any | no | An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Send one or the other, not both (422). Unknown fields or operators are refused (422). Omit both to target every member of the system. |
 | `channels` | array of enum("LINE", "EMAIL", "SMS", "PUSH") | yes | Channels in order of preference; each member gets the first channel they can receive and consented to. · max 4 items |
 | `content` | object | yes | Message per channel. Every channel listed in `channels` needs its text here. |
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |
@@ -3764,7 +3764,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/api-keys/123" \
 
 #### `campaigns.send`
 
-**POST /campaigns/{id}/send** - Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. · scope: `member.promo.manage` · danger
+**POST /campaigns/{id}/send** - Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. Refused when the campaign is being sent right now (409), when its audience cannot be read, and for a campaign made on the first-generation marketing page that was never saved through this API or the campaign screen (save it once with PATCH first; one already marked as sent there needs a new campaign). · scope: `member.promo.manage` · danger
 
 Path parameters: `id` (required).
 

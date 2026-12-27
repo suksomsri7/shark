@@ -7,6 +7,7 @@
 
 // ── ชนิดข้อมูลบริสุทธิ์ (หน้าจอ client ใช้ตัวเดียวกันได้ผ่าน `campaigns-shared`) ──
 export type {
+  CampaignAudience,
   CampaignChannel,
   CampaignContent,
   CampaignDto,

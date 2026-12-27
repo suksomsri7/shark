@@ -158,6 +158,8 @@ export type CampaignPreview = {
   remainingToday: number;
   /** จะส่งเกินโควตาของวันนี้ไหม */
   overCap: boolean;
+  /** เหตุที่สั่งส่งใบนี้จะถูกปฏิเสธ (ใบรุ่นแรกที่ยังไม่ได้บันทึกในระบบใหม่) — ไม่มี = ส่งได้ */
+  blocked?: string;
 };
 
 export type CampaignVariantStatView = {
@@ -204,12 +206,20 @@ export type CampaignListRow = {
   createdAt: Date;
 };
 
+/** กลุ่มที่จะใช้ส่งจริง (ที่แช่แข็งไว้ในใบ) · `unreadable` = ส่งไม่ได้จนกว่าจะตั้งกลุ่มใหม่ */
+export type CampaignAudience = {
+  kind: "everyone" | "definition" | "segment" | "legacy" | "unreadable";
+  definition?: unknown;
+  summary_th: string;
+};
+
 export type CampaignDto = {
   id: string;
   name: string;
   status: CampaignStatus;
   segmentId: string | null;
   segmentName: string | null;
+  audience: CampaignAudience;
   channels: CampaignChannel[];
   content: CampaignContent;
   variantB: CampaignContent | null;
@@ -219,6 +229,7 @@ export type CampaignDto = {
   scheduledAt: Date | null;
   sentAt: Date | null;
   createdAt: Date;
+  updatedAt: Date;
 };
 
 export type CampaignRecipientRow = {
