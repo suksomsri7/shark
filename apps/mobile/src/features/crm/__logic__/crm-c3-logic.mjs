@@ -1672,6 +1672,8 @@ async function guardRig(sv) {
     await r.tap("yes"); assert.equal(sv.ch.granted, true); assert.equal(r.desk.view().error, null);
     // คำตอบหาย + โหลดไม่ได้ → กดซ้ำ ชนกับของเราเอง = สำเร็จ
     sv.lose = 2; sv.blind = true; await r.tap("no"); assert.equal(r.desk.view().unsure.length, 1); sv.blind = false; sv.seen.clear(); await r.tap("no"); assert.equal(r.told.at(-1), null); assert.deepEqual(r.desk.view(), { busy: null, error: null, unsure: [] }); assert.equal(r.st.data.contact.channels[0].granted, false);
+    // ไม่รู้ผล แล้วคนอื่นบันทึกค่าตรงข้าม → กดซ้ำชน = บอกว่ามีคนบันทึกไปก่อน และเลิกบอกว่า "ยังไม่รู้ผล"
+    sv.lose = 2; sv.blind = true; await r.tap("yes"); assert.equal(r.desk.view().unsure.length, 1); sv.blind = false; sv.seen.clear(); sv.touch(false); await r.tap("yes"); assert.equal(sv.ch.granted, false); assert.equal(r.desk.view().unsure.length, 0); assert.match(r.desk.view().error, /^LINE: /);
   });
   sv = guardServer({ modern: false }); await withServer(sv.reply, async () => { const r = await guardRig(sv); await r.tap("yes"); assert.deepEqual(sv.puts[0].body, { channel: "LINE", granted: true }); assert.equal(sv.ch.granted, true); });
   uses("useContact.ts", "leadSender(act, cid,", "(v, store?.data?.contact)", "consentSender(act, cid, linked).seeing(() => store?.data?.contact)");
