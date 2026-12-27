@@ -82,9 +82,8 @@ const NOT_FOUND_TH: Readonly<Record<OpenBoardTarget, string>> = {
   rule: "ไม่พบกฎอัตโนมัตินี้",
 };
 
-/** "ไม่พบ" ที่เกิดเพราะผู้เรียกมองไม่เห็นบอร์ดของของชิ้นนี้ = ข้อความเดียวกับของที่ไม่มีจริง (K3m) · เหตุอื่นหลังมองเห็นแล้ว (เช่น คอลัมน์ปลายทาง) คงข้อความเดิม */
+/** "ไม่พบ" ที่เกิดเพราะผู้เรียกมองไม่เห็นบอร์ดของของชิ้นนี้ = ข้อความเดียวกับของที่ไม่มีจริง (K3m) · เหตุอื่นหลังมองเห็นแล้ว (เช่น คอลัมน์ปลายทาง) คงเดิม · ผู้เรียกส่งมาเฉพาะ error ที่เป็น 404 */
 export async function sameNotFound(ctx: KanbanCtx, target: OpenBoardTarget, id: string, e: unknown): Promise<unknown> {
-  if (!(e instanceof KanbanNotFoundError)) return e;
   const seat = await seatOf(ctx, target, id);
   return seat && (await boardRoleOf(ctx, seat.boardId)) !== null ? e : new KanbanNotFoundError(NOT_FOUND_TH[target]);
 }

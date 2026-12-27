@@ -10,7 +10,7 @@
 import { z } from "zod";
 import { listArchived, listArchivedBoards } from "../../archive";
 import { listBoardActivity } from "../../activity";
-import { listBoardCalendar } from "../../calendar";
+import { EXTERNAL_MAX_DAYS, listBoardCalendar } from "../../calendar";
 import { listAssignable } from "../../cards";
 import type { BoardFilters } from "../../filters";
 import {
@@ -48,7 +48,7 @@ import { listBoardTimeline, TIMELINE_ZOOMS, timelineWindow } from "../../timelin
 import { createBoardFromTemplate, saveBoardAsTemplate } from "../../templates";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { assertKeyScope } from "../guards";
-import type { ApiActor } from "@/lib/api/actor";
+import { isAgentActor, type ApiActor } from "@/lib/api/actor";
 import type { ApiOpTool } from "@/lib/api/op";
 import { ApiError, nothingWritten, withExtra } from "@/lib/api/respond";
 import { evaluate } from "@/lib/core/rbac";
@@ -720,7 +720,7 @@ const boardsCalendarInput = z
     ...boardFiltersInput,
     from: isoDateTime.describe("Start of the window (inclusive)."),
     to: isoDateTime.describe("End of the window (exclusive)."),
-    includeExternal: z.enum(["true", "false"]).transform((v) => v === "true").optional().describe("Mix in read-only events from the shop's other calendars (leave, bookings, meetings). Default false."),
+    includeExternal: z.enum(["true", "false"]).transform((v) => v === "true").optional().describe("Mix in read-only events from the shop's other calendars, limited to what the caller may see: bookings and hotel stays (with the customer's name) need calendar.event.read, leave needs hr.leave.read; the rest is left out without an error. The window may then be at most 62 days (422 otherwise). Default false."),
   })
   .strict();
 
@@ -736,6 +736,12 @@ const boardsCalendar = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
+    // K3n L-c: ตารางความเสี่ยงตัด `includeExternal` จากเครื่องมือ แต่ตัวรันกลางยังไม่บังคับ ⇒ ผู้ช่วย/MCP ที่อ่านแทนคนไม่ได้รายการระบบอื่นแม้ส่งช่องนี้มา
+    const includeExternal = input.includeExternal === true && !isAgentActor(actor);
+    if (includeExternal && Date.parse(input.to) - Date.parse(input.from) > EXTERNAL_MAX_DAYS * 86_400_000) {
+      const th = `ขอรายการจากระบบอื่นได้ครั้งละไม่เกิน ${EXTERNAL_MAX_DAYS} วัน`;
+      throw new ApiError(422, "validation", th, `With includeExternal the window may be at most ${EXTERNAL_MAX_DAYS} days. Ask for shorter windows.`, undefined, [{ path: "to", message: th }]);
+    }
     const filters = {
       ...(input.q ? { q: input.q } : {}),
       ...(input.assignee ? { assignee: input.assignee } : {}),
@@ -749,7 +755,7 @@ const boardsCalendar = defineKanbanOp({
       to: new Date(input.to),
       now: new Date(),
       filters,
-      includeExternal: input.includeExternal === true,
+      includeExternal,
     });
   },
 });

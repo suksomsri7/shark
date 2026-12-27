@@ -6,6 +6,8 @@
 // 🔴 op ใหม่ที่อ่านหรือเขียนการ์ด/คอลัมน์ต้องมาต่อที่นี่ — ข้อสอบ NK3L-2.0 ไล่ทะเบียนทั้งชุด (คำสั่งอ่านนอกตารางถูกเรียกจริงกับบอร์ดในคลัง)
 
 import type { ApiActor } from "@/lib/api/actor";
+import { ApiError } from "@/lib/api/respond";
+import { KanbanNotFoundError } from "../access";
 import { assertNotShelved, sameNotFound, type OpenBoardNeed, type OpenBoardTarget } from "../open-board";
 import { kanbanCtxOf } from "./actor";
 import { boardOpenOrRetry } from "./guards";
@@ -46,6 +48,8 @@ export async function runOpenOnly<T>(actor: ApiActor, rule: Rule, id: string, ru
     await shelfGate(actor, rule, id);
     return await run();
   } catch (e) {
+    // 404 ของชั้นคำสั่งด้วย (`cards.move` ตอบเป็น `ApiError` ที่ข้อความอังกฤษต่างออกไป — K3n L-a)
+    if (!(e instanceof KanbanNotFoundError) && !(e instanceof ApiError && e.status === 404)) throw e;
     throw await sameNotFound(kanbanCtxOf(actor), rule.at, id, e);
   }
 }

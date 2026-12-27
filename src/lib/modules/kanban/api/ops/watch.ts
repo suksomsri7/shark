@@ -45,7 +45,7 @@ const cardsUnwatch = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    await unwatch(ctx, kanbanActorOf(actor), { targetType: "CARD", targetId: params.id! });
+    await hideNotFound("ไม่พบการ์ดนี้", () => unwatch(ctx, kanbanActorOf(actor), { targetType: "CARD", targetId: params.id! }));
     return { ok: true, cardId: params.id!, watching: false };
   },
 });

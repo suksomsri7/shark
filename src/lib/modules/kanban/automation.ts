@@ -977,8 +977,8 @@ async function firstActiveColumnId(tenantId: string, systemId: string, boardId: 
 }
 
 /**
- * ขั้นที่ทำไม่ได้เพราะร้านจัดของใหม่ (ปลายทางอยู่ในคลัง · ไม่มีใครรับใบได้) ไม่ใช่ความผิดพลาด (K3l) — ข้ามขั้นนี้ ทำขั้นถัดไป เหตุลงประวัติ
- * 🔴 ข้อความห้ามมีชื่อบอร์ดปลายทาง: ผู้ดูแลบอร์ดของกฎอาจมองไม่เห็นบอร์ดนั้น
+ * ขั้นแจ้งเตือนที่ไม่มีใครรับใบได้ ไม่ใช่ความผิดพลาด (K3l) — ข้ามขั้นนี้ ทำขั้นถัดไป เหตุลงประวัติ
+ * 🔴 ห้ามใช้กับขั้นที่ข้ามแล้วงานหาย: "สร้างการ์ด" ที่สร้างไม่ได้ = ล้มเสมอ (K3n G2 · `createCardColumn`)
  */
 class StepSkipped extends Error {}
 
@@ -1160,14 +1160,18 @@ async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCa
   }
 }
 
-/** คอลัมน์ปลายทางของ "สร้างการ์ด" · บอร์ด/คอลัมน์อยู่ในคลัง = ข้ามขั้น · ไม่มีจริง = ล้มตามเดิม */
+/**
+ * คอลัมน์ปลายทางของ "สร้างการ์ด" — ใช้ไม่ได้ = โยนเหตุภาษาคน (K3n G2: ไม่มีการข้ามอีก — ใบใหม่ไม่เกิดต้องขึ้นว่าล้ม)
+ * 🔴 ข้อความห้ามมีชื่อบอร์ดปลายทาง: ผู้ดูแลบอร์ดของกฎอาจมองไม่เห็นบอร์ดนั้น
+ */
 async function createCardColumn(scope: RunScope, to: { boardId: string; columnId?: string | null }): Promise<string> {
   const at = { tenantId: scope.tenantId, systemId: scope.systemId };
   const board = await prisma.kanbanBoard.findFirst({ where: { id: to.boardId, ...at }, select: { status: true } });
-  if (board && board.status !== "ACTIVE") throw new StepSkipped("บอร์ดปลายทางอยู่ในคลัง — กู้บอร์ดหรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
+  if (board && board.status !== "ACTIVE") throw new Error("บอร์ดปลายทางอยู่ในคลัง — กู้บอร์ดหรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
   if (to.columnId) {
     const col = await prisma.kanbanColumn.findFirst({ where: { id: to.columnId, boardId: to.boardId, ...at }, select: { status: true } });
-    if (col && col.status !== "ACTIVE") throw new StepSkipped("คอลัมน์ปลายทางอยู่ในคลัง — กู้คอลัมน์หรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
+    if (!col) throw new Error("ไม่พบคอลัมน์ปลายทาง — แก้กฎให้ชี้คอลัมน์ที่ใช้งานอยู่");
+    if (col.status !== "ACTIVE") throw new Error("คอลัมน์ปลายทางอยู่ในคลัง — กู้คอลัมน์หรือแก้กฎ แล้วครั้งต่อไปจะสร้างการ์ดให้");
     return to.columnId;
   }
   const first = await firstActiveColumnId(scope.tenantId, scope.systemId, to.boardId);
@@ -1176,19 +1180,9 @@ async function createCardColumn(scope: RunScope, to: { boardId: string; columnId
 }
 
 /**
- * ขั้นที่เหลือทำให้การ์ดต้นทางหายจากงานไหม: เก็บเข้าคลัง หรือย้ายเข้าคอลัมน์เสร็จ (K3m M2) — ใบใหม่สร้างไม่ได้แล้วยังเก็บ/ปิดใบเดิม = งานหายจากทั้งสองบอร์ด
- * อ่านไม่ได้ = ถือว่าใช่ (หยุดไว้ก่อนดีกว่างานหาย)
- */
-async function closesCard(scope: RunScope, rest: KanbanRuleAction[]): Promise<boolean> {
-  if (rest.some((a) => a.type === "archive")) return true;
-  const columnIds = rest.flatMap((a) => (a.type === "move_column" ? [a.params.columnId] : []));
-  if (columnIds.length === 0) return false;
-  return prisma.kanbanColumn.count({ where: { id: { in: columnIds }, tenantId: scope.tenantId, systemId: scope.systemId, isDoneColumn: true } }).then((n) => n > 0, () => true);
-}
-
-/**
- * ลงมือทำทั้งชุดตามลำดับ + บันทึก `AutomationRun` 1 แถวต่อการทำงาน 1 ครั้ง · `skipped` = ขั้นที่ถูกข้าม (`StepSkipped`) ไม่ทำให้รอบล้ม เว้นแต่สร้างใบใหม่ไม่ได้แล้วขั้นที่เหลือจะเก็บ/ปิดใบเดิม (`closesCard`)
+ * ลงมือทำทั้งชุดตามลำดับ + บันทึก `AutomationRun` 1 แถวต่อการทำงาน 1 ครั้ง · `skipped` = ขั้นแจ้งเตือนที่ไม่มีผู้รับ (`StepSkipped`) ไม่ทำให้รอบล้ม
  * 🔴 D21: การกระทำที่ k ล้ม = **หยุด** (ไม่ทำที่เหลือ · ไม่ลองใหม่อัตโนมัติ) แล้วบันทึก FAILED
+ * 🔴 K3n G2: ปลายทางของ "สร้างการ์ด" ทุกขั้นถูกตรวจ **ก่อนขั้นแรก** — ใช้ไม่ได้แม้ขั้นเดียว = ไม่ทำขั้นใดเลย (ใบเดิมถูกเก็บ/ปิดไปก่อนทั้งที่ใบใหม่ไม่เกิด = งานหายจากทั้งสองบอร์ด)
  */
 async function executeActions(
   scope: RunScope,
@@ -1200,24 +1194,29 @@ async function executeActions(
   const prefix = detailPrefix ? `${detailPrefix} · ` : "";
   const skipped: SkippedStep[] = [];
   const skippedText = () => skipped.map((x) => `${SKIPPED_TH}${x.step} (${actionKindLabel(actions[x.step - 1]!)}): ${x.reason}`).join(" · ");
-  for (let i = 0; i < actions.length; i++) {
-    const action = actions[i]!;
+  const fail = async (i: number, e: unknown, after = ""): Promise<{ status: "FAILED"; skipped: SkippedStep[] }> => {
+    // 🔴 แอปกับ `buttonStepMessage` อ่านรูปนี้จากหัวข้อความ — ห้ามเปลี่ยน · ขั้นที่ข้ามต่อท้ายแค่เลขขั้น (แอปไม่แสดงเหตุที่ยาวเกิน 140 ตัว)
+    const passed = skipped.length ? ` · ${SKIPPED_TH}${skipped.map((x) => x.step).join(", ")}` : "";
+    const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(actions[i]!)}): ${e instanceof Error ? e.message : String(e)}${after}`.slice(0, 500 - passed.length);
+    await prisma.automationRun
+      .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "FAILED", detail: detail + passed, boardId: scope.boardId, cardId: card?.id ?? null } })
+      .catch(() => {});
+    return { status: "FAILED", skipped };
+  };
+  for (const [i, action] of actions.entries()) {
+    if (action.type !== "create_card") continue;
+    try {
+      await createCardColumn(scope, action.params);
+    } catch (e) {
+      return fail(i, e, " · ยังไม่ได้ทำขั้นใดของกฎนี้");
+    }
+  }
+  for (const [i, action] of actions.entries()) {
     try {
       await runAction(action, scope, card, deps);
     } catch (e) {
-      const halt = e instanceof StepSkipped && action.type === "create_card" && (await closesCard(scope, actions.slice(i + 1)));
-      if (e instanceof StepSkipped && !halt) {
-        skipped.push({ step: i + 1, reason: e.message });
-        continue;
-      }
-      const why = `${e instanceof Error ? e.message : String(e)}${halt ? " · การ์ดใบนี้จึงยังไม่ถูกเก็บหรือปิด" : ""}`;
-      // 🔴 แอปกับ `buttonStepMessage` อ่านรูปนี้จากหัวข้อความ — ห้ามเปลี่ยน · ขั้นที่ข้ามต่อท้ายแค่เลขขั้น (แอปไม่แสดงเหตุที่ยาวเกิน)
-      const passed = skipped.length ? ` · ${SKIPPED_TH}${skipped.map((x) => x.step).join(", ")}` : "";
-      const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(action)}): ${why}`.slice(0, 500 - passed.length);
-      await prisma.automationRun
-        .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "FAILED", detail: detail + passed, boardId: scope.boardId, cardId: card?.id ?? null } })
-        .catch(() => {});
-      return { status: "FAILED", skipped };
+      if (!(e instanceof StepSkipped)) return fail(i, e);
+      skipped.push({ step: i + 1, reason: e.message });
     }
   }
   const detail = [detailPrefix, skippedText()].filter(Boolean).join(" · ").slice(0, 500) || null;

@@ -25,9 +25,9 @@ const DAY_MS = 86_400_000;
  * เพดานของหนึ่งรอบ (K3l · เป็น object ให้ข้อสอบลดค่าได้) — ของเหลือรอบหน้าเก็บต่อ
  * `perTenant` นับเฉพาะการ์ดที่ออกใบ/เหตุการณ์ (หรือล้ม) · การ์ดที่ไม่มีใครเปิดได้ไม่นับใน "ใกล้กำหนด" (ใน "เลยกำหนด" ยังนับ เพราะเหตุการณ์ยังออก)
  * `total` + `ms` (รวมการลองซ้ำ) = ไม่ให้กวาดนานจนงานอื่นใน cron เดียวกันไม่ได้ทำ (หมดกลางทาง = ทุกร้านได้ไปเท่า ๆ กันแล้ว และรอบหน้าเริ่มที่ร้านอื่น)
- * `scan` = การ์ดที่อ่านรหัสต่อร้าน
+ * `scan` = การ์ดที่อ่านรหัสต่อร้าน · `purge` × `purgeRounds` = หลักฐานเก่าที่ล้างได้ต่อวัน (อยู่ใน `ms` เดียวกัน)
  */
-export const SWEEP_LIMITS = { perTenant: 500, total: 3000, scan: 20_000, ms: 60_000 };
+export const SWEEP_LIMITS = { perTenant: 500, total: 3000, scan: 20_000, ms: 60_000, purge: 1000, purgeRounds: 20 };
 /**
  * ช่วงกวาดหยาบของ "ใกล้ถึงกำหนด" = 2 วัน (2880 นาที)
  * = ค่ามากที่สุดของตัวเลือก "เตือนล่วงหน้า" ในหลังการ์ด (`REMINDER_OPTIONS` ของ CardBack)
@@ -322,6 +322,6 @@ export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {})
     });
   });
   if (fired > 0) scheduleDrain();
-  await purgeSoonNotices(now, opts.cardIds).catch((e) => logOps("WARN", "kanban.notice", "ล้างหลักฐานใบใกล้ถึงกำหนดที่เก่าแล้วไม่สำเร็จ", { detail: errKind(e) })); // K3m L7 · เกาะรอบรายวัน
+  await purgeSoonNotices(now, { until: round.until, size: SWEEP_LIMITS.purge, rounds: SWEEP_LIMITS.purgeRounds }, opts.cardIds).catch((e) => logOps("WARN", "kanban.notice", "ล้างหลักฐานใบใกล้ถึงกำหนดที่เก่าแล้วไม่สำเร็จ", { detail: errKind(e) })); // K3m L7 · เกาะรอบรายวัน
   return fired;
 }

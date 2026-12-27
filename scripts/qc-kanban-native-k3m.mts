@@ -1,8 +1,8 @@
 // QC — บอร์ดงาน ใบ K3m (โครงการ native + API/MCP): อีเมลสรุปงานเฉพาะงานที่รับผิดชอบ/การ์ดที่กดติดตามเอง · ใบลาในปฏิทินของบอร์ด
-// เกณฑ์: ledger/native-plan/kanban-briefs/K3m.md ข้อ ข ค (ข้อ ก อยู่ใน qc-kanban-native-k3l.mts) · โครงร้าน/ผู้เรียกเหมือน k3l
+// เกณฑ์: ledger/native-plan/kanban-briefs/K3m.md ข้อ ข ค + K3n.md ข้อ 1 5 (ข้อ ก อยู่ใน qc-kanban-native-k3l.mts) · โครงร้าน/ผู้เรียกเหมือน k3l
 //
 // ผู้เรียก: `rest` = คีย์ API · `app` = ประตูแอป · `prop` = คนยืนยันข้อเสนอ · `tool` = ทางที่ผู้ช่วย/MCP เรียก — โค้ดจริงทั้งหมด
-// ทุกอย่างอยู่ในร้านชั่วคราว `SEC-K3M-*` ที่สร้างเองและลบเมื่อจบ · ตัวกวาดเรียกเฉพาะการ์ด/ร้านของชุดนี้ (ตัวจริงกวาดทุกร้านในฐานร่วม)
+// ทุกอย่างอยู่ในร้านชั่วคราว `SEC-K3N-m-*` ที่สร้างเองและลบเมื่อจบ · ตัวกวาดเรียกเฉพาะการ์ด/ร้านของชุดนี้ (ตัวจริงกวาดทุกร้านในฐานร่วม)
 // รัน (จาก worktree): bash <kfix>/scripts/studio-run.sh --vps qc qc-kanban-native-k3m
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -69,7 +69,7 @@ try {
   const { setUserPreferences } = (await import("@/lib/core/user-preferences" as string)) as Any;
 
   // ═══ ร้าน · คน · คีย์ ═══
-  const mkTenant = async (s: string) => { const t = await P.tenant.create({ data: { name: `SEC-K3M-${s} ${rand}`, slug: `${TAG}-${s}` } }); TENANTS.push(t.id); return t.id as string; };
+  const mkTenant = async (s: string) => { const t = await P.tenant.create({ data: { name: `SEC-K3N-m-${s} ${rand}`, slug: `${TAG}-${s}` } }); TENANTS.push(t.id); return t.id as string; };
   const T = await mkTenant("a");
   const TB = await mkTenant("b");
   const SYS = (await createSystem(T, "KANBAN", `บอร์ดงาน ${rand}`)).id as string;
@@ -103,6 +103,8 @@ try {
   const [U1, U2] = [await unit("หนึ่ง"), await unit("สอง")];
   await mkPerson("mgrU", "MANAGER", {}, { unitAccess: [U1] }); // ผู้แก้ไขผ่านสาขา (ไม่มีชื่อในบอร์ด)
   await mkPerson("mgrX", "MANAGER", {}, { unitAccess: [U2] });
+  // K3n G1: พนักงานผูกสาขา × สิทธิ์ปฏิทินรวม
+  for (const [n, extra, unitAccess] of [["u0", {}, [U1]], ["uAll", {}, ["*"]], ["uMod", { "booking.*": true, "hotel.*": true }, [U1]], ["uHr", { "hr.leave.read": true }, [U1]], ["uCal", { "calendar.event.read": true }, [U1]], ["uStar", { "calendar.*": true, "hr.leave.read": true }, ["*"]], ["uFree", { "calendar.event.read": true }, []]] as [string, Any, string[]][]) await mkPerson(n, "STAFF", { ...ALL, ...extra }, { unitAccess });
   const mkKey = async (scopes: string[]) => { const k = await ak.createApiKey({ tenantId: T }, `${TAG} key`, { scopes, systemId: SYS, createdById: uid.owner }); KEY_IDS.push(k.id); return { raw: k.rawKey as string }; };
   const KEYS: Record<string, { raw: string }> = { "คีย์อ่าน": await mkKey(expandBundles(["kanban-read"])), "คีย์แก้": await mkKey(expandBundles(["kanban-edit"])), "คีย์ผู้ดูแล": await mkKey(expandBundles(["kanban-admin"])), "คีย์แก้+เก็บ": await mkKey([...expandBundles(["kanban-edit"]), "kanban.board.delete"]) };
 
@@ -207,6 +209,18 @@ try {
     const m = await sweepMail("sweepKanbanDigest", now); await setActive(["busy"], true); const all = m.map((v) => v.text).join("\n"); chk("NK3M-2.1", "การ์ดงานบุคคลใช้คำกลางกับทุกคนรวมเจ้าของร้าน · คนถูกถอนสิทธิ์ไม่ได้ · บอร์ดที่เปิดไม่ได้ บอร์ดในคลัง งานเสร็จแล้ว ไม่อยู่ในฉบับ", same(m.map((v) => Object.keys(who).find((n) => who[n]!.email === v.to)).sort(), ["ed", "owner", "vw"]) && m.every((v) => same(parts(v.text), { "ถึงกำหนดวันนี้": [`การ์ดงานบุคคล — ${B.name}`] })) && !["สมชาย", "ปิด ", "คลัง ", "เสร็จ ", HIDDEN].some((t) => all.includes(t)), m.map((v) => [v.to, parts(v.text)]));
   });
 
+  await section("6", "อีเมลสรุปงาน: ผู้รับผิดชอบที่เปิดได้แค่ใบสะท้อน (K3n)", async () => {
+    await clean(); const now = nextDay(3); const over = new Date(now.getTime() - 2 * DAY); const today = new Date(now.getTime() + 3_600_000); const S = await mkBoard(HIDDEN, "PRIVATE", { adm: "ADMIN", busy: "VIEWER" }); const D = await mkBoard("ที่นั่ง", "PRIVATE", { ed: "EDITOR", vw: "EDITOR", busy: "VIEWER" }); const Z = await mkBoard("ที่นั่งพัก", "PRIVATE", { ed: "EDITOR" });
+    const src = async (t: string, o: Any = {}, on: Board | null = D, m: Any = {}) => { const id = await mkCard(S, { people: ["ed"], dueAt: today, title: `${t} ${rand}`, ...o }); if (on) await mirrorOf(id, on, { title: `${t} ${rand}`, ...m }); return id; };
+    const a = await src("ผ่านสะท้อน", { dueAt: over, people: ["ed", "busy"] }); await src("วันนี้สะท้อน"); const fresh = await src("มอบใหม่สะท้อน", { dueAt: null }); await P.kanbanCardAssignee.updateMany({ where: { cardId: fresh }, data: { assignedAt: new Date(now.getTime() - 3_600_000) } });
+    const shut = [await src("ไม่มีใบ", {}, null), await src("ใบเสร็จแล้ว", {}, D, { completedAt: new Date() }), await src("ใบถูกเก็บ", {}, D, { status: "ARCHIVED" }), await src("บอร์ดใบพัก", {}, Z), await src("ต้นฉบับเสร็จ", { completedAt: new Date() })]; await P.kanbanBoard.update({ where: { id: Z.id }, data: { status: "ARCHIVED" } }); await src("สมชาย ลาป่วย", { sourceKey: `hrleave:n${rand}` }); await follow("vw", "CARD", a);
+    const m = await sweepMail("sweepKanbanDigest", now); const of = (n: string) => mailOf(m, n).map((x) => parts(x.text)); const row = (t: string, b = D.name) => `${t} — ${b}`; const all = mailOf(m, "ed").map((x) => x.subject + x.text).join("\n");
+    chk("NK3N-5.1", "ได้งานครบทุกหมวดเหมือนงานปกติ ชื่อบอร์ดเป็นของใบสะท้อน · งานบุคคลใช้คำกลาง · ไม่มีชื่อบอร์ดต้นฉบับหรือรหัสใด · หัวเรื่องนับด้วย", same(of("ed"), [{ "เลยกำหนดส่ง": [row(`ผ่านสะท้อน ${rand}`)], "ถึงกำหนดวันนี้": [row(`วันนี้สะท้อน ${rand}`), row("การ์ดงานบุคคล")], "เพิ่งได้รับมอบหมาย": [row(`มอบใหม่สะท้อน ${rand}`)] }]) && !all.includes(HIDDEN) && !all.includes(S.id) && !all.includes("สมชาย") && /เลยกำหนด 1 · วันนี้ 2$/.test(mailOf(m, "ed")[0]?.subject ?? ""), [of("ed"), shut.length]);
+    chk("NK3N-5.2", "ตัวเทียบ: คนที่เปิดต้นฉบับได้เห็นชื่อบอร์ดต้นฉบับครั้งเดียว · ผู้ติดตามต้นฉบับที่เปิดไม่ได้ ยังไม่ได้ (เหมือนใบเตือนกำหนดส่ง)", same(of("busy"), [{ "เลยกำหนดส่ง": [row(`ผ่านสะท้อน ${rand}`, S.name)] }]) && of("vw").length === 0, [of("busy"), of("vw")]);
+    const due = await sweepCards("sweepOverdue", [a], now); const slip = (await slips(a, OD)).concat(await P.appNotification.findMany({ where: { tenantId: T, title: OD, recipientUserId: uid.ed } })); chk("NK3N-5.3", "ตรงกับใบเตือนกำหนดส่งของการ์ดเดียวกัน: ed และ busy ได้ vw ไม่ได้", due === 1 && same([...new Set((await P.appNotification.findMany({ where: { tenantId: T, title: OD } }) as Any[]).map((x) => nameOf(x.recipientUserId)))].sort(), ["busy", "ed"]), [due, slip.length]);
+    await P.kanbanDigestSent.deleteMany({ where: { tenantId: T } }); await setActive(["ed"], false); const off = await sweepMail("sweepKanbanDigest", now); await setActive(["ed"], true); chk("NK3N-5.4", "ถูกถอนสิทธิ์ = ไม่ได้ทางนี้เช่นกัน", mailOf(off, "ed").length === 0 && mailOf(off, "busy").length === 1, off.map((x) => x.to));
+  });
+
   await section("3", "ข่าวอื่นของผู้ติดตามคอลัมน์/บอร์ดคงเดิม", async () => {
     await clean(); const B = await mkBoard("ข่าว", "TENANT", { adm: "ADMIN" }); const c = await mkCard(B, { title: `ข่าว ${rand}` }); await follow("busy", "COLUMN", B.todo); await follow("mgr", "BOARD", B.id);
     const r = [await go("adm")("POST", `/cards/${c}/comments`, { body: `ความเห็น ${rand}` }), await go("adm")("POST", `/cards/${c}/move`, { toColumnId: B.doing }), await go("adm")("DELETE", `/cards/${c}`, REASON)]; const titles = async (n: string) => ((await inbox(n)) as Any[]).map((x) => x.title); const [tb, tm] = [await titles("busy"), await titles("mgr")]; const h = await sweepMail("sweepKanbanEmailHourly");
@@ -224,6 +238,28 @@ try {
     chk("NK3M-4.2", "ไม่มีสิทธิ์งานบุคคล (ผู้ดูแลบอร์ดสิทธิ์บอร์ดงานครบ · พนักงาน · คีย์ REST · ทางข้อเสนอ): ไม่ได้แถวใบลาเลย ไม่มีชื่อ ไม่มีประเภท", bad.length === 0, bad);
     const plain = await go("owner")("GET", q("")); const sys = [await go("owner")("GET", `/calendar?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`), await go("vw")("GET", `/calendar?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`)]; chk("NK3M-4.3", "ไม่ขอระบบอื่น = ไม่มีใบลา แม้เป็นเจ้าของร้าน · ปฏิทินงานรวมทุกบอร์ดไม่มีรายการระบบอื่น", blind(plain) && sys.every(blind), [why(plain), sys.map((r) => [why(r), cut(r.text, 200)])]);
     const { KANBAN_RISK } = (await import("@/lib/modules/kanban/api/risk-tiers" as string)) as Any; const omit = KANBAN_RISK.rows["boards.calendar"]?.toolInput?.omit; chk("NK3M-4.4", "เครื่องมือของผู้ช่วยขอรายการระบบอื่นไม่ได้ (ตัดช่อง includeExternal)", same(omit, ["includeExternal"]), omit);
+  });
+
+  // ═══ 5 นัดหมาย/เข้าพักในปฏิทินของบอร์ด (K3n G1) ═══
+  await section("5", "ปฏิทินของบอร์ด + งานจากระบบอื่น: นัดหมาย/เข้าพักเห็นเฉพาะผู้มีสิทธิ์ดูปฏิทินรวมของร้าน", async () => {
+    const HR = (await P.appSystem.findFirst({ where: { tenantId: T, type: "HR" } })).id as string; const B = await mkBoard("ปฏิทินสาขา", "TENANT", { adm: "ADMIN" }); await mkCard(B, { dueAt: new Date(), title: `ในบอร์ด ${rand}` }); const day = (d: number) => new Date(new Date(Date.now() + d * DAY).toISOString().slice(0, 10)); const GUEST = `ลูกค้าลับ ${rand}`; const STAFFER = `คนลาสาขา ${rand}`;
+    const e = await P.hrEmployee.create({ data: { tenantId: T, systemId: HR, name: STAFFER, unitId: U1 } }); await P.hrLeave.create({ data: { tenantId: T, systemId: HR, employeeId: e.id, type: "PERSONAL", fromDate: day(0), toDate: day(1), status: "APPROVED" } });
+    for (const [u, tag] of [[U1, "หนึ่ง"], [U2, "สอง"]] as [string, string][]) {
+      const at = { tenantId: T, unitId: u }; const staff = await P.bookingStaff.create({ data: { ...at, name: `ช่าง ${rand}` } }); const svc = await P.bookingService.create({ data: { ...at, name: `ตัดผม ${rand}`, durationMin: 60 } }); const room = await P.hotelRoomType.create({ data: { ...at, name: `ห้องทะเล ${rand}` } });
+      await P.appointment.create({ data: { ...at, staffId: staff.id, serviceId: svc.id, startAt: new Date(Date.now() + 3_600_000), endAt: new Date(Date.now() + 7_200_000), customerName: `${GUEST} นัด${tag}`, customerPhone: "0800000000" } }); await P.hotelReservation.create({ data: { ...at, code: `K3N-${tag}-${rand}`, guestName: `${GUEST} พัก${tag}`, roomTypeId: room.id, checkInDate: day(0), checkOutDate: day(2) } });
+    }
+    const range = { from: new Date(Date.now() - 3 * DAY).toISOString(), to: new Date(Date.now() + 3 * DAY).toISOString() }; const url = (from: string, to: string, ext = "&includeExternal=true") => `/boards/${B.id}/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${ext}`;
+    const kc = (await import("@/lib/modules/kanban/service" as string)) as Any; const web = async (n: string): Promise<Res> => { const actor = kc.toActor(uid[n], mctx(n)); const data = await kc.listBoardCalendar({ tenantId: T, systemId: SYS, actorUserId: uid[n], actor }, actor, B.id, { from: new Date(range.from), to: new Date(range.to), now: new Date(), filters: {}, includeExternal: true }); return { status: 200, data, text: JSON.stringify(data) }; };
+    /** สิ่งที่เห็น: `นัดหนึ่ง` `พักสอง` … และ `ลา` */
+    const eyes = (r: Res) => { const rows = Object.values(r.data?.days ?? {}).flatMap((d: Any) => d.external ?? []) as Any[]; return [...new Set(rows.map((x) => (x.kind === "HR_LEAVE" ? (x.title.includes(STAFFER) ? "ลา" : "") : `${/(นัด|พัก)(หนึ่ง|สอง)$/.exec(x.title)?.[0]}`)).filter(Boolean))].sort(); };
+    const ALL4 = ["นัดสอง", "นัดหนึ่ง", "พักสอง", "พักหนึ่ง"]; const ONE = ["นัดหนึ่ง", "พักหนึ่ง"]; const want: Record<string, string[]> = { u0: [], uAll: [], uMod: [], adm: [], uHr: ["ลา"], hrr: ["ลา"], uCal: ONE, uStar: [...ALL4, "ลา"], uFree: [], mgrU: [...ONE, "ลา"], mgr: ["ลา"], owner: [...ALL4, "ลา"], "คีย์อ่าน": [], "คีย์ผู้ดูแล": [] };
+    const bad: Any[] = []; const seen: Any = {}; for (const [n, w] of Object.entries(want)) for (const [way, run] of [["ประตู", () => go(n)("GET", url(range.from, range.to))], ...(KEYS[n] ? [] : [["ข้อเสนอ", () => prop(n, "boards.calendar", { id: B.id }, { ...range, includeExternal: "true" })], ["หน้าเว็บ", () => web(n)]])] as [string, () => Promise<Res>][]) { const r = await run(); const got = eyes(r); seen[`${n} ${way}`] = got; const clean = w.some((x) => x !== "ลา") || (!r.text.includes(GUEST) && !/APPOINTMENT|HOTEL_STAY/.test(r.text)); if (!ok(r) || !same(got, [...w].sort()) || !clean || !r.text.includes(`ในบอร์ด ${rand}`)) bad.push([n, way, why(r), got]); }
+    console.log(`     เห็น: ${JSON.stringify(seen)}`);
+    chk("NK3N-1.1", "ไม่มีสิทธิ์ดูปฏิทินรวม (แม้ผูกสาขา ทุกสาขา หรือมีสิทธิ์จอง/โรงแรม) = ไม่มีแถวนัดหมาย/เข้าพักและไม่มีชื่อลูกค้า · มีสิทธิ์ = เห็นตามสาขาของตัวเองเหมือนเดิม · ใบลาตามสิทธิ์งานบุคคลเหมือนเดิม · ประตูแอป คีย์ REST ข้อเสนอ และตัวอ่านของหน้าเว็บได้ผลเดียวกัน", bad.length === 0 && Object.keys(seen).length === 38, bad);
+    const op = KANBAN_OPS.find((o) => o.id === "boards.calendar"); const agent = async (via?: string) => { const r = await runOpAsActor(op, { ...userActor(T, SYS, mctx("owner"), uid.owner), ...(via ? { via } : {}) }, { input: validateOpInput(op, { ...range, includeExternal: "true" }).input, params: { id: B.id }, requestId: TAG }); return { status: 200, data: r.data, text: JSON.stringify(r.data) } as Res; }; const bots = [await agent("assistant"), await agent("mcp-auto")]; const human = await agent();
+    chk("NK3N-4.1", "ผู้ช่วย/MCP ที่อ่านแทนเจ้าของร้านแล้วส่ง includeExternal มา = ไม่ได้รายการระบบอื่น (ยังได้การ์ด) · ตัวเทียบ: คนยืนยันข้อเสนอได้ครบ", bots.every((r) => eyes(r).length === 0 && !r.text.includes(GUEST) && !r.text.includes(STAFFER) && r.text.includes(`ในบอร์ด ${rand}`)) && eyes(human).length === 5, [bots.map(eyes), eyes(human)]);
+    const span = (d: number) => [new Date(Date.now() - (d - 1) * DAY).toISOString(), new Date(Date.now() + DAY).toISOString()] as const; const wide = [await go("owner")("GET", url(...span(63))), await go("uCal")("GET", url(...span(4000))), await go("คีย์อ่าน")("GET", url(...span(63))), await prop("owner", "boards.calendar", { id: B.id }, { from: span(63)[0], to: span(63)[1], includeExternal: "true" })]; const fine = [await go("owner")("GET", url(...span(62))), await go("owner")("GET", url(...span(4000), ""))];
+    chk("NK3N-1.2", "ขอรายการระบบอื่นเกิน 62 วันต่อคำขอ = 422 บอกช่องที่ผิด ไม่มีข้อมูลหลุด · 62 วันพอดีได้ · ไม่ขอระบบอื่น = ช่วงยาวได้เหมือนเดิม", wide.every((r) => r.status === 422 && r.code === "validation" && /62 วัน/.test(r.msg ?? "") && !r.text.includes(GUEST)) && (JSON.parse(wide[0]!.text).error?.details ?? [])[0]?.path === "to" && fine.every(ok) && eyes(fine[0]!).length === 5 && eyes(fine[1]!).length === 0, [wide.map(why), fine.map(why), eyes(fine[0]!)]);
   });
 } catch (e) {
   chk("NK3M-CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("k3m")).slice(0, 3).join(" ")}` : String(e));

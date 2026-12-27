@@ -42,6 +42,9 @@ export type { BoardCalendarDto, CalCardDto, CalDayDto, CalExternalDto } from "./
 
 const DAY_MS = 86_400_000;
 
+/** ช่วงยาวสุดต่อคำขอเมื่อขอรายการระบบอื่น (K3n) — จอเว็บขอเดือน ±6 วัน (ไม่เกิน 43) แอปขอไม่เกิน 6 สัปดาห์ (42) · กันกวาดนัดย้อนหลังหลายปีในคำขอเดียว */
+export const EXTERNAL_MAX_DAYS = 62;
+
 /** "YYYY-MM-DD" ตามวันที่ไทยของเวลา `ms` — คีย์ของ `BoardCalendarDto.days` */
 function bkkDayKey(ms: number): string {
   const d = new Date(ms + BKK_OFFSET_MS);

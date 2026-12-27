@@ -205,7 +205,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/automation/rules" 
 
 #### `automation.runs.list`
 
-**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is `FAILED`, not skipped, when a later step would archive or finish the source card. `skippedSteps` is true when some step was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
+**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
 
 Path parameters: `id` (required).
 
@@ -235,7 +235,7 @@ Path parameters: `id` (required).
 | `column` | string | no | Column id — only cards currently in that column. · max length 40 |
 | `from` | string | yes | Start of the window (inclusive). · format date-time |
 | `to` | string | yes | End of the window (exclusive). · format date-time |
-| `includeExternal` | enum("true", "false") | no | Mix in read-only events from the shop's other calendars (leave, bookings, meetings). Default false. |
+| `includeExternal` | enum("true", "false") | no | Mix in read-only events from the shop's other calendars, limited to what the caller may see: bookings and hotel stays (with the customer's name) need calendar.event.read, leave needs hr.leave.read; the rest is left out without an error. The window may then be at most 62 days (422 otherwise). Default false. |
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/calendar?from=example%20from&to=example%20to" \
@@ -810,7 +810,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/attachments/123" \
 
 #### `automation.buttons.run`
 
-**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A step whose target board or column is archived, or a notification nobody can receive because they cannot open this board, is passed over and listed in `skipped` (`step` counts from 1, with the reason in Thai); the other steps still run. Exception: when the card to create has an archived target and a later step archives this card or moves it to a done column, the button stops there (422) and this card stays where it is. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. 409 when its board is archived. · scope: `kanban.card.update` · write
+**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. When the board or column of a card to create is archived or gone, the button answers 422 before the first step and does nothing: this card is not moved, finished or archived. A notification nobody can receive because they cannot open this board is passed over and listed in `skipped` (`step` counts from 1, with the reason in Thai); the other steps still run. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 

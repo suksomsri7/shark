@@ -198,10 +198,18 @@ export async function forgetSoonNotices(tx: Prisma.TransactionClient, tenantId: 
 /** หลักฐานใช้กันซ้ำแค่ช่วงรอบกำหนดส่งยังเปิด (ออกก่อนกำหนดไม่เกิน 2 วัน และปิดเมื่อถึงกำหนด) — 90 วันจึงพ้นมานานแล้ว */
 const SOON_KEEP_MS = 90 * 86_400_000;
 
-/** ล้างหลักฐานใบใกล้ถึงกำหนดที่เก่ากว่า 90 วันของทุกร้าน (K3m L7) — ไม่แตะหลักฐานอีเมลสรุป · `cardIds` = จำกัดเฉพาะการ์ด (ข้อสอบบนฐานร่วม) */
-export async function purgeSoonNotices(now: Date, cardIds?: string[]): Promise<void> {
+/**
+ * ล้างหลักฐานใบใกล้ถึงกำหนดที่เก่ากว่า 90 วันของทุกร้าน (K3m L7) — ไม่แตะหลักฐานอีเมลสรุป
+ * K3n L-d: ทีละก้อน (`size` แถว ไม่เกิน `rounds` ก้อน) และไม่เริ่มก้อนใหม่หลัง `until` — ที่เหลือรอบวันถัดไป · `cardIds` = จำกัดเฉพาะการ์ด (ข้อสอบบนฐานร่วม)
+ */
+export async function purgeSoonNotices(now: Date, limit: { until: number; size: number; rounds: number }, cardIds?: string[]): Promise<void> {
   const keys = cardIds ? cardIds.map((id) => soonKey(id)) : ["soon:"];
-  await prisma.kanbanDigestSent.deleteMany({ where: { sentAt: { lt: new Date(now.getTime() - SOON_KEEP_MS) }, OR: keys.map((k) => ({ periodKey: { startsWith: k } })) } });
+  const where = { sentAt: { lt: new Date(now.getTime() - SOON_KEEP_MS) }, OR: keys.map((k) => ({ periodKey: { startsWith: k } })) };
+  for (let i = 0; i < limit.rounds && Date.now() < limit.until; i++) {
+    const old = await prisma.kanbanDigestSent.findMany({ where, select: { id: true }, take: limit.size });
+    if (old.length > 0) await prisma.kanbanDigestSent.deleteMany({ where: { id: { in: old.map((r) => r.id) } } });
+    if (old.length < limit.size) return;
+  }
 }
 
 /**

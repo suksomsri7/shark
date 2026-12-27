@@ -530,6 +530,7 @@ const cardsMirror = defineKanbanOp({
   input: cardsMirrorInput,
   test: "K3.7-S2.1",
   async handler({ actor, params, input }) {
+    await assertCardEditor(actor, params.id!); // K3n L-a: `mirrorCard` ตรวจ "เป็นใบสะท้อน/บอร์ดเดียวกัน" ก่อนบทบาท ⇒ 422 จะยืนยันการ์ดบนบอร์ดลับ
     const res = await boardOpenOrRetry(() => mirrorCard(kanbanCtxOf(actor), { cardId: params.id!, toBoardId: input.toBoardId, toColumnId: input.toColumnId ?? null }));
     return { ok: true, mirrorId: res.mirrorId, boardId: res.boardId, boardName: res.boardName, cardNo: res.cardNo };
   },
