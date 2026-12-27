@@ -1,0 +1,561 @@
+// QC — ปิดช่องข้ามสาขาของข้อเสนอที่เหลือ (ใบงาน AIGAP2 · 28 ธ.ค. 2026) · ต่อจาก qc-ai-tool-gaps (AIGAP)
+//
+// สัญญา (ทุกข้อลบมีตัวคุมบวก — นับแถวในฐาน ไม่ใช่ดูแค่ข้อความ):
+//   [AIGAP2-1] kind ที่เลือกสาขาจากชื่อ (ที่พัก · โรงเรียน · คลินิก · เช่า · ปิดบิลร้านอาหาร · เปิดบิล POS): คนกดทำได้เฉพาะสาขาที่ปุ่มเว็บให้ทำ · ไม่เดาชื่อ
+//   [AIGAP2-2] kind ที่หาแถวทั้งร้าน (ออเดอร์ร้านออนไลน์ · ค่าเรียน · ตั๋ว · ยกเลิกนัด/การจอง · คืนมัดจำ): แถวของสาขาที่ทำไม่ได้ = เหมือนไม่มี · ตรงหลายสาขา = ไม่เลือกเอง
+//   [AIGAP2-3] เครื่องมือเสนอ: ร้านหลายสาขาไม่ระบุ/ระบุไม่ตรง = บอกตั้งแต่ตอนเสนอ ไม่สร้างใบ · รายชื่อเฉพาะสาขาที่ผู้เสนอเห็น
+//   [AIGAP2-4] แผนหลายขั้น: ขั้นใดผิดสาขา = ไม่ทำสักขั้น แผนยังรอ
+//   [AIGAP2-5] queue_waiting: บัตรของสาขาคิวแถวเดียวต้องผ่านด่านจอคิวของสาขานั้น
+//   ไม่ผ่าน = ใบคง PENDING ให้คนที่มีสิทธิ์กดต่อ · ข้อความ/สถานะของ "สาขาต้องห้าม" = เท่ากับ "ไม่มีจริง" ทุกตัวอักษร
+// ข้อเสนอในข้อ 1–2 สร้างตรงด้วย createProposal (ใบเก่าที่ค้างอยู่/ใบจากทางอื่น) — ด่านต้องอยู่ที่คนกด ไม่ใช่ที่เครื่องมืออย่างเดียว
+// รัน: bash /root/projects/shark-native-kfix/scripts/studio-run.sh --vps qc qc-ai-proposal-branch-gaps (ฐาน QC เท่านั้น)
+process.env.SHARK_AI_MOCK = "1";
+import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
+loadLegacyQcEnv("qc-ai-proposal-branch-gaps"); // 🔴 กัน prod
+
+const { prisma } = await import("@/lib/core/db");
+const tools = await import("@/lib/ai/tools");
+const actorMod = await import("@/lib/ai/actor");
+const props = await import("@/lib/ai/proposals");
+const plans = await import("@/lib/ai/plans");
+const owner$ = await import("@/lib/ai/conversation-owner");
+const { getAccess } = await import("@/lib/ai/secretary/access");
+const sys = await import("@/lib/modules/system/service");
+type Loose = Record<string, (...a: unknown[]) => Promise<Record<string, unknown>>>;
+const shopSvc = (await import("@/lib/modules/shop/service")) as unknown as Loose;
+const queueSvc = (await import("@/lib/modules/queue/service")) as unknown as Loose;
+const menu = (await import("@/lib/modules/restaurant/menu")) as unknown as Loose;
+const rtable = (await import("@/lib/modules/restaurant/table")) as unknown as Loose;
+const rorder = (await import("@/lib/modules/restaurant/order")) as unknown as Loose;
+
+type Sev = "CRITICAL" | "MAJOR" | "MINOR";
+const cks: { id: string; ok: boolean; sev: Sev }[] = [];
+const chk = (id: string, name: string, ok: boolean, act: unknown = "", sev: Sev = "CRITICAL") => {
+  cks.push({ id, ok, sev });
+  console.log(`  ${ok ? "✅" : "❌"} [${id}] ${name}${ok ? "" : ` — ได้: ${(typeof act === "string" ? act : JSON.stringify(act)).slice(0, 600)}`}`);
+};
+type M = { role: "OWNER" | "MANAGER" | "STAFF"; unitAccess: string[]; permissions: Record<string, unknown> };
+type Actor = Parameters<typeof tools.runTool>[0]["actor"];
+type J = Record<string, unknown>;
+type UT = "HOTEL" | "SCHOOL" | "CLINIC" | "RENTAL" | "RESTAURANT" | "SHOP" | "TICKET" | "BOOKING" | "QUEUE";
+type Kind = Parameters<typeof props.runKind>[2];
+type Res = { ok: boolean; note: string; status: string; pid: string };
+const parse = (s: string): J => {
+  try {
+    return JSON.parse(s) as J;
+  } catch {
+    return {};
+  }
+};
+const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const bkkDay = (n: number) => new Date(Date.now() + 7 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
+const GHOST = "สาขาไม่มีจริง";
+let tid = "";
+let seq = 0;
+/** ป้ายที่ไม่เป็นส่วนหนึ่งของกันและกัน (เครื่องมือบางตัวจับคำบางส่วน) */
+const tag = () => `TG${String(++seq).padStart(3, "0")}X`;
+
+try {
+  const t = await prisma.tenant.create({ data: { name: "QC AIGAP2", slug: `qc-aigap2-${stamp}` } });
+  tid = t.id;
+  const mk = (type: UT, name: string) => prisma.businessUnit.create({ data: { tenantId: tid, type, name, slug: `ag2-${type.toLowerCase()}-${stamp}-${Math.random().toString(36).slice(2, 7)}` } });
+  const TYPES: UT[] = ["HOTEL", "SCHOOL", "CLINIC", "RENTAL", "RESTAURANT", "SHOP", "TICKET", "BOOKING", "QUEUE"];
+  type U = { id: string; name: string };
+  const near: Record<string, U> = {}, far: Record<string, U> = {}, u10: Record<string, U> = {}, u1: Record<string, U> = {};
+  for (const ty of TYPES) {
+    // สาขาใต้เกิดก่อน (ตัวแรกที่เจอเมื่อหาทั้งร้าน) · "สาขา 10" เกิดก่อน "สาขา 1" (ตัวแรกของการจับคำบางส่วน)
+    far[ty] = await mk(ty, `${ty} ใต้ลับ`);
+    near[ty] = await mk(ty, `${ty} เหนือ`);
+    u10[ty] = await mk(ty, `${ty} สาขา 10`);
+    u1[ty] = await mk(ty, `${ty} สาขา 1`);
+  }
+  const all4 = (ty: UT) => [far[ty]!, near[ty]!, u10[ty]!, u1[ty]!];
+  const dupA = await mk("SHOP", "ชื่อซ้ำต่างชนิด"); // ผูก POS
+  await mk("HOTEL", "ชื่อซ้ำต่างชนิด"); // ไม่ผูก POS
+
+  // ── POS ผูกสาขาขาย/โรงเรียน/ตั๋ว · ร้านอาหารไม่ผูก (ทางปิดบิลเดิม) ──
+  const posSys = (await sys.createSystem(tid, "POS", "POS กลาง")) as { id: string };
+  for (const ty of ["SHOP", "SCHOOL", "TICKET"] as UT[]) for (const u of all4(ty)) await sys.linkUnit(tid, posSys.id, u.id);
+  await sys.linkUnit(tid, posSys.id, dupA.id);
+
+  // ── ของในแต่ละสาขา ──
+  const room: Record<string, string> = {};
+  for (const u of all4("HOTEL")) {
+    room[u.id] = (await prisma.hotelRoomType.create({ data: { tenantId: tid, unitId: u.id, name: "ห้องวิว" } })).id;
+    for (const n of ["101", "102"]) await prisma.hotelRoom.create({ data: { tenantId: tid, unitId: u.id, roomTypeId: room[u.id]!, number: n } });
+  }
+  const cls: Record<string, string> = {};
+  for (const u of all4("SCHOOL")) {
+    const c = await prisma.schoolCourse.create({ data: { tenantId: tid, unitId: u.id, name: "ว่ายน้ำ", priceSatang: 10000 } });
+    cls[u.id] = (await prisma.schoolClass.create({ data: { tenantId: tid, unitId: u.id, courseId: c.id, name: "รอบเช้า" } })).id;
+  }
+  for (const u of all4("RENTAL")) await prisma.rentalAsset.create({ data: { tenantId: tid, unitId: u.id, name: "เรือยาง", dailyRateSatang: 1000 } });
+  const kitchen: Record<string, { zone: string; item: string }> = {};
+  for (const u of all4("RESTAURANT")) {
+    await menu.ensureDefaultStations!(tid, u.id);
+    const st = (await menu.listStations!(tid, u.id)) as unknown as { id: string }[];
+    const cat = await menu.createCategory!(tid, u.id, { name: "จานเดียว" });
+    const it = await menu.createItem!(tid, u.id, { categoryId: cat.id, stationId: st[0]!.id, name: "ข้าว", basePrice: 5000 });
+    kitchen[u.id] = { zone: String((await rtable.createZone!(tid, u.id, "ในร้าน")).id), item: String(it.id) };
+  }
+  const openTable = async (unitId: string, name: string) => {
+    const tb = await rtable.createTable!(tid, unitId, { zoneId: kitchen[unitId]!.zone, name, seats: 2 });
+    const s = await rtable.openSession!(tid, unitId, tb.id, { guestCount: 1 });
+    await rorder.createOrder!({ tenantId: tid, unitId, type: "DINE_IN", sessionId: s.id, cart: [{ menuItemId: kitchen[unitId]!.item, qty: 1, choiceIds: [] }], placedByUserId: "qc" });
+  };
+  const prod: Record<string, string> = {};
+  for (const u of [far.SHOP!, near.SHOP!]) prod[u.id] = String((await shopSvc.createProduct!({ tenantId: tid, unitId: u.id }, { name: "เสื้อ", priceSatang: 20000 })).id);
+
+  // ── คน ──
+  const ids = (...m: Record<string, U>[]) => m.flatMap((x) => TYPES.map((ty) => x[ty]!.id));
+  const KEYS = {
+    "hotel.reservation.create": true, "hotel.reservation.cancel": true, "school.enrollment.create": true, "school.enrollment.pay": true, "clinic.patient.create": true,
+    "rental.booking.create": true, "restaurant.checkout.create": true, "shop.order.confirm": true, "shop.order.refund": true, "ticket.order.markPaid": true,
+    "booking.appointment.setStatus": true, "booking.appointment.create": true, "booking.deposit.refund": true, "queue.ticket.issue": true, "pos.sale.create": true, "pos.sale.priceOverride": true,
+  };
+  const OWNER: M = { role: "OWNER", unitAccess: ["*"], permissions: {} };
+  const STAFF_A: M = { role: "STAFF", unitAccess: ids(near), permissions: KEYS };
+  const STAFF_10: M = { role: "STAFF", unitAccess: ids(u10), permissions: KEYS };
+  const MGR_A: M = { role: "MANAGER", unitAccess: ids(near), permissions: {} };
+  const MGR_ALL: M = { role: "MANAGER", unitAccess: ["*"], permissions: {} };
+  const who = (id: string, m: M): Actor => actorMod.aiMemberActor(tid, id, m);
+  const access = await getAccess(tid);
+  const convOf = async (actor: Actor) => (await prisma.aiConversation.create({ data: { id: owner$.newConversationId({ tenantId: tid, actor }), tenantId: tid, title: "aigap2" } })).id;
+  const sharedRoom = async () => {
+    const id = await convOf(who("u-m", MGR_A));
+    await prisma.aiRoom.create({ data: { conversationId: id, tenantId: tid, startedById: "u-m", title: "ห้องร่วม", members: { create: [{ tenantId: tid, userId: "u-m", addedById: "u-m" }] } } });
+    return id;
+  };
+  const statusOf = async (pid: string) => (await prisma.aiProposal.findUniqueOrThrow({ where: { id: pid }, select: { status: true } })).status;
+  const press = async (uid: string, m: M, pid: string): Promise<Res> => {
+    const r = await props.executeProposal(m, { tenantId: tid }, pid, { userId: uid, confirm2x: true });
+    return { ok: r.ok, note: r.note, status: await statusOf(pid), pid };
+  };
+  const confirm = async (uid: string, m: M, kind: Kind, payload: J, conversationId?: string): Promise<Res> => {
+    const p = await props.createProposal({ tenantId: tid }, { conversationId: conversationId ?? (await convOf(who(uid, m))), kind, summary: "ข้อสอบ", payload });
+    return press(uid, m, p.id);
+  };
+  const direct = async (m: M, kind: Kind, payload: J): Promise<{ ok: boolean; note: string }> => {
+    try {
+      return { ok: true, note: await props.runKind(m, tid, kind, payload, `ag2-${stamp}-${Math.random()}`, "u-direct") };
+    } catch (e) {
+      return { ok: false, note: e instanceof Error ? e.message : String(e) };
+    }
+  };
+  const run = (actor: Actor, name: string, args: J, conversationId?: string) => tools.runTool({ tenantId: tid, actor, access, ...(conversationId ? { conversationId } : {}) }, name, args);
+  /** ให้เครื่องมือเสนอ → {คำตอบ, ใบที่เกิด} */
+  const offer = async (actor: Actor, name: string, args: J) => {
+    const conv = await convOf(actor);
+    const text = await run(actor, name, args, conv);
+    const row = await prisma.aiProposal.findFirst({ where: { conversationId: conv }, select: { id: true, summary: true } });
+    return { text, err: typeof parse(text).error === "string", card: row?.summary ?? "", pid: row?.id ?? "" };
+  };
+  const mask = (s: string, said: string) => s.replaceAll(said, "@");
+  const same = (a: Res, saidA: string, b: Res, saidB: string) => !a.ok && !b.ok && mask(a.note, saidA) === mask(b.note, saidB) && a.status === b.status;
+
+  // ═════════════════════════ 1) kind ที่เลือกสาขาจากชื่อ ═════════════════════════
+  console.log("── AIGAP2-1: เลือกสาขาจากชื่อ ──");
+  let day = 3;
+  type G1 = { n: number; kind: Kind; ty: UT; args: (tg: string, unitName?: string) => Promise<J>; count: (tg: string, unitId?: string) => Promise<number> };
+  const nm = (unitName?: string): J => (unitName === undefined ? {} : { unitName });
+  const at = (unitId?: string) => ({ tenantId: tid, ...(unitId ? { unitId } : {}) });
+  const G1S: G1[] = [
+    { n: 1, kind: "hotel_create_reservation", ty: "HOTEL",
+      args: async (tg, u) => { day += 1; return { roomTypeName: "ห้องวิว", guestName: tg, checkInDate: bkkDay(day), checkOutDate: bkkDay(day + 1), ...nm(u) }; },
+      count: (tg, u) => prisma.hotelReservation.count({ where: { ...at(u), guestName: tg } }) },
+    { n: 2, kind: "school_enroll", ty: "SCHOOL",
+      args: async (tg, u) => ({ courseName: "ว่ายน้ำ", studentName: tg, studentPhone: `08${tg}`, ...nm(u) }),
+      count: (tg, u) => prisma.schoolEnrollment.count({ where: { ...at(u), studentName: tg } }) },
+    { n: 3, kind: "clinic_create_patient", ty: "CLINIC",
+      args: async (tg, u) => ({ name: tg, phone: "0810000000", ...nm(u) }),
+      count: (tg, u) => prisma.patientRecord.count({ where: { ...at(u), name: tg } }) },
+    { n: 4, kind: "rental_create_booking", ty: "RENTAL",
+      args: async (tg, u) => { day += 1; return { assetName: "เรือยาง", customerName: tg, customerPhone: "0810000000", startDate: bkkDay(day), endDate: bkkDay(day + 1), ...nm(u) }; },
+      count: (tg, u) => prisma.rentalBooking.count({ where: { ...at(u), customerName: tg } }) },
+    { n: 5, kind: "restaurant_close_bill", ty: "RESTAURANT",
+      args: async (tg, u) => { for (const x of all4("RESTAURANT")) await openTable(x.id, tg); return { tableName: tg, payMethod: "CASH", ...nm(u) }; },
+      count: (tg, u) => prisma.tableSession.count({ where: { ...at(u), status: "CLOSED", table: { name: tg } } }) },
+  ];
+  for (const k of G1S) {
+    const id = (n: number) => `AIGAP2-1.${k.n}${String(n).padStart(2, "0")}`;
+    const A = near[k.ty]!, B = far[k.ty]!;
+    const clean = (s: string, said = "") => { const x = said ? mask(s, said) : s; return ![B, u10[k.ty]!, u1[k.ty]!].some((u) => x.includes(u.name)); };
+    let g = tag();
+    const c1 = await confirm("u-a", STAFF_A, k.kind, await k.args(g, A.name));
+    chk(id(1), `[คุม] ${k.kind}: พนักงานสาขาเหนือ ทำของสาขาเหนือ = เกิดที่สาขาเหนือที่เดียว`, c1.ok && (await k.count(g, A.id)) === 1 && (await k.count(g)) === 1, c1);
+    g = tag();
+    const c2 = await confirm("u-owner", OWNER, k.kind, await k.args(g, B.name));
+    chk(id(2), `[คุม] ${k.kind}: เจ้าของ ทำของสาขาใต้ = เกิดที่สาขาใต้`, c2.ok && (await k.count(g, B.id)) === 1 && (await k.count(g)) === 1, c2);
+    g = tag();
+    const c3 = await confirm("u-m", MGR_A, k.kind, await k.args(g, A.name));
+    chk(id(3), `[คุม] ${k.kind}: ผู้จัดการสาขาเหนือ ทำของสาขาเหนือ = เกิด`, c3.ok && (await k.count(g, A.id)) === 1, c3);
+
+    g = tag();
+    const x1 = await confirm("u-a", STAFF_A, k.kind, await k.args(g, B.name));
+    chk(id(11), `${k.kind}: พนักงานสาขาเหนือ ยืนยันของสาขาใต้ = ไม่เกิดอะไรในร้าน · ใบยังรอ`, !x1.ok && (await k.count(g)) === 0 && x1.status === "PENDING", x1);
+    g = tag();
+    const x2 = await confirm("u-m", MGR_A, k.kind, await k.args(g, B.name), await sharedRoom());
+    chk(id(12), `${k.kind}: ผู้จัดการที่คุมเฉพาะสาขาเหนือ ยืนยันของสาขาใต้ = ไม่เกิดอะไร · ใบยังรอ`, !x2.ok && (await k.count(g)) === 0 && x2.status === "PENDING", x2);
+    const x2b = await press("u-owner", OWNER, x2.pid);
+    const x2c = await press("u-owner", OWNER, x2.pid);
+    chk(id(13), `${k.kind}: เจ้าของกดใบเดียวกันต่อ = สำเร็จที่สาขาใต้ · กดซ้ำไม่เกิดซ้ำ`, !x2.ok && x2b.ok && !x2c.ok && (await k.count(g, B.id)) === 1 && (await k.count(g)) === 1, [x2b, x2c]);
+    g = tag();
+    const x3 = await direct(STAFF_A, k.kind, await k.args(g, B.name));
+    chk(id(14), `${k.kind}: runKind ข้ามสาขา = ไม่เกิดอะไร (ชั้นสอง)`, !x3.ok && (await k.count(g)) === 0, x3);
+    const g0 = tag();
+    const gh = await confirm("u-a", STAFF_A, k.kind, await k.args(g0, GHOST));
+    chk(id(15), `${k.kind}: สาขาต้องห้าม = ข้อความและสถานะเดียวกับชื่อที่ไม่มีจริง · ไม่มีชื่อสาขาอื่นหลุด`, same(x1, B.name, gh, GHOST) && gh.note.includes(A.name) && clean(gh.note) && clean(x1.note, B.name), [x1, gh]);
+    g = tag();
+    const x4 = await confirm("u-a", STAFF_A, k.kind, await k.args(g));
+    chk(id(16), `${k.kind}: ไม่ระบุสาขาในร้านหลายสาขา = ให้ระบุ · รายชื่อเฉพาะสาขาที่ทำได้ · ใบยังรอ`, !x4.ok && x4.status === "PENDING" && x4.note.includes(A.name) && clean(x4.note) && (await k.count(g)) === 0, x4);
+    g = tag();
+    const x5 = await confirm("u-ten", STAFF_10, k.kind, await k.args(g, u1[k.ty]!.name));
+    chk(id(17), `${k.kind}: ระบุ "สาขา 1" แต่คนกดทำได้แค่ "สาขา 10" = ไม่เกิดอะไร (ไม่จับคำบางส่วน)`, !x5.ok && (await k.count(g)) === 0, x5);
+    g = tag();
+    const x6 = await confirm("u-owner", OWNER, k.kind, await k.args(g, u1[k.ty]!.name));
+    chk(id(18), `${k.kind}: เจ้าของระบุ "สาขา 1" ตรงตัว = ลงสาขา 1 ไม่ใช่สาขา 10`, x6.ok && (await k.count(g, u1[k.ty]!.id)) === 1 && (await k.count(g)) === 1, x6);
+    g = tag();
+    const x7 = await confirm("u-ten", STAFF_10, k.kind, await k.args(g, u10[k.ty]!.name));
+    chk(id(4), `[คุม] ${k.kind}: คนเดียวกันระบุ "สาขา 10" เต็ม = ลงสาขา 10`, x7.ok && (await k.count(g, u10[k.ty]!.id)) === 1, x7);
+    g = tag();
+    const x8 = await confirm("u-owner", OWNER, k.kind, await k.args(g, "เหนือ"));
+    chk(id(19), `${k.kind}: คำบางส่วนในร้านหลายสาขา = ไม่เดา ไม่เกิดอะไร · เจ้าของยังได้รายชื่อครบ`, !x8.ok && (await k.count(g)) === 0 && [A, B, u10[k.ty]!, u1[k.ty]!].every((u) => x8.note.includes(u.name)), x8);
+  }
+
+  // ── เปิดบิล POS: มีด่านสาขาแล้ว — ปิดเฉพาะชื่อสาขาหลุด + การเดาคำบางส่วน ──
+  {
+    const id = (n: number) => `AIGAP2-1.6${String(n).padStart(2, "0")}`;
+    const kind: Kind = "pos_create_sale";
+    const A = near.SHOP!, B = far.SHOP!;
+    const secret = [...TYPES.flatMap((ty) => [far[ty]!, u10[ty]!, u1[ty]!].map((u) => u.name)), "ชื่อซ้ำต่างชนิด"];
+    const clean = (s: string, said = "") => { const x = said ? mask(s, said) : s; return !secret.some((n) => x.includes(n)); };
+    const args = (tg: string, u?: string): J => ({ lines: [{ name: tg, qty: 1, unitPriceSatang: 1000 }], payType: "CASH", ...nm(u) });
+    const count = (tg: string, unitId?: string) => prisma.posSale.count({ where: { ...at(unitId), lines: { some: { name: tg } } } });
+    let g = tag();
+    const c1 = await confirm("u-a", STAFF_A, kind, args(g, A.name));
+    chk(id(1), "[คุม] pos_create_sale: พนักงานสาขาเหนือ เปิดบิลสาขาเหนือ = เกิดที่เดียว", c1.ok && (await count(g, A.id)) === 1 && (await count(g)) === 1, c1);
+    g = tag();
+    const c2 = await confirm("u-owner", OWNER, kind, args(g, B.name));
+    chk(id(2), "[คุม] pos_create_sale: เจ้าของเปิดบิลสาขาใต้ = เกิดที่สาขาใต้", c2.ok && (await count(g, B.id)) === 1, c2);
+    g = tag();
+    const c3 = await confirm("u-owner", OWNER, kind, args(g, "ชื่อซ้ำต่างชนิด"));
+    chk(id(3), "[คุม] pos_create_sale: ชื่อตรงกันสองกิจการแต่ผูก POS แห่งเดียว = ลงแห่งที่ผูก (ผลเดิม)", c3.ok && (await count(g, dupA.id)) === 1, c3);
+    g = tag();
+    const c4 = await confirm("u-owner", OWNER, kind, args(g, near.HOTEL!.name));
+    chk(id(4), "[คุม] pos_create_sale: กิจการที่ไม่ผูก POS = ปฏิเสธด้วยข้อความเดิมทุกตัวอักษร", !c4.ok && c4.status === "FAILED" && c4.note === "ไม่พบจุดขายนี้ในสาขาที่คุณดูแล — ผู้กดยืนยันต้องเข้าถึงสาขานั้นและสาขาต้องผูกระบบขายหน้าร้าน" && (await count(g)) === 0, c4);
+    const g1 = tag();
+    const x1 = await confirm("u-a", STAFF_A, kind, args(g1, B.name));
+    const gh = await confirm("u-a", STAFF_A, kind, args(tag(), GHOST));
+    chk(id(11), "[คุม] pos_create_sale: เปิดบิลข้ามสาขา = ไม่มีบิล (ด่านเดิม)", !x1.ok && (await count(g1)) === 0, x1);
+    chk(id(12), "pos_create_sale: ชื่อที่ไม่มีจริง = ไม่เปิดชื่อกิจการของสาขาอื่น", !gh.ok && gh.note.includes(A.name) && clean(gh.note), gh);
+    chk(id(13), "pos_create_sale: สาขาต้องห้าม = ข้อความและสถานะเดียวกับชื่อที่ไม่มีจริง", same(x1, B.name, gh, GHOST), [x1, gh]);
+    g = tag();
+    const x2 = await confirm("u-a", STAFF_A, kind, args(g));
+    chk(id(14), "pos_create_sale: ไม่ระบุสาขา = ให้ระบุ · รายชื่อเฉพาะที่เข้าได้", !x2.ok && x2.note.includes("กรุณาระบุ") && x2.note.includes(A.name) && clean(x2.note) && (await count(g)) === 0, x2);
+    g = tag();
+    const x3 = await confirm("u-owner", OWNER, kind, args(g, u1.SHOP!.name));
+    chk(id(15), "pos_create_sale: เจ้าของระบุ \"สาขา 1\" ตรงตัว = ลงสาขา 1 ไม่ใช่สาขา 10", x3.ok && (await count(g, u1.SHOP!.id)) === 1 && (await count(g)) === 1, x3);
+    g = tag();
+    const x4 = await confirm("u-owner", OWNER, kind, args(g, "SHOP ใต้"));
+    chk(id(16), "pos_create_sale: คำบางส่วนในร้านหลายสาขา = ไม่เดา ไม่มีบิล", !x4.ok && (await count(g)) === 0, x4);
+    // การ์ดตอนเสนอ
+    const cOwn = await offer(who("u-a", STAFF_A), kind, args("กาแฟ", A.name));
+    chk(id(21), "[คุม] การ์ด pos_create_sale: สาขาที่ผู้เสนอเข้าได้ = แสดงชื่อสาขา", cOwn.card.includes(`สาขา: ${A.name}`), cOwn);
+    const cHid = await offer(who("u-a", STAFF_A), kind, args("กาแฟ", "SHOP ใต้"));
+    chk(id(22), "การ์ด pos_create_sale: คำบางส่วนของสาขาที่เข้าไม่ได้ ไม่เปิดชื่อเต็ม", clean(cHid.card), cHid);
+    const cFar = await offer(who("u-a", STAFF_A), kind, args("กาแฟ", B.name));
+    const cGh = await offer(who("u-a", STAFF_A), kind, args("กาแฟ", GHOST));
+    chk(id(23), "การ์ด pos_create_sale: ชื่อเต็มของสาขาที่เข้าไม่ได้ = การ์ดเดียวกับชื่อที่ไม่มีจริง", mask(cFar.card, B.name) === mask(cGh.card, GHOST) && cGh.card !== "", [cFar.card, cGh.card]);
+    const cNest = await offer(who("u-owner", OWNER), kind, args("กาแฟ", u1.SHOP!.name));
+    chk(id(24), "การ์ด pos_create_sale: \"สาขา 1\" ไม่แสดงเป็นสาขา 10", cNest.card.includes(`สาขา: ${u1.SHOP!.name}\n`), cNest);
+    const cNo = await offer(who("u-owner", OWNER), kind, args("กาแฟ"));
+    chk(id(25), "[คุม] การ์ด pos_create_sale: ไม่ระบุสาขา = ข้อความเดิม", cNo.card.includes("สาขา: ยังไม่ได้ระบุ (ร้านมีหลายสาขา — ยืนยันไม่ได้จนกว่าจะเสนอใหม่พร้อมชื่อสาขา)"), cNo);
+  }
+
+  // ═════════════════════════ 2) kind ที่หาแถวทั้งร้าน ═════════════════════════
+  console.log("── AIGAP2-2: หาแถวทั้งร้าน ──");
+  const shopOrder = async (unitId: string, code: string, paid: boolean) => {
+    const o = await shopSvc.createOrder!({ tenantId: tid, unitId }, { customerName: "ลูกค้า", customerPhone: "1", lines: [{ productId: prod[unitId], qty: 1 }] });
+    if (paid) await shopSvc.confirmOrderPaid!({ tenantId: tid, unitId }, o.id);
+    await prisma.shopOrder.update({ where: { id: String(o.id) }, data: { code } });
+  };
+  const enrollment = (unitId: string, tg: string) => prisma.schoolEnrollment.create({ data: { tenantId: tid, unitId, classId: cls[unitId]!, studentName: tg, studentPhone: `08${tg}`, priceSatang: 10000 } });
+  const evs: Record<string, string> = {};
+  for (const u of [far.TICKET!, near.TICKET!]) evs[u.id] = (await prisma.ticketEvent.create({ data: { tenantId: tid, unitId: u.id, name: "คอนเสิร์ต", startAt: new Date(Date.now() + 86_400_000) } })).id;
+  const seats: Record<string, { s: string; f: string }> = {};
+  for (const u of [far.BOOKING!, near.BOOKING!]) seats[u.id] = {
+    s: (await prisma.bookingService.create({ data: { tenantId: tid, unitId: u.id, name: "ตัดผม", durationMin: 30, priceSatang: 1000 } })).id,
+    f: (await prisma.bookingStaff.create({ data: { tenantId: tid, unitId: u.id, name: "ช่าง" } })).id,
+  };
+  const appt = async (unitId: string, status: "CONFIRMED" | "CANCELLED") => {
+    day += 1;
+    return (await prisma.appointment.create({ data: { tenantId: tid, unitId, staffId: seats[unitId]!.f, serviceId: seats[unitId]!.s, startAt: new Date(`${bkkDay(day)}T10:00:00+07:00`), endAt: new Date(`${bkkDay(day)}T10:30:00+07:00`), customerName: "นัดลับ", customerPhone: "1", status, ...(status === "CANCELLED" ? { depositSatang: 1000, depositPaidAt: new Date() } : {}) } })).id;
+  };
+  type G2 = { n: number; kind: Kind; ty: UT; secret: string; make: (unitId: string, tg: string) => Promise<string>; args: (ref: string) => J; done: (tg: string, ref: string, unitId?: string) => Promise<number>; multi: boolean };
+  const G2S: G2[] = [
+    { n: 1, kind: "shop_confirm_order", ty: "SHOP", secret: "", multi: true, make: async (u, g) => (await shopOrder(u, g, false), g), args: (r) => ({ orderCode: r }),
+      done: (g, _r, u) => prisma.shopOrder.count({ where: { ...at(u), code: g, status: "PAID" } }) },
+    { n: 2, kind: "shop_refund_order", ty: "SHOP", secret: "", multi: true, make: async (u, g) => (await shopOrder(u, g, true), g), args: (r) => ({ orderCode: r }),
+      done: (g, _r, u) => prisma.shopOrder.count({ where: { ...at(u), code: g, status: "REFUNDED" } }) },
+    { n: 3, kind: "school_mark_paid", ty: "SCHOOL", secret: "", multi: true, make: async (u, g) => (await enrollment(u, g), `08${g}`), args: (r) => ({ studentPhone: r }),
+      done: (g, _r, u) => prisma.schoolEnrollment.count({ where: { ...at(u), studentName: g, status: "PAID" } }) },
+    { n: 4, kind: "ticket_mark_paid", ty: "TICKET", secret: "ผู้ซื้อลับ", multi: true,
+      make: async (u, g) => (await prisma.ticketOrder.create({ data: { tenantId: tid, unitId: u, eventId: evs[u]!, orderNo: g, buyerName: "ผู้ซื้อลับ", totalSatang: 5000 } }), g), args: (r) => ({ orderNo: r }),
+      done: (g, _r, u) => prisma.ticketOrder.count({ where: { ...at(u), orderNo: g, status: "PAID" } }) },
+    { n: 5, kind: "cancel_appointment", ty: "BOOKING", secret: "นัดลับ", multi: false, make: (u) => appt(u, "CONFIRMED"), args: (r) => ({ appointmentId: r }),
+      done: (_g, r, u) => prisma.appointment.count({ where: { ...at(u), id: r, status: "CANCELLED" } }) },
+    { n: 6, kind: "cancel_reservation", ty: "HOTEL", secret: "แขกลับ", multi: false,
+      make: async (u, g) => { day += 1; return (await prisma.hotelReservation.create({ data: { tenantId: tid, unitId: u, code: g, status: "CONFIRMED", guestName: "แขกลับ", roomTypeId: room[u]!, checkInDate: new Date(`${bkkDay(day)}T00:00:00Z`), checkOutDate: new Date(`${bkkDay(day + 1)}T00:00:00Z`) } })).id; },
+      args: (r) => ({ reservationId: r }), done: (_g, r, u) => prisma.hotelReservation.count({ where: { ...at(u), id: r, status: "CANCELLED" } }) },
+  ];
+  for (const k of G2S) {
+    const id = (n: number) => `AIGAP2-2.${k.n}${String(n).padStart(2, "0")}`;
+    const A = near[k.ty]!, B = far[k.ty]!;
+    let g = tag();
+    let r = await k.make(A.id, g);
+    const c1 = await confirm("u-a", STAFF_A, k.kind, k.args(r));
+    chk(id(1), `[คุม] ${k.kind}: พนักงานสาขาเหนือ ทำแถวของสาขาเหนือ = สำเร็จ`, c1.ok && (await k.done(g, r, A.id)) === 1, c1);
+    g = tag();
+    r = await k.make(B.id, g);
+    const c2 = await confirm("u-owner", OWNER, k.kind, k.args(r));
+    chk(id(2), `[คุม] ${k.kind}: เจ้าของทำแถวของสาขาใต้ = สำเร็จ`, c2.ok && (await k.done(g, r, B.id)) === 1, c2);
+    g = tag();
+    r = await k.make(B.id, g);
+    const x1 = await confirm("u-a", STAFF_A, k.kind, k.args(r));
+    chk(id(11), `${k.kind}: พนักงานสาขาเหนือ ทำแถวของสาขาใต้ = แถวไม่เปลี่ยน · ใบยังรอ`, !x1.ok && (await k.done(g, r)) === 0 && x1.status === "PENDING", x1);
+    const no = tag();
+    const gh = await confirm("u-a", STAFF_A, k.kind, k.args(no));
+    chk(id(15), `${k.kind}: แถวของสาขาต้องห้าม = ข้อความและสถานะเดียวกับรหัสที่ไม่มีจริง`, same(x1, r, gh, no) && (!k.secret || !x1.note.includes(k.secret)) && !x1.note.includes(B.name), [x1, gh]);
+    g = tag();
+    r = await k.make(B.id, g);
+    const x2 = await confirm("u-m", MGR_A, k.kind, k.args(r), await sharedRoom());
+    chk(id(12), `${k.kind}: ผู้จัดการที่คุมเฉพาะสาขาเหนือ ทำแถวของสาขาใต้ = แถวไม่เปลี่ยน · ใบยังรอ`, !x2.ok && (await k.done(g, r)) === 0 && x2.status === "PENDING", x2);
+    const x2b = await press("u-owner", OWNER, x2.pid);
+    chk(id(13), `${k.kind}: เจ้าของกดใบเดียวกันต่อ = สำเร็จ`, !x2.ok && x2b.ok && (await k.done(g, r, B.id)) === 1, x2b);
+    g = tag();
+    r = await k.make(B.id, g);
+    const x3 = await direct(STAFF_A, k.kind, k.args(r));
+    chk(id(14), `${k.kind}: runKind ข้ามสาขา = แถวไม่เปลี่ยน (ชั้นสอง)`, !x3.ok && (await k.done(g, r)) === 0, x3);
+    if (!k.multi) continue;
+    // รหัสเดียวกันสองสาขา (สร้างสาขาเหนือก่อน แล้วสาขาใต้ใหม่กว่า — และกลับกันในข้อถัดไป)
+    const flip: Res[] = [];
+    let moved = 0, right = 0;
+    for (const order of [[A, B], [B, A]]) {
+      g = tag();
+      for (const u of order) r = await k.make(u!.id, g);
+      const y = await confirm("u-a", STAFF_A, k.kind, k.args(r));
+      flip.push(y);
+      moved += await k.done(g, r, B.id);
+      right += await k.done(g, r, A.id);
+    }
+    chk(id(16), `${k.kind}: รหัสเดียวกันมีสองสาขา พนักงานสาขาเหนือ = ลงของสาขาเหนือเท่านั้น ไม่ว่าแถวไหนเกิดก่อน`, moved === 0 && right === 2 && !flip.some((y) => k.secret !== "" && !y.ok && y.note.includes(k.secret)), [flip, moved, right]);
+    g = tag();
+    for (const u of [A, B]) r = await k.make(u.id, g);
+    const o1 = await confirm("u-owner", OWNER, k.kind, k.args(r));
+    chk(id(17), `${k.kind}: รหัสเดียวกันสองสาขาและทำได้ทั้งคู่ = ไม่เลือกเอง ไม่มีแถวใดเปลี่ยน · ใบยังรอ`, !o1.ok && (await k.done(g, r)) === 0 && o1.status === "PENDING", o1);
+    if (k.ty === "TICKET") continue; // ตั๋วเลือกด้วยชื่องาน/ผู้ซื้อได้อยู่แล้ว
+    chk(id(18), `${k.kind}: ข้อความบอกว่ามีหลายสาขา พร้อมชื่อสาขาที่ทำได้`, !o1.ok && o1.note.includes(A.name) && o1.note.includes(B.name), o1);
+    const picked: Res[] = [];
+    let hit = 0;
+    for (const u of [A, B]) {
+      g = tag();
+      for (const v of [A, B]) r = await k.make(v.id, g);
+      picked.push(await confirm("u-owner", OWNER, k.kind, { ...k.args(r), unitName: u.name }));
+      hit += (await k.done(g, r, u.id)) === 1 && (await k.done(g, r)) === 1 ? 1 : 0;
+    }
+    chk(id(19), `${k.kind}: ระบุชื่อสาขามาด้วย = ลงสาขาที่ระบุ (ทั้งสองทาง)`, hit === 2, picked);
+    g = tag();
+    r = await k.make(B.id, g);
+    const w1 = await confirm("u-a", STAFF_A, k.kind, { ...k.args(r), unitName: B.name });
+    const w2 = await confirm("u-a", STAFF_A, k.kind, { ...k.args(r), unitName: GHOST });
+    chk(id(20), `${k.kind}: ระบุชื่อสาขาต้องห้าม = เหมือนชื่อสาขาที่ไม่มีจริง`, same(w1, B.name, w2, GHOST) && w1.status === "PENDING" && (await k.done(g, r)) === 0, [w1, w2]);
+  }
+  // คืนมัดจำ: service ตรวจสิทธิ์สดอยู่แล้ว (เงินไม่ข้ามสาขา) — ตรวจเฉพาะ "ใบไม่ตาย + แยกไม่ออกจากไม่พบ" · การคืนเงินจริงอยู่ใน qc-sec-s1.12
+  {
+    const kind: Kind = "booking_refund_deposit";
+    const hid = await appt(far.BOOKING!.id, "CANCELLED");
+    const own = await appt(near.BOOKING!.id, "CANCELLED");
+    const x = await confirm("u-m", MGR_A, kind, { appointmentId: hid }); // งานเงิน: ด่านผู้อนุมัติให้เจ้าของ/ผู้จัดการกดเท่านั้น
+    const gh = await confirm("u-m", MGR_A, kind, { appointmentId: "no-such-appointment" });
+    chk("AIGAP2-2.711", "booking_refund_deposit: นัดของสาขาต้องห้าม = ใบยังรอ · ข้อความเดียวกับรหัสที่ไม่มีจริง", same(x, hid, gh, "no-such-appointment") && x.status === "PENDING", [x, gh]);
+    const c = await confirm("u-m", MGR_A, kind, { appointmentId: own });
+    chk("AIGAP2-2.701", "[คุม] booking_refund_deposit: นัดของสาขาตัวเอง = ผ่านด่านสาขาไปถึงบริการคืนมัดจำ (ไม่ใช่ \"ไม่พบนัดหมายนี้\")", c.note !== gh.note, c);
+  }
+
+  // ═════════════════════════ 3) ปฏิเสธตั้งแต่ตอนเสนอ ═════════════════════════
+  console.log("── AIGAP2-3: ตอนเสนอ ──");
+  const toolArgs: { n: number; name: string; ty: UT; a: J }[] = [
+    { n: 1, name: "hotel_create_reservation", ty: "HOTEL", a: { roomTypeName: "ห้องวิว", guestName: "คุณพัก", checkInDate: bkkDay(90), checkOutDate: bkkDay(91) } },
+    { n: 2, name: "school_enroll", ty: "SCHOOL", a: { courseName: "ว่ายน้ำ", studentName: "น้อง", studentPhone: "081" } },
+    { n: 3, name: "clinic_create_patient", ty: "CLINIC", a: { name: "คนไข้", phone: "081" } },
+    { n: 4, name: "rental_create_booking", ty: "RENTAL", a: { assetName: "เรือยาง", customerName: "ลูกค้า", customerPhone: "081", startDate: bkkDay(90), endDate: bkkDay(91) } },
+    { n: 5, name: "restaurant_close_bill", ty: "RESTAURANT", a: { tableName: "A1" } },
+    { n: 6, name: "booking_create_appointment", ty: "BOOKING", a: { serviceName: "ตัดผม", dateStr: bkkDay(9), startMin: 600, customerName: "ลูกค้า", customerPhone: "081" } },
+    { n: 7, name: "queue_issue_ticket", ty: "QUEUE", a: {} },
+  ];
+  const apiKey = await prisma.apiKey.create({ data: { tenantId: tid, name: "คีย์กลาง", keyHash: `ag2-${stamp}`, prefix: "ag2" } });
+  const generalKey = actorMod.aiApiKeyActor({ tenantId: tid, keyId: apiKey.id, scopes: [], systemId: null });
+  const defs = tools.toolRegistry();
+  for (const k of toolArgs) {
+    const id = (n: number) => `AIGAP2-3.${k.n}${String(n).padStart(2, "0")}`;
+    const A = near[k.ty]!, B = far[k.ty]!;
+    const clean = (s: string, said = "") => { const x = said ? mask(s, said) : s; return ![B, u10[k.ty]!, u1[k.ty]!].some((u) => x.includes(u.name)); };
+    const sa = who("u-a", STAFF_A);
+    const c1 = await offer(sa, k.name, { ...k.a, unitName: A.name });
+    chk(id(1), `[คุม] ${k.name}: ระบุชื่อเต็มของสาขาที่เข้าได้ = เสนอได้`, !c1.err && c1.pid !== "", c1);
+    chk(id(5), `${k.name}: การ์ดบอกชื่อสาขาที่จะลง`, c1.card.includes(A.name), c1);
+    const x1 = await offer(sa, k.name, k.a);
+    chk(id(11), `${k.name}: ร้านหลายสาขาไม่ระบุสาขา = บอกให้ระบุชื่อเต็ม ไม่สร้างใบ · รายชื่อเฉพาะสาขาที่ผู้เสนอเข้าได้`, x1.err && x1.pid === "" && x1.text.includes(A.name) && clean(x1.text), x1);
+    const x2 = await offer(sa, k.name, { ...k.a, unitName: B.name });
+    const x3 = await offer(sa, k.name, { ...k.a, unitName: GHOST });
+    chk(id(12), `${k.name}: ระบุสาขาที่เข้าไม่ได้ = ไม่สร้างใบ · คำตอบเดียวกับชื่อที่ไม่มีจริง`, x2.err && x2.pid === "" && x3.err && mask(x2.text, B.name) === mask(x3.text, GHOST) && clean(x2.text, B.name), [x2, x3]);
+    const x4 = await offer(who("u-owner", OWNER), k.name, { ...k.a, unitName: "เหนือ" });
+    chk(id(13), `${k.name}: คำบางส่วน = ไม่สร้างใบ · เจ้าของได้รายชื่อครบ`, x4.err && x4.pid === "" && x4.text.includes(A.name) && x4.text.includes(B.name), x4);
+    const c2 = await offer(generalKey, k.name, { ...k.a, unitName: B.name });
+    chk(id(2), `[คุม] ${k.name}: คีย์ API กลางเสนอสาขาใดก็ได้เหมือนเดิม`, !c2.err && c2.pid !== "", c2);
+    const def = JSON.stringify(defs.find((d) => d.def.name === k.name)?.def.parameters ?? {});
+    chk(id(14), `${k.name}: คำอธิบาย unitName บอกให้ใช้ชื่อเต็มตรงตัว`, def.includes("ชื่อเต็มตรงตัว"), def.slice(0, 300), "MINOR");
+  }
+  // รหัสออเดอร์/นักเรียนที่ตรงหลายสาขา
+  for (const [n, name, kind] of [[8, "shop_confirm_order", G2S[0]!], [9, "school_mark_paid", G2S[2]!]] as const) {
+    const A = near[kind.ty]!, B = far[kind.ty]!;
+    const g = tag();
+    let r = "";
+    for (const u of [A, B]) r = await kind.make(u.id, g);
+    const x = await offer(who("u-owner", OWNER), name, kind.args(r));
+    chk(`AIGAP2-3.${n}11`, `${name}: รหัสตรงหลายสาขาที่ผู้เสนอเข้าได้ = ให้ระบุสาขา ไม่สร้างใบ`, x.err && x.pid === "" && x.text.includes(A.name) && x.text.includes(B.name), x);
+    const y = await offer(who("u-a", STAFF_A), name, kind.args(r));
+    const pressed = y.pid ? await press("u-a", STAFF_A, y.pid) : null;
+    chk(`AIGAP2-3.${n}12`, `${name}: ผู้เสนอเข้าได้สาขาเดียว = เสนอได้ การ์ดบอกสาขา ลงสาขานั้น`, !y.err && y.card.includes(A.name) && !y.card.includes(B.name) && pressed?.ok === true && (await kind.done(g, r, A.id)) === 1 && (await kind.done(g, r, B.id)) === 0, [y, pressed]);
+    const g2 = tag();
+    for (const u of [A, B]) r = await kind.make(u.id, g2);
+    const z = await offer(who("u-owner", OWNER), name, { ...kind.args(r), unitName: B.name });
+    const zp = z.pid ? await press("u-owner", OWNER, z.pid) : null;
+    chk(`AIGAP2-3.${n}13`, `${name}: ระบุสาขา = เสนอได้ การ์ดบอกสาขา ลงสาขานั้นที่เดียว`, !z.err && z.card.includes(B.name) && zp?.ok === true && (await kind.done(g2, r, B.id)) === 1 && (await kind.done(g2, r)) === 1, [z, zp]);
+  }
+  // คีย์ API กลางเสนอ → เจ้าของกด = สำเร็จ · คนไม่ใช่เจ้าของกด = ไม่พบ
+  {
+    const g = tag();
+    const p1 = await offer(generalKey, "clinic_create_patient", { name: g, phone: "0810000000", unitName: far.CLINIC!.name });
+    const n1 = p1.pid ? await press("u-mall", MGR_ALL, p1.pid) : null;
+    const before = await prisma.patientRecord.count({ where: { tenantId: tid, name: g } });
+    const o1 = p1.pid ? await press("u-owner", OWNER, p1.pid) : null;
+    chk("AIGAP2-3.021", "[คุม] คีย์กลางเสนอเพิ่มผู้ป่วย → ผู้จัดการทุกสาขากด = ไม่พบ · เจ้าของกด = เกิดที่สาขาที่ระบุ", n1?.ok === false && n1.note.includes("ไม่พบข้อเสนอนี้") && before === 0 && o1?.ok === true && (await prisma.patientRecord.count({ where: { tenantId: tid, unitId: far.CLINIC!.id, name: g } })) === 1, [p1, n1, o1]);
+    const h = tag();
+    await shopOrder(far.SHOP!.id, h, false);
+    const p2 = await offer(generalKey, "shop_confirm_order", { orderCode: h });
+    const n2 = p2.pid ? await press("u-mall", MGR_ALL, p2.pid) : null;
+    const b2 = await prisma.shopOrder.count({ where: { tenantId: tid, code: h, status: "PAID" } });
+    const o2 = p2.pid ? await press("u-owner", OWNER, p2.pid) : null;
+    chk("AIGAP2-3.022", "[คุม] คีย์กลางเสนอรับเงินออเดอร์ → ผู้จัดการทุกสาขากด = ไม่พบ · เจ้าของกด = รับเงิน", n2?.ok === false && n2.note.includes("ไม่พบข้อเสนอนี้") && b2 === 0 && o2?.ok === true && (await prisma.shopOrder.count({ where: { tenantId: tid, code: h, status: "PAID" } })) === 1, [p2, n2, o2]);
+  }
+
+  // ═════════════════════════ 4) แผนหลายขั้น ═════════════════════════
+  console.log("── AIGAP2-4: แผน ──");
+  {
+    const step = (tg: string, u: string) => ({ kind: "clinic_create_patient", summary: tg, payload: { name: tg, phone: "0810000000", unitName: u } });
+    const cnt = (tg: string) => prisma.patientRecord.count({ where: { tenantId: tid, name: tg } });
+    const planStatus = async (pid: string) => (await prisma.aiPlan.findUniqueOrThrow({ where: { id: pid }, select: { status: true } })).status;
+    const [a, b] = [tag(), tag()];
+    const plan = await plans.createPlan({ tenantId: tid }, { conversationId: await sharedRoom(), title: "แผน", steps: [step(a, near.CLINIC!.name), step(b, far.CLINIC!.name)] });
+    const x = await plans.executePlan(MGR_A, { tenantId: tid }, plan.id, { userId: "u-m" });
+    chk("AIGAP2-4.11", "แผนที่มีขั้นของสาขาต้องห้าม = ไม่ทำสักขั้น · แผนยังรอ", !x.ok && (await cnt(a)) === 0 && (await cnt(b)) === 0 && (await planStatus(plan.id)) === "PENDING", [x, await planStatus(plan.id)]);
+    chk("AIGAP2-4.12", "แผน: คำตอบบอกขั้นและเหตุ โดยไม่เปิดชื่อสาขาอื่น", x.results.length === 1 && x.results[0]!.note.includes("ไม่พบ") && !x.results[0]!.note.includes(u10.CLINIC!.name), x);
+    const y = await plans.executePlan(OWNER, { tenantId: tid }, plan.id, { userId: "u-owner" });
+    chk("AIGAP2-4.13", "แผนเดียวกัน เจ้าของกดต่อ = ทำครบทุกขั้น", y.ok && (await cnt(a)) === 1 && (await cnt(b)) === 1, y);
+    const c = tag();
+    const p2 = await plans.createPlan({ tenantId: tid }, { conversationId: await sharedRoom(), title: "แผน", steps: [step(c, near.CLINIC!.name)] });
+    const z = await plans.executePlan(MGR_A, { tenantId: tid }, p2.id, { userId: "u-m" });
+    chk("AIGAP2-4.01", "[คุม] แผนของสาขาตัวเอง = ทำได้", z.ok && (await cnt(c)) === 1, z);
+    // ขั้นหลังใช้ของที่ขั้นก่อนเพิ่งสร้าง — ด่านก่อนเริ่มต้องไม่ขวาง
+    const d = tag();
+    const p3 = await plans.createPlan({ tenantId: tid }, { conversationId: await sharedRoom(), title: "แผน", steps: [
+      { kind: "school_enroll", summary: "สมัคร", payload: { courseName: "ว่ายน้ำ", studentName: d, studentPhone: `08${d}`, unitName: near.SCHOOL!.name } },
+      { kind: "school_mark_paid", summary: "รับเงิน", payload: { studentPhone: `08${d}` } },
+    ] });
+    const w = await plans.executePlan(MGR_A, { tenantId: tid }, p3.id, { userId: "u-m" });
+    chk("AIGAP2-4.02", "[คุม] แผนสมัครเรียนแล้วรับชำระคนเดียวกัน = ทำได้ทั้งสองขั้น", w.ok && (await prisma.schoolEnrollment.count({ where: { tenantId: tid, studentName: d, status: "PAID" } })) === 1, w);
+  }
+
+  // ═════════════════════════ 5) queue_waiting ═════════════════════════
+  console.log("── AIGAP2-5: queue_waiting ──");
+  {
+    const settings = await import("@/lib/core/settings/service");
+    const line = near.BOOKING!;
+    const set = (await settings.setSettings({ ...OWNER, userId: "u-owner" } as never, { tenantId: tid }, [{ key: "booking.queue.singleLine", scope: "UNIT", scopeId: line.id, value: true }] as never)) as { ok?: boolean };
+    const issue = async (unitId: string, prefix: string) => {
+      const ty = await prisma.queueType.create({ data: { tenantId: tid, unitId, code: `G${prefix}`, name: `ประเภท${prefix}`, prefix } });
+      return queueSvc.issueTicket!({ tenantId: tid, unitId, typeId: ty.id, channel: "STAFF", actorType: "STAFF" });
+    };
+    await issue(near.QUEUE!.id, "N");
+    await issue(line.id, "L");
+    const NO_LINE: M = { role: "STAFF", unitAccess: ids(near), permissions: { "queue.ticket.issue": true } };
+    const LINE: M = { ...NO_LINE, permissions: { "booking.queue.operate": true } };
+    const ask = (uid: string, m: M) => run(who(uid, m), "queue_waiting", {});
+    const o = await ask("u-owner", OWNER), l = await ask("u-l", LINE), n = await ask("u-nl", NO_LINE);
+    chk("AIGAP2-5.01", "[คุม] queue_waiting: เจ้าของและคนที่ดูจอแถวเดียวได้ เห็นบัตรทั้งสองกิจการ", set.ok === true && [o, l].every((s) => s.includes("ประเภทN") && s.includes("ประเภทL")), [o, l]);
+    chk("AIGAP2-5.02", "[คุม] queue_waiting: คนที่ดูจอแถวเดียวไม่ได้ ยังเห็นบัตรของกิจการบัตรคิว", n.includes("ประเภทN"), n);
+    chk("AIGAP2-5.11", "queue_waiting: คนที่ดูจอแถวเดียวไม่ได้ ไม่เห็นบัตรของสาขาแถวเดียว (หน้าเว็บพาไปจอที่ต้องผ่าน lineAccess)", !n.includes("ประเภทL"), n);
+  }
+
+  // ═════════════════════════ 6) ทางที่ไม่เกี่ยว ═════════════════════════
+  console.log("── AIGAP2-6: ทางเดิม ──");
+  {
+    const k1 = await confirm("u-owner", OWNER, "kanban_create_board", { name: "บอร์ด" });
+    chk("AIGAP2-6.01", "[คุม] kanban_create_board ร้านยังไม่เปิดระบบ = FAILED ข้อความเดิม", k1.status === "FAILED" && k1.note === "ยังไม่ได้เปิดระบบบอร์ดงาน (Kanban)", k1);
+    const k2 = await confirm("u-owner", OWNER, "inventory_receive", { sku: "X", qty: 1 });
+    chk("AIGAP2-6.02", "[คุม] inventory_receive ร้านยังไม่เปิดระบบ = FAILED ข้อความเดิม", k2.status === "FAILED" && k2.note === "ยังไม่ได้เปิดระบบสินค้า/บริการ", k2);
+    const g = tag();
+    await shopOrder(near.SHOP!.id, g, true);
+    const k3 = await confirm("u-a", STAFF_A, "shop_confirm_order", { orderCode: g });
+    chk("AIGAP2-6.03", "[คุม] shop_confirm_order ออเดอร์สาขาตัวเองที่จ่ายแล้ว = FAILED ข้อความเดิม", k3.status === "FAILED" && k3.note === `ออเดอร์ ${g} ไม่ได้อยู่ในสถานะรอชำระ (สถานะปัจจุบัน: PAID)`, k3);
+    // ร้านเหลือสาขาเดียวของชนิดนั้น = ไม่ต้องระบุ · คำบางส่วนยังใช้ได้ (เหมือนเดิม)
+    await prisma.businessUnit.updateMany({ where: { tenantId: tid, type: "CLINIC", id: { not: near.CLINIC!.id } }, data: { status: "ARCHIVED" } });
+    const h = tag(), i = tag();
+    const p = await offer(who("u-a", STAFF_A), "clinic_create_patient", { name: h, phone: "0810000000" });
+    const pp = p.pid ? await press("u-a", STAFF_A, p.pid) : null;
+    const q = await confirm("u-a", STAFF_A, "clinic_create_patient", { name: i, phone: "0810000000", unitName: "CLINIC เหนื" });
+    chk("AIGAP2-6.04", "[คุม] ร้านสาขาเดียว: ไม่ระบุสาขา = เสนอและทำได้ · คำบางส่วนทำได้", pp?.ok === true && q.ok && (await prisma.patientRecord.count({ where: { tenantId: tid, unitId: near.CLINIC!.id, name: { in: [h, i] } } })) === 2, [p, pp, q]);
+    chk("AIGAP2-6.05", "[คุม] ร้านสาขาเดียว: การ์ดและข้อความผลเหมือนเดิมทุกตัวอักษร", p.card === `เพิ่มผู้ป่วย "${h}" (0810000000)` && pp?.note === `เพิ่มผู้ป่วย "${h}" เข้าคลินิกเรียบร้อยแล้ว`, [p.card, pp?.note]);
+  }
+} catch (e) {
+  chk("CRASH", "ข้อสอบรันจบ", false, e instanceof Error ? `${e.message}\n${e.stack?.slice(0, 900)}` : String(e));
+} finally {
+  // ลบเฉพาะแถวของร้านที่ข้อสอบนี้สร้าง (รหัสร้านเดียว) — ไม่มีรหัสร้าน = ไม่ลบอะไรเลย
+  if (tid) {
+    const left = async (): Promise<string[]> => {
+      const tables = await prisma.$queryRaw<{ t: string }[]>`SELECT table_name AS t FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'tenantId' AND table_name IN (SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE')`;
+      const names = tables.map((r) => r.t).filter((n) => /^[A-Za-z0-9_]+$/.test(n));
+      if (names.length === 0) return [];
+      const rows = await prisma.$queryRawUnsafe<{ t: string; n: bigint }[]>(`SELECT * FROM (${names.map((n) => `SELECT '${n}' AS t, count(*) AS n FROM "${n}" WHERE "tenantId" = $1`).join(" UNION ALL ")}) x WHERE n > 0`, tid);
+      return rows.map((r) => r.t);
+    };
+    const P = prisma as unknown as Record<string, { deleteMany?: (a: unknown) => Promise<unknown> }>;
+    let rest = await left();
+    for (let round = 0; round < 8 && rest.length > 0; round++) {
+      for (const table of rest) {
+        try {
+          await P[table[0]!.toLowerCase() + table.slice(1)]?.deleteMany?.({ where: { tenantId: tid } });
+        } catch {
+          /* ลำดับ FK — รอบถัดไปเก็บ */
+        }
+      }
+      rest = await left();
+    }
+    let err = "";
+    try {
+      await prisma.tenant.delete({ where: { id: tid } });
+    } catch (e) {
+      err = (e as Error).message.slice(0, 200);
+    }
+    chk("AIGAP2-0.9", "เก็บกวาดร้านทดสอบครบ (ไม่เหลือแถวในตารางใด)", rest.length === 0 && !err, `${rest.join(",")} ${err}`, "MAJOR");
+  }
+  await prisma.$disconnect();
+}
+
+const failed = cks.filter((c) => !c.ok);
+const bySev = (s: Sev) => failed.filter((c) => c.sev === s).length;
+console.log(`\n===== QC AI proposal branch gaps =====\nผ่าน ${cks.length - failed.length}/${cks.length}`);
+console.log(`FINDINGS: CRITICAL ${bySev("CRITICAL")} · MAJOR ${bySev("MAJOR")} · MINOR ${bySev("MINOR")}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.length - failed.length, findings: failed.map((c) => ({ id: c.id, sev: c.sev })) })}`);
+process.exit(failed.length > 0 ? 1 : 0);
