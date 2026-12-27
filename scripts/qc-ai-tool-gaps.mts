@@ -69,16 +69,26 @@ try {
   const bk1 = await mkUnit("BOOKING", "สาขา 1");
   const q10 = await mkUnit("QUEUE", "สาขา 10");
   const q1 = await mkUnit("QUEUE", "สาขา 1");
+  // รอบ 3 — "สาขา 2" ปิดไปแล้ว (ARCHIVED) เหลือ "สาขา 20" · สองสาขาชื่อเดียวกัน
+  const mkClosed = async (type: "BOOKING" | "QUEUE", name: string) => prisma.businessUnit.update({ where: { id: (await mkUnit(type, name)).id }, data: { status: "ARCHIVED" } });
+  await mkClosed("BOOKING", "สาขา 2");
+  const bk20 = await mkUnit("BOOKING", "สาขา 20");
+  const bkD1 = await mkUnit("BOOKING", "ชื่อซ้ำกัน");
+  const bkD2 = await mkUnit("BOOKING", "ชื่อซ้ำกัน");
+  await mkClosed("QUEUE", "สาขา 2");
+  const q20 = await mkUnit("QUEUE", "สาขา 20");
+  const qD1 = await mkUnit("QUEUE", "ชื่อซ้ำกัน");
+  const qD2 = await mkUnit("QUEUE", "ชื่อซ้ำกัน");
   const hotel = await mkUnit("HOTEL", "ที่พักรวม");
   const roomType = await prisma.hotelRoomType.create({ data: { tenantId: tid, unitId: hotel.id, name: "ห้องวิว" } });
 
   const seat: Record<string, { svc: string; staff: string }> = {};
-  for (const u of [bkA, bkB, bkL, bk10, bk1]) {
+  for (const u of [bkA, bkB, bkL, bk10, bk1, bk20, bkD1, bkD2]) {
     const s = await prisma.bookingService.create({ data: { tenantId: tid, unitId: u.id, name: "ตัดผม", durationMin: 30, priceSatang: 50000, depositSatang: 10000 } });
     const f = await prisma.bookingStaff.create({ data: { tenantId: tid, unitId: u.id, name: "ช่างกลาง" } });
     seat[u.id] = { svc: s.id, staff: f.id };
   }
-  for (const u of [qA, qB, q10, q1]) await prisma.queueType.create({ data: { tenantId: tid, unitId: u.id, code: "GENERAL", name: "ทั่วไป", prefix: "A" } });
+  for (const u of [qA, qB, q10, q1, q20, qD1, qD2]) await prisma.queueType.create({ data: { tenantId: tid, unitId: u.id, code: "GENERAL", name: "ทั่วไป", prefix: "A" } });
 
   const appt = (unitId: string, name: string, day: string, o: { status?: "CONFIRMED" | "CANCELLED"; depositSatang?: number; hhmm?: string } = {}) =>
     prisma.appointment.create({
@@ -114,6 +124,9 @@ try {
   const STAFF_A: M = { role: "STAFF", unitAccess: [bkA.id, qA.id], permissions: { ...CAL, "booking.appointment.create": true, "queue.ticket.issue": true, "inventory.item.read": true, "booking.queue.operate": true } };
   const STAFF_AB: M = { ...STAFF_A, unitAccess: [bkA.id, bkB.id, qA.id, qB.id] };
   const STAFF_10: M = { ...STAFF_A, unitAccess: [bk10.id, q10.id] };
+  const STAFF_20: M = { ...STAFF_A, unitAccess: [bk20.id, q20.id] };
+  const STAFF_DUP: M = { ...STAFF_A, unitAccess: [bkD1.id, bkD2.id, qD1.id, qD2.id] };
+  const STAFF_DUP2: M = { ...STAFF_A, unitAccess: [bkD2.id, qD2.id] };
   const MGR_A: M = { role: "MANAGER", unitAccess: [bkA.id, qA.id], permissions: {} };
   const NO_UNIT_OF_TYPE: M = { ...STAFF_A, unitAccess: [hotel.id] };
   const NO_INV: M = { role: "STAFF", unitAccess: [bkA.id], permissions: { ...CAL, "booking.queue.operate": true } };
@@ -209,12 +222,12 @@ try {
     (await prisma.aiConversation.create({ data: { id: owner$.newConversationId({ tenantId: tid, actor }), tenantId: tid, title: "aigap" } })).id;
   const kinds = [
     {
-      n: 1, kind: "booking_create_appointment" as const, near: bkA, far: bkB, u1: bk1, u10: bk10, secret: ["นัดใต้ลับ", "นัดแถวเดียว", "สาขา 1"],
-      args: (customer: string, unitName?: string): J => ({ serviceName: "ตัดผม", dateStr: bkkDay(5), startMin: 540 + 30 * slot++, customerName: customer, customerPhone: "0812345678", ...(unitName ? { unitName } : {}) }),
+      n: 1, kind: "booking_create_appointment" as const, near: bkA, far: bkB, u1: bk1, u10: bk10, dup2: bkD2, secret: ["นัดใต้ลับ", "นัดแถวเดียว", "สาขา 1"],
+      args: (customer: string, unitName?: string): J => ({ serviceName: "ตัดผม", dateStr: bkkDay(5 + Math.floor(slot / 24)), startMin: 540 + 30 * (slot++ % 24), customerName: customer, customerPhone: "0812345678", ...(unitName ? { unitName } : {}) }),
       count: (customer: string, unitId?: string) => prisma.appointment.count({ where: { tenantId: tid, customerName: customer, ...(unitId ? { unitId } : {}) } }),
     },
     {
-      n: 2, kind: "queue_issue_ticket" as const, near: qA, far: qB, u1: q1, u10: q10, secret: ["คิวใต้ลับ", "สาขา 1"],
+      n: 2, kind: "queue_issue_ticket" as const, near: qA, far: qB, u1: q1, u10: q10, dup2: qD2, secret: ["คิวใต้ลับ", "สาขา 1"],
       args: (customer: string, unitName?: string): J => ({ customerName: customer, ...(unitName ? { unitName } : {}) }),
       count: (customer: string, unitId?: string) => prisma.queueTicket.count({ where: { tenantId: tid, contactName: customer, ...(unitId ? { unitId } : {}) } }),
     },
@@ -223,14 +236,14 @@ try {
     const id = (n: number | string) => `AIGAP-3.${k.n}${String(n).padStart(2, "0")}`;
     const clean = (s: string) => !k.secret.some((x) => s.includes(x));
     /** ผู้ยืนยันสั่ง AI เอง → เครื่องมือสร้างข้อเสนอในห้องของเขา → เขากดยืนยัน (ทางของแอปที่เชื่อม OAuth) */
-    const confirm = async (uid: string, m: M, args: J): Promise<{ ok: boolean; note: string }> => {
+    const confirm = async (uid: string, m: M, args: J): Promise<{ ok: boolean; note: string; status?: string }> => {
       const actor = who(uid, m);
       const conversationId = await convOf(actor);
       const out = parse(await run(actor, k.kind, args, conversationId));
       const p = await prisma.aiProposal.findFirst({ where: { tenantId: tid, kind: k.kind, conversationId }, select: { id: true } });
       if (!p) return { ok: false, note: `NO_PROPOSAL ${JSON.stringify(out)}` };
       const r = await props.executeProposal(m, { tenantId: tid }, p.id, { userId: uid });
-      return { ok: r.ok, note: r.note };
+      return { ok: r.ok, note: r.note, status: (await prisma.aiProposal.findUniqueOrThrow({ where: { id: p.id }, select: { status: true } })).status };
     };
     const direct = async (m: M, args: J): Promise<{ ok: boolean; note: string }> => {
       try {
@@ -286,16 +299,34 @@ try {
     chk(id(23), `[คุม] ${k.kind}: คนเดียวกันระบุ "สาขา 10" = เกิดในสาขา 10`, o3.ok && (await k.count("ซ้อนชื่อถูกสาขา", k.u10.id)) === 1, o3);
     const o4 = await confirm("u-owner", OWNER, k.args("เจ้าของชื่อตรงตัว", " สาขา 1 "));
     chk(id(24), `${k.kind}: เจ้าของพิมพ์ชื่อตรงตัว "สาขา 1" = ลงสาขา 1 ไม่ใช่สาขา 10`, o4.ok && (await k.count("เจ้าของชื่อตรงตัว", k.u1.id)) === 1, o4);
+    // รอบ 3: ร้านหลายสาขารับเฉพาะชื่อตรงตัว — คำบางส่วนทุกแบบ = เหมือนชื่อที่ไม่มีจริง
+    const sameAsGhost = (note: string, said: string, ghost: string) => note.replace(`"${said}"`, "@") === ghost.replace('"สาขาไม่มีจริง"', "@");
     const o5 = await confirm("u-owner", OWNER, k.args("เจ้าของชื่อกำกวม", "สาขา"));
-    chk(id(25), `${k.kind}: คำที่ตรงหลายสาขา = ให้ระบุให้ชัด ไม่เดา`, !o5.ok && o5.note.includes("กรุณาระบุ") && o5.note.includes("สาขา 10, สาขา 1") && (await k.count("เจ้าของชื่อกำกวม")) === 0, o5);
+    chk(id(25), `${k.kind}: คำที่ตรงหลายสาขา = ไม่พบ (ข้อความเดียวกับชื่อที่ไม่มีจริง) ไม่เดา`, !o5.ok && sameAsGhost(o5.note, "สาขา", c5.note) && (await k.count("เจ้าของชื่อกำกวม")) === 0, [o5, c5]);
     const o6 = await confirm("u-ten", STAFF_10, k.args("พนักงานชื่อกำกวม", "สาขา"));
-    chk(id(26), `${k.kind}: คำที่ตรงหลายสาขาแต่ทำได้สาขาเดียว = ให้ระบุให้ชัด รายชื่อมีเฉพาะสาขาที่ทำได้`, !o6.ok && o6.note.endsWith("ที่มี: สาขา 10") && (await k.count("พนักงานชื่อกำกวม")) === 0, o6);
+    chk(id(26), `${k.kind}: คำที่ตรงหลายสาขาแต่ทำได้สาขาเดียว = ไม่พบ (ข้อความเดียวกัน) ไม่ลง`, !o6.ok && sameAsGhost(o6.note, "สาขา", o2.note) && (await k.count("พนักงานชื่อกำกวม")) === 0, [o6, o2]);
     const o7 = await confirm("u-a", STAFF_A, k.args("บางส่วนไม่ซ้ำ", "เหนือ"));
-    chk(id(27), `[คุม] ${k.kind}: คำบางส่วนที่ตรงสาขาเดียวในร้าน = ยังใช้ได้`, o7.ok && (await k.count("บางส่วนไม่ซ้ำ", k.near.id)) === 1, o7);
+    chk(id(27), `${k.kind}: ร้านหลายสาขา คำบางส่วนที่ตรงสาขาเดียว = ไม่พบ ไม่ลง ใบยังรอ`, !o7.ok && o7.status === "PENDING" && sameAsGhost(o7.note, "เหนือ", n1.note) && (await k.count("บางส่วนไม่ซ้ำ")) === 0, [o7, n1]);
     const o8 = await confirm("u-a", STAFF_A, k.args("บางส่วนสาขาอื่น", "ใต้"));
     chk(id(28), `${k.kind}: คำบางส่วนที่ตรงเฉพาะสาขาที่ทำไม่ได้ = เหมือนชื่อที่ไม่มีจริง`, !o8.ok && o8.note.replace('"ใต้"', "@") === n1.note.replace('"สาขาไม่มีจริง"', "@") && (await k.count("บางส่วนสาขาอื่น")) === 0, [o8.note, n1.note]);
+    // ── รอบ 3 (S1) สาขาที่ระบุปิดไปแล้ว / ไม่มีจริง แต่เป็นส่วนหนึ่งของชื่อสาขาอื่น ──
+    const g1 = await confirm("u-twenty", STAFF_20, k.args("สาขาปิดแล้ว", "สาขา 2"));
+    chk(id(41), `${k.kind}: ระบุ "สาขา 2" (ปิดไปแล้ว) = ไม่ลง "สาขา 20" · ใบยังรอ`, !g1.ok && g1.status === "PENDING" && (await k.count("สาขาปิดแล้ว")) === 0, g1);
+    const g2 = await confirm("u-owner", OWNER, k.args("สาขาปิดแล้วเจ้าของ", "สาขา 2"));
+    chk(id(42), `${k.kind}: เจ้าของระบุ "สาขา 2" (ปิดไปแล้ว) = ไม่ลง "สาขา 20" · ใบยังรอ`, !g2.ok && g2.status === "PENDING" && (await k.count("สาขาปิดแล้วเจ้าของ")) === 0, g2);
+    const g3 = await confirm("u-owner", OWNER, k.args("ไม่มีจริงบางส่วน", "ขา 20"));
+    chk(id(43), `${k.kind}: ชื่อที่ไม่มีจริงแต่อยู่ในชื่อสาขาอื่น = ไม่ลง · runKind ก็ไม่ลง`, !g3.ok && !(await direct(OWNER, k.args("ไม่มีจริงบางส่วน", "ขา 20"))).ok && (await k.count("ไม่มีจริงบางส่วน")) === 0, g3);
+    const g4 = await confirm("u-twenty", STAFF_20, k.args("ระบุชื่อเต็ม", "สาขา 20"));
+    chk(id(44), `[คุม] ${k.kind}: ระบุ "สาขา 20" เต็ม = ลงได้`, g4.ok && (await k.count("ระบุชื่อเต็ม")) === 1, g4);
+    // ── รอบ 3 (S2) ชื่อซ้ำกันทุกตัวอักษร ──
+    const d1 = await confirm("u-dup", STAFF_DUP, k.args("ชื่อซ้ำสองสาขา", "ชื่อซ้ำกัน"));
+    chk(id(45), `${k.kind}: สองสาขาชื่อเดียวกันและทำได้ทั้งคู่ = ไม่เดา บอกว่าชื่อซ้ำ · ใบยังรอ`, !d1.ok && d1.status === "PENDING" && d1.note.includes("ชื่อซ้ำกัน") && d1.note.includes("เปลี่ยนชื่อสาขา") && (await k.count("ชื่อซ้ำสองสาขา")) === 0, d1);
+    const d2 = await confirm("u-dup2", STAFF_DUP2, k.args("ชื่อซ้ำสาขาเดียว", "ชื่อซ้ำกัน"));
+    chk(id(46), `[คุม] ${k.kind}: ชื่อซ้ำแต่ทำได้สาขาเดียว = ลงสาขานั้น`, d2.ok && (await k.count("ชื่อซ้ำสาขาเดียว", k.dup2.id)) === 1, d2);
+    // ── รอบ 3 (S3) ใบนี้แก้ชื่อสาขาไม่ได้ ──
+    chk(id(47), `${k.kind}: "ไม่พบ" และ "มีหลายสาขา" บอกให้สั่งใหม่พร้อมชื่อสาขาเต็ม`, [n1.note, n3.note, c5.note, c6.note].every((x) => /สั่งใหม่.*ชื่อสาขาเต็ม/.test(x)), [n1.note, n3.note]);
     // ── รอบ 2 (R1ค) บอกชื่อสาขา ──
-    chk(id(31), `${k.kind}: ข้อความสำเร็จบอกชื่อสาขาที่ลงจริง (ทั้งกดยืนยันและ runKind)`, c1.ok && c1.note.includes(k.near.name) && c4.ok && c4.note.includes(k.near.name) && o7.note.includes(k.near.name), [c1.note, c4.note, o7.note]);
+    chk(id(31), `${k.kind}: ข้อความสำเร็จบอกชื่อสาขาที่ลงจริง (ทั้งกดยืนยันและ runKind)`, c1.ok && c1.note.includes(k.near.name) && c4.ok && c4.note.includes(k.near.name), [c1.note, c4.note]);
     // ── รอบ 2 (R2) คนที่ไม่มีสิทธิ์สาขากด = ใบไม่ตาย · ห้องเลขาร่วม: ผู้จัดการสาขาเหนือกดก่อน แล้วเจ้าของกด ──
     const mgr = who("u-m", MGR_A);
     const room = await convOf(mgr);
@@ -314,6 +345,15 @@ try {
     chk(id(35), `${k.kind}: สถานะใบของสาขาที่เข้าไม่ได้ = เดียวกับชื่อที่ไม่มีจริง (สถานะไม่บอกใบ้ว่าสาขามีอยู่)`, ghost.length === 1 && hidden.length === 1 && ghost[0]!.status === hidden[0]!.status && ghost[0]!.status === "PENDING", [ghost, hidden]);
 
     chk(id(19), `${k.kind}: คนที่ไม่มีสาขาชนิดนี้เลย = ไม่เกิดอะไร ไม่เปิดชื่อสาขาใด`, !n4.ok && (await k.count("ไม่มีสาขาเลย")) === 0 && !n4.note.includes(k.near.name) && !n4.note.replace(`"${k.far.name}"`, "").includes(k.far.name), n4);
+
+    // ── รอบ 3: ร้านเหลือสาขาเดียวของชนิดนี้ (ปิดสาขาอื่นของร้านทดสอบ) = ไม่มีทางผิดสาขา ⇒ คำบางส่วน/ไม่ระบุ ยังใช้ได้ ──
+    await prisma.businessUnit.updateMany({ where: { tenantId: tid, type: k.n === 1 ? "BOOKING" : "QUEUE", id: { not: k.near.id } }, data: { status: "ARCHIVED" } });
+    const s1 = await confirm("u-a", STAFF_A, k.args("สาขาเดียวบางส่วน", "เหนือ"));
+    chk(id(51), `[คุม] ${k.kind}: ร้านสาขาเดียว + คำบางส่วน = ลงได้`, s1.ok && (await k.count("สาขาเดียวบางส่วน", k.near.id)) === 1, s1);
+    const s2 = await confirm("u-a", STAFF_A, k.args("สาขาเดียวไม่ระบุ"));
+    chk(id(52), `[คุม] ${k.kind}: ร้านสาขาเดียว + ไม่ระบุ = ลงได้`, s2.ok && (await k.count("สาขาเดียวไม่ระบุ", k.near.id)) === 1, s2);
+    const s3 = await confirm("u-a", STAFF_A, k.args("สาขาเดียวชื่อผิด", k.far.name));
+    chk(id(53), `[คุม] ${k.kind}: ร้านสาขาเดียว + ชื่อที่ไม่เกี่ยว = ไม่พบ ไม่ลง`, !s3.ok && s3.note.includes("ไม่พบ") && (await k.count("สาขาเดียวชื่อผิด")) === 0, s3);
   }
 
   // kind ที่ไม่ส่งด่านสาขา — ข้อความและการเลือกสาขาต้องเหมือนเดิมทุกตัวอักษร
