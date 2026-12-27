@@ -22,12 +22,14 @@ import { becomesDone, linesOf, LIST_START, listSections, losesDone, pickActions,
 import { ManySheets, type ManyStep } from "@/src/features/kanban/manySheets";
 import { fabShown, LIST_MAX } from "@/src/features/kanban/panel";
 import { AddCardSheet, MoveSheet, UndoBar } from "@/src/features/kanban/sheets";
+import { SHELVED_BAR, ShelfBars, ShelvedNote } from "@/src/features/kanban/Shelved";
 import { useKbT, type KbKey } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
 import { AddFab, KbLoadError, KbSheet, LIST_PAD, Opt, PlainIconBtn, TOAST_BOTTOM, useSheetPad } from "@/src/features/kanban/ui";
 import { useBoard } from "@/src/features/kanban/useBoard";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
+import { useShelf } from "@/src/features/kanban/useShelf";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
 import { shadow, useTheme } from "@/src/theme/index";
@@ -73,6 +75,18 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   const card = useCard({ cardId: wide ? open : null, sys: b.systemId, tenantId });
   useLekaaFabHidden(true);
   useLateFails(tenantId, b.warn);
+  const shelf = useShelf({ tenantId, sys: b.systemId, list: false }); // บอร์ดถูกเก็บขณะเปิดอยู่ (เหมือนจอบอร์ด)
+  const gone = data?.archived;
+  const shut = !!gone;
+  const { close: dropPanel } = panel;
+  useEffect(() => {
+    if (!shut) return;
+    dropPanel();
+    setPicking(null);
+    setSheet(null);
+    setMany(null);
+    setAddTo(null);
+  }, [shut, dropPanel]);
   useFocusEffect(
     useCallback(() => {
       if (!sameShop) {
@@ -156,7 +170,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   const max = data?.maxMany ?? 0;
   const tooMany = ids.length > max;
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban/b/[boardId]", params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } }));
-  const canCreate = !!data?.can.create && columns.length > 0;
+  const canCreate = !!data?.can.create && !gone && columns.length > 0;
   const addCol = canCreate ? (columns.find((x) => x.id === addTo) ?? null) : null;
   const noRows = !lines.length;
   const showBar = active && ids.length > 0 && actions.length > 0 && !many && sheet !== "move";
@@ -200,7 +214,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
             wide={wide}
             onBack={back}
             right={
-              data ? (
+              data && !gone ? (
                 <>
                   <PlainIconBtn testID="kanban.list.filter" icon="filter-lines" label={t("searchTitle")} onPress={() => router.push({ pathname: "/kanban/search", params: b.systemId ? { sys: b.systemId, board: boardId, name: data.name } : {} })} />
                   <PlainIconBtn testID="kanban.list.menu" icon="more-horizontal" label={t("listMenu")} onPress={() => setSheet("menu")} />
@@ -209,7 +223,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
             }
           />
         )}
-        {active || !data ? null : (
+        {active || !data || gone ? null : (
           <View style={styles.chips}>
             {chip("group", t("groupBy", { x: t(word(GROUPS, opts.group)) }))}
             {chip("sort", t("sortBy", { x: t(word(SORTS, opts.sort)) }))}
@@ -218,6 +232,10 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
       </Animated.View>
       {!data ? (
         <View style={styles.state}>{b.error ? <KbLoadError testID="kanban.list.load-error" fail={b.error} onRetry={() => void load()} /> : <Loading testID="kanban.list.loading" />}</View>
+      ) : gone ? (
+        <Animated.View style={[styles.root, col]}>
+          <ShelvedNote board={{ id: boardId, name: data.name, systemId: b.systemId ?? "" }} restore={gone.restore} ctl={shelf} onRefresh={() => load()} />
+        </Animated.View>
       ) : (
         <ListRows
           screen="list"
@@ -238,7 +256,9 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
       {fab ? <AddFab testID="kanban.list.add" label={t("addCard")} wide={wide} onPress={() => setAddTo((columns.find((x) => !x.isDoneColumn) ?? columns[0]!).id)} /> : null}
       {showBar ? <PickBar title={t("withPicked", { n: ids.length })} note={tooMany ? t("overMany", { n: max, left: ids.length - max }) : null} rows={tooMany ? [] : actions.map((a) => ({ id: a, title: t(ACTS[a]), go: a !== "done" && a !== "drop", press: () => act(a) }))} onHeight={setBarH} /> : null}
       <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
-        <UndoBar screen="list" bar={active ? null : b.bar} canUndo onUndo={b.undo} onClose={b.closeBar} wide={false} bottom={fab ? TOAST_BOTTOM : CTA_BOTTOM} />
+        <ShelfBars ctl={shelf} bottom={fab ? TOAST_BOTTOM : gone ? SHELVED_BAR : CTA_BOTTOM} onOpen={() => {}}>
+          <UndoBar stacked screen="list" bar={active ? null : b.bar} canUndo={!gone} onUndo={b.undo} onClose={b.closeBar} wide={false} bottom={0} />
+        </ShelfBars>
       </Animated.View>
     </>
   );

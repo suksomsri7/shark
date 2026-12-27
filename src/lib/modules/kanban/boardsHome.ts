@@ -11,6 +11,7 @@ import { visibleBoardsWhere } from "./access";
 import { prisma } from "./db";
 import { listTemplates } from "./templates";
 import type { BoardsHomeCardDto, BoardsHomeDto, KanbanActor, KanbanCtx, KanbanTagColor } from "./types";
+import { personName } from "./people";
 
 // 🔴 `BoardsHomeCardDto`/`BoardsHomeDto` อยู่ใน `types.ts` (ไฟล์บริสุทธิ์) ด้วยเหตุผลเดียวกับ `templates.ts`
 //    ด้านบน — `BoardsHome.tsx` (client) ต้อง `import type` ได้โดยไม่ลากไฟล์นี้เข้าบันเดิลฝั่ง browser
@@ -52,8 +53,8 @@ export async function boardsHome(ctx: KanbanCtx, actor: KanbanActor): Promise<Bo
   ]);
 
   const userIds = Array.from(new Set(memberRows.map((m) => m.userId)));
-  const users = userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } }) : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const users = userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [];
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const totalOf = new Map(totalRows.map((r) => [r.boardId, r._count._all]));
   const openOf = new Map(openRows.map((r) => [r.boardId, r._count._all]));

@@ -210,7 +210,7 @@ export async function createBoardAction(formData: FormData) {
   const systemId = String(formData.get("systemId") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   if (!systemId || name.length < 1) return;
-  const board = await createBoard({ tenantId: auth.active.tenantId, systemId, name });
+  const board = await createBoard({ tenantId: auth.active.tenantId, systemId, name, createdById: auth.user.id });
   revalidatePath(`/app/sys/${systemId}`);
   redirect(boardPath(systemId, board.id));
 }
@@ -384,8 +384,8 @@ export async function createCardAction(input: {
     assigneeUserId: input.assigneeUserId ?? null,
     dueAt: input.dueAt ? parseDue(input.dueAt) : null,
   });
-  // คอลัมน์ถูกเก็บเข้าคลังไประหว่างที่หน้าเปิดค้างอยู่ = createCard คืน null (ไม่ throw)
-  if (!card) return { ok: false, message: "คอลัมน์นี้ถูกเก็บเข้าคลังไปแล้ว — โหลดบอร์ดใหม่อีกครั้ง" };
+  // คอลัมน์/บอร์ดถูกเก็บเข้าคลังไปแล้ว = createCard คืน null (ไม่ throw)
+  if (!card) return { ok: false, message: "บอร์ดหรือคอลัมน์นี้ถูกเก็บเข้าคลังไปแล้ว — โหลดบอร์ดใหม่อีกครั้ง" };
   revalidatePath(boardPath(input.systemId, input.boardId));
   // คืน DTO ให้หน้าบอร์ดแทรกการ์ดใหม่ได้ทันทีโดยไม่ต้องโหลดบอร์ดใหม่ทั้งใบ
   return { ok: true, card: toBoardCardDto(card, [], []) };

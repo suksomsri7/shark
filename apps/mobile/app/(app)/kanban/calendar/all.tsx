@@ -51,6 +51,7 @@ function AllCalendar({ tenantId, sys }: { tenantId: string; sys: string }) {
       onBack={() => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban", params: { sys } }))}
       onMenu={ctl.seen ? () => setSheet("menu") : undefined}
       blocked={ctl.blocked}
+      tenantId={tenantId}
       plan={ctl}
       panel={panel}
       card={card}

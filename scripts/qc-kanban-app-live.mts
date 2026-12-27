@@ -76,7 +76,7 @@ try {
   const mate = await mk("mate", "MANAGER");
 
   // ═══ เครือข่ายปลอม → route จริง ═══
-  type Hit = { what: string; status: number; sys: string | null; op: string | null; open: boolean };
+  type Hit = { what: string; status: number; sys: string | null; op: string | null; open: boolean; body: Any; meant?: boolean };
   const hits: Hit[] = [];
   (globalThis as Any).__kb = { token: owner.token };
   const real = globalThis.fetch;
@@ -91,11 +91,17 @@ try {
     const segs = path.split("/").map(decodeURIComponent);
     const op = (matchOpIn(KANBAN_OPS, init.method, segs)?.op.id as string | undefined) ?? null;
     const res: Response = await gw[init.method](r, { params: Promise.resolve({ module: "kanban", path: segs }) });
-    hits.push({ what: `${init.method} /${segs.map((x) => (/^c[a-z0-9]{20,}$/.test(x) ? "{id}" : x)).join("/")}`, status: res.status, sys: init.headers["X-Shark-System"] ?? null, op, open: !!op && op in KANBAN_APP_ACCESS.open });
+    hits.push({ what: `${init.method} /${segs.map((x) => (/^c[a-z0-9]{20,}$/.test(x) ? "{id}" : x)).join("/")}`, status: res.status, sys: init.headers["X-Shark-System"] ?? null, op, open: !!op && op in KANBAN_APP_ACCESS.open, body: await res.clone().json().catch(() => null) });
     return res;
   }) as typeof fetch;
 
   const app = await loadApp();
+  /** คำขอที่ตั้งใจให้ถูกปฏิเสธ → สถานะที่ได้ (ไม่นับใน KBAPP-4.3) */
+  const refused = async (run: () => Promise<unknown>) => {
+    const st = await run().then(() => "สำเร็จ", (e: Any) => e.status);
+    hits.at(-1)!.meant = true;
+    return st;
+  };
   let n = 0;
   const key = () => `${TAG}-${++n}`;
   const at = (systemId: string) => ({ tenantId, systemId });
@@ -122,7 +128,7 @@ try {
   const task = await h1.create(place, { title: "งานจากแผ่นจดงาน", dueAt: due, assigneeUserId: owner.id, description: "ยาว 20 เมตร" }, key());
   const tasks = await h1.tasks(s1);
   chk("KBAPP-1.3", "จดงานลงบอร์ด → อยู่ในงานของฉัน", tasks.some((x: Any) => x.id === task.id), tasks);
-  chk("KBAPP-1.4", "เซิร์ฟเวอร์รุ่นนี้: งานเข้าไม่รับรายละเอียด/ไม่มีเปิดคืน — จอรู้เองจากคำตอบ", h1.canNote() === false && h1.canReopen() === false, [h1.canNote(), h1.canReopen()]);
+  chk("KBAPP-1.4", "เซิร์ฟเวอร์รุ่นนี้ (K3b): งานเข้ารับรายละเอียดและเปิดคืนได้ — จอรู้เองจากคำตอบ", h1.canNote() === true && h1.canReopen() === true, [h1.canNote(), h1.canReopen()]);
   const [n1, n2] = [await h1.note(s1, "งานเข้าหนึ่ง", key()), await h1.note(s1, "งานเข้าสอง", key())];
   await h1.place(place, n1.id, key());
   await h1.dismiss(s1, n2.id, key());
@@ -132,6 +138,19 @@ try {
   chk("KBAPP-1.6", "ติ๊กเสร็จแล้วย้อนกลับ → งานกลับมา", (await h1.tasks(s1)).some((x: Any) => x.id === task.id));
   const counts = await h1.counts(s1);
   chk("KBAPP-1.7", "จำนวนค้างต่อบอร์ด (รุ่นนี้ใช้ overview)", counts[b1.id]?.open === 2, counts);
+  const n3 = await h1.note(s1, "งานเข้ามีรายละเอียด", key(), "ใช้เชือก 20 เมตร");
+  await h1.dismiss(s1, n3.id, key());
+  const hidden = (await h1.inbox(s1)).length === 0;
+  await h1.reopen(s1, n3.id, key());
+  await h1.reopen(s1, n3.id, key()); // เปิดอยู่แล้ว = คืนตามเดิม
+  const inbox = await h1.inbox(s1);
+  (globalThis as Any).__kb.token = mate.token;
+  const other = await refused(() => h1.reopen(s1, n3.id, key()));
+  (globalThis as Any).__kb.token = owner.token;
+  await h1.place(place, n3.id, key());
+  const placed = await P.kanbanCard.findFirst({ where: { tenantId, title: "งานเข้ามีรายละเอียด" } });
+  const late = await refused(() => h1.reopen(s1, n3.id, key()));
+  chk("KBAPP-1.8", "งานเข้าที่ทิ้งแล้วเปิดคืนได้ รายละเอียดอยู่ครบ (เปิดซ้ำ = เดิม) · ลงบอร์ดแล้วรายละเอียดเป็นคำอธิบายการ์ด · คนอื่นเปิด = 404 · เป็นการ์ดแล้ว = 409", hidden && inbox.length === 1 && inbox[0].id === n3.id && inbox[0].note === "ใช้เชือก 20 เมตร" && String(placed?.description).includes("ใช้เชือก 20 เมตร") && other === 404 && late === 409, { hidden, inbox, other, late, description: placed?.description });
 
   // ═══ KBAPP-2 จอบอร์ด ═══
   const K = app.kanbanApi;
@@ -164,24 +183,28 @@ try {
   chk("KBAPP-3.1", "แก้ชื่อ รายละเอียด กำหนดส่ง คน ป้าย ขั้นตอน ความเห็น → อ่านกลับได้ครบ", card.title === "ชื่อใหม่" && card.text.includes("บรรทัดสอง") && card.dueAt === due && card.people.length === 2 && card.labels.join() === "ด่วน" && card.checklists[0].items.length === 1 && card.checklists[0].items[0].done && card.comments.length === 1, card);
   await w.move(b1.cols[0], {}, key());
   await w.complete(key());
-  chk("KBAPP-3.2", "ทำเสร็จ → เปิดคืน: รุ่นนี้ไม่มีคำสั่งเปิดคืน จอได้ null (เปิดแผ่นเลือกคอลัมน์แทน)", (await K.card(at(s1), c1.id)).completedAt !== null && (await w.reopen(key())) === null);
+  const done = (await K.card(at(s1), c1.id)).completedAt;
+  const back = await w.reopen(key());
+  const after = await K.card(at(s1), c1.id);
+  chk("KBAPP-3.2", "ทำเสร็จ → เปิดคืน (K3b): การ์ดกลับคอลัมน์เดิมก่อนเสร็จ เวลาเสร็จถูกล้าง", done !== null && back !== null && back.changed === true && back.columnId === b1.cols[0] && back.completedAt === null && after.completedAt === null, { done, back, after: after.completedAt });
   await w.archive(key());
   const gone = (await K.card(at(s1), c1.id)).archived;
   await w.restore(key());
   chk("KBAPP-3.3", "เก็บเข้าคลัง → เอากลับ", gone === true && (await K.card(at(s1), c1.id)).archived === false);
   const who = await K.assignable(at(s1), b1.id);
-  chk("KBAPP-3.4", "รายชื่อคนที่มอบงานได้ (ทางถอย: คนที่มีงานในบอร์ด)", who.some((x: Any) => x.userId === owner.id), who);
+  chk("KBAPP-3.4", "รายชื่อคนที่มอบงานได้", who.some((x: Any) => x.userId === owner.id), who);
 
   // ═══ KBAPP-4 ทุกคำขอ ═══
-  const NEW = ["PATCH /cards/{id}/assignees", "PATCH /cards/{id}/labels", "POST /cards/{id}/reopen", "GET /boards/{id}/assignees"]; // K3 — ยังไม่อยู่ในฐาน
+  const NEW = ["PATCH /cards/{id}/assignees", "PATCH /cards/{id}/labels", "POST /cards/{id}/reopen", "GET /boards/{id}/assignees"]; // K3 — เปิดแล้ว ต้องไม่ใช้ทางถอย
   const table = new Map<string, { op: string | null; open: boolean; st: Set<number> }>();
   for (const x of hits) { const o = table.get(x.what) ?? { op: x.op, open: x.open, st: new Set<number>() }; o.st.add(x.status); table.set(x.what, o); }
   for (const [what, o] of [...table].sort()) console.log(`     ${what.padEnd(38)} ${(o.op ?? "— (ใช้ทางถอย)").padEnd(26)} ${o.open ? "open" : "ไม่มี"}  ${[...o.st].join(",")}`);
-  const missing = [...table].filter(([what, o]) => !o.open && !NEW.includes(what)).map(([what]) => what);
-  chk("KBAPP-4.1", "ทุกคำสั่งที่จอยิงเปิดอยู่ในประตูแอป — ยกเว้นคำสั่ง K3 ที่มีทางถอย", missing.length === 0, missing);
-  const tries = hits.filter((x) => NEW.includes(x.what) && x.op === null);
-  chk("KBAPP-4.2", "คำสั่ง K3 ที่เซิร์ฟเวอร์ไม่รู้จัก: ลองครั้งเดียวต่อคำสั่ง แล้วใช้ทางเดิม", new Set(tries.map((x) => x.what)).size === tries.length && tries.every((x) => x.status === 404 || x.status === 405), tries);
-  const failed = hits.filter((x) => x.status >= 400 && !tries.includes(x) && !(x.sys === s2 && x.what === "GET /boards/{id}"));
+  const missing = [...table].filter(([what, o]) => !o.open).map(([what]) => what);
+  chk("KBAPP-4.1", "ทุกคำสั่งที่จอยิงเปิดอยู่ในประตูแอป (รวมคำสั่ง K3)", missing.length === 0, missing);
+  const k3 = hits.filter((x) => NEW.includes(x.what));
+  for (const x of hits.filter((h) => k3.includes(h) || h.what === "POST /inbox/{id}/reopen")) console.log(`     ↳ ${x.what} → ${x.status} ${cut(x.body).slice(0, 300)}`);
+  chk("KBAPP-4.2", "คำสั่ง K3 ทั้งสี่ผ่านประตูแอปได้จริง (2xx ทุกครั้ง) — จอไม่ต้องใช้ทางถอย", NEW.every((what) => k3.some((x) => x.what === what)) && k3.every((x) => x.op !== null && x.status >= 200 && x.status < 300), k3);
+  const failed = hits.filter((x) => x.status >= 400 && !x.meant && !(x.sys === s2 && x.what === "GET /boards/{id}"));
   chk("KBAPP-4.3", "ไม่มีคำขออื่นถูกปฏิเสธเลย", hits.length > 30 && failed.length === 0, failed);
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name} ${(e as Any).status ?? ""} ${(e as Any).detail ?? ""} …${e.message.slice(-500)} ${e.stack?.split("\n").slice(1, 5).join(" ")}` : String(e));

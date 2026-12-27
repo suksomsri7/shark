@@ -2,7 +2,7 @@
 //   params: boardId · ?sys · ?tray=1 (เปิดแผ่น "ยังไม่กำหนดวัน" เลย — มาจากไทม์ไลน์) · ?who=me | <userId>&whoName= (ตัวกรองคนของไทม์ไลน์ ให้จำนวนตรงกัน)
 //   เลือกวัน → งานของวันนั้น → แตะ = เปิดการ์ด (แท็บเล็ต = แผงเลื่อนจากขวา) · ยังไม่กำหนดวัน → แตะงาน → เลือกวัน (op: cards.setDue) มีย้อนกลับ
 //   ⋯: ดูของใคร · งานที่เสร็จแล้ว · งานจากระบบอื่น (อ่านอย่างเดียว) · ไม่มีท่าลาก
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FlatList, StyleSheet } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -45,6 +45,13 @@ function BoardCalendar({ boardId, sys, tenantId, tray: startTray, who }: { board
   const col = useListCol(panel);
   const card = useCard({ cardId: wide ? panel.item : null, sys: ctl.systemId, tenantId });
   useLekaaFabHidden(true);
+  const shut = !!ctl.shelved;
+  const { close: closePanel } = panel;
+  useEffect(() => {
+    if (!shut) return;
+    closePanel();
+    setSheet(null); // กู้คืนแล้วแผ่นเดิมไม่เด้งกลับ
+  }, [shut, closePanel]);
   useLateFails(tenantId, ctl.warn);
   const { data, can } = ctl;
   const to = ctl.systemId ? { sys: ctl.systemId } : {};
@@ -68,6 +75,8 @@ function BoardCalendar({ boardId, sys, tenantId, tray: startTray, who }: { board
       onBack={back}
       onMenu={ctl.seen ? () => setSheet("menu") : undefined}
       blocked={ctl.blocked}
+      tenantId={tenantId}
+      shelved={ctl.shelved && { board: { id: boardId, name: ctl.seen?.name ?? "", systemId: ctl.systemId ?? "" }, restore: ctl.shelved.restore, onRefresh: ctl.refresh }}
       plan={ctl}
       panel={panel}
       card={card}

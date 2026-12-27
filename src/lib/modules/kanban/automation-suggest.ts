@@ -21,7 +21,7 @@ import { sha256 } from "@/lib/core/hash";
 import { KanbanForbiddenError } from "./access";
 import { canManageAutomation, type KanbanRuleAction, type KanbanRuleInput } from "./automation";
 import { prisma } from "./db";
-import { assertBoardRole } from "./members";
+import { assertBoardRole, visibleCardTitles } from "./members";
 import type { KanbanActor, KanbanCtx } from "./types";
 
 // ───────────────────────── ค่าคงที่ ─────────────────────────
@@ -142,12 +142,6 @@ async function loadBoardNames(ctx: KanbanCtx, boardId: string): Promise<{ column
     columns: new Map(columns.map((c) => [c.id, c.name])),
     labels: new Map(labels.map((l) => [l.id, l.name])),
   };
-}
-
-async function loadCardTitles(cardIds: string[]): Promise<Map<string, string>> {
-  if (cardIds.length === 0) return new Map();
-  const rows = await prisma.kanbanCard.findMany({ where: { id: { in: cardIds } }, select: { id: true, title: true } });
-  return new Map(rows.map((r) => [r.id, r.title]));
 }
 
 /**
@@ -479,11 +473,11 @@ export async function suggestRules(
 
   // เติมชื่อการ์ดของตัวอย่าง (หลักฐานต้องคลิกกลับไปดูใบจริงได้ ไม่ใช่แค่ตัวเลข)
   const wanted = drafts.flatMap((d) => d.evidence.sample.map((s) => s.cardId)).filter((id) => id.length > 0);
-  const titles = await loadCardTitles([...new Set(wanted)]);
+  const titles = await visibleCardTitles(ctx, wanted);
   for (const d of drafts) {
     d.evidence.sample = d.evidence.sample
       .filter((s) => s.cardId.length > 0)
-      .map((s) => ({ ...s, title: s.title || titles.get(s.cardId) || "การ์ดที่ถูกลบไปแล้ว" }));
+      .map((s) => ({ ...s, title: s.title || titles.get(s.cardId) || "การ์ดที่เปิดดูไม่ได้แล้ว" }));
   }
 
   const sorted = drafts

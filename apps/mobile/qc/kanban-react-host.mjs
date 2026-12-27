@@ -19,12 +19,13 @@ export async function reactHost({ build, src, mobile, files }) {
       const F = (globalThis.__focus ??= { on: true, subs: new Set() });
       export const useIsFocused = () => useSyncExternalStore((f) => (F.subs.add(f), () => F.subs.delete(f)), () => F.on);
       export const useFocusEffect = (fn) => { const on = useIsFocused(); useEffect(() => (on ? fn() : undefined), [on, fn]); };
-      export const useRouter = () => ({});`,
-    "react-native": "export const AppState = { addEventListener: () => ({ remove() {} }) };",
+      const R = {}; export const useRouter = () => R;`,
+    "react-native": "export const AppState = { addEventListener: () => ({ remove() {} }) }; export const Keyboard = { dismiss() {} }; export const Platform = { OS: 'ios' };",
     "@/src/i18n": "export const useLang = () => 'th'; export const getLang = () => 'th';",
     "@/src/lib/session": "export const getToken = async () => 'tok';",
-    "@/src/lib/auth-context": "export const useAuth = () => ({ user: { id: 'u' } });",
-    "@/src/api/client": "export class ApiError extends Error { constructor(s, c, d) { super(c); this.status = s; this.code = c; this.detail = d; } } export const BASE_URL = 'http://x'; export const api = async () => ({ items: [] });",
+    "@/src/lib/auth-context": "const A = { user: { id: 'u' }, tenants: [{ tenantId: 't', role: 'OWNER' }] }; export const useAuth = () => A;",
+    "@/src/api/client": "export class ApiError extends Error { constructor(s, c, d) { super(c); this.status = s; this.code = c; this.detail = d; } } export const BASE_URL = 'http://x'; export const api = async (p) => { (globalThis.__apiAsked ??= []).push(p); return globalThis.__api ?? { items: [] }; };",
+    "expo-secure-store": "export const getItemAsync = async () => null; export const setItemAsync = async () => {}; export const deleteItemAsync = async () => {};",
   };
   const dir = mkdtempSync(join(tmpdir(), "kreact-"));
   await build({

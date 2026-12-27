@@ -1400,6 +1400,8 @@ try {
     const X = await mk(HID, "PRIVATE");
     const M = await mk(`เทียบ${rand}`, "PRIVATE"); // คนนี้เป็นผู้ดูแล — ตัวเทียบว่าคำขอเดียวกันใช้ได้จริง
     await P.kanbanBoardMember.create({ data: { tenantId: T, boardId: M.b, userId: uStaff, role: "ADMIN" } });
+    // K3k: รายการบอร์ดในคลัง — ลับ (ต้องไม่เห็น) กับของที่ตัวเองดูแล (ตัวเทียบ)
+    for (const [n, mine0] of [[HID, false], [`เทียบ${rand}`, true]] as const) await P.kanbanBoard.create({ data: { tenantId: T, systemId: SYS.kanban, name: `ในคลัง ${n}`, visibility: "PRIVATE", status: "ARCHIVED", archivedAt: new Date(), ...(mine0 ? { members: { create: { tenantId: T, userId: uStaff, role: "ADMIN" } } } : {}) } });
     // เคยถูกมอบหมาย + เคยติดตาม ก่อนออกจากบอร์ด — ต้องไม่ใช่ทางลัดกลับเข้าไป
     await P.kanbanCardAssignee.create({ data: { tenantId: T, cardId: X.c1, userId: uStaff } });
     await P.kanbanCard.update({ where: { id: X.c1 }, data: { assigneeUserId: uStaff } });
@@ -1416,13 +1418,13 @@ try {
 
     /** `{id}` ของ path → ของบนบอร์ด (ตามคำนำหน้า) */
     const idOf = (path: string, z: Record<string, string>): string | null => {
-      const PRE: [string, string][] = [["/boards/", z.b!], ["/columns/", z.todo!], ["/cards/", z.c1!], ["/checklists/", z.list!], ["/checklist-items/", z.item!], ["/comments/", z.comment!], ["/attachments/", z.file!], ["/views/", z.view!], ["/fields/", z.field!], ["/card-templates/", z.tpl!], ["/automation/rules/", z.rule!], ["/automation/buttons/", z.btn!]];
+      const PRE: [string, string][] = [["/boards/", z.b!], ["/columns/", z.todo!], ["/cards/", z.c1!], ["/checklists/", z.list!], ["/checklist-items/", z.item!], ["/comments/", z.comment!], ["/attachments/", z.file!], ["/views/", z.view!], ["/fields/", z.field!], ["/card-templates/", z.tpl!], ["/automation/rules/", z.rule!], ["/automation/buttons/", z.btn!], ["/labels/", z.label!]];
       return PRE.find(([p]) => path.startsWith(`${p}{id}`))?.[1] ?? null;
     };
     const RULE_BODY = { name: "กฎทดสอบ", kind: "RULE", event: "kanban.card.created", actions: [{ type: "comment", params: { text: "x" } }] };
     /** เนื้อที่ถูกรูปของ op เขียน (id ทุกตัวชี้บอร์ดเดียวกับ path) */
     const bodyOf = (id: string, z: Record<string, string>): Any => ({
-      "boards.update": { name: "แก้ชื่อ" }, "boards.star": { starred: true }, "boards.saveAsTemplate": { name: `ขโมย ${rand}` }, "columns.create": { name: "คอลัมน์ใหม่" }, "columns.update": { name: "แก้คอลัมน์" },
+      "boards.update": { name: "แก้ชื่อ" }, "boards.members.add": { userId: uOwner }, "boards.members.update": { role: "VIEWER" }, "cards.moveToBoard": { boardId: boardOpen.id }, "cards.assignees.change": { add: [uStaff] }, "cards.assignees.add": { userId: uStaff }, "cards.labels.add": { labelId: z.label }, "cards.labels.change": { add: [z.label] }, "labels.update": { color: "BLUE" }, "boards.star": { starred: true }, "boards.saveAsTemplate": { name: `ขโมย ${rand}` }, "columns.create": { name: "คอลัมน์ใหม่" }, "columns.update": { name: "แก้คอลัมน์" },
       "columns.move": { afterColumnId: z.doing }, "columns.move-all": { toColumnId: z.doing }, "cards.create": { columnId: z.todo, title: "แอบสร้าง" }, "cards.update": { title: "แอบแก้" },
       "cards.move": { toColumnId: z.doing }, "cards.mirror": { toBoardId: boardOpen.id }, "cards.assignees.set": { userIds: [uStaff] }, "cards.labels.set": { labelIds: [z.label] }, "cards.fields.set": { value: "x" },
       "cards.recurrence.set": { rule: null }, "cards.setDue": { dueAt: null }, "labels.create": { name: "ป้ายใหม่", color: "BLUE" }, "checklists.create": { title: "เช็คใหม่" }, "checklists.update": { title: "แก้เช็ค" },
@@ -1435,7 +1437,7 @@ try {
     })[id] ?? {};
     const Q: Record<string, string> = { "boards.calendar": `?from=${new Date(Date.now() - 30 * 86_400_000).toISOString()}&to=${new Date().toISOString()}` };
     const fireAt = (o: Any, id: string, z: Record<string, string>) =>
-      app(o.method, "kanban", o.path.replace("{id}", id).replace("{fieldId}", z.field) + (Q[o.id] ?? ""), at(tStaff, "kanban", o.method === "GET" ? {} : { body: { ...bodyOf(o.id, z), ...(o.kind === "danger" ? { confirm: true, reason: "คนนอกบอร์ดลองยิง" } : {}) } }));
+      app(o.method, "kanban", o.path.replace("{id}", id).replace("{fieldId}", z.field).replace("{userId}", uOwner).replace("{labelId}", z.label) + (Q[o.id] ?? ""), at(tStaff, "kanban", o.method === "GET" ? {} : { body: { ...bodyOf(o.id, z), ...(o.kind === "danger" ? { confirm: true, reason: "คนนอกบอร์ดลองยิง" } : {}) } }));
 
     const TABLES = ["KanbanBoard", "KanbanColumn", "KanbanCard", "KanbanLabel", "KanbanCardLabel", "KanbanCardAssignee", "KanbanBoardMember", "KanbanBoardStar", "KanbanChecklist", "KanbanChecklistItem", "KanbanComment", "KanbanAttachment", "KanbanCardLink", "KanbanActivity", "KanbanBoardTemplate", "KanbanUndoToken", "KanbanBoardView", "KanbanCustomField", "KanbanCardFieldValue", "KanbanCardTemplate", "KanbanInboxItem", "KanbanWatcher", "AutomationRule", "AutomationRun", "AppSystem", "ApiKey", "FileAsset"];
     const real = new Set(((await P.$queryRawUnsafe(`select distinct table_name from information_schema.columns where table_schema='public' and column_name='tenantId'`)) as Any[]).map((r) => r.table_name as string));
@@ -1472,7 +1474,7 @@ try {
     const month = new Date().toISOString().slice(0, 7);
     /** คำขอรายการ/รายงาน — z = ของบอร์ดที่ขอเจาะจง · name = คำค้น */
     const listsOf = (z: Record<string, string>, name: string): Record<string, string[]> => ({
-      "ping": [""], "boards.list": [""], "templates.list": [""], "inbox.list": [""], "my-tasks": ["", `?userId=${uStaff}`], "watching.list": [""], "views.system.list": [""], "settings.notify.get": [""], "settings.integrations.get": [""], "settings.apiKeys.list": [""],
+      "ping": [""], "boards.list": [""], "boards.archivedList": [""], "templates.list": [""], "inbox.list": [""], "my-tasks": ["", `?userId=${uStaff}`], "watching.list": [""], "views.system.list": [""], "settings.notify.get": [""], "settings.integrations.get": [""], "settings.apiKeys.list": [""],
       "search": [`?q=${encodeURIComponent(name)}`, `?board=${encodeURIComponent(name)}`, `?label=${encodeURIComponent(`ป้าย ${name}`)}`, `?assignee=${uStaff}`], "overview": ["", `?board=${z.b}`, `?column=${z.todo}`, `?assignee=${uStaff}`], "calendar": [`?month=${month}`, `?month=${month}&board=${z.b}`],
       ...Object.fromEntries(["overdue", "workload", "throughput", "aging"].map((k) => [`reports.${k}`, ["", `?boardId=${z.b}`]])), "reports.export.csv": ["overdue", "workload", "throughput", "aging"].flatMap((k) => [`?kind=${k}`, `?kind=${k}&boardId=${z.b}`]),
     });
@@ -1536,7 +1538,7 @@ try {
     chk("21.4", `ชี้ของบอร์ดส่วนตัวผ่านเนื้อคำขอ (${CROSS.length} ทาง · ${new Set(CROSS.map((x) => x[0])).size} op) → ปฏิเสธด้วยด่านจริง (403/404 หรือข้อความข้ามบอร์ด) ไม่ใช่ผิดรูป · ไม่รั่ว ไม่มีแถวเปลี่ยน`, bad3.length === 0 && moved.length === 0, "4xx", `${bad3.join(" ;; ")} เปลี่ยน=${moved}`);
 
     // (ง) ที่เหลือไม่มีทางชี้บอร์ดใด — รายชื่อตายตัว: op ใหม่ที่ไม่เข้ากลุ่มไหน = ล้ม
-    const NO_BOARD = ["boards.create", "inbox.dismiss", "inbox.quickAdd", "settings.apiKeys.create", "settings.apiKeys.revoke", "settings.notify.set", "views.system.create"];
+    const NO_BOARD = ["boards.create", "inbox.dismiss", "inbox.quickAdd", "inbox.reopen", "settings.apiKeys.create", "settings.apiKeys.revoke", "settings.notify.set", "units.list", "views.system.create"];
     const seen = new Set([...onBoard.map((o) => o.id), ...Object.keys(LISTS), ...CROSS.map((x) => x[0])]);
     const rest0 = ops.map((o) => o.id).filter((id) => !seen.has(id)).sort();
     console.log(`  ℹ️  [APPGW-21] ${ops.length} op: path ชี้บอร์ด ${onBoard.length} · รายการ/รายงาน ${Object.keys(LISTS).length} · ชี้ผ่านเนื้อ (ไม่ซ้ำกลุ่มแรก) ${[...new Set(CROSS.map((x) => x[0]))].filter((id) => !onBoard.some((o) => o.id === id)).length} · ไม่ชี้บอร์ด ${rest0.length}`);
@@ -1544,13 +1546,13 @@ try {
 
     // ตัวเทียบ: คำขอรูปเดียวกันบนบอร์ดที่เป็นผู้ดูแล ต้องไม่ใช่ 404/403/422 (พิสูจน์ว่า 404 ข้างบนมาจากการมองไม่เห็น ไม่ใช่ยิงผิดรูป)
     const ctl: string[] = [];
-    const LAST = ["comments.delete", "attachments.delete", "checklist-items.delete", "checklists.delete", "templates.cards.delete", "fields.delete", "views.delete", "automation.rules.delete", "cards.bulkArchive", "cards.archive", "cards.restore", "columns.archive", "columns.restore", "boards.archive"];
+    const LAST = ["comments.delete", "attachments.delete", "checklist-items.delete", "checklists.delete", "templates.cards.delete", "fields.delete", "views.delete", "automation.rules.delete", "cards.bulkArchive", "cards.archive", "cards.restore", "cards.moveToBoard", "labels.delete", "columns.archive", "columns.restore", "boards.archive", "boards.restore"];
     const FIRST = ["fields.reorder", "templates.cards.reorder", "views.reorder"]; // ต้องส่งครบทุกตัวของบอร์ด ⇒ ก่อน op ที่สร้างเพิ่ม
     const pick = (ids: string[]) => ids.map((id) => onBoard.find((o) => o.id === id)!).filter(Boolean);
     const order = [...pick(FIRST), ...onBoard.filter((o) => !LAST.includes(o.id) && !FIRST.includes(o.id)), ...pick(LAST)];
     for (const [i, o] of order.entries()) {
       if (i % 20 === 0) await cool();
-      const r = await fireAt(o, o.id === "columns.restore" ? M.arch! : o.id === "columns.archive" ? M.spare! : idOf(o.path, M)!, M);
+      const r = await fireAt(o, o.id === "columns.restore" ? M.arch! : o.id === "columns.archive" ? M.spare! : o.id === "cards.moveToBoard" ? M.c2! : idOf(o.path, M)!, M);
       if (r.status !== 200) ctl.push(`${o.id}: ${sum(r)}`);
     }
     chk("21.6", `ตัวเทียบ: คำขอชุดเดียวกัน (${order.length}) โดยคนเดียวกันบนบอร์ดที่เป็นผู้ดูแล → 200`, ctl.length === 0, "200", ctl.join(" ;; "));

@@ -17,7 +17,10 @@ import type { SetData } from "./settingsStore";
 import { UndoBar } from "./sheets";
 import { KbTopBar } from "./TopBar";
 import { AddFab, KbLoadError, LIST_PAD, TOAST_BOTTOM } from "./ui";
+import { SHELVED_BAR, ShelfBars, ShelvedNote } from "./Shelved";
+import { useOpenBoard } from "./shelfUi";
 import { useSettings, type SettingsCtl } from "./useSettings";
+import { useShelf } from "./useShelf";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 type At = { boardId: string; sys: string };
@@ -42,11 +45,14 @@ export function SettingsScreen({ boardId, sys, activeTenantId, screen, parts, ti
   const [tenantId] = useState(activeTenantId); // ร้านตอนเปิดจอ — สลับร้านกลางทาง คำสั่งต้องไปร้านเดิม
   const sameShop = tenantId === activeTenantId;
   const ctl = useSettings({ boardId, sys, tenantId, sameShop, parts });
+  const shelf = useShelf({ tenantId, sys, list: false }); // บอร์ดถูกเก็บขณะจอนี้เปิดอยู่: กู้จากที่นี่ได้
+  const openBoard = useOpenBoard();
   useLekaaFabHidden(true);
   if (!sameShop) return null;
   const { data } = ctl;
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: screen === "settings" ? "/kanban/b/[boardId]" : "/kanban/settings/[boardId]", params: { boardId, sys } }));
-  const canAdd = !!add && !!data && add.on(data);
+  const gone = !!data?.archived;
+  const canAdd = !!add && !!data && !gone && add.on(data);
   return (
     <View style={styles.root}>
       <AiryScreen testID={`kanban.${screen}`} topBar={wide ? <SecTopBar zone="systems" activePath={`/app/sys/${sys}`} showPlus={false} /> : undefined}>
@@ -54,16 +60,20 @@ export function SettingsScreen({ boardId, sys, activeTenantId, screen, parts, ti
           <KbTopBar screen={screen} title={title} wide={wide} onBack={back} />
           {!data ? (
             <View style={styles.state}>{ctl.error ? <KbLoadError testID={`kanban.${screen}.load-error`} fail={ctl.error} onRetry={() => void ctl.store.load()} /> : <Loading testID={`kanban.${screen}.loading`} />}</View>
+          ) : gone ? (
+            <ShelvedNote board={{ id: boardId, name: data.name, systemId: sys }} restore={data.canRestore ?? null} ctl={shelf} onRefresh={() => ctl.store.load()} />
           ) : (
             <ScrollView testID={`kanban.${screen}.body`} style={styles.root} contentContainerStyle={[styles.page, { paddingBottom: canAdd ? LIST_PAD : 40 }]} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={ctl.refreshing} onRefresh={() => void ctl.refresh()} tintColor={c.textMuted} />}>
               {children(ctl, data)}
             </ScrollView>
           )}
-          <UndoBar screen={screen} bar={ctl.bar} canUndo={false} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={canAdd ? TOAST_BOTTOM : CTA_BOTTOM} />
+          <ShelfBars ctl={shelf} bottom={canAdd ? TOAST_BOTTOM : gone ? SHELVED_BAR : CTA_BOTTOM} onOpen={openBoard}>
+            <UndoBar stacked screen={screen} bar={ctl.bar} canUndo={false} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={0} />
+          </ShelfBars>
         </View>
         {canAdd && !(wide && add.hide) ? <AddFab testID={`kanban.${screen}.add`} label={add.label} wide={wide} onPress={add.press} /> : null}
       </AiryScreen>
-      {data ? sheet(ctl, data) : null}
+      {data && !gone ? sheet(ctl, data) : null}
     </View>
   );
 }

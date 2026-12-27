@@ -4,7 +4,7 @@ import type { KbColumn } from "./model";
 import type { KbKey } from "./strings";
 import type { AccessPreview, Template } from "./wire";
 
-/** TODO(K5c-notes คำขอ 7): เปิดเมื่อ `boards.restore` เปิดในประตูแอปและมีที่ให้กู้บอร์ด — วันนี้เก็บแล้วเอากลับจากที่ไหนไม่ได้เลย จึงไม่แสดงแถว */
+/** เก็บบอร์ดอยู่ท้ายจอตั้งค่าบอร์ดที่เดียว (K7e · BoardSettings.png) — เมนู ⋯ ไม่มีแถวซ้ำ */
 export const BOARD_RESTORABLE: boolean = false;
 
 /** มีอะไรให้ทำกับคอลัมน์ไหม */
