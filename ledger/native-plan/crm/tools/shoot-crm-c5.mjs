@@ -15,8 +15,9 @@ import { SCENES as R2 } from "./r2-flows.mjs";
 import { SCENES as M } from "./m-flows.mjs";
 import { SCENES as B0, answerB } from "./b-flows.mjs";
 import { SCENES as BR1 } from "./br1-flows.mjs"; // SCENES=br1 = ฉากรอบแก้ R1 ของ C5 ส่วน ข (ผู้ทดสอบ)
-const B = process.env.SCENES === "br1" ? BR1 : B0; // SCENES=b = C5 ส่วน ข · โลกที่มี w.b ตอบด้วย answerB (รุ่นใหม่/รุ่นเก่าแบบเข้มงวด)
-const ISB = process.env.SCENES === "b" || process.env.SCENES === "br1";
+import { SCENES as BR2 } from "./br2-flows.mjs"; // SCENES=br2 = ฉากรอบแก้ R2
+const B = process.env.SCENES === "br2" ? BR2 : process.env.SCENES === "br1" ? BR1 : B0; // SCENES=b = C5 ส่วน ข · โลกที่มี w.b ตอบด้วย answerB (รุ่นใหม่/รุ่นเก่าแบบเข้มงวด)
+const ISB = ["b", "br1", "br2"].includes(process.env.SCENES);
 // SCENES=r1 = ฉากรอบ R1 เท่านั้น · SCENES=all = ทั้งสองชุด · ปริยาย = ชุด C5 เดิม
 const SCENES = ISB ? B : process.env.SCENES === "m" ? M : process.env.SCENES === "r2" ? R2 : process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : process.env.SCENES === "all2" ? [...C5, ...R1, ...R2] : C5;
 
