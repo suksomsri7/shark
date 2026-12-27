@@ -578,7 +578,10 @@ export async function summarizeKanbanPayload(tenantId: string, viewers: readonly
 export async function unseenInKanbanEdit(opId: string, viewer: KanbanToolViewer, added: Record<string, unknown>, tenantId: string, systemId: string): Promise<string | null> {
   const op = kanbanToolOps().find((o) => o.id === opId);
   if (op?.id === CARD_FROM_CHAT_OP.id && "conversationId" in added) return "ไม่พบบทสนทนานี้"; // ห้องต้นทางเปลี่ยนไม่ได้ (สิทธิ์อ่านแชทไม่ได้ตรวจที่นี่)
-  return op ? unseenTarget({ op, input: added, params: {}, args: {} }, tenantId, systemId, viewer) : null;
+  if (!op) return null;
+  const prepared: Prepared = { op, input: added, params: {}, args: {} };
+  // แก้ใบข้อเสนอให้ชี้บอร์ดในคลัง = ปฏิเสธตอนแก้ ไม่ปล่อยไปล้ม 409 ตอนคนกดยืนยัน (ด่านเดียวกับตอนเสนอ)
+  return (await unseenTarget(prepared, tenantId, systemId, viewer)) ?? (await shelvedTarget(prepared, tenantId, systemId, viewer));
 }
 
 /**
