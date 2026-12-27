@@ -498,15 +498,9 @@ export async function executeProposal(
     if (bNote) return { ok: false, note: bNote };
   }
 
-  // AIGAP ก16 รอบ 2 ▸ สร้างนัด/ออกบัตรคิว: เลือกสาขาตามสิทธิ์คนกดก่อนจองใบ — ไม่ผ่าน = คง PENDING ให้คนที่ทำสาขานั้นได้กดต่อ · dispatch เลือกซ้ำด้วยตัวเดียวกัน ◂
-  if (row.kind === "booking_create_appointment" || row.kind === "queue_issue_ticket") {
-    try {
-      await confirmerUnit(ctx.tenantId, m, row.kind, payloadObj.unitName);
-    } catch (e) {
-      if (e instanceof UnitNotChosen) return { ok: false, note: e.message };
-      throw e;
-    }
-  }
+  // AIGAP ก16 · AIGAP2 ▸ งานที่ผูกสาขา: ตรวจสาขาด้วยสิทธิ์คนกดก่อนจองใบ — ไม่ผ่าน = คง PENDING ให้คนที่ทำสาขานั้นได้กดต่อ · dispatch ตรวจซ้ำด้วยตัวเดียวกัน ◂
+  const branchNote = await branchGateNote(ctx.tenantId, m, row.kind, payloadObj);
+  if (branchNote) return { ok: false, note: branchNote };
 
   // ── ยืนยัน 2 ชั้น สำหรับรายการลบ/ยกเลิกถาวร (DESTRUCTIVE) ──
   // ชั้นแรก (ไม่มี confirm2x) → คง PENDING ไม่ทำจริง แจ้ง UI ให้ถามยืนยันอีกครั้ง
@@ -1100,8 +1094,8 @@ async function dispatch(
     const p = payload as PosCreateSalePayload;
     const system = await resolveSystem(tenantId, "POS");
     if (!system) throw new Error("ยังไม่ได้เปิดระบบขายหน้าร้าน (POS)");
-    // resolve unit ที่ผูก POS ได้ (ทุก type) — หน่วยเดียวใช้เลย · หลายหน่วยไม่ระบุ = throw ไทย + รายชื่อ
-    const unit = await resolveUnit(tenantId, { unitName: p.unitName, label: "จุดขาย" });
+    // resolve unit ที่ผูก POS ได้ (ทุก type) — หน่วยเดียวใช้เลย · หลายหน่วยไม่ระบุ = throw ไทย + รายชื่อ (เฉพาะที่คนกดเข้าได้ · AIGAP2)
+    const unit = await confirmerUnit(tenantId, m, kind, p.unitName);
     const lines = (Array.isArray(p.lines) ? p.lines : []).map((l) => ({
       name: String(l?.name ?? "").trim() || "รายการ",
       qty: Math.round(Number(l?.qty)),
@@ -1179,7 +1173,7 @@ async function dispatch(
 
   if (kind === "hotel_create_reservation") {
     const p = payload as HotelCreateReservationPayload;
-    const unit = await resolveUnit(tenantId, { type: "HOTEL", unitName: p.unitName, label: "โรงแรม/ที่พัก" });
+    const unit = await confirmerUnit(tenantId, m, kind, p.unitName); // AIGAP2 ◂
     const wantRt = String(p.roomTypeName ?? "").trim();
     const roomTypes = await prisma.hotelRoomType.findMany({
       where: { tenantId, unitId: unit.id, active: true },
@@ -1364,7 +1358,7 @@ async function dispatch(
 
   if (kind === "school_enroll") {
     const p = payload as SchoolEnrollPayload;
-    const unit = await resolveUnit(tenantId, { type: "SCHOOL", unitName: p.unitName, label: "โรงเรียน/สถาบัน" });
+    const unit = await confirmerUnit(tenantId, m, kind, p.unitName); // AIGAP2 ◂
     const wantCourse = String(p.courseName ?? "").trim();
     const courses = await prisma.schoolCourse.findMany({
       where: { tenantId, unitId: unit.id, active: true },
@@ -1424,7 +1418,7 @@ async function dispatch(
 
   if (kind === "clinic_create_patient") {
     const p = payload as ClinicCreatePatientPayload;
-    const unit = await resolveUnit(tenantId, { type: "CLINIC", unitName: p.unitName, label: "คลินิก" });
+    const unit = await confirmerUnit(tenantId, m, kind, p.unitName); // AIGAP2 ◂
     const name = String(p.name ?? "").trim();
     await clinicSvc.createPatient(
       { tenantId, unitId: unit.id },
@@ -1439,7 +1433,7 @@ async function dispatch(
 
   if (kind === "rental_create_booking") {
     const p = payload as RentalCreateBookingPayload;
-    const unit = await resolveUnit(tenantId, { type: "RENTAL", unitName: p.unitName, label: "จุดให้เช่า" });
+    const unit = await confirmerUnit(tenantId, m, kind, p.unitName); // AIGAP2 ◂
     const wantAsset = String(p.assetName ?? "").trim();
     const assets = await prisma.rentalAsset.findMany({
       where: { tenantId, unitId: unit.id, active: true },
@@ -1656,7 +1650,7 @@ async function dispatch(
 
   if (kind === "restaurant_close_bill") {
     const p = payload as RestaurantCloseBillPayload;
-    const unit = await resolveUnit(tenantId, { type: "RESTAURANT", unitName: p.unitName, label: "ร้านอาหาร" });
+    const unit = await confirmerUnit(tenantId, m, kind, p.unitName); // AIGAP2 ◂
     // POS P2.14 ▸ LEG-3 มติ 1: สาขาที่ผูก POS ⇒ ผู้ช่วยปิดบิลทางเดิมไม่ได้ (POS_LINKED — ทางเดิมไม่มีล็อกโต๊ะ/แผนแยกบิลของ POS · ปิดบิลที่ POS › โต๊ะ) ·
     //   ค้นไม่ได้ = ปฏิเสธ (fail-closed · ทางเงิน) · สาขาไม่ผูก POS = ทางเดิม
     if (await (await import("@/lib/modules/pos/legacy-door")).posLinkedLegacyDoor(tenantId, unit.id, { write: true }))
@@ -2029,63 +2023,89 @@ async function dispatchBookingRefundDeposit(tenantId: string, payload: Record<st
   return r.duplicated ? "มัดจำของนัดนี้คืนไปแล้ว — ไม่คืนซ้ำ" : `คืนมัดจำ ${baht} บาทเรียบร้อยแล้ว`;
 }
 
-// resolve หน่วยธุรกิจ (BusinessUnit) ที่จะทำรายการ — Phase B1
-// - type ไม่ระบุ = ทุกประเภท (เช่น POS ผูกกับหน่วยประเภทไหนก็ได้) · ระบุ = กรองเฉพาะประเภทนั้น
-// - ระบุ unitName → match ชื่อบางส่วน (contains) หรือชื่อตรง · ไม่เจอ = throw ไทย + รายชื่อที่มี
-// - ไม่ระบุ unitName และมีหน่วยเดียว → ใช้เลย · หลายหน่วย → throw ไทยชวนระบุ + รายชื่อ (LLM เอาไป ask_clarify ต่อ)
-async function resolveUnit(
-  tenantId: string,
-  opts: { type?: UnitType; unitName?: string; label: string },
-): Promise<{ id: string; name: string }> {
-  const units = await prisma.businessUnit.findMany({
-    where: { tenantId, status: "ACTIVE", ...(opts.type ? { type: opts.type } : {}) },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, name: true },
-  });
-  if (units.length === 0) throw new Error(`ยังไม่มี${opts.label}ในร้าน`);
-  const wanted = String(opts.unitName ?? "").trim();
-  if (wanted) {
-    const hit = units.find((u) => u.name.includes(wanted)) ?? units.find((u) => u.name.trim() === wanted);
-    if (!hit) throw new Error(`ไม่พบ${opts.label} "${wanted}" — ที่มี: ${units.map((u) => u.name).join(", ")}`);
-    return hit;
-  }
-  if (units.length === 1) return units[0];
-  throw new Error(`มีหลายสาขา กรุณาระบุ${opts.label} — ที่มี: ${units.map((u) => u.name).join(", ")}`);
-}
-
-/** AIGAP ก16 ▸ เลือกสาขาไม่ได้ — ข้อความไทยพร้อมแสดง (executeProposal คืนใบเป็น PENDING) */
+/** AIGAP ก16 ▸ เลือกสาขา/แถวตามสิทธิ์คนกดไม่ได้ — ข้อความไทยพร้อมแสดง (executeProposal คง PENDING) */
 class UnitNotChosen extends Error {}
 
+/** AIGAP2 ▸ kind ที่เลือกสาขาจากชื่อ (`payload.unitName`) → ชนิดกิจการ (ไม่ระบุ = ทุกชนิด) + คำเรียกในข้อความ ◂ */
+const UNIT_KINDS: Readonly<Record<string, { type?: UnitType; label: string }>> = {
+  booking_create_appointment: { type: "BOOKING", label: "ร้านรับจองนัด" },
+  queue_issue_ticket: { type: "QUEUE", label: "จุดออกบัตรคิว" },
+  hotel_create_reservation: { type: "HOTEL", label: "โรงแรม/ที่พัก" },
+  school_enroll: { type: "SCHOOL", label: "โรงเรียน/สถาบัน" },
+  clinic_create_patient: { type: "CLINIC", label: "คลินิก" },
+  rental_create_booking: { type: "RENTAL", label: "จุดให้เช่า" },
+  restaurant_close_bill: { type: "RESTAURANT", label: "ร้านอาหาร" },
+  pos_create_sale: { label: "จุดขาย" }, // สาขาต้องผูก POS ด้วย — ตรวจต่อที่ assertLegacySaleAllowed
+};
+
+/** AIGAP2 ▸ คนกดทำงานนี้ที่สาขานี้ได้ไหม = ด่านของปุ่มเว็บ (requireUnit + assertCan @unit = KIND_ACCESS เติมสาขา · ระบบจองใช้ตัวตัดสินของโมดูล) ◂ */
+function canAtUnit(m: MembershipCtx, kind: string, unitId: string): boolean {
+  if (kind === "booking_create_appointment") return canBookingAction(m, unitId, "bookForCustomerAction");
+  const access = KIND_ACCESS[kind];
+  return !!access && evaluate(m, { ...access, unitId });
+}
+
 /**
- * AIGAP ก16 ▸ สาขาของข้อเสนอสร้างนัด/ออกบัตรคิว = สาขาที่ "คนกดยืนยัน" กดปุ่มเดียวกันบนเว็บได้ (bookForCustomerAction · issueTicketAction)
+ * AIGAP ก16 ▸ เลือกสาขาจากชื่อ โดยเห็นเฉพาะสาขาที่ `can` ยอม — ใช้ทั้งคนกดยืนยัน (`confirmerUnit`) และผู้เสนอ (tools.ts)
  * - ไม่เดา: ร้านหลายสาขารับเฉพาะชื่อตรงตัว ("สาขา 1" ที่ปิดไปแล้วต้องไม่ลง "สาขา 10") · ไม่ระบุ/คำบางส่วนใช้ได้เมื่อร้านมีสาขาเดียว
- * - สาขาที่คนกดทำไม่ได้: ไม่ถูกเลือก · ไม่มีชื่อในข้อความ · ระบุมาตรง ๆ = ข้อความเดียวกับชื่อที่ไม่มีจริง ◂
+ * - สาขาที่ `can` ไม่ยอม: ไม่ถูกเลือก · ไม่มีชื่อในข้อความ · ระบุมาตรง ๆ = ข้อความเดียวกับชื่อที่ไม่มีจริง
+ * `total` = จำนวนสาขาที่เปิดอยู่ของชนิดนี้ทั้งร้าน ◂
  */
-async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kind: "booking_create_appointment" | "queue_issue_ticket", unitName: unknown): Promise<{ id: string; name: string }> {
-  if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
-  const booking = kind === "booking_create_appointment";
-  const label = booking ? "ร้านรับจองนัด" : "จุดออกบัตรคิว";
-  const can = (u: { id: string }) => (booking ? canBookingAction(m, u.id, "bookForCustomerAction") : evaluate(m, { ...KIND_ACCESS.queue_issue_ticket!, unitId: u.id }));
+export async function chooseUnit(tenantId: string, kind: string, unitName: unknown, can: (unitId: string) => boolean, again = ""): Promise<{ total: number; unit?: { id: string; name: string }; note: string }> {
+  const { type, label } = UNIT_KINDS[kind]!;
   const all = await prisma.businessUnit.findMany({
-    where: { tenantId, status: "ACTIVE", type: booking ? "BOOKING" : "QUEUE" },
+    where: { tenantId, status: "ACTIVE", ...(type ? { type } : {}) },
     orderBy: { createdAt: "asc" },
     select: { id: true, name: true },
   });
-  const mine = all.filter(can);
-  if (mine.length === 0) throw new UnitNotChosen(`ยังไม่มี${label}ในร้านที่คุณทำรายการนี้ได้`);
+  const total = all.length;
+  const mine = all.filter((u) => can(u.id));
+  if (mine.length === 0) return { total, note: `ยังไม่มี${label}ในร้านที่คุณทำรายการนี้ได้` };
   const names = (units: { name: string }[]) => units.map((u) => u.name).join(", ");
-  const AGAIN = " · ใบนี้แก้ชื่อสาขาไม่ได้ ให้สั่งใหม่พร้อมชื่อสาขาเต็ม";
   const wanted = String(unitName ?? "").trim();
   if (!wanted) {
-    if (all.length === 1) return mine[0]!;
-    throw new UnitNotChosen(`มีหลายสาขา กรุณาระบุ${label} — ที่มี: ${names(mine)}${AGAIN}`);
+    if (total === 1) return { total, unit: mine[0]!, note: "" };
+    return { total, note: `มีหลายสาขา กรุณาระบุ${label} — ที่มี: ${names(mine)}${again}` };
   }
   // คำบางส่วน: เฉพาะร้านสาขาเดียว และไม่ใช่ชื่อเต็มของที่อื่นในร้าน (สาขาที่ปิดแล้ว · กิจการคนละชนิด) — ชื่อเต็มของที่อื่น = หมายถึงที่นั่น
-  const partial = all.length === 1 && !(await prisma.businessUnit.findMany({ where: { tenantId }, select: { name: true } })).some((u) => u.name.trim() === wanted);
-  const ok = mine.filter((u) => u.name.trim() === wanted || (partial && u.name.includes(wanted)));
-  if (ok.length === 0) throw new UnitNotChosen(`ไม่พบ${label} "${wanted}" — ที่มี: ${names(mine)}${AGAIN}`);
-  if (ok.length > 1) throw new UnitNotChosen(`มีสาขาชื่อ "${wanted}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง`);
-  return ok[0]!;
+  const partial = total === 1 && !(await prisma.businessUnit.findMany({ where: { tenantId }, select: { name: true } })).some((u) => u.name.trim() === wanted);
+  let ok = mine.filter((u) => u.name.trim() === wanted || (partial && u.name.includes(wanted)));
+  if (ok.length > 1 && kind === "pos_create_sale") {
+    // จุดขายเป็นกิจการได้ทุกชนิด ชื่อจึงซ้ำกันข้ามชนิดได้ — ขายได้เฉพาะแห่งที่ผูก POS
+    const linked = await prisma.appSystemUnit.findMany({ where: { tenantId, type: "POS", unitId: { in: ok.map((u) => u.id) } }, select: { unitId: true } });
+    const sells = ok.filter((u) => linked.some((l) => l.unitId === u.id));
+    if (sells.length > 0) ok = sells;
+  }
+  if (ok.length === 0) return { total, note: `ไม่พบ${label} "${wanted}" — ที่มี: ${names(mine)}${again}` };
+  if (ok.length > 1) return { total, note: `มีสาขาชื่อ "${wanted}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง` };
+  return { total, unit: ok[0]!, note: "" };
+}
+
+const ASK_AGAIN = " · ใบนี้แก้ชื่อสาขาไม่ได้ ให้สั่งใหม่พร้อมชื่อสาขาเต็ม";
+
+/** AIGAP ก16 ▸ สาขาของข้อเสนอ = สาขาที่ "คนกดยืนยัน" กดปุ่มเดียวกันบนเว็บได้ (`canAtUnit`) — เลือกไม่ได้ = UnitNotChosen ◂ */
+async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kind: string, unitName: unknown): Promise<{ id: string; name: string }> {
+  if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
+  const r = await chooseUnit(tenantId, kind, unitName, (unitId) => canAtUnit(m, kind, unitId), ASK_AGAIN);
+  if (r.total === 0 && m.role === "OWNER") throw new UnitNotChosen(`ยังไม่มี${UNIT_KINDS[kind]!.label}ในร้าน`); // เจ้าของเห็นทุกสาขา = ไม่มีจริง (ข้อความเดิม)
+  if (!r.unit) throw new UnitNotChosen(r.note);
+  return r.unit;
+}
+
+/**
+ * AIGAP2 ▸ ด่านสาขาก่อนจองใบ/ก่อนเริ่มแผน: เลือกสาขาด้วยสิทธิ์คนกด — ไม่ผ่าน = ข้อความไทย (ใบคง PENDING ให้คนที่ทำสาขานั้นได้กดต่อ) ·
+ *   null = ผ่าน หรือ kind นี้ไม่ผูกสาขา · dispatch เลือกซ้ำด้วยตัวเดียวกัน ◂
+ */
+export async function branchGateNote(tenantId: string, m: MembershipCtx, kind: string, payload: unknown): Promise<string | null> {
+  const p = (payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {}) as Record<string, unknown>;
+  try {
+    // ร้านไม่มีระบบ POS = ให้ dispatch ตอบเรื่องนั้นก่อนเหมือนเดิม
+    if (UNIT_KINDS[kind] && (kind !== "pos_create_sale" || (await resolveSystem(tenantId, "POS")))) await confirmerUnit(tenantId, m, kind, p.unitName);
+    return null;
+  } catch (e) {
+    if (e instanceof UnitNotChosen) return e.message;
+    throw e;
+  }
 }
 
 // resolve ระบบของ tenant ตามประเภท (null = ยังไม่เปิด) — AppSystem เป็น tenant-scoped

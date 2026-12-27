@@ -42,7 +42,7 @@ import { inventoryReadTools } from "./tools-inventory";
 import { bookingWriteTools } from "./tools-write-booking"; // MCP batch B ▸ เสนอ (ข้อเสนอให้คนกด) ◂
 import { chatWriteTools, meetingWriteTools } from "./tools-write-chat";
 import { miscWriteTools } from "./tools-write-misc";
-import { createProposal, isKnownKind as isKnownKindName, type ProposalKind } from "./proposals";
+import { chooseUnit, createProposal, isKnownKind as isKnownKindName, type ProposalKind } from "./proposals";
 import { chatSendBodyMax } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import { createPlan } from "./plans";
@@ -126,6 +126,12 @@ async function findSystem(tenantId: string, type: SystemType): Promise<{ id: str
 const unitWhere = (actor: AiActor): { unitId?: { in: string[] } } => {
   const s = actorBranches(actor);
   return s === null ? {} : { unitId: { in: s } };
+};
+
+/** AIGAP2 ▸ ผู้เสนอเปิดสาขานี้ได้ไหม (ความหมายเดียวกับ unitWhere) ◂ */
+const seesUnit = (actor: AiActor, unitId: string): boolean => {
+  const s = actorBranches(actor);
+  return s === null || s.includes(unitId);
 };
 
 /**
@@ -1180,10 +1186,9 @@ const posCreateSale: AiTool = {
     const grand = lines.reduce((s, l) => s + l.unitPriceSatang * l.qty, 0);
     const baht = (grand / 100).toLocaleString("th-TH");
     const payLabel = payType === "TRANSFER" ? "โอน" : payType === "PROMPTPAY" ? "พร้อมเพย์" : "เงินสด";
-    // H2-R1 ข้อ 2 (M6) ▸ การ์ดแจกแจงทุกบรรทัด + สาขาที่บิลจะไปอยู่ (หาแบบเดียวกับตอนลงมือ: ชื่อที่ระบุ หรือสาขาเดียวของร้าน) ◂
-    const units = await prisma.businessUnit.findMany({ where: { tenantId: ctx.tenantId, status: "ACTIVE" }, orderBy: { createdAt: "asc" }, select: { name: true } });
-    const unit = unitName ? units.find((u) => u.name.includes(unitName)) : units.length === 1 ? units[0] : undefined;
-    const unitLine = `สาขา: ${cardText(unit?.name) || (unitName ? `ไม่พบสาขาชื่อ "${cardText(unitName)}"` : units.length === 0 ? "ร้านยังไม่มีสาขา" : "ยังไม่ได้ระบุ (ร้านมีหลายสาขา — ยืนยันไม่ได้จนกว่าจะเสนอใหม่พร้อมชื่อสาขา)")}`;
+    // H2-R1 ข้อ 2 (M6) ▸ การ์ดแจกแจงทุกบรรทัด + สาขาที่บิลจะไปอยู่ (ตัวเลือกสาขาตัวเดียวกับตอนลงมือ · AIGAP2: เฉพาะสาขาที่ผู้เสนอเข้าได้) ◂
+    const { unit, total } = await chooseUnit(ctx.tenantId, "pos_create_sale", unitName, (id) => seesUnit(ctx.actor, id));
+    const unitLine = `สาขา: ${cardText(unit?.name) || (unitName ? `ไม่พบสาขาชื่อ "${cardText(unitName)}"` : total === 0 ? "ร้านยังไม่มีสาขา" : total === 1 ? "ไม่พบสาขาที่คุณเข้าได้" : "ยังไม่ได้ระบุ (ร้านมีหลายสาขา — ยืนยันไม่ได้จนกว่าจะเสนอใหม่พร้อมชื่อสาขา)")}`;
     const lineText = lines.map((l) => `- ${cardText(l.name)} ${l.qty.toLocaleString("th-TH")} × ${bahtText2(l.unitPriceSatang)} = ${bahtText2(l.qty * l.unitPriceSatang)} บาท`);
     const summary = [`เปิดบิลขาย ${baht} บาท (${lines.length} รายการ · ${payLabel})${memberLabel}`, unitLine, ...lineText].join("\n");
     return propose(ctx, "pos_create_sale", summary, payload);
