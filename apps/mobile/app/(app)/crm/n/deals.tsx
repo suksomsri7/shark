@@ -12,7 +12,8 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { DealsCanvas } from "@/src/features/crm/DealsCanvas";
 import { money } from "@/src/features/crm/format";
-import { openCount, totalOf } from "@/src/features/crm/model";
+import { blankBoard } from "@/src/features/crm/dealsStore";
+import { openCount } from "@/src/features/crm/model";
 import { MoveSheets } from "@/src/features/crm/MoveSheets";
 import { fabShown } from "@/src/features/crm/panel";
 import { useSidePanels } from "@/src/features/crm/SidePanels";
@@ -104,8 +105,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   const canAdd = allowed(data?.can?.create);
   const stage = cols[Math.min(page, cols.length - 1)];
   const sheetOpen = choosing || menu || !!d.ask || side.sheetOpen;
-  // ไม่มีดีลให้เห็นเลยสักใบ (รวมของคนอื่นที่คนนี้มองเห็น) = จอว่างพร้อมปุ่มเริ่ม
-  const blank = !!data && cols.length > 0 && totalOf(cols) === 0 && !d.canTeam;
+  const blank = !!data && blankBoard(data);
   const add = () => router.push({ pathname: "/crm/n/new-deal", params: { ...(d.systemId ? { sys: d.systemId } : {}), ...(data ? { pl: data.pipelineId } : {}) } });
   const open = (id: string) => {
     if (wide) setPage(Math.max(0, cols.findIndex((x) => x.cards.some((k) => k.id === id)))); // จอแคบลงทีหลัง = เปิดขั้นของดีลนั้น

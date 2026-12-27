@@ -1,4 +1,4 @@
-// ตัวกรองของแท็บลูกค้า: "ของฉัน / ทั้งทีม" + รวมที่เก็บเข้าคลัง — กติกาเดียวกับจอดีล (whose.ts): ไม่เดาจากบทบาท ดูจากคำตอบ
+// ตัวกรองของแท็บลูกค้า: "ของฉัน / ทั้งทีม" + รวมที่เก็บเข้าคลัง — กติกาเดียวกับจอดีล (whose.ts): ไม่เดาจากบทบาท ดูจากคำตอบ · ธง `seesOthers` มา = ใช้ธง ไม่ถามเพิ่ม
 //   ของตัวเองเป็นศูนย์ = รอคำตอบทั้งทีมก่อน (ห้ามบอกว่า "ยังไม่มีลูกค้า" ก่อนรู้) · ทีมมีและผู้ใช้ยังไม่ได้เลือกเอง = เปิดเป็น "ทั้งทีม" ให้เลย (มติเจ้าของ 26 ธ.ค.)
 //   ป้ายบนจออ่านจาก `meta` ของแถวที่แสดงเท่านั้น · เปลี่ยนไม่สำเร็จ = กลับไปขอแบบที่อยู่บนจอ — ล้วน ไม่แตะ React
 import type { Memo } from "./remember";
@@ -7,7 +7,7 @@ import type { Whose } from "./whose";
 export type Meta = { whose: Whose; archived: boolean };
 type Row = { ownerId: string | null };
 type Ask = { q: string; cursor?: string; owner?: string; archived: boolean; take?: number };
-export type Page<T> = { items: T[]; next: string | null };
+export type Page<T> = { items: T[]; next: string | null; /** ธง `seesOthers` · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */ others?: boolean };
 export type PageMeta<T> = Page<T> & { meta: Meta };
 
 const PROBE_TAKE = 100;
@@ -67,6 +67,12 @@ export class CustomerView {
     try {
       if (!me || want.whose === "team") return { ...(await get()), meta: want };
       const mine = await get(me);
+      if (mine.others !== undefined) {
+        this.team = mine.others;
+        if (a.q || mine.items.length || !mine.others || this.chosen) return { ...mine, meta: want };
+        const all = await get(); // ของตัวเองไม่มี: ขอชุดของทีมมาแสดง (มติเจ้าของ)
+        return sawOthers(all.items, me) ? { ...all, meta: { ...want, whose: "team" } } : { ...mine, meta: want };
+      }
       if (a.q) return { ...mine, meta: want };
       if (!mine.items.length) {
         const all = await get(); // ถามไม่ได้ = โหลดไม่สำเร็จทั้งครั้ง (มีปุ่มลองใหม่)

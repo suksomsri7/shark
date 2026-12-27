@@ -237,13 +237,15 @@ export const leadOf = (x: ApiPerson): Lead => {
   const p = personOf(x);
   return { id: p.id, name: p.name, source: p.source, createdAt: p.createdAt, canCall: !!p.phone };
 };
-export type ApiPeople = { items: ApiPerson[]; nextCursor: string | null };
+export type ApiPeople = { items: ApiPerson[]; nextCursor: string | null; /** C2b */ seesOthers?: boolean };
+/** หน้าของรายการลูกค้า/บริษัท · `others` = มีสิทธิ์ดูของคนอื่น (ไม่มา = ไม่มีคีย์) */
+export const pageOf = <A, T>(r: { items: A[]; nextCursor: string | null; seesOthers?: boolean }, one: (x: A) => T): { items: T[]; next: string | null; others?: boolean } => ({ items: r.items.map(one), next: r.nextCursor, ...(typeof r.seesOthers === "boolean" ? { others: r.seesOthers } : {}) });
 
 /** บริษัทในรายการ (op companies.list) — 🔴 openDealCount ในรายการเป็นตัวเลขแคชของเซิร์ฟเวอร์ (หน้ารายตัวใช้ kpis) */
 export type ApiFirm = { id: string; name: string; industry?: string | null; openDealCount?: number; archivedAt?: string | null; ownerUserId?: string | null };
 export type Firm = { id: string; name: string; industry: string | null; openDeals: number; archived: boolean; ownerId: string | null };
 export const firmOf = (x: ApiFirm): Firm => ({ id: x.id, name: x.name, industry: blank(x.industry), openDeals: x.openDealCount ?? 0, archived: !!x.archivedAt, ownerId: x.ownerUserId ?? null });
-export type ApiFirms = { items: ApiFirm[]; total: number; nextCursor: string | null };
+export type ApiFirms = { items: ApiFirm[]; total: number; nextCursor: string | null; /** C2b */ seesOthers?: boolean };
 
 export type DealRow = { id: string; title: string; stage: string; kind: StageKind; valueSatang: number };
 export type ConsentChannel = { channel: string; label: string; granted: boolean | null; /** บันทึกล่าสุดเมื่อไร (ใช้กันเขียนทับ) */ at?: string | null };

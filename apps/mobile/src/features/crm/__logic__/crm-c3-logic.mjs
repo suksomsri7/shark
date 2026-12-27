@@ -1712,4 +1712,24 @@ async function guardRig(sv) {
   for (const f of readdirSync(CRM).filter((x) => /\.tsx?$/.test(x))) assert.ok(!/AsyncStorage|SecureStore|expo-file-system|MMKV|localStorage|console\.log/.test(src(f)), `${f} ห้ามเก็บถาวร/log`);
   ok("C5b-3 a phone number that came with the row is dialled directly; masked or missing = asked on press as before");
 }
+// 2: "ของฉัน / ทั้งทีม" จากธง seesOthers
+{
+  const rig = (o) => { const calls = [], cols = (k) => [S("a", "OPEN", Array.from({ length: k }, (_, i) => card(`${i}`)))]; const reader = new m.whose.WhoseReader({ me: async () => ("me" in o ? o.me : "u1"), board: async (owner) => { calls.push(owner ?? "all"); if (!owner) await tick(); return { pipelineId: "p", cols: cols(owner ? o.mine : o.all), ...(o.sees === undefined ? {} : { can: { seesOthers: o.sees } }) }; }, onTeam: () => st.teamSeen() }); const st = new DealsStore({ board: () => reader.read(), send: async () => {}, missingOf, newKey: () => "k", nowMs: () => 0, sleep: async () => {}, onData() {}, onNotice() {}, onAsk() {}, onLoadError() {}, onWritten() {}, onShown: (w) => reader.shown(w), hidden: () => false, onLate() {} }); return { st, o, calls, load: async () => { await st.live.load(); await settle(); return [st.data.whose, st.data.canTeam, m.dealsStore.blankBoard(st.data)]; }, pick: (w) => reader.pick(w) }; };
+  let r = rig({ mine: 2, all: 5, sees: true }); assert.deepEqual(await r.load(), ["mine", true, false]); assert.deepEqual(r.calls, ["u1"], "ไม่ถามทั้งทีมเผื่อ");
+  r = rig({ mine: 2, all: 2, sees: false }); assert.deepEqual(await r.load(), ["mine", false, false]); assert.deepEqual(r.calls, ["u1"]); r = rig({ mine: 0, all: 0, sees: false }); assert.deepEqual(await r.load(), ["mine", false, true]); assert.deepEqual(r.calls, ["u1"], "เห็นได้แค่ของตัวเอง = ว่างจริง");
+  // ของตัวเองไม่มี ทีมมี = เปิดทั้งทีมให้ (มติเจ้าของ) · เลือกเองแล้วไม่ดึงกลับและไม่ถามเพิ่ม · ทั้งทีมก็ไม่มี = จอว่างพร้อมปุ่มเริ่ม
+  r = rig({ mine: 0, all: 3, sees: true }); assert.deepEqual(await r.load(), ["team", true, false]); assert.deepEqual(r.calls, ["u1", "all"]); r.pick("mine"); r.calls.length = 0; assert.deepEqual(await r.load(), ["mine", true, false]); assert.deepEqual(r.calls, ["u1"]);
+  r = rig({ mine: 0, all: 0, sees: true }); assert.deepEqual(await r.load(), ["mine", true, true]); r.pick("team"); assert.deepEqual(await r.load(), ["team", true, true]); r.o.all = 1; assert.deepEqual(await r.load(), ["team", true, false], "มีดีลแล้ว = เลิกว่าง");
+  r = rig({ mine: 1, all: 5, sees: true }); await r.load(); r.o.sees = false; assert.deepEqual(await r.load(), ["mine", false, false], "ธงเปลี่ยน = ตัวเลือกหายตาม"); r = rig({ me: null, mine: 0, all: 4, sees: true }); assert.deepEqual(await r.load(), ["team", false, false]);
+  // ธงไม่มา = ถามเทียบเองแบบเดิม
+  r = rig({ mine: 2, all: 5 }); assert.deepEqual(await r.load(), ["mine", true, false]); assert.deepEqual(r.calls, ["u1", "all"]); r = rig({ mine: 0, all: 0 }); assert.deepEqual(await r.load(), ["mine", false, true]); assert.deepEqual(r.calls, ["u1", "all"]);
+  // ลูกค้า · บริษัท
+  const C = (sees, mine, all) => customerRig((a) => ({ ...pageOf(a.owner ? mine : all), ...(sees === undefined ? {} : { others: sees }) })), see = (x) => [x.ps.state.meta.whose, x.view.team, x.calls.length];
+  let c = C(true, [row("1")], [row("1"), row("2", "z")]); await c.ps.reload(); await settle(); assert.deepEqual(see(c), ["mine", true, 1]); c = C(false, [row("1")], []); await c.ps.reload(); await settle(); assert.deepEqual(see(c), ["mine", false, 1]); c = C(false, [], []); await c.ps.reload(); await settle(); assert.deepEqual([...see(c), c.see()], ["mine", false, 1, "empty"]);
+  c = C(true, [], [row("2", "z")]); await c.ps.reload(); await settle(); assert.deepEqual(see(c), ["team", true, 2]); await c.pick({ whose: "mine" }); assert.deepEqual(see(c), ["mine", true, 3], "เลือกเองแล้ว = ไม่ถามเพิ่ม"); c = C(true, [], []); await c.ps.reload(); await settle(); assert.deepEqual([...see(c), c.see()], ["mine", true, 2, "empty"]);
+  c = C(true, [], [row("2", "z")]); await c.type("ก"); assert.deepEqual(see(c), ["mine", true, 1], "ระหว่างค้น ไม่สลับเป็นทั้งทีมให้เอง"); c = C(undefined, [row("1")], [row("1"), row("2", "z")]); await c.ps.reload(); await settle(); assert.deepEqual(see(c), ["mine", true, 2], "ธงไม่มา = เดิม");
+  await withServer((x) => ({ data: { items: [], total: 0, nextCursor: null, ...(x.path.includes("owner=new") ? { seesOthers: false } : {}) } }), async () => { for (const f of ["people", "firms"]) { assert.deepEqual(await m.api.crmApi[f](SC, { owner: "new" }), { items: [], next: null, others: false }); assert.deepEqual(await m.api.crmApi[f](SC, { owner: "old" }), { items: [], next: null }); } });
+  uses("../../../app/(app)/crm/n/deals.tsx", "blankBoard(data)");
+  ok("C5b-2 mine/team comes from the server's flag with no extra request; without the flag = as before");
+}
 console.log(n, "groups passed");

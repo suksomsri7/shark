@@ -10,7 +10,7 @@ import type { ConsentWas } from "./expected";
 import { CALL_MS, codeOf, inProgress, isClash, keyring, statusOf, unsureOf, withDeadline } from "./net";
 import { crmTranslate } from "./strings";
 import { canOf, type ActCan } from "./viewerCan";
-import { actOf, boardOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, hitsOf, leadOf, missingFieldOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type Act, type ApiAct, type ApiActivity, type ApiBoard, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiSearch, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Firm, type Found, type Hit, type Lead, type LeadStatus, type LostReason, type Owner, type Person, type PhoneRead, type StageField, type TodayTask } from "./wire";
+import { actOf, boardOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, hitsOf, leadOf, missingFieldOf, pageOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type Act, type ApiAct, type ApiActivity, type ApiBoard, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiSearch, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Found, type Hit, type Lead, type LeadStatus, type LostReason, type Owner, type PhoneRead, type StageField, type TodayTask } from "./wire";
 
 export class CrmApiError extends ApiError {
   constructor(
@@ -157,15 +157,9 @@ export const crmApi = {
     return { items: r.items.map(leadOf), more: !!r.nextCursor };
   },
   /** op contacts.list */
-  people: async (s: Scope, q: ListAsk, signal?: AbortSignal): Promise<{ items: Person[]; next: string | null }> => {
-    const r = await call<ApiPeople>(s, "GET", "/contacts", { query: listQuery(q), signal });
-    return { items: r.items.map(personOf), next: r.nextCursor };
-  },
+  people: async (s: Scope, q: ListAsk, signal?: AbortSignal) => pageOf(await call<ApiPeople>(s, "GET", "/contacts", { query: listQuery(q), signal }), personOf),
   /** op companies.list */
-  firms: async (s: Scope, q: ListAsk, signal?: AbortSignal): Promise<{ items: Firm[]; next: string | null }> => {
-    const r = await call<ApiFirms>(s, "GET", "/companies", { query: listQuery(q), signal });
-    return { items: r.items.map(firmOf), next: r.nextCursor };
-  },
+  firms: async (s: Scope, q: ListAsk, signal?: AbortSignal) => pageOf(await call<ApiFirms>(s, "GET", "/companies", { query: listQuery(q), signal }), firmOf),
   /** op contacts.get + activities.list (งานค้างของลูกค้า · อ่านไม่ได้ = ไม่แสดงหมวดงาน) · ส่ง `tasks` มา = ใช้ชุดเดิม ไม่ถามงานซ้ำ */
   contact: async (s: Scope, contactId: string, tasks?: ContactFetch["tasks"], /** ธงของงานชุดเดิม */ acts?: ActCan): Promise<ContactFetch> => {
     const get = call<ApiContact360>(s, "GET", `/contacts/${id(contactId)}`);

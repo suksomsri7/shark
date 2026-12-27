@@ -1,14 +1,16 @@
 // สถานะของจอดีล: จอ = base (เซิร์ฟเวอร์ยืนยันแล้ว) + คำสั่งย้ายที่ยังไม่รู้ผล (moves.ops) เสมอ — ล้วน ไม่แตะ React
 import { Live } from "./live";
-import { locate, placeDeal, reuse, type StageCol } from "./model";
+import { locate, placeDeal, reuse, totalOf, type StageCol } from "./model";
 import { Moves, type Ask, type LateMove, type MoveBody, type MoveNotice } from "./moves";
 import { allowed, type BoardCan } from "./viewerCan";
 import type { Whose } from "./whose";
 
 export type Board = { pipelineId: string; cols: StageCol[]; /** ธงสิทธิ์ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */ can?: BoardCan };
-/** whose = ข้อมูลชุดนี้เป็นของใคร (ป้ายตัวกรองอ่านจากตรงนี้เท่านั้น) · canTeam = มีดีลของคนอื่นให้ดู */
-export type Loaded = Board & { whose: Whose; canTeam: boolean };
+/** whose = ข้อมูลชุดนี้เป็นของใคร (ป้ายตัวกรองอ่านจากตรงนี้เท่านั้น) · canTeam = มีดีลของคนอื่นให้ดู (ธง `seesOthers` = มีสิทธิ์ดู แม้ยังไม่มีดีล) · none = รู้แล้วว่าทั้งทีมก็ไม่มีดีล */
+export type Loaded = Board & { whose: Whose; canTeam: boolean; none?: true };
 export type DealsData = Loaded & { canMove: boolean; now: number };
+/** ไม่มีดีลให้เห็นเลยสักใบ (รวมของคนอื่นที่คนนี้มองเห็น) = จอว่างพร้อมปุ่มเริ่ม */
+export const blankBoard = (d: Pick<DealsData, "cols" | "canTeam" | "none">): boolean => d.cols.length > 0 && totalOf(d.cols) === 0 && (!d.canTeam || !!d.none);
 
 export type DealsDeps = {
   board(): Promise<Loaded>;
@@ -44,7 +46,7 @@ export class DealsStore {
         this.base = b.cols;
         deps.onLoadError(null);
         deps.onShown(b.whose);
-        this.put({ ...b, canTeam: b.canTeam || (this.data?.canTeam ?? false), cols: reuse(this.data?.cols ?? [], this.view()), canMove: !this.moves.off && allowed(b.can?.move), now: deps.nowMs() });
+        this.put({ ...b, canTeam: b.canTeam || (b.can?.seesOthers === undefined && (this.data?.canTeam ?? false)), cols: reuse(this.data?.cols ?? [], this.view()), canMove: !this.moves.off && allowed(b.can?.move), now: deps.nowMs() });
       },
       fail: (e, first, quiet) => {
         if (first) deps.onLoadError(e);
