@@ -288,9 +288,9 @@ for (const [what, go, kept] of CARD_WRITES) await test(`ร1 จอการ์�
   if (kept && !kept(r.value.store)) throw new Error(`ข้อความหาย ${canon(r.value.store.data.unsent)}`);
 });
 await test("ร1 จอการ์ด ความเห็น: ข้อความกลับเข้าช่องพิมพ์ · บอกเหตุถูก", async () => { net.cut = k3l; const { r, said } = await cardSaid(); await archiveByOther(); r.value.setComment("ถังรั่ว"); await r.value.send(); await settle(120); eq([r.value.comment(), said.at(-1), !!r.value.data.shelved], ["ถังรั่ว", NOT_SAVED, true], "ช่อง"); });
-await test("ร1 หลายคำสั่งค้างคิว: บอกครั้งเดียว · กู้บอร์ดแล้วข้อความที่พิมพ์ยังรออยู่ ไม่มีแถบเก่าขึ้นซ้ำ", async () => {
+await test("ร1 หลายคำสั่งค้างคิว: บอกครั้งเดียว · กู้บอร์ดแล้วข้อความที่พิมพ์ยังรออยู่ แถบอยู่ในคลังหายเอง", async () => {
   net.cut = k3l; const { r, said } = await cardSaid(); await archiveByOther(); r.value.store.rename("ชื่อใหม่"); r.value.store.describe("ข้อความใหม่"); await settle(160); eq([said.filter((x) => x === NOT_SAVED).length, r.value.store.data.unsent.title.text, r.value.store.data.unsent.detail.text], [1, "ชื่อใหม่", "ข้อความใหม่"], "ครั้งเดียว");
-  r.value.closeBar(); await settle(); await backAgain(); eq([r.value.data.shelved, r.value.data.can.edit, r.value.data.unsent.title.text, r.value.bar], [undefined, true, "ชื่อใหม่", null], "กู้");
+  await backAgain(); eq([r.value.data.shelved, r.value.data.can.edit, r.value.data.unsent.title.text, r.value.bar], [undefined, true, "ชื่อใหม่", null], "กู้");
 });
 await test("ร1 409 เพราะมีคนแก้ก่อนจริง (บอร์ดใช้งานอยู่) = ข้อความเดิม · อ่านของจริงไม่ได้ = คำของเซิร์ฟเวอร์ ไม่เดาว่ามีคนแก้ แล้วแก้ให้ตรงเมื่ออ่านได้ · ปิดจอก่อนรู้ = จออื่นบอก", async () => {
   net.cut = (q) => (isWrite(q) ? EDITED : own2(q)); const a = await cardSaid(); a.r.value.store.rename("ชื่อใหม่"); await settle(120); eq([a.r.value.bar.text.includes("มีคนแก้การ์ดนี้ก่อนหน้านี้"), a.r.value.data.can.edit], [true, true], "แก้ก่อน"); await a.r.unmount();
@@ -312,7 +312,7 @@ await test("ร1 ย้อนกลับหลังบอร์ดถูกเ
   const k = (q) => (q.path === "/boards/b1" && !isWrite(q) ? { json: { data: shown() } } : isWrite(q) && statusOf("b1") !== "ARCHIVED" && q.path !== "/boards/b1" ? ((there = q.path !== "/undo"), { json: { data: { ok: true, skipped: [], remaining: [], undoToken: "TK", placedAt: "between", restored: 2 } } }) : k3l(q)); net.cut = k;
   const { r, said, s } = await boardSaid(); eq(s.data.sets, true, "ย้อนด้วยรหัส"); s.moveMany(["k1", "k2"], "c2"); await settle(100); has(r.value.bar.text, "ย้าย", "ก่อน"); await archiveByOther(); r.value.undo(); await settle(160); eq([said.at(-1), r.value.bar.again], ["ยังไม่ได้เอากลับ 2 งาน · บอร์ดนี้อยู่ในคลัง", true], "ทั้งชุด");
   await backAgain(); net.asked = []; r.value.undo(); await settle(160); eq([net.asked.filter(isWrite).map((q) => [q.path, q.body.token]), r.value.data.columns.map((c) => c.cards.length)], [[["/undo", "TK"]], [2, 0]], "ลองอีกครั้ง");
-  s.move("k1", "c2", 0); await settle(80); await archiveByOther(); r.value.undo(); await settle(120); eq(said.at(-1), NOT_SAVED, "ใบเดียว");
+  s.move("k1", "c2", 0); await settle(80); await archiveByOther(); r.value.undo(); await settle(120); eq([said.at(-1), r.value.bar?.text], [NOT_SAVED, NOT_SAVED], "ใบเดียว"); await backAgain(); eq(r.value.bar, null, "กู้แล้วแถบหาย");
 });
 
 // ───────── R2: จำว่าอยู่ในคลัง · การฟัง ─────────

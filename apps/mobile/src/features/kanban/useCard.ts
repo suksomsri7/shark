@@ -62,7 +62,7 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
     case "conflict":
       return { text: t("conflict"), bad: true };
     case "shelved":
-      return { text: t("unsavedShelf"), bad: true, long: true };
+      return { text: t("unsavedShelf"), bad: true, long: true, shelf: true };
     case "noDoneColumn":
       return { text: t("noDoneColumn"), bad: true };
     case "pickColumn":
@@ -164,7 +164,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       newKey,
       nowMs: () => Date.now(),
       sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
-      onData: (data) => patch((s) => ({ data, sheet: s.sheet && data.can[NEEDS[s.sheet]] ? s.sheet : null })),
+      onData: (data) => patch((s) => ({ data, bar: s.bar?.shelf && !data.shelved ? null : s.bar, sheet: s.sheet && data.can[NEEDS[s.sheet]] ? s.sheet : null })),
       onNotice: (n) => {
         if (n.kind !== "stepGone") store.flush(); // แถบอื่นมาแทน = ย้อนการลบไม่ได้แล้ว
         if (n.kind === "pickColumn") return patch((s) => (s.data?.can.move ? { sheet: "move" } : {}));
