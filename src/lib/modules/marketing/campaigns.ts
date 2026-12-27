@@ -253,7 +253,7 @@ const clash = (): MemberConflictError => nothingWritten(new MemberConflictError(
 
 /** ใบที่จองไว้ส่งนานเกินนี้โดยไม่จบ = โปรเซสดับ (เพดานเวลาของ cron/คำขอคือ 5 นาที) */
 const LEASE_MS = 30 * 60_000;
-/** รับช่วงต่อเฉพาะที่เพิ่งดับ — เก่ากว่านี้ข้อความอาจไม่ทันเหตุแล้ว ให้คนสั่งเอง */
+/** รับช่วงต่อเฉพาะที่เพิ่งดับ — เก่ากว่านี้ข้อความอาจไม่ทันเหตุแล้ว: ปิดเป็น "ส่งไม่ครบ" + แจ้ง ให้คนสั่งเอง */
 const RESUME_MS = 48 * 60 * 60_000;
 /** ใครสั่งส่ง · `hand` = คนกดส่งเอง (ไม่ใช่ใบที่ถึงเวลาที่ตั้งไว้) · `keyId` = สั่งผ่านคีย์ API (สิทธิ์เป็นของคีย์ ไม่ใช่ของคนออกคีย์) */
 type Sender = { by: string | null; hand: boolean; keyId?: string };
@@ -900,10 +900,13 @@ async function senderActor(tenantId: string, sender: Sender, now: Date): Promise
   return actor && canManageCampaigns(actor) ? actor : null;
 }
 
-/** แจ้งคนตั้งเวลา (ไม่รู้ว่าใคร = ทั้งร้าน) · แจ้งไม่ได้ = บันทึกเหตุ ไม่โยน */
+const AGAIN_TH = "สั่งส่งแคมเปญนี้อีกครั้งเพื่อส่งเฉพาะคนที่เหลือ หรือสร้างแคมเปญใหม่";
+
+/** แจ้งคนสั่ง/คนตั้งเวลา (ไม่รู้ว่าใคร หรือออกจากร้านแล้ว = ทั้งร้าน) · แจ้งไม่ได้ = บันทึกเหตุ ไม่โยน */
 async function tellScheduler(ctx: CampaignCtx, row: CampaignRow, source: string, title: string, body: string): Promise<void> {
   try {
-    await prisma.appNotification.create({ data: { tenantId: ctx.tenantId, ...(ctx.actorUserId ? { recipientUserId: ctx.actorUserId } : {}), title, body } });
+    const here = ctx.actorUserId ? await prisma.membership.findFirst({ where: { tenantId: ctx.tenantId, userId: ctx.actorUserId, acceptedAt: { not: null } }, select: { id: true } }) : null;
+    await prisma.appNotification.create({ data: { tenantId: ctx.tenantId, ...(here && ctx.actorUserId ? { recipientUserId: ctx.actorUserId } : {}), title, body } });
   } catch (e) {
     await logOps("WARN", source, "แจ้งคนตั้งเวลาแคมเปญไม่ได้", { tenantId: ctx.tenantId, detail: `campaignId=${row.id} ${errDetail(e)}` });
   }
@@ -913,28 +916,38 @@ async function tellScheduler(ctx: CampaignCtx, row: CampaignRow, source: string,
  * แคมเปญที่ตั้งเวลาไว้แต่ส่งไม่ได้จนกว่าคนจะแก้ (โค้ดคูปอง · กลุ่มเป้าหมาย · ใบรุ่นแรก): กลับเป็นร่าง (แก้ได้ · ไม่ถูกลองซ้ำเงียบ ๆ ทุกชั่วโมง) + แจ้งคนตั้งเวลา · ไม่โยน (ไม่ลากแคมเปญอื่น) และไม่เงียบ
  *   สถานะกับบันทึกเหตุสำเร็จหรือล้มด้วยกัน — แจ้งเตือนทำทีหลัง
  *   ถอยเฉพาะแถวที่ยังเหมือนตอนตัดสิน: คนเพิ่งแก้โค้ด/ข้อความ/เวลา = ไม่แตะ รอบถัดไปตัดสินใหม่จากของใหม่
- *   ใบที่ส่งค้างกลางคัน (มีคนได้รับไปแล้ว) กลับเป็นร่างไม่ได้ = ปิดเป็นส่งแล้ว + แจ้งว่าส่งไม่ครบ
+ *   ใบที่ส่งค้างกลางคัน (มีคนได้รับไปแล้ว) กลับเป็นร่างไม่ได้ = ปิดเป็นส่งแล้ว + แจ้งว่าส่งไม่ครบ พร้อมจำนวนที่ออกไปแล้ว/ที่เหลือ (แถวที่เหลือยัง "รอส่ง" ⇒ คนสั่งส่งอีกครั้งได้เฉพาะคนที่เหลือ)
  */
 async function backToDraft(ctx: CampaignCtx, row: CampaignRow, { message: reason, source, why }: CampaignBlockedError, now: Date): Promise<void> {
   const tenantId = ctx.tenantId;
-  const detail = `campaignId=${row.id}`;
-  const half = claimed(row);
+  const claim = claimOf(row);
+  let detail = `campaignId=${row.id}`;
+  let tally = "";
   try {
     const done = await prisma.$transaction(async (tx) => {
-      const res = await tx.mktCampaign.updateMany({
-        where: { id: row.id, tenantId, status: half ? "SENT" : "SCHEDULED", couponCode: row.couponCode, updatedAt: row.updatedAt },
-        data: half ? { sentAt: now } : { status: "DRAFT", scheduledAt: null },
-      });
+      const res = await tx.mktCampaign.updateMany(
+        claim
+          ? { where: { id: row.id, tenantId, ...heldBy(claim) }, data: { sentAt: now } }
+          : { where: { id: row.id, tenantId, status: "SCHEDULED", couponCode: row.couponCode, updatedAt: row.updatedAt }, data: { status: "DRAFT", scheduledAt: null } },
+      );
       if (res.count === 0) return false;
-      await tx.opsEvent.create({ data: { level: "WARN", source, message: half ? `แคมเปญส่งไม่ครบ: ${why}` : `แคมเปญตั้งเวลาไม่ได้ส่ง: ${why} — กลับเป็นร่าง`, detail, tenantId } });
+      if (claim) {
+        const unknown = await settleUnknown(tx, ctx, row.id);
+        const n = async (status: RecipientStatus) => tx.mktRecipient.count({ where: { tenantId, campaignId: row.id, status } });
+        const [out, left, failed] = [await n("SENT"), await n("PENDING"), await n("FAILED")];
+        const people = (k: number) => `${k.toLocaleString("th-TH")} คน`;
+        detail += ` sent=${out} left=${left} unknown=${unknown} failed=${failed}`;
+        tally = ` · ส่งไปแล้ว ${people(out)} ยังไม่ได้ส่ง ${people(left)}${unknown ? ` ไม่ทราบผล ${people(unknown)}` : ""}${failed ? ` ส่งไม่สำเร็จ ${people(failed)}` : ""}`;
+      }
+      await tx.opsEvent.create({ data: { level: "WARN", source, message: claim ? `แคมเปญส่งไม่ครบ: ${why}` : `แคมเปญตั้งเวลาไม่ได้ส่ง: ${why} — กลับเป็นร่าง`, detail, tenantId } });
       return true;
     });
     if (!done) return;
   } catch (e) {
-    await logOps("WARN", source, `ถอยแคมเปญกลับเป็นร่างไม่ได้ (${why}) — รอบถัดไปลองใหม่`, { tenantId, detail: `${detail} ${errDetail(e)}` });
+    await logOps("WARN", source, `${claim ? "ปิดแคมเปญที่ส่งค้าง" : "ถอยแคมเปญกลับเป็นร่าง"}ไม่ได้ (${why}) — รอบถัดไปลองใหม่`, { tenantId, detail: `campaignId=${row.id} ${errDetail(e)}` });
     return;
   }
-  await tellScheduler(ctx, row, source, half ? `แคมเปญ "${row.name}" ส่งไม่ครบ` : `แคมเปญ "${row.name}" ยังไม่ได้ส่งตามเวลา`, reason);
+  await tellScheduler(ctx, row, source, claim ? `แคมเปญ "${row.name}" ส่งไม่ครบ` : `แคมเปญ "${row.name}" ยังไม่ได้ส่งตามเวลา`, `${reason}${tally}`);
 }
 
 /**
@@ -1218,7 +1231,7 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
     where: {
       OR: [
         { status: "SCHEDULED", scheduledAt: { not: null, lte: now } },
-        { status: "SENT", sentAt: null, AND: [{ stats: { path: ["claim", "at"], lte: now.getTime() - LEASE_MS } }, { stats: { path: ["claim", "at"], gte: now.getTime() - RESUME_MS } }] },
+        { status: "SENT", sentAt: null, stats: { path: ["claim", "at"], lte: now.getTime() - LEASE_MS } },
       ],
     },
     select: { id: true, tenantId: true, systemId: true, memberSystemId: true, segmentJson: true, scheduledBy: true },
@@ -1239,14 +1252,16 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
       row = await loadRow(ctx, c.id);
       if (!stalled(row, now) && !(row.status === "SCHEDULED" && row.scheduledAt && row.scheduledAt.getTime() <= now.getTime())) continue;
       const refusal = ctx.memberSystemId ? await sendRefusal(ctx, row) : blocked("ไม่ทราบว่าแคมเปญนี้เป็นของระบบสมาชิกใด — ตรวจกลุ่มเป้าหมายแล้วบันทึกอีกครั้งก่อนส่ง", "campaign-first-gen", "ไม่มีระบบสมาชิกเจ้าของใบ");
-      const sender: Sender = claimOf(row) ?? { by: c.scheduledBy, hand: false };
+      const stuck = claimOf(row);
+      const sender: Sender = stuck ?? { by: c.scheduledBy, hand: false };
       ctx.actorUserId = sender.by;
       if (refusal) throw refusal;
+      if (stuck && stuck.at < now.getTime() - RESUME_MS) throw blocked(`ระบบหยุดกลางคันระหว่างส่งและส่งต่อไม่สำเร็จภายใน 48 ชั่วโมง จึงหยุดส่ง (ข้อความอาจไม่ทันเหตุแล้ว) — ${AGAIN_TH}`, "campaign-stuck", "ค้างเกิน 48 ชั่วโมง");
       // ใบตั้งเวลา: cron ทำงานแทนคนที่กดตั้งเวลาไว้ — สิทธิ์ถูกตรวจไปแล้วตอนกด (ที่นี่ไม่มีคนกดปุ่ม)
       const actor: MemberActor | null = sender.hand ? await senderActor(c.tenantId, sender, now) : { userId: c.scheduledBy ?? "system", role: "OWNER", unitAccess: ["*"], permissions: {} };
       if (!actor) {
         ctx.actorUserId = null; // คนสั่งรับแจ้งไม่ได้แล้ว = แจ้งทั้งร้าน
-        throw blocked("คนที่สั่งส่งแคมเปญนี้ไม่ได้อยู่ในร้านหรือไม่มีสิทธิ์จัดการแคมเปญแล้ว ระบบจึงไม่ส่งต่อให้คนที่เหลือ", "campaign-resume", "คนสั่งส่งไม่มีสิทธิ์แล้ว");
+        throw blocked(`คนที่สั่งส่งแคมเปญนี้ไม่ได้อยู่ในร้านหรือไม่มีสิทธิ์จัดการแคมเปญแล้ว ระบบจึงไม่ส่งต่อให้คนที่เหลือ — ${AGAIN_TH}`, "campaign-resume", "คนสั่งส่งไม่มีสิทธิ์แล้ว");
       }
       const r = await runSend(ctx, row, actor, sender, now, opts.deps, true);
       campaigns += 1;
@@ -1254,6 +1269,7 @@ export async function sendDueCampaigns(opts: { now?: Date; limit?: number; deps?
     } catch (e) {
       // ร้านนี้ส่งไม่ได้ (เพดานเต็ม · จองไม่ได้) → ไปต่อร้านถัดไป · ส่งไม่ได้จนกว่าคนจะแก้ → ถอยเป็นร่าง ไม่ค้างเงียบ
       if (row && e instanceof CampaignBlockedError) await backToDraft(ctx, row, e, now);
+      else if (row && claimOf(row)) await logOps("WARN", "campaign-resume", "ส่งต่อแคมเปญที่ค้างกลางคันไม่ได้ — รอบถัดไปลองใหม่", { tenantId: c.tenantId, detail: `campaignId=${c.id} ${errDetail(e)}` });
     }
   }
   return { campaigns, sent };
