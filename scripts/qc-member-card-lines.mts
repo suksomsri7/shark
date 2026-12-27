@@ -757,6 +757,11 @@ staff = { st: ST }; const stop3 = await rc(aged(stPlain.c, HOUR), stPlain.r, liv
 function nth3(): typeof onOp { const hit = nth("mktRecipient", "update", 1); return async (m, op) => { if (hit(m, op)) await MKT.cancelCampaign(mctx, mOwner, ID); }; }
 for (const [k, x] of Object.entries({ ยังมีสิทธิ์: ok3, ออกจากร้านแล้ว: gone3, ถูกถอดสิทธิ์: weak3, ยกเลิกระหว่างรับช่วง: stop3 })) console.log(`    [รับช่วงใบที่กดส่งเอง · คนสั่ง${k}] ${brief(x)} → ${j(toWhom(x))}`);
 chk("RD.7", "คนสั่งยังมีสิทธิ์ = ส่งต่อครบ · ออกจากร้าน/ถูกถอดสิทธิ์ = ไม่ส่งต่อ ปิดเป็นส่งไม่ครบ แจ้งทั้งร้าน+บันทึกเหตุ · แจ้งเตือนอื่นถึงคนสั่ง", each(stPlain, ok3) && ok3.c.sentAt !== null && [gone3, weak3].every((x) => x.mails.length === 0 && x.c.status === "SENT" && x.c.sentAt !== null && opsOf(x).length === 1 && told(x).some((t) => t.includes("ส่งไม่ครบ")) && j(toWhom(x)) === '["ทั้งร้าน"]') && j(toWhom(stop3)) === '["st"]', [ok3, gone3, weak3, stop3].map((x) => `${brief(x)} ${j(toWhom(x))}`).join(" ‖ "));
+const KEY = { userId: "boss", role: "STAFF", unitAccess: ["*"], permissions: { "member.promo.manage": true, "member.promo.issue": true }, apiRole: "OPERATE", keyId: "k1" }, byKey = (deps: Any) => MKT.sendCampaignV2({ ...mctx, actorUserId: "boss" }, KEY, ID, { deps });
+staff = { boss: { ...ST, userId: "boss", role: "OWNER", permissions: {} } }; stored.apiKey = [{ id: "k1", scopesJson: Object.keys(KEY.permissions), createdById: "boss" }];
+const keyHalf = await dies(handRow({ attachVoucherTemplateId: "tpl1" }), [], byKey, nth("mktRecipient", "update", 2)), keyNext = await rc(aged(keyHalf.c, HOUR), keyHalf.r, live2()); stored.apiKey = [];
+const keyDead = await rc(aged(keyHalf.c, HOUR), keyHalf.r, live2()); delete stored.apiKey; staff = { st: ST };
+chk("RD.14", "สั่งส่งผ่านคีย์ API แล้วโปรเซสดับ: รับช่วงด้วยสิทธิ์ของคีย์ (ไม่ใช่ของเจ้าของที่ออกคีย์) · คีย์ถูกปิดแล้ว = ปิดเป็นส่งไม่ครบ", ["p04", "p05"].every((x) => errOfP(keyNext, x).includes(CAP)) && keyNext.mails.length === 0 && keyDead.mails.length === 0 && keyDead.c.sentAt !== null && told(keyDead).some((t) => t.includes("ส่งไม่ครบ")), `${j(errs(keyNext))} ‖ ${brief(keyDead)}`);
 chk("RD.8", "แก้ใบที่กำลังส่ง/ค้าง: 409 ที่บอกว่ายกเลิกได้", /^409 .*ยกเลิก/.test(midPatch), midPatch);
 
 // ── S4: ค้างเกิน 48 ชม. ไม่เงียบ · error ระหว่างรับช่วงไม่เงียบ ──
