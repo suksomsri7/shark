@@ -1559,6 +1559,11 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
       if (hit && !(await inOwnBranches(ctx, viewer, hit))) return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
       if (hit && !coversUnit(viewer, hit.homeUnitId)) mayLink = false;
     }
+    // ห้องแชทที่แนบมาเป็นของลูกค้าสาขาอื่นอยู่ = ไม่ย้ายห้อง
+    const roomId = trimOrNull(input.contactId);
+    const room = roomId ? await prisma.chatContact.findFirst({ where: { id: roomId, tenantId: ctx.tenantId }, select: { customerId: true } }) : null;
+    const guest = room?.customerId ? await prisma.customer.findFirst({ where: { id: room.customerId, tenantId: ctx.tenantId }, select: { homeUnitId: true } }) : null;
+    if (guest && !coversUnit(viewer, guest.homeUnitId)) mayLink = false;
   }
 
   // ชนกัน: id ช่องทางนี้เป็นของอีกคน — ระบบไม่เดา ให้คนตัดสิน (พร้อมคู่ "อาจเป็นคนเดียวกัน")

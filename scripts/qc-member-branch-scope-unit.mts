@@ -463,6 +463,9 @@ await section("Z3", async () => {
   chk("Z3.2", "members.resolve: ไลน์ของคนที่แค่เคยแวะ + เบอร์คนสาขาตน = 409 ไม่เขียนอะไร · คนสาขาอื่น = ไม่พบเหมือนเดิม", clash.status === 409 && !clash.wrote && clash.login === "mVisit" && far.every((r) => r.status === 200 && r.id === null && !r.wrote), [clash, far]);
   const yes = [await go(staffA, { phone: "0811111111" }), await go(FREE["เจ้าของ"], { phone: "0866666666" })];
   chk("Z3.3", "members.resolve: สาขาตน/เจ้าของ ผูกได้เหมือนเดิม", yes[0]!.login === "mA" && yes[1]!.login === "mVisit" && yes.every((r) => r.linked), yes);
+  const room = async (a: Any, held: string | null) => { world(); T.chatContact![0].customerId = held; const r = await run(() => call("members.resolve", a, {}, { channel: "WHATSAPP", externalId: "w1", phone: "0811111111", contactId: "ct" })); return [r.val?.customerId, !!r.val?.identityId, T.chatContact![0].customerId]; };
+  const rooms = [await room(staffA, "mB"), await room(staffA, "mVisit"), await room(staffA, null), await room(staffA, "mA2"), await room(FREE["เจ้าของ"], "mB")];
+  chk("Z3.4", "members.resolve ที่แนบห้องแชท: ห้องที่ผูกกับลูกค้าสาขาอื่นอยู่ = ไม่ย้ายห้อง ไม่ผูก · ห้องว่าง/ห้องของสาขาตน/เจ้าของ = ได้", JSON.stringify(rooms) === JSON.stringify([["mA", false, "mB"], ["mA", false, "mVisit"], ["mA", true, "mA"], ["mA", true, "mA"], ["mA", true, "mA"]]), rooms);
 });
 await section("Z4", async () => {
   const link = (m: string) => run(() => call("members.identities.link", staffA, { id: m }, { channel: "LINE", externalId: "Umine" }));
