@@ -18,6 +18,12 @@ export function useNav(sys: string | null) {
       deal: (dealId: string) => router.push({ pathname: "/crm/n/d/[dealId]", params: { dealId, ...p } }),
       contact: (contactId: string) => router.push({ pathname: "/crm/n/c/[contactId]", params: { contactId, ...p } }),
       company: (companyId: string) => router.push({ pathname: "/crm/n/co/[companyId]", params: { companyId, ...p } }),
+      /** ค้นหาทั้งระบบ */
+      search: () => router.push({ pathname: "/crm/n/search", params: p }),
+      /** รายการสินค้าและเอกสารของดีล */
+      lines: (dealId: string) => router.push({ pathname: "/crm/n/lines", params: { ...p, dealId } }),
+      /** ความเคลื่อนไหวของดีล/ลูกค้า */
+      timeline: (of: { kind: "deal" | "contact"; id: string }) => router.push({ pathname: "/crm/n/timeline", params: { ...p, ...(of.kind === "deal" ? { dealId: of.id } : { contactId: of.id }) } }),
       newDeal: (contact?: { id: string; name: string }) => router.push({ pathname: "/crm/n/new-deal", params: { ...p, ...(contact ? { cid: contact.id, cn: contact.name } : {}) } }),
     };
   }, [router, sys]);

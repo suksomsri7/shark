@@ -2,7 +2,6 @@
 //   params: ?sys=<systemId> (ไม่มี = ระบบ CRM ใบแรกที่เปิดได้) · ?col=<ลำดับขั้นที่เปิดก่อน เริ่ม 0>
 //   เฉพาะ __DEV__: ?demoDrag=1 [&demoOver=<ลำดับขั้น>] = ยกการ์ดใบแรกค้างไว้ (ถ่ายภาพ)
 //   แตะการ์ด: โทรศัพท์ = จอดีลเต็มจอ (n/d/[dealId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวาทับจอนี้ (SidePanels · แตะผู้ติดต่อในแผง = แผงลูกค้า)
-//   TODO(หลัง C4): ค้นหาทั้งระบบ · เมนู ⋯ ของระบบ — ตอนนี้เห็นแต่ยังไม่เปิดใช้
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, Pressable, StyleSheet, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -138,7 +137,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
         middle={wide ? tabs : undefined}
         right={
           <>
-            <PlainIconBtn testID="crm.deals.search" icon="search" label={t("search")} />
+            <PlainIconBtn testID="crm.deals.search" icon="search" label={t("search")} onPress={nav.search} />
             <PlainIconBtn testID="crm.deals.menu" icon="more-horizontal" label={t("sysMenu")} onPress={() => setMenu(true)} />
           </>
         }

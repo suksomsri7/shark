@@ -17,36 +17,8 @@ import { agoText, newTaskOf, usablePlace, type HomeBoard, type InboxItem, type P
 import { addAttempt, statusOf } from "./net";
 import { htmlToEditable, plainOf } from "./richtext";
 import { useKbT } from "./strings";
-import { CtaButton, KbSheet, PlainIconBtn, useSheetPad } from "./ui";
+import { CtaButton, KbSheet, Opt, SubHead, useSheetPad } from "./ui";
 import type { HomeCtl } from "./useHome";
-
-/** หัวของขั้นย่อย: ปุ่มถอย + ชื่อ */
-function SubHead({ title, onBack }: { title: string; onBack: () => void }) {
-  const { c } = useTheme();
-  const t = useKbT();
-  return (
-    <View style={styles.sub}>
-      <PlainIconBtn testID="kanban.sheet.back" icon="chevron-left" label={t("back")} onPress={onBack} />
-      <Text accessibilityRole="header" style={[styles.h2, styles.subT, { color: c.text }]} numberOfLines={1}>
-        {title}
-      </Text>
-    </View>
-  );
-}
-function Opt({ testID, first, title, sub, go = false, onPress }: { testID: string; first: boolean; title: string; sub?: string; go?: boolean; onPress: () => void }) {
-  const { c } = useTheme();
-  return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" style={[styles.opt, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
-      <View style={styles.fill}>
-        <Text style={[styles.optT, { color: c.text }]} numberOfLines={1}>
-          {title}
-        </Text>
-        {sub ? <Text style={[styles.s, { color: c.textDim }]}>{sub}</Text> : null}
-      </View>
-      {go ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
-    </Pressable>
-  );
-}
 
 type BoardRow = HomeBoard & { add: boolean | null };
 
@@ -160,10 +132,10 @@ function InboxSteps({ ctl, item, direct, canPlace, onClose }: { ctl: HomeCtl; it
 }
 
 /** แถวตัวเลือก (.opt .lbl .mid) */
-function Field({ testID, label, value, onPress }: { testID: string; label: string; value: string; onPress: () => void }) {
+export function Field({ testID, label, value, first = true, onPress }: { first?: boolean; testID: string; label: string; value: string; onPress: () => void }) {
   const { c } = useTheme();
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} ${value}`} style={styles.opt}>
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} ${value}`} style={[styles.opt, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
       <Text style={[styles.lbl, { color: c.textDim }]}>{label}</Text>
       <Text style={[styles.val, { color: c.text }]} numberOfLines={1}>
         {value}
