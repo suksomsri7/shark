@@ -1,15 +1,43 @@
 // ไบต์ของไฟล์ที่จะแนบ: ดูชนิดจากหัวไฟล์จริง · ตัดข้อมูลแฝง (พิกัดที่ถ่าย เครื่องที่ใช้ ภาพซ้อน) ออกจากรูปก่อนส่ง — ล้วน ไม่แตะ React/โมดูลของเครื่อง (ข้อสอบ: apps/mobile/qc/kanban-k7f-logic.mjs)
 //   ทำไม: ลิงก์ไฟล์ของการ์ดเปิดได้โดยไม่ล็อกอินและไม่หมดอายุ (ลบจากการ์ดแล้วยังเปิดได้) และตัวเลือกรูปของ Android คัดลอกพิกัดกลับเข้าไฟล์ที่บีบแล้ว
+//   🔴 ทำบนเธรดเดียวกับจอ ⇒ งานทุกชิ้นเป็นก้อนเล็ก (generator หยุดได้ทุก `yield`) · แอปใช้ `readyInTurns` ซึ่งคืนเธรดให้จอเป็นระยะ · `ready` `clean*` รวดเดียว = ข้อสอบเท่านั้น
 //   ตัดเฉพาะส่วนหัว ไม่ถอดรหัสภาพ ⇒ ภาพเหมือนเดิมทุกจุด · คงทิศภาพ (Orientation) และโปรไฟล์สี (ICC)
 
 const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const VAL = new Uint8Array(128);
 for (let i = 0; i < 64; i++) VAL[ABC.charCodeAt(i)] = i;
 
-export function fromBase64(s: string): Uint8Array {
+/** งานที่หยุดพักได้ */
+type Work<T> = Generator<void, T, void>;
+/** ก้อนละไม่กี่มิลลิวินาทีบนมือถือ */
+const STEP = 32 * 1024;
+const LOOPS = 1024;
+/** ทำรวดเดียว */
+function run<T>(w: Work<T>): T {
+  for (;;) {
+    const r = w.next();
+    if (r.done) return r.value;
+  }
+}
+const TURN_MS = 16;
+const nextTurn = (): Promise<void> => new Promise((ok) => setTimeout(ok, 0));
+/** ทำทีละไม่เกิน ~16 มิลลิวินาที แล้วให้จอวาด/รับนิ้วก่อนทำต่อ */
+async function inTurns<T>(w: Work<T>, rest: () => Promise<void>): Promise<T> {
+  for (;;) {
+    const from = Date.now();
+    do {
+      const r = w.next();
+      if (r.done) return r.value;
+    } while (Date.now() - from < TURN_MS);
+    await rest();
+  }
+}
+
+function* decode(s: string): Work<Uint8Array> {
   const pad = s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0;
   const out = new Uint8Array((s.length / 4) * 3 - pad);
   for (let i = 0, o = 0; i < s.length; i += 4) {
+    if (i % STEP === 0) yield;
     const n = (VAL[s.charCodeAt(i)]! << 18) | (VAL[s.charCodeAt(i + 1)]! << 12) | (VAL[s.charCodeAt(i + 2)]! << 6) | VAL[s.charCodeAt(i + 3)]!;
     out[o++] = n >> 16;
     out[o++] = n >> 8;
@@ -17,7 +45,8 @@ export function fromBase64(s: string): Uint8Array {
   }
   return out;
 }
-export function toBase64(b: Uint8Array): string {
+export const fromBase64 = (s: string): Uint8Array => run(decode(s));
+function* encode(b: Uint8Array): Work<string> {
   const parts: string[] = [];
   const buf = new Uint8Array(8192);
   let k = 0;
@@ -31,11 +60,15 @@ export function toBase64(b: Uint8Array): string {
     buf[k++] = ABC.charCodeAt((n >> 12) & 63);
     buf[k++] = i + 1 < b.length ? ABC.charCodeAt((n >> 6) & 63) : 61;
     buf[k++] = i + 2 < b.length ? ABC.charCodeAt(n & 63) : 61;
-    if (k === buf.length) flush();
+    if (k === buf.length) {
+      flush();
+      yield;
+    }
   }
   flush();
   return parts.join("");
 }
+export const toBase64 = (b: Uint8Array): string => run(encode(b));
 
 const text = (b: Uint8Array, at: number, n: number): string => String.fromCharCode(...b.subarray(at, at + n));
 /** ชนิดจากหัวไฟล์ · null = ไม่รู้จัก (เอกสาร เสียง ข้อความ — ใช้ชนิดที่เครื่องบอก) */
@@ -51,6 +84,12 @@ export function sniff(b: Uint8Array): string | null {
 }
 
 type Cut = [from: number, to: number];
+/** ช่วงที่ติดกันรวมเป็นช่วงเดียว */
+function add(keep: (Cut | Uint8Array)[], from: number, to: number): void {
+  const last = keep[keep.length - 1];
+  if (last && !(last instanceof Uint8Array) && last[1] === from) last[1] = to;
+  else keep.push([from, to]);
+}
 function join(b: Uint8Array, keep: (Cut | Uint8Array)[]): Uint8Array {
   const parts = keep.map((k) => (k instanceof Uint8Array ? k : b.subarray(k[0], k[1])));
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -83,18 +122,20 @@ function orientationAt(b: Uint8Array, at: number, end: number): number {
 const onlyTurn = (v: number): Uint8Array => new Uint8Array([0xff, 0xe1, 0, 34, 69, 120, 105, 102, 0, 0, 77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, v, 0, 0, 0, 0, 0, 0]);
 
 /** JPEG: คงเฉพาะ APP0 · โปรไฟล์สี · Adobe · ตารางและภาพ — ทิ้ง EXIF XMP IPTC หมายเหตุ และทุกอย่างหลังจบภาพหลัก (ภาพซ้อน/วิดีโอที่กล้องต่อท้าย มีพิกัดของตัวเอง) · null = โครงไฟล์เสีย */
-export function cleanJpeg(b: Uint8Array): Uint8Array | null {
+function* jpeg(b: Uint8Array): Work<Uint8Array | null> {
   const keep: (Cut | Uint8Array)[] = [[0, 2]];
+  let n0 = 0;
   let turn = 1;
   let seen = false; // เจอภาพแล้ว
   let i = 2;
   while (i < b.length) {
+    if (++n0 % LOOPS === 0) yield;
     if (b[i] !== 0xff) return null;
-    while (b[i + 1] === 0xff) i++; // ไบต์เติม
+    while (b[i + 1] === 0xff) if (++i % STEP === 0) yield; // ไบต์เติม
     const m = b[i + 1];
     if (m === undefined) break;
     if (m === 0xd9) {
-      keep.push([i, i + 2]);
+      add(keep, i, i + 2);
       break;
     }
     const n = i + 3 < b.length ? (b[i + 2]! << 8) | b[i + 3]! : 0;
@@ -111,7 +152,7 @@ export function cleanJpeg(b: Uint8Array): Uint8Array | null {
       continue;
     }
     if (m !== 0xda) {
-      keep.push([i, end]);
+      add(keep, i, end);
       i = end;
       continue;
     }
@@ -119,6 +160,7 @@ export function cleanJpeg(b: Uint8Array): Uint8Array | null {
     seen = true;
     let j = end;
     while (j < b.length) {
+      if (++n0 % LOOPS === 0) yield;
       const f = b.indexOf(0xff, j);
       if (f < 0 || f + 1 >= b.length) {
         j = b.length;
@@ -132,50 +174,66 @@ export function cleanJpeg(b: Uint8Array): Uint8Array | null {
         break;
       }
     }
-    keep.push([i, j]);
+    add(keep, i, j);
     i = j;
   }
   if (!seen) return null;
-  if (turn !== 1) keep.splice(1, 0, onlyTurn(turn));
+  if (turn !== 1) {
+    const first = keep[0] as Cut;
+    keep.splice(0, 1, [0, 2], onlyTurn(turn), [2, first[1]]);
+  }
   return join(b, keep);
 }
+export const cleanJpeg = (b: Uint8Array): Uint8Array | null => run(jpeg(b));
 
 /** PNG: ทิ้ง eXIf และข้อความแฝง (XMP อยู่ใน iTXt) และทุกอย่างหลัง IEND */
-export function cleanPng(b: Uint8Array): Uint8Array | null {
+function* png(b: Uint8Array): Work<Uint8Array | null> {
   const keep: Cut[] = [[0, 8]];
+  let n0 = 0;
   for (let i = 8; i + 12 <= b.length; ) {
+    if (++n0 % LOOPS === 0) yield;
     const n = b[i]! * 16777216 + ((b[i + 1]! << 16) | (b[i + 2]! << 8) | b[i + 3]!);
     const type = text(b, i + 4, 4);
     const end = i + 12 + n;
     if (end > b.length) return null;
-    if (!/^(eXIf|tEXt|zTXt|iTXt|tIME)$/.test(type)) keep.push([i, end]);
+    if (!/^(eXIf|tEXt|zTXt|iTXt|tIME)$/.test(type)) add(keep, i, end);
     if (type === "IEND") return join(b, keep);
     i = end;
   }
   return null;
 }
 
+export const cleanPng = (b: Uint8Array): Uint8Array | null => run(png(b));
+
 /** WebP: ทิ้งส่วน EXIF และ XMP · แก้ธงและขนาดรวมให้ตรง */
-export function cleanWebp(b: Uint8Array): Uint8Array | null {
+function* webp(b: Uint8Array): Work<Uint8Array | null> {
   const keep: Cut[] = [[0, 12]];
+  let n0 = 0;
+  let parts = 0;
   for (let i = 12; i + 8 <= b.length; ) {
+    if (++n0 % LOOPS === 0) yield;
     const n = b[i + 4]! + b[i + 5]! * 256 + b[i + 6]! * 65536 + b[i + 7]! * 16777216;
     const end = i + 8 + n + (n % 2);
     if (i + 8 + n > b.length) return null;
-    if (!/^(EXIF|XMP )$/.test(text(b, i, 4))) keep.push([i, Math.min(end, b.length)]);
+    if (!/^(EXIF|XMP )$/.test(text(b, i, 4))) {
+      add(keep, i, Math.min(end, b.length));
+      parts++;
+    }
     i = end;
   }
-  if (keep.length < 2) return null;
+  if (!parts) return null;
   const out = join(b, keep);
   if (text(out, 12, 4) === "VP8X") out[20] = out[20]! & ~0x0c;
   const size = out.length - 8;
   out.set([size & 255, (size >> 8) & 255, (size >> 16) & 255, (size >> 24) & 255], 4);
   return out;
 }
-const CLEAN: Record<string, (b: Uint8Array) => Uint8Array | null> = { "image/jpeg": cleanJpeg, "image/png": cleanPng, "image/webp": cleanWebp };
+export const cleanWebp = (b: Uint8Array): Uint8Array | null => run(webp(b));
+const CLEAN: Record<string, (b: Uint8Array) => Work<Uint8Array | null>> = { "image/jpeg": jpeg, "image/png": png, "image/webp": webp };
 
-/** ไบต์ที่จะส่งจริง · `b64` = ใช้ของเดิมได้ทั้งก้อน (ไม่ใช่รูป) · "heic" = มีพิกัดที่ตัดไม่ได้ · "broken" = โครงรูปเสีย · "type" = ชนิดที่บอกเป็นรูป/PDF แต่เนื้อไม่ใช่ */
-export function ready(b64: string, said: string): { type: string; b64: string; size: number } | "heic" | "broken" | "type" {
+/** ไบต์ที่จะส่งจริง · `b64` = ใช้ของเดิมได้ทั้งก้อน (ไม่ใช่รูป) · "heic" = มีพิกัดที่ตัดไม่ได้ · "broken" = แยกส่วนของรูปไม่ออก จึงตัดไม่ได้ · "type" = ชนิดที่บอกเป็นรูป/PDF แต่เนื้อไม่ใช่ */
+type Ready = { type: string; b64: string; size: number } | "heic" | "broken" | "type" | "big";
+function* prepare(b64: string, said: string, max = Infinity): Work<Ready> {
   const type = sniff(fromBase64(b64.slice(0, 64)));
   const whole = { b64, size: (b64.length / 4) * 3 - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0) };
   if (type === "image/heic") return "heic";
@@ -183,6 +241,13 @@ export function ready(b64: string, said: string): { type: string; b64: string; s
   if (type === null) return said.startsWith("image/") || said === "application/pdf" ? "type" : { type: said, ...whole };
   const clean = CLEAN[type];
   if (!clean) return { type, ...whole };
-  const out = clean(fromBase64(b64));
-  return out ? { type, b64: toBase64(out), size: out.length } : "broken";
+  const out = yield* clean(yield* decode(b64));
+  if (!out) return "broken";
+  if (out.length > max) return "big"; // ส่งไม่ได้อยู่แล้ว ไม่ต้องเข้ารหัส
+  // ไม่มีอะไรถูกตัด = ไบต์เดิม ไม่ต้องเข้ารหัสใหม่ (WebP อาจถูกแก้ธงโดยความยาวเท่าเดิม)
+  if (out.length === whole.size && type !== "image/webp") return { type, ...whole };
+  return { type, b64: yield* encode(out), size: out.length };
 }
+export const ready = (b64: string, said: string): Ready => run(prepare(b64, said));
+/** ที่แอปใช้: จอไม่ค้างระหว่างเตรียมรูป · `rest` = วิธีคืนเธรด (ข้อสอบวัดเวลาแต่ละช่วง) · `max` = ขนาดหลังตัดที่ส่งได้ */
+export const readyInTurns = (b64: string, said: string, max = Infinity, rest: () => Promise<void> = nextTurn): Promise<Ready> => inTurns(prepare(b64, said, max), rest);

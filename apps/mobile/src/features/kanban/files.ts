@@ -1,7 +1,7 @@
 // ไฟล์แนบของการ์ด: ขีดจำกัด · ชนิด · ที่อยู่ที่เปิดได้ · อ่านไฟล์ในเครื่องเป็น base64 — ล้วน ไม่แตะ React/โมดูล native (ข้อสอบ: apps/mobile/qc/kanban-k7f-logic.mjs)
 //   ตัวเลือกไฟล์/กล้องอยู่ใน filePick.ts (จอเรียก) เพื่อให้ store และ hook ทดสอบได้โดยไม่มีโมดูลของเครื่อง
 
-import { ready } from "./photoBytes";
+import { readyInTurns } from "./photoBytes";
 
 /** เซิร์ฟเวอร์รับ 20 ไฟล์ต่อการ์ด (kanban/limits.ts attachmentsPerCard) */
 export const FILES_PER_CARD = 20;
@@ -118,8 +118,8 @@ function readBase64(uri: string): Promise<string> {
 }
 /** เนื้อคำขอของ attachments.create จากไบต์จริง: ชนิดและนามสกุลตามหัวไฟล์ · รูปไม่มีพิกัด/ข้อมูลแฝง · 3MB วัดหลังตัดแล้ว */
 export async function bodyOf(f: Picked): Promise<{ filename: string; contentType: string; dataBase64: string }> {
-  const r = ready(await readBase64(f.uri), f.type);
-  if (typeof r === "string") throw new FileError(r);
+  const r = await readyInTurns(await readBase64(f.uri), f.type, FILE_MAX_BYTES);
+  if (typeof r === "string") throw new FileError(r === "type" && f.type.startsWith("image/") ? "broken" : r); // เลือกรูปมาแต่เนื้อไม่ใช่รูปที่รู้จัก: อย่าตอบว่า "แนบได้เฉพาะรูป"
   if (r.size > FILE_MAX_BYTES) throw new FileError("big");
   return { filename: nameOf(f.name, r.type, "file"), contentType: r.type, dataBase64: r.b64 };
 }

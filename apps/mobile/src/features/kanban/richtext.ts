@@ -111,40 +111,74 @@ export const commentToEdit = (body: string): string => body.replace(MENTION, "@$
 const WORD = /[\p{L}\p{M}\p{N}_]/u;
 /** ข้อความในช่องแก้ → ที่ส่ง: "@ชื่อ" ที่มีอยู่เดิมกลับเป็นการเรียกคนเดิม
  *  - ไม่ได้แก้ = ข้อความเดิมทุกตัว
- *  - อยู่ในส่วนต้น/ท้ายที่ไม่ถูกแตะ = คนเดิมแน่นอน (ภาษาไทยเขียนติดกันได้ "@สมชายช่วยดู")
- *  - อยู่ในส่วนที่แก้ = ต้องจบคำหลังชื่อ ("@สมหญิง" ไม่ใช่ "@สม" + "หญิง")
- *  - ชื่อเดียวกันหลายคน = จับคู่ตามลำดับ และเฉพาะเมื่อยังมีครบจำนวนเดิม
+ *  - อยู่ในส่วนต้น/ท้ายที่ไม่ถูกแตะ = เหมือนเดิมเป๊ะ (เคยเรียกใครก็คนนั้น เคยเป็นข้อความธรรมดาก็ธรรมดา · ภาษาไทยเขียนติดกันได้ "@สมชายช่วยดู")
+ *  - อยู่ในส่วนที่แก้ = ต้องจบคำหลังชื่อ ("@สมหญิง" ไม่ใช่ "@สม" + "หญิง") และชื่อนั้นเป็นคนเดียวในความเห็น
+ *  - พิมพ์คำขึ้นต้นตัวใหญ่ต่อจากชื่อ ("@John" → "@John Smith") = อาจเป็นคนอื่น
+ *  - ชื่อเดียวกันหลายคน มีตัวหนึ่งอยู่ในส่วนที่แก้ = จับคู่ตามลำดับเฉพาะเมื่อจำนวนครบและข้อความระหว่างชื่อเหมือนเดิม
  *  🔴 ไม่แน่ใจ = เหลือเป็นข้อความธรรมดา (ไม่เรียกใคร) ดีกว่าเรียกผิดคน */
 export function commentFromEdit(text: string, body: string): string {
   const old = commentToEdit(body);
   if (text.trim() === old.trim()) return body;
-  const marks: { name: string; mark: string; at: number }[] = [];
+  type Mark = { name: string; mark: string; at: number };
+  const marks: Mark[] = [];
   let cut = 0; // ตำแหน่งในข้อความที่แสดง = ตำแหน่งจริง − ส่วนที่ซ่อน
   for (const m of body.matchAll(MENTION)) {
     marks.push({ name: `@${m[1]}`, mark: m[0], at: m.index - cut });
     cut += m[0].length - m[1]!.length - 1;
   }
   if (!marks.length) return text;
+  const most = Math.min(old.length, text.length);
   let head = 0;
-  while (head < old.length && head < text.length && old[head] === text[head]) head++;
+  while (head < most && old[head] === text[head]) head++;
   let tail = 0;
-  while (tail < old.length - head && tail < text.length - head && old[old.length - 1 - tail] === text[text.length - 1 - tail]) tail++;
+  while (tail < most && old[old.length - 1 - tail] === text[text.length - 1 - tail]) tail++;
+  const shift = text.length - old.length;
+  const ends = (at: number) => !WORD.test(text[at] ?? "");
+  /** ต่อชื่อด้วยคำขึ้นต้นตัวใหญ่ที่เดิมไม่มี */
+  const longer = (at: number, m: Mark) => /^ \p{Lu}/u.test(text.slice(at, at + 3)) && text.slice(at, at + 2) !== old.slice(m.at + m.name.length, m.at + m.name.length + 2);
+  /** ที่เดิมในส่วนที่ไม่ถูกแตะ · "?" = ตรงได้สองที่คนละคน (ลบตัวแรกหรือตัวหลังก็ได้ข้อความนี้) */
+  const still = (at: number): Mark | "?" | null => {
+    const h = marks.find((m) => m.at === at && (at + m.name.length < head || (at + m.name.length === head && ends(head))));
+    const t = at >= text.length - tail ? marks.find((m) => m.at === at - shift) : undefined;
+    return h && t && h.mark !== t.mark ? "?" : (h ?? t ?? null);
+  };
   const names = [...new Set(marks.map((m) => m.name))].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const find = new RegExp(names.join("|"), "g");
-  const count = (s: string, name: string) => [...s.matchAll(find)].filter((m) => m[0] === name).length;
-  const nth = new Map<string, number>();
-  return text.replace(find, (name, at: number) => {
+  const seen = (s: string, name: string) => [...s.matchAll(find)].filter((m) => m[0] === name).map((m) => m.index);
+  /** คนของ "@ชื่อ" ที่ตำแหน่งนี้ เมื่อไม่ได้อยู่ในส่วนเดิม (หรือชื่อซ้ำที่ต้องดูทั้งชุด) */
+  const guess = (name: string, at: number): Mark | null => {
     const same = marks.filter((m) => m.name === name);
-    const k = nth.get(name) ?? 0;
-    nth.set(name, k + 1);
-    const end = at + name.length;
-    const ends = !WORD.test(text[end] ?? "");
-    const inHead = same.some((m) => m.at === at) && (end < head || (end === head && ends));
-    const inTail = at >= text.length - tail && same.some((m) => m.at === at - text.length + old.length);
-    if (!inHead && !inTail && !ends) return name;
-    if (new Set(same.map((m) => m.mark)).size === 1) return same[0]!.mark;
-    return count(old, name) === same.length && count(text, name) === same.length ? same[k]!.mark : name;
-  });
+    const was = seen(old, name);
+    if (was.length !== same.length) return null; // เคยมีชื่อเดียวกันเป็นข้อความธรรมดา/เป็นส่วนของชื่ออื่น
+    if (new Set(same.map((m) => m.mark)).size === 1) return same[0]!;
+    const now = seen(text, name);
+    const n = name.length;
+    if (now.length !== was.length || text.slice(now[0]! + n, now.at(-1)) !== old.slice(was[0]! + n, was.at(-1))) return null;
+    return same[now.indexOf(at)] ?? null;
+  };
+  /** ชื่อซ้ำหลายคน: ทุกตัวที่เห็นมีที่เดิมของตัวเอง ไม่แย่งกัน */
+  const sure = (name: string): boolean => {
+    const at = seen(text, name).map(still);
+    return at.every((m) => m && m !== "?") && new Set(at).size === at.length;
+  };
+  let out = "";
+  for (let i = 0; i < text.length; ) {
+    if (text[i] !== "@") {
+      out += text[i++];
+      continue;
+    }
+    const kept = still(i);
+    const name = kept && kept !== "?" ? kept.name : names.length ? (text.slice(i).match(new RegExp(`^(?:${names.join("|")})`))?.[0] ?? "@") : "@";
+    const end = i + name.length;
+    const twins = new Set(marks.filter((m) => m.name === name).map((m) => m.mark)).size > 1;
+    const same = end <= head || i >= text.length - tail; // ข้อความตรงนี้ไม่ถูกแตะ
+    let who: Mark | null = null;
+    if (kept && kept !== "?" && (!twins || sure(name))) who = kept;
+    else if (kept !== "?" && name !== "@" && (twins || !same) && ends(end)) who = guess(name, i);
+    out += who && !longer(end, who) ? who.mark : name;
+    i = end;
+  }
+  return out;
 }
 
 export type BodyPart = { text: string; mention: boolean };

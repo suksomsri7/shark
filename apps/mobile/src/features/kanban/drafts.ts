@@ -1,7 +1,7 @@
 // ข้อความที่ผู้ใช้พิมพ์แล้วยังไม่ถึงเซิร์ฟเวอร์ — จำต่อการ์ด อยู่นอกจอ (ปิดการ์ด/สลับการ์ดแล้วกลับมายังอยู่) · ล้วน ไม่แตะ React
 //   อยู่ในหน่วยความจำเท่านั้น: ปิดแอปทิ้ง = หาย · คีย์มีรหัสคน+ร้าน คนอื่นที่เข้าเครื่องเดียวกันไม่เห็น
 import type { CardFile } from "./cardStore";
-import type { Picked } from "./files";
+import { FileError, type Picked } from "./files";
 import { inProgress, unanswered } from "./net";
 import { commentFromEdit, commentToEdit } from "./richtext";
 
@@ -45,8 +45,9 @@ export function leaveDetail(text: string, from: { text: string; was: string }, c
   return clash ? "keep" : "save";
 }
 
-/** ยังไม่รู้ผล (หรือยังไม่ได้ส่ง) ⇒ ส่งซ้ำด้วยคีย์เดิมไม่ได้ของซ้ำ · ได้คำตอบว่าล้ม ⇒ ต้องคีย์ใหม่ (เซิร์ฟเวอร์จำผลล้มไว้ตอบซ้ำ) */
-export const sameKey = (e: unknown): boolean => unanswered(e) || inProgress(e);
+/** ยังไม่รู้ผล (หรือยังไม่ได้ส่ง) ⇒ ส่งซ้ำด้วยคีย์เดิมไม่ได้ของซ้ำ · ได้คำตอบว่าล้ม ⇒ ต้องคีย์ใหม่ (เซิร์ฟเวอร์จำผลล้มไว้ตอบซ้ำ)
+ *  FileError = ครั้งนี้ไม่ได้ส่ง ⇒ คีย์เดิมยังใช้ได้ (ครั้งก่อนหน้าอาจถึงเซิร์ฟเวอร์แล้วแต่คำตอบหาย — ออกคีย์ใหม่ = ไฟล์ซ้ำ) */
+export const sameKey = (e: unknown): boolean => e instanceof FileError || unanswered(e) || inProgress(e);
 
 /** หยิบความเห็นออกจากช่องเพื่อส่ง — ช่องว่างทันที แตะปุ่มซ้ำจึงไม่มีอะไรให้ส่ง */
 export function takeComment(n: CardNotes, newKey: () => string): { text: string; key: string } | null {
