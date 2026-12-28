@@ -334,7 +334,8 @@ try {
     const mgr = who("u-m", MGR_A);
     const room = await convOf(mgr);
     await prisma.aiRoom.create({ data: { conversationId: room, tenantId: tid, startedById: "u-m", title: "ห้องร่วม", members: { create: [{ tenantId: tid, userId: "u-m", addedById: "u-m" }] } } });
-    await run(who("u-owner", OWNER), k.kind, k.args("ใบไม่ตาย", k.far.name), room); // AIGAP2 ▸ ผู้เสนอต้องเข้าสาขานั้นได้ (เดิมผู้จัดการสาขาเหนือเสนอเอง)
+    // AIGAP2 ▸ เครื่องมือไม่รับสาขาที่ผู้เสนอเข้าไม่ได้แล้ว ⇒ ตอนเสนอเขายังคุมสองสาขา แล้วถูกลดเหลือสาขาเหนือก่อนกด
+    await run(who("u-m", { ...MGR_A, unitAccess: [...MGR_A.unitAccess, k.far.id] }), k.kind, k.args("ใบไม่ตาย", k.far.name), room);
     const card = await prisma.aiProposal.findFirstOrThrow({ where: { tenantId: tid, conversationId: room, kind: k.kind } });
     chk(id(32), `${k.kind}: การ์ดข้อเสนอบอกชื่อสาขาที่ AI ระบุ`, card.summary.includes(k.far.name), card.summary);
     const statusOf = async (pid: string) => (await prisma.aiProposal.findUniqueOrThrow({ where: { id: pid }, select: { status: true } })).status;
