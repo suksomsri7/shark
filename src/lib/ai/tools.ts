@@ -1498,6 +1498,7 @@ const queueWaiting: AiTool = {
         จำนวนที่รอ: numbers.length,
         หมายเลข: numbers,
       })),
+      ...(scope.hidden.length > 0 ? { ข้าม: [`ข้ามบัตรคิวของ ${scope.hidden.join(", ")} (คุณไม่มีสิทธิ์ดูคิวของสาขานี้ — ไม่ได้แปลว่าไม่มีคิว)`] } : {}),
     });
   },
 };
