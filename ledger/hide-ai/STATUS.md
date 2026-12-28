@@ -4,6 +4,13 @@
 ใบงาน: `ledger/native-plan/base/HIDE-AI-WORKORDER.md` (อยู่บนสาขา `session/native-base`) · ใบเริ่มงาน: `shark-native-plan/ledger/native-plan/KICKOFF-hideai.md`
 ไฟล์นี้แยกจาก `ledger/native-plan/STATUS.md` ของฐาน เพื่อไม่ให้ชนกันตอนรวมสาขา
 
+## 📌 อัปเดต 28 ธ.ค. 09:00 ไทย — เตรียมส่งไม้ (อ่านก่อนบล็อกถัดไป)
+- **ใบส่งไม้ฉบับเต็มของห้องนี้:** `/root/projects/shark-native-plan/ledger/native-plan/handover-1228/04-HIDEAI.md` (worktree/หัวทุกสาขา · production · AIGAP/AIGAP2 · คำเตือน · รอเจ้าของ · Lekha AI v2 · กับดัก · งานแรก) — ไฟล์นั้นอยู่นอก git ของสาขานี้
+- เจ้าของสั่งผ่าน Native Head (~08:40): ทุกห้องบันทึกให้ครบเพื่อส่งไม้ต่อ ใกล้ติดลิมิต · ไม่ใช่คำสั่งเริ่มงานใหม่
+- AIGAP2 รอบ 1 เสร็จ `15de1ac03` (212/212 · ตัวแทนรัน) · ผู้ตรวจอิสระให้แก้ R1–R5 (R1 = รับชำระตั๋วผิดใบเมื่อเลขซ้ำ ทางเงิน) · ตัวแทนผู้สร้างกำลังทำรอบ 2 — สถานะปิดรอบดูในใบส่งไม้ ข้อ 4 บล็อก "ปิดรอบ AIGAP2"
+- ฐาน (01:50–06:10): AIGAP รวมเป็น `wip/ai-tools-fix-integrate` `bfde84048` ผู้ตรวจของฐาน "ขึ้นได้" ด่านที่ฐานรันได้เขียว · 10 ชุดผูกฐาน QC เลนอื่น + build + mcp-platform ยังไม่ได้รัน · ยังไม่อยู่ใน main
+- Lekha AI เปลี่ยนแนวเป็น v2 (คุยในห้อง Native Head) — แผน `/root/projects/shark-native-plan/ledger/native-plan/LEKHA-AI-V2-PLAN.md` · ยังไม่มีคำสั่งเริ่มในห้องนี้
+
 ## 📌 อัปเดต 28 ธ.ค. 06:00 ไทย — งานใหม่ AIGAP2 (อ่านก่อนบล็อกถัดไป)
 - เจ้าของพิมพ์สั่งในห้องนี้ ~05:50: "เริ่มปิดช่องข้ามสาขาของข้อเสนอที่เหลือ ข้อสอบแดงก่อน สาขาแยก ส่งฐานรวม"
 - worktree `/root/projects/shark-native-aigaps2` สาขา `wip/ai-proposal-branch-gaps` ตั้งบน `wip/ai-tools-fix-integrate` `bfde84048` ของฐาน (ก้อน AIGAP รอบก่อนยังไม่อยู่ใน main `de266ca21`) · HEAD ตอนเริ่ม `ec4a67677`
