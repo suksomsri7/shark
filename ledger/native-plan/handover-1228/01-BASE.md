@@ -56,6 +56,15 @@
 - ประโยคขอคำสั่ง: "push ตัวแก้เครื่องมือ AI" (ไม่ OTA) · ต้องบอกเจ้าของ: ช่องรหัสรับของยังไม่ปิดหมดจนรอบ 17 ขึ้น (`member_wallet`) · ร้านหลายสาขาใบสร้างนัด/บัตรคิวต้องระบุชื่อสาขาตรงตัว ไม่งั้นค้าง PENDING · งานประจำไม่มีเจ้าของอ่าน `low_stock` ไม่ได้
 - ห้องซ่อน AI ทำต่อบนก้อนนี้: `wip/ai-proposal-branch-gaps` (worktree `/root/projects/shark-native-aigaps2` · เจ้าของสั่งในห้องนั้น) — เมื่อฐาน rebase/รวม main เข้า `ai-tools-fix-integrate` ต้อง**แจ้งหัวใหม่ให้ห้องซ่อน AI**
 
+### 2.3 AIGAP2 — ปิดช่องข้ามสาขาของข้อเสนอที่เหลือ (คำขอรวมจากห้องซ่อน AI · มาถึงหลังเขียนใบ · ฐานยังไม่ได้แตะ)
+- สาขา `origin/wip/ai-proposal-branch-gaps` หัว `798f7d7f1` · **ตั้งบนก้อน 2.2 (`bfde84048`)** ⇒ รวม/ขึ้นพร้อมหรือหลังก้อน 2.2 · worktree ของห้องซ่อน AI `/root/projects/shark-native-aigaps2` · รายงาน `ledger/ai-gaps/REPORT-AIGAP2.md` · merge-tree กับ main `92597860e` = ไม่ชน (ห้องนั้นลอง · ยังไม่ได้รันบนผลรวม)
+- โค้ด 3 ไฟล์ `src/lib/ai/proposals.ts` `tools.ts` `plans.ts` — ลบ `resolveUnit` · ด่านรวม `branchGateNote` · ครอบ 9 kind + cancel_appointment/cancel_reservation + booking_refund_deposit + `queue_waiting`
+- 🔴 **รอบ 2 (`15de1ac03..798f7d7f1` · มีทางเงิน: ตั๋ว/ออเดอร์/ค่าเรียน) ยังไม่มีผู้ตรวจอิสระอ่าน → ผู้ตรวจของฐานต้องอ่านก่อนรวม**
+- ผลที่ห้องนั้นแจ้ง (ตัวแทนของเขารัน · ฐานยังไม่ได้รัน): `qc-ai-proposal-branch-gaps` 251/251 · typecheck · ai-tool-gaps 118 · proposals 16 · phase-b1 9 · b2 11 · ai-plan 7 · wave5b 24 · batch-a 84 · batch-b 98 · hide-own-ai-web 192
+- ยังไม่ได้รัน: build · mcp-platform · qc-pos-p3.9 · p2.14 · p2.5 · p2.13 · p1.6 · qc-sec-s1.2 · s1.7 · s1.12 · s3a1-r2 (ฐาน QC ของเลนอื่น)
+- ต้องบอกเจ้าของตอนขอขึ้น: ผู้เสนอที่เข้าสาขานั้นไม่ได้ เสนอให้เจ้าของกดแทนไม่ได้แล้ว · รหัสที่ผู้เสนอไม่พบ = error ไม่ได้ใบ · เสนอรับค่าเรียนก่อนใบสมัครถูกยืนยัน = error · "ไม่พบ" คง PENDING (เดิม FAILED) · ใบเก่าที่ใช้ชื่อบางส่วน/เลขตั๋วซ้ำ กดไม่ผ่านจนหมดอายุ
+- ไม่ได้ทำ (จดใน REPORT ของเขา): pos_create_sale ตอนเสนอ · school_mark_paid หลายคอร์ส · kanban_create/archive_card รุ่นเก่า · propose_plan ตอนเสนอ · REST ไม่กรองระบบที่เปิด
+
 ## 3. คิวรวม (ยังไม่เริ่ม · ลำดับที่ฐานเสนอ)
 
 หัวด้านล่างคือหัวที่ห้องนั้น**ขอรวม** — ตรวจหัวปัจจุบันด้วย `git rev-parse --short origin/<สาขา>` และถามห้องเจ้าของถ้าไม่ตรง
