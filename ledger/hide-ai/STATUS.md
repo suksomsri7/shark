@@ -4,6 +4,12 @@
 ใบงาน: `ledger/native-plan/base/HIDE-AI-WORKORDER.md` (อยู่บนสาขา `session/native-base`) · ใบเริ่มงาน: `shark-native-plan/ledger/native-plan/KICKOFF-hideai.md`
 ไฟล์นี้แยกจาก `ledger/native-plan/STATUS.md` ของฐาน เพื่อไม่ให้ชนกันตอนรวมสาขา
 
+## 📌 จุดหยุด 28 ธ.ค. 09:10 ไทย — ส่งไม้ (อ่านบล็อกนี้ก่อน แล้วอ่านใบส่งไม้)
+- ใบส่งไม้ฉบับเต็ม: `/root/projects/shark-native-plan/ledger/native-plan/handover-1228/04-HIDEAI.md`
+- AIGAP2 ปิดรอบ 2: `origin/wip/ai-proposal-branch-gaps` `798f7d7f1` (251/251 ตัวแทนรัน) · ส่งคำขอรวมให้ฐาน 09:08 · 🔴 รอบ 2 ยังไม่มีผู้ตรวจอิสระอ่าน (ขอฐานแล้ว) · ชุดผูกฐาน QC เลนอื่นยังไม่ได้รัน
+- เจ้าของสั่งในห้องนี้ ~09:00 ให้ส่งภาพร่าง Lekha AI v2 ขึ้นสาขาแยก → `origin/preview/lekha-ai-v2-mocks` `2aba904df` (ส่งลิงก์แล้ว รอเจ้าของดู)
+- main `92597860e` · AIGAP/AIGAP2 ยังไม่อยู่บน production · ไม่มีตัวแทน/งานเบื้องหลังค้าง · worktree ทุกตัวสะอาด
+
 ## 📌 อัปเดต 28 ธ.ค. 09:00 ไทย — เตรียมส่งไม้ (อ่านก่อนบล็อกถัดไป)
 - **ใบส่งไม้ฉบับเต็มของห้องนี้:** `/root/projects/shark-native-plan/ledger/native-plan/handover-1228/04-HIDEAI.md` (worktree/หัวทุกสาขา · production · AIGAP/AIGAP2 · คำเตือน · รอเจ้าของ · Lekha AI v2 · กับดัก · งานแรก) — ไฟล์นั้นอยู่นอก git ของสาขานี้
 - เจ้าของสั่งผ่าน Native Head (~08:40): ทุกห้องบันทึกให้ครบเพื่อส่งไม้ต่อ ใกล้ติดลิมิต · ไม่ใช่คำสั่งเริ่มงานใหม่
