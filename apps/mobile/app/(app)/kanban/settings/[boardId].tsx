@@ -58,7 +58,7 @@ export default function KanbanSettingsScreen() {
                   {!d.noViews ? <SetRow testID="kanban.settings.views" first={d.role !== "ADMIN" || !!d.noTemplates} title={t("savedViews")} value={d.views ? String(d.views.length) : null} onPress={() => router.push({ pathname: "/kanban/views/[boardId]", params })} /> : null}
                   {/* กฎอัตโนมัติ: เงื่อนไขของ automation.rules.list = ผู้ดูแลบอร์ด + สิทธิ์ตั้งกฎ · แอปรู้สิทธิ์ล่วงหน้าไม่ได้ ⇒ ผู้ดูแลเห็นแถวนี้ แล้วซ่อนเมื่อเซิร์ฟเวอร์ปฏิเสธ */}
                   {!rulesShut ? <SetRow testID="kanban.settings.rules" first={!!d.noTemplates && !!d.noViews} title={t("rulesTitle")} onPress={() => router.push({ pathname: "/kanban/rules/[boardId]", params: { ...params, name: d.name } })} /> : null}
-                  <SetRow testID="kanban.settings.archive" first={!!d.noTemplates && !!d.noViews && rulesShut} title={t("archiveBox")} onPress={() => router.push({ pathname: "/kanban/archive/[boardId]", params })} />
+                  <SetRow testID="kanban.settings.archive" first={(d.role !== "ADMIN" || !!d.noTemplates) && !!d.noViews && rulesShut} title={t("archiveBox")} onPress={() => router.push({ pathname: "/kanban/archive/[boardId]", params })} />
                 </List>
                 {/* เก็บบอร์ดเข้าคลัง: ขึ้นเมื่อเซิร์ฟเวอร์บอก viewerCan.archiveBoard เท่านั้น */}
                 {d.can.archive ? (

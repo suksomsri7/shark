@@ -9,11 +9,19 @@ import { Lookup, type Look } from "./lookup";
 type At = { tenantId: string; systemId: string | null; boardId: string };
 /** มุมมองที่เลือกอยู่: was = สถานะที่มุมมองหมายถึงตอนเลือก · seen = config ที่ผู้ใช้เห็น (ชนกันแล้วบอกไป = ของล่าสุด) */
 type Active = { id: string; was: ListState; seen: ViewConfig };
+/** away = ผู้ใช้เลือกมุมมองอื่นไปแล้วระหว่างรอ · sent = false: เป็นแบบนั้นอยู่แล้ว ไม่ได้เขียน */
+export type Updated = { name: string; away: boolean; sent: boolean; error?: unknown };
 
 export function useBoardViews({ tenantId, systemId, boardId, on }: At & { /** บอร์ดเปิดได้แล้ว */ on: boolean }) {
   const [views, setViews] = useState<BoardView[] | null>(null);
   const [state, setState] = useState<ListState>(STATE_START);
   const [active, setActive] = useState<Active | null>(null);
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  /** นับทุกครั้งที่เลือกมุมมอง — คำตอบที่มาทีหลังต้องไม่ทับจอของมุมมองที่เลือกใหม่ */
+  const turn = useRef(0);
+  const at = useRef(active);
+  at.current = active;
   const store = useMemo(
     () => (systemId ? new BoardViews({ api: boardViewsApi({ tenantId, systemId }, boardId), newKey, sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)), onData: setViews }) : null),
     [tenantId, systemId, boardId],
@@ -38,6 +46,7 @@ export function useBoardViews({ tenantId, systemId, boardId, on }: At & { /** �
     if (active && views && !views.some((v) => v.id === active.id)) setActive(null);
   }, [active, views]);
   const use = useCallback((v: BoardView | null) => {
+    turn.current++;
     const was = v ? stateOf(v.config) : STATE_START;
     setActive(v ? { id: v.id, was, seen: v.config } : null);
     setState(was);
@@ -50,6 +59,8 @@ export function useBoardViews({ tenantId, systemId, boardId, on }: At & { /** �
     picked,
     changed: !sameState(state, active?.was ?? STATE_START),
     gaps: picked ? gapsOf(active!.seen) : [],
+    /** config ของมุมมองที่เลือก ตามที่ผู้ใช้เห็น */
+    seen: picked ? active!.seen : null,
     use,
     /** op views.create — โยน error ให้แผ่น · สำเร็จ = เลือกมุมมองใหม่ถ้าผู้ใช้ยังไม่ได้เปลี่ยนอะไรต่อ */
     create: async (name: string, team: boolean, config: ViewConfig): Promise<void> => {
@@ -60,18 +71,34 @@ export function useBoardViews({ tenantId, systemId, boardId, on }: At & { /** �
         return now;
       });
     },
-    /** op views.update — ชนกัน/ถูกลบ = ไม่ได้เขียน โยนให้จอบอก · กดอีกครั้งหลังบอก = รวมกับของล่าสุด */
-    update: async (): Promise<void> => {
-      if (!store || !active) return;
+    /** กำลังอัปเดตมุมมองใดมุมมองหนึ่ง ⇒ ปุ่มอัปเดตกดไม่ได้จนรู้ผล */
+    saving,
+    /** op views.update — ชนกัน/ถูกลบ = ไม่ได้เขียน ให้จอบอก · กดอีกครั้งหลังบอก = รวมกับของล่าสุด · null = มีคำสั่งค้างอยู่ */
+    update: async (): Promise<Updated | null> => {
+      if (!store || !active || !picked || busy.current) return null;
+      busy.current = true;
+      setSaving(true);
+      const my = turn.current;
+      const name = picked.name;
+      const moved = () => turn.current !== my;
       try {
-        const done = await store.update(active.id, active.seen, active.was, state);
-        const was = stateOf(done.config);
-        setActive((a) => (a?.id === done.id ? { id: done.id, was, seen: done.config } : a)); // เปลี่ยนไปมุมมองอื่นระหว่างรอ = ไม่ดึงกลับ
-        setState((now) => (sameState(now, state) ? was : now)); // ปรับต่อระหว่างรอ = ของผู้ใช้อยู่
+        const { view, sent } = await store.update(active.id, active.seen, active.was, state);
+        const now = at.current;
+        if (now?.id === view.id) {
+          // สลับไปแล้วกลับมามุมมองเดิมก่อนรู้ผล = จอยังเป็นค่าเก่าที่ยังไม่ได้แตะ ให้ขยับตาม · ปรับต่อระหว่างรอ = ของผู้ใช้อยู่
+          const from = moved() ? now.was : state;
+          const was = stateOf(view.config);
+          setActive({ id: view.id, was, seen: view.config });
+          setState((s) => (sameState(s, from) ? was : s));
+        }
+        return { name, away: moved(), sent };
       } catch (e) {
         if (e instanceof ViewClashError) setActive((a) => (a?.id === active.id ? { ...a, seen: e.latest } : a));
-        else if (e instanceof ViewGoneError) setActive(null);
-        throw e;
+        else if (e instanceof ViewGoneError) setActive((a) => (a?.id === active.id ? null : a));
+        return { name, away: moved(), sent: false, error: e };
+      } finally {
+        busy.current = false;
+        setSaving(false);
       }
     },
   };

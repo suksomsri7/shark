@@ -191,6 +191,8 @@ export class BoardStore {
   private queue: Promise<void> = Promise.resolve();
   /** ใบจากแม่แบบ: id ชั่วคราว → id จริง (null = สร้างไม่สำเร็จ) — คำสั่งย้ายที่อ้างใบนั้นเป็นเพื่อนบ้านต้องส่ง id จริง */
   private made = new Map<string, string | null>();
+  /** สร้างจากแม่แบบแล้วไม่ได้คำตอบ: แม่แบบ+คอลัมน์+ชื่อเดิม = คีย์เดิม (แบบแผน addAttempt) ไม่งั้นลองใหม่แล้วได้สองใบ */
+  private tplKeys = new Map<string, string>();
   private temp = 0;
 
   constructor(private readonly deps: StoreDeps) {}
@@ -939,7 +941,9 @@ export class BoardStore {
     const col = d?.columns.find((x) => x.id === columnId);
     if (!make || !d?.can.create || !col) return Promise.resolve(false);
     const id = `new-${++this.temp}`;
-    const key = this.deps.newKey();
+    const sig = JSON.stringify([tpl.id, columnId, title ?? null]);
+    const key = this.tplKeys.get(sig) ?? this.deps.newKey();
+    this.tplKeys.delete(sig);
     const gen = this.gen;
     const place = (card: KbCard): Play => (cols) => (locate(cols, card.id) ? cols : cols.map((x) => (x.id === columnId ? { ...x, cards: [...x.cards, card] } : x)));
     const play = place({ id, title: title ?? tpl.title, dueAt: null, completedAt: null, labels: [], assigneeUserId: null });
@@ -960,6 +964,7 @@ export class BoardStore {
       } catch (e) {
         this.made.set(id, null);
         this.stale = true;
+        if (e instanceof Dropped || unanswered(e) || inProgress(e)) this.tplKeys.set(sig, key);
         this.clash ||= clashed(e);
         if (statusOf(e) === 403) this.deny("create", e);
         else if (!(e instanceof Dropped)) {

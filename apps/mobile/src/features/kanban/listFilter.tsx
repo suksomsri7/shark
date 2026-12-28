@@ -155,11 +155,11 @@ export function ViewSave({ team: may, words, onSave, onClose, onLate }: { team: 
 }
 
 /** ปุ่มเล็กใต้แถวป้าย: บันทึกเป็นมุมมอง · อัปเดตมุมมองนี้ */
-export function ViewAct({ testID, label, onPress }: { testID: string; label: string; onPress: () => void }) {
+export function ViewAct({ testID, label, onPress, off = false }: { testID: string; label: string; onPress: () => void; /** กำลังทำอยู่ กดไม่ได้ */ off?: boolean }) {
   const { c } = useTheme();
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" style={styles.act}>
-      <Text style={[styles.actT, { color: c.text }]}>{label}</Text>
+    <Pressable testID={testID} onPress={onPress} disabled={off} accessibilityRole="button" accessibilityState={{ disabled: off }} style={styles.act}>
+      <Text style={[styles.actT, { color: off ? c.textDim : c.text }, off ? styles.actOff : null]}>{label}</Text>
     </Pressable>
   );
 }
@@ -175,4 +175,5 @@ const styles = StyleSheet.create({
   scope: { paddingBottom: 14 },
   act: { minHeight: 44, justifyContent: "center", paddingRight: 16 },
   actT: { fontSize: 16, lineHeight: 23, fontWeight: "600", textDecorationLine: "underline" },
+  actOff: { textDecorationLine: "none" },
 });

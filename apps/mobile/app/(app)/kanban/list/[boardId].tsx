@@ -12,7 +12,7 @@ import { Toggle } from "@/src/components/secretary/SettingRow";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { assignees, kbErrorText, kbLoadFail } from "@/src/features/kanban/api";
-import { configOf, GAP_KEY, mayEditView, narrowWords, NO_NARROW } from "@/src/features/kanban/boardViews";
+import { configOf, GAP_KEY, mayEditView, narrowWords, NO_NARROW, ViewClashError, ViewGoneError, webDiffers } from "@/src/features/kanban/boardViews";
 import { useCardTemplates } from "@/src/features/kanban/cardTemplates";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
@@ -118,7 +118,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   const canPick = !!data && (data.bulk.many || data.bulk.drop);
   const picked = canPick ? picking : null; // สิทธิ์ถูกปิดกลางทาง = ออกจากโหมดเลือก
   const ids = useMemo(() => (picked ? stillShown(picked, lines) : []), [picked, lines]);
-  const all = useMemo(() => lines.flatMap((x) => (x.kind === "row" ? [x.id] : [])), [lines]);
+  const all = useMemo(() => lines.flatMap((x) => (x.kind === "row" && !isGhost(x.id) ? [x.id] : [])), [lines]);
   const actions = data ? pickActions(columns, ids, data.bulk, !!team?.length) : [];
   const { close: closePanel, show } = panel;
 
@@ -173,6 +173,8 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
     asking.current = true;
     assignees({ tenantId, systemId }, boardId).then(setTeam, () => void (asking.current = false)); // รุ่นก่อน (null) = ไม่ถามซ้ำ
   }, [active, team, systemId, tenantId, boardId]);
+  const chips = useRef<ScrollView>(null);
+  const shownWords = useRef("");
   const canCreate = !!data?.can.create && !gone && columns.length > 0;
   const templates = useCardTemplates({ tenantId, systemId: live, boardId, on: canCreate });
   if (!sameShop) return null;
@@ -181,8 +183,27 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   const names = { person: (id: string) => people[id] ?? null, column: (id: string) => columns.find((x) => x.id === id)?.name ?? null };
   const said = (n: Partial<typeof opts.narrow>) => narrowWords({ ...NO_NARROW, ...n }, t, names).join(" · ");
   const filterWords = said(opts.narrow);
+  // แถวป้ายเลื่อนข้าง: เพิ่งตั้ง/เปลี่ยนตัวกรอง = เลื่อนให้เห็นป้ายกรอง (จอแคบ ป้ายสุดท้ายอยู่นอกจอ)
+  const showFilter = () => {
+    if (shownWords.current === filterWords) return;
+    shownWords.current = filterWords;
+    if (filterWords) chips.current?.scrollToEnd({ animated: false });
+  };
   // op: views.update — อ่านของจริงก่อน เปลี่ยนเฉพาะที่ปรับ · มีคนแก้ก่อน/ถูกลบ = ไม่เขียน บอก
-  const updateView = () => void bv.update().then(() => b.tell(t("viewUpdated", { name: view?.name ?? "" })), (e) => b.warn(kbErrorText(e)));
+  const updateView = async () => {
+    const r = await bv.update();
+    if (!r) return;
+    const { name, error: e } = r;
+    if (!e) b.tell(t(r.sent ? "viewUpdated" : "viewSame", { name }));
+    else if (!r.away) b.warn(kbErrorText(e));
+    else b.warn(e instanceof ViewClashError || e instanceof ViewGoneError ? t("viewLost", { name }) : `“${name}” · ${kbErrorText(e)}`); // อยู่มุมมองอื่นแล้ว: ต้องบอกว่าของมุมมองไหน
+  };
+  const differs = bv.seen ? webDiffers(bv.seen, columns.some((x) => x.cards.some((k) => k.mirror))) : [];
+  const notes = [
+    bv.gaps.length ? t("viewGaps", { x: bv.gaps.map((g) => t(GAP_KEY[g])).join(" · ") }) : "",
+    differs.length ? t("viewWeb", { x: differs.map((k) => t(k === "mirror" ? "webMirror" : "webWords")).join(" · ") }) : "",
+    view?.team && bv.seen?.group === "due" ? t("viewWebDue") : "",
+  ].filter(Boolean);
 
   const act = (a: PickAction) => {
     if (a === "move") setSheet("move");
@@ -247,20 +268,20 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
         {active || !data || gone ? null : (
           <>
             {views?.length ? <Pills testID="kanban.list.view" value={view?.id ?? (bv.changed ? null : "all")} items={[{ key: "all", label: t("viewAll") }, ...views.map((v) => ({ key: v.id, label: v.name }))]} onChange={(k) => bv.use(views.find((v) => v.id === k) ?? null)} /> : null}
-            <View style={styles.chips}>
+            <ScrollView ref={chips} testID="kanban.list.chips" horizontal showsHorizontalScrollIndicator={false} onContentSizeChange={showFilter} style={styles.chips} contentContainerStyle={styles.chipsIn}>
               {chip("group", t("groupBy", { x: t(word(GROUPS, opts.group)) }))}
               {chip("sort", t("sortBy", { x: t(word(SORTS, opts.sort)) }))}
               {chip("narrow", filterWords ? t("filterOn", { x: filterWords }) : t("filter"), !!filterWords)}
-            </View>
-            {bv.gaps.length ? (
+            </ScrollView>
+            {notes.length ? (
               <Text testID="kanban.list.view-note" style={[styles.gaps, { color: c.textDim }]}>
-                {t("viewGaps", { x: bv.gaps.map((g) => t(GAP_KEY[g])).join(" · ") })}
+                {notes.join("\n")}
               </Text>
             ) : null}
             {views && bv.changed ? (
               <View style={styles.acts}>
                 <ViewAct testID="kanban.list.save-view" label={t("saveAsView")} onPress={() => setSheet("view")} />
-                {view && mayEditView(view, data.role) ? <ViewAct testID="kanban.list.update-view" label={t("updateView")} onPress={updateView} /> : null}
+                {view && mayEditView(view, data.role) ? <ViewAct testID="kanban.list.update-view" label={t(bv.saving ? "saving" : "updateView")} off={bv.saving} onPress={() => void updateView()} /> : null}
               </View>
             ) : null}
           </>
@@ -421,10 +442,11 @@ function PickBar({ title, note, rows, onHeight }: { title: string; /** เลื
 const styles = StyleSheet.create({
   root: { flex: 1 },
   state: { flex: 1, paddingHorizontal: 20 },
-  chips: { flexDirection: "row", flexWrap: "wrap", columnGap: 8, rowGap: 2, paddingHorizontal: 20, paddingTop: 11, marginBottom: 5 },
+  chips: { flexGrow: 0, marginTop: 11, marginBottom: 5 },
+  chipsIn: { paddingHorizontal: 20, gap: 8 },
   gaps: { fontSize: 16, lineHeight: 23, paddingHorizontal: 20, paddingTop: 2, paddingBottom: 4 },
   acts: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 20, marginTop: -4 },
-  chipHit: { paddingVertical: 3, maxWidth: "100%" },
+  chipHit: { paddingVertical: 3, maxWidth: 300 },
   chip: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },
   chipT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
   allHit: { height: 44, justifyContent: "center" },

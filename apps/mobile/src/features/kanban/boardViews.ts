@@ -26,8 +26,9 @@ export const STATE_START: ListState = { ...LIST_START, narrow: NO_NARROW };
 
 const FILTERS = ["assignee", "label", "due", "status", "q", "column"] as const;
 type FilterKey = (typeof FILTERS)[number];
-/** หน้าเว็บจัดกลุ่มด้วยคำเหล่านี้ (column · assignee · label) · "due" มีเฉพาะแอป หน้าเว็บข้ามคำที่ไม่รู้จัก */
-const GROUP_OUT: Record<GroupBy, string | undefined> = { column: "column", person: "assignee", due: "due", none: undefined };
+/** หน้าเว็บจัดกลุ่มด้วยคำเหล่านี้ (column · assignee · label) · "due" และ "none" มีเฉพาะแอป หน้าเว็บข้ามคำที่ไม่รู้จัก (b/[boardId]/page.tsx GROUP_VALUES)
+ *  "none" ต้องเขียนออกไปจริง: มุมมองที่ไม่ใช่ตารางไม่มี group = จัดตามคอลัมน์ ลบช่องทิ้งจึงไม่ใช่ "ไม่จัดกลุ่ม" */
+const GROUP_OUT: Record<GroupBy, string> = { column: "column", person: "assignee", due: "due", none: "none" };
 const SORT_OUT: Record<SortBy, string> = { due: "due", board: "position" };
 const text = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 const whoId = (w: Narrow["who"]): string | null => (w && typeof w === "object" ? w.userId : w);
@@ -42,7 +43,7 @@ const clean = <T extends Record<string, unknown>>(o: T): T => Object.fromEntries
 export function configOf(s: ListState): ViewConfig {
   const { sort, group, ...f } = partsOf(s);
   const filters = clean(f);
-  return clean({ view: "table", filters: Object.keys(filters).length ? filters : undefined, sort, group }) as ViewConfig;
+  return clean({ view: "table", filters: Object.keys(filters).length ? filters : undefined, sort, group: s.group === "none" ? undefined : group }) as ViewConfig; // ตารางไม่มี group = ไม่จัดกลุ่ม
 }
 /** ความหมายเดียวกับหน้าเว็บ: ไม่มี status = แสดงทั้งเสร็จและไม่เสร็จ · ตารางที่ไม่มี group = ไม่จัดกลุ่ม · ไม่มี sort = ลำดับบนบอร์ด */
 export function stateOf(c: ViewConfig): ListState {
@@ -50,7 +51,7 @@ export function stateOf(c: ViewConfig): ListState {
   const status = text(f.status);
   const who = text(f.assignee);
   const due = DUES.find((d) => d === f.due) ?? null;
-  const group: GroupBy = c.group === "assignee" ? "person" : c.group === "column" ? "column" : c.group === "due" ? "due" : c.view === "table" ? "none" : "column";
+  const group: GroupBy = c.group === "assignee" ? "person" : c.group === "column" ? "column" : c.group === "due" ? "due" : c.group === "none" || c.view === "table" ? "none" : "column";
   return { group, sort: c.sort === "due" ? "due" : "board", done: status !== "open", narrow: { who: who === "me" || who === "none" ? who : who ? { userId: who, name: "" } : null, due, label: text(f.label), column: text(f.column), q: text(f.q), doneOnly: status === "done" } };
 }
 export const sameState = (a: ListState, b: ListState): boolean => JSON.stringify(partsOf(a)) === JSON.stringify(partsOf(b));
@@ -65,9 +66,16 @@ export function gapsOf(c: ViewConfig): Gap[] {
   if (c.sort === "created" || c.sort === "updated") out.push(c.sort);
   const f = c.filters ?? {};
   if (Object.entries(f).some(([k, v]) => v !== undefined && v !== null && !((FILTERS as readonly string[]).includes(k) && text(v) && (k !== "due" || DUES.includes(v as DueKey)) && (k !== "status" || v === "open" || v === "done")))) out.push("filter");
-  const known = (c.group === undefined || ["column", "assignee", "due", "label"].includes(String(c.group))) && (c.sort === undefined || ["due", "position", "created", "updated"].includes(String(c.sort)));
+  const known = (c.group === undefined || ["column", "assignee", "due", "label", "none"].includes(String(c.group))) && (c.sort === undefined || ["due", "position", "created", "updated"].includes(String(c.sort)));
   if (!known || Object.keys(c).some((k) => !["view", "filters", "sort", "group", "zoom"].includes(k))) out.push("other");
   return out;
+}
+/** มุมมองที่ดูเป็นบอร์ดบนเว็บกรองจากข้อมูลคนละชุดกับ boards.table ที่แอปถาม:
+ *  การ์ดสะท้อนใช้คน/ป้าย/วัน/สถานะของต้นฉบับ (service.ts) แต่ตารางอ่านแถวของตัวเองซึ่งว่าง (table.ts) · คำค้นบนเว็บดูแค่ชื่อ ตารางดูรายละเอียดด้วย */
+export function webDiffers(c: ViewConfig, hasMirror: boolean): ("mirror" | "q")[] {
+  if (c.view !== "board") return [];
+  const f = c.filters ?? {};
+  return [...(hasMirror && (["assignee", "label", "due", "status"] as const).some((k) => text(f[k])) ? (["mirror"] as const) : []), ...(text(f.q) ? (["q"] as const) : [])];
 }
 
 /** วางเฉพาะสิ่งที่ผู้ใช้เปลี่ยน (was → now) ลงบน config ล่าสุดของเซิร์ฟเวอร์ */
@@ -127,6 +135,8 @@ export class ViewClashError extends Error {
     super("view changed");
   }
 }
+/** เซิร์ฟเวอร์ตอบสำเร็จ แต่สิ่งที่เก็บไม่ตรงกับที่ส่งไป — ห้ามบอกว่าอัปเดตแล้ว */
+export class ViewUnkeptError extends Error {}
 const canon = (v: unknown): string => JSON.stringify(v, (_, x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 export const sameConfig = (a: ViewConfig, b: ViewConfig): boolean => canon(a) === canon(b);
 
@@ -138,7 +148,6 @@ export class BoardViews {
   private alive = true;
   /** ส่งแล้วไม่ได้คำตอบ: เนื้อหาเดิม = คีย์เดิม */
   private keys = new Map<string, string>();
-  private busy: Promise<BoardView> | null = null;
   constructor(private readonly deps: BoardViewsDeps) {}
   setAlive(on: boolean): void {
     this.alive = on;
@@ -173,20 +182,19 @@ export class BoardViews {
     this.put([...(this.rows ?? []).filter((x) => x.id !== made.id), made].sort((a, b) => Number(b.team) - Number(a.team)));
     return made;
   }
-  /** `seen` = config ที่ผู้ใช้เห็นตอนเปิดมุมมอง (หรือหลังบอกว่าชนกัน) · อ่านไม่ได้ = โยน ไม่ส่ง · กดรัว = คำสั่งเดียว */
-  update(id: string, seen: ViewConfig, was: ListState, now: ListState): Promise<BoardView> {
-    this.busy ??= this.change(id, seen, was, now).finally(() => (this.busy = null));
-    return this.busy;
-  }
-  private async change(id: string, seen: ViewConfig, was: ListState, now: ListState): Promise<BoardView> {
+  /** `seen` = config ที่ผู้ใช้เห็นตอนเปิดมุมมอง (หรือหลังบอกว่าชนกัน) · อ่านไม่ได้ = โยน ไม่ส่ง · ทีละคำสั่ง (ผู้เรียกปิดปุ่มจนรู้ผล)
+   *  sent = false: ของบนเซิร์ฟเวอร์เป็นแบบที่ต้องการอยู่แล้ว ไม่ได้ส่งอะไร */
+  async update(id: string, seen: ViewConfig, was: ListState, now: ListState): Promise<{ view: BoardView; sent: boolean }> {
     const fresh = await this.deps.api.list();
     this.put(fresh);
     const cur = fresh.find((x) => x.id === id);
     if (!cur) throw new ViewGoneError();
     if (!sameConfig(cur.config, seen)) throw new ViewClashError(cur.config);
     const config = mergeConfig(cur.config, was, now);
+    if (sameConfig(config, cur.config)) return { view: cur, sent: false };
     const done = await this.send(`${id}|${canon(config)}`, (key) => this.deps.api.update(id, config, key));
     this.put((this.rows ?? []).map((x) => (x.id === id ? done : x)));
-    return done;
+    if (!sameState(stateOf(done.config), stateOf(config))) throw new ViewUnkeptError();
+    return { view: done, sent: true };
   }
 }

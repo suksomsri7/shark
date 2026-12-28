@@ -25,7 +25,7 @@ import type { ApiAging, ApiOverdue, ApiThroughput, ApiWorkload, OpenCounts } fro
 import type { ApiRuleFull } from "./ruleForm";
 import type { DryResult, Item, RuleFormApi } from "./ruleFormStore";
 import type { RulesApi, RunsApi } from "./rulesStore";
-import { ViewClashError, ViewGoneError } from "./boardViews";
+import { ViewClashError, ViewGoneError, ViewUnkeptError } from "./boardViews";
 import { FieldClashError, ItemGoneError, NameClashError, type SetApi } from "./settingsStore";
 import type { ShelfApi } from "./shelfStore";
 import { kbTranslate, type KbKey } from "./strings";
@@ -91,6 +91,7 @@ export function kbErrorText(e: unknown, other: KbKey = "failed"): string {
   if (e instanceof FieldClashError) return kbTranslate(lang, "fieldClashLate");
   if (e instanceof ItemGoneError) return kbTranslate(lang, e.what === "template" ? "tplGone" : "viewGone");
   if (e instanceof ViewGoneError) return kbTranslate(lang, "viewGone");
+  if (e instanceof ViewUnkeptError) return kbTranslate(lang, "viewUnkept");
   if (e instanceof ViewClashError) return kbTranslate(lang, "viewClash");
   if (e instanceof NameClashError) return kbTranslate(lang, "nameClash", { x: e.theirs });
   if (e instanceof FileError) return fileNoText(lang, e.why);
