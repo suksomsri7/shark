@@ -237,7 +237,7 @@ try {
     const clean = (s: string) => !k.secret.some((x) => s.includes(x));
     /** AIGAP2 ▸ เครื่องมือปฏิเสธสาขาที่ไม่ระบุ/ไม่ตรงตั้งแต่ตอนเสนอแล้ว ⇒ สร้างใบแบบเดียวกันตรง ๆ (ใบเก่าที่ค้างอยู่ · คนอื่นเสนอ) เพื่อตรวจด่านของคนกดต่อ — ปฏิเสธเรื่องอื่น = ไม่สร้างให้ */
     const stale = async (out: J, args: J, conversationId: string) =>
-      typeof out.suggestion === "string" && out.suggestion.includes("unitName") ? props.createProposal({ tenantId: tid }, { conversationId, kind: k.kind, summary: "ใบค้าง", payload: args }) : null;
+      typeof out.suggestion === "string" && /unitName|ชื่อสาขาซ้ำกัน/.test(out.suggestion) ? props.createProposal({ tenantId: tid }, { conversationId, kind: k.kind, summary: "ใบค้าง", payload: args }) : null;
     /** ผู้ยืนยันสั่ง AI เอง → เครื่องมือสร้างข้อเสนอในห้องของเขา → เขากดยืนยัน (ทางของแอปที่เชื่อม OAuth) */
     const confirm = async (uid: string, m: M, args: J): Promise<{ ok: boolean; note: string; status?: string }> => {
       const actor = who(uid, m);

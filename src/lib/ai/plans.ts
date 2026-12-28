@@ -266,11 +266,10 @@ async function planLevelBlock(tenantId: string, steps: readonly StepState[]): Pr
   }
 }
 
-// AIGAP2 ▸ ขั้นแรกที่ด่านสาขาของข้อเสนอเดี่ยวไม่ยอม (null = ผ่านทุกขั้น) · รับชำระค่าเรียนที่อยู่หลังขั้นสมัครเรียน = ข้าม (แถวอาจเพิ่งเกิดในแผนนี้ — dispatch ตรวจเอง) ◂
+// AIGAP2 ▸ ขั้นแรกที่ด่านสาขาของข้อเสนอเดี่ยวไม่ยอม (null = ผ่านทุกขั้น) · ส่งขั้นก่อนหน้าไปด้วย: รับชำระค่าเรียนของคนที่เพิ่งสมัครในแผนนี้ยังไม่มีแถวในฐาน ◂
 async function planBranchBlock(tenantId: string, m: MembershipCtx, steps: readonly StepState[]): Promise<PlanStepResult | null> {
   for (const [i, st] of steps.entries()) {
-    if (st.kind === "school_mark_paid" && steps.slice(0, i).some((p) => p.kind === "school_enroll")) continue;
-    const note = await branchGateNote(tenantId, m, st.kind, st.payload);
+    const note = await branchGateNote(tenantId, m, st.kind, st.payload, steps.slice(0, i));
     if (note) return { summary: String(st.summary ?? ""), ok: false, note };
   }
   return null;
