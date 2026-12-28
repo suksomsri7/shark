@@ -216,6 +216,10 @@ try {
     chk("NK3S-1.6", "การ์ดงานบุคคล: เลื่อนไปเช้าเหมือนกัน และใช้คำกลางแทนชื่อ", h1.length === 1 && h1[0]!.at === "08:00" && h1[0]!.body.includes("การ์ดงานบุคคล") && !h1[0]!.body.includes("สมชาย"), h1);
     chk("NK3S-1.7", "ผู้รับผิดชอบที่ถูกเชิญออกจากบอร์ดระหว่างรอเช้า = ไม่ได้ใบ · ไม่มีคนรับ = ไม่มีใบ", !seen.get(gone) && !seen.get(nobody), [seen.get(gone), seen.get(nobody)]);
     chk("NK3S-1.8", "คนเลื่อนใบซ้ำไปวันอื่นเอง = กติกาเดิม (เตือนตามที่ตั้งจากวันใหม่ ไม่ใช่เช้าวันส่ง)", same((seen.get(moved) ?? []).map((x) => x.at), ["17:00"]), seen.get(moved));
+    const nextP = await mkCard(plain.b, { reminderMinutesBefore: 2880, dueAt: D("2027-01-05T17:00:00"), recurrenceRule: "FREQ=DAILY" }, plain.at); await people(plain, nextP); await rec.sweepRecurringCards(BORN, { parentIds: [nextP] });
+    const next = ((await P.kanbanCard.findFirst({ where: { recurrenceParentId: nextP }, select: { id: true } })) as Any).id as string; await P.kanbanCard.update({ where: { id: next }, data: { createdAt: BORN, dueAt: D("2027-01-07T17:00:00"), reminderSentAt: null } });
+    for (const h of ["10", "11"]) { await rem.sweepDueSoonReminders(D(`${TODAY}T${h}:00:00`), { cardIds: [next] }); await collect(h); }
+    chk("NK3S-1.12", "คนเลื่อนใบซ้ำไปพรุ่งนี้ เตือน 2 วันก่อน (เลยแล้ว) = ออกรอบถัดไปเหมือนการ์ดธรรมดา ไม่รอเช้าวันส่งใหม่", same((seen.get(next) ?? []).map((x) => x.at), ["10"]), seen.get(next));
     // เลยกำหนด: ใบที่ไม่ได้ใบ "ใกล้ถึงกำหนด" ยังเข้าทางเลยกำหนดเดิม
     const skipped = ids[rows.findIndex((r) => r[0] === plain && r[1] === "06:00" && r[4])]!;
     const od = await rem.sweepOverdue(D("2027-01-07T03:00:00"), { cardIds: [skipped] });
