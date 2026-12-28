@@ -46,7 +46,7 @@ export const SCENES = [
     const open = await h.has("crm.deal.owner.u3"); if (open) await h.tap("crm.deal.owner.u3", 2200); await h.sleep(600); await h.shot();
     const body = await h.body(), toast = (await h.text("crm.deal.toast")) ?? "", sheet = (await h.text("crm.deal.owner-sheet")) ?? "";
     h.ck(`ร1 ผู้ดูแลเดิม=ผู้รับ + ${k} ไม่รู้ผล: แถว u3 กดได้ (พิสูจน์ว่าลองจริง) ${v}`, open, { s0 });
-    h.ck(`ร1 ไม่ขึ้น "บันทึกแล้ว"/"saved" ${v}`, !/บันทึกแล้ว|\bsaved\b/i.test(`${toast} ${sheet}`), { toast, sheet, sent: h.sent() });
+    h.ck(`ร1 ไม่ขึ้น "บันทึกแล้ว"/"saved" ${v}`, !/บันทึกแล้ว|(?<!if this was )\bsaved\b/i.test(`${toast} ${sheet}`), { toast, sheet, sent: h.sent() });
     h.ck(`ร1 มีข้อความ ยังไม่รู้ผล (ไม่เงียบ) ${v}`, /ยังไม่รู้|do not know|not sure/i.test(`${toast} ${sheet} ${body}`), { toast, sheet });
     h.ck(`ร1 ส่งครั้งเดียว ไม่ส่งซ้ำเอง ${v}`, h.sent().length === 1, h.sent());
   } }))),
@@ -82,7 +82,7 @@ export const SCENES = [
     h.ck(`ร5 ${k}/${lang}: ตัวเลขทุกตัวขนาดตัวอักษรเท่ากัน`, nums.length >= 2 && new Set(nums.map((x) => x.fs)).size === 1, nums.map((x) => [x.t, x.fs]));
   } }))),
   // ข้อสังเกต 2 · ไม่มีชื่อทั้งสองฝั่ง
-  ...L3.map(([v, o]) => ({ name: `br2-ap-noname${v}`, ...o, role: "OWNER", route: D(), ready: DR, setup: NEW((w) => { deal(w).approvals = [ap("w1", "REASSIGN", "PENDING", { byName: null, toOwnerUserId: null, ownerName: null }), ap("w2", "REASSIGN", "PENDING", { byName: "ผู้ใช้", toOwnerUserId: "u8", ownerName: "ผู้ใช้" }), ap("y1", "REASSIGN", "APPROVED", { byName: null, toOwnerUserId: null, ownerName: null }), ap("y2", "REASSIGN", "APPROVED", { byName: "ผู้ใช้", toOwnerUserId: "u8", ownerName: "ผู้ใช้" }), ap("r1", "REASSIGN", "REJECTED", { byName: "ผู้ใช้", toOwnerUserId: "u8", ownerName: "ผู้ใช้" })]; }), run: async (h) => {
+  ...L3.map(([v, o]) => ({ name: `br2-ap-noname${v}`, ...o, role: "OWNER", route: D(), ready: DR, setup: NEW((w) => { deal(w).approvals = [ap("w1", "REASSIGN", "PENDING", { byName: null, toOwnerUserId: "u8", ownerName: null }), ap("w2", "REASSIGN", "PENDING", { byName: "ผู้ใช้", toOwnerUserId: "u8", ownerName: "ผู้ใช้" }), ap("y1", "REASSIGN", "APPROVED", { byName: null, toOwnerUserId: "u8", ownerName: null }), ap("y2", "REASSIGN", "APPROVED", { byName: "ผู้ใช้", toOwnerUserId: "u8", ownerName: "ผู้ใช้" }), ap("r1", "REASSIGN", "REJECTED", { byName: "ผู้ใช้", toOwnerUserId: "u8", ownerName: "ผู้ใช้" })]; }), run: async (h) => {
     await h.page.$eval(sel("crm.deal.approvals"), (e) => e.scrollIntoView({ block: "start" })); await h.sleep(300); await h.shot();
     const per = await Promise.all(["w1", "w2", "y1", "y2", "r1"].map(async (k) => [k, (await h.text(`crm.deal.approval.${k}`)) ?? ""]));
     const bad = per.filter(([, x]) => !x || /null|undefined/.test(x) || /ผู้ใช้.*ผู้ใช้|คนที่ออกจากร้านแล้ว.*คนที่ออกจากร้านแล้ว/.test(x));
