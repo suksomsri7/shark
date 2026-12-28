@@ -7,10 +7,11 @@ import { Avatar } from "./CardBody";
 import { Choice, H2, merge, SheetWait, useSheetLoad, type Picked } from "./cardSheets";
 import type { Person } from "./cardStore";
 import { useKbT } from "./strings";
+import { SubHead } from "./ui";
 
 export type WhoValue = "me" | Person | null;
 /** `mine` = มีแถว "ของฉัน" (จอค้นหามีเป็นชิปแล้ว) */
-export function PersonFilter({ screen = "search", board, tenantId, getSystems, me, value, mine, none, onPick }: { screen?: string; /** null = ทุกบอร์ด */ board: { id: string } | null; tenantId: string; getSystems: () => Promise<{ id: string }[]>; me: Person | null; value: WhoValue; mine?: () => void; /** แถว "ยังไม่มีคนรับ" */ none?: { on: boolean; press: () => void }; onPick: (p: Person | null) => void }) {
+export function PersonFilter({ screen = "search", board, tenantId, getSystems, me, value, mine, none, onBack, onPick }: { screen?: string; /** null = ทุกบอร์ด */ board: { id: string } | null; tenantId: string; getSystems: () => Promise<{ id: string }[]>; me: Person | null; value: WhoValue; mine?: () => void; /** แถว "ยังไม่มีคนรับ" */ none?: { on: boolean; press: () => void }; /** เป็นขั้นย่อยของแผ่น = มีปุ่มถอย */ onBack?: () => void; onPick: (p: Person | null) => void }) {
   const t = useKbT();
   const [list, setList] = useState<Picked[]>([]);
   const { state, again } = useSheetLoad(async () => {
@@ -24,7 +25,7 @@ export function PersonFilter({ screen = "search", board, tenantId, getSystems, m
   });
   return (
     <>
-      <H2>{t("pickPerson")}</H2>
+      {onBack ? <SubHead title={t("people")} onBack={onBack} /> : <H2>{t("pickPerson")}</H2>}
       {state !== "ok" ? (
         <SheetWait id={`${screen}-person`} state={state} again={again} />
       ) : (

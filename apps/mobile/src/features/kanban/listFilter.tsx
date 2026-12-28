@@ -45,7 +45,7 @@ export function FilterSheet({ open, narrow, words, scope, boardId, columns, me, 
           {some ? <CtaButton quiet testID="kanban.list.f.clear" label={t("clearFilter")} onPress={() => (onChange(NO_NARROW), close())} /> : null}
         </>
       ) : step === "who" ? (
-        <PersonFilter screen="list" board={{ id: boardId }} tenantId={scope?.tenantId ?? ""} getSystems={async () => (scope ? [{ id: scope.systemId }] : [])} me={me} value={narrow.who === "none" ? null : narrow.who} mine={() => set({ who: "me" })} none={{ on: narrow.who === "none", press: () => set({ who: "none" }) }} onPick={(who) => set({ who })} />
+        <PersonFilter screen="list" board={{ id: boardId }} tenantId={scope?.tenantId ?? ""} getSystems={async () => (scope ? [{ id: scope.systemId }] : [])} me={me} value={narrow.who === "none" ? null : narrow.who} mine={() => set({ who: "me" })} none={{ on: narrow.who === "none", press: () => set({ who: "none" }) }} onBack={main} onPick={(who) => set({ who })} />
       ) : step === "due" ? (
         <Pick title={t("due")} onBack={main}>
           <Choice testID="kanban.list.f.due.any" first on={!narrow.due} lead={null} title={t("anyDue")} onPress={() => set({ due: null })} />

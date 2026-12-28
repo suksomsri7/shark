@@ -127,8 +127,9 @@ function TemplateForm({ ctl, x, draft, onClose, onDrop }: { ctl: SettingsCtl; x:
         ) : (
           <>
             <Text style={[styles.lbl, { color: c.textDim }]}>{t("detail")}</Text>
+            {/* อยู่เหนือช่อง: จอเตี้ยต้องเห็นก่อนพิมพ์ */}
+            <Text testID="kanban.templates.detail-note" style={[styles.hint, { color: c.textDim }]}>{t("tplDetailNote")}</Text>
             <TextInput testID="kanban.templates.detail" accessibilityLabel={t("detail")} value={detail} onChangeText={setDetail} autoFocus multiline maxLength={DETAIL_MAX} textAlignVertical="top" {...(Platform.OS === "web" ? { rows: 4 } : null)} style={[styles.area, { color: c.text, borderColor: c.divider }]} />
-            <Text style={[styles.hint, { color: c.textDim }]}>{t("tplDetailNote")}</Text>
           </>
         )}
       </ScrollView>
@@ -147,7 +148,7 @@ const styles = StyleSheet.create({
   lbl: { fontSize: 15, lineHeight: 21, paddingTop: 6, paddingBottom: 6 },
   field: { borderWidth: 1.5, borderRadius: 16, minHeight: 54, paddingHorizontal: 16, paddingVertical: 0, fontSize: 17, fontWeight: "600", marginBottom: 6 },
   area: { minHeight: 116, maxHeight: 220, borderWidth: 1.5, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, lineHeight: 23 },
-  hint: { fontSize: 16, lineHeight: 23, paddingTop: 8 },
+  hint: { fontSize: 16, lineHeight: 23, paddingBottom: 8 },
   more: { minHeight: 48, justifyContent: "center" },
   moreT: { fontSize: 16, lineHeight: 23, fontWeight: "600", textDecorationLine: "underline" },
   drop: { minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: 6 },
