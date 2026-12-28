@@ -8,6 +8,7 @@
 import type { KanbanCustomField, KanbanCustomFieldType, Prisma } from "@prisma/client";
 import { logActivity } from "./activity-log";
 import { KanbanNotFoundError } from "./access";
+import { contentVersionOf, FieldChangedError } from "./content-version";
 import { prisma } from "./db";
 import { KANBAN_LIMITS } from "./limits";
 import { assertBoardRole, assertCardRole } from "./members";
@@ -22,6 +23,8 @@ export type { CardFieldValueDto, CustomFieldDto, CustomFieldOptions } from "./ty
 
 const NAME_MAX = 60;
 const TEXT_VALUE_MAX = 500;
+/** ลำดับของช่อง — เลขซ้ำที่ค้างจากก่อน K3s (ลบช่องกลางแล้วสร้างใหม่) ตัดสินด้วยเวลาสร้าง ไม่สลับไปมาทุกครั้งที่อ่าน */
+const FIELD_ORDER = [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }] satisfies Prisma.KanbanCustomFieldOrderByWithRelationInput[];
 const FIELD_TYPES: readonly KanbanCustomFieldType[] = ["TEXT", "NUMBER", "DATE", "CHECKBOX", "SELECT"];
 
 // ───────────────────────── ตัวช่วยภายใน ─────────────────────────
@@ -72,6 +75,17 @@ async function requireField(ctx: KanbanCtx, fieldId: string): Promise<KanbanCust
   const field = await prisma.kanbanCustomField.findFirst({ where: { id: fieldId, tenantId: ctx.tenantId } });
   if (!field) throw new KanbanNotFoundError("ไม่พบฟิลด์นี้");
   return field;
+}
+
+/** รุ่นของนิยามช่อง (K3s) — ชื่อ ตัวเลือก การแสดงบนการ์ด · จัดลำดับใหม่ไม่นับ */
+export function fieldVersion(f: { id: string; name: string; options: unknown; showOnCard: boolean }): string {
+  const o = optionsOf(f as Pick<KanbanCustomField, "options">);
+  return contentVersionOf(["field", f.id, f.name, o.choices ?? null, o.unit ?? null, o.decimals ?? null, f.showOnCard]);
+}
+
+/** รุ่นของค่าช่องหนึ่งบนการ์ดหนึ่ง (K3s) — ยังไม่กรอกก็มีรุ่น · การ์ดสะท้อนใช้ id ของต้นฉบับ */
+export function fieldValueVersion(cardId: string, fieldId: string, value: string | number | boolean | null): string {
+  return contentVersionOf(["field-value", cardId, fieldId, value]);
 }
 
 function toDto(field: KanbanCustomField): CustomFieldDto {
@@ -156,7 +170,7 @@ function readRawValue(
 export async function listFields(ctx: KanbanCtx, actor: KanbanActor | undefined, boardId: string): Promise<CustomFieldDto[]> {
   void actor;
   await assertBoardRole(ctx, boardId, "VIEWER");
-  const rows = await prisma.kanbanCustomField.findMany({ where: { boardId, tenantId: ctx.tenantId }, orderBy: { sortOrder: "asc" } });
+  const rows = await prisma.kanbanCustomField.findMany({ where: { boardId, tenantId: ctx.tenantId }, orderBy: FIELD_ORDER });
   return rows.map(toDto);
 }
 
@@ -179,9 +193,12 @@ export async function createField(ctx: KanbanCtx, actor: KanbanActor | undefined
   if (dup) throw new Error(`มีฟิลด์ชื่อ "${name}" ในบอร์ดนี้แล้ว`);
 
   const field = await prisma.$transaction(async (tx) => {
+    // K3s: ต่อท้ายเลขมากสุด ไม่ใช่จำนวน (ลบช่องกลางแล้วเลขซ้ำ) · ล็อกบอร์ดไว้ สร้างพร้อมกันได้คนละเลข
+    await tx.$queryRaw`SELECT "id" FROM "KanbanBoard" WHERE "id" = ${boardId} FOR UPDATE`;
+    const last = await tx.kanbanCustomField.findFirst({ where: { boardId, tenantId: ctx.tenantId }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } });
     const created = await tx.kanbanCustomField
       .create({
-        data: { tenantId: ctx.tenantId, boardId, name, type, options: options as Prisma.InputJsonValue, showOnCard: input.showOnCard ?? false, sortOrder: count },
+        data: { tenantId: ctx.tenantId, boardId, name, type, options: options as Prisma.InputJsonValue, showOnCard: input.showOnCard ?? false, sortOrder: last ? last.sortOrder + 1 : 0 },
       })
       .catch(() => {
         throw new Error(`มีฟิลด์ชื่อ "${name}" ในบอร์ดนี้แล้ว`);
@@ -202,7 +219,7 @@ export async function createField(ctx: KanbanCtx, actor: KanbanActor | undefined
 export type UpdateFieldInput = { name?: string; options?: unknown; showOnCard?: boolean; sortOrder?: number };
 
 /** แก้ชื่อ/ตัวเลือก/สลับแสดงบนการ์ด — ADMIN เท่านั้น (ชนิดฟิลด์แก้ไม่ได้หลังสร้าง — ค่าที่กรอกไปแล้วจะตีความผิดชนิด) */
-export async function updateField(ctx: KanbanCtx, actor: KanbanActor | undefined, fieldId: string, patch: UpdateFieldInput): Promise<CustomFieldDto> {
+export async function updateField(ctx: KanbanCtx, actor: KanbanActor | undefined, fieldId: string, patch: UpdateFieldInput, opts: { ifContentVersion?: string } = {}): Promise<CustomFieldDto> {
   const field = await requireField(ctx, fieldId);
   await assertBoardRole(ctx, field.boardId, "ADMIN");
   const data: Prisma.KanbanCustomFieldUpdateInput = {};
@@ -220,6 +237,15 @@ export async function updateField(ctx: KanbanCtx, actor: KanbanActor | undefined
   if (Object.keys(data).length === 0) return toDto(field);
 
   const updated = await prisma.$transaction(async (tx) => {
+    if (opts.ifContentVersion !== undefined) {
+      // เทียบหลังได้ล็อก — สองคนบันทึกพร้อมกันต้องมีคนเดียวที่ผ่าน (แบบเดียวกับ `cards.updateCardFields`)
+      await tx.$queryRaw`SELECT "id" FROM "KanbanCustomField" WHERE "id" = ${field.id} FOR UPDATE`;
+      const latest = await tx.kanbanCustomField.findUnique({ where: { id: field.id } });
+      if (!latest) throw new KanbanNotFoundError("ไม่พบฟิลด์นี้");
+      if (fieldVersion(latest) !== opts.ifContentVersion) {
+        throw new FieldChangedError("มีคนแก้ช่องนี้ไปก่อนแล้ว — ยังไม่ได้บันทึก", { contentVersion: fieldVersion(latest), name: latest.name, options: JSON.stringify(optionsOf(latest)), showOnCard: String(latest.showOnCard) });
+      }
+    }
     const row = await tx.kanbanCustomField.update({ where: { id: field.id }, data });
     await logActivity(tx, {
       tenantId: ctx.tenantId,
@@ -254,7 +280,7 @@ export async function deleteField(ctx: KanbanCtx, actor: KanbanActor | undefined
 /** ลากเรียงลำดับฟิลด์ (หน้าตั้งค่า) — ฟิลด์ที่ไม่ส่งมาต่อท้ายตามลำดับเดิม */
 export async function reorderFields(ctx: KanbanCtx, actor: KanbanActor | undefined, boardId: string, ids: string[]): Promise<{ ok: true }> {
   await assertBoardRole(ctx, boardId, "ADMIN");
-  const all = await prisma.kanbanCustomField.findMany({ where: { boardId, tenantId: ctx.tenantId }, orderBy: { sortOrder: "asc" }, select: { id: true } });
+  const all = await prisma.kanbanCustomField.findMany({ where: { boardId, tenantId: ctx.tenantId }, orderBy: FIELD_ORDER, select: { id: true } });
   const known = new Set(all.map((f) => f.id));
   const ordered = [...ids.filter((id) => known.has(id)), ...all.map((f) => f.id).filter((id) => !ids.includes(id))];
   // K1.10: เขียนลำดับใหม่ + ประวัติในทรานแซกชันเดียวกัน (callback form — array form ของ $transaction
@@ -312,7 +338,7 @@ function coerceValue(field: KanbanCustomField, value: unknown): { valueText: str
 }
 
 /** ตั้งค่าฟิลด์ของการ์ด 1 ใบ — `value: null` = ลบแถวค่า (EDITOR ของบอร์ดขึ้นไป) · K3.7: ผ่านตัวสะท้อน = เขียนที่ต้นฉบับ */
-export async function setCardFieldValue(ctx: KanbanCtx, actor: KanbanActor | undefined, cardId: string, fieldId: string, value: unknown): Promise<CardFieldValueDto> {
+export async function setCardFieldValue(ctx: KanbanCtx, actor: KanbanActor | undefined, cardId: string, fieldId: string, value: unknown, opts: { ifContentVersion?: string } = {}): Promise<CardFieldValueDto & { contentVersion: string }> {
   await assertCardRole(ctx, cardId, "EDITOR");
   const mirror = await resolveMirror(ctx, cardId);
   if (mirror.isMirror && mirror.sourceArchived) throw new Error(MIRROR_SOURCE_ARCHIVED_TH);
@@ -321,28 +347,40 @@ export async function setCardFieldValue(ctx: KanbanCtx, actor: KanbanActor | und
   const field = await requireField(ctx, fieldId);
   if (field.boardId !== boardId) throw new KanbanNotFoundError("ไม่พบฟิลด์นี้ในบอร์ดของการ์ดนี้");
 
+  /** ด่านรุ่น (K3s) — ล็อกที่การ์ด เพราะค่าที่ยังไม่กรอกไม่มีแถวให้ล็อก */
+  const assertFresh = async (tx: Prisma.TransactionClient): Promise<void> => {
+    if (opts.ifContentVersion === undefined) return;
+    await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${cardIdEff} FOR UPDATE`;
+    const latest = readRawValue(field.type, await tx.kanbanCustomFieldValue.findUnique({ where: { cardId_fieldId: { cardId: cardIdEff, fieldId } } }));
+    const version = fieldValueVersion(cardIdEff, fieldId, latest);
+    if (version !== opts.ifContentVersion) throw new FieldChangedError(`มีคนแก้ช่อง "${field.name}" ของการ์ดนี้ไปก่อนแล้ว — ยังไม่ได้บันทึก`, { contentVersion: version, value: latest === null ? "" : String(latest) });
+  };
+
   if (value === null || value === undefined) {
     await prisma.$transaction(async (tx) => {
+      await assertFresh(tx);
       await tx.kanbanCustomFieldValue.deleteMany({ where: { cardId: cardIdEff, fieldId } });
       await logActivity(tx, { tenantId: ctx.tenantId, boardId, cardId: cardIdEff, actorUserId: actorUserIdOf(ctx, actor), type: "CARD_UPDATED", data: { fields: [field.name] } });
     });
     await publishBoardSignal(ctx, boardId, boardSignal({ type: "card.updated", boardId, cardId: cardIdEff }));
-    return { fieldId: field.id, name: field.name, type: field.type, options: optionsOf(field), showOnCard: field.showOnCard, sortOrder: field.sortOrder, value: null, display: "—" };
+    return { fieldId: field.id, name: field.name, type: field.type, options: optionsOf(field), showOnCard: field.showOnCard, sortOrder: field.sortOrder, value: null, display: "—", contentVersion: fieldValueVersion(cardIdEff, fieldId, null) };
   }
 
   const coerced = coerceValue(field, value);
-  await prisma.$transaction(async (tx) => {
-    await tx.kanbanCustomFieldValue.upsert({
+  const saved = await prisma.$transaction(async (tx) => {
+    await assertFresh(tx);
+    const row = await tx.kanbanCustomFieldValue.upsert({
       where: { cardId_fieldId: { cardId: cardIdEff, fieldId } },
       create: { tenantId: ctx.tenantId, cardId: cardIdEff, fieldId, ...coerced },
       update: coerced,
     });
     await logActivity(tx, { tenantId: ctx.tenantId, boardId, cardId: cardIdEff, actorUserId: actorUserIdOf(ctx, actor), type: "CARD_UPDATED", data: { fields: [field.name] } });
+    return row;
   });
   await publishBoardSignal(ctx, boardId, boardSignal({ type: "card.updated", boardId, cardId: cardIdEff }));
   const raw = readRawValue(field.type, coerced);
   const options = optionsOf(field);
-  return { fieldId: field.id, name: field.name, type: field.type, options, showOnCard: field.showOnCard, sortOrder: field.sortOrder, value: raw, display: formatDisplay(field.type, raw, options) };
+  return { fieldId: field.id, name: field.name, type: field.type, options, showOnCard: field.showOnCard, sortOrder: field.sortOrder, value: raw, display: formatDisplay(field.type, raw, options), contentVersion: fieldValueVersion(cardIdEff, fieldId, readRawValue(field.type, saved)) }; // รุ่นคิดจากแถวที่ฐานเก็บ (ตัวเลขถูกปัด 4 ตำแหน่ง)
 }
 
 /** ค่าฟิลด์ทุกตัวของบอร์ด + ค่าของการ์ดใบนี้ (แถวที่ยังไม่กรอก = value null) — VIEWER ขึ้นไปอ่านได้ · K3.7: ตัวสะท้อนอ่าน/เขียนที่ต้นฉบับ */
@@ -351,7 +389,7 @@ export async function getCardFieldValues(ctx: KanbanCtx, actor: KanbanActor | un
   await assertCardRole(ctx, cardId, "VIEWER");
   const { effectiveCardId: cardIdEff, effectiveBoardId: boardId } = await resolveMirror(ctx, cardId);
   const [fields, values] = await Promise.all([
-    prisma.kanbanCustomField.findMany({ where: { boardId, tenantId: ctx.tenantId }, orderBy: { sortOrder: "asc" } }),
+    prisma.kanbanCustomField.findMany({ where: { boardId, tenantId: ctx.tenantId }, orderBy: FIELD_ORDER }),
     prisma.kanbanCustomFieldValue.findMany({ where: { cardId: cardIdEff, tenantId: ctx.tenantId } }),
   ]);
   const valueByField = new Map(values.map((v) => [v.fieldId, v]));
@@ -389,7 +427,7 @@ export async function carryCardFields(tx: Prisma.TransactionClient, cardId: stri
 
 /** ชื่อฟิลด์ที่ `showOnCard=true` ของบอร์ด เรียงตาม sortOrder — คอลัมน์เพิ่มของมุมมองตาราง (K2.1) */
 export async function listShowOnCardFieldNames(tenantId: string, boardId: string): Promise<string[]> {
-  const rows = await prisma.kanbanCustomField.findMany({ where: { boardId, tenantId, showOnCard: true }, orderBy: { sortOrder: "asc" }, select: { name: true } });
+  const rows = await prisma.kanbanCustomField.findMany({ where: { boardId, tenantId, showOnCard: true }, orderBy: FIELD_ORDER, select: { name: true } });
   return rows.map((r) => r.name);
 }
 
@@ -397,7 +435,7 @@ export async function listShowOnCardFieldNames(tenantId: string, boardId: string
 export async function fieldsOnCardForCards(tenantId: string, boardId: string, cardIds: string[]): Promise<Map<string, FieldOnCardDto[]>> {
   const byCard = new Map<string, FieldOnCardDto[]>();
   if (cardIds.length === 0) return byCard;
-  const fields = await prisma.kanbanCustomField.findMany({ where: { boardId, tenantId, showOnCard: true }, orderBy: { sortOrder: "asc" } });
+  const fields = await prisma.kanbanCustomField.findMany({ where: { boardId, tenantId, showOnCard: true }, orderBy: FIELD_ORDER });
   if (fields.length === 0) return byCard;
   const values = await prisma.kanbanCustomFieldValue.findMany({ where: { tenantId, fieldId: { in: fields.map((f) => f.id) }, cardId: { in: cardIds } } });
   const valuesByCardField = new Map(values.map((v) => [`${v.cardId}#${v.fieldId}`, v]));

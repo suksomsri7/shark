@@ -17,6 +17,7 @@ import { scheduleDrain } from "@/lib/outbox-consumers";
 import { prisma } from "./db";
 import { errKind, HR_CARD_NOTICE_TH, hrCardsOrAll } from "./hr-cards";
 import { cardLink, DUE_NOTICE, notifyKanbanUsers } from "./notify";
+import { shopMorning, type ShopMorning } from "./shop-morning";
 import { dueAudience, purgeSoonNotices, soonKey, type DueAudience, type DueCard, type DueSeat } from "./watch";
 
 const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -54,12 +55,14 @@ function bkkDayStartMs(ms: number): number {
 const GROUP = 50;
 
 type SweepCard = DueCard & { tenantId: string; title: string; dueAt: Date | null };
+/** ช่องที่ใช้ตัดสินว่าใบ "ใกล้ถึงกำหนด" ออกได้หรือยัง */
+type SoonCard = { dueAt: Date | null; reminderMinutesBefore: number | null; recurrenceKey: string | null; createdAt: Date };
 
 /** อ่านการ์ดของก้อนนี้สด ๆ (ผ่านเงื่อนไขเดิมซ้ำ — บางใบเสร็จ/ถูกเก็บไประหว่างรอคิว) เรียงตาม `ids` */
-async function readCards(ids: string[], where: Where): Promise<(SweepCard & { reminderMinutesBefore: number | null })[]> {
+async function readCards(ids: string[], where: Where): Promise<(SweepCard & SoonCard)[]> {
   const rows = await prisma.kanbanCard.findMany({
     where: { AND: [where, { id: { in: ids } }] },
-    select: { id: true, tenantId: true, systemId: true, boardId: true, title: true, dueAt: true, reminderMinutesBefore: true, assigneeUserId: true, createdById: true },
+    select: { id: true, tenantId: true, systemId: true, boardId: true, title: true, dueAt: true, reminderMinutesBefore: true, recurrenceKey: true, createdAt: true, assigneeUserId: true, createdById: true },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   return ids.flatMap((id) => byId.get(id) ?? []);
@@ -127,7 +130,7 @@ type Where = Prisma.KanbanCardWhereInput;
  * `turn` = เลขรอบ (ชั่วโมง/วัน) — หมุนร้านที่เริ่มก่อน และหมุนการ์ดเลยกำหนดของร้านที่มีเกินเพดาน ⇒ ไม่มีร้าน/การ์ดไหนตกรอบถาวร
  * อ่านรายการร้านล้ม = โยนออกไป (รอบนี้ไม่ได้ทำ) · ร้านหนึ่งล้ม = ข้ามร้านนั้น
  */
-async function sweepByTenant(round: Round, turn: number, where: Where, list: (where: Where) => Promise<string[]>, step: (tenantId: string, ids: string[], room: number) => Promise<number>): Promise<void> {
+async function sweepByTenant(round: Round, turn: number, where: Where, list: (where: Where, tenantId: string) => Promise<string[]>, step: (tenantId: string, ids: string[], room: number) => Promise<number>): Promise<void> {
   const heads = await prisma.kanbanCard.groupBy({ by: ["tenantId"], where, orderBy: { tenantId: "asc" } });
   const spin = <T,>(rows: T[], at: number): T[] => [...rows.slice(at % (rows.length || 1)), ...rows.slice(0, at % (rows.length || 1))];
   const queue: { tenantId: string; ids?: string[]; used: number }[] = spin(heads, turn).map((h) => ({ tenantId: h.tenantId, used: 0 }));
@@ -135,7 +138,7 @@ async function sweepByTenant(round: Round, turn: number, where: Where, list: (wh
   for (let q = queue.shift(); q && total < SWEEP_LIMITS.total && Date.now() < round.until; q = queue.shift()) {
     try {
       if (!q.ids) {
-        const ids = await list({ AND: [where, { tenantId: q.tenantId }] });
+        const ids = await list({ AND: [where, { tenantId: q.tenantId }] }, q.tenantId);
         // "ใกล้กำหนด" ไม่หมุนการ์ด: ใบที่ได้แล้วออกจากรายการเอง และใบที่ถึงก่อนควรได้ก่อน
         q.ids = round.kind === "overdue" && ids.length > SWEEP_LIMITS.perTenant ? spin(ids, turn * SWEEP_LIMITS.perTenant) : ids;
       }
@@ -204,6 +207,15 @@ async function sendDue(round: Round, card: SweepCard, seats: DueSeat[], text: st
 
 // ───────────────────────── ใกล้ถึงกำหนดส่ง (รายชั่วโมง) ─────────────────────────
 
+/** เวลาเตือนตามที่ตั้งไว้บนการ์ด (ms) · ไม่ได้ตั้ง = ไม่มีวันถึง */
+const askedAt = (c: SoonCard): number => (c.dueAt && c.reminderMinutesBefore !== null ? c.dueAt.getTime() - c.reminderMinutesBefore * 60_000 : Infinity);
+
+/**
+ * ใบลูกของงานซ้ำที่เลยเวลาเตือนตั้งแต่ตอนเกิด (K3s) — เกิด 03:00 ของวันส่ง ⇒ เตือนล่วงหน้า 1–2 วันเลยไปแล้วเสมอ
+ * คนย้ายกำหนดส่งไปวันอื่นเอง (วันส่งไม่ตรงวันของรอบใน `recurrenceKey`) = การ์ดธรรมดา ใช้เวลาเตือนตามที่ตั้ง
+ */
+const bornLate = (c: SoonCard): boolean => !!c.dueAt && !!c.recurrenceKey?.endsWith(`.${bkkDateStr(c.dueAt.getTime())}`) && askedAt(c) <= c.createdAt.getTime();
+
 /**
  * เตือน "ใกล้ถึงกำหนดส่ง" ตามที่ตั้งไว้ต่อการ์ด (`reminderMinutesBefore`)
  * เกาะ `/api/cron/hourly` แบบ best-effort · คืนจำนวนการ์ดที่เพิ่งเตือนในรอบนี้
@@ -221,14 +233,31 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
     board: { status: "ACTIVE" },
   } satisfies Where;
   // ถึงเวลาเตือนหรือยัง (เลยกำหนดไปแล้วก็ยังเตือน — ใบที่ค้างมาข้ามคืนต้องไม่หายเงียบ)
-  const ready = (c: { dueAt: Date | null; reminderMinutesBefore: number | null }) => !!c.dueAt && c.reminderMinutesBefore !== null && c.dueAt.getTime() - c.reminderMinutesBefore * 60_000 <= nowMs;
-  const list = async (mine: Where) =>
-    (await prisma.kanbanCard.findMany({ where: mine, select: { id: true, dueAt: true, reminderMinutesBefore: true }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: SWEEP_LIMITS.scan })).filter(ready).map((c) => c.id);
+  // 🔴 มติเจ้าของ 28 ธ.ค. (K3s): ใบซ้ำที่เลยเวลาเตือนตั้งแต่เกิด ไม่ส่งตีสี่ รอเวลาเช้าของร้านในวันส่ง (`shop-morning.ts`)
+  //    กำหนดส่งก่อนเวลาเช้า = ไม่ส่ง และไม่ปิดรอบ (ไม่ได้เตือนจริง) ทาง "เลยกำหนด" ทำต่อ · เลยกำหนดเกิน 1 วันก็ไม่ส่ง — ไม่งั้นร้านเลื่อนเวลาเปิดให้เร็วขึ้น ใบเก่าที่เคยข้ามจะเตือนพร้อมกันหมด
+  const mornings = new Map<string, Promise<ShopMorning>>();
+  const readyOf = async <T extends SoonCard>(tenantId: string, cards: T[]): Promise<T[]> => {
+    const out: T[] = [];
+    for (const c of cards) {
+      if (askedAt(c) > nowMs) continue;
+      if (bornLate(c)) {
+        const dueMs = c.dueAt!.getTime();
+        if (nowMs > dueMs + DAY_MS) continue;
+        if (!mornings.has(tenantId)) mornings.set(tenantId, shopMorning(tenantId));
+        const at = (await mornings.get(tenantId)!)(c.dueAt!);
+        if (at > dueMs || at > nowMs) continue;
+      }
+      out.push(c);
+    }
+    return out;
+  };
+  const list = async (mine: Where, tenantId: string) =>
+    (await readyOf(tenantId, await prisma.kanbanCard.findMany({ where: mine, select: { id: true, dueAt: true, reminderMinutesBefore: true, recurrenceKey: true, createdAt: true }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: SWEEP_LIMITS.scan }))).map((c) => c.id);
 
   let sent = 0;
   let emitted = false;
   await sweepByTenant(round, Math.floor(nowMs / 3_600_000), where, list, async (tenantId, ids, room) => {
-    const cards = (await readCards(ids, where)).filter(ready);
+    const cards = await readyOf(tenantId, await readCards(ids, where));
     const told = new Set((await prisma.kanbanDigestSent.findMany({ where: { tenantId, periodKey: { in: cards.map((c) => soonKey(c.id, c.dueAt!)) } }, select: { userId: true, periodKey: true } })).map((r) => `${r.periodKey} ${r.userId}`));
     return eachCard(round, cards, room, async (card, who, title) => {
       // ไม่มีผู้รับผิดชอบ ไม่รู้ผู้สร้าง และไม่มีใครติดตามการ์ด → ข้ามทั้งใบ (ไม่นับว่าเตือนแล้ว — วันหน้ามีคนรับแล้วจะได้เตือน)

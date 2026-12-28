@@ -4,7 +4,6 @@
 // 🔴 เขียนคู่ตลอด P1 (§4.6 ข้อ 5): `KanbanCardAssignee` (หลายคน) คู่กับ `KanbanCard.assigneeUserId`
 //    (= คนแรกของลิสต์ · null เมื่อไม่มีใคร) เพราะหน้าจอ/รายงาน/AI รอบ deploy ก่อนยังอ่านช่องเดิมอยู่
 
-import { createHmac } from "node:crypto";
 import type { KanbanCard, Prisma } from "@prisma/client";
 import { KanbanNotFoundError } from "./access";
 import { emitOutbox } from "@/lib/core/outbox";
@@ -27,7 +26,8 @@ import { listComments } from "./comments";
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
 import { lockColumns, moveCard, TX_OPTS } from "./moves";
 import { cardLink, notifyCardAssigned, notifyWatchers } from "./notify";
-import { cardWatchState, forgetSoonNotices } from "./watch";
+import { cardWatchState, forgetSoonNotices, soonNoticeAt } from "./watch";
+import { contentVersionOf } from "./content-version";
 import { keyBetween } from "./ordering";
 import { describeRecurrence } from "./recurrence";
 import { publishBoardSignal, boardSignal } from "./realtime";
@@ -281,6 +281,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
       dueAt: true,
       startAt: true,
       reminderMinutesBefore: true,
+      reminderSentAt: true,
       archivedAt: true,
       archivedById: true,
       status: true,
@@ -312,7 +313,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
   // K3.1 — ผู้ดูของบล็อก "เชื่อมข้อมูล SHARK" คือคนที่กำลังเปิดการ์ดนี้ (ctx.actorUserId / คีย์ API)
   //         สิทธิ์รายชิ้นถูกคิดใหม่ทุกครั้งใน `listCardLinks` ⇒ ไม่มีการจำผลข้ามผู้ใช้
   const viewer = await loadActor(ctx);
-  const [checklists, comments, attachments, customFields, parentTitles, cardButtons, watchState, links] = await Promise.all([
+  const [checklists, comments, attachments, customFields, parentTitles, cardButtons, watchState, links, remindedAt] = await Promise.all([
     getCardChecklists(ctx, cardId),
     listComments(ctx, cardId),
     listAttachments(ctx, cardId),
@@ -331,6 +332,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
     // K2.11 — ฉันติดตามใบนี้ไหม + มีคนติดตามกี่คน (โหลดมาพร้อมกันในเที่ยวเดียว)
     cardWatchState(ctx, cardId),
     viewer ? listCardLinks(ctx, viewer, cardId) : Promise.resolve([]),
+    soonNoticeAt(ctx.tenantId, card),
   ]);
   return {
     id: card.id,
@@ -341,6 +343,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
     dueAt: card.dueAt ? card.dueAt.toISOString() : null,
     startAt: card.startAt ? card.startAt.toISOString() : null,
     reminderMinutesBefore: card.reminderMinutesBefore,
+    reminderSentAt: remindedAt?.toISOString() ?? null,
     // K3.7 — สถานะคลัง/เก็บ เป็นของ "ที่นั่งที่กำลังเปิดอยู่" (own) ไม่ใช่ของต้นฉบับ (card อาจถูก resolve แล้ว)
     archivedAt: own.archivedAt ? own.archivedAt.toISOString() : null,
     archivedById: own.archivedById,
@@ -454,6 +457,7 @@ export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise
     dueAt: detail.dueAt,
     startAt: detail.startAt,
     reminderMinutesBefore: detail.reminderMinutesBefore,
+    reminderSentAt: detail.reminderSentAt,
     completedAt: card.completedAt ? card.completedAt.toISOString() : null,
     labels,
     columns,
@@ -486,16 +490,10 @@ type CardContent = Pick<KanbanCard, "id" | "title" | "description" | "dueAt" | "
 
 /**
  * ตัวบอกรุ่นของเนื้อหาที่ `cards.update` แก้ได้ (K3b) — ผู้เรียกส่งกลับมาเพื่อไม่ทับของที่คนอื่นเพิ่งแก้
- * 🔴 K3c: เป็นตัวอักษร a–p ล้วน 32 ตัว (ไม่มีตัวเลข) — ผลของเครื่องมือผ่านตัวปิดเบอร์/เลขยาวของฐาน เลขฐานสิบหกเคยโดนปิดราว 5% แล้วส่งกลับมาไม่ตรงอีกเลย
- * 🔴 K3c: มีกุญแจของเซิร์ฟเวอร์ + id การ์ด — แบบไม่มีกุญแจใช้เดาเลขที่ถูกปิดในชื่อ/รายละเอียดกลับได้ (รู้ข้อความรอบ ๆ แล้วไล่เทียบ) · ห้ามถอดกลับเป็น hash ธรรมดา
  * 🔴 ไม่ใช้ `updatedAt`: ย้ายการ์ด/เปลี่ยนคน/ติดป้ายก็ขยับ ⇒ แค่เปลี่ยนคนแล้วบันทึกรายละเอียดจะถูกปฏิเสธทั้งที่ไม่มีใครแก้รายละเอียด
  */
 export function cardContentVersion(c: CardContent): string {
-  const secret = process.env.SESSION_SECRET;
-  if (!secret || secret.length < 32) throw new Error("SESSION_SECRET missing or too short — card content version unavailable"); // ห้ามถอยไปใช้ค่าที่เดาได้
-  const parts = [c.id, c.title, c.description ?? "", c.dueAt?.getTime() ?? null, c.startAt?.getTime() ?? null, c.reminderMinutesBefore];
-  const mac = createHmac("sha256", `kanban-content-version:v1:${secret}`).update(JSON.stringify(parts)).digest("hex").slice(0, 32);
-  return mac.replace(/./g, (x) => "abcdefghijklmnop"[parseInt(x, 16)]!);
+  return contentVersionOf([c.id, c.title, c.description ?? "", c.dueAt?.getTime() ?? null, c.startAt?.getTime() ?? null, c.reminderMinutesBefore]);
 }
 
 /** เนื้อหาถูกแก้ไปแล้วหลังจากที่ผู้เรียกอ่าน — พกค่าล่าสุดไปให้ผู้เรียกตัดสินใจ */

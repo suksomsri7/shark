@@ -190,6 +190,16 @@ export type DueAudience = { asked: string[]; owners: string[]; seats: DueSeat[];
  */
 export const soonKey = (cardId: string, dueAt?: Date): string => `soon:${cardId}:${dueAt?.toISOString() ?? ""}`;
 
+/**
+ * กำหนดส่งปัจจุบันของการ์ดนี้ถูกเตือน "ใกล้ถึงกำหนด" ไปแล้วเมื่อไร (K3s) · `null` = ยัง
+ * `reminderSentAt` = รอบนี้ปิดแล้ว · ยังไม่ปิดแต่มีคนได้ใบแล้ว (การ์ดที่มีแต่ผู้สร้าง/ผู้ติดตาม) = ใบแรกของรอบ
+ */
+export async function soonNoticeAt(tenantId: string, card: { id: string; dueAt: Date | null; reminderSentAt: Date | null }): Promise<Date | null> {
+  if (card.reminderSentAt || !card.dueAt) return card.reminderSentAt;
+  const first = await prisma.kanbanDigestSent.findFirst({ where: { tenantId, periodKey: soonKey(card.id, card.dueAt) }, orderBy: { sentAt: "asc" }, select: { sentAt: true } });
+  return first?.sentAt ?? null;
+}
+
 /** กำหนดส่งเปลี่ยน = รอบใหม่ของทุกคน (เลื่อนออกแล้วเลื่อนกลับวันเดิมก็ต้องได้ใบอีก) */
 export async function forgetSoonNotices(tx: Prisma.TransactionClient, tenantId: string, cardId: string): Promise<void> {
   await tx.kanbanDigestSent.deleteMany({ where: { tenantId, periodKey: { startsWith: soonKey(cardId) } } });
