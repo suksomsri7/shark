@@ -1,6 +1,6 @@
 # ใบส่งไม้ — session สมาชิก (ชื่อห้อง: Native สมาชิก) · 28 ธ.ค. 2569 ~09:00 ไทย
 
-ผู้อ่าน = session ใหม่ที่ไม่มีความจำของห้องนี้ · อ่าน `handover-1226/00-COMMON.md` (กติกากลาง) ก่อน แล้วอ่านใบนี้ทั้งใบ
+ผู้อ่าน = session ใหม่ที่ไม่มีความจำของห้องนี้ · อ่าน `handover-1228/00-COMMON.md` (กติกากลางฉบับล่าสุด) ก่อน แล้วอ่านใบนี้ทั้งใบ
 ขอบเขตห้อง: สมาชิก + คูปอง + แต้ม + รางวัล + แสตมป์ + บัตรของขวัญ + voucher + แคมเปญ
 เขตไฟล์: `src/lib/modules/{member,giftcard,point,stamp,reward,voucher,coupon,marketing}/**` · `src/lib/member-api-ports.ts` · `scripts/qc-member-*.mts` · `docs/api/MEMBER-API.md` · `ledger/native-plan/member/**`
 บทบาท: **ผู้คุม** — ไม่เขียนโค้ดหลักเอง · เขียนใบงาน → เปิดตัวแทน `native-opus56` (สร้าง/ตรวจอิสระ) → รันยืนยันเอง → จดลง STATUS → ประสานฐานและ Native Head ด้วย `mcp__claude-code-remote__send_message`
@@ -125,7 +125,7 @@ bash /root/projects/shark-native-kfix/scripts/studio-run.sh --no-fallback --shar
 - ของเก่าเล็ก ๆ: รัน `qc-member-m3.10` กับเซิร์ฟเวอร์เว็บจริง · วิธีจับเวลาของ `LK.14` (card-lines) ไม่นิ่ง · ใบวัน seed ค้าง · `nameFor` ผูกกลาง
 
 ## 8. ไฟล์ที่ต้องอ่าน ตามลำดับ
-1. `/root/projects/shark-native-plan/ledger/native-plan/handover-1226/00-COMMON.md` + `CONTRACT.md` (เขตไฟล์/กติกา)
+1. `/root/projects/shark-native-plan/ledger/native-plan/handover-1228/00-COMMON.md` + `CONTRACT.md` · ใบของฐาน `handover-1228/01-BASE.md` และ Native Head `05-NATIVE-HEAD.md` (อ่านผ่าน ๆ เพื่อรู้คิวรวม) (เขตไฟล์/กติกา)
 2. ใบนี้
 3. `/root/projects/shark-native-member/ledger/native-plan/STATUS.md` — ส่วน `## สมาชิก + คูปอง แต้ม รางวัล` อ่าน 5 บล็อกบนสุด (ใหม่สุดอยู่บน)
 4. `ledger/native-plan/member/R17-BASE-REQUEST.md` (สาขา r17) · `R16-BASE-REQUEST.md` + `R16-WEB-CHANGES.md` (สาขา r16) · `R15-CAMPAIGN-CHANGES.md` (สาขา r15c)
