@@ -1,0 +1,147 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"IBM Plex Sans Thai","Anuphan",sans-serif;background:#e9ebee;padding:30px;color:#1c1f24}
+.wrap{display:flex;flex-direction:column;gap:46px}
+.shot{width:1100px}
+.cap{font-size:22px;font-weight:600;margin-bottom:6px}
+.sub{font-size:15px;color:#555c66;margin-bottom:14px;line-height:1.5}
+.tab{position:relative;width:1100px;height:780px;border-radius:26px;background:#f1f2f4;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.18);border:8px solid #15171a}
+.rail{position:absolute;left:0;top:0;bottom:0;width:74px;display:flex;flex-direction:column;align-items:center;padding-top:22px;gap:26px}
+.av{width:46px;height:46px;border-radius:50%;background:#2743b8;color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center}
+.ic{width:24px;height:24px;border:2.4px solid #4b525c;border-radius:7px}
+.ic.r{border-radius:50%}.ic.on{background:#15171a;border-color:#15171a;box-shadow:0 0 0 11px #15171a;border-radius:50%}
+.board{position:absolute;left:74px;top:0;bottom:0;right:520px;padding:26px 20px}
+.h1{font-size:23px;font-weight:700;margin:8px 0 26px 12px}
+.col{background:#e3e5e8;border-radius:20px;padding:16px;width:290px;display:inline-block;vertical-align:top;margin-right:14px}
+.col h4{font-size:15px;margin:4px 6px 12px}.col h4 span{color:#8a909a;margin-left:6px}
+.card{background:#f7f8f9;border-radius:15px;padding:14px;margin-bottom:10px;font-size:15px;font-weight:500}
+.card.sel{background:#d2d5d9}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;border:1px solid #cfd3d8;border-radius:20px;padding:3px 10px;margin:9px 6px 0 0;font-weight:500}
+.dot{width:8px;height:8px;border-radius:50%}
+.panel{position:absolute;right:0;top:0;bottom:0;width:520px;background:#f4f5f6;border-left:1px solid #dfe2e6;padding:26px 28px}
+.ptop{display:flex;align-items:center;gap:14px;color:#5b626c;font-size:14px}
+.ptop b{font-size:22px;font-weight:400;color:#1c1f24}
+.pill{margin-left:auto;background:#e3e5e8;border-radius:12px;padding:8px 14px;font-size:13.5px;color:#1c1f24}
+.title{display:flex;align-items:center;gap:14px;font-size:23px;font-weight:700;margin:24px 0 20px}
+.circ{width:27px;height:27px;border:2.4px solid #6a717b;border-radius:50%;flex:none}
+.box{background:#e7e9ec;border-radius:20px;overflow:hidden}
+.row{display:flex;align-items:center;padding:17px 20px;font-size:15px;border-bottom:1px solid #d9dce0;position:relative}
+.row:last-child{border-bottom:0}.row .k{width:138px;color:#6a717b}.row .v{color:#6a717b}.row .go{margin-left:auto;color:#6a717b}
+.sec{display:flex;justify-content:space-between;font-size:14px;color:#6a717b;margin:20px 6px 10px;font-weight:600}
+.step{gap:14px;font-size:15.5px;font-weight:500}
+.cmt{position:absolute;left:28px;right:28px;bottom:22px;display:flex;gap:12px}
+.cmt div{flex:1;background:#e7e9ec;border-radius:16px;padding:14px 18px;color:#8a909a;font-size:14.5px}
+.cmt i{width:50px;height:50px;border-radius:50%;background:#15171a;flex:none}
+/* Lekha AI */
+.petal{position:relative;width:22px;height:22px}
+.petal:before,.petal:after{content:"";position:absolute;background:#fff;border-radius:6px}
+.petal:before{left:8px;top:0;width:6px;height:22px}.petal:after{top:8px;left:0;height:6px;width:22px}
+.fab{position:absolute;left:14px;bottom:18px;width:46px;height:46px;border-radius:50%;background:conic-gradient(from 210deg,#6c7cff,#39c6c0,#ffb457,#ff6f91,#6c7cff);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(80,90,220,.45);z-index:30}
+.fab:after{content:"";position:absolute;inset:3px;border-radius:50%;background:#1b1e3a;z-index:-1}
+.fab .petal{transform:scale(.8)}
+.fab.open:after{background:transparent}
+.veil{position:absolute;inset:0;background:rgba(20,22,40,.34);z-index:10}.veil.d{background:rgba(20,22,40,.74)}
+.glow{position:absolute;inset:0;z-index:11;border-radius:18px;padding:5px;background:conic-gradient(from 140deg,#6c7cff,#39c6c0,#b6f09c,#ffb457,#ff6f91,#b28dff,#6c7cff);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;filter:blur(.4px)}
+.glow2{position:absolute;inset:0;z-index:11;box-shadow:inset 0 0 70px rgba(108,124,255,.42),inset 0 0 26px rgba(57,198,192,.4);border-radius:18px}
+.dock{position:absolute;left:50%;transform:translateX(-50%);bottom:22px;z-index:20;display:flex;gap:6px;background:rgba(255,255,255,.96);border-radius:30px;padding:8px;box-shadow:0 10px 34px rgba(30,34,90,.35)}
+.mode{display:flex;flex-direction:column;align-items:center;gap:4px;width:104px;padding:9px 0 7px;border-radius:22px;font-size:13px;font-weight:600;color:#30343c}
+.mode.on{background:linear-gradient(135deg,#6c7cff,#39c6c0);color:#fff}
+.g{width:26px;height:26px;display:flex;align-items:center;justify-content:center}.act svg,.chip svg{width:18px;height:18px}
+.side{position:absolute;right:22px;bottom:26px;z-index:20;display:flex;flex-direction:column;gap:10px;align-items:flex-end}
+.chip{background:rgba(255,255,255,.96);border-radius:22px;padding:10px 16px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center;box-shadow:0 6px 20px rgba(30,34,90,.28)}
+.n{background:#ff6f91;color:#fff;border-radius:11px;font-size:12px;padding:1px 8px}
+.n.b{background:#6c7cff}
+.ctx{position:absolute;left:50%;transform:translateX(-50%);bottom:112px;z-index:19;background:rgba(27,30,58,.92);color:#fff;border-radius:16px;padding:6px 14px;font-size:13px;white-space:nowrap}
+.src{display:inline-block;font-size:12px;border-radius:10px;padding:2px 9px;background:#e6e9ff;color:#3a47c4;font-weight:600;margin-right:6px}
+.hh{display:flex;align-items:center;gap:8px}.btn.go{display:inline-flex;align-items:center;gap:6px;background:#e6e9ff;color:#2f3bb5}.btn.go svg{width:16px;height:16px}.btn.p.go{background:#15171a;color:#fff}
+.orb{position:absolute;left:50%;top:150px;transform:translateX(-50%);width:150px;height:150px;border-radius:50%;z-index:20;background:conic-gradient(from 200deg,#6c7cff,#39c6c0,#b6f09c,#ffb457,#ff6f91,#6c7cff);box-shadow:0 0 60px 18px rgba(108,124,255,.55);filter:blur(1px)}
+.orb:after{content:"";position:absolute;inset:14px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#dfe6ff 60%,#b9c4ff)}
+.say{position:absolute;left:50%;transform:translateX(-50%);z-index:20;width:640px;text-align:center}
+.say .u{color:#e8ebff;font-size:17px;margin-bottom:12px}.say .a{color:#fff;font-size:22px;font-weight:600;line-height:1.5}
+.vbar{position:absolute;left:50%;transform:translateX(-50%);bottom:26px;z-index:20;display:flex;gap:12px}
+.vb{width:58px;height:58px;border-radius:50%;background:rgba(255,255,255,.96);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 20px rgba(30,34,90,.3)}.vb.end{background:#e5484d;color:#fff}
+.x{position:absolute;right:22px;top:20px;z-index:20;width:44px;height:44px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+.hint{position:absolute;left:50%;transform:translateX(-50%);top:22px;z-index:20;background:rgba(27,30,58,.92);color:#fff;border-radius:20px;padding:9px 18px;font-size:14.5px}
+.pick{position:absolute;z-index:15;border-radius:20px;background:#fff;box-shadow:0 0 0 3px #fff,0 0 0 6px #6c7cff,0 0 26px 8px rgba(57,198,192,.75);display:flex;align-items:center;gap:14px;padding:0 20px;font-size:15.5px;font-weight:500}
+.acts{position:absolute;z-index:20;display:flex;gap:8px}
+.act{background:#fff;border-radius:22px;padding:10px 17px;font-size:14.5px;font-weight:600;box-shadow:0 6px 18px rgba(30,34,90,.3);display:flex;gap:7px;align-items:center}
+.act.p{background:linear-gradient(135deg,#6c7cff,#39c6c0);color:#fff}
+.bub{position:absolute;z-index:20;background:#fff;border-radius:20px;padding:18px 20px;box-shadow:0 12px 36px rgba(30,34,90,.34);font-size:14.5px;line-height:1.6}
+.bub h5{font-size:15.5px;margin-bottom:6px;display:flex;gap:8px;align-items:center}
+.bub ul{margin:6px 0 0 18px}.bub .mut{color:#6a717b;font-size:13px;margin-top:10px}
+.mini{width:20px;height:20px;border-radius:50%;background:conic-gradient(from 210deg,#6c7cff,#39c6c0,#ffb457,#ff6f91,#6c7cff);flex:none}
+.btns{display:flex;gap:8px;margin-top:14px}
+.btn{border-radius:14px;padding:9px 16px;font-size:14px;font-weight:600;background:#eceef1}
+.btn.p{background:#15171a;color:#fff}
+.inp{position:absolute;left:50%;transform:translateX(-50%);bottom:112px;width:560px;z-index:20;background:#fff;border-radius:22px;padding:15px 20px;font-size:15px;box-shadow:0 10px 30px rgba(30,34,90,.32);display:flex;align-items:center;gap:10px}
+.inp i{margin-left:auto;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#6c7cff,#39c6c0);flex:none}
+.sheet{position:absolute;z-index:20;right:22px;top:22px;bottom:22px;width:470px;background:#fff;border-radius:24px;padding:24px;box-shadow:0 14px 44px rgba(30,34,90,.36)}
+.sheet h3{font-size:20px;margin-bottom:4px}.sheet p.s{color:#6a717b;font-size:13.5px;margin-bottom:16px}
+.it{border:1px solid #e2e5e9;border-radius:16px;padding:14px;margin-bottom:10px;font-size:14.5px;line-height:1.55}
+.it b{display:block;font-size:15px}.it .m{color:#6a717b;font-size:13px}
+.lvl{display:inline-block;font-size:11.5px;border-radius:10px;padding:1px 8px;margin-left:6px;background:#ffe9c7;color:#8a5200;font-weight:600}
+.lvl.r{background:#ffd9e0;color:#a3122f}
+.sw{float:right;width:40px;height:23px;border-radius:12px;background:#39c6c0;position:relative}
+.sw:after{content:"";position:absolute;right:2px;top:2px;width:19px;height:19px;border-radius:50%;background:#fff}
+.sw.off{background:#cfd3d8}.sw.off:after{right:auto;left:2px}
+.cam{position:absolute;inset:0;z-index:12;background:linear-gradient(160deg,#3a3f47,#1c1f24)}
+.bill{z-index:13;position:absolute;left:330px;top:90px;width:300px;height:470px;background:#fbfaf5;border-radius:6px;transform:rotate(-3deg);padding:26px 24px;font-size:13px;line-height:2;color:#333;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.corner{z-index:13;position:absolute;width:34px;height:34px;border:4px solid #39c6c0}
+.shut{position:absolute;left:50%;transform:translateX(-50%);bottom:112px;z-index:20;width:74px;height:74px;border-radius:50%;background:#fff;box-shadow:0 0 0 5px rgba(255,255,255,.35)}
+.wave{display:flex;gap:5px;align-items:center;height:34px}.wave s{width:5px;border-radius:3px;background:linear-gradient(#6c7cff,#39c6c0)}
+/* phone */
+.ph{position:relative;width:340px;height:700px;border-radius:38px;border:8px solid #15171a;background:#f1f2f4;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.18)}
+.phs{display:flex;gap:40px}
+.tb{position:absolute;left:0;right:0;bottom:0;height:64px;background:#fff;border-top:1px solid #e2e5e9;display:flex;justify-content:space-around;align-items:center;padding-left:64px}
+</style></head><body><div class="wrap" id="w"></div>
+<script>
+const I={"kb": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"12\" rx=\"2.5\"/><path d=\"M7 10h.01M11 10h.01M15 10h.01M8 14h8\"/></svg>", "mic": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3\"/></svg>", "cam": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 8h3l1.5-2h7L17 8h3v11H4z\"/><circle cx=\"12\" cy=\"13\" r=\"3.2\"/></svg>", "sel": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16\"/></svg>", "inbox": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 13l2.5-8h11L20 13v6H4z\"/><path d=\"M4 13h5a3 3 0 0 0 6 0h5\"/></svg>", "clock": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.5V12l3 2\"/></svg>", "info": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 11v5M12 8h.01\"/></svg>", "go": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg>"};
+const base=(extra,fabOpen)=>`
+<div class="tab">
+ <div class="rail"><div class="av">SD</div><div class="ic r"></div><div class="ic"></div><div class="ic"></div><div class="ic r"></div><div class="ic"></div><div class="ic"></div><div class="ic"></div><div class="ic on" style="margin-top:8px"></div></div>
+ <div class="board"><div class="h1">‹ &nbsp; ร้านดำน้ำ/ทัวร์ทางน้ำ</div>
+  <div class="col"><h4>กล่องงานเข้า<span>1</span></h4><div class="card sel">เติมถังอากาศก่อนทริปพรุ่งนี้<br><span class="tag"><i class="dot" style="background:#d9534f"></i>ด่วน</span><span class="tag"><i class="dot" style="background:#c98b2b"></i>ซ่อมบำรุง</span></div></div>
+ </div>
+ <div class="panel">
+  <div class="ptop"><b>✕</b> ร้านดำน้ำ/ทัวร์ทางน้ำ <span class="pill">กล่องงานเข้า ⌄</span> <b>···</b></div>
+  <div class="title"><span class="circ"></span>เติมถังอากาศก่อนทริปพรุ่งนี้</div>
+  <div class="box"><div class="row"><span class="k">ผู้รับผิดชอบ</span><span class="v">เลือกคน</span><span class="go">›</span></div><div class="row"><span class="k">กำหนดส่ง</span><span class="v">เลือกวัน</span><span class="go">›</span></div><div class="row"><span class="k">ป้าย</span><span class="tag" style="margin:0 6px 0 0"><i class="dot" style="background:#d9534f"></i>ด่วน</span><span class="tag" style="margin:0"><i class="dot" style="background:#c98b2b"></i>ซ่อมบำรุง</span><span class="go">›</span></div></div>
+  <div class="sec"><span>ขั้นตอนงาน &nbsp;0 จาก 3</span><span>＋ เพิ่ม</span></div>
+  <div class="box"><div class="row step"><span class="circ"></span>นับถังคงเหลือ</div><div class="row step"><span class="circ"></span>เช็คแรงดันทุกถัง</div><div class="row step"><span class="circ"></span>บันทึกรอบเติมล่าสุด</div></div>
+  <div class="cmt"><div>เขียนความเห็น</div><i></i></div>
+ </div>
+ <div class="fab ${fabOpen?'open':''}"><div class="petal"></div></div>
+ ${extra||''}
+</div>`;
+const on=`<div class="veil"></div><div class="glow"></div><div class="glow2"></div><div class="x">✕</div>`;
+const dock=a=>`<div class="dock">${[[I.kb,'พิมพ์'],[I.mic,'พูด'],[I.cam,'ถ่ายรูป'],[I.sel,'เลือกบนจอ']].map((m,i)=>`<div class="mode ${i===a?'on':''}"><span class="g">${m[0]}</span>${m[1]}</div>`).join('')}</div>`;
+const side=`<div class="side"><div class="chip">${I.inbox} งานรออนุมัติ <span class="n">3</span></div><div class="chip">${I.clock} งานอัตโนมัติ <span class="n b">2</span></div></div>`;
+const pick=`<div class="pick" style="left:602px;top:391px;width:470px;height:62px"><span class="circ"></span>นับถังคงเหลือ</div>`;
+const S=[
+['1 · จอปกติ','ปุ่ม Lekha AI อยู่มุมล่างซ้ายทุกจอ (วงแหวนสีรุ้ง) ไม่มีปุ่ม AI อื่นฝังในจอ', base('')],
+['2 · แตะปุ่ม → Lekha AI ครอบทั้งจอ','ขอบจอเรืองแสง จอเดิมยังเห็นอยู่ข้างหลัง · แถบล่างเลือกวิธีสั่ง 4 แบบ · มุมขวาล่างเป็นทางเข้า "งานรออนุมัติ" และ "งานอัตโนมัติ"', base(on+dock(-1)+side+`<div class="hint">ให้ Lekha AI ช่วยอะไรดี</div>`,1)],
+['3 · เลือกบนจอ','แตะชิ้นไหนก็ได้ (การ์ด แถว ช่อง) = ชี้ให้ Lekha AI รู้ว่าหมายถึงอะไร · มีปุ่มเดียวคือ อธิบาย · จะสั่งงานก็กดพิมพ์หรือพูดที่แถบล่างได้เลย', base(on+dock(3)+`<div class="hint">แตะสิ่งที่หมายถึง แล้วพิมพ์หรือพูดได้เลย</div>`+pick+`<div class="ctx">กำลังชี้: ขั้นตอนงาน "นับถังคงเหลือ"</div><div class="acts" style="left:602px;top:338px"><div class="act">${I.info} อธิบาย</div></div>`,1)],
+['4 · กด "อธิบาย"','Lekha AI บอกว่าชิ้นนี้คืออะไร ใช้ยังไง เป็นภาษาคน · อ่านอย่างเดียว ไม่แก้ข้อมูล', base(on+dock(3)+pick+`<div class="bub" style="left:602px;top:132px;width:470px"><h5><i class="mini"></i>ขั้นตอนงาน "นับถังคงเหลือ"</h5>เป็นข้อย่อยของการ์ด "เติมถังอากาศก่อนทริปพรุ่งนี้" ตอนนี้ยังไม่เสร็จ (0 จาก 3)<ul><li>แตะวงกลมหน้าข้อ = ทำเครื่องหมายว่าเสร็จ</li><li>กดค้างที่ข้อ = แก้ชื่อ หรือลบ</li><li>ครบทุกข้อ การ์ดยังไม่ปิดเอง ต้องกดวงกลมที่ชื่อการ์ด</li></ul><div class="mut">อยากสั่งงานกับข้อนี้ กดพิมพ์หรือพูดที่แถบล่างได้เลย</div></div>`,1)],
+['5 · พิมพ์สั่งงานกับชิ้นที่ชี้ไว้','ชี้การ์ดไว้แล้วกด พิมพ์ · ไม่ต้องบอกชื่อการ์ด Lekha AI รู้จากชิ้นที่ชี้ → แสดงสิ่งที่จะทำให้ดูก่อน คนกดยืนยันเอง', base(on+dock(0)+`<div class="pick" style="left:602px;top:84px;width:470px;height:62px;font-size:19px;font-weight:700"><span class="circ"></span>เติมถังอากาศก่อนทริปพรุ่งนี้</div><div class="bub" style="left:602px;top:166px;width:470px"><h5><i class="mini"></i>Lekha AI จะทำ 3 อย่างนี้</h5><ul><li>ผู้รับผิดชอบ → <b>สมชาย</b></li><li>กำหนดส่ง → <b>พรุ่งนี้ 08:00</b></li><li>เพิ่มขั้นตอน <b>"ถ่ายรูปเกจทุกถัง"</b></li></ul><div class="mut">ยังไม่ได้บันทึก จนกว่าคุณกดยืนยัน</div><div class="btns"><div class="btn p">ยืนยัน</div><div class="btn">แก้</div><div class="btn go">ไปหน้าการ์ดนี้ ${I.go}</div><div class="btn">ยกเลิก</div></div></div><div class="inp">ให้สมชายทำ ส่งพรุ่งนี้ 8 โมง เพิ่มข้อถ่ายรูปเกจทุกถัง<i></i></div>`,1)],
+['6 · พูดสั่งงาน (โหมดสนทนา ไม่ต้องแตะจอ)','กดปุ่มพูดครั้งเดียว แล้วคุยต่อเนื่องได้เลย · Lekha AI พูดตอบ ทวนสิ่งที่จะทำ และแสดงบนจอพร้อมกัน · งานเรื่องเงินยังต้องแตะยืนยัน · พูดว่า "ไปหน้านั้น" ได้', base(`<div class="veil d"></div><div class="glow"></div><div class="glow2"></div><div class="x">✕</div><div class="orb"></div><div class="say" style="top:340px"><div class="u">"ออกใบเสนอราคาทริปสองไดฟ์ สองคน ให้คุณมานี ใจดี"</div><div class="a">ได้ครับ ใบเสนอราคา 4,800 บาท รวม VAT ยืนราคา 7 วัน<br>ให้ยืนยันเลยไหมครับ</div><div class="btns" style="justify-content:center;margin-top:22px"><div class="btn p">ยืนยัน</div><div class="btn go">ไปหน้าใบเสนอราคา ${I.go}</div><div class="btn">ยกเลิก</div></div><div class="u" style="margin-top:16px;font-size:13.5px;opacity:.8">งานเรื่องเงิน ต้องแตะยืนยันบนจอ</div></div><div class="vbar"><div class="vb">${I.kb}</div><div class="vb" style="width:74px;height:74px;margin-top:-8px;background:linear-gradient(135deg,#6c7cff,#39c6c0);color:#fff">${I.mic}</div><div class="vb end">✕</div></div>`,1)],
+['7 · ถ่ายรูป','เข้าโหมดกล้อง ถ่ายบิล/ใบส่งของ/นามบัตร → Lekha AI อ่านแล้วเสนอรายการให้ยืนยัน (แนะนำทำรอบสอง)', base(`<div class="cam"></div><div class="bill"><b>ใบส่งของ</b> เลขที่ DO-2291<br>ร้านออกซิเจนอันดามัน<br>ถังอากาศ 12L × 6 ........ 1,800<br>วาล์ว DIN × 2 ............ 2,400<br>ค่าส่ง ........................ 150<br><b>รวม 4,350 บาท</b></div><div class="corner" style="left:300px;top:66px;border-right:0;border-bottom:0"></div><div class="corner" style="left:640px;top:66px;border-left:0;border-bottom:0"></div><div class="corner" style="left:300px;top:560px;border-right:0;border-top:0"></div><div class="corner" style="left:640px;top:560px;border-left:0;border-top:0"></div><div class="glow"></div><div class="x">✕</div><div class="hint">วางเอกสารให้อยู่ในกรอบ</div><div class="shut"></div>`+dock(2)+`<div class="bub" style="right:26px;top:150px;width:330px"><h5><i class="mini"></i>อ่านได้แบบนี้</h5>ใบส่งของ DO-2291 · 3 รายการ · รวม 4,350 บาท<div class="mut">จะให้ทำอะไรกับเอกสารนี้</div><div class="btns" style="flex-wrap:wrap"><div class="btn p">ลงเป็นค่าใช้จ่าย</div><div class="btn">รับของเข้าสต็อก</div><div class="btn">แนบกับการ์ด</div></div></div>`,1)],
+['8 · งานรออนุมัติ','รวมทุกอย่างที่ AI เสนอและรอคนกด ทั้งจาก Lekha AI และ AI ภายนอกที่ต่อผ่าน MCP · งานเรื่องเงินมีป้ายเตือน', base(on+`<div class="sheet"><h3 class="hh">${I.inbox} งานรออนุมัติ</h3><p class="s">AI เสนอไว้ ยังไม่มีอะไรถูกบันทึกจนกว่าคุณกดยืนยัน</p>
+<div class="it"><b>คืนเงินออเดอร์ SO-0042 · 1,200 บาท <span class="lvl r">เรื่องเงิน</span></b><span class="m">เสนอโดย Lekha AI · สาขาภูเก็ต · 10 นาทีที่แล้ว</span><div class="btns"><div class="btn p">ยืนยัน</div><div class="btn go">ไปหน้านี้ ${I.go}</div><div class="btn">ปฏิเสธ</div></div></div>
+<div class="it"><b>ส่งข้อความเลื่อนนัดถึงคุณมานี <span class="lvl">ถึงลูกค้า</span></b><span class="m">เสนอโดย Claude (ต่อผ่าน MCP) · 1 ชม.ที่แล้ว</span><div class="btns"><div class="btn p">ยืนยัน</div><div class="btn go">ไปหน้านี้ ${I.go}</div><div class="btn">ปฏิเสธ</div></div></div>
+<div class="it"><b>ย้ายการ์ด 4 ใบไป "เสร็จแล้ว"</b><span class="m">เสนอโดย Lekha AI · งานอัตโนมัติ "สรุปบอร์ดทุกเย็น"</span><div class="btns"><div class="btn p">ยืนยัน</div><div class="btn go">ไปหน้านี้ ${I.go}</div><div class="btn">ปฏิเสธ</div></div></div></div>`,1)],
+['9 · งานอัตโนมัติ','งานที่ตั้งเวลาให้ Lekha AI ทำเอง · เปิด/ปิดทีละงาน · เห็นว่ารอบล่าสุดทำอะไรไป', base(on+`<div class="sheet"><h3 class="hh">${I.clock} งานอัตโนมัติ</h3><p class="s">Lekha AI ทำตามเวลาที่ตั้งไว้ งานที่แก้ข้อมูลจะไปรอที่ "งานรออนุมัติ"</p>
+<div class="it"><span class="sw"></span><b>สรุปยอดขายและงานค้าง</b><span class="m">ทุกวัน 18:00 · ส่งเข้าแชททีม<br>รอบล่าสุด: เมื่อวาน 18:00 สำเร็จ</span><div class="btns"><div class="btn go">ไปดูผลรอบล่าสุด ${I.go}</div></div></div>
+<div class="it"><span class="sw"></span><b>ตอบลูกค้านอกเวลาทำการ</b><span class="m">20:00–08:00 · ร่างให้คนกดส่ง<br>รอบล่าสุด: ร่างไว้ 3 ข้อความ</span></div>
+<div class="it"><span class="sw off"></span><b>เตือนของใกล้หมด</b><span class="m">ทุกจันทร์ 09:00 · ปิดอยู่</span></div>
+<div class="btns"><div class="btn p">＋ ตั้งงานใหม่</div><div class="btn">พูดหรือพิมพ์บอกก็ได้</div></div></div>`,1)],
+
+['10 · สั่งเรื่องที่อยู่นอกจอนี้ (ถามข้อมูล)','อยู่จอบอร์ดงาน แต่ถามเรื่องจองคิว → Lekha AI ตอบตรงนี้เลย ไม่พาออกจากจอ · บอกว่าข้อมูลมาจากระบบไหน · มีปุ่มเปิดหน้านั้นถ้าอยากดูเต็ม', base(on+dock(0)+`<div class="bub" style="left:290px;top:250px;width:520px"><h5><i class="mini"></i>คุณมานี จองไว้ 1 คิวพรุ่งนี้</h5><span class="src">จากระบบจองคิว</span><span class="src">สาขาภูเก็ต</span><ul><li><b>09:30</b> · ดำน้ำลึก 2 ไดฟ์ · 2 คน</li><li>มัดจำแล้ว 1,000 บาท · ค้างจ่าย 3,800 บาท</li></ul><div class="btns"><div class="btn p go">ไปหน้าคิวนี้ ${I.go}</div><div class="btn">เลื่อนนัด</div><div class="btn">ปิด</div></div><div class="mut">จอบอร์ดงานของคุณยังอยู่ข้างหลัง ปิดแล้วกลับมาที่เดิม</div></div><div class="inp">คุณมานีจองคิวพรุ่งนี้กี่โมง<i></i></div>`,1)],
+['11 · สั่งเรื่องที่อยู่นอกจอนี้ (ให้ทำงาน)','อยู่จอบอร์ดงาน แต่สั่งออกใบเสนอราคา → Lekha AI เตรียมให้ในการ์ดเดียว บอกว่าจะไปทำที่ระบบไหน · คำที่ไม่ชัดจะถามกลับเป็นตัวเลือก · ยืนยันแล้วเลือกได้ว่าจะไปดูหรืออยู่ต่อ', base(on+dock(0)+`<div class="bub" style="left:290px;top:150px;width:520px"><h5><i class="mini"></i>จะออกใบเสนอราคาให้</h5><span class="src">ไปทำที่ระบบบัญชี</span><div style="margin-top:10px"><b>ลูกค้าชื่อ "มานี" มี 2 คน เลือกคนไหน</b></div><div class="btns"><div class="btn p">มานี ใจดี · 081-xxx-4455</div><div class="btn">บจก. มานีทัวร์</div></div><ul style="margin-top:12px"><li>ทริปดำน้ำ 2 ไดฟ์ × 2 คน · 4,800 บาท</li><li>ราคารวม VAT · ยืนราคา 7 วัน</li></ul><div class="mut">ยังไม่ได้บันทึก จนกว่าคุณกดยืนยัน · งานเรื่องเงินต้องยืนยันทุกครั้ง</div><div class="btns"><div class="btn p">ยืนยัน แล้วอยู่จอนี้ต่อ</div><div class="btn go">ยืนยัน แล้วไปหน้าใบเสนอราคา ${I.go}</div><div class="btn">ยกเลิก</div></div></div><div class="inp">ออกใบเสนอราคาทริป 2 ไดฟ์ 2 คน ให้คุณมานี<i></i></div>`,1)],
+];
+const ph=(x)=>`<div class="ph"><div style="padding:54px 18px 0"><div style="font-size:19px;font-weight:700;margin-bottom:16px">‹ &nbsp;เติมถังอากาศก่อนทริป…</div><div class="box"><div class="row"><span class="k" style="width:110px">ผู้รับผิดชอบ</span><span class="v">เลือกคน</span></div><div class="row"><span class="k" style="width:110px">กำหนดส่ง</span><span class="v">เลือกวัน</span></div></div><div class="sec"><span>ขั้นตอนงาน 0 จาก 3</span><span>＋</span></div><div class="box"><div class="row step"><span class="circ"></span>นับถังคงเหลือ</div><div class="row step"><span class="circ"></span>เช็คแรงดันทุกถัง</div><div class="row step"><span class="circ"></span>บันทึกรอบเติมล่าสุด</div></div></div><div class="tb"><div class="ic r"></div><div class="ic"></div><div class="ic"></div><div class="ic r"></div></div><div class="fab" style="left:12px;bottom:9px"><div class="petal"></div></div>${x}</div>`;
+const w=document.getElementById('w');
+S.forEach((s,i)=>{w.insertAdjacentHTML('beforeend',`<div class="shot" id="s${i+1}"><div class="cap">${s[0]}</div><div class="sub">${s[1]}</div>${s[2]}</div>`)});
+w.insertAdjacentHTML('beforeend',`<div class="shot" id="s12"><div class="cap">12 · บนมือถือ</div><div class="sub">ปุ่มอยู่ซ้ายสุดของแถบล่าง · เปิดแล้วหน้าตาเดียวกับแท็บเล็ต แถบวิธีสั่งอยู่เหนือแถบล่าง</div><div class="phs">${ph('')}${ph(`<div class="veil"></div><div class="glow" style="border-radius:30px"></div><div class="glow2" style="border-radius:30px"></div><div class="pick" style="left:18px;top:272px;width:288px;height:60px"><span class="circ"></span>นับถังคงเหลือ</div><div class="acts" style="left:18px;top:220px"><div class="act">${I.info} อธิบาย</div></div><div class="dock" style="bottom:76px;transform:translateX(-50%) scale(.7)">${[[I.kb,'พิมพ์'],[I.mic,'พูด'],[I.cam,'ถ่ายรูป'],[I.sel,'เลือกบนจอ']].map((m,i)=>`<div class="mode ${i===3?'on':''}"><span class="g">${m[0]}</span>${m[1]}</div>`).join('')}</div>`)}</div></div>`);
+if(location.hash){document.querySelectorAll(".shot").forEach(e=>{if("#"+e.id!==location.hash)e.remove()});document.body.style.padding="24px"}
+</script></body></html>
