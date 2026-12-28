@@ -1,6 +1,6 @@
 # ใบส่งไม้ 28 ธ.ค. 2569 — ห้อง "Native ซ่อน AI" (ซ่อน AI · ตัวแก้ช่องสิทธิ์เครื่องมือ AI · Lekha AI)
 
-ผู้อ่าน = session ใหม่ที่ไม่มีความจำของห้องนี้ · อ่าน `handover-1226/00-COMMON.md` (กติการ่วม ยังใช้ทั้งหมด) และ `CONTRACT.md` ก่อน แล้วอ่านใบนี้
+ผู้อ่าน = session ใหม่ที่ไม่มีความจำของห้องนี้ · อ่าน `handover-1228/00-COMMON.md` (ถ้าขัดกับ `handover-1226/00-COMMON.md` ให้ถือฉบับ 1228) และ `CONTRACT.md` ก่อน แล้วอ่านใบนี้ · สำเนาของใบนี้อยู่ใน git ที่ `shark-native-hideai/ledger/hide-ai/HANDOVER-1228.md` (สาขา `wip/hide-own-ai`)
 สมุดงานของห้อง: `/root/projects/shark-native-hideai/ledger/hide-ai/STATUS.md` (บล็อก 📌 บนสุด = จุดต่องานล่าสุด) · `FOLLOWUPS.md` · `WEB-BUGS.md` · `LEGAL-TEXT-DRAFT.md`
 ความจำ: `/root/.claude-b/projects/-root/memory/project_lekha_hideai_session_b.md`
 
@@ -18,7 +18,7 @@
 | `/root/projects/shark-native-hideai` | `wip/hide-own-ai` (push แล้ว) | ดู `git log -1` (สมุดงานขยับเรื่อย ๆ) | โค้ดซ่อน AI ที่ขึ้นแล้ว = `759a73226` · commit หลังจากนั้นเป็นสมุดงานอย่างเดียว |
 | `/root/projects/shark-native-aigaps` | `wip/ai-tool-access-gaps` (push แล้ว) | `32541d63c` | AIGAP · ฐาน `c83571b48` · รายงาน `ledger/ai-gaps/REPORT.md` |
 | `/root/projects/shark-native-aigaps2` | `wip/ai-proposal-branch-gaps` (push แล้ว) | `798f7d7f1` | AIGAP2 · ตั้งบน `bfde84048` ของฐาน + `32541d63c` (จุดเริ่ม `ec4a67677`) · รายงาน `ledger/ai-gaps/REPORT-AIGAP2.md` |
-| `/root/projects/shark-native-lekha-ai` | `wip/lekha-ai-design` | `93dbaa720` | เอกสารออกแบบ Lekha AI ขั้น 1 (`ledger/lekha-ai/L1-SURVEY.md` `L2-DESIGN.md` `mockups/`) — แนวเดิม ภาพร่าง 18 ใบ **เลิกใช้** |
+| `/root/projects/shark-native-lekha-ai` | `wip/lekha-ai-design` (push แล้ว 28 ธ.ค. 10:25 — ก่อนหน้านี้อยู่ในเครื่องอย่างเดียว) | `93dbaa720` | เอกสารออกแบบ Lekha AI ขั้น 1 (`ledger/lekha-ai/L1-SURVEY.md` `L2-DESIGN.md` `mockups/`) — แนวเดิม ภาพร่าง 18 ใบ **เลิกใช้** |
 | `/root/projects/shark-native-hideai-mainref` | (detached) `c8ddb1bff` | — | ห้องนี้สร้างไว้เทียบ main เก่า ไม่ใช้แล้ว ลบได้ด้วย `git worktree remove` (ยังไม่ได้ลบ) |
 | `/root/qc-hideai-crm1` | (ไม่ใช่ git) | — | สำเนา `apps/mobile` สำหรับชุดแอป ห้องนี้สร้าง · `/root/qc-hideai-b2*` `-base` เป็นของห้องเดิม/ห้องอื่น อย่าลบเอง |
 
@@ -52,7 +52,7 @@ worktree ทุกตัว: `node_modules` เป็น symlink ไป `/root/p
 - ส่งคำขอรวมให้ฐานแล้ว 09:08 (รายละเอียดเต็มในข้อความ + REPORT-AIGAP2) · ยังไม่ได้คำตอบ
 - ยังไม่ได้รัน: ชุดผูกฐาน QC เลนอื่น (ทางเงิน) qc-pos-p3.9 · p2.14 · p2.5 · p2.13 · p1.6 · qc-sec-s1.2 · s1.7 · s1.12 · s3a1-r2 · build · mcp-platform · ยังไม่ได้รวมกับ main `92597860e` จริง (ลอง `git merge-tree` = ไม่ชน)
 - พฤติกรรมที่เปลี่ยน ต้องบอกเจ้าของตอนขอขึ้น: (1) พนักงานที่เข้าสาขาหนึ่งไม่ได้ ให้ AI เสนองานของสาขานั้นเพื่อให้เจ้าของกดแทนไม่ได้แล้ว (2) รหัส/เลขที่ผู้เสนอหาไม่พบ = ตอบ error ไม่ได้ใบ (3) เสนอรับค่าเรียนก่อนใบสมัครถูกยืนยัน = error (4) ใบที่ "ไม่พบ" ค้างรอแทนที่จะตาย (5) ใบเก่าที่ใช้ชื่อสาขาไม่ครบหรือเลขตั๋วซ้ำ กดไม่ผ่านจนหมดอายุ 24 ชม. (6) การ์ดบอกชื่อสาขา
-- สาขาภาพร่างที่เจ้าของสั่งให้ส่งขึ้นดู (28 ธ.ค. ~09:00 ในห้องนี้): `origin/preview/lekha-ai-v2-mocks` `2aba904df` · worktree `/root/projects/shark-native-v2mocks` · ลิงก์ `https://github.com/suksomsri7/shark/blob/preview/lekha-ai-v2-mocks/ledger/lekha-ai-v2/lekha-ai-v2-mock/VIEW.md` และ `…/app-shell-v2-mock/VIEW.md` · เจ้าของยังไม่ได้ตอบว่าดูแล้ว
+- สาขาภาพร่างที่เจ้าของสั่งให้ส่งขึ้นดู (28 ธ.ค. ~09:00 ในห้องนี้): `origin/preview/lekha-ai-v2-mocks` `84d217958` (อัปเดตรอบ 2 ตามคำสั่งเจ้าของ ~10:15: 14 ใบ + แผนล่าสุด · คัดลอกจาก `shark-native-plan/ledger/native-plan/lekha-ai-v2-mock/` และ `LEKHA-AI-V2-PLAN.md` ไม่แก้เนื้อหา · ถ้า Native Head แก้ภาพอีก ให้คัดลอกทับใน `ledger/lekha-ai-v2/` แล้ว commit+push สาขานี้) · worktree `/root/projects/shark-native-v2mocks` · ลิงก์ `https://github.com/suksomsri7/shark/blob/preview/lekha-ai-v2-mocks/ledger/lekha-ai-v2/lekha-ai-v2-mock/VIEW.md` และ `…/app-shell-v2-mock/VIEW.md` · เจ้าของยังไม่ได้ตอบว่าดูแล้ว
 <!-- /ปิดรอบ AIGAP2 -->
 
 ### ข้อที่จดไว้ ยังไม่แก้ (ต้องมีคำสั่ง/การตัดสิน)
@@ -103,3 +103,9 @@ worktree ทุกตัว: `node_modules` เป็น symlink ไป `/root/p
 2. ตรวจ 3 worktree ในข้อ 2 (สะอาด · หัวตรง) และ `git fetch origin` ดูว่า main/`wip/ai-tools-fix-integrate` ขยับไหม
 3. ปิด AIGAP2 ตามบล็อก "ปิดรอบ" ในข้อ 4: ถ้ายังไม่ส่งฐาน → อ่าน diff+log เอง → ผู้ตรวจอิสระอ่านส่วนที่ยังไม่มีใครอ่าน → push สาขา (ไม่ใช่ main) → ส่งคำขอรวมให้ฐาน · ถ้าฐานแจ้งหัวใหม่ของ `ai-tools-fix-integrate` ให้รวมตามแล้วรัน `qc-ai-proposal-branch-gaps` + `qc-ai-tool-gaps` ซ้ำ
 4. รายงานเจ้าของสั้น ๆ: รับช่วงแล้ว · อะไรรอเจ้าของ (ข้อ 5) · ไม่เริ่ม Lekha AI จนเจ้าของสั่งในห้องนี้
+
+## 9. สถานะสุดท้ายตอนส่งไม้ (28 ธ.ค. 10:25 ไทย · ผู้คุมตรวจเองด้วย git)
+- origin: main `92597860e` · `wip/ai-tools-fix-integrate` `bfde84048` (ยังไม่อยู่ใน main) · `wip/ai-tool-access-gaps` `32541d63c` · `wip/ai-proposal-branch-gaps` `798f7d7f1` · `preview/lekha-ai-v2-mocks` `84d217958` · `wip/lekha-ai-design` `93dbaa720`
+- worktree ของห้องนี้ทุกตัว: ไม่มีไฟล์ค้าง ไม่มี commit ที่ยังไม่ push · ไม่มีตัวแทนหรืองานเบื้องหลังค้าง
+- ฐานยังไม่ตอบคำขอรวม AIGAP2 (ส่ง 09:08) · เจ้าของยังไม่ได้ตอบเรื่องภาพร่าง
+- คำสั่งเจ้าของที่พิมพ์ในห้องเดิม **ไม่ตกทอด**: งาน AIGAP2 ที่สั่งไว้ทำเสร็จถึงขั้นส่งฐานแล้ว งานที่เหลือ (ตามฐาน · ผู้ตรวจอิสระรอบ 2 · รวมหัวใหม่แล้วรันซ้ำ) เป็นการปิดงานเดิม ทำได้ · push main / OTA / เริ่มสร้าง Lekha AI / อ่านฐานจริง ต้องให้เจ้าของพิมพ์ใหม่ในห้องใหม่

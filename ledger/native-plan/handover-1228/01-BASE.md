@@ -152,3 +152,31 @@
 2. ถามเจ้าของว่าลองจอสมาชิกบนเครื่องจริงแล้วหรือยัง (OTA ส่งแล้ว)
 3. รวม main เข้า C2b และก้อน AI → รันชุดสั้น + ด่านที่เหลือ (ข้อ 2) → ขอคำสั่งทีละก้อน
 4. เริ่ม K3r (ผู้ตรวจของฐาน + ด่าน) ตามลำดับข้อ 3
+
+## 11. ภาพสุดท้ายก่อนส่งไม้ (28 ธ.ค. 03:25 UTC = 10:25 ไทย) — ถ้าข้อไหนขัดกับข้างบน ให้เชื่อข้อนี้
+
+**ตรวจให้ตรงก่อนเริ่ม** (รันทีละบรรทัด · `git rev-parse --short` รับได้ทีละชื่อ):
+```
+cd /root/projects/shark-in-th && git fetch -q origin
+git rev-parse --short origin/main                         # ต้องได้ 92597860e
+git rev-parse --short origin/session/native-base          # หัวสมุดสถานะ (ดู STATUS รายการบนสุด)
+git rev-parse --short origin/wip/crm-c2b-integrate        # 5e6df89ee
+git rev-parse --short origin/wip/ai-tools-fix-integrate   # bfde84048
+git rev-parse --short origin/wip/ai-proposal-branch-gaps  # 798f7d7f1
+git rev-parse --short origin/wip/native-b2                # ee7a73ae5 (push แล้ว 28 ธ.ค.)
+python3 /root/native-runs/base-b/ctl/dsha.py 92597860ea7cac42dbcaf72116a826bedd6896c2   # READY
+```
+หัวของห้องอื่นตอนเขียน (ขยับได้ — ถามห้องเจ้าของก่อนรวมเสมอ): `wip/native-crm-c2b` `682c25b7d` · `wip/native-crm-c5b` `d3c2721b5` · `session/native-kanban` `09b8eac36` (ขอรวม K3r ที่ `8f2dca913`) · `wip/native-kanban-k4` `ad384751c` (ขอรวมที่ `c0142bc47`) · `wip/native-member-r15c` `38f0a459b` · `r16` `d5ecabb98` · `r17` `45e6a53bc` (สามสาขาสมาชิกยังไม่ได้รวม main ใหม่ — ห้องสมาชิกจดเป็นงานข้อ 0 ของเขา หรือฐานรวมเองได้)
+
+**สถานะเครื่อง:** ไม่มีงานเบื้องหลัง/ตัวแทน/ล็อกของฐานค้าง · ดิสก์ VPS ว่าง 87 GB · worktree ของฐานสะอาดทุกตัว ยกเว้น `shark-native-member-int2` มี `scripts/member-expected.json` แก้จาก seed (ไม่ commit — ทิ้งได้) และ `shark-native-crm-c2bint` มีไฟล์ไม่ติดตาม `.env.qc` + `scripts/crm-expected.json`
+
+**OTA helper ตัวใหม่ (ใช้ตัวนี้):** `bash /root/native-runs/base-b/ctl/ota5.sh <worktree> production production ios "<ข้อความ>"` และ `… <worktree> preview preview android "<ข้อความ>"` — อ่าน token จาก `/root/native-runs/base-b/ctl/.expo-token.env` (สิทธิ์ 600 · ห้ามพิมพ์เนื้อไฟล์) ไม่พึ่งไฟล์ใน `/tmp` ของ session เก่าอีก · `ota3.sh`/`ota4.sh` ยังใช้ได้ตราบที่ไฟล์ใน `/tmp` ยังอยู่
+
+**ใบส่งไม้ทุกห้อง + แผน Lekha AI รุ่นใหม่ มีสำเนาในสาขา `session/native-base`** ที่ `ledger/native-plan/handover-1228/` (00-COMMON · 01-BASE · 02-KANBAN · 03-MEMBER · 04-HIDEAI · 05-NATIVE-HEAD · 06-CRM) และ `ledger/native-plan/LEKHA-AI-V2-PLAN.md` · ต้นฉบับอยู่ที่ `/root/projects/shark-native-plan/ledger/native-plan/` (โฟลเดอร์นั้นไม่อยู่ใน git — ถ้าสองที่ไม่ตรงกัน ให้ดูเวลาแก้ไฟล์ล่าสุด)
+
+**ลำดับงานที่ฐานเสนอสำหรับ session ใหม่** (ทุกขั้นที่แตะ production ต้องรอเจ้าของพิมพ์สั่งในห้องฐาน):
+1. รายงานรับช่วง + ถามผลลองจอสมาชิกบนเครื่องจริง
+2. C2b: รวม main `92597860e` → typecheck · build · ชุดสั้น (native-c2b · c1.11 · app-gateway · native-switch · risk-tiers · hide-own-ai) → exclusive `seed-member-qc` → `seed-crm-qc` → c3.7 · c3.8 → `qc-mcp-platform` → ขอ "push คำสั่ง CRM ชุดสอง" → แล้วจอ C5-ข (รวม · ผู้ตรวจฐาน · expo-export · ขอ push + OTA)
+3. ก้อน AI: รวม main เข้า `wip/ai-tools-fix-integrate` → แจ้งหัวใหม่ให้ห้องซ่อน AI → รวม AIGAP2 `798f7d7f1` เข้าด้วย (ผู้ตรวจของฐานอ่านรอบ 2 `15de1ac03..798f7d7f1` ก่อน) → ด่านทั้งชุด + หาทางรัน sec/hr/svc/pos → ขอ "push ตัวแก้เครื่องมือ AI"
+4. K3r บอร์ดงาน → แคมเปญ → รอบ 16 → รอบ 17 → จอ K7f+K7g
+5. โครงจอแอปใหม่ + Lekha AI รุ่นใหม่ — เริ่มเมื่อเจ้าของสั่งเท่านั้น

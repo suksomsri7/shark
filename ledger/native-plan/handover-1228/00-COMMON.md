@@ -4,7 +4,7 @@
 
 คุณคือ session ใหม่ที่รับช่วง ไม่มีความจำของห้องเดิม — ทุกอย่างต้องอ่านจากไฟล์ · ฉบับนี้แทน `handover-1226/00-COMMON.md`
 
-ใบในโฟลเดอร์นี้: `01-BASE` `02-KANBAN` `03-MEMBER` `04-HIDEAI` (= ห้อง Lekha AI ต่อไป) `05-NATIVE-HEAD` `06-CRM`
+ใบในโฟลเดอร์นี้: `01-BASE` `02-KANBAN` `03-MEMBER` `04-HIDEAI` (= ห้อง Lekha AI ต่อไป) `05-NATIVE-HEAD` `06-CRM` · ข้อความเปิดห้องใหม่: `PROMPTS.md`
 
 ## อ่านตามลำดับ
 1. ไฟล์นี้
