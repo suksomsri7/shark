@@ -4,6 +4,11 @@
 ใบงาน: `ledger/native-plan/base/HIDE-AI-WORKORDER.md` (อยู่บนสาขา `session/native-base`) · ใบเริ่มงาน: `shark-native-plan/ledger/native-plan/KICKOFF-hideai.md`
 ไฟล์นี้แยกจาก `ledger/native-plan/STATUS.md` ของฐาน เพื่อไม่ให้ชนกันตอนรวมสาขา
 
+## 📌 ส่งไม้ 28 ธ.ค. 10:25 ไทย — session ใหม่เริ่มที่นี่
+- อ่าน `ledger/hide-ai/HANDOVER-1228.md` (สำเนาใน git ของ `/root/projects/shark-native-plan/ledger/native-plan/handover-1228/04-HIDEAI.md`) — ข้อ 8 = งานแรก · ข้อ 9 = สถานะสุดท้าย
+- ภาพร่าง Lekha AI v2 อัปเดตเป็น 14 ใบ `origin/preview/lekha-ai-v2-mocks` `84d217958` · `wip/lekha-ai-design` push ขึ้น origin แล้ว
+- ทุก worktree สะอาด ทุกสาขา push แล้ว ไม่มีงานค้างเบื้องหลัง
+
 ## 📌 จุดหยุด 28 ธ.ค. 09:10 ไทย — ส่งไม้ (อ่านบล็อกนี้ก่อน แล้วอ่านใบส่งไม้)
 - ใบส่งไม้ฉบับเต็ม: `/root/projects/shark-native-plan/ledger/native-plan/handover-1228/04-HIDEAI.md`
 - AIGAP2 ปิดรอบ 2: `origin/wip/ai-proposal-branch-gaps` `798f7d7f1` (251/251 ตัวแทนรัน) · ส่งคำขอรวมให้ฐาน 09:08 · 🔴 รอบ 2 ยังไม่มีผู้ตรวจอิสระอ่าน (ขอฐานแล้ว) · ชุดผูกฐาน QC เลนอื่นยังไม่ได้รัน
