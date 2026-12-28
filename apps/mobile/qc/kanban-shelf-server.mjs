@@ -14,7 +14,7 @@ export function memoryDb(seed) {
   // ความสัมพันธ์ที่ทางของใบนี้ใช้ · ไม่รู้จัก = โยน (ไม่ตอบเงียบ ๆ ให้ข้อสอบเขียวผิด)
   const REL = { "kanbanBoard.members": ["kanbanBoardMember", "boardId"], "kanbanBoard.stars": ["kanbanBoardStar", "boardId"], "kanbanBoard.columns": ["kanbanColumn", "boardId"], "kanbanBoard.cards": ["kanbanCard", "boardId"], "kanbanColumn.cards": ["kanbanCard", "columnId"], "kanbanLabel.cards": ["kanbanCardLabel", "labelId"], "kanbanCard.assignees": ["kanbanCardAssignee", "cardId"], "kanbanCard.cardLabels": ["kanbanCardLabel", "cardId"], "kanbanChecklist.items": ["kanbanChecklistItem", "checklistId"] };
   // ความสัมพันธ์ไปหาแม่ (K7f: ความเห็น/ไฟล์ → การ์ด)
-  const UP = { "kanbanComment.card": ["kanbanCard", "cardId"], "kanbanAttachment.card": ["kanbanCard", "cardId"], "kanbanCard.board": ["kanbanBoard", "boardId"], "kanbanCard.column": ["kanbanColumn", "columnId"], "kanbanCardLabel.label": ["kanbanLabel", "labelId"], "kanbanCustomFieldValue.field": ["kanbanCustomField", "fieldId"] };
+  const UP = { "kanbanComment.card": ["kanbanCard", "cardId"], "kanbanAttachment.card": ["kanbanCard", "cardId"], "kanbanCard.board": ["kanbanBoard", "boardId"], "kanbanCard.column": ["kanbanColumn", "columnId"], "kanbanColumn.board": ["kanbanBoard", "boardId"], "kanbanCardLabel.label": ["kanbanLabel", "labelId"], "kanbanCustomFieldValue.field": ["kanbanCustomField", "fieldId"] };
   // คีย์ร่วม (K7g): `where: { cardId_fieldId: { cardId, fieldId } }`
   const PAIR = ["cardId_fieldId", "tenantId_idempotencyKey"];
   const kids = (table, row, rel, q = {}) => { const r = REL[`${table}.${rel}`]; if (!r) throw new Error(`ฐานจำลองไม่รู้จัก ${table}.${rel}`); return find(r[0], { ...q, where: { AND: [{ [r[1]]: row.id }, q.where ?? {}] } }); };
@@ -168,7 +168,7 @@ export function shotSeed({ now, who = "u1", edit = "" }) {
     s.membership.forEach((m) => (m.acceptedAt = at("2026-01-01T00:00:00")));
   }
   // K7g: การ์ด r1 มีเตือน/ทำซ้ำ/ช่องข้อมูล · "-plain" เหมือนแบบ DueSheet (ไม่ซ้ำ) · "-odd" ค่านอกรายการ · "-nodue" ไม่มีกำหนดส่ง · "-born" เกิดจากงานซ้ำ · "-mirror" ใบสะท้อน · "-empty" บอร์ดไม่มีช่อง · "-full" 20 ช่อง · "-view" u3 เป็นผู้ดู · "-done" เสร็จแล้ว
-  if (edit.startsWith("k7g")) {
+  if (/^k7[gh]/.test(edit)) {
     const r1 = s.kanbanCard.find((c) => c.id === "r1"); s.kanbanCard.forEach((c) => Object.assign(c, { reminderMinutesBefore: null, reminderSentAt: null, recurrenceRule: null, recurrenceParentId: null, createdById: "u1" }));
     Object.assign(r1, { title: "เติมถังอากาศ 12 ใบ ก่อนทริปพรุ่งนี้เช้า", description: "ใช้ถัง 12 ลิตร เช็กวาล์วทุกใบ", reminderMinutesBefore: 60, recurrenceRule: "FREQ=WEEKLY;BYDAY=WE" });
     s.kanbanCardAssignee = ["u1", "u2"].map((userId, i) => ({ id: `as${i}`, cardId: "r1", userId, tenantId: "t", assignedAt: at("2026-12-20T10:00:00") }));
@@ -187,6 +187,21 @@ export function shotSeed({ now, who = "u1", edit = "" }) {
     if (edit === "k7g-full") for (let i = 5; i < 20; i++) s.kanbanCustomField.push({ ...s.kanbanCustomField[0], id: `x${i}`, name: `ช่องที่ ${i + 1}`, showOnCard: false, sortOrder: i });
     if (edit === "k7g-view") s.kanbanBoardMember.find((m) => m.boardId === "b1" && m.userId === "u3").role = "VIEWER";
     if (edit === "k7g-done") Object.assign(r1, { completedAt: at("2026-12-22T10:00:00"), columnId: "k4" });
+  }
+  // K7h: แม่แบบ 3 · มุมมองของบอร์ด 2 + ของ u1/u3 คนละอัน + จากเว็บ (ปฏิทิน) · "-none" ไม่มีทั้งคู่ · "-view" u3 เป็นผู้ดู · "-long" ชื่อยาว
+  if (edit.startsWith("k7h")) {
+    const names = ["ล้างแท็งก์น้ำ", "เช็กเข็มขัดตะกั่ว", "ซ่อมเรกกูเลเตอร์ 2 ชุด", "จองรถรับส่งลูกค้า", "ปรินต์ใบยินยอมลูกค้า", "ถ่ายรูปเรือลงเพจ", "สั่งน้ำดื่ม 6 แพ็ก", "ตอบอีเมลเอเจนซี่", "นัดช่างแอร์", "ต่อประกันอุปกรณ์", "อบรมพนักงานใหม่"];
+    s.kanbanCard.filter((c) => /^b1-/.test(c.id)).forEach((c, i) => Object.assign(c, { title: names[i % names.length], columnId: i < 4 ? "k2" : i < 8 ? "k3" : i < 9 ? "k1" : "k4", dueAt: i % 3 === 0 ? at(`2026-12-${19 + i}T18:00:00`) : null, completedAt: i >= 9 ? at("2026-12-21T10:00:00") : null, assigneeUserId: ["u1", "u2", "u3"][i % 3] }));
+    s.kanbanCard.filter((c) => /^b1-/.test(c.id)).forEach((c, i) => s.kanbanCardAssignee.push({ id: `bs${i}`, cardId: c.id, userId: c.assigneeUserId, tenantId: "t", assignedAt: at("2026-12-20T10:00:00") }));
+    const r2 = s.kanbanCard.find((c) => c.id === "r2"); s.kanbanCardLabel.push({ id: "clr2", cardId: "r2", labelId: "l1", tenantId: "t" }); r2.labels = ["เอกสาร"]; s.kanbanCard.find((c) => c.id === "r1").labels = ["ด่วน"];
+    s.kanbanChecklist = [{ id: "ch", cardId: "r1", tenantId: "t", title: "ขั้นตอนงาน", position: "a0" }]; s.kanbanChecklistItem = ["นับถังเปล่าในห้องอุปกรณ์", "เติมและวัดแรงดันทุกใบ", "ขนขึ้นรถ"].map((text, i) => ({ id: `s${i}`, checklistId: "ch", tenantId: "t", text, done: i === 0, position: `a${i}`, assigneeUserId: null, dueAt: null }));
+    const long = edit === "k7h-long";
+    const tpl = (id, name, title, items, i) => ({ id, tenantId: "t", systemId: "s1", boardId: "b1", name, title, description: "ใช้ถัง 12 ลิตร", labelIds: ["l0"], checklists: items ? [{ title: "ขั้นตอนงาน", items: Array.from({ length: items }, (_, k) => `ข้อ ${k + 1}`) }] : [], fieldValues: {}, reminderMinutesBefore: null, sortOrder: i, createdById: "u1", createdAt: at("2026-12-01T09:00:00"), updatedAt: at("2026-12-01T09:00:00") });
+    s.kanbanCardTemplate = edit === "k7h-none" ? [] : [tpl("t1", long ? "เตรียมของก่อนทริปดำน้ำสามวันสองคืนสำหรับลูกค้ากลุ่ม" : "เตรียมทริปดำน้ำ", "เติมถังอากาศและเช็กอุปกรณ์ก่อนออกทริป", 6, 0), tpl("t2", "ใบเสนอราคา", "ทำใบเสนอราคาให้ลูกค้า", 3, 1), tpl("t3", "แจ้งซ่อม", "ซ่อม: ", 0, 2)];
+    const vw = (id, name, config, ownerUserId, i, boardId = "b1") => ({ id, tenantId: "t", systemId: "s1", boardId, ownerUserId, name, scope: ownerUserId ? "PRIVATE" : "BOARD", config, sortOrder: i, createdAt: at("2026-12-01T09:00:00"), updatedAt: at("2026-12-01T09:00:00") });
+    s.kanbanBoardView = edit === "k7h-none" ? [] : [vw("v1", "งานเลยกำหนด", { view: "table", filters: { due: "overdue", status: "open" }, sort: "due", group: "column" }, null, 0), vw("v2", long ? "งานด่วนของทีมหน้าร้านที่ต้องตามทุกเช้าวันจันทร์" : "ปฏิทินงานด่วน", { view: "calendar", sort: "created", filters: { label: "ด่วน" } }, null, 1), vw("v3", "งานของฉัน", { view: "table", filters: { assignee: "me", status: "open" }, sort: "due", group: "due" }, "u1", 0), vw("v4", "ของปุ๊ก", { view: "table", filters: { assignee: "me" } }, "u3", 0), vw("o1", "งานของสมชาย", { view: "table", sort: "due", filters: { assignee: "u2" } }, null, 0, null)];
+    if (edit === "k7h-view") s.kanbanBoardMember.find((m) => m.boardId === "b1" && m.userId === "u3").role = "VIEWER";
+    s.membership.forEach((m) => (m.acceptedAt = at("2026-01-01T00:00:00")));
   }
   void now; void who;
   return s;

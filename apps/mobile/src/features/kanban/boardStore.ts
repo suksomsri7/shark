@@ -6,7 +6,7 @@
 //   🔴 ระหว่างนิ้วยกการ์ดอยู่ (`busy`) ห้ามเปลี่ยนข้อมูล — ทุกการเปลี่ยนรอใน `later` จนวางเสร็จ
 //   คำสั่งย้ายส่งทีละตัวตามลำดับ (`queue`) เพราะตัวถัดไปอ้างเพื่อนบ้านที่ตัวก่อนหน้าเพิ่งย้าย
 //   `epoch` เพิ่มทุกครั้งที่การ์ดเปลี่ยนที่ ⇒ การ์ดรู้ว่าระยะเลื่อนหลบของการลากรอบก่อนใช้ไม่ได้แล้ว (ดู drag.ts)
-import { applyMove, asBefore, indexOfOrigin, locate, placeColumn, putBack, replayMove, reuseCards, samePlaces, type Anchors, type Beside, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
+import { applyMove, asBefore, indexOfOrigin, isGhost, locate, placeColumn, putBack, replayMove, reuseCards, samePlaces, type Anchors, type Beside, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
 import { clashed, codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, ShelvedError, unanswered, isUnknownOp } from "./net";
 import type { Person, Tag } from "./cardStore";
 
@@ -121,6 +121,8 @@ export type StoreDeps = {
     /** op undo (เซิร์ฟเวอร์ K3f: การย้ายใบเดียว · ทั้งชุด) */
     undo?(token: string, key: string): Promise<Partial<ManyResult>>;
     create(columnId: string, title: string, key: string): Promise<KbCard>;
+    /** op cards.createFromTemplate · title ไม่ส่ง = ชื่อในแม่แบบ */
+    fromTemplate?(templateId: string, columnId: string, title: string | undefined, key: string): Promise<KbCard>;
     /** เมนูของบอร์ด (K5c) — ไม่มี = ไม่มีเมนู */
     manage?: ManageApi;
     /** จอรายการ (K6a) — ไม่มี = เลือกหลายใบไม่ได้ */
@@ -187,6 +189,9 @@ export class BoardStore {
   /** ชุดที่ยังส่งไม่จบ (รหัสย้อนยังมาไม่ครบ) */
   private live = new Set<Undo>();
   private queue: Promise<void> = Promise.resolve();
+  /** ใบจากแม่แบบ: id ชั่วคราว → id จริง (null = สร้างไม่สำเร็จ) — คำสั่งย้ายที่อ้างใบนั้นเป็นเพื่อนบ้านต้องส่ง id จริง */
+  private made = new Map<string, string | null>();
+  private temp = 0;
 
   constructor(private readonly deps: StoreDeps) {}
 
@@ -346,17 +351,19 @@ export class BoardStore {
   move(cardId: string, toColumnId: string, index: number, isUndo = false): void {
     const d = this.data;
     if (!d?.can.move || this.denied.move) return;
+    // ยังสร้างไม่เสร็จ: ไม่ย้าย · epoch ใหม่ = การ์ดที่ลากกลับที่เดิม
+    if (isGhost(cardId)) return this.put({ ...d, epoch: d.epoch + 1 });
     const from = locate(d.columns, cardId);
     const op: Omit<MoveOp, "anchors"> = { cardId, toColumnId, at: new Date(this.deps.nowMs()).toISOString() };
     const res = applyMove(d.columns, cardId, toColumnId, index, op.at);
     if (!from || !res) return;
     const undo: Undo & { token?: string | null } = { cardId, origin: { columnId: from.columnId, index: from.index, nextId: from.nextId, prevId: from.prevId }, was: from.card };
     const col = d.columns.find((x) => x.id === toColumnId)?.name ?? "";
-    const full: MoveOp = { ...op, anchors: res.anchors };
+    const wanted: MoveOp = { ...op, anchors: res.anchors };
     const mine = ++this.lastMove;
     const gen = this.gen;
     const key = this.deps.newKey();
-    const play: Play = (cols) => replayMove(cols, full);
+    const play: Play = (cols) => replayMove(cols, this.settled(wanted));
     this.ops.push(play);
     this.put({ ...d, columns: res.cols, epoch: d.epoch + 1 });
     this.deps.onNotice(isUndo ? { kind: "undone" } : from.columnId === toColumnId ? { kind: "reordered", undo } : { kind: "moved", col, undo });
@@ -367,6 +374,7 @@ export class BoardStore {
       };
       try {
         if (gen !== this.gen) throw new Dropped();
+        const full = this.settled(wanted);
         const r = await sendKeyed(() => this.deps.api.move(cardId, toColumnId, full.anchors, key), this.deps.sleep);
         undo.token = r.undoToken ?? null;
         // เพื่อนบ้านที่อ้างไม่อยู่แล้ว (คนอื่นเพิ่งย้าย/เก็บ) ⇒ เซิร์ฟเวอร์วางไว้ท้ายคอลัมน์ — จอต้องตาม แล้วโหลดของจริง
@@ -470,7 +478,7 @@ export class BoardStore {
       this.deps.onNotice({ kind: "tooMany" });
       return [];
     }
-    return cols.flatMap((x) => x.cards.filter((k) => want.has(k.id)).map((k) => locate(cols, k.id)!)).filter(keep);
+    return cols.flatMap((x) => x.cards.filter((k) => want.has(k.id) && !isGhost(k.id)).map((k) => locate(cols, k.id)!)).filter(keep);
   }
   /** ทั้งชุดด้วยคำสั่งเดียวกัน แบ่งทีละ SET (K3f) หรือ MANY ใบ */
   private inParts(cards: readonly Picked[], name: string, play: (part: Picked[]) => Play, call: (ids: string[], key: string, skip: boolean) => Promise<ManyResult>): Part[] {
@@ -914,6 +922,57 @@ export class BoardStore {
     } finally {
       this.end();
     }
+  }
+
+  /** เพื่อนบ้านที่เป็นใบชั่วคราว → id จริง · สร้างไม่สำเร็จ = ไม่อ้าง (ท้ายคอลัมน์) */
+  private settled(op: MoveOp): MoveOp {
+    const { beforeCardId: b, afterCardId: a } = op.anchors;
+    const id = (x: string | undefined) => (x && this.made.has(x) ? (this.made.get(x) ?? undefined) : x);
+    if (![a, b].some((x) => x && this.made.has(x))) return op;
+    const [before, after] = [id(b), id(a)];
+    return { ...op, anchors: before ? { beforeCardId: before } : after ? { afterCardId: after } : {} };
+  }
+  /** op cards.createFromTemplate — ใบชั่วคราวขึ้นท้ายคอลัมน์ทันที ล้ม = หายพร้อมเหตุบนแถบ · คืน false = ไม่ได้สร้าง (ผู้เรียกคืนชื่อที่พิมพ์ไว้) */
+  fromTemplate(tpl: { id: string; title: string }, columnId: string, title?: string): Promise<boolean> {
+    const make = this.deps.api.fromTemplate;
+    const d = this.data;
+    const col = d?.columns.find((x) => x.id === columnId);
+    if (!make || !d?.can.create || !col) return Promise.resolve(false);
+    const id = `new-${++this.temp}`;
+    const key = this.deps.newKey();
+    const gen = this.gen;
+    const place = (card: KbCard): Play => (cols) => (locate(cols, card.id) ? cols : cols.map((x) => (x.id === columnId ? { ...x, cards: [...x.cards, card] } : x)));
+    const play = place({ id, title: title ?? tpl.title, dueAt: null, completedAt: null, labels: [], assigneeUserId: null });
+    let ok = false;
+    this.ops.push(play);
+    this.put({ ...d, columns: play(d.columns), epoch: d.epoch + 1 });
+    this.begin();
+    this.queue = this.queue.then(async () => {
+      try {
+        if (gen !== this.gen) throw new Dropped();
+        const card = await sendKeyed(() => make(tpl.id, columnId, title, key), this.deps.sleep);
+        ok = true;
+        this.made.set(id, card.id);
+        this.base = place(card)(this.base);
+        this.stale = true; // ป้าย/ลำดับ/สีจริงมาจากการอ่านบอร์ด
+        this.deps.onWritten?.();
+        this.whenIdle(() => this.deps.onNotice({ kind: "added", col: col.name }));
+      } catch (e) {
+        this.made.set(id, null);
+        this.stale = true;
+        this.clash ||= clashed(e);
+        if (statusOf(e) === 403) this.deny("create", e);
+        else if (!(e instanceof Dropped)) {
+          if (unanswered(e)) this.gen++;
+          this.whenIdle(() => this.deps.onNotice({ kind: "failed", error: e }));
+        }
+      } finally {
+        this.ops = this.ops.filter((x) => x !== play);
+        this.sync();
+        this.end();
+      }
+    });
+    return this.queue.then(() => ok);
   }
 
   // ───────── เมนูของบอร์ด (K5c) ─────────

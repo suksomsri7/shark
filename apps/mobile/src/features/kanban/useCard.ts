@@ -18,12 +18,12 @@ import { personName } from "./people";
 import { useKbT, type KbKey, type KbT } from "./strings";
 import { useBarTimer, type Bar } from "./useBoard";
 
-export type CardSheet = "move" | "menu" | "people" | "due" | "labels" | "detail" | "board" | "comment" | "file" | "attach" | "field";
+export type CardSheet = "move" | "menu" | "people" | "due" | "labels" | "detail" | "board" | "comment" | "file" | "attach" | "field" | "template";
 export type CardPane = "card" | "comments" | "files";
 type State = { key: string; data: CardData | null; error: KbLoadFail | null; bar: Bar<CardUndo> | null; sheet: CardSheet | null; /** ความเห็น/ไฟล์/ช่องข้อมูลของแผ่นที่เปิดอยู่ */ target: string | null; /** รูปที่เปิดเต็มจอ (id ของไฟล์) */ photo: string | null; pane: CardPane; labels: KbLabel[]; /** เปลี่ยน = ช่องความเห็นอ่านข้อความใหม่ */ rev: number; /** เพิ่ม = เปิดช่องพิมพ์ขั้นตอน (จากเมนู ⋯) */ stepAsk: number };
 const blank = (key: string): State => ({ key, data: null, error: null, bar: null, sheet: null, target: null, photo: null, pane: "card", labels: [], rev: 0, stepAsk: 0 });
 /** แผ่นไหนต้องมีสิทธิ์อะไร — สิทธิ์หายขณะแผ่นเปิด = แผ่นปิด */
-const NEEDS: Record<Exclude<CardSheet, "comment" | "file" | "field">, keyof CardCan> = { move: "move", menu: "menu", people: "people", due: "edit", labels: "label", detail: "edit", board: "toBoard", attach: "attach" };
+const NEEDS: Record<Exclude<CardSheet, "comment" | "file" | "field">, keyof CardCan> = { move: "move", menu: "menu", people: "people", due: "edit", labels: "label", detail: "edit", board: "toBoard", attach: "attach", template: "template" };
 /** ความเห็น/ไฟล์: ดูรายชิ้น — ชิ้นหาย (มีคนลบ) หรือทำอะไรไม่ได้แล้ว = แผ่นปิด */
 export function sheetOk(d: CardData, sheet: CardSheet, target: string | null): boolean {
   if (sheet === "comment") {
@@ -35,7 +35,7 @@ export function sheetOk(d: CardData, sheet: CardSheet, target: string | null): b
   return d.can[NEEDS[sheet]];
 }
 
-const DENIED: Record<CardGroup, KbKey> = { move: "cannotMove", edit: "cannotEdit", label: "cannotLabel", comment: "cannotComment", archive: "cannotArchive", copy: "cannotCopy", watch: "cannotEdit", toBoard: "cannotMoveBoard", attach: "cannotAttach" };
+const DENIED: Record<CardGroup, KbKey> = { move: "cannotMove", edit: "cannotEdit", label: "cannotLabel", comment: "cannotComment", archive: "cannotArchive", copy: "cannotCopy", watch: "cannotEdit", toBoard: "cannotMoveBoard", attach: "cannotAttach", template: "cannotTemplates" };
 const shortName = (n: string): string => (n.length > 30 ? `${n.slice(0, 18)}…${n.slice(-10)}` : n);
 function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"> {
   switch (n.kind) {
@@ -100,6 +100,8 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
       return { text: t("repeatFailed", { why: kbErrorText(n.error) }), bad: true, long: true };
     case "shelved":
       return { text: t("unsavedShelf"), bad: true, long: true, shelf: true };
+    case "templated":
+      return { text: t("tplSaved", { name: shortName(n.name) }) };
     case "noDoneColumn":
       return { text: t("noDoneColumn"), bad: true };
     case "pickColumn":

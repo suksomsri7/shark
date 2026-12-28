@@ -10,6 +10,8 @@ import { useLang } from "@/src/i18n";
 import { addDays, addMonths, dayOfMs, isoAt, minuteText, monthYear, shortDate, ymOf } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
 import { kbLoadFail } from "./api";
+import { NameStep } from "./boardSheets";
+import { TPL_NAME_MAX } from "./cardTemplates";
 import { BoardMove } from "./boardMove";
 import { Avatar } from "./CardBody";
 import type { CardData, CardInfo, DatePlan, Person } from "./cardStore";
@@ -28,6 +30,7 @@ import type { CardCtl } from "./useCard";
 
 export function CardSheets({ ctl }: { ctl: CardCtl }) {
   const { data, sheet, store } = ctl;
+  const t = useKbT();
   const step = useRef<() => void>(() => {});
   const close = () => ctl.openSheet(null);
   if (!data) return null;
@@ -61,6 +64,10 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
       <KbSheet visible={sheet === "labels" && can.label} onClose={close} testID="kanban.labels.sheet">
         <LabelPick ctl={ctl} data={data} onClose={close} />
       </KbSheet>
+      <KbSheet visible={sheet === "template" && can.template} onClose={close} testID="kanban.save-template.sheet">
+        {/* op: templates.cards.create */}
+        <NameStep fresh title={t("tplSaveTitle")} initial={card.title.trim().slice(0, TPL_NAME_MAX)} placeholder={t("tplName")} max={TPL_NAME_MAX} note={t("tplKeeps")} onSave={(name, key) => store?.saveTemplate(name, key) ?? Promise.resolve()} onBack={() => ctl.openSheet("menu")} onDone={close} onLate={ctl.fail} />
+      </KbSheet>
       <ItemSheets ctl={ctl} data={data} />
       <FieldSheet ctl={ctl} data={data} />
       {sheet === "detail" && can.edit ? <DetailSheet ctl={ctl} data={data} onClose={close} /> : null}
@@ -90,6 +97,7 @@ function CardMenu({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClos
     ...(can.steps ? [{ id: "step", label: t("addStepFull"), go: ctl.askStep }] : []), // ช่องพิมพ์ขั้นตอนบนการ์ด (op: checklist-items.create)
     ...(can.watch ? [{ id: "watch", label: t(card.watching ? "unwatchCard" : "watchCard"), go: () => store?.watch(!card.watching) }] : []), // op: cards.watch / cards.unwatch
     ...(can.copy ? [{ id: "copy", label: t("duplicate"), go: () => store?.duplicate() }] : []), // op: cards.duplicate
+    ...(can.template ? [{ id: "template", label: t("tplSaveTitle"), go: () => ctl.openSheet("template") }] : []), // แผ่นตั้งชื่อ (op: templates.cards.create)
     ...(can.archive ? [{ id: "archive", label: t("archive"), go: () => store?.archive() }] : []), // op: cards.archive
   ];
   return (

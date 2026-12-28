@@ -97,7 +97,7 @@ export type CardInfo = {
   comments: CardComment[];
   files: CardFile[];
 };
-export type CardGroup = "move" | "edit" | "label" | "comment" | "archive" | "copy" | "watch" | "toBoard" | "attach";
+export type CardGroup = "move" | "edit" | "label" | "comment" | "archive" | "copy" | "watch" | "toBoard" | "attach" | "template";
 /** complete: วงกลมของการ์ดที่ยังไม่เสร็จ (เสร็จแล้ว = move) · people: ผู้รับผิดชอบ
  *  steps: ขั้นตอนงาน — การ์ดสะท้อนของเซิร์ฟเวอร์รุ่นก่อนอ่านอย่างเดียว (ตรวจสิทธิ์ที่บอร์ดต้นฉบับ อาจปฏิเสธทั้งที่แก้ใบนี้ได้) */
 export type CardCan = Record<CardGroup, boolean> & { complete: boolean; people: boolean; restore: boolean; steps: boolean; /** ลบไฟล์แนบ (ไม่มีกติการายไฟล์: ผู้แก้ไขลบได้ทุกไฟล์) */ dropFile: boolean; /** ตั้ง "ทำซ้ำ" · ใบสะท้อน: คำสั่งแก้ที่นั่งซึ่งไม่มีกำหนดส่ง ไม่ถึงต้นฉบับ · ใบที่เกิดจากงานซ้ำ: เซิร์ฟเวอร์รับแต่ไม่ทำซ้ำให้ ⇒ ไม่มีปุ่มทั้งคู่ (recurrence.ts) */ repeat: boolean; /** กรอกช่องข้อมูลเพิ่มเติม */ fields: boolean; /** มีอย่างน้อยหนึ่งแถวในเมนู ⋯ */ menu: boolean };
@@ -167,6 +167,8 @@ export type CardNotice =
   | { kind: "repeatFailed"; error: unknown }
   /** ยังไม่ได้บันทึกเพราะบอร์ดอยู่ในคลัง (ข้อความที่พิมพ์ยังอยู่) */
   | { kind: "shelved" }
+  /** บันทึกการ์ดเป็นแม่แบบแล้ว */
+  | { kind: "templated"; name: string }
   /** ไม่รู้คอลัมน์เดิม ให้จอเปิดแผ่นเลือกคอลัมน์ */
   | { kind: "pickColumn" }
   /** บอร์ดยังไม่มีคอลัมน์งานเสร็จ (บอร์ดเปล่าที่เพิ่งสร้าง) — ไม่ได้ส่งอะไร */
@@ -196,6 +198,8 @@ export type CardApi = {
   duplicate?(key: string): Promise<{ id: string }>;
   /** ย้อนการทำสำเนา = เก็บสำเนาเข้าคลัง */
   dropCopy?(cardId: string, key: string): Promise<unknown>;
+  /** op templates.cards.create */
+  saveTemplate?(name: string, key: string): Promise<unknown>;
   watch?(on: boolean, key: string): Promise<unknown>;
   /** op cards.moveToBoard */
   toBoard?(boardId: string, columnId: string, key: string): Promise<ApiMoved>;
@@ -244,7 +248,7 @@ type Base = { shelved?: { restore: boolean | null }; card: CardInfo; columns: Kb
 type Apply = (b: Base) => Base;
 /** silent = บอร์ดไม่แสดงสิ่งนี้ (ขั้นตอน ความเห็น) ไม่ต้องให้บอร์ดโหลดใหม่ */
 type Op = { apply: Apply; silent?: boolean; /** กำหนดส่ง/เตือนก่อน (มีด่านรุ่นเนื้อหา แต่ไม่มีข้อความที่พิมพ์) */ dates?: true; /** ผู้เรียกแสดงข้อผิดพลาดเอง (แผ่นค้างรอผล) */ quiet?: true; /** คำบอกเมื่อล้มแทนคำทั่วไป */ failed?: (e: unknown) => CardNotice; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void; /** สิทธิ์ตัดสินรายชิ้น: 403 ที่ไม่ใช่สิทธิ์รายข้อ = ชิ้นนี้ชิ้นเดียว (ไม่ใช่ทั้งการ์ด) */ one?: string; /** คำสั่งที่ใช้ — เซิร์ฟเวอร์ไม่รู้จัก = ซ่อนทางเข้า */ way?: Way };
-type Way = "editComment" | "dropComment" | "attach" | "dropFile" | "repeat" | "field";
+type Way = "template" | "editComment" | "dropComment" | "attach" | "dropFile" | "repeat" | "field";
 /** ที่เปลี่ยนในแผ่นกำหนดส่ง · ไม่มีช่อง = ไม่ได้แตะ */
 export type DatePlan = { dueAt?: string | null; startAt?: string | null; remind?: number | null; rule?: string | null };
 const onCard = (fn: (k: CardInfo) => CardInfo): Apply => (b) => ({ ...b, card: fn(b.card) });
@@ -326,6 +330,8 @@ export class CardStore {
     const toBoard = w?.moveToBoard === true && live && !this.denied.has("toBoard") && !!this.deps.api.toBoard;
     const watch = v.card.watching !== undefined && live && !this.denied.has("watch") && !!this.deps.api.watch;
     const attach = ok("attach", "update") && !this.noWay.has("attach") && !!this.deps.api.attach;
+    // ผู้ดูแลบอร์ดเท่านั้น (card-templates.ts) · ใบสะท้อน: เซิร์ฟเวอร์รับแต่อ่านแถวของใบสะท้อนเอง ได้แม่แบบที่มีแค่ชื่อ ⇒ ไม่มีแถวนี้
+    const template = v.role === "ADMIN" && live && !v.card.mirror && !this.denied.has("template") && !this.noWay.has("template") && !!this.deps.api.saveTemplate;
     this.data = {
       card: { ...v.card, comments: v.card.comments.map((x) => ({ ...x, may: this.mayTouch(v, x) })) },
       columns: v.columns,
@@ -341,7 +347,8 @@ export class CardStore {
         copy,
         watch,
         toBoard,
-        menu: move || toBoard || steps || archive || copy || watch || attach,
+        template,
+        menu: template || move || toBoard || steps || archive || copy || watch || attach,
         restore: edit && back && v.card.archived && !this.denied.has("archive"),
         steps,
         repeat: ok("edit", "update") && v.card.rule !== undefined && !v.card.mirror && !v.card.bornFrom && !this.noWay.has("repeat") && !!this.deps.api.setRepeat,
@@ -657,6 +664,13 @@ export class CardStore {
       say(r ? { kind: "detailBack" } : { kind: "fieldGone" });
       return put(r);
     }, undefined, { silent: true, way: "field", failed: (error) => ((this.usedUndo = null), { kind: "fieldUndoFail", error, undo: u }) }).catch(() => {});
+  }
+  /** op templates.cards.create — รอการแก้ที่ค้างคิวลงก่อน (แม่แบบได้ของล่าสุด) · โยน error ให้แผ่น */
+  async saveTemplate(name: string, key: string): Promise<void> {
+    const { api } = this.deps;
+    if (!this.data?.can.template) return;
+    await this.write("template", (b) => b, async () => void (await sendKeyed(() => api.saveTemplate!(name, key), this.deps.sleep)), undefined, { silent: true, quiet: true, way: "template" });
+    if (this.alive) this.deps.onNotice({ kind: "templated", name });
   }
   /** กากบาทของแถว "ช่องไม่มีบนการ์ดนี้แล้ว" */
   dropLost(id: string): void {

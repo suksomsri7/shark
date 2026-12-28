@@ -235,6 +235,11 @@ export const setLabelOf = (l: KbLabel & { cardCount?: number }): SetLabel => ({ 
 export type ApiSetField = { id: string; name: string; type: string; options?: unknown; showOnCard?: boolean };
 export const setFieldOf = (f: ApiSetField): SetField => ({ id: f.id, name: f.name, kind: kindOf(f.type), options: optionsOf(f.options), show: f.showOnCard === true });
 
+/** templates.cards.list (K7h) · steps = จำนวนขั้นตอนทั้งหมด · 🔴 ไม่มีรายละเอียดในคำตอบ และ labelCount นับป้ายที่ถูกลบแล้วด้วย (ไม่รับ) */
+export type CardTemplate = { id: string; name: string; /** ชื่อการ์ดที่จะได้ */ title: string; steps: number };
+export type ApiCardTemplate = { id: string; name: string; title: string; checklistItemCount?: number };
+export const cardTemplateOf = (x: ApiCardTemplate): CardTemplate => ({ id: x.id, name: x.name, title: x.title, steps: x.checklistItemCount ?? 0 });
+
 /** boards.access.preview (K3i): ถ้าเปลี่ยนแล้วกี่คนเสีย/ได้การมองเห็น · กี่คนในนั้นยังมีงานค้าง · การ์ดกี่ใบที่บอร์ดอื่นยังเห็นผ่านใบสะท้อน */
 export type AccessPreview = { losing: number; gaining: number; losingAssignees: number; mirrorsElsewhere: number };
 /** รูปคำตอบไม่ครบ = ไม่ใช้ (ไม่แสดงตัวเลขผิด ๆ) */

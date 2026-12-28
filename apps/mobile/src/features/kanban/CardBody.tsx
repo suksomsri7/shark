@@ -27,6 +27,10 @@ import { KbLoadError, PlainIconBtn, TOAST_BOTTOM } from "./ui";
 import type { CardCtl } from "./useCard";
 import { useShelf } from "./useShelf";
 
+/** แถบข้อความห่างจากแถบพิมพ์ · ท้ายเนื้อหาปกติ */
+const BAR_GAP = 10;
+const PAGE_END = 24;
+
 /** ช่องพิมพ์ในที่: ส่งเมื่อกดเสร็จบนคีย์บอร์ด ออกจากช่อง หรือถูกถอดจากจอ — ครั้งเดียวต่อข้อความ · `saved` = ค่าที่ถือว่าไม่ต้องส่ง */
 function useCommit(initial: string, commit: (text: string) => void, saved = initial) {
   const [text, setText] = useState(initial);
@@ -127,6 +131,9 @@ export function CardBody({ ctl, wide, full = false, onClose }: { ctl: CardCtl; w
     }, []),
   );
   const insets = useSafeAreaInsets();
+  // แถบข้อความลอยเหนือแถบพิมพ์: เนื้อหาเผื่อท้ายเท่าความสูงแถบ เลื่อนพ้นได้ · แถบหาย = กลับเท่าเดิม
+  const [barH, setBarH] = useState(0);
+  const lift = ctl.bar && data?.can.comment && !shelved ? barH + BAR_GAP : 0;
   return (
     <KeyboardFrame inSheet={false} bottomInset={insets.bottom} style={styles.fill}>
       {data && shelved ? (
@@ -135,13 +142,13 @@ export function CardBody({ ctl, wide, full = false, onClose }: { ctl: CardCtl; w
           <ShelvedNote board={{ id: data.card.boardId, name: data.card.boardName, systemId: ctl.systemId ?? "" }} restore={shelved.restore} ctl={shelf} onRefresh={ctl.reload} onLeave={full ? undefined : onClose} />
         </>
       ) : data && pane === "comments" ? (
-        <Comments ctl={ctl} data={data} wide={wide} />
+        <Comments ctl={ctl} data={data} wide={wide} lift={lift} />
       ) : data && pane === "files" ? (
         <Files ctl={ctl} data={data} wide={wide} />
       ) : (
-        <Main ctl={ctl} data={data} wide={wide} onClose={onClose} />
+        <Main ctl={ctl} data={data} wide={wide} lift={lift} onClose={onClose} />
       )}
-      {data && !shelved ? <Foot ctl={ctl} data={data} wide={wide} /> : null}
+      {data && !shelved ? <Foot ctl={ctl} data={data} wide={wide} onBar={setBarH} /> : null}
       {shelved || !ctl.bar ? (
         // กู้แล้วแถบอยู่ต่อเหนือแถบพิมพ์ · แถบของการ์ดเองมา = แถบนั้นแทน
         <ShelfBars ctl={shelf} bottom={shelved ? SHELVED_BAR : 110} onOpen={() => {}}>
@@ -152,12 +159,27 @@ export function CardBody({ ctl, wide, full = false, onClose }: { ctl: CardCtl; w
   );
 }
 
-function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | null; wide: boolean; onClose: () => void }) {
+function Main({ ctl, data, wide, lift, onClose }: { ctl: CardCtl; data: CardData | null; wide: boolean; /** แถบข้อความบังท้ายจออยู่เท่าไร */ lift: number; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
   const { openSheet, store } = ctl;
   const [typing, setTyping] = useState(false); // กำลังแก้ชื่อ
+  // ข้อความของช่องที่เพิ่งหายไปจากการ์ดอยู่เกือบท้ายจอ ⇒ เลื่อนไปให้เห็นพ้นแถบ (รอให้เผื่อท้ายก่อน)
+  const scroll = useRef<ScrollView>(null);
+  const lost = data?.unsent.lost?.length ?? 0;
+  const seen = useRef(lost);
+  const show = useRef(false);
+  if (lost > seen.current) show.current = true;
+  seen.current = lost;
+  useEffect(() => {
+    if (!show.current || !lift) return;
+    const h = setTimeout(() => {
+      show.current = false;
+      scroll.current?.scrollToEnd({ animated: true });
+    }, 60);
+    return () => clearTimeout(h);
+  }, [lift, lost]);
   if (!data) {
     return (
       <>
@@ -281,7 +303,7 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
           </>
         }
       />
-      <ScrollView testID="kanban.card.scroll" style={styles.fill} contentContainerStyle={wide ? styles.pageWide : styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scroll} testID="kanban.card.scroll" style={styles.fill} contentContainerStyle={[wide ? styles.pageWide : styles.page, { paddingBottom: PAGE_END + lift }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={styles.titleRow}>
           {doneBtn ? (
             // op: cards.complete · กดซ้ำ = cards.move กลับที่เดิม
@@ -556,7 +578,7 @@ function Message({ label, onMenu, children }: { label: string; onMenu?: () => vo
   );
 }
 
-function Comments({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boolean }) {
+function Comments({ ctl, data, wide, lift }: { ctl: CardCtl; data: CardData; wide: boolean; lift: number }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
@@ -572,7 +594,7 @@ function Comments({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boo
   return (
     <>
       <KbTopBar screen="comments" title={t("comments")} wide={wide} onBack={() => ctl.setPane("card")} />
-      <ScrollView ref={ref} testID="kanban.comments.list" style={styles.fill} contentContainerStyle={wide ? styles.pageWide : styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView ref={ref} testID="kanban.comments.list" style={styles.fill} contentContainerStyle={[wide ? styles.pageWide : styles.page, { paddingBottom: PAGE_END + lift }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {list.length ? null : <Text style={[styles.note, { color: c.textDim }]}>{t("noComments")}</Text>}
         {list.map((x) => (
           <Message key={x.id} label={`${who(x)} ${whenText(x.at, data.now, lang)} ${commentParts(x.body).map((p) => p.text).join("")}`} onMenu={x.may?.edit || x.may?.drop ? () => ctl.openSheet("comment", x.id) : undefined}>
@@ -603,7 +625,7 @@ function Comments({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boo
 }
 
 /** ล่างจอ: แถบพิมพ์ความเห็น (.bar) · การ์ดในคลัง = แถบย้อนกลับค้างไว้ · แถบข้อความลอยเหนือแถบพิมพ์ */
-function Foot({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boolean }) {
+function Foot({ ctl, data, wide, onBar }: { ctl: CardCtl; data: CardData; wide: boolean; onBar: (h: number) => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const insets = useSafeAreaInsets();
@@ -627,8 +649,8 @@ function Foot({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boolean
     <View>
       {bar ? (
         // ลอยเหนือแถบพิมพ์ ไม่ดันเนื้อหา (การ์ดในคลังไม่มีแถบพิมพ์ ⇒ จองที่ให้)
-        <View style={showInput ? [styles.float, { bottom: h + 10 }] : overFab ? [styles.float, { bottom: 0 }] : styles.keep}>
-          <UndoBar screen="card" bar={bar} canUndo={ctl.bar ? can.move || can.edit || can.toBoard : can.restore} onUndo={ctl.bar ? ctl.undo : () => ctl.store?.restore()} onClose={() => ctl.closeBar()} wide={false} bottom={showInput ? 0 : overFab ? TOAST_BOTTOM : pad} />
+        <View style={showInput ? [styles.float, { bottom: h + BAR_GAP }] : overFab ? [styles.float, { bottom: 0 }] : styles.keep}>
+          <UndoBar onHeight={onBar} screen="card" bar={bar} canUndo={ctl.bar ? can.move || can.edit || can.toBoard : can.restore} onUndo={ctl.bar ? ctl.undo : () => ctl.store?.restore()} onClose={() => ctl.closeBar()} wide={false} bottom={showInput ? 0 : overFab ? TOAST_BOTTOM : pad} />
         </View>
       ) : null}
       {showInput ? (
@@ -676,8 +698,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   shrink: { flexShrink: 1 },
   state: { flex: 1, paddingHorizontal: 20 },
-  page: { paddingHorizontal: 20, paddingBottom: 24 },
-  pageWide: { paddingHorizontal: 28, paddingBottom: 24 },
+  page: { paddingHorizontal: 20 },
+  pageWide: { paddingHorizontal: 28 },
   colHit: { minHeight: 44, justifyContent: "center", maxWidth: "50%" },
   col: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 5 },
   colT: { fontSize: 14, lineHeight: 20, flexShrink: 1 },

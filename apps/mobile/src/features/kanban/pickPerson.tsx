@@ -1,4 +1,4 @@
-// แผ่นเลือกคนหนึ่งคนเพื่อกรอง — ใช้สองจอ: ค้นหา · ภาพรวมทุกบอร์ด
+// แผ่นเลือกคนหนึ่งคนเพื่อกรอง — ใช้สามจอ: ค้นหา · ภาพรวมทุกบอร์ด · รายการของบอร์ด
 //   คนที่มอบงานได้ (op: boards.assignees.list ของบอร์ดแรก = ทุกคนในร้าน · เซิร์ฟเวอร์รุ่นก่อน = คนในบอร์ดนั้น)
 import { useState } from "react";
 import { ScrollView } from "react-native";
@@ -10,7 +10,7 @@ import { useKbT } from "./strings";
 
 export type WhoValue = "me" | Person | null;
 /** `mine` = มีแถว "ของฉัน" (จอค้นหามีเป็นชิปแล้ว) */
-export function PersonFilter({ screen = "search", board, tenantId, getSystems, me, value, mine, onPick }: { screen?: string; /** null = ทุกบอร์ด */ board: { id: string } | null; tenantId: string; getSystems: () => Promise<{ id: string }[]>; me: Person | null; value: WhoValue; mine?: () => void; onPick: (p: Person | null) => void }) {
+export function PersonFilter({ screen = "search", board, tenantId, getSystems, me, value, mine, none, onPick }: { screen?: string; /** null = ทุกบอร์ด */ board: { id: string } | null; tenantId: string; getSystems: () => Promise<{ id: string }[]>; me: Person | null; value: WhoValue; mine?: () => void; /** แถว "ยังไม่มีคนรับ" */ none?: { on: boolean; press: () => void }; onPick: (p: Person | null) => void }) {
   const t = useKbT();
   const [list, setList] = useState<Picked[]>([]);
   const { state, again } = useSheetLoad(async () => {
@@ -29,8 +29,9 @@ export function PersonFilter({ screen = "search", board, tenantId, getSystems, m
         <SheetWait id={`${screen}-person`} state={state} again={again} />
       ) : (
         <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} showsVerticalScrollIndicator={false}>
-          <Choice testID={`kanban.${screen}.person.any`} first on={!value || (value === "me" && !mine)} lead={null} title={t("anyPerson")} onPress={() => onPick(null)} />
+          <Choice testID={`kanban.${screen}.person.any`} first on={(!value && !none?.on) || (value === "me" && !mine)} lead={null} title={t("anyPerson")} onPress={() => onPick(null)} />
           {mine ? <Choice testID={`kanban.${screen}.person.me`} first={false} on={value === "me"} lead={null} title={t("mine")} onPress={mine} /> : null}
+          {none ? <Choice testID={`kanban.${screen}.person.none`} first={false} on={none.on} lead={null} title={t("noOwner")} onPress={none.press} /> : null}
           {list.map((p) => (
             <Choice key={p.userId} testID={`kanban.${screen}.person.${p.userId}`} first={false} on={value !== "me" && value?.userId === p.userId} lead={<Avatar name={p.name} />} title={p.name} onPress={() => onPick({ userId: p.userId, name: p.name })} />
           ))}

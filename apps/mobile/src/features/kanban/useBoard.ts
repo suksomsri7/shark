@@ -173,6 +173,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
         },
         move: (cardId, to, anchors, key) => kanbanApi.move(scope(), cardId, to, anchors, key),
         create: (columnId, title, key) => kanbanApi.create(scope(), boardId, columnId, title, key),
+        fromTemplate: (tplId, columnId, title, key) => kanbanApi.fromTemplate(scope(), tplId, columnId, title, key),
         undo: (token, key) => undoSet(scope(), token, key),
         manage: manageApi(scope, boardId),
         many: manyApi(scope, boardId),
@@ -228,6 +229,8 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
     closeBar: () => setBar(null),
     /** ข้อความเตือนบนแถบ */
     warn: (text: string) => setBar({ text, bad: true, late: true, long: true, id: ++barId.current }),
+    /** บอกผลบนแถบ */
+    tell: (text: string) => setBar({ text, id: ++barId.current }),
     /** ข้อผิดพลาดที่ไม่มีที่แสดงแล้ว (ปิดแผ่นไปก่อนได้คำตอบ) */
     fail: (e: unknown) => show({ kind: "failed", error: e }),
     load,
@@ -238,6 +241,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
     store,
     /** เปิดเมนู ⋯: ถามดาวจากรายการบอร์ด */
     askStar: useCallback(() => (systemId ? void store.learnStar(() => kanbanApi.starred({ tenantId, systemId }, boardId)) : undefined), [store, systemId, tenantId, boardId]),
+    fromTemplate: useCallback((tpl: { id: string; title: string }, columnId: string, title?: string) => store.fromTemplate(tpl, columnId, title), [store]),
     addCard: useCallback((columnId: string, title: string, key: string) => store.addCard(columnId, title, key), [store]),
   };
 }
