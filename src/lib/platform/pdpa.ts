@@ -34,6 +34,8 @@ const DAY_MS = 86_400_000;
 // ─────────────────────────────────────────────────────────────
 // CAL1.1 ▸ R-CAL-33 (M4): ข้อมูลส่วนตัวของพนักงานที่มี tenantId แต่ร้านห้ามเห็น — ไม่อยู่ใน export ของร้าน
 //   (purge ร้านยังลบตามปกติ · ลบบัญชี = deleteUserTraces) · CalLink/CalExternalEvent เป็นแกน global อยู่แล้ว (ไม่ถูกวน) ◂
+// Lekha AI (W06) ▸ แถวงานมีข้อความที่พนักงานถาม ซึ่งเจ้าของร้านไม่เห็น (คำตอบเจ้าของ 30 ธ.ค.) ⇒ ไม่อยู่ใน export ของร้านเช่นกัน · purge ร้านยังลบ ◂
+const STAFF_QUESTION_MODELS: readonly string[] = ["LekhaAiTask"];
 export const PERSONAL_MODELS: readonly string[] = ["CalItem", "CalPref", "CalRoomCard", "CalTravelRule", "CalTravelDismissal"];
 
 // audit 1214 POST ▸ แถวของร้านมีคอลัมน์ BigInt (เช่น Customer.spent12mSatang · f3c0f49da) ⇒ JSON.stringify เดิมโยน "Do not know how to serialize a BigInt"
@@ -43,7 +45,7 @@ export const pdpaJsonReplacer = (_key: string, v: unknown): unknown => (typeof v
 
 export async function exportTenantData(tenantId: string): Promise<string> {
   const data: Record<string, unknown[]> = {};
-  for (const model of tenantScopedModels().filter((m) => !PERSONAL_MODELS.includes(m))) {
+  for (const model of tenantScopedModels().filter((m) => !PERSONAL_MODELS.includes(m) && !STAFF_QUESTION_MODELS.includes(m))) {
     try {
       const rows = await client[clientKey(model)].findMany({ where: { tenantId } });
       if (rows.length > 0) data[model] = rows; // เก็บเฉพาะตารางที่มีข้อมูลจริง (export กระชับ)

@@ -107,6 +107,7 @@ export async function verifyDeletionStepUp(userId: string, code: string): Promis
 async function deleteUserTraces(userId: string): Promise<void> {
   // CAL1.8 ▸ ถอน token Google แบบพยายาม (§2.5) ก่อนลบแถว — ล้ม/ช้าไม่บล็อกการลบบัญชี ◂
   await import("@/lib/modules/calendar/google").then((g) => g.revokeGoogleForDeletion(userId)).catch(() => undefined);
+  await (await import("@/lib/ai/lekha/tasks")).wipeTasksOfUser(userId); // Lekha AI (W06) ▸ ข้อความที่คนนี้สั่ง ทุกร้าน (แถวสรุป/ต้นทุนของร้านคงอยู่) ◂
   await prisma.$transaction([
     prisma.pushDevice.deleteMany({ where: { userId } }),
     prisma.aiNotifyPref.deleteMany({ where: { userId } }),

@@ -1,7 +1,5 @@
-studio-run: ทาง = studio (โหลด 2.16 · หน่วยความจำว่าง 49513MB)
-studio-run: ส่งโค้ดแล้ว 12784 ไฟล์ · 5 วิ
-studio-run: ล็อกฐาน=shared
-(node:1815973) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+━━ qc-lekha-ai-report ━━
+(node:1982312) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
 In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
 
 To prepare for this change:
@@ -32,6 +30,7 @@ See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode de
   ✅ [LAI-9.3d] จองานบุคคล: ไม่แนบคำสั่งแม้เลือก (กติกาเดียวกับทางแจ้งของ AI ภายนอก) และบอกว่าไม่แนบ
   ✅ [LAI-9.3e] รุ่นแอป/แพลตฟอร์มรูปผิด = 400
   ✅ [LAI-9.3f] รหัสงานของคนอื่น = ตัดทิ้ง · ของตัวเอง = แนบ
+  ✅ [LAI-9.3g] รหัสแถวงาน Lekha AI ของตัวเอง = แนบแค่รหัส ไม่มีคำสั่ง · ของคนอื่น = ตัดทิ้ง
 
 ── LAI-9.4 · กันแจ้งซ้ำ ──
   ✅ [LAI-9.4a] ส่งเรื่องเดียวกันพร้อมกัน 4 ครั้ง = 1 เรื่อง 1 ข้อความ · duplicate=false หนึ่งครั้ง
@@ -61,6 +60,6 @@ See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode de
   ✅ [LAI-9.8] ไม่มีการเรียกเครือข่าย (ไม่มีโมเดล ไม่มี push จริง)
 
 ===== QC Lekha AI W09 แจ้งปัญหา =====
-ผ่าน 35/35
-JSON_SUMMARY {"total":35,"passed":35,"findings":[]}
-studio-run: จบ · ทาง=studio โหมด=qc รหัสออก=0 · คำสั่ง=30วิ เตรียม=0วิ รวม=342วิ · หน่วยความจำสูงสุด=677MB (รวมแคชไฟล์ 804MB) · โหลด 1.98→2.00
+ผ่าน 36/36
+JSON_SUMMARY {"total":36,"passed":36,"findings":[]}
+━━ qc-lekha-ai-report รหัสออก=0 ━━

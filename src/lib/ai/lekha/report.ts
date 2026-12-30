@@ -50,10 +50,15 @@ const ENTITY_NOT_YET = new Set(["BOOKING_APPT"]);
 
 type Resolved = { screen: string | null; system: string | null; entity: string | null; command: string | null; hr: boolean; taskId: string | null; lines: string[] };
 
-/** รหัสงานของผู้แจ้งเอง (วันนี้ = งานในห้อง AiRoomJob · ใบ W06/W07 เพิ่ม LekhaAiTask ตรงนี้) */
+/** รหัสงานของผู้แจ้งเอง: แถวงาน Lekha AI หรืองานในห้องเดิม — ของคนอื่น/ไม่มี = null */
 async function ownTask(actor: AiMemberActor, id: string | undefined): Promise<string | null> {
   if (!id) return null;
-  return (await tenantDb({ tenantId: actor.tenantId }).aiRoomJob.findFirst({ where: { id, authorUserId: actor.userId }, select: { id: true } }))?.id ?? null;
+  const db = tenantDb({ tenantId: actor.tenantId });
+  const [task, job] = await Promise.all([
+    db.lekhaAiTask.findFirst({ where: { id, userId: actor.userId }, select: { id: true } }),
+    db.aiRoomJob.findFirst({ where: { id, authorUserId: actor.userId }, select: { id: true } }),
+  ]);
+  return task?.id ?? job?.id ?? null;
 }
 
 async function resolveContext(actor: AiMemberActor, c: ReportContext, now: Date): Promise<Resolved> {

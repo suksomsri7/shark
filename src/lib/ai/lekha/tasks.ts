@@ -1,0 +1,231 @@
+// tasks.ts — แถวงานของ Lekha AI (ใบ W06 · ตาราง LekhaAiTask): 1 คำสั่ง = 1 แถว เป็นที่เก็บเดียวของประวัติ ผล และต้นทุน
+//
+//   การมองเห็น (คำตอบเจ้าของ 30 ธ.ค.): คนสั่งเห็นของตัวเองทั้งหมด · เจ้าของร้านเห็น "งาน" ของทุกคน (เสนออะไร ใครตัดสิน ผล)
+//     🔴 แต่ไม่เห็นข้อความที่พิมพ์ คำตอบ ตัวเลือกถามกลับ และไม่เห็นแม้แต่ว่ามีคำถามเฉย ๆ · ผู้จัดการ/พนักงานเห็นเฉพาะของตัวเอง
+//   ข้อความอยู่ 180 วัน แล้วล้าง เหลือแถวสรุป · คนสั่งลบข้อความของตัวเองได้ทุกเมื่อ · ลบตามคำขอลูกค้า = `maskLekhaTaskTextInTx`
+//   แถวงานไม่ใช่ชุดฝึก และไฟล์นี้ไม่เรียกที่เก็บชุดฝึกเดิม (ดู consent.ts)
+//   ผู้เรียก (เครื่องยนต์คำสั่ง W07) ตรวจแล้วว่าร้านเปิด Lekha AI และคนนี้เป็นสมาชิกร้าน (actor จากด่าน ไม่ใช่จาก body)
+import { Prisma, type LekhaAiTask } from "@prisma/client";
+import { prisma, tenantDb } from "@/lib/core/db";
+import type { AiMemberActor } from "../actor";
+import { trainingConsentOf } from "./consent";
+import { screenPattern, systemCode } from "./screen";
+
+export const TASK_SOURCES = ["TYPE", "SUGGEST", "DICTATION", "CAMERA", "JOB"] as const;
+export const TASK_RESULTS = ["ANSWER", "REPORT", "ASK", "PROPOSAL", "REFUSED", "ERROR"] as const;
+export const TASK_DECISIONS = ["CONFIRMED", "EDITED", "CANCELLED", "EXPIRED", "PARTIAL"] as const;
+export const TEXT_KEEP_DAYS = 180;
+export const COMMAND_MAX = 4_000;
+const ANSWER_MAX = 20_000;
+const FOCUS_MAX = 20;
+const LIVE = ["QUEUED", "RUNNING", "WAITING"];
+
+const db = (a: { tenantId: string }) => tenantDb({ tenantId: a.tenantId });
+const page = (n: number | undefined) => Math.min(Math.max(1, Math.floor(n ?? 30) || 30), 100);
+const code = (v: unknown, max = 80): string | null => (typeof v === "string" && new RegExp(`^[\\w.:-]{1,${max}}$`).test(v) ? v : null);
+const codes = (v: readonly string[] | undefined, max = 50): string[] => [...new Set((v ?? []).filter((x) => code(x) !== null))].slice(0, max);
+
+export type StartTaskInput = {
+  command: string;
+  clientMessageId?: string;
+  source?: (typeof TASK_SOURCES)[number];
+  screen?: { route?: string | null; system?: string | null };
+  /** ชิ้นที่ชี้ — เก็บชนิด+รหัสเท่านั้น (ช่องอื่น เช่น ชื่อ ถูกตัดทิ้ง) */
+  focus?: readonly { type: string; id: string }[];
+  app?: { version?: string; platform?: string };
+  fileCount?: number;
+  roomId?: string;
+  messageId?: string;
+  jobId?: string;
+};
+
+/** เปิดแถวงาน — `clientMessageId` เดิมของคนเดิม = แถวเดิม (created=false) */
+export async function startTask(actor: AiMemberActor, input: StartTaskInput): Promise<{ id: string; created: boolean }> {
+  const command = String(input.command ?? "").trim();
+  if (!command) throw new Error("พิมพ์คำสั่งก่อนส่ง");
+  if (command.length > COMMAND_MAX) throw new Error(`คำสั่งยาวเกิน ${COMMAND_MAX} ตัวอักษร`);
+  if (input.clientMessageId !== undefined && code(input.clientMessageId) === null) throw new Error("รหัสกันส่งซ้ำไม่ถูกต้อง");
+  const key = input.clientMessageId ?? null;
+  const same = () => (key ? db(actor).lekhaAiTask.findFirst({ where: { userId: actor.userId, clientMessageId: key }, select: { id: true } }) : null);
+  const had = await same();
+  if (had) return { id: had.id, created: false };
+  const consent = await trainingConsentOf(actor.tenantId);
+  const focus = (input.focus ?? []).flatMap((f) => (code(f?.type, 40) && code(f?.id) ? [{ type: f.type, id: f.id }] : [])).slice(0, FOCUS_MAX);
+  try {
+    const t = await db(actor).lekhaAiTask.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        clientMessageId: key,
+        source: TASK_SOURCES.includes(input.source as never) ? input.source! : "TYPE",
+        commandText: command,
+        screen: input.screen ? { route: screenPattern(input.screen.route), system: systemCode(input.screen.system) } : undefined,
+        focus,
+        appVersion: code(input.app?.version, 20),
+        platform: code(input.app?.platform, 10),
+        fileCount: Math.max(0, Math.floor(input.fileCount ?? 0) || 0),
+        roomId: code(input.roomId),
+        messageId: code(input.messageId),
+        jobId: code(input.jobId),
+        trainingConsent: consent.granted,
+        consentVersion: consent.termsVersion,
+      },
+      select: { id: true },
+    });
+    return { id: t.id, created: true };
+  } catch (e) {
+    const raced = e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" ? await same() : null;
+    if (raced) return { id: raced.id, created: false };
+    throw e;
+  }
+}
+
+/** ขั้นที่กำลังทำ — false = งานจบ/ถูกหยุดแล้ว ผู้เรียกต้องเลิกทำ */
+export async function markStep(actor: AiMemberActor, id: string, step: string | null, tool?: string): Promise<boolean> {
+  const r = await db(actor).lekhaAiTask.updateMany({
+    where: { id, userId: actor.userId, status: { in: LIVE } },
+    data: { status: "RUNNING", step: step?.slice(0, 80) ?? null, ...(code(tool) ? { tools: { push: tool! } } : {}) },
+  });
+  if (r.count) await db(actor).lekhaAiTask.updateMany({ where: { id, startedAt: null }, data: { startedAt: new Date() } });
+  return r.count > 0;
+}
+
+export type TaskUsage = { tier?: string; model?: string; escalateReason?: string; rounds?: number; tokensIn?: number; tokensOut?: number; cacheRead?: number; cacheWrite?: number; costMicroUsd?: number };
+export type TaskResult = {
+  kind: (typeof TASK_RESULTS)[number];
+  answer?: string;
+  askOptions?: readonly string[];
+  reason?: string;
+  proposalIds?: readonly string[];
+  caseId?: string;
+  systems?: readonly string[];
+  money?: boolean;
+  usage?: TaskUsage;
+};
+const n = (v: number | undefined) => Math.min(Math.max(0, Math.floor(v ?? 0) || 0), 2_000_000_000);
+const usageData = (u: TaskUsage | undefined) =>
+  u
+    ? { tier: code(u.tier, 10), model: code(u.model?.replace(/\//g, ":")), escalateReason: code(u.escalateReason), rounds: n(u.rounds), tokensIn: n(u.tokensIn), tokensOut: n(u.tokensOut), cacheRead: n(u.cacheRead), cacheWrite: n(u.cacheWrite), costMicroUsd: n(u.costMicroUsd) }
+    : {};
+
+/** บันทึกผล — false = งานถูกหยุด/จบไปแล้ว: ไม่เขียนผลทับ (ต้นทุนยังบันทึก เพราะจ่ายไปแล้ว) */
+export async function finishTask(actor: AiMemberActor, id: string, r: TaskResult): Promise<boolean> {
+  if (!TASK_RESULTS.includes(r.kind)) throw new Error("แบบผลลัพธ์ไม่ถูกต้อง");
+  const usage = usageData(r.usage);
+  // ข้อเสนอที่อ้างต้องเป็นของร้านนี้
+  const ids = codes(r.proposalIds);
+  const proposalIds = ids.length ? (await db(actor).aiProposal.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((p) => p.id) : [];
+  const wrote = await db(actor).lekhaAiTask.updateMany({
+    where: { id, userId: actor.userId, status: { in: LIVE }, wipedAt: null },
+    data: {
+      ...usage,
+      status: r.kind === "ASK" ? "WAITING" : r.kind === "ERROR" ? "FAILED" : "DONE",
+      step: null,
+      resultKind: r.kind,
+      reason: code(r.reason),
+      answerText: r.answer?.slice(0, ANSWER_MAX) ?? null,
+      askOptions: r.askOptions?.length ? r.askOptions.slice(0, 20).map((x) => String(x).slice(0, 200)) : Prisma.DbNull,
+      proposalIds,
+      caseId: code(r.caseId),
+      systems: codes(r.systems?.map((s) => s.toUpperCase())),
+      money: r.money === true,
+      finishedAt: r.kind === "ASK" ? null : new Date(),
+    },
+  });
+  if (!wrote.count && r.usage) await db(actor).lekhaAiTask.updateMany({ where: { id, userId: actor.userId }, data: usage });
+  return wrote.count > 0;
+}
+
+/** คนสั่งกดหยุด — true = หยุดได้ (งานยังไม่จบ) */
+export async function cancelTask(actor: AiMemberActor, id: string): Promise<boolean> {
+  const r = await db(actor).lekhaAiTask.updateMany({ where: { id, userId: actor.userId, status: { in: LIVE } }, data: { status: "CANCELLED", resultKind: "CANCELLED", step: null, finishedAt: new Date() } });
+  return r.count > 0;
+}
+
+/** ผลการตัดสินข้อเสนอของงานนี้ (ผู้เรียกผ่านด่านอนุมัติแล้ว) — ครั้งแรกเท่านั้น · ไม่ใช่งานที่มีข้อเสนอ = false */
+export async function recordDecision(actor: AiMemberActor, id: string, decision: (typeof TASK_DECISIONS)[number]): Promise<boolean> {
+  if (!TASK_DECISIONS.includes(decision)) throw new Error("ผลการตัดสินไม่ถูกต้อง");
+  const r = await db(actor).lekhaAiTask.updateMany({ where: { id, resultKind: "PROPOSAL", decision: null }, data: { decision, decidedById: actor.userId, decidedAt: new Date() } });
+  return r.count > 0;
+}
+
+const MINE = { id: true, source: true, screen: true, focus: true, commandText: true, answerText: true, askOptions: true, wipedAt: true, status: true, step: true, resultKind: true, reason: true, money: true, systems: true, proposalIds: true, caseId: true, decision: true, decidedAt: true, undoneAt: true, createdAt: true, finishedAt: true } satisfies Prisma.LekhaAiTaskSelect;
+export type MyTask = Pick<LekhaAiTask, keyof typeof MINE>;
+
+/** ประวัติของตัวเอง ใหม่→เก่า · `before` = รหัสงานตัวท้ายของหน้าก่อน */
+export async function myTasks(actor: AiMemberActor, opts: { take?: number; before?: string } = {}): Promise<MyTask[]> {
+  const cur = opts.before ? await db(actor).lekhaAiTask.findFirst({ where: { id: opts.before, userId: actor.userId }, select: { id: true, createdAt: true } }) : null;
+  if (opts.before && !cur) return [];
+  return db(actor).lekhaAiTask.findMany({
+    where: { userId: actor.userId, ...(cur ? { OR: [{ createdAt: { lt: cur.createdAt } }, { createdAt: cur.createdAt, id: { lt: cur.id } }] } : {}) },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: page(opts.take),
+    select: MINE,
+  });
+}
+/** งานหนึ่งของตัวเอง — ของคนอื่น/ร้านอื่น = null (รวมเจ้าของร้าน) */
+export async function myTask(actor: AiMemberActor, id: string): Promise<MyTask | null> {
+  return db(actor).lekhaAiTask.findFirst({ where: { id, userId: actor.userId }, select: MINE });
+}
+
+export type ShopWork = { id: string; userId: string; createdAt: Date; systems: string[]; money: boolean; status: string; decision: string | null; decidedById: string | null; decidedAt: Date | null; undoneAt: Date | null; proposals: { id: string; summary: string; status: string }[] };
+/** งานของทั้งร้านสำหรับเจ้าของ — เฉพาะคำสั่งที่เกิดข้อเสนอ · ไม่มีข้อความคำสั่ง/คำตอบ/จอ · ไม่ใช่เจ้าของ = null */
+export async function shopWork(actor: AiMemberActor, opts: { take?: number; before?: Date } = {}): Promise<ShopWork[] | null> {
+  if (actor.membership.role !== "OWNER") return null;
+  const rows = await db(actor).lekhaAiTask.findMany({
+    where: { resultKind: "PROPOSAL", proposalIds: { isEmpty: false }, ...(opts.before ? { createdAt: { lt: opts.before } } : {}) },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: page(opts.take),
+    select: { id: true, userId: true, createdAt: true, systems: true, money: true, status: true, decision: true, decidedById: true, decidedAt: true, undoneAt: true, proposalIds: true },
+  });
+  const ps = await db(actor).aiProposal.findMany({ where: { id: { in: rows.flatMap((r) => r.proposalIds) } }, select: { id: true, summary: true, status: true } });
+  const by = new Map(ps.map((p) => [p.id, p]));
+  return rows.map(({ proposalIds, ...r }) => ({ ...r, proposals: proposalIds.flatMap((id) => by.get(id) ?? []) }));
+}
+
+/** ข้อความทุกช่องของแถว = ว่าง (แถวสรุปและต้นทุนคงอยู่) · ไม่เข้าชุดฝึกอีก */
+const wiped = () => ({ commandText: null, answerText: null, askOptions: Prisma.DbNull, focus: [], wipedAt: new Date(), trainingConsent: false });
+
+/** คนสั่งลบข้อความของตัวเอง — ระบุรหัส หรือทั้งหมด · งานที่กำลังทำต้องหยุดก่อน (ไม่ลบ) */
+export async function wipeMyTasks(actor: AiMemberActor, which: readonly string[] | "all"): Promise<number> {
+  const r = await db(actor).lekhaAiTask.updateMany({ where: { userId: actor.userId, wipedAt: null, status: { notIn: ["QUEUED", "RUNNING"] }, ...(which === "all" ? {} : { id: { in: [...which] } }) }, data: wiped() });
+  return r.count;
+}
+
+/** ลบบัญชีผู้ใช้ — ล้างข้อความของคนนี้ทุกร้าน (ผู้เรียก: platform/account-deletion.ts) */
+export async function wipeTasksOfUser(userId: string): Promise<number> {
+  if (!userId) return 0;
+  return (await prisma.lekhaAiTask.updateMany({ where: { userId, wipedAt: null }, data: { ...wiped(), step: null } })).count;
+}
+
+/** งานเบื้องหลัง: ล้างข้อความที่เก็บเกิน 180 วัน ทุกร้าน — ทีละชุดจนหมดหรือครบเพดานรอบ */
+export async function sweepTaskTexts(now: Date, opts: { batch?: number; maxBatches?: number; tenantId?: string } = {}): Promise<number> {
+  const cut = new Date(now.getTime() - TEXT_KEEP_DAYS * 86_400_000);
+  const batch = Math.max(1, opts.batch ?? 500);
+  let total = 0;
+  for (let i = 0; i < (opts.maxBatches ?? 20); i++) {
+    const ids = (await prisma.lekhaAiTask.findMany({ where: { wipedAt: null, createdAt: { lt: cut }, ...(opts.tenantId ? { tenantId: opts.tenantId } : {}) }, orderBy: { createdAt: "asc" }, take: batch, select: { id: true } })).map((r) => r.id);
+    if (!ids.length) break;
+    total += (await prisma.lekhaAiTask.updateMany({ where: { id: { in: ids }, wipedAt: null }, data: wiped() })).count;
+    if (ids.length < batch) break;
+  }
+  return total;
+}
+
+/**
+ * ลบข้อมูลลูกค้าตามคำขอ (PDPA) — แทนคำระบุตัวใน คำสั่ง/คำตอบ ด้วย `mask` · ตัวเลือกถามกลับที่เอ่ยถึง = ล้างทั้งก้อน · ภายในธุรกรรมของผู้เรียก (crm/privacy.ts)
+ *   แบบเดียวกับ `maskSupportTextInTx`
+ */
+export async function maskLekhaTaskTextInTx(tx: Pick<Prisma.TransactionClient, "$executeRaw">, tenantId: string, tokens: readonly string[], mask: string): Promise<number> {
+  let c = 0;
+  if (!tenantId) return 0;
+  for (const tk of tokens) {
+    if (!tk || tk.length < 4) continue;
+    const tj = JSON.stringify(tk).slice(1, -1);
+    c += Number(await tx.$executeRaw`
+      UPDATE "LekhaAiTask" SET "commandText" = replace("commandText", ${tk}, ${mask}), "answerText" = replace("answerText", ${tk}, ${mask}),
+             "askOptions" = CASE WHEN strpos("askOptions"::text, ${tj}) > 0 THEN NULL ELSE "askOptions" END
+       WHERE "tenantId" = ${tenantId} AND (strpos("commandText", ${tk}) > 0 OR strpos("answerText", ${tk}) > 0 OR strpos("askOptions"::text, ${tj}) > 0)`);
+  }
+  return c;
+}

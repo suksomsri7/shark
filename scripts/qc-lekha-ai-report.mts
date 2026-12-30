@@ -115,6 +115,10 @@ try {
     const x6 = await bodyOf(H.staff, { app: APP, shared: { chosenByUser: true, taskId: job.id } }, "รหัสงานคนอื่น");
     const x7 = await bodyOf(H.s2, { app: APP, shared: { chosenByUser: true, taskId: job.id } }, "รหัสงานตัวเอง");
     chk("LAI-9.3f", "รหัสงานของคนอื่น = ตัดทิ้ง · ของตัวเอง = แนบ", !x6.includes(job.id) && x7.includes(job.id), [x6, x7]);
+    const mine = await P.lekhaAiTask.create({ data: { tenantId: tA, userId: U.staff, commandText: SECRET_Q } });
+    const x8 = await bodyOf(H.staff, { app: APP, shared: { chosenByUser: true, taskId: mine.id } }, "งานเลขาตัวเอง");
+    const x9 = await bodyOf(H.s2, { app: APP, shared: { chosenByUser: true, taskId: mine.id } }, "งานเลขาคนอื่น");
+    chk("LAI-9.3g", "รหัสแถวงาน Lekha AI ของตัวเอง = แนบแค่รหัส ไม่มีคำสั่ง · ของคนอื่น = ตัดทิ้ง", x8.includes(mine.id) && !x8.includes(SECRET_Q) && !x9.includes(mine.id), [x8, x9]);
   });
 
   await group("LAI-9.4", "กันแจ้งซ้ำ", async () => {
@@ -187,7 +191,7 @@ try {
   chk("LAI-9.crash", "ชุดต้องจบ", false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {
   const d = async (f: () => Promise<unknown>) => { try { await f(); } catch { /* */ } };
-  for (const m of ["supportStageEvent", "supportMessage", "supportCase", "aiRoomJob", "aiRoom", "aiMessage", "aiConversation", "aiFeedback", "kanbanCard", "kanbanColumn", "kanbanBoard", "appSystem", "opsEvent", "membership"]) await d(() => P[m].deleteMany({ where: { tenantId: { in: T } } }));
+  for (const m of ["supportStageEvent", "supportMessage", "supportCase", "aiRoomJob", "aiRoom", "aiMessage", "aiConversation", "aiFeedback", "lekhaAiTask", "kanbanCard", "kanbanColumn", "kanbanBoard", "appSystem", "opsEvent", "membership"]) await d(() => P[m].deleteMany({ where: { tenantId: { in: T } } }));
   await d(() => prisma.user.deleteMany({ where: { id: { in: Object.values(U) } } }));
   try { await prisma.tenant.deleteMany({ where: { id: { in: T } } }); } catch (e) { console.log("  ⚠️ cleanup", String(e).slice(0, 200)); }
   await prisma.$disconnect();

@@ -1,0 +1,14 @@
+# ลองทำโค้ดเสีย 13 แบบ (ทาง studio) — ข้อสอบต้องจับได้ทุกแบบ
+จับได้  M1 จำสถานะระดับโมดูล → qc-lekha-ai-shop {"total":23,"passed":16,"findings":["LAI-1.1a","LAI-1.1b","LAI-1.2a","LAI-1.3a","LAI-1.7a","LAI-1.5c","LAI-1.5d"]}
+จับได้  M2 ไม่ถามสดก่อนเรียก → qc-lekha-ai-gate {"total":31,"passed":29,"findings":["LAI-2.2c","LAI-2.2d"]}
+จับได้  M3 อ่านล้ม = เปิด → qc-lekha-ai-gate {"total":31,"passed":29,"findings":["LAI-2.4a","LAI-2.4b"]}
+จับได้  M4 งานใหญ่ถอยไปกลาง → qc-lekha-ai-gate {"total":31,"passed":29,"findings":["LAI-2.6a","LAI-2.6e"]}
+จับได้  M5 ตกไป OpenRouter → qc-lekha-ai-gate {"total":31,"passed":30,"findings":["LAI-2.6e"]}
+จับได้  M6 เจ้าของเปิดงานคนอื่น → qc-lekha-ai-tasks {"total":32,"passed":31,"findings":["LAI-6.2c"]}
+จับได้  M7 ผลเขียนทับงานที่หยุด → qc-lekha-ai-tasks {"total":32,"passed":31,"findings":["LAI-6.3b"]}
+จับได้  M8 ยินยอมเป็นค่าเริ่มต้น → qc-lekha-ai-tasks {"total":32,"passed":29,"findings":["LAI-6.4a","LAI-6.4c","LAI-6.4d"]}
+จับได้  M9 ส่งออกรวมแถวงาน → qc-lekha-ai-tasks {"total":32,"passed":31,"findings":["LAI-6.7e"]}
+จับได้  M10 ไม่ตรวจสิทธิ์ชิ้น → qc-lekha-ai-report {"total":36,"passed":35,"findings":["LAI-9.3b"]}
+จับได้  M11 ไม่ปิดเบอร์ในคำสั่ง → qc-lekha-ai-report {"total":36,"passed":34,"findings":["LAI-9.2c","LAI-9.2d"]}
+จับได้  M12 กันซ้ำไม่แยกคน → qc-lekha-ai-report {"total":36,"passed":34,"findings":["LAI-9.5a","LAI-9.5b"]}
+จับได้  M13 ประตูใช้ตัวที่มีแคช → qc-lekha-ai-shop {"total":23,"passed":17,"findings":["LAI-1.1a","LAI-1.1b","LAI-1.2a","LAI-1.7b","LAI-1.4a","LAI-1.5c"]}

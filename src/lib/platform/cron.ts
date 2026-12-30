@@ -420,6 +420,12 @@ export async function runDailyCron(
   // SEC S3a.1-S2 ▸ R-Z26: อายุเก็บของ ops (OpsEvent 90 วัน · sms-mock 1 วัน · PhoneOtp 30 วัน) — ห้ามโยน (ตัวมันกลืนเอง) ◂
   await sweepOpsRetention(now);
   try {
+    // Lekha AI (W06): ข้อความในแถวงานเก็บ 180 วัน แล้วล้าง (แถวสรุปคงอยู่)
+    await (await import("@/lib/ai/lekha/tasks")).sweepTaskTexts(now);
+  } catch (e) {
+    await logOps("WARN", "cron", "ล้างข้อความ Lekha AI ที่ครบอายุเก็บไม่สำเร็จ", { detail: e instanceof Error ? e.name : "unknown" });
+  }
+  try {
     // K2.7: การ์ดเกิดซ้ำ — สร้างการ์ดลูกของงานประจำที่ถึงรอบวันนี้ (idempotent ผ่าน recurrenceKey)
     recurringCards = await sweepRecurringCards(now);
   } catch {
