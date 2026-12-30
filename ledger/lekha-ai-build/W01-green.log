@@ -1,0 +1,52 @@
+━━ qc-lekha-ai-shop ━━
+(node:1981398) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+── LAI-1.1 · สองชั้น ──
+  ✅ [LAI-1.1a] เปิดเฉพาะร้านที่ครบสองชั้น ไม่พัก และใช้งานอยู่ — ร้านอื่นปิดพร้อมเหตุที่ถูก
+  ✅ [LAI-1.1b] lekhaAiEnabledFor ให้ผลเดียวกัน · ค่าร้านเพี้ยน = false
+
+── LAI-1.2 · หลายร้าน (สำหรับ /me) ──
+  ✅ [LAI-1.2a] คืนเฉพาะร้านที่เปิด
+  ✅ [LAI-1.2b] ผลรายการ = ผลทีละร้าน ทุกร้าน
+  ✅ [LAI-1.2c] ว่าง/ค่าเพี้ยน = ชุดว่าง · ถามซ้ำภายใน 1 นาที = ใช้แคช ไม่ยิงฐาน
+
+── LAI-1.3 · อ่านไม่ได้ = ปิด ──
+  ✅ [LAI-1.3a] ตารางอ่านไม่ได้: ทุกทางตอบปิด ไม่โยน
+  ✅ [LAI-1.3b] มีบันทึกเหตุการณ์
+  ✅ [LAI-1.3c] ตัวคุมบวก: ฐานกลับมา = เปิดเหมือนเดิม
+
+── LAI-1.7 · แคชใช้กับการแสดงปุ่มเท่านั้น ──
+  ✅ [LAI-1.7a] 🔴 พักร้านระหว่างที่ปุ่มยังอยู่ในแคช: ตัวถามสด ประตูโมเดล และโมเดลที่ถืออยู่ ปิดทันที
+  ✅ [LAI-1.7b] ไม่มีไฟล์อื่นใต้ lekha/ ใช้ตัวที่มีแคชหรือถือ Map ระดับไฟล์ (ประตูโมเดล · state)
+
+── LAI-1.4 · ต่อกับประตูโมเดลจริง ──
+  ✅ [LAI-1.4a] ประตูจริง (ไม่เสียบอะไร) สลับร้านพร้อมกัน: ได้เฉพาะร้านที่เปิด
+  ✅ [LAI-1.4b] ร้านถูกพักหลังได้โมเดลแล้ว = ครั้งถัดไปไม่เรียกเครือข่าย
+
+── LAI-1.5 · สคริปต์เปิด/พัก ──
+  ✅ [LAI-1.5a] dry-run: ไม่เขียนแถว ไม่เขียน audit
+  ✅ [LAI-1.5b] ใช้ผิด/ข้ามขั้น (เปิดก่อนอนุญาต · ไม่มีรุ่นข้อความ · ไม่มีคำสั่งเปิดทุกร้าน) = ปฏิเสธ ไม่เขียน
+  ✅ [LAI-1.5c] อนุญาตอย่างเดียว = ยังปิด · ร้านเปิดแล้ว = เปิด พร้อมว่าใคร/เมื่อไร/ข้อความรุ่นไหน
+  ✅ [LAI-1.5d] สั่งซ้ำค่าเดิม = ไม่เขียน audit เพิ่ม · พัก/เลิกพัก/ปิด มีผลทันที
+  ✅ [LAI-1.5e] AuditLog ครบทุกครั้ง (5) มีค่าก่อน/หลัง ใครสั่ง เหตุผล
+  ✅ [LAI-1.5f] ชี้ host ของ production โดยไม่ตั้งอนุญาตเอง = ปฏิเสธก่อนต่อฐาน (exit 4 · host ปลอม)
+  ✅ [LAI-1.5g] ร้านที่ถูกระงับเปิดไม่ได้
+  ✅ [LAI-1.5h] สั่งเปิดพร้อมกัน 3 ครั้ง = เขียนครั้งเดียว (audit เพิ่ม 1)
+
+── LAI-1.6 · ไม่มีทางเขียนจาก src/ ──
+  ✅ [LAI-1.6a] สแกน 3510 ไฟล์: ไม่มีคำสั่งเขียน LekhaAiShop ใน src/
+  ✅ [LAI-1.6b] ตัวคุมบวก: ตัวสแกนจับแบบเขียนได้ครบ และไม่จับการอ่าน
+  ✅ [LAI-1.6c] ผู้อ่านตารางนี้มีแค่ใต้ lekha/ (และทะเบียน scope)
+
+===== QC Lekha AI W01 สถานะต่อร้าน =====
+ผ่าน 23/23
+JSON_SUMMARY {"total":23,"passed":23,"findings":[]}
+━━ qc-lekha-ai-shop รหัสออก=0 ━━

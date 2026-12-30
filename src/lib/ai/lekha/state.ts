@@ -1,8 +1,8 @@
-// state.ts — "ร้านนี้ใช้ Lekha AI ได้ไหม" ตัวถามเดียวของ Lekha AI v2 (ใบ W02 · ของจริงต่อฐานในใบ W01)
+// state.ts — "ร้านนี้ใช้ Lekha AI ได้ไหม" ตัวถามเดียวของ Lekha AI v2 (ใบ W02 · W01)
 //
 // ต่อร้านเสมอ ไม่มีค่าตั้งใดเปิดทุกร้านพร้อมกัน · ไม่ขึ้นกับสวิตช์เดิมของทั้งแพลตฟอร์ม (core/own-ai.ts) และไม่เปลี่ยนมัน
 // 🔴 ปิดไว้ก่อนเสมอ: ค่าร้านใช้ไม่ได้ · ร้านไม่มีจริง/ถูกระงับ · อ่านสถานะล้ม/ค้าง/รูปเพี้ยน = ปิด (ไม่โยน)
-import { prisma } from "@/lib/core/db";
+import { prisma, tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 
 export type LekhaAiOffReason =
@@ -26,8 +26,16 @@ export function isTenantId(v: unknown): v is string {
   return typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v);
 }
 
-/** ยังไม่มีที่เก็บสถานะ (W01) ⇒ ทุกร้านปิด */
-const shopStateSource: LekhaAiStateSource = async () => off("not_allowed");
+/**
+ * แหล่งจริง = ตาราง LekhaAiShop (เขียนได้เฉพาะ scripts/lekha-ai-shop.mts): แพลตฟอร์มอนุญาต + ร้านเปิด + ไม่ถูกพัก
+ *   ตาราง/client ยังไม่มี (โค้ดขึ้นก่อน migration) = โยน ⇒ `readLekhaAiState` ตอบปิด · ไม่มีแคช: พักร้านมีผลในการเรียกครั้งถัดไป
+ */
+const shopStateSource: LekhaAiStateSource = async (tenantId) => {
+  const r = await tenantDb({ tenantId }).lekhaAiShop.findFirst({ where: { tenantId }, select: { allowedAt: true, openedAt: true, pausedAt: true } });
+  if (!r?.allowedAt) return off("not_allowed");
+  if (r.pausedAt) return off("paused");
+  return r.openedAt ? { on: true } : off("not_opened");
+};
 
 async function read(source: LekhaAiStateSource, tenantId: string): Promise<LekhaAiState> {
   const s: unknown = await source(tenantId);

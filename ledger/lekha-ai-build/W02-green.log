@@ -1,9 +1,6 @@
-studio-run: ทาง = studio (โหลด 3.19 · หน่วยความจำว่าง 48923MB)
-studio-run: ส่งโค้ดแล้ว 12779 ไฟล์ · 105 วิ
-studio-run: ล็อกฐาน=shared
 ━━ qc-lekha-ai-gate ━━
   ✅ [LAI-2.0] มี src/lib/ai/lekha/model-gate.ts (lekhaModelFor · createLekhaModelGate) + state.ts (lekhaAiStateOf)
-(node:1795142) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+(node:1982195) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
 In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
 
 To prepare for this change:
@@ -52,7 +49,7 @@ See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode de
   ✅ [LAI-2.6h] คีย์ไม่หลุดในวัตถุที่คืน/ข้อผิดพลาด และบันทึกเหตุการณ์ไม่มีเนื้อ error ของผู้ให้บริการ
 
 ── LAI-2.7 · โครงสร้างของ src/ ──
-  ✅ [LAI-2.7a] สแกน 3504 ไฟล์ใน src/: ไม่มีทางเรียกโมเดลนอกสองประตู และสองประตูไม่ปนกัน
+  ✅ [LAI-2.7a] สแกน 3510 ไฟล์ใน src/: ไม่มีทางเรียกโมเดลนอกสองประตู และสองประตูไม่ปนกัน
   ✅ [LAI-2.7b] ตัวคุมบวก: ตัวสแกนจับโค้ดผิด 11 แบบได้ครบ
   ✅ [LAI-2.7c] จุดเรียก resolveProvider() เดิม 34 จุด — สวิตช์เดิมปิด = null ทุกระดับ แม้มีคีย์และโหมดจำลอง
   รายชื่อจุดเรียกเดิม:
