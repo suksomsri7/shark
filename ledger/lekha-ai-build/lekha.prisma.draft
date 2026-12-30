@@ -1,0 +1,92 @@
+// Lekha AI v2 (ใบ W01 · W06) — สถานะต่อร้าน · งานหนึ่งคำสั่งหนึ่งแถว · ความยินยอม · เพิ่มอย่างเดียว ไม่แตะตารางเดิม
+//   ไม่มี FK กับตารางเดิม (แบบเดียวกับ AiPlan/AiProposal) · ร้านถูกลบ = กวาดตามแกน tenant ของทะเบียน scope
+
+// สถานะ Lekha AI ของร้าน (1 แถวต่อร้าน · ไม่มีแถว = ปิด) — เปิดเมื่อ allowedAt และ openedAt มีค่า และ pausedAt ว่าง
+//   🔴 เขียนได้เฉพาะ scripts/lekha-ai-shop.mts (ข้อสอบ LAI-1.6 ห้ามมีทางเขียนใน src/) · ประวัติการสั่งทุกครั้งอยู่ใน AuditLog
+model LekhaAiShop {
+  tenantId     String    @id
+  allowedAt    DateTime? // แพลตฟอร์มอนุญาตร้านนี้
+  allowedBy    String?
+  openedAt     DateTime? // ร้านตกลงเปิดใช้
+  openedBy     String?
+  termsVersion String? // รุ่นข้อความที่ร้านตกลงตอนเปิด (ส่งข้อมูลไปประมวลผลภายนอก)
+  pausedAt     DateTime? // พักชั่วคราว (ค่าอนุญาต/เปิดคงอยู่)
+  pausedBy     String?
+  pauseReason  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @default(now()) @updatedAt
+}
+
+// ความยินยอมของร้าน — เพิ่มแถวใหม่ทุกครั้งที่เปลี่ยน (หลักฐาน) · แถวล่าสุดต่อชนิด = ค่าปัจจุบัน · ไม่มีแถว = ไม่ยินยอม
+model LekhaAiConsent {
+  id           String   @id @default(cuid())
+  tenantId     String
+  kind         String // TRAINING = ใช้ข้อมูลที่ลบตัวตนแล้วพัฒนาโมเดล
+  granted      Boolean  @default(false)
+  termsVersion String
+  byUserId     String
+  createdAt    DateTime @default(now())
+
+  @@index([tenantId, kind, createdAt])
+}
+
+// 1 คำสั่ง = 1 แถว: ประวัติ ผล ต้นทุน — ข้อความ (commandText · answerText · askOptions) ว่างได้เมื่อครบอายุเก็บหรือถูกขอลบ แถวสรุปคงอยู่
+model LekhaAiTask {
+  id              String  @id @default(cuid())
+  tenantId        String
+  userId          String // User.id คนสั่ง
+  clientMessageId String? // กันส่งซ้ำจากแอป
+  roomId          String?
+  messageId       String?
+  source          String  @default("TYPE") // TYPE | SUGGEST | DICTATION | CAMERA | JOB
+  jobId           String?
+
+  screen     Json? // {route, system} — รูปแบบจอ ไม่มีรหัส/ชื่อ
+  focus      Json    @default("[]") // [{type,id}] ≤ 20 ไม่มีชื่อ
+  appVersion String?
+  platform   String?
+  fileCount  Int     @default(0)
+
+  commandText String?
+  answerText  String?
+  askOptions  Json?
+  wipedAt     DateTime?
+
+  status      String   @default("QUEUED") // QUEUED | RUNNING | WAITING | DONE | CANCELLED | FAILED
+  step        String?
+  tools       String[] @default([])
+  systems     String[] @default([])
+  resultKind  String? // ANSWER | REPORT | ASK | PROPOSAL | REFUSED | CANCELLED | ERROR
+  reason      String?
+  money       Boolean  @default(false)
+  proposalIds String[] @default([])
+  caseId      String?
+
+  decision    String? // CONFIRMED | EDITED | CANCELLED | EXPIRED | PARTIAL
+  decidedById String?
+  decidedAt   DateTime?
+  undoneAt    DateTime?
+
+  tier           String? // mid | large
+  model          String?
+  escalateReason String?
+  rounds         Int     @default(0)
+  tokensIn       Int     @default(0)
+  tokensOut      Int     @default(0)
+  cacheRead      Int     @default(0)
+  cacheWrite     Int     @default(0)
+  costMicroUsd   Int     @default(0)
+
+  trainingConsent Boolean @default(false) // ค่าความยินยอมของร้าน ณ ตอนสั่ง
+  consentVersion  String?
+
+  createdAt  DateTime  @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+  updatedAt  DateTime  @default(now()) @updatedAt
+
+  @@unique([tenantId, userId, clientMessageId])
+  @@index([tenantId, userId, createdAt])
+  @@index([tenantId, createdAt])
+  @@index([wipedAt, createdAt])
+}
