@@ -913,7 +913,7 @@ board.tenantId = :tenantId AND board.systemId = :systemId AND (
 
 | `linkType` | โมเดลปลายทาง | ป้ายที่แสดง | URL | สิทธิ์ที่ต้องมีจึงเห็นรายละเอียด |
 |---|---|---|---|---|
-| `PARTY` | `Party` | ชื่อผู้ติดต่อ + "ผู้ติดต่อ (CRM / Party)" | `/app/party/{id}` | `party.contact.read` |
+| `PARTY` | `Party` | ชื่อผู้ติดต่อ + "ผู้ติดต่อ (CRM / Party)" | `/app/party/{id}` | `crm.*` หรือ `account.*` ตัวใดตัวหนึ่ง (เจ้าของร้าน/ผู้จัดการเห็นเสมอ) · หน้าปลายทาง: ข้อมูลติดต่อเห็นเฉพาะ `crm.*`/`member.*` · `kanban.*` อย่างเดียวเปิดไม่ได้ |
 | `CRM_CONTACT` | `CrmContact` | ชื่อ + มูลค่าดีล | `/app/sys/{crmId}/crm/contacts/{id}` | `crm.contact.read` |
 | `CHAT_CONVERSATION` | `ChatConversation` | "แชท LINE · {ชื่อ}" + สถานะเคส | `/app/sys/{chatId}?c={id}` | `chat.conversation.read` |
 | `ACCOUNT_DOC` | `AccountDocument` | เลขที่ + ยอด + สถานะ | `/app/sys/{accId}/account/documents/{id}` | `account.doc.read` |

@@ -99,7 +99,7 @@ export async function listBriefsByIds(
 /**
  * โปรไฟล์เต็มของผู้ติดต่อ 1 ราย รวม**ข้อมูลติดต่อ** (K3.4 · D23 — หน้า `/app/party/{id}`)
  * 🔴 ผู้เรียกต้องผ่านด่านสิทธิ์ของตัวเองมาก่อน แล้วเลือกเองว่าจะโชว์ฟิลด์ไหนให้ใคร
- *    (คนที่มีแค่คีย์ `kanban.*` เห็นได้แค่ชื่อ — ดู `src/app/app/party/[partyId]/page.tsx`)
+ *    (หน้านั้น: คีย์ `kanban.*` อย่างเดียวเปิดไม่ได้ · ดู `src/app/app/party/[partyId]/access.ts`)
  * ไม่พบ / เป็นของร้านอื่น → `null` (หน้าเรียกต้องแปลงเป็น notFound เสมอ ห้ามบอกว่า "มีแต่ห้ามดู")
  */
 export async function getProfile(

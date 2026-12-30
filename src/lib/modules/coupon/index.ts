@@ -29,6 +29,8 @@ export {
   release,
   /** คูปองของระบบคูปองหนึ่ง (กระเป๋าสิทธิ์ของลูกค้า · หน้าจัดการคูปอง) */
   listCoupons,
+  /** คูปองทั่วไปที่ใช้ได้ตอนนี้ (ไม่รวมโค้ดเฉพาะคน) — กระเป๋าสิทธิ์ทางเข้าแอป */
+  listSharedCouponsBeside,
   getCoupon,
   createCoupon,
   toggleCoupon,

@@ -13,13 +13,17 @@
 
 import type { MemberSource, MemberStatus, Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/core/audit";
+import { ciContains, ciEquals } from "@/lib/core/ci-equals";
 import { csvRow } from "@/lib/core/csv";
 import { prisma } from "./db";
 import { coversUnit, hasMemberPerm, isUnitScoped, canReadMember, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
+import { actorScopeWhere, inOwnBranches, seesAllBranches } from "./visibility";
 import { evaluateSensitiveAccess, logAccessMany, type MemberCtx, type SensitiveDecision, type SensitiveTarget } from "./privacy";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
-import { displayOf, maskPhone, pointsOfMany } from "./profile";
+import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
+import { isContactField, latin, looksLikeContact, maskContactText, maskContactValue, maskPhone, maskStrangerPhone } from "./contact-mask";
+import { displayOf, phoneVariants, pointsOfMany } from "./profile";
 import { getTierRules, type RuleCondition } from "./tiers";
 import { memberSourceLabel } from "./member-source-labels";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
@@ -127,11 +131,13 @@ function sensitiveFieldsOf(layout: { sections: { id: string; sensitive: boolean;
  * 🔴 actor ที่เห็นทุกสาขาอยู่แล้ว (ไม่ถูกจำกัดสาขา · ไม่ใช่ลูกค้า) ⇒ คำตอบไม่ขึ้นกับตัวสมาชิก
  *    (เงื่อนไขเดียวที่ขึ้นกับสมาชิกคือ `sameUnitOnly` ซึ่ง `coversUnit` ผ่านเสมอสำหรับคนแบบนี้)
  *    ⇒ ตัดสินครั้งเดียวต่อเป้าหมาย ไม่ยิงนโยบาย 2 คิวรีต่อแถว (ไฟล์ส่งออกมีได้ถึงหลักหมื่นแถว)
+ * `own` = สมาชิกในสาขาตน (มีเมื่อสวิตช์ "เห็นทุกสาขา" ทำให้แถวมีคนนอกสาขาปนได้) — คนนอกชุดนี้ = ไม่ให้เห็นค่าอ่อนไหวเลย
  */
-function sensitiveJudge(ctx: MemberCtx, actor: MemberActor) {
+function sensitiveJudge(ctx: MemberCtx, actor: MemberActor, own: ReadonlySet<string> | null = null) {
   const perTarget = actor.role !== "CUSTOMER" && !isUnitScoped(actor);
   const cache = new Map<string, SensitiveDecision>();
   return async (f: SensitiveField, customerId: string): Promise<SensitiveDecision> => {
+    if (own && !own.has(customerId)) return { allowed: false, shouldLog: false, hrEmployeeId: null, hrPosition: null };
     const cacheKey = perTarget ? `${f.targetType}:${f.targetId}` : `${f.targetType}:${f.targetId}:${customerId}`;
     const hit = cache.get(cacheKey);
     if (hit) return hit;
@@ -149,16 +155,117 @@ function displayNameOf(r: Pick<CustomerRow, "name" | "firstName" | "lastName" | 
   return r.name ?? ([r.firstName, r.lastName].filter(Boolean).join(" ") || r.memberCode || "");
 }
 
-/** ขอบเขตสาขาของ actor (§6.1) — homeUnitId ในสิทธิ์ตน หรือเคยมีกิจกรรมที่สาขาตน
- *  CRM C5.5-fix14 ▸ export ให้ `service.ts memberLinkScope` (การอ่านสมาชิกตาม Party จากโมดูลอื่น) ใช้ตัวตัดสินเดียวกับหน้ารายชื่อ ◂ */
-export function actorScopeWhere(actor: MemberActor): Prisma.CustomerWhereInput | null {
-  if (!isUnitScoped(actor)) return null;
-  // M3.7 — นับเฉพาะแถว "ซื้อ/จอง/ใช้บริการ" (VISIT_SCOPE_MODULES) ด่านเดียวกับ profile.assertVisible
-  return { OR: [{ homeUnitId: { in: actor.unitAccess } }, { activities: { some: { unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } } } }] };
+export { actorScopeWhere };
+
+/** ขอบเขตที่ใช้กับ "การเห็นสมาชิก" ของระบบนี้ = `actorScopeWhere` เว้นแต่ร้านเปิดสวิตช์ให้เห็นทุกสาขา (`visibility.ts`) */
+async function visibleWhere(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor): Promise<Prisma.CustomerWhereInput | null> {
+  const scope = actorScopeWhere(actor);
+  return scope && (await seesAllBranches(ctx)) ? null : scope;
 }
 
-async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersOptions): Promise<Prisma.CustomerWhereInput> {
+/** ใน id ที่ให้มา ใครอยู่ในสาขาตน (ไม่ขึ้นกับสวิตช์) · เห็นทั้งร้านอยู่แล้ว = null (ไม่ต้องกรอง) — คนที่เห็นได้แต่ไม่อยู่ในชุดนี้ ต้องปิดบังช่องทางติดต่อ */
+export async function ownMemberIds(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, ids: string[], db: Pick<Prisma.TransactionClient, "customer"> = prisma): Promise<Set<string> | null> {
+  const scope = actorScopeWhere(actor);
+  if (!scope) return null;
+  const rows = await db.customer.findMany({ where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [scope] }, select: { id: true } });
+  return new Set(rows.map((r) => r.id));
+}
+
+/** native M5a — ใน id ที่ให้มา คนนี้มองเห็นใครบ้าง (ด่านเดียวกับหน้ารายชื่อ/โปรไฟล์) — โมดูลอื่นใช้กรองรายการของตัวเอง */
+export async function visibleMemberIds(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, customerIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(customerIds)];
+  if (ids.length === 0 || !canReadMember(actor)) return new Set();
+  const rows = await prisma.customer.findMany({
+    where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [(await visibleWhere(ctx, actor)) ?? {}] },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * ชื่อที่จะออกจอของคนดูคนนี้ — คนดูจำกัดสาขาและสวิตช์ "เห็นทุกสาขา" เปิด: ชื่อที่เป็นเบอร์/อีเมลของสมาชิกสาขาอื่นถูกปิดบัง · นอกนั้นคืนเดิม
+ * (โมดูลที่ถือของมีมูลค่าอ่านชื่อด้วย `memberRefs` ซึ่งไม่รู้จักคนดู)
+ */
+export async function namesForViewer(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, names: Map<string, string>): Promise<Map<string, string>> {
+  if (names.size === 0 || !isUnitScoped(actor) || !(await seesAllBranches(ctx))) return names;
+  const own = await ownMemberIds(ctx, actor, [...names.keys()]);
+  return new Map([...names].map(([id, name]) => [id, own && !own.has(id) ? maskContactText(name) : name]));
+}
+
+/** เพดานค้นด้วยเบอร์/อีเมลเต็มต่อคน ในร้านที่เปิดสวิตช์ — จอเห็นเบอร์แบบปิดบัง การ "เจอ/ไม่เจอ" จึงใช้ไล่หลักที่เหลือได้ */
+const CONTACT_LOOKUPS = [
+  { limit: 30, windowMs: 60_000 },
+  { limit: 500, windowMs: 86_400_000 },
+] as const;
+/** คำค้นเดิมภายในหนึ่งนาทีนับครั้งเดียว (หน้าขายค้นเบอร์เดียวกันหลายรูปพร้อมกัน) */
+const recentLookups = new Map<string, { at: number; ok: Promise<boolean> }>();
+
+/** คำค้นเป็นเบอร์/อีเมลเต็มไหม → รูปมาตรฐานไว้นับ · ไม่ใช่ = null */
+function fullContact(q: string): string | null {
+  const v = latin(q).trim();
+  if (/^\S+@\S+$/.test(v)) return v.toLowerCase();
+  const digits = v.replace(/\D/g, "");
+  return digits.length >= 7 && /^\+?[\d\s().-]+$/.test(v) ? digits.replace(/^66(?=\d{8,9}$)/, "0") : null;
+}
+
+/** ยังค้นเบอร์/อีเมลเต็มของคนสาขาอื่นได้ไหม — นับทุกครั้งก่อนรู้ผล (รวมที่ไม่เจอ ไม่งั้นไล่เดาได้ไม่จำกัด) · คนสาขาตัวเองมีเบอร์นี้ = ไม่นับ */
+async function mayAskStrangers(ctx: MemberCtx, actor: MemberActor, own: Prisma.CustomerWhereInput, contact: string, match: Prisma.CustomerWhereInput[]): Promise<boolean> {
+  if ((await prisma.customer.count({ where: { tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [own, { OR: match }] } })) > 0) return true;
+  const who = `${ctx.tenantId}:${actor.keyId ? `k:${actor.keyId}` : `u:${actor.userId || "assistant"}`}`;
+  const now = Date.now();
+  for (const [k, r] of recentLookups) if (now - r.at > 60_000) recentLookups.delete(k);
+  const seen = recentLookups.get(`${who}:${contact}`);
+  if (seen) return seen.ok;
+  const ok = (async () => {
+    for (const r of CONTACT_LOOKUPS) if (!(await checkRateLimitDb(`member:contact-lookup:${who}:${r.windowMs}`, r)).ok) return false;
+    return true;
+  })();
+  recentLookups.set(`${who}:${contact}`, { at: now, ok });
+  return ok;
+}
+
+/**
+ * คำค้นที่ใช้กับสมาชิกซึ่งเห็นได้เพราะสวิตช์เท่านั้น: ชื่อ · รหัสสมาชิก · เบอร์/อีเมลเต็ม (มีเพดานต่อคน เกิน = ไม่เจอเฉย ๆ) · 4 ตัวท้ายของเบอร์ ≥ 10 หลัก (ส่วนที่จอแสดงอยู่แล้ว)
+ * 🔴 เบอร์/อีเมลเทียบแบบเท่ากันตรง ๆ — ห้ามใช้ `mode: "insensitive"` (กลายเป็น ILIKE ⇒ `%`/`_` ในคำค้นถามบางส่วนได้อีก)
+ */
+async function strangerMatch(ctx: MemberCtx, actor: MemberActor, own: Prisma.CustomerWhereInput, q: string): Promise<Prisma.CustomerWhereInput[]> {
+  const phones = phoneVariants(q);
+  const exact: Prisma.CustomerWhereInput[] = [{ phone: { in: phones } }, { phone2: { in: phones } }, { email: { in: [q, q.toLowerCase()] } }];
+  const contact = fullContact(q);
+  // ชื่อเป็นเบอร์/อีเมลหรือมีเบอร์ปนได้ ("นก 08…") ⇒ คำค้นที่ไม่มีตัวอักษรเทียบเฉพาะรหัสสมาชิก · มีเลขรวม ≥ 3 หลักเทียบชื่อเต็มค่าเท่านั้น
+  //   (เทียบบางส่วน = ไล่เบอร์ทีละหลัก) และถ้ามีเบอร์เต็มอยู่ในนั้นนับเพดานเดียวกับการค้นเบอร์ · ช่องชื่อที่เป็นอีเมล/ลิงก์บัญชีไม่เทียบ (`notAccount`) · `%`/`_` เป็นตัวอักษรธรรมดา ไม่ใช่ตัวแทน
+  const code: Prisma.CustomerWhereInput = { memberCode: ciContains(q) };
+  const byName = async (): Promise<Prisma.CustomerWhereInput[]> => {
+    if (!/\p{L}/u.test(q)) return [];
+    if ((q.match(/\p{Nd}/gu) ?? []).length < 3) return nameLike(ciContains(q)).map(notAccount);
+    const whole = nameLike(ciEquals(q)).map(notAccount);
+    return !looksLikeContact(q) || (await mayAskStrangers(ctx, actor, own, latin(q).toLowerCase(), whole)) ? whole : [];
+  };
+  return [
+    ...(await byName()),
+    code,
+    ...(contact && (await mayAskStrangers(ctx, actor, own, contact, exact)) ? exact : []),
+    ...(/^\d{4}$/.test(q) ? [{ phone: { endsWith: `______${q}` } }] : []), // `_` = ตัวใดก็ได้หนึ่งตัว ⇒ เบอร์สั้นกว่า 10 หลัก (จอแสดงท้ายไม่ถึง 4) ไม่ตอบ
+  ];
+}
+
+const nameLike = (f: Prisma.StringNullableFilter): NameWhere[] => [{ name: f }, { firstName: f }, { lastName: f }, { nickname: f }];
+type NameWhere = Partial<Record<"name" | "firstName" | "lastName" | "nickname", Prisma.StringNullableFilter>>;
+/** ร่องรอยของอีเมล/ลิงก์บัญชีในช่องชื่อ (โดเมนชุดเดียวกับที่ `contact-mask.ts` ปิดบัง) */
+const ACCOUNT_MARKS = ["@", "\uff20", "http", "line.me", "lin.ee", "facebook.com", "fb.com", "fb.me", "m.me", "messenger.com", "instagram.com", "instagr.am", "ig.me", "wa.me", "whatsapp.com", "t.me/"];
+/** 🔴 กันที่ช่องเดียวกับที่เทียบ — ช่องที่เป็นอีเมล/ลิงก์ค้นบางส่วนได้ = ไล่ค่าที่จอปิดบังได้ทีละตัว · ช่องอื่นของคนเดียวกันยังค้นได้ */
+const notAccount = (w: NameWhere): Prisma.CustomerWhereInput => {
+  const field = Object.keys(w)[0] as keyof NameWhere;
+  return { AND: [w, ...ACCOUNT_MARKS.map((m) => ({ NOT: { [field]: { contains: m, mode: "insensitive" as const } } }))] };
+};
+const nameMatch = (q: string): Prisma.CustomerWhereInput[] => [...nameLike({ contains: q, mode: "insensitive" }), { memberCode: { contains: q, mode: "insensitive" } }];
+
+/** `ownBranches` = ไม่ใช้สวิตช์ "เห็นทุกสาขา" (ไฟล์ส่งออก: ข้อมูลส่วนบุคคลจำนวนมากออกนอกระบบ — ไม่ใช่แค่การเห็น) */
+async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersOptions, ownBranches = false): Promise<Prisma.CustomerWhereInput> {
   const AND: Prisma.CustomerWhereInput[] = [];
+  const scope = ownBranches ? actorScopeWhere(actor) : await visibleWhere(ctx, actor);
+  /** มีค่า = เห็นเกินสาขาตนเพราะสวิตช์ (ค่า = เงื่อนไขของคนในสาขาตน) */
+  const own = scope ? null : actorScopeWhere(actor);
 
   if (opts.status) {
     if (!STATUS_VALUES.includes(opts.status)) throw new MemberInputError(`สถานะ "${opts.status}" ไม่ถูกต้อง`);
@@ -169,18 +276,8 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
 
   const q = opts.q?.trim();
   if (q) {
-    AND.push({
-      OR: [
-        { name: { contains: q, mode: "insensitive" } },
-        { firstName: { contains: q, mode: "insensitive" } },
-        { lastName: { contains: q, mode: "insensitive" } },
-        { nickname: { contains: q, mode: "insensitive" } },
-        { phone: { contains: q } },
-        { phone2: { contains: q } },
-        { email: { contains: q, mode: "insensitive" } },
-        { memberCode: { contains: q, mode: "insensitive" } },
-      ],
-    });
+    const any: Prisma.CustomerWhereInput = { OR: [...nameMatch(q), { phone: { contains: q } }, { phone2: { contains: q } }, { email: { contains: q, mode: "insensitive" } }] };
+    AND.push(own ? { OR: [{ AND: [own, any] }, ...(await strangerMatch(ctx, actor, own, q))] } : any);
   }
 
   if (opts.tier) {
@@ -192,7 +289,7 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
   if (opts.unit) {
     // ขอสาขาที่ actor เองไม่มีสิทธิ์ดูแล → ไม่มีทางเจอ (ไม่รั่วว่าใครอยู่สาขานั้นผ่านการ "เคยมีกิจกรรม" ข้ามสาขา
     // ของ actor เอง — ต่างจาก scope ปริยายด้านล่างที่ตั้งใจ OR กับกิจกรรมของ "สาขาตน" เมื่อไม่ได้ระบุ unit เอง)
-    if (isUnitScoped(actor) && !coversUnit(actor, opts.unit)) AND.push({ id: "__unit_outside_actor_scope__" });
+    if (scope && !coversUnit(actor, opts.unit)) AND.push({ id: "__unit_outside_actor_scope__" });
     else AND.push({ homeUnitId: opts.unit });
   }
   if (opts.tag) AND.push({ tags: { array_contains: [opts.tag] } });
@@ -204,10 +301,26 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
 
   if (opts.f && Object.keys(opts.f).length > 0) {
     const fieldCtx: fields.FieldCtx = { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId };
-    AND.push(await fields.fieldFilterWhere(fieldCtx, opts.f));
+    const where = await fields.fieldFilterWhere(fieldCtx, opts.f);
+    AND.push(where);
+    // กรองด้วยฟิลด์อ่อนไหว/เบอร์/อีเมล = ถามค่าของคนที่มองไม่เห็นค่าได้ ⇒ คนนอกสาขาตนไม่อยู่ในผล แม้สวิตช์ "เห็นทุกสาขา" เปิด
+    // ฟิลด์ข้อความอื่นมีเบอร์/ไอดีปนได้โดยชื่อฟิลด์ไม่บอก ⇒ คนนอกสาขาตนต้องตรงเต็มค่า (`=ค่า`) และค่าที่ถามต้องไม่ใช่รูปช่องทางติดต่อ — กรองบางส่วน/ไล่ช่วงตัวเลขไม่ได้
+    if (own) {
+      const layout = await fields.listLayout(fieldCtx);
+      const byKey = new Map(layout.sections.flatMap((s) => s.fields).map((f) => [f.key, f]));
+      const secret = sensitiveFieldsOf(layout);
+      const closed = (k: string): boolean => {
+        const f = byKey.get(k);
+        if (!f || secret.has(k) || isContactField(f) || f.type === "LONG_TEXT") return true; // โน้ตยาวมีเบอร์/อีเมลปนได้
+        const asked = String(opts.f?.[k] ?? "");
+        return (f.type === "TEXT" && looksLikeContact(asked)) || (f.type === "NUMBER" && asked.split("..").some(looksLikeContact)); // ช่วง "จาก..ถึง"
+      };
+      const texts = Object.keys(opts.f).filter((k) => byKey.get(k)?.type === "TEXT" && !String(opts.f![k]).trim().startsWith("="));
+      if (Object.keys(opts.f).some(closed)) AND.push(own);
+      else if (texts.length) AND.push({ OR: [own, await fields.fieldFilterWhere(fieldCtx, Object.fromEntries(texts.map((k) => [k, `=${String(opts.f![k]).trim()}`])))] });
+    }
   }
 
-  const scope = actorScopeWhere(actor);
   if (scope) AND.push(scope);
 
   return { tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND };
@@ -270,7 +383,8 @@ async function toRows(ctx: MemberCtx, actor: MemberActor, rows: ListRow[]): Prom
   const listFieldDefs = layout.sections.flatMap((s) => s.fields).filter((f) => f.showInList && !f.isSystem);
   // 🔴 AUDIT H2: คอลัมน์ท้ายตารางที่เป็นฟิลด์อ่อนไหว ต้องผ่านนโยบาย D8 ของ actor คนนี้ก่อนจึงจะมีค่า
   const sensitiveByKey = sensitiveFieldsOf(layout);
-  const judge = sensitiveJudge(ctx, actor);
+  const own = await ownMemberIds(ctx, actor, ids);
+  const judge = sensitiveJudge(ctx, actor, own);
   const hiddenPerCustomer = new Map<string, Set<string>>();
   for (const r of rows) {
     const hidden = new Set<string>();
@@ -305,6 +419,7 @@ async function toRows(ctx: MemberCtx, actor: MemberActor, rows: ListRow[]): Prom
   const condByNextId = new Map(condEntries);
 
   return rows.map((r) => {
+    const stranger = own !== null && !own.has(r.id);
     const bag = values[r.id] ?? {};
     const hidden = hiddenPerCustomer.get(r.id) ?? new Set<string>();
     const listFields: Record<string, string> = {};
@@ -313,7 +428,8 @@ async function toRows(ctx: MemberCtx, actor: MemberActor, rows: ListRow[]): Prom
       if (hidden.has(f.key)) continue;
       const v = bag[f.key];
       if (v === undefined || v === null) continue;
-      listFields[f.key] = displayOf(f, v);
+      const display = displayOf(f, v);
+      listFields[f.key] = stranger ? maskContactValue(f, display) : display;
     }
     const t = r.tierDefId ? (tierById.get(r.tierDefId) ?? null) : null;
     const u = r.homeUnitId ? (unitById.get(r.homeUnitId) ?? null) : null;
@@ -333,14 +449,14 @@ async function toRows(ctx: MemberCtx, actor: MemberActor, rows: ListRow[]): Prom
     return {
       id: r.id,
       memberCode: r.memberCode ?? "",
-      name: displayNameOf(r),
-      phoneMasked: maskPhone(r.phone),
+      name: stranger ? maskContactText(displayNameOf(r)) : displayNameOf(r),
+      phoneMasked: stranger ? maskStrangerPhone(r.phone) : maskPhone(r.phone),
       tier: t ? { key: t.key, name: t.name, color: t.color } : null,
       spent12mSatang: Number(r.spent12mSatang),
       visits12m: r.visits12m,
       lastActivityAt: r.lastActivityAt,
       points: points[r.id] ?? 0,
-      tags: tagsOf(r),
+      tags: stranger ? tagsOf(r).map(maskContactText) : tagsOf(r),
       homeUnit: u ? { id: u.id, name: u.name } : null,
       listFields,
       upgradeHint,
@@ -402,7 +518,7 @@ export async function listMembers(ctx: MemberCtx, actor: MemberActor, opts: List
 
 export async function getMemberKpis(ctx: MemberCtx, actor: MemberActor): Promise<MemberKpis> {
   requireCanRead(actor);
-  const scope = actorScopeWhere(actor);
+  const scope = await visibleWhere(ctx, actor);
   const base: Prisma.CustomerWhereInput = {
     tenantId: ctx.tenantId,
     memberSystemId: ctx.systemId,
@@ -459,12 +575,10 @@ export async function bulkSetTags(ctx: MemberCtx, actor: MemberActor, ids: strin
       skipped++;
       continue;
     }
-    if (isUnitScoped(actor) && !coversUnit(actor, row.homeUnitId)) {
-      const seen = await prisma.memberActivity.count({ where: { tenantId: ctx.tenantId, customerId: row.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } } });
-      if (seen === 0) {
-        skipped++;
-        continue;
-      }
+    // แก้ไข = สาขาตนเท่านั้น (ไม่ถามสวิตช์ "เห็นทุกสาขา")
+    if (!(await inOwnBranches(ctx, actor, row))) {
+      skipped++;
+      continue;
     }
     const current = tagsOf(row);
     const next = [...new Set([...current.filter((t) => !remove.has(t)), ...add])];
@@ -510,7 +624,7 @@ export async function exportMembers(ctx: MemberCtx, actor: MemberActor, opts: Ex
     throw new MemberForbiddenError("บัญชีของคุณยังไม่ได้รับสิทธิ์ส่งออกรายชื่อสมาชิก — ขอสิทธิ์ member.customer.export จากเจ้าของร้านก่อน");
   }
   const requested = opts.columns?.length ? opts.columns : ["memberCode", "name", "phone"];
-  const where = await buildWhere(ctx, actor, opts.filters ?? {});
+  const where = await buildWhere(ctx, actor, opts.filters ?? {}, true);
 
   const total = await prisma.customer.count({ where });
   if (total > MEMBER_LIMITS.exportRows) {

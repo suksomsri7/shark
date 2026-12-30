@@ -58,6 +58,8 @@ type Spec = {
   steps?: Step[];
   onlyDevice?: "desktop" | "mobile";
   expect?: string[];
+  /** หน้าที่ผู้ใช้คนนี้ต้องเปิดไม่ได้: ต้องได้ HTTP 404 ที่ URL เดิม (ไม่เด้งไป /login) และไม่มี element เหล่านี้ · ยกเว้นเฉพาะข้อความ 404 ใน console */
+  absent?: string[];
   /**
    * K3.2 — งานที่ต้องทำ "ฝั่งข้อมูล" ก่อนสเปคนี้ (เช่น ปิดสวิตช์รายร้านเพื่อพิสูจน์ว่าปุ่มหายจริง)
    * รันครั้งเดียวต่อสเปค (ไม่ใช่ต่ออุปกรณ์) — ผลของมันต้องถูกคืนสภาพใน `restoreSeed()` เสมอ
@@ -384,7 +386,7 @@ async function wipeK33Cards(): Promise<void> {
 
 // ── K3.4 (D23): หน้าโปรไฟล์ผู้ติดต่อ `/app/party/{id}` ต้องมี "ผู้ติดต่อจริง + งานที่ผูกจริง" ให้ถ่าย
 //    ผูก 3 การ์ด: 2 ใบบนบอร์ดซ่อมบำรุง (TENANT ⇒ ธนาเห็น) + 1 ใบบนบอร์ดลับสาขากะตะ (PRIVATE ⇒ ธนาไม่เห็น)
-//    ⇒ ภาพคู่ owner/thana พิสูจน์ 2 เรื่องพร้อมกัน: ธนาไม่เห็นข้อมูลติดต่อ **และ** ไม่เห็นการ์ดบอร์ดลับ
+//    ⇒ ภาพ owner เห็นครบ 3 ใบ · ภาพ thana = หน้า "ไม่พบ" (คำสั่งเจ้าของ 27 ธ.ค. 2569: มีแค่บอร์ดงานเปิดหน้านี้ไม่ได้)
 //    ทุกอย่างเขียนผ่านประตูจริง (`party.findOrCreate` + `links.addLink`) แล้วลบคืนใน `restoreSeed()`
 const KB34 = { partyId: "", cardIds: [] as string[] };
 const KB34_PARTY_NAME = "บริษัท อันดามันไดฟ์ จำกัด (ภาพ K3.4)";
@@ -439,8 +441,8 @@ async function wipeK34(): Promise<void> {
 const SPECS: Record<string, Spec[]> = {
   // K3.4 — หน้าโปรไฟล์ผู้ติดต่อ `/app/party/{id}` (D23 · ไม่มี mockup — โครงเดียวกับหน้า "ศูนย์แจ้งเตือน")
   // 🔴 ถ่าย 2 สายตา: `--user owner` (เห็นข้อมูลติดต่อครบ + งานทั้ง 3 ใบ รวมบอร์ดลับกะตะ + ปุ่ม "ดูใน CRM")
-  //    และ `--user thana` (STAFF มีแต่คีย์ kanban.* ⇒ **ต้องไม่เห็นโทร/อีเมล/เลขผู้เสียภาษี/ที่อยู่**
-  //    และเห็นงานแค่ 2 ใบของบอร์ดที่ตัวเองมองเห็น) · ชื่อไฟล์ผูกกับผู้ใช้ ไม่งั้นรอบสองทับภาพรอบแรก
+  //    และ `--user thana` (STAFF มีแต่คีย์ kanban.* ⇒ หน้า "ไม่พบ" — คำสั่งเจ้าของ 27 ธ.ค. 2569 เดิมเห็นชื่อ + งาน)
+  //    ชื่อไฟล์ผูกกับผู้ใช้ ไม่งั้นรอบสองทับภาพรอบแรก
   "3.4": [
     {
       name: `party-profile-${userKey}`,
@@ -449,9 +451,13 @@ const SPECS: Record<string, Spec[]> = {
       note:
         userKey === "owner"
           ? 'โปรไฟล์ผู้ติดต่อในสายตาเจ้าของ — ข้อมูลติดต่อครบ (โทร/อีเมล/เลขผู้เสียภาษี/ที่อยู่) + "งานที่เชื่อมกับผู้ติดต่อนี้ (3)" รวมการ์ดบอร์ดลับกะตะ + ปุ่ม "ดูใน CRM"'
-          : 'โปรไฟล์ผู้ติดต่อในสายตาธนา (STAFF · มีแต่คีย์ kanban.*) — ต้องเห็นแค่ชื่อ + งานที่เชื่อม 2 ใบ · ไม่มีโทร/อีเมล/เลขผู้เสียภาษี/ที่อยู่ · ไม่มีปุ่ม "ดูใน CRM"',
-      expect: ["[data-testid=party-profile]", "[data-testid=party-contact]", "[data-testid=party-cards]"],
-      steps: [{ waitFor: "[data-testid=party-cards]" }, { wait: 500 }],
+          : 'โปรไฟล์ผู้ติดต่อในสายตาธนา (STAFF · มีแต่คีย์ kanban.*) — ต้องเป็นหน้า "ไม่พบ" · ไม่มีชื่อผู้ติดต่อ/งานที่เชื่อม',
+      ...(userKey === "owner"
+        ? {
+            expect: ["[data-testid=party-profile]", "[data-testid=party-contact]", "[data-testid=party-cards]"],
+            steps: [{ waitFor: "[data-testid=party-cards]" }, { wait: 500 }],
+          }
+        : { absent: ["[data-testid=party-profile]"], steps: [{ wait: 1500 }] }),
     },
   ],
   // K3.6 — แผง "คำแนะนำจาก AI" ในหน้าอัตโนมัติ · เทียบภาพ `ledger/design-kanban/08-automation.png` ฝั่งขวา
@@ -2465,9 +2471,16 @@ try {
         const missing: string[] = [];
         for (const sel of spec.expect ?? []) { if (!(await page.$(sel))) missing.push(sel); }
         const status = resp?.status() ?? 0;
-        const ok = status < 400 && missing.length === 0 && errors.length === 0;
+        const leaked: string[] = [];
+        for (const sel of spec.absent ?? []) { if (await page.$(sel)) leaked.push(sel); }
+        if (spec.absent) {
+          const at = new URL(page.url()).pathname;
+          if (at !== new URL(spec.path, BASE).pathname) leaked.push(`หน้า ${at}`);
+          for (let i = errors.length - 1; i >= 0; i--) if (/^Failed to load resource.*\b404\b/.test(errors[i]!)) errors.splice(i, 1);
+        }
+        const ok = missing.length === 0 && leaked.length === 0 && errors.length === 0 && (spec.absent ? status === 404 : status < 400);
         if (!ok) failures++;
-        console.log(`  ${ok ? "✅" : "❌"} ${spec.name} [${device}] HTTP ${status} → ${file}${missing.length ? ` · ไม่พบ ${missing.join(",")}` : ""}${errors.length ? ` · console error ${errors.length}: ${errors[0]}` : ""}${spec.note ? `\n       ↳ ${spec.note}` : ""}`);
+        console.log(`  ${ok ? "✅" : "❌"} ${spec.name} [${device}] HTTP ${status} → ${file}${missing.length ? ` · ไม่พบ ${missing.join(",")}` : ""}${leaked.length ? ` · ต้องไม่มี ${leaked.join(",")}` : ""}${errors.length ? ` · console error ${errors.length}: ${errors[0]}` : ""}${spec.note ? `\n       ↳ ${spec.note}` : ""}`);
         await page.close();
       }
     }
