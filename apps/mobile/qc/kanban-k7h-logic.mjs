@@ -11,12 +11,14 @@ import { reactHost, settle } from "./kanban-react-host.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../../..");
+/** โฟลเดอร์เซิร์ฟเวอร์ (คู่กับ TSX_TSCONFIG_PATH ของโฟลเดอร์เดียวกัน) */
+const SERVER = resolve(process.env.SERVER_ROOT ?? ROOT);
 const SRC = resolve(process.env.K5_SRC ?? join(HERE, "../src/features/kanban"));
 const APP = resolve(process.env.K5_APP ?? join(HERE, "../app/(app)/kanban"));
 const MOBILE = join(HERE, "..");
 const { build } = createRequire(createRequire(join(ROOT, "package.json")).resolve("tsx/package.json"))("esbuild");
-const S = await shelfServer(ROOT);
-const server = (f) => import(pathToFileURL(join(ROOT, "src/lib/modules/kanban", f)).href);
+const S = await shelfServer(SERVER);
+const server = (f) => import(pathToFileURL(join(SERVER, "src/lib/modules/kanban", f)).href);
 const { KANBAN_LIMITS } = await server("limits.ts");
 globalThis.__DEV__ = false;
 globalThis.__api = { items: [{ code: "KANBAN", href: "/app/sys/s1", label: "บอร์ดงาน" }] };

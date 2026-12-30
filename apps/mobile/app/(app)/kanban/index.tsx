@@ -3,13 +3,14 @@
 //   ?sys=<systemId> (ไอคอนระบบส่งมา) = เฉพาะบอร์ดงานใบนั้น · ไม่มี = รวมทุกใบของร้าน
 //   แตะงาน: โทรศัพท์ = จอการ์ด (c/[cardId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวา (CardPanel) · ยังไม่เปิดงาน = รายการกลางจอ ไม่มีแผงว่าง
 //   หัวจอ: ค้นหา (search.tsx) · ⋯ · ปุ่ม + = จดงาน · แท็บบอร์ด = สร้างบอร์ด (newBoard.tsx)
-//   เมนู ⋯: ภาพรวม · ปฏิทินงานรวม · รายงาน · กฎอัตโนมัติ · บอร์ดในคลัง · เปิดแบบเว็บ (TODO: ตั้งค่าระบบ เมื่อมีจอ)
+//   เมนู ⋯: ภาพรวม · ปฏิทินงานรวม · รายงาน · กฎอัตโนมัติ · แม่แบบบอร์ด (หน้าเว็บ) · บอร์ดในคลัง · เปิดแบบเว็บ (TODO: ตั้งค่าระบบ เมื่อมีจอ)
 import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
+import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { kbLoadFail } from "@/src/features/kanban/api";
@@ -33,7 +34,7 @@ import { useCard } from "@/src/features/kanban/useCard";
 import { useHome } from "@/src/features/kanban/useHome";
 import { useLateFails } from "@/src/features/kanban/useLate";
 import { useShelf } from "@/src/features/kanban/useShelf";
-import { MoreBtn, WebMenuSheet } from "@/src/features/kanban/WebMenu";
+import { MoreBtn, WEB_PAGE, WebMenuSheet } from "@/src/features/kanban/WebMenu";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
@@ -191,13 +192,19 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   // เมนู ⋯ ของระบบ (SysMenu.png): ภาพรวม · ปฏิทินงานรวม · รายงาน · กฎอัตโนมัติ — สามแถวหลังขึ้นเมื่อยังไม่เคยถูกปฏิเสธในรอบนี้ (gate.ts) · ตั้งค่าระบบยังไม่มีจอ
   const owner = `${user?.id ?? ""}:${tenantId}`;
   // ร้านที่มีบอร์ดงานหลายระบบ: หน้ารวมทุกระบบ แต่รายงาน/กฎของเมนูนี้เปิดได้ทีละระบบ (ระบบแรก) ⇒ ขึ้นชื่อระบบที่จะเปิดให้เห็นตรง ๆ ไม่เขียน "ทุกบอร์ด" เกินจริง (เลือกระบบเองยังไม่ทำ — K7b-notes)
-  const homeName = (data.systems?.length ?? 0) > 1 ? (data.systems?.find((x) => x.id === home)?.label ?? null) : null;
+  const nameOf = (id: string | null) => ((data.systems?.length ?? 0) > 1 ? (data.systems?.find((x) => x.id === id)?.label ?? null) : null);
+  const homeName = nameOf(home);
+  // แม่แบบบอร์ด = หน้าเว็บ (มติ 30 ธ.ค. ไม่ทำเป็นจอแอป) ของระบบที่คนนี้สร้างบอร์ดได้
+  const makeIn = data.make?.systemId ?? null;
+  const templatesWeb = useOpenAsWeb(makeIn, WEB_PAGE.templates);
+  const makeName = nameOf(makeIn);
   const sysTitle = (key: "calendarAll" | "reportsTitle" | "rulesTitle") => (homeName ? `${t(key)} · ${homeName}` : t(key));
   const menuRows = [
     { id: "overview", title: t("overviewTitle"), press: () => router.push({ pathname: "/kanban/overview", params: only ? { sys: only } : {} }) },
     ...(home && !isShut(owner, `calendarAll:${home}`) ? [{ id: "calendar", title: sysTitle("calendarAll"), press: () => router.push({ pathname: "/kanban/calendar/all", params: { sys: home } }) }] : []),
     ...(home && !isShut(owner, "reports") ? [{ id: "reports", title: sysTitle("reportsTitle"), press: () => router.push({ pathname: "/kanban/reports", params: { sys: home } }) }] : []),
     ...(home && !rulesMenuShut(owner, home) ? [{ id: "rules", title: sysTitle("rulesTitle"), press: () => router.push({ pathname: "/kanban/rules/[boardId]", params: { boardId: "pick", sys: home } }) }] : []),
+    ...(ctl.canMakeBoard && makeIn ? [{ id: "templates", title: makeName ? `${t("boardTemplates")} · ${makeName}` : t("boardTemplates"), sub: templatesWeb.label, press: templatesWeb.open }] : []),
     ...(shelf.known ? [{ id: "archived", title: t("shelfTitle"), press: toShelf }] : []),
   ];
   return (

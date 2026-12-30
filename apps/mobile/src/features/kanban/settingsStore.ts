@@ -18,7 +18,7 @@ export type Member = Person & { role: BoardRole; shop: string };
 export type SetLabel = { id: string; name: string; color: string; cards: number | null };
 export type LabelText = { name: string; color: string };
 /** ช่องข้อมูลเพิ่มเติม · `kind` null = ชนิดที่แอปรุ่นนี้ไม่รู้จัก · `show` = แสดงบนหน้าการ์ด */
-export type SetField = { id: string; name: string; kind: FieldKind | null; options: FieldOptions; show: boolean };
+export type SetField = { id: string; name: string; kind: FieldKind | null; options: FieldOptions; show: boolean; /** ส่งกลับเป็น `ifContentVersion` · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน (ห้ามส่ง) */ version?: string };
 export type NewField = { name: string; kind: FieldKind; options?: FieldOptions; show: boolean };
 /** ส่วนที่แก้ได้ · null = ไม่รู้/ดูไม่ได้ */
 export type SetBase = { name: string; sees: Sees | null; unitId: string | null; unitName: string | null; members: Member[] | null; labels: SetLabel[] | null; /** ไม่มี = จอนี้ไม่ได้ถาม */ fields?: SetField[] | null; /** เซิร์ฟเวอร์ไม่ให้คนนี้ดู หรือไม่มีคำสั่ง ⇒ ไม่มีทางเข้า */ noFields?: true; /** แม่แบบการ์ด · มุมมองที่บันทึกไว้ (K7h) — ความหมายเดียวกับ fields/noFields */ templates?: CardTemplate[] | null; noTemplates?: true; views?: BoardView[] | null; noViews?: true; /** สาขาที่ย้ายไปได้ · null = โหลดไม่ได้ · ไม่มี = ไม่ได้ถาม (เปลี่ยนสาขาไม่ได้อยู่แล้ว) */ units?: { id: string; name: string }[] | null; /** การ์ดบนบอร์ด (ในคำถามก่อนเก็บ) */ cards?: number; /** บอร์ดอยู่ในคลังแล้ว */ archived?: true };
@@ -45,7 +45,7 @@ export type SetApi = {
   editLabel(id: string, l: Partial<LabelText>, key: string): Promise<unknown>;
   dropLabel(id: string, key: string): Promise<unknown>;
   addField?(f: NewField, key: string): Promise<SetField>;
-  editField?(id: string, patch: Partial<NewField>, key: string): Promise<SetField>;
+  editField?(id: string, patch: Partial<NewField>, key: string, version?: string): Promise<SetField>;
   dropField?(id: string, key: string): Promise<unknown>;
   /** ครบทุกช่องของบอร์ดตามลำดับใหม่ */
   orderFields?(ids: string[], key: string): Promise<unknown>;
@@ -353,20 +353,39 @@ export class SettingsStore {
     return this.typed({ what: "fields", at: "field|new", sig: JSON.stringify(f), play: fieldsOf((x) => [...x, { id, name: f.name, kind: f.kind, options: f.options ?? {}, show: f.show }]), send: (key) => this.deps.api.addField!(f, key), land: (r) => fieldsOf((x) => (x.some((q) => q.id === r.id) ? x : [...x, r])) });
   }
   /** op fields.update — ส่งเฉพาะช่องที่เปลี่ยน · `options` แทนของเดิมทั้งก้อน ⇒ ผู้เรียกส่งครบ */
-  async editField(id: string, f: Pick<NewField, "name" | "options" | "show">, /** options ตอนเปิดแผ่น ⇒ อ่านของจริงก่อน ไม่ตรงกัน = ไม่ส่ง (เซิร์ฟเวอร์ไม่มีด่านรุ่น — เหลือช่องแคบ ๆ ระหว่างอ่านกับเขียน) */ from?: FieldOptions): Promise<void> {
-    if (f.options && from) {
+  async editField(id: string, f: Pick<NewField, "name" | "options" | "show">, /** ค่าตอนเปิดแผ่น ⇒ อ่านของจริงก่อน ส่วนที่เราแก้ถูกคนอื่นเปลี่ยนไปแล้ว = ไม่ส่ง · ส่งพร้อมรุ่นที่เพิ่งอ่าน (รุ่นก่อนไม่มี = เหลือช่องแคบ ๆ ระหว่างอ่านกับเขียน) */ from?: Pick<SetField, "name" | "options" | "show">): Promise<void> {
+    let version: string | undefined;
+    const renamed = !!from && f.name !== from.name;
+    const chosen = !!from && !!f.options && !sameOptions(f.options, from.options);
+    if (from && (renamed || chosen || f.show !== from.show)) {
       await this.queue; // คำสั่งของเราเองที่ค้างอยู่ลงก่อน ไม่งั้นดูเหมือนคนอื่นแก้
       const now = (await this.deps.api.read()).fields?.find((x) => x.id === id); // อ่านไม่ได้ = โยน ไม่ส่ง
-      if (now && !sameOptions(now.options, from)) {
-        void this.load(true);
-        throw new FieldClashError(now.options);
+      if (now) {
+        // เป็นแบบที่จะเขียนอยู่แล้ว (คำตอบครั้งก่อนหาย) = จบ ไม่โทษคนอื่น
+        if ((!renamed || now.name === f.name) && (!chosen || sameOptions(now.options, f.options!)) && (f.show === from.show || now.show === f.show)) return void this.load(true);
+        const taken = chosen && !sameOptions(now.options, from.options) ? new FieldClashError(now.options) : renamed && now.name !== from.name && now.name !== f.name ? new NameClashError({ name: now.name }, now.name) : null;
+        if (taken) {
+          this.keys.delete(`field|${id}`); // รู้แล้วว่าฐานเป็นของเขา: คีย์เก่าจะได้ผลเก่า
+          void this.load(true);
+          throw taken;
+        }
+        version = now.version;
       }
     }
     const was = this.data?.fields?.find((x) => x.id === id);
     if (!was) return;
-    const patch: Partial<NewField> = { ...(f.name !== was.name ? { name: f.name } : {}), ...(f.options && JSON.stringify(f.options) !== JSON.stringify(was.options) ? { options: f.options } : {}), ...(f.show !== was.show ? { show: f.show } : {}) };
+    // มี `from` = ส่งเฉพาะที่ผู้ใช้เปลี่ยนในแผ่น (ค่าบนจออาจเพิ่งโหลดของคนอื่นมาระหว่างอ่าน)
+    const patch: Partial<NewField> = from
+      ? { ...(renamed ? { name: f.name } : {}), ...(chosen ? { options: f.options } : {}), ...(f.show !== from.show ? { show: f.show } : {}) }
+      : { ...(f.name !== was.name ? { name: f.name } : {}), ...(f.options && JSON.stringify(f.options) !== JSON.stringify(was.options) ? { options: f.options } : {}), ...(f.show !== was.show ? { show: f.show } : {}) };
     if (!Object.keys(patch).length) return;
-    return this.typed({ what: "fields", at: `field|${id}`, sig: JSON.stringify(patch), play: fieldsOf((x) => x.map((q) => (q.id === id ? { ...q, ...patch } : q))), send: (key) => this.deps.api.editField!(id, patch, key), land: (r) => fieldsOf((x) => x.map((q) => (q.id === id ? r : q))) });
+    const sig = JSON.stringify(version ? [patch, version] : patch);
+    const again = this.keys.get(`field|${id}`)?.sig === sig; // คีย์เดิม: คำตอบอาจเป็นผลเก่า ⇒ อ่านของจริงก่อนบอกว่าสำเร็จ
+    await this.typed({ what: "fields", at: `field|${id}`, sig, play: fieldsOf((x) => x.map((q) => (q.id === id ? { ...q, ...patch } : q))), send: (key) => this.deps.api.editField!(id, patch, key, version), land: (r) => fieldsOf((x) => x.map((q) => (q.id === id ? r : q))) });
+    const now = again ? (await this.deps.api.read()).fields?.find((x) => x.id === id) : undefined;
+    if (!now || ((!patch.options || sameOptions(now.options, patch.options)) && (patch.name === undefined || now.name === patch.name))) return;
+    void this.load(true);
+    throw patch.options && !sameOptions(now.options, patch.options) ? new FieldClashError(now.options) : new NameClashError({ name: now.name }, now.name);
   }
   /** op fields.delete — ผู้เรียกถามยืนยันแล้ว (ค่าบนการ์ดทุกใบหายถาวร) */
   dropField(id: string): void {
@@ -374,7 +393,7 @@ export class SettingsStore {
     void this.write({ what: "fields", at: `field|${id}`, sig: "drop", play: fieldsOf((x) => x.filter((q) => q.id !== id)), send: (key) => this.deps.api.dropField!(id, key) });
   }
   /** อ่านรายการจริงหลังคำสั่งของเราเองลงครบ · ช่องที่จะแก้ต่างจากตอนเปิดแผ่น = ไม่ส่ง (เซิร์ฟเวอร์ไม่มีด่านรุ่น — เหลือช่องแคบ ๆ ระหว่างอ่านกับเขียน) */
-  private async unchanged<T extends { id: string; name: string; title?: string }>(what: "template" | "view", read: () => Promise<T[]>, id: string, patch: { name?: string; title?: string }, from: { name: string; title?: string }): Promise<void> {
+  private async unchanged<T extends { id: string; name: string; title?: string }>(what: "template" | "view", read: () => Promise<T[]>, id: string, patch: { name?: string; title?: string }, from: { name: string; title?: string }): Promise<T> {
     await this.queue;
     const now = (await read()).find((x) => x.id === id); // อ่านไม่ได้ = โยน ไม่ส่ง
     if (!now) {
@@ -385,9 +404,11 @@ export class SettingsStore {
     }
     for (const k of ["name", "title"] as const) {
       if (patch[k] === undefined || now[k] === from[k] || now[k] === patch[k]) continue;
+      this.keys.delete(`${what}|${id}`); // รู้แล้วว่าฐานเป็นของเขา: คีย์ของครั้งก่อนจะได้ผลเก่า
       void this.load(true);
       throw new NameClashError({ name: now.name, title: now.title }, now[k] ?? "");
     }
+    return now;
   }
   /** op templates.cards.update — ส่งเฉพาะช่องที่เปลี่ยน · `from` = ค่าตอนเปิดแผ่น */
   async editTemplate(id: string, to: { name: string; title: string; detail?: string }, from: { name: string; title: string }): Promise<void> {
@@ -416,8 +437,15 @@ export class SettingsStore {
   /** op views.update (ชื่ออย่างเดียว ตัวกรองไม่ถูกแตะ) */
   async renameView(id: string, name: string, from: string): Promise<void> {
     if (name === from || !this.mayView(id)) return;
-    await this.unchanged("view", this.deps.api.views!, id, { name }, { name: from });
-    return this.typed({ what: "views", at: `view|${id}`, sig: name, play: viewsOf((x) => x.map((q) => (q.id === id ? { ...q, name } : q))), send: (key) => this.deps.api.renameView!(id, name, key), land: (r) => viewsOf((x) => x.map((q) => (q.id === id ? r : q))) });
+    const read = this.deps.api.views!;
+    // เป็นชื่อนั้นอยู่แล้ว (คำตอบครั้งก่อนหาย) = จบ
+    if ((await this.unchanged("view", read, id, { name }, { name: from })).name === name) return void this.load(true);
+    const again = this.keys.get(`view|${id}`)?.sig === name; // คีย์เดิม: คำตอบอาจเป็นผลเก่า ⇒ อ่านของจริงก่อนบอกว่าสำเร็จ
+    await this.typed({ what: "views", at: `view|${id}`, sig: name, play: viewsOf((x) => x.map((q) => (q.id === id ? { ...q, name } : q))), send: (key) => this.deps.api.renameView!(id, name, key), land: (r) => viewsOf((x) => x.map((q) => (q.id === id ? r : q))) });
+    const now = again ? (await read()).find((x) => x.id === id) : undefined;
+    if (!now || now.name === name) return;
+    void this.load(true);
+    throw new NameClashError({ name: now.name }, now.name);
   }
   /** op views.delete — ผู้เรียกถามยืนยันแล้ว (ไม่มีคำสั่งกู้) */
   dropView(id: string): void {

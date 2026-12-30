@@ -179,6 +179,9 @@ export function shotSeed({ now, who = "u1", edit = "" }) {
     if (edit === "k7g-plain" || edit === "k7g-nodue") r1.recurrenceRule = null;
     if (edit === "k7g-nodue") Object.assign(r1, { dueAt: null, reminderMinutesBefore: null });
     if (edit === "k7g-spent") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: null }); // เวลาเตือนที่เก็บอยู่ผ่านไปแล้ว
+    // K7i: "-told" เซิร์ฟเวอร์บอกว่าเตือนกำหนดส่งนี้ไปแล้ว · "-kid" ใบจากงานซ้ำที่ยังรอใบเตือน
+    if (edit === "k7g-told") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: null, reminderSentAt: at("2026-12-22T18:00:00") });
+    if (edit === "k7g-kid") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: null, recurrenceParentId: "r2", recurrenceKey: "r2.2026-12-23", createdAt: at("2026-12-23T03:00:00") });
     if (edit === "k7g-early") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: "FREQ=DAILY", dueAt: at("2026-12-28T18:00:00"), startAt: at("2026-12-26T00:00:00") });
     if (edit === "k7g-odd") Object.assign(r1, { reminderMinutesBefore: 10080, recurrenceRule: "FREQ=DAILY;INTERVAL=3", dueAt: at("2026-12-31T18:00:00") });
     if (edit === "k7g-born") Object.assign(r1, { recurrenceRule: null, recurrenceParentId: "r2" });

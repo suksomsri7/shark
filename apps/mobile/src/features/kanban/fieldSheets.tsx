@@ -9,7 +9,7 @@ import { addMonths, dayOfIso, dayOfMs, monthYear, ymOf } from "@/src/lib/cal-dat
 import { useTheme } from "@/src/theme/index";
 import { Ask, ErrorLine, useSubmit } from "./boardSheets";
 import { Choice, H2 } from "./cardSheets";
-import { staleChoice, type CardData } from "./cardStore";
+import { FieldTakenError, staleChoice, type CardData } from "./cardStore";
 import { MonthDays } from "./DayGrid";
 import { dateValue, editText, TEXT_MAX, typedNumber, typedText, type CardField, type FieldValue } from "./fieldValue";
 import { useKbT, type KbKey } from "./strings";
@@ -52,7 +52,8 @@ function TypeField({ ctl, f, onClose }: Props) {
   const { c } = useTheme();
   const t = useKbT();
   const pad = useSheetPad();
-  const [was] = useState(f.value); // คนอื่นแก้ระหว่างเปิดแผ่น: กดบันทึกโดยไม่ได้พิมพ์ต้องไม่ทับ
+  const [was, setWas] = useState(f.value); // คนอื่นแก้ระหว่างเปิดแผ่น: กดบันทึกโดยไม่ได้พิมพ์ต้องไม่ทับ
+  const [seen, setSeen] = useState(() => ctl.store?.seeField(f.id)); // รุ่นที่เห็นตอนเปิดแผ่น
   const [kept] = useState(() => ctl.keptField(f.id)); // ที่พิมพ์ไว้คราวก่อนแล้วบันทึกไม่สำเร็จ
   const [text, setText] = useState(kept ?? editText(was));
   const [bad, setBad] = useState<KbKey | null>(null);
@@ -66,7 +67,13 @@ function TypeField({ ctl, f, onClose }: Props) {
   const send = (value: FieldValue) => {
     last.current.sent = true;
     void run(async () => {
-      await ctl.store?.setField(f.id, value, true);
+      await ctl.store?.setField(f.id, value, true, seen).catch((e) => {
+        if (e instanceof FieldTakenError) {
+          setSeen(e.seen); // บอกของเขาแล้ว กดอีกครั้ง = ใช้ของเรา
+          setWas(e.now.value);
+        }
+        throw e;
+      });
       last.current.sent = false;
       last.current.keep(f.id, null);
     }, () => {});

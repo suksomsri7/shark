@@ -8,7 +8,7 @@ import { useAuth } from "@/src/lib/auth-context";
 import { cardWrites, kanbanApi, kanbanSystems, fileNoText, kbErrorText, kbLoadFail, newKey, type KbLabel, type KbLoadFail, type Scope } from "./api";
 import { emitChanged, emitDated, emitLate, onChanged, onLate } from "./bus";
 import type { BoardFetch } from "./boardStore";
-import { CardStore, GoneError, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
+import { CardStore, FieldTakenError, GoneError, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
 import { editOver, notesOf, parkEdit, returnComment, returnEdit, startEdit, stopEdit, takeComment, takeEdit } from "./drafts";
 import type { Picked } from "./files";
 import { lateText } from "./lateText";
@@ -109,7 +109,7 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
     case "denied":
       return { text: t(DENIED[n.what]), bad: true };
     case "failed":
-      return { text: [kbErrorText(n.error), (n.n ?? 1) > 1 ? t("unsavedN", { n: n.n! }) : ""].filter(Boolean).join(" · "), bad: true };
+      return { text: [kbErrorText(n.error), (n.n ?? 1) > 1 ? t("unsavedN", { n: n.n! }) : ""].filter(Boolean).join(" · "), bad: true, ...(n.error instanceof FieldTakenError ? { long: true } : {}) };
   }
 }
 /** โหลดบอร์ดไม่ได้ (เน็ตสะดุด บอร์ดใหญ่) แต่การ์ดบอกคอลัมน์มาแล้ว ⇒ เปิดการ์ดได้ แค่ไม่รู้ลำดับในคอลัมน์

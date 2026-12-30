@@ -7,15 +7,16 @@ import { getLang, type Lang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
 import type { ArchApi } from "./archiveStore";
 import type { BoardFetch, ManageApi, ManyApi, ManyResult } from "./boardStore";
-import type { ApiMoved, CardApi, CardInfo, Person } from "./cardStore";
+import { FieldTakenError, type ApiMoved, type CardApi, type CardInfo, type Person } from "./cardStore";
 import { boardViewOf, type ApiBoardView, type BoardViewsApi } from "./boardViews";
 import { allCalOf, allCalQuery, boardCalOf, boardCalQuery, type AllCal, type ApiAllCal, type ApiBoardCal, type CalData, type CalQuery } from "./calView";
+import { fieldText } from "./fieldValue";
 import { blockOf } from "./gate";
 import { FILE_MAX_MB, FileError, FILES_PER_CARD, bodyOf, UPLOAD_MS, type FileNo } from "./files";
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
-import { CALL_MS, inProgress, isUnknownOp, ShelvedError, SLOW_CALL_MS, statusOf, withDeadline } from "./net";
+import { CALL_MS, clashed, inProgress, isUnknownOp, ShelvedError, SLOW_CALL_MS, statusOf, withDeadline } from "./net";
 import type { ApiView, OvPage, ViewsApi } from "./overview";
 import type { Dates, Truth } from "./planStore";
 import { named } from "./people";
@@ -84,10 +85,16 @@ async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortS
 const FILE_NO: Record<FileNo, KbKey> = { type: "fileType", big: "fileBig", empty: "fileEmpty", full: "fileFull", gone: "fileGone", heic: "fileHeic", broken: "fileBroken", left: "fileLeft" };
 /** เหตุที่แนบไฟล์ไม่ได้ เป็นภาษาคน พร้อมขีดจำกัดจริง */
 export const fileNoText = (lang: Lang, why: FileNo): string => kbTranslate(lang, FILE_NO[why], { mb: FILE_MAX_MB, max: FILES_PER_CARD });
+/** ค่าของช่องในข้อความ (ช่องข้อความยาวได้ 500) */
+const TAKEN_MAX = 60;
 /** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน เช่น "คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน") · `other` = ใช้เมื่อเซิร์ฟเวอร์ไม่มีข้อความที่ขึ้นจอได้ */
 export function kbErrorText(e: unknown, other: KbKey = "failed"): string {
   const lang = getLang();
   if (e instanceof ShelvedError) return kbTranslate(lang, "shelfHere");
+  if (e instanceof FieldTakenError) {
+    const x = fieldText(e.now, lang);
+    return x === "—" ? kbTranslate(lang, "fieldTakenEmpty") : kbTranslate(lang, "fieldTaken", { x: x.length > TAKEN_MAX ? `${x.slice(0, TAKEN_MAX)}…` : x });
+  }
   if (e instanceof FieldClashError) return kbTranslate(lang, "fieldClashLate");
   if (e instanceof ItemGoneError) return kbTranslate(lang, e.what === "template" ? "tplGone" : "viewGone");
   if (e instanceof ViewGoneError) return kbTranslate(lang, "viewGone");
@@ -103,8 +110,8 @@ export function kbErrorText(e: unknown, other: KbKey = "failed"): string {
   if (e.code === "idempotency_outcome_unknown") return kbTranslate(lang, "notSure");
   if (e.code.startsWith("idempotency_")) return kbTranslate(lang, "failed");
   const own = lang === "en" ? (e instanceof KanbanApiError ? e.messageEn : undefined) : e.detail;
-  // ข้อความที่เขียนให้ผู้เชื่อมต่อ API ("… POST /cards/{id}/move") ห้ามถึงจอ
-  return own && !/\b(GET|POST|PATCH|PUT|DELETE) \//.test(own) ? own : kbTranslate(lang, other);
+  // ข้อความที่เขียนให้ผู้เชื่อมต่อ API ("… POST /cards/{id}/move" · "`details` holds …") ห้ามถึงจอ
+  return own && !/\b(GET|POST|PATCH|PUT|DELETE) \/|`/.test(own) ? own : kbTranslate(lang, own?.includes("`") && clashed(e) ? "changedFirst" : other);
 }
 
 /** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */
@@ -162,7 +169,7 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
     /** op cards.recurrence.set */
     setRepeat: (rule, key) => w("PUT", `${c}/recurrence`, key, { rule }),
     /** op cards.fields.set */
-    setField: async (fieldId, value, key) => cardFieldOf(await w<ApiCardField>("PUT", `${c}/fields/${id(fieldId)}`, key, { value })),
+    setField: async (fieldId, value, key, version) => cardFieldOf(await w<ApiCardField>("PUT", `${c}/fields/${id(fieldId)}`, key, { value, ...(version ? { ifContentVersion: version } : {}) })),
     /** op cards.reopen · null = เซิร์ฟเวอร์ยังไม่มีคำสั่งนี้ */
     reopen: (key) => caps.withFallback<{ columnId: string; columnName: string } | null>("cards.reopen", () => w("POST", `${c}/reopen`, key), async () => null),
     // คำขอที่เซิร์ฟเวอร์ไม่รู้จักไม่ถึงชั้นกันซ้ำ ⇒ ทางเดิมใช้คีย์เดียวกันได้
@@ -345,8 +352,11 @@ export const kanbanApi = {
   move: (scope: Scope, cardId: string, toColumnId: string, anchors: Anchors, key: string) =>
     call<{ columnId: string; completedAt: string | null; placedAt?: "between" | "end"; undoToken?: string | null }>("POST", `/cards/${id(cardId)}/move`, { scope, key, body: { toColumnId, ...anchors } }),
   /** op cards.create */
-  create: async (scope: Scope, boardId: string, columnId: string, title: string, key: string): Promise<KbCard> =>
-    slim(await call<ApiCard>("POST", `/boards/${id(boardId)}/cards`, { scope, key, body: { columnId, title } })),
+  create: (scope: Scope, boardId: string, columnId: string, title: string, key: string): Promise<KbCard & { replayed?: true }> =>
+    withDeadline(CALL_MS, async (signal) => {
+      const r = await send<ApiCard>("POST", `/boards/${id(boardId)}/cards`, { scope, key, body: { columnId, title } }, signal);
+      return { ...slim(r.data), ...(r.replayed ? { replayed: true as const } : {}) };
+    }),
   /** op cards.createFromTemplate · title ไม่ส่ง = ชื่อในแม่แบบ */
   fromTemplate: (scope: Scope, templateId: string, columnId: string, title: string | undefined, key: string): Promise<{ card: KbCard; replayed: boolean }> =>
     withDeadline(CALL_MS, async (signal) => {
@@ -537,7 +547,7 @@ export function settingsApi(scope: Scope, boardId: string, parts: SetParts): Set
     dropLabel: (labelId, key) => w("DELETE", `/labels/${id(labelId)}`, key),
     /** op fields.create / .update / .delete / .reorder (ผู้ดูแลบอร์ด) */
     addField: async ({ name, kind, options, show }, key) => setFieldOf(await w<ApiSetField>("POST", `${b}/fields`, key, { name, type: kind, ...(options ? { options } : {}), showOnCard: show })),
-    editField: async (fieldId, { name, options, show }, key) => setFieldOf(await w<ApiSetField>("PATCH", `/fields/${id(fieldId)}`, key, { ...(name === undefined ? {} : { name }), ...(options ? { options } : {}), ...(show === undefined ? {} : { showOnCard: show }) })),
+    editField: async (fieldId, { name, options, show }, key, version) => setFieldOf(await w<ApiSetField>("PATCH", `/fields/${id(fieldId)}`, key, { ...(name === undefined ? {} : { name }), ...(options ? { options } : {}), ...(show === undefined ? {} : { showOnCard: show }), ...(version ? { ifContentVersion: version } : {}) })),
     dropField: (fieldId, key) => w("DELETE", `/fields/${id(fieldId)}`, key),
     orderFields: (fieldIds, key) => w("PUT", `${b}/fields/order`, key, { fieldIds }),
     templates: () => cardTemplates(scope, boardId),
