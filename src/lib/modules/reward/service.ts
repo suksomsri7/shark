@@ -203,10 +203,15 @@ export async function fulfillRedemption(
   if (r.status === "FULFILLED") return { ok: true }; // idempotent
   if (r.status === "CANCELLED") return { ok: false, reason: "รายการนี้ถูกยกเลิกแล้ว" };
   // guard PENDING → FULFILLED แบบอะตอมมิก (กันแข่งกันกด)
-  await prisma.rewardRedemption.updateMany({
+  const claimed = await prisma.rewardRedemption.updateMany({
     where: { id: redemptionId, tenantId, systemId: rewardSystemId, status: "PENDING" },
     data: { status: "FULFILLED" },
   });
+  if (claimed.count === 0) {
+    // แย่งไม่ได้: อีกคนส่งมอบไปก่อน (ok) หรือถูกยกเลิกคืนแต้มพอดี (ห้ามให้ของ) — ตอบตามสถานะจริง
+    const now = await prisma.rewardRedemption.findFirst({ where: { id: redemptionId, tenantId }, select: { status: true } });
+    if (now?.status !== "FULFILLED") return { ok: false, reason: "รายการนี้ถูกยกเลิกแล้ว" };
+  }
   return { ok: true };
 }
 
