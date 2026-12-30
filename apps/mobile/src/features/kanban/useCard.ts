@@ -9,7 +9,7 @@ import { cardWrites, kanbanApi, kanbanSystems, fileNoText, kbErrorText, kbLoadFa
 import { emitChanged, emitDated, emitLate, onChanged, onLate } from "./bus";
 import type { BoardFetch } from "./boardStore";
 import { CardStore, FieldTakenError, GoneError, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
-import { editOver, notesOf, parkEdit, returnComment, returnEdit, startEdit, stopEdit, takeComment, takeEdit } from "./drafts";
+import { editOver, notesOf, parkEdit, returnComment, returnEdit, startEdit, stopEdit, takeComment, takeEdit, type KeptField } from "./drafts";
 import type { Picked } from "./files";
 import { lateText } from "./lateText";
 import { movedText } from "./movedText";
@@ -377,11 +377,11 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       box.store.dropComment(id);
     },
     /** ที่พิมพ์ในช่องข้อมูลแล้วยังไม่ได้บันทึก · null = ไม่มี */
-    keptField: (id: string): string | null => box?.notes.fields.get(id) ?? null,
-    keepField: (id: string, text: string | null) => {
-      if (!box || (box.notes.fields.get(id) ?? null) === text) return;
-      if (text === null) box.notes.fields.delete(id);
-      else box.notes.fields.set(id, text);
+    keptField: (id: string): KeptField | null => box?.notes.fields.get(id) ?? null,
+    keepField: (id: string, kept: KeptField | null) => {
+      if (!box || (!kept && !box.notes.fields.has(id))) return;
+      if (!kept) box.notes.fields.delete(id);
+      else box.notes.fields.set(id, kept);
       box.patch((s) => ({ rev: s.rev + 1 }));
     },
     /** ปิดแผ่นไปก่อนแล้วคำขอล้ม */

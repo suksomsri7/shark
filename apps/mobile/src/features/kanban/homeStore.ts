@@ -20,6 +20,8 @@ export type HomeNotice =
   | { kind: "undone" }
   | { kind: "placed"; board: string }
   | { kind: "noted" }
+  /** คำสั่งครั้งก่อนที่ไม่ได้คำตอบจดไว้แล้ว ครั้งนี้ไม่ได้สร้างอะไร (ใบนั้นอาจถูกย้ายหรือเก็บไปแล้ว) */
+  | { kind: "notedBefore" }
   | { kind: "added"; col: string }
   | { kind: "denied"; what: "tick" | "add" }
   | { kind: "failed"; error: unknown };
@@ -59,8 +61,8 @@ export type HomeApi = {
   canMake?(systemId: string): boolean | null;
   /** inbox.quickAdd รับรายละเอียด */
   canNote?(): boolean;
-  note(systemId: string, title: string, key: string, note?: string): Promise<Omit<InboxItem, "systemId">>;
-  create(to: Place, task: NewTask, key: string): Promise<{ id: string }>;
+  note(systemId: string, title: string, key: string, note?: string): Promise<Omit<InboxItem, "systemId"> & { replayed?: true }>;
+  create(to: Place, task: NewTask, key: string): Promise<{ id: string; /** คำตอบเดิมของคีย์นี้ */ replayed?: true }>;
 };
 export type HomeDeps = {
   api: HomeApi;
@@ -106,6 +108,8 @@ export class HomeStore {
   /** ทิ้งที่ส่งไปแล้ว ยังย้อนได้ · gone = เซิร์ฟเวอร์ทิ้งแล้ว (หรือไม่แน่ใจ) ต้องสั่งเปิดคืน */
   private tossed: { item: InboxItem; undo: HomeUndo; undone: boolean; gone: Promise<boolean> } | null = null;
   private wantCounts = false;
+  /** คีย์ที่เคยส่งแล้ว (แผ่นใช้คีย์เดิมเมื่อไม่รู้ผลครั้งก่อน — net.ts addAttempt) */
+  private tried = new Set<string>();
 
   constructor(private readonly deps: HomeDeps) {
     this.data = this.view();
@@ -573,9 +577,19 @@ export class HomeStore {
   async add(to: Place | null, task: NewTask, key: string): Promise<void> {
     const sect: Sect = to ? "tasks" : "inbox";
     this.begin([sect]);
+    const again = this.tried.has(key);
+    this.tried.add(key);
+    /** ครั้งก่อนลงไปแล้ว: ไม่วางแถวเอง ตามของจริง */
+    const before = (x: { id: string; replayed?: true }): boolean => {
+      if (!again || !(x.replayed || this.base[sect]?.some((y) => y.id === x.id))) return false;
+      this.stale.add(sect);
+      this.say({ kind: "notedBefore" });
+      return true;
+    };
     try {
       if (to) {
         const made = await this.deps.api.create(to, task, key);
+        if (before(made)) return this.deps.onWritten(to.boardId);
         if (task.assigneeUserId && task.assigneeUserId === this.deps.me && this.base.tasks) {
           const ord = Math.max(-1, ...this.base.tasks.map((x) => x.ord)) + 1;
           this.base.tasks = [...this.base.tasks.filter((x) => x.id !== made.id), { id: made.id, title: task.title, boardId: to.boardId, boardName: to.boardName, columnName: to.columnName, dueAt: task.dueAt, systemId: to.systemId, ord }];
@@ -584,7 +598,9 @@ export class HomeStore {
         this.say({ kind: "added", col: `${to.boardName} · ${to.columnName}` });
       } else {
         const systemId = this.systems?.[0]?.id ?? "";
-        const made = { ...(await (task.description ? this.deps.api.note(systemId, task.title, key, task.description) : this.deps.api.note(systemId, task.title, key))), systemId };
+        const { replayed, ...item } = await (task.description ? this.deps.api.note(systemId, task.title, key, task.description) : this.deps.api.note(systemId, task.title, key));
+        const made = { ...item, systemId };
+        if (before({ id: made.id, replayed })) return;
         this.base.inbox = this.base.inbox && [made, ...this.base.inbox.filter((x) => x.id !== made.id)];
         this.say({ kind: "noted" });
       }

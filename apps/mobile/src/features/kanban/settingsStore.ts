@@ -91,7 +91,8 @@ export const unitShown = (d: Pick<SetBase, "unitId" | "unitName" | "units">): bo
 /** ส่งไม่ถึงคิว (เน็ตหลุดก่อนหน้า) */
 class Dropped extends Error {}
 type Play = (b: SetBase) => SetBase;
-type Write<T> = { what: SetWhat; /** ของชิ้นเดียวกัน (คีย์กันซ้ำผูกกับชิ้น) */ at: string; sig: string; play: Play; send: (key: string) => Promise<T>; land?: (r: T) => Play; /** ผู้เรียกแสดงข้อผิดพลาดเอง */ quiet?: boolean; /** ต้องอ่านของจริงหลังสำเร็จ (กระทบสิทธิ์ของตัวเอง · ยังไม่รู้บทบาทในร้านของคนที่เพิ่ม) */ reread?: boolean };
+type Wrote = { name?: string; title?: string; options?: FieldOptions; show?: boolean };
+type Write<T> = { what: SetWhat; /** ของชิ้นเดียวกัน (คีย์กันซ้ำผูกกับชิ้น) */ at: string; sig: string; play: Play; send: (key: string) => Promise<T>; land?: (r: T) => Play; /** ผู้เรียกแสดงข้อผิดพลาดเอง */ quiet?: boolean; /** ค่าที่เขียน (แผ่นแก้) — ไม่รู้ผลแล้วพบค่านี้บนเซิร์ฟเวอร์ = ของเราเอง */ wrote?: Wrote; /** ต้องอ่านของจริงหลังสำเร็จ (กระทบสิทธิ์ของตัวเอง · ยังไม่รู้บทบาทในร้านของคนที่เพิ่ม) */ reread?: boolean };
 const membersOf = (fn: (l: Member[]) => Member[]): Play => (b) => (b.members ? { ...b, members: fn(b.members) } : b);
 const labelsOf = (fn: (l: SetLabel[]) => SetLabel[]): Play => (b) => (b.labels ? { ...b, labels: fn(b.labels) } : b);
 const fieldsOf = (fn: (l: SetField[]) => SetField[]): Play => (b) => (b.fields ? { ...b, fields: fn(b.fields) } : b);
@@ -116,6 +117,8 @@ export class NameClashError extends Error {
 /** รวมตัวเลือกสามทาง: รายการล่าสุด − ที่เราเอาออก + ที่เราเพิ่ม */
 export const mergeChoices = (was: readonly string[], mine: readonly string[], latest: readonly string[]): string[] => [...latest.filter((x) => mine.includes(x) || !was.includes(x)), ...mine.filter((x) => !latest.includes(x) && !was.includes(x))];
 const sameOptions = (a: FieldOptions, b: FieldOptions): boolean => JSON.stringify([a.choices ?? [], a.unit ?? "", a.decimals ?? null]) === JSON.stringify([b.choices ?? [], b.unit ?? "", b.decimals ?? null]);
+/** เซิร์ฟเวอร์เป็นอย่างที่เราเขียนครั้งนั้นอยู่ */
+const landed = (x: Wrote, now: Wrote): boolean => (x.name === undefined || x.name === now.name) && (x.title === undefined || x.title === now.title) && (!x.options || (!!now.options && sameOptions(x.options, now.options))) && (x.show === undefined || x.show === now.show);
 /** กำลังสร้าง ยังไม่มี id จริง */
 export const isFresh = (x: { id: string }): boolean => x.id.startsWith("new-");
 /** สลับกับช่องข้าง ๆ · อยู่สุดแล้วหรือช่องข้าง ๆ ยังสร้างไม่เสร็จ = ไม่ขยับ */
@@ -156,6 +159,8 @@ export class SettingsStore {
   private last = new Map<string, { sig: string; done: Promise<unknown | null> }>();
   /** ส่งแล้วไม่ได้คำตอบ: ทำแบบเดิมซ้ำใช้คีย์เดิม · ทำอย่างอื่นกับชิ้นนั้น = ทิ้งคีย์ */
   private keys = new Map<string, { sig: string; key: string }>();
+  /** ค่าที่ส่งแล้วไม่รู้ผล — อยู่ต่อหลังโหลดใหม่ (แผ่นที่เปิดค้างยังถือค่าก่อนหน้า) จนสำเร็จ หรือเซิร์ฟเวอร์เป็นค่าอื่น */
+  private doubts = new Map<string, Wrote[]>();
 
   constructor(private readonly deps: SetDeps) {}
   setAlive(on: boolean): void {
@@ -213,6 +218,11 @@ export class SettingsStore {
     this.info = { role, viewerCan };
     this.base = base;
     this.keys.clear(); // เห็นของจริงแล้ว ครั้งต่อไปเป็นคำสั่งใหม่
+    for (const [at, l] of this.doubts) {
+      const [what, id] = at.split("|");
+      const now: Wrote | undefined = (what === "field" ? base.fields : what === "template" ? base.templates : base.views)?.find((x) => x.id === id);
+      if (!now || !l.some((x) => landed(x, now))) this.doubts.delete(at);
+    }
     this.deps.onLoadError(null);
     this.emit();
   }
@@ -245,13 +255,17 @@ export class SettingsStore {
         if (gen !== this.gen || this.denied || this.deps.shut.has(w.what)) throw new Dropped();
         const r = await sendKeyed(() => w.send(key), this.deps.sleep);
         this.base = (w.land?.(r) ?? w.play)(this.base!);
+        if (w.wrote) this.doubts.delete(w.at);
         if (w.reread) this.stale = true;
         this.deps.onWritten();
         return null;
       } catch (e) {
         this.stale = true;
         if (e instanceof Dropped) return e;
-        if (unanswered(e) || inProgress(e)) this.keys.set(w.at, { sig: w.sig, key });
+        if (unanswered(e) || inProgress(e)) {
+          this.keys.set(w.at, { sig: w.sig, key });
+          if (w.wrote) this.doubts.set(w.at, [...(this.doubts.get(w.at) ?? []), w.wrote]);
+        }
         if (unanswered(e)) this.gen++; // เน็ตตาย: ที่ค้างคิวไม่ต้องรอหมดเวลาทีละคำสั่ง
         if (statusOf(e) === 403 || isUnknownOp(e)) this.deny(w.what, e);
         else if (!w.quiet || !this.alive) this.say({ kind: "failed", error: e });
@@ -355,16 +369,23 @@ export class SettingsStore {
   /** op fields.update — ส่งเฉพาะช่องที่เปลี่ยน · `options` แทนของเดิมทั้งก้อน ⇒ ผู้เรียกส่งครบ */
   async editField(id: string, f: Pick<NewField, "name" | "options" | "show">, /** ค่าตอนเปิดแผ่น ⇒ อ่านของจริงก่อน ส่วนที่เราแก้ถูกคนอื่นเปลี่ยนไปแล้ว = ไม่ส่ง · ส่งพร้อมรุ่นที่เพิ่งอ่าน (รุ่นก่อนไม่มี = เหลือช่องแคบ ๆ ระหว่างอ่านกับเขียน) */ from?: Pick<SetField, "name" | "options" | "show">): Promise<void> {
     let version: string | undefined;
-    const renamed = !!from && f.name !== from.name;
-    const chosen = !!from && !!f.options && !sameOptions(f.options, from.options);
-    if (from && (renamed || chosen || f.show !== from.show)) {
+    let renamed = !!from && f.name !== from.name;
+    let chosen = !!from && !!f.options && !sameOptions(f.options, from.options);
+    const mine = this.doubts.get(`field|${id}`) ?? [];
+    if (from && (renamed || chosen || f.show !== from.show || mine.length)) {
       await this.queue; // คำสั่งของเราเองที่ค้างอยู่ลงก่อน ไม่งั้นดูเหมือนคนอื่นแก้
       const now = (await this.deps.api.read()).fields?.find((x) => x.id === id); // อ่านไม่ได้ = โยน ไม่ส่ง
       if (now) {
+        // ครั้งก่อนของเราลงไปแล้วแต่คำตอบหาย = เริ่มจากของนั้น (พิมพ์กลับเป็นค่าเดิม = ต้องส่ง) ไม่ใช่คนอื่นแก้
+        const own = mine.find((x) => landed(x, now));
+        if (own) from = { ...from, ...own };
+        renamed = f.name !== from.name;
+        chosen = !!f.options && !sameOptions(f.options, from.options);
         // เป็นแบบที่จะเขียนอยู่แล้ว (คำตอบครั้งก่อนหาย) = จบ ไม่โทษคนอื่น
         if ((!renamed || now.name === f.name) && (!chosen || sameOptions(now.options, f.options!)) && (f.show === from.show || now.show === f.show)) return void this.load(true);
         const taken = chosen && !sameOptions(now.options, from.options) ? new FieldClashError(now.options) : renamed && now.name !== from.name && now.name !== f.name ? new NameClashError({ name: now.name }, now.name) : null;
         if (taken) {
+          this.doubts.delete(`field|${id}`); // ผู้ใช้เห็นของเขาแล้ว
           this.keys.delete(`field|${id}`); // รู้แล้วว่าฐานเป็นของเขา: คีย์เก่าจะได้ผลเก่า
           void this.load(true);
           throw taken;
@@ -381,7 +402,7 @@ export class SettingsStore {
     if (!Object.keys(patch).length) return;
     const sig = JSON.stringify(version ? [patch, version] : patch);
     const again = this.keys.get(`field|${id}`)?.sig === sig; // คีย์เดิม: คำตอบอาจเป็นผลเก่า ⇒ อ่านของจริงก่อนบอกว่าสำเร็จ
-    await this.typed({ what: "fields", at: `field|${id}`, sig, play: fieldsOf((x) => x.map((q) => (q.id === id ? { ...q, ...patch } : q))), send: (key) => this.deps.api.editField!(id, patch, key, version), land: (r) => fieldsOf((x) => x.map((q) => (q.id === id ? r : q))) });
+    await this.typed({ what: "fields", at: `field|${id}`, sig, wrote: patch, play: fieldsOf((x) => x.map((q) => (q.id === id ? { ...q, ...patch } : q))), send: (key) => this.deps.api.editField!(id, patch, key, version), land: (r) => fieldsOf((x) => x.map((q) => (q.id === id ? r : q))) });
     const now = again ? (await this.deps.api.read()).fields?.find((x) => x.id === id) : undefined;
     if (!now || ((!patch.options || sameOptions(now.options, patch.options)) && (patch.name === undefined || now.name === patch.name))) return;
     void this.load(true);
@@ -403,7 +424,8 @@ export class SettingsStore {
       throw gone;
     }
     for (const k of ["name", "title"] as const) {
-      if (patch[k] === undefined || now[k] === from[k] || now[k] === patch[k]) continue;
+      if (patch[k] === undefined || now[k] === from[k] || now[k] === patch[k] || this.doubts.get(`${what}|${id}`)?.some((x) => x[k] === now[k])) continue;
+      this.doubts.delete(`${what}|${id}`);
       this.keys.delete(`${what}|${id}`); // รู้แล้วว่าฐานเป็นของเขา: คีย์ของครั้งก่อนจะได้ผลเก่า
       void this.load(true);
       throw new NameClashError({ name: now.name, title: now.title }, now[k] ?? "");
@@ -416,7 +438,7 @@ export class SettingsStore {
     if (!Object.keys(patch).length || !this.can().templates) return;
     await this.unchanged("template", this.deps.api.templates!, id, patch, from);
     const { detail: _, ...seen } = patch;
-    return this.typed({ what: "templates", at: `template|${id}`, sig: JSON.stringify(patch), play: templatesOf((x) => x.map((q) => (q.id === id ? { ...q, ...seen } : q))), send: (key) => this.deps.api.editTemplate!(id, patch, key), land: (r) => templatesOf((x) => x.map((q) => (q.id === id ? r : q))) });
+    return this.typed({ what: "templates", at: `template|${id}`, sig: JSON.stringify(patch), wrote: seen, play: templatesOf((x) => x.map((q) => (q.id === id ? { ...q, ...seen } : q))), send: (key) => this.deps.api.editTemplate!(id, patch, key), land: (r) => templatesOf((x) => x.map((q) => (q.id === id ? r : q))) });
   }
   /** op templates.cards.delete — ผู้เรียกถามยืนยันแล้ว (ไม่มีคำสั่งกู้) */
   dropTemplate(id: string): void {
@@ -441,7 +463,7 @@ export class SettingsStore {
     // เป็นชื่อนั้นอยู่แล้ว (คำตอบครั้งก่อนหาย) = จบ
     if ((await this.unchanged("view", read, id, { name }, { name: from })).name === name) return void this.load(true);
     const again = this.keys.get(`view|${id}`)?.sig === name; // คีย์เดิม: คำตอบอาจเป็นผลเก่า ⇒ อ่านของจริงก่อนบอกว่าสำเร็จ
-    await this.typed({ what: "views", at: `view|${id}`, sig: name, play: viewsOf((x) => x.map((q) => (q.id === id ? { ...q, name } : q))), send: (key) => this.deps.api.renameView!(id, name, key), land: (r) => viewsOf((x) => x.map((q) => (q.id === id ? r : q))) });
+    await this.typed({ what: "views", at: `view|${id}`, sig: name, wrote: { name }, play: viewsOf((x) => x.map((q) => (q.id === id ? { ...q, name } : q))), send: (key) => this.deps.api.renameView!(id, name, key), land: (r) => viewsOf((x) => x.map((q) => (q.id === id ? r : q))) });
     const now = again ? (await read()).find((x) => x.id === id) : undefined;
     if (!now || now.name === name) return;
     void this.load(true);

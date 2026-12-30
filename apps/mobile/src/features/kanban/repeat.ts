@@ -125,6 +125,7 @@ export function nextRepeat(rule: string, dueMs: number, now: number): string | n
 }
 
 // ───────── คำอธิบายใต้แถว ─────────
+const dayNo = (ms: number): number => Math.floor((ms + BKK) / DAY);
 const dayTime = (ms: number, lang: CalLang): string => {
   const d = new Date(ms + BKK);
   return `${shortDate(d.toISOString().slice(0, 10), lang)} ${minuteText(d.getUTCHours() * 60 + d.getUTCMinutes())}`;
@@ -144,7 +145,11 @@ export function remindNote(dueMs: number, min: number | null, now: number, done:
   const { at, past } = remindAt(dueMs, min, now);
   const reach = min > REMIND_REACH ? t("remindReach") : "";
   // ใบที่เกิดจากงานซ้ำและเลยเวลาเตือนตั้งแต่เกิด รอเวลาของร้าน ไม่ใช่รอบถัดไป (คนแก้วัน/เตือนเอง = รอบถัดไป) — แอปไม่รู้เวลาเปิดร้าน
-  if (!moved && told.reminded === null && told.born && past && min === told.min && bornLate(dueMs, min)) return [t("remindBorn"), reach].filter(Boolean).join(" · ");
+  //   เลยกำหนดส่งแล้ว: ใบเตือนออกไปแล้วหรือไม่ออกเลย (ส่งก่อนร้านเปิด) ⇒ ไม่พูดถึงใบเตือน · เลยเกินหนึ่งวัน ตัวกวาดข้ามใบแบบนี้แม้คนแก้การเตือน
+  if (told.reminded === null && told.born && past && bornLate(dueMs, min)) {
+    if (!moved && min === told.min) return dueMs <= now ? null : [t("remindBorn"), reach].filter(Boolean).join(" · ");
+    if (dueMs + DAY < now && savedDue !== null && dayNo(savedDue) === dayNo(dueMs)) return null;
+  }
   const justPast = savedDue !== null && told.min != null && remindAt(savedDue, told.min, now).past;
   const sure = moved || dueMs - now > REMIND_REACH * 60_000 || (told.reminded === null && !justPast);
   const x = past ? t("remindNext", { d: dayTime(Math.floor(now / HOUR) * HOUR + HOUR, lang) }) : t("remindWhen", { d: dayTime(at, lang) });

@@ -1679,6 +1679,21 @@ const K7I = [
   ...two7f("added-before", { k7e: true, k7f: true, k7h: true, srv7e: "next", route: `${BV}&col=1`, seed7e: "k7h", fail: { "POST /boards/b1/cards": "lost1" }, expect: "การ์ดนี้ถูกเพิ่มไว้แล้ว", steps: [...add7h, { fill: ["kanban.add.title", "ล้างถังเก่า"] }, { tap: "kanban.add.submit" }, { wait: "kanban.add.error" }, { sleep: 700 }, { tap: "kanban.add.submit" }, { wait: "kanban.board.toast" }, { sleep: 700 }] }),
 ];
 SHOTS.push(...K7I.map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, now: NOW7D, ...x, ...(x.fail ? { fail: { ...x.fail } } : {}), name: `16-${x.name}` })));
+// ───────── K7i R1: เฉพาะจอที่คำเปลี่ยน (ใบลูกอาจไม่มีใบเตือน · เตือนไปแล้ว · มีเงื่อนไข · ข้อความค้างที่คนอื่นแก้ไปแล้ว · ชื่อที่คนอื่นเปลี่ยน · จดซ้ำเป็นใบเดิม) ─────────
+const NOTE7I = "kanban.due.remind-note", shut7i = [{ tap: "kanban.field.sheet-dim" }, { gone: "kanban.field.sheet" }, { sleep: 400 }];
+/** พิมพ์ → ส่งไม่ถึง → ปิดแผ่น → คนอื่นกรอก → เปิดแผ่นใหม่ → บันทึก */
+const kept7i = [...fop("fa"), { fill: ["kanban.field.input", "081-111-2222"] }, { tap: "kanban.field.save" }, { wait: "kanban.board-menu.error" }, { sleep: 300 }, ...shut7i, take7i(), { fail7: { "PUT /cards/r1/fields/fa": null } }, { sleep: 500 }, { tap: "kanban.card.field.fa" }, { wait: "kanban.field.sheet" }, { sleep: 400 }, { tap: "kanban.field.save" }, { sleep: 1300 }];
+const jot7i = [{ wait: "kanban.home.add" }, { sleep: 900 }, { tap: "kanban.home.add" }, { fill: ["kanban.quick.title", "ซื้อเชือกใหม่"] }, { sleep: 300 }, { tap: "kanban.quick.save" }, { wait: "kanban.quick.error" }, { sleep: 700 }, { tap: "kanban.quick.save" }, { gone: "kanban.quick.sheet" }, { sleep: 700 }];
+const JOT7I = { k7e: true, srv7e: "next", seed7e: "k7f", now: undefined, route: H, place: PLACE, fail: { "POST /boards/b1/cards": "lost1" } };
+const K7IR = [
+  ...looks("kid", { ...CARD7I, seed7e: "k7g-kid", writes: [], expect: "อาจไม่มีใบเตือน", steps: duRem }), { name: "kid-360", ...C360(CARD7I), seed7e: "k7g-kid", expect: "อาจไม่มีใบเตือน", steps: duRem }, { name: "kid-360-en", ...C360(CARD7I), lang: "en", seed7e: "k7g-kid", steps: duRem },
+  { name: "kid-late", ...CARD7I, seed7e: "k7g-kid", now: "2026-12-23T19:30:00+07:00", writes: [], absent: [NOTE7I], steps: duRem },
+  ...two7f("told", { ...CARD7I, seed7e: "k7g-told", writes: [], expect: "ถ้าเลื่อนกำหนดส่ง จะเตือนตามกำหนดใหม่", steps: du }), { name: "told-360-en", ...C360(CARD7I), lang: "en", seed7e: "k7g-told", steps: duRem },
+  ...two7f("maybe-old", { ...CARD7I, srv7e: "prod", seed7e: "k7g-spent", writes: [], expect: "ถ้าเลื่อนกำหนดส่ง จะเตือนตามกำหนดใหม่", steps: duRem }),
+  ...two7f("kept-taken", { ...CARD7I, seed7e: "k7g", fail: { "PUT /cards/r1/fields/fa": 500 }, expect: "มีคนแก้ช่องนี้เป็น", steps: kept7i }),
+  ...two7f("jotted", { ...JOT7I, expect: "งานนี้ถูกจดไว้แล้ว", steps: jot7i }), { name: "jotted-360-en", ...C360(JOT7I), lang: "en", steps: jot7i }, { name: "tab-jotted", tab: true, ...JOT7I, expect: "งานนี้ถูกจดไว้แล้ว", steps: jot7i },
+];
+SHOTS.push(...K7IR.map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, now: NOW7D, ...x, ...(x.fail ? { fail: { ...x.fail } } : {}), name: `17-${x.name}` })));
 for (const x of SHOTS) if (/^14-field-lost/.test(x.name)) x.apart = [["kanban.card.lost-field", "kanban.card.error"]]; // K7h ค: แถบไม่ทับข้อความค้าง
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 /** SHOTS_PREFIX=9- = ทุกภาพของใบนั้น */

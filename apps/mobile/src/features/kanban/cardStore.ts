@@ -6,11 +6,11 @@
 //   🔴 ข้อความที่พิมพ์แล้วส่งไม่สำเร็จ ไม่ว่าเหตุใด กลับเข้า `notes` เสมอ (drafts.ts) แม้ปิดจอไปแล้ว
 //   ลบขั้นตอน: ซ่อนจากจอทันที แต่ส่งจริงเมื่อแถบ "ย้อนกลับ" หายไป (เซิร์ฟเวอร์ลบถาวร กู้คืนไม่ได้)
 import type { BoardFetch } from "./boardStore";
-import { blankNotes, sameKey, type CardNotes, type Kept, type KeptStep, type Upload } from "./drafts";
+import { blankNotes, sameKey, type CardNotes, type Doubt, type Kept, type KeptStep, type Upload } from "./drafts";
 import type { CardField, FieldValue } from "./fieldValue";
 import { FILES_PER_CARD, sortPicked, type FileNo, type Picked } from "./files";
 import { applyMove, indexOfOrigin, locate, replayMove, type Anchors, type BoardRole, type KbColumn, type Origin } from "./model";
-import { clashed, codeOf, isUnknownOp, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
+import { clashed, codeOf, inProgress, isUnknownOp, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 import { htmlToEditable, plainOf, toStored } from "./richtext";
 import type { CardPatch, CardViewer } from "./wire";
 
@@ -261,8 +261,10 @@ const onSteps = (fn: (l: Step[], listId: string) => Step[]): Apply => onCard((k)
 /** ค่าเป็นตัวเลือกที่ถูกเอาออกจากรายการแล้ว ⇒ ตั้งกลับไม่ได้อีก */
 export const staleChoice = (f: CardField): boolean => f.kind === "SELECT" && typeof f.value === "string" && !f.options.choices?.includes(f.value);
 
-/** สิ่งที่ผู้ใช้เห็นตอนเริ่มกรอกช่อง · `after` = คำสั่งของเราเองที่ยังไม่รู้ผล ณ ตอนนั้น (สำเร็จแล้วรุ่นขยับตามมัน ไม่ใช่คนอื่นแก้) */
-export type FieldSeen = { version?: string; after?: { version?: string } };
+/** ค่าของช่องบนเซิร์ฟเวอร์ · version ไม่มี = เซิร์ฟเวอร์รุ่นก่อน (เทียบด้วยค่า) */
+type FieldAt = { version?: string; value: FieldValue };
+/** สิ่งที่ผู้ใช้เห็นตอนเริ่มกรอกช่อง · `after` = คำสั่งของเราเองที่ยังไม่รู้ผล ณ ตอนนั้น: ช่องเป็นอะไรหลังคำสั่งนั้นจบ (สำเร็จแล้วรุ่นขยับตามมัน ไม่ใช่คนอื่นแก้) */
+export type FieldSeen = FieldAt & { after?: { at?: FieldAt } };
 /** มีคนกรอกช่องนี้ก่อน — ยังไม่ได้เขียน · now = ค่าที่อ่านได้ · seen = ใช้กับการบันทึกครั้งถัดไป (ผู้ใช้เห็นของเขาแล้ว) */
 export class FieldTakenError extends Error {
   readonly status = 409; // ได้คำตอบจากเซิร์ฟเวอร์แล้ว (net.ts `unanswered`)
@@ -271,6 +273,9 @@ export class FieldTakenError extends Error {
     super("field changed");
   }
 }
+
+/** ช่องเป็นอะไรตอนถึงคิวส่ง ถ้าไม่มีคนอื่นแก้ */
+const fieldAt = (s: FieldSeen): FieldAt => s.after?.at ?? { version: s.version, value: s.value };
 
 class Dropped extends Error {}
 
@@ -304,7 +309,7 @@ export class CardStore {
   private locked = new Set<string>();
   private noWay = new Set<Way>();
   /** คำสั่งกรอกล่าสุดของช่องที่ยังไม่รู้ผล */
-  private filling = new Map<string, { version?: string }>();
+  private filling = new Map<string, { at?: FieldAt }>();
   /** ชื่อป้าย → id ที่เคยเห็น */
   private tags = new Map<string, string>();
   /** คำสั่งได้ 409 แล้วยังไม่ได้อ่านของจริง: บอร์ดอยู่ในคลังหรือไม่ · held = "มีคนแก้ก่อน" ที่ยังไม่ได้บอก เพราะอาจไม่ใช่เหตุนั้น */
@@ -427,6 +432,7 @@ export class CardStore {
     }
     if (at !== this.writes) return this.load(quiet);
     this.unsure = false;
+    this.settleDoubts(r.card);
     for (const l of r.card.tags ?? []) this.tags.set(l.name, l.id);
     this.base = { ...(r.board.archived ? { shelved: { restore: r.board.viewerCan?.restoreBoard ?? null } } : {}), card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true, copyOk: !r.board.viewerCan || r.board.viewerCan.createCard === true, sets: r.board.viewerCan?.bulkUpdate !== undefined };
     this.deps.onLoadError(null);
@@ -563,7 +569,17 @@ export class CardStore {
     // เนื้อหาถูกปิดไปแล้ว (การ์ดหาย) ช่องพิมพ์เพิ่งถูกถอด = เก็บไว้ก่อน
     this.notes.title = typed && now === undefined ? { text: t, was } : null;
     if (!typed || now === undefined) return this.emit();
-    this.update({ title: t }, (b) => ({ ...b, card: { ...b.card, title: t } }), { field: "title", keep: () => void (this.notes.title = { text: t, was }) });
+    // จอโหลดชื่อของคนอื่นมาแล้วหลังเริ่มพิมพ์ (หรือที่พิมพ์ค้างไว้คราวก่อน) = บอกก่อน ไม่ทับ · แตะแก้อีกครั้งโดยเห็นชื่อของเขาแล้ว = ใช้ของเรา
+    if (now !== was && now !== this.notes.doubtTitle && this.data?.can.edit) {
+      this.notes.title = { text: t, was: now };
+      this.emit();
+      if (this.alive) this.deps.onNotice({ kind: "conflict" });
+      return;
+    }
+    this.update({ title: t }, (b) => ({ ...b, card: { ...b.card, title: t } }), { field: "title", keep: (e) => {
+      this.notes.title = { text: t, was };
+      if (e && !(e instanceof Dropped) && (unanswered(e) || inProgress(e))) this.notes.doubtTitle = t; // ส่งไปแล้วจริงแต่ไม่รู้ผล
+    } });
   }
   /** `was` = รายละเอียดตอนเปิดแผ่น · "changed" = มีคนแก้ระหว่างนั้น (หรือมีรูปแบบที่จะหาย) ยังไม่ส่ง ให้จอถามก่อน แล้วเรียกซ้ำด้วย `force` */
   describe(text: string, was = this.data?.card.text ?? "", force = false): "ok" | "changed" {
@@ -645,15 +661,18 @@ export class CardStore {
   /** op cards.fields.set — ขึ้นจอทันที · โยนข้อผิดพลาดให้แผ่นที่รอผล (`quiet`) · ไม่ส่ง `quiet` = บอกบนแถบ */
   async setField(id: string, value: FieldValue, /** ค่าที่ผู้ใช้พิมพ์ในแผ่นซึ่งค้างรอผล */ quiet?: true, /** ไม่ส่ง = ที่จอแสดงอยู่ตอนนี้ */ seen: FieldSeen = this.seeField(id)): Promise<void> {
     const f = this.data?.card.fields?.find((x) => x.id === id);
-    if (!f || !this.data?.can.fields || f.value === value) return;
+    if (!f || !this.data?.can.fields) return;
+    // จอแสดงค่านี้อยู่แล้ว = จบ เว้นแต่เคยส่งแล้วไม่รู้ผล หรือผู้ใช้เริ่มจากค่าอื่น: ที่จอแสดงอาจเก่า (เราลงแล้วคนอื่นแก้ต่อ) ⇒ ถามเซิร์ฟเวอร์ก่อนบอกว่าสำเร็จ
+    if (f.value === value && (this.filling.has(id) || (fieldAt(seen).value === value && !this.ours(id, value).length))) return;
     const key = this.deps.newKey();
     const put = (v: CardField | FieldValue): Apply => onCard((k) => ({ ...k, fields: k.fields?.map((x) => (x.id !== id ? x : v !== null && typeof v === "object" ? { ...x, value: v.value, ...(v.display ? { display: v.display } : {}), ...(v.version ? { version: v.version } : {}) } : { ...x, value: v })) }));
-    const mine: { version?: string } = {};
+    const mine: { at?: FieldAt } = {};
     this.filling.set(id, mine);
     await this.write("edit", put(value), async () => {
-      const r = await this.fill(id, value, key, seen);
+      mine.at = fieldAt(seen); // ล้ม = ช่องยังเป็นของก่อนหน้า (คำสั่งที่ต่อคิวเทียบกับอันนี้)
+      const r = await this.fill(id, value, key, mine.at);
       if (r !== null) {
-        mine.version = r.version;
+        mine.at = { version: r.version, value: r.value };
         return put(r);
       }
       const kept = quiet && value !== null; // เฉพาะที่พิมพ์เอง
@@ -666,22 +685,70 @@ export class CardStore {
   }
   /** จับไว้ตอนเปิดแผ่น แล้วส่งคืนตอนบันทึก: มีคนกรอกระหว่างนั้น (แม้จอโหลดของเขามาแล้ว) = บอกก่อน ไม่ทับ */
   seeField(id: string): FieldSeen {
-    return { version: this.base?.card.fields?.find((x) => x.id === id)?.version, after: this.filling.get(id) };
+    const f = this.base?.card.fields?.find((x) => x.id === id);
+    return { version: f?.version, value: f?.value ?? null, after: this.filling.get(id) };
+  }
+  /** ค่าที่เราส่งจาก `from` แล้วไม่รู้ผล */
+  private ours(id: string, from: FieldValue): Doubt[] {
+    return this.notes.doubts.get(id)?.filter((x) => x.from === from) ?? [];
+  }
+  /** เห็นของจริงแล้ว: ครั้งที่ไม่รู้ผลยังมีความหมายเฉพาะเมื่อช่องเป็นค่านั้นอยู่ (แผ่นที่เปิดค้างไว้ยังถือรุ่นก่อนหน้า) · เป็นค่าอื่น = ไม่ได้ลง หรือมีคนแก้ต่อแล้ว */
+  private settleDoubts(k: CardInfo): void {
+    const { doubts } = this.notes;
+    for (const [id, l] of doubts) {
+      const v = k.fields?.find((x) => x.id === id)?.value;
+      const left = l.filter((x) => x.value === v);
+      if (left.length) doubts.set(id, left);
+      else doubts.delete(id);
+    }
+    if (this.notes.doubtTitle !== k.title) this.notes.doubtTitle = null;
   }
   /** ส่งพร้อมรุ่นที่เห็น · 409 = อ่านของจริงดูว่าเขากรอกอะไร: ตรงกับของเรา (คำตอบครั้งก่อนหาย) = สำเร็จ · ต่าง = FieldTakenError
    *  คีย์ใหม่ทุกการกด แม้ครั้งก่อนไม่รู้ผล: ด่านรุ่นกันเขียนซ้ำแล้ว และคีย์เดิมจะได้ผลเก่าทั้งที่ฐานอาจถูกคนอื่นแก้ต่อไปแล้ว */
-  private async fill(id: string, value: FieldValue, key: string, seen: FieldSeen): Promise<CardField | null> {
+  private async fill(id: string, value: FieldValue, key: string, from: FieldAt): Promise<CardField | null> {
     const { api, sleep } = this.deps;
-    const version = seen.after?.version ?? seen.version;
-    try {
-      return await this.orGone(() => sendKeyed(() => api.setField!(id, value, key, version), sleep));
-    } catch (e) {
-      if (!version || !clashed(e)) throw e;
-      const r = await api.open().catch(() => null); // อ่านไม่ได้ = ไม่รู้ของเขา: คงรุ่นเดิม กดอีกครั้งก็ยังไม่ทับ
-      const now = r?.card.fields?.find((x) => x.id === id);
-      if (!now || r!.board.archived || r!.card.archived || now.version === version) throw e; // 409 เหตุอื่น (บอร์ด/การ์ดในคลัง) = ทางเดิม
+    /** ของบนเซิร์ฟเวอร์ไม่ใช่ที่ผู้ใช้เห็น: เป็นที่จะเขียนอยู่แล้ว = จบ · เป็นของเราที่คำตอบหาย = เขียนต่อได้ · ของคนอื่น = โยน */
+    const judge = (now: CardField): CardField | null => {
       if (now.value === value) return now;
-      throw new FieldTakenError(now, { version: now.version });
+      if (this.ours(id, from.value).some((x) => x.value === now.value)) return null;
+      throw new FieldTakenError(now, { version: now.version, value: now.value });
+    };
+    const put = async (version: string | undefined, k: string): Promise<CardField | null> => {
+      try {
+        return await this.orGone(() => sendKeyed(() => api.setField!(id, value, k, version), sleep));
+      } catch (e) {
+        if (unanswered(e) || inProgress(e)) this.notes.doubts.set(id, [...(this.notes.doubts.get(id) ?? []), { from: from.value, value }]);
+        throw e;
+      }
+    };
+    const run = async (): Promise<CardField | null> => {
+      if (from.version === undefined) {
+        // เซิร์ฟเวอร์รุ่นก่อนไม่มีด่านรุ่น: อ่านก่อนเขียนเมื่อที่จอรู้ไม่ใช่ที่ผู้ใช้เห็น หรือครั้งก่อนไม่รู้ผล · อ่านไม่ได้ = โยน ไม่เขียน
+        const base = this.base?.card.fields?.find((x) => x.id === id);
+        if ((base && base.value !== from.value) || this.ours(id, from.value).length) {
+          const now = (await api.open()).card.fields?.find((x) => x.id === id);
+          const done = now && now.value !== from.value ? judge(now) : null;
+          if (done) return done;
+        }
+        return put(undefined, key);
+      }
+      try {
+        return await put(from.version, key);
+      } catch (e) {
+        if (!clashed(e)) throw e;
+        const r = await api.open().catch(() => null); // อ่านไม่ได้ = ไม่รู้ของเขา: คงรุ่นเดิม กดอีกครั้งก็ยังไม่ทับ
+        const now = r?.card.fields?.find((x) => x.id === id);
+        if (!now || r!.board.archived || r!.card.archived || now.version === from.version) throw e; // 409 เหตุอื่น (บอร์ด/การ์ดในคลัง) = ทางเดิม
+        return judge(now) ?? (await put(now.version, this.deps.newKey()));
+      }
+    };
+    try {
+      const r = await run();
+      this.notes.doubts.delete(id);
+      return r;
+    } catch (e) {
+      if (e instanceof FieldTakenError) this.notes.doubts.delete(id); // ผู้ใช้เห็นของเขาแล้ว
+      throw e;
     }
   }
   /** ล้างค่า — ไม่ถามก่อน แต่ย้อนได้: แอปถือค่าเดิมอยู่ ส่งกลับด้วยคำสั่งเดียวกัน */
@@ -696,7 +763,7 @@ export class CardStore {
     const key = this.deps.newKey();
     const put = (f: CardField | null): Apply => onCard((k) => ({ ...k, fields: k.fields?.flatMap((x) => (x.id !== u.id ? [x] : f ? [{ ...x, ...f }] : [])) }));
     const say = (n: CardNotice) => void (this.alive ? this.deps.onNotice(n) : undefined);
-    const mine: { version?: string } = {};
+    const mine: { at?: FieldAt } = {};
     this.filling.set(u.id, mine);
     void this.write("edit", onCard((k) => ({ ...k, fields: k.fields?.map((x) => (x.id === u.id ? { ...x, value: u.value } : x)) })), async () => {
       const now = (await this.deps.api.open()).card.fields?.find((x) => x.id === u.id);
@@ -706,7 +773,7 @@ export class CardStore {
         return put(now ?? null);
       }
       const r = await this.orGone(() => sendKeyed(() => this.deps.api.setField!(u.id, u.value, key, now!.version), this.deps.sleep));
-      mine.version = r?.version;
+      if (r) mine.at = { version: r.version, value: r.value };
       say(r ? { kind: "detailBack" } : { kind: "fieldGone" });
       return put(r);
     }, undefined, { silent: true, way: "field", failed: (error) => ((this.usedUndo = null), { kind: "fieldUndoFail", error, undo: u }) })

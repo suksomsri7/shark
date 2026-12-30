@@ -61,7 +61,10 @@ type CallOpts = { scope: Scope; ms?: number; query?: Record<string, string>; bod
 
 const call = <T,>(method: Method, path: string, o: CallOpts): Promise<T> => withDeadline(o.ms ?? CALL_MS, async (signal) => (await send<T>(method, path, o, signal)).data, o.stop);
 /** ทั้งซอง — ยอดรวมของการค้นหาอยู่ข้าง `data` */
-const callWhole = <T,>(path: string, o: CallOpts) => withDeadline(o.ms ?? CALL_MS, (signal) => send<T>("GET", path, o, signal), o.stop);
+const callAll = <T,>(method: Method, path: string, o: CallOpts) => withDeadline(o.ms ?? CALL_MS, (signal) => send<T>(method, path, o, signal), o.stop);
+const callWhole = <T,>(path: string, o: CallOpts) => callAll<T>("GET", path, o);
+/** แปลง `data` โดยคงเครื่องหมาย "คำตอบเดิมของคีย์นี้" */
+const withReplay = <T, R extends object>(r: Envelope<T>, of: (x: T) => R): R & { replayed?: true } => ({ ...of(r.data), ...(r.replayed ? { replayed: true as const } : {}) });
 
 /** `data` + ช่องระดับบนที่จอใช้ (search · boards.list) */
 type Envelope<T> = { data: T; /** คำตอบเดิมของคีย์นี้ ไม่ได้ทำใหม่ (หัว Idempotent-Replayed) */ replayed?: boolean; total?: number; truncated?: boolean; viewerCan?: { createBoard?: boolean } | null };
@@ -276,14 +279,17 @@ export function homeApi(tenantId: string, sys: string | null = null): HomeApi {
     /** op inbox.move */
     place: (to, itemId, key) => call("POST", `/inbox/${id(itemId)}/move`, { scope: at(to.systemId), key, body: { boardId: to.boardId, columnId: to.columnId } }),
     /** op inbox.quickAdd */
-    note: async (sys, title, key, note) => inboxOf(await call<ApiInbox>("POST", "/inbox", { scope: at(sys), key, body: { title, ...(note ? { note } : {}) } })),
+    note: async (sys, title, key, note) => withReplay(await callAll<ApiInbox>("POST", "/inbox", { scope: at(sys), key, body: { title, ...(note ? { note } : {}) } }), inboxOf),
     /** op cards.create */
-    create: (to, task, key) =>
-      call("POST", `/boards/${id(to.boardId)}/cards`, {
-        scope: at(to.systemId),
-        key,
-        body: { columnId: to.columnId, title: task.title, dueAt: task.dueAt, assigneeUserId: task.assigneeUserId, ...(task.description ? { description: outgoing(task.description) } : {}) },
-      }),
+    create: async (to, task, key) =>
+      withReplay(
+        await callAll<{ id: string }>("POST", `/boards/${id(to.boardId)}/cards`, {
+          scope: at(to.systemId),
+          key,
+          body: { columnId: to.columnId, title: task.title, dueAt: task.dueAt, assigneeUserId: task.assigneeUserId, ...(task.description ? { description: outgoing(task.description) } : {}) },
+        }),
+        (x) => ({ id: x.id }),
+      ),
   };
 }
 

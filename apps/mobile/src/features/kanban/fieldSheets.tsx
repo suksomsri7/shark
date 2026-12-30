@@ -52,18 +52,18 @@ function TypeField({ ctl, f, onClose }: Props) {
   const { c } = useTheme();
   const t = useKbT();
   const pad = useSheetPad();
-  const [was, setWas] = useState(f.value); // คนอื่นแก้ระหว่างเปิดแผ่น: กดบันทึกโดยไม่ได้พิมพ์ต้องไม่ทับ
-  const [seen, setSeen] = useState(() => ctl.store?.seeField(f.id)); // รุ่นที่เห็นตอนเปิดแผ่น
-  const [kept] = useState(() => ctl.keptField(f.id)); // ที่พิมพ์ไว้คราวก่อนแล้วบันทึกไม่สำเร็จ
-  const [text, setText] = useState(kept ?? editText(was));
+  const [kept] = useState(() => ctl.keptField(f.id)); // ที่พิมพ์ไว้คราวก่อนแล้วบันทึกไม่สำเร็จ — ใช้รุ่นที่เห็นตอนพิมพ์ ไม่ใช่ตอนเปิดแผ่นนี้
+  const [was, setWas] = useState(kept ? kept.was : f.value); // คนอื่นแก้ระหว่างเปิดแผ่น: กดบันทึกโดยไม่ได้พิมพ์ต้องไม่ทับ
+  const [seen, setSeen] = useState(() => (kept ? kept.seen : ctl.store?.seeField(f.id))); // รุ่นที่เห็นตอนเปิดแผ่น
+  const [text, setText] = useState(kept?.text ?? editText(was));
   const [bad, setBad] = useState<KbKey | null>(null);
   const { busy, error, run } = useSubmit(onClose, ctl.fail);
   const number = f.kind === "NUMBER";
   // กดบันทึกแล้วยังไม่สำเร็จ แผ่นหายไม่ว่าเหตุใด (บอร์ดถูกเก็บ สิทธิ์หาย ผู้ใช้ปิด) = เก็บที่พิมพ์ไว้ แถวบนการ์ดบอก · ไม่เคยกดบันทึก = ทิ้ง
-  const last = useRef({ text, sent: kept !== null, keep: ctl.keepField });
-  last.current.text = text;
+  const last = useRef({ text, seen, was, sent: kept !== null, keep: ctl.keepField });
+  Object.assign(last.current, { text, seen, was });
   last.current.keep = ctl.keepField;
-  useEffect(() => () => void (last.current.sent ? last.current.keep(f.id, last.current.text) : undefined), [f.id]);
+  useEffect(() => () => void (last.current.sent ? last.current.keep(f.id, { text: last.current.text, seen: last.current.seen, was: last.current.was }) : undefined), [f.id]);
   const send = (value: FieldValue) => {
     last.current.sent = true;
     void run(async () => {
@@ -87,7 +87,7 @@ function TypeField({ ctl, f, onClose }: Props) {
     if (busy) return;
     const x = number ? typedNumber(text) : typedText(text);
     if (!x.ok) return setBad(x.why);
-    if (x.value === was) return drop();
+    if (x.value === was && !last.current.sent) return drop(); // เคยส่งแล้วไม่สำเร็จ: ครั้งนั้นอาจลงไปแล้ว พิมพ์กลับเป็นค่าเดิม = ต้องส่ง
     send(x.value);
   };
   return (
