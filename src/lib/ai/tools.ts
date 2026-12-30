@@ -46,7 +46,7 @@ import { chooseUnit, createProposal, isKnownKind as isKnownKindName, enrollTarge
 import { chatSendBodyMax } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import { createPlan, MAX_STEPS } from "./plans";
-import { PLAN_FIELDS, UNIT_UNPICKED } from "./kind-tables"; // AIGAP2 ◂
+import { PLAN_FIELDS, SERVER_PINS, UNIT_UNPICKED } from "./kind-tables"; // AIGAP2 ◂
 import { dayKeyBangkok } from "./rules";
 import { rememberFact, forgetMemory, listMemories } from "./memory";
 import { openCaseFromAi } from "@/lib/support/service";
@@ -514,30 +514,30 @@ type Fact = { label: string; value: string };
 const factValue = (v: unknown): string => { const t = cardText(v); return t.length > 200 ? `${t.slice(0, 200)}…` : t; };
 /** บรรทัดเดียวของ `facts` (summary ของขั้น — แอปแสดงข้อความนี้) */
 const factLine = (facts: Fact[]): string => facts.map((f) => `${f.label}: ${f.value}`).join(" · ");
-/** ข้อความการ์ดของงานที่หาแถว + ช่องที่ตรึงแถว — จากแถวจริงในฐาน (ใครจ่าย · ค่าอะไร · เท่าไร) · `facts` = ค่าเดียวกันเป็นบรรทัดมีป้าย ยอดเงินมาก่อนชื่อคน */
-function rowCard(kind: RowTool, payload: Record<string, unknown>, { id, ticket: o, enrollment: e, order: s }: ProposerRow): { summary: string; facts: Fact[]; pin?: Record<string, unknown> } {
-  const who = (name: string) => factValue(crmApi.maskPiiDeep(name));
+/** ชื่อคนบนการ์ด (คนนอกร้านพิมพ์เองได้ที่หน้าร้านสาธารณะ): เบอร์/อีเมลถูกปิด · บรรทัดเดียว · เพดานเท่าฟอร์มเว็บ */
+const personValue = (name: string): string => { const t = [...cardText(crmApi.maskPiiDeep(name))]; return t.length > 120 ? `${t.slice(0, 120).join("")}…` : t.join(""); };
+/** บรรทัดบนการ์ดของงานที่หาแถว + ช่องที่ตรึงแถว — จากแถวจริงในฐาน · ยอด → วิธีรับเงิน → สาขา → รหัส แล้วชื่อคนท้ายสุดเสมอ (ข้อความในชื่อปลอมยอด/สถานะ/สาขานำหน้าค่าจริงไม่ได้) */
+function rowCard(kind: RowTool, payload: Record<string, unknown>, { id, ticket: o, enrollment: e, order: s }: ProposerRow, unit: Fact): { title: string; facts: Fact[]; pin?: Record<string, unknown> } {
+  const money = (label: string, satang: number): Fact => ({ label, value: `${bahtText2(satang)} บาท` });
+  const by = (type: string): Fact => ({ label: "รับเงินทาง", value: PAY_TH[type] ?? PAY_TH.CASH! });
   if (o) {
-    const by = PAY_TH[String(payload.payType ?? "CASH")] ?? PAY_TH.CASH!;
     return {
-      summary: card`รับชำระเงินตั๋ว ออเดอร์ ${o.orderNo} (${o.eventName}) ของ ${who(o.buyerName)} ${bahtText2(o.totalSatang)} บาท · ${by}`,
-      facts: [{ label: "ยอดรับ", value: `${bahtText2(o.totalSatang)} บาท` }, { label: "รับเงินทาง", value: by }, { label: "ออเดอร์", value: factValue(o.orderNo) }, { label: "งาน", value: factValue(o.eventName) }, { label: "ผู้ซื้อ", value: who(o.buyerName) }],
+      title: "รับชำระเงินตั๋ว",
+      facts: [money("ยอดรับ", o.totalSatang), by(String(payload.payType ?? "CASH")), unit, { label: "ออเดอร์", value: factValue(o.orderNo) }, { label: "งาน", value: factValue(o.eventName) }, { label: "ผู้ซื้อ", value: personValue(o.buyerName) }],
       pin: { orderId: id },
     };
   }
   if (e) {
-    const cash = PAY_TH.CASH!; // เส้นนี้บันทึกเป็นเงินสดเสมอ
     return {
-      summary: card`รับชำระค่าเรียนของ ${who(e.studentName)} คอร์ส "${e.course}" (${e.className}) ${bahtText2(e.priceSatang)} บาท · ${cash}`,
-      facts: [{ label: "ค่าเรียน", value: `${bahtText2(e.priceSatang)} บาท` }, { label: "รับเงินทาง", value: cash }, { label: "คอร์ส", value: factValue(e.course) }, { label: "รอบ", value: factValue(e.className) }, { label: "นักเรียน", value: who(e.studentName) }],
+      title: "รับชำระค่าเรียน",
+      facts: [money("ค่าเรียน", e.priceSatang), by("CASH"), unit, { label: "คอร์ส", value: factValue(e.course) }, { label: "รอบ", value: factValue(e.className) }, { label: "นักเรียน", value: personValue(e.studentName) }], // เส้นนี้บันทึกเป็นเงินสดเสมอ
       pin: id ? { enrollmentId: id } : { fromStep: e.fromStep },
     };
   }
-  const code = factValue(payload.orderCode);
-  const satang = s?.totalSatang ?? 0;
+  const refund = kind === "shop_refund_order";
   return {
-    summary: `${kind === "shop_refund_order" ? "คืนเงินออเดอร์" : "ยืนยันรับเงินออเดอร์"} ${code} ของ ${who(s?.customerName ?? "")} ${bahtText2(satang)} บาท`,
-    facts: [{ label: kind === "shop_refund_order" ? "ยอดคืน" : "ยอดรับ", value: `${bahtText2(satang)} บาท` }, { label: "ออเดอร์", value: code }, { label: "ผู้ซื้อ", value: who(s?.customerName ?? "") }],
+    title: refund ? "คืนเงินออเดอร์" : "ยืนยันรับเงินออเดอร์",
+    facts: [money(refund ? "ยอดคืน" : "ยอดรับ", s?.totalSatang ?? 0), ...(refund ? [] : [by("PROMPTPAY")]), unit, { label: "ออเดอร์", value: factValue(payload.orderCode) }, { label: "ผู้ซื้อ", value: personValue(s?.customerName ?? "") }], // บิลของร้านออนไลน์บันทึกเป็นพร้อมเพย์เสมอ (shop/service.ts confirmOrderPaid)
   };
 }
 /**
@@ -555,20 +555,14 @@ async function pinRow(ctx: ToolCtx, kind: RowTool, payload: Record<string, unkno
   }
   delete payload.unitName; // สาขาอยู่ใน unitId แล้ว
   payload.unitId = row.unitId;
-  const { summary, facts, pin } = rowCard(kind, payload, row);
+  const { title, facts, pin } = rowCard(kind, payload, row, await unitFact(ctx, row.unitId));
   Object.assign(payload, pin);
-  return { summary: `${summary}${await atKnownUnit(ctx, row.unitId)}`, facts: [...facts, await unitFact(ctx, row.unitId)] };
+  return { summary: `${title} ${factLine(facts)}`, facts };
 }
 /** บรรทัด "สาขา" จากสาขาที่ตรึง */
 async function unitFact(ctx: ToolCtx, unitId: unknown): Promise<Fact> {
   const unit = typeof unitId === "string" ? await prisma.businessUnit.findFirst({ where: { tenantId: ctx.tenantId, id: unitId }, select: { name: true } }) : null;
   return { label: "สาขา", value: factValue(unit?.name ?? "-") };
-}
-/** ส่วนท้ายการ์ดจากสาขาที่ตรึง — ร้านสาขาเดียว = ไม่ต้องบอก */
-async function atKnownUnit(ctx: ToolCtx, unitId: string): Promise<string> {
-  const unit = await prisma.businessUnit.findFirst({ where: { tenantId: ctx.tenantId, id: unitId }, select: { name: true, type: true } });
-  const many = !!unit && (await prisma.businessUnit.count({ where: { tenantId: ctx.tenantId, type: unit.type } })) > 1;
-  return many ? atUnit(unit.name) : "";
 }
 async function proposeRow(ctx: ToolCtx, kind: RowTool, payload: Record<string, unknown>, unitNameArg: unknown): Promise<string> {
   const unitName = String(unitNameArg ?? "").trim();
@@ -606,11 +600,11 @@ function saleLines(raw: unknown): { lines: SaleLine[] } | { error: string } {
 
 /**
  * AIGAP2 ▸ สมัครเรียน (ใบเดี่ยวและขั้นของแผน): เลือกสาขา คอร์ส รอบ แล้วตรึงพร้อมราคาลง `payload` · ชื่อ/เบอร์ที่จะบันทึกถูกทำให้เป็นบรรทัดเดียวและมีเพดานเท่าฟอร์มเว็บ ·
- *   การ์ดเรียง คอร์ส รอบ ราคา สาขา (จากฐาน) ก่อนชื่อ/เบอร์ (จาก AI) — ข้อความในชื่อปลอมบรรทัดราคาไม่ได้ ◂
+ *   การ์ดเรียง คอร์ส รอบ ราคา สาขา (จากฐาน) ก่อนเบอร์/ชื่อ (จาก AI · ชื่อท้ายสุด) — ข้อความในชื่อปลอมบรรทัดราคาไม่ได้ ◂
  */
 async function pinEnroll(ctx: ToolCtx, payload: Record<string, unknown>): Promise<{ error: string } | { summary: string; facts: Fact[] }> {
   const fail = (error: string) => ({ error: JSON.stringify({ error }) });
-  const clean = (v: unknown) => String(v ?? "").trim().slice(0, 5000).replace(/\s+/g, " ");
+  const clean = (v: unknown) => cardText(String(v ?? "").trim().slice(0, 5000).replace(/\s+/g, " ")); // อักขระล่องหนล้วน = ว่าง
   const studentName = clean(payload.studentName);
   const studentPhone = clean(payload.studentPhone);
   if (!String(payload.courseName ?? "").trim()) return fail("ต้องระบุชื่อคอร์ส");
@@ -622,14 +616,14 @@ async function pinEnroll(ctx: ToolCtx, payload: Record<string, unknown>): Promis
   if (bad) return { error: bad };
   try {
     const { course, cls } = await enrollTarget(ctx.tenantId, String(payload.unitId), payload);
-    Object.assign(payload, { studentName: cardText(studentName), studentPhone: cardText(studentPhone), courseName: course.name, className: cls.name, courseId: course.id, classId: cls.id, priceSatang: course.priceSatang });
+    Object.assign(payload, { studentName, studentPhone, courseName: course.name, className: cls.name, courseId: course.id, classId: cls.id, priceSatang: course.priceSatang });
     const facts: Fact[] = [
       { label: "คอร์ส", value: factValue(course.name) },
       { label: "รอบ", value: factValue(cls.name) },
       { label: "ค่าเรียน", value: `${bahtText2(course.priceSatang)} บาท` },
       await unitFact(ctx, payload.unitId),
-      { label: "นักเรียน (จะบันทึกตามนี้)", value: factValue(payload.studentName) },
-      { label: "เบอร์ (จะบันทึกตามนี้)", value: factValue(payload.studentPhone) },
+      { label: "เบอร์ (จะบันทึกตามนี้)", value: factValue(studentPhone) },
+      { label: "นักเรียน (จะบันทึกตามนี้)", value: factValue(studentName) },
     ];
     return { summary: `สมัครเรียน ${factLine(facts)}`, facts };
   } catch (e) {
@@ -638,7 +632,23 @@ async function pinEnroll(ctx: ToolCtx, payload: Record<string, unknown>): Promis
   }
 }
 
-/** ช่องของขั้นที่ dispatch ใช้จริง (PLAN_FIELDS) ด้วยค่าที่จะถูกบันทึกจริง — ช่องที่ AI ใส่เกิน/pin ที่ AI ใส่เอง ถูกทิ้ง */
+const SALE_LINE_FIELDS: readonly string[] = ["name", "qty", "unitPriceSatang"];
+/**
+ * ช่องที่งานนี้ไม่รู้จัก = ปฏิเสธพร้อมบอกช่องที่ใช้ได้ (ตัดเงียบ = คูปองไม่จำกัดครั้ง/ต้นทุนหาย/บันทึกเงินสดทั้งที่สั่งโอน โดยไม่มีใครรู้) ·
+ *   ช่องที่เซิร์ฟเวอร์ตั้งเอง (SERVER_PINS) และช่องว่าง = ไม่นับ
+ */
+function unknownFields(step: number, kind: string, raw: Record<string, unknown>): string | null {
+  const extra = (o: Record<string, unknown>, ok: readonly string[]) => Object.keys(o).filter((k) => !ok.includes(k) && o[k] !== undefined && o[k] !== null && o[k] !== "");
+  const no = (where: string, bad: string[], ok: readonly string[]) =>
+    JSON.stringify({ error: `ขั้นที่ ${step} (${cardText(kind)})${where}: ไม่รู้จักช่อง ${bad.slice(0, 5).map((k) => `"${cardText(k).slice(0, 60)}"`).join(", ")}`, suggestion: `ใช้ได้เฉพาะช่อง ${ok.join(", ")} (จำนวนเงินเป็นสตางค์)` });
+  const bad = extra(raw, [...PLAN_FIELDS[kind]!, ...SERVER_PINS]);
+  if (bad.length > 0) return no("", bad, PLAN_FIELDS[kind]!);
+  const lines = kind === "pos_create_sale" && Array.isArray(raw.lines) ? raw.lines : [];
+  const badLine = [...new Set(lines.flatMap((l) => extra(asRecord(l), SALE_LINE_FIELDS)))];
+  return badLine.length > 0 ? no(" รายการสินค้า", badLine, SALE_LINE_FIELDS) : null;
+}
+
+/** ช่องของขั้นที่ dispatch ใช้จริง (PLAN_FIELDS) ด้วยค่าที่จะถูกบันทึกจริง — pin ที่ AI ใส่เอง ถูกทิ้ง (ช่องไม่รู้จักถูกปฏิเสธไปก่อนแล้ว) */
 function planPayload(kind: string, raw: Record<string, unknown>): Record<string, unknown> {
   const p = Object.fromEntries(PLAN_FIELDS[kind]!.filter((k) => raw[k] !== undefined && raw[k] !== null && raw[k] !== "").map((k) => [k, raw[k]]));
   const known = (v: unknown, ok: readonly string[]) => (typeof v === "string" && ok.includes(v) ? v : "CASH"); // วิธีที่ไม่รู้จัก = เงินสด (แบบ dispatch)
@@ -658,6 +668,8 @@ type PlanStepDraft = { kind: string; summary: string; payload: Record<string, un
 async function pinPlanSteps(ctx: ToolCtx, steps: PlanStepDraft[]): Promise<string | null> {
   for (const [i, st] of steps.entries()) {
     if (!Object.prototype.hasOwnProperty.call(PLAN_FIELDS, st.kind)) continue;
+    const unknown = unknownFields(i + 1, st.kind, st.payload);
+    if (unknown) return unknown;
     st.payload = planPayload(st.kind, st.payload);
     st.pinned = true;
     const tell = (facts: Fact[]) => Object.assign(st, { facts, summary: factLine(facts) });
@@ -1227,7 +1239,7 @@ const proposePlan: AiTool = {
   def: {
     name: "propose_plan",
     description:
-      "Propose a multi-step plan when one instruction covers several actions in sequence (e.g. create a product, then receive stock, then adjust it). Nothing runs yet: the user sees every step and confirms once, then the system executes them in order and reports step by step. title is a short plan name in Thai; steps is the ordered list (max 8), each with kind (the action, named after the equivalent single-action tool such as inventory_create_item, inventory_receive, pos_create_sale, member_create), summary (that step described in Thai) and payload (that step's data, same shape the single-action tool takes).",
+      "Propose a multi-step plan when one instruction covers several actions in sequence (e.g. create a product, then receive stock, then adjust it). Nothing runs yet: the user sees every step and confirms once, then the system executes them in order and reports step by step. title is a short plan name in Thai; steps is the ordered list (max 8), each with kind (the action, named after the equivalent single-action tool such as inventory_create_item, inventory_receive, pos_create_sale, member_create), summary (that step described in Thai) and payload (that step's data as stored). Payload field names can differ from the single-action tool: money is always an integer in satang (costSatang, valueSatang, amountSatang, minAmountSatang, unitPriceSatang; never baht) and a coupon limit is usageLimit. An unknown field rejects the whole plan with the list of fields that action accepts; fix the names and propose again.",
     parameters: {
       type: "object",
       properties: {
@@ -1240,7 +1252,7 @@ const proposePlan: AiTool = {
             properties: {
               kind: { type: "string", description: "Action for this step, e.g. inventory_create_item, inventory_receive, pos_create_sale" },
               summary: { type: "string", description: "This step described in Thai (shown to the user)" },
-              payload: { type: "object", description: "This step's data, same shape as the matching single-action tool", additionalProperties: true },
+              payload: { type: "object", description: "This step's data: stored field names, money in satang", additionalProperties: true },
             },
             required: ["kind", "summary", "payload"],
             additionalProperties: false,
