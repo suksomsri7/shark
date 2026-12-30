@@ -24,14 +24,15 @@ import { type } from "@/src/theme/tokens";
 type Data = { m: MemberFull; wallet: Wallet | null; cards: StampCard[]; prog: StampProg[]; progOk: boolean };
 const clock = (ms: number): string => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`;
 
-/** สิ่งที่ค้างอยู่บนจอ: แผ่นเปิด (รวมคำขอที่วิ่งอยู่) · แถบแจ้งผล/ย้อนกลับ */
-export type Hold = "sheet" | "toast" | null;
+/** สิ่งที่ค้างอยู่บนจอ: แผ่นเปิด (รวมคำขอที่วิ่งอยู่) · แถบที่ยังมีงาน (ย้อนกลับ/ตรวจอีกครั้ง) · แถบแจ้งผลธรรมดา */
+export type Hold = "sheet" | "undo" | "toast" | null;
 
 export function MemberDetail({ systemId, id, embedded = false, onBack, wide = false, slot, open, onChanged, onHold }: { systemId: string; id: string; embedded?: boolean; onBack?: () => void; wide?: boolean; /** แท็บเล็ต: ที่วาดแผ่นเหนือทั้งจอ (SheetLayer) · ไม่ส่ง = วาดในจอนี้ */ slot?: ReturnType<typeof useSheetSlot>; open?: "earn" | "stamp"; /** ทำรายการสำเร็จ/ย้อนแล้ว — ให้รายการข้างหลังแผงของแท็บเล็ตอัปเดตตาม */ onChanged?: () => void; /** มีของค้างบนจอ = ห้ามจัดโครงจอใหม่ (useHeldWide) */ onHold?: (h: Hold) => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const router = useRouter();
   const { activeTenantId, user } = useAuth();
+  const [shopId] = useState(activeTenantId); // จอ/แผงนี้เป็นของร้านเดียว (ด่าน SameShop · key ของหน้าแรก) — สลับร้านชั่วคราวห้ามล้างแผ่นและผลที่เปิดค้าง
   const openWeb = useOpenAsWeb(systemId);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -44,7 +45,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   const [right, setRight] = useState<Right | null>(null);
   const [noRedeem, setNoRedeem] = useState(false);
   const units = useUnits(systemId);
-  const hold: Hold = sheet || right ? "sheet" : toast ? "toast" : null;
+  const hold: Hold = sheet || right ? "sheet" : toast?.eventId ? "undo" : toast ? "toast" : null;
   useEffect(() => {
     onHold?.(hold);
     return () => onHold?.(null);
@@ -67,9 +68,9 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     setError(null);
     dataRef.current = { m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], progOk: p.status === "fulfilled", cards: k.status === "fulfilled" ? k.value : [] };
     setData({ m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], progOk: p.status === "fulfilled", cards: k.status === "fulfilled" ? k.value : [] });
-    void pushRecent(recentScope(user?.id, activeTenantId, systemId), id);
+    void pushRecent(recentScope(user?.id, shopId, systemId), id);
     return ok;
-  }, [systemId, id, activeTenantId, user?.id]);
+  }, [systemId, id, shopId, user?.id]);
 
   useEffect(() => {
     setData(null);

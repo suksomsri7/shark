@@ -24,11 +24,14 @@ const STATUS = { ACTIVE: "giftActive", DEPLETED: "giftEmpty", EXPIRED: "giftExpi
 const stay = () => undefined;
 type Buyer = { id: string; name: string };
 
-export function GiftCards({ sys, customerId, openSell, pinCard, auto: first, wide, slot, onBack, onLock, onHold }: { /** แท็บเล็ต: ที่วาดแผ่นเหนือทั้งจอ (SheetLayer) */ slot?: ReturnType<typeof useSheetSlot>; sys?: string; customerId?: string; openSell: boolean; /** เปิดมาเพื่อออก PIN ใหม่ให้บัตรใบนี้ (จากสิทธิ์ของสมาชิก) — ปิดแผ่นแล้วกลับจอเดิม */ pinCard?: PinCard; /** จอนี้ยังไม่เคยเปิดแผ่น (จอถูกสร้างใหม่ห้ามเปิดแผ่นขาย/ออก PIN ซ้ำเอง) */ auto: boolean; wide: boolean; onBack: () => void; onLock: (v: boolean) => void; /** มีแผ่น/แถบแจ้งผลค้างอยู่ = ห้ามจัดโครงจอใหม่ (useHeldWide) */ onHold: (v: boolean) => void }) {
+export function GiftCards({ sys, customerId, openSell, pinCard, auto: first, wide, slot, onBack, onLock, onHold }: { /** แท็บเล็ต: ที่วาดแผ่นเหนือทั้งจอ (SheetLayer) */ slot?: ReturnType<typeof useSheetSlot>; sys?: string; customerId?: string; openSell: boolean; /** เปิดมาเพื่อออก PIN ใหม่ให้บัตรใบนี้ (จากสิทธิ์ของสมาชิก) — ปิดแผ่นแล้วกลับจอเดิม */ pinCard?: PinCard; /** จอนี้ยังไม่เคยเปิดแผ่น (จอถูกสร้างใหม่ห้ามเปิดแผ่นขาย/ออก PIN ซ้ำเอง) */ auto: boolean; wide: boolean; onBack: () => void; onLock: (v: boolean) => void; /** มีแผ่น/แถบแจ้งผลค้างอยู่ = ห้ามจัดโครงจอใหม่ (useHeldWide) */ onHold: (v: boolean, /** งานค้างจริง (แผ่น/PIN — ไม่นับแถบแจ้งผล) */ work: boolean) => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const day = useDay();
-  const s = useMemberSystem(sys);
+  // จอนี้เป็นของร้านเดียว: หาระบบเจอแล้วใช้ใบนั้นตลอด (สลับร้าน = ห้ามไปหาใบของร้านใหม่ — จอจะกลับไป "กำลังโหลด" แล้ว PIN ที่แสดงอยู่หาย)
+  const own = useRef(sys);
+  const s = useMemberSystem(own.current);
+  if (s.systemId) own.current ??= s.systemId;
   const systemId = s.systemId;
   const openWeb = useOpenAsWeb(systemId);
   const units = useUnits(systemId);
@@ -49,11 +52,12 @@ export function GiftCards({ sys, customerId, openSell, pinCard, auto: first, wid
     const h = setTimeout(() => setToast(null), 6000);
     return () => clearTimeout(h);
   }, [toast]);
-  const hold = !!sheet || !!pin || !!toast;
+  const work = !!sheet || !!pin;
+  const hold = work || !!toast;
   useEffect(() => {
-    onHold(hold);
-    return () => onHold(false);
-  }, [hold, onHold]);
+    onHold(hold, work);
+    return () => onHold(false, false);
+  }, [hold, work, onHold]);
   const auto = useRef(first && openSell);
   const autoPin = useRef((first && pinCard) || null);
   const checkSeq = useRef(0);
