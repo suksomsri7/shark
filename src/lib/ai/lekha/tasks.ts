@@ -10,7 +10,7 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import { isMissingTable } from "@/lib/platform/missing-table";
 import type { AiMemberActor } from "../actor";
 import { trainingConsentOf } from "./consent";
-import { screenPattern, systemCode } from "./screen";
+import { FOCUS_TYPES, screenPattern, systemCode } from "./screen";
 
 export const TASK_SOURCES = ["TYPE", "SUGGEST", "DICTATION", "CAMERA", "JOB"] as const;
 export const TASK_RESULTS = ["ANSWER", "REPORT", "ASK", "PROPOSAL", "REFUSED", "ERROR"] as const;
@@ -53,7 +53,11 @@ export async function startTask(actor: AiMemberActor, input: StartTaskInput): Pr
   const had = await same();
   if (had) return { id: had.id, created: false };
   const consent = await trainingConsentOf(actor.tenantId);
-  const focus = (input.focus ?? []).flatMap((f) => (code(f?.type, 40) && code(f?.id) ? [{ type: f.type, id: f.id }] : [])).slice(0, FOCUS_MAX);
+  const asked = (input.focus ?? []).slice(0, FOCUS_MAX);
+  const focus = asked.flatMap((f) => (FOCUS_TYPES.has(f?.type) && code(f?.id) ? [{ type: f.type, id: f.id }] : []));
+  const screen = input.screen ? { route: screenPattern(input.screen.route), system: systemCode(input.screen.system) } : undefined;
+  // มีบริบทที่ถูกตัดทิ้งเพราะไม่รู้จัก = แถวที่เก็บเล่าไม่ครบว่าคำสั่งนี้แตะอะไร ⇒ ห้ามใช้ฝึก
+  const contextKnown = focus.length === (input.focus ?? []).length && (!input.screen?.system || !!screen?.system);
   try {
     const t = await db(actor).lekhaAiTask.create({
       data: {
@@ -62,7 +66,7 @@ export async function startTask(actor: AiMemberActor, input: StartTaskInput): Pr
         clientMessageId: key,
         source: TASK_SOURCES.includes(input.source as never) ? input.source! : "TYPE",
         commandText: command,
-        screen: input.screen ? { route: screenPattern(input.screen.route), system: systemCode(input.screen.system) } : undefined,
+        screen,
         focus,
         appVersion: code(input.app?.version, 20),
         platform: code(input.app?.platform, 10),
@@ -70,7 +74,7 @@ export async function startTask(actor: AiMemberActor, input: StartTaskInput): Pr
         roomId: code(input.roomId),
         messageId: code(input.messageId),
         jobId: code(input.jobId),
-        trainingConsent: consent.granted,
+        trainingConsent: consent.granted && contextKnown,
         consentVersion: consent.termsVersion,
       },
       select: { id: true },
@@ -230,15 +234,24 @@ export async function sweepTaskTexts(now: Date, opts: { batch?: number; maxBatch
 }
 
 /**
- * ลบข้อมูลลูกค้าตามคำขอ (PDPA) — แทนคำระบุตัวใน คำสั่ง/คำตอบ ด้วย `mask` · ตัวเลือกถามกลับที่เอ่ยถึง = ล้างทั้งก้อน · ภายในธุรกรรมของผู้เรียก (crm/privacy.ts)
- *   แถวที่ตรง: ชิ้นที่ชี้ (รหัสของเขา) และขั้นที่ทำ ล้างด้วย · แบบเดียวกับ `maskSupportTextInTx`
+ * ลบข้อมูลลูกค้าตามคำขอ (PDPA) ภายในธุรกรรมของผู้เรียก (crm/privacy.ts) — คืนจำนวนแถวที่แตะ
+ *   • `ids` (รหัสของเขา): งานที่ชี้เขาไว้ = ทั้งคำสั่งเป็นเรื่องของเขา แม้ไม่เอ่ยชื่อ ⇒ ล้างข้อความทั้งแถว (งานที่ค้างปิดเป็น CANCELLED)
+ *   • `tokens` (ชื่อ เบอร์ อีเมล): แถวที่เหลือที่เอ่ยถึง ⇒ แทนคำในคำสั่ง/คำตอบด้วย `mask` · ล้างตัวเลือกถามกลับที่เอ่ยถึง ชิ้นที่ชี้ และขั้นที่ทำ
  *   ตารางยังไม่มี (โค้ดขึ้นก่อน migration) = 0 — ต้องถามก่อน เพราะคำสั่งที่ล้มจะยกเลิกธุรกรรมการลบทั้งก้อน จับทีหลังไม่ช่วย
  */
-export async function maskLekhaTaskTextInTx(tx: Pick<Prisma.TransactionClient, "$executeRaw" | "$queryRaw">, tenantId: string, tokens: readonly string[], mask: string): Promise<number> {
+export async function maskLekhaTaskTextInTx(tx: Pick<Prisma.TransactionClient, "$executeRaw" | "$queryRaw">, tenantId: string, tokens: readonly string[], mask: string, ids: readonly string[] = []): Promise<number> {
   let c = 0;
-  if (!tenantId || !tokens.length) return 0;
+  if (!tenantId || (!tokens.length && !ids.length)) return 0;
   const [t] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT to_regclass(${'"LekhaAiTask"'}) IS NOT NULL AS ok`;
   if (!t?.ok) return 0;
+  if (ids.length)
+    c += Number(await tx.$executeRaw`
+      UPDATE "LekhaAiTask" SET "commandText" = NULL, "answerText" = NULL, "askOptions" = NULL, "focus" = '[]'::jsonb, "step" = NULL, "wipedAt" = COALESCE("wipedAt", now()), "trainingConsent" = false,
+             "resultKind" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'CANCELLED' ELSE "resultKind" END,
+             "finishedAt" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN now() ELSE "finishedAt" END,
+             "status" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'CANCELLED' ELSE "status" END
+       WHERE "tenantId" = ${tenantId}
+         AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof("focus") = 'array' THEN "focus" ELSE '[]'::jsonb END) f WHERE f->>'id' = ANY(${[...ids]}::text[]))`);
   for (const tk of tokens) {
     if (!tk || tk.length < 4) continue;
     const tj = JSON.stringify(tk).slice(1, -1);

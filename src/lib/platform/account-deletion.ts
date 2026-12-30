@@ -15,6 +15,7 @@
 //      เป็นร่องรอยตรวจสอบย้อนหลัง ไม่ใช่ข้อมูลระบุตัวตน (ตัวตนจริงคืออีเมล/ชื่อ ซึ่งถูกลบไปแล้ว)
 
 import { prisma } from "@/lib/core/db";
+import { logOps } from "@/lib/core/ops";
 import { consumePhoneOtp, isPhonePlaceholderEmail, verifyPhoneOtp } from "@/lib/core/phone-auth";
 import { requestTenantDeletion } from "./pdpa";
 import { clearImmediateInTx } from "@/lib/oauth/revoke"; // native B2-R2 (F5) ◂
@@ -162,6 +163,13 @@ export async function deleteAccount(userId: string): Promise<DeleteAccountResult
   // 3) ลบ User จริง — Membership/Session cascade ตาม FK ใน core.prisma · + ร่องรอยที่ไม่มี FK (R-Z26) ก่อนลบ
   await deleteUserTraces(userId);
   await prisma.user.delete({ where: { id: userId } });
+
+  // Lekha AI ▸ รอบสอง: คำสั่งที่เกิดระหว่างลบ (หลังรอบแรก) — บัญชีหายแล้วจึงไม่มีรอบให้ลองใหม่ ⇒ ล้มแล้วไม่โยน แต่เตือนให้ล้างเอง (หมดอายุเองใน 180 วัน) ◂
+  try {
+    await (await import("@/lib/ai/lekha/tasks")).wipeTasksOfUser(userId);
+  } catch (e) {
+    await logOps("WARN", "account-deletion", "ล้างข้อความ Lekha AI รอบสองหลังลบบัญชีไม่สำเร็จ", { detail: `user=${userId} ${e instanceof Error ? e.name : "unknown"}` }).catch(() => {});
+  }
 
   return { ok: true, impact };
 }

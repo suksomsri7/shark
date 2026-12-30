@@ -7,9 +7,8 @@
 //   • 🔴 ผู้รับข้อมูลรายเดียว = Anthropic (ข้อความยินยอมระบุรายเดียว) ⇒ ล่มแล้วไม่ตกไปผู้ให้บริการอื่น ·
 //     เปลี่ยน/เพิ่มผู้รับ = แก้ที่นี่พร้อมข้อความยินยอม ห้ามทำเป็นค่าตั้ง
 //   • สองระดับ: กลาง (mid) ล่ม → ใหญ่ (large) → หยุด · งานที่เริ่มระดับใหญ่ไม่ถอยไปกลาง · ชื่อรุ่น: LEKHA_AI_MODEL_MID / LEKHA_AI_MODEL_LARGE (รหัส claude-…)
-import { logOps } from "@/lib/core/ops";
 import { AnthropicProvider, FAST_MODEL, MockProvider, SMART_MODEL, classifyAiProviderError, toAnthropicModelId, type AiChatMessage, type AiProvider, type AiReply, type AiToolDef } from "../provider";
-import { defaultStateSource, readLekhaAiState, type LekhaAiOffReason, type LekhaAiStateSource } from "./state";
+import { defaultStateSource, noteOps, readLekhaAiState, type LekhaAiOffReason, type LekhaAiStateSource } from "./state";
 
 export const LEKHA_TIERS = ["mid", "large"] as const;
 export type LekhaTier = (typeof LEKHA_TIERS)[number];
@@ -106,8 +105,8 @@ export function createLekhaModelGate(deps: { stateSource?: LekhaAiStateSource; s
         } catch (e) {
           const { status } = classifyAiProviderError(e);
           failed.push({ slot: t.slot, status });
-          // ไม่เก็บเนื้อ error (ผู้ให้บริการอาจสะท้อนข้อความของร้านกลับมา) · ไม่รอการจด
-          void logOps("WARN", "lekha-ai", `โมเดลระดับ ${t.slot} ล้ม`, { tenantId, detail: `status=${status ?? "-"}` }).catch(() => {});
+          // ไม่เก็บเนื้อ error (ผู้ให้บริการอาจสะท้อนข้อความของร้านกลับมา)
+          await noteOps(`โมเดลระดับ ${t.slot} ล้ม`, tenantId, `status=${status ?? "-"}`);
           if (!worthNextTier(e)) break;
         }
       }

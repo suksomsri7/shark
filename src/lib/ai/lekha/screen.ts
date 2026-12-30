@@ -16,13 +16,22 @@ export function screenPattern(route: string | null | undefined): string | null {
   if (typeof route !== "string") return null;
   const out = route
     .slice(0, 200)
-    .split("?")[0]!
+    .split(/[?#]/)[0]!
     .split("/")
     .filter((s) => s && !/^\(.*\)$/.test(s))
     .map((s) => (SCREEN_WORDS.has(s) ? s : "[id]"))
     .join("/");
   return out || null;
 }
+
+/**
+ * ชนิดชิ้นที่ผู้ใช้ชี้ได้ — คัดชื่อจากข้อตกลงกลางของฐาน (สาขา 2ก `src/lib/api/lekha-contract.ts` LEKHA_ENTITY_TYPES + LEKHA_PLANNED_TYPES · 30 ธ.ค.)
+ *   และตรงกับ PAGE_ENTITY_TYPES ของ secretary/page-context.ts · เมื่อไฟล์ของฐานเข้า main ให้เปลี่ยนเป็น import
+ */
+export const FOCUS_TYPES: ReadonlySet<string> = new Set([
+  "ACCOUNT_DOC", "CRM_CONTACT", "CRM_DEAL", "KANBAN_CARD", "MEMBER", "BOOKING_APPT", "CHAT", "STAFF", "CAL_DAY",
+  "KANBAN_BOARD", "KANBAN_COLUMN", "KANBAN_CHECKLIST", "KANBAN_CHECKLIST_ITEM", "CRM_COMPANY",
+]);
 
 /** รหัสชนิดระบบ (KANBAN · CRM …) — ไม่รู้จัก = null */
 export function systemCode(v: unknown): string | null {

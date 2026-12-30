@@ -47,6 +47,19 @@ async function read(source: LekhaAiStateSource, tenantId: string): Promise<Lekha
   return t.status === "ACTIVE" ? { on: true } : off("shop_inactive");
 }
 
+const NOTE_WAIT_MS = 300;
+/** จดเหตุการณ์แบบรอไม่เกิน 300 มิลลิวินาที: ปล่อยลอยไม่ได้ (Vercel หยุดงานหลังตอบ) · รอจนจบไม่ได้ (ฐานค้างแล้วคำตอบ "ปิด" จะค้างตาม) */
+export async function noteOps(message: string, tenantId: string, detail: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    logOps("WARN", "lekha-ai", message, { tenantId, detail }).catch(() => {}),
+    new Promise<void>((done) => {
+      timer = setTimeout(done, NOTE_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
 /** ถามสถานะจากแหล่งที่ให้ แบบปิดเมื่อสงสัย — ไม่โยน ไม่จำผล */
 export async function readLekhaAiState(source: LekhaAiStateSource, tenantId: unknown, timeoutMs = STATE_TIMEOUT_MS): Promise<LekhaAiState> {
   if (!isTenantId(tenantId)) return off("bad_tenant");
@@ -59,8 +72,7 @@ export async function readLekhaAiState(source: LekhaAiStateSource, tenantId: unk
       }),
     ]);
   } catch (e) {
-    // ไม่รอการจด: ฐานที่ค้างจะทำให้คำตอบ "ปิด" ค้างตาม
-    void logOps("WARN", "lekha-ai", "อ่านสถานะ Lekha AI ของร้านไม่ได้ — ถือว่าปิด", { tenantId, detail: e instanceof Error ? e.name : "unknown" }).catch(() => {});
+    await noteOps("อ่านสถานะ Lekha AI ของร้านไม่ได้ — ถือว่าปิด", tenantId, e instanceof Error ? e.name : "unknown");
     return off("state_unreadable");
   } finally {
     clearTimeout(timer);

@@ -1038,7 +1038,7 @@ async function eraseInTx(
   // CRM C5.5-fix13 ▸ H4-1 (เคสแจ้งทีมงานที่ผู้ช่วยเปิด `support_open_case` / ที่ร้านเขียนเอง): หัวเคส + ข้อความในเคส — ผ่าน facade ของ support ◂
   counts.notifications += await (await import("@/lib/support/service")).maskSupportTextInTx(tx, t, tokensT, CRM_ERASED_MASK);
   // Lekha AI (W06) ▸ คำสั่ง/คำตอบ/ตัวเลือกถามกลับในแถวงานที่เอ่ยถึงเขา ◂
-  counts.aiMessages += await (await import("@/lib/ai/lekha/tasks")).maskLekhaTaskTextInTx(tx, t, tokensT, CRM_ERASED_MASK);
+  counts.aiMessages += await (await import("@/lib/ai/lekha/tasks")).maskLekhaTaskTextInTx(tx, t, tokensT, CRM_ERASED_MASK, [...ids]);
 
   // ── ข้อมูลกำหนดเอง (R-E.10): ค่าทุกช่องของเรคคอร์ดที่มีแม่เป็นคนนี้ + ค่าฟิลด์ของตัวผู้ติดต่อ + ค่า sensitive ที่อ้าง Party ──
   const recs = (await tx.customRecord.findMany({ where: { tenantId: t, parentType: "CONTACT", parentId: { in: ids } }, select: { id: true } })).map((r) => r.id);
