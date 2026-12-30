@@ -27,8 +27,10 @@ const del: Any = await import("@/lib/platform/account-deletion");
 const crmPriv: Any = await import("@/lib/modules/crm/privacy");
 const RUN = Date.now().toString(36);
 const uid = (n: string) => `qclai6-${n}-${RUN}`;
-const U = { owner: uid("owner"), mgr: uid("mgr"), a: uid("a"), b: uid("b"), x: uid("x"), d: uid("d"), e: uid("e"), e2: uid("e2"), f: uid("f"), f2: uid("f2"), g: uid("g"), h: uid("h") };
+const U = { owner: uid("owner"), mgr: uid("mgr"), a: uid("a"), b: uid("b"), x: uid("x"), d: uid("d"), e: uid("e"), e2: uid("e2"), f: uid("f"), f2: uid("f2"), g: uid("g"), h: uid("h"), i: uid("i") };
 const tids: string[] = [];
+/** รหัสที่ใช้ฝึกได้ของร้านแรก (รูปเดิมคืน array · รูปใหม่คืน {ids,next}) */
+const trainIds = async (take = 100): Promise<string[]> => { const r = await C.trainingTaskIds(tids[0], take); return Array.isArray(r) ? r : r.ids; };
 const fails = async (f: () => Promise<unknown>) => { try { await f(); return false; } catch { return true; } };
 try {
   const mkT = async (n: string) => { const t = await prisma.tenant.create({ data: { name: `QC งาน ${n}`, slug: `qc-lai6-${n}-${RUN}`, status: "ACTIVE" } }); tids.push(t.id); return t.id; };
@@ -95,18 +97,18 @@ try {
   });
 
   await group("LAI-6.4", "ความยินยอม", async () => {
-    chk("LAI-6.4a", "ค่าเริ่มต้น = ไม่ยินยอม · แถวงานจด false · ไม่มีแถวให้ใช้ฝึก", (await C.trainingConsentOf(t1)).granted === false && (await row(t)).trainingConsent === false && (await C.trainingTaskIds(t1)).length === 0);
+    chk("LAI-6.4a", "ค่าเริ่มต้น = ไม่ยินยอม · แถวงานจด false · ไม่มีแถวให้ใช้ฝึก", (await C.trainingConsentOf(t1)).granted === false && (await row(t)).trainingConsent === false && (await trainIds()).length === 0);
     chk("LAI-6.4b", "พนักงาน/ผู้จัดการตั้งไม่ได้", (await fails(() => C.setTrainingConsent(a, true, "v1"))) && (await fails(() => C.setTrainingConsent(mgr, true, "v1"))) && (await P.lekhaAiConsent.count({ where: { tenantId: t1 } })) === 0);
     await C.setTrainingConsent(owner, true, "v1"); await C.setTrainingConsent(owner, true, "v1");
     const s1 = await T.startTask(a, { command: "หลังยินยอม", screen: { route: "kanban", system: "KANBAN" } }); await T.finishTask(a, s1.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
     const hr = await T.startTask(a, { command: "งานบุคคล" }); await T.finishTask(a, hr.id, { kind: "ANSWER", answer: "ok", systems: ["HR"] });
     const hr2 = await T.startTask(a, { command: "จอบุคคล", screen: { system: "HR" } }); await T.finishTask(a, hr2.id, { kind: "ANSWER", answer: "ok" });
     const cam = await T.startTask(a, { command: "จากกล้อง", source: "CAMERA", fileCount: 1 }); await T.finishTask(a, cam.id, { kind: "ANSWER", answer: "ok" });
-    const got = await C.trainingTaskIds(t1);
+    const got = await trainIds();
     chk("LAI-6.4c", "ยินยอมแล้ว: ใช้ได้เฉพาะแถวหลังยินยอม ไม่รวมงานบุคคลและไฟล์ · แถวก่อนยินยอมไม่ถูกนับย้อน · ร้านอื่นยังปิด", J(got) === J([s1.id]) && (await C.trainingConsentOf(t2)).granted === false && (await row(s1.id)).consentVersion === "v1", got);
     await C.setTrainingConsent(owner, false, "v1");
     const hist = await P.lekhaAiConsent.findMany({ where: { tenantId: t1 }, orderBy: { createdAt: "asc" } });
-    chk("LAI-6.4d", "ถอนแล้ว = ไม่มีแถวให้ใช้ทันที · ประวัติครบ 2 แถว (สั่งซ้ำไม่เพิ่ม) + AuditLog", (await C.trainingTaskIds(t1)).length === 0 && J(hist.map((h: Any) => h.granted)) === J([true, false]) && hist[0].byUserId === U.owner && (await prisma.auditLog.count({ where: { tenantId: t1, action: "lekha_ai.training_consent.set" } })) === 2, hist);
+    chk("LAI-6.4d", "ถอนแล้ว = ไม่มีแถวให้ใช้ทันที · ประวัติครบ 2 แถว (สั่งซ้ำไม่เพิ่ม) + AuditLog", (await trainIds()).length === 0 && J(hist.map((h: Any) => h.granted)) === J([true, false]) && hist[0].byUserId === U.owner && (await prisma.auditLog.count({ where: { tenantId: t1, action: "lekha_ai.training_consent.set" } })) === 2, hist);
   });
 
   await group("LAI-6.8", "ความยินยอม: ฐานสะดุด · ยินยอมใหม่", async () => {
@@ -115,7 +117,7 @@ try {
     const scr = { route: "kanban/c/[id]", system: "KANBAN" };
     const old = await T.startTask(a, { command: "งานรอบยินยอมที่สอง", screen: scr }); await T.finishTask(a, old.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
     const none = await T.startTask(a, { command: "ไม่รู้ว่าแตะระบบไหน", screen: scr }); await T.finishTask(a, none.id, { kind: "ANSWER", answer: "ok" });
-    const g0 = await C.trainingTaskIds(t1);
+    const g0 = await trainIds();
     chk("LAI-6.8a", "ถอนแล้วยินยอมใหม่ = ใช้ได้เฉพาะงานหลังยินยอมรอบใหม่ · งานที่ไม่รู้ว่าแตะระบบไหนไม่ถูกใช้", J(g0) === J([old.id]), g0);
     const n0 = await grants();
     fault.fail = /SELECT[\s\S]*"LekhaAiConsent"/;
@@ -126,13 +128,13 @@ try {
     const w2 = await C.setTrainingConsent(owner, false, "v1");
     chk("LAI-6.8c", "การถอนเขียนแถวเสมอ (แม้ปิดอยู่แล้ว) · งานเก่าทั้งร้านถูกปลดจากชุดฝึก", w.granted === false && w2.granted === false && (await grants()) === n1 + 1 && (await P.lekhaAiTask.count({ where: { tenantId: t1, trainingConsent: true } })) === 0, [n1, await grants()]);
     await C.setTrainingConsent(owner, true, "v1");
-    chk("LAI-6.8d", "🔴 ยินยอมใหม่ด้วยข้อความรุ่นเดิม: งานก่อนถอนไม่กลับเข้ามา", (await C.trainingTaskIds(t1)).length === 0, await C.trainingTaskIds(t1));
+    chk("LAI-6.8d", "🔴 ยินยอมใหม่ด้วยข้อความรุ่นเดิม: งานก่อนถอนไม่กลับเข้ามา", (await trainIds()).length === 0, await trainIds());
     const v1 = await T.startTask(a, { command: "ใต้ข้อความ v1", screen: scr }); await T.finishTask(a, v1.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
     await C.setTrainingConsent(owner, true, "v2");
-    chk("LAI-6.8e", "เปลี่ยนเป็นข้อความรุ่นใหม่: งานใต้รุ่นเก่าไม่ถูกใช้", (await C.trainingTaskIds(t1)).length === 0);
+    chk("LAI-6.8e", "เปลี่ยนเป็นข้อความรุ่นใหม่: งานใต้รุ่นเก่าไม่ถูกใช้", (await trainIds()).length === 0);
     // งานที่เปิดคาบเกี่ยวกับการถอน (อ่านค่ายินยอมก่อนถอน เขียนแถวหลังถอน)
     const late = await P.lekhaAiTask.create({ data: { tenantId: t1, userId: U.a, commandText: "คาบเกี่ยว", trainingConsent: true, consentVersion: "v2", status: "DONE", systems: ["KANBAN"], screen: { route: "kanban", system: "KANBAN" }, createdAt: new Date(Date.now() - 60_000) } });
-    chk("LAI-6.8f", "งานที่เกิดก่อนการยินยอมปัจจุบันไม่ถูกใช้แม้แถวจดว่ายินยอม", !(await C.trainingTaskIds(t1)).includes(late.id));
+    chk("LAI-6.8f", "งานที่เกิดก่อนการยินยอมปัจจุบันไม่ถูกใช้แม้แถวจดว่ายินยอม", !(await trainIds()).includes(late.id));
     const par = await Promise.allSettled([C.setTrainingConsent(owner, false, "v2"), C.setTrainingConsent(owner, true, "v2"), C.setTrainingConsent(owner, false, "v2")]);
     const rows = await P.lekhaAiConsent.findMany({ where: { tenantId: t1 }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
     chk("LAI-6.8g", "ตั้งพร้อมกัน: ค่าปัจจุบัน = แถวล่าสุดแถวเดียว เวลาไม่ซ้ำ", par.every((p) => p.status === "fulfilled") && (await C.trainingConsentOf(t1)).granted === rows[0].granted && new Set(rows.map((r: Any) => r.createdAt.getTime())).size === rows.length, rows.map((r: Any) => [r.granted, r.createdAt]));
@@ -159,15 +161,50 @@ try {
     await add("เว็บของงานบุคคล", { route: "index", system: "HR" });
     await add("จองานแต่เครื่องมือแตะแชท", { route: "kanban", system: "KANBAN" }, ["KANBAN", "CHAT"]);
     await add("เครื่องมือแตะระบบไม่รู้จัก", { route: "kanban", system: "KANBAN" }, ["KANBAN", "NEWSYS"]);
-    const yes = [await mkRow("การ์ดงาน", { route: "kanban/c/[id]", entity: { type: "KANBAN_CARD", id: "k1" } }, K), await mkRow("ดีล", { route: "crm/n/d/[id]", system: "CRM", entity: { type: "CRM_DEAL", id: "d1" } }, ["CRM"]), await mkRow("เว็บบัญชี", { route: "index", system: "ACCOUNT", entity: { type: "ACCOUNT_DOC", id: "a1" } }, ["ACCOUNT"])];
-    const got = await C.trainingTaskIds(t1);
+    // หน้าเว็บของระบบในแอป (index + ระบบ) แยกเงินเดือน/ค่าคอม/จดหมายลูกค้าไม่ได้ · CRM/สมาชิก/บัญชี/จอง/ขาย ยังไม่เปิดจนกว่าจะมีตัวลบตัวตน
+    await add("เว็บบัญชี", { route: "index", system: "ACCOUNT", entity: { type: "ACCOUNT_DOC", id: "a1" } }, ["ACCOUNT"]);
+    await add("เว็บบอร์ดงาน", { route: "index", system: "KANBAN" });
+    await add("เว็บที่ส่งพาธมา", { route: "app/sys/s1/kanban", system: "KANBAN" });
+    await add("ดีล", { route: "crm/n/d/[id]", system: "CRM", entity: { type: "CRM_DEAL", id: "d1" } }, ["CRM"]);
+    await add("ค่าคอม", { route: "crm/commissions", system: "CRM" }, ["CRM"]);
+    await add("สมาชิก", { route: "member/[id]", system: "MEMBER", entity: { type: "MEMBER", id: "m1" } }, ["MEMBER"]);
+    await add("จอง", { route: "booking", system: "BOOKING" }, ["BOOKING"]);
+    await add("บอร์ดแต่เครื่องมือแตะ CRM", { route: "kanban", system: "KANBAN" }, ["KANBAN", "CRM"]);
+    await add("บอร์ดแต่ชี้ผู้ติดต่อ", { route: "kanban/c/[id]", focus: [{ type: "KANBAN_CARD", id: "k1" }, { type: "CRM_CONTACT", id: "c1" }] });
+    for (const w of ["customers", "chat", "staff", "hr", "payroll", "secretary", "team", "commissions", "emails"]) await add(`คำต้องห้าม ${w}`, { route: `kanban/${w}/[id]`, system: "KANBAN" });
+    const yes = [await mkRow("การ์ดงาน", { route: "kanban/c/[id]", entity: { type: "KANBAN_CARD", id: "k1" } }, K), await mkRow("ปฏิทินบอร์ด", { route: "kanban/calendar/all", system: "KANBAN" }, K), await mkRow("คลัง", { route: "inventory", system: "INVENTORY" }, ["INVENTORY"])];
+    const got = await trainIds();
     const leak = no.filter(([, id]) => got.includes(id)).map(([l]) => l);
     chk("LAI-6.10a", "🔴 แชทลูกค้า พนักงาน ปฏิทิน ทีม งานบุคคล และทุกอย่างที่ไม่รู้จัก = ไม่เข้าชุดฝึก", leak.length === 0, leak);
-    chk("LAI-6.10b", "ตัวคุมบวก: จอการ์ดงาน ดีล เว็บบัญชี = ใช้ได้", yes.every((id) => got.includes(id)), [yes, got]);
-    chk("LAI-6.10c", "ขอจำนวนน้อย: แถวที่ใช้ไม่ได้ซึ่งใหม่กว่าไม่บังแถวที่ใช้ได้", (await C.trainingTaskIds(t1, 1)).length === 1);
+    chk("LAI-6.10b", "ตัวคุมบวก: จอการ์ดงาน ปฏิทินบอร์ด คลัง = ใช้ได้", yes.every((id) => got.includes(id)), [yes, got]);
+    chk("LAI-6.10c", "ขอจำนวนน้อย: แถวที่ใช้ไม่ได้ซึ่งใหม่กว่าไม่บังแถวที่ใช้ได้", (await trainIds(1)).length === 1);
     const kn = await T.startTask(a, { command: "ชนิดชิ้น", focus: [{ type: "KANBAN_CHECKLIST_ITEM", id: "x1" }, { type: "somchai", id: "x2" }, { type: "CRM_COMPANY", id: "x3" }] });
     chk("LAI-6.10d", "ชนิดชิ้นเก็บเฉพาะที่รู้จัก (รวมชื่อที่ฐานจองไว้)", J((await row(kn.id)).focus.map((f: Any) => f.type)) === J(["KANBAN_CHECKLIST_ITEM", "CRM_COMPANY"]), (await row(kn.id)).focus);
+    // systems เพี้ยน / จบหลายครั้ง
+    const card = { route: "kanban/c/[id]", system: "KANBAN" };
+    const odd = async (systems: string[]) => { const x = await T.startTask(a, { command: "ระบบเพี้ยน", screen: card }); await T.finishTask(a, x.id, { kind: "ANSWER", answer: "ok", systems }); return x.id as string; };
+    const o1 = await odd(["KANBAN", "ระบบ แปลก"]), o2 = await odd(["KANBAN", "0812345678"]), o3 = await odd(Array.from({ length: 60 }, (_, i) => `SYS_${String.fromCharCode(65 + (i % 26))}${i}`));
+    const tw = await T.startTask(a, { command: "จบสองครั้ง", screen: card });
+    await T.finishTask(a, tw.id, { kind: "ASK", answer: "คนไหน", systems: ["CHAT"] }); await T.finishTask(a, tw.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
+    const g1 = await trainIds(1000); const rows3 = await Promise.all([o1, o2, o3].map(row));
+    chk("LAI-6.10e", "🔴 รหัสระบบผิดรูป/เป็นเบอร์/เกินเพดาน = แถวนั้นห้ามใช้ฝึก", rows3.every((x: Any) => x.trainingConsent === false) && ![o1, o2, o3].some((id) => g1.includes(id)), rows3.map((x: Any) => [x.trainingConsent, x.systems.length]));
+    chk("LAI-6.10f", "🔴 จบหลายครั้ง (ถามกลับแล้วตอบ) = ระบบที่แตะสะสม ไม่ถูกเขียนทับ", J([...(await row(tw.id)).systems].sort()) === J(["CHAT", "KANBAN"]) && !g1.includes(tw.id), (await row(tw.id)).systems);
+    // Z1: การแทนคำตามคำขอลบข้อมูลล้างชิ้นที่ชี้ — ต้องไม่ทำให้แถวต้องห้ามกลายเป็นใช้ได้
+    const z1 = await T.startTask(a, { command: "ตอบคุณมานะคิวซี ให้หน่อย", screen: card, focus: [{ type: "CHAT", id: "c9" }] }); await T.finishTask(a, z1.id, { kind: "ANSWER", answer: "ok", systems: K });
+    await prisma.$transaction((tx) => T.maskLekhaTaskTextInTx(tx, t1, ["คุณมานะคิวซี"], "[ลบแล้ว]"));
+    chk("LAI-6.10g", "🔴 แถวที่ชี้แชทลูกค้าแล้วถูกแทนคำ = ยังห้ามใช้ฝึก", (await row(z1.id)).trainingConsent === false && !(await trainIds(1000)).includes(z1.id), (await row(z1.id)).trainingConsent);
+    // แบ่งหน้า: แถวใช้ไม่ได้จำนวนมากที่ใหม่กว่า
+    await P.lekhaAiTask.createMany({ data: Array.from({ length: 1_100 }, () => ({ tenantId: t1, userId: U.a, commandText: "แชท", trainingConsent: true, consentVersion: "v3", status: "DONE", systems: K, screen: { route: "customers/[id]", system: null }, createdAt: new Date() })) });
+    const p1 = await C.trainingTaskIds(t1, 1), p2 = p1.next ? await C.trainingTaskIds(t1, 1, { after: p1.next }) : null, all = await C.trainingTaskIds(t1, 1000);
+    chk("LAI-6.10h", "แบ่งหน้า: แถวใช้ไม่ได้ 1,100 แถวไม่บังแถวที่ใช้ได้ · หน้าถัดไปไม่ซ้ำ · หมดแล้ว next ว่าง", p1.ids?.length === 1 && p2?.ids.length === 1 && p1.ids[0] !== p2.ids[0] && all.next === null && all.ids.length === yes.length && new Set(all.ids).size === all.ids.length, [p1, p2, all]);
+    const cap = await C.trainingTaskIds(t1, 5, { maxPages: 1 });
+    chk("LAI-6.10i", "อ่านครบเพดานแล้วยังไม่จบ = บอกตำแหน่งต่อ ไม่หยุดเงียบ", cap.ids?.length === 0 && !!cap.next && (await C.trainingTaskIds(t1, 5, { after: cap.next })).ids.length === yes.length, cap);
+    // ถอนในร้านที่แถวเยอะ: การถอนไม่ขึ้นกับการปลดงานเก่า
+    fault.fail = /UPDATE[\s\S]*"LekhaAiTask"/; const wd = await C.setTrainingConsent(owner, false, "v3").catch((e: Any) => ({ err: String(e?.message ?? e) })); clearFault();
+    chk("LAI-6.10j", "🔴 ปลดงานเก่าไม่สำเร็จ = การถอนยังมีผล (แถวถอนถูกบันทึก ไม่มีอะไรใช้ฝึกได้)", wd.granted === false && (await C.trainingConsentOf(t1)).granted === false && (await trainIds(1000)).length === 0, wd);
     await C.setTrainingConsent(owner, false, "v3");
+    chk("LAI-6.10k", "ถอนซ้ำเมื่อฐานปกติ = ปลดครบทุกแถวแม้เกินหนึ่งชุด", (await P.lekhaAiTask.count({ where: { tenantId: t1, trainingConsent: true } })) === 0, await P.lekhaAiTask.count({ where: { tenantId: t1, trainingConsent: true } }));
+    await P.lekhaAiTask.deleteMany({ where: { tenantId: t1, commandText: "แชท" } });
   });
 
   await group("LAI-6.5", "ลบ", async () => {
@@ -217,7 +254,12 @@ try {
     const tH = await mkT("h"); await mem(tH, U.h, "OWNER"); const since = new Date();
     fault.before = { re: /DELETE FROM "public"\."User"/, run: async () => { fault.fail = /"LekhaAiTask"/; } };
     const r6 = await del.deleteAccount(U.h).catch((e: Any) => ({ ok: false, err: String(e) })); clearFault();
-    chk("LAI-6.9l", "ล้างรอบสองล้ม = บัญชีลบสำเร็จแล้ว ไม่โยน แต่มีบันทึกเตือน", r6.ok === true && !(await prisma.user.findUnique({ where: { id: U.h } })) && (await prisma.opsEvent.count({ where: { source: "account-deletion", level: "WARN", createdAt: { gte: since } } })) >= 1, r6);
+    const errs = () => prisma.opsEvent.count({ where: { source: "account-deletion", level: "ERROR", createdAt: { gte: since } } });
+    const e0 = await errs(); const tI = await mkT("i"); await mem(tI, U.i, "OWNER"); let mid2 = "";
+    fault.before = { re: /DELETE FROM "public"\."User"/, run: async () => { mid2 = (await T.startTask(act(tI, U.i, "OWNER"), { command: "แทรกตอนฐานสะดุด" })).id; fault.fail = /"LekhaAiTask"/; fault.failTimes = 1; } };
+    await del.deleteAccount(U.i); clearFault();
+    chk("LAI-6.9o", "ล้างรอบสองสะดุดครั้งเดียว = ลองซ้ำแล้วสำเร็จ ไม่แจ้งเหตุร้ายแรง", (await row(mid2)).commandText === null && (await errs()) === e0, [mid2, e0]);
+    chk("LAI-6.9l", "ล้างรอบสองล้มทั้งสองครั้ง = บัญชีลบสำเร็จแล้ว ไม่โยน แต่แจ้งระดับ ERROR ให้คนตามล้าง", r6.ok === true && !(await prisma.user.findUnique({ where: { id: U.h } })) && (await prisma.opsEvent.count({ where: { source: "account-deletion", level: "ERROR", createdAt: { gte: since } } })) === 1, r6);
 
     // ตัวแยก "ไม่มีตาราง" กับ error จริงของ Prisma 7 + adapter
     const { isMissingTable } = (await import("@/lib/platform/missing-table")) as Any;
@@ -241,6 +283,22 @@ try {
     await T.finishTask(x, byId, { kind: "ASK", answer: "เบอร์ไหน", askOptions: ["มือถือ"] });
     const e4 = await erase(c4.id); const rw = await row(byId);
     chk("LAI-6.9n", "🔴 แถวที่ชี้ผู้ติดต่อคนนี้ด้วยรหัสโดยไม่มีชื่อในข้อความ = ล้างทั้งแถว ปิดงานที่ค้าง · แถวที่ชี้คนอื่นไม่ถูกแตะ", e4.erased === true && rw.commandText === null && rw.answerText === null && rw.askOptions === null && J(rw.focus) === "[]" && !!rw.wipedAt && rw.status === "CANCELLED" && rw.trainingConsent === false && (await row(other)).commandText === "โทรหาอีกคน", [e4, rw]);
+    // รหัสอื่นของคนเดียวกัน: ถูกรวมสาย · สมาชิกที่ผูก · ห้องแชท · ดีลที่เป็นผู้ติดต่อหลัก — ดีลที่แค่ร่วมและร้านอื่นห้ามแตะ
+    const c5 = await mkC("สมศรีคิวซีห้า", "0891110005"), c6 = await mkC("สมศรีคิวซีหก", "0891110006");
+    const old = await P.crmContact.create({ data: { tenantId: t2, systemId: sys.id, name: "สายเดิมคิวซี", firstName: "สายเดิมคิวซี", mergedIntoId: c5.id } });
+    await P.crmContact.update({ where: { id: c5.id }, data: { memberCustomerId: `mem-${RUN}` } });
+    const chatSys = await prisma.appSystem.create({ data: { tenantId: t2, type: "CHAT", name: "แชท" } as Any });
+    const cc = await P.chatContact.create({ data: { tenantId: t2, systemId: chatSys.id, channel: "WEBCHAT", externalUserId: `x-${RUN}`, partyId: c5.partyId } }), conv = await P.chatConversation.create({ data: { tenantId: t2, systemId: chatSys.id, channel: "WEBCHAT", contactId: cc.id } });
+    const pipe = await P.crmPipeline.create({ data: { tenantId: t2, systemId: sys.id, name: "p" } }), stg = await P.crmStage.create({ data: { tenantId: t2, systemId: sys.id, pipelineId: pipe.id, name: "s" } });
+    const mkD = (contactId: string) => P.crmDeal.create({ data: { tenantId: t2, systemId: sys.id, contactId, pipelineId: pipe.id, stageId: stg.id, title: "ดีลคิวซี" } });
+    const dMain = await mkD(c5.id), dJoint = await mkD(c6.id); await P.crmDealContact.create({ data: { tenantId: t2, dealId: dJoint.id, contactId: c5.id } });
+    const about = async (who: Any, type: string, id: string) => (await T.startTask(who, { command: `งานเรื่อง ${type}`, focus: [{ type, id }] })).id as string;
+    const gone: [string, string][] = [["สายที่ถูกรวม", await about(x, "CRM_CONTACT", old.id)], ["สมาชิก", await about(x, "MEMBER", `mem-${RUN}`)], ["ห้องแชท", await about(x, "CHAT", conv.id)], ["ดีลหลัก", await about(x, "CRM_DEAL", dMain.id)]];
+    const kept: [string, string][] = [["ดีลร่วม", await about(x, "CRM_DEAL", dJoint.id)], ["ผู้ติดต่ออื่น", await about(x, "CRM_CONTACT", c6.id)], ["รหัสเดียวกันในร้านอื่น", await about(owner, "CRM_CONTACT", c5.id)], ["ห้องแชทเดียวกันในร้านอื่น", await about(owner, "CHAT", conv.id)]];
+    const e5 = await erase(c5.id);
+    const stay = (await Promise.all(gone.map(async ([l, id]) => ((await row(id)).commandText === null ? "" : l)))).filter(Boolean), hit = (await Promise.all(kept.map(async ([l, id]) => ((await row(id)).commandText ? "" : l)))).filter(Boolean);
+    chk("LAI-6.9p", "🔴 งานที่ชี้คนเดียวกันผ่านรหัสอื่น (สายที่ถูกรวม · สมาชิก · ห้องแชท · ดีลหลัก) = ล้าง", e5.erased === true && stay.length === 0, [e5, stay]);
+    chk("LAI-6.9q", "ดีลที่เขาแค่ร่วม · ผู้ติดต่ออื่น · รหัสเดียวกันในร้านอื่น = ไม่ถูกแตะ", hit.length === 0, hit);
     fault.absent = TABLES; fault.hits = 0; const e2 = await erase(c2.id); const h = fault.hits; clearFault();
     chk("LAI-6.9f", "🔴 ลบผู้ติดต่อจริงตอนยังไม่มีตาราง = สำเร็จ (ธุรกรรมไม่ถูกยกเลิก)", e2.erased === true && h > 0 && (await P.crmContact.findUnique({ where: { id: c2.id } })).phone === null, [e2, h]);
     fault.fail = /UPDATE\s+"LekhaAiTask"/; const e3 = await erase(c3.id); clearFault();
@@ -296,6 +354,8 @@ try {
     const usesSamples = (s: string) => /(from|import\(|require\()\s*["'][^"']*(ai\/dataset|\.\/dataset|secretary\/learn|\.\/learn)["']/.test(s) || /\b(recordSample|recordOutcome)\b|\b(aiTrainingSample|aiLesson)\s*\.\s*create/.test(s);
     const both = all.filter(([f, s]) => usesLekha(f, s) && usesSamples(s)).map(([f]) => f);
     chk("LAI-6.7f", `ทั้ง src/ (${all.length} ไฟล์): ไม่มีไฟล์ใดแตะทั้ง lekha/ และที่เก็บชุดฝึกเดิม · ตัวคุมบวกจับได้`, both.length === 0 && all.filter(([f, s]) => usesLekha(f, s)).length > 5 && usesLekha("x.ts", `await import("@/lib/ai/lekha/tasks")`) && usesSamples(`import { recordSample } from "@/lib/ai/dataset";`) && usesSamples(`import { x } from "./learn"`), both);
+    const callers = all.filter(([f, s]) => f !== "src/lib/ai/lekha/consent.ts" && /\btrainingTaskIds\b/.test(s)).map(([f]) => f);
+    chk("LAI-6.7g", "ตัวเลือกแถวฝึกยังไม่มีผู้เรียกใน src/ — เพิ่มผู้เรียก = ต้องมีตัวลบตัวตน ผู้ตรวจ และเจ้าของตัดสินก่อน แล้วแก้ข้อนี้โดยตั้งใจ", callers.length === 0, callers);
     const cons = readFileSync(join(dir, "consent.ts"), "utf8");
     chk("LAI-6.7d", "consent.ts วันนี้ก็ยังไม่เรียกที่เก็บเดิม", !/from "[^"]*(dataset|learn)"|import\(/.test(cons));
     await T.startTask(b, { command: "คำถามลับก่อนส่งออก" });
@@ -306,7 +366,7 @@ try {
   chk("LAI-6.crash", "ชุดต้องจบ", false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {
   clearFault();
-  for (const m of ["supportStageEvent", "crmContact", "party", "outboxEvent", "appSystem", "membership", "lekhaAiTask", "lekhaAiConsent", "aiProposal", "aiConversation", "auditLog", "opsEvent"]) { try { await P[m].deleteMany({ where: { tenantId: { in: tids } } }); } catch { /* */ } }
+  for (const m of ["supportStageEvent", "crmDealContact", "crmDeal", "crmStage", "crmPipeline", "chatConversation", "chatContact", "crmContact", "party", "outboxEvent", "appSystem", "membership", "lekhaAiTask", "lekhaAiConsent", "aiProposal", "aiConversation", "auditLog", "opsEvent"]) { try { await P[m].deleteMany({ where: { tenantId: { in: tids } } }); } catch { /* */ } }
   try { await prisma.user.deleteMany({ where: { id: { in: Object.values(U) } } }); } catch { /* */ }
   try { await prisma.tenant.deleteMany({ where: { id: { in: tids } } }); } catch (e) { console.log("  ⚠️ cleanup", String(e).slice(0, 200)); }
   await prisma.$disconnect();

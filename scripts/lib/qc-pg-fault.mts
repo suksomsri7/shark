@@ -6,10 +6,10 @@ import { createRequire } from "node:module";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 /** before: ก่อนคำสั่งแรกที่ตรง ทำงานนี้ให้เสร็จก่อน (จำลองเหตุที่แทรกกลางทาง) — ใช้ครั้งเดียว */
-export const fault: { absent: string[]; fail: RegExp | null; hang: RegExp | null; before: { re: RegExp; run: () => Promise<unknown> } | null; hits: number } = { absent: [], fail: null, hang: null, before: null, hits: 0 };
+export const fault: { absent: string[]; fail: RegExp | null; failTimes: number; hang: RegExp | null; before: { re: RegExp; run: () => Promise<unknown> } | null; hits: number } = { absent: [], fail: null, failTimes: Infinity, hang: null, before: null, hits: 0 };
 const held: ((e: Error) => void)[] = [];
 export const releaseHung = () => { fault.hang = null; for (const f of held.splice(0)) f(new Error("qc: released")); };
-export const clearFault = () => { fault.absent = []; fault.fail = null; fault.before = null; releaseHung(); };
+export const clearFault = () => { fault.absent = []; fault.fail = null; fault.failTimes = Infinity; fault.before = null; releaseHung(); };
 export function installPgFault() {
   const pg: Any = createRequire(createRequire(import.meta.url).resolve("@prisma/adapter-pg"))("pg");
   const real = pg.Client.prototype.query;
@@ -26,8 +26,8 @@ export function installPgFault() {
       return cb ? void go.catch(() => {}) : go;
     }
     if (fault.hang?.test(text)) { fault.hits++; if (cb) { held.push((e) => cb(e)); return undefined; } return new Promise((_, no) => held.push(no)); }
-    if (fault.fail?.test(text)) {
-      fault.hits++;
+    if (fault.failTimes > 0 && fault.fail?.test(text)) {
+      fault.hits++; fault.failTimes--;
       const e = Object.assign(new Error("qc: canceling statement"), { code: "57014", severity: "ERROR" });
       if (cb) { cb(e); return undefined; }
       return Promise.reject(e);
