@@ -13,6 +13,7 @@ export type NativeSystem = { path: `/${string}`; ready: boolean };
 export const NATIVE_SYSTEMS: Record<string, NativeSystem> = {
   KANBAN: { path: "/kanban", ready: true },
   CRM: { path: "/crm/n", ready: true }, // จอดีล (C3) · จอเดิม /crm · /crm/tasks · /crm/call-log · /crm/scan-card ไม่เกี่ยว
+  MEMBER: { path: "/member", ready: true }, // ระบบสมาชิกเท่านั้น — POINT/REWARD/COUPON ยังเป็น WebView
 };
 
 const SYS_HREF = /^\/app\/sys\/([A-Za-z0-9_-]{1,64})$/;

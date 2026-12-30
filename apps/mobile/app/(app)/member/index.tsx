@@ -14,22 +14,24 @@ import { useAuth } from "@/src/lib/auth-context";
 type Nav = { sys?: string; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void };
 
 export default function MemberIndexScreen() {
-  const { sys: s, pick } = useLocalSearchParams<{ sys?: string; pick?: string }>();
+  const params = useLocalSearchParams<{ sys?: string; pick?: string }>();
   const router = useRouter();
   const { activeTenantId } = useAuth();
   const [wide, hold] = useHeldWide();
-  const sys = s ? String(s) : undefined;
+  const sys = params.sys ? String(params.sys) : undefined;
+  const pick = params.pick ? String(params.pick) : undefined;
   const nav: Nav = {
     sys,
     onNew: (systemId) => router.push({ pathname: "/member/new", params: { sys: systemId } }),
     onFulfil: (systemId) => router.push({ pathname: "/member/fulfil", params: { sys: systemId } }),
     onGift: (systemId) => router.push({ pathname: "/member/giftcard", params: { sys: systemId } }),
   };
-  // เปลี่ยนร้าน = แผงใหม่ (สมาชิกของร้านเดิมห้ามค้างในแผง)
-  if (wide) return <Wide key={activeTenantId ?? ""} nav={nav} hold={hold} first={pick && sys ? { id: String(pick), systemId: sys } : null} />;
+  // เปลี่ยนร้าน/ระบบสมาชิกใบอื่น = จอใหม่ (คำค้น ผลค้น และสมาชิกในแผงของใบเดิมห้ามค้าง)
+  const key = `${activeTenantId ?? ""}:${sys ?? ""}`;
+  if (wide) return <Wide key={key} nav={nav} hold={hold} first={pick && sys ? { id: pick, systemId: sys } : null} />;
   return (
     <AiryScreen testID="member.index">
-      <MemberHome {...nav} onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} onOpen={(id, systemId) => router.push({ pathname: "/member/[customerId]", params: { customerId: id, sys: systemId } })} />
+      <MemberHome key={key} {...nav} onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} onOpen={(id, systemId) => router.push({ pathname: "/member/[customerId]", params: { customerId: id, sys: systemId } })} />
     </AiryScreen>
   );
 }
