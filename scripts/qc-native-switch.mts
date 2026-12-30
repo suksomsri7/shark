@@ -594,7 +594,7 @@ try {
         const hs = src(`${F}/Home.tsx`);
         const wired = [
           reg.MEMBER?.path === "/member" && reg.MEMBER.ready,
-          /const sys = params\.sys \?/.test(home) && /<MemberHome key=\{key\} \{\.\.\.nav\}/.test(home) && /<Wide key=\{key\} nav=\{nav\}/.test(home),
+          /const (?:sys|asked) = params\.sys \?/.test(home) && /<MemberHome key=\{key\} \{\.\.\.nav\}/.test(home) && /<Wide key=\{key\} nav=\{nav\}/.test(home),
           /useMemberSystem\(sys\)/.test(hs),
           /useOpenAsWeb\(systemId\)/.test(hs) && /testID="member\.home\.menu"/.test(hs) && /testID=\{openWeb\.testID\}/.test(hs),
         ];
