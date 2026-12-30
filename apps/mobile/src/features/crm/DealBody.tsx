@@ -22,6 +22,7 @@ import type { DealCtl } from "./useDeal";
 import { useHardwareBack } from "./useFront";
 import { useCall, type CrmNav } from "./useNav";
 import { allowed } from "./viewerCan";
+import { canRing } from "./wire";
 
 function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
@@ -200,9 +201,11 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
               <Text style={[styles.s, { color: c.textDim }]}>{[deal.company, t("primaryContact")].filter(Boolean).join(" · ")}</Text>
             </View>
           </Pressable>
-          <Pressable testID="crm.deal.call" onPress={() => call(deal.contact.id, deal.id, deal.contact.tel)} disabled={calling !== null} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} accessibilityState={{ disabled: calling !== null }} style={[styles.call, { backgroundColor: c.chip.bg }]}>
-            <Icon name="phone" size={20} color={calling !== null ? c.btnOff.fg : undefined} />
-          </Pressable>
+          {canRing(deal.contact) ? (
+            <Pressable testID="crm.deal.call" onPress={() => call(deal.contact.id, deal.id, deal.contact.tel)} disabled={calling !== null} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} accessibilityState={{ disabled: calling !== null }} style={[styles.call, { backgroundColor: c.chip.bg }]}>
+              <Icon name="phone" size={20} color={calling !== null ? c.btnOff.fg : undefined} />
+            </Pressable>
+          ) : null}
         </View>
       </List>
 

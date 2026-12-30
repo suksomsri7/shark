@@ -246,7 +246,11 @@ export const SCENES = [
     h.ck(`5 ${k}: แถวเฉพาะที่เก็บเข้าคลัง ${k === "old" ? "ไม่มี" : "มี"}`, (await h.has("crm.customers.archived-only")) === (k !== "old")); await h.shot(); await dim(h, "crm.whose.sheet"); const n = h.gets(/^\/companies\?/).length; await firms(h); await h.sleep(1200); h.ck(`2 บริษัท ${k}: คำขอรายการ`, h.gets(/^\/companies\?/).length - n >= 1, h.gets(/^\/companies\?/).map((x) => x.q)); if (k === "old") old(h);
   } })),
   // ═════════ 3 เบอร์ในแถว ═════════
-  ...[["today", TD, "crm.today.call.o2", "o2"], ["deal", D(), "crm.deal.call", "deal"], ["company", CO(), "crm.company.call.c1", "c1"]].flatMap(([k, route, id, key]) => [["num", "0899990000", 0], ["null", null, 1], ["mask", "xxxxxxx678", 1], ["old", undefined, 1]].map(([v, phone, reads]) => ({ name: `b-tel-${k}-${v}`, route, ready: id, setup: v === "old" ? OLD() : NEW((w, b) => { b.phones[key] = phone; }), run: async (h) => {
+  // C6: null/ถูกปิด = ไม่มีปุ่มโทร (สัญญา C2b ข้อ 4)
+  ...[["today", TD, "crm.today.task.o2", "crm.today.call.o2", "o2"], ["deal", D(), "crm.deal.contact", "crm.deal.call", "deal"], ["company", CO(), "crm.company.person.c1", "crm.company.call.c1", "c1"]].flatMap(([k, route, row, id, key]) => [["null", null], ["mask", "xxxxxxx678"]].map(([v, phone]) => ({ name: `b-tel-${k}-${v}`, route, ready: row, setup: NEW((w, b) => { b.phones[key] = phone; }), run: async (h) => {
+    await h.sleep(800); await h.shot(); h.ck(`3 ${k} เบอร์=${v}: แถวอยู่ ไม่มีปุ่มโทร · ไม่ถาม contacts.get`, (await h.has(row)) && !(await h.has(id)) && h.gets(/^\/contacts\/c1$/).length === 0);
+  } }))),
+  ...[["today", TD, "crm.today.call.o2", "o2"], ["deal", D(), "crm.deal.call", "deal"], ["company", CO(), "crm.company.call.c1", "c1"]].flatMap(([k, route, id, key]) => [["num", "0899990000", 0], ["old", undefined, 1]].map(([v, phone, reads]) => ({ name: `b-tel-${k}-${v}`, route, ready: id, setup: v === "old" ? OLD() : NEW((w, b) => { b.phones[key] = phone; }), run: async (h) => {
     const l = await tel(h), g = h.gets(/^\/contacts\/c1$/).length; await js(h, id); await h.sleep(2000); const n = h.gets(/^\/contacts\/c1$/).length - g, t = l.find((u) => u.startsWith("tel:"));
     h.ck(`3 ${k} เบอร์=${v}: contacts.get ${reads} ครั้ง · โทรเลข${v === "num" ? "ที่มากับแถว" : "ที่ขอมา"}`, n === reads && t === `tel:${v === "num" ? "0899990000" : "0812345678"}`, { ขอ: n, เปิดโทร: !!t, ตรงเลข: t === `tel:${v === "num" ? "0899990000" : "0812345678"}` });
   } }))),

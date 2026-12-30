@@ -12,7 +12,7 @@ import { isBoss } from "./dealMenu";
 import { viewerOf } from "./approvals";
 import { DOC_BODY, type DocKind, type LinesGo } from "./dealMoney";
 import { DealStore, type DealData, type DealNotice, type Forecast } from "./dealStore";
-import { draftOf, returnNote, takeNote } from "./drafts";
+import { draftOf, sendDraft, takeNote } from "./drafts";
 import { askOwner, learnDeal, runAct, type Target } from "./entityAct";
 import type { Ask, Extra } from "./moves";
 import { useCrmT } from "./strings";
@@ -75,7 +75,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
         const tr = tRef.current;
         if (n.kind === "ticked") return show({ text: tr("ticked"), undo: () => st.untick() });
         st.commitTick(); // แถบถูกแทน ⇒ งานที่ติ๊กไว้ส่งจริงเดี๋ยวนี้
-        if (n.kind === "noted") return show({ text: tr("noted") });
+        if (n.kind === "noted") return show({ text: tr(n.already ? "notedBefore" : "noted") });
         if (n.kind === "cannot") return show({ text: tr(n.what === "tick" ? "cannotTick" : "cannotNote"), bad: true });
         show(moveBar(n, tr, (op) => st.moves.undo(op)));
       },
@@ -268,10 +268,14 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       const sent = takeNote(draft, newKey);
       if (!sent || !store) return;
       setRev((n) => n + 1);
-      await store.note(sent.text, sent.key).then(
-        () => setNoted((n) => n + 1),
-        (e: unknown) => returnNote(draft, sent, e),
-      );
+      const r = await sendDraft(draft, sent, {
+        // op activities.list — โน้ตของเราเองในดีลนี้ ใหม่สุดก่อน
+        mine: async () => (scope ? (await crmApi.activities(scope, { dealId: did, type: "NOTE", scope: "mine" })).items : []),
+        send: () => store.note(sent.text, sent.key),
+        now: Date.now,
+      });
+      if (r === "already") store.notedBefore();
+      if (r !== "back") setNoted((n) => n + 1);
       setRev((n) => n + 1);
     },
   };

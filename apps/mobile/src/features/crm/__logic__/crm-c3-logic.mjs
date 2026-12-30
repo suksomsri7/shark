@@ -1597,7 +1597,7 @@ const dealWith = (extra, o) => wire.dealOf({ ...apiDeal(o), ...extra });
   assert.ok(!("approvals" in mkDeal())); assert.deepEqual(P.approvalRows(mkDeal(), th), []); assert.equal(mkDeal({ deal: { hasPendingLines: true } }).waitingApproval, true); assert.equal(G.linesWhy(mkDeal({ deal: { hasPendingLines: true } })), "waitApproval");
   // วนทุกแถว ตามลำดับที่ได้
   assert.deepEqual(texts([A(), A({ requestId: "r2", byUserId: "u3", byName: "วี" })]), ["แอน ขอโอนให้ บี · รออนุมัติ", "วี ขอโอนให้ บี · รออนุมัติ"]);
-  assert.deepEqual(texts([A({ status: "REJECTED" }), A({ requestId: "r2", byName: "วี", status: "APPROVED" })]), ["คำขอโอนให้ บี ของ แอน ไม่ผ่าน", "อนุมัติให้โอนถึง บี แล้ว แต่ดีลยังไม่ย้าย"]);
+  assert.deepEqual(texts([A({ status: "REJECTED" }), A({ requestId: "r2", byUserId: "u3", byName: "วี", status: "APPROVED" })]), ["คำขอโอนให้ บี ของ แอน ไม่ผ่าน", "อนุมัติให้โอนถึง บี แล้ว แต่ดีลยังไม่ย้าย"]);
   // อนุมัติแล้วยังไม่ย้าย: มีสิทธิ์ = ปุ่ม · ไม่มี = แจ้งผู้จัดการ · ธงไม่มา = แสดงปุ่ม (รับ 403 ในแผ่น)
   const ok1 = [A({ status: "APPROVED" })]; assert.deepEqual(rows(ok1).map((x) => [x.go, x.sub, x.todo]), [["โอนให้ บี", null, true]]); assert.deepEqual(rows(ok1, { reassign: false }).map((x) => [x.go, x.sub]), [[null, "แจ้งผู้จัดการให้โอนดีลนี้ให้"]]); assert.equal(rows(ok1, null)[0].go, "โอนให้ บี");
   // ชื่อ: "ผู้ใช้" แสดงตามนั้น · null = ออกจากร้านแล้ว · เอาผู้ดูแลออก · สถานะที่ไม่รู้จัก/ถอนการโอน = ไม่แสดง
@@ -1702,17 +1702,21 @@ async function guardRig(sv) {
 // 3: เบอร์ที่มากับแถว
 {
   const w = m.wire, cs = m.callStore, T = { ...SC, contactId: "c1", dealId: null };
-  assert.deepEqual(["081-234-5678", "+66 81 234 5678", "xxxxxxx678", "XXXXXXX678", null, undefined, "", "โทร 081"].map(w.telOf), [{ tel: "0812345678" }, { tel: "+66812345678" }, {}, {}, {}, {}, {}, {}]);
+  assert.deepEqual(["081-234-5678", "+66 81 234 5678", "xxxxxxx678", "XXXXXXX678", null, undefined, "", "โทร 081"].map(w.telOf), [{ tel: "0812345678" }, { tel: "+66812345678" }, { noTel: true }, { noTel: true }, { noTel: true }, {}, { noTel: true }, { noTel: true }]);
   const task = (o) => w.todayOf([{ id: "a", type: "CALL", title: "x", dueAt: "2026-12-20T03:00:00Z", startAt: null, doneAt: null, contactId: "c1", contactName: "ก", companyName: null, dealId: null, dealTitle: null, ...o }])[0];
   const firm = (o) => w.companyOf({ company: { id: "c", name: "A" }, owner: null, kpis: {}, contacts: [{ contactId: "p", name: "ก", roleLabel: "", jobTitle: null, isPrimary: false, channel: null, ...o }], deals: [], documents: [], timeline: [], accountLinked: false }).people[0], deal = (o) => wire.dealOf({ ...apiDeal(), contact: { id: "c", name: "c", ...o } }).contact;
   assert.equal(task({ contactPhone: "0812345678" }).tel, "0812345678"); assert.equal(deal({ phone: "0812345678" }).tel, "0812345678"); assert.deepEqual([firm({ phone: "0812345678" }).tel, firm({ phone: "0812345678" }).canCall], ["0812345678", true]);
-  for (const phone of [undefined, null, "xxxxxxx678"]) { assert.ok(!("tel" in task({ contactPhone: phone })) && !("tel" in deal({ phone })) && !("tel" in firm({ phone })), `${phone}`); assert.equal(firm({ phone, channel: "PHONE" }).canCall, true, "ปุ่มโทรยังอยู่ (ขอตอนกด)"); assert.equal(firm({ phone }).canCall, false); }
-  // กดโทร: มีเบอร์ = ไม่ขอ contacts.get · ไม่มี/ถูกปิด = ขอตอนกดแบบเดิม และเบอร์ที่ถูกปิดไม่ถูกโทร
+  for (const phone of [undefined, null, "xxxxxxx678"]) { assert.ok(!("tel" in task({ contactPhone: phone })) && !("tel" in deal({ phone })) && !("tel" in firm({ phone })), `${phone}`); const old = phone === undefined; assert.equal(firm({ phone, channel: "PHONE" }).canCall, old, "รุ่นก่อน = ดูช่องทางล่าสุด · รุ่นใหม่ = ดูเบอร์อย่างเดียว"); assert.equal(firm({ phone }).canCall, false); assert.deepEqual([w.canRing(task({ contactPhone: phone })), w.canRing(deal({ phone }))], [old, old], `${phone}: null/ถูกปิด = ไม่มีปุ่มโทร`); }
+  assert.deepEqual([w.canRing(task({})), w.canRing(deal({})), firm({ channel: "LINE" }).canCall, w.canRing(task({ contactPhone: "0812345678" })), w.canRing(deal({ phone: "0812345678" }))], [true, true, true, true, true], "ช่องไม่มา = ปุ่มเดิม · มีเบอร์ = มีปุ่ม");
+  // จอลูกค้า/รายการลูกค้า: เบอร์มากับ contacts.get/list อยู่แล้ว
+  assert.deepEqual([null, "xxxxxxx678", "0812345678"].map((phone) => w.personOf({ id: "c", name: "ก", phone }).phone), [null, null, "0812345678"]); assert.match(src("ContactBody.tsx"), /\{phone \? \(\s*<Pressable testID="crm\.contact\.call"/); uses("../../../app/(app)/crm/n/customers.tsx", "{p.phone ? <CallBtn");
+  uses("../../../app/(app)/crm/n/index.tsx", "{x.contactId && canRing(x) ? <CallBtn"); assert.match(src("DealBody.tsx"), /\{canRing\(deal\.contact\) \? \(\s*<Pressable testID="crm\.deal\.call"/); uses("CompanyBody.tsx", "{x.canCall ? <CallBtn");
+  // กดโทร: มีเบอร์ = ไม่ขอ contacts.get · ช่องไม่มา = ขอตอนกดแบบเดิม · เบอร์ที่ถูกปิดไม่ถูกโทรไม่ว่าทางไหน
   const press = async (tel, answer) => { let reads = 0; const opened = []; cs.clearCall(); const r = await cs.callContact({ read: async () => (reads++, w.phoneRead(answer)), open: async (u) => opened.push(u), still: () => true }, T, tel ?? null); cs.clearCall(); return [r, reads, opened]; };
   assert.deepEqual(await press(task({ contactPhone: "0812345678" }).tel), ["dialed", 0, ["tel:0812345678"]]); assert.deepEqual(await press(task({}).tel, "0899999999"), ["dialed", 1, ["tel:0899999999"]]); assert.deepEqual(await press(task({ contactPhone: "xxxxxxx678" }).tel, "xxxxxxx678"), ["hidden", 1, []]);
   uses("../../../app/(app)/crm/n/index.tsx", "calls.call(x.contactId!, x.dealId, x.tel)"); uses("DealBody.tsx", "call(deal.contact.id, deal.id, deal.contact.tel)"); uses("CompanyBody.tsx", "call(x.id, null, x.tel)");
   for (const f of readdirSync(CRM).filter((x) => /\.tsx?$/.test(x))) assert.ok(!/AsyncStorage|SecureStore|expo-file-system|MMKV|localStorage|console\.log/.test(src(f)), `${f} ห้ามเก็บถาวร/log`);
-  ok("C5b-3 a phone number that came with the row is dialled directly; masked or missing = asked on press as before");
+  ok("C5b-3 a phone number that came with the row is dialled directly; null or masked = no call button (C6); older server = asked on press as before");
 }
 // 2: "ของฉัน / ทั้งทีม" จากธง seesOthers
 {
@@ -1834,7 +1838,7 @@ async function guardRig(sv) {
   assert.deepEqual(rows(V("u1", "OWNER"), A()), GO, "เจ้าของร้านไม่มีเพดาน"); assert.deepEqual(rows(V("u9", "MANAGER"), A()), GO); assert.deepEqual(rows(V("u9", "STAFF"), A()), GO, "คนอื่นที่มีสิทธิ์โอน"); assert.deepEqual(rows(V(undefined, undefined), A()), GO, "ไม่รู้ว่าใครเปิด = เหมือนเดิม");
   // รออยู่ชนะอนุมัติแล้ว
   const again = A({ requestId: "r2", status: "PENDING" }); assert.deepEqual(rows(V("u1", "STAFF"), again, A()), [["แอน ขอโอนให้ บี · รออนุมัติ", null, null, null]], "ขอซ้ำไว้แล้ว = ไม่ชวนกดอีก"); assert.equal(rows(V("u9", "MANAGER"), again, A())[1][2], "โอนให้ บี", "ผู้จัดการโอนได้จริง ปุ่มยังอยู่");
-  assert.deepEqual(rows(V("u1", "STAFF"), again, A({ byUserId: "u3", byName: "วี" }))[1].slice(1), ["คำขอของคุณรออนุมัติอยู่", null, null], "ใบของคนอื่นอนุมัติแล้ว แต่เรามีใบรอ"); assert.equal(rows(V("u1", "STAFF"), A({ toOwnerUserId: "u5", ownerName: "ซี" }), A({ byUserId: "u3" }))[1][2], "โอนให้ บี", "ใบของเราถึงคนอื่น ไม่เกี่ยวกับผู้รับคนนี้");
+  assert.deepEqual(rows(V("u1", "STAFF"), again, A({ byUserId: "u3", byName: "วี" }))[1].slice(1), ["คำขอของคุณรออนุมัติอยู่", null, null], "ใบของคนอื่นอนุมัติแล้ว แต่เรามีใบรอ"); assert.equal(rows(V("u1", "STAFF"), A({ toOwnerUserId: "u5", ownerName: "ซี" }), A({ byUserId: "u3" }))[1][2], null, "วันนี้เราขอถึงคนอื่นไปแล้ว = ครบเพดานเหมือนกัน (C6)");
   assert.equal(rows(V("u1", "STAFF"), A({ ownerName: null }))[0][1], "แจ้งผู้จัดการให้โอนดีลนี้ให้", "ผู้รับออกจากร้าน = คำเดิม");
   // แผ่นเปลี่ยนผู้ดูแล
   const ppl = [{ id: "u7" }, { id: "u2" }], own = (v, ready, ...list) => P.ownerRows(ppl, D(...list).approvals, v, ready).map((x) => [x.id, x.note, x.off, x.approved]);
@@ -1935,13 +1939,13 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
 // ═════════════════════════ C5b-R2 ═════════════════════════
 // ร1: โอนให้คนที่เป็นผู้ดูแลอยู่แล้ว (ดีลอยู่คนละทีม) แล้วคำตอบไม่บอกผล — ห้ามขึ้น "บันทึกแล้ว" จากชื่อเดิม
 {
-  const A = (o) => ({ requestId: "r1", kind: "REASSIGN", status: "APPROVED", byUserId: "u1", byName: "แอน", toOwnerUserId: "u2", ownerName: "บี", ...o }), L = (...l) => m.approvals.approvalsOf(l).approvals, D = (o) => m.dealCmd.ownerDone({ tried: { to: "u2", was: "u1", approved: false }, unsure: true, busy: false, now: "u2", open: true, approvals: L(), ...o }), same = { to: "u2", was: "u2", approved: true };
+  const A = (o) => ({ requestId: "r1", kind: "REASSIGN", status: "APPROVED", byUserId: "u1", byName: "แอน", toOwnerUserId: "u2", ownerName: "บี", ...o }), L = (...l) => m.approvals.approvalsOf(l).approvals, D = (o) => m.dealCmd.ownerDone({ tried: { to: "u2", was: "u1", approved: false }, unsure: true, busy: false, now: "u2", open: true, approvals: L(), people: null, ...o }), same = { to: "u2", was: "u2", approved: true };
   assert.equal(D({}), true, "เปลี่ยนจากคนอื่นเป็นผู้รับ = โอนแล้ว"); assert.equal(D({ approvals: undefined }), true, "เซิร์ฟเวอร์รุ่นก่อน = เหมือนเดิม"); assert.equal(D({ tried: { to: "u2", was: null, approved: false } }), true);
   assert.deepEqual([D({ now: "u1" }), D({ unsure: false }), D({ busy: true }), D({ tried: null })], [false, false, false, false]);
-  assert.equal(D({ tried: same, approvals: L(A()) }), false, "ผู้ดูแลเป็นบีอยู่แล้ว แถวที่อนุมัติยังอยู่ = ยังไม่รู้"); assert.equal(D({ tried: same, approvals: L(A({ status: "PENDING" }), A({ toOwnerUserId: "u5" })) }), true, "แถวถึงคนนี้หายแล้ว = โอนครบ");
-  assert.deepEqual([D({ tried: same, approvals: undefined }), D({ tried: { ...same, approved: false } }), D({ tried: same, open: false }), D({ tried: same, now: "u9" })], [false, false, false, false], "ไม่มีหลักฐาน = ไม่บอกว่าบันทึกแล้ว");
+  assert.equal(D({ tried: same, approvals: L(A()) }), false, "ผู้ดูแลเป็นบีอยู่แล้ว แถวที่อนุมัติยังอยู่ = ยังไม่รู้"); assert.equal(D({ tried: same, approvals: L(A({ status: "PENDING" }), A({ toOwnerUserId: "u5" })), people: ["u1", "u2"] }), true, "แถวถึงคนนี้หายแล้ว และยังเป็นคนของร้าน = โอนครบ");
+  assert.deepEqual([{ approvals: undefined }, { tried: { ...same, approved: false } }, { open: false }, { now: "u9" }].map((o) => D({ tried: same, people: ["u2"], ...o })), [false, false, false, false], "ไม่มีหลักฐาน = ไม่บอกว่าบันทึกแล้ว");
   // จอเรียกตัวเดียวกัน · จำสภาพก่อนกด · ส่งธงอนุมัติของแถวที่แตะต่อ (ไม่ส่ง = แตะคนเดิมแล้วแผ่นปิดเฉย ๆ)
-  uses("DealSheets.tsx", "useAlready(ownerDone({ tried, unsure: s.unsure, busy: s.busy, now: d.ownerId,", 'open: kindOf(d) === "OPEN", approvals: d.approvals })', "setTried({ to: id, was: d.ownerId, approved });", "onPress={() => pick(x.id, x.approved)}", "ownerTap({ now: d.ownerId, to: id, unsure: s.unsure, approved })"); assert.ok(!/useAlready\(s\.unsure/.test(src("DealSheets.tsx")));
+  uses("DealSheets.tsx", "const seen = { tried, unsure: s.unsure, busy: s.busy, now: d.ownerId,", 'open: kindOf(d) === "OPEN", approvals: d.approvals };', "useAlready(ownerDone({ ...seen, people: ask ? people : null }), ctl, t(\"saved\"));", "setTried({ to: id, was: d.ownerId, approved });", "onPress={() => pick(x.id, x.approved)}", "ownerTap({ now: d.ownerId, to: id, unsure: s.unsure, approved })"); assert.ok(!/useAlready\(s\.unsure/.test(src("DealSheets.tsx")));
   ok("C5b-R2-1 an unclear handover to the person who already owns the deal is not called saved until the approved request is gone");
 }
 // ร2: ขอไว้ก่อนวันนี้ (วันไทย) อนุมัติแล้ว = ผู้ขอลองโอนเองได้ · ไม่วน
@@ -1993,4 +1997,58 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   const n = r.notes.at(-1), th = tr("th"); assert.equal(n.kind, "failed"); assert.ok(!("wrote" in n), "ไม่มีธง wrote"); assert.equal(m.useBar.moveBar(n, th, () => {}).text, th("failed")); assert.notEqual(th("failed"), th("unsure"));
   ok("C5b-R2-6 a board that fails to load is not reported as an unclear save");
 }
+// ═════════════════════════ C6 (จอ) ═════════════════════════
+// รีวิว 3 ต1: วันนี้ขอไปแล้ว ไม่ว่าผลหรือผู้รับ = ปุ่มจากใบเมื่อวานไม่กลับมา · ไม่มีสองบรรทัดขัดกัน
+{
+  const P = m.approvals, NOW = Date.parse("2026-12-27T02:00:00Z"), TODAY = "2026-12-27T01:00:00Z", OLD = "2026-12-26T10:00:00Z", TMR = NOW + 86_400_000;
+  const A = (o) => ({ requestId: "r1", kind: "REASSIGN", status: "APPROVED", requestedAt: OLD, byUserId: "u1", byName: "แอน", toOwnerUserId: "u2", ownerName: "บี", ...o }), D = (...l) => dealWith({ approvals: l, viewerCan: { reassign: true } }), ME = P.viewerOf("u1", "STAFF"), BOSS = P.viewerOf("u9", "MANAGER");
+  const row = (v, now, ...l) => P.approvalRows(D(...l), tr("th"), v, now).map((x) => [x.text, x.go]), pick = (v, now, ...l) => P.ownerRows([{ id: "u2" }, { id: "u7" }], D(...l).approvals, v, true, now).map((x) => [x.id, x.note, x.off, x.approved]);
+  const today = (status, o) => A({ requestId: "r2", status, requestedAt: TODAY, ...o }), toC = { toOwnerUserId: "u5", ownerName: "ซี" }, GO = ["อนุมัติให้โอนถึง บี แล้ว แต่ดีลยังไม่ย้าย", "โอนให้ บี"], TELL = ["อนุมัติแล้ว · แจ้งผู้จัดการให้โอนให้ บี", null], NO = ["คำขอโอนให้ บี ของ แอน ไม่ผ่าน", null];
+  assert.deepEqual(row(ME, NOW, A()), [GO], "ตัวควบคุม: วันนี้ยังไม่ได้ขอ");
+  // ถึงคนเดียวกัน
+  assert.deepEqual(row(ME, NOW, today("REJECTED"), A()), [NO], "ไม่ผ่านวันนี้ = บรรทัดเดียว ไม่มีปุ่ม"); assert.deepEqual(pick(ME, NOW, today("REJECTED"), A())[0], ["u2", "hoDeclined", true, false]);
+  assert.deepEqual(row(ME, NOW, today("PENDING"), A()), [["แอน ขอโอนให้ บี · รออนุมัติ", null]]); assert.deepEqual(row(ME, NOW, today("CANCELLED"), A()), [TELL], "ถอน (ถ้าเซิร์ฟเวอร์ส่งแถวมา)"); assert.deepEqual(row(ME, NOW, today("APPROVED"), A()), [TELL, TELL]);
+  // ถึงคนอื่น
+  for (const st of ["PENDING", "APPROVED", "REJECTED", "CANCELLED"]) { assert.deepEqual(row(ME, NOW, today(st, toC), A()).at(-1), TELL, `ขอถึงซีวันนี้: ${st}`); assert.deepEqual(pick(ME, NOW, today(st, toC), A()), [["u2", "hoTellBoss", true, false], ["u7", null, false, false]], st); }
+  assert.deepEqual(row(ME, NOW, today("REJECTED", toC), A({ byUserId: "u3", byName: "วี" })).at(-1), TELL, "ใบที่คนอื่นขอไว้ เราก็ครบเพดานเหมือนกัน");
+  // คำขอวันนี้ของคนอื่น · เจ้าของร้าน · ส่วนลด = ไม่เกี่ยว
+  assert.deepEqual(row(ME, NOW, today("REJECTED", { byUserId: "u3", byName: "วี" }), A()).at(-1), GO); assert.deepEqual(row(P.viewerOf("u1", "OWNER"), NOW, today("REJECTED", toC), A()).at(-1), GO); assert.deepEqual(row(ME, NOW, today("REJECTED", { kind: "DISCOUNT", toOwnerUserId: null }), A()).at(-1), GO);
+  // วันรุ่งขึ้น: ขอถึงซีไม่ปิดแล้ว · ผลล่าสุดถึงบีไม่ผ่าน = ไม่มีปุ่มจากใบเก่า แต่เลือกชื่อเองได้
+  assert.deepEqual(row(ME, TMR, today("REJECTED", toC), A()).at(-1), GO); assert.deepEqual(row(ME, TMR, today("REJECTED"), A()), [NO]); assert.deepEqual(pick(ME, TMR, today("REJECTED"), A())[0], ["u2", null, false, false]);
+  assert.deepEqual(pick(ME, NOW, today("PENDING", toC), A({ requestId: "r3", status: "REJECTED" }), A({ requestedAt: "2026-12-25T10:00:00Z" }))[0], ["u2", null, false, false], "ใบถึงบีไม่ผ่านตั้งแต่เมื่อวาน = ไม่พูดว่าให้รอพรุ่งนี้");
+  // คนที่เปิดดูคนอื่น: ไม่มีสองบรรทัดขัดกันเหมือนกัน · อนุมัติหลังไม่ผ่าน = ใบที่อนุมัติยังนับ
+  assert.deepEqual(row(BOSS, NOW, today("REJECTED"), A()), [NO]); assert.deepEqual(pick(BOSS, NOW, today("REJECTED"), A())[0], ["u2", null, false, false]); assert.deepEqual(row(BOSS, NOW, today("APPROVED"), A({ status: "REJECTED" }))[0], GO);
+  assert.deepEqual(row(BOSS, NOW, today("REJECTED", { byUserId: null }), A({ byUserId: null })).length, 2, "ไม่รู้ว่าใครขอ = ไม่เทียบ"); assert.deepEqual(pick(ME, NOW, today("REJECTED"))[0], ["u2", null, false, false], "ไม่เคยมีใบอนุมัติ = ขอใหม่ได้ (เดิม)");
+  assert.match(tr("th")("hoDeclined"), /ไม่ผ่าน.*พรุ่งนี้/); assert.match(tr("en")("hoDeclined"), /declined.*tomorrow/);
+  ok("C6-1 one handover request per Thai day closes the button from yesterday's approval; a declined repeat replaces the older approved line");
+}
+// รีวิว 3 ต3: ผู้รับถูกเอาออกจากร้าน แถวอนุมัติก็หาย — ห้ามขึ้น "บันทึกแล้ว"
+{
+  const { ownerDone, ownerAsk } = m.dealCmd, same = { to: "u2", was: "u2", approved: true }, base = { tried: same, unsure: true, busy: false, now: "u2", open: true, approvals: [] }, row = { kind: "REASSIGN", status: "APPROVED", toId: "u2" };
+  assert.deepEqual([null, [], ["u1"], ["u1", "u2"]].map((people) => ownerDone({ ...base, people })), [false, false, false, true], "ยังไม่ถาม/ถามไม่ได้ · หายจากรายชื่อ · ยังอยู่");
+  assert.equal(ownerAsk(base), true); assert.deepEqual([{ approvals: [row] }, { approvals: undefined }, { unsure: false }, { busy: true }, { open: false }, { tried: null }, { tried: { ...same, was: "u1" } }, { tried: { ...same, was: null } }].map((o) => ownerAsk({ ...base, ...o })), Array(8).fill(false), "ถามรายชื่อเฉพาะเมื่อเหลือข้อนี้ข้อเดียว");
+  assert.equal(ownerDone({ ...base, tried: { ...same, was: "u1" }, people: null }), true, "ผู้ดูแลเปลี่ยนเป็นผู้รับจริง = ไม่ต้องดูรายชื่อ");
+  uses("DealSheets.tsx", "const ask = ownerAsk(seen), scope = ctl.scope;", "crmApi.owners(scope).then(", "}, [ask, scope]);"); assert.ok(!/people: o\.list/.test(src("DealSheets.tsx")), "รายชื่อที่โหลดตอนเปิดแผ่นเก่าเกินไป");
+  ok("C6-2 an unclear handover is not called saved when the new owner is no longer in the shop, or when that could not be checked");
+}
+// รีวิว 2 ร7: โน้ตที่เซิร์ฟเวอร์ตอบแต่ไม่บอกผล — ดูแถบเวลาก่อนส่งซ้ำ
+{
+  const N = m.drafts, T0 = Date.parse("2026-12-27T02:00:00Z"), MIN = 60_000, vague = () => new m.api.CrmApiError(422, "validation", "ทำรายการไม่สำเร็จ — ลองใหม่อีกครั้ง"), note = (body, ms, o = {}) => ({ type: "NOTE", body, createdAt: new Date(ms).toISOString(), ...o });
+  let who = 0; const rig = (text) => { const d = N.draftOf("o", `n${++who}`), log = []; let k = 0; const w = { now: T0, fail: null, list: [] }; d.text = text; return { d, log, w, press: async () => { const sent = N.takeNote(d, () => `k${++k}`); return N.sendDraft(d, sent, { mine: async () => { log.push("read"); if (w.list instanceof Error) throw w.list; return w.list; }, send: async () => { log.push(sent.key); if (w.fail) throw w.fail(); }, now: () => w.now }); } }; };
+  // ไม่รู้ผลแต่บันทึกไปแล้ว → กดอีกหลังผ่านไปนาน = ไม่ส่งซ้ำ ช่องว่าง
+  let r = rig(" คุยแล้ว\nนัดศุกร์ "); r.w.fail = vague; assert.equal(await r.press(), "back"); assert.equal(r.d.text, "คุยแล้ว\nนัดศุกร์"); assert.deepEqual(r.log, ["k1"], "ครั้งแรกไม่ถามก่อน"); r.w.fail = null; r.w.now = T0 + 40 * MIN; r.w.list = [note("อื่น", T0), note("คุยแล้ว\r\nนัดศุกร์", T0 + 300)];
+  assert.equal(await r.press(), "already"); assert.deepEqual(r.log, ["k1", "read"]); assert.equal(r.d.text, ""); r.d.text = "คุยแล้ว\nนัดศุกร์"; assert.equal(await r.press(), "sent", "พิมพ์ใหม่เองทีหลัง = ตั้งใจจดอีกใบ"); assert.deepEqual(r.log, ["k1", "read", "k3"]);
+  // เทียบไม่ได้ = ส่งตามเดิม
+  for (const [why, list] of [["ถามไม่ได้", new Error("offline")], ["ไม่มี", []], ["ข้อความเดียวกันของเมื่อวาน", [note("ก", T0 - 86_400_000)]], ["ก่อนลอง 5 นาที", [note("ก", T0 - 5 * MIN)]], ["จดทีหลังจากที่อื่น", [note("ก", T0 + 10 * MIN)]], ["ข้อความต่าง", [note("ก ข", T0)]], ["ไม่ใช่โน้ต", [note("ก", T0, { type: "CALL" })]], ["เวลาอ่านไม่ออก", [{ type: "NOTE", body: "ก", createdAt: "?" }]]]) { r = rig("ก"); r.w.fail = vague; await r.press(); r.w.fail = null; r.w.now = T0 + 20 * MIN; r.w.list = list; assert.equal(await r.press(), "sent", why); assert.deepEqual(r.log, ["k1", "read", "k2"], why); }
+  // เน็ตหลุด = รหัสเดิม เซิร์ฟเวอร์กันซ้ำเอง ไม่ต้องถาม · ปฏิเสธชัดเจน = ไม่ถาม
+  r = rig("ก"); r.w.fail = offline; await r.press(); r.w.fail = null; assert.equal(await r.press(), "sent"); assert.deepEqual(r.log, ["k1", "k1"]); r = rig("ก"); r.w.fail = () => err(403, "scope_missing"); await r.press(); r.w.fail = null; await r.press(); assert.deepEqual(r.log, ["k1", "k2"]);
+  // 5xx ที่ระบบตอบเอง และ "เริ่มไปแล้วแต่ไม่รู้ผล" = ถามก่อน · ลองหลายครั้ง = นับตั้งแต่ครั้งแรก
+  for (const e of [err(500, "internal"), err(409, "idempotency_outcome_unknown")]) { r = rig("ก"); r.w.fail = () => e; await r.press(); r.w.now = T0 + 30 * MIN; await r.press(); r.w.fail = null; r.w.now = T0 + 60 * MIN; r.w.list = [note("ก", T0 + 1000)]; assert.equal(await r.press(), "already"); assert.deepEqual(r.log, ["k1", "read", "k2", "read"]); }
+  // คำขอจริง + จอ
+  await withServer(() => ({ data: { items: [], nextCursor: null } }), async (calls) => { await m.api.crmApi.activities(SC, { dealId: "d", type: "NOTE", scope: "mine" }); const u = new URL(calls[0].path, "http://x"); assert.deepEqual(["dealId", "type", "scope"].map((k) => u.searchParams.get(k)), ["d", "NOTE", "mine"]); });
+  uses("useDeal.ts", "await sendDraft(draft, sent, {", 'crmApi.activities(scope, { dealId: did, type: "NOTE", scope: "mine" })', 'if (r === "already") store.notedBefore();', 'if (r !== "back") setNoted((n) => n + 1);', 'n.already ? "notedBefore" : "noted"'); for (const l of ["th", "en"]) assert.ok(tr(l)("notedBefore").length > 10);
+  const told = await dealRig(); told.st.notedBefore(); assert.deepEqual(told.notes.at(-1), { kind: "noted", already: true });
+  ok("C6-3 a note whose first save was unclear is looked up before it is sent again; anything not surely the same note is sent as before");
+}
+
 console.log(n, "groups passed");

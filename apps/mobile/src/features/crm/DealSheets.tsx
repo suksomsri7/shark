@@ -9,7 +9,7 @@ import { crmApi, crmErrorText } from "./api";
 import { askedText, ownerRows } from "./approvals";
 import { useAlready } from "./ContactSheets";
 import { DayBox, MonthPick } from "./DayPick";
-import { deleteReady, ownerDone, ownerTap, type OwnerTry } from "./dealCmd";
+import { deleteReady, ownerAsk, ownerDone, ownerTap, type OwnerTry } from "./dealCmd";
 import { dealPatch, fieldsOf, lockedFields, valueProblem } from "./dealEdit";
 import { dealMenu, deleteEffects, kindOf, pipelineChoices, reopenEffects, reopenReady } from "./dealMenu";
 import { QUOTE_DAYS, docNotes, docState, docWhy, type DocKind } from "./dealMoney";
@@ -172,7 +172,22 @@ function Owner({ ctl, d }: P) {
   const okText = () => t(asked.current === "no" ? "saved" : said.current);
   const s = useSend({ who: ctl.who, what: t("changeOwner"), title: d.title, okText, lateOk: () => (asked.current !== "no" ? okText() : t("lateSaved", { what: t("changeOwner"), title: d.title })) });
   // ครั้งก่อนไม่รู้ผล แล้วค่าจริงบอกว่าโอนแล้ว = จบ · ยังคนเดิม = กดซ้ำได้คำขอใบเดิม (entityAct.ts askOwner)
-  useAlready(ownerDone({ tried, unsure: s.unsure, busy: s.busy, now: d.ownerId, open: kindOf(d) === "OPEN", approvals: d.approvals }), ctl, t("saved"));
+  const seen = { tried, unsure: s.unsure, busy: s.busy, now: d.ownerId, open: kindOf(d) === "OPEN", approvals: d.approvals };
+  const [people, setPeople] = useState<string[] | null>(null);
+  const ask = ownerAsk(seen), scope = ctl.scope;
+  useEffect(() => {
+    if (!ask || !scope) return;
+    let on = true;
+    crmApi.owners(scope).then(
+      (l) => on && setPeople(l.map((x) => x.id)),
+      () => undefined, // ถามไม่ได้ = ยังไม่รู้ผล คงข้อความเดิม
+    );
+    return () => {
+      on = false;
+      setPeople(null);
+    };
+  }, [ask, scope]);
+  useAlready(ownerDone({ ...seen, people: ask ? people : null }), ctl, t("saved"));
   const pick = (id: string, approved: boolean) =>
     ownerTap({ now: d.ownerId, to: id, unsure: s.unsure, approved }) === "close"
       ? ctl.close()

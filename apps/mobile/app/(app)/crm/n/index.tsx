@@ -30,7 +30,7 @@ import { useToday, type TodayCtl } from "@/src/features/crm/useToday";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
-import type { Lead as LeadRow, TodayTask } from "@/src/features/crm/wire";
+import { canRing, type Lead as LeadRow, type TodayTask } from "@/src/features/crm/wire";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -199,7 +199,7 @@ function Row({ task: x, first, ctl, open: openRow, calls }: { task: TodayTask; f
         </View>
         {chip ? <Chip testID={`crm.today.chip.${x.id}`} text={chip.text} tone={chip.late ? "red" : "plain"} /> : null}
       </Pressable>
-      {x.contactId ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling !== null} onPress={() => calls.call(x.contactId!, x.dealId, x.tel)} /> : null}
+      {x.contactId && canRing(x) ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling !== null} onPress={() => calls.call(x.contactId!, x.dealId, x.tel)} /> : null}
     </View>
   );
 }

@@ -29,6 +29,7 @@ export const th4 = {
   handTo: "โอนให้ {to}",
   hoWaiting: "คำขอของคุณรออนุมัติอยู่",
   hoApproved: "อนุมัติแล้ว รอโอน",
+  hoDeclined: "คำขอล่าสุดของคุณไม่ผ่าน ลองใหม่ได้พรุ่งนี้",
   hoTellBoss: "อนุมัติแล้ว · แจ้งผู้จัดการให้โอนให้",
   hoTellOther: "อนุมัติแล้ว · แจ้งเจ้าของร้านหรือผู้จัดการคนอื่นให้โอนให้",
   handNotYou: "คุณโอนดีลนี้เองไม่ได้ ให้ผู้จัดการโอนให้ ดีลยังอยู่กับผู้ดูแลเดิม",
@@ -57,6 +58,8 @@ export const th4 = {
   seeingWithArchived: "กำลังดูรวมที่เก็บเข้าคลัง",
   noArchived: "ไม่มีรายการที่เก็บเข้าคลัง",
   noArchivedSub: "ที่เก็บเข้าคลังแล้วจะอยู่ที่นี่ เปิดดูแล้วกู้คืนได้จากเมนูของรายการนั้น",
+  // ── โน้ตที่ครั้งก่อนไม่รู้ผล ──
+  notedBefore: "โน้ตนี้บันทึกไว้แล้วตั้งแต่ครั้งก่อน ไม่ได้ส่งซ้ำ",
   // ── บริษัทชื่อคล้าย ──
   companyAskTitle: "มีบริษัทนี้อยู่แล้วหรือเปล่า",
   companyAskSub: "ชื่อคล้ายกับบริษัทที่มีอยู่ ยังไม่ได้เพิ่ม",
@@ -99,6 +102,8 @@ export const en4: Record<keyof typeof th4, string> = {
   handTo: "Hand over to {to}",
   hoWaiting: "Your request is waiting for approval",
   hoApproved: "Approved, not handed over yet",
+  notedBefore: "This note was already saved last time, so it was not sent again.",
+  hoDeclined: "Your latest request was declined. You can try again tomorrow.",
   hoTellBoss: "Approved · Ask your manager to hand it over",
   hoTellOther: "Approved · Ask the shop owner or another manager",
   handNotYou: "You cannot hand this deal over yourself. Ask your manager to do it. The deal stays with the current owner.",

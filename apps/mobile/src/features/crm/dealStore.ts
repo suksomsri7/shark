@@ -9,6 +9,7 @@ import type { Stage } from "./model";
 import { Moves, type Ask, type LateMove, type MoveBody, type MoveNotice } from "./moves";
 import { sendKeyed, statusOf, unsureOf } from "./net";
 import { allowed, type DealCan } from "./viewerCan";
+import type { Tel } from "./wire";
 
 export type Task = { id: string; title: string; at: string | null };
 export type Forecast = "PIPELINE" | "BEST_CASE" | "COMMIT" | "OMITTED";
@@ -22,7 +23,7 @@ export type Deal = {
   valueSatang: number;
   stageId: string;
   stages: Stage[];
-  contact: { id: string; name: string; /** เบอร์ที่โทรได้ (wire.ts telOf) */ tel?: string };
+  contact: { id: string; name: string } & Tel;
   company: string | null;
   nextStep: string | null;
   /** YYYY-MM-DD */
@@ -59,7 +60,7 @@ export type Deal = {
 /** tasks null = คนนี้ไม่มีสิทธิ์อ่านงาน */
 export type DealFetch = { deal: Deal; tasks: Task[] | null };
 export type DealData = DealFetch & { canMove: boolean; canTick: boolean; canNote: boolean; done: ReadonlySet<string>; now: number };
-export type DealNotice = MoveNotice | { kind: "ticked"; taskId: string } | { kind: "noted" } | { kind: "cannot"; what: "tick" | "note" };
+export type DealNotice = MoveNotice | { kind: "ticked"; taskId: string } | { kind: "noted"; /** ครั้งก่อนบันทึกไปแล้ว ครั้งนี้ไม่ได้ส่ง */ already?: true } | { kind: "cannot"; what: "tick" | "note" };
 
 /** คำสั่งของเราเองที่ทำให้ใบนี้หายไปได้ (ใช้เลือกข้อความเมื่อโหลดแล้วไม่พบ) */
 export type GoneBy = "deleted" | "moved";
@@ -268,6 +269,10 @@ export class DealStore {
     return true;
   }
 
+  /** โน้ตของครั้งก่อนที่ไม่รู้ผล อยู่ในแถบเวลาแล้ว ไม่ได้ส่งซ้ำ (drafts.ts sendDraft) */
+  notedBefore(): void {
+    if (this.live.alive) this.deps.onNotice({ kind: "noted", already: true });
+  }
   /** op activities.log (NOTE) — ล้ม = โยนให้ช่องพิมพ์คืนข้อความ */
   async note(body: string, key: string): Promise<void> {
     this.live.begin();

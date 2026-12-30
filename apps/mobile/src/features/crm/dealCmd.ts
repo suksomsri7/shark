@@ -22,11 +22,15 @@ export const deleteReady = (x: { reason: string; known: boolean }): boolean => x
 export const ownerTap = (x: { now: string | null; to: string; unsure: boolean; approved?: boolean }): "close" | "send" => (x.now === x.to && !x.unsure && !x.approved ? "close" : "send");
 /** ชื่อที่แตะครั้งล่าสุด + สภาพก่อนกด · `approved` = มีแถวอนุมัติให้โอนถึงคนนี้อยู่ */
 export type OwnerTry = { to: string; was: string | null; approved: boolean };
+type OwnerSeen = { tried: OwnerTry | null; unsure: boolean; busy: boolean; now: string | null; open: boolean; approvals: readonly Approval[] | undefined };
 /** ครั้งก่อนไม่บอกผล แล้วค่าจริงบอกว่าโอนแล้วหรือยัง · ผู้ดูแลเดิมเป็นคนอื่น = ดูว่าเปลี่ยนเป็นผู้รับแล้ว
- *  ผู้ดูแลเดิมคือผู้รับอยู่แล้ว (ดีลอยู่คนละทีม) = ชื่อเดิมไม่ใช่หลักฐาน ⇒ ดูว่าแถวที่อนุมัติไว้หายไปแล้ว · ดีลปิด แถวก็หายได้ (deals.ts dealApprovals) จึงไม่นับ · ไม่มีแถวตั้งแต่ก่อนกด/คำตอบไม่มีคำขอ = ไม่รู้ */
-export function ownerDone(x: { tried: OwnerTry | null; unsure: boolean; busy: boolean; now: string | null; open: boolean; approvals: readonly Approval[] | undefined }): boolean {
+ *  ผู้ดูแลเดิมคือผู้รับอยู่แล้ว (ดีลอยู่คนละทีม) = ชื่อเดิมไม่ใช่หลักฐาน ⇒ ดูว่าแถวที่อนุมัติไว้หายไปแล้ว · ดีลปิด แถวก็หายได้ (deals.ts dealApprovals) จึงไม่นับ · ไม่มีแถวตั้งแต่ก่อนกด/คำตอบไม่มีคำขอ = ไม่รู้
+ *  แถวหายเพราะผู้รับถูกเอาออกจากร้านก็ได้ ⇒ `people` = รายชื่อที่ถามใหม่**หลัง**เห็นแถวหาย (ownerAsk) · ไม่มีชื่อผู้รับ/ยังไม่ได้ถาม/ถามไม่ได้ (null) = ไม่รู้ */
+export function ownerDone(x: OwnerSeen & { people: readonly string[] | null }): boolean {
   if (!x.tried || !x.unsure || x.busy || x.now !== x.tried.to) return false;
   if (x.tried.was !== x.tried.to) return true;
   const { to, approved } = x.tried;
-  return approved && x.open && x.approvals !== undefined && !x.approvals.some((k) => k.kind === "REASSIGN" && k.status === "APPROVED" && k.toId === to);
+  return approved && x.open && x.approvals !== undefined && !x.approvals.some((k) => k.kind === "REASSIGN" && k.status === "APPROVED" && k.toId === to) && !!x.people?.includes(to);
 }
+/** เหลือข้อเดียวที่ยังไม่รู้: ผู้รับยังอยู่ในร้านไหม ⇒ ต้องถามรายชื่อใหม่ */
+export const ownerAsk = (x: OwnerSeen): boolean => !!x.tried && x.tried.was === x.tried.to && ownerDone({ ...x, people: [x.tried.to] });

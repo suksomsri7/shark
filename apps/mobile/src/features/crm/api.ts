@@ -224,7 +224,7 @@ export const crmApi = {
   /** op search — ลูกค้า/บริษัท/ดีล ไม่เกิน 10 ต่อกลุ่ม */
   search: async (s: Scope, q: string, signal?: AbortSignal): Promise<Hit[]> => hitsOf(await call<ApiSearch>(s, "GET", "/search", { query: { q, take: "10" }, signal })),
   /** op activities.list (ไม่ส่ง status = เพิ่มล่าสุดก่อน) — แถบเวลาของดีล/ลูกค้า · `told` = เซิร์ฟเวอร์รุ่นที่ตอบ 404 เองเมื่อมองไม่เห็นลูกค้า/ดีล ⇒ "ว่าง" = ว่างจริง */
-  activities: async (s: Scope, q: { dealId?: string; contactId?: string; type?: string; cursor?: string }, signal?: AbortSignal): Promise<{ items: Act[]; next: string | null; told?: true }> => {
+  activities: async (s: Scope, q: { dealId?: string; contactId?: string; type?: string; cursor?: string; /** เฉพาะแถวที่เราเป็นคนบันทึก */ scope?: "mine" }, signal?: AbortSignal): Promise<{ items: Act[]; next: string | null; told?: true }> => {
     const r = await call<{ items: ApiAct[]; nextCursor: string | null; viewerCan?: unknown }>(s, "GET", "/activities", { query: { ...q, take: "30" }, signal });
     return { items: r.items.map(actOf), next: r.nextCursor, ...(r.viewerCan ? { told: true as const } : {}) };
   },

@@ -27,12 +27,23 @@ export type Viewer = { me: string | null; owner: boolean; boss: boolean };
 export const viewerOf = (me: string | null | undefined, role: string | null | undefined): Viewer => ({ me: me || null, owner: role === "OWNER", boss: role === "OWNER" || role === "MANAGER" });
 const NOBODY: Viewer = { me: null, owner: false, boss: false };
 const isMine = (x: Approval, v: Viewer, toId: string | null, status: Approval["status"]) => v.me !== null && x.kind === "REASSIGN" && x.byId === v.me && x.toId === toId && x.status === status;
+/** ผลล่าสุดชนะ: คนเดิมขอโอนถึงคนเดิมอีกแล้วไม่ผ่าน ⇒ ใบที่อนุมัติไว้ก่อนหน้าไม่นับแล้ว (ใบใหม่เกิดได้หลังใบเก่าถูกตัดสินเท่านั้น · เซิร์ฟเวอร์เรียงใหม่สุดก่อน)
+ *  🔴 ไม่งั้นจอบอก "ไม่ผ่าน" คู่กับ "อนุมัติแล้ว" + ปุ่มโอน · ไม่รู้ว่าใครขอ = ไม่เทียบ */
+const overruled = (list: readonly Approval[], x: Approval): boolean => x.kind === "REASSIGN" && x.status === "APPROVED" && x.byId !== null && list.slice(0, list.indexOf(x)).some((k) => k.kind === "REASSIGN" && k.status === "REJECTED" && k.byId === x.byId && k.toId === x.toId);
+/** อนุมัติให้โอนถึงคนนี้และยังนับอยู่ */
+const approvedTo = (list: readonly Approval[], toId: string | null): boolean => list.some((x) => x.kind === "REASSIGN" && x.status === "APPROVED" && x.toId === toId && !overruled(list, x));
 /** ขอไว้ก่อนวันนี้ (วันไทย): เพดานโอนเริ่มนับใหม่ทุกวันไทย (deals.ts dayFrom) ⇒ ผู้ขออาจโอนเองได้แล้ว · ไม่รู้เวลา = ถือว่ายังไม่ข้ามวัน (ปิดไว้) */
 const askedBeforeToday = (x: Approval, now: number): boolean => x.at !== null && dayOfIso(x.at) < dayOfMs(now);
-/** คำขอของเราเองถึงคนนี้: รออยู่ (ชนะ) · อนุมัติแล้วแต่ขอวันนี้เอง = เราโอนเองไม่ได้ (ครบเพดานของวันนี้) · null = ไม่มี หรือข้ามวันแล้ว ลองโอนเองได้
- *  ลองแล้วยังเกิน = เซิร์ฟเวอร์ตั้งใบรอให้หนึ่งใบ แล้ว "รออยู่ชนะ" ปิดให้ · ใบนั้นอนุมัติวันนี้ก็ยังปิด (ขอวันนี้) ⇒ ไม่วน */
-const ownAsk = (list: readonly Approval[], v: Viewer, toId: string | null, now: number): "waiting" | "tellBoss" | null =>
-  list.some((x) => isMine(x, v, toId, "PENDING")) ? "waiting" : !v.owner && list.some((x) => isMine(x, v, toId, "APPROVED") && !askedBeforeToday(x, now)) ? "tellBoss" : null;
+/** เราขอโอนดีลนี้ไปแล้ววันนี้ = ครบเพดานของวันนี้แล้ว — ไม่ว่าใบนั้นถึงใคร และผลเป็นอะไร (รอ · ผ่าน · ไม่ผ่าน · ถอน) */
+const askedToday = (list: readonly Approval[], v: Viewer, now: number): boolean => v.me !== null && list.some((x) => x.kind === "REASSIGN" && x.byId === v.me && !askedBeforeToday(x, now));
+/** ผู้รับคนนี้ เรากดโอนเองได้ไหม · waiting = คำขอของเราถึงคนนี้ยังรอ (ชนะ) · วันนี้ขอไปแล้ว: tellBoss = อนุมัติให้โอนถึงคนนี้แล้ว ให้คนอื่นโอน · declined = เคยผ่าน แต่ใบของวันนี้ไม่ผ่าน
+ *  null = ไม่มีใบที่อนุมัติ หรือข้ามวันแล้ว ลองโอนเองได้ · ลองแล้วยังเกิน = เซิร์ฟเวอร์ตั้งใบรอให้หนึ่งใบ ใบนั้นปิดปุ่มไปทั้งวัน ⇒ ไม่วน (ถอนใบเอง เซิร์ฟเวอร์ไม่ส่งแถว จอไม่รู้) */
+const ownAsk = (list: readonly Approval[], v: Viewer, toId: string | null, now: number): "waiting" | "tellBoss" | "declined" | null => {
+  if (list.some((x) => isMine(x, v, toId, "PENDING"))) return "waiting";
+  if (v.owner || !askedToday(list, v, now)) return null;
+  if (approvedTo(list, toId)) return "tellBoss";
+  return list.some((x) => isMine(x, v, toId, "APPROVED")) && list.some((x) => isMine(x, v, toId, "REJECTED") && !askedBeforeToday(x, now)) ? "declined" : null;
+};
 
 /** ชื่อที่เซิร์ฟเวอร์ใส่แทนคนที่ไม่มีชื่อ (deals.ts shownName) */
 const NAMELESS = "ผู้ใช้";
@@ -64,6 +75,7 @@ export function approvalRows(d: Pick<Deal, "approvals" | "can">, t: CrmT, v: Vie
     const row = (text: string, o: Partial<ApprovalRow> = {}): ApprovalRow[] => [{ id: x.id, kind: x.kind, text, sub: null, todo: false, go: null, sheet: null, ...o }];
     if (x.kind === "DISCOUNT") return row(t(`ap_off_${x.status}`, { by }));
     if (x.status === "CANCELLED") return []; // ถอนคำขอโอนแล้ว = ไม่มีเรื่องค้าง
+    if (overruled(list, x)) return []; // ขอซ้ำแล้วไม่ผ่าน = เหลือบรรทัด "ไม่ผ่าน" บรรทัดเดียว
     if (x.status === "APPROVED") {
       const own = ownAsk(list, v, x.toId, now);
       if (own === "waiting" && x.byId === v.me) return []; // ขอซ้ำไว้แล้วและยังรอ = เหลือบรรทัด "รออนุมัติ" บรรทัดเดียว
@@ -79,18 +91,18 @@ export function approvalRows(d: Pick<Deal, "approvals" | "can">, t: CrmT, v: Vie
   });
 }
 
-/** บรรทัดรองของชื่อในแผ่นเปลี่ยนผู้ดูแล · waiting = คำขอของเราเองถึงคนนี้ยังรอ · tellBoss = คำขอของเราเองอนุมัติแล้ว แต่เราโอนเองไม่ได้ ⇒ สองอย่างนี้กดไม่ได้ (กด = คำขออีกใบ) · approved = อนุมัติแล้ว โอนได้เลย (คนอื่นขอไว้ หรือเราขอไว้ก่อนวันนี้) */
-export type HandoverNote = "waiting" | "tellBoss" | "approved";
+/** บรรทัดรองของชื่อในแผ่นเปลี่ยนผู้ดูแล · waiting = คำขอของเราเองถึงคนนี้ยังรอ · tellBoss = อนุมัติแล้ว แต่วันนี้เราโอนเองไม่ได้ · declined = ใบที่เราขอวันนี้ไม่ผ่าน ⇒ สามอย่างนี้กดไม่ได้ (กด = คำขออีกใบ) · approved = อนุมัติแล้ว โอนได้เลย (คนอื่นขอไว้ หรือเราขอไว้ก่อนวันนี้) */
+export type HandoverNote = "waiting" | "tellBoss" | "declined" | "approved";
 export function handoverNote(list: readonly Approval[] | undefined, toId: string, v: Viewer, now: number = Date.now()): HandoverNote | null {
   const all = list ?? [];
-  return ownAsk(all, v, toId, now) ?? (all.some((x) => x.kind === "REASSIGN" && x.toId === toId && x.status === "APPROVED") ? "approved" : null);
+  return ownAsk(all, v, toId, now) ?? (approvedTo(all, toId) ? "approved" : null);
 }
 export type OwnerRow<P> = P & { note: CrmKey | null; off: boolean; /** อนุมัติให้โอนถึงคนนี้แล้ว */ approved: boolean };
 /** แถวของแผ่นเปลี่ยนผู้ดูแล: ผู้รับที่อนุมัติแล้วขึ้นก่อน (ปุ่ม "โอนให้ …" พามาที่นี่) · `ready` = รู้ค่าจริงแล้วและไม่ได้กำลังส่ง */
 export function ownerRows<P extends { id: string }>(people: readonly P[], list: readonly Approval[] | undefined, v: Viewer, ready: boolean, now: number = Date.now()): OwnerRow<P>[] {
   const rows = people.map((p): OwnerRow<P> => {
     const n = handoverNote(list, p.id, v, now);
-    return { ...p, note: n === null ? null : n === "waiting" ? "hoWaiting" : n === "approved" ? "hoApproved" : v.boss ? "hoTellOther" : "hoTellBoss", off: !ready || n === "waiting" || n === "tellBoss", approved: n === "approved" };
+    return { ...p, note: n === null ? null : n === "waiting" ? "hoWaiting" : n === "approved" ? "hoApproved" : n === "declined" ? "hoDeclined" : v.boss ? "hoTellOther" : "hoTellBoss", off: !ready || n === "waiting" || n === "tellBoss" || n === "declined", approved: n === "approved" };
   });
   return [...rows.filter((x) => x.approved), ...rows.filter((x) => !x.approved)];
 }
