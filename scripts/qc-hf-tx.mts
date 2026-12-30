@@ -37,6 +37,8 @@
 //       (แดงก่อนแก้: บัตรกลับเป็น ACTIVE +3000 + แถว RELOAD — การระงับหายเงียบ)
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+// จุดตัด "ระบบลงย้อนหลังให้เอง" ของรุ่นจริงอยู่ในอนาคต (ผู้รวมตั้งวันขึ้นระบบ) — ชุดนี้ทดสอบพฤติกรรมหลังจุดตัด จึงเลื่อนมาก่อนวันทดสอบ
+process.env.GIFTCARD_POST_AUTO_SINCE = "2026-12-24 00:00:00";
 import { join, relative } from "node:path";
 import ts from "typescript";
 

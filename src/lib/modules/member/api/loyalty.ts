@@ -63,10 +63,22 @@ export type LoyaltyCtxBundle = {
   systems: LoyaltySystems;
 };
 
-/** ctx ของระบบสมาชิก + ทะเบียนระบบที่เกี่ยวข้อง — ทุก op ของชุดสองเริ่มจากบรรทัดนี้ */
+/**
+ * ctx ของระบบสมาชิก + ทะเบียนระบบที่เกี่ยวข้อง — ทุก op ของชุดสองเริ่มจากบรรทัดนี้
+ * native M5a: คนในแอปที่ไม่ได้ระบุสาขา ⇒ สาขาแรกไม่มีระบบแต้ม/รางวัลให้ใช้ของสาขาถัดไป เท่ากับที่หน้าเว็บทำ (WEB-BUGS W15) · คีย์ API = เดิม
+ */
 export async function loyaltyCtx(actor: ApiActor, unitIdHint?: string | null): Promise<LoyaltyCtxBundle> {
   const member = memberCtxOf(actor);
-  return { member, systems: await resolveLoyaltySystems(member, unitIdHint) };
+  const systems = await resolveLoyaltySystems(member, unitIdHint);
+  if (actor.via === "app" && !unitIdHint && !(systems.pointSystemId && systems.rewardSystemId)) {
+    for (const unitId of await unitsForSystem(member.tenantId, member.systemId)) {
+      const linked = await getUnitSystems(member.tenantId, unitId);
+      systems.pointSystemId ??= linked.POINT ?? null;
+      systems.rewardSystemId ??= linked.REWARD ?? null;
+      if (systems.pointSystemId && systems.rewardSystemId) break;
+    }
+  }
+  return { member, systems };
 }
 
 /** ctx ของโมดูลแต้ม — ไม่มีระบบแต้ม = โยนข้อความไทยที่บอกวิธีแก้ (เปิดระบบแต้มแล้วผูกสาขา) */
