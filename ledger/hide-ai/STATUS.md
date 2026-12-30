@@ -4,6 +4,18 @@
 ใบงาน: `ledger/native-plan/base/HIDE-AI-WORKORDER.md` (อยู่บนสาขา `session/native-base`) · ใบเริ่มงาน: `shark-native-plan/ledger/native-plan/KICKOFF-hideai.md`
 ไฟล์นี้แยกจาก `ledger/native-plan/STATUS.md` ของฐาน เพื่อไม่ให้ชนกันตอนรวมสาขา
 
+## 📌 จุดต่องาน 30 ธ.ค. 2569 ~20:00 ไทย (อ่านบล็อกนี้ก่อน)
+- เจ้าของพิมพ์ในห้องนี้ 30 ธ.ค.: (18:00) "ทำงานต่อได้" · (ค่ำ) "อนุญาตให้ดูชื่อผู้ให้บริการ AI และรุ่นบนระบบจริง เฉพาะชื่อและรุ่น ไม่ดูรหัสลับ" · "เริ่มสร้าง Lekha AI รอบแรกขั้นที่หนึ่ง (ถาม ชี้ให้อธิบาย ไปหน้า แจ้งปัญหา) ตามใบงานใน V2-R1-WORKORDERS.md เฉพาะใบที่ไม่ต้องรอฐาน เสร็จแล้วรันด่านให้ครบและส่งให้ฐานรวม ยังไม่ push"
+- **ออกแบบ v2 รอบแรกเสร็จ:** `origin/wip/lekha-ai-design` โฟลเดอร์ `ledger/lekha-ai/v2/` (SUMMARY · DESIGN · WORKORDERS 29 ใบ · RISKS · OWNER-QUESTIONS + คำตอบเจ้าของ "ตามแนะนำทุกข้อ" ที่ Native Head ส่งต่อ)
+- **ผู้ให้บริการ AI บน production (ผู้คุมอ่านเอง เฉพาะชื่อ/รุ่น):** รายงานเจ้าของในห้องแล้ว — ไม่จดรายละเอียดค่าตั้งของ production ลง git · ใช้เขียนข้อความยินยอม (W14)
+- **กำลังสร้าง (ตัวแทน 3 ตัว ณ 20:00):**
+  - `/root/projects/shark-native-lekha-ai-build` สาขา `wip/lekha-ai-r1s1` (ตั้งบน `32a433a55` ของฐาน): W02 ประตูโมเดลต่อร้าน · W09 เซิร์ฟเวอร์แจ้งปัญหา · แล้ว W01 สถานะต่อร้าน + W06 ประวัติ/ความยินยอม (มี migration — ทำตามกติกาฐาน: เพิ่มอย่างเดียว · commit แยก · ห้ามลง QC เอง ส่งใบ `ledger/lekha-ai-build/MIGRATION-REQUEST.md` ให้ฐานลง · ข้อสอบที่ใช้ตารางใหม่รันทาง studio ไม่ใส่ --vps) · รายงาน `ledger/lekha-ai-build/REPORT-R1S1-A.md`
+  - `/root/projects/shark-native-lekha-ai` (`wip/lekha-ai-design`): W13 ชุดทดสอบ `ledger/lekha-ai/v2/testset/` · W14 `V2-LEGAL-TEXT-DRAFT.md`
+  - `/root/projects/shark-native-aigaps2` (`wip/ai-proposal-branch-gaps`): AIGAP2 รอบ 3 (รวม `32a433a55` + ค่าเรียนตรึงแถว + แผนตรึง) — ผู้ตรวจอิสระรอบ 2 ให้แก้ก่อนรวม · ฐานรู้แล้วว่าอย่าหยิบ `798f7d7f1`
+- **แบ่งเขตกับฐาน (ฐานตอบ 30 ธ.ค.):** ห้องนี้ทำตัวถาม `lekhaAiEnabledFor` / `lekhaAiTenants` + สคริปต์เปิด/พัก (แบบ native-switch ห้ามมีทางเขียนจาก src) · ฐานทำช่อง `lekhaAi: true` ใน `memberships[]` ของ `/api/mobile/me` + ฝั่งแอป (ขั้น 2ก) · ห้ามแตะ `own-ai.ts` · ไฟล์เขตฐานส่งเป็นใบระบุบรรทัด · ฐานรับ 3 ช่องไม่มีเจ้าของ
+- **ต่อไป:** ทุกก้อน → ผู้คุมอ่าน diff+log → ผู้ตรวจอิสระ (คนละตัว ไม่เห็นรายงานผู้สร้าง) → push สาขาแยก → ส่งฐาน · ใบที่เหลือของขั้น 1 ที่ไม่รอฐาน: W03 (หลัง AIGAP2 รอบ 3 เข้า) · W08 (หลัง W02) · ใบที่รอฐาน: W04 W05 W07 W10–W12 W15
+- ยังห้าม: push main · OTA · build · ตั้ง LEKHA_OWN_AI · เขียนฐานจริง · รันสคริปต์เปิดร้านบน production
+
 ## 📌 ส่งไม้ 28 ธ.ค. 10:25 ไทย — session ใหม่เริ่มที่นี่
 - อ่าน `ledger/hide-ai/HANDOVER-1228.md` (สำเนาใน git ของ `/root/projects/shark-native-plan/ledger/native-plan/handover-1228/04-HIDEAI.md`) — ข้อ 8 = งานแรก · ข้อ 9 = สถานะสุดท้าย
 - ภาพร่าง Lekha AI v2 อัปเดตเป็น 14 ใบ `origin/preview/lekha-ai-v2-mocks` `84d217958` · `wip/lekha-ai-design` push ขึ้น origin แล้ว
