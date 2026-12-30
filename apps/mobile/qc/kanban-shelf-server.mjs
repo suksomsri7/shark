@@ -70,7 +70,7 @@ let DB = null;
 /** ฐานที่คำขอต่อจากนี้ใช้ */
 export const useDb = (db) => void (DB = db);
 
-/** คืน `call({method, path, query, body, key, sys})` → { status, json, op } · op = id ของคำสั่งที่จับคู่ได้ */
+/** คืน `call({method, path, query, body, key, sys})` → { status, json, op, headers } · op = id ของคำสั่งที่จับคู่ได้ */
 export async function shelfServer(server) {
   process.env.SESSION_SECRET ??= "k7e-logic-test-only-not-a-secret-0000"; // ค่าทดสอบ
   globalThis.prisma = new Proxy({}, { get: (_, k) => (typeof k === "symbol" || k === "then" ? undefined : DB.client[k]) });
@@ -104,7 +104,7 @@ export async function shelfServer(server) {
       const req = new Request(`http://x/api/mobile/v1/kanban${path}${qs ? `?${qs}` : ""}`, { method, headers: { "content-type": "application/json", "x-shark-system": sys, ...(key ? { "idempotency-key": key } : {}) }, ...(method === "GET" || body === undefined ? {} : { body: JSON.stringify(body) }) });
       res = await dispatch(ops, method, req, { path: segs }, KANBAN_API_CONFIG, front);
     }
-    return { status: res.status, json: await res.json(), op: hit?.id ?? null };
+    return { status: res.status, json: await res.json(), op: hit?.id ?? null, headers: res.headers };
   };
   return { call, ops: KANBAN_OPS, access: KANBAN_APP_ACCESS };
 }

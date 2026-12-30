@@ -33,8 +33,8 @@ const F = H.M, V = H.screen;
 const screenOf = (name) => { const i = have.findIndex(([k]) => k === name); if (i < 0) throw new Error(`ยังไม่มีจอ ${name}`); return F[`Screen${i + 2}`]; };
 
 // ───────── ประตู ─────────
-/** fake = ตอบแทนเซิร์ฟเวอร์ (การย้ายการ์ดใช้ SQL ดิบ ฐานจำลองทำไม่ได้) */
-const net = { asked: [], cut: null, hold: null, mend: null, fake: null };
+/** fake = ตอบแทนเซิร์ฟเวอร์ (การย้ายการ์ดใช้ SQL ดิบ ฐานจำลองทำไม่ได้) · bare = ตัวกลางตัดหัวคำตอบทิ้ง (ไม่รู้ว่าเป็นคำตอบซ้ำ) */
+const net = { asked: [], cut: null, hold: null, mend: null, fake: null, bare: false };
 let db;
 globalThis.fetch = async (url, o = {}) => {
   const u = new URL(url);
@@ -48,7 +48,7 @@ globalThis.fetch = async (url, o = {}) => {
   if (how === "lost") throw new TypeError("fetch failed");
   if (process.env.DEBUG7) console.log("   ", q.method, q.path, a.status, a.status >= 400 ? JSON.stringify(a.json) : "");
   const json = net.mend?.(q, a.json) ?? a.json;
-  return { ok: a.status < 400, status: a.status, headers: new Headers(), json: async () => json };
+  return { ok: a.status < 400, status: a.status, headers: net.bare ? new Headers() : (a.headers ?? new Headers()), json: async () => json };
 };
 const E500 = { status: 500, error: { code: "internal", message_th: "ระบบขัดข้อง ลองใหม่", message_en: "Something went wrong" } };
 const E403 = (code = "scope_missing") => ({ status: 403, error: { code, message_th: "ยังไม่มีสิทธิ์", message_en: "No permission" } });
@@ -104,14 +104,17 @@ const has = (s, part, what) => { if (!String(s ?? "").includes(part)) throw new 
 const hasnt = (s, part, what) => { if (String(s ?? "").includes(part)) throw new Error(`${what}: มี "${part}"`); };
 const results = [], open = [];
 let turn = 0, shop = "t0";
+const clock = Date.now;
+/** เวลาผ่านไปอีก `ms` (เฉพาะ Date.now ตัวจับเวลาไม่ขยับ) */
+const later = (ms) => { const was = Date.now; Date.now = () => was() + ms; };
 const as = (who, lang = "th") => { globalThis.__who = who; globalThis.__lang = lang; globalThis.__me = { user: { id: who, name: who }, tenants: [], activeTenantId: shop }; };
 async function test(name, fn, ms = 40_000) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
-  let t; shop = `t${++turn}`; db = memoryDb(seed()); useDb(db); as("u2"); globalThis.__wide = false; Object.assign(net, { asked: [], cut: null, hold: null, mend: null, fake: null }); F.resetGate(); globalThis.__nav = [];
+  let t; shop = `t${++turn}`; db = memoryDb(seed()); useDb(db); as("u2"); globalThis.__wide = false; Object.assign(net, { asked: [], cut: null, hold: null, mend: null, fake: null, bare: false }); F.resetGate(); globalThis.__nav = [];
   Object.assign((globalThis.__router ??= {}), { push: (x) => globalThis.__nav.push(x), replace: (x) => globalThis.__nav.push(x), back: () => globalThis.__nav.push("back"), dismissTo: (x) => globalThis.__nav.push(x), canGoBack: () => true });
   try { await Promise.race([fn(), new Promise((_, no) => { t = setTimeout(() => no(new Error("ค้าง")), ms); })]); results.push({ name, ok: true }); console.log(`ok    ${name}`); }
   catch (e) { results.push({ name, ok: false }); console.log(`FAIL  ${name} — ${e.message}`); if (process.env.DEBUG7) console.log(e.stack); }
-  finally { clearTimeout(t); net.hold = null; for (const s of open.splice(0)) await s.unmount(); }
+  finally { clearTimeout(t); Date.now = clock; net.hold = null; for (const s of open.splice(0)) await s.unmount(); }
 }
 async function show(name, params = {}) { globalThis.__params = { boardId: "b1", sys: "s1", ...params }; const r = await H.show(screenOf(name)); open.push(r); await settle(100); return { r, close: async () => { open.splice(open.indexOf(r), 1); await r.unmount(); } }; }
 /** จอการ์ด + แผ่นทุกแผ่น */
@@ -318,6 +321,70 @@ await test("R1 L3 L4 L5 + แถวป้าย: มุมมองของท�
   VIEWS(); TPLS(); await show("list"); await V.tap("kanban.list.view.v1"); await settle(60); await grp("due"); await V.tap("kanban.list.update-view"); await settle(120); has(V.text(), "หน้าเว็บไม่มีการจัดกลุ่มตามกำหนดส่ง", "ทุกคน"); await V.tap("kanban.list.view.v4"); await settle(40); await grp("due"); await V.tap("kanban.list.update-view"); await settle(120); hasnt(V.text(), "หน้าเว็บไม่มีการจัดกลุ่ม", "ของฉัน"); const row2 = V.get("kanban.list.chips"); eq([row2.type, row2.props.horizontal], ["ScrollView", true], "แถวเดียว");
   await V.tap("kanban.list.view.all"); const go = gate(isWrite); await V.tap("kanban.list.add"); await V.tap("kanban.add.template"); await V.tap("kanban.template.pick.t2"); await V.hold("kanban.list.row.k1"); await V.tap("kanban.list.pick-all"); has(V.text(), "ทำกับ 4 งาน", "ไม่นับใบชั่วคราว"); await go(); await open.splice(0)[0].unmount();
   as("u3"); net.cut = (q) => (/\/views$/.test(q.path) ? E403() : null); await show("settings"); const line = (id) => Object.assign({}, ...[V.get(id).props.style].flat(9).filter((x) => x && typeof x === "object")).borderTopWidth ?? 0; eq([V.has("kanban.settings.views"), line("kanban.settings.archive")], [false, 0], "แถวแรก");
+});
+
+// ═════════ R2: ข้อพบรอบสองของผู้ตรวจอิสระ ═════════
+const LOST = (q) => (isWrite(q) ? "lost" : null), OFF = (q) => (isWrite(q) ? "off" : null);
+/** กดอัปเดตจนปุ่มหาย (ไม่เกิน n ครั้ง) */
+const upd = async (n = 1) => { for (let i = 0; i < n && V.has("kanban.list.update-view"); i++) { await V.tap("kanban.list.update-view"); await settle(200); } };
+const openV1 = async () => { VIEWS(); await show("list"); await V.tap("kanban.list.view.v1"); await settle(60); };
+const says = (id = "v1") => ({ column: "คอลัมน์", due: "กำหนดส่ง", assignee: "ผู้รับผิดชอบ", none: "ไม่จัดกลุ่ม" })[vrow(id).config.group];
+const same = "เป็นแบบนี้อยู่แล้ว";
+await test("R2 N1 ขั้นทำซ้ำของผู้ตรวจ: กำหนดส่ง (เขียนแล้ว คำตอบหาย) → กดอีก → ผู้รับผิดชอบ → อัปเดต → กลับกำหนดส่ง → อัปเดต: ฐานต้องเป็นค่าที่จอบอก", async () => {
+  await openV1(); await grp("due"); net.cut = LOST; await upd(); eq(vrow("v1").config.group, "due", "เขียนแล้ว"); net.cut = null; await upd(2); await grp("person"); await upd(); eq(vrow("v1").config.group, "assignee", "ผู้รับผิดชอบ"); await grp("due"); await upd(); eq([groupNow(), vrow("v1").config.group], [`จัดกลุ่ม: ${says()}`, "due"], "ตรงกัน"); has(V.text(), done("งานเลยกำหนด"), "แถบ");
+});
+await test("R2 N1 คำตอบหายแล้วเปลี่ยนค่าเลยโดยไม่กดซ้ำ: เขียนค่าใหม่สำเร็จ = คีย์เก่าทุกตัวของมุมมองนี้เลิกใช้", async () => {
+  await openV1(); await grp("due"); net.cut = LOST; await upd(); net.cut = null; const old = sent()[0].key; await grp("person"); await upd(2); eq(vrow("v1").config.group, "assignee", "ค่าใหม่"); await grp("due"); await upd(); eq([vrow("v1").config.group, sent().at(-1).key === old], ["due", false], "ครั้งเดียวต้องลง"); has(V.text(), done("งานเลยกำหนด"), "แถบ");
+});
+await test("R2 N1 รู้ผลจากการอ่าน (เป็นแบบนี้อยู่แล้ว) ก็ต้องเลิกใช้คีย์: คนอื่นเปลี่ยนกลับ แล้วเราตั้งใหม่ = เขียนจริง", async () => {
+  await openV1(); await grp("due"); net.cut = LOST; await upd(); net.cut = null; const old = sent()[0].key; await upd(); has(V.text(), same, "รู้ผลจากการอ่าน"); await other("u1", "PATCH", "/views/v1", { config: { ...vrow("v1").config, group: "column" } }); F.emitChanged("board", "b1"); await settle(120); await V.tap("kanban.list.view.v1"); await settle(60); await grp("due"); await upd(); eq([vrow("v1").config.group, sent().at(-1).key === old], ["due", false], "ลงจริง"); has(V.text(), done("งานเลยกำหนด"), "แถบ");
+});
+await test("R2 N1 ยังไม่รู้ผล = คีย์เดิม: คำขอไปไม่ถึง กดอีกครั้งใช้คีย์เดิมแล้วลงจริง · รู้ว่าล้ม = คีย์ใหม่", async () => {
+  await openV1(); await grp("due"); net.cut = OFF; await upd(); eq(vrow("v1").config.group, "column", "ยังไม่ลง"); net.cut = null; await upd(); eq([vrow("v1").config.group, new Set(sent().map((q) => q.key)).size, V.has("kanban.list.update-view")], ["due", 1, false], "คีย์เดิม"); has(V.text(), done("งานเลยกำหนด"), "แถบ"); net.cut = (q) => (isWrite(q) ? E500 : null); await grp("person"); net.asked = []; await upd(); net.cut = null; await upd(); eq([vrow("v1").config.group, new Set(sent().map((q) => q.key)).size, sent().length], ["assignee", 2, 2], "ล้มแล้ว");
+});
+await test("R2 N1 คำตอบของคีย์เดิมเป็นผลเก่า (เขียนไปแล้ว คนอื่นเปลี่ยนกลับ): ห้ามบอกว่าอัปเดตแล้ว · กดอีกครั้ง = ลงจริง", async () => {
+  await openV1(); const c0 = structuredClone(vrow("v1").config); await grp("due"); net.cut = LOST; await upd(); net.cut = null; await other("u1", "PATCH", "/views/v1", { config: c0 }); await upd(); hasnt(V.text(), done("งานเลยกำหนด"), "ฐานไม่ใช่กำหนดส่ง"); has(V.text(), "มีคนแก้มุมมองนี้", "บอก"); eq([vrow("v1").config.group, groupNow()], ["column", "จัดกลุ่ม: กำหนดส่ง"], "ที่ปรับอยู่"); await upd(); eq(vrow("v1").config.group, "due", "ลงจริง"); has(V.text(), done("งานเลยกำหนด"), "แถบ");
+});
+await test("R2 N3 ของบนเซิร์ฟเวอร์เท่ากับที่เราจะเขียน = “เป็นแบบนี้อยู่แล้ว” ตั้งแต่ครั้งแรก ไม่โทษคนอื่น ไม่ส่งซ้ำ · ของต่างจริง = ยังบอกว่ามีคนแก้", async () => {
+  await openV1(); await grp("due"); net.cut = LOST; await upd(); net.cut = null; net.asked = []; await upd(); hasnt(V.text(), "มีคนแก้", "ไม่โทษ"); has(V.text(), `มุมมอง “งานเลยกำหนด” ${same}`, "จริง"); eq([writes(), V.has("kanban.list.update-view"), groupNow()], [[], false, "จัดกลุ่ม: กำหนดส่ง"], "จบ");
+  await grp("person"); await other("u1", "PATCH", "/views/v1", { config: { ...vrow("v1").config, group: "assignee", sort: "updated" } }); await upd(); has(V.text(), "มีคนแก้มุมมองนี้", "ต่างที่การเรียง"); eq([writes(), vrow("v1").config.sort], [[], "updated"], "ไม่ทับ");
+});
+const again = "การ์ดนี้ถูกเพิ่มไว้แล้ว", addedTo = "เพิ่มการ์ดไว้ท้าย";
+/** เลือกแม่แบบ t2 จากจอบอร์ด (คอลัมน์ลำดับ `col`) */
+const pickT2 = async ({ title, col } = {}) => { if (!V.has("kanban.add.title")) await V.tap("kanban.board.add"); if (col) await V.tap(`kanban.add.column.${col}`); if (title) await V.type("kanban.add.title", title); await V.tap("kanban.add.template"); await V.tap("kanban.template.pick.t2"); await settle(220); };
+const T2S = () => db.T.kanbanCard.filter((c) => c.title === "ทำใบเสนอราคา");
+await test("R2 N2 คำตอบหาย การ์ดขึ้นจอแล้ว เลือกแม่แบบเดิม: ใบเดียว และบอกว่าถูกเพิ่มไว้แล้ว ไม่ใช่เพิ่งเพิ่ม · เลือกอีกครั้ง = ใบใหม่จริง (ไทย/อังกฤษ · หัวคำตอบหายก็ยังรู้)", async () => {
+  for (const [lang, bare, w, no] of [["th", false, again, addedTo], ["en", true, "already added", "Added to the end"]]) { db = memoryDb(seed()); useDb(db); as("u2", lang); net.bare = bare; TPLS(); await show("board"); net.cut = LOST; await pickT2(); net.cut = null; eq(cardsIn("c1").filter((c) => c.title === "ทำใบเสนอราคา").length, 1, "ขึ้นจอหลังโหลดใหม่"); await pickT2(); eq([T2S().length, cardsIn("c1").filter((c) => c.title === "ทำใบเสนอราคา").length], [1, 1], "ใบเดียว"); has(V.text(), w, "ความจริง"); hasnt(V.text(), no, "ไม่อ้างว่าเพิ่งเพิ่ม"); await pickT2(); eq([T2S().length, cardsIn("c1").filter((c) => c.title === "ทำใบเสนอราคา").length], [2, 2], "อีกใบ"); has(V.text(), no, "เพิ่มจริง"); hasnt(V.text(), w, "ไม่ค้าง"); await open.splice(0)[0].unmount(); }
+});
+await test("R2 N2 คำตอบหาย แล้วใบนั้นถูกเก็บเข้าคลัง เลือกแม่แบบเดิม: ไม่บอกว่าเพิ่มแล้ว ไม่มีใบผีบนจอ · เลือกอีกครั้งได้ใบใหม่", async () => {
+  TPLS(); await show("board"); net.cut = LOST; await pickT2(); net.cut = null; Object.assign(T2S()[0], { status: "ARCHIVED", archivedAt: new Date() }); await pickT2(); has(V.text(), again, "ความจริง"); hasnt(V.text(), addedTo, "ไม่อ้าง"); eq([cardsIn("c1").map((c) => c.id), T2S().length], [["k1", "k2"], 1], "ไม่มีผี"); await pickT2(); eq([T2S().length, cardsIn("c1").at(-1).id], [2, T2S().at(-1).id], "ใบใหม่"); has(V.text(), addedTo, "เพิ่มจริง");
+});
+await test("R2 N2 คำขอครั้งแรกไปไม่ถึง: เลือกอีกครั้ง คีย์เดิม ได้ใบแรกจริง = บอกว่าเพิ่มแล้ว · ส่งซ้ำเองในการกดครั้งเดียว (คำตอบแรกหาย) = เพิ่มแล้ว ไม่ใช่ถูกเพิ่มไว้แล้ว", async () => {
+  TPLS(); await show("board"); net.cut = OFF; await pickT2(); net.cut = null; eq(T2S().length, 0, "ไม่ถึง"); await pickT2(); eq([T2S().length, new Set(sent().map((q) => q.key)).size], [1, 1], "คีย์เดิม"); has(V.text(), addedTo, "จริง"); hasnt(V.text(), again, "ไม่ใช่ของเก่า"); let k = 0; net.cut = (q) => (isWrite(q) && ++k === 1 ? "lost" : null); await pickT2({ title: "ส่งซ้ำเอง" }); eq(db.T.kanbanCard.filter((c) => c.title === "ส่งซ้ำเอง").length, 1, "ใบเดียว"); has(V.text(), addedTo, "การกดครั้งนี้เอง"); hasnt(V.text(), again, "ไม่ใช่ของเก่า");
+});
+await test("R2 N2 คีย์ที่ไม่รู้ผลหมดอายุในไม่กี่นาทีหลังเห็นบอร์ดของจริงแล้ว = ได้ใบใหม่ · ภายในเวลานั้นยังเป็นใบเดิม · ยังไม่เคยเห็นบอร์ดใหม่เลย = ไม่หมดอายุ ไม่ได้การ์ดซ้ำ", async () => {
+  TPLS(); await show("board"); net.cut = LOST; await pickT2(); net.cut = null; later(60_000); await pickT2(); eq([T2S().length, new Set(sent().map((q) => q.key)).size], [1, 1], "หนึ่งนาที"); net.cut = LOST; await pickT2(); net.cut = null; eq(T2S().length, 2, "ใบสอง"); later(5 * 60_000); await pickT2(); eq([T2S().length, cardsIn("c1").filter((c) => c.title === "ทำใบเสนอราคา").length], [3, 3], "หมดอายุ"); has(V.text(), addedTo, "เพิ่มจริง");
+  net.cut = (q) => (isWrite(q) ? "lost" : q.path === "/boards/b1" ? "off" : null); await pickT2(); eq(T2S().length, 4, "ใบสี่ลงแล้วแต่จอไม่รู้"); later(10 * 60_000); net.cut = null; await pickT2(); eq(T2S().length, 4, "ไม่ซ้ำ"); has(V.text(), again, "บอก");
+});
+await test("R2 X4 X5 คีย์แม่แบบ: คอลัมน์อื่น = คำสั่งใหม่ ลงคอลัมน์นั้นจริง · รู้ว่าล้มแล้ว (เซิร์ฟเวอร์ตอบ) = คีย์ใหม่ครั้งหน้า", async () => {
+  TPLS(); globalThis.__wide = true; await show("board"); net.cut = LOST; await pickT2(); net.cut = null; await pickT2({ col: 1 }); eq([T2S().map((c) => c.columnId).sort(), new Set(sent().map((q) => q.key)).size, cardsIn("c1b").filter((c) => c.title === "ทำใบเสนอราคา").length], [["c1", "c1b"], 2, 1], "สองคอลัมน์"); has(V.text(), `${addedTo} “กำลังทำ” แล้ว`, "แถบ");
+  net.asked = []; net.cut = (q) => (isWrite(q) ? E500 : null); await pickT2({ title: "ล้มก่อน" }); net.cut = null; await pickT2({ title: "ล้มก่อน" }); eq([sent().length, new Set(sent().map((q) => q.key)).size, db.T.kanbanCard.filter((c) => c.title === "ล้มก่อน").length], [2, 2, 1], "คีย์ใหม่");
+});
+await test("R2 N4 X10 คำเตือนกำหนดส่ง: จริงกับทุกชนิดมุมมอง (ไม่อ้างว่าเว็บเห็นเป็นไม่จัดกลุ่ม) ไทย/อังกฤษ · ดูจากค่าที่บันทึก ไม่ใช่ที่ปรับค้างบนจอ", async () => {
+  for (const [i, v] of ["board", "table", "timeline", "calendar"].entries()) view(`d${i}`, `ชนิด ${v}`, { view: v, group: "due" }); view("d9", "คอลัมน์", { view: "table", group: "column" }); const note = () => V.get("kanban.list.view-note")?.text ?? "";
+  for (const [lang, w, no] of [["th", "หน้าเว็บไม่มีการจัดกลุ่มตามกำหนดส่ง", "ไม่จัดกลุ่ม"], ["en", "The web can’t group by due date", "ungrouped"]]) { as("u2", lang); await show("list"); for (const i of [0, 1, 2, 3]) { await V.tap(`kanban.list.view.d${i}`); await settle(60); has(note(), w, `${lang} ${i}`); hasnt(note(), no, `${lang} ${i}`); } await grp("column"); has(note(), w, "ปรับค้าง: ที่บันทึกยังเป็นกำหนดส่ง"); await V.tap("kanban.list.view.d9"); await settle(60); await grp("due"); eq(note(), "", "ยังไม่ได้บันทึก"); await upd(); has(note(), w, "บันทึกแล้ว"); await V.tap("kanban.list.group"); await V.tap("kanban.list.group.column"); await upd(); eq(note(), "", "เอาออก"); await open.splice(0)[0].unmount(); }
+});
+await test("R2 N5 บันทึกเป็นมุมมองใหม่ขณะอัปเดต A ค้าง แล้ว A ล้ม/ชน/ไม่เก็บ = เหตุมีชื่อ A มุมมองใหม่ยังเลือกอยู่ · A สำเร็จ = แถบของ A", async () => {
+  for (const [how, w] of [["ล้ม", "“งานเลยกำหนด” · ทดสอบ"], ["ชน", "ที่ปรับไว้ในมุมมอง “งานเลยกำหนด” ไม่ได้บันทึก"], ["ไม่เก็บ", "“งานเลยกำหนด” · ที่ปรับไว้"], ["สำเร็จ", done("งานเลยกำหนด")]]) {
+    db = memoryDb(seed()); useDb(db); await openV1(); await grp("due"); if (how === "ชน") await other("u1", "PATCH", "/views/v1", { config: { view: "table", sort: "updated" } }); let first = true; const go = gate((q) => (how === "ชน" ? q.method === "GET" && /\/views$/.test(q.path) && first && !(first = false) : q.method === "PATCH")); net.cut = (q) => (how === "ล้ม" && q.method === "PATCH" ? { status: 500, error: { code: "internal", message_th: "ทดสอบ", message_en: "Test" } } : null); if (how === "ไม่เก็บ") net.mend = (q, j) => (q.method === "PATCH" ? { ...j, data: { ...j.data, config: { ...j.data.config, group: "column" } } } : null);
+    await V.tap("kanban.list.update-view"); await settle(40); await V.tap("kanban.list.save-view"); await V.type("kanban.view-save.name", "มุมมองใหม่"); await V.tap("kanban.view-save.submit"); await settle(120); const id = db.T.kanbanBoardView.find((v) => v.name === "มุมมองใหม่").id; await go(); await settle(120); has(V.text(), w, how); eq([V.get(`kanban.list.view.${id}`).props.accessibilityState.selected, V.get("kanban.list.view.v1").props.accessibilityState.selected], [true, false], `ยังเลือกอยู่ ${how}`); net.cut = net.mend = null; await open.splice(0)[0].unmount(); }
+});
+await test("R2 X7 มุมมองบอร์ดที่กรองสถานะอย่างเดียว + มีใบสะท้อน = เตือนว่าผลอาจต่าง (และข้ออื่นทีละข้อ) · กรองคอลัมน์ = ไม่เตือน", async () => {
+  for (const [i, f] of [{ status: "open" }, { assignee: "me" }, { label: "ด่วน" }, { due: "overdue" }, { column: "c1" }].entries()) view(`x${i}`, `กรอง ${i}`, { view: "board", filters: f }); await show("list"); for (const i of [0, 1, 2, 3, 4]) { await V.tap(`kanban.list.view.x${i}`); await settle(60); const n = V.get("kanban.list.view-note")?.text ?? ""; eq(n.includes("การ์ดสะท้อน"), i < 4, `ข้อ ${i}`); }
+});
+await test("R2 X13 ป้าย “กรอง: …” เลื่อนให้เห็นเต็ม: เพิ่งตั้งตัวกรอง · ความกว้างของแถวเปลี่ยน (เปลี่ยนการจัดกลุ่ม · หมุนจอ) · กลับจากโหมดเลือก · ไม่มีตัวกรอง = ไม่เลื่อน", async () => {
+  VIEWS(); await show("list"); const row = () => V.get("kanban.list.chips").props, box = (width) => row().onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width, height: 45 } } }); const moved = async (f) => { V.scrolls.length = 0; f(); await settle(10); return V.scrolls.filter((x) => x === "end").length > 0; };
+  eq([await moved(() => box(360)), await moved(() => row().onContentSizeChange(300, 45))], [false, false], "ไม่มีตัวกรอง"); await V.tap("kanban.list.view.v1"); await settle(60); eq(await moved(() => row().onContentSizeChange(520, 45)), true, "ตั้งตัวกรอง"); await grp("person"); eq(await moved(() => row().onContentSizeChange(560, 45)), true, "จัดกลุ่มยาวขึ้น"); eq([await moved(() => box(360)), await moved(() => box(320)), await moved(() => box(320))], [false, true, false], "แถวแคบลง"); await V.hold("kanban.list.row.k1"); eq(V.has("kanban.list.chips"), false, "โหมดเลือก"); await V.tap("kanban.list.pick.back"); await settle(40); eq(await moved(() => row().onContentSizeChange(560, 45)), true, "กลับมา"); await V.tap("kanban.list.view.all"); await settle(40); eq(await moved(() => row().onContentSizeChange(300, 45)), false, "ล้างแล้ว");
 });
 
 // ═════════ ข. จอจัดการมุมมอง + ตั้งค่า + ภาพรวม ═════════
