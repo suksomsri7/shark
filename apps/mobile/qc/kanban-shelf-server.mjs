@@ -201,6 +201,9 @@ export function shotSeed({ now, who = "u1", edit = "" }) {
     const vw = (id, name, config, ownerUserId, i, boardId = "b1") => ({ id, tenantId: "t", systemId: "s1", boardId, ownerUserId, name, scope: ownerUserId ? "PRIVATE" : "BOARD", config, sortOrder: i, createdAt: at("2026-12-01T09:00:00"), updatedAt: at("2026-12-01T09:00:00") });
     s.kanbanBoardView = edit === "k7h-none" ? [] : [vw("v1", "งานเลยกำหนด", { view: "table", filters: { due: "overdue", status: "open" }, sort: "due", group: "column" }, null, 0), vw("v2", long ? "งานด่วนของทีมหน้าร้านที่ต้องตามทุกเช้าวันจันทร์" : "ปฏิทินงานด่วน", { view: "calendar", sort: "created", filters: { label: "ด่วน" } }, null, 1), vw("v3", "งานของฉัน", { view: "table", filters: { assignee: "me", status: "open" }, sort: "due", group: "due" }, "u1", 0), vw("v4", "ของปุ๊ก", { view: "table", filters: { assignee: "me" } }, "u3", 0), vw("o1", "งานของสมชาย", { view: "table", sort: "due", filters: { assignee: "u2" } }, null, 0, null)];
     s.membership.forEach((m) => (m.user = { ...s.user.find((u) => u.id === m.userId) })); s.kanbanCard.find((c) => c.id === "r1").assigneeUserId = "u1";
+    if (edit === "k7h-web") { // มุมมองที่บันทึกจากหน้าบอร์ดของเว็บ + การ์ดสะท้อนหนึ่งใบ
+      s.kanbanBoardView.push(vw("v5", "ของฉันหน้าร้าน", { view: "board", filters: { assignee: "me", q: "ถัง" } }, null, 2), vw("v6", "ส่งวันไหน", { view: "table", filters: { status: "open" }, sort: "due", group: "due" }, null, 3)); s.kanbanCard.find((c) => /^b1-/.test(c.id)).mirrorOfId = "r2";
+    }
     if (edit === "k7h-view") s.kanbanBoardMember.find((m) => m.boardId === "b1" && m.userId === "u3").role = "VIEWER";
     s.membership.forEach((m) => (m.acceptedAt = at("2026-01-01T00:00:00")));
   }
