@@ -5,12 +5,13 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "@/src/lib/auth-context";
 import { kbErrorText, kbLoadFail, newKey, settingsApi, type KbLoadFail, type SetParts } from "./api";
 import { emitChanged, emitLate, onChanged } from "./bus";
+import { boardsTab } from "./homeTab";
 import { SettingsStore, type SetData, type SetNotice, type SetWhat } from "./settingsStore";
 import { useKbT, type KbKey, type KbT } from "./strings";
 import { useBarTimer, type Bar } from "./useBoard";
 import { useLateFails } from "./useLate";
 
-const DENIED: Record<SetWhat, KbKey> = { rename: "cannotRenameBoard", sees: "cannotSetting", unit: "cannotSetting", members: "cannotMembers", labelAdd: "cannotLabels", labelEdit: "cannotLabels", labelDrop: "cannotLabels" };
+const DENIED: Record<SetWhat, KbKey> = { rename: "cannotRenameBoard", sees: "cannotSetting", unit: "cannotSetting", members: "cannotMembers", labelAdd: "cannotLabels", labelEdit: "cannotLabels", labelDrop: "cannotLabels", archive: "cannotArchiveBoard" };
 const textOf = (n: SetNotice, t: KbT): string => (n.kind === "denied" ? t(DENIED[n.what]) : [n.names?.length ? t("notAdded", { names: n.names.join(", ") }) : "", kbErrorText(n.error)].filter(Boolean).join(" · "));
 /** สิทธิ์ที่ถูกปฏิเสธไปแล้ว — จำไว้จนปิดแอป (ออกแล้วเข้าจอใหม่ปุ่มไม่กลับมา) */
 const shuts = new Map<string, Set<SetWhat>>();
@@ -42,7 +43,7 @@ export function useSettings({ boardId, sys, tenantId, sameShop, parts }: { board
       onData: (d) => put.current(d),
       onNotice: (n) => ref.current.say(textOf(n, ref.current.t)),
       onLoadError: (e) => setError(e === null ? null : kbLoadFail(e)),
-      onGone: () => here.current && ref.current.router.dismissTo({ pathname: "/kanban", params: { tab: "boards", sys } }),
+      onGone: () => here.current && ref.current.router.dismissTo(boardsTab(sys)),
       onWritten: () => emitChanged("board", boardId, st), // จอบอร์ดและจอตั้งค่าข้างหลังโหลดใหม่
       onLate: (n, board) => emitLate({ owner, cardId: `settings:${boardId}`, title: board, text: `${ref.current.t("lateSetting", { board })} · ${textOf(n, ref.current.t)}` }),
     });
@@ -54,9 +55,9 @@ export function useSettings({ boardId, sys, tenantId, sameShop, parts }: { board
   useLateFails(tenantId, say);
   useEffect(() => {
     store.setAlive(true);
-    const off = onChanged("board", boardId, () => void store.load(true), store);
+    const offs = [onChanged("board", boardId, () => void store.load(true), store), onChanged("shelf", boardId, () => void store.load(true), store)];
     return () => {
-      off();
+      offs.forEach((off) => off());
       store.setAlive(false);
     };
   }, [store, boardId]);

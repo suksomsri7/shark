@@ -108,6 +108,8 @@ export function useHome({ tenantId, sys, beside, counts }: { tenantId: string; s
   }, [store, boards, place]);
   useEffect(() => (beside ? onChanged("card", null, () => void store.load(true)) : undefined), [store, beside]);
 
+  useEffect(() => onChanged("shelf", null, () => void store.load(true)), [store]); // เก็บ/กู้ทั้งบอร์ด (จอบอร์ดในคลังทับอยู่ หรือกดย้อนจากแถบ)
+
   const wantCounts = useRef(counts);
   wantCounts.current = counts;
   const load = useCallback(

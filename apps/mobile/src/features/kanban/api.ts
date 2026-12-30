@@ -12,7 +12,7 @@ import { allCalOf, allCalQuery, boardCalOf, boardCalQuery, type AllCal, type Api
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
-import { CALL_MS, inProgress, isUnknownOp, SLOW_CALL_MS, statusOf, withDeadline } from "./net";
+import { CALL_MS, inProgress, isUnknownOp, ShelvedError, SLOW_CALL_MS, statusOf, withDeadline } from "./net";
 import type { ApiView, OvPage, ViewsApi } from "./overview";
 import type { Dates, Truth } from "./planStore";
 import { named } from "./people";
@@ -23,10 +23,11 @@ import type { ApiRuleFull } from "./ruleForm";
 import type { DryResult, Item, RuleFormApi } from "./ruleFormStore";
 import type { RulesApi, RunsApi } from "./rulesStore";
 import type { SetApi } from "./settingsStore";
+import type { ShelfApi } from "./shelfStore";
 import { kbTranslate, type KbKey } from "./strings";
 import { timelineOf, timelineQuery, type ApiTimeline, type TimeData, type TimeQuery } from "./timeView";
 import { summaryOf, type ApiSummary, type BoardSummary, type OpenCard } from "./summary";
-import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, previewOf, setLabelOf, systemsShown, tasksOf, templateOf, torn, updateBody, type AccessPreview, type ApiArchive, type ApiRule, type ApiRuns, ruleOf, runsOf, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
+import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, previewOf, setLabelOf, shelvedOf, systemsShown, tasksOf, templateOf, torn, updateBody, type AccessPreview, type ApiArchive, type ApiRule, type ApiRuns, type ApiShelved, ruleOf, runsOf, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
 export type { KbLabel, Template, Unit };
 
@@ -79,6 +80,7 @@ async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortS
 /** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน เช่น "คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน") · `other` = ใช้เมื่อเซิร์ฟเวอร์ไม่มีข้อความที่ขึ้นจอได้ */
 export function kbErrorText(e: unknown, other: KbKey = "failed"): string {
   const lang = getLang();
+  if (e instanceof ShelvedError) return kbTranslate(lang, "shelfHere");
   if (!(e instanceof ApiError)) return kbTranslate(lang, "offline");
   if (e.status === 401) return kbTranslate(lang, "signedOut");
   // รหัสกันกดซ้ำเป็นเรื่องภายใน — ห้ามข้อความเทคนิคของเซิร์ฟเวอร์หลุดถึงจอ
@@ -277,7 +279,7 @@ export const kanbanApi = {
   board: async (scope: Scope, boardId: string): Promise<BoardFetch> => {
     const b = await call<ApiBoardOpen>("GET", `/boards/${id(boardId)}`, { scope });
     if (hasMenuCan(b.viewerCan)) caps.sawSearch(true);
-    return { name: b.name, role: b.role, viewerCan: boardCanOf(b.viewerCan), ...(typeof b.watching === "boolean" ? { watching: b.watching } : {}), ...(hasMenuCan(b.viewerCan) ? { starred: b.starred === true } : {}), columns: b.columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn, cards: x.cards.map(slim) })) };
+    return { ...(b.status === "ARCHIVED" ? { archived: true as const } : {}), name: b.name, role: b.role, viewerCan: boardCanOf(b.viewerCan), ...(typeof b.watching === "boolean" ? { watching: b.watching } : {}), ...(hasMenuCan(b.viewerCan) ? { starred: b.starred === true } : {}), columns: b.columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn, cards: x.cards.map(slim) })) };
   },
   /** ดาวของฉัน — op boards.list (เฉพาะเซิร์ฟเวอร์ก่อน K3d ที่ boards.get ตอบ starred เป็น false เสมอ) */
   starred: async (scope: Scope, boardId: string): Promise<boolean | null> => (await kanbanApi.boards(scope)).find((b) => b.id === boardId)?.starred ?? null,
@@ -306,11 +308,23 @@ export const kanbanApi = {
     slim(await call<ApiCard>("POST", `/boards/${id(boardId)}/cards`, { scope, key, body: { columnId, title } })),
 };
 
+/** คำสั่งเก็บบังคับยืนยัน + เหตุผลอย่างน้อย 5 ตัวอักษร (dispatch.ts) */
+const SHELVE = { confirm: true, reason: "เก็บเข้าคลังจากแอป Lekha" };
+/** บอร์ดในคลัง (ผูกกับ ShelfStore) · `sys` null = ทุกระบบบอร์ดงานของร้าน */
+export function shelfApi(tenantId: string, sys: string | null): ShelfApi {
+  return {
+    systems: async () => systemsShown(await kanbanSystems(tenantId), sys),
+    /** op boards.archivedList */
+    list: async (systemId) => (await call<ApiShelved[]>("GET", "/boards/archived", { scope: { tenantId, systemId } })).map(shelvedOf),
+    /** op boards.restore */
+    restore: (systemId, boardId, key) => call("POST", `/boards/${id(boardId)}/restore`, { scope: { tenantId, systemId }, key }),
+  };
+}
 /** เมนูของบอร์ดและคอลัมน์ (ผูกกับ BoardStore) */
 export function manageApi(scope: () => Scope, boardId: string): ManageApi {
   const b = `/boards/${id(boardId)}`;
   const w = <T,>(method: Method, path: string, key: string, body?: unknown) => call<T>(method, path, { scope: scope(), key, body });
-  const bye = { confirm: true, reason: "เก็บเข้าคลังจากแอป Lekha" };
+  const bye = SHELVE;
   return {
     /** op boards.update — ส่งชื่ออย่างเดียว (ช่องอื่นปิดในประตูแอป) */
     rename: (name, key) => w("PATCH", b, key, { name }),
@@ -424,7 +438,7 @@ export function settingsApi(scope: Scope, boardId: string, parts: SetParts): Set
         // op units.list — เฉพาะคนที่เปลี่ยนสาขาได้ · โหลดไม่ได้ = null
         parts === "all" && o.role === "ADMIN" && o.viewerCan?.setUnit === true ? call<Unit[]>("GET", "/units", { scope }).then((l) => l.map((x) => ({ id: x.id, name: x.name })), () => null) : undefined,
       ]);
-      return { name: o.name, role: o.role, viewerCan: boardCanOf(o.viewerCan), sees: o.visibility ?? null, unitId: o.unitId ?? null, unitName, members: members && members.map(memberOf), labels: labels && labels.map(setLabelOf), ...(units === undefined ? {} : { units }) };
+      return { ...(o.status === "ARCHIVED" ? { archived: true as const } : {}), ...(typeof o.cardCount === "number" ? { cards: o.cardCount } : {}), name: o.name, role: o.role, viewerCan: boardCanOf(o.viewerCan), sees: o.visibility ?? null, unitId: o.unitId ?? null, unitName, members: members && members.map(memberOf), labels: labels && labels.map(setLabelOf), ...(units === undefined ? {} : { units }) };
     },
     /** op boards.update — ส่งทีละช่อง (visibility · unitId ยังปิดในประตูแอป) */
     rename: (name, key) => w("PATCH", b, key, { name }),
@@ -434,6 +448,8 @@ export function settingsApi(scope: Scope, boardId: string, parts: SetParts): Set
     addMember: (userId, role, key) => w("POST", `${b}/members`, key, { userId, role }),
     setRole: (userId, role, key) => w("PATCH", `${b}/members/${id(userId)}`, key, { role }),
     dropMember: (userId, key) => w("DELETE", `${b}/members/${id(userId)}`, key, { confirm: true, reason: "เอาออกจากบอร์ดจากแอป Lekha" }),
+    /** op boards.archive */
+    archive: (key) => w("DELETE", b, key, SHELVE),
     /** op labels.create */
     addLabel: (l, key) => w("POST", `${b}/labels`, key, l),
     /** op labels.update / .delete (ยังปิดในประตูแอป) */

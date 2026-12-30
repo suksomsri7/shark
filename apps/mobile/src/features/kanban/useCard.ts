@@ -5,7 +5,7 @@ import { AppState, Keyboard } from "react-native";
 import { ApiError } from "@/src/api/client";
 import { useAuth } from "@/src/lib/auth-context";
 import { cardWrites, kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLabel, type KbLoadFail, type Scope } from "./api";
-import { emitChanged, emitLate, onChanged, onLate } from "./bus";
+import { emitChanged, emitDated, emitLate, onChanged, onLate } from "./bus";
 import type { BoardFetch } from "./boardStore";
 import { CardStore, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
 import { notesOf, returnComment, takeComment } from "./drafts";
@@ -33,9 +33,9 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
     case "stepGone":
       return { text: t("stepGone"), undo: n.undo };
     case "described":
-      return { text: t("detailSaved"), undo: n.undo };
+      return { text: t("detailSaved"), undo: n.undo, detail: true };
     case "detailBack":
-      return { text: t("backAgain") };
+      return { text: t("backAgain"), ...(n.detail ? { detail: true as const } : {}) };
     case "undone":
     case "restored":
     case "commented":
@@ -60,7 +60,9 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
     case "labelsChanged":
       return { text: t("labelsChanged"), bad: true };
     case "conflict":
-      return { text: t("conflict"), bad: true };
+      return { text: t("conflict"), bad: true, unsent: true };
+    case "shelved":
+      return { text: t("unsavedShelf"), bad: true, long: true, shelf: true };
     case "noDoneColumn":
       return { text: t("noDoneColumn"), bad: true };
     case "pickColumn":
@@ -71,12 +73,13 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
       return { text: [kbErrorText(n.error), (n.n ?? 1) > 1 ? t("unsavedN", { n: n.n! }) : ""].filter(Boolean).join(" · "), bad: true };
   }
 }
-/** โหลดบอร์ดไม่ได้ (เน็ตสะดุด บอร์ดใหญ่) แต่การ์ดบอกคอลัมน์มาแล้ว ⇒ เปิดการ์ดได้ แค่ไม่รู้ลำดับในคอลัมน์ */
-function boardFrom(card: Awaited<ReturnType<typeof kanbanApi.card>>, e: unknown): BoardFetch {
+/** โหลดบอร์ดไม่ได้ (เน็ตสะดุด บอร์ดใหญ่) แต่การ์ดบอกคอลัมน์มาแล้ว ⇒ เปิดการ์ดได้ แค่ไม่รู้ลำดับในคอลัมน์
+ *  `shelved` = ครั้งล่าสุดที่อ่านบอร์ดนี้ได้ มันอยู่ในคลัง ⇒ ยังถือว่าอยู่ (เน็ตสะดุดต้องไม่ทำให้กลับมาแก้ได้) */
+function boardFrom(card: Awaited<ReturnType<typeof kanbanApi.card>>, e: unknown, shelved: BoardFetch | null): BoardFetch {
   const s = statusOf(e);
   if (!card.columns || !card.role || s === 401 || s === 403 || s === 404) throw e;
   const me = { id: card.id, title: card.title, dueAt: card.dueAt, completedAt: card.completedAt, labels: card.labels, assigneeUserId: null };
-  return { name: card.boardName, role: card.role, columns: card.columns.map((x) => ({ ...x, cards: x.id === card.columnId ? [me] : [] })) };
+  return { ...(shelved ? { archived: true as const, ...(shelved.viewerCan ? { viewerCan: shelved.viewerCan } : {}) } : {}), name: card.boardName, role: card.role, columns: card.columns.map((x) => ({ ...x, cards: x.id === card.columnId ? [me] : [] })) };
 }
 
 export type CardCtl = ReturnType<typeof useCard>;
@@ -105,6 +108,15 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
     let barId = 0;
     /** บอร์ดที่ถามรายการป้ายไปแล้ว (ย้ายการ์ดข้ามบอร์ด = ถามใหม่) */
     let labelsAsked: string | null = null;
+    /** การ์ดที่อ่านได้ล่าสุด */
+    let seen: Awaited<ReturnType<typeof kanbanApi.card>> | null = null;
+    /** บอร์ดที่อ่านได้ครั้งล่าสุดว่าอยู่ในคลัง (null = ใช้งานอยู่/ไม่รู้) */
+    let shut: { id: string; board: BoardFetch; /** รู้เพราะเซิร์ฟเวอร์ไม่ให้อ่านการ์ด (K3l) ⇒ อ่านการ์ดได้อีก = บอร์ดกลับมาแล้ว · รุ่น production ให้อ่านได้เสมอ การอ่านได้จึงไม่บอกอะไร */ refused?: true } | null = null;
+    const boardOf = async (id: string): Promise<BoardFetch> => {
+      const board = await kanbanApi.board(scope(), id);
+      shut = board.archived ? { id, board } : null;
+      return board;
+    };
     const owner = `${uid}:${tenantId}`;
     const notes = notesOf(owner, cardId);
     const scope = (): Scope => ({ tenantId, systemId: system! });
@@ -124,26 +136,68 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       }
       throw last;
     };
-    const say = (b: Omit<Bar<CardUndo>, "id">) => patch({ bar: { ...b, id: ++barId } });
+    /** แถบที่ขึ้นอยู่ · เหตุที่รอแถบย้อนกลับจบก่อน */
+    let up: Bar<CardUndo> | null = null;
+    let reason: (Omit<Bar<CardUndo>, "id"> & { of: string }) | null = null;
+    const say = (b: Omit<Bar<CardUndo>, "id">) => {
+      up = { ...b, id: ++barId };
+      patch({ bar: up });
+    };
+    const clear = (id?: number) => {
+      if (id === undefined || up?.id === id) up = null;
+      patch((s) => (id === undefined || s.bar?.id === id ? { bar: null } : {}));
+    };
+    /** เรียกหลังแถบหาย (และหลังแถบอื่นที่ตามมากับการปิดนั้น) */
+    const showReason = () => {
+      if (up || !reason) return;
+      const { of: _, ...b } = reason;
+      reason = null;
+      say(b);
+    };
     const store: CardStore = new CardStore({
       api: {
         ...cardWrites(scope, cardId),
         open: async () => {
-          const card = await read();
+          const known = shut;
+          let card: Awaited<ReturnType<typeof read>>;
+          try {
+            card = await read();
+          } catch (e) {
+            // เซิร์ฟเวอร์รุ่นถัดไป (K3l) ไม่ให้อ่านการ์ดของบอร์ดในคลัง (409): ใบที่เปิดอยู่แล้ว ถามบอร์ดว่าใช่เรื่องนี้ไหม
+            if (statusOf(e) !== 409 || !seen) throw e;
+            const board = await boardOf(seen.boardId);
+            if (!board.archived) throw e;
+            if (shut) shut.refused = true;
+            return { card: seen, board };
+          }
+          seen = card;
           const home = card.labelBoardId ?? card.boardId;
           if (labelsAsked !== home) {
             labelsAsked = home;
             // สี + รายการป้ายของบอร์ด มาทีหลังได้ (จุดเทา · แถวป้ายยังไม่ขึ้นถ้าการ์ดไม่มีป้าย)
             kanbanApi.labels(scope(), home).then((labels) => (labelsAsked === home ? patch({ labels }) : undefined), () => void (labelsAsked = null));
           }
-          return { card, board: await kanbanApi.board(scope(), card.boardId).catch((e) => boardFrom(card, e)) };
+          return { card, board: await boardOf(card.boardId).catch((e) => boardFrom(card, e, shut?.id === card.boardId && !(shut.refused && shut === known) ? shut.board : null)) };
         },
       },
       newKey,
       nowMs: () => Date.now(),
       sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
-      onData: (data) => patch((s) => ({ data, sheet: s.sheet && data.can[NEEDS[s.sheet]] ? s.sheet : null })),
-      onNotice: (n) => {
+      onData: (data) => {
+        const back = !data.shelved && !!up?.shelf;
+        if (back) up = null;
+        // เหตุที่ไม่จริงแล้วก่อนได้บอก: บอร์ดกลับมา · ไม่มีข้อความค้างแล้ว
+        if (reason?.shelf ? !data.shelved : reason?.unsent && !data.unsent.title && !data.unsent.detail) reason = null;
+        patch((s) => ({ data, bar: s.bar?.shelf && !data.shelved ? null : s.bar, sheet: s.sheet && data.can[NEEDS[s.sheet]] ? s.sheet : null }));
+        if (back) showReason();
+      },
+      onUnsaved: () => {
+        if (!up?.detail) return;
+        clear();
+        showReason();
+      },
+      onNotice: (n, late) => {
+        if (late && up?.undo) return void (reason = { ...barOf(n, env.current.t, ""), of: store.data?.card.title ?? "" });
         if (n.kind !== "stepGone") store.flush(); // แถบอื่นมาแทน = ย้อนการลบไม่ได้แล้ว
         if (n.kind === "pickColumn") return patch((s) => (s.data?.can.move ? { sheet: "move" } : {}));
         const done = store.data?.columns.find((x) => x.isDoneColumn)?.name ?? "";
@@ -152,10 +206,16 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       // มี error = ไม่มีเนื้อหาบนจอแล้ว (เปิดไม่ได้ หรือการ์ดหาย/ถูกถอดจากบอร์ดขณะเปิดอยู่)
       onLoadError: (e) => patch(e === null ? { error: null } : { error: kbLoadFail(e), data: null, sheet: null, pane: "card" }),
       onWritten: (boardId) => emitChanged("card", boardId),
+      onDated: () => emitDated(cardId),
       notes,
       onLateFail: (title) => emitLate({ owner, cardId, title }),
     });
-    return { store, patch, scope, say, notes, owner };
+    /** ปิดจอทั้งที่ยังไม่ได้บอกเหตุ = จออื่นบอก */
+    const leave = () => {
+      if (reason) emitLate({ owner, cardId, title: reason.of });
+      reason = null;
+    };
+    return { store, patch, scope, say, clear, showReason, leave, notes, owner, sys: () => system, /** บอร์ดที่รู้ว่าอยู่ในคลังเพิ่งเปลี่ยนสถานะ = ถูกกู้แล้ว */ unshut: () => void (shut = null) };
   }, [cardId, sys, tenantId, uid]);
 
   const store = box?.store;
@@ -167,7 +227,10 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
     const app = AppState.addEventListener("change", (s) => {
       if (s === "active") void store.load(true);
       // iOS แจ้ง "inactive" แค่ดึงศูนย์แจ้งเตือนลงมา — ยังไม่ได้ออกจากแอป ห้ามส่งคำสั่งลบ
-      else if (s === "background" && store.flush()) box.patch({ bar: null });
+      else if (s === "background" && store.flush()) {
+        box.clear();
+        box.showReason();
+      }
     });
     // จอก่อนหน้าของการ์ดใบนี้ปิดไปแล้วคำสั่งเพิ่งล้ม
     const off = onLate(box.owner, cardId, (l) => {
@@ -178,21 +241,27 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
     return () => {
       app.remove();
       off();
+      box.leave();
       store.setAlive(false);
       store.flush(); // ออกจากจอ = ลบจริง (คำสั่งยังส่งต่อจนจบ)
     };
   }, [store, box, cardId]);
   useEffect(() => {
-    if (!store || !boardId) return;
+    if (!store || !box || !boardId) return;
     const again = () => void store.load(true);
-    const offs = [onChanged("board", boardId, again), onChanged("home", boardId, again)];
+    const shelf = () => {
+      box.unshut();
+      again();
+    };
+    const offs = [onChanged("board", boardId, again), onChanged("home", boardId, again), onChanged("shelf", boardId, shelf)];
     return () => offs.forEach((off) => off());
-  }, [store, boardId]);
+  }, [store, box, boardId]);
 
   const closeBar = useCallback(
     (id?: number) => {
-      box?.patch((s) => (id === undefined || s.bar?.id === id ? { bar: null } : {}));
+      box?.clear(id);
       store?.flush(); // หลังปิดแถบ: แถบที่รออยู่ขึ้นต่อจากนี้
+      box?.showReason();
     },
     [store, box],
   );
@@ -201,12 +270,17 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
   return {
     ...st,
     store,
+    tenantId,
+    /** ระบบของการ์ด (ลิงก์ตรง = รู้หลังโหลด) */
+    systemId: box?.sys() ?? null,
+    reload: async () => void (await store?.load()),
     closeBar,
     undo: () => {
       const u = st.bar?.undo;
       if (!u) return;
-      box?.patch({ bar: null });
+      box?.clear();
       store?.undo(u);
+      if (u.kind !== "board") box?.showReason(); // ย้อนข้ามบอร์ดบอกผลทีหลัง — ขึ้นตอนนี้จะถูกทับ
     },
     retry: () => {
       box?.patch({ error: null });

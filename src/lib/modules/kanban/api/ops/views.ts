@@ -7,6 +7,7 @@
 //   - มุมมอง PRIVATE ของคนอื่น = 404 เสมอ (§6.3 — ไม่บอกว่ามีอยู่จริง)
 
 import { z } from "zod";
+import type { ApiOpTool } from "@/lib/api/op";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { KanbanNotFoundError } from "../../access";
 import { assertBoardRole } from "../../members";
@@ -15,6 +16,14 @@ import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { assertNoDuplicates } from "../order";
+
+// K3f: เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts`
+/** ชั้น 1 */
+export const SYSTEM_VIEWS_LIST_TOOL: ApiOpTool = { name: "kanban_list_overview_views", hint: "Use this to find a saved filter of the cross-board overview by name. Pass its filters to kanban_overview." };
+/** ชั้น 2 · `scope: BOARD` (ทั้งทีมเห็น) = ข้อเสนอเสมอ (K3g) */
+export const SYSTEM_VIEW_SAVE_TOOL: ApiOpTool = { name: "kanban_save_overview_view", hint: "Use this when the person wants to keep the filters of the cross-board overview under a name." };
+/** ชั้น 4 — ลบถาวร กู้คืนไม่ได้ (มุมมองของบอร์ดและของภาพรวม) */
+export const VIEW_DELETE_TOOL: ApiOpTool = { name: "kanban_delete_view", hint: "Use this only when a saved view should be removed for good. The tasks themselves are not touched.", risk: "DESTRUCTIVE" };
 
 const viewsList = defineKanbanOp({
   id: "views.list",
@@ -62,6 +71,8 @@ const viewsCreate = defineKanbanOp({
   },
 });
 
+const VIEW_NOT_FOUND_TH = "ไม่พบมุมมองนี้";
+
 const viewsDelete = defineKanbanOp({
   id: "views.delete",
   method: "DELETE",
@@ -70,10 +81,11 @@ const viewsDelete = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Delete a saved view. A private view may only be deleted by the key it belongs to; a team view needs the ADMIN role on that board.",
   label: "ลบมุมมองที่บันทึกไว้",
+  // tool: VIEW_DELETE_TOOL,
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    await deleteView(ctx, kanbanActorOf(actor), params.id!);
+    await hideNotFound(VIEW_NOT_FOUND_TH, () => deleteView(ctx, kanbanActorOf(actor), params.id!));
     return { ok: true, viewId: params.id! };
   },
 });
@@ -101,7 +113,7 @@ const viewsUpdate = defineKanbanOp({
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.config !== undefined ? { config: input.config } : {}),
     };
-    return hideNotFound("ไม่พบมุมมองนี้", () => updateView(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, patch));
+    return hideNotFound(VIEW_NOT_FOUND_TH, () => updateView(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, patch));
   },
 });
 
@@ -139,6 +151,7 @@ const viewsSystemList = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Saved views of the cross-board overview: the whole team's first, then the caller's own private ones. Rename or delete one with PATCH or DELETE /views/{id}.",
   label: "รายการมุมมองของหน้าภาพรวม",
+  // tool: SYSTEM_VIEWS_LIST_TOOL,
   test: "NK2B-6.S1",
   async handler({ actor }) {
     return listViews(kanbanCtxOf(actor), kanbanActorOf(actor), null);
@@ -153,6 +166,7 @@ const viewsSystemCreate = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Save filters, sorting and grouping of the cross-board overview as a named view. scope BOARD (the whole team) is only for the shop owner in person; API keys can save private views of the user who created the key. Known limit: at most 20 team views and 20 private views per person. This count is not yet kept per shop, so the limit can be reported even when this shop has fewer views.",
   label: "บันทึกมุมมองของหน้าภาพรวม",
+  // tool: SYSTEM_VIEW_SAVE_TOOL,
   input: z
     .object({
       name: viewsCreateInput.shape.name,

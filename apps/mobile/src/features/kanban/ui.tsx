@@ -12,6 +12,7 @@ import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import type { KbLoadFail } from "./api";
+import { lateColors } from "./colors";
 import { useKbT } from "./strings";
 
 /** ความสูงปุ่มหลัก (.cta) */
@@ -48,9 +49,9 @@ export function PlainIconBtn({ icon, label, testID, onPress }: { icon: IconName 
 }
 
 /** ปุ่มหลัก (.cta) — ไอคอน 22 ห่างคำ 8 · น้ำหนัก/ขนาดตัวอักษรตามภาพที่อนุมัติ */
-export function CtaButton({ label, testID, icon, flat = false, quiet = false, disabled = false, onPress }: { label: string; testID: string; icon?: IconName; /** ในแผ่น = ไม่มีเงา */ flat?: boolean; /** ปุ่มรองคู่กับปุ่มหลัก (ยกเลิก) */ quiet?: boolean; disabled?: boolean; onPress: () => void }) {
+export function CtaButton({ label, testID, icon, flat = false, quiet = false, danger = false, disabled = false, onPress }: { label: string; testID: string; icon?: IconName; /** ปุ่มรองที่ทำแล้วเสียของ = ตัวอักษรแดง */ danger?: boolean; /** ในแผ่น = ไม่มีเงา */ flat?: boolean; /** ปุ่มรองคู่กับปุ่มหลัก (ยกเลิก) */ quiet?: boolean; disabled?: boolean; onPress: () => void }) {
   const { c } = useTheme();
-  const fg = disabled ? c.btnOff.fg : quiet ? c.text : c.onAccent;
+  const fg = disabled ? c.btnOff.fg : danger ? lateColors(c).fg : quiet ? c.text : c.onAccent;
   return (
     <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }} style={[styles.cta, { backgroundColor: disabled ? c.btnOff.bg : quiet ? c.chip.bg : c.accent }, flat || quiet || disabled ? null : shadow(c.accentShadow)]}>
       {icon ? <Icon name={icon} size={22} color={fg} /> : null}

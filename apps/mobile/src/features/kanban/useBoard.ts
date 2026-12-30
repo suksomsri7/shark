@@ -81,6 +81,8 @@ function barOf(n: Notice, t: KbT, max: number): Omit<Bar, "id"> {
       return { text: t(n.on ? "doneColumnOn" : "doneColumnOff", { col: n.col }) };
     case "flag":
       return { text: t(n.flag === "starred" ? (n.on ? "starredNow" : "unstarred") : n.on ? "watchedBoard" : "unwatchedBoard") };
+    case "shelved":
+      return { text: t("unsavedShelf"), bad: true, long: true, shelf: true };
     case "denied":
       return { text: t(DENIED[n.what]), bad: true };
     case "failed":
@@ -178,7 +180,10 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
       newKey,
       nowMs: () => Date.now(),
       sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
-      onData: setData,
+      onData: (d) => {
+        setData(d);
+        if (!d.archived) setBar((b) => (b?.shelf ? null : b));
+      },
       onNotice: show,
       onLoadError: (e) => setError(e === null ? null : kbLoadFail(e)),
       onWritten: () => emitChanged("board", boardId, st),
@@ -193,7 +198,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
   useEffect(() => {
     store.setAlive(true);
     // จอการ์ดบันทึกสำเร็จ (ข้าง ๆ หรือทับอยู่) ⇒ บอร์ดตามของจริง
-    const offs = [onChanged("card", boardId, () => void store.load(true)), onChanged("board", boardId, () => void store.load(true), store)]; // "board" = อีกจอของบอร์ดเดียวกัน (รายการทับจอบอร์ด)
+    const offs = [onChanged("shelf", boardId, () => void store.load(true)), onChanged("card", boardId, () => void store.load(true)), onChanged("board", boardId, () => void store.load(true), store)]; // "board" = อีกจอของบอร์ดเดียวกัน (รายการทับจอบอร์ด)
     return () => {
       offs.forEach((off) => off());
       store.setAlive(false);

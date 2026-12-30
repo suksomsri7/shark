@@ -9,7 +9,7 @@ import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { kbLoadFail, readOverview } from "@/src/features/kanban/api";
 import { Choice, H2 } from "@/src/features/kanban/cardSheets";
-import { KbFrame } from "@/src/features/kanban/frame";
+import { Blocked, KbFrame, OpenWeb } from "@/src/features/kanban/frame";
 import { Chip, Empty, List, Sec } from "@/src/features/kanban/HomeBody";
 import { rowChip } from "@/src/features/kanban/home";
 import { Bars } from "@/src/features/kanban/Numbers";
@@ -63,14 +63,12 @@ function Reports({ tenantId, sys }: { tenantId: string; sys: string }) {
     <View style={styles.root}>
       <KbFrame screen="reports" title={t("reportsTitle")} sys={sys} onBack={back} header={ctl.blocked ? null : header} bar={bar} onCloseBar={() => setBar(null)}>
         {ctl.blocked ? (
-          <View style={styles.state}>
-            <Empty testID="kanban.reports.denied" icon="lock" title={t(ctl.blocked === "missing" ? "repMissing" : "repDenied")} />
-          </View>
+          <Blocked screen="reports" sys={sys} why={ctl.blocked} no="repDenied" missing="repMissing" />
         ) : !slot?.data ? (
           <View style={styles.state}>{slot?.error ? <KbLoadError testID="kanban.reports.load-error" fail={kbLoadFail(slot.error)} onRetry={ctl.retry} /> : <Loading testID="kanban.reports.loading" />}</View>
         ) : (
           <ScrollView testID={`kanban.reports.${tab}`} style={styles.root} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={ctl.refreshing} onRefresh={ctl.refresh} tintColor={c.textMuted} />}>
-            <Body tab={tab} data={slot.data} board={board} lang={lang} onWho={setWho} onCard={openCard} />
+            <Body sys={sys} tab={tab} data={slot.data} board={board} lang={lang} onWho={setWho} onCard={openCard} />
           </ScrollView>
         )}
       </KbFrame>
@@ -88,15 +86,21 @@ function Reports({ tenantId, sys }: { tenantId: string; sys: string }) {
   );
 }
 
-type BodyProps = { tab: ReportTab; data: unknown; board: string | null; lang: "th" | "en"; onWho: (p: Person) => void; onCard: (id: string) => void };
-function Body({ tab, data, board, lang, onWho, onCard }: BodyProps) {
+type BodyProps = { sys: string; tab: ReportTab; data: unknown; board: string | null; lang: "th" | "en"; onWho: (p: Person) => void; onCard: (id: string) => void };
+function Body({ sys, tab, data, board, lang, onWho, onCard }: BodyProps) {
   const t = useKbT();
   const { c } = useTheme();
   if (tab === "open") {
     const d = data as { boards: { id: string; name: string; openCount?: number; overdueCount?: number }[]; counts: OpenCounts | null };
     if (!d.boards.length) return <Empty testID="kanban.reports.no-board" icon="grid" title={t("repNoBoard")} sub={t("repNoBoardSub")} />;
     const rows = openRows(d.boards, board, d.counts);
-    if (!rows) return <Empty testID="kanban.reports.open-none" icon="info" title={t("repOpenNone")} />;
+    if (!rows)
+      return (
+        <>
+          <Empty testID="kanban.reports.open-none" icon="info" title={t("repOpenNone")} />
+          <OpenWeb screen="reports" sys={sys} />
+        </>
+      );
     if (!rows.length) return <Empty testID="kanban.reports.empty" icon="check" title={t("repEmpty")} sub={t("repEmptySub")} />;
     const late = rows.map((r) => ({ key: r.id, label: r.name, n: r.late, part: 0 }));
     const most = Math.max(1, ...late.map((x) => x.n));
