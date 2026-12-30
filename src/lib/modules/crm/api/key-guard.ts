@@ -8,6 +8,7 @@
 //   คีย์เก่าที่ไม่มี `createdById` (ก่อนมีช่องนี้) ตัดสินไม่ได้ ⇒ ปล่อยตามเดิม (บันทึกไว้ใน wo-notes C5.4-B)
 // 🔴 การมองเห็น: คีย์ที่ไม่มีตัวกรอง = เห็นทั้งระบบ (visibility.ts: API actor = ALL) ⇒ คนออกต้องเห็น ALL ทั้งร้านทุกเอนทิตี ·
 //    คีย์ที่กรองทีม (`crm.filter.team:`) = คนออกต้องเป็นสมาชิกทีมนั้นและเห็นอย่างน้อย TEAM · กรองเจ้าของ (`crm.filter.owner:`) = ตัวเขาเองเท่านั้น
+import type { ApiActor } from "@/lib/api/actor";
 import { prisma } from "../db";
 import { CRM_FILTER_OWNER_PREFIX, CRM_FILTER_TEAM_PREFIX } from "@/lib/api-keys/scopes";
 import type { MemberActor } from "@/lib/modules/member";
@@ -163,6 +164,13 @@ export async function crmPlatformWebhookProblem(
   return null;
 }
 // ◂ CRM C5.5
+
+/** ผู้เรียกสร้างเอกสารในสมุดบัญชีได้ไหม — คน = สิทธิ์ของเขาเอง · คีย์ API = สิทธิ์สดของผู้ออกคีย์ (ไม่รู้ผู้ออก = ไม่ได้) · `deals.invoice` และธง `viewerCan.invoice` ใช้ตัวนี้ */
+export async function mayCreateAccountDoc(actor: ApiActor): Promise<boolean> {
+  if (actor.kind === "apikey") return !!actor.userId && crmKeyCreatorHoldsAccountRight(actor.tenantId, actor.userId, "account.doc.create");
+  const { accountCanMember } = await import("@/lib/modules/account");
+  return accountCanMember(actor.membership, "account.doc.create");
+}
 
 /**
  * REVIEW-FIX S1 (AI-COVERAGE) — คนออกคีย์ API ยัง "ถือสิทธิ์บัญชี `action`" อยู่ตอนนี้ไหม (อ่าน Membership สดทุกครั้ง · ไม่แคช)
