@@ -4,7 +4,7 @@ import { SystemType } from "@prisma/client";
 
 /** ชื่อส่วนของที่อยู่จอในแอป (โฟลเดอร์/ไฟล์ใต้ apps/mobile/app/(app)) และหน้าเว็บของระบบ */
 const SCREEN_WORDS = new Set(
-  ("access account add all app archive archived-boards b business c calendar call-log chat co coupon crm customers d dashboard deals device fulfil giftcard google help hotel hr inbox index info inventory kanban " +
+  ("access account add all app archive archived-boards b business c calendar call-log chat co commissions coupon crm customers d dashboard deals device emails fulfil giftcard google help hotel hr inbox index info inventory kanban " +
     "knowledge labels lines list log marketing meeting member members n name new new-deal new-group onboarding overview payroll point pos quota reports reward room rule rules scan-card scheduled search secretary " +
     "sessions settings staff stamp summary sys tasks team theme theme-edit timeline").split(" "),
 );
@@ -32,6 +32,9 @@ export const FOCUS_TYPES: ReadonlySet<string> = new Set([
   "ACCOUNT_DOC", "CRM_CONTACT", "CRM_DEAL", "KANBAN_CARD", "MEMBER", "BOOKING_APPT", "CHAT", "STAFF", "CAL_DAY",
   "KANBAN_BOARD", "KANBAN_COLUMN", "KANBAN_CHECKLIST", "KANBAN_CHECKLIST_ITEM", "CRM_COMPANY",
 ]);
+
+/** ส่วนของที่อยู่จอ (ก่อนตัดรหัส) — ใช้ตรวจคำต้องห้าม */
+export const routeWords = (route: string | null | undefined): string[] => (typeof route === "string" ? route.toLowerCase().split(/[?#]/)[0]!.split("/").filter(Boolean) : []);
 
 /** รหัสชนิดระบบ (KANBAN · CRM …) — ไม่รู้จัก = null */
 export function systemCode(v: unknown): string | null {

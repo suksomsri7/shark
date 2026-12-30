@@ -164,12 +164,12 @@ export async function deleteAccount(userId: string): Promise<DeleteAccountResult
   await deleteUserTraces(userId);
   await prisma.user.delete({ where: { id: userId } });
 
-  // Lekha AI ▸ รอบสอง: คำสั่งที่เกิดระหว่างลบ (หลังรอบแรก) — บัญชีหายแล้วจึงไม่มีรอบให้ลองใหม่ ⇒ ล้มแล้วไม่โยน แต่เตือนให้ล้างเอง (หมดอายุเองใน 180 วัน) ◂
-  try {
-    await (await import("@/lib/ai/lekha/tasks")).wipeTasksOfUser(userId);
-  } catch (e) {
-    await logOps("WARN", "account-deletion", "ล้างข้อความ Lekha AI รอบสองหลังลบบัญชีไม่สำเร็จ", { detail: `user=${userId} ${e instanceof Error ? e.name : "unknown"}` }).catch(() => {});
-  }
+  // Lekha AI ▸ รอบสอง: คำสั่งที่เกิดระหว่างลบ (หลังรอบแรก) — บัญชีหายแล้วผู้ใช้กดใหม่ไม่ได้ ⇒ ลองซ้ำ 1 ครั้ง · ยังล้ม = ไม่โยน แต่ ERROR (แจ้งทีมให้ล้างเอง) ◂
+  const { wipeTasksOfUser } = await import("@/lib/ai/lekha/tasks");
+  await wipeTasksOfUser(userId)
+    .catch(() => wipeTasksOfUser(userId))
+    .catch((e: unknown) => logOps("ERROR", "account-deletion", "ลบบัญชีแล้ว แต่ข้อความ Lekha AI ที่สั่งระหว่างลบยังค้าง — ต้องล้างด้วยมือ (wipeTasksOfUser)", { detail: `user=${userId} ${e instanceof Error ? e.name : "unknown"}` }))
+    .catch(() => {});
 
   return { ok: true, impact };
 }

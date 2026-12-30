@@ -868,8 +868,8 @@ async function eraseInTx(
 
   // ── CRM C5.4-B ▸ L5-M1: ดีลของเขา (ผูกตรง หรือผ่าน CrmDealContact) — แถว/ตัวเลข/ขั้น/ผู้ดูแลคงอยู่ แต่คำระบุตัวใน title · nextStep ·
   //   lostReason ถูกปิด (ชื่อดีลปริยาย "ดีล <ชื่อ>" ของหน้าแปลง lead · กฎ CREATE_DEAL {ชื่อ} · ขั้นต่อไปที่ AI/พนักงานเขียน) ──
-  const deals = await tx.$queryRaw<{ id: string; title: string; nextStep: string | null; lostReason: string | null }[]>`
-    SELECT d."id", d."title", d."nextStep", d."lostReason" FROM "CrmDeal" d
+  const deals = await tx.$queryRaw<{ id: string; contactId: string; title: string; nextStep: string | null; lostReason: string | null }[]>`
+    SELECT d."id", d."contactId", d."title", d."nextStep", d."lostReason" FROM "CrmDeal" d
      WHERE d."tenantId" = ${t} AND d."systemId" = ${ctx.systemId}
        AND (d."contactId" = ANY(${ids}::text[])
             OR EXISTS (SELECT 1 FROM "CrmDealContact" dc WHERE dc."tenantId" = ${t} AND dc."dealId" = d."id" AND dc."contactId" = ANY(${ids}::text[])))
@@ -1038,7 +1038,7 @@ async function eraseInTx(
   // CRM C5.5-fix13 ▸ H4-1 (เคสแจ้งทีมงานที่ผู้ช่วยเปิด `support_open_case` / ที่ร้านเขียนเอง): หัวเคส + ข้อความในเคส — ผ่าน facade ของ support ◂
   counts.notifications += await (await import("@/lib/support/service")).maskSupportTextInTx(tx, t, tokensT, CRM_ERASED_MASK);
   // Lekha AI (W06) ▸ คำสั่ง/คำตอบ/ตัวเลือกถามกลับในแถวงานที่เอ่ยถึงเขา ◂
-  counts.aiMessages += await (await import("@/lib/ai/lekha/tasks")).maskLekhaTaskTextInTx(tx, t, tokensT, CRM_ERASED_MASK, [...ids]);
+  counts.aiMessages += await (await import("@/lib/ai/lekha/tasks")).maskLekhaTaskTextInTx(tx, t, tokensT, CRM_ERASED_MASK, [...ids, ...linkedMembers, ...partyIds, ...deals.filter((d) => ids.includes(d.contactId)).map((d) => d.id)]);
 
   // ── ข้อมูลกำหนดเอง (R-E.10): ค่าทุกช่องของเรคคอร์ดที่มีแม่เป็นคนนี้ + ค่าฟิลด์ของตัวผู้ติดต่อ + ค่า sensitive ที่อ้าง Party ──
   const recs = (await tx.customRecord.findMany({ where: { tenantId: t, parentType: "CONTACT", parentId: { in: ids } }, select: { id: true } })).map((r) => r.id);

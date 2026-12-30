@@ -9,7 +9,7 @@ import { Prisma, type LekhaAiTask } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { isMissingTable } from "@/lib/platform/missing-table";
 import type { AiMemberActor } from "../actor";
-import { trainingConsentOf } from "./consent";
+import { hasBannedWord, trainingConsentOf } from "./consent";
 import { FOCUS_TYPES, screenPattern, systemCode } from "./screen";
 
 export const TASK_SOURCES = ["TYPE", "SUGGEST", "DICTATION", "CAMERA", "JOB"] as const;
@@ -57,7 +57,7 @@ export async function startTask(actor: AiMemberActor, input: StartTaskInput): Pr
   const focus = asked.flatMap((f) => (FOCUS_TYPES.has(f?.type) && code(f?.id) ? [{ type: f.type, id: f.id }] : []));
   const screen = input.screen ? { route: screenPattern(input.screen.route), system: systemCode(input.screen.system) } : undefined;
   // มีบริบทที่ถูกตัดทิ้งเพราะไม่รู้จัก = แถวที่เก็บเล่าไม่ครบว่าคำสั่งนี้แตะอะไร ⇒ ห้ามใช้ฝึก
-  const contextKnown = focus.length === (input.focus ?? []).length && (!input.screen?.system || !!screen?.system);
+  const contextKnown = focus.length === (input.focus ?? []).length && (!input.screen?.system || !!screen?.system) && !hasBannedWord(input.screen?.route);
   try {
     const t = await db(actor).lekhaAiTask.create({
       data: {
@@ -122,22 +122,30 @@ export async function finishTask(actor: AiMemberActor, id: string, r: TaskResult
   // ข้อเสนอที่อ้างต้องเป็นของร้านนี้
   const ids = codes(r.proposalIds);
   const proposalIds = ids.length ? (await db(actor).aiProposal.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((p) => p.id) : [];
-  const wrote = await db(actor).lekhaAiTask.updateMany({
-    where: { id, userId: actor.userId, status: { in: LIVE }, wipedAt: null },
-    data: {
-      ...usage,
-      status: r.kind === "ASK" ? "WAITING" : r.kind === "ERROR" ? "FAILED" : "DONE",
-      step: null,
-      resultKind: r.kind,
-      reason: code(r.reason),
-      answerText: r.answer?.slice(0, ANSWER_MAX) ?? null,
-      askOptions: r.askOptions?.length ? r.askOptions.slice(0, 20).map((x) => String(x).slice(0, 200)) : Prisma.DbNull,
-      proposalIds,
-      caseId: code(r.caseId),
-      systems: codes(r.systems?.map((s) => s.toUpperCase())),
-      money: r.money === true,
-      finishedAt: r.kind === "ASK" ? null : new Date(),
-    },
+  // ระบบที่แตะ: สะสมข้ามรอบ (ถามกลับแล้วตอบ = จบหลายครั้ง) · รหัสที่เก็บไม่ได้หรือเกินเพดาน = แถวเล่าไม่ครบว่าแตะอะไร ⇒ ห้ามใช้ฝึก
+  const touched = [...new Set((r.systems ?? []).map((s) => String(s).toUpperCase()))];
+  const wrote = await prisma.$transaction(async (tx) => {
+    const [cur] = await tx.$queryRaw<{ systems: string[] }[]>`SELECT "systems" FROM "LekhaAiTask" WHERE "id" = ${id} AND "tenantId" = ${actor.tenantId} AND "userId" = ${actor.userId} FOR UPDATE`;
+    const all = [...new Set([...(cur?.systems ?? []), ...touched])];
+    const systems = codes(all);
+    return tx.lekhaAiTask.updateMany({
+      where: { id, tenantId: actor.tenantId, userId: actor.userId, status: { in: LIVE }, wipedAt: null },
+      data: {
+        ...usage,
+        ...(systems.length < all.length ? { trainingConsent: false } : {}),
+        status: r.kind === "ASK" ? "WAITING" : r.kind === "ERROR" ? "FAILED" : "DONE",
+        step: null,
+        resultKind: r.kind,
+        reason: code(r.reason),
+        answerText: r.answer?.slice(0, ANSWER_MAX) ?? null,
+        askOptions: r.askOptions?.length ? r.askOptions.slice(0, 20).map((x) => String(x).slice(0, 200)) : Prisma.DbNull,
+        proposalIds,
+        caseId: code(r.caseId),
+        systems,
+        money: r.money === true,
+        finishedAt: r.kind === "ASK" ? null : new Date(),
+      },
+    });
   });
   if (!wrote.count && r.usage) await db(actor).lekhaAiTask.updateMany({ where: { id, userId: actor.userId }, data: usage });
   return wrote.count > 0;
@@ -190,7 +198,7 @@ export async function shopWork(actor: AiMemberActor, opts: { take?: number; befo
   return rows.map(({ proposalIds, ...r }) => ({ ...r, proposals: proposalIds.flatMap((id) => by.get(id) ?? []) }));
 }
 
-/** ข้อความทุกช่องของแถว = ว่าง (แถวสรุปและต้นทุนคงอยู่) · ไม่เข้าชุดฝึกอีก */
+/** ข้อความทุกช่องของแถว = ว่าง (แถวสรุปและต้นทุนคงอยู่) · 🔴 ทุกทางที่แตะข้อความ/ชิ้นเพราะการลบต้องตั้ง trainingConsent=false ด้วย (รวม SQL ใน maskLekhaTaskTextInTx) — ชิ้นที่ถูกล้างทำให้ตัวกรองมองไม่เห็นว่าเดิมชี้อะไร */
 const wiped = () => ({ commandText: null, answerText: null, askOptions: Prisma.DbNull, focus: [], step: null, wipedAt: new Date(), trainingConsent: false });
 
 /** ล้างข้อความของแถวที่ตรงเงื่อนไข — งานที่ยังไม่จบ (เช่นรอคำตอบ) ปิดเป็น CANCELLED ด้วย เพราะไม่มีคำสั่งให้ทำต่อแล้ว */
@@ -235,7 +243,7 @@ export async function sweepTaskTexts(now: Date, opts: { batch?: number; maxBatch
 
 /**
  * ลบข้อมูลลูกค้าตามคำขอ (PDPA) ภายในธุรกรรมของผู้เรียก (crm/privacy.ts) — คืนจำนวนแถวที่แตะ
- *   • `ids` (รหัสของเขา): งานที่ชี้เขาไว้ = ทั้งคำสั่งเป็นเรื่องของเขา แม้ไม่เอ่ยชื่อ ⇒ ล้างข้อความทั้งแถว (งานที่ค้างปิดเป็น CANCELLED)
+ *   • `ids` (รหัสของเขา: ผู้ติดต่อทั้งสาย · สมาชิก · ตัวตนกลาง Party · ดีลที่เป็นผู้ติดต่อหลัก + ห้องแชทที่หาต่อให้): งานที่ชี้เขาไว้ = ทั้งคำสั่งเป็นเรื่องของเขา แม้ไม่เอ่ยชื่อ ⇒ ล้างข้อความทั้งแถว (งานที่ค้างปิดเป็น CANCELLED)
  *   • `tokens` (ชื่อ เบอร์ อีเมล): แถวที่เหลือที่เอ่ยถึง ⇒ แทนคำในคำสั่ง/คำตอบด้วย `mask` · ล้างตัวเลือกถามกลับที่เอ่ยถึง ชิ้นที่ชี้ และขั้นที่ทำ
  *   ตารางยังไม่มี (โค้ดขึ้นก่อน migration) = 0 — ต้องถามก่อน เพราะคำสั่งที่ล้มจะยกเลิกธุรกรรมการลบทั้งก้อน จับทีหลังไม่ช่วย
  */
@@ -244,20 +252,26 @@ export async function maskLekhaTaskTextInTx(tx: Pick<Prisma.TransactionClient, "
   if (!tenantId || (!tokens.length && !ids.length)) return 0;
   const [t] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT to_regclass(${'"LekhaAiTask"'}) IS NOT NULL AS ok`;
   if (!t?.ok) return 0;
-  if (ids.length)
+  if (ids.length) {
+    // ห้องแชทของเขา: หาจากตัวตนกลาง/สมาชิกที่อยู่ใน ids (ผู้เรียกไม่ต้องค้นเอง)
+    const rooms = await tx.$queryRaw<{ id: string }[]>`
+      SELECT v."id" FROM "ChatConversation" v JOIN "ChatContact" k ON k."id" = v."contactId"
+       WHERE v."tenantId" = ${tenantId} AND k."tenantId" = ${tenantId} AND (k."partyId" = ANY(${[...ids]}::text[]) OR k."customerId" = ANY(${[...ids]}::text[]))`;
+    const his = [...ids, ...rooms.map((r) => r.id)];
     c += Number(await tx.$executeRaw`
       UPDATE "LekhaAiTask" SET "commandText" = NULL, "answerText" = NULL, "askOptions" = NULL, "focus" = '[]'::jsonb, "step" = NULL, "wipedAt" = COALESCE("wipedAt", now()), "trainingConsent" = false,
              "resultKind" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'CANCELLED' ELSE "resultKind" END,
              "finishedAt" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN now() ELSE "finishedAt" END,
              "status" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'CANCELLED' ELSE "status" END
        WHERE "tenantId" = ${tenantId}
-         AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof("focus") = 'array' THEN "focus" ELSE '[]'::jsonb END) f WHERE f->>'id' = ANY(${[...ids]}::text[]))`);
+         AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof("focus") = 'array' THEN "focus" ELSE '[]'::jsonb END) f WHERE f->>'id' = ANY(${his}::text[]))`);
+  }
   for (const tk of tokens) {
     if (!tk || tk.length < 4) continue;
     const tj = JSON.stringify(tk).slice(1, -1);
     c += Number(await tx.$executeRaw`
       UPDATE "LekhaAiTask" SET "commandText" = replace("commandText", ${tk}, ${mask}), "answerText" = replace("answerText", ${tk}, ${mask}),
-             "askOptions" = CASE WHEN strpos("askOptions"::text, ${tj}) > 0 THEN NULL ELSE "askOptions" END, "focus" = '[]'::jsonb, "step" = NULL
+             "askOptions" = CASE WHEN strpos("askOptions"::text, ${tj}) > 0 THEN NULL ELSE "askOptions" END, "focus" = '[]'::jsonb, "step" = NULL, "trainingConsent" = false
        WHERE "tenantId" = ${tenantId} AND (strpos("commandText", ${tk}) > 0 OR strpos("answerText", ${tk}) > 0 OR strpos("askOptions"::text, ${tj}) > 0 OR strpos("focus"::text, ${tj}) > 0 OR strpos("step", ${tk}) > 0)`);
   }
   return c;
