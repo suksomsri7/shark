@@ -1,0 +1,58 @@
+studio-run: ทาง = VPS (--vps)
+studio-run: ล็อกฐาน=shared
+  ❌ [LAI-2.0] มี src/lib/ai/lekha/model-gate.ts (lekhaModelFor · createLekhaModelGate) + state.ts (lekhaAiStateOf) — ได้ 
+
+── LAI-2.7 · โครงสร้างของ src/ ──
+  ✅ [LAI-2.7a] สแกน 3502 ไฟล์ใน src/: ไม่มีทางเรียกโมเดลนอกสองประตู และสองประตูไม่ปนกัน
+  ✅ [LAI-2.7b] ตัวคุมบวก: ตัวสแกนจับโค้ดผิด 11 แบบได้ครบ
+  ✅ [LAI-2.7c] จุดเรียก resolveProvider() เดิม 34 จุด — สวิตช์เดิมปิด = null ทุกระดับ แม้มีคีย์และโหมดจำลอง
+  รายชื่อจุดเรียกเดิม:
+    src/app/api/cron/hourly/route.ts:53
+    src/lib/ai/analyst.ts:139
+    src/lib/ai/scheduled.ts:246
+    src/lib/ai/secretary/rooms.ts:83
+    src/lib/ai/secretary/worker.ts:461
+    src/lib/ai/secretary/worker.ts:533
+    src/lib/ai/service.ts:151
+    src/lib/ai/service.ts:199
+    src/lib/ai/service.ts:243
+    src/lib/ai/service.ts:460
+    src/lib/core/sms.ts:106
+    src/lib/dna/actions.ts:56
+    src/lib/mobile/chat.ts:72
+    src/lib/modules/account/inbox-ai.ts:333
+    src/lib/modules/chat/after-hours.ts:298
+    src/lib/modules/chat/ai-suggest.ts:401
+    src/lib/modules/chat/task-from-chat.ts:298
+    src/lib/modules/chat/translate.ts:114
+    src/lib/modules/crm/ai-bridges.ts:510
+    src/lib/modules/crm/calls.ts:420
+    src/lib/modules/crm/calls.ts:631
+    src/lib/modules/dorm/import-ai.ts:43
+    src/lib/modules/dorm/meter-ai.ts:223
+    src/lib/modules/dorm/meter-ai.ts:471
+    src/lib/modules/hotel/guest-id-ai.ts:77
+    src/lib/modules/kanban/ai.ts:60
+    src/lib/modules/kanban/ai.ts:69
+    src/lib/modules/kanban/automation-suggest.ts:395
+    src/lib/modules/kanban/cards.ts:361
+    src/lib/modules/member/reviews.ts:1166
+    src/lib/modules/member/reviews.ts:1206
+    src/lib/platform/crm-bridges/chat.ts:219
+    src/lib/platform/support-ai.ts:50
+    src/lib/platform/support-ai.ts:84
+  ✅ [LAI-2.8] ไม่มีการเรียกเครือข่ายนอกจากตัวปลอมที่ตั้งใจ (4 ครั้งใน LAI-2.6f–g)
+(node:1009085) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+===== QC Lekha AI W02 ประตูโมเดล =====
+ผ่าน 4/5
+JSON_SUMMARY {"total":5,"passed":4,"findings":["LAI-2.0"]}
+studio-run: จบ · ทาง=VPS โหมด=qc รหัสออก=1 เวลา=1376วิ (รวมคิว)
