@@ -242,8 +242,8 @@ export async function listGiftCardsAction(input: {
   q?: string | null;
 }): Promise<GiftCardActionResult<Awaited<ReturnType<typeof list>>>> {
   try {
-    const { ctx } = await gate(input.systemId);
-    const res = await list(ctx, { status: input.status ?? null, q: input.q ?? null, take: 100 });
+    const { ctx, actor } = await gate(input.systemId);
+    const res = await list(ctx, { status: input.status ?? null, q: input.q ?? null, take: 100, viewer: actor });
     return { ok: true, data: res };
   } catch (e) {
     return { ok: false, reason: safeReason(e, "โหลดรายการบัตรกำนัลไม่สำเร็จ — ลองใหม่อีกครั้ง") };

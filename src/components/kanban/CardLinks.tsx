@@ -8,7 +8,7 @@
 // ⚠️ ห้ามใช้อีโมจิ — ไอคอนทุกตัวมาจาก <KanbanIcon>
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KanbanIcon } from "./KanbanIcon";
 import {
   addCardLinkAction,
@@ -207,6 +207,11 @@ function AddLinkPanel({
   const [label, setLabel] = useState("");
   const [q, setQ] = useState("");
   const [results, setResults] = useState<{ id: string; name: string }[]>([]);
+  // ข้อความเมื่อค้นไม่ได้ (เช่น ไม่มีสิทธิ์ดูผู้ติดต่อ) — แสดงแทน "ไม่พบผู้ติดต่อ" ไม่งั้นคนเข้าใจว่าไม่มีชื่อนี้ในร้าน
+  const [searchError, setSearchError] = useState<string | null>(null);
+  // true เฉพาะเมื่อเซิร์ฟเวอร์ตอบว่าค้นได้และไม่มีชื่อนี้ — ระหว่างรอ/ค้นล้ม ห้ามบอกว่า "ไม่พบ"
+  const [notFound, setNotFound] = useState(false);
+  const searchSeq = useRef(0);
   const [busy, setBusy] = useState(false);
 
   const submit = (linkType: "URL" | "PARTY", linkId: string, caption?: string) => {
@@ -224,13 +229,28 @@ function AddLinkPanel({
 
   const search = (value: string) => {
     setQ(value);
+    setNotFound(false);
+    const seq = ++searchSeq.current;
     if (value.trim().length < 2) {
       setResults([]);
+      setSearchError(null);
       return;
     }
-    searchPartyForLinkAction({ systemId, q: value }).then((res) => {
-      if (res.ok) setResults(res.results);
-    });
+    const fail = (message: string) => {
+      setResults([]);
+      setSearchError(message);
+    };
+    searchPartyForLinkAction({ systemId, q: value })
+      .then((res) => {
+        if (seq !== searchSeq.current) return; // มีคำค้นใหม่กว่า (หรือลบคำค้นไปแล้ว)
+        if (!res.ok) return fail(res.message);
+        setSearchError(null);
+        setResults(res.results);
+        setNotFound(res.results.length === 0);
+      })
+      .catch(() => {
+        if (seq === searchSeq.current) fail("ค้นหาไม่สำเร็จ ลองอีกครั้ง");
+      });
   };
 
   return (
@@ -303,7 +323,10 @@ function AddLinkPanel({
             className="w-full rounded-md border px-2 py-1"
             style={{ fontSize: 12.5, borderColor: "var(--color-line)" }}
           />
-          {q.trim().length >= 2 && results.length === 0 && (
+          {searchError && (
+            <span data-testid="card-link-search-error" style={{ fontSize: 11.5, color: "var(--color-muted)" }}>{searchError}</span>
+          )}
+          {notFound && (
             <span style={{ fontSize: 11.5, color: "var(--color-muted)" }}>ไม่พบผู้ติดต่อชื่อนี้ในร้าน</span>
           )}
           {results.map((r) => (

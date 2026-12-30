@@ -623,7 +623,11 @@ export async function findCustomersForLink(
   });
   if (viewer === "system") return rows;
   const visible = await visibleCustomerIds(tenantId, memberSystemId, viewer, rows.map((r) => r.id));
-  return rows.filter((r) => visible.has(r.id));
+  // native M5a ▸ เห็นเพราะสวิตช์ "เห็นทุกสาขา" ⇒ ชื่อที่เป็นเบอร์/อีเมลปิดบัง (ผู้เรียกเอาไปทำป้าย) · phone/email คงค่าดิบให้ผู้เรียกเทียบเหตุผลเท่านั้น ห้ามส่งออกจอ ◂
+  const { ownMemberIds } = await import("./list");
+  const { maskContactText } = await import("./contact-mask");
+  const own = await ownMemberIds({ tenantId, systemId: memberSystemId }, viewer, [...visible]);
+  return rows.filter((r) => visible.has(r.id)).map((r) => (own && !own.has(r.id) && r.name ? { ...r, name: maskContactText(r.name) } : r));
 }
 
 /**
