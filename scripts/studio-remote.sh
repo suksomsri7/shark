@@ -39,8 +39,8 @@ launch)
   find "$R/trees" -mindepth 3 -maxdepth 3 -path '*/.native-run/last-used' -mtime +7 -printf '%h\n' 2>/dev/null |
     while IFS= read -r d; do case "$d" in "$R"/trees/*/.native-run) rm -rf -- "${d%/.native-run}" ;; esac; done
   find "$R/mobile-nm" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf -- {} + 2>/dev/null
-  # slice แยกของ native: น้ำหนัก CPU/IO ต่ำกว่างานสตูดิโอ + เพดานหน่วยความจำรวมทั้ง slice
-  systemctl set-property --runtime native.slice CPUWeight=10 IOWeight=10 MemoryMax=16G MemorySwapMax=0 2>/dev/null || true
+  # slice แยกของ native: น้ำหนัก CPU/IO ต่ำกว่างานสตูดิโอ + เพดานหน่วยความจำรวมทั้ง slice (30 ธ.ค.: 16G→32G เมื่อช่อง studio กลับเป็น 3 งาน — tsc สองตัวพร้อมกันเกิน 16G ถูกฆ่า · ถอย = 16G + ช่อง 1)
+  systemctl set-property --runtime native.slice CPUWeight=10 IOWeight=10 MemoryMax=32G MemorySwapMax=0 2>/dev/null || true
   # ตัวเฝ้า: ผู้เรียกส่งชีพจรทุก 10 วิ ทาง stdin · ขาด/ปิดท่อ = ผู้เรียกตายแล้ว → หยุดทั้ง unit
   exec 7<&0
   ( while IFS= read -r -t 60 -u 7 _; do :; done; systemctl stop "$U.service" ) >/dev/null 2>&1 </dev/null &
