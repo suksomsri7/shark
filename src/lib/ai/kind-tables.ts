@@ -190,12 +190,16 @@ export function kindAccessKeysOf(kind: string): KindAccess[] {
   return any.map((action) => ({ module: q.module, action }));
 }
 
-/** AIGAP2 ▸ ช่องใน payload ที่เซิร์ฟเวอร์ตั้งเองตอนเสนอเท่านั้น (AI ใส่มา = ถูกลบ) · `unitUnpicked` = การ์ดเขียนไว้ว่ายังไม่ได้เลือกสาขา ◂ */
-export const UNIT_UNPICKED = "unitUnpicked";
-export const SERVER_PINS: readonly string[] = ["unitId", "orderId", "enrollmentId", UNIT_UNPICKED];
 /**
- * AIGAP2 ▸ งานที่เซิร์ฟเวอร์เลือกสาขา/แถวให้ → ช่องที่ dispatch ใช้จริง (ชุดเดียวกับ payload ของเครื่องมือเดี่ยว)
- *   ขั้นของแผนเก็บเฉพาะช่องเหล่านี้: ช่องอื่นที่ AI ใส่ (ยอด · วิธีรับเงินของงานที่ไม่มีให้เลือก) ต้องไม่ขึ้นการ์ดเป็นค่าจริง ◂
+ * AIGAP2 ▸ ช่องใน payload ที่เซิร์ฟเวอร์ตั้งเองตอนเสนอเท่านั้น (AI ใส่มา = ถูกลบ) · `unitUnpicked` = การ์ดเขียนไว้ว่ายังไม่ได้เลือกสาขา ·
+ *   `courseId` `classId` `priceSatang` = การสมัครเรียนที่การ์ดแสดง · `fromStep` = แถวที่ขั้นนั้นของแผนเดียวกันจะสร้าง ◂
+ */
+export const UNIT_UNPICKED = "unitUnpicked";
+export const SERVER_PINS: readonly string[] = ["unitId", "orderId", "enrollmentId", "courseId", "classId", "priceSatang", "fromStep", UNIT_UNPICKED];
+/**
+ * AIGAP2 ▸ งานเขียนมือ → ช่องที่ dispatch ใช้จริง (ชุดเดียวกับ payload ของเครื่องมือเดี่ยว)
+ *   ขั้นของแผนเก็บเฉพาะช่องเหล่านี้: ช่องอื่นที่ AI ใส่ (ยอด · สาขา · วิธีรับเงินของงานที่ไม่ใช้) ต้องไม่ขึ้นการ์ดเป็นค่าจริง ·
+ *   งานของทะเบียน op ({opId, input, params}) ไม่อยู่ที่นี่ — schema ของ op ตรวจเอง ◂
  */
 export const PLAN_FIELDS: Readonly<Record<string, readonly string[]>> = {
   booking_create_appointment: ["unitName", "serviceName", "staffName", "dateStr", "startMin", "customerName", "customerPhone"],
@@ -210,7 +214,37 @@ export const PLAN_FIELDS: Readonly<Record<string, readonly string[]>> = {
   shop_refund_order: ["unitName", "orderCode"],
   school_mark_paid: ["unitName", "studentName", "studentPhone", "courseName", "className"],
   ticket_mark_paid: ["unitName", "orderNo", "eventName", "buyerName", "buyerPhone", "payType"],
+  // ── ไม่เลือกสาขา ──
+  cancel_appointment: ["appointmentId"],
+  cancel_reservation: ["reservationId", "reason"],
+  kanban_archive_card: ["cardId"],
+  kanban_create_card: ["title", "detail", "boardName"],
+  kanban_create_board: ["name", "description"],
+  inventory_receive: ["sku", "qty", "costSatang"],
+  inventory_create_item: ["sku", "name", "reorderPoint", "costSatang"],
+  inventory_adjust: ["sku", "newQty", "note"],
+  inventory_consume: ["sku", "qty", "note"],
+  marketing_create_campaign: ["name", "channel", "segment"],
+  member_create: ["name", "phone", "email"],
+  open_system: ["type", "name"],
+  hr_create_employee: ["name", "position"],
+  coupon_create: ["code", "type", "percent", "valueSatang", "usageLimit"],
+  record_expense: ["vendor", "note", "amountSatang", "date"],
+  crm_create_lead: ["name", "phone", "email"],
+  kb_create_article: ["title", "body", "category"],
+  "kb.save": ["title", "body", "category"],
+  reward_redeem: ["rewardName", "memberCode", "customerPhone", "customerName"],
+  point_adjust: ["delta", "reason", "memberCode", "customerPhone", "customerName"],
+  ai_schedule_task: ["instruction", "hourBkk", "frequency", "days"],
+  automation_create_rule: ["name", "event", "minAmountSatang", "notifyTitle"],
 };
+
+/** AIGAP2 ▸ payload ของขั้นที่ไม่มีเครื่องหมายว่าเซิร์ฟเวอร์ตรึง (`pinned`) — ช่องของเซิร์ฟเวอร์ที่อยู่ในนั้น AI ใส่มาเอง ⇒ ไม่เชื่อ ◂ */
+export function trustedPlanPayload(step: { kind?: unknown; payload?: unknown; pinned?: unknown }): Record<string, unknown> {
+  const p = (step.payload && typeof step.payload === "object" && !Array.isArray(step.payload) ? step.payload : {}) as Record<string, unknown>;
+  if (step.pinned === true || !Object.prototype.hasOwnProperty.call(PLAN_FIELDS, String(step.kind ?? ""))) return p;
+  return Object.fromEntries(Object.entries(p).filter(([k]) => !SERVER_PINS.includes(k)));
+}
 
 /** MCP batch B ▸ kind ที่ต้องมี "ตัวคน" เป็นผู้กดและผู้เสนอ (ลงมือในนามคนกด · คีย์ API/งานภายใน = ไม่ยื่น + ปฏิเสธ) ◂ */
 export const PERSON_ONLY_KIND_MODULES: ReadonlySet<string> = new Set(["meeting"]);
