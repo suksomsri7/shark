@@ -63,7 +63,7 @@ const call = <T,>(method: Method, path: string, o: CallOpts): Promise<T> => with
 const callWhole = <T,>(path: string, o: CallOpts) => withDeadline(o.ms ?? CALL_MS, (signal) => send<T>("GET", path, o, signal), o.stop);
 
 /** `data` + ช่องระดับบนที่จอใช้ (search · boards.list) */
-type Envelope<T> = { data: T; total?: number; truncated?: boolean; viewerCan?: { createBoard?: boolean } | null };
+type Envelope<T> = { data: T; /** คำตอบเดิมของคีย์นี้ ไม่ได้ทำใหม่ (หัว Idempotent-Replayed) */ replayed?: boolean; total?: number; truncated?: boolean; viewerCan?: { createBoard?: boolean } | null };
 async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortSignal): Promise<Envelope<T>> {
   const token = await getToken();
   const headers: Record<string, string> = { "content-type": "application/json", "X-Shark-System": o.scope.systemId, "x-tenant-id": o.scope.tenantId };
@@ -78,7 +78,7 @@ async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortS
     if (Array.isArray(json?.error?.details)) e.paths = json.error.details.map((d) => String(d?.path ?? ""));
     throw e;
   }
-  return json as Envelope<T>;
+  return (method !== "GET" && res.headers?.get("idempotent-replayed") === "true" ? { ...json, replayed: true } : json) as Envelope<T>;
 }
 
 const FILE_NO: Record<FileNo, KbKey> = { type: "fileType", big: "fileBig", empty: "fileEmpty", full: "fileFull", gone: "fileGone", heic: "fileHeic", broken: "fileBroken", left: "fileLeft" };
@@ -348,8 +348,11 @@ export const kanbanApi = {
   create: async (scope: Scope, boardId: string, columnId: string, title: string, key: string): Promise<KbCard> =>
     slim(await call<ApiCard>("POST", `/boards/${id(boardId)}/cards`, { scope, key, body: { columnId, title } })),
   /** op cards.createFromTemplate · title ไม่ส่ง = ชื่อในแม่แบบ */
-  fromTemplate: async (scope: Scope, templateId: string, columnId: string, title: string | undefined, key: string): Promise<KbCard> =>
-    slim(await call<ApiCard>("POST", `/card-templates/${id(templateId)}/cards`, { scope, key, body: { columnId, ...(title ? { title } : {}) } })),
+  fromTemplate: (scope: Scope, templateId: string, columnId: string, title: string | undefined, key: string): Promise<{ card: KbCard; replayed: boolean }> =>
+    withDeadline(CALL_MS, async (signal) => {
+      const r = await send<ApiCard>("POST", `/card-templates/${id(templateId)}/cards`, { scope, key, body: { columnId, ...(title ? { title } : {}) } }, signal);
+      return { card: slim(r.data), replayed: r.replayed === true };
+    }),
   /** การ์ดที่ผ่านตัวกรองของบอร์ด (op boards.table · ทุกหน้า) — ตัวกรองเดียวกับหน้าเว็บ: นับผู้รับผิดชอบทุกคนและคำในรายละเอียด */
   matching: async (scope: Scope, boardId: string, filter: Record<string, string>, stop: AbortSignal): Promise<Set<string>> => {
     const out = new Set<string>();

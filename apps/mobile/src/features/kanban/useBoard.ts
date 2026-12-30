@@ -66,6 +66,8 @@ function barOf(n: Notice, t: KbT, max: number): Omit<Bar, "id"> {
       return { text: [t(n.n ? "partly" : "noneDone", { n: n.n, left: n.left }), n.half ? t("halfMany", { n: n.half }) : "", n.error !== null ? partOnly(kbErrorText(n.error)) : whyOf(n.why, t) || t("someoneElse")].filter(Boolean).join(" · "), bad: true, undo: n.undo, long: true };
     case "added":
       return { text: t("added", { col: n.col }) };
+    case "addedBefore":
+      return { text: t("addedBefore") };
     case "undone":
       return { text: t("undone") };
     case "undoGone":

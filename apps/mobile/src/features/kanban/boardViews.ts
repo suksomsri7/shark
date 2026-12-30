@@ -166,34 +166,55 @@ export class BoardViews {
       if (my === this.seq && (blockOf(e) || !this.rows)) this.put(null); // เน็ตสะดุดชั่วคราว = รายการเดิมอยู่ต่อ
     }
   }
-  private async send(sig: string, run: (key: string) => Promise<BoardView>): Promise<BoardView> {
-    const key = this.keys.get(sig) ?? this.deps.newKey();
+  /** again = ใช้คีย์ของครั้งก่อนที่ไม่รู้ผล ⇒ คำตอบอาจเป็นผลเก่า ไม่ใช่ค่าบนเซิร์ฟเวอร์ตอนนี้ */
+  private async send(sig: string, run: (key: string) => Promise<BoardView>): Promise<{ view: BoardView; again: boolean }> {
+    const kept = this.keys.get(sig);
+    const key = kept ?? this.deps.newKey();
     this.keys.delete(sig);
     try {
-      return await sendKeyed(() => run(key), this.deps.sleep);
+      return { view: await sendKeyed(() => run(key), this.deps.sleep), again: kept !== undefined };
     } catch (e) {
       if (unanswered(e) || inProgress(e)) this.keys.set(sig, key);
       throw e;
     }
   }
+  /** อ่านก่อน/หลังเขียน · มีการเปลี่ยนรายการระหว่างรอ (เพิ่งบันทึกมุมมองใหม่) = ไม่เอาของเก่ามาทับ มุมมองใหม่จะหายจากแถว */
+  private async read(): Promise<BoardView[]> {
+    const my = this.seq;
+    const rows = await this.deps.api.list();
+    if (my === this.seq) this.put(rows);
+    return rows;
+  }
+  /** รู้แล้วว่าบนเซิร์ฟเวอร์เป็นอะไร ⇒ คีย์ที่ค้างของมุมมองนี้เลิกใช้ทุกตัว ไม่งั้นตั้งค่าเดิมอีกครั้งจะได้ผลเก่าโดยไม่ได้เขียน */
+  private forget(id: string): void {
+    for (const k of this.keys.keys()) if (k.startsWith(`${id}|`)) this.keys.delete(k);
+  }
   /** โยน error ให้แผ่น */
   async create(v: { name: string; team: boolean; config: ViewConfig }): Promise<BoardView> {
-    const made = await this.send(`new|${canon(v)}`, (key) => this.deps.api.create(v, key));
+    const { view: made } = await this.send(`new|${canon(v)}`, (key) => this.deps.api.create(v, key));
     this.put([...(this.rows ?? []).filter((x) => x.id !== made.id), made].sort((a, b) => Number(b.team) - Number(a.team)));
     return made;
   }
   /** `seen` = config ที่ผู้ใช้เห็นตอนเปิดมุมมอง (หรือหลังบอกว่าชนกัน) · อ่านไม่ได้ = โยน ไม่ส่ง · ทีละคำสั่ง (ผู้เรียกปิดปุ่มจนรู้ผล)
    *  sent = false: ของบนเซิร์ฟเวอร์เป็นแบบที่ต้องการอยู่แล้ว ไม่ได้ส่งอะไร */
   async update(id: string, seen: ViewConfig, was: ListState, now: ListState): Promise<{ view: BoardView; sent: boolean }> {
-    const fresh = await this.deps.api.list();
-    this.put(fresh);
+    const fresh = await this.read();
     const cur = fresh.find((x) => x.id === id);
     if (!cur) throw new ViewGoneError();
+    const config = mergeConfig(seen, was, now);
+    // เทียบกับที่จะเขียนก่อนเทียบกับที่เคยเห็น: ครั้งก่อนเขียนลงแล้วแต่คำตอบหาย = ของเราเอง ไม่ใช่คนอื่นแก้
+    if (sameConfig(config, cur.config)) {
+      this.forget(id);
+      return { view: cur, sent: false };
+    }
     if (!sameConfig(cur.config, seen)) throw new ViewClashError(cur.config);
-    const config = mergeConfig(cur.config, was, now);
-    if (sameConfig(config, cur.config)) return { view: cur, sent: false };
-    const done = await this.send(`${id}|${canon(config)}`, (key) => this.deps.api.update(id, config, key));
-    this.put((this.rows ?? []).map((x) => (x.id === id ? done : x)));
+    const { view: done, again } = await this.send(`${id}|${canon(config)}`, (key) => this.deps.api.update(id, config, key));
+    this.forget(id);
+    if (again) {
+      const real = (await this.read()).find((x) => x.id === id);
+      if (!real) throw new ViewGoneError();
+      if (!sameConfig(real.config, done.config)) throw new ViewClashError(real.config); // เขียนไปตั้งแต่ครั้งก่อน แล้วมีคนเปลี่ยนต่อ
+    } else this.put((this.rows ?? []).map((x) => (x.id === id ? done : x)));
     if (!sameState(stateOf(done.config), stateOf(config))) throw new ViewUnkeptError();
     return { view: done, sent: true };
   }

@@ -174,7 +174,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
     assignees({ tenantId, systemId }, boardId).then(setTeam, () => void (asking.current = false)); // รุ่นก่อน (null) = ไม่ถามซ้ำ
   }, [active, team, systemId, tenantId, boardId]);
   const chips = useRef<ScrollView>(null);
-  const shownWords = useRef("");
+  const rowW = useRef(0);
   const canCreate = !!data?.can.create && !gone && columns.length > 0;
   const templates = useCardTemplates({ tenantId, systemId: live, boardId, on: canCreate });
   if (!sameShop) return null;
@@ -183,11 +183,14 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   const names = { person: (id: string) => people[id] ?? null, column: (id: string) => columns.find((x) => x.id === id)?.name ?? null };
   const said = (n: Partial<typeof opts.narrow>) => narrowWords({ ...NO_NARROW, ...n }, t, names).join(" · ");
   const filterWords = said(opts.narrow);
-  // แถวป้ายเลื่อนข้าง: เพิ่งตั้ง/เปลี่ยนตัวกรอง = เลื่อนให้เห็นป้ายกรอง (จอแคบ ป้ายสุดท้ายอยู่นอกจอ)
+  // แถวป้ายเลื่อนข้าง: กรองอยู่ = เลื่อนให้เห็นป้ายกรองเต็มทุกครั้งที่ความกว้างของป้ายหรือของแถวเปลี่ยน (จอแคบ ป้ายสุดท้ายอยู่นอกจอ)
   const showFilter = () => {
-    if (shownWords.current === filterWords) return;
-    shownWords.current = filterWords;
     if (filterWords) chips.current?.scrollToEnd({ animated: false });
+  };
+  const rowSized = (w: number) => {
+    if (rowW.current === w) return;
+    rowW.current = w;
+    showFilter();
   };
   // op: views.update — อ่านของจริงก่อน เปลี่ยนเฉพาะที่ปรับ · มีคนแก้ก่อน/ถูกลบ = ไม่เขียน บอก
   const updateView = async () => {
@@ -268,7 +271,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
         {active || !data || gone ? null : (
           <>
             {views?.length ? <Pills testID="kanban.list.view" value={view?.id ?? (bv.changed ? null : "all")} items={[{ key: "all", label: t("viewAll") }, ...views.map((v) => ({ key: v.id, label: v.name }))]} onChange={(k) => bv.use(views.find((v) => v.id === k) ?? null)} /> : null}
-            <ScrollView ref={chips} testID="kanban.list.chips" horizontal showsHorizontalScrollIndicator={false} onContentSizeChange={showFilter} style={styles.chips} contentContainerStyle={styles.chipsIn}>
+            <ScrollView ref={chips} testID="kanban.list.chips" horizontal showsHorizontalScrollIndicator={false} onContentSizeChange={showFilter} onLayout={(e) => rowSized(e.nativeEvent.layout.width)} style={styles.chips} contentContainerStyle={styles.chipsIn}>
               {chip("group", t("groupBy", { x: t(word(GROUPS, opts.group)) }))}
               {chip("sort", t("sortBy", { x: t(word(SORTS, opts.sort)) }))}
               {chip("narrow", filterWords ? t("filterOn", { x: filterWords }) : t("filter"), !!filterWords)}

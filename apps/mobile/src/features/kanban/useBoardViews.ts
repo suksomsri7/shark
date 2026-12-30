@@ -67,7 +67,10 @@ export function useBoardViews({ tenantId, systemId, boardId, on }: At & { /** �
       if (!store) return;
       const made = await store.create({ name, team, config });
       setState((now) => {
-        if (sameState(now, stateOf(config))) setActive({ id: made.id, was: stateOf(made.config), seen: made.config });
+        if (sameState(now, stateOf(config))) {
+          turn.current++; // อยู่มุมมองใหม่แล้ว: ผลของการอัปเดตที่ค้างอยู่ต้องบอกชื่อมุมมองของมัน
+          setActive({ id: made.id, was: stateOf(made.config), seen: made.config });
+        }
         return now;
       });
     },

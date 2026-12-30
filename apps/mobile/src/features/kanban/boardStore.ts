@@ -45,6 +45,8 @@ export type Notice =
   | { kind: "undone" }
   | { kind: "undoGone" }
   | { kind: "added"; col: string }
+  /** คำสั่งครั้งก่อนที่ไม่ได้คำตอบสร้างใบนี้ไว้แล้ว ครั้งนี้ไม่ได้สร้างอะไร (ใบนั้นอาจถูกย้ายหรือเก็บไปแล้ว) */
+  | { kind: "addedBefore" }
   | { kind: "columnGone"; col: string; undo: Undo }
   | { kind: "columnBack" }
   | { kind: "columnAdded"; col: string }
@@ -103,6 +105,9 @@ export const MAX_SETS = 200;
 export const SET = 50;
 /** รหัสย้อนอยู่ 5 นาที (UNDO_TTL_MS) เผื่อไว้ 30 วินาทีให้เวลากดและส่ง */
 const FRESH_MS = 270_000;
+/** คีย์ของแม่แบบที่ไม่รู้ผล: ลองใหม่ภายในเวลานี้ = ใบเดิม · เกิน และเห็นบอร์ดของจริงแล้ว = ผู้ใช้ตั้งใจเพิ่มอีกใบ
+ *  ยาวกว่ารอบโหลดบอร์ดซ้ำเองหลังเน็ตหลุด (RESYNC_MS รวมราว 2 นาที) */
+const TPL_KEY_MS = 180_000;
 /** เซิร์ฟเวอร์ทำชุดหนึ่งไม่เกินราว 45 วินาที · ถูกตัดแล้วถามซ้ำ = รอผลจนจบ (ครั้งละ 2 วินาที) */
 const SET_POLLS = 30;
 /** การ์ดต่อคำสั่ง: เซิร์ฟเวอร์รับ 200 แต่ทำทีละใบ ⇒ ชุดเล็กพอที่จะตอบทันเวลา */
@@ -122,7 +127,7 @@ export type StoreDeps = {
     undo?(token: string, key: string): Promise<Partial<ManyResult>>;
     create(columnId: string, title: string, key: string): Promise<KbCard>;
     /** op cards.createFromTemplate · title ไม่ส่ง = ชื่อในแม่แบบ */
-    fromTemplate?(templateId: string, columnId: string, title: string | undefined, key: string): Promise<KbCard>;
+    fromTemplate?(templateId: string, columnId: string, title: string | undefined, key: string): Promise<{ card: KbCard; /** เซิร์ฟเวอร์ตอบผลเดิมของคีย์นี้ ไม่ได้สร้างใหม่ */ replayed: boolean }>;
     /** เมนูของบอร์ด (K5c) — ไม่มี = ไม่มีเมนู */
     manage?: ManageApi;
     /** จอรายการ (K6a) — ไม่มี = เลือกหลายใบไม่ได้ */
@@ -192,7 +197,9 @@ export class BoardStore {
   /** ใบจากแม่แบบ: id ชั่วคราว → id จริง (null = สร้างไม่สำเร็จ) — คำสั่งย้ายที่อ้างใบนั้นเป็นเพื่อนบ้านต้องส่ง id จริง */
   private made = new Map<string, string | null>();
   /** สร้างจากแม่แบบแล้วไม่ได้คำตอบ: แม่แบบ+คอลัมน์+ชื่อเดิม = คีย์เดิม (แบบแผน addAttempt) ไม่งั้นลองใหม่แล้วได้สองใบ */
-  private tplKeys = new Map<string, string>();
+  private tplKeys = new Map<string, { key: string; at: number }>();
+  /** โหลดบอร์ดสำเร็จครั้งล่าสุด */
+  private seenAt = 0;
   private temp = 0;
 
   constructor(private readonly deps: StoreDeps) {}
@@ -332,6 +339,7 @@ export class BoardStore {
       }
       const d = this.data;
       this.unsure = false;
+      this.seenAt = this.deps.nowMs();
       // เห็นของจริงแล้ว: คำสั่งครั้งต่อไปเป็นคำสั่งใหม่เสมอ แม้หน้าตาเหมือนเดิม · ยกเว้นรหัสย้อน: ใช้ได้ครั้งเดียว คีย์เดิม = ได้ผลเดิม
       for (const k of this.manyKeys.keys()) if (!k.startsWith("undo|")) this.manyKeys.delete(k);
       this.viewer = b.viewerCan ?? null;
@@ -942,7 +950,9 @@ export class BoardStore {
     if (!make || !d?.can.create || !col) return Promise.resolve(false);
     const id = `new-${++this.temp}`;
     const sig = JSON.stringify([tpl.id, columnId, title ?? null]);
-    const key = this.tplKeys.get(sig) ?? this.deps.newKey();
+    const old = this.tplKeys.get(sig);
+    const kept = old && (this.seenAt < old.at || this.deps.nowMs() - old.at < TPL_KEY_MS) ? old.key : null;
+    const key = kept ?? this.deps.newKey();
     this.tplKeys.delete(sig);
     const gen = this.gen;
     const place = (card: KbCard): Play => (cols) => (locate(cols, card.id) ? cols : cols.map((x) => (x.id === columnId ? { ...x, cards: [...x.cards, card] } : x)));
@@ -954,17 +964,19 @@ export class BoardStore {
     this.queue = this.queue.then(async () => {
       try {
         if (gen !== this.gen) throw new Dropped();
-        const card = await sendKeyed(() => make(tpl.id, columnId, title, key), this.deps.sleep);
+        const { card, replayed } = await sendKeyed(() => make(tpl.id, columnId, title, key), this.deps.sleep);
         ok = true;
         this.made.set(id, card.id);
-        this.base = place(card)(this.base);
+        // ผลเก่าของการกดครั้งก่อน (การส่งซ้ำเองในการกดครั้งเดียวกันไม่นับ): ไม่วางลงจอเอง ใบนั้นอาจถูกย้ายหรือเก็บไปแล้ว ⇒ ตามบอร์ดของจริง
+        const before = !!locate(this.base, card.id) || (kept !== null && replayed);
+        if (!before) this.base = place(card)(this.base);
         this.stale = true; // ป้าย/ลำดับ/สีจริงมาจากการอ่านบอร์ด
         this.deps.onWritten?.();
-        this.whenIdle(() => this.deps.onNotice({ kind: "added", col: col.name }));
+        this.whenIdle(() => this.deps.onNotice(before ? { kind: "addedBefore" } : { kind: "added", col: col.name }));
       } catch (e) {
         this.made.set(id, null);
         this.stale = true;
-        if (e instanceof Dropped || unanswered(e) || inProgress(e)) this.tplKeys.set(sig, key);
+        if (e instanceof Dropped || unanswered(e) || inProgress(e)) this.tplKeys.set(sig, { key, at: this.deps.nowMs() });
         this.clash ||= clashed(e);
         if (statusOf(e) === 403) this.deny("create", e);
         else if (!(e instanceof Dropped)) {
