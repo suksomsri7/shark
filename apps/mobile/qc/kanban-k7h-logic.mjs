@@ -359,6 +359,9 @@ await test("R2 N2 คำตอบหาย การ์ดขึ้นจอแ�
 await test("R2 N2 คำตอบหาย แล้วใบนั้นถูกเก็บเข้าคลัง เลือกแม่แบบเดิม: ไม่บอกว่าเพิ่มแล้ว ไม่มีใบผีบนจอ · เลือกอีกครั้งได้ใบใหม่", async () => {
   TPLS(); await show("board"); net.cut = LOST; await pickT2(); net.cut = null; Object.assign(T2S()[0], { status: "ARCHIVED", archivedAt: new Date() }); await pickT2(); has(V.text(), again, "ความจริง"); hasnt(V.text(), addedTo, "ไม่อ้าง"); eq([cardsIn("c1").map((c) => c.id), T2S().length], [["k1", "k2"], 1], "ไม่มีผี"); await pickT2(); eq([T2S().length, cardsIn("c1").at(-1).id], [2, T2S().at(-1).id], "ใบใหม่"); has(V.text(), addedTo, "เพิ่มจริง");
 });
+await test("R2 N2 คำตอบหายและโหลดบอร์ดใหม่ไม่ได้ (จอไม่เคยเห็นใบนั้น) แล้วใบนั้นถูกเก็บ: ผลเก่าไม่ถูกวางเป็นใบผีบนจอ", async () => {
+  TPLS(); await show("board"); const blind = (q) => (q.path === "/boards/b1" ? "off" : null); net.cut = (q) => LOST(q) ?? blind(q); await pickT2(); Object.assign(T2S()[0], { status: "ARCHIVED", archivedAt: new Date() }); net.cut = blind; await pickT2(); eq([cardsIn("c1").map((c) => c.id), T2S().length], [["k1", "k2"], 1], "ไม่มีผี"); has(V.text(), again, "ความจริง");
+});
 await test("R2 N2 คำขอครั้งแรกไปไม่ถึง: เลือกอีกครั้ง คีย์เดิม ได้ใบแรกจริง = บอกว่าเพิ่มแล้ว · ส่งซ้ำเองในการกดครั้งเดียว (คำตอบแรกหาย) = เพิ่มแล้ว ไม่ใช่ถูกเพิ่มไว้แล้ว", async () => {
   TPLS(); await show("board"); net.cut = OFF; await pickT2(); net.cut = null; eq(T2S().length, 0, "ไม่ถึง"); await pickT2(); eq([T2S().length, new Set(sent().map((q) => q.key)).size], [1, 1], "คีย์เดิม"); has(V.text(), addedTo, "จริง"); hasnt(V.text(), again, "ไม่ใช่ของเก่า"); let k = 0; net.cut = (q) => (isWrite(q) && ++k === 1 ? "lost" : null); await pickT2({ title: "ส่งซ้ำเอง" }); eq(db.T.kanbanCard.filter((c) => c.title === "ส่งซ้ำเอง").length, 1, "ใบเดียว"); has(V.text(), addedTo, "การกดครั้งนี้เอง"); hasnt(V.text(), again, "ไม่ใช่ของเก่า");
 });
