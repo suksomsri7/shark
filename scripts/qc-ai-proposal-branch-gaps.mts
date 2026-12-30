@@ -718,6 +718,10 @@ try {
     c = await offer(who("u-m", MGR_A), "ticket_mark_paid", { orderNo: g });
     chk("AIGAP2-8.19", "ตั๋ว: ข้อความหลายใบ ไม่คืนอีเมล/เบอร์ดิบ · ไม่เกิน 5 รายการ", c.err && !/buy\d@mail\.com|0812345678/.test(c.text) && (c.text.match(/ซื้อ\d/g) ?? []).length === 5, c);
 
+    // ทางเครื่องมือมี runTool ปิดเบอร์/อีเมลซ้ำอีกชั้น (จึงเขียวตั้งแต่ก่อนแก้) — ทางคนกดไม่มีชั้นนั้น
+    r = await confirm("u-m", MGR_A, "ticket_mark_paid", { orderNo: g });
+    chk("AIGAP2-8.23", "ตั๋ว: ข้อความหลายใบตอนกดยืนยัน ไม่คืนอีเมล/เบอร์ดิบ · ไม่เกิน 5 รายการ · บอกให้สั่งใหม่", !r.ok && !/buy\d@mail\.com|0812345678/.test(r.note) && (r.note.match(/ซื้อ\d/g) ?? []).length === 5 && r.note.includes("สั่งใหม่"), r);
+
     // ── สาขาที่ตรึงถูกปิด/เปลี่ยนชื่อ · ชื่อแฝด ──
     const tw = [await mk("CLINIC", "แฝดใหม่"), await mk("CLINIC", "แฝดใหม่")] as const;
     const pat = (n: string, u?: string) => prisma.patientRecord.count({ where: { tenantId: tid, name: n, ...(u ? { unitId: u } : {}) } });

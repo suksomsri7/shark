@@ -42,7 +42,7 @@ import { inventoryReadTools } from "./tools-inventory";
 import { bookingWriteTools } from "./tools-write-booking"; // MCP batch B ▸ เสนอ (ข้อเสนอให้คนกด) ◂
 import { chatWriteTools, meetingWriteTools } from "./tools-write-chat";
 import { miscWriteTools } from "./tools-write-misc";
-import { chooseUnit, createProposal, isKnownKind as isKnownKindName, proposerRow, UnitNotChosen, type ProposalKind, type ProposerRow } from "./proposals";
+import { chooseUnit, createProposal, isKnownKind as isKnownKindName, proposerRow, SERVER_PINS, UNIT_KINDS, UNIT_UNPICKED, UnitNotChosen, type ProposalKind, type ProposerRow, type RowTool } from "./proposals";
 import { chatSendBodyMax } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import { createPlan } from "./plans";
@@ -506,24 +506,64 @@ async function pinUnit(ctx: ToolCtx, kind: ProposalKind, payload: Record<string,
 const atUnit = (unitName: string) => (unitName ? card` ที่ "${unitName}"` : "");
 
 const ROW_UNIT_PARAM = { type: "string", description: "ชื่อเต็มตรงตัวของสาขา (ระบุเมื่อรหัส/ชื่อเดียวกันมีในหลายสาขา)" } as const;
-type RowTool = "shop_confirm_order" | "shop_refund_order" | "school_mark_paid" | "ticket_mark_paid";
+const PAY_TH: Record<string, string> = { CASH: "เงินสด", TRANSFER: "โอน", PROMPTPAY: "พร้อมเพย์", CARD: "บัตร" };
+const ROW_TOOLS: ReadonlySet<string> = new Set<RowTool>(["shop_confirm_order", "shop_refund_order", "school_mark_paid", "ticket_mark_paid"]);
+/** ข้อความการ์ดของงานที่หาแถว + ช่องที่ตรึงแถว — จากแถวจริงในฐาน (ใครจ่าย · ค่าอะไร · เท่าไร) */
+function rowCard(kind: RowTool, payload: Record<string, unknown>, { id, ticket: o, enrollment: e }: ProposerRow): { summary: string; pin?: Record<string, unknown> } {
+  const who = (name: string) => String(crmApi.maskPiiDeep(name));
+  if (o) return { summary: card`รับชำระเงินตั๋ว ออเดอร์ ${o.orderNo} (${o.eventName}) ของ ${who(o.buyerName)} ${bahtText2(o.totalSatang)} บาท · ${PAY_TH[String(payload.payType ?? "CASH")] ?? PAY_TH.CASH!}`, pin: { orderId: id } };
+  if (e) return { summary: card`รับชำระค่าเรียนของ ${who(e.studentName)} คอร์ส "${e.course}" (${e.className}) ${bahtText2(e.priceSatang)} บาท`, pin: { enrollmentId: id } };
+  return { summary: `${kind === "shop_refund_order" ? "คืนเงินออเดอร์" : "ยืนยันรับเงินออเดอร์"} ${cardText(String(payload.orderCode ?? ""))}` };
+}
 /**
- * AIGAP2 ▸ เสนองานที่หาแถวจากรหัส/ชื่อ: ตรึงสาขาไว้ในใบ (คนกดอาจเห็นรหัสเดียวกันของสาขาอื่นด้วย) และบอกบนการ์ดเมื่อร้านมีหลายสาขา ·
- *   ไม่พบ · อยู่สาขาที่ผู้เสนอเข้าไม่ได้ (คำตอบเดียวกัน) · กำกวม = ตอบ error ไม่สร้างใบ · `toCard` = ข้อความการ์ด (+ ช่องที่ตรึงเพิ่ม) จากแถวจริง ◂
+ * AIGAP2 ▸ งานที่หาแถวจากรหัส/ชื่อ: ตรึงสาขาและแถวลง `payload` (คนกดอาจเห็นรหัสเดียวกันของสาขาอื่น · แถวอาจเปลี่ยนระหว่างรอ) และคืนข้อความการ์ด ·
+ *   ไม่พบ · อยู่สาขาที่ผู้เสนอเข้าไม่ได้ (คำตอบเดียวกัน) · กำกวม = คืน error (JSON) · `before` = ขั้นก่อนหน้าของแผน:
+ *   แถวที่ขั้นก่อนจะสร้างยังไม่มีรหัส = ตรึงแค่สาขา ไม่มีข้อความการ์ด ◂
  */
-async function proposeRow(ctx: ToolCtx, kind: RowTool, payload: Record<string, unknown>, unitNameArg: unknown, toCard: (row: ProposerRow) => { summary: string; pin?: Record<string, unknown> }): Promise<string> {
-  const unitName = String(unitNameArg ?? "").trim();
+async function pinRow(ctx: ToolCtx, kind: RowTool, payload: Record<string, unknown>, before: readonly { kind: string; payload: unknown }[] = []): Promise<{ error: string } | { summary: string | null }> {
   let row: ProposerRow;
   try {
-    row = await proposerRow(ctx.tenantId, kind, unitName ? { ...payload, unitName } : payload, (id) => seesUnit(ctx.actor, id));
+    row = await proposerRow(ctx.tenantId, kind, payload, (id) => seesUnit(ctx.actor, id), before);
   } catch (e) {
-    if (e instanceof UnitNotChosen) return JSON.stringify({ error: e.message, suggestion: e.sameName ? SAME_UNIT_NAME : `ตรวจรหัส/ชื่ออีกครั้ง · ถ้าร้านมีหลายสาขา ${FULL_UNIT_NAME}` });
+    if (e instanceof UnitNotChosen) return { error: JSON.stringify({ error: e.message, suggestion: e.sameName ? SAME_UNIT_NAME : `ตรวจรหัส/ชื่ออีกครั้ง · ถ้าร้านมีหลายสาขา ${FULL_UNIT_NAME}` }) };
     throw e;
   }
-  const { summary, pin } = toCard(row);
+  delete payload.unitName; // สาขาอยู่ใน unitId แล้ว
+  payload.unitId = row.unitId;
+  if (!row.id) return { summary: null };
+  const { summary, pin } = rowCard(kind, payload, row);
+  Object.assign(payload, pin);
   const unit = await prisma.businessUnit.findFirst({ where: { tenantId: ctx.tenantId, id: row.unitId }, select: { name: true, type: true } });
   const many = !!unit && (await prisma.businessUnit.count({ where: { tenantId: ctx.tenantId, type: unit.type } })) > 1;
-  return propose(ctx, kind, `${summary}${many ? atUnit(unit.name) : ""}`, { ...payload, unitId: row.unitId, ...pin });
+  return { summary: `${summary}${many ? atUnit(unit.name) : ""}` };
+}
+async function proposeRow(ctx: ToolCtx, kind: RowTool, payload: Record<string, unknown>, unitNameArg: unknown): Promise<string> {
+  const unitName = String(unitNameArg ?? "").trim();
+  const full: Record<string, unknown> = unitName ? { ...payload, unitName } : { ...payload };
+  const r = await pinRow(ctx, kind, full);
+  return "error" in r ? r.error : propose(ctx, kind, r.summary ?? "", full);
+}
+
+/**
+ * AIGAP2 ▸ ขั้นของแผนได้การตรึงเท่าใบเดี่ยว: ช่องที่เซิร์ฟเวอร์ตั้ง (SERVER_PINS) ที่ AI ใส่มา = ลบทิ้งเสมอ แล้วเลือกสาขา/แถวด้วยสิทธิ์ผู้เสนอ ·
+ *   เลือกไม่ได้ = ข้อความเดียวกับเครื่องมือเดี่ยว (ไม่สร้างแผน) · งานที่หาแถว ใช้ข้อความจากแถวจริงแทนข้อความของ AI ◂
+ */
+async function pinPlanSteps(ctx: ToolCtx, steps: { kind: string; summary: string; payload: Record<string, unknown> }[]): Promise<string | null> {
+  for (const [i, st] of steps.entries()) {
+    const byUnit = Object.prototype.hasOwnProperty.call(UNIT_KINDS, st.kind);
+    if (!byUnit && !ROW_TOOLS.has(st.kind)) continue;
+    st.payload = { ...st.payload };
+    for (const k of SERVER_PINS) delete st.payload[k];
+    if (byUnit) {
+      const bad = await pinUnit(ctx, st.kind as ProposalKind, st.payload);
+      if (bad) return bad;
+      continue;
+    }
+    const r = await pinRow(ctx, st.kind as RowTool, st.payload, steps.slice(0, i));
+    if ("error" in r) return r.error;
+    if (r.summary) st.summary = r.summary;
+  }
+  return null;
 }
 
 /** การ์ดยืนยันต้องแสดงเนื้อหาบทความทั้งหมดที่จะถูกเขียน (ไม่ตัด) — ยาวเกินที่กล่องรออนุมัติแสดง ⇒ ด่าน "อ่านเต็มก่อนอนุมัติ" ทำงานเอง */
@@ -1126,6 +1166,8 @@ const proposePlan: AiTool = {
         if (!v.ok) return JSON.stringify({ error: `ขั้นตอน "${st.summary || st.kind}" ในแผนนี้ทำไม่ได้ — ${v.reason}` });
       }
     }
+    const unpinned = await pinPlanSteps(ctx, steps); // AIGAP2 ◂
+    if (unpinned) return unpinned;
     try {
       const p = await createPlan(
         { tenantId: ctx.tenantId },
@@ -1255,9 +1297,13 @@ const posCreateSale: AiTool = {
     const baht = (grand / 100).toLocaleString("th-TH");
     const payLabel = payType === "TRANSFER" ? "โอน" : payType === "PROMPTPAY" ? "พร้อมเพย์" : "เงินสด";
     // H2-R1 ข้อ 2 (M6) ▸ การ์ดแจกแจงทุกบรรทัด + สาขาที่บิลจะไปอยู่ (ตัวเลือกสาขาตัวเดียวกับตอนลงมือ · AIGAP2: เฉพาะสาขาที่ผู้เสนอเข้าได้) ◂
-    const { unit, total } = await chooseUnit(ctx.tenantId, "pos_create_sale", { unitName }, (id) => seesUnit(ctx.actor, id));
-    if (unit) payload.unitId = unit.id; // AIGAP2 ▸ ตรึงสาขาที่การ์ดแสดง (ชื่อสาขาซ้ำกันได้) ◂
-    const unitLine = `สาขา: ${cardText(unit?.name) || (unitName ? `ไม่พบสาขาชื่อ "${cardText(unitName)}"` : total === 0 ? "ร้านยังไม่มีสาขา" : total === 1 ? "ไม่พบสาขาที่คุณเข้าได้" : "ยังไม่ได้ระบุ (ร้านมีหลายสาขา — ยืนยันไม่ได้จนกว่าจะเสนอใหม่พร้อมชื่อสาขา)")}`;
+    const { unit, total, note, sameName } = await chooseUnit(ctx.tenantId, "pos_create_sale", { unitName }, (id) => seesUnit(ctx.actor, id));
+    // AIGAP2 ▸ ร้านหลายสาขาไม่ระบุ/ชื่อซ้ำ = ให้ระบุตั้งแต่ตอนเสนอ · ระบุชื่อแล้วไม่พบ (รวมสาขาที่ผู้เสนอเข้าไม่ได้) = ยังได้การ์ด "ไม่พบสาขาชื่อ…"
+    //   แต่ติดเครื่องหมายว่ายังไม่ได้เลือกสาขา — คนกดที่เข้าสาขานั้นได้ต้องไม่เปิดบิลจากการ์ดที่เขียนว่าไม่พบ ◂
+    if (sameName || (!unit && !unitName && total > 1)) return JSON.stringify({ error: note, suggestion: sameName ? SAME_UNIT_NAME : FULL_UNIT_NAME });
+    if (unit) payload.unitId = unit.id;
+    else if (total > 0) payload[UNIT_UNPICKED] = true;
+    const unitLine = `สาขา: ${cardText(unit?.name) || (unitName ? `ไม่พบสาขาชื่อ "${cardText(unitName)}"` : total === 0 ? "ร้านยังไม่มีสาขา" : "ไม่พบสาขาที่คุณเข้าได้")}`;
     const lineText = lines.map((l) => `- ${cardText(l.name)} ${l.qty.toLocaleString("th-TH")} × ${bahtText2(l.unitPriceSatang)} = ${bahtText2(l.qty * l.unitPriceSatang)} บาท`);
     const summary = [`เปิดบิลขาย ${baht} บาท (${lines.length} รายการ · ${payLabel})${memberLabel}`, unitLine, ...lineText].join("\n");
     return propose(ctx, "pos_create_sale", summary, payload);
@@ -1409,7 +1455,7 @@ const shopConfirmOrder: AiTool = {
   async execute(ctx, args) {
     const orderCode = String(asRecord(args).orderCode ?? "").trim();
     if (!orderCode) return JSON.stringify({ error: "ต้องระบุรหัสออเดอร์" });
-    return proposeRow(ctx, "shop_confirm_order", { orderCode }, asRecord(args).unitName, () => ({ summary: card`ยืนยันรับเงินออเดอร์ ${orderCode}` }));
+    return proposeRow(ctx, "shop_confirm_order", { orderCode }, asRecord(args).unitName);
   },
 };
 
@@ -1433,7 +1479,7 @@ const shopRefundOrder: AiTool = {
   async execute(ctx, args) {
     const orderCode = String(asRecord(args).orderCode ?? "").trim();
     if (!orderCode) return JSON.stringify({ error: "ต้องระบุรหัสออเดอร์" });
-    return proposeRow(ctx, "shop_refund_order", { orderCode }, asRecord(args).unitName, () => ({ summary: card`คืนเงินออเดอร์ ${orderCode}` }));
+    return proposeRow(ctx, "shop_refund_order", { orderCode }, asRecord(args).unitName);
   },
 };
 
@@ -1802,12 +1848,13 @@ const schoolMarkPaid: AiTool = {
   def: {
     name: "school_mark_paid",
     description:
-      "เสนอรับชำระค่าเรียนของนักเรียนที่สมัครแล้วรอชำระ (ยังไม่ทำทันที — สร้างข้อเสนอให้ผู้ใช้กดยืนยันก่อน · เมื่อยืนยันจะบันทึกเป็นยอดขายให้อัตโนมัติ) · ระบุ studentPhone (เบอร์ — แม่นสุด) หรือ studentName",
+      "เสนอรับชำระค่าเรียนของนักเรียนที่สมัครแล้วรอชำระ (ยังไม่ทำทันที — สร้างข้อเสนอให้ผู้ใช้กดยืนยันก่อน · เมื่อยืนยันจะบันทึกเป็นยอดขายให้อัตโนมัติ) · ระบุ studentPhone (เบอร์) หรือ studentName — ใส่ทั้งคู่จะแม่นที่สุด",
     parameters: {
       type: "object",
       properties: {
         studentName: { type: "string", description: "ชื่อนักเรียน" },
-        studentPhone: { type: "string", description: "เบอร์โทรนักเรียน (แม่นกว่าชื่อ)" },
+        studentPhone: { type: "string", description: "เบอร์โทรนักเรียน (ใส่คู่กับชื่อจะแม่นที่สุด — พี่น้องอาจใช้เบอร์เดียวกัน)" },
+        courseName: { type: "string", description: "ชื่อคอร์สหรือรอบเรียน (ระบุเมื่อนักเรียนค้างชำระหลายคอร์ส)" },
         unitName: ROW_UNIT_PARAM,
       },
       required: [],
@@ -1824,8 +1871,9 @@ const schoolMarkPaid: AiTool = {
     const payload: Record<string, unknown> = {};
     if (studentName) payload.studentName = studentName;
     if (studentPhone) payload.studentPhone = studentPhone;
-    const who = studentPhone ? `เบอร์ ${studentPhone}` : studentName;
-    return proposeRow(ctx, "school_mark_paid", payload, a.unitName, () => ({ summary: card`รับชำระค่าเรียนของ ${who}` }));
+    const courseName = String(a.courseName ?? "").trim();
+    if (courseName) payload.courseName = courseName;
+    return proposeRow(ctx, "school_mark_paid", payload, a.unitName);
   },
 };
 
@@ -2542,15 +2590,11 @@ const ticketMarkPaid: AiTool = {
     if (eventName) payload.eventName = eventName;
     if (buyerName) payload.buyerName = buyerName;
     if (buyerPhone) payload.buyerPhone = buyerPhone;
-    const PAY_TH: Record<string, string> = { CASH: "เงินสด", TRANSFER: "โอน", PROMPTPAY: "พร้อมเพย์", CARD: "บัตร" };
     const payType = typeof a.payType === "string" && a.payType in PAY_TH ? a.payType : null;
     if (a.payType !== undefined && a.payType !== null && a.payType !== "" && !payType) return JSON.stringify({ error: "ช่องทางรับเงินต้องเป็น CASH TRANSFER PROMPTPAY หรือ CARD" });
     if (payType) payload.payType = payType;
     // AIGAP2 ▸ การ์ดบอกใบจริงจากฐาน (เลข · งาน · ผู้ซื้อ · ยอด · สาขา) และตรึงใบนั้นไว้ — เลขออเดอร์รันแยกต่อสาขา ◂
-    return proposeRow(ctx, "ticket_mark_paid", payload, a.unitName, ({ id, ticket: o }) => ({
-      summary: card`รับชำระเงินตั๋ว ออเดอร์ ${o?.orderNo ?? ""} (${o?.eventName ?? ""}) ของ ${String(crmApi.maskPiiDeep(o?.buyerName ?? ""))} ${bahtText2(o?.totalSatang ?? 0)} บาท · ${PAY_TH[payType ?? "CASH"]!}`,
-      pin: { orderId: id },
-    }));
+    return proposeRow(ctx, "ticket_mark_paid", payload, a.unitName);
   },
 };
 

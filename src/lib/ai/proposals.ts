@@ -1372,7 +1372,7 @@ async function dispatch(
   }
 
   if (kind === "school_mark_paid") {
-    // เบอร์ก่อน ชื่อรอง · ENROLLED ล่าสุดก่อน · เฉพาะสาขาที่คนกดรับเงินได้ และไม่เลือกข้ามสาขาเอง (AIGAP2)
+    // แถวที่ตรึงไว้ตอนเสนอ (ใบเก่า: จากชื่อ/เบอร์) · เฉพาะสาขาที่คนกดรับเงินได้ · ตรงมากกว่าหนึ่งแถว = ไม่เลือกเอง (AIGAP2)
     const target = await confirmerRow(tenantId, m, kind, payload);
     const res = await schoolSvc.markPaid({ tenantId, unitId: target.unitId }, target.id);
     if (!res.ok) throw new Error("รับชำระไม่สำเร็จ — อาจชำระไปแล้วหรือถูกยกเลิก");
@@ -1968,13 +1968,15 @@ export class UnitNotChosen extends Error {
     message: string,
     /** ชื่อสาขาซ้ำกัน — ระบุชื่อให้ตรงกว่านี้ไม่ช่วย */
     readonly sameName = false,
+    /** ต่อท้ายเมื่อเป็นใบที่ค้างอยู่ (คนกดแก้ใบไม่ได้ ต้องสั่งใหม่) — ผู้เสนอไม่เห็นส่วนนี้ */
+    readonly again = "",
   ) {
     super(message);
   }
 }
 
 /** AIGAP2 ▸ kind ที่เลือกสาขาจากชื่อ (`payload.unitName`) → ชนิดกิจการ (ไม่ระบุ = ทุกชนิด) + คำเรียกในข้อความ ◂ */
-const UNIT_KINDS: Readonly<Record<string, { type?: UnitType; label: string }>> = {
+export const UNIT_KINDS: Readonly<Record<string, { type?: UnitType; label: string }>> = {
   booking_create_appointment: { type: "BOOKING", label: "ร้านรับจองนัด" },
   queue_issue_ticket: { type: "QUEUE", label: "จุดออกบัตรคิว" },
   hotel_create_reservation: { type: "HOTEL", label: "โรงแรม/ที่พัก" },
@@ -1998,7 +2000,7 @@ function canAtUnit(m: MembershipCtx, kind: string, unitId: string): boolean {
  * AIGAP ก16 ▸ เลือกสาขาจากชื่อ โดยเห็นเฉพาะสาขาที่ `can` ยอม — ใช้ทั้งคนกดยืนยัน (`confirmerUnit`) และผู้เสนอ (tools.ts)
  * - ไม่เดา: ร้านหลายสาขารับเฉพาะชื่อตรงตัว ("สาขา 1" ที่ปิดไปแล้วต้องไม่ลง "สาขา 10") · ไม่ระบุ/คำบางส่วนใช้ได้เมื่อร้านมีสาขาเดียว
  * - สาขาที่ `can` ไม่ยอม: ไม่ถูกเลือก · ไม่มีชื่อในข้อความ · ระบุมาตรง ๆ = ข้อความเดียวกับชื่อที่ไม่มีจริง
- * - `unitId` (เซิร์ฟเวอร์ตรึงไว้ตอนเสนอ) มาก่อนชื่อ: `can` ไม่ยอม/สาขาปิดแล้ว = ไม่พบ — ไม่ถอยไปหาสาขาอื่นที่ชื่อเหมือนกัน · ใบเก่า/ขั้นของแผนไม่มีช่องนี้ = เลือกจากชื่อ
+ * - `unitId` (เซิร์ฟเวอร์ตรึงไว้ตอนเสนอ) มาก่อนชื่อ: `can` ไม่ยอม/สาขาปิดแล้ว = ไม่พบ — ไม่ถอยไปหาสาขาอื่นที่ชื่อเหมือนกัน · ใบเก่าไม่มีช่องนี้ = เลือกจากชื่อ
  * `total` = จำนวนสาขาที่เปิดอยู่ของชนิดนี้ทั้งร้าน · `sameName` = เลือกไม่ได้เพราะชื่อสาขาซ้ำ ◂
  */
 export async function chooseUnit(tenantId: string, kind: string, pick: { unitName?: unknown; unitId?: unknown }, can: (unitId: string) => boolean, again = ""): Promise<{ total: number; unit?: { id: string; name: string }; note: string; sameName?: true }> {
@@ -2013,8 +2015,10 @@ export async function chooseUnit(tenantId: string, kind: string, pick: { unitNam
   if (mine.length === 0) return { total, note: `ยังไม่มี${label}ในร้านที่คุณทำรายการนี้ได้` };
   const names = (units: { name: string }[]) => units.map((u) => u.name).join(", ");
   const wanted = String(pick.unitName ?? "").trim();
+  const twins = (w: string) => `มีสาขาชื่อ "${w}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง`;
   if (typeof pick.unitId === "string" && pick.unitId) {
     const pinned = mine.find((u) => u.id === pick.unitId);
+    if (!pinned && mine.some((u) => u.name.trim() === wanted)) return { total, sameName: true, note: twins(wanted) }; // ใบนี้เป็นของอีกแห่งที่ชื่อเหมือนกัน
     return pinned ? { total, unit: pinned, note: "" } : { total, note: `ไม่พบ${label}${wanted ? ` "${wanted}"` : "ของใบนี้"} — ที่มี: ${names(mine)}${again}` };
   }
   if (!wanted) {
@@ -2031,15 +2035,20 @@ export async function chooseUnit(tenantId: string, kind: string, pick: { unitNam
     if (sells.length > 0) ok = sells;
   }
   if (ok.length === 0) return { total, note: `ไม่พบ${label} "${wanted}" — ที่มี: ${names(mine)}${again}` };
-  if (ok.length > 1) return { total, sameName: true, note: `มีสาขาชื่อ "${wanted}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง` };
+  if (ok.length > 1) return { total, sameName: true, note: twins(wanted) };
   return { total, unit: ok[0]!, note: "" };
 }
 
+/** ช่องใน payload ที่เซิร์ฟเวอร์ตั้งเองตอนเสนอเท่านั้น (AI ใส่มา = ถูกลบ — ดู tools.ts propose_plan) */
+export const UNIT_UNPICKED = "unitUnpicked";
+export const SERVER_PINS = ["unitId", "orderId", "enrollmentId", UNIT_UNPICKED] as const;
 const ASK_AGAIN = " · ใบนี้แก้ชื่อสาขาไม่ได้ ให้สั่งใหม่พร้อมชื่อสาขาเต็ม";
 
 /** AIGAP ก16 ▸ สาขาของข้อเสนอ = สาขาที่ "คนกดยืนยัน" กดปุ่มเดียวกันบนเว็บได้ (`canAtUnit`) — เลือกไม่ได้ = UnitNotChosen ◂ */
 async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kind: string, payload: Record<string, unknown>): Promise<{ id: string; name: string }> {
   if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
+  // การ์ดของใบนี้เขียนไว้ว่ายังไม่ได้เลือกสาขา (pos_create_sale) ⇒ ไม่เลือกให้ใหม่ตามสิทธิ์คนกด
+  if (payload[UNIT_UNPICKED] === true) throw new UnitNotChosen(`ใบนี้ยังไม่ได้เลือก${UNIT_KINDS[kind]!.label} เพราะไม่พบชื่อสาขาตั้งแต่ตอนเสนอ — ให้สั่งใหม่พร้อมชื่อสาขาเต็ม`);
   const r = await chooseUnit(tenantId, kind, payload, (unitId) => canAtUnit(m, kind, unitId), ASK_AGAIN);
   if (r.total === 0 && m.role === "OWNER") throw new UnitNotChosen(`ยังไม่มี${UNIT_KINDS[kind]!.label}ในร้าน`); // เจ้าของเห็นทุกสาขา = ไม่มีจริง (ข้อความเดิม)
   if (!r.unit) throw new UnitNotChosen(r.note);
@@ -2068,11 +2077,12 @@ async function assertOneUnit(tenantId: string, what: string, rows: { unitId: str
   if (new Set(units.map((u) => u.name.trim())).size === 1) {
     throw new UnitNotChosen(`${what} มีในหลายสาขาที่ชื่อเหมือนกัน ("${units[0]?.name}") จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง`, true);
   }
-  throw new RowInManyUnits(`${what} มีในหลายสาขา จึงเลือกให้ไม่ได้ กรุณาระบุสาขา — ที่มี: ${units.map((u) => u.name).join(", ")}`);
+  throw new UnitNotChosen(`${what} มีในหลายสาขา จึงเลือกให้ไม่ได้ กรุณาระบุสาขา — ที่มี: ${units.map((u) => u.name).join(", ")}`, false, ASK_AGAIN);
 }
 
-/** แถวตรงกันหลายสาขา — ระบุสาขาแล้วเลือกได้ */
-class RowInManyUnits extends UnitNotChosen {}
+/** รายชื่อในข้อความกำกวม — ไม่เกิน 5 · เบอร์/อีเมลในชื่อถูกปิด (ตัวเดียวกับการ์ด) */
+const fewNames = (names: string[]): string => `${names.slice(0, 5).map((n) => String(crmSvc.crmApi.maskPiiDeep(n))).join(", ")}${names.length > 5 ? ` และอีก ${names.length - 5} รายการ` : ""}`;
+const REDO = " · ใบนี้แก้ข้อมูลไม่ได้ ให้สั่งใหม่";
 
 async function findShopOrder(tenantId: string, payload: Record<string, unknown>, can: CanUnit): Promise<{ id: string; unitId: string; status: string }> {
   const code = String(payload.orderCode ?? "").trim();
@@ -2084,31 +2094,44 @@ async function findShopOrder(tenantId: string, payload: Record<string, unknown>,
   return rows[0]!; // รหัสไม่ซ้ำในสาขาเดียว (@@unique([unitId, code]))
 }
 
-/** `soon` = การสมัครที่ขั้นก่อนหน้าของแผนเดียวกันกำลังจะสร้าง (ตรวจแผนก่อนเริ่ม) — นับเหมือนแถวที่มีอยู่แล้ว */
-type SoonEnrollment = { id: string; unitId: string; studentName: string; studentPhone: string };
-async function findEnrollment(tenantId: string, payload: Record<string, unknown>, can: CanUnit, soon: SoonEnrollment[] = []): Promise<{ id: string; unitId: string; studentName: string }> {
+/** `soon` = การสมัครที่ขั้นก่อนหน้าของแผนเดียวกันกำลังจะสร้าง (ตรวจแผนก่อนเริ่ม · id ว่าง) — นับเหมือนแถวที่มีอยู่แล้ว */
+type Enrollment = { id: string; unitId: string; studentName: string; studentPhone: string; priceSatang: number; course: string; className: string };
+async function findEnrollment(tenantId: string, payload: Record<string, unknown>, can: CanUnit, soon: Enrollment[] = []): Promise<Enrollment> {
+  const enrollmentId = typeof payload.enrollmentId === "string" ? payload.enrollmentId : ""; // เซิร์ฟเวอร์ตรึงตอนเสนอ
   const phone = String(payload.studentPhone ?? "").trim();
   const name = String(payload.studentName ?? "").trim();
+  const course = String(payload.courseName ?? "").trim();
   if (!phone && !name) throw new UnitNotChosen("ต้องระบุชื่อหรือเบอร์นักเรียน");
-  // เบอร์ก่อน ชื่อรอง · ENROLLED ล่าสุดก่อน
-  const found = await prisma.schoolEnrollment.findMany({
-    where: {
-      tenantId,
-      status: "ENROLLED",
-      ...(phone ? { studentPhone: { contains: phone } } : { studentName: { contains: name } }),
-    },
-    orderBy: { createdAt: "desc" },
-    select: { id: true, unitId: true, studentName: true, studentPhone: true },
-  });
-  found.unshift(...soon.filter((r) => (phone ? r.studentPhone.includes(phone) : r.studentName.includes(name))));
-  const rows = await rowsInReach(tenantId, payload, found, can);
-  if (rows.length === 0) throw new UnitNotChosen(`ไม่พบการสมัครที่รอชำระของ ${phone || name}`);
-  const distinct = new Set(rows.map((r) => `${r.studentName}|${r.studentPhone}`));
-  if (distinct.size > 1) {
-    const who = [...distinct].map((d) => d.split("|")[0]).join(", ");
-    throw new UnitNotChosen(`มีนักเรียนหลายคนที่ตรง กรุณาระบุเบอร์ให้ชัด — ${who}`);
+  // มีทั้งเบอร์และชื่อ = ต้องตรงทั้งคู่ (พี่น้องใช้เบอร์ผู้ปกครองเดียวกัน) · เฉพาะที่ยังรอชำระ
+  const found = (
+    await prisma.schoolEnrollment.findMany({
+      where: {
+        tenantId,
+        status: "ENROLLED",
+        ...(enrollmentId ? { id: enrollmentId } : { ...(phone ? { studentPhone: { contains: phone } } : {}), ...(name ? { studentName: { contains: name } } : {}) }),
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, unitId: true, studentName: true, studentPhone: true, priceSatang: true, class: { select: { name: true, course: { select: { name: true } } } } },
+    })
+  ).map(({ class: c, ...r }) => ({ ...r, course: c.course.name, className: c.name }));
+  if (!enrollmentId) found.unshift(...soon.filter((r) => r.studentPhone.includes(phone) && r.studentName.includes(name)));
+  let rows = await rowsInReach(tenantId, payload, found, can);
+  const who = [name, phone].filter(Boolean).join(" ");
+  if (!enrollmentId) {
+    const exact = name ? rows.filter((r) => r.studentName.trim() === name) : [];
+    if (exact.length > 0) rows = exact;
+    if (course) rows = rows.filter((r) => r.course.includes(course) || r.className.includes(course) || (!r.id && course.includes(r.course))); // แถวที่ยังไม่เกิด: ชื่อคอร์สมาจากคำที่ AI พิมพ์ (บางส่วนได้)
   }
-  await assertOneUnit(tenantId, `การสมัครที่รอชำระของ ${phone || name}`, rows);
+  if (rows.length === 0) throw new UnitNotChosen(`ไม่พบการสมัครที่รอชำระของ ${who}${course ? ` คอร์ส "${course}"` : ""}`);
+  const people = new Map(rows.map((r) => [`${r.studentName}|${r.studentPhone}`, r]));
+  if (people.size > 1) {
+    const samePhone = new Set(rows.map((r) => r.studentPhone)).size === 1;
+    throw new UnitNotChosen(`มีนักเรียนหลายคนที่ตรง กรุณาระบุ${samePhone ? "ชื่อนักเรียนและคอร์ส" : "ทั้งชื่อและเบอร์"}ให้ชัด — ${fewNames([...people.values()].map((r) => r.studentName))}`, false, REDO);
+  }
+  await assertOneUnit(tenantId, `การสมัครที่รอชำระของ ${who}`, rows);
+  if (rows.length > 1) {
+    throw new UnitNotChosen(`${fewNames([rows[0]!.studentName])} ค้างชำระหลายคอร์ส จึงเลือกให้ไม่ได้ กรุณาระบุชื่อคอร์สหรือรอบเรียน (ถ้าชื่อเหมือนกันให้รับเงินจากหน้าโรงเรียน) — ${fewNames(rows.map((r) => `${r.course} · ${r.className}`))}`, false, REDO);
+  }
   return rows[0]!;
 }
 
@@ -2143,8 +2166,7 @@ async function findTicketOrder(tenantId: string, payload: Record<string, unknown
   const rows = same.filter((r) => r.status === "PENDING");
   if (rows.length === 0) throw new UnitNotChosen("ไม่พบออเดอร์ตั๋วที่รอชำระตามที่ระบุ");
   if (rows.length > 1) {
-    const list = rows.slice(0, 5).map((r) => `${r.orderNo} (${r.buyerName} · ${r.event.name})`).join(", ");
-    throw new UnitNotChosen(`มีหลายออเดอร์ที่ตรง กรุณาระบุเลขที่ออเดอร์ให้ชัด — ${list}`);
+    throw new UnitNotChosen(`มีหลายออเดอร์ที่ตรง กรุณาระบุเลขที่ออเดอร์ให้ชัด — ${fewNames(rows.map((r) => `${r.orderNo} (${r.buyerName} · ${r.event.name})`))}`, false, REDO);
   }
   return rows[0]!;
 }
@@ -2172,19 +2194,40 @@ type RowKind = keyof typeof ROW_KINDS;
 const isRowKind = (kind: string): kind is RowKind => Object.prototype.hasOwnProperty.call(ROW_KINDS, kind);
 
 /** แถวของข้อเสนอที่ "คนกดยืนยัน" ทำได้ — ไม่พบ/ทำไม่ได้/กำกวม = UnitNotChosen */
-async function confirmerRow<K extends RowKind>(tenantId: string, m: MembershipCtx | undefined, kind: K, payload: Record<string, unknown>): Promise<Awaited<ReturnType<(typeof ROW_KINDS)[K]>>> {
+async function confirmerRow<K extends RowKind>(tenantId: string, m: MembershipCtx | undefined, kind: K, payload: Record<string, unknown>, soon: Enrollment[] = []): Promise<Awaited<ReturnType<(typeof ROW_KINDS)[K]>>> {
   if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
   try {
-    return (await ROW_KINDS[kind](tenantId, payload, (unitId) => canAtUnit(m, kind, unitId))) as Awaited<ReturnType<(typeof ROW_KINDS)[K]>>;
+    const can = (unitId: string) => canAtUnit(m, kind, unitId);
+    return (await (kind === "school_mark_paid" ? findEnrollment(tenantId, payload, can, soon) : ROW_KINDS[kind](tenantId, payload, can))) as Awaited<ReturnType<(typeof ROW_KINDS)[K]>>;
   } catch (e) {
-    throw e instanceof RowInManyUnits ? new RowInManyUnits(`${e.message}${ASK_AGAIN}`) : e;
+    throw e instanceof UnitNotChosen && e.again ? new UnitNotChosen(`${e.message}${e.again}`, e.sameName) : e;
   }
 }
 
-/** แถวที่ผู้เสนอเห็น (tools.ts ตรึงสาขา/แถวลงใบ) — ไม่พบ · อยู่สาขาที่เข้าไม่ได้ (ข้อความเดียวกัน) · กำกวม = UnitNotChosen */
-export type ProposerRow = { id: string; unitId: string; ticket?: { orderNo: string; buyerName: string; totalSatang: number; eventName: string } };
-export async function proposerRow(tenantId: string, kind: "shop_confirm_order" | "shop_refund_order" | "school_mark_paid" | "ticket_mark_paid", payload: Record<string, unknown>, can: CanUnit): Promise<ProposerRow> {
-  if (kind !== "ticket_mark_paid") return ROW_KINDS[kind](tenantId, payload, can);
+/** ขั้นก่อนหน้าของแผนที่เป็นการสมัครเรียน → แถวที่กำลังจะเกิด (เลือกสาขาด้วย `can` ของผู้ถาม) */
+type PlanStepLike = { kind: string; payload: unknown };
+const asPayload = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+async function soonEnrollments(tenantId: string, before: readonly PlanStepLike[], can: CanUnit): Promise<Enrollment[]> {
+  const out: Enrollment[] = [];
+  for (const st of before) {
+    if (st.kind !== "school_enroll") continue;
+    const e = asPayload(st.payload);
+    const { unit } = await chooseUnit(tenantId, "school_enroll", e, can);
+    const s = (k: string) => String(e[k] ?? "").trim();
+    if (unit) out.push({ id: "", unitId: unit.id, studentName: s("studentName"), studentPhone: s("studentPhone"), priceSatang: 0, course: s("courseName"), className: s("className") });
+  }
+  return out;
+}
+
+/** แถวที่ผู้เสนอเห็น (tools.ts ตรึงสาขา/แถวลงใบ) — ไม่พบ · อยู่สาขาที่เข้าไม่ได้ (ข้อความเดียวกัน) · กำกวม = UnitNotChosen · id ว่าง = แถวที่ขั้นก่อนหน้าของแผนจะสร้าง */
+export type RowTool = "shop_confirm_order" | "shop_refund_order" | "school_mark_paid" | "ticket_mark_paid";
+export type ProposerRow = { id: string; unitId: string; ticket?: { orderNo: string; buyerName: string; totalSatang: number; eventName: string }; enrollment?: Enrollment };
+export async function proposerRow(tenantId: string, kind: RowTool, payload: Record<string, unknown>, can: CanUnit, before: readonly PlanStepLike[] = []): Promise<ProposerRow> {
+  if (kind === "school_mark_paid") {
+    const e = await findEnrollment(tenantId, payload, can, await soonEnrollments(tenantId, before, can));
+    return { id: e.id, unitId: e.unitId, enrollment: e };
+  }
+  if (kind !== "ticket_mark_paid") return findShopOrder(tenantId, payload, can);
   const t = await findTicketOrder(tenantId, payload, can);
   return { id: t.id, unitId: t.unitId, ticket: { orderNo: t.orderNo, buyerName: t.buyerName, totalSatang: t.totalSatang, eventName: t.event.name } };
 }
@@ -2194,22 +2237,12 @@ export async function proposerRow(tenantId: string, kind: "shop_confirm_order" |
  *   null = ผ่าน หรือ kind นี้ไม่ผูกสาขา · dispatch เลือกซ้ำด้วยตัวเดียวกัน ·
  *   `before` = ขั้นก่อนหน้าของแผนเดียวกัน (รับชำระค่าเรียนของคนที่เพิ่งสมัครในแผน: ตรวจที่สาขาของขั้นสมัครนั้น) ◂
  */
-export async function branchGateNote(tenantId: string, m: MembershipCtx, kind: string, payload: unknown, before: readonly { kind: string; payload: unknown }[] = []): Promise<string | null> {
-  const asPayload = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+export async function branchGateNote(tenantId: string, m: MembershipCtx, kind: string, payload: unknown, before: readonly PlanStepLike[] = []): Promise<string | null> {
   const p = asPayload(payload);
   try {
     // ร้านไม่มีระบบ POS = ให้ dispatch ตอบเรื่องนั้นก่อนเหมือนเดิม
     if (UNIT_KINDS[kind] && (kind !== "pos_create_sale" || (await resolveSystem(tenantId, "POS")))) await confirmerUnit(tenantId, m, kind, p);
-    else if (kind === "school_mark_paid") {
-      const soon: SoonEnrollment[] = [];
-      for (const st of before) {
-        if (st.kind !== "school_enroll") continue;
-        const e = asPayload(st.payload);
-        const { unit } = await chooseUnit(tenantId, "school_enroll", e, (unitId) => canAtUnit(m, "school_enroll", unitId));
-        if (unit) soon.push({ id: "", unitId: unit.id, studentName: String(e.studentName ?? "").trim(), studentPhone: String(e.studentPhone ?? "").trim() });
-      }
-      await findEnrollment(tenantId, p, (unitId) => canAtUnit(m, kind, unitId), soon);
-    } else if (isRowKind(kind)) await confirmerRow(tenantId, m, kind, p);
+    else if (isRowKind(kind)) await confirmerRow(tenantId, m, kind, p, kind === "school_mark_paid" ? await soonEnrollments(tenantId, before, (unitId) => canAtUnit(m, "school_enroll", unitId)) : []);
     return null;
   } catch (e) {
     if (e instanceof UnitNotChosen) return e.message;
