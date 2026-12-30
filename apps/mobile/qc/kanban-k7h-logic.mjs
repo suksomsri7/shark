@@ -2,6 +2,7 @@
 //   จอจริงทั้งจอ (บอร์ด รายการ การ์ด ตั้งค่า แม่แบบ มุมมอง ภาพรวม) ด้วย React จริง แตะปุ่มจริง → ประตูแอป/คำสั่ง/บริการตัวจริงบนฐานในหน่วยความจำ (kanban-shelf-server.mjs)
 //   ของแทนบนจอ: ชิ้นของ React Native · ของกลาง · กระดานลาก (BoardCanvas ⇒ รายการปุ่มธรรมดา ป้อน props ชุดเดียวกัน)
 // รัน (จากรากรีโป): pnpm exec tsx apps/mobile/qc/kanban-k7h-logic.mjs · K5_SRC=<สำเนาที่ใส่บั๊กจงใจ> (ต้องแดง) · ONLY=<คำในชื่อ>
+import "./kanban-clock.mjs";
 import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

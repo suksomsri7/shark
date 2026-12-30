@@ -2,6 +2,7 @@
 //   คำบอก "ครั้งถัดไป" เทียบกับตัวกวาดจริงของเซิร์ฟเวอร์ (sweepRecurringCards · sweepDueSoonReminders) เดินนาฬิกาทีละรอบ cron
 // รัน (จากรากรีโป): pnpm exec tsx apps/mobile/qc/kanban-k7g-logic.mjs
 //   อีกโฟลเดอร์เซิร์ฟเวอร์: SERVER_ROOT=/root/projects/shark-native-kanban TSX_TSCONFIG_PATH=/root/projects/shark-native-kanban/tsconfig.json · K5_SRC=<สำเนาที่ใส่บั๊กจงใจ> (ต้องแดง)
+import { clockBack, clockTo, HOURS } from "./kanban-clock.mjs";
 import { createRequire } from "node:module";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -88,7 +89,7 @@ async function test(name, fn, ms = 30_000) {
   try {
     await Promise.race([fn(), new Promise((_, no) => { t = setTimeout(() => no(new Error("ค้าง")), ms); })]);
     results.push({ name, ok: true }); console.log(`ok    ${name}`);
-  } catch (e) { results.push({ name, ok: false }); console.log(`FAIL  ${name} — ${e.message}`); if (process.env.DEBUG7) console.log(e.stack); } finally { clearTimeout(t); net.hold = null; for (const s of open.splice(0)) await s.unmount(); }
+  } catch (e) { results.push({ name, ok: false }); console.log(`FAIL  ${name} — ${e.message}`); if (process.env.DEBUG7) console.log(e.stack); } finally { clearTimeout(t); clockBack(); net.hold = null; for (const s of open.splice(0)) await s.unmount(); }
 }
 const as = (who) => { globalThis.__who = who; globalThis.__me = { user: { id: who, name: who }, tenants: [] }; };
 async function card(cardId = "k1", cap = 200, sys = "s1") {
@@ -413,8 +414,15 @@ await test("R1-1 ทุกครั้งที่บอกเวลาแบบ
     if (x.sure) { sure++; eq(x.at, got.length ? spoken(got[0]) : null, what); } else { cond++; if (move) throw new Error(`เลื่อนวันแล้วยังมีเงื่อนไข ${what}`); if (!sentBefore) eq(x.at, got.length ? spoken(got[0]) : null, what); }
   } if (sure < 200 || cond < 100) throw new Error(`น้อยไป ${sure} ${cond}`);
 }, 120_000);
-await test("R1-1 ในแผ่นจริง: วันเดิมพรุ่งนี้ = มีเงื่อนไข ทั้งก่อนบันทึกและเปิดใหม่ · เลื่อนไปสัปดาห์หน้า = ไม่มีเงื่อนไข · เลื่อนกลับวันเดิม = มีเงื่อนไข", async () => {
-  Object.assign(row("k1"), { dueAt: new Date(+dueIn(1) + 25_000), reminderMinutesBefore: 1440 }); const told = (await S.call({ method: "GET", path: "/cards/k1" })).json.data.reminderSentAt !== undefined; await board(); const note = () => V.get("kanban.due.remind-note").text; await sheetDue(); await V.tap("kanban.due.remind"); await V.tap("kanban.due.remind.60"); has(note(), IF, "ก่อนบันทึก"); await V.tap("kanban.due.save"); await settle(120); await sheetDue(); await V.tap("kanban.due.remind"); if (told) { if (note().includes(IF)) throw new Error("เซิร์ฟเวอร์บอกว่ายังไม่เตือน ไม่ต้องมีเงื่อนไข"); } else has(note(), IF, "เปิดใหม่"); await V.tap("kanban.due.nextWeek"); await V.tap("kanban.due.remind"); if (!V.has("kanban.due.remind-note")) await V.tap("kanban.due.remind"); if (note().includes(IF)) throw new Error("เลื่อนแล้ว"); await V.tap("kanban.due.tomorrow"); await V.tap("kanban.due.remind"); if (!V.has("kanban.due.remind-note")) await V.tap("kanban.due.remind"); if (!told) has(note(), IF, "กลับ");
+await test("R1-1 ในแผ่นจริง (ตรึงนาฬิกา 05:00 · 11:30 · 19:30): วันเดิมพรุ่งนี้ = มีเงื่อนไขเมื่ออาจเตือนไปแล้ว (เซิร์ฟเวอร์ไม่บอก หรือเพิ่งผ่านรอบ) ทั้งก่อนบันทึกและเปิดใหม่ · เลื่อนไปสัปดาห์หน้า = ไม่มีเงื่อนไข · เลื่อนกลับวันเดิม = เหมือนเดิม", async () => {
+  const note = () => V.get("kanban.due.remind-note").text, fold = async () => { if (!V.has("kanban.due.remind.60")) await V.tap("kanban.due.remind"); };
+  for (const hour of HOURS) {
+    clockTo(hour); db = memoryDb(seed()); useDb(db); Object.assign(row("k1"), { dueAt: new Date(+dueIn(1) + 25_000), reminderMinutesBefore: 1440 }); const told = (await S.call({ method: "GET", path: "/cards/k1" })).json.data.reminderSentAt !== undefined;
+    /** ตั้ง 1 วันก่อน 18:00 ของพรุ่งนี้ = รอบ 18:00 วันนี้ (วินาทีที่เกินดันไปรอบ 19:00) */
+    const ask = (want, what) => eq(note().includes(IF), want, `${hour} ${what}`);
+    const k = await board(); await sheetDue(); await fold(); await V.tap("kanban.due.remind.60"); ask(!told || hour === "19:30", "ก่อนบันทึก"); await V.tap("kanban.due.save"); await settle(120); await sheetDue(); await fold(); ask(!told, "เปิดใหม่ (60 นาที ยังไม่ถึงรอบ)");
+    await V.tap("kanban.due.nextWeek"); await fold(); ask(false, "เลื่อน"); await V.tap("kanban.due.tomorrow"); await fold(); ask(!told, "กลับ"); await k.unmount();
+  }
 });
 await test("M2 ทำซ้ำ + เตือน: เวลาที่บอกว่าใบใหม่จะเตือน = ที่ตัวกวาดจริงส่ง (สร้างตีสาม → เตือนรอบถัดไป) · เตือน 1 ชั่วโมงของกำหนดบ่าย = ไม่มีคำเตือนนี้", async () => {
   for (const [time, min] of [["18:00", 1440], ["18:00", 2880], ["09:30", 1440], ["18:00", 60], ["04:30", 60], ["02:00", 0], ["18:00", 0]]) { db = memoryDb(seed()); useDb(db); solo(); Object.assign(row("k1"), { dueAt: at(`2027-01-14T${time}:00`), reminderMinutesBefore: min, recurrenceRule: "FREQ=DAILY", title: "แม่" }); const born = +at("2027-01-15T03:00:00"); eq(await R.sweepRecurringCards(new Date(born), { parentIds: ["k1"] }), 1, "สร้าง"); const c = db.T.kanbanCard.find((x) => x.recurrenceParentId === "k1"); for (const f of ["completedAt", "reminderSentAt", "mirrorOfId", "assigneeUserId"]) c[f] ??= null; c.status ??= "ACTIVE"; const got = await hist(c.id, born + 60_000, born + 30 * HOUR); const late = F.bornLate(+at(`2027-01-14T${time}:00`), min), told = (await S.call({ method: "GET", path: "/cards/k1" })).json.data.reminderSentAt; const x = F.repeatLate(+at(`2027-01-14T${time}:00`), min, told, "th");
