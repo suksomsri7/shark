@@ -174,11 +174,22 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     </Animated.View>
   );
 
-  if (sysState.loading) return <View style={styles.fill}>{bar}<Loading testID="member.home.loading" label={t("loading")} /></View>;
+  // ทางถอย "เปิดแบบเว็บ" ใช้ได้ทุกสถานะของจอ รวมตอนโหลด/โหลดระบบไม่ได้ (ยังไม่รู้ระบบ = หน้าหลักของร้าน แบบเดียวกับบอร์ดงาน/CRM)
+  const menuBox = menu ? (
+    <Animated.View pointerEvents="box-none" style={[styles.menuWrap, wide ? styles.menuWide : styles.menuPhone, col]}>
+      <Glass pad={false} style={styles.menu}>
+        {systemId ? <Row first chevron={false} testID="member.home.gift" title={t("giftTitle")} onPress={() => (setMenu(false), onGift(systemId))} /> : null}
+        <Row first={!systemId} chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
+      </Glass>
+    </Animated.View>
+  ) : null;
+
+  if (sysState.loading) return <View style={styles.fill}>{bar}{menuBox}<Loading testID="member.home.loading" label={t("loading")} /></View>;
   if (!systemId) {
     return (
       <View style={styles.fill}>
         {bar}
+        {menuBox}
         {sysState.error ? <Animated.View style={[styles.pad, col]}><LoadError testID="member.home.load-error" message={mbErrorText(sysState.error)} onRetry={sysState.reload} /></Animated.View> : <Empty testID="member.home.no-system" title={t("noSystem")} sub={t("noSystemSub")} />}
       </View>
     );
@@ -190,14 +201,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
   return (
     <View style={styles.fill}>
       {bar}
-      {menu ? (
-        <Animated.View pointerEvents="box-none" style={[styles.menuWrap, wide ? styles.menuWide : styles.menuPhone, col]}>
-          <Glass pad={false} style={styles.menu}>
-            <Row first chevron={false} testID="member.home.gift" title={t("giftTitle")} onPress={() => (setMenu(false), onGift(systemId))} />
-            <Row chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
-          </Glass>
-        </Animated.View>
-      ) : null}
+      {menuBox}
       <Animated.View style={[styles.pad, col]}>
         <Glass pad={false} radius={22} style={styles.search}>
           <Icon name="search" size={20} color={c.iconDim} />
