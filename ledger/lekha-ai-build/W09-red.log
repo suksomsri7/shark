@@ -1,0 +1,68 @@
+━━ qc-lekha-ai-report ━━
+  (ยังไม่มี report.ts) Error: Cannot find package '@/lib' imported from /root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai
+(node:1795283) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+── LAI-9.1 · เปิดเรื่องพร้อมข้อมูลประกอบ ──
+  ❌ [LAI-9.1a] ตอบ 200 เลขเรื่อง duplicate=false · source APP · หมวด bug · ผู้แจ้งถูกคน — ได้ [{"status":400,"j":{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}},null]
+  ❌ [LAI-9.1b] ข้อความแรก = ที่ผู้ใช้พิมพ์ + จอ/ระบบ/รุ่นแอป/เวลาไทย (รหัสในที่อยู่จอถูกแทนด้วย [id]) — ได้ 
+  ❌ [LAI-9.1c] ไม่มีชื่อระบบที่ร้านตั้ง (อาจเป็นชื่อคน) ในข้อมูลประกอบ — ได้ 
+  ❌ [LAI-9.1d] ทีมงานเห็นเรื่องนี้ในรายการหลังบ้าน — ได้ 
+  ❌ [LAI-9.1e] ผู้แจ้งเปิดเรื่องอ่านได้ทางเส้นเดิม — ได้ {"status":404,"j":{"error":"not_found","message":"ไม่พบเรื่องนี้"}}
+
+── LAI-9.2 · คำสั่งไม่ถูกแนบเอง ──
+  ✅ [LAI-9.2a] ส่งคำสั่ง/ชื่อหน้า/บทสนทนามาในข้อมูลประกอบโดยไม่มีเครื่องหมายว่าผู้ใช้เลือก = 400 ไม่เปิดเรื่อง
+  ❌ [LAI-9.2b] มีบทสนทนาเดิมอยู่ในร้าน: เรื่องแจ้งปัญหาไม่มีเนื้อคำถามนั้นเลย — ได้ []
+  ❌ [LAI-9.2c] ดูตัวอย่างก่อนส่ง: ได้บรรทัดที่จะแนบ (ปิดเบอร์แล้ว) ไม่เปิดเรื่อง — ได้ null
+  ❌ [LAI-9.2d] ตัวคุมบวก: ผู้ใช้เลือกแนบ = มีคำสั่ง (เบอร์/อีเมลถูกปิด) พร้อมป้ายว่าผู้แจ้งเลือกแนบ — ได้ 
+
+── LAI-9.3 · สิทธิ์ + ข้อมูลส่วนบุคคล ──
+  ❌ [LAI-9.3a] systemId ของร้านอื่น = ตัดทิ้ง เปิดเรื่องได้ตามปกติ — ได้ ไม่สำเร็จ {"status":400,"j":{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}}
+  ❌ [LAI-9.3b] ชิ้นที่พนักงานไม่มีสิทธิ์เห็น = ไม่แนบ · เจ้าของ (มีสิทธิ์) = แนบชนิด+รหัส ไม่มีชื่อลูกค้า — ได้ ["ไม่สำเร็จ {\"status\":400,\"j\":{\"error\":\"invalid\",\"message\":\"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง\"}}","ไม่สำเร็จ {\"status\":400,\"j\":{\"error\":\"invalid\",\"message\":\"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง\"}}"]
+  ✅ [LAI-9.3c] ที่อยู่จอ/ชื่อระบบที่มีเบอร์หรือชื่อคน = ไม่หลุดเข้าเรื่อง
+  ❌ [LAI-9.3d] จองานบุคคล: ไม่แนบคำสั่งแม้เลือก (กติกาเดียวกับทางแจ้งของ AI ภายนอก) และบอกว่าไม่แนบ — ได้ ไม่สำเร็จ {"status":400,"j":{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}}
+  ✅ [LAI-9.3e] รุ่นแอป/แพลตฟอร์มรูปผิด = 400
+  ❌ [LAI-9.3f] รหัสงานของคนอื่น = ตัดทิ้ง · ของตัวเอง = แนบ — ได้ ["ไม่สำเร็จ {\"status\":400,\"j\":{\"error\":\"invalid\",\"message\":\"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง\"}}","ไม่สำเร็จ {\"status\":400,\"j\":{\"error\":\"invalid\",\"message\":\"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง\"}}"]
+
+── LAI-9.4 · กันแจ้งซ้ำ ──
+  ❌ [LAI-9.4a] ส่งเรื่องเดียวกันพร้อมกัน 4 ครั้ง = 1 เรื่อง 1 ข้อความ · duplicate=false หนึ่งครั้ง — ได้ [[400,{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}],[400,{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}],[400,{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}],[400,{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}]]
+  ❌ [LAI-9.4b] ส่งซ้ำทีหลัง = เรื่องเดิม ไม่เพิ่มข้อความ (หัวเรื่องต่างแค่ช่องว่าง) — ได้ {"status":400,"j":{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}}
+  ❌ [LAI-9.4c] หัวเรื่องเดิม รายละเอียดใหม่ = ต่อเข้าเรื่องเดิม ไม่หาย — ได้ {"status":400,"j":{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}}
+  ❌ [LAI-9.4.throw] กลุ่มนี้ต้องไม่โยน error — ได้ PrismaClientValidationError: 
+Invalid `prisma.supportCase.update()` invocation in
+/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-report.mts:131:30
+
+  128 chk("LAI-9.4b", "ส่งซ้ำทีหลัง = เรื่องเดิม ไม่เพิ่มข้อความ (หัวเรื่องต่างแค่ช่องว่าง)", again.j.id === id && again.j.duplicate === true && (await msgs(id)).length === 1, again);
+  129 const more = await post(H.staff, { ...B, body: "พิมพ์ใบเสร็จไม่ออก\nลองเครื่องพิมพ์อีกตัวแล้ว" });
+  130 chk("LAI-9.4c", "หัวเรื่องเดิม รายละเอียดใหม่ = ต่อเข้าเรื่องเดิม ไม่หาย", more.j.id === id && more.j.duplicate === true && (await msgs(id)).length === 2 && (await msgs(id))[1]!.body.includes("อีกตัวแล้ว"), more);
+→ 131 await prisma
+
+── LAI-9.5 · คนอื่น/ร้านอื่นมองไม่เห็น ──
+  ❌ [LAI-9.5a] เรื่องเดียวกันของคนละคน/คนละร้าน = คนละเรื่อง ไม่บอกว่ามีคนแจ้งแล้ว — ได้ [{"status":400,"j":{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}},{"status":400,"j":{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}},{"status":400,"j":{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง"}}]
+  ❌ [LAI-9.5b] พนักงานเห็นเฉพาะของตัวเอง · เจ้าของเห็นทั้งร้าน (เดิม) · ร้านอื่นไม่เห็น — ได้ [0,0,0,0]
+  ✅ [LAI-9.5c] เปิดเรื่องของคนอื่น/ร้านอื่นด้วยรหัส = 404
+
+── LAI-9.6 · ของเดิมไม่เปลี่ยน ──
+  ✅ [LAI-9.6a] ไม่ส่ง context: คำตอบมีแค่ id/caseNo/caseNoText · ส่งสองครั้ง = สองเรื่อง · ข้อความตรงที่พิมพ์ทุกตัว
+  ✅ [LAI-9.6b] ส่ง id/appendix เองจากแอป = 400
+
+── LAI-9.7 · ร่างจากทำไม่ได้ ──
+  ❌ [LAI-9.7a] ไม่มีสิทธิ์/ร้านไม่ได้เปิดระบบ/เหตุไม่รู้จัก = ไม่มีร่าง — ได้ [null,null,null,null]
+  ❌ [LAI-9.7b] ทำไม่ได้ = หมวดขอฟีเจอร์ · เครื่องมือล้มซ้ำ = หมวดบั๊ก พร้อมชื่อเครื่องมือ — ได้ [null,null]
+  ❌ [LAI-9.7c] 🔴 หัวเรื่อง/เนื้อ/ข้อมูลประกอบของร่างไม่มีคำสั่ง — คำสั่งอยู่ในช่องเลือกแนบแยก ปิดเบอร์แล้ว — ได้ [null,null]
+  ❌ [LAI-9.7d] เครื่องมืองานบุคคลที่เป็นเรื่องส่วนตัว = ไม่เสนอแนบคำสั่ง — ได้ 
+  ❌ [LAI-9.7e] ร่างไม่เขียนฐาน · ส่งร่างผ่านเส้นเปิดเรื่องได้ทั้งแนบและไม่แนบคำสั่ง (คนละคำสั่ง = คนละเรื่อง) — ได้ [{"status":400,"j":{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง","field":"subject"}},{"status":400,"j":{"error":"invalid","message":"ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง","field":"subject"}}]
+  ✅ [LAI-9.8] ไม่มีการเรียกเครือข่าย (ไม่มีโมเดล ไม่มี push จริง)
+
+===== QC Lekha AI W09 แจ้งปัญหา =====
+ผ่าน 7/30
+JSON_SUMMARY {"total":30,"passed":7,"findings":["LAI-9.1a","LAI-9.1b","LAI-9.1c","LAI-9.1d","LAI-9.1e","LAI-9.2b","LAI-9.2c","LAI-9.2d","LAI-9.3a","LAI-9.3b","LAI-9.3d","LAI-9.3f","LAI-9.4a","LAI-9.4b","LAI-9.4c","LAI-9.4.throw","LAI-9.5a","LAI-9.5b","LAI-9.7a","LAI-9.7b","LAI-9.7c","LAI-9.7d","LAI-9.7e"]}
+━━ qc-lekha-ai-report รหัสออก=1 ━━
+studio-run: จบ · ทาง=studio โหมด=qc รหัสออก=1 · คำสั่ง=16วิ เตรียม=10วิ รวม=139วิ · หน่วยความจำสูงสุด=1193MB (รวมแคชไฟล์ 2951MB) · โหลด 1.77→1.81
