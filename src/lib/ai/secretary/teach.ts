@@ -331,7 +331,7 @@ async function rebuiltSummary(ctx: ConvCtx, actor: AiMemberActor, row: { kind: s
   } catch (e) {
     await logOps("WARN", "ai", "secretary.teach: สร้างคำสรุปใหม่หลังแก้ไม่สำเร็จ — ใช้รายละเอียดจากค่าที่แก้แทน", { tenantId: ctx.tenantId, detail: String(e).slice(0, 300) }).catch(() => {});
   }
-  return safeCardSummary(text ?? [op.label, ...detailLines({ ...params, ...input }, new IdNameMap()).map((d) => `${d.label}: ${d.value}`)].join("\n"), { ...payload, input }, row.kind.startsWith("crm."));
+  return safeCardSummary(text ?? [op.label, ...detailLines({ ...params, ...input }, new IdNameMap()).map((d) => `${d.label}: ${d.value}`)].join("\n"), { ...payload, input }, row.kind.startsWith("crm.") || row.kind.startsWith("member.")); // การ์ดของสองโมดูลนี้ (รวมทางสำรองจาก detailLines) ทุกค่าเป็นบรรทัดเดียวแล้ว ⇒ ไม่ต่อบรรทัดเข้าหัว
 }
 
 export async function editProposal(

@@ -18,6 +18,9 @@ const child = process.argv[2] === "--child";
 if (!child) ((await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => unknown }).loadQcEnv();
 /** ตั้งใจเขียน: งานบุคคลจดว่าใครเปิดดูเงินเดือน (บันทึกการดู) · ถังนับอัตราการเรียก */
 const ALLOWED_TABLES = new Set(["AuditLog", "ChatRateBucket"]);
+/** ตัวนับเพดานอัตราของเครื่องมืออ่าน (ยกเว้นแบบแคบ รายเครื่องมือ รายคำสั่ง SQL): `giftcards.balance` นับการค้นเลขบัตรกันไล่เดา
+ *  (`countCardLookup` → `checkRateLimitDb("member:app-giftcard:…")` เก็บตัวนับเป็นแถว OpsEvent · ไม่มีเลขบัตร/ข้อมูลลูกค้าในแถว) — การเขียนอื่นของเครื่องมือนี้ยังต้องแดง */
+const RATE_COUNTER_WRITES: Record<string, Set<string>> = { "member:giftcards.balance": new Set(["insert into OpsEvent"]) };
 /** `proposes` = เครื่องมือที่ผลคือชุดข้อเสนอ (`tool.batch`) — เขียนได้เฉพาะ AiProposal ซึ่งคนต้องกดยืนยันอยู่ดี */
 type Job = { name: string; id: string; module: string; tier: number | null; proposes: boolean; args: Any[] };
 /** ไม่ตอบผลสำเร็จโดยตั้งใจ (ปฏิเสธก่อนถึงข้อมูล) — นับเป็นอธิบายได้ */
@@ -241,7 +244,7 @@ try {
   const wrote: string[] = [];
   const wroteDeclared: string[] = [];
   for (const [n, xs] of byName) {
-    const w = [...new Set(xs.flatMap((x) => x.writes as string[]))].filter((s) => !ALLOWED_TABLES.has(s.split(" ").pop()!) && !(jobOf.get(n)!.proposes && s === "insert into AiProposal"));
+    const w = [...new Set(xs.flatMap((x) => x.writes as string[]))].filter((s) => !ALLOWED_TABLES.has(s.split(" ").pop()!) && !(jobOf.get(n)!.proposes && s === "insert into AiProposal") && !RATE_COUNTER_WRITES[`${jobOf.get(n)!.module}:${jobOf.get(n)!.id}`]?.has(s));
     if (w.length === 0) continue;
     const j = jobOf.get(n)!;
     (j.tier === 2 ? wroteDeclared : wrote).push(`${j.module}:${j.id} → ${w.join(", ")}`);

@@ -5,12 +5,13 @@
 // ⇒ ยกขึ้นมาเป็นบริการของโมดูลตัวหนึ่ง เพื่อให้ op ของ API ไม่ต้องยิง prisma เอง (F2/F5)
 //
 // 🔴 ด่านสิทธิ์ = ด่านเดียวกับหน้า 360: มองไม่เห็นสมาชิกคนนี้ (คนละร้าน/นอกสาขาที่ดูแล) = 404
-//    ⇒ ใช้ `briefFor` เป็นตัวตัดสิน "เห็นไหม" (มันกรองตามขอบเขตสาขาของ actor ให้แล้ว)
+//    ⇒ ใช้ `loadVisibleMember` เป็นตัวตัดสิน "เห็นไหม" · เห็นเพราะสวิตช์ (`own: false`) = ปิดบังเบอร์/อีเมลในข้อความ และไม่ส่ง `data` ดิบ
 
 import { prisma } from "./db";
 import { canReadMember, type MemberActor } from "./access";
-import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
-import { briefFor, type MemberCtx } from "./profile";
+import { MemberForbiddenError, MemberInputError } from "./errors";
+import { loadVisibleMember, type MemberCtx } from "./profile";
+import { maskContactText } from "./contact-mask";
 
 export type MemberActivityDto = {
   id: string;
@@ -73,8 +74,7 @@ export async function listActivity(
     throw new MemberForbiddenError("บัญชีของคุณยังไม่ได้รับสิทธิ์เข้าโมดูลสมาชิก — ขอสิทธิ์จากเจ้าของร้านก่อน");
   }
   // เห็นสมาชิกคนนี้ไหม (ขอบเขตสาขา/ร้าน) — ไม่เห็น = ไม่พบ เสมอ (§6.4)
-  const [brief] = await briefFor(ctx, actor, [customerId]);
-  if (!brief) throw new MemberNotFoundError();
+  const { own } = await loadVisibleMember(ctx, actor, customerId);
 
   const take = opts.take ?? 20;
   if (!Number.isInteger(take) || take < 1) throw new MemberInputError("จำนวนต่อหน้าต้องเป็นจำนวนเต็มมากกว่า 0");
@@ -107,8 +107,8 @@ export async function listActivity(
       at: r.createdAt,
       module: r.module,
       type: r.type,
-      summary: r.summary,
-      data: objectOf(r.data),
+      summary: own ? r.summary : maskContactText(r.summary),
+      data: own ? objectOf(r.data) : null,
       refType: r.refType,
       refId: r.refId,
       unitId: r.unitId,
