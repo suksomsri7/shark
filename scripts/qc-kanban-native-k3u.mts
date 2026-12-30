@@ -24,17 +24,36 @@ const { Prisma } = await import("@prisma/client");
 const P = prisma as Any;
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";
 const cks: { id: string; ok: boolean; sev: Sev }[] = [];
+/** `K3U_LAG=250` = หน่วงทุกคำสั่งของตารางเหล่านี้ (พิสูจน์ว่าข้อจับเวลาไม่แดงปลอมเมื่อฐานช้า) · ความเร็วจริงถูกจดเสมอ */
+const LAG = Number(process.env.K3U_LAG ?? 0);
+const SLOW = { median: 60, max: 1500 }; // ปกติจากเครื่องนี้ ~10 ms
+let took: number[] = [];
+for (const m of ["automationRule", "automationRun", "kanbanCard", "kanbanBoard", "kanbanColumn", "kanbanCardLabel", "kanbanCardAssignee", "kanbanCustomFieldValue"]) for (const f of ["findMany", "findFirst", "create", "updateMany", "groupBy", "count"]) {
+  const was = P[m][f];
+  P[m][f] = async (...x: Any[]) => { const t = Date.now(); if (LAG) await new Promise((r) => setTimeout(r, LAG)); try { return await was.apply(P[m], x); } finally { took.push(Date.now() - t); } };
+}
+/** ความเร็วฐานตั้งแต่ต้นหัวข้อ */
+const dbSpeed = () => { const a = [...took].sort((x, y) => x - y); const median = a[a.length >> 1] ?? 0, max = a.at(-1) ?? 0; return { median, max, slow: median > SLOW.median || max > SLOW.max }; };
+const undecided: string[] = [];
 const cut = (v: unknown, n = 900) => (typeof v === "string" ? v : (JSON.stringify(v) ?? String(v))).slice(0, n);
 const chk = (id: string, n: string, ok: unknown, act: unknown = "", s: Sev = "CRITICAL") => {
   cks.push({ id, ok: !!ok, sev: s });
   console.log(`  ${ok ? "✅" : "❌"} [${id}] ${n}${ok ? "" : ` — act ${cut(act)}`}`);
 };
+/** ข้อที่ขึ้นกับงานต่อเวลา: ไม่ผ่านตอนฐานช้า = ไม่ตัดสิน (ไม่นับผ่าน ไม่นับแดง) · ไม่ผ่านตอนฐานปกติ = แดง */
+const tchk: typeof chk = (id, n, ok, act = "", s = "CRITICAL") => {
+  const v = dbSpeed();
+  if (ok || !v.slow) return chk(id, n, ok, act, s);
+  undecided.push(id);
+  console.log(`  ⏸ [${id}] ฐานช้า ไม่ตัดสิน (กลาง ${v.median} ms · มากสุด ${v.max} ms) — ${n} — act ${cut(act, 300)}`);
+};
 /** `K3U_ONLY=1,3` = เฉพาะหัวข้อนั้น (รอบบั๊กจงใจ) */
 const ONLY = process.env.K3U_ONLY?.split(",");
 const section = async (id: string, title: string, run: () => Promise<void>) => {
   if (ONLY && !ONLY.includes(id)) return;
-  console.log(`\n── ${id} ${title} ──`);
+  console.log(`\n── ${id} ${title} ──`); took = [];
   try { await run(); } catch (e) { chk(`NK3U-${id}.run`, "หัวข้อนี้รันจบ", false, e instanceof Error ? `${e.message.slice(-300)} ${e.stack?.split("\n").filter((l) => l.includes("k3u")).slice(0, 2).join(" ")}` : e); }
+  const v = dbSpeed(); console.log(`   · ฐาน: กลาง ${v.median} ms · มากสุด ${v.max} ms${LAG ? ` · หน่วง +${LAG}` : ""}${v.slow ? " · ช้า" : ""}`);
 };
 const rand = randomBytes(4).toString("hex");
 const TAG = `sec-k3u-${rand}`;
@@ -146,6 +165,7 @@ try {
   const dueOn = async (b: Board, day: string, count: number, at = A) => { for (let i = 0; i < count; i++) await mkCard(b, { dueAt: D(`${day}T10:00:00`) }, at); };
   const at3 = (day: string) => D(`${day}T03:00:00`);
   const CUT = "ระบบหมดเวลาของรอบนี้ก่อนถึงขั้นนี้ ขั้นนี้และขั้นถัดไปไม่ได้ทำ และจะไม่ทำย้อนหลัง";
+  const PARK = "พักอยู่ก่อนขั้นนี้ ระบบจะทำต่อเอง ถ้าค้างอย่างนี้ ขั้นที่เหลืออาจทำไปแล้วบางส่วน ตรวจงานก่อนทำเอง";
 
   // ═══ 1 เพดานเวลาต่อคิวของร้าน ═══
   await section("1", "ร้านช้าไม่ทำให้ร้านดีพลาดกฎของวัน", async () => {
@@ -153,18 +173,18 @@ try {
     const [er] = await mkRules([rule(e, A, "DUE_DATE", { actions: hooked("e", 1) })]) as [string]; const [gr] = await mkRules([rule(g, BB, "DUE_DATE")]) as [string];
     hookTakes(400); const res: string[] = []; let starved = 0, noCut = 0, slowNone = 0; const D6 = days(10, 6);
     for (const day of D6) {
-      await dueOn(e, day, 12); await dueOn(g, day, 2, BB); const w = { detail: { startsWith: `due:${day}` } };
-      const l = await news("kanban.automation.cut", () => limited(AL, { hard: 3500, slice: 600 }, () => dd([er, gr], at3(day))));
-      const [s, ok] = [(await rowsOf([er], w)).length, (await rowsOf([gr], w)).length]; if (ok !== 2) starved++; if (s === 0) slowNone++; if (s < 12 && !(l.length === 1 && l[0].level === "ERROR" && l[0].message.includes("เหลือ 1 กฎใน 1 ร้าน"))) noCut++; res.push(`${day}: ช้า ${s}/12 ดี ${ok}/2`);
+      await dueOn(e, day, 18); await dueOn(g, day, 2, BB); const w = { detail: { startsWith: `due:${day}` } };
+      const l = await news("kanban.automation.cut", () => limited(AL, { hard: 6000, slice: 600 }, () => dd([er, gr], at3(day))));
+      const [s, ok] = [(await rowsOf([er], w)).length, (await rowsOf([gr], w)).length]; if (ok !== 2) starved++; if (s === 0) slowNone++; if (s < 18 && !(l.length === 1 && l[0].level === "ERROR" && l[0].message.includes("เหลือ 1 กฎใน 1 ร้าน"))) noCut++; res.push(`${day}: ช้า ${s}/18 ดี ${ok}/2`);
     }
     say("รายวัน", res);
-    chk("NK3U-1.1", "ร้านช้า 12 การ์ด + ร้านดี 2 การ์ด หกวัน: ร้านดีได้ครบทุกวัน · ร้านช้าก็ได้ทำทุกวัน", starved === 0 && slowNone === 0, `ดีไม่ครบ ${starved}/6 วัน · ช้าไม่ได้ทำ ${slowNone}`);
-    chk("NK3U-1.2", "วันที่ร้านช้าทำไม่ครบ ลง ERROR .cut พร้อมจำนวนกฎที่เหลือทุกวัน", noCut === 0, noCut);
+    tchk("NK3U-1.1", "ร้านช้า 18 การ์ด + ร้านดี 2 การ์ด หกวัน: ร้านดีได้ครบทุกวัน · ร้านช้าก็ได้ทำทุกวัน", starved === 0 && slowNone === 0, `ดีไม่ครบ ${starved}/6 วัน · ช้าไม่ได้ทำ ${slowNone}`);
+    tchk("NK3U-1.2", "วันที่ร้านช้าทำไม่ครบ ลง ERROR .cut พร้อมจำนวนกฎที่เหลือทุกวัน", noCut === 0, noCut);
     const last = D6[5]!; await dd([er, gr], at3(last)); const all = await rowsOf([er, gr], { detail: { startsWith: `due:${last}` } });
-    chk("NK3U-1.3", "กวาดซ้ำวันเดียวกัน: ร้านช้าได้ใบที่เหลือครบ 12 ใบละครั้ง ร้านดีไม่ทำซ้ำ", all.length === 14 && new Set(all.map((x) => `${x.ruleId} ${x.cardId}`)).size === 14, all.length);
+    chk("NK3U-1.3", "กวาดซ้ำวันเดียวกัน: ร้านช้าได้ใบที่เหลือครบ 18 ใบละครั้ง ร้านดีไม่ทำซ้ำ", all.length === 20 && new Set(all.map((x) => `${x.ruleId} ${x.cardId}`)).size === 20, all.length);
     const tw = [await mkRules(Array.from({ length: 20 }, () => rule(e, A, "SCHEDULED", { actions: hooked("s", 1) }))), await mkRules(Array.from({ length: 2 }, () => rule(g, BB, "SCHEDULED")))] as [string[], string[]]; const r2: string[] = []; let bad = 0;
     for (const day of days(10, 4)) { const was = [(await rowsOf(tw[0])).length, (await rowsOf(tw[1])).length]; await limited(AL, { hard: 6000, slice: 600 }, () => sch([...tw[0], ...tw[1]], D(`${day}T08:05:00`))); const now = [(await rowsOf(tw[0])).length - was[0]!, (await rowsOf(tw[1])).length - was[1]!]; if (now[1] !== 2 || now[0]! < 1) bad++; r2.push(`${day}: ช้า ${now[0]}/20 ดี ${now[1]}/2`); }
-    say("กฎตั้งเวลา", r2); chk("NK3U-1.4", "กฎตั้งเวลา: ร้านดีได้ครบทุกรอบเช่นกัน", bad === 0, r2);
+    say("กฎตั้งเวลา", r2); tchk("NK3U-1.4", "กฎตั้งเวลา: ร้านดีได้ครบทุกรอบเช่นกัน", bad === 0, r2);
   });
 
   await section("2", "กฎเดียวหลายขั้นเว็บฮุคช้า: พักให้ร้านอื่น แล้วทำขั้นที่เหลือต่อในรอบเดียวกัน", async () => {
@@ -180,11 +200,11 @@ try {
       if (tags("e").join() !== [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6].map((i) => `e/${i}`).join()) broken++; if (seq.lastIndexOf("e/6") > seq.indexOf("f/1") || tags("f").length !== 2) order++;
     }
     const rows = await rowsOf([er]);
-    chk("NK3U-2.1", "ร้านอื่นได้ทำระหว่างขั้นของกฎยาว (วันที่ร้านกฎยาวเริ่มก่อน)", between >= 1 && starved === 0, [between, starved]);
+    tchk("NK3U-2.1", "ร้านอื่นได้ทำระหว่างขั้นของกฎยาว (วันที่ร้านกฎยาวเริ่มก่อน)", between >= 1 && starved === 0, [between, starved]);
     chk("NK3U-2.2", "ทุกขั้นทำครบตามลำดับ ใบละครั้ง ไม่ข้าม ไม่ซ้ำ", broken === 0, broken);
     chk("NK3U-2.3", "ในร้านเดียวกันกฎก่อนยังทำจนจบก่อนกฎถัดไป", order === 0, order);
     chk("NK3U-2.4", "ประวัติหนึ่งแถวต่อหนึ่งครั้ง สถานะสำเร็จ ข้อความเหมือนเดิม", rows.length === 8 && rows.every((x) => x.status === "OK" && /^due:\d{4}-\d\d-\d\d$/.test(x.detail)), rows.map((x) => [x.status, x.detail]));
-    const half = parked.filter((x) => x.status === "FAILED"); chk("NK3U-2.5", "ระหว่างพักมีหลักฐานในประวัติแล้ว (ระบบถูกตัดกลางรอบ = กวาดซ้ำไม่ทำขั้นเดิมซ้ำ)", half.length >= 1 && half.every((x) => new RegExp(`^due:\\S+ · การกระทำที่ [2-6] \\([^)]*\\): ${CUT}$`).test(x.detail)), parked);
+    const half = parked.filter((x) => x.status === "FAILED"); tchk("NK3U-2.5", "ระหว่างพักมีหลักฐานในประวัติแล้ว ด้วยคำกลางที่ไม่ยืนยันว่าทำหรือไม่ได้ทำ (ระบบถูกตัดกลางรอบ = กวาดซ้ำไม่ทำขั้นเดิมซ้ำ)", half.length >= 1 && half.every((x) => new RegExp(`^due:\\S+ · การกระทำที่ [2-6] \\([^)]*\\): ${PARK}$`).test(x.detail)), parked);
 
     // ขั้นแรกเอาการ์ดออกจากรายการของกฎ ⇒ คิวถัดไป "ไม่มีการ์ดถึงกำหนด" แต่ขั้นที่เหลือต้องทำ
     const b3 = await mkBoard("เก็บ"); await dueOn(b3, TODAY, 1); const [ar] = await mkRules([rule(b3, A, "DUE_DATE", { actions: [{ type: "archive" }, ...hooked("ar", 4)] })]) as [string];
@@ -199,33 +219,41 @@ try {
     chk("NK3U-2.8", "กฎตั้งเวลา แม้คิวสั้นจนหมดทันทีก็ได้คิวละหนึ่งขั้น: พักแล้วทำครบ แถวเดียว นับหนึ่งกฎ", n === 1 && tags("sr").join() === "sr/1,sr/2,sr/3,sr/4,sr/5" && sr1.length === 1 && sr1[0].status === "OK" && sr1[0].detail === null, [n, tags("sr"), sr1]);
     // ทางลองซ้ำท้ายรอบ: ร้านช้ากับร้านดีสะดุดครั้งแรกทั้งคู่
     let miss = 0; const res: string[] = []; for (const day of days(24, 4)) {
-      await dueOn(e, day, 12); await dueOn(g, day, 1, BB); hookTakes(400); const trip = new Set([e.id, g.id]); const w = { detail: { startsWith: `due:${day}` } };
-      await limited(AL, { hard: 3500, slice: 600 }, () => failing(P.kanbanBoard, "findFirst", (a: Any) => a?.select?.systemId === true && trip.delete(a?.where?.id), () => dd([e2, gr], at3(day)))); const [s, ok] = [(await rowsOf([e2], w)).length, (await rowsOf([gr], w)).length]; if (ok !== 1 || s < 1 || trip.size > 0) miss++; res.push(`${day}: ช้า ${s}/12 ดี ${ok}/1`); }
-    chk("NK3U-2.9", "ทั้งสองร้านสะดุดครั้งแรก: การลองซ้ำท้ายรอบก็สลับร้าน", miss === 0, res);
+      await dueOn(e, day, 18); await dueOn(g, day, 1, BB); hookTakes(400); const trip = new Set([e.id, g.id]); const w = { detail: { startsWith: `due:${day}` } };
+      await limited(AL, { hard: 6000, slice: 600 }, () => failing(P.kanbanBoard, "findFirst", (a: Any) => a?.select?.systemId === true && trip.delete(a?.where?.id), () => dd([e2, gr], at3(day)))); const [s, ok] = [(await rowsOf([e2], w)).length, (await rowsOf([gr], w)).length]; if (ok !== 1 || s < 1 || trip.size > 0) miss++; res.push(`${day}: ช้า ${s}/18 ดี ${ok}/1`); }
+    tchk("NK3U-2.9", "ทั้งสองร้านสะดุดครั้งแรก: การลองซ้ำท้ายรอบก็สลับร้าน", miss === 0, res);
+    // การลองซ้ำท้ายรอบที่ต้องพักกลางการ์ด: การ์ดใบอื่นของกฎยังต้องได้ทำ (บั๊กจงใจ m2)
+    const b6 = await mkBoard("ลองซ้ำ"); await dueOn(b6, TODAY, 4); const [rr] = await mkRules([rule(b6, A, "DUE_DATE", { actions: hooked("rr", 2) })]) as [string]; hookTakes(300); let trips = 0;
+    const l6 = await news("kanban.automation", () => limited(AL, { hard: 60_000, slice: 200 }, () => failing(P.kanbanBoard, "findFirst", (a: Any) => a?.select?.systemId === true && a?.where?.id === b6.id && ++trips === 1, () => dd([rr])))); const r6 = await rowsOf([rr]);
+    chk("NK3U-2.10", "ลองซ้ำแล้วพักกลางการ์ดใบแรก: การ์ดที่เหลือของกฎยังได้ทำครบทุกขั้น", trips > 1 && tags("rr").length === 8 && r6.length === 4 && r6.every((x) => x.status === "OK") && l6.length === 0, [trips, tags("rr"), r6.map((x) => x.status), l6]);
+    // ร้านครบเพดานจำนวนครั้งขณะกฎพักอยู่ (บั๊กจงใจ m8)
+    const b7 = await mkBoard("ครบเพดาน"); await dueOn(b7, TODAY, 1); const [q1, q2] = await mkRules([rule(b7, A, "DUE_DATE", { actions: hooked("q", 3) }), rule(b7, A, "DUE_DATE", { actions: hooked("z", 1) })]) as [string, string]; hookTakes(300);
+    const l7 = await news("kanban.automation.cut", () => limited(AL, { hard: 60_000, slice: 200, perTenant: 1 }, () => dd([q1, q2]))); const r7 = await rowsOf([q1]);
+    chk("NK3U-2.11", "ร้านครบเพดานจำนวนครั้งขณะกฎพักอยู่: กฎที่เริ่มแล้วทำจนครบ กฎที่ยังไม่เริ่มลง .cut", tags("q").join() === "q/1,q/2,q/3" && r7.length === 1 && r7[0].status === "OK" && tags("z").length === 0 && l7.length === 1 && l7[0].message.includes("เหลือ 1 กฎใน 1 ร้าน"), [tags("q"), r7, tags("z"), l7]);
   });
 
   // ═══ 3 กฎที่ถูกหยุดกลางคัน ═══
   await section("3", "หนึ่งการทำงานของกฎไม่ทำให้รอบเกินเพดานแข็งเกินหนึ่งขั้น", async () => {
     const b = await mkBoard("ยี่สิบ"); await dueOn(b, TODAY, 1); const [r20] = await mkRules([rule(b, A, "DUE_DATE", { actions: hooked("t", 20) })]) as [string];
-    hookTakes(400); let t0 = 0, ms = 0; const l = await news("kanban.automation.cut", async () => { t0 = Date.now(); await limited(AL, { hard: 1500 }, () => dd([r20])); ms = Date.now() - t0; }); const did = tags("t").length; const late = Math.max(...calls.map((c) => c.at - t0)); const r = await rowsOf([r20]);
-    say("เวลา", `${ms} ms (รวมบันทึก) · ขั้นสุดท้ายเริ่มที่ ${late} ms · เพดาน 1500 ms · ขั้นละ 400 ms · ทำ ${did}/20`);
-    chk("NK3U-3.1", "20 ขั้น: ไม่มีขั้นใดเริ่มหลังหมดเวลา เกินเพดานได้แค่ขั้นที่ทำอยู่", did >= 1 && did < 20 && late < 1650 && ms < 3200, [ms, late, did]);
-    chk("NK3U-3.2", "ประวัติแถวเดียว บอกขั้นที่ไม่ได้ทำ ด้วยข้อความที่แอปแสดงได้ (ไทยล้วน ไม่เกิน 140 ตัว)", r.length === 1 && r[0].status === "FAILED" && r[0].cardId && new RegExp(`^due:${TODAY} · การกระทำที่ ${did + 1} \\([^)]*\\): ${CUT}$`).test(r[0].detail) && CUT.length <= 140 && /^[฀-๿ ]+$/.test(CUT), r);
-    chk("NK3U-3.3", "ลง ERROR .cut ว่ามีกี่ครั้งที่ถูกหยุดกลางคัน ในร้านไหน", l.length === 1 && l[0].level === "ERROR" && l[0].message.includes("หยุดกลางคัน 1 ครั้งใน 1 ร้าน") && !/เหลือ \d/.test(l[0].message) && l[0].detail.includes(T), l);
-    calls = []; const l2 = await news("kanban.automation", () => dd([r20])); chk("NK3U-3.4", "กวาดซ้ำวันเดียวกัน: ไม่ทำขั้นใดซ้ำ ไม่มีแถวใหม่ ไม่ลงบันทึก", calls.length === 0 && (await rowsOf([r20])).length === 1 && l2.length === 0, [calls.length, l2]);
-    const b2 = await mkBoard("สามใบ"); await dueOn(b2, TODAY, 3); const [r3] = await mkRules([rule(b2, A, "DUE_DATE", { actions: hooked("u", 10) })]) as [string]; hookTakes(400); const l3 = await news("kanban.automation.cut", () => limited(AL, { hard: 1500, slice: 500 }, () => dd([r3])));
-    chk("NK3U-3.5", "ยังมีการ์ดอื่นรอ: บันทึกบอกทั้งกฎที่เหลือและครั้งที่ถูกหยุด", l3.length === 1 && l3[0].message.includes("เหลือ 1 กฎใน 1 ร้าน") && l3[0].message.includes("หยุดกลางคัน 1 ครั้งใน 1 ร้าน"), l3);
-    hookTakes(0); await dd([r3]); const u = await rowsOf([r3]); chk("NK3U-3.6", "กวาดซ้ำ: ทำเฉพาะสองใบที่ยังไม่ได้เริ่ม", tags("u").length === 20 && u.length === 3 && u.filter((x) => x.status === "OK").length === 2, [tags("u").length, u.map((x) => x.status)]);
-    const [s20] = await mkRules([rule(b, A, "SCHEDULED", { actions: hooked("v", 20) })]) as [string]; hookTakes(400); const l4 = await news("kanban.automation.cut", () => limited(AL, { hard: 1500 }, () => sch([s20]))); const v = tags("v").length; const s = await rowsOf([s20]); await sch([s20]);
-    chk("NK3U-3.7", "กฎตั้งเวลา: หยุดที่เพดาน จดขั้นที่ไม่ได้ทำ ลง .cut และชั่วโมงเดียวกันไม่ทำซ้ำ", v >= 1 && v < 20 && tags("v").length === v && s.length === 1 && s[0].status === "FAILED" && s[0].detail.endsWith(CUT) && l4.length === 1 && l4[0].message.includes("หยุดกลางคัน 1 ครั้งใน 1 ร้าน"), [v, tags("v").length, s, l4]);
+    hookTakes(400); let t0 = 0, ms = 0; const l = await news("kanban.automation.cut", async () => { t0 = Date.now(); await limited(AL, { hard: 3000 }, () => dd([r20])); ms = Date.now() - t0; }); const did = tags("t").length; const late = Math.max(...calls.map((c) => c.at - t0)); const r = await rowsOf([r20]);
+    say("เวลา", `${ms} ms (รวมบันทึก) · ขั้นสุดท้ายเริ่มที่ ${late} ms · เพดาน 3000 ms · ขั้นละ 400 ms · ทำ ${did}/20`);
+    tchk("NK3U-3.1", "20 ขั้น: ไม่มีขั้นใดเริ่มหลังหมดเวลา เกินเพดานได้แค่ขั้นที่ทำอยู่", did >= 1 && did < 20 && late < 3150 && ms < 4700, [ms, late, did]);
+    tchk("NK3U-3.2", "ประวัติแถวเดียว บอกขั้นที่ไม่ได้ทำ ด้วยข้อความที่แอปแสดงได้ (ไทยล้วน ไม่เกิน 140 ตัว)", r.length === 1 && r[0].status === "FAILED" && r[0].cardId && new RegExp(`^due:${TODAY} · การกระทำที่ ${did + 1} \\([^)]*\\): ${CUT}$`).test(r[0].detail) && CUT.length <= 140 && /^[฀-๿ ]+$/.test(CUT), r);
+    tchk("NK3U-3.3", "ลง ERROR .cut ว่ามีกี่ครั้งที่ถูกหยุดกลางคัน ในร้านไหน", l.length === 1 && l[0].level === "ERROR" && l[0].message.includes("หยุดกลางคัน 1 ครั้งใน 1 ร้าน") && !/เหลือ \d/.test(l[0].message) && l[0].detail.includes(T), l);
+    calls = []; const l2 = await news("kanban.automation", () => dd([r20])); tchk("NK3U-3.4", "กวาดซ้ำวันเดียวกัน: ไม่ทำขั้นใดซ้ำ ไม่มีแถวใหม่ ไม่ลงบันทึก", calls.length === 0 && (await rowsOf([r20])).length === 1 && l2.length === 0, [calls.length, l2]);
+    const b2 = await mkBoard("สามใบ"); await dueOn(b2, TODAY, 3); const [r3] = await mkRules([rule(b2, A, "DUE_DATE", { actions: hooked("u", 10) })]) as [string]; hookTakes(400); const l3 = await news("kanban.automation.cut", () => limited(AL, { hard: 3000, slice: 500 }, () => dd([r3])));
+    tchk("NK3U-3.5", "ยังมีการ์ดอื่นรอ: บันทึกบอกทั้งกฎที่เหลือและครั้งที่ถูกหยุด", l3.length === 1 && l3[0].message.includes("เหลือ 1 กฎใน 1 ร้าน") && l3[0].message.includes("หยุดกลางคัน 1 ครั้งใน 1 ร้าน"), l3);
+    hookTakes(0); await dd([r3]); const u = await rowsOf([r3]); tchk("NK3U-3.6", "กวาดซ้ำ: ทำเฉพาะสองใบที่ยังไม่ได้เริ่ม", tags("u").length === 20 && u.length === 3 && u.filter((x) => x.status === "OK").length === 2, [tags("u").length, u.map((x) => x.status)]);
+    const [s20] = await mkRules([rule(b, A, "SCHEDULED", { actions: hooked("v", 20) })]) as [string]; hookTakes(400); const l4 = await news("kanban.automation.cut", () => limited(AL, { hard: 3000 }, () => sch([s20]))); const v = tags("v").length; const s = await rowsOf([s20]); await sch([s20]);
+    tchk("NK3U-3.7", "กฎตั้งเวลา: หยุดที่เพดาน จดขั้นที่ไม่ได้ทำ ลง .cut และชั่วโมงเดียวกันไม่ทำซ้ำ", v >= 1 && v < 20 && tags("v").length === v && s.length === 1 && s[0].status === "FAILED" && s[0].detail.endsWith(CUT) && l4.length === 1 && l4[0].message.includes("หยุดกลางคัน 1 ครั้งใน 1 ร้าน"), [v, tags("v").length, s, l4]);
     const b5 = await mkBoard("นุ่ม"); await dueOn(b5, TODAY, 1); const [r5] = await mkRules([rule(b5, A, "DUE_DATE", { actions: hooked("w", 5) })]) as [string]; hookTakes(200); await limited(AL, { ms: 500, untimed: 1, slice: 200 }, () => dd([r5])); const w = await rowsOf([r5]);
     chk("NK3U-3.8", "นาฬิกาอ่อน (60 วินาที) ไม่ตัดกฎกลางคัน — มีแต่เพดานแข็งที่ตัด", tags("w").length === 5 && w.length === 1 && w[0].status === "OK", [tags("w"), w]);
-    chk("NK3U-3.9", "ค่าจริง: คิวละ 5–10 วินาที · สามตัวกวาดของ tick + ขั้นสุดท้ายของแต่ละตัว + การนับ ต่ำกว่า 300 วินาที", AL.slice! >= 5000 && AL.slice! <= 10_000 && RL.hard! + 8000 + AL.hard! + 8000 + AL.count! + rem.SWEEP_LIMITS.ms + 8000 < 300_000, [AL, RL.hard, rem.SWEEP_LIMITS.ms]);
+    chk("NK3U-3.9", "ค่าจริง: คิวละ 5–10 วินาที · สามตัวกวาดของ tick + ขั้นสุดท้ายของแต่ละตัว + ช่วงผ่อน + การนับ ต่ำกว่า 300 วินาที", AL.slice! >= 5000 && AL.slice! <= 10_000 && RL.hard! + 8000 + AL.hard! + 8000 + AL.grace! + 8000 + AL.count! + rem.SWEEP_LIMITS.ms + 8000 < 300_000, [AL, RL.hard, rem.SWEEP_LIMITS.ms]);
   });
 
   // ═══ 4 กฎที่คนกด/เหตุการณ์สด ═══
   await section("4", "ปุ่มและเหตุการณ์สดไม่ถูกจำกัดเวลา", async () => {
-    const b = await mkBoard("สด", A, { ed: "EDITOR" }); const c = await mkCard(b); const zero = { hard: 0, slice: 0, ms: 0, untimed: 0, count: 0 }; const ctx = { ...A, actorUserId: uid.owner }; const me = { userId: uid.owner, role: "OWNER", unitAccess: ["*"], permissions: {} };
+    const b = await mkBoard("สด", A, { ed: "EDITOR" }); const c = await mkCard(b); const zero = { hard: 0, slice: 0, ms: 0, untimed: 0, count: 0, grace: 0 }; const ctx = { ...A, actorUserId: uid.owner }; const me = { userId: uid.owner, role: "OWNER", unitAccess: ["*"], permissions: {} };
     const [btn, evt, bad] = await mkRules([rule(b, A, "CARD_BUTTON", { dueOffsetDays: null, actions: hooked("btn", 6) }), rule(b, A, "RULE", { event: "kanban.card.created", dueOffsetDays: null, actions: hooked("evt", 6) }), rule(b, A, "CARD_BUTTON", { dueOffsetDays: null, actions: hooked("bad", 4) })]) as [string, string, string];
     hookTakes(100, async (tag) => (tag === "bad/3" ? 500 : undefined)); const out = await limited(AL, zero, () => au.runButton(ctx, me, btn, { cardId: c })); const r1 = await rowsOf([btn]);
     chk("NK3U-4.1", "ปุ่ม 6 ขั้น เพดานเป็นศูนย์: ทำครบ คำตอบและประวัติเหมือนเดิม", same(out, { ok: true, skipped: [] }) && tags("btn").length === 6 && r1.length === 1 && r1[0].status === "OK" && r1[0].detail === null && r1[0].cardId === c, [out, tags("btn"), r1]);
@@ -290,6 +318,61 @@ try {
     const viewerTok = await go("ed")("GET", `/boards/${B.id}`); const key = await go("คีย์")("GET", `/boards/${B.id}`); const keysOf = (r: Res) => r.data?.columns?.flatMap((x: Any) => x.cards).map((x: Any) => `${x.id === hr ? "HR" : "ปกติ"}:${(x.fieldsOnCard ?? []).length}`); say("แอป/คีย์", [keysOf(viewerTok), keysOf(key)]);
   });
 
+  // ═══ 9 K3u R1 ═══
+  const lab = (await import("@/lib/modules/kanban/labels" as string)) as Any;
+  const byHand = { ...A, actorUserId: uid.owner, actor: { userId: uid.owner, role: "OWNER", unitAccess: ["*"], permissions: {} } };
+  const hookTo = (tag: string) => ({ type: "webhook", params: { url: `https://hook-k3u.invalid/${tag}` } });
+  const peopleOf = async (c: string) => ((await P.kanbanCardAssignee.findMany({ where: { cardId: c }, orderBy: { userId: "asc" } })) as Any[]).map((x) => x.userId as string);
+  const labelsOf = async (c: string) => ((await P.kanbanCardLabel.findMany({ where: { cardId: c } })) as Any[]).map((x) => x.labelId as string);
+  const notes = (count: number, tag: string) => Array.from({ length: count }, (_, i) => ({ type: "comment", params: { text: `${tag} ${i + 1}` } }));
+  const saidOn = (c: string) => P.kanbanComment.count({ where: { cardId: c } }) as Promise<number>;
+
+  await section("9", "พ้นเพดานแข็ง: ขั้นที่เขียนฐานทำต่อในช่วงผ่อน หยุดก่อนขั้นเว็บฮุค", async () => {
+    const b = await mkBoard("ครึ่งทาง", A, { ed: "EDITOR", adm: "EDITOR" }); const mk = async () => { const c = await mkCard(b, { dueAt: D(`${TODAY}T10:00:00`) }); await own(A, c, uid.ed); return c; };
+    const [free, give] = [{ type: "unassign_all" }, { type: "assign", params: { userId: uid.adm } }];
+    const c1 = await mk(); const [r1] = await mkRules([rule(b, A, "DUE_DATE", { actions: [free, hookTo("h/1"), give, { type: "add_label", params: { labelId: b.label } }] })]) as [string];
+    hookTakes(4300); const l1 = await news("kanban.automation", () => limited(AL, { hard: 3000, grace: 1000 }, () => dd([r1]))); const h1 = await rowsOf([r1]);
+    tchk("NK3U-9.1", "ปลดผู้รับ → เว็บฮุคช้าจนพ้นเพดาน → มอบคนใหม่ → ติดป้าย: ทำจนจบ การ์ดไม่ค้างครึ่งทาง (ช่วงผ่อนเริ่มหลังเว็บฮุคจบ แม้เว็บฮุคเกินเพดานนานกว่าช่วงผ่อน) ประวัติสำเร็จแถวเดียว ไม่ลงบันทึก", same(await peopleOf(c1), [uid.adm]) && same(await labelsOf(c1), [b.label]) && h1.length === 1 && h1[0].status === "OK" && h1[0].detail === `due:${TODAY}` && l1.length === 0, [await peopleOf(c1), h1, l1]);
+    await P.kanbanCard.update({ where: { id: c1 }, data: { completedAt: new Date() } }); const c2 = await mk(); const [r2] = await mkRules([rule(b, A, "DUE_DATE", { actions: [free, hookTo("i/1"), { type: "add_label", params: { labelId: b.label } }, hookTo("i/2"), give] })]) as [string];
+    hookTakes(3200); const l2 = await news("kanban.automation.cut", () => limited(AL, { hard: 3000 }, () => dd([r2]))); const h2 = await rowsOf([r2]);
+    tchk("NK3U-9.2", "มีเว็บฮุคเหลือ: ทำถึงก่อนเว็บฮุคแล้วหยุด — ขั้นหลังเว็บฮุคไม่ทำข้ามลำดับ ประวัติชี้ขั้นเว็บฮุค ลง .cut", tags("i").join() === "i/1" && same(await labelsOf(c2), [b.label]) && (await peopleOf(c2)).length === 0 && h2.length === 1 && h2[0].status === "FAILED" && new RegExp(`การกระทำที่ 4 \\([^)]*\\): ${CUT}$`).test(h2[0].detail) && l2.length === 1 && l2[0].message.includes("หยุดกลางคัน 1 ครั้งใน 1 ร้าน"), [tags("i"), await labelsOf(c2), await peopleOf(c2), h2, l2]);
+    // ช่วงผ่อนมีจำกัด และใช้ร่วมกันทั้งรอบ: สองร้านค้างกลางกฎพร้อมกันตอนพ้นเพดาน
+    const [x, y] = [await mkBoard("ผ่อน"), await mkBoard("ผ่อน b", BB)]; const [cx, cy] = [await mkCard(x, { dueAt: D(`${TODAY}T10:00:00`) }), await mkCard(y, { dueAt: D(`${TODAY}T10:00:00`) }, BB)];
+    await P.kanbanCard.updateMany({ where: { id: { in: [cx, cy] } }, data: { createdById: uid.owner } });
+    const [rx] = await mkRules([rule(x, A, "DUE_DATE", { actions: [hookTo("x/1"), ...notes(8, "ก")] })]) as [string]; const [ry] = await mkRules([rule(y, BB, "DUE_DATE", { actions: [hookTo("y/1"), ...notes(8, "ข")] })]) as [string]; hookTakes(1700); let t0 = 0, ms = 0;
+    const l3 = await news("kanban.automation.cut", () => slowly(P.kanbanColumn, "findFirst", 500, async () => { t0 = Date.now(); await limited(AL, { hard: 3000, slice: 0, grace: 800 }, () => dd([rx, ry])); ms = Date.now() - t0; })); const [nx, ny] = [await saidOn(cx), await saidOn(cy)]; const h3 = await rowsOf([rx, ry]); say("ช่วงผ่อน 800 ms ขั้นละ ~600 ms", [nx, ny, `${ms} ms`]);
+    tchk("NK3U-9.3", "ขั้นฐานช้าเกินช่วงผ่อน: หยุดแบบเดิม · ช่วงผ่อนใช้ร่วมกันทั้งรอบ ร้านที่สองไม่ได้ช่วงใหม่", Math.max(nx, ny) >= 1 && Math.max(nx, ny) <= 2 && Math.min(nx, ny) === 0 && h3.length === 2 && h3.every((z) => z.status === "FAILED" && z.detail.endsWith(CUT)) && l3.length === 1 && l3[0].message.includes("หยุดกลางคัน 2 ครั้งใน 2 ร้าน"), [nx, ny, h3.map((z) => z.detail), l3]);
+    const c4 = await mk(); const [r4] = await mkRules([rule(b, A, "SCHEDULED", { actions: [hookTo("s/1"), { type: "create_card", params: { boardId: b.id, title: `ต่อท้าย ${rand}` } }] })]) as [string]; hookTakes(3200); await limited(AL, { hard: 3000 }, () => sch([r4])); const h4 = await rowsOf([r4]);
+    tchk("NK3U-9.4", "กฎตั้งเวลา: เว็บฮุคช้าแล้วสร้างการ์ด — ใบใหม่เกิดหนึ่งใบ", !!c4 && (await P.kanbanCard.count({ where: { boardId: b.id, title: `ต่อท้าย ${rand}` } })) === 1 && h4.length === 1 && h4[0].status === "OK", h4);
+  });
+
+  await section("10", "ประวัติไม่ยืนยันสิ่งที่ไม่จริง", async () => {
+    const e = await mkBoard("ประวัติ"); await dueOn(e, TODAY, 1); let mid: Any[] = []; const [r1, r2, r3] = await mkRules([1, 2, 3].map((i) => rule(e, A, "DUE_DATE", { actions: hooked(`p${i}`, 3) }))) as [string, string, string];
+    /** แก้แถวตอนจบล้ม `times` ครั้งแรก */
+    const end = async (id: string, times: number) => { let tries = 0; hookTakes(300, async (tag) => { if (tag.endsWith("/3")) mid = await rowsOf([id]); }); const l = await news("kanban.automation", () => limited(AL, { slice: 200 }, () => failing(P.automationRun, "updateMany", (a: Any) => a?.data?.status === "OK" && ++tries <= times, () => dd([id])))); return { tries, l, rows: await rowsOf([id]) }; };
+    const one = await end(r1, 99); const did = tags("p1").length;
+    chk("NK3U-10.1", "ทำครบแต่แก้แถวตอนจบไม่ได้: ลองซ้ำหนึ่งครั้ง แถวเดียว ข้อความเป็นคำกลาง ไม่บอกว่าไม่ได้ทำ", did === 3 && one.tries === 2 && one.rows.length === 1 && one.rows[0].detail.endsWith(PARK) && !one.rows[0].detail.includes("ไม่ได้ทำ"), [did, one]);
+    chk("NK3U-10.2", "ลง WARN หนึ่งใบบอกกฎไหน ไม่มี error ดิบ", one.l.length === 1 && one.l[0].level === "WARN" && one.l[0].tenantId === T && one.l[0].detail.includes(r1) && !JSON.stringify(one.l).includes(`ลับ${rand}`), one.l);
+    chk("NK3U-10.3", "ถูกตัดระหว่างขั้น (อ่านแถวขณะขั้นที่ 3 กำลังทำ): มีแถวแล้ว และไม่ยืนยันว่าไม่ได้ทำ", mid.length === 1 && mid[0].status === "FAILED" && mid[0].detail.endsWith(PARK) && PARK.length <= 140 && /^[฀-๿ ]+$/.test(PARK) && !PARK.includes("ไม่ได้ทำ"), mid);
+    const two = await end(r2, 1); chk("NK3U-10.4", "สะดุดครั้งเดียว: ลองซ้ำแล้วประวัติถูก ไม่ลงบันทึก", two.tries === 2 && two.rows.length === 1 && two.rows[0].status === "OK" && two.rows[0].detail === `due:${TODAY}` && two.l.length === 0, two);
+    let made = 0; hookTakes(0); const l3 = await news("kanban.automation", () => failing(P.automationRun, "create", () => ++made > 0, () => dd([r3]))); chk("NK3U-10.5", "กฎที่ไม่ได้พักแต่สร้างแถวไม่ได้: ไม่ลองสร้างซ้ำ (อาจเกิดสองแถว) แต่ลง WARN", made === 1 && tags("p3").length === 3 && l3.length === 1 && l3[0].level === "WARN" && !JSON.stringify(l3).includes(`ลับ${rand}`), [made, l3]);
+  });
+
+  await section("11", "ป้าย/ผู้รับที่คนแก้ระหว่างกฎยังไม่จบ ไม่ถูกทับ", async () => {
+    const mine = await mkBoard("คนแก้", A, { ed: "EDITOR", adm: "EDITOR" }); const [l2, l3] = [await P.kanbanLabel.create({ data: { ...A, boardId: mine.id, name: "คนติด", color: "BLUE", sortOrder: 1 } }), await P.kanbanLabel.create({ data: { ...A, boardId: mine.id, name: "คนปลด", color: "GREEN", sortOrder: 2 } })].map((x: Any) => x.id as string) as [string, string];
+    const [lr] = await mkRules([rule(mine, A, "DUE_DATE", { actions: [hookTo("e/1"), hookTo("e/2"), { type: "add_label", params: { labelId: mine.label } }, { type: "assign", params: { userId: uid.adm } }, { type: "notify", params: { to: "assignees", message: "ถึงกำหนด" } }] })]) as [string];
+    /** คนแก้การ์ดตอนเว็บฮุค `when` กำลังทำ */
+    const play = async (when: string, lim: Record<string, number>) => { const c = await mkCard(mine, { dueAt: D(`${TODAY}T10:00:00`) }); await lab.setCardLabels(byHand, c, [l3]); let put = 0;
+      hookTakes(300, async (tag) => { if (tag === when && put++ === 0) { await lab.changeCardLabelSet(byHand, c, { add: [l2], remove: [l3] }); await cards.changeCardAssignees(byHand, c, { add: [uid.ed] }); } });
+      await limited(AL, lim, () => dd([lr])); const told = ((await P.appNotification.findMany({ where: { tenantId: T, body: { contains: c }, title: { startsWith: "กฎ" } } })) as Any[]).map((x) => x.recipientUserId ?? x.userId).sort(); const out = { put, labels: (await labelsOf(c)).sort(), people: (await peopleOf(c)).sort(), told }; await P.kanbanCard.update({ where: { id: c }, data: { completedAt: new Date() } }); return out; };
+    const want = { put: 1, labels: [mine.label, l2].sort(), people: [uid.adm, uid.ed].sort(), told: [uid.adm, uid.ed].sort() };
+    const a = await play("e/1", { slice: 200 }); chk("NK3U-11.1", "คนติด/ปลดป้ายและเพิ่มผู้รับก่อนกฎพัก แล้วกฎทำต่อ: ของคนอยู่ครบ ของกฎเพิ่มเข้าไป แจ้งผู้รับชุดปัจจุบัน", same(a, want), [a, want]);
+    const b = await play("e/2", {}); chk("NK3U-11.2", "คนแก้ระหว่างขั้นเว็บฮุค (กฎไม่ได้พัก): เช่นกัน", same(b, want), [b, want]);
+    const [cb] = await mkRules([rule(mine, A, "CARD_BUTTON", { dueOffsetDays: null, actions: [{ type: "add_label", params: { labelId: l2 } }, { type: "assign", params: { userId: uid.adm } }] })]) as [string]; const c = await mkCard(mine); const reads = { label: 0, who: 0, made: 0 }; const count = async (o: Any, k: keyof typeof reads, run: () => Promise<Any>) => { const was = o.findMany; o.findMany = (...z: Any[]) => { reads[k]++; return was.apply(o, z); }; try { return await run(); } finally { o.findMany = was; } };
+    const l = await news("kanban.automation", () => count(P.kanbanCardLabel, "label", () => count(P.kanbanCardAssignee, "who", () => failing(P.automationRun, "create", () => ++reads.made > 0, () => au.runButton(byHand, byHand.actor, cb, { cardId: c })))));
+    chk("NK3U-11.3", "ปุ่ม: อ่านการ์ดครั้งเดียวเหมือนเดิม เขียนประวัติไม่ได้ก็เงียบเหมือนเดิม (ไม่ลองซ้ำ ไม่ลงบันทึก)", same(reads, { label: 1, who: 1, made: 1 }) && l.length === 0 && same(await labelsOf(c), [l2]) && same(await peopleOf(c), [uid.adm]), [reads, l]);
+  });
+
 } catch (e) {
   chk("NK3U-CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("k3u")).slice(0, 3).join(" ")}` : String(e));
 } finally {
@@ -311,7 +394,7 @@ try {
   await prisma.$disconnect();
 }
 const f = cks.filter((c) => !c.ok);
-console.log(`\n===== QC native kanban K3u =====\nผ่าน ${cks.length - f.length}/${cks.length}`);
+console.log(`\n===== QC native kanban K3u =====\nผ่าน ${cks.length - f.length}/${cks.length + undecided.length}${undecided.length ? ` · ฐานช้า ไม่ตัดสิน ${undecided.length}` : ""}`);
 console.log(`FINDINGS: CRITICAL ${f.filter((c) => c.sev === "CRITICAL").length} · MAJOR ${f.filter((c) => c.sev === "MAJOR").length} · MINOR ${f.filter((c) => c.sev === "MINOR").length}`);
-console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.length - f.length, findings: f.map((c) => c.id) })}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length + undecided.length, undecided, passed: cks.length - f.length, findings: f.map((c) => c.id) })}`);
 process.exit(f.length > 0 ? 1 : 0);

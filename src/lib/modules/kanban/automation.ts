@@ -1195,6 +1195,8 @@ async function readTarget(scope: RunScope, to: { boardId: string; columnId?: str
 const STEP_BROKE_TH = "ระบบขัดข้องระหว่างทำขั้นนี้ — ตรวจงานก่อนสั่งซ้ำ";
 /** ตัวกวาดหมดเวลากลางกฎ (K3u) · แอปแสดงเหตุเฉพาะข้อความไทยล้วนไม่เกิน 140 ตัว */
 const CUT_TH = "ระบบหมดเวลาของรอบนี้ก่อนถึงขั้นนี้ ขั้นนี้และขั้นถัดไปไม่ได้ทำ และจะไม่ทำย้อนหลัง";
+/** แถวที่เขียนไว้ตอนพัก (K3u R1) — ระบบถูกตัดหลังจากนี้แถวจะค้าง จึงห้ามบอกว่าขั้นไหนทำหรือไม่ได้ทำ */
+const PARKED_TH = "พักอยู่ก่อนขั้นนี้ ระบบจะทำต่อเอง ถ้าค้างอย่างนี้ ขั้นที่เหลืออาจทำไปแล้วบางส่วน ตรวจงานก่อนทำเอง";
 const HOOK_BROKE_TH = "ติดต่อปลายทางไม่สำเร็จ หรือปลายทางไม่ตอบในเวลาที่กำหนด";
 
 /**
@@ -1209,15 +1211,29 @@ function ownReason(e: unknown): string | null {
 }
 
 /**
+ * อ่านป้าย/ผู้รับของการ์ดใหม่ก่อนขั้นที่ใช้ค่านั้น (K3u R1 · ตัวกวาดเท่านั้น) — ขั้นพวกนี้เขียนทั้งชุดจากค่าที่อ่านไว้ก่อนเริ่ม
+ * แต่กฎของตัวกวาดอาจพักหรือรอเว็บฮุคนานเป็นนาที ป้าย/ผู้รับที่คนแก้ระหว่างนั้นจะหาย
+ */
+async function rereadCard(action: KanbanRuleAction, tenantId: string, card: RuleCard): Promise<void> {
+  const where = { cardId: card.id, tenantId };
+  if (action.type === "add_label" || action.type === "remove_label") {
+    card.labelIds = (await prisma.kanbanCardLabel.findMany({ where, select: { labelId: true } })).map((r) => r.labelId);
+  } else if (action.type === "assign" || action.type === "unassign_all" || (action.type === "notify" && action.params.to === "assignees")) {
+    card.assigneeIds = (await prisma.kanbanCardAssignee.findMany({ where, orderBy: { assignedAt: "asc" }, select: { userId: true } })).map((r) => r.userId);
+  }
+}
+
+/**
  * หนึ่งการทำงานของกฎที่ **ตัวกวาด** ทำ (K3u) — ปุ่มและเหตุการณ์สดไม่ส่งตัวนี้ จึงทำรวดเดียวจนจบเหมือนเดิม
  * `check` ถูกถามก่อนทุกขั้นยกเว้นขั้นแรก: `wait` = หมดคิวของร้าน (ทำขั้นที่ `next` ต่อเมื่อถึงคิวอีก) · `stop` = หมดเวลาแข็งของรอบ (ขั้นที่เหลือไม่ทำ)
+ * `hook` = ขั้นที่จะทำเป็นเว็บฮุค ซึ่งไม่มีสิทธิ์ใช้ช่วงผ่อน (`RULE_LIMITS.grace`)
  */
 type Pace = {
   next: number;
   skipped: SkippedStep[];
   /** แถวประวัติที่เขียนไว้ตอนพัก — ระบบถูกตัดระหว่างพัก กวาดซ้ำต้องเห็นว่ากฎนี้ลงมือไปแล้ว */
   runId?: string;
-  check: () => "go" | "wait" | "stop";
+  check: (hook: boolean) => "go" | "wait" | "stop";
 };
 
 /**
@@ -1236,15 +1252,20 @@ async function executeActions(
   const prefix = detailPrefix ? `${detailPrefix} · ` : "";
   const skipped: SkippedStep[] = pace?.skipped ?? [];
   const record = async (status: "OK" | "FAILED", detail: string | null): Promise<void> => {
-    try {
+    const write = async (): Promise<void> => {
       if (pace?.runId) {
         await prisma.automationRun.updateMany({ where: { id: pace.runId, tenantId: scope.tenantId }, data: { status, detail } });
         return;
       }
       const row = await prisma.automationRun.create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status, detail, boardId: scope.boardId, cardId: card?.id ?? null } });
       if (pace) pace.runId = row.id;
-    } catch {
+    };
+    try {
+      // แก้แถวเดิมลองซ้ำได้ครั้งเดียว (K3u R1) · การสร้างไม่ลองซ้ำ: ครั้งแรกอาจเขียนไปแล้วแต่คำตอบหาย = สองแถว
+      await (pace?.runId ? write().catch(write) : write());
+    } catch (e) {
       // เขียนประวัติไม่ได้ ไม่ทำให้กฎล้ม
+      if (pace) await logOps("WARN", "kanban.automation", "เขียนประวัติของกฎไม่ได้ — ประวัติอาจไม่ตรงกับที่ทำจริง", { tenantId: scope.tenantId, detail: `rule ${scope.ruleId} · card ${card?.id ?? "-"} · ${status} · ${errKind(e)}` });
     }
   };
   const skippedText = () => skipped.map((x) => `${SKIPPED_TH}${x.step} (${actionKindLabel(actions[x.step - 1]!)}): ${x.reason}`).join(" · ");
@@ -1280,15 +1301,16 @@ async function executeActions(
   for (const [i, action] of actions.entries()) {
     if (pace) {
       if (i < pace.next) continue;
-      const verdict = i > 0 ? pace.check() : "go";
+      const verdict = i > 0 ? pace.check(action.type === "webhook") : "go";
       // ถึงคิวแล้วต้องได้อย่างน้อยหนึ่งขั้น ไม่งั้นพักวนโดยไม่คืบหน้า
       if (verdict === "stop" || (verdict === "wait" && went)) {
         pace.next = i;
-        return { ...(await fail(i, new Error(CUT_TH))), halt: verdict };
+        return { ...(await fail(i, new Error(verdict === "wait" ? PARKED_TH : CUT_TH))), halt: verdict };
       }
       went = true;
     }
     try {
+      if (pace && card) await rereadCard(action, scope.tenantId, card);
       await runAction(action, scope, card, deps);
     } catch (e) {
       if (!(e instanceof StepSkipped)) return fail(i, e);
@@ -1452,10 +1474,11 @@ export async function runForKanbanEvent(
  * เพดานของหนึ่งรอบของกฎตั้งเวลา/กฎวันครบกำหนด (K3s · แบบเดียวกับ `RECUR_LIMITS` · เป็น object ให้ข้อสอบลดค่าได้) — "ครั้ง" = `AutomationRun` หนึ่งแถว
  * `perTenant`/`total` นับครั้งที่ลงมือ · `group` = กฎที่ร้านหนึ่งได้ทำต่อหนึ่งคิว · `turn` = ครั้งต่อหนึ่งคิว (กฎเดียวมีการ์ดได้หลายร้อยใบ) · `scan` = กฎต่อร้าน/การ์ดต่อกฎที่อ่านรหัส
  * `untimed` = นาฬิกา (`ms`) เริ่มมีผลหลังลงมือเท่านี้ — ก่อน K3s 500 กฎแรกไม่มีเพดานเวลา · มีกฎที่ล้มแล้ว = มีผลทันที
- * `hard` = เวลามากที่สุดไม่ว่ากรณีใด (`SWEEP_HARD_MS` · K3t: เว็บฮุคที่หมดเวลา 5 วินาทีไม่นับว่ากฎล้ม 500 ใบจึงลากได้ราว 40 นาที) · ดูก่อนทุกขั้นของกฎ จึงเกินได้หนึ่งขั้น (K3u) · `count` = เวลาที่ใช้นับกฎที่เหลือหลังหยุดแล้ว
+ * `hard` = เวลามากที่สุดไม่ว่ากรณีใด (`SWEEP_HARD_MS` · K3t: เว็บฮุคที่หมดเวลา 5 วินาทีไม่นับว่ากฎล้ม 500 ใบจึงลากได้ราว 40 นาที) · ดูก่อนทุกขั้นของกฎ จึงเกินได้หนึ่งขั้น (K3u) แล้วต่อด้วยช่วงผ่อน · `count` = เวลาที่ใช้นับกฎที่เหลือหลังหยุดแล้ว
+ * `grace` = ช่วงผ่อนหลัง `hard` ใช้ร่วมกันทั้งรอบ (K3u R1): กฎที่เริ่มไปแล้วทำขั้นที่ไม่ใช่เว็บฮุคต่อได้ การ์ดจึงไม่ค้างครึ่งทาง (เช่นปลดผู้รับแล้วยังไม่ได้มอบคนใหม่) · เจอขั้นเว็บฮุคหรือหมดช่วง = หยุด · นับจากครั้งแรกที่กฎพบว่าพ้น `hard` ไม่งั้นเว็บฮุคที่ค้างข้ามเพดานกินช่วงนี้หมด
  * `slice` = เวลาต่อหนึ่งคิวของร้าน (K3u) ครบแล้วคืนคิวให้ร้านถัดไป แม้อยู่กลางกฎ · 5 วินาที ≈ เวลาของ 50 ครั้งปกติ ร้านทั่วไปจึงได้เท่าเดิม และร้านที่เว็บฮุคช้ากินได้ ≤ 13 วินาทีต่อคิว (5 + ขั้นที่ทำอยู่ 8)
  */
-export const RULE_LIMITS = { perTenant: 1000, total: 3000, group: 20, turn: 50, scan: 20_000, ms: 60_000, untimed: 500, hard: SWEEP_HARD_MS, count: 10_000, slice: 5_000 };
+export const RULE_LIMITS = { perTenant: 1000, total: 3000, group: 20, turn: 50, scan: 20_000, ms: 60_000, untimed: 500, hard: SWEEP_HARD_MS, count: 10_000, slice: 5_000, grace: 8_000 };
 
 type BoardRule = AutomationRule & { boardId: string };
 /** `ruleIds` = จำกัดเฉพาะกฎเหล่านี้ (ข้อสอบบนฐานร่วม — cron ไม่ส่ง) */
@@ -1478,8 +1501,8 @@ type Resume = () => Promise<Resume | null>;
  * แบ่งรอบของกฎที่ถึงเวลาให้ทุกร้าน (K3s): เดิมหยิบ 500 กฎเก่าสุดของทั้งระบบก่อนดูว่าถึงเวลาไหม ⇒ กฎที่ 501 ขึ้นไปไม่เคยทำงาน และกฎเดียวที่ล้มหยุดทุกร้าน
  * - `pick` คัดเฉพาะกฎที่ถึงเวลาของร้าน (ก่อนนับเพดาน) · ร้านละก้อนวนกันไป หมุนร้านที่เริ่มทุกรอบ (`turn`)
  * - ในร้าน: เรียงตามเวลาสร้าง และกฎหนึ่งทำจนจบก่อนกฎถัดไป (กฎหลังอาจดูผลของกฎก่อน) · มีเกินหนึ่งคิว = หมุนจุดเริ่ม**ทีละบอร์ด** ลำดับในบอร์ดเดียวกันจึงคงเดิม
- * - คิวหนึ่งมีเพดานเวลา (`slice` · K3u): ครบแล้วร้านอื่นได้ทำก่อน · กฎหลายขั้นพักได้ระหว่างขั้น แล้วทำต่อจากขั้นนั้นโดยไม่อ่านกฎ/การ์ดใหม่ (ขั้นก่อนหน้าอาจเก็บการ์ดหรือเลื่อนวันไปแล้ว)
- * - หมดเวลาแข็งกลางกฎ (K3u) = ขั้นที่เหลือของครั้งนั้นไม่ทำ และไม่ทำย้อนหลัง (ทำขั้นเดิมซ้ำแย่กว่า) · ลงประวัติว่าหยุดที่ขั้นไหน และนับใน `.cut`
+ * - คิวหนึ่งมีเพดานเวลา (`slice` · K3u): ครบแล้วร้านอื่นได้ทำก่อน · กฎหลายขั้นพักได้ระหว่างขั้น แล้วทำต่อจากขั้นนั้นโดยไม่อ่านกฎ/การ์ดใหม่ (ขั้นก่อนหน้าอาจเก็บการ์ดหรือเลื่อนวันไปแล้ว) ยกเว้นป้าย/ผู้รับ (`rereadCard`)
+ * - หมดเวลาแข็งกลางกฎ (K3u) = ทำต่อได้เฉพาะขั้นที่ไม่ใช่เว็บฮุคในช่วงผ่อน (`grace`) จากนั้นขั้นที่เหลือของครั้งนั้นไม่ทำ และไม่ทำย้อนหลัง (ทำขั้นเดิมซ้ำแย่กว่า) · ลงประวัติว่าหยุดที่ขั้นไหน และนับใน `.cut`
  * - `step` ทำกฎหนึ่ง ไม่เกิน `room` ครั้ง · `true` = จบแล้ว (นอกจากขั้นที่ค้างใน `held`) · โยน = ยังไม่ลงมือกับชิ้นที่โยน ⇒ ลองอีกครั้งเดียวท้ายรอบได้โดยไม่ซ้ำ
  * - อ่านก้อนหนึ่งของร้านไม่ได้ = ร้านกลับเข้าคิวลองอีกครั้ง ยังไม่ได้ = กฎที่เหลือนับว่าทำไม่ครบ (K3t)
  * - ทำไม่ครบ = ERROR `<แหล่ง>.cut` (ชั่วโมง/วันนั้นไม่มีรอบใหม่มาเก็บเอง ต้องเรียกซ้ำภายในช่วงเดียวกัน)
@@ -1495,6 +1518,8 @@ async function sweepRules(
   const hardUntil = Date.now() + RULE_LIMITS.hard;
   let trouble = false;
   let turnUntil = 0;
+  /** ปลายช่วงผ่อน — ตั้งครั้งเดียวต่อรอบ */
+  let graceUntil = 0;
   /** ครั้งที่ถูกหยุดกลางคันเพราะหมดเวลาแข็ง ต่อร้าน */
   const halted = new Map<string, number>();
   const round: RuleRound = {
@@ -1505,7 +1530,16 @@ async function sweepRules(
     held: null,
     run: async (scope, actions, card, detailPrefix) => {
       // นาฬิกาอ่อน (`ms`) ไม่หยุดกลางกฎ — หยุดแล้วขั้นที่เหลือหายไปเลย จึงใช้เฉพาะเพดานแข็ง
-      const pace: Pace = { next: 0, skipped: [], check: () => (Date.now() >= hardUntil ? "stop" : Date.now() >= turnUntil ? "wait" : "go") };
+      const pace: Pace = {
+        next: 0,
+        skipped: [],
+        check: (hook) => {
+          const at = Date.now();
+          if (at < hardUntil) return at >= turnUntil ? "wait" : "go";
+          graceUntil ||= at + RULE_LIMITS.grace;
+          return hook || at >= graceUntil ? "stop" : "go";
+        },
+      };
       const go: Resume = async () => {
         const { halt } = await executeActions(scope, actions, card, undefined, detailPrefix, pace);
         round.moved = true;
@@ -1539,7 +1573,7 @@ async function sweepRules(
   const retry: { rule: BoardRule; held?: Resume | null; /** ไม่เหลืออะไรนอกจาก `held` */ last?: boolean }[] = [];
   const unfinished: { tenantId: string; ids?: string[] }[] = [];
   for (let q = queue.shift(); q; q = queue.shift()) {
-    // กฎที่พักไว้ต้องปิดให้จบเสมอ: ยังมีเวลา = ทำต่อ · หมดเวลาแข็ง = จดว่าหยุดที่ขั้นไหน
+    // กฎที่พักไว้ต้องปิดให้จบเสมอ: ยังมีเวลา = ทำต่อ · หมดเวลาแข็ง = ใช้ช่วงผ่อน หรือจดว่าหยุดที่ขั้นไหน
     if (!q.held && (round.ran >= RULE_LIMITS.total || round.timeUp())) {
       unfinished.push(q);
       continue;
