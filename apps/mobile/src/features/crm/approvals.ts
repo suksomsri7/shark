@@ -27,11 +27,23 @@ export type Viewer = { me: string | null; owner: boolean; boss: boolean };
 export const viewerOf = (me: string | null | undefined, role: string | null | undefined): Viewer => ({ me: me || null, owner: role === "OWNER", boss: role === "OWNER" || role === "MANAGER" });
 const NOBODY: Viewer = { me: null, owner: false, boss: false };
 const isMine = (x: Approval, v: Viewer, toId: string | null, status: Approval["status"]) => v.me !== null && x.kind === "REASSIGN" && x.byId === v.me && x.toId === toId && x.status === status;
-/** ผลล่าสุดชนะ: คนเดิมขอโอนถึงคนเดิมอีกแล้วไม่ผ่าน ⇒ ใบที่อนุมัติไว้ก่อนหน้าไม่นับแล้ว (ใบใหม่เกิดได้หลังใบเก่าถูกตัดสินเท่านั้น · เซิร์ฟเวอร์เรียงใหม่สุดก่อน)
- *  🔴 ไม่งั้นจอบอก "ไม่ผ่าน" คู่กับ "อนุมัติแล้ว" + ปุ่มโอน · ไม่รู้ว่าใครขอ = ไม่เทียบ */
-const overruled = (list: readonly Approval[], x: Approval): boolean => x.kind === "REASSIGN" && x.status === "APPROVED" && x.byId !== null && list.slice(0, list.indexOf(x)).some((k) => k.kind === "REASSIGN" && k.status === "REJECTED" && k.byId === x.byId && k.toId === x.toId);
+/** ใบ "ไม่ผ่าน" ที่คนเดิมขอถึงคนเดิมซ้ำหลังใบ `x` อนุมัติไปแล้ว (เซิร์ฟเวอร์เรียงใหม่สุดก่อน) · ไม่รู้ว่าใครขอ = ไม่จับคู่ */
+const declinedAfter = (list: readonly Approval[], x: Approval): Approval[] => (x.kind !== "REASSIGN" || x.status !== "APPROVED" || x.byId === null ? [] : list.slice(0, list.indexOf(x)).filter((k) => k.kind === "REASSIGN" && k.status === "REJECTED" && k.byId === x.byId && k.toId === x.toId));
+/** บนจอของผู้ขอเอง (ที่มีเพดาน) ผลล่าสุดชนะ: ขอซ้ำแล้วไม่ผ่าน ⇒ ใบเก่าไม่ชวนให้กดอีก · 🔴 คนอื่น/เจ้าของร้านต้องเห็นใบเก่าพร้อมปุ่ม — เซิร์ฟเวอร์ยังถือว่าอนุมัติอยู่ */
+const overruled = (list: readonly Approval[], x: Approval, v: Viewer): boolean => v.me !== null && !v.owner && x.byId === v.me && declinedAfter(list, x).length > 0;
+/** ใบอนุมัติที่ยังนับ ขึ้นก่อนใบไม่ผ่านที่ขอซ้ำทีหลัง (ใบหลังเป็นประวัติ) · แถวอื่นคงลำดับเดิม */
+function paired(list: readonly Approval[], v: Viewer): { x: Approval; past: boolean }[] {
+  const past = new Set(list.filter((x) => !overruled(list, x, v)).flatMap((x) => declinedAfter(list, x)));
+  const put = new Set<Approval>();
+  return list.flatMap((x) => {
+    if (past.has(x)) return [];
+    const after = overruled(list, x, v) ? [] : declinedAfter(list, x).filter((k) => !put.has(k));
+    after.forEach((k) => put.add(k));
+    return [{ x, past: false }, ...after.map((k) => ({ x: k, past: true }))];
+  });
+}
 /** อนุมัติให้โอนถึงคนนี้และยังนับอยู่ */
-const approvedTo = (list: readonly Approval[], toId: string | null): boolean => list.some((x) => x.kind === "REASSIGN" && x.status === "APPROVED" && x.toId === toId && !overruled(list, x));
+const approvedTo = (list: readonly Approval[], toId: string | null, v: Viewer): boolean => list.some((x) => x.kind === "REASSIGN" && x.status === "APPROVED" && x.toId === toId && !overruled(list, x, v));
 /** ขอไว้ก่อนวันนี้ (วันไทย): เพดานโอนเริ่มนับใหม่ทุกวันไทย (deals.ts dayFrom) ⇒ ผู้ขออาจโอนเองได้แล้ว · ไม่รู้เวลา = ถือว่ายังไม่ข้ามวัน (ปิดไว้) */
 const askedBeforeToday = (x: Approval, now: number): boolean => x.at !== null && dayOfIso(x.at) < dayOfMs(now);
 /** เราขอโอนดีลนี้ไปแล้ววันนี้ = ครบเพดานของวันนี้แล้ว — ไม่ว่าใบนั้นถึงใคร และผลเป็นอะไร (รอ · ผ่าน · ไม่ผ่าน · ถอน) */
@@ -41,7 +53,7 @@ const askedToday = (list: readonly Approval[], v: Viewer, now: number): boolean 
 const ownAsk = (list: readonly Approval[], v: Viewer, toId: string | null, now: number): "waiting" | "tellBoss" | "declined" | null => {
   if (list.some((x) => isMine(x, v, toId, "PENDING"))) return "waiting";
   if (v.owner || !askedToday(list, v, now)) return null;
-  if (approvedTo(list, toId)) return "tellBoss";
+  if (approvedTo(list, toId, v)) return "tellBoss";
   return list.some((x) => isMine(x, v, toId, "APPROVED")) && list.some((x) => isMine(x, v, toId, "REJECTED") && !askedBeforeToday(x, now)) ? "declined" : null;
 };
 
@@ -69,13 +81,13 @@ export type ApprovalRow = {
 };
 export function approvalRows(d: Pick<Deal, "approvals" | "can">, t: CrmT, v: Viewer = NOBODY, now: number = Date.now()): ApprovalRow[] {
   const list = d.approvals ?? [];
-  return list.flatMap((x): ApprovalRow[] => {
+  return paired(list, v).flatMap(({ x, past }): ApprovalRow[] => {
     const by = x.by ?? t("leftShop"), to = x.to ?? t("leftShop");
     const noNames = x.toId !== null && !named(x.by) && !named(x.to); // ไม่รู้ชื่อทั้งสองฝั่ง = ประโยคที่ไม่ระบุคน
-    const row = (text: string, o: Partial<ApprovalRow> = {}): ApprovalRow[] => [{ id: x.id, kind: x.kind, text, sub: null, todo: false, go: null, sheet: null, ...o }];
+    const row = (text: string, o: Partial<ApprovalRow> = {}): ApprovalRow[] => [{ id: x.id, kind: x.kind, text, sub: past && x.to !== null ? t("ap_no_past") : null, todo: false, go: null, sheet: null, ...o }];
     if (x.kind === "DISCOUNT") return row(t(`ap_off_${x.status}`, { by }));
     if (x.status === "CANCELLED") return []; // ถอนคำขอโอนแล้ว = ไม่มีเรื่องค้าง
-    if (overruled(list, x)) return []; // ขอซ้ำแล้วไม่ผ่าน = เหลือบรรทัด "ไม่ผ่าน" บรรทัดเดียว
+    if (overruled(list, x, v)) return []; // เราขอซ้ำแล้วไม่ผ่าน = เหลือบรรทัด "ไม่ผ่าน" บรรทัดเดียว
     if (x.status === "APPROVED") {
       const own = ownAsk(list, v, x.toId, now);
       if (own === "waiting" && x.byId === v.me) return []; // ขอซ้ำไว้แล้วและยังรอ = เหลือบรรทัด "รออนุมัติ" บรรทัดเดียว
@@ -95,7 +107,7 @@ export function approvalRows(d: Pick<Deal, "approvals" | "can">, t: CrmT, v: Vie
 export type HandoverNote = "waiting" | "tellBoss" | "declined" | "approved";
 export function handoverNote(list: readonly Approval[] | undefined, toId: string, v: Viewer, now: number = Date.now()): HandoverNote | null {
   const all = list ?? [];
-  return ownAsk(all, v, toId, now) ?? (approvedTo(all, toId) ? "approved" : null);
+  return ownAsk(all, v, toId, now) ?? (approvedTo(all, toId, v) ? "approved" : null);
 }
 export type OwnerRow<P> = P & { note: CrmKey | null; off: boolean; /** อนุมัติให้โอนถึงคนนี้แล้ว */ approved: boolean };
 /** แถวของแผ่นเปลี่ยนผู้ดูแล: ผู้รับที่อนุมัติแล้วขึ้นก่อน (ปุ่ม "โอนให้ …" พามาที่นี่) · `ready` = รู้ค่าจริงแล้วและไม่ได้กำลังส่ง */

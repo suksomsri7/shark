@@ -2016,11 +2016,16 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   // วันรุ่งขึ้น: ขอถึงซีไม่ปิดแล้ว · ผลล่าสุดถึงบีไม่ผ่าน = ไม่มีปุ่มจากใบเก่า แต่เลือกชื่อเองได้
   assert.deepEqual(row(ME, TMR, today("REJECTED", toC), A()).at(-1), GO); assert.deepEqual(row(ME, TMR, today("REJECTED"), A()), [NO]); assert.deepEqual(pick(ME, TMR, today("REJECTED"), A())[0], ["u2", null, false, false]);
   assert.deepEqual(pick(ME, NOW, today("PENDING", toC), A({ requestId: "r3", status: "REJECTED" }), A({ requestedAt: "2026-12-25T10:00:00Z" }))[0], ["u2", null, false, false], "ใบถึงบีไม่ผ่านตั้งแต่เมื่อวาน = ไม่พูดว่าให้รอพรุ่งนี้");
-  // คนที่เปิดดูคนอื่น: ไม่มีสองบรรทัดขัดกันเหมือนกัน · อนุมัติหลังไม่ผ่าน = ใบที่อนุมัติยังนับ
-  assert.deepEqual(row(BOSS, NOW, today("REJECTED"), A()), [NO]); assert.deepEqual(pick(BOSS, NOW, today("REJECTED"), A())[0], ["u2", null, false, false]); assert.deepEqual(row(BOSS, NOW, today("APPROVED"), A({ status: "REJECTED" }))[0], GO);
+  // คนอื่นที่เปิดดู (ผู้จัดการ · เจ้าของร้าน · เพื่อนร่วมทีม · เจ้าของร้านที่ขอเอง): ใบอนุมัติ + ปุ่มอยู่บน · ใบไม่ผ่านเป็นประวัติข้างล่าง
+  const PAST = tr("th")("ap_no_past"), full = (v, ...l) => P.approvalRows(D(...l), tr("th"), v, NOW).map((x) => [x.text, x.sub, x.go, x.sheet, x.todo]), GO5 = [GO[0], null, GO[1], "owner", true], NO5 = [NO[0], PAST, null, null, false];
+  for (const v of [BOSS, P.viewerOf("u8", "OWNER"), P.viewerOf("u7", "STAFF"), P.viewerOf("u1", "OWNER"), P.viewerOf(null, "MANAGER")]) { assert.deepEqual(full(v, today("REJECTED"), A()), [GO5, NO5]); assert.deepEqual(pick(v, NOW, today("REJECTED"), A())[0], ["u2", "hoApproved", false, true]); }
+  assert.deepEqual(full(P.viewerOf("u1", "MANAGER"), today("REJECTED"), A()), [[NO[0], null, null, null, false]], "ผู้จัดการที่เป็นผู้ขอเอง = กติกาผู้ขอ");
+  const other = A({ requestId: "r7", status: "PENDING", byUserId: "u3", byName: "วี" }), rowsOf = (...l) => P.approvalRows(D(...l), tr("th"), BOSS, NOW).map((x) => x.id); assert.deepEqual(rowsOf(today("REJECTED"), other, A()), ["r7", "r1", "r2"], "แถวอื่นคงลำดับ"); assert.deepEqual(rowsOf(today("REJECTED"), A(), A({ requestId: "r0" })), ["r1", "r2", "r0"], "ไม่ซ้ำแถว"); assert.deepEqual(rowsOf(today("REJECTED", toC), A()), ["r2", "r1"], "คนละผู้รับ = ไม่จับคู่");
+  assert.equal(P.approvalRows(D(today("REJECTED", toC), A()), tr("th"), BOSS, NOW)[0].sub, null); assert.match(PAST, /ก่อนยังใช้ได้/); assert.match(tr("en")("ap_no_past"), /earlier approval still stands/);
+  assert.deepEqual(row(BOSS, NOW, today("APPROVED"), A({ status: "REJECTED" }))[0], GO);
   assert.deepEqual(row(BOSS, NOW, today("REJECTED", { byUserId: null }), A({ byUserId: null })).length, 2, "ไม่รู้ว่าใครขอ = ไม่เทียบ"); assert.deepEqual(pick(ME, NOW, today("REJECTED"))[0], ["u2", null, false, false], "ไม่เคยมีใบอนุมัติ = ขอใหม่ได้ (เดิม)");
   assert.match(tr("th")("hoDeclined"), /ไม่ผ่าน.*พรุ่งนี้/); assert.match(tr("en")("hoDeclined"), /declined.*tomorrow/);
-  ok("C6-1 one handover request per Thai day closes the button from yesterday's approval; a declined repeat replaces the older approved line");
+  ok("C6-1 one handover request per Thai day closes the button from yesterday's approval; a declined repeat replaces the older approved line for the person who asked, everyone else keeps the approval and its button");
 }
 // รีวิว 3 ต3: ผู้รับถูกเอาออกจากร้าน แถวอนุมัติก็หาย — ห้ามขึ้น "บันทึกแล้ว"
 {
