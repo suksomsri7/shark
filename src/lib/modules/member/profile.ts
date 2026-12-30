@@ -27,6 +27,7 @@ import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
 import { actorScopeWhere, inOwnBranches, mayTakeRoom, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
+import { goneWhileWaiting, holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
@@ -270,8 +271,6 @@ const SOURCES: readonly string[] = [
 const STATUSES: readonly string[] = ["ACTIVE", "SUSPENDED", "CLOSED", "MERGED"];
 const GENDERS: readonly string[] = ["MALE", "FEMALE", "OTHER", "UNSPECIFIED"];
 const CONSENT_SOURCES: readonly string[] = ["SIGNUP_FORM", "LIFF", "STAFF", "IMPORT", "API", "CUSTOMER_SELF"];
-/** ช่องทางที่ค่า `Customer.marketingConsent` (v1) เป็นตัวแทนอยู่ — §4.5 */
-const LEGACY_CONSENT_CHANNELS = ["LINE", "EMAIL", "SMS"];
 /** ตัวอักษรของโค้ดแนะนำเพื่อน (ตัดตัวสับสน 0/O/1/I เหมือนรหัสสมาชิก) */
 const REFERRAL_ALPHABET = "ACDEFGHJKLMNPQRSTUVWXY3456789";
 
@@ -1822,7 +1821,10 @@ const FILL_COLUMNS = [
 /** คอลัมน์ที่ถ้าย้ายไปคนที่เก็บไว้ ต้อง **ล้างของเดิม** ด้วย (มี unique/ใช้จับคู่ตัวตน) */
 const EXCLUSIVE_COLUMNS = new Set<string>(["phone", "email"]);
 
-async function doMerge(
+/** ล็อกไขว้ = ทำใหม่ทั้งก้อนรวมการอ่านยอดแต้มก่อนธุรกรรม (รอบที่ล้มย้อนครบแล้ว) */
+const doMerge = (...args: Parameters<typeof mergeOnce>): ReturnType<typeof mergeOnce> => retryTxConflict(() => mergeOnce(...args));
+
+async function mergeOnce(
   ctx: MemberCtx,
   actor: MemberActor,
   input: { keepId: string; mergeId: string; fieldChoices?: Record<string, "A" | "B"> },
@@ -1844,6 +1846,11 @@ async function doMerge(
   await prisma.$transaction(
     async (tx) => {
       await lockStampsForMerge(ctx, { keepId: keep.id, mergeId: merge.id }, tx); // 🔴 ก่อนแตะแถวสมาชิก/แต้ม — ลำดับล็อกเดียวกับการประทับ (stamp/service.ts `lockHolder`)
+      await holdConsents(tx, ctx.tenantId, [keep.id, merge.id]); // ก่อนอ่านความยินยอม — การถอนที่กำลังบันทึกอยู่ต้องจบก่อน ไม่ถูกทับด้วยค่าที่อ่านไว้
+      const live = new Map((await tx.customer.findMany({ where: { id: { in: [keep.id, merge.id] } }, select: { id: true, status: true } })).map((c) => [c.id, c]));
+      if (goneWhileWaiting(keep, live.get(keep.id) ?? null) || goneWhileWaiting(merge, live.get(merge.id) ?? null)) {
+        throw new MemberConflictError("สมาชิกคู่นี้มีคนเพิ่งถูกรวมหรือปิดไปเมื่อครู่ ระบบจึงยังไม่รวม — เปิดหน้าสมาชิกใหม่แล้วตรวจอีกครั้ง");
+      }
 
       // (1) ค่าฟิลด์ที่คนเลือกให้ใช้ของฝั่ง B
       const chosen = Object.entries(input.fieldChoices ?? {}).filter(([, side]) => side === "B").map(([key]) => key);
@@ -1936,6 +1943,7 @@ async function doMerge(
           await tx.memberConsent.update({ where: { id: c.id }, data: { customerId: keep.id } });
         }
       }
+      if (mergeConsents.some((c) => LEGACY_CONSENT_CHANNELS.includes(c.channel))) await syncMarketingFlag(tx, keep.id, new Date());
       await tx.memberAddress.updateMany({ where: { tenantId: ctx.tenantId, customerId: merge.id }, data: { customerId: keep.id } });
       await tx.memberActivity.updateMany({ where: { tenantId: ctx.tenantId, customerId: merge.id }, data: { customerId: keep.id } });
       // M3.4 — รีวิวย้ายตามคน (unique ต่อบิล/นัด ไม่ชนกัน) + คิดคะแนนเฉลี่ยของคนที่เก็บไว้ใหม่ในคำสั่งเดียว

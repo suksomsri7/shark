@@ -7,6 +7,7 @@ import type { MemberTier, Prisma, PrismaClient } from "@prisma/client";
 // WO 3.1 — Party (INTEGRATION-MAP §F.1/§F.7): findOrCreate คือทางเข้าที่แชท (maybeAutoLinkMember)
 // เรียกอยู่แล้ว ⇒ hook ที่นี่พอ ครอบคลุมแชทโดยไม่ต้องแตะ chat/** · เรียกผ่าน facade เท่านั้น (F2.2)
 import * as party from "@/lib/modules/party";
+import { holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError } from "./errors";
 import type { MemberActor } from "./access";
 import { mayHandleValue } from "./visibility";
@@ -243,11 +244,9 @@ export async function updateCustomer(
   }
 
   // marketingConsent: เปลี่ยนจากไม่ยินยอม→ยินยอม = ประทับเวลา · ถอนยินยอม = ล้างเวลา
-  const marketingConsent =
-    patch.marketingConsent !== undefined ? patch.marketingConsent : existing.marketingConsent;
-  let consentAt = existing.consentAt;
-  if (marketingConsent && !existing.marketingConsent) consentAt = new Date();
-  if (!marketingConsent) consentAt = null;
+  // ไม่ส่งมา = ไม่แตะธงเลย (เขียนค่าที่อ่านไว้กลับไป = ทับการถอนที่เพิ่งบันทึก)
+  const consentPatch = (granted: boolean | undefined): { marketingConsent?: boolean; consentAt?: Date | null } =>
+    granted === undefined ? {} : !granted ? { marketingConsent: false, consentAt: null } : { marketingConsent: true, ...(existing.marketingConsent ? {} : { consentAt: new Date() }) };
 
   // WO 3.1 — เติม partyId ให้สมาชิกเก่าที่ยังไม่มี (backfill on write) · ล้มเหลว = ข้าม (ไม่ throw)
   let partyId = existing.partyId;
@@ -256,10 +255,17 @@ export async function updateCustomer(
     partyId = await party.safeFindOrCreate(ctx.tenantId, { name: partyName, phone, email, kind: "PERSON" });
   }
 
-  return prisma.customer.update({
-    where: { id: customerId },
-    data: { name, phone, email, marketingConsent, consentAt, partyId },
-  });
+  const save = (client: Client, granted: boolean | undefined) =>
+    client.customer.update({ where: { id: customerId }, data: { name, phone, email, ...consentPatch(granted), partyId } });
+  if (patch.marketingConsent !== true) return save(prisma, patch.marketingConsent);
+  // ฟอร์มที่เปิดค้างส่งค่าติ๊กเก่ามาได้: ลูกค้าที่มีบันทึกรายช่องทางและถอนครบแล้ว ธงรวมต้องไม่กลับเป็น "ยินยอม"
+  return retryTxConflict(() =>
+    prisma.$transaction(async (tx) => {
+      await holdConsents(tx, ctx.tenantId, [customerId]);
+      const rows = await tx.memberConsent.findMany({ where: { customerId, channel: { in: [...LEGACY_CONSENT_CHANNELS] } }, select: { granted: true } });
+      return save(tx, rows.length > 0 && !rows.some((r) => r.granted) ? false : true);
+    }),
+  );
 }
 
 // ── Public storefront (สมัครสมาชิกเอง · no-auth) ──
