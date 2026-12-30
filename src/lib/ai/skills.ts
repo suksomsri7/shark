@@ -22,6 +22,7 @@ import { crmApi } from "@/lib/modules/crm";
 import { posToolAllowedForScopes, posToolInfos } from "@/lib/modules/pos/api/tools"; // POS P3.9 ▸ R1 ◂
 import { HR_OP_SKILLS, hrToolAllowedForScopes, hrToolInfos } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { toolRegistry } from "./tools";
+import type { LekhaScreenName } from "@/lib/api/lekha-contract";
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 
 /** สกิล 1 ชุด — โครงนี้คือสิ่งที่จะกลายเป็น manifest สาธารณะสำหรับ AI ภายนอก */
@@ -976,6 +977,35 @@ export function accountSkillsForPage(page: { system?: string | null; path?: stri
   const rest = (m[1] ?? "").replace(/\/+$/, "");
   const hit = ACCOUNT_PAGE_SKILL.find(([re]) => re.test(rest));
   return hit?.[1] ? expandSkillIds([hit[1]]) : ["account"];
+}
+
+/**
+ * ก6 ของข้อตกลงกลาง Lekha AI (CONTRACT ข้อ 9.6) — จอของแอป → สกิลที่ยื่นให้โมเดลตั้งแต่รอบแรก · แอปส่งแค่ชื่อจอ
+ * ไม่ใช่ด่านสิทธิ์: ผู้เรียกยังต้องกรองด้วยระบบที่ร้านเปิดและ tool-access เหมือน load_skill · ยังไม่มีผู้เรียก (ขั้น 2ค)
+ */
+const SCREEN_SKILL: Partial<Record<LekhaScreenName, string>> = {
+  "kanban.home": "tasks",
+  "kanban.search": "tasks",
+  "kanban.overview": "tasks",
+  "kanban.archived-boards": "tasks",
+  "kanban.reports": "tasks",
+  "kanban.calendar-all": "tasks",
+  "kanban.board": "tasks",
+  "kanban.list": "tasks",
+  "kanban.calendar": "tasks",
+  "kanban.timeline": "tasks",
+  "kanban.summary": "tasks",
+  "kanban.archive": "tasks",
+  "kanban.settings": "tasks",
+  "kanban.members": "tasks",
+  "kanban.labels": "tasks",
+  "kanban.rules": "tasks",
+  "kanban.card": "tasks",
+};
+/** จอที่ไม่รู้จัก/ระบบที่ยังไม่ลงตาราง = [] (แกนกลางอย่างเดียว โมเดลขอเพิ่มด้วย load_skill) */
+export function skillsForScreen(screen: string | null | undefined): string[] {
+  const id = screen && Object.hasOwn(SCREEN_SKILL, screen) ? SCREEN_SKILL[screen as LekhaScreenName] : undefined;
+  return id ? expandSkillIds([id]) : [];
 }
 
 /**
