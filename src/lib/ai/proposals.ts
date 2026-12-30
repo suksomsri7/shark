@@ -1499,21 +1499,10 @@ async function dispatch(
       const list = rewards.map((r) => r.name).join(", ") || "ยังไม่มีรางวัล";
       throw new Error(`ไม่พบรางวัล "${wantReward}" — รางวัลที่มี: ${list}`);
     }
-    // หาสมาชิก: memberCode (แม่นสุด) → เบอร์ → ชื่อ (contains) จากสมาชิกที่ผูก unit เดียวกัน
+    // หาสมาชิก: ด้วยตัวระบุตัวเดียวที่การ์ดแสดง (รหัส > เบอร์ > ชื่อ) จากสมาชิกที่ผูก unit เดียวกัน
     const customers = await rewardSvc.listRewardCustomers(tenantId, system.id);
     if (customers.length === 0) throw new Error("ยังไม่มีสมาชิกในกิจการที่เชื่อมกับระบบรางวัลนี้");
-    const memberCode = String(p.memberCode ?? "").trim().toUpperCase();
-    const phone = String(p.customerPhone ?? "").trim();
-    const name = String(p.customerName ?? "").trim();
-    let matched = memberCode ? customers.filter((c) => c.memberCode.toUpperCase() === memberCode) : [];
-    if (matched.length === 0 && phone) matched = customers.filter((c) => (c.phone ?? "").includes(phone));
-    if (matched.length === 0 && name) matched = customers.filter((c) => (c.name ?? "").includes(name));
-    if (matched.length === 0) throw new Error(`ไม่พบสมาชิก "${memberCode || phone || name}"`);
-    if (matched.length > 1) {
-      const who = few(matched.map((c) => `${maskName(c.name ?? "ไม่ระบุชื่อ")} (${c.memberCode})`)); // AIGAP2 ◂
-      throw new Error(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${who}`);
-    }
-    const customer = matched[0];
+    const customer = pickMember(customers, p); // AIGAP2 ◂
     const res = await rewardSvc.redeem({
       tenantId,
       rewardSystemId: system.id,
@@ -1531,21 +1520,10 @@ async function dispatch(
     if (!system) throw new Error("ยังไม่ได้เปิดระบบแต้ม");
     const delta = Math.round(Number(p.delta));
     if (!Number.isInteger(delta) || delta === 0) throw new Error("จำนวนแต้มต้องเป็นจำนวนเต็มที่ไม่เท่ากับ 0");
-    // หาสมาชิก: memberCode (แม่นสุด) → เบอร์ → ชื่อ (contains) จากสมาชิกที่ผูก unit เดียวกับระบบแต้ม
+    // หาสมาชิก: ด้วยตัวระบุตัวเดียวที่การ์ดแสดง (รหัส > เบอร์ > ชื่อ) จากสมาชิกที่ผูก unit เดียวกับระบบแต้ม
     const customers = await pointSvc.listPointCustomers(tenantId, system.id);
     if (customers.length === 0) throw new Error("ยังไม่มีสมาชิกในกิจการที่เชื่อมกับระบบแต้มนี้");
-    const memberCode = String(p.memberCode ?? "").trim().toUpperCase();
-    const phone = String(p.customerPhone ?? "").trim();
-    const name = String(p.customerName ?? "").trim();
-    let matched = memberCode ? customers.filter((c) => c.memberCode.toUpperCase() === memberCode) : [];
-    if (matched.length === 0 && phone) matched = customers.filter((c) => (c.phone ?? "").includes(phone));
-    if (matched.length === 0 && name) matched = customers.filter((c) => (c.name ?? "").includes(name));
-    if (matched.length === 0) throw new Error(`ไม่พบสมาชิก "${memberCode || phone || name}"`);
-    if (matched.length > 1) {
-      const who = few(matched.map((c) => `${maskName(c.name ?? "ไม่ระบุชื่อ")} (${c.memberCode})`)); // AIGAP2 ◂
-      throw new Error(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${who}`);
-    }
-    const customer = matched[0];
+    const customer = pickMember(customers, p); // AIGAP2 ◂
     // adjustPoints กันหักเกิน/เบิ้ล (idempotencyKey) เอง — โยน error ไทยถ้าแต้มไม่พอ
     const res = await pointSvc.adjustPoints({
       tenantId,
@@ -2067,6 +2045,21 @@ const maskName = (name: string): string => String(crmSvc.crmApi.maskPiiDeep(name
 /** รายการในข้อความกำกวม — ไม่เกิน 5 */
 const few = (items: string[]): string => `${items.slice(0, 5).join(", ")}${items.length > 5 ? ` และอีก ${items.length - 5} รายการ` : ""}`;
 const REDO = " · ใบนี้แก้ข้อมูลไม่ได้ ให้สั่งใหม่";
+
+/**
+ * AIGAP2 ▸ สมาชิกที่จะปรับแต้ม/แลกรางวัล — หาด้วยตัวระบุตัวเดียวที่การ์ดแสดง (รหัส > เบอร์ > ชื่อ) ·
+ *   ไม่พบ = ปฏิเสธ ไม่ถอยไปหาด้วยตัวถัดไป (คนกดเห็นรหัสหนึ่งบนการ์ด แต่แต้มไปลงคนอื่นที่เบอร์/ชื่อตรง) ◂
+ */
+function pickMember<T extends { name: string | null; memberCode: string; phone: string | null }>(customers: T[], p: { memberCode?: unknown; customerPhone?: unknown; customerName?: unknown }): T {
+  const text = (v: unknown) => String(v ?? "").trim();
+  const [code, phone, name] = [text(p.memberCode).toUpperCase(), text(p.customerPhone), text(p.customerName)];
+  const matched = code
+    ? customers.filter((c) => c.memberCode.toUpperCase() === code)
+    : phone ? customers.filter((c) => (c.phone ?? "").includes(phone)) : name ? customers.filter((c) => (c.name ?? "").includes(name)) : [];
+  if (matched.length === 0) throw new Error(code ? `ไม่พบสมาชิกรหัส "${code}" — ตรวจรหัสแล้วสั่งใหม่ (ไม่ทราบรหัสให้ระบุเบอร์หรือชื่อแทน)` : `ไม่พบสมาชิก "${phone || name}"`);
+  if (matched.length > 1) throw new Error(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${few(matched.map((c) => `${maskName(c.name ?? "ไม่ระบุชื่อ")} (${c.memberCode})`))}`);
+  return matched[0]!;
+}
 
 async function findShopOrder(tenantId: string, payload: Record<string, unknown>, can: CanUnit): Promise<{ id: string; unitId: string; status: string; totalSatang: number; customerName: string }> {
   const code = String(payload.orderCode ?? "").trim();

@@ -46,7 +46,7 @@ import { chooseUnit, createProposal, isKnownKind as isKnownKindName, enrollTarge
 import { chatSendBodyMax } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import { createPlan, MAX_STEPS } from "./plans";
-import { PLAN_FIELDS, SERVER_PINS, UNIT_UNPICKED } from "./kind-tables"; // AIGAP2 ◂
+import { PLAN_FIELDS, UNIT_UNPICKED } from "./kind-tables"; // AIGAP2 ◂
 import { dayKeyBangkok } from "./rules";
 import { rememberFact, forgetMemory, listMemories } from "./memory";
 import { openCaseFromAi } from "@/lib/support/service";
@@ -514,8 +514,8 @@ type Fact = { label: string; value: string };
 const factValue = (v: unknown): string => { const t = cardText(v); return t.length > 200 ? `${t.slice(0, 200)}…` : t; };
 /** บรรทัดเดียวของ `facts` (summary ของขั้น — แอปแสดงข้อความนี้) */
 const factLine = (facts: Fact[]): string => facts.map((f) => `${f.label}: ${f.value}`).join(" · ");
-/** ชื่อคนบนการ์ด (คนนอกร้านพิมพ์เองได้ที่หน้าร้านสาธารณะ): เบอร์/อีเมลถูกปิด · บรรทัดเดียว · เพดานเท่าฟอร์มเว็บ */
-const personValue = (name: string): string => { const t = [...cardText(crmApi.maskPiiDeep(name))]; return t.length > 120 ? `${t.slice(0, 120).join("")}…` : t.join(""); };
+/** ชื่อคนบนการ์ด (คนนอกร้านพิมพ์เองได้ที่หน้าร้านสาธารณะ): ตัดอักขระล่องหนก่อนแล้วจึงปิดเบอร์/อีเมล (เบอร์ที่แทรกอักขระล่องหนต้องถูกปิดด้วย) · บรรทัดเดียว · เพดานเท่าฟอร์มเว็บ */
+const personValue = (name: string): string => { const t = [...String(crmApi.maskPiiDeep(cardText(name)))]; return t.length > 120 ? `${t.slice(0, 120).join("")}…` : t.join(""); };
 /** บรรทัดบนการ์ดของงานที่หาแถว + ช่องที่ตรึงแถว — จากแถวจริงในฐาน · ยอด → วิธีรับเงิน → สาขา → รหัส แล้วชื่อคนท้ายสุดเสมอ (ข้อความในชื่อปลอมยอด/สถานะ/สาขานำหน้าค่าจริงไม่ได้) */
 function rowCard(kind: RowTool, payload: Record<string, unknown>, { id, ticket: o, enrollment: e, order: s }: ProposerRow, unit: Fact): { title: string; facts: Fact[]; pin?: Record<string, unknown> } {
   const money = (label: string, satang: number): Fact => ({ label, value: `${bahtText2(satang)} บาท` });
@@ -600,7 +600,7 @@ function saleLines(raw: unknown): { lines: SaleLine[] } | { error: string } {
 
 /**
  * AIGAP2 ▸ สมัครเรียน (ใบเดี่ยวและขั้นของแผน): เลือกสาขา คอร์ส รอบ แล้วตรึงพร้อมราคาลง `payload` · ชื่อ/เบอร์ที่จะบันทึกถูกทำให้เป็นบรรทัดเดียวและมีเพดานเท่าฟอร์มเว็บ ·
- *   การ์ดเรียง คอร์ส รอบ ราคา สาขา (จากฐาน) ก่อนเบอร์/ชื่อ (จาก AI · ชื่อท้ายสุด) — ข้อความในชื่อปลอมบรรทัดราคาไม่ได้ ◂
+ *   การ์ดเรียง ราคา สาขา คอร์ส รอบ (จากฐาน · ลำดับเดียวกับ rowCard) ก่อนเบอร์/ชื่อ (จาก AI · ชื่อท้ายสุด) — ข้อความในชื่อปลอมบรรทัดราคาไม่ได้ ◂
  */
 async function pinEnroll(ctx: ToolCtx, payload: Record<string, unknown>): Promise<{ error: string } | { summary: string; facts: Fact[] }> {
   const fail = (error: string) => ({ error: JSON.stringify({ error }) });
@@ -618,10 +618,10 @@ async function pinEnroll(ctx: ToolCtx, payload: Record<string, unknown>): Promis
     const { course, cls } = await enrollTarget(ctx.tenantId, String(payload.unitId), payload);
     Object.assign(payload, { studentName, studentPhone, courseName: course.name, className: cls.name, courseId: course.id, classId: cls.id, priceSatang: course.priceSatang });
     const facts: Fact[] = [
-      { label: "คอร์ส", value: factValue(course.name) },
-      { label: "รอบ", value: factValue(cls.name) },
       { label: "ค่าเรียน", value: `${bahtText2(course.priceSatang)} บาท` },
       await unitFact(ctx, payload.unitId),
+      { label: "คอร์ส", value: factValue(course.name) },
+      { label: "รอบ", value: factValue(cls.name) },
       { label: "เบอร์ (จะบันทึกตามนี้)", value: factValue(studentPhone) },
       { label: "นักเรียน (จะบันทึกตามนี้)", value: factValue(studentName) },
     ];
@@ -632,16 +632,24 @@ async function pinEnroll(ctx: ToolCtx, payload: Record<string, unknown>): Promis
   }
 }
 
+/** ช่องที่เซิร์ฟเวอร์ตั้งเองของงานนี้ (AI ใส่มา = ตัดเงียบได้ เพราะเซิร์ฟเวอร์ใส่ค่าจริงให้) — ช่องของงานอื่น = ช่องไม่รู้จัก */
+const PINS_OF: Readonly<Record<string, readonly string[]>> = {
+  school_enroll: ["courseId", "classId", "priceSatang"],
+  school_mark_paid: ["enrollmentId", "fromStep"],
+  ticket_mark_paid: ["orderId"],
+  pos_create_sale: [UNIT_UNPICKED],
+};
+const pinsOf = (kind: string): readonly string[] => [...(ROW_TOOLS.has(kind) || Object.prototype.hasOwnProperty.call(UNIT_KINDS, kind) ? ["unitId"] : []), ...(PINS_OF[kind] ?? [])];
 const SALE_LINE_FIELDS: readonly string[] = ["name", "qty", "unitPriceSatang"];
 /**
  * ช่องที่งานนี้ไม่รู้จัก = ปฏิเสธพร้อมบอกช่องที่ใช้ได้ (ตัดเงียบ = คูปองไม่จำกัดครั้ง/ต้นทุนหาย/บันทึกเงินสดทั้งที่สั่งโอน โดยไม่มีใครรู้) ·
- *   ช่องที่เซิร์ฟเวอร์ตั้งเอง (SERVER_PINS) และช่องว่าง = ไม่นับ
+ *   ช่องที่เซิร์ฟเวอร์ตั้งเองของงานนี้ (`pinsOf`) และช่องว่าง = ไม่นับ
  */
 function unknownFields(step: number, kind: string, raw: Record<string, unknown>): string | null {
   const extra = (o: Record<string, unknown>, ok: readonly string[]) => Object.keys(o).filter((k) => !ok.includes(k) && o[k] !== undefined && o[k] !== null && o[k] !== "");
   const no = (where: string, bad: string[], ok: readonly string[]) =>
     JSON.stringify({ error: `ขั้นที่ ${step} (${cardText(kind)})${where}: ไม่รู้จักช่อง ${bad.slice(0, 5).map((k) => `"${cardText(k).slice(0, 60)}"`).join(", ")}`, suggestion: `ใช้ได้เฉพาะช่อง ${ok.join(", ")} (จำนวนเงินเป็นสตางค์)` });
-  const bad = extra(raw, [...PLAN_FIELDS[kind]!, ...SERVER_PINS]);
+  const bad = extra(raw, [...PLAN_FIELDS[kind]!, ...pinsOf(kind)]);
   if (bad.length > 0) return no("", bad, PLAN_FIELDS[kind]!);
   const lines = kind === "pos_create_sale" && Array.isArray(raw.lines) ? raw.lines : [];
   const badLine = [...new Set(lines.flatMap((l) => extra(asRecord(l), SALE_LINE_FIELDS)))];
