@@ -12,7 +12,7 @@
 //   แต่ **อีเมลที่เด้ง (emailBouncedAt) = ส่งไม่ได้เสมอ** (มติผู้คุมงาน C1.4 ข้อ 7) · ไม่มีแถวความยินยอม = ไม่ส่ง marketing
 
 import { randomUUID } from "node:crypto";
-import type { CrmContact, Prisma } from "@prisma/client";
+import type { CrmContact, MemberConsentSource, Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/core/audit";
 import { consentChannels, getChannel } from "@/lib/core/channels";
 import { emitOutbox } from "@/lib/core/outbox";
@@ -129,7 +129,20 @@ function consentMoved(granted: boolean | null, linkMoved = false): ContactsError
 
 /** native C6 ▸ การผูกสมาชิกของผู้ติดต่อเปลี่ยนไประหว่างบันทึก (`expected` เป็นของที่เก็บเดิม จึงเทียบกับของใหม่ไม่ได้) */
 class LinkChanged extends Error {}
-/** native C6 ▸ ฐานยกเลิกธุรกรรมเพราะแถวถูกแก้หลังภาพที่อ่าน (40001) หรือล็อกไขว้ (40P01) = ย้อนครบแล้ว ลองใหม่ได้ ◂ */
+/**
+ * native C6-R1 ▸ ถือแถวความยินยอมของสมาชิกคนนี้จนจบ tx แล้วคืนว่า "ช่องทางนี้ยังไม่เคยมีแถว" ไหม
+ *   · ยังไม่มีแถวให้ล็อก ⇒ จองแถวไว้ (ชนกับคนที่กำลังเพิ่ม = รอเขาก่อน) — ไม่มีใครเห็น จนกว่า `setConsent` เขียนทับใน tx เดียวกัน · ไม่ผ่าน = ย้อนหายไปด้วย
+ *   · ล็อก**ทุกช่องทาง** เพราะ `setConsent` นับช่องทางที่เหลือไปตั้ง `Customer.marketingConsent`: ช่องทางอื่นที่กำลังถูกถอนต้องจบก่อนนับ
+ *   🔴 ต้องอยู่ที่ READ COMMITTED (ค่าเริ่มต้น) — ระดับสูงกว่านับจากภาพเก่าของธุรกรรม ธงค้าง "ยินยอม" ทั้งที่ถอนครบ (C6-review กลาง 1)
+ *   ลำดับล็อก: CrmContact → MemberConsent (เรียงช่องทาง แบบเดียวกับ `crmRevocations`) → Customer (ใน `setConsent`) ◂
+ */
+async function holdMemberConsents(tx: Tx, tenantId: string, customerId: string, channel: string, source: string): Promise<boolean> {
+  const reserved = await tx.memberConsent.createMany({ data: [{ tenantId, customerId, channel, granted: false, source: source as MemberConsentSource }], skipDuplicates: true });
+  await tx.$queryRaw`SELECT "id" FROM "MemberConsent" WHERE "customerId" = ${customerId} AND "tenantId" = ${tenantId} ORDER BY "channel" COLLATE "C" FOR UPDATE`;
+  return reserved.count === 1;
+}
+
+/** native C6 ▸ ฐานยกเลิกธุรกรรมเพราะล็อกไขว้ (40P01) / ชนกัน (40001) = ย้อนครบแล้ว ลองใหม่ได้ ◂ */
 function isWriteConflict(e: unknown): boolean {
   let cur: unknown = e;
   for (let depth = 0; depth < 5 && cur && typeof cur === "object"; depth += 1) {
@@ -190,9 +203,9 @@ export async function latestCrmStates(db: Db, tenantId: string, contactId: strin
  *   ผู้เรียกเดิมทุกรายไม่ส่งธงนี้ = พฤติกรรมเดิมทุกประการ (การบันทึกของพนักงานคือเหตุการณ์ที่ต้องมีแถวเสมอ แม้ค่าเท่าเดิม) ◂
  * native C6 ▸ `opts.expected` = เทียบแล้วเขียนเป็นอะตอมต่อผู้เขียนทุกทาง:
  *   · ยังไม่ผูกสมาชิก — ผู้เขียน CrmContactConsent ทุกทางล็อกแถว CrmContact ⇒ ล็อกนั้นพอ (READ COMMITTED)
- *   · ผูกสมาชิก — หน้าสมาชิก/ลูกค้า upsert แถว MemberConsent โดยไม่ล็อกอะไรก่อน (แตะ Customer ทีหลังเฉพาะเมื่อธงการตลาดเปลี่ยน) และแถวอาจยังไม่มีให้ล็อก
- *     ⇒ ธุรกรรมนี้เป็น REPEATABLE READ: แถวที่ใครแก้/เพิ่ม/ลบหลังภาพที่เทียบ ฐานปฏิเสธการเขียนของเรา (40001) ไม่ว่าอีกฝั่งใช้ระดับใด
- *     แล้วอ่านใหม่ เทียบใหม่ — การถอนที่แทรกเข้ามาจึงได้ 409 ไม่ถูกทับ · ฝั่งที่มาทีหลังเรารอแถวของเราแล้วทับ (ลำดับจริง) ◂
+ *   · ผูกสมาชิก — หน้าสมาชิก/ลูกค้า upsert แถว MemberConsent โดยไม่ล็อกอะไรก่อน (แตะ Customer ทีหลังเฉพาะเมื่อธงการตลาดเปลี่ยน)
+ *     ⇒ `holdMemberConsents` ถือแถวของลูกค้าคนนี้ไว้ก่อนอ่าน-เทียบ (ช่องทางที่ยังไม่มีแถว = จองแถวไว้ใน tx)
+ *     คนที่บันทึกก่อนเรา = เรารอแล้วเห็นค่าใหม่ → 409 · คนที่มาทีหลัง = รอเราแล้วทับ (ลำดับจริง) ◂
  */
 export async function set(
   ctx: ConsentsCtx,
@@ -249,12 +262,12 @@ async function setOnce(
     if (!pre) throw fail("NOT_FOUND", NOT_FOUND_MSG);
     if (pre.mergedIntoId) throw fail("VALIDATION", "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — บันทึกความยินยอมที่ผู้ติดต่อที่เก็บไว้แทน");
     if (pre.memberCustomerId && opts?.crmOnly) throw fail("FORBIDDEN", "ลูกค้าคนนี้เป็นสมาชิกของร้าน — คีย์ API ของ CRM ตั้งความยินยอมของสมาชิกไม่ได้ ใช้คีย์ของระบบสมาชิก");
+    if (expected && pre.memberCustomerId !== contact.memberCustomerId) throw new LinkChanged(); // native C6 ▸ ผูก/ถอด/เปลี่ยนสมาชิกแทรก: `set` ตอบ 409 พร้อมค่าปัจจุบัน ◂
     if (pre.memberCustomerId && memberInTx) {
       // CRM C5.4-D r3 ▸ R2-N5 (มติผู้คุมงาน): ผู้ติดต่อเพิ่งถูกผูกสมาชิก (หรือเปลี่ยนสมาชิก) ระหว่างที่อ่านไว้กับตอนล็อก = สถานะชั่วคราว
       //   ⇒ โยน error ที่ไม่มีรหัส (ผู้เรียกลองใหม่ได้ — webhook ตอบ 500 ให้ผู้ให้บริการยิงซ้ำ แล้วรอบนั้นเห็นการผูกครบ) ไม่ใช่ CONFLICT
       //   ถาวรที่ทำให้การถอนความยินยอมถูกข้ามเงียบ ๆ · สมาชิกที่ผูกไว้แต่หาไม่เจอจริง ๆ ยังเป็น CONFLICT เหมือนเดิม ◂
       if (pre.memberCustomerId !== contact.memberCustomerId) {
-        if (expected) throw new LinkChanged(); // native C6 ▸ `set` ตอบ 409 พร้อมค่าปัจจุบัน ◂
         throw new Error("ผู้ติดต่อนี้เพิ่งถูกผูกกับสมาชิกระหว่างบันทึกความยินยอม — ระบบจะบันทึกใหม่อีกครั้งอัตโนมัติ");
       }
       const sysId = preMemberSys?.systemId ?? null;
@@ -262,7 +275,8 @@ async function setOnce(
       let savedAt: Date | null = null;
       try {
         const m = await memberFacade();
-        const cur = (await m.getConsents(mctxOf(sysId), pre.memberCustomerId, tx)).find((r) => r.channel === channel);
+        const never = expected !== null && (await holdMemberConsents(tx, ctx.tenantId, pre.memberCustomerId, channel, memberSource(source)));
+        const cur = never ? undefined : (await m.getConsents(mctxOf(sysId), pre.memberCustomerId, tx)).find((r) => r.channel === channel);
         if (expected) assertConsentAsSeen(cur ? { granted: cur.granted, at: cur.grantedAt ?? cur.revokedAt } : undefined, expected);
         if (ifChanged && cur && cur.granted === granted) return { member: null, unchanged: true };
         const saved = await m.setConsent(mctxOf(sysId), actor, pre.memberCustomerId, { channel, granted, source: memberSource(source) }, tx);
@@ -299,7 +313,7 @@ async function setOnce(
       payload: { contactId: contact.id, changedKeys: ["consent"], channel },
     });
     return { member: null as string | null, at };
-  }, expected && contact.memberCustomerId ? { isolationLevel: "RepeatableRead" } : undefined);
+  });
 
   if (decided.unchanged) return { channel, granted, via: contact.memberCustomerId ? "MEMBER" : "CRM", unchanged: true };
   if (decided.memberWritten) {

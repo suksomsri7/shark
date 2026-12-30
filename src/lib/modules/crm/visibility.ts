@@ -257,6 +257,7 @@ export async function seesOthers(ctx: VisCtx, actor: Actor, entity: OwnedEntity,
   if (isApiActor(actor)) {
     const f = keyFilters(actor);
     if (f.teamIds.length === 0 && f.ownerIds.length === 0) return true;
+    if (f.ownerIds.length === 1) return false; // ตัวกรองเจ้าของใช้กับทุกแถว ⇒ มีคนเดียวเสมอ
     const base = [await visibleWhere(ctx, actor, entity, opts), { archivedAt: null }, ...(entity === "DEAL" && opts.pipelineId ? [{ pipelineId: opts.pipelineId }] : [])];
     const first = await ownerOfOne(entity, { AND: base }, dbOf(opts));
     if (!first) return false;

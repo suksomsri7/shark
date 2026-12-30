@@ -102,7 +102,8 @@ try {
     const self = (cust: string, channel: string, granted: boolean, tx?: Any) => member.setConsent(mctx, { userId: "", role: "CUSTOMER", unitAccess: [], permissions: {}, customerId: cust }, cust, { channel, granted, source: "CUSTOMER_SELF" }, tx);
     const row = (cust: string, channel: string) => P.memberConsent.findUnique({ where: { customerId_channel: { customerId: cust, channel } } }) as Promise<Any>;
     const seen = async (c: string, k: string) => { const x = (await app("mgr", "GET", `/contacts/${c}`)).data?.consent?.channels?.find((y: Any) => y.channel === k); return { granted: x?.granted ?? null, at: x?.at ?? null }; };
-    const put = (c: string, channel: string, expected?: Any, idem?: string) => app("mgr", "PUT", `/contacts/${c}/consents`, { channel, granted: true, ...(expected ? { expected } : {}) }, idem);
+    const flag = async (cust: string) => (await P.customer.findUnique({ where: { id: cust } })).marketingConsent as boolean;
+    const put = (c: string, channel: string, expected?: Any, idem?: string, granted = true) => app("mgr", "PUT", `/contacts/${c}/consents`, { channel, granted, ...(expected ? { expected } : {}) }, idem);
     const refused = (r: Res) => r.status === 409 && r.code === "state_conflict" && /current: withdrawn/.test(r.hint ?? "");
 
     const A = await linked(); await self(A.cust, "LINE", true); const eA = await seen(A.c, "LINE");
@@ -126,7 +127,20 @@ try {
     const E = await linked(); await self(E.cust, "SMS", true); const eE = await seen(E.c, "LINE");
     const re = await overlap(async (tx) => { await self(E.cust, "SMS", false, tx); await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${E.cust} FOR UPDATE`; }, () => put(E.c, "LINE", eE));
     const [wS, wL] = [await row(E.cust, "SMS"), await row(E.cust, "LINE")];
-    chk("C6-S1.5", "ลูกค้าถอนอีกช่องทางพร้อมกัน = บันทึกได้ (ลองใหม่ในคำสั่งเดียว) · ทั้งสองช่องทางถูกต้อง", re.blocked && re.r.status === 200 && wS.granted === false && wL?.granted === true, { b: re.blocked, r: brief(re.r), wS, wL });
+    chk("C6-S1.5", "ลูกค้าถอนอีกช่องทางพร้อมกัน = บันทึกได้ในคำสั่งเดียว · ทั้งสองช่องทางและธงการตลาดรวมถูกต้อง", re.blocked && re.r.status === 200 && wS.granted === false && wL?.granted === true && (await flag(E.cust)) === true, { b: re.blocked, r: brief(re.r), wS, wL, flag: await flag(E.cust) });
+
+    // ธงการตลาดรวม (Customer.marketingConsent) ต้องตามแถวจริง เมื่อสองฝั่งถอนคนละช่องทางพร้อมกัน (C6-review กลาง 1)
+    const both = async () => { const x = await linked(); await self(x.cust, "LINE", true); await self(x.cust, "EMAIL", true); return { ...x, e: await seen(x.c, "LINE"), was: await flag(x.cust) }; };
+    const rows = async (cust: string) => [(await row(cust, "LINE"))?.granted, (await row(cust, "EMAIL"))?.granted, await flag(cust)];
+    const I = await both(); const ri = await overlap((tx) => tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${I.c} FOR UPDATE`, () => put(I.c, "LINE", I.e, undefined, false), () => self(I.cust, "EMAIL", false)); const zi = await rows(I.cust);
+    chk("C6-S1.10", "พนักงานถอน LINE ค้างอยู่ ลูกค้าถอน EMAIL จบก่อน = ถอนครบ ธงการตลาดรวมเป็น false", I.was === true && ri.blocked && ri.r.status === 200 && same(zi, [false, false, false]), { was: I.was, b: ri.blocked, r: brief(ri.r), zi });
+    const J = await both(); const rj = await overlap((tx) => self(J.cust, "EMAIL", false, tx), () => put(J.c, "LINE", J.e, undefined, false)); const zj = await rows(J.cust);
+    chk("C6-S1.11", "ลูกค้าถอน EMAIL ยังไม่ commit ตอนพนักงานถอน LINE = พนักงานรอ แล้วธงการตลาดรวมเป็น false", J.was === true && rj.blocked && rj.r.status === 200 && same(zj, [false, false, false]), { was: J.was, b: rj.blocked, r: brief(rj.r), zj });
+    const K = await linked(); const rk = await put(K.c, "LINE", { granted: true, at: null });
+    chk("C6-S1.12", "ยังไม่เคยมีแถวแล้ว expected ไม่ตรง = 409 current: none · แถวที่จองไว้ไม่เหลือ", rk.status === 409 && /current: none/.test(rk.hint ?? "") && (await row(K.cust, "LINE")) === null, { r: brief(rk), row: await row(K.cust, "LINE") });
+    const L = await linked(); const rl = await overlap((tx) => tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${L.c} FOR UPDATE`, () => put(L.c, "LINE", { granted: null, at: null }), (tx) => tx.crmContact.update({ where: { id: L.c }, data: { memberCustomerId: null } }));
+    chk("C6-S4.3", "ถูกถอดการผูกสมาชิกระหว่างบันทึก = 409 · ไม่มีแถวทั้งสองฝั่ง", rl.blocked && rl.r.status === 409 && /current: none/.test(rl.r.hint ?? "") && (await row(L.cust, "LINE")) === null && (await P.crmContactConsent.count({ where: { contactId: L.c, channel: "LINE" } })) === 0, { b: rl.blocked, r: brief(rl.r) });
+    await cool();
 
     // หลัง 409: รหัสกันกดซ้ำเดิมไม่ติดคำตอบเก่า · อ่านค่าใหม่แล้วกดได้
     const again = await put(A.c, "LINE", eA, `${TAG}-A`); const fresh = await seen(A.c, "LINE"); const ok = await put(A.c, "LINE", fresh);
