@@ -44,9 +44,9 @@ function CardScreen({ cardId, sys, activeTenantId }: { cardId: string; sys: stri
   return (
     <View style={styles.root}>
       {/* อยู่หน้าย่อย (ความเห็น/ไฟล์) ปัดกลับจะข้ามไปถึงบอร์ด — ปิดไว้ ใช้ปุ่มกลับ */}
-      <Stack.Screen options={{ gestureEnabled: ctl.pane === "card" }} />
+      <Stack.Screen options={{ gestureEnabled: ctl.pane === "card" || !!ctl.data?.shelved }} />
       <AiryScreen testID="kanban.card" topBar={wide ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
-        <CardBody ctl={ctl} wide={wide} onClose={close} />
+        <CardBody full ctl={ctl} wide={wide} onClose={close} />
       </AiryScreen>
       <CardSheets ctl={ctl} />
     </View>

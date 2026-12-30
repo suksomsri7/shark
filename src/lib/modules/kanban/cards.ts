@@ -4,6 +4,7 @@
 // 🔴 เขียนคู่ตลอด P1 (§4.6 ข้อ 5): `KanbanCardAssignee` (หลายคน) คู่กับ `KanbanCard.assigneeUserId`
 //    (= คนแรกของลิสต์ · null เมื่อไม่มีใคร) เพราะหน้าจอ/รายงาน/AI รอบ deploy ก่อนยังอ่านช่องเดิมอยู่
 
+import { createHmac } from "node:crypto";
 import type { KanbanCard, Prisma } from "@prisma/client";
 import { KanbanNotFoundError } from "./access";
 import { emitOutbox } from "@/lib/core/outbox";
@@ -14,24 +15,27 @@ import { listAttachments } from "./attachments";
 import { getCardChecklists } from "./checklists";
 import { prisma } from "./db";
 import { getCardFieldValues } from "./fields";
-import { setCardLabels } from "./labels";
+import { replaceCardLabels } from "./labels";
 import { KANBAN_LIMITS } from "./limits";
 import { replaceOpenTagCi, stripTags, trimBlanksBeforeNewlines } from "@/lib/core/linear-text"; // CRM C5.5-fix5 ▸ RV-9 ◂
 // K3.1 — "เชื่อมข้อมูล SHARK" ของหลังการ์ด · อ่านจาก `link-resolvers.ts` โดยตรง (ไม่ผ่าน `links.ts`
 // ที่เป็นฝั่งเขียนและ import `service.ts` → `cards.ts` อยู่แล้ว = import วนกลับ)
 import { listCardLinks } from "./link-resolvers";
-import { assertBoardRole, assertCardRole, loadActor } from "./members";
+import { assertBoardOpen, assertBoardRole, assertCardRole, loadActor, visibleCardTitles } from "./members";
 import { listComments } from "./comments";
 // K3.7 — ประตูเดียวของ "แก้ที่ไหนก็เห็นเหมือนกัน" (mirror.ts ไม่ import ไฟล์นี้กลับ — ไม่มี import วงกลม)
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
-import { moveCard } from "./moves";
+import { lockColumns, moveCard, TX_OPTS } from "./moves";
 import { cardLink, notifyCardAssigned, notifyWatchers } from "./notify";
-import { cardWatchState } from "./watch";
+import { cardWatchState, forgetSoonNotices } from "./watch";
 import { keyBetween } from "./ordering";
 import { describeRecurrence } from "./recurrence";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import { descriptionForUpdate, sanitizeDescription } from "./sanitize";
 import type { CardDetailDto, CardFullDetailDto, CardMirrorRefDto, KanbanCtx } from "./types";
+import { personName } from "./people";
+import { applyListChange, type ListChange } from "./list-change";
+import type { CardTrail } from "./undo-set";
 
 type Tx = Prisma.TransactionClient;
 
@@ -46,6 +50,9 @@ async function requireCard(ctx: KanbanCtx, cardId: string): Promise<CardKey> {
   return card;
 }
 
+/** ใครมอบหมายงานได้ = พนักงานของร้านนี้ที่รับคำเชิญแล้ว — ที่มาเดียวของด่านตรวจ (`assertMembers`) และรายชื่อให้เลือก (`listAssignable`) */
+const assignableWhere = (tenantId: string) => ({ tenantId, acceptedAt: { not: null } }) satisfies Prisma.MembershipWhereInput;
+
 /**
  * ทุก userId ต้องเป็นสมาชิก (Membership ที่ accepted) ของร้านนี้
  * ตรวจ **ทั้งชุดก่อนเขียนสักแถว** — ส่งมา 3 คนแล้วมีคนหนึ่งไม่ใช่พนักงาน = ไม่เขียนเลย ไม่ใช่เขียน 2 คนแล้วค่อยล้ม
@@ -53,7 +60,7 @@ async function requireCard(ctx: KanbanCtx, cardId: string): Promise<CardKey> {
 async function assertMembers(tenantId: string, userIds: string[]): Promise<void> {
   if (userIds.length === 0) return;
   const rows = await prisma.membership.findMany({
-    where: { tenantId, userId: { in: userIds }, acceptedAt: { not: null } },
+    where: { ...assignableWhere(tenantId), userId: { in: userIds } },
     select: { userId: true },
   });
   const ok = new Set(rows.map((r) => r.userId));
@@ -71,18 +78,18 @@ async function writeAssignees(
   tx: Tx,
   ctx: KanbanCtx,
   cardId: string,
+  before: string[],
   userIds: string[],
 ): Promise<{ added: string[]; removed: string[] }> {
-  const before = await tx.kanbanCardAssignee.findMany({ where: { cardId }, select: { userId: true } });
-  const had = new Set(before.map((r) => r.userId));
+  const had = new Set(before);
   await tx.kanbanCardAssignee.deleteMany({
     where: { cardId, userId: { notIn: userIds.length ? userIds : ["__none__"] } },
   });
   const added = userIds.filter((u) => !had.has(u));
   const removed = [...had].filter((u) => !userIds.includes(u));
-  if (added.length > 0) {
+  if (userIds.length > 0) {
     await tx.kanbanCardAssignee.createMany({
-      data: added.map((userId) => ({
+      data: userIds.map((userId) => ({
         cardId,
         userId,
         tenantId: ctx.tenantId,
@@ -96,6 +103,62 @@ async function writeAssignees(
 }
 
 /**
+ * ผู้รับผิดชอบปัจจุบัน — คนหลัก (`assigneeUserId`) มาก่อนเสมอ ที่เหลือตามเวลาที่ถูกมอบหมาย (K3b)
+ * แถวเก่าที่มีแค่ช่องเดิม (ยังไม่ backfill) นับด้วย ไม่งั้นเพิ่มคนที่สองแล้วคนแรกหาย
+ */
+async function assigneeIdsOf(db: Tx, cardId: string, primary: string | null): Promise<string[]> {
+  const rows = await db.kanbanCardAssignee.findMany({ where: { cardId }, orderBy: [{ assignedAt: "asc" }, { userId: "asc" }], select: { userId: true } });
+  const ids = rows.map((r) => r.userId);
+  return primary ? [primary, ...ids.filter((u) => u !== primary)] : ids;
+}
+
+/**
+ * ตัวจริงของการเปลี่ยนผู้รับผิดชอบทุกแบบ (K3b): ตั้งทั้งชุด · เพิ่ม 1 คน · เอาออก 1 คน — `next` คิดชุดใหม่จาก "ชุดล่าสุดหลังได้ล็อก"
+ * 🔴 ล็อกแถวการ์ดก่อนอ่าน: สองคนเพิ่มพร้อมกันต้องได้ครบทั้งสองคน ไม่ใช่คนหลังทับคนแรก
+ * `next` คืนชุดเดิม (อ้างอิงเดียวกัน) = ไม่มีอะไรเปลี่ยน ⇒ ไม่เขียน/ไม่แจ้ง/ไม่มีประวัติ
+ */
+async function changeAssignees(
+  ctx: KanbanCtx,
+  cardId: string,
+  mustBeStaff: string[],
+  next: (current: string[]) => string[],
+  opts?: { notify?: boolean },
+): Promise<{ assigneeUserIds: string[]; before: string[]; added: string[]; removed: string[]; changed: boolean }> {
+  const card = await requireCard(ctx, cardId);
+  // K3.7 — ผู้รับผิดชอบเป็น "เนื้อหาการ์ด" (สัญญา §K3.7) → เขียนที่ต้นฉบับเสมอ ถ้า cardId ที่ส่งมาเป็นตัวสะท้อน
+  const mirror = await resolveMirror(ctx, cardId);
+  if (mirror.isMirror && mirror.sourceArchived) throw new Error(MIRROR_SOURCE_ARCHIVED_TH);
+  const effective = { id: mirror.effectiveCardId, title: card.title, boardId: mirror.effectiveBoardId };
+  await assertMembers(ctx.tenantId, mustBeStaff);
+
+  // K1.10: กิจกรรมเขียนใน tx เดียวกับการมอบหมาย — มอบหมายสำเร็จแต่ประวัติหายเกิดไม่ได้
+  const { ids, before, added, removed, changed } = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${effective.id} FOR UPDATE`;
+    const row = await tx.kanbanCard.findUniqueOrThrow({ where: { id: effective.id }, select: { assigneeUserId: true } });
+    const before = await assigneeIdsOf(tx, effective.id, row.assigneeUserId);
+    const ids = next(before);
+    if (ids === before) return { ids, before, added: [], removed: [], changed: false };
+    const result = await writeAssignees(tx, ctx, effective.id, before, ids);
+    await logAssigneeChange(tx, ctx, effective, result);
+    return { ids, before, ...result, changed: true };
+  });
+  if (!changed) return { assigneeUserIds: ids, before, added, removed, changed };
+  // K2.9 — กฎอัตโนมัติปิดการแจ้ง "ได้รับมอบหมายงาน" ของขั้นนี้ (`notify: false`)
+  // 🔴 ไม่ใช่การกลืนแจ้งเตือน แต่เพราะกฎมีการกระทำ `notify` ของตัวเองให้ผู้ตั้งกฎเลือกข้อความเอง
+  //    ปล่อยให้ยิงทั้งคู่ = ผู้รับได้ 2 ใบเรื่องเดียวกันทุกครั้งที่กฎวิ่ง (เรื่องที่ผู้ใช้ปิดเองไม่ได้)
+  if (opts?.notify !== false) {
+    for (const userId of added) {
+      await notifyCardAssigned(ctx.tenantId, ctx.systemId, effective, userId, mirror.isMirror ? { id: card.id, boardId: card.boardId } : undefined);
+    }
+  }
+  await publishBoardSignal(ctx, effective.boardId, boardSignal({ type: "card.assignees", boardId: effective.boardId, cardId: effective.id }));
+  if (mirror.isMirror) {
+    await publishBoardSignal(ctx, card.boardId, boardSignal({ type: "card.assignees", boardId: card.boardId, cardId: card.id }));
+  }
+  return { assigneeUserIds: ids, before, added, removed, changed };
+}
+
+/**
  * ตั้งผู้รับผิดชอบของการ์ด (แทนที่ทั้งชุด)
  * - ลำดับในลิสต์มีความหมาย: คนแรก = ค่าที่เขียนลง `assigneeUserId` (ช่องเดิม)
  * - แจ้งเตือนเฉพาะ "คนที่เพิ่งถูกเพิ่ม" — คนเดิมที่ยังอยู่ในลิสต์ไม่โดนแจ้งซ้ำ
@@ -105,34 +168,22 @@ export async function setCardAssignees(
   cardId: string,
   userIds: string[],
   opts?: { notify?: boolean },
-): Promise<{ assigneeUserIds: string[]; added: string[] }> {
-  const card = await requireCard(ctx, cardId);
-  // K3.7 — ผู้รับผิดชอบเป็น "เนื้อหาการ์ด" (สัญญา §K3.7) → เขียนที่ต้นฉบับเสมอ ถ้า cardId ที่ส่งมาเป็นตัวสะท้อน
-  const mirror = await resolveMirror(ctx, cardId);
-  if (mirror.isMirror && mirror.sourceArchived) throw new Error(MIRROR_SOURCE_ARCHIVED_TH);
-  const effective = { id: mirror.effectiveCardId, title: card.title, boardId: mirror.effectiveBoardId };
+): Promise<{ assigneeUserIds: string[]; before: string[]; added: string[] }> {
   const ids = [...new Set(userIds)];
-  await assertMembers(ctx.tenantId, ids);
+  const { assigneeUserIds, before, added } = await changeAssignees(ctx, cardId, ids, () => ids, opts);
+  return { assigneeUserIds, before, added };
+}
 
-  // K1.10: กิจกรรมเขียนใน tx เดียวกับการมอบหมาย — มอบหมายสำเร็จแต่ประวัติหายเกิดไม่ได้
-  const { added } = await prisma.$transaction(async (tx) => {
-    const result = await writeAssignees(tx, ctx, effective.id, ids);
-    await logAssigneeChange(tx, ctx, effective, result);
-    return result;
+/**
+ * เพิ่ม/เอาออกผู้รับผิดชอบโดยไม่แตะคนอื่น (K3b) — ทั้งคำสั่งอยู่ในธุรกรรมเดียว · ผู้เรียกตรวจบทบาทบอร์ดเอง (เท่า `setCardAssignees`)
+ * ตรวจเฉพาะคนที่ขอเพิ่ม: คนที่ออกจากร้านแล้วแต่ยังค้างบนการ์ดไม่ทำให้คำสั่งล้ม และเอาออกได้
+ */
+export function changeCardAssignees(ctx: KanbanCtx, cardId: string, change: ListChange) {
+  return changeAssignees(ctx, cardId, [...new Set(change.add ?? [])], (now) => {
+    const next = applyListChange(now, change);
+    if (next.length > now.length && next.length > KANBAN_LIMITS.assigneesPerCard) throw new Error(`การ์ด 1 ใบมีผู้รับผิดชอบได้ไม่เกิน ${KANBAN_LIMITS.assigneesPerCard} คน — เอาคนอื่นออกก่อน`);
+    return next;
   });
-  // K2.9 — กฎอัตโนมัติปิดการแจ้ง "ได้รับมอบหมายงาน" ของขั้นนี้ (`notify: false`)
-  // 🔴 ไม่ใช่การกลืนแจ้งเตือน แต่เพราะกฎมีการกระทำ `notify` ของตัวเองให้ผู้ตั้งกฎเลือกข้อความเอง
-  //    ปล่อยให้ยิงทั้งคู่ = ผู้รับได้ 2 ใบเรื่องเดียวกันทุกครั้งที่กฎวิ่ง (เรื่องที่ผู้ใช้ปิดเองไม่ได้)
-  if (opts?.notify !== false) {
-    for (const userId of added) {
-      await notifyCardAssigned(ctx.tenantId, ctx.systemId, effective, userId);
-    }
-  }
-  await publishBoardSignal(ctx, effective.boardId, boardSignal({ type: "card.assignees", boardId: effective.boardId, cardId: effective.id }));
-  if (mirror.isMirror) {
-    await publishBoardSignal(ctx, card.boardId, boardSignal({ type: "card.assignees", boardId: card.boardId, cardId: card.id }));
-  }
-  return { assigneeUserIds: ids, added };
 }
 
 /** ผู้รับผิดชอบของการ์ด (เรียงตามเวลาที่ถูกมอบหมาย — คนแรก = เจ้าของช่องเดิม) */
@@ -225,6 +276,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
       id: true,
       cardNo: true,
       boardId: true,
+      title: true,
       description: true,
       dueAt: true,
       startAt: true,
@@ -260,14 +312,14 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
   // K3.1 — ผู้ดูของบล็อก "เชื่อมข้อมูล SHARK" คือคนที่กำลังเปิดการ์ดนี้ (ctx.actorUserId / คีย์ API)
   //         สิทธิ์รายชิ้นถูกคิดใหม่ทุกครั้งใน `listCardLinks` ⇒ ไม่มีการจำผลข้ามผู้ใช้
   const viewer = await loadActor(ctx);
-  const [checklists, comments, attachments, customFields, parentCard, cardButtons, watchState, links] = await Promise.all([
+  const [checklists, comments, attachments, customFields, parentTitles, cardButtons, watchState, links] = await Promise.all([
     getCardChecklists(ctx, cardId),
     listComments(ctx, cardId),
     listAttachments(ctx, cardId),
     getCardFieldValues(ctx, undefined, cardId),
     // K2.7: ลูกของงานประจำ — ดึงชื่อการ์ดแม่ให้ "เกิดจากงานประจำ: {ชื่อแม่}" เรนเดอร์ได้โดยไม่ต้องยิงซ้ำ
     card.recurrenceParentId
-      ? prisma.kanbanCard.findFirst({ where: { id: card.recurrenceParentId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { title: true } })
+      ? visibleCardTitles(ctx, [card.recurrenceParentId]) // แม่ย้ายไปบอร์ดที่ผู้ดูมองไม่เห็นได้ (K3e C1)
       : Promise.resolve(null),
     // K2.9 — ปุ่มอัตโนมัติของบอร์ด (kind CARD_BUTTON) · อ่าน prisma ตรงที่นี่ ไม่ import `automation.ts`
     // (ไฟล์นั้น import `cards.ts` อยู่แล้ว — เรียกกลับจะเป็น import วงกลม)
@@ -282,6 +334,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
   ]);
   return {
     id: card.id,
+    contentVersion: cardContentVersion(card),
     // 🔴 HOTFIX 2026-10-01: ตัดซ้ำตอนอ่าน — CardBack แสดงด้วย `dangerouslySetInnerHTML` และมีทางเขียนที่ไม่ผ่านตัวตัด
     //    (REST/AI `service.createCard`, เทมเพลตการ์ด) + แถวที่ตัวตัดรุ่นเก่าปล่อย `<svg/onload=…>` ไว้ · idempotent ⇒ ของปกติไม่เปลี่ยน
     description: card.description === null ? null : sanitizeDescription(card.description),
@@ -299,7 +352,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
     recurrenceRule: card.recurrenceRule,
     recurrenceLabel: card.recurrenceRule ? describeRecurrence(card.recurrenceRule) : null,
     recurrenceParentId: card.recurrenceParentId,
-    recurrenceParentTitle: parentCard?.title ?? null,
+    recurrenceParentTitle: (card.recurrenceParentId && parentTitles?.get(card.recurrenceParentId)) || null,
     cardButtons,
     watching: watchState.watching,
     watcherCount: watchState.count,
@@ -359,6 +412,9 @@ const FULL_DETAIL_COMMENTS = 20;
  */
 export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise<CardFullDetailDto> {
   const detail = await getCardDetail(ctx, cardId);
+  // K3b — การ์ดสะท้อนไม่มีคน/ป้ายของตัวเอง: อ่านจากต้นฉบับ (`detail.id`) · ชื่อบอร์ด/คอลัมน์/เวลาเสร็จ = ใบที่เปิด (ที่นั่งนี้)
+  //   🔴 คืนเฉพาะคน/ป้ายที่ติดอยู่บนการ์ดใบนี้ ไม่คืนชื่อหรือ id ของบอร์ดต้นฉบับ (ผู้เรียกอาจมองไม่เห็นบอร์ดนั้น)
+  const contentId = detail.id;
   const card = await prisma.kanbanCard.findFirst({
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
     select: {
@@ -368,18 +424,26 @@ export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise
       completedAt: true,
       board: { select: { id: true, name: true } },
       column: { select: { id: true, name: true } },
-      assignees: { select: { userId: true } },
-      cardLabels: { select: { label: { select: { name: true } } } },
     },
   });
   if (!card) throw new KanbanNotFoundError("ไม่พบการ์ดนี้");
-  const userIds = card.assignees.map((a) => a.userId);
+  const [source, labels, columns] = await Promise.all([
+    prisma.kanbanCard.findFirst({ where: { id: contentId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { assigneeUserId: true } }),
+    prisma.kanbanLabel.findMany({ where: { tenantId: ctx.tenantId, cards: { some: { cardId: contentId } } }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true, color: true } }),
+    prisma.kanbanColumn.findMany({
+      where: { boardId: card.board.id, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" },
+      orderBy: [{ position: { sort: "asc", nulls: "first" } }, { sortOrder: "asc" }, { createdAt: "asc" }],
+      select: { id: true, name: true, isDoneColumn: true },
+    }),
+  ]);
+  const userIds = await assigneeIdsOf(prisma, contentId, source?.assigneeUserId ?? null);
   const users = userIds.length
-    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   return {
     cardId: card.id,
+    contentVersion: detail.contentVersion,
     cardNo: card.cardNo,
     title: card.title,
     description: descriptionToText(detail.description),
@@ -391,12 +455,22 @@ export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise
     startAt: detail.startAt,
     reminderMinutesBefore: detail.reminderMinutesBefore,
     completedAt: card.completedAt ? card.completedAt.toISOString() : null,
-    labels: card.cardLabels.map((l) => l.label.name),
+    labels,
+    columns,
+    isMirror: detail.mirror.isMirror,
+    sourceArchived: detail.mirror.sourceArchived,
     checklists: detail.checklists.map((c) => ({
+      id: c.id,
       title: c.title,
-      items: c.items.map((i) => ({ text: i.text, done: i.done })),
+      items: c.items.map((i) => ({ id: i.id, text: i.text, done: i.done })),
     })),
+    attachments: detail.attachments,
+    commentCount: detail.comments.length,
     comments: detail.comments.slice(-FULL_DETAIL_COMMENTS).map((c) => ({
+      id: c.id,
+      authorUserId: c.author.userId,
+      editedAt: c.editedAt,
+      byRule: c.automationRuleId !== null,
       author: c.author.name,
       body: c.body,
       at: c.createdAt,
@@ -406,6 +480,31 @@ export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise
       .filter((l) => l.canView)
       .map((l) => ({ linkType: l.linkType, title: l.title, subtitle: l.subtitle })),
   };
+}
+
+type CardContent = Pick<KanbanCard, "id" | "title" | "description" | "dueAt" | "startAt" | "reminderMinutesBefore">;
+
+/**
+ * ตัวบอกรุ่นของเนื้อหาที่ `cards.update` แก้ได้ (K3b) — ผู้เรียกส่งกลับมาเพื่อไม่ทับของที่คนอื่นเพิ่งแก้
+ * 🔴 K3c: เป็นตัวอักษร a–p ล้วน 32 ตัว (ไม่มีตัวเลข) — ผลของเครื่องมือผ่านตัวปิดเบอร์/เลขยาวของฐาน เลขฐานสิบหกเคยโดนปิดราว 5% แล้วส่งกลับมาไม่ตรงอีกเลย
+ * 🔴 K3c: มีกุญแจของเซิร์ฟเวอร์ + id การ์ด — แบบไม่มีกุญแจใช้เดาเลขที่ถูกปิดในชื่อ/รายละเอียดกลับได้ (รู้ข้อความรอบ ๆ แล้วไล่เทียบ) · ห้ามถอดกลับเป็น hash ธรรมดา
+ * 🔴 ไม่ใช้ `updatedAt`: ย้ายการ์ด/เปลี่ยนคน/ติดป้ายก็ขยับ ⇒ แค่เปลี่ยนคนแล้วบันทึกรายละเอียดจะถูกปฏิเสธทั้งที่ไม่มีใครแก้รายละเอียด
+ */
+export function cardContentVersion(c: CardContent): string {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || secret.length < 32) throw new Error("SESSION_SECRET missing or too short — card content version unavailable"); // ห้ามถอยไปใช้ค่าที่เดาได้
+  const parts = [c.id, c.title, c.description ?? "", c.dueAt?.getTime() ?? null, c.startAt?.getTime() ?? null, c.reminderMinutesBefore];
+  const mac = createHmac("sha256", `kanban-content-version:v1:${secret}`).update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+  return mac.replace(/./g, (x) => "abcdefghijklmnop"[parseInt(x, 16)]!);
+}
+
+/** เนื้อหาถูกแก้ไปแล้วหลังจากที่ผู้เรียกอ่าน — พกค่าล่าสุดไปให้ผู้เรียกตัดสินใจ */
+export class CardContentChangedError extends Error {
+  readonly status = 409;
+  constructor(readonly latest: CardContent) {
+    super("มีคนแก้การ์ดนี้ไปก่อนแล้ว — ยังไม่ได้บันทึก");
+    this.name = "CardContentChangedError";
+  }
 }
 
 export type UpdateCardFieldsInput = {
@@ -427,6 +526,7 @@ export async function updateCardFields(
   ctx: KanbanCtx,
   cardId: string,
   input: UpdateCardFieldsInput,
+  opts: { ifContentVersion?: string } = {},
 ): Promise<KanbanCard> {
   // ด่านสิทธิ์อยู่ที่การ์ด **ตามที่ขอมา** (K3.7 — แก้ผ่านตัวสะท้อนใช้สิทธิ์บอร์ดปลายทาง ไม่ใช่บอร์ดต้นทาง)
   await assertCardRole(ctx, cardId, "EDITOR");
@@ -475,6 +575,13 @@ export async function updateCardFields(
   // "แตะฟิลด์ไหนบ้าง" ส่วน CARD_DUE_SET เป็นชนิดของตัวเองเพราะกำหนดส่งคือสิ่งที่ทีมตามหาในประวัติบ่อยที่สุด
   const fields = Object.keys(input).filter((k) => input[k as keyof UpdateCardFieldsInput] !== undefined);
   const updated = await prisma.$transaction(async (tx) => {
+    if (data.reminderSentAt === null) await forgetSoonNotices(tx, ctx.tenantId, before.id); // K3l: เลื่อนวันแล้วเลื่อนกลับ = รอบใหม่ของทุกคน
+    if (opts.ifContentVersion !== undefined) {
+      // K3b: เทียบหลังได้ล็อก — สองคนบันทึกพร้อมกันต้องมีคนเดียวที่ผ่าน
+      await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${before.id} FOR UPDATE`;
+      const latest = await tx.kanbanCard.findUniqueOrThrow({ where: { id: before.id } });
+      if (cardContentVersion(latest) !== opts.ifContentVersion) throw new CardContentChangedError(latest);
+    }
     const row = await tx.kanbanCard.update({ where: { id: before.id }, data });
     // K3.7 — แก้ชื่อที่ต้นฉบับ (ไม่ว่าจะแก้ตรง ๆ หรือแก้ผ่านตัวสะท้อนก็ตกมาที่นี่เพราะ `before.id` = ต้นฉบับ
     // เสมอ) → ก๊อปชื่อลงตัวสะท้อนทุกใบให้ค้นหา/ตารางของบอร์ดปลายทางเห็นชื่อล่าสุด
@@ -504,13 +611,16 @@ export async function updateCardFields(
   return updated;
 }
 
-/** รายละเอียดที่ผู้เรียก op ส่งมาแก้ → ค่าที่ส่งให้ `updateCardFields` (`undefined` = เท่าที่อ่านไป ไม่ต้องเขียน) · เทียบกับต้นฉบับเมื่อเป็นการ์ดสะท้อน */
-export async function descriptionPatchOf(ctx: KanbanCtx, cardId: string, text: string | null): Promise<string | null | undefined> {
+/**
+ * รายละเอียดที่ผู้เรียก op ส่งมาแก้ → ค่าที่ส่งให้ `updateCardFields` (`undefined` = เท่าที่อ่านไป ไม่ต้องเขียน) · เทียบกับต้นฉบับเมื่อเป็นการ์ดสะท้อน
+ * `plain` (K3b) = ผู้เรียกบอกว่าเป็นข้อความที่คนพิมพ์ ⇒ `<b>` เป็นตัวอักษร ไม่เดาว่าเป็น HTML
+ */
+export async function descriptionPatchOf(ctx: KanbanCtx, cardId: string, text: string | null, plain = false): Promise<string | null | undefined> {
   await assertCardRole(ctx, cardId, "EDITOR");
   const { effectiveCardId } = await resolveMirror(ctx, cardId);
   const row = await prisma.kanbanCard.findFirst({ where: { id: effectiveCardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { description: true } });
   const stored = row?.description ?? null;
-  return descriptionForUpdate(text, stored, descriptionToText(sanitizeDescription(stored))); // `cards.detail` ล้างก่อนแปลงเป็นข้อความ
+  return descriptionForUpdate(text, stored, descriptionToText(sanitizeDescription(stored)), plain); // `cards.detail` ล้างก่อนแปลงเป็นข้อความ
 }
 
 /**
@@ -524,6 +634,7 @@ export async function duplicateCard(ctx: KanbanCtx, cardId: string): Promise<Kan
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
   });
   if (!original) throw new KanbanNotFoundError("ไม่พบการ์ดนี้");
+  await assertBoardOpen(ctx, original.boardId);
 
   const [labelIds, assigneeIds, siblings, checklists] = await Promise.all([
     prisma.kanbanCardLabel.findMany({ where: { cardId: original.id }, select: { labelId: true } }).then((r) => r.map((x) => x.labelId)),
@@ -662,14 +773,15 @@ export async function archiveCard(ctx: KanbanCtx, cardId: string, opts: { /** na
 /**
  * กู้คืนการ์ดจากคลัง — คอลัมน์เดิมยังใช้งานได้ → กลับไปคอลัมน์เดิม (ท้ายคอลัมน์)
  * คอลัมน์เดิมถูกเก็บไปแล้ว → ไปคอลัมน์แรกของบอร์ด (เรียงเหมือน `getBoard`)
+ * ไม่ได้อยู่ในคลัง (กู้ซ้ำ) = คืนการ์ดตามที่เป็นอยู่ ไม่ขยับ ไม่มีประวัติ/สัญญาณ (K3d · เท่า `archive.restoreColumn`)
  */
 export async function restoreCard(ctx: KanbanCtx, cardId: string): Promise<KanbanCard> {
   await assertCardRole(ctx, cardId, "EDITOR");
   const card = await prisma.kanbanCard.findFirst({
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
-    select: { id: true, boardId: true, columnId: true },
   });
   if (!card) throw new KanbanNotFoundError("ไม่พบการ์ดนี้");
+  if (card.status !== "ARCHIVED") return card;
 
   const originalColumn = await prisma.kanbanColumn.findFirst({
     where: { id: card.columnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" },
@@ -686,14 +798,18 @@ export async function restoreCard(ctx: KanbanCtx, cardId: string): Promise<Kanba
     targetColumnId = firstColumn.id;
   }
 
-  const last = await prisma.kanbanCard.findFirst({
-    where: { columnId: targetColumnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", position: { not: null } },
-    orderBy: { position: "desc" },
-    select: { position: true },
-  });
-  const position = keyBetween(last?.position ?? null, null);
-
   const restored = await prisma.$transaction(async (tx) => {
+    // K3d: คิดตำแหน่งหลังได้ล็อกคอลัมน์ (จุดเดียวกับ `moveCard`) — เดิมอ่านนอกธุรกรรม กู้หลายใบพร้อมกันได้คีย์ซ้ำ แล้วลากแทรก/ทำสำเนาตรงคู่นั้นพัง
+    await lockColumns(tx, ctx, [targetColumnId]);
+    await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${card.id} FOR UPDATE`;
+    const now = await tx.kanbanCard.findUniqueOrThrow({ where: { id: card.id } });
+    if (now.status !== "ARCHIVED") return { row: now, changed: false }; // อีกคำขอกู้ไปแล้วระหว่างรอล็อก
+    const last = await tx.kanbanCard.findFirst({
+      where: { columnId: targetColumnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", position: { not: null }, id: { not: card.id } },
+      orderBy: { position: "desc" },
+      select: { position: true },
+    });
+    const position = keyBetween(last?.position ?? null, null);
     await tx.kanbanCard.updateMany({
       where: { id: card.id, tenantId: ctx.tenantId, systemId: ctx.systemId },
       data: { status: "ACTIVE", archivedAt: null, archivedById: null, columnId: targetColumnId, position },
@@ -706,10 +822,11 @@ export async function restoreCard(ctx: KanbanCtx, cardId: string): Promise<Kanba
       type: "CARD_RESTORED",
       data: { columnId: targetColumnId },
     });
-    return tx.kanbanCard.findFirstOrThrow({ where: { id: card.id, tenantId: ctx.tenantId, systemId: ctx.systemId } });
-  });
+    return { row: await tx.kanbanCard.findUniqueOrThrow({ where: { id: card.id } }), changed: true };
+  }, TX_OPTS);
+  if (!restored.changed) return restored.row;
   await publishBoardSignal(ctx, card.boardId, boardSignal({ type: "card.restored", boardId: card.boardId, cardId: card.id, columnId: targetColumnId }));
-  return restored;
+  return restored.row;
 }
 
 export type ArchivedCardRow = {
@@ -771,7 +888,20 @@ export type BulkUpdatePatch = {
   archive?: true;
 };
 
-export type BulkUpdateResult = { updated: number; skipped: { id: string; reason: string }[] };
+export type BulkUpdateResult = {
+  updated: number;
+  /** `partial` = ล้มกลางใบ บางอย่างถูกเปลี่ยนไปแล้ว (K3g m6) */
+  skipped: { id: string; reason: string; partial?: true }[];
+  /** หมดงบเวลาก่อนถึงใบเหล่านี้ — ยังไม่ได้แตะ (K3g · มีเฉพาะเมื่อส่ง `deadline`) */
+  remaining: string[];
+};
+
+/**
+ * งบเวลาของชุดหนึ่งทาง REST/แอป (K3g C2) — ครบแล้วหยุดระหว่างใบ คืนที่เหลือใน `remaining` พร้อม token ของที่ทำแล้ว
+ * 45 วิ = ต่ำกว่าเพดานฟังก์ชันที่ต่ำที่สุดที่เส้นทางใน repo ตั้งไว้ (60) และเวลารอคำตอบปริยายของ iOS (60) · ปริยายของแพลตฟอร์ม = 300
+ * เป็น object เพื่อให้ข้อสอบย่อเวลาได้
+ */
+export const BULK_BUDGET = { ms: 45_000 };
 
 /** ทุกคนต้องเป็นพนักงานของร้าน — ให้ผู้เรียกตรวจ **ก่อน** สร้าง/แก้การ์ดใบแรก (K2a) */
 export async function assertAssignable(ctx: KanbanCtx, userIds: readonly string[]): Promise<void> {
@@ -779,11 +909,26 @@ export async function assertAssignable(ctx: KanbanCtx, userIds: readonly string[
 }
 
 /**
+ * รายชื่อคนที่ `assertAssignable` จะยอมรับสำหรับบอร์ดนี้ (K3a · แผ่นเลือกผู้รับผิดชอบของแอป + ผู้ช่วยภายนอก)
+ * 🔴 ต้องมองเห็นบอร์ดก่อน (ไม่ใช่ช่องดูดรายชื่อพนักงาน) · ไม่มีอีเมล/เบอร์โทร: คนที่ยังไม่ตั้งชื่อได้ชื่อแทน + ท้าย id ให้แยกกันออก
+ */
+export async function listAssignable(ctx: KanbanCtx, boardId: string, opts: { q?: string } = {}): Promise<{ userId: string; name: string }[]> {
+  await assertBoardRole(ctx, boardId, "VIEWER");
+  const rows = await prisma.membership.findMany({ where: assignableWhere(ctx.tenantId), select: { userId: true, user: { select: { name: true } } } });
+  const q = opts.q?.trim().toLowerCase();
+  return rows
+    .map((r) => ({ userId: r.userId, name: personName(r.userId, r.user.name) }))
+    .filter((p) => !q || p.name.toLowerCase().includes(q))
+    .sort((a, b) => a.name.localeCompare(b.name, "th"));
+}
+
+/**
  * ด่านก่อนทำหลายใบของ REST/แอป (K2a): บอร์ดมาจาก path · การ์ดทุกใบ + คอลัมน์/ป้าย/คนที่อ้างถึงต้องถูกต้องครบ
  * ไม่ครบ = ปฏิเสธทั้งคำสั่งก่อนเขียนสักแถว (`bulkUpdate` ของหน้าเว็บข้ามเป็นรายใบ — ไม่เปลี่ยน)
+ * `allowMissing` (K3f) = คืนเฉพาะใบที่อยู่บนบอร์ดนี้ ให้ผู้เรียกรายงานใบที่เหลือเอง
  * 🔴 ข้อความเดียวกันไม่ว่าการ์ดจะไม่มีจริง/อยู่บอร์ดอื่น/ร้านอื่น — ห้ามบอกว่าการ์ดของบอร์ดลับมีอยู่
  */
-export async function assertBulkTargets(ctx: KanbanCtx, boardId: string, cardIds: readonly string[], patch: BulkUpdatePatch): Promise<BulkTargetCard[]> {
+export async function assertBulkTargets(ctx: KanbanCtx, boardId: string, cardIds: readonly string[], patch: BulkUpdatePatch, opts: { allowMissing?: boolean } = {}): Promise<BulkTargetCard[]> {
   await assertBoardRole(ctx, boardId, "EDITOR");
   const scope = { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId };
   const cards = [...new Set(cardIds)];
@@ -791,7 +936,7 @@ export async function assertBulkTargets(ctx: KanbanCtx, boardId: string, cardIds
     where: { id: { in: cards }, ...scope },
     select: { id: true, status: true, columnId: true, startAt: true, mirrorOfId: true },
   });
-  if (rows.length !== cards.length) {
+  if (rows.length !== cards.length && !opts.allowMissing) {
     throw new KanbanNotFoundError("ไม่พบการ์ดบางใบในบอร์ดนี้ — ยังไม่ได้แก้การ์ดใบไหนเลย");
   }
   if (patch.toColumnId && (await prisma.kanbanColumn.count({ where: { id: patch.toColumnId, status: "ACTIVE", ...scope } })) !== 1) {
@@ -806,7 +951,7 @@ export async function assertBulkTargets(ctx: KanbanCtx, boardId: string, cardIds
 }
 
 export type BulkTargetCard = { id: string; status: string; columnId: string; startAt: Date | null; mirrorOfId: string | null };
-export type BulkProblem = { kind: "conflict" | "invalid"; messageTh: string; messageEn: string; cardIds: string[] };
+export type BulkProblem = { kind: "conflict" | "invalid"; messageTh: string; messageEn: string; cardIds: string[]; /** เหตุผลของใบเดียว (โหมดข้ามใบที่ทำไม่ได้ · K3f) */ reasonTh: string; /** คอลัมน์รับได้อีกกี่ใบ — เกินจากนี้เท่านั้นที่ต้องข้าม */ room?: number };
 
 /**
  * เหตุที่จะทำให้การ์ดใบใดใบหนึ่งล้ม **กลางทาง** ใน `bulkUpdate` (K2a-fix · REST/แอป) — เจอข้อเดียว = ผู้เรียกปฏิเสธทั้งคำสั่งก่อนเขียน
@@ -827,13 +972,14 @@ export async function findBulkProblem(ctx: KanbanCtx, cards: readonly BulkTarget
       messageTh: "มีการ์ดสะท้อนอยู่ในชุด — แก้ผู้รับผิดชอบหรือป้ายของการ์ดสะท้อนแบบหลายใบไม่ได้ ให้แก้ที่ต้นฉบับ",
       messageEn: "Some cards are mirrors. People and labels of a mirror cannot be changed in bulk; change them on the source card. Nothing was changed.",
       cardIds: ids(mirrors),
+      reasonTh: "การ์ดสะท้อน — แก้ผู้รับผิดชอบหรือป้ายได้ที่ต้นฉบับ",
     };
   }
 
   if (patch.toColumnId) {
     const archived = cards.filter((c) => c.status !== "ACTIVE");
     if (archived.length > 0) {
-      return { kind: "conflict", messageTh: "มีการ์ดที่ถูกเก็บเข้าคลังแล้วอยู่ในชุด — กู้คืนก่อนจึงย้ายได้", messageEn: "Some cards are archived and cannot be moved. Restore them first. Nothing was changed.", cardIds: ids(archived) };
+      return { kind: "conflict", messageTh: "มีการ์ดที่ถูกเก็บเข้าคลังแล้วอยู่ในชุด — กู้คืนก่อนจึงย้ายได้", messageEn: "Some cards are archived and cannot be moved. Restore them first. Nothing was changed.", cardIds: ids(archived), reasonTh: "การ์ดนี้อยู่ในคลัง — กู้คืนก่อนจึงย้ายได้" };
     }
     const incoming = cards.filter((c) => c.columnId !== patch.toColumnId);
     const column = await prisma.kanbanColumn.findFirst({ where: { id: patch.toColumnId, ...scope }, select: { wipLimit: true } });
@@ -845,6 +991,8 @@ export async function findBulkProblem(ctx: KanbanCtx, cards: readonly BulkTarget
           messageTh: `คอลัมน์ปลายทางรับไม่พอ (มี ${now} จากเพดาน ${column.wipLimit} · จะย้ายเข้า ${incoming.length})`,
           messageEn: `The target column does not have room: ${now} cards, WIP limit ${column.wipLimit}, ${incoming.length} to move in. Nothing was changed.`,
           cardIds: ids(incoming),
+          reasonTh: "คอลัมน์ปลายทางเต็มเพดานงาน",
+          room: Math.max(0, column.wipLimit - now),
         };
       }
     }
@@ -856,17 +1004,17 @@ export async function findBulkProblem(ctx: KanbanCtx, cards: readonly BulkTarget
       : [];
     const sourceOf = new Map(sources.map((s) => [s.id, s]));
     const dead = mirrors.filter((c) => (sourceOf.get(c.mirrorOfId!)?.status ?? "ARCHIVED") === "ARCHIVED");
-    if (dead.length > 0) return { kind: "conflict", messageTh: MIRROR_SOURCE_ARCHIVED_TH, messageEn: "The source of some mirror cards is archived, so their due date cannot change. Nothing was changed.", cardIds: ids(dead) };
+    if (dead.length > 0) return { kind: "conflict", messageTh: MIRROR_SOURCE_ARCHIVED_TH, messageEn: "The source of some mirror cards is archived, so their due date cannot change. Nothing was changed.", cardIds: ids(dead), reasonTh: MIRROR_SOURCE_ARCHIVED_TH };
     const due = patch.dueAt;
     const late = due ? cards.filter((c) => { const start = c.mirrorOfId ? sourceOf.get(c.mirrorOfId)?.startAt : c.startAt; return start ? start.getTime() > due.getTime() : false; }) : [];
-    if (late.length > 0) return { kind: "invalid", messageTh: "วันเริ่มต้องไม่หลังกำหนดส่ง — มีการ์ดในชุดที่วันเริ่มอยู่หลังกำหนดส่งใหม่", messageEn: "Some cards start after the new due date. Nothing was changed.", cardIds: ids(late) };
+    if (late.length > 0) return { kind: "invalid", messageTh: "วันเริ่มต้องไม่หลังกำหนดส่ง — มีการ์ดในชุดที่วันเริ่มอยู่หลังกำหนดส่งใหม่", messageEn: "Some cards start after the new due date. Nothing was changed.", cardIds: ids(late), reasonTh: "วันเริ่มอยู่หลังกำหนดส่งใหม่" };
   }
 
   if (people) {
     // `setCardAssignees` ตรวจทั้งชุดใหม่ ไม่ใช่แค่คนที่เพิ่ม ⇒ คนเดิมที่ออกจากร้านไปแล้วทำให้ใบนั้นล้มหลังย้ายคอลัมน์
     const removed = patch.removeAssigneeUserIds ?? [];
     const current = await prisma.kanbanCardAssignee.findMany({ where: { cardId: { in: ids(cards) }, tenantId: ctx.tenantId, userId: { notIn: removed } }, select: { cardId: true, userId: true } });
-    const staff = await prisma.membership.findMany({ where: { tenantId: ctx.tenantId, userId: { in: [...new Set(current.map((r) => r.userId))] }, acceptedAt: { not: null } }, select: { userId: true } });
+    const staff = await prisma.membership.findMany({ where: { ...assignableWhere(ctx.tenantId), userId: { in: [...new Set(current.map((r) => r.userId))] } }, select: { userId: true } });
     const ok = new Set(staff.map((m) => m.userId));
     const gone = current.filter((r) => !ok.has(r.userId));
     if (gone.length > 0) {
@@ -875,55 +1023,81 @@ export async function findBulkProblem(ctx: KanbanCtx, cards: readonly BulkTarget
         messageTh: "มีการ์ดในชุดที่ผู้รับผิดชอบเดิมไม่ใช่พนักงานของร้านแล้ว — เอาคนนั้นออกในคำสั่งเดียวกันก่อน",
         messageEn: `Some cards are still assigned to people who left the shop. Include them in removeAssigneeUserIds: ${[...new Set(gone.map((r) => r.userId))].join(", ")}. Nothing was changed.`,
         cardIds: [...new Set(gone.map((r) => r.cardId))],
+        reasonTh: "ผู้รับผิดชอบเดิมไม่ใช่พนักงานของร้านแล้ว — เอาคนนั้นออกก่อน",
       };
     }
   }
   return null;
 }
 
-/** งานย่อยของการ์ด 1 ใบ — เก็บเข้าคลังแล้วไม่ทำอย่างอื่นต่อ (จะแก้ป้าย/กำหนดส่งของการ์ดที่เก็บไปแล้วก็ไม่มีความหมาย) */
-async function applyBulkPatch(ctx: KanbanCtx, cardId: string, patch: BulkUpdatePatch): Promise<void> {
+/**
+ * งานย่อยของการ์ด 1 ใบ — เก็บเข้าคลังแล้วไม่ทำอย่างอื่นต่อ (จะแก้ป้าย/กำหนดส่งของการ์ดที่เก็บไปแล้วก็ไม่มีความหมาย)
+ * `trail` (K3f) = จดค่าก่อน/หลังของแต่ละขั้นทันทีที่ขั้นนั้นสำเร็จ — ใบที่ล้มกลางทางจึงย้อนส่วนที่ทำไปแล้วได้ด้วย
+ */
+async function applyBulkPatch(ctx: KanbanCtx, cardId: string, patch: BulkUpdatePatch, trail: CardTrail): Promise<void> {
   if (patch.archive) {
-    await archiveCard(ctx, cardId);
+    const row = await archiveCard(ctx, cardId);
+    if (row.archivedAt) trail.archive = { archivedAt: row.archivedAt.toISOString() };
     return;
   }
   if (patch.toColumnId) {
     const res = await moveCard(ctx, { cardId, toColumnId: patch.toColumnId });
     if (!res.ok) throw new Error(res.message);
+    if (res.from.columnId !== patch.toColumnId || res.from.position !== res.position) trail.move = moveTrail(res.from, patch.toColumnId);
   }
   if ((patch.addAssigneeUserIds?.length ?? 0) > 0 || (patch.removeAssigneeUserIds?.length ?? 0) > 0) {
     const current = await prisma.kanbanCardAssignee.findMany({ where: { cardId }, select: { userId: true } });
     const next = new Set(current.map((r) => r.userId));
     for (const u of patch.addAssigneeUserIds ?? []) next.add(u);
     for (const u of patch.removeAssigneeUserIds ?? []) next.delete(u);
-    await setCardAssignees(ctx, cardId, [...next]);
+    const res = await setCardAssignees(ctx, cardId, [...next]);
+    if (!sameMembers(res.before, res.assigneeUserIds)) trail.people = { before: res.before, after: res.assigneeUserIds };
   }
   if ((patch.addLabelIds?.length ?? 0) > 0 || (patch.removeLabelIds?.length ?? 0) > 0) {
     const current = await prisma.kanbanCardLabel.findMany({ where: { cardId }, select: { labelId: true } });
     const next = new Set(current.map((r) => r.labelId));
     for (const l of patch.addLabelIds ?? []) next.add(l);
     for (const l of patch.removeLabelIds ?? []) next.delete(l);
-    await setCardLabels(ctx, cardId, [...next]);
+    const res = await replaceCardLabels(ctx, cardId, [...next]);
+    if (!sameMembers(res.before, res.labelIds)) trail.labels = { before: res.before, after: res.labelIds };
   }
   if ("dueAt" in patch) {
-    await updateCardFields(ctx, cardId, { dueAt: patch.dueAt ?? null });
+    const { effectiveCardId } = await resolveMirror(ctx, cardId);
+    const was = await prisma.kanbanCard.findUniqueOrThrow({ where: { id: effectiveCardId }, select: { dueAt: true, reminderMinutesBefore: true, reminderSentAt: true } });
+    const row = await updateCardFields(ctx, cardId, { dueAt: patch.dueAt ?? null });
+    // วันเท่าเดิม = ไม่มีอะไรให้ย้อน (และไม่ไปยุ่งกับช่องเตือนที่คำสั่งนี้ไม่ได้เปลี่ยน)
+    if (was.dueAt?.getTime() !== row.dueAt?.getTime()) trail.due = {
+      before: { dueAt: was.dueAt?.toISOString() ?? null, reminderMinutesBefore: was.reminderMinutesBefore, reminderSentAt: was.reminderSentAt?.toISOString() ?? null },
+      after: { dueAt: row.dueAt?.toISOString() ?? null, reminderMinutesBefore: row.reminderMinutesBefore },
+    };
   }
+}
+
+const sameMembers = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/** ร่องรอยของการย้ายหนึ่งครั้ง (`cards.move` + ชุด) */
+export function moveTrail(from: { columnId: string; position: string | null; completedAt: Date | null }, toColumnId: string): NonNullable<CardTrail["move"]> {
+  return { from: { ...from, completedAt: from.completedAt?.toISOString() ?? null }, toColumnId };
 }
 
 /**
  * แก้หลายการ์ดพร้อมกันจากแถบ "เลือกหลายรายการ" ของมุมมองตาราง (K2.1)
  * ผ่านฟังก์ชันย่อยที่มีอยู่แล้ว (`moveCard`/`setCardAssignees`/`setCardLabels`/`updateCardFields`/
  * `archiveCard`) ทั้งหมด — ไม่เขียน query ตรงในนี้ นอกจากอ่านค่าปัจจุบันก่อนรวม add/remove
+ * `deadline` (K3g) = เวลาที่ต้องหยุดเริ่มใบใหม่ (ทำอย่างน้อย 1 ใบเสมอ ไม่งั้นส่งต่อกี่ครั้งก็ไม่คืบ)
+ * `trails` (K3f · ทาง REST/แอป) = รายการที่จะถูกเติมร่องรอยสำหรับย้อนกลับ · หน้าเว็บไม่ส่ง
  */
 export async function bulkUpdate(
   ctx: KanbanCtx,
   cardIds: string[],
   patch: BulkUpdatePatch,
+  trails?: CardTrail[],
+  deadline?: number,
 ): Promise<BulkUpdateResult> {
   if (cardIds.length > KANBAN_LIMITS.bulkMax) {
     throw new Error(`เลือกได้ครั้งละไม่เกิน ${KANBAN_LIMITS.bulkMax} การ์ด`);
   }
-  if (cardIds.length === 0) return { updated: 0, skipped: [] };
+  if (cardIds.length === 0) return { updated: 0, skipped: [], remaining: [] };
 
   const found = await prisma.kanbanCard.findMany({
     where: { id: { in: [...new Set(cardIds)] }, tenantId: ctx.tenantId, systemId: ctx.systemId },
@@ -939,14 +1113,20 @@ export async function bulkUpdate(
       break;
     }
   }
-  if (!boardId) return { updated: 0, skipped: cardIds.map((id) => ({ id, reason: "ไม่พบการ์ดนี้" })) };
+  if (!boardId) return { updated: 0, skipped: cardIds.map((id) => ({ id, reason: "ไม่พบการ์ดนี้" })), remaining: [] };
 
   // ด่านสิทธิ์เดียวของทั้งชุด (มองไม่เห็น = 404 · ยศไม่ถึง = 403) — ผ่านแล้วทุกใบที่อยู่บอร์ดนี้ทำได้หมด
   await assertBoardRole(ctx, boardId, "EDITOR");
 
   const skipped: { id: string; reason: string }[] = [];
   let updated = 0;
-  for (const id of cardIds) {
+  let remaining: string[] = [];
+  let tried = 0;
+  for (const [i, id] of cardIds.entries()) {
+    if (deadline !== undefined && tried > 0 && Date.now() >= deadline) {
+      remaining = cardIds.slice(i);
+      break;
+    }
     const card = byId.get(id);
     if (!card) {
       skipped.push({ id, reason: "ไม่พบการ์ดนี้" });
@@ -956,15 +1136,18 @@ export async function bulkUpdate(
       skipped.push({ id, reason: "การ์ดนี้อยู่คนละบอร์ดกับชุดที่เลือก" });
       continue;
     }
+    const trail: CardTrail = { id };
+    tried++;
     try {
-      await applyBulkPatch(ctx, id, patch);
+      await applyBulkPatch(ctx, id, patch, trail);
       updated++;
     } catch (e) {
-      skipped.push({ id, reason: e instanceof Error ? e.message : "ทำรายการไม่สำเร็จ" });
+      skipped.push({ id, reason: e instanceof Error ? e.message : "ทำรายการไม่สำเร็จ", ...(Object.keys(trail).length > 1 ? { partial: true as const } : {}) });
     }
+    if (Object.keys(trail).length > 1) trails?.push(trail);
   }
 
   // K2.1 — สัญญาณเดียวท้ายชุด (ไม่ใช่ต่อใบ) กันช่องของบอร์ดถูกยิงถี่เกินตอนเลือกทีเดียวหลายสิบใบ
   await publishBoardSignal(ctx, boardId, boardSignal({ type: "card.updated", boardId }));
-  return { updated, skipped };
+  return { updated, skipped, remaining };
 }

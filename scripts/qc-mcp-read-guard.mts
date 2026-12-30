@@ -4,6 +4,8 @@
 //   RG-8    G1: คำสั่งอ่านชั้น ≥ 3 เป็นข้อเสนอ · เครื่องมืออ่านที่เปิดอยู่วันนี้คงเดิมทุกตัวผ่านรายชื่อยกเว้น
 //   RG-9    G2: agent ในนามคน ≠ คนกดเอง · เข็มขัดใน runOpAsActor
 //   RG-10   REST คีย์และประตูแอปไม่เปลี่ยน · RG-11 คีย์ที่ผูกระบบ: งานของฉันเฉพาะระบบนั้น (ร4)
+//   RG-12   K3k: บอร์ดในคลัง + กู้บอร์ด ผ่านการเชื่อมจริง (เฉพาะบอร์ดที่คนที่เชื่อมดูแล · กู้ = ข้อเสนอ ตรวจสิทธิ์คนกดซ้ำ)
+//   RG-13   K3l: การ์ดของบอร์ดในคลังไม่อยู่ในรายการงาน · ข้อเสนอเขียนลงบอร์ดในคลังถูกปฏิเสธตอนเสนอ (กู้บอร์ดยังเสนอได้ · บอร์ดที่มองไม่เห็น = ไม่พบ)
 // ร้านชั่วคราวของตัวเอง ลบเมื่อจบ · รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-mcp-read-guard.mts
 process.env.SHARK_AI_MOCK = "1";
 process.env.LEKA_OAUTH_ORIGIN = "http://127.0.0.1:3999";
@@ -83,8 +85,8 @@ try {
 
   // ═══ การเชื่อม OAuth ของสองคน + คีย์ API ═══
   const resource = oc.mcpResource(oc.oauthOrigin().origin);
-  const connect = async (userId: string) => {
-    const g = await P.mcpOAuthGrant.create({ data: { tenantId: T, userId, clientId: `lkc_${TAG}`, clientName: "QC", redirectHost: "127.0.0.1", scope: oc.SCOPE_FULL, resource, skills: ["tasks", "chat"] } });
+  const connect = async (userId: string, skills = ["tasks", "chat"]) => {
+    const g = await P.mcpOAuthGrant.create({ data: { tenantId: T, userId, clientId: `lkc_${TAG}`, clientName: "QC", redirectHost: "127.0.0.1", scope: oc.SCOPE_FULL, resource, skills } });
     return (await issueTokens(P, { grantId: g.id, tenantId: T, clientId: g.clientId, scope: g.scope, resource })).access_token as string;
   };
   const tStaff = await connect(STAFF);
@@ -95,7 +97,15 @@ try {
     const r = (await mcp.POST(new Request(`${resource}`, { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }))) as Response;
     return (await r.text()) as string;
   };
-  const tool = (bearer: string, name: string, args: Any) => rpc(bearer, "tools/call", { name, arguments: args });
+  // ชุดนี้เรียกเกินเพดานต่อนาทีของการเชื่อม (RG-13) ⇒ เจอ 429 = รอตามที่เซิร์ฟเวอร์บอกแล้วเรียกซ้ำ
+  const tool = async (bearer: string, name: string, args: Any): Promise<string> => {
+    for (let i = 0; ; i++) {
+      const s = await rpc(bearer, "tools/call", { name, arguments: args });
+      const wait = /"code":"rate_limited","retryAfterSec":(\d+)/.exec(s)?.[1];
+      if (!wait || i >= 3) return s;
+      await new Promise((r) => setTimeout(r, (Number(wait) + 1) * 1000));
+    }
+  };
   const lastProposal = () => P.aiProposal.findFirst({ where: { tenantId: T }, orderBy: { createdAt: "desc" } });
   const isProposal = (s: string) => /proposalId/.test(s);
 
@@ -255,6 +265,139 @@ try {
   await P.appSystem.update({ where: { id: SYS2 }, data: { active: false } });
   const off = await tool(key2, "kanban_my_tasks", {});
   chk("11.3", "ระบบที่คีย์ผูกถูกปิด → ไม่ตกไปใช้ระบบอื่น", !off.includes("งานระบบแรก") && !off.includes(SECRET) && !off.includes("งานเปิด"), off);
+
+  // ═══ RG-12 K3k: คลังบอร์ด + กู้บอร์ด — คนที่เชื่อม (BOSS) ดูแลบอร์ดเดียว · อีกใบเห็นแต่ไม่ได้ดูแล · อีกสองใบลับ ═══
+  const ALL = Object.fromEntries(["ai.chat.send", ...KANBAN_SCOPE_KEYS].map((k: string) => [k, true]));
+  const BOSS = await mkUser("boss", "STAFF", ALL);
+  const PEER = await mkUser("peer", "MANAGER", ALL);
+  const archived = async (name: string, visibility: string) => {
+    const b = await mkBoard(name, visibility);
+    await P.kanbanBoard.update({ where: { id: b.id }, data: { status: "ARCHIVED", archivedAt: new Date() } });
+    return b.id;
+  };
+  const [MINE, SEEN, DARK] = [await archived(`ของฉัน${rand}`, "PRIVATE"), await archived(`เห็นเฉย${rand}`, "TENANT"), await archived(`คลัง${SECRET}`, "PRIVATE")];
+  await archived(`คลังสอง${SECRET}`, "PRIVATE");
+  await P.kanbanBoardMember.createMany({ data: [{ tenantId: T, boardId: MINE, userId: BOSS, role: "ADMIN" }, { tenantId: T, boardId: MINE, userId: PEER, role: "EDITOR" }] });
+  const [LIST, RESTORE] = ["kanban_list_archived_boards", "kanban_restore_board"];
+  const tBoss = await connect(BOSS);
+  const tChat = await connect(BOSS, ["chat"]);
+  const defs = async (bearer: string) => (JSON.parse(await rpc(bearer, "tools/list", {})).result?.tools ?? []) as Any[];
+  const [dBoss, dChat] = [await defs(tBoss), await defs(tChat)];
+  const [dl, dr] = [LIST, RESTORE].map((n) => dBoss.find((d) => d.name === n));
+  console.log(`  ℹ️ เครื่องมือบอร์ดงานทั้งทะเบียน ${kops.kanbanToolInfos().length} · ในรายการของคนที่เชื่อม ${dBoss.filter((d) => d.name.startsWith("kanban_")).length}`);
+  chk("12.1", "การเชื่อมที่ได้หัวข้อบอร์ดงานเห็นเครื่องมือทั้งสอง (รายการ = อ่าน · กู้ = เขียน ต้องยืนยัน)", dl?.annotations?.readOnlyHint === true && dr?.annotations?.readOnlyHint === false && /boardId/.test(JSON.stringify(dr?.inputSchema?.required)), [dl, dr]);
+  const noSkill = [await tool(tChat, LIST, {}), await tool(tChat, RESTORE, { boardId: MINE })];
+  chk("12.2", "การเชื่อมที่ไม่ได้หัวข้อบอร์ดงาน: มีเครื่องมืออื่น แต่ไม่มีสองตัวนี้ และเรียกตรงไม่ได้", dChat.length > 0 && !dChat.some((d) => d.name.startsWith("kanban_")) && noSkill.every((s) => /"isError":true|"error":\{/.test(s) && !isProposal(s) && !s.includes(`ของฉัน${rand}`)), [dChat.map((d) => d.name), noSkill]);
+  const rows = (s: string): Any[] => { const v = JSON.parse(JSON.parse(s).result?.content?.[0]?.text ?? "[]"); return Array.isArray(v) ? v : []; };
+  const lb = await tool(tBoss, LIST, {});
+  chk("12.3", "รายการมีแค่บอร์ดที่คนนี้ดูแล (1 จาก 4) — ใบที่เห็นเฉย ๆ และใบลับไม่ติดมาทั้งชื่อ รหัส และจำนวน", rows(lb).length === 1 && rows(lb)[0]!.id === MINE && ![SECRET, DARK, SEEN, `เห็นเฉย${rand}`].some((x) => lb.includes(x)), lb);
+  const [lo, lk, ls] = [await tool(tOwner, LIST, {}), await tool(key.rawKey, LIST, {}), await tool(tStaff, LIST, {})];
+  chk("12.4", "ตัวเทียบ: เจ้าของร้านเห็นครบ 4 · คีย์ API (ไม่รู้ว่าใครถาม) และคนไม่มีสิทธิ์เก็บบอร์ด = ปฏิเสธ ไม่ใช่รายการว่าง", rows(lo).length === 4 && [lk, ls].every((s) => /"isError":true/.test(s) && !s.includes(SECRET) && !s.includes(rand)), [lo, lk, ls]);
+
+  const pending = () => P.aiProposal.count({ where: { tenantId: T, kind: "kanban.boards.restore" } }) as Promise<number>;
+  const statusOf = async (id: string) => (await P.kanbanBoard.findUnique({ where: { id } })).status as string;
+  const none = await tool(tBoss, RESTORE, { boardId: ghost });
+  const no = [await tool(tBoss, RESTORE, { boardId: DARK }), await tool(tBoss, RESTORE, { boardId: SEEN })];
+  chk("12.5", "กู้บอร์ดลับ หรือบอร์ดที่เห็นแต่ไม่ได้ดูแล = คำตอบเดียวกับรหัสที่ไม่มีจริงทุกตัวอักษร · ไม่มีข้อเสนอเกิด", no.every((s) => s.replaceAll(DARK, ghost).replaceAll(SEEN, ghost) === none) && none.includes("ไม่พบบอร์ดนี้") && (await pending()) === 0, [none, no]);
+  const { executeProposal } = (await import("@/lib/ai/proposals" as string)) as Any;
+  const confirm = (id: string, userId: string) => executeProposal({ role: userId === PEER ? "MANAGER" : "STAFF", unitAccess: ["*"], permissions: ALL }, { tenantId: T }, id, { userId });
+  const role = (r: string) => P.kanbanBoardMember.updateMany({ where: { boardId: MINE, userId: BOSS }, data: { role: r } });
+  const ask = await tool(tBoss, RESTORE, { boardId: MINE });
+  const p1 = await lastProposal();
+  chk("12.6", "บอร์ดที่ดูแล: ได้ข้อเสนอที่รอคนยืนยัน บอร์ดยังอยู่ในคลัง · ใบยืนยันบอกชื่อบอร์ด", isProposal(ask) && p1?.kind === "kanban.boards.restore" && p1.status === "PENDING" && p1.summary.includes(`ของฉัน${rand}`) && (await statusOf(MINE)) === "ARCHIVED", [ask, p1]);
+  await role("EDITOR");
+  const demoted = await confirm(p1?.id ?? "", BOSS);
+  await role("ADMIN");
+  // PEER ต้องเห็นข้อเสนอ (สมาชิกของห้องที่ข้อเสนอเกิด) และเป็นผู้อนุมัติได้ (ผู้จัดการ — ด่านของห้องร่วม) แต่ในบอร์ดเป็นแค่ EDITOR · ไม่งั้นได้ "ไม่พบข้อเสนอนี้" โดยไม่เคยถึงด่านบทบาทบอร์ด · เทียบก่อน/หลังเข้าห้องด้วยใบเดียวกัน
+  await tool(tBoss, RESTORE, { boardId: MINE });
+  const p2 = await lastProposal();
+  const outsider = await confirm(p2.id, PEER);
+  const room = await P.aiRoom.create({ data: { tenantId: T, conversationId: p2.conversationId, startedById: BOSS, title: "ห้องข้อสอบ" } });
+  await P.aiRoomMember.create({ data: { tenantId: T, roomId: room.id, userId: PEER, addedById: BOSS, seeHistory: true } });
+  const peer = await confirm(p2.id, PEER);
+  await P.aiRoom.delete({ where: { id: room.id } });
+  chk("12.7", "คนที่ไม่ใช่ผู้ดูแลกดยืนยัน (ผู้จัดการที่เห็นข้อเสนอแต่เป็นแค่ผู้แก้ไขของบอร์ด · คนที่เสนอแต่ถูกลดบทบาทไปแล้ว) = ปฏิเสธเพราะไม่ใช่ผู้ดูแลบอร์ด · คนที่ไม่เห็นข้อเสนอ = ไม่พบ · บอร์ดยังอยู่ในคลัง", outsider.gone === true && [peer, demoted].every((r) => r.ok === false && !r.gone && /ต้องเป็นผู้ดูแลบอร์ด/.test(r.note)) && (await statusOf(MINE)) === "ARCHIVED", [outsider, peer, demoted]);
+  await tool(tBoss, RESTORE, { boardId: MINE });
+  const done = await confirm((await lastProposal()).id, BOSS);
+  chk("12.8", "ผู้ดูแลกดยืนยัน = บอร์ดกลับมา · ใบอื่นในคลังไม่ขยับ", done.ok === true && (await statusOf(MINE)) === "ACTIVE" && (await statusOf(SEEN)) === "ARCHIVED" && (await statusOf(DARK)) === "ARCHIVED", done);
+  const viaKey = await tool(key.rawKey, RESTORE, { boardId: DARK });
+  chk("12.9", "คีย์ API ระดับร้าน (เห็นทุกบอร์ดตาม D18 เหมือน RG-7): ได้แค่ข้อเสนอ ไม่กู้เอง", isProposal(viaKey) && (await lastProposal()).status === "PENDING" && (await statusOf(DARK)) === "ARCHIVED", viaKey);
+  const dKey = await defs(key.rawKey);
+  chk("12.10", "คีย์ API ไม่เห็นเครื่องมือรายการคลังใน tools/list (ยังเห็นตัวกู้และรายการบอร์ด) · คนที่เชื่อมยังเห็น", !dKey.some((d) => d.name === LIST) && [RESTORE, "kanban_list_boards"].every((n) => dKey.some((d) => d.name === n)) && dBoss.some((d) => d.name === LIST), dKey.map((d) => d.name));
+  const byKey = await tool(key.rawKey, "kanban_list_boards", { includeArchived: "true" });
+  chk("12.11", "ทางที่คำใบ้และคำปฏิเสธชี้ให้คีย์ใช้ได้จริง: รายการบอร์ดแบบรวมคลังให้รหัสของบอร์ดในคลัง", rows(byKey).some((b) => b.id === DARK && b.status === "ARCHIVED") && /kanban_list_boards/.test(dKey.find((d) => d.name === RESTORE)?.description ?? "") && lk.includes("kanban_list_boards"), [byKey, lk]);
+  // ═══ RG-13 K3l: บอร์ดในคลัง — คำถามชุดเดียวกันก่อนและหลังเก็บบอร์ด (ก่อนเก็บ = ตัวคุมบวก) ═══
+  const K = await mkBoard(`พัก${rand}`, "TENANT");
+  const D = await mkBoard(`พัก${SECRET}`, "PRIVATE");
+  const mk13 = async (col: string, title: string, assigneeUserId?: string) => createCard({ tenantId: T, systemId: SYS, columnId: col, title, createdById: OWNER, ...(assigneeUserId ? { assigneeUserId } : {}) });
+  const parked = [await mk13(K.col, `งานพักมีคนทำ${rand}`, OWNER), await mk13(K.col, `งานพักไร้คน${rand}`)];
+  const darkCard = await mk13(D.col, `งานพัก${SECRET}`, OWNER);
+  const shelf = (ids: string[], on: boolean) => P.kanbanBoard.updateMany({ where: { id: { in: ids } }, data: on ? { status: "ARCHIVED", archivedAt: new Date() } : { status: "ACTIVE", archivedAt: null } });
+  const callers: [string, string][] = [["พนักงาน", tStaff], ["เจ้าของ", tOwner], ["คีย์", key.rawKey]];
+  const lists = async (bearer: string) => ({ all: await tool(bearer, "kanban_my_tasks", {}), mine: await tool(bearer, "kanban_my_tasks", { assignee: `คน owner ${rand}` }), search: await tool(bearer, "kanban_search_cards", { q: rand, take: 100 }), late: await tool(bearer, "kanban_overdue_report", {}) });
+  const writes = (card: string, board: string, col: string): [string, string, Any][] => [
+    ["ตั้งกำหนดส่ง", "kanban_set_due", { cardId: card, dueAt: null }],
+    ["แก้ชื่อ", "kanban_update_card", { cardId: card, title: "x" }],
+    ["ย้ายคอลัมน์", "kanban_move_card", { cardId: card, toColumnId: col }],
+    ["เก็บการ์ด", "kanban_archive_card", { cardId: card, reason: "ลองดูว่าได้อะไร" }],
+    ["ปิดงาน", "kanban_complete_card", { cardId: card }],
+    ["มอบหมาย", "kanban_assign_card", { cardId: card, userIds: [] }],
+    ["ติดป้าย", "kanban_set_labels", { cardId: card, labelIds: [] }],
+    ["ความเห็น", "kanban_add_comment", { cardId: card, body: "x" }],
+    ["เช็กลิสต์", "kanban_add_checklist", { cardId: card, title: "x" }],
+    ["สร้างการ์ด", "kanban_create_card", { boardId: board, columnId: col, title: "x" }],
+    ["ย้ายเข้าคอลัมน์ของบอร์ดนั้น", "kanban_move_card", { cardId: openCard.id, toColumnId: col }],
+  ];
+  const countAll = () => P.aiProposal.count({ where: { tenantId: T } }) as Promise<number>;
+  const SHELVED_TH = "บอร์ดนี้ถูกเก็บเข้าคลังแล้ว";
+  const pre: string[] = [];
+  for (const [who, b] of callers) {
+    const l = await lists(b);
+    if (!parked.every((c: Any) => l.all.includes(c.title) && l.search.includes(c.title)) || !l.mine.includes(parked[0].title)) pre.push(`${who}: รายการ ${cut(l, 500)}`);
+  }
+  for (const [label, name, args] of writes(parked[1].id, K.id, K.col)) { const a = await tool(tStaff, name, args); if (!isProposal(a)) pre.push(`${label}: ${cut(a, 250)}`); }
+  chk("13.0", "ตัวคุมบวก: ก่อนเก็บบอร์ด รายการงานมีการ์ดทั้งสองใบ (3 ผู้เรียก) และคำสั่งเขียน 11 แบบเสนอได้", pre.length === 0, pre);
+  await shelf([K.id, D.id], true);
+  const inList: string[] = [];
+  const lost: string[] = [];
+  for (const [who, b] of callers) {
+    for (const [k, s] of Object.entries(await lists(b))) {
+      if (s.includes("งานพัก")) inList.push(`${who}/${k}`);
+      if (k !== "late" && !s.includes(`งานระบบแรก${rand}`)) lost.push(`${who}/${k}: ${cut(s, 250)}`);
+      if (k === "all" && !s.includes(`งานเปิด${rand}`)) lost.push(`${who}/ไม่มีผู้รับ`);
+    }
+  }
+  chk("13.1", "บอร์ดอยู่ในคลัง: รายการงานของผู้ช่วย (งานของคน · งานทั้งหมด · ไม่มีผู้รับ · ค้นหา · เลยกำหนด) ไม่มีการ์ดของบอร์ดนั้น", inList.length === 0, inList);
+  chk("13.2", "ตัวคุมบวก: การ์ดของบอร์ดที่ใช้งานอยู่ยังอยู่ครบในคำตอบเดียวกัน", lost.length === 0, lost);
+  const n13 = await countAll();
+  const slipped: string[] = [];
+  for (const [who, b] of callers) for (const [label, name, args] of writes(parked[1].id, K.id, K.col)) {
+    const a = await tool(b, name, args);
+    if (isProposal(a) || !a.includes(SHELVED_TH) || a.includes("งานพัก")) slipped.push(`${who}/${label}: ${cut(a, 160)}`);
+  }
+  chk("13.3", "คำสั่งเขียน 11 แบบ × 3 ผู้เรียกที่เห็นบอร์ด: ปฏิเสธตอนเสนอ บอกว่าบอร์ดอยู่ในคลัง · ไม่มีแถวข้อเสนอเกิด", slipped.length === 0 && (await countAll()) === n13, [slipped.length, (await countAll()) - n13, slipped]);
+  await setIntegrations({ tenantId: T, systemId: SYS, actorUserId: OWNER }, { userId: OWNER, role: "OWNER", unitAccess: ["*"], permissions: {} }, { openTaskFromChat: { enabled: true, boardId: V.id, columnId: V.col } });
+  const chatOpen = await chat({}, viewer(STAFF, "STAFF"));
+  await shelf([V.id], true);
+  const chatShut = [await chat({}, viewer(STAFF, "STAFF")), await chat({}, null)];
+  await shelf([V.id], false);
+  chk("13.4", "งานจากแชท: บอร์ดปลายทางของร้านถูกเก็บเข้าคลัง = เสนอไม่ได้ · ยังใช้งานอยู่ = เสนอได้", chatOpen.mode === "propose" && chatShut.every((r) => r.mode === "error"), [chatOpen, chatShut]);
+  const tells: string[] = [];
+  const same = (s: string) => s.replace(/(\\?"proposalId\\?":\\?")[^"\\]+/g, "$1<p>").replaceAll(ghost, "<id>").replaceAll(darkCard.id, "<id>").replaceAll(D.id, "<id>").replaceAll(D.col, "<id>");
+  const unreal = writes(ghost, ghost, ghost);
+  for (const [i, [label, name, args]] of writes(darkCard.id, D.id, D.col).entries()) {
+    const [a, b] = [await tool(tStaff, name, args), await tool(tStaff, unreal[i]![1], unreal[i]![2])];
+    if (same(a) !== same(b) || !a.includes("ไม่พบ") || a.includes("คลัง") || a.includes(SECRET)) tells.push(`${label}: ${cut(a, 200)} | ${cut(b, 200)}`);
+  }
+  chk("13.5", "บอร์ดลับในคลังที่มองไม่เห็น: 11 แบบตอบ \"ไม่พบ\" เหมือนรหัสที่ไม่มีจริงทุกตัวอักษร ไม่เอ่ยถึงคลัง", tells.length === 0, tells);
+  await shelf([MINE], true);
+  const back = [await tool(tBoss, RESTORE, { boardId: MINE }), await tool(tOwner, RESTORE, { boardId: K.id }), await tool(key.rawKey, RESTORE, { boardId: K.id })];
+  chk("13.6", "กู้บอร์ดในคลังยังเสนอได้ (ผู้ดูแลบอร์ด · เจ้าของ · คีย์)", back.every(isProposal), back);
+  const bossDark = await tool(tBoss, "kanban_create_card", { boardId: DARK, columnId: D.col, title: "x" });
+  chk("13.7", "คนที่ดูแลบอร์ดในคลังใบอื่นก็ไม่รู้ว่ามีบอร์ดลับ · เปิดหัวบอร์ดในคลังที่เห็น (คำสั่งอ่าน) ยังได้", bossDark.includes("ไม่พบบอร์ดนี้") && !bossDark.includes("คลัง") && (await tool(tStaff, "kanban_get_board", { boardId: K.id })).includes(`พัก${rand}`), bossDark);
+  await shelf([K.id], false);
+  const again = [await tool(tOwner, "kanban_my_tasks", {}), await tool(tStaff, "kanban_set_due", { cardId: parked[1].id, dueAt: null })];
+  chk("13.8", "กู้แล้ว: การ์ดกลับมาในรายการ และเสนอแก้ได้เหมือนเดิม", parked.every((c: Any) => again[0]!.includes(c.title)) && isProposal(again[1]!), again);
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: ${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-mcp-read-guard")).slice(0, 2).join(" ")}` : String(e));
 } finally {

@@ -143,6 +143,28 @@ try {
   const segs = (p: string) => p.split("?")[0]!.split("/").filter(Boolean);
   const viaKey = (m: string, p: string, b?: Any) => http(rest, `/api/v1/kanban${p}`, m, key.rawKey, { path: segs(p) }, b);
   const viaApp = (m: string, p: string, b?: Any) => http(gw, `/api/mobile/v1/kanban${p}`, m, token, { module: "kanban", path: segs(p) }, b, { "x-tenant-id": T, "x-shark-system": sys });
+  // ตัวอย่าง "คำสั่งที่ปิด": ปิด cards.create ในสำเนาของตาราง แล้วยิงผ่านประตูตัวจริง (`dispatchApp`) — ไม่ผูกกับว่าโมดูลปิดคำสั่งไหนอยู่ (แบบเดียวกับ K2C-B2)
+  // คู่เทียบ = ตัวอย่าง "แอป เขียน": คำขอรูปเดียวกันบนตารางจริงสำเร็จ ⇒ 404 ที่ได้มาจากการปิดเท่านั้น
+  const { dispatchApp } = (await import("@/lib/api/app-gateway" as string)) as Any;
+  const SHUT = "cards.create";
+  const shutFaults: string[] = [];
+  const viaShut = async (path: string, b: Any) => {
+    const real = await loadAppModule("kanban");
+    if (!real.access.open[SHUT] || matchOp("POST", segs(path))?.op?.id !== SHUT) shutFaults.push(`${SHUT} ไม่ได้เปิดอยู่ในตารางจริง หรือ path ไม่ตรงคำสั่ง`);
+    const { [SHUT]: _gone, ...open } = real.access.open;
+    void _gone;
+    const shut = { ...real, access: { ...real.access, open, closed: { ...real.access.closed, [SHUT]: "ปิดจำลองของข้อสอบ" } } };
+    const fire = (p: string, idem: string) => http({ POST: (req: Request) => dispatchApp(async () => shut, "POST", req, segs(p)) }, `/api/mobile/v1/kanban${p}`, "POST", token, {}, b, { "x-tenant-id": T, "x-shark-system": sys, "idempotency-key": idem });
+    const idem = `${TAG}-shut-${++n}`;
+    const state = async () => JSON.stringify([await P.kanbanCard.count({ where: { tenantId: T } }), await P.kanbanCard.count({ where: { tenantId: T, title: b.title } }), await P.apiIdempotency.count({ where: { tenantId: T, idemKey: idem } })]);
+    const before = await state();
+    const res = await fire(path, idem);
+    const after = await state();
+    if (after !== before || !after.endsWith(",0,0]")) shutFaults.push(`คำสั่งที่ปิดเขียนข้อมูล ${before} → ${after}`);
+    const none = await fire(`/zz-${rand}`, `${idem}-none`);
+    if (none.status !== res.status || norm(none.text) !== norm(res.text)) shutFaults.push(`คำสั่งที่ปิดตอบไม่เหมือน path ที่ไม่มีจริง: ${cut(res.text, 200)} ≠ ${cut(none.text, 200)}`);
+    return res;
+  };
   const viaMcp = (method: string, params: Any = {}) => http(mcp, "/api/v1/mcp", "POST", key.rawKey, {}, { jsonrpc: "2.0", id: 1, method, params });
   const tool = (name: string, args: Any = {}) => viaMcp("tools/call", { name, arguments: args });
   const board = JSON.parse((await viaKey("POST", "/boards", { name: `บอร์ด ${rand}`, visibility: "TENANT" })).text).data;
@@ -160,7 +182,7 @@ try {
     const made2 = await add("แอป เขียน", viaApp("POST", `/boards/${board.id}/cards`, { columnId: cols.id, title: "งาน" }));
     const card2 = JSON.parse(made2.text).data?.id as string;
     await add("แอป อ่านชั้น 4 (คีย์)", viaApp("GET", "/settings/api-keys"));
-    await add("แอป คำสั่งที่ปิด", viaApp("POST", `/boards/${board.id}/members`, { userId: U, role: "EDITOR" }));
+    await add("แอป คำสั่งที่ปิด", viaShut(`/boards/${board.id}/cards`, { columnId: cols.id, title: `ปิดอยู่ ${rand}` }));
     await add("แอป danger", viaApp("DELETE", `/cards/${card2}`, { confirm: true, reason: "ข้อสอบชั้นความเสี่ยง" }));
     await add("MCP รายการเครื่องมือ", viaMcp("tools/list"));
     await add("MCP อ่าน", tool("kanban_list_boards"));
@@ -184,7 +206,8 @@ try {
   const wrong = Object.entries(want).filter(([k, s]) => a[k]!.status !== s).map(([k]) => `${k}: ${a[k]!.status} ${cut(a[k]!.text, 200)}`);
   if (![200, 201].includes(a["REST เขียน"]!.status) || ![200, 201].includes(a["แอป เขียน"]!.status)) wrong.push("เขียนไม่สำเร็จ");
   if (/"isError":true/.test(a["MCP อ่าน"]!.text + a["MCP อ่านชั้น 4 ที่เปิดอยู่เดิม"]!.text + a["MCP เขียน"]!.text)) wrong.push(`MCP error ${cut(a["MCP เขียน"]!.text, 300)}`);
-  chk("8.1", `ตัวเทียบ: คำขอตัวอย่าง ${Object.keys(a).length} แบบตอบตามที่ควร · MCP เขียน = ข้อเสนอที่รอ 1 ใบ`, wrong.length === 0 && a["ข้อเสนอที่รอ"]!.text === "1", [wrong, a["ข้อเสนอที่รอ"]]);
+  wrong.push(...new Set(shutFaults));
+  chk("8.1", `ตัวเทียบ: คำขอตัวอย่าง ${Object.keys(a).length} แบบตอบตามที่ควร · คำสั่งที่ปิดในประตูแอป = 404 เหมือน path ที่ไม่มีจริง ไม่เขียนอะไร · MCP เขียน = ข้อเสนอที่รอ 1 ใบ`, wrong.length === 0 && a["ข้อเสนอที่รอ"]!.text === "1", [wrong, a["ข้อเสนอที่รอ"]]);
   const diff = (x: typeof a, y: typeof a) => Object.keys(x).filter((k) => x[k]!.status !== y[k]!.status || norm(x[k]!.text) !== norm(y[k]!.text)).map((k) => `${k}: ${cut(norm(x[k]!.text), 250)} ≠ ${cut(norm(y[k]!.text), 250)}`);
   // อ่านทาง MCP คือทางเดียวที่ดูชั้น (B2b) — เทียบแยก
   const MCP_READ = "MCP อ่าน";

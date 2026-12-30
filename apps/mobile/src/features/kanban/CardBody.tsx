@@ -16,11 +16,13 @@ import type { Kept } from "./drafts";
 import { dueChip, dueText, whenText } from "./due";
 import { initialOf } from "./model";
 import { commentParts, plainOf } from "./richtext";
+import { SHELVED_BAR, ShelfBars, ShelvedNote } from "./Shelved";
 import { UndoBar } from "./sheets";
 import { useKbT } from "./strings";
 import { KbTopBar } from "./TopBar";
 import { KbLoadError, PlainIconBtn } from "./ui";
 import type { CardCtl } from "./useCard";
+import { useShelf } from "./useShelf";
 
 /** ช่องพิมพ์ในที่: ส่งเมื่อกดเสร็จบนคีย์บอร์ด ออกจากช่อง หรือถูกถอดจากจอ — ครั้งเดียวต่อข้อความ · `saved` = ค่าที่ถือว่าไม่ต้องส่ง */
 function useCommit(initial: string, commit: (text: string) => void, saved = initial) {
@@ -103,11 +105,14 @@ function Field({ label, first, testID, spoken, onPress, children }: { label: str
   );
 }
 
-export function CardBody({ ctl, wide, onClose }: { ctl: CardCtl; wide: boolean; onClose: () => void }) {
+/** `full` = จอเต็มของการ์ดเอง (`onClose` = ย้อนกลับ) · ไม่ส่ง = แผงในจออื่น (`onClose` = ปิดแผง) */
+export function CardBody({ ctl, wide, full = false, onClose }: { ctl: CardCtl; wide: boolean; full?: boolean; onClose: () => void }) {
   const { pane, setPane, data } = ctl;
+  const shelf = useShelf({ tenantId: ctl.tenantId, sys: ctl.systemId, list: false }); // บอร์ดของการ์ดอยู่ในคลัง: กู้จากที่นี่ได้
+  const shelved = data?.shelved;
   // ปุ่มย้อนของ Android: หน้าย่อย → การ์ด → ปิดการ์ด
   const back = useRef(onClose);
-  back.current = pane === "card" ? onClose : () => setPane("card");
+  back.current = pane === "card" || shelved ? onClose : () => setPane("card");
   // เฉพาะเมื่อจอนี้อยู่ข้างหน้า: โซนอื่นทับอยู่ จอเดิมยังติดตั้งอยู่ข้างหลัง ห้ามแย่งปุ่มย้อน
   useFocusEffect(
     useCallback(() => {
@@ -121,14 +126,25 @@ export function CardBody({ ctl, wide, onClose }: { ctl: CardCtl; wide: boolean; 
   const insets = useSafeAreaInsets();
   return (
     <KeyboardFrame inSheet={false} bottomInset={insets.bottom} style={styles.fill}>
-      {data && pane === "comments" ? (
+      {data && shelved ? (
+        <>
+          <KbTopBar quiet screen="card" title={data.card.boardName} wide={wide} onBack={onClose} />
+          <ShelvedNote board={{ id: data.card.boardId, name: data.card.boardName, systemId: ctl.systemId ?? "" }} restore={shelved.restore} ctl={shelf} onRefresh={ctl.reload} onLeave={full ? undefined : onClose} />
+        </>
+      ) : data && pane === "comments" ? (
         <Comments ctl={ctl} data={data} wide={wide} />
       ) : data && pane === "files" ? (
         <Files ctl={ctl} data={data} wide={wide} />
       ) : (
         <Main ctl={ctl} data={data} wide={wide} onClose={onClose} />
       )}
-      {data ? <Foot ctl={ctl} data={data} wide={wide} /> : null}
+      {data && !shelved ? <Foot ctl={ctl} data={data} wide={wide} /> : null}
+      {shelved || !ctl.bar ? (
+        // กู้แล้วแถบอยู่ต่อเหนือแถบพิมพ์ · แถบของการ์ดเองมา = แถบนั้นแทน
+        <ShelfBars ctl={shelf} bottom={shelved ? SHELVED_BAR : 110} onOpen={() => {}}>
+          {shelved ? <UndoBar stacked screen="card" bar={ctl.bar} canUndo={false} onUndo={() => {}} onClose={() => ctl.closeBar()} wide={false} bottom={0} /> : null}
+        </ShelfBars>
+      ) : null}
     </KeyboardFrame>
   );
 }
@@ -149,8 +165,7 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
   }
   const { card, can, columns, now, unsent } = data;
   const col = columns.find((x) => x.id === card.columnId)?.name ?? "";
-  const hasDone = columns.some((x) => x.isDoneColumn);
-  const doneBtn = card.completedAt ? can.move : can.complete && hasDone;
+  const doneBtn = card.completedAt ? can.move : can.complete; // ไม่มีคอลัมน์งานเสร็จ = แตะแล้วบอกทาง (noDoneColumn)
   const blind = blindMirror(card);
   const late = card.completedAt ? null : dueChip(card.dueAt, null, now, lang);
   const isLate = late?.tone === "late";
@@ -243,7 +258,7 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
                 {col}
               </Text>
             )}
-            {can.archive ? <PlainIconBtn testID="kanban.card.menu" icon="more-horizontal" label={t("cardMenu")} onPress={() => openSheet("menu")} /> : null}
+            {can.menu ? <PlainIconBtn testID="kanban.card.menu" icon="more-horizontal" label={t("cardMenu")} onPress={() => openSheet("menu")} /> : null}
           </>
         }
       />
@@ -326,6 +341,13 @@ function Steps({ ctl, data }: { ctl: CardCtl; data: CardData }) {
   /** ชุดที่กำลังเพิ่มข้อ ("" = ยังไม่มีชุด) */
   const [adding, setAdding] = useState<string | null>(null);
   const { card, can } = data;
+  const asked = useRef(ctl.stepAsk);
+  const firstList = card.checklists[0]?.id ?? "";
+  useEffect(() => {
+    if (asked.current === ctl.stepAsk) return;
+    asked.current = ctl.stepAsk;
+    setAdding(firstList);
+  }, [ctl.stepAsk, firstList]);
   const unsent = data.unsent.steps;
   const lists: (Checklist | null)[] = card.checklists.length ? card.checklists : can.steps || unsent.length ? [null] : [];
   return (
@@ -561,7 +583,7 @@ function Foot({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boolean
       {bar ? (
         // ลอยเหนือแถบพิมพ์ ไม่ดันเนื้อหา (การ์ดในคลังไม่มีแถบพิมพ์ ⇒ จองที่ให้)
         <View style={showInput ? [styles.float, { bottom: h + 10 }] : styles.keep}>
-          <UndoBar screen="card" bar={bar} canUndo={ctl.bar ? can.move || can.edit : can.restore} onUndo={ctl.bar ? ctl.undo : () => ctl.store?.restore()} onClose={() => ctl.closeBar()} wide={false} bottom={showInput ? 0 : pad} />
+          <UndoBar screen="card" bar={bar} canUndo={ctl.bar ? can.move || can.edit || can.toBoard : can.restore} onUndo={ctl.bar ? ctl.undo : () => ctl.store?.restore()} onClose={() => ctl.closeBar()} wide={false} bottom={showInput ? 0 : pad} />
         </View>
       ) : null}
       {showInput ? (

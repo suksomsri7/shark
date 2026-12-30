@@ -9,6 +9,7 @@ import { aging, exportReportCsv, overdue, throughput, workload } from "../../rep
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { csvFile } from "../serialize";
+import { viaAssistant } from "../viewer-can";
 
 const reportBaseInput = z
   .object({ boardId: z.string().max(40).optional().describe("Limit to one board. Omit for every board this key can see.") })
@@ -20,14 +21,14 @@ const reportsOverdue = defineKanbanOp({
   path: "/reports/overdue",
   kind: "read",
   action: "kanban.report.view",
-  summary: "Cards that are past their due date and not yet completed, across every board this key can see (or one board), oldest overdue first.",
+  summary: "Cards that are past their due date and not yet completed, across every board this key can see (or one board), oldest overdue first. Read through an assistant tool, `total` leaves out cards opened from HR records and those rows, if the caller may see them, come last.",
   label: "รายงานงานเลยกำหนด",
   tool: { name: "kanban_overdue_report", hint: "Use this to answer 'what is overdue' or to summarise overdue work across the shop." },
   input: reportBaseInput,
   test: "K2.12-S3.3",
   async handler({ actor, input }) {
     const ctx = kanbanCtxOf(actor);
-    return overdue(ctx, kanbanActorOf(actor), { now: new Date(), ...(input.boardId ? { boardId: input.boardId } : {}) });
+    return overdue(ctx, kanbanActorOf(actor), { now: new Date(), hrApart: viaAssistant(actor), ...(input.boardId ? { boardId: input.boardId } : {}) });
   },
 });
 
@@ -37,14 +38,14 @@ const reportsWorkload = defineKanbanOp({
   path: "/reports/workload",
   kind: "read",
   action: "kanban.report.view",
-  summary: "Per-person load across every board this key can see (or one board): open cards, overdue, due this week, and completed in the last 30 days.",
+  summary: "Per-person load across every board this key can see (or one board): open cards, overdue, due this week, and completed in the last 30 days. Read through an assistant tool, cards opened from HR records are not counted.",
   label: "รายงานภาระงาน",
   tool: { name: "kanban_workload_report", hint: "Use this to answer 'who has too much on their plate' or 'how busy is X'." },
   input: reportBaseInput,
   test: "K2.12-S3.1",
   async handler({ actor, input }) {
     const ctx = kanbanCtxOf(actor);
-    return workload(ctx, kanbanActorOf(actor), { now: new Date(), ...(input.boardId ? { boardId: input.boardId } : {}) });
+    return workload(ctx, kanbanActorOf(actor), { now: new Date(), hrApart: viaAssistant(actor), ...(input.boardId ? { boardId: input.boardId } : {}) });
   },
 });
 

@@ -1140,7 +1140,9 @@ try {
     const m = { tenantId: t, systemId: ms };
     const seg = await P.memberSegment.create({ data: { ...m, name: "กลุ่มลูกค้าประจำ", definition: {} } });
     const segP = await P.memberSegment.create({ data: { ...m, name: "กลุ่มส่วนตัวของคนอื่น", definition: {}, scope: "PRIVATE", ownerUserId: s2 } });
-    const camp = await P.mktCampaign.create({ data: { ...m, memberSystemId: ms, name: "แคมเปญปีใหม่" } });
+    // แคมเปญจริงเก็บใต้ระบบ MARKETING ของร้าน และชี้ระบบสมาชิกด้วย memberSystemId (ตั้งแต่ก้อนสมาชิกรอบสิบห้า ตัวโหลดแคมเปญแยกตามระบบสมาชิก — แถวที่ systemId เป็นระบบสมาชิกเองจะ "ไม่พบแคมเปญนี้")
+    const mkId = (await P.appSystem.create({ data: { tenantId: t, type: "MARKETING", name: "การตลาด" } })).id as string;
+    const camp = await P.mktCampaign.create({ data: { tenantId: t, systemId: mkId, memberSystemId: ms, name: "แคมเปญปีใหม่" } });
     const coup = await P.coupon.create({ data: { ...m, code: "NY2027", name: "คูปองปีใหม่", type: "PERCENT", percent: 10 } });
     const vou = await P.voucher.create({ data: { ...m, customerId: cust.id, code: `V-${TAG}`, kind: "FIXED", value: 10_000, config: {}, origin: "MANUAL", expiresAt: new Date(Date.now() + 86400_000), idempotencyKey: `${TAG}-v` } });
     const jour = await P.automationRule.create({ data: { tenantId: t, name: "อวยพรวันเกิด", event: "member.birthday", actionType: "NOTIFY", scope: "MEMBER_JOURNEY", memberSystemId: ms, enabled: false } });
