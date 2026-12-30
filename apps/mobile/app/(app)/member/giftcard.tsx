@@ -23,10 +23,10 @@ function GiftCardBody() {
   const [wide, setHeld] = useHeldWide();
   const keep = useKeepShop();
   const opened = useRef(false); // เคยเปิดแผ่นแล้วในรอบนี้
-  const onHold = useCallback((v: boolean) => {
+  const onHold = useCallback((v: boolean, work: boolean) => {
     if (v) opened.current = true;
     setHeld(v);
-    keep(v); // แผ่นเปิดอยู่ (รวมกำลังออกบัตร · PIN แสดงอยู่): สลับร้านห้ามถอดจอนี้
+    keep(work); // แผ่นเปิดอยู่ (รวมกำลังออกบัตร · PIN แสดงอยู่): สลับร้านห้ามถอดจอนี้
   }, [setHeld, keep]);
   const slot = useSheetSlot();
   const [locked, setLocked] = useState(false); // กำลังออกบัตร/PIN แสดงอยู่ = ปัดกลับไม่ได้ (PIN มีครั้งเดียว)

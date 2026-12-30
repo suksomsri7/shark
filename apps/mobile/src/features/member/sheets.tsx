@@ -14,7 +14,7 @@ import { useTheme } from "@/src/theme/index";
 import { type } from "@/src/theme/tokens";
 import { MemberApiError, isDenied, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type Pinned, type Quote, type StampCard, type StampProg } from "./api";
 import { useMbT } from "./strings";
-import { amountToSatang, fmtAmountInput, fmtNum, fmtRate, tierBonus, tierLine, type UnitPick } from "./util";
+import { amountToSatang, fmtAmountInput, fmtNum, fmtRate, tierBonus, tierLine, useAlive, type UnitPick } from "./util";
 
 /** ระหว่างรอผล: แตะพื้นหลัง/ปุ่มย้อนไม่ปิดแผ่นและไม่ออกจากจอ (ผลต้องขึ้นให้พนักงานเห็น) */
 const stay = () => undefined;
@@ -44,6 +44,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
   const t = useMbT();
   const insets = useSafeAreaInsets();
   const un = useUnitNudge();
+  const alive = useAlive();
   const [numsOk, setNumsOk] = useState(false); // ยอดล่าสุดโหลดสำเร็จหลังกดตรวจครั้งล่าสุดแล้ว
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
@@ -123,7 +124,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
     if (recheck) setNumsOk(false);
     try {
       const r = await memberApi.earnPurchase(systemId, who.id, p.body.amountSatang, p.body.unitId, p.body.note, p.key); // op points.earnPurchase
-      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
+      if (!alive.current || !pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
       setPend(null);
       setStuck(false);
@@ -135,7 +136,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
       }
       onClose();
     } catch (e) {
-      if (!pinMine(p)) return;
+      if (!alive.current || !pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);
@@ -289,6 +290,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
   const t = useMbT();
   const insets = useSafeAreaInsets();
   const un = useUnitNudge();
+  const alive = useAlive();
   const [numsOk, setNumsOk] = useState(false);
   // บัตรที่ประทับไม่ได้ในสาขาที่เลือก (unitIds ไม่ว่าง และไม่มีสาขานี้) = ไม่แสดง
   const usable = cards.filter((x) => !units.unitId || x.unitIds.length === 0 || x.unitIds.includes(units.unitId));
@@ -343,7 +345,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
     if (recheck) setNumsOk(false);
     try {
       const r = await memberApi.stampAdd(systemId, who.id, p.body.cardId, p.body.byPin, p.body.unitId, p.key); // op stamps.add
-      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
+      if (!alive.current || !pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
       setPend(null);
       setStuck(false);
@@ -355,7 +357,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
       onDone(r.completed ? { text: t("stampedFull", { slots: card.slots }) } : { text: t("stamped", { n: shown, slots: card.slots }), undo });
       onClose();
     } catch (e) {
-      if (!pinMine(p)) return;
+      if (!alive.current || !pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);

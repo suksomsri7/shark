@@ -1,4 +1,4 @@
-// QC — ทางเข้าจอสมาชิก native และทางถอย "เปิดแบบเว็บ" (MENT-1…2) · ไม่มีสิทธิ์ (3) · ร้านเดิม (4) · สแกนข้ามระบบ (5) · ?pick= เปลี่ยน (6) · สลับร้านขณะมีงานเงินค้าง (7) · ?sys= ของร้านอื่น (8) · ไม่ใช้ฐานข้อมูล ไม่ใช้เครือข่าย
+// QC — ทางเข้าจอสมาชิก native และทางถอย "เปิดแบบเว็บ" (MENT-1…2) · ไม่มีสิทธิ์ (3) · ร้านเดิม (4) · สแกนข้ามระบบ (5) · ?pick= เปลี่ยน (6) · สลับร้านขณะมีงานเงินค้าง (7) · ?sys= ของร้านอื่น (8) · กองจอจริง (9 · StackRouter ตัวจริงของ expo-router) · เปิดจากแชทไม่มี ?sys= (10) · แผงแท็บเล็ต (11) · แถบแจ้งผลไม่ใช่งานค้าง (12) · ไม่ใช้ฐานข้อมูล ไม่ใช้เครือข่าย
 // จอจริง (app/(app)/member/index.tsx · features/member/Home.tsx) + ของกลางจริง (openSystem.ts · native-systems.ts) + ชั้นเรียกคำสั่งจริง (features/member/api.ts · คำตอบของเซิร์ฟเวอร์จำลองที่ fetch) + util.ts จริง (pinBind/หาระบบ/สาขา) + giftcards/giftpin จริง · ข้อ 7 ใช้ Detail/redeem/sheets จริงด้วย · React/RN = ตัวแทน ⇒ แตะปุ่มได้ อ่านปลายทางได้ แต่ไม่ได้ตรวจหน้าตา
 // แถวทะเบียน MEMBER และข้อกำหนดของระบบที่ ready อยู่ใน scripts/qc-native-switch.mts (NSW-7.x)
 // รัน: pnpm exec tsx scripts/qc-member-entry.mts
@@ -19,7 +19,7 @@ const chk = (id: string, n: string, ok: boolean, act: unknown = "") => {
 
 // ───────── ตัวแทนของ React (ช่อง state ต่อหนึ่งจอ) + โลกของจอ ─────────
 const G = globalThis as Any;
-const W: Any = (G.__W = { params: {}, wide: false, tenant: "t1", sys: { systemId: "sm1", loading: false, error: null }, asked: [], nav: [], slots: [], at: 0, fx: [], recent: [], shown: [], scan: null, tenants: [] });
+const W: Any = (G.__W = { params: {}, wide: false, tenant: "t1", sys: { systemId: "sm1", loading: false, error: null }, asked: [], nav: [], slots: [], at: 0, fx: [], recent: [], shown: [], scan: null, tenants: [], store: {}, route: null, stack: null });
 const any: Any = new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive || k === "toString" ? () => "#000" : k === "then" ? undefined : any), apply: () => any });
 G.__any = any;
 const STUB: Record<string, string> = {
@@ -32,16 +32,23 @@ const STUB: Record<string, string> = {
     exports.useEffect=exports.useLayoutEffect=(f,d)=>{const s=W.slots[slot(()=>({}))]; if(moved(s.d,d)){s.d=d; W.fx.push(()=>{s.off?.(); s.off=f();});}};
     const memo=(f,d)=>{const s=W.slots[slot(()=>({}))]; if(moved(s.d,d)){s.d=d; s.v=f();} return s.v;}; exports.useMemo=memo; exports.useCallback=(f,d)=>memo(()=>f,d);`,
   "react/jsx-runtime": `exports.Fragment="F"; exports.jsx=exports.jsxs=(type,props,key)=>({type,props,key});`,
-  "react-native": `module.exports=Object.create(new Proxy({StyleSheet:{create:(x)=>x,absoluteFill:{}}},{get:(t,k)=>t[k]??String(k)}));`,
+  "react-native": `module.exports=Object.create(new Proxy({StyleSheet:{create:(x)=>x,absoluteFill:{}},BackHandler:{addEventListener:()=>({remove(){}})}},{get:(t,k)=>t[k]??String(k)}));`,
   "react-native-reanimated": `module.exports={__esModule:true,default:{View:"AnimatedView"}};`,
-  "expo-router": `const R={canGoBack:()=>false,...Object.fromEntries(["navigate","push","replace","back","dismissTo"].map((k)=>[k,(x)=>__W.nav.push([k,x])]))};
-    exports.useLocalSearchParams=()=>__W.params; exports.useFocusEffect=(f)=>require("react").useEffect(f,[f]); exports.useRouter=()=>R; exports.useNavigation=()=>({setParams:(x)=>{__W.params={...__W.params,...x};}}); exports.Stack={Screen:"StackScreen"};`,
+  // จอเดี่ยว = จดคำสั่งลง W.nav (W.depth = มีจอข้างใต้กี่จอ) · จอในกองจริง (W.route) = สั่งกองผ่าน W.act
+  "expo-router": `const W=__W; const R={canGoBack:()=>false,...Object.fromEntries(["navigate","push","replace","back","dismissTo"].map((k)=>[k,(x)=>W.nav.push([k,x])]))};
+    const N={getState:()=>({key:"s",index:W.depth}),dispatch:(a)=>W.nav.push(a.type==="POP"&&a.payload.count===1&&a.target==="s"?["pop"]:[a.type,a]),setParams:(x)=>{W.params={...W.params,...x};}};
+    const go=(x)=>{ if(x!=="/member") throw new Error("ปลายทางไม่รู้จัก "+x); return {name:"index",params:{}}; };
+    const RS={canGoBack:()=>W.stack.index>0,back:()=>W.act({type:"GO_BACK"}),dismiss:(n=1)=>W.act({type:"POP",payload:{count:n}}),dismissTo:(x)=>W.act({type:"POP_TO",payload:go(x)}),replace:(x)=>W.act({type:"REPLACE",payload:go(x)}),push:(x)=>W.nav.push(["push",x]),navigate:(x)=>W.nav.push(["navigate",x])};
+    const NS=new Map(); const nav=(r)=>{ if(!NS.has(r.key)) NS.set(r.key,{getState:()=>W.stack,dispatch:(a)=>W.act({source:r.key,...a}),setParams(){}}); return NS.get(r.key); };
+    exports.useLocalSearchParams=()=>W.route?.params??W.params; exports.useRouter=()=>W.route?RS:R; exports.useNavigation=()=>W.route?nav(W.route):N; exports.Stack={Screen:"StackScreen"};
+    exports.useFocusEffect=(f)=>{const r=W.route; const front=!r||W.stack.routes[W.stack.index].key===r.key; require("react").useEffect(()=>front?f():undefined,[f,front]);};`,
+  "expo-secure-store": `exports.getItemAsync=async(k)=>__W.store[k]??null; exports.setItemAsync=async(k,v)=>{__W.store[k]=v;};`,
   "@/src/i18n": `exports.useT=()=>(k)=>k; exports.useLang=()=>"th";`,
   "@/src/lib/auth-context": `exports.useAuth=()=>({activeTenantId:__W.tenant,user:{id:"u1"},tenants:__W.tenants,switchTenant:async(x)=>{__W.tenant=x;}});`,
   "@/src/components/member/sheetLayer": `exports.useHeldWide=()=>[__W.wide,()=>{}]; exports.useSheetSlot=()=>({}); exports.SheetLayer="SheetLayer";`,
   "@/src/components/member/SidePanel": `exports.SidePanel="SidePanel"; exports.listColumn=()=>({}); exports.useSidePanel=(first)=>{const [item,set]=require("react").useState(first); const [show]=require("react").useState(()=>(x)=>{__W.shown.push(x);set(x);}); return {item,open:!!item,area:900,show,close:()=>set(null)};};`,
   "@/src/components/member/parts": `module.exports=Object.create(new Proxy({useUnitNudge:()=>({hot:false,nudge(){}})},{get:(t,k)=>t[k]??(k==="__esModule"?undefined:String(k))}));`,
-  "@/src/lib/session": `exports.getToken=async()=>"tok"; exports.getTenantId=async()=>__W.tenant;`,
+  "@/src/lib/session": `exports.getToken=async()=>"tok"; exports.getTenantId=async()=>__W.attached??__W.tenant;`,
   "@/src/api/client": `class ApiError extends Error{constructor(s,c,d){super(c);this.status=s;this.code=c;this.detail=d;}} exports.ApiError=ApiError; exports.BASE_URL="http://qc.invalid";
     exports.api=async(p)=>{ if(p.endsWith("/member/scan")&&__W.scan) { const r=await __W.scan; if(r instanceof Error) throw r; return {member:{id:r}}; } if(p.endsWith("/secretary/systems")){ for(let i=0;i<2;i++) await new Promise((r)=>setTimeout(r,0)); return {items:[{code:"MEMBER",href:"/app/sys/"+(__W.own?.[__W.tenant]??"sm1")}]}; } throw new ApiError(404,"not_found"); };`,
   "./strings": `const T=(k)=>k; exports.useMbT=()=>T; exports.mbTranslate=(_l,k)=>k;`,
@@ -107,6 +114,7 @@ const mount = (C: Any, props: Any = {}) => {
     return [e, ...Object.entries(e.props ?? {}).flatMap(([k, v]: [string, Any]) => (v && typeof v === "object" && (Array.isArray(v) || "type" in v) ? paint(v, `${path}/${String(e.type)}.${k}`, seen, off) : []))];
   };
   const see = (): Any[] => {
+    W.route = null;
     const seen = new Set<string>();
     hidden = new Set();
     const out2 = paint({ type: C, props }, "", seen);
@@ -138,7 +146,7 @@ G.fetch = async (url: string, o: Any = {}) => {
   return new Response(JSON.stringify(status === 200 ? { data: data ?? { items: [] } } : { error: { code: code ?? "scope_missing", message_th: `srv:${code ?? "x"}`, details: data } }), { status });
 };
 const world = (o: Any = {}) => {
-  Object.assign(W, { params: {}, wide: false, tenant: "t1", sys: { systemId: "sm1", loading: false, error: null }, nav: [], fx: [], recent: [], shown: [], scan: null, own: null, tenants: [{ tenantId: "t1", name: "ร้านหนึ่ง" }, { tenantId: "t2", name: "ร้านสอง" }], ...o });
+  Object.assign(W, { params: {}, wide: false, tenant: "t1", sys: { systemId: "sm1", loading: false, error: null }, nav: [], fx: [], recent: [], shown: [], scan: null, own: null, depth: 1, attached: null, store: {}, route: null, stack: null, tenants: [{ tenantId: "t1", name: "ร้านหนึ่ง" }, { tenantId: "t2", name: "ร้านสอง" }], ...o });
   calls.length = 0;
   answer = () => [200];
 };
@@ -260,7 +268,13 @@ try {
     W.tenant = "t2";
     calls.length = 0;
     await h.settle();
-    chk(id, `${n}: รอรู้ร้านก่อนวาด · สลับร้าน = ถอดจอ ถอยไปหน้าแรกสมาชิกครั้งเดียว ไม่ยิงคำขอด้วยร้านใหม่`, same(cold, [false, 0]) && same(on, [true, 0]) && !h.has(shown)[0] && same(W.nav, [["dismissTo", "/member"]]) && calls.length === 0, { cold, on, still: h.has(shown)[0], nav: W.nav, calls });
+    const [left, quiet] = [W.nav, calls.length === 0];
+    world({ params: { sys: "sm1", customerId: "m1" }, depth: 0 });
+    const alone = mount(C);
+    await alone.settle();
+    W.tenant = "t2";
+    await alone.settle();
+    chk(id, `${n}: รอรู้ร้านก่อนวาด · สลับร้าน = ถอดจอ ถอยเฉพาะจอนี้ครั้งเดียว (ไม่มีจอข้างใต้ = เปิดหน้าแรกสมาชิกแทน) ไม่ยิงคำขอด้วยร้านใหม่`, same(cold, [false, 0]) && same(on, [true, 0]) && !h.has(shown)[0] && same(left, [["pop"]]) && same(W.nav, [["replace", "/member"]]) && quiet, { cold, on, still: h.has(shown)[0], left, alone: W.nav, calls });
   }
   await part(async () => {
     world({ params: { sys: "sm1" } });
@@ -396,22 +410,24 @@ try {
     chk("6.7", "คนใหม่ยังรออยู่แล้วพนักงานปิดแผงคนเดิม: คนใหม่ยังไม่ถูกลืม", W.params.pick === "m3", W.params);
   });
   // ═══ 7 สลับร้านขณะมีงานเงินค้าง (เซิร์ฟเวอร์จำลองที่จำรหัสกันกดซ้ำ · util/api/giftcards/giftpin/Detail/redeem จริง) ═══
-  const shop = (o: Any, on: Record<string, () => Any>) => {
+  const shop = (o: Any, on: Record<string, (q: Any) => Any>) => {
     world({ sys: null, ...o });
     const wrote: string[] = [];
     let open: Any = () => {};
     const gate = o.wait ? new Promise((r) => (open = r)) : null;
+    const asked: string[] = [];
     answer = async (p, q) => {
       if (q.tenant !== "t1") return [403, undefined, "system_mismatch"];
       const hit = Object.keys(on).find((k) => p.startsWith(k));
-      if (q.method === "POST") {
+      asked.push(q.sys);
+      if (q.method === "POST" && !p.endsWith("/quote-earn")) {
         wrote.push(q.key);
         await gate;
       }
-      if (hit) return [200, on[hit]!()];
+      if (hit) return [200, on[hit]!(q)];
       return [200, p.startsWith("/units/") ? { items: [{ id: "b1", name: "สาขา" }] } : undefined];
     };
-    return { wrote, open: () => open() };
+    return { wrote, asked, open: () => open() };
   };
   const GIFT = { "/giftcards/settings": () => ({ enabled: true, posReady: true, reloadable: true, denominations: [], can: { sell: true, reissuePin: true } }), "/giftcards/g1/pin": () => ({ giftCardId: "g1", cardNumber: "GC-12345678", numberMasked: "GC-****5678", pin: "8765" }), "/giftcards": () => ({ giftCardId: "g1", cardNumber: "GC-12345678", numberMasked: "GC-****5678", pin: "4321" }) };
   const press = async (h: Any, ...ids: string[]) => { for (const id of ids) { h.btn(id)?.props.onPress(); await h.settle(); } }; // ไม่มีปุ่ม = ข้าม (ข้อที่ตรวจผลจะล้มเอง)
@@ -497,7 +513,7 @@ try {
     await h.settle();
     const box = h.shows("member.fulfil.recheck");
     await press(h, "member.fulfil.recheck");
-    chk("7.9", "ส่งมอบค้างส่ง → สลับร้าน → คำตอบมาตอนอยู่ร้านอื่น: จอไม่ถูกถอดจนคำตอบมา แล้วถอยหน้าแรก · เปิดจอใหม่ในร้านเดิม กล่องตรวจอีกครั้งยังอยู่ รหัสเดิม", same(r.hid, [true, 0]) && same(W.nav, [["dismissTo", "/member"]]) && box && r.s.wrote.length === 2 && r.s.wrote[0] === r.s.wrote[1], { hid: r.hid, nav: W.nav, box, wrote: r.s.wrote });
+    chk("7.9", "ส่งมอบค้างส่ง → สลับร้าน → คำตอบมาตอนอยู่ร้านอื่น: จอไม่ถูกถอดจนคำตอบมา แล้วถอยหน้าแรก · เปิดจอใหม่ในร้านเดิม กล่องตรวจอีกครั้งยังอยู่ รหัสเดิม", same(r.hid, [true, 0]) && same(W.nav, [["pop"]]) && box && r.s.wrote.length === 2 && r.s.wrote[0] === r.s.wrote[1], { hid: r.hid, nav: W.nav, box, wrote: r.s.wrote });
   });
   await part(async () => {
     const CARD = { "/members/m1/rewards/redeem": () => ({ redemptionId: "r9", qrCode: "Q9", code: "R-9" }), "/members/m1/wallet": () => ({ points: { balance: 100 }, can: { redeem: true, sellGiftCard: true } }), "/members/m1/stamps": () => ({ items: [] }), "/members/m1": () => ({ profile: { id: "m1", name: "ก" }, stats: { points: 100 } }), "/rewards": () => ({ items: [{ id: "w1", name: "แก้ว", pointsCost: 10 }] }) };
@@ -535,7 +551,7 @@ try {
     await h.settle();
     await press(h, "member.gift.sell");
     await away(h, null);
-    chk("7.13", "ถูกถอดจากร้านเดิมแล้ว (กลับไปไม่ได้): ไม่ค้างจอ ถอยหน้าแรก", !h.btn("member.keep.back") && !h.btn("member.gift") && same(W.nav, [["dismissTo", "/member"]]), W.nav);
+    chk("7.13", "ถูกถอดจากร้านเดิมแล้ว (กลับไปไม่ได้): ไม่ค้างจอ ถอยหน้าแรก", !h.btn("member.keep.back") && !h.btn("member.gift") && same(W.nav, [["pop"]]), W.nav);
   });
   await part(async () => {
     const s = shop({ params: { sys: "sm1" }, wait: true }, GIFT);
@@ -578,6 +594,177 @@ try {
     await press(h, "member.home.menu", "sys-open-web");
     chk(`8.${(wide ? 2 : 1) + (visited ? 0 : 2)}`, `${wide ? "แท็บเล็ต" : "โทรศัพท์"} · ${visited ? "เคยเปิดร้านหนึ่งแล้วสลับไปร้านสอง (ไม่ยิงด้วยระบบเก่าเลย)" : "เปิดมาด้วยระบบของร้านอื่น"}: ไม่บอกว่าไม่มีสิทธิ์ ใช้ระบบของร้านปัจจุบัน เปิดแบบเว็บชี้ระบบของร้านนั้น · กลับร้านเดิมใช้ ?sys= ได้อีก`, same(at2, [true, true, true, false, true]) && two && (!visited || (in2.length > 0 && !in2.includes("sm1"))) && web("/app/sys/sm1")(W.nav), { at2, two, in2, nav: W.nav });
   }
+  await part(async () => {
+    // จอยังถือร้านเดิม แต่คำขอแนบร้านใหม่ไปแล้ว (ระหว่างสลับร้าน)
+    world({ sys: null, params: { sys: "sm1" }, own: { t1: "sm1", t2: "sm2" }, attached: "t2" });
+    answer = (_p, q) => (q.sys === (q.tenant === "t1" ? "sm1" : "sm2") ? [200] : [403, undefined, "system_mismatch"]);
+    const h = mount(MemberHome, homeProps({ sys: "sm1", onSys: (t: Any, ok: boolean) => W.nav.push([t, ok]) }));
+    await h.settle();
+    const during = [...W.nav];
+    const inner = answer;
+    answer = (p, q) => ((W.attached = "t1"), inner(p, q)); // ร้านที่แนบเปลี่ยนกลางคัน
+    W.nav = [];
+    W.attached = "t2";
+    h.see().find((x) => x.props?.refreshControl)!.props.refreshControl.props.onRefresh();
+    await h.settle();
+    chk("8.5", "ระบบนี้ของร้านไหน = จำตามร้านที่คำขอแนบจริง · ร้านที่แนบเปลี่ยนกลางคัน = ไม่จำ", during.length > 0 && during.every((x) => same(x, ["t2", false])) && W.nav.length === 0, { during, mid: W.nav });
+  });
+
+  // ═══ 9 กองจอจริง: จอของร้านอื่นถอยเฉพาะตัวเอง ═══
+  const { StackRouter } = rq(join(APP, "node_modules/expo-router/build/react-navigation/routers/StackRouter.js")) as Any;
+  const SCREENS: Record<string, Any> = { index: Full.Index, "[customerId]": Full.Detail, giftcard: Full.Gift, new: Full.New, fulfil: Full.Fulfil };
+  const stacked = (...first: [string, Any][]) => {
+    const router = StackRouter({});
+    const opt = { routeNames: Object.keys(SCREENS), routeParamList: {}, routeGetIdList: {} };
+    let n = 0;
+    const route = ([name, params]: [string, Any]) => ({ key: `${name}-${++n}`, name, params });
+    W.stack = { stale: false, type: "stack", key: "s", index: first.length - 1, routeNames: opt.routeNames, preloadedRoutes: [], routes: first.map(route) };
+    W.act = (a: Any) => {
+      const next = router.getStateForAction(W.stack, a, opt);
+      if (next) W.stack = next.stale === false ? next : router.getRehydratedState(next, opt);
+    };
+    const Route = ({ r }: Any) => ((W.route = r), { type: "View", props: { style: W.stack.routes[W.stack.index].key === r.key ? {} : { display: "none" }, children: { type: SCREENS[r.name], props: {}, key: r.key } } });
+    const h: Any = mount(function Stack() { return W.stack.routes.map((r: Any) => ({ type: Route, props: { r }, key: r.key })); });
+    return { ...h, push: async (name: string, params: Any) => ((W.stack = { ...W.stack, index: W.stack.index + 1, routes: [...W.stack.routes, route([name, params])] }), h.settle()), at: () => W.stack.routes.map((r: Any) => r.name).join(" > ") };
+  };
+  const CARD: Record<string, (q: Any) => Any> = {
+    "/members/m1/rewards/redeem": () => ({ redemptionId: "r9", qrCode: "Q9", code: "R-9" }),
+    "/members/m1/points/earn-purchase": () => ({ points: 5, balanceAfter: 105 }),
+    "/members/m1/wallet": () => ({ points: { balance: 100 }, can: { redeem: true, sellGiftCard: true } }),
+    "/members/m1/stamps": (q) => (q.method === "POST" ? { stamps: 3, eventId: "e1", undoUntil: new Date(Date.now() + 600_000).toISOString() } : { items: [{ cardId: "c1", stamps: 2, slots: 10 }] }),
+    "/members/m1": () => ({ profile: { id: "m1", name: "ก" }, stats: { points: 100 } }),
+    "/stamps/cards": () => ({ items: [{ id: "c1", name: "กาแฟ", slots: 10 }] }),
+    "/points/quote-earn": () => ({ points: 5, base: { satang: 50000, points: 5 }, breakdown: [], satangPerPoint: 10000 }),
+    "/rewards": () => ({ items: [{ id: "w1", name: "แก้ว", pointsCost: 10 }] }),
+  };
+  const OWN = { t1: "sm1", t2: "sm2" };
+  const redeem = (h: Any) => press(h, "member.detail.redeem", "member.redeem.item.w1", "member.redeem.submit");
+  const stamp = (h: Any) => press(h, "member.detail.stamp", "member.stamp.submit");
+  const earn = async (h: Any) => {
+    await press(h, "member.detail.earn");
+    h.btn("member.earn.amount").props.onChangeText("500");
+    await h.settle();
+    await new Promise((r) => setTimeout(r, 380)); // หน่วงของการขอจำนวนแต้มล่วงหน้า
+    await h.settle();
+    await press(h, "member.earn.submit");
+  };
+  const to = async (h: Any, t: string) => ((W.tenant = t), await h.settle(), await h.settle());
+  for (const [id, n, mid] of [["9.1", "", []], ["9.2", " (มีหน้าแรกคั่น)", [["index", {}]]]] as [string, string, [string, Any][]][]) await part(async () => {
+    shop({ own: OWN }, GIFT);
+    const h = stacked(["index", { sys: "sm1" }], ["giftcard", { sys: "sm1" }]);
+    await h.settle();
+    await sell(h);
+    const pin = pinOf(h, "member.sell.pin");
+    await to(h, "t2");
+    for (const [name, params] of mid) await h.push(name, params);
+    await h.push("[customerId]", { customerId: "m5" }); // จากแชทลูกค้าของร้านสอง
+    const over = [h.at(), pinOf(h, "member.sell.pin")];
+    await to(h, "t1");
+    if (mid.length) (W.act({ type: "GO_BACK" }), await h.settle());
+    chk(id, `PIN ของร้านหนึ่งซ่อนอยู่ใต้จอสมาชิกของร้านสอง${n} → กลับร้านหนึ่ง: ถอยเฉพาะจอของร้านสอง PIN ยังแสดง`, pin === "4321" && over[1] === null && h.at() === "index > giftcard" && pinOf(h, "member.sell.pin") === "4321", { pin, over, now: h.at(), pinNow: pinOf(h, "member.sell.pin") });
+  });
+  await part(async () => {
+    shop({ own: OWN }, CARD);
+    const h = stacked(["index", { sys: "sm1" }], ["[customerId]", { sys: "sm1", customerId: "m1" }]);
+    await h.settle();
+    await stamp(h);
+    const undo = h.btn("member.detail.toast")?.props.action;
+    await to(h, "t2");
+    const kept = h.shows("member.keep.back");
+    await h.push("[customerId]", { customerId: "m5" });
+    await to(h, "t1");
+    chk("9.3", "แถบ ย้อนกลับ ของร้านหนึ่งอยู่ใต้จอของร้านสอง → กลับร้านหนึ่ง: แถบยังอยู่", !!undo && kept && h.at() === "index > [customerId]" && h.shows("member.detail.toast") && h.btn("member.detail.toast").props.action === undo, { undo, kept, at: h.at() });
+  });
+  await part(async () => {
+    shop({ own: OWN }, CARD);
+    const h = stacked(["index", { sys: "sm1" }], ["[customerId]", { sys: "sm1", customerId: "m1" }], ["giftcard", { sys: "sm1", customerId: "m1" }]);
+    await h.settle();
+    await to(h, "t2");
+    const many = h.at();
+    shop({ own: OWN }, CARD);
+    const one = stacked(["[customerId]", { customerId: "m1" }]);
+    await one.settle();
+    await to(one, "t2");
+    chk("9.4", "จอของร้านเดิมซ้อนกันหลายจอไม่มีงานค้าง: ถอยทีละจอจนถึงหน้าแรก · จอเดียวในกอง = แทนที่ด้วยหน้าแรก", many === "index" && one.at() === "index", { many, one: one.at() });
+  });
+
+  // ═══ 10 สมาชิกรายคนไม่มี ?sys= (จากแชทลูกค้า) ═══
+  const JOBS: [string, string, (h: Any) => Promise<void>, string, string][] = [["แลกรางวัล", "redeem", redeem, "member.redeem.recheck", "member.detail.redeem"], ["ให้แต้ม", "earn", earn, "member.earn.recheck", "member.detail.earn"], ["ประทับตรา", "stamp", stamp, "member.stamp.recheck", "member.detail.stamp"]];
+  await part(async () => {
+    shop({ params: { customerId: "m1" }, own: OWN }, CARD);
+    const h = mount(Full.Detail);
+    await h.settle();
+    await redeem(h);
+    const before = pinOf(h, "member.redeem.code");
+    await to(h, "t2");
+    const mid = pinOf(h, "member.redeem.code");
+    await to(h, "t1");
+    const recent = Object.keys(W.store).filter((k) => k.startsWith("lekha_member_recent_"));
+    chk("10.1", "รหัสรับของแสดงอยู่ → สลับร้านไปกลับ: ซ่อนแล้วกลับมาเหมือนเดิม", before === "R-9" && mid === null && pinOf(h, "member.redeem.code") === "R-9" && W.nav.length === 0, { before, mid, now: pinOf(h, "member.redeem.code") });
+    chk("10.2", "เปิดล่าสุด บันทึกใต้ร้านเดิม+ระบบเดิมเท่านั้น แม้โหลดระหว่าง/หลังสลับร้าน", same(recent, ["lekha_member_recent_u1_t1_sm1"]) && W.store[recent[0]!] === '["m1"]', W.store);
+  });
+  for (const [k, [n, , doit, box]] of JOBS.entries()) for (const early of [false, true]) await part(async () => {
+    const s = shop({ params: { customerId: "m1" }, own: OWN, wait: true }, CARD);
+    const h = mount(Full.Detail);
+    await h.settle();
+    await doit(h);
+    await to(h, "t2");
+    if (early) await to(h, "t1");
+    s.open();
+    await h.settle();
+    await to(h, "t1");
+    const shown = h.shows(box);
+    const result = k === 0 ? pinOf(h, "member.redeem.code") : h.btn("member.detail.toast")?.props.text;
+    if (shown) await press(h, box);
+    const keys = new Set(s.wrote).size;
+    chk(`10.${3 + k * 2 + (early ? 1 : 0)}`, `${n}ค้างส่ง → สลับร้าน → ${early ? "กลับก่อนคำตอบมา: ผลขึ้นจอ" : "คำตอบมาตอนอยู่ร้านอื่น → กลับมา: กล่องตรวจอีกครั้งยังอยู่ รหัสเดิม"}`, keys === 1 && (early ? !shown && !!result && s.wrote.length === 1 : shown && !result && s.wrote.length === 2), { shown, result, wrote: s.wrote });
+  });
+
+  // ═══ 11 แผงสมาชิกบนแท็บเล็ต ═══
+  for (const [k, [n, , doit, box, open]] of JOBS.entries()) await part(async () => {
+    const s = shop({ params: { sys: "sm1", pick: "m1" }, wide: true, own: OWN, wait: true }, CARD);
+    const h = mount(Full.Index);
+    await h.settle();
+    await doit(h);
+    await to(h, "t2");
+    await to(h, "t1");
+    s.open();
+    await h.settle();
+    await press(h, open);
+    const shown = h.shows(box);
+    if (shown) await press(h, box);
+    chk(`11.${k + 1}`, `${n}ค้างส่งในแผง → สลับร้านไปกลับ → คำตอบมา: เปิดแผ่นอีกครั้งเห็นกล่องตรวจอีกครั้ง รหัสเดิม แล้วรู้ผล`, shown && s.wrote.length === 2 && s.wrote[0] === s.wrote[1] && !h.shows(box), { shown, after: h.shows(box), wrote: s.wrote });
+  });
+
+  // ═══ 12 แถบแจ้งผลธรรมดาไม่ใช่งานค้าง · จอบัตรใช้ ?sys= ═══
+  await part(async () => {
+    shop({ params: { sys: "sm1", customerId: "m1" }, own: OWN }, CARD);
+    const h = mount(Full.Detail);
+    await h.settle();
+    await earn(h);
+    const toast = h.btn("member.detail.toast")?.props;
+    await to(h, "t2");
+    chk("12.1", "ให้แต้มเสร็จ แถบแจ้งผลยังแสดง → สลับร้าน: ไม่บอกว่างานค้าง ถอยออกตามปกติ", !!toast?.text && !toast.action && !h.btn("member.keep.back") && same(W.nav, [["pop"]]), { toast: toast?.text, nav: W.nav });
+  });
+  await part(async () => {
+    const s = shop({ params: { sys: "sm7" }, own: OWN }, { "/giftcards/GC-12345678/balance": () => ({ numberMasked: "GC-****5678", balanceSatang: 100, status: "ACTIVE", reloadable: true }), "/giftcards/GC-12345678/reload": () => ({ balanceAfter: 50100 }), ...GIFT });
+    const h = mount(Gift);
+    await h.settle();
+    h.btn("member.gift.number").props.onChangeText("12345678");
+    await h.settle();
+    await press(h, "member.gift.check", "member.gift.reload");
+    h.btn("member.reload.amount").props.onChangeText("500");
+    await h.settle();
+    await press(h, "member.reload.next");
+    await to(h, "t2");
+    const work = h.shows("member.keep.back");
+    await to(h, "t1");
+    await press(h, "member.reload.submit");
+    const toast = !!h.btn("member.gift.toast");
+    await to(h, "t2");
+    chk("12.2", "บัตรของขวัญ: แผ่นเติมเงินเปิดอยู่ = งานค้าง · เติมเสร็จเหลือแถบแจ้งผล = ไม่ใช่งานค้าง", work && toast && !h.btn("member.keep.back") && same(W.nav, [["pop"]]), { work, toast, nav: W.nav });
+    chk("12.3", "บัตรของขวัญ: ทุกคำขอใช้ระบบใน ?sys= (ไม่ใช่ใบแรกของร้าน)", s.asked.length > 0 && s.asked.every((x) => x === "sm7"), s.asked);
+  });
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, String((e as Error)?.stack ?? e));
 }

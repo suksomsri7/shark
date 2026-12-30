@@ -1,11 +1,11 @@
 // ด่าน "ร้านเดิม" ของจอย่อยสมาชิก — จอเป็นของร้านที่เปิดอยู่ตอนเข้าจอ · สลับร้านแล้ว:
-//   ไม่มีงานค้าง = ถอดเนื้อจอ (ของที่พิมพ์ไม่ค้าง) แล้วถอยกลับหน้าแรกสมาชิกเมื่อจอนี้อยู่ข้างหน้า
+//   ไม่มีงานค้าง = ถอดเนื้อจอ (ของที่พิมพ์ไม่ค้าง) แล้วถอยออกเมื่อจอนี้อยู่ข้างหน้า — ถอยเฉพาะจอตัวเอง ห้ามกวาดจออื่นในกอง (ข้างใต้อาจมี PIN ของอีกร้านซ่อนอยู่)
 //   🔴 มีงานค้าง (useKeepShop: แผ่น/PIN เปิดอยู่ · กำลังส่งงาน) = ไม่ถอด ไม่ถอย แค่ซ่อน แล้วบอกให้สลับกลับร้านเดิม — PIN ของบัตรผู้ถือมีครั้งเดียว ถอดจอ = กู้ไม่ได้
 //   ที่ตรึงของ api.ts แยกตามร้าน แต่ "ร้านไหนอยู่ข้างหน้า" รู้ได้เมื่อมีคนเรียก pinBind ⇒ ด่านนี้ผูกให้เองก่อนตัดสินถอดจอ (เนื้อจอที่ถูกถอดผูกให้ไม่ได้แล้ว)
 //     ไม่ผูก = คำตอบของร้านเดิมที่มาช้าถูกนับเป็น "ของฉัน" แล้วล้างรายการค้างทิ้ง = พนักงานทำรายการซ้ำได้
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { AiryScreen, PrimaryButton } from "@/src/components/airy";
 import { Empty } from "@/src/components/member/parts";
 import { useAuth } from "@/src/lib/auth-context";
@@ -25,6 +25,7 @@ export function SameShop({ children }: { children: ReactNode }) {
 
 function Held({ activeTenantId, children }: { activeTenantId: string; children: ReactNode }) {
   const router = useRouter();
+  const navigation = useNavigation();
   const { tenants, switchTenant } = useAuth();
   const t = useMbT();
   const [tenantId] = useState(activeTenantId);
@@ -35,8 +36,12 @@ function Held({ activeTenantId, children }: { activeTenantId: string; children: 
   const gone = !sameShop && !keep;
   useFocusEffect(
     useCallback(() => {
-      if (gone) router.dismissTo("/member");
-    }, [gone, router]),
+      if (!gone) return;
+      const st = navigation.getState();
+      // ระบุกอง (target) = เอาออกเฉพาะจอนี้จริง ๆ (source เป็นจอนี้เสมอ) สั่งซ้ำก็ไม่โดนจอข้างใต้ · จอข้างใต้ที่เป็นของร้านอื่นเหมือนกันจะถอยตัวเองต่อ
+      if (st && st.index > 0) navigation.dispatch({ type: "POP", payload: { count: 1 }, target: st.key });
+      else router.replace("/member");
+    }, [gone, navigation, router]),
   );
   if (gone) return null;
   const name = shop?.name ?? "";

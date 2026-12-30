@@ -26,14 +26,17 @@ function MemberDetailBody() {
   const { customerId, sys, open } = useLocalSearchParams<{ customerId: string; sys?: string; open?: string }>();
   const router = useRouter();
   const t = useMbT();
-  const s = useMemberSystem(sys ? String(sys) : undefined);
+  // ไม่มี `?sys=` (จากแชทลูกค้า): หาเจอแล้วใช้ใบนั้นตลอด — สลับร้านแล้วไปหาใบของร้านใหม่ = แผ่นถูกสร้างใหม่ รหัสรับของ/กล่องตรวจซ้ำหาย (แบบเดียวกับ giftcards)
+  const own = useRef<string | undefined>(undefined);
+  const s = useMemberSystem(sys ? String(sys) : own.current);
+  if (s.systemId) own.current ??= s.systemId;
   const [wide, setHeld] = useHeldWide();
   const keep = useKeepShop();
   const opened = useRef(false); // เคยเปิดแผ่นแล้ว: จอถูกสร้างใหม่ห้ามเปิดแผ่นจากลิงก์ซ้ำ
   const onHold = useCallback((h: Hold) => {
     if (h) opened.current = true;
     setHeld(!!h);
-    keep(!!h); // แผ่น/แถบย้อนกลับเปิดอยู่: สลับร้านห้ามถอดจอนี้
+    keep(h === "sheet" || h === "undo"); // แผ่น/แถบย้อนกลับเปิดอยู่: สลับร้านห้ามถอดจอนี้ (แถบแจ้งผลธรรมดาไม่ใช่งานค้าง)
   }, [setHeld, keep]);
   const slot = useSheetSlot();
   const back = () => (router.canGoBack() ? router.back() : router.replace("/member"));

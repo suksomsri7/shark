@@ -9,6 +9,7 @@ import { Glass, Icon, IconBtn, LoadError, Loading, PrimaryButton } from "@/src/c
 import { AddFab, Avatar, Empty, GhostButton, Heading, List, MbTopBar, Msg, Row } from "@/src/components/member/parts";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
+import { getTenantId } from "@/src/lib/session";
 import { useTheme } from "@/src/theme/index";
 import { isDenied, isHidden, isNoScope, isShopRefused, isSysMismatch, mbErrorText, memberApi, memberSystemId, type MemberRow } from "./api";
 import { useMbT } from "./strings";
@@ -62,17 +63,19 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     if (!systemId) return;
     const my = ++seq.current;
     const ids = await loadRecent(recentScope(user?.id, activeTenantId, systemId));
+    const shop = await getTenantId(); // ร้านที่คำขอแนบจริง (ระหว่างสลับร้าน จออาจยังถือร้านเดิม)
     const [r, p] = await Promise.allSettled([memberApi.brief(systemId, ids), memberApi.pending(systemId)]);
     // ไม่มีสิทธิ์อ่านสมาชิก = บอกตรง ๆ · ยังไม่เคยเปิดใคร = brief ไม่ได้ถามเซิร์ฟเวอร์ ⇒ ถามด้วยคำสั่งอ่านเบา (สิทธิ์เดียวกัน) เฉพาะเมื่อรายการแลกถูกปฏิเสธด้วย
     //   (มีสิทธิ์สมาชิกแต่ไม่มีสิทธิ์รายการแลก = ผ่าน ใช้จอได้ตามเดิม · ถามไม่สำเร็จด้วยเหตุอื่น = ไม่ตัดสินว่าไม่มีสิทธิ์)
     let denied: unknown = r.status === "rejected" && isNoScope(r.reason) ? r.reason : null;
     if (ids.length === 0 && p.status === "rejected" && isNoScope(p.reason)) denied = await memberApi.units(systemId).then(() => null, (e) => (isNoScope(e) ? e : null)); // op units.mine
+    const tag = sys && shop === (await getTenantId()); // สลับร้านกลางคัน = ไม่รู้ว่าคำตอบเป็นของร้านไหน ไม่จำ
     if (my !== seq.current) return;
     // 403 ที่ไม่ใช่เรื่องสิทธิ์: `sys` เป็นของร้านอื่น (หน้านี้ค้างจากก่อนสลับร้าน) · ร้านถูกระงับ/ถูกถอดจากร้าน
     const why: unknown[] = [r, p].flatMap((x) => (x.status === "rejected" ? [x.reason] : []));
     const wrong = why.find(isSysMismatch);
-    if (sys && wrong) onSys?.(activeTenantId, false);
-    else if (sys && (p.status === "fulfilled" || why.some(isNoScope))) onSys?.(activeTenantId, true);
+    if (tag && wrong) onSys?.(shop, false);
+    else if (tag && (p.status === "fulfilled" || why.some(isNoScope))) onSys?.(shop, true);
     const refused = denied ?? wrong ?? why.find(isShopRefused);
     if (refused) return setError(refused);
     if (r.status === "rejected" && p.status === "rejected" && !isHidden(p.reason)) {

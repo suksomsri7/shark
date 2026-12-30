@@ -122,6 +122,16 @@ export async function clearMemberLocal(): Promise<void> {
   }
 }
 
+/** แผ่นนี้ยังไม่ถูกถอดไหม — แผงของแท็บเล็ตถูกสร้างใหม่เมื่อสลับร้าน: คำตอบที่มาถึงแผ่นที่ถูกถอดแล้วไม่มีใครเห็น ห้ามใช้ล้างรายการที่ตรึง (เปิดแผ่นใหม่ = "ตรวจอีกครั้ง" รหัสเดิม) */
+export function useAlive(): { current: boolean } {
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
+  return alive;
+}
+
 // ───────── ระบบสมาชิกของร้าน ─────────
 export type SysState = { systemId: string | null; loading: boolean; error: unknown };
 /** `sys` จากพารามิเตอร์ของจอ · ไม่มี = หาเองจากทะเบียนระบบของร้าน */
