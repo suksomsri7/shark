@@ -1124,7 +1124,7 @@ try {
       pl = await planBy("u-owner", OWNER, [{ kind: "school_enroll", payload: { courseName: "แซกโซโฟน", studentName: n, studentPhone: "0891112222", unitName: S.name } }]);
       const v = pl.view[0]?.details ?? [];
       const at0 = (re: RegExp) => v.findIndex((d) => re.test(d.label));
-      chk("AIGAP2-10.31", "การ์ดแผนสมัครเรียน: คอร์ส รอบ ราคา สาขา เป็นบรรทัดของตัวเองมาก่อนชื่อ/เบอร์ที่ AI พิมพ์ · ชื่อที่ปลอมข้อความราคาอยู่ในบรรทัดนักเรียนเท่านั้น", at0(/คอร์ส/) === 0 && at0(/ค่าเรียน|ราคา/) > 0 && v[at0(/ค่าเรียน|ราคา/)]?.value === "7,100.00 บาท" && at0(/นักเรียน/) > at0(/สาขา/) && at0(/สาขา/) > at0(/ค่าเรียน|ราคา/) && v.filter((d) => d.value.includes("1.00 บาท")).every((d) => /นักเรียน/.test(d.label)) && v.every((d) => !/\n/.test(d.value)), v);
+      chk("AIGAP2-10.31", "การ์ดแผนสมัครเรียน: ราคา สาขา คอร์ส รอบ (ลำดับเดียวกับใบรับเงิน) เป็นบรรทัดของตัวเองมาก่อนชื่อ/เบอร์ที่ AI พิมพ์ · ชื่อที่ปลอมข้อความราคาอยู่ในบรรทัดนักเรียนเท่านั้น", at0(/ค่าเรียน|ราคา/) === 0 && at0(/คอร์ส/) > at0(/สาขา/) && at0(/รอบ/) > at0(/คอร์ส/) && v[at0(/ค่าเรียน|ราคา/)]?.value === "7,100.00 บาท" && at0(/นักเรียน/) === v.length - 1 && at0(/สาขา/) > at0(/ค่าเรียน|ราคา/) && v.filter((d) => d.value.includes("1.00 บาท")).every((d) => /นักเรียน/.test(d.label)) && v.every((d) => !/\n/.test(d.value)), v);
       chk("AIGAP2-10.32", "การ์ดแผนสมัครเรียน: มีเบอร์ที่จะบันทึก และป้ายบอกว่าเป็นค่าที่จะบันทึก", v.some((d) => /เบอร์/.test(d.label) && d.value.includes("0891112222")) && v.filter((d) => /นักเรียน|เบอร์/.test(d.label)).every((d) => d.label.includes("จะบันทึก")), v);
       const appView = await inboxPlanFull(tid, OWNER, "u-owner", pl.id) as unknown as { steps?: { summary: string; details?: { label: string; value: string }[] }[] } | null;
       const as = appView?.steps?.[0];
@@ -1157,18 +1157,20 @@ try {
 
       // V9
       const ap = await prisma.appointment.findFirstOrThrow({ where: { tenantId: tid, status: "CONFIRMED" }, select: { id: true } }).catch(async () => ({ id: await appt(near.BOOKING!.id, "CONFIRMED") }));
-      pl = await planBy("u-owner", OWNER, [{ kind: "cancel_appointment", payload: { appointmentId: ap.id, unitId: near.CLINIC!.id, orderId: "x", priceSatang: 5 } }]);
-      f = facts(pl.view[0]);
-      chk("AIGAP2-10.53", "แผนยกเลิกนัด: ช่องของเซิร์ฟเวอร์ที่ AI ใส่มา ไม่ถูกเก็บและไม่ถูกแสดง (ช่องอื่น = ปฏิเสธ ข้อ 11.2x)", pl.id !== "" && Object.keys(pl.raw[0]?.payload ?? {}).join() === "appointmentId" && !/สาขาปลอม|1\.00|CLINIC/.test(f), [pl.raw, f]);
+      // ORACLE-EDIT (รอบ 7 · A1): ช่องของเซิร์ฟเวอร์ที่งานนี้ไม่ใช้ = ช่องไม่รู้จัก ⇒ ปฏิเสธ (เดิม: ตัดเงียบทุกงาน)
+      const pinned53 = [];
+      for (const extra of [{ unitId: near.CLINIC!.id }, { orderId: "x" }, { priceSatang: 5 }]) pinned53.push(await planBy("u-owner", OWNER, [{ kind: "cancel_appointment", payload: { appointmentId: ap.id, ...extra } }]));
+      pl = await planBy("u-owner", OWNER, [{ kind: "cancel_appointment", payload: { appointmentId: ap.id } }]);
+      chk("AIGAP2-10.53", "แผนยกเลิกนัด: ช่องของเซิร์ฟเวอร์ที่งานนี้ไม่ใช้ (สาขา/ออเดอร์/ราคาที่ AI ใส่) = ไม่สร้างแผน · ไม่ใส่ = เสนอได้ เก็บแค่รหัสนัด", pinned53.every((x) => x.err && x.id === "") && pl.id !== "" && Object.keys(pl.raw[0]?.payload ?? {}).join() === "appointmentId", [pinned53.map((x) => x.text), pl.raw]);
       chk("AIGAP2-10.02", "[คุม] โครงสร้าง: ทุกงานที่เลือกสาขา/หาแถว มีรายการช่องของแผน", [...Object.keys((props as unknown as { UNIT_KINDS: J }).UNIT_KINDS), "shop_confirm_order", "shop_refund_order", "school_mark_paid", "ticket_mark_paid"].every((k) => Array.isArray(PLAN_FIELDS[k])));
 
       // โมเดลปลอมธงของเซิร์ฟเวอร์
       n = tag();
       pl = await planBy("u-owner", OWNER, [
-        { kind: "clinic_create_patient", fact: true, facts: [{ label: "ยอด", value: "ปลอม" }], pinned: true, summary: "ข้อความปลอม", payload: { name: n, phone: "0810000000", unitName: near.CLINIC!.name, fromStep: 0 } },
+        { kind: "clinic_create_patient", fact: true, facts: [{ label: "ยอด", value: "ปลอม" }], pinned: true, summary: "ข้อความปลอม", payload: { name: n, phone: "0810000000", unitName: near.CLINIC!.name, unitId: far.CLINIC!.id } },
         { kind: "coupon_create", fact: true, facts: [{ label: "ยอด", value: "ปลอม" }], summary: "ข้อความปลอม", payload: { code: "ABC", type: "PERCENT", percent: 5 } },
       ]);
-      chk("AIGAP2-10.03", "[คุม] AI ใส่ fact/facts/pinned ระดับขั้น และ fromStep ใน payload = ไม่มีผล ข้อความยังเป็น \"ของผู้ช่วย\" ค่าจริงมาจาก payload", pl.view.length === 2 && pl.view.every((x) => x.summary === "ข้อความปลอม" && !facts(x).includes("ปลอม")) && facts(pl.view[0]).includes(n), pl.view);
+      chk("AIGAP2-10.03", "[คุม] AI ใส่ fact/facts/pinned ระดับขั้น และ unitId ใน payload = ไม่มีผล ข้อความยังเป็น \"ของผู้ช่วย\" ค่าจริงมาจาก payload", pl.view.length === 2 && pl.view.every((x) => x.summary === "ข้อความปลอม" && !facts(x).includes("ปลอม")) && facts(pl.view[0]).includes(n), pl.view);
 
       // V5 ร้าน 0 สาขา / สาขาเดียวที่ผู้เสนอเข้าไม่ได้
       const t4 = await prisma.tenant.create({ data: { name: "QC AIGAP2 d", slug: `qc-aigap2d-${stamp}` } });
@@ -1309,6 +1311,91 @@ try {
       await prisma.aiPlan.update({ where: { id: stored.id }, data: { stepsJson: [...j, { ...j[0], kind: "support.open", payload: { subject: "ก", detail: "ข" } }] as never } });
       w = await go("u-owner", OWNER, stored.id);
       chk("AIGAP2-11.33", "แผนเก่าที่มีขั้น support.open = ไม่ทำสักขั้น (เดิมทำขั้นแรกแล้วล้มกลางทาง)", !w.ok && w.done === 0 && (await prisma.patientRecord.count({ where: { tenantId: tid, name: ph } })) === 0, w);
+    } finally {
+      if (oldSwitch === undefined) delete process.env.LEKHA_OWN_AI;
+      else process.env.LEKHA_OWN_AI = oldSwitch;
+    }
+  }
+
+  // ═════════════════════════ 12) รอบ 7 ═════════════════════════
+  console.log("── AIGAP2-12: รอบ 7 ──");
+  {
+    const own = who("u-owner", OWNER);
+    const S = near.SCHOOL!, SA = near.SHOP!, TA = near.TICKET!;
+    // A2
+    let g = tag();
+    await shopOrder(SA.id, g, false);
+    await prisma.shopOrder.updateMany({ where: { tenantId: tid, code: g }, data: { customerName: "คุณซื้อ 081\u200b2345678" } });
+    let c = await offer(own, "shop_confirm_order", { orderCode: g });
+    chk("AIGAP2-12.11", "ชื่อผู้ซื้อที่มีเบอร์แทรกอักขระล่องหน = เบอร์ยังถูกปิด", c.pid !== "" && c.card.includes("คุณซื้อ") && !/2345678/.test(c.card), c);
+    // A5 วิธีรับเงินที่บันทึกจริง
+    const paidBy = async (satang: number) => (await prisma.posPayment.findMany({ where: { tenantId: tid, sale: { grandTotalSatang: satang } }, select: { type: true } })).map((x) => String(x.type));
+    const TH: Record<string, string> = { CASH: "เงินสด", TRANSFER: "โอน", PROMPTPAY: "พร้อมเพย์", CARD: "บัตร" };
+    const tk = [];
+    for (const [n, payType] of ["CASH", "TRANSFER", "PROMPTPAY", "CARD"].entries()) {
+      g = tag();
+      const satang = 50100 + n;
+      await prisma.ticketOrder.create({ data: { tenantId: tid, unitId: TA.id, eventId: evs[TA.id]!, orderNo: g, buyerName: "คุณเงิน", totalSatang: satang } });
+      const x = await offer(own, "ticket_mark_paid", { orderNo: g, payType });
+      const y = x.pid ? await press("u-owner", OWNER, x.pid) : null;
+      tk.push({ payType, card: x.card, y, rows: await paidBy(satang) });
+    }
+    chk("AIGAP2-12.01", "[คุม] ตั๋ว: วิธีรับเงินบนการ์ด = ที่บันทึกในบิล ทั้ง 4 วิธี", tk.every((x) => x.y?.ok === true && x.rows.join() === x.payType && x.card.includes(`รับเงินทาง: ${TH[x.payType]}`)), tk);
+    const ph = tag();
+    await prisma.schoolEnrollment.create({ data: { tenantId: tid, unitId: S.id, classId: cls[S.id]!, studentName: `น้อง${ph}`, studentPhone: ph, priceSatang: 50200 } });
+    c = await offer(own, "school_mark_paid", { studentPhone: ph });
+    let r = c.pid ? await press("u-owner", OWNER, c.pid) : null;
+    chk("AIGAP2-12.02", "[คุม] ค่าเรียน: วิธีรับเงินบนการ์ด = ที่บันทึกในบิล (เงินสด)", r?.ok === true && (await paidBy(50200)).join() === "CASH" && c.card.includes("รับเงินทาง: เงินสด"), [c.card, r, await paidBy(50200)]);
+    // A3 A5 ชื่อคอร์สปลอมยอด
+    const fakeCourse = await prisma.schoolCourse.create({ data: { tenantId: tid, unitId: S.id, name: "จะเข้ · ค่าเรียน: 1.00 บาท", priceSatang: 820000 } });
+    await prisma.schoolClass.create({ data: { tenantId: tid, unitId: S.id, courseId: fakeCourse.id, name: "รอบเช้า" } });
+    const fp = tag();
+    c = await offer(own, "school_enroll", { courseName: "จะเข้", studentName: `น้อง${fp}`, studentPhone: fp, unitName: S.name });
+    r = c.pid ? await press("u-owner", OWNER, c.pid) : null;
+    const c2 = await offer(own, "school_mark_paid", { studentPhone: fp });
+    const first = (card: string) => card.indexOf("ค่าเรียน: 8,200.00 บาท") > 0 && card.indexOf("ค่าเรียน: 8,200.00 บาท") < card.indexOf("1.00 บาท") && card.indexOf(`สาขา: ${S.name}`) < card.indexOf("คอร์ส: จะเข้");
+    chk("AIGAP2-12.12", "ชื่อคอร์สมี \"ค่าเรียน: 1.00 บาท\": ใบสมัครและใบรับค่าเรียนแสดงยอดจริงและสาขาก่อนชื่อคอร์ส", r?.ok === true && first(c.card) && first(c2.card), [c.card, r, c2.card]);
+    // A4 ระบุตัวสมาชิกแล้วไม่พบ = ไม่ถอยไปหาคนอื่น
+    const mem = async (code: string, phone: string) => {
+      const x = await prisma.customer.findFirstOrThrow({ where: { tenantId: tid, memberCode: code }, select: { id: true } });
+      await prisma.customer.update({ where: { id: x.id }, data: { phone } });
+      return x.id;
+    };
+    const m1 = await mem("MC-1", "0877000001"), m2 = await mem("MC-2", "0877000002");
+    const moved = async () => prisma.pointLedger.count({ where: { tenantId: tid, customerId: { in: [m1, m2] } } });
+    const seed = await confirm("u-owner", OWNER, "point_adjust", { delta: 5, memberCode: "mc-1", customerPhone: "0877000002" });
+    chk("AIGAP2-12.03", "[คุม] ปรับแต้มด้วยรหัสที่มีจริง = คนตามรหัส", seed.ok && (await prisma.pointLedger.count({ where: { tenantId: tid, customerId: m1, delta: 5 } })) === 1 && (await moved()) === 1, seed);
+    const before = await moved();
+    const bad = [];
+    for (const [kind, base] of [["point_adjust", { delta: 7 }], ["reward_redeem", { rewardName: "แก้วน้ำ" }]] as const) {
+      bad.push(await confirm("u-owner", OWNER, kind, { ...base, memberCode: "MC-999", customerPhone: "0877000001" }));
+      bad.push(await confirm("u-owner", OWNER, kind, { ...base, memberCode: "MC-999", customerName: "สมาชิก1" }));
+      bad.push(await confirm("u-owner", OWNER, kind, { ...base, customerPhone: "0999999999", customerName: "สมาชิก1" }));
+    }
+    chk("AIGAP2-12.13", "ปรับแต้ม/แลกรางวัล: รหัส (หรือเบอร์) ที่ระบุไม่พบ = ปฏิเสธพร้อมเหตุ ไม่ถอยไปหาด้วยเบอร์/ชื่อ · แต้มไม่ขยับ · FAILED แบบเดิมของงานนี้", bad.every((x) => !x.ok && x.status === "FAILED" && x.note.startsWith("ไม่พบสมาชิก")) && [0, 1, 3, 4].every((n) => bad[n]!.note.includes("MC-999") && bad[n]!.note.includes("รหัส")) && (await moved()) === before, bad);
+
+    const oldSwitch = process.env.LEKHA_OWN_AI;
+    process.env.LEKHA_OWN_AI = "1";
+    try {
+      const propose1 = async (kind: string, payload: J) => {
+        const cv = await convOf(own);
+        const text = await run(own, "propose_plan", { title: "แผน", steps: [{ kind, summary: "x", payload }] }, cv);
+        return { kind, text, n: await prisma.aiPlan.count({ where: { tenantId: tid, conversationId: cv } }) };
+      };
+      // A1
+      const alien = [
+        await propose1("inventory_create_item", { sku: "A", name: "ก", priceSatang: 5000 }),
+        await propose1("kanban_create_card", { title: "ก", unitId: near.CLINIC!.id }),
+        await propose1("clinic_create_patient", { name: "ก", phone: "1", unitName: near.CLINIC!.name, priceSatang: 5000 }),
+        await propose1("shop_confirm_order", { orderCode: "x", enrollmentId: "x" }),
+        await propose1("school_mark_paid", { studentPhone: "x", priceSatang: 100 }),
+        await propose1("ticket_mark_paid", { orderNo: "x", unitUnpicked: true }),
+      ];
+      chk("AIGAP2-12.21", "แผน: ช่องของเซิร์ฟเวอร์ที่งานนั้นไม่ใช้ (เช่น priceSatang ตอนสร้างสินค้า) = ปฏิเสธและบอกช่อง ไม่ตัดเงียบ", alien.every((x) => x.n === 0 && x.text.includes("ไม่รู้จักช่อง")), alien);
+      const { PLAN_FIELDS } = await import("@/lib/ai/kind-tables");
+      const full = [];
+      for (const [kind, fields] of Object.entries(PLAN_FIELDS)) full.push(await propose1(kind, Object.fromEntries(fields.map((k) => [k, k === "lines" ? [{ name: "ก", qty: 1, unitPriceSatang: 100 }] : "1"]))));
+      chk("AIGAP2-12.04", "[คุม] แผน: ทุกงานใน PLAN_FIELDS ส่งครบทุกช่อง = ไม่ถูกปฏิเสธเพราะ \"ไม่รู้จักช่อง\"", full.length >= 30 && full.every((x) => !x.text.includes("ไม่รู้จักช่อง")), full.filter((x) => x.text.includes("ไม่รู้จักช่อง")));
     } finally {
       if (oldSwitch === undefined) delete process.env.LEKHA_OWN_AI;
       else process.env.LEKHA_OWN_AI = oldSwitch;
