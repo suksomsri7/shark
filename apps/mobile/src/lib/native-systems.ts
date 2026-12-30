@@ -16,6 +16,8 @@ export const NATIVE_SYSTEMS: Record<string, NativeSystem> = {
 };
 
 const SYS_HREF = /^\/app\/sys\/([A-Za-z0-9_-]{1,64})$/;
+/** หน้าย่อยใต้ระบบเดียวกัน เช่น "/settings" · ไม่มี "." ":" "?" (ออกนอกระบบ/นอกโดเมนไม่ได้) · เพี้ยน = หน้าหลักของระบบ */
+const SYS_SUB = /^\/[A-Za-z0-9_\-/]{1,120}$/;
 
 /** เส้นทางจอ native ของแถวนี้ · null = เปิดแบบ WebView */
 export function nativeRoute(row: NavSystemRow | undefined, registry: Record<string, NativeSystem> = NATIVE_SYSTEMS): { pathname: string; params: { sys: string } } | null {
@@ -26,9 +28,10 @@ export function nativeRoute(row: NavSystemRow | undefined, registry: Record<stri
 }
 
 /** หน้าเว็บของระบบ (id เพี้ยน = หน้าหลักของร้าน) */
-export function webSystemHref(systemId: string): string {
+export function webSystemHref(systemId: string, sub?: string): string {
   const href = `/app/sys/${systemId}`;
-  return SYS_HREF.test(href) ? href : "/app";
+  if (!SYS_HREF.test(href)) return "/app";
+  return sub && SYS_SUB.test(sub) && !sub.includes("//") ? href + sub : href;
 }
 
 /** หน้า WebView "/" พร้อมคำสั่งเปิดพาธ (app/(app)/index.tsx OPEN_PATH_RE) · nonce ใหม่ทุกครั้ง = แตะซ้ำแล้วยังเปิดอีก */
