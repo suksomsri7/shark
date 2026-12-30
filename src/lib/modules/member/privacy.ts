@@ -27,7 +27,8 @@ import * as party from "@/lib/modules/party";
 import * as point from "@/lib/modules/point";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
+import { goneWhileWaiting, holdConsents, retryTxConflict, syncMarketingFlag } from "./consent-lock";
+import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
 
 type Client = PrismaClient | Prisma.TransactionClient;
@@ -326,9 +327,6 @@ const CONSENT_SOURCES: readonly string[] = ["SIGNUP_FORM", "LIFF", "STAFF", "IMP
 
 /** ที่มาที่แปลว่า "ลูกค้าเป็นคนกดเอง" — ใช้ตัดสินว่า actor CUSTOMER บันทึกที่มานี้ได้ไหม (M2.9) */
 const CUSTOMER_SELF_SOURCES = new Set<string>(["CUSTOMER_SELF", "LIFF"]);
-
-/** ช่องทางที่ `Customer.marketingConsent` (คอลัมน์เดิมของ v1) เป็นตัวแทนอยู่ — §4.5 */
-const LEGACY_CONSENT_CHANNELS: readonly string[] = ["LINE", "EMAIL", "SMS"];
 
 const ROLE_KEYS: readonly string[] = ["OWNER", "MANAGER", "STAFF"];
 
@@ -641,6 +639,16 @@ export async function getConsents(ctx: MemberCtx, customerId: string, tx?: Prism
 }
 
 /**
+ * ถือคิวความยินยอมของลูกค้าคนนี้จนจบ `tx` แล้วคืนสถานะทุกช่องทาง **ที่อ่านหลังได้คิว** — ให้โมดูลอื่นเทียบก่อนเขียนด้วย `setConsent` ใน `tx` เดียวกัน
+ * · `granted: null` = ไม่เคยมีแถว (ไม่เคยถาม) ≠ `false` · ไม่สร้างแถวใด ๆ · ลำดับล็อกอยู่ที่หัวไฟล์ `consent-lock.ts`
+ * · ล็อกไขว้ = โยนต่อ (ธุรกรรมเป็นของผู้เรียก)
+ */
+export async function lockConsents(ctx: MemberCtx, customerId: string, tx: Prisma.TransactionClient): Promise<ConsentDto[]> {
+  await holdConsents(tx, ctx.tenantId, [customerId]);
+  return getConsents(ctx, customerId, tx);
+}
+
+/**
  * ตั้ง/ถอนความยินยอมของช่องทางหนึ่ง (upsert — 1 แถวต่อ (สมาชิก, ช่องทาง))
  * · ลูกค้าเอง (role CUSTOMER) แก้ได้เฉพาะของตัวเอง และต้องบันทึกที่มาเป็น `CUSTOMER_SELF`
  * · พนักงานต้องมีสิทธิ์แก้ข้อมูลสมาชิก
@@ -685,6 +693,11 @@ export async function setConsent(
   const policyVersion = input.policyVersion ?? null;
 
   const run = async (tx: Prisma.TransactionClient) => {
+    await holdConsents(tx, ctx.tenantId, [customerId]);
+    // ถูกรวม/ลบระหว่างรอ: เขียนต่อ = คำตอบของลูกค้าไปค้างที่แถวที่ปิดแล้ว (ตอบว่าสำเร็จ แต่คนที่เก็บไว้ยังได้รับข่าวสาร)
+    if (goneWhileWaiting(customer, await tx.customer.findFirst({ where: { id: customerId }, select: { status: true } }))) {
+      throw new MemberConflictError("ข้อมูลสมาชิกคนนี้เพิ่งถูกรวมหรือปิดไปเมื่อครู่ ระบบจึงยังไม่บันทึกความยินยอม — เปิดหน้าสมาชิกใหม่แล้วลองอีกครั้ง");
+    }
     const row = await tx.memberConsent.upsert({
       where: { customerId_channel: { customerId, channel: def.key } },
       create: {
@@ -710,16 +723,7 @@ export async function setConsent(
     });
 
     // sync คอลัมน์เดิมของ v1 ให้โค้ดการตลาด/แคมเปญรุ่นเก่าอ่านต่อได้ (§4.5)
-    const legacyGranted = await tx.memberConsent.count({
-      where: { customerId, channel: { in: [...LEGACY_CONSENT_CHANNELS] }, granted: true },
-    });
-    const marketingConsent = legacyGranted > 0;
-    if (customer.marketingConsent !== marketingConsent) {
-      await tx.customer.update({
-        where: { id: customerId },
-        data: { marketingConsent, consentAt: marketingConsent ? now : customer.consentAt },
-      });
-    }
+    await syncMarketingFlag(tx, customerId, now);
 
     await emitOutbox(tx, {
       tenantId: ctx.tenantId,
@@ -731,7 +735,7 @@ export async function setConsent(
     });
     return row;
   };
-  const saved = tx ? await run(tx) : await prisma.$transaction(run);
+  const saved = tx ? await run(tx) : await retryTxConflict(() => prisma.$transaction(run));
 
   if (!tx) await writeAudit({
     tenantId: ctx.tenantId,
@@ -1300,7 +1304,9 @@ export async function eraseMember(
   //   (คำขอสมาชิก + ตัวรับ `crm.contact.erased` / ปุ่มในหน้า CRM) เคยผ่านด่าน "ลบแล้ว" ด้านบนทั้งคู่ แล้วชนกุญแจ outbox กลายเป็น error
   //   ⇒ ผู้แพ้เห็นว่าลบแล้ว = จบเงียบ (ไม่มี audit/event ซ้ำ) ◂
   let lost = false as boolean;
-  await prisma.$transaction(async (tx) => {
+  await retryTxConflict(() => prisma.$transaction(async (tx) => {
+    removedFiles.length = 0; // รอบที่ฐานยกเลิกไปแล้วไม่ได้ลบแถวรูปจริง
+    await holdConsents(tx, ctx.tenantId, [customerId]); // ก่อนแถว Customer — ลำดับเดียวกับ setConsent
     await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} FOR UPDATE`;
     const live = await tx.customer.findFirst({ where: { id: customerId }, select: { name: true, status: true } });
     if (!live || (live.name === ERASED_NAME && live.status === "CLOSED")) {
@@ -1401,7 +1407,7 @@ export async function eraseMember(
       systemId: ctx.systemId,
       unitId: c.homeUnitId,
     });
-  });
+  }));
   if (lost) {
     await closeRequest();
     return { erased: false };

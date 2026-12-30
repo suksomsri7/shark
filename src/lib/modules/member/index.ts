@@ -189,6 +189,8 @@ export {
   /** ความยินยอมรายช่องทางของสมาชิก (D19) */
   getConsents,
   setConsent,
+  /** ถือคิวความยินยอมของลูกค้าหนึ่งคนใน `tx` ของผู้เรียก แล้วคืนสถานะล่าสุด — คู่มือ: ledger/native-plan/member/CONSENT-LOCK-FOR-CRM.md */
+  lockConsents,
   /** สำเนาข้อมูลทั้งหมดของสมาชิก (PDPA) */
   exportBundle,
   requestExport,
