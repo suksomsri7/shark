@@ -176,7 +176,7 @@ try {
       await dueOn(e, day, 2); await dueOn(g, day, 1, BB); mid = [];
       hookTakes(300, async (tag) => { if (tag.startsWith("g/")) mid.push(...(await rowsOf([er], { detail: { startsWith: `due:${day}` } }))); });
       await limited(AL, { slice: 500 }, () => dd([er, e2, gr], at3(day))); const seq = calls.map((c) => c.tag); const gAt = seq.indexOf("g/1");
-      if (gAt < 0) starved++; if (gAt > 0 && seq.slice(gAt).some((t) => t.startsWith("e/"))) { between++; parked.push(...mid); }
+      if (gAt < 0) starved++; if (gAt > 0 && /^e\/[1-5]$/.test(seq[gAt - 1]!)) { between++; parked.push(...mid); }
       if (tags("e").join() !== [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6].map((i) => `e/${i}`).join()) broken++; if (seq.lastIndexOf("e/6") > seq.indexOf("f/1") || tags("f").length !== 2) order++;
     }
     const rows = await rowsOf([er]);
