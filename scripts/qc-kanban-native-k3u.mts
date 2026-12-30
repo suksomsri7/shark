@@ -162,8 +162,8 @@ try {
     chk("NK3U-1.2", "วันที่ร้านช้าทำไม่ครบ ลง ERROR .cut พร้อมจำนวนกฎที่เหลือทุกวัน", noCut === 0, noCut);
     const last = D6[5]!; await dd([er, gr], at3(last)); const all = await rowsOf([er, gr], { detail: { startsWith: `due:${last}` } });
     chk("NK3U-1.3", "กวาดซ้ำวันเดียวกัน: ร้านช้าได้ใบที่เหลือครบ 12 ใบละครั้ง ร้านดีไม่ทำซ้ำ", all.length === 14 && new Set(all.map((x) => `${x.ruleId} ${x.cardId}`)).size === 14, all.length);
-    const tw = [await mkRules(Array.from({ length: 12 }, () => rule(e, A, "SCHEDULED", { actions: hooked("s", 1) }))), await mkRules(Array.from({ length: 2 }, () => rule(g, BB, "SCHEDULED")))] as [string[], string[]]; const r2: string[] = []; let bad = 0;
-    for (const day of days(10, 4)) { const was = [(await rowsOf(tw[0])).length, (await rowsOf(tw[1])).length]; await limited(AL, { hard: 3500, slice: 600 }, () => sch([...tw[0], ...tw[1]], D(`${day}T08:05:00`))); const now = [(await rowsOf(tw[0])).length - was[0]!, (await rowsOf(tw[1])).length - was[1]!]; if (now[1] !== 2 || now[0]! < 1) bad++; r2.push(`${day}: ช้า ${now[0]}/12 ดี ${now[1]}/2`); }
+    const tw = [await mkRules(Array.from({ length: 20 }, () => rule(e, A, "SCHEDULED", { actions: hooked("s", 1) }))), await mkRules(Array.from({ length: 2 }, () => rule(g, BB, "SCHEDULED")))] as [string[], string[]]; const r2: string[] = []; let bad = 0;
+    for (const day of days(10, 4)) { const was = [(await rowsOf(tw[0])).length, (await rowsOf(tw[1])).length]; await limited(AL, { hard: 6000, slice: 600 }, () => sch([...tw[0], ...tw[1]], D(`${day}T08:05:00`))); const now = [(await rowsOf(tw[0])).length - was[0]!, (await rowsOf(tw[1])).length - was[1]!]; if (now[1] !== 2 || now[0]! < 1) bad++; r2.push(`${day}: ช้า ${now[0]}/20 ดี ${now[1]}/2`); }
     say("กฎตั้งเวลา", r2); chk("NK3U-1.4", "กฎตั้งเวลา: ร้านดีได้ครบทุกรอบเช่นกัน", bad === 0, r2);
   });
 
