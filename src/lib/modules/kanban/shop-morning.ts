@@ -1,6 +1,6 @@
 // shop-morning.ts — "เวลาเช้าของร้าน" ในวันหนึ่ง (K3s · มติเจ้าของ 28 ธ.ค.: ใบงานซ้ำที่เลยเวลาเตือนตั้งแต่เกิด ไม่เตือนตีสี่ ให้เตือนตอนร้านเปิด)
 //
-// ค่าที่ใช้ เรียงตามลำดับ (ตัวแรกที่มี):
+// ค่าที่ใช้ เรียงตามลำดับ (ตัวแรกที่มีและยังไม่เลยกำหนดส่ง — K3t: ร้านเปิดสายกว่ากำหนดส่ง ใบเตือนต้องไม่หาย · เลยทุกตัว = ไม่มีเวลาเช้าให้เตือน):
 //   1) เวลาเปิดของวันนั้นใน "เวลาทำการ" ของตั้งค่ากิจการ — แหล่งเดียวของทั้งระบบ (`Tenant` ไม่เก็บซ้ำ) อ่านผ่าน `getBusinessProfile` ซึ่งตรวจรูปและเลือกระบบแชทหลักให้
 //   2) เวลาสิ้นสุด "ช่วงเวลางดส่งข้อความ" ของร้าน (`messaging.quietHours`) เฉพาะช่วงที่ข้ามคืน — ไม่เคยตั้ง = ค่าเริ่มต้นของระบบ 08:00
 //   3) 08:00
@@ -27,17 +27,21 @@ function wallClock(ms: number, tz: string): number {
   return Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
 }
 
-/** เวลาเช้าของร้าน (ms จริง) ในวันที่ครอบ `day` ตามเขตเวลาของร้าน */
-export type ShopMorning = (day: Date) => number;
+/** เวลาเช้าของร้าน (ms จริง) ในวันที่ครอบ `due` ตามเขตเวลาของร้าน · `null` = ทุกค่าอยู่หลัง `due` */
+export type ShopMorning = (due: Date) => number | null;
 
 function morningOf(tz: string, open: Map<number, number>, quietEnd: number | null): ShopMorning {
-  return (day) => {
-    const midnight = Math.floor(wallClock(day.getTime(), tz) / DAY_MS) * DAY_MS;
-    const minutes = [open.get(new Date(midnight).getUTCDay()), quietEnd].find((m) => typeof m === "number" && m >= EARLIEST) ?? DEFAULT_MORNING;
-    const wall = midnight + minutes * 60_000;
-    // เวลาบนนาฬิกา → เวลาจริง: หักส่วนต่างของเขต แล้วหักซ้ำด้วยส่วนต่าง ณ เวลานั้น (วันที่เปลี่ยนเวลาออมแสง)
-    const guess = wall - (wallClock(wall, tz) - wall);
-    return wall - (wallClock(guess, tz) - guess);
+  return (due) => {
+    const midnight = Math.floor(wallClock(due.getTime(), tz) / DAY_MS) * DAY_MS;
+    for (const minutes of [open.get(new Date(midnight).getUTCDay()), quietEnd, DEFAULT_MORNING]) {
+      if (typeof minutes !== "number" || minutes < EARLIEST) continue;
+      const wall = midnight + minutes * 60_000;
+      // เวลาบนนาฬิกา → เวลาจริง: หักส่วนต่างของเขต แล้วหักซ้ำด้วยส่วนต่าง ณ เวลานั้น (วันที่เปลี่ยนเวลาออมแสง)
+      const guess = wall - (wallClock(wall, tz) - wall);
+      const at = wall - (wallClock(guess, tz) - guess);
+      if (at <= due.getTime()) return at;
+    }
+    return null;
   };
 }
 

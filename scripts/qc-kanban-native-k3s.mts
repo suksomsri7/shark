@@ -152,10 +152,10 @@ try {
       // การ์ดธรรมดาเหมือนกันทุกอย่าง = เดิม (ชั่วโมงแรกที่กวาด)
       [plain, "05:00", 0, "05:00", false], [plain, "05:00", 1440, "04:00", false], [plain, "06:00", 1440, "04:00", false], [plain, "17:00", 0, "17:00", false], [plain, "17:00", 60, "16:00", false], [plain, "17:00", 1440, "04:00", false], [plain, "17:00", 2880, "04:00", false], [plain, "02:00", 0, "04:00", false],
       // เขตเวลาของร้าน
-      [early, "17:00", 1440, "07:00", true], [early, "06:30", 1440, null, true], [early, "17:00", 60, "16:00", true], [early, "17:00", 1440, "04:00", false],
+      [early, "17:00", 1440, "07:00", true], [early, "06:30", 1440, "06:00", true], [early, "17:00", 60, "16:00", true], [early, "17:00", 1440, "04:00", false],
       [berlin, "17:00", 1440, "15:00", true], [berlin, "09:00", 1440, null, true],
       // ค่าของร้าน
-      [half, "17:00", 1440, "10:00", true], [half, "09:00", 1440, null, true],
+      [half, "17:00", 1440, "10:00", true], [half, "09:00", 1440, "08:00", true],
       [closed, "17:00", 1440, "07:00", true], [quiet, "17:00", 1440, "07:00", true], [quiet, "07:30", 1440, "07:00", true],
       [always, "17:00", 1440, "08:00", true], [noon, "17:00", 1440, "08:00", true], [broken, "17:00", 1440, "08:00", true],
     ];
@@ -210,7 +210,7 @@ try {
     chk("NK3S-1.2", "การ์ดที่ไม่ใช่งานซ้ำ: เวลาเดิมทุกใบ (เลยแล้ว = รอบแรกที่กวาด)", pick((r) => !r[4]).length === 0, pick((r) => !r[4]));
     chk("NK3S-1.3", "เขตเวลาของร้าน (โตเกียว 09:00 = 07:00 ไทย · เบอร์ลิน 09:00 = 15:00 ไทย)", pick((r) => (r[0] === early || r[0] === berlin) && r[4]).length === 0, pick((r) => (r[0] === early || r[0] === berlin) && r[4]));
     chk("NK3S-1.4", "ค่าของร้าน: เวลาเปิด 09:30 · วันหยุด → สิ้นสุดช่วงเงียบ · มีแค่ช่วงเงียบ · เปิด 24 ชม./ช่วงเงียบกลางวัน/ค่าเสีย → 08:00", pick((r) => [half, closed, quiet, always, noon, broken].includes(r[0])).length === 0, pick((r) => [half, closed, quiet, always, noon, broken].includes(r[0])));
-    const night = rows.flatMap((r, i) => (r[4] && D(`${TODAY}T${r[1]}:00`).getTime() - r[2] * 60_000 <= BORN.getTime() ? got[i]!.filter((x) => x.at < (r[0] === early || r[0] === closed || r[0] === quiet ? "07:00" : "08:00")) : []));
+    const night = rows.flatMap((r, i) => (r[4] && D(`${TODAY}T${r[1]}:00`).getTime() - r[2] * 60_000 <= BORN.getTime() ? got[i]!.filter((x) => x.at < (r[0] === early && r[1] === "06:30" ? "06:00" : r[0] === early || r[0] === closed || r[0] === quiet ? "07:00" : "08:00")) : []));
     chk("NK3S-1.5", "ไม่มีใบเตือนช่วง 00:00 ถึงเวลาเช้าของใบซ้ำที่เลยเวลาเตือนตั้งแต่เกิด · ไม่มีใบไหนได้ซ้ำ (cron ซ้อน/กวาดซ้ำ)", night.length === 0 && got.every((g) => g.length <= 1) && doubles === 0, [night, doubles, got.filter((g) => g.length > 1)]);
     const h1 = seen.get(hr) ?? [];
     chk("NK3S-1.6", "การ์ดงานบุคคล: เลื่อนไปเช้าเหมือนกัน และใช้คำกลางแทนชื่อ", h1.length === 1 && h1[0]!.at === "08:00" && h1[0]!.body.includes("การ์ดงานบุคคล") && !h1[0]!.body.includes("สมชาย"), h1);

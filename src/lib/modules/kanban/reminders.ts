@@ -212,9 +212,31 @@ const askedAt = (c: SoonCard): number => (c.dueAt && c.reminderMinutesBefore !==
 
 /**
  * ใบลูกของงานซ้ำที่เลยเวลาเตือนตั้งแต่ตอนเกิด (K3s) — เกิด 03:00 ของวันส่ง ⇒ เตือนล่วงหน้า 1–2 วันเลยไปแล้วเสมอ
- * คนย้ายกำหนดส่งไปวันอื่นเอง (วันส่งไม่ตรงวันของรอบใน `recurrenceKey`) = การ์ดธรรมดา ใช้เวลาเตือนตามที่ตั้ง
+ * คนย้ายกำหนดส่งไปวันอื่นเอง (วันส่งไม่ตรงวันของรอบใน `recurrenceKey`) = การ์ดธรรมดา ใช้เวลาเตือนตามที่ตั้ง · แก้เวลา/เตือนก่อนภายในวันเดิม = `resetByPerson`
  */
 const bornLate = (c: SoonCard): boolean => !!c.dueAt && !!c.recurrenceKey?.endsWith(`.${bkkDateStr(c.dueAt.getTime())}`) && askedAt(c) <= c.createdAt.getTime();
+
+/**
+ * ใบซ้ำที่**คน**ตั้งกำหนดส่งหรือ "เตือนก่อน" ใหม่หลังเกิด และค่าไม่ตรงกับตอนเกิดแล้ว (K3t) ⇒ เตือนแบบการ์ดธรรมดา ไม่รอเช้า
+ * ค่าตอนเกิดอยู่ในประวัติ "สร้างการ์ด" ที่ตัวกวาดงานประจำเขียน · ใบที่เกิดก่อน K3t ไม่มีค่านี้ = ถือว่าไม่ได้แก้
+ * กฎอัตโนมัติ (ไม่มีผู้ลงมือ) เลื่อนเอง = ไม่นับ: กฎทำตั้งแต่ตอนใบเกิด 03:00 นับด้วย = ใบเตือนกลับไปออกตีสี่
+ */
+async function resetByPerson(tenantId: string, cards: readonly (SoonCard & { id: string })[]): Promise<Set<string>> {
+  if (cards.length === 0) return new Set();
+  const rows = await prisma.kanbanActivity.findMany({
+    where: { tenantId, cardId: { in: cards.map((c) => c.id) }, OR: [{ type: "CARD_CREATED" }, { type: { in: ["CARD_DUE_SET", "CARD_UPDATED"] }, actorUserId: { not: null } }] },
+    select: { cardId: true, type: true, data: true },
+  });
+  const born = new Map<string | null, string>();
+  const touched = new Set<string | null>();
+  for (const { cardId, type, data } of rows) {
+    const d = data as { dueAt?: unknown; reminderMinutesBefore?: unknown; fields?: unknown } | null;
+    if (type === "CARD_CREATED") {
+      if (typeof d?.dueAt === "string") born.set(cardId, `${d.dueAt} ${d.reminderMinutesBefore}`);
+    } else if (type === "CARD_DUE_SET" || (Array.isArray(d?.fields) && d.fields.includes("reminderMinutesBefore"))) touched.add(cardId);
+  }
+  return new Set(cards.filter((c) => touched.has(c.id) && born.has(c.id) && born.get(c.id) !== `${c.dueAt!.toISOString()} ${c.reminderMinutesBefore}`).map((c) => c.id));
+}
 
 /**
  * เตือน "ใกล้ถึงกำหนดส่ง" ตามที่ตั้งไว้ต่อการ์ด (`reminderMinutesBefore`)
@@ -234,22 +256,26 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
   } satisfies Where;
   // ถึงเวลาเตือนหรือยัง (เลยกำหนดไปแล้วก็ยังเตือน — ใบที่ค้างมาข้ามคืนต้องไม่หายเงียบ)
   // 🔴 มติเจ้าของ 28 ธ.ค. (K3s): ใบซ้ำที่เลยเวลาเตือนตั้งแต่เกิด ไม่ส่งตีสี่ รอเวลาเช้าของร้านในวันส่ง (`shop-morning.ts`)
-  //    กำหนดส่งก่อนเวลาเช้า = ไม่ส่ง และไม่ปิดรอบ (ไม่ได้เตือนจริง) ทาง "เลยกำหนด" ทำต่อ · เลยกำหนดเกิน 1 วันก็ไม่ส่ง — ไม่งั้นร้านเลื่อนเวลาเปิดให้เร็วขึ้น ใบเก่าที่เคยข้ามจะเตือนพร้อมกันหมด
+  //    เวลาเช้า = ตัวแรกตามลำดับที่ไม่เลยกำหนดส่ง (K3t) · กำหนดส่งก่อนทุกตัว = ไม่ส่ง และไม่ปิดรอบ (ไม่ได้เตือนจริง) ทาง "เลยกำหนด" ทำต่อ · เลยกำหนดเกิน 1 วันก็ไม่ส่ง — ไม่งั้นร้านเลื่อนเวลาเปิดให้เร็วขึ้น ใบเก่าที่เคยข้ามจะเตือนพร้อมกันหมด
   const mornings = new Map<string, Promise<ShopMorning>>();
-  const readyOf = async <T extends SoonCard>(tenantId: string, cards: T[]): Promise<T[]> => {
-    const out: T[] = [];
+  const readyOf = async <T extends SoonCard & { id: string }>(tenantId: string, cards: T[]): Promise<T[]> => {
+    const ready = new Set<string>();
+    const waiting: T[] = [];
     for (const c of cards) {
       if (askedAt(c) > nowMs) continue;
       if (bornLate(c)) {
-        const dueMs = c.dueAt!.getTime();
-        if (nowMs > dueMs + DAY_MS) continue;
+        if (nowMs > c.dueAt!.getTime() + DAY_MS) continue;
         if (!mornings.has(tenantId)) mornings.set(tenantId, shopMorning(tenantId));
         const at = (await mornings.get(tenantId)!)(c.dueAt!);
-        if (at > dueMs || at > nowMs) continue;
+        if (at === null || at > nowMs) {
+          waiting.push(c);
+          continue;
+        }
       }
-      out.push(c);
+      ready.add(c.id);
     }
-    return out;
+    for (const id of await resetByPerson(tenantId, waiting)) ready.add(id);
+    return cards.filter((c) => ready.has(c.id));
   };
   const list = async (mine: Where, tenantId: string) =>
     (await readyOf(tenantId, await prisma.kanbanCard.findMany({ where: mine, select: { id: true, dueAt: true, reminderMinutesBefore: true, recurrenceKey: true, createdAt: true }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: SWEEP_LIMITS.scan }))).map((c) => c.id);

@@ -45,7 +45,7 @@ import { KANBAN_LIMITS } from "./limits";
 import { assertBoardRole, visibleCardTitles } from "./members";
 import { moveCard } from "./moves";
 import { cardLink, notifyKanbanUsers } from "./notify";
-import { fromTurn } from "./recurrence";
+import { fromTurn, SWEEP_HARD_MS } from "./recurrence";
 import { whoSeesBoard } from "./watch";
 import { createCard } from "./service";
 import type { KanbanActor, KanbanCtx } from "./types";
@@ -1418,8 +1418,9 @@ export async function runForKanbanEvent(
  * เพดานของหนึ่งรอบของกฎตั้งเวลา/กฎวันครบกำหนด (K3s · แบบเดียวกับ `RECUR_LIMITS` · เป็น object ให้ข้อสอบลดค่าได้) — "ครั้ง" = `AutomationRun` หนึ่งแถว
  * `perTenant`/`total` นับครั้งที่ลงมือ · `group` = กฎที่ร้านหนึ่งได้ทำต่อหนึ่งคิว · `turn` = ครั้งต่อหนึ่งคิว (กฎเดียวมีการ์ดได้หลายร้อยใบ) · `scan` = กฎต่อร้าน/การ์ดต่อกฎที่อ่านรหัส
  * `untimed` = นาฬิกา (`ms`) เริ่มมีผลหลังลงมือเท่านี้ — ก่อน K3s 500 กฎแรกไม่มีเพดานเวลา · มีกฎที่ล้มแล้ว = มีผลทันที
+ * `hard` = เวลามากที่สุดไม่ว่ากรณีใด (`SWEEP_HARD_MS` · K3t: เว็บฮุคที่หมดเวลา 5 วินาทีไม่นับว่ากฎล้ม 500 ใบจึงลากได้ราว 40 นาที) · `count` = เวลาที่ใช้นับกฎที่เหลือหลังหยุดแล้ว
  */
-export const RULE_LIMITS = { perTenant: 1000, total: 3000, group: 20, turn: 50, scan: 20_000, ms: 60_000, untimed: 500 };
+export const RULE_LIMITS = { perTenant: 1000, total: 3000, group: 20, turn: 50, scan: 20_000, ms: 60_000, untimed: 500, hard: SWEEP_HARD_MS, count: 10_000 };
 
 type BoardRule = AutomationRule & { boardId: string };
 /** `ruleIds` = จำกัดเฉพาะกฎเหล่านี้ (ข้อสอบบนฐานร่วม — cron ไม่ส่ง) */
@@ -1435,6 +1436,7 @@ type RuleRound = {
  * - `pick` คัดเฉพาะกฎที่ถึงเวลาของร้าน (ก่อนนับเพดาน) · ร้านละก้อนวนกันไป หมุนร้านที่เริ่มทุกรอบ (`turn`)
  * - ในร้าน: เรียงตามเวลาสร้าง และกฎหนึ่งทำจนจบก่อนกฎถัดไป (กฎหลังอาจดูผลของกฎก่อน) · มีเกินหนึ่งคิว = หมุนจุดเริ่ม**ทีละบอร์ด** ลำดับในบอร์ดเดียวกันจึงคงเดิม
  * - `step` ทำกฎหนึ่ง ไม่เกิน `room` ครั้ง · `true` = จบแล้ว · โยน = ยังไม่ลงมือกับชิ้นที่โยน ⇒ ลองอีกครั้งเดียวท้ายรอบได้โดยไม่ซ้ำ
+ * - อ่านก้อนหนึ่งของร้านไม่ได้ = ร้านกลับเข้าคิวลองอีกครั้ง ยังไม่ได้ = กฎที่เหลือนับว่าทำไม่ครบ (K3t)
  * - ทำไม่ครบ = ERROR `<แหล่ง>.cut` (ชั่วโมง/วันนั้นไม่มีรอบใหม่มาเก็บเอง ต้องเรียกซ้ำภายในช่วงเดียวกัน)
  */
 async function sweepRules(
@@ -1445,8 +1447,9 @@ async function sweepRules(
 ): Promise<void> {
   const where = { ...(opts.ruleIds ? { id: { in: opts.ruleIds } } : {}), enabled: true, kind: what.kind, boardId: { not: null } } satisfies Prisma.AutomationRuleWhereInput;
   const until = Date.now() + RULE_LIMITS.ms;
+  const hardUntil = Date.now() + RULE_LIMITS.hard;
   let trouble = false;
-  const round: RuleRound = { ran: 0, timeUp: () => Date.now() >= until && (trouble || round.ran >= RULE_LIMITS.untimed) };
+  const round: RuleRound = { ran: 0, timeUp: () => Date.now() >= hardUntil || (Date.now() >= until && (trouble || round.ran >= RULE_LIMITS.untimed)) };
   const read = async (more: Prisma.AutomationRuleWhereInput): Promise<BoardRule[]> =>
     (await prisma.automationRule.findMany({ where: { AND: [where, more] }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: RULE_LIMITS.scan })).flatMap((r) => (r.boardId ? [{ ...r, boardId: r.boardId }] : []));
   const dueOf = async (tenantId: string): Promise<string[]> => {
@@ -1458,7 +1461,7 @@ async function sweepRules(
   };
 
   const shops = await prisma.automationRule.groupBy({ by: ["tenantId"], where, orderBy: { tenantId: "asc" } });
-  const queue: { tenantId: string; ids?: string[]; used: number }[] = fromTurn(shops, what.turn).map((s) => ({ tenantId: s.tenantId, used: 0 }));
+  const queue: { tenantId: string; ids?: string[]; used: number; stumbled?: boolean }[] = fromTurn(shops, what.turn).map((s) => ({ tenantId: s.tenantId, used: 0 }));
   const retry: BoardRule[] = [];
   const unfinished: { tenantId: string; ids?: string[] }[] = [];
   for (let q = queue.shift(); q; q = queue.shift()) {
@@ -1490,12 +1493,18 @@ async function sweepRules(
         }
         q.ids.shift();
       }
+      q.stumbled = false;
       if (q.ids.length === 0) continue;
       if (q.used < RULE_LIMITS.perTenant) queue.push(q);
       else unfinished.push(q);
     } catch (e) {
       trouble = true;
-      await logOps("ERROR", "kanban.automation.sweep", `${what.label}: ข้ามร้านนี้ในรอบนี้`, { tenantId: q.tenantId, detail: errKind(e) });
+      if (!q.stumbled) {
+        queue.push({ ...q, stumbled: true });
+        continue;
+      }
+      unfinished.push(q);
+      await logOps("ERROR", "kanban.automation.sweep", `${what.label}: อ่านกฎของร้านนี้ไม่ได้หลังลองซ้ำ — กฎที่เหลือยังไม่ได้ทำ`, { tenantId: q.tenantId, detail: errKind(e) });
     }
   }
 
@@ -1503,7 +1512,7 @@ async function sweepRules(
   for (const r of retry) {
     let why = "หมดเวลาก่อนลองซ้ำ";
     try {
-      const [rule] = await pick(r.tenantId, await read({ id: r.id })); // ระหว่างรออาจถูกปิดหรือแก้เวลาแล้ว
+      const [rule] = round.timeUp() ? [r] : await pick(r.tenantId, await read({ id: r.id })); // ระหว่างรออาจถูกปิดหรือแก้เวลาแล้ว
       if (!rule) continue;
       let done = false;
       while (!done && !round.timeUp()) done = await step(rule, RULE_LIMITS.turn, round);
@@ -1518,14 +1527,20 @@ async function sweepRules(
   }
   if (unfinished.length > 0) {
     // แหล่งแยก เพราะเมลหนึ่งแหล่งส่งได้ชั่วโมงละฉบับ กฎที่ล้มข้างบนจะบังเรื่องนี้
-    const cut = (message: string, detail: string) => logOps("ERROR", "kanban.automation.cut", `${what.label}: ครบเพดานของรอบ ${message} — กวาดซ้ำภายใน${what.within} (พ้นแล้วไม่ทำย้อนหลัง)`, { detail });
-    try {
-      const left: { tenantId: string; rules: number }[] = [];
-      for (const q of unfinished) left.push({ tenantId: q.tenantId, rules: (q.ids ?? (await dueOf(q.tenantId))).length });
-      const real = left.filter((x) => x.rules > 0);
-      if (real.length > 0) await cut(`เหลือ ${real.reduce((n, x) => n + x.rules, 0)} กฎใน ${real.length} ร้าน`, real.slice(0, 20).map((x) => `${x.tenantId} ${x.rules}`).join(" · "));
-    } catch (e) {
-      await cut(`ก่อนทำครบ ${unfinished.length} ร้าน (นับกฎที่เหลือไม่ได้)`, errKind(e));
+    const countUntil = Date.now() + RULE_LIMITS.count;
+    const left: { tenantId: string; rules: number | null }[] = [];
+    for (const q of unfinished) {
+      // ร้านที่ยังไม่ได้เปิดดูต้องอ่านทีละร้าน — ฐานช้าจนหมดเวลาอยู่แล้ว การนับต้องไม่ลากต่อ (K3t) · `null` = ไม่รู้จำนวน
+      const ids = q.ids ?? (Date.now() >= countUntil ? null : await dueOf(q.tenantId).catch(() => null));
+      if (ids === null || ids.length > 0) left.push({ tenantId: q.tenantId, rules: ids?.length ?? null });
+    }
+    const known = left.flatMap((x) => (x.rules === null ? [] : [x.rules]));
+    const parts = [
+      ...(known.length > 0 ? [`เหลือ ${known.reduce((a, b) => a + b, 0)} กฎใน ${known.length} ร้าน`] : []),
+      ...(left.length > known.length ? [`${left.length - known.length} ร้านที่ยังไม่ได้นับ`] : []),
+    ];
+    if (parts.length > 0) {
+      await logOps("ERROR", "kanban.automation.cut", `${what.label}: ทำไม่ครบรอบ ${parts.join(" และ ")} — กวาดซ้ำภายใน${what.within} (พ้นแล้วไม่ทำย้อนหลัง)`, { detail: left.slice(0, 20).map((x) => `${x.tenantId} ${x.rules ?? "?"}`).join(" · ") });
     }
   }
 }

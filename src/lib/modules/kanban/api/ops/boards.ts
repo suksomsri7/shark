@@ -14,7 +14,6 @@ import { EXTERNAL_MAX_DAYS, listBoardCalendar } from "../../calendar";
 import { listAssignable } from "../../cards";
 import { fieldsOnCardForCards } from "../../fields";
 import type { BoardFilters } from "../../filters";
-import type { FieldOnCardDto } from "../../types";
 import {
   addMember,
   assertBoardRole,
@@ -212,7 +211,7 @@ const boardsGet = defineKanbanOp({
   path: "/boards/{id}",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of comments, moves and archiving on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. While the board is archived (`status`) its cards cannot be read or changed until it is restored: the columns come without cards (`cardCount` still counts them) and the card and column buttons are false. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. Each card also has `isRecurring` (it creates a new card on a schedule) and `fieldsOnCard`: the filled custom fields that the board shows on the card, in display order, as text. Both are empty on a mirrored card, and `fieldsOnCard` is empty on cards opened from HR records when read through an assistant tool.",
+  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of comments, moves and archiving on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. While the board is archived (`status`) its cards cannot be read or changed until it is restored: the columns come without cards (`cardCount` still counts them) and the card and column buttons are false. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. Each card also has `isRecurring` (it creates a new card on a schedule) and `fieldsOnCard`: the filled custom fields that the board shows on the card, in display order, as text. Both are empty on a mirrored card. `fieldsOnCard` is not sent when the board is read through an assistant tool.",
   label: "เปิดบอร์ด",
   tool: { name: "kanban_get_board", hint: "Use this to see the columns of a board and what is currently on it." },
   test: "K1.15-S2.4",
@@ -223,9 +222,10 @@ const boardsGet = defineKanbanOp({
     const archived = board.status === "ARCHIVED";
     const can = boardViewerCan(actor, board.role, archived);
     const hr = viaAssistant(actor) ? await hrCardIds(ctx, [board.id]) : undefined; // K3h: `hr-cards.ts`
-    // K3s: สองคิวรีต่อบอร์ด ไม่ขึ้นกับจำนวนการ์ด · ช่องของการ์ดงานบุคคลไม่ออกทางเครื่องมือ
-    const chips = archived ? new Map<string, FieldOnCardDto[]>() : await fieldsOnCardForCards(ctx.tenantId, board.id, board.columns.flatMap((c) => c.cards.filter((x) => !hr?.has(x.id)).map((x) => x.id)));
-    const boardCard = (c: (typeof board.columns)[number]["cards"][number]) => ({ ...cardRow(c), isRecurring: c.recurrenceRule !== null, fieldsOnCard: chips.get(c.id) ?? [] });
+    // K3s: สองคิวรีต่อบอร์ด ไม่ขึ้นกับจำนวนการ์ด
+    // 🔴 K3t: ค่าช่องคือข้อมูลที่ร้านกรอกเอง (ชื่อ/เบอร์ลูกค้าได้) ⇒ ไม่ออกทางผู้ช่วย/MCP จนกว่าฐานจะเพิ่มในตารางความเสี่ยง · เปิดเมื่อไรต้องตัดการ์ดงานบุคคล (`hr`) ออกด้วย
+    const chips = archived || viaAssistant(actor) ? null : await fieldsOnCardForCards(ctx.tenantId, board.id, board.columns.flatMap((c) => c.cards.map((x) => x.id)));
+    const boardCard = (c: (typeof board.columns)[number]["cards"][number]) => ({ ...cardRow(c), isRecurring: c.recurrenceRule !== null, ...(chips ? { fieldsOnCard: chips.get(c.id) ?? [] } : {}) });
     const cardsOf = (c: (typeof board.columns)[number]) => (hr ? hrRowsLast(c.cards, (x) => hr.has(x.id)) : c.cards);
     return {
       ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.filter((x) => !hr?.has(x.id)).length, 0), starred }),
