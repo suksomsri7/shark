@@ -190,6 +190,28 @@ export function kindAccessKeysOf(kind: string): KindAccess[] {
   return any.map((action) => ({ module: q.module, action }));
 }
 
+/** AIGAP2 ▸ ช่องใน payload ที่เซิร์ฟเวอร์ตั้งเองตอนเสนอเท่านั้น (AI ใส่มา = ถูกลบ) · `unitUnpicked` = การ์ดเขียนไว้ว่ายังไม่ได้เลือกสาขา ◂ */
+export const UNIT_UNPICKED = "unitUnpicked";
+export const SERVER_PINS: readonly string[] = ["unitId", "orderId", "enrollmentId", UNIT_UNPICKED];
+/**
+ * AIGAP2 ▸ งานที่เซิร์ฟเวอร์เลือกสาขา/แถวให้ → ช่องที่ dispatch ใช้จริง (ชุดเดียวกับ payload ของเครื่องมือเดี่ยว)
+ *   ขั้นของแผนเก็บเฉพาะช่องเหล่านี้: ช่องอื่นที่ AI ใส่ (ยอด · วิธีรับเงินของงานที่ไม่มีให้เลือก) ต้องไม่ขึ้นการ์ดเป็นค่าจริง ◂
+ */
+export const PLAN_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  booking_create_appointment: ["unitName", "serviceName", "staffName", "dateStr", "startMin", "customerName", "customerPhone"],
+  queue_issue_ticket: ["unitName", "typeName", "customerName"],
+  hotel_create_reservation: ["unitName", "roomTypeName", "guestName", "guestPhone", "checkInDate", "checkOutDate"],
+  school_enroll: ["unitName", "courseName", "className", "studentName", "studentPhone"],
+  clinic_create_patient: ["unitName", "name", "phone", "allergies"],
+  rental_create_booking: ["unitName", "assetName", "customerName", "customerPhone", "startDate", "endDate"],
+  restaurant_close_bill: ["unitName", "tableName", "payMethod"],
+  pos_create_sale: ["unitName", "lines", "payType", "memberId"],
+  shop_confirm_order: ["unitName", "orderCode"],
+  shop_refund_order: ["unitName", "orderCode"],
+  school_mark_paid: ["unitName", "studentName", "studentPhone", "courseName", "className"],
+  ticket_mark_paid: ["unitName", "orderNo", "eventName", "buyerName", "buyerPhone", "payType"],
+};
+
 /** MCP batch B ▸ kind ที่ต้องมี "ตัวคน" เป็นผู้กดและผู้เสนอ (ลงมือในนามคนกด · คีย์ API/งานภายใน = ไม่ยื่น + ปฏิเสธ) ◂ */
 export const PERSON_ONLY_KIND_MODULES: ReadonlySet<string> = new Set(["meeting"]);
 

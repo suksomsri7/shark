@@ -25,14 +25,16 @@ import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21
 type Ctx = { tenantId: string };
 
 const TTL_MS = 24 * 60 * 60 * 1000; // 24 ชม.
-const MAX_STEPS = 8;
+export const MAX_STEPS = 8;
 
 // step ที่ผู้ใช้/LLM ส่งเข้ามาตอนสร้างแผน
-type StepInput = { kind: string; summary: string; payload?: Record<string, unknown> };
+type StepInput = { kind: string; summary: string; payload?: Record<string, unknown>; /** AIGAP2 ▸ summary เป็นค่าจริงที่เซิร์ฟเวอร์เขียน (ไม่ใช่คำของ AI) ◂ */ fact?: boolean };
 // step ที่เก็บใน stepsJson (มีสถานะ/หมายเหตุต่อขั้น)
 type StepState = {
   kind: ProposalKind;
   summary: string;
+  /** AIGAP2 ▸ summary = ค่าจริงที่เซิร์ฟเวอร์เขียน — การ์ดแสดงเป็นรายละเอียด ไม่ใช่ "ผู้ช่วยเขียนไว้ว่า" (pending-view.ts) ◂ */
+  fact?: true;
   payload: Record<string, unknown>;
   status: "PENDING" | "DONE" | "FAILED";
   note?: string;
@@ -99,6 +101,7 @@ export async function createPlan(
   const stepsJson: StepState[] = steps.map((s) => ({
     kind: s.kind as ProposalKind,
     summary: cardText(s.summary) || "ทำรายการ",
+    ...(s.fact === true ? { fact: true as const } : {}),
     payload: (s.payload ?? {}) as Record<string, unknown>,
     status: "PENDING",
   }));

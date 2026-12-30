@@ -1,7 +1,7 @@
 // pending-view.ts — รูปของข้อเสนอ/แผนที่รอยืนยันสำหรับการ์ดบนเว็บ (แผ่นแชท `actions.ts` และหน้า "รออนุมัติ" `external-approvals.ts` ใช้ตัวเดียวกัน)
 //   แยกจาก actions.ts (ไฟล์ "use server" ส่งออกได้เฉพาะ async) — ตรรกะเดิมทุกบรรทัด
 import { fenceOf } from "./account-fence"; // ACC T7.6 ◂
-import { DESTRUCTIVE_KINDS } from "./kind-tables";
+import { DESTRUCTIVE_KINDS, PLAN_FIELDS, SERVER_PINS } from "./kind-tables";
 import { cardText } from "@/lib/core/card-text"; // H2-R2 ◂
 import { opKindLabelTh } from "./op-kind-label"; // H2-R1 ◂
 import { detailLines, idNamesOf, payloadFields, type DetailLine } from "./payload-detail"; // H2-R1 ◂
@@ -54,13 +54,27 @@ export function toRisk(v: unknown): "NORMAL" | "DESTRUCTIVE" {
 export type PendingPlanStep = { summary: string; kind: string; label: string; danger: boolean; details: DetailLine[] };
 export type PendingPlan = { id: string; title: string; hasDestructive: boolean; steps: PendingPlanStep[] };
 
+/**
+ * AIGAP2 ▸ ช่องที่เซิร์ฟเวอร์ตรึงไว้เป็นรหัสภายใน (`enrollmentId` ของค่าเรียนชื่อชนกับของ CRM · `orderId` ไม่มีตารางชื่อ) ⇒ ไม่แสดง ·
+ *   เว้น `unitId` ของขั้นที่ไม่มีชื่อสาขา (ร้านสาขาเดียว) — อ่านเป็นชื่อสาขาได้ถูกต้อง ◂
+ */
+function shownPayload(kind: string, payload: unknown): unknown {
+  if (!Object.prototype.hasOwnProperty.call(PLAN_FIELDS, kind) || !payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
+  const p = payload as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(p).filter(([k]) => !SERVER_PINS.includes(k) || (k === "unitId" && !p.unitName)));
+}
+
 /** stepsJson (Json) → รายการขั้นสำหรับ UI (โครงผิด = ข้าม) — ส่งให้เฉพาะคนที่กดยืนยันได้/เจ้าของห้อง (มีค่าใน payload) */
 export async function toPlanSteps(tenantId: string, v: unknown): Promise<PendingPlanStep[]> {
   if (!Array.isArray(v)) return [];
   const steps = v.map((s) => (s && typeof s === "object" ? (s as Record<string, unknown>) : {}));
-  const names = await idNamesOf(tenantId, ...steps.map((s) => s.payload));
-  return steps.map((o) => {
+  const shown = steps.map((s) => shownPayload(String(s.kind ?? ""), s.payload));
+  const names = await idNamesOf(tenantId, ...shown);
+  return steps.map((o, n) => {
     const kind = String(o.kind ?? "");
-    return { summary: cardText(o.summary), kind, label: opKindLabelTh(kind) ?? "งานที่ระบบไม่รู้จัก", danger: DESTRUCTIVE_KINDS.has(kind), details: detailLines(payloadFields(o.payload), names) };
+    const base = { kind, label: opKindLabelTh(kind) ?? "งานที่ระบบไม่รู้จัก", danger: DESTRUCTIVE_KINDS.has(kind) };
+    // AIGAP2 ▸ ขั้นที่เซิร์ฟเวอร์เขียนจากแถวจริง: ข้อความนั้นคือค่าจริงทั้งหมด (payload เหลือแค่คำค้นที่ AI พิมพ์) และไม่มีข้อความของ AI ◂
+    if (o.fact === true) return { ...base, summary: "", details: [{ label: "รายการ", value: cardText(o.summary) }] };
+    return { ...base, summary: cardText(o.summary), details: detailLines(payloadFields(shown[n]), names) };
   });
 }

@@ -81,7 +81,7 @@ import { dispatchHrOpKind, hrActionSummary, hrDestructiveKinds, hrKindAccess, hr
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
 import { fenceOf, isFenceAckNeeded, type FenceWarning } from "./account-fence"; // ACC T7.6 ◂
-import { DESTRUCTIVE_KINDS, KIND_ACCESS, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
+import { DESTRUCTIVE_KINDS, KIND_ACCESS, UNIT_UNPICKED, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
 
 // SEC S1.7 ▸ R-S1.7d: ชนิดคงที่ (StaticProposalKind) · ตารางสิทธิ์ · ชุดยืนยัน 2 ชั้น ย้ายไป `./kind-tables` (pure ล้วน) —
 //   ไฟล์นี้เติมส่วนที่ derive จากทะเบียน op ด้วย `registerDerivedKinds` ข้างล่าง แล้ว re-export ชื่อเดิม (ผู้เรียกเดิมไม่แตะ) ◂
@@ -187,7 +187,7 @@ type SchoolEnrollPayload = {
   studentName: string;
   studentPhone: string;
 };
-type SchoolMarkPaidPayload = { studentName?: string; studentPhone?: string };
+type SchoolMarkPaidPayload = { studentName?: string; studentPhone?: string; courseName?: string; className?: string };
 type ClinicCreatePatientPayload = { unitName?: string; name: string; phone: string; allergies?: string };
 type RentalCreateBookingPayload = {
   unitName?: string;
@@ -1341,28 +1341,7 @@ async function dispatch(
   if (kind === "school_enroll") {
     const p = payload as SchoolEnrollPayload;
     const unit = await confirmerUnit(tenantId, m, kind, payload); // AIGAP2 ◂
-    const wantCourse = String(p.courseName ?? "").trim();
-    const courses = await prisma.schoolCourse.findMany({
-      where: { tenantId, unitId: unit.id, active: true },
-      select: { id: true, name: true },
-      orderBy: { createdAt: "asc" },
-    });
-    const course = courses.find((c) => c.name.includes(wantCourse)) ?? (wantCourse ? undefined : courses[0]);
-    if (!course) {
-      const list = courses.map((c) => c.name).join(", ") || "ยังไม่มีคอร์ส";
-      throw new Error(`ไม่พบคอร์ส "${wantCourse}" — คอร์สที่มี: ${list}`);
-    }
-    // class: ชื่อบางส่วน (className) หรือรอบแรกถ้าไม่ระบุ
-    const classes = await prisma.schoolClass.findMany({
-      where: { tenantId, unitId: unit.id, courseId: course.id },
-      select: { id: true, name: true },
-      orderBy: { createdAt: "asc" },
-    });
-    const wantClass = String(p.className ?? "").trim();
-    const cls = wantClass ? classes.find((c) => c.name.includes(wantClass)) : classes[0];
-    if (!cls) {
-      throw new Error(wantClass ? `ไม่พบรอบเรียน "${wantClass}" ในคอร์ส ${course.name}` : `คอร์ส ${course.name} ยังไม่มีรอบเรียน`);
-    }
+    const { course, cls } = await enrollTarget(tenantId, unit.id, payload); // AIGAP2 ◂
     const studentName = String(p.studentName ?? "").trim();
     await schoolSvc.enroll(
       { tenantId, unitId: unit.id },
@@ -1527,7 +1506,7 @@ async function dispatch(
     if (matched.length === 0 && name) matched = customers.filter((c) => (c.name ?? "").includes(name));
     if (matched.length === 0) throw new Error(`ไม่พบสมาชิก "${memberCode || phone || name}"`);
     if (matched.length > 1) {
-      const who = matched.map((c) => `${c.name ?? "ไม่ระบุชื่อ"} (${c.memberCode})`).join(", ");
+      const who = few(matched.map((c) => `${maskName(c.name ?? "ไม่ระบุชื่อ")} (${c.memberCode})`)); // AIGAP2 ◂
       throw new Error(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${who}`);
     }
     const customer = matched[0];
@@ -1559,7 +1538,7 @@ async function dispatch(
     if (matched.length === 0 && name) matched = customers.filter((c) => (c.name ?? "").includes(name));
     if (matched.length === 0) throw new Error(`ไม่พบสมาชิก "${memberCode || phone || name}"`);
     if (matched.length > 1) {
-      const who = matched.map((c) => `${c.name ?? "ไม่ระบุชื่อ"} (${c.memberCode})`).join(", ");
+      const who = few(matched.map((c) => `${maskName(c.name ?? "ไม่ระบุชื่อ")} (${c.memberCode})`)); // AIGAP2 ◂
       throw new Error(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${who}`);
     }
     const customer = matched[0];
@@ -2015,10 +1994,12 @@ export async function chooseUnit(tenantId: string, kind: string, pick: { unitNam
   if (mine.length === 0) return { total, note: `ยังไม่มี${label}ในร้านที่คุณทำรายการนี้ได้` };
   const names = (units: { name: string }[]) => units.map((u) => u.name).join(", ");
   const wanted = String(pick.unitName ?? "").trim();
-  const twins = (w: string) => `มีสาขาชื่อ "${w}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง`;
   if (typeof pick.unitId === "string" && pick.unitId) {
     const pinned = mine.find((u) => u.id === pick.unitId);
-    if (!pinned && mine.some((u) => u.name.trim() === wanted)) return { total, sameName: true, note: twins(wanted) }; // ใบนี้เป็นของอีกแห่งที่ชื่อเหมือนกัน
+    if (!pinned && mine.some((u) => u.name.trim() === wanted)) {
+      // ใบนี้เป็นของอีกแห่งที่ชื่อเหมือนกัน (คนกดเข้าไม่ได้ หรือปิดไปแล้ว) — ถ้อยคำกลาง: ไม่บอกว่ามีสาขาที่คนกดมองไม่เห็น
+      return { total, sameName: true, note: `ใบนี้ทำกับ${label} "${wanted}" ของคุณไม่ได้ — ให้สั่งใหม่ หรือทำรายการจากหน้าของสาขาโดยตรง` };
+    }
     return pinned ? { total, unit: pinned, note: "" } : { total, note: `ไม่พบ${label}${wanted ? ` "${wanted}"` : "ของใบนี้"} — ที่มี: ${names(mine)}${again}` };
   }
   if (!wanted) {
@@ -2035,20 +2016,17 @@ export async function chooseUnit(tenantId: string, kind: string, pick: { unitNam
     if (sells.length > 0) ok = sells;
   }
   if (ok.length === 0) return { total, note: `ไม่พบ${label} "${wanted}" — ที่มี: ${names(mine)}${again}` };
-  if (ok.length > 1) return { total, sameName: true, note: twins(wanted) };
+  if (ok.length > 1) return { total, sameName: true, note: `มีสาขาชื่อ "${wanted}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง` };
   return { total, unit: ok[0]!, note: "" };
 }
 
-/** ช่องใน payload ที่เซิร์ฟเวอร์ตั้งเองตอนเสนอเท่านั้น (AI ใส่มา = ถูกลบ — ดู tools.ts propose_plan) */
-export const UNIT_UNPICKED = "unitUnpicked";
-export const SERVER_PINS = ["unitId", "orderId", "enrollmentId", UNIT_UNPICKED] as const;
 const ASK_AGAIN = " · ใบนี้แก้ชื่อสาขาไม่ได้ ให้สั่งใหม่พร้อมชื่อสาขาเต็ม";
 
 /** AIGAP ก16 ▸ สาขาของข้อเสนอ = สาขาที่ "คนกดยืนยัน" กดปุ่มเดียวกันบนเว็บได้ (`canAtUnit`) — เลือกไม่ได้ = UnitNotChosen ◂ */
 async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kind: string, payload: Record<string, unknown>): Promise<{ id: string; name: string }> {
   if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
   // การ์ดของใบนี้เขียนไว้ว่ายังไม่ได้เลือกสาขา (pos_create_sale) ⇒ ไม่เลือกให้ใหม่ตามสิทธิ์คนกด
-  if (payload[UNIT_UNPICKED] === true) throw new UnitNotChosen(`ใบนี้ยังไม่ได้เลือก${UNIT_KINDS[kind]!.label} เพราะไม่พบชื่อสาขาตั้งแต่ตอนเสนอ — ให้สั่งใหม่พร้อมชื่อสาขาเต็ม`);
+  if (payload[UNIT_UNPICKED] === true) throw new UnitNotChosen(`ใบนี้ยังไม่ได้เลือก${UNIT_KINDS[kind]!.label} (ตอนเสนอยังเลือกสาขาไม่ได้) — ให้สั่งใหม่พร้อมชื่อสาขาเต็ม`);
   const r = await chooseUnit(tenantId, kind, payload, (unitId) => canAtUnit(m, kind, unitId), ASK_AGAIN);
   if (r.total === 0 && m.role === "OWNER") throw new UnitNotChosen(`ยังไม่มี${UNIT_KINDS[kind]!.label}ในร้าน`); // เจ้าของเห็นทุกสาขา = ไม่มีจริง (ข้อความเดิม)
   if (!r.unit) throw new UnitNotChosen(r.note);
@@ -2080,8 +2058,10 @@ async function assertOneUnit(tenantId: string, what: string, rows: { unitId: str
   throw new UnitNotChosen(`${what} มีในหลายสาขา จึงเลือกให้ไม่ได้ กรุณาระบุสาขา — ที่มี: ${units.map((u) => u.name).join(", ")}`, false, ASK_AGAIN);
 }
 
-/** รายชื่อในข้อความกำกวม — ไม่เกิน 5 · เบอร์/อีเมลในชื่อถูกปิด (ตัวเดียวกับการ์ด) */
-const fewNames = (names: string[]): string => `${names.slice(0, 5).map((n) => String(crmSvc.crmApi.maskPiiDeep(n))).join(", ")}${names.length > 5 ? ` และอีก ${names.length - 5} รายการ` : ""}`;
+/** ชื่อคนในข้อความ — เบอร์/อีเมลที่อยู่ในชื่อถูกปิด (ตัวเดียวกับการ์ด) */
+const maskName = (name: string): string => String(crmSvc.crmApi.maskPiiDeep(name));
+/** รายการในข้อความกำกวม — ไม่เกิน 5 */
+const few = (items: string[]): string => `${items.slice(0, 5).join(", ")}${items.length > 5 ? ` และอีก ${items.length - 5} รายการ` : ""}`;
 const REDO = " · ใบนี้แก้ข้อมูลไม่ได้ ให้สั่งใหม่";
 
 async function findShopOrder(tenantId: string, payload: Record<string, unknown>, can: CanUnit): Promise<{ id: string; unitId: string; status: string }> {
@@ -2094,6 +2074,39 @@ async function findShopOrder(tenantId: string, payload: Record<string, unknown>,
   return rows[0]!; // รหัสไม่ซ้ำในสาขาเดียว (@@unique([unitId, code]))
 }
 
+/** ชื่อตรงตัวชนะก่อน แล้วค่อยชื่อที่มีคำนี้ ("ดนตรี" ต้องไม่กลายเป็น "ดนตรีขั้นสูง") */
+const byName = <T,>(rows: T[], want: string, name: (r: T) => string): T[] => {
+  const exact = rows.filter((r) => name(r).trim() === want);
+  return exact.length > 0 ? exact : rows.filter((r) => name(r).includes(want));
+};
+
+/** คอร์ส + รอบที่การสมัครจะลง — ตัวเลือกเดียวของ dispatch (school_enroll) และการ์ดของแผน · เลือกไม่ได้ = UnitNotChosen */
+export async function enrollTarget(tenantId: string, unitId: string, payload: Record<string, unknown>): Promise<{ course: { id: string; name: string; priceSatang: number }; cls: { id: string; name: string } }> {
+  const wantCourse = String(payload.courseName ?? "").trim();
+  const courses = await prisma.schoolCourse.findMany({
+    where: { tenantId, unitId, active: true },
+    select: { id: true, name: true, priceSatang: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const course = byName(courses, wantCourse, (c) => c.name)[0]; // ไม่ระบุ = คอร์สแรก
+  if (!course) {
+    const list = courses.map((c) => c.name).join(", ") || "ยังไม่มีคอร์ส";
+    throw new UnitNotChosen(`ไม่พบคอร์ส "${wantCourse}" — คอร์สที่มี: ${list}`);
+  }
+  // class: ชื่อ (className) หรือรอบแรกถ้าไม่ระบุ
+  const classes = await prisma.schoolClass.findMany({
+    where: { tenantId, unitId, courseId: course.id },
+    select: { id: true, name: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const wantClass = String(payload.className ?? "").trim();
+  const cls = byName(classes, wantClass, (c) => c.name)[0];
+  if (!cls) {
+    throw new UnitNotChosen(wantClass ? `ไม่พบรอบเรียน "${wantClass}" ในคอร์ส ${course.name}` : `คอร์ส ${course.name} ยังไม่มีรอบเรียน`);
+  }
+  return { course, cls };
+}
+
 /** `soon` = การสมัครที่ขั้นก่อนหน้าของแผนเดียวกันกำลังจะสร้าง (ตรวจแผนก่อนเริ่ม · id ว่าง) — นับเหมือนแถวที่มีอยู่แล้ว */
 type Enrollment = { id: string; unitId: string; studentName: string; studentPhone: string; priceSatang: number; course: string; className: string };
 async function findEnrollment(tenantId: string, payload: Record<string, unknown>, can: CanUnit, soon: Enrollment[] = []): Promise<Enrollment> {
@@ -2101,6 +2114,7 @@ async function findEnrollment(tenantId: string, payload: Record<string, unknown>
   const phone = String(payload.studentPhone ?? "").trim();
   const name = String(payload.studentName ?? "").trim();
   const course = String(payload.courseName ?? "").trim();
+  const className = String(payload.className ?? "").trim();
   if (!phone && !name) throw new UnitNotChosen("ต้องระบุชื่อหรือเบอร์นักเรียน");
   // มีทั้งเบอร์และชื่อ = ต้องตรงทั้งคู่ (พี่น้องใช้เบอร์ผู้ปกครองเดียวกัน) · เฉพาะที่ยังรอชำระ
   const found = (
@@ -2120,17 +2134,19 @@ async function findEnrollment(tenantId: string, payload: Record<string, unknown>
   if (!enrollmentId) {
     const exact = name ? rows.filter((r) => r.studentName.trim() === name) : [];
     if (exact.length > 0) rows = exact;
-    if (course) rows = rows.filter((r) => r.course.includes(course) || r.className.includes(course) || (!r.id && course.includes(r.course))); // แถวที่ยังไม่เกิด: ชื่อคอร์สมาจากคำที่ AI พิมพ์ (บางส่วนได้)
+// คอร์สและรอบระบุพร้อมกันได้ · ช่องคอร์สรับชื่อรอบด้วยเมื่อไม่มีคอร์สชื่อนั้น
+    if (course) rows = [byName(rows, course, (r) => r.course), byName(rows, course, (r) => r.className)].find((x) => x.length > 0) ?? [];
+    if (className) rows = byName(rows, className, (r) => r.className);
   }
-  if (rows.length === 0) throw new UnitNotChosen(`ไม่พบการสมัครที่รอชำระของ ${who}${course ? ` คอร์ส "${course}"` : ""}`);
+  if (rows.length === 0) throw new UnitNotChosen(`ไม่พบการสมัครที่รอชำระของ ${who}${course ? ` คอร์ส "${course}"` : ""}${className ? ` รอบ "${className}"` : ""}`);
   const people = new Map(rows.map((r) => [`${r.studentName}|${r.studentPhone}`, r]));
   if (people.size > 1) {
     const samePhone = new Set(rows.map((r) => r.studentPhone)).size === 1;
-    throw new UnitNotChosen(`มีนักเรียนหลายคนที่ตรง กรุณาระบุ${samePhone ? "ชื่อนักเรียนและคอร์ส" : "ทั้งชื่อและเบอร์"}ให้ชัด — ${fewNames([...people.values()].map((r) => r.studentName))}`, false, REDO);
+    throw new UnitNotChosen(`มีนักเรียนหลายคนที่ตรง กรุณาระบุ${samePhone ? "ชื่อนักเรียนและคอร์ส" : "ทั้งชื่อและเบอร์"}ให้ชัด — ${few([...people.values()].map((r) => maskName(r.studentName)))}`, false, REDO);
   }
   await assertOneUnit(tenantId, `การสมัครที่รอชำระของ ${who}`, rows);
   if (rows.length > 1) {
-    throw new UnitNotChosen(`${fewNames([rows[0]!.studentName])} ค้างชำระหลายคอร์ส จึงเลือกให้ไม่ได้ กรุณาระบุชื่อคอร์สหรือรอบเรียน (ถ้าชื่อเหมือนกันให้รับเงินจากหน้าโรงเรียน) — ${fewNames(rows.map((r) => `${r.course} · ${r.className}`))}`, false, REDO);
+    throw new UnitNotChosen(`${maskName(rows[0]!.studentName)} ค้างชำระหลายคอร์ส จึงเลือกให้ไม่ได้ กรุณาระบุชื่อคอร์สและรอบเรียน (ถ้าชื่อเหมือนกันให้รับเงินจากหน้าโรงเรียน) — ${few(rows.map((r) => `${r.course} · ${r.className}`))}`, false, REDO);
   }
   return rows[0]!;
 }
@@ -2166,7 +2182,7 @@ async function findTicketOrder(tenantId: string, payload: Record<string, unknown
   const rows = same.filter((r) => r.status === "PENDING");
   if (rows.length === 0) throw new UnitNotChosen("ไม่พบออเดอร์ตั๋วที่รอชำระตามที่ระบุ");
   if (rows.length > 1) {
-    throw new UnitNotChosen(`มีหลายออเดอร์ที่ตรง กรุณาระบุเลขที่ออเดอร์ให้ชัด — ${fewNames(rows.map((r) => `${r.orderNo} (${r.buyerName} · ${r.event.name})`))}`, false, REDO);
+    throw new UnitNotChosen(`มีหลายออเดอร์ที่ตรง กรุณาระบุเลขที่ออเดอร์ให้ชัด — ${few(rows.map((r) => `${r.orderNo} (${maskName(r.buyerName)} · ${r.event.name})`))}`, false, REDO);
   }
   return rows[0]!;
 }
@@ -2214,7 +2230,13 @@ async function soonEnrollments(tenantId: string, before: readonly PlanStepLike[]
     const e = asPayload(st.payload);
     const { unit } = await chooseUnit(tenantId, "school_enroll", e, can);
     const s = (k: string) => String(e[k] ?? "").trim();
-    if (unit) out.push({ id: "", unitId: unit.id, studentName: s("studentName"), studentPhone: s("studentPhone"), priceSatang: 0, course: s("courseName"), className: s("className") });
+    if (!unit) continue;
+    try {
+      const t = await enrollTarget(tenantId, unit.id, e);
+      out.push({ id: "", unitId: unit.id, studentName: s("studentName"), studentPhone: s("studentPhone"), priceSatang: t.course.priceSatang, course: t.course.name, className: t.cls.name });
+    } catch (err) {
+      if (!(err instanceof UnitNotChosen)) throw err; // ขั้นสมัครลงไม่ได้ = ไม่มีแถวเกิด
+    }
   }
   return out;
 }
