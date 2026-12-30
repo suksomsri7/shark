@@ -105,6 +105,11 @@ try {
     chk("LAI-9.3c", "ที่อยู่จอ/ชื่อระบบที่มีเบอร์หรือชื่อคน = ไม่หลุดเข้าเรื่อง", !/0812345678|0899999999|สมหญิง/.test(x4), x4);
     const x5 = await bodyOf(H.staff, { screen: { system: "HR", systemId: hrA.id }, app: APP, shared: { chosenByUser: true, command: "เงินเดือนสมชาย 35000 ไม่ถูก" } }, "จองานบุคคล");
     chk("LAI-9.3d", "จองานบุคคล: ไม่แนบคำสั่งแม้เลือก (กติกาเดียวกับทางแจ้งของ AI ภายนอก) และบอกว่าไม่แนบ", !/สมชาย|35000/.test(x5) && x5.includes("งานบุคคล"), x5);
+    const x5b = await bodyOf(H.staff, { screen: { system: "HR" }, app: APP, shared: { chosenByUser: true, command: "เงินเดือนสมชาย 35000 ไม่ถูก" } }, "ระบบบุคคลไม่มีรหัส");
+    const x5c = await bodyOf(H.staff, { screen: { system: "KANBAN", systemId: sysB.id, entity: { type: "STAFF", id: "ไม่มีจริง" } }, app: APP, shared: { chosenByUser: true, command: "เงินเดือนสมชาย 35000 ไม่ถูก" } }, "ชิ้นพนักงานอ่านไม่ได้");
+    chk("LAI-9.3h", "🔴 แอปบอกว่าเป็นงานบุคคลแต่ตรวจกับฐานไม่ได้ (ไม่มีรหัสระบบ/ชิ้นอ่านไม่ได้) = ยังไม่แนบคำสั่ง", [x5b, x5c].every((b) => b.includes("ข้อมูลประกอบ") && !/สมชาย|35000/.test(b)), [x5b, x5c]);
+    const x4b = await bodyOf(H.staff, { screen: { route: "(app)/customers/somchai", system: "somying" }, app: APP }, "ชื่อเป็นอักษรอังกฤษ");
+    chk("LAI-9.3i", "ชื่อคนเป็นอักษรอังกฤษในที่อยู่จอ/ชื่อระบบ = ไม่หลุด · ชื่อจอที่รู้จักยังอยู่", x4b.includes("customers/[id]") && !/somchai|somying/i.test(x4b), x4b);
     const badApp = await post(H.staff, { subject: "x", body: "x", context: { app: { version: "2.0<script>", platform: "ios" } } });
     const badPlat = await post(H.staff, { subject: "x", body: "x", context: { app: { version: "2.0", platform: "คุณเอ" } } });
     chk("LAI-9.3e", "รุ่นแอป/แพลตฟอร์มรูปผิด = 400", badApp.status === 400 && badPlat.status === 400, [badApp.status, badPlat.status]);

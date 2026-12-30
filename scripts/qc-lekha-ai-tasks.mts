@@ -4,6 +4,7 @@
 // ต้องมีตารางใหม่บนฐาน QC + prisma client รุ่นใหม่ · รัน: studio-run.sh qc qc-lekha-ai-tasks (ไม่ใส่ --vps)
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
+import ts from "typescript";
 const { loadQcEnv } = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 loadQcEnv();
 process.env.SHARK_AI_COLLECT = "1"; // เปิดที่เก็บชุดฝึกเดิมไว้ เพื่อพิสูจน์ว่าทางใหม่ไม่ใช้มัน
@@ -15,14 +16,18 @@ const cks: { id: string; ok: boolean }[] = [];
 const J = (v: unknown) => JSON.stringify(v);
 const chk = (id: string, n: string, ok: unknown, act: unknown = "") => { cks.push({ id, ok: !!ok }); console.log(`  ${ok ? "✅" : "❌"} [${id}] ${n}${ok ? "" : ` — ได้ ${(typeof act === "string" ? act : J(act) ?? "").slice(0, 700)}`}`); };
 const group = async (id: string, title: string, run: () => Promise<void>) => { console.log(`\n── ${id} · ${title} ──`); try { await run(); } catch (e) { chk(`${id}.throw`, "กลุ่มนี้ต้องไม่โยน error", false, e instanceof Error ? (e.stack ?? e.message) : String(e)); } };
+const { fault, clearFault, installPgFault } = (await import("./lib/qc-pg-fault.mts" as string)) as Any;
+installPgFault();
 const { prisma } = await import("@/lib/core/db");
 const P = prisma as Any;
 const T: Any = await import("@/lib/ai/lekha/tasks" as string);
 const C: Any = await import("@/lib/ai/lekha/consent" as string);
 const pdpa: Any = await import("@/lib/platform/pdpa");
+const del: Any = await import("@/lib/platform/account-deletion");
+const crmPriv: Any = await import("@/lib/modules/crm/privacy");
 const RUN = Date.now().toString(36);
 const uid = (n: string) => `qclai6-${n}-${RUN}`;
-const U = { owner: uid("owner"), mgr: uid("mgr"), a: uid("a"), b: uid("b"), x: uid("x") };
+const U = { owner: uid("owner"), mgr: uid("mgr"), a: uid("a"), b: uid("b"), x: uid("x"), d: uid("d"), e: uid("e"), e2: uid("e2"), f: uid("f"), f2: uid("f2") };
 const tids: string[] = [];
 const fails = async (f: () => Promise<unknown>) => { try { await f(); return false; } catch { return true; } };
 try {
@@ -104,21 +109,100 @@ try {
     chk("LAI-6.4d", "ถอนแล้ว = ไม่มีแถวให้ใช้ทันที · ประวัติครบ 2 แถว (สั่งซ้ำไม่เพิ่ม) + AuditLog", (await C.trainingTaskIds(t1)).length === 0 && J(hist.map((h: Any) => h.granted)) === J([true, false]) && hist[0].byUserId === U.owner && (await prisma.auditLog.count({ where: { tenantId: t1, action: "lekha_ai.training_consent.set" } })) === 2, hist);
   });
 
+  await group("LAI-6.8", "ความยินยอม: ฐานสะดุด · ยินยอมใหม่", async () => {
+    const grants = () => P.lekhaAiConsent.count({ where: { tenantId: t1 } });
+    await C.setTrainingConsent(owner, true, "v1");
+    const old = await T.startTask(a, { command: "งานรอบยินยอมที่สอง" }); await T.finishTask(a, old.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
+    const none = await T.startTask(a, { command: "ไม่รู้ว่าแตะระบบไหน" }); await T.finishTask(a, none.id, { kind: "ANSWER", answer: "ok" });
+    const g0 = await C.trainingTaskIds(t1);
+    chk("LAI-6.8a", "ถอนแล้วยินยอมใหม่ = ใช้ได้เฉพาะงานหลังยินยอมรอบใหม่ · งานที่ไม่รู้ว่าแตะระบบไหนไม่ถูกใช้", J(g0) === J([old.id]), g0);
+    const n0 = await grants();
+    fault.fail = /SELECT[\s\S]*"LekhaAiConsent"/;
+    const threw = await fails(() => C.setTrainingConsent(owner, false, "v1"));
+    clearFault();
+    chk("LAI-6.8b", "🔴 ถอนตอนอ่านฐานสะดุด: ต้องไม่ตอบว่าสำเร็จโดยไม่ได้เขียน", threw || ((await grants()) === n0 + 1 && !(await C.trainingConsentOf(t1)).granted), [threw, await grants(), n0]);
+    const w = await C.setTrainingConsent(owner, false, "v1"); const n1 = await grants();
+    const w2 = await C.setTrainingConsent(owner, false, "v1");
+    chk("LAI-6.8c", "การถอนเขียนแถวเสมอ (แม้ปิดอยู่แล้ว) · งานเก่าทั้งร้านถูกปลดจากชุดฝึก", w.granted === false && w2.granted === false && (await grants()) === n1 + 1 && (await P.lekhaAiTask.count({ where: { tenantId: t1, trainingConsent: true } })) === 0, [n1, await grants()]);
+    await C.setTrainingConsent(owner, true, "v1");
+    chk("LAI-6.8d", "🔴 ยินยอมใหม่ด้วยข้อความรุ่นเดิม: งานก่อนถอนไม่กลับเข้ามา", (await C.trainingTaskIds(t1)).length === 0, await C.trainingTaskIds(t1));
+    const v1 = await T.startTask(a, { command: "ใต้ข้อความ v1" }); await T.finishTask(a, v1.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
+    await C.setTrainingConsent(owner, true, "v2");
+    chk("LAI-6.8e", "เปลี่ยนเป็นข้อความรุ่นใหม่: งานใต้รุ่นเก่าไม่ถูกใช้", (await C.trainingTaskIds(t1)).length === 0);
+    // งานที่เปิดคาบเกี่ยวกับการถอน (อ่านค่ายินยอมก่อนถอน เขียนแถวหลังถอน)
+    const late = await P.lekhaAiTask.create({ data: { tenantId: t1, userId: U.a, commandText: "คาบเกี่ยว", trainingConsent: true, consentVersion: "v2", status: "DONE", systems: ["KANBAN"], createdAt: new Date(Date.now() - 60_000) } });
+    chk("LAI-6.8f", "งานที่เกิดก่อนการยินยอมปัจจุบันไม่ถูกใช้แม้แถวจดว่ายินยอม", !(await C.trainingTaskIds(t1)).includes(late.id));
+    const par = await Promise.allSettled([C.setTrainingConsent(owner, false, "v2"), C.setTrainingConsent(owner, true, "v2"), C.setTrainingConsent(owner, false, "v2")]);
+    const rows = await P.lekhaAiConsent.findMany({ where: { tenantId: t1 }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+    chk("LAI-6.8g", "ตั้งพร้อมกัน: ค่าปัจจุบัน = แถวล่าสุดแถวเดียว เวลาไม่ซ้ำ", par.every((p) => p.status === "fulfilled") && (await C.trainingConsentOf(t1)).granted === rows[0].granted && new Set(rows.map((r: Any) => r.createdAt.getTime())).size === rows.length, rows.map((r: Any) => [r.granted, r.createdAt]));
+    await C.setTrainingConsent(owner, false, "v2");
+  });
+
   await group("LAI-6.5", "ลบ", async () => {
     const n0 = await T.wipeMyTasks(b, [t, work]);
     chk("LAI-6.5a", "ลบของคนอื่นไม่ได้", n0 === 0 && (await row(t)).commandText === Q, n0);
     const n1 = await T.wipeMyTasks(a, [t]); const w = await row(t);
     chk("LAI-6.5b", "ลบของตัวเอง: คำสั่ง/คำตอบ/ชิ้นหาย แถวสรุปคงอยู่", n1 === 1 && w.commandText === null && w.answerText === null && J(w.focus) === "[]" && w.wipedAt && w.resultKind === "ANSWER", w);
     const NAME = "คุณสมหญิง ใจดี", PH = "0812345678";
-    const s = await T.startTask(a, { command: `โทรหา ${NAME} ${PH}` }); await T.finishTask(a, s.id, { kind: "ASK", answer: `หมายถึง ${NAME} ไหม`, askOptions: [NAME, 'อีกคน "ชื่อ"'] });
+    const s = await T.startTask(a, { command: `โทรหา ${NAME} ${PH}`, focus: [{ type: "CRM_CONTACT", id: "k1" }, { type: "CRM_CONTACT", id: PH }, { type: "CRM_CONTACT", id: "081-234-5678" }] });
+    chk("LAI-6.5f", "รหัสที่เป็นรูปเบอร์โทรไม่ถูกเก็บเป็นรหัสชิ้น", (await row(s.id)).focus.length === 1, (await row(s.id)).focus); await T.finishTask(a, s.id, { kind: "ASK", answer: `หมายถึง ${NAME} ไหม`, askOptions: [NAME, 'อีกคน "ชื่อ"'] });
+    await P.lekhaAiTask.update({ where: { id: s.id }, data: { step: `กำลังหา ${NAME}` } });
     const sx = await T.startTask(x, { command: `โทรหา ${NAME}` });
     const c = await prisma.$transaction((tx) => T.maskLekhaTaskTextInTx(tx, t1, [NAME, PH, "กข"], "[ลบแล้ว]"));
     const m = await row(s.id);
-    chk("LAI-6.5c", "ลบข้อมูลลูกค้าตามคำขอ: คำถูกแทนในคำสั่ง/คำตอบ ตัวเลือกล้าง · ร้านอื่นไม่ถูกแตะ", Number(c) >= 1 && !/สมหญิง|0812345678/.test(J(m)) && m.commandText === "โทรหา [ลบแล้ว] [ลบแล้ว]" && m.askOptions === null && (await row(sx.id)).commandText.includes(NAME), [c, m]);
+    chk("LAI-6.5c", "ลบข้อมูลลูกค้าตามคำขอ: คำถูกแทนในคำสั่ง/คำตอบ ตัวเลือกล้าง · ร้านอื่นไม่ถูกแตะ", Number(c) >= 1 && !/สมหญิง|0812345678/.test(J(m)) && m.commandText === "โทรหา [ลบแล้ว] [ลบแล้ว]" && m.askOptions === null && J(m.focus) === "[]" && m.step === null && (await row(sx.id)).commandText.includes(NAME), [c, m]);
+    const wt = await T.startTask(a, { command: "ถามกลับค้างไว้" }); await T.finishTask(a, wt.id, { kind: "ASK", answer: "อันไหน" });
+    await T.wipeMyTasks(a, [wt.id]); const wr = await row(wt.id);
+    chk("LAI-6.5g", "ล้างงานที่รอคำตอบ = ปิดเป็น CANCELLED ไม่ค้างรอ · ขั้นที่ทำถูกล้าง", wr.status === "CANCELLED" && wr.finishedAt && wr.step === null && wr.commandText === null && (await row(t)).status === "DONE", wr);
     const n = await T.wipeTasksOfUser(U.a);
     chk("LAI-6.5d", "ลบบัญชี: ข้อความของคนนี้ทุกร้านถูกล้าง คนอื่นไม่ถูกแตะ", n > 0 && (await P.lekhaAiTask.count({ where: { userId: U.a, OR: [{ commandText: { not: null } }, { answerText: { not: null } }] } })) === 0 && (await P.lekhaAiTask.count({ where: { userId: U.b, commandText: { not: null } } })) === 1, n);
-    const del = readFileSync(join(ROOT, "src/lib/platform/account-deletion.ts"), "utf8");
-    chk("LAI-6.5e", "ทางลบบัญชีจริงเรียกตัวล้างนี้", /wipeTasksOfUser\(userId\)/.test(del));
+  });
+
+  await group("LAI-6.9", "ทางลบตามกฎหมายทนได้ทั้งก่อนและหลังลงตาราง", async () => {
+    const TABLES = ["LekhaAiTask", "LekhaAiConsent", "LekhaAiShop"];
+    const mem = (tenantId: string, userId: string, role: string) => prisma.membership.create({ data: { tenantId, userId, role: role as Any, unitAccess: ["*"], permissions: {} as Any, acceptedAt: new Date() } });
+    const [tD, tE, tF] = [await mkT("d"), await mkT("e"), await mkT("f")];
+    await mem(tD, U.d, "OWNER"); await mem(tE, U.e, "OWNER"); await mem(tE, U.e2, "MANAGER"); await mem(tF, U.f, "OWNER"); await mem(tF, U.f2, "MANAGER");
+    const dt = await T.startTask(act(tD, U.d, "OWNER"), { command: "ความลับของดี" });
+    const ft = await T.startTask(act(tF, U.f, "OWNER"), { command: "ความลับของเอฟ" });
+    const r1 = await del.deleteAccount(U.d);
+    chk("LAI-6.9a", "ลบบัญชีจริง (ตารางมี): บัญชีหาย ร้านเข้าช่วงพักลบ ข้อความที่สั่งถูกล้าง", r1.ok === true && !(await prisma.user.findUnique({ where: { id: U.d } })) && (await prisma.tenant.findUnique({ where: { id: tD } }))?.status === "PENDING_DELETE" && (await row(dt.id)).commandText === null, r1);
+    fault.absent = TABLES; fault.hits = 0;
+    const r2 = await del.deleteAccount(U.e).catch((e: Any) => ({ ok: false, err: String(e?.message ?? e) })); const h2 = fault.hits; clearFault();
+    chk("LAI-6.9b", "🔴 ลบบัญชีจริงตอนยังไม่มีตาราง = สำเร็จครบ (มอบร้านให้คนถัดไป)", r2.ok === true && h2 > 0 && !(await prisma.user.findUnique({ where: { id: U.e } })) && (await prisma.membership.findFirst({ where: { tenantId: tE, userId: U.e2 } }))?.role === "OWNER", [r2, h2]);
+    fault.fail = /"LekhaAiTask"/;
+    const r3 = await del.deleteAccount(U.f).catch((e: Any) => ({ threw: String(e?.message ?? e) })); clearFault();
+    const [uF, mF, mF2, sF] = [await prisma.user.findUnique({ where: { id: U.f } }), await prisma.membership.findFirst({ where: { tenantId: tF, userId: U.f } }), await prisma.membership.findFirst({ where: { tenantId: tF, userId: U.f2 } }), await prisma.tenant.findUnique({ where: { id: tF } })];
+    chk("LAI-6.9c", "🔴 ฐานล้มด้วยเหตุอื่น = ลบบัญชีไม่สำเร็จ และยังไม่มีอะไรเปลี่ยน (ไม่ค้างครึ่งทาง)", "threw" in r3 && !!uF && mF?.role === "OWNER" && mF2?.role === "MANAGER" && sF?.status === "ACTIVE" && (await row(ft.id)).commandText === "ความลับของเอฟ", [r3, mF?.role, mF2?.role, sF?.status]);
+    const r4 = await del.deleteAccount(U.f);
+    chk("LAI-6.9d", "ลองใหม่หลังฐานกลับมา = สำเร็จ ข้อความถูกล้าง", r4.ok === true && (await row(ft.id)).commandText === null, r4);
+
+    // ลบผู้ติดต่อ CRM จริง
+    const sys = await prisma.appSystem.create({ data: { tenantId: t2, type: "CRM", name: "CRM" } as Any });
+    const mkC = async (name: string, phone: string) => { const p = await P.party.create({ data: { tenantId: t2, name, phone } }); return P.crmContact.create({ data: { tenantId: t2, systemId: sys.id, name, firstName: name, phone, partyId: p.id } }); };
+    const erase = (id: string) => crmPriv.eraseContact({ tenantId: t2, systemId: sys.id, actorUserId: null }, null, { contactId: id, confirm: true, reason: "ลูกค้าขอลบข้อมูล QC" }).catch((e: Any) => ({ err: String(e?.message ?? e) }));
+    const c1 = await mkC("สมศรีคิวซีหนึ่ง", "0891110001"), c2 = await mkC("สมศรีคิวซีสอง", "0891110002"), c3 = await mkC("สมศรีคิวซีสาม", "0891110003");
+    const mention = async (n: string) => (await T.startTask(x, { command: `โทรหา ${n}` })).id;
+    const [m1, m2, m3] = [await mention("สมศรีคิวซีหนึ่ง"), await mention("สมศรีคิวซีสอง"), await mention("สมศรีคิวซีสาม")];
+    const e1 = await erase(c1.id);
+    chk("LAI-6.9e", "ลบผู้ติดต่อจริง (ตารางมี): ชื่อในแถวงานถูกปิด งานที่ไม่เกี่ยวไม่ถูกแตะ", e1.erased === true && !(await row(m1)).commandText.includes("สมศรีคิวซีหนึ่ง") && (await row(m2)).commandText.includes("สมศรีคิวซีสอง"), [e1, (await row(m1)).commandText]);
+    fault.absent = TABLES; fault.hits = 0; const e2 = await erase(c2.id); const h = fault.hits; clearFault();
+    chk("LAI-6.9f", "🔴 ลบผู้ติดต่อจริงตอนยังไม่มีตาราง = สำเร็จ (ธุรกรรมไม่ถูกยกเลิก)", e2.erased === true && h > 0 && (await P.crmContact.findUnique({ where: { id: c2.id } })).phone === null, [e2, h]);
+    fault.fail = /UPDATE\s+"LekhaAiTask"/; const e3 = await erase(c3.id); clearFault();
+    chk("LAI-6.9g", "ฐานล้มด้วยเหตุอื่นระหว่างปิดคำ = การลบล้มทั้งก้อน (ไม่บอกว่าสำเร็จทั้งที่ข้อความค้าง)", !!e3.err && (await P.crmContact.findUnique({ where: { id: c3.id } })).phone === "0891110003" && (await row(m3)).commandText.includes("สมศรีคิวซีสาม"), e3);
+
+    // ลบร้านจริง — เวลาสมมุติปี 2001 ⇒ กวาดเฉพาะร้านของข้อสอบ
+    const due = (id: string) => prisma.tenant.update({ where: { id }, data: { status: "PENDING_DELETE", deleteRequestedAt: new Date("2001-01-01T00:00:00Z") } });
+    const sweep = () => pdpa.sweepPendingDeletes(new Date("2001-03-01T00:00:00Z"));
+    const failedLogs = (id: string) => prisma.tenantDeletionLog.count({ where: { tenantId: id, event: "PURGE_FAILED" } });
+    const tP = await mkT("p"), tP2 = await mkT("p2");
+    await due(tP); fault.absent = TABLES; fault.hits = 0; await sweep(); const hp = fault.hits; clearFault();
+    chk("LAI-6.9h", "🔴 ลบร้านตอนยังไม่มีตาราง = ร้านหายจริง ไม่มี PURGE_FAILED", hp > 0 && !(await prisma.tenant.findUnique({ where: { id: tP } })) && (await failedLogs(tP)) === 0, [hp, await failedLogs(tP)]);
+    const keep = await T.startTask(act(tP2, U.b, "STAFF"), { command: "ต้องถูกลบ" });
+    await due(tP2); fault.fail = /DELETE FROM[\s\S]*"LekhaAiTask"/; await sweep(); clearFault();
+    chk("LAI-6.9i", "ตัวคุมบวก: ลบแถวงานไม่ได้ด้วยเหตุอื่น = PURGE_FAILED ร้านยังอยู่", (await failedLogs(tP2)) === 1 && !!(await prisma.tenant.findUnique({ where: { id: tP2 } })) && !!(await row(keep.id)), await failedLogs(tP2));
+    await sweep();
+    chk("LAI-6.9j", "รอบถัดไปลบครบ รวมแถวงาน", !(await prisma.tenant.findUnique({ where: { id: tP2 } })) && !(await row(keep.id)));
   });
 
   await group("LAI-6.6", "อายุเก็บ 180 วัน", async () => {
@@ -127,7 +211,19 @@ try {
     const old = [await mk(181), await mk(200), await mk(400)], young = await mk(179);
     const n = await T.sweepTaskTexts(now, { tenantId: t1, batch: 2 });
     const again = await T.sweepTaskTexts(now, { tenantId: t1, batch: 2 });
-    chk("LAI-6.6a", "เกิน 180 วันล้างครบแม้ทำทีละชุด · ยังไม่ถึงไม่แตะ · รันซ้ำ = 0", n === 3 && again === 0 && (await Promise.all(old.map(row))).every((r: Any) => r.commandText === null && r.wipedAt) && (await row(young)).commandText === "อายุ 179", [n, again]);
+    chk("LAI-6.6a", "เกิน 180 วันล้างครบแม้ทำทีละชุด · ยังไม่ถึงไม่แตะ · รันซ้ำ = 0", n.wiped === 3 && n.capped === false && again.wiped === 0 && (await Promise.all(old.map(row))).every((r: Any) => r.commandText === null && r.wipedAt) && (await row(young)).commandText === "อายุ 179", [n, again]);
+    await mk(300); await mk(301); await mk(302);
+    const cap = await T.sweepTaskTexts(now, { tenantId: t1, batch: 1, maxBatches: 2 });
+    chk("LAI-6.6b", "ชนเพดานรอบ = บอกว่ายังเหลือ · รอบถัดไปเก็บต่อ", cap.wiped === 2 && cap.capped === true && (await T.sweepTaskTexts(now, { tenantId: t1 })).wiped === 1, cap);
+    /** runDailyCron เรียก (await) sweepTaskTexts จริงไหม — ดูจาก AST ของตัวฟังก์ชัน */
+    const calls = (src: string) => {
+      const sf = ts.createSourceFile("cron.ts", src, ts.ScriptTarget.Latest, true); let hit = false;
+      const inner = (n: ts.Node) => { if (ts.isAwaitExpression(n) && ts.isCallExpression(n.expression) && ts.isPropertyAccessExpression(n.expression.expression) && n.expression.expression.name.text === "sweepTaskTexts") hit = true; ts.forEachChild(n, inner); };
+      sf.forEachChild((n) => { if (ts.isFunctionDeclaration(n) && n.name?.text === "runDailyCron") inner(n); });
+      return hit;
+    };
+    const cron = readFileSync(join(ROOT, "src/lib/platform/cron.ts"), "utf8");
+    chk("LAI-6.6c", "runDailyCron เรียกตัวล้างจริง · ตัวคุมบวก: ตัดบรรทัดนั้นออก = ตรวจพบ", calls(cron) && !calls(cron.split("\n").filter((l) => !l.includes("sweepTaskTexts")).join("\n")));
   });
 
   await group("LAI-6.7", "ไม่แตะที่เก็บชุดฝึกเดิม", async () => {
@@ -138,6 +234,13 @@ try {
     chk("LAI-6.7b", "โค้ดใต้ lekha/ ไม่ import dataset.ts/learn.ts/feedback.ts (ยกเว้นตัวตรวจความยินยอม consent.ts)", bad.length === 0, bad);
     const probes = [`import { recordSample } from "../dataset";`, `await import("@/lib/ai/secretary/learn")`, `import { recordOutcome as r } from "x";`, `import x from "@/lib/ai/feedback";`];
     chk("LAI-6.7c", "ตัวคุมบวก: ตัวสแกนจับได้ครบ", probes.every((p) => scan("tasks.ts", p)), probes.map((p) => scan("tasks.ts", p)));
+    const all: [string, string][] = [];
+    const walk = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(ts|tsx)$/.test(e.name)) all.push([p.slice(ROOT.length + 1), readFileSync(p, "utf8")]); } };
+    walk(join(ROOT, "src"));
+    const usesLekha = (f: string, s: string) => f.startsWith("src/lib/ai/lekha/") || /(from|import\(|require\()\s*["'][^"']*\/lekha\//.test(s) || /lekhaAiTask|"LekhaAiTask"/.test(s);
+    const usesSamples = (s: string) => /(from|import\(|require\()\s*["'][^"']*(ai\/dataset|\.\/dataset|secretary\/learn|\.\/learn)["']/.test(s) || /\b(recordSample|recordOutcome)\b|\b(aiTrainingSample|aiLesson)\s*\.\s*create/.test(s);
+    const both = all.filter(([f, s]) => usesLekha(f, s) && usesSamples(s)).map(([f]) => f);
+    chk("LAI-6.7f", `ทั้ง src/ (${all.length} ไฟล์): ไม่มีไฟล์ใดแตะทั้ง lekha/ และที่เก็บชุดฝึกเดิม · ตัวคุมบวกจับได้`, both.length === 0 && all.filter(([f, s]) => usesLekha(f, s)).length > 5 && usesLekha("x.ts", `await import("@/lib/ai/lekha/tasks")`) && usesSamples(`import { recordSample } from "@/lib/ai/dataset";`) && usesSamples(`import { x } from "./learn"`), both);
     const cons = readFileSync(join(dir, "consent.ts"), "utf8");
     chk("LAI-6.7d", "consent.ts วันนี้ก็ยังไม่เรียกที่เก็บเดิม", !/from "[^"]*(dataset|learn)"|import\(/.test(cons));
     await T.startTask(b, { command: "คำถามลับก่อนส่งออก" });
@@ -147,7 +250,8 @@ try {
 } catch (e) {
   chk("LAI-6.crash", "ชุดต้องจบ", false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {
-  for (const m of ["lekhaAiTask", "lekhaAiConsent", "aiProposal", "aiConversation", "auditLog", "opsEvent"]) { try { await P[m].deleteMany({ where: { tenantId: { in: tids } } }); } catch { /* */ } }
+  clearFault();
+  for (const m of ["supportStageEvent", "crmContact", "party", "outboxEvent", "appSystem", "membership", "lekhaAiTask", "lekhaAiConsent", "aiProposal", "aiConversation", "auditLog", "opsEvent"]) { try { await P[m].deleteMany({ where: { tenantId: { in: tids } } }); } catch { /* */ } }
   try { await prisma.user.deleteMany({ where: { id: { in: Object.values(U) } } }); } catch { /* */ }
   try { await prisma.tenant.deleteMany({ where: { id: { in: tids } } }); } catch (e) { console.log("  ⚠️ cleanup", String(e).slice(0, 200)); }
   await prisma.$disconnect();

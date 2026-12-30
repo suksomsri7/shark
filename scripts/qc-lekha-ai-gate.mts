@@ -44,6 +44,8 @@ const withEnv = async <T,>(env: Record<string, string | undefined>, fn: () => Pr
   try { return await fn(); } finally { for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 };
 
+const { fault, releaseHung, installPgFault } = (await import("./lib/qc-pg-fault.mts" as string)) as Any;
+installPgFault();
 const { prisma } = await import("@/lib/core/db");
 const provider: Any = await import("@/lib/ai/provider");
 const gate: Any = await import("@/lib/ai/lekha/model-gate" as string).catch(() => null);
@@ -150,6 +152,14 @@ try {
         chk("LAI-2.4a", "สถานะโยน/รูปเพี้ยนทุกแบบ = state_unreadable", res.every(([, r]) => r.ok === false && r.reason === "state_unreadable"), res);
         const hang = await gate.createLekhaModelGate({ stateSource: () => new Promise(() => {}), stateTimeoutMs: 50, makeProvider: f.makeProvider })({ tenantId: A, tier: "mid" });
         chk("LAI-2.4b", "ตัวถามสถานะค้าง = ปิดภายในเวลาที่กำหนด", hang.ok === false && hang.reason === "state_unreadable", hang);
+        fault.hang = /"OpsEvent"|"LekhaAiShop"/;
+        const t0 = Date.now();
+        const race = <T,>(p: Promise<T>) => Promise.race([p, new Promise<"ค้าง">((r) => setTimeout(() => r("ค้าง"), 4_000))]);
+        const h1: Any = await race(gate.createLekhaModelGate({ stateSource: () => new Promise(() => {}), stateTimeoutMs: 50, makeProvider: f.makeProvider })({ tenantId: A, tier: "mid" }));
+        const h2: Any = await race(state.readLekhaAiState(state.defaultStateSource, A, 50));
+        const ms = Date.now() - t0;
+        releaseHung();
+        chk("LAI-2.4d", "🔴 ฐานค้างทั้งตัวอ่านและตัวจดเหตุการณ์ = ยังตอบปิดภายในเวลา", h1?.reason === "state_unreadable" && h2?.reason === "state_unreadable" && ms < 1_500, [h1, h2, ms]);
         chk("LAI-2.4c", "ไม่มีการเรียกโมเดล", f.calls.length === 0);
       });
     });
@@ -225,6 +235,7 @@ try {
         const e = await errOf(() => m.model.chat(MSG));
         const hosts = [...new Set(net.calls.map((c) => new URL(c.url).hostname))];
         chk("LAI-2.6g", "🔴 Anthropic ล่มทั้งสองระดับ = ข้อผิดพลาดแบบปิด ไม่ตกไป OpenRouter แม้มีคีย์", e?.name === "LekhaAiUnavailableError" && net.calls.length === 4 && J(hosts) === J(["api.anthropic.com"]), [e?.name, hosts, net.calls.length]);
+        await new Promise((r) => setTimeout(r, 800)); // การจดไม่ถูกรอ
         const ev = await prisma.opsEvent.findMany({ where: { tenantId: A, source: "lekha-ai" } });
         chk("LAI-2.6h", "คีย์ไม่หลุดในวัตถุที่คืน/ข้อผิดพลาด และบันทึกเหตุการณ์ไม่มีเนื้อ error ของผู้ให้บริการ", !(dump + String(e?.message) + JSON.stringify(e)).includes("SECRET") && ev.length > 0 && !JSON.stringify(ev).includes("SECRET"), [dump, ev]);
         net.on = null;
@@ -238,11 +249,15 @@ try {
     walk(join(ROOT, "src"));
     const rows = files.map((p) => ({ f: relative(ROOT, p), src: readFileSync(p, "utf8") }));
     const LEKHA = "src/lib/ai/lekha/", PROV = "src/lib/ai/provider.ts";
+    /** โดเมนที่ไฟล์ยิงเครือข่ายใน src/ อ้างได้ (ไล่ดู 30 ธ.ค.) — เพิ่มโดเมนใหม่ = ตรวจว่าไม่ใช่ผู้ให้บริการโมเดลแล้วค่อยเพิ่ม */
+    const OUTBOUND = new Set(["access.line.me", "accounts.google.com", "api-data.line.me", "api.beamcheckout.com", "api.bunny.net", "api.line.me", "api.resend.com", "api.vercel.com", "challenges.cloudflare.com", "exp.host", "graph.facebook.com",
+      "oauth2.googleapis.com", "openapi.dbd.go.th", "rest.ably.io", "sg.storage.bunnycdn.com", "shark.in.th", "static.line-scdn.net", "www.googleapis.com", "api.anthropic.com", "openrouter.ai", "localhost", "127.0.0.1"]);
     /** ตัวสแกนเดียว: คืนข้อผิดของไฟล์หนึ่ง + จุดเรียก resolveProvider */
     const scan = (f: string, src: string): { bad: string[]; legacy: string[] } => {
       const bad: string[] = []; const legacy: string[] = [];
       const inLekha = f.startsWith(LEKHA);
-      if (!/Provider|lekha\/|openrouter\.ai|api\.anthropic\.com|LEKHA_|createLekhaModelGate|own-ai/.test(src)) return { bad, legacy };
+      const sendsNet = /\b(fetch|fetchImpl|doFetch)\(|https?\.request\(|\baxios\b/.test(src);
+      if (!inLekha && !sendsNet && !/Provider|lekha\/|openrouter\.ai|api\.anthropic\.com|LEKHA_|createLekhaModelGate|own-ai/.test(src)) return { bad, legacy };
       const sf = ts.createSourceFile(f, src, ts.ScriptTarget.Latest, true, f.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
       const at = (n: ts.Node) => `${f}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`;
       const spec = (n: ts.Node, s: string) => {
@@ -260,6 +275,13 @@ try {
           if (callee === "resolveProvider") { if (inLekha) bad.push(`${at(n)} ประตูใหม่เรียก resolveProvider`); else legacy.push(at(n)); }
         }
         if (ts.isIdentifier(n) && n.text === "createLekhaModelGate" && f !== `${LEKHA}model-gate.ts`) bad.push(`${at(n)} ใช้ตัวสร้างประตู (เสียบสถานะเองได้) นอกไฟล์ประตู`);
+        // ตั้งชื่อใหม่/หยิบคลาสไปใช้ทางอ้อม (const X = p.AnthropicProvider · import { AnthropicProvider as X }) = ผิดเช่นกัน · type-only ผ่าน
+        if (f !== PROV && f !== `${LEKHA}model-gate.ts` && (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(Mock|OpenRouter|Anthropic)Provider$/.test(n.text) && !ts.isTypeReferenceNode(n.parent) && !(ts.isImportSpecifier(n.parent) && (n.parent.isTypeOnly || n.parent.parent.parent.isTypeOnly))) bad.push(`${at(n)} หยิบคลาสผู้ให้บริการ ${n.text}`);
+        // โดเมนขาออกของไฟล์ที่ยิงเครือข่าย ต้องอยู่ในรายการที่ไล่ดูแล้ว · ใต้ lekha/ ห้ามมีเลย
+        if ((ts.isStringLiteralLike(n) || ts.isTemplateHead(n)) && (inLekha || sendsNet)) {
+          const host = /^(?:https?|wss?):\/\/([A-Za-z0-9.-]+)/.exec(n.text)?.[1];
+          if (host && (inLekha || !OUTBOUND.has(host))) bad.push(`${at(n)} โดเมนขาออกใหม่ ${host}`);
+        }
         if (ts.isStringLiteralLike(n) && /openrouter\.ai\/api|api\.anthropic\.com/.test(n.text) && f !== PROV) bad.push(`${at(n)} ที่อยู่ผู้ให้บริการนอก provider.ts`);
         if (inLekha && (ts.isStringLiteralLike(n) || ts.isIdentifier(n)) && n.text === "LEKHA_OWN_AI") bad.push(`${at(n)} ประตูใหม่อ่านสวิตช์เดิม`);
         // env LEKHA_AI_* ที่อนุญาต = ชื่อรุ่น 2 ตัว เท่านั้น — กันสวิตช์ที่เปิดทุกร้านพร้อมกัน
@@ -277,6 +299,8 @@ try {
       ["src/lib/ai/lekha/y.ts", `import { createLekhaModelGate } from "./model-gate";`], ["src/lib/x.ts", `fetch("https://openrouter.ai/api/v1/chat/completions")`],
       [PROV, `import { a } from "./lekha/state";`], ["src/lib/ai/lekha/y.ts", `import { ownAiEnabled } from "@/lib/core/own-ai";`], ["src/lib/ai/lekha/y.ts", `import { resolveProvider } from "../provider"; resolveProvider();`],
       ["src/lib/ai/lekha/y.ts", `if (process.env.LEKHA_AI_ON_ALL === "1") on();`], ["src/lib/ai/lekha/y.ts", `process.env["LEKHA_OWN_AI"]`],
+      ["src/lib/x.ts", `const p = await import("@/lib/ai/provider"); const X = p.AnthropicProvider; new X("k","m");`], ["src/lib/x.ts", `import { OpenRouterProvider as Q } from "@/lib/ai/provider"; new Q("k","m");`], ["src/lib/x.ts", `const K = "MockProvider"; new p[K]();`],
+      ["src/lib/x.ts", `await fetch("https://api.openai.com/v1/chat/completions")`], ["src/lib/x.ts", "await fetch(`https://generativelanguage.googleapis.com/v1/${m}`)"], ["src/lib/ai/lekha/y.ts", `const u = "https://example.com/a";`],
     ];
     const missed = probes.filter(([f, s]) => scan(f, s).bad.length === 0);
     chk("LAI-2.7b", `ตัวคุมบวก: ตัวสแกนจับโค้ดผิด ${probes.length} แบบได้ครบ`, missed.length === 0, missed);

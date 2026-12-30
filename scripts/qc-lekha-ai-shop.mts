@@ -126,7 +126,10 @@ try {
     const env = { ...process.env, DATABASE_URL: "postgresql://u:p@ep-royal-night-000000.c-2.example.neon.tech:5432/db" } as Record<string, string>; delete env.DIRECT_URL;
     const prod = spawnSync(process.execPath, ["--import", "tsx", "scripts/lekha-ai-shop.mts", "set", t, "on", "--terms", "v1"], { cwd: ROOT, env: env as Any, encoding: "utf8" });
     chk("LAI-1.5f", "ชี้ host ของ production โดยไม่ตั้งอนุญาตเอง = ปฏิเสธก่อนต่อฐาน (exit 4 · host ปลอม)", prod.status === 4, `${prod.stdout}${prod.stderr}`);
-    const s = await prisma.tenant.findUnique({ where: { id: sus } }); void s;
+    const tp = await mk("pauseoff"); const st = () => state.lekhaAiStateOf(tp);
+    script("set", tp, "on", "--terms", "v1"); script("set", tp, "pause", "--by", "คุณเอ", "--reason", "เหตุฉุกเฉิน"); const o1 = script("set", tp, "off"); const o2 = script("set", tp, "on", "--terms", "v1");
+    const s1 = await st(); const pr2 = (await prisma.$queryRaw<Any[]>`SELECT * FROM "LekhaAiShop" WHERE "tenantId" = ${tp}`)[0]; const o3 = script("set", tp, "resume"); const s2 = await st();
+    chk("LAI-1.5i", "🔴 พัก → ปิด → เปิดใหม่ = ยังพักอยู่ (คนพักและเหตุผลไม่หาย) จนกว่าจะสั่งเลิกพัก", o1.code === 0 && o2.code === 0 && s1.on === false && s1.reason === "paused" && pr2?.pauseReason === "เหตุฉุกเฉิน" && o3.code === 0 && s2.on === true, [o1.out, o2.out, s1, o3.out, s2]);
     chk("LAI-1.5g", "ร้านที่ถูกระงับเปิดไม่ได้", script("set", sus, "resume").code === 3);
     // สั่งพร้อมกัน
     const { spawn } = await import("node:child_process");
@@ -143,6 +146,12 @@ try {
     chk("LAI-1.6a", `สแกน ${files.length} ไฟล์: ไม่มีคำสั่งเขียน LekhaAiShop ใน src/`, bad.length === 0, bad);
     const probes = [`prisma.lekhaAiShop.update({})`, `tx.lekhaAiShop.upsert(x)`, `db.$executeRaw\`INSERT INTO "LekhaAiShop" (a)\``, `UPDATE "LekhaAiShop" SET x`, `client["lekhaAiShop"].deleteMany()`, `prisma.lekhaAiShop\n  .create({})`];
     chk("LAI-1.6b", "ตัวคุมบวก: ตัวสแกนจับแบบเขียนได้ครบ และไม่จับการอ่าน", probes.every(writes) && !writes(`prisma.lekhaAiShop.findMany() SELECT * FROM "LekhaAiShop"`), probes.map(writes));
+    // ชื่อตาราง/ตัวเข้าถึงโผล่ได้เฉพาะไฟล์ที่อ่านแล้วว่าไม่เขียน — กันการเขียนผ่านตัวแปร เช่น const t = "LekhaAiShop"; UPDATE ${t}
+    const mentions = (s: string) => /LekhaAiShop\b/i.test(s.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, ""));
+    const READ_ONLY = ["src/lib/ai/lekha/state.ts", "src/lib/core/scope.ts"];
+    const extra = files.filter((p) => mentions(readFileSync(p, "utf8"))).map((p) => relative(ROOT, p)).filter((f) => !READ_ONLY.includes(f));
+    const rawIn = readdirSync(join(ROOT, "src/lib/ai/lekha")).filter((f) => /RawUnsafe|Prisma\.raw\(/.test(readFileSync(join(ROOT, "src/lib/ai/lekha", f), "utf8")));
+    chk("LAI-1.6d", "ชื่อตารางนี้ (แม้อยู่ในตัวแปร/ข้อความ) ไม่โผล่นอกสองไฟล์ที่อ่านอย่างเดียว · ใต้ lekha/ ไม่มี SQL ที่ต่อชื่อตารางจากตัวแปร · ตัวคุมบวก", extra.length === 0 && rawIn.length === 0 && mentions('const t = "LekhaAiShop"; tx.$executeRawUnsafe(`UPDATE "${t}"`)') && !mentions("// LekhaAiShop"), [extra, rawIn]);
     const users = files.filter((p) => /LekhaAiShop/.test(readFileSync(p, "utf8"))).map((p) => relative(ROOT, p)).sort();
     chk("LAI-1.6c", "ผู้อ่านตารางนี้มีแค่ใต้ lekha/ (และทะเบียน scope)", users.every((u) => u.startsWith("src/lib/ai/lekha/") || u === "src/lib/core/scope.ts"), users);
   });
