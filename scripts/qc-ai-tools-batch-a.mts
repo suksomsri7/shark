@@ -406,7 +406,7 @@ if (lag.length > 0) {
     chk("R5.7", "inventory_item_movements: ค่าเริ่มต้น 20 + truncated · limit 999 ⇒ 50", (mv.เคลื่อนไหว as unknown[]).length === 20 && mv.truncated === true && (mv99.เคลื่อนไหว as unknown[]).length === 50, "20/50", `${(mv.เคลื่อนไหว as unknown[]).length}/${(mv99.เคลื่อนไหว as unknown[]).length}`);
     const cl = p(await run(ownerA, A.tid, "coupon_list", {}));
     const clP = p(await run(ownerA, A.tid, "coupon_list", { includePersonal: true }));
-    chk("R5.8", "coupon_list ซ่อนโค้ดเฉพาะคนเป็นค่าเริ่มต้น (บอกจำนวนที่ซ่อน) · includePersonal = แสดง", (cl.คูปอง as unknown[]).length === 1 && cl.โค้ดเฉพาะคนที่ซ่อนไว้ === 1 && (clP.คูปอง as unknown[]).length === 2, "1/2", `${(cl.คูปอง as unknown[]).length}/${(clP.คูปอง as unknown[]).length}`);
+    chk("R5.8", "coupon_list ซ่อนโค้ดเฉพาะคนเป็นค่าเริ่มต้น (บอกจำนวนที่ซ่อน) · includePersonal = แสดงแถวแต่โค้ดปิดบัง · โค้ดทั่วไปเต็ม", (cl.คูปอง as unknown[]).length === 1 && cl.โค้ดเฉพาะคนที่ซ่อนไว้ === 1 && (clP.คูปอง as unknown[]).length === 2 && !JSON.stringify(clP).includes(`APERSONAL${stamp}`.toUpperCase()) && JSON.stringify(clP).includes(A.coupon), "1/2", `${(cl.คูปอง as unknown[]).length}/${(clP.คูปอง as unknown[]).length}`);
     const ok = p(await run(ownerA, A.tid, "coupon_validate", { code: A.coupon, amountBaht: 500 }));
     const low = p(await run(ownerA, A.tid, "coupon_validate", { code: A.coupon, amountBaht: 50 }));
     const used = await prisma.coupon.findFirst({ where: { tenantId: A.tid, code: A.coupon }, select: { usedCount: true } });
@@ -477,7 +477,7 @@ if (lag.length > 0) {
     const ga = p(await run(ownerA, A.tid, "booking_get_appointment", { appointmentId: dep.id }));
     const md = ga.มัดจำ as Record<string, unknown> | undefined;
     chk("R7.3", "booking_get_appointment นัดมีมัดจำ 100 บาท = คืนก้อนมัดจำ (สถานะ + ยอดต้องจ่าย 100)", !!md && (md.ต้องจ่ายบาท === 100 || md.ยอดบาท === 100) && typeof (md.สถานะ ?? md.ยอดบาท) !== "undefined", "มัดจำ 100", JSON.stringify(ga).slice(0, 300));
-    // R7.4 โค้ดเฉพาะคน: ไม่มี member.promo.manage = ซ่อน (นับอย่างเดียว) · มี = เห็น · คีย์กลาง = ซ่อน · coupon_get โค้ดเฉพาะคน = ปฏิเสธพร้อมเหตุผล
+    // R7.4 โค้ดเฉพาะคน: ไม่มี member.promo.manage = ซ่อน (นับอย่างเดียว) · มี = เห็นแถวแต่โค้ดปิดบัง (AI ไม่ได้โค้ดเต็มแม้มีสิทธิ์) · คีย์กลาง = ซ่อน · coupon_get โค้ดเฉพาะคน = ปฏิเสธพร้อมเหตุผล
     const personalCode = `APERSONAL${stamp}`.toUpperCase();
     const staffNo = member(A.tid, "u-promo-no", { role: "STAFF", unitAccess: ["*"], permissions: {} });
     const staffYes = member(A.tid, "u-promo-yes", { role: "STAFF", unitAccess: ["*"], permissions: { "member.promo.manage": true } });
@@ -486,8 +486,8 @@ if (lag.length > 0) {
     const lKey = p(await run(generalKey, A.tid, "coupon_list", { includePersonal: true }));
     const gNo = await run(staffNo, A.tid, "coupon_get", { code: personalCode });
     const gYes = await run(staffYes, A.tid, "coupon_get", { code: personalCode });
-    chk("R7.4", "โค้ดเฉพาะคน: ไม่มี member.promo.manage/คีย์กลาง = ซ่อน (นับ 1) · มี = เห็น · coupon_get = ปฏิเสธพร้อมเหตุผล/เห็น",
-      !JSON.stringify(lNo).includes(personalCode) && lNo.โค้ดเฉพาะคนที่ซ่อนไว้ === 1 && lYes.includes(personalCode) && !JSON.stringify(lKey).includes(personalCode) && isErr(gNo) && gNo.includes("member.promo.manage") && !isErr(gYes) && gYes.includes(personalCode),
+    chk("R7.4", "โค้ดเฉพาะคน: ไม่มี member.promo.manage/คีย์กลาง = ซ่อน (นับ 1) · มี = เห็นแถว โค้ดปิดบัง (AP***) · coupon_get = ปฏิเสธพร้อมเหตุผล/เห็นแบบปิดบัง",
+      !JSON.stringify(lNo).includes(personalCode) && lNo.โค้ดเฉพาะคนที่ซ่อนไว้ === 1 && !lYes.includes(personalCode) && lYes.includes('"AP***"') && lYes.includes("APERSONAL") && !JSON.stringify(lKey).includes(personalCode) && isErr(gNo) && gNo.includes("member.promo.manage") && !isErr(gYes) && !gYes.includes(personalCode) && gYes.includes('"AP***"'),
       "ตามนั้น", `${JSON.stringify(lNo).slice(0, 100)} | ${lYes.slice(0, 80)} | ${gNo.slice(0, 100)} | ${gYes.slice(0, 80)}`);
     // R7.4b (fix M1) q กรองหลังตัดโค้ดเฉพาะคน: ตัวนับที่ซ่อนไม่ขึ้นกับ q (เดาโค้ดทีละตัวอักษรจากตัวนับไม่ได้) · q ที่ตรงโค้ดเฉพาะคนไม่คืนแถว
     const probes = [personalCode.slice(0, 3), personalCode.slice(0, 6), personalCode, "QQ-NO-MATCH-ZZ"].map((q) => q.toLowerCase());
@@ -497,6 +497,11 @@ if (lag.length > 0) {
     chk("R7.4b", "coupon_list: q ไม่เปลี่ยนตัวนับโค้ดเฉพาะคนที่ซ่อน (= ยอดรวมไม่กรอง) · q ที่ตรงโค้ดเฉพาะคนไม่คืนแถวโค้ดนั้น",
       counts.every((n) => n === qAll.โค้ดเฉพาะคนที่ซ่อนไว้) && counts[0] === 1 && qOut.every((o) => !JSON.stringify(o).includes(personalCode)),
       "เท่ากันทุก q", JSON.stringify({ counts, all: qAll.โค้ดเฉพาะคนที่ซ่อนไว้ }));
+    // R7.4c ผู้มีสิทธิ์ก็ไล่เดาโค้ดเฉพาะคนด้วย q บางส่วนไม่ได้ · ส่งเต็มโค้ด = เจอแถว (โค้ดปิดบัง) — บางส่วนที่ไม่อยู่ในชื่อคูปองเท่านั้น
+    const qPart = p(await run(staffYes, A.tid, "coupon_list", { q: personalCode.slice(-6), includePersonal: true }));
+    const qFull = await run(staffYes, A.tid, "coupon_list", { q: personalCode, includePersonal: true });
+    chk("R7.4c", "coupon_list (มีสิทธิ์): q = ท้ายโค้ดเฉพาะคน ไม่เจอแถวนั้น · q = เต็มโค้ด เจอ 1 แถวแบบปิดบัง",
+      !JSON.stringify(qPart).includes("โค้ดเฉพาะคน\":true") && qFull.includes("โค้ดเฉพาะคน\":true") && !qFull.includes(personalCode), "ตามนั้น", `${JSON.stringify(qPart).slice(0, 150)} | ${qFull.slice(0, 150)}`);
     // R7.5c (fix 9) คำตอบที่ชี้ต้นเธรดนี้แต่อยู่ห้องอื่น (เขียนตรงในฐาน — ทางปกติสร้างไม่ได้) ไม่หลุดเข้าเธรด
     await prisma.meetingMessage.create({ data: { tenantId: A.tid, systemId: A.meetSys, channelId: A.pubCh, authorUserId: "u-in-A", body: "XCHAN-REPLY", threadParentId: A.privMsg } });
     // R7.5 เธรด Meeting มีเพดาน 50 + บอกจำนวนทั้งหมด
