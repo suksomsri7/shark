@@ -13,6 +13,8 @@ import * as deals from "../../deals";
 import { ACTIVITY_STATUSES, ACTIVITY_TYPES } from "../../activities-shared";
 import { crmActorOf, crmCtxOf } from "../actor";
 import { defineCrmOp, type ApiOp } from "../op";
+import { activityPage } from "./activities";
+import { withNextActivity } from "./deals";
 import { cursor, idStr, optText, take, text } from "../schema";
 
 const staleDeals = defineCrmOp({
@@ -38,7 +40,7 @@ const staleDeals = defineCrmOp({
       cursor: input.cursor ?? null,
       pageSize: input.take ?? 50,
     });
-    return { items: r.items, nextCursor: r.nextCursor };
+    return { items: await withNextActivity(actor, r.items), nextCursor: r.nextCursor };
   },
 });
 
@@ -76,7 +78,7 @@ const activitiesDue = defineCrmOp({
       cursor: input.cursor ?? null,
       pageSize: input.take ?? 50,
     });
-    return { items: r.items, nextCursor: r.nextCursor };
+    return activityPage(actor, r);
   },
 });
 

@@ -456,7 +456,7 @@ try {
     const n0 = await P.crmContactConsent.count({ where: { tenantId: A.tid, contactId: contact } });
     const twice = await exec(A.tid, ownerA, String(con.proposalId));
     const rowC = await P.crmContactConsent.findFirst({ where: { tenantId: A.tid, contactId: contact, channel: "EMAIL" }, orderBy: { createdAt: "desc" } });
-    chk("AICC-S8.4", "ความยินยอม: การ์ดบอกช่องทาง + ถอน/ให้ · ยืนยันชั้นเดียวไม่มีผล · ครบสองชั้นจึงบันทึกในนามพนักงาน", conSum.includes("EMAIL") && conSum.includes("ถอน") && !once.ok && n0 === 0 && twice.ok && rowC?.granted === false && rowC?.source === "STAFF", "มีผล", JSON.stringify({ conSum, once, n0, twice, rowC }));
+    chk("AICC-S8.4", "ความยินยอม: การ์ดบอกช่องทาง + ถอน/ให้ · ยืนยันชั้นเดียวไม่มีผล · ครบสองชั้นจึงบันทึก ที่มา = API (มติ 26 ธ.ค. ข้อ 16 · เดิม STAFF)", conSum.includes("EMAIL") && conSum.includes("ถอน") && !once.ok && n0 === 0 && twice.ok && rowC?.granted === false && rowC?.source === "API", "มีผล", JSON.stringify({ conSum, once, n0, twice, rowC }));
     const p2 = await P.crmPipeline.create({ data: { tenantId: A.tid, systemId: A.crm, name: `สายสอง ${TAG}`, stages: { create: STD.map((x, i) => ({ tenantId: A.tid, systemId: A.crm, sortOrder: i, ...x })) } } });
     const dOpen = (await P.crmDeal.create({ data: { tenantId: A.tid, systemId: A.crm, pipelineId: A.pipe, stageId: A.stages[0], contactId: contact, title: `ดีลย้ายสาย ${TAG}`, valueSatang: 100_000, kind: "OPEN", ownerUserId: rep.id, collaboratorUserIds: [] } })).id as string;
     const prop = await run(A.tid, rep, "crm_set_deal_pipeline", { dealId: dOpen, pipelineId: p2.id });

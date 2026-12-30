@@ -19,7 +19,7 @@ const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !
 
 const CONTACT_KEYS = ["phone", "email", "lineUserId"];
 /** ร้านตั้งช่องติดต่อของลูกค้า/บริษัทเป็นข้อมูลอ่อนไหว และคนนี้ไม่อยู่ในนโยบายที่ดูได้ */
-async function contactHidden(actor: ApiActor): Promise<boolean> {
+export async function contactHidden(actor: ApiActor): Promise<boolean> {
   const [c, a] = [crmCtxOf(actor), crmActorOf(actor)];
   const hidden = await Promise.all([hiddenFieldKeys(c, "contact", a), hiddenFieldKeys(c, "company", a)]).then((x) => x.flat(), () => CONTACT_KEYS);
   return hidden.some((k) => CONTACT_KEYS.includes(k));
@@ -60,6 +60,13 @@ export const dealAsOnWeb: Filter = async (data, ctx) => {
  */
 export const searchWhatIsShown: AppGuard = async ({ actor, input }) => {
   if (input.q && (await contactHidden(actor))) searchNamesOnly(actor);
+};
+
+/** native C2b ▸ กรองกิจกรรมด้วยลูกค้า/ดีลที่มองไม่เห็น = 404 เหมือนเปิดรายตัว (บริการ/เว็บ/คีย์ REST ยังคืนรายการว่าง) ◂ */
+export const aboutSomethingSeen: AppGuard = async ({ actor, input }) => {
+  const [c, a] = [crmCtxOf(actor), crmActorOf(actor)];
+  if (typeof input.contactId === "string" && !(await canSee(c, a, "CONTACT", input.contactId))) throw crmApiError(404, "not_found", "ไม่พบลูกค้าคนนี้ในระบบ CRM นี้", "The contact was not found in this CRM system.");
+  if (typeof input.dealId === "string" && !(await canSee(c, a, "DEAL", input.dealId))) throw crmApiError(404, "not_found", "ไม่พบดีลนี้ในระบบ CRM นี้", "The deal was not found in this CRM system.");
 };
 
 const FOUND_KEYS = [
