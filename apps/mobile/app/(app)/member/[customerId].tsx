@@ -9,7 +9,7 @@ import { SheetLayer, useHeldWide, useSheetSlot } from "@/src/components/member/s
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { MemberDetail, type Hold } from "@/src/features/member/Detail";
 import { mbErrorText } from "@/src/features/member/api";
-import { SameShop } from "@/src/features/member/shop";
+import { SameShop, useKeepShop } from "@/src/features/member/shop";
 import { useMbT } from "@/src/features/member/strings";
 import { useMemberSystem } from "@/src/features/member/util";
 import { StyleSheet, View } from "react-native";
@@ -28,11 +28,13 @@ function MemberDetailBody() {
   const t = useMbT();
   const s = useMemberSystem(sys ? String(sys) : undefined);
   const [wide, setHeld] = useHeldWide();
+  const keep = useKeepShop();
   const opened = useRef(false); // เคยเปิดแผ่นแล้ว: จอถูกสร้างใหม่ห้ามเปิดแผ่นจากลิงก์ซ้ำ
   const onHold = useCallback((h: Hold) => {
     if (h) opened.current = true;
     setHeld(!!h);
-  }, [setHeld]);
+    keep(!!h); // แผ่น/แถบย้อนกลับเปิดอยู่: สลับร้านห้ามถอดจอนี้
+  }, [setHeld, keep]);
   const slot = useSheetSlot();
   const back = () => (router.canGoBack() ? router.back() : router.replace("/member"));
   const screen = (

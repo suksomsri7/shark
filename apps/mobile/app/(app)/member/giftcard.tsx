@@ -7,7 +7,7 @@ import { AiryScreen } from "@/src/components/airy";
 import { SheetLayer, useHeldWide, useSheetSlot } from "@/src/components/member/sheetLayer";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { GiftCards } from "@/src/features/member/giftcards";
-import { SameShop } from "@/src/features/member/shop";
+import { SameShop, useKeepShop } from "@/src/features/member/shop";
 
 export default function GiftCardScreen() {
   return (
@@ -21,11 +21,13 @@ function GiftCardBody() {
   const { sys, customerId, open, card, masked } = useLocalSearchParams<{ sys?: string; customerId?: string; open?: string; card?: string; masked?: string }>();
   const router = useRouter();
   const [wide, setHeld] = useHeldWide();
+  const keep = useKeepShop();
   const opened = useRef(false); // เคยเปิดแผ่นแล้วในรอบนี้
   const onHold = useCallback((v: boolean) => {
     if (v) opened.current = true;
     setHeld(v);
-  }, [setHeld]);
+    keep(v); // แผ่นเปิดอยู่ (รวมกำลังออกบัตร · PIN แสดงอยู่): สลับร้านห้ามถอดจอนี้
+  }, [setHeld, keep]);
   const slot = useSheetSlot();
   const [locked, setLocked] = useState(false); // กำลังออกบัตร/PIN แสดงอยู่ = ปัดกลับไม่ได้ (PIN มีครั้งเดียว)
   return (

@@ -10,7 +10,7 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinFind, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type Pinned, type Redemption } from "@/src/features/member/api";
-import { SameShop } from "@/src/features/member/shop";
+import { SameShop, useKeepShop } from "@/src/features/member/shop";
 import { useMbT } from "@/src/features/member/strings";
 import { fmtNum, useMemberSystem, useUnits, useWhen } from "@/src/features/member/util";
 import { type } from "@/src/theme/tokens";
@@ -46,6 +46,11 @@ function FulfilBody() {
   const [text, setText] = useState("");
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const keep = useKeepShop();
+  useEffect(() => {
+    keep(busy); // กำลังส่งมอบ/ยกเลิก: สลับร้านห้ามถอดจอนี้จนกว่าคำตอบจะมา
+    return () => keep(false);
+  }, [busy, keep]);
   const [asking, setAsking] = useState(false); // กล่องยืนยันยกเลิกการแลก (อยู่ท้ายจอ เห็นทั้งกล่องและปุ่มเสมอ)
   const [toast, setToast] = useState<string | null>(null);
   const units = useUnits(systemId);

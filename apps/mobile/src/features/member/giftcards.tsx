@@ -28,7 +28,10 @@ export function GiftCards({ sys, customerId, openSell, pinCard, auto: first, wid
   const { c } = useTheme();
   const t = useMbT();
   const day = useDay();
-  const s = useMemberSystem(sys);
+  // จอนี้เป็นของร้านเดียว: หาระบบเจอแล้วใช้ใบนั้นตลอด (สลับร้าน = ห้ามไปหาใบของร้านใหม่ — จอจะกลับไป "กำลังโหลด" แล้ว PIN ที่แสดงอยู่หาย)
+  const own = useRef(sys);
+  const s = useMemberSystem(own.current);
+  if (s.systemId) own.current ??= s.systemId;
   const systemId = s.systemId;
   const openWeb = useOpenAsWeb(systemId);
   const units = useUnits(systemId);

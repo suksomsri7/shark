@@ -32,6 +32,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   const t = useMbT();
   const router = useRouter();
   const { activeTenantId, user } = useAuth();
+  const [shopId] = useState(activeTenantId); // จอ/แผงนี้เป็นของร้านเดียว (ด่าน SameShop · key ของหน้าแรก) — สลับร้านชั่วคราวห้ามล้างแผ่นและผลที่เปิดค้าง
   const openWeb = useOpenAsWeb(systemId);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -67,9 +68,9 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     setError(null);
     dataRef.current = { m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], progOk: p.status === "fulfilled", cards: k.status === "fulfilled" ? k.value : [] };
     setData({ m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], progOk: p.status === "fulfilled", cards: k.status === "fulfilled" ? k.value : [] });
-    void pushRecent(recentScope(user?.id, activeTenantId, systemId), id);
+    void pushRecent(recentScope(user?.id, shopId, systemId), id);
     return ok;
-  }, [systemId, id, activeTenantId, user?.id]);
+  }, [systemId, id, shopId, user?.id]);
 
   useEffect(() => {
     setData(null);

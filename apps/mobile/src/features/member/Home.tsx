@@ -10,7 +10,7 @@ import { AddFab, Avatar, Empty, GhostButton, Heading, List, MbTopBar, Msg, Row }
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
-import { isDenied, isHidden, mbErrorText, memberApi, memberSystemId, type MemberRow } from "./api";
+import { isDenied, isHidden, isNoScope, isShopRefused, isSysMismatch, mbErrorText, memberApi, memberSystemId, type MemberRow } from "./api";
 import { useMbT } from "./strings";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { clearEarnDenied } from "./api";
@@ -33,7 +33,7 @@ const CAMERA = loadCamera();
 const NO_OUTLINE = { outlineStyle: "none" } as object;
 const QR_PREFIX = "SHARK-MC:";
 
-export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, onBack, refreshKey = 0, sheetOpen = false }: { /** แท็บเล็ต: ความกว้างของคอลัมน์รายการ (listColumn) · อยู่ที่เดิมเสมอ · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; /** แท็บเล็ต: แผ่นของคนในแผงเปิดอยู่ (ผลสแกนที่มาช้าห้ามสลับแผง) */ sheetOpen?: boolean; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
+export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, onBack, refreshKey = 0, sheetOpen = false, onSys }: { /** เซิร์ฟเวอร์ตอบแล้วว่าระบบใน `sys` เป็นของร้านนี้ (true) หรือของร้านอื่น (false ⇒ ผู้เรียกทิ้ง `sys` แล้วจอหาระบบของร้านนี้เอง) */ onSys?: (tenantId: string | null, mine: boolean) => void; /** แท็บเล็ต: ความกว้างของคอลัมน์รายการ (listColumn) · อยู่ที่เดิมเสมอ · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; /** แท็บเล็ต: แผ่นของคนในแผงเปิดอยู่ (ผลสแกนที่มาช้าห้ามสลับแผง) */ sheetOpen?: boolean; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const { activeTenantId, user } = useAuth();
@@ -65,10 +65,16 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     const [r, p] = await Promise.allSettled([memberApi.brief(systemId, ids), memberApi.pending(systemId)]);
     // ไม่มีสิทธิ์อ่านสมาชิก = บอกตรง ๆ · ยังไม่เคยเปิดใคร = brief ไม่ได้ถามเซิร์ฟเวอร์ ⇒ ถามด้วยคำสั่งอ่านเบา (สิทธิ์เดียวกัน) เฉพาะเมื่อรายการแลกถูกปฏิเสธด้วย
     //   (มีสิทธิ์สมาชิกแต่ไม่มีสิทธิ์รายการแลก = ผ่าน ใช้จอได้ตามเดิม · ถามไม่สำเร็จด้วยเหตุอื่น = ไม่ตัดสินว่าไม่มีสิทธิ์)
-    let denied: unknown = r.status === "rejected" && isDenied(r.reason) ? r.reason : null;
-    if (ids.length === 0 && p.status === "rejected" && isDenied(p.reason)) denied = await memberApi.units(systemId).then(() => null, (e) => (isDenied(e) ? e : null)); // op units.mine
+    let denied: unknown = r.status === "rejected" && isNoScope(r.reason) ? r.reason : null;
+    if (ids.length === 0 && p.status === "rejected" && isNoScope(p.reason)) denied = await memberApi.units(systemId).then(() => null, (e) => (isNoScope(e) ? e : null)); // op units.mine
     if (my !== seq.current) return;
-    if (denied) return setError(denied);
+    // 403 ที่ไม่ใช่เรื่องสิทธิ์: `sys` เป็นของร้านอื่น (หน้านี้ค้างจากก่อนสลับร้าน) · ร้านถูกระงับ/ถูกถอดจากร้าน
+    const why: unknown[] = [r, p].flatMap((x) => (x.status === "rejected" ? [x.reason] : []));
+    const wrong = why.find(isSysMismatch);
+    if (sys && wrong) onSys?.(activeTenantId, false);
+    else if (sys && (p.status === "fulfilled" || why.some(isNoScope))) onSys?.(activeTenantId, true);
+    const refused = denied ?? wrong ?? why.find(isShopRefused);
+    if (refused) return setError(refused);
     if (r.status === "rejected" && p.status === "rejected" && !isHidden(p.reason)) {
       setError(r.reason);
       return;
@@ -79,7 +85,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     // brief ไม่รับประกันลำดับ — เรียงตามลำดับที่เปิดล่าสุด
     setRecent(r.status === "fulfilled" ? ids.map((i) => r.value.find((x) => x.id === i)).filter((x): x is MemberRow => !!x) : []);
     setPending(p.status === "fulfilled" ? p.value.length : null);
-  }, [systemId, activeTenantId, user?.id]);
+  }, [sys, systemId, activeTenantId, user?.id, onSys]);
   useFocusEffect(
     useCallback(() => {
       void loadHome();
@@ -89,7 +95,9 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
   const scanSeq = useRef(0);
   const sheetRef = useRef(sheetOpen);
   sheetRef.current = sheetOpen;
-  useFocusEffect(useCallback(() => () => void scanSeq.current++, []));
+  const [looking, setLooking] = useState(false); // ถามเซิร์ฟเวอร์ว่าเป็นบัตรของใคร
+  const dropScan = useCallback(() => (scanSeq.current++, setLooking(false)), []);
+  useFocusEffect(useCallback(() => () => void dropScan(), [dropScan]));
 
   useEffect(() => {
     if (refreshKey > 0) void loadHome();
@@ -127,12 +135,14 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     if (!token || !systemId) return;
     const my = ++scanSeq.current;
     const late = () => my !== scanSeq.current || sheetRef.current;
+    setLooking(true);
+    setMsg(null);
     try {
       const r = await memberApi.scan(token.startsWith(QR_PREFIX) ? token : `${QR_PREFIX}${token}`);
       // คำตอบของการสแกนไม่บอกว่าเป็นของระบบใบไหน (ใช้ใบแรกของร้านเสมอ) ⇒ ถามว่าระบบของจอนี้มีคนนี้ไหม ก่อนเปิดแล้วเจอ "ไม่พบ" · ถามไม่สำเร็จ = เปิดตามเดิม
       const here = await memberApi.brief(systemId, [r.id]).then((x) => x.length > 0, () => true); // op members.brief
       if (late()) return;
-      if (!here) return setMsg(t("scanOtherSys"));
+      if (!here) return setMsg(t("scanOtherMember"));
       setMsg(null);
       setQ("");
       onOpen(r.id, systemId);
@@ -142,6 +152,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
       if (late()) return;
       setMsg(first && first !== systemId ? `${mbErrorText(e)} · ${t("scanOtherSys")}` : mbErrorText(e));
     } finally {
+      if (my === scanSeq.current) setLooking(false);
       lock.current = false;
     }
   }
@@ -167,7 +178,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     }
   }
 
-  const denied = isDenied(error); // ไม่มีสิทธิ์อ่านสมาชิก: เหลือข้อความ + เมนู ⋯ (เปิดแบบเว็บ)
+  const denied = isDenied(error); // ถูกปฏิเสธทั้งจอ: เหลือข้อความ (เหตุจริง: ไม่มีสิทธิ์ · ร้านถูกระงับ · ระบบของร้านอื่น) + เมนู ⋯ (เปิดแบบเว็บ)
   const bar = (
     <Animated.View style={col}>
       <MbTopBar
@@ -205,7 +216,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
   }
 
   const showResults = !denied && q.trim().length >= 2;
-  const open = (m: MemberRow) => (scanSeq.current++, onOpen(m.id, systemId));
+  const open = (m: MemberRow) => (dropScan(), onOpen(m.id, systemId));
   const CameraView = CAMERA?.View;
   return (
     <View style={styles.fill}>
@@ -239,7 +250,8 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
       <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (clearEarnDenied(), setRefreshing(true), await loadHome(), setRefreshing(false))} tintColor={c.textMuted} />}>
         <Animated.View style={[styles.page, col]}>
         <Msg testID="member.home.msg" text={msg} tone="bad" />
-        {error && !showResults ? <LoadError testID="member.home.load-error" denied={denied} message={denied ? t("denied") : mbErrorText(error)} onRetry={() => void loadHome()} /> : null}
+        {looking ? <Loading testID="member.home.scan-looking" label={t("scanLooking")} /> : null}
+        {error && !showResults ? <LoadError testID="member.home.load-error" denied={denied && !isSysMismatch(error)} message={mbErrorText(error)} onRetry={() => void loadHome()} /> : null}
         {showResults ? (
           <>
             {searching && !results ? <Loading testID="member.home.searching" label={t("loading")} /> : null}
