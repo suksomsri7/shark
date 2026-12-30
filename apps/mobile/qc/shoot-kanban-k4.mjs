@@ -1684,7 +1684,7 @@ const NOTE7I = "kanban.due.remind-note", shut7i = [{ tap: "kanban.field.sheet-di
 /** พิมพ์ → ส่งไม่ถึง → ปิดแผ่น → คนอื่นกรอก → เปิดแผ่นใหม่ → บันทึก */
 const kept7i = [...fop("fa"), { fill: ["kanban.field.input", "081-111-2222"] }, { tap: "kanban.field.save" }, { wait: "kanban.board-menu.error" }, { sleep: 300 }, ...shut7i, take7i(), { fail7: { "PUT /cards/r1/fields/fa": null } }, { sleep: 500 }, { tap: "kanban.card.field.fa" }, { wait: "kanban.field.sheet" }, { sleep: 400 }, { tap: "kanban.field.save" }, { sleep: 1300 }];
 const jot7i = [{ wait: "kanban.home.add" }, { sleep: 900 }, { tap: "kanban.home.add" }, { fill: ["kanban.quick.title", "ซื้อเชือกใหม่"] }, { sleep: 300 }, { tap: "kanban.quick.save" }, { wait: "kanban.quick.error" }, { sleep: 700 }, { tap: "kanban.quick.save" }, { gone: "kanban.quick.sheet" }, { sleep: 700 }];
-const JOT7I = { k7e: true, srv7e: "next", seed7e: "k7f", now: undefined, route: H, place: PLACE, fail: { "POST /boards/b1/cards": "lost1" } };
+const JOT7I = { k7e: true, k7f: true, k7h: true, srv7e: "next", seed7e: "k7h", route: H, place: PLACE, fail: { "POST /boards/b1/cards": "lost1" } };
 const K7IR = [
   ...looks("kid", { ...CARD7I, seed7e: "k7g-kid", writes: [], expect: "อาจไม่มีใบเตือน", steps: duRem }), { name: "kid-360", ...C360(CARD7I), seed7e: "k7g-kid", expect: "อาจไม่มีใบเตือน", steps: duRem }, { name: "kid-360-en", ...C360(CARD7I), lang: "en", seed7e: "k7g-kid", steps: duRem },
   { name: "kid-late", ...CARD7I, seed7e: "k7g-kid", now: "2026-12-23T19:30:00+07:00", writes: [], absent: [NOTE7I], steps: duRem },

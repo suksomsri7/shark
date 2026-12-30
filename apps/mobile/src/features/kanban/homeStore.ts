@@ -607,6 +607,7 @@ export class HomeStore {
     } catch (e) {
       // รายละเอียดต้องมีสิทธิ์แก้การ์ดด้วย — ขาดข้อนั้นไม่ได้แปลว่าเพิ่มไม่ได้
       if (statusOf(e) === 403 && !(task.description && codeOf(e) === "scope_missing")) this.deny("add", to?.boardId ?? null, e);
+      if (unanswered(e)) this.stale.add(sect); // อาจลงไปแล้ว: รายการตามของจริง และกดซ้ำแล้วรู้ว่าเป็นใบเดิมแม้หัวคำตอบหาย
       throw e;
     } finally {
       this.end([sect]);
