@@ -1416,45 +1416,38 @@ export async function setLines(ctx: DealsCtx, actor: MemberActor, dealId: string
     need(a, DEAL_KEY.lines);
     const c = await checkLinesOrThrow(ctx, input?.lines, input?.discountBp ?? 0);
     if (pre.kind !== "OPEN") throw fail("VALIDATION", CLOSED_MSG);
-    await assertLinesAsSeen(prisma, pre, opts.expected); // ก่อนยื่นคำขอใด ๆ · ตรวจซ้ำใต้ล็อกแถวดีล (native C2b)
     const cap = discountCapOf(a);
     const over = c.dealDiscountBp > cap || c.lines.some((l) => l.discountBp > cap);
-    if (over) {
-      const submission = newSeq();
-      const gross = c.lines.reduce((s, l) => s + lineGrossSatang(l), 0);
-      // CRM C5.4-C ▸ L2-m3: ส่วนลดรวมเกิน Int ของ ApprovalRequest.amountSatang ได้ (200 บรรทัด × ≤ 2e9 ก่อนลด) ⇒ ตัดที่เพดาน Int
-      //   (เกณฑ์ของสายอนุมัติเป็น Int ⇒ ตัดสินเหมือนยอดจริงทุกกรณี) + ธง `approvalAmountCapped` + ยอดจริงในแถว audit ด้านล่าง ◂
-      const discountSatang = Math.max(0, gross - c.valueSatang);
-      const approvalAmountCapped = discountSatang > APPROVAL_AMOUNT_MAX;
-      const sub = await (await approvalFacade()).submitForApproval(
-        { tenantId: ctx.tenantId },
-        { entityType: "crm.discount", entityId: `${pre.id}:${submission}`, systemId: ctx.systemId, amountSatang: Math.min(APPROVAL_AMOUNT_MAX, discountSatang), requestedById: a.userId },
-      );
-      if ("requestId" in sub) {
-        const requestId = sub.requestId;
-        const row = await withDealLocks(ctx, a, dealId, {}, async (tx, deal) => {
-          if (deal.kind !== "OPEN") throw fail("VALIDATION", CLOSED_MSG);
-          await assertLinesAsSeen(tx, deal, opts.expected);
-          const r = await tx.crmDeal.update({
-            where: { id: deal.id },
-            data: { pendingLines: { lines: c.lines, discountBp: c.dealDiscountBp } as unknown as Prisma.InputJsonValue, pendingApprovalRequestId: requestId },
-          });
-          await emitDeal(tx, ctx, EVT.updated, deal.id, submission, { dealId: deal.id, changedKeys: ["pendingLines"], approvalRequestId: requestId });
-          return r;
-        }).catch(async (e: unknown) => {
-          // native C2b ▸ คนอื่นแก้แทรกหลังยื่น: ไม่มีอะไรถูกพักไว้ ⇒ ถอนคำขอที่เพิ่งยื่น ◂
-          if (e instanceof DealsError && e.current) await (await approvalFacade()).cancelRequest({ tenantId: ctx.tenantId }, requestId);
-          throw e;
-        });
-        await audit(ctx, "crm.deal.lines.pending", row.id, { after: { approvalRequestId: requestId, lines: c.lines.length, valueSatang: c.valueSatang, discountBp: c.dealDiscountBp, discountSatang, ...(approvalAmountCapped ? { approvalAmountCapped: true } : {}) } });
-        return { status: "APPROVAL_REQUIRED", approvalRequestId: requestId, deal: toDto(row) };
-      }
-    }
-    const row = await withDealLocks(ctx, a, dealId, {}, async (tx, deal) => {
+    const submission = newSeq();
+    const gross = c.lines.reduce((s, l) => s + lineGrossSatang(l), 0);
+    // CRM C5.4-C ▸ L2-m3: ส่วนลดรวมเกิน Int ของ ApprovalRequest.amountSatang ได้ (200 บรรทัด × ≤ 2e9 ก่อนลด) ⇒ ตัดที่เพดาน Int
+    //   (เกณฑ์ของสายอนุมัติเป็น Int ⇒ ตัดสินเหมือนยอดจริงทุกกรณี) + ธง `approvalAmountCapped` + ยอดจริงในแถว audit ด้านล่าง ◂
+    const discountSatang = Math.max(0, gross - c.valueSatang);
+    const approvalAmountCapped = discountSatang > APPROVAL_AMOUNT_MAX;
+    const approval = over ? await approvalFacade() : null;
+    const { row, requestId } = await withDealLocks(ctx, a, dealId, {}, async (tx, deal): Promise<{ row: CrmDeal; requestId: string | null }> => {
       if (deal.kind !== "OPEN") throw fail("VALIDATION", CLOSED_MSG);
-      await assertLinesAsSeen(tx, deal, opts.expected);
-      return applyLinesInTx(tx, ctx, deal, c.lines, c.dealDiscountBp, c.valueSatang, newSeq());
+      await assertLinesAsSeen(tx, deal, opts.expected); // ก่อนยื่นคำขอใด ๆ
+      // native C6 ▸ ยื่นคำขอใน tx เดียวกับการพักรายการ ⇒ ล้มด้วยเหตุใดก็ตามหลังยื่น = ไม่มีคำขอค้างในกล่องอนุมัติ (เดิมยื่นก่อนแล้วตามถอน) ◂
+      const sub = approval
+        ? await approval.submitForApproval(
+            { tenantId: ctx.tenantId },
+            { entityType: "crm.discount", entityId: `${deal.id}:${submission}`, systemId: ctx.systemId, amountSatang: Math.min(APPROVAL_AMOUNT_MAX, discountSatang), requestedById: a.userId },
+            { tx },
+          )
+        : null;
+      if (!sub || !("requestId" in sub)) return { row: await applyLinesInTx(tx, ctx, deal, c.lines, c.dealDiscountBp, c.valueSatang, submission), requestId: null };
+      const held = await tx.crmDeal.update({
+        where: { id: deal.id },
+        data: { pendingLines: { lines: c.lines, discountBp: c.dealDiscountBp } as unknown as Prisma.InputJsonValue, pendingApprovalRequestId: sub.requestId },
+      });
+      await emitDeal(tx, ctx, EVT.updated, deal.id, submission, { dealId: deal.id, changedKeys: ["pendingLines"], approvalRequestId: sub.requestId });
+      return { row: held, requestId: sub.requestId };
     });
+    if (requestId) {
+      await audit(ctx, "crm.deal.lines.pending", row.id, { after: { approvalRequestId: requestId, lines: c.lines.length, valueSatang: c.valueSatang, discountBp: c.dealDiscountBp, discountSatang, ...(approvalAmountCapped ? { approvalAmountCapped: true } : {}) } });
+      return { status: "APPROVAL_REQUIRED", approvalRequestId: requestId, deal: toDto(row) };
+    }
     await audit(ctx, "crm.deal.lines.set", row.id, { after: { lines: c.lines.length, valueSatang: row.valueSatang, discountBp: row.discountBp } });
     return { status: "APPLIED", deal: toDto(row) };
   } catch (e) {
