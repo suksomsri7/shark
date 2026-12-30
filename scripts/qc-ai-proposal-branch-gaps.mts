@@ -1366,7 +1366,7 @@ try {
     const seed = await confirm("u-owner", OWNER, "point_adjust", { delta: 5, memberCode: "mc-1", customerPhone: "0877000002" });
     chk("AIGAP2-12.03", "[คุม] ปรับแต้มด้วยรหัสที่มีจริง = คนตามรหัส", seed.ok && (await prisma.pointLedger.count({ where: { tenantId: tid, customerId: m1, delta: 5 } })) === 1 && (await moved()) === 1, seed);
     const before = await moved();
-    const bad = [];
+    const bad: Res[] = [];
     for (const [kind, base] of [["point_adjust", { delta: 7 }], ["reward_redeem", { rewardName: "แก้วน้ำ" }]] as const) {
       bad.push(await confirm("u-owner", OWNER, kind, { ...base, memberCode: "MC-999", customerPhone: "0877000001" }));
       bad.push(await confirm("u-owner", OWNER, kind, { ...base, memberCode: "MC-999", customerName: "สมาชิก1" }));
