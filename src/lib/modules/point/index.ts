@@ -101,6 +101,10 @@ export {
   reverseWithLots,
   /** POS P1.8 — คืนเงินบางส่วน: หักแต้มที่บิลให้ตามสัดส่วนยอดคืน (โมดูลแต้มคิดเอง · D5) */
   reversePartialEarn,
+  /** native M5a — แต้มที่คืนกลับไปแล้วของรายการที่ถูกยกเลิก */
+  refundedPointsOf,
+  /** วันหมดอายุของล็อตที่จะเปิดตอนนี้ — ผู้เรียกที่จะให้แต้มใน tx ของตัวเองต้องคิดไว้ก่อนเปิด tx (native M5a) */
+  lotExpiryFor,
   /** cron รายวัน: ตัดล็อตที่หมดอายุ (ctx = null คือทุกร้าน) */
   expireDue,
   /** ล็อตที่จะหมดอายุภายใน N วัน */
@@ -110,6 +114,13 @@ export {
   /** cron รายวัน: ยิง event แจ้งเตือนแต้มใกล้หมดอายุตาม remindDays */
   notifyExpiring,
 } from "./lots";
+
+/** native M5b — แต้มไม่พอสำหรับตัด (`burnFifo`) */
+export { PointShortError } from "./internal";
+
+// ── ให้แต้มจากยอดซื้อที่พนักงานกรอกเอง (native M5a) ──
+export type { EarnFromPurchaseInput, EarnFromPurchasePending, EarnFromPurchaseResult, PurchaseEarnRefusal } from "./purchase";
+export { earnFromPurchase, MAX_PURCHASE_SATANG, PurchaseEarnRefused } from "./purchase";
 
 // ── แต้ม v2: โอนระหว่างสมาชิก (M2.2 · พิมพ์เขียว §5.5 §11.4) ──
 export type { RequestTransferOtpResult, TransferPointsInput, TransferPointsResult } from "./transfer";

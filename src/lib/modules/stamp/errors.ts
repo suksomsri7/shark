@@ -40,3 +40,11 @@ export class StampStateError extends Error {
     this.name = "StampStateError";
   }
 }
+
+/** ตราบนใบไม่พอสำหรับแลก (native M5b: ผู้เรียกแยกเหตุได้โดยไม่ต้องอ่านข้อความ) */
+export class StampShortError extends StampStateError {
+  constructor(have: number, need: number) {
+    super(`ตราไม่พอสำหรับแลกรางวัลนี้ (มี ${have} ตรา ต้องใช้ ${need} ตรา) — สะสมเพิ่มก่อนแล้วลองใหม่`);
+    this.name = "StampShortError";
+  }
+}

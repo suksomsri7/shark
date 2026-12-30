@@ -27,6 +27,16 @@ import { briefFor, type MemberCtx } from "./profile";
 
 /** เพดานเดา PIN ของใบสแตมป์ต่อ (ผู้ใช้, ใบ) — AUDIT M4 */
 const PIN_RATE = { limit: 5, windowMs: 15 * 60_000 } as const;
+type PinTry = { tenantId: string; userId: string; cardId: string };
+const pinKeyOf = (a: PinTry): string => `member:staff-pin:${a.tenantId}:${a.userId || "unknown"}:${a.cardId}`;
+
+/** นับการลอง PIN 1 ครั้ง (ก่อนเทียบเสมอ) — เต็มเพดาน = จำนวนนาทีที่ต้องรอ · ลองได้ = null · ใช้ร่วมกับทางเข้าแอป (`api/app-loyalty.ts`) */
+export async function takeStaffPinAttempt(a: PinTry): Promise<number | null> {
+  const rl = await checkRateLimitDb(pinKeyOf(a), PIN_RATE);
+  return rl.ok ? null : Math.max(1, Math.ceil((rl.retryAfterSec ?? 60) / 60));
+}
+/** PIN ถูก = ล้างตัวนับ (คนพิมพ์พลาดครั้งสองครั้งไม่ถูกลงโทษข้ามกะ) */
+export const clearStaffPinAttempts = (a: PinTry): Promise<void> => resetRateLimitDb(pinKeyOf(a));
 
 // ───────────────────────── ชนิดข้อมูลที่แอปอ่าน (JSON) ─────────────────────────
 
@@ -222,15 +232,12 @@ export async function staffStamp(ctx: MemberCtx, actor: MemberActor, input: Staf
   // 🔴 AUDIT M4: เดิมอ่าน PIN จริงออกมาเทียบด้วย `!==` ที่นี่ และเดาได้ไม่จำกัดครั้ง
   //    ตอนนี้: (1) เพดานเดาต่อ (ผู้ใช้, ใบ) บนฐานข้อมูล — ทนข้าม instance เหมือนเพดานอื่นของโมดูล
   //            (2) การเทียบอยู่ในโมดูล stamp แบบ constant-time (`requireStaffPin`) — PIN ไม่ออกมาที่นี่เลย
-  const pinKey = card.pinRequired ? `member:staff-pin:${ctx.tenantId}:${actor.userId || "unknown"}:${cardId}` : null;
+  const pinTry: PinTry = { tenantId: ctx.tenantId, userId: actor.userId, cardId };
   if (card.pinRequired) {
     const pin = String(input?.pin ?? "").trim();
     if (!/^\d{4,6}$/.test(pin)) throw new MemberInputError("ใส่ PIN ของใบนี้ 4–6 หลักก่อนกดประทับ");
-    const rl = await checkRateLimitDb(pinKey!, PIN_RATE);
-    if (!rl.ok) {
-      const mins = Math.max(1, Math.ceil((rl.retryAfterSec ?? 60) / 60));
-      throw new MemberInputError(`ใส่ PIN ผิดหลายครั้งเกินไป — รออีกประมาณ ${mins} นาทีแล้วลองใหม่อีกครั้ง`);
-    }
+    const mins = await takeStaffPinAttempt(pinTry);
+    if (mins !== null) throw new MemberInputError(`ใส่ PIN ผิดหลายครั้งเกินไป — รออีกประมาณ ${mins} นาทีแล้วลองใหม่อีกครั้ง`);
   }
 
   // พนักงานที่ดูแลสาขาเดียว = ตรานี้เกิดที่สาขานั้น (ใบที่จำกัดสาขาจะตรวจได้ถูก) · ดูแลหลายสาขา/ทั้งร้าน = ไม่ระบุ
@@ -249,8 +256,7 @@ export async function staffStamp(ctx: MemberCtx, actor: MemberActor, input: Staf
     requireStaffPin: card.pinRequired,
     idempotencyKey: `mobile.stamp:${requestId}`,
   });
-  // PIN ถูก = ล้างตัวนับ (คนพิมพ์พลาดครั้งสองครั้งไม่ถูกลงโทษข้ามกะ)
-  if (pinKey) await resetRateLimitDb(pinKey);
+  if (card.pinRequired) await clearStaffPinAttempts(pinTry);
 
   const stamps = Math.min(r.stamps, card.slots);
   const left = Math.max(0, card.slots - stamps);
