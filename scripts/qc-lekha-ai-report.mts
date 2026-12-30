@@ -43,8 +43,9 @@ try {
   const sysA = await prisma.appSystem.create({ data: { tenantId: tA, type: "KANBAN", name: "บอร์ดลับของสมชาย" } as Any });
   const hrA = await prisma.appSystem.create({ data: { tenantId: tA, type: "HR", name: "บุคคล" } as Any });
   const sysB = await prisma.appSystem.create({ data: { tenantId: tB, type: "KANBAN", name: "บอร์ดร้านอื่น" } as Any });
-  const memA = await prisma.appSystem.create({ data: { tenantId: tA, type: "MEMBER", name: "สมาชิก" } as Any });
-  const cust = await prisma.customer.create({ data: { tenantId: tA, memberSystemId: memA.id, name: "คุณลับสุดยอด" } as Any }).catch(() => null);
+  const board = await prisma.kanbanBoard.create({ data: { tenantId: tA, systemId: sysA.id, name: "บอร์ดปิด", visibility: "PRIVATE" } as Any });
+  const col = await prisma.kanbanColumn.create({ data: { tenantId: tA, systemId: sysA.id, boardId: board.id, name: "ทำ" } as Any });
+  const card = await prisma.kanbanCard.create({ data: { tenantId: tA, systemId: sysA.id, boardId: board.id, columnId: col.id, title: "คุณลับสุดยอด" } as Any });
   const hdr = async (u: string, t: string) => ({ authorization: `Bearer ${(await auth.issueMobileToken(u)).token}`, "x-tenant-id": t, "content-type": "application/json" });
   const H = { staff: await hdr(U.staff, tA), owner: await hdr(U.owner, tA), s2: await hdr(U.s2, tA), other: await hdr(U.other, tB) };
   const js = async (r: Response) => ({ status: r.status, j: (await r.json().catch(() => ({}))) as Any });
@@ -77,6 +78,8 @@ try {
     const n0 = await nCases(tA);
     const bad = await Promise.all([{ command: SECRET_Q }, { screen: { ...SCREEN, title: SECRET_Q } }, { messages: [SECRET_Q] }, { shared: { command: SECRET_Q } }, { shared: { command: SECRET_Q, chosenByUser: false } }, { roomId: "x" }].map((ctx) => post(H.staff, { subject: "ทดสอบ", body: "ทดสอบ", context: { app: APP, ...ctx } })));
     chk("LAI-9.2a", "ส่งคำสั่ง/ชื่อหน้า/บทสนทนามาในข้อมูลประกอบโดยไม่มีเครื่องหมายว่าผู้ใช้เลือก = 400 ไม่เปิดเรื่อง", bad.every((r) => r.status === 400) && (await nCases(tA)) === n0, bad.map((r) => r.status));
+    const rm = await post(H.staff, { subject: "ทดสอบ", body: "ทดสอบ", roomId: "r1", context: { app: APP } });
+    chk("LAI-9.2e", "ส่งข้อมูลประกอบพร้อมผูกห้องเลขาเดิม = 400 (ทางนั้นบันทึกชุดฝึก)", rm.status === 400 && (await nCases(tA)) === n0, rm);
     const c = await prisma.aiConversation.create({ data: { tenantId: tA, title: "x" } as Any });
     await prisma.aiMessage.create({ data: { tenantId: tA, conversationId: c.id, role: "USER", content: SECRET_Q, authorUserId: U.staff } });
     await post(H.staff, { subject: "ปุ่มหาย", body: "ปุ่มหาย", context: { screen: SCREEN, app: APP } });
@@ -94,12 +97,10 @@ try {
     const bodyOf = async (h: Record<string, string>, context: Any, s: string) => { const r = await post(h, { subject: s, body: s, context }); return r.j.id ? (await msgs(r.j.id))[0]!.body : `ไม่สำเร็จ ${J(r)}`; };
     const x1 = await bodyOf(H.staff, { screen: { system: "KANBAN", systemId: sysB.id }, app: APP }, "ระบบร้านอื่น");
     chk("LAI-9.3a", "systemId ของร้านอื่น = ตัดทิ้ง เปิดเรื่องได้ตามปกติ", x1.startsWith("ระบบร้านอื่น") && x1.includes("2.0.0") && !x1.includes(sysB.id) && !x1.includes("KANBAN"), x1);
-    if (cust) {
-      const ent = { type: "MEMBER", id: cust.id };
-      const x2 = await bodyOf(H.staff, { screen: { ...SCREEN, entity: ent }, app: APP }, "ชิ้นที่ไม่มีสิทธิ์");
-      const x3 = await bodyOf(H.owner, { screen: { ...SCREEN, entity: ent }, app: APP }, "ชิ้นที่มีสิทธิ์");
-      chk("LAI-9.3b", "ชิ้นที่พนักงานไม่มีสิทธิ์เห็น = ไม่แนบ · เจ้าของ (มีสิทธิ์) = แนบชนิด+รหัส ไม่มีชื่อลูกค้า", !x2.includes(cust.id) && x3.includes(cust.id) && x3.includes("MEMBER") && !(x2 + x3).includes("ลับสุดยอด"), [x2, x3]);
-    } else chk("LAI-9.3b", "สร้างลูกค้าทดสอบไม่ได้", false);
+    const ent = { type: "KANBAN_CARD", id: card.id };
+    const x2 = await bodyOf(H.staff, { screen: { ...SCREEN, entity: ent }, app: APP }, "ชิ้นที่ไม่มีสิทธิ์");
+    const x3 = await bodyOf(H.owner, { screen: { ...SCREEN, entity: ent }, app: APP }, "ชิ้นที่มีสิทธิ์");
+    chk("LAI-9.3b", "ชิ้นที่พนักงานไม่มีสิทธิ์เห็น (การ์ดบอร์ดปิด) = ไม่แนบ · เจ้าของ = แนบชนิด+รหัส ไม่มีชื่อการ์ด", x2.startsWith("ชิ้น") && !x2.includes(card.id) && x3.includes(card.id) && x3.includes("KANBAN_CARD") && !(x2 + x3).includes("ลับสุดยอด"), [x2, x3]);
     const x4 = await bodyOf(H.staff, { screen: { route: "(app)/customers/0812345678", system: "คุณสมหญิง 0899999999" }, app: APP }, "ที่อยู่จอมีเบอร์");
     chk("LAI-9.3c", "ที่อยู่จอ/ชื่อระบบที่มีเบอร์หรือชื่อคน = ไม่หลุดเข้าเรื่อง", !/0812345678|0899999999|สมหญิง/.test(x4), x4);
     const x5 = await bodyOf(H.staff, { screen: { system: "HR", systemId: hrA.id }, app: APP, shared: { chosenByUser: true, command: "เงินเดือนสมชาย 35000 ไม่ถูก" } }, "จองานบุคคล");
@@ -180,12 +181,13 @@ try {
     const sent2 = await post(H.staff, { subject: u?.subject, body: u?.body, category: u?.category, context: { ...u?.context, app: APP, shared: { chosenByUser: true, command: u?.optional?.command } } });
     chk("LAI-9.7e", "ร่างไม่เขียนฐาน · ส่งร่างผ่านเส้นเปิดเรื่องได้ทั้งแนบและไม่แนบคำสั่ง (คนละคำสั่ง = คนละเรื่อง)", sent.status === 200 && sent2.status === 200 && sent.j.id !== sent2.j.id && (await nCases(tA)) === n0 + 2, [sent, sent2]);
   });
+  chk("LAI-9.9", "ไม่มีแถวชุดฝึกเดิม (AiFeedback/AiTrainingSample) จากการแจ้งปัญหา", (await P.aiFeedback.count({ where: { tenantId: { in: T } } })) === 0 && (await P.aiTrainingSample.count({ where: { tenantId: { in: T } } })) === 0);
   chk("LAI-9.8", "ไม่มีการเรียกเครือข่าย (ไม่มีโมเดล ไม่มี push จริง)", netCalls.length === 0, netCalls);
 } catch (e) {
   chk("LAI-9.crash", "ชุดต้องจบ", false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {
   const d = async (f: () => Promise<unknown>) => { try { await f(); } catch { /* */ } };
-  for (const m of ["supportStageEvent", "supportMessage", "supportCase", "aiRoomJob", "aiRoom", "aiMessage", "aiConversation", "aiFeedback", "customer", "appSystem", "opsEvent", "membership"]) await d(() => P[m].deleteMany({ where: { tenantId: { in: T } } }));
+  for (const m of ["supportStageEvent", "supportMessage", "supportCase", "aiRoomJob", "aiRoom", "aiMessage", "aiConversation", "aiFeedback", "kanbanCard", "kanbanColumn", "kanbanBoard", "appSystem", "opsEvent", "membership"]) await d(() => P[m].deleteMany({ where: { tenantId: { in: T } } }));
   await d(() => prisma.user.deleteMany({ where: { id: { in: Object.values(U) } } }));
   try { await prisma.tenant.deleteMany({ where: { id: { in: T } } }); } catch (e) { console.log("  ⚠️ cleanup", String(e).slice(0, 200)); }
   await prisma.$disconnect();

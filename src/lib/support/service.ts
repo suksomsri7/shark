@@ -186,13 +186,14 @@ async function visibleRoomFor(ctx: Ctx, userId: string, roomId: unknown): Promis
  */
 export async function openCaseFromApp(
   ctx: Ctx,
-  input: { userId: string; subject: string; body: string; attachments?: Attachment[]; files?: CaseFile[]; category?: string; roomId?: string | null },
+  // appendix/id: ผู้เรียกฝั่งเซิร์ฟเวอร์เท่านั้น (ai/lekha/report.ts · W09) — ข้อมูลประกอบต่อท้ายข้อความแรก (ไม่เข้า AiFeedback) · รหัสเรื่องกำหนดได้สำหรับกันแจ้งซ้ำ
+  input: { userId: string; subject: string; body: string; attachments?: Attachment[]; files?: CaseFile[]; category?: string; roomId?: string | null; appendix?: string; id?: string },
 ): Promise<{ id: string; caseNo: number }> {
   const category: CaseCategory = (CASE_CATEGORIES as readonly string[]).includes(String(input.category ?? ""))
     ? (input.category as CaseCategory)
     : "other";
   const room = await visibleRoomFor(ctx, input.userId, input.roomId);
-  const c = await createCase(ctx, { userId: input.userId, subject: input.subject, body: input.body, attachments: input.attachments, files: input.files });
+  const c = await createCase(ctx, { userId: input.userId, subject: input.subject, body: input.body + (input.appendix ?? ""), attachments: input.attachments, files: input.files, ...(input.id ? { id: input.id } : {}) });
   await tenantDb(ctx).supportCase.update({
     where: { id: c.id },
     data: { source: "APP", category, roomId: room?.id ?? null },
