@@ -41,11 +41,12 @@ export function useOpenSystem(): (href: string, code?: string) => void {
 /**
  * ทางถอยของจอ native: "เปิดแบบเว็บ" = หน้าเดียวกันของระบบนี้ใน WebView — จอ native ของทุกระบบใส่เป็นรายการในเมนู ⋯ (CONTRACT 4ก: ไม่ใช่ปุ่มหลัก)
  *   ใช้: const web = useOpenAsWeb(systemId); <แถวเมนู testID={web.testID} label={web.label} onPress={web.open} />
+ *   sub = หน้าย่อยของระบบเดียวกัน เช่น useOpenAsWeb(systemId, "/settings") (จอผู้ดูแลที่ไม่ทำเป็นจอแอป) · ไม่ใส่ = หน้าหลักของระบบ
  *   แตะไอคอนระบบครั้งถัดไปยังไปจอ native (ปิดถาวร = แพลตฟอร์มปิดสวิตช์ของร้าน)
  */
-export function useOpenAsWeb(systemId: string | null | undefined): { label: string; testID: string; open: () => void } {
+export function useOpenAsWeb(systemId: string | null | undefined, sub?: string): { label: string; testID: string; open: () => void } {
   const router = useRouter();
   const t = useT();
   const label = t("sys.openWeb");
-  return useMemo(() => ({ label, testID: "sys-open-web", open: () => router.navigate(webRoute(webSystemHref(systemId ?? ""), String(Date.now()))) }), [label, router, systemId]);
+  return useMemo(() => ({ label, testID: "sys-open-web", open: () => router.navigate(webRoute(webSystemHref(systemId ?? "", sub), String(Date.now()))) }), [label, router, systemId, sub]);
 }

@@ -611,6 +611,7 @@ try {
       const stripped = M.withoutNative(items);
       chk("NSW-7.5", "ตัดค่า native: ทุกแถวเป็น WebView · ช่องอื่นเดิม · ไม่แก้ของเดิมในที่", stripped.every((x: Any) => M.nativeRoute(x, REG) === null) && same(stripped, [row(), row({ key: "s-2", code: "CRM" })]) && items[0].native === true, stripped);
       chk("NSW-7.6", "เปิดแบบเว็บ: ได้หน้าระบบเดียวกันใน WebView (พาธผ่าน OPEN_PATH_RE) · id เพี้ยน = หน้าหลัก", same(M.webRoute(M.webSystemHref("abc123"), "9"), { pathname: "/", params: { open: "/app/sys/abc123", t: "9" } }) && M.webSystemHref("../x") === "/app" && M.webSystemHref("") === "/app", M.webSystemHref("../x"));
+      chk("NSW-7.6b", "เปิดแบบเว็บไปหน้าย่อยของระบบเดียวกัน · หน้าย่อยเพี้ยน (.. · :// · ? · //) = หน้าหลักของระบบ · id เพี้ยน = หน้าหลักของร้าน", M.webSystemHref("abc123", "/settings") === "/app/sys/abc123/settings" && M.webSystemHref("abc123", "/reports/export") === "/app/sys/abc123/reports/export" && ["/../x", "//evil.com", "/a?b=1", "settings", "/a:b", "/a//b", ""].every((x) => M.webSystemHref("abc123", x) === "/app/sys/abc123") && M.webSystemHref("../x", "/settings") === "/app", M.webSystemHref("abc123", "//evil.com"));
       await storeSuite();
     }
   }
