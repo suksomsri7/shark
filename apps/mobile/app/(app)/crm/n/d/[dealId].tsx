@@ -8,6 +8,7 @@ import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { DealBody } from "@/src/features/crm/DealBody";
+import { DealSheets } from "@/src/features/crm/DealSheets";
 import { MoveSheets } from "@/src/features/crm/MoveSheets";
 import { useDeal } from "@/src/features/crm/useDeal";
 import { useEar } from "@/src/features/crm/useFront";
@@ -33,8 +34,8 @@ function DealScreen({ dealId, sys, activeTenantId }: { dealId: string; sys: stri
   const close = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/crm/n/deals", params: sys ? { sys } : {} }));
   const ctl = useDeal({ dealId, sys, tenantId, onGone: close });
   const nav = useNav(sys ?? ctl.scope?.systemId ?? null);
-  // แผ่นย้ายขั้นเปิดอยู่ = ปัดย้อนกลับไม่ได้ (iOS ปัดออกได้ระหว่าง "กำลังปิดดีล…") · โซนซ้อนสองชั้น ปิดของตัวแม่ด้วย
-  const still = !!ctl.ask;
+  // แผ่นเปิดอยู่ = ปัดย้อนกลับไม่ได้ (iOS ปัดออกได้ระหว่าง "กำลังปิดดีล…") · โซนซ้อนสองชั้น ปิดของตัวแม่ด้วย
+  const still = !!ctl.ask || !!ctl.sheet;
   const parent = useNavigation().getParent();
   useEffect(() => {
     if (!still) return;
@@ -53,8 +54,9 @@ function DealScreen({ dealId, sys, activeTenantId }: { dealId: string; sys: stri
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !still }} />
       <AiryScreen testID="crm.deal" topBar={wide ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
-        <DealBody ctl={ctl} wide={wide} onClose={close} onOpenContact={nav.contact} />
+        <DealBody ctl={ctl} wide={wide} nav={nav} onClose={close} />
       </AiryScreen>
+      <DealSheets ctl={ctl} />
       <MoveSheets ask={ctl.ask} scope={ctl.scope} onConfirm={ctl.confirm} onClose={ctl.closeAsk} />
     </View>
   );

@@ -17,7 +17,7 @@ export function useKept<V>(key: string): Kept<V> | undefined {
 export const lateText = (t: CrmT, what: string, title: string, why: Why): string => (why.unsure ? t("lateUnsureSave", { what, title }) : `${t("lateFail", { what, title })} · ${why.text}`);
 
 /** `who` = คน+ร้าน · `what` = กำลังทำอะไร · `title` = ของใคร (ใช้ตอนแผ่นปิดไปแล้ว ผู้ใช้อาจดูลูกค้าคนอื่นอยู่) */
-export function useSend<V = undefined>(o: { who: string; what: string; title: string; okText: string; draftKey?: string; why?: string; /** ข้อความสำเร็จหลังแผ่นปิดไปแล้ว (ไม่ส่ง = "… บันทึกแล้ว") */ lateOk?: () => string }) {
+export function useSend<V = undefined>(o: { who: string; what: string; title: string; okText: string | (() => string); draftKey?: string; why?: string; /** ข้อความสำเร็จหลังแผ่นปิดไปแล้ว (ไม่ส่ง = "… บันทึกแล้ว") */ lateOk?: () => string; /** จอ/แผงที่ส่งกำลังปิดตัวเอง (ลบดีล) ⇒ ให้จอถัดไปแสดง */ leaving?: true }) {
   const t = useCrmT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(o.why ?? null);
@@ -39,14 +39,14 @@ export function useSend<V = undefined>(o: { who: string; what: string; title: st
     setError(null);
     setUnsure(false);
     let ok = true;
-    const tell = (text: string, bad: boolean) => say({ owner: o.who, text, bad });
+    const tell = (text: string, bad: boolean) => say({ owner: o.who, text, bad, ...(o.leaving && !bad ? { leaving: true as const } : {}) });
     const go = async (): Promise<Why | null> => {
       const r = await fn();
       return typeof r === "string" ? { text: r, unsure: false } : r;
     };
     await settleSheet(go, {
       isOpen: () => on.current,
-      done: (late) => tell(late ? (o.lateOk?.() ?? t("lateSaved", { what: o.what, title: o.title })) : o.okText, false),
+      done: (late) => tell(late ? (o.lateOk?.() ?? t("lateSaved", { what: o.what, title: o.title })) : typeof o.okText === "function" ? o.okText() : o.okText, false),
       close,
       failed: (why) => {
         ok = false;

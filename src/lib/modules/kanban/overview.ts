@@ -21,6 +21,7 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
+import { exceptCards, hrCardIds } from "./hr-cards";
 import { visibleBoardsWhere } from "./access";
 import { dueBucketOf, filterBoardCards, type BoardFilters, type FilterableCard } from "./filters";
 import { linkChipsOfCards } from "./link-resolvers";
@@ -50,6 +51,47 @@ export type {
   CrossBoardSort,
   CrossBoardTotalsDto,
 } from "./types";
+import { personName } from "./people";
+
+/** "งานค้าง" ของภาพรวมและรายการบอร์ด: ใช้งานอยู่ · ยังไม่เสร็จ · ไม่นับตัวสะท้อน (K3.7) — ที่มาเดียว */
+const openCardsWhere = (ctx: KanbanCtx, boardIds: string[]) =>
+  ({ tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", boardId: { in: boardIds }, completedAt: null, mirrorOfId: null }) satisfies Prisma.KanbanCardWhereInput;
+
+/** จำนวนค้าง/เลยกำหนดต่อบอร์ด (K3b · `boards.list`) — นับที่ฐาน ไม่อ่านการ์ดทั้งร้าน · บอร์ดที่ไม่มีงานค้างไม่อยู่ในผล · ผู้เรียกกรองบอร์ดที่มองเห็นมาแล้ว */
+export async function openCountsByBoard(ctx: KanbanCtx, boardIds: string[], now: Date, except?: ReadonlySet<string>): Promise<Map<string, { open: number; overdue: number }>> {
+  if (boardIds.length === 0) return new Map();
+  const where = { ...openCardsWhere(ctx, boardIds), ...exceptCards(except) };
+  const [open, late] = await Promise.all([
+    prisma.kanbanCard.groupBy({ by: ["boardId"], where, _count: { _all: true } }),
+    // เงื่อนไขเดียวกับถัง "overdue" ของ `dueBucketOf` (เลยเวลาส่งแล้วแม้เป็นวันนี้)
+    prisma.kanbanCard.groupBy({ by: ["boardId"], where: { ...where, dueAt: { lt: now } }, _count: { _all: true } }),
+  ]);
+  const lateOf = new Map(late.map((r) => [r.boardId, r._count._all]));
+  return new Map(open.map((r) => [r.boardId, { open: r._count._all, overdue: lateOf.get(r.boardId) ?? 0 }]));
+}
+
+/** จำนวนการ์ดบนบอร์ด (ไม่รวมในคลัง) ยกเว้นใบที่ระบุ — นิยามเดียวกับ `cardCount` ของ `listBoardsFor` (K3h) */
+export async function activeCountsByBoard(ctx: KanbanCtx, boardIds: string[], except?: ReadonlySet<string>): Promise<Map<string, number>> {
+  const rows = await prisma.kanbanCard.groupBy({ by: ["boardId"], where: { tenantId: ctx.tenantId, systemId: ctx.systemId, boardId: { in: boardIds }, status: "ACTIVE", ...exceptCards(except) }, _count: { _all: true } });
+  return new Map(rows.map((r) => [r.boardId, r._count._all]));
+}
+
+/** งานค้างที่ไม่มีใครรับ (K3f · `boards.summary`) — นิยามเดียวกับตัวกรอง `assignee=none` ของภาพรวม: ไม่มีทั้งช่องเดิมและตารางผู้รับผิดชอบ */
+export function openUnassignedCount(ctx: KanbanCtx, boardId: string, except?: ReadonlySet<string>): Promise<number> {
+  return prisma.kanbanCard.count({ where: { ...openCardsWhere(ctx, [boardId]), ...exceptCards(except), assigneeUserId: null, assignees: { none: {} } } });
+}
+
+/** ตัวเลข 4 ค่าจากชุดงานค้าง (หัวหน้าเพจ + `filteredTotals`) */
+function totalsOf(cards: readonly { id: string; dueAt: Date | null }[], now: Date): CrossBoardTotalsDto {
+  const totals: CrossBoardTotalsDto = { open: cards.length, overdue: 0, dueToday: 0, dueWeek: 0 };
+  for (const c of cards) {
+    const bucket = dueBucketOf({ id: c.id, title: "", dueAt: c.dueAt, completedAt: null }, now.getTime());
+    if (bucket === "overdue") totals.overdue++;
+    else if (bucket === "today") totals.dueToday++;
+    else if (bucket === "week") totals.dueWeek++;
+  }
+  return totals;
+}
 
 const MAX_PAGE_SIZE = 200;
 const DEFAULT_PAGE_SIZE = 50;
@@ -93,6 +135,8 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
   sort?: CrossBoardSort;
   page?: number;
   pageSize?: number;
+  /** ทำเหมือนไม่มีการ์ดงานบุคคลเลย (ทางเครื่องมือ · K3g C3) */
+  withoutHr?: boolean;
 }): Promise<CrossBoardResult> {
   const page = Math.max(1, Math.floor(opts.page ?? 1));
   const pageSize = Math.min(Math.max(1, Math.floor(opts.pageSize ?? DEFAULT_PAGE_SIZE)), MAX_PAGE_SIZE);
@@ -103,9 +147,10 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
   });
 
-  const empty = (): CrossBoardResult => ({ rows: [], total: 0, page, pageSize, boards: [] });
+  const empty = (): CrossBoardResult => ({ rows: [], total: 0, page, pageSize, boards: [], filteredTotals: totalsOf([], opts.now) });
   if (boards.length === 0) return empty();
 
+  const noHr = opts.withoutHr ? exceptCards(await hrCardIds(ctx, boards.map((b) => b.id))) : {};
   const boardNameOf = new Map(boards.map((b) => [b.id, b.name]));
   const boardColorOf = new Map(boards.map((b) => [b.id, b.color as KanbanTagColor]));
   const boardIndexOf = new Map(boards.map((b, i) => [b.id, i]));
@@ -140,12 +185,8 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
   // ขอบเขตคงที่ = ค้างเท่านั้น (completedAt null) + ไม่นับตัวสะท้อน (mirrorOfId null — K3.7) — ดูหัวไฟล์
   const cards = await prisma.kanbanCard.findMany({
     where: {
-      tenantId: ctx.tenantId,
-      systemId: ctx.systemId,
-      status: "ACTIVE",
-      boardId: { in: scopedBoardIds },
-      completedAt: null,
-      mirrorOfId: null,
+      ...openCardsWhere(ctx, scopedBoardIds),
+      ...noHr,
     },
     orderBy: [{ position: { sort: "asc", nulls: "first" } }, { sortOrder: "asc" }, { createdAt: "asc" }],
     select: {
@@ -175,12 +216,8 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
     const rest = await prisma.kanbanCard.groupBy({
       by: ["boardId"],
       where: {
-        tenantId: ctx.tenantId,
-        systemId: ctx.systemId,
-        status: "ACTIVE",
-        boardId: { in: uncounted.map((b) => b.id) },
-        completedAt: null,
-        mirrorOfId: null,
+        ...openCardsWhere(ctx, uncounted.map((b) => b.id)),
+        ...noHr,
       },
       _count: { _all: true },
     });
@@ -236,9 +273,9 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
 
   const matchedAssigneeIds = Array.from(new Set(cardIds.flatMap((id) => assigneeIdsOfCard.get(id) ?? [])));
   const users = matchedAssigneeIds.length
-    ? await prisma.user.findMany({ where: { id: { in: matchedAssigneeIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: matchedAssigneeIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const labelsOfCard = new Map<string, { id: string; name: string; color: KanbanTagColor }[]>();
   for (const row of labelRows) {
@@ -281,7 +318,7 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
   const chips = await linkChipsOfCards(ctx, actor, rows.map((r) => r.id));
   for (const row of rows) row.links = chips.get(row.id) ?? [];
 
-  const result: CrossBoardResult = { rows, total: sorted.length, page, pageSize, boards: boardDtos };
+  const result: CrossBoardResult = { rows, total: sorted.length, page, pageSize, boards: boardDtos, filteredTotals: totalsOf(matched, opts.now) };
   if (opts.group) result.groups = groupCrossBoardRows(sorted, opts.group, opts.now);
   return result;
 }
@@ -292,7 +329,7 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
  * `filters`) 🔴 คิวรีเบา ๆ แยกจาก `listCrossBoard` โดยตั้งใจ (แบบเดียวกับ `reports.ts#openCards`) — ไม่ต้อง
  * join label/checklist/assignee เพราะแค่นับ ไม่ต้องเรนเดอร์แถว
  */
-export async function crossBoardTotals(ctx: KanbanCtx, actor: KanbanActor, opts: { now: Date }): Promise<CrossBoardTotalsDto> {
+export async function crossBoardTotals(ctx: KanbanCtx, actor: KanbanActor, opts: { now: Date; withoutHr?: boolean }): Promise<CrossBoardTotalsDto> {
   const boards = await prisma.kanbanBoard.findMany({
     where: { AND: [{ tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" }, visibleBoardsWhere(actor)] },
     select: { id: true },
@@ -301,25 +338,13 @@ export async function crossBoardTotals(ctx: KanbanCtx, actor: KanbanActor, opts:
 
   const cards = await prisma.kanbanCard.findMany({
     where: {
-      tenantId: ctx.tenantId,
-      systemId: ctx.systemId,
-      status: "ACTIVE",
-      boardId: { in: boards.map((b) => b.id) },
-      completedAt: null,
-      mirrorOfId: null,
+      ...openCardsWhere(ctx, boards.map((b) => b.id)),
+      ...(opts.withoutHr ? exceptCards(await hrCardIds(ctx, boards.map((b) => b.id))) : {}),
     },
     select: { id: true, dueAt: true },
   });
 
-  const nowMs = opts.now.getTime();
-  const totals: CrossBoardTotalsDto = { open: cards.length, overdue: 0, dueToday: 0, dueWeek: 0 };
-  for (const c of cards) {
-    const bucket = dueBucketOf({ id: c.id, title: "", dueAt: c.dueAt, completedAt: null }, nowMs);
-    if (bucket === "overdue") totals.overdue++;
-    else if (bucket === "today") totals.dueToday++;
-    else if (bucket === "week") totals.dueWeek++;
-  }
-  return totals;
+  return totalsOf(cards, opts.now);
 }
 
 /** เรียงแถวข้ามบอร์ด — `position` = ลำดับบอร์ด→คอลัมน์→ตำแหน่งเดิม (คงลำดับที่ประกอบมา) ตัวอื่นเรียงใหม่แบบเสถียร */

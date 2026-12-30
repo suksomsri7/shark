@@ -2,7 +2,7 @@
 import { memo, useRef, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
-import { Icon, type IconName } from "@/src/components/airy";
+import { Icon } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
@@ -14,7 +14,7 @@ import { useKbT, type KbKey } from "./strings";
 
 const GROUP: Record<GroupKey, KbKey> = { overdue: "overdue", today: "today", week: "thisWeek", later: "later", none: "noDate" };
 
-function Sec({ title, n, late = false }: { title: string; n?: number; late?: boolean }) {
+export function Sec({ title, n, late = false }: { title: string; n?: number | string; late?: boolean }) {
   const { c } = useTheme();
   const color = late ? lateColors(c).fg : c.textDim;
   return (
@@ -24,33 +24,22 @@ function Sec({ title, n, late = false }: { title: string; n?: number; late?: boo
     </View>
   );
 }
-function List({ children }: { children: ReactNode }) {
+export function List({ children }: { children: ReactNode }) {
   const { c } = useTheme();
   return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>{children}</View>;
 }
-function Chip({ text, late = false, on = false }: { text: string; late?: boolean; /** อยู่บนแถวที่เลือก (พื้นเทา) */ on?: boolean }) {
+export function Chip({ text, late = false, line = false, on = false }: { text: string; late?: boolean; /** กรอบบาง ไม่มีพื้น (.chip.line) */ line?: boolean; /** อยู่บนแถวที่เลือก (พื้นเทา) */ on?: boolean }) {
   const { c } = useTheme();
   const red = lateColors(c);
   return (
-    <View style={[styles.chip, { backgroundColor: late ? red.bg : on ? c.surface : c.chip.bg }]}>
-      <Text style={[styles.chipT, { color: late ? red.fg : c.text }]}>{text}</Text>
+    <View style={[styles.chip, line ? { borderWidth: 1, borderColor: c.divider } : { backgroundColor: late ? red.bg : on ? c.surface : c.chip.bg }]}>
+      <Text style={[styles.chipT, { color: late ? red.fg : line ? c.textDim : c.text }]}>{text}</Text>
     </View>
   );
 }
 const corners = (first: boolean, last: boolean) => [first && styles.top, last && styles.bottom];
 
-export function Empty({ testID, icon = "check", title, sub }: { testID: string; icon?: IconName; title: string; sub?: string }) {
-  const { c } = useTheme();
-  return (
-    <View testID={testID} style={styles.empty}>
-      <View style={[styles.emptyI, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-        <Icon name={icon} size={30} />
-      </View>
-      <Text style={[styles.emptyT, { color: c.text }]}>{title}</Text>
-      {sub ? <Text style={[styles.emptyS, { color: c.textDim }]}>{sub}</Text> : null}
-    </View>
-  );
-}
+export { Empty } from "./Empty";
 
 type Task = NonNullable<HomeData["tasks"]>[number];
 
@@ -255,9 +244,4 @@ const styles = StyleSheet.create({
   toHit: { minHeight: 44, justifyContent: "center" },
   to: { height: 36, borderRadius: 10, paddingHorizontal: 12, justifyContent: "center" },
   toT: { fontSize: 16, lineHeight: 22 },
-  // ── จอว่าง ──
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingBottom: 86 },
-  emptyI: { width: 72, height: 72, borderRadius: 36, alignItems: "center", justifyContent: "center" },
-  emptyT: { fontSize: 22, lineHeight: 28.6, fontWeight: "700", textAlign: "center", paddingTop: 18 },
-  emptyS: { fontSize: 16, lineHeight: 22.4, textAlign: "center", paddingTop: 6 },
 });

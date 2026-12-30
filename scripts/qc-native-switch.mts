@@ -295,6 +295,7 @@ try {
     const mn = (await import("@/lib/modules/member/notifications" as string)) as Any;
     const mr = (await import("@/lib/modules/member/reports" as string)) as Any;
     const mv = (await import("@/lib/modules/member/reviews" as string)) as Any;
+    const vis = (await import("@/lib/modules/member/visibility" as string)) as Any;
     const pt = (await import("@/lib/modules/point/service" as string)) as Any;
     const cs = (await import("@/lib/modules/crm/settings" as string)) as Any;
     const pp = (await import("@/lib/modules/pos/payment-settings" as string)) as Any;
@@ -308,6 +309,7 @@ try {
       ["member.setNotificationSettings", "MEMBER", () => mn.setNotificationSettings(c("MEMBER"), act, { respectConsent: false, ...N })],
       ["member.setReportSchedule", "MEMBER", () => mr.setReportSchedule(c("MEMBER"), act, { hour: 7, ...N })],
       ["member.setReviewSettings", "MEMBER", () => mv.setReviewSettings(c("MEMBER"), act, { ...N })],
+      ["member.setSeesAllBranches", "MEMBER", () => vis.setSeesAllBranches(c("MEMBER"), act, true)],
       ["point.setPointExtras", "MEMBER", () => pt.setPointExtras({ tenantId: A, systemId: SA.MEMBER }, { transferFeePoints: 5, ...N })],
       ["crm.setCrmSettingsKey", "CRM", () => cs.setCrmSettingsKey(c("CRM"), "chatToLead", true)],
       ["pos.updatePosPaymentSettings", "POS", () => pp.updatePosPaymentSettings(c("POS"), act, { deposit: { enabled: true }, ...N })],
@@ -327,12 +329,31 @@ try {
     chk("NSW-4.2", `บันทึกตั้งค่าผ่านตัวเขียนของโมดูลอื่น ${writers.length} ตัว — เขียนจริงและสวิตช์คงเดิม`, bad.length === 0, bad);
     const n = natives(await systems("owner", A));
     chk("NSW-2.7", "สวิตช์รายระบบแยกกัน: เปิด 5 ระบบได้ 5 แถว · ร้าน B ยังไม่มี", same(n, ["CRM:true", "HR:true", "KANBAN:true", "MEMBER:true", "POS:true"]) && natives(await systems("ownerB", B)).length === 0, n);
+    // สั่งเปิดสวิตช์ (SQL เดียวกับ native-switch.mts) ระหว่างที่ตัวเขียน visibility รอล็อกแถวเดียวกัน ⇒ ต้องอ่านค่าใหม่หลังได้ล็อก ไม่เขียนก้อนเก่าทับ
+    await P.$executeRaw`UPDATE "AppSystem" SET "settings" = "settings" - 'native' WHERE id = ${SA.MEMBER}`;
+    let [waited, vr]: [boolean, Any] = [true, null];
+    let run: Promise<unknown> = Promise.resolve();
+    await P.$transaction(async (tx: Any) => {
+      const [me] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid FROM "AppSystem" WHERE id = ${SA.MEMBER} FOR UPDATE`;
+      run = vis.setSeesAllBranches(c("MEMBER"), act, false).then((r: Any) => (vr = r), (e: Any) => (vr = { err: String(e?.message ?? e) }));
+      for (let i = 0; i < 40; i++) {
+        const [w] = await P.$queryRaw`SELECT count(*)::int AS n FROM pg_stat_activity WHERE ${me.pid}::int = ANY(pg_blocking_pids(pid))`; // นอกธุรกรรม: ในธุรกรรมเดียวกันอ่านได้ภาพเดิม
+        if (w.n > 0) break;
+        if (i === 39) waited = false;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      waited &&= vr === null;
+      await tx.$executeRaw`UPDATE "AppSystem" SET "settings" = "settings" || '{"native":{"enabled":true}}'::jsonb, "updatedAt" = now() WHERE id = ${SA.MEMBER}`;
+    }, { timeout: 30_000 });
+    await run;
+    const end = await raw(SA.MEMBER);
+    chk("NSW-4.4", "สวิตช์เห็นสมาชิกทุกสาขาบันทึกชนกับการเปิดสวิตช์ native: รอล็อกจริง แล้วคงทั้งสองค่าและค่าของเรื่องอื่น", waited && vr?.previous === true && same(end.native, { enabled: true }) && end.member?.visibility?.allBranches === false && end.member?.privacy?.autoEraseYears === 3, { waited, vr, end });
   }
   // กันโค้ดในอนาคต: จุดที่เขียน AppSystem.settings ต้องเท่ากับชุดที่ไล่ตรวจแล้ว · ไม่มีไฟล์ใน src เขียนคีย์ native
   {
     const REVIEWED: Record<string, number> = {
       "lib/modules/crm/ai-bridges.ts": 2, "lib/modules/crm/portal.ts": 1, "lib/modules/crm/reports.ts": 3, "lib/modules/crm/settings.ts": 15, "lib/modules/crm/templates.ts": 2, "lib/modules/crm/tracking.ts": 2,
-      "lib/modules/hr/settings-lock.ts": 1, "lib/modules/kanban/integrations.ts": 1, "lib/modules/member/notifications.ts": 1, "lib/modules/member/privacy.ts": 1, "lib/modules/member/reports.ts": 3, "lib/modules/member/reviews.ts": 2,
+      "lib/modules/hr/settings-lock.ts": 1, "lib/modules/kanban/integrations.ts": 1, "lib/modules/member/notifications.ts": 1, "lib/modules/member/privacy.ts": 1, "lib/modules/member/reports.ts": 3, "lib/modules/member/reviews.ts": 2, "lib/modules/member/visibility.ts": 1,
       "lib/modules/point/service.ts": 1, "lib/modules/pos/ai-settings-actions.ts": 1, "lib/modules/pos/board-settings.ts": 1, "lib/modules/pos/chat-link.ts": 1, "lib/modules/pos/credit-settings.ts": 2, "lib/modules/pos/payment-settings.ts": 3, "lib/modules/pos/receipt-settings.ts": 2, "lib/modules/pos/settings-general.ts": 1,
     };
     const found: Record<string, number> = {};
@@ -519,7 +540,25 @@ try {
       if (reg.KANBAN?.ready) {
         const kb = "apps/mobile/src/features/kanban";
         const home = homes.find((x) => x.k === "KANBAN")!.s;
-        const W = (await import(`../${kb}/wire` as string).catch((e) => ({ err: String(e) }))) as Any;
+        // wire.ts ดึงโมดูลของแอป (เช่น "@/src/i18n" ผ่าน people.ts) ที่รันนอกแอปไม่ได้ ⇒ มัดรวมด้วย esbuild: ไฟล์ในโฟลเดอร์ (./x) ใช้ตัวจริง · ที่เหลือ (alias/แพ็กเกจ) เป็นตัวแทนเปล่า — ข้อนี้ใช้แค่ systemsShown ซึ่งเป็นฟังก์ชันล้วน
+        const W = (await (async () => {
+          try {
+            const rq = createRequire(import.meta.url);
+            const { build } = createRequire(rq.resolve("tsx"))("esbuild") as Any;
+            const out = await build({
+              entryPoints: [`${process.cwd()}/${kb}/wire.ts`], bundle: true, write: false, format: "cjs", platform: "node", logLevel: "silent",
+              plugins: [{ name: "stub", setup(bd: Any) {
+                bd.onResolve({ filter: /^[^./]/ }, (x: Any) => (x.kind === "entry-point" ? undefined : { path: x.path, namespace: "stub" }));
+                bd.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "const p = new Proxy(function () {}, { get: () => p, apply: () => p }); module.exports = p;", loader: "js" }));
+              } }],
+            });
+            const m: Any = { exports: {} };
+            new Function("module", "exports", "require", out.outputFiles[0].text)(m, m.exports, rq);
+            return m.exports;
+          } catch (e) {
+            return { err: String(e) };
+          }
+        })()) as Any;
         const two = [{ id: "s1" }, { id: "s2" }];
         const pick = W.err ? W.err : ["s2", null, "ร้านอื่น"].map((x) => W.systemsShown(two, x).map((y: Any) => y.id).join());
         const wired = [/const sys = one\(params\.sys\) \|\| null/.test(home), /key=\{`\$\{activeTenantId\}:\$\{sys \?\? ""\}`\}/.test(home), /only=\{sys\}/.test(home), /useHome\(\{ tenantId, sys: only,/.test(home), /homeApi\(tenantId, sys\)/.test(src(`${kb}/useHome.ts`)), /systemsShown\(await kanbanSystems\(tenantId\), sys\)/.test(src(`${kb}/api.ts`))];

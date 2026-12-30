@@ -14,13 +14,18 @@ const PHONE_TOP = 54;
 /** แท็บเล็ต: แถบสถานะสูง 24 — ของกลางเว้น 47 เท่าโทรศัพท์ เนื้อหาจึงต่ำไป ดึงขึ้นเท่าส่วนที่เกิน */
 const TABLET_TOP = 24;
 
+/** ระยะที่หัวจอต้องขยับจากขอบที่ AiryScreen เว้นไว้ */
+export function useTopShift(wide: boolean): number {
+  const insets = useSafeAreaInsets();
+  const given = Math.max(insets.top, SCREEN_MIN_TOP);
+  return wide ? Math.max(insets.top, TABLET_TOP) - given : Math.max(0, PHONE_TOP - given);
+}
+
 /** `quiet` = หัวจอดีล (.tt 15/500 เทา ปุ่ม x) */
 export function CrmTopBar({ title, wide, onBack, screen, middle, right, quiet = false, closes = quiet }: { title: string; wide: boolean; /** ไม่ส่ง = ไม่มีปุ่มกลับ (แท็บเล็ตมีรางซ้าย) */ onBack?: () => void; screen: string; /** แท็บเล็ต: แถบแท็บอยู่ต่อจากชื่อ (แบบ TabDeals) */ middle?: ReactNode; right?: ReactNode; quiet?: boolean; /** ปุ่มปิดแทนปุ่มกลับ */ closes?: boolean }) {
   const { c } = useTheme();
   const t = useCrmT();
-  const insets = useSafeAreaInsets();
-  const given = Math.max(insets.top, SCREEN_MIN_TOP);
-  const marginTop = wide ? Math.max(insets.top, TABLET_TOP) - given : Math.max(0, PHONE_TOP - given);
+  const marginTop = useTopShift(wide);
   return (
     <View style={[styles.bar, wide && styles.wide, { marginTop }]}>
       {onBack ? <PlainIconBtn testID={`crm.${screen}.back`} icon={closes ? "x" : "chevron-left"} label={t(closes ? "close" : "back")} onPress={onBack} /> : null}

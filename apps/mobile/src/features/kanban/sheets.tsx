@@ -6,14 +6,15 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { kbErrorText, newKey } from "./api";
+import { barButtons } from "./bar";
 import type { KbColumn } from "./model";
 import { addAttempt, statusOf } from "./net";
 import { useKbT } from "./strings";
-import { CtaButton, KbSheet, useSheetPad } from "./ui";
+import { CtaButton, KbSheet, Opt, useSheetPad } from "./ui";
 import type { Bar } from "./useBoard";
 
-/** แบบ MoveSheet.png — แตะคอลัมน์ = ย้ายไปท้ายคอลัมน์นั้น (op cards.move) แล้วปิดแผ่น · ย้ายข้ามบอร์ดยังทำไม่ได้ (CROSS_BOARD) จึงไม่แสดงแถว "บอร์ดอื่น" */
-export function MoveSheet({ open, title, columnId, columns, onPick, onClose }: { open: boolean; title: string; columnId: string | null; columns: KbColumn[]; onPick: (columnId: string) => void; onClose: () => void }) {
+/** แบบ MoveSheet.png — แตะคอลัมน์ = ย้ายไปท้ายคอลัมน์นั้น (op cards.move) แล้วปิดแผ่น · "บอร์ดอื่น" (boardMove.tsx) เฉพาะจอการ์ดที่ย้ายข้ามบอร์ดได้ */
+export function MoveSheet({ open, title, columnId, columns, onOther, onPick, onClose }: { open: boolean; title: string; columnId: string | null; columns: KbColumn[]; onOther?: () => void; onPick: (columnId: string) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   return (
@@ -42,6 +43,7 @@ export function MoveSheet({ open, title, columnId, columns, onPick, onClose }: {
             </Pressable>
           );
         })}
+        {onOther ? <Opt testID="kanban.move.other" first={!columns.length} title={t("otherBoard")} go onPress={onOther} /> : null}
       </ScrollView>
       <Text style={[styles.note, { color: c.textDim }]}>{t("moveNote")}</Text>
     </KbSheet>
@@ -153,7 +155,7 @@ export function AddCardSheet({
 }
 
 /** แถบเหนือปุ่มหลัก (แบบ Empty.png): ผลการย้าย + ย้อนกลับ · ข้อผิดพลาดใช้แถบเดียวกันมีไอคอนเตือน */
-export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom }: { bar: Bar<unknown> | null; screen?: "board" | "card" | "home"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
+export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom, stacked = false }: { bar: Bar<unknown> | null; screen?: "board" | "card" | "home" | "search" | "archive" | "list" | "overview" | "settings" | "members" | "labels" | "rules" | "reports" | "calendar" | "timeline" | "shelf" | "archived-boards"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number; /** เรียงกับแถบอื่นในกล่องของผู้เรียก (ไม่ลอยเอง) */ stacked?: boolean }) {
   const { c } = useTheme();
   const t = useKbT();
   // accessibilityLiveRegion เป็นของ Android · iOS ต้องสั่งอ่านเอง
@@ -163,22 +165,30 @@ export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide,
     if (say && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(say);
   }, [say, sayId]);
   if (!bar) return null;
+  const { act, close } = barButtons(bar, canUndo);
+  const actBtn = act ? (
+    // op: cards.move (กลับที่เดิม) · หน้าแรก: undo / ยกเลิกการทิ้งที่ยังไม่ส่ง · เก็บ/กู้บอร์ด: boards.restore หรือเปิดบอร์ด
+    <Pressable testID={`kanban.${screen}.undo`} onPress={onUndo} accessibilityRole="button" style={styles.barBtn}>
+      <Text style={[styles.barB, { color: c.onAccent }]}>{t(act)}</Text>
+    </Pressable>
+  ) : null;
+  // ผลล้มข้อความยาว + สองปุ่ม: ปุ่มลองอีกครั้งลงแถวล่าง ข้อความได้เต็มความกว้าง
+  const tall = !!bar.bad && !!act && close;
   return (
-    <View testID={`kanban.${screen}.${bar.bad ? "error" : "toast"}`} accessibilityLiveRegion="polite" style={[styles.bar, wide ? styles.barWide : styles.barPhone, { bottom, backgroundColor: c.accent }, shadow(c.accentShadow)]}>
-      {bar.bad ? <Icon name="alert-circle" size={20} color={c.onAccent} /> : null}
-      <Text style={[styles.barT, { color: c.onAccent }]} numberOfLines={3}>
-        {bar.text}
-      </Text>
-      {bar.undo && canUndo ? (
-        // op: cards.move (กลับที่เดิม) · หน้าแรก: undo / ยกเลิกการทิ้งที่ยังไม่ส่ง
-        <Pressable testID={`kanban.${screen}.undo`} onPress={onUndo} accessibilityRole="button" style={styles.barBtn}>
-          <Text style={[styles.barB, { color: c.onAccent }]}>{t("undo")}</Text>
-        </Pressable>
-      ) : (
-        <Pressable testID={`kanban.${screen}.toast-close`} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("close")} style={styles.barBtn}>
-          <Icon name="x" size={20} color={c.onAccent} />
-        </Pressable>
-      )}
+    <View testID={`kanban.${screen}.${bar.bad ? "error" : "toast"}`} accessibilityLiveRegion="polite" style={[styles.bar, tall && styles.barTall, stacked ? styles.barIn : [wide ? styles.barWide : styles.barPhone, { bottom }], { backgroundColor: c.accent }, shadow(c.accentShadow)]}>
+      <View style={styles.barRow}>
+        {bar.bad ? <Icon name="alert-circle" size={20} color={c.onAccent} /> : null}
+        <Text style={[styles.barT, { color: c.onAccent }]} numberOfLines={stacked && bar.bad ? 12 : bar.long ? 7 : 3}>
+          {bar.text}
+        </Text>
+        {tall ? null : actBtn}
+        {close ? (
+          <Pressable testID={`kanban.${screen}.toast-close`} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("close")} style={styles.barBtn}>
+            <Icon name="x" size={20} color={c.onAccent} />
+          </Pressable>
+        ) : null}
+      </View>
+      {tall ? <View style={styles.barLow}>{actBtn}</View> : null}
     </View>
   );
 }
@@ -199,8 +209,12 @@ const styles = StyleSheet.create({
   pick: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },
   pickT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
   err: { fontSize: 16, lineHeight: 22, paddingBottom: 12 },
-  bar: { position: "absolute", minHeight: 52, borderRadius: 18, paddingLeft: 18, paddingRight: 8, flexDirection: "row", alignItems: "center", gap: 8 },
+  bar: { position: "absolute", minHeight: 52, borderRadius: 18, paddingLeft: 18, paddingRight: 8, justifyContent: "center" },
+  barTall: { paddingBottom: 4 },
+  barRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  barLow: { flexDirection: "row", justifyContent: "flex-end", marginTop: -6 },
   barPhone: { left: 20, right: 20 },
+  barIn: { position: "relative" },
   barWide: { left: 20, width: 420 },
   barT: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "500", paddingVertical: 12 },
   barBtn: { minWidth: 44, height: 44, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },

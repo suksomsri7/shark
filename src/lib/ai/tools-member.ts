@@ -66,6 +66,7 @@ export function memberTools(): AiTool[] {
           kind: outcome.kind as ProposalKind,
           summary: outcome.summary,
           payload: outcome.payload,
+          linesBuilt: true, // การ์ดสมาชิก: ทุกค่าที่ผู้เรียกพิมพ์เป็นบรรทัดเดียวแล้ว (scripts/qc-member-card-lines.mts) ⇒ ห้ามต่อบรรทัดรายละเอียดเข้าหัวการ์ด
         },
       );
       return JSON.stringify({ proposalId: p.id, summary: headForCaller(ctx, outcome), waiting: pendingConfirmation });
