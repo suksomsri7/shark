@@ -160,6 +160,9 @@ try {
         const ms = Date.now() - t0;
         releaseHung();
         chk("LAI-2.4d", "🔴 ฐานค้างทั้งตัวอ่านและตัวจดเหตุการณ์ = ยังตอบปิดภายในเวลา", h1?.reason === "state_unreadable" && h2?.reason === "state_unreadable" && ms < 1_500, [h1, h2, ms]);
+        const n0 = await prisma.opsEvent.count({ where: { tenantId: B, source: "lekha-ai" } });
+        await gate.createLekhaModelGate({ stateSource: async () => { throw new Error("x"); }, makeProvider: f.makeProvider })({ tenantId: B, tier: "mid" });
+        chk("LAI-2.4e", "ฐานปกติ: จดเหตุการณ์เสร็จก่อนตอบ (บน Vercel งานที่ลอยไว้หลังตอบอาจหาย)", (await prisma.opsEvent.count({ where: { tenantId: B, source: "lekha-ai" } })) === n0 + 1);
         chk("LAI-2.4c", "ไม่มีการเรียกโมเดล", f.calls.length === 0);
       });
     });

@@ -12,6 +12,8 @@ loadQcEnv();
 delete process.env.LEKHA_OWN_AI;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
+const { fault, clearFault, installPgFault } = (await import("./lib/qc-pg-fault.mts" as string)) as Any;
+installPgFault();
 const netCalls: string[] = [];
 globalThis.fetch = (async (i: Any) => { netCalls.push(String(i?.url ?? i)); return new Response("blocked by qc", { status: 503 }); }) as typeof fetch;
 
@@ -108,6 +110,10 @@ try {
     const x5b = await bodyOf(H.staff, { screen: { system: "HR" }, app: APP, shared: { chosenByUser: true, command: "เงินเดือนสมชาย 35000 ไม่ถูก" } }, "ระบบบุคคลไม่มีรหัส");
     const x5c = await bodyOf(H.staff, { screen: { system: "KANBAN", systemId: sysB.id, entity: { type: "STAFF", id: "ไม่มีจริง" } }, app: APP, shared: { chosenByUser: true, command: "เงินเดือนสมชาย 35000 ไม่ถูก" } }, "ชิ้นพนักงานอ่านไม่ได้");
     chk("LAI-9.3h", "🔴 แอปบอกว่าเป็นงานบุคคลแต่ตรวจกับฐานไม่ได้ (ไม่มีรหัสระบบ/ชิ้นอ่านไม่ได้) = ยังไม่แนบคำสั่ง", [x5b, x5c].every((b) => b.includes("ข้อมูลประกอบ") && !/สมชาย|35000/.test(b)), [x5b, x5c]);
+    const x5d = await bodyOf(H.staff, { screen: { route: "(app)/hr?tab=pay" }, app: APP, shared: { chosenByUser: true, command: "เงินเดือนสมชาย 35000 ไม่ถูก" } }, "ที่อยู่จอมีตัวกรอง");
+    chk("LAI-9.3j", "ที่อยู่จองานบุคคลที่มี ? หรือ # ต่อท้าย = ยังถือเป็นงานบุคคล", x5d.includes("ข้อมูลประกอบ") && !/สมชาย|35000/.test(x5d), x5d);
+    fault.absent = ["LekhaAiTask"]; const x5e = await bodyOf(H.staff, { app: APP, shared: { chosenByUser: true, taskId: "t123" } }, "แจ้งปัญหาก่อนมีตาราง"); clearFault();
+    chk("LAI-9.3k", "ยังไม่มีตารางแถวงาน: แจ้งปัญหาพร้อมรหัสงานยังสำเร็จ (แค่ไม่แนบรหัส)", x5e.startsWith("แจ้งปัญหาก่อนมีตาราง") && !x5e.includes("t123"), x5e);
     const x4b = await bodyOf(H.staff, { screen: { route: "(app)/customers/somchai", system: "somying" }, app: APP }, "ชื่อเป็นอักษรอังกฤษ");
     chk("LAI-9.3i", "ชื่อคนเป็นอักษรอังกฤษในที่อยู่จอ/ชื่อระบบ = ไม่หลุด · ชื่อจอที่รู้จักยังอยู่", x4b.includes("customers/[id]") && !/somchai|somying/i.test(x4b), x4b);
     const badApp = await post(H.staff, { subject: "x", body: "x", context: { app: { version: "2.0<script>", platform: "ios" } } });
