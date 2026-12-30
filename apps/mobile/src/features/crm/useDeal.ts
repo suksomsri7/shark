@@ -12,7 +12,7 @@ import { isBoss } from "./dealMenu";
 import { viewerOf } from "./approvals";
 import { DOC_BODY, type DocKind, type LinesGo } from "./dealMoney";
 import { DealStore, type DealData, type DealNotice, type Forecast } from "./dealStore";
-import { draftOf, sendDraft, takeNote } from "./drafts";
+import { draftOf, sendDraft, takeNote, typeNote } from "./drafts";
 import { askOwner, learnDeal, runAct, type Target } from "./entityAct";
 import type { Ask, Extra } from "./moves";
 import { useCrmT } from "./strings";
@@ -261,9 +261,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
     confirm: useCallback((a: Ask, extra: Extra, key: string) => store!.moves.confirm(a, extra, key), [store]),
     rev,
     noteText: () => draft.text,
-    setNote: (x: string) => {
-      draft.text = x;
-    },
+    setNote: (x: string) => typeNote(draft, x),
     sendNote: async () => {
       const sent = takeNote(draft, newKey);
       if (!sent || !store) return;
