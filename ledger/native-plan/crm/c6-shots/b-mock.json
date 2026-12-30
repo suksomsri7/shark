@@ -1,0 +1,3333 @@
+[
+ {
+  "scene": "c6-tel-today-ok",
+  "checks": [
+   {
+    "what": "a today เบอร์=ok: แถวอยู่ · ปุ่มโทร มี",
+    "pass": true,
+    "ev": {
+     "has": true
+    }
+   },
+   {
+    "what": "a today เบอร์=ok: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-today-ok"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-today-ok-dark",
+  "checks": [
+   {
+    "what": "a today เบอร์=ok: แถวอยู่ · ปุ่มโทร มี",
+    "pass": true,
+    "ev": {
+     "has": true
+    }
+   },
+   {
+    "what": "a today เบอร์=ok: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-today-ok-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-today-null",
+  "checks": [
+   {
+    "what": "a today เบอร์=null: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a today เบอร์=null: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-today-null"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-today-null-dark",
+  "checks": [
+   {
+    "what": "a today เบอร์=null: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a today เบอร์=null: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-today-null-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-today-mask",
+  "checks": [
+   {
+    "what": "a today เบอร์=mask: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a today เบอร์=mask: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-today-mask"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-today-mask-dark",
+  "checks": [
+   {
+    "what": "a today เบอร์=mask: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a today เบอร์=mask: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-today-mask-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-deal-ok",
+  "checks": [
+   {
+    "what": "a deal เบอร์=ok: แถวอยู่ · ปุ่มโทร มี",
+    "pass": true,
+    "ev": {
+     "has": true
+    }
+   },
+   {
+    "what": "a deal เบอร์=ok: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-deal-ok"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-deal-ok-dark",
+  "checks": [
+   {
+    "what": "a deal เบอร์=ok: แถวอยู่ · ปุ่มโทร มี",
+    "pass": true,
+    "ev": {
+     "has": true
+    }
+   },
+   {
+    "what": "a deal เบอร์=ok: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-deal-ok-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-deal-null",
+  "checks": [
+   {
+    "what": "a deal เบอร์=null: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a deal เบอร์=null: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-deal-null"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-deal-null-dark",
+  "checks": [
+   {
+    "what": "a deal เบอร์=null: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a deal เบอร์=null: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-deal-null-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-deal-mask",
+  "checks": [
+   {
+    "what": "a deal เบอร์=mask: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a deal เบอร์=mask: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-deal-mask"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-deal-mask-dark",
+  "checks": [
+   {
+    "what": "a deal เบอร์=mask: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a deal เบอร์=mask: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-deal-mask-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-company-ok",
+  "checks": [
+   {
+    "what": "a company เบอร์=ok: แถวอยู่ · ปุ่มโทร มี",
+    "pass": true,
+    "ev": {
+     "has": true
+    }
+   },
+   {
+    "what": "a company เบอร์=ok: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-company-ok"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-company-ok-dark",
+  "checks": [
+   {
+    "what": "a company เบอร์=ok: แถวอยู่ · ปุ่มโทร มี",
+    "pass": true,
+    "ev": {
+     "has": true
+    }
+   },
+   {
+    "what": "a company เบอร์=ok: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-company-ok-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-company-null",
+  "checks": [
+   {
+    "what": "a company เบอร์=null: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a company เบอร์=null: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-company-null"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-company-null-dark",
+  "checks": [
+   {
+    "what": "a company เบอร์=null: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a company เบอร์=null: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-company-null-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-company-mask",
+  "checks": [
+   {
+    "what": "a company เบอร์=mask: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a company เบอร์=mask: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-company-mask"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-company-mask-dark",
+  "checks": [
+   {
+    "what": "a company เบอร์=mask: แถวอยู่ · ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": {
+     "has": false
+    }
+   },
+   {
+    "what": "a company เบอร์=mask: ไม่ขอเบอร์ (contacts.get) ตอนเปิดจอ",
+    "pass": true,
+    "ev": 0
+   }
+  ],
+  "shots": [
+   "c6-tel-company-mask-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-contact-ok",
+  "checks": [
+   {
+    "what": "a จอลูกค้า c1 เบอร์=ok: ปุ่มโทร มี",
+    "pass": true,
+    "ev": [
+     "crm.contact.back",
+     "crm.contact.menu",
+     "crm.contact.scroll",
+     "crm.contact.name",
+     "crm.contact.phone",
+     "crm.contact.email",
+     "crm.contact.owner",
+     "crm.contact.task.k9",
+     "crm.contact.add-task",
+     "crm.contact.timeline",
+     "crm.contact.note",
+     "crm.contact.call"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-tel-contact-ok"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-contact-ok-dark",
+  "checks": [
+   {
+    "what": "a จอลูกค้า c1 เบอร์=ok: ปุ่มโทร มี",
+    "pass": true,
+    "ev": [
+     "crm.contact.back",
+     "crm.contact.menu",
+     "crm.contact.scroll",
+     "crm.contact.name",
+     "crm.contact.phone",
+     "crm.contact.email",
+     "crm.contact.owner",
+     "crm.contact.task.k9",
+     "crm.contact.add-task",
+     "crm.contact.timeline",
+     "crm.contact.note",
+     "crm.contact.call"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-tel-contact-ok-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-contact-null",
+  "checks": [
+   {
+    "what": "a จอลูกค้า c4 เบอร์=null: ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": [
+     "crm.contact.back",
+     "crm.contact.menu",
+     "crm.contact.scroll",
+     "crm.contact.name",
+     "crm.contact.phone",
+     "crm.contact.email",
+     "crm.contact.owner",
+     "crm.contact.task.k9",
+     "crm.contact.add-task",
+     "crm.contact.timeline",
+     "crm.contact.note"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-tel-contact-null"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-contact-null-dark",
+  "checks": [
+   {
+    "what": "a จอลูกค้า c4 เบอร์=null: ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": [
+     "crm.contact.back",
+     "crm.contact.menu",
+     "crm.contact.scroll",
+     "crm.contact.name",
+     "crm.contact.phone",
+     "crm.contact.email",
+     "crm.contact.owner",
+     "crm.contact.task.k9",
+     "crm.contact.add-task",
+     "crm.contact.timeline",
+     "crm.contact.note"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-tel-contact-null-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-contact-mask",
+  "checks": [
+   {
+    "what": "a จอลูกค้า c1 เบอร์=mask: ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": [
+     "crm.contact.back",
+     "crm.contact.menu",
+     "crm.contact.scroll",
+     "crm.contact.name",
+     "crm.contact.phone",
+     "crm.contact.email",
+     "crm.contact.owner",
+     "crm.contact.task.k9",
+     "crm.contact.add-task",
+     "crm.contact.timeline",
+     "crm.contact.note"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-tel-contact-mask"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-tel-contact-mask-dark",
+  "checks": [
+   {
+    "what": "a จอลูกค้า c1 เบอร์=mask: ปุ่มโทร ไม่มี",
+    "pass": true,
+    "ev": [
+     "crm.contact.back",
+     "crm.contact.menu",
+     "crm.contact.scroll",
+     "crm.contact.name",
+     "crm.contact.phone",
+     "crm.contact.email",
+     "crm.contact.owner",
+     "crm.contact.task.k9",
+     "crm.contact.add-task",
+     "crm.contact.timeline",
+     "crm.contact.note"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-tel-contact-mask-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-requester",
+  "checks": [
+   {
+    "what": "b requester: 1 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a2"
+    ]
+   },
+   {
+    "what": "b requester: ปุ่มโอน ไม่มี",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "b requester: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" ไม่มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   },
+   {
+    "what": "b requester: มีคำว่าไม่ผ่าน/declined (ไม่มีคำอนุมัติแล้ว)",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   },
+   {
+    "what": "b requester: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   }
+  ],
+  "shots": [
+   "c6-ap-requester"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-requester-dark",
+  "checks": [
+   {
+    "what": "b requester: 1 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a2"
+    ]
+   },
+   {
+    "what": "b requester: ปุ่มโอน ไม่มี",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "b requester: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" ไม่มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   },
+   {
+    "what": "b requester: มีคำว่าไม่ผ่าน/declined (ไม่มีคำอนุมัติแล้ว)",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   },
+   {
+    "what": "b requester: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   }
+  ],
+  "shots": [
+   "c6-ap-requester-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-requester-en",
+  "checks": [
+   {
+    "what": "b requester: 1 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a2"
+    ]
+   },
+   {
+    "what": "b requester: ปุ่มโอน ไม่มี",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "b requester: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" ไม่มี",
+    "pass": true,
+    "ev": "Approval requests | The request by ธนา to hand this to ปุ๊ก was declined"
+   },
+   {
+    "what": "b requester: มีคำว่าไม่ผ่าน/declined (ไม่มีคำอนุมัติแล้ว)",
+    "pass": true,
+    "ev": "Approval requests | The request by ธนา to hand this to ปุ๊ก was declined"
+   },
+   {
+    "what": "b requester: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "Approval requests | The request by ธนา to hand this to ปุ๊ก was declined"
+   }
+  ],
+  "shots": [
+   "c6-ap-requester-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-requester-en-dark",
+  "checks": [
+   {
+    "what": "b requester: 1 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a2"
+    ]
+   },
+   {
+    "what": "b requester: ปุ่มโอน ไม่มี",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "b requester: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" ไม่มี",
+    "pass": true,
+    "ev": "Approval requests | The request by ธนา to hand this to ปุ๊ก was declined"
+   },
+   {
+    "what": "b requester: มีคำว่าไม่ผ่าน/declined (ไม่มีคำอนุมัติแล้ว)",
+    "pass": true,
+    "ev": "Approval requests | The request by ธนา to hand this to ปุ๊ก was declined"
+   },
+   {
+    "what": "b requester: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "Approval requests | The request by ธนา to hand this to ปุ๊ก was declined"
+   }
+  ],
+  "shots": [
+   "c6-ap-requester-en-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-requester-tab",
+  "checks": [
+   {
+    "what": "b requester: 1 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a2"
+    ]
+   },
+   {
+    "what": "b requester: ปุ่มโอน ไม่มี",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "b requester: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" ไม่มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   },
+   {
+    "what": "b requester: มีคำว่าไม่ผ่าน/declined (ไม่มีคำอนุมัติแล้ว)",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   },
+   {
+    "what": "b requester: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   }
+  ],
+  "shots": [
+   "c6-ap-requester-tab"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-requester-tab-dark",
+  "checks": [
+   {
+    "what": "b requester: 1 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a2"
+    ]
+   },
+   {
+    "what": "b requester: ปุ่มโอน ไม่มี",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "b requester: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" ไม่มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   },
+   {
+    "what": "b requester: มีคำว่าไม่ผ่าน/declined (ไม่มีคำอนุมัติแล้ว)",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   },
+   {
+    "what": "b requester: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน"
+   }
+  ],
+  "shots": [
+   "c6-ap-requester-tab-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-other",
+  "checks": [
+   {
+    "what": "b other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-other"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-other-dark",
+  "checks": [
+   {
+    "what": "b other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-other-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-other-en",
+  "checks": [
+   {
+    "what": "b other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-other-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-other-en-dark",
+  "checks": [
+   {
+    "what": "b other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-other-en-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-other-tab",
+  "checks": [
+   {
+    "what": "b other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-other-tab"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-other-tab-dark",
+  "checks": [
+   {
+    "what": "b other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-other-tab-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-owner-asked",
+  "checks": [
+   {
+    "what": "b owner-asked: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b owner-asked: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b owner-asked: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-owner-asked"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-owner-asked-dark",
+  "checks": [
+   {
+    "what": "b owner-asked: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b owner-asked: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b owner-asked: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-owner-asked-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-owner-asked-en",
+  "checks": [
+   {
+    "what": "b owner-asked: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b owner-asked: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b owner-asked: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by ธนา to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b owner-asked: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by ธนา to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b owner-asked: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by ธนา to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b owner-asked: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-owner-asked-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-owner-asked-en-dark",
+  "checks": [
+   {
+    "what": "b owner-asked: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b owner-asked: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b owner-asked: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by ธนา to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b owner-asked: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by ธนา to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b owner-asked: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by ธนา to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b owner-asked: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-owner-asked-en-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-owner-asked-tab",
+  "checks": [
+   {
+    "what": "b owner-asked: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b owner-asked: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b owner-asked: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-owner-asked-tab"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-owner-asked-tab-dark",
+  "checks": [
+   {
+    "what": "b owner-asked: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b owner-asked: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b owner-asked: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ ธนา ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b owner-asked: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-owner-asked-tab-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-manager-other",
+  "checks": [
+   {
+    "what": "b manager-other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b manager-other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b manager-other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-manager-other"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-manager-other-dark",
+  "checks": [
+   {
+    "what": "b manager-other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b manager-other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b manager-other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-manager-other-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-manager-other-en",
+  "checks": [
+   {
+    "what": "b manager-other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b manager-other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b manager-other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b manager-other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b manager-other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b manager-other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-manager-other-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-manager-other-en-dark",
+  "checks": [
+   {
+    "what": "b manager-other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b manager-other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b manager-other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b manager-other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b manager-other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "Approval requests | Handover to ปุ๊ก was approved, but the deal has not moved yet | Hand over to ปุ๊ก | The request by วี to hand this to ปุ๊ก was declined | Asked again later. The earlier approval still stands."
+   },
+   {
+    "what": "b manager-other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-manager-other-en-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-manager-other-tab",
+  "checks": [
+   {
+    "what": "b manager-other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b manager-other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b manager-other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-manager-other-tab"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-manager-other-tab-dark",
+  "checks": [
+   {
+    "what": "b manager-other: 2 แถวอนุมัติ",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   },
+   {
+    "what": "b manager-other: ปุ่มโอน มี (หนึ่งปุ่ม)",
+    "pass": true,
+    "ev": [
+     "crm.deal.approval.a1.go"
+    ]
+   },
+   {
+    "what": "b manager-other: บรรทัด \"ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้\" มี",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: มีคำว่าไม่ผ่าน/declined และ อนุมัติ/approved",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน | ขอซ้ำทีหลัง · ใบที่อนุมัติไว้ก่อนยังใช้ได้"
+   },
+   {
+    "what": "b manager-other: ใบอนุมัติอยู่บน ใบไม่ผ่านย้ายลงใต้",
+    "pass": true,
+    "ev": [
+     "a1",
+     "a2"
+    ]
+   }
+  ],
+  "shots": [
+   "c6-ap-manager-other-tab-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-single-approved",
+  "checks": [
+   {
+    "what": "b เดี่ยว approved: หนึ่งแถว ไม่มีบรรทัด \"ขอซ้ำทีหลัง\"",
+    "pass": true,
+    "ev": {
+     "rows": [
+      "a1"
+     ],
+     "go": [
+      "crm.deal.approval.a1.go"
+     ],
+     "text": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก"
+    }
+   }
+  ],
+  "shots": [
+   "c6-ap-single-approved"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-single-approved-dark",
+  "checks": [
+   {
+    "what": "b เดี่ยว approved: หนึ่งแถว ไม่มีบรรทัด \"ขอซ้ำทีหลัง\"",
+    "pass": true,
+    "ev": {
+     "rows": [
+      "a1"
+     ],
+     "go": [
+      "crm.deal.approval.a1.go"
+     ],
+     "text": "คำขออนุมัติ | อนุมัติให้โอนถึง ปุ๊ก แล้ว แต่ดีลยังไม่ย้าย | โอนให้ ปุ๊ก"
+    }
+   }
+  ],
+  "shots": [
+   "c6-ap-single-approved-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-single-rejected",
+  "checks": [
+   {
+    "what": "b เดี่ยว rejected: หนึ่งแถว ไม่มีบรรทัด \"ขอซ้ำทีหลัง\"",
+    "pass": true,
+    "ev": {
+     "rows": [
+      "a1"
+     ],
+     "go": [],
+     "text": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน"
+    }
+   }
+  ],
+  "shots": [
+   "c6-ap-single-rejected"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-ap-single-rejected-dark",
+  "checks": [
+   {
+    "what": "b เดี่ยว rejected: หนึ่งแถว ไม่มีบรรทัด \"ขอซ้ำทีหลัง\"",
+    "pass": true,
+    "ev": {
+     "rows": [
+      "a1"
+     ],
+     "go": [],
+     "text": "คำขออนุมัติ | คำขอโอนให้ ปุ๊ก ของ วี ไม่ผ่าน"
+    }
+   }
+  ],
+  "shots": [
+   "c6-ap-single-rejected-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-note-same-text",
+  "checks": [
+   {
+    "what": "c ข้อความเดิมพิมพ์ใหม่แล้วส่ง = ส่งใบใหม่ (2 คำขอ รหัสต่างกัน ทั้งคู่สำเร็จ)",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /activities",
+      "body": {
+       "type": "NOTE",
+       "title": "โทรไม่ติด ฝากข้อความไว้",
+       "body": "โทรไม่ติด ฝากข้อความไว้",
+       "dealId": "d1"
+      },
+      "key": "pefgqf",
+      "out": 200
+     },
+     {
+      "r": "POST /activities",
+      "body": {
+       "type": "NOTE",
+       "title": "โทรไม่ติด ฝากข้อความไว้",
+       "body": "โทรไม่ติด ฝากข้อความไว้",
+       "dealId": "d1"
+      },
+      "key": "uyiakp",
+      "out": 200
+     }
+    ]
+   },
+   {
+    "what": "c ไม่ถามเทียบโน้ต (ไม่เคยไม่รู้ผล) · เซิร์ฟเวอร์เก็บสองใบ",
+    "pass": true,
+    "ev": {
+     "asks": 0,
+     "stored": 2
+    }
+   },
+   {
+    "what": "c ช่องโน้ตว่างหลังส่ง",
+    "pass": true,
+    "ev": ""
+   }
+  ],
+  "shots": [
+   "c6-note-same-text-typed",
+   "c6-note-same-text"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zbv9-1m9gpm973zq8g1pefgqf",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 200
+   },
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zdm0-f307p74ji21d94uyiakp",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-note-same-text-dark",
+  "checks": [
+   {
+    "what": "c ข้อความเดิมพิมพ์ใหม่แล้วส่ง = ส่งใบใหม่ (2 คำขอ รหัสต่างกัน ทั้งคู่สำเร็จ)",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /activities",
+      "body": {
+       "type": "NOTE",
+       "title": "โทรไม่ติด ฝากข้อความไว้",
+       "body": "โทรไม่ติด ฝากข้อความไว้",
+       "dealId": "d1"
+      },
+      "key": "xelr09",
+      "out": 200
+     },
+     {
+      "r": "POST /activities",
+      "body": {
+       "type": "NOTE",
+       "title": "โทรไม่ติด ฝากข้อความไว้",
+       "body": "โทรไม่ติด ฝากข้อความไว้",
+       "dealId": "d1"
+      },
+      "key": "g64bbp",
+      "out": 200
+     }
+    ]
+   },
+   {
+    "what": "c ไม่ถามเทียบโน้ต (ไม่เคยไม่รู้ผล) · เซิร์ฟเวอร์เก็บสองใบ",
+    "pass": true,
+    "ev": {
+     "asks": 0,
+     "stored": 2
+    }
+   },
+   {
+    "what": "c ช่องโน้ตว่างหลังส่ง",
+    "pass": true,
+    "ev": ""
+   }
+  ],
+  "shots": [
+   "c6-note-same-text-dark-typed",
+   "c6-note-same-text-dark"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zbum-9m9risg2nqbvlexelr09",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 200
+   },
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zdof-ew6ra86txrky91g64bbp",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-note-unsure-saved-422",
+  "checks": [
+   {
+    "what": "c ส่งครั้งแรกไม่รู้ผล: ข้อความกลับเข้าช่อง",
+    "pass": true,
+    "ev": "โทรไม่ติด ฝากข้อความไว้"
+   },
+   {
+    "what": "c กดส่งซ้ำโดยไม่แตะช่อง: ไม่เกิดคำขอเขียนใบที่สอง (ส่งมาแล้วครั้งเดียว) · ถามโน้ตของตัวเองหนึ่งครั้ง",
+    "pass": true,
+    "ev": {
+     "posts": 1,
+     "asks": 1
+    }
+   },
+   {
+    "what": "c เซิร์ฟเวอร์มีโน้ตข้อความนี้ใบเดียว · ช่องว่าง",
+    "pass": true,
+    "ev": {
+     "stored": 1
+    }
+   }
+  ],
+  "shots": [
+   "c6-note-unsure-saved-422-back",
+   "c6-note-unsure-saved-422"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zbw4-am4k44lpl5hrh6yp1pfe",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 422
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-note-unsure-saved-422-dark",
+  "checks": [
+   {
+    "what": "c ส่งครั้งแรกไม่รู้ผล: ข้อความกลับเข้าช่อง",
+    "pass": true,
+    "ev": "โทรไม่ติด ฝากข้อความไว้"
+   },
+   {
+    "what": "c กดส่งซ้ำโดยไม่แตะช่อง: ไม่เกิดคำขอเขียนใบที่สอง (ส่งมาแล้วครั้งเดียว) · ถามโน้ตของตัวเองหนึ่งครั้ง",
+    "pass": true,
+    "ev": {
+     "posts": 1,
+     "asks": 1
+    }
+   },
+   {
+    "what": "c เซิร์ฟเวอร์มีโน้ตข้อความนี้ใบเดียว · ช่องว่าง",
+    "pass": true,
+    "ev": {
+     "stored": 1
+    }
+   }
+  ],
+  "shots": [
+   "c6-note-unsure-saved-422-dark-back",
+   "c6-note-unsure-saved-422-dark"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zbv9-mctk75al28yry0379d51",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 422
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-note-unsure-saved-500",
+  "checks": [
+   {
+    "what": "c ส่งครั้งแรกไม่รู้ผล: ข้อความกลับเข้าช่อง",
+    "pass": true,
+    "ev": "โทรไม่ติด ฝากข้อความไว้"
+   },
+   {
+    "what": "c กดส่งซ้ำโดยไม่แตะช่อง: ไม่เกิดคำขอเขียนใบที่สอง (ส่งมาแล้วครั้งเดียว) · ถามโน้ตของตัวเองหนึ่งครั้ง",
+    "pass": true,
+    "ev": {
+     "posts": 1,
+     "asks": 1
+    }
+   },
+   {
+    "what": "c เซิร์ฟเวอร์มีโน้ตข้อความนี้ใบเดียว · ช่องว่าง",
+    "pass": true,
+    "ev": {
+     "stored": 1
+    }
+   }
+  ],
+  "shots": [
+   "c6-note-unsure-saved-500-back",
+   "c6-note-unsure-saved-500"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zcgh-ek31bu4xpdiwldt4mwwu",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 500
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-note-unsure-saved-500-dark",
+  "checks": [
+   {
+    "what": "c ส่งครั้งแรกไม่รู้ผล: ข้อความกลับเข้าช่อง",
+    "pass": true,
+    "ev": "โทรไม่ติด ฝากข้อความไว้"
+   },
+   {
+    "what": "c กดส่งซ้ำโดยไม่แตะช่อง: ไม่เกิดคำขอเขียนใบที่สอง (ส่งมาแล้วครั้งเดียว) · ถามโน้ตของตัวเองหนึ่งครั้ง",
+    "pass": true,
+    "ev": {
+     "posts": 1,
+     "asks": 1
+    }
+   },
+   {
+    "what": "c เซิร์ฟเวอร์มีโน้ตข้อความนี้ใบเดียว · ช่องว่าง",
+    "pass": true,
+    "ev": {
+     "stored": 1
+    }
+   }
+  ],
+  "shots": [
+   "c6-note-unsure-saved-500-dark-back",
+   "c6-note-unsure-saved-500-dark"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zbx3-46b2v0n94zqg4h426hgb",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 500
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-note-unsure-notsaved-422",
+  "checks": [
+   {
+    "what": "c ควบคุม: ไม่ได้บันทึกจริง กดซ้ำ = ส่งสำเร็จ (2 คำขอ · ใบเดียวในเซิร์ฟเวอร์)",
+    "pass": true,
+    "ev": {
+     "posts": [
+      422,
+      200
+     ],
+     "stored": 1,
+     "asks": 1
+    }
+   }
+  ],
+  "shots": [
+   "c6-note-unsure-notsaved-422"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zbwx-khm1by0wp1e5f5coyugi",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 422
+   },
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zcyw-ja7asxo9obstxheyp485",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-note-unsure-retype",
+  "checks": [
+   {
+    "what": "c ไม่รู้ผลแล้วพิมพ์ข้อความเดิมใหม่ = ส่งใบใหม่ (2 คำขอ รหัสต่างกัน · ไม่ถามเทียบ)",
+    "pass": true,
+    "ev": {
+     "keys": [
+      "crm-m538zbw3-9c3d8pe0ng3tw3910hg3",
+      "crm-m538zd9k-k42sx7ahxbve44je8kem"
+     ],
+     "asks": 0
+    }
+   },
+   {
+    "what": "c เซิร์ฟเวอร์มีสองใบ (ใบที่ซ่อนไว้ + ใบใหม่)",
+    "pass": true,
+    "ev": 2
+   }
+  ],
+  "shots": [
+   "c6-note-unsure-retype"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zbw3-9c3d8pe0ng3tw3910hg3",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 422
+   },
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zd9k-k42sx7ahxbve44je8kem",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-note-unsure-retype-dark",
+  "checks": [
+   {
+    "what": "c ไม่รู้ผลแล้วพิมพ์ข้อความเดิมใหม่ = ส่งใบใหม่ (2 คำขอ รหัสต่างกัน · ไม่ถามเทียบ)",
+    "pass": true,
+    "ev": {
+     "keys": [
+      "crm-m538zbww-aqz92ulauut0g8pyd1w9",
+      "crm-m538zd90-ekg91d84d3oosnczno1r"
+     ],
+     "asks": 0
+    }
+   },
+   {
+    "what": "c เซิร์ฟเวอร์มีสองใบ (ใบที่ซ่อนไว้ + ใบใหม่)",
+    "pass": true,
+    "ev": 2
+   }
+  ],
+  "shots": [
+   "c6-note-unsure-retype-dark"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zbww-aqz92ulauut0g8pyd1w9",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 422
+   },
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zd90-ekg91d84d3oosnczno1r",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-note-lost-reply",
+  "checks": [
+   {
+    "what": "c เน็ตหลุดหลังบันทึก กดซ้ำ: รหัสเดิม · เซิร์ฟเวอร์ตอบซ้ำ · ใบเดียว",
+    "pass": true,
+    "ev": {
+     "keys": [
+      "yzzbqq",
+      "yzzbqq"
+     ],
+     "outs": [
+      "lost",
+      "200 (ตอบซ้ำ)"
+     ],
+     "stored": 1
+    }
+   }
+  ],
+  "shots": [
+   "c6-note-lost-reply"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zbvl-r60agawwu57z0oyzzbqq",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": "lost"
+   },
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zbvl-r60agawwu57z0oyzzbqq",
+    "body": {
+     "type": "NOTE",
+     "title": "โทรไม่ติด ฝากข้อความไว้",
+     "body": "โทรไม่ติด ฝากข้อความไว้",
+     "dealId": "d1"
+    },
+    "out": 200,
+    "replay": true
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-today-th",
+  "checks": [
+   {
+    "what": "d today th: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d today th: ข้อความแถวไทยถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d today th: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d today th: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+   },
+   {
+    "what": "d today th: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 844,
+     "vh": 844,
+     "rows": [
+      [
+       490,
+       544,
+       false
+      ],
+      [
+       544,
+       598,
+       false
+      ],
+      [
+       598,
+       652,
+       false
+      ],
+      [
+       652,
+       706,
+       false
+      ],
+      [
+       706,
+       760,
+       false
+      ],
+      [
+       760,
+       814,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-today-th"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-today-en",
+  "checks": [
+   {
+    "what": "d today en: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d today en: ข้อความแถวอังกฤษถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d today en: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d today en: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+   },
+   {
+    "what": "d today en: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 844,
+     "vh": 844,
+     "rows": [
+      [
+       490,
+       544,
+       false
+      ],
+      [
+       544,
+       598,
+       false
+      ],
+      [
+       598,
+       652,
+       false
+      ],
+      [
+       652,
+       706,
+       false
+      ],
+      [
+       706,
+       760,
+       false
+      ],
+      [
+       760,
+       814,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-today-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-today-th-dark",
+  "checks": [
+   {
+    "what": "d today th: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d today th: ข้อความแถวไทยถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d today th: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d today th: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+   },
+   {
+    "what": "d today th: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 844,
+     "vh": 844,
+     "rows": [
+      [
+       490,
+       544,
+       false
+      ],
+      [
+       544,
+       598,
+       false
+      ],
+      [
+       598,
+       652,
+       false
+      ],
+      [
+       652,
+       706,
+       false
+      ],
+      [
+       706,
+       760,
+       false
+      ],
+      [
+       760,
+       814,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-today-th-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-today-en-dark",
+  "checks": [
+   {
+    "what": "d today en: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d today en: ข้อความแถวอังกฤษถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d today en: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d today en: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+   },
+   {
+    "what": "d today en: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 844,
+     "vh": 844,
+     "rows": [
+      [
+       490,
+       544,
+       false
+      ],
+      [
+       544,
+       598,
+       false
+      ],
+      [
+       598,
+       652,
+       false
+      ],
+      [
+       652,
+       706,
+       false
+      ],
+      [
+       706,
+       760,
+       false
+      ],
+      [
+       760,
+       814,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-today-en-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-deals-th",
+  "checks": [
+   {
+    "what": "d deals th: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d deals th: ข้อความแถวไทยถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d deals th: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d deals th: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+   },
+   {
+    "what": "d deals th: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 844,
+     "vh": 844,
+     "rows": [
+      [
+       490,
+       544,
+       false
+      ],
+      [
+       544,
+       598,
+       false
+      ],
+      [
+       598,
+       652,
+       false
+      ],
+      [
+       652,
+       706,
+       false
+      ],
+      [
+       706,
+       760,
+       false
+      ],
+      [
+       760,
+       814,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-deals-th"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-deals-en-dark",
+  "checks": [
+   {
+    "what": "d deals en: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d deals en: ข้อความแถวอังกฤษถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d deals en: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d deals en: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+   },
+   {
+    "what": "d deals en: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 844,
+     "vh": 844,
+     "rows": [
+      [
+       490,
+       544,
+       false
+      ],
+      [
+       544,
+       598,
+       false
+      ],
+      [
+       598,
+       652,
+       false
+      ],
+      [
+       652,
+       706,
+       false
+      ],
+      [
+       706,
+       760,
+       false
+      ],
+      [
+       760,
+       814,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-deals-en-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-customers-th",
+  "checks": [
+   {
+    "what": "d customers th: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d customers th: ข้อความแถวไทยถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d customers th: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d customers th: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+   },
+   {
+    "what": "d customers th: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 844,
+     "vh": 844,
+     "rows": [
+      [
+       490,
+       544,
+       false
+      ],
+      [
+       544,
+       598,
+       false
+      ],
+      [
+       598,
+       652,
+       false
+      ],
+      [
+       652,
+       706,
+       false
+      ],
+      [
+       706,
+       760,
+       false
+      ],
+      [
+       760,
+       814,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-customers-th"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-customers-en-dark",
+  "checks": [
+   {
+    "what": "d customers en: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d customers en: ข้อความแถวอังกฤษถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d customers en: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d customers en: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+   },
+   {
+    "what": "d customers en: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 844,
+     "vh": 844,
+     "rows": [
+      [
+       490,
+       544,
+       false
+      ],
+      [
+       544,
+       598,
+       false
+      ],
+      [
+       598,
+       652,
+       false
+      ],
+      [
+       652,
+       706,
+       false
+      ],
+      [
+       706,
+       760,
+       false
+      ],
+      [
+       760,
+       814,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-customers-en-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-tab-th",
+  "checks": [
+   {
+    "what": "d แท็บเล็ต th: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d แท็บเล็ต th: ข้อความแถวไทยถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d แท็บเล็ต th: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d แท็บเล็ต th: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+   },
+   {
+    "what": "d แท็บเล็ต th: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 768,
+     "vh": 768,
+     "rows": [
+      [
+       414,
+       468,
+       false
+      ],
+      [
+       468,
+       522,
+       false
+      ],
+      [
+       522,
+       576,
+       false
+      ],
+      [
+       576,
+       630,
+       false
+      ],
+      [
+       630,
+       684,
+       false
+      ],
+      [
+       684,
+       738,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-tab-th"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-tab-en",
+  "checks": [
+   {
+    "what": "d แท็บเล็ต en: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d แท็บเล็ต en: ข้อความแถวอังกฤษถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d แท็บเล็ต en: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d แท็บเล็ต en: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+   },
+   {
+    "what": "d แท็บเล็ต en: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 768,
+     "vh": 768,
+     "rows": [
+      [
+       414,
+       468,
+       false
+      ],
+      [
+       468,
+       522,
+       false
+      ],
+      [
+       522,
+       576,
+       false
+      ],
+      [
+       576,
+       630,
+       false
+      ],
+      [
+       630,
+       684,
+       false
+      ],
+      [
+       684,
+       738,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-tab-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-tab-th-dark",
+  "checks": [
+   {
+    "what": "d แท็บเล็ต th-dark: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d แท็บเล็ต th-dark: ข้อความแถวไทยถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d แท็บเล็ต th-dark: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d แท็บเล็ต th-dark: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+   },
+   {
+    "what": "d แท็บเล็ต th-dark: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 768,
+     "vh": 768,
+     "rows": [
+      [
+       414,
+       468,
+       false
+      ],
+      [
+       468,
+       522,
+       false
+      ],
+      [
+       522,
+       576,
+       false
+      ],
+      [
+       576,
+       630,
+       false
+      ],
+      [
+       630,
+       684,
+       false
+      ],
+      [
+       684,
+       738,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-tab-th-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-tab-en-dark",
+  "checks": [
+   {
+    "what": "d แท็บเล็ต en-dark: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d แท็บเล็ต en-dark: ข้อความแถวอังกฤษถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d แท็บเล็ต en-dark: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d แท็บเล็ต en-dark: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+   },
+   {
+    "what": "d แท็บเล็ต en-dark: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 768,
+     "vh": 768,
+     "rows": [
+      [
+       414,
+       468,
+       false
+      ],
+      [
+       468,
+       522,
+       false
+      ],
+      [
+       522,
+       576,
+       false
+      ],
+      [
+       576,
+       630,
+       false
+      ],
+      [
+       630,
+       684,
+       false
+      ],
+      [
+       684,
+       738,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-tab-en-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-tab-360",
+  "checks": [
+   {
+    "what": "d 360 en dark: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.calendar",
+     "crm.menu.web.emails"
+    ]
+   },
+   {
+    "what": "d 360 en dark: ข้อความแถวอังกฤษถูกทั้ง 5",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "d 360 en dark: แถวเดิม \"เปิดแบบเว็บ\" ยังอยู่ (sys-open-web) หนึ่งแถว",
+    "pass": true,
+    "ev": [
+     "sys-open-web"
+    ]
+   },
+   {
+    "what": "d 360 en dark: ไม่มีคำ pipeline/Shark",
+    "pass": true,
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+   },
+   {
+    "what": "d 360 en dark: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 740,
+     "vh": 740,
+     "rows": [
+      [
+       386,
+       440,
+       false
+      ],
+      [
+       440,
+       494,
+       false
+      ],
+      [
+       494,
+       548,
+       false
+      ],
+      [
+       548,
+       602,
+       false
+      ],
+      [
+       602,
+       656,
+       false
+      ],
+      [
+       656,
+       710,
+       false
+      ]
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c6-menu-tab-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-tap",
+  "checks": [
+   {
+    "what": "d แตะแถว settings: เมนูปิด · ไปที่ ?open=/app/sys/crm1/crm/settings",
+    "pass": true,
+    "ev": "/?open=/app/sys/crm1/crm/settings&t=1735092006169"
+   },
+   {
+    "what": "d แตะแถว reports: เมนูปิด · ไปที่ ?open=/app/sys/crm1/crm/reports",
+    "pass": true,
+    "ev": "/?open=/app/sys/crm1/crm/reports&t=1735092006183"
+   },
+   {
+    "what": "d แตะแถว commissions: เมนูปิด · ไปที่ ?open=/app/sys/crm1/crm/commissions",
+    "pass": true,
+    "ev": "/?open=/app/sys/crm1/crm/commissions&t=1735092006109"
+   },
+   {
+    "what": "d แตะแถว calendar: เมนูปิด · ไปที่ ?open=/app/sys/crm1/crm/calendar",
+    "pass": true,
+    "ev": "/?open=/app/sys/crm1/crm/calendar&t=1735092006122"
+   },
+   {
+    "what": "d แตะแถว emails: เมนูปิด · ไปที่ ?open=/app/sys/crm1/crm/emails",
+    "pass": true,
+    "ev": "/?open=/app/sys/crm1/crm/emails&t=1735092006163"
+   },
+   {
+    "what": "d แถวเดิม เปิดแบบเว็บ: ไป ?open=/app/sys/crm1 (หน้าหลักระบบ ไม่มีหน้าย่อย)",
+    "pass": true,
+    "ev": "/?open=/app/sys/crm1&t=1735092006103"
+   }
+  ],
+  "shots": [
+   "c6-menu-tap"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c6-menu-nosystem",
+  "checks": [
+   {
+    "what": "d ไม่มี systemId: ไม่มีแถวหน้าย่อย crm.menu.web.*",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "shots": [
+   "c6-menu-nosystem",
+   "c6-menu-nosystem-open"
+  ],
+  "writes": [],
+  "unmocked": []
+ }
+]
