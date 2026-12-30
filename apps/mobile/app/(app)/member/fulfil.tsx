@@ -10,6 +10,7 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinFind, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type Pinned, type Redemption } from "@/src/features/member/api";
+import { SameShop } from "@/src/features/member/shop";
 import { useMbT } from "@/src/features/member/strings";
 import { fmtNum, useMemberSystem, useUnits, useWhen } from "@/src/features/member/util";
 import { type } from "@/src/theme/tokens";
@@ -22,6 +23,14 @@ const metaOf = (x: Redemption) => ({ reward: x.rewardName, member: x.memberName,
 const rowOf = (id: string, p: Pinned<unknown>): Redemption => ({ id, code: "", qrCode: null, rewardName: String(p.meta?.reward ?? ""), memberName: String(p.meta?.member ?? ""), status: "PENDING", createdAt: String(p.meta?.at ?? ""), expiresAt: null });
 
 export default function FulfilScreen() {
+  return (
+    <SameShop>
+      <FulfilBody />
+    </SameShop>
+  );
+}
+
+function FulfilBody() {
   const { sys, code } = useLocalSearchParams<{ sys?: string; code?: string }>();
   const { c } = useTheme();
   const t = useMbT();

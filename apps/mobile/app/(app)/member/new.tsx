@@ -10,6 +10,7 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { MemberApiError, type Pinned, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type MemberRow, type Section } from "@/src/features/member/api";
+import { SameShop } from "@/src/features/member/shop";
 import { useMbT } from "@/src/features/member/strings";
 import { tierLine, useMemberSystem, useUnits } from "@/src/features/member/util";
 import { type } from "@/src/theme/tokens";
@@ -19,6 +20,14 @@ const SYS_INPUT = new Set(["email", "birthDate", "gender", "nickname"]); // аЄКа
 const BASIC = new Set(["TEXT", "LONG_TEXT", "NUMBER", "MONEY", "DATE", "SELECT", "BOOLEAN"]);
 
 export default function NewMemberScreen() {
+  return (
+    <SameShop>
+      <NewMemberBody />
+    </SameShop>
+  );
+}
+
+function NewMemberBody() {
   const { sys } = useLocalSearchParams<{ sys?: string }>();
   const { c } = useTheme();
   const t = useMbT();

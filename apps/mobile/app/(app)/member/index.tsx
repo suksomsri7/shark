@@ -1,6 +1,6 @@
 // หน้าแรกสมาชิก — โทรศัพท์: จอ 1 · แท็บเล็ต: รายการเต็มจอ (คอลัมน์อ่านสบาย) แตะสมาชิก = แผงเลื่อนเข้าจากขวา (แนวเดียวกับบอร์ดงาน)
 // `?sys=<รหัสระบบ>` = แสดงเฉพาะระบบนั้น · ไม่มี = หาระบบสมาชิกของร้านเอง · `?pick=<สมาชิก>` (แท็บเล็ต) = เปิดแผงคนนั้นเลย
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen } from "@/src/components/airy";
@@ -43,6 +43,15 @@ function Wide({ nav, hold, first }: { nav: Nav; hold: (v: boolean) => void; firs
   const slot = useSheetSlot();
   const [sheetOpen, setSheetOpen] = useState(false);
   const onHold = useCallback((h: Hold) => (setSheetOpen(h === "sheet"), hold(!!h)), [hold]);
+  // `?pick=` เปลี่ยนขณะจอเดิมยังเปิดอยู่: เปลี่ยนแค่แผง (รายการ/คำค้นไม่เริ่มใหม่) · แผ่นของคนเดิมเปิดอยู่ = รอปิดแผ่นก่อน (ยอดที่กรอกค้างห้ามหาย)
+  const picked = useRef(first?.id);
+  const { show } = panel;
+  useEffect(() => {
+    if (sheetOpen || first?.id === picked.current) return;
+    picked.current = first?.id;
+    if (first) show(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [first?.id, sheetOpen, show]);
   const at = panel.item;
   const sys = at?.systemId ?? nav.sys;
   return (

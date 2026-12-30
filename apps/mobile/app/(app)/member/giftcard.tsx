@@ -7,8 +7,17 @@ import { AiryScreen } from "@/src/components/airy";
 import { SheetLayer, useHeldWide, useSheetSlot } from "@/src/components/member/sheetLayer";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { GiftCards } from "@/src/features/member/giftcards";
+import { SameShop } from "@/src/features/member/shop";
 
 export default function GiftCardScreen() {
+  return (
+    <SameShop>
+      <GiftCardBody />
+    </SameShop>
+  );
+}
+
+function GiftCardBody() {
   const { sys, customerId, open, card, masked } = useLocalSearchParams<{ sys?: string; customerId?: string; open?: string; card?: string; masked?: string }>();
   const router = useRouter();
   const [wide, setHeld] = useHeldWide();

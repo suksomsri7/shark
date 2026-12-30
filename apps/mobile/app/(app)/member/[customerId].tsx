@@ -9,11 +9,20 @@ import { SheetLayer, useHeldWide, useSheetSlot } from "@/src/components/member/s
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { MemberDetail, type Hold } from "@/src/features/member/Detail";
 import { mbErrorText } from "@/src/features/member/api";
+import { SameShop } from "@/src/features/member/shop";
 import { useMbT } from "@/src/features/member/strings";
 import { useMemberSystem } from "@/src/features/member/util";
 import { StyleSheet, View } from "react-native";
 
 export default function MemberDetailScreen() {
+  return (
+    <SameShop>
+      <MemberDetailBody />
+    </SameShop>
+  );
+}
+
+function MemberDetailBody() {
   const { customerId, sys, open } = useLocalSearchParams<{ customerId: string; sys?: string; open?: string }>();
   const router = useRouter();
   const t = useMbT();

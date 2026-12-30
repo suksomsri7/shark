@@ -63,7 +63,12 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     const my = ++seq.current;
     const ids = await loadRecent(recentScope(user?.id, activeTenantId, systemId));
     const [r, p] = await Promise.allSettled([memberApi.brief(systemId, ids), memberApi.pending(systemId)]);
+    // ไม่มีสิทธิ์อ่านสมาชิก = บอกตรง ๆ · ยังไม่เคยเปิดใคร = brief ไม่ได้ถามเซิร์ฟเวอร์ ⇒ ถามด้วยคำสั่งอ่านเบา (สิทธิ์เดียวกัน) เฉพาะเมื่อรายการแลกถูกปฏิเสธด้วย
+    //   (มีสิทธิ์สมาชิกแต่ไม่มีสิทธิ์รายการแลก = ผ่าน ใช้จอได้ตามเดิม · ถามไม่สำเร็จด้วยเหตุอื่น = ไม่ตัดสินว่าไม่มีสิทธิ์)
+    let denied: unknown = r.status === "rejected" && isDenied(r.reason) ? r.reason : null;
+    if (ids.length === 0 && p.status === "rejected" && isDenied(p.reason)) denied = await memberApi.units(systemId).then(() => null, (e) => (isDenied(e) ? e : null)); // op units.mine
     if (my !== seq.current) return;
+    if (denied) return setError(denied);
     if (r.status === "rejected" && p.status === "rejected" && !isHidden(p.reason)) {
       setError(r.reason);
       return;
@@ -124,7 +129,10 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     const late = () => my !== scanSeq.current || sheetRef.current;
     try {
       const r = await memberApi.scan(token.startsWith(QR_PREFIX) ? token : `${QR_PREFIX}${token}`);
+      // คำตอบของการสแกนไม่บอกว่าเป็นของระบบใบไหน (ใช้ใบแรกของร้านเสมอ) ⇒ ถามว่าระบบของจอนี้มีคนนี้ไหม ก่อนเปิดแล้วเจอ "ไม่พบ" · ถามไม่สำเร็จ = เปิดตามเดิม
+      const here = await memberApi.brief(systemId, [r.id]).then((x) => x.length > 0, () => true); // op members.brief
       if (late()) return;
+      if (!here) return setMsg(t("scanOtherSys"));
       setMsg(null);
       setQ("");
       onOpen(r.id, systemId);
@@ -159,6 +167,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     }
   }
 
+  const denied = isDenied(error); // ไม่มีสิทธิ์อ่านสมาชิก: เหลือข้อความ + เมนู ⋯ (เปิดแบบเว็บ)
   const bar = (
     <Animated.View style={col}>
       <MbTopBar
@@ -178,8 +187,8 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
   const menuBox = menu ? (
     <Animated.View pointerEvents="box-none" style={[styles.menuWrap, wide ? styles.menuWide : styles.menuPhone, col]}>
       <Glass pad={false} style={styles.menu}>
-        {systemId ? <Row first chevron={false} testID="member.home.gift" title={t("giftTitle")} onPress={() => (setMenu(false), onGift(systemId))} /> : null}
-        <Row first={!systemId} chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
+        {systemId && !denied ? <Row first chevron={false} testID="member.home.gift" title={t("giftTitle")} onPress={() => (setMenu(false), onGift(systemId))} /> : null}
+        <Row first={!systemId || denied} chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
       </Glass>
     </Animated.View>
   ) : null;
@@ -195,13 +204,14 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     );
   }
 
-  const showResults = q.trim().length >= 2;
+  const showResults = !denied && q.trim().length >= 2;
   const open = (m: MemberRow) => (scanSeq.current++, onOpen(m.id, systemId));
   const CameraView = CAMERA?.View;
   return (
     <View style={styles.fill}>
       {bar}
       {menuBox}
+      {denied ? null : (
       <Animated.View style={[styles.pad, col]}>
         <Glass pad={false} radius={22} style={styles.search}>
           <Icon name="search" size={20} color={c.iconDim} />
@@ -225,10 +235,11 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
           ) : null}
         </Glass>
       </Animated.View>
+      )}
       <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (clearEarnDenied(), setRefreshing(true), await loadHome(), setRefreshing(false))} tintColor={c.textMuted} />}>
         <Animated.View style={[styles.page, col]}>
         <Msg testID="member.home.msg" text={msg} tone="bad" />
-        {error && !showResults ? <LoadError testID="member.home.load-error" denied={isDenied(error)} message={isDenied(error) ? t("denied") : mbErrorText(error)} onRetry={() => void loadHome()} /> : null}
+        {error && !showResults ? <LoadError testID="member.home.load-error" denied={denied} message={denied ? t("denied") : mbErrorText(error)} onRetry={() => void loadHome()} /> : null}
         {showResults ? (
           <>
             {searching && !results ? <Loading testID="member.home.searching" label={t("loading")} /> : null}
@@ -274,6 +285,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
         ) : null}
         </Animated.View>
       </ScrollView>
+      {denied ? null : (
       <Animated.View style={[styles.foot, col]}>
         {/* ทางเดิม /api/mobile/member/scan */}
         <View style={styles.fill}>
@@ -283,6 +295,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
         {/* สมัครสมาชิกใหม่ · แผงรายละเอียดเปิดอยู่ (แท็บเล็ต) = ซ่อน */}
         {selectedId ? null : <AddFab testID="member.home.new" label={t("newMember")} onPress={() => onNew(systemId)} />}
       </Animated.View>
+      )}
       {CameraView ? (
         <Modal visible={camOpen} animationType="slide" onRequestClose={() => setCamOpen(false)}>
           <View style={[styles.cam, { backgroundColor: c.bg.base }]}>
