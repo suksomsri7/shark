@@ -9,7 +9,7 @@
 //     open    ร้านตกลงเปิดใช้ — ต้องอนุญาตก่อน · ต้องมี --terms (รุ่นข้อความที่ร้านตกลง)
 //     on      allow + open ในครั้งเดียว (ต้องมี --terms)
 //     pause   พักชั่วคราว (ค่าอื่นคงอยู่) · resume = เลิกพัก
-//     off     ปิด: ล้างทั้งอนุญาตและเปิด
+//     off     ปิด: ล้างทั้งอนุญาตและเปิด (การพักคงอยู่จนกว่าจะ resume)
 //   pause-all [--dry-run] …           พักทุกร้านที่เปิดอยู่ (เหตุฉุกเฉิน) · ไม่มีคำสั่งเปิดทุกร้าน
 //     ใต้ล็อกแถว + AuditLog `platform.lekha_ai.set` ในธุรกรรมเดียวกัน · ค่าเดิมอยู่แล้ว = ไม่เขียน
 //     production: --by --reason บังคับเมื่อเขียนจริง · ไม่ใส่ --dry-run ต้องมี dry-run คำสั่งเดียวกันภายใน 24 ชม.
@@ -102,7 +102,8 @@ function next(cur: State | null, v: Value, now: Date): State | null {
     if (!s.pausedAt) Object.assign(s, { pausedAt: now, pausedBy: by, pauseReason: note.reason ?? null });
   }
   if (v === "resume") Object.assign(s, { pausedAt: null, pausedBy: null, pauseReason: null });
-  if (v === "off") Object.assign(s, EMPTY);
+  // ปิดไม่ล้างการพัก: ไม่งั้น พัก → ปิด → เปิดใหม่ จะพ้นการพักโดยไม่มีใครสั่ง resume
+  if (v === "off") Object.assign(s, EMPTY, { pausedAt: s.pausedAt, pausedBy: s.pausedBy, pauseReason: s.pauseReason });
   return JSON.stringify(s) === JSON.stringify(cur ?? EMPTY) ? null : s;
 }
 

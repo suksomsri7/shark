@@ -7,6 +7,7 @@
 //   ผู้เรียก (เครื่องยนต์คำสั่ง W07) ตรวจแล้วว่าร้านเปิด Lekha AI และคนนี้เป็นสมาชิกร้าน (actor จากด่าน ไม่ใช่จาก body)
 import { Prisma, type LekhaAiTask } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
+import { isMissingTable } from "@/lib/platform/missing-table";
 import type { AiMemberActor } from "../actor";
 import { trainingConsentOf } from "./consent";
 import { screenPattern, systemCode } from "./screen";
@@ -22,7 +23,9 @@ const LIVE = ["QUEUED", "RUNNING", "WAITING"];
 
 const db = (a: { tenantId: string }) => tenantDb({ tenantId: a.tenantId });
 const page = (n: number | undefined) => Math.min(Math.max(1, Math.floor(n ?? 30) || 30), 100);
-const code = (v: unknown, max = 80): string | null => (typeof v === "string" && new RegExp(`^[\\w.:-]{1,${max}}$`).test(v) ? v : null);
+/** รหัสที่เก็บได้ — ตัวเลขล้วนตั้งแต่ 9 หลัก (มีขีด/จุดคั่นได้) = อาจเป็นเบอร์/เลขบัตร ไม่รับ */
+const code = (v: unknown, max = 80): string | null =>
+  typeof v === "string" && new RegExp(`^[\\w.:-]{1,${max}}$`).test(v) && (/[A-Za-z]/.test(v) || v.replace(/\D/g, "").length < 9) ? v : null;
 const codes = (v: readonly string[] | undefined, max = 50): string[] => [...new Set((v ?? []).filter((x) => code(x) !== null))].slice(0, max);
 
 export type StartTaskInput = {
@@ -184,48 +187,65 @@ export async function shopWork(actor: AiMemberActor, opts: { take?: number; befo
 }
 
 /** ข้อความทุกช่องของแถว = ว่าง (แถวสรุปและต้นทุนคงอยู่) · ไม่เข้าชุดฝึกอีก */
-const wiped = () => ({ commandText: null, answerText: null, askOptions: Prisma.DbNull, focus: [], wipedAt: new Date(), trainingConsent: false });
+const wiped = () => ({ commandText: null, answerText: null, askOptions: Prisma.DbNull, focus: [], step: null, wipedAt: new Date(), trainingConsent: false });
+
+/** ล้างข้อความของแถวที่ตรงเงื่อนไข — งานที่ยังไม่จบ (เช่นรอคำตอบ) ปิดเป็น CANCELLED ด้วย เพราะไม่มีคำสั่งให้ทำต่อแล้ว */
+async function wipeWhere(where: Prisma.LekhaAiTaskWhereInput): Promise<number> {
+  const now = new Date();
+  const [live, rest] = await prisma.$transaction([
+    prisma.lekhaAiTask.updateMany({ where: { AND: [where, { wipedAt: null, status: { in: LIVE } }] }, data: { ...wiped(), status: "CANCELLED", resultKind: "CANCELLED", finishedAt: now } }),
+    prisma.lekhaAiTask.updateMany({ where: { AND: [where, { wipedAt: null }] }, data: wiped() }),
+  ]);
+  return live.count + rest.count;
+}
 
 /** คนสั่งลบข้อความของตัวเอง — ระบุรหัส หรือทั้งหมด · งานที่กำลังทำต้องหยุดก่อน (ไม่ลบ) */
 export async function wipeMyTasks(actor: AiMemberActor, which: readonly string[] | "all"): Promise<number> {
-  const r = await db(actor).lekhaAiTask.updateMany({ where: { userId: actor.userId, wipedAt: null, status: { notIn: ["QUEUED", "RUNNING"] }, ...(which === "all" ? {} : { id: { in: [...which] } }) }, data: wiped() });
-  return r.count;
+  return wipeWhere({ tenantId: actor.tenantId, userId: actor.userId, status: { notIn: ["QUEUED", "RUNNING"] }, ...(which === "all" ? {} : { id: { in: [...which] } }) });
 }
 
-/** ลบบัญชีผู้ใช้ — ล้างข้อความของคนนี้ทุกร้าน (ผู้เรียก: platform/account-deletion.ts) */
+/** ลบบัญชีผู้ใช้ — ล้างข้อความของคนนี้ทุกร้าน (ผู้เรียก: platform/account-deletion.ts) · ตารางยังไม่มี = 0 · เหตุอื่น = โยน */
 export async function wipeTasksOfUser(userId: string): Promise<number> {
   if (!userId) return 0;
-  return (await prisma.lekhaAiTask.updateMany({ where: { userId, wipedAt: null }, data: { ...wiped(), step: null } })).count;
+  try {
+    return await wipeWhere({ userId });
+  } catch (e) {
+    if (isMissingTable(e)) return 0;
+    throw e;
+  }
 }
 
-/** งานเบื้องหลัง: ล้างข้อความที่เก็บเกิน 180 วัน ทุกร้าน — ทีละชุดจนหมดหรือครบเพดานรอบ */
-export async function sweepTaskTexts(now: Date, opts: { batch?: number; maxBatches?: number; tenantId?: string } = {}): Promise<number> {
+/** งานเบื้องหลัง: ล้างข้อความที่เก็บเกิน 180 วัน ทุกร้าน — ทีละชุดจนหมดหรือครบเพดานรอบ (`capped` = ยังเหลือ) */
+export async function sweepTaskTexts(now: Date, opts: { batch?: number; maxBatches?: number; tenantId?: string } = {}): Promise<{ wiped: number; capped: boolean }> {
   const cut = new Date(now.getTime() - TEXT_KEEP_DAYS * 86_400_000);
   const batch = Math.max(1, opts.batch ?? 500);
   let total = 0;
   for (let i = 0; i < (opts.maxBatches ?? 20); i++) {
     const ids = (await prisma.lekhaAiTask.findMany({ where: { wipedAt: null, createdAt: { lt: cut }, ...(opts.tenantId ? { tenantId: opts.tenantId } : {}) }, orderBy: { createdAt: "asc" }, take: batch, select: { id: true } })).map((r) => r.id);
-    if (!ids.length) break;
-    total += (await prisma.lekhaAiTask.updateMany({ where: { id: { in: ids }, wipedAt: null }, data: wiped() })).count;
-    if (ids.length < batch) break;
+    if (!ids.length) return { wiped: total, capped: false };
+    total += await wipeWhere({ id: { in: ids } });
+    if (ids.length < batch) return { wiped: total, capped: false };
   }
-  return total;
+  return { wiped: total, capped: true };
 }
 
 /**
  * ลบข้อมูลลูกค้าตามคำขอ (PDPA) — แทนคำระบุตัวใน คำสั่ง/คำตอบ ด้วย `mask` · ตัวเลือกถามกลับที่เอ่ยถึง = ล้างทั้งก้อน · ภายในธุรกรรมของผู้เรียก (crm/privacy.ts)
- *   แบบเดียวกับ `maskSupportTextInTx`
+ *   แถวที่ตรง: ชิ้นที่ชี้ (รหัสของเขา) และขั้นที่ทำ ล้างด้วย · แบบเดียวกับ `maskSupportTextInTx`
+ *   ตารางยังไม่มี (โค้ดขึ้นก่อน migration) = 0 — ต้องถามก่อน เพราะคำสั่งที่ล้มจะยกเลิกธุรกรรมการลบทั้งก้อน จับทีหลังไม่ช่วย
  */
-export async function maskLekhaTaskTextInTx(tx: Pick<Prisma.TransactionClient, "$executeRaw">, tenantId: string, tokens: readonly string[], mask: string): Promise<number> {
+export async function maskLekhaTaskTextInTx(tx: Pick<Prisma.TransactionClient, "$executeRaw" | "$queryRaw">, tenantId: string, tokens: readonly string[], mask: string): Promise<number> {
   let c = 0;
-  if (!tenantId) return 0;
+  if (!tenantId || !tokens.length) return 0;
+  const [t] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT to_regclass(${'"LekhaAiTask"'}) IS NOT NULL AS ok`;
+  if (!t?.ok) return 0;
   for (const tk of tokens) {
     if (!tk || tk.length < 4) continue;
     const tj = JSON.stringify(tk).slice(1, -1);
     c += Number(await tx.$executeRaw`
       UPDATE "LekhaAiTask" SET "commandText" = replace("commandText", ${tk}, ${mask}), "answerText" = replace("answerText", ${tk}, ${mask}),
-             "askOptions" = CASE WHEN strpos("askOptions"::text, ${tj}) > 0 THEN NULL ELSE "askOptions" END
-       WHERE "tenantId" = ${tenantId} AND (strpos("commandText", ${tk}) > 0 OR strpos("answerText", ${tk}) > 0 OR strpos("askOptions"::text, ${tj}) > 0)`);
+             "askOptions" = CASE WHEN strpos("askOptions"::text, ${tj}) > 0 THEN NULL ELSE "askOptions" END, "focus" = '[]'::jsonb, "step" = NULL
+       WHERE "tenantId" = ${tenantId} AND (strpos("commandText", ${tk}) > 0 OR strpos("answerText", ${tk}) > 0 OR strpos("askOptions"::text, ${tj}) > 0 OR strpos("focus"::text, ${tj}) > 0 OR strpos("step", ${tk}) > 0)`);
   }
   return c;
 }

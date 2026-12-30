@@ -70,7 +70,8 @@ async function resolveContext(actor: AiMemberActor, c: ReportContext, now: Date)
   const ent = pc?.entity && !ENTITY_NOT_YET.has(pc.entity.type) ? pc.entity : null;
   const entity = ent ? `${ent.type} ${ent.id}` : null;
   // หน้างานบุคคล = คำสั่งมักมีเงินเดือน/เรื่องส่วนตัวของคนอื่น — กติกาเดียวกับทางแจ้งของ AI ภายนอก (mcp/feedback.ts)
-  const hr = system === "HR" || /(^|\/)(hr|payroll|staff)(\/|$)/i.test(screen ?? "") || ent?.type === "STAFF";
+  //   ดูค่าที่แอปส่งมาด้วย: ตรวจกับฐานไม่ได้ (ไม่มีรหัสระบบ/ชิ้นอ่านไม่ได้) ไม่ได้แปลว่าไม่ใช่งานบุคคล
+  const hr = [system, raw?.system].some((v) => /^(HR|PAYROLL|STAFF)$/i.test(v ?? "")) || [screen, raw?.route].some((v) => /(^|\/)(hr|payroll|staff)(\/|$)/i.test(v ?? "")) || [ent?.type, raw?.entity?.type].some((v) => /^STAFF$/i.test(v ?? ""));
   const asked = c.shared?.command ? maskShort(c.shared.command, 500) : null;
   const command = hr ? null : asked;
   const taskId = await ownTask(actor, c.shared?.taskId);

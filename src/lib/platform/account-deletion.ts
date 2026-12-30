@@ -107,7 +107,6 @@ export async function verifyDeletionStepUp(userId: string, code: string): Promis
 async function deleteUserTraces(userId: string): Promise<void> {
   // CAL1.8 ▸ ถอน token Google แบบพยายาม (§2.5) ก่อนลบแถว — ล้ม/ช้าไม่บล็อกการลบบัญชี ◂
   await import("@/lib/modules/calendar/google").then((g) => g.revokeGoogleForDeletion(userId)).catch(() => undefined);
-  await (await import("@/lib/ai/lekha/tasks")).wipeTasksOfUser(userId); // Lekha AI (W06) ▸ ข้อความที่คนนี้สั่ง ทุกร้าน (แถวสรุป/ต้นทุนของร้านคงอยู่) ◂
   await prisma.$transaction([
     prisma.pushDevice.deleteMany({ where: { userId } }),
     prisma.aiNotifyPref.deleteMany({ where: { userId } }),
@@ -134,6 +133,10 @@ export async function deleteAccount(userId: string): Promise<DeleteAccountResult
   if (!user) return { ok: false, reason: "ไม่พบบัญชีนี้" };
 
   const impact = await previewAccountDeletion(userId);
+
+  // Lekha AI (W06) ▸ ข้อความที่คนนี้สั่ง ทุกร้าน (แถวสรุป/ต้นทุนของร้านคงอยู่) — ทำก่อนขั้นที่เปลี่ยนเจ้าของร้าน/ถอนสิทธิ์:
+  //   ล้างไม่ได้ = หยุดตรงนี้โดยยังไม่มีอะไรเปลี่ยน กดลบใหม่ได้ · ตารางยังไม่มี (โค้ดขึ้นก่อน migration) = ข้าม ◂
+  await (await import("@/lib/ai/lekha/tasks")).wipeTasksOfUser(userId);
 
   // 1) ส่งมอบร้านที่ยังมีคนอื่นอยู่ก่อน — ทำก่อนลบ user เพื่อไม่ให้มีจังหวะที่ร้านไม่มีเจ้าของ
   for (const t of impact.tenantsHandedOver) {

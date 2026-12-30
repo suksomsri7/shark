@@ -5,6 +5,7 @@
 
 import { prisma } from "@/lib/core/db";
 import { registeredModels, scopeOf } from "@/lib/core/scope";
+import { isMissingTable } from "./missing-table";
 
 // delegate แบบหลวม ๆ สำหรับเข้าถึง model ด้วยชื่อ dynamic
 type ModelDelegate = {
@@ -121,7 +122,8 @@ async function purgeTenantRows(tenantId: string): Promise<string[]> {
           await tx.$executeRaw`SELECT set_config('shark.ledger_purge', ${tenantId}, true)`;
           await (tx as unknown as Record<string, ModelDelegate>)[clientKey(model)].deleteMany({ where: { tenantId } });
         });
-      } catch {
+      } catch (e) {
+        if (isMissingTable(e)) continue; // โค้ดขึ้นก่อน migration: ตารางยังไม่มี = ไม่มีอะไรให้ลบ (ไม่ใช่ PURGE_FAILED)
         failed.push(model); // ติด FK — child ยังไม่ถูกลบ → รอรอบถัดไป
       }
     }

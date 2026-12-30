@@ -59,7 +59,8 @@ export async function readLekhaAiState(source: LekhaAiStateSource, tenantId: unk
       }),
     ]);
   } catch (e) {
-    await logOps("WARN", "lekha-ai", "อ่านสถานะ Lekha AI ของร้านไม่ได้ — ถือว่าปิด", { tenantId, detail: e instanceof Error ? e.name : "unknown" }).catch(() => {});
+    // ไม่รอการจด: ฐานที่ค้างจะทำให้คำตอบ "ปิด" ค้างตาม
+    void logOps("WARN", "lekha-ai", "อ่านสถานะ Lekha AI ของร้านไม่ได้ — ถือว่าปิด", { tenantId, detail: e instanceof Error ? e.name : "unknown" }).catch(() => {});
     return off("state_unreadable");
   } finally {
     clearTimeout(timer);

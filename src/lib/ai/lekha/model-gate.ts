@@ -106,8 +106,8 @@ export function createLekhaModelGate(deps: { stateSource?: LekhaAiStateSource; s
         } catch (e) {
           const { status } = classifyAiProviderError(e);
           failed.push({ slot: t.slot, status });
-          // ไม่เก็บเนื้อ error (ผู้ให้บริการอาจสะท้อนข้อความของร้านกลับมา)
-          await logOps("WARN", "lekha-ai", `โมเดลระดับ ${t.slot} ล้ม`, { tenantId, detail: `status=${status ?? "-"}` }).catch(() => {});
+          // ไม่เก็บเนื้อ error (ผู้ให้บริการอาจสะท้อนข้อความของร้านกลับมา) · ไม่รอการจด
+          void logOps("WARN", "lekha-ai", `โมเดลระดับ ${t.slot} ล้ม`, { tenantId, detail: `status=${status ?? "-"}` }).catch(() => {});
           if (!worthNextTier(e)) break;
         }
       }

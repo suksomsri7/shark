@@ -421,7 +421,8 @@ export async function runDailyCron(
   await sweepOpsRetention(now);
   try {
     // Lekha AI (W06): ข้อความในแถวงานเก็บ 180 วัน แล้วล้าง (แถวสรุปคงอยู่)
-    await (await import("@/lib/ai/lekha/tasks")).sweepTaskTexts(now);
+    const r = await (await import("@/lib/ai/lekha/tasks")).sweepTaskTexts(now);
+    if (r.wiped || r.capped) await logOps(r.capped ? "WARN" : "INFO", "cron", `ล้างข้อความ Lekha AI ที่ครบอายุเก็บ ${r.wiped} แถว${r.capped ? " — ชนเพดานรอบ ยังเหลือค้าง" : ""}`);
   } catch (e) {
     await logOps("WARN", "cron", "ล้างข้อความ Lekha AI ที่ครบอายุเก็บไม่สำเร็จ", { detail: e instanceof Error ? e.name : "unknown" });
   }
