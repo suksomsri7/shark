@@ -222,6 +222,9 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   AiPlan: tenant,
   AiScheduledTask: tenant,
   AiFeedback: tenant,
+  LekhaAiShop: tenant,
+  LekhaAiConsent: tenant,
+  LekhaAiTask: tenant,
   AiPromptTweak: { axis: "platform", why: "ปรับ prompt AI ระดับแพลตฟอร์ม (ทุกร้าน) — เข้าผ่าน src/lib/platform เท่านั้น" }, // Phase 3.5 — ข้อเสนอการกระทำ (WO-0020)
   // เลขา AI (SECRETARY S1.1 · prisma/schema/secretary.prisma · RESOLUTIONS §B.1) — แกน tenant ทุกตัวมี tenantId
   AiRoom: tenant,
