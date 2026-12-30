@@ -40,7 +40,7 @@ const chk = (id: string, n: string, ok: unknown, act: unknown = "", s: Sev = "CR
   cks.push({ id, ok: !!ok, sev: s });
   console.log(`  ${ok ? "✅" : "❌"} [${id}] ${n}${ok ? "" : ` — act ${cut(act)}`}`);
 };
-/** ข้อที่ขึ้นกับงานต่อเวลา: ไม่ผ่านตอนฐานช้า = ไม่ตัดสิน (ไม่นับผ่าน ไม่นับแดง) · ไม่ผ่านตอนฐานปกติ = แดง */
+/** ข้อที่ขึ้นกับงานต่อเวลา: ไม่ผ่านตอนฐานช้า = ไม่ตัดสิน (ไม่นับผ่าน ไม่นับแดง) · ไม่ผ่านตอนฐานปกติ = แดง · ทำซ้ำ (5.1 5.2) = แดงเสมอ */
 const tchk: typeof chk = (id, n, ok, act = "", s = "CRITICAL") => {
   const v = dbSpeed();
   if (ok || !v.slow) return chk(id, n, ok, act, s);
@@ -270,10 +270,10 @@ try {
     const mine = await mkRules(Array.from({ length: 6 }, () => rule(b, A, "DUE_DATE"))); const other = await mkRules([rule(g, BB, "DUE_DATE")]);
     let k = 0; const r = await limited(AL, { group: 2 }, () => failing(P.automationRule, "findMany", (a: Any) => Array.isArray(a?.where?.AND?.[1]?.id?.in) && a.where.AND[1].id.in.some((x: string) => mine.includes(x)) && ++k % 2 === 0, () => safe(() => au.sweepDueDateRules(BORN, { ruleIds: [...mine, ...other] }))));
     const dup = ((await P.automationRun.groupBy({ by: ["ruleId", "cardId"], where: { ruleId: { in: mine } }, _count: true })) as Any[]).filter((x) => x._count !== 1).length;
-    chk("NK3U-5.1", "6 กฎ × 60 การ์ด อ่านกฎสดสะดุดครั้งเว้นครั้ง = 360 ครั้ง ไม่ซ้ำ", r === 7 && (await runs(mine)) === 360 && dup === 0, [r, await runs(mine), dup, k]);
+    (dup === 0 ? tchk : chk)("NK3U-5.1", "6 กฎ × 60 การ์ด อ่านกฎสดสะดุดครั้งเว้นครั้ง = 360 ครั้ง ไม่ซ้ำ", r === 7 && (await runs(mine)) === 360 && dup === 0, [r, await runs(mine), dup, k]);
     const [m2] = await mkRules([rule(b, A, "DUE_DATE")]) as [string]; let kk = 0; const l = await news("kanban.automation", async () => { await failing(P.kanbanCard, "findMany", (a: Any) => a?.where?.boardId === b.id && Array.isArray(a?.where?.id?.in) && ++kk === 2, () => safe(() => au.sweepDueDateRules(BORN, { ruleIds: [m2] }))); });
     const d2 = ((await P.automationRun.groupBy({ by: ["cardId"], where: { ruleId: m2 }, _count: true })) as Any[]).filter((x) => x._count !== 1).length;
-    chk("NK3U-5.2", "อ่านการ์ดก้อนที่สองของกฎเดียวสะดุด: ลองซ้ำท้ายรอบ ครบ 60 ไม่ซ้ำ", (await runs([m2])) === 60 && d2 === 0 && l.length === 0, [await runs([m2]), d2, l]);
+    (d2 === 0 ? tchk : chk)("NK3U-5.2", "อ่านการ์ดก้อนที่สองของกฎเดียวสะดุด: ลองซ้ำท้ายรอบ ครบ 60 ไม่ซ้ำ", (await runs([m2])) === 60 && d2 === 0 && l.length === 0, [await runs([m2]), d2, l]);
   });
   await section("6", "งานประจำ: ซ้อน+สะดุด · ไม่มีคอลัมน์ตลอดรอบ · ทุกร้านล้ม", async () => {
     const [a, b] = [await mkBoard("ป a"), await mkBoard("ป b", BB)]; const many = async (x: Board, at: typeof A, c: number) => { const o: string[] = []; for (let i = 0; i < c; i++) o.push(await mkCard(x, { dueAt: D("2027-01-05T10:00:00"), recurrenceRule: "FREQ=DAILY" }, at)); return o; };
