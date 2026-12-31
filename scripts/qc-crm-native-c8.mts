@@ -50,7 +50,7 @@ try {
   // ═══ ร้าน · คน · ข้อมูล ═══
   const T = (await P.tenant.create({ data: { name: `C8ทดสอบ ${rand}`, slug: TAG } })).id as string; TENANTS.push(T);
   const SYS = (await createSystem(T, "CRM", `งานขาย ${rand}`)).id as string;
-  await P.appSystem.update({ where: { id: SYS }, data: { settings: { crm: { uiVersion: 2, bridgesEnabled: false } } } });
+  await P.appSystem.update({ where: { id: SYS }, data: { settings: { crm: { uiVersion: 2, bridgesEnabled: false, tracking: { linkHosts: ["example.invalid"] } } } } });
   const uid = {} as Record<string, string>; const tok = {} as Record<string, string>;
   for (const [k, email, name] of [["boss", `${TAG}@qc.invalid`, `เจ้าของ ${rand}`], ["nn", MAIL.nn, null], ["mail", MAIL.mail, MAIL.mail], ["named", `${TAG}-n@qc.invalid`, NAMED]] as const) {
     const u = await P.user.create({ data: { email, name } }); USERS.push(u.id); uid[k] = u.id;
@@ -130,9 +130,11 @@ try {
   chk("C8-S2.3", "ตารางโควตา · คอมมิชชัน: ชื่อพนักงาน", sale.every((r) => r.status === 200 && leaks(r.text).length === 0 && r.text.includes(NAMED)), sale.map((r) => ({ s: r.status, ...all(r.text), t: r.text.slice(0, 300) })));
   const csv = await rest(K, "POST", "/contacts/export", { confirm: true, reason: `ตรวจ ${rand}` });
   chk("C8-S2.4", "ส่งออกลูกค้าเป็น CSV: คอลัมน์ผู้ดูแล", csv.status === 200 && clean(csv.text), { s: csv.status, ...all(csv.text), t: csv.text.slice(0, 400) });
+  let jobId = "", threadKey = "";
   const files: Any[] = [];
   for (const [t, extra] of [["reps", {}], ["activities", {}], ["forecast", { groupBy: "owner" }]] as const) {
     const j = await rest(K, "POST", `/reports/${t}/export`, { confirm: true, reason: `ตรวจ ${rand}`, ...extra });
+    jobId = j.data?.jobId as string;
     await reports.runExportJobs({ tenantIds: [T] });
     const f = await rest(K, "GET", `/reports/exports/${j.data?.jobId}`); files.push({ t, s: [j.status, f.status, f.data?.status], ...all(f.text), text: f.text.slice(0, 300) });
   }
@@ -156,25 +158,90 @@ try {
     chk("C8-S3.4", "ข้อมูลที่ร้านกรอก (ฟิลด์กำหนดเอง) และชื่อ/อีเมลลูกค้าไม่ถูกแตะ", r.ownerName === NAMELESS && JSON.stringify({ ...r, ownerName: 0 }) === JSON.stringify({ ...row, ownerName: 0 }), r);
   }
 
+  // ════════════════════════════ 5 ข้อความของเครื่องมือเขียน (R1-M1) · จดหมายขาออก (R1-M2) · ชื่อเล่นที่มี @ (R1-L2) ════════════════════════════
+  {
+    const { crmToolInfos } = (await import("@/lib/modules/crm/api/tools" as string)) as Any;
+    const { headForCaller } = (await import("@/lib/ai/summary-head" as string)) as Any;
+    const asKey = { tenantId: T, systemId: SYS, userId: null, role: "STAFF", unitAccess: ["*"], permissions: Object.fromEntries((expandBundles(["crm.admin"]) as string[]).map((x) => [x, true])) };
+    const asOwner = { tenantId: T, systemId: SYS, userId: uid.boss, role: "OWNER", unitAccess: ["*"], permissions: {} };
+    const args = (u: string): Record<string, Any> => ({
+      crm_assign: { contactId: id.named!.contact, userId: u }, crm_set_company_owner: { companyId: id.named!.company, userId: u }, crm_reassign_deal: { dealId: id.named!.deal, ownerUserId: u },
+      crm_set_quota: { ownerType: "USER", ownerId: u, periodKey: month, targetSatang: 100 }, crm_create_lead: { firstName: "ก", ownerUserId: u }, crm_create_company: { name: "ก", ownerUserId: u },
+      crm_create_deal: { pipelineId: pipe.id, title: "ก", contactId: id.named!.contact, ownerUserId: u, collaboratorUserIds: [u] }, crm_log_activity: { type: "MEETING", title: "ก", contactId: id.named!.contact, startAt: new Date().toISOString(), attendees: { userIds: [u] }, mentions: [u] },
+      crm_create_record: { objectKey: "none", ownerUserId: u, values: {} }, crm_create_assignment_rule: { name: "ก", mode: "ROUND_ROBIN", userIds: [u] }, crm_update_activity: { activityId: id.named!.activity, mentions: [u] },
+    });
+    // เครื่องมือเขียนใหม่ที่รับรหัสพนักงาน ต้องเพิ่มใน args ข้างบน (รหัสชั้นในอยู่ใน JSON ของสคีมาเหมือนกัน)
+    const pointing = (crmToolInfos() as Any[]).filter((t) => t.write && /"(userIds?|ownerUserId|ownerId|assigneeUserId|collaboratorUserIds|mentions|leadUserId)":/.test(JSON.stringify(t.parameters))).map((t) => t.name as string);
+    const bad: Any[] = []; let proposed = 0;
+    for (const u of ["mail", "nn"]) for (const name of pointing) for (const [as, c] of [["คีย์", asKey], ["เจ้าของร้าน", asOwner]] as const) {
+      const a = args(uid[u]!)[name]; const o = a ? await runCrmTool(c, name, a) : { mode: "ไม่มีตัวอย่าง" };
+      if (o.mode !== "propose") { bad.push({ name, as, o }); continue; }
+      proposed += 1;
+      const told = headForCaller({ external: true, actor: { kind: "apiKey" } }, o) as string; const l = { told: leaks(told), card: leaks(o.summary), back: leaks(JSON.stringify(o)) };
+      if (l.told.length + l.card.length + l.back.length > 0) bad.push({ name, u, as, l, told });
+    }
+    chk("C8-R1.1", `ข้อเสนอของเครื่องมือเขียนทุกตัวที่ชี้พนักงาน (${pointing.length} ตัว): หัวที่กลับถึง AI · การ์ด · ผลทั้งก้อน ไม่มีอีเมลพนักงาน`, bad.length === 0 && proposed === pointing.length * 4, bad);
+    const named = await runCrmTool(asKey, "crm_assign", { contactId: id.nn!.contact, userId: uid.named });
+    chk("C8-R1.2", "ตัวเทียบ: มอบให้พนักงานที่มีชื่อ = หัวยังบอกชื่อ", named.mode === "propose" && named.publicHead.includes(NAMED), named);
+  }
+  const EM = (await import("@/lib/modules/crm/emails" as string)) as Any;
+  await ((await import("@/lib/modules/crm/consents" as string)) as Any).set(cx(), act("boss"), id.mail!.contact, { channel: "EMAIL", granted: true, source: "STAFF" }); // ร้านไม่ส่งถึงคนที่ยังไม่ยินยอม
+  const mail = await EM.sendEmail(cx("mail"), act("mail"), { contactId: id.mail!.contact, subject: `เรื่อง ${rand}`, bodyHtml: "<p>สวัสดี</p>" }, { transport: async () => ({ ok: true, id: `x-${rand}` }) });
+  threadKey = mail.threadKey as string;
+  {
+    const base = await P.crmEmailMessage.findUnique({ where: { id: mail.emailId } });
+    const copy = async (x: Any) => { const { id: _i, createdAt: _c, ...r } = base; const n = ++seq; await P.crmEmailMessage.create({ data: { ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null)), messageId: `<${TAG}-${n}@x>`, trackTokenHash: `${TAG}-m${n}`, ...x } }); };
+    await copy({ direction: "IN", fromName: "ลูกค้า@บ้าน", fromAddr: `c-${rand}@qc.invalid` }); await copy({ fromName: "ร้าน @ภูเก็ต" });
+    const seen: Any = {}; const path = `/emails/threads/${encodeURIComponent(threadKey)}`;
+    for (const b of ["crm.operate", "crm.admin"]) seen[b] = await rest(b, "GET", path);
+    const names = (r: Res) => r.data?.messages?.map((m: Any) => m.fromName).sort();
+    const want = JSON.stringify([NAMELESS, "ร้าน @ภูเก็ต", "ลูกค้า@บ้าน"].sort());
+    const t = await tool("crm_email_thread_get", { threadKey });
+    chk("C8-R1.3", "เธรดอีเมล (คีย์ operate · admin): จดหมายออกของพนักงาน = \"ผู้ใช้\" · ชื่อร้านและชื่อลูกค้าขาเข้าคงเดิม · เครื่องมือ AI ไม่มีแม้โดเมน", base.fromName === MAIL.mail && Object.values(seen).every((r: Any) => r.status === 200 && leaks(r.text).length === 0 && JSON.stringify(names(r)) === want) && t.r.mode === "read" && leaks(t.text).length === 0 && t.text.includes(NAMELESS), { db: base.fromName, seen: Object.values(seen).map((r: Any) => ({ s: r.status, l: leaks(r.text), n: names(r) })), tool: t.text.slice(0, 500) });
+    const web = await EM.getThread(cx(), act("boss"), threadKey);
+    chk("C8-R1.4", "หน้าเว็บ (บริการตรง): ชื่อผู้ส่งในเธรดเหมือนเดิม", web.messages.some((m: Any) => m.fromName === MAIL.mail), web.messages.map((m: Any) => m.fromName));
+  }
+  {
+    const NICK = `นก @สาขา2 ${rand}`;
+    const u = await P.user.create({ data: { email: `${TAG}-nick@qc.invalid`, name: NICK } }); USERS.push(u.id);
+    await P.membership.create({ data: { userId: u.id, tenantId: T, role: "MANAGER", permissions: {}, unitAccess: [], acceptedAt: new Date() } });
+    const d = (await deals.createDeal(cx(), act("boss"), { pipelineId: pipe.id, title: `ดีลนก ${rand}`, contactId: id.named!.contact, valueSatang: 100 })).id as string;
+    await P.crmDeal.update({ where: { id: d }, data: { ownerUserId: u.id } });
+    const g = [(await rest(K, "GET", `/deals/${d}`)).data?.owner?.name, (await rest("crm.readonly", "GET", `/deals/${d}`)).data?.owner?.name, (await app(`/deals/${d}`)).data?.owner?.name, (await app("/deals/owners")).data?.items?.find((x: Any) => x.id === u.id)?.name];
+    const p = (name: string) => present({ kind: "apikey", scopes: expandBundles(["crm.admin"]) }, { ownerName: name }).ownerName;
+    chk("C8-R1.5", "ชื่อเล่น \"นก @สาขา2\" คงเดิมทุกทาง (คีย์ · แอป · รายชื่อผู้ดูแล) · รูปอีเมล (a@b · boss@shop.co · บอส boss@shop.co) = \"ผู้ใช้\"", g.every((x) => x === NICK) && p("นก @สาขา2") === "นก @สาขา2" && ["a@b", "boss@shop.co", "บอส boss@shop.co", " "].every((x) => p(x) === NAMELESS), g);
+  }
+
   // ════════════════════════════ 4 กวาดทุก op อ่านของทะเบียนสด ════════════════════════════
   {
-    const bad: Any[] = [], not200: string[] = []; let hit = 0, tried = 0;
+    // ข้อมูลให้ทุก op ตอบ 200 ได้จริง
+    const OBJ = (await import("@/lib/modules/crm/objects" as string)) as Any; const { OBJECT_TEMPLATES } = (await import("@/lib/modules/crm/objects-shared" as string)) as Any;
+    const tpl = OBJECT_TEMPLATES.find((x: Any) => x.parentType === "CONTACT") ?? OBJECT_TEMPLATES[0];
+    await OBJ.create(cx(), act("boss"), { key: tpl.key, label: tpl.label, labelPlural: tpl.labelPlural ?? tpl.label, parentType: tpl.parentType, titleFieldKey: tpl.titleFieldKey, templateKey: tpl.key });
+    const rec = await rest(K, "POST", `/objects/${tpl.key}/records`, { parentId: id.nn!.contact, ownerUserId: uid.mail, values: { [tpl.titleFieldKey]: "ชื่อ1" } });
+    const sq = await rest(K, "POST", "/sequences", { name: `ลำดับ ${rand}`, steps: [{ kind: "TASK", taskTitle: "โทร" }] });
+    const link = await rest(K, "POST", "/tracking/links", { url: "https://example.invalid/a", name: `ลิงก์ ${rand}` });
+    console.log(`  ▸ ข้อมูลเพิ่ม: ระเบียน ${rec.status} · ลำดับ ${sq.status} · ลิงก์ ${link.status} ${[rec, sq, link].filter((r) => r.status >= 400).map((r) => r.text.slice(0, 200)).join(" ")}`);
+    const fill: Record<string, string> = { "/objects": `${tpl.key}|${rec.data?.recordId}`, "/sequences": sq.data?.sequenceId, "/tracking": link.data?.linkId, "/emails": encodeURIComponent(threadKey), "/reports": jobId };
+    const bad: Any[] = [], not200: string[] = [], seenOps = new Set<string>(); let hit = 0, tried = 0;
     const query: Record<string, string> = { "contacts.search": `?q=${rand}`, "search": `?q=${rand}`, "contacts.brief": `?ids=${id.nn!.contact},${id.mail!.contact}`, "calendar.list": `?from=${day(-1)}&to=${day(1)}`, "activities.calls.prompt": `?contactId=${id.nn!.contact}`, "quotas.progress": `?ownerType=USER&ownerId=${uid.mail}`, "emails.threads.list": `?contactId=${id.nn!.contact}` };
     for (const o of CRM_OPS.filter((x) => x.kind === "read" && x.method === "GET")) {
       const kind = (o.path as string).split("/")[1]!;
       const own = { contacts: "contact", companies: "company", deals: "deal", activities: "activity" }[kind] as "contact" | undefined;
       const paths = !o.path.includes("{") ? [o.path] : o.path.includes("{tab}") ? ["overview", "forecast", "funnel", "reps", "activities", "lost", "sources", "scores"].map((t) => o.path.replace("{tab}", t))
-        : own ? ["nn", "mail"].map((k) => o.path.replace(/\{\w+\}/, id[k]![own])) : kind === "teams" ? [o.path.replace("{id}", team.id)] : [o.path.replace(/\{\w+\}/g, "none")];
+        : own ? ["nn", "mail"].map((k) => o.path.replace(/\{\w+\}/, id[k]![own])) : kind === "teams" ? [o.path.replace("{id}", team.id)] : [(fill[`/${kind}`] ?? "none").split("|").reduce((p, v) => p.replace(/\{\w+\}/, v), o.path as string)];
       for (const p of paths) {
         tried += 1; if (tried % 40 === 0) await cool();
         const r = await rest(K, "GET", `${p}${query[o.id] ?? ""}`);
-        if (r.status === 200) hit += 1; else not200.push(`${o.id}=${r.status}`);
+        if (r.status === 200) { hit += 1; seenOps.add(o.id); } else not200.push(`${o.id}=${r.status}`);
         if (leaks(r.text).length > 0) bad.push({ op: o.id, l: leaks(r.text) });
       }
     }
     const sim = await rest(K, "POST", "/assignment/simulate", { rows: [{ sourceKind: "CRM" }] }); if (leaks(sim.text).length > 0) bad.push({ op: "assignment.simulate" });
-    console.log(`  ▸ กวาด ${tried} คำขอ · 200 = ${hit} · อื่น: ${not200.join(" ")} · simulate=${sim.status}`);
-    chk("C8-S4.1", "ทุก op อ่าน (GET) ของทะเบียน + จำลองแจกลีด ด้วยคีย์ผู้ดูแล: ไม่มีอีเมลพนักงานทดสอบในคำตอบใด · ตอบ 200 เกิน 50 คำขอ", bad.length === 0 && hit > 50, { bad, hit, not200 });
+    const unseen = CRM_OPS.filter((x) => x.kind === "read" && x.method === "GET" && !seenOps.has(x.id)).map((x) => x.id as string);
+    console.log(`  ▸ กวาด ${tried} คำขอ · 200 = ${hit} · อื่น: ${not200.join(" ") || "-"} · op ที่เห็นคำตอบจริง ${seenOps.size} · ไม่ได้เห็น ${unseen.length} (${unseen.join(" ") || "-"}) · simulate=${sim.status}`);
+    chk("C8-S4.1", `op อ่าน (GET) ที่ตอบ 200 จริง ${seenOps.size} ตัว + จำลองแจกลีด ด้วยคีย์ผู้ดูแล: ไม่มีอีเมลพนักงานทดสอบในคำตอบใด`, bad.length === 0 && seenOps.size > 0 && sim.status === 200, bad);
+    chk("C8-S4.2", "ไม่มี op อ่านตัวใดที่ไม่ได้เห็นคำตอบจริง (404/422 ไม่นับว่าไม่รั่ว)", unseen.length === 0 && not200.length === 0, { unseen, not200 }, "MAJOR");
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("c8")).slice(0, 3).join(" ")}` : String(e));

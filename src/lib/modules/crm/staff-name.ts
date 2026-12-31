@@ -6,8 +6,11 @@
 
 const NAMELESS = "ผู้ใช้";
 
-/** ไม่มีชื่อ หรือชื่อเป็นอีเมล = "ผู้ใช้" */
-export const shownStaffName = (name: string | null | undefined): string => (!name?.trim() || name.includes("@") ? NAMELESS : name);
+/** `@` ที่มีอักขระติดทั้งสองข้าง (a@b · boss@shop.co) — "นก @สาขา2" เป็นชื่อเล่น ไม่ใช่อีเมล */
+const EMAIL_LIKE = /\S@\S/;
+
+/** ไม่มีชื่อ หรือในชื่อมีรูปอีเมล = "ผู้ใช้" */
+export const shownStaffName = (name: string | null | undefined): string => (!name?.trim() || EMAIL_LIKE.test(name) ? NAMELESS : name);
 
 type Row = Record<string, unknown>;
 const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Date);
@@ -17,9 +20,9 @@ const PEOPLE_KEYS = new Set(["owner", "collaborators"]);
 /** ค่าที่ร้าน/ลูกค้ากรอกเอง — ชื่อช่องอาจตรงกันโดยบังเอิญ (เช่น วัตถุ "สัตว์เลี้ยง" มีช่อง ownerName) */
 const SHOP_DATA_KEYS = new Set(["fields", "values", "sourceDetail"]);
 
-/** `detail` ของแถวย้ายขั้น/สร้างดีลในไทม์ไลน์ดีล = ชื่อคนทำ · `name` ของแถวโควตารายคน = ชื่อพนักงาน */
+/** `detail` ของแถวย้ายขั้น/สร้างดีลในไทม์ไลน์ดีล = ชื่อคนทำ · `name` ของแถวโควตารายคน = ชื่อพนักงาน · `fromName` ของจดหมายขาออก = ชื่อคนส่งหรือชื่อร้าน (ขาเข้า = ชื่อลูกค้า ไม่แตะ) */
 const isStaffName = (row: Row, key: string, person: boolean): boolean =>
-  NAME_KEYS.has(key) || (key === "name" && (person || row.ownerType === "USER")) || (key === "detail" && (row.kind === "STAGE" || row.kind === "CREATED"));
+  NAME_KEYS.has(key) || (key === "name" && (person || row.ownerType === "USER")) || (key === "detail" && (row.kind === "STAGE" || row.kind === "CREATED")) || (key === "fromName" && row.direction === "OUT");
 
 export function withoutStaffEmail(v: unknown, person = false): unknown {
   if (Array.isArray(v)) return v.map((x) => withoutStaffEmail(x, person));
