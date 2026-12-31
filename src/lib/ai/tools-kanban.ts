@@ -18,6 +18,7 @@ import { createProposal, type ProposalKind } from "./proposals";
 import { hrHiddenFrom } from "./tools-hr";
 import { HR_GRANT_SKILL_TH } from "@/lib/modules/hr/api/consent";
 import { summaryHead } from "./summary-head";
+import { findStaff } from "./staff-lookup";
 import type { AiTool, ToolCtx } from "./tools";
 import { prisma } from "@/lib/core/db";
 import { visibleBoardsWhere } from "@/lib/modules/kanban/access";
@@ -93,7 +94,7 @@ export function kanbanRestToolCount(): number {
 }
 
 // ── kanban_my_tasks แบบเดิม (W5B-R1) — คงสัญญาเดิมของสกิล `tasks` ไว้ (ข้อสอบ qc-ai-wave5b W5B-4.x):
-//    ToolCtx ไม่มี userId ⇒ (ก) ระบุ assignee = ชื่อ/อีเมลพนักงาน → งานของคนนั้น
+//    ToolCtx ไม่มี userId ⇒ (ก) ระบุ assignee = ชื่อ/อีเมลทั้งตัว/รหัสพนักงาน → งานของคนนั้น (`./staff-lookup`)
 //    (ข) ไม่ระบุ → งานที่ยังไม่มีผู้รับ + งานทั้งหมดที่กำลังทำ + หมายเหตุข้อจำกัด
 //    (op `my-tasks` ของ REST รับ userId ตรง ๆ — คนละสัญญากับเครื่องมือแชทที่คุยกับคนด้วยชื่อ)
 function legacyMyTasks(description: string): AiTool {
@@ -106,11 +107,11 @@ function legacyMyTasks(description: string): AiTool {
   return {
     def: {
       name: "kanban_my_tasks",
-      description: `${description} ระบุ assignee (ชื่อหรืออีเมลพนักงาน) เพื่อดูงานของคนนั้น · ไม่ระบุ = งานที่ยังไม่มีผู้รับ + งานทั้งหมดที่กำลังทำ`,
+      description: `${description} ระบุ assignee (ชื่อพนักงาน อีเมลทั้งตัว หรือ user id) เพื่อดูงานของคนนั้น · ไม่ระบุ = งานที่ยังไม่มีผู้รับ + งานทั้งหมดที่กำลังทำ`,
       parameters: {
         type: "object",
         properties: {
-          assignee: { type: "string", description: "ชื่อหรืออีเมลของพนักงานผู้รับงาน (ไม่ระบุ = ดูงานที่ยังไม่มีผู้รับและงานทั้งหมด)" },
+          assignee: { type: "string", description: "พนักงานผู้รับงาน: ชื่อ (บางส่วนได้) อีเมลทั้งตัว หรือ user id (ไม่ระบุ = ดูงานที่ยังไม่มีผู้รับและงานทั้งหมด)" },
         },
         additionalProperties: false,
       },
@@ -138,19 +139,11 @@ function legacyMyTasks(description: string): AiTool {
       const boardScope = { board: { status: "ACTIVE" as const, ...(m ? visibleBoardsWhere({ userId: aiActorUserId(ctx.actor) ?? "", role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }) : {}) } };
       const order = [{ dueAt: { sort: "asc" as const, nulls: "last" as const } }, { createdAt: "asc" as const }];
       if (assignee) {
-        const members = await prisma.membership.findMany({
-          where: {
-            tenantId: ctx.tenantId,
-            OR: [
-              { user: { name: { contains: assignee, mode: "insensitive" } } },
-              { user: { email: { contains: assignee, mode: "insensitive" } } },
-            ],
-          },
-          select: { userId: true, user: { select: { name: true, email: true } } },
-        });
+        const members = await findStaff(ctx.tenantId, assignee);
         if (members.length === 0) return JSON.stringify({ error: `ไม่พบพนักงานชื่อ/อีเมล "${assignee}" ในร้านนี้` });
         if (members.length > 1) {
-          return JSON.stringify({ error: `มีพนักงานหลายคนที่ตรง กรุณาระบุให้ชัด — ${members.map((m) => m.user.name ?? m.user.email).join(", ")}` });
+          // หลายคนอาจแสดงเป็น "ผู้ใช้" เหมือนกัน ⇒ แยกด้วยรหัส (ส่งกลับมาเป็น assignee ได้) ไม่ใช่อีเมล
+          return JSON.stringify({ error: "มีพนักงานหลายคนที่ตรง — ระบุชื่อให้ชัดขึ้น หรือส่ง userId จากตัวเลือกเป็น assignee", ตัวเลือก: members.slice(0, 10).map((m) => ({ userId: m.userId, ชื่อ: m.name })), ...(members.length > 10 ? { ทั้งหมด: members.length } : {}) });
         }
         const target = members[0]!;
         const cards = await prisma.kanbanCard.findMany({
@@ -160,7 +153,7 @@ function legacyMyTasks(description: string): AiTool {
           },
           include, orderBy: order, take: 50,
         });
-        return JSON.stringify({ ผู้รับงาน: target.user.name ?? target.user.email, ...(hide ? {} : { จำนวนงาน: cards.length }), งานของฉัน: (await shown(cards)).map(cardOut) });
+        return JSON.stringify({ ผู้รับงาน: target.name, ...(hide ? {} : { จำนวนงาน: cards.length }), งานของฉัน: (await shown(cards)).map(cardOut) });
       }
       const [unassigned, all] = await Promise.all([
         prisma.kanbanCard.findMany({ where: { tenantId: ctx.tenantId, systemId: kanban.id, status: "ACTIVE", assigneeUserId: null, assignees: { none: {} }, ...boardScope }, include, orderBy: order, take: 50 }),

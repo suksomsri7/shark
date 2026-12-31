@@ -16,7 +16,7 @@ import { cardBody } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
 import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { htmlToText } from "@/lib/core/sanitize";
 import { z } from "zod";
-import { prisma, tenantDb } from "@/lib/core/db";
+import { tenantDb } from "@/lib/core/db";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
@@ -30,6 +30,7 @@ import { boardRolesOf } from "@/lib/modules/kanban/members";
 import { thaiDayTime } from "@/lib/modules/kanban/activity-text";
 import { KANBAN_OPS } from "@/lib/modules/kanban/api/registry";
 import { needsProposal } from "@/lib/api/risk";
+import { findStaff } from "./staff-lookup";
 import { boardsSeenBy, type KanbanSight, type KanbanToolAdapter, type KanbanToolCall, type KanbanToolViewer } from "./kanban-adapter";
 // K3.5 — op ที่ "ต่อสองโมดูลเข้าด้วยกัน" อยู่ที่ชั้นนี้ ไม่ใช่ในทะเบียนของโมดูลบอร์ดงาน (ดูหัวไฟล์นั้น)
 import { CARD_FROM_CHAT_ADAPTER, CARD_FROM_CHAT_OP, chatCardLines, chatCardSource } from "./kanban-op-from-chat";
@@ -147,7 +148,7 @@ const myTasksArgs = z
       .string()
       .max(120)
       .optional()
-      .describe("Name or email of the staff member whose tasks to read. Omit only when the caller already knows the user id."),
+      .describe("Staff member whose tasks to read: name (part of it is enough), full email address or user id. Omit only when the caller already knows the user id."),
     userId: z.string().max(40).optional().describe("User id, when it is already known."),
   })
   .strict();
@@ -216,22 +217,12 @@ const ADAPTERS: Record<string, KanbanToolAdapter> = {
   "my-tasks": {
     args: myTasksArgs,
     description:
-      "The task inbox of one staff member: cards grouped by due date (overdue, today, this week, later), checklist items assigned to them and weekly counters. Give the person's name or email.",
+      "The task inbox of one staff member: cards grouped by due date (overdue, today, this week, later), checklist items assigned to them and weekly counters. Give the person's name (part of it is enough), full email address or user id.",
     toCall: async (a, tenantId) => {
       if (typeof a.userId === "string" && a.userId.trim()) return { input: { userId: a.userId.trim() } };
       const assignee = typeof a.assignee === "string" ? a.assignee.trim() : "";
       if (!assignee) throw new Error("ต้องบอกชื่อหรืออีเมลของพนักงานที่จะดูงาน");
-      const members = await prisma.membership.findMany({
-        where: {
-          tenantId,
-          OR: [
-            { user: { name: { contains: assignee, mode: "insensitive" } } },
-            { user: { email: { contains: assignee, mode: "insensitive" } } },
-          ],
-        },
-        select: { userId: true },
-        take: 2,
-      });
+      const members = await findStaff(tenantId, assignee);
       if (members.length === 0) throw new Error(`ไม่พบพนักงานชื่อ "${assignee}" ในร้านนี้`);
       if (members.length > 1) throw new Error(`ชื่อ "${assignee}" ตรงกับพนักงานหลายคน — ระบุให้ชัดกว่านี้`);
       return { input: { userId: members[0]!.userId } };
