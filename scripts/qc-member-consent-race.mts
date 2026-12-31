@@ -121,11 +121,11 @@ try {
     const c = await person({ LINE: true });
     const h3 = await hold((tx) => withdraw(c, "LINE", tx));
     const p3 = run(grant(c, "SMS", true));
-    await untilWaiting(h3.pid, 1, p3);
+    const w3 = await untilWaiting(h3.pid, 1, p3);
     await h3.release();
     const r3 = await p3;
     const s3 = await see(c);
-    chk("1.3", "ถอนช่องหนึ่งพร้อมให้อีกช่องที่ไม่เคยมีแถว → ธงรวม = ยินยอม", r3.ok && same(s3, { flag: true, rows: { LINE: false, SMS: true } }), "flag true", { r3: r3.msg, s3 });
+    chk("1.3", "ถอนช่องหนึ่งพร้อมให้อีกช่องที่ไม่เคยมีแถว → ธงรวม = ยินยอม", w3 && r3.ok && same(s3, { flag: true, rows: { LINE: false, SMS: true } }), "flag true", { w3, r3: r3.msg, s3 });
   });
 
   // ═══ 2 รวมสมาชิกซ้ำ ═══
@@ -153,6 +153,23 @@ try {
     const [k3, m3] = [await person({ EMAIL: true }), await person({ LINE: true })];
     const r3 = await merge(k3, m3);
     chk("2.3", "รวมตามปกติ: ยินยอม + ไม่เคยถาม = ยินยอม และธงรวมของคนที่เก็บไว้ตรงกับแถว", r3.ok && same(await see(k3), { flag: true, rows: { EMAIL: true, LINE: true } }), "flag true", { r3: r3.msg, s: await see(k3) });
+
+    const [k5, m5] = [await person({ LINE: true }), await person({ LINE: true })];
+    const h5 = await hold((tx) => withdraw(k5, "LINE", tx));
+    const p5 = merge(k5, m5);
+    const w5 = await untilWaiting(h5.pid, 1, p5);
+    const wd5 = await h5.release();
+    const mr5 = await p5;
+    const [k6, m6] = [await person({ LINE: true }), await person({ LINE: true })];
+    const h6 = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${k6} FOR UPDATE`);
+    const p6 = merge(k6, m6);
+    const w6 = await untilWaiting(h6.pid, 1, p6);
+    const late6 = run(withdraw(k6, "LINE"));
+    const w7 = await untilWaiting(h6.pid, 2, late6);
+    await h6.release();
+    const [mr6, wd6] = await Promise.all([p6, late6]);
+    const off = { flag: false, rows: { LINE: false } };
+    chk("2.5", "ถอนที่คนที่เก็บไว้ระหว่างรวม (ก่อนและหลังการรวมได้คิว) → ผลสุดท้ายไม่ยินยอม", w5 && w6 && w7 && wd5.ok && mr5.ok && mr6.ok && wd6.ok && same(await see(k5), off) && same(await see(k6), off), "ไม่ยินยอมทั้งคู่", { w5, w6, w7, wd5: wd5.msg, mr5: mr5.msg, mr6: mr6.msg, wd6: wd6.msg, a: await see(k5), b: await see(k6) });
 
     const [a, b] = [await person({ LINE: true }), await person({ LINE: true })];
     const h4 = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "MemberConsent" WHERE "customerId" IN (${a}, ${b}) FOR UPDATE`);
@@ -186,15 +203,43 @@ try {
     const s2 = await see(c);
     const r3 = await save(c, { name: "เอาออก", marketingConsent: false });
     const s3 = await see(c);
+    const act = (await P.memberActivity.findMany({ where: { customerId: c, type: "MARKETING_FLAG_OFF" } })) as Any[];
+    const aud = (await P.auditLog.findMany({ where: { tenantId: T, action: "member.privacy.consent", targetId: c } })) as Any[];
+    chk("3.6", "เอาติ๊กออกโดยไม่มีแถวรายช่องทาง: ไม่สร้างแถว แต่ประวัติและสมุดตรวจบอกว่าใครเอาออก", same(s3.rows, {}) && act.length === 1 && act[0].actorUserId === userId && aud.length === 1 && aud[0].actorId === userId && aud[0].after?.marketingConsent === false, "ประวัติ 1 สมุดตรวจ 1", { s3, act, aud });
     chk("3.2", "ฟอร์มหน้าเดิม: คนที่ถอนครบแล้ว ติ๊กค้างจากฟอร์มเก่าไม่ทำให้ธงกลับ · คนที่ไม่มีแถวตั้ง/เอาออกได้เหมือนเดิม", r1.ok && r2.ok && r3.ok && !s1.flag && s2.flag && !s3.flag && same(s2.rows, {}), "false true false", { r1: r1.msg, r2: r2.msg, r3: r3.msg, s1, s2, s3 });
 
     const d = await person({ LINE: true });
     const h3 = await hold((tx) => withdraw(d, "LINE", tx));
     const p3 = save(d, { name: "แก้ชื่ออย่างเดียว" });
-    await untilWaiting(h3.pid, 1, p3);
+    const w3 = await untilWaiting(h3.pid, 1, p3);
     await h3.release();
     const r4 = await p3;
-    chk("3.3", "แก้ชื่ออย่างเดียวระหว่างที่ลูกค้ากำลังถอน → ไม่เขียนธงเก่าทับ", r4.ok && same(await see(d), { flag: false, rows: { LINE: false } }), "flag false", { r4: r4.msg, s: await see(d) });
+    chk("3.3", "แก้ชื่ออย่างเดียวระหว่างที่ลูกค้ากำลังถอน → ไม่เขียนธงเก่าทับ", w3 && r4.ok && same(await see(d), { flag: false, rows: { LINE: false } }), "flag false", { w3, r4: r4.msg, s: await see(d) });
+
+    const f = await person({});
+    const h4 = await hold((tx) => grant(f, "LINE", true, tx));
+    const p4 = save(f, { name: "ไม่ติ๊กอยู่แล้ว", marketingConsent: false });
+    const w4 = await untilWaiting(h4.pid, 1, p4);
+    await h4.release();
+    const r5 = await p4;
+    chk("3.4", "บันทึกฟอร์มที่ไม่ติ๊กอยู่แล้ว ระหว่างที่ลูกค้ากำลังยินยอม → ธงตรงกับแถว (ยินยอม)", w4 && r5.ok && r5.val?.name === "ไม่ติ๊กอยู่แล้ว" && same(await see(f), { flag: true, rows: { LINE: true } }), "flag true", { w4, r5: r5.msg, s: await see(f) });
+
+    const g1 = await person({ LINE: true });
+    const h5 = await hold((tx) => withdraw(g1, "LINE", tx));
+    const p5 = run(PV.eraseMember(ctx, g1));
+    const w5 = await untilWaiting(h5.pid, 1, p5);
+    const wd5 = await h5.release();
+    const e5 = await p5;
+    const g2 = await person({ LINE: true });
+    const h6 = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "MemberConsent" WHERE "customerId" = ${g2} FOR UPDATE`);
+    const p6 = run(PV.eraseMember(ctx, g2));
+    const w6 = await untilWaiting(h6.pid, 1, p6);
+    const late6 = run(withdraw(g2, "LINE"));
+    const w7 = await untilWaiting(h6.pid, 2, late6);
+    await h6.release();
+    const [e6, wd6] = await Promise.all([p6, late6]);
+    const off = { flag: false, rows: { LINE: false } };
+    chk("3.5", "ถอนชนกับลบข้อมูลส่วนบุคคล ทั้งสองลำดับ → ลบสำเร็จ ไม่ยินยอม · การถอนที่มาทีหลังสำเร็จหรือได้ 409 ไม่หลุดเป็น error", w5 && w6 && w7 && wd5.ok && e5.ok && e5.val?.erased === true && e6.ok && e6.val?.erased === true && (wd6.ok || wd6.status === 409) && same(await see(g1), off) && same(await see(g2), off), "ไม่ยินยอมทั้งคู่", { w5, w6, w7, wd5: wd5.msg, e5: e5.msg ?? e5.val, e6: e6.msg ?? e6.val, wd6: [wd6.ok, wd6.status, wd6.msg], a: await see(g1), b: await see(g2) });
   });
 
   // ═══ 6 เอาติ๊กออกในหน้าเดิม = ลูกค้าหยุดได้รับข้อความจริง · รหัสที่ถูกรวมแล้ว ═══
@@ -267,6 +312,18 @@ try {
     await P.customer.update({ where: { id: y }, data: { status: "MERGED", mergedIntoId: x } });
     const loop = await run(grant(x, "LINE", false));
     chk("7.6", "ข้อมูลการรวมวนกันเอง → 409 จบทันที ไม่ค้าง", loop.status === 409, "409", [loop.ok, loop.status, loop.msg], "MAJOR");
+
+    const odd: unknown[] = [];
+    for (const status of ["ACTIVE", "SUSPENDED", "CLOSED"]) {
+      const [k3, m3] = [await person({ LINE: true }), await person({ LINE: true })];
+      await merge(k3, m3);
+      await P.customer.update({ where: { id: m3 }, data: { status } });
+      const no = await run(grant(m3, "SMS", true));
+      const yes = await run(grant(m3, "LINE", false));
+      const s3 = await see(k3);
+      if (no.status !== 409 || !yes.ok || !same(s3, { flag: false, rows: { LINE: false } }) || !same(await rowsOf(m3), {})) odd.push([status, no.ok, no.status, yes.msg, s3, await rowsOf(m3)]);
+    }
+    chk("7.8", "รหัสที่ถูกรวมแล้วแต่ถูกเปลี่ยนสถานะทีหลัง (ใช้งาน/ระงับ/ปิด): ถอนยังไปถึงคนที่เก็บไว้ · ให้ยังได้ 409", odd.length === 0, "ครบทุกสถานะ", odd);
 
     const s = await person({ EMAIL: true });
     const token = `cs_${randomBytes(24).toString("hex")}`;
@@ -371,10 +428,11 @@ try {
     const model = (await Promise.all([viaModel(x, y), viaModel(y, x)])).filter((r) => !r.ok);
     chk("5.1", "รู้จักล็อกไขว้จริงจากฐาน ทั้งคำสั่ง SQL ตรงและคำสั่งของตัวแบบ", raw.length === 1 && model.length === 1 && [raw[0]!, model[0]!].every((r) => isTxConflict?.(r.err) === true), "จับได้ทั้งสอง", { raw: raw.map((r) => r.msg), model: model.map((r) => r.msg), has: typeof isTxConflict });
 
-    // เรารอแถวที่เขาถืออยู่ เขารอคิวที่เราถืออยู่ · ใครถูกยกเลิกขึ้นกับฐาน ⇒ ทำจนเห็นรอบที่ฝั่งเราเป็นคนถูกยกเลิก (เขาผ่านในรอบเดียว)
+    // เรารอแถวที่เขาถืออยู่ เขารอคิวที่เราถืออยู่ · ใครถูกยกเลิกขึ้นกับฐาน ⇒ รับได้ทั้งสองฝั่ง (เราทำใหม่เอง · เขาทำใหม่ด้วยวงของเขา)
     const seen: string[] = [];
     let bad: unknown = null;
-    for (let i = 0; i < 6 && !(seen.includes("เรา") && i >= 1); i += 1) {
+    let badEnd: unknown = null;
+    for (let i = 0; i < 2; i += 1) {
       const a = await person({ LINE: true, EMAIL: true });
       let go!: () => void;
       const gate = new Promise<void>((r) => { go = r; });
@@ -396,10 +454,13 @@ try {
       const s = await see(a);
       const okRows = s.rows.LINE === false && s.rows.EMAIL === true && s.flag === true && (c.ok ? s.rows.SMS === true : s.rows.SMS === undefined);
       seen.push(c.ok ? "เรา" : "เขา");
+      const again = c.ok ? c : await run(P.$transaction((tx: Any) => grant(a, "SMS", true, tx)));
+      const end = await see(a);
+      if (!w || !again.ok || !same(end, { flag: true, rows: { EMAIL: true, LINE: false, SMS: true } })) badEnd = { i, w, again: again.msg, end };
       if (!w || !o.ok || !okRows || (!c.ok && !isTxConflict?.(c.err))) bad = { i, w, o: o.msg, c: c.msg, s };
     }
     chk("5.2", `ล็อกไขว้กับ CRM รุ่นเดิม: การถอนของเราสำเร็จทุกรอบ ไม่หลุดเป็น error (ผู้ถูกยกเลิกต่อรอบ: ${seen.join(" ")})`, bad === null, "สำเร็จทุกรอบ", bad);
-    chk("5.3", "ได้เห็นรอบที่ฝั่งเราถูกยกเลิกแล้วทำใหม่เองสำเร็จ", seen.includes("เรา") && typeof isTxConflict === "function", "อย่างน้อย 1 รอบ", seen, "MAJOR");
+    chk("5.3", "ล็อกไขว้จริงทุกรอบ แล้วหลังฝั่งที่ถูกยกเลิกทำใหม่ ผลครบทั้งสองคำสั่ง (ฝั่งไหนถูกยกเลิกก็ได้)", seen.length === 2 && badEnd === null, "ครบทั้งสองคำสั่ง", badEnd, "MAJOR");
 
     const retry = CL.retryTxConflict as undefined | ((f: () => Promise<Any>) => Promise<Any>);
     let n = 0;

@@ -267,16 +267,26 @@ export async function updateCustomer(
         const open = await tx.memberConsent.findMany({ where: { customerId: ownerId, granted: true }, select: { channel: true }, orderBy: { channel: "asc" } });
         const channels = open.map((r) => r.channel).filter((c) => getChannel(c)?.canConsent);
         for (const channel of channels) await setConsent(consentCtx, by, customerId, { channel, granted: false, source: "STAFF" }, tx);
+        if (channels.length === 0) {
+          // ไม่มีช่องทางให้ถอน (ยินยอมไว้แค่ที่ธง) — ไม่สร้างแถว "ไม่ยินยอม" ให้เอง แต่ต้องตรวจย้อนได้ว่าใครเอาออกเมื่อไร
+          await tx.memberActivity.create({
+            data: { tenantId: ctx.tenantId, customerId: ownerId, module: "member", type: "MARKETING_FLAG_OFF", summary: "พนักงานเอาการยินยอมรับข่าวสารออก (ไม่มีช่องทางที่ยินยอมอยู่)", data: { source: "STAFF", requestedCustomerId: customerId }, actorUserId: by.userId || null },
+          });
+        }
         return { row: await save(tx, false), ownerId, channels };
       }),
     );
     for (const channel of channels) {
       await writeAudit({ tenantId: ctx.tenantId, actorId: by.userId || null, action: "member.privacy.consent", targetType: "Customer", targetId: ownerId, after: { channel, granted: false, source: "STAFF" } });
     }
+    if (channels.length === 0) {
+      await writeAudit({ tenantId: ctx.tenantId, actorId: by.userId || null, action: "member.privacy.consent", targetType: "Customer", targetId: ownerId, after: { marketingConsent: false, channels: [], source: "STAFF" } });
+    }
     return row;
   }
+  // ธงไม่ได้ติ๊กอยู่แล้วและส่งมาว่าไม่ติ๊ก = ไม่มีอะไรเปลี่ยน ⇒ ไม่เขียนธง (ลูกค้าที่ยินยอมแทรกตอนนี้ `setConsent` ตั้งธงให้ตรงแถวไว้แล้ว)
+  if (patch.marketingConsent !== true) return save(prisma, undefined);
   // ติ๊กเพิ่ม = ตั้งธงอย่างเดียว ไม่เปิดความยินยอมรายช่องทางให้เอง
-  if (patch.marketingConsent !== true) return save(prisma, patch.marketingConsent);
   // ฟอร์มที่เปิดค้างส่งค่าติ๊กเก่ามาได้: ลูกค้าที่มีบันทึกรายช่องทางและถอนครบแล้ว ธงรวมต้องไม่กลับเป็น "ยินยอม"
   return retryTxConflict(() =>
     prisma.$transaction(async (tx) => {

@@ -24,6 +24,7 @@ export async function holdConsents(tx: Tx, tenantId: string, customerIds: readon
 
 /**
  * ถือคิวของคนที่ **ถือความยินยอมอยู่จริง** แล้วคืนแถวลูกค้าคนนั้น — ถูกรวมไปแล้วตาม `mergedIntoId` จนสุดสาย · `null` = ไม่พบในระบบนี้
+ * ดูที่ `mergedIntoId` อย่างเดียว ไม่ดูสถานะ: รหัสที่ถูกรวมแล้วยังถูกตั้งสถานะใหม่/ลบข้อมูลได้
  * ถือทีละคนแล้วอ่านใต้คิว: คนที่ยังไม่ถูกรวมตอนได้คิว จะถูกรวมไม่ได้จนกว่าธุรกรรมนี้จบ
  */
 export async function holdConsentOwner(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<Customer | null> {
@@ -33,7 +34,7 @@ export async function holdConsentOwner(tx: Tx, scope: { tenantId: string; system
     seen.add(id);
     await holdConsents(tx, scope.tenantId, [id]);
     const row = await tx.customer.findFirst({ where: { id, tenantId: scope.tenantId, memberSystemId: scope.systemId } });
-    if (!row || row.status !== "MERGED" || !row.mergedIntoId) return row;
+    if (!row?.mergedIntoId) return row;
     id = row.mergedIntoId;
   }
 }
