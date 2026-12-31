@@ -195,7 +195,28 @@ export function kindAccessKeysOf(kind: string): KindAccess[] {
  *   `courseId` `classId` `priceSatang` = การสมัครเรียนที่การ์ดแสดง · `fromStep` = แถวที่ขั้นนั้นของแผนเดียวกันจะสร้าง ◂
  */
 export const UNIT_UNPICKED = "unitUnpicked";
-export const SERVER_PINS: readonly string[] = ["unitId", "orderId", "enrollmentId", "courseId", "classId", "priceSatang", "fromStep", UNIT_UNPICKED];
+export const SERVER_PINS: readonly string[] = ["unitId", "orderId", "enrollmentId", "courseId", "classId", "priceSatang", "fromStep", "customerId", "rewardId", "pointsCost", UNIT_UNPICKED];
+/**
+ * AIGAP2 ▸ งานเงิน/แต้มที่ใบต้องมีรหัสแถวที่เซิร์ฟเวอร์ตรึงตอนเสนอ — ไม่มี = ใบที่เสนอก่อนขึ้นระบบ (หรือจากเครื่องรุ่นเก่าระหว่างสลับรุ่น):
+ *   การ์ดไม่ได้บอกว่าแถว/สาขาไหน การหาใหม่ตามสิทธิ์คนกดจึงลงผิดสาขา/ผิดคนได้ ⇒ ปฏิเสธ คง PENDING ให้สั่งใหม่ ·
+ *   เครื่องมือเดี่ยวทุกตัวของกลุ่มนี้ใส่ pin เสมอ (รวมร้านสาขาเดียว) · เปิดบิลที่ยังไม่ได้เลือกสาขา (`unitUnpicked`) มีข้อความของตัวเอง ◂
+ */
+const CARD_PINS: Readonly<Record<string, readonly string[]>> = {
+  shop_confirm_order: ["unitId"],
+  shop_refund_order: ["unitId"],
+  restaurant_close_bill: ["unitId"],
+  pos_create_sale: ["unitId"],
+  ticket_mark_paid: ["orderId"],
+  school_mark_paid: ["enrollmentId"],
+  school_enroll: ["classId"],
+  point_adjust: ["customerId"],
+  reward_redeem: ["customerId", "rewardId"],
+};
+export const needsPin = (kind: unknown): boolean => typeof kind === "string" && Object.prototype.hasOwnProperty.call(CARD_PINS, kind);
+export const hasCardPin = (kind: string, payload: Readonly<Record<string, unknown>>): boolean =>
+  !needsPin(kind) || (kind === "pos_create_sale" && payload[UNIT_UNPICKED] === true) || CARD_PINS[kind]!.every((k) => typeof payload[k] === "string" && payload[k] !== "");
+export const STALE_CARD_NOTE = "ใบนี้เสนอก่อนระบบปรับปรุง ให้สั่งใหม่";
+export const STALE_PLAN_NOTE = "แผนนี้เสนอก่อนระบบปรับปรุง ให้สั่งใหม่";
 /**
  * AIGAP2 ▸ งานเขียนมือ → ช่องที่ dispatch ใช้จริง (ชุดเดียวกับ payload ของเครื่องมือเดี่ยว)
  *   ขั้นของแผนเก็บเฉพาะช่องเหล่านี้: ช่องอื่นที่ AI ใส่ (ยอด · สาขา · วิธีรับเงินของงานที่ไม่ใช้) ต้องไม่ขึ้นการ์ดเป็นค่าจริง ·

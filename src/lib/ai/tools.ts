@@ -42,7 +42,8 @@ import { inventoryReadTools } from "./tools-inventory";
 import { bookingWriteTools } from "./tools-write-booking"; // MCP batch B ▸ เสนอ (ข้อเสนอให้คนกด) ◂
 import { chatWriteTools, meetingWriteTools } from "./tools-write-chat";
 import { miscWriteTools } from "./tools-write-misc";
-import { chooseUnit, createProposal, isKnownKind as isKnownKindName, enrollTarget, proposerRow, UNIT_KINDS, UnitNotChosen, type ProposalKind, type ProposerRow, type RowTool } from "./proposals";
+import { chooseUnit, createProposal, isKnownKind as isKnownKindName, enrollTarget, maskName, memberTarget, proposerRow, rewardTarget, UNIT_KINDS, UnitNotChosen, type MemberKey, type PointKind, type ProposalKind, type ProposerRow, type RowTool } from "./proposals";
+import type { MemberMatch } from "@/lib/modules/point/service"; // AIGAP2 ◂
 import { chatSendBodyMax } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import { createPlan, MAX_STEPS } from "./plans";
@@ -496,7 +497,7 @@ const SAME_UNIT_NAME = "ชื่อสาขาซ้ำกัน การพ�
 /**
  * AIGAP2 ▸ ตรึงสาขาลงใบ (`payload.unitId` — เซิร์ฟเวอร์ตั้งเอง AI กรอกไม่ได้): คนกดที่เข้าสาขานี้ไม่ได้จะไม่ไหลไปลงสาขาอื่นที่ชื่อเหมือนกัน ·
  *   ร้านหลายสาขาไม่ระบุสาขา/ระบุไม่ตรงตัว = คืน error ชวนระบุ ไม่สร้างใบที่กดไม่ผ่าน · รายชื่อเฉพาะสาขาที่ผู้เสนอเข้าได้ (คีย์ API กลาง = ทุกสาขา) ·
- *   สาขาที่ผู้เสนอเข้าไม่ได้ = คำตอบเดียวกับชื่อที่ไม่มีจริง · ร้านสาขาเดียว = ไม่ปฏิเสธ (คนกดตัดสิน) · `strict` (ขั้นของแผน · สมัครเรียน) = เลือกไม่ได้ทุกกรณีปฏิเสธ ◂
+ *   สาขาที่ผู้เสนอเข้าไม่ได้ = คำตอบเดียวกับชื่อที่ไม่มีจริง · ร้านสาขาเดียว = ไม่ปฏิเสธ (คนกดตัดสิน) · `strict` (ขั้นของแผน · สมัครเรียน · ปิดบิลโต๊ะ) = เลือกไม่ได้ทุกกรณีปฏิเสธ ◂
  */
 async function pinUnit(ctx: ToolCtx, kind: ProposalKind, payload: Record<string, unknown>, strict = false): Promise<string | null> {
   const r = await chooseUnit(ctx.tenantId, kind, { unitName: payload.unitName }, (id) => seesUnit(ctx.actor, id));
@@ -514,8 +515,8 @@ type Fact = { label: string; value: string };
 const factValue = (v: unknown): string => { const t = cardText(v); return t.length > 200 ? `${t.slice(0, 200)}…` : t; };
 /** บรรทัดเดียวของ `facts` (summary ของขั้น — แอปแสดงข้อความนี้) */
 const factLine = (facts: Fact[]): string => facts.map((f) => `${f.label}: ${f.value}`).join(" · ");
-/** ชื่อคนบนการ์ด (คนนอกร้านพิมพ์เองได้ที่หน้าร้านสาธารณะ): ตัดอักขระล่องหนก่อนแล้วจึงปิดเบอร์/อีเมล (เบอร์ที่แทรกอักขระล่องหนต้องถูกปิดด้วย) · บรรทัดเดียว · เพดานเท่าฟอร์มเว็บ */
-const personValue = (name: string): string => { const t = [...String(crmApi.maskPiiDeep(cardText(name)))]; return t.length > 120 ? `${t.slice(0, 120).join("")}…` : t.join(""); };
+/** ชื่อคนบนการ์ด (คนนอกร้านพิมพ์เองได้ที่หน้าร้านสาธารณะ): `maskName` (บรรทัดเดียว ปิดเบอร์/อีเมล) · เพดานเท่าฟอร์มเว็บ */
+const personValue = (name: string): string => { const t = [...maskName(name)]; return t.length > 120 ? `${t.slice(0, 120).join("")}…` : t.join(""); };
 /** บรรทัดบนการ์ดของงานที่หาแถว + ช่องที่ตรึงแถว — จากแถวจริงในฐาน · ยอด → วิธีรับเงิน → สาขา → รหัส แล้วชื่อคนท้ายสุดเสมอ (ข้อความในชื่อปลอมยอด/สถานะ/สาขานำหน้าค่าจริงไม่ได้) */
 function rowCard(kind: RowTool, payload: Record<string, unknown>, { id, ticket: o, enrollment: e, order: s }: ProposerRow, unit: Fact): { title: string; facts: Fact[]; pin?: Record<string, unknown> } {
   const money = (label: string, satang: number): Fact => ({ label, value: `${bahtText2(satang)} บาท` });
@@ -638,8 +639,62 @@ const PINS_OF: Readonly<Record<string, readonly string[]>> = {
   school_mark_paid: ["enrollmentId", "fromStep"],
   ticket_mark_paid: ["orderId"],
   pos_create_sale: [UNIT_UNPICKED],
+  point_adjust: ["customerId"],
+  reward_redeem: ["customerId", "rewardId", "pointsCost"],
 };
 const pinsOf = (kind: string): readonly string[] => [...(ROW_TOOLS.has(kind) || Object.prototype.hasOwnProperty.call(UNIT_KINDS, kind) ? ["unitId"] : []), ...(PINS_OF[kind] ?? [])];
+/**
+ * AIGAP2 ▸ แถวสมาชิกที่ผู้เสนอใช้ชี้ตัวได้ — ตัวตัดสินเดียวกับ customer_search (`visibleMembers` + กติกาสวิตช์ "เห็นทุกสาขา":
+ *   คนสาขาอื่นที่หาด้วยเบอร์/ชื่อ ต้องผ่าน `listMembers` ซึ่งไม่รับเบอร์บางส่วนและนับเพดานการเดา · ระบุรหัสตรงตัว = ไม่ต้อง) ◂
+ */
+const pickableMembers = (ctx: ToolCtx) => async (found: MemberMatch[], key: MemberKey): Promise<MemberMatch[]> => {
+  let rows = await visibleMembers(ctx.actor, ctx.tenantId, found);
+  const viewer = memberActorOf(ctx.actor);
+  const q = "phone" in key ? key.phone : "name" in key ? key.name : "";
+  if (!q || !viewer || !isUnitScoped(viewer)) return rows;
+  const systems = await tenantDb({ tenantId: ctx.tenantId }).appSystem.findMany({ where: { type: "MEMBER" }, select: { id: true } });
+  for (const { id: systemId } of systems) {
+    const mctx = { tenantId: ctx.tenantId, systemId, actorUserId: viewer.userId || null };
+    if (!(await seesAllBranches(mctx))) continue;
+    const listed = new Set((await listMembers(mctx, viewer, { q, take: 100 })).items.map((r) => r.id)); // เรียกเสมอ แม้ไม่มีแถวตรง (ครั้งที่ไม่เจอก็ต้องนับ)
+    const mine = rows.filter((r) => r.memberSystemId === systemId);
+    const own = await ownMemberIds(mctx, viewer, mine.map((r) => r.id));
+    rows = rows.filter((r) => r.memberSystemId !== systemId || !own || own.has(r.id) || listed.has(r.id));
+  }
+  return rows;
+};
+/**
+ * AIGAP2 ▸ ปรับแต้ม/แลกรางวัล (ใบเดี่ยวและขั้นของแผน): หาสมาชิก (และรางวัล) ตั้งแต่ตอนเสนอ แล้วตรึง `customerId` (`rewardId` `pointsCost`) ·
+ *   การ์ดแสดงคนจริง: รหัสสมาชิกจากฐาน + ชื่อที่ปิดเบอร์ (ท้ายสุด) — ไม่ใช่คำที่ AI พิมพ์ · ไม่พบ/กำกวม = error ไม่สร้างใบ ◂
+ */
+async function pinMember(ctx: ToolCtx, kind: PointKind, payload: Record<string, unknown>): Promise<{ error: string } | { summary: string; facts: Fact[] }> {
+  const fail = (error: string, suggestion?: string) => ({ error: JSON.stringify({ error, ...(suggestion ? { suggestion } : {}) }) });
+  const points = kind === "point_adjust";
+  const delta = Math.round(Number(payload.delta));
+  if (points && (!Number.isInteger(delta) || delta === 0)) return fail("จำนวนแต้มต้องเป็นจำนวนเต็มที่ไม่เท่ากับ 0", "เช่น 50 (แจก) หรือ -20 (หัก)");
+  const system = await findSystem(ctx.tenantId, points ? "POINT" : "REWARD");
+  if (!system) return fail(points ? "ยังไม่ได้เปิดระบบแต้ม" : "ยังไม่ได้เปิดระบบแลกรางวัล");
+  try {
+    const reward = points ? null : await rewardTarget(ctx.tenantId, system.id, payload);
+    const who = await memberTarget(ctx.tenantId, kind, system.id, payload, pickableMembers(ctx));
+    delete payload.customerPhone; // ตัวคนอยู่ใน customerId แล้ว — ไม่เก็บเบอร์/ชื่อที่ AI พิมพ์
+    delete payload.customerName;
+    Object.assign(payload, { customerId: who.id, memberCode: who.memberCode }, points ? { delta } : { rewardId: reward!.id, rewardName: reward!.name, pointsCost: reward!.pointsCost });
+    const n = (v: number) => v.toLocaleString("th-TH");
+    const reason = String(payload.reason ?? "").trim();
+    const facts: Fact[] = [
+      ...(reward ? [{ label: "แต้มที่ใช้", value: `${n(reward.pointsCost)} แต้ม` }, { label: "รางวัล", value: factValue(reward.name) }] : [{ label: delta > 0 ? "แจก" : "หัก", value: `${n(Math.abs(delta))} แต้ม` }]),
+      { label: "รหัสสมาชิก", value: factValue(who.memberCode || "-") },
+      ...(points && reason ? [{ label: "เหตุผล", value: factValue(reason) }] : []),
+      { label: "สมาชิก", value: personValue(who.name ?? "ไม่ระบุชื่อ") },
+    ];
+    return { summary: `${points ? "ปรับแต้ม" : "แลกรางวัล"} ${factLine(facts)}`, facts };
+  } catch (e) {
+    if (e instanceof UnitNotChosen) return fail(e.message);
+    throw e;
+  }
+}
+
 const SALE_LINE_FIELDS: readonly string[] = ["name", "qty", "unitPriceSatang"];
 /**
  * ช่องที่งานนี้ไม่รู้จัก = ปฏิเสธพร้อมบอกช่องที่ใช้ได้ (ตัดเงียบ = คูปองไม่จำกัดครั้ง/ต้นทุนหาย/บันทึกเงินสดทั้งที่สั่งโอน โดยไม่มีใครรู้) ·
@@ -683,6 +738,12 @@ async function pinPlanSteps(ctx: ToolCtx, steps: PlanStepDraft[]): Promise<strin
     const tell = (facts: Fact[]) => Object.assign(st, { facts, summary: factLine(facts) });
     if (ROW_TOOLS.has(st.kind) || st.kind === "school_enroll") {
       const r = st.kind === "school_enroll" ? await pinEnroll(ctx, st.payload) : await pinRow(ctx, st.kind as RowTool, st.payload, steps.slice(0, i));
+      if ("error" in r) return r.error;
+      tell(r.facts);
+      continue;
+    }
+    if (st.kind === "point_adjust" || st.kind === "reward_redeem") {
+      const r = await pinMember(ctx, st.kind, st.payload);
       if ("error" in r) return r.error;
       tell(r.facts);
       continue;
@@ -865,13 +926,12 @@ const rewardRedeem: AiTool = {
     if (!memberCode && !customerPhone && !customerName) {
       return JSON.stringify({ error: "ต้องระบุรหัสสมาชิก เบอร์โทร หรือชื่อสมาชิกอย่างใดอย่างหนึ่ง" });
     }
-    const who = memberCode || customerPhone || customerName;
     const payload: Record<string, unknown> = { rewardName };
     if (memberCode) payload.memberCode = memberCode;
     if (customerPhone) payload.customerPhone = customerPhone;
     if (customerName) payload.customerName = customerName;
-    const summary = card`แลกรางวัล "${rewardName}" ให้สมาชิก ${who}`;
-    return propose(ctx, "reward_redeem", summary, payload);
+    const r = await pinMember(ctx, "reward_redeem", payload); // AIGAP2 ◂
+    return "error" in r ? r.error : propose(ctx, "reward_redeem", r.summary, payload);
   },
 };
 
@@ -2667,10 +2727,8 @@ const pointAdjust: AiTool = {
     if (customerPhone) payload.customerPhone = customerPhone;
     if (customerName) payload.customerName = customerName;
     if (reason) payload.reason = reason;
-    const who = memberCode || customerPhone || customerName;
-    const verb = delta > 0 ? `แจก ${delta} แต้มให้` : `หัก ${Math.abs(delta)} แต้มจาก`;
-    const summary = card`${verb}สมาชิก ${who}${reason ? ` (${reason})` : ""}`;
-    return propose(ctx, "point_adjust", summary, payload);
+    const r = await pinMember(ctx, "point_adjust", payload); // AIGAP2 ◂
+    return "error" in r ? r.error : propose(ctx, "point_adjust", r.summary, payload);
   },
 };
 
@@ -2747,7 +2805,7 @@ const restaurantCloseBill: AiTool = {
     payload.payMethod = payMethod;
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    const bad = await pinUnit(ctx, "restaurant_close_bill", payload); // AIGAP2 ◂
+    const bad = await pinUnit(ctx, "restaurant_close_bill", payload, true); // AIGAP2 ▸ ใบที่ไม่มีสาขากดไม่ผ่านอยู่แล้ว ⇒ บอกตั้งแต่ตอนเสนอ ◂
     if (bad) return bad;
     const payLabel = payMethod === "TRANSFER" ? "โอน" : payMethod === "PROMPTPAY" ? "พร้อมเพย์" : "เงินสด";
     return propose(ctx, "restaurant_close_bill", `${card`ปิดบิลโต๊ะ "${tableName}" (${payLabel})`}${atUnit(unitName)}`, payload);

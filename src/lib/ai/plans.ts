@@ -15,7 +15,7 @@ import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
 import { branchGateNote, closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";
-import { isBatchBKind, trustedPlanPayload } from "./kind-tables";
+import { isBatchBKind, needsPin, STALE_PLAN_NOTE, trustedPlanPayload } from "./kind-tables";
 import type { DetailLine } from "./payload-detail";
 import type { ConvCtx } from "./conversation-owner";
 import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S2 R-Z34 ◂
@@ -195,6 +195,10 @@ export async function executePlan(
   //   ไม่ผ่าน ⇒ ไม่ทำสักขั้น · แผน **คง PENDING** · ห้องเดิม (ไม่มี AiRoom) = ผ่านเหมือนเดิม · import ตอนเรียก (approval-gate → proposals) ◂
   const approverNote = await planApproverBlock(ctx.tenantId, m, row.conversationId, preSteps, opts?.userId ?? null);
   if (approverNote) return { ok: false, results: [], doneCount: 0, note: approverNote };
+
+  // AIGAP2 ▸ ขั้นงานเงิน/แต้มที่เซิร์ฟเวอร์ไม่ได้ตรึงแถว = แผนที่เสนอก่อนขึ้นระบบ ⇒ ไม่ทำสักขั้น · แผน **คง PENDING** ◂
+  const stale = preSteps.find((st) => needsPin(st?.kind) && st.pinned !== true);
+  if (stale) return { ok: false, results: [{ summary: String(stale.summary ?? ""), ok: false, note: STALE_PLAN_NOTE }], doneCount: 0, note: STALE_PLAN_NOTE };
 
   // ── ยืนยัน 2 ชั้นระดับแผน เมื่อมี step ลบ/ยกเลิกถาวร ──
   // ชั้นแรก (ไม่มี confirm2x) → คง PENDING ไม่ทำจริง แจ้ง UI ให้ถามยืนยันอีกครั้ง

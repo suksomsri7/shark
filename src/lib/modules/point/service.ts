@@ -5,6 +5,7 @@
 //    ⇒ วางไว้ตรงกลางกันวงกลม · prisma ดิบเข้าผ่าน `./db` ที่เดียว (fitness F5.1)
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { ciEquals, likeEscape } from "@/lib/core/ci-equals"; // AIGAP2 ◂
 import {
   addMonths,
   applyDelta,
@@ -369,6 +370,36 @@ export async function listPointCustomers(
   });
   return rows.map((c) => ({ ...c, memberCode: c.memberCode ?? "" }));
 }
+
+// AIGAP2 ▸ หาสมาชิกด้วยตัวระบุเดียว ค้นตรงในฐาน (listPointCustomers/listRewardCustomers เป็นรายการ 200 คนล่าสุดสำหรับ dropdown —
+//   ร้านที่มีเกินนั้น คนเก่าถูกมองไม่เห็นและชื่อซ้ำไม่ถูกจับ ⇒ แต้มลงผิดคน) · ขอบเขตเดียวกัน: ระบบสมาชิกที่ผูก unit เดียวกัน ·
+//   รหัส = ตรงทุกตัวอักษรไม่สนตัวพิมพ์ · เบอร์/ชื่อ = มีคำนี้ · คืนไม่เกิน MEMBER_MATCH_MAX + 1 แถว (เกิน = ผู้เรียกให้ระบุให้ชัด)
+export type MemberKey = { customerId: string } | { memberCode: string } | { phone: string } | { name: string };
+export type MemberMatch = { id: string; name: string | null; memberCode: string; phone: string | null; memberSystemId: string | null };
+export const MEMBER_MATCH_MAX = 500;
+export async function matchCustomers(tenantId: string, memberSystemIds: string[], key: MemberKey): Promise<MemberMatch[]> {
+  if (memberSystemIds.length === 0) return [];
+  const where: Prisma.CustomerWhereInput =
+    "customerId" in key ? { id: key.customerId }
+    : "memberCode" in key ? { memberCode: ciEquals(key.memberCode) }
+    : "phone" in key ? { phone: { contains: likeEscape(key.phone) } }
+    : { name: { contains: likeEscape(key.name) } };
+  const rows = await prisma.customer.findMany({
+    where: { tenantId, memberSystemId: { in: memberSystemIds }, ...where },
+    orderBy: { createdAt: "desc" },
+    take: MEMBER_MATCH_MAX + 1,
+    select: { id: true, name: true, memberCode: true, phone: true, memberSystemId: true },
+  });
+  return rows.map((c) => ({ ...c, memberCode: c.memberCode ?? "" }));
+}
+/** สมาชิกที่ปรับแต้มในระบบแต้มนี้ได้ (ขอบเขตเดียวกับ listPointCustomers) — null = ยังไม่มีระบบสมาชิกที่เชื่อม */
+export async function findPointCustomers(tenantId: string, pointSystemId: string, key: MemberKey): Promise<MemberMatch[] | null> {
+  const units = await prisma.appSystemUnit.findMany({ where: { tenantId, systemId: pointSystemId }, select: { unitId: true } });
+  const links = await prisma.appSystemUnit.findMany({ where: { tenantId, type: "MEMBER", unitId: { in: units.map((u) => u.unitId) } }, select: { systemId: true } });
+  const ids = [...new Set(links.map((l) => l.systemId))];
+  return ids.length === 0 ? null : matchCustomers(tenantId, ids, key);
+}
+// ◂ AIGAP2
 
 // รวมแต้มของลูกค้า จากระบบแต้มที่ผูกกับ unit เดียวกับระบบสมาชิกของลูกค้า
 export type CustomerLedgerRow = {

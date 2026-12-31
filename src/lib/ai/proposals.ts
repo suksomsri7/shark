@@ -8,7 +8,7 @@
 // - ต้องเรียก service เดิมเท่านั้น (invSvc.receive / hrSvc.decideLeave / mktSvc.createCampaign) — ห้ามแตะ DB ข้าม service เพื่อ mutate
 // - AiProposal เป็น tenant-scoped → tenantDb({ tenantId }) inject tenantId ให้ทุก query (กันข้ามร้าน)
 
-import { safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { cardText, safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
@@ -81,7 +81,7 @@ import { dispatchHrOpKind, hrActionSummary, hrDestructiveKinds, hrKindAccess, hr
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
 import { fenceOf, isFenceAckNeeded, type FenceWarning } from "./account-fence"; // ACC T7.6 ◂
-import { DESTRUCTIVE_KINDS, KIND_ACCESS, UNIT_UNPICKED, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
+import { DESTRUCTIVE_KINDS, KIND_ACCESS, STALE_CARD_NOTE, UNIT_UNPICKED, hasCardPin, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
 
 // SEC S1.7 ▸ R-S1.7d: ชนิดคงที่ (StaticProposalKind) · ตารางสิทธิ์ · ชุดยืนยัน 2 ชั้น ย้ายไป `./kind-tables` (pure ล้วน) —
 //   ไฟล์นี้เติมส่วนที่ derive จากทะเบียน op ด้วย `registerDerivedKinds` ข้างล่าง แล้ว re-export ชื่อเดิม (ผู้เรียกเดิมไม่แตะ) ◂
@@ -499,6 +499,8 @@ export async function executeProposal(
   }
 
   // AIGAP ก16 · AIGAP2 ▸ งานที่ผูกสาขา: ตรวจสาขาด้วยสิทธิ์คนกดก่อนจองใบ — ไม่ผ่าน = คง PENDING ให้คนที่ทำสาขานั้นได้กดต่อ · dispatch ตรวจซ้ำด้วยตัวเดียวกัน ◂
+  //   ใบงานเงิน/แต้มที่ไม่มีรหัสแถวที่เซิร์ฟเวอร์ตรึง = เสนอก่อนขึ้นระบบ ⇒ ไม่หาใหม่ตามสิทธิ์คนกด (คง PENDING ให้สั่งใหม่) ◂
+  if (!hasCardPin(row.kind, payloadObj)) return { ok: false, note: STALE_CARD_NOTE };
   const branchNote = await branchGateNote(ctx.tenantId, m, row.kind, payloadObj);
   if (branchNote) return { ok: false, note: branchNote };
 
@@ -1490,19 +1492,9 @@ async function dispatch(
     // หา pointSystem ที่ผูก unit เดียวกัน (ระบบรางวัลต้องเชื่อมกับระบบแต้ม)
     const pointSystemId = await rewardSvc.resolvePointSystemId(tenantId, system.id);
     if (!pointSystemId) throw new Error("ระบบรางวัลนี้ยังไม่ได้เชื่อมกับระบบแต้ม — เชื่อมกิจการเดียวกันกับระบบแต้มก่อน");
-    // หา reward จากชื่อ (contains) ในระบบนี้ (active เท่านั้น)
-    const wantReward = String(p.rewardName ?? "").trim();
-    const rewards = (await rewardSvc.listRewards(tenantId, system.id, true)).filter((r) => r.active);
-    const reward =
-      rewards.find((r) => r.name.trim() === wantReward) ?? rewards.find((r) => r.name.includes(wantReward));
-    if (!reward) {
-      const list = rewards.map((r) => r.name).join(", ") || "ยังไม่มีรางวัล";
-      throw new Error(`ไม่พบรางวัล "${wantReward}" — รางวัลที่มี: ${list}`);
-    }
-    // หาสมาชิก: ด้วยตัวระบุตัวเดียวที่การ์ดแสดง (รหัส > เบอร์ > ชื่อ) จากสมาชิกที่ผูก unit เดียวกัน
-    const customers = await rewardSvc.listRewardCustomers(tenantId, system.id);
-    if (customers.length === 0) throw new Error("ยังไม่มีสมาชิกในกิจการที่เชื่อมกับระบบรางวัลนี้");
-    const customer = pickMember(customers, p); // AIGAP2 ◂
+    // AIGAP2 ▸ รางวัลและสมาชิกที่ตรึงตอนเสนอ (rewardId · customerId) — ตัวเลือกเดียวกับการ์ด ◂
+    const reward = await rewardTarget(tenantId, system.id, payload);
+    const customer = await memberTarget(tenantId, kind, system.id, payload);
     const res = await rewardSvc.redeem({
       tenantId,
       rewardSystemId: system.id,
@@ -1520,10 +1512,7 @@ async function dispatch(
     if (!system) throw new Error("ยังไม่ได้เปิดระบบแต้ม");
     const delta = Math.round(Number(p.delta));
     if (!Number.isInteger(delta) || delta === 0) throw new Error("จำนวนแต้มต้องเป็นจำนวนเต็มที่ไม่เท่ากับ 0");
-    // หาสมาชิก: ด้วยตัวระบุตัวเดียวที่การ์ดแสดง (รหัส > เบอร์ > ชื่อ) จากสมาชิกที่ผูก unit เดียวกับระบบแต้ม
-    const customers = await pointSvc.listPointCustomers(tenantId, system.id);
-    if (customers.length === 0) throw new Error("ยังไม่มีสมาชิกในกิจการที่เชื่อมกับระบบแต้มนี้");
-    const customer = pickMember(customers, p); // AIGAP2 ◂
+    const customer = await memberTarget(tenantId, kind, system.id, payload); // AIGAP2 ▸ customerId ที่ตรึงตอนเสนอ ◂
     // adjustPoints กันหักเกิน/เบิ้ล (idempotencyKey) เอง — โยน error ไทยถ้าแต้มไม่พอ
     const res = await pointSvc.adjustPoints({
       tenantId,
@@ -2040,25 +2029,58 @@ async function assertOneUnit(tenantId: string, what: string, rows: { unitId: str
   throw new UnitNotChosen(`${what} มีในหลายสาขา จึงเลือกให้ไม่ได้ กรุณาระบุสาขา — ที่มี: ${units.map((u) => u.name).join(", ")}`, false, ASK_AGAIN);
 }
 
-/** ชื่อคนในข้อความ — เบอร์/อีเมลที่อยู่ในชื่อถูกปิด (ตัวเดียวกับการ์ด) */
-const maskName = (name: string): string => String(crmSvc.crmApi.maskPiiDeep(name));
+/**
+ * ชื่อคนในข้อความและบนการ์ด (คนนอกร้านพิมพ์เองได้) — บรรทัดเดียว ไม่มีอักขระล่องหน เบอร์/อีเมลที่อยู่ในชื่อถูกปิด ·
+ *   ปิดบัง → ล้าง → ปิดบังซ้ำ: เบอร์ที่คั่นด้วยขึ้นบรรทัดอ่านออกจากค่าดิบเท่านั้น ส่วนเบอร์ที่แทรกอักขระล่องหนอ่านออกหลังล้างเท่านั้น ·
+ *   รอยขึ้นบรรทัดเป็นช่องว่าง (เครื่องหมาย ⏎ ที่คั่นกลางเบอร์ทำให้ตัวปิดบังรอบสองมองไม่เห็น)
+ */
+export const maskName = (name: string): string => {
+  const mask = (s: string) => String(crmSvc.crmApi.maskPiiDeep(s));
+  return mask(cardText(mask(name)).replaceAll(" ⏎ ", " "));
+};
 /** รายการในข้อความกำกวม — ไม่เกิน 5 */
 const few = (items: string[]): string => `${items.slice(0, 5).join(", ")}${items.length > 5 ? ` และอีก ${items.length - 5} รายการ` : ""}`;
 const REDO = " · ใบนี้แก้ข้อมูลไม่ได้ ให้สั่งใหม่";
 
 /**
- * AIGAP2 ▸ สมาชิกที่จะปรับแต้ม/แลกรางวัล — หาด้วยตัวระบุตัวเดียวที่การ์ดแสดง (รหัส > เบอร์ > ชื่อ) ·
- *   ไม่พบ = ปฏิเสธ ไม่ถอยไปหาด้วยตัวถัดไป (คนกดเห็นรหัสหนึ่งบนการ์ด แต่แต้มไปลงคนอื่นที่เบอร์/ชื่อตรง) ◂
+ * AIGAP2 ▸ สมาชิกที่จะปรับแต้ม/แลกรางวัล — ตัวเลือกเดียวของเครื่องมือ (ตอนเสนอ) และ dispatch
+ * - `customerId` (เซิร์ฟเวอร์ตรึงตอนเสนอ) = คนนั้นเท่านั้น · ไม่อยู่แล้ว = ให้สั่งใหม่
+ * - ไม่ตรึง (ตอนเสนอ): ตัวระบุตัวเดียว รหัส > เบอร์ > ชื่อ · ไม่พบ = ปฏิเสธ ไม่ถอยไปหาด้วยตัวถัดไป · ตรงหลายคน = ถาม
+ * `see` = ตัดแถวที่ผู้เสนอมองไม่เห็น (ไม่เห็น = ข้อความเดียวกับไม่มีจริง) ◂
  */
-function pickMember<T extends { name: string | null; memberCode: string; phone: string | null }>(customers: T[], p: { memberCode?: unknown; customerPhone?: unknown; customerName?: unknown }): T {
-  const text = (v: unknown) => String(v ?? "").trim();
-  const [code, phone, name] = [text(p.memberCode).toUpperCase(), text(p.customerPhone), text(p.customerName)];
-  const matched = code
-    ? customers.filter((c) => c.memberCode.toUpperCase() === code)
-    : phone ? customers.filter((c) => (c.phone ?? "").includes(phone)) : name ? customers.filter((c) => (c.name ?? "").includes(name)) : [];
-  if (matched.length === 0) throw new Error(code ? `ไม่พบสมาชิกรหัส "${code}" — ตรวจรหัสแล้วสั่งใหม่ (ไม่ทราบรหัสให้ระบุเบอร์หรือชื่อแทน)` : `ไม่พบสมาชิก "${phone || name}"`);
-  if (matched.length > 1) throw new Error(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${few(matched.map((c) => `${maskName(c.name ?? "ไม่ระบุชื่อ")} (${c.memberCode})`))}`);
-  return matched[0]!;
+export type PointKind = "point_adjust" | "reward_redeem";
+export type MemberKey = pointSvc.MemberKey;
+export async function memberTarget(tenantId: string, kind: PointKind, systemId: string, p: Record<string, unknown>, see?: (rows: pointSvc.MemberMatch[], key: MemberKey) => Promise<pointSvc.MemberMatch[]>): Promise<pointSvc.MemberMatch> {
+  const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
+  const [id, code, phone, name] = [text(p.customerId), text(p.memberCode).toUpperCase(), text(p.customerPhone), text(p.customerName)];
+  const key: MemberKey | null = id ? { customerId: id } : code ? { memberCode: code } : phone ? { phone } : name ? { name } : null;
+  if (!key) throw new UnitNotChosen("ต้องระบุรหัสสมาชิก เบอร์โทร หรือชื่อสมาชิกอย่างใดอย่างหนึ่ง");
+  const found = await (kind === "point_adjust" ? pointSvc.findPointCustomers : rewardSvc.findRewardCustomers)(tenantId, systemId, key);
+  if (!found) throw new UnitNotChosen(`ยังไม่มีสมาชิกในกิจการที่เชื่อมกับระบบ${kind === "point_adjust" ? "แต้ม" : "รางวัล"}นี้`);
+  if (found.length > pointSvc.MEMBER_MATCH_MAX) throw new UnitNotChosen("มีสมาชิกที่ตรงมากเกินไป กรุณาระบุรหัสสมาชิก");
+  const rows = see ? await see(found, key) : found;
+  if (rows.length === 0) {
+    throw new UnitNotChosen(id ? `ไม่พบสมาชิกที่เสนอไว้${code ? ` (รหัส "${code}")` : ""} — อาจถูกลบหรือรวมกับคนอื่นไปแล้ว ให้สั่งใหม่`
+      : code ? `ไม่พบสมาชิกรหัส "${code}" — ตรวจรหัสแล้วสั่งใหม่ (ไม่ทราบรหัสให้ระบุเบอร์หรือชื่อแทน)` : `ไม่พบสมาชิก "${phone || name}"`);
+  }
+  if (rows.length > 1) throw new UnitNotChosen(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${few(rows.map((c) => `${maskName(c.name ?? "ไม่ระบุชื่อ")} (${c.memberCode})`))}`);
+  return rows[0]!;
+}
+
+/** AIGAP2 ▸ รางวัลที่จะแลก — `rewardId` ที่ตรึง = รางวัลนั้นที่ยังเปิดและใช้แต้มเท่าที่การ์ดบอก (ไม่ไหลไปชื่อคล้าย) · ไม่ตรึง: ชื่อตรงตัวก่อน ตรงหลายอย่าง = ถาม ◂ */
+export async function rewardTarget(tenantId: string, systemId: string, p: Record<string, unknown>): Promise<{ id: string; name: string; pointsCost: number }> {
+  const rewards = await rewardSvc.listRewards(tenantId, systemId, true);
+  const want = String(p.rewardName ?? "").trim();
+  if (typeof p.rewardId === "string" && p.rewardId) {
+    const r = rewards.find((x) => x.id === p.rewardId);
+    if (!r) throw new UnitNotChosen(`รางวัลที่เสนอไว้ ("${want}") ปิดหรือถูกลบไปแล้ว — ให้สั่งใหม่`);
+    if (p.pointsCost !== undefined && r.pointsCost !== p.pointsCost) throw new UnitNotChosen(`แต้มที่ใช้แลก "${r.name}" เปลี่ยนจาก ${String(p.pointsCost)} เป็น ${r.pointsCost} แต้ม หลังเสนอ — ให้สั่งใหม่`);
+    return r;
+  }
+  const hits = want ? byName(rewards, want, (r) => r.name) : [];
+  if (hits.length === 0) throw new UnitNotChosen(`ไม่พบรางวัล "${want}" — รางวัลที่มี: ${rewards.map((r) => r.name).join(", ") || "ยังไม่มีรางวัล"}`);
+  if (hits.length > 1) throw new UnitNotChosen(`มีหลายรางวัลที่ตรง กรุณาระบุชื่อรางวัลให้ชัด (ถ้าชื่อเหมือนกันให้แลกจากหน้าระบบแลกรางวัล) — ${few(hits.map((r) => `${r.name} ${r.pointsCost.toLocaleString("th-TH")} แต้ม`))}`);
+  return hits[0]!;
 }
 
 async function findShopOrder(tenantId: string, payload: Record<string, unknown>, can: CanUnit): Promise<{ id: string; unitId: string; status: string; totalSatang: number; customerName: string }> {
