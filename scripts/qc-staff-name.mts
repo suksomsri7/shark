@@ -88,7 +88,7 @@ try {
     chk("SN-2.3", "อีเมลตัวพิมพ์ต่าง = เจอ", (await my(mailOf("nn").toUpperCase())).d.ผู้รับงาน === NAMELESS);
     // ไล่เดาอีเมล: ทุกท่อนที่ไม่ใช่อีเมลทั้งตัว + ตัวอักษรพิเศษของ LIKE — คำตอบต้องเหมือนคนที่ไม่มีอยู่จริง
     const parts = WHO.flatMap((k) => [`zq${k}`, `zq${k}${rand}`, `zq${k}${rand}@`, mailOf(k).slice(0, -1), mailOf(k).slice(1), mailOf(k).replace("zq", "z_"), mailOf(k).replace("zq", "%")]).concat(DOMAIN, `@${DOMAIN}`, "@", "%", "%@%", ".invalid");
-    const found = []; for (const p of parts) { const r = await my(p); if (typeof r.d.error !== "string" || !r.d.error.startsWith("ไม่พบพนักงาน")) found.push({ p, s: r.s.slice(0, 120) }); }
+    const found: Any[] = []; for (const p of parts) { const r = await my(p); if (typeof r.d.error !== "string" || !r.d.error.startsWith("ไม่พบพนักงาน")) found.push({ p, s: r.s.slice(0, 120) }); }
     chk("SN-2.4", `อีเมลบางส่วน/ตัวอักษรพิเศษ ${parts.length} แบบ = ไม่เจอใคร (รวมคนที่ตั้งชื่อเป็นอีเมล)`, found.length === 0, found);
     const one = await my(`หญิง ${rand} ส`), many = await my(`หญิง ${rand}`);
     chk("SN-2.5", "ตัวคุมบวก: ค้นด้วยชื่อบางส่วนยังเจอคนเดียว", one.d.ผู้รับงาน === `${NAMED} สอง`, one.s);
@@ -98,13 +98,12 @@ try {
     await P.user.update({ where: { id: uid.blank }, data: { name: PEOPLE.mail } });
     const same = await my(PEOPLE.mail);
     const so = (same.d.ตัวเลือก ?? []) as Any[];
-    const picked = []; for (const o of so) picked.push((await my(o.userId)).s);
+    const picked: string[] = []; for (const o of so) picked.push((await my(o.userId)).s);
     await P.user.update({ where: { id: uid.blank }, data: { name: PEOPLE.blank } });
     chk("SN-2.7", "หลายคนที่ไม่มีชื่อ: ไม่มีอีเมลในข้อความ · แยกคนได้ด้วยรหัส และส่งรหัสกลับมาแล้วได้คนนั้นจริง", leaks(same.s).length === 0 && so.length === 2 && so.every((o) => o.ชื่อ === NAMELESS) && ["mail", "blank"].every((k) => picked.some((s) => s.includes(`งานของ${k} ${rand}`))) && picked.every((s) => leaks(s).length === 0), { s: same.s, picked });
     // op ตัวเดียวกันผ่านตัวรันของบอร์ดงาน (อะแดปเตอร์ my-tasks)
     const { runKanbanTool } = (await import("@/lib/ai/kanban-ops" as string)) as Any;
-    const viewer = { userId: BOSS, membership: { role: "OWNER", unitAccess: ["*"], permissions: {} } };
-    const op = async (assignee: string) => (await runKanbanTool(T, "kanban_my_tasks", { assignee }, { systemId: KB, viewer })) as Any;
+    const op = async (assignee: string) => (await runKanbanTool(T, "kanban_my_tasks", { assignee }, { systemId: KB })) as Any;
     const [a, b, c] = [await op(`zqnn${rand}`), await op(mailOf("nn")), await op(`หญิง ${rand} ส`)];
     chk("SN-2.8", "ตัวรันของบอร์ดงานใช้ตัวค้นเดียวกัน: อีเมลบางส่วน = ไม่พบ · เต็ม/ชื่อบางส่วน = อ่านได้", a.mode === "error" && String(a.error).includes("ไม่พบพนักงาน") && b.mode === "read" && c.mode === "read" && leaks([b, c]).length === 0, [a, b.mode, c.mode, leaks([b, c])]);
 
