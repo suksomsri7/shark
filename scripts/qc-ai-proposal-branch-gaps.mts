@@ -138,10 +138,53 @@ try {
     const r = await props.executeProposal(m, { tenantId: tid }, pid, { userId: uid, confirm2x: true });
     return { ok: r.ok, note: r.note, status: await statusOf(pid), pid };
   };
-  const confirm = async (uid: string, m: M, kind: Kind, payload: J, conversationId?: string): Promise<Res> => {
+  /** ใบที่ไม่มี pin ของเซิร์ฟเวอร์ = ใบที่เสนอก่อนขึ้นระบบ (รอบ 8 · ข้อ A: งานกลุ่มเงิน/แถวต้องถูกปฏิเสธ คง PENDING) */
+  const confirmOld = async (uid: string, m: M, kind: Kind, payload: J, conversationId?: string): Promise<Res> => {
     const p = await props.createProposal({ tenantId: tid }, { conversationId: conversationId ?? (await convOf(who(uid, m))), kind, summary: "ข้อสอบ", payload });
     return press(uid, m, p.id);
   };
+  const STALE = /เสนอก่อนระบบปรับปรุง.*สั่งใหม่/;
+  /** pin ที่เซิร์ฟเวอร์จะใส่ถ้าเจ้าของเสนอ (ค้นจากฐานตรง ๆ ไม่ผ่านโค้ดที่กำลังตรวจ) · ไม่พบ = รหัสที่ไม่มีจริง · กำกวม/ไม่ระบุสาขา = ไม่มี pin */
+  const pinsFor = async (kind: Kind, p: J): Promise<J> => {
+    const name = typeof p.unitName === "string" ? p.unitName.trim() : "";
+    const unitOf = async (type?: UT): Promise<string | null> => {
+      if (!name) return null;
+      let us = await prisma.businessUnit.findMany({ where: { tenantId: tid, name, ...(type ? { type } : {}) }, select: { id: true } });
+      if (us.length > 1 && kind === "pos_create_sale") {
+        const l = await prisma.appSystemUnit.findMany({ where: { tenantId: tid, type: "POS", unitId: { in: us.map((u) => u.id) } }, select: { unitId: true } });
+        us = us.filter((u) => l.some((x) => x.unitId === u.id));
+      }
+      return us.length === 1 ? us[0]!.id : us.length === 0 ? "no-such-unit" : null;
+    };
+    if (kind === "restaurant_close_bill" || kind === "pos_create_sale") {
+      const u = await unitOf(kind === "restaurant_close_bill" ? "RESTAURANT" : undefined);
+      return u ? { unitId: u } : {};
+    }
+    if (kind === "school_enroll") {
+      const u = await unitOf("SCHOOL");
+      if (!u) return {};
+      const c = await prisma.schoolCourse.findFirst({ where: { tenantId: tid, unitId: u, name: String(p.courseName) }, select: { id: true, priceSatang: true } });
+      const k = c && (await prisma.schoolClass.findFirst({ where: { tenantId: tid, courseId: c.id }, orderBy: { createdAt: "asc" }, select: { id: true } }));
+      return { unitId: u, courseId: c?.id ?? "no-such", classId: k?.id ?? "no-such", priceSatang: c?.priceSatang ?? 0 };
+    }
+    const rowsOf: Partial<Record<Kind, () => Promise<{ id: string; unitId: string }[]>>> = {
+      shop_confirm_order: () => prisma.shopOrder.findMany({ where: { tenantId: tid, code: String(p.orderCode) }, select: { id: true, unitId: true } }),
+      shop_refund_order: () => prisma.shopOrder.findMany({ where: { tenantId: tid, code: String(p.orderCode) }, select: { id: true, unitId: true } }),
+      ticket_mark_paid: () => prisma.ticketOrder.findMany({ where: { tenantId: tid, orderNo: String(p.orderNo), status: "PENDING" }, select: { id: true, unitId: true } }),
+      school_mark_paid: () => prisma.schoolEnrollment.findMany({ where: { tenantId: tid, studentPhone: String(p.studentPhone), status: "ENROLLED" }, select: { id: true, unitId: true } }),
+    };
+    const find = rowsOf[kind];
+    if (!find) return {};
+    let rows = await find();
+    if (name) {
+      const us = await prisma.businessUnit.findMany({ where: { tenantId: tid, name }, select: { id: true } });
+      rows = rows.filter((x) => us.some((u) => u.id === x.unitId));
+    }
+    if (rows.length > 1) return {};
+    const row = rows[0] ?? { id: "no-such", unitId: "no-such-unit" };
+    return { unitId: row.unitId, ...(kind === "ticket_mark_paid" ? { orderId: row.id } : kind === "school_mark_paid" ? { enrollmentId: row.id } : {}) };
+  };
+  const confirm = async (uid: string, m: M, kind: Kind, payload: J, conversationId?: string): Promise<Res> => confirmOld(uid, m, kind, { ...payload, ...(await pinsFor(kind, payload)) }, conversationId);
   const direct = async (m: M, kind: Kind, payload: J): Promise<{ ok: boolean; note: string }> => {
     try {
       return { ok: true, note: await props.runKind(m, tid, kind, payload, `ag2-${stamp}-${Math.random()}`, "u-direct") };
@@ -214,7 +257,9 @@ try {
     chk(id(15), `${k.kind}: สาขาต้องห้าม = ข้อความและสถานะเดียวกับชื่อที่ไม่มีจริง · ไม่มีชื่อสาขาอื่นหลุด`, same(x1, B.name, gh, GHOST) && gh.note.includes(A.name) && clean(gh.note) && clean(x1.note, B.name), [x1, gh]);
     g = tag();
     const x4 = await confirm("u-a", STAFF_A, k.kind, await k.args(g));
-    chk(id(16), `${k.kind}: ไม่ระบุสาขาในร้านหลายสาขา = ให้ระบุ · รายชื่อเฉพาะสาขาที่ทำได้ · ใบยังรอ`, !x4.ok && x4.status === "PENDING" && x4.note.includes(A.name) && clean(x4.note) && (await k.count(g)) === 0, x4);
+    // ORACLE-EDIT (รอบ 8 · A): งานกลุ่มที่ต้องมี pin — ใบที่ไม่ระบุสาขาคือใบก่อนขึ้นระบบ ⇒ ให้สั่งใหม่
+    const pinnedKind = k.kind === "school_enroll" || k.kind === "restaurant_close_bill";
+    chk(id(16), `${k.kind}: ไม่ระบุสาขาในร้านหลายสาขา = ${pinnedKind ? "ใบเก่า ให้สั่งใหม่" : "ให้ระบุ · รายชื่อเฉพาะสาขาที่ทำได้"} · ใบยังรอ`, !x4.ok && x4.status === "PENDING" && (pinnedKind ? STALE.test(x4.note) : x4.note.includes(A.name)) && clean(x4.note) && (await k.count(g)) === 0, x4);
     g = tag();
     const x5 = await confirm("u-ten", STAFF_10, k.kind, await k.args(g, u1[k.ty]!.name));
     chk(id(17), `${k.kind}: ระบุ "สาขา 1" แต่คนกดทำได้แค่ "สาขา 10" = ไม่เกิดอะไร (ไม่จับคำบางส่วน)`, !x5.ok && (await k.count(g)) === 0, x5);
@@ -258,7 +303,9 @@ try {
     chk(id(13), "pos_create_sale: สาขาต้องห้าม = ข้อความและสถานะเดียวกับชื่อที่ไม่มีจริง", same(x1, B.name, gh, GHOST), [x1, gh]);
     g = tag();
     const x2 = await confirm("u-a", STAFF_A, kind, args(g));
-    chk(id(14), "pos_create_sale: ไม่ระบุสาขา = ให้ระบุ · รายชื่อเฉพาะที่เข้าได้", !x2.ok && x2.note.includes("กรุณาระบุ") && x2.note.includes(A.name) && clean(x2.note) && (await count(g)) === 0, x2);
+    const x2d = await direct(STAFF_A, kind, args(g));
+    // ORACLE-EDIT (รอบ 8 · A): ใบที่ไม่ระบุสาขา = ใบก่อนขึ้นระบบ ⇒ ให้สั่งใหม่ · ข้อความ "ให้ระบุ" ยังตรวจที่ชั้นลงมือ
+    chk(id(14), "pos_create_sale: ไม่ระบุสาขา = ใบเก่า ให้สั่งใหม่ ใบยังรอ · ชั้นลงมือ = ให้ระบุ รายชื่อเฉพาะที่เข้าได้", !x2.ok && x2.status === "PENDING" && STALE.test(x2.note) && !x2d.ok && x2d.note.includes("กรุณาระบุ") && x2d.note.includes(A.name) && clean(x2d.note) && (await count(g)) === 0, [x2, x2d]);
     g = tag();
     const x3 = await confirm("u-owner", OWNER, kind, args(g, u1.SHOP!.name));
     chk(id(15), "pos_create_sale: เจ้าของระบุ \"สาขา 1\" ตรงตัว = ลงสาขา 1 ไม่ใช่สาขา 10", x3.ok && (await count(g, u1.SHOP!.id)) === 1 && (await count(g)) === 1, x3);
@@ -356,12 +403,14 @@ try {
       moved += await k.done(g, r, B.id);
       right += await k.done(g, r, A.id);
     }
-    chk(id(16), `${k.kind}: รหัสเดียวกันมีสองสาขา พนักงานสาขาเหนือ = ลงของสาขาเหนือเท่านั้น ไม่ว่าแถวไหนเกิดก่อน`, moved === 0 && right === 2 && !flip.some((y) => k.secret !== "" && !y.ok && y.note.includes(k.secret)), [flip, moved, right]);
+    // ORACLE-EDIT (รอบ 8 · A): ใบที่ไม่มี pin และรหัสซ้ำสองสาขา = ไม่เดาจากสิทธิ์คนกด (เดิม: ลงของสาขาเหนือ — การ์ดไม่ได้บอกว่าสาขาไหน)
+    chk(id(16), `${k.kind}: ใบเก่า รหัสเดียวกันมีสองสาขา พนักงานสาขาเหนือกด = ไม่แตะแถวใดเลย ให้สั่งใหม่ ใบยังรอ`, moved === 0 && right === 0 && flip.every((y) => !y.ok && y.status === "PENDING" && STALE.test(y.note)), [flip, moved, right]);
     g = tag();
     for (const u of [A, B]) r = await k.make(u.id, g);
     const o1 = await confirm("u-owner", OWNER, k.kind, k.args(r));
     chk(id(17), `${k.kind}: รหัสเดียวกันสองสาขาและทำได้ทั้งคู่ = ไม่เลือกเอง ไม่มีแถวใดเปลี่ยน · ใบยังรอ`, !o1.ok && (await k.done(g, r)) === 0 && o1.status === "PENDING", o1);
-    chk(id(18), `${k.kind}: ข้อความบอกว่ามีหลายสาขา พร้อมชื่อสาขาที่ทำได้`, !o1.ok && o1.note.includes(A.name) && o1.note.includes(B.name), o1);
+    const o2 = await direct(OWNER, k.kind, k.args(r));
+    chk(id(18), `${k.kind}: ชั้นลงมือบอกว่ามีหลายสาขา พร้อมชื่อสาขาที่ทำได้`, !o2.ok && o2.note.includes(A.name) && o2.note.includes(B.name) && (await k.done(g, r)) === 0, o2);
     const picked: Res[] = [];
     let hit = 0;
     for (const u of [A, B]) {
@@ -541,8 +590,9 @@ try {
     await ticket(TB.id, g, "PENDING", "คุณใต้");
     c = await offer(own, "ticket_mark_paid", { orderNo: g });
     chk("AIGAP2-7.11", "ตั๋ว: เลขซ้ำสองสาขา ใบหนึ่งจ่ายแล้ว = ตอนเสนอให้ระบุสาขา ไม่สร้างใบ", c.err && c.pid === "" && c.text.includes(TA.name) && c.text.includes(TB.name), c);
-    r = await confirm("u-owner", OWNER, "ticket_mark_paid", { orderNo: g });
-    chk("AIGAP2-7.12", "ตั๋ว: ใบที่ไม่ตรึงสาขา เลขซ้ำและใบหนึ่งจ่ายแล้ว = ไม่รับเงินของอีกสาขา · บอกให้ระบุสาขา · ใบยังรอ", !r.ok && r.status === "PENDING" && r.note.includes("กรุณาระบุสาขา") && (await paid(g, TB.id)) === 0, r);
+    r = await confirmOld("u-owner", OWNER, "ticket_mark_paid", { orderNo: g });
+    const d12 = await direct(OWNER, "ticket_mark_paid", { orderNo: g });
+    chk("AIGAP2-7.12", "ตั๋ว: ใบที่ไม่ตรึงสาขา เลขซ้ำและใบหนึ่งจ่ายแล้ว = ไม่รับเงินของอีกสาขา ใบยังรอ · ชั้นลงมือบอกให้ระบุสาขา", !r.ok && r.status === "PENDING" && !d12.ok && d12.note.includes("กรุณาระบุสาขา") && (await paid(g, TB.id)) === 0, r);
     c = await offer(own, "ticket_mark_paid", { orderNo: g, unitName: TA.name });
     chk("AIGAP2-7.13", "ตั๋ว: ระบุสาขาที่ใบจ่ายแล้ว = ไม่พบใบที่รอชำระ ไม่สร้างใบ", c.err && c.pid === "" && (await paid(g, TB.id)) === 0, c);
     c = await offer(own, "ticket_mark_paid", { orderNo: g, unitName: TB.name });
@@ -551,8 +601,8 @@ try {
     g = tag();
     await ticket(TA.id, g, "PENDING", "คุณเหนือ");
     await ticket(TB.id, g, "PENDING", "คุณใต้");
-    r = await confirm("u-owner", OWNER, "ticket_mark_paid", { orderNo: g });
-    chk("AIGAP2-7.15", "ตั๋ว: เลขซ้ำและรอทั้งคู่ = ข้อความบอกให้ระบุสาขา (ไม่ใช่ \"ระบุเลขให้ชัด\")", !r.ok && r.note.includes("กรุณาระบุสาขา") && r.note.includes(TA.name) && r.note.includes(TB.name), r);
+    const d15 = await direct(OWNER, "ticket_mark_paid", { orderNo: g });
+    chk("AIGAP2-7.15", "ตั๋ว: เลขซ้ำและรอทั้งคู่ = ข้อความบอกให้ระบุสาขา (ไม่ใช่ \"ระบุเลขให้ชัด\")", !d15.ok && d15.note.includes("กรุณาระบุสาขา") && d15.note.includes(TA.name) && d15.note.includes(TB.name), d15);
     let z = await cross(mgrOf(TA.id), mgrOf(TB.id), "ticket_mark_paid", { orderNo: g }, () => paid(g, TB.id));
     chk("AIGAP2-7.16", "ตั๋ว: ผู้จัดการเหนือเสนอ ผู้จัดการใต้กด = ไม่รับเงินของใต้ ใบยังรอ · ผู้จัดการเหนือกด = ลงของเหนือ", z.held && (await paid(g, TA.id)) === 1 && (await paid(g, TB.id)) === 0, z);
     g = tag();
@@ -591,7 +641,13 @@ try {
     const enrollStep = (n: string, u: string) => ({ kind: "school_enroll", summary: "สมัคร", payload: { courseName: "ว่ายน้ำ", studentName: n, studentPhone: `08${n}`, unitName: u } });
     const payStep = (n: string) => ({ kind: "school_mark_paid", summary: "รับเงิน", payload: { studentPhone: `08${n}` } });
     const plan = async (uid: string, m: M, steps: ReturnType<typeof enrollStep | typeof payStep>[], room = false) => {
-      const p = await plans.createPlan({ tenantId: tid }, { conversationId: room ? await sharedRoom() : await convOf(who(uid, m)), title: "แผน", steps });
+      const pinnedSteps = [];
+      for (const [i, st] of steps.entries()) {
+        const from = steps.slice(0, i).findIndex((q) => q.kind === "school_enroll" && q.payload.studentPhone === st.payload.studentPhone);
+        const pins = st.kind === "school_mark_paid" && from >= 0 ? { unitId: (await pinsFor("school_enroll", steps[from]!.payload as J)).unitId, fromStep: from } : await pinsFor(st.kind as Kind, st.payload as J);
+        pinnedSteps.push({ ...st, payload: { ...st.payload, ...pins }, pinned: true });
+      }
+      const p = await plans.createPlan({ tenantId: tid }, { conversationId: room ? await sharedRoom() : await convOf(who(uid, m)), title: "แผน", steps: pinnedSteps as never });
       const x = await plans.executePlan(m, { tenantId: tid }, p.id, { userId: uid });
       return { x, status: (await prisma.aiPlan.findUniqueOrThrow({ where: { id: p.id }, select: { status: true } })).status };
     };
@@ -606,7 +662,8 @@ try {
     a = tag();
     await enrollment(far.SCHOOL!.id, a);
     q = await plan("u-owner", OWNER, [enrollStep(a, near.SCHOOL!.name), payStep(a)]);
-    chk("AIGAP2-7.43", "แผน [สมัครที่เหนือ → รับเงิน] แต่คนเดียวกันค้างที่ใต้อยู่แล้ว = กำกวม ไม่ทำสักขั้น", !q.x.ok && (await rows(a)) === 1 && q.status === "PENDING", q);
+    // ORACLE-EDIT (รอบ 8 · A): แผนที่ตรึงแล้วรู้แถวแน่นอน (เดิมทดสอบแผนที่ไม่ตรึง ซึ่งตอนนี้ถูกปฏิเสธทั้งแผน — ข้อ 13.2x)
+    chk("AIGAP2-7.43", "แผน [สมัครที่เหนือ → รับเงิน] แต่คนเดียวกันค้างที่ใต้อยู่แล้ว = รับเงินรายการที่เพิ่งสมัคร ไม่แตะของที่ใต้", q.x.ok && (await prisma.schoolEnrollment.count({ where: { tenantId: tid, studentName: a, unitId: near.SCHOOL!.id, status: "PAID" } })) === 1 && (await prisma.schoolEnrollment.count({ where: { tenantId: tid, unitId: far.SCHOOL!.id, studentPhone: `08${a}`, status: "ENROLLED" } })) === 1, q);
 
     // R4 ชื่อสาขาชนิดเดียวกันซ้ำ
     const DUP = "สาขาแฝด";
@@ -626,7 +683,7 @@ try {
       chk(`AIGAP2-7.5${i}`, `${name}: สองสาขาชื่อเดียวกัน ผู้เสนอเข้าได้แต่สาขาแรก คนกดเข้าได้แต่สาขาที่สอง = ไม่ลงสาขาที่สอง ใบยังรอ · ผู้เสนอกดเอง = ลงสาขาแรก`, d.held && (await cnt(n, t1.id)) === 1 && (await cnt(n, t2.id)) === 0, d);
       const old = tag();
       const o = await confirm("u-q", mgrOf(t2.id), name as Kind, { ...args(old), unitName: DUP });
-      chk(`AIGAP2-7.7${i}`, `[คุม] ${name}: ใบเก่าที่ไม่ตรึงสาขา ชื่อซ้ำแต่คนกดเข้าได้สาขาเดียว = ลงสาขานั้นเหมือนเดิม`, o.ok && (await cnt(old, t2.id)) === 1, o);
+      chk(`AIGAP2-7.7${i}`, `[คุม] ${name}: ใบเก่าที่ไม่ตรึงสาขา ชื่อซ้ำแต่คนกดเข้าได้สาขาเดียว = ${name === "pos_create_sale" ? "ให้สั่งใหม่ (รอบ 8 · A)" : "ลงสาขานั้นเหมือนเดิม"}`, name === "pos_create_sale" ? !o.ok && o.status === "PENDING" && STALE.test(o.note) && (await cnt(old, t2.id)) === 0 : o.ok && (await cnt(old, t2.id)) === 1, o);
     }
     const dd = await offer(own, "clinic_create_patient", { name: "x", phone: "1", unitName: DUP });
     chk("AIGAP2-7.54", "ชื่อสาขาซ้ำและเข้าได้ทั้งคู่: คำแนะนำไม่วนบอกให้ระบุชื่อเต็มตรงตัว", dd.err && dd.pid === "" && !String(parse(dd.text).suggestion ?? "").includes("ชื่อเต็มตรงตัว"), dd);
@@ -679,7 +736,7 @@ try {
     const m2 = await enr({ classId: music, name: ph, phone: ph, satang: 73200 });
     c = await pay({ studentPhone: ph });
     chk("AIGAP2-8.14", "ค่าเรียน: คนเดียวค้างสองคอร์ส = ถามกลับว่าคอร์สไหน ไม่สร้างใบ", c.err && c.pid === "" && c.text.includes("ศิลปะ") && c.text.includes("ดนตรี"), c);
-    r = await confirm("u-m", MGR_A, "school_mark_paid", { studentPhone: ph });
+    r = await confirmOld("u-m", MGR_A, "school_mark_paid", { studentPhone: ph });
     chk("AIGAP2-8.15", "ค่าเรียน: ใบเก่าที่ไม่ตรึงแถวและตรงสองคอร์ส = ไม่เลือกเอง ใบยังรอ", !r.ok && r.status === "PENDING" && (await est(m1.id)) === "ENROLLED" && (await est(m2.id)) === "ENROLLED", r);
     c = await pay({ studentPhone: ph, courseName: "ศิลปะ" });
     r = c.pid ? await press("u-m", MGR_A, c.pid) : null;
@@ -691,7 +748,7 @@ try {
     ph = tag();
     await enr({ classId: art, name: ph, phone: ph, satang: 100 });
     await enr({ unitId: S2.id, classId: cls[S2.id]!, name: ph, phone: ph, satang: 100 });
-    r = await confirm("u-owner", OWNER, "school_mark_paid", { studentPhone: ph });
+    r = { ...(await direct(OWNER, "school_mark_paid", { studentPhone: ph })), status: "", pid: "" };
     chk("AIGAP2-8.18", "ค่าเรียน: ใบที่ตรงหลายสาขา บอกให้สั่งใหม่เหมือน kind อื่น", !r.ok && /สั่งใหม่.*ชื่อสาขาเต็ม/.test(r.note), r);
 
     // ── ตั๋ว ──
@@ -721,7 +778,7 @@ try {
     chk("AIGAP2-8.19", "ตั๋ว: ข้อความหลายใบ ไม่คืนอีเมล/เบอร์ดิบ · ไม่เกิน 5 รายการ", c.err && !/buy\d@mail\.com|0812345678/.test(c.text) && (c.text.match(/ซื้อ\d/g) ?? []).length === 5, c);
 
     // ทางเครื่องมือมี runTool ปิดเบอร์/อีเมลซ้ำอีกชั้น (จึงเขียวตั้งแต่ก่อนแก้) — ทางคนกดไม่มีชั้นนั้น
-    r = await confirm("u-m", MGR_A, "ticket_mark_paid", { orderNo: g });
+    r = { ...(await direct(MGR_A, "ticket_mark_paid", { orderNo: g })), status: "", pid: "" };
     chk("AIGAP2-8.23", "ตั๋ว: ข้อความหลายใบตอนกดยืนยัน ไม่คืนอีเมล/เบอร์ดิบ · ไม่เกิน 5 รายการ · บอกให้สั่งใหม่", !r.ok && !/buy\d@mail\.com|0812345678/.test(r.note) && (r.note.match(/ซื้อ\d/g) ?? []).length === 5 && r.note.includes("สั่งใหม่"), r);
 
     // ── สาขาที่ตรึงถูกปิด/เปลี่ยนชื่อ · ชื่อแฝด ──
@@ -883,7 +940,7 @@ try {
     chk("AIGAP2-9.14", "สมัครเรียน: ชื่อคอร์สตรงตัว = คอร์สนั้น แม้คอร์สที่มีคำเดียวกันเกิดก่อน", r.ok && (await prisma.schoolEnrollment.count({ where: { tenantId: tid, studentName: ph, classId: violin! } })) === 1, r);
     ph = tag();
     for (const x of ["ก", "ข"]) await enr({ classId: am!, name: `น้อง${x} 0812345678`, phone: ph, satang: 100 });
-    r = await confirm("u-m", MGR_A, "school_mark_paid", { studentPhone: ph });
+    r = { ...(await direct(MGR_A, "school_mark_paid", { studentPhone: ph })), status: "", pid: "" };
     chk("AIGAP2-9.01", "[คุม] ค่าเรียน: เบอร์โทรที่อยู่ในชื่อผู้เรียนถูกปิดในข้อความตอนกด", !r.ok && r.note.includes("น้องก") && !r.note.includes("0812345678"), r);
 
     // กดพร้อมกัน / สองใบแถวเดียว
@@ -916,8 +973,9 @@ try {
     const fresh = await enr({ classId: am!, name: ph, phone: ph, satang: 20500 });
     r = await press("u-m", MGR_A, c.pid);
     chk("AIGAP2-9.06", "[คุม] แถวที่ตรึงถูกลบ แล้วมีแถวใหม่ของคนเดียวกัน = ไม่ไหลไปแถวใหม่ ใบยังรอ", !r.ok && r.status === "PENDING" && (await est(fresh.id)) === "ENROLLED", r);
-    r = await confirm("u-m", MGR_A, "school_mark_paid", { studentPhone: ph });
-    chk("AIGAP2-9.07", "[จด] ใบเก่าที่ไม่มี pin และตรงแถวเดียวซึ่งเป็นแถวใหม่ = รับเงินแถวใหม่ (ข้อจำกัดของใบก่อนขึ้นระบบ 24 ชม.)", r.ok && (await est(fresh.id)) === "PAID", r, "MINOR");
+    // ORACLE-EDIT (รอบ 8 · A): เดิมจดเป็นข้อจำกัดว่าใบเก่ารับเงินแถวใหม่ได้ — ตอนนี้ปิดแล้ว
+    r = await confirmOld("u-m", MGR_A, "school_mark_paid", { studentPhone: ph });
+    chk("AIGAP2-9.07", "ใบเก่าที่ไม่มี pin และตรงแถวเดียวซึ่งเป็นแถวใหม่ = ไม่รับเงิน ให้สั่งใหม่ ใบยังรอ", !r.ok && r.status === "PENDING" && STALE.test(r.note) && (await est(fresh.id)) === "ENROLLED", r);
 
     // U5 ปิดสาขา
     const shut = await mk("CLINIC", "ปิดแล้วชื่อเดิม"), same2 = await mk("CLINIC", "ปิดแล้วชื่อเดิม");
@@ -1363,16 +1421,18 @@ try {
     };
     const m1 = await mem("MC-1", "0877000001"), m2 = await mem("MC-2", "0877000002");
     const moved = async () => prisma.pointLedger.count({ where: { tenantId: tid, customerId: { in: [m1, m2] } } });
-    const seed = await confirm("u-owner", OWNER, "point_adjust", { delta: 5, memberCode: "mc-1", customerPhone: "0877000002" });
-    chk("AIGAP2-12.03", "[คุม] ปรับแต้มด้วยรหัสที่มีจริง = คนตามรหัส", seed.ok && (await prisma.pointLedger.count({ where: { tenantId: tid, customerId: m1, delta: 5 } })) === 1 && (await moved()) === 1, seed);
+    const via = async (kind: string, a: J) => { const o = await offer(own, kind, a); return { ...o, r: o.pid ? await press("u-owner", OWNER, o.pid) : null }; };
+    const seed = await via("point_adjust", { delta: 5, memberCode: "mc-1", customerPhone: "0877000002" });
+    chk("AIGAP2-12.03", "[คุม] ปรับแต้มด้วยรหัสที่มีจริง = คนตามรหัส", seed.r?.ok === true && (await prisma.pointLedger.count({ where: { tenantId: tid, customerId: m1, delta: 5 } })) === 1 && (await moved()) === 1, seed);
     const before = await moved();
-    const bad: Res[] = [];
+    const bad: Awaited<ReturnType<typeof via>>[] = [];
     for (const [kind, base] of [["point_adjust", { delta: 7 }], ["reward_redeem", { rewardName: "แก้วน้ำ" }]] as const) {
-      bad.push(await confirm("u-owner", OWNER, kind, { ...base, memberCode: "MC-999", customerPhone: "0877000001" }));
-      bad.push(await confirm("u-owner", OWNER, kind, { ...base, memberCode: "MC-999", customerName: "สมาชิก1" }));
-      bad.push(await confirm("u-owner", OWNER, kind, { ...base, customerPhone: "0999999999", customerName: "สมาชิก1" }));
+      bad.push(await via(kind, { ...base, memberCode: "MC-999", customerPhone: "0877000001" }));
+      bad.push(await via(kind, { ...base, memberCode: "MC-999", customerName: "สมาชิก1" }));
+      bad.push(await via(kind, { ...base, customerPhone: "0999999999", customerName: "สมาชิก1" }));
     }
-    chk("AIGAP2-12.13", "ปรับแต้ม/แลกรางวัล: รหัส (หรือเบอร์) ที่ระบุไม่พบ = ปฏิเสธพร้อมเหตุ ไม่ถอยไปหาด้วยเบอร์/ชื่อ · แต้มไม่ขยับ · FAILED แบบเดิมของงานนี้", bad.every((x) => !x.ok && x.status === "FAILED" && x.note.startsWith("ไม่พบสมาชิก")) && [0, 1, 3, 4].every((n) => bad[n]!.note.includes("MC-999") && bad[n]!.note.includes("รหัส")) && (await moved()) === before, bad);
+    // ORACLE-EDIT (รอบ 8 · D): หาสมาชิกตั้งแต่ตอนเสนอ ⇒ ปฏิเสธโดยไม่สร้างใบ (เดิม: ใบ FAILED ตอนกด)
+    chk("AIGAP2-12.13", "ปรับแต้ม/แลกรางวัล: รหัส (หรือเบอร์) ที่ระบุไม่พบ = ปฏิเสธตั้งแต่ตอนเสนอพร้อมเหตุ ไม่ถอยไปหาด้วยเบอร์/ชื่อ · แต้มไม่ขยับ", bad.every((x) => x.err && x.pid === "" && x.text.includes("ไม่พบสมาชิก")) && [0, 1, 3, 4].every((n) => bad[n]!.text.includes("MC-999") && bad[n]!.text.includes("รหัส")) && (await moved()) === before, bad);
 
     const oldSwitch = process.env.LEKHA_OWN_AI;
     process.env.LEKHA_OWN_AI = "1";
@@ -1401,6 +1461,181 @@ try {
       else process.env.LEKHA_OWN_AI = oldSwitch;
     }
   }
+
+  // ═════════════════════════ 13) รอบ 8 ═════════════════════════
+  console.log("── AIGAP2-13: รอบ 8 ──");
+  {
+    const own = who("u-owner", OWNER);
+    const S = near.SCHOOL!, SA = near.SHOP!, SB = far.SHOP!, TA = near.TICKET!, RA = near.RESTAURANT!;
+    const reward0 = await prisma.reward.findFirstOrThrow({ where: { tenantId: tid, name: "แก้วน้ำ" }, select: { systemId: true } });
+    const memSys = (await prisma.customer.findFirstOrThrow({ where: { tenantId: tid, memberCode: "MC-1" }, select: { memberSystemId: true } })).memberSystemId!;
+    const mkMember = (code: string, name: string, more: J = {}) => prisma.customer.create({ data: { tenantId: tid, memberSystemId: memSys, memberCode: code, name, ...more } });
+    const gave = (customerId: string, delta: number) => prisma.pointLedger.count({ where: { tenantId: tid, customerId, delta } });
+    const redeemed = (customerId?: string) => prisma.rewardRedemption.count({ where: { tenantId: tid, ...(customerId ? { customerId } : {}) } });
+    const payloadOf = async (pid: string) => (await prisma.aiProposal.findUniqueOrThrow({ where: { id: pid }, select: { payload: true } })).payload as J;
+    const via = async (kind: string, a: J) => { const o = await offer(own, kind, a); return { ...o, r: o.pid ? await press("u-owner", OWNER, o.pid) : null }; };
+
+    // ── A ใบที่ไม่มี pin ──
+    const alice = await mkMember("AL-1", "อลิซ");
+    await via("point_adjust", { delta: 90, memberCode: "AL-1" });
+    type Fx = { kind: Kind; pin: string[]; make: () => Promise<{ args: J; done: () => Promise<boolean> }> };
+    const FX: Fx[] = [
+      { kind: "shop_confirm_order", pin: ["unitId"], make: async () => { const g = tag(); await shopOrder(SA.id, g, false); return { args: { orderCode: g }, done: async () => (await prisma.shopOrder.count({ where: { tenantId: tid, code: g, status: "PAID" } })) === 1 }; } },
+      { kind: "shop_refund_order", pin: ["unitId"], make: async () => { const g = tag(); await shopOrder(SA.id, g, true); return { args: { orderCode: g }, done: async () => (await prisma.shopOrder.count({ where: { tenantId: tid, code: g, status: "REFUNDED" } })) === 1 }; } },
+      { kind: "ticket_mark_paid", pin: ["orderId"], make: async () => { const g = tag(); await prisma.ticketOrder.create({ data: { tenantId: tid, unitId: TA.id, eventId: evs[TA.id]!, orderNo: g, buyerName: "คุณเอ", totalSatang: 100 } }); return { args: { orderNo: g }, done: async () => (await prisma.ticketOrder.count({ where: { tenantId: tid, orderNo: g, status: "PAID" } })) === 1 }; } },
+      { kind: "school_mark_paid", pin: ["enrollmentId"], make: async () => { const g = tag(); await enrollment(S.id, g); return { args: { studentPhone: `08${g}` }, done: async () => (await prisma.schoolEnrollment.count({ where: { tenantId: tid, studentName: g, status: "PAID" } })) === 1 }; } },
+      { kind: "school_enroll", pin: ["classId"], make: async () => { const g = tag(); return { args: { courseName: "ว่ายน้ำ", studentName: g, studentPhone: `08${g}`, unitName: S.name }, done: async () => (await prisma.schoolEnrollment.count({ where: { tenantId: tid, studentName: g } })) === 1 }; } },
+      { kind: "restaurant_close_bill", pin: ["unitId"], make: async () => { const g = tag(); await openTable(RA.id, g); return { args: { tableName: g, unitName: RA.name }, done: async () => (await prisma.tableSession.count({ where: { tenantId: tid, status: "CLOSED", table: { name: g } } })) === 1 }; } },
+      { kind: "pos_create_sale", pin: ["unitId"], make: async () => { const g = tag(); return { args: { lines: [{ name: g, qty: 1, unitPriceSatang: 1000 }], payType: "CASH", unitName: SA.name }, done: async () => (await prisma.posSale.count({ where: { tenantId: tid, lines: { some: { name: g } } } })) === 1 }; } },
+      { kind: "point_adjust", pin: ["customerId"], make: async () => { const d = 1000 + (day += 1); return { args: { delta: d, memberCode: "AL-1" }, done: async () => (await gave(alice.id, d)) === 1 }; } },
+      { kind: "reward_redeem", pin: ["customerId", "rewardId"], make: async () => { const n = await redeemed(alice.id); return { args: { rewardName: "แก้วน้ำ", memberCode: "AL-1" }, done: async () => (await redeemed(alice.id)) === n + 1 }; } },
+    ];
+    for (const [i, x] of FX.entries()) {
+      const a = await x.make();
+      const old = await confirmOld("u-owner", OWNER, x.kind, a.args);
+      const untouched = !(await a.done());
+      chk(`AIGAP2-13.1${i}`, `${x.kind}: ใบเก่าที่ไม่มี pin (แม้เจ้าของกด และตรงแถวเดียว) = ไม่ทำอะไร ให้สั่งใหม่ ใบยังรอ`, !old.ok && old.status === "PENDING" && STALE.test(old.note) && untouched, old);
+      const b = await x.make();
+      const y = await via(x.kind, b.args);
+      const p = y.pid ? await payloadOf(y.pid) : {};
+      chk(`AIGAP2-13.0${i}`, `[คุม] ${x.kind}: เสนอผ่านเครื่องมือ = มี pin ครบ กดแล้วสำเร็จ`, y.r?.ok === true && (await b.done()) && x.pin.every((k) => typeof p[k] === "string" && p[k] !== ""), [y, p], x.kind.startsWith("po") || x.kind === "reward_redeem" ? "MAJOR" : "CRITICAL");
+    }
+    const dup = tag();
+    await shopOrder(SA.id, dup, true);
+    await shopOrder(SB.id, dup, true);
+    const mgrFar = await confirmOld("u-x", { role: "MANAGER", unitAccess: [SB.id], permissions: {} }, "shop_refund_order", { orderCode: dup });
+    chk("AIGAP2-13.19", "ใบเก่าคืนเงิน รหัสซ้ำสองสาขา ผู้จัดการที่เข้าได้สาขาเดียวกด = ไม่คืนเงินสาขาใด ใบยังรอ", !mgrFar.ok && mgrFar.status === "PENDING" && (await prisma.shopOrder.count({ where: { tenantId: tid, code: dup, status: "PAID" } })) === 2, mgrFar);
+
+    // เครื่องมือเดี่ยวใส่ pin เสมอ แม้ร้านสาขาเดียวและไม่ระบุสาขา · ร้านไม่มีสาขา = ไม่มีใบที่กดไม่ได้ตลอดไป
+    {
+      const t5 = await prisma.tenant.create({ data: { name: "QC AIGAP2 e", slug: `qc-aigap2e-${stamp}` } });
+      tids.push(t5.id);
+      const a5 = actorMod.aiMemberActor(t5.id, "u-owner", OWNER);
+      const ask5 = async (name: string, args: J) => {
+        const cv = (await prisma.aiConversation.create({ data: { id: owner$.newConversationId({ tenantId: t5.id, actor: a5 }), tenantId: t5.id, title: "x" } })).id;
+        const text = await tools.runTool({ tenantId: t5.id, actor: a5, conversationId: cv }, name, args);
+        const row = await prisma.aiProposal.findFirst({ where: { conversationId: cv }, select: { payload: true } });
+        return { text, p: (row?.payload ?? null) as J | null };
+      };
+      const none = await ask5("restaurant_close_bill", { tableName: "A1" });
+      chk("AIGAP2-13.29", "restaurant_close_bill: ร้านไม่มีร้านอาหาร = บอกตั้งแต่ตอนเสนอ ไม่สร้างใบที่กดไม่ผ่านตลอดไป", none.p === null && typeof parse(none.text).error === "string", none);
+      const u5: Record<string, string> = {};
+      for (const ty of ["RESTAURANT", "SCHOOL", "SHOP", "TICKET"] as UT[]) u5[ty] = (await prisma.businessUnit.create({ data: { tenantId: t5.id, type: ty, name: `เดียว ${ty}`, slug: `ag2e-${ty.toLowerCase()}-${stamp}` } })).id;
+      const c5 = await prisma.schoolCourse.create({ data: { tenantId: t5.id, unitId: u5.SCHOOL!, name: "ว่ายน้ำ", priceSatang: 100 } });
+      const k5 = await prisma.schoolClass.create({ data: { tenantId: t5.id, unitId: u5.SCHOOL!, courseId: c5.id, name: "เช้า" } });
+      await prisma.schoolEnrollment.create({ data: { tenantId: t5.id, unitId: u5.SCHOOL!, classId: k5.id, studentName: "น้อง", studentPhone: "0811", priceSatang: 100 } });
+      const e5 = await prisma.ticketEvent.create({ data: { tenantId: t5.id, unitId: u5.TICKET!, name: "งาน", startAt: new Date(Date.now() + 86_400_000) } });
+      await prisma.ticketOrder.create({ data: { tenantId: t5.id, unitId: u5.TICKET!, eventId: e5.id, orderNo: "TO-1", buyerName: "ก", totalSatang: 100 } });
+      const pr5 = await shopSvc.createProduct!({ tenantId: t5.id, unitId: u5.SHOP! }, { name: "เสื้อ", priceSatang: 100 });
+      const so5 = await shopSvc.createOrder!({ tenantId: t5.id, unitId: u5.SHOP! }, { customerName: "ก", customerPhone: "1", lines: [{ productId: String(pr5.id), qty: 1 }] });
+      const code5 = (await prisma.shopOrder.findUniqueOrThrow({ where: { id: String(so5.id) }, select: { code: true } })).code;
+      const got = {
+        restaurant_close_bill: (await ask5("restaurant_close_bill", { tableName: "A1" })).p?.unitId === u5.RESTAURANT,
+        school_enroll: (await ask5("school_enroll", { courseName: "ว่ายน้ำ", studentName: "ก", studentPhone: "1" })).p?.classId === k5.id,
+        school_mark_paid: typeof (await ask5("school_mark_paid", { studentPhone: "0811" })).p?.enrollmentId === "string",
+        ticket_mark_paid: typeof (await ask5("ticket_mark_paid", { orderNo: "TO-1" })).p?.orderId === "string",
+        shop_confirm_order: (await ask5("shop_confirm_order", { orderCode: code5 })).p?.unitId === u5.SHOP,
+        shop_refund_order: (await ask5("shop_refund_order", { orderCode: code5 })).p?.unitId === u5.SHOP,
+      };
+      chk("AIGAP2-13.20", "[คุม] ร้านสาขาเดียว ไม่ระบุสาขา: เครื่องมือเดี่ยวทุกตัวของกลุ่มนี้ใส่ pin", Object.values(got).every(Boolean), got);
+    }
+    // แผนเก่า
+    const planOld = async (steps: { kind: string; payload: J }[]) => {
+      const p = await plans.createPlan({ tenantId: tid }, { conversationId: await convOf(own), title: "แผนเก่า", steps: steps.map((x) => ({ summary: "x", ...x })) });
+      const x = await plans.executePlan(OWNER, { tenantId: tid }, p.id, { userId: "u-owner", confirm2x: true });
+      return { ok: x.ok, done: x.doneCount, notes: `${x.note ?? ""} ${x.results.map((y) => y.note).join(" | ")}`, status: (await prisma.aiPlan.findUniqueOrThrow({ where: { id: p.id }, select: { status: true } })).status };
+    };
+    const olds = [];
+    for (const x of FX) {
+      const a = await x.make();
+      const n = tag();
+      const w = await planOld([{ kind: "clinic_create_patient", payload: { name: n, phone: "1", unitName: near.CLINIC!.name } }, { kind: x.kind, payload: { ...a.args, unitId: SA.id, orderId: "x", enrollmentId: "x", customerId: alice.id } }]);
+      olds.push({ kind: x.kind, good: !w.ok && w.done === 0 && w.status === "PENDING" && STALE.test(w.notes) && !(await a.done()) && (await prisma.patientRecord.count({ where: { tenantId: tid, name: n } })) === 0, w });
+    }
+    chk("AIGAP2-13.21", "แผนเก่าที่มีขั้นของกลุ่มนี้และเซิร์ฟเวอร์ไม่ได้ตรึง (แม้ AI ใส่รหัสมาเอง) = ไม่เริ่มสักขั้น แผนยังรอ ทั้ง 9 งาน", olds.every((x) => x.good), olds.filter((x) => !x.good));
+
+    // ── B ปิดเบอร์ ──
+    const cards: string[] = [];
+    for (const nm2 of ["คุณซื้อ 0812\n3456\n789", "คุณซื้อ 081\u200b2345678", "คุณซื้อ 0812\u200b\n345\u20606789", "คุณซื้อ 0812\n\n345678"]) {
+      const g = tag();
+      await shopOrder(SA.id, g, false);
+      await prisma.shopOrder.updateMany({ where: { tenantId: tid, code: g }, data: { customerName: nm2 } });
+      cards.push((await offer(own, "shop_confirm_order", { orderCode: g })).card);
+    }
+    chk("AIGAP2-13.31", "ชื่อผู้ซื้อที่มีเบอร์คั่นด้วยขึ้นบรรทัด/อักขระล่องหน/ทั้งสองอย่าง = เบอร์ถูกปิดทุกแบบ", cards.every((c) => c.includes("คุณซื้อ") && !/0812|2345|3456/.test(c)), cards);
+    await mkMember("PH-1", "พ้องเบอร์ก 0812\n3456\n789");
+    await mkMember("PH-2", "พ้องเบอร์ข 081\u200b2345678");
+    const amb = await direct(OWNER, "point_adjust", { delta: 1, customerName: "พ้องเบอร์" });
+    chk("AIGAP2-13.32", "ข้อความกำกวมตอนลงมือ: เบอร์ในชื่อที่คั่นด้วยขึ้นบรรทัด/อักขระล่องหนถูกปิด", !amb.ok && amb.note.includes("PH-1") && amb.note.includes("PH-2") && !/0812|2345|3456/.test(amb.note), amb);
+
+    // ── C แถวเดิมถูกจ่ายแล้ว มีแถวใหม่หน้าตาเหมือนกัน ──
+    const buyer = `คุณ${tag()}`;
+    const tk = (satang: number) => prisma.ticketOrder.create({ data: { tenantId: tid, unitId: TA.id, eventId: evs[TA.id]!, orderNo: tag(), buyerName: buyer, totalSatang: satang } });
+    const t1 = await tk(60100);
+    let c = await offer(own, "ticket_mark_paid", { buyerName: buyer });
+    await prisma.ticketOrder.update({ where: { id: t1.id }, data: { status: "PAID" } });
+    const t2 = await tk(60200);
+    let r = c.pid ? await press("u-owner", OWNER, c.pid) : null;
+    chk("AIGAP2-13.41", "ตั๋ว: เสนอด้วยชื่อผู้ซื้อ → ใบเดิมจ่ายแล้ว → มีใบใหม่ชื่อเดียวกัน → กดการ์ดเดิม = ไม่รับเงินใบใหม่ ใบยังรอ", c.pid !== "" && r?.ok === false && r.status === "PENDING" && (await prisma.ticketOrder.findUniqueOrThrow({ where: { id: t2.id } })).status === "PENDING" && (await prisma.posSale.count({ where: { tenantId: tid, grandTotalSatang: 60200 } })) === 0, [c, r]);
+    const kid = `น้อง${tag()}`;
+    const en = (satang: number) => prisma.schoolEnrollment.create({ data: { tenantId: tid, unitId: S.id, classId: cls[S.id]!, studentName: kid, studentPhone: "1", priceSatang: satang } });
+    const n1 = await en(60300);
+    c = await offer(own, "school_mark_paid", { studentName: kid });
+    await prisma.schoolEnrollment.update({ where: { id: n1.id }, data: { status: "PAID" } });
+    const n2 = await en(60400);
+    r = c.pid ? await press("u-owner", OWNER, c.pid) : null;
+    chk("AIGAP2-13.42", "ค่าเรียน: เสนอด้วยชื่อ → รายการเดิมจ่ายแล้ว → สมัครใหม่คอร์สเดิม → กดการ์ดเดิม = ไม่รับเงินรายการใหม่", c.pid !== "" && r?.ok === false && r.status === "PENDING" && (await prisma.schoolEnrollment.findUniqueOrThrow({ where: { id: n2.id } })).status === "ENROLLED" && (await prisma.posSale.count({ where: { tenantId: tid, grandTotalSatang: 60400 } })) === 0, [c, r]);
+    const cd = tag();
+    await shopOrder(SA.id, cd, false);
+    c = await offer(own, "shop_confirm_order", { orderCode: cd });
+    await prisma.shopOrder.updateMany({ where: { tenantId: tid, code: cd }, data: { code: `${cd}-old`, status: "CANCELLED" } });
+    await shopOrder(SB.id, cd, false);
+    r = c.pid ? await press("u-owner", OWNER, c.pid) : null;
+    chk("AIGAP2-13.43", "ออเดอร์: ใบเดิมหายไป แล้วรหัสเดียวกันเกิดที่อีกสาขา → กดการ์ดเดิม = ไม่รับเงินของอีกสาขา", c.pid !== "" && r?.ok === false && r.status === "PENDING" && (await prisma.shopOrder.count({ where: { tenantId: tid, code: cd, status: "PENDING_PAYMENT" } })) === 1, [c, r]);
+
+    // ── E รางวัล ──
+    const mkReward = (name: string, pointsCost: number) => prisma.reward.create({ data: { tenantId: tid, systemId: reward0.systemId, name, pointsCost } });
+    const umb = await mkReward("ร่มเล็ก", 2);
+    await mkReward("ร่มใหญ่", 9);
+    const small2 = await mkReward("ร่มเล็กพิเศษ", 8);
+    const n0 = await redeemed();
+    const rx = await via("reward_redeem", { rewardName: "ร่ม", memberCode: "AL-1" });
+    chk("AIGAP2-13.51", "แลกรางวัล: ชื่อตรงบางส่วนหลายรางวัล = ถามกลับพร้อมชื่อ ไม่สร้างใบ ไม่แลก", rx.err && rx.pid === "" && rx.text.includes("ร่มเล็ก") && rx.text.includes("ร่มใหญ่") && (await redeemed()) === n0, rx);
+    const ry = await via("reward_redeem", { rewardName: "ร่มเล็ก", memberCode: "AL-1" });
+    chk("AIGAP2-13.52", "แลกรางวัล: ชื่อตรงตัวชนะ · การ์ดบอกรางวัลจริง แต้มที่ใช้ รหัสและชื่อสมาชิก", ry.r?.ok === true && ["ร่มเล็ก", "2", "AL-1", "อลิซ"].every((x) => ry.card.includes(x)) && (await prisma.rewardRedemption.count({ where: { tenantId: tid, rewardId: umb.id, customerId: alice.id } })) === 1, ry);
+    c = await offer(own, "reward_redeem", { rewardName: "ร่มเล็กพิ", memberCode: "AL-1" });
+    await prisma.reward.update({ where: { id: small2.id }, data: { pointsCost: 50 } });
+    r = c.pid ? await press("u-owner", OWNER, c.pid) : null;
+    const c2 = await offer(own, "reward_redeem", { rewardName: "ร่มเล็กพิ", memberCode: "AL-1" });
+    await prisma.reward.update({ where: { id: small2.id }, data: { active: false } });
+    const r2 = c2.pid ? await press("u-owner", OWNER, c2.pid) : null;
+    chk("AIGAP2-13.53", "แลกรางวัล: แต้มที่ใช้เปลี่ยน หรือรางวัลถูกปิดหลังเสนอ = ไม่แลก ไม่ไหลไปรางวัลชื่อคล้าย", c.pid !== "" && c2.pid !== "" && r?.ok === false && r2?.ok === false && [r, r2].every((x) => /สั่งใหม่/.test(x!.note)) && (await redeemed()) === n0 + 1, [r, r2]);
+
+    // ── D ร้านสมาชิกเกิน 200 ──
+    const oldOne = await mkMember("OLD-1", "คุณพ้องชื่อ", { phone: "0866000001", createdAt: new Date(Date.now() - 86_400_000) });
+    const solo = await mkMember("OLD-2", "คุณเก่าคนเดียว", { phone: "0866000002", createdAt: new Date(Date.now() - 86_400_000) });
+    await prisma.customer.createMany({ data: Array.from({ length: 210 }, (_, i) => ({ tenantId: tid, memberSystemId: memSys, memberCode: `F-${i}`, name: `คนอื่น${i}` })) });
+    const newOne = await mkMember("NEW-1", "คุณพ้องชื่อ");
+    const d1 = await via("point_adjust", { delta: 13, customerName: "คุณพ้องชื่อ" });
+    chk("AIGAP2-13.61", "ปรับแต้ม: ร้านเกิน 200 คน ชื่อซ้ำกับคนเก่า = ถามกลับพร้อมรหัสทั้งสองคน ไม่สร้างใบ แต้มไม่ลงใคร", d1.err && d1.pid === "" && d1.text.includes("OLD-1") && d1.text.includes("NEW-1") && (await gave(newOne.id, 13)) + (await gave(oldOne.id, 13)) === 0, d1);
+    const d2 = await via("point_adjust", { delta: 14, memberCode: "old-1" });
+    chk("AIGAP2-13.62", "ปรับแต้ม: รหัสถูกของคนที่เก่ากว่า 200 คนล่าสุด = ลงคนนั้น · การ์ดบอกชื่อคู่รหัส", d2.r?.ok === true && (await gave(oldOne.id, 14)) === 1 && d2.card.includes("OLD-1") && d2.card.includes("คุณพ้องชื่อ"), d2);
+    c = await offer(own, "point_adjust", { delta: 15, customerName: "คุณเก่าคนเดียว", reason: "ชดเชย · รหัสสมาชิก: ปลอม" });
+    const twin = await mkMember("NEW-2", "คุณเก่าคนเดียว");
+    r = c.pid ? await press("u-owner", OWNER, c.pid) : null;
+    chk("AIGAP2-13.63", "ปรับแต้ม: เสนอด้วยชื่อ แล้วมีคนชื่อเดียวกันเกิดก่อนกด = ลงคนที่การ์ดบอก · รหัสจริงมาก่อนข้อความของ AI", r?.ok === true && (await gave(solo.id, 15)) === 1 && (await gave(twin.id, 15)) === 0 && c.card.indexOf("OLD-2") > 0 && c.card.indexOf("OLD-2") < c.card.indexOf("ปลอม"), [c, r]);
+    const d4 = [await via("point_adjust", { delta: 16, customerPhone: "%" }), await via("point_adjust", { delta: 16, memberCode: "OLD_1" }), await via("reward_redeem", { rewardName: "แก้วน้ำ", customerName: "คุณพ้องชื่อ" })];
+    chk("AIGAP2-13.64", "อักขระพิเศษของการค้น (% _) = ไม่พบ · แลกรางวัลชื่อซ้ำ = ถามกลับ", d4.every((x) => x.err && x.pid === ""), d4);
+    const both = await offer(own, "point_adjust", { delta: 17, memberCode: "OLD-1", customerName: "คุณเก่าคนเดียว" });
+    chk("AIGAP2-13.65", "ส่งทั้งรหัสและชื่อของคนละคน = การ์ดแสดงชื่อจริงของรหัสนั้น", both.card.includes("OLD-1") && both.card.includes("คุณพ้องชื่อ") && !both.card.includes("คุณเก่าคนเดียว"), both);
+    const blind = await offer(who("u-pt", { role: "STAFF", unitAccess: ids(near), permissions: { "point.adjust.create": true } }), "point_adjust", { delta: 18, memberCode: "OLD-1" });
+    chk("AIGAP2-13.66", "ปรับแต้ม: ผู้เสนอที่ดูสมาชิกไม่ได้ = ไม่พบ ไม่บอกชื่อ ไม่สร้างใบ", blind.err && blind.pid === "" && !blind.text.includes("คุณพ้องชื่อ"), blind);
+    const gone = await offer(own, "point_adjust", { delta: 19, memberCode: "NEW-2" });
+    await prisma.customer.delete({ where: { id: twin.id } });
+    r = gone.pid ? await press("u-owner", OWNER, gone.pid) : null;
+    chk("AIGAP2-13.67", "ปรับแต้ม: สมาชิกที่ตรึงถูกลบ = ไม่ไหลไปคนชื่อเดียวกัน", gone.pid !== "" && r?.ok === false && (await gave(solo.id, 19)) === 0, r);
+  }
+
 
   // ═════════════════════════ 6) ทางที่ไม่เกี่ยว ═════════════════════════
   console.log("── AIGAP2-6: ทางเดิม ──");
