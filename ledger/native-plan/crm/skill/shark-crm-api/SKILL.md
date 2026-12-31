@@ -1,13 +1,13 @@
 ---
 name: shark-crm-api
-description: Work with a SHARK shop's CRM (contacts, companies, deals, pipelines, activities and calls, consent, custom object records such as cars or pets, e-mail, follow-up sequences, lead assignment and scoring, tracked links, automation rules, reports, quotas, commissions, the customer portal and links to other SHARK systems) through the REST API at https://shark.in.th/api/v1/crm or the crm_* MCP tools. Use when the user asks to find or summarise a customer, company or deal, add, correct, tag, import or deduplicate contacts, record a consent or opt-out, create or move a deal, issue its quotation or invoice, log a call or task, see what is due, stale or at risk, read or export a sales report or forecast, check quotas or commissions, invite a customer to the portal, read or write custom object records, change pipeline stages, subscribe to CRM webhooks, or wire an external system or agent into SHARK CRM.
+description: Work with a Lekha shop's CRM (contacts, companies, deals, pipelines, activities and calls, consent, custom object records such as cars or pets, e-mail, follow-up sequences, lead assignment and scoring, tracked links, automation rules, reports, quotas, commissions, the customer portal and links to other Lekha systems) through the REST API at https://lekha.plus/api/v1/crm or the crm_* MCP tools. Use when the user asks to find or summarise a customer, company or deal, add, correct, tag, import or deduplicate contacts, record a consent or opt-out, create or move a deal, issue its quotation or invoice, log a call or task, see what is due, stale or at risk, read or export a sales report or forecast, check quotas or commissions, invite a customer to the portal, read or write custom object records, change pipeline stages, subscribe to CRM webhooks, or wire an external system or agent into Lekha CRM.
 ---
 
-# SHARK CRM API
+# Lekha CRM API
 
 ## When to use
 
-Use this skill whenever a task needs to read or change CRM data in a SHARK
+Use this skill whenever a task needs to read or change CRM data in a Lekha
 shop: contacts (leads and customers), companies, deals and their pipelines and
 lines, activities (calls, meetings, tasks), consent, the shop's own custom
 objects and their records, sales teams, e-mail, follow-up sequences, lead
@@ -28,8 +28,8 @@ Three lanes exist:
    token (`Authorization: Bearer cp_...`) of a contact of a customer company.
    A shop key there answers 401; a portal token anywhere else answers 403.
 3. The AI tools `crm_*` (listed below) over MCP, `POST
-   https://shark.in.th/api/v1/mcp`, or over
-   `POST https://shark.in.th/api/v1/ai/tools/<name>` with `{ "args": { ... } }`.
+   https://lekha.plus/api/v1/mcp`, or over
+   `POST https://lekha.plus/api/v1/ai/tools/<name>` with `{ "args": { ... } }`.
    What works depends on who is connected:
    - **A person signed in through OAuth (MCP only)**: read tools answer with
      that person's own rights, write tools create proposals.
@@ -39,7 +39,7 @@ Three lanes exist:
 
 ## Setup
 
-- Base URL: `https://shark.in.th/api/v1/crm`
+- Base URL: `https://lekha.plus/api/v1/crm`
 - Keys are created by the shop in CRM > Settings > API and shown once. A key is
   bound to one CRM system; if it is not, send `X-Shark-System: <AppSystem id>`.
 - Three bundles: `crm.readonly` (reads), `crm.operate` (the work of a sales
@@ -64,7 +64,7 @@ Three lanes exist:
   you whether the key works and what it may do.
 
 ```bash
-curl -sS "https://shark.in.th/api/v1/crm/ping" -H "Authorization: Bearer $SHARK_API_KEY"
+curl -sS "https://lekha.plus/api/v1/crm/ping" -H "Authorization: Bearer $LEKHA_API_KEY"
 ```
 
 - Before anything else open `references/endpoints.md` for the exact
