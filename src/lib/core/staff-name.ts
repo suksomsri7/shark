@@ -14,9 +14,9 @@ const plain = (s: string): string =>
   s.normalize("NFKC").replace(/\s/g, " ").replace(INVISIBLE, "").replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50)).trim();
 
 /** ติดกันทั้งสองข้าง (a@b) — ยอมจับเกิน: "นก@สาขา2" ถือเป็นรูปอีเมล */
-const EMAIL_TIGHT = /[^\s@]@[^\s@]/;
+const EMAIL_TIGHT = /[^\s@]@+[^\s@]/;
 /** เว้นวรรครอบ @ ข้างใดข้างหนึ่งหรือทั้งสอง (boss @ shop.co) — ต้องลงท้ายแบบโดเมน ไม่งั้น "นก @สาขา2" โดนด้วย */
-const EMAIL_SPACED = /[^\s@] *@ *[^\s@]+\.[a-z]{2,}/i;
+const EMAIL_SPACED = /[^\s@] *(?:@ *)+[^\s@]+\.[a-z]{2,}/i;
 /** เบอร์โทรทั้งช่อง (ล็อกอินบางทางใส่มาแทนชื่อ) — กติกาเดียวกับ `kanban/people.ts` */
 const PHONE_ONLY = /^[\d\s().+-]{6,}$/;
 
