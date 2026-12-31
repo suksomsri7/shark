@@ -323,28 +323,28 @@ const WHY = (th, code = "state_conflict") => ({ status: 409, error: { code, mess
 const FULL = WHY("คอลัมน์ “เสร็จแล้ว” เต็มแล้ว (5/5)"), OTHER = WHY("ทำรายการนี้ไม่ได้ตอนนี้");
 const asks = () => net.asked.map((q) => `${q.method} ${q.path}`);
 const CARD_READ = ["GET /cards/k1/detail", "GET /cards/k1", "GET /boards/b1"];
-/** ค้างคำสั่งเขียนและการอ่านแยกกัน — ปล่อยทีละขั้น */
-const twoGates = () => { const w = {}, wait = { write: new Promise((ok) => (w.write = ok)), read: new Promise((ok) => (w.read = ok)) }; net.hold = (q) => wait[isWrite(q) ? "write" : "read"]; return async (k) => { w[k](); await settle(80); }; };
+/** ค้างคำสั่งเขียนและการอ่านแยกกัน — ปล่อยทีละขั้น · การอ่านก่อนคำสั่งเขียนแรก (ชื่อการ์ดกับเซิร์ฟเวอร์ที่ไม่ส่งรุ่น · K7i R3 N2) ผ่านเลย */
+const twoGates = () => { const w = {}, wait = { write: new Promise((ok) => (w.write = ok)), read: new Promise((ok) => (w.read = ok)) }; const early = net.asked.length; net.hold = (q) => (isWrite(q) ? wait.write : net.asked.slice(early).some(isWrite) ? wait.read : undefined); return async (k) => { w[k](); await settle(80); }; };
 /** ยิงคำสั่งขณะการอ่านทุกตัวค้าง ⇒ ข้อความที่ขึ้นตอนนั้นมาจากคำตอบของคำสั่งล้วน ๆ แล้วปล่อยให้อ่านจนจบ */
 async function shoot(x, go, answer, data = prod) {
   net.cut = (q) => (isWrite(q) ? answer(q) : data(q)); net.asked = []; x.said.length = 0; const free = twoGates(); go(x.s ?? x.r.value.store); await settle(); await free("write"); const first = [...x.said], sent = asks().filter((l) => !l.startsWith("GET")); await free("read"); net.hold = null;
   return { first, said: [...x.said], sent, asks: asks() };
 }
 const PROD_CARD = [
-  ["ชื่อ (เหตุอื่น)", (s) => s.rename("ชื่อใหม่"), OTHER, ["PATCH /cards/k1"], [], (s) => s.data.unsent.title?.text === "ชื่อใหม่"],
+  ["ชื่อ (เหตุอื่น)", (s) => s.rename("ชื่อใหม่"), OTHER, ["PATCH /cards/k1"], [], (s) => s.data.unsent.title?.text === "ชื่อใหม่", CARD_READ],
   ["รายละเอียด (เหตุอื่น)", (s) => s.describe("ข้อความใหม่"), OTHER, ["PATCH /cards/k1"], ["บันทึกรายละเอียดแล้ว"], (s) => s.data.unsent.detail?.text === "ข้อความใหม่"],
   ["ย้ายเข้าคอลัมน์เต็ม", (s) => s.move("c2"), FULL, ["POST /cards/k1/move"], ["ย้ายไป “เสร็จแล้ว” แล้ว"], (s) => s.data.card.columnId === "c1"],
   ["ทำเสร็จ", (s) => void s.toggleDone(), FULL, ["POST /cards/k1/complete"], ["เสร็จแล้ว"], (s) => s.data.card.completedAt === null],
   ["เก็บการ์ด", (s) => s.archive(), OTHER, ["DELETE /cards/k1"], [], (s) => !s.data.card.archived],
-  ["รหัสกันกดซ้ำชน", (s) => s.rename("ชื่อใหม่"), WHY("Idempotency-Key ซ้ำกับคำขออื่น", "idempotency_conflict"), ["PATCH /cards/k1"], [], (s) => s.data.unsent.title?.text === "ชื่อใหม่"],
+  ["รหัสกันกดซ้ำชน", (s) => s.rename("ชื่อใหม่"), WHY("Idempotency-Key ซ้ำกับคำขออื่น", "idempotency_conflict"), ["PATCH /cards/k1"], [], (s) => s.data.unsent.title?.text === "ชื่อใหม่", CARD_READ],
 ];
-for (const [what, go, answer, sent, before, kept] of PROD_CARD) await test(`น4 production จอการ์ด ${what}: ได้ 409 = คำของเซิร์ฟเวอร์ทันทีก่อนอ่านอะไร · ไม่เปลี่ยนเป็นเหตุอื่นทีหลัง · อ่านใหม่ชุดเดียวเท่าเดิม`, async () => {
+for (const [what, go, answer, sent, before, kept, /** อ่านก่อนเขียน (ข้อความที่พิมพ์ ไม่มีรุ่นให้เทียบ) */ first = []] of PROD_CARD) await test(`น4 production จอการ์ด ${what}: ได้ 409 = คำของเซิร์ฟเวอร์ทันทีก่อนอ่านซ้ำ · ไม่เปลี่ยนเป็นเหตุอื่นทีหลัง · อ่านใหม่ชุดเดียวเท่าเดิม`, async () => {
   const k = (net.cut = prod, await cardSaid()); const got = await shoot(k, go, () => answer); const word = answer.error.code === "state_conflict" ? answer.error.message_th : "ทำรายการไม่สำเร็จ";
-  eq([got.first.length, got.first.slice(0, -1).every((x, i) => x.includes(before[i])), got.first.at(-1).startsWith(word), got.said], [before.length + 1, true, true, got.first], `ข้อความ ${got.said}`); eq([got.sent, got.asks], [sent, [...sent, ...CARD_READ]], "คำขอ"); eq([kept(k.r.value.store), k.r.value.data.can.edit, k.r.value.bar.bad, !!k.r.value.bar.undo], [true, true, true, false], "จอ");
+  eq([got.first.length, got.first.slice(0, -1).every((x, i) => x.includes(before[i])), got.first.at(-1).startsWith(word), got.said], [before.length + 1, true, true, got.first], `ข้อความ ${got.said}`); eq([got.sent, got.asks], [sent, [...first, ...sent, ...CARD_READ]], "คำขอ"); eq([kept(k.r.value.store), k.r.value.data.can.edit, k.r.value.bar.bad, !!k.r.value.bar.undo], [true, true, true, false], "จอ");
 });
-await test("น4 production สองคนแก้พร้อมกัน: ไม่มี 409 ไม่มีคำเตือน · คำขอไม่มีรุ่นเนื้อหา ไม่อ่านเพิ่ม", async () => {
+await test("น4 production สองคนแก้ชื่อพร้อมกัน (ไม่มีรุ่น): อ่านก่อนเขียนชื่อ พบชื่อของเขา = ไม่ทับ บอก ข้อความอยู่ · รายละเอียดที่ตามมายังส่ง ไม่อ่านเพิ่ม", async () => {
   net.cut = prod; const k = await cardSaid(); const seen = []; const got = await shoot(k, (s) => { s.rename("ชื่อของเรา"); s.describe("ข้อความของเรา"); }, (q) => (seen.push(Object.keys(q.body).sort()), { json: { data: {} } }), (q) => (q.path === "/cards/k1/detail" ? { json: { data: { ...bare(full2), title: "ของอีกคน" } } } : prod(q)));
-  eq([got.said, got.asks, seen], [["บันทึกรายละเอียดแล้ว"], ["PATCH /cards/k1", "PATCH /cards/k1"], [["title"], ["description"]]], "คำขอ"); eq([k.r.value.data.card.title, k.r.value.data.unsent.title, !!k.r.value.bar.undo], ["ชื่อของเรา", null, true], "จอ");
+  eq([got.asks, seen], [[...CARD_READ, "PATCH /cards/k1", ...CARD_READ], [["description"]]], "คำขอ"); has(got.said.at(-1), "มีคนแก้การ์ดนี้ก่อนหน้านี้", "บอก"); eq([k.r.value.data.card.title, k.r.value.data.unsent.title?.text], ["ของอีกคน", "ชื่อของเรา"], "จอ");
 });
 const manyAble = async () => { const real = await S.call({ method: "GET", path: "/boards/b1" }); const can = { ...(real.json.data.viewerCan ?? {}), moveCard: true, createCard: true, bulkUpdate: true, bulkArchive: true }; return (q) => (q.path === "/boards/b1" && !isWrite(q) ? { json: { data: { ...real.json.data, status: statusOf("b1"), viewerCan: can } } } : own(q)); };
 for (const [what, go, answer, sent, before, word] of [
@@ -376,7 +376,7 @@ await test("น1 บันทึกรายละเอียดได้ 409: 
   net.cut = (q) => (isWrite(q) ? (q.method === "PATCH" ? EDITED : { json: { data: { ok: true } } }) : own2(q)); const d = await cardSaid(); go = twoGates(); d.r.value.store.describe("ข้อความสี่"); d.r.value.store.toggleDone(); await settle(); const id = d.r.value.bar?.id; await go("write"); eq([d.r.value.bar?.id === id, !!d.r.value.bar?.undo, d.r.value.bar?.text === SAVED], [true, true, false], "แถบของสิ่งที่กดทีหลังอยู่"); await go("read"); net.hold = null;
 });
 /** แก้ชื่อ (409) แล้วกดอย่างอื่นก่อนอ่านจบ */
-const lateReason = async (then = (s) => void s.toggleDone(), srv = own2) => { let writesTo = onlyText; net.cut = (q) => (isWrite(q) && q.path !== "/boards/b1" ? writesTo(q) : srv(q)); const x = await cardSaid(); for (const w of ["title", "detail"]) x.r.value.store.discard(w); /* ข้อความค้างของข้อก่อนหน้า (จำข้ามจอ) */ const go = gate((q) => q.method === "GET"); x.r.value.store.rename("ชื่อใหม่"); await settle(40); then(x.r.value.store); await settle(40); const id = x.r.value.bar?.id; await go(); await settle(100); return { ...x, id, answer: (f) => (writesTo = f) }; };
+const lateReason = async (then = (s) => void s.toggleDone(), srv = own2) => { let writesTo = onlyText; net.cut = (q) => (isWrite(q) && q.path !== "/boards/b1" ? writesTo(q) : srv(q)); const x = await cardSaid(); for (const w of ["title", "detail"]) x.r.value.store.discard(w); /* ข้อความค้างของข้อก่อนหน้า (จำข้ามจอ) */ net.asked = []; const go = gate((q) => q.method === "GET" && net.asked.some(isWrite)); x.r.value.store.rename("ชื่อใหม่"); await settle(40); then(x.r.value.store); await settle(40); const id = x.r.value.bar?.id; await go(); await settle(100); return { ...x, id, answer: (f) => (writesTo = f) }; };
 await test("น2 เหตุที่มาช้าไม่ทับแถบย้อนที่เพิ่งกด (แถบเดิม เวลาเดิม) · แถบหมดเวลาเอง = เหตุขึ้นต่อ", async () => {
   const { r, said, id } = await lateReason(); eq([r.value.bar?.id === id, !!r.value.bar?.undo, said.length, r.value.data.unsent.title.text], [true, true, 1, "ชื่อใหม่"], "แถบย้อน"); await settle(5000); has(r.value.bar?.text, CONFLICT, "หมดเวลา"); eq([said.length, r.value.bar.bad, !!r.value.bar.undo], [2, true, false], "เหตุ"); r.value.closeBar(); await settle(); eq(r.value.bar, null, "บอกครั้งเดียว");
 });
