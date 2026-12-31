@@ -7,7 +7,7 @@ import type { MemberTier, Prisma, PrismaClient } from "@prisma/client";
 // WO 3.1 — Party (INTEGRATION-MAP §F.1/§F.7): findOrCreate คือทางเข้าที่แชท (maybeAutoLinkMember)
 // เรียกอยู่แล้ว ⇒ hook ที่นี่พอ ครอบคลุมแชทโดยไม่ต้องแตะ chat/** · เรียกผ่าน facade เท่านั้น (F2.2)
 import * as party from "@/lib/modules/party";
-import { holdConsentOwner, holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict } from "./consent-lock";
+import { holdConsentChain, holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError } from "./errors";
 import { writeAudit } from "@/lib/core/audit";
 import { getChannel } from "@/lib/core/channels";
@@ -260,28 +260,31 @@ export async function updateCustomer(
     // เอาติ๊กออก = พนักงานบันทึกว่าลูกค้าขอเลิกรับ ⇒ ถอนรายช่องทางทุกแถวที่ยังยินยอม (ตัวส่งข้อความอ่านแถว ไม่ได้อ่านธงนี้)
     const { setConsent } = await import("./privacy"); // โหลดตอนใช้ — privacy ลากโมดูลอนุมัติ/แต้มมาด้วย
     const consentCtx = { tenantId: ctx.tenantId, systemId: existing.memberSystemId, actorUserId: by.userId || null };
-    const { row, ownerId, channels } = await retryTxConflict(() =>
+    const { row, audits } = await retryTxConflict(() =>
       prisma.$transaction(async (tx) => {
-        const owner = await holdConsentOwner(tx, consentCtx, customerId);
-        const ownerId = owner?.id ?? customerId;
-        const open = await tx.memberConsent.findMany({ where: { customerId: ownerId, granted: true }, select: { channel: true }, orderBy: { channel: "asc" } });
-        const channels = open.map((r) => r.channel).filter((c) => getChannel(c)?.canConsent);
-        for (const channel of channels) await setConsent(consentCtx, by, customerId, { channel, granted: false, source: "STAFF" }, tx);
-        if (channels.length === 0) {
-          // ไม่มีช่องทางให้ถอน (ยินยอมไว้แค่ที่ธง) — ไม่สร้างแถว "ไม่ยินยอม" ให้เอง แต่ต้องตรวจย้อนได้ว่าใครเอาออกเมื่อไร
-          await tx.memberActivity.create({
-            data: { tenantId: ctx.tenantId, customerId: ownerId, module: "member", type: "MARKETING_FLAG_OFF", summary: "พนักงานเอาการยินยอมรับข่าวสารออก (ไม่มีช่องทางที่ยินยอมอยู่)", data: { source: "STAFF", requestedCustomerId: customerId }, actorUserId: by.userId || null },
-          });
+        const chain = await holdConsentChain(tx, consentCtx, customerId);
+        const ids = chain.map((c) => c.id);
+        const ownerId = ids[ids.length - 1] ?? customerId;
+        const open = (await tx.memberConsent.findMany({ where: { customerId: { in: ids }, granted: true }, select: { customerId: true, channel: true }, orderBy: { channel: "asc" } })).filter((r) => getChannel(r.channel)?.canConsent);
+        const audits: { targetId: string; after: Record<string, unknown> }[] = [];
+        for (const channel of [...new Set(open.map((r) => r.channel))]) {
+          await setConsent(consentCtx, by, customerId, { channel, granted: false, source: "STAFF" }, tx);
+          const touched = new Set([ownerId, ...open.filter((r) => r.channel === channel).map((r) => r.customerId)]);
+          for (const targetId of touched) audits.push({ targetId, after: { channel, granted: false, source: "STAFF" } });
         }
-        return { row: await save(tx, false), ownerId, channels };
+        // ธงดับไปแล้วระหว่างรอคิว (ลูกค้าถอนเอง / กดซ้อน) = คนอื่นเป็นคนเอาออก ไม่ลงหลักฐานซ้ำ
+        if (audits.length === 0 && chain[0]?.marketingConsent) {
+          // ไม่มีช่องทางให้ถอน (ยินยอมไว้แค่ที่ธง) — ไม่สร้างแถว "ไม่ยินยอม" ให้เอง แต่ต้องตรวจย้อนได้ว่าใครเอาออกเมื่อไร · ลูกค้าเห็นข้อความนี้ในประวัติของตัวเอง
+          await tx.memberActivity.create({
+            data: { tenantId: ctx.tenantId, customerId: ownerId, module: "member", type: "MARKETING_FLAG_OFF", summary: "ร้านบันทึกว่าไม่รับข่าวสาร", data: { source: "STAFF", requestedCustomerId: customerId }, actorUserId: by.userId || null },
+          });
+          audits.push({ targetId: ownerId, after: { marketingConsent: false, channels: [], source: "STAFF", ...(ownerId === customerId ? {} : { requestedCustomerId: customerId }) } });
+        }
+        await tx.customer.updateMany({ where: { id: { in: ids }, marketingConsent: true }, data: { marketingConsent: false, consentAt: null } });
+        return { row: await save(tx, false), audits };
       }),
     );
-    for (const channel of channels) {
-      await writeAudit({ tenantId: ctx.tenantId, actorId: by.userId || null, action: "member.privacy.consent", targetType: "Customer", targetId: ownerId, after: { channel, granted: false, source: "STAFF" } });
-    }
-    if (channels.length === 0) {
-      await writeAudit({ tenantId: ctx.tenantId, actorId: by.userId || null, action: "member.privacy.consent", targetType: "Customer", targetId: ownerId, after: { marketingConsent: false, channels: [], source: "STAFF" } });
-    }
+    for (const a of audits) await writeAudit({ tenantId: ctx.tenantId, actorId: by.userId || null, action: "member.privacy.consent", targetType: "Customer", ...a });
     return row;
   }
   // ธงไม่ได้ติ๊กอยู่แล้วและส่งมาว่าไม่ติ๊ก = ไม่มีอะไรเปลี่ยน ⇒ ไม่เขียนธง (ลูกค้าที่ยินยอมแทรกตอนนี้ `setConsent` ตั้งธงให้ตรงแถวไว้แล้ว)

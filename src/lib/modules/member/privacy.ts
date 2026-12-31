@@ -27,7 +27,7 @@ import * as party from "@/lib/modules/party";
 import * as point from "@/lib/modules/point";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { goneWhileWaiting, holdConsentOwner, holdConsents, retryTxConflict, syncMarketingFlag } from "./consent-lock";
+import { goneWhileWaiting, holdConsentChain, holdConsents, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
 
@@ -641,20 +641,26 @@ export async function getConsents(ctx: MemberCtx, customerId: string, tx?: Prism
 /**
  * ถือคิวความยินยอมของลูกค้าคนนี้จนจบ `tx` แล้วคืนสถานะทุกช่องทาง **ที่อ่านหลังได้คิว** — ให้โมดูลอื่นเทียบก่อนเขียนด้วย `setConsent` ใน `tx` เดียวกัน
  * · `granted: null` = ไม่เคยมีแถว (ไม่เคยถาม) ≠ `false` · ไม่สร้างแถวใด ๆ · ลำดับล็อกอยู่ที่หัวไฟล์ `consent-lock.ts`
- * · รหัสที่ถูกรวมไปแล้ว = สถานะของคนที่เก็บไว้ (คนเดียวกับที่ `setConsent` จะเขียนตอนถอน)
+ * · รหัสที่ถูกรวมไปแล้ว = สถานะของคนที่เก็บไว้ เว้นแต่รหัสใดในสายยังยินยอมอยู่ = ยินยอม (ถอนแล้วยังมีผล — `setConsent` ถอนทั้งสาย)
  * · ล็อกไขว้ = โยนต่อ (ธุรกรรมเป็นของผู้เรียก)
  */
 export async function lockConsents(ctx: MemberCtx, customerId: string, tx: Prisma.TransactionClient): Promise<ConsentDto[]> {
-  const owner = await holdConsentOwner(tx, ctx, customerId);
-  if (!owner) throw new MemberNotFoundError();
-  return getConsents(ctx, owner.id, tx);
+  const chain = await holdConsentChain(tx, ctx, customerId);
+  if (chain.length === 0) throw new MemberNotFoundError();
+  let out: ConsentDto[] = [];
+  for (const c of chain.reverse()) {
+    const rows = await getConsents(ctx, c.id, tx);
+    out = out.length === 0 ? rows : out.map((o, i) => (o.granted !== true && rows[i]?.granted === true ? rows[i]! : o));
+  }
+  return out;
 }
 
 /**
  * ตั้ง/ถอนความยินยอมของช่องทางหนึ่ง (upsert — 1 แถวต่อ (สมาชิก, ช่องทาง))
  * · ลูกค้าเอง (role CUSTOMER) แก้ได้เฉพาะของตัวเอง และต้องบันทึกที่มาเป็น `CUSTOMER_SELF`
  * · พนักงานต้องมีสิทธิ์แก้ข้อมูลสมาชิก
- * · สมาชิกที่ถูกรวมไปแล้ว: **ถอน** = ถอนที่คนที่เก็บไว้ (คนที่ยังได้รับข่าวสารจริง) · **ให้** = 409 (คำตอบของรหัสเก่าไม่เปิดให้อีกคน)
+ * · สมาชิกที่ถูกรวมไปแล้ว: **ถอน** = ถอนที่คนที่เก็บไว้ และทุกรหัสในสายที่ยังยินยอมช่องนี้ (รหัสที่ถูกเปิดกลับยังได้รับข่าวสาร)
+ *   **ให้** = 409 (คำตอบของรหัสเก่าไม่เปิดให้อีกคน)
  * · sync คอลัมน์เดิม `Customer.marketingConsent` = ยินยอมช่องใดช่องหนึ่งใน LINE/EMAIL/SMS (§4.5)
  * CRM C1.4 ▸ `tx` (ไม่บังคับ · มติผู้คุมงาน C1.4) = เข้าร่วม transaction ของผู้เรียก (CRM ถอนความยินยอมตอนแปลง/รวมผู้ติดต่อ
  *   ในธุรกรรมเดียว — ถอนไม่ได้ = ทั้งก้อนย้อนกลับ) · ไม่ส่ง = พฤติกรรมเดิมทุกตัวอักษร · ส่งมา = ทุกการอ่าน/เขียนบน tx นั้น และ
@@ -696,20 +702,29 @@ export async function setConsent(
   const policyVersion = input.policyVersion ?? null;
 
   const run = async (tx: Prisma.TransactionClient) => {
-    const owner = await holdConsentOwner(tx, ctx, customerId);
-    if (!owner) throw new MemberNotFoundError();
-    const moved = owner.id !== customer.id || owner.status === "MERGED";
+    const chain = await holdConsentChain(tx, ctx, customerId);
+    const live = chain[0];
+    const owner = chain[chain.length - 1];
+    if (!live || !owner) throw new MemberNotFoundError();
+    const moved = live.mergedIntoId !== null || live.status === "MERGED";
     if (moved && granted) {
       throw new MemberConflictError("สมาชิกคนนี้ถูกรวมเข้ากับสมาชิกอีกคนแล้ว จึงบันทึกความยินยอมที่รหัสเดิมไม่ได้ — เปิดหน้าสมาชิกที่เก็บไว้แล้วบันทึกที่นั่น");
     }
-    if (!moved && goneWhileWaiting(customer, owner)) {
+    if (!moved && goneWhileWaiting(customer, live)) {
       throw new MemberConflictError("ข้อมูลสมาชิกคนนี้เพิ่งถูกปิดไปเมื่อครู่ ระบบจึงยังไม่บันทึกความยินยอม — เปิดหน้าสมาชิกใหม่แล้วลองอีกครั้ง");
     }
+    const others = chain.slice(0, -1);
+    const open = others.length === 0 ? [] : await tx.memberConsent.findMany({ where: { customerId: { in: others.map((c) => c.id) }, channel: def.key, granted: true }, select: { customerId: true } });
+    const rows = [await write(tx, owner)];
+    for (const c of others) if (open.some((r) => r.customerId === c.id)) rows.push(await write(tx, c));
+    return rows;
+  };
+  const write = async (tx: Prisma.TransactionClient, target: { id: string; homeUnitId: string | null }) => {
     const row = await tx.memberConsent.upsert({
-      where: { customerId_channel: { customerId: owner.id, channel: def.key } },
+      where: { customerId_channel: { customerId: target.id, channel: def.key } },
       create: {
         tenantId: ctx.tenantId,
-        customerId: owner.id,
+        customerId: target.id,
         channel: def.key,
         granted,
         source,
@@ -730,27 +745,28 @@ export async function setConsent(
     });
 
     // sync คอลัมน์เดิมของ v1 ให้โค้ดการตลาด/แคมเปญรุ่นเก่าอ่านต่อได้ (§4.5)
-    await syncMarketingFlag(tx, owner.id, now);
+    await syncMarketingFlag(tx, target.id, now);
 
     await emitOutbox(tx, {
       tenantId: ctx.tenantId,
       type: "member.consent.changed",
       idempotencyKey: `member.consent.changed#${row.id}#${now.getTime()}`,
-      payload: { customerId: owner.id, channel: def.key, granted, source, policyVersion: row.policyVersion },
+      payload: { customerId: target.id, channel: def.key, granted, source, policyVersion: row.policyVersion },
       systemId: ctx.systemId,
-      unitId: owner.homeUnitId,
+      unitId: target.homeUnitId,
     });
     return row;
   };
-  const saved = tx ? await run(tx) : await retryTxConflict(() => prisma.$transaction(run));
+  const written = tx ? await run(tx) : await retryTxConflict(() => prisma.$transaction(run));
+  const saved = written[0]!;
 
-  if (!tx) await writeAudit({
+  if (!tx) for (const w of written) await writeAudit({
     tenantId: ctx.tenantId,
     actorId: byUserId,
     action: "member.privacy.consent",
     targetType: "Customer",
-    targetId: saved.customerId,
-    after: { channel: def.key, granted, source, ...(saved.customerId === customerId ? {} : { requestedCustomerId: customerId }) },
+    targetId: w.customerId,
+    after: { channel: def.key, granted, source, ...(w.customerId === customerId ? {} : { requestedCustomerId: customerId }) },
   });
 
   return {

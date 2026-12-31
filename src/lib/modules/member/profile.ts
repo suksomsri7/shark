@@ -1764,6 +1764,13 @@ const FILL_COLUMNS = [
 /** คอลัมน์ที่ถ้าย้ายไปคนที่เก็บไว้ ต้อง **ล้างของเดิม** ด้วย (มี unique/ใช้จับคู่ตัวตน) */
 const EXCLUSIVE_COLUMNS = new Set<string>(["phone", "email"]);
 
+/** รหัสที่เคยถูกรวมแล้ว (แม้ถูกเปิดกลับเป็นใช้งาน) รวมอีกไม่ได้ทั้งสองฝั่ง — ไม่งั้นสายการรวมวนกันเอง */
+function assertNeverMerged(...rows: { mergedIntoId: string | null }[]): void {
+  if (rows.some((r) => r.mergedIntoId)) {
+    throw new MemberConflictError("สมาชิกคู่นี้มีคนที่เคยถูกรวมเข้ากับสมาชิกอื่นไปแล้ว จึงรวมอีกไม่ได้ — เปิดโปรไฟล์ของคนที่เก็บไว้ครั้งนั้นแทน");
+  }
+}
+
 /** ล็อกไขว้ = ทำใหม่ทั้งก้อนรวมการอ่านยอดแต้มก่อนธุรกรรม (รอบที่ล้มย้อนครบแล้ว) */
 const doMerge = (...args: Parameters<typeof mergeOnce>): ReturnType<typeof mergeOnce> => retryTxConflict(() => mergeOnce(...args));
 
@@ -1778,6 +1785,7 @@ async function mergeOnce(
   if (merge.status === "MERGED" || keep.status === "MERGED") {
     throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
   }
+  assertNeverMerged(keep, merge);
   await assertEditable(ctx, actor, keep);
   await assertEditable(ctx, actor, merge);
 
@@ -1793,10 +1801,11 @@ async function mergeOnce(
     async (tx) => {
       await lockStampsForMerge(ctx, { keepId: keep.id, mergeId: merge.id }, tx); // 🔴 ก่อนแตะแถวสมาชิก/แต้ม — ลำดับล็อกเดียวกับการประทับ (stamp/service.ts `lockHolder`)
       await holdConsents(tx, ctx.tenantId, [keep.id, merge.id]); // ก่อนอ่านความยินยอม — การถอนที่กำลังบันทึกอยู่ต้องจบก่อน ไม่ถูกทับด้วยค่าที่อ่านไว้
-      const live = new Map((await tx.customer.findMany({ where: { id: { in: [keep.id, merge.id] } }, select: { id: true, status: true } })).map((c) => [c.id, c]));
+      const live = new Map((await tx.customer.findMany({ where: { id: { in: [keep.id, merge.id] } }, select: { id: true, status: true, mergedIntoId: true } })).map((c) => [c.id, c]));
       if (goneWhileWaiting(keep, live.get(keep.id) ?? null) || goneWhileWaiting(merge, live.get(merge.id) ?? null)) {
         throw new MemberConflictError("สมาชิกคู่นี้มีคนเพิ่งถูกรวมหรือปิดไปเมื่อครู่ ระบบจึงยังไม่รวม — เปิดหน้าสมาชิกใหม่แล้วตรวจอีกครั้ง");
       }
+      assertNeverMerged(...live.values()); // ถูกรวมแล้วเปิดกลับระหว่างรอ
 
       // (1) ค่าฟิลด์ที่คนเลือกให้ใช้ของฝั่ง B
       const chosen = Object.entries(input.fieldChoices ?? {}).filter(([, side]) => side === "B").map(([key]) => key);
@@ -2027,6 +2036,7 @@ export async function mergeMembers(ctx: MemberCtx, actor: MemberActor, input: Me
     if (merge.status === "MERGED" || keep.status === "MERGED") {
       throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
     }
+    assertNeverMerged(keep, merge);
     const res = await approval.submitForApproval(
       { tenantId: ctx.tenantId },
       {

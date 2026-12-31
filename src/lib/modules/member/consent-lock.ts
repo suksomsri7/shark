@@ -23,19 +23,24 @@ export async function holdConsents(tx: Tx, tenantId: string, customerIds: readon
 }
 
 /**
- * ถือคิวของคนที่ **ถือความยินยอมอยู่จริง** แล้วคืนแถวลูกค้าคนนั้น — ถูกรวมไปแล้วตาม `mergedIntoId` จนสุดสาย · `null` = ไม่พบในระบบนี้
- * ดูที่ `mergedIntoId` อย่างเดียว ไม่ดูสถานะ: รหัสที่ถูกรวมแล้วยังถูกตั้งสถานะใหม่/ลบข้อมูลได้
- * ถือทีละคนแล้วอ่านใต้คิว: คนที่ยังไม่ถูกรวมตอนได้คิว จะถูกรวมไม่ได้จนกว่าธุรกรรมนี้จบ
+ * ถือคิวของทุกรหัสในสายการรวม (`mergedIntoId`) ที่เริ่มจาก `customerId` แล้วคืนแถวลูกค้าตามลำดับสาย — ตัวแรก = รหัสที่ขอ · ตัวสุดท้าย = คนที่เก็บไว้ · `[]` = ไม่พบ
+ * ดูที่ `mergedIntoId` อย่างเดียว ไม่ดูสถานะ: รหัสที่ถูกรวมแล้วยังถูกเปิดกลับ/ลบข้อมูลได้ · สายที่วนกัน = ทุกรหัสในวงครั้งเดียว
+ * ถือเรียงรหัสแล้วเดินสายใหม่ใต้คิว: มีรหัสเพิ่ม (เพิ่งถูกรวมระหว่างรอ) = ถือเพิ่มแล้วตรวจอีกรอบ
  */
-export async function holdConsentOwner(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<Customer | null> {
-  const seen = new Set<string>();
-  for (let id = customerId; ; ) {
-    if (seen.has(id)) throw new MemberConflictError("ข้อมูลการรวมสมาชิกคนนี้วนกันเอง ระบบจึงยังไม่บันทึกความยินยอม — แจ้งทีมงานให้ตรวจข้อมูลก่อน");
-    seen.add(id);
-    await holdConsents(tx, scope.tenantId, [id]);
-    const row = await tx.customer.findFirst({ where: { id, tenantId: scope.tenantId, memberSystemId: scope.systemId } });
-    if (!row?.mergedIntoId) return row;
-    id = row.mergedIntoId;
+export async function holdConsentChain(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<Customer[]> {
+  const held = new Set<string>();
+  for (;;) {
+    const chain = new Map<string, Customer>();
+    for (let id: string | null = customerId; id && !chain.has(id); ) {
+      const row: Customer | null = await tx.customer.findFirst({ where: { id, tenantId: scope.tenantId, memberSystemId: scope.systemId } });
+      if (!row) break;
+      chain.set(row.id, row);
+      id = row.mergedIntoId;
+    }
+    const more = [...chain.keys()].filter((id) => !held.has(id));
+    if (more.length === 0) return [...chain.values()];
+    await holdConsents(tx, scope.tenantId, more);
+    for (const id of more) held.add(id);
   }
 }
 
