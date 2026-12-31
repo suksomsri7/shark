@@ -250,8 +250,19 @@ export async function resolve(ctx: VisCtx, actor: Actor, entity: CrmVisEntity, o
  * native C2b ▸ ขอบเขตของคนนี้กว้างกว่า "ของตัวเอง" ไหม (ตัวเลือก "ทั้งทีม" ของรายการ) — ตัดสินจากระดับเดียวกับ `visibleWhere` ·
  *   TEAM ของคนที่ไม่อยู่ทีมไหน = เห็นแค่ของตัวเอง ⇒ false · ดีลที่ร่วมดูแลไม่นับ (รายตัว ไม่ใช่ขอบเขต) ·
  *   อยู่ทีมที่มีตัวเองคนเดียว = true เฉพาะเมื่อทีมมีของที่ไม่ใช่ของตัวเองให้เห็นจริง (ไม่มีผู้ดูแล / ของคนที่ออกจากทีมแล้ว — ไม่บอก = หาไม่เจอ) ◂
+ * native C6 ▸ คีย์ API ไม่มี "ของตัวเอง": ไม่มีตัวกรอง = true · มีตัวกรองเจ้าของ/ทีม = true เฉพาะเมื่อแถวที่คีย์เห็นจริงมีของมากกว่าหนึ่งคน
+ *   (ไม่มีผู้ดูแลนับเป็นอีกคน แบบเดียวกับข้างบน) — ผู้ออกคีย์ไม่ใช่ "ฉัน" ของคีย์ จึงไม่เทียบกับเขา ◂
  */
 export async function seesOthers(ctx: VisCtx, actor: Actor, entity: OwnedEntity, opts: VisOpts = {}): Promise<boolean> {
+  if (isApiActor(actor)) {
+    const f = keyFilters(actor);
+    if (f.teamIds.length === 0 && f.ownerIds.length === 0) return true;
+    if (f.ownerIds.length === 1) return false; // ตัวกรองเจ้าของใช้กับทุกแถว ⇒ มีคนเดียวเสมอ
+    const base = [await visibleWhere(ctx, actor, entity, opts), { archivedAt: null }, ...(entity === "DEAL" && opts.pipelineId ? [{ pipelineId: opts.pipelineId }] : [])];
+    const first = await ownerOfOne(entity, { AND: base }, dbOf(opts));
+    if (!first) return false;
+    return (await ownerOfOne(entity, { AND: [...base, first.ownerUserId === null ? { ownerUserId: { not: null } } : { OR: [{ ownerUserId: null }, { ownerUserId: { not: first.ownerUserId } }] }] }, dbOf(opts))) !== null;
+  }
   const level = await resolve(ctx, actor, entity, opts);
   if (level !== "TEAM") return level === "ALL";
   const db = dbOf(opts);
@@ -259,10 +270,15 @@ export async function seesOthers(ctx: VisCtx, actor: Actor, entity: OwnedEntity,
   if (mine.length === 0) return false;
   if (mates.some((u) => u !== actor.userId)) return true;
   const where = { tenantId: ctx.tenantId, systemId: ctx.systemId, archivedAt: null, teamId: { in: mine.map((m) => m.teamId) }, OR: [{ ownerUserId: null }, { ownerUserId: { not: actor.userId } }] };
-  const select = { id: true };
-  if (entity === "CONTACT") return (await db.crmContact.findFirst({ where, select })) !== null;
-  if (entity === "COMPANY") return (await db.crmCompany.findFirst({ where, select })) !== null;
-  return (await db.crmDeal.findFirst({ where: { ...where, ...(opts.pipelineId ? { pipelineId: opts.pipelineId } : {}) }, select })) !== null;
+  return (await ownerOfOne(entity, { ...where, ...(entity === "DEAL" && opts.pipelineId ? { pipelineId: opts.pipelineId } : {}) }, db)) !== null;
+}
+
+/** ผู้ดูแลของแถวแรกที่ตรงเงื่อนไข (null = ไม่มีแถว) */
+async function ownerOfOne(entity: OwnedEntity, where: object, db: VisDb): Promise<{ ownerUserId: string | null } | null> {
+  const select = { ownerUserId: true };
+  if (entity === "CONTACT") return db.crmContact.findFirst({ where, select });
+  if (entity === "COMPANY") return db.crmCompany.findFirst({ where, select });
+  return db.crmDeal.findFirst({ where, select });
 }
 
 // ───────────────────────── ขอบเขตสาขา (ALL) + ตัวกรองคีย์ API ─────────────────────────

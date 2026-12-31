@@ -380,10 +380,12 @@ try {
 
   type Resp = { status: number; body: Any; text: string; headers: Headers | null };
   let reqSeq = 0;
-  const api = async (method: string, path: string, key: string | null, body?: unknown, opt: { idem?: string | null; auth?: string } = {}): Promise<Resp> => {
+  const api = async (method: string, path: string, key: string | null, body?: unknown, opt: { idem?: string | null; auth?: string; ip?: string | null } = {}): Promise<Resp> => {
     const fn = (ROUTE as Any)?.[method];
     if (typeof fn !== "function") return { status: 0, body: { error: { code: "MISSING_ROUTE" } }, text: "MISSING_ROUTE", headers: null };
-    const headers: Record<string, string> = { "user-agent": TAG, "x-forwarded-for": "203.0.113.38" };
+    const headers: Record<string, string> = { "user-agent": TAG };
+    // `ip: null` = no forwarded address ⇒ `requestIpOf` answers "unknown", which the bad-key limiter does not count (S8.2)
+    if (opt.ip !== null) headers["x-forwarded-for"] = opt.ip ?? "203.0.113.38";
     if (opt.auth) headers.authorization = opt.auth; else if (key) headers.authorization = `Bearer ${key}`;
     if (method !== "GET") {
       const idem = opt.idem === undefined ? `${TAG}-${(reqSeq += 1)}-${randomBytes(3).toString("hex")}` : opt.idem;
@@ -579,9 +581,9 @@ try {
     }
     return { m: String(op.method), p, b };
   };
-  const callOp = async (op: Any, key: string, I0: Ids, o: { confirm?: boolean; empty?: boolean; auth?: string } = {}) => {
+  const callOp = async (op: Any, key: string, I0: Ids, o: { confirm?: boolean; empty?: boolean; auth?: string; ip?: string | null } = {}) => {
     const r = await reqFor(op, I0, o);
-    return api(r.m, r.p, key, r.b, o.auth ? { auth: o.auth } : {});
+    return api(r.m, r.p, key, r.b, { ...(o.auth ? { auth: o.auth } : {}), ...(o.ip !== undefined ? { ip: o.ip } : {}) });
   };
   const denied = (r: Resp) => r.status === 401 || r.status === 403;
   const refusedBiz = (r: Resp) => [400, 404, 409, 422].includes(r.status) && thai(r.body?.error?.message_th);
@@ -610,12 +612,21 @@ try {
       OPS.length >= OPS_MIN && badR.length === 0 && badW.length === 0 && (!OPS.some((o) => o.id === "deals.invoice") || (invoiceStatus !== -1 && invoiceStatus !== 403)), "reads 200 · writes 2xx|refusal", `invoice=${invoiceStatus} ops=${OPS.length} readsBad=${cut(badR.join(" "), 300) || "-"} writesBad=${cut(badW.join(" "), 200) || "-"} writes2xx=${ok2xx}/${writesSafe.length}${ABSENT}`);
   }
   {
+    // The bad-key limiter (src/lib/api/require.ts — 30 wrong/missing keys a minute per caller address, 429 rate_limited)
+    // sits in front of this smoke: hundreds of anonymous calls from ONE address are cut off after 30 by design.
+    // ⇒ the per-op sweep is sent with no forwarded address (not counted), and the limiter itself is proven on an address of its own.
     const bad: string[] = [];
-    for (const o of OPS) { const r = await callOp(o, "", I); if (r.status !== 401) bad.push(`${o.id}:${sr(r)}`); }
+    for (const o of OPS) { const r = await callOp(o, "", I, { ip: null }); if (r.status !== 401) bad.push(`${o.id}:${sr(r)}`); }
     const badBogus: string[] = [];
-    for (const o of OPS.slice(0, 200)) { const r = await callOp(o, `shark_${randomBytes(16).toString("hex")}`, I); if (r.status !== 401) badBogus.push(`${o.id}:${sr(r)}`); }
-    chk("C3.8-S8.2", "smoke (no key / unknown key): every op answers 401 with no Authorization header and 401 for a well-formed but unknown key — nothing is read or written for an anonymous caller",
-      OPS.length > 0 && bad.length === 0 && badBogus.length === 0, "all 401", `noKey=${cut(bad.join(" "), 200) || "-"} unknownKey=${cut(badBogus.join(" "), 200) || "-"}`);
+    for (const o of OPS.slice(0, 200)) { const r = await callOp(o, `shark_${randomBytes(16).toString("hex")}`, I, { ip: null }); if (r.status !== 401) badBogus.push(`${o.id}:${sr(r)}`); }
+    const limIp = `198.51.${1 + (randomBytes(1)[0]! % 250)}.${1 + (randomBytes(1)[0]! % 250)}`;
+    const lim: Resp[] = [];
+    const pingOp = OPS.find((o) => o.id === "ping") ?? OPS[0];
+    for (let i = 0; i < 32; i += 1) lim.push(await callOp(pingOp, i % 2 ? `shark_${randomBytes(16).toString("hex")}` : "", I, { ip: limIp }));
+    await P.chatRateBucket.deleteMany({ where: { key: `api:badkey:${limIp}` } });
+    const limOk = lim.slice(0, 30).every((r) => r.status === 401) && lim.slice(30).every((r) => r.status === 429 && r.body?.error?.code === "rate_limited" && Number(r.headers?.get("retry-after")) > 0);
+    chk("C3.8-S8.2", "smoke (no key / unknown key): every op answers 401 with no Authorization header and 401 for a well-formed but unknown key — nothing is read or written for an anonymous caller · and one caller address that keeps sending missing/unknown keys is refused with 401 thirty times, then 429 rate_limited + Retry-After (the bad-key limiter — still nothing read or written)",
+      OPS.length > 0 && bad.length === 0 && badBogus.length === 0 && limOk, "all 401 · 30×401 then 429", `noKey=${cut(bad.join(" "), 200) || "-"} unknownKey=${cut(badBogus.join(" "), 200) || "-"} limiter=${cut(lim.map((r) => r.status).join(","), 140)}`);
   }
   {
     const bad: string[] = [];

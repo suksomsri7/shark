@@ -1,11 +1,325 @@
 [
  {
+  "scene": "search",
+  "checks": [
+   {
+    "what": "ยังไม่พิมพ์ = คำแนะนำ ไม่ยิงคำขอ",
+    "pass": true,
+    "ev": "ค้นหาทั้งระบบ | พิมพ์ชื่อลูกค้า ชื่อดีล หรือชื่อบริษัท"
+   },
+   {
+    "what": "พิมพ์แต่ช่องว่าง = ไม่ยิงคำขอ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "พิมพ์ 4 ตัวเร็ว = คำขอเดียว",
+    "pass": true,
+    "ev": [
+     "?q=มานพ&take=10"
+    ]
+   },
+   {
+    "what": "แยกสามกลุ่ม ลูกค้า 1 · ดีล 2 · บริษัท 0 พร้อมข้อความไม่พบ",
+    "pass": true,
+    "ev": {
+     "contact": "ลูกค้า  1 | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | ",
+     "deal": "ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | คุณมานพ · เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | คุณมานพ · ลูกค้าใหม่ | ฿60,000",
+     "company": "บริษัท  0 | ไม่พบบริษัทที่ตรงกับคำนี้"
+    }
+   },
+   {
+    "what": "จำนวนดีลทั้งระบบของบริษัท (99) ไม่แสดง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แตะลูกค้า → จอลูกค้า",
+    "pass": true,
+    "ev": "/crm/n/c/c1?sys=crm1"
+   },
+   {
+    "what": "กลับมา ผลค้นเดิมยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แตะดีล → จอดีลใบนั้น",
+    "pass": true,
+    "ev": "/crm/n/d/n1?sys=crm1"
+   },
+   {
+    "what": "แตะบริษัท → จอบริษัท",
+    "pass": true,
+    "ev": "/crm/n/co/f1?sys=crm1"
+   },
+   {
+    "what": "ล้างช่อง = กลับไปคำแนะนำ",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "search-start",
+   "search"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "search-dark",
+  "checks": [
+   {
+    "what": "ยังไม่พิมพ์ = คำแนะนำ ไม่ยิงคำขอ",
+    "pass": true,
+    "ev": "ค้นหาทั้งระบบ | พิมพ์ชื่อลูกค้า ชื่อดีล หรือชื่อบริษัท"
+   },
+   {
+    "what": "พิมพ์แต่ช่องว่าง = ไม่ยิงคำขอ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "พิมพ์ 4 ตัวเร็ว = คำขอเดียว",
+    "pass": true,
+    "ev": [
+     "?q=มานพ&take=10"
+    ]
+   },
+   {
+    "what": "แยกสามกลุ่ม ลูกค้า 1 · ดีล 2 · บริษัท 0 พร้อมข้อความไม่พบ",
+    "pass": true,
+    "ev": {
+     "contact": "ลูกค้า  1 | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | ",
+     "deal": "ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | คุณมานพ · เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | คุณมานพ · ลูกค้าใหม่ | ฿60,000",
+     "company": "บริษัท  0 | ไม่พบบริษัทที่ตรงกับคำนี้"
+    }
+   },
+   {
+    "what": "จำนวนดีลทั้งระบบของบริษัท (99) ไม่แสดง",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "search-start-dark",
+   "search-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "search-en",
+  "checks": [
+   {
+    "what": "ยังไม่พิมพ์ = คำแนะนำ ไม่ยิงคำขอ",
+    "pass": true,
+    "ev": "Search everything | Type a customer, deal or company name"
+   },
+   {
+    "what": "พิมพ์แต่ช่องว่าง = ไม่ยิงคำขอ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "พิมพ์ 4 ตัวเร็ว = คำขอเดียว",
+    "pass": true,
+    "ev": [
+     "?q=มานพ&take=10"
+    ]
+   },
+   {
+    "what": "แยกสามกลุ่ม ลูกค้า 1 · ดีล 2 · บริษัท 0 พร้อมข้อความไม่พบ",
+    "pass": true,
+    "ev": {
+     "contact": "Customers  1 | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | ",
+     "deal": "Deals  2 | ทริปดำน้ำกรุ๊ป 12 คน | คุณมานพ · เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | คุณมานพ · ลูกค้าใหม่ | ฿60,000",
+     "company": "Companies  0 | No company matches that"
+    }
+   },
+   {
+    "what": "จำนวนดีลทั้งระบบของบริษัท (99) ไม่แสดง",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "search-start-en",
+   "search-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "search-race",
+  "checks": [
+   {
+    "what": "คำแรกค้าง = กำลังโหลด",
+    "pass": true,
+    "ev": 1
+   },
+   {
+    "what": "คำตอบของคำเก่ามาทีหลัง ไม่ทับผลใหม่",
+    "pass": true,
+    "ev": {
+     "ก่อน": [
+      "crm.search.contact.c2"
+     ],
+     "หลัง": [
+      "crm.search.contact.c2"
+     ]
+    }
+   },
+   {
+    "what": "ระหว่างรอคำใหม่ ไม่แสดงแถวของคำเก่า",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ลบคำหมดระหว่างรอ = คำแนะนำ ผลไม่โผล่ทีหลัง",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "search-empty",
+  "checks": [
+   {
+    "what": "ว่าง: ข้อความชัด",
+    "pass": true,
+    "ev": "ไม่พบอะไรที่ตรงกับคำนี้ | ลองพิมพ์ให้สั้นลง หรือพิมพ์ชื่ออื่น"
+   }
+  ],
+  "shots": [
+   "search-empty"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "search-fail",
+  "checks": [
+   {
+    "what": "500: ข้อความ + ลองใหม่",
+    "pass": true,
+    "ev": " | เปิดไม่สำเร็จ ลองใหม่อีกครั้ง | ลองใหม่"
+   },
+   {
+    "what": "ลองใหม่ = ได้ผล",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เน็ตหลุด: ข้อความ + ไม่ค้างแถวเก่า",
+    "pass": true,
+    "ev": " | เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่ | ลองใหม่"
+   },
+   {
+    "what": "403: ปุ่มกลับ ไม่มีลองใหม่",
+    "pass": true,
+    "ev": " | คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน | กลับ"
+   }
+  ],
+  "shots": [
+   "search-fail-500",
+   "search-403"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "search-staff",
+  "checks": [
+   {
+    "what": "พนักงานค้นด้วยเบอร์ = ไม่พบ ข้อความเดียวกับไม่พบทั่วไป",
+    "pass": true,
+    "ev": "ไม่พบอะไรที่ตรงกับคำนี้ | ลองพิมพ์ให้สั้นลง หรือพิมพ์ชื่ออื่น"
+   },
+   {
+    "what": "ไม่มีเบอร์/อีเมลในจอ (รวม aria-label) แม้เซิร์ฟเวอร์จำลองแอบส่งมา",
+    "pass": true,
+    "ev": "ลูกค้า  1 | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | คุณมานพ · เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | คุณมานพ · ลูกค้าใหม่ | ฿60,000 | บริษัท  0 | ไม่พบบริษัทที่ตรงกับคำนี้"
+   },
+   {
+    "what": "กดโทรเมื่อเบอร์ถูกปิด = ขอเบอร์ตอนกดครั้งเดียว + ข้อความ ไม่เปิดหน้าโทร ไม่โชว์เบอร์",
+    "pass": true,
+    "ev": " | เบอร์นี้ไม่เปิดให้ดูตามสิทธิ์ของคุณ | "
+   }
+  ],
+  "shots": [
+   "search-staff",
+   "search-staff-call"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "search-capped",
+  "checks": [
+   {
+    "what": "ครบ 10 = '10+' และคำแนะนำ",
+    "pass": true,
+    "ev": "แสดง 10 รายการแรกของแต่ละกลุ่ม พิมพ์ให้ละเอียดขึ้นถ้ายังไม่เจอ"
+   }
+  ],
+  "shots": [
+   "search-capped"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "search-tablet",
+  "checks": [
+   {
+    "what": "แท็บเล็ต: แตะผล = แผงชิดขวา ไม่เปลี่ยนจอ",
+    "pass": true,
+    "ev": {
+     "p": {
+      "top": 0,
+      "bottom": 768,
+      "vh": 768,
+      "right": 1024,
+      "vw": 1024,
+      "clear": true
+     },
+     "url": "/crm/n/search?sys=crm1"
+    }
+   },
+   {
+    "what": "ในแผง: รายการสินค้าแทนเนื้อเดิม",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "กลับ = ใบดีลในแผง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แตะม่าน = แผงปิด ผลค้นยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "search-tablet",
+   "tablet-panel-lines"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
   "scene": "sysmenu",
   "checks": [
    {
     "what": "เมนูระบบ: แถวเดียว เปิดแบบเว็บ · ไม่มี AI/สแกนนามบัตร",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส |  | เปิดแบบเว็บ"
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
    },
    {
     "what": "แตะม่านปิดเมนู",
@@ -25,7 +339,7 @@
    {
     "what": "เปิดแบบเว็บ → ออกจากจอ native ไปหน้าระบบใน WebView",
     "pass": true,
-    "ev": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092005864"
+    "ev": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092005920"
    },
    {
     "what": "แว่นบนหัวจอ /crm/n → จอค้นหา",
@@ -55,7 +369,7 @@
    {
     "what": "เมนูระบบ: แถวเดียว เปิดแบบเว็บ · ไม่มี AI/สแกนนามบัตร",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส |  | เปิดแบบเว็บ"
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
    }
   ],
   "shots": [
@@ -70,7 +384,7 @@
    {
     "what": "เมนูระบบ: แถวเดียว เปิดแบบเว็บ · ไม่มี AI/สแกนนามบัตร",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส |  | Open web version"
+    "ev": "ขายทริปและคอร์ส | Open web version | "
    }
   ],
   "shots": [
@@ -372,6 +686,75 @@
   "unmocked": []
  },
  {
+  "scene": "dealmenu-invoiced",
+  "checks": [
+   {
+    "what": "แถว = quote edit owner forecast pipeline",
+    "pass": true,
+    "ev": [
+     "quote",
+     "edit",
+     "owner",
+     "forecast",
+     "pipeline"
+    ]
+   },
+   {
+    "what": "แถวที่กดไม่ได้มีเหตุผล",
+    "pass": true,
+    "ev": [
+     "ออกใบเสนอราคา | ออกใบแจ้งหนี้ไปแล้ว จึงออกใบเสนอราคาเพิ่มไม่ได้"
+    ]
+   },
+   {
+    "what": "กดแถวที่ปิด = ไม่เกิดอะไร",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "dealmenu-invoiced"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "dealmenu-novalue",
+  "checks": [
+   {
+    "what": "แถว = quote invoice edit owner forecast pipeline delete",
+    "pass": true,
+    "ev": [
+     "quote",
+     "invoice",
+     "edit",
+     "owner",
+     "forecast",
+     "pipeline",
+     "delete"
+    ]
+   },
+   {
+    "what": "แถวที่กดไม่ได้มีเหตุผล",
+    "pass": true,
+    "ev": [
+     "ออกใบเสนอราคา | ใส่มูลค่าหรือรายการสินค้าก่อน",
+     "ออกใบแจ้งหนี้ | ใส่มูลค่าหรือรายการสินค้าก่อน"
+    ]
+   },
+   {
+    "what": "กดแถวที่ปิด = ไม่เกิดอะไร",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "dealmenu-novalue"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
   "scene": "lines",
   "checks": [
    {
@@ -615,7 +998,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zmxp-fob1sg8kucazwhf0gny1",
+    "key": "crm-m538zmrn-kdujk5yojr6wg584ofm0",
     "body": {
      "lines": [
       {
@@ -661,7 +1044,7 @@
    },
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zxrs-hzflwe4ekam9iirb3q9d",
+    "key": "crm-m538zxla-0d75vniv9zicdh5i8uuo",
     "body": {
      "lines": [
       {
@@ -708,11 +1091,11 @@
      "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
      "ส่ง": [
       [
-       "yjjb7r",
+       "0ainzs",
        "lost"
       ],
       [
-       "yjjb7r",
+       "0ainzs",
        "lost (ตอบซ้ำ)"
       ]
      ]
@@ -740,7 +1123,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zds0-4wk8et4wzb2dxmyjjb7r",
+    "key": "crm-m538zdr6-ghef6e4w7660660ainzs",
     "body": {
      "lines": [
       {
@@ -774,7 +1157,7 @@
    },
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zds0-4wk8et4wzb2dxmyjjb7r",
+    "key": "crm-m538zdr6-ghef6e4w7660660ainzs",
     "body": {
      "lines": [
       {
@@ -820,11 +1203,11 @@
      "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
      "ส่ง": [
       [
-       "gs7vc7",
+       "nlzv98",
        "never"
       ],
       [
-       "gs7vc7",
+       "nlzv98",
        "never"
       ]
      ]
@@ -852,7 +1235,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zdqy-hk3ivojgkw4yhfgs7vc7",
+    "key": "crm-m538zdsr-v7fw93aeq0godqnlzv98",
     "body": {
      "lines": [
       {
@@ -886,7 +1269,7 @@
    },
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zdqy-hk3ivojgkw4yhfgs7vc7",
+    "key": "crm-m538zdsr-v7fw93aeq0godqnlzv98",
     "body": {
      "lines": [
       {
@@ -920,7 +1303,7 @@
    },
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zfxj-a47lipjek51fbgl8kt0h",
+    "key": "crm-m538zg0r-11ou9lwue4vwhu2hic9w",
     "body": {
      "lines": [
       {
@@ -970,7 +1353,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zdo5-ake721m27iykx7jx1a6h",
+    "key": "crm-m538zdu5-4mzfw1chd2hwo8raxq0m",
     "body": {
      "lines": [
       {
@@ -1039,7 +1422,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zhdg-2g0ofj18eo6u5f0u01cz",
+    "key": "crm-m538zh2b-wdyrhfdwooc6vx4vmvwy",
     "body": {
      "lines": [
       {
@@ -1096,7 +1479,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zeqx-gdiwsijlra6nqsl1q2or",
+    "key": "crm-m538zd0i-kn7jtgymnhdgca171r8s",
     "body": {
      "lines": [
       {
@@ -1189,7 +1572,12 @@
     "ev": "รวม | ฿1,500"
    },
    {
-    "what": "เอาแถวสุดท้ายออก = ส่งชุดว่าง",
+    "what": "เอาแถวสุดท้ายออก = หน้ายืนยันก่อน ยังไม่ส่ง",
+    "pass": true,
+    "ev": 0
+   },
+   {
+    "what": "ยืนยันแล้ว = ส่งชุดว่าง",
     "pass": true,
     "ev": {
      "lines": [],
@@ -1204,7 +1592,7 @@
   "writes": [
    {
     "r": "PUT /deals/z1/lines",
-    "key": "crm-m538zdph-6qmzs40tu781h5pb0o58",
+    "key": "crm-m538zdul-43xjliul15rinypixvqo",
     "body": {
      "lines": [
       {
@@ -1220,7 +1608,7 @@
    },
    {
     "r": "PUT /deals/z1/lines",
-    "key": "crm-m538zjoy-m6psf1nn2dq6e4lzy4w1",
+    "key": "crm-m538zkml-giw1to4ne7kiyqidugx4",
     "body": {
      "lines": [],
      "discountBp": 0
@@ -1243,7 +1631,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zdsa-6x207fnfm2rp5fgvsow2",
+    "key": "crm-m538zdw6-yq7vhean53d0iuvwbrg4",
     "body": {
      "lines": [
       {
@@ -1279,6 +1667,134 @@
   "unmocked": []
  },
  {
+  "scene": "lines-draft",
+  "checks": [
+   {
+    "what": "ปิดแผ่นก่อนรู้ผล = จอบอกว่ายังไม่รู้ผล",
+    "pass": true,
+    "ev": " | แก้รายการสินค้า “ทริปดำน้ำกรุ๊ป 12 คน” ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง · เปิดแผ่นเดิมอีกครั้ง สิ่งที่พิมพ์ยังอยู่ | "
+   },
+   {
+    "what": "เปิดใหม่ ร่างเดิมกลับมา",
+    "pass": true,
+    "ev": "ตรวจแล้ว ที่แก้ไว้ยังไม่ได้บันทึก กดบันทึกอีกครั้งได้"
+   },
+   {
+    "what": "บันทึกได้ แถวไม่ซ้ำ",
+    "pass": true,
+    "ev": 4
+   }
+  ],
+  "shots": [
+   "lines-draft"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zdsl-9y1ie6vpdp7uqbwnni91",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0
+    },
+    "out": "never"
+   },
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zdsl-9y1ie6vpdp7uqbwnni91",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0
+    },
+    "out": "never"
+   },
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zgwr-pk3pagr2j69y167zb99i",
+    "body": {
+     "lines": [
+      {
+       "name": "ทริปดำน้ำ 2 ไดฟ์",
+       "qty": 12,
+       "unitPriceSatang": 650000,
+       "discountBp": 0
+      },
+      {
+       "name": "เช่าอุปกรณ์ครบชุด",
+       "qty": 12,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "รถรับส่ง",
+       "qty": 2,
+       "unitPriceSatang": 300000,
+       "discountBp": 0
+      },
+      {
+       "name": "ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
   "scene": "quote-rapid",
   "checks": [
    {
@@ -1294,7 +1810,7 @@
       "body": {
        "validDays": 30
       },
-      "key": "crm-m538zcqd-ry1jzdyz7qgcc1d2c7ip"
+      "key": "crm-m538zcpc-yrrdy9yiqkfvcxfv28zk"
      }
     ]
    },
@@ -1309,7 +1825,7 @@
     "ev": {
      "แถบ": "ออกใบเสนอราคาฉบับร่างแล้ว | ",
      "เอกสาร": [
-      "ใบเสนอราคา ฉบับร่าง | ร่าง ยังไม่ส่งลูกค้า · ยอดในเอกสาร ฿102,720"
+      "ใบเสนอราคา ฉบับร่าง | ยังไม่ส่งลูกค้า · ยอดในเอกสาร ฿102,720"
      ]
     }
    },
@@ -1327,7 +1843,7 @@
   "writes": [
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcqd-ry1jzdyz7qgcc1d2c7ip",
+    "key": "crm-m538zcpc-yrrdy9yiqkfvcxfv28zk",
     "body": {
      "validDays": 30
     },
@@ -1351,7 +1867,7 @@
      "ครั้งแรกส่ง": 2,
      "รวม": 5,
      "keys": [
-      "crm-m538zcaf-fkk3vitvbmr9n14jgcp"
+      "crm-m538zdbo-vkcq0pj7xboyg4edvhyt"
      ]
     }
    },
@@ -1367,7 +1883,7 @@
   "writes": [
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcaf-fkk3vitvbmr9n14jgcp",
+    "key": "crm-m538zdbo-vkcq0pj7xboyg4edvhyt",
     "body": {
      "validDays": 30
     },
@@ -1375,7 +1891,7 @@
    },
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcaf-fkk3vitvbmr9n14jgcp",
+    "key": "crm-m538zdbo-vkcq0pj7xboyg4edvhyt",
     "body": {
      "validDays": 30
     },
@@ -1383,7 +1899,7 @@
    },
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcaf-fkk3vitvbmr9n14jgcp",
+    "key": "crm-m538zdbo-vkcq0pj7xboyg4edvhyt",
     "body": {
      "validDays": 30
     },
@@ -1391,7 +1907,7 @@
    },
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcaf-fkk3vitvbmr9n14jgcp",
+    "key": "crm-m538zdbo-vkcq0pj7xboyg4edvhyt",
     "body": {
      "validDays": 30
     },
@@ -1399,7 +1915,7 @@
    },
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcaf-fkk3vitvbmr9n14jgcp",
+    "key": "crm-m538zdbo-vkcq0pj7xboyg4edvhyt",
     "body": {
      "validDays": 30
     },
@@ -1424,7 +1940,7 @@
   "writes": [
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcd5-tltievrsaekxwx7v0bnw",
+    "key": "crm-m538zclp-t1fqitwi6n4kr528kg15",
     "body": {
      "validDays": 30
     },
@@ -1432,7 +1948,7 @@
    },
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcd5-tltievrsaekxwx7v0bnw",
+    "key": "crm-m538zclp-t1fqitwi6n4kr528kg15",
     "body": {
      "validDays": 30
     },
@@ -1467,7 +1983,7 @@
   "writes": [
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcdq-1zgdibb3y4w5q727s78f",
+    "key": "crm-m538zck5-lfw39tr4iyzbhsosc9gf",
     "body": {
      "validDays": 30
     },
@@ -1475,7 +1991,7 @@
    },
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcdq-1zgdibb3y4w5q727s78f",
+    "key": "crm-m538zck5-lfw39tr4iyzbhsosc9gf",
     "body": {
      "validDays": 30
     },
@@ -1510,7 +2026,7 @@
   "writes": [
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zckb-zx140zpm9mvmzjqgu1v6",
+    "key": "crm-m538zcc8-a1s8idxg90gnbilhhx5d",
     "body": {
      "validDays": 30
     },
@@ -1518,7 +2034,7 @@
    },
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538ze0k-stwwphh4nv2lqcjbrafs",
+    "key": "crm-m538zdqh-qdxm7t6lp4enx5t998nz",
     "body": {
      "validDays": 30
     },
@@ -1541,7 +2057,7 @@
     "ev": [
      {
       "body": {},
-      "key": "crm-m538zcp4-eh4emetdm2xi82zkdfs9"
+      "key": "crm-m538zcom-3mwwl37bxwgikyuo0few"
      }
     ]
    },
@@ -1557,7 +2073,7 @@
      "แถบ": "ออกใบแจ้งหนี้ฉบับร่างแล้ว | ",
      "เอกสาร": [
       "ใบเสนอราคา QT-2569-0142 | รอลูกค้าตอบ · ยอดในเอกสาร ฿102,720",
-      "ใบแจ้งหนี้ ฉบับร่าง | ร่าง ยังไม่ส่งลูกค้า · ยอดในเอกสาร ฿102,720"
+      "ใบแจ้งหนี้ ฉบับร่าง | ยังไม่ส่งลูกค้า · ยอดในเอกสาร ฿102,720"
      ]
     }
    },
@@ -1575,7 +2091,7 @@
   "writes": [
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zcp4-eh4emetdm2xi82zkdfs9",
+    "key": "crm-m538zcom-3mwwl37bxwgikyuo0few",
     "body": {},
     "out": 200
    }
@@ -1597,7 +2113,7 @@
      "ครั้งแรกส่ง": 2,
      "รวม": 5,
      "keys": [
-      "crm-m538zc98-075zm8r39rs42yqx4s95"
+      "crm-m538zcj1-igycswjjt6h9fa82lpqz"
      ]
     }
    },
@@ -1613,31 +2129,31 @@
   "writes": [
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zc98-075zm8r39rs42yqx4s95",
+    "key": "crm-m538zcj1-igycswjjt6h9fa82lpqz",
     "body": {},
     "out": "never"
    },
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zc98-075zm8r39rs42yqx4s95",
+    "key": "crm-m538zcj1-igycswjjt6h9fa82lpqz",
     "body": {},
     "out": "never"
    },
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zc98-075zm8r39rs42yqx4s95",
+    "key": "crm-m538zcj1-igycswjjt6h9fa82lpqz",
     "body": {},
     "out": "never"
    },
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zc98-075zm8r39rs42yqx4s95",
+    "key": "crm-m538zcj1-igycswjjt6h9fa82lpqz",
     "body": {},
     "out": "never"
    },
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zc98-075zm8r39rs42yqx4s95",
+    "key": "crm-m538zcj1-igycswjjt6h9fa82lpqz",
     "body": {},
     "out": 200
    }
@@ -1660,13 +2176,13 @@
   "writes": [
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zcal-q7j06qhtg706kydllii0",
+    "key": "crm-m538zcct-3jjynw60wluq10qqytl9",
     "body": {},
     "out": "lost"
    },
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zcal-q7j06qhtg706kydllii0",
+    "key": "crm-m538zcct-3jjynw60wluq10qqytl9",
     "body": {},
     "out": "lost",
     "replay": true
@@ -1699,13 +2215,13 @@
   "writes": [
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zcbm-lhb2r4srnly84ra1e8wh",
+    "key": "crm-m538zcci-cgue7jydzzn5ry9s2ld0",
     "body": {},
     "out": "lost"
    },
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zcbm-lhb2r4srnly84ra1e8wh",
+    "key": "crm-m538zcci-cgue7jydzzn5ry9s2ld0",
     "body": {},
     "out": "lost",
     "replay": true
@@ -1738,13 +2254,13 @@
   "writes": [
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538zcnl-dgip2fc6fjb4g5bs0ouo",
+    "key": "crm-m538zcbj-h7hqxwas8e95lidjy3w2",
     "body": {},
     "out": 422
    },
    {
     "r": "POST /deals/d1/invoice",
-    "key": "crm-m538ze9t-54texlrs58v1u5wp7va3",
+    "key": "crm-m538zdpm-80zes5h6yy2dguscd5yn",
     "body": {},
     "out": 403
    }
@@ -1764,7 +2280,7 @@
   "writes": [
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zcu3-sow3z60fym663bsxqlzf",
+    "key": "crm-m538zc8c-edful893ipsakl6vyxow",
     "body": {
      "validDays": 30
     },
@@ -1812,13 +2328,191 @@
   "scene": "doc-blocked-voided",
   "checks": [
    {
-    "what": "ปุ่มปิด + เหตุผล",
+    "what": "ใบเสนอราคาถูกยกเลิก = ปุ่มหลักเป็น \"ออกใบแจ้งหนี้\" กดได้ ไม่มีปุ่มใบเสนอราคา",
     "pass": true,
-    "ev": "ใบเดิมถูกยกเลิกไปแล้ว ถ้าต้องการใบใหม่ให้ออกจากระบบบัญชี"
+    "ev": null
    }
   ],
   "shots": [
    "doc-blocked-voided"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "timeline",
+  "checks": [
+   {
+    "what": "ใหม่สุดก่อน กิจกรรม+ย้ายขั้นเรียงตามเวลาเดียวกัน",
+    "pass": true,
+    "ev": [
+     "act.t1",
+     "act.t2",
+     "move.h2",
+     "act.t3",
+     "move.h1"
+    ]
+   },
+   {
+    "what": "ข้อความยาวพับ แตะแล้วกาง",
+    "pass": true,
+    "ev": [
+     245,
+     359
+    ]
+   },
+   {
+    "what": "กรองโน้ต = คำขอ type=NOTE เหลือแต่โน้ต ไม่มีแถวย้ายขั้น",
+    "pass": true,
+    "ev": 1
+   },
+   {
+    "what": "กรองสาย",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต = ส่งครั้งเดียว ขึ้นบนสุด",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /activities",
+      "body": {
+       "type": "NOTE",
+       "title": "โน้ตใหม่จากแถบเวลา",
+       "body": "โน้ตใหม่จากแถบเวลา",
+       "dealId": "d1"
+      },
+      "key": "znwsps",
+      "out": 200
+     }
+    ]
+   },
+   {
+    "what": "ปุ่มกลับทำงาน (ลิงก์ตรง → จอแรกของระบบ เหมือนจออื่น)",
+    "pass": true,
+    "ev": "/crm/n"
+   }
+  ],
+  "shots": [
+   "timeline"
+  ],
+  "writes": [
+   {
+    "r": "POST /activities",
+    "key": "crm-m538zf0o-fr9y6sd6fv8j5gznwsps",
+    "body": {
+     "type": "NOTE",
+     "title": "โน้ตใหม่จากแถบเวลา",
+     "body": "โน้ตใหม่จากแถบเวลา",
+     "dealId": "d1"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "timeline-dark",
+  "checks": [],
+  "shots": [
+   "timeline-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "timeline-en",
+  "checks": [],
+  "shots": [
+   "timeline-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "timeline-more",
+  "checks": [
+   {
+    "what": "หน้าแรก: แถวย้ายขั้นเก่ากว่าที่โหลดยังไม่โผล่",
+    "pass": true,
+    "ev": [
+     "move.h2"
+    ]
+   },
+   {
+    "what": "หน้าถัดไปล้ม: บอกท้ายรายการ แถวเดิมอยู่ ไม่ยิงซ้ำเอง",
+    "pass": true,
+    "ev": "โหลดเพิ่มไม่สำเร็จ · เปิดไม่สำเร็จ ลองใหม่อีกครั้ง | ลองใหม่"
+   },
+   {
+    "what": "โหลดต่อครบ 75 ไม่ข้าม ไม่ซ้ำ (หน้าถัดไปจำลองมีแถวซ้ำ 2 แถว) เรียงใหม่→เก่า",
+    "pass": true,
+    "ev": {
+     "ได้": 75,
+     "ซ้ำ": 0,
+     "คำขอ": [
+      "แรก"
+     ]
+    }
+   },
+   {
+    "what": "แถวย้ายขั้นแทรกตรงเวลา",
+    "pass": true,
+    "ev": [
+     "move.h2",
+     "move.h1"
+    ]
+   }
+  ],
+  "shots": [
+   "timeline-more-failed",
+   "timeline-more"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "timeline-empty",
+  "checks": [
+   {
+    "what": "ว่าง",
+    "pass": true,
+    "ev": "ยังไม่มีความเคลื่อนไหว | จดโน้ตหรือโทรหาลูกค้า แล้วจะขึ้นที่นี่"
+   },
+   {
+    "what": "ว่างของตัวกรองสาย",
+    "pass": true,
+    "ev": "ยังไม่มีบันทึกสาย | กดโทรจากในแอป แล้วบันทึกผลหลังวางสาย"
+   }
+  ],
+  "shots": [
+   "timeline-empty"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "timeline-contact",
+  "checks": [
+   {
+    "what": "จากจอลูกค้า → แถบเวลาของลูกค้า",
+    "pass": true,
+    "ev": "/crm/n/timeline?sys=crm1&contactId=c1"
+   },
+   {
+    "what": "ไม่ขอ contacts.get เพิ่มในจอนี้",
+    "pass": true,
+    "ev": 1
+   },
+   {
+    "what": "กลับ = จอลูกค้า",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "timeline-contact"
   ],
   "writes": [],
   "unmocked": []
@@ -1835,7 +2529,7 @@
       "body": {
        "valueSatang": 125050
       },
-      "key": "06jh2f",
+      "key": "ck2kl5",
       "out": 200
      }
     ]
@@ -1913,7 +2607,7 @@
   "writes": [
    {
     "r": "PATCH /deals/n1",
-    "key": "crm-m538zdae-6cgvgtst5nl91s06jh2f",
+    "key": "crm-m538zd8h-v2ukollt6gh5g8ck2kl5",
     "body": {
      "valueSatang": 125050
     },
@@ -1921,7 +2615,7 @@
    },
    {
     "r": "PATCH /deals/n1",
-    "key": "crm-m538zh3s-xe7vnncdvpw193pgy2up",
+    "key": "crm-m538zh0x-g6eah1p267zjz1d1x866",
     "body": {
      "valueSatang": 0
     },
@@ -1929,7 +2623,7 @@
    },
    {
     "r": "PATCH /deals/n1",
-    "key": "crm-m538zljt-680flwkayd6a3niw4pm8",
+    "key": "crm-m538zlab-oq5zjia243mitebr76qa",
     "body": {
      "title": "ชื่อใหม่",
      "expectedCloseAt": "2024-12-28"
@@ -1938,7 +2632,7 @@
    },
    {
     "r": "PATCH /deals/n1",
-    "key": "crm-m538zo22-syl4affvvji1rmq2t8bp",
+    "key": "crm-m538znrx-vs8huou0lokrp8d6c16s",
     "body": {
      "expectedCloseAt": null
     },
@@ -1946,7 +2640,7 @@
    },
    {
     "r": "PATCH /deals/n1",
-    "key": "crm-m538zqgc-4lmk5ef4yxgdthwq1if0",
+    "key": "crm-m538zq4c-375t6mijw46huid3w0qf",
     "body": {
      "valueSatang": 77700
     },
@@ -1954,7 +2648,7 @@
    },
    {
     "r": "PATCH /deals/n1",
-    "key": "crm-m538zqgc-4lmk5ef4yxgdthwq1if0",
+    "key": "crm-m538zq4c-375t6mijw46huid3w0qf",
     "body": {
      "valueSatang": 77700
     },
@@ -1963,13 +2657,28 @@
    },
    {
     "r": "PATCH /deals/n1",
-    "key": "crm-m538zt9g-3z8t7jos7rx1i5hrwxrq",
+    "key": "crm-m538zshl-c7cwfo1dordigx01soox",
     "body": {
      "valueSatang": 77700
     },
     "out": 200
    }
   ],
+  "unmocked": []
+ },
+ {
+  "scene": "deal-edit-locked",
+  "checks": [
+   {
+    "what": "ดีลมีรายการ: ช่องมูลค่าล็อก + เหตุผล",
+    "pass": true,
+    "ev": "แก้ชื่อ มูลค่า วันปิด | ชื่อดีล | มูลค่า (บาท) | มูลค่าคิดจากรายการสินค้า แก้ที่รายการสินค้า | คาดว่าปิดได้ | 30 ธ.ค. 2567 |  | ไม่กำหนดวัน | บันทึก"
+   }
+  ],
+  "shots": [
+   "deal-edit-locked"
+  ],
+  "writes": [],
   "unmocked": []
  },
  {
@@ -1985,7 +2694,7 @@
        "body": {
         "ownerUserId": "u3"
        },
-       "key": "mxgnor",
+       "key": "2a42as",
        "out": "lost"
       },
       {
@@ -1993,11 +2702,11 @@
        "body": {
         "ownerUserId": "u3"
        },
-       "key": "mxgnor",
+       "key": "2a42as",
        "out": "lost (ตอบซ้ำ)"
       }
      ],
-     "แผ่น": "เปลี่ยนผู้ดูแล | ธนา (ฉัน) | ปุ๊ก |  | ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+     "แผ่น": null
     }
    },
    {
@@ -2008,7 +2717,7 @@
    {
     "what": "409 ต้องอนุมัติ = แถบ 'ส่งขออนุมัติแล้ว' ผู้ดูแลไม่เปลี่ยน แผ่นปิด",
     "pass": true,
-    "ev": "ส่งขออนุมัติแล้ว จะเปลี่ยนเมื่อผู้อนุมัติกดผ่าน | "
+    "ev": "ส่งคำขอถึงผู้จัดการแล้ว ดีลยังอยู่กับผู้ดูแลเดิม | "
    }
   ],
   "shots": [
@@ -2018,7 +2727,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zd00-h6o1lx33jsi51amxgnor",
+    "key": "crm-m538zcvq-06lwdqmml5ni1l2a42as",
     "body": {
      "ownerUserId": "u3"
     },
@@ -2026,7 +2735,7 @@
    },
    {
     "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zd00-h6o1lx33jsi51amxgnor",
+    "key": "crm-m538zcvq-06lwdqmml5ni1l2a42as",
     "body": {
      "ownerUserId": "u3"
     },
@@ -2035,15 +2744,7 @@
    },
    {
     "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zf82-lruwyzgnj1h2z1w6hlq7",
-    "body": {
-     "ownerUserId": "u3"
-    },
-    "out": 200
-   },
-   {
-    "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zhbx-ws4b6owqvnj7g0w5ohl3",
+    "key": "crm-m538zfzw-85tf8ujucs7er331ksye",
     "body": {
      "ownerUserId": "u1"
     },
@@ -2060,7 +2761,7 @@
     "pass": true,
     "ev": {
      "url": "/crm/n/deals?sys=crm1",
-     "แถบ": " | ดีล “ทริปดำน้ำกรุ๊ป 12 คน” ถูกลบหรือโอนไปแล้ว คุณเปิดดูไม่ได้ | "
+     "แถบ": "โอนดีล “ทริปดำน้ำกรุ๊ป 12 คน” แล้ว ดีลนี้อยู่นอกส่วนที่คุณเปิดดูได้ | "
     }
    }
   ],
@@ -2070,7 +2771,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zdp4-t27jeta1u5bxw7md30we",
+    "key": "crm-m538zdl7-7r8jzbsd42q0df1mzgnx",
     "body": {
      "ownerUserId": "u3"
     },
@@ -2101,7 +2802,7 @@
       "body": {
        "forecastCategory": "COMMIT"
       },
-      "key": "uj0t4h",
+      "key": "6qwv0d",
       "out": "never"
      },
      {
@@ -2109,7 +2810,7 @@
       "body": {
        "forecastCategory": "COMMIT"
       },
-      "key": "uj0t4h",
+      "key": "6qwv0d",
       "out": "never"
      },
      {
@@ -2117,7 +2818,7 @@
       "body": {
        "forecastCategory": "COMMIT"
       },
-      "key": "lvfahj",
+      "key": "q4xj3r",
       "out": 200
      }
     ]
@@ -2134,7 +2835,7 @@
   "writes": [
    {
     "r": "PATCH /deals/d1",
-    "key": "crm-m538zeq5-9o6hm74cwvmnp2uj0t4h",
+    "key": "crm-m538zegp-tgooqui5i388yp6qwv0d",
     "body": {
      "forecastCategory": "COMMIT"
     },
@@ -2142,7 +2843,7 @@
    },
    {
     "r": "PATCH /deals/d1",
-    "key": "crm-m538zeq5-9o6hm74cwvmnp2uj0t4h",
+    "key": "crm-m538zegp-tgooqui5i388yp6qwv0d",
     "body": {
      "forecastCategory": "COMMIT"
     },
@@ -2150,7 +2851,7 @@
    },
    {
     "r": "PATCH /deals/d1",
-    "key": "crm-m538zgpe-r4kzr7yt91izfmlvfahj",
+    "key": "crm-m538zgfd-vamifhbctr1sclq4xj3r",
     "body": {
      "forecastCategory": "COMMIT"
     },
@@ -2193,7 +2894,7 @@
        "body": {
         "pipelineId": "p2"
        },
-       "key": "bzjpyh",
+       "key": "gbehbn",
        "out": "lost"
       },
       {
@@ -2201,7 +2902,7 @@
        "body": {
         "pipelineId": "p2"
        },
-       "key": "bzjpyh",
+       "key": "gbehbn",
        "out": "lost (ตอบซ้ำ)"
       }
      ],
@@ -2221,7 +2922,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/pipeline",
-    "key": "crm-m538zdq4-u8q49zill684axbzjpyh",
+    "key": "crm-m538zdrf-l9xeu13uzvwb6xgbehbn",
     "body": {
      "pipelineId": "p2"
     },
@@ -2229,7 +2930,7 @@
    },
    {
     "r": "PUT /deals/d1/pipeline",
-    "key": "crm-m538zdq4-u8q49zill684axbzjpyh",
+    "key": "crm-m538zdrf-l9xeu13uzvwb6xgbehbn",
     "body": {
      "pipelineId": "p2"
     },
@@ -2288,7 +2989,7 @@
        "stageId": "s2",
        "reason": "ลูกค้ากลับมาคุยต่อ"
       },
-      "key": "ttwjhr",
+      "key": "nik9pu",
       "out": 200
      }
     ]
@@ -2307,7 +3008,7 @@
   "writes": [
    {
     "r": "POST /deals/x1/reopen",
-    "key": "crm-m538zfim-w1qqs4az721aicttwjhr",
+    "key": "crm-m538zfch-pzdz1knxi7ppmpnik9pu",
     "body": {
      "confirm": true,
      "stageId": "s2",
@@ -2352,7 +3053,7 @@
        "stageId": "s2",
        "reason": "ลูกค้ากลับมาคุยต่อ"
       },
-      "key": "aehan5",
+      "key": "yyxbi0",
       "out": 200
      }
     ]
@@ -2371,7 +3072,7 @@
   "writes": [
    {
     "r": "POST /deals/x1/reopen",
-    "key": "crm-m538zfm7-bvedr5i3ru37qwaehan5",
+    "key": "crm-m538zg1r-0sxqczh254eulpyyxbi0",
     "body": {
      "confirm": true,
      "stageId": "s2",
@@ -2416,7 +3117,7 @@
        "stageId": "s2",
        "reason": "ลูกค้ากลับมาคุยต่อ"
       },
-      "key": "1ylvva",
+      "key": "b5j9uv",
       "out": 200
      }
     ]
@@ -2435,7 +3136,7 @@
   "writes": [
    {
     "r": "POST /deals/x1/reopen",
-    "key": "crm-m538zgii-hagfpqhhnfb8wk1ylvva",
+    "key": "crm-m538zfxt-zbxgud46yr25r8b5j9uv",
     "body": {
      "confirm": true,
      "stageId": "s2",
@@ -2462,7 +3163,7 @@
    {
     "what": "หน้ายืนยันบอกผล · ยังไม่ส่ง",
     "pass": true,
-    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
+    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ค่าคอมมิชชันจากการชนะดีลนี้ที่ยังไม่เข้ารอบจ่ายจะถูกลบ และคิดใหม่เมื่อชนะอีกครั้ง | • ส่วนที่เข้ารอบจ่ายหรือจ่ายไปแล้วจะถูกถอนคืน และไม่คิดให้อีก | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
    },
    {
     "what": "กลับ = เหตุผลที่พิมพ์ยังอยู่",
@@ -2480,7 +3181,7 @@
        "stageId": "s2",
        "reason": "ลูกค้ากลับมาคุยต่อ"
       },
-      "key": "r0bjmv",
+      "key": "ekv2zw",
       "out": "lost"
      },
      {
@@ -2490,7 +3191,7 @@
        "stageId": "s2",
        "reason": "ลูกค้ากลับมาคุยต่อ"
       },
-      "key": "r0bjmv",
+      "key": "ekv2zw",
       "out": "lost (ตอบซ้ำ)"
      }
     ]
@@ -2509,7 +3210,7 @@
   "writes": [
    {
     "r": "POST /deals/w1/reopen",
-    "key": "crm-m538zfuw-yfudr4q2hs98d1r0bjmv",
+    "key": "crm-m538zfrg-n0ua2506vmwguvekv2zw",
     "body": {
      "confirm": true,
      "stageId": "s2",
@@ -2519,7 +3220,7 @@
    },
    {
     "r": "POST /deals/w1/reopen",
-    "key": "crm-m538zfuw-yfudr4q2hs98d1r0bjmv",
+    "key": "crm-m538zfrg-n0ua2506vmwguvekv2zw",
     "body": {
      "confirm": true,
      "stageId": "s2",
@@ -2570,7 +3271,7 @@
        "stageId": "s2",
        "reason": "ลูกค้ากลับมาคุยต่อ"
       },
-      "key": "fpcems",
+      "key": "90aele",
       "out": "never"
      },
      {
@@ -2580,7 +3281,7 @@
        "stageId": "s2",
        "reason": "ลูกค้ากลับมาคุยต่อ"
       },
-      "key": "fpcems",
+      "key": "90aele",
       "out": "never"
      },
      {
@@ -2590,7 +3291,7 @@
        "stageId": "s2",
        "reason": "ลูกค้ากลับมาคุยต่อ"
       },
-      "key": "nttv76",
+      "key": "wa63bz",
       "out": 200
      }
     ]
@@ -2610,7 +3311,7 @@
   "writes": [
    {
     "r": "POST /deals/x1/reopen",
-    "key": "crm-m538zfuf-kr5wjtnzhqu9gvfpcems",
+    "key": "crm-m538zfif-s6o7jb7y0y4vo190aele",
     "body": {
      "confirm": true,
      "stageId": "s2",
@@ -2620,7 +3321,7 @@
    },
    {
     "r": "POST /deals/x1/reopen",
-    "key": "crm-m538zfuf-kr5wjtnzhqu9gvfpcems",
+    "key": "crm-m538zfif-s6o7jb7y0y4vo190aele",
     "body": {
      "confirm": true,
      "stageId": "s2",
@@ -2630,7 +3331,7 @@
    },
    {
     "r": "POST /deals/x1/reopen",
-    "key": "crm-m538zifc-99wwure6u1sdkonttv76",
+    "key": "crm-m538zhzf-16jo4389s9jcw9wa63bz",
     "body": {
      "confirm": true,
      "stageId": "s2",
@@ -2647,7 +3348,7 @@
    {
     "what": "จังหวะแรกไม่ส่ง · หน้ายืนยันบอกว่ากู้คืนไม่ได้",
     "pass": true,
-    "ev": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้าและประวัติขั้นจะหายไป โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
+    "ev": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
    },
    {
     "what": "เนื้อ = confirm + เหตุผล",
@@ -2659,7 +3360,7 @@
        "confirm": true,
        "reason": "ใส่ผิดใบ"
       },
-      "key": "gi7t43",
+      "key": "di1v19",
       "out": 200
      }
     ]
@@ -2681,7 +3382,7 @@
   "writes": [
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zf9v-pc3trcjbiriz75gi7t43",
+    "key": "crm-m538zfdv-di82bxzuzhjubjdi1v19",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -2697,7 +3398,7 @@
    {
     "what": "จังหวะแรกไม่ส่ง · หน้ายืนยันบอกว่ากู้คืนไม่ได้",
     "pass": true,
-    "ev": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้าและประวัติขั้นจะหายไป โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
+    "ev": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
    },
    {
     "what": "เนื้อ = confirm + เหตุผล",
@@ -2709,7 +3410,7 @@
        "confirm": true,
        "reason": "ใส่ผิดใบ"
       },
-      "key": "v1cuh5",
+      "key": "zduue2",
       "out": "lost"
      },
      {
@@ -2718,7 +3419,7 @@
        "confirm": true,
        "reason": "ใส่ผิดใบ"
       },
-      "key": "v1cuh5",
+      "key": "zduue2",
       "out": "lost (ตอบซ้ำ)"
      }
     ]
@@ -2728,7 +3429,7 @@
     "pass": true,
     "ev": {
      "url": "/crm/n/deals?sys=crm1",
-     "แถบ": " | ดีล “ทริปบริษัทประจำปี” ถูกลบหรือโอนไปแล้ว คุณเปิดดูไม่ได้ | "
+     "แถบ": "ลบดีล “ทริปบริษัทประจำปี” แล้ว | "
     }
    }
   ],
@@ -2740,7 +3441,7 @@
   "writes": [
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zg03-uywmwtn13v7od5v1cuh5",
+    "key": "crm-m538zf6x-7rhc7j8a5m1zyfzduue2",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -2749,7 +3450,7 @@
    },
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zg03-uywmwtn13v7od5v1cuh5",
+    "key": "crm-m538zf6x-7rhc7j8a5m1zyfzduue2",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -2766,7 +3467,7 @@
    {
     "what": "จังหวะแรกไม่ส่ง · หน้ายืนยันบอกว่ากู้คืนไม่ได้",
     "pass": true,
-    "ev": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้าและประวัติขั้นจะหายไป โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
+    "ev": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
    },
    {
     "what": "ไม่ถึง: ข้อความไม่รู้ผล ดีลยังอยู่",
@@ -2783,7 +3484,7 @@
        "confirm": true,
        "reason": "ใส่ผิดใบ"
       },
-      "key": "ct7rci",
+      "key": "b7wr24",
       "out": "never"
      },
      {
@@ -2792,7 +3493,7 @@
        "confirm": true,
        "reason": "ใส่ผิดใบ"
       },
-      "key": "ct7rci",
+      "key": "b7wr24",
       "out": "never"
      },
      {
@@ -2801,7 +3502,7 @@
        "confirm": true,
        "reason": "ใส่ผิดใบ"
       },
-      "key": "3ikoww",
+      "key": "7jtk3e",
       "out": 200
      }
     ]
@@ -2823,7 +3524,7 @@
   "writes": [
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zfk1-uom1j04fz24jgict7rci",
+    "key": "crm-m538zf6h-2e86sw7dy7vsv9b7wr24",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -2832,7 +3533,7 @@
    },
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zfk1-uom1j04fz24jgict7rci",
+    "key": "crm-m538zf6h-2e86sw7dy7vsv9b7wr24",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -2841,7 +3542,7 @@
    },
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zhri-lqcra828e3lgx53ikoww",
+    "key": "crm-m538zhe1-hohn5obh70hdfy7jtk3e",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -2857,7 +3558,7 @@
    {
     "what": "จังหวะแรกไม่ส่ง · หน้ายืนยันบอกว่ากู้คืนไม่ได้",
     "pass": true,
-    "ev": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้าและประวัติขั้นจะหายไป โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
+    "ev": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
    },
    {
     "what": "409 = ข้อความของเซิร์ฟเวอร์ ดีลยังอยู่",
@@ -2872,7 +3573,7 @@
   "writes": [
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zff4-upz44rm50vmyf84929q8",
+    "key": "crm-m538zf7j-0i7cra5tlj6xc83mm4ct",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -3234,7 +3935,7 @@
       "body": {
        "stageId": "s3"
       },
-      "key": "y60b8l",
+      "key": "g8ibfp",
       "out": 200
      }
     ]
@@ -3246,9 +3947,47 @@
   "writes": [
    {
     "r": "PUT /deals/d1/stage",
-    "key": "crm-m538ze58-6yy0xjoe58aat9y60b8l",
+    "key": "crm-m538ze1w-3yncnzz0kjnr6zg8ibfp",
     "body": {
      "stageId": "s3"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "board-drag",
+  "checks": [
+   {
+    "what": "กดค้างแล้วลากการ์ดข้ามขั้น = ย้ายขั้นครั้งเดียว",
+    "pass": true,
+    "ev": {
+     "ยกขึ้น": true,
+     "ส่ง": [
+      {
+       "r": "PUT /deals/n1/stage",
+       "body": {
+        "stageId": "s2"
+       },
+       "key": "zqjwfm",
+       "out": 200
+      }
+     ],
+     "ขั้น": "s2"
+    }
+   }
+  ],
+  "shots": [
+   "board-drag",
+   "board-dragged"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/n1/stage",
+    "key": "crm-m538zdeo-7d2jljzq10tv78zqjwfm",
+    "body": {
+     "stageId": "s2"
     },
     "out": 200
    }
@@ -3437,7 +4176,7 @@
   "writes": [
    {
     "r": "POST /deals/d1/quotation",
-    "key": "crm-m538zhww-b4i3i4cgbyh5pbmrm6qx",
+    "key": "crm-m538zhts-36oueif6i96vs7fvk8t9",
     "body": {
      "validDays": 30
     },
@@ -3445,7 +4184,7 @@
    },
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zpby-k9kpmpweiaqvfiecvt6l",
+    "key": "crm-m538zpg9-x1nb0zq3blh3fm2xtg6c",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -3453,748 +4192,6 @@
     "out": 200
    }
   ],
-  "unmocked": []
- },
- {
-  "scene": "dealmenu-invoiced",
-  "checks": [
-   {
-    "what": "แถว = quote edit owner forecast pipeline",
-    "pass": true,
-    "ev": [
-     "quote",
-     "edit",
-     "owner",
-     "forecast",
-     "pipeline"
-    ]
-   },
-   {
-    "what": "แถวที่กดไม่ได้มีเหตุผล",
-    "pass": true,
-    "ev": [
-     "ออกใบเสนอราคา | ออกใบแจ้งหนี้ไปแล้ว จึงออกใบเสนอราคาเพิ่มไม่ได้"
-    ]
-   },
-   {
-    "what": "กดแถวที่ปิด = ไม่เกิดอะไร",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [
-   "dealmenu-invoiced"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "dealmenu-novalue",
-  "checks": [
-   {
-    "what": "แถว = quote invoice edit owner forecast pipeline delete",
-    "pass": true,
-    "ev": [
-     "quote",
-     "invoice",
-     "edit",
-     "owner",
-     "forecast",
-     "pipeline",
-     "delete"
-    ]
-   },
-   {
-    "what": "แถวที่กดไม่ได้มีเหตุผล",
-    "pass": true,
-    "ev": [
-     "ออกใบเสนอราคา | ใส่มูลค่าหรือรายการสินค้าก่อน",
-     "ออกใบแจ้งหนี้ | ใส่มูลค่าหรือรายการสินค้าก่อน"
-    ]
-   },
-   {
-    "what": "กดแถวที่ปิด = ไม่เกิดอะไร",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [
-   "dealmenu-novalue"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "lines-draft",
-  "checks": [
-   {
-    "what": "ปิดแผ่นก่อนรู้ผล = จอบอกว่ายังไม่รู้ผล",
-    "pass": true,
-    "ev": " | แก้รายการสินค้า “ทริปดำน้ำกรุ๊ป 12 คน” ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง · เปิดแผ่นเดิมอีกครั้ง สิ่งที่พิมพ์ยังอยู่ | "
-   },
-   {
-    "what": "เปิดใหม่ ร่างเดิมกลับมา",
-    "pass": true,
-    "ev": "ตรวจแล้ว ที่แก้ไว้ยังไม่ได้บันทึก กดบันทึกอีกครั้งได้"
-   },
-   {
-    "what": "บันทึกได้ แถวไม่ซ้ำ",
-    "pass": true,
-    "ev": 4
-   }
-  ],
-  "shots": [
-   "lines-draft"
-  ],
-  "writes": [
-   {
-    "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zdwa-sygh8337tdqufttbr327",
-    "body": {
-     "lines": [
-      {
-       "name": "ทริปดำน้ำ 2 ไดฟ์",
-       "qty": 12,
-       "unitPriceSatang": 650000,
-       "discountBp": 0
-      },
-      {
-       "name": "เช่าอุปกรณ์ครบชุด",
-       "qty": 12,
-       "unitPriceSatang": 100000,
-       "discountBp": 0
-      },
-      {
-       "name": "รถรับส่ง",
-       "qty": 2,
-       "unitPriceSatang": 300000,
-       "discountBp": 0
-      },
-      {
-       "name": "ค่าเรือ",
-       "qty": 1,
-       "unitPriceSatang": 100000,
-       "discountBp": 0
-      }
-     ],
-     "discountBp": 0
-    },
-    "out": "never"
-   },
-   {
-    "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zdwa-sygh8337tdqufttbr327",
-    "body": {
-     "lines": [
-      {
-       "name": "ทริปดำน้ำ 2 ไดฟ์",
-       "qty": 12,
-       "unitPriceSatang": 650000,
-       "discountBp": 0
-      },
-      {
-       "name": "เช่าอุปกรณ์ครบชุด",
-       "qty": 12,
-       "unitPriceSatang": 100000,
-       "discountBp": 0
-      },
-      {
-       "name": "รถรับส่ง",
-       "qty": 2,
-       "unitPriceSatang": 300000,
-       "discountBp": 0
-      },
-      {
-       "name": "ค่าเรือ",
-       "qty": 1,
-       "unitPriceSatang": 100000,
-       "discountBp": 0
-      }
-     ],
-     "discountBp": 0
-    },
-    "out": "never"
-   },
-   {
-    "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zh33-8jj7821m3da5fzdx79nf",
-    "body": {
-     "lines": [
-      {
-       "name": "ทริปดำน้ำ 2 ไดฟ์",
-       "qty": 12,
-       "unitPriceSatang": 650000,
-       "discountBp": 0
-      },
-      {
-       "name": "เช่าอุปกรณ์ครบชุด",
-       "qty": 12,
-       "unitPriceSatang": 100000,
-       "discountBp": 0
-      },
-      {
-       "name": "รถรับส่ง",
-       "qty": 2,
-       "unitPriceSatang": 300000,
-       "discountBp": 0
-      },
-      {
-       "name": "ค่าเรือ",
-       "qty": 1,
-       "unitPriceSatang": 100000,
-       "discountBp": 0
-      }
-     ],
-     "discountBp": 0
-    },
-    "out": 200
-   }
-  ],
-  "unmocked": []
- },
- {
-  "scene": "timeline",
-  "checks": [
-   {
-    "what": "ใหม่สุดก่อน กิจกรรม+ย้ายขั้นเรียงตามเวลาเดียวกัน",
-    "pass": true,
-    "ev": [
-     "act.t1",
-     "act.t2",
-     "move.h2",
-     "act.t3",
-     "move.h1"
-    ]
-   },
-   {
-    "what": "ข้อความยาวพับ แตะแล้วกาง",
-    "pass": true,
-    "ev": [
-     222,
-     336
-    ]
-   },
-   {
-    "what": "กรองโน้ต = คำขอ type=NOTE เหลือแต่โน้ต ไม่มีแถวย้ายขั้น",
-    "pass": true,
-    "ev": 1
-   },
-   {
-    "what": "กรองสาย",
-    "pass": true,
-    "ev": null
-   },
-   {
-    "what": "จดโน้ต = ส่งครั้งเดียว ขึ้นบนสุด",
-    "pass": true,
-    "ev": [
-     {
-      "r": "POST /activities",
-      "body": {
-       "type": "NOTE",
-       "title": "โน้ตใหม่จากแถบเวลา",
-       "body": "โน้ตใหม่จากแถบเวลา",
-       "dealId": "d1"
-      },
-      "key": "xbrm02",
-      "out": 200
-     }
-    ]
-   },
-   {
-    "what": "ปุ่มกลับทำงาน (ลิงก์ตรง → จอแรกของระบบ เหมือนจออื่น)",
-    "pass": true,
-    "ev": "/crm/n"
-   }
-  ],
-  "shots": [
-   "timeline"
-  ],
-  "writes": [
-   {
-    "r": "POST /activities",
-    "key": "crm-m538zf59-57zre3kkkcr8y7xbrm02",
-    "body": {
-     "type": "NOTE",
-     "title": "โน้ตใหม่จากแถบเวลา",
-     "body": "โน้ตใหม่จากแถบเวลา",
-     "dealId": "d1"
-    },
-    "out": 200
-   }
-  ],
-  "unmocked": []
- },
- {
-  "scene": "timeline-dark",
-  "checks": [],
-  "shots": [
-   "timeline-dark"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "timeline-en",
-  "checks": [],
-  "shots": [
-   "timeline-en"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "timeline-more",
-  "checks": [
-   {
-    "what": "หน้าแรก: แถวย้ายขั้นเก่ากว่าที่โหลดยังไม่โผล่",
-    "pass": true,
-    "ev": [
-     "move.h2"
-    ]
-   },
-   {
-    "what": "หน้าถัดไปล้ม: บอกท้ายรายการ แถวเดิมอยู่ ไม่ยิงซ้ำเอง",
-    "pass": true,
-    "ev": "โหลดเพิ่มไม่สำเร็จ · เปิดไม่สำเร็จ ลองใหม่อีกครั้ง | ลองใหม่"
-   },
-   {
-    "what": "โหลดต่อครบ 75 ไม่ข้าม ไม่ซ้ำ (หน้าถัดไปจำลองมีแถวซ้ำ 2 แถว) เรียงใหม่→เก่า",
-    "pass": true,
-    "ev": {
-     "ได้": 75,
-     "ซ้ำ": 0,
-     "คำขอ": [
-      "แรก"
-     ]
-    }
-   },
-   {
-    "what": "แถวย้ายขั้นแทรกตรงเวลา",
-    "pass": true,
-    "ev": [
-     "move.h2",
-     "move.h1"
-    ]
-   }
-  ],
-  "shots": [
-   "timeline-more-failed",
-   "timeline-more"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "timeline-empty",
-  "checks": [
-   {
-    "what": "ว่าง",
-    "pass": true,
-    "ev": "ยังไม่มีความเคลื่อนไหว | จดโน้ตหรือโทรหาลูกค้า แล้วจะขึ้นที่นี่"
-   },
-   {
-    "what": "ว่างของตัวกรองสาย",
-    "pass": true,
-    "ev": "ยังไม่มีบันทึกสาย | กดโทรจากในแอป แล้วบันทึกผลหลังวางสาย"
-   }
-  ],
-  "shots": [
-   "timeline-empty"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "timeline-contact",
-  "checks": [
-   {
-    "what": "จากจอลูกค้า → แถบเวลาของลูกค้า",
-    "pass": true,
-    "ev": "/crm/n/timeline?sys=crm1&contactId=c1"
-   },
-   {
-    "what": "ไม่ขอ contacts.get เพิ่มในจอนี้",
-    "pass": true,
-    "ev": 1
-   },
-   {
-    "what": "กลับ = จอลูกค้า",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [
-   "timeline-contact"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "board-drag",
-  "checks": [
-   {
-    "what": "กดค้างแล้วลากการ์ดข้ามขั้น = ย้ายขั้นครั้งเดียว",
-    "pass": true,
-    "ev": {
-     "ยกขึ้น": true,
-     "ส่ง": [
-      {
-       "r": "PUT /deals/n1/stage",
-       "body": {
-        "stageId": "s2"
-       },
-       "key": "ifv3c0",
-       "out": 200
-      }
-     ],
-     "ขั้น": "s2"
-    }
-   }
-  ],
-  "shots": [
-   "board-drag",
-   "board-dragged"
-  ],
-  "writes": [
-   {
-    "r": "PUT /deals/n1/stage",
-    "key": "crm-m538zdi5-lihmgufvt18m23ifv3c0",
-    "body": {
-     "stageId": "s2"
-    },
-    "out": 200
-   }
-  ],
-  "unmocked": []
- },
- {
-  "scene": "search",
-  "checks": [
-   {
-    "what": "ยังไม่พิมพ์ = คำแนะนำ ไม่ยิงคำขอ",
-    "pass": true,
-    "ev": "ค้นหาทั้งระบบ | พิมพ์ชื่อลูกค้า ชื่อดีล หรือชื่อบริษัท"
-   },
-   {
-    "what": "พิมพ์แต่ช่องว่าง = ไม่ยิงคำขอ",
-    "pass": true,
-    "ev": null
-   },
-   {
-    "what": "พิมพ์ 4 ตัวเร็ว = คำขอเดียว",
-    "pass": true,
-    "ev": [
-     "?q=มานพ&take=10"
-    ]
-   },
-   {
-    "what": "แยกสามกลุ่ม ลูกค้า 1 · ดีล 2 · บริษัท 0 พร้อมข้อความไม่พบ",
-    "pass": true,
-    "ev": {
-     "contact": "ลูกค้า  1 | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | ",
-     "deal": "ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | คุณมานพ · เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | คุณมานพ · ลูกค้าใหม่ | ฿60,000",
-     "company": "บริษัท  0 | ไม่พบบริษัทที่ตรงกับคำนี้"
-    }
-   },
-   {
-    "what": "จำนวนดีลทั้งระบบของบริษัท (99) ไม่แสดง",
-    "pass": true,
-    "ev": null
-   },
-   {
-    "what": "แตะลูกค้า → จอลูกค้า",
-    "pass": true,
-    "ev": "/crm/n/c/c1?sys=crm1"
-   },
-   {
-    "what": "กลับมา ผลค้นเดิมยังอยู่",
-    "pass": true,
-    "ev": null
-   },
-   {
-    "what": "แตะดีล → จอดีลใบนั้น",
-    "pass": true,
-    "ev": "/crm/n/d/n1?sys=crm1"
-   },
-   {
-    "what": "แตะบริษัท → จอบริษัท",
-    "pass": true,
-    "ev": "/crm/n/co/f1?sys=crm1"
-   },
-   {
-    "what": "ล้างช่อง = กลับไปคำแนะนำ",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [
-   "search-start",
-   "search"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "search-dark",
-  "checks": [
-   {
-    "what": "ยังไม่พิมพ์ = คำแนะนำ ไม่ยิงคำขอ",
-    "pass": true,
-    "ev": "ค้นหาทั้งระบบ | พิมพ์ชื่อลูกค้า ชื่อดีล หรือชื่อบริษัท"
-   },
-   {
-    "what": "พิมพ์แต่ช่องว่าง = ไม่ยิงคำขอ",
-    "pass": true,
-    "ev": null
-   },
-   {
-    "what": "พิมพ์ 4 ตัวเร็ว = คำขอเดียว",
-    "pass": true,
-    "ev": [
-     "?q=มานพ&take=10"
-    ]
-   },
-   {
-    "what": "แยกสามกลุ่ม ลูกค้า 1 · ดีล 2 · บริษัท 0 พร้อมข้อความไม่พบ",
-    "pass": true,
-    "ev": {
-     "contact": "ลูกค้า  1 | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | ",
-     "deal": "ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | คุณมานพ · เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | คุณมานพ · ลูกค้าใหม่ | ฿60,000",
-     "company": "บริษัท  0 | ไม่พบบริษัทที่ตรงกับคำนี้"
-    }
-   },
-   {
-    "what": "จำนวนดีลทั้งระบบของบริษัท (99) ไม่แสดง",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [
-   "search-start-dark",
-   "search-dark"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "search-en",
-  "checks": [
-   {
-    "what": "ยังไม่พิมพ์ = คำแนะนำ ไม่ยิงคำขอ",
-    "pass": true,
-    "ev": "Search everything | Type a customer, deal or company name"
-   },
-   {
-    "what": "พิมพ์แต่ช่องว่าง = ไม่ยิงคำขอ",
-    "pass": true,
-    "ev": null
-   },
-   {
-    "what": "พิมพ์ 4 ตัวเร็ว = คำขอเดียว",
-    "pass": true,
-    "ev": [
-     "?q=มานพ&take=10"
-    ]
-   },
-   {
-    "what": "แยกสามกลุ่ม ลูกค้า 1 · ดีล 2 · บริษัท 0 พร้อมข้อความไม่พบ",
-    "pass": true,
-    "ev": {
-     "contact": "Customers  1 | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | ",
-     "deal": "Deals  2 | ทริปดำน้ำกรุ๊ป 12 คน | คุณมานพ · เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | คุณมานพ · ลูกค้าใหม่ | ฿60,000",
-     "company": "Companies  0 | No company matches that"
-    }
-   },
-   {
-    "what": "จำนวนดีลทั้งระบบของบริษัท (99) ไม่แสดง",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [
-   "search-start-en",
-   "search-en"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "search-race",
-  "checks": [
-   {
-    "what": "คำแรกค้าง = กำลังโหลด",
-    "pass": true,
-    "ev": 1
-   },
-   {
-    "what": "คำตอบของคำเก่ามาทีหลัง ไม่ทับผลใหม่",
-    "pass": true,
-    "ev": {
-     "ก่อน": [
-      "crm.search.contact.c2"
-     ],
-     "หลัง": [
-      "crm.search.contact.c2"
-     ]
-    }
-   },
-   {
-    "what": "ระหว่างรอคำใหม่ ไม่แสดงแถวของคำเก่า",
-    "pass": true,
-    "ev": null
-   },
-   {
-    "what": "ลบคำหมดระหว่างรอ = คำแนะนำ ผลไม่โผล่ทีหลัง",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "search-empty",
-  "checks": [
-   {
-    "what": "ว่าง: ข้อความชัด",
-    "pass": true,
-    "ev": "ไม่พบอะไรที่ตรงกับคำนี้ | ลองพิมพ์ให้สั้นลง หรือพิมพ์ชื่ออื่น"
-   }
-  ],
-  "shots": [
-   "search-empty"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "search-fail",
-  "checks": [
-   {
-    "what": "500: ข้อความ + ลองใหม่",
-    "pass": true,
-    "ev": " | เปิดไม่สำเร็จ ลองใหม่อีกครั้ง | ลองใหม่"
-   },
-   {
-    "what": "ลองใหม่ = ได้ผล",
-    "pass": true,
-    "ev": null
-   },
-   {
-    "what": "เน็ตหลุด: ข้อความ + ไม่ค้างแถวเก่า",
-    "pass": true,
-    "ev": " | เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่ | ลองใหม่"
-   },
-   {
-    "what": "403: ปุ่มกลับ ไม่มีลองใหม่",
-    "pass": true,
-    "ev": " | คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน | กลับ"
-   }
-  ],
-  "shots": [
-   "search-fail-500",
-   "search-403"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "search-staff",
-  "checks": [
-   {
-    "what": "พนักงานค้นด้วยเบอร์ = ไม่พบ ข้อความเดียวกับไม่พบทั่วไป",
-    "pass": true,
-    "ev": "ไม่พบอะไรที่ตรงกับคำนี้ | ลองพิมพ์ให้สั้นลง หรือพิมพ์ชื่ออื่น"
-   },
-   {
-    "what": "ไม่มีเบอร์/อีเมลในจอ (รวม aria-label) แม้เซิร์ฟเวอร์จำลองแอบส่งมา",
-    "pass": true,
-    "ev": "ลูกค้า  1 | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | คุณมานพ · เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | คุณมานพ · ลูกค้าใหม่ | ฿60,000 | บริษัท  0 | ไม่พบบริษัทที่ตรงกับคำนี้"
-   },
-   {
-    "what": "กดโทรเมื่อเบอร์ถูกปิด = ขอเบอร์ตอนกดครั้งเดียว + ข้อความ ไม่เปิดหน้าโทร ไม่โชว์เบอร์",
-    "pass": true,
-    "ev": " | เบอร์นี้ไม่เปิดให้ดูตามสิทธิ์ของคุณ | "
-   }
-  ],
-  "shots": [
-   "search-staff",
-   "search-staff-call"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "search-capped",
-  "checks": [
-   {
-    "what": "ครบ 10 = '10+' และคำแนะนำ",
-    "pass": true,
-    "ev": "แสดง 10 รายการแรกของแต่ละกลุ่ม พิมพ์ให้ละเอียดขึ้นถ้ายังไม่เจอ"
-   }
-  ],
-  "shots": [
-   "search-capped"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "search-tablet",
-  "checks": [
-   {
-    "what": "แท็บเล็ต: แตะผล = แผงชิดขวา ไม่เปลี่ยนจอ",
-    "pass": true,
-    "ev": {
-     "p": {
-      "top": 0,
-      "bottom": 768,
-      "vh": 768,
-      "right": 1024,
-      "vw": 1024,
-      "clear": true
-     },
-     "url": "/crm/n/search?sys=crm1"
-    }
-   },
-   {
-    "what": "ในแผง: รายการสินค้าแทนเนื้อเดิม",
-    "pass": true,
-    "ev": null
-   },
-   {
-    "what": "กลับ = ใบดีลในแผง",
-    "pass": true,
-    "ev": null
-   },
-   {
-    "what": "แตะม่าน = แผงปิด ผลค้นยังอยู่",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [
-   "search-tablet",
-   "tablet-panel-lines"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "deal-edit-locked",
-  "checks": [
-   {
-    "what": "ดีลมีรายการ: ช่องมูลค่าล็อก + เหตุผล",
-    "pass": true,
-    "ev": "แก้ชื่อ มูลค่า วันปิด | ชื่อดีล | มูลค่า (บาท) | มูลค่าคิดจากรายการสินค้า แก้ที่รายการสินค้า | คาดว่าปิดได้ | 30 ธ.ค. 2567 |  | ไม่กำหนดวัน | บันทึก"
-   }
-  ],
-  "shots": [
-   "deal-edit-locked"
-  ],
-  "writes": [],
   "unmocked": []
  },
  {
@@ -4211,7 +4208,7 @@
     "ev": {
      "why": "มีรายการที่รออนุมัติส่วนลดอยู่ ตัวเลขนี้เป็นชุดที่ใช้อยู่ตอนนี้ แก้ได้อีกครั้งเมื่อรู้ผล",
      "err": null,
-     "sheet": "แก้รายการสินค้า | มีรายการที่รออนุมัติส่วนลดอยู่ ตัวเลขนี้เป็นชุดที่ใช้อยู่ตอนนี้ แก้ได้อีกครั้งเมื่อรู้ผล"
+     "sheet": "แก้รายการสินค้า | รายการที่คุณเพิ่งแก้ยังไม่ได้บันทึก | มีรายการที่รออนุมัติส่วนลดอยู่ ตัวเลขนี้เป็นชุดที่ใช้อยู่ตอนนี้ แก้ได้อีกครั้งเมื่อรู้ผล"
     }
    },
    {
@@ -4257,7 +4254,7 @@
        "lines": [],
        "discountBp": 0
       },
-      "key": "jprlfg",
+      "key": "lhidtk",
       "out": 200
      }
     ]
@@ -4275,7 +4272,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zhot-h7efnskor8ih4ijprlfg",
+    "key": "crm-m538zhqg-ixy2u5vyhaaqj2lhidtk",
     "body": {
      "lines": [],
      "discountBp": 0
@@ -4368,6 +4365,23 @@
   ],
   "shots": [
    "r1-timeline-titles"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-doc-draft",
+  "checks": [
+   {
+    "what": "ท6: ใบเสนอราคาฉบับร่าง = ชื่อ \"ใบเสนอราคา ฉบับร่าง\" + บรรทัดรอง \"ยังไม่ส่งลูกค้า\"",
+    "pass": true,
+    "ev": [
+     "ใบเสนอราคา ฉบับร่าง | ยังไม่ส่งลูกค้า · ยอดในเอกสาร ฿102,720"
+    ]
+   }
+  ],
+  "shots": [
+   "r1-doc-draft"
   ],
   "writes": [],
   "unmocked": []
@@ -4504,6 +4518,120 @@
   "unmocked": []
  },
  {
+  "scene": "r1-delete",
+  "checks": [
+   {
+    "what": "ก4 (ข้อสังเกต): หน้าแรกของลบดี (ช่องเหตุผล) ไม่มีข้อความผล — ข้อความผลอยู่หน้ายืนยัน",
+    "pass": true,
+    "ev": "ลบดีลนี้ | ทริปบริษัทประจำปี | เหตุผล (อย่างน้อย 5 ตัวอักษร) | ต่อไป"
+   },
+   {
+    "what": "ก4: หน้ายืนยันลบ — ไฟล์แนบ/ข้อมูลเพิ่มเติมของดีลอยู่ในข้อความ",
+    "pass": true,
+    "ev": {
+     "eff": "• ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า",
+     "whole": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
+    }
+   },
+   {
+    "what": "ก4: ปุ่มยืนยันลบ = แดงเตือนของธีม rgb(229, 72, 77)",
+    "pass": true,
+    "ev": {
+     "bg": "rgb(229, 72, 77)",
+     "ตัวหนังสือ": "rgb(255, 255, 255)",
+     "สีแถวลบในเมนู": "rgb(229, 72, 77)"
+    }
+   },
+   {
+    "what": "ยังไม่มีคำสั่งเขียน",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r1-delete-1",
+   "r1-delete-2"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-delete-dark",
+  "checks": [
+   {
+    "what": "ก4 (ข้อสังเกต): หน้าแรกของลบดี (ช่องเหตุผล) ไม่มีข้อความผล — ข้อความผลอยู่หน้ายืนยัน",
+    "pass": true,
+    "ev": "ลบดีลนี้ | ทริปบริษัทประจำปี | เหตุผล (อย่างน้อย 5 ตัวอักษร) | ต่อไป"
+   },
+   {
+    "what": "ก4: หน้ายืนยันลบ — ไฟล์แนบ/ข้อมูลเพิ่มเติมของดีลอยู่ในข้อความ",
+    "pass": true,
+    "ev": {
+     "eff": "• ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า",
+     "whole": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
+    }
+   },
+   {
+    "what": "ก4: ปุ่มยืนยันลบ = แดงเตือนของธีม rgb(229, 72, 77)",
+    "pass": true,
+    "ev": {
+     "bg": "rgb(229, 72, 77)",
+     "ตัวหนังสือ": "rgb(255, 255, 255)",
+     "สีแถวลบในเมนู": "rgb(255, 107, 107)"
+    }
+   },
+   {
+    "what": "ยังไม่มีคำสั่งเขียน",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r1-delete-1-dark",
+   "r1-delete-2-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r1-delete-en",
+  "checks": [
+   {
+    "what": "ก4 (ข้อสังเกต): หน้าแรกของลบดี (ช่องเหตุผล) ไม่มีข้อความผล — ข้อความผลอยู่หน้ายืนยัน",
+    "pass": true,
+    "ev": "Delete this deal | ทริปบริษัทประจำปี | Reason (at least 5 characters) | Next"
+   },
+   {
+    "what": "ก4: หน้ายืนยันลบ — ไฟล์แนบ/ข้อมูลเพิ่มเติมของดีลอยู่ในข้อความ",
+    "pass": true,
+    "ev": {
+     "eff": "• This cannot be undone | • Items, stage history and extra fields of the deal are removed | • Attached files are taken off the deal | • Notes and calls stay with the customer",
+     "whole": "Delete “ทริปบริษัทประจำปี” | • This cannot be undone | • Items, stage history and extra fields of the deal are removed | • Attached files are taken off the deal | • Notes and calls stay with the customer | Back | Delete deal"
+    }
+   },
+   {
+    "what": "ก4: ปุ่มยืนยันลบ = แดงเตือนของธีม rgb(229, 72, 77)",
+    "pass": true,
+    "ev": {
+     "bg": "rgb(229, 72, 77)",
+     "ตัวหนังสือ": "rgb(255, 255, 255)",
+     "สีแถวลบในเมนู": "rgb(229, 72, 77)"
+    }
+   },
+   {
+    "what": "ยังไม่มีคำสั่งเขียน",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r1-delete-1-en",
+   "r1-delete-2-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
   "scene": "r1-tl-deal-404",
   "checks": [
    {
@@ -4527,7 +4655,7 @@
   "scene": "r1-tl-contact-404",
   "checks": [
    {
-    "what": "ท1: ลูกค้าที่ contacts.brief ตอบ 404 + แถบว่าง = \"ไม่พบ หรือคุณไม่มีสิทธิ์ดู\"",
+    "what": "ท1: ลูกค้าที่ contacts.brief ตอบ 404 + แถบว่าง = จอผิดพลาด ไม่ใช่ \"ยังไม่มีความเคลื่อนไหว\" · ข้อความ \"ไม่พบ หรือคุณไม่มีสิทธิ์ดู\"",
     "pass": true,
     "ev": " | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
    },
@@ -4547,10 +4675,33 @@
   "unmocked": []
  },
  {
+  "scene": "r1-tl-contact-403",
+  "checks": [
+   {
+    "what": "ท1: ลูกค้าที่ contacts.brief ตอบ 403 + แถบว่าง = จอผิดพลาด ไม่ใช่ \"ยังไม่มีความเคลื่อนไหว\" (403 = ข้อความสิทธิ์ของระบบ ตามมติผู้คุม ไม่ใช่ \"ไม่พบ\")",
+    "pass": true,
+    "ev": " | คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน | กลับ"
+   },
+   {
+    "what": "ท1: ถาม contacts.brief ครั้งเดียว · ไม่เปิด contacts.get (ไม่ใช่การเปิดดูข้อมูลติดต่อ)",
+    "pass": true,
+    "ev": {
+     "brief": 1,
+     "get": 0
+    }
+   }
+  ],
+  "shots": [
+   "r1-tl-contact-403"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
   "scene": "r1-tl-contact-hidden",
   "checks": [
    {
-    "what": "ท1: ลูกค้าที่ contacts.brief ตอบ empty + แถบว่าง = \"ไม่พบ หรือคุณไม่มีสิทธิ์ดู\"",
+    "what": "ท1: ลูกค้าที่ contacts.brief ตอบ empty + แถบว่าง = จอผิดพลาด ไม่ใช่ \"ยังไม่มีความเคลื่อนไหว\" · ข้อความ \"ไม่พบ หรือคุณไม่มีสิทธิ์ดู\"",
     "pass": true,
     "ev": " | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
    },
@@ -5010,294 +5161,6 @@
   "unmocked": []
  },
  {
-  "scene": "r1-owner-resend",
-  "checks": [
-   {
-    "what": "โอน: คำตอบหาย แล้วกดซ้ำ = Idempotency-Key เดียวทุกครั้ง · เนื้อเดียว",
-    "pass": true,
-    "ev": {
-     "ส่ง": [
-      {
-       "r": "PUT /deals/d1/owner",
-       "body": {
-        "ownerUserId": "u3"
-       },
-       "key": "zbccb0",
-       "out": "lost"
-      },
-      {
-       "r": "PUT /deals/d1/owner",
-       "body": {
-        "ownerUserId": "u3"
-       },
-       "key": "zbccb0",
-       "out": "lost (ตอบซ้ำ)"
-      },
-      {
-       "r": "PUT /deals/d1/owner",
-       "body": {
-        "ownerUserId": "u3"
-       },
-       "key": "zbccb0",
-       "out": "lost (ตอบซ้ำ)"
-      },
-      {
-       "r": "PUT /deals/d1/owner",
-       "body": {
-        "ownerUserId": "u3"
-       },
-       "key": "zbccb0",
-       "out": "lost (ตอบซ้ำ)"
-      },
-      {
-       "r": "PUT /deals/d1/owner",
-       "body": {
-        "ownerUserId": "u3"
-       },
-       "key": "zbccb0",
-       "out": "lost (ตอบซ้ำ)"
-      },
-      {
-       "r": "PUT /deals/d1/owner",
-       "body": {
-        "ownerUserId": "u3"
-       },
-       "key": "zbccb0",
-       "out": "lost (ตอบซ้ำ)"
-      }
-     ],
-     "แผ่นเปิด": true,
-     "ข้อความ": "เปลี่ยนผู้ดูแล | ธนา (ฉัน) |  | ปุ๊ก | ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
-    }
-   },
-   {
-    "what": "โอน: เซิร์ฟเวอร์จำลองจำรหัส ⇒ ครั้งหลัง ๆ ได้คำตอบเดิม (คำขออนุมัติใบเดียว)",
-    "pass": true,
-    "ev": {
-     "ตอบซ้ำ": 5
-    }
-   },
-   {
-    "what": "โอน: ผู้ดูแลไม่เปลี่ยน (รออนุมัติ)",
-    "pass": true,
-    "ev": "u1"
-   }
-  ],
-  "shots": [
-   "r1-owner-resend"
-  ],
-  "writes": [
-   {
-    "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
-    "body": {
-     "ownerUserId": "u3"
-    },
-    "out": "lost"
-   },
-   {
-    "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
-    "body": {
-     "ownerUserId": "u3"
-    },
-    "out": "lost",
-    "replay": true
-   },
-   {
-    "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
-    "body": {
-     "ownerUserId": "u3"
-    },
-    "out": "lost",
-    "replay": true
-   },
-   {
-    "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
-    "body": {
-     "ownerUserId": "u3"
-    },
-    "out": "lost",
-    "replay": true
-   },
-   {
-    "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
-    "body": {
-     "ownerUserId": "u3"
-    },
-    "out": "lost",
-    "replay": true
-   },
-   {
-    "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zcob-2ha972wozys5k0zbccb0",
-    "body": {
-     "ownerUserId": "u3"
-    },
-    "out": "lost",
-    "replay": true
-   }
-  ],
-  "unmocked": []
- },
- {
-  "scene": "r1-doc-draft",
-  "checks": [
-   {
-    "what": "ท6: ใบเสนอราคาฉบับร่าง = ชื่อ \"ใบเสนอราคา ฉบับร่าง\" + บรรทัดรอง \"ยังไม่ส่งลูกค้า\"",
-    "pass": true,
-    "ev": [
-     "ใบเสนอราคา ฉบับร่าง | ยังไม่ส่งลูกค้า · ยอดในเอกสาร ฿102,720"
-    ]
-   }
-  ],
-  "shots": [
-   "r1-doc-draft"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "r1-delete",
-  "checks": [
-   {
-    "what": "ก4 (ข้อสังเกต): หน้าแรกของลบดี (ช่องเหตุผล) ไม่มีข้อความผล — ข้อความผลอยู่หน้ายืนยัน",
-    "pass": true,
-    "ev": "ลบดีลนี้ | ทริปบริษัทประจำปี | เหตุผล (อย่างน้อย 5 ตัวอักษร) | ต่อไป"
-   },
-   {
-    "what": "ก4: หน้ายืนยันลบ — ไฟล์แนบ/ข้อมูลเพิ่มเติมของดีลอยู่ในข้อความ",
-    "pass": true,
-    "ev": {
-     "eff": "• ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า",
-     "whole": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
-    }
-   },
-   {
-    "what": "ก4: ปุ่มยืนยันลบ = แดงเตือนของธีม rgb(229, 72, 77)",
-    "pass": true,
-    "ev": {
-     "bg": "rgb(229, 72, 77)",
-     "ตัวหนังสือ": "rgb(255, 255, 255)",
-     "สีแถวลบในเมนู": "rgb(229, 72, 77)"
-    }
-   },
-   {
-    "what": "ยังไม่มีคำสั่งเขียน",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [
-   "r1-delete-1",
-   "r1-delete-2"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "r1-delete-dark",
-  "checks": [
-   {
-    "what": "ก4 (ข้อสังเกต): หน้าแรกของลบดี (ช่องเหตุผล) ไม่มีข้อความผล — ข้อความผลอยู่หน้ายืนยัน",
-    "pass": true,
-    "ev": "ลบดีลนี้ | ทริปบริษัทประจำปี | เหตุผล (อย่างน้อย 5 ตัวอักษร) | ต่อไป"
-   },
-   {
-    "what": "ก4: หน้ายืนยันลบ — ไฟล์แนบ/ข้อมูลเพิ่มเติมของดีลอยู่ในข้อความ",
-    "pass": true,
-    "ev": {
-     "eff": "• ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า",
-     "whole": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
-    }
-   },
-   {
-    "what": "ก4: ปุ่มยืนยันลบ = แดงเตือนของธีม rgb(229, 72, 77)",
-    "pass": true,
-    "ev": {
-     "bg": "rgb(229, 72, 77)",
-     "ตัวหนังสือ": "rgb(255, 255, 255)",
-     "สีแถวลบในเมนู": "rgb(255, 107, 107)"
-    }
-   },
-   {
-    "what": "ยังไม่มีคำสั่งเขียน",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [
-   "r1-delete-1-dark",
-   "r1-delete-2-dark"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "r1-delete-en",
-  "checks": [
-   {
-    "what": "ก4 (ข้อสังเกต): หน้าแรกของลบดี (ช่องเหตุผล) ไม่มีข้อความผล — ข้อความผลอยู่หน้ายืนยัน",
-    "pass": true,
-    "ev": "Delete this deal | ทริปบริษัทประจำปี | Reason (at least 5 characters) | Next"
-   },
-   {
-    "what": "ก4: หน้ายืนยันลบ — ไฟล์แนบ/ข้อมูลเพิ่มเติมของดีลอยู่ในข้อความ",
-    "pass": true,
-    "ev": {
-     "eff": "• This cannot be undone | • Items, stage history and extra fields of the deal are removed | • Attached files are taken off the deal | • Notes and calls stay with the customer",
-     "whole": "Delete “ทริปบริษัทประจำปี” | • This cannot be undone | • Items, stage history and extra fields of the deal are removed | • Attached files are taken off the deal | • Notes and calls stay with the customer | Back | Delete deal"
-    }
-   },
-   {
-    "what": "ก4: ปุ่มยืนยันลบ = แดงเตือนของธีม rgb(229, 72, 77)",
-    "pass": true,
-    "ev": {
-     "bg": "rgb(229, 72, 77)",
-     "ตัวหนังสือ": "rgb(255, 255, 255)",
-     "สีแถวลบในเมนู": "rgb(229, 72, 77)"
-    }
-   },
-   {
-    "what": "ยังไม่มีคำสั่งเขียน",
-    "pass": true,
-    "ev": null
-   }
-  ],
-  "shots": [
-   "r1-delete-1-en",
-   "r1-delete-2-en"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
-  "scene": "r1-tl-contact-403",
-  "checks": [
-   {
-    "what": "ท1: ลูกค้าที่ contacts.brief ตอบ 403 + แถบว่าง = จอผิดพลาด ไม่ใช่ \"ยังไม่มีความเคลื่อนไหว\" (403 = ข้อความสิทธิ์ของระบบ ตามมติผู้คุม ไม่ใช่ \"ไม่พบ\")",
-    "pass": true,
-    "ev": " | คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน | กลับ"
-   },
-   {
-    "what": "ท1: ถาม contacts.brief ครั้งเดียว · ไม่เปิด contacts.get (ไม่ใช่การเปิดดูข้อมูลติดต่อ)",
-    "pass": true,
-    "ev": {
-     "brief": 1,
-     "get": 0
-    }
-   }
-  ],
-  "shots": [
-   "r1-tl-contact-403"
-  ],
-  "writes": [],
-  "unmocked": []
- },
- {
   "scene": "r1-delete-lost",
   "checks": [
    {
@@ -5320,7 +5183,7 @@
        "confirm": true,
        "reason": "ใส่ผิดใบ"
       },
-      "key": "hiapdz",
+      "key": "nfomsc",
       "out": "lost"
      },
      {
@@ -5329,7 +5192,7 @@
        "confirm": true,
        "reason": "ใส่ผิดใบ"
       },
-      "key": "hiapdz",
+      "key": "nfomsc",
       "out": "lost (ตอบซ้ำ)"
      }
     ]
@@ -5341,7 +5204,7 @@
   "writes": [
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zfag-cr39ij2fvb4v3bhiapdz",
+    "key": "crm-m538zeex-pbtcy53bbs3enrnfomsc",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -5350,7 +5213,7 @@
    },
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zfag-cr39ij2fvb4v3bhiapdz",
+    "key": "crm-m538zeex-pbtcy53bbs3enrnfomsc",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -5385,7 +5248,7 @@
    {
     "what": "1: ไม่ขึ้น \"ถูกลบหรือโอนไปแล้ว\"",
     "pass": true,
-    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ขายทริปและคอร์ส |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวนคน | คุณมานพ ศรีสุข · ทริปดำน้ำกรุ๊ป 12 "
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ขายทริปและคอร์ส |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวนคน | คุณมานพ ศรีสุข · ทริปดำน้ำกรุ๊ป 12 คน | 14:00 | "
    },
    {
     "what": "1 (ข้อมูล): DELETE ที่ส่ง = 2 ครั้งไปไม่ถึง (รหัสเดียว) + 1 ครั้งหลังกดซ้ำได้ 404",
@@ -5393,17 +5256,17 @@
     "ev": [
      [
       "DELETE /deals/n1",
-      "jol6zf",
+      "ttdjb8",
       "never"
      ],
      [
       "DELETE /deals/n1",
-      "jol6zf",
+      "ttdjb8",
       "never"
      ],
      [
       "DELETE /deals/n1",
-      "c83unn",
+      "ow7g4w",
       404
      ]
     ]
@@ -5416,7 +5279,7 @@
   "writes": [
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zdk6-dqge3q4znwm7hbjol6zf",
+    "key": "crm-m538zdg0-d26tqiye9fwjq0ttdjb8",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -5425,7 +5288,7 @@
    },
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zdk6-dqge3q4znwm7hbjol6zf",
+    "key": "crm-m538zdg0-d26tqiye9fwjq0ttdjb8",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -5434,7 +5297,7 @@
    },
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zhwd-g98mtemszricfbc83unn",
+    "key": "crm-m538zhqp-qup6wiixhteieoow7g4w",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -5452,13 +5315,13 @@
     "pass": true,
     "ev": {
      "m": " ดีล “ทริปบริษัทประจำปี” ถูกลบหรือโอนไปแล้ว คุณเปิดดูไม่ได้ ",
-     "head": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ขายทริปและคอร์ส |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวน"
+     "head": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ขายทริปและคอร์ส |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวนคน | คุณมานพ "
     }
    },
    {
     "what": "1 (ตรงข้าม): ไม่ใช่ข้อความ \"ลบดีล … แล้ว\"",
     "pass": true,
-    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ขายทริปและคอร์ส |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร · ค"
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ขายทริปและคอร์ส |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร · คอร์ส Open Wat"
    }
   ],
   "shots": [
@@ -5467,7 +5330,7 @@
   "writes": [
    {
     "r": "DELETE /deals/n1",
-    "key": "crm-m538zdii-mls5t6u51eckh4975t3y",
+    "key": "crm-m538zda0-6zzf769fjbfr4q3zlx2f",
     "body": {
      "confirm": true,
      "reason": "ใส่ผิดใบ"
@@ -5483,7 +5346,7 @@
    {
     "what": "1 (ตรงข้าม): เปิดดีลที่ถูกลบไปแล้ว = ข้อความเดิม",
     "pass": true,
-    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ดีล |  |  | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ดีล |  |  | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
    }
   ],
   "shots": [
@@ -5635,7 +5498,7 @@
        "stageId": "s2",
        "reason": "ลูกค้ากลับมาคุยต่อ"
       },
-      "key": "qxhrqy",
+      "key": "fxh4nx",
       "out": 200
      }
     ]
@@ -5648,7 +5511,7 @@
   "writes": [
    {
     "r": "POST /deals/w1/reopen",
-    "key": "crm-m538zgn5-npq08f4n974s60qxhrqy",
+    "key": "crm-m538zg6g-g8dxxly4wb2ctjfxh4nx",
     "body": {
      "confirm": true,
      "stageId": "s2",
@@ -5721,7 +5584,7 @@
        "stageId": "s2",
        "reason": "ลูกค้ากลับมาคุยต่อ"
       },
-      "key": "7oxgf4",
+      "key": "vz1flf",
       "out": 200
      }
     ]
@@ -5734,7 +5597,93 @@
   "writes": [
    {
     "r": "POST /deals/w1/reopen",
-    "key": "crm-m538zg6q-5poy9ciz3cchyl7oxgf4",
+    "key": "crm-m538zg8x-eayz864ro8fpjsvz1flf",
+    "body": {
+     "confirm": true,
+     "stageId": "s2",
+     "reason": "ลูกค้ากลับมาคุยต่อ"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-reopen-short-320x420",
+  "checks": [
+   {
+    "what": "3 320x420: ปุ่ม กลับ/ยืนยัน อยู่ในจอและไม่ถูกบัง",
+    "pass": true,
+    "ev": {
+     "root": {
+      "ch": 245,
+      "sh": 290,
+      "scrollable": true,
+      "ov": "auto"
+     },
+     "back": {
+      "top": 332,
+      "bottom": 390,
+      "inView": true,
+      "clear": true
+     },
+     "confirm": {
+      "top": 332,
+      "bottom": 390,
+      "inView": true,
+      "clear": true
+     },
+     "vh": 420
+    }
+   },
+   {
+    "what": "3 320x420: ส่วนเนื้อเลื่อนได้ (ถ้าเนื้อยาวกว่าจอ) · เลื่อนถึงท้ายได้",
+    "pass": true,
+    "ev": {
+     "info": {
+      "ch": 245,
+      "sh": 290,
+      "scrollable": true,
+      "ov": "auto"
+     },
+     "scrolledTo": 45
+    }
+   },
+   {
+    "what": "3 320x420: หลังเลื่อนสุด ข้อความผล (ค่าคอม) อ่านครบ",
+    "pass": true,
+    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ค่าคอมมิชชันจากการชนะดีลนี้ที่ยังไม่เข้ารอบจ่ายจะถูกลบ และคิดใหม่เมื่อชนะอีกครั้ง | • ส่วนที่เข้ารอบจ่ายหรือจ่ายไปแล้วจะถูกถอนคืน และไม่คิดให้อีก | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
+   },
+   {
+    "what": "3 320x420: กด กลับ ได้ (ไม่มีคำขอเขียน)",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "3 320x420: กด ยืนยัน ได้ = คำขอ reopen เดียว",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /deals/w1/reopen",
+      "body": {
+       "confirm": true,
+       "stageId": "s2",
+       "reason": "ลูกค้ากลับมาคุยต่อ"
+      },
+      "key": "xo8vb8",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "r2-reopen-short-320x420-top",
+   "r2-reopen-short-320x420-end"
+  ],
+  "writes": [
+   {
+    "r": "POST /deals/w1/reopen",
+    "key": "crm-m538zg0h-lo1m2fyaa0hcjjxo8vb8",
     "body": {
      "confirm": true,
      "stageId": "s2",
@@ -5768,7 +5717,7 @@
        "body": {
         "ownerUserId": "u3"
        },
-       "key": "hmg8kj",
+       "key": "rmy0sl",
        "out": "lost"
       },
       {
@@ -5776,7 +5725,7 @@
        "body": {
         "ownerUserId": "u3"
        },
-       "key": "hmg8kj",
+       "key": "rmy0sl",
        "out": "lost (ตอบซ้ำ)"
       },
       {
@@ -5784,7 +5733,7 @@
        "body": {
         "ownerUserId": "u3"
        },
-       "key": "hmg8kj",
+       "key": "rmy0sl",
        "out": "409 (ตอบซ้ำ)"
       }
      ],
@@ -5799,7 +5748,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zcjs-m062f6fbwf3r39hmg8kj",
+    "key": "crm-m538zczz-dcaf57alh3n55crmy0sl",
     "body": {
      "ownerUserId": "u3"
     },
@@ -5807,7 +5756,7 @@
    },
    {
     "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zcjs-m062f6fbwf3r39hmg8kj",
+    "key": "crm-m538zczz-dcaf57alh3n55crmy0sl",
     "body": {
      "ownerUserId": "u3"
     },
@@ -5816,7 +5765,7 @@
    },
    {
     "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zcjs-m062f6fbwf3r39hmg8kj",
+    "key": "crm-m538zczz-dcaf57alh3n55crmy0sl",
     "body": {
      "ownerUserId": "u3"
     },
@@ -5830,9 +5779,9 @@
   "scene": "r2-owner-new",
   "checks": [
    {
-    "what": "4 (ตรงข้าม): ส่งครั้งแรกปกติ ⇒ \"ส่งขออนุมัติแล้ว\" ไม่ใช่ \"ไม่ได้ส่งใหม่\"",
+    "what": "4 (ตรงข้าม): ส่งครั้งแรกปกติ ⇒ \"ส่งคำขอถึงผู้จัดการแล้ว\" ไม่ใช่ \"ไม่ได้ส่งใหม่\"",
     "pass": true,
-    "ev": " ส่งขออนุมัติแล้ว จะเปลี่ยนเมื่อผู้อนุมัติกดผ่าน "
+    "ev": " ส่งคำขอถึงผู้จัดการแล้ว ดีลยังอยู่กับผู้ดูแลเดิม "
    }
   ],
   "shots": [
@@ -5841,7 +5790,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/owner",
-    "key": "crm-m538zckw-4zgwadimelwyfznsaoyx",
+    "key": "crm-m538zcjj-bum5qz64is2wycv7n1wx",
     "body": {
      "ownerUserId": "u3"
     },
@@ -5985,7 +5934,7 @@
        "lines": [],
        "discountBp": 0
       },
-      "key": "wuyc19",
+      "key": "tydh6u",
       "out": 200
      }
     ]
@@ -5998,7 +5947,7 @@
   "writes": [
    {
     "r": "PUT /deals/d1/lines",
-    "key": "crm-m538zhem-7j0tra28j0tngzwuyc19",
+    "key": "crm-m538zhdf-tptc77ilwi3g1vtydh6u",
     "body": {
      "lines": [],
      "discountBp": 0
@@ -6009,89 +5958,730 @@
   "unmocked": []
  },
  {
-  "scene": "r2-reopen-short-320x420",
+  "scene": "r1-owner-resend",
   "checks": [
    {
-    "what": "3 320x420: ปุ่ม กลับ/ยืนยัน อยู่ในจอและไม่ถูกบัง",
+    "what": "โอน: คำตอบหาย แล้วกดซ้ำ = Idempotency-Key เดียวทุกครั้ง · เนื้อเดียว",
     "pass": true,
     "ev": {
-     "root": {
-      "ch": 245,
-      "sh": 290,
-      "scrollable": true,
-      "ov": "auto"
-     },
-     "back": {
-      "top": 332,
-      "bottom": 390,
-      "inView": true,
-      "clear": true
-     },
-     "confirm": {
-      "top": 332,
-      "bottom": 390,
-      "inView": true,
-      "clear": true
-     },
-     "vh": 420
-    }
-   },
-   {
-    "what": "3 320x420: ส่วนเนื้อเลื่อนได้ (ถ้าเนื้อยาวกว่าจอ) · เลื่อนถึงท้ายได้",
-    "pass": true,
-    "ev": {
-     "info": {
-      "ch": 245,
-      "sh": 290,
-      "scrollable": true,
-      "ov": "auto"
-     },
-     "scrolledTo": 45
-    }
-   },
-   {
-    "what": "3 320x420: หลังเลื่อนสุด ข้อความผล (ค่าคอม) อ่านครบ",
-    "pass": true,
-    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ค่าคอมมิชชันจากการชนะดีลนี้ที่ยังไม่เข้ารอบจ่ายจะถูกลบ และคิดใหม่เมื่อชนะอีกครั้ง | • ส่วนที่เข้ารอบจ่ายหรือจ่ายไปแล้วจะถูกถอนคืน และไม่คิดให้อีก | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
-   },
-   {
-    "what": "3 320x420: กด กลับ ได้ (ไม่มีคำขอเขียน)",
-    "pass": true,
-    "ev": []
-   },
-   {
-    "what": "3 320x420: กด ยืนยัน ได้ = คำขอ reopen เดียว",
-    "pass": true,
-    "ev": [
-     {
-      "r": "POST /deals/w1/reopen",
-      "body": {
-       "confirm": true,
-       "stageId": "s2",
-       "reason": "ลูกค้ากลับมาคุยต่อ"
+     "ส่ง": [
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "3b46vc",
+       "out": "lost"
       },
-      "key": "ogi372",
-      "out": 200
-     }
-    ]
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "3b46vc",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "3b46vc",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "3b46vc",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "3b46vc",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "3b46vc",
+       "out": "lost (ตอบซ้ำ)"
+      }
+     ],
+     "แผ่นเปิด": true,
+     "ข้อความ": "เปลี่ยนผู้ดูแล | ธนา (ฉัน) |  | ปุ๊ก | ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง"
+    }
+   },
+   {
+    "what": "โอน: เซิร์ฟเวอร์จำลองจำรหัส ⇒ ครั้งหลัง ๆ ได้คำตอบเดิม (คำขออนุมัติใบเดียว)",
+    "pass": true,
+    "ev": {
+     "ตอบซ้ำ": 5
+    }
+   },
+   {
+    "what": "โอน: ผู้ดูแลไม่เปลี่ยน (รออนุมัติ)",
+    "pass": true,
+    "ev": "u1"
    }
   ],
   "shots": [
-   "r2-reopen-short-320x420-top",
-   "r2-reopen-short-320x420-end"
+   "r1-owner-resend"
   ],
   "writes": [
    {
-    "r": "POST /deals/w1/reopen",
-    "key": "crm-m538zg4c-43e0pta08l8hrnogi372",
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcka-8ymxw0w710zn393b46vc",
     "body": {
-     "confirm": true,
-     "stageId": "s2",
-     "reason": "ลูกค้ากลับมาคุยต่อ"
+     "ownerUserId": "u3"
     },
-    "out": 200
+    "out": "lost"
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcka-8ymxw0w710zn393b46vc",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcka-8ymxw0w710zn393b46vc",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcka-8ymxw0w710zn393b46vc",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcka-8ymxw0w710zn393b46vc",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcka-8ymxw0w710zn393b46vc",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
    }
   ],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-today",
+  "checks": [
+   {
+    "what": "today: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "today: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "today: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   },
+   {
+    "what": "today: แตะม่านปิดเมนู",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "today: ปิดแล้ว ปุ่ม + กลับมา (ถ้าเคยมี)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "today: เปิดแบบเว็บ → ออกจากจอ native",
+    "pass": true,
+    "ev": {
+     "url": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092008977",
+     "opened": []
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-today",
+   "m-openweb-today"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-today-dark",
+  "checks": [
+   {
+    "what": "today: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "today: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "today: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-today-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-today-en",
+  "checks": [
+   {
+    "what": "today: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "today: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "Open web version | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | Open web version | "
+    }
+   },
+   {
+    "what": "today: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-today-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-deals",
+  "checks": [
+   {
+    "what": "deals: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "deals: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "deals: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   },
+   {
+    "what": "deals: แตะม่านปิดเมนู",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "deals: ปิดแล้ว ปุ่ม + กลับมา (ถ้าเคยมี)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "deals: เปิดแบบเว็บ → ออกจากจอ native",
+    "pass": true,
+    "ev": {
+     "url": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092008887",
+     "opened": []
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-deals",
+   "m-openweb-deals"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-deals-dark",
+  "checks": [
+   {
+    "what": "deals: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "deals: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "deals: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-deals-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-deals-en",
+  "checks": [
+   {
+    "what": "deals: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "deals: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "Open web version | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | Open web version | "
+    }
+   },
+   {
+    "what": "deals: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-deals-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-customers",
+  "checks": [
+   {
+    "what": "customers: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "customers: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "customers: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   },
+   {
+    "what": "customers: แตะม่านปิดเมนู",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "customers: ปิดแล้ว ปุ่ม + กลับมา (ถ้าเคยมี)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "customers: เปิดแบบเว็บ → ออกจากจอ native",
+    "pass": true,
+    "ev": {
+     "url": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092009006",
+     "opened": []
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-customers",
+   "m-openweb-customers"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-customers-dark",
+  "checks": [
+   {
+    "what": "customers: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "customers: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "customers: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-customers-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-customers-en",
+  "checks": [
+   {
+    "what": "customers: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "customers: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "Open web version | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | Open web version | "
+    }
+   },
+   {
+    "what": "customers: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-customers-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-today-loadfail",
+  "checks": [
+   {
+    "what": "today โหลดล้ม: เปิดแบบเว็บออกจาก native",
+    "pass": true,
+    "ev": {
+     "url": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092008803",
+     "opened": []
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-today-loadfail",
+   "m-openweb-today-loadfail"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-customers-loadfail",
+  "checks": [
+   {
+    "what": "customers โหลดล้ม: เปิดแบบเว็บออกจาก native",
+    "pass": true,
+    "ev": {
+     "url": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092008787",
+     "opened": []
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-customers-loadfail",
+   "m-openweb-customers-loadfail"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-search-today",
+  "checks": [
+   {
+    "what": "today: ปุ่มแว่น → จอค้นหา",
+    "pass": true,
+    "ev": "/crm/n/search?sys=crm1"
+   }
+  ],
+  "shots": [
+   "m-search-today"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-search-deals",
+  "checks": [
+   {
+    "what": "deals: ปุ่มแว่น → จอค้นหา",
+    "pass": true,
+    "ev": "/crm/n/search?sys=crm1"
+   }
+  ],
+  "shots": [
+   "m-search-deals"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-search-customers",
+  "checks": [
+   {
+    "what": "customers: ปุ่มแว่น → จอค้นหา",
+    "pass": true,
+    "ev": "/crm/n/search?sys=crm1"
+   }
+  ],
+  "shots": [
+   "m-search-customers"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-tablet-deals",
+  "checks": [
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แท็บเล็ต: ก่อนเปิดแผง มีปุ่ม +",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แท็บเล็ต: แผงขวาเปิด + ปุ่ม + ซ่อน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 768,
+     "vh": 768,
+     "right": 1024,
+     "vw": 1024,
+     "clear": true
+    }
+   },
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ยังกดได้ขณะแผงเปิด (ข้อมูล)",
+    "pass": true,
+    "ev": {
+     "onTop": false,
+     "x": 960,
+     "w": 44
+    }
+   },
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ถูกแผงบัง (ออกแบบหรือไม่ ต้องดูภาพ)",
+    "pass": true,
+    "ev": {
+     "onTop": false,
+     "x": 960,
+     "w": 44
+    }
+   }
+  ],
+  "shots": [
+   "m-tablet-deals-base",
+   "m-tablet-deals-panel"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-tablet-customers",
+  "checks": [
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แท็บเล็ต: ก่อนเปิดแผง มีปุ่ม +",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แท็บเล็ต: แผงขวาเปิด + ปุ่ม + ซ่อน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 768,
+     "vh": 768,
+     "right": 1024,
+     "vw": 1024,
+     "clear": true
+    }
+   },
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ยังกดได้ขณะแผงเปิด (ข้อมูล)",
+    "pass": true,
+    "ev": {
+     "onTop": false,
+     "x": 960,
+     "w": 44
+    }
+   },
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ถูกแผงบัง (ออกแบบหรือไม่ ต้องดูภาพ)",
+    "pass": true,
+    "ev": {
+     "onTop": false,
+     "x": 960,
+     "w": 44
+    }
+   }
+  ],
+  "shots": [
+   "m-tablet-customers-base",
+   "m-tablet-customers-panel"
+  ],
+  "writes": [],
   "unmocked": []
  }
 ]
