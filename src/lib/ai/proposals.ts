@@ -933,7 +933,7 @@ async function dispatch(
       email: p.email ? String(p.email).trim() : undefined,
       source: "STAFF",
     });
-    const who = c.name ?? (String(p.name ?? "").trim() || "ลูกค้า");
+    const who = maskName(c.name ?? (String(p.name ?? "").trim() || "ลูกค้า"));
     return `สมัครสมาชิกให้ "${who}" เรียบร้อยแล้ว${c.memberCode ? ` (รหัสสมาชิก ${c.memberCode})` : ""}`;
   }
 
@@ -1137,7 +1137,7 @@ async function dispatch(
       ...(member ? { memberId: member.id } : {}),
     });
     const baht = (grand / 100).toLocaleString("th-TH");
-    return `เปิดบิลขาย ${baht} บาท ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${member.name?.trim() || "สมาชิก"} (แต้มคิดตามอัตราของร้าน)` : ""}`;
+    return `เปิดบิลขาย ${baht} บาท ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${maskName(member.name?.trim() || "สมาชิก")} (แต้มคิดตามอัตราของร้าน)` : ""}`;
   }
 
   if (kind === "booking_create_appointment") {
@@ -1176,7 +1176,7 @@ async function dispatch(
     });
     if (!res.ok) throw new Error(res.reason);
     if (out) out.entity = { type: "booking.appointment", id: res.id, unitId: unit.id }; // SEC S1.8 ◂
-    return `จองนัด "${service.name}" ให้ ${String(p.customerName ?? "").trim() || "ลูกค้า"} กับ ${staff.name} ที่ "${unit.name}" เรียบร้อยแล้ว`;
+    return `จองนัด "${service.name}" ให้ ${maskName(String(p.customerName ?? "").trim() || "ลูกค้า")} กับ ${staff.name} ที่ "${unit.name}" เรียบร้อยแล้ว`;
   }
 
   if (kind === "hotel_create_reservation") {
@@ -1211,7 +1211,7 @@ async function dispatch(
       source: "PHONE", // SVC H.3 ▸ ผู้ช่วย AI จองแทนลูกค้า (หน้าเคาน์เตอร์/โทร) ◂
     });
     if (!res.ok) throw new Error(res.reason);
-    return `จองห้อง "${rt.name}" ให้ ${String(p.guestName ?? "").trim() || "ผู้เข้าพัก"} เรียบร้อยแล้ว (รหัสจอง ${res.code})`;
+    return `จองห้อง "${rt.name}" ให้ ${maskName(String(p.guestName ?? "").trim() || "ผู้เข้าพัก")} เรียบร้อยแล้ว (รหัสจอง ${res.code})`;
   }
 
   if (kind === "queue_issue_ticket") {
@@ -1238,7 +1238,7 @@ async function dispatch(
       actorType: "STAFF",
     });
     if (!res.ok) throw new Error(res.reason);
-    return `ออกบัตรคิว ${res.ticket.number} (${qType.name})${customerName ? ` ให้ ${customerName}` : ""} ที่ "${unit.name}" เรียบร้อยแล้ว`;
+    return `ออกบัตรคิว ${res.ticket.number} (${qType.name})${customerName ? ` ให้ ${maskName(customerName)}` : ""} ที่ "${unit.name}" เรียบร้อยแล้ว`;
   }
 
   if (kind === "shop_confirm_order") {
@@ -1329,7 +1329,7 @@ async function dispatch(
         source: "AI",
       },
     );
-    return `บันทึกลูกค้ามุ่งหวัง "${name}" เข้าระบบ CRM เรียบร้อยแล้ว`;
+    return `บันทึกลูกค้ามุ่งหวัง "${maskName(name)}" เข้าระบบ CRM เรียบร้อยแล้ว`;
   }
 
   if (kind === "kb_create_article" || kind === "kb.save") { // SEC S3a.1-S2 ▸ R-Z22: kb.save (ห้องเลขา) ใช้ทางเดียวกัน ◂
@@ -1356,7 +1356,7 @@ async function dispatch(
       { classId: cls.id, studentName, studentPhone: String(p.studentPhone ?? "").trim() },
     );
     if (out) out.enrollmentId = made.id; // AIGAP2 ◂
-    return `สมัคร ${studentName || "นักเรียน"} เข้าคอร์ส "${course.name}" (${cls.name}) เรียบร้อยแล้ว`;
+    return `สมัคร ${maskName(studentName || "นักเรียน")} เข้าคอร์ส "${course.name}" (${cls.name}) เรียบร้อยแล้ว`;
   }
 
   if (kind === "school_mark_paid") {
@@ -1364,7 +1364,7 @@ async function dispatch(
     const target = await confirmerRow(tenantId, m, kind, payload);
     const res = await schoolSvc.markPaid({ tenantId, unitId: target.unitId }, target.id);
     if (!res.ok) throw new Error("รับชำระไม่สำเร็จ — อาจชำระไปแล้วหรือถูกยกเลิก");
-    return `รับชำระค่าเรียนของ ${target.studentName} เรียบร้อยแล้ว`;
+    return `รับชำระค่าเรียนของ ${maskName(target.studentName)} เรียบร้อยแล้ว`;
   }
 
   if (kind === "clinic_create_patient") {
@@ -1379,7 +1379,7 @@ async function dispatch(
         allergies: p.allergies ? String(p.allergies).trim() : null,
       },
     );
-    return `เพิ่มผู้ป่วย "${name}" เข้าคลินิกเรียบร้อยแล้ว`;
+    return `เพิ่มผู้ป่วย "${maskName(name)}" เข้าคลินิกเรียบร้อยแล้ว`;
   }
 
   if (kind === "rental_create_booking") {
@@ -1414,7 +1414,7 @@ async function dispatch(
       },
     );
     const baht = (res.quoteSatang / 100).toLocaleString("th-TH");
-    return `จองเช่า "${asset.name}" ให้ ${customerName || "ลูกค้า"} ${res.days} วัน (ประเมิน ${baht} บาท) เรียบร้อยแล้ว`;
+    return `จองเช่า "${asset.name}" ให้ ${maskName(customerName || "ลูกค้า")} ${res.days} วัน (ประเมิน ${baht} บาท) เรียบร้อยแล้ว`;
   }
 
   if (kind === "approval_decide") {
@@ -1506,7 +1506,7 @@ async function dispatch(
       customerId: customer.id,
     });
     if (!res.ok) throw new Error(res.reason);
-    return `แลกรางวัล "${reward.name}" ให้ ${customer.name ?? customer.memberCode} เรียบร้อยแล้ว — โค้ดรับของ ${res.code}`;
+    return `แลกรางวัล "${reward.name}" ให้ ${maskName(customer.name ?? customer.memberCode)} เรียบร้อยแล้ว — โค้ดรับของ ${res.code}`;
   }
 
   if (kind === "point_adjust") {
@@ -1526,11 +1526,11 @@ async function dispatch(
       reason: String(p.reason ?? "").trim() || NO_POINT_REASON,
       idempotencyKey: `ai-${proposalId}`,
     });
-    const who = customer.name ?? customer.memberCode;
+    const who = maskName(customer.name ?? customer.memberCode);
     const verb = delta > 0 ? `แจก ${delta} แต้มให้` : `หัก ${Math.abs(delta)} แต้มจาก`;
     if ("pending" in res) {
       if (out) out.awaitingApproval = true;
-      return `ส่งคำขอ${verb} ${who} เข้าสายอนุมัติแล้ว — ยังไม่ได้ปรับแต้ม รอผู้มีอำนาจอนุมัติ (เกินเพดานที่ปรับเองได้)`;
+      return `ส่งคำขอ${verb} ${who} เข้าสายอนุมัติแล้ว — ยังไม่ได้ปรับแต้ม รอผู้มีอำนาจอนุมัติ (เกินเพดานที่ปรับเองได้) · ดูผลที่หน้า “อนุมัติ” ใบนี้ไม่เปลี่ยนตามผลอนุมัติ`;
     }
     return `${verb} ${who} เรียบร้อยแล้ว — แต้มคงเหลือ ${res.balance} แต้ม`;
   }
@@ -1731,7 +1731,7 @@ async function dispatchChatSend(
   // SEC S1.8 (R-S1.8a) ▸ log ชี้แถวข้อความที่ส่งจริง (ซ้ำ = แถวเดิม) · ไม่อยู่ใน UNDOABLE_KINDS ⇒ undoableUntil null ◂
   if (out && res.messageId) out.entity = { type: "chat.message", id: res.messageId };
   const { channelSentenceLabel } = await import("@/lib/modules/chat/channel-icon");
-  const who = conv.contact.displayName?.trim() || "ลูกค้า";
+  const who = maskName(conv.contact.displayName?.trim() || "ลูกค้า");
   if (res.duplicate) return `ข้อความนี้ส่งถึง ${who} ไปแล้ว — ไม่ส่งซ้ำ`;
   return `ส่งถึง ${who} ทาง ${channelSentenceLabel(conv.channel)} แล้ว${ownAi ? ' (ลงชื่อ "เลขา (ผู้ช่วย AI)")' : ""}`;
 }
@@ -1750,7 +1750,7 @@ type QuoteDoc = { id: string; systemId: string; docNo: string | null; docType: s
 function buyerOf(doc: { contactSnapshot: unknown; contact: { name: string } | null }): string {
   const snap = doc.contactSnapshot && typeof doc.contactSnapshot === "object" ? (doc.contactSnapshot as Record<string, unknown>) : null;
   const name = (typeof snap?.name === "string" && snap.name.trim()) || doc.contact?.name?.trim() || "ลูกค้า";
-  return String(crmSvc.crmApi.maskPiiDeep(name));
+  return maskName(name);
 }
 
 /** ใบ `account.document` ที่บันทึกการกระทำของบทสนทนานี้อ้างถึง (ข้อเสนอของบทสนทนานี้เท่านั้น) — R-Z62 M2 */
@@ -1818,7 +1818,7 @@ export async function quoteAttachmentSummary(tenantId: string, conversationId: s
     if (type && type !== "QUOTATION") return { ok: false, error: QUOTE_WRONG_TYPE_NOTE };
     const contactId = typeof input.contactId === "string" ? input.contactId : "";
     const contact = contactId ? await prisma.accountContact.findFirst({ where: { id: contactId, tenantId }, select: { name: true } }) : null;
-    const buyer = contact?.name ? String(crmSvc.crmApi.maskPiiDeep(contact.name)) : "ลูกค้า (ยังไม่ระบุผู้ติดต่อ)";
+    const buyer = contact?.name ? maskName(contact.name) : "ลูกค้า (ยังไม่ระบุผู้ติดต่อ)";
     return { ok: true, line: `แนบใบเสนอราคา ฉบับร่าง (รออนุมัติในงานนี้) ของ ${buyer}` };
   } catch (e) {
     if (e instanceof ChatSendNotReady) return documentId ? { ok: false, error: e.message } : { ok: true, line: `แนบใบเสนอราคา: ${e.message}` };
@@ -2081,7 +2081,11 @@ export async function memberTarget(tenantId: string, kind: PointKind, systemId: 
       : code ? `ไม่พบสมาชิกรหัส "${code}" — ตรวจรหัสแล้วสั่งใหม่ (ไม่ทราบรหัสให้ระบุเบอร์หรือชื่อแทน)` : `ไม่พบสมาชิก "${phone || name}"`);
   }
   if (rows.length > 1) throw new UnitNotChosen(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${few(rows.map((c) => `${maskName(c.name ?? "ไม่ระบุชื่อ")} (${c.memberCode})`))}`);
-  return rows[0]!;
+  const one = rows[0]!;
+  // แถวที่ตรึงใช้ไม่ได้แล้ว: ไม่ลงบัญชีนั้น และไม่ตามไปลงคนที่รับรวมเอง (การ์ดที่คนกดเห็นคือคนเดิม)
+  if (one.status === "MERGED") throw new UnitNotChosen(`สมาชิกรหัส "${one.memberCode}" ถูกรวมกับคนอื่นแล้ว ให้สั่งใหม่`);
+  if (one.status === "CLOSED") throw new UnitNotChosen(`สมาชิกรหัส "${one.memberCode}" ปิดบัญชีไปแล้ว ให้สั่งใหม่`);
+  return one;
 }
 
 /** AIGAP2 ▸ รางวัลที่จะแลก — `rewardId` ที่ตรึง = รางวัลนั้นที่ยังเปิดและใช้แต้มเท่าที่การ์ดบอก (ไม่ไหลไปชื่อคล้าย) · ไม่ตรึง: ชื่อตรงตัวก่อน ตรงหลายอย่าง = ถาม ◂ */

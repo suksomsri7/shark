@@ -1475,7 +1475,7 @@ const posCreateSale: AiTool = {
       const cust = await saleMember(ctx, memberId);
       if (!cust) return NO_SALE_MEMBER;
       payload.memberId = cust.id;
-      memberLabel = ` · ผูกสมาชิก ${cardText(crmApi.maskPiiDeep(cust.name?.trim() || "สมาชิก"))}`;
+      memberLabel = ` · ผูกสมาชิก ${personValue(cust.name?.trim() || "สมาชิก")}`;
     }
     const grand = lines.reduce((s, l) => s + l.unitPriceSatang * l.qty, 0);
     const baht = (grand / 100).toLocaleString("th-TH");
@@ -1897,7 +1897,7 @@ const sendCustomerMessage: AiTool = {
       if (!q.ok) return JSON.stringify({ error: q.error, suggestion: "ส่งใบเสนอราคาที่สร้างในงานนี้ (ไม่ต้องใส่ documentId — ระบบหยิบใบล่าสุดของงานนี้ให้เอง)" });
       quoteLine = `\n${q.line}`;
     }
-    const summary = `ส่งข้อความถึง ${cardText(crmApi.maskPiiDeep(who))} (${channelSentenceLabel(conv.channel)}):\n${cardBody(body)}${quoteLine}`;
+    const summary = `ส่งข้อความถึง ${personValue(who)} (${channelSentenceLabel(conv.channel)}):\n${cardBody(body)}${quoteLine}`;
     const dealId = typeof a.dealId === "string" && a.dealId.trim() ? a.dealId.trim() : null;
     const refs = documentId || dealId ? { refs: { ...(documentId ? { documentId } : {}), ...(dealId ? { dealId } : {}) } } : {};
     return propose(ctx, "chat.send", summary, { systemId: conv.systemId, conversationId: conv.id, contactId: conv.contactId, body, kind: kindRaw, ...refs });
@@ -1936,7 +1936,7 @@ const refundBookingDeposit: AiTool = {
       return JSON.stringify({ error: "คืนได้เฉพาะมัดจำที่ค้างคืน (นัดถูกยกเลิกหรือลูกค้าไม่มา)", suggestion: "ถ้าจะยกเลิกนัดก่อน ให้เสนอยกเลิกนัดแยกอีกรายการ" });
     }
     const baht = (info.refundDueSatang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const who = String(crmApi.maskPiiDeep(appt.customerName?.trim() || "ลูกค้า"));
+    const who = personValue(appt.customerName?.trim() || "ลูกค้า");
     const day = appt.startAt.toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "numeric" });
     const summary = card`คืนมัดจำ ${baht} บาท ให้ ${who} (นัดวันที่ ${day})`;
     return propose(ctx, "booking_refund_deposit", summary, { appointmentId: appt.id, unitId: appt.unitId });
