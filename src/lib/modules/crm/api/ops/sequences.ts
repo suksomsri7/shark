@@ -113,7 +113,7 @@ const enroll = defineCrmOp({
   label: "ใส่ผู้ติดต่อเข้าลำดับ",
   input: z.object({ contactId: idStr, dealId: optId, replace: z.boolean().optional() }).strict(),
   test: "C2.11-S2.6",
-  tool: { name: "crm_enroll_sequence", hint: "Use to propose putting a contact into a follow-up sequence; find the sequence id with crm_search or the sequence list first." },
+  tool: { name: "crm_enroll_sequence", hint: "Use to propose putting a contact into a follow-up sequence; find the sequence id with crm_search or the sequence list first. Its steps reach the customer, so it needs a two-step confirmation.", risk: "DESTRUCTIVE" },
   async handler({ actor, params, input }) {
     const r = await sequences.enroll(crmCtxOf(actor), crmActorOf(actor), {
       sequenceId: params.id ?? "",

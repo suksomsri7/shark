@@ -140,7 +140,7 @@ const send = defineCrmOp({
   label: "ส่งอีเมล",
   input: sendInput,
   test: "C2.11-S2.2",
-  tool: { name: "crm_send_email", hint: "Use to propose sending one e-mail to one contact; read crm_draft_email or crm_contact_360 first." },
+  tool: { name: "crm_send_email", hint: "Use to propose sending one e-mail to one contact; read crm_draft_email or crm_contact_360 first. It reaches a customer, so it needs a two-step confirmation.", risk: "DESTRUCTIVE" },
   async handler({ actor, input, idempotencyKey }) {
     const r = await emails.sendEmail(crmCtxOf(actor), crmActorOf(actor), {
       contactId: input.contactId,
