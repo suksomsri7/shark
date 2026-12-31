@@ -1784,6 +1784,9 @@ async function mergeOnce(
   const pointSystemId = await pointSystemOf(ctx);
   const mergeBalance = pointSystemId ? await point.getBalance(pointSystemId, merge.id) : 0;
 
+  /** ช่องทางที่สองคนตอบไม่ตรงกัน แล้วการไม่ยินยอมชนะ — ลงประวัติ/สมุดตรวจว่ามาจากการรวม (`from` = คนที่ไม่ยินยอม) */
+  const refused: { channel: string; from: string; source: string; revokedAt: string }[] = [];
+
   // `await import` ด้วยเหตุผลเดียวกับ `mergeProgress` ข้างล่าง (วงกลมตอนโหลดโมดูล)
   const { lockStampsForMerge } = await import("@/lib/modules/stamp");
   await prisma.$transaction(
@@ -1876,9 +1879,25 @@ async function mergeOnce(
       for (const c of mergeConsents) {
         const own = await tx.memberConsent.findFirst({ where: { customerId: keep.id, channel: c.channel } });
         if (own) {
-          // ยอมรับไว้ที่ใดที่หนึ่ง = ยอมรับ (OR) — ถอนความยินยอมต้องเป็นการกระทำของลูกค้าเท่านั้น
-          if (c.granted && !own.granted) {
-            await tx.memberConsent.update({ where: { id: own.id }, data: { granted: true, grantedAt: c.grantedAt ?? new Date(), revokedAt: null } });
+          // มติเจ้าของ 31 ธ.ค.: ฝั่งใดมีบันทึกว่าไม่ยินยอม = ผลรวมไม่ยินยอม (ไม่เคยมีแถว = ไม่เคยถาม ไม่นับเป็นการปฏิเสธ)
+          if (c.granted !== own.granted) {
+            const no = c.granted ? own : c;
+            const revokedAt = no.revokedAt ?? no.updatedAt;
+            refused.push({ channel: c.channel, from: c.granted ? keep.id : merge.id, source: no.source, revokedAt: revokedAt.toISOString() });
+            if (own.granted) {
+              await tx.memberConsent.update({
+                where: { id: own.id },
+                data: { granted: false, grantedAt: null, revokedAt, source: c.source, policyVersion: c.policyVersion, byUserId: c.byUserId },
+              });
+              await emitOutbox(tx, {
+                tenantId: ctx.tenantId,
+                type: "member.consent.changed",
+                idempotencyKey: `member.consent.changed#${own.id}#merge#${merge.id}`,
+                payload: { customerId: keep.id, channel: c.channel, granted: false, source: c.source, policyVersion: c.policyVersion },
+                systemId: ctx.systemId,
+                unitId: keep.homeUnitId,
+              });
+            }
           }
           await tx.memberConsent.delete({ where: { id: c.id } });
         } else {
@@ -1956,9 +1975,9 @@ async function mergeOnce(
       await writeActivity(ctx, tx, {
         customerId: keep.id,
         type: "MERGED_IN",
-        summary: `รวมสมาชิกซ้ำเข้ามา (${merge.memberCode ?? merge.id})`,
+        summary: `รวมสมาชิกซ้ำเข้ามา (${merge.memberCode ?? merge.id})${refused.length ? ` · คงการไม่รับข่าวสารทาง ${refused.map((r) => getChannel(r.channel)?.label ?? r.channel).join(" ")}` : ""}`,
         unitId: keep.homeUnitId,
-        data: { mergedId: merge.id, points: mergeBalance } as Prisma.InputJsonValue,
+        data: { mergedId: merge.id, points: mergeBalance, ...(refused.length ? { consentRefused: refused } : {}) } as Prisma.InputJsonValue,
       });
       await emitOutbox(tx, {
         tenantId: ctx.tenantId,
@@ -1977,7 +1996,7 @@ async function mergeOnce(
     action: "member.merged",
     targetType: "Customer",
     targetId: keep.id,
-    after: { mergedId: merge.id, points: mergeBalance },
+    after: { mergedId: merge.id, points: mergeBalance, ...(refused.length ? { consentRefused: refused } : {}) },
   });
   return { keptId: keep.id };
 }

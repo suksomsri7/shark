@@ -131,14 +131,14 @@ try {
   // ═══ 2 รวมสมาชิกซ้ำ ═══
   await section("2", async () => {
     const merge = (keepId: string, mergeId: string) => run(PR.mergeMembers(ctx, owner, { keepId, mergeId, confirm: "MERGE" }));
-    const [k, m] = [await person({ LINE: false }), await person({ LINE: true })];
+    const [k, m] = [await person({ LINE: true }), await person({ LINE: true })];
     const h = await hold((tx) => withdraw(m, "LINE", tx));
     const p = merge(k, m);
     const waited = await untilWaiting(h.pid, 1, p);
     const wd = await h.release();
     const mr = await p;
     const s = await see(k);
-    chk("2.1", "ลูกค้าถอนแทรกตอนกำลังรวม → คนที่เก็บไว้ต้องไม่กลับเป็นยินยอม", waited && wd.ok && mr.ok && same(s, { flag: false, rows: { LINE: false } }), "LINE false", { waited, wd: wd.msg, mr: mr.msg, s });
+    chk("2.1", "ลูกค้าถอนแทรกตอนกำลังรวม (เดิมยินยอมทั้งคู่) → ผลรวมไม่ยินยอม", waited && wd.ok && mr.ok && same(s, { flag: false, rows: { LINE: false } }), "LINE false", { waited, wd: wd.msg, mr: mr.msg, s });
 
     const [k2, m2] = [await person({ LINE: false }), await person({ LINE: true })];
     const h2 = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${k2} FOR UPDATE`);
@@ -150,9 +150,9 @@ try {
     const [mr2, wd2] = await Promise.all([p2, late]);
     chk("2.2", "ถอนที่รออยู่หลังคนนี้ถูกรวมไปแล้ว → ถอนที่คนที่เก็บไว้จริง ไม่ไปค้างที่แถวที่ปิด", w2 && w3 && mr2.ok && wd2.ok && same(await rowsOf(m2), {}) && same(await see(k2), { flag: false, rows: { LINE: false } }), "คนที่เก็บไว้ LINE false", { w2, w3, mr2: mr2.msg, wd2: wd2.msg, rows: await rowsOf(m2), keep: await see(k2) });
 
-    const [k3, m3] = [await person({ EMAIL: false }), await person({ LINE: true, EMAIL: true })];
+    const [k3, m3] = [await person({ EMAIL: true }), await person({ LINE: true })];
     const r3 = await merge(k3, m3);
-    chk("2.3", "รวมตามปกติ: ยินยอมที่ใดที่หนึ่ง = ยินยอม (กติกาเดิม) และธงรวมของคนที่เก็บไว้ตรงกับแถว", r3.ok && same(await see(k3), { flag: true, rows: { EMAIL: true, LINE: true } }), "flag true", { r3: r3.msg, s: await see(k3) });
+    chk("2.3", "รวมตามปกติ: ยินยอม + ไม่เคยถาม = ยินยอม และธงรวมของคนที่เก็บไว้ตรงกับแถว", r3.ok && same(await see(k3), { flag: true, rows: { EMAIL: true, LINE: true } }), "flag true", { r3: r3.msg, s: await see(k3) });
 
     const [a, b] = [await person({ LINE: true }), await person({ LINE: true })];
     const h4 = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "MemberConsent" WHERE "customerId" IN (${a}, ${b}) FOR UPDATE`);
@@ -276,6 +276,45 @@ try {
     const live = await getCustomerSession(token);
     await merge(await person({}), s);
     chk("7.7", "ลูกค้าที่ล็อกอินค้างไว้ก่อนถูกรวม → ต้องเข้าใหม่ (ไม่เห็นหน้าความยินยอมของรหัสที่ปิดแล้ว)", live?.customerId === s && (await getCustomerSession(token)) === null, "null", live, "MAJOR");
+  });
+
+  // ═══ 8 กติกาการรวม (มติเจ้าของ 31 ธ.ค.): ฝั่งใดไม่ยินยอมชัดเจน = ผลรวมไม่ยินยอม ═══
+  await section("8", async () => {
+    const merge = (keepId: string, mergeId: string) => PR.mergeMembers(ctx, owner, { keepId, mergeId, confirm: "MERGE" });
+    const val: [string, boolean | null][] = [["ยินยอม", true], ["ไม่ยินยอม", false], ["ไม่เคยถาม", null]];
+    const rowsFor = (v: boolean | null): Record<string, boolean> => (v === null ? {} : { LINE: v });
+    let n = 0;
+    for (const [kn, kv] of val) for (const [mn, mv] of val) {
+      n += 1;
+      const want = kv === false || mv === false ? false : kv === true || mv === true ? true : null;
+      const [k, m] = [await person(rowsFor(kv)), await person(rowsFor(mv))];
+      await merge(k, m);
+      const s = await see(k);
+      chk(`8.${n}`, `คนที่เก็บไว้ ${kn} + คนที่ถูกรวม ${mn} → ${want === null ? "ไม่เคยถาม" : want ? "ยินยอม" : "ไม่ยินยอม"} (แถวและธงรวม)`, same(s, { flag: want === true, rows: rowsFor(want) }) && same(await rowsOf(m), {}), String(want), s);
+    }
+
+    // หลักฐานของการถอนตามมาที่แถวผลรวม
+    const t = `cr${rand}d`;
+    const at = new Date("2026-03-04T05:06:07.000Z");
+    const [k, m] = [await person({ EMAIL: true, LINE: true, PUSH: true }, tagged(t)), await person({})];
+    await P.memberConsent.create({ data: { tenantId: T, customerId: m, channel: "EMAIL", granted: false, source: "CUSTOMER_SELF", policyVersion: 3, revokedAt: at } });
+    const before = await reach(t);
+    await merge(k, m);
+    const row = await P.memberConsent.findFirst({ where: { customerId: k, channel: "EMAIL" } });
+    const act = await P.memberActivity.findFirst({ where: { customerId: k, type: "MERGED_IN" } });
+    const au = await P.auditLog.findFirst({ where: { tenantId: T, action: "member.merged", targetId: k } });
+    const ev = await P.outboxEvent.count({ where: { tenantId: T, type: "member.consent.changed", payload: { path: ["customerId"], equals: k } } });
+    const proof = [{ channel: "EMAIL", from: m, source: "CUSTOMER_SELF", revokedAt: at.toISOString() }];
+    const sameProof = (v: Any) => Array.isArray(v) && v.length === 1 && Object.entries(proof[0]!).every(([key, x]) => v[0][key] === x);
+    chk("8.10", "การถอนของคนที่ถูกรวม: เวลา/ที่มา/เวอร์ชันนโยบายเดิมอยู่ในแถวผลรวม · แคมเปญไม่เลือกอีก · ช่องอื่นคงเดิม", before === 1 && (await reach(t)) === 0 && row?.granted === false && row.source === "CUSTOMER_SELF" && row.policyVersion === 3 && row.grantedAt === null && row.revokedAt?.getTime() === at.getTime() && same(await see(k), { flag: true, rows: { EMAIL: false, LINE: true, PUSH: true } }), "คงหลักฐาน", { before, row, s: await see(k) });
+    chk("8.11", "ประวัติและสมุดตรวจของการรวมบอกช่องทางและคนที่ไม่ยินยอม · เหตุการณ์เปลี่ยนความยินยอมหนึ่งครั้ง", sameProof(act?.data?.consentRefused) && sameProof(au?.after?.consentRefused) && /ไม่รับข่าวสาร/.test(act?.summary ?? "") && ev === 1, "มีหลักฐาน", { act, au: au?.after, ev });
+
+    const [k2, m2] = [await person({}), await person({ LINE: true })];
+    await P.memberConsent.create({ data: { tenantId: T, customerId: k2, channel: "LINE", granted: false, source: "LIFF", revokedAt: at } });
+    await merge(k2, m2);
+    const own = await P.memberConsent.findFirst({ where: { customerId: k2, channel: "LINE" } });
+    const act2 = await P.memberActivity.findFirst({ where: { customerId: k2, type: "MERGED_IN" } });
+    chk("8.12", "คนที่เก็บไว้ถอนไว้เอง: แถวเดิมไม่ถูกแตะ · ประวัติบอกว่าคนที่เก็บไว้เป็นคนไม่ยินยอม", own?.granted === false && own.source === "LIFF" && own.revokedAt?.getTime() === at.getTime() && act2?.data?.consentRefused?.[0]?.from === k2, "แถวเดิม", { own, act2 });
   });
 
   // ═══ 4 ตัวล็อกให้โมดูลอื่น (facade) ═══

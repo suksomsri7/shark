@@ -3804,7 +3804,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/pin/reissue" \
 
 #### `members.merge`
 
-**POST /members/{id}/merge** - Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`. · scope: `member.customer.merge` · danger · AI tool: `member_merge`
+**POST /members/{id}/merge** - Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Per channel, a recorded refusal or withdrawal on either record wins over consent on the other; a channel one record was never asked about takes the other record's answer. Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`. · scope: `member.customer.merge` · danger · AI tool: `member_merge`
 
 Path parameters: `id` (required).
 
