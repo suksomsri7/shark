@@ -619,10 +619,20 @@ export async function acceptPolicy(
 
 /** ทุกช่องทางที่ขอความยินยอมได้ พร้อมสถานะของสมาชิกคนนี้ (ยังไม่เคยตั้ง = `granted: null`) */
 // CRM C1.4 ▸ `tx` (ไม่บังคับ) = อ่านใน transaction ของผู้เรียก (CRM ถอนความยินยอมตอนแปลง/รวมในธุรกรรมเดียว) · ไม่ส่ง = เหมือนเดิมทุกตัวอักษร ◂
+// `revokedAt` = เวลาที่ยืนยันไม่รับ**ล่าสุด** (แถวเก็บเวลาถอนครั้งแรก · ครั้งซ้ำอยู่ในประวัติ) — CRM ใช้เทียบว่า "สถานะยังเป็นตัวที่ผู้กดเห็นไหม": ลูกค้ายืนยันไม่รับซ้ำแทรก ต้องเห็นเป็นคนละสถานะ
 export async function getConsents(ctx: MemberCtx, customerId: string, tx?: Prisma.TransactionClient): Promise<ConsentDto[]> {
   await loadMemberRow(ctx, customerId, tx);
   const rows = await clientOf(tx).memberConsent.findMany({ where: { tenantId: ctx.tenantId, customerId } });
   const byChannel = new Map(rows.map((r) => [r.channel, r]));
+  const again = new Map<string, Date>();
+  if (rows.some((r) => !r.granted && r.revokedAt)) {
+    const acts = await clientOf(tx).memberActivity.findMany({ where: { tenantId: ctx.tenantId, customerId, module: "member", type: REFUSED_AGAIN }, orderBy: { createdAt: "asc" }, select: { data: true, createdAt: true } });
+    for (const a of acts) again.set(String((a.data as { channel?: unknown } | null)?.channel ?? ""), a.createdAt);
+  }
+  const lastRefusal = (channel: string, at: Date | null | undefined): Date | null => {
+    const more = again.get(channel);
+    return at && more && more > at ? more : at ?? null;
+  };
   return consentChannels().map((def) => {
     const row = byChannel.get(def.key);
     return {
@@ -632,11 +642,14 @@ export async function getConsents(ctx: MemberCtx, customerId: string, tx?: Prism
       source: row?.source ?? null,
       policyVersion: row?.policyVersion ?? null,
       grantedAt: row?.grantedAt ?? null,
-      revokedAt: row?.revokedAt ?? null,
+      revokedAt: row && !row.granted ? lastRefusal(def.key, row.revokedAt) : row?.revokedAt ?? null,
       byUserId: row?.byUserId ?? null,
     };
   });
 }
+
+/** ประวัติ "ยืนยันไม่รับซ้ำ" บนแถวที่ถอนจริงอยู่แล้ว */
+const REFUSED_AGAIN = "CONSENT_REFUSED_AGAIN";
 
 /**
  * ถือคิวความยินยอมของลูกค้าคนนี้จนจบ `tx` แล้วคืนสถานะทุกช่องทาง **ที่อ่านหลังได้คิว** — ให้โมดูลอื่นเทียบก่อนเขียนด้วย `setConsent` ใน `tx` เดียวกัน
@@ -661,6 +674,7 @@ export async function lockConsents(ctx: MemberCtx, customerId: string, tx: Prism
  * · พนักงานต้องมีสิทธิ์แก้ข้อมูลสมาชิก
  * · สมาชิกที่ถูกรวมไปแล้ว: **ถอน** = ถอนที่คนที่เก็บไว้ และทุกรหัสในสายที่ยังยินยอมช่องนี้ (รหัสที่ถูกเปิดกลับยังได้รับข่าวสาร)
  *   **ให้** = 409 (คำตอบของรหัสเก่าไม่เปิดให้อีกคน)
+ * · ถอนซ้ำบนแถวที่ถอนจริงอยู่แล้ว: **ไม่ทับ** เวลา/ที่มา/ผู้ทำเดิม (หลักฐานว่าใครถอนก่อน) — ลงประวัติแยกว่าใครสั่งซ้ำ · คืนแถวเดิมโดย `revokedAt` = เวลาครั้งนี้ (เหมือน `getConsents`)
  * · sync คอลัมน์เดิม `Customer.marketingConsent` = ยินยอมช่องใดช่องหนึ่งใน LINE/EMAIL/SMS (§4.5)
  * CRM C1.4 ▸ `tx` (ไม่บังคับ · มติผู้คุมงาน C1.4) = เข้าร่วม transaction ของผู้เรียก (CRM ถอนความยินยอมตอนแปลง/รวมผู้ติดต่อ
  *   ในธุรกรรมเดียว — ถอนไม่ได้ = ทั้งก้อนย้อนกลับ) · ไม่ส่ง = พฤติกรรมเดิมทุกตัวอักษร · ส่งมา = ทุกการอ่าน/เขียนบน tx นั้น และ
@@ -723,7 +737,16 @@ export async function setConsent(
     return rows;
   };
   const write = async (tx: Prisma.TransactionClient, target: { id: string; homeUnitId: string | null }) => {
-    const row = await tx.memberConsent.upsert({
+    const before = granted ? null : await tx.memberConsent.findUnique({ where: { customerId_channel: { customerId: target.id, channel: def.key } } });
+    const repeated = before && !before.granted && !(await notYetQuitOf(tx, ctx, target.id))(before) ? before : null;
+    if (repeated) {
+      // ไม่เขียนแถว แต่ยังถือล็อกแถวจนจบ tx: CRM รอที่แถว (`holdMemberConsents`) ก่อนเทียบสถานะ — ไม่มีอะไรให้รอ = เขาเทียบก่อนเห็นการยืนยันนี้แล้วเขียนยินยอมทับ
+      await tx.$queryRaw`SELECT "id" FROM "MemberConsent" WHERE "id" = ${repeated.id} FOR UPDATE`;
+      await tx.memberActivity.create({
+        data: { tenantId: ctx.tenantId, customerId: target.id, module: "member", createdAt: now, type: REFUSED_AGAIN, summary: `บันทึกการไม่รับข่าวสารทาง ${def.label} อีกครั้ง`, data: { channel: def.key, source, ...(target.id === customerId ? {} : { requestedCustomerId: customerId }) }, actorUserId: byUserId },
+      });
+    }
+    const row = repeated ?? await tx.memberConsent.upsert({
       where: { customerId_channel: { customerId: target.id, channel: def.key } },
       create: {
         tenantId: ctx.tenantId,
@@ -758,7 +781,7 @@ export async function setConsent(
       systemId: ctx.systemId,
       unitId: target.homeUnitId,
     });
-    return row;
+    return repeated ? { ...row, revokedAt: now, alreadyRefused: true } : { ...row, alreadyRefused: false };
   };
   const written = tx ? await run(tx) : await retryTxConflict(() => prisma.$transaction(run));
   const saved = written[0]!;
@@ -769,7 +792,7 @@ export async function setConsent(
     action: "member.privacy.consent",
     targetType: "Customer",
     targetId: w.customerId,
-    after: { channel: def.key, granted, source, ...(w.customerId === customerId ? {} : { requestedCustomerId: customerId }) },
+    after: { channel: def.key, granted, source, ...(w.alreadyRefused ? { alreadyRefused: true } : {}), ...(w.customerId === customerId ? {} : { requestedCustomerId: customerId }) },
   });
 
   return {

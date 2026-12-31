@@ -1911,21 +1911,25 @@ async function mergeOnce(
       const [keepUnticked, mergeUnticked] = mergeConsents.length ? [await signupUntickedOf(tx, ctx, keep.id), await signupUntickedOf(tx, ctx, merge.id)] : [() => false, () => false];
       const [keepRefused, mergeRefused] = mergeConsents.length ? [await crmRefusedOf(tx, ctx, keep.id), await crmRefusedOf(tx, ctx, merge.id)] : [() => false, () => false];
       // การขอไม่รับที่มีบันทึกเฉพาะฝั่ง CRM: เวลาในแถวยังเป็นเวลาสมัคร ⇒ ประทับตอนนี้ให้เป็นหลักฐานของสมาชิกเอง (ไม่หายเมื่อฝั่ง CRM เปลี่ยนภายหลัง)
+      // ที่มา STAFF ไม่มีชื่อผู้ทำ (เหมือนที่ CRM ถอนให้เอง) — คงที่มาของฟอร์มสมัครไว้ = อ่านเหมือนลูกค้ากดถอนเอง
+      const crmStamp = () => ({ revokedAt: new Date(), source: "STAFF" as const, byUserId: null });
       const quitAt = (r: { source: string; granted: boolean; revokedAt: Date | null; updatedAt: Date }, unticked: typeof keepUnticked) => (unticked(r) ? new Date() : r.revokedAt ?? r.updatedAt);
       for (const c of mergeConsents) {
         const own = await tx.memberConsent.findFirst({ where: { customerId: keep.id, channel: c.channel } });
         if (own) {
           // มติเจ้าของ 31 ธ.ค.: ฝั่งใด **ถอนจริง** = ไม่ยินยอม · ไม่งั้นฝั่งใดยินยอม = ยินยอม · ไม่ติ๊กตอนสมัคร/ไม่เคยมีแถว ไม่นับเป็นการถอน
-          const cQuit = !c.granted && (!mergeUnticked(c) || mergeRefused(c.channel));
-          const ownQuit = !own.granted && (!keepUnticked(own) || keepRefused(own.channel));
+          const cReal = !c.granted && !mergeUnticked(c);
+          const ownReal = !own.granted && !keepUnticked(own);
+          const cQuit = cReal || (!c.granted && mergeRefused(c.channel));
+          const ownQuit = ownReal || (!own.granted && keepRefused(own.channel));
           if (c.granted !== own.granted) {
             const yes = c.granted ? c : own;
             const no = c.granted ? own : c;
-            if (cQuit || ownQuit) refused.push({ channel: c.channel, from: c.granted ? keep.id : merge.id, source: no.source, revokedAt: quitAt(no, c.granted ? keepUnticked : mergeUnticked).toISOString() });
+            if (cQuit || ownQuit) refused.push({ channel: c.channel, from: c.granted ? keep.id : merge.id, source: (c.granted ? ownReal : cReal) ? no.source : "STAFF", revokedAt: quitAt(no, c.granted ? keepUnticked : mergeUnticked).toISOString() });
             else agreed.push({ channel: c.channel, from: c.granted ? merge.id : keep.id, source: yes.source, grantedAt: yes.grantedAt?.toISOString() ?? null });
           }
           // แถวผลรวมใช้หลักฐานของฝั่งที่ชนะ — ถอนจริงทับ "ไม่ติ๊ก" ด้วยแม้ค่าเท่ากัน (ไม่งั้นการรวมครั้งหน้ามองไม่เห็นการถอน)
-          if (!ownQuit && (cQuit || (c.granted && !own.granted))) {
+          if (!ownReal && (cReal || (!ownQuit && (cQuit || (c.granted && !own.granted))))) {
             await tx.memberConsent.update({
               where: { id: own.id },
               data: {
@@ -1935,6 +1939,7 @@ async function mergeOnce(
                 source: c.source,
                 policyVersion: c.policyVersion,
                 byUserId: c.byUserId,
+                ...(cQuit && !cReal ? crmStamp() : {}),
               },
             });
             if (c.granted !== own.granted) {
@@ -1948,10 +1953,10 @@ async function mergeOnce(
               });
             }
           }
-          if (ownQuit && keepUnticked(own)) await tx.memberConsent.update({ where: { id: own.id }, data: { revokedAt: new Date() } });
+          if (ownQuit && !ownReal && !cReal) await tx.memberConsent.update({ where: { id: own.id }, data: crmStamp() });
           await tx.memberConsent.delete({ where: { id: c.id } });
         } else {
-          await tx.memberConsent.update({ where: { id: c.id }, data: { customerId: keep.id, ...(mergeUnticked(c) && mergeRefused(c.channel) ? { revokedAt: new Date() } : {}) } });
+          await tx.memberConsent.update({ where: { id: c.id }, data: { customerId: keep.id, ...(mergeUnticked(c) && mergeRefused(c.channel) ? crmStamp() : {}) } });
         }
       }
       if (mergeConsents.some((c) => LEGACY_CONSENT_CHANNELS.includes(c.channel))) await syncMarketingFlag(tx, keep.id, new Date());

@@ -2291,7 +2291,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/me/rewards/redeem" \
 
 #### `consents.set`
 
-**PUT /members/{id}/consents** - Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). For a member that was already merged into another one, a withdrawal is applied to the member that was kept and to every merged record of that chain that still consents, and giving consent answers 409 `conflict`. · scope: `member.customer.update` · write · AI tool: `member_consent_set`
+**PUT /members/{id}/consents** - Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). Withdrawing again never overwrites the first withdrawal: the original source stays, `revokedAt` in the answer is the latest time the refusal was confirmed, and the repeat is written to the member's history. For a member that was already merged into another one, a withdrawal is applied to the member that was kept and to every merged record of that chain that still consents, and giving consent answers 409 `conflict`. · scope: `member.customer.update` · write · AI tool: `member_consent_set`
 
 Path parameters: `id` (required).
 

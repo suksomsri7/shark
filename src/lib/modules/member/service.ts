@@ -268,7 +268,10 @@ export async function updateCustomer(
         // ทุกแถวที่ยังไม่มีหลักฐานการถอนจริง ไม่ใช่แค่ที่ยินยอมอยู่ — ช่องที่ไม่ได้ติ๊กตอนสมัครก็เพิ่งถูกขอเลิกรับพร้อมกัน
         const unquit = new Map<string, Awaited<ReturnType<typeof notYetQuitOf>>>();
         for (const id of ids) unquit.set(id, await notYetQuitOf(tx, consentCtx, id));
-        const open = (await tx.memberConsent.findMany({ where: { customerId: { in: ids } }, orderBy: { channel: "asc" } })).filter((r) => unquit.get(r.customerId)?.(r) && getChannel(r.channel)?.canConsent);
+        const rows = (await tx.memberConsent.findMany({ where: { customerId: { in: ids } }, orderBy: { channel: "asc" } })).filter((r) => getChannel(r.channel)?.canConsent);
+        const open = rows.filter((r) => unquit.get(r.customerId)?.(r));
+        // ช่องที่ถอนจริงไว้ก่อนแล้ว: ไม่แตะแถว (หลักฐานเดิมคงอยู่) แต่ประวัติบอกว่าครั้งนี้ใครสั่งไม่รับ
+        const alreadyRefused = [...new Set(rows.filter((r) => !open.includes(r)).map((r) => r.channel))].filter((c) => !open.some((r) => r.channel === c));
         const audits: { targetId: string; after: Record<string, unknown> }[] = [];
         for (const channel of [...new Set(open.map((r) => r.channel))]) {
           await setConsent(consentCtx, by, customerId, { channel, granted: false, source: "STAFF" }, tx);
@@ -276,12 +279,14 @@ export async function updateCustomer(
           for (const targetId of touched) audits.push({ targetId, after: { channel, granted: false, source: "STAFF" } });
         }
         // ธงดับไปแล้วระหว่างรอคิว (ลูกค้าถอนเอง / กดซ้อน) = คนอื่นเป็นคนเอาออก ไม่ลงหลักฐานซ้ำ
-        if (audits.length === 0 && chain[0]?.marketingConsent) {
-          // ไม่มีช่องทางให้ถอน (ยินยอมไว้แค่ที่ธง) — ไม่สร้างแถว "ไม่ยินยอม" ให้เอง แต่ต้องตรวจย้อนได้ว่าใครเอาออกเมื่อไร · ลูกค้าเห็นข้อความนี้ในประวัติของตัวเอง
+        if (chain[0]?.marketingConsent) {
+          // ไม่มีช่องทางให้ถอน (ยินยอมไว้แค่ที่ธง) = ไม่สร้างแถว "ไม่ยินยอม" ให้เอง · ลูกค้าเห็นข้อความนี้ในประวัติของตัวเอง
           await tx.memberActivity.create({
-            data: { tenantId: ctx.tenantId, customerId: ownerId, module: "member", type: "MARKETING_FLAG_OFF", summary: "ร้านบันทึกว่าไม่รับข่าวสาร", data: { source: "STAFF", requestedCustomerId: customerId }, actorUserId: by.userId || null },
+            data: { tenantId: ctx.tenantId, customerId: ownerId, module: "member", type: "MARKETING_FLAG_OFF", summary: "ร้านบันทึกว่าไม่รับข่าวสาร", data: { source: "STAFF", requestedCustomerId: customerId, channels: [...new Set(open.map((r) => r.channel))], alreadyRefused }, actorUserId: by.userId || null },
           });
-          audits.push({ targetId: ownerId, after: { marketingConsent: false, channels: [], source: "STAFF", ...(ownerId === customerId ? {} : { requestedCustomerId: customerId }) } });
+          if (audits.length === 0 || alreadyRefused.length > 0) {
+            audits.push({ targetId: ownerId, after: { marketingConsent: false, channels: [], alreadyRefused, source: "STAFF", ...(ownerId === customerId ? {} : { requestedCustomerId: customerId }) } });
+          }
         }
         await tx.customer.updateMany({ where: { id: { in: ids }, marketingConsent: true }, data: { marketingConsent: false, consentAt: null } });
         return { row: await save(tx, false), audits };
