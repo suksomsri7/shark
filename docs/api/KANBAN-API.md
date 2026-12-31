@@ -529,7 +529,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/comments" \
 
 #### `cards.detail`
 
-**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. `reminderSentAt` = when people were reminded that the current due date is near (null = not yet); moving the due date clears it. 409 when its board is archived. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
+**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. `viewerCan.saveAsTemplate` is false for a card that comes from HR records. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. `reminderSentAt` = when people were reminded that the current due date is near (null = not yet); moving the due date clears it. 409 when its board is archived. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
 
 Path parameters: `id` (required).
 
@@ -1392,7 +1392,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/attachments" \
 
 #### `templates.cards.create`
 
-**POST /cards/{id}/card-templates** - Save the given card as a new template of its board: title, description, labels, checklists (text only) and custom field values. Due date, assignees, attachments and ticked state are never copied. Requires the ADMIN role on the board. 409 when its board is archived. · scope: `kanban.template.manage` · write
+**POST /cards/{id}/card-templates** - Save the given card as a new template of its board: title, description, labels, checklists (text only) and custom field values. Due date, assignees, attachments and ticked state are never copied. Requires the ADMIN role on the board. 409 when the card comes from HR records (leave, employees, HR approvals), copies and mirrors included; `viewerCan.saveAsTemplate` of GET /cards/{id} says so beforehand. 409 when its board is archived. · scope: `kanban.template.manage` · write
 
 Path parameters: `id` (required).
 

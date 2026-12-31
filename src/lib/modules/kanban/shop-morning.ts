@@ -27,22 +27,26 @@ function wallClock(ms: number, tz: string): number {
   return Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
 }
 
-/** เวลาเช้าของร้าน (ms จริง) ในวันที่ครอบ `due` ตามเขตเวลาของร้าน · `null` = ทุกค่าอยู่หลัง `due` */
-export type ShopMorning = (due: Date) => number | null;
+/**
+ * เวลาเช้าของร้าน (ms จริง) ในวันที่ครอบ `due` ตามเขตเวลาของร้าน · `null` = ทุกค่าอยู่หลัง `due`
+ * `orFirstOf` (K3v) = ใบที่ต้องออกแน่แม้ไม่ทันกำหนดส่ง: แทน `null` ด้วยค่าที่เร็วที่สุดของวันที่ครอบเวลานี้
+ */
+export type ShopMorning = (due: Date, orFirstOf?: Date) => number | null;
 
 function morningOf(tz: string, open: Map<number, number>, quietEnd: number | null): ShopMorning {
-  return (due) => {
-    const midnight = Math.floor(wallClock(due.getTime(), tz) / DAY_MS) * DAY_MS;
+  const timesOf = (day: Date): number[] => {
+    const midnight = Math.floor(wallClock(day.getTime(), tz) / DAY_MS) * DAY_MS;
+    const times: number[] = [];
     for (const minutes of [open.get(new Date(midnight).getUTCDay()), quietEnd, DEFAULT_MORNING]) {
       if (typeof minutes !== "number" || minutes < EARLIEST) continue;
       const wall = midnight + minutes * 60_000;
       // เวลาบนนาฬิกา → เวลาจริง: หักส่วนต่างของเขต แล้วหักซ้ำด้วยส่วนต่าง ณ เวลานั้น (วันที่เปลี่ยนเวลาออมแสง)
       const guess = wall - (wallClock(wall, tz) - wall);
-      const at = wall - (wallClock(guess, tz) - guess);
-      if (at <= due.getTime()) return at;
+      times.push(wall - (wallClock(guess, tz) - guess));
     }
-    return null;
+    return times;
   };
+  return (due, orFirstOf) => timesOf(due).find((at) => at <= due.getTime()) ?? (orFirstOf ? Math.min(...timesOf(orFirstOf)) : null);
 }
 
 /** อ่านไม่ได้ = 08:00 เวลาไทย + ลงบันทึก (ร้านยังต้องได้ใบเตือน และต้องไม่ใช่กลางดึก) */

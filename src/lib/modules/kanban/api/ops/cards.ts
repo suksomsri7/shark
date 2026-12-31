@@ -50,7 +50,7 @@ import { moveCard } from "../../moves";
 import { moveCardToBoard, type MoveToBoardFailCode } from "../../move-to-board";
 import { completeCard, issueArchiveUndoToken, issueCardSetUndoToken, issueMoveToBoardUndoToken, reopenCard, undoDetailed } from "../../my-tasks";
 import { describeRecurrence, setCardRecurrence, whyCannotRepeat } from "../../recurrence";
-import { hrCardIds, hrRowsLast } from "../../hr-cards";
+import { hrCardIds, hrCardsOrAll, hrRowsLast } from "../../hr-cards";
 import type { CardSetUndo, CardTrail } from "../../undo-set";
 import { assertNotShelved } from "../../open-board";
 import { assigneesWhoCannotOpen, soonNoticeAt } from "../../watch";
@@ -63,6 +63,7 @@ import { defineKanbanOp, type ApiOp } from "../op";
 import { cardRow, type ApiCardRow } from "../serialize";
 import { callerMay, callerUnknown, isEditor, viaAssistant } from "../viewer-can";
 import { COMMENTS_CREATE } from "./comments";
+import { TEMPLATES_CARDS_CREATE } from "./templates";
 
 /** วันเวลาที่ผู้เรียกส่งมา (ISO-8601) → Date · `null` = ล้างค่า */
 const isoDate = z.iso.datetime({ offset: true }).describe("ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z");
@@ -161,11 +162,14 @@ export function boardViewerCan(actor: ApiActor, role: BoardRole, archived: boole
 }
 
 /** บทบาท + สิทธิ์ที่แนบกับคำตอบอ่านการ์ด */
+/** `saveAsTemplate` (K3v) = ผู้ดูแลบอร์ด + สิทธิ์ของคำสั่ง และการ์ดไม่ได้มาจากงานบุคคล · ถามตัวตัดสินเฉพาะเมื่อสองข้อแรกผ่าน */
 async function viewerOf(actor: ApiActor, cardId: string, card: { archived: boolean; sourceArchived: boolean; isMirror: boolean }) {
   const ctx = kanbanCtxOf(actor);
   const { boardId } = await assertCardRole(ctx, cardId, "VIEWER");
   const role = await boardRoleOf(ctx, boardId);
-  return { role: callerUnknown(actor) ? null : role, viewerCan: cardViewerCan(actor, { role, ...card }) };
+  const can = cardViewerCan(actor, { role, ...card });
+  const saveAsTemplate = can !== null && role === "ADMIN" && callerMay(actor, TEMPLATES_CARDS_CREATE) && !(await hrCardsOrAll(ctx.tenantId, [cardId])).has(cardId);
+  return { role: callerUnknown(actor) ? null : role, viewerCan: can && { ...can, saveAsTemplate } };
 }
 
 const cardsGet = defineKanbanOp({
@@ -888,7 +892,7 @@ const cardsDetail = defineKanbanOp({
   kind: "read",
   action: "kanban.board.read",
   summary:
-    "Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. `reminderSentAt` = when people were reminded that the current due date is near (null = not yet); moving the due date clears it.",
+    "Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. `viewerCan.saveAsTemplate` is false for a card that comes from HR records. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. `reminderSentAt` = when people were reminded that the current due date is near (null = not yet); moving the due date clears it.",
   label: "อ่านการ์ดฉบับเต็ม",
   tool: {
     name: "kanban_card_detail",

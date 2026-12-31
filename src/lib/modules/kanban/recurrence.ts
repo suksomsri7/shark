@@ -13,10 +13,11 @@ import { logActivity } from "./activity-log";
 import { prisma } from "./db";
 import { assertCardRole } from "./members";
 import { errKind } from "./hr-cards";
-import { notifyCardAssigned } from "./notify";
+import { emitCardAssigned } from "./notify";
 import { keyBetween, keysBetween } from "./ordering";
 import { logOps } from "@/lib/core/ops";
 import { emitOutbox } from "@/lib/core/outbox";
+import { scheduleDrain } from "@/lib/outbox-consumers";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import type { KanbanActor, KanbanCtx } from "./types";
 import { repeatAssigneeTargets } from "./watch";
@@ -275,7 +276,7 @@ async function createRecurringChild(parent: RecurringParent, key: string, dueAt:
     prisma.kanbanCustomFieldValue.findMany({ where: { cardId: parent.id } }),
   ]);
 
-  let child: { id: string; title: string };
+  let child: { id: string };
   try {
     child = await prisma.$transaction(async (tx) => {
       const last = await tx.kanbanCard.findFirst({
@@ -317,7 +318,8 @@ async function createRecurringChild(parent: RecurringParent, key: string, dueAt:
       if (assigneeRows.length > 0) {
         // งานประจำก๊อปผู้รับผิดชอบเดิม (D19) — ต้องโผล่ใน "งานของฉัน" ของคนเดิมเองโดยไม่ต้องมอบใหม่
         await tx.kanbanCardAssignee.createMany({
-          data: assigneeRows.map((a) => ({ cardId: row.id, userId: a.userId, tenantId: parent.tenantId })),
+          // `assignedAt` = เวลาเกิดพอดี: ตัวส่งใบ "ได้รับมอบหมาย" ตอนเช้าใช้แยกจากคนที่ถูกมอบทีหลัง ซึ่งได้ใบไปแล้วตอนนั้น (K3v · `reminders.ts`)
+          data: assigneeRows.map((a) => ({ cardId: row.id, userId: a.userId, tenantId: parent.tenantId, assignedAt: bornAt })),
           skipDuplicates: true,
         });
         await tx.kanbanCard.update({ where: { id: row.id }, data: { assigneeUserId: assigneeRows[0]!.userId } });
@@ -360,7 +362,7 @@ async function createRecurringChild(parent: RecurringParent, key: string, dueAt:
         cardId: row.id,
         actorUserId: null,
         type: "CARD_CREATED",
-        data: { title: row.title, columnId, sourceType: "AUTOMATION", recurrenceParentId: parent.id, dueAt: dueAt.toISOString(), reminderMinutesBefore: parent.reminderMinutesBefore }, // สองช่องท้าย: `reminders.ts` ใช้ดูว่าคนแก้เวลาหลังเกิดไหม (K3t)
+        data: { title: row.title, columnId, sourceType: "AUTOMATION", recurrenceParentId: parent.id, dueAt: dueAt.toISOString(), reminderMinutesBefore: parent.reminderMinutesBefore, assignNotice: "morning" }, // `reminders.ts` ใช้: `dueAt` `reminderMinutesBefore` ดูว่าคนแก้เวลาหลังเกิดไหม (K3t) · `assignNotice` = ใบมอบหมายยังไม่ส่ง (K3v — ลูกที่เกิดก่อนนั้นแจ้งไปแล้วตอนเกิด)
       });
       await emitOutbox(tx, {
         tenantId: parent.tenantId,
@@ -379,12 +381,14 @@ async function createRecurringChild(parent: RecurringParent, key: string, dueAt:
 
   // ลูกเกิดแล้ว — งานต่อจากนี้ล้ม = ลงบันทึกแล้วไปต่อ ไม่ใช่เหตุให้นับว่าไม่เกิดหรือสร้างซ้ำ (K3r R1)
   const quiet = (run: () => Promise<unknown>) =>
-    run().catch((e) => logOps("WARN", "kanban.recurrence", "งานประจำ: การ์ดเกิดแล้ว แต่แจ้งผู้รับผิดชอบไม่สำเร็จ", { tenantId: parent.tenantId, detail: `${child.id} ${errKind(e)}` }));
+    run().catch((e) => logOps("WARN", "kanban.recurrence", "งานประจำ: การ์ดเกิดแล้ว แต่ส่งเหตุการณ์มอบหมายไม่สำเร็จ", { tenantId: parent.tenantId, detail: `${child.id} ${errKind(e)}` }));
+  // 🔴 มติเจ้าของ 31 ธ.ค. (K3v): ใบแจ้ง "ได้รับมอบหมาย" ไม่ออกตอนนี้ (ตีสาม) — `reminders.ts` ส่งตอนเช้าของร้าน · เหตุการณ์ของกฎ/เว็บฮุคออกตอนเกิดเหมือนเดิม
   await quiet(async () => {
     // K3f (r1): แม่ถูกย้ายไปบอร์ดที่ผู้รับมองไม่เห็น = ไม่ส่งชื่อบอร์ดนั้นพร้อมลิงก์ที่เปิดไม่ได้
     for (const userId of await repeatAssigneeTargets(parent.tenantId, child.id, assigneeRows.map((a) => a.userId))) {
-      await quiet(() => notifyCardAssigned(parent.tenantId, parent.systemId, { id: child.id, title: child.title, boardId: parent.boardId }, userId));
+      await quiet(() => emitCardAssigned(parent.tenantId, parent.systemId, { id: child.id, boardId: parent.boardId }, userId));
     }
+    scheduleDrain();
   });
   await publishBoardSignal({ tenantId: parent.tenantId }, parent.boardId, boardSignal({ type: "card.created", boardId: parent.boardId, cardId: child.id, columnId })); // ไม่โยนอยู่แล้ว
   return "created";
