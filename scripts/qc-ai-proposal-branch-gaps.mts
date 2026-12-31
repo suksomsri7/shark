@@ -126,7 +126,7 @@ try {
   const MGR_A: M = { role: "MANAGER", unitAccess: ids(near), permissions: {} };
   const MGR_ALL: M = { role: "MANAGER", unitAccess: ["*"], permissions: {} };
   const who = (id: string, m: M): Actor => actorMod.aiMemberActor(tid, id, m);
-  const access = await getAccess(tid);
+  let access = await getAccess(tid);
   const convOf = async (actor: Actor) => (await prisma.aiConversation.create({ data: { id: owner$.newConversationId({ tenantId: tid, actor }), tenantId: tid, title: "aigap2" } })).id;
   const sharedRoom = async () => {
     const id = await convOf(who("u-m", MGR_A));
@@ -1684,6 +1684,116 @@ try {
       const pl = await prisma.aiPlan.findFirst({ where: { tenantId: tid, conversationId: cv }, select: { id: true } });
       const w = pl ? await plans.executePlan(MGR_ALL, { tenantId: tid }, pl.id, { userId: "u-m" }) : null;
       chk("AIGAP2-14.17", "แผน: ขั้นปรับแต้มเกินเพดาน = เข้าสายอนุมัติ ข้อความของขั้นบอกว่ายังไม่ได้ปรับ", w?.ok === true && w.results[0]!.note.includes("ยังไม่ได้ปรับแต้ม") && (await got(506)).length === 0 && (await reqs(506)).length === 1, w);
+    } finally {
+      if (oldSwitch === undefined) delete process.env.LEKHA_OWN_AI;
+      else process.env.LEKHA_OWN_AI = oldSwitch;
+    }
+  }
+
+  // ═════════════════════════ 15) รอบ 9 ═════════════════════════
+  console.log("── AIGAP2-15: รอบ 9 ──");
+  {
+    const own = who("u-owner", OWNER);
+    const S = near.SCHOOL!, SA = near.SHOP!;
+    const memSys = (await prisma.customer.findFirstOrThrow({ where: { tenantId: tid, memberCode: "MC-1" }, select: { memberSystemId: true } })).memberSystemId!;
+    const mk9 = (code: string, name: string, more: J = {}) => prisma.customer.create({ data: { tenantId: tid, memberSystemId: memSys, memberCode: code, name, ...more } });
+    const merge = (from: string, into: string) => prisma.customer.update({ where: { id: from }, data: { status: "MERGED", mergedIntoId: into } });
+    const gave = (customerId: string, delta?: number) => prisma.pointLedger.count({ where: { tenantId: tid, customerId, ...(delta === undefined ? {} : { delta }) } });
+    const redeemed = (customerId: string) => prisma.rewardRedemption.count({ where: { tenantId: tid, customerId } });
+    const via = async (kind: string, a: J) => { const o = await offer(own, kind, a); return { ...o, r: o.pid ? await press("u-owner", OWNER, o.pid) : null }; };
+    const payloadOf = async (pid: string) => (await prisma.aiProposal.findUniqueOrThrow({ where: { id: pid }, select: { payload: true } })).payload as J;
+
+    // ── G1 สมาชิกที่ถูกรวม/ปิดบัญชี ──
+    const keep = await mk9("KEEP-1", "คุณรวมร่าง"), gone = await mk9("GONE-1", "คุณรวมเก่า", { phone: "0855000001" });
+    await via("point_adjust", { delta: 30, memberCode: "GONE-1" });
+    let c = await offer(own, "point_adjust", { delta: 31, memberCode: "GONE-1" });
+    let c2 = await offer(own, "reward_redeem", { rewardName: "แก้วน้ำ", memberCode: "GONE-1" });
+    await merge(gone.id, keep.id);
+    let r = c.pid ? await press("u-owner", OWNER, c.pid) : null;
+    let r2 = c2.pid ? await press("u-owner", OWNER, c2.pid) : null;
+    chk("AIGAP2-15.11", "เสนอ → ร้านรวมสมาชิกเข้ากับอีกคน → กดการ์ดเดิม = ไม่ทำ บอกว่าถูกรวมแล้วให้สั่งใหม่ · ไม่ลงทั้งบัญชีที่ปิดและคนที่รับรวม (แต้มและรางวัล)", c.pid !== "" && c2.pid !== "" && [r, r2].every((x) => x?.ok === false && /ถูกรวม.*สั่งใหม่/.test(x.note)) && (await gave(gone.id, 31)) + (await gave(keep.id)) + (await redeemed(gone.id)) + (await redeemed(keep.id)) === 0, [r, r2]);
+    const byOld = [await via("point_adjust", { delta: 32, customerPhone: "0855000001" }), await via("point_adjust", { delta: 32, memberCode: "GONE-1" }), await via("reward_redeem", { rewardName: "แก้วน้ำ", memberCode: "GONE-1" })];
+    chk("AIGAP2-15.12", "สั่งด้วยเบอร์/รหัสของบัญชีที่ถูกรวมแล้ว = ไม่พบ ไม่สร้างใบ แต้มไม่ลงบัญชีที่ปิด", byOld.every((x) => x.err && x.pid === "" && x.text.includes("ไม่พบสมาชิก")) && (await gave(gone.id, 32)) === 0, byOld);
+    const live = await mk9("LIVE-1", "คุณซ้ำรวม"), dead = await mk9("DEAD-1", "คุณซ้ำรวม");
+    await merge(dead.id, live.id);
+    const one = await via("point_adjust", { delta: 33, customerName: "คุณซ้ำรวม" });
+    chk("AIGAP2-15.13", "ชื่อตรงทั้งคนที่ใช้อยู่และบัญชีที่ถูกรวมแล้ว = ได้คนที่ใช้อยู่คนเดียว ไม่ถามกลับ", one.r?.ok === true && one.card.includes("LIVE-1") && (await gave(live.id, 33)) === 1 && (await gave(dead.id)) === 0, one);
+    const shut = await mk9("SHUT-1", "คุณปิดบัญชี");
+    c = await offer(own, "point_adjust", { delta: 34, memberCode: "SHUT-1" });
+    await prisma.customer.update({ where: { id: shut.id }, data: { status: "CLOSED" } });
+    r = c.pid ? await press("u-owner", OWNER, c.pid) : null;
+    const shut2 = await via("point_adjust", { delta: 34, memberCode: "SHUT-1" });
+    chk("AIGAP2-15.14", "สมาชิกที่ปิดบัญชี (ลบข้อมูล) แล้ว = กดการ์ดเดิมไม่ทำ · เสนอใหม่ไม่พบ", c.pid !== "" && r?.ok === false && /ปิด.*สั่งใหม่/.test(r.note) && shut2.err && (await gave(shut.id)) === 0, [r, shut2]);
+    const held = await mk9("HOLD-1", "คุณพักใช้", { status: "SUSPENDED" });
+    const h = await via("point_adjust", { delta: 35, memberCode: "HOLD-1" });
+    chk("AIGAP2-15.01", "[คุม] สมาชิกที่พักใช้งาน = ปรับแต้มได้เหมือนหน้าเว็บ", h.r?.ok === true && (await gave(held.id, 35)) === 1, h);
+
+    // ── G2 ชื่อคนที่ออกไป ──
+    const RAW = "081\u200b2345678", BRK = "0812\n345\n678";
+    const leak = (s: string) => /0812|2345678|345 ?678/.test(s.replace(/[\u200b\n ]/g, "")) || /2345678/.test(s);
+    const px = await mk9("PII-1", `คุณเอ ${RAW}`), py = await mk9("PII-2", `คุณบี ${BRK}`);
+    const outs: string[] = [];
+    for (const code of ["PII-1", "PII-2"]) {
+      const a = await via("point_adjust", { delta: 40, memberCode: code });
+      const b = await via("reward_redeem", { rewardName: "แก้วน้ำ", memberCode: code });
+      outs.push(a.card, a.r?.note ?? "", b.card, b.r?.note ?? "");
+    }
+    chk("AIGAP2-15.21", "ปรับแต้ม/แลกรางวัล: เบอร์ในชื่อ (อักขระล่องหน/ขึ้นบรรทัด) ถูกปิดทั้งบนการ์ดและข้อความผล", outs.length === 8 && outs.every((x) => /คุณ(เอ|บี)/.test(x) && !leak(x)) && (await gave(px.id, 40)) + (await gave(py.id, 40)) === 2, outs);
+    const sale = await via("pos_create_sale", { lines: [{ name: tag(), qty: 1, unitPriceSatang: 1000 }], payType: "CASH", unitName: SA.name, memberId: px.id });
+    chk("AIGAP2-15.22", "เปิดบิลผูกสมาชิก: เบอร์ในชื่อถูกปิดทั้งบนการ์ดและข้อความผล", sale.r?.ok === true && [sale.card, sale.r.note].every((x) => x.includes("คุณเอ") && !leak(x)), sale);
+    const ap = await appt(near.BOOKING!.id, "CANCELLED");
+    await prisma.appointment.update({ where: { id: ap }, data: { customerName: `คุณซี ${RAW}` } });
+    const dep = await offer(own, "refund_booking_deposit", { appointmentId: ap });
+    chk("AIGAP2-15.23", "คืนมัดจำ: เบอร์ในชื่อลูกค้าถูกปิดบนการ์ด", dep.card.includes("คุณซี") && !leak(dep.card), dep);
+    const chatSys = String(((await sys.createSystem(tid, "CHAT", "แชท")) as { id: string }).id);
+    const cn = await prisma.chatChannelConnection.create({ data: { tenantId: tid, systemId: chatSys, type: "WEBCHAT", displayName: "เว็บ", externalAccountId: `ag2-${stamp}`, credentials: {} } });
+    const ct = await prisma.chatContact.create({ data: { tenantId: tid, systemId: chatSys, channel: "WEBCHAT", channelConnectionId: cn.id, externalUserId: `ag2-${stamp}`, displayName: `คุณดี ${RAW}`, customerId: px.id } });
+    const chatOne = await prisma.chatConversation.create({ data: { tenantId: tid, systemId: chatSys, channelConnectionId: cn.id, contactId: ct.id, channel: "WEBCHAT", status: "OPEN" } });
+    await (await import("@/lib/ai/secretary/access")).setAccessAsPlatform(tid, "chat", "DRAFT", "qc");
+    access = await getAccess(tid);
+    const msg = await via("send_customer_message", { conversationId: chatOne.id, body: "สวัสดีครับ" });
+    chk("AIGAP2-15.24", "ส่งข้อความถึงลูกค้า: เบอร์ในชื่อถูกปิดบนการ์ดและข้อความผล", msg.card.includes("คุณดี") && !leak(msg.card) && msg.r?.ok === true && msg.r.note.includes("คุณดี") && !leak(msg.r.note), msg);
+    const kid = tag();
+    const paid: string[] = [];
+    await prisma.schoolEnrollment.create({ data: { tenantId: tid, unitId: S.id, classId: cls[S.id]!, studentName: `น้องอี ${RAW}`, studentPhone: kid, priceSatang: 100 } });
+    paid.push((await via("school_mark_paid", { studentPhone: kid })).r?.note ?? "");
+    for (const [kind, p] of [["clinic_create_patient", { name: `คุณเอฟ ${BRK}`, phone: "1", unitName: near.CLINIC!.name }], ["queue_issue_ticket", { customerName: `คุณจี ${RAW}`, unitName: near.QUEUE!.name }]] as const) paid.push((await direct(OWNER, kind, p as J)).note);
+    chk("AIGAP2-15.25", "ข้อความผลของงานอื่นที่มีชื่อคน (ค่าเรียน ผู้ป่วย บัตรคิว): เบอร์ในชื่อถูกปิด", paid.length === 3 && paid.every((x) => /(น้องอี|คุณเอฟ|คุณจี)/.test(x) && !leak(x)), paid);
+
+    // ── G3 G4 เพดานแต้ม (เพดาน 100 + สายอนุมัติ จากข้อ 14) ──
+    const cap = await mk9("CAP-2", "คุณหัก");
+    await via("point_adjust", { delta: 5000, memberCode: "CAP-2" });
+    const reqs = () => prisma.pointAdjustRequest.count({ where: { tenantId: tid, customerId: cap.id } });
+    const STAFF_PT: M = { role: "STAFF", unitAccess: ["*"], permissions: { "point.adjust.create": true, "member.customer.read": true, "clinic.patient.create": true } };
+    c = await offer(who("u-m", MGR_ALL), "point_adjust", { delta: -200, memberCode: "CAP-2", reason: "หัก" });
+    r = c.pid ? await press("u-m", MGR_ALL, c.pid) : null;
+    c2 = await offer(who("u-s", STAFF_PT), "point_adjust", { delta: -201, memberCode: "CAP-2", reason: "หัก" });
+    r2 = c2.pid ? await press("u-s", STAFF_PT, c2.pid) : null;
+    chk("AIGAP2-15.31", "หักแต้มเกินเพดาน: ผู้จัดการ = เข้าสายอนุมัติ แต้มไม่ลด ข้อความบอกให้ดูผลที่หน้าอนุมัติ · พนักงาน = ใบคงรอ", r?.ok === true && r.note.includes("ยังไม่ได้ปรับแต้ม") && /หน้า.*อนุมัติ/.test(r.note.split("ยังไม่ได้ปรับแต้ม")[1] ?? "") && r2?.ok === false && r2.status === "PENDING" && (await reqs()) === 1 && (await gave(cap.id, -200)) + (await gave(cap.id, -201)) === 0, [r, r2]);
+    const oldSwitch = process.env.LEKHA_OWN_AI;
+    process.env.LEKHA_OWN_AI = "1";
+    try {
+      const planBy = async (uid: string, m: M, steps: { kind: string; payload: J }[]) => {
+        const cv = await convOf(who(uid, m));
+        const text = await run(who(uid, m), "propose_plan", { title: "แผน", steps: steps.map((x) => ({ summary: "x", ...x })) }, cv);
+        const row = await prisma.aiPlan.findFirst({ where: { tenantId: tid, conversationId: cv }, select: { id: true, stepsJson: true } });
+        const x = row ? await plans.executePlan(m, { tenantId: tid }, row.id, { userId: uid, confirm2x: true }) : null;
+        return { text, x, raw: (row?.stepsJson ?? []) as unknown as { payload: J }[], status: row ? (await prisma.aiPlan.findUniqueOrThrow({ where: { id: row.id }, select: { status: true } })).status : "" };
+      };
+      const n = tag();
+      let w = await planBy("u-s", STAFF_PT, [{ kind: "clinic_create_patient", payload: { name: n, phone: "1", unitName: near.CLINIC!.name } }, { kind: "point_adjust", payload: { delta: 300, memberCode: "CAP-2", reason: "x" } }]);
+      chk("AIGAP2-15.32", "[คุม] แผนที่พนักงานกดและมีขั้นปรับแต้มเกินเพดาน = ไม่เริ่มสักขั้น แผนยังรอ", w.x?.ok === false && w.x.doneCount === 0 && w.status === "PENDING" && (await prisma.patientRecord.count({ where: { tenantId: tid, name: n } })) === 0 && (await gave(cap.id, 300)) === 0, w);
+      const before = await redeemed(cap.id);
+      w = await planBy("u-owner", OWNER, [{ kind: "reward_redeem", payload: { rewardName: "แก้วน้ำ", memberCode: "CAP-2" } }]);
+      chk("AIGAP2-15.33", "[คุม] แผนแลกรางวัลที่เซิร์ฟเวอร์ตรึงแล้ว = สำเร็จ ลงสมาชิกที่เสนอ", w.x?.ok === true && (await redeemed(cap.id)) === before + 1, w);
+      // AI แนบรหัสของคนอื่นมาเอง ผ่านเครื่องมือจริง
+      const other = await prisma.reward.create({ data: { tenantId: tid, systemId: (await prisma.reward.findFirstOrThrow({ where: { tenantId: tid, name: "แก้วน้ำ" } })).systemId, name: "ของแพง", pointsCost: 4000 } });
+      const fake = { customerId: keep.id, rewardId: other.id, pointsCost: 999 };
+      w = await planBy("u-owner", OWNER, [{ kind: "point_adjust", payload: { delta: 41, memberCode: "CAP-2", customerId: keep.id } }, { kind: "reward_redeem", payload: { rewardName: "แก้วน้ำ", memberCode: "CAP-2", ...fake } }]);
+      const o1 = await offer(own, "point_adjust", { delta: 42, memberCode: "CAP-2", customerId: keep.id });
+      const o2 = await offer(own, "reward_redeem", { rewardName: "แก้วน้ำ", memberCode: "CAP-2", ...fake });
+      const ps = [w.raw[0]?.payload, w.raw[1]?.payload, o1.pid ? await payloadOf(o1.pid) : { customerId: cap.id }, o2.pid ? await payloadOf(o2.pid) : { customerId: cap.id }];
+      chk("AIGAP2-15.34", "[คุม] AI แนบ customerId/rewardId/pointsCost ของคนอื่น (แผนและใบเดี่ยว) = ไม่มีผล ใบตรึงคนและรางวัลที่เซิร์ฟเวอร์หา", w.x?.ok === true && ps.every((p) => p?.customerId === cap.id && p.rewardId !== other.id && p.pointsCost !== 999) && (await gave(keep.id)) === 0 && (await prisma.rewardRedemption.count({ where: { tenantId: tid, rewardId: other.id } })) === 0 && (await gave(cap.id, 41)) === 1, [w, o1, o2, ps]);
     } finally {
       if (oldSwitch === undefined) delete process.env.LEKHA_OWN_AI;
       else process.env.LEKHA_OWN_AI = oldSwitch;
