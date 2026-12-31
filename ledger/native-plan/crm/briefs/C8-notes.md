@@ -55,3 +55,51 @@
 ผล: หลังแก้ 20/20 · โค้ดก่อนแก้ (`4e2b1f22d` + ข้อสอบชุดนี้) 3/20 — ผ่านเฉพาะประตูแอป หน้าเว็บ และเก็บกวาด
 กวาด 73 คำขอ (ทุก op GET) ตอบ 200 = 65 · อีก 8 ตอบ 404 เพราะร้านทดสอบไม่มีข้อมูล: `records.list` `records.get` `objects.schema.get` `emails.thread.get` `sequences.get` `sequences.stats` `tracking.links.stats` และ `reports.export.get` (ตัวหลังตรวจจริงใน S2.5)
 คำอธิบาย op ไม่มีที่ใดบอกว่าช่องชื่ออาจเป็นอีเมล ⇒ ไม่แก้ `docs/api/CRM-API.md`
+
+## รอบ R1 (รีวิว `276cb548c`)
+
+กติกาชื่อเปลี่ยนเป็น: ไม่มีชื่อ หรือมี `@` ที่มีอักขระติดทั้งสองข้าง (`a@b`) = "ผู้ใช้" · "นก @สาขา2" คงเดิมทุกทาง รวมแอป — แทนที่ข้อความ "มี `@` = ผู้ใช้" ข้างบน
+
+### M1 — ข้อความที่เครื่องมือเขียนประกอบจากชื่อพนักงาน
+
+แก้จุดเดียวที่ `M/api/tools.ts visibleNames()`: ชื่อทุกแถวที่มาจากตารางพนักงานผ่าน `shownStaffName` ⇒ หัว (`publicHead`) การ์ด และการ์ดที่ถูกแก้ก่อนอนุมัติ (`summarizeCrmPayload`) ตรงกัน
+ไล่จากสคีมาของเครื่องมือเขียนทุกตัว: ที่รับรหัสพนักงานมี 11 ตัว
+
+| เครื่องมือ | ช่อง | ก่อนแก้ อีเมลอยู่ที่ |
+|---|---|---|
+| `crm_assign` `crm_set_company_owner` | `userId` | **หัวที่กลับถึง AI ภายนอก** + การ์ด |
+| `crm_create_lead` `crm_create_company` `crm_create_deal` `crm_reassign_deal` `crm_create_record` | `ownerUserId` (ดีลมี `collaboratorUserIds` ด้วย) | การ์ด |
+| `crm_set_quota` | `ownerId` | การ์ด |
+| `crm_create_assignment_rule` · `crm_log_activity` (`attendees`) | `userIds` | การ์ด |
+| `crm_update_activity` · `crm_log_activity` (`mentions`) | `mentions` | ไม่รั่ว (ช่องนี้ไม่ถูกแปลงเป็นชื่อ) |
+
+คอลัมน์ก่อนแก้: เห็นจากการรันจริงที่ `crm_assign` `crm_create_lead` `crm_create_company` · ตัวอื่นอ่านจากโค้ด (ผลรันถูกตัดท้าย) · หลังแก้ รันครบ 11 ตัว
+
+ผลข้างเคียง: คนที่อนุมัติการ์ดเห็น "ผู้ใช้" แทนอีเมล เมื่อพนักงานตั้งชื่อเป็นอีเมล
+
+### M2 — `fromName` ของจดหมายขาออก
+
+`withoutStaffEmail` ปิด `fromName` เฉพาะแถว `direction: "OUT"` และเฉพาะรูปอีเมล · ขาเข้าและชื่อร้าน ("ร้าน @ภูเก็ต") คงเดิม · บริการและหน้าเว็บไม่เปลี่ยน
+op อีเมลอื่น: รายการเธรด · ส่ง · ส่งกลุ่ม · ตั้งเวลา · ร่าง ไม่คืนช่องผู้ส่ง · `fromName` ใน `emails.userSettings.*` / `emails.routing.*` เป็นค่าที่ตั้งเองและส่งกลับมาบันทึกได้ (แทนค่า = เขียนทับของจริง) มี `crm.email.settings` คุม ⇒ ไม่แตะ
+ถ้าร้านตั้งชื่อผู้ส่งติดกันแบบ "ร้าน@ภูเก็ต" จดหมายขาออกจะแสดง "ผู้ใช้" ในคำตอบ (แยกจากอีเมลไม่ได้)
+
+### ข้อสอบ
+
+26 ข้อ: หลังแก้ 26/26 · โค้ด `8660aa7be` 22/26 (ล้ม R1.1 R1.3 R1.5 S4.1) · R1.1 ดึงรายชื่อเครื่องมือจากสคีมาสด ⇒ เครื่องมือใหม่ที่รับรหัสพนักงานแล้วไม่มีตัวอย่างในข้อสอบจะล้ม
+S4 สร้างระเบียน ลำดับ ลิงก์ และเธรดเพิ่ม: op GET ทั้ง 59 ตัวตอบ 200 (73/73 คำขอ) · ตัวที่ไม่ใช่ 200 ทำให้ S4.2 ล้ม ไม่นับว่าไม่รั่วอีก — แทนตัวเลขกวาดข้างบน
+
+### `staff-name.ts` พร้อมย้ายไปของกลาง
+
+ไม่มี import ใด ๆ · รับสตริง/อ็อบเจกต์ธรรมดา · ป้าย "ผู้ใช้" อยู่ในไฟล์
+ส่งออก: `shownStaffName(name)` · `withoutStaffEmail(value)` · `withStaffLabels(report)`
+ข้อควรรู้: `withoutStaffEmail` รู้จักชื่อช่องในคำตอบของ CRM (`ownerName` `byName` `userName` `owner` `collaborators` · แถว STAGE/CREATED · `ownerType: USER` · `direction: OUT`) — ห้องอื่นใช้ `shownStaffName` ตรง ๆ ปลอดภัยกว่า
+
+### ไม่แก้ (ผู้คุมส่งต่อ)
+
+- L3: พนักงานไร้ชื่อหลายคนใน CSV ลูกค้าเป็น "ผู้ใช้" เหมือนกัน แยกคนไม่ได้ (ตามเจตนาของใบ)
+- `src/lib/ai/tools-kanban.ts` (ผู้รับงาน และข้อความ "มีพนักงานหลายคนที่ตรง" คืน `name ?? email`)
+- `src/lib/api/payload-detail.ts:226` (โมดูลอื่นที่ใช้การ์ดเดียวกัน — ของ CRM ปิดแล้วที่ M1)
+- `emails.userSettings.get` · `emails.routing.get`
+- `src/lib/modules/member/profile.ts:413` (`name ?? email` ในข้อมูลสมาชิก 360)
+
+ด่าน R1: typecheck · fitness ผ่าน · `qc-crm-c2.11` (อีเมล/เธรดผ่าน REST) `qc-crm-native-c6` `c2b` `c2a` `qc-crm-ai-coverage` `qc-crm-c1.10` ผ่านครบ
