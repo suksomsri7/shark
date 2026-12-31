@@ -3,6 +3,7 @@
 import type { Deal, DealLine } from "./dealStore";
 import { DEAL_MAX_SATANG, satangOf } from "./format";
 import type { CrmKey } from "./strings";
+import { allowed, whyOff } from "./viewerCan";
 
 // ───────────────────────── ออกเอกสาร ─────────────────────────
 export type DocKind = "quote" | "invoice";
@@ -13,7 +14,7 @@ const TYPE = { quote: "QUOTATION", invoice: "INVOICE" } as const;
 const dead = (status: string) => status === "VOIDED" || status === "CANCELLED";
 
 export type DocState = "ok" | "has" | "voided" | "invoiced" | "noValue" | "differs";
-type Money = Pick<Deal, "docs" | "items" | "valueSatang" | "quoteDiffers">;
+type Money = Pick<Deal, "docs" | "items" | "valueSatang" | "quoteDiffers" | "can">;
 /** ดูจากชนิดเอกสารจริงใน `docs` (ไม่ดูรหัสที่ดีลชี้) — เงื่อนไขเดียวกับเซิร์ฟเวอร์ (app-view.ts quoteBeforeInvoice · deals.ts quoteCore/invoiceCore) */
 export function docState(kind: DocKind, d: Money): DocState {
   const mine = d.docs.filter((x) => x.type === TYPE[kind]);
@@ -37,11 +38,11 @@ export const docNotes = (kind: DocKind, d: Pick<Deal, "docs" | "waitingApproval"
 /** ปุ่มหลักของจอรายการสินค้า: ใบเสนอราคาก่อน · มีแล้ว/ถูกยกเลิก = ใบแจ้งหนี้ · ลูกค้าปฏิเสธใบเสนอราคา = ไม่ชวน (ยังออกได้จากเมนู ⋯) · มีครบ = ไม่มีปุ่ม */
 export function nextDoc(d: Money): { kind: DocKind; off: CrmKey | null } | null {
   const q = docState("quote", d);
-  if (q !== "has" && q !== "voided") return { kind: "quote", off: docWhy(q) };
+  if (q !== "has" && q !== "voided") return { kind: "quote", off: docWhy(q) ?? whyOff(d.can?.quote, "noRight") };
   const i = docState("invoice", d);
   const no = d.docs.filter((x) => x.type === TYPE.quote && !dead(x.status));
   if (i === "has" || (no.length && no.every((x) => x.status === "REJECTED"))) return null;
-  return { kind: "invoice", off: docWhy(i) };
+  return { kind: "invoice", off: docWhy(i) ?? whyOff(d.can?.invoice, "noRight") };
 }
 export const docLabel = (type: string): CrmKey => (type === "QUOTATION" ? "doc_QUOTATION" : type === "INVOICE" ? "doc_INVOICE" : "doc_OTHER");
 const STATUS: Record<string, CrmKey> = { DRAFT: "ds_DRAFT", AWAITING_ACCEPT: "ds_AWAITING_ACCEPT", ACCEPTED: "ds_ACCEPTED", REJECTED: "ds_REJECTED", AWAITING_PAYMENT: "ds_AWAITING_PAYMENT", PARTIAL: "ds_PARTIAL", PAID: "ds_PAID", VOIDED: "ds_CANCEL", CANCELLED: "ds_CANCEL" };
@@ -116,12 +117,16 @@ export function linesBody(d: LinesDraft): LinesBody | null {
     discountBp: end,
   };
 }
+/** ชุดที่เห็นตอนเริ่มแก้ · `rev` = รุ่นของชุดนั้น (deals.get `linesRev`) ส่งเป็น `expected` — 🔴 จับไว้ตอนเปิดแผ่น ไม่อัปเดตระหว่างแก้ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+export type LinesBase = LinesBody & { rev?: string };
 /** ชุดที่เซิร์ฟเวอร์ใช้อยู่ ในรูปเดียวกับที่ส่ง */
-export const bodyOfDeal = (d: Pick<Deal, "items" | "discountBp">): LinesBody => ({
+export const bodyOfDeal = (d: Pick<Deal, "items" | "discountBp" | "linesRev">): LinesBase => ({
   lines: d.items.map((x) => ({ name: x.name.trim().replace(/\s+/g, " "), qty: x.qty, unitPriceSatang: x.unitSatang, discountBp: x.discountBp, ...(x.productId ? { productId: x.productId } : {}), ...(x.vatBp === null ? {} : { vatRateBp: x.vatBp }), ...(x.note?.trim() ? { note: x.note.trim() } : {}) })),
   discountBp: d.discountBp,
+  ...(d.linesRev ? { rev: d.linesRev } : {}),
 });
-export const sameLines = (a: LinesBody, b: LinesBody): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** เทียบรายการ+ส่วนลด (ไม่ดูรุ่น) */
+export const sameLines = (a: LinesBody, b: LinesBody): boolean => JSON.stringify([a.lines, a.discountBp]) === JSON.stringify([b.lines, b.discountBp]);
 
 /** คำสั่งนี้แทนที่ทั้งชุด ⇒ ก่อนส่งเทียบกับของจริงที่เพิ่งอ่าน: ตรงกับที่จะส่ง = ทำไปแล้ว · ต่างจากตอนเริ่มแก้ = คนอื่นแก้ ห้ามทับ */
 export const linesStep = (x: { base: LinesBody; now: LinesBody; mine: LinesBody }): "send" | "already" | "clash" => (sameLines(x.now, x.mine) ? "already" : sameLines(x.now, x.base) ? "send" : "clash");
@@ -136,10 +141,10 @@ export function linesRisk(mine: LinesBody, now: Pick<Deal, "items" | "valueSatan
 
 declare const passed: unique symbol;
 /** ใบผ่านด่านของการบันทึก — 🔴 สร้างได้จาก saveStep ที่เดียว และ useDeal.saveLines รับเฉพาะใบนี้ ⇒ จอไม่มีทางส่งโดยไม่ผ่านด่าน */
-export type LinesGo = { readonly [passed]: true; mine: LinesBody; base: LinesBody; tried: boolean; /** ผู้ใช้เห็นหน้ายืนยันแล้วว่ามูลค่าเดิมจะหาย */ sure: boolean };
+export type LinesGo = { readonly [passed]: true; mine: LinesBody; base: LinesBase; tried: boolean; /** ผู้ใช้เห็นหน้ายืนยันแล้วว่ามูลค่าเดิมจะหาย */ sure: boolean };
 export type SaveStep = { do: "stop"; bad: CrmKey } | { do: "close" } | { do: "ask" } | { do: "send"; go: LinesGo };
 /** กดบันทึก (หรือยืนยัน) แล้วทำอะไร · `asking` = หน้ายืนยันกำลังแสดงอยู่ตอนกด · `tried` = ครั้งก่อนไม่รู้ผล */
-export function saveStep(x: { draft: LinesDraft; base: LinesBody; now: Pick<Deal, "items" | "valueSatang">; tried: boolean; asking: boolean }): SaveStep {
+export function saveStep(x: { draft: LinesDraft; base: LinesBase; now: Pick<Deal, "items" | "valueSatang">; tried: boolean; asking: boolean }): SaveStep {
   if (!endOffOk(x.draft.endOff)) return { do: "stop", bad: "badOff" };
   const mine = linesBody(x.draft);
   if (!mine) return { do: "stop", bad: "needItem" };
@@ -151,8 +156,8 @@ export function saveStep(x: { draft: LinesDraft; base: LinesBody; now: Pick<Deal
 }
 
 /** เปิดแผ่นพร้อมร่างที่ค้างจากครั้งก่อน (บันทึกล้มหลังปิดแผ่น): ของจริงยังเหมือนตอนเริ่มแก้ = คืนร่าง · ไม่งั้นเริ่มจากของจริง */
-export type LinesKept = { draft: LinesDraft; base: LinesBody };
-export function openLines(d: Pick<Deal, "items" | "discountBp">, kept?: LinesKept): { draft: LinesDraft; base: LinesBody; from: "server" | "kept" | "already" | "clash" } {
+export type LinesKept = { draft: LinesDraft; base: LinesBase };
+export function openLines(d: Pick<Deal, "items" | "discountBp" | "linesRev">, kept?: LinesKept): { draft: LinesDraft; base: LinesBase; from: "server" | "kept" | "already" | "clash" } {
   const now = bodyOfDeal(d);
   if (!kept) return { draft: draftOfLines(d), base: now, from: "server" };
   const mine = linesBody(kept.draft);
@@ -163,8 +168,9 @@ export function openLines(d: Pick<Deal, "items" | "discountBp">, kept?: LinesKep
 /** รูปที่เซิร์ฟเวอร์ใช้ปิดเบอร์/อีเมลในข้อความ (serialize.ts maskContactValue) */
 export const hasMasked = (x: string | null | undefined): boolean => !!x && /x{5,}\d{1,3}(?!\d)|\*\*\*@/i.test(x);
 /** แก้รายการได้ไหม — 🔴 คำสั่งส่งทั้งชุด: มีแถวที่ถูกปิดเบอร์ = ส่งกลับไปแล้วข้อความจริงจะหาย จึงปิดทั้งจอแก้ */
-export function linesWhy(d: Pick<Deal, "items" | "waitingApproval" | "stageId" | "stages">): CrmKey | null {
+export function linesWhy(d: Pick<Deal, "items" | "waitingApproval" | "stageId" | "stages" | "can">): CrmKey | null {
   if (d.stages.find((x) => x.id === d.stageId)?.kind !== "OPEN") return "closedLines";
+  if (!allowed(d.can?.lines)) return "cannotLines";
   if (d.waitingApproval) return "waitApproval";
   return d.items.some((x) => hasMasked(x.name) || hasMasked(x.note)) ? "hiddenLines" : null;
 }
