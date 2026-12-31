@@ -377,3 +377,26 @@ commit ที่ผ่านด่านปกติ: `ade82f6fe` `750157e77` `a
 - ไม่ได้รันซ้ำ: qc-crm-c3.9 (48/49 รอบแก้ 4) · qc-hide-own-ai และชุดแจ้งปัญหาเดิม (เขียวรอบแก้ 3) · build · exit 137: 0 ครั้ง
 
 `--no-verify` ที่เพิ่ม: `8551446ea` ข้อสอบ · `9bf5ed0ee` ตัวแก้ · commit ของรายงานนี้ (เหตุเดียวคือ F10.1)
+
+## รูป error จริงของตารางหาย (ฐานขอ · รันบน studio กับฐาน QC 31 ธ.ค.)
+**ผล: รูปตรงกับที่ `missing-table.ts` ตรวจ ไม่ต้องแก้โค้ด** · Prisma 7 + adapter-pg ใส่ `driverAdapterError.cause` มาทั้งสองรหัส
+คำสั่ง model — `deleteMany` (เดี่ยว และในธุรกรรมแบบที่ `purgeTenantRows` ใช้) · `updateMany` (เดี่ยว และคู่ใน `$transaction([])` แบบที่ทางลบบัญชีใช้) · `findMany` · `count` ได้รูปเดียวกันทั้งหมด:
+```json
+{ "code": "P2021", "meta": { "modelName": "LekhaAiTask", "driverAdapterError": { "name": "DriverAdapterError",
+  "cause": { "originalCode": "42P01", "originalMessage": "relation \"public.LekhaAiTask_qcabsent\" does not exist", "kind": "TableDoesNotExist", "table": "public.LekhaAiTask_qcabsent" } } } }
+```
+SQL ตรง — `$queryRaw` · `$executeRaw`:
+```json
+{ "code": "P2010", "meta": { "driverAdapterError": { "name": "DriverAdapterError",
+  "cause": { "originalCode": "42P01", "originalMessage": "relation \"LekhaAiTask_qcabsent\" does not exist", "kind": "TableDoesNotExist", "table": "LekhaAiTask_qcabsent" } } } }
+```
+ต่างกันแค่ P2021 มี `modelName` และชื่อตารางมี `public.` นำหน้า (ตัวตรวจตัดออกให้) · `isMissingTable(e, "LekhaAiTask")` = จริงทุกแบบ · `isMissingTable(e, "AiLesson")` = เท็จทุกแบบ
+| ข้อสอบ | ทาง | error |
+|---|---|---|
+| 6.9h | model `deleteMany` ในธุรกรรม ผ่าน `sweepPendingDeletes` จริง | จริงจากฐาน |
+| 6.9m | model `count` + `$queryRaw` (LekhaAiTask) | จริงจากฐาน |
+| 6.9u | model `count` + `$queryRaw` (AiLesson) | จริงจากฐาน |
+ตัวจำลอง (`qc-pg-fault.mts`) เปลี่ยนแค่ชื่อตารางในคำสั่งก่อนส่งถึงฐาน 42P01 จึงมาจาก Postgres และผ่าน adapter กับ Prisma จริง ไม่ได้ประกอบ object เอง · เทียบแล้วกับคำสั่งที่ไม่ผ่านการเปลี่ยนชื่อ (ตาราง `LekhaAiNoSuchTable`) ได้ P2010 รูปเดียวกัน
+ข้อจำกัด: ผูกกับ Prisma/adapter รุ่นนี้ · ถ้าอัปเกรดแล้วรูปเปลี่ยน ตัวข้ามจะไม่ทำงาน (ทิศปลอดภัย = ล้มให้เห็น) และ 6.9b 6.9h 6.9m จะแดง
+
+`--no-verify` ที่เพิ่ม: commit ของหัวข้อนี้ (เฉพาะรายงาน · เหตุเดียวคือ F10.1)
