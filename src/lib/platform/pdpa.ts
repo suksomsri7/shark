@@ -4,6 +4,7 @@
 //    (sweepPendingDeletes ลบร้าน A ต้องไม่แตะข้อมูลร้าน B)
 
 import { prisma } from "@/lib/core/db";
+import { logOps } from "@/lib/core/ops";
 import { registeredModels, scopeOf } from "@/lib/core/scope";
 import { isMissingTable } from "./missing-table";
 
@@ -44,12 +45,21 @@ export const PERSONAL_MODELS: readonly string[] = ["CalItem", "CalPref", "CalRoo
 //   ใช้กับทุกที่ในไฟล์นี้ที่แปลงแถวเป็น JSON ⇒ คอลัมน์ BigInt ที่เพิ่มในอนาคตไม่ทำให้ล้มอีก ◂
 export const pdpaJsonReplacer = (_key: string, v: unknown): unknown => (typeof v === "bigint" ? v.toString() : v);
 
+// Lekha AI (W01) ▸ ใครในทีมแพลตฟอร์มสั่งเปิด/พัก และเหตุผลภายใน = ข้อมูลของเรา ไม่ใช่ของร้าน (openedBy ก็มาจาก --by ของสคริปต์) · สถานะ เวลา รุ่นข้อความยังส่งออก ◂
+const PLATFORM_STAFF_FIELDS = ["allowedBy", "openedBy", "pausedBy", "pauseReason", "by", "reason"];
+function withoutPlatformStaff(model: string, row: Record<string, unknown>): Record<string, unknown> {
+  const cut = (v: unknown): unknown => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => !PLATFORM_STAFF_FIELDS.includes(k))) : v);
+  if (model === "LekhaAiShop") return Object.fromEntries(Object.entries(row).filter(([k]) => !PLATFORM_STAFF_FIELDS.includes(k)));
+  if (model === "AuditLog" && row.action === "platform.lekha_ai.set") return { ...row, before: cut(row.before), after: cut(row.after) };
+  return row;
+}
+
 export async function exportTenantData(tenantId: string): Promise<string> {
   const data: Record<string, unknown[]> = {};
   for (const model of tenantScopedModels().filter((m) => !PERSONAL_MODELS.includes(m) && !STAFF_QUESTION_MODELS.includes(m))) {
     try {
       const rows = await client[clientKey(model)].findMany({ where: { tenantId } });
-      if (rows.length > 0) data[model] = rows; // เก็บเฉพาะตารางที่มีข้อมูลจริง (export กระชับ)
+      if (rows.length > 0) data[model] = rows.map((r) => withoutPlatformStaff(model, r)); // เก็บเฉพาะตารางที่มีข้อมูลจริง (export กระชับ)
     } catch {
       // ตารางที่ query ไม่ได้ (เช่นยังไม่ migrate) → ข้าม ไม่ให้ทั้ง export ล้ม
     }
@@ -123,7 +133,11 @@ async function purgeTenantRows(tenantId: string): Promise<string[]> {
           await (tx as unknown as Record<string, ModelDelegate>)[clientKey(model)].deleteMany({ where: { tenantId } });
         });
       } catch (e) {
-        if (isMissingTable(e)) continue; // โค้ดขึ้นก่อน migration: ตารางยังไม่มี = ไม่มีอะไรให้ลบ (ไม่ใช่ PURGE_FAILED)
+        // เฉพาะตารางของ Lekha AI (โค้ดขึ้นก่อน migration ได้): ยังไม่มี = ไม่มีอะไรให้ลบ · ตารางอื่นหาย = ผิดปกติ ⇒ PURGE_FAILED ตามเดิม
+        if (model.startsWith("LekhaAi") && isMissingTable(e, model)) {
+          await logOps("WARN", "pdpa", `ลบร้าน: ข้ามตาราง ${model} เพราะยังไม่มีในฐาน`, { tenantId }).catch(() => {});
+          continue;
+        }
         failed.push(model); // ติด FK — child ยังไม่ถูกลบ → รอรอบถัดไป
       }
     }

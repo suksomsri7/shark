@@ -9,7 +9,6 @@ import { Prisma, type LekhaAiTask } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { isMissingTable } from "@/lib/platform/missing-table";
 import type { AiMemberActor } from "../actor";
-import { toolModuleOf, UNMAPPED_TOOL_MODULE } from "../tool-access";
 import { hasBannedWord, trainingConsentOf } from "./consent";
 import { FOCUS_TYPES, screenPattern, systemCode } from "./screen";
 
@@ -126,8 +125,10 @@ export async function finishTask(actor: AiMemberActor, id: string, r: TaskResult
   const proposalIds = ids.length ? (await db(actor).aiProposal.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((p) => p.id) : [];
   // ระบบที่แตะ: ที่ผู้เรียกบอก + อนุมานจากเครื่องมือที่จดไว้ · สะสมข้ามรอบ (ถามกลับแล้วตอบ = จบหลายครั้ง) · รหัสที่เก็บไม่ได้หรือเกินเพดาน = แถวเล่าไม่ครบว่าแตะอะไร ⇒ ห้ามใช้ฝึก
   const touched = [...new Set((r.systems ?? []).map((s) => String(s).toUpperCase()))];
+  // โหลดตอนใช้: ทะเบียนเครื่องมือลากทุกโมดูล และไฟล์นี้ถูกโหลดในทางลบบัญชี · cron · กลางธุรกรรมลบผู้ติดต่อ (LAI-6.7j)
+  const { toolModuleOf, UNMAPPED_TOOL_MODULE } = await import("../tool-access");
   const wrote = await prisma.$transaction(async (tx) => {
-    const [cur] = await tx.$queryRaw<{ systems: string[]; tools: string[] }[]>`SELECT "systems", "tools" FROM "LekhaAiTask" WHERE "id" = ${id} AND "tenantId" = ${actor.tenantId} AND "userId" = ${actor.userId} FOR UPDATE`;
+    const [cur] = await tx.$queryRaw<{ systems: string[]; tools: string[]; money: boolean; proposalIds: string[] }[]>`SELECT "systems", "tools", "money", "proposalIds" FROM "LekhaAiTask" WHERE "id" = ${id} AND "tenantId" = ${actor.tenantId} AND "userId" = ${actor.userId} FOR UPDATE`;
     const modules = (cur?.tools ?? []).map(toolModuleOf).filter((m) => m !== null); // null = เครื่องมือกลาง ไม่แตะระบบใด
     const unknown = modules.includes(UNMAPPED_TOOL_MODULE);
     const all = [...new Set([...(cur?.systems ?? []), ...touched, ...modules.filter((m) => m !== UNMAPPED_TOOL_MODULE).map((m) => m.toUpperCase())])];
@@ -143,10 +144,11 @@ export async function finishTask(actor: AiMemberActor, id: string, r: TaskResult
         reason: code(r.reason),
         answerText: r.answer?.slice(0, ANSWER_MAX) ?? null,
         askOptions: r.askOptions?.length ? r.askOptions.slice(0, 20).map((x) => String(x).slice(0, 200)) : Prisma.DbNull,
-        proposalIds,
+        // จบหลายรอบ: ข้อเสนอรวมกัน และเคยแตะเงินแล้วถือว่าแตะเงินตลอด — รอบหลังที่ไม่บอกต้องไม่ทำให้หาย
+        proposalIds: codes([...(cur?.proposalIds ?? []), ...proposalIds]),
         caseId: code(r.caseId),
         systems,
-        money: r.money === true,
+        money: cur?.money === true || r.money === true,
         finishedAt: r.kind === "ASK" ? null : new Date(),
       },
     });
@@ -226,7 +228,7 @@ export async function wipeTasksOfUser(userId: string): Promise<number> {
   try {
     return await wipeWhere({ userId });
   } catch (e) {
-    if (isMissingTable(e)) return 0;
+    if (isMissingTable(e, "LekhaAiTask")) return 0;
     throw e;
   }
 }
