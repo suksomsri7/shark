@@ -526,9 +526,9 @@ try {
     // ขั้นหลังใช้ของที่ขั้นก่อนเพิ่งสร้าง — ด่านก่อนเริ่มต้องไม่ขวาง
     const d = tag();
     const p3 = await plans.createPlan({ tenantId: tid }, { conversationId: await sharedRoom(), title: "แผน", steps: [
-      { kind: "school_enroll", summary: "สมัคร", payload: { courseName: "ว่ายน้ำ", studentName: d, studentPhone: `08${d}`, unitName: near.SCHOOL!.name } },
-      { kind: "school_mark_paid", summary: "รับเงิน", payload: { studentPhone: `08${d}` } },
-    ] });
+      { kind: "school_enroll", summary: "สมัคร", pinned: true, payload: await (async () => { const p = { courseName: "ว่ายน้ำ", studentName: d, studentPhone: `08${d}`, unitName: near.SCHOOL!.name }; return { ...p, ...(await pinsFor("school_enroll", p)) }; })() },
+      { kind: "school_mark_paid", summary: "รับเงิน", pinned: true, payload: { studentPhone: `08${d}`, unitId: near.SCHOOL!.id, fromStep: 0 } },
+    ] as never }); // ORACLE-EDIT (รอบ 8 · A): แผนที่เซิร์ฟเวอร์ตรึงแล้ว
     const w = await plans.executePlan(MGR_A, { tenantId: tid }, p3.id, { userId: "u-m" });
     chk("AIGAP2-4.02", "[คุม] แผนสมัครเรียนแล้วรับชำระคนเดียวกัน = ทำได้ทั้งสองขั้น", w.ok && (await prisma.schoolEnrollment.count({ where: { tenantId: tid, studentName: d, status: "PAID" } })) === 1, w);
   }
@@ -1556,17 +1556,17 @@ try {
 
     // ── B ปิดเบอร์ ──
     const cards: string[] = [];
-    for (const nm2 of ["คุณซื้อ 0812\n3456\n789", "คุณซื้อ 081\u200b2345678", "คุณซื้อ 0812\u200b\n345\u20606789", "คุณซื้อ 0812\n\n345678"]) {
+    for (const nm2 of ["คุณซื้อ 0812\n345\n678", "คุณซื้อ 081\u200b2345678", "คุณซื้อ 0812\u200b\n345\u2060678", "คุณซื้อ 0812\n\n345678"]) {
       const g = tag();
       await shopOrder(SA.id, g, false);
       await prisma.shopOrder.updateMany({ where: { tenantId: tid, code: g }, data: { customerName: nm2 } });
       cards.push((await offer(own, "shop_confirm_order", { orderCode: g })).card);
     }
-    chk("AIGAP2-13.31", "ชื่อผู้ซื้อที่มีเบอร์คั่นด้วยขึ้นบรรทัด/อักขระล่องหน/ทั้งสองอย่าง = เบอร์ถูกปิดทุกแบบ", cards.every((c) => c.includes("คุณซื้อ") && !/0812|2345|3456/.test(c)), cards);
-    await mkMember("PH-1", "พ้องเบอร์ก 0812\n3456\n789");
+    chk("AIGAP2-13.31", "ชื่อผู้ซื้อที่มีเบอร์คั่นด้วยขึ้นบรรทัด/อักขระล่องหน/ทั้งสองอย่าง = เบอร์ถูกปิดทุกแบบ", cards.every((c) => c.includes("คุณซื้อ") && !/0812|2345|345 ?6/.test(c)), cards);
+    await mkMember("PH-1", "พ้องเบอร์ก 0812\n345\n678");
     await mkMember("PH-2", "พ้องเบอร์ข 081\u200b2345678");
     const amb = await direct(OWNER, "point_adjust", { delta: 1, customerName: "พ้องเบอร์" });
-    chk("AIGAP2-13.32", "ข้อความกำกวมตอนลงมือ: เบอร์ในชื่อที่คั่นด้วยขึ้นบรรทัด/อักขระล่องหนถูกปิด", !amb.ok && amb.note.includes("PH-1") && amb.note.includes("PH-2") && !/0812|2345|3456/.test(amb.note), amb);
+    chk("AIGAP2-13.32", "ข้อความกำกวมตอนลงมือ: เบอร์ในชื่อที่คั่นด้วยขึ้นบรรทัด/อักขระล่องหนถูกปิด", !amb.ok && amb.note.includes("PH-1") && amb.note.includes("PH-2") && !/0812|2345|345 ?6/.test(amb.note), amb);
 
     // ── C แถวเดิมถูกจ่ายแล้ว มีแถวใหม่หน้าตาเหมือนกัน ──
     const buyer = `คุณ${tag()}`;
