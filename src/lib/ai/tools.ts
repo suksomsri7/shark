@@ -42,8 +42,9 @@ import { inventoryReadTools } from "./tools-inventory";
 import { bookingWriteTools } from "./tools-write-booking"; // MCP batch B ▸ เสนอ (ข้อเสนอให้คนกด) ◂
 import { chatWriteTools, meetingWriteTools } from "./tools-write-chat";
 import { miscWriteTools } from "./tools-write-misc";
-import { chooseUnit, createProposal, isKnownKind as isKnownKindName, enrollTarget, maskName, memberTarget, NO_POINT_REASON, proposerRow, rewardTarget, UNIT_KINDS, UnitNotChosen, type MemberKey, type PointKind, type ProposalKind, type ProposerRow, type RowTool } from "./proposals";
+import { chooseUnit, createProposal, isKnownKind as isKnownKindName, enrollTarget, memberTarget, NO_POINT_REASON, proposerRow, rewardTarget, saleMemberProblem, saleMemberRow, tableTarget, UNIT_KINDS, UnitNotChosen, type MemberKey, type PointKind, type ProposalKind, type ProposerRow, type RowTool } from "./proposals";
 import type { MemberMatch } from "@/lib/modules/point/service"; // AIGAP2 ◂
+import { maskName } from "./mask-name"; // AIGAP2 ◂
 import { chatSendBodyMax } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import { createPlan, MAX_STEPS } from "./plans";
@@ -177,7 +178,8 @@ async function searchMembers(actor: AiActor, tenantId: string, query: string, ta
     }
     rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
-  return rows.slice(0, take).map(({ phone, ...c }) => ({
+  // AIGAP2 ▸ บัญชีที่ถูกรวม/ปิดแล้วไม่ใช่ตัวเลือก (id นี้ถูกส่งต่อเป็น memberId ของบิล) — นิยามเดียวกับ matchCustomers ของแต้ม/รางวัล ◂
+  return rows.filter((c) => c.status !== "MERGED" && c.status !== "CLOSED").slice(0, take).map(({ phone, ...c }) => ({
     ...c,
     name: c.name && strangers.has(c.id) ? maskContactText(c.name) : c.name,
     phoneMasked: phone || strangers.has(c.id) ? maskStrangerPhone(phone) : null, // คนสาขาอื่นที่ไม่มีเบอร์ = ปิดหมด (ไม่บอกว่าไม่มี)
@@ -572,12 +574,14 @@ async function proposeRow(ctx: ToolCtx, kind: RowTool, payload: Record<string, u
   return "error" in r ? r.error : propose(ctx, kind, r.summary, full);
 }
 
-/** สมาชิกที่จะผูกกับบิล — ต้องเป็นของร้านนี้และผู้เสนอมองเห็น (ตัวกรองเดียวกับ customer_search) · ไม่ใช่ = null */
-async function saleMember(ctx: ToolCtx, memberId: string): Promise<{ id: string; name: string | null } | null> {
-  const cust = await prisma.customer.findFirst({ where: { id: memberId, tenantId: ctx.tenantId }, select: { id: true, name: true, memberSystemId: true } });
-  return cust && (await visibleMembers(ctx.actor, ctx.tenantId, [cust])).length > 0 ? cust : null;
-}
 const NO_SALE_MEMBER = JSON.stringify({ error: "ไม่พบสมาชิกคนนี้ในร้าน", suggestion: "ค้นด้วย customer_search แล้วใช้ id ที่ได้" });
+/** สมาชิกที่จะผูกกับบิล — ของร้านนี้ ผู้เสนอมองเห็น (ตัวกรองเดียวกับ customer_search) และหน้าขายยอมให้ผูก (`saleMemberProblem`) · ไม่ได้ = JSON ของ error */
+async function saleMember(ctx: ToolCtx, memberId: string): Promise<{ row: { id: string; name: string | null } } | { error: string }> {
+  const row = await saleMemberRow(ctx.tenantId, memberId);
+  if (!row || row.status === "MERGED" || row.status === "CLOSED" || (await visibleMembers(ctx.actor, ctx.tenantId, [row])).length === 0) return { error: NO_SALE_MEMBER };
+  const why = saleMemberProblem(row);
+  return why ? { error: JSON.stringify({ error: why, suggestion: "เปิดบิลแบบไม่ผูกสมาชิก หรือให้ผู้ดูแลสมาชิกปลดระงับก่อน" }) } : { row };
+}
 
 type SaleLine = { name: string; qty: number; unitPriceSatang: number };
 /** บรรทัดขายที่ตรวจและปัดเป็นจำนวนเต็มแล้ว (ค่าเดียวกับที่ dispatch บันทึก) — ผิด = JSON ของ error · ใช้ทั้งเครื่องมือเดี่ยวและแผน */
@@ -641,6 +645,7 @@ const PINS_OF: Readonly<Record<string, readonly string[]>> = {
   pos_create_sale: [UNIT_UNPICKED],
   point_adjust: ["customerId"],
   reward_redeem: ["customerId", "rewardId", "pointsCost"],
+  restaurant_close_bill: ["tableId", "sessionId", "totalSatang"],
 };
 const pinsOf = (kind: string): readonly string[] => [...(ROW_TOOLS.has(kind) || Object.prototype.hasOwnProperty.call(UNIT_KINDS, kind) ? ["unitId"] : []), ...(PINS_OF[kind] ?? [])];
 /**
@@ -693,6 +698,19 @@ async function pinMember(ctx: ToolCtx, kind: PointKind, payload: Record<string, 
     return { summary: `${points ? "ปรับแต้ม" : "แลกรางวัล"} ${factLine(facts)}`, facts };
   } catch (e) {
     if (e instanceof UnitNotChosen) return fail(e.message);
+    throw e;
+  }
+}
+
+/** AIGAP2 ▸ ปิดบิลโต๊ะ (ใบเดี่ยวและขั้นของแผน · เลือกสาขาแล้ว): หาโต๊ะและบิลที่ค้างตั้งแต่ตอนเสนอ แล้วตรึงโต๊ะ/รอบบิล/ยอด — การ์ดเขียนชื่อโต๊ะจริงและยอดจริง ◂ */
+async function pinTable(ctx: ToolCtx, payload: Record<string, unknown>): Promise<{ error: string } | { summary: string; facts: Fact[] }> {
+  try {
+    const { table, session, totalSatang } = await tableTarget(ctx.tenantId, String(payload.unitId), payload);
+    Object.assign(payload, { tableName: table.name, tableId: table.id, sessionId: session.id, totalSatang });
+    const facts: Fact[] = [{ label: "ยอด", value: `${bahtText2(totalSatang)} บาท` }, { label: "รับเงินทาง", value: PAY_TH[String(payload.payMethod)] ?? PAY_TH.CASH! }, await unitFact(ctx, payload.unitId), { label: "โต๊ะ", value: factValue(table.name) }];
+    return { summary: `ปิดบิลโต๊ะ ${factLine(facts)}`, facts };
+  } catch (e) {
+    if (e instanceof UnitNotChosen) return { error: JSON.stringify({ error: e.message }) };
     throw e;
   }
 }
@@ -755,13 +773,15 @@ async function pinPlanSteps(ctx: ToolCtx, steps: PlanStepDraft[]): Promise<strin
       const sale = saleLines(st.payload.lines);
       if ("error" in sale) return sale.error;
       st.payload.lines = sale.lines;
-      if (st.payload.memberId !== undefined && !(await saleMember(ctx, String(st.payload.memberId)))) return NO_SALE_MEMBER;
+      const cust = st.payload.memberId === undefined ? null : await saleMember(ctx, String(st.payload.memberId));
+      if (cust && "error" in cust) return cust.error;
     }
     const bad = await pinUnit(ctx, st.kind as ProposalKind, st.payload, true);
     if (bad) return bad;
     if (st.kind === "restaurant_close_bill") {
-      if (!String(st.payload.tableName ?? "").trim()) return JSON.stringify({ error: "ต้องระบุหมายเลข/ชื่อโต๊ะ" });
-      tell([{ label: "รับเงินทาง", value: PAY_TH[String(st.payload.payMethod)] ?? PAY_TH.CASH! }, { label: "ยอด", value: "ตามรายการที่ค้างทั้งโต๊ะตอนลงมือ" }, await unitFact(ctx, st.payload.unitId), { label: "โต๊ะ", value: factValue(st.payload.tableName) }]);
+      const r = await pinTable(ctx, st.payload);
+      if ("error" in r) return r.error;
+      tell(r.facts);
     }
   }
   return null;
@@ -1472,8 +1492,9 @@ const posCreateSale: AiTool = {
     const memberId = String(a.memberId ?? "").trim();
     let memberLabel = "";
     if (memberId) {
-      const cust = await saleMember(ctx, memberId);
-      if (!cust) return NO_SALE_MEMBER;
+      const found = await saleMember(ctx, memberId);
+      if ("error" in found) return found.error;
+      const cust = found.row;
       payload.memberId = cust.id;
       memberLabel = ` · ผูกสมาชิก ${personValue(cust.name?.trim() || "สมาชิก")}`;
     }
@@ -2784,12 +2805,12 @@ const restaurantCloseBill: AiTool = {
   def: {
     name: "restaurant_close_bill",
     description:
-      "เสนอปิดบิล (เช็คบิล) โต๊ะร้านอาหารที่เปิดอยู่ (ยังไม่ทำทันที — สร้างข้อเสนอให้ผู้ใช้ยืนยัน 2 ชั้นก่อน เพราะสร้างธุรกรรมเงินและปิดโต๊ะ) · ระบุ tableName (หมายเลข/ชื่อโต๊ะ เช่น A1 หรือ 'โต๊ะ 5') · payMethod (CASH=เงินสด ค่าเริ่มต้น / TRANSFER=โอน / PROMPTPAY=พร้อมเพย์) · unitName ถ้ามีหลายสาขา · ยอดคิดตามบิลที่ค้างทั้งหมด",
+      "เสนอปิดบิล (เช็คบิล) โต๊ะร้านอาหารที่เปิดอยู่ (ยังไม่ทำทันที — สร้างข้อเสนอให้ผู้ใช้ยืนยัน 2 ชั้นก่อน เพราะสร้างธุรกรรมเงินและปิดโต๊ะ) · ระบุ tableName (หมายเลข/ชื่อโต๊ะ เช่น A1 หรือ 'โต๊ะ 5') · payMethod (CASH=เงินสด ค่าเริ่มต้น / TRANSFER=โอน / PROMPTPAY=พร้อมเพย์) · unitName ถ้ามีหลายสาขา · ยอดคิดตามบิลที่ค้างทั้งหมดตอนเสนอ (สั่งเพิ่มหลังเสนอ = ต้องเสนอใหม่)",
     parameters: {
       type: "object",
       properties: {
         unitName: { type: "string", description: "ชื่อเต็มตรงตัวของร้าน/สาขา (ต้องระบุเมื่อมีหลายสาขา)" },
-        tableName: { type: "string", description: "หมายเลข/ชื่อโต๊ะ เช่น A1, โต๊ะ 5 (จับคู่บางส่วนได้)" },
+        tableName: { type: "string", description: "หมายเลข/ชื่อโต๊ะ เช่น A1, โต๊ะ 5 (ชื่อตรงตัวก่อน · ตรงบางส่วนหลายโต๊ะ = ให้ระบุใหม่)" },
         payMethod: { type: "string", enum: ["CASH", "TRANSFER", "PROMPTPAY"], description: "วิธีชำระเงิน (ค่าเริ่มต้นเงินสด)" },
       },
       required: ["tableName"],
@@ -2809,8 +2830,8 @@ const restaurantCloseBill: AiTool = {
     if (unitName) payload.unitName = unitName;
     const bad = await pinUnit(ctx, "restaurant_close_bill", payload, true); // AIGAP2 ▸ ใบที่ไม่มีสาขากดไม่ผ่านอยู่แล้ว ⇒ บอกตั้งแต่ตอนเสนอ ◂
     if (bad) return bad;
-    const payLabel = payMethod === "TRANSFER" ? "โอน" : payMethod === "PROMPTPAY" ? "พร้อมเพย์" : "เงินสด";
-    return propose(ctx, "restaurant_close_bill", `${card`ปิดบิลโต๊ะ "${tableName}" (${payLabel})`}${atUnit(unitName)}`, payload);
+    const r = await pinTable(ctx, payload); // AIGAP2 ◂
+    return "error" in r ? r.error : propose(ctx, "restaurant_close_bill", r.summary, payload);
   },
 };
 

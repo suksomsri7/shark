@@ -195,7 +195,7 @@ export function kindAccessKeysOf(kind: string): KindAccess[] {
  *   `courseId` `classId` `priceSatang` = การสมัครเรียนที่การ์ดแสดง · `fromStep` = แถวที่ขั้นนั้นของแผนเดียวกันจะสร้าง ◂
  */
 export const UNIT_UNPICKED = "unitUnpicked";
-export const SERVER_PINS: readonly string[] = ["unitId", "orderId", "enrollmentId", "courseId", "classId", "priceSatang", "fromStep", "customerId", "rewardId", "pointsCost", UNIT_UNPICKED];
+export const SERVER_PINS: readonly string[] = ["unitId", "orderId", "enrollmentId", "courseId", "classId", "priceSatang", "fromStep", "customerId", "rewardId", "pointsCost", "tableId", "sessionId", "totalSatang", UNIT_UNPICKED];
 /**
  * AIGAP2 ▸ งานเงิน/แต้มที่ใบต้องมีรหัสแถวที่เซิร์ฟเวอร์ตรึงตอนเสนอ — ไม่มี = ใบที่เสนอก่อนขึ้นระบบ (หรือจากเครื่องรุ่นเก่าระหว่างสลับรุ่น):
  *   การ์ดไม่ได้บอกว่าแถว/สาขาไหน การหาใหม่ตามสิทธิ์คนกดจึงลงผิดสาขา/ผิดคนได้ ⇒ ปฏิเสธ คง PENDING ให้สั่งใหม่ ·
@@ -204,7 +204,7 @@ export const SERVER_PINS: readonly string[] = ["unitId", "orderId", "enrollmentI
 const CARD_PINS: Readonly<Record<string, readonly string[]>> = {
   shop_confirm_order: ["unitId"],
   shop_refund_order: ["unitId"],
-  restaurant_close_bill: ["unitId"],
+  restaurant_close_bill: ["unitId", "tableId", "sessionId"],
   pos_create_sale: ["unitId"],
   ticket_mark_paid: ["orderId"],
   school_mark_paid: ["enrollmentId"],
