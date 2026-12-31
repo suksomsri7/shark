@@ -87,6 +87,36 @@ try {
     chk("C9-T1.7", "เครื่องมือที่ส่งถึงลูกค้าทุกตัวยืนยันสองชั้น", two.length === 0, two.join(" "));
   }
 
+  // ════════════════════════════ 5 คำใบ้ตรงกับช่องที่มีจริง ════════════════════════════
+  {
+    const infos = ct.crmToolInfos() as Any[]; const names = new Set(infos.map((t) => t.name as string));
+    const propsOf = (t: Any) => Object.keys(t.parameters.properties ?? {});
+    /** ประโยคที่อ้างความสามารถของตัวเอง: ตัดประโยคปฏิเสธและประโยคที่ชี้ไปเครื่องมืออื่น */
+    const claims = (t: Any) => String(op(t.opId).tool.hint ?? "").split(/(?<=[.;:])\s+/).filter((x) => !/\b(not|no|never|cannot|without)\b/i.test(x) && ![...x.matchAll(/crm_[a-z0-9_]+/g)].some((m) => m[0] !== t.name)).join(" ");
+    /** คำในคำใบ้ → ช่องที่ต้องมีใน input (เครื่องมือเขียน) */
+    const VOCAB: [RegExp, RegExp][] = [
+      [/\bowner\b/i, /^(ownerUserId|userId)$/], [/\baddress\b/i, /address/i], [/\bon a channel\b|\bper channel\b/i, /channel/i], [/\blifecycle\b/i, /lifecycle/i],
+      [/\bfor a contact\b|\bor a contact\b/i, /contactId/], [/\bgiven record\b/i, /^(recordId|contactId|dealId|companyId|activityId)$/], [/\btags?\b/i, /^(tags|add|remove)$/], [/\bclose date\b/i, /^expectedCloseAt$/], [/\bprobability\b/i, /^probability/], [/\btax id\b/i, /^taxId$/],
+    ];
+    const over = (list: Any[]) => list.flatMap((t) => VOCAB.filter(([w, p]) => w.test(claims(t)) && !propsOf(t).some((k) => p.test(k))).map(([w]) => `${t.name}: ${w.source}`));
+    const SIX = ["crm_update_deal", "crm_update_company", "crm_set_contact_opt_out", "crm_set_lead_status", "crm_enroll_sequence", "crm_automation_dry_run"];
+    const six = over(infos.filter((t) => SIX.includes(t.name)));
+    chk("C9-T5.1", "คำใบ้ของ 6 ตัวไม่เอ่ยช่องที่ไม่มีใน input", SIX.every((n) => names.has(n)) && six.length === 0, six.join(" · "));
+    const rest = over(infos.filter((t) => t.write && !SIX.includes(t.name) && !["crm_convert", "crm_import_contacts", "crm_issue_quotation", "crm_issue_invoice"].includes(t.name)));
+    chk("C9-T5.2", "คำใบ้ของเครื่องมือเขียนตัวอื่นไม่เอ่ยช่องที่ไม่มีใน input", rest.length === 0, rest.join(" · "));
+    const ghost = infos.flatMap((t) => [...JSON.stringify([op(t.opId).tool.hint, t.parameters]).matchAll(/crm_[a-z0-9_]+/g)].map((m) => m[0]).filter((n) => !names.has(n)).map((n) => `${t.name} → ${n}`));
+    chk("C9-T5.3", "ทุกเครื่องมือที่คำใบ้อ้างถึงมีจริง", ghost.length === 0, ghost.join(" · "));
+    // ทุกรหัสใน path: เครื่องมือที่คำใบ้บอกให้ไปหา ต้องเป็นตัวอ่านที่คืนของชนิดนั้น · crm_search คืนแค่ลูกค้า/บริษัท/ดีล
+    const pathArg = infos.flatMap((t) => propsOf(t).map((k) => [t, k, String(t.parameters.properties[k]?.description ?? "")] as const).filter(([, k, d]) => /find it with/.test(d) || /^(sequenceId|enrollmentId|stageId|pipelineId|commissionId)$/.test(k) && op(t.opId).path.includes("{id}") && d !== ""));
+    const wrong = pathArg.filter(([, k, d]) => /crm_search/.test(d) && !/^(contactId|companyId|dealId)$/.test(k)).map(([t, k]) => `${t.name}.${k}`);
+    const enrollHint = String(op("sequences.enroll").tool.hint);
+    chk("C9-T5.4", "รหัสที่ crm_search หาไม่ได้ ไม่ถูกบอกให้หาด้วย crm_search (ทั้งคำใบ้ของช่องและคำใบ้ของ crm_enroll_sequence)", pathArg.length > 20 && wrong.length === 0 && !/crm_search/.test(enrollHint) && /crm_sequences\b/.test(enrollHint), { n: pathArg.length, wrong, enrollHint });
+    const merge = infos.filter((t) => /propos\w* a merge/i.test(t.description)).map((t) => t.name);
+    chk("C9-T5.5", "ไม่มีคำใบ้ชวนเสนอรวมคนซ้ำ (ไม่มีเครื่องมือรวม)", merge.length === 0, merge.join(" "));
+    const ascii = infos.filter((t) => /[^\x20-\x7E]/.test(t.description + JSON.stringify(t.parameters))).map((t) => t.name);
+    chk("C9-T5.6", "คำอธิบายเครื่องมือเป็นอังกฤษล้วนตามกติกา", ascii.length === 0, ascii.join(" "), "MINOR");
+  }
+
   // ═══ ร้าน · คน · ข้อมูล ═══
   const { createSystem } = (await import("@/lib/modules/system/service" as string)) as Any;
   const contacts = (await import("@/lib/modules/crm/contacts" as string)) as Any;

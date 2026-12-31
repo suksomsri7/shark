@@ -67,7 +67,7 @@ const get = defineCrmOp({
   path: "/companies/{id}",
   kind: "read",
   action: "crm.company.read",
-  summary: "One company in full: details, contacts and their roles, deals, documents, custom fields and timeline. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged).",
+  summary: "One company in full: details, contacts and their roles, deals, documents and timeline. Custom field values are not in the answer. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged).",
   label: "บริษัท 360",
   tool: { name: "crm_company_360", hint: "Use to read everything about one company (people, open deals, money owed) before answering." },
   test: "C1.10-X1.1",
@@ -129,7 +129,7 @@ const update = defineCrmOp({
   action: "crm.company.update",
   summary: "Change a company's details or custom fields. A tax id that belongs to another company fails with 409.",
   label: "แก้ไขบริษัท",
-  tool: { name: "crm_update_company", hint: "Use to correct a company's name, tax id, address, industry or other fields by its id. Needs a human to confirm." },
+  tool: { name: "crm_update_company", hint: "Use to correct a company's name, tax id, phone, e-mail, website, industry, note or custom fields by its id. There is no address field. For the owner use crm_set_company_owner. Needs a human to confirm." },
   input: z.object({ name: optText(200), ...body }).strict(),
   test: "C1.10-S4.3",
   async handler({ actor, params, input }) {
@@ -216,7 +216,7 @@ const duplicates = defineCrmOp({
   action: "crm.company.merge",
   summary: "Pairs of companies that look like the same business (tax id, e-mail domain or name).",
   label: "บริษัทที่อาจซ้ำ",
-  tool: { name: "crm_company_duplicates", hint: "Use to list likely duplicate companies before proposing a merge." },
+  tool: { name: "crm_company_duplicates", hint: "Use to list likely duplicate companies. No tool can merge them: a person merges them on the CRM web page." },
   input: z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }).strict(),
   test: "C1.10-X2.1",
   async handler({ actor, input }) {

@@ -71,3 +71,40 @@
 ข้อเสนอที่ค้างอยู่ก่อนขึ้นรุ่นนี้เก็บ `risk` NORMAL ไว้ในแถว จึงยังกดครั้งเดียวจนหมดอายุ (24 ชม.)
 
 `ledger/wo-notes/CRM-AI-coverage.md` สร้างใหม่ด้วยตัวสร้าง: บรรทัดสรุป (เขียน 47→45 · สองชั้น 4→6) · แถว `emails.send` · แถว `sequences.enroll`
+
+## ข คำใบ้ให้ตรงโค้ด (ไม่เพิ่มความสามารถ)
+
+ตัวเขียนคู่มือเข้าใจถูกทั้ง 6 ข้อ
+
+| เครื่องมือ | เดิมบอกว่า | ของจริง (ที่ตรวจ) | แก้เป็น |
+|---|---|---|---|
+| `crm_update_deal` | เปลี่ยน owner | ไม่มีช่อง (`ops/deals.ts` input) | บอกช่องจริง · owner → `crm_reassign_deal` · ขั้น → `crm_move_deal` |
+| `crm_update_company` | แก้ address | ไม่มีช่อง (`ops/companies.ts` body) | บอกว่าไม่มีช่องที่อยู่ · ผู้ดูแล → `crm_set_company_owner` |
+| `crm_set_contact_opt_out` | ต่อช่องทาง | ธงเดียวทุกช่องทาง (`contacts.ts` setOptOut) | ทุกช่องทาง · รายช่องทาง → `crm_set_contact_consent` |
+| `crm_set_lead_status` | ตั้ง lifecycle ด้วย | เขียน `leadStatus` อย่างเดียว | บอกว่าไม่เปลี่ยน lifecycle |
+| `crm_enroll_sequence` | หาลำดับด้วย `crm_search` | ค้นได้แค่ลูกค้า/บริษัท/ดีล | `crm_sequences` |
+| `crm_automation_dry_run` | กับเรคคอร์ดที่เลือก | ลองร่างกฎกับข้อมูลย้อนหลัง | ตามจริง |
+
+พบเพิ่มจากการไล่ทั้ง 98 ตัว
+
+| เครื่องมือ | ไม่ตรงอย่างไร | แก้ |
+|---|---|---|
+| ช่องรหัสใน path ของทุกเครื่องมือ (`tools.ts`) | บอกให้หาทุกรหัสด้วย `crm_search` ทั้งที่หาได้แค่ 3 ชนิด | บอกเครื่องมือที่ถูกต่อชนิด · `tab` บอกค่าที่ใช้ได้ |
+| `crm_contact_duplicates` `crm_company_duplicates` | "ก่อนเสนอรวม" ทั้งที่ไม่มีเครื่องมือรวม | คนรวมเองบนหน้าเว็บ CRM |
+| `crm_list_activities` | กรองตาม owner | มีแค่ `scope` mine/team |
+| `crm_sequence_stats` | บอกจำนวนที่ตอบกลับ | ไม่นับการตอบกลับ |
+| `crm_stop_sequence` | ไม่บอกว่าไม่มีทางหารหัสการลงทะเบียน | บอก |
+| `crm_quota_board` | มี gap | คืนเป้า ยอด ร้อยละ |
+| `crm_create_tracking_link` | ลิงก์ของลูกค้าคนหนึ่ง | ไม่มีช่องผูกลูกค้า |
+| `crm_scoring_rules` | "ก่อนเสนอแก้" | มีแค่เพิ่มกฎ |
+| `crm_draft_email` | เตรียมข้อความให้ | เนื้อความว่างเว้นแต่เลือกแม่แบบ · บอก `crm_send_email` แทน path REST |
+| `crm_email_thread` `crm_pipeline_summary` `crm_add_stage` | คำอธิบายชี้ path/ชื่อ op ของ REST | เพิ่มชื่อเครื่องมือที่ทำได้ |
+| `crm_deal_360` `crm_company_360` (คำอธิบาย op) | บอกว่าคืนค่าฟิลด์กำหนดเอง | ไม่คืน (`Deal360` · `Company360`) ⇒ แก้ `docs/api/CRM-API.md` ด้วย |
+
+## ข้อค้นพบ (ไม่ได้แก้)
+
+1. ข้อความถามรอบสองของข้อเสนอสองชั้นพูดว่า "ลบข้อมูลถาวร" (`lib/ai/proposals.ts` executeProposal) ซึ่งไม่ตรงกับการส่งอีเมล · มีอยู่แล้วกับตั้งเวลา/เชิญพอร์ทัล — คำขอถึงฐาน
+2. `lib/ai/secretary/kind-class.ts` ตั้ง `cancels = destructive` ⇒ ใบส่งอีเมลถูกจัดเป็น "ลบ/ยกเลิก" ในกล่องอนุมัติ (ตั้งเวลาเป็นอยู่แล้ว) — คำขอถึงฐาน
+3. เครื่องมืออ่านค่าฟิลด์กำหนดเองของดีล/บริษัทไม่มี ทั้งที่แก้ได้ด้วย `crm_update_deal` / `crm_update_company`
+4. ไม่มีเครื่องมือดูรายชื่อการลงทะเบียนในลำดับ ⇒ `crm_stop_sequence` ใช้ได้เฉพาะเมื่อคนให้รหัสมา
+5. ขั้นของลำดับรับ `templateId` แต่ตอนส่งใช้ `subject`/`body` ของขั้นเท่านั้น (`sequences.ts:1632`)
