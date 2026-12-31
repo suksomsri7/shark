@@ -401,8 +401,8 @@ await test("R2-2 เซิร์ฟเวอร์ไม่ส่งช่อง
 });
 await test("R2-3 เปิดการ์ดไว้ตอนที่ยังบันทึกได้ แล้วกลายเป็นไม่ได้: กดบันทึก = คำของเซิร์ฟเวอร์ยังอ่านได้หลังจอโหลดใหม่ (แผ่นปิดเพราะทำไม่ได้แล้ว คำย้ายไปอยู่บนแถบ) · คำขอเดียว · แถวหาย (ไทย/อังกฤษ)", async () => {
   for (const [lang, want] of [["th", HR], ["en", HR_EN]]) {
-    db = memoryDb(seed()); useDb(db); as("u2", lang); net.asked = []; await card(); await askTpl("ชุดสาม"); row("k1").sourceKey = "hrleave:l1"; await V.tap("kanban.board-menu.save"); await settle(250);
-    eq([V.has("kanban.board-menu.name"), writes(), tpls()], [false, ["POST /cards/k1/card-templates"], 0], `แผ่นปิด ${lang}`); onBar(want); noBlame(); hasnt(V.text(), lang === "th" ? "บันทึกแม่แบบ “" : "Saved the template", "ไม่อ้างว่าสำเร็จ"); eq(await menuUp(), false, "แถวหาย"); await wipe();
+    db = memoryDb(seed()); useDb(db); as("u2", lang); net.asked = []; const k = await card(); await askTpl("ชุดสาม"); row("k1").sourceKey = "hrleave:l1"; await V.tap("kanban.board-menu.save"); await settle(250);
+    eq([V.has("kanban.board-menu.name"), writes(), tpls()], [false, ["POST /cards/k1/card-templates"], 0], `แผ่นปิด ${lang}`); onBar(want); eq(k.v.bar.long, true, "คำอังกฤษยาวเกินสามบรรทัดที่จอ 360"); noBlame(); hasnt(V.text(), lang === "th" ? "บันทึกแม่แบบ “" : "Saved the template", "ไม่อ้างว่าสำเร็จ"); eq(await menuUp(), false, "แถวหาย"); await wipe();
   }
 }, "new");
 await test("R2-4 โหลดใหม่ไม่ได้หลัง 409 = คำอยู่ในแผ่นต่อ แล้วขึ้นแถบเมื่อโหลดได้ · ผู้ใช้อ่านแล้วปิดแผ่นเอง = ไม่บอกซ้ำ · ปิดแผ่นก่อนคำตอบมา = แถบบอกครั้งเดียว · จอโหลดเจอเองโดยไม่ได้กด = แผ่นปิดเฉย ๆ ไม่มีคำ", async () => {

@@ -101,7 +101,7 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
     case "shelved":
       return { text: t("unsavedShelf"), bad: true, long: true, shelf: true };
     case "templateNo":
-      return { text: kbErrorText(n.error), bad: true };
+      return { text: kbErrorText(n.error), bad: true, long: true };
     case "templated":
       return { text: t("tplSaved", { name: shortName(n.name) }) };
     case "noDoneColumn":
