@@ -103,9 +103,10 @@ try {
     chk("SN-2.7", "หลายคนที่ไม่มีชื่อ: ไม่มีอีเมลในข้อความ · แยกคนได้ด้วยรหัส และส่งรหัสกลับมาแล้วได้คนนั้นจริง", leaks(same.s).length === 0 && so.length === 2 && so.every((o) => o.ชื่อ === NAMELESS) && ["mail", "blank"].every((k) => picked.some((s) => s.includes(`งานของ${k} ${rand}`))) && picked.every((s) => leaks(s).length === 0), { s: same.s, picked });
     // op ตัวเดียวกันผ่านตัวรันของบอร์ดงาน (อะแดปเตอร์ my-tasks)
     const { runKanbanTool } = (await import("@/lib/ai/kanban-ops" as string)) as Any;
-    const op = async (assignee: string) => (await runKanbanTool(T, "kanban_my_tasks", { assignee }, { systemId: KB })) as Any;
-    const [a, b, c] = [await op(`zqnn${rand}`), await op(mailOf("nn")), await op(`หญิง ${rand} ส`)];
-    chk("SN-2.8", "ตัวรันของบอร์ดงานใช้ตัวค้นเดียวกัน: อีเมลบางส่วน = ไม่พบ · เต็ม/ชื่อบางส่วน = อ่านได้", a.mode === "error" && String(a.error).includes("ไม่พบพนักงาน") && b.mode === "read" && c.mode === "read" && leaks([b, c]).length === 0, [a, b.mode, c.mode, leaks([b, c])]);
+    // คนในร้านอ่านได้เฉพาะงานของตัวเองที่นี่ ⇒ ผู้ถาม = คนที่ถูกค้น
+    const op = async (userId: string, assignee: string) => (await runKanbanTool(T, "kanban_my_tasks", { assignee }, { systemId: KB, viewer: { userId, membership: { role: "MANAGER", unitAccess: ["*"], permissions: {} } } })) as Any;
+    const [a, b, c] = [await op(uid.nn, `zqnn${rand}`), await op(uid.nn, mailOf("nn")), await op(TWIN, `หญิง ${rand} ส`)];
+    chk("SN-2.8", "ตัวรันของบอร์ดงานใช้ตัวค้นเดียวกัน: อีเมลบางส่วน = ไม่พบ · เต็ม/ชื่อบางส่วน = อ่านได้", a.mode === "error" && String(a.error).includes("ไม่พบพนักงาน") && b.mode === "read" && c.mode === "read" && leaks([b, c]).length === 0, [a, b.mode, b.error, c.mode, c.error, leaks([b, c])]);
 
     // ทางจริง: REST คีย์ API + MCP
     const key = await ak.createApiKey({ tenantId: T, actorUserId: BOSS }, `${TAG} คีย์`, { scopes: ["kanban.board.read"], systemId: KB }); KEY_IDS.push(key.id);
