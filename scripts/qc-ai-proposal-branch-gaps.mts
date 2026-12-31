@@ -1637,6 +1637,59 @@ try {
   }
 
 
+  // ═════════════════════════ 14) รอบ 8 ข้อ F ═════════════════════════
+  console.log("── AIGAP2-14: ปรับแต้มผ่านเพดาน/สายอนุมัติเดียวกับหน้าเว็บ ──");
+  {
+    const facade = await import("@/lib/modules/point");
+    const memSys = (await prisma.customer.findFirstOrThrow({ where: { tenantId: tid, memberCode: "MC-1" }, select: { memberSystemId: true } })).memberSystemId!;
+    const mem = await prisma.customer.create({ data: { tenantId: tid, memberSystemId: memSys, memberCode: "CAP-1", name: "คุณเพดาน" } });
+    await prisma.pointSettings.upsert({ where: { tenantId: tid }, create: { tenantId: tid, adjustApprovalOver: 100 }, update: { adjustApprovalOver: 100 } });
+    const got = (delta: number) => prisma.pointLedger.findMany({ where: { tenantId: tid, customerId: mem.id, delta }, select: { reason: true } });
+    const reqs = (delta: number) => prisma.pointAdjustRequest.findMany({ where: { tenantId: tid, customerId: mem.id, delta } });
+    const STAFF_PT: M = { role: "STAFF", unitAccess: ["*"], permissions: { "point.adjust.create": true, "member.customer.read": true } };
+    const go = async (uid: string, m: M, delta: number, more: J = {}) => { const o = await offer(who(uid, m), "point_adjust", { delta, memberCode: "CAP-1", reason: "ชดเชยลูกค้า", ...more }); return { ...o, r: o.pid ? await press(uid, m, o.pid) : null }; };
+    const done = (x: { r: Res | null }) => x.r?.ok === true && x.r.note.includes("เรียบร้อยแล้ว") && !x.r.note.includes("สายอนุมัติ");
+
+    let x = await go("u-s", STAFF_PT, 100);
+    chk("AIGAP2-14.01", "[คุม] พนักงานปรับแต้มไม่เกินเพดาน = ปรับทันที เหตุผลลงสมุดแต้ม", done(x) && (await got(100)).length === 1 && (await got(100))[0]!.reason === "ชดเชยลูกค้า", x);
+    x = await go("u-owner", OWNER, 501);
+    chk("AIGAP2-14.02", "[คุม] เจ้าของเกินเพดาน = ปรับทันที (กติกาหน้าเว็บ)", done(x) && (await got(501)).length === 1, x);
+    x = await go("u-m", MGR_ALL, 502);
+    chk("AIGAP2-14.03", "[คุม] ผู้จัดการเกินเพดาน แต่ร้านไม่ได้ตั้งสายอนุมัติ = ปรับทันที (กติกาหน้าเว็บ)", done(x) && (await got(502)).length === 1, x);
+    await (await import("@/lib/modules/approval/service")).createPolicy({ tenantId: tid }, { name: "ปรับแต้ม", entityType: "member.point.adjust", steps: [{ order: 1, approverRole: "OWNER" }] });
+    x = await go("u-m", MGR_ALL, 503);
+    const again = x.pid ? await press("u-m", MGR_ALL, x.pid) : null;
+    const rq = await reqs(503);
+    chk("AIGAP2-14.11", "ผู้จัดการเกินเพดาน = ส่งเข้าสายอนุมัติ แต้มไม่ขยับ · ข้อความบอกว่ายังไม่ได้ปรับ ไม่บอกว่าเรียบร้อย · ผู้ขอ = คนกด · กดซ้ำไม่เกิดคำขอซ้ำ", x.r?.ok === true && x.r.note.includes("สายอนุมัติ") && x.r.note.includes("ยังไม่ได้ปรับแต้ม") && !x.r.note.includes("เรียบร้อย") && x.r.status === "EXECUTED" && again?.ok === false && (await got(503)).length === 0 && rq.length === 1 && rq[0]!.actorUserId === "u-m" && (await prisma.approvalRequest.count({ where: { tenantId: tid, entityType: "member.point.adjust" } })) === 1, [x, again, rq]);
+    const log = x.pid ? await prisma.aiActionLog.findFirst({ where: { tenantId: tid, proposalId: x.pid }, select: { summary: true } }) : null;
+    chk("AIGAP2-14.12", "บันทึกการกระทำของใบที่เข้าสายอนุมัติบอกว่าเป็นการส่งขออนุมัติ", !!log && log.summary.includes("ขออนุมัติ"), log);
+    if (rq[0]) for (let i = 0; i < 2; i++) await facade.applyPointAdjustApproved({ approvalRequestId: rq[0].approvalRequestId!, tenantId: tid, approved: true });
+    chk("AIGAP2-14.13", "ผู้อนุมัติอนุมัติ (ยิงซ้ำสองครั้ง) = แต้มเข้าครั้งเดียว", (await got(503)).length === 1, await got(503));
+    x = await go("u-s", STAFF_PT, 504);
+    chk("AIGAP2-14.14", "พนักงานเกินเพดาน = ไม่ปรับ ไม่เกิดคำขอ ใบคงรอให้ผู้จัดการ/เจ้าของกด", x.pid !== "" && x.r?.ok === false && x.r.status === "PENDING" && /ผู้จัดการ|เจ้าของ/.test(x.r.note) && (await got(504)).length === 0 && (await reqs(504)).length === 0, x);
+    const c = await offer(who("u-owner", OWNER), "point_adjust", { delta: 505, memberCode: "CAP-1" });
+    const noKey = await confirmOld("u-nk", { role: "STAFF", unitAccess: ["*"], permissions: { "member.customer.read": true } }, "point_adjust", { delta: 5, customerId: mem.id, memberCode: "CAP-1" });
+    chk("AIGAP2-14.04", "[คุม] คนกดที่ไม่มีสิทธิ์ปรับแต้ม = ปฏิเสธ ใบยังรอ", !noKey.ok && noKey.status === "PENDING" && noKey.note.includes("สิทธิ์") && (await got(5)).length === 0, noKey);
+    const noRead = await confirmOld("u-nr", { role: "STAFF", unitAccess: ["*"], permissions: { "point.adjust.create": true } }, "point_adjust", { delta: 6, customerId: mem.id, memberCode: "CAP-1" });
+    chk("AIGAP2-14.15", "คนกดที่เข้าระบบสมาชิกไม่ได้ = ปฏิเสธเหมือนหน้าเว็บ ใบยังรอ", !noRead.ok && noRead.status === "PENDING" && (await got(6)).length === 0, noRead);
+    const r = c.pid ? await press("u-owner", OWNER, c.pid) : null;
+    const why = (await got(505))[0]?.reason ?? "";
+    chk("AIGAP2-14.16", "ไม่ระบุเหตุผล = การ์ดบอกว่าไม่ได้ระบุ และสมุดแต้มบันทึกข้อความเดียวกับการ์ด", r?.ok === true && why.includes("ไม่ได้ระบุเหตุผล") && c.card.includes(`เหตุผล: ${why}`), [c.card, why]);
+    const oldSwitch = process.env.LEKHA_OWN_AI;
+    process.env.LEKHA_OWN_AI = "1";
+    try {
+      const cv = await sharedRoom();
+      const n = tag();
+      await run(who("u-m", MGR_ALL), "propose_plan", { title: "แผน", steps: [{ kind: "point_adjust", summary: "x", payload: { delta: 506, memberCode: "CAP-1", reason: "แผน" } }, { kind: "clinic_create_patient", summary: "x", payload: { name: n, phone: "1", unitName: near.CLINIC!.name } }] }, cv);
+      const pl = await prisma.aiPlan.findFirst({ where: { tenantId: tid, conversationId: cv }, select: { id: true } });
+      const w = pl ? await plans.executePlan(MGR_ALL, { tenantId: tid }, pl.id, { userId: "u-m" }) : null;
+      chk("AIGAP2-14.17", "แผน: ขั้นปรับแต้มเกินเพดาน = เข้าสายอนุมัติ ข้อความของขั้นบอกว่ายังไม่ได้ปรับ", w?.ok === true && w.results[0]!.note.includes("ยังไม่ได้ปรับแต้ม") && (await got(506)).length === 0 && (await reqs(506)).length === 1, w);
+    } finally {
+      if (oldSwitch === undefined) delete process.env.LEKHA_OWN_AI;
+      else process.env.LEKHA_OWN_AI = oldSwitch;
+    }
+  }
+
   // ═════════════════════════ 6) ทางที่ไม่เกี่ยว ═════════════════════════
   console.log("── AIGAP2-6: ทางเดิม ──");
   {
