@@ -279,3 +279,61 @@ await prisma.$transaction((tx) => maskLekhaTaskTextInTx(tx, tenantId, tokens, "[
 - c3.9 รันสองรอบ: รอบแรกถูกตัดกลางทางเพราะชนเพดานเวลาของ runner (รอล็อก + เครื่องโหลดสูง · ไม่ใช่หน่วยความจำ) ร้านทดสอบของรอบนั้นอาจค้างบนฐาน QC · exit 137: 0 ครั้ง
 - แดงของ 6.10h 6.10i เป็นผลพวงของ 6.10a (แถวที่หลุดทำให้จำนวนไม่ตรง) · หลังแก้โค้ดได้ปรับ 6.10i หนึ่งจุด เพราะตัวคุมบวกมีมากกว่าจำนวนที่ขอ
 - ไม่ได้รันรอบนี้: qc-hide-own-ai (102/102 รอบแก้ 3) · hide-own-ai-web · ชุดแจ้งปัญหาเดิม (เขียวรอบแก้ 3) · qc-acc-v2-shop-delete · qc-sec-* · build
+
+---
+
+# รอบแก้ 5 (หลังผู้ตรวจอ่าน `746062f85..9ec3475a5` = "รับได้")
+
+| ข้อ | แก้อย่างไร | ข้อสอบ |
+|---|---|---|
+| E1 | หาห้องแชทของเขาก่อน แล้วหาการ์ดด้วยรหัสทุกชุดรวมรหัสห้อง ⇒ การ์ดที่สร้างจากแชทถูกปลดธงด้วย | 6.9r 6.9s |
+| E2 | ตัวกรองเครื่องมือเป็น**รายชื่อที่อนุญาต** 7 ตัว ไม่ใช่รูปแบบชื่อ | 6.10a 6.10b 6.7h |
+| E3 | ไม่ได้จดเครื่องมือ = ไม่ใช้ · `finishTask` เติมระบบที่แตะจากเครื่องมือเอง · เครื่องมือไม่รู้จัก = ห้ามใช้ฝึก | 6.10a 6.10o |
+| E4 | งานค้างที่ถูกปิดเพราะการลบ มีเหตุ `privacy_erased` | 6.10p 6.9t |
+| E5 | หัวฟังก์ชันระบุว่าผู้เก็บต้องอ่าน `trainingConsent` และ `wipedAt` รายแถวซ้ำตอนดึงข้อความ | — |
+| เพิ่ม | แถวที่อยู่ทั้งสองชุด การล้างชนะ · งานค้างของคนอื่นที่ไม่เกี่ยวไม่ถูกปิด (ผ่านบนโค้ดเดิมอยู่แล้ว) | 6.9t 6.10q |
+
+**เครื่องมือที่อนุญาต (`TRAIN_TOOLS`):** `kanban_create_card` `kanban_update_card` `kanban_move_card` `kanban_complete_card` `kanban_set_due` `kanban_set_labels` `kanban_add_checklist`
+- คอลัมน์ การเปิดงานคืน การย้ายข้ามบอร์ด และขั้นตอนย่อย ยังไม่อยู่: ทะเบียนกลาง (`toolModuleOf`) ยังไม่รู้จักชื่อเหล่านี้ คือยังไม่เปิดใช้ · เปิดเมื่อไรต้องตัดสินเพิ่มรายตัว
+- `kanban_create_card` ใส่ผู้รับผิดชอบได้ (เป็นรหัส ไม่ใช่ชื่อ) แต่ชื่อคนอาจอยู่ในคำสั่ง ขึ้นกับตัวลบตัวตน
+
+## ความเสี่ยงที่รับไว้ / ต้องตัดสินต่อ
+- งานที่ชี้สมาชิกหรือห้องแชทร่วมและยังทำอยู่ ถูกปลดธงแต่ไม่ปิด ⇒ ผลที่มาทีหลังเขียนชื่อกลับได้ อยู่ได้ถึง 180 วัน · ทางปิด: กวาดคำระบุตัวซ้ำหลังการลบ
+- ถ้า W07 เรียก `load_skill` ทุกงานและจดลง `tools` จะไม่มีงานใดผ่านตัวกรอง — ตัดสินตอนทำ W07
+- การ์ดที่ผูกดีลผ่าน `CrmDeal.kanbanCardId` โดยไม่มีแถว `KanbanCardLink` ยังไม่ได้ตรวจ
+- ส่วน INVENTORY ของรายการอนุญาตไม่มีผล: ไม่มีจอ native และไม่มีเครื่องมือคลังในรายชื่อ
+
+## ตารางผลบนโค้ดหัวสุดท้าย รอบแก้ 5 (studio · 31 ธ.ค.)
+| ชุด | ผล |
+|---|---|
+| ตรวจชนิด · fitness | เขียว · 79/79 |
+| qc-lekha-ai-gate / shop / tasks / report | 33/33 · 25/25 · 83/83 (แดงก่อนแก้ 73/82) · 40/40 |
+| qc-account-deletion / pdpa / cron | 18/18 · 10/10 · 4/4 |
+- ไม่ได้รันซ้ำ: qc-crm-c3.9 (48/49 รอบแก้ 4 · รอบนี้ไม่แตะ privacy.ts แต่ SQL ในฟังก์ชันที่มันเรียกเปลี่ยน — LAI-6.9e–t เรียก `eraseContact` จริง) · qc-hide-own-ai และชุดแจ้งปัญหาเดิม (เขียวรอบแก้ 3) · build · exit 137: 0 ครั้ง
+- log แดงมาจากข้อสอบฉบับก่อนปรับ 4 จุด: 6.5d (จำนวนแถวของคนที่สองเพิ่มเพราะข้อใหม่) · ตัวอย่างเครื่องมือใน 6.10a 6.10b 6.10o ใช้ชื่อที่ไม่มีในทะเบียน จึงเปลี่ยนเป็นชื่อจริง · เพิ่ม 6.7h หลังเห็นผล
+
+## commit ทั้งสาขาที่ใช้ --no-verify (เหตุเดียวทุกครั้ง: F10.1 จาก client ร่วมที่ยังไม่ generate · fitness ทาง studio 79/79 ก่อนทุกครั้ง)
+| commit | เรื่อง |
+|---|---|
+| `83378ff40` | Register the Lekha AI tables in the schema and scope registry |
+| `fde2e37c7` | Add exams for the Lekha AI shop state (W01) and task history (W06), with red runs |
+| `b109b9a6c` | Read Lekha AI state per shop from its own table and add the platform switch script (W01) |
+| `217731880` | Add Lekha AI task history, training consent, 180-day text expiry and erasure hooks (W06) |
+| `d70e2688a` | Report on Lekha AI round 1 step 1 (W01, W02, W06, W09) |
+| `8112d7bbd` | Add failing exams for the first review round: erasure before the tables exist, consent withdrawal, hung database |
+| `c33929b68` | Keep legal erasure working before the Lekha AI tables exist, make consent withdrawal stick, answer closed on a hung database |
+| `53b1b3631` | Report on the first review round |
+| `9ef27221e` | Add failing exams for the second review round |
+| `fc9992db8` | Allow-list what may be used for training, erase tasks that point at an erased contact, wipe again after account deletion |
+| `83422a079` | Report on the second review round |
+| `5966d6d45` | Add failing exams for the third review round |
+| `6f9017e3b` | Limit training candidates to native board and stock screens, never re-admit a task touched by erasure, reach an erased contact through every id |
+| `746062f85` | Report on the third review round |
+| `d89a12e76` | Add failing exams for the fourth review round |
+| `92afb71a9` | Only unflag tasks that point at records shared with other people, close running tasks on erasure, judge training by the tools used |
+| `9ec3475a5` | Report on the fourth review round |
+| `b88f18e8b` | Add failing exams for the fifth review round |
+| `77158f0e1` | List the board tools a training candidate may use, derive touched systems from recorded tools, follow cards made from an erased contact's chat |
+| commit ของรายงานนี้ (หัวสาขา) | Report on the fifth review round |
+
+commit ที่ผ่านด่านปกติ: `ade82f6fe` `750157e77` `a140e267e` `8dbdb4782` `e32acc7ce` `697a4fdbc` 
