@@ -148,12 +148,13 @@ try {
     chk("LAI-1.6b", "ตัวคุมบวก: ตัวสแกนจับแบบเขียนได้ครบ และไม่จับการอ่าน", probes.every(writes) && !writes(`prisma.lekhaAiShop.findMany() SELECT * FROM "LekhaAiShop"`), probes.map(writes));
     // ชื่อตาราง/ตัวเข้าถึงโผล่ได้เฉพาะไฟล์ที่อ่านแล้วว่าไม่เขียน — กันการเขียนผ่านตัวแปร เช่น const t = "LekhaAiShop"; UPDATE ${t}
     const mentions = (s: string) => /LekhaAiShop\b/i.test(s.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, ""));
-    const READ_ONLY = ["src/lib/ai/lekha/state.ts", "src/lib/core/scope.ts"];
+    // pdpa.ts: อ้างชื่อเพื่อตัดชื่อทีมแพลตฟอร์มออกจากการส่งออก (รอบแก้ 6) — ไม่เขียน
+    const READ_ONLY = ["src/lib/ai/lekha/state.ts", "src/lib/core/scope.ts", "src/lib/platform/pdpa.ts"];
     const extra = files.filter((p) => mentions(readFileSync(p, "utf8"))).map((p) => relative(ROOT, p)).filter((f) => !READ_ONLY.includes(f));
     const rawIn = readdirSync(join(ROOT, "src/lib/ai/lekha")).filter((f) => /RawUnsafe|Prisma\.raw\(/.test(readFileSync(join(ROOT, "src/lib/ai/lekha", f), "utf8")));
-    chk("LAI-1.6d", "ชื่อตารางนี้ (แม้อยู่ในตัวแปร/ข้อความ) ไม่โผล่นอกสองไฟล์ที่อ่านอย่างเดียว · ใต้ lekha/ ไม่มี SQL ที่ต่อชื่อตารางจากตัวแปร · ตัวคุมบวก", extra.length === 0 && rawIn.length === 0 && mentions('const t = "LekhaAiShop"; tx.$executeRawUnsafe(`UPDATE "${t}"`)') && !mentions("// LekhaAiShop"), [extra, rawIn]);
+    chk("LAI-1.6d", "ชื่อตารางนี้ (แม้อยู่ในตัวแปร/ข้อความ) ไม่โผล่นอกสามไฟล์ที่ไล่ดูแล้วว่าไม่เขียน · ใต้ lekha/ ไม่มี SQL ที่ต่อชื่อตารางจากตัวแปร · ตัวคุมบวก", extra.length === 0 && rawIn.length === 0 && mentions('const t = "LekhaAiShop"; tx.$executeRawUnsafe(`UPDATE "${t}"`)') && !mentions("// LekhaAiShop"), [extra, rawIn]);
     const users = files.filter((p) => /LekhaAiShop/.test(readFileSync(p, "utf8"))).map((p) => relative(ROOT, p)).sort();
-    chk("LAI-1.6c", "ผู้อ่านตารางนี้มีแค่ใต้ lekha/ (และทะเบียน scope)", users.every((u) => u.startsWith("src/lib/ai/lekha/") || u === "src/lib/core/scope.ts"), users);
+    chk("LAI-1.6c", "ผู้อ้างตารางนี้มีแค่ใต้ lekha/ ทะเบียน scope และตัวส่งออกข้อมูลร้าน", users.every((u) => u.startsWith("src/lib/ai/lekha/") || u === "src/lib/core/scope.ts" || u === "src/lib/platform/pdpa.ts"), users);
   });
 } finally {
   await prisma.$executeRaw`DELETE FROM "LekhaAiShop" WHERE "tenantId" = ANY(${ids}::text[])`.catch(() => {});

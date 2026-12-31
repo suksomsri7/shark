@@ -254,7 +254,8 @@ try {
     const LEKHA = "src/lib/ai/lekha/", PROV = "src/lib/ai/provider.ts";
     /** โดเมนที่ไฟล์ยิงเครือข่ายใน src/ อ้างได้ (ไล่ดู 30 ธ.ค.) — เพิ่มโดเมนใหม่ = ตรวจว่าไม่ใช่ผู้ให้บริการโมเดลแล้วค่อยเพิ่ม */
     const OUTBOUND = new Set(["access.line.me", "accounts.google.com", "api-data.line.me", "api.beamcheckout.com", "api.bunny.net", "api.line.me", "api.resend.com", "api.vercel.com", "challenges.cloudflare.com", "exp.host", "graph.facebook.com",
-      "oauth2.googleapis.com", "openapi.dbd.go.th", "rest.ably.io", "sg.storage.bunnycdn.com", "shark.in.th", "static.line-scdn.net", "www.googleapis.com", "api.anthropic.com", "openrouter.ai", "localhost", "127.0.0.1"]);
+      "oauth2.googleapis.com", "openapi.dbd.go.th", "rest.ably.io", "sg.storage.bunnycdn.com", "shark.in.th", "static.line-scdn.net", "www.googleapis.com", "api.anthropic.com", "openrouter.ai", "lekha.plus", "localhost", "127.0.0.1"]);
+    const HOSTS_LINE = readFileSync(join(ROOT, "scripts/qc-lekha-ai-gate.mts"), "utf8").split("\n").findIndex((l) => l.includes("const OUTBOUND = new Set")) + 1;
     /** ตัวสแกนเดียว: คืนข้อผิดของไฟล์หนึ่ง + จุดเรียก resolveProvider */
     const scan = (f: string, src: string): { bad: string[]; legacy: string[] } => {
       const bad: string[] = []; const legacy: string[] = [];
@@ -296,6 +297,9 @@ try {
     };
     const all = rows.map((r) => scan(r.f, r.src));
     chk("LAI-2.7a", `สแกน ${rows.length} ไฟล์ใน src/: ไม่มีทางเรียกโมเดลนอกสองประตู และสองประตูไม่ปนกัน`, all.flatMap((x) => x.bad).length === 0, all.flatMap((x) => x.bad));
+    const newHosts = all.flatMap((x) => x.bad).filter((b) => b.includes("โดเมนขาออกใหม่"));
+    if (newHosts.length) console.log(`     วิธีแก้โดเมนใหม่: 1) ยืนยันว่าไม่ใช่ผู้ให้บริการโมเดล AI  2) ขอห้องฐานอนุมัติ  3) เพิ่มชื่อโดเมนใน OUTBOUND ที่ scripts/qc-lekha-ai-gate.mts บรรทัด ${HOSTS_LINE} · ถ้าเป็นผู้ให้บริการโมเดล ห้ามเพิ่ม ต้องผ่านประตู src/lib/ai/lekha/model-gate.ts`);
+    chk("LAI-2.7d", "lekha.plus อยู่ในรายการโดเมนของเราเอง · โดเมนที่ไม่รู้จักยังถูกจับ", scan("src/lib/x.ts", `await fetch("https://lekha.plus/api")`).bad.length === 0 && scan("src/lib/x.ts", `await fetch("https://lekha.plus.evil.io/api")`).bad.length === 1 && HOSTS_LINE > 0);
     const probes: [string, string][] = [
       ["src/lib/x.ts", `import { MockProvider } from "@/lib/ai/provider"; new MockProvider();`], ["src/lib/x.ts", `const p = await import("@/lib/ai/provider"); new p.OpenRouterProvider("k","m");`],
       ["src/lib/ai/x.ts", `import { lekhaModelFor } from "./lekha/model-gate";`], ["src/lib/x.ts", `const g = await import("@/lib/ai/lekha/model-gate");`],

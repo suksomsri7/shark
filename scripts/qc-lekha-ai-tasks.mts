@@ -200,6 +200,13 @@ try {
     const g1 = await trainIds(1000); const rows3 = await Promise.all([o1, o2, o3].map(row));
     chk("LAI-6.10e", "🔴 รหัสระบบผิดรูป/เป็นเบอร์/เกินเพดาน = แถวนั้นห้ามใช้ฝึก", rows3.every((x: Any) => x.trainingConsent === false) && ![o1, o2, o3].some((id) => g1.includes(id)), rows3.map((x: Any) => [x.trainingConsent, x.systems.length]));
     chk("LAI-6.10f", "🔴 จบหลายครั้ง (ถามกลับแล้วตอบ) = ระบบที่แตะสะสม ไม่ถูกเขียนทับ", J([...(await row(tw.id)).systems].sort()) === J(["CHAT", "KANBAN"]) && !g1.includes(tw.id), (await row(tw.id)).systems);
+    const mkProp = async () => (await prisma.aiProposal.create({ data: { tenantId: t1, conversationId: "c", kind: "x", summary: "s", payload: {}, expiresAt: new Date(Date.now() + 3600_000) } })).id;
+    const [pa, pb] = [await mkProp(), await mkProp()];
+    const mo = await T.startTask(a, { command: "งานเงินสองรอบ" });
+    await T.finishTask(a, mo.id, { kind: "ASK", answer: "บิลไหน", money: true, proposalIds: [pa] }); await T.finishTask(a, mo.id, { kind: "PROPOSAL", answer: "ok", proposalIds: [pa, pb] });
+    const mr = await row(mo.id); const mo2 = await T.startTask(a, { command: "งานเงินรอบสองไม่บอก" });
+    await T.finishTask(a, mo2.id, { kind: "ASK", money: true, proposalIds: [pa] }); await T.finishTask(a, mo2.id, { kind: "ANSWER", answer: "ok" }); const mr2 = await row(mo2.id);
+    chk("LAI-6.10r", "🔴 จบหลายรอบ: ธงเงินไม่หาย · ข้อเสนอรวมกันไม่ซ้ำ", mr.money === true && J([...mr.proposalIds].sort()) === J([pa, pb].sort()) && mr2.money === true && J(mr2.proposalIds) === J([pa]), [mr.money, mr.proposalIds, mr2.money, mr2.proposalIds]);
     // Z1: การแทนคำตามคำขอลบข้อมูลล้างชิ้นที่ชี้ — ต้องไม่ทำให้แถวต้องห้ามกลายเป็นใช้ได้
     const z1 = await T.startTask(a, { command: "ตอบคุณมานะคิวซี ให้หน่อย", screen: card, focus: [{ type: "CHAT", id: "c9" }] }); await T.finishTask(a, z1.id, { kind: "ANSWER", answer: "ok", systems: K });
     await prisma.$transaction((tx) => T.maskLekhaTaskTextInTx(tx, t1, ["คุณมานะคิวซี"], "[ลบแล้ว]"));
@@ -300,7 +307,10 @@ try {
     fault.absent = TABLES;
     const eOrm = await errOf(() => P.lekhaAiTask.count()), eRaw = await errOf(() => prisma.$queryRaw`SELECT 1 FROM "LekhaAiTask"`); clearFault();
     const eCol = await errOf(() => prisma.$queryRaw`SELECT "nope" FROM "LekhaAiTask"`), eRel = await errOf(() => prisma.$queryRaw`SELECT nope_fn()`);
-    chk("LAI-6.9m", "ตัวแยกเหตุ: ไม่มีตารางทั้งทาง ORM และ SQL ตรง = ใช่ · คอลัมน์/ฟังก์ชันไม่มี และ error อื่น = ไม่ใช่", !!eOrm && !!eRaw && !!eCol && !!eRel && isMissingTable(eOrm) && isMissingTable(eRaw) && !isMissingTable(eCol) && !isMissingTable(eRel) && !isMissingTable(new Error("x")) && !isMissingTable(null), [(eOrm as Any)?.code, (eRaw as Any)?.code, (eRaw as Any)?.meta, (eCol as Any)?.code]);
+    chk("LAI-6.9m", "ตัวแยกเหตุ: ไม่มีตารางทั้งทาง ORM และ SQL ตรง = ใช่ · คอลัมน์/ฟังก์ชันไม่มี และ error อื่น = ไม่ใช่", !!eOrm && !!eRaw && !!eCol && !!eRel && isMissingTable(eOrm, "LekhaAiTask") && isMissingTable(eRaw, "LekhaAiTask") && ![eCol, eRel, new Error("x"), null].some((e) => isMissingTable(e, "LekhaAiTask")), [(eOrm as Any)?.code, (eRaw as Any)?.code, (eRaw as Any)?.meta, (eCol as Any)?.code]);
+
+    fault.absent = ["AiLesson"]; const oOrm = await errOf(() => P.aiLesson.count()), oRaw = await errOf(() => prisma.$queryRaw`SELECT 1 FROM "AiLesson"`); clearFault();
+    chk("LAI-6.9u", "🔴 ตารางอื่นหาย = ไม่ถือว่าเป็นตารางของเรา (ทั้งทาง ORM และ SQL ตรง)", !!oOrm && !!oRaw && !isMissingTable(oOrm, "LekhaAiTask") && !isMissingTable(oRaw, "LekhaAiTask") && isMissingTable(oOrm, "AiLesson") && isMissingTable(oRaw, "AiLesson"), [(oOrm as Any)?.meta, (oRaw as Any)?.meta]);
 
     // ลบผู้ติดต่อ CRM จริง
     const sys = await prisma.appSystem.create({ data: { tenantId: t2, type: "CRM", name: "CRM" } as Any });
@@ -358,6 +368,9 @@ try {
     const tP = await mkT("p"), tP2 = await mkT("p2");
     await due(tP); fault.absent = TABLES; fault.hits = 0; await sweep(); const hp = fault.hits; clearFault();
     chk("LAI-6.9h", "🔴 ลบร้านตอนยังไม่มีตาราง = ร้านหายจริง ไม่มี PURGE_FAILED", hp > 0 && !(await prisma.tenant.findUnique({ where: { id: tP } })) && (await failedLogs(tP)) === 0, [hp, await failedLogs(tP)]);
+    chk("LAI-6.9v", "ข้ามตารางที่ยังไม่มี = มีบันทึกเตือนให้คนเห็น", (await prisma.opsEvent.count({ where: { source: "pdpa", level: "WARN", tenantId: tP } })) >= 1);
+    const tP3 = await mkT("p3"); await due(tP3); fault.absent = ["AiLesson"]; await sweep(); clearFault();
+    chk("LAI-6.9w", "🔴 ตารางอื่นหาย = PURGE_FAILED เหมือนเดิม ร้านยังอยู่", (await failedLogs(tP3)) === 1 && !!(await prisma.tenant.findUnique({ where: { id: tP3 } })), await failedLogs(tP3));
     const keep = await T.startTask(act(tP2, U.b, "STAFF"), { command: "ต้องถูกลบ" });
     await due(tP2); fault.fail = /DELETE FROM[\s\S]*"LekhaAiTask"/; await sweep(); clearFault();
     chk("LAI-6.9i", "ตัวคุมบวก: ลบแถวงานไม่ได้ด้วยเหตุอื่น = PURGE_FAILED ร้านยังอยู่", (await failedLogs(tP2)) === 1 && !!(await prisma.tenant.findUnique({ where: { id: tP2 } })) && !!(await row(keep.id)), await failedLogs(tP2));
@@ -384,10 +397,13 @@ try {
     };
     const cron = readFileSync(join(ROOT, "src/lib/platform/cron.ts"), "utf8");
     chk("LAI-6.6c", "runDailyCron เรียกตัวล้างจริง · ตัวคุมบวก: ตัดบรรทัดนั้นออก = ตรวจพบ", calls(cron) && !calls(cron.split("\n").filter((l) => !l.includes("sweepTaskTexts")).join("\n")));
+    const rc = await mk(200); const { runDailyCron } = (await import("@/lib/platform/cron")) as Any; await runDailyCron(now);
+    chk("LAI-6.6d", "รัน cron รายวันจริง = ข้อความที่ครบอายุถูกล้าง", (await row(rc)).commandText === null && !!(await row(rc)).wipedAt, await row(rc));
   });
 
   await group("LAI-6.7", "ไม่แตะที่เก็บชุดฝึกเดิม", async () => {
-    chk("LAI-6.7a", "ใช้งานมาทั้งชุด (เปิดค่าตั้งเก็บชุดฝึกเดิมไว้): ตารางฝึก/บทเรียนเดิมไม่มีแถวของร้านนี้", (await P.aiTrainingSample.count({ where: { tenantId: { in: tids } } })) === 0 && (await P.aiLesson.count({ where: { tenantId: { in: tids } } })) === 0 && (await P.aiFeedback.count({ where: { tenantId: { in: tids } } })) === 0);
+    const used = await P.lekhaAiTask.count({ where: { tenantId: t1, status: "DONE" } }), lekhaConsents = await P.lekhaAiConsent.count({ where: { tenantId: t1, granted: true } });
+    chk("LAI-6.7a", "ใช้งานมาทั้งชุด (เปิดค่าตั้งเก็บชุดฝึกเดิมไว้): ตารางฝึก/บทเรียนเดิมไม่มีแถวของร้านนี้", used > 20 && lekhaConsents > 0 && (await P.aiTrainingSample.count({ where: { tenantId: { in: tids } } })) === 0 && (await P.aiLesson.count({ where: { tenantId: { in: tids } } })) === 0 && (await P.aiFeedback.count({ where: { tenantId: { in: tids } } })) === 0);
     const dir = join(ROOT, "src/lib/ai/lekha");
     const scan = (f: string, s: string) => f !== "consent.ts" && (/(from|import\()\s*["'][^"']*(\/dataset|\/learn|ai\/feedback|\.\/feedback)["']/.test(s) || /\b(recordSample|recordOutcome|recordFeedback)\b/.test(s));
     const bad = readdirSync(dir).filter((f) => f.endsWith(".ts") && scan(f, readFileSync(join(dir, f), "utf8")));
@@ -403,20 +419,29 @@ try {
     chk("LAI-6.7f", `ทั้ง src/ (${all.length} ไฟล์): ไม่มีไฟล์ใดแตะทั้ง lekha/ และที่เก็บชุดฝึกเดิม · ตัวคุมบวกจับได้`, both.length === 0 && all.filter(([f, s]) => usesLekha(f, s)).length > 5 && usesLekha("x.ts", `await import("@/lib/ai/lekha/tasks")`) && usesSamples(`import { recordSample } from "@/lib/ai/dataset";`) && usesSamples(`import { x } from "./learn"`), both);
     const callers = all.filter(([f, s]) => f !== "src/lib/ai/lekha/consent.ts" && /\btrainingTaskIds\b/.test(s)).map(([f]) => f);
     chk("LAI-6.7g", "ตัวเลือกแถวฝึกยังไม่มีผู้เรียกใน src/ — เพิ่มผู้เรียก = ต้องมีตัวลบตัวตน ผู้ตรวจ และเจ้าของตัดสินก่อน แล้วแก้ข้อนี้โดยตั้งใจ", callers.length === 0, callers);
+    // ทางลบบัญชี/cron/ลบผู้ติดต่อ โหลด tasks.ts — ต้องไม่ลากทะเบียนเครื่องมือ (ทุกโมดูล) ขึ้นมาด้วย
+    const src = new Map(all); const seen = new Set<string>();
+    const reach = (f: string) => { if (seen.has(f)) return; seen.add(f); for (const m of (src.get(f) ?? "").matchAll(/^\s*(?:import|export)\s+(?!type\b)[^;]*?from\s+"([^"]+)"/gm)) { const spec = m[1]!; const base = spec.startsWith("@/") ? `src/${spec.slice(2)}` : spec.startsWith(".") ? join(f, "..", spec) : null; if (base) for (const c of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) if (src.has(c)) reach(c); } };
+    reach("src/lib/ai/lekha/tasks.ts"); const heavy = [...seen].filter((f) => f === "src/lib/ai/tool-access.ts" || f.startsWith("src/lib/modules/"));
+    chk("LAI-6.7j", `โหลด tasks.ts ไม่ลากทะเบียนเครื่องมือหรือโมดูลระบบใด (ตามไป ${seen.size} ไฟล์)`, seen.size >= 5 && heavy.length === 0, heavy.slice(0, 8));
     const { toolModuleOf } = (await import("@/lib/ai/tool-access")) as Any;
     const off = [...(C.TRAIN_TOOLS ?? ["ไม่มีรายการ"])].filter((t: Any) => toolModuleOf(t) !== "kanban");
     chk("LAI-6.7h", "ทุกชื่อในรายการเครื่องมือที่ใช้ฝึกได้ = มีจริงในทะเบียนและเป็นของบอร์ดงาน", off.length === 0, off.map((t: Any) => [t, toolModuleOf(t)]));
     const cons = readFileSync(join(dir, "consent.ts"), "utf8");
     chk("LAI-6.7d", "consent.ts วันนี้ก็ยังไม่เรียกที่เก็บเดิม", !/from "[^"]*(dataset|learn)"|import\(/.test(cons));
     await T.startTask(b, { command: "คำถามลับก่อนส่งออก" });
+    await P.lekhaAiShop.create({ data: { tenantId: t1, allowedAt: new Date(), allowedBy: "ทีมคนที่หนึ่ง", openedAt: new Date(), openedBy: "ทีมคนที่สอง", termsVersion: "v-ข้อความ", pausedAt: new Date(), pausedBy: "ทีมคนที่สาม", pauseReason: "เหตุผลภายใน" } });
+    await prisma.auditLog.create({ data: { tenantId: t1, actorType: "SYSTEM", action: "platform.lekha_ai.set", targetType: "LekhaAiShop", before: { pausedBy: null }, after: { allowedBy: "ทีมคนที่หนึ่ง", pausedBy: "ทีมคนที่สาม", pauseReason: "เหตุผลภายใน", by: "ทีมคนที่สาม", reason: "เหตุผลภายใน", command: "pause" } } });
     const dump = String(await pdpa.exportTenantData(t1));
+    const shopRow = JSON.parse(dump).data.LekhaAiShop?.[0], logRow = (JSON.parse(dump).data.AuditLog ?? []).find((l: Any) => l.action === "platform.lekha_ai.set");
+    chk("LAI-6.7i", "🔴 ส่งออกข้อมูลร้าน: ไม่มีชื่อทีมแพลตฟอร์มและเหตุผลภายใน (ทั้งแถวสถานะและบันทึกการสั่ง) · สถานะ/เวลา/รุ่นข้อความยังอยู่", !/ทีมคนที่|เหตุผลภายใน/.test(dump) && !!shopRow?.allowedAt && !!shopRow.pausedAt && shopRow.termsVersion === "v-ข้อความ" && logRow?.after?.command === "pause", [shopRow, logRow]);
     chk("LAI-6.7e", "🔴 ส่งออกข้อมูลร้านโดยเจ้าของ: ไม่มีข้อความที่พนักงานถาม · ตัวคุมบวก: มีตารางความยินยอม", !dump.includes("คำถามลับก่อนส่งออก") && dump.includes("LekhaAiConsent"), dump.length);
   });
 } catch (e) {
   chk("LAI-6.crash", "ชุดต้องจบ", false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {
   clearFault();
-  for (const m of ["supportStageEvent", "kanbanCardLink", "kanbanCard", "kanbanColumn", "kanbanBoard", "crmDealContact", "crmDeal", "crmStage", "crmPipeline", "chatConversation", "chatContact", "crmContact", "party", "outboxEvent", "appSystem", "membership", "lekhaAiTask", "lekhaAiConsent", "aiProposal", "aiConversation", "auditLog", "opsEvent"]) { try { await P[m].deleteMany({ where: { tenantId: { in: tids } } }); } catch { /* */ } }
+  for (const m of ["lekhaAiShop", "supportStageEvent", "kanbanCardLink", "kanbanCard", "kanbanColumn", "kanbanBoard", "crmDealContact", "crmDeal", "crmStage", "crmPipeline", "chatConversation", "chatContact", "crmContact", "party", "outboxEvent", "appSystem", "membership", "lekhaAiTask", "lekhaAiConsent", "aiProposal", "aiConversation", "auditLog", "opsEvent"]) { try { await P[m].deleteMany({ where: { tenantId: { in: tids } } }); } catch { /* */ } }
   try { await prisma.user.deleteMany({ where: { id: { in: Object.values(U) } } }); } catch { /* */ }
   try { await prisma.tenant.deleteMany({ where: { id: { in: tids } } }); } catch (e) { console.log("  ⚠️ cleanup", String(e).slice(0, 200)); }
   await prisma.$disconnect();
