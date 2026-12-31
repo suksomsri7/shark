@@ -9,17 +9,24 @@ import { pathToFileURL } from "node:url";
 export function memoryDb(seed) {
   const T = structuredClone(seed);
   let n = 0;
-  const OPS = { in: (x, v) => v.includes(x), notIn: (x, v) => !v.includes(x), not: (x, v) => x !== v, gte: (x, v) => x != null && x >= v, lte: (x, v) => x != null && x <= v, lt: (x, v) => x != null && x < v, gt: (x, v) => x != null && x > v, contains: (x, v) => String(x ?? "").includes(v), mode: () => true, equals: (x, v) => x === v };
+  const OPS = { in: (x, v) => v.includes(x), notIn: (x, v) => !v.includes(x), not: (x, v) => x !== v, gte: (x, v) => x != null && x >= v, lte: (x, v) => x != null && x <= v, lt: (x, v) => x != null && x < v, gt: (x, v) => x != null && x > v, startsWith: (x, v) => String(x ?? "").startsWith(v), contains: (x, v) => String(x ?? "").includes(v), mode: () => true, equals: (x, v) => x === v };
   const same = (a, b) => (a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : (a ?? null) === (b ?? null));
   // ความสัมพันธ์ที่ทางของใบนี้ใช้ · ไม่รู้จัก = โยน (ไม่ตอบเงียบ ๆ ให้ข้อสอบเขียวผิด)
-  const REL = { "kanbanBoard.members": ["kanbanBoardMember", "boardId"], "kanbanBoard.stars": ["kanbanBoardStar", "boardId"], "kanbanBoard.columns": ["kanbanColumn", "boardId"], "kanbanBoard.cards": ["kanbanCard", "boardId"], "kanbanColumn.cards": ["kanbanCard", "columnId"], "kanbanLabel.cards": ["kanbanCardLabel", "labelId"] };
+  const REL = { "kanbanBoard.members": ["kanbanBoardMember", "boardId"], "kanbanBoard.stars": ["kanbanBoardStar", "boardId"], "kanbanBoard.columns": ["kanbanColumn", "boardId"], "kanbanBoard.cards": ["kanbanCard", "boardId"], "kanbanColumn.cards": ["kanbanCard", "columnId"], "kanbanLabel.cards": ["kanbanCardLabel", "labelId"], "kanbanCard.assignees": ["kanbanCardAssignee", "cardId"], "kanbanCard.cardLabels": ["kanbanCardLabel", "cardId"], "kanbanChecklist.items": ["kanbanChecklistItem", "checklistId"] };
+  // ความสัมพันธ์ไปหาแม่ (K7f: ความเห็น/ไฟล์ → การ์ด)
+  const UP = { "kanbanComment.card": ["kanbanCard", "cardId"], "kanbanAttachment.card": ["kanbanCard", "cardId"], "kanbanCard.board": ["kanbanBoard", "boardId"], "kanbanCard.column": ["kanbanColumn", "columnId"], "kanbanColumn.board": ["kanbanBoard", "boardId"], "kanbanCardLabel.label": ["kanbanLabel", "labelId"], "kanbanCustomFieldValue.field": ["kanbanCustomField", "fieldId"] };
+  // คีย์ร่วม (K7g): `where: { cardId_fieldId: { cardId, fieldId } }`
+  const PAIR = ["cardId_fieldId", "tenantId_idempotencyKey"];
   const kids = (table, row, rel, q = {}) => { const r = REL[`${table}.${rel}`]; if (!r) throw new Error(`ฐานจำลองไม่รู้จัก ${table}.${rel}`); return find(r[0], { ...q, where: { AND: [{ [r[1]]: row.id }, q.where ?? {}] } }); };
   const fits = (table, row, where = {}) => Object.entries(where).every(([k, v]) => {
     if (v === undefined) return true;
     if (k === "AND") return [v].flat().every((w) => fits(table, row, w));
     if (k === "OR") return v.some((w) => fits(table, row, w));
+    if (PAIR.includes(k)) return fits(table, row, v);
+    if (v && typeof v === "object" && Array.isArray(v.path)) return same(v.path.reduce((x, y) => x?.[y], row[k]), v.equals); // ช่องใน Json (K7h: ประวัติของแม่แบบ)
     if (k === "NOT") return ![v].flat().some((w) => fits(table, row, w));
     if (REL[`${table}.${k}`]) { const l = kids(table, row, k); return v.some ? l.some((x) => fits(REL[`${table}.${k}`][0], x, v.some)) : v.none ? !l.some((x) => fits(REL[`${table}.${k}`][0], x, v.none)) : true; }
+    if (UP[`${table}.${k}`]) { const [t, key] = UP[`${table}.${k}`]; const p = (T[t] ?? []).find((x) => x.id === row[key]); return !!p && fits(t, p, v); }
     if (v && typeof v === "object" && !(v instanceof Date)) return Object.entries(v).every(([o, y]) => { if (!OPS[o]) throw new Error(`ฐานจำลองไม่รู้จัก ${k}.${o}`); return y instanceof Date || row[k] instanceof Date ? OPS[o](row[k]?.getTime?.() ?? row[k], y?.getTime?.() ?? y) : OPS[o](row[k] ?? null, y); });
     return same(row[k], v);
   });
@@ -28,22 +35,30 @@ export function memoryDb(seed) {
     for (const [k, v] of Object.entries(select ?? include ?? {})) {
       if (!v) continue;
       if (k === "_count") out._count = Object.fromEntries(Object.entries(v.select).map(([r, q]) => [r, kids(table, row, r, q === true ? {} : q).length]));
+      else if (UP[`${table}.${k}`]) { const [t, key] = UP[`${table}.${k}`]; const p = (T[t] ?? []).find((x) => x.id === row[key]); out[k] = p ? shape(t, p, v === true ? {} : v) : null; }
       else if (REL[`${table}.${k}`]) out[k] = kids(table, row, k, v === true ? {} : v);
       else out[k] = structuredClone(row[k]) ?? null;
     }
     return out;
   };
-  const by = (o) => (a, b) => { for (const x of [o ?? []].flat()) { const [k, d] = Object.entries(x)[0]; const dir = typeof d === "object" ? d.sort : d; const [p, q] = [a[k], b[k]].map((y) => y?.getTime?.() ?? y); if (p === q) continue; if (p == null) return 1; if (q == null) return -1; return (p < q ? -1 : 1) * (dir === "desc" ? -1 : 1); } return 0; };
+  const by = (o) => (a, b) => { for (const x of [o ?? []].flat()) { const [k, d] = Object.entries(x)[0]; const dir = typeof d === "object" ? d.sort : d; const [p, q] = [a[k], b[k]].map((y) => (k === "scope" ? ["PRIVATE", "BOARD"].indexOf(y) : (y?.getTime?.() ?? y))); /* enum เรียงตามลำดับประกาศใน schema */ if (p === q) continue; if (p == null) return 1; if (q == null) return -1; return (p < q ? -1 : 1) * (dir === "desc" ? -1 : 1); } return 0; };
   const find = (table, q = {}) => (T[table] ?? []).filter((r) => fits(table, r, q.where)).sort(by(q.orderBy)).slice(0, q.take ?? Infinity).map((r) => shape(table, r, q));
+  // ค่าเริ่มต้นของ schema ที่บริการไม่ได้ส่งเอง (K7h)
+  const BORN = { kanbanBoardView: () => ({ sortOrder: 0, updatedAt: new Date() }), kanbanCard: () => ({ status: "ACTIVE", mirrorOfId: null, completedAt: null, startAt: null, archivedAt: null, assigneeUserId: null, labels: [], recurrenceRule: null, recurrenceParentId: null, reminderSentAt: null, updatedAt: new Date() }) };
   const table = (name) => ({
     findMany: async (q) => find(name, q),
     findFirst: async (q) => find(name, q)[0] ?? null,
     findUnique: async (q) => find(name, q)[0] ?? null,
     count: async (q) => find(name, { where: q?.where }).length,
     groupBy: async ({ by: keys, where }) => { const g = new Map(); for (const r of find(name, { where })) { const k = JSON.stringify(keys.map((x) => r[x])); g.set(k, { ...Object.fromEntries(keys.map((x) => [x, r[x]])), _count: { _all: (g.get(k)?._count._all ?? 0) + 1 } }); } return [...g.values()]; },
-    create: async (q) => { if (name === "apiIdempotency" && T.apiIdempotency?.some((r) => r.keyId === q.data.keyId && r.idemKey === q.data.idemKey)) throw Object.assign(new Error("unique"), { code: "P2002" }); const row = { id: `m${++n}`, createdAt: new Date(), status: null, ...structuredClone(q.data) }; (T[name] ??= []).push(row); return shape(name, row, q); },
+    create: async (q) => { if (name === "apiIdempotency" && T.apiIdempotency?.some((r) => r.keyId === q.data.keyId && r.idemKey === q.data.idemKey)) throw Object.assign(new Error("unique"), { code: "P2002" }); const row = { id: `m${++n}`, createdAt: new Date(), status: null, ...BORN[name]?.(), ...structuredClone(q.data) }; (T[name] ??= []).push(row); return shape(name, row, q); },
     createMany: async ({ data }) => { for (const d of [data].flat()) (T[name] ??= []).push({ id: `m${++n}`, createdAt: new Date(), ...structuredClone(d) }); return { count: [data].flat().length }; },
     update: async (q) => { const r = (T[name] ?? []).find((x) => fits(name, x, q.where)); if (!r) throw Object.assign(new Error("ไม่พบแถว"), { code: "P2025" }); Object.assign(r, structuredClone(q.data)); return shape(name, r, q); },
+    // K7g: ช่องข้อมูลเพิ่มเติม · ลบนิยามช่อง = ค่าของทุกการ์ดหายตาม (FK onDelete: Cascade ใน prisma/schema/kanban.prisma)
+    findUniqueOrThrow: async (q) => { const r = find(name, q)[0]; if (!r) throw Object.assign(new Error("ไม่พบแถว"), { code: "P2025" }); return r; },
+    delete: async ({ where }) => { const r = (T[name] ?? []).find((x) => fits(name, x, where)); if (!r) throw Object.assign(new Error("ไม่พบแถว"), { code: "P2025" }); T[name] = T[name].filter((x) => x !== r); if (name === "kanbanCustomField") T.kanbanCustomFieldValue = (T.kanbanCustomFieldValue ?? []).filter((x) => x.fieldId !== r.id); return structuredClone(r); },
+    upsert: async (q) => ((T[name] ?? []).some((x) => fits(name, x, q.where)) ? client[name].update({ where: q.where, data: q.update }) : client[name].create({ data: q.create })),
+    createManyAndReturn: async ({ data }) => { const rows = [data].flat().map((d) => ({ id: `m${++n}`, createdAt: new Date(), ...structuredClone(d) })); (T[name] ??= []).push(...rows); return structuredClone(rows); },
     updateMany: async ({ where, data }) => { const l = (T[name] ?? []).filter((x) => fits(name, x, where)); for (const r of l) Object.assign(r, structuredClone(data)); return { count: l.length }; },
     deleteMany: async ({ where } = {}) => { const gone = (T[name] ?? []).filter((x) => fits(name, x, where)); T[name] = (T[name] ?? []).filter((x) => !gone.includes(x)); return { count: gone.length }; },
   });
@@ -55,7 +70,7 @@ let DB = null;
 /** ฐานที่คำขอต่อจากนี้ใช้ */
 export const useDb = (db) => void (DB = db);
 
-/** คืน `call({method, path, query, body, key, sys})` → { status, json, op } · op = id ของคำสั่งที่จับคู่ได้ */
+/** คืน `call({method, path, query, body, key, sys})` → { status, json, op, headers } · op = id ของคำสั่งที่จับคู่ได้ */
 export async function shelfServer(server) {
   process.env.SESSION_SECRET ??= "k7e-logic-test-only-not-a-secret-0000"; // ค่าทดสอบ
   globalThis.prisma = new Proxy({}, { get: (_, k) => (typeof k === "symbol" || k === "then" ? undefined : DB.client[k]) });
@@ -89,7 +104,7 @@ export async function shelfServer(server) {
       const req = new Request(`http://x/api/mobile/v1/kanban${path}${qs ? `?${qs}` : ""}`, { method, headers: { "content-type": "application/json", "x-shark-system": sys, ...(key ? { "idempotency-key": key } : {}) }, ...(method === "GET" || body === undefined ? {} : { body: JSON.stringify(body) }) });
       res = await dispatch(ops, method, req, { path: segs }, KANBAN_API_CONFIG, front);
     }
-    return { status: res.status, json: await res.json(), op: hit?.id ?? null };
+    return { status: res.status, json: await res.json(), op: hit?.id ?? null, headers: res.headers };
   };
   return { call, ops: KANBAN_OPS, access: KANBAN_APP_ACCESS };
 }
@@ -139,12 +154,68 @@ export function shotSeed({ now, who = "u1", edit = "" }) {
   if (edit === "none") s.kanbanBoard = s.kanbanBoard.filter((b) => b.status === "ACTIVE");
   if (edit === "allGone") s.kanbanBoard = s.kanbanBoard.filter((b) => b.status !== "ACTIVE");
   if (edit === "last") s.kanbanBoard = s.kanbanBoard.filter((b) => b.id === "b1" || b.status !== "ACTIVE");
+  // K7f: การ์ด r1 ตามแบบ Comments/Files · "k7f-empty" ไม่มีไฟล์/ความเห็น · "k7f-view" u3 เป็นผู้ดู · "k7f-none" u3 เป็นผู้แก้ไขที่ไม่มีสิทธิ์ความเห็น/แนบ · "k7f-host" ไฟล์อยู่ที่โฮสต์อื่น
+  if (edit.startsWith("k7f")) {
+    const say = (id, authorUserId, body, x, o = {}) => ({ id, tenantId: "t", cardId: "r1", authorUserId, body, mentions: [], aiGenerated: false, automationRuleId: null, editedAt: null, deletedAt: null, createdAt: at(x), ...o });
+    s.kanbanComment = edit === "k7f-empty" ? [] : [say("c1", "u1", "ถังเปล่ามี 14 ใบ พอสำหรับทริปนี้ @[สมชาย](u2) ช่วยเช็กวาล์วให้ด้วยนะ", "2026-12-22T15:20:00"), say("c2", "u2", "ได้ครับ เย็นนี้เช็กให้", "2026-12-22T15:32:00"), say("c3", "u3", "เช็กกับกัปตันแล้ว เรือออก 7 โมงตรง ต้องขนถังขึ้นรถก่อน 6 โมง", "2026-12-23T08:40:00", { editedAt: at("2026-12-23T08:45:00") })];
+    const file = (id, name, contentType, bytes, uploadedById, x) => ({ id, tenantId: "t", cardId: "r1", fileId: `a-${id}`, name, contentType, bytes, uploadedById, deletedAt: null, createdAt: at(x) });
+    s.kanbanAttachment = edit === "k7f-empty" ? [] : [file("f1", "ถังที่ต้องเติม.jpg", "image/jpeg", 1258291, "u1", "2026-12-23T08:00:00"), file("f2", "ใบตรวจแรงดัน.pdf", "application/pdf", 312000, "u2", "2026-12-22T10:00:00")];
+    s.fileAsset = s.kanbanAttachment.map((a) => ({ id: a.fileId, tenantId: "t", cdnUrl: `https://${edit === "k7f-host" ? "files.example.com" : "shark-in-th.b-cdn.net"}/t/t/attachment/${a.id}.jpg` }));
+    const r1 = s.kanbanCard.find((c) => c.id === "r1"); r1.coverFileId = "a-f1"; r1.description = "ใช้ถัง 12 ลิตร เช็กวาล์วทุกใบ";
+    const u3 = s.membership.find((m) => m.userId === "u3");
+    if (edit === "k7f-view") s.kanbanBoardMember.find((m) => m.boardId === "b1" && m.userId === "u3").role = "VIEWER";
+    if (edit === "k7f-none") u3.permissions = { "kanban.board.read": true };
+    s.membership.forEach((m) => (m.acceptedAt = at("2026-01-01T00:00:00")));
+  }
+  // K7g: การ์ด r1 มีเตือน/ทำซ้ำ/ช่องข้อมูล · "-plain" เหมือนแบบ DueSheet (ไม่ซ้ำ) · "-odd" ค่านอกรายการ · "-nodue" ไม่มีกำหนดส่ง · "-born" เกิดจากงานซ้ำ · "-mirror" ใบสะท้อน · "-empty" บอร์ดไม่มีช่อง · "-full" 20 ช่อง · "-view" u3 เป็นผู้ดู · "-done" เสร็จแล้ว
+  if (/^k7[gh]/.test(edit)) {
+    const r1 = s.kanbanCard.find((c) => c.id === "r1"); s.kanbanCard.forEach((c) => Object.assign(c, { reminderMinutesBefore: null, reminderSentAt: null, recurrenceRule: null, recurrenceParentId: null, createdById: "u1" }));
+    Object.assign(r1, { title: "เติมถังอากาศ 12 ใบ ก่อนทริปพรุ่งนี้เช้า", description: "ใช้ถัง 12 ลิตร เช็กวาล์วทุกใบ", reminderMinutesBefore: 60, recurrenceRule: "FREQ=WEEKLY;BYDAY=WE" });
+    s.kanbanCardAssignee = ["u1", "u2"].map((userId, i) => ({ id: `as${i}`, cardId: "r1", userId, tenantId: "t", assignedAt: at("2026-12-20T10:00:00") }));
+    s.kanbanCardLabel = [{ id: "cl0", cardId: "r1", labelId: "l0", tenantId: "t" }];
+    s.kanbanCustomField = [["fa", "เบอร์ลูกค้า", "TEXT", {}], ["fb", "ยอดเงิน", "NUMBER", { unit: "บาท", decimals: 2 }], ["fc", "ใบอนุญาตหมดอายุ", "DATE", {}], ["fd", "ความเร่งด่วน", "SELECT", { choices: ["สูง", "กลาง", "ต่ำ"] }], ["fe", "จ่ายมัดจำแล้ว", "CHECKBOX", {}]].map(([id, name, type, options], i) => ({ id, tenantId: "t", boardId: "b1", name, type, options, showOnCard: id === "fa", sortOrder: i, createdAt: at("2026-01-01T09:00:00") }));
+    const v = (fieldId, o) => ({ id: `v${fieldId}`, tenantId: "t", cardId: "r1", fieldId, valueText: null, valueNumber: null, valueDate: null, valueBool: null, valueOption: null, ...o });
+    s.kanbanCustomFieldValue = [v("fa", { valueText: "081-234-5678 คุณนัท" }), v("fb", { valueNumber: 4500 }), v("fd", { valueOption: edit === "k7g-odd" ? "ด่วนมาก" : "สูง" }), v("fe", { valueBool: true })];
+    if (edit === "k7g-plain" || edit === "k7g-nodue") r1.recurrenceRule = null;
+    if (edit === "k7g-nodue") Object.assign(r1, { dueAt: null, reminderMinutesBefore: null });
+    if (edit === "k7g-spent") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: null }); // เวลาเตือนที่เก็บอยู่ผ่านไปแล้ว
+    if (edit === "k7g-early") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: "FREQ=DAILY", dueAt: at("2026-12-28T18:00:00"), startAt: at("2026-12-26T00:00:00") });
+    if (edit === "k7g-odd") Object.assign(r1, { reminderMinutesBefore: 10080, recurrenceRule: "FREQ=DAILY;INTERVAL=3", dueAt: at("2026-12-31T18:00:00") });
+    if (edit === "k7g-born") Object.assign(r1, { recurrenceRule: null, recurrenceParentId: "r2" });
+    if (edit === "k7g-mirror") { Object.assign(s.kanbanCard.find((c) => c.id === "r2"), { recurrenceRule: "FREQ=DAILY", reminderMinutesBefore: 1440, boardId: "b6", columnId: "c-b6" }); Object.assign(r1, { mirrorOfId: "r2", dueAt: null, reminderMinutesBefore: null, recurrenceRule: null }); s.kanbanCustomField[0].boardId = "b6"; }
+    if (edit === "k7g-empty") s.kanbanCustomField = [];
+    if (edit === "k7g-full") for (let i = 5; i < 20; i++) s.kanbanCustomField.push({ ...s.kanbanCustomField[0], id: `x${i}`, name: `ช่องที่ ${i + 1}`, showOnCard: false, sortOrder: i });
+    if (edit === "k7g-view") s.kanbanBoardMember.find((m) => m.boardId === "b1" && m.userId === "u3").role = "VIEWER";
+    if (edit === "k7g-done") Object.assign(r1, { completedAt: at("2026-12-22T10:00:00"), columnId: "k4" });
+  }
+  // K7h: แม่แบบ 3 · มุมมองของบอร์ด 2 + ของ u1/u3 คนละอัน + จากเว็บ (ปฏิทิน) · "-none" ไม่มีทั้งคู่ · "-view" u3 เป็นผู้ดู · "-long" ชื่อยาว
+  if (edit.startsWith("k7h")) {
+    const names = ["ล้างแท็งก์น้ำ", "เช็กเข็มขัดตะกั่ว", "ซ่อมเรกกูเลเตอร์ 2 ชุด", "จองรถรับส่งลูกค้า", "ปรินต์ใบยินยอมลูกค้า", "ถ่ายรูปเรือลงเพจ", "สั่งน้ำดื่ม 6 แพ็ก", "ตอบอีเมลเอเจนซี่", "นัดช่างแอร์", "ต่อประกันอุปกรณ์", "อบรมพนักงานใหม่"];
+    s.kanbanCard.filter((c) => /^b1-/.test(c.id)).forEach((c, i) => Object.assign(c, { title: names[i % names.length], columnId: i < 4 ? "k2" : i < 8 ? "k3" : i < 9 ? "k1" : "k4", dueAt: i % 3 === 0 ? at(`2026-12-${19 + i}T18:00:00`) : null, completedAt: i >= 9 ? at("2026-12-21T10:00:00") : null, assigneeUserId: ["u1", "u2", "u3"][i % 3] }));
+    s.kanbanCard.filter((c) => /^b1-/.test(c.id)).forEach((c, i) => s.kanbanCardAssignee.push({ id: `bs${i}`, cardId: c.id, userId: c.assigneeUserId, tenantId: "t", assignedAt: at("2026-12-20T10:00:00") }));
+    const r2 = s.kanbanCard.find((c) => c.id === "r2"); s.kanbanCardLabel.push({ id: "clr2", cardId: "r2", labelId: "l1", tenantId: "t" }); r2.labels = ["เอกสาร"]; s.kanbanCard.find((c) => c.id === "r1").labels = ["ด่วน"];
+    s.kanbanChecklist = [{ id: "ch", cardId: "r1", tenantId: "t", title: "ขั้นตอนงาน", position: "a0" }]; s.kanbanChecklistItem = ["นับถังเปล่าในห้องอุปกรณ์", "เติมและวัดแรงดันทุกใบ", "ขนขึ้นรถ"].map((text, i) => ({ id: `s${i}`, checklistId: "ch", tenantId: "t", text, done: i === 0, position: `a${i}`, assigneeUserId: null, dueAt: null }));
+    const long = edit === "k7h-long";
+    const tpl = (id, name, title, items, i) => ({ id, tenantId: "t", systemId: "s1", boardId: "b1", name, title, description: "ใช้ถัง 12 ลิตร", labelIds: ["l0"], checklists: items ? [{ title: "ขั้นตอนงาน", items: Array.from({ length: items }, (_, k) => `ข้อ ${k + 1}`) }] : [], fieldValues: {}, reminderMinutesBefore: null, sortOrder: i, createdById: "u1", createdAt: at("2026-12-01T09:00:00"), updatedAt: at("2026-12-01T09:00:00") });
+    s.kanbanCardTemplate = edit === "k7h-none" ? [] : [tpl("t1", long ? "เตรียมของก่อนทริปดำน้ำสามวันสองคืนสำหรับลูกค้ากลุ่ม" : "เตรียมทริปดำน้ำ", "เติมถังอากาศและเช็กอุปกรณ์ก่อนออกทริป", 6, 0), tpl("t2", "ใบเสนอราคา", "ทำใบเสนอราคาให้ลูกค้า", 3, 1), tpl("t3", "แจ้งซ่อม", "ซ่อม: ", 0, 2)];
+    const vw = (id, name, config, ownerUserId, i, boardId = "b1") => ({ id, tenantId: "t", systemId: "s1", boardId, ownerUserId, name, scope: ownerUserId ? "PRIVATE" : "BOARD", config, sortOrder: i, createdAt: at("2026-12-01T09:00:00"), updatedAt: at("2026-12-01T09:00:00") });
+    s.kanbanBoardView = edit === "k7h-none" ? [] : [vw("v1", "งานเลยกำหนด", { view: "table", filters: { due: "overdue", status: "open" }, sort: "due", group: "column" }, null, 0), vw("v2", long ? "งานด่วนของทีมหน้าร้านที่ต้องตามทุกเช้าวันจันทร์" : "ปฏิทินงานด่วน", { view: "calendar", sort: "created", filters: { label: "ด่วน" } }, null, 1), vw("v3", "งานของฉัน", { view: "table", filters: { assignee: "me", status: "open" }, sort: "due", group: "due" }, "u1", 0), vw("v4", "ของปุ๊ก", { view: "table", filters: { assignee: "me" } }, "u3", 0), vw("o1", "งานของสมชาย", { view: "table", sort: "due", filters: { assignee: "u2" } }, null, 0, null)];
+    s.membership.forEach((m) => (m.user = { ...s.user.find((u) => u.id === m.userId) })); s.kanbanCard.find((c) => c.id === "r1").assigneeUserId = "u1";
+    if (edit === "k7h-web") { // มุมมองที่บันทึกจากหน้าบอร์ดของเว็บ + การ์ดสะท้อนหนึ่งใบ
+      s.kanbanBoardView.push(vw("v5", "ของฉันหน้าร้าน", { view: "board", filters: { assignee: "me", q: "ถัง" } }, null, 2), vw("v6", "ส่งวันไหน", { view: "table", filters: { status: "open" }, sort: "due", group: "due" }, null, 3)); s.kanbanCard.find((c) => /^b1-/.test(c.id)).mirrorOfId = "r2";
+    }
+    if (edit === "k7h-view") s.kanbanBoardMember.find((m) => m.boardId === "b1" && m.userId === "u3").role = "VIEWER";
+    s.membership.forEach((m) => (m.acceptedAt = at("2026-01-01T00:00:00")));
+  }
   void now; void who;
   return s;
 }
 if (process.argv.includes("--serve")) {
   const { createServer } = await import("node:http");
   const RD = Date; let delta = 0;
+  // ที่เก็บไฟล์จำลอง: ค่าทดสอบ + ดัก PUT ไม่ให้ออกเน็ต
+  Object.assign(process.env, { SHARK_BUNNY_ZONE: "test", SHARK_BUNNY_KEY: "test", SHARK_BUNNY_CDN: "https://shark-in-th.b-cdn.net" });
+  const net = globalThis.fetch; globalThis.fetch = async (u, o) => (String(u).startsWith("https://sg.storage.bunnycdn.com/") ? { ok: true, status: 201 } : net(u, o));
   globalThis.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + delta); } static now() { return RD.now() + delta; } };
   const S = await shelfServer(process.env.SERVER_ROOT); const dbs = new Map(); let turn = Promise.resolve();
   const srv = createServer((req, res) => {

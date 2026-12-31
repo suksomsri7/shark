@@ -3,8 +3,12 @@
 //   🔴 ผลโหลดใช้ได้เมื่อไม่มีการเขียนคาบเกี่ยวตั้งแต่ส่งจนได้คำตอบ (`writes`)
 //   🔴 คำสั่งที่ประตูแอปยังปิด (สมาชิก · ใครเห็นได้ · สาขา · แก้/ลบป้าย) = เปิดเมื่อเซิร์ฟเวอร์บอก viewerCan เป็น true เท่านั้น ไม่ลองส่ง
 import type { ViewerCan } from "./boardStore";
+import type { BoardView } from "./boardViews";
+import { mayEditView } from "./boardViews";
 import type { Person } from "./cardStore";
+import type { FieldKind, FieldOptions } from "./fieldValue";
 import type { BoardRole } from "./model";
+import type { CardTemplate } from "./wire";
 import { codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, unanswered, isUnknownOp } from "./net";
 
 export type Sees = "PRIVATE" | "TENANT";
@@ -13,11 +17,14 @@ export type Member = Person & { role: BoardRole; shop: string };
 /** `cards` = ติดอยู่กี่การ์ด (null = เซิร์ฟเวอร์ไม่บอก) */
 export type SetLabel = { id: string; name: string; color: string; cards: number | null };
 export type LabelText = { name: string; color: string };
+/** ช่องข้อมูลเพิ่มเติม · `kind` null = ชนิดที่แอปรุ่นนี้ไม่รู้จัก · `show` = แสดงบนหน้าการ์ด */
+export type SetField = { id: string; name: string; kind: FieldKind | null; options: FieldOptions; show: boolean };
+export type NewField = { name: string; kind: FieldKind; options?: FieldOptions; show: boolean };
 /** ส่วนที่แก้ได้ · null = ไม่รู้/ดูไม่ได้ */
-export type SetBase = { name: string; sees: Sees | null; unitId: string | null; unitName: string | null; members: Member[] | null; labels: SetLabel[] | null; /** สาขาที่ย้ายไปได้ · null = โหลดไม่ได้ · ไม่มี = ไม่ได้ถาม (เปลี่ยนสาขาไม่ได้อยู่แล้ว) */ units?: { id: string; name: string }[] | null; /** การ์ดบนบอร์ด (ในคำถามก่อนเก็บ) */ cards?: number; /** บอร์ดอยู่ในคลังแล้ว */ archived?: true };
+export type SetBase = { name: string; sees: Sees | null; unitId: string | null; unitName: string | null; members: Member[] | null; labels: SetLabel[] | null; /** ไม่มี = จอนี้ไม่ได้ถาม */ fields?: SetField[] | null; /** เซิร์ฟเวอร์ไม่ให้คนนี้ดู หรือไม่มีคำสั่ง ⇒ ไม่มีทางเข้า */ noFields?: true; /** แม่แบบการ์ด · มุมมองที่บันทึกไว้ (K7h) — ความหมายเดียวกับ fields/noFields */ templates?: CardTemplate[] | null; noTemplates?: true; views?: BoardView[] | null; noViews?: true; /** สาขาที่ย้ายไปได้ · null = โหลดไม่ได้ · ไม่มี = ไม่ได้ถาม (เปลี่ยนสาขาไม่ได้อยู่แล้ว) */ units?: { id: string; name: string }[] | null; /** การ์ดบนบอร์ด (ในคำถามก่อนเก็บ) */ cards?: number; /** บอร์ดอยู่ในคลังแล้ว */ archived?: true };
 export type SetRead = SetBase & { role: BoardRole; viewerCan?: ViewerCan | null };
 
-const WHAT = ["rename", "sees", "unit", "members", "labelAdd", "labelEdit", "labelDrop", "archive"] as const;
+const WHAT = ["rename", "sees", "unit", "members", "labelAdd", "labelEdit", "labelDrop", "fields", "templates", "views", "archive"] as const;
 export type SetWhat = (typeof WHAT)[number];
 export type SetCan = Record<SetWhat, boolean>;
 export type SetData = SetBase & { role: BoardRole; can: SetCan; /** อยู่ในคลัง: คนนี้กู้ได้ไหม (null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก) */ canRestore?: boolean | null };
@@ -37,7 +44,23 @@ export type SetApi = {
   addLabel(l: LabelText, key: string): Promise<{ id: string; name: string; color: string }>;
   editLabel(id: string, l: Partial<LabelText>, key: string): Promise<unknown>;
   dropLabel(id: string, key: string): Promise<unknown>;
+  addField?(f: NewField, key: string): Promise<SetField>;
+  editField?(id: string, patch: Partial<NewField>, key: string): Promise<SetField>;
+  dropField?(id: string, key: string): Promise<unknown>;
+  /** ครบทุกช่องของบอร์ดตามลำดับใหม่ */
+  orderFields?(ids: string[], key: string): Promise<unknown>;
+  /** อ่านของจริงก่อนเขียน */
+  templates?(): Promise<CardTemplate[]>;
+  editTemplate?(id: string, patch: TemplatePatch, key: string): Promise<CardTemplate>;
+  dropTemplate?(id: string, key: string): Promise<unknown>;
+  orderTemplates?(ids: string[], key: string): Promise<unknown>;
+  views?(): Promise<BoardView[]>;
+  renameView?(id: string, name: string, key: string): Promise<BoardView>;
+  dropView?(id: string, key: string): Promise<unknown>;
+  orderViews?(ids: string[], key: string): Promise<unknown>;
 };
+/** `detail` = ข้อความใหม่แทนของเดิมทั้งหมด (แอปอ่านของเดิมไม่ได้) · ไม่ส่ง = ไม่แตะ */
+export type TemplatePatch = { name?: string; title?: string; detail?: string };
 export type SetDeps = {
   api: SetApi;
   me: string | null;
@@ -60,7 +83,7 @@ export const lastAdmin = (l: readonly Member[] | null, userId: string): boolean 
   const a = (l ?? []).filter((m) => m.role === "ADMIN");
   return a.length === 1 && a[0]!.userId === userId;
 };
-export const sameName = (l: readonly SetLabel[] | null, name: string, but?: string): boolean => (l ?? []).some((x) => x.id !== but && x.name === name);
+export const sameName = (l: readonly { id: string; name: string }[] | null | undefined, name: string, but?: string): boolean => (l ?? []).some((x) => x.id !== but && x.name === name);
 
 /** แถว "สาขา" ขึ้นไหม: โหลดรายชื่อสาขาไม่ได้ · มีสาขาแต่ไม่รู้ชื่อ = ไม่ขึ้น */
 export const unitShown = (d: Pick<SetBase, "unitId" | "unitName" | "units">): boolean => d.units !== null && (!d.unitId || !!d.unitName);
@@ -71,6 +94,49 @@ type Play = (b: SetBase) => SetBase;
 type Write<T> = { what: SetWhat; /** ของชิ้นเดียวกัน (คีย์กันซ้ำผูกกับชิ้น) */ at: string; sig: string; play: Play; send: (key: string) => Promise<T>; land?: (r: T) => Play; /** ผู้เรียกแสดงข้อผิดพลาดเอง */ quiet?: boolean; /** ต้องอ่านของจริงหลังสำเร็จ (กระทบสิทธิ์ของตัวเอง · ยังไม่รู้บทบาทในร้านของคนที่เพิ่ม) */ reread?: boolean };
 const membersOf = (fn: (l: Member[]) => Member[]): Play => (b) => (b.members ? { ...b, members: fn(b.members) } : b);
 const labelsOf = (fn: (l: SetLabel[]) => SetLabel[]): Play => (b) => (b.labels ? { ...b, labels: fn(b.labels) } : b);
+const fieldsOf = (fn: (l: SetField[]) => SetField[]): Play => (b) => (b.fields ? { ...b, fields: fn(b.fields) } : b);
+/** มีคนแก้ตัวเลือก/หน่วยของช่องนี้หลังจากที่แผ่นเปิด — ยังไม่ได้ส่งอะไร · latest = ค่าล่าสุดที่อ่านได้ */
+export class FieldClashError extends Error {
+  constructor(readonly latest: FieldOptions) {
+    super("field options changed");
+  }
+}
+/** แม่แบบ/มุมมองที่กำลังแก้ถูกลบไปแล้ว — ยังไม่ได้ส่งอะไร */
+export class ItemGoneError extends Error {
+  constructor(readonly what: "template" | "view") {
+    super("gone");
+  }
+}
+/** มีคนแก้ช่องเดียวกันหลังจากที่แผ่นเปิด — ยังไม่ได้ส่งอะไร · latest = ค่าที่อ่านได้ · theirs = ค่าของเขาในช่องที่ชนกัน */
+export class NameClashError extends Error {
+  constructor(readonly latest: { name: string; title?: string }, readonly theirs: string) {
+    super("name changed");
+  }
+}
+/** รวมตัวเลือกสามทาง: รายการล่าสุด − ที่เราเอาออก + ที่เราเพิ่ม */
+export const mergeChoices = (was: readonly string[], mine: readonly string[], latest: readonly string[]): string[] => [...latest.filter((x) => mine.includes(x) || !was.includes(x)), ...mine.filter((x) => !latest.includes(x) && !was.includes(x))];
+const sameOptions = (a: FieldOptions, b: FieldOptions): boolean => JSON.stringify([a.choices ?? [], a.unit ?? "", a.decimals ?? null]) === JSON.stringify([b.choices ?? [], b.unit ?? "", b.decimals ?? null]);
+/** กำลังสร้าง ยังไม่มี id จริง */
+export const isFresh = (x: { id: string }): boolean => x.id.startsWith("new-");
+/** สลับกับช่องข้าง ๆ · อยู่สุดแล้วหรือช่องข้าง ๆ ยังสร้างไม่เสร็จ = ไม่ขยับ */
+export function shiftField<T extends { id: string }>(l: T[], id: string, by: -1 | 1): T[] {
+  const i = l.findIndex((x) => x.id === id);
+  const other = l[i + by];
+  if (i < 0 || !other || isFresh(l[i]!) || isFresh(other)) return l;
+  const out = [...l];
+  [out[i], out[i + by]] = [other, l[i]!];
+  return out;
+}
+
+const templatesOf = (fn: (l: CardTemplate[]) => CardTemplate[]): Play => (b) => (b.templates ? { ...b, templates: fn(b.templates) } : b);
+const viewsOf = (fn: (l: BoardView[]) => BoardView[]): Play => (b) => (b.views ? { ...b, views: fn(b.views) } : b);
+/** เซิร์ฟเวอร์เรียงของทั้งบอร์ดก่อนของฉันเสมอ ⇒ เลื่อนได้เฉพาะในกลุ่มเดียวกัน */
+export function shiftView(l: BoardView[], id: string, by: -1 | 1): BoardView[] {
+  const i = l.findIndex((x) => x.id === id);
+  return l[i]?.team === l[i + by]?.team ? shiftField(l, id, by) : l;
+}
+/** ลบของที่คนอื่นลบไปแล้ว = ได้ผลตามที่สั่ง */
+const goneIsDone = <T>(p: Promise<T>): Promise<T | null> => p.catch((e) => { if (statusOf(e) === 404 && !isUnknownOp(e)) return null; throw e; });
 
 export class SettingsStore {
   data: SetData | null = null;
@@ -108,6 +174,9 @@ export class SettingsStore {
       labelAdd: edit && v?.createLabel !== false, // เปิดอยู่แล้วทุกรุ่น — ไม่บอกสิทธิ์รายข้อ = ปิดเมื่อถูกปฏิเสธ
       labelEdit: edit && v?.editLabel === true,
       labelDrop: edit && v?.deleteLabel === true,
+      fields: admin && !!this.base?.fields, // ผู้ดูแลบอร์ดเท่านั้น ไม่มีสิทธิ์รายข้อ (fields.ts assertBoardRole ADMIN)
+      templates: admin && !!this.base?.templates, // card-templates.ts assertBoardRole ADMIN
+      views: !!this.base?.views, // รายมุมมอง: mayEditView
       archive: v?.archiveBoard === true, // เซิร์ฟเวอร์รวมบทบาท + สิทธิ์ + "ยังไม่อยู่ในคลัง" มาแล้ว · รุ่นก่อน K3k ไม่บอก = ไม่มีปุ่ม (เก็บแล้วกู้จากแอปไม่ได้)
     };
     return Object.fromEntries(WHAT.map((k) => [k, on[k] && !this.denied && !this.deps.shut.has(k)])) as SetCan;
@@ -276,5 +345,98 @@ export class SettingsStore {
   dropLabel(id: string): void {
     if (!this.data?.labels?.some((x) => x.id === id)) return;
     void this.write({ what: "labelDrop", at: `label|${id}`, sig: "drop", play: labelsOf((x) => x.filter((q) => q.id !== id)), send: (key) => this.deps.api.dropLabel(id, key) });
+  }
+
+  /** op fields.create — ท้ายรายการ */
+  addField(f: NewField): Promise<void> {
+    const id = `new-${++this.temp}`;
+    return this.typed({ what: "fields", at: "field|new", sig: JSON.stringify(f), play: fieldsOf((x) => [...x, { id, name: f.name, kind: f.kind, options: f.options ?? {}, show: f.show }]), send: (key) => this.deps.api.addField!(f, key), land: (r) => fieldsOf((x) => (x.some((q) => q.id === r.id) ? x : [...x, r])) });
+  }
+  /** op fields.update — ส่งเฉพาะช่องที่เปลี่ยน · `options` แทนของเดิมทั้งก้อน ⇒ ผู้เรียกส่งครบ */
+  async editField(id: string, f: Pick<NewField, "name" | "options" | "show">, /** options ตอนเปิดแผ่น ⇒ อ่านของจริงก่อน ไม่ตรงกัน = ไม่ส่ง (เซิร์ฟเวอร์ไม่มีด่านรุ่น — เหลือช่องแคบ ๆ ระหว่างอ่านกับเขียน) */ from?: FieldOptions): Promise<void> {
+    if (f.options && from) {
+      await this.queue; // คำสั่งของเราเองที่ค้างอยู่ลงก่อน ไม่งั้นดูเหมือนคนอื่นแก้
+      const now = (await this.deps.api.read()).fields?.find((x) => x.id === id); // อ่านไม่ได้ = โยน ไม่ส่ง
+      if (now && !sameOptions(now.options, from)) {
+        void this.load(true);
+        throw new FieldClashError(now.options);
+      }
+    }
+    const was = this.data?.fields?.find((x) => x.id === id);
+    if (!was) return;
+    const patch: Partial<NewField> = { ...(f.name !== was.name ? { name: f.name } : {}), ...(f.options && JSON.stringify(f.options) !== JSON.stringify(was.options) ? { options: f.options } : {}), ...(f.show !== was.show ? { show: f.show } : {}) };
+    if (!Object.keys(patch).length) return;
+    return this.typed({ what: "fields", at: `field|${id}`, sig: JSON.stringify(patch), play: fieldsOf((x) => x.map((q) => (q.id === id ? { ...q, ...patch } : q))), send: (key) => this.deps.api.editField!(id, patch, key), land: (r) => fieldsOf((x) => x.map((q) => (q.id === id ? r : q))) });
+  }
+  /** op fields.delete — ผู้เรียกถามยืนยันแล้ว (ค่าบนการ์ดทุกใบหายถาวร) */
+  dropField(id: string): void {
+    if (!this.data?.fields?.some((x) => x.id === id)) return;
+    void this.write({ what: "fields", at: `field|${id}`, sig: "drop", play: fieldsOf((x) => x.filter((q) => q.id !== id)), send: (key) => this.deps.api.dropField!(id, key) });
+  }
+  /** อ่านรายการจริงหลังคำสั่งของเราเองลงครบ · ช่องที่จะแก้ต่างจากตอนเปิดแผ่น = ไม่ส่ง (เซิร์ฟเวอร์ไม่มีด่านรุ่น — เหลือช่องแคบ ๆ ระหว่างอ่านกับเขียน) */
+  private async unchanged<T extends { id: string; name: string; title?: string }>(what: "template" | "view", read: () => Promise<T[]>, id: string, patch: { name?: string; title?: string }, from: { name: string; title?: string }): Promise<void> {
+    await this.queue;
+    const now = (await read()).find((x) => x.id === id); // อ่านไม่ได้ = โยน ไม่ส่ง
+    if (!now) {
+      void this.load(true);
+      const gone = new ItemGoneError(what);
+      this.say({ kind: "failed", error: gone }); // แถวกำลังหาย แผ่นจะปิดเอง ⇒ เหตุต้องอยู่บนแถบด้วย
+      throw gone;
+    }
+    for (const k of ["name", "title"] as const) {
+      if (patch[k] === undefined || now[k] === from[k] || now[k] === patch[k]) continue;
+      void this.load(true);
+      throw new NameClashError({ name: now.name, title: now.title }, now[k] ?? "");
+    }
+  }
+  /** op templates.cards.update — ส่งเฉพาะช่องที่เปลี่ยน · `from` = ค่าตอนเปิดแผ่น */
+  async editTemplate(id: string, to: { name: string; title: string; detail?: string }, from: { name: string; title: string }): Promise<void> {
+    const patch: TemplatePatch = { ...(to.name !== from.name ? { name: to.name } : {}), ...(to.title !== from.title ? { title: to.title } : {}), ...(to.detail ? { detail: to.detail } : {}) };
+    if (!Object.keys(patch).length || !this.can().templates) return;
+    await this.unchanged("template", this.deps.api.templates!, id, patch, from);
+    const { detail: _, ...seen } = patch;
+    return this.typed({ what: "templates", at: `template|${id}`, sig: JSON.stringify(patch), play: templatesOf((x) => x.map((q) => (q.id === id ? { ...q, ...seen } : q))), send: (key) => this.deps.api.editTemplate!(id, patch, key), land: (r) => templatesOf((x) => x.map((q) => (q.id === id ? r : q))) });
+  }
+  /** op templates.cards.delete — ผู้เรียกถามยืนยันแล้ว (ไม่มีคำสั่งกู้) */
+  dropTemplate(id: string): void {
+    if (!this.data?.templates?.some((x) => x.id === id)) return;
+    void this.write({ what: "templates", at: `template|${id}`, sig: "drop", play: templatesOf((x) => x.filter((q) => q.id !== id)), send: (key) => goneIsDone(this.deps.api.dropTemplate!(id, key)) });
+  }
+  /** op templates.cards.reorder — ครบทุกแม่แบบของบอร์ด */
+  shiftTemplate(id: string, by: -1 | 1): void {
+    const now = this.data?.templates;
+    if (!now || shiftField(now, id, by) === now) return;
+    const play = templatesOf((x) => shiftField(x, id, by));
+    void this.write({ what: "templates", at: "template|order", sig: `${++this.temp}`, play, send: (key) => this.deps.api.orderTemplates!(play(this.base!).templates!.map((x) => x.id), key) });
+  }
+  private mayView(id: string): BoardView | null {
+    const v = this.data?.views?.find((x) => x.id === id);
+    return v && mayEditView(v, this.info.role) ? v : null;
+  }
+  /** op views.update (ชื่ออย่างเดียว ตัวกรองไม่ถูกแตะ) */
+  async renameView(id: string, name: string, from: string): Promise<void> {
+    if (name === from || !this.mayView(id)) return;
+    await this.unchanged("view", this.deps.api.views!, id, { name }, { name: from });
+    return this.typed({ what: "views", at: `view|${id}`, sig: name, play: viewsOf((x) => x.map((q) => (q.id === id ? { ...q, name } : q))), send: (key) => this.deps.api.renameView!(id, name, key), land: (r) => viewsOf((x) => x.map((q) => (q.id === id ? r : q))) });
+  }
+  /** op views.delete — ผู้เรียกถามยืนยันแล้ว (ไม่มีคำสั่งกู้) */
+  dropView(id: string): void {
+    if (!this.mayView(id)) return;
+    void this.write({ what: "views", at: `view|${id}`, sig: "drop", play: viewsOf((x) => x.filter((q) => q.id !== id)), send: (key) => goneIsDone(this.deps.api.dropView!(id, key)) });
+  }
+  /** op views.reorder — ส่งเฉพาะกลุ่มเดียวกัน (มีของทั้งบอร์ดปนอยู่ = ต้องเป็นผู้ดูแล) */
+  shiftView(id: string, by: -1 | 1): void {
+    const now = this.data?.views;
+    const v = this.mayView(id);
+    if (!now || !v || shiftView(now, id, by) === now) return;
+    const play = viewsOf((x) => shiftView(x, id, by));
+    void this.write({ what: "views", at: "view|order", sig: `${++this.temp}`, play, send: (key) => this.deps.api.orderViews!(play(this.base!).views!.filter((x) => x.team === v.team).map((x) => x.id), key) });
+  }
+  /** op fields.reorder — ลำดับคิดตอนถึงคิวส่ง (ครั้งก่อนหน้าและช่องที่เพิ่งสร้าง/ลบลง base แล้ว) */
+  shiftField(id: string, by: -1 | 1): void {
+    const now = this.data?.fields;
+    if (!now || shiftField(now, id, by) === now) return;
+    const play = fieldsOf((x) => shiftField(x, id, by));
+    void this.write({ what: "fields", at: "field|order", sig: `${++this.temp}`, play, send: (key) => this.deps.api.orderFields!(play(this.base!).fields!.map((x) => x.id), key) });
   }
 }
