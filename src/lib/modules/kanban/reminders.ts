@@ -335,15 +335,17 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
 /** หลักฐานใบเตือนที่เพิ่งจองแต่ใบยังไม่ปรากฏ = cron อีกตัวกำลังส่ง — รอรอบหน้า ไม่เดา */
 const SENDING_MS = 10 * 60_000;
 
-type Waiting = { id: string; systemId: string; boardId: string; title: string; userIds: string[] };
+/** `seats` = ใบที่ลิงก์ของใบเตือนชี้ได้: ต้นฉบับและใบสะท้อนของมัน */
+type Waiting = { id: string; systemId: string; boardId: string; title: string; createdAt: Date; userIds: string[]; seats: string[] };
 
 /**
  * ใบ "ได้รับมอบหมายงาน" ของการ์ดที่งานซ้ำสร้างตอนตีสาม ออกตอนเช้าของร้าน (K3v · มติเจ้าของ 31 ธ.ค.) — เวลาเดียวกับใบเตือน (`shop-morning.ts`)
  * - รอส่ง = ผู้รับผิดชอบที่ติดมาตั้งแต่เกิด (`assignedAt` = `createdAt`) ของใบที่ประวัติ "สร้างการ์ด" จดว่ายังไม่แจ้ง และยังไม่มีหลักฐาน `assignKey`
  *   ถอดออกก่อนเช้า = ไม่มีแถวแล้ว ไม่แจ้ง · คนมอบ/มอบกลับเอง = แจ้งตอนนั้นตามเดิม และ `assignedAt` ใหม่ จึงไม่ได้ซ้ำตอนเช้า · เสร็จ/เก็บ/บอร์ดเข้าคลังก่อนเช้า = ไม่แจ้ง
- * - ทุกเวลาเช้าเลยกำหนดส่ง: ใบเตือนไม่ออก แต่ใบนี้ยังออก (เวลาเช้าที่เร็วที่สุดของวันที่ใบเกิด) — ต้องไม่หาย
- * - ได้ใบ "ใกล้ถึงกำหนดส่ง" ของการ์ดนี้ไปแล้ว = ใบเดียวพอ ไม่ส่งใบมอบหมายตาม
+ * - ทุกเวลาเช้าเลยกำหนดส่ง: ใบเตือนไม่ออก แต่ใบนี้ยังออก (เวลาเช้าที่เร็วที่สุดของวันที่ใบเกิด)
+ * - ได้ใบ "ใกล้ถึงกำหนดส่ง" ของการ์ดนี้ (หรือของใบสะท้อน) ไปแล้ว = ใบเดียวพอ ไม่ส่งใบมอบหมายตาม
  * - ผู้รับ = กติกาเดิม (`repeatAssigneeTargets`) · การ์ดงานบุคคลใช้คำกลาง · เกิน 24 ชม. หลังเกิด = เลิกส่ง
+ * 🔴 ใบยังหายได้: โพรเซสตายหลังจองหลักฐานก่อนเขียนใบ (ช่องเดียวกับใบเตือน) · ส่งไม่ได้จนพ้น 24 ชม. · กฎตอนการ์ดเกิดที่เอาคนออกทั้งหมดแล้วมอบคนเดิมกลับ (มอบแบบไม่แจ้ง `assignedAt` ใหม่)
  */
 async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date): Promise<void> {
   const nowMs = now.getTime();
@@ -375,16 +377,17 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date):
     });
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
-    const [held, told] = await Promise.all([
+    const [held, told, mirrors] = await Promise.all([
       prisma.kanbanActivity.findMany({ where: { tenantId, cardId: { in: ids }, type: "CARD_CREATED", data: { path: ["assignNotice"], equals: "morning" } }, select: { cardId: true } }),
       prisma.kanbanDigestSent.findMany({ where: { tenantId, periodKey: { in: ids.map(assignKey) } }, select: { userId: true, periodKey: true } }),
+      prisma.kanbanCard.findMany({ where: { tenantId, mirrorOfId: { in: ids } }, select: { id: true, mirrorOfId: true } }),
     ]);
     const isHeld = new Set(held.map((a) => a.cardId));
     const isTold = new Set(told.map((r) => `${r.periodKey} ${r.userId}`));
     const out: Waiting[] = [];
     for (const { assignees, dueAt, recurrenceKey, createdAt, ...card } of rows) {
       const userIds = assignees.filter((a) => a.assignedAt.getTime() === createdAt.getTime() && !isTold.has(`${assignKey(card.id)} ${a.userId}`)).map((a) => a.userId);
-      if (isHeld.has(card.id) && userIds.length > 0 && (await isMorning(tenantId, { dueAt, recurrenceKey, createdAt }))) out.push({ ...card, userIds });
+      if (isHeld.has(card.id) && userIds.length > 0 && (await isMorning(tenantId, { dueAt, recurrenceKey, createdAt }))) out.push({ ...card, createdAt, userIds, seats: [card.id, ...mirrors.filter((m) => m.mirrorOfId === card.id).map((m) => m.id)] });
     }
     return out;
   };
@@ -393,7 +396,7 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date):
     const targets = await repeatAssigneeTargets(tenantId, card.id, card.userIds);
     if (targets.length === 0) return false; // เปิดการ์ดไม่ได้ตอนนี้ — เชิญเข้าบอร์ดภายในวันนี้ก็ยังได้ใบ
     const [slips, reminding] = await Promise.all([
-      prisma.appNotification.findMany({ where: { tenantId, recipientUserId: { in: targets }, title: DUE_NOTICE.soon, body: { contains: `card=${card.id}` } }, select: { recipientUserId: true } }),
+      prisma.appNotification.findMany({ where: { tenantId, recipientUserId: { in: targets }, title: DUE_NOTICE.soon, createdAt: { gte: card.createdAt }, OR: card.seats.map((id) => ({ body: { contains: `card=${id}` } })) }, select: { recipientUserId: true } }),
       prisma.kanbanDigestSent.findMany({ where: { tenantId, userId: { in: targets }, periodKey: { startsWith: soonKey(card.id) }, sentAt: { gt: new Date(Date.now() - SENDING_MS) } }, select: { userId: true } }),
     ]);
     const knows = new Set(slips.map((s) => s.recipientUserId));

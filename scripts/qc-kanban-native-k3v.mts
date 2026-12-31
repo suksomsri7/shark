@@ -1,5 +1,5 @@
 // QC — บอร์ดงาน ใบ K3v: มติเจ้าของ 31 ธ.ค. — การ์ดงานบุคคลเป็นแม่แบบไม่ได้ · ใบ "ได้รับมอบหมาย" ของงานซ้ำออกตอนเช้าของร้าน ไม่ใช่ตีสาม
-// บันทึก: ledger/native-plan/kanban-briefs/K3v-notes.md · โครงร้าน/ผู้เรียก/เก็บกวาดเหมือน k3t
+// บันทึก: ledger/native-plan/kanban-briefs/K3v-notes.md (หัวข้อ 5–6 = R1) · โครงร้าน/ผู้เรียก/เก็บกวาดเหมือน k3t
 //
 // ทุกอย่างอยู่ในร้านชั่วคราว `SEC-K3V-*` ที่สร้างเองและลบเมื่อจบ · ตัวกวาดเรียกเฉพาะการ์ดของชุดนี้ (ตัวจริงกวาดทุกร้านในฐานร่วม)
 // เวลาทั้งหมดเป็นเวลาสมมุติที่ส่งเข้าตัวกวาด ไม่จับเวลาจริง ⇒ ฐานช้าไม่ทำให้แดง (เพดาน 60 วินาทีของตัวกวาดถูกขยายในชุดนี้ ยกเว้นข้อที่ตั้งใจลด)
@@ -113,7 +113,7 @@ try {
   const cards = (await import("@/lib/modules/kanban/cards" as string)) as Any;
   /** แทนคำสั่งของฐานชั่วคราว · `hit` ตอบว่าครั้งนี้ล้มไหม */
   const failing = async <R,>(o: Any, m: string, hit: (a: Any) => boolean, run: () => Promise<R>): Promise<R> => { const was = o[m]; o[m] = (...a: Any[]) => (hit(a[0]) ? Promise.reject(new TypeError(`ลับ${rand}`)) : was.apply(o, a)); try { return await run(); } finally { o[m] = was; } };
-  const TODAY = "2027-01-06"; // พุธ
+  const TODAY = "2026-01-07"; // พุธ — ต้องเป็นอดีต: ใบแจ้งลงเวลาจริง และตัวกวาดนับเฉพาะใบที่ออกหลังการ์ดเกิด (R1 L4)
   const BORN = new Date(D(`${TODAY}T03:00:00`).getTime() + 700); // cron จริงไม่ตรงเสี้ยววินาที
 
   const watch = (await import("@/lib/modules/kanban/watch" as string)) as Any;
@@ -132,7 +132,7 @@ try {
     const oldTpl = await P.kanbanCardTemplate.create({ data: { ...A, boardId: B.id, name: `แบบเก่า ${rand}`, title: `หาคนแทน: ${N} ลาป่วย`, sortOrder: 0 } }); await P.kanbanActivity.create({ data: { tenantId: T, boardId: B.id, cardId: leave, type: "BOARD_UPDATED", data: { cardTemplateCreated: oldTpl.name, cardTemplateId: oldTpl.id } } });
     const dup = await go("adm")("POST", `/cards/${leave}/duplicate`, {});
     const HR: Record<string, string> = {
-      ใบลา: leave, พนักงาน: await hr(`ครบทดลองงาน: ${N}`, `hrlife:${rand}:PROBATION_END:2027-01-02`), งานออก: await hr(`ออกจากงาน: ${N} · คืนกุญแจ`, `hrtask:${rand}`), คำขอ: await hr(`คำขออนุมัติ: ใบลา ${N}`, `approval:gone-${rand}`),
+      ใบลา: leave, พนักงาน: await hr(`ครบทดลองงาน: ${N}`, `hrlife:${rand}:PROBATION_END:2026-01-02`), งานออก: await hr(`ออกจากงาน: ${N} · คืนกุญแจ`, `hrtask:${rand}`), คำขอ: await hr(`คำขออนุมัติ: ใบลา ${N}`, `approval:gone-${rand}`),
       ใบสะท้อน: (await mirrorCard(own, { cardId: leave, toBoardId: B2.id })).mirrorId, ลูกงานซ้ำ: await mkCard(B, { title: `ลูก ${N}`, sourceType: "AUTOMATION", recurrenceParentId: leave, recurrenceKey: `kanban.recur.${leave}.${TODAY}` }), สำเนา: dup.data?.id ?? dup.data?.cardId, จากแม่แบบเก่า: (await tp.createCardFromTemplate(own, undefined, { templateId: oldTpl.id, columnId: B.todo })).id,
     };
     const hand = await mkCard(B, { title: `ซื้อถุงขยะ ${rand}` }), typed = await mkCard(B, { title: `หาคนแทน: ${N} ลาป่วย` }); await P.kanbanCardLink.create({ data: { ...A, cardId: hand, linkType: "HR_LEAVE", linkId: `x-${rand}`, role: "RELATED", createdById: uid.owner } });
@@ -181,7 +181,7 @@ try {
   };
   const child = async (parent: string) => ((await P.kanbanCard.findFirst({ where: { recurrenceParentId: parent }, orderBy: { createdAt: "desc" } })) as Any).id as string;
   /** งานซ้ำหนึ่งใบ + ลูกที่ตัวกวาดตีสามสร้าง */
-  const born = async (b: Board, a: typeof A, due: string, before: number | null, people: string[], o: Any = {}, edit?: (parent: string) => Promise<unknown>) => { const p = await mkCard(b, { dueAt: at(due, "2027-01-05"), reminderMinutesBefore: before, recurrenceRule: "FREQ=DAILY", ...o }, a); for (const n of people) await P.kanbanCardAssignee.create({ data: { cardId: p, userId: uid[n], tenantId: a.tenantId } }); if (people[0]) await P.kanbanCard.update({ where: { id: p }, data: { assigneeUserId: uid[people[0]] } }); await edit?.(p); await rec.sweepRecurringCards(BORN, { parentIds: [p] }); return child(p); };
+  const born = async (b: Board, a: typeof A, due: string, before: number | null, people: string[], o: Any = {}, edit?: (parent: string) => Promise<unknown>) => { const p = await mkCard(b, { dueAt: at(due, "2026-01-06"), reminderMinutesBefore: before, recurrenceRule: "FREQ=DAILY", ...o }, a); for (const n of people) await P.kanbanCardAssignee.create({ data: { cardId: p, userId: uid[n], tenantId: a.tenantId } }); if (people[0]) await P.kanbanCard.update({ where: { id: p }, data: { assigneeUserId: uid[people[0]] } }); await edit?.(p); await rec.sweepRecurringCards(BORN, { parentIds: [p] }); return child(p); };
   const shop = async (name: string, s: string, open: string | null, quiet: Any = undefined, tz = "Asia/Bangkok") => {
     const t = await mkTenant(s); const a = { tenantId: t, systemId: (await createSystem(t, "KANBAN", `บอร์ดงาน ${s} ${rand}`)).id as string };
     await P.membership.create({ data: { userId: uid.owner, tenantId: t, role: "OWNER", permissions: {}, unitAccess: [], acceptedAt: new Date() } });
@@ -214,7 +214,7 @@ try {
     const patch = (id: string, data: Any) => P.kanbanCard.update({ where: { id }, data });
     const got = await clock(ids, {
       3: async () => { await set(hand, ["owner"]); },
-      5: async () => { await set(c.ถอด, ["owner"]); await set(c.ถอดแล้วมอบกลับ, ["owner"]); await set(c.ถอดแล้วมอบกลับ, ["owner", "ed"]); await set(c.มอบเพิ่ม, ["owner", "ed", "vw"]); await patch(c.เสร็จ, { completedAt: new Date() }); await patch(c.เสร็จแล้วเปิดกลับ, { completedAt: new Date() }); await cards.archiveCard(as, c.เก็บ); await P.kanbanBoard.update({ where: { id: SH.id }, data: { status: "ARCHIVED" } }); await cards.updateCardFields(as, c.เลื่อนวัน, { dueAt: at("17:00", "2027-01-20") }); await cards.updateCardFields(as, c.เอาวันออก, { dueAt: null }); },
+      5: async () => { await set(c.ถอด, ["owner"]); await set(c.ถอดแล้วมอบกลับ, ["owner"]); await set(c.ถอดแล้วมอบกลับ, ["owner", "ed"]); await set(c.มอบเพิ่ม, ["owner", "ed", "vw"]); await patch(c.เสร็จ, { completedAt: new Date() }); await patch(c.เสร็จแล้วเปิดกลับ, { completedAt: new Date() }); await cards.archiveCard(as, c.เก็บ); await P.kanbanBoard.update({ where: { id: SH.id }, data: { status: "ARCHIVED" } }); await cards.updateCardFields(as, c.เลื่อนวัน, { dueAt: at("17:00", "2026-01-20") }); await cards.updateCardFields(as, c.เอาวันออก, { dueAt: null }); },
       9: async () => { await set(c.ปกติ, ["owner"]); await set(c.ปกติ, ["owner", "ed"]); },
       10: async () => { await patch(c.เสร็จแล้วเปิดกลับ, { completedAt: null }); },
     });
@@ -255,6 +255,53 @@ try {
     chk("NK3V-4.7", "ใบเตือนกำลังออกจาก cron อีกตัว: รอก่อน · ชั่วโมงหน้ายังไม่มีใบเตือน = ส่งใบมอบหมาย (ไม่หายทั้งคู่)", w1.length === 0 && same(w2, ["owner"]), [w1, w2]);
     const key = watch.assignKey?.(plain) ?? "ไม่มี"; const q = { where: { tenantId: T, periodKey: key } }; const had = await P.kanbanDigestSent.count(q); await rem.sweepOverdue(new Date(), { cardIds: [plain] }); const kept = await P.kanbanDigestSent.count(q); await P.kanbanDigestSent.updateMany({ ...q, data: { sentAt: new Date(Date.now() - 91 * DAY) } }); await rem.sweepOverdue(new Date(), { cardIds: [plain] });
     chk("NK3V-4.8", "หลักฐานกันซ้ำของใบมอบหมาย: อยู่ครบคน · เก่ากว่า 90 วันถูกล้างรอบรายวัน", had === 2 && kept === 2 && (await P.kanbanDigestSent.count(q)) === 0, [had, kept], "MAJOR");
+  });
+
+  // ═══ 5 เลิกทำก่อนเช้า (R1 · M1) ═══
+  await section("5", "เลิกทำการแก้หลายใบ: ใบมอบหมายตอนเช้าของคนที่ไม่ถูกแตะไม่หาย", async () => {
+    const B = await mkBoard("หก", A, { adm: "ADMIN", ed: "EDITOR" }); const mk = (people = ["owner", "ed"]) => born(B, A, "17:00", null, people); const as = { ...A, actorUserId: uid.adm };
+    const bulk = async (id: string, body: Any) => { const r = await go("adm")("POST", `/boards/${B.id}/cards/bulk`, { cardIds: [id], ...body }); if (r.status !== 200 || typeof r.data?.undoToken !== "string") throw new Error(`bulk ${r.status} ${r.msg}`); return r.data.undoToken as string; };
+    const undo = async (token: string) => { const r = await go("adm")("POST", "/undo", { token }); if (r.status !== 200 || r.data?.restored !== 1) throw new Error(`undo ${r.status} ${r.text.slice(0, 200)}`); };
+    const ids4 = (...n: string[]) => n.map((x) => uid[x]!); const seats = async (id: string) => ((await P.kanbanCardAssignee.findMany({ where: { cardId: id }, orderBy: { userId: "asc" } })) as Any[]).map((r) => [nameOf(r.userId), r.assignedAt.toISOString(), r.assignedById]);
+    const c = { ถอดแล้วเลิกทำ: await mk(), เพิ่มแล้วเลิกทำ: await mk(), ถอดทุกคนแล้วเลิกทำ: await mk(), สลับคนแล้วเลิกทำ: await mk(), เลิกทำหลังใบออก: await mk(), คนมอบกลับเองก่อน: await mk() }; const at0 = await seats(c.ถอดแล้วเลิกทำ); let late = "";
+    const set = (id: string, people: string[]) => cards.setCardAssignees(as, id, ids4(...people));
+    const got = await clock(Object.values(c), {
+      5: async () => {
+        await undo(await bulk(c.ถอดแล้วเลิกทำ, { removeAssigneeUserIds: ids4("ed") })); await undo(await bulk(c.เพิ่มแล้วเลิกทำ, { addAssigneeUserIds: ids4("vw") })); await undo(await bulk(c.ถอดทุกคนแล้วเลิกทำ, { removeAssigneeUserIds: ids4("owner", "ed") })); await undo(await bulk(c.สลับคนแล้วเลิกทำ, { removeAssigneeUserIds: ids4("ed"), addAssigneeUserIds: ids4("vw") }));
+        await set(c.คนมอบกลับเองก่อน, ["owner"]); await set(c.คนมอบกลับเองก่อน, ["owner", "ed"]); await undo(await bulk(c.คนมอบกลับเองก่อน, { removeAssigneeUserIds: ids4("ed") }));
+      },
+      7: async () => { late = await bulk(c.เลิกทำหลังใบออก, { removeAssigneeUserIds: ids4("ed") }); },
+      8: async () => { await undo(late); },
+    });
+    const both = ["08:00 มอบ ed", "08:00 มอบ owner"]; const want: Record<string, string[]> = { ถอดแล้วเลิกทำ: both, เพิ่มแล้วเลิกทำ: ["05:00* มอบ vw", ...both], ถอดทุกคนแล้วเลิกทำ: both, สลับคนแล้วเลิกทำ: ["05:00* มอบ vw", ...both], เลิกทำหลังใบออก: ["08:00 มอบ owner", "09:00 มอบ ed"], คนมอบกลับเองก่อน: ["05:00* มอบ ed", "08:00 มอบ owner"] };
+    console.log(Object.entries(c).map(([k, id]) => `      ${k} → ${got(id).join(" · ") || "ไม่มี"}`).join("\n"));
+    const wrong = Object.entries(want).flatMap(([k, w]) => (same(got(c[k as keyof typeof c]), w) ? [] : [`${k} → ${got(c[k as keyof typeof c]).join(",") || "ไม่มี"} (ควร ${w.join(",")})`]));
+    chk("NK3V-5.1", "ถอด/เพิ่ม/สลับ/ถอดทุกคน แบบหลายใบแล้วเลิกทำก่อนเช้า: คนที่ติดมาตั้งแต่เกิดยังได้ใบเช้าคนละใบ · คนที่คนมอบเองไปแล้วไม่ได้ซ้ำ · เลิกทำหลังใบออก = คนที่กลับมาได้ชั่วโมงถัดไป", wrong.length === 0, wrong);
+    chk("NK3V-5.2", "ย้อนแล้วแถวผู้รับของลูกงานซ้ำเท่าเดิมทุกช่อง (คน · เวลามอบ · ใครมอบ)", same(await seats(c.ถอดแล้วเลิกทำ), at0), [at0, await seats(c.ถอดแล้วเลิกทำ)]);
+
+    // การ์ดธรรมดา: เวลามอบหมายเดิมของทุกคนกลับมา · คนหลักเดิม · คนที่ไม่ถูกแตะไม่ถูกเขียนทับ
+    const plain = await mkCard(B, { assigneeUserId: uid.owner }); const day = (n: number) => new Date(Date.now() - n * DAY); for (const [n, d, by] of [["owner", 9, "adm"], ["ed", 8, null], ["vw", 7, "ed"]] as const) await P.kanbanCardAssignee.create({ data: { cardId: plain, userId: uid[n], tenantId: T, assignedAt: day(d), assignedById: by && uid[by] } });
+    const p0 = await seats(plain); const main = async () => nameOf(((await P.kanbanCard.findUnique({ where: { id: plain } })) as Any).assigneeUserId); await undo(await bulk(plain, { removeAssigneeUserIds: ids4("owner", "vw"), addAssigneeUserIds: ids4("adm") })); const p1 = await seats(plain);
+    chk("NK3V-5.3", "การ์ดธรรมดา: ย้อนแล้วได้ชุดคน เวลามอบ และคนหลักเดิม · คนที่ไม่ถูกแตะคงแถวเดิม", same(p1, p0) && (await main()) === "owner", [p0, p1, await main()]);
+    // token ที่ออกก่อนรุ่นนี้ (ไม่มีเวลาเดิม) + คนที่ออกจากร้านไปแล้ว
+    const tk = await bulk(plain, { removeAssigneeUserIds: ids4("owner", "vw") }); const row = (await P.kanbanUndoToken.findUnique({ where: { id: tk } })) as Any; for (const x of row.payload.cards) if (x.people) x.people = { before: x.people.before, after: x.people.after }; await P.kanbanUndoToken.update({ where: { id: tk }, data: { payload: row.payload } });
+    await P.membership.updateMany({ where: { tenantId: T, userId: { in: ids4("ed", "vw") } }, data: { acceptedAt: null } }); await undo(tk); await P.membership.updateMany({ where: { tenantId: T, userId: { in: ids4("ed", "vw") } }, data: { acceptedAt: new Date() } }); const p2 = await seats(plain); const ago = Date.now() - new Date(p2[0]?.[1] ?? 0).getTime();
+    chk("NK3V-5.4", "token รุ่นก่อน (ไม่มีเวลาเดิม) ยังย้อนได้ด้วยเวลาแบบเดิม · คนที่ออกจากร้านไปแล้วไม่ถูกใส่กลับและไม่เหลือบนการ์ด (เหมือนเดิม)", same(p2.map((x) => x[0]), ["owner"]) && ago > 0 && ago < 10 * 60_000 && (await main()) === "owner", [p2, ago]);
+  });
+
+  // ═══ 6 ใบเตือนออกแล้วไม่ส่งใบมอบหมายตาม (R1 · L2 L4 L5) ═══
+  await section("6", "รู้ว่าได้ใบเตือนไปแล้ว แม้หลักฐานเก่า", async () => {
+    const B = await mkBoard("เจ็ด", A, { adm: "ADMIN", ed: "EDITOR" }), PV = await mkBoard("ลับเจ็ด", A, { adm: "ADMIN" }, "PRIVATE"); const { mirrorCard } = (await import("@/lib/modules/kanban/mirror" as string)) as Any; const as = { ...A, actorUserId: uid.adm };
+    const tick = (h: number, ids: string[]) => rem.sweepDueSoonReminders(new Date(at("00:00").getTime() + h * HOUR + 1500), { cardIds: ids }); const list = async (...ids: string[]) => (await slipsOf(ids)).map((s) => `${s.title === ASSIGN ? "มอบ" : s.title === SOON ? "เตือน" : s.title} ${nameOf(s.recipientUserId)}`).sort();
+    /** หนึ่งชั่วโมงจริงผ่านไป: หลักฐานที่จองไว้ไม่ใช่ "กำลังส่ง" แล้ว */
+    const age = () => P.kanbanDigestSent.updateMany({ where: { tenantId: T }, data: { sentAt: new Date(Date.now() - HOUR) } });
+    const a = await born(B, A, "17:00", 1440, ["owner"]), told = await born(B, A, "17:00", null, ["owner"]); await tick(8, [a, told]); await age(); await tick(9, [a, told]);
+    chk("NK3V-6.1", "ได้ใบเตือน 08:00 แล้ว ชั่วโมงถัดไป (หลักฐานพ้นช่วงกำลังส่ง) ไม่ได้ใบมอบหมายตาม", same(await list(a), ["เตือน owner"]) && same(await list(told), ["มอบ owner"]), [await list(a), await list(told)]);
+    await cards.updateCardFields(as, told, { dueAt: at("20:00") }); await age(); await tick(10, [told]); chk("NK3V-6.2", "ได้ใบมอบหมายแล้วคนเลื่อนกำหนดส่ง: หลักฐานใบมอบหมายไม่ถูกล้างไปกับใบเตือน ไม่ได้ซ้ำ", same(await list(told), ["มอบ owner"]), await list(told));
+    const src = await born(PV, A, "17:00", 1440, ["vw"]); const seat = (await mirrorCard(as, { cardId: src, toBoardId: B.id })).mirrorId as string; await tick(8, [src]); const m8 = await list(src, seat); await age(); await tick(9, [src]); const m9 = await list(src, seat);
+    chk("NK3V-6.3", "คนที่เปิดได้แค่ใบสะท้อน: ได้ใบเตือนของใบสะท้อนแล้วไม่ได้ใบมอบหมายซ้ำอีกใบ", same(m8, ["เตือน vw"]) && same(m9, m8), [m8, m9]);
+    const old = await born(B, A, "17:00", null, ["owner"]); await P.appNotification.create({ data: { tenantId: T, recipientUserId: uid.owner, title: SOON, body: `x · /app/sys/${SYS}/kanban/b/${B.id}?card=${old}`, createdAt: new Date(BORN.getTime() - DAY) } }); await tick(8, [old]);
+    chk("NK3V-6.4", "ใบเตือนที่ลงเวลาก่อนการ์ดเกิดไม่นับ (ค้นเฉพาะช่วงหลังการ์ดเกิด ไม่ใช่ทั้งประวัติ)", same(await list(old), ["มอบ owner", "เตือน owner"].sort()), await list(old), "MAJOR");
   });
 } catch (e) {
   chk("NK3V-CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("k3v")).slice(0, 3).join(" ")}` : String(e));

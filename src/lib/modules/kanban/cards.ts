@@ -35,7 +35,7 @@ import { descriptionForUpdate, sanitizeDescription } from "./sanitize";
 import type { CardDetailDto, CardFullDetailDto, CardMirrorRefDto, KanbanCtx } from "./types";
 import { personName } from "./people";
 import { applyListChange, type ListChange } from "./list-change";
-import type { CardTrail } from "./undo-set";
+import type { CardTrail, RemovedSeat } from "./undo-set";
 
 type Tx = Prisma.TransactionClient;
 
@@ -123,7 +123,7 @@ async function changeAssignees(
   mustBeStaff: string[],
   next: (current: string[]) => string[],
   opts?: { notify?: boolean },
-): Promise<{ assigneeUserIds: string[]; before: string[]; added: string[]; removed: string[]; changed: boolean }> {
+): Promise<{ assigneeUserIds: string[]; before: string[]; added: string[]; removed: string[]; removedSeats: RemovedSeat[]; changed: boolean }> {
   const card = await requireCard(ctx, cardId);
   // K3.7 — ผู้รับผิดชอบเป็น "เนื้อหาการ์ด" (สัญญา §K3.7) → เขียนที่ต้นฉบับเสมอ ถ้า cardId ที่ส่งมาเป็นตัวสะท้อน
   const mirror = await resolveMirror(ctx, cardId);
@@ -132,17 +132,18 @@ async function changeAssignees(
   await assertMembers(ctx.tenantId, mustBeStaff);
 
   // K1.10: กิจกรรมเขียนใน tx เดียวกับการมอบหมาย — มอบหมายสำเร็จแต่ประวัติหายเกิดไม่ได้
-  const { ids, before, added, removed, changed } = await prisma.$transaction(async (tx) => {
+  const { ids, before, added, removed, removedSeats, changed } = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${effective.id} FOR UPDATE`;
     const row = await tx.kanbanCard.findUniqueOrThrow({ where: { id: effective.id }, select: { assigneeUserId: true } });
     const before = await assigneeIdsOf(tx, effective.id, row.assigneeUserId);
     const ids = next(before);
-    if (ids === before) return { ids, before, added: [], removed: [], changed: false };
+    if (ids === before) return { ids, before, added: [], removed: [], removedSeats: [], changed: false };
+    const seats = await tx.kanbanCardAssignee.findMany({ where: { cardId: effective.id, userId: { notIn: ids } }, select: { userId: true, assignedAt: true, assignedById: true } });
     const result = await writeAssignees(tx, ctx, effective.id, before, ids);
     await logAssigneeChange(tx, ctx, effective, result);
-    return { ids, before, ...result, changed: true };
+    return { ids, before, ...result, removedSeats: seats.map((s) => ({ ...s, assignedAt: s.assignedAt.toISOString() })), changed: true };
   });
-  if (!changed) return { assigneeUserIds: ids, before, added, removed, changed };
+  if (!changed) return { assigneeUserIds: ids, before, added, removed, removedSeats, changed };
   // K2.9 — กฎอัตโนมัติปิดการแจ้ง "ได้รับมอบหมายงาน" ของขั้นนี้ (`notify: false`)
   // 🔴 ไม่ใช่การกลืนแจ้งเตือน แต่เพราะกฎมีการกระทำ `notify` ของตัวเองให้ผู้ตั้งกฎเลือกข้อความเอง
   //    ปล่อยให้ยิงทั้งคู่ = ผู้รับได้ 2 ใบเรื่องเดียวกันทุกครั้งที่กฎวิ่ง (เรื่องที่ผู้ใช้ปิดเองไม่ได้)
@@ -155,7 +156,7 @@ async function changeAssignees(
   if (mirror.isMirror) {
     await publishBoardSignal(ctx, card.boardId, boardSignal({ type: "card.assignees", boardId: card.boardId, cardId: card.id }));
   }
-  return { assigneeUserIds: ids, before, added, removed, changed };
+  return { assigneeUserIds: ids, before, added, removed, removedSeats, changed };
 }
 
 /**
@@ -168,10 +169,10 @@ export async function setCardAssignees(
   cardId: string,
   userIds: string[],
   opts?: { notify?: boolean },
-): Promise<{ assigneeUserIds: string[]; before: string[]; added: string[] }> {
+): Promise<{ assigneeUserIds: string[]; before: string[]; added: string[]; removedSeats: RemovedSeat[] }> {
   const ids = [...new Set(userIds)];
-  const { assigneeUserIds, before, added } = await changeAssignees(ctx, cardId, ids, () => ids, opts);
-  return { assigneeUserIds, before, added };
+  const { assigneeUserIds, before, added, removedSeats } = await changeAssignees(ctx, cardId, ids, () => ids, opts);
+  return { assigneeUserIds, before, added, removedSeats };
 }
 
 /**
@@ -1049,7 +1050,7 @@ async function applyBulkPatch(ctx: KanbanCtx, cardId: string, patch: BulkUpdateP
     for (const u of patch.addAssigneeUserIds ?? []) next.add(u);
     for (const u of patch.removeAssigneeUserIds ?? []) next.delete(u);
     const res = await setCardAssignees(ctx, cardId, [...next]);
-    if (!sameMembers(res.before, res.assigneeUserIds)) trail.people = { before: res.before, after: res.assigneeUserIds };
+    if (!sameMembers(res.before, res.assigneeUserIds)) trail.people = { before: res.before, after: res.assigneeUserIds, removed: res.removedSeats };
   }
   if ((patch.addLabelIds?.length ?? 0) > 0 || (patch.removeLabelIds?.length ?? 0) > 0) {
     const current = await prisma.kanbanCardLabel.findMany({ where: { cardId }, select: { labelId: true } });

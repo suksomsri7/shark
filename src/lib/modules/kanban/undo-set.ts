@@ -20,12 +20,15 @@ import type { KanbanCtx } from "./types";
 type Place = { columnId: string; position: string | null; completedAt: string | null };
 type Due = { dueAt: string | null; reminderMinutesBefore: number | null; reminderSentAt: string | null };
 
+/** แถวผู้รับผิดชอบที่คำสั่งถอดออก — ย้อนแล้วต้องได้เวลามอบหมายเดิม (K3v R1) */
+export type RemovedSeat = { userId: string; assignedAt: string; assignedById: string | null };
+
 /** สิ่งที่คำสั่งเปลี่ยนบนการ์ดหนึ่งใบ — มีเฉพาะช่องที่แตะ · เวลาเป็น ISO (เก็บใน Json) */
 export type CardTrail = {
   id: string;
   move?: { from: Place; toColumnId: string };
-  /** เรียงคนหลักก่อน */
-  people?: { before: string[]; after: string[] };
+  /** เรียงคนหลักก่อน · `removed` ไม่มีใน token ที่ออกก่อน K3v R1 */
+  people?: { before: string[]; after: string[]; removed?: RemovedSeat[] };
   labels?: { before: string[]; after: string[] };
   /** ของต้นฉบับเมื่อเป็นใบสะท้อน (ใบสะท้อนไม่มีกำหนดส่งของตัวเอง) */
   due?: { before: Due; after: { dueAt: string | null; reminderMinutesBefore: number | null } };
@@ -172,10 +175,17 @@ export async function undoCardSet(ctx: KanbanCtx, undo: CardSetUndo): Promise<Ca
     if (peopleBack.length > 0) {
       const wanted = [...new Set(peopleBack.flatMap((g) => g.trail.people!.before))];
       const staff = new Set((await tx.membership.findMany({ where: { tenantId: ctx.tenantId, userId: { in: wanted }, acceptedAt: { not: null } }, select: { userId: true } })).map((m) => m.userId));
-      await tx.kanbanCardAssignee.deleteMany({ where: { cardId: { in: peopleBack.map((g) => g.contentId) } } });
-      // ลำดับ = คนหลักก่อน ⇒ เวลาไล่ห่างกันทีละวินาที (ตัวอ่านเรียงตาม `assignedAt`)
+      // 🔴 K3v R1 (M1): แตะเฉพาะคนที่ต่าง และคืนเวลามอบหมายเดิม — ใบมอบหมายตอนเช้าของงานซ้ำดูว่า `assignedAt` = เวลาเกิดของการ์ด (`reminders.ts`)
+      //    เขียนทับทุกแถวด้วยเวลาที่กดย้อน = ใบเช้าของทุกคนบนการ์ดหาย ทั้งคนที่ไม่ถูกแตะ
+      const back = peopleBack.map((g) => ({ cardId: g.contentId, removed: g.trail.people!.removed ?? [], userIds: g.trail.people!.before.filter((u) => staff.has(u)) }));
+      await tx.kanbanCardAssignee.deleteMany({ where: { OR: back.map((b) => ({ cardId: b.cardId, userId: { notIn: b.userIds } })) } });
       await tx.kanbanCardAssignee.createMany({
-        data: peopleBack.flatMap((g) => g.trail.people!.before.filter((u) => staff.has(u)).map((userId, i) => ({ cardId: g.contentId, userId, tenantId: ctx.tenantId, assignedById: ctx.actorUserId ?? null, assignedAt: new Date(now.getTime() - 60_000 + i * 1000) }))),
+        // ไม่รู้เวลาเดิม (token รุ่นก่อน) = เวลาไล่ห่างกันทีละวินาที คนหลักก่อน (ตัวอ่านเรียงตาม `assignedAt`)
+        data: back.flatMap((b) => b.userIds.map((userId, i) => {
+          const was = b.removed.find((r) => r.userId === userId);
+          return { cardId: b.cardId, userId, tenantId: ctx.tenantId, assignedById: was ? was.assignedById : (ctx.actorUserId ?? null), assignedAt: was ? new Date(was.assignedAt) : new Date(now.getTime() - 60_000 + i * 1000) };
+        })),
+        skipDuplicates: true, // คนที่ยังอยู่บนการ์ด — แถวเดิมไม่ถูกเขียนทับ
       });
       for (const g of peopleBack) await tx.kanbanCard.update({ where: { id: g.contentId }, data: { assigneeUserId: g.trail.people!.before.find((u) => staff.has(u)) ?? null } });
     }
