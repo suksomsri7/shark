@@ -27,7 +27,7 @@ import * as party from "@/lib/modules/party";
 import * as point from "@/lib/modules/point";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { goneWhileWaiting, holdConsentChain, holdConsents, retryTxConflict, syncMarketingFlag } from "./consent-lock";
+import { goneWhileWaiting, holdConsentChain, holdConsents, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
 
@@ -714,10 +714,12 @@ export async function setConsent(
       throw new MemberConflictError("ข้อมูลสมาชิกคนนี้เพิ่งถูกปิดไปเมื่อครู่ ระบบจึงยังไม่บันทึกความยินยอม — เปิดหน้าสมาชิกใหม่แล้วลองอีกครั้ง");
     }
     const others = chain.slice(0, -1);
-    // รหัสในสายที่ยังยินยอม · หรือมีแถวที่ไม่มีเวลาเลย (CRM จองไว้ที่รหัสเก่าใน tx นี้ — ปล่อยไว้ = แถว "ไม่ยินยอม" ที่ไม่มีหลักฐานค้างหลัง commit)
-    const open = others.length === 0 ? [] : await tx.memberConsent.findMany({ where: { customerId: { in: others.map((c) => c.id) }, channel: def.key, OR: [{ granted: true }, { grantedAt: null, revokedAt: null }] }, select: { customerId: true } });
     const rows = [await write(tx, owner)];
-    for (const c of others) if (open.some((r) => r.customerId === c.id)) rows.push(await write(tx, c));
+    // รหัสอื่นในสาย: ทุกแถวของช่องนี้ที่ยังไม่มีหลักฐานการถอนจริง (รวมแถวที่ CRM จองไว้ที่รหัสเก่าใน tx นี้ — ปล่อยไว้ = แถวไม่ยินยอมที่ไม่มีหลักฐานค้าง)
+    for (const c of others) {
+      const row = await tx.memberConsent.findUnique({ where: { customerId_channel: { customerId: c.id, channel: def.key } } });
+      if (row && (await notYetQuitOf(tx, ctx, c.id))(row)) rows.push(await write(tx, c));
+    }
     return rows;
   };
   const write = async (tx: Prisma.TransactionClient, target: { id: string; homeUnitId: string | null }) => {
@@ -1341,7 +1343,10 @@ export async function eraseMember(
     await tx.memberFieldValueHistory.deleteMany({ where: { customerId } });
     await tx.memberAddress.deleteMany({ where: { customerId } });
     await tx.memberChannelIdentity.deleteMany({ where: { customerId } });
-    await tx.memberConsent.updateMany({ where: { customerId, granted: true }, data: { granted: false, revokedAt: now } });
+    // รวมแถวที่ไม่ได้ติ๊กตอนสมัคร: ขอลบข้อมูล = ไม่รับข่าวสารทุกช่องที่เคยถาม
+    const unquit = await notYetQuitOf(tx, ctx, customerId);
+    const quitIds = (await tx.memberConsent.findMany({ where: { customerId } })).filter(unquit).map((r) => r.id);
+    await tx.memberConsent.updateMany({ where: { id: { in: quitIds } }, data: { granted: false, revokedAt: now } });
 
     // 🔴 AUDIT M5: รีวิว — ข้อความของลูกค้า/คำตอบของร้าน (มักมีชื่อ+เบอร์) และรูปที่แนบ
     //    คงแถว + คะแนน + สถานะไว้เป็นสถิติ/หลักฐาน (ลบ PII ไม่ใช่ลบแถว)

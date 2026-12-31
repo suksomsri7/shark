@@ -53,22 +53,28 @@ export async function syncMarketingFlag(tx: Tx, customerId: string, now: Date): 
   });
 }
 
-/**
- * "ไม่ได้ติ๊กตอนสมัคร" ≠ "ถอน" (มติเจ้าของ 31 ธ.ค.) — คืนตัวตัดสินสำหรับแถวไม่ยินยอมของลูกค้าคนนี้
- * หลักฐาน: `createMember` ประทับเวลาเดียวกันลง `revokedAt` ของแถว กับที่มาครั้งแรก (`MemberAttribution` FIRST ไม่เคยถูกทับ) ⇒ ตรงกันทุกมิลลิวินาที = เกิดพร้อมการสมัคร
- *   ถอน/ปฏิเสธภายหลัง (`setConsent`) และลบข้อมูล ประทับเวลาใหม่ทุกครั้ง จึงไม่ตรง
- * และต้องมาจากฟอร์มสมัคร: ลูกค้าสมัครเอง (LIFF) · ฟอร์มพนักงาน (SIGNUP_FORM) · หน้าขาย (STAFF ที่ที่มาเป็น POS)
- * 🔴 นอกนั้นถือเป็นถอนจริง (ผิดไปทางไม่ส่ง): แปลงจาก CRM (STAFF · ที่มา CRM = คัดลอกการขอไม่รับ) · API/AI · ย้ายข้อมูลเดิม (IMPORT ไม่มีเวลา)
- * แถวที่ย้ายมาจากการรวมครั้งก่อนมีเวลาของคนเดิม ⇒ เทียบกับทุกคนที่เคยถูกรวมเข้ามาในคนนี้ด้วย
- */
-export async function signupUntickedOf(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<(row: { granted: boolean; source: string; revokedAt: Date | null }) => boolean> {
+/** ลูกค้าคนนี้ + ทุกคนที่เคยถูกรวมเข้ามา (ทุกทอด) */
+async function mergedInto(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<string[]> {
   const ids = new Set([customerId]);
   for (let frontier = [customerId]; frontier.length > 0; ) {
     const rows = await tx.customer.findMany({ where: { tenantId: scope.tenantId, memberSystemId: scope.systemId, mergedIntoId: { in: frontier } }, select: { id: true } });
     frontier = rows.map((r) => r.id).filter((id) => !ids.has(id));
     for (const id of frontier) ids.add(id);
   }
-  const firsts = await tx.memberAttribution.findMany({ where: { tenantId: scope.tenantId, customerId: { in: [...ids] }, touch: "FIRST" }, select: { source: true, occurredAt: true } });
+  return [...ids];
+}
+
+/**
+ * "ไม่ได้ติ๊กตอนสมัคร" ≠ "ถอน" (มติเจ้าของ 31 ธ.ค.) — คืนตัวตัดสินสำหรับแถวไม่ยินยอมของลูกค้าคนนี้
+ * หลักฐาน: `createMember` ประทับเวลาเดียวกันลง `revokedAt` ของแถว กับที่มาครั้งแรก (`MemberAttribution` FIRST ไม่เคยถูกทับ) ⇒ ตรงกันทุกมิลลิวินาที = เกิดพร้อมการสมัคร
+ *   ถอน/ปฏิเสธภายหลังและลบข้อมูล ประทับเวลาใหม่ทุกครั้ง **แม้ค่าเดิมเป็น false อยู่แล้ว** จึงไม่ตรง (แถวที่ต้องประทับ: `notYetQuitOf`)
+ * และต้องมาจากฟอร์มสมัคร: ลูกค้าสมัครเอง (LIFF) · ฟอร์มพนักงาน (SIGNUP_FORM) · หน้าขาย (STAFF ที่ที่มาเป็น POS)
+ * 🔴 นอกนั้นถือเป็นถอนจริง (ผิดไปทางไม่ส่ง): แปลงจาก CRM (STAFF · ที่มา CRM = คัดลอกการขอไม่รับ) · API/AI · ย้ายข้อมูลเดิม (IMPORT ไม่มีเวลา)
+ * แถวที่ย้ายมาจากการรวมครั้งก่อนมีเวลาของคนเดิม ⇒ เทียบกับทุกคนที่เคยถูกรวมเข้ามาในคนนี้ด้วย
+ */
+export async function signupUntickedOf(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<(row: { granted: boolean; source: string; revokedAt: Date | null }) => boolean> {
+  const ids = await mergedInto(tx, scope, customerId);
+  const firsts = await tx.memberAttribution.findMany({ where: { tenantId: scope.tenantId, customerId: { in: ids }, touch: "FIRST" }, select: { source: true, occurredAt: true } });
   return (row) =>
     !row.granted &&
     firsts.some(
@@ -77,6 +83,31 @@ export async function signupUntickedOf(tx: Tx, scope: { tenantId: string; system
         f.occurredAt.getTime() === row.revokedAt?.getTime() &&
         (row.source === "LIFF" || row.source === "SIGNUP_FORM" || (row.source === "STAFF" && f.source === "POS")),
     );
+}
+
+type ConsentRow = { granted: boolean; source: string; grantedAt: Date | null; revokedAt: Date | null };
+
+/** แถวที่ยังไม่มีหลักฐานการถอนจริง (ยินยอมอยู่ · ไม่ติ๊กตอนสมัคร · ไม่มีเวลาเลย) — คำสั่งถอน/ลบข้อมูลต้องประทับทับ ไม่ใช่ข้ามเพราะค่าเป็น false แล้ว */
+export async function notYetQuitOf(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<(row: ConsentRow) => boolean> {
+  const unticked = await signupUntickedOf(tx, scope, customerId);
+  return (row) => row.granted || (row.grantedAt === null && row.revokedAt === null) || unticked(row);
+}
+
+/**
+ * ช่องทางที่ฝั่ง CRM มีบันทึกว่าลูกค้าคนนี้ไม่รับ (ธงขอไม่รับ · บันทึกรายช่องทางล่าสุด) ของผู้ติดต่อที่ผูกกับสมาชิกเหล่านี้ — ใช้ตอนรวมสมาชิกเท่านั้น
+ * เหตุที่ต้องถาม: CRM ข้าม `setConsent` เมื่อแถวสมาชิกเป็น false อยู่แล้ว ⇒ การขอไม่รับจริงไม่ถึงแถว "ไม่ติ๊กตอนสมัคร" (ดู CONSENT-LOCK-FOR-CRM.md)
+ * 🔴 อ่านตาราง CRM ตรงแบบอ่านอย่างเดียว (วิธีเดียวกับ `segments.ts`/`profile.ts`): facade ของ CRM ต้องมีผู้กดและตรวจการมองเห็นผู้ติดต่อ — คนที่กดรวมมองไม่เห็นผู้ติดต่อ = พลาดการขอไม่รับ
+ */
+export async function crmRefusedOf(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<(channel: string) => boolean> {
+  const contacts = await tx.crmContact.findMany({ where: { tenantId: scope.tenantId, memberCustomerId: { in: await mergedInto(tx, scope, customerId) } }, select: { id: true, marketingOptOut: true, emailOptOut: true } });
+  if (contacts.length === 0) return () => false;
+  const all = contacts.some((c) => c.marketingOptOut);
+  const email = contacts.some((c) => c.emailOptOut);
+  const rows = await tx.crmContactConsent.findMany({ where: { tenantId: scope.tenantId, contactId: { in: contacts.map((c) => c.id) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { contactId: true, channel: true, granted: true } });
+  const last = new Map<string, { channel: string; granted: boolean }>();
+  for (const r of rows) if (!last.has(`${r.contactId}:${r.channel}`)) last.set(`${r.contactId}:${r.channel}`, r);
+  const off = new Set([...last.values()].filter((r) => !r.granted).map((r) => r.channel));
+  return (channel) => all || (email && channel === "EMAIL") || off.has(channel);
 }
 
 /** ลูกค้าถูกรวม/ปิดไประหว่างที่รอคิว ⇒ ค่าที่ตัดสินใจไว้ก่อนรอใช้ไม่ได้แล้ว */

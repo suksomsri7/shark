@@ -426,7 +426,8 @@ try {
     const leak: unknown[] = [];
     for (const [name, make] of Object.entries(strict)) for (const flip of [false, true]) {
       const [no, yes] = [await make(), await signup("LIFF", "LIFF", true)];
-      const [k, m] = flip ? [yes, no] : [no, yes];
+      const erased = name.startsWith("ลบข้อมูล"); // คนที่ลบข้อมูลแล้วเป็นคนที่เก็บไว้ไม่ได้ (ดู 10.3)
+      const [k, m] = flip || erased ? [yes, no] : [no, yes];
       await merge(k, m);
       const s = await see(k);
       if (!same(s, { flag: false, rows: { LINE: false } })) leak.push([name, flip, s]);
@@ -469,7 +470,7 @@ try {
     await merge(k, m);
     const tries: Out[] = [];
     for (const st of ["ACTIVE", "SUSPENDED", "CLOSED"]) { tries.push(await run(PR.setStatus(ctx, owner, m, st, "ทดสอบ"))); tries.push(await run(PR.updateMember(ctx, owner, m, { status: st }))); }
-    chk("9.1", "เปลี่ยนสถานะรหัสที่ถูกรวมแล้ว (ตั้งสถานะ/แก้ข้อมูล · ทุกค่า) → 409 ภาษาไทย สถานะไม่เปลี่ยน", tries.every((r) => r.status === 409 && /เปิดกลับไม่ได้/.test(r.msg ?? "")) && (await statusOf(m)) === "MERGED", "409 ×6", { tries: tries.map((r) => [r.ok, r.status, r.msg]), st: await statusOf(m) });
+    chk("9.1", "เปลี่ยนสถานะรหัสที่ถูกรวมแล้ว (ตั้งสถานะ/แก้ข้อมูล · ทุกค่า) → 409 ภาษาไทย สถานะไม่เปลี่ยน", tries.every((r) => r.status === 409 && /ถูกรวมเข้ากับอีกรายการแล้ว/.test(r.msg ?? "")) && [0, 1].every((i) => /เปิดกลับไม่ได้/.test(tries[i]!.msg ?? "")) && [2, 3, 4, 5].every((i) => /เปลี่ยนสถานะไม่ได้/.test(tries[i]!.msg ?? "")) && (await statusOf(m)) === "MERGED", "409 ×6", { tries: tries.map((r) => [r.ok, r.status, r.msg]), st: await statusOf(m) });
 
     const [k2, m2] = [await person({ LINE: true }), await person({ LINE: true })];
     const h = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${k2} FOR UPDATE`);
@@ -680,6 +681,94 @@ try {
     let once = 0;
     const other = await run(Promise.resolve().then(() => retry!(async () => { once += 1; throw new Error("อื่น"); })));
     chk("5.4", "ชนไม่เลิก = หยุดตามจำนวนรอบแล้วตอบ 409 ภาษาไทย · ข้อผิดพลาดอื่นไม่ทำซ้ำ", n > 1 && n <= 5 && always.status === 409 && /[ก-๙]/.test(always.msg ?? "") && once === 1 && other.msg === "อื่น", "409 / 1 รอบ", { n, always: [always.status, always.msg], once, other: other.msg });
+  });
+
+  // ═══ 10 ถอนจริงบนแถวที่เป็น "ไม่ติ๊กตอนสมัคร" อยู่แล้ว ต้องกลายเป็นถอนจริง ═══
+  await section("10", async () => {
+    const CONS = (await import("@/lib/modules/crm/consents" as string)) as Any;
+    const CONT = (await import("@/lib/modules/crm/contacts" as string)) as Any;
+    const CRM = (await createSystem(T, "CRM", `งานขายสอง ${rand}`)).id as string;
+    const cx = { tenantId: T, systemId: CRM, actorUserId: userId };
+    const merge = (keepId: string, mergeId: string) => PR.mergeMembers(ctx, owner, { keepId, mergeId, confirm: "MERGE" });
+    let i = 0;
+    const phone = () => { i += 1; return `06${String(10_000_000 + ((parseInt(rand, 16) + i * 7919) % 89_999_999))}`; };
+    const signup = async (rows: Record<string, boolean>): Promise<string> =>
+      (await PR.createMember(ctx, owner, { phone: phone(), name: `สมัครสอง ${i}`, source: "LIFF", consents: Object.entries(rows).map(([channel, granted]) => ({ channel, granted, source: "LIFF" })) })).customerId as string;
+    const contactOf = async (memberCustomerId: string | null): Promise<string> => {
+      const r = await CONT.createContact(cx, owner, { firstName: `คู่ค้า ${phone()}`, phone: phone(), sourceKind: "CRM", force: true });
+      if (memberCustomerId) await P.crmContact.update({ where: { id: r.contact.id }, data: { memberCustomerId } });
+      return r.contact.id as string;
+    };
+    const link = (contactId: string, memberCustomerId: string) => P.crmContact.update({ where: { id: contactId }, data: { memberCustomerId } });
+    const optOut = (contactId: string, on: boolean) => CONT.setOptOut(cx, owner, contactId, { optOut: on });
+    /** คนที่ไม่ได้ติ๊ก EMAIL แล้วขอไม่รับทางใดทางหนึ่ง */
+    const quit: Record<string, () => Promise<string>> = {
+      "พนักงานเอาติ๊กออก (updateCustomer)": async () => { const id = await signup({ LINE: true, EMAIL: false }); await SV.updateCustomer({ tenantId: T }, id, { name: "เลิกรับ", marketingConsent: false }, owner); return id; },
+      "ลูกค้ากดไม่รับเอง (setConsent)": async () => { const id = await signup({ EMAIL: false }); await withdraw(id, "EMAIL"); return id; },
+      "CRM ขอไม่รับทุกช่อง (setOptOut)": async () => { const id = await signup({ EMAIL: false }); await optOut(await contactOf(id), true); return id; },
+      "แจ้งสแปม (ธงอีเมล + ifChanged)": async () => { const id = await signup({ EMAIL: false }); const c = await contactOf(id); await P.$transaction((tx: Any) => CONT.markEmailOptOutInTx(tx, cx, c)); await CONS.set(cx, owner, c, { channel: "EMAIL", granted: false, source: "UNSUBSCRIBE" }, { ifChanged: true }); return id; },
+      "CRM บันทึกไม่รับก่อนผูกสมาชิก": async () => { const id = await signup({ EMAIL: false }); const c = await contactOf(null); await CONS.set(cx, owner, c, { channel: "EMAIL", granted: false }); await link(c, id); return id; },
+    };
+    let n = 0;
+    for (const [name, make] of Object.entries(quit)) {
+      n += 1;
+      const out: unknown[] = [];
+      for (const flip of [false, true]) {
+        const [no, yes] = [await make(), await signup({ EMAIL: true })];
+        const [k, m] = flip ? [yes, no] : [no, yes];
+        await merge(k, m);
+        const got = (await rowsOf(k)).EMAIL;
+        if (got !== false) out.push([flip ? "เป็นคนที่ถูกรวม" : "เป็นคนที่เก็บไว้", got]);
+      }
+      chk(`10.1${"abcde"[n - 1]}`, `ไม่ติ๊กตอนสมัคร → ${name} → รวมกับคนที่ยินยอม = ไม่ยินยอม ทั้งสองทิศ`, out.length === 0, "ไม่ยินยอม", out);
+    }
+    const plain = await signup({ EMAIL: false });
+    await contactOf(plain);
+    await merge(plain, await signup({ EMAIL: true }));
+    chk("10.2", "ตัวเทียบ: ผูกผู้ติดต่อ CRM ที่ไม่ได้ขอไม่รับ → ไม่ติ๊กยังไม่นับเป็นการถอน", (await rowsOf(plain)).EMAIL === true, "ยินยอม", await rowsOf(plain));
+
+    const e1 = await signup({ EMAIL: false, LINE: true });
+    const er = await PV.eraseMember(ctx, e1);
+    const y1 = await signup({ EMAIL: true, LINE: true });
+    await merge(y1, e1);
+    const e2 = await signup({ EMAIL: false });
+    await PV.eraseMember(ctx, e2);
+    const y2 = await signup({ EMAIL: true });
+    const keepErased = await run(merge(e2, y2));
+    const pii = (await P.customer.findUnique({ where: { id: e2 }, select: { phone: true, email: true, status: true } })) as Any;
+    chk("10.3", "ลบข้อมูลของคนที่มีช่องไม่ติ๊ก: เป็นฝั่งที่ถูกรวม → ไม่ยินยอมทุกช่องที่เคยถาม · เป็นคนที่เก็บไว้ → 409 ไม่มีอะไรกลับไปอยู่บนรหัสที่ลบ", er.erased === true && same(await rowsOf(y1), { EMAIL: false, LINE: false }) && keepErased.status === 409 && /[ก-๙]/.test(keepErased.msg ?? "") && same(await rowsOf(e2), { EMAIL: false }) && pii.phone === null && pii.status === "CLOSED" && same(await rowsOf(y2), { EMAIL: true }), "ไม่ยินยอม / 409", { y1: await rowsOf(y1), keepErased: [keepErased.ok, keepErased.status, keepErased.msg], e2: await rowsOf(e2), pii });
+
+    const [o1, o2] = [await signup({ EMAIL: false }), await signup({ EMAIL: true })];
+    const oc = await contactOf(o1);
+    await optOut(oc, true);
+    await merge(o1, o2);
+    await optOut(oc, false);
+    await merge(o1, await signup({ EMAIL: true }));
+    const moved = await person({});
+    const o3 = await signup({ EMAIL: false });
+    const oc3 = await contactOf(o3);
+    await optOut(oc3, true);
+    await merge(moved, o3);
+    await optOut(oc3, false);
+    await merge(moved, await signup({ EMAIL: true }));
+    chk("10.4", "การขอไม่รับฝั่ง CRM ที่ใช้ตัดสินตอนรวม ถูกประทับลงแถวสมาชิก → CRM ยกเลิกธงทีหลัง รวมอีกครั้งก็ยังไม่ยินยอม", (await rowsOf(o1)).EMAIL === false && (await rowsOf(moved)).EMAIL === false, "ไม่ยินยอม", [await rowsOf(o1), await rowsOf(moved)]);
+
+    const bare = await signup({ EMAIL: false });
+    const u = await CONS.set(cx, owner, await contactOf(bare), { channel: "EMAIL", granted: false }, { ifChanged: true });
+    await merge(bare, await signup({ EMAIL: true }));
+    console.log(`     (ชดเชยฝั่งสมาชิกไม่ได้ · ต้องแก้ฝั่ง CRM · ไม่ตัดสิน: ifChanged ล้วน ไม่มีธง ⇒ unchanged=${u.unchanged === true} · หลังรวม EMAIL=${(await rowsOf(bare)).EMAIL})`);
+
+    const z = await person({});
+    const ours: { p?: Promise<Out> } = {};
+    const theirs = await run(P.$transaction(async (tx: Any) => {
+      const [{ pid }] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`;
+      await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${z} FOR UPDATE`;
+      ours.p = run(PR.setStatus(ctx, owner, z, "SUSPENDED", "ชน"));
+      if (!(await untilWaiting(Number(pid), 1, ours.p))) throw new Error("ไม่ได้ชนกันจริง");
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`member:consent:${T}:${z}`}, 0))`;
+    }, { timeout: 30_000 }));
+    const st = await ours.p!;
+    chk("10.5", "เปลี่ยนสถานะชนล็อกไขว้ → ทำใหม่เองสำเร็จ ไม่หลุดข้อผิดดิบของฐาน", st.ok && (theirs.ok || !/ไม่ได้ชน/.test(theirs.msg ?? "")) && (await P.customer.findUnique({ where: { id: z } })).status === "SUSPENDED", "สำเร็จ", { st: [st.ok, st.status, st.msg], theirs: theirs.msg });
   });
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: ${e.message.slice(-700)}` : String(e));

@@ -27,12 +27,12 @@ import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
 import { actorScopeWhere, inOwnBranches, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
-import { goneWhileWaiting, holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict, signupUntickedOf, syncMarketingFlag } from "./consent-lock";
+import { crmRefusedOf, goneWhileWaiting, holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict, signupUntickedOf, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
 import * as tiers from "./tiers";
-import { evaluateSensitiveAccess, logAccess, type MemberCtx } from "./privacy";
+import { ERASED_NAME, evaluateSensitiveAccess, logAccess, type MemberCtx } from "./privacy";
 import { uniqueMemberCode } from "./service";
 import type { HistoryItem } from "./history";
 
@@ -1052,7 +1052,7 @@ async function assertStatusOpen(tx: Tx, ctx: MemberCtx, customerId: string, next
   await holdConsents(tx, ctx.tenantId, [customerId]);
   const live = await tx.customer.findFirst({ where: { id: customerId, tenantId: ctx.tenantId }, select: { status: true, mergedIntoId: true } });
   if (live?.status === "MERGED" || (live?.mergedIntoId && next === "ACTIVE")) {
-    throw new MemberConflictError("สมาชิกรายนี้ถูกรวมเข้ากับอีกรายการแล้ว เปิดกลับไม่ได้ — ใช้งานต่อที่สมาชิกที่เก็บไว้");
+    throw new MemberConflictError(`สมาชิกรายนี้ถูกรวมเข้ากับอีกรายการแล้ว ${next === "ACTIVE" ? "เปิดกลับ" : "เปลี่ยนสถานะ"}ไม่ได้ — ใช้งานต่อที่สมาชิกที่เก็บไว้`);
   }
 }
 
@@ -1074,7 +1074,7 @@ async function mutate(
   const customer = await loadCustomer(ctx, id);
   await assertEditable(ctx, actor, customer);
 
-  const outcome = await prisma.$transaction(
+  const outcome = await retryTxConflict(() => prisma.$transaction(
     async (tx) => {
       if (patch.status !== undefined) await assertStatusOpen(tx, ctx, customer.id, normalizeStatus(patch.status));
       const res = await applyPatch(ctx, actor, customer, patch, tx);
@@ -1096,7 +1096,7 @@ async function mutate(
       return res;
     },
     { timeout: 30_000, maxWait: 15_000 },
-  );
+  ));
 
   await afterMutation(ctx, customer.id, outcome.changedKeys, { action: opts.action });
   return briefOf(ctx, await loadCustomer(ctx, id));
@@ -1784,6 +1784,13 @@ function assertNeverMerged(...rows: { mergedIntoId: string | null }[]): void {
   }
 }
 
+/** คนที่เก็บไว้ต้องไม่ใช่คนที่ลบข้อมูลส่วนบุคคลไปแล้ว — รวมเข้าไป = เบอร์/อีเมล/ความยินยอมของอีกคนกลับไปอยู่บนรหัสที่ลูกค้าขอลบ */
+function assertKeepNotErased(keep: { name: string | null; status: string }): void {
+  if (keep.name === ERASED_NAME && keep.status === "CLOSED") {
+    throw new MemberConflictError("สมาชิกที่เลือกให้เก็บไว้ถูกลบข้อมูลส่วนบุคคลไปแล้ว จึงรวมคนอื่นเข้ามาไม่ได้ — เลือกอีกคนเป็นคนที่เก็บไว้แทน");
+  }
+}
+
 /** ล็อกไขว้ = ทำใหม่ทั้งก้อนรวมการอ่านยอดแต้มก่อนธุรกรรม (รอบที่ล้มย้อนครบแล้ว) */
 const doMerge = (...args: Parameters<typeof mergeOnce>): ReturnType<typeof mergeOnce> => retryTxConflict(() => mergeOnce(...args));
 
@@ -1799,6 +1806,7 @@ async function mergeOnce(
     throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
   }
   assertNeverMerged(keep, merge);
+  assertKeepNotErased(keep);
   await assertEditable(ctx, actor, keep);
   await assertEditable(ctx, actor, merge);
 
@@ -1901,16 +1909,19 @@ async function mergeOnce(
       });
       const mergeConsents = await tx.memberConsent.findMany({ where: { tenantId: ctx.tenantId, customerId: merge.id } });
       const [keepUnticked, mergeUnticked] = mergeConsents.length ? [await signupUntickedOf(tx, ctx, keep.id), await signupUntickedOf(tx, ctx, merge.id)] : [() => false, () => false];
+      const [keepRefused, mergeRefused] = mergeConsents.length ? [await crmRefusedOf(tx, ctx, keep.id), await crmRefusedOf(tx, ctx, merge.id)] : [() => false, () => false];
+      // การขอไม่รับที่มีบันทึกเฉพาะฝั่ง CRM: เวลาในแถวยังเป็นเวลาสมัคร ⇒ ประทับตอนนี้ให้เป็นหลักฐานของสมาชิกเอง (ไม่หายเมื่อฝั่ง CRM เปลี่ยนภายหลัง)
+      const quitAt = (r: { source: string; granted: boolean; revokedAt: Date | null; updatedAt: Date }, unticked: typeof keepUnticked) => (unticked(r) ? new Date() : r.revokedAt ?? r.updatedAt);
       for (const c of mergeConsents) {
         const own = await tx.memberConsent.findFirst({ where: { customerId: keep.id, channel: c.channel } });
         if (own) {
           // มติเจ้าของ 31 ธ.ค.: ฝั่งใด **ถอนจริง** = ไม่ยินยอม · ไม่งั้นฝั่งใดยินยอม = ยินยอม · ไม่ติ๊กตอนสมัคร/ไม่เคยมีแถว ไม่นับเป็นการถอน
-          const cQuit = !c.granted && !mergeUnticked(c);
-          const ownQuit = !own.granted && !keepUnticked(own);
+          const cQuit = !c.granted && (!mergeUnticked(c) || mergeRefused(c.channel));
+          const ownQuit = !own.granted && (!keepUnticked(own) || keepRefused(own.channel));
           if (c.granted !== own.granted) {
             const yes = c.granted ? c : own;
             const no = c.granted ? own : c;
-            if (cQuit || ownQuit) refused.push({ channel: c.channel, from: c.granted ? keep.id : merge.id, source: no.source, revokedAt: (no.revokedAt ?? no.updatedAt).toISOString() });
+            if (cQuit || ownQuit) refused.push({ channel: c.channel, from: c.granted ? keep.id : merge.id, source: no.source, revokedAt: quitAt(no, c.granted ? keepUnticked : mergeUnticked).toISOString() });
             else agreed.push({ channel: c.channel, from: c.granted ? merge.id : keep.id, source: yes.source, grantedAt: yes.grantedAt?.toISOString() ?? null });
           }
           // แถวผลรวมใช้หลักฐานของฝั่งที่ชนะ — ถอนจริงทับ "ไม่ติ๊ก" ด้วยแม้ค่าเท่ากัน (ไม่งั้นการรวมครั้งหน้ามองไม่เห็นการถอน)
@@ -1920,7 +1931,7 @@ async function mergeOnce(
               data: {
                 granted: c.granted,
                 grantedAt: c.granted ? c.grantedAt ?? new Date() : null,
-                revokedAt: c.granted ? null : c.revokedAt ?? c.updatedAt,
+                revokedAt: c.granted ? null : cQuit ? quitAt(c, mergeUnticked) : c.revokedAt,
                 source: c.source,
                 policyVersion: c.policyVersion,
                 byUserId: c.byUserId,
@@ -1937,9 +1948,10 @@ async function mergeOnce(
               });
             }
           }
+          if (ownQuit && keepUnticked(own)) await tx.memberConsent.update({ where: { id: own.id }, data: { revokedAt: new Date() } });
           await tx.memberConsent.delete({ where: { id: c.id } });
         } else {
-          await tx.memberConsent.update({ where: { id: c.id }, data: { customerId: keep.id } });
+          await tx.memberConsent.update({ where: { id: c.id }, data: { customerId: keep.id, ...(mergeUnticked(c) && mergeRefused(c.channel) ? { revokedAt: new Date() } : {}) } });
         }
       }
       if (mergeConsents.some((c) => LEGACY_CONSENT_CHANNELS.includes(c.channel))) await syncMarketingFlag(tx, keep.id, new Date());
@@ -2066,6 +2078,7 @@ export async function mergeMembers(ctx: MemberCtx, actor: MemberActor, input: Me
       throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
     }
     assertNeverMerged(keep, merge);
+    assertKeepNotErased(keep);
     const res = await approval.submitForApproval(
       { tenantId: ctx.tenantId },
       {

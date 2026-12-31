@@ -7,7 +7,7 @@ import type { MemberTier, Prisma, PrismaClient } from "@prisma/client";
 // WO 3.1 — Party (INTEGRATION-MAP §F.1/§F.7): findOrCreate คือทางเข้าที่แชท (maybeAutoLinkMember)
 // เรียกอยู่แล้ว ⇒ hook ที่นี่พอ ครอบคลุมแชทโดยไม่ต้องแตะ chat/** · เรียกผ่าน facade เท่านั้น (F2.2)
 import * as party from "@/lib/modules/party";
-import { holdConsentChain, holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict } from "./consent-lock";
+import { holdConsentChain, holdConsents, LEGACY_CONSENT_CHANNELS, notYetQuitOf, retryTxConflict } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError } from "./errors";
 import { writeAudit } from "@/lib/core/audit";
 import { getChannel } from "@/lib/core/channels";
@@ -265,7 +265,10 @@ export async function updateCustomer(
         const chain = await holdConsentChain(tx, consentCtx, customerId);
         const ids = chain.map((c) => c.id);
         const ownerId = ids[ids.length - 1] ?? customerId;
-        const open = (await tx.memberConsent.findMany({ where: { customerId: { in: ids }, granted: true }, select: { customerId: true, channel: true }, orderBy: { channel: "asc" } })).filter((r) => getChannel(r.channel)?.canConsent);
+        // ทุกแถวที่ยังไม่มีหลักฐานการถอนจริง ไม่ใช่แค่ที่ยินยอมอยู่ — ช่องที่ไม่ได้ติ๊กตอนสมัครก็เพิ่งถูกขอเลิกรับพร้อมกัน
+        const unquit = new Map<string, Awaited<ReturnType<typeof notYetQuitOf>>>();
+        for (const id of ids) unquit.set(id, await notYetQuitOf(tx, consentCtx, id));
+        const open = (await tx.memberConsent.findMany({ where: { customerId: { in: ids } }, orderBy: { channel: "asc" } })).filter((r) => unquit.get(r.customerId)?.(r) && getChannel(r.channel)?.canConsent);
         const audits: { targetId: string; after: Record<string, unknown> }[] = [];
         for (const channel of [...new Set(open.map((r) => r.channel))]) {
           await setConsent(consentCtx, by, customerId, { channel, granted: false, source: "STAFF" }, tx);
