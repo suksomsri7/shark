@@ -42,7 +42,7 @@ import { inventoryReadTools } from "./tools-inventory";
 import { bookingWriteTools } from "./tools-write-booking"; // MCP batch B ▸ เสนอ (ข้อเสนอให้คนกด) ◂
 import { chatWriteTools, meetingWriteTools } from "./tools-write-chat";
 import { miscWriteTools } from "./tools-write-misc";
-import { chooseUnit, createProposal, isKnownKind as isKnownKindName, enrollTarget, maskName, memberTarget, proposerRow, rewardTarget, UNIT_KINDS, UnitNotChosen, type MemberKey, type PointKind, type ProposalKind, type ProposerRow, type RowTool } from "./proposals";
+import { chooseUnit, createProposal, isKnownKind as isKnownKindName, enrollTarget, maskName, memberTarget, NO_POINT_REASON, proposerRow, rewardTarget, UNIT_KINDS, UnitNotChosen, type MemberKey, type PointKind, type ProposalKind, type ProposerRow, type RowTool } from "./proposals";
 import type { MemberMatch } from "@/lib/modules/point/service"; // AIGAP2 ◂
 import { chatSendBodyMax } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
@@ -681,11 +681,13 @@ async function pinMember(ctx: ToolCtx, kind: PointKind, payload: Record<string, 
     delete payload.customerName;
     Object.assign(payload, { customerId: who.id, memberCode: who.memberCode }, points ? { delta } : { rewardId: reward!.id, rewardName: reward!.name, pointsCost: reward!.pointsCost });
     const n = (v: number) => v.toLocaleString("th-TH");
-    const reason = String(payload.reason ?? "").trim();
+    const reason = cardText(payload.reason) || NO_POINT_REASON;
+    if (points && reason.length > 200) return fail("เหตุผลยาวเกิน 200 ตัวอักษร"); // การ์ดแสดงครบ = ที่บันทึกลงสมุดแต้ม
+    if (points) payload.reason = reason;
     const facts: Fact[] = [
       ...(reward ? [{ label: "แต้มที่ใช้", value: `${n(reward.pointsCost)} แต้ม` }, { label: "รางวัล", value: factValue(reward.name) }] : [{ label: delta > 0 ? "แจก" : "หัก", value: `${n(Math.abs(delta))} แต้ม` }]),
       { label: "รหัสสมาชิก", value: factValue(who.memberCode || "-") },
-      ...(points && reason ? [{ label: "เหตุผล", value: factValue(reason) }] : []),
+      ...(points ? [{ label: "เหตุผล", value: factValue(reason) }] : []),
       { label: "สมาชิก", value: personValue(who.name ?? "ไม่ระบุชื่อ") },
     ];
     return { summary: `${points ? "ปรับแต้ม" : "แลกรางวัล"} ${factLine(facts)}`, facts };
@@ -2694,7 +2696,7 @@ const pointAdjust: AiTool = {
   def: {
     name: "point_adjust",
     description:
-      "เสนอแจกหรือหักแต้มสะสมของสมาชิก (ยังไม่ทำทันที — สร้างข้อเสนอให้ผู้ใช้กดยืนยันก่อน) · ระบุ delta (จำนวนแต้ม: บวก=แจก ลบ=หัก เช่น 50 หรือ -20) และตัวระบุสมาชิก: รหัสสมาชิก (memberCode) หรือเบอร์โทร (customerPhone) หรือชื่อ (customerName) อย่างใดอย่างหนึ่ง · reason (เหตุผล) ถ้ามี · ใช้เฉพาะปรับแต้มพิเศษ (ของขวัญ/ชดเชย/แก้ยอดผิด) — **ห้ามใช้แทนแต้มจากการซื้อ** (บิลขายให้ใส่ memberId ใน pos_create_sale แล้วระบบคิดแต้มตามอัตราร้านเอง)",
+      "เสนอแจกหรือหักแต้มสะสมของสมาชิก (ยังไม่ทำทันที — สร้างข้อเสนอให้ผู้ใช้กดยืนยันก่อน) · ระบุ delta (จำนวนแต้ม: บวก=แจก ลบ=หัก เช่น 50 หรือ -20) และตัวระบุสมาชิก: รหัสสมาชิก (memberCode) หรือเบอร์โทร (customerPhone) หรือชื่อ (customerName) อย่างใดอย่างหนึ่ง · reason (เหตุผล) ถ้ามี · ใช้เฉพาะปรับแต้มพิเศษ (ของขวัญ/ชดเชย/แก้ยอดผิด) — **ห้ามใช้แทนแต้มจากการซื้อ** (บิลขายให้ใส่ memberId ใน pos_create_sale แล้วระบบคิดแต้มตามอัตราร้านเอง) · เกินเพดานของร้าน = เข้าสายอนุมัติก่อน แต้มยังไม่ขยับ",
     parameters: {
       type: "object",
       properties: {

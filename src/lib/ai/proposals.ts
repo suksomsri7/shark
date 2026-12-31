@@ -34,6 +34,8 @@ import * as rentalSvc from "@/lib/modules/rental/service";
 import * as approvalSvc from "@/lib/modules/approval/service";
 import * as rewardSvc from "@/lib/modules/reward/service";
 import * as pointSvc from "@/lib/modules/point/service";
+import { adjustWithApproval, manualAdjustVerdict } from "@/lib/modules/point"; // AIGAP2 ▸ ประตูปรับแต้มมือตัวเดียวกับหน้าเว็บ (เพดาน + สายอนุมัติ) ◂
+import { canReadMember, toMemberActor } from "@/lib/modules/member/access"; // AIGAP2 ◂
 import * as ticketSvc from "@/lib/modules/ticket/service";
 import * as restaurantSvc from "@/lib/modules/restaurant/order";
 import * as accountFacade from "@/lib/modules/account";
@@ -529,8 +531,9 @@ export async function executeProposal(
     const note = await (opts?.auto ? opts.auto.run(act) : act());
     await tenantDb(ctx).aiProposal.update({ where: { id }, data: { resultNote: note } });
     // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
-    await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: hrActionSummary(row.kind, summaryHead(row.summary)) /* HRAPI-10 ▸ งานของตัวพนักงานเอง: ไม่เก็บเหตุผล/ยอดเงิน ◂ */, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
-    await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: summaryHead(row.summary), payload: row.payload }); // SEC S1.15 ◂
+    const did = (s: string) => (out.awaitingApproval ? `ส่งขออนุมัติ (ยังไม่มีผล): ${s}` : s); // AIGAP2 ◂
+    await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: did(hrActionSummary(row.kind, summaryHead(row.summary))) /* HRAPI-10 ▸ งานของตัวพนักงานเอง: ไม่เก็บเหตุผล/ยอดเงิน ◂ */, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
+    await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: did(summaryHead(row.summary)), payload: row.payload }); // SEC S1.15 ◂
     return why ? { ok: true, note, why } : { ok: true, note };
   } catch (e) {
     // ACC T7.6 ▸ op ตอบว่าต้องรับทราบคำเตือน (ยังไม่ได้เขียนอะไร) → ใบกลับเป็น PENDING + คำเตือนขึ้นการ์ด ให้คนติ๊กแล้วกดใหม่ ◂
@@ -708,7 +711,7 @@ export async function runKind(
   if (planId) {
     const plan = await tenantDb({ tenantId }).aiPlan.findFirst({ where: { id: planId }, select: { conversationId: true, title: true } }).catch(() => null);
     const stepSummary = typeof summary === "string" && summary.trim() ? summary.trim() : null; // R-S1.8g ◂
-    await secRecordAction({ tenantId, conversationId: plan?.conversationId ?? null, kind, summary: stepSummary ?? plan?.title ?? kind, approverId: userId ?? null, planId, payload, out, before });
+    await secRecordAction({ tenantId, conversationId: plan?.conversationId ?? null, kind, summary: `${out.awaitingApproval ? "ส่งขออนุมัติ (ยังไม่มีผล): " : ""}${stepSummary ?? plan?.title ?? kind}`, approverId: userId ?? null, planId, payload, out, before });
   }
   return note;
 }
@@ -1513,17 +1516,22 @@ async function dispatch(
     const delta = Math.round(Number(p.delta));
     if (!Number.isInteger(delta) || delta === 0) throw new Error("จำนวนแต้มต้องเป็นจำนวนเต็มที่ไม่เท่ากับ 0");
     const customer = await memberTarget(tenantId, kind, system.id, payload); // AIGAP2 ▸ customerId ที่ตรึงตอนเสนอ ◂
-    // adjustPoints กันหักเกิน/เบิ้ล (idempotencyKey) เอง — โยน error ไทยถ้าแต้มไม่พอ
-    const res = await pointSvc.adjustPoints({
-      tenantId,
-      systemId: system.id,
+    if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะปรับแต้มได้");
+    if (!userId && m.role !== "OWNER") throw new Error("ต้องรู้ตัวผู้กดยืนยันก่อนจึงจะปรับแต้มได้");
+    // AIGAP2 ▸ มติเจ้าของ 31 ธ.ค.: ผ่านเพดาน/สายอนุมัติเดียวกับหน้าเว็บ (เดิมเรียก adjustPoints ตรง = ข้ามทั้งสองอย่าง) · ผู้ขอ = คนกดยืนยัน ·
+    //   กันหักเกิน/เบิ้ลด้วย idempotencyKey ของใบ (คำขออนุมัติใช้คีย์เดียวกัน — อนุมัติแล้วยิงซ้ำก็ลงครั้งเดียว) ◂
+    const res = await adjustWithApproval({ tenantId, systemId: system.id, actorUserId: userId ?? null }, toMemberActor(userId ?? "", m), {
       customerId: customer.id,
       delta,
-      reason: p.reason ? String(p.reason).trim() : undefined,
-      idempotencyKey: `ai-${proposalId}`, // execute ซ้ำ = กันเบิ้ลโดยธรรมชาติ
+      reason: String(p.reason ?? "").trim() || NO_POINT_REASON,
+      idempotencyKey: `ai-${proposalId}`,
     });
     const who = customer.name ?? customer.memberCode;
     const verb = delta > 0 ? `แจก ${delta} แต้มให้` : `หัก ${Math.abs(delta)} แต้มจาก`;
+    if ("pending" in res) {
+      if (out) out.awaitingApproval = true;
+      return `ส่งคำขอ${verb} ${who} เข้าสายอนุมัติแล้ว — ยังไม่ได้ปรับแต้ม รอผู้มีอำนาจอนุมัติ (เกินเพดานที่ปรับเองได้)`;
+    }
     return `${verb} ${who} เรียบร้อยแล้ว — แต้มคงเหลือ ${res.balance} แต้ม`;
   }
 
@@ -2049,6 +2057,15 @@ const REDO = " · ใบนี้แก้ข้อมูลไม่ได้ �
  * `see` = ตัดแถวที่ผู้เสนอมองไม่เห็น (ไม่เห็น = ข้อความเดียวกับไม่มีจริง) ◂
  */
 export type PointKind = "point_adjust" | "reward_redeem";
+/** เหตุผลที่การ์ดแสดงและสมุดแต้มบันทึก เมื่อไม่มีใครระบุ (ประตูปรับแต้มบังคับเหตุผล) */
+export const NO_POINT_REASON = "ไม่ได้ระบุเหตุผล (เสนอผ่าน AI)";
+/** ด่านปรับแต้มก่อนจองใบ/ก่อนเริ่มแผน = ด่านหน้าเว็บ: เข้าระบบสมาชิกได้ · พนักงานไม่เกินเพดาน — ไม่ผ่าน = ใบคง PENDING ให้ผู้จัดการ/เจ้าของกดต่อ (ตัวตัดสินของโมดูลแต้ม) */
+async function pointGateNote(tenantId: string, m: MembershipCtx, delta: number): Promise<string | null> {
+  const actor = toMemberActor("", m);
+  if (!canReadMember(actor)) return "คุณยังไม่มีสิทธิ์เข้าระบบสมาชิก จึงปรับแต้มไม่ได้ — ให้ผู้มีสิทธิ์เป็นผู้กดยืนยัน";
+  if (!Number.isInteger(delta) || delta === 0) return null; // dispatch ตอบเรื่องจำนวนเอง
+  return (await manualAdjustVerdict(tenantId, actor, delta)) === "REFUSED" ? "จำนวนแต้มเกินเพดานที่พนักงานปรับเองได้ — ให้ผู้จัดการหรือเจ้าของร้านเป็นผู้กดยืนยัน" : null;
+}
 export type MemberKey = pointSvc.MemberKey;
 export async function memberTarget(tenantId: string, kind: PointKind, systemId: string, p: Record<string, unknown>, see?: (rows: pointSvc.MemberMatch[], key: MemberKey) => Promise<pointSvc.MemberMatch[]>): Promise<pointSvc.MemberMatch> {
   const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
@@ -2305,6 +2322,7 @@ export async function proposerRow(tenantId: string, kind: RowTool, payload: Reco
  */
 export async function branchGateNote(tenantId: string, m: MembershipCtx, kind: string, payload: unknown, before: readonly PlanStepLike[] = []): Promise<string | null> {
   const p = asPayload(payload);
+  if (kind === "point_adjust") return pointGateNote(tenantId, m, Math.round(Number(p.delta)));
   try {
     // ร้านไม่มีระบบ POS = ให้ dispatch ตอบเรื่องนั้นก่อนเหมือนเดิม
     if (UNIT_KINDS[kind] && (kind !== "pos_create_sale" || (await resolveSystem(tenantId, "POS")))) {

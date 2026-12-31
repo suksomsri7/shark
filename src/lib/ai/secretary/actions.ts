@@ -49,7 +49,7 @@ export const UNDOABLE_KINDS: Record<string, UndoSpec> = {
 
 export type ActionEntity = { type: string; id: string; unitId?: string | null };
 /** ช่องรับผลของ dispatch (out-param · R-S1.8a) — handler ตั้ง `entity` เมื่อรู้ id ของของที่สร้าง/แตะ */
-export type DispatchOut = { entity?: ActionEntity | null; /** AIGAP2 ▸ การสมัครเรียนที่เพิ่งสร้าง — ขั้นรับชำระถัดไปของแผนเดียวกันใช้แถวนี้ ◂ */ enrollmentId?: string };
+export type DispatchOut = { entity?: ActionEntity | null; /** AIGAP2 ▸ การสมัครเรียนที่เพิ่งสร้าง — ขั้นรับชำระถัดไปของแผนเดียวกันใช้แถวนี้ ◂ */ enrollmentId?: string; /** AIGAP2 ▸ ลงมือแล้วได้แค่คำขอในสายอนุมัติ ของจริงยังไม่เปลี่ยน — บันทึกต้องไม่อ่านเหมือนทำเสร็จ ◂ */ awaitingApproval?: true };
 
 const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const ID_RE = /^[A-Za-z0-9_~:.-]{1,80}$/;
