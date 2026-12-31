@@ -171,6 +171,8 @@ export type CardNotice =
   | { kind: "shelved" }
   /** บันทึกการ์ดเป็นแม่แบบแล้ว */
   | { kind: "templated"; name: string }
+  /** แผ่นบันทึกแม่แบบถูกปฏิเสธ แล้วอ่านของจริงพบว่าใบนี้บันทึกไม่ได้ (แผ่นกำลังจะปิด) — บอกคำของเซิร์ฟเวอร์ต่อ */
+  | { kind: "templateNo"; error: unknown }
   /** ไม่รู้คอลัมน์เดิม ให้จอเปิดแผ่นเลือกคอลัมน์ */
   | { kind: "pickColumn" }
   /** บอร์ดยังไม่มีคอลัมน์งานเสร็จ (บอร์ดเปล่าที่เพิ่งสร้าง) — ไม่ได้ส่งอะไร */
@@ -314,6 +316,8 @@ export class CardStore {
   private tags = new Map<string, string>();
   /** คำสั่งได้ 409 แล้วยังไม่ได้อ่านของจริง: บอร์ดอยู่ในคลังหรือไม่ · held = "มีคนแก้ก่อน" ที่ยังไม่ได้บอก เพราะอาจไม่ใช่เหตุนั้น */
   private clash: { error: unknown; held: boolean; title: string; /** ที่ค้างบอกมีแต่กำหนดส่ง/เตือนก่อน */ dates?: boolean } | null = null;
+  /** เหตุที่บันทึกแม่แบบไม่ได้ (อยู่ในแผ่น) จนกว่าจะอ่านของจริง — แผ่นอาจปิดเพราะใบนี้บันทึกไม่ได้แล้ว */
+  private tplNo: unknown = null;
   private readonly notes: CardNotes;
 
   constructor(private readonly deps: CardDeps) {
@@ -353,7 +357,7 @@ export class CardStore {
     const watch = v.card.watching !== undefined && live && !this.denied.has("watch") && !!this.deps.api.watch;
     const attach = ok("attach", "update") && !this.noWay.has("attach") && !!this.deps.api.attach;
     // ผู้ดูแลบอร์ดเท่านั้น (card-templates.ts) · ใบสะท้อน: เซิร์ฟเวอร์รับแต่อ่านแถวของใบสะท้อนเอง ได้แม่แบบที่มีแค่ชื่อ ⇒ ไม่มีแถวนี้
-    const template = v.role === "ADMIN" && live && !v.card.mirror && !this.denied.has("template") && !this.noWay.has("template") && !!this.deps.api.saveTemplate;
+    const template = v.role === "ADMIN" && w?.saveAsTemplate !== false && live && !v.card.mirror && !this.denied.has("template") && !this.noWay.has("template") && !!this.deps.api.saveTemplate;
     this.data = {
       card: { ...v.card, comments: v.card.comments.map((x) => ({ ...x, may: this.mayTouch(v, x) })) },
       columns: v.columns,
@@ -436,6 +440,9 @@ export class CardStore {
     for (const l of r.card.tags ?? []) this.tags.set(l.name, l.id);
     this.base = { ...(r.board.archived ? { shelved: { restore: r.board.viewerCan?.restoreBoard ?? null } } : {}), card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true, copyOk: !r.board.viewerCan || r.board.viewerCan.createCard === true, sets: r.board.viewerCan?.bulkUpdate !== undefined };
     this.deps.onLoadError(null);
+    const no = this.tplNo;
+    this.tplNo = null;
+    if (no && r.card.viewer?.saveAsTemplate === false) this.deps.onNotice({ kind: "templateNo", error: no }); // ก่อน emit: แผ่นยังเปิดอยู่
     this.emit();
     this.explain(!!r.board.archived);
   }
@@ -786,7 +793,10 @@ export class CardStore {
   async saveTemplate(name: string, key: string): Promise<void> {
     const { api } = this.deps;
     if (!this.data?.can.template) return;
-    await this.write("template", (b) => b, async () => void (await sendKeyed(() => api.saveTemplate!(name, key), this.deps.sleep)), undefined, { silent: true, quiet: true, way: "template" });
+    await this.write("template", (b) => b, async () => void (await sendKeyed(() => api.saveTemplate!(name, key), this.deps.sleep)), undefined, { silent: true, quiet: true, way: "template" }).catch((e) => {
+      this.tplNo = e;
+      throw e;
+    });
     if (this.alive) this.deps.onNotice({ kind: "templated", name });
   }
   /** กากบาทของแถว "ช่องไม่มีบนการ์ดนี้แล้ว" */

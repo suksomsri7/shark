@@ -100,6 +100,8 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
       return { text: t("repeatFailed", { why: kbErrorText(n.error) }), bad: true, long: true };
     case "shelved":
       return { text: t("unsavedShelf"), bad: true, long: true, shelf: true };
+    case "templateNo":
+      return { text: kbErrorText(n.error), bad: true };
     case "templated":
       return { text: t("tplSaved", { name: shortName(n.name) }) };
     case "noDoneColumn":
@@ -130,8 +132,8 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
   const key = cardId ?? "";
   const [raw, setRaw] = useState<State>(() => blank(key));
   const st = raw.key === key ? raw : blank(key);
-  const env = useRef({ t, key });
-  env.current = { t, key };
+  const env = useRef({ t, key, sheet: st.sheet });
+  env.current = { t, key, sheet: st.sheet };
 
   const box = useMemo(() => {
     if (!cardId) return null;
@@ -240,6 +242,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       },
       onNotice: (n, late) => {
         if (n.kind === "fileFail" && pane === "files") return;
+        if (n.kind === "templateNo" && env.current.sheet !== "template") return; // อ่านในแผ่นแล้วปิดเอง หรือแถบบอกไปแล้ว
         if (late && up?.undo) return void (reason = { ...barOf(n, env.current.t, ""), of: store.data?.card.title ?? "" });
         if (n.kind !== "stepGone") store.flush(); // แถบอื่นมาแทน = ย้อนการลบไม่ได้แล้ว
         if (n.kind === "pickColumn") return patch((s) => (s.data?.can.move ? { sheet: "move" } : {}));

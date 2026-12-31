@@ -1694,6 +1694,14 @@ const K7IR = [
   ...two7f("jotted", { ...JOT7I, expect: "งานนี้ถูกจดไว้แล้ว", steps: jot7i }), { name: "jotted-360-en", ...C360(JOT7I), lang: "en", steps: jot7i }, { name: "tab-jotted", tab: true, ...JOT7I, expect: "งานนี้ถูกจดไว้แล้ว", steps: jot7i },
 ];
 SHOTS.push(...K7IR.map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, now: NOW7D, ...x, ...(x.fail ? { fail: { ...x.fail } } : {}), name: `17-${x.name}` })));
+// ───────── K7i R2: การ์ดงานบุคคลเป็นแม่แบบไม่ได้ ─────────
+const menu7i = [...onCard(), { tap: "kanban.card.menu" }, { wait: "kanban.menu.archive" }, { sleep: 400 }], MHR7I = { ...CARD7I, seed7e: "k7g-hr", writes: [], absent: ["kanban.menu.template"] };
+const NO7I = { ...CARD7I, seed7e: "k7g-hr-late", writes: ["POST /cards/r1/card-templates"], absent: ["kanban.save-template.sheet"], steps: [...save7h, { tap: "kanban.board-menu.save" }, { wait: "kanban.card.error" }, { sleep: 1200 }] };
+const K7IR2 = [
+  { name: "menu-hr", ...MHR7I, expect: "เก็บเข้าคลัง", steps: menu7i }, { name: "menu-plain", ...CARD7I, seed7e: "k7g", writes: [], expect: "บันทึกเป็นแม่แบบ", steps: menu7i },
+  { name: "refused", ...NO7I, expect: "การ์ดนี้มาจากงานบุคคล จึงบันทึกเป็นเทมเพลตไม่ได้" }, { name: "refused-360-dark-en", ...C360(NO7I), dark: true, lang: "en", expect: "Cards that come from HR records cannot be saved as a template" },
+];
+SHOTS.push(...K7IR2.map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, now: NOW7D, ...x, name: `18-${x.name}` })));
 for (const x of SHOTS) if (/^14-field-lost/.test(x.name)) x.apart = [["kanban.card.lost-field", "kanban.card.error"]]; // K7h ค: แถบไม่ทับข้อความค้าง
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 /** SHOTS_PREFIX=9- = ทุกภาพของใบนั้น */

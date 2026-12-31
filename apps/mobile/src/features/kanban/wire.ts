@@ -55,7 +55,7 @@ export type Caps = ReturnType<typeof createCaps>;
 // ───────── การ์ด ─────────
 export type KbLabel = { id: string; name: string; color: string };
 /** สิ่งที่ผู้ใช้คนนี้ทำกับการ์ดได้จริง (สิทธิ์ ∩ บทบาท ∩ สถานะการ์ด) */
-export type CardViewer = Record<"update" | "move" | "complete" | "archive" | "restore" | "comment" | "assign" | "label", boolean> & { /** K3d · ไม่มี = เซิร์ฟเวอร์ย้ายข้ามบอร์ดไม่ได้ */ moveToBoard?: boolean };
+export type CardViewer = Record<"update" | "move" | "complete" | "archive" | "restore" | "comment" | "assign" | "label", boolean> & { /** K3d · ไม่มี = เซิร์ฟเวอร์ย้ายข้ามบอร์ดไม่ได้ */ moveToBoard?: boolean; /** K3v · false = การ์ดใบนี้บันทึกเป็นแม่แบบไม่ได้ · ไม่มี = รุ่นเก่า ดูจากบทบาท */ saveAsTemplate?: boolean };
 
 type ApiFileRow = { id: string; name: string; contentType: string; bytes?: number; url: string; isCover: boolean; createdAt: string };
 /** คำตอบของ attachments.create */

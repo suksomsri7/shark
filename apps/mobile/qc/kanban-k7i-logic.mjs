@@ -372,6 +372,49 @@ await test("R1 จดงานจากหน้าแรก คำตอบห�
   as("u2"); db.T.kanbanInboxItem ??= []; const I = (x) => db.T.kanbanInboxItem.filter((c) => c.title === x); shop = `${shop}i`; as("u2"); await show("home", { sys: "s1", tab: "inbox" }); net.cut = LOST; await jot("จดเข้า"); net.cut = null; eq(I("จดเข้า").length, 1, "ลงแล้ว"); I("จดเข้า")[0].status ??= "OPEN"; await jot(); eq([I("จดเข้า").length, V.has("kanban.quick.title")], [1, false], "รายการเดียว"); has(V.text(), "งานเข้า 1\n", "รายการมาจากของจริง"); has(V.text(), "งานนี้ถูกจดไว้แล้ว", "งานเข้า"); hasnt(V.text(), "จดไว้ในงานเข้าแล้ว", "ไม่อ้าง"); await jot("จดเข้า"); eq(I("จดเข้า").length, 2, "ใหม่จริง"); has(V.text(), "จดไว้ในงานเข้าแล้ว", "จริง");
 });
 
+// ═════════ R2: การ์ดงานบุคคลเป็นแม่แบบไม่ได้ (K3v) ═════════
+const HR = "การ์ดนี้มาจากงานบุคคล จึงบันทึกเป็นเทมเพลตไม่ได้", HR_EN = "Cards that come from HR records cannot be saved as a template";
+const E409HR = { status: 409, error: { code: "state_conflict", message_th: HR, message_en: `${HR_EN}. Nothing was saved.` } };
+const menuUp = async () => { await V.tap("kanban.card.menu"); return V.has("kanban.menu.template"); };
+const askTpl = async (name) => { eq(await menuUp(), true, "แถวในเมนู"); await V.tap("kanban.menu.template"); if (name) await V.type("kanban.board-menu.name", name); };
+const bare = (q, j) => { if (/^\/cards\/[^/]+(\/|$)/.test(q.path) && j.data?.viewerCan) delete j.data.viewerCan.saveAsTemplate; };
+const noBlame = () => { for (const x of ["มีคนแก้", "ก่อนหน้านี้", "changed", "Someone"]) hasnt(V.text(), x, "ไม่โทษใคร"); };
+/** แถบแจ้งผิดพลาดของจอการ์ด (นอกแผ่น) บอกคำนี้ ครั้งเดียวบนจอ */
+const onBar = (x) => { eq([V.has("kanban.card.error"), V.text().split(x).length - 1], [true, 1], "แถบ"); };
+const tpls = () => db.T.kanbanCardTemplate.length;
+/** ใบที่มาจากงานบุคคลทุกแบบที่เซิร์ฟเวอร์ตัดสิน: ต้นทางสี่ชนิด · ลูกงานซ้ำ · สำเนา */
+const HRS = [["k1", () => (row("k1").sourceKey = "hrleave:l1")], ["k1", () => (row("k1").sourceKey = "hrlife:e1")], ["k1", () => (row("k1").sourceKey = "hrtask:t1")], ["k1", () => (row("k1").sourceKey = "approval:gone")], ["kid", () => (row("k2").sourceKey = "hrlife:e1")], ["k1", () => { row("k2").sourceKey = "hrleave:l1"; db.T.kanbanActivity.push({ id: "dup", tenantId: "t", boardId: "b1", cardId: "k1", type: "CARD_CREATED", data: { duplicatedFromCardId: "k2" }, createdAt: at("2026-01-01") }); }]];
+await test("R2-1 เซิร์ฟเวอร์บอกว่าบันทึกเป็นแม่แบบไม่ได้: ไม่มีแถวในเมนู และเปิดแผ่นทางอื่นก็ไม่ได้ · ตรงกับคำตอบจริงของคำสั่ง · แถวอื่นอยู่ครบ จอไม่บอกเหตุเอง · การ์ดทั่วไปยังมี", async () => {
+  for (const who of ["u1", "u2"]) for (const [id, make] of HRS) {
+    db = memoryDb(seed()); useDb(db); make(); as(who); const k = await card(id); eq(k.c.viewer?.saveAsTemplate, false, `ช่องของเซิร์ฟเวอร์ ${id}`); eq(await menuUp(), false, `${who} ${make}`); eq([V.has("kanban.menu.move"), V.has("kanban.menu.copy"), V.has("kanban.menu.archive")], [true, true, true], "แถวอื่น"); for (const x of ["บุคคล", "HR", "เทมเพลต"]) hasnt(V.text(), x, "ไม่บอกเหตุเอง");
+    k.v.openSheet("template"); await settle(40); eq(V.has("kanban.board-menu.name"), false, "ทางอื่น"); await k.v.store.saveTemplate("x", "z"); eq(sent().length, 0, "ไม่ส่ง");
+    const a = await S.call({ method: "POST", path: `/cards/${id}/card-templates`, body: { name: "x" }, key: `hr${++n}` }); eq([a.status, a.json.error?.message_th], [409, HR], "คำสั่งจริง"); await wipe();
+  }
+  db = memoryDb(seed()); useDb(db); row("k1").title = "ลาพักร้อน: สมชาย"; as("u2"); const k = await card(); eq(k.c.viewer?.saveAsTemplate, true, "การ์ดทั่วไป"); await askTpl("ปกติ"); await V.tap("kanban.board-menu.save"); await settle(120); eq([tpls(), V.has("kanban.board-menu.name")], [1, false], "บันทึกได้");
+}, "new");
+await test("R2-2 เซิร์ฟเวอร์ไม่ส่งช่อง = เหมือนเดิม: แถวยังอยู่ บันทึกได้ · คำสั่งตอบ 409 = คำของเซิร์ฟเวอร์ในแผ่น แผ่นค้าง ชื่อที่พิมพ์อยู่ ไม่โทษว่ามีคนแก้ ไม่ส่งซ้ำเอง (ไทย/อังกฤษ) · ปิดแผ่นแล้วแถวยังอยู่", async () => {
+  net.fix = bare; { const k = await card(); eq(k.c.viewer && "saveAsTemplate" in k.c.viewer, false, "ไม่มีช่อง"); await askTpl("ชุดหนึ่ง"); await V.tap("kanban.board-menu.save"); await settle(120); eq([tpls(), V.has("kanban.board-menu.name")], [1, false], "ลง"); has(V.text(), "บันทึกแม่แบบ “ชุดหนึ่ง” แล้ว", "แถบ"); await wipe(); }
+  for (const [lang, want] of [["th", HR], ["en", HR_EN]]) {
+    db = memoryDb(seed()); useDb(db); as("u2", lang); net.asked = []; row("k1").sourceKey = "hrlife:e1"; await card(); net.cut = NEW ? null : (q) => (isWrite(q) ? E409HR : null); await askTpl("ชุดสอง"); await V.tap("kanban.board-menu.save"); await settle(250);
+    eq([V.get("kanban.board-menu.error").text.includes(want), V.value("kanban.board-menu.name"), writes(), tpls()], [true, "ชุดสอง", ["POST /cards/k1/card-templates"], 0], `ในแผ่น ${lang}`); noBlame(); eq(V.has("kanban.card.error"), false, "ไม่มีแถบซ้อน"); await V.tap("kanban.save-template.sheet-dim"); net.cut = null; eq(await menuUp(), true, "ไม่เดาเอง"); await wipe();
+  }
+});
+await test("R2-3 เปิดการ์ดไว้ตอนที่ยังบันทึกได้ แล้วกลายเป็นไม่ได้: กดบันทึก = คำของเซิร์ฟเวอร์ยังอ่านได้หลังจอโหลดใหม่ (แผ่นปิดเพราะทำไม่ได้แล้ว คำย้ายไปอยู่บนแถบ) · คำขอเดียว · แถวหาย (ไทย/อังกฤษ)", async () => {
+  for (const [lang, want] of [["th", HR], ["en", HR_EN]]) {
+    db = memoryDb(seed()); useDb(db); as("u2", lang); net.asked = []; await card(); await askTpl("ชุดสาม"); row("k1").sourceKey = "hrleave:l1"; await V.tap("kanban.board-menu.save"); await settle(250);
+    eq([V.has("kanban.board-menu.name"), writes(), tpls()], [false, ["POST /cards/k1/card-templates"], 0], `แผ่นปิด ${lang}`); onBar(want); noBlame(); hasnt(V.text(), lang === "th" ? "บันทึกแม่แบบ “" : "Saved the template", "ไม่อ้างว่าสำเร็จ"); eq(await menuUp(), false, "แถวหาย"); await wipe();
+  }
+}, "new");
+await test("R2-4 โหลดใหม่ไม่ได้หลัง 409 = คำอยู่ในแผ่นต่อ แล้วขึ้นแถบเมื่อโหลดได้ · ผู้ใช้อ่านแล้วปิดแผ่นเอง = ไม่บอกซ้ำ · ปิดแผ่นก่อนคำตอบมา = แถบบอกครั้งเดียว · จอโหลดเจอเองโดยไม่ได้กด = แผ่นปิดเฉย ๆ ไม่มีคำ", async () => {
+  const start = async () => { db = memoryDb(seed()); useDb(db); as("u2"); const k = await card(); await askTpl("ชุดสี่"); row("k1").sourceKey = "hrtask:t1"; return k; };
+  const DEAF = (q) => (q.method === "GET" ? "off" : null);
+  let k = await start(); net.cut = DEAF; await V.tap("kanban.board-menu.save"); await settle(200); eq([V.get("kanban.board-menu.error").text, V.value("kanban.board-menu.name")], [HR, "ชุดสี่"], "ในแผ่น"); net.cut = null; await k.v.reload(); await settle(80); eq(V.has("kanban.board-menu.name"), false, "ปิด"); onBar(HR); await wipe();
+  k = await start(); const go = gate((q) => q.method === "GET"); await V.tap("kanban.board-menu.save"); await settle(100); eq(V.get("kanban.board-menu.error").text, HR, "อ่านแล้ว"); await V.tap("kanban.save-template.sheet-dim"); await go(); eq(V.has("kanban.card.error"), false, "ไม่บอกซ้ำ"); eq(await menuUp(), false, "แถวหาย"); await wipe();
+  k = await start(); const late = gate(isWrite); await V.tap("kanban.board-menu.save"); await settle(60); await V.tap("kanban.save-template.sheet-dim"); await late(); await settle(150); onBar(HR); await wipe();
+  k = await start(); await k.v.reload(); await settle(80); eq([V.has("kanban.board-menu.name"), V.has("kanban.card.error")], [false, false], "เงียบ"); hasnt(V.text(), "บุคคล", "ไม่เดาเหตุ"); await wipe();
+  db = memoryDb(seed()); useDb(db); as("u2"); k = await card(); await askTpl("ชุดห้า"); net.cut = (q) => (isWrite(q) ? E500 : null); await V.tap("kanban.board-menu.save"); await settle(200); has(V.get("kanban.board-menu.error").text, "ระบบขัดข้อง", "ล้มเพราะเหตุอื่น"); net.cut = null; row("k1").sourceKey = "hrtask:t1"; await k.v.reload(); await settle(80); eq([V.has("kanban.board-menu.name"), V.has("kanban.card.error")], [false, false], "เหตุเก่าที่จบแล้วไม่ถูกยกมาบอก");
+}, "new");
+
 // ═════════ ทั้งใบ ═════════
 await test("ข้อความใหม่มีครบสองภาษา ตัวแปรตรงกัน · ไม่มี Alert · ไม่มี flexWrap + เปอร์เซ็นต์ ในไฟล์ที่แตะ", async () => {
   const s = readFileSync(join(SRC, "strings.ts"), "utf8"); const cut = s.indexOf("const en"); const get = (x) => new Map([...x.matchAll(/^  (\w+): "((?:[^"\\]|\\.)*)"/gm)].map((m) => [m[1], m[2]])); const [a, b] = [get(s.slice(0, cut)), get(s.slice(cut))];
