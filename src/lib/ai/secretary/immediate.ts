@@ -11,6 +11,7 @@ import type { ApiOp } from "@/lib/api/op";
 import { ApiError } from "@/lib/api/respond";
 import type { RiskTable } from "@/lib/api/risk";
 import { allowedImmediateSystems } from "@/lib/core/immediate-shops";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { lockedMember } from "@/lib/oauth/revoke";
 import { defaultLevelOf, isAiModule, moduleLabel } from "./access-rules";
 
@@ -104,7 +105,7 @@ export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
     liveImmediateModules(tenantId),
   ]);
   const open = new Set(systems.map((s) => String(s.type).toLowerCase()));
-  const names = new Map((await prisma.user.findMany({ where: { id: { in: rows.filter((r) => r.level === "AUTO").map((r) => r.setById ?? "") } }, select: { id: true, name: true } })).map((u) => [u.id, u.name?.trim() || "เจ้าของร้าน"])); // B2-R2 (F8): ห้ามส่งอีเมล
+  const names = new Map((await prisma.user.findMany({ where: { id: { in: rows.filter((r) => r.level === "AUTO").map((r) => r.setById ?? "") } }, select: { id: true, name: true } })).map((u) => [u.id, shownStaffName(u.name, "เจ้าของร้าน")])); // B2-R2 (F8): ห้ามส่งอีเมล
   return Promise.all(
     Object.keys(RISK_OF).filter((m) => open.has(m)).map(async (module): Promise<ImmediateRow> => {
       const row = rows.find((r) => r.module === module);
