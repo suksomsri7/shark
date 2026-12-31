@@ -714,7 +714,8 @@ export async function setConsent(
       throw new MemberConflictError("ข้อมูลสมาชิกคนนี้เพิ่งถูกปิดไปเมื่อครู่ ระบบจึงยังไม่บันทึกความยินยอม — เปิดหน้าสมาชิกใหม่แล้วลองอีกครั้ง");
     }
     const others = chain.slice(0, -1);
-    const open = others.length === 0 ? [] : await tx.memberConsent.findMany({ where: { customerId: { in: others.map((c) => c.id) }, channel: def.key, granted: true }, select: { customerId: true } });
+    // รหัสในสายที่ยังยินยอม · หรือมีแถวที่ไม่มีเวลาเลย (CRM จองไว้ที่รหัสเก่าใน tx นี้ — ปล่อยไว้ = แถว "ไม่ยินยอม" ที่ไม่มีหลักฐานค้างหลัง commit)
+    const open = others.length === 0 ? [] : await tx.memberConsent.findMany({ where: { customerId: { in: others.map((c) => c.id) }, channel: def.key, OR: [{ granted: true }, { grantedAt: null, revokedAt: null }] }, select: { customerId: true } });
     const rows = [await write(tx, owner)];
     for (const c of others) if (open.some((r) => r.customerId === c.id)) rows.push(await write(tx, c));
     return rows;
