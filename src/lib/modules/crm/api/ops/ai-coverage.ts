@@ -10,7 +10,7 @@ import { z } from "zod";
 import * as activities from "../../activities";
 import * as deals from "../../deals";
 import * as pipelines from "../../pipelines";
-import { crmKeyCreatorHoldsAccountRight } from "../key-guard";
+import { mayCreateAccountDoc } from "../key-guard";
 import { ApiError } from "@/lib/api/respond";
 import { crmActorOf, crmCtxOf } from "../actor";
 import { defineCrmOp, type ApiOp } from "../op";
@@ -49,18 +49,10 @@ const invoice = defineCrmOp({
     // ฝั่งบัญชี: ใบแจ้งหนี้เกิดในสมุดบัญชี ⇒ ต้องมีสิทธิ์สร้างเอกสารบัญชี (ตาราง IMPLIES เดียวกับหน้าบัญชี)
     //   REVIEW-FIX S1: คีย์ CRM ถือสิทธิ์บัญชีไม่ได้ (ห้ามมี account.* บนคีย์ CRM) ⇒ ตัดสินจาก Membership **ปัจจุบัน** ของคนออกคีย์ (อ่านสดทุกคำขอ)
     //   · คีย์ที่ไม่รู้ผู้ออก = ปฏิเสธพร้อมข้อความชัด · คนกดยืนยัน (ผู้ช่วย/MCP) ใช้สิทธิ์ของตัวเองเหมือนเดิม
-    const { accountCanMember } = await import("@/lib/modules/account");
-    let mayCreateDoc: boolean;
-    if (actor.kind === "apikey") {
-      const issuer = actor.userId ?? "";
-      if (!issuer) {
-        throw new ApiError(403, "scope_missing", "คีย์นี้ไม่ระบุผู้ออกคีย์ จึงตรวจสิทธิ์สร้างเอกสารบัญชีไม่ได้ — ให้เจ้าของร้านออกคีย์ใหม่ (ผู้ออกคีย์ต้องมีสิทธิ์สร้างเอกสารบัญชี)", "This API key has no issuer on record, so the accounting right account.doc.create cannot be checked. Create a new key.", "ต้องมีผู้ออกคีย์ที่มีสิทธิ์ account.doc.create");
-      }
-      mayCreateDoc = await crmKeyCreatorHoldsAccountRight(actor.tenantId, issuer, "account.doc.create");
-    } else {
-      mayCreateDoc = accountCanMember(actor.membership, "account.doc.create");
+    if (actor.kind === "apikey" && !actor.userId) {
+      throw new ApiError(403, "scope_missing", "คีย์นี้ไม่ระบุผู้ออกคีย์ จึงตรวจสิทธิ์สร้างเอกสารบัญชีไม่ได้ — ให้เจ้าของร้านออกคีย์ใหม่ (ผู้ออกคีย์ต้องมีสิทธิ์สร้างเอกสารบัญชี)", "This API key has no issuer on record, so the accounting right account.doc.create cannot be checked. Create a new key.", "ต้องมีผู้ออกคีย์ที่มีสิทธิ์ account.doc.create");
     }
-    if (!mayCreateDoc) {
+    if (!(await mayCreateAccountDoc(actor))) {
       throw new ApiError(403, "scope_missing", "ไม่มีสิทธิ์สร้างเอกสารในสมุดบัญชี — ขอให้เจ้าของร้านเปิดสิทธิ์สร้างเอกสารบัญชีให้ก่อน (สำหรับคีย์ API คือสิทธิ์ของผู้ออกคีย์)", "Issuing an invoice also needs the accounting permission account.doc.create (for an API key: held by the person who created the key).", "ต้องการสิทธิ์ account.doc.create");
     }
     const r = await deals.issueInvoice(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
@@ -75,7 +67,7 @@ const pipelineCreate = defineCrmOp({
   kind: "write",
   action: "crm.settings.manage",
   summary: "Create a pipeline with its stages in order (at least one OPEN stage; WON and LOST stages are added when missing).",
-  label: "สร้าง pipeline",
+  label: "สร้างสายงานขาย",
   tool: { name: "crm_create_pipeline", hint: "Use to set up a new sales pipeline (for example one per product line). Needs a human to confirm." },
   input: z.object({ name: z.string().trim().min(1).max(60), stages: z.array(stageIn).min(1).max(30), isDefault: z.boolean().nullable().optional() }).strict(),
   test: "C6.0-S2",
@@ -92,7 +84,7 @@ const pipelineUpdate = defineCrmOp({
   kind: "write",
   action: "crm.settings.manage",
   summary: "Rename a pipeline, make it the default, or set the stage deals move to when the customer accepts or rejects the quotation (a stage of this pipeline; null = do not move).",
-  label: "แก้ pipeline",
+  label: "แก้สายงานขาย",
   tool: { name: "crm_update_pipeline", hint: "Use to rename a pipeline or make it the default (ids from crm_pipelines). Needs a human to confirm." },
   input: z
     .object({

@@ -37,7 +37,7 @@ import type { MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
 import { assertCrmLimit } from "./limits"; // CRM C3.9 ▸ เพดานบริษัท ◂
 import { resolveCrmTargetsDetailed } from "./integrations"; // CRM C3.6 ▸ ตัวตัดสินปลายทางตัวเดียว ◂
-import { activityWhere, visibleCompanySql, companyWhere, contactWhere, dealWhere, type CrmScopeCtx } from "./where";
+import { activityWhere, visibleCompanySql, visibleContactSql, visibleDealSql, companyWhere, contactWhere, dealWhere, type CrmScopeCtx } from "./where";
 import { andSql, containsSql, enumEqSql, inOrder, orSql, orderBySql, sqlSortOf, withThaiCollation } from "./list-sql"; // CRM C5.1-fix ◂
 import { normalizeThaiText, thaiSearchVariants } from "./thai-text"; // CRM C5.4-E ▸ L6-m3 ◂
 import { crmScope } from "./request-scope";
@@ -225,6 +225,12 @@ async function enter(ctx: CompaniesCtx, actor: MemberActor | null | undefined): 
 /** AUDIT-CLASS X2: คีย์สิทธิ์ผ่าน `crm/access.ts` เท่านั้น */
 function need(a: MemberActor, key: string): void {
   if (!crmCan(a, key)) throw fail("FORBIDDEN", crmForbiddenMessage(key));
+}
+// native C2b ▸ คีย์ของคำสั่งแก้บริษัท 1 แห่ง — คำสั่งและธง `companyRights` อ่านจากที่เดียวกัน ◂
+const COMPANY_KEY = { update: "crm.company.update", archive: "crm.company.delete" } as const;
+/** คนนี้แก้ / เก็บถาวร+กู้คืน บริษัทที่มองเห็นแล้วได้ไหม (เฉพาะเหตุสิทธิ์) */
+export function companyRights(a: MemberActor): { update: boolean; archive: boolean } {
+  return { update: crmCan(a, COMPANY_KEY.update), archive: crmCan(a, COMPANY_KEY.archive) };
 }
 
 /** AUDIT-CLASS X1: อ่านบริษัท 1 แถวผ่าน companyWhere เท่านั้น — ระบบอื่น/ร้านอื่น = NOT_FOUND (ข้อความไม่สะท้อนข้อมูลของเขา) */
@@ -745,6 +751,14 @@ async function duplicateFail(db: Db, ctx: CompaniesCtx, viewer: MemberActor, dup
   return seen ? fail("DUPLICATE", message, { duplicateOf: dupId }) : fail("DUPLICATE", COMPANY_DUPLICATE_HIDDEN_MSG);
 }
 
+/** native C2b ▸ บริษัทที่ชื่อ/โดเมนอีเมลคล้ายกันเท่าที่ผู้เรียกเห็น (ตัวเดียวกับ `candidates` ของ createCompany) — ถามก่อนสร้าง ไม่เขียนอะไร · มีเลขภาษี = [] (เลขภาษีตัดสินเอง) ◂ */
+export async function similarCompanies(ctx: CompaniesCtx, actor: MemberActor, input: Pick<CompanyInput, "name" | "emailDomain" | "taxId">): Promise<CompanyCandidate[]> {
+  const a = await enter(ctx, actor);
+  need(a, "crm.company.create");
+  const clean = cleanPatch({ name: input.name, emailDomain: input.emailDomain, taxId: input.taxId }, "create");
+  return clean.taxId ? [] : findCandidates(ctx, a, { name: clean.name ?? "", emailDomain: clean.emailDomain ?? null });
+}
+
 export async function createCompany(ctx: CompaniesCtx, actor: MemberActor, input: CreateCompanyInput, opts: { requireCustom?: boolean } = {}): Promise<CreateCompanyResult> {
   const a = await enter(ctx, actor);
   need(a, "crm.company.create");
@@ -793,7 +807,7 @@ const DIFF_KEYS: (keyof CleanPatch)[] = ["name", "legalName", "taxId", "branchCo
 export async function updateCompany(ctx: CompaniesCtx, actor: MemberActor, id: string, patch: UpdateCompanyInput): Promise<CompanyDto> {
   const a = await enter(ctx, actor);
   const current = await loadCompany(ctx, a, id, prisma, { live: true });
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   const { merged, custom } = await splitFields((patch ?? {}) as CompanyInput);
   const clean = cleanPatch(merged, "update");
   if (clean.emailDomain && clean.emailDomain !== (current.emailDomain ?? null)) {
@@ -938,7 +952,7 @@ export async function archiveCompany(ctx: CompaniesCtx, actor: MemberActor, id: 
   const reason = reasonOf(opts, "เก็บถาวรบริษัท");
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, id);
-  need(a, "crm.company.delete");
+  need(a, COMPANY_KEY.archive);
   return simpleUpdate(
     ctx,
     a,
@@ -966,7 +980,7 @@ export async function restoreCompany(ctx: CompaniesCtx, actor: MemberActor, id: 
   const reason = reasonOf(opts, "กู้คืนบริษัท");
   const a = await enter(ctx, actor);
   const current = await loadCompany(ctx, a, id);
-  need(a, "crm.company.delete");
+  need(a, COMPANY_KEY.archive);
   if (current.mergedIntoId) throw fail("VALIDATION", "บริษัทนี้ถูกรวมเข้ากับบริษัทอื่นแล้ว จึงกู้คืนไม่ได้ — เปิดบริษัทที่เก็บไว้แทน");
   if (!current.archivedAt) return toDto(current);
   let changed = false;
@@ -999,7 +1013,7 @@ export async function restoreCompany(ctx: CompaniesCtx, actor: MemberActor, id: 
 async function changeOwner(ctx: CompaniesCtx, actor: MemberActor, id: string, userId: string | null): Promise<MemberActor> {
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, id, prisma, { live: true });
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   const next = str(userId);
   if (next) await assertMember(ctx, next);
   await applyUpdate(ctx, a, id, "crm.company.owner", ["ownerUserId"], async (tx, row) => {
@@ -1032,7 +1046,7 @@ export const COMPANY_HAS_WON_DEAL_MSG = "บริษัทนี้ยังม
 export async function setCompanyLifecycle(ctx: CompaniesCtx, actor: MemberActor, id: string, stage: string): Promise<CompanyDto> {
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, id, prisma, { live: true });
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   if (a.role !== "OWNER" && a.role !== "MANAGER") throw fail("FORBIDDEN", "การแก้ขั้นของบริษัททำได้เฉพาะผู้จัดการหรือเจ้าของร้าน — ขอให้ผู้จัดการช่วยดำเนินการ");
   const s = String(stage ?? "").trim().toUpperCase();
   return simpleUpdate(ctx, a, id, "crm.company.lifecycle", ["lifecycleStage"], async (tx, row) => {
@@ -1052,7 +1066,7 @@ export async function setCompanyLifecycle(ctx: CompaniesCtx, actor: MemberActor,
 export async function setParent(ctx: CompaniesCtx, actor: MemberActor, id: string, parentId: string | null): Promise<CompanyDto> {
   const a = await enter(ctx, actor);
   const child = await loadCompany(ctx, a, id, prisma, { live: true });
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   const next = str(parentId);
   if (next === child.id) throw fail("VALIDATION", "บริษัทเป็นบริษัทแม่ของตัวเองไม่ได้ — เลือกบริษัทอื่น");
   if (next) {
@@ -1102,7 +1116,7 @@ export async function addContact(ctx: CompaniesCtx, actor: MemberActor, companyI
   const a = await enter(ctx, actor);
   const company = await loadCompany(ctx, a, companyId, prisma, { live: true });
   const contact = await loadContactInSystem(ctx, a, input?.contactId);
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   const wantRole = input?.role === undefined || input?.role === null || input?.role === "" ? null : parseRole(input.role, null);
   const jobTitle = input?.jobTitle === undefined ? undefined : textOrNull(input.jobTitle, "ตำแหน่ง", COMPANY_TEXT_MAX);
   const wantPrimary = input?.isPrimary === true;
@@ -1208,7 +1222,7 @@ const REOPENED = "ลิงก์บริษัทที่เคยจบถ�
 export async function removeContact(ctx: CompaniesCtx, actor: MemberActor, companyId: string, contactId: string): Promise<{ ok: true }> {
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, companyId);
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   await linkMutation(ctx, a, companyId, contactId, "crm.company.contact.remove", async (tx, link) => {
     const now = new Date();
     await tx.crmCompanyContact.updateMany({ where: { id: link.id, endedAt: null }, data: { endedAt: now, isPrimary: false } });
@@ -1224,7 +1238,7 @@ export async function removeContact(ctx: CompaniesCtx, actor: MemberActor, compa
 export async function setPrimary(ctx: CompaniesCtx, actor: MemberActor, companyId: string, contactId: string): Promise<{ ok: true }> {
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, companyId);
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   await linkMutation(ctx, a, companyId, contactId, "crm.company.contact.primary", async (tx, link) => {
     // คนนี้เป็นหลักอยู่แล้ว = ยังล้างหลักซ้อน (ถ้ามีจากข้อมูลเก่า) ให้เหลือคนเดียว
     const others = await makePrimaryInTx(tx, link.companyId, link.contactId);
@@ -1237,7 +1251,7 @@ export async function setRole(ctx: CompaniesCtx, actor: MemberActor, companyId: 
   const next = parseRole(role, null);
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, companyId);
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   await linkMutation(ctx, a, companyId, contactId, "crm.company.contact.role", async (tx, link) => {
     if (link.role === next) return { affected: [], changed: false };
     await tx.crmCompanyContact.update({ where: { id: link.id }, data: { role: next } });
@@ -1408,7 +1422,8 @@ async function effectiveListInput(ctx: CompaniesCtx, actor: MemberActor, raw: Co
 async function listWhereFrom(ctx: CompaniesCtx, actor: MemberActor, input: CompanyListInput): Promise<Prisma.CrmCompanyWhereInput> {
   // AUDIT-CLASS X1: ขอบเขตผ่าน companyWhere เสมอ · บริษัทที่ถูกรวมไม่โผล่ในรายการ (แถวคงอยู่เป็นประวัติ)
   const AND: Prisma.CrmCompanyWhereInput[] = [await companyWhere(ctx, actor), { mergedIntoId: null }];
-  if (!input.includeArchived) AND.push({ archivedAt: null });
+  if (input.archivedOnly) AND.push({ archivedAt: { not: null } }); // native C2b ◂
+  else if (!input.includeArchived) AND.push({ archivedAt: null });
   const q = str(input.q)?.slice(0, 100);
   if (q) {
     const digits = q.replace(/[\s-]/g, "");
@@ -1447,7 +1462,8 @@ const hasFieldFilters = (input: CompanyListInput) => Object.keys(input.f ?? {}).
 async function listSqlWhere(ctx: CompaniesCtx, actor: MemberActor, input: CompanyListInput, co = "co"): Promise<Prisma.Sql> {
   const A = Prisma.raw(co);
   const AND: Prisma.Sql[] = [await visibleCompanySql(ctx, actor, co), Prisma.sql`${A}."mergedIntoId" IS NULL`];
-  if (!input.includeArchived) AND.push(Prisma.sql`${A}."archivedAt" IS NULL`);
+  if (input.archivedOnly) AND.push(Prisma.sql`${A}."archivedAt" IS NOT NULL`); // native C2b ◂
+  else if (!input.includeArchived) AND.push(Prisma.sql`${A}."archivedAt" IS NULL`);
   const q = str(input.q)?.slice(0, 100);
   if (q) {
     const digits = q.replace(/[\s-]/g, "");
@@ -1480,6 +1496,33 @@ async function listSqlWhere(ctx: CompaniesCtx, actor: MemberActor, input: Compan
     }
   }
   return andSql(AND);
+}
+
+export type SeenTotals = { contactCount: number; openDealCount: number; openValueSatang: number };
+/**
+ * native C2b ▸ ตัวเลขของบริษัทเท่าที่ actor คนนี้เห็น (คน = ลิงก์ที่ยังใช้งาน แบบเดียวกับหน้ารายบริษัท · ดีล = ที่เปิดอยู่) — ไม่ใช่แคชทั้งระบบบนแถวบริษัท
+ *   ผลรวมใน SQL (bigint) สองคำสั่งต่อหน้า · บริษัทที่ไม่มีอะไรให้เห็น = 0 ◂
+ */
+export async function seenTotals(ctx: CompaniesCtx, actor: MemberActor, companyIds: readonly string[]): Promise<Map<string, SeenTotals>> {
+  const ids = [...new Set(companyIds)];
+  const out = new Map<string, SeenTotals>(ids.map((id) => [id, { contactCount: 0, openDealCount: 0, openValueSatang: 0 }]));
+  if (ids.length === 0) return out;
+  return crmScope(async () => {
+    const [people, open] = await Promise.all([
+      prisma.$queryRaw<{ id: string; n: number }[]>`
+        SELECT l."companyId" AS "id", count(DISTINCT l."contactId")::int AS "n"
+          FROM "CrmCompanyContact" l JOIN "CrmContact" k ON k."id" = l."contactId"
+         WHERE l."tenantId" = ${ctx.tenantId} AND l."companyId" = ANY(${ids}::text[]) AND l."endedAt" IS NULL AND ${await visibleContactSql(ctx, actor, "k")}
+         GROUP BY l."companyId"`,
+      prisma.$queryRaw<{ id: string; n: number; sum: bigint }[]>`
+        SELECT d."companyId" AS "id", count(*)::int AS "n", COALESCE(sum(d."valueSatang"), 0)::bigint AS "sum"
+          FROM "CrmDeal" d WHERE d."companyId" = ANY(${ids}::text[]) AND d."kind" = 'OPEN' AND ${await visibleDealSql(ctx, actor, "d")}
+         GROUP BY d."companyId"`,
+    ]);
+    for (const r of people) out.get(r.id)!.contactCount = r.n;
+    for (const r of open) Object.assign(out.get(r.id)!, { openDealCount: r.n, openValueSatang: Number(r.sum) });
+    return out;
+  });
 }
 
 async function countSql(where: Prisma.Sql): Promise<number> {

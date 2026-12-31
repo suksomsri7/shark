@@ -197,6 +197,17 @@
 | `portal.invite` | 4 | ให้สิทธิ์เข้าระบบแก่คนนอก + ส่งถึงลูกค้า | — | — |
 | `portal.revoke` | 4 | ถอนสิทธิ์เข้าระบบ | — | — |
 
+## ช่องใหม่ของ C2b (ไม่มีคำสั่งใหม่ · ชั้นของคำสั่งไม่เปลี่ยน)
+
+| ช่อง | คำสั่ง | ชั้นของช่อง | เหตุผล |
+|---|---|---|---|
+| `viewerCan` · `seesOthers` · `canUpdateContact` (คำตอบ) | อ่าน 7 คำสั่ง | 1 | สิทธิ์ของผู้เรียกเอง |
+| `contactPhone` · `contact.phone` · `contacts[].phone` (คำตอบ) | `activities.list` `activities.due.list` · `deals.get` · `companies.get` | 1 | เบอร์ที่ผู้เรียกอ่านได้จาก `contacts.get` อยู่แล้ว · ผ่านตัวปิดชุดเดียวกัน |
+| `seen` · `kpis.openValueSatang` · `totals` · `nextActivity` · `closedAt` · `nextCursor` · `linesRev` · `approvals` · `consent.marketing` (คำตอบ) | บริษัท · ดีล · ลูกค้า | 1 | อ่าน · นับเฉพาะที่ผู้เรียกเห็น |
+| `archivedOnly` (ตัวกรอง) | `contacts.list` `companies.list` | 1 | อ่าน · แคบกว่า `includeArchived` ที่มีอยู่แล้ว |
+| `expected` | `contacts.setLeadStatus` (3) · `deals.lines.set` (3) · `contacts.consents.set` (4) | ชั้นของคำสั่ง | ทำให้เขียนยากขึ้นเท่านั้น (ไม่ตรง = ไม่เขียน) |
+| `force` | `companies.create` (3) | ชั้นของคำสั่ง | `false` = อาจไม่เขียน · `true` = เท่าไม่ส่ง |
+
 ## โค้ด `risk-tiers.ts`
 
 ประกาศแล้ว 58 คำสั่ง (57 ที่เปิดในประตูแอป + `automation.rules.list`) · ข้อสอบ C7.1-S13.2 บังคับให้ชั้นตรงกับตารางนี้ · ที่เหลือยังไม่ประกาศ = ชั้น 4 ตอนรัน

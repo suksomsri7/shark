@@ -153,7 +153,7 @@ try {
       ["ระบบไม่มีจริง", ["set", slugA, "ZZZ", "on", N], 2, /ไม่รู้จักชนิดระบบ/],
       ["ระบบแบบสาขา", ["set", slugA, "BOOKING", "on", N], 2, /แบบสาขา/],
       ["ระบบที่ร้านยังไม่เปิด", ["set", slugA, "ACCOUNT", "on", N], 3, /ยังไม่เปิดระบบ ACCOUNT/],
-      ["แอปยังไม่มีจอ (MEMBER) และไม่ใส่ --allow-not-ready", ["set", slugA, "MEMBER", "on"], 5, /ยังไม่มีจอ native.*--allow-not-ready/],
+      ["แอปยังไม่มีจอ (POS) และไม่ใส่ --allow-not-ready", ["set", slugA, "POS", "on"], 5, /ยังไม่มีจอ native.*--allow-not-ready/],
       ["ไม่ระบุร้าน", ["set", "KANBAN", "on", N], 2, /ใช้: /],
       ["ค่าแปลก", ["set", slugA, "KANBAN", "true", N], 2, /ใช้: /],
       ["ไม่มีคำสั่ง", [], 2, /ใช้: /],
@@ -208,7 +208,7 @@ try {
   {
     const l = script("list");
     const lt = script("list", `${TAG}-a`);
-    chk("NSW-5.4", "list: ร้านที่เปิดอยู่มีร้าน A บอร์ดงาน ไม่มีร้าน B · list <ร้าน> แสดงทุกระบบของร้านพร้อมสถานะ และบอกชนิดที่แอปยังไม่มีจอ", /MEMBER.*แอปยังไม่มีจอ/.test(lt.out) && !/(KANBAN|CRM).*แอปยังไม่มีจอ/.test(lt.out) && l.code === 0 && l.out.includes(SA.KANBAN) && !l.out.includes(SB.KANBAN) && lt.code === 0 && FEATURES.every((k) => lt.out.includes(SA[k])), { l: l.out, lt: lt.out });
+    chk("NSW-5.4", "list: ร้านที่เปิดอยู่มีร้าน A บอร์ดงาน ไม่มีร้าน B · list <ร้าน> แสดงทุกระบบของร้านพร้อมสถานะ และบอกชนิดที่แอปยังไม่มีจอ", /POS.*แอปยังไม่มีจอ/.test(lt.out) && !/(KANBAN|CRM|MEMBER).*แอปยังไม่มีจอ/.test(lt.out) && l.code === 0 && l.out.includes(SA.KANBAN) && !l.out.includes(SB.KANBAN) && lt.code === 0 && FEATURES.every((k) => lt.out.includes(SA[k])), { l: l.out, lt: lt.out });
     const again = switchOn(A, "kanban");
     const au = await audits();
     chk("NSW-5.5", "AuditLog หนึ่งแถว: ผู้กระทำ SYSTEM + ใครสั่ง/เหตุผล · ชี้ระบบที่ถูก · ก่อน/หลัง · ตั้งซ้ำค่าเดิม = ไม่เขียนเพิ่ม", again.code === 0 && au.length === 1 && au[0].tenantId === A && au[0].actorType === "SYSTEM" && au[0].targetType === "AppSystem" && au[0].targetId === SA.KANBAN && au[0].before?.native === false && au[0].after?.native === true && au[0].after?.by === "ทีมข้อสอบ" && au[0].after?.reason === "ทดสอบสวิตช์", au);
@@ -587,6 +587,20 @@ try {
         const go = [M.nativeRoute(row({ code: "CRM", native: true })), M.nativeRoute(row({ code: "CRM" }))];
         chk("NSW-7.14", "CRM: เปิดสวิตช์ → /crm/n?sys= ใบนั้น · ไม่เปิด → WebView · แท็บวันนี้/ดีล/ลูกค้ามี เปิดแบบเว็บ ในเมนู ⋯ · จอเดิม 4 จอยังอยู่", wired.every(Boolean) && old.length === 0 && same(go, [{ pathname: "/crm/n", params: { sys: "abc123" } }, null]), { wired, old, go });
       }
+      {
+        // สมาชิก: เปิดสวิตช์ → /member?sys= ใบนั้น · เฉพาะชนิด MEMBER · ทางถอยเปิดแบบเว็บในเมนู ⋯ (การแตะจริงของเมนู = scripts/qc-member-entry.mts)
+        const F = "apps/mobile/src/features/member";
+        const home = homes.find((x) => x.k === "MEMBER")?.s ?? "";
+        const hs = src(`${F}/Home.tsx`);
+        const wired = [
+          reg.MEMBER?.path === "/member" && reg.MEMBER.ready,
+          /const (?:sys|asked) = params\.sys \?/.test(home) && /<MemberHome key=\{key\} \{\.\.\.nav\}/.test(home) && /<Wide key=\{key\} nav=\{nav\}/.test(home),
+          /useMemberSystem\(sys\)/.test(hs),
+          /useOpenAsWeb\(systemId\)/.test(hs) && /testID="member\.home\.menu"/.test(hs) && /testID=\{openWeb\.testID\}/.test(hs),
+        ];
+        const go = [M.nativeRoute(row({ code: "MEMBER", native: true })), M.nativeRoute(row({ code: "MEMBER" })), ...["POINT", "REWARD", "COUPON"].map((code) => M.nativeRoute(row({ code, native: true })))];
+        chk("NSW-7.15", "สมาชิก: เปิดสวิตช์ → /member?sys= ใบนั้น · ไม่เปิด → WebView · แต้ม/รางวัล/คูปอง ยังเป็น WebView · จอใช้ ?sys= จริงและมี เปิดแบบเว็บ ในเมนู ⋯", wired.every(Boolean) && same(go, [{ pathname: "/member", params: { sys: "abc123" } }, null, null, null, null]), { wired, go });
+      }
       const waiting = Object.entries(reg).filter(([, v]) => !v.ready && existsSync(`apps/mobile/app/(app)${v.path}/index.tsx`)).map(([k]) => k);
       if (waiting.length) console.log(`  ℹ️  จอมีแล้วแต่ทะเบียนยังปิด: ${waiting.join(", ")} — เปิดด้วย ready: true ใน apps/mobile/src/lib/native-systems.ts`);
       const items = [row({ native: true }), row({ key: "s-2", code: "CRM" })];
@@ -597,6 +611,7 @@ try {
       const stripped = M.withoutNative(items);
       chk("NSW-7.5", "ตัดค่า native: ทุกแถวเป็น WebView · ช่องอื่นเดิม · ไม่แก้ของเดิมในที่", stripped.every((x: Any) => M.nativeRoute(x, REG) === null) && same(stripped, [row(), row({ key: "s-2", code: "CRM" })]) && items[0].native === true, stripped);
       chk("NSW-7.6", "เปิดแบบเว็บ: ได้หน้าระบบเดียวกันใน WebView (พาธผ่าน OPEN_PATH_RE) · id เพี้ยน = หน้าหลัก", same(M.webRoute(M.webSystemHref("abc123"), "9"), { pathname: "/", params: { open: "/app/sys/abc123", t: "9" } }) && M.webSystemHref("../x") === "/app" && M.webSystemHref("") === "/app", M.webSystemHref("../x"));
+      chk("NSW-7.6b", "เปิดแบบเว็บไปหน้าย่อยของระบบเดียวกัน · หน้าย่อยเพี้ยน (.. · :// · ? · //) = หน้าหลักของระบบ · id เพี้ยน = หน้าหลักของร้าน", M.webSystemHref("abc123", "/settings") === "/app/sys/abc123/settings" && M.webSystemHref("abc123", "/reports/export") === "/app/sys/abc123/reports/export" && ["/../x", "//evil.com", "/a?b=1", "settings", "/a:b", "/a//b", ""].every((x) => M.webSystemHref("abc123", x) === "/app/sys/abc123") && M.webSystemHref("../x", "/settings") === "/app", M.webSystemHref("abc123", "//evil.com"));
       await storeSuite();
     }
   }
