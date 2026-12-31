@@ -683,7 +683,7 @@ const membersMerge = defineMemberOp({
   kind: "danger",
   action: "member.customer.merge",
   summary:
-    "Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`.",
+    "Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Per channel, a recorded refusal or withdrawal on either record wins over consent on the other; a channel one record was never asked about takes the other record's answer. Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`.",
   label: "รวมสมาชิกซ้ำ",
   tool: { name: "member_merge", hint: "Only after the user confirmed which record to keep.", risk: "DESTRUCTIVE" },
   input: z
