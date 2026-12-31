@@ -100,7 +100,7 @@ try {
     chk("LAI-6.4a", "ค่าเริ่มต้น = ไม่ยินยอม · แถวงานจด false · ไม่มีแถวให้ใช้ฝึก", (await C.trainingConsentOf(t1)).granted === false && (await row(t)).trainingConsent === false && (await trainIds()).length === 0);
     chk("LAI-6.4b", "พนักงาน/ผู้จัดการตั้งไม่ได้", (await fails(() => C.setTrainingConsent(a, true, "v1"))) && (await fails(() => C.setTrainingConsent(mgr, true, "v1"))) && (await P.lekhaAiConsent.count({ where: { tenantId: t1 } })) === 0);
     await C.setTrainingConsent(owner, true, "v1"); await C.setTrainingConsent(owner, true, "v1");
-    const s1 = await T.startTask(a, { command: "หลังยินยอม", screen: { route: "kanban", system: "KANBAN" } }); await T.finishTask(a, s1.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
+    const s1 = await T.startTask(a, { command: "หลังยินยอม", screen: { route: "kanban", system: "KANBAN" } }); await T.markStep(a, s1.id, "ทำ", "kanban_move_card"); await T.finishTask(a, s1.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
     const hr = await T.startTask(a, { command: "งานบุคคล" }); await T.finishTask(a, hr.id, { kind: "ANSWER", answer: "ok", systems: ["HR"] });
     const hr2 = await T.startTask(a, { command: "จอบุคคล", screen: { system: "HR" } }); await T.finishTask(a, hr2.id, { kind: "ANSWER", answer: "ok" });
     const cam = await T.startTask(a, { command: "จากกล้อง", source: "CAMERA", fileCount: 1 }); await T.finishTask(a, cam.id, { kind: "ANSWER", answer: "ok" });
@@ -115,7 +115,7 @@ try {
     const grants = () => P.lekhaAiConsent.count({ where: { tenantId: t1 } });
     await C.setTrainingConsent(owner, true, "v1");
     const scr = { route: "kanban/c/[id]", system: "KANBAN" };
-    const old = await T.startTask(a, { command: "งานรอบยินยอมที่สอง", screen: scr }); await T.finishTask(a, old.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
+    const old = await T.startTask(a, { command: "งานรอบยินยอมที่สอง", screen: scr }); await T.markStep(a, old.id, "ทำ", "kanban_move_card"); await T.finishTask(a, old.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
     const none = await T.startTask(a, { command: "ไม่รู้ว่าแตะระบบไหน", screen: scr }); await T.finishTask(a, none.id, { kind: "ANSWER", answer: "ok" });
     const g0 = await trainIds();
     chk("LAI-6.8a", "ถอนแล้วยินยอมใหม่ = ใช้ได้เฉพาะงานหลังยินยอมรอบใหม่ · งานที่ไม่รู้ว่าแตะระบบไหนไม่ถูกใช้", J(g0) === J([old.id]), g0);
@@ -129,7 +129,7 @@ try {
     chk("LAI-6.8c", "การถอนเขียนแถวเสมอ (แม้ปิดอยู่แล้ว) · งานเก่าทั้งร้านถูกปลดจากชุดฝึก", w.granted === false && w2.granted === false && (await grants()) === n1 + 1 && (await P.lekhaAiTask.count({ where: { tenantId: t1, trainingConsent: true } })) === 0, [n1, await grants()]);
     await C.setTrainingConsent(owner, true, "v1");
     chk("LAI-6.8d", "🔴 ยินยอมใหม่ด้วยข้อความรุ่นเดิม: งานก่อนถอนไม่กลับเข้ามา", (await trainIds()).length === 0, await trainIds());
-    const v1 = await T.startTask(a, { command: "ใต้ข้อความ v1", screen: scr }); await T.finishTask(a, v1.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
+    const v1 = await T.startTask(a, { command: "ใต้ข้อความ v1", screen: scr }); await T.markStep(a, v1.id, "ทำ", "kanban_move_card"); await T.finishTask(a, v1.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
     await C.setTrainingConsent(owner, true, "v2");
     chk("LAI-6.8e", "เปลี่ยนเป็นข้อความรุ่นใหม่: งานใต้รุ่นเก่าไม่ถูกใช้", (await trainIds()).length === 0);
     // งานที่เปิดคาบเกี่ยวกับการถอน (อ่านค่ายินยอมก่อนถอน เขียนแถวหลังถอน)
@@ -145,7 +145,7 @@ try {
 
   await group("LAI-6.10", "ชุดฝึกใช้รายการอนุญาต — บริบทรูปจริงจากแอป (routeContext ใน lekaa/core.tsx)", async () => {
     await C.setTrainingConsent(owner, true, "v3");
-    const mkRow = async (label: string, c: Any, systems: string[]) => { const s = await T.startTask(a, { command: label, screen: { route: c.route, system: c.system }, focus: [...(c.entity ? [c.entity] : []), ...(c.focus ?? [])] }); await T.finishTask(a, s.id, { kind: "ANSWER", answer: "ok", systems }); return s.id as string; };
+    const mkRow = async (label: string, c: Any, systems: string[]) => { const s = await T.startTask(a, { command: label, screen: { route: c.route, system: c.system }, focus: [...(c.entity ? [c.entity] : []), ...(c.focus ?? [])] }); await T.markStep(a, s.id, "ทำ", "kanban_move_card"); await T.finishTask(a, s.id, { kind: "ANSWER", answer: "ok", systems }); return s.id as string; };
     const K = ["KANBAN"];
     const no: [string, string][] = []; const add = async (l: string, c: Any, sy = K) => { no.push([l, await mkRow(l, c, sy)]); };
     await add("แชทลูกค้า", { route: "customers/[id]", entity: { type: "CHAT", id: "c1" } });
@@ -173,21 +173,28 @@ try {
     await add("บอร์ดแต่ชี้ผู้ติดต่อ", { route: "kanban/c/[id]", focus: [{ type: "KANBAN_CARD", id: "k1" }, { type: "CRM_CONTACT", id: "c1" }] });
     for (const w of ["customers", "chat", "staff", "hr", "payroll", "secretary", "team", "commissions", "emails", "members", "reports"]) await add(`คำต้องห้าม ${w}`, { route: `kanban/${w}/[id]`, system: "KANBAN" });
     const withTool = async (label: string, tools: string[]) => { const w = await T.startTask(a, { command: label, screen: { route: "kanban/c/[id]", system: "KANBAN" } }); for (const t of tools) await T.markStep(a, w.id, "ทำ", t); await T.finishTask(a, w.id, { kind: "ANSWER", answer: "ok", systems: K }); return w.id as string; };
-    for (const [l, tl] of [["เครื่องมือ CRM", "crm_list_contacts"], ["เครื่องมือแชท", "chat_unanswered"], ["เครื่องมืองานบุคคล", "hr_payslips_get"], ["เครื่องมือไม่มีจริง", "made_up_tool"], ["เครื่องมือบอร์ดที่อ่านแชท", "kanban_card_from_chat"], ["ภาระงานรายคน", "kanban_workload_report"], ["ชื่อเครื่องมือผิดรูป", "ชื่อ แปลก"]] as const) no.push([l, await withTool(l, ["kanban_list_cards", tl])]);
-    // ที่อยู่จอจริงของบอร์ดงานในแอป (apps/mobile/app/(app)/kanban/**) · "คลัง" เป็นที่อยู่สมมติ — แอปยังไม่มีจอ native ของคลัง
+    for (const [l, tl] of [["เครื่องมือ CRM", "crm_list_contacts"], ["เครื่องมือแชท", "chat_unanswered"], ["เครื่องมืองานบุคคล", "hr_payslips_get"], ["เครื่องมือไม่มีจริง", "made_up_tool"], ["เครื่องมือบอร์ดที่อ่านแชท", "kanban_card_from_chat"], ["ภาระงานรายคน", "kanban_workload_report"], ["ชื่อเครื่องมือผิดรูป", "ชื่อ แปลก"],
+      ["มอบคน", "kanban_assign_card"], ["งานของฉัน", "kanban_my_tasks"], ["แก้หลายใบ", "kanban_bulk_update_cards"], ["ค้นการ์ด", "kanban_search_cards"], ["งานเลยกำหนด", "kanban_overdue_report"], ["อ่านการ์ด", "kanban_list_cards"], ["โหลดชุดเครื่องมือ", "load_skill"], ["แผน", "propose_plan"]] as const) no.push([l, await withTool(l, ["kanban_move_card", tl])]);
+    no.push(["ไม่ใช้เครื่องมือเลย", await withTool("ไม่ใช้เครื่องมือเลย", [])]);
+    const inv = await T.startTask(a, { command: "คลัง", screen: { route: "inventory", system: "INVENTORY" } }); await T.markStep(a, inv.id, "ทำ", "inventory_get_item"); await T.finishTask(a, inv.id, { kind: "ANSWER", answer: "ok", systems: ["INVENTORY"] });
+    no.push(["คลัง (ยังไม่มีเครื่องมือในรายการอนุญาต)", inv.id]);
+    // ที่อยู่จอจริงของบอร์ดงานในแอป (apps/mobile/app/(app)/kanban/**)
     const real = await Promise.all(["kanban", "kanban/b/[id]", "kanban/c/[id]", "kanban/calendar/[id]"].map((route) => mkRow(`จอจริง ${route}`, { route, system: "KANBAN" }, K)));
-    const yes = [...real, await withTool("ใช้เครื่องมือบอร์ดงาน", ["kanban_list_cards", "kanban_move_card"]), await mkRow("การ์ดงาน", { route: "kanban/c/[id]", entity: { type: "KANBAN_CARD", id: "k1" } }, K), await mkRow("ปฏิทินบอร์ด", { route: "kanban/calendar/all", system: "KANBAN" }, K), await mkRow("คลัง", { route: "inventory", system: "INVENTORY" }, ["INVENTORY"])];
+    const yes = [...real, await withTool("ใช้เครื่องมือบอร์ดงาน", ["kanban_create_card", "kanban_set_due", "kanban_complete_card", "kanban_set_labels", "kanban_add_checklist"]), await mkRow("การ์ดงาน", { route: "kanban/c/[id]", entity: { type: "KANBAN_CARD", id: "k1" } }, K), await mkRow("ปฏิทินบอร์ด", { route: "kanban/calendar/all", system: "KANBAN" }, K)];
     const got = await trainIds();
     const leak = no.filter(([, id]) => got.includes(id)).map(([l]) => l);
     chk("LAI-6.10a", "🔴 แชทลูกค้า พนักงาน ปฏิทิน ทีม งานบุคคล และทุกอย่างที่ไม่รู้จัก = ไม่เข้าชุดฝึก", leak.length === 0, leak);
-    chk("LAI-6.10b", "ตัวคุมบวก: จอจริงของบอร์ดงาน 4 แบบ เครื่องมือบอร์ดงาน ปฏิทินบอร์ด คลัง (สมมติ) = ใช้ได้", yes.every((id) => got.includes(id)), [yes, got]);
+    chk("LAI-6.10b", "ตัวคุมบวก: จอจริงของบอร์ดงาน 4 แบบ เครื่องมือบอร์ดงาน ปฏิทินบอร์ด = ใช้ได้", yes.every((id) => got.includes(id)), [yes, got]);
     chk("LAI-6.10c", "ขอจำนวนน้อย: แถวที่ใช้ไม่ได้ซึ่งใหม่กว่าไม่บังแถวที่ใช้ได้", (await trainIds(1)).length === 1);
     const kn = await T.startTask(a, { command: "ชนิดชิ้น", focus: [{ type: "KANBAN_CHECKLIST_ITEM", id: "x1" }, { type: "somchai", id: "x2" }, { type: "CRM_COMPANY", id: "x3" }] });
     chk("LAI-6.10d", "ชนิดชิ้นเก็บเฉพาะที่รู้จัก (รวมชื่อที่ฐานจองไว้)", J((await row(kn.id)).focus.map((f: Any) => f.type)) === J(["KANBAN_CHECKLIST_ITEM", "CRM_COMPANY"]), (await row(kn.id)).focus);
     // systems เพี้ยน / จบหลายครั้ง
     const card = { route: "kanban/c/[id]", system: "KANBAN" };
-    const odd = async (systems: string[]) => { const x = await T.startTask(a, { command: "ระบบเพี้ยน", screen: card }); await T.finishTask(a, x.id, { kind: "ANSWER", answer: "ok", systems }); return x.id as string; };
+    const odd = async (systems: string[]) => { const x = await T.startTask(a, { command: "ระบบเพี้ยน", screen: card }); await T.markStep(a, x.id, "ทำ", "kanban_move_card"); await T.finishTask(a, x.id, { kind: "ANSWER", answer: "ok", systems }); return x.id as string; };
     const o1 = await odd(["KANBAN", "ระบบ แปลก"]), o2 = await odd(["KANBAN", "0812345678"]), o3 = await odd(Array.from({ length: 60 }, (_, i) => `SYS_${String.fromCharCode(65 + (i % 26))}${i}`));
+    const at = await T.startTask(a, { command: "ผู้เรียกลืมบอกระบบ", screen: card }); await T.markStep(a, at.id, "ทำ", "kanban_move_card"); await T.markStep(a, at.id, "ทำ", "inventory_get_item"); await T.markStep(a, at.id, "ทำ", "load_skill"); await T.finishTask(a, at.id, { kind: "ANSWER", answer: "ok" });
+    const mu = await T.startTask(a, { command: "เครื่องมือไม่รู้จัก", screen: card }); await T.markStep(a, mu.id, "ทำ", "made_up_tool"); await T.finishTask(a, mu.id, { kind: "ANSWER", answer: "ok", systems: K });
+    chk("LAI-6.10o", "จบงานเติมระบบที่แตะจากเครื่องมือที่จดไว้เอง ไม่พึ่งผู้เรียก · เครื่องมือไม่รู้จัก = ห้ามใช้ฝึก", J([...(await row(at.id)).systems].sort()) === J(["INVENTORY", "KANBAN"]) && (await row(mu.id)).trainingConsent === false && J((await row(mu.id)).systems) === J(K), [(await row(at.id)).systems, (await row(mu.id)).systems]);
     const tw = await T.startTask(a, { command: "จบสองครั้ง", screen: card });
     await T.finishTask(a, tw.id, { kind: "ASK", answer: "คนไหน", systems: ["CHAT"] }); await T.finishTask(a, tw.id, { kind: "ANSWER", answer: "ok", systems: ["KANBAN"] });
     const g1 = await trainIds(1000); const rows3 = await Promise.all([o1, o2, o3].map(row));
@@ -198,16 +205,20 @@ try {
     await prisma.$transaction((tx) => T.maskLekhaTaskTextInTx(tx, t1, ["คุณมานะคิวซี"], "[ลบแล้ว]"));
     chk("LAI-6.10g", "🔴 แถวที่ชี้แชทลูกค้าแล้วถูกแทนคำ = ยังห้ามใช้ฝึก", (await row(z1.id)).trainingConsent === false && !(await trainIds(1000)).includes(z1.id), (await row(z1.id)).trainingConsent);
     const z2 = await T.startTask(a, { command: "โทรหาคุณมานะคิวซี", screen: card }); await T.markStep(a, z2.id, "กำลังหา");
+    const by = await T.startTask(b, { command: "ย้ายการ์ดให้หน่อย", screen: card, focus: [{ type: "KANBAN_CARD", id: "kx" }] }); await T.markStep(b, by.id, "กำลังย้าย", "kanban_move_card");
     await prisma.$transaction((tx) => T.maskLekhaTaskTextInTx(tx, t1, ["คุณมานะคิวซี"], "[ลบแล้ว]"));
+    chk("LAI-6.10p", "งานค้างที่ถูกปิดเพราะการลบมีเหตุ privacy_erased", (await row(z2.id)).reason === "privacy_erased", (await row(z2.id)).reason);
     const wrote = await T.finishTask(a, z2.id, { kind: "ANSWER", answer: "คุณมานะคิวซี เบอร์ 081", systems: K }); const zr = await row(z2.id);
     chk("LAI-6.10n", "🔴 งานที่กำลังทำถูกแทนคำตามคำขอลบ = ปิดงาน ผลที่มาทีหลังเขียนชื่อกลับไม่ได้", wrote === false && zr.status === "CANCELLED" && zr.answerText === null && zr.commandText === "โทรหา[ลบแล้ว]", [wrote, zr.status, zr.answerText]);
+    const byr = await row(by.id);
+    chk("LAI-6.10q", "🔴 งานค้างของคนอื่นที่ไม่เอ่ยชื่อและไม่ชี้เขา = ไม่ถูกปิด ไม่ถูกแก้", byr.status === "RUNNING" && byr.commandText === "ย้ายการ์ดให้หน่อย" && byr.focus.length === 1 && byr.step === "กำลังย้าย" && byr.reason === null, byr);
     // แบ่งหน้า: แถวใช้ไม่ได้จำนวนมากที่ใหม่กว่า
     await P.lekhaAiTask.createMany({ data: Array.from({ length: 1_100 }, () => ({ tenantId: t1, userId: U.a, commandText: "แชท", trainingConsent: true, consentVersion: "v3", status: "DONE", systems: K, screen: { route: "customers/[id]", system: null }, createdAt: new Date() })) });
     const p1 = await C.trainingTaskIds(t1, 1), p2 = p1.next ? await C.trainingTaskIds(t1, 1, { after: p1.next }) : null, all = await C.trainingTaskIds(t1, 1000);
     chk("LAI-6.10h", "แบ่งหน้า: แถวใช้ไม่ได้ 1,100 แถวไม่บังแถวที่ใช้ได้ · หน้าถัดไปไม่ซ้ำ · หมดแล้ว next ว่าง", p1.ids?.length === 1 && p2?.ids.length === 1 && p1.ids[0] !== p2.ids[0] && all.next === null && all.ids.length === yes.length && new Set(all.ids).size === all.ids.length, [p1, p2, all]);
     const cap = await C.trainingTaskIds(t1, 5, { maxPages: 1 });
     chk("LAI-6.10i", "อ่านครบเพดานแล้วยังไม่จบ = บอกตำแหน่งต่อ ไม่หยุดเงียบ", cap.ids?.length === 0 && !!cap.next && (await C.trainingTaskIds(t1, 1000, { after: cap.next })).ids.length === yes.length, cap);
-    const flag = () => P.lekhaAiTask.updateMany({ where: { tenantId: t1, commandText: "แชท" }, data: { trainingConsent: true, screen: { route: "kanban", system: "KANBAN" } } });
+    const flag = () => P.lekhaAiTask.updateMany({ where: { tenantId: t1, commandText: "แชท" }, data: { trainingConsent: true, tools: ["kanban_move_card"], screen: { route: "kanban", system: "KANBAN" } } });
     await flag();
     // หน้าแรกอ่านได้ 500 รหัสแล้ว เจ้าของถอนก่อนหน้าที่สอง
     const READ = /SELECT[\s\S]*"LekhaAiTask"/;
@@ -246,7 +257,7 @@ try {
     await T.wipeMyTasks(a, [wt.id]); const wr = await row(wt.id);
     chk("LAI-6.5g", "ล้างงานที่รอคำตอบ = ปิดเป็น CANCELLED ไม่ค้างรอ · ขั้นที่ทำถูกล้าง", wr.status === "CANCELLED" && wr.finishedAt && wr.step === null && wr.commandText === null && (await row(t)).status === "DONE", wr);
     const n = await T.wipeTasksOfUser(U.a);
-    chk("LAI-6.5d", "ลบบัญชี: ข้อความของคนนี้ทุกร้านถูกล้าง คนอื่นไม่ถูกแตะ", n > 0 && (await P.lekhaAiTask.count({ where: { userId: U.a, OR: [{ commandText: { not: null } }, { answerText: { not: null } }] } })) === 0 && (await P.lekhaAiTask.count({ where: { userId: U.b, commandText: { not: null } } })) === 1, n);
+    chk("LAI-6.5d", "ลบบัญชี: ข้อความของคนนี้ทุกร้านถูกล้าง คนอื่นไม่ถูกแตะ", n > 0 && (await P.lekhaAiTask.count({ where: { userId: U.a, OR: [{ commandText: { not: null } }, { answerText: { not: null } }] } })) === 0 && (await P.lekhaAiTask.count({ where: { userId: U.b, commandText: { not: null } } })) === 2, n);
   });
 
   await group("LAI-6.9", "ทางลบตามกฎหมายทนได้ทั้งก่อนและหลังลงตาราง", async () => {
@@ -321,9 +332,14 @@ try {
     const cA = await P.crmContact.create({ data: { tenantId: t2, systemId: sys.id, name: "คุณเอคนละคน", firstName: "คุณเอคนละคน", partyId: c5.partyId, memberCustomerId: `mem-${RUN}` } });
     const kb = await prisma.appSystem.create({ data: { tenantId: t2, type: "KANBAN", name: "บอร์ด" } as Any }), bd = await P.kanbanBoard.create({ data: { tenantId: t2, systemId: kb.id, name: "b" } }), cl = await P.kanbanColumn.create({ data: { tenantId: t2, systemId: kb.id, boardId: bd.id, name: "c" } }), kc = await P.kanbanCard.create({ data: { tenantId: t2, systemId: kb.id, boardId: bd.id, columnId: cl.id, title: "โทรกลับ" } });
     await P.kanbanCardLink.create({ data: { tenantId: t2, systemId: kb.id, cardId: kc.id, linkType: "CRM_CONTACT", linkId: c5.id } });
-    const shared: [string, string][] = [["สมาชิกร่วม", await about(x, "MEMBER", `mem-${RUN}`)], ["ห้องแชทร่วม", await about(x, "CHAT", conv.id)], ["ผู้ติดต่อ A", await about(x, "CRM_CONTACT", cA.id)], ["การ์ดที่ผูกเขา", await about(x, "KANBAN_CARD", kc.id)]];
+    const kc2 = await P.kanbanCard.create({ data: { tenantId: t2, systemId: kb.id, boardId: bd.id, columnId: cl.id, title: "การ์ดจากแชท" } });
+    await P.kanbanCardLink.create({ data: { tenantId: t2, systemId: kb.id, cardId: kc2.id, linkType: "CHAT_CONVERSATION", linkId: conv.id, role: "SOURCE" } });
+    const both = (await T.startTask(x, { command: "งานที่ชี้ทั้งเขาและสมาชิกร่วม", focus: [{ type: "MEMBER", id: `mem-${RUN}` }, { type: "CRM_CONTACT", id: c5.id }] })).id;
+    const shared: [string, string][] = [["สมาชิกร่วม", await about(x, "MEMBER", `mem-${RUN}`)], ["ห้องแชทร่วม", await about(x, "CHAT", conv.id)], ["ผู้ติดต่อ A", await about(x, "CRM_CONTACT", cA.id)], ["การ์ดที่ผูกเขา", await about(x, "KANBAN_CARD", kc.id)], ["การ์ดที่สร้างจากแชทของเขา", await about(x, "KANBAN_CARD", kc2.id)]];
     await P.lekhaAiTask.updateMany({ where: { id: { in: [...shared, ...kept].map(([, id]) => id) } }, data: { trainingConsent: true } });
     const e5 = await erase(c5.id);
+    const br = await row(both);
+    chk("LAI-6.9t", "งานที่ชี้ทั้งเขาและสมาชิกร่วม = ล้างทั้งแถว (การล้างชนะ) พร้อมเหตุ", br.commandText === null && br.focus.length === 0 && br.status === "CANCELLED" && br.reason === "privacy_erased" && br.trainingConsent === false, br);
     const sr = await Promise.all(shared.map(async ([l, id]) => [l, await row(id)] as const));
     chk("LAI-6.9r", "🔴 ผู้ติดต่อสองคนใช้ Party/สมาชิกร่วม: ลบคนหนึ่ง งานของอีกคนไม่ถูกล้างและไม่ถูกยกเลิก", e5.erased === true && sr.every(([, w]) => w.commandText?.startsWith("งานเรื่อง") && w.focus.length === 1 && w.status === "QUEUED" && !w.wipedAt), sr.map(([l, w]) => [l, w.commandText, w.status]));
     chk("LAI-6.9s", "งานที่ชี้สมาชิก/ห้องแชท/การ์ดที่ผูกเขา = ปลดออกจากชุดฝึก · ผู้ติดต่อ A และรหัสเดียวกันในร้านอื่น = ธงไม่เปลี่ยน", sr.every(([l, w]) => w.trainingConsent === (l === "ผู้ติดต่อ A")) && (await Promise.all(kept.map(([, id]) => row(id)))).every((w: Any) => w.trainingConsent === true), sr.map(([l, w]) => [l, w.trainingConsent]));
@@ -387,6 +403,9 @@ try {
     chk("LAI-6.7f", `ทั้ง src/ (${all.length} ไฟล์): ไม่มีไฟล์ใดแตะทั้ง lekha/ และที่เก็บชุดฝึกเดิม · ตัวคุมบวกจับได้`, both.length === 0 && all.filter(([f, s]) => usesLekha(f, s)).length > 5 && usesLekha("x.ts", `await import("@/lib/ai/lekha/tasks")`) && usesSamples(`import { recordSample } from "@/lib/ai/dataset";`) && usesSamples(`import { x } from "./learn"`), both);
     const callers = all.filter(([f, s]) => f !== "src/lib/ai/lekha/consent.ts" && /\btrainingTaskIds\b/.test(s)).map(([f]) => f);
     chk("LAI-6.7g", "ตัวเลือกแถวฝึกยังไม่มีผู้เรียกใน src/ — เพิ่มผู้เรียก = ต้องมีตัวลบตัวตน ผู้ตรวจ และเจ้าของตัดสินก่อน แล้วแก้ข้อนี้โดยตั้งใจ", callers.length === 0, callers);
+    const { toolModuleOf } = (await import("@/lib/ai/tool-access")) as Any;
+    const off = [...(C.TRAIN_TOOLS ?? ["ไม่มีรายการ"])].filter((t: Any) => toolModuleOf(t) !== "kanban");
+    chk("LAI-6.7h", "ทุกชื่อในรายการเครื่องมือที่ใช้ฝึกได้ = มีจริงในทะเบียนและเป็นของบอร์ดงาน", off.length === 0, off.map((t: Any) => [t, toolModuleOf(t)]));
     const cons = readFileSync(join(dir, "consent.ts"), "utf8");
     chk("LAI-6.7d", "consent.ts วันนี้ก็ยังไม่เรียกที่เก็บเดิม", !/from "[^"]*(dataset|learn)"|import\(/.test(cons));
     await T.startTask(b, { command: "คำถามลับก่อนส่งออก" });
