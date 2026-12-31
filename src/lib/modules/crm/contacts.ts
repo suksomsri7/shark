@@ -2713,8 +2713,9 @@ export const importStatus = getImportJob;
  * AUDIT-CLASS X6: ทุกบรรทัดผ่าน `csvRow` (ช่องที่ขึ้นต้น = + - @ ถูกทำให้เป็นข้อความ)
  * AUDIT-CLASS X8: ค่าฟิลด์อ่อนไหวของผู้ติดต่อผ่าน engine (D8 ตัดสินต่อคน · เห็นจริง = แถว MemberAccessLog page "crm.contact") ·
  *   ไม่ส่งออกข้อมูลของระบบสมาชิกที่ผูกไว้ (แค่รหัสอ้างอิง) — ข้อมูลอ่อนไหวของสมาชิกไม่มีทางหลุดผ่านไฟล์นี้
+ * `staffName` = วิธีแสดงชื่อผู้ดูแล (native C8: op ส่ง `shownStaffName` — ไม่มีอีเมลพนักงานในไฟล์ · หน้าเว็บไม่ส่ง = เหมือนเดิม)
  */
-export async function exportContacts(ctx: ContactsCtx, actor: MemberActor, opts: ContactListInput & DangerOpts = {}): Promise<string> {
+export async function exportContacts(ctx: ContactsCtx, actor: MemberActor, opts: ContactListInput & DangerOpts = {}, staffName: (name: string) => string = (n) => n): Promise<string> {
   const reason = reasonOf(opts, "ส่งออกรายชื่อผู้ติดต่อ");
   const a = await enter(ctx, actor);
   need(a, "crm.contact.export");
@@ -2769,7 +2770,7 @@ export async function exportContacts(ctx: ContactsCtx, actor: MemberActor, opts:
         companyNameFor(r, states),
         LIFECYCLE_LABEL[r.lifecycleStage as ContactLifecycle],
         LEAD_STATUS_LABEL[r.leadStatus as ContactLeadStatus],
-        r.ownerUserId ? (owners.get(r.ownerUserId) ?? "") : "",
+        r.ownerUserId && owners.has(r.ownerUserId) ? staffName(owners.get(r.ownerUserId)!) : "",
         r.tags.join("; "),
         r.sourceKind ? CONTACT_SOURCE_LABEL[r.sourceKind as ContactSource] : "",
         r.marketingOptOut ? "ใช่" : "",
