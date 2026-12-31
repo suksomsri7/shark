@@ -53,6 +53,32 @@ export async function syncMarketingFlag(tx: Tx, customerId: string, now: Date): 
   });
 }
 
+/**
+ * "ไม่ได้ติ๊กตอนสมัคร" ≠ "ถอน" (มติเจ้าของ 31 ธ.ค.) — คืนตัวตัดสินสำหรับแถวไม่ยินยอมของลูกค้าคนนี้
+ * หลักฐาน: `createMember` ประทับเวลาเดียวกันลง `revokedAt` ของแถว กับที่มาครั้งแรก (`MemberAttribution` FIRST ไม่เคยถูกทับ) ⇒ ตรงกันทุกมิลลิวินาที = เกิดพร้อมการสมัคร
+ *   ถอน/ปฏิเสธภายหลัง (`setConsent`) และลบข้อมูล ประทับเวลาใหม่ทุกครั้ง จึงไม่ตรง
+ * และต้องมาจากฟอร์มสมัคร: ลูกค้าสมัครเอง (LIFF) · ฟอร์มพนักงาน (SIGNUP_FORM) · หน้าขาย (STAFF ที่ที่มาเป็น POS)
+ * 🔴 นอกนั้นถือเป็นถอนจริง (ผิดไปทางไม่ส่ง): แปลงจาก CRM (STAFF · ที่มา CRM = คัดลอกการขอไม่รับ) · API/AI · ย้ายข้อมูลเดิม (IMPORT ไม่มีเวลา)
+ * แถวที่ย้ายมาจากการรวมครั้งก่อนมีเวลาของคนเดิม ⇒ เทียบกับทุกคนที่เคยถูกรวมเข้ามาในคนนี้ด้วย
+ */
+export async function signupUntickedOf(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<(row: { granted: boolean; source: string; revokedAt: Date | null }) => boolean> {
+  const ids = new Set([customerId]);
+  for (let frontier = [customerId]; frontier.length > 0; ) {
+    const rows = await tx.customer.findMany({ where: { tenantId: scope.tenantId, memberSystemId: scope.systemId, mergedIntoId: { in: frontier } }, select: { id: true } });
+    frontier = rows.map((r) => r.id).filter((id) => !ids.has(id));
+    for (const id of frontier) ids.add(id);
+  }
+  const firsts = await tx.memberAttribution.findMany({ where: { tenantId: scope.tenantId, customerId: { in: [...ids] }, touch: "FIRST" }, select: { source: true, occurredAt: true } });
+  return (row) =>
+    !row.granted &&
+    firsts.some(
+      (f) =>
+        f.source !== "CRM" &&
+        f.occurredAt.getTime() === row.revokedAt?.getTime() &&
+        (row.source === "LIFF" || row.source === "SIGNUP_FORM" || (row.source === "STAFF" && f.source === "POS")),
+    );
+}
+
 /** ลูกค้าถูกรวม/ปิดไประหว่างที่รอคิว ⇒ ค่าที่ตัดสินใจไว้ก่อนรอใช้ไม่ได้แล้ว */
 export function goneWhileWaiting(before: { status: string }, after: { status: string } | null): boolean {
   return !after || (after.status !== before.status && (after.status === "MERGED" || after.status === "CLOSED"));

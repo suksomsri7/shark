@@ -332,7 +332,7 @@ try {
     const reopened = async (tag: string, kRows: Record<string, boolean>, mRows: Record<string, boolean>) => {
       const [k, m] = [await person({}, tagged(tag)), await person({}, { email: `m-${tag}@qc.invalid`, tags: [tag] })];
       await merge(k, m);
-      await PR.setStatus(ctx, owner, m, "ACTIVE", "ทดสอบเปิดกลับ");
+      await P.customer.update({ where: { id: m }, data: { status: "ACTIVE" } }); // ข้อมูลเดิมก่อนมีกฎห้ามเปิดกลับ
       for (const [id, rows] of [[k, kRows], [m, mRows]] as const) {
         for (const channel of Object.keys(rows)) await P.memberConsent.create({ data: { tenantId: T, customerId: id, channel, granted: rows[channel], source: "SIGNUP_FORM", grantedAt: new Date() } });
         await P.customer.update({ where: { id }, data: { marketingConsent: true } });
@@ -386,21 +386,130 @@ try {
     chk("7.7", "ลูกค้าที่ล็อกอินค้างไว้ก่อนถูกรวม → ต้องเข้าใหม่ (ไม่เห็นหน้าความยินยอมของรหัสที่ปิดแล้ว)", live?.customerId === s && (await getCustomerSession(token)) === null, "null", live, "MAJOR");
   });
 
-  // ═══ 8 กติกาการรวม (มติเจ้าของ 31 ธ.ค.): ฝั่งใดไม่ยินยอมชัดเจน = ผลรวมไม่ยินยอม ═══
+  // ═══ 8 กติกาการรวม (มติเจ้าของ 31 ธ.ค.): ถอนจริงชนะ · ไม่ติ๊กตอนสมัครไม่นับเป็นถอน ═══
   await section("8", async () => {
     const merge = (keepId: string, mergeId: string) => PR.mergeMembers(ctx, owner, { keepId, mergeId, confirm: "MERGE" });
-    const val: [string, boolean | null][] = [["ยินยอม", true], ["ไม่ยินยอม", false], ["ไม่เคยถาม", null]];
-    const rowsFor = (v: boolean | null): Record<string, boolean> => (v === null ? {} : { LINE: v });
+    /** สมาชิกที่สร้างผ่าน createMember จริง — `consents`/`source` แบบเดียวกับทางเข้านั้น (join.ts · register-member.ts · ฟอร์มพนักงาน · CRM · API) */
+    let ph = 0;
+    const signup = async (source: string, row: string, granted: boolean, sourceDetail: Any = {}): Promise<string> => {
+      ph += 1;
+      const phone = `09${String(10_000_000 + ((parseInt(rand, 16) + ph * 7919) % 89_999_999))}`;
+      return (await PR.createMember(ctx, owner, { phone, name: `สมัคร ${ph}`, source, sourceDetail, consents: [{ channel: "LINE", granted, source: row }] })).customerId as string;
+    };
+    const POS = { heardFrom: "WALK_IN" };
+    const kinds: Record<string, { make: () => Promise<string>; v: "yes" | "quit" | "off" | "none" }> = {
+      "ยินยอม": { v: "yes", make: () => signup("LIFF", "LIFF", true) },
+      "ถอนจริง": { v: "quit", make: async () => { const id = await signup("LIFF", "LIFF", true); await withdraw(id, "LINE"); return id; } },
+      "ไม่ติ๊กที่หน้าขาย": { v: "off", make: () => signup("POS", "STAFF", false, POS) },
+      "ไม่ติ๊กตอนสมัครเอง": { v: "off", make: () => signup("LIFF", "LIFF", false, { via: "join" }) },
+      "ไม่มีแถว": { v: "none", make: () => person({}) },
+    };
     let n = 0;
-    for (const [kn, kv] of val) for (const [mn, mv] of val) {
+    for (const [kn, kk] of Object.entries(kinds)) for (const [mn, mm] of Object.entries(kinds)) {
       n += 1;
-      const want = kv === false || mv === false ? false : kv === true || mv === true ? true : null;
-      const [k, m] = [await person(rowsFor(kv)), await person(rowsFor(mv))];
+      const vs = [kk.v, mm.v];
+      const want = vs.includes("quit") ? false : vs.includes("yes") ? true : vs.includes("off") ? false : null;
+      const [k, m] = [await kk.make(), await mm.make()];
       await merge(k, m);
       const s = await see(k);
-      chk(`8.${n}`, `คนที่เก็บไว้ ${kn} + คนที่ถูกรวม ${mn} → ${want === null ? "ไม่เคยถาม" : want ? "ยินยอม" : "ไม่ยินยอม"} (แถวและธงรวม)`, same(s, { flag: want === true, rows: rowsFor(want) }) && same(await rowsOf(m), {}), String(want), s);
+      chk(`8.t${n}`, `คนที่เก็บไว้ ${kn} + คนที่ถูกรวม ${mn} → ${want === null ? "ไม่มีแถว" : want ? "ยินยอม" : "ไม่ยินยอม"} (แถวและธงรวม)`, same(s, { flag: want === true, rows: want === null ? {} : { LINE: want } }) && same(await rowsOf(m), {}), String(want), s);
     }
 
+    // แยกไม่ได้/ไม่ใช่การไม่ติ๊ก = ถอนจริง (อีกฝั่งยินยอม)
+    const strict: Record<string, () => Promise<string>> = {
+      "แปลงจาก CRM (คัดลอกการขอไม่รับ)": () => signup("CRM", "STAFF", false, { crmContactId: "x" }),
+      "สร้างผ่าน API": () => signup("API", "API", false),
+      "พนักงานบันทึกว่าไม่รับ หลังไม่ติ๊กที่หน้าขาย": async () => { const id = await signup("POS", "STAFF", false, POS); await grant(id, "LINE", false); return id; },
+      "ลบข้อมูลส่วนบุคคล": async () => { const id = await signup("LIFF", "LIFF", true); await PV.eraseMember(ctx, id); return id; },
+      "ย้ายข้อมูลเดิม (IMPORT ไม่มีเวลา)": async () => { const id = await person({}); await P.memberConsent.create({ data: { tenantId: T, customerId: id, channel: "LINE", granted: false, source: "IMPORT" } }); return id; },
+    };
+    const leak: unknown[] = [];
+    for (const [name, make] of Object.entries(strict)) for (const flip of [false, true]) {
+      const [no, yes] = [await make(), await signup("LIFF", "LIFF", true)];
+      const [k, m] = flip ? [yes, no] : [no, yes];
+      await merge(k, m);
+      const s = await see(k);
+      if (!same(s, { flag: false, rows: { LINE: false } })) leak.push([name, flip, s]);
+    }
+    chk("8.14", "ไม่ยินยอมที่ไม่ใช่การไม่ติ๊กตอนสมัคร (CRM · API · พนักงานบันทึก · ลบข้อมูล · ข้อมูลเดิม) + ยินยอม → ไม่ยินยอม ทั้งสองทิศ", leak.length === 0, "ไม่ยินยอมทั้งหมด", leak);
+    const web = await signup("WALK_IN", "SIGNUP_FORM", false);
+    await merge(web, await signup("LIFF", "LIFF", true));
+    chk("8.15", "ไม่ติ๊กในฟอร์มสมัครของพนักงาน + ยินยอม → ยินยอม", same(await see(web), { flag: true, rows: { LINE: true } }), "ยินยอม", await see(web));
+
+    // รวมหลายทอด: หลักฐานต้องไม่หาย
+    const g1 = await person({});
+    await merge(g1, await kinds["ไม่ติ๊กที่หน้าขาย"]!.make());
+    await merge(g1, await kinds["ยินยอม"]!.make());
+    const g2 = await kinds["ไม่ติ๊กที่หน้าขาย"]!.make();
+    await merge(g2, await kinds["ถอนจริง"]!.make());
+    const mid2 = (await P.memberConsent.findFirst({ where: { customerId: g2, channel: "LINE" } })) as Any;
+    await merge(g2, await kinds["ยินยอม"]!.make());
+    chk("8.16", "รวมหลายทอด: การไม่ติ๊กที่ย้ายมายังไม่นับเป็นถอน · การถอนที่รวมเข้าแถวไม่ติ๊กยังชนะการรวมครั้งถัดไป", same((await see(g1)).rows, { LINE: true }) && mid2?.source === "CUSTOMER_SELF" && same(await see(g2), { flag: false, rows: { LINE: false } }), "ยินยอม / ไม่ยินยอม", { g1: await see(g1), mid2, g2: await see(g2) });
+
+    const h1 = await kinds["ไม่ติ๊กที่หน้าขาย"]!.make();
+    const y1 = await kinds["ยินยอม"]!.make();
+    const yRow = (await P.memberConsent.findFirst({ where: { customerId: y1, channel: "LINE" } })) as Any;
+    await merge(h1, y1);
+    const hRow = (await P.memberConsent.findFirst({ where: { customerId: h1, channel: "LINE" } })) as Any;
+    const hAct = (await P.memberActivity.findFirst({ where: { customerId: h1, type: "MERGED_IN" } })) as Any;
+    const hAud = (await P.auditLog.findFirst({ where: { tenantId: T, action: "member.merged", targetId: h1 } })) as Any;
+    const hEv = (await P.outboxEvent.findMany({ where: { tenantId: T, type: "member.consent.changed", payload: { path: ["customerId"], equals: h1 } } })) as Any[];
+    chk("8.17", "ความยินยอมที่ชนะการไม่ติ๊ก: เวลา/ที่มาของคนที่ยินยอมอยู่ในแถว · ประวัติและสมุดตรวจบอกที่มา · เหตุการณ์หนึ่งครั้ง", hRow?.source === "LIFF" && hRow.grantedAt?.getTime() === yRow.grantedAt.getTime() && hRow.revokedAt === null && [hAct?.data, hAud?.after].every((v) => v?.consentAgreed?.length === 1 && v.consentAgreed[0].from === y1 && !v.consentRefused) && hEv.length === 1 && hEv[0].payload.granted === true, "มีหลักฐาน", { hRow, hAct: hAct?.data, hAud: hAud?.after, hEv: hEv.map((e) => e.payload) });
+
+    const pos = (await import("node:fs")).readFileSync("src/lib/modules/pos/register-member.ts", "utf8");
+    const join = (await import("node:fs")).readFileSync("src/lib/modules/member/join.ts", "utf8");
+    chk("8.18", "ทางสมัครจริงยังส่งรูปเดียวกับที่เกณฑ์ใช้ (หน้าขาย: ที่มา POS + STAFF · สมัครเอง: LIFF)", /source: "POS",[\s\S]{0,300}source: "STAFF"/.test(pos) && /granted: c\?\.granted === true, source: "LIFF"/.test(join), "ตรง", "รูปเปลี่ยน", "MAJOR");
+  });
+
+  // ═══ 9 รหัสที่ถูกรวมแล้วห้ามเปิดกลับ (มติเจ้าของ 31 ธ.ค.) ═══
+  await section("9", async () => {
+    const merge = (keepId: string, mergeId: string) => PR.mergeMembers(ctx, owner, { keepId, mergeId, confirm: "MERGE" });
+    const statusOf = async (id: string) => (await P.customer.findUnique({ where: { id }, select: { status: true } })).status as string;
+    const [k, m] = [await person({}), await person({})];
+    await merge(k, m);
+    const tries: Out[] = [];
+    for (const st of ["ACTIVE", "SUSPENDED", "CLOSED"]) { tries.push(await run(PR.setStatus(ctx, owner, m, st, "ทดสอบ"))); tries.push(await run(PR.updateMember(ctx, owner, m, { status: st }))); }
+    chk("9.1", "เปลี่ยนสถานะรหัสที่ถูกรวมแล้ว (ตั้งสถานะ/แก้ข้อมูล · ทุกค่า) → 409 ภาษาไทย สถานะไม่เปลี่ยน", tries.every((r) => r.status === 409 && /เปิดกลับไม่ได้/.test(r.msg ?? "")) && (await statusOf(m)) === "MERGED", "409 ×6", { tries: tries.map((r) => [r.ok, r.status, r.msg]), st: await statusOf(m) });
+
+    const [k2, m2] = [await person({ LINE: true }), await person({ LINE: true })];
+    const h = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${k2} FOR UPDATE`);
+    const p = run(merge(k2, m2));
+    const w1 = await untilWaiting(h.pid, 1, p);
+    const late = run(PR.setStatus(ctx, owner, m2, "ACTIVE", "แทรก"));
+    const w2 = await untilWaiting(h.pid, 2, late);
+    await h.release();
+    const [mr, sr] = await Promise.all([p, late]);
+    chk("9.2", "เปลี่ยนสถานะแทรกระหว่างกำลังรวม → การรวมสำเร็จ คำสั่งที่แทรกได้ 409 รหัสยังเป็นถูกรวม", w1 && w2 && mr.ok && sr.status === 409 && (await statusOf(m2)) === "MERGED", "MERGED", { w1, w2, mr: mr.msg, sr: [sr.ok, sr.status, sr.msg], st: await statusOf(m2) });
+
+    const er = await run(PV.eraseMember(ctx, m));
+    const st1 = await statusOf(m);
+    const back = await run(PR.setStatus(ctx, owner, m, "ACTIVE", "หลังลบ"));
+    chk("9.3", "ลบข้อมูลของรหัสที่ถูกรวมแล้วยังทำได้ → ปิด ไม่ใช่ใช้งาน และเปิดกลับไม่ได้", er.ok && er.val?.erased === true && st1 === "CLOSED" && back.status === 409, "CLOSED + 409", { er: er.msg ?? er.val, st1, back: [back.ok, back.status] });
+
+    const a = await person({});
+    const r1 = await run(PR.setStatus(ctx, owner, a, "SUSPENDED", "ทดสอบ"));
+    const r2 = await run(PR.setStatus(ctx, owner, a, "ACTIVE", "ทดสอบ"));
+    const [k3, m3] = [await person({}), await person({})];
+    await merge(k3, m3);
+    await P.customer.update({ where: { id: m3 }, data: { status: "ACTIVE" } });
+    const r3 = await run(PR.setStatus(ctx, owner, m3, "CLOSED", "ปิดรหัสค้าง"));
+    const r4 = await run(PR.setStatus(ctx, owner, m3, "ACTIVE", "เปิด"));
+    chk("9.4", "สมาชิกปกติระงับ/เปิดได้เหมือนเดิม · รหัสที่เคยถูกเปิดกลับไว้ก่อนหน้า ปิดได้แต่เปิดไม่ได้", r1.ok && r2.ok && r3.ok && r4.status === 409, "ได้ ได้ ได้ 409", [r1, r2, r3, r4].map((r) => [r.ok, r.status, r.msg]));
+
+    const pid = async (name: string) => (await P.party.create({ data: { tenantId: T, name, kind: "PERSON" } })).id as string;
+    const [pa, pb] = [await pid("ซ้ำ ก"), await pid("ซ้ำ ข")];
+    const [da, db] = [await person({}, { partyId: pa }), await person({}, { partyId: pb })];
+    const pair = (await P.partyMergeCandidate.create({ data: { tenantId: T, partyAId: pa, partyBId: pb, reason: "PHONE" } })).id as string;
+    const has = async () => ((await PR.listDuplicates(ctx, owner, { pairId: pair })) as Any[]).length;
+    const d0 = await has();
+    await P.customer.update({ where: { id: db }, data: { mergedIntoId: da } });
+    const d1 = await has();
+    chk("9.5", "รายการคนซ้ำไม่เสนอรหัสที่เคยถูกรวมแล้ว (แม้สถานะเป็นใช้งาน)", d0 === 1 && d1 === 0, "1 → 0", [d0, d1]);
+  });
+
+  // ═══ 8ข หลักฐานของการถอน ═══
+  await section("8b", async () => {
+    const merge = (keepId: string, mergeId: string) => PR.mergeMembers(ctx, owner, { keepId, mergeId, confirm: "MERGE" });
     // หลักฐานของการถอนตามมาที่แถวผลรวม
     const t = `cr${rand}d`;
     const at = new Date("2026-03-04T05:06:07.000Z");

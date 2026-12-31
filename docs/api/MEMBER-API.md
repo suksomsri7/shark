@@ -2523,7 +2523,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/stamps" \
 
 #### `members.setStatus`
 
-**PUT /members/{id}/status** - Suspend, close or reopen a membership. The reason is written to the member's timeline. · scope: `member.customer.update` · write · AI tool: `member_set_status`
+**PUT /members/{id}/status** - Suspend, close or reopen a membership. The reason is written to the member's timeline. A member that was merged into another one cannot be reopened (409 `conflict`). · scope: `member.customer.update` · write · AI tool: `member_set_status`
 
 Path parameters: `id` (required).
 
@@ -3804,7 +3804,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/pin/reissue" \
 
 #### `members.merge`
 
-**POST /members/{id}/merge** - Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Per channel, a recorded refusal or withdrawal on either record wins over consent on the other; a channel one record was never asked about takes the other record's answer. A record that was merged before cannot be merged again, on either side, even after it was reopened (409 `conflict`). Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`. · scope: `member.customer.merge` · danger · AI tool: `member_merge`
+**POST /members/{id}/merge** - Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Per channel, a real withdrawal on either record wins; otherwise consent on either record wins. A box simply left unticked in the signup form or at the till is not a withdrawal; a refusal recorded through the API, copied from the CRM or carried over from old data counts as one. A record that was merged before cannot be merged again, on either side (409 `conflict`). Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`. · scope: `member.customer.merge` · danger · AI tool: `member_merge`
 
 Path parameters: `id` (required).
 
