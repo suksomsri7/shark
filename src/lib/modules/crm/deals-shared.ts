@@ -48,11 +48,14 @@ export class DealsError extends Error {
   readonly missing?: string[];
   /** APPROVAL_REQUIRED: คำขออนุมัติที่เปิดไว้ */
   readonly approvalRequestId?: string;
-  constructor(code: DealErrorCode, message: string, extra: { missing?: string[]; approvalRequestId?: string } = {}) {
+  /** native C2b ▸ CONFLICT ของ `expected`: ค่าปัจจุบัน ◂ */
+  readonly current?: string;
+  constructor(code: DealErrorCode, message: string, extra: { missing?: string[]; approvalRequestId?: string; current?: string } = {}) {
     super(message);
     this.name = "DealsError";
     this.code = code;
     if (extra.missing) this.missing = extra.missing;
+    if (extra.current) this.current = extra.current;
     if (extra.approvalRequestId) this.approvalRequestId = extra.approvalRequestId;
   }
 }
@@ -191,6 +194,8 @@ export type DealCardDto = {
   stageId: string;
   probability: number;
   tags: string[];
+  /** native C2b ▸ วันที่ปิด (ชนะ/แพ้) · null = ยังเปิด ◂ */
+  closedAt: string | null;
 };
 
 export type StageDto = {
@@ -281,6 +286,8 @@ export type Deal360 = {
   stages: (StageDto & { current: boolean })[];
   lines: DealLineDto[];
   pendingLines: DealLineInput[] | null;
+  /** native C2b ▸ รหัสของ "รายการ + ส่วนลด + มูลค่า + คำขออนุมัติที่ค้าง" ตอนที่อ่าน — ส่งกลับเป็น `expected` ของการตั้งรายการ ◂ */
+  linesRev: string;
   subtotalSatang: number;
   discountSatang: number;
   history: DealHistoryRow[];

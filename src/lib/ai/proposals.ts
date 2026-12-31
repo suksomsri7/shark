@@ -22,6 +22,7 @@ import * as couponSvc from "@/lib/modules/coupon/service";
 import * as kanbanSvc from "@/lib/modules/kanban/service";
 import * as posSvc from "@/lib/modules/pos/service";
 import * as bookingSvc from "@/lib/modules/booking/service";
+import { canBookingAction } from "@/lib/modules/booking/access"; // AIGAP ก16 (pure) ◂
 import * as hotelSvc from "@/lib/modules/hotel/service";
 import * as queueSvc from "@/lib/modules/queue/service";
 import * as shopSvc from "@/lib/modules/shop/service";
@@ -495,6 +496,16 @@ export async function executeProposal(
     const { batchBPreClaim } = await import("./proposals-batch-b");
     const bNote = await batchBPreClaim({ tenantId: ctx.tenantId, m, userId: opts?.userId ?? null, proposalId: row.id }, row.kind, payloadObj);
     if (bNote) return { ok: false, note: bNote };
+  }
+
+  // AIGAP ก16 รอบ 2 ▸ สร้างนัด/ออกบัตรคิว: เลือกสาขาตามสิทธิ์คนกดก่อนจองใบ — ไม่ผ่าน = คง PENDING ให้คนที่ทำสาขานั้นได้กดต่อ · dispatch เลือกซ้ำด้วยตัวเดียวกัน ◂
+  if (row.kind === "booking_create_appointment" || row.kind === "queue_issue_ticket") {
+    try {
+      await confirmerUnit(ctx.tenantId, m, row.kind, payloadObj.unitName);
+    } catch (e) {
+      if (e instanceof UnitNotChosen) return { ok: false, note: e.message };
+      throw e;
+    }
   }
 
   // ── ยืนยัน 2 ชั้น สำหรับรายการลบ/ยกเลิกถาวร (DESTRUCTIVE) ──
@@ -1129,7 +1140,7 @@ async function dispatch(
 
   if (kind === "booking_create_appointment") {
     const p = payload as BookingCreateApptPayload;
-    const unit = await resolveUnit(tenantId, { type: "BOOKING", unitName: p.unitName, label: "ร้านรับจองนัด" });
+    const unit = await confirmerUnit(tenantId, m, kind, p.unitName); // AIGAP ก16 ◂
     const wantSvc = String(p.serviceName ?? "").trim();
     const services = await prisma.bookingService.findMany({
       where: { tenantId, unitId: unit.id, active: true },
@@ -1163,7 +1174,7 @@ async function dispatch(
     });
     if (!res.ok) throw new Error(res.reason);
     if (out) out.entity = { type: "booking.appointment", id: res.id, unitId: unit.id }; // SEC S1.8 ◂
-    return `จองนัด "${service.name}" ให้ ${String(p.customerName ?? "").trim() || "ลูกค้า"} กับ ${staff.name} เรียบร้อยแล้ว`;
+    return `จองนัด "${service.name}" ให้ ${String(p.customerName ?? "").trim() || "ลูกค้า"} กับ ${staff.name} ที่ "${unit.name}" เรียบร้อยแล้ว`;
   }
 
   if (kind === "hotel_create_reservation") {
@@ -1203,7 +1214,7 @@ async function dispatch(
 
   if (kind === "queue_issue_ticket") {
     const p = payload as QueueIssueTicketPayload;
-    const unit = await resolveUnit(tenantId, { type: "QUEUE", unitName: p.unitName, label: "จุดออกบัตรคิว" });
+    const unit = await confirmerUnit(tenantId, m, kind, p.unitName); // AIGAP ก16 ◂
     const wantType = String(p.typeName ?? "").trim();
     const types = await prisma.queueType.findMany({
       where: { tenantId, unitId: unit.id, status: "ACTIVE" },
@@ -1225,7 +1236,7 @@ async function dispatch(
       actorType: "STAFF",
     });
     if (!res.ok) throw new Error(res.reason);
-    return `ออกบัตรคิว ${res.ticket.number} (${qType.name})${customerName ? ` ให้ ${customerName}` : ""} เรียบร้อยแล้ว`;
+    return `ออกบัตรคิว ${res.ticket.number} (${qType.name})${customerName ? ` ให้ ${customerName}` : ""} ที่ "${unit.name}" เรียบร้อยแล้ว`;
   }
 
   if (kind === "shop_confirm_order") {
@@ -2040,6 +2051,41 @@ async function resolveUnit(
   }
   if (units.length === 1) return units[0];
   throw new Error(`มีหลายสาขา กรุณาระบุ${opts.label} — ที่มี: ${units.map((u) => u.name).join(", ")}`);
+}
+
+/** AIGAP ก16 ▸ เลือกสาขาไม่ได้ — ข้อความไทยพร้อมแสดง (executeProposal คืนใบเป็น PENDING) */
+class UnitNotChosen extends Error {}
+
+/**
+ * AIGAP ก16 ▸ สาขาของข้อเสนอสร้างนัด/ออกบัตรคิว = สาขาที่ "คนกดยืนยัน" กดปุ่มเดียวกันบนเว็บได้ (bookForCustomerAction · issueTicketAction)
+ * - ไม่เดา: ร้านหลายสาขารับเฉพาะชื่อตรงตัว ("สาขา 1" ที่ปิดไปแล้วต้องไม่ลง "สาขา 10") · ไม่ระบุ/คำบางส่วนใช้ได้เมื่อร้านมีสาขาเดียว
+ * - สาขาที่คนกดทำไม่ได้: ไม่ถูกเลือก · ไม่มีชื่อในข้อความ · ระบุมาตรง ๆ = ข้อความเดียวกับชื่อที่ไม่มีจริง ◂
+ */
+async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kind: "booking_create_appointment" | "queue_issue_ticket", unitName: unknown): Promise<{ id: string; name: string }> {
+  if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
+  const booking = kind === "booking_create_appointment";
+  const label = booking ? "ร้านรับจองนัด" : "จุดออกบัตรคิว";
+  const can = (u: { id: string }) => (booking ? canBookingAction(m, u.id, "bookForCustomerAction") : evaluate(m, { ...KIND_ACCESS.queue_issue_ticket!, unitId: u.id }));
+  const all = await prisma.businessUnit.findMany({
+    where: { tenantId, status: "ACTIVE", type: booking ? "BOOKING" : "QUEUE" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, name: true },
+  });
+  const mine = all.filter(can);
+  if (mine.length === 0) throw new UnitNotChosen(`ยังไม่มี${label}ในร้านที่คุณทำรายการนี้ได้`);
+  const names = (units: { name: string }[]) => units.map((u) => u.name).join(", ");
+  const AGAIN = " · ใบนี้แก้ชื่อสาขาไม่ได้ ให้สั่งใหม่พร้อมชื่อสาขาเต็ม";
+  const wanted = String(unitName ?? "").trim();
+  if (!wanted) {
+    if (all.length === 1) return mine[0]!;
+    throw new UnitNotChosen(`มีหลายสาขา กรุณาระบุ${label} — ที่มี: ${names(mine)}${AGAIN}`);
+  }
+  // คำบางส่วน: เฉพาะร้านสาขาเดียว และไม่ใช่ชื่อเต็มของที่อื่นในร้าน (สาขาที่ปิดแล้ว · กิจการคนละชนิด) — ชื่อเต็มของที่อื่น = หมายถึงที่นั่น
+  const partial = all.length === 1 && !(await prisma.businessUnit.findMany({ where: { tenantId }, select: { name: true } })).some((u) => u.name.trim() === wanted);
+  const ok = mine.filter((u) => u.name.trim() === wanted || (partial && u.name.includes(wanted)));
+  if (ok.length === 0) throw new UnitNotChosen(`ไม่พบ${label} "${wanted}" — ที่มี: ${names(mine)}${AGAIN}`);
+  if (ok.length > 1) throw new UnitNotChosen(`มีสาขาชื่อ "${wanted}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง`);
+  return ok[0]!;
 }
 
 // resolve ระบบของ tenant ตามประเภท (null = ยังไม่เปิด) — AppSystem เป็น tenant-scoped

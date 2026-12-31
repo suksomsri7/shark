@@ -47,6 +47,11 @@ function thai(m: unknown): string | null {
   return typeof m === "string" && /[ก-๙]/.test(m) ? m : null;
 }
 
+/** native C2b ▸ ข้อความถึงผู้ใช้ทาง API/แอปใช้คำว่า "สายงานขาย" — ชื่อที่ร้านตั้งเอง (อยู่ในเครื่องหมายคำพูด) ไม่ถูกแก้ · ข้อความของหน้าเว็บอยู่ในบริการ ไม่แตะ ◂ */
+export function salesLineWord(th: string): string {
+  return th.split('"').map((s, i) => (i % 2 ? s : s.replace(/ ?pipeline ?/gi, "สายงานขาย"))).join('"');
+}
+
 function codeOf(e: unknown): string | null {
   if (typeof e !== "object" || e === null) return null;
   const c = (e as { code?: unknown }).code;
@@ -66,7 +71,8 @@ function codeOf(e: unknown): string | null {
  */
 export function toCrmApiError(e: unknown): unknown {
   if (e instanceof ApiError) return e;
-  const th = thai(e instanceof Error ? e.message : null);
+  const raw = thai(e instanceof Error ? e.message : null);
+  const th = raw && salesLineWord(raw);
   const code = codeOf(e);
   if (!th || !code) return e;
   switch (code) {
@@ -79,8 +85,12 @@ export function toCrmApiError(e: unknown): unknown {
     case "DUPLICATE":
       return crmApiError(409, "duplicate", th, EN.DUPLICATE!);
     case "CONFLICT":
-    case "PARTIAL":
+    case "PARTIAL": {
+      // native C2b ▸ `expected` ไม่ตรง: บอกค่าปัจจุบันใน hint (ซองของคำสั่งเขียนไม่เก็บ details) · ยังไม่ได้เขียนอะไร ◂
+      const current = (e as { current?: unknown }).current;
+      if (typeof current === "string" && current) return nothingWritten(crmApiError(409, "state_conflict", th, "The value was changed by someone else, so nothing was saved.", `current: ${current}`));
       return crmApiError(409, "state_conflict", th, EN[code]!);
+    }
     // CRM C5.5 ▸ RV-2: รหัสที่ผู้โยนในบริการ CRM ใช้ "ก่อนเขียนอะไร" เสมอ (ด่านยืนยัน · ด่าน uiVersion ต้นบริการ · ด่านเงื่อนไขขั้น
     //   "ไม่เขียนอะไรเลย" deals.ts moveCore) ⇒ ติดธง nothingWritten ให้การจอง idempotency ถูกปล่อย · รหัสอื่น = เก็บ + ตอบซ้ำ ◂
     case "CONFIRM_REQUIRED":

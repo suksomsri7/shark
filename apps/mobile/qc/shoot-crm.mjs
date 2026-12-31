@@ -158,7 +158,7 @@ const SCREENS = [
   {
     name: "crm-tasks",
     path: "/crm/tasks",
-    expect: ["crm-tasks", "crm-tasks-count-today", "crm-tasks-count-overdue", "crm-tasks-count-done", "crm-scan-card-open", ...(TASKS.items?.[0] ? [`crm-task-${TASKS.items[0].id}`] : [])],
+    expect: ["crm-tasks", "crm-tasks-count-today", "crm-tasks-count-overdue", "crm-tasks-count-done", ...(TASKS.items?.[0] ? [`crm-task-${TASKS.items[0].id}`] : [])],
     run: async (page) => {
       await page.waitForSelector('[data-testid="crm-tasks-count-today"]', { timeout: 30000 });
       if (TASKS.items?.[0]) await page.waitForSelector(`[data-testid="crm-task-${TASKS.items[0].id}"]`, { timeout: 15000 });

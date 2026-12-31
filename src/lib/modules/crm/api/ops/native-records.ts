@@ -17,10 +17,11 @@ import * as consents from "../../consents";
 import * as contacts from "../../contacts";
 import * as deals from "../../deals";
 import * as mobile from "../../mobile";
-import { crmActorOf, crmCtxOf } from "../actor";
+import { crmActorOf, crmCtxOf, recordedConsentSource } from "../actor";
 import { assertActivityOwnerInFilter } from "../filters";
 import { crmApiError } from "../http-errors";
 import { defineCrmOp, type ApiOp } from "../op";
+import { contactCan } from "../viewer-can";
 import { idStr, isoDate, optId, optText, reason, text } from "../schema";
 
 const callPrompt = defineCrmOp({
@@ -36,9 +37,10 @@ const callPrompt = defineCrmOp({
   tool: { name: "crm_call_options", hint: "Use before crm_log_call: outcome must be one of the shop's call outcomes returned here." },
   async handler({ actor, input }) {
     const c = crmCtxOf(actor);
-    return mobile.callPrompt({ ...c, actorUserId: c.actorUserId ?? "" }, crmActorOf(actor), input).catch((e: unknown) => {
+    const r = await mobile.callPrompt({ ...c, actorUserId: c.actorUserId ?? "" }, crmActorOf(actor), input).catch((e: unknown) => {
       throw e instanceof mobile.MobileCrmError && e.status === 404 ? crmApiError(404, "not_found", e.message, "The contact or deal was not found in this CRM system.") : e;
     });
+    return { ...r, canUpdateContact: (await contactCan(actor, false)).update };
   },
 });
 
@@ -116,15 +118,15 @@ const consentSet = defineCrmOp({
   path: "/contacts/{id}/consents",
   kind: "write",
   action: "crm.contact.update",
-  summary: "Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403).",
+  summary: "Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). With expected (granted and at of this channel as last read in contacts.get) a newer record answers 409 state_conflict and nothing is saved. Always send at exactly as read, null included: without it only granted is compared, so an old request can still pass.",
   label: "ตั้งความยินยอมรายช่องทาง",
-  input: z.object({ channel: text(40).min(1), granted: z.boolean() }).strict(),
+  input: z.object({ channel: text(40).min(1), granted: z.boolean(), expected: z.object({ granted: z.boolean().nullable(), at: isoDate.nullable().optional() }).strict().optional() }).strict(),
   test: "C7.1-S11.3",
   tool: { name: "crm_set_contact_consent", hint: "Use only when the customer has said so: record that the contact gives or withdraws consent for one channel. Needs a human to confirm twice.", risk: "DESTRUCTIVE" },
-  async handler({ actor, params, input }) {
+  async handler({ actor, params, input: { expected, ...input } }) {
     // ที่มาของความยินยอมมาจากช่องทางที่เรียก — ผู้เรียกเลือกเองไม่ได้
-    const r = await consents.set(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, source: actor.kind === "apikey" ? "API" : "STAFF" }, { crmOnly: actor.kind === "apikey" });
-    return { contactId: params.id ?? "", channel: r.channel, granted: r.granted };
+    const r = await consents.set(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, source: recordedConsentSource(actor) }, { crmOnly: actor.kind === "apikey", expected });
+    return { contactId: params.id ?? "", channel: r.channel, granted: r.granted, at: r.at ?? null };
   },
 });
 

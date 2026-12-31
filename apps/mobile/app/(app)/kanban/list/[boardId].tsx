@@ -1,4 +1,4 @@
-// บอร์ดแบบรายการ (K6a · ListView.png · ListSelect.png) — เปิดจากเมนู ⋯ ของบอร์ด
+// บอร์ดแบบรายการ (K6a · ListView.png · ListSelect.png) — เปิดจากเมนู ⋯ ของบอร์ด · ตัวกรองในจอและมุมมองที่บันทึกไว้ (K7h)
 //   params: boardId · ?sys · ข้อมูลและการเขียนทั้งหมด = BoardStore ตัวเดียวกับจอบอร์ด (listView.ts แค่จัดกลุ่ม/เรียง)
 //   แตะ = เปิดการ์ด (แท็บเล็ต = แผงเลื่อนจากขวา) · กดค้าง หรือเมนู ⋯ = เลือกหลายงาน แล้ว ย้าย / มอบหมาย / ติดป้าย / ตั้งวัน / ทำเสร็จ / เก็บ พร้อมย้อนกลับ (ครั้งละไม่เกิน data.maxMany)
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,22 +11,28 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { Toggle } from "@/src/components/secretary/SettingRow";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
-import { assignees } from "@/src/features/kanban/api";
+import { assignees, kbErrorText, kbLoadFail } from "@/src/features/kanban/api";
+import { configOf, GAP_KEY, mayEditView, narrowWords, NO_NARROW, ViewClashError, ViewGoneError, webDiffers } from "@/src/features/kanban/boardViews";
+import { useCardTemplates } from "@/src/features/kanban/cardTemplates";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets, Choice, H2 } from "@/src/features/kanban/cardSheets";
 import type { Person } from "@/src/features/kanban/cardStore";
 import { Empty } from "@/src/features/kanban/HomeBody";
+import { FilterSheet, ViewAct, ViewSave } from "@/src/features/kanban/listFilter";
 import { ListRows } from "@/src/features/kanban/ListRows";
-import { becomesDone, linesOf, LIST_START, listSections, losesDone, pickActions, sameColumn, stillShown, type GroupBy, type ListOpts, type PickAction, type SortBy } from "@/src/features/kanban/listView";
+import { becomesDone, linesOf, listSections, losesDone, pickActions, sameColumn, stillShown, type GroupBy, type PickAction, type SortBy } from "@/src/features/kanban/listView";
 import { ManySheets, type ManyStep } from "@/src/features/kanban/manySheets";
+import { isGhost } from "@/src/features/kanban/model";
+import { personName } from "@/src/features/kanban/people";
 import { fabShown, LIST_MAX } from "@/src/features/kanban/panel";
 import { AddCardSheet, MoveSheet, UndoBar } from "@/src/features/kanban/sheets";
 import { SHELVED_BAR, ShelfBars, ShelvedNote } from "@/src/features/kanban/Shelved";
 import { useKbT, type KbKey } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
-import { AddFab, KbLoadError, KbSheet, LIST_PAD, Opt, PlainIconBtn, TOAST_BOTTOM, useSheetPad } from "@/src/features/kanban/ui";
+import { AddFab, KbLoadError, KbSheet, LIST_PAD, Opt, Pills, PlainIconBtn, TOAST_BOTTOM, useSheetPad } from "@/src/features/kanban/ui";
 import { useBoard } from "@/src/features/kanban/useBoard";
+import { useBoardViews, useMatching } from "@/src/features/kanban/useBoardViews";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
 import { useShelf } from "@/src/features/kanban/useShelf";
@@ -36,7 +42,7 @@ import { shadow, useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-const GROUPS: [GroupBy, KbKey][] = [["column", "byColumn"], ["due", "byDue"], ["person", "byPerson"]];
+const GROUPS: [GroupBy, KbKey][] = [["column", "byColumn"], ["due", "byDue"], ["person", "byPerson"], ["none", "noGroup"]];
 const SORTS: [SortBy, KbKey][] = [["due", "byDue"], ["board", "byBoard"]];
 /** ความสูงโดยประมาณของแผ่นเลือก (หกแถว + หัว) — ใช้ตัดสินว่าแถวที่กดค้างจะถูกบังไหมก่อนแผ่นขึ้นจริง */
 const BAR_GUESS = { phone: 430, tablet: 270 };
@@ -62,8 +68,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   const sameShop = tenantId === activeTenantId;
   const b = useBoard(boardId, sys, tenantId);
   const { data, load, store, people } = b;
-  const [opts, setOpts] = useState<ListOpts>(LIST_START);
-  const [sheet, setSheet] = useState<"group" | "sort" | "menu" | "move" | null>(null);
+  const [sheet, setSheet] = useState<"group" | "sort" | "menu" | "move" | "filter" | "view" | null>(null);
   const [picking, setPicking] = useState<ReadonlySet<string> | null>(null);
   const [many, setMany] = useState<ManyStep | null>(null); // แผ่นของการทำหลายใบ
   const [team, setTeam] = useState<Person[] | null>(null); // คนที่มอบงานได้ · null = ไม่มีแถวมอบหมาย
@@ -77,6 +82,10 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   useLateFails(tenantId, b.warn);
   const shelf = useShelf({ tenantId, sys: b.systemId, list: false }); // บอร์ดถูกเก็บขณะเปิดอยู่ (เหมือนจอบอร์ด)
   const gone = data?.archived;
+  const { user } = useAuth();
+  const live = data && !gone ? b.systemId : null;
+  const bv = useBoardViews({ tenantId, systemId: live, boardId, on: !!live });
+  const { state: opts, setState: setOpts } = bv;
   const shut = !!gone;
   const { close: dropPanel } = panel;
   useEffect(() => {
@@ -103,16 +112,19 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
 
   const columns = useMemo(() => data?.columns ?? [], [data]);
   const now = data?.now ?? 0;
-  const lines = useMemo(() => linesOf(listSections(columns, opts, people, now, lang)), [columns, opts, people, now, lang]);
+  // ตัวกรองคิดที่เซิร์ฟเวอร์ (คนที่สองของการ์ด คำในรายละเอียด) · ยังไม่รู้ผล = ไม่แสดงรายการ
+  const { ids: only, error: filterError, retry: filterAgain, again: matchAgain } = useMatching({ tenantId, systemId: live, boardId, narrow: opts.narrow, stamp: now });
+  const lines = useMemo(() => (only === null ? [] : linesOf(listSections(columns, opts, people, now, lang, only))), [columns, opts, people, now, lang, only]);
   const canPick = !!data && (data.bulk.many || data.bulk.drop);
   const picked = canPick ? picking : null; // สิทธิ์ถูกปิดกลางทาง = ออกจากโหมดเลือก
   const ids = useMemo(() => (picked ? stillShown(picked, lines) : []), [picked, lines]);
-  const all = useMemo(() => lines.flatMap((x) => (x.kind === "row" ? [x.id] : [])), [lines]);
+  const all = useMemo(() => lines.flatMap((x) => (x.kind === "row" && !isGhost(x.id) ? [x.id] : [])), [lines]);
   const actions = data ? pickActions(columns, ids, data.bulk, !!team?.length) : [];
   const { close: closePanel, show } = panel;
 
   const enter = useCallback(
     (id?: string) => {
+      if (id && isGhost(id)) return;
       closePanel();
       setPicking(new Set(id ? [id] : []));
     },
@@ -126,6 +138,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   const active = picked !== null;
   const press = useCallback(
     (id: string) => {
+      if (isGhost(id)) return; // กำลังสร้างจากแม่แบบ ยังไม่มีใบจริงให้เปิด
       if (active)
         setPicking((p) => {
           const n = new Set(p);
@@ -160,7 +173,40 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
     asking.current = true;
     assignees({ tenantId, systemId }, boardId).then(setTeam, () => void (asking.current = false)); // รุ่นก่อน (null) = ไม่ถามซ้ำ
   }, [active, team, systemId, tenantId, boardId]);
+  const chips = useRef<ScrollView>(null);
+  const rowW = useRef(0);
+  const canCreate = !!data?.can.create && !gone && columns.length > 0;
+  const templates = useCardTemplates({ tenantId, systemId: live, boardId, on: canCreate });
   if (!sameShop) return null;
+
+  const { views, picked: view } = bv;
+  const names = { person: (id: string) => people[id] ?? null, column: (id: string) => columns.find((x) => x.id === id)?.name ?? null };
+  const said = (n: Partial<typeof opts.narrow>) => narrowWords({ ...NO_NARROW, ...n }, t, names).join(" · ");
+  const filterWords = said(opts.narrow);
+  // แถวป้ายเลื่อนข้าง: กรองอยู่ = เลื่อนให้เห็นป้ายกรองเต็มทุกครั้งที่ความกว้างของป้ายหรือของแถวเปลี่ยน (จอแคบ ป้ายสุดท้ายอยู่นอกจอ)
+  const showFilter = () => {
+    if (filterWords) chips.current?.scrollToEnd({ animated: false });
+  };
+  const rowSized = (w: number) => {
+    if (rowW.current === w) return;
+    rowW.current = w;
+    showFilter();
+  };
+  // op: views.update — อ่านของจริงก่อน เปลี่ยนเฉพาะที่ปรับ · มีคนแก้ก่อน/ถูกลบ = ไม่เขียน บอก
+  const updateView = async () => {
+    const r = await bv.update();
+    if (!r) return;
+    const { name, error: e } = r;
+    if (!e) b.tell(t(r.sent ? "viewUpdated" : "viewSame", { name }));
+    else if (!r.away) b.warn(kbErrorText(e));
+    else b.warn(e instanceof ViewClashError || e instanceof ViewGoneError ? t("viewLost", { name }) : `“${name}” · ${kbErrorText(e)}`); // อยู่มุมมองอื่นแล้ว: ต้องบอกว่าของมุมมองไหน
+  };
+  const differs = bv.seen ? webDiffers(bv.seen, columns.some((x) => x.cards.some((k) => k.mirror))) : [];
+  const notes = [
+    bv.gaps.length ? t("viewGaps", { x: bv.gaps.map((g) => t(GAP_KEY[g])).join(" · ") }) : "",
+    differs.length ? t("viewWeb", { x: differs.map((k) => t(k === "mirror" ? "webMirror" : "webWords")).join(" · ") }) : "",
+    view?.team && bv.seen?.group === "due" ? t("viewWebDue") : "",
+  ].filter(Boolean);
 
   const act = (a: PickAction) => {
     if (a === "move") setSheet("move");
@@ -170,15 +216,14 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   const max = data?.maxMany ?? 0;
   const tooMany = ids.length > max;
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban/b/[boardId]", params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } }));
-  const canCreate = !!data?.can.create && !gone && columns.length > 0;
   const addCol = canCreate ? (columns.find((x) => x.id === addTo) ?? null) : null;
   const noRows = !lines.length;
   const showBar = active && ids.length > 0 && actions.length > 0 && !many && sheet !== "move";
   const fab = !active && fabShown({ canAdd: canCreate, panelOpen: panel.open, wide, sheetOpen: !!sheet || !!addCol || !!card.sheet });
-  const chip = (id: "group" | "sort", label: string) => (
-    <Pressable key={id} testID={`kanban.list.${id}`} onPress={() => setSheet(id)} accessibilityRole="button" style={styles.chipHit}>
-      <View style={[styles.chip, { backgroundColor: c.chip.bg }]}>
-        <Text style={[styles.chipT, { color: c.textDim }]} numberOfLines={1}>
+  const chip = (id: "group" | "sort" | "narrow", label: string, on = false) => (
+    <Pressable key={id} testID={`kanban.list.${id}`} onPress={() => setSheet(id === "narrow" ? "filter" : id)} accessibilityRole="button" style={styles.chipHit}>
+      <View style={[styles.chip, { backgroundColor: on ? c.accent : c.chip.bg }]}>
+        <Text style={[styles.chipT, { color: on ? c.onAccent : c.textDim }]} numberOfLines={1}>
           {label}
         </Text>
       </View>
@@ -216,7 +261,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
             right={
               data && !gone ? (
                 <>
-                  <PlainIconBtn testID="kanban.list.filter" icon="filter-lines" label={t("searchTitle")} onPress={() => router.push({ pathname: "/kanban/search", params: b.systemId ? { sys: b.systemId, board: boardId, name: data.name } : {} })} />
+                  <PlainIconBtn testID="kanban.list.filter" icon="search" label={t("searchTitle")} onPress={() => router.push({ pathname: "/kanban/search", params: b.systemId ? { sys: b.systemId, board: boardId, name: data.name } : {} })} />
                   <PlainIconBtn testID="kanban.list.menu" icon="more-horizontal" label={t("listMenu")} onPress={() => setSheet("menu")} />
                 </>
               ) : undefined
@@ -224,10 +269,25 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
           />
         )}
         {active || !data || gone ? null : (
-          <View style={styles.chips}>
-            {chip("group", t("groupBy", { x: t(word(GROUPS, opts.group)) }))}
-            {chip("sort", t("sortBy", { x: t(word(SORTS, opts.sort)) }))}
-          </View>
+          <>
+            {views?.length ? <Pills testID="kanban.list.view" value={view?.id ?? (bv.changed ? null : "all")} items={[{ key: "all", label: t("viewAll") }, ...views.map((v) => ({ key: v.id, label: v.name }))]} onChange={(k) => bv.use(views.find((v) => v.id === k) ?? null)} /> : null}
+            <ScrollView ref={chips} testID="kanban.list.chips" horizontal showsHorizontalScrollIndicator={false} onContentSizeChange={showFilter} onLayout={(e) => rowSized(e.nativeEvent.layout.width)} style={styles.chips} contentContainerStyle={styles.chipsIn}>
+              {chip("group", t("groupBy", { x: t(word(GROUPS, opts.group)) }))}
+              {chip("sort", t("sortBy", { x: t(word(SORTS, opts.sort)) }))}
+              {chip("narrow", filterWords ? t("filterOn", { x: filterWords }) : t("filter"), !!filterWords)}
+            </ScrollView>
+            {notes.length ? (
+              <Text testID="kanban.list.view-note" style={[styles.gaps, { color: c.textDim }]}>
+                {notes.join("\n")}
+              </Text>
+            ) : null}
+            {views && bv.changed ? (
+              <View style={styles.acts}>
+                <ViewAct testID="kanban.list.save-view" label={t("saveAsView")} onPress={() => setSheet("view")} />
+                {view && mayEditView(view, data.role) ? <ViewAct testID="kanban.list.update-view" label={t(bv.saving ? "saving" : "updateView")} off={bv.saving} onPress={() => void updateView()} /> : null}
+              </View>
+            ) : null}
+          </>
         )}
       </Animated.View>
       {!data ? (
@@ -236,6 +296,8 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
         <Animated.View style={[styles.root, col]}>
           <ShelvedNote board={{ id: boardId, name: data.name, systemId: b.systemId ?? "" }} restore={gone.restore} ctl={shelf} onRefresh={() => load()} />
         </Animated.View>
+      ) : only === null ? (
+        <View style={styles.state}>{filterError ? <KbLoadError testID="kanban.list.filter-error" fail={kbLoadFail(filterError)} onRetry={filterAgain} /> : <Loading testID="kanban.list.filtering" />}</View>
       ) : (
         <ListRows
           screen="list"
@@ -250,7 +312,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
           onHold={canPick ? hold : undefined}
           cover={wide ? BAR_GUESS.tablet : BAR_GUESS.phone}
           footer={canPick && !active ? <Text style={[styles.note, { color: c.textDim }]}>{t("pickHint")}</Text> : null}
-          empty={<Empty testID="kanban.list.empty" title={t(opts.done ? "listEmptyDone" : "listEmpty")} sub={opts.done ? undefined : t("listEmptySub")} />}
+          empty={only ? <Empty testID="kanban.list.no-match" icon="search" title={t("noMatch")} sub={t("noMatchSub")} /> : <Empty testID="kanban.list.empty" title={t(opts.done ? "listEmptyDone" : "listEmpty")} sub={opts.done ? undefined : t("listEmptySub")} />}
         />
       )}
       {fab ? <AddFab testID="kanban.list.add" label={t("addCard")} wide={wide} onPress={() => setAddTo((columns.find((x) => !x.isDoneColumn) ?? columns[0]!).id)} /> : null}
@@ -263,6 +325,8 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
     </>
   );
   const close = () => setSheet(null);
+  // "เฉพาะงานเสร็จ" (จากมุมมอง) ปิดแสดงงานเสร็จ = กลับไปแสดงงานค้าง
+  const flipDone = () => setOpts({ ...opts, done: !opts.done, narrow: { ...opts.narrow, doneOnly: false } });
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !panel.open && !active }} />
@@ -295,9 +359,25 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
         <H2>{data?.name ?? ""}</H2>
         <ScrollView style={styles.menu} showsVerticalScrollIndicator={false}>
           {canPick && !noRows ? <Opt testID="kanban.list.menu.pick" first title={t("pickMany")} onPress={() => (close(), enter())} /> : null}
-          <Opt testID="kanban.list.menu.done" first={!canPick || noRows} title={t("showDone")} right={<Toggle testID="kanban.list.menu.done-switch" label={t("showDone")} value={opts.done} onChange={() => setOpts({ ...opts, done: !opts.done })} />} onPress={() => setOpts({ ...opts, done: !opts.done })} />
+          <Opt testID="kanban.list.menu.done" first={!canPick || noRows} title={t("showDone")} right={<Toggle testID="kanban.list.menu.done-switch" label={t("showDone")} value={opts.done} onChange={flipDone} />} onPress={flipDone} />
+          {views?.length ? <Opt testID="kanban.list.menu.views" first={false} title={t("manageViews")} go onPress={() => (close(), router.push({ pathname: "/kanban/views/[boardId]", params: { boardId, sys: b.systemId ?? "" } }))} /> : null}
           <Opt testID="kanban.list.menu.summary" first={false} title={t("viewSummary")} go onPress={() => (close(), router.push({ pathname: "/kanban/summary/[boardId]", params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } }))} />
         </ScrollView>
+      </KbSheet>
+      <FilterSheet
+        open={sheet === "filter"}
+        narrow={opts.narrow}
+        words={{ who: said({ who: opts.narrow.who }), label: said({ label: opts.narrow.label }), column: said({ column: opts.narrow.column }) }}
+        scope={live ? { tenantId, systemId: live } : null}
+        boardId={boardId}
+        columns={columns}
+        me={user ? { userId: user.id, name: personName(user.name, user.id) } : null}
+        onChange={(narrow) => setOpts({ ...opts, narrow })}
+        onClose={close}
+      />
+      <KbSheet visible={sheet === "view" && !!views} testID="kanban.list.view-sheet" onClose={close}>
+        {/* op: views.create */}
+        <ViewSave team={data?.role === "ADMIN"} words={[t("groupBy", { x: t(word(GROUPS, opts.group)) }), t("sortBy", { x: t(word(SORTS, opts.sort)) }), filterWords ? t("filterOn", { x: filterWords }) : "", opts.done && !opts.narrow.doneOnly ? t("withDone") : ""].filter(Boolean).join(" · ")} onSave={(name, team) => bv.create(name, team, configOf(opts))} onClose={close} onLate={b.fail} />
       </KbSheet>
       <MoveSheet
         open={sheet === "move" && active}
@@ -323,7 +403,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
         }}
       />
       {data && b.systemId ? <ManySheets open={active ? many : null} ids={ids} data={data} store={store} scope={{ tenantId, systemId: b.systemId }} boardId={boardId} team={team ?? []} onBack={() => setMany(null)} onDone={leave} /> : null}
-      <AddCardSheet open={!!addCol} column={addCol} columns={columns} onColumn={setAddTo} onClose={() => setAddTo(null)} onSubmit={b.addCard} onLateError={b.fail} />
+      <AddCardSheet open={!!addCol} column={addCol} columns={columns} onColumn={setAddTo} onClose={() => setAddTo(null)} onSubmit={(col2, title, key) => b.addCard(col2, title, key).then(matchAgain)} onLateError={b.fail} templates={templates} onTemplate={b.fromTemplate} />
       {wide && open ? <CardSheets ctl={card} /> : null}
     </View>
   );
@@ -365,8 +445,11 @@ function PickBar({ title, note, rows, onHeight }: { title: string; /** เลื
 const styles = StyleSheet.create({
   root: { flex: 1 },
   state: { flex: 1, paddingHorizontal: 20 },
-  chips: { flexDirection: "row", flexWrap: "wrap", columnGap: 8, rowGap: 2, paddingHorizontal: 20, paddingTop: 11, marginBottom: 5 },
-  chipHit: { paddingVertical: 3, maxWidth: "100%" },
+  chips: { flexGrow: 0, marginTop: 11, marginBottom: 5 },
+  chipsIn: { paddingHorizontal: 20, gap: 8 },
+  gaps: { fontSize: 16, lineHeight: 23, paddingHorizontal: 20, paddingTop: 2, paddingBottom: 4 },
+  acts: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 20, marginTop: -4 },
+  chipHit: { paddingVertical: 3, maxWidth: 300 },
   chip: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },
   chipT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
   allHit: { height: 44, justifyContent: "center" },

@@ -237,6 +237,8 @@ export type CompanyListInput = {
   /** ตัวกรองฟิลด์ `f.{key}` (รูปแบบของ engine: "คำ" · "=ตรงตัว" · "a..b" · "true") */
   f?: Record<string, string>;
   includeArchived?: boolean | null;
+  /** native C2b ▸ เฉพาะที่เก็บถาวร (ชนะ includeArchived) ◂ */
+  archivedOnly?: boolean | null;
   sort?: CompanySort | null;
   page?: number | null;
   pageSize?: number | null;
