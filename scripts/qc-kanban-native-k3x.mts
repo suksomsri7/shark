@@ -256,6 +256,20 @@ try {
     } finally { pg.Client.prototype.query = was; }
     chk("NK3X-5.2", "เครื่องมือ MCP ของรายการแม่แบบยังไม่ประกาศในรุ่นนี้ (ทดสอบโดยติดชั่วคราว)", !PUBLISHED && typeof HR.hrCardsAmong === "function", PUBLISHED, "MINOR");
   });
+
+  // ═══ 6 ใครเข้าถึงแม่แบบของร้านได้ (พฤติกรรมเดิมของ main ที่ใบนี้ไม่เปลี่ยน — ขนาดของเรื่อง) ═══
+  await section("6", "ใครอ่านรายการแม่แบบและสร้างบอร์ดจากแม่แบบได้", async () => {
+    const row = await oldRow("ขอบเขต", [{ ...PLAIN_ROW, fromCardId: plain }]); const SYS2 = (await createSystem(T, "KANBAN", `บอร์ดงานสอง ${rand}`)).id as string;
+    await mkPerson("mgr", "MANAGER", {}); await mkPerson("one", "STAFF", { "kanban.card.comment": true }); await mkPerson("zero", "STAFF", {});
+    const kRead = await ak.createApiKey({ tenantId: T }, `${TAG} read`, { scopes: expandBundles(["kanban-read"]), systemId: SYS2, createdById: uid.owner }); KEY_IDS.push(kRead.id);
+    const at = async (n: string, sys: string, method = "GET", path = "/templates", body?: unknown, t = T) => { await cool(); const r: Response = await gw[method](new Request(`http://x/api/mobile/v1/kanban${path}`, { method, headers: { authorization: `Bearer ${tok[n]}`, "x-tenant-id": t, "x-shark-system": sys, "content-type": "application/json", ...(method === "GET" ? {} : { "idempotency-key": `${TAG}-${++seq}` }) }, body: body === undefined ? undefined : JSON.stringify(body) }), { params: Promise.resolve({ module: "kanban", path: path.split("/").filter(Boolean) }) }); const b = JSON.parse(await r.text()) as Any; return [r.status, Array.isArray(b.data) ? b.data.some((x: Any) => x.id === row.id) : false]; };
+    const see = { "ผู้ดู ระบบอื่นของร้านเดียวกัน": await at("lo", SYS2), "ผู้จัดการไม่มีสาขา": await at("mgr", SYS2), "มีคีย์ความเห็นอย่างเดียว": await at("one", SYS), ไม่มีคีย์บอร์ดงาน: await at("zero", SYS), คนละร้าน: await at("lo", SYSB, "GET", "/templates", undefined, TB) };
+    const rk = await v1.GET(new Request("http://x/api/v1/kanban/templates", { headers: { authorization: `Bearer ${kRead.rawKey}`, "x-shark-system": SYS2 } }), { params: Promise.resolve({ path: ["templates"] }) }); const kk = [rk.status, (await rk.text()).includes(row.id)];
+    const mk = { มีสิทธิ์สร้างบอร์ด: (await at("mk", SYS2, "POST", "/boards", { name: "ก", template: row.id }))[0], ผู้จัดการ: (await at("mgr", SYS2, "POST", "/boards", { name: "ข", template: row.id }))[0], ผู้ดู: (await at("lo", SYS, "POST", "/boards", { name: "ค", template: row.id }))[0], "ร้านอื่นใช้รหัสแม่แบบร้านนี้": await BT.createBoardFromTemplate({ ...BB, actorUserId: uid.owner }, ownA.actor, row.id, {}).then(() => "ได้", () => "ไม่ได้") };
+    console.log(`      อ่าน ${JSON.stringify(see)} · คีย์อ่านที่ผูกระบบอื่น ${JSON.stringify(kk)} · สร้าง ${JSON.stringify(mk)}`);
+    chk("NK3X-6.1", "อ่านได้: ทุกคนในร้านที่มี kanban.board.read ทุกระบบบอร์ดงานของร้าน ไม่ดูสาขา/สมาชิกบอร์ด · ไม่มีคีย์บอร์ดงาน = 403 · คนละร้าน = 403", same(see["ผู้ดู ระบบอื่นของร้านเดียวกัน"], [200, true]) && same(see.ผู้จัดการไม่มีสาขา, [200, true]) && see.ไม่มีคีย์บอร์ดงาน[0] === 403 && see.คนละร้าน[0] === 403 && same(kk, [200, true]), [see, kk], "MAJOR");
+    chk("NK3X-6.2", "สร้างบอร์ดจากแม่แบบได้: คนที่มี kanban.board.create และผู้จัดการ · ผู้ดู = 403 · ร้านอื่นใช้รหัสแม่แบบของร้านนี้ไม่ได้", mk.มีสิทธิ์สร้างบอร์ด === 200 && mk.ผู้จัดการ === 200 && mk.ผู้ดู === 403 && mk.ร้านอื่นใช้รหัสแม่แบบร้านนี้ === "ไม่ได้", mk, "MAJOR");
+  });
 } catch (e) {
   chk("NK3X-CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("k3x")).slice(0, 3).join(" ")}` : String(e));
 } finally {
