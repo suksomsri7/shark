@@ -4,6 +4,7 @@
 // 🔴 ผู้อ่านสวิตช์สองชั้นเพื่อลงมือจริงมีรายเดียว = `lockLiveSwitches` ข้างล่าง (เรียกจาก `lib/ai/immediate.ts` · B2d)
 
 import { prisma } from "@/lib/core/db";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { ApiError } from "@/lib/api/respond";
 import type { Prisma } from "@prisma/client";
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
@@ -84,7 +85,7 @@ export async function connectionsWithSwitch(tenantId: string, userId: string) {
   if (!role) return [];
   const rows = await listConnections(tenantId, { userId, role });
   const grants = await prisma.mcpOAuthGrant.findMany({ where: { tenantId, id: { in: rows.map((r) => r.id) } }, select: { id: true, userId: true, clientId: true, redirectHost: true, immediateAt: true } });
-  const people = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set(grants.map((g) => g.userId))] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name?.trim() || "คนในร้าน"])); // ไม่ส่งอีเมล (B2-R2 F8)
+  const people = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set(grants.map((g) => g.userId))] } }, select: { id: true, name: true } })).map((u) => [u.id, shownStaffName(u.name, "คนในร้าน")])); // ไม่ส่งอีเมล (B2-R2 F8)
   return rows.flatMap(({ clientName, ...r }) => {
     const g = grants.find((x) => x.id === r.id);
     if (!g) return []; // เพิ่งถูกลบ
