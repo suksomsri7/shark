@@ -8,8 +8,8 @@ import { commentFromEdit, commentToEdit } from "./richtext";
 
 /** was = ค่าบนการ์ดตอนเริ่มแก้ */
 export type Kept = { text: string; was: string };
-/** ที่พิมพ์ในช่องข้อมูลแล้วบันทึกไม่สำเร็จ · 🔴 `seen` = รุ่นที่ผู้ใช้เห็นตอนพิมพ์ ต้องเก็บคู่กัน: เปิดแผ่นใหม่แล้วจับรุ่นใหม่ = ทับของคนที่กรอกระหว่างนั้นเงียบ ๆ · `was` = ค่าที่เห็นตอนนั้น */
-export type KeptField = { text: string; seen: FieldSeen | undefined; was: FieldValue };
+/** ที่พิมพ์ในช่องข้อมูลแล้วบันทึกไม่สำเร็จ · 🔴 `seen` = รุ่นที่ผู้ใช้เห็นตอนพิมพ์ ต้องเก็บคู่กัน: เปิดแผ่นใหม่แล้วจับรุ่นใหม่ = ทับของคนที่กรอกระหว่างนั้นเงียบ ๆ */
+export type KeptField = { text: string; seen: FieldSeen | undefined };
 /** ค่าที่ส่งไปแล้วไม่รู้ผล · `from` = ค่าที่เห็นก่อนส่ง (รุ่นของช่องคิดจากค่า ⇒ ค่าเดียวกัน = รุ่นเดียวกัน) */
 export type Doubt = { from: FieldValue; value: FieldValue };
 /** key/listKey: คีย์กันซ้ำของครั้งก่อน — ใช้ต่อเมื่อไม่รู้ผล (อาจบันทึกไปแล้ว) */

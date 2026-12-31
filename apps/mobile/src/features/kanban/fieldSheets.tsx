@@ -53,25 +53,22 @@ function TypeField({ ctl, f, onClose }: Props) {
   const t = useKbT();
   const pad = useSheetPad();
   const [kept] = useState(() => ctl.keptField(f.id)); // ที่พิมพ์ไว้คราวก่อนแล้วบันทึกไม่สำเร็จ — ใช้รุ่นที่เห็นตอนพิมพ์ ไม่ใช่ตอนเปิดแผ่นนี้
-  const [was, setWas] = useState(kept ? kept.was : f.value); // คนอื่นแก้ระหว่างเปิดแผ่น: กดบันทึกโดยไม่ได้พิมพ์ต้องไม่ทับ
+  const [was] = useState(f.value); // คนอื่นแก้ระหว่างเปิดแผ่น: กดบันทึกโดยไม่ได้พิมพ์ต้องไม่ทับ
   const [seen, setSeen] = useState(() => (kept ? kept.seen : ctl.store?.seeField(f.id))); // รุ่นที่เห็นตอนเปิดแผ่น
   const [text, setText] = useState(kept?.text ?? editText(was));
   const [bad, setBad] = useState<KbKey | null>(null);
   const { busy, error, run } = useSubmit(onClose, ctl.fail);
   const number = f.kind === "NUMBER";
   // กดบันทึกแล้วยังไม่สำเร็จ แผ่นหายไม่ว่าเหตุใด (บอร์ดถูกเก็บ สิทธิ์หาย ผู้ใช้ปิด) = เก็บที่พิมพ์ไว้ แถวบนการ์ดบอก · ไม่เคยกดบันทึก = ทิ้ง
-  const last = useRef({ text, seen, was, sent: kept !== null, keep: ctl.keepField });
-  Object.assign(last.current, { text, seen, was });
+  const last = useRef({ text, seen, sent: kept !== null, keep: ctl.keepField });
+  Object.assign(last.current, { text, seen });
   last.current.keep = ctl.keepField;
-  useEffect(() => () => void (last.current.sent ? last.current.keep(f.id, { text: last.current.text, seen: last.current.seen, was: last.current.was }) : undefined), [f.id]);
+  useEffect(() => () => void (last.current.sent ? last.current.keep(f.id, { text: last.current.text, seen: last.current.seen }) : undefined), [f.id]);
   const send = (value: FieldValue) => {
     last.current.sent = true;
     void run(async () => {
       await ctl.store?.setField(f.id, value, true, seen).catch((e) => {
-        if (e instanceof FieldTakenError) {
-          setSeen(e.seen); // บอกของเขาแล้ว กดอีกครั้ง = ใช้ของเรา
-          setWas(e.now.value);
-        }
+        if (e instanceof FieldTakenError) setSeen(e.seen); // บอกของเขาแล้ว กดอีกครั้ง = ใช้ของเรา
         throw e;
       });
       last.current.sent = false;
