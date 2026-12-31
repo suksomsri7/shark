@@ -91,8 +91,8 @@ try {
   {
     const infos = ct.crmToolInfos() as Any[]; const names = new Set(infos.map((t) => t.name as string));
     const propsOf = (t: Any) => Object.keys(t.parameters.properties ?? {});
-    /** ประโยคที่อ้างความสามารถของตัวเอง: ตัดประโยคปฏิเสธและประโยคที่ชี้ไปเครื่องมืออื่น */
-    const claims = (t: Any) => String(op(t.opId).tool.hint ?? "").split(/(?<=[.;:])\s+/).filter((x) => !/\b(not|no|never|cannot|without)\b/i.test(x) && ![...x.matchAll(/crm_[a-z0-9_]+/g)].some((m) => m[0] !== t.name)).join(" ");
+    /** ประโยคที่อ้างความสามารถของตัวเอง: ตัดประโยคที่บอกว่าทำไม่ได้ และประโยคที่ชี้ไปเครื่องมืออื่น */
+    const claims = (t: Any) => String(op(t.opId).tool.hint ?? "").split(/(?<=[.;:])\s+/).filter((x) => !/\b(it does not|there is no|no tool|cannot|never|is not|not the)\b/i.test(x) && ![...x.matchAll(/crm_[a-z0-9_]+/g)].some((m) => m[0] !== t.name)).join(" ");
     /** คำในคำใบ้ → ช่องที่ต้องมีใน input (เครื่องมือเขียน) */
     const VOCAB: [RegExp, RegExp][] = [
       [/\bowner\b/i, /^(ownerUserId|userId)$/], [/\baddress\b/i, /address/i], [/\bon a channel\b|\bper channel\b/i, /channel/i], [/\blifecycle\b/i, /lifecycle/i],
