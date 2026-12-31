@@ -484,6 +484,13 @@ function need(a: MemberActor, key: string): void {
   if (!crmCan(a, key)) throw fail("FORBIDDEN", crmForbiddenMessage(key));
 }
 
+// native C2b ▸ คีย์ของคำสั่งบันทึก/ปิดกิจกรรม — คำสั่งและธง `activityRights` อ่านจากที่เดียวกัน ◂
+const ACTIVITY_KEY = { create: "crm.activity.create", complete: "crm.activity.complete" } as const;
+/** คนนี้บันทึกกิจกรรม / ปิดกิจกรรมที่มองเห็นแล้วได้ไหม (เฉพาะเหตุสิทธิ์) */
+export function activityRights(a: MemberActor): { create: boolean; complete: boolean } {
+  return { create: crmCan(a, ACTIVITY_KEY.create), complete: crmCan(a, ACTIVITY_KEY.complete) };
+}
+
 function hasCrmAccess(a: MemberActor): boolean {
   if (a.role === "OWNER" || a.role === "MANAGER") return true;
   return Object.entries(a.permissions ?? {}).some(([k, v]) => v === true && (k === "crm.*" || k.startsWith("crm.")));
@@ -642,7 +649,7 @@ export async function logActivity(ctx: ActivitiesCtx, actor: MemberActor, input:
     try {
       // มติผู้คุมงาน C1.6 S1: หาเป้าหมายใหม่ทุกรอบ — รอบก่อนเจอบริษัท/ผู้ติดต่อเปลี่ยนระหว่างรอล็อก ⇒ รอบนี้ล็อกตัวใหม่
       const pre = await resolveTargets(ctx, a, input ?? {});
-      need(a, "crm.activity.create");
+      need(a, ACTIVITY_KEY.create);
       const out = await prisma.$transaction(async (tx) => {
         // CRM C3.7 ▸ กุญแจกันซ้ำของผู้เรียก: ล็อกก่อนแถวใด ๆ แล้วหาแถวเดิมใต้ล็อก (READ COMMITTED — เห็นของที่ commit ก่อนได้ล็อก) ◂
         if (sourceRef) {
@@ -737,7 +744,7 @@ export async function completeActivity(ctx: ActivitiesCtx, actor: MemberActor, i
   const { a, settings } = await enter(ctx, actor);
   const row = await loadActivity(ctx, a, id);
   // มติผู้คุมงาน C1.6 S5: ปิดงานได้ทุกคนที่เห็นกิจกรรม **และ** มีสิทธิ์ crm.activity.complete
-  if (!canDo(a, "crm.activity.complete")) throw fail("FORBIDDEN", "บัญชีนี้ยังไม่ได้รับสิทธิ์ปิดกิจกรรม — ขอให้เจ้าของร้านเปิดสิทธิ์ให้");
+  if (!canDo(a, ACTIVITY_KEY.complete)) throw fail("FORBIDDEN", "บัญชีนี้ยังไม่ได้รับสิทธิ์ปิดกิจกรรม — ขอให้เจ้าของร้านเปิดสิทธิ์ให้");
   const outcome = opts?.outcome ? parseOutcome(opts.outcome, row.type as ActivityType, settings) : null;
   const done = await prisma.$transaction((tx) => completeInTx(tx, ctx, row.id, a.userId, outcome), TX_OPTS);
   // AUDIT-CLASS X9: แถว audit ทุกครั้งที่คำสั่งสำเร็จ (ปิดแล้วอยู่ก่อน = บันทึกว่าเป็น no-op)
@@ -954,6 +961,26 @@ export async function listActivities(ctx: ActivitiesCtx, actor: MemberActor, inp
   const page = rows.slice(0, pageSize);
   const last = page[page.length - 1];
   return { items: await enrich(ctx, a, page), nextCursor: rows.length > pageSize && last ? encodeCursor(last[key], last.id) : null };
+}
+
+export type NextActivity = { id: string; type: ActivityType; title: string; at: string };
+const NEXT_SCAN_MAX = 5_000;
+/** native C2b ▸ งาน/นัดที่ค้างอยู่และกำหนดเร็วที่สุดของแต่ละดีล เท่าที่ actor เห็น (รวมที่เลยกำหนด · ไม่มีกำหนด = ไม่นับ · โน้ตไม่ใช่งาน) ◂ */
+export async function nextOfDeals(ctx: ActivitiesCtx, actor: MemberActor, dealIds: readonly string[]): Promise<Map<string, NextActivity>> {
+  const out = new Map<string, NextActivity>();
+  if (dealIds.length === 0) return out;
+  const { a } = await enter(ctx, actor);
+  const rows = await prisma.crmActivity.findMany({
+    where: { AND: [await activityWhere(ctx, a), { dealId: { in: [...dealIds] } }, statusFilter("pending", Date.now()), { OR: [{ dueAt: { not: null } }, { startAt: { not: null } }] }] },
+    select: { id: true, type: true, title: true, dealId: true, dueAt: true, startAt: true },
+    orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { startAt: "asc" }, { id: "asc" }],
+    take: NEXT_SCAN_MAX,
+  });
+  for (const r of rows) {
+    const at = (r.dueAt ?? r.startAt)!.toISOString();
+    if (at < (out.get(r.dealId!)?.at ?? "~")) out.set(r.dealId!, { id: r.id, type: r.type as ActivityType, title: r.title, at });
+  }
+  return out;
 }
 
 type SortKey = "dueAt" | "doneAt" | "createdAt";

@@ -28,12 +28,13 @@ import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อคว�
 import { z } from "zod";
 import type { AutomationRule, AutomationRun, Prisma } from "@prisma/client";
 import { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
+import { isSafeUserMessage } from "@/lib/core/errors";
 import { logOps } from "@/lib/core/ops";
 // 🔴 เส้น `kanban→approval` — Fable อนุมัติล่วงหน้าใน ledger/KANBAN-RUN.md (ท้าย §K3.2) สำหรับ K2.9
 //    (การกระทำ `open_approval`) · อยู่ใน `ALLOWED_EDGES` ของ `scripts/fitness.mts` แล้ว
 import { submitForApproval } from "@/lib/modules/approval/service";
-import { outboundFetch, redirectWarning, webhookSaveProblem } from "@/lib/webhooks/service";
-import { KanbanForbiddenError, KanbanNotFoundError } from "./access";
+import { OutboundBlockedError, outboundFetch, redirectWarning, webhookSaveProblem } from "@/lib/webhooks/service";
+import { KanbanBoardArchivedError, KanbanForbiddenError, KanbanNotFoundError } from "./access";
 import { decodeCursor, encodeCursor, olderThan } from "./activity";
 import { logActivity } from "./activity-log";
 import { archiveCard, setCardAssignees, updateCardFields } from "./cards";
@@ -1190,6 +1191,20 @@ async function readTarget(scope: RunScope, to: { boardId: string; columnId?: str
   return { board, named: false, column: first ? { id: first, status: "ACTIVE" } : null };
 }
 
+const STEP_BROKE_TH = "ระบบขัดข้องระหว่างทำขั้นนี้ — ตรวจงานก่อนสั่งซ้ำ";
+const HOOK_BROKE_TH = "ติดต่อปลายทางไม่สำเร็จ หรือปลายทางไม่ตอบในเวลาที่กำหนด";
+
+/**
+ * เหตุที่ขั้นล้ม เฉพาะที่เป็นข้อความของเราเอง — `null` = error ของระบบ (ฐาน/เครือข่าย/โค้ดพัง) ซึ่งอาจมีชื่อตาราง ค่า หรือชื่อการ์ด (K3r)
+ * ดูที่**ชนิด**ก่อน: ชนิดของโมดูล/ด่านปลายทาง หรือ `Error` เปล่าที่โมดูลของเราโยน · Prisma, TypeError, DOMException ฯลฯ มีชนิดของตัวเอง = ไม่ผ่านแม้มีคำไทยปน
+ * แล้วจึงดูรูป: ขึ้นต้นด้วยอักษรไทย บรรทัดเดียว ไม่มี backtick (`Error` เปล่าจากไลบรารีขึ้นต้นด้วยอังกฤษ)
+ */
+function ownReason(e: unknown): string | null {
+  if (!(e instanceof Error)) return null;
+  const ours = Object.getPrototypeOf(e) === Error.prototype || e instanceof KanbanNotFoundError || e instanceof KanbanForbiddenError || e instanceof KanbanBoardArchivedError || e instanceof OutboundBlockedError;
+  return ours && isSafeUserMessage(e.message) && /^[฀-๿]/.test(e.message) && !/[\r\n`]/.test(e.message) ? e.message : null;
+}
+
 /**
  * ลงมือทำทั้งชุดตามลำดับ + บันทึก `AutomationRun` 1 แถวต่อการทำงาน 1 ครั้ง · `skipped` = ขั้นแจ้งเตือนที่ไม่มีผู้รับ (`StepSkipped`) ไม่ทำให้รอบล้ม
  * 🔴 D21: การกระทำที่ k ล้ม = **หยุด** (ไม่ทำที่เหลือ · ไม่ลองใหม่อัตโนมัติ) แล้วบันทึก FAILED
@@ -1201,20 +1216,23 @@ async function executeActions(
   card: RuleCard | null,
   deps?: AutomationDepsK,
   detailPrefix?: string,
-): Promise<{ status: "OK" | "FAILED"; skipped: SkippedStep[] }> {
+): Promise<{ status: "OK" | "FAILED"; skipped: SkippedStep[]; detail: string | null }> {
   const prefix = detailPrefix ? `${detailPrefix} · ` : "";
   const skipped: SkippedStep[] = [];
   const skippedText = () => skipped.map((x) => `${SKIPPED_TH}${x.step} (${actionKindLabel(actions[x.step - 1]!)}): ${x.reason}`).join(" · ");
-  const fail = async (i: number, e: unknown, after = ""): Promise<{ status: "FAILED"; skipped: SkippedStep[] }> => {
+  const fail = async (i: number, e: unknown, after = ""): Promise<{ status: "FAILED"; skipped: SkippedStep[]; detail: string }> => {
     // 🔴 แอปกับ `buttonStepMessage` อ่านรูปนี้จากหัวข้อความ — ห้ามเปลี่ยน · ขั้นที่ข้ามต่อท้ายแค่เลขขั้น (แอปไม่แสดงเหตุที่ยาวเกิน 140 ตัว)
     const passed = skipped.length ? ` · ${SKIPPED_TH}${skipped.map((x) => x.step).join(", ")}` : "";
     const action = actions[i]!;
-    const why = `${e instanceof Error ? e.message : String(e)}${after}`;
+    // 🔴 K3r: ประวัติและคำตอบของปุ่มมีแต่ข้อความของเรา — error ดิบเหลือแค่ชนิด ในบันทึกของระบบ
+    const own = ownReason(e);
+    if (own === null) await logOps("WARN", "kanban.automation", "ขั้นของกฎล้มเพราะระบบขัดข้อง", { tenantId: scope.tenantId, detail: `rule ${scope.ruleId} · step ${i + 1} (${action.type}) · ${errKind(e)}` });
+    const why = `${own ?? (action.type === "webhook" ? HOOK_BROKE_TH : STEP_BROKE_TH)}${after}`;
     const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(action)}): ${why}`.slice(0, 500 - passed.length);
     await prisma.automationRun
       .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "FAILED", detail: detail + passed, boardId: scope.boardId, cardId: card?.id ?? null } })
       .catch(() => {});
-    return { status: "FAILED", skipped };
+    return { status: "FAILED", skipped, detail: detail + passed };
   };
   for (const [i, action] of actions.entries()) {
     if (action.type !== "create_card") continue;
@@ -1244,7 +1262,7 @@ async function executeActions(
   await prisma.automationRun
     .create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, status: "OK", detail, boardId: scope.boardId, cardId: card?.id ?? null } })
     .catch(() => {});
-  return { status: "OK", skipped };
+  return { status: "OK", skipped, detail };
 }
 
 async function scopeOfRule(rule: AutomationRule & { boardId: string }, actorUserId: string | null, actor: KanbanActor): Promise<RunScope | null> {
@@ -1521,11 +1539,9 @@ export async function runButton(
   if (await overQuota(scope.tenantId, scope.boardId, scope.boardName, new Date())) {
     throw limitError(`บอร์ดนี้ใช้โควตากฎอัตโนมัติครบ ${KANBAN_LIMITS.automationRunsPerMonth} ครั้งของเดือนนี้แล้ว`);
   }
-  const { status, skipped } = await executeActions(scope, readActions(rule.actions), card, undefined);
-  if (status === "FAILED") {
-    const last = await prisma.automationRun.findFirst({ where: { ruleId: rule.id }, orderBy: { createdAt: "desc" }, select: { detail: true } });
-    throw new Error(last?.detail ?? "ทำรายการของปุ่มนี้ไม่สำเร็จ");
-  }
+  const { status, skipped, detail } = await executeActions(scope, readActions(rule.actions), card, undefined);
+  // เหตุของการกดครั้งนี้เอง ไม่อ่านแถวล่าสุดของกฎ (K3r): เขียนประวัติไม่ได้หรือมีคนกดพร้อมกัน = ได้เหตุของรอบอื่น
+  if (status === "FAILED") throw new Error(detail ?? "ทำรายการของปุ่มนี้ไม่สำเร็จ");
   return { ok: true, skipped };
 }
 

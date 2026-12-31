@@ -38,7 +38,7 @@ type Tx = Prisma.TransactionClient;
 type Db = typeof prisma | Tx;
 
 const NOT_FOUND_MSG = "ไม่พบผู้ติดต่อนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่คนละระบบ) — รีเฟรชหน้าแล้วลองใหม่";
-const fail = (code: ContactsError["code"], message: string) => new ContactsError(code, message);
+const fail = (code: ContactsError["code"], message: string, extra: { current?: string } = {}) => new ContactsError(code, message, extra);
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 /** ช่องที่ canContact / current ต้องรู้ (รับแถวเต็มของ CrmContact หรือส่วนย่อยที่มีคอลัมน์เหล่านี้) */
@@ -102,6 +102,27 @@ function consentChannel(raw: unknown): string {
   return def.key;
 }
 
+/**
+ * native C2b ▸ คนนี้ตั้งความยินยอมของผู้ติดต่อคนนี้ได้ไหม (เฉพาะเหตุสิทธิ์) — ผูกสมาชิก = สิทธิ์ของโมดูลสมาชิก (คีย์ที่ `setConsent` ของสมาชิกตรวจ) ·
+ *   คีย์ API ของ CRM แตะความยินยอมของสมาชิกไม่ได้ (`crmOnly` ใน `set`) ◂
+ */
+export async function mayConsent(actor: MemberActor, memberLinked: boolean, crmOnly: boolean): Promise<boolean> {
+  if (!memberLinked) return true;
+  if (crmOnly) return false;
+  return (await memberFacade()).hasMemberPerm(actor, "member.customer.update");
+}
+
+/** native C2b ▸ สถานะที่ผู้กดเห็นตอนกด (`at` = เวลาของแถวล่าสุด — แยกคำขอเก่าที่ค้างในเครือข่ายออกจากค่าที่บังเอิญเท่ากัน) ◂ */
+export type ConsentExpected = { granted: boolean | null; at?: string | null };
+/** ไม่ตรง = CONFLICT พร้อมสถานะปัจจุบัน (ยังไม่เขียนอะไร) · ผู้กดที่ไม่มีสิทธิ์เห็นเวลาของสมาชิกได้ `at: null` ⇒ เทียบแค่ค่า */
+function assertConsentAsSeen(cur: { granted: boolean | null; at: Date | null } | undefined, seen: ConsentExpected): void {
+  const granted = cur?.granted ?? null;
+  const atKnown = seen.at !== undefined && !(seen.at === null && granted !== null);
+  if (granted === seen.granted && (!atKnown || (cur?.at?.getTime() ?? null) === (seen.at ? new Date(seen.at).getTime() : null))) return;
+  const [current, th] = granted === null ? ["none", "ยังไม่เคยบันทึก"] : granted ? ["granted", "ยินยอม"] : ["withdrawn", "ไม่ยินยอม"];
+  throw fail("CONFLICT", `ความยินยอมช่องทางนี้เพิ่งถูกบันทึกจากที่อื่น ตอนนี้คือ "${th}" ระบบจึงยังไม่บันทึก — ดูสถานะล่าสุดแล้วเลือกอีกครั้ง`, { current });
+}
+
 function consentSource(raw: unknown): ContactConsentSource {
   const s = String(raw ?? "STAFF").trim().toUpperCase() || "STAFF";
   if (!(CONSENT_SOURCES as readonly string[]).includes(s)) throw fail("VALIDATION", `ที่มาของความยินยอม "${s.slice(0, 30)}" ยังไม่อยู่ในรายการของระบบ`);
@@ -156,8 +177,8 @@ export async function set(
   contactId: string,
   input: { channel: string; granted: boolean; source?: string | null; note?: string | null },
   /** `crmOnly` = ผู้เรียกแตะความยินยอมของสมาชิกไม่ได้ (คีย์ API ของ CRM) — ตัดสินใต้ล็อกแถวผู้ติดต่อ */
-  opts: { ifChanged?: boolean; crmOnly?: boolean } = {},
-): Promise<{ channel: string; granted: boolean; via: "CRM" | "MEMBER"; unchanged?: true }> {
+  opts: { ifChanged?: boolean; crmOnly?: boolean; expected?: ConsentExpected | null } = {},
+): Promise<{ channel: string; granted: boolean; via: "CRM" | "MEMBER"; unchanged?: true; at?: Date | null }> {
   const channel = consentChannel(input?.channel);
   const source = consentSource(input?.source);
   const granted = input?.granted === true;
@@ -165,37 +186,45 @@ export async function set(
   const contact = await loadContact(ctx, actor, contactId);
   if (contact.mergedIntoId) throw fail("VALIDATION", "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — บันทึกความยินยอมที่ผู้ติดต่อที่เก็บไว้แทน");
   const ifChanged = opts?.ifChanged === true;
+  const expected = opts?.expected ?? null;
+  const memberInTx = ifChanged || expected !== null; // native C2b ▸ `expected` ต้องอ่าน-เทียบ-เขียนฝั่งสมาชิกใน tx เดียวด้วย ◂
   // S4: ระบบสมาชิกหาไว้ก่อนเปิด tx (ไม่เปิด connection ที่สองระหว่างถือล็อก — กติกาเดียวกับ revokeOnMember)
-  const preMemberSys = ifChanged && contact.memberCustomerId ? await memberSystemOf(ctx.tenantId, contact.memberCustomerId) : null;
+  const preMemberSys = memberInTx && contact.memberCustomerId ? await memberSystemOf(ctx.tenantId, contact.memberCustomerId) : null;
   const mctxOf = (systemId: string) => ({ tenantId: ctx.tenantId, systemId, actorUserId: ctx.actorUserId ?? actor.userId ?? null });
 
-  const decided = await prisma.$transaction(async (tx): Promise<{ member: string | null; unchanged?: true; memberWritten?: string }> => {
+  const decided = await prisma.$transaction(async (tx): Promise<{ member: string | null; unchanged?: true; memberWritten?: string; at?: Date | null }> => {
     await tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${contact.id} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
     const pre = await tx.crmContact.findFirst({ where: { id: contact.id, tenantId: ctx.tenantId, systemId: contact.systemId }, select: { memberCustomerId: true, mergedIntoId: true } });
     if (!pre) throw fail("NOT_FOUND", NOT_FOUND_MSG);
     if (pre.mergedIntoId) throw fail("VALIDATION", "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — บันทึกความยินยอมที่ผู้ติดต่อที่เก็บไว้แทน");
     if (pre.memberCustomerId && opts?.crmOnly) throw fail("FORBIDDEN", "ลูกค้าคนนี้เป็นสมาชิกของร้าน — คีย์ API ของ CRM ตั้งความยินยอมของสมาชิกไม่ได้ ใช้คีย์ของระบบสมาชิก");
-    if (pre.memberCustomerId && ifChanged) {
+    if (pre.memberCustomerId && memberInTx) {
       // CRM C5.4-D r3 ▸ R2-N5 (มติผู้คุมงาน): ผู้ติดต่อเพิ่งถูกผูกสมาชิก (หรือเปลี่ยนสมาชิก) ระหว่างที่อ่านไว้กับตอนล็อก = สถานะชั่วคราว
       //   ⇒ โยน error ที่ไม่มีรหัส (ผู้เรียกลองใหม่ได้ — webhook ตอบ 500 ให้ผู้ให้บริการยิงซ้ำ แล้วรอบนั้นเห็นการผูกครบ) ไม่ใช่ CONFLICT
       //   ถาวรที่ทำให้การถอนความยินยอมถูกข้ามเงียบ ๆ · สมาชิกที่ผูกไว้แต่หาไม่เจอจริง ๆ ยังเป็น CONFLICT เหมือนเดิม ◂
       if (pre.memberCustomerId !== contact.memberCustomerId) {
+        if (expected) throw fail("CONFLICT", "ผู้ติดต่อนี้เพิ่งถูกผูกกับสมาชิกระหว่างบันทึก — รีเฟรชหน้าแล้วลองอีกครั้ง");
         throw new Error("ผู้ติดต่อนี้เพิ่งถูกผูกกับสมาชิกระหว่างบันทึกความยินยอม — ระบบจะบันทึกใหม่อีกครั้งอัตโนมัติ");
       }
       const sysId = preMemberSys?.systemId ?? null;
       if (!sysId) throw fail("CONFLICT", "ผู้ติดต่อนี้ผูกกับสมาชิกที่ไม่พบในระบบสมาชิกแล้ว — ตรวจการผูกสมาชิกก่อนบันทึกความยินยอม");
+      let savedAt: Date | null = null;
       try {
         const m = await memberFacade();
         const cur = (await m.getConsents(mctxOf(sysId), pre.memberCustomerId, tx)).find((r) => r.channel === channel);
-        if (cur && cur.granted === granted) return { member: null, unchanged: true };
-        await m.setConsent(mctxOf(sysId), actor, pre.memberCustomerId, { channel, granted, source: memberSource(source) }, tx);
+        if (expected) assertConsentAsSeen(cur ? { granted: cur.granted, at: cur.grantedAt ?? cur.revokedAt } : undefined, expected);
+        if (ifChanged && cur && cur.granted === granted) return { member: null, unchanged: true };
+        const saved = await m.setConsent(mctxOf(sysId), actor, pre.memberCustomerId, { channel, granted, source: memberSource(source) }, tx);
+        savedAt = saved.grantedAt ?? saved.revokedAt;
       } catch (e) {
         throw memberError(e);
       }
-      return { member: null, memberWritten: pre.memberCustomerId };
+      return { member: null, memberWritten: pre.memberCustomerId, at: savedAt };
     }
     if (pre.memberCustomerId) return { member: pre.memberCustomerId };
+    if (expected) assertConsentAsSeen((await latestCrmStates(tx, ctx.tenantId, contact.id)).get(channel), expected);
     if (ifChanged && (await latestCrmStates(tx, ctx.tenantId, contact.id)).get(channel)?.granted === granted) return { member: null, unchanged: true };
+    const at = new Date();
     await tx.crmContactConsent.create({
       data: {
         tenantId: ctx.tenantId,
@@ -207,7 +236,7 @@ export async function set(
         note,
         createdById: ctx.actorUserId ?? null,
         // เวลาหลังได้ล็อกแถว (ไม่ใช้ now() ของ Postgres = เวลาเริ่ม tx) ⇒ ลำดับประวัติตรงลำดับที่บันทึกจริง
-        createdAt: new Date(),
+        createdAt: at,
       },
     });
     // AUDIT-CLASS X4: event ใน tx ของการเขียน · key `crm.contact.updated#<id>#<seq>` (R-C.8) · payload id/คีย์ล้วน
@@ -218,7 +247,7 @@ export async function set(
       idempotencyKey: `crm.contact.updated#${contact.id}#${randomUUID().replace(/-/g, "")}`,
       payload: { contactId: contact.id, changedKeys: ["consent"], channel },
     });
-    return { member: null as string | null };
+    return { member: null as string | null, at };
   });
 
   if (decided.unchanged) return { channel, granted, via: contact.memberCustomerId ? "MEMBER" : "CRM", unchanged: true };
@@ -231,13 +260,14 @@ export async function set(
       targetId: decided.memberWritten,
       after: { channel, granted, source: memberSource(source) },
     });
-    return { channel, granted, via: "MEMBER" };
+    return { channel, granted, via: "MEMBER", at: decided.at };
   }
   if (decided.member) {
     const sys = await memberSystemOf(ctx.tenantId, decided.member);
     if (!sys) throw fail("CONFLICT", "ผู้ติดต่อนี้ผูกกับสมาชิกที่ไม่พบในระบบสมาชิกแล้ว — ตรวจการผูกสมาชิกก่อนบันทึกความยินยอม");
+    let saved: { grantedAt: Date | null; revokedAt: Date | null };
     try {
-      await (await memberFacade()).setConsent(
+      saved = await (await memberFacade()).setConsent(
         { tenantId: ctx.tenantId, systemId: sys.systemId, actorUserId: ctx.actorUserId ?? actor.userId ?? null },
         actor,
         decided.member,
@@ -246,7 +276,7 @@ export async function set(
     } catch (e) {
       throw memberError(e);
     }
-    return { channel, granted, via: "MEMBER" };
+    return { channel, granted, via: "MEMBER", at: saved.grantedAt ?? saved.revokedAt };
   }
   await writeAudit({
     tenantId: ctx.tenantId,
@@ -256,7 +286,14 @@ export async function set(
     targetId: contact.id,
     after: { channel, granted, source },
   });
-  return { channel, granted, via: "CRM" };
+  return { channel, granted, via: "CRM", at: decided.at };
+}
+
+/** native C2b ▸ การขอรับ/ไม่รับข่าวสารครั้งล่าสุด (แถวช่องทางเทียม MARKETING ที่ setOptOut เพิ่มทุกครั้ง) — null = ไม่เคยบันทึก · `granted` = รับข่าวสารได้ ◂ */
+export async function latestMarketing(ctx: ConsentsCtx, actor: MemberActor, contactId: string): Promise<{ granted: boolean; source: string; at: Date } | null> {
+  const contact = await loadContact(ctx, actor, contactId);
+  const r = await prisma.crmContactConsent.findFirst({ where: { tenantId: ctx.tenantId, contactId: contact.id, channel: OPT_OUT_CHANNEL }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { granted: true, source: true, createdAt: true } });
+  return r ? { granted: r.granted, source: r.source, at: r.createdAt } : null;
 }
 
 /**
@@ -288,7 +325,8 @@ export async function revokeOnMember(
   actor: MemberActor,
   customerId: string,
   channels: readonly string[],
-  opts: { tx?: Tx; memberSystemId?: string | null } = {},
+  /** `source` (native C2b) = ที่มาที่บันทึกฝั่งสมาชิก — ไม่ส่ง = STAFF */
+  opts: { tx?: Tx; memberSystemId?: string | null; source?: ContactConsentSource } = {},
 ): Promise<{ revoked: string[]; failed: string[] }> {
   const want = [...new Set(channels)].filter((c) => getChannel(c)?.canConsent);
   if (want.length === 0) return { revoked: [], failed: [] };
@@ -300,17 +338,18 @@ export async function revokeOnMember(
   const m = await memberFacade();
   const mctx = { tenantId: ctx.tenantId, systemId, actorUserId: ctx.actorUserId ?? actor.userId ?? null };
   const current = new Map((await m.getConsents(mctx, customerId, opts.tx)).map((r) => [r.channel, r.granted]));
+  const source = memberSource(opts.source ?? "STAFF");
   const revoked: string[] = [];
   const failed: string[] = [];
   for (const channel of want) {
     if (current.get(channel) === false) continue;
     if (opts.tx) {
-      await m.setConsent(mctx, actor, customerId, { channel, granted: false, source: "STAFF" }, opts.tx);
+      await m.setConsent(mctx, actor, customerId, { channel, granted: false, source }, opts.tx);
       revoked.push(channel);
       continue;
     }
     try {
-      await m.setConsent(mctx, actor, customerId, { channel, granted: false, source: "STAFF" });
+      await m.setConsent(mctx, actor, customerId, { channel, granted: false, source });
       revoked.push(channel);
     } catch {
       failed.push(channel);

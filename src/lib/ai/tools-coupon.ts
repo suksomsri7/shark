@@ -5,9 +5,11 @@
 //   ⇒ tool-access.ts แถว OPEN · ทุก query ผูก tenantId + systemId ของระบบ COUPON ของร้านนี้
 //   (หมายเหตุ: REST ของสมาชิก `coupons.list` ใช้คีย์ member.promo.manage — คนละประตูกับหน้าเว็บ ดูรายงานใบงาน)
 //   โค้ดเฉพาะคน (perMemberCode) = สิทธิ์ของลูกค้ารายคน ⇒ ไม่แสดงในรายการเว้นแต่ขอ (includePersonal) และมีสิทธิ์ — หน้าเว็บก็ปิดโค้ดไว้ (coupon/ui.tsx)
+//   🔴 แม้มีสิทธิ์ AI ก็ได้โค้ดเฉพาะคนแบบปิดบัง (ใครถือก็ใช้แทนส่วนลดได้) — ทำงานต่อด้วย couponId · คนดูโค้ดเต็มในแอป/เว็บเหมือนเดิม
 
 import { prisma } from "@/lib/core/db";
 import { aiActorMembership, aiActorUserId } from "./actor";
+import { maskPersonalCode } from "./proposals-batch-b";
 import { membershipCan } from "./tool-access";
 import type { AiTool, ToolCtx } from "./tools";
 import { baht, bkkDateTime, clampInt, json, readTool, str } from "./tools-read-kit";
@@ -34,12 +36,18 @@ export async function couponSystems(ctx: ToolCtx, systemId: string) {
   return prisma.appSystem.findMany({ where: { tenantId: ctx.tenantId, type: "COUPON", ...(systemId ? { id: systemId } : {}) }, orderBy: { createdAt: "asc" }, select: { id: true, name: true }, take: 10 });
 }
 
+/** คำค้นตรงกับคูปองไหม (q ตัวพิมพ์เล็กแล้ว) — โค้ดเฉพาะคนต้องส่งมาเต็มโค้ด (ค้นบางส่วน = ไล่เดาตัวที่ปิดบังทีละตัวได้) */
+export function couponMatches(c: { code: string; name: string; perMemberCode: boolean }, q: string): boolean {
+  const code = c.code.toLowerCase();
+  return !q || (c.perMemberCode ? code === q : code.includes(q)) || c.name.toLowerCase().includes(q);
+}
+
 type CouponRow = Awaited<ReturnType<Awaited<ReturnType<typeof svc>>["listCoupons"]>>[number];
-function couponOut(c: CouponRow, now: Date) {
+export function couponOut(c: CouponRow, now: Date) {
   const state = !c.active ? "ปิดใช้" : c.endAt && c.endAt < now ? "หมดอายุ" : c.startAt && c.startAt > now ? "ยังไม่เริ่ม" : c.usageLimit != null && c.usedCount >= c.usageLimit ? "ใช้ครบแล้ว" : "ใช้ได้";
   return {
     couponId: c.id,
-    โค้ด: c.code,
+    โค้ด: maskPersonalCode(c.code, c.perMemberCode),
     ชื่อ: c.name,
     ส่วนลด: c.type === "PERCENT" ? `${c.percent ?? 0}%${c.maxDiscountSatang != null ? ` สูงสุด ${baht(c.maxDiscountSatang)} บาท` : ""}` : `${baht(c.valueSatang ?? 0)} บาท`,
     สถานะ: state,
@@ -56,12 +64,12 @@ function couponOut(c: CouponRow, now: Date) {
 const list = readTool(
   {
     name: "coupon_list",
-    description: "Discount coupons (รายการคูปอง): code, name, discount, status (usable / off / expired / not started / used up), uses and limits, validity window. Personal one-person codes are left out unless includePersonal and you may manage member promotions (otherwise only their count is given). Default 30, max 50.",
+    description: "Discount coupons (รายการคูปอง): code, name, discount, status (usable / off / expired / not started / used up), uses and limits, validity window. Personal one-person codes are left out unless includePersonal and you may manage member promotions (otherwise only their count is given); their code comes partly hidden, use couponId. Default 30, max 50.",
     parameters: {
       type: "object",
       properties: {
         activeOnly: { type: "boolean", description: "Only switched-on coupons." },
-        q: { type: "string", description: "Part of the code or name." },
+        q: { type: "string", description: "Part of the code or name. A personal code matches only when complete." },
         includePersonal: { type: "boolean", description: "Also list one-person codes issued to members." },
         systemId: SYSTEM_ARG,
         limit: { type: "integer", minimum: 1, maximum: 50 },
@@ -87,7 +95,7 @@ const list = readTool(
           personal += 1;
           continue;
         }
-        if (q && !c.code.toLowerCase().includes(q) && !c.name.toLowerCase().includes(q)) continue;
+        if (!couponMatches(c, q)) continue;
         rows.push(c);
       }
     }
@@ -101,7 +109,7 @@ const list = readTool(
 const get = readTool(
   {
     name: "coupon_get",
-    description: "One coupon in full by code or id (รายละเอียดคูปอง): discount rule, minimum spend, cap, limits, uses, validity window, branches it is limited to, wallet/stacking flags.",
+    description: "One coupon in full by code or id (รายละเอียดคูปอง): discount rule, minimum spend, cap, limits, uses, validity window, branches it is limited to, wallet/stacking flags. A personal one-person code comes partly hidden.",
     parameters: { type: "object", properties: { code: { type: "string" }, couponId: { type: "string" } }, additionalProperties: false },
   },
   async (ctx, a) => {

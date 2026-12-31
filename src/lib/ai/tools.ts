@@ -32,7 +32,7 @@ import { posTools } from "./tools-pos"; // POS P3.9 ▸ R1 ◂
 import { isHrApprovalEntity } from "@/lib/modules/hr/api/caller"; // HRAPI-INT-2B ◂
 import { hrApprovalsHiddenFrom, hrHiddenFrom, hrRegistryTools, hrSharedChatRefusal, hrSystemForCaller, hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
 // MCP batch A (16 ธ.ค.) ▸ เครื่องมืออ่านของระบบบาง 7 ระบบ (นัด · คิว · แชทลูกค้า · แชทภายใน · คลังความรู้ · คูปอง · สินค้า/สต็อก) ◂
-import { bookingReadTools } from "./tools-booking";
+import { apptHidden, apptScopeOf, apptSkipNotes, bookingReadTools } from "./tools-booking";
 import { queueReadTools } from "./tools-queue";
 import { chatReadTools } from "./tools-chat";
 import { meetingReadTools } from "./tools-meeting";
@@ -426,12 +426,12 @@ const kbSearch: AiTool = {
   },
 };
 
-// ── reward_list_redemptions — ประวัติการแลกรางวัลของร้าน (อ่าน) ──
+// ── reward_list_redemptions — ประวัติการแลกรางวัลของร้าน (อ่าน) · 🔴 ห้ามคืน r.code: โค้ดรับของ 6 ตัว ใครถือก็รับของได้ ──
 const rewardListRedemptionsTool: AiTool = {
   def: {
     name: "reward_list_redemptions",
     description:
-      "ดูประวัติการแลกรางวัลด้วยแต้มของร้าน (ล่าสุดก่อน) — คืนชื่อรางวัล ชื่อลูกค้า โค้ดรับของ แต้มที่ใช้ และสถานะ (รอรับของ/รับแล้ว/ยกเลิก)",
+      "ดูประวัติการแลกรางวัลด้วยแต้มของร้าน (ล่าสุดก่อน) — คืนชื่อรางวัล ชื่อลูกค้า แต้มที่ใช้ และสถานะ (รอรับของ/รับแล้ว/ยกเลิก) · ไม่คืนโค้ดรับของ (ใครถือก็รับของได้ — ให้ดูที่หน้าระบบแลกรางวัล)",
     parameters: {
       type: "object",
       properties: {
@@ -455,7 +455,6 @@ const rewardListRedemptionsTool: AiTool = {
       ประวัติการแลกรางวัล: rows.map((r) => ({
         รางวัล: r.rewardName,
         ลูกค้า: r.customerName,
-        โค้ด: r.code,
         แต้มที่ใช้: r.pointsCost,
         สถานะ: STATUS_TH[r.status] ?? r.status,
         เมื่อ: safeDate(r.createdAt),
@@ -1264,7 +1263,7 @@ const bookingCreateAppointment: AiTool = {
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
     const hhmm = `${String(Math.floor(startMin / 60)).padStart(2, "0")}:${String(startMin % 60).padStart(2, "0")}`;
-    const summary = card`จองนัด "${serviceName}" ${dateStr} ${hhmm} น. ให้ ${customerName}`;
+    const summary = card`จองนัด "${serviceName}" ${dateStr} ${hhmm} น. ให้ ${customerName}${unitName ? ` ที่ "${unitName}"` : ""}`;
     return propose(ctx, "booking_create_appointment", summary, payload);
   },
 };
@@ -1336,7 +1335,7 @@ const queueIssueTicket: AiTool = {
     if (customerName) payload.customerName = customerName;
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    const summary = card`ออกบัตรคิว${typeName ? ` "${typeName}"` : ""}${customerName ? ` ให้ ${customerName}` : ""}`;
+    const summary = card`ออกบัตรคิว${typeName ? ` "${typeName}"` : ""}${customerName ? ` ให้ ${customerName}` : ""}${unitName ? ` ที่ "${unitName}"` : ""}`;
     return propose(ctx, "queue_issue_ticket", summary, payload);
   },
 };
@@ -1422,12 +1421,13 @@ const todayAppointments: AiTool = {
     const start = new Date(`${today}T00:00:00+07:00`);
     const end = new Date(`${today}T00:00:00+07:00`);
     end.setDate(end.getDate() + 1);
+    const scope = await apptScopeOf(ctx); // AIGAP ก16 ▸ สาขาที่ผู้ถามเปิดได้ + ด่านคิวแถวเดียว (กติกาเดียวกับ booking_appointments) ◂
     const appts = await prisma.appointment.findMany({
       where: {
         tenantId: ctx.tenantId,
         ...(includeCancelled ? {} : { status: { notIn: ["CANCELLED", "NO_SHOW"] } }),
         startAt: { gte: start, lt: end },
-        ...unitWhere(ctx.actor), // CRM C5.5-G1 ▸ สาขาที่ผู้ถามเปิดได้ (หน้านัดหมาย = requireUnit) ◂
+        ...scope.where,
       },
       orderBy: { startAt: "asc" },
       include: { service: { select: { name: true } }, staff: { select: { name: true } } },
@@ -1445,7 +1445,7 @@ const todayAppointments: AiTool = {
         ...(deposit ? { มัดจำ: deposit } : {}),
       });
     }
-    return JSON.stringify({ วันที่: today, นัดวันนี้: rows });
+    return JSON.stringify({ วันที่: today, นัดวันนี้: rows, ...(scope.hidden.length > 0 ? { ข้าม: apptSkipNotes(scope.hidden) } : {}) });
   },
 };
 
@@ -1643,7 +1643,8 @@ const refundBookingDeposit: AiTool = {
       where: { tenantId: ctx.tenantId, id: appointmentId, ...unitWhere(ctx.actor) },
       select: { id: true, unitId: true, customerName: true, startAt: true },
     });
-    if (!appt) return JSON.stringify({ error: "ไม่พบนัดหมายนี้ในร้าน", suggestion: "ตรวจนัดหมายอีกครั้ง หรือถามผู้ใช้ว่านัดของใคร" });
+    // AIGAP รอบ 2 ▸ การ์ดมีชื่อลูกค้า + ยอด ⇒ ต้องดูนัดของสาขานี้ได้ (คิวแถวเดียว — กติกาเดียวกับ booking_*) ◂
+    if (!appt || (await apptHidden(ctx, appt.unitId))) return JSON.stringify({ error: "ไม่พบนัดหมายนี้ในร้าน", suggestion: "ตรวจนัดหมายอีกครั้ง หรือถามผู้ใช้ว่านัดของใคร" });
     const { depositInfo } = await import("@/lib/modules/booking/deposit");
     const info = await depositInfo({ tenantId: ctx.tenantId, unitId: appt.unitId }, appt.id);
     if (!info || info.state === "REFUNDED") return JSON.stringify({ error: info ? "มัดจำของนัดนี้คืนไปแล้ว" : "นัดนี้ไม่มีมัดจำให้คืน" });
@@ -2337,8 +2338,10 @@ const upcomingSchedule: AiTool = {
     const offBooking = moduleOff(ctx.access, "booking");
     const offHotel = moduleOff(ctx.access, "hotel");
     const offHr = moduleOff(ctx.access, "hr");
+    const apptScope = offBooking ? { where: {}, hidden: [] } : await apptScopeOf(ctx); // AIGAP ก16 ▸ เฉพาะส่วนนัด: + ด่านคิวแถวเดียว (กติกาเดียวกับ booking_appointments) ◂
     const skipped = [
       ...(offBooking ? [skippedSectionNote("booking")] : []),
+      ...apptSkipNotes(apptScope.hidden),
       ...(offHotel ? [skippedSectionNote("hotel")] : []),
       ...(offHr ? [skippedSectionNote("hr")] : []),
       ...(!offHr && hrHidden && ctx.external ? ["ข้ามวันลาของพนักงาน (แอปนี้ไม่ได้รับอนุญาตเรื่องกะ เวลา และการลา)"] : []),
@@ -2348,7 +2351,7 @@ const upcomingSchedule: AiTool = {
       offBooking
         ? Promise.resolve([])
         : prisma.appointment.findMany({
-            where: { tenantId: ctx.tenantId, ...(includeCancelled ? {} : { status: { notIn: ["CANCELLED", "NO_SHOW"] } }), startAt: { gte: from, lt: to }, ...unitWhere(ctx.actor) },
+            where: { tenantId: ctx.tenantId, ...(includeCancelled ? {} : { status: { notIn: ["CANCELLED", "NO_SHOW"] } }), startAt: { gte: from, lt: to }, ...apptScope.where },
             orderBy: { startAt: "asc" },
             take: 50,
             include: { service: { select: { name: true } } },
