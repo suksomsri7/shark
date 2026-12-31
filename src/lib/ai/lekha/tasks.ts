@@ -91,7 +91,8 @@ export async function startTask(actor: AiMemberActor, input: StartTaskInput): Pr
 export async function markStep(actor: AiMemberActor, id: string, step: string | null, tool?: string): Promise<boolean> {
   const r = await db(actor).lekhaAiTask.updateMany({
     where: { id, userId: actor.userId, status: { in: LIVE } },
-    data: { status: "RUNNING", step: step?.slice(0, 80) ?? null, ...(code(tool) ? { tools: { push: tool! } } : {}) },
+    // ชื่อเครื่องมือที่เก็บไม่ได้ = แถวเล่าไม่ครบว่าทำอะไร ⇒ ห้ามใช้ฝึก
+    data: { status: "RUNNING", step: step?.slice(0, 80) ?? null, ...(code(tool) ? { tools: { push: tool! } } : tool ? { trainingConsent: false } : {}) },
   });
   if (r.count) await db(actor).lekhaAiTask.updateMany({ where: { id, startedAt: null }, data: { startedAt: new Date() } });
   return r.count > 0;
@@ -241,37 +242,51 @@ export async function sweepTaskTexts(now: Date, opts: { batch?: number; maxBatch
   return { wiped: total, capped: true };
 }
 
+/** ปิดงานที่ยังไม่จบไปพร้อมกับการลบ — ไม่งั้นผลที่มาทีหลัง (`finishTask`) เขียนข้อมูลของเขากลับ */
+const CANCEL_LIVE = Prisma.sql`
+  "resultKind" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'CANCELLED' ELSE "resultKind" END,
+  "finishedAt" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN now() ELSE "finishedAt" END,
+  "status" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'CANCELLED' ELSE "status" END`;
+const focusHas = (ids: readonly string[]) =>
+  Prisma.sql`EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof("focus") = 'array' THEN "focus" ELSE '[]'::jsonb END) f WHERE f->>'id' = ANY(${[...ids]}::text[]))`;
+
 /**
- * ลบข้อมูลลูกค้าตามคำขอ (PDPA) ภายในธุรกรรมของผู้เรียก (crm/privacy.ts) — คืนจำนวนแถวที่แตะ
- *   • `ids` (รหัสของเขา: ผู้ติดต่อทั้งสาย · สมาชิก · ตัวตนกลาง Party · ดีลที่เป็นผู้ติดต่อหลัก + ห้องแชทที่หาต่อให้): งานที่ชี้เขาไว้ = ทั้งคำสั่งเป็นเรื่องของเขา แม้ไม่เอ่ยชื่อ ⇒ ล้างข้อความทั้งแถว (งานที่ค้างปิดเป็น CANCELLED)
- *   • `tokens` (ชื่อ เบอร์ อีเมล): แถวที่เหลือที่เอ่ยถึง ⇒ แทนคำในคำสั่ง/คำตอบด้วย `mask` · ล้างตัวเลือกถามกลับที่เอ่ยถึง ชิ้นที่ชี้ และขั้นที่ทำ
- *   ตารางยังไม่มี (โค้ดขึ้นก่อน migration) = 0 — ต้องถามก่อน เพราะคำสั่งที่ล้มจะยกเลิกธุรกรรมการลบทั้งก้อน จับทีหลังไม่ช่วย
+ * ลบข้อมูลลูกค้าตามคำขอ (PDPA) ภายในธุรกรรมของผู้เรียก (crm/privacy.ts) — คืนจำนวนแถวที่ข้อความถูกแตะ
+ *   • `refs.wipe` (ของเขาคนเดียว: ผู้ติดต่อทั้งสาย · ดีลที่เป็นผู้ติดต่อหลัก): งานที่ชี้ไว้ = เรื่องของเขาแม้ไม่เอ่ยชื่อ ⇒ ล้างข้อความทั้งแถว
+ *   • `refs.unflag` (อาจถือร่วมกับคนอื่นที่ยังอยู่: สมาชิก · ตัวตนกลาง Party) + ห้องแชทและการ์ดบอร์ดงานที่ผูกเขา ⇒ **ปลดออกจากชุดฝึกอย่างเดียว** ไม่ล้าง ไม่ยกเลิก
+ *   • `tokens` (ชื่อ เบอร์ อีเมล): แถวที่เอ่ยถึง ⇒ แทนคำในคำสั่ง/คำตอบด้วย `mask` · ล้างตัวเลือกถามกลับที่เอ่ยถึง ชิ้นที่ชี้ และขั้นที่ทำ
+ *   ทางที่แตะข้อความปิดงานที่ค้างเป็น CANCELLED ด้วย · ตารางยังไม่มี (โค้ดขึ้นก่อน migration) = 0 — ต้องถามก่อน เพราะคำสั่งที่ล้มจะยกเลิกธุรกรรมการลบทั้งก้อน จับทีหลังไม่ช่วย
  */
-export async function maskLekhaTaskTextInTx(tx: Pick<Prisma.TransactionClient, "$executeRaw" | "$queryRaw">, tenantId: string, tokens: readonly string[], mask: string, ids: readonly string[] = []): Promise<number> {
+export async function maskLekhaTaskTextInTx(
+  tx: Pick<Prisma.TransactionClient, "$executeRaw" | "$queryRaw">,
+  tenantId: string,
+  tokens: readonly string[],
+  mask: string,
+  refs: { wipe?: readonly string[]; unflag?: readonly string[] } = {},
+): Promise<number> {
+  const wipe = [...(refs.wipe ?? [])], shared = [...(refs.unflag ?? [])];
   let c = 0;
-  if (!tenantId || (!tokens.length && !ids.length)) return 0;
+  if (!tenantId || !(tokens.length || wipe.length || shared.length)) return 0;
   const [t] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT to_regclass(${'"LekhaAiTask"'}) IS NOT NULL AS ok`;
   if (!t?.ok) return 0;
-  if (ids.length) {
-    // ห้องแชทของเขา: หาจากตัวตนกลาง/สมาชิกที่อยู่ใน ids (ผู้เรียกไม่ต้องค้นเอง)
-    const rooms = await tx.$queryRaw<{ id: string }[]>`
+  if (wipe.length || shared.length) {
+    const linked = await tx.$queryRaw<{ id: string }[]>`
       SELECT v."id" FROM "ChatConversation" v JOIN "ChatContact" k ON k."id" = v."contactId"
-       WHERE v."tenantId" = ${tenantId} AND k."tenantId" = ${tenantId} AND (k."partyId" = ANY(${[...ids]}::text[]) OR k."customerId" = ANY(${[...ids]}::text[]))`;
-    const his = [...ids, ...rooms.map((r) => r.id)];
-    c += Number(await tx.$executeRaw`
-      UPDATE "LekhaAiTask" SET "commandText" = NULL, "answerText" = NULL, "askOptions" = NULL, "focus" = '[]'::jsonb, "step" = NULL, "wipedAt" = COALESCE("wipedAt", now()), "trainingConsent" = false,
-             "resultKind" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'CANCELLED' ELSE "resultKind" END,
-             "finishedAt" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN now() ELSE "finishedAt" END,
-             "status" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'CANCELLED' ELSE "status" END
-       WHERE "tenantId" = ${tenantId}
-         AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof("focus") = 'array' THEN "focus" ELSE '[]'::jsonb END) f WHERE f->>'id' = ANY(${his}::text[]))`);
+       WHERE v."tenantId" = ${tenantId} AND k."tenantId" = ${tenantId} AND (k."partyId" = ANY(${shared}::text[]) OR k."customerId" = ANY(${shared}::text[]))
+      UNION
+      SELECT l."cardId" FROM "KanbanCardLink" l WHERE l."tenantId" = ${tenantId} AND l."linkId" = ANY(${[...wipe, ...shared]}::text[])`;
+    await tx.$executeRaw`UPDATE "LekhaAiTask" SET "trainingConsent" = false WHERE "tenantId" = ${tenantId} AND "trainingConsent" AND ${focusHas([...shared, ...linked.map((r) => r.id)])}`;
   }
+  if (wipe.length)
+    c += Number(await tx.$executeRaw`
+      UPDATE "LekhaAiTask" SET "commandText" = NULL, "answerText" = NULL, "askOptions" = NULL, "focus" = '[]'::jsonb, "step" = NULL, "wipedAt" = COALESCE("wipedAt", now()), "trainingConsent" = false, ${CANCEL_LIVE}
+       WHERE "tenantId" = ${tenantId} AND ${focusHas(wipe)}`);
   for (const tk of tokens) {
     if (!tk || tk.length < 4) continue;
     const tj = JSON.stringify(tk).slice(1, -1);
     c += Number(await tx.$executeRaw`
       UPDATE "LekhaAiTask" SET "commandText" = replace("commandText", ${tk}, ${mask}), "answerText" = replace("answerText", ${tk}, ${mask}),
-             "askOptions" = CASE WHEN strpos("askOptions"::text, ${tj}) > 0 THEN NULL ELSE "askOptions" END, "focus" = '[]'::jsonb, "step" = NULL, "trainingConsent" = false
+             "askOptions" = CASE WHEN strpos("askOptions"::text, ${tj}) > 0 THEN NULL ELSE "askOptions" END, "focus" = '[]'::jsonb, "step" = NULL, "trainingConsent" = false, ${CANCEL_LIVE}
        WHERE "tenantId" = ${tenantId} AND (strpos("commandText", ${tk}) > 0 OR strpos("answerText", ${tk}) > 0 OR strpos("askOptions"::text, ${tj}) > 0 OR strpos("focus"::text, ${tj}) > 0 OR strpos("step", ${tk}) > 0)`);
   }
   return c;

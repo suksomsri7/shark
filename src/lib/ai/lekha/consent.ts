@@ -7,6 +7,7 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { ForbiddenError } from "@/lib/core/rbac";
 import type { AiMemberActor } from "../actor";
+import { toolModuleOf } from "../tool-access";
 import { routeWords } from "./screen";
 
 const TRAINING = "TRAINING";
@@ -71,15 +72,20 @@ async function releaseOldTasks(tenantId: string, until: Date): Promise<void> {
 const TRAIN_SYSTEMS = new Set(["KANBAN", "INVENTORY"]);
 const TRAIN_ROUTES = new Set(["kanban", "inventory"]);
 const TRAIN_FOCUS = new Set(["KANBAN_CARD", "KANBAN_BOARD", "KANBAN_COLUMN", "KANBAN_CHECKLIST", "KANBAN_CHECKLIST_ITEM"]);
-const BANNED_WORDS = new Set(["customers", "chat", "staff", "hr", "payroll", "secretary", "team", "commissions", "emails"]);
+const BANNED_WORDS = new Set(["customers", "chat", "staff", "hr", "payroll", "secretary", "team", "commissions", "emails", "members", "reports"]);
+/** เครื่องมือของบอร์ดงานที่อ่านแชทลูกค้าหรือเรื่องของพนักงานรายคน */
+const PEOPLE_TOOL = /from_chat|member|assignee|workload|board_access|list_units/;
+/** ระบบของเครื่องมือตามทะเบียนกลาง (tool-access) — ไม่รู้จัก/เครื่องมือแกน = ไม่ใช้ */
+const toolTrainable = (name: string): boolean => TRAIN_SYSTEMS.has((toolModuleOf(name) ?? "").toUpperCase()) && !PEOPLE_TOOL.test(name);
 /** ที่อยู่จอมีคำต้องห้าม ณ ตำแหน่งใดก็ตาม — ผู้เรียก `startTask` ตรวจค่าดิบด้วย เพราะค่าที่เก็บถูกตัดเป็น [id] แล้ว */
 export const hasBannedWord = (route: string | null | undefined): boolean => routeWords(route).some((w) => BANNED_WORDS.has(w));
 
-function contextTrainable(t: { screen: unknown; focus: unknown; systems: string[] }): boolean {
+function contextTrainable(t: { screen: unknown; focus: unknown; systems: string[]; tools: string[] }): boolean {
   const { route, system } = (t.screen ?? {}) as { route?: unknown; system?: unknown };
   if (typeof route !== "string" || !TRAIN_ROUTES.has(routeWords(route)[0] ?? "") || hasBannedWord(route)) return false;
   if (system !== null && system !== undefined && !TRAIN_SYSTEMS.has(String(system))) return false;
   if (!t.systems.length || !t.systems.every((s) => TRAIN_SYSTEMS.has(s))) return false;
+  if (!t.tools.every(toolTrainable)) return false;
   return Array.isArray(t.focus) && t.focus.every((f) => TRAIN_FOCUS.has(String((f as { type?: unknown } | null)?.type)));
 }
 
@@ -93,8 +99,11 @@ export type TrainingCursor = { at: Date; id: string };
  */
 export async function trainingTaskIds(tenantId: string, take = 100, opts: { after?: TrainingCursor; maxPages?: number } = {}): Promise<{ ids: string[]; next: TrainingCursor | null }> {
   const db = tenantDb({ tenantId });
-  const cur = await db.lekhaAiConsent.findFirst({ where: { kind: TRAINING }, orderBy: LATEST, select: { granted: true, termsVersion: true, createdAt: true } });
+  const latest = () => db.lekhaAiConsent.findFirst({ where: { kind: TRAINING }, orderBy: LATEST, select: { id: true, granted: true, termsVersion: true, createdAt: true } });
+  const cur = await latest();
   if (!cur?.granted) return { ids: [], next: null };
+  // อ่านความยินยอมซ้ำก่อนคืนผล: เปลี่ยนระหว่างอ่าน (ถอน/ยินยอมใหม่) = ทิ้งทั้งหมด
+  const give = async (next: TrainingCursor | null) => ((await latest())?.id === cur.id ? { ids, next } : { ids: [], next: null });
   const want = Math.min(Math.max(1, Math.floor(take) || 1), 1000);
   const ids: string[] = [];
   let at = opts.after ?? null;
@@ -106,13 +115,13 @@ export async function trainingTaskIds(tenantId: string, take = 100, opts: { afte
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: PAGE,
-      select: { id: true, createdAt: true, screen: true, focus: true, systems: true },
+      select: { id: true, createdAt: true, screen: true, focus: true, systems: true, tools: true },
     });
     for (const r of rows) {
       at = { at: r.createdAt, id: r.id };
-      if (contextTrainable(r) && ids.push(r.id) === want) return { ids, next: at };
+      if (contextTrainable(r) && ids.push(r.id) === want) return give(at);
     }
-    if (rows.length < PAGE) return { ids, next: null };
+    if (rows.length < PAGE) return give(null);
   }
-  return { ids, next: at };
+  return give(at);
 }
