@@ -755,6 +755,25 @@ try {
     chk("10.6", "แถวที่ประทับจากการขอไม่รับฝั่ง CRM: ที่มา STAFF ไม่ใช่ที่มาของฟอร์มสมัคร (ไม่อ่านเหมือนลูกค้ากดถอนเอง)", [st1, st3].every((r) => r?.source === "STAFF" && r.byUserId === null && r.revokedAt), "STAFF", [st1, st3]);
     chk("10.4", "การขอไม่รับฝั่ง CRM ที่ใช้ตัดสินตอนรวม ถูกประทับลงแถวสมาชิก → CRM ยกเลิกธงทีหลัง รวมอีกครั้งก็ยังไม่ยินยอม", (await rowsOf(o1)).EMAIL === false && (await rowsOf(moved)).EMAIL === false, "ไม่ยินยอม", [await rowsOf(o1), await rowsOf(moved)]);
 
+    // ผู้ติดต่อที่ขอไม่รับถูกรวมเข้าผู้ติดต่อที่ผูกสมาชิก (CRM ตัวจริง · สองทอด)
+    const mergeCrm = (keepId: string, mergeId: string) => CONT.mergeContacts(cx, owner, { keepId, mergeId, confirm: true, reason: "คนเดียวกันในข้อสอบ" });
+    const deep: unknown[] = [];
+    for (const hops of [1, 2]) for (const flip of [false, true]) {
+      const who = await signup({ EMAIL: false });
+      const top = await contactOf(who);
+      const said = await contactOf(null);
+      await CONS.set(cx, owner, said, { channel: "EMAIL", granted: false });
+      let last = said;
+      if (hops === 2) { last = await contactOf(null); await mergeCrm(last, said); }
+      await mergeCrm(top, last);
+      const yes = await signup({ EMAIL: true });
+      const [k, m] = flip ? [yes, who] : [who, yes];
+      await merge(k, m);
+      const got = (await rowsOf(k)).EMAIL;
+      if (got !== false) deep.push([hops, flip, got]);
+    }
+    chk("10.7", "ผู้ติดต่อที่ขอไม่รับถูกรวมเข้าผู้ติดต่อที่ผูกสมาชิก (หนึ่ง/สองทอด) → รวมสมาชิกกับคนที่ยินยอม = ไม่ยินยอม ทั้งสองทิศ", deep.length === 0, "ไม่ยินยอม", deep);
+
     const bare = await signup({ EMAIL: false });
     const u = await CONS.set(cx, owner, await contactOf(bare), { channel: "EMAIL", granted: false }, { ifChanged: true });
     await merge(bare, await signup({ EMAIL: true }));
@@ -805,9 +824,9 @@ try {
     chk("11.5", "ถอนที่รหัสที่ถูกรวมแล้ว: ไม่ทับหลักฐานของคนที่เก็บไว้ที่ถอนเองไว้ก่อน · ประวัติบอกรหัสที่สั่ง", r5.ok && proof(await rowOf(s5.id)) === s5.was && a5.length === 1 && a5[0].data?.requestedCustomerId === old5, "หลักฐานเดิม", { was: s5.was, now: proof(await rowOf(s5.id)), a5: a5.map((x) => x.data) });
 
     const s8 = await quitSelf();
-    const seen8 = async () => ((await PV.getConsents(ctx, s8.id)) as Any[]).find((x) => x.channel === "LINE")?.revokedAt?.getTime();
+    const seen8 = async () => ((await M.getConsents(ctx, s8.id)) as Any[]).find((x) => x.channel === "LINE")?.revokedAt?.getTime();
     const t0 = await seen8();
-    const r8 = await withdraw(s8.id, "LINE");
+    const r8 = await M.setConsent({ ...ctx, actorUserId: null }, self(s8.id), s8.id, { channel: "LINE", granted: false, source: "CUSTOMER_SELF" });
     const t1 = await seen8();
     const g8 = await run(CONS.set(cx, owner, await contactOf(s8.id), { channel: "LINE", granted: true }, { expected: { granted: false, at: new Date(t0).toISOString() } }));
     chk("11.8", "ลูกค้ายืนยันไม่รับซ้ำหลังพนักงานเปิดจอ: เวลาที่อ่านได้ขยับ (แถวไม่ขยับ) → CRM ที่ถือสถานะเก่าได้ CONFLICT", t1 > t0 && r8.revokedAt.getTime() === t1 && proof(await rowOf(s8.id)) === s8.was && (g8.err as Any)?.code === "CONFLICT" && (await rowOf(s8.id)).granted === false, "CONFLICT", { t0, t1, r8: r8.revokedAt, g8: [g8.ok, (g8.err as Any)?.code, g8.msg], now: proof(await rowOf(s8.id)) });
@@ -821,6 +840,40 @@ try {
     await h9.release();
     const g9 = await p9;
     chk("11.9", "ลูกค้ากำลังยืนยันไม่รับซ้ำ (ยังไม่จบ) ขณะ CRM ตัวจริงกดยินยอม → CRM รอแล้วได้ CONFLICT ไม่เขียนทับ", w9 && (g9.err as Any)?.code === "CONFLICT" && proof(await rowOf(s9.id)) === s9.was, "CONFLICT", { w9, g9: [g9.ok, (g9.err as Any)?.code, g9.msg], now: proof(await rowOf(s9.id)) });
+
+    // หลักฐานที่คนอ่าน (API · ส่งออก PDPA) = การถอนครั้งแรกทั้งเวลาและที่มา · การกดซ้ำอยู่ช่องแยก
+    const s10 = await quitSelf();
+    const first10 = JSON.parse(s10.was)[2] as string;
+    await grant(s10.id, "LINE", false);
+    const w10 = await grant(s10.id, "LINE", false);
+    const again10 = (await acts(s10.id, "CONSENT_REFUSED_AGAIN")).map((x) => x.createdAt.toISOString()).sort();
+    const { MEMBER_OPS } = (await import("@/lib/modules/member/api/registry" as string)) as Any;
+    const listOp = MEMBER_OPS.find((o: Any) => o.id === "consents.get");
+    const viaApi = (await listOp.handler({ actor: { kind: "key", via: "rest", module: "member", tenantId: T, systemId: SYS, userId: null, keyName: "qc", scopes: [], can: () => true }, params: { id: s10.id }, input: {} })) as Any;
+    const readers: Record<string, Any[]> = { "getConsents": await PV.getConsents(ctx, s10.id), "ส่งออก PDPA": (await PV.exportBundle(ctx, s10.id)).consents, "consents.get": viaApi.items };
+    const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+    const off10 = Object.entries(readers).map(([n, list]) => [n, list.find((x) => x.channel === "LINE")] as const).filter(([, r]) => !(iso(r?.revokedAt) === first10 && r?.source === "CUSTOMER_SELF" && r?.byUserId === null && iso(r?.lastRefusedAt) === again10[1]));
+    const fresh = ((await PV.getConsents(ctx, (await quitSelf()).id)) as Any[]).find((x) => x.channel === "LINE");
+    chk("11.10", "ถอนเองแล้วพนักงานกดซ้ำสองครั้ง: ทุกผู้อ่านหลักฐานแสดงเวลา+ที่มาของลูกค้า และ lastRefusedAt = ครั้งล่าสุด · ไม่เคยกดซ้ำ = null", again10.length === 2 && off10.length === 0 && iso(w10.revokedAt) === first10 && iso(w10.lastRefusedAt) === again10[1] && fresh.lastRefusedAt === null && fresh.revokedAt, "ของลูกค้า", { first10, again10, off10, w10, fresh });
+    await grant(s10.id, "LINE", true);
+    await grant(s10.id, "LINE", false);
+    const re10 = ((await PV.getConsents(ctx, s10.id)) as Any[]).find((x) => x.channel === "LINE");
+    chk("11.11", "ยินยอมใหม่แล้วถอนอีกครั้ง: การกดซ้ำก่อนหน้าไม่ติดมากับการถอนครั้งใหม่", re10.source === "STAFF" && iso(re10.revokedAt)! > again10[1]! && re10.lastRefusedAt === null, "null", re10);
+
+    const s12 = await signup({ LINE: true });
+    const h12 = await hold((tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`member:consent:${T}:${s12}`}, 0))`);
+    const p12 = run(withdraw(s12, "LINE"));
+    const w12 = await untilWaiting(h12.pid, 1, p12);
+    await sleep(400);
+    const freed = Date.now();
+    await h12.release();
+    const r12b = await p12;
+    chk("11.12", "เวลาถอน = หลังได้คิว ไม่ใช่ตอนเริ่มรอ", w12 && r12b.ok && (await rowOf(s12)).revokedAt.getTime() >= freed, "หลังปล่อย", { w12, freed, at: (await rowOf(s12)).revokedAt });
+
+    const [d1, d2] = [await quitSelf(), await quitSelf()];
+    await merge(d1.id, d2.id);
+    const dAct = (await acts(d1.id, "MERGED_IN"))[0];
+    chk("11.13", "รวมสองคนที่ถอนจริงทั้งคู่: แถวเป็นของคนที่เก็บไว้ · หลักฐานของอีกคนอยู่ในประวัติการรวม", proof(await rowOf(d1.id)) === d1.was && dAct?.data?.consentAlsoRefused?.length === 1 && dAct.data.consentAlsoRefused[0].from === d2.id && dAct.data.consentAlsoRefused[0].revokedAt === JSON.parse(d2.was)[2] && dAct.data.consentAlsoRefused[0].source === "CUSTOMER_SELF", "มีหลักฐานสองคน", { dAct: dAct?.data });
 
     const s6 = await signup({ LINE: false });
     await grant(s6, "LINE", false);

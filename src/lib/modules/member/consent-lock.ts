@@ -93,13 +93,24 @@ export async function notYetQuitOf(tx: Tx, scope: { tenantId: string; systemId: 
   return (row) => row.granted || (row.grantedAt === null && row.revokedAt === null) || unticked(row);
 }
 
+const CRM_CONTACTS_MAX = 2_000;
+
 /**
  * ช่องทางที่ฝั่ง CRM มีบันทึกว่าลูกค้าคนนี้ไม่รับ (ธงขอไม่รับ · บันทึกรายช่องทางล่าสุด) ของผู้ติดต่อที่ผูกกับสมาชิกเหล่านี้ — ใช้ตอนรวมสมาชิกเท่านั้น
  * เหตุที่ต้องถาม: CRM ข้าม `setConsent` เมื่อแถวสมาชิกเป็น false อยู่แล้ว ⇒ การขอไม่รับจริงไม่ถึงแถว "ไม่ติ๊กตอนสมัคร" (ดู CONSENT-LOCK-FOR-CRM.md)
  * 🔴 อ่านตาราง CRM ตรงแบบอ่านอย่างเดียว (วิธีเดียวกับ `segments.ts`/`profile.ts`): facade ของ CRM ต้องมีผู้กดและตรวจการมองเห็นผู้ติดต่อ — คนที่กดรวมมองไม่เห็นผู้ติดต่อ = พลาดการขอไม่รับ
  */
 export async function crmRefusedOf(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<(channel: string) => boolean> {
-  const contacts = await tx.crmContact.findMany({ where: { tenantId: scope.tenantId, memberCustomerId: { in: await mergedInto(tx, scope, customerId) } }, select: { id: true, marketingOptOut: true, emailOptOut: true } });
+  const pick = { id: true, marketingOptOut: true, emailOptOut: true } as const;
+  const contacts = await tx.crmContact.findMany({ where: { tenantId: scope.tenantId, memberCustomerId: { in: await mergedInto(tx, scope, customerId) } }, select: pick });
+  // ผู้ติดต่อที่ถูกรวมเข้ามาทุกทอด: CRM ไม่ย้ายแถวความยินยอมและไม่ผูกสมาชิกให้คนที่ถูกรวม — การขอไม่รับของเขาอยู่ที่แถวเดิมเท่านั้น
+  const seen = new Set(contacts.map((c) => c.id));
+  for (let frontier = [...seen]; frontier.length > 0; ) {
+    const more = (await tx.crmContact.findMany({ where: { tenantId: scope.tenantId, mergedIntoId: { in: frontier } }, select: pick })).filter((c) => !seen.has(c.id));
+    for (const c of more) { seen.add(c.id); contacts.push(c); }
+    if (contacts.length > CRM_CONTACTS_MAX) return () => true; // ผิดปกติ — ไล่ไม่ครบ = ถือว่าไม่รับ
+    frontier = more.map((c) => c.id);
+  }
   if (contacts.length === 0) return () => false;
   const all = contacts.some((c) => c.marketingOptOut);
   const email = contacts.some((c) => c.emailOptOut);

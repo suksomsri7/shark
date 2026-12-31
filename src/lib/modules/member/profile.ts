@@ -1815,6 +1815,8 @@ async function mergeOnce(
 
   /** ช่องทางที่สองคนตอบไม่ตรงกัน — ลงประวัติ/สมุดตรวจว่าผลมาจากการรวม: ถอนจริงชนะ (`from` = คนที่ถอน) */
   const refused: { channel: string; from: string; source: string; revokedAt: string }[] = [];
+  /** ทั้งสองคนถอนจริง: แถวเก็บของคนที่เก็บไว้ — หลักฐานของอีกคน (แถวที่กำลังถูกลบ) ลงประวัติไว้ */
+  const alsoRefused: { channel: string; from: string; source: string; revokedAt: string; byUserId: string | null }[] = [];
   /** … หรือความยินยอมชนะ เพราะอีกฝั่งแค่ไม่ได้ติ๊กตอนสมัคร (`from` = คนที่ยินยอม) */
   const agreed: { channel: string; from: string; source: string; grantedAt: string | null }[] = [];
 
@@ -1928,6 +1930,7 @@ async function mergeOnce(
             if (cQuit || ownQuit) refused.push({ channel: c.channel, from: c.granted ? keep.id : merge.id, source: (c.granted ? ownReal : cReal) ? no.source : "STAFF", revokedAt: quitAt(no, c.granted ? keepUnticked : mergeUnticked).toISOString() });
             else agreed.push({ channel: c.channel, from: c.granted ? merge.id : keep.id, source: yes.source, grantedAt: yes.grantedAt?.toISOString() ?? null });
           }
+          if (cReal && ownReal) alsoRefused.push({ channel: c.channel, from: merge.id, source: c.source, revokedAt: (c.revokedAt ?? c.updatedAt).toISOString(), byUserId: c.byUserId });
           // แถวผลรวมใช้หลักฐานของฝั่งที่ชนะ — ถอนจริงทับ "ไม่ติ๊ก" ด้วยแม้ค่าเท่ากัน (ไม่งั้นการรวมครั้งหน้ามองไม่เห็นการถอน)
           if (!ownReal && (cReal || (!ownQuit && (cQuit || (c.granted && !own.granted))))) {
             await tx.memberConsent.update({
@@ -2032,7 +2035,7 @@ async function mergeOnce(
         type: "MERGED_IN",
         summary: `รวมสมาชิกซ้ำเข้ามา (${merge.memberCode ?? merge.id})${refused.length ? ` · คงการไม่รับข่าวสารทาง ${refused.map((r) => getChannel(r.channel)?.label ?? r.channel).join(" ")}` : ""}`,
         unitId: keep.homeUnitId,
-        data: { mergedId: merge.id, points: mergeBalance, ...(refused.length ? { consentRefused: refused } : {}), ...(agreed.length ? { consentAgreed: agreed } : {}) } as Prisma.InputJsonValue,
+        data: { mergedId: merge.id, points: mergeBalance, ...(refused.length ? { consentRefused: refused } : {}), ...(agreed.length ? { consentAgreed: agreed } : {}), ...(alsoRefused.length ? { consentAlsoRefused: alsoRefused } : {}) } as Prisma.InputJsonValue,
       });
       await emitOutbox(tx, {
         tenantId: ctx.tenantId,
