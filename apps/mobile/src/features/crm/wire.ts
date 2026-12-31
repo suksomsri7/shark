@@ -1,11 +1,13 @@
 // คำตอบของประตูแอป (/api/mobile/v1/crm) → ข้อมูลของจอ — 🔴 ที่เดียวที่รู้รูปคำตอบของเซิร์ฟเวอร์ (สัญญา: C2a-notes.md · ยังรอผู้ตรวจอิสระ อาจขยับ)
+import { approvalsOf, linesWait, type ApiApproval } from "./approvals";
 import type { Board } from "./dealsStore";
 import type { Deal, Forecast, Task } from "./dealStore";
-import type { DealCard, Stage, StageKind } from "./model";
+import type { DealCard, Stage, StageKind, Totals } from "./model";
+import { canOf, type ActCan, type BoardCan, type CompanyCan, type ContactCan, type DealCan } from "./viewerCan";
 
 type ApiStage = { id: string; name: string; kind: StageKind };
-type ApiCard = { id: string; title: string; companyName: string | null; contactName: string | null; valueSatang: number; ownerName: string | null; stale?: boolean; stalledAt: string | null; nextActivityAt: string | null; kind: StageKind };
-export type ApiBoard = { pipeline: { id: string }; columns: { stageId: string; name: string; kind: StageKind; count: number; sumSatang: number; cards: ApiCard[] }[] };
+type ApiCard = { id: string; title: string; companyName: string | null; contactName: string | null; valueSatang: number; ownerName: string | null; stale?: boolean; stalledAt: string | null; nextActivityAt: string | null; kind: StageKind; /** C2b */ closedAt?: string | null; nextActivity?: { type: string; at: string | null } | null };
+export type ApiBoard = { pipeline: { id: string }; columns: { stageId: string; name: string; kind: StageKind; count: number; sumSatang: number; cards: ApiCard[]; /** C2b */ nextCursor?: string | null }[]; /** C2b */ viewerCan?: unknown; totals?: { openCount: number; openSumSatang: number; wonThisMonthCount: number; wonThisMonthSatang: number } };
 
 const joined = (...x: (string | null | undefined)[]) => x.filter((s): s is string => !!s?.trim()).join(" · ");
 
@@ -16,12 +18,21 @@ const cardOf = (k: ApiCard): DealCard => ({
   valueSatang: k.valueSatang,
   owner: k.ownerName,
   stalledAt: k.stalledAt,
-  nextAt: k.nextActivityAt,
+  // 🔴 `nextActivityAt` ไม่มีใครเขียน (null เสมอ) — ใช้เมื่อ `nextActivity` ไม่มาเท่านั้น
+  nextAt: k.nextActivity === undefined ? k.nextActivityAt : (k.nextActivity?.at ?? null),
+  ...(k.nextActivity?.at ? { nextType: k.nextActivity.type } : {}),
+  ...(k.closedAt ? { closedAt: k.closedAt } : {}),
   kind: k.kind,
 });
+/** op deals.list ของขั้นเดียว */
+export type ApiCards = { items: ApiCard[]; nextCursor: string | null };
+export const cardsOf = (r: ApiCards): { cards: DealCard[]; next: string | null } => ({ cards: r.items.map(cardOf), next: r.nextCursor });
+const totalsOf = (t: ApiBoard["totals"]): { totals?: Totals } => (t ? { totals: { openCount: t.openCount, openSumSatang: t.openSumSatang, wonCount: t.wonThisMonthCount, wonSatang: t.wonThisMonthSatang } } : {});
 export const boardOf = (b: ApiBoard): Board => ({
   pipelineId: b.pipeline.id,
-  cols: b.columns.map((x) => ({ id: x.stageId, name: x.name, kind: x.kind, count: x.count, sumSatang: x.sumSatang, cards: x.cards.map(cardOf) })),
+  ...canOf<BoardCan>(b.viewerCan),
+  ...totalsOf(b.totals),
+  cols: b.columns.map((x) => ({ id: x.stageId, name: x.name, kind: x.kind, count: x.count, sumSatang: x.sumSatang, cards: x.cards.map(cardOf), ...(x.nextCursor === undefined ? {} : { next: x.nextCursor }) })),
 });
 
 const stageOf = (s: ApiStage): Stage => ({ id: s.id, name: s.name, kind: s.kind });
@@ -35,13 +46,18 @@ export type ApiDeal = {
   subtotalSatang?: number;
   discountSatang?: number;
   docs?: ApiDoc[];
+  /** C2b */
+  linesRev?: string;
   quotationDiffers?: boolean;
   history?: { id: string; fromStageName: string | null; toStageName: string; byName: string | null; enteredAt: string }[];
   timeline: { kind?: string }[];
   company: { name: string } | null;
-  contact: { id: string; name: string };
+  contact: { id: string; name: string; /** C2b */ phone?: string | null };
   owner: { name: string } | null;
   lostReason: { label: string } | null;
+  // ── C2b (เซิร์ฟเวอร์รุ่นก่อนไม่ส่ง) ──
+  viewerCan?: unknown;
+  approvals?: ApiApproval[];
 };
 /** เซิร์ฟเวอร์ใส่กิจกรรมในไทม์ไลน์แค่ 30 รายการล่าสุด ⇒ ถึงเพดาน = มี + ต่อท้าย */
 const TIMELINE_ACTS = 30;
@@ -53,7 +69,7 @@ export const dealOf = (d: ApiDeal): Deal => ({
   valueSatang: d.deal.valueSatang,
   stageId: d.deal.stageId,
   stages: d.stages.map(stageOf),
-  contact: { id: d.contact.id, name: d.contact.name },
+  contact: { id: d.contact.id, name: d.contact.name, ...telOf(d.contact.phone) },
   company: d.company?.name ?? null,
   nextStep: d.deal.nextStep,
   closeAt: d.deal.expectedCloseAt,
@@ -69,11 +85,14 @@ export const dealOf = (d: ApiDeal): Deal => ({
   discountSatang: d.discountSatang ?? 0,
   docs: (d.docs ?? []).map((x) => ({ id: x.id, type: x.docType, no: x.docNo ?? null, status: x.status, totalSatang: x.grandTotal })),
   hasDocs: !!(d.deal.quotationDocId || d.deal.invoiceDocId),
-  waitingApproval: !!d.deal.hasPendingLines,
+  waitingApproval: linesWait(!!d.deal.hasPendingLines, approvalsOf(d.approvals).approvals),
   quoteDiffers: !!d.quotationDiffers,
   history: (d.history ?? []).map((x) => ({ id: x.id, from: x.fromStageName, to: x.toStageName, by: x.byName, at: x.enteredAt })),
   moves: movesOf(d.timeline ?? []),
   lostReason: d.lostReason?.label ?? null,
+  ...canOf<DealCan>(d.viewerCan),
+  ...approvalsOf(d.approvals),
+  ...(d.linesRev ? { linesRev: d.linesRev } : {}),
 });
 
 export type ApiActivity = { id: string; type: string; title: string; dueAt: string | null; startAt: string | null; doneAt: string | null };
@@ -101,6 +120,17 @@ export function dialable(phone: unknown): string | null {
   if (digits.replace("+", "").length > 15) return null; // ยาวเกินเบอร์จริง (สองเบอร์ติดกัน) = ไม่เดาว่าเบอร์ไหน
   return digits.length >= (main.trim() === phone.trim() ? 3 : 9) ? digits : null;
 }
+/** เบอร์ที่มากับแถว (C2b ข้อ 4) · `noTel` = เซิร์ฟเวอร์บอกแล้วว่าโทรไม่ได้ */
+export type Tel = { tel?: string; noTel?: true };
+/** โทรได้ = `{ tel }` ใช้โทรได้เลย · null/ถูกปิดตามสิทธิ์ (มี x)/อ่านไม่ออก = `{ noTel }` ⇒ ไม่มีปุ่มโทร · ช่องไม่มา (เซิร์ฟเวอร์รุ่นก่อน) = {} ⇒ มีปุ่ม ขอเบอร์ตอนกดแบบเดิม
+ *  🔴 อยู่ในหน่วยความจำของจอเท่านั้น ห้ามเก็บถาวร */
+export function telOf(phone: unknown): Tel {
+  if (phone === undefined) return {};
+  const tel = dialable(phone);
+  return tel ? { tel } : { noTel: true };
+}
+/** วาดปุ่มโทรไหม */
+export const canRing = (x: Tel): boolean => !x.noTel;
 /** เบอร์ที่ขอมาตอนกดโทร (op contacts.get) */
 export type PhoneRead = { tel: string } | { why: "none" | "hidden" | "unreadable" };
 export function phoneRead(phone: unknown): PhoneRead {
@@ -139,12 +169,12 @@ export type LeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "UNQUALIFIED" | "NU
 export const LEADS: readonly LeadStatus[] = ["NEW", "CONTACTED", "QUALIFIED", "UNQUALIFIED", "NURTURE"];
 
 /** op activities.list (งานค้าง · ของฉัน) — แถวที่ผูกกับผู้ติดต่อ/ดีล */
-export type ApiTodayActivity = ApiActivity & { contactId: string | null; contactName: string | null; companyName: string | null; dealId: string | null; dealTitle: string | null };
-export type TodayTask = { id: string; title: string; at: string | null; contactId: string | null; contactName: string | null; companyName: string | null; dealId: string | null; dealTitle: string | null };
+export type ApiTodayActivity = ApiActivity & { contactId: string | null; contactName: string | null; companyName: string | null; dealId: string | null; dealTitle: string | null; /** C2b */ contactPhone?: string | null };
+export type TodayTask = { id: string; title: string; at: string | null; contactId: string | null; contactName: string | null; companyName: string | null; dealId: string | null; dealTitle: string | null } & Tel;
 export const todayOf = (items: ApiTodayActivity[]): TodayTask[] =>
   items
     .filter((x) => !x.doneAt && x.type !== "NOTE")
-    .map((x) => ({ id: x.id, title: x.title, at: x.dueAt ?? x.startAt, contactId: x.contactId ?? null, contactName: x.contactName ?? null, companyName: x.companyName ?? null, dealId: x.dealId ?? null, dealTitle: x.dealTitle ?? null }));
+    .map((x) => ({ id: x.id, title: x.title, at: x.dueAt ?? x.startAt, contactId: x.contactId ?? null, contactName: x.contactName ?? null, companyName: x.companyName ?? null, dealId: x.dealId ?? null, dealTitle: x.dealTitle ?? null, ...telOf(x.contactPhone) }));
 
 /** ลูกค้าหนึ่งคนในรายการ (op contacts.list / contacts.search) */
 export type ApiPerson = {
@@ -215,30 +245,38 @@ export const personOf = (x: ApiPerson): Person => {
     createdAt: x.createdAt ?? null,
   };
 };
-/** แถวในจอวันนี้: ไม่เก็บเบอร์ไว้เลย — รู้แค่ว่ามีให้โทรไหม แล้วขอเบอร์ตอนกด */
+/** แถวลูกค้าใหม่ในจอวันนี้: ไม่เก็บเบอร์ — รู้แค่ว่ามีให้โทรไหม แล้วขอเบอร์ตอนกด (แถวงานใช้ telOf) */
 export type Lead = { id: string; name: string; source: string | null; createdAt: string | null; canCall: boolean };
 export const leadOf = (x: ApiPerson): Lead => {
   const p = personOf(x);
   return { id: p.id, name: p.name, source: p.source, createdAt: p.createdAt, canCall: !!p.phone };
 };
-export type ApiPeople = { items: ApiPerson[]; nextCursor: string | null };
+export type ApiPeople = { items: ApiPerson[]; nextCursor: string | null; /** C2b */ seesOthers?: boolean };
+/** หน้าของรายการลูกค้า/บริษัท · `others` = มีสิทธิ์ดูของคนอื่น (ไม่มา = ไม่มีคีย์) */
+export const pageOf = <A, T>(r: { items: A[]; nextCursor: string | null; seesOthers?: boolean }, one: (x: A) => T): { items: T[]; next: string | null; others?: boolean } => ({ items: r.items.map(one), next: r.nextCursor, ...(typeof r.seesOthers === "boolean" ? { others: r.seesOthers } : {}) });
 
-/** บริษัทในรายการ (op companies.list) — 🔴 openDealCount ในรายการเป็นตัวเลขแคชของเซิร์ฟเวอร์ (หน้ารายตัวใช้ kpis) */
-export type ApiFirm = { id: string; name: string; industry?: string | null; openDealCount?: number; archivedAt?: string | null; ownerUserId?: string | null };
-export type Firm = { id: string; name: string; industry: string | null; openDeals: number; archived: boolean; ownerId: string | null };
-export const firmOf = (x: ApiFirm): Firm => ({ id: x.id, name: x.name, industry: blank(x.industry), openDeals: x.openDealCount ?? 0, archived: !!x.archivedAt, ownerId: x.ownerUserId ?? null });
-export type ApiFirms = { items: ApiFirm[]; total: number; nextCursor: string | null };
+/** เท่าที่คนเปิดเห็น (0 = ไม่มี หรือไม่มีสิทธิ์อ่าน) */
+export type FirmSeen = { people: number; openDeals: number; openValueSatang: number };
+/** บริษัทในรายการ (op companies.list) — 🔴 openDealCount ในรายการเป็นตัวเลขแคชทั้งระบบ ใช้เมื่อ `seen` ไม่มาเท่านั้น */
+export type ApiFirm = { id: string; name: string; industry?: string | null; openDealCount?: number; archivedAt?: string | null; ownerUserId?: string | null; /** C2b */ seen?: { contactCount: number; openDealCount: number; openValueSatang: number } };
+export type Firm = { id: string; name: string; industry: string | null; openDeals: number; archived: boolean; ownerId: string | null; seen?: FirmSeen };
+export const firmOf = (x: ApiFirm): Firm => ({ id: x.id, name: x.name, industry: blank(x.industry), openDeals: x.openDealCount ?? 0, archived: !!x.archivedAt, ownerId: x.ownerUserId ?? null, ...(x.seen ? { seen: { people: x.seen.contactCount, openDeals: x.seen.openDealCount, openValueSatang: x.seen.openValueSatang } } : {}) });
+export type ApiFirms = { items: ApiFirm[]; total: number; nextCursor: string | null; /** C2b */ seesOthers?: boolean };
 
 export type DealRow = { id: string; title: string; stage: string; kind: StageKind; valueSatang: number };
-export type ConsentChannel = { channel: string; label: string; granted: boolean | null };
+export type ConsentChannel = { channel: string; label: string; granted: boolean | null; /** บันทึกล่าสุดเมื่อไร (ใช้กันเขียนทับ) */ at?: string | null };
 
+/** การรับ/ไม่รับข่าวสารครั้งล่าสุด */
+export type Marketing = { granted: boolean; source: string; at: string };
 export type ApiContact360 = {
   contact: ApiPerson;
   owner: { id: string; name: string } | null;
   company: { id: string; name: string } | null;
   deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
   timeline: unknown[];
-  consent: { memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: { channel: string; label: string; granted: boolean | null }[] };
+  consent: { /** C2b · null = ไม่เคยบันทึก */ marketing?: Marketing | null; memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: ConsentChannel[] };
+  /** C2b */
+  viewerCan?: unknown;
 };
 export type ContactFull = Person & {
   companyId: string | null;
@@ -252,6 +290,10 @@ export type ContactFull = Person & {
   channels: ConsentChannel[];
   /** เปิดอยู่ ⇒ ผู้ดูแลที่แสดง */
   owner: string | null;
+  /** ธงสิทธิ์ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+  can?: ContactCan;
+  /** null = ไม่เคยถาม · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน (แยก "ยืนยันเอง" กับ "ไม่เคยถาม" ไม่ได้) */
+  marketing?: Marketing | null;
 };
 /** เซิร์ฟเวอร์ใส่ความเคลื่อนไหวของลูกค้า/บริษัทแค่ 50 รายการล่าสุด */
 const TIMELINE_360 = 50;
@@ -270,20 +312,25 @@ export const contactOf = (d: ApiContact360): ContactFull => {
     trackingOptOut: d.consent?.trackingOptOut ?? !!d.contact.trackingOptOut,
     memberLinked: !!d.consent?.memberLinked,
     emailBounced: !!d.consent?.emailBounced,
-    channels: (d.consent?.channels ?? []).map((x) => ({ channel: x.channel, label: x.label, granted: x.granted })),
+    channels: (d.consent?.channels ?? []).map((x) => ({ channel: x.channel, label: x.label, granted: x.granted, ...(x.at === undefined ? {} : { at: x.at }) })),
+    ...canOf<ContactCan>(d.viewerCan),
+    ...(d.consent?.marketing === undefined ? {} : { marketing: d.consent.marketing }),
   };
 };
-export type ContactFetch = { contact: ContactFull; tasks: Task[] | null };
+/** `acts` = ธงของงาน/โน้ตจาก activities.list ของลูกค้าคนนี้ */
+export type ContactFetch = { contact: ContactFull; tasks: Task[] | null; acts?: ActCan };
 
 export type ApiCompany360 = {
   company: { id: string; name: string; industry?: string | null; archivedAt?: string | null; ownerUserId?: string | null; phone?: string | null; email?: string | null };
   owner: { id: string; name: string } | null;
-  kpis: { openDealCount: number; wonDealCount: number; wonValueSatang: number; outstandingSatang: number };
-  contacts: { contactId: string; name: string; roleLabel: string; jobTitle: string | null; isPrimary: boolean; channel: "LINE" | "EMAIL" | "PHONE" | null }[];
+  kpis: { /** C2b */ openValueSatang?: number; openDealCount: number; wonDealCount: number; wonValueSatang: number; outstandingSatang: number };
+  contacts: { contactId: string; name: string; roleLabel: string; jobTitle: string | null; isPrimary: boolean; channel: "LINE" | "EMAIL" | "PHONE" | null; /** C2b */ phone?: string | null }[];
   deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
   documents: unknown[];
   timeline: unknown[];
   accountLinked: boolean;
+  /** C2b */
+  viewerCan?: unknown;
 };
 export type CompanyFull = {
   id: string;
@@ -295,13 +342,16 @@ export type CompanyFull = {
   ownerId: string | null;
   owner: string | null;
   openDeals: number;
+  /** มูลค่าดีลที่เปิดอยู่ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+  openValueSatang?: number;
   wonValueSatang: number;
   outstandingSatang: number;
   accountLinked: boolean;
-  people: { id: string; name: string; role: string; main: boolean; canCall: boolean }[];
+  people: ({ id: string; name: string; role: string; main: boolean; /** มีปุ่มโทร */ canCall: boolean } & Tel)[];
   deals: DealRow[];
   docs: number;
   moves: string;
+  can?: CompanyCan;
 };
 export const companyOf = (d: ApiCompany360): CompanyFull => ({
   id: d.company.id,
@@ -313,13 +363,15 @@ export const companyOf = (d: ApiCompany360): CompanyFull => ({
   ownerId: d.owner?.id ?? d.company.ownerUserId ?? null,
   owner: d.owner?.name ?? null,
   openDeals: d.kpis.openDealCount,
+  ...(d.kpis.openValueSatang === undefined ? {} : { openValueSatang: d.kpis.openValueSatang }),
   wonValueSatang: d.kpis.wonValueSatang,
   outstandingSatang: d.kpis.outstandingSatang,
   accountLinked: !!d.accountLinked,
-  people: d.contacts.map((x) => ({ id: x.contactId, name: x.name, role: [x.jobTitle ?? x.roleLabel].filter(Boolean).join(""), main: x.isPrimary, canCall: x.channel !== null })),
+  people: d.contacts.map((x) => ({ id: x.contactId, name: x.name, role: [x.jobTitle ?? x.roleLabel].filter(Boolean).join(""), main: x.isPrimary, canCall: x.phone === undefined ? x.channel !== null : canRing(telOf(x.phone)), ...telOf(x.phone) })),
   deals: d.deals.map((x) => ({ id: x.id, title: x.title, stage: x.stageName, kind: x.kind, valueSatang: x.valueSatang })),
   docs: d.documents?.length ?? 0,
   moves: capped(d.timeline?.length ?? 0),
+  ...canOf<CompanyCan>(d.viewerCan),
 });
 
 /** op contacts.create — created:false = มีคนนี้อยู่แล้ว (เบอร์/อีเมลตรง) · `duplicates` = เจอเพราะอะไร · `contact` = คนเดิม */
@@ -330,9 +382,11 @@ export const createdOf = (r: ApiCreated): Created => ({ id: r.contactId, created
 /** op companies.create ตามโค้ดจริง (companies.ts createCompany):
  *  ชื่อ/โดเมนคล้ายกัน = **เพิ่มแล้ว** (`created: true`) + `candidates` ที่อาจเป็นรายเดียวกัน
  *  ตัวตนเดียวกัน (เลขภาษี) = **ไม่ได้เพิ่ม** (`created: false`) + `duplicateOf` = บริษัทเดิม · `candidates` ว่าง */
-export type ApiCompanyCreated = { companyId: string; created: boolean; duplicateOf: string | null; candidates: { companyId: string; reason?: string }[] };
-export type CompanyCreated = { kind: "created"; id: string } | { kind: "similar"; id: string; like: string[] } | { kind: "exists"; id: string };
+/** · C2b ส่ง `force: false` แล้วเจอชื่อคล้าย = **ยังไม่ได้เพิ่ม** (`companyId: null`) + `candidates` พร้อมชื่อ */
+export type ApiCompanyCreated = { companyId: string | null; created: boolean; duplicateOf: string | null; candidates: { companyId: string; name?: string | null; reason?: string }[] };
+export type CompanyCreated = { kind: "created"; id: string } | { kind: "similar"; id: string; like: string[] } | { kind: "exists"; id: string } | { kind: "ask"; like: { id: string; name: string | null }[] };
 export function companyCreatedOf(r: ApiCompanyCreated): CompanyCreated {
+  if (r.companyId === null) return { kind: "ask", like: (r.candidates ?? []).map((x) => ({ id: x.companyId, name: blank(x.name) })) };
   if (!r.created) return { kind: "exists", id: r.duplicateOf ?? r.companyId };
   const like = (r.candidates ?? []).map((x) => x.companyId).filter((x) => x !== r.companyId);
   return like.length ? { kind: "similar", id: r.companyId, like } : { kind: "created", id: r.companyId };
@@ -345,7 +399,7 @@ export function missingFieldOf(e: unknown): string | null {
 }
 
 /** op activities.calls.prompt */
-export type CallPrompt = { contact: { id: string; name: string }; deal: { id: string; title: string } | null; outcomes: string[]; directions: ("OUT" | "IN")[] };
+export type CallPrompt = { contact: { id: string; name: string }; deal: { id: string; title: string } | null; outcomes: string[]; directions: ("OUT" | "IN")[]; /** C2b */ canUpdateContact?: boolean };
 
 /** คำนำหน้าที่เว้นวรรคก่อนชื่อ — รายการเดียวกับเซิร์ฟเวอร์ (contacts.ts HONORIFIC_SPACED · ใช้เฉพาะทางเข้าเก่า `contacts.create` ไม่แยกให้) */
 const HONORIFIC = new Set(["นางสาว", "นาง", "นาย", "น.ส.", "ด.ช.", "ด.ญ.", "เด็กชาย", "เด็กหญิง", "คุณ", "ดร.", "นพ.", "พญ.", "ทพ.", "ทพญ.", "mr.", "mr", "mrs.", "mrs", "ms.", "ms", "miss", "dr.", "dr"]);
@@ -369,7 +423,7 @@ export const personRow = (c: ContactFull): Person => ({
   id: c.id, name: c.name, firstName: c.firstName, lastName: c.lastName, company: c.company, phone: c.phone, phoneHidden: c.phoneHidden, phoneText: c.phoneText, email: c.email, emailHidden: c.emailHidden,
   lead: c.lead, source: c.source, ownerId: c.ownerId, ownerName: c.owner, tags: c.tags, archived: c.archived, jobTitle: c.jobTitle, createdAt: c.createdAt,
 });
-export const firmRow = (d: CompanyFull): Firm => ({ id: d.id, name: d.name, industry: d.industry, openDeals: d.openDeals, archived: d.archived, ownerId: d.ownerId });
+export const firmRow = (d: CompanyFull): Firm => ({ id: d.id, name: d.name, industry: d.industry, openDeals: d.openDeals, archived: d.archived, ownerId: d.ownerId, ...(d.openValueSatang === undefined ? {} : { seen: { people: d.people.length, openDeals: d.openDeals, openValueSatang: d.openValueSatang } }) });
 
 // ───────────────────────── C5: ค้นหาทั้งระบบ · แถบเวลา ─────────────────────────
 /** op search — ไม่เกิน 10 ต่อกลุ่ม · 🔴 คำตอบไม่บอกว่าเจอเพราะช่องไหน และจอห้ามบอกเอง (คนที่ดูเบอร์/อีเมลไม่ได้ เซิร์ฟเวอร์ค้นจากชื่ออย่างเดียว) */

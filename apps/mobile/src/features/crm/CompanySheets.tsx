@@ -6,6 +6,8 @@ import { Text } from "@/src/components/ui/text";
 import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, FreshNote, MenuRow, SheetTitle } from "./sheetKit";
 import { dropDraft } from "./sheetSend";
 import { useCrmT } from "./strings";
+import { useTheme } from "@/src/theme/index";
+import { companyMenu, menuNone } from "./viewerCan";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import { useAlready } from "./ContactSheets";
 import type { CompanyCtl } from "./useCompany";
@@ -31,20 +33,20 @@ export function CompanySheets({ ctl }: { ctl: CompanyCtl }) {
   );
 }
 
+/** แถวไหนมี = companyMenu (viewerCan.ts) */
 function Menu({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
   const t = useCrmT();
+  const { c } = useTheme();
+  const rows = companyMenu(d);
+  const none = menuNone(rows.length, d.archived);
+  const label = { restore: "restore", edit: "editInfo", owner: "changeOwner", archive: "archive" } as const;
   return (
     <CrmSheet visible={ctl.sheet === "menu"} onClose={ctl.close} testID="crm.company.menu-sheet">
       <SheetTitle title={d.name} />
-      {d.archived ? (
-        <MenuRow first arrow={false} testID="crm.company.menu.restore" label={t("restore")} onPress={() => ctl.setSheet("archive")} />
-      ) : (
-        <>
-          <MenuRow first testID="crm.company.menu.edit" label={t("editInfo")} onPress={() => ctl.setSheet("edit")} />
-          <MenuRow testID="crm.company.menu.owner" label={t("changeOwner")} value={d.owner ?? undefined} onPress={() => ctl.setSheet("owner")} />
-          <MenuRow arrow={false} testID="crm.company.menu.archive" label={t("archive")} onPress={() => ctl.setSheet("archive")} />
-        </>
-      )}
+      {rows.map((k, i) => (
+        <MenuRow key={k} first={i === 0} arrow={k === "edit" || k === "owner"} testID={`crm.company.menu.${k}`} label={t(label[k])} value={k === "owner" ? (d.owner ?? undefined) : undefined} onPress={() => ctl.setSheet(k === "restore" ? "archive" : k)} />
+      ))}
+      {!none ? null : <Text testID="crm.company.menu.none" style={[styles.none, { color: c.textDim }]}>{t(none)}</Text>}
     </CrmSheet>
   );
 }
@@ -174,5 +176,6 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   cta: { paddingTop: 12 },
+  none: { fontSize: 15, lineHeight: 22, paddingVertical: 12 },
   wait: { paddingVertical: 24, textAlign: "center", fontSize: 16 },
 });

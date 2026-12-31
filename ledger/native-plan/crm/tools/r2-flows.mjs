@@ -94,7 +94,7 @@ export const SCENES = [
   { name: "r2-owner-new", route: D(), ready: D_READY, setup: (w) => { w.ownerApproval = true; w.replayHeader = true; }, run: async (h) => {
     await menu(h, "owner"); await fresh(h, "owner"); await h.tap("crm.deal.owner.u3", 2500);
     const txt = (await h.body()) ?? ""; await h.shot("r2-owner-new");
-    h.ck("4 (ตรงข้าม): ส่งครั้งแรกปกติ ⇒ \"ส่งขออนุมัติแล้ว\" ไม่ใช่ \"ไม่ได้ส่งใหม่\"", /ส่งขออนุมัติ/.test(txt) && !/ไม่ได้ส่งใหม่/.test(txt), (txt.match(/[^|]*ส่งขออนุมัติ[^|]*/) ?? [])[0]);
+    h.ck("4 (ตรงข้าม): ส่งครั้งแรกปกติ ⇒ \"ส่งคำขอถึงผู้จัดการแล้ว\" ไม่ใช่ \"ไม่ได้ส่งใหม่\"", /ส่งคำขอถึงผู้จัดการแล้ว/.test(txt) && !/ไม่ได้ส่งใหม่/.test(txt), (txt.match(/[^|]*ส่งคำขอถึงผู้จัดการแล้ว[^|]*/) ?? [])[0]);
   } },
   // ───────── 5 คนอื่นยื่นส่วนลดระหว่างแก้ ─────────
   { name: "r2-lines-unsaved", route: L(), ready: L_READY, run: async (h) => {

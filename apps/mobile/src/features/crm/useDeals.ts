@@ -58,6 +58,7 @@ export function useDeals(tenantId: string, sysParam: string | null, owner: strin
         setSystemId(r.systemId);
         return r.value;
       },
+      page: (stage, cursor) => crmApi.stagePage(scope(), { pipelineId: st.data!.pipelineId, stage, cursor, owner: reader.shownOwner() }),
       send: (dealId, body, key) => crmApi.move(scope(), dealId, body, key),
       missingOf,
       newKey,
@@ -151,6 +152,8 @@ export function useDeals(tenantId: string, sysParam: string | null, owner: strin
       },
       [store],
     ),
+    /** โหลดใบถัดไปของขั้น · `again` = แตะลองใหม่ */
+    more: useCallback((stageId: string, again: boolean) => void store.more(stageId, again), [store]),
     setBusy: useCallback((on: boolean) => store.live.setBusy(on), [store]),
     move: useCallback((dealId: string, stageId: string) => store.move(dealId, stageId), [store]),
     ask,
