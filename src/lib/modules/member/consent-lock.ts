@@ -7,7 +7,7 @@
 //    ธุรกรรมต้องเป็น READ COMMITTED (ค่าเริ่มต้น) — ระดับสูงกว่านับจากภาพก่อนได้ล็อก
 // ไฟล์ปลายทาง: ไม่ import ไฟล์ข้อมูลของโมดูล (privacy/profile/service ใช้ร่วมได้โดยไม่เกิดวงโหลด)
 
-import type { Prisma } from "@prisma/client";
+import type { Customer, Prisma } from "@prisma/client";
 import { MemberConflictError } from "./errors";
 
 type Tx = Prisma.TransactionClient;
@@ -19,6 +19,22 @@ export const LEGACY_CONSENT_CHANNELS: readonly string[] = ["LINE", "EMAIL", "SMS
 export async function holdConsents(tx: Tx, tenantId: string, customerIds: readonly string[]): Promise<void> {
   for (const id of [...new Set(customerIds)].sort()) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`member:consent:${tenantId}:${id}`}, 0))`;
+  }
+}
+
+/**
+ * ถือคิวของคนที่ **ถือความยินยอมอยู่จริง** แล้วคืนแถวลูกค้าคนนั้น — ถูกรวมไปแล้วตาม `mergedIntoId` จนสุดสาย · `null` = ไม่พบในระบบนี้
+ * ถือทีละคนแล้วอ่านใต้คิว: คนที่ยังไม่ถูกรวมตอนได้คิว จะถูกรวมไม่ได้จนกว่าธุรกรรมนี้จบ
+ */
+export async function holdConsentOwner(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<Customer | null> {
+  const seen = new Set<string>();
+  for (let id = customerId; ; ) {
+    if (seen.has(id)) throw new MemberConflictError("ข้อมูลการรวมสมาชิกคนนี้วนกันเอง ระบบจึงยังไม่บันทึกความยินยอม — แจ้งทีมงานให้ตรวจข้อมูลก่อน");
+    seen.add(id);
+    await holdConsents(tx, scope.tenantId, [id]);
+    const row = await tx.customer.findFirst({ where: { id, tenantId: scope.tenantId, memberSystemId: scope.systemId } });
+    if (!row || row.status !== "MERGED" || !row.mergedIntoId) return row;
+    id = row.mergedIntoId;
   }
 }
 

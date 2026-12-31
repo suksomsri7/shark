@@ -148,7 +148,7 @@ try {
     const w3 = await untilWaiting(h2.pid, 2, late);
     await h2.release();
     const [mr2, wd2] = await Promise.all([p2, late]);
-    chk("2.2", "ถอนที่รออยู่หลังคนนี้ถูกรวมไปแล้ว → 409 ภาษาไทย (ไม่ตอบว่าสำเร็จแล้วไปค้างที่แถวที่ปิด)", w2 && w3 && mr2.ok && !wd2.ok && wd2.status === 409 && /[ก-๙]/.test(wd2.msg ?? "") && same(await rowsOf(m2), {}), "409 + ไม่มีแถวค้าง", { w2, w3, mr2: mr2.msg, wd2: [wd2.ok, wd2.status, wd2.msg], rows: await rowsOf(m2) });
+    chk("2.2", "ถอนที่รออยู่หลังคนนี้ถูกรวมไปแล้ว → ถอนที่คนที่เก็บไว้จริง ไม่ไปค้างที่แถวที่ปิด", w2 && w3 && mr2.ok && wd2.ok && same(await rowsOf(m2), {}) && same(await see(k2), { flag: false, rows: { LINE: false } }), "คนที่เก็บไว้ LINE false", { w2, w3, mr2: mr2.msg, wd2: wd2.msg, rows: await rowsOf(m2), keep: await see(k2) });
 
     const [k3, m3] = [await person({ EMAIL: false }), await person({ LINE: true, EMAIL: true })];
     const r3 = await merge(k3, m3);
@@ -177,7 +177,7 @@ try {
     const [e, g] = await Promise.all([er, late]);
     chk("3.1", "ให้ความยินยอมที่รออยู่หลังลบข้อมูลส่วนบุคคล → 409 · คนที่ลบแล้วไม่กลับเป็นยินยอม", w1 && w2 && e.ok && e.val?.erased === true && g.status === 409 && same(await see(a), { flag: false, rows: { LINE: false } }), "409 + false", { w1, w2, e: e.msg ?? e.val, g: [g.ok, g.status, g.msg], s: await see(a) });
 
-    const save = (id: string, patch: Any) => run(SV.updateCustomer({ tenantId: T }, owner, id, patch));
+    const save = (id: string, patch: Any) => run(SV.updateCustomer({ tenantId: T }, id, patch, owner));
     const b = await person({ LINE: false, EMAIL: false });
     const r1 = await save(b, { name: "แก้ชื่อ", marketingConsent: true });
     const s1 = await see(b);
@@ -195,6 +195,87 @@ try {
     await h3.release();
     const r4 = await p3;
     chk("3.3", "แก้ชื่ออย่างเดียวระหว่างที่ลูกค้ากำลังถอน → ไม่เขียนธงเก่าทับ", r4.ok && same(await see(d), { flag: false, rows: { LINE: false } }), "flag false", { r4: r4.msg, s: await see(d) });
+  });
+
+  // ═══ 6 เอาติ๊กออกในหน้าเดิม = ลูกค้าหยุดได้รับข้อความจริง · รหัสที่ถูกรวมแล้ว ═══
+  const MKT = (await import("@/lib/modules/marketing" as string)) as Any;
+  const ctxM = { tenantId: T, systemId: (await createSystem(T, "MARKETING", `การตลาด ${rand}`)).id as string, memberSystemId: SYS, actorUserId: userId };
+  /** คนที่แคมเปญจะส่งถึงจริง (ตัวคัดผู้รับของจริง · กลุ่มเป้าหมาย = สมาชิกที่ติดแท็กนี้) */
+  const reach = async (tag: string): Promise<number> => {
+    const c = await MKT.createCampaignV2(ctxM, owner, { name: `ทดสอบ ${tag}`, definition: { groups: [{ conditions: [{ field: "tags", op: "hasAny", value: [tag] }] }] }, channels: ["EMAIL"], content: { email: { subject: "หัว", body: "เนื้อ" } }, holdoutPct: 0 });
+    const p = await MKT.previewCampaign(ctxM, owner, c.id);
+    if (p.audience < 1) throw new Error(`กลุ่มเป้าหมาย ${tag} ว่าง: ${JSON.stringify(p)}`);
+    return p.willSend as number;
+  };
+  const tagged = (tag: string) => ({ email: `${tag}@qc.invalid`, tags: [tag] });
+  await section("6", async () => {
+    const save = (id: string, patch: Any) => run(SV.updateCustomer({ tenantId: T }, id, patch, owner));
+    const t1 = `cr${rand}a`;
+    const a = await person({ EMAIL: true, LINE: true, PUSH: true, SMS: false }, tagged(t1));
+    const before = await reach(t1);
+    const r1 = await save(a, { name: "เอาติ๊กออก", marketingConsent: false });
+    const s1 = await see(a);
+    const after = await reach(t1);
+    const kept = (await P.memberConsent.findMany({ where: { customerId: a, channel: { in: ["EMAIL", "LINE", "PUSH"] } } })) as Any[];
+    const events = await P.outboxEvent.count({ where: { tenantId: T, type: "member.consent.changed", payload: { path: ["customerId"], equals: a } } });
+    const audits = await P.auditLog.count({ where: { tenantId: T, action: "member.privacy.consent", targetId: a } });
+    chk("6.1", "เอาติ๊กออก → ถอนทุกช่องทางที่ยังยินยอม และแคมเปญไม่เลือกคนนี้อีก", before === 1 && r1.ok && r1.val?.name === "เอาติ๊กออก" && after === 0 && same(s1, { flag: false, rows: { EMAIL: false, LINE: false, PUSH: false, SMS: false } }), "1 → 0", { before, after, r1: r1.msg, s1 });
+    chk("6.2", "หลักฐานแบบเดียวกับพนักงานถอน: ที่มา STAFF · ผู้ทำ · เวลาถอน · เหตุการณ์และสมุดตรวจช่องละหนึ่ง (ช่องที่ถอนอยู่แล้วไม่เขียนซ้ำ)", kept.length === 3 && kept.every((r) => r.source === "STAFF" && r.byUserId === userId && r.revokedAt && !r.grantedAt) && events === 3 && audits === 3, "3/3/3", { kept: kept.map((r) => [r.channel, r.source, !!r.byUserId, !!r.revokedAt]), events, audits });
+
+    const b = await person({ PUSH: true });
+    const r2 = await save(b, { name: "แก้ชื่อเฉย ๆ", marketingConsent: false });
+    const c = await person({ LINE: true });
+    const r3 = await save(c, { name: "ไม่ส่งช่องนี้" });
+    chk("6.3", "ธงไม่ได้ติ๊กอยู่แล้ว (ยินยอมเฉพาะ PUSH) หรือไม่ส่งช่องนี้มา → ไม่ถอนอะไร", r2.ok && r3.ok && same(await rowsOf(b), { PUSH: true }) && same(await see(c), { flag: true, rows: { LINE: true } }), "ไม่ถอน", { r2: r2.msg, r3: r3.msg, b: await rowsOf(b), c: await see(c) });
+
+    const t4 = `cr${rand}b`;
+    const d = await person({}, tagged(t4));
+    const r4 = await save(d, { name: "ติ๊กเพิ่ม", marketingConsent: true });
+    chk("6.4", "ติ๊กเพิ่ม → ไม่สร้างความยินยอมรายช่องทาง แคมเปญยังไม่เลือก", r4.ok && same(await rowsOf(d), {}) && (await reach(t4)) === 0, "ไม่มีแถว", { r4: r4.msg, s: await see(d) });
+  });
+
+  await section("7", async () => {
+    const merge = (keepId: string, mergeId: string) => PR.mergeMembers(ctx, owner, { keepId, mergeId, confirm: "MERGE" });
+    const t1 = `cr${rand}c`;
+    const [k, mid, old] = [await person({ EMAIL: true, LINE: true }, tagged(t1)), await person({}), await person({})];
+    await merge(mid, old);
+    await merge(k, mid); // สาย old → mid → k
+    const before = await reach(t1);
+    const wd = await run(grant(old, "EMAIL", false));
+    chk("7.1", "ถอนด้วยรหัสที่ถูกรวมไปแล้ว (สองทอด) → ถอนที่คนที่เก็บไว้ แคมเปญไม่เลือกอีก · ช่องอื่นคงเดิม · ไม่มีแถวค้างที่รหัสเก่า", before === 1 && wd.ok && wd.val?.granted === false && (await reach(t1)) === 0 && same(await see(k), { flag: true, rows: { EMAIL: false, LINE: true } }) && same(await rowsOf(old), {}) && same(await rowsOf(mid), {}), "EMAIL false ที่คนสุดท้าย", { before, wd: wd.msg, k: await see(k), old: await rowsOf(old), mid: await rowsOf(mid) });
+    const ev = await P.outboxEvent.findFirst({ where: { tenantId: T, type: "member.consent.changed", payload: { path: ["customerId"], equals: k } }, orderBy: { createdAt: "desc" } });
+    const au = await P.auditLog.findFirst({ where: { tenantId: T, action: "member.privacy.consent", targetId: k }, orderBy: { createdAt: "desc" } });
+    chk("7.2", "เหตุการณ์และสมุดตรวจชี้คนที่ถูกถอนจริง · สมุดตรวจจดรหัสที่ส่งมา", ev?.payload?.granted === false && JSON.stringify(au ?? {}).includes(old), "ชี้คนที่เก็บไว้", { ev: ev?.payload, au });
+
+    const give = await run(grant(old, "EMAIL", true));
+    chk("7.3", "ให้ความยินยอมด้วยรหัสที่ถูกรวมแล้ว → 409 ภาษาไทย ไม่เขียนที่ไหนเลย", !give.ok && give.status === 409 && /[ก-๙]/.test(give.msg ?? "") && same(await rowsOf(old), {}) && (await rowsOf(k)).EMAIL === false, "409", { give: [give.ok, give.status, give.msg], old: await rowsOf(old), k: await rowsOf(k) });
+
+    const form = await run(SV.updateCustomer({ tenantId: T }, old, { name: "รหัสเก่า", marketingConsent: false }, owner));
+    const kFlagOnly = await see(k);
+    const [k2, m2] = [await person({ LINE: true }), await person({ LINE: true })];
+    await merge(k2, m2);
+    const form2 = await run(SV.updateCustomer({ tenantId: T }, m2, { name: "รหัสเก่า", marketingConsent: false }, owner));
+    chk("7.4", "เอาติ๊กออกที่หน้าของรหัสที่ถูกรวมแล้ว → ถอนที่คนที่เก็บไว้ · รหัสที่ไม่ได้ติ๊กอยู่ไม่ถอนใคร", form.ok && kFlagOnly.rows.LINE === true && form2.ok && same(await see(k2), { flag: false, rows: { LINE: false } }), "k2 LINE false", { form: form.msg, kFlagOnly, form2: form2.msg, k2: await see(k2) });
+
+    if (typeof M.lockConsents === "function") {
+      const st: Any[] = await P.$transaction((tx: Any) => M.lockConsents(ctx, old, tx));
+      chk("7.5", "lockConsents ด้วยรหัสที่ถูกรวมแล้ว → สถานะของคนที่เก็บไว้", same([st.find((x) => x.channel === "EMAIL")?.granted, st.find((x) => x.channel === "LINE")?.granted], [false, true]), "false true", st.map((x) => [x.channel, x.granted]));
+    }
+
+    const [x, y] = [await person({ LINE: true }), await person({})];
+    await P.customer.update({ where: { id: x }, data: { status: "MERGED", mergedIntoId: y } });
+    await P.customer.update({ where: { id: y }, data: { status: "MERGED", mergedIntoId: x } });
+    const loop = await run(grant(x, "LINE", false));
+    chk("7.6", "ข้อมูลการรวมวนกันเอง → 409 จบทันที ไม่ค้าง", loop.status === 409, "409", [loop.ok, loop.status, loop.msg], "MAJOR");
+
+    const s = await person({ EMAIL: true });
+    const token = `cs_${randomBytes(24).toString("hex")}`;
+    const { sha256 } = (await import("@/lib/core/hash")) as Any;
+    await P.customerSession.create({ data: { tenantId: T, customerId: s, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 3_600_000) } });
+    const { getCustomerSession } = (await import("@/lib/modules/member/customer-session" as string)) as Any;
+    const live = await getCustomerSession(token);
+    await merge(await person({}), s);
+    chk("7.7", "ลูกค้าที่ล็อกอินค้างไว้ก่อนถูกรวม → ต้องเข้าใหม่ (ไม่เห็นหน้าความยินยอมของรหัสที่ปิดแล้ว)", live?.customerId === s && (await getCustomerSession(token)) === null, "null", live, "MAJOR");
   });
 
   // ═══ 4 ตัวล็อกให้โมดูลอื่น (facade) ═══
