@@ -7,7 +7,6 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { ForbiddenError } from "@/lib/core/rbac";
 import type { AiMemberActor } from "../actor";
-import { toolModuleOf } from "../tool-access";
 import { routeWords } from "./screen";
 
 const TRAINING = "TRAINING";
@@ -73,10 +72,13 @@ const TRAIN_SYSTEMS = new Set(["KANBAN", "INVENTORY"]);
 const TRAIN_ROUTES = new Set(["kanban", "inventory"]);
 const TRAIN_FOCUS = new Set(["KANBAN_CARD", "KANBAN_BOARD", "KANBAN_COLUMN", "KANBAN_CHECKLIST", "KANBAN_CHECKLIST_ITEM"]);
 const BANNED_WORDS = new Set(["customers", "chat", "staff", "hr", "payroll", "secretary", "team", "commissions", "emails", "members", "reports"]);
-/** เครื่องมือของบอร์ดงานที่อ่านแชทลูกค้าหรือเรื่องของพนักงานรายคน */
-const PEOPLE_TOOL = /from_chat|member|assignee|workload|board_access|list_units/;
-/** ระบบของเครื่องมือตามทะเบียนกลาง (tool-access) — ไม่รู้จัก/เครื่องมือแกน = ไม่ใช้ */
-const toolTrainable = (name: string): boolean => TRAIN_SYSTEMS.has((toolModuleOf(name) ?? "").toUpperCase()) && !PEOPLE_TOOL.test(name);
+/**
+ * เครื่องมือที่งานใช้ได้แล้วยังเข้าชุดฝึก — รายชื่อ ไม่ใช่รูปแบบชื่อ (เครื่องมือใหม่/ไม่รู้จัก = ไม่ใช้) · เฉพาะบอร์ดงานที่ทำกับตัวงาน และเปิดใช้แล้วในทะเบียน (LAI-6.7h)
+ *   ไม่อยู่โดยตั้งใจ: มอบคน/สมาชิกบอร์ด/ภาระงาน/งานของฉัน (เรื่องพนักงาน) · ค้น/อ่าน/รายงาน/แก้หลายใบ (ดึงเนื้อการ์ดอื่น) · แก้ขั้นตอนย่อย (มอบคนได้) · สร้างจากแชท · เครื่องมือกลาง
+ */
+export const TRAIN_TOOLS: ReadonlySet<string> = new Set([
+  "kanban_create_card", "kanban_update_card", "kanban_move_card", "kanban_complete_card", "kanban_set_due", "kanban_set_labels", "kanban_add_checklist",
+]);
 /** ที่อยู่จอมีคำต้องห้าม ณ ตำแหน่งใดก็ตาม — ผู้เรียก `startTask` ตรวจค่าดิบด้วย เพราะค่าที่เก็บถูกตัดเป็น [id] แล้ว */
 export const hasBannedWord = (route: string | null | undefined): boolean => routeWords(route).some((w) => BANNED_WORDS.has(w));
 
@@ -85,14 +87,16 @@ function contextTrainable(t: { screen: unknown; focus: unknown; systems: string[
   if (typeof route !== "string" || !TRAIN_ROUTES.has(routeWords(route)[0] ?? "") || hasBannedWord(route)) return false;
   if (system !== null && system !== undefined && !TRAIN_SYSTEMS.has(String(system))) return false;
   if (!t.systems.length || !t.systems.every((s) => TRAIN_SYSTEMS.has(s))) return false;
-  if (!t.tools.every(toolTrainable)) return false;
+  if (!t.tools.length || !t.tools.every((x) => TRAIN_TOOLS.has(x))) return false; // ไม่ได้จดเครื่องมือ = ไม่รู้ว่าทำอะไร
   return Array.isArray(t.focus) && t.focus.every((f) => TRAIN_FOCUS.has(String((f as { type?: unknown } | null)?.type)));
 }
 
 const PAGE = 500;
 export type TrainingCursor = { at: Date; id: string };
 /**
- * 🔴 ยังไม่มีผู้เรียก (ข้อสอบ LAI-6.7g แดงเมื่อมี) — ก่อนต่อใช้งาน: ต้องมีตัวลบตัวตน + ผู้ตรวจ + เจ้าของตัดสิน และผู้เก็บต้องตรวจความยินยอมซ้ำตอนเก็บจริง
+ * 🔴 ยังไม่มีผู้เรียก (ข้อสอบ LAI-6.7g แดงเมื่อมี) — ก่อนต่อใช้งาน: ต้องมีตัวลบตัวตน + ผู้ตรวจ + เจ้าของตัดสิน และผู้เก็บต้อง:
+ *   (1) ตรวจความยินยอมของร้านซ้ำตอนเก็บจริง (2) ตอนดึงข้อความ อ่าน `trainingConsent` และ `wipedAt` **ของแถวนั้น** ซ้ำในคำสั่งเดียวกัน —
+ *   รหัสที่ได้จากที่นี่อาจถูกปลดธง/ล้างเพราะคำขอลบข้อมูลไปแล้ว ความยินยอมของร้านอย่างเดียวไม่บอกเรื่องนี้
  *
  * รหัสแถวงานที่ใช้สร้างชุดฝึกได้ (ใหม่→เก่า): สั่งหลังการยินยอมครั้งปัจจุบัน ใต้ข้อความรุ่นปัจจุบัน · ไม่มีไฟล์/กล้อง · ข้อความยังอยู่ · บริบทผ่าน `contextTrainable`
  *   `next` ไม่ว่าง = ยังอ่านไม่หมด (ได้ครบ `take` หรือครบเพดานรอบ) ส่งกลับมาเป็น `after` เพื่ออ่านต่อ — ไม่หยุดเงียบ

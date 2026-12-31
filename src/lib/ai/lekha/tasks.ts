@@ -9,6 +9,7 @@ import { Prisma, type LekhaAiTask } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { isMissingTable } from "@/lib/platform/missing-table";
 import type { AiMemberActor } from "../actor";
+import { toolModuleOf, UNMAPPED_TOOL_MODULE } from "../tool-access";
 import { hasBannedWord, trainingConsentOf } from "./consent";
 import { FOCUS_TYPES, screenPattern, systemCode } from "./screen";
 
@@ -123,17 +124,19 @@ export async function finishTask(actor: AiMemberActor, id: string, r: TaskResult
   // ข้อเสนอที่อ้างต้องเป็นของร้านนี้
   const ids = codes(r.proposalIds);
   const proposalIds = ids.length ? (await db(actor).aiProposal.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((p) => p.id) : [];
-  // ระบบที่แตะ: สะสมข้ามรอบ (ถามกลับแล้วตอบ = จบหลายครั้ง) · รหัสที่เก็บไม่ได้หรือเกินเพดาน = แถวเล่าไม่ครบว่าแตะอะไร ⇒ ห้ามใช้ฝึก
+  // ระบบที่แตะ: ที่ผู้เรียกบอก + อนุมานจากเครื่องมือที่จดไว้ · สะสมข้ามรอบ (ถามกลับแล้วตอบ = จบหลายครั้ง) · รหัสที่เก็บไม่ได้หรือเกินเพดาน = แถวเล่าไม่ครบว่าแตะอะไร ⇒ ห้ามใช้ฝึก
   const touched = [...new Set((r.systems ?? []).map((s) => String(s).toUpperCase()))];
   const wrote = await prisma.$transaction(async (tx) => {
-    const [cur] = await tx.$queryRaw<{ systems: string[] }[]>`SELECT "systems" FROM "LekhaAiTask" WHERE "id" = ${id} AND "tenantId" = ${actor.tenantId} AND "userId" = ${actor.userId} FOR UPDATE`;
-    const all = [...new Set([...(cur?.systems ?? []), ...touched])];
+    const [cur] = await tx.$queryRaw<{ systems: string[]; tools: string[] }[]>`SELECT "systems", "tools" FROM "LekhaAiTask" WHERE "id" = ${id} AND "tenantId" = ${actor.tenantId} AND "userId" = ${actor.userId} FOR UPDATE`;
+    const modules = (cur?.tools ?? []).map(toolModuleOf).filter((m) => m !== null); // null = เครื่องมือกลาง ไม่แตะระบบใด
+    const unknown = modules.includes(UNMAPPED_TOOL_MODULE);
+    const all = [...new Set([...(cur?.systems ?? []), ...touched, ...modules.filter((m) => m !== UNMAPPED_TOOL_MODULE).map((m) => m.toUpperCase())])];
     const systems = codes(all);
     return tx.lekhaAiTask.updateMany({
       where: { id, tenantId: actor.tenantId, userId: actor.userId, status: { in: LIVE }, wipedAt: null },
       data: {
         ...usage,
-        ...(systems.length < all.length ? { trainingConsent: false } : {}),
+        ...(unknown || systems.length < all.length ? { trainingConsent: false } : {}),
         status: r.kind === "ASK" ? "WAITING" : r.kind === "ERROR" ? "FAILED" : "DONE",
         step: null,
         resultKind: r.kind,
@@ -244,6 +247,7 @@ export async function sweepTaskTexts(now: Date, opts: { batch?: number; maxBatch
 
 /** ปิดงานที่ยังไม่จบไปพร้อมกับการลบ — ไม่งั้นผลที่มาทีหลัง (`finishTask`) เขียนข้อมูลของเขากลับ */
 const CANCEL_LIVE = Prisma.sql`
+  "reason" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'privacy_erased' ELSE "reason" END,
   "resultKind" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'CANCELLED' ELSE "resultKind" END,
   "finishedAt" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN now() ELSE "finishedAt" END,
   "status" = CASE WHEN "status" = ANY(${LIVE}::text[]) THEN 'CANCELLED' ELSE "status" END`;
@@ -271,10 +275,12 @@ export async function maskLekhaTaskTextInTx(
   if (!t?.ok) return 0;
   if (wipe.length || shared.length) {
     const linked = await tx.$queryRaw<{ id: string }[]>`
-      SELECT v."id" FROM "ChatConversation" v JOIN "ChatContact" k ON k."id" = v."contactId"
-       WHERE v."tenantId" = ${tenantId} AND k."tenantId" = ${tenantId} AND (k."partyId" = ANY(${shared}::text[]) OR k."customerId" = ANY(${shared}::text[]))
+      WITH room AS (
+        SELECT v."id" FROM "ChatConversation" v JOIN "ChatContact" k ON k."id" = v."contactId"
+         WHERE v."tenantId" = ${tenantId} AND k."tenantId" = ${tenantId} AND (k."partyId" = ANY(${shared}::text[]) OR k."customerId" = ANY(${shared}::text[])))
+      SELECT "id" FROM room
       UNION
-      SELECT l."cardId" FROM "KanbanCardLink" l WHERE l."tenantId" = ${tenantId} AND l."linkId" = ANY(${[...wipe, ...shared]}::text[])`;
+      SELECT l."cardId" FROM "KanbanCardLink" l WHERE l."tenantId" = ${tenantId} AND (l."linkId" = ANY(${[...wipe, ...shared]}::text[]) OR l."linkId" IN (SELECT "id" FROM room))`;
     await tx.$executeRaw`UPDATE "LekhaAiTask" SET "trainingConsent" = false WHERE "tenantId" = ${tenantId} AND "trainingConsent" AND ${focusHas([...shared, ...linked.map((r) => r.id)])}`;
   }
   if (wipe.length)
