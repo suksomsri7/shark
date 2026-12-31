@@ -48,7 +48,7 @@ import { listBoardTable } from "../../table";
 import { listBoardTimeline, TIMELINE_ZOOMS, timelineWindow } from "../../timeline";
 import { createBoardFromTemplate, saveBoardAsTemplate } from "../../templates";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { assertKeyScope } from "../guards";
+import { assertKeyScope, hrCheckOrRetry } from "../guards";
 import { isAgentActor, type ApiActor } from "@/lib/api/actor";
 import type { ApiOpTool } from "@/lib/api/op";
 import { ApiError, nothingWritten, withExtra } from "@/lib/api/respond";
@@ -776,7 +776,7 @@ const boardsSaveAsTemplate = defineKanbanOp({
   path: "/boards/{id}/save-as-template",
   kind: "write",
   action: "kanban.board.read",
-  summary: "Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage.",
+  summary: "Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Cards that come from HR records (leave, employees, HR approvals), copies and mirrors included, are left out too, because everyone who can read task boards can read the template. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage.",
   label: "บันทึกบอร์ดเป็นเทมเพลต",
   input: z
     .object({
@@ -787,7 +787,7 @@ const boardsSaveAsTemplate = defineKanbanOp({
   test: "NK2A-8.S1",
   async handler({ actor, params, input }) {
     assertKeyScope(actor, "kanban.template.manage");
-    const t = await saveBoardAsTemplate(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, input);
+    const t = await hrCheckOrRetry(() => saveBoardAsTemplate(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, input));
     return { id: t.id, scope: t.scope, name: t.name, description: t.description, icon: t.icon, structure: t.structure, createdAt: t.createdAt };
   },
 });

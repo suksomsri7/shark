@@ -1102,7 +1102,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/restore" \
 
 #### `boards.saveAsTemplate`
 
-**POST /boards/{id}/save-as-template** - Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage. · scope: `kanban.board.read` · write
+**POST /boards/{id}/save-as-template** - Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Cards that come from HR records (leave, employees, HR approvals), copies and mirrors included, are left out too, because everyone who can read task boards can read the template. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 

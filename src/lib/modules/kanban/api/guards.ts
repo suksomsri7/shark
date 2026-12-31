@@ -2,6 +2,7 @@
 import { isAgentActor, type ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { KanbanBoardArchivedError, KanbanNotFoundError } from "../access";
+import { HrCheckFailedError } from "../hr-cards";
 import { assertCardRole } from "../members";
 import { FieldChangedError } from "../content-version";
 import { KANBAN_DENY_TH, kanbanCtxOf } from "./actor";
@@ -49,6 +50,16 @@ export async function boardOpenOrRetry<T>(run: () => Promise<T>): Promise<T> {
     if (!(e instanceof KanbanBoardArchivedError)) throw e;
     // K3l: `details` บอกบอร์ดที่ต้องกู้ · ทางเขียนยังไม่ถึงผู้เรียก เพราะ `lib/api/idempotency.ts` ทิ้ง `details` (ขอฐานไว้ตั้งแต่ K3b)
     throw nothingWritten(new ApiError(409, "state_conflict", e.message, "This board is archived. Restore the board first.", undefined, e.boardId ? [{ path: "boardId", message: e.boardId }] : undefined));
+  }
+}
+
+/** บันทึกบอร์ดเป็นแม่แบบ (K3x): ตัดสินการ์ดงานบุคคลไม่ได้ = 503 ยังไม่ได้บันทึก ส่งซ้ำด้วยคีย์เดิมได้ */
+export async function hrCheckOrRetry<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!(e instanceof HrCheckFailedError)) throw e;
+    throw nothingWritten(new ApiError(503, "upstream_unavailable", e.message, "The cards could not be checked right now, so the template was not saved. Send the same request again."));
   }
 }
 
