@@ -27,7 +27,7 @@ import * as party from "@/lib/modules/party";
 import * as point from "@/lib/modules/point";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { goneWhileWaiting, holdConsents, retryTxConflict, syncMarketingFlag } from "./consent-lock";
+import { goneWhileWaiting, holdConsentOwner, holdConsents, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
 import { lockMemberSettings } from "./settings-lock";
@@ -642,17 +642,20 @@ export async function getConsents(ctx: MemberCtx, customerId: string, tx?: Prism
 /**
  * ถือคิวความยินยอมของลูกค้าคนนี้จนจบ `tx` แล้วคืนสถานะทุกช่องทาง **ที่อ่านหลังได้คิว** — ให้โมดูลอื่นเทียบก่อนเขียนด้วย `setConsent` ใน `tx` เดียวกัน
  * · `granted: null` = ไม่เคยมีแถว (ไม่เคยถาม) ≠ `false` · ไม่สร้างแถวใด ๆ · ลำดับล็อกอยู่ที่หัวไฟล์ `consent-lock.ts`
+ * · รหัสที่ถูกรวมไปแล้ว = สถานะของคนที่เก็บไว้ (คนเดียวกับที่ `setConsent` จะเขียนตอนถอน)
  * · ล็อกไขว้ = โยนต่อ (ธุรกรรมเป็นของผู้เรียก)
  */
 export async function lockConsents(ctx: MemberCtx, customerId: string, tx: Prisma.TransactionClient): Promise<ConsentDto[]> {
-  await holdConsents(tx, ctx.tenantId, [customerId]);
-  return getConsents(ctx, customerId, tx);
+  const owner = await holdConsentOwner(tx, ctx, customerId);
+  if (!owner) throw new MemberNotFoundError();
+  return getConsents(ctx, owner.id, tx);
 }
 
 /**
  * ตั้ง/ถอนความยินยอมของช่องทางหนึ่ง (upsert — 1 แถวต่อ (สมาชิก, ช่องทาง))
  * · ลูกค้าเอง (role CUSTOMER) แก้ได้เฉพาะของตัวเอง และต้องบันทึกที่มาเป็น `CUSTOMER_SELF`
  * · พนักงานต้องมีสิทธิ์แก้ข้อมูลสมาชิก
+ * · สมาชิกที่ถูกรวมไปแล้ว: **ถอน** = ถอนที่คนที่เก็บไว้ (คนที่ยังได้รับข่าวสารจริง) · **ให้** = 409 (คำตอบของรหัสเก่าไม่เปิดให้อีกคน)
  * · sync คอลัมน์เดิม `Customer.marketingConsent` = ยินยอมช่องใดช่องหนึ่งใน LINE/EMAIL/SMS (§4.5)
  * CRM C1.4 ▸ `tx` (ไม่บังคับ · มติผู้คุมงาน C1.4) = เข้าร่วม transaction ของผู้เรียก (CRM ถอนความยินยอมตอนแปลง/รวมผู้ติดต่อ
  *   ในธุรกรรมเดียว — ถอนไม่ได้ = ทั้งก้อนย้อนกลับ) · ไม่ส่ง = พฤติกรรมเดิมทุกตัวอักษร · ส่งมา = ทุกการอ่าน/เขียนบน tx นั้น และ
@@ -694,16 +697,20 @@ export async function setConsent(
   const policyVersion = input.policyVersion ?? null;
 
   const run = async (tx: Prisma.TransactionClient) => {
-    await holdConsents(tx, ctx.tenantId, [customerId]);
-    // ถูกรวม/ลบระหว่างรอ: เขียนต่อ = คำตอบของลูกค้าไปค้างที่แถวที่ปิดแล้ว (ตอบว่าสำเร็จ แต่คนที่เก็บไว้ยังได้รับข่าวสาร)
-    if (goneWhileWaiting(customer, await tx.customer.findFirst({ where: { id: customerId }, select: { status: true } }))) {
-      throw new MemberConflictError("ข้อมูลสมาชิกคนนี้เพิ่งถูกรวมหรือปิดไปเมื่อครู่ ระบบจึงยังไม่บันทึกความยินยอม — เปิดหน้าสมาชิกใหม่แล้วลองอีกครั้ง");
+    const owner = await holdConsentOwner(tx, ctx, customerId);
+    if (!owner) throw new MemberNotFoundError();
+    const moved = owner.id !== customer.id || owner.status === "MERGED";
+    if (moved && granted) {
+      throw new MemberConflictError("สมาชิกคนนี้ถูกรวมเข้ากับสมาชิกอีกคนแล้ว จึงบันทึกความยินยอมที่รหัสเดิมไม่ได้ — เปิดหน้าสมาชิกที่เก็บไว้แล้วบันทึกที่นั่น");
+    }
+    if (!moved && goneWhileWaiting(customer, owner)) {
+      throw new MemberConflictError("ข้อมูลสมาชิกคนนี้เพิ่งถูกปิดไปเมื่อครู่ ระบบจึงยังไม่บันทึกความยินยอม — เปิดหน้าสมาชิกใหม่แล้วลองอีกครั้ง");
     }
     const row = await tx.memberConsent.upsert({
-      where: { customerId_channel: { customerId, channel: def.key } },
+      where: { customerId_channel: { customerId: owner.id, channel: def.key } },
       create: {
         tenantId: ctx.tenantId,
-        customerId,
+        customerId: owner.id,
         channel: def.key,
         granted,
         source,
@@ -724,15 +731,15 @@ export async function setConsent(
     });
 
     // sync คอลัมน์เดิมของ v1 ให้โค้ดการตลาด/แคมเปญรุ่นเก่าอ่านต่อได้ (§4.5)
-    await syncMarketingFlag(tx, customerId, now);
+    await syncMarketingFlag(tx, owner.id, now);
 
     await emitOutbox(tx, {
       tenantId: ctx.tenantId,
       type: "member.consent.changed",
       idempotencyKey: `member.consent.changed#${row.id}#${now.getTime()}`,
-      payload: { customerId, channel: def.key, granted, source, policyVersion: row.policyVersion },
+      payload: { customerId: owner.id, channel: def.key, granted, source, policyVersion: row.policyVersion },
       systemId: ctx.systemId,
-      unitId: customer.homeUnitId,
+      unitId: owner.homeUnitId,
     });
     return row;
   };
@@ -743,8 +750,8 @@ export async function setConsent(
     actorId: byUserId,
     action: "member.privacy.consent",
     targetType: "Customer",
-    targetId: customerId,
-    after: { channel: def.key, granted, source },
+    targetId: saved.customerId,
+    after: { channel: def.key, granted, source, ...(saved.customerId === customerId ? {} : { requestedCustomerId: customerId }) },
   });
 
   return {

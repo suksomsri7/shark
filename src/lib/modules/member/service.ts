@@ -7,8 +7,10 @@ import type { MemberTier, Prisma, PrismaClient } from "@prisma/client";
 // WO 3.1 — Party (INTEGRATION-MAP §F.1/§F.7): findOrCreate คือทางเข้าที่แชท (maybeAutoLinkMember)
 // เรียกอยู่แล้ว ⇒ hook ที่นี่พอ ครอบคลุมแชทโดยไม่ต้องแตะ chat/** · เรียกผ่าน facade เท่านั้น (F2.2)
 import * as party from "@/lib/modules/party";
-import { holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict } from "./consent-lock";
+import { holdConsentOwner, holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError } from "./errors";
+import { writeAudit } from "@/lib/core/audit";
+import { getChannel } from "@/lib/core/channels";
 import type { MemberActor } from "./access";
 import { mayHandleValue } from "./visibility";
 
@@ -257,6 +259,26 @@ export async function updateCustomer(
 
   const save = (client: Client, granted: boolean | undefined) =>
     client.customer.update({ where: { id: customerId }, data: { name, phone, email, ...consentPatch(granted), partyId } });
+  if (patch.marketingConsent === false && existing.marketingConsent) {
+    // เอาติ๊กออก = พนักงานบันทึกว่าลูกค้าขอเลิกรับ ⇒ ถอนรายช่องทางทุกแถวที่ยังยินยอม (ตัวส่งข้อความอ่านแถว ไม่ได้อ่านธงนี้)
+    const { setConsent } = await import("./privacy"); // โหลดตอนใช้ — privacy ลากโมดูลอนุมัติ/แต้มมาด้วย
+    const consentCtx = { tenantId: ctx.tenantId, systemId: existing.memberSystemId, actorUserId: actor.userId || null };
+    const { row, ownerId, channels } = await retryTxConflict(() =>
+      prisma.$transaction(async (tx) => {
+        const owner = await holdConsentOwner(tx, consentCtx, customerId);
+        const ownerId = owner?.id ?? customerId;
+        const open = await tx.memberConsent.findMany({ where: { customerId: ownerId, granted: true }, select: { channel: true }, orderBy: { channel: "asc" } });
+        const channels = open.map((r) => r.channel).filter((c) => getChannel(c)?.canConsent);
+        for (const channel of channels) await setConsent(consentCtx, actor, customerId, { channel, granted: false, source: "STAFF" }, tx);
+        return { row: await save(tx, false), ownerId, channels };
+      }),
+    );
+    for (const channel of channels) {
+      await writeAudit({ tenantId: ctx.tenantId, actorId: actor.userId || null, action: "member.privacy.consent", targetType: "Customer", targetId: ownerId, after: { channel, granted: false, source: "STAFF" } });
+    }
+    return row;
+  }
+  // ติ๊กเพิ่ม = ตั้งธงอย่างเดียว ไม่เปิดความยินยอมรายช่องทางให้เอง
   if (patch.marketingConsent !== true) return save(prisma, patch.marketingConsent);
   // ฟอร์มที่เปิดค้างส่งค่าติ๊กเก่ามาได้: ลูกค้าที่มีบันทึกรายช่องทางและถอนครบแล้ว ธงรวมต้องไม่กลับเป็น "ยินยอม"
   return retryTxConflict(() =>

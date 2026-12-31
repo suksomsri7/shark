@@ -42,7 +42,7 @@ const consentsSet = defineMemberOp({
   kind: "write",
   action: "member.customer.update",
   summary:
-    "Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`).",
+    "Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). For a member that was already merged into another one, a withdrawal is applied to the member that was kept, and giving consent answers 409 `conflict`.",
   label: "บันทึกความยินยอม",
   tool: { name: "member_consent_set", hint: "Only after the customer themself said yes or no to being contacted." },
   input: z
