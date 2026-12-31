@@ -30,7 +30,7 @@ import { boardRolesOf } from "@/lib/modules/kanban/members";
 import { thaiDayTime } from "@/lib/modules/kanban/activity-text";
 import { KANBAN_OPS } from "@/lib/modules/kanban/api/registry";
 import { needsProposal } from "@/lib/api/risk";
-import { findStaff } from "./staff-lookup";
+import { findStaff, staffOptions } from "./staff-lookup";
 import { boardsSeenBy, type KanbanSight, type KanbanToolAdapter, type KanbanToolCall, type KanbanToolViewer } from "./kanban-adapter";
 // K3.5 — op ที่ "ต่อสองโมดูลเข้าด้วยกัน" อยู่ที่ชั้นนี้ ไม่ใช่ในทะเบียนของโมดูลบอร์ดงาน (ดูหัวไฟล์นั้น)
 import { CARD_FROM_CHAT_ADAPTER, CARD_FROM_CHAT_OP, chatCardLines, chatCardSource } from "./kanban-op-from-chat";
@@ -224,7 +224,7 @@ const ADAPTERS: Record<string, KanbanToolAdapter> = {
       if (!assignee) throw new Error("ต้องบอกชื่อหรืออีเมลของพนักงานที่จะดูงาน");
       const members = await findStaff(tenantId, assignee);
       if (members.length === 0) throw new Error(`ไม่พบพนักงานชื่อ "${assignee}" ในร้านนี้`);
-      if (members.length > 1) throw new Error(`ชื่อ "${assignee}" ตรงกับพนักงานหลายคน — ระบุให้ชัดกว่านี้`);
+      if (members.length > 1) throw new Error(`ชื่อ "${assignee}" ตรงกับพนักงานหลายคน — ระบุให้ชัดกว่านี้ หรือส่ง userId: ${staffOptions(members).ตัวเลือก.map((o) => `${o.ชื่อ} = ${o.userId}`).join(" · ")}`);
       return { input: { userId: members[0]!.userId } };
     },
   },

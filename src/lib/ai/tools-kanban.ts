@@ -18,7 +18,7 @@ import { createProposal, type ProposalKind } from "./proposals";
 import { hrHiddenFrom } from "./tools-hr";
 import { HR_GRANT_SKILL_TH } from "@/lib/modules/hr/api/consent";
 import { summaryHead } from "./summary-head";
-import { findStaff } from "./staff-lookup";
+import { findStaff, staffOptions } from "./staff-lookup";
 import type { AiTool, ToolCtx } from "./tools";
 import { prisma } from "@/lib/core/db";
 import { visibleBoardsWhere } from "@/lib/modules/kanban/access";
@@ -142,8 +142,7 @@ function legacyMyTasks(description: string): AiTool {
         const members = await findStaff(ctx.tenantId, assignee);
         if (members.length === 0) return JSON.stringify({ error: `ไม่พบพนักงานชื่อ/อีเมล "${assignee}" ในร้านนี้` });
         if (members.length > 1) {
-          // หลายคนอาจแสดงเป็น "ผู้ใช้" เหมือนกัน ⇒ แยกด้วยรหัส (ส่งกลับมาเป็น assignee ได้) ไม่ใช่อีเมล
-          return JSON.stringify({ error: "มีพนักงานหลายคนที่ตรง — ระบุชื่อให้ชัดขึ้น หรือส่ง userId จากตัวเลือกเป็น assignee", ตัวเลือก: members.slice(0, 10).map((m) => ({ userId: m.userId, ชื่อ: m.name })), ...(members.length > 10 ? { ทั้งหมด: members.length } : {}) });
+          return JSON.stringify({ error: "มีพนักงานหลายคนที่ตรง — ระบุชื่อให้ชัดขึ้น หรือส่ง userId จากตัวเลือกเป็น assignee", ...staffOptions(members) });
         }
         const target = members[0]!;
         const cards = await prisma.kanbanCard.findMany({

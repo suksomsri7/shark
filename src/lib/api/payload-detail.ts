@@ -6,7 +6,7 @@
 //   ผู้เรียกตัดสินเองว่าใครเห็น (คนที่กดยืนยันได้เท่านั้น)
 import { cardText } from "@/lib/core/card-text";
 import { prisma } from "@/lib/core/db";
-import { shownStaffName } from "@/lib/core/staff-name";
+import { staffLabel } from "@/lib/core/staff-name";
 
 export type DetailLine = { label: string; value: string };
 
@@ -222,7 +222,7 @@ const TABLES: { area: NameArea; keys: RegExp; read: (where: Where) => Promise<Na
   { area: "member", keys: /^rewardId$/, read: async (where) => (await prisma.reward.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
   { area: "member", keys: /^(tierDefId|tierId)$/, read: async (where) => (await prisma.memberTierDef.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
   // คนในร้าน: เฉพาะสมาชิกของร้านนี้ (ไม่ใช่ผู้ใช้ทั้งระบบ)
-  { area: "org", keys: /^(userIds?|ownerUserId|assigneeUserId|ownerId)$/, read: async (where) => (await prisma.membership.findMany({ where: { tenantId: where.tenantId, userId: where.id }, select: { userId: true, user: { select: { name: true } } } })).map((r) => ({ id: r.userId, text: shownStaffName(r.user.name) })) },
+  { area: "org", keys: /^(userIds?|ownerUserId|assigneeUserId|ownerId)$/, read: async (where) => (await prisma.membership.findMany({ where: { tenantId: where.tenantId, userId: where.id }, select: { userId: true, user: { select: { name: true } } } })).map((r) => ({ id: r.userId, text: staffLabel(r.userId, r.user.name) })) },
   { area: "account", keys: /^(contactIds?|mergeId|keepId)$/, read: async (where) => (await prisma.accountContact.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name, guard: { kind: "ACC_CONTACT" as const, id: r.id } })) },
   { area: "account", keys: /^groupIds$/, read: async (where) => (await prisma.accountContactGroup.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
   { area: "account", keys: /^(productIds?|itemId)$/, read: async (where) => (await prisma.accountProduct.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
