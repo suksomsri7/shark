@@ -54,15 +54,16 @@ function TypeField({ ctl, f, onClose }: Props) {
   const pad = useSheetPad();
   const [kept] = useState(() => ctl.keptField(f.id)); // ที่พิมพ์ไว้คราวก่อนแล้วบันทึกไม่สำเร็จ — ใช้รุ่นที่เห็นตอนพิมพ์ ไม่ใช่ตอนเปิดแผ่นนี้
   const [was] = useState(f.value); // คนอื่นแก้ระหว่างเปิดแผ่น: กดบันทึกโดยไม่ได้พิมพ์ต้องไม่ทับ
-  const [seen, setSeen] = useState(() => (kept ? kept.seen : ctl.store?.seeField(f.id))); // รุ่นที่เห็นตอนเปิดแผ่น
+  const [seen, setSeen] = useState(() => (kept ? ctl.store?.resumeField(f.id, kept.seen) : ctl.store?.seeField(f.id))); // รุ่นที่เห็นตอนเปิดแผ่น
   const [text, setText] = useState(kept?.text ?? editText(was));
   const [bad, setBad] = useState<KbKey | null>(null);
   const { busy, error, run } = useSubmit(onClose, ctl.fail);
   const number = f.kind === "NUMBER";
   // กดบันทึกแล้วยังไม่สำเร็จ แผ่นหายไม่ว่าเหตุใด (บอร์ดถูกเก็บ สิทธิ์หาย ผู้ใช้ปิด) = เก็บที่พิมพ์ไว้ แถวบนการ์ดบอก · ไม่เคยกดบันทึก = ทิ้ง
-  const last = useRef({ text, seen, sent: kept !== null, keep: ctl.keepField });
+  const last = useRef({ text, seen, sent: kept !== null, keep: ctl.keepField, note: ctl.keptField });
   Object.assign(last.current, { text, seen });
   last.current.keep = ctl.keepField;
+  last.current.note = ctl.keptField;
   useEffect(() => () => void (last.current.sent ? last.current.keep(f.id, { text: last.current.text, seen: last.current.seen }) : undefined), [f.id]);
   const send = (value: FieldValue) => {
     last.current.sent = true;
@@ -72,7 +73,9 @@ function TypeField({ ctl, f, onClose }: Props) {
         throw e;
       });
       last.current.sent = false;
-      last.current.keep(f.id, null);
+      // แผ่นนี้ปิดไปแล้วและพิมพ์อย่างอื่นค้างไว้จากแผ่นใหม่ = ไม่ใช่ของเรา ห้ามล้าง
+      const note = last.current.note(f.id);
+      if (note === kept || note?.text === text) last.current.keep(f.id, null);
     }, () => {});
   };
   const drop = () => {

@@ -6,7 +6,7 @@
 //   🔴 ข้อความที่พิมพ์แล้วส่งไม่สำเร็จ ไม่ว่าเหตุใด กลับเข้า `notes` เสมอ (drafts.ts) แม้ปิดจอไปแล้ว
 //   ลบขั้นตอน: ซ่อนจากจอทันที แต่ส่งจริงเมื่อแถบ "ย้อนกลับ" หายไป (เซิร์ฟเวอร์ลบถาวร กู้คืนไม่ได้)
 import type { BoardFetch } from "./boardStore";
-import { blankNotes, sameKey, type CardNotes, type Doubt, type Kept, type KeptStep, type Upload } from "./drafts";
+import { blankNotes, sameKey, type CardNotes, type Doubt, type Kept, type KeptStep, type SentTitle, type Upload } from "./drafts";
 import type { CardField, FieldValue } from "./fieldValue";
 import { FILES_PER_CARD, sortPicked, type FileNo, type Picked } from "./files";
 import { applyMove, indexOfOrigin, locate, replayMove, type Anchors, type BoardRole, type KbColumn, type Origin } from "./model";
@@ -251,7 +251,7 @@ export type CardDeps = {
 type Base = { shelved?: { restore: boolean | null }; card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; copyOk: boolean; /** เซิร์ฟเวอร์คืนรหัสย้อนของการย้าย (K3f) */ sets: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
 type Apply = (b: Base) => Base;
 /** silent = บอร์ดไม่แสดงสิ่งนี้ (ขั้นตอน ความเห็น) ไม่ต้องให้บอร์ดโหลดใหม่ */
-type Op = { apply: Apply; silent?: boolean; /** กำหนดส่ง/เตือนก่อน (มีด่านรุ่นเนื้อหา แต่ไม่มีข้อความที่พิมพ์) */ dates?: true; /** ผู้เรียกแสดงข้อผิดพลาดเอง (แผ่นค้างรอผล) */ quiet?: true; /** คำบอกเมื่อล้มแทนคำทั่วไป */ failed?: (e: unknown) => CardNotice; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void; /** สิทธิ์ตัดสินรายชิ้น: 403 ที่ไม่ใช่สิทธิ์รายข้อ = ชิ้นนี้ชิ้นเดียว (ไม่ใช่ทั้งการ์ด) */ one?: string; /** คำสั่งที่ใช้ — เซิร์ฟเวอร์ไม่รู้จัก = ซ่อนทางเข้า */ way?: Way };
+type Op = { apply: Apply; silent?: boolean; /** กำหนดส่ง/เตือนก่อน (มีด่านรุ่นเนื้อหา แต่ไม่มีข้อความที่พิมพ์) */ dates?: true; /** ผู้เรียกแสดงข้อผิดพลาดเอง (แผ่นค้างรอผล) */ quiet?: true; /** คำบอกเมื่อล้มแทนคำทั่วไป (undefined = คำทั่วไป) */ failed?: (e: unknown) => CardNotice | undefined; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void; /** สิทธิ์ตัดสินรายชิ้น: 403 ที่ไม่ใช่สิทธิ์รายข้อ = ชิ้นนี้ชิ้นเดียว (ไม่ใช่ทั้งการ์ด) */ one?: string; /** คำสั่งที่ใช้ — เซิร์ฟเวอร์ไม่รู้จัก = ซ่อนทางเข้า */ way?: Way };
 type Way = "template" | "editComment" | "dropComment" | "attach" | "dropFile" | "repeat" | "field";
 /** ที่เปลี่ยนในแผ่นกำหนดส่ง · ไม่มีช่อง = ไม่ได้แตะ */
 export type DatePlan = { dueAt?: string | null; startAt?: string | null; remind?: number | null; rule?: string | null };
@@ -275,6 +275,17 @@ export class FieldTakenError extends Error {
     super("field changed");
   }
 }
+
+/** เซิร์ฟเวอร์ที่ไม่มีด่านรุ่น: อ่านก่อนเขียนแล้วพบว่ามีคนเปลี่ยนชื่อการ์ดไปแล้ว — ยังไม่ได้เขียน */
+class TitleTakenError extends Error {
+  readonly status = 409;
+  readonly code = "title_taken";
+  constructor(readonly now: string) {
+    super("title changed");
+  }
+}
+/** คำสั่งกรอกช่องที่ยังไม่รู้ผล · `at` = ช่องเป็นอะไรหลังคำสั่งนี้จบ · `done` = ผลของคำสั่ง (การย้อนไม่มี: อาจจบโดยไม่ได้ตั้งค่า) */
+type Filling = { at?: FieldAt; done?: Promise<void> };
 
 /** ช่องเป็นอะไรตอนถึงคิวส่ง ถ้าไม่มีคนอื่นแก้ */
 const fieldAt = (s: FieldSeen): FieldAt => s.after?.at ?? { version: s.version, value: s.value };
@@ -311,11 +322,11 @@ export class CardStore {
   private locked = new Set<string>();
   private noWay = new Set<Way>();
   /** คำสั่งกรอกล่าสุดของช่องที่ยังไม่รู้ผล */
-  private filling = new Map<string, { at?: FieldAt }>();
+  private filling = new Map<string, Filling>();
   /** ชื่อป้าย → id ที่เคยเห็น */
   private tags = new Map<string, string>();
   /** คำสั่งได้ 409 แล้วยังไม่ได้อ่านของจริง: บอร์ดอยู่ในคลังหรือไม่ · held = "มีคนแก้ก่อน" ที่ยังไม่ได้บอก เพราะอาจไม่ใช่เหตุนั้น */
-  private clash: { error: unknown; held: boolean; title: string; /** ที่ค้างบอกมีแต่กำหนดส่ง/เตือนก่อน */ dates?: boolean } | null = null;
+  private clash: { error: unknown; held: boolean; title: string; /** ที่ค้างบอกมีแต่กำหนดส่ง/เตือนก่อน */ dates?: boolean; /** มีชื่อการ์ดที่พิมพ์รวมอยู่ */ named?: boolean } | null = null;
   /** เหตุที่บันทึกแม่แบบไม่ได้ (อยู่ในแผ่น) จนกว่าจะอ่านของจริง — แผ่นอาจปิดเพราะใบนี้บันทึกไม่ได้แล้ว */
   private tplNo: unknown = null;
   private readonly notes: CardNotes;
@@ -443,6 +454,8 @@ export class CardStore {
     const no = this.tplNo;
     this.tplNo = null;
     if (no && r.card.viewer?.saveAsTemplate === false) this.deps.onNotice({ kind: "templateNo", error: no }); // ก่อน emit: แผ่นยังเปิดอยู่
+    // กำลังจะบอกว่ามีคนแก้ และจอเป็นชื่อของเขาแล้ว ⇒ แตะชื่อที่พิมพ์ไว้อีกครั้ง = ใช้ของเรา ไม่ถามซ้ำ
+    if (this.clash?.held && this.clash.named && this.notes.title && !r.board.archived) this.notes.title = { ...this.notes.title, was: r.card.title };
     this.emit();
     this.explain(!!r.board.archived);
   }
@@ -496,7 +509,7 @@ export class CardStore {
           if (lost) this.gen++; // เน็ตตาย: ที่ค้างคิวไม่ต้องรอหมดเวลาทีละตัว
           // "มีคนแก้ก่อน" บอกหลังอ่านของจริงแล้วเท่านั้น (บอร์ดในคลังใช้รหัสเดียวกัน) · คำสั่งอื่นคำของเซิร์ฟเวอร์ตรงเหตุอยู่แล้ว
           const held = clashed(e) && (!!op.field || !!op.dates) && !!this.base?.card.version;
-          if (this.alive && clashed(e)) this.clash = { error: e, held: held || !!this.clash?.held, title, dates: held ? !!op.dates && (!this.clash?.held || !!this.clash.dates) : this.clash?.dates };
+          if (this.alive && clashed(e)) this.clash = { error: e, held: held || !!this.clash?.held, title, dates: held ? !!op.dates && (!this.clash?.held || !!this.clash.dates) : this.clash?.dates, named: op.field === "title" || this.clash?.named };
           if (this.alive && held && op.field === "detail") this.deps.onUnsaved?.();
           if (this.alive && !held && !op.quiet) this.deps.onNotice(op.failed?.(e) ?? { kind: "failed", error: e, n: lost ? this.pending : 1 });
         }
@@ -545,11 +558,52 @@ export class CardStore {
     const key = this.deps.newKey();
     this.go("edit", apply, async () => {
       const version = this.base?.card.version;
-      const body: CardPatch = version ? { ...patch, version } : patch;
-      const r = await sendKeyed(() => this.deps.api.update(body, key), this.deps.sleep);
+      const put = (v: string | undefined, k: string) => sendKeyed(() => this.deps.api.update(v ? { ...patch, version: v } : patch, k), this.deps.sleep);
+      const r = await this.sendTitle(patch.title, version, () => put(version, key)).catch(async (e) => {
+        const now = clashed(e) ? await this.ownTitleOnly() : null;
+        if (!now) throw e;
+        this.stale = true; // ชื่อบนจอยังเป็นของก่อนหน้า
+        return this.sendTitle(patch.title, now, () => put(now, this.deps.newKey())); // เนื้อคำขอเปลี่ยน (รุ่นใหม่) = คีย์ใหม่
+      });
       sent?.();
       return this.versioned(apply, r);
     }, more);
+  }
+  /** ส่งชื่อการ์ด: จำชื่อก่อนส่งคู่กับชื่อที่ส่งเมื่อไม่สำเร็จ · รู้ผลจริง = ล้าง · ไม่มีด่านรุ่น = อ่านก่อนเขียนทุกครั้ง อ่านไม่ได้ = โยน ไม่เขียน · คำสั่งที่ไม่มีชื่อ (undefined) = ส่งเฉย ๆ */
+  private async sendTitle<T>(title: string | undefined, version: string | undefined, send: () => Promise<T>): Promise<T | null> {
+    if (title === undefined) return send();
+    const from = this.base?.card.title ?? "";
+    let asked = false;
+    try {
+      if (version === undefined) {
+        const now = (await this.deps.api.open()).card.title;
+        if (now !== from && now !== title && !this.notes.doubtTitle.some((x) => x.unsure && x.value === now)) throw new TitleTakenError(now);
+        if (now === title) {
+          this.notes.doubtTitle = [];
+          return null;
+        }
+      }
+      asked = true;
+      const r = await send();
+      this.notes.doubtTitle = [];
+      return r;
+    } catch (e) {
+      if (e instanceof TitleTakenError) this.notes.doubtTitle = [];
+      else this.missTitle({ from, value: title, unsure: asked && (unanswered(e) || inProgress(e)) });
+      throw e;
+    }
+  }
+  private missTitle(x: SentTitle): void {
+    this.notes.doubtTitle = [...this.notes.doubtTitle, x];
+  }
+  /** รุ่นเนื้อหาไม่ตรง: อ่านดูว่าต่างจากที่จอรู้เพียงชื่อที่เราเองส่งไว้ (คำตอบหาย) ไหม ⇒ คืนรุ่นล่าสุดให้ส่งต่อ · มีคนแก้อย่างอื่นด้วย/อ่านไม่ได้ = null */
+  private async ownTitleOnly(): Promise<string | null> {
+    if (!this.notes.doubtTitle.some((x) => x.unsure)) return null;
+    const r = await this.deps.api.open().catch(() => null);
+    const was = this.base?.card;
+    if (!r || !was || r.board.archived || r.card.archived || !this.notes.doubtTitle.some((x) => x.unsure && x.value === r.card.title)) return null;
+    const rest = (k: CardInfo) => JSON.stringify([k.text, k.lossy, k.dueAt, k.startAt, k.remind]);
+    return rest(r.card) === rest(was) ? (r.card.version ?? null) : null;
   }
   private versioned(apply: Apply, r: { contentVersion?: string } | null | void): Apply {
     return (b) => {
@@ -577,15 +631,17 @@ export class CardStore {
     this.notes.title = typed && now === undefined ? { text: t, was } : null;
     if (!typed || now === undefined) return this.emit();
     // จอโหลดชื่อของคนอื่นมาแล้วหลังเริ่มพิมพ์ (หรือที่พิมพ์ค้างไว้คราวก่อน) = บอกก่อน ไม่ทับ · แตะแก้อีกครั้งโดยเห็นชื่อของเขาแล้ว = ใช้ของเรา
-    if (now !== was && now !== this.notes.doubtTitle && this.data?.can.edit) {
+    //   ไม่ใช่คนอื่น: เริ่มพิมพ์จากชื่อที่เราเพิ่งส่งแล้วล้ม จอจึงกลับเป็นชื่อก่อนส่ง · หรือชื่อบนจอคือที่เราส่งไปแล้วไม่ได้คำตอบ
+    const ours = this.notes.doubtTitle.some((x) => (x.value === was && x.from === now) || (x.unsure && x.value === now));
+    if (now !== was && !ours && this.data?.can.edit) {
       this.notes.title = { text: t, was: now };
       this.emit();
       if (this.alive) this.deps.onNotice({ kind: "conflict" });
       return;
     }
-    this.update({ title: t }, (b) => ({ ...b, card: { ...b.card, title: t } }), { field: "title", keep: (e) => {
-      this.notes.title = { text: t, was };
-      if (e && !(e instanceof Dropped) && (unanswered(e) || inProgress(e))) this.notes.doubtTitle = t; // ส่งไปแล้วจริงแต่ไม่รู้ผล
+    this.update({ title: t }, (b) => ({ ...b, card: { ...b.card, title: t } }), { field: "title", failed: (e) => (e instanceof TitleTakenError ? { kind: "conflict" } : undefined), keep: (e) => {
+      this.notes.title = { text: t, was: e instanceof TitleTakenError ? e.now : was };
+      if (e instanceof Dropped) this.missTitle({ from: this.base?.card.title ?? "", value: t, unsure: false }); // ค้างคิวตอนเน็ตหลุด ไม่ได้ส่ง
     } });
   }
   /** `was` = รายละเอียดตอนเปิดแผ่น · "changed" = มีคนแก้ระหว่างนั้น (หรือมีรูปแบบที่จะหาย) ยังไม่ส่ง ให้จอถามก่อน แล้วเรียกซ้ำด้วย `force` */
@@ -670,14 +726,19 @@ export class CardStore {
     const f = this.data?.card.fields?.find((x) => x.id === id);
     if (!f || !this.data?.can.fields) return;
     // จอแสดงค่านี้อยู่แล้ว = จบ เว้นแต่เคยส่งแล้วไม่รู้ผล หรือผู้ใช้เริ่มจากค่าอื่น: ที่จอแสดงอาจเก่า (เราลงแล้วคนอื่นแก้ต่อ) ⇒ ถามเซิร์ฟเวอร์ก่อนบอกว่าสำเร็จ
-    if (f.value === value && (this.filling.has(id) || (fieldAt(seen).value === value && !this.ours(id, value).length))) return;
+    //   คำสั่งก่อนหน้าของเรากำลังส่งค่านี้อยู่ = ผลเดียวกับคำสั่งนั้น (ล้ม = แผ่นรู้ ข้อความยังอยู่) ไม่ส่งซ้ำ
+    if (f.value === value) {
+      const going = this.filling.get(id);
+      if (going?.done) return going.done;
+      if (!going && fieldAt(seen).value === value && !this.ours(id, value).length) return;
+    }
     const key = this.deps.newKey();
     const put = (v: CardField | FieldValue): Apply => onCard((k) => ({ ...k, fields: k.fields?.map((x) => (x.id !== id ? x : v !== null && typeof v === "object" ? { ...x, value: v.value, ...(v.display ? { display: v.display } : {}), ...(v.version ? { version: v.version } : {}) } : { ...x, value: v })) }));
-    const mine: { at?: FieldAt } = {};
+    const mine: Filling = {};
     this.filling.set(id, mine);
-    await this.write("edit", put(value), async () => {
+    mine.done = this.write("edit", put(value), async () => {
       mine.at = fieldAt(seen); // ล้ม = ช่องยังเป็นของก่อนหน้า (คำสั่งที่ต่อคิวเทียบกับอันนี้)
-      const r = await this.fill(id, value, key, mine.at);
+      const r = await this.fill(id, value, key, mine.at, !!quiet);
       if (r !== null) {
         mine.at = { version: r.version, value: r.value };
         return put(r);
@@ -689,6 +750,12 @@ export class CardStore {
     }, undefined, { silent: true, way: "field", ...(quiet ? { quiet } : {}) }).finally(() => {
       if (this.filling.get(id) === mine) this.filling.delete(id);
     });
+    return mine.done;
+  }
+  /** เปิดแผ่นใหม่พร้อมข้อความค้าง (`seen` = ที่เห็นตอนพิมพ์) ขณะคำสั่งก่อนหน้าของเราเองยังไม่จบ: ผลของคำสั่งนั้นไม่ใช่คนอื่นแก้ */
+  resumeField(id: string, seen: FieldSeen | undefined): FieldSeen | undefined {
+    const after = this.filling.get(id);
+    return seen && after ? { ...seen, after } : seen;
   }
   /** จับไว้ตอนเปิดแผ่น แล้วส่งคืนตอนบันทึก: มีคนกรอกระหว่างนั้น (แม้จอโหลดของเขามาแล้ว) = บอกก่อน ไม่ทับ */
   seeField(id: string): FieldSeen {
@@ -708,11 +775,12 @@ export class CardStore {
       if (left.length) doubts.set(id, left);
       else doubts.delete(id);
     }
-    if (this.notes.doubtTitle !== k.title) this.notes.doubtTitle = null;
+    // ชื่อที่ส่งแล้วล้ม: จอเป็นชื่อก่อนส่ง = ไม่ได้ลงแน่ · เป็นชื่อที่ส่ง = ลงแล้ว (ไม่มี "ก่อนส่ง" ให้กลับไปอีก) · ชื่ออื่น = มีคนแก้ต่อแล้ว
+    this.notes.doubtTitle = this.notes.doubtTitle.flatMap((x) => (k.title === x.from ? [{ ...x, unsure: x.unsure && x.from === x.value }] : x.unsure && k.title === x.value ? [{ ...x, from: x.value }] : []));
   }
   /** ส่งพร้อมรุ่นที่เห็น · 409 = อ่านของจริงดูว่าเขากรอกอะไร: ตรงกับของเรา (คำตอบครั้งก่อนหาย) = สำเร็จ · ต่าง = FieldTakenError
    *  คีย์ใหม่ทุกการกด แม้ครั้งก่อนไม่รู้ผล: ด่านรุ่นกันเขียนซ้ำแล้ว และคีย์เดิมจะได้ผลเก่าทั้งที่ฐานอาจถูกคนอื่นแก้ต่อไปแล้ว */
-  private async fill(id: string, value: FieldValue, key: string, from: FieldAt): Promise<CardField | null> {
+  private async fill(id: string, value: FieldValue, key: string, from: FieldAt, /** ข้อความที่พิมพ์ */ typed: boolean): Promise<CardField | null> {
     const { api, sleep } = this.deps;
     /** ของบนเซิร์ฟเวอร์ไม่ใช่ที่ผู้ใช้เห็น: เป็นที่จะเขียนอยู่แล้ว = จบ · เป็นของเราที่คำตอบหาย = เขียนต่อได้ · ของคนอื่น = โยน */
     const judge = (now: CardField): CardField | null => {
@@ -730,9 +798,8 @@ export class CardStore {
     };
     const run = async (): Promise<CardField | null> => {
       if (from.version === undefined) {
-        // เซิร์ฟเวอร์รุ่นก่อนไม่มีด่านรุ่น: อ่านก่อนเขียนเมื่อที่จอรู้ไม่ใช่ที่ผู้ใช้เห็น หรือครั้งก่อนไม่รู้ผล · อ่านไม่ได้ = โยน ไม่เขียน
-        const base = this.base?.card.fields?.find((x) => x.id === id);
-        if ((base && base.value !== from.value) || this.ours(id, from.value).length) {
+        // เซิร์ฟเวอร์รุ่นก่อนไม่มีด่านรุ่น: ข้อความที่พิมพ์ = อ่านก่อนเขียนทุกครั้ง (จออาจยังไม่โหลดของคนอื่น) · แตะเลือก = อ่านเมื่อครั้งก่อนไม่รู้ผล · อ่านไม่ได้ = โยน ไม่เขียน
+        if (typed || this.ours(id, from.value).length) {
           const now = (await api.open()).card.fields?.find((x) => x.id === id);
           const done = now && now.value !== from.value ? judge(now) : null;
           if (done) return done;
@@ -770,7 +837,7 @@ export class CardStore {
     const key = this.deps.newKey();
     const put = (f: CardField | null): Apply => onCard((k) => ({ ...k, fields: k.fields?.flatMap((x) => (x.id !== u.id ? [x] : f ? [{ ...x, ...f }] : [])) }));
     const say = (n: CardNotice) => void (this.alive ? this.deps.onNotice(n) : undefined);
-    const mine: { at?: FieldAt } = {};
+    const mine: Filling = {};
     this.filling.set(u.id, mine);
     void this.write("edit", onCard((k) => ({ ...k, fields: k.fields?.map((x) => (x.id === u.id ? { ...x, value: u.value } : x)) })), async () => {
       const now = (await this.deps.api.open()).card.fields?.find((x) => x.id === u.id);

@@ -1702,6 +1702,9 @@ const K7IR2 = [
   { name: "refused", ...NO7I, expect: "การ์ดนี้มาจากงานบุคคล จึงบันทึกเป็นเทมเพลตไม่ได้" }, { name: "refused-360-dark-en", ...C360(NO7I), dark: true, lang: "en", expect: "Cards that come from HR records cannot be saved as a template" },
 ];
 SHOTS.push(...K7IR2.map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, now: NOW7D, ...x, name: `18-${x.name}` })));
+// ───────── K7i R3: ใบลูกของงานซ้ำที่เลือกเตือนใหม่ในแผ่นตอนเช้ามืด = ไม่สัญญาเวลา ─────────
+const KID7I = { ...CARD7I, seed7e: "k7g-kid", now: "2026-12-23T05:00:00+07:00", writes: [], steps: [...duRem, { tap: "kanban.due.remind.2880" }, { sleep: 400 }] };
+SHOTS.push(...[{ name: "kid-picked", ...KID7I, expect: "ออกต้นชั่วโมงถัดไป" }, { name: "kid-picked-360-en", ...C360(KID7I), lang: "en", expect: "at the next full hour" }].map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, ...x, name: `19-${x.name}` })));
 for (const x of SHOTS) if (/^14-field-lost/.test(x.name)) x.apart = [["kanban.card.lost-field", "kanban.card.error"]]; // K7h ค: แถบไม่ทับข้อความค้าง
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 /** SHOTS_PREFIX=9- = ทุกภาพของใบนั้น */
