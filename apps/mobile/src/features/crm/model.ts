@@ -13,6 +13,10 @@ export type DealCard = {
   /** วันที่ระบบทำเครื่องหมายว่านิ่ง */
   stalledAt: string | null;
   nextAt: string | null;
+  /** ชนิดของงานนัดถัดไป (CALL · MEETING …) */
+  nextType?: string;
+  /** ปิดดีลเมื่อไร (ชนะ/แพ้) */
+  closedAt?: string;
   kind: StageKind;
 };
 export type StageCol = Stage & {
@@ -21,7 +25,28 @@ export type StageCol = Stage & {
   /** null = เพิ่งย้าย รอตัวเลขจากเซิร์ฟเวอร์ */
   sumSatang: number | null;
   cards: DealCard[];
+  /** โหลดใบถัดไปของขั้นนี้ · null = ครบแล้ว · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน (โหลดต่อไม่ได้) */
+  next?: string | null;
+  /** กำลังโหลดเพิ่ม/ล้ม */
+  more?: "loading" | "failed";
 };
+/** ยอดรวมทั้งกระดานจากเซิร์ฟเวอร์ (ตัวกรองเดียวกับคอลัมน์ · เดือน = ปฏิทินไทย) */
+export type Totals = { openCount: number; openSumSatang: number; wonCount: number; wonSatang: number };
+/** วาดกี่ใบต่อ เมื่อจำนวนใบของขั้นเปลี่ยนจาก `was` เป็น `now`: วาดครบแล้วและมีหน้าใหม่ต่อท้าย = วาดเพิ่มหนึ่งช่วงเลย (นิ้วอาจนิ่งอยู่ท้ายรายการ ไม่มีการเลื่อนมาปลุก) */
+export const drawMore = (limit: number, was: number, now: number, step: number): number => (was > 0 && limit >= was && now > limit ? limit + step : limit);
+/** ต่อหน้าถัดไปท้ายขั้น (ใบซ้ำข้าม) */
+export function addPage(col: StageCol, p: { cards: readonly DealCard[]; next: string | null }): StageCol {
+  const had = new Set(col.cards.map((x) => x.id));
+  const { more: _more, ...rest } = col;
+  return { ...rest, next: p.next, cards: [...col.cards, ...p.cards.filter((x) => !had.has(x.id))] };
+}
+
+/** ดีลหนึ่งใบอยู่ได้ขั้นเดียว: ใบที่มากับหน้าต่อแต่กระดาน (`first`) บอกว่าอยู่ขั้นอื่น = ทิ้ง · ซ้ำกันเองระหว่างหน้าต่อ = ขั้นแรกที่เจอ */
+export function onePlace(cols: readonly StageCol[], first: readonly StageCol[]): StageCol[] {
+  const at = new Map<string, string>();
+  for (const col of [...first, ...cols]) for (const x of col.cards) if (!at.has(x.id)) at.set(x.id, col.id);
+  return cols.map((col) => (col.cards.every((x) => at.get(x.id) === col.id) ? col : { ...col, cards: col.cards.filter((x) => at.get(x.id) === col.id) }));
+}
 
 export function locate(cols: readonly StageCol[], dealId: string): { card: DealCard; stage: StageCol } | null {
   for (const stage of cols) {
@@ -54,7 +79,7 @@ export function reuse(prev: readonly StageCol[], next: readonly StageCol[]): Sta
       return o && JSON.stringify(o) === JSON.stringify(x) ? o : x;
     });
     const o = cols.get(col.id);
-    const same = o && o.name === col.name && o.kind === col.kind && o.count === col.count && o.sumSatang === col.sumSatang && o.cards.length === list.length && list.every((x, i) => x === o.cards[i]);
+    const same = o && o.name === col.name && o.kind === col.kind && o.count === col.count && o.sumSatang === col.sumSatang && o.next === col.next && o.more === col.more && o.cards.length === list.length && list.every((x, i) => x === o.cards[i]);
     return same ? o : { ...col, cards: list };
   });
 }
