@@ -878,6 +878,9 @@ console.log("\n── F11: ข้อสอบไม่เน่าตามเ�
     const src = stripComments(readFileSync(p, "utf8"));
     if (!DATE_GUARDED_CALLS.test(src)) continue;
     for (const m of src.matchAll(DATE_LIT)) {
+      // วันที่ผิดรูปโดยตั้งใจ (เดือน 13 · วัน 40 = ข้อสอบ BAD_INPUT) ไม่ใช่ "วันในอดีต" — ไม่เน่าตามเวลา (เคสจริง 1 ม.ค. 2027: "2026-13-40")
+      const [, mo, dd] = m[1]!.split("-").map(Number);
+      if (mo! < 1 || mo! > 12 || dd! < 1 || dd! > 31) continue;
       if (m[1]! < today) rotten.push(`${rel(p)}: "${m[1]}"`);
     }
   }
