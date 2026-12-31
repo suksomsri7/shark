@@ -26,6 +26,7 @@ import { parseCrmSettings } from "./settings";
 import { CrmV2DisabledError } from "./ui-version";
 import { crmAccess, resolve as resolveVisibility, visibleWhere } from "./visibility";
 import { crmScope } from "./request-scope";
+import { shownStaffName, withStaffLabels } from "./staff-name";
 import { CONTACT_SOURCE_LABEL } from "./contacts-shared";
 import { ACTIVITY_TYPES, ACTIVITY_TYPE_LABEL } from "./activities-shared";
 import { SCORE_BAND_LABELS } from "./scoring-shared";
@@ -774,6 +775,14 @@ export async function getReport(ctx: ReportsCtx, actor: Actor, tab: ReportTab | 
 
 const REPS_HEADER = ["ผู้ดูแล", "ชนะ (ดีล)", "มูลค่าที่ชนะ (บาท)", "ดีลเปิด", "มูลค่าดีลเปิด (บาท)", "แพ้ (ดีล)", "รับชำระแล้ว (บาท)", "กิจกรรมที่ทำ", "คอมมิชชัน (บาท)", "โควตา (บาท)", "% ของโควตา"];
 
+/** native C8 ▸ พนักงานที่ตั้งชื่อเป็นอีเมล = "ผู้ใช้" ในรายงานที่แบ่งตามคน — ใช้กับคำตอบ/ไฟล์ของ op เท่านั้น (หน้าเว็บและไฟล์ที่คนขอเองเหมือนเดิม) ◂ */
+export function withSafeStaffNames(tab: string, rep: AnyReport): AnyReport {
+  if (tab === "reps") return withStaffLabels(rep as RepsReport);
+  if (tab === "activities") return withStaffLabels(rep as ActivitiesReport);
+  if (tab === "forecast" && (rep as ForecastReport).groupBy === "owner") return withStaffLabels(rep as ForecastReport);
+  return rep;
+}
+
 type CsvOut = { csv: string; rowCount: number };
 
 /** ส่วนรายชื่อดีลของ forecast (ชื่อดีลที่ผู้ใช้ตั้งเอง = ช่องอันตรายของ X6) — อยู่ใน visibleWhere(DEAL) ของผู้ขอด้วย */
@@ -793,9 +802,13 @@ async function forecastDealLines(run: Run): Promise<string[]> {
   });
   const ok = new Set(visible.map((x) => x.id));
   const catLabel = FORECAST_CATEGORY_LABEL as Record<string, string>;
+  const ownerCell = (name: string | null) => {
+    const n = (name ?? "").trim();
+    return n ? (isApiActor(run.actor) ? shownStaffName(n) : n) : "ยังไม่มีผู้ดูแล";
+  };
   return rows
     .filter((r) => ok.has(r.id))
-    .map((r) => csvRow([r.title, (r.owner ?? "").trim() || "ยังไม่มีผู้ดูแล", r.stage, catLabel[r.cat] ?? r.cat, baht(toNum(r.v)), r.closeAt ? thaiYmdOf(r.closeAt) : ""]));
+    .map((r) => csvRow([r.title, ownerCell(r.owner), r.stage, catLabel[r.cat] ?? r.cat, baht(toNum(r.v)), r.closeAt ? thaiYmdOf(r.closeAt) : ""]));
 }
 
 async function toCsv(run: Run, tab: ReportTab, rep: AnyReport): Promise<CsvOut> {
@@ -1000,7 +1013,8 @@ export async function runExportJobs(opts: RunOpts = {}): Promise<{ done: number;
       }
       const ctx = { tenantId: job.tenantId, systemId: job.systemId, actorUserId: who.actor.userId || null };
       const run = await prepare(ctx, who.actor, o.filters ?? {});
-      const rep = await compute(run, tab, { groupBy: o.groupBy });
+      const full = await compute(run, tab, { groupBy: o.groupBy });
+      const rep = isApiActor(who.actor) ? withSafeStaffNames(tab, full) : full;
       const { csv, rowCount } = await toCsv(run, tab, rep);
       if (Buffer.byteLength(csv, "utf8") > EXPORT_CSV_MAX_BYTES) throw fail("VALIDATION", "ไฟล์ใหญ่เกินที่ส่งออกได้ในครั้งเดียว — กรองช่วงเวลา/ทีมให้แคบลงแล้วลองใหม่");
       const filename = exportFilename(tab, thaiYmdOf(now));

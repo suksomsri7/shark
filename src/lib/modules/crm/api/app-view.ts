@@ -25,26 +25,8 @@ export async function contactHidden(actor: ApiActor): Promise<boolean> {
   return hidden.some((k) => CONTACT_KEYS.includes(k));
 }
 
-const EMAIL = /^\S+@\S+$/;
-const STAFF_NAME = new Set(["ownerName", "byName", "detail"]);
-const NAMELESS = "ผู้ใช้";
-/** บริการดีล/ผู้ติดต่อใช้อีเมลแทนชื่อเมื่อพนักงานไม่ได้ตั้งชื่อ — แอปไม่ส่งอีเมลพนักงาน (`detail` ของไทม์ไลน์ดีล = ชื่อคนที่ย้ายขั้น) */
-function withoutStaffEmail(v: unknown, person = false): unknown {
-  if (Array.isArray(v)) return v.map((x) => withoutStaffEmail(x, person));
-  if (!isRow(v)) return v;
-  return Object.fromEntries(
-    Object.entries(v).map(([k, x]) => {
-      if (typeof x === "string") return [k, (STAFF_NAME.has(k) || (person && k === "name")) && EMAIL.test(x) ? NAMELESS : x];
-      return [k, withoutStaffEmail(x, k === "owner" || k === "collaborators")];
-    }),
-  );
-}
-
-/** ใช้กับทุก op ที่เปิด: ไม่มีอีเมลพนักงาน · เบอร์/อีเมล/LINE ของลูกค้าที่คนนี้ดูไม่ได้ถูกปิดทุกที่ในคำตอบ รวมที่พิมพ์ไว้ในชื่อดีล/โน้ต */
-export const asAllowed: Filter = async (data, { actor }) => {
-  const out = withoutStaffEmail(data);
-  return (await contactHidden(actor)) ? maskPiiDeep(out) : out;
-};
+/** ใช้กับทุก op ที่เปิด (อีเมลพนักงานในช่องชื่อถูกปิดแล้วที่ `present()`): เบอร์/อีเมล/LINE ของลูกค้าที่คนนี้ดูไม่ได้ถูกปิดทุกที่ในคำตอบ รวมที่พิมพ์ไว้ในชื่อดีล/โน้ต */
+export const asAllowed: Filter = async (data, { actor }) => ((await contactHidden(actor)) ? maskPiiDeep(data) : data);
 
 /** ดีลรายตัว: หน้าเว็บบอกแค่ว่า "มีรายการรออนุมัติ" (`deal.hasPendingLines`) และไม่แสดงโน้ตในประวัติขั้น */
 export const dealAsOnWeb: Filter = async (data, ctx) => {
