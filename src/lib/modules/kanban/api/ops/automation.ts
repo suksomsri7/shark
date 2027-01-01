@@ -23,7 +23,7 @@ import {
   toggleRule,
   updateRule,
   usageThisMonth,
-  withoutSkips,
+  withoutNotices,
   type KanbanRuleAction,
 } from "../../automation";
 import { maskRuleUrls } from "../../webhook-mask";
@@ -202,7 +202,7 @@ const automationRunsList = defineKanbanOp({
   path: "/boards/{id}/automation/runs",
   kind: "read",
   action: "kanban.automation.manage",
-  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). For an API key whose creator cannot open the board `skippedSteps` is always null and `detail` leaves the skipped steps out. Requires the ADMIN role on the board.",
+  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). `morningNotice` is set when a rule ran because a repeating task created its card at night: its notify steps wait for the shop's morning while every other step runs at once. `waiting` = not sent yet, `sent` = sent in the morning to at least one person (`detail` says so when the rest did not get it), `notSent` = not sent (`detail` says why, for example the card was finished first); otherwise null. For an API key whose creator cannot open the board `skippedSteps` and `morningNotice` are always null and `detail` leaves out which notifications were sent, put off or passed over. Requires the ADMIN role on the board.",
   label: "บันทึกการทำงานของกฎอัตโนมัติ",
   input: z
     .object({
@@ -217,7 +217,7 @@ const automationRunsList = defineKanbanOp({
     const page = await listRunsPage(ctx, kanbanActorOf(actor), params.id!, { take: input.take, cursor: input.cursor ?? null });
     const sees = await seesBoardMembers(actor, params.id!);
     return {
-      items: page.items.map((r) => ({ ...r, ...(sees ? {} : { detail: (r.detail && withoutSkips(r.detail)) || null, skippedSteps: null }), createdAt: r.createdAt.toISOString() })),
+      items: page.items.map((r) => ({ ...r, ...(sees ? {} : { detail: (r.detail && withoutNotices(r.detail)) || null, skippedSteps: null, morningNotice: null }), createdAt: r.createdAt.toISOString() })),
       nextCursor: page.nextCursor,
       usage: await usageThisMonth(ctx, params.id!),
     };
@@ -288,7 +288,7 @@ const automationButtonsRun = defineKanbanOp({
     const { boardId, enabled, onCard, actions } = await hideNotFound(RULE_NOT_FOUND_TH, () => assertButtonRunnable(ctx, self, params.id!));
     assertKeyScope(actor, ...actions.map((a) => scopeForAction(a.type)));
     if (!enabled) throw new ApiError(409, "state_conflict", "ปุ่มนี้ถูกปิดใช้งานอยู่", "This button is turned off.");
-    // ตัวสะท้อน: กฎอ่านคน/ป้ายเดิมจาก id ตัวสะท้อน (ว่างเสมอ) — มอบหมายจะแทนที่ทั้งชุดที่ต้นฉบับ (คนเดิมหาย) · ปลดคน/ปลดป้ายจะตอบสำเร็จทั้งที่ไม่ทำอะไร
+    // ตัวสะท้อน: กฎอ่านคน/ป้ายเดิมจาก id ตัวสะท้อน (ว่างเสมอ) — ติดป้ายจะแทนที่ทั้งชุดหรือล้ม · ปลดป้ายตอบสำเร็จทั้งที่ไม่ทำอะไร · มอบ/ปลดคนทำกับต้นฉบับจริงแล้ว (K3y R1/R2) แต่คงการปฏิเสธไว้ทั้งกลุ่ม
     //   ⇒ ปฏิเสธทั้งคนและคีย์ (N1) · ปุ่มเว็บเรียก `runButton` ตรง ไม่ผ่านที่นี่
     if (onCard && input.cardId && actions.some((a) => TOUCHES_PEOPLE_OR_LABELS.has(a.type ?? "")) && (await buttonCardIsMirror(ctx, params.id!, input.cardId))) {
       throw nothingWritten(new ApiError(409, "state_conflict", "การ์ดนี้เป็นการ์ดสะท้อน — ปุ่มที่แตะผู้รับผิดชอบหรือป้ายต้องกดที่ต้นฉบับ", "This card is a mirror. Buttons that change assignees or labels must be run on the source card. Nothing was changed."));
@@ -299,7 +299,7 @@ const automationButtonsRun = defineKanbanOp({
     try {
       ({ skipped } = await runButton(ctx, self, params.id!, input.cardId ? { cardId: input.cardId } : {}));
     } catch (e) {
-      const message = e instanceof Error ? buttonStepMessage(sees ? e.message : withoutSkips(e.message)) : null;
+      const message = e instanceof Error ? buttonStepMessage(sees ? e.message : withoutNotices(e.message)) : null;
       if (!message) throw e;
       throw new ApiError(422, "unprocessable", message, "One step of this button failed. Steps before it stay done, except when the target of a card to create is not usable or could not be checked: then no step was started. A board ADMIN can read the reason in GET /boards/{id}/automation/runs.");
     }

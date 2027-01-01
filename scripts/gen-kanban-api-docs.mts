@@ -830,7 +830,7 @@ export function renderDocs(ops: ApiOp[] = KANBAN_OPS): string {
     "",
     "- **Removed:** `email` in `GET /boards/{id}/members`. It used to be sent to keys holding `kanban.board.member.manage`. Match people by `userId`.",
     "- **404 instead of 200** when the person who created the key cannot open the board themselves: `GET` and `POST /boards/{id}/members`, `PATCH` and `DELETE /boards/{id}/members/{userId}`, `GET /boards/{id}/access-preview`, and `PATCH /boards/{id}` when it sends `visibility` or `unitId`. The answer is the same as for a board that does not exist. A key with no recorded creator only reaches member data of boards open to the whole shop: create a new key to fix that.",
-    "- **Left out or null for the same keys:** membership entries in `GET /boards/{id}/activity`; `unseenAssignees` in `POST /cards/{id}/move-to-board`; `skipped` in `POST /automation/buttons/{id}/run`; `skippedSteps` in `GET /boards/{id}/automation/runs`.",
+    "- **Left out or null for the same keys:** membership entries in `GET /boards/{id}/activity`; `unseenAssignees` in `POST /cards/{id}/move-to-board`; `skipped` in `POST /automation/buttons/{id}/run`; `skippedSteps` and `morningNotice` in `GET /boards/{id}/automation/runs`.",
     "- **Names:** a display name that contains a phone number (nine digits or more in a row, separators ignored) is replaced by a placeholder ending in the last four characters of the user id, like names that are an e-mail address already were. The same goes for names inside `@[name](userId)` in comments and in the texts of automation rules.",
     "",
   );
