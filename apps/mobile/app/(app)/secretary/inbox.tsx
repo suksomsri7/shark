@@ -40,6 +40,7 @@ import {
 import { useAuth } from "@/src/lib/auth-context";
 import { secretaryHome, useOwnAi } from "@/src/lib/own-ai";
 import { useWideScreen } from "@/src/components/ui/page";
+import { PhoneHead } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useT } from "@/src/i18n";
 import { F, useTheme } from "@/src/theme/index";
@@ -227,7 +228,7 @@ export default function SecretaryInboxScreen() {
 
   const topBar = <SecTopBar zone="secretary" center="none" />; // ใบ H3: เมนูใหม่ (ปักหน้า 4 ช่อง) — AI ของเราเปิด = จอเดิม ไม่มีแถบ
   return (
-    <AiryScreen testID="sec-inbox" topBar={!ownAi && wide ? topBar : undefined}>
+    <AiryScreen testID="sec-inbox" topBar={!ownAi && wide ? topBar : undefined} navBar={ownAi || wide ? undefined : topBar}>
       <ScrollView
         testID="sec-inbox-list"
         contentContainerStyle={[styles.page, { paddingBottom: LEKAA_FAB_CLEARANCE + insets.bottom }]}
@@ -237,8 +238,8 @@ export default function SecretaryInboxScreen() {
           <View style={styles.bar}>
             <IconBtn testID="sec-inbox-back" icon="chevron-left" label={t("sec.inbox.back")} onPress={back} />
           </View>
-        ) : wide ? null : topBar}
-        <Text style={[styles.h, { color: c.text }]}>{t("sec.inbox.title")}</Text>
+        ) : null}
+        {ownAi || wide ? <Text style={[styles.h, { color: c.text }]}>{t("sec.inbox.title")}</Text> : <PhoneHead title={t("sec.inbox.title")} />}
         {/* S2.14: ตัวเลขโผล่เมื่อรู้ผลแล้วเท่านั้น (ไม่โชว์ "0 รายการ" ตอนโหลด/ล้มก่อนได้รายการ) */}
         {rows && !denied && !(offline && all.length === 0) ? (
           <Text testID="sec-inbox-sub" style={[styles.sub, { color: c.textMuted }]}>

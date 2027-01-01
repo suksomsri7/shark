@@ -198,7 +198,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
           <Text style={[styles.hintT, { color: c.textDim }]}>{t(wide ? "dragHintWide" : "dragHint")}</Text>
         </View>
       ) : current && !gone && fabShown({ canAdd: canCreate, panelOpen: panel.open, dragging, wide, sheetOpen }) ? (
-        <AddFab testID="kanban.board.add" label={t("addCard")} wide={wide} onPress={() => setAddTo(current.id)} />
+        <AddFab testID="kanban.board.add" label={t("addCard")} onPress={() => setAddTo(current.id)} />
       ) : null}
       {dragging || !sameShop ? null : (
         // แผงเปิดอยู่: แถบกว้างเท่าส่วนที่เห็นของบอร์ด
