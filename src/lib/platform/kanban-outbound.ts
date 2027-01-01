@@ -25,6 +25,7 @@
 
 import { prisma } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { sendReply } from "@/lib/modules/chat/service";
 import { logActivity } from "@/lib/modules/kanban/activity-log";
 
@@ -70,11 +71,12 @@ function cut(s: string, max: number): string {
  * ชื่อคนที่ทีมในห้องแชทควรเห็น — `null` (ไม่มีคนกด) = "ระบบอัตโนมัติ" ตรง ๆ
  * 🔴 ห้าม fallback เป็นชื่อคนอื่น: บันทึกที่บอกว่า "ปิดโดยคุณ ก" ทั้งที่กฎอัตโนมัติเป็นคนปิด
  *    คือการโกหกทีม (และเป็นหลักฐานผิด ๆ เวลาย้อนดูว่าใครทำอะไร)
+ * 🔴 ไม่ใช้อีเมลแทนชื่อ: บันทึกนี้ถูกอ่านต่อโดยผู้ช่วยภายนอก (`chat_get_thread`) และแอป
  */
 async function closerName(actorUserId: string | null): Promise<string> {
   if (!actorUserId) return "ระบบอัตโนมัติ";
-  const u = await prisma.user.findUnique({ where: { id: actorUserId }, select: { name: true, email: true } });
-  return u?.name?.trim() || u?.email?.trim() || "ผู้ใช้ในระบบ";
+  const u = await prisma.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
+  return shownStaffName(u?.name);
 }
 
 /** เจ้าของร้านคนแรก — ผู้ส่งสำรองของบันทึกภายในเมื่อไม่มีทั้งคนปิดและคนสร้างการ์ด */

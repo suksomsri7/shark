@@ -8,7 +8,7 @@ import { Icon, Loading } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { Files } from "./CardFiles";
 import { blindMirror, type CardComment, type CardData, type Checklist, type Step } from "./cardStore";
 import { dotColor, lateColors } from "./colors";
@@ -69,7 +69,7 @@ export function Avatar({ name }: { name: string }) {
 
 function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
-  return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow), style]}>{children}</View>;
+  return <View style={[styles.list, { backgroundColor: c.box }, style]}>{children}</View>;
 }
 
 /** ข้อความที่พิมพ์แล้วส่งไม่สำเร็จ: ยังอยู่ แตะเพื่อทำต่อ · x = ไม่เอาแล้ว */
@@ -563,7 +563,7 @@ function More({ ctl, data }: { ctl: CardCtl; data: CardData }) {
 function Message({ label, onMenu, children }: { label: string; onMenu?: () => void; children: ReactNode }) {
   const { c } = useTheme();
   const t = useKbT();
-  const box = [styles.msg, onMenu && styles.msgMenu, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)];
+  const box = [styles.msg, onMenu && styles.msgMenu, { backgroundColor: c.box }];
   if (!onMenu) {
     return (
       <View accessible style={box}>
