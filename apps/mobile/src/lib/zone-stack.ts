@@ -22,17 +22,33 @@ export const NO_HOMES: readonly string[] = [];
 
 // ── จอที่ห้ามถอด ── (useHoldRoute) ถือของที่กู้ไม่ได้ เช่น PIN บัตรของขวัญที่มีครั้งเดียว · งานเงินที่ส่งไปแล้วยังไม่ตอบ
 //   ตัด stack (trimToHome) และเปิดจอลึกข้ามโซน (zoneRouter) เหลือจอพวกนี้ไว้ใต้จอใหม่ ⇒ ย้อนแล้วเจอจอเดิมพร้อมของเดิม
-const held = new Map<string, number>();
-export function holdRoute(key: string): () => void {
-  held.set(key, (held.get(key) ?? 0) + 1);
-  let on = true;
+/** `pin` = กำลังออก/แสดงรหัสที่มีครั้งเดียว · `who` = "ผู้ใช้|ร้าน" เจ้าของของที่ค้าง (แถบบนหน้าแรกของโซนขึ้นเฉพาะของตัวเอง) */
+export type Hold = { pin?: boolean; who?: string };
+const held = new Map<string, Set<Hold>>();
+const holdSubs = new Set<() => void>();
+export function holdRoute(key: string, hold: Hold = {}): () => void {
+  const mine = { ...hold };
+  held.set(key, (held.get(key) ?? new Set<Hold>()).add(mine));
+  holdSubs.forEach((f) => f());
   return () => {
-    if (!on) return;
-    on = false;
-    const n = (held.get(key) ?? 1) - 1;
-    if (n > 0) held.set(key, n);
-    else held.delete(key);
+    const all = held.get(key);
+    if (!all?.delete(mine)) return;
+    if (!all.size) held.delete(key);
+    holdSubs.forEach((f) => f());
   };
+}
+export function onHolds(f: () => void): () => void {
+  holdSubs.add(f);
+  return () => void holdSubs.delete(f);
+}
+/** จอที่ห้ามถอดของ `who` ที่อยู่ใต้จอ `key` ใน stack เดียวกัน (ใบที่ใกล้ที่สุด) · `back` = ต้องถอยกี่จอจึงถึง */
+export function heldUnder(state: StackState | undefined, key: string, who: string): { back: number; pin: boolean } | null {
+  const at = state?.routes.findIndex((r) => r.key === key) ?? -1;
+  for (let i = at - 1; i >= 0; i--) {
+    const mine = [...(held.get(state!.routes[i]!.key) ?? [])].filter((h) => h.who === who);
+    if (mine.length) return { back: at - i, pin: mine.some((h) => h.pin) };
+  }
+  return null;
 }
 /** route นี้ หรือจอข้างในของมัน ห้ามถอด */
 const keeps = (r: RouteLike): boolean => (!!r.key && held.has(r.key)) || !!r.state?.routes.some(keeps);

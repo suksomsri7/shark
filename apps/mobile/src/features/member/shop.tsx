@@ -13,9 +13,9 @@ import { useHoldRoute } from "@/src/lib/use-hold-route";
 import { pinBind } from "./api";
 import { useMbT } from "./strings";
 
-const Keep = createContext<(on: boolean) => void>(() => undefined);
-/** เนื้อจอบอกด่านว่ามีงานค้าง (true) หรือไม่มีแล้ว (false) */
-export const useKeepShop = (): ((on: boolean) => void) => useContext(Keep);
+const Keep = createContext<(on: boolean, pin?: boolean) => void>(() => undefined);
+/** เนื้อจอบอกด่านว่ามีงานค้าง (true) หรือไม่มีแล้ว (false) · `pin` = งานค้างคือรหัสที่มีครั้งเดียว */
+export const useKeepShop = (): ((on: boolean, pin?: boolean) => void) => useContext(Keep);
 
 export function SameShop({ children }: { children: ReactNode }) {
   const { activeTenantId, user } = useAuth();
@@ -27,11 +27,13 @@ export function SameShop({ children }: { children: ReactNode }) {
 function Held({ activeTenantId, children }: { activeTenantId: string; children: ReactNode }) {
   const router = useRouter();
   const navigation = useNavigation();
-  const { tenants, switchTenant } = useAuth();
+  const { tenants, switchTenant, user } = useAuth();
   const t = useMbT();
   const [tenantId] = useState(activeTenantId);
   const [busy, setBusy] = useState(false);
-  useHoldRoute(busy); // แตะเมนูสมาชิก/เปิดสมาชิกจากโซนอื่น ก็ห้ามถอดจอนี้เช่นกัน
+  const [pin, setPin] = useState(false);
+  const keepIt = useCallback((on: boolean, isPin = false) => (setBusy(on), setPin(on && isPin)), []);
+  useHoldRoute(busy, pin, `${user?.id ?? ""}|${tenantId}`); // แตะเมนูสมาชิก/เปิดสมาชิกจากโซนอื่น ก็ห้ามถอดจอนี้เช่นกัน
   const sameShop = tenantId === activeTenantId;
   const shop = tenants.find((x) => x.tenantId === tenantId);
   const keep = busy && (!!shop || tenants.length === 0); // ถูกถอดจากร้านเดิมแล้ว = กลับไปไม่ได้ ไม่ค้างจอไว้
@@ -49,7 +51,7 @@ function Held({ activeTenantId, children }: { activeTenantId: string; children: 
   const name = shop?.name ?? "";
   return (
     <>
-      <Keep.Provider value={setBusy}>
+      <Keep.Provider value={keepIt}>
         <View style={sameShop ? styles.fill : styles.hidden}>{children}</View>
       </Keep.Provider>
       {sameShop ? null : (

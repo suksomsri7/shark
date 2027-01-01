@@ -15,6 +15,7 @@ import { getTenantId } from "@/src/lib/session";
 import { useTheme } from "@/src/theme/index";
 import { size } from "@/src/theme/tokens";
 import { isDenied, isHidden, isNoScope, isShopRefused, isSysMismatch, mbErrorText, memberApi, memberSystemId, type MemberRow } from "./api";
+import { HeldStrip } from "./HeldStrip";
 import { useMbT } from "./strings";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { clearEarnDenied } from "./api";
@@ -198,6 +199,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
           <IconBtn testID="member.home.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />
         }
       />
+      <HeldStrip />
     </Animated.View>
   );
 

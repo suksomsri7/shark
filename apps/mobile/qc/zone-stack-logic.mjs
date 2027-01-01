@@ -2,12 +2,13 @@
 //   ใช้ StackRouter ตัวจริงของ expo-router (ตรรกะ stack) · animation จริงบนเครื่อง = ต้องลองเครื่องจริง
 import { createRequire } from "node:module";
 import { existsSync, readFileSync } from "node:fs";
+import { holdsCallLog } from "../src/lib/call-hold.ts";
 import { badgeStore } from "../src/lib/badge-store.ts";
 import { PHONE_PINS, splitPhoneNav } from "../src/components/secretary/navPins.ts";
 
 const require = createRequire(import.meta.url);
 // require ทั้งคู่ = อินสแตนซ์เดียวกับที่ zone-stack อ่านสวิตช์ (import จาก .mjs ได้คนละอินสแตนซ์)
-const { NO_HOMES, ZONE_HOMES, holdRoute, setZoneShop, trimToHome, zoneAnimation, zoneListeners, zoneRouter } = require("../src/lib/zone-stack.ts");
+const { NO_HOMES, ZONE_HOMES, heldUnder, holdRoute, onHolds, setZoneShop, trimToHome, zoneAnimation, zoneListeners, zoneRouter } = require("../src/lib/zone-stack.ts");
 const { setOwnAi } = require("../src/lib/own-ai-core.ts");
 const { StackRouter: PlainStack } = require("../node_modules/expo-router/build/react-navigation/routers/StackRouter.js");
 // ตัวที่ <Stack> ของ expo-router ใช้จริง = StackRouter + stackRouterOverride (layouts/StackClient.js) — ไฟล์นั้นพึ่ง React Native จึงรันด้วยตัวแทนของชิ้นที่ไม่ใช่ตรรกะ
@@ -284,6 +285,46 @@ const tour = ["calendar/index", "staff/index", "settings/index", "inbox", "calen
   eq("R2 ป้าย: เปลี่ยนผู้ใช้ร้านเดิม = ล้าง", b.get().n, 0);
   const api = readFileSync(new URL("../src/api/secretary.ts", import.meta.url), "utf8");
   eq("R2 ป้าย: โซนแจ้งทั้งผู้ใช้และร้าน", api.includes('badges.enter(`${userId ?? ""}|${activeTenantId ?? ""}`)'), true);
+}
+// ── R3 ──
+{
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  // แถบ "มีรหัส PIN ที่ยังไม่ได้ปิด"
+  const st = { index: 2, routes: [{ key: "g", name: "giftcard" }, { key: "f", name: "fulfil" }, { key: "h", name: "index" }] };
+  let rang = 0; const offSub = onHolds(() => rang++);
+  const g = holdRoute("g", { pin: true, who: "u|A" });
+  eq("R3 แถบ PIN: ของร้านและผู้ใช้นี้ = ขึ้น พร้อมจำนวนจอที่ต้องถอย", heldUnder(st, "h", "u|A"), { back: 2, pin: true });
+  eq("R3 แถบ PIN: อีกร้าน · อีกผู้ใช้ · จอที่ไม่ได้อยู่เหนือ · ไม่มี stack = ไม่ขึ้น", [heldUnder(st, "h", "u|B"), heldUnder(st, "h", "v|A"), heldUnder(st, "g", "u|A"), heldUnder(undefined, "h", "u|A")], [null, null, null, null]);
+  const f = holdRoute("f", { who: "u|A" });
+  eq("R3 แถบ: ชนิดอื่นที่ใกล้กว่า = คำกลาง", heldUnder(st, "h", "u|A"), { back: 1, pin: false });
+  f(); g(); offSub();
+  eq("R3 แถบ: ปิดแล้ว = หาย และแจ้งแถบทุกครั้งที่เปลี่ยน", [heldUnder(st, "h", "u|A"), rang], [null, 4]);
+  // จอชั้นใน (CRM: จอห้ามถอดอยู่ใน Stack n ใต้ชั้นนอก)
+  const inner = holdRoute("deep");
+  eq("R3 ห้ามถอด: จอชั้นในห้ามถอด = จอชั้นนอกที่ครอบอยู่ก็ไม่ถูกตัด", trimToHome({ index: 1, routes: [{ key: "n", name: "n", state: { index: 0, routes: [{ key: "deep", name: "new-deal" }] } }, { key: "h", name: "index" }] }, "h", ["index"]), null);
+  inner();
+  // ทะเบียนจอห้ามถอด: รายการตายตัว (เพิ่ม/เอาออก = ต้องมาแก้ที่นี่ด้วย)
+  const must = {
+    "ด่านร้านเดิมของสมาชิก": [src("features/member/shop.tsx"), 'useHoldRoute(busy, pin, `${user?.id ?? ""}|${tenantId}`);'],
+    "บัตรของขวัญ": [readApp("member/giftcard.tsx"), "useEffect(() => keep(work, locked), [keep, work, locked]);"],
+    "รอรับของรางวัล": [readApp("member/fulfil.tsx"), "keep(busy);"],
+    "สมาชิกรายคน": [readApp("member/[customerId].tsx"), 'keep(h === "sheet" || h === "undo");'],
+    "บันทึกสาย CRM": [readApp("crm/call-log.tsx"), "useHoldRoute(holdsCallLog({ saved, busy, unsure, note, nextTask }));"],
+  };
+  eq("R3 ห้ามถอด: ทุกจอในรายการยังประกาศตัว", Object.entries(must).filter(([, [x, y]]) => !x.split("\n").some((l) => l.trim().startsWith(y))).map(([k]) => k), []);
+  const same = ["giftcard", "fulfil", "[customerId]"].filter((x) => !readApp(`member/${x}.tsx`).includes("<SameShop>"));
+  eq("R3 ห้ามถอด: จอสมาชิกทั้งสามอยู่ใต้ด่านร้านเดิม", same, []);
+  const L = { saved: false, busy: false, unsure: false, note: "", nextTask: "" };
+  eq("R3 บันทึกสาย: ว่าง=ถอดได้ · พิมพ์/งานถัดไป/กำลังส่ง/ไม่รู้ผล=ห้าม · บันทึกแล้ว=ถอดได้", [L, { ...L, note: " " }, { ...L, note: "ก" }, { ...L, nextTask: "ก" }, { ...L, busy: true }, { ...L, unsure: true }, { ...L, note: "ก", unsure: true, saved: true }].map(holdsCallLog), [false, false, true, true, true, true, false]);
+  const auth = src("lib/auth-context.tsx");
+  const sw = auth.slice(auth.indexOf("const switchTenant = useCallback"), auth.indexOf("const refreshMe"));
+  eq("R3 สลับร้าน: แจ้ง zoneRouter ก่อนเปลี่ยน state", [/^\s*setZoneShop\(tenantId\);/m.test(sw), sw.indexOf("setZoneShop(tenantId)") < sw.indexOf("setActive(tenantId)")], [true, true]);
+  const scr = src("components/airy/Screen.tsx");
+  eq("R3 คีย์บอร์ด: เปิดอยู่ = ไม่มีแถบล่าง (จอแอป + หน้าเว็บ) ฟังครบทั้ง iOS/Android", [
+    scr.includes("const typing = useKeyboardOpen(!!navBar);") && scr.includes("const nav = !!navBar && !typing;") && scr.includes("{nav ? ("),
+    readApp("index.tsx").includes("const typing = useKeyboardOpen(shell);") && readApp("index.tsx").includes("const nav = shell && !hideOrb && !typing;") && readApp("index.tsx").includes("{nav ? <PhoneNavCtx"),
+    ["keyboardWillShow", "keyboardDidShow", "keyboardWillHide", "keyboardDidHide"].filter((x) => !scr.includes(x)), scr.includes("return on && open;"),
+  ], [true, true, [], true]);
 }
 console.log(bad ? `\nแดง ${bad}` : "\nเขียวทั้งหมด");
 process.exit(bad ? 1 : 0);
