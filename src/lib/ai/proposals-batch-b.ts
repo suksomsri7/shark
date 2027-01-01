@@ -13,6 +13,7 @@ import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R2 ▸ ข้อคว�
 import { prisma, tenantDb } from "@/lib/core/db";
 import { canAccessUnit, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import type { BatchBKind } from "./kind-tables";
+import { maskName } from "./mask-name"; // AIGAP2 ◂
 import type { AppointmentStatus } from "@prisma/client";
 import { contactDataRefusal, findContactData } from "./contact-data";
 
@@ -174,7 +175,7 @@ async function prepBooking(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
           const st = await setAppointmentStatus(c.tenantId, appt.unitId, appt.id, to, { actorUserId: c.userId, onlyFrom: [from] });
           if (st.ok === false) throw new Error(st.reason);
           out.entity = { type: "booking.appointment", id: appt.id, unitId: appt.unitId };
-          return `เปลี่ยนนัดของ ${appt.customerName} เป็น "${BOOKING_STATUS_TH[to]}" เรียบร้อยแล้ว`;
+          return `เปลี่ยนนัดของ ${maskName(appt.customerName)} เป็น "${BOOKING_STATUS_TH[to]}" เรียบร้อยแล้ว`;
         },
       };
     }
@@ -198,7 +199,7 @@ async function prepBooking(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
         );
         if (!r.ok) throw new Error(r.reason || "เลื่อนนัดไม่สำเร็จ");
         out.entity = { type: "booking.appointment", id: appt.id, unitId: appt.unitId };
-        return `เลื่อนนัดของ ${appt.customerName} เรียบร้อยแล้ว (${RESCHEDULE_NOTIFY_NOTE})`;
+        return `เลื่อนนัดของ ${maskName(appt.customerName)} เรียบร้อยแล้ว (${RESCHEDULE_NOTIFY_NOTE})`;
       },
     };
   }
@@ -315,7 +316,7 @@ async function prepChat(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> {
   const key = { chat_assign: "chat.conversation.assign", chat_set_status: "chat.conversation.setStatus", chat_link_customer: "chat.customer.link", chat_tag: "chat.conversation.tag" }[kind as string]!;
   if (!evaluate(c.m, { module: "chat", action: key })) return { note: NO_PERM }; // assertChatCan ของปุ่มเว็บ (ไม่มี unitId — สาขาตรวจที่ห้องข้างบน)
   const base = { tenantId: c.tenantId, systemId: conv.systemId, conversationId: conv.id, actorUserId: c.userId, unitAccess: chatUnitAccessOf(c.m) };
-  const who = conv.contact.displayName?.trim() || "ลูกค้า";
+  const who = maskName(conv.contact.displayName?.trim() || "ลูกค้า"); // AIGAP2 ◂
   if (kind === "chat_assign") {
     const expect = p.expectAssignee === null ? null : s(p.expectAssignee, 60) || null;
     if ((conv.assigneeUserId ?? null) !== expect) return { note: STALE("ผู้ดูแลห้องนี้เปลี่ยนไปแล้ว") };

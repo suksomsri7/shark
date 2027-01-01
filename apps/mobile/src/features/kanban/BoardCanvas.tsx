@@ -580,7 +580,7 @@ function LiftedCard({ ui, card, w, h, wide, now, labelColors, person }: { ui: Dr
   }));
   return (
     <Animated.View testID="kanban.board.lifted" pointerEvents="none" style={[styles.lifted, { width: w, height: h }, st]}>
-      <CardView card={card} now={now} labelColors={labelColors} person={person} lifted />
+      <CardView card={card} now={now} labelColors={labelColors} person={person} wide={wide} lifted />
     </Animated.View>
   );
 }

@@ -5,9 +5,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PAGE_MAX_WIDTH } from "@/src/components/ui/page";
 import { RAIL_W } from "@/src/components/ui/rail";
+import { SHEET_GAP, SHEET_PAD_TOP, SHEET_RADIUS, sheetArea } from "@/src/components/ui/shell";
 import { shadow, useTheme } from "@/src/theme/index";
 
 const IN_MS = 300;
@@ -20,8 +19,6 @@ const easeOut = (t: number) => {
   "worklet";
   return Math.max(0, t) ** 2;
 };
-/** ขอบบนที่ AiryScreen เว้นอย่างน้อย */
-const SCREEN_MIN_TOP = 47;
 /** แผงกว้างครึ่งจอ 400–600 · ข้างซ้ายเหลืออย่างน้อย 294 · รายการกว้างไม่เกิน 720 */
 const WIDE_MIN = 700; // เส้นเดียวกับ useWideScreen
 const PANEL_MIN = 400;
@@ -30,7 +27,7 @@ const LIST_MIN = 294;
 const LIST_MAX = 720;
 
 // จอถูกย่อเป็นความกว้างโทรศัพท์ขณะโครงแท็บเล็ตถูกตรึงไว้ (useHeldWide) = แผงเต็มพื้นที่ (แถบแจ้งผล/ย้อนกลับในแผงต้องอ่านได้)
-const panelWidth = (area: number) => area + RAIL_W < WIDE_MIN ? area : Math.min(Math.max(PANEL_MIN, Math.min(PANEL_MAX, Math.round(area / 2))), Math.max(0, area - LIST_MIN));
+const panelWidth = (area: number) => area + RAIL_W + SHEET_GAP < WIDE_MIN ? area : Math.min(Math.max(PANEL_MIN, Math.min(PANEL_MAX, Math.round(area / 2))), Math.max(0, area - LIST_MIN));
 /** คอลัมน์รายการ: กลางที่ว่างที่เหลือจากแผง */
 const listBox = (area: number, cover: number) => {
   const free = Math.max(0, area - cover);
@@ -56,7 +53,7 @@ export function useSidePanel<T>(first: T | null = null): SidePanelCtl<T> {
   const [s, setS] = useState<{ item: T | null; closing: boolean }>({ item: first, closing: false });
   const progress = useSharedValue(0);
   const open = !!s.item && !s.closing;
-  const area = Math.min(win - RAIL_W, PAGE_MAX_WIDTH);
+  const area = sheetArea(win);
   // เปิดคนใหม่ระหว่างเลื่อนออก = ไม่ใช่การปิดอีกต่อไป
   const done = useCallback(() => setS((x) => (x.closing ? { item: null, closing: false } : x)), []);
   useEffect(() => {
@@ -77,20 +74,17 @@ export function listColumn(area: number) {
 }
 
 /** วางเป็นพี่น้องตัวสุดท้ายในเนื้อของ AiryScreen (แท็บเล็ตเท่านั้น) */
-export function SidePanel({ ctl, testID, children }: { ctl: Pick<SidePanelCtl<unknown>, "open" | "progress" | "width" | "area">; testID: string; children: ReactNode }) {
+export function SidePanel({ ctl, testID, children }: { ctl: Pick<SidePanelCtl<unknown>, "open" | "progress" | "width">; testID: string; children: ReactNode }) {
   const { c } = useTheme();
-  const insets = useSafeAreaInsets();
-  const { width: win } = useWindowDimensions();
-  const { progress, width, area } = ctl;
-  const top = Math.max(insets.top, SCREEN_MIN_TOP);
-  const travel = width + Math.max(0, win - RAIL_W - area) + 24; // พ้นขอบจอรวมเงา
+  const { progress, width } = ctl;
+  const travel = width + 24; // พ้นขอบแผ่นรวมเงา
   const st = useAnimatedStyle(() => ({ transform: [{ translateX: (1 - progress.value) * travel }] }));
   return (
     <Animated.View
       testID={testID}
       pointerEvents={ctl.open ? "auto" : "none"}
-      // พื้นทึบคลุมถึงขอบจอบน/ล่าง (AiryScreen เว้นไว้)
-      style={[styles.panel, { width, top: -top, bottom: -insets.bottom, paddingTop: top, paddingBottom: insets.bottom, backgroundColor: c.bg.base, borderLeftColor: c.divider }, shadow(c.topPanel.btnShadow), st]}
+      // พื้นทึบเต็มความสูงแผ่น · มุมขวาแผ่นเป็นตัวตัด
+      style={[styles.panel, { width, backgroundColor: c.bg.base, borderLeftColor: c.divider }, shadow(c.shell.panelShadow), st]}
     >
       <View style={styles.fill}>{children}</View>
     </Animated.View>
@@ -99,5 +93,5 @@ export function SidePanel({ ctl, testID, children }: { ctl: Pick<SidePanelCtl<un
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  panel: { position: "absolute", right: 0, borderLeftWidth: StyleSheet.hairlineWidth },
+  panel: { position: "absolute", top: 0, bottom: 0, right: 0, paddingTop: SHEET_PAD_TOP, borderLeftWidth: StyleSheet.hairlineWidth, borderTopLeftRadius: SHEET_RADIUS, borderBottomLeftRadius: SHEET_RADIUS },
 });

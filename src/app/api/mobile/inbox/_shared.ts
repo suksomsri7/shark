@@ -6,6 +6,7 @@
 import type { z } from "zod";
 import type { AccessQuery, MembershipCtx } from "@/lib/core/rbac";
 import { tenantDb } from "@/lib/core/db";
+import { staffLabel, staffNameOrNull } from "@/lib/core/staff-name";
 import { requireMobile, type MobileAuth } from "@/lib/mobile/auth";
 import { mobileDenied } from "@/lib/mobile/guard";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
@@ -102,9 +103,14 @@ export async function unreadFor(c: InboxCtx, systemId: string): Promise<number> 
   });
 }
 
-/** ชื่อพนักงานของร้าน (userId → ชื่อ) — ตัวเดียวกับรายชื่อทีมของเว็บ (`listStaff`) */
+/** ชื่อพนักงานของร้าน (userId → ชื่อ) — รายชื่อเดียวกับทีมของเว็บ (`listStaff`) ซึ่งใช้อีเมลแทนชื่อที่ว่าง ⇒ คนไม่มีชื่อได้คำแทน + ท้ายรหัส */
 export async function staffNames(tenantId: string): Promise<Map<string, string>> {
-  return new Map((await listStaff(tenantId)).map((s) => [s.userId, s.name]));
+  return new Map((await listStaff(tenantId)).map((s) => [s.userId, staffLabel(s.userId, s.name)]));
+}
+
+/** ชื่อพนักงานที่จะอยู่ในข้อความถึง **ลูกค้า** · null = ไม่มีชื่อที่แสดงได้ (ผู้เรียกใช้คำแทนของตัวเอง เช่น "ทีมงาน") */
+export async function staffNameForCustomer(tenantId: string, userId: string): Promise<string | null> {
+  return staffNameOrNull((await listStaff(tenantId)).find((s) => s.userId === userId)?.name);
 }
 
 /** ข้อมูลประกอบรายการห้อง: มีร่าง AI ค้าง (ChatAiSuggestion PENDING) · ผู้ช่วยในห้อง */

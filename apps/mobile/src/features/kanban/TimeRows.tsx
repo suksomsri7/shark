@@ -33,7 +33,7 @@ const Row = memo(function Row({ x, on, onPress }: { x: TimeRow; on: boolean; onP
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       accessibilityLabel={[x.title, x.when, x.late ? t("overdue") : "", x.done ? t("doneGroup") : "", ...x.people].filter(Boolean).join(" ")}
-      style={[styles.row, { backgroundColor: on ? c.chip.bg : c.surface }, x.first ? styles.top : { borderTopWidth: 1, borderTopColor: c.divider }, x.last && styles.bottom]}
+      style={[styles.row, { backgroundColor: on ? c.divider : c.box }, x.first ? styles.top : { borderTopWidth: 1, borderTopColor: c.divider }, x.last && styles.bottom]}
     >
       <View style={styles.line}>
         <View style={styles.mid}>

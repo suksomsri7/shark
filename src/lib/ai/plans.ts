@@ -14,8 +14,9 @@ import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
-import { closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";
-import { isBatchBKind } from "./kind-tables";
+import { branchGateNote, closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";
+import { isBatchBKind, needsPin, STALE_PLAN_NOTE, trustedPlanPayload } from "./kind-tables";
+import type { DetailLine } from "./payload-detail";
 import type { ConvCtx } from "./conversation-owner";
 import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S2 R-Z34 ◂
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
@@ -25,14 +26,18 @@ import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21
 type Ctx = { tenantId: string };
 
 const TTL_MS = 24 * 60 * 60 * 1000; // 24 ชม.
-const MAX_STEPS = 8;
+export const MAX_STEPS = 8;
 
 // step ที่ผู้ใช้/LLM ส่งเข้ามาตอนสร้างแผน
-type StepInput = { kind: string; summary: string; payload?: Record<string, unknown> };
+type StepInput = { kind: string; summary: string; payload?: Record<string, unknown>; /** AIGAP2 ▸ เครื่องมือ propose_plan ตั้งเองเท่านั้น (ดู StepState) ◂ */ facts?: DetailLine[]; pinned?: boolean };
 // step ที่เก็บใน stepsJson (มีสถานะ/หมายเหตุต่อขั้น)
 type StepState = {
   kind: ProposalKind;
   summary: string;
+  /** AIGAP2 ▸ ค่าจริงที่เซิร์ฟเวอร์เขียนเป็นบรรทัดมีป้าย (summary = บรรทัดเดียวกันต่อกัน) — การ์ดแสดงเป็นรายละเอียด ไม่ใช่ "ผู้ช่วยเขียนไว้ว่า" (pending-view.ts) ◂ */
+  facts?: DetailLine[];
+  /** AIGAP2 ▸ ช่อง SERVER_PINS ใน payload เซิร์ฟเวอร์เป็นคนใส่ · ไม่มีเครื่องหมายนี้ = AI ใส่มาเอง ไม่เชื่อ ◂ */
+  pinned?: true;
   payload: Record<string, unknown>;
   status: "PENDING" | "DONE" | "FAILED";
   note?: string;
@@ -51,6 +56,8 @@ const PLAN_HUMAN_ONLY: Record<string, string> = {
   // SEC S1.12 ▸ R-S1.12b (K-2): ส่งถึงลูกค้า + คืนเงินมัดจำ = ผู้อนุมัติต้องเห็นข้อความ/ยอดเต็มทีละใบ (summary ของขั้นแผนมาจากโมเดล) ◂
   "chat.send": "ส่งข้อความถึงลูกค้าผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละข้อความแล้วผู้มีสิทธิ์กดอนุมัติเอง",
   booking_refund_deposit: "คืนมัดจำผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละรายการแล้วผู้มีสิทธิ์กดอนุมัติเอง",
+  // AIGAP2 ▸ เปิดเคสผูกกับตัวข้อเสนอ (dispatchSupportOpen อ่านแถวข้อเสนอ) — ในแผนล้มเสมอหลังขั้นก่อนหน้าทำไปแล้ว ◂
+  "support.open": "แจ้งทีมงานผ่านแผนงานไม่ได้ — ให้ผู้ช่วยเสนอทีละรายการแล้วผู้มีสิทธิ์กดยืนยันเอง",
   // HR H4.3 ▸ ร่างตารางกะ/บันทึกข้อสังเกตจากผู้ช่วย = คนต้องเห็นรายการและกดยืนยันเองทีละใบ (ด่านก่อนจองของ HR อยู่ใน executeProposal) ◂
   hr_draft_roster: "ร่างตารางกะผ่านแผนงานอัตโนมัติไม่ได้ — ให้ผู้ช่วยเสนอทีละรายการแล้วผู้มีสิทธิ์กดยืนยันเอง",
   hr_flag_pattern: "บันทึกข้อสังเกตพนักงานผ่านแผนงานอัตโนมัติไม่ได้ — ให้ผู้ช่วยเสนอทีละรายการแล้วผู้มีสิทธิ์กดยืนยันเอง",
@@ -99,6 +106,8 @@ export async function createPlan(
   const stepsJson: StepState[] = steps.map((s) => ({
     kind: s.kind as ProposalKind,
     summary: cardText(s.summary) || "ทำรายการ",
+    ...(s.facts ? { facts: s.facts } : {}),
+    ...(s.pinned === true ? { pinned: true as const } : {}),
     payload: (s.payload ?? {}) as Record<string, unknown>,
     status: "PENDING",
   }));
@@ -187,11 +196,19 @@ export async function executePlan(
   const approverNote = await planApproverBlock(ctx.tenantId, m, row.conversationId, preSteps, opts?.userId ?? null);
   if (approverNote) return { ok: false, results: [], doneCount: 0, note: approverNote };
 
+  // AIGAP2 ▸ ขั้นงานเงิน/แต้มที่เซิร์ฟเวอร์ไม่ได้ตรึงแถว = แผนที่เสนอก่อนขึ้นระบบ ⇒ ไม่ทำสักขั้น · แผน **คง PENDING** ◂
+  const stale = preSteps.find((st) => needsPin(st?.kind) && st.pinned !== true);
+  if (stale) return { ok: false, results: [{ summary: String(stale.summary ?? ""), ok: false, note: STALE_PLAN_NOTE }], doneCount: 0, note: STALE_PLAN_NOTE };
+
   // ── ยืนยัน 2 ชั้นระดับแผน เมื่อมี step ลบ/ยกเลิกถาวร ──
   // ชั้นแรก (ไม่มี confirm2x) → คง PENDING ไม่ทำจริง แจ้ง UI ให้ถามยืนยันอีกครั้ง
   if (row.hasDestructive && !opts?.confirm2x) {
     return { ok: false, results: [], doneCount: 0, needsSecondConfirm: true };
   }
+
+  // AIGAP2 ▸ ขั้นใดเป็นสาขาที่คนกดทำไม่ได้ ⇒ ไม่ทำสักขั้น · แผน **คง PENDING** ให้คนที่ทำได้กดต่อ · runKind ยังตรวจซ้ำรายขั้น ◂
+  const branchBlock = await planBranchBlock(ctx.tenantId, m, preSteps);
+  if (branchBlock) return { ok: false, results: [branchBlock], doneCount: 0 };
 
   // กันแข่งกันกด: claim อะตอมมิก PENDING→RUNNING ก่อนลงมือ (ผู้ชนะเท่านั้นได้ทำ)
   const claim = await tenantDb(ctx).aiPlan.updateMany({
@@ -206,6 +223,7 @@ export async function executePlan(
   const results: PlanStepResult[] = [];
   let doneCount = 0;
   let failed = false;
+  const enrolledBy = new Map<number, string>(); // AIGAP2 ▸ ขั้นสมัครเรียน → แถวที่เพิ่งสร้าง ◂
 
   for (const st of steps) {
     if (failed) break; // step ที่เหลือคง PENDING (ไม่รันต่อ)
@@ -213,7 +231,15 @@ export async function executePlan(
       const idx = steps.indexOf(st);
       // HR H0.7 ▸ R7: ส่งผู้กดยืนยันแผน (opts.userId) ให้ทุกขั้น — ใช้ช่อง userId ตัวที่ 6 ของ runKind ที่มีอยู่แล้ว (K3.5 · Q-D) ·
       //   hr_decide_leave / approval_decide ยังถูกกันไว้ข้างบน (PLAN_HUMAN_ONLY · R5.4) ◂
-      const note = await runKind(m, ctx.tenantId, st.kind, st.payload, `plan-${planId}-${idx}`, opts?.userId ?? null, st.summary); // SEC S1.8 §B.3 ผู้กดยืนยันแผน · R-S1.8g สรุปของขั้น ◂
+      const { fromStep, ...payload } = trustedPlanPayload(st);
+      if (typeof fromStep === "number") {
+        const enrollmentId = enrolledBy.get(fromStep);
+        if (!enrollmentId) throw new Error("ขั้นสมัครเรียนก่อนหน้าไม่ได้สร้างรายการ จึงรับชำระไม่ได้");
+        payload.enrollmentId = enrollmentId;
+      }
+      const made: { enrollmentId?: string } = {};
+      const note = await runKind(m, ctx.tenantId, st.kind, payload, `plan-${planId}-${idx}`, opts?.userId ?? null, st.summary, made); // SEC S1.8 §B.3 ผู้กดยืนยันแผน · R-S1.8g สรุปของขั้น ◂
+      if (made.enrollmentId) enrolledBy.set(idx, made.enrollmentId);
       st.status = "DONE";
       st.note = note;
       results.push({ summary: st.summary, ok: true, note });
@@ -260,6 +286,16 @@ async function planLevelBlock(tenantId: string, steps: readonly StepState[]): Pr
   } catch {
     return { summary: "", ok: false, note: ownAiEnabled() ? "ตรวจสิทธิ์ของเลขาไม่ได้ชั่วคราว ลองใหม่อีกครั้ง" : "ตรวจสิทธิ์ของ AI ภายนอกไม่ได้ชั่วคราว ลองใหม่อีกครั้ง" };
   }
+}
+
+// AIGAP2 ▸ ขั้นแรกที่ด่านสาขาของข้อเสนอเดี่ยวไม่ยอม (null = ผ่านทุกขั้น) · ส่งขั้นก่อนหน้าไปด้วย: รับชำระค่าเรียนของคนที่เพิ่งสมัครในแผนนี้ยังไม่มีแถวในฐาน ◂
+async function planBranchBlock(tenantId: string, m: MembershipCtx, steps: readonly StepState[]): Promise<PlanStepResult | null> {
+  const trusted = steps.map((st) => ({ kind: st.kind, payload: trustedPlanPayload(st) }));
+  for (const [i, st] of steps.entries()) {
+    const note = await branchGateNote(tenantId, m, st.kind, trusted[i]!.payload, trusted.slice(0, i));
+    if (note) return { summary: String(st.summary ?? ""), ok: false, note };
+  }
+  return null;
 }
 
 // SEC S1.7 ▸ R-S1.7a ด่านผู้อนุมัติของแผน (null = ผ่าน) — โหลดโมดูลไม่ได้ = ปฏิเสธไทย (ปิดไว้ก่อน) ◂
