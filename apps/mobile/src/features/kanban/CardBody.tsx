@@ -32,7 +32,7 @@ const BAR_GAP = 10;
 const PAGE_END = 24;
 
 /** ช่องพิมพ์ในที่: ส่งเมื่อกดเสร็จบนคีย์บอร์ด ออกจากช่อง หรือถูกถอดจากจอ — ครั้งเดียวต่อข้อความ · `saved` = ค่าที่ถือว่าไม่ต้องส่ง */
-function useCommit(initial: string, commit: (text: string) => void, saved = initial) {
+function useCommit(initial: string, commit: (text: string) => void, /** ข้อความที่ไม่ต้องส่ง · null = ส่งเสมอ */ saved: string | null = initial) {
   const [text, setText] = useState(initial);
   const ref = useRef({ text, commit, sent: saved });
   ref.current.text = text;
@@ -354,7 +354,7 @@ function Title({ title, kept, on, setOn, wide, editable, onSave }: { title: stri
 function TitleInput({ title, kept, style, onSave, onDone }: { title: string; kept: Kept | null; style: object; onSave: (t: string, was: string) => void; onDone: () => void }) {
   const t = useKbT();
   const [was] = useState(kept?.was ?? title);
-  const f = useCommit(kept?.text ?? title, (x) => onSave(x, was), was);
+  const f = useCommit(kept?.text ?? title, (x) => onSave(x, was), kept ? null : title); // แก้จากข้อความค้าง: พิมพ์กลับเป็นชื่อเดิมก็ต้องให้ store ตัดสิน (ที่ค้างอาจลงไปแล้ว)
   return (
     <TextInput
       testID="kanban.card.title-input"

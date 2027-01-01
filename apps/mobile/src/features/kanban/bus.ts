@@ -20,6 +20,17 @@ export function emitRestored(boardId: string): void {
   emitChanged("board", boardId);
 }
 
+/** ข้อความที่ยังไม่ได้บันทึกของการ์ด (`notes` = ตัวเก็บของการ์ดใบนั้น) เปลี่ยน ⇒ ทุกจอที่เปิดใบนี้วาดใหม่ (จอที่เริ่มบันทึกอาจปิดไปแล้ว) */
+const noted = new Set<{ notes: object; fn: () => void }>();
+export function onNoted(notes: object, fn: () => void): () => void {
+  const s = { notes, fn };
+  noted.add(s);
+  return () => void noted.delete(s);
+}
+export function emitNoted(notes: object): void {
+  for (const s of [...noted]) if (s.notes === notes) s.fn();
+}
+
 /** การ์ดที่ปิดจอไปแล้วคำสั่งเพิ่งล้ม · owner = คน+ร้าน */
 export type Late = { owner: string; cardId: string; title: string; /** ข้อความเต็ม (งานหลายใบของบอร์ด) */ text?: string; /** ตั้งวันไม่สำเร็จ: เหตุสั้น ("" = ไม่มี) — หลายใบรวมเป็นข้อความเดียวที่บอกครบทุกใบ */ dates?: string };
 type Ear = { owner: string; cardId: string | null; fn: (l: Late[]) => void };

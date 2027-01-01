@@ -6,7 +6,7 @@ import { ApiError } from "@/src/api/client";
 import { getLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
 import { cardWrites, kanbanApi, kanbanSystems, fileNoText, kbErrorText, kbLoadFail, newKey, type KbLabel, type KbLoadFail, type Scope } from "./api";
-import { emitChanged, emitDated, emitLate, onChanged, onLate } from "./bus";
+import { emitChanged, emitDated, emitLate, emitNoted, onChanged, onLate, onNoted } from "./bus";
 import type { BoardFetch } from "./boardStore";
 import { CardStore, FieldTakenError, GoneError, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
 import { editOver, notesOf, parkEdit, returnComment, returnEdit, startEdit, stopEdit, takeComment, takeEdit, type KeptField } from "./drafts";
@@ -292,9 +292,11 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       box.patch((s) => ({ rev: s.rev + 1 }));
       box.say({ text: lateText(l, env.current.t), bad: true });
     });
+    const unheard = onNoted(box.notes, () => box.patch((s) => ({ rev: s.rev + 1 })));
     return () => {
       app.remove();
       off();
+      unheard();
       box.leave();
       store.setAlive(false);
       store.flush(); // ออกจากจอ = ลบจริง (คำสั่งยังส่งต่อจนจบ)
@@ -385,7 +387,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       if (!box || (!kept && !box.notes.fields.has(id))) return;
       if (!kept) box.notes.fields.delete(id);
       else box.notes.fields.set(id, kept);
-      box.patch((s) => ({ rev: s.rev + 1 }));
+      emitNoted(box.notes);
     },
     /** ปิดแผ่นไปก่อนแล้วคำขอล้ม */
     fail: (e: unknown) => box?.say({ text: kbErrorText(e), bad: true }),

@@ -273,7 +273,8 @@ const own2 = (q) => (q.method === "GET" && q.path === "/cards/k1" ? { json: { da
 /** เซิร์ฟเวอร์รุ่น K3l: การ์ดของบอร์ดในคลังอ่านและเขียนไม่ได้ */
 const k3l = (q) => (statusOf("b1") === "ARCHIVED" && (isWrite(q) || /^\/cards\//.test(q.path)) ? K3L : own2(q));
 /** จอการ์ด + ทุกข้อความที่เคยขึ้นแถบ */
-const cardSaid = async () => { const said = []; const r = await mount((p) => { const k = F.useCard(p); if (k.bar && said.at(-1) !== k.bar.text) said.push(k.bar.text); return k; }, { cardId: "k1", sys: "s1", tenantId: "t" }); return { r, said }; };
+/** `shop` ต่างกัน = ไม่ติดข้อความที่ส่งไม่สำเร็จของข้อก่อนหน้า (drafts.ts จำต่อคน+ร้าน+การ์ด) */
+const cardSaid = async (shop = "t") => { const said = []; const r = await mount((p) => { const k = F.useCard(p); if (k.bar && said.at(-1) !== k.bar.text) said.push(k.bar.text); return k; }, { cardId: "k1", sys: "s1", tenantId: shop }); return { r, said }; };
 const U2 = { userId: "u2", name: "สมชาย" }, LB = { id: "l1", name: "ด่วน" };
 const CARD_WRITES = [
   ["ชื่อ", (s) => s.rename("ชื่อใหม่"), (s) => s.data.unsent.title?.text === "ชื่อใหม่"], ["รายละเอียด", (s) => s.describe("ข้อความใหม่"), (s) => s.data.unsent.detail?.text === "ข้อความใหม่"],
@@ -339,11 +340,11 @@ const PROD_CARD = [
   ["รหัสกันกดซ้ำชน", (s) => s.rename("ชื่อใหม่"), WHY("Idempotency-Key ซ้ำกับคำขออื่น", "idempotency_conflict"), ["PATCH /cards/k1"], [], (s) => s.data.unsent.title?.text === "ชื่อใหม่", CARD_READ],
 ];
 for (const [what, go, answer, sent, before, kept, /** อ่านก่อนเขียน (ข้อความที่พิมพ์ ไม่มีรุ่นให้เทียบ) */ first = []] of PROD_CARD) await test(`น4 production จอการ์ด ${what}: ได้ 409 = คำของเซิร์ฟเวอร์ทันทีก่อนอ่านซ้ำ · ไม่เปลี่ยนเป็นเหตุอื่นทีหลัง · อ่านใหม่ชุดเดียวเท่าเดิม`, async () => {
-  const k = (net.cut = prod, await cardSaid()); const got = await shoot(k, go, () => answer); const word = answer.error.code === "state_conflict" ? answer.error.message_th : "ทำรายการไม่สำเร็จ";
+  const k = (net.cut = prod, await cardSaid(`t-${what}`)); const got = await shoot(k, go, () => answer); const word = answer.error.code === "state_conflict" ? answer.error.message_th : "ทำรายการไม่สำเร็จ";
   eq([got.first.length, got.first.slice(0, -1).every((x, i) => x.includes(before[i])), got.first.at(-1).startsWith(word), got.said], [before.length + 1, true, true, got.first], `ข้อความ ${got.said}`); eq([got.sent, got.asks], [sent, [...first, ...sent, ...CARD_READ]], "คำขอ"); eq([kept(k.r.value.store), k.r.value.data.can.edit, k.r.value.bar.bad, !!k.r.value.bar.undo], [true, true, true, false], "จอ");
 });
 await test("น4 production สองคนแก้ชื่อพร้อมกัน (ไม่มีรุ่น): อ่านก่อนเขียนชื่อ พบชื่อของเขา = ไม่ทับ บอก ข้อความอยู่ · รายละเอียดที่ตามมายังส่ง ไม่อ่านเพิ่ม", async () => {
-  net.cut = prod; const k = await cardSaid(); const seen = []; const got = await shoot(k, (s) => { s.rename("ชื่อของเรา"); s.describe("ข้อความของเรา"); }, (q) => (seen.push(Object.keys(q.body).sort()), { json: { data: {} } }), (q) => (q.path === "/cards/k1/detail" ? { json: { data: { ...bare(full2), title: "ของอีกคน" } } } : prod(q)));
+  net.cut = prod; const k = await cardSaid("t-สองคน"); const seen = []; const got = await shoot(k, (s) => { s.rename("ชื่อของเรา"); s.describe("ข้อความของเรา"); }, (q) => (seen.push(Object.keys(q.body).sort()), { json: { data: {} } }), (q) => (q.path === "/cards/k1/detail" ? { json: { data: { ...bare(full2), title: "ของอีกคน" } } } : prod(q)));
   eq([got.asks, seen], [[...CARD_READ, "PATCH /cards/k1", ...CARD_READ], [["description"]]], "คำขอ"); has(got.said.at(-1), "มีคนแก้การ์ดนี้ก่อนหน้านี้", "บอก"); eq([k.r.value.data.card.title, k.r.value.data.unsent.title?.text], ["ของอีกคน", "ชื่อของเรา"], "จอ");
 });
 const manyAble = async () => { const real = await S.call({ method: "GET", path: "/boards/b1" }); const can = { ...(real.json.data.viewerCan ?? {}), moveCard: true, createCard: true, bulkUpdate: true, bulkArchive: true }; return (q) => (q.path === "/boards/b1" && !isWrite(q) ? { json: { data: { ...real.json.data, status: statusOf("b1"), viewerCan: can } } } : own(q)); };

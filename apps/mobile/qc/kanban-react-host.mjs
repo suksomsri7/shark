@@ -7,8 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** รอ ms แล้วให้คิวงานของ React เดินต่ออีกหลายรอบ (เครื่องช้า: ตัวจับเวลาครบก่อน React วาดเสร็จ) */
+/** ตัวคูณเวลารอ — ข้อสอบที่ไล่หลายร้อยกรณีลดลงได้ เพราะรอด้วย "ไม่มีคำขอค้าง" ไม่ใช่เวลา */
+export const pace = { scale: 1 };
 export const settle = async (ms = 30) => {
-  await new Promise((ok) => setTimeout(ok, ms));
+  await new Promise((ok) => setTimeout(ok, ms * pace.scale));
   for (let i = 0; i < 40; i++) await new Promise((ok) => setImmediate(ok));
 };
 

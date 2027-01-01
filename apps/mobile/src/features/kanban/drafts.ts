@@ -12,8 +12,8 @@ export type Kept = { text: string; was: string };
 export type KeptField = { text: string; seen: FieldSeen | undefined };
 /** ค่าที่ส่งไปแล้วไม่รู้ผล · `from` = ค่าที่เห็นก่อนส่ง (รุ่นของช่องคิดจากค่า ⇒ ค่าเดียวกัน = รุ่นเดียวกัน) */
 export type Doubt = { from: FieldValue; value: FieldValue };
-/** ชื่อการ์ดที่เราส่งแล้วไม่สำเร็จ · `from` = ชื่อบนเซิร์ฟเวอร์ก่อนส่ง (จอกลับเป็นชื่อนี้หลังล้ม = ไม่มีใครแก้) · unsure = ไม่ได้คำตอบ อาจลงไปแล้ว */
-export type SentTitle = { from: string; value: string; unsure: boolean };
+/** ชื่อการ์ด/รายละเอียดที่เราส่งแล้วไม่สำเร็จ (หรือค้างคิวแล้วไม่ได้ส่ง) · `from` = ของบนเซิร์ฟเวอร์ก่อนส่ง (จอกลับเป็นอันนี้หลังล้ม = ไม่มีใครแก้) · unsure = อาจอยู่บนเซิร์ฟเวอร์แล้วโดยที่จอไม่รู้ · landed = ลงแน่แล้วหลังจอที่ส่งปิดไป (จอใหม่ของการ์ดใบนี้อาจอ่านไว้ก่อนหน้านั้น) */
+export type SentText = { from: string; value: string; unsure: boolean; landed?: true };
 /** key/listKey: คีย์กันซ้ำของครั้งก่อน — ใช้ต่อเมื่อไม่รู้ผล (อาจบันทึกไปแล้ว) */
 export type KeptStep = { id: string; listId: string | null; text: string; key: string; listKey: string };
 /** กำลังแก้ความเห็นหนึ่งข้อ · body = ความเห็นเดิม (มีรหัสคนที่ถูกเรียก) · key: คีย์ของครั้งก่อนที่ไม่รู้ผล */
@@ -35,8 +35,8 @@ export type CardNotes = {
   fields: Map<string, KeptField>;
   /** ช่องข้อมูลที่ส่งแล้วไม่ได้คำตอบ: พบค่านี้บนเซิร์ฟเวอร์ภายหลัง = ของเราเอง ไม่ใช่คนอื่นแก้ */
   doubts: Map<string, Doubt[]>;
-  /** ล้างเมื่อรู้ชื่อจริง: บันทึกครั้งถัดไปสำเร็จ หรืออ่านได้ชื่ออื่น */
-  doubtTitle: SentTitle[];
+  /** ล้างเมื่อรู้ของจริง: บันทึกครั้งถัดไปสำเร็จ หรืออ่านได้เป็นอย่างอื่น */
+  sent: { title: SentText[]; detail: SentText[] };
   /** พิมพ์แล้วแต่ช่องไม่อยู่บนการ์ดนี้แล้ว — แสดงไว้ให้คัดลอก (ไม่ย้ายไปช่องความเห็น: ความเห็นแจ้งเตือนถึงคนอื่น) */
   lost: { id: string; name: string; text: string }[];
   steps: KeptStep[];
@@ -44,7 +44,7 @@ export type CardNotes = {
   /** ความเห็นที่ส่งแล้วไม่ได้คำตอบ: ข้อความ → คีย์เดิม */
   unsure: Map<string, string>;
 };
-export const blankNotes = (): CardNotes => ({ title: null, detail: null, fields: new Map(), doubts: new Map(), doubtTitle: [], lost: [], steps: [], comment: "", unsure: new Map(), editing: null, edits: new Map(), uploads: [], heard: null, line: Promise.resolve() });
+export const blankNotes = (): CardNotes => ({ title: null, detail: null, fields: new Map(), doubts: new Map(), sent: { title: [], detail: [] }, lost: [], steps: [], comment: "", unsure: new Map(), editing: null, edits: new Map(), uploads: [], heard: null, line: Promise.resolve() });
 
 const all = new Map<string, CardNotes>();
 export function notesOf(owner: string, cardId: string): CardNotes {

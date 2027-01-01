@@ -146,8 +146,9 @@ export function remindNote(dueMs: number, min: number | null, now: number, done:
   const reach = min > REMIND_REACH ? t("remindReach") : "";
   // ใบที่เกิดจากงานซ้ำและเลยเวลาเตือนตั้งแต่เกิด รอเวลาของร้าน ไม่ใช่รอบถัดไป — แอปไม่รู้เวลาเปิดร้าน
   //   คนแก้เวลา/การเตือนในวันเดิม = รอบถัดไป เว้นแต่แก้กลับเป็นค่าตอนเกิด (ตัวกวาดกลับไปรอเวลาร้าน) ซึ่งแอปไม่รู้ว่าค่าตอนเกิดคืออะไร ⇒ คำเดียวกัน ไม่สัญญาเวลา
+  //   วันเดิม = กำหนดส่งที่เก็บอยู่เป็นวันนั้น หรือวันนี้ (เลื่อนไปวันอื่น/เอาออกแล้วตั้งกลับ — แอปไม่รู้ว่าใบนี้เกิดวันไหน ตัวกวาดกลับไปรอเวลาร้านเมื่อตรงกับวันเกิด)
   //   เลยกำหนดส่งแล้ว: ใบเตือนออกไปแล้วหรือไม่ออกเลย (ส่งก่อนร้านเปิด) ⇒ ไม่พูดถึงใบเตือน · เลื่อนไปวันอื่น = การ์ดธรรมดา
-  if (told.reminded !== undefined && told.born && past && savedDue !== null && dayNo(savedDue) === dayNo(dueMs) && bornLate(dueMs, min)) return dueMs <= now ? null : [t("remindBorn"), reach].filter(Boolean).join(" · ");
+  if (told.reminded !== undefined && told.born && past && (dayNo(dueMs) === dayNo(now) || (savedDue !== null && dayNo(savedDue) === dayNo(dueMs))) && bornLate(dueMs, min)) return dueMs <= now ? null : [t("remindBorn"), reach].filter(Boolean).join(" · ");
   const justPast = savedDue !== null && told.min != null && remindAt(savedDue, told.min, now).past;
   const sure = moved || dueMs - now > REMIND_REACH * 60_000 || (told.reminded === null && !justPast);
   const x = past ? t("remindNext", { d: dayTime(Math.floor(now / HOUR) * HOUR + HOUR, lang) }) : t("remindWhen", { d: dayTime(at, lang) });
