@@ -64,6 +64,7 @@ Conventions that apply to every operation:
 16. Outgoing webhooks. The shop can subscribe an endpoint to any of these events: `member.created`, `member.updated`, `member.merged`, `member.identity.linked`, `member.tier.changed`, `member.tier.at_risk`, `member.consent.changed`, `point.earned`, `point.burned`, `point.expiring`, `point.expired`, `point.transferred`, `giftcard.sold`, `giftcard.used`, `stamp.added`, `stamp.completed`, `stamp.expired`, `reward.redeemed`, `reward.fulfilled`, `voucher.issued`, `voucher.used`, `voucher.expiring`, `voucher.expired`, `member.birthday.upcoming`, `member.inactive`, `member.tier.review_due`, `campaign.sent`, `review.requested`, `review.received`, `review.replied`, `referral.joined`, `referral.converted`, `member.erased`, `member.sensitive.viewed`. Each delivery is `POST` with `X-Shark-Event`, a body of `{ id, type, payload, sentAt }` and header `X-Shark-Signature` = HMAC-SHA256 of the raw body with the endpoint secret, lowercase hex. Delivery is at least once (5 retries), so handlers must be idempotent. `id` (also sent as header `X-Shark-Event-Id`) is the event id and stays the same on every retry of that event - use it to drop duplicates. Redirects (3xx) are not followed and count as a failed delivery: register the final URL. Full list with one example body per event: docs/api/MEMBER-API.md, section Webhooks.
 17. Operations under `/join/{tenantSlug}` are the public signup lane used by the shop's signup page and app: no API key, no customer session, rate limited per network, `Idempotency-Key` optional. The flow is form -> start (one time code) -> verify -> complete; verify and complete hand back a customer session `cs_...` that works on `/me` right away. The phone or email of a new member always comes from the verified code, never from the body.
 18. Every answer uses the same envelope, including creations: HTTP 200 and the created record in `data` (there is no 201).
+19. Staff names are shown, but never carry contact details. Wherever an answer names a staff member (`owner.name`, `ownerName`, `actor.name`, `userName`, `repliedByName`, `staff.name`, `fulfilledBy.name`, `fulfilledByName`, `data.staffName` and the text of appointment entries in a timeline, lookup fields that point at staff), a person who has no name set, or whose name is an e-mail address or a phone number, comes back as `ผู้ใช้` (Thai for "user"). Tell people apart by their id, not by this text.
 
 ### Shapes of a reply
 
@@ -403,7 +404,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/me/giftcards" \
 
 #### `me.history`
 
-**GET /me/history** - The signed-in customer's own timeline, newest first: purchases, bookings, tier changes, points and rewards, reviews and referrals. Staff-only entries (chat, internal documents, tasks, profile notes) and staff names are left out. Page with `cursor`. · scope: customer session (`cs_...`) · read
+**GET /me/history** - The signed-in customer's own timeline, newest first: purchases, bookings, tier changes, points and rewards, reviews and referrals. Staff-only entries (chat, internal documents, tasks, profile notes) and the names of the staff who recorded an entry are left out; an appointment line may name the person who served the customer, as the public booking page does. Page with `cursor`. · scope: customer session (`cs_...`) · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -496,7 +497,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/activity" \
 
 #### `consents.get`
 
-**GET /members/{id}/consents** - Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn. · scope: `member.customer.read` · read · AI tool: `member_consents`
+**GET /members/{id}/consents** - Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn (`lastRefusedAt`: when a withdrawal was last confirmed again, null if never). · scope: `member.customer.read` · read · AI tool: `member_consents`
 
 Path parameters: `id` (required).
 
@@ -2291,7 +2292,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/me/rewards/redeem" \
 
 #### `consents.set`
 
-**PUT /members/{id}/consents** - Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). · scope: `member.customer.update` · write · AI tool: `member_consent_set`
+**PUT /members/{id}/consents** - Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). Withdrawing again never overwrites the first withdrawal: `revokedAt` and `source` stay those of the first one, `lastRefusedAt` is the latest time the refusal was confirmed, and the repeat is written to the member's history. For a member that was already merged into another one, a withdrawal is applied to the member that was kept and to every merged record of that chain that still consents, and giving consent answers 409 `conflict`. · scope: `member.customer.update` · write · AI tool: `member_consent_set`
 
 Path parameters: `id` (required).
 
@@ -2523,7 +2524,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/stamps" \
 
 #### `members.setStatus`
 
-**PUT /members/{id}/status** - Suspend, close or reopen a membership. The reason is written to the member's timeline. · scope: `member.customer.update` · write · AI tool: `member_set_status`
+**PUT /members/{id}/status** - Suspend, close or reopen a membership. The reason is written to the member's timeline. A member that was merged into another one cannot be reopened (409 `conflict`). · scope: `member.customer.update` · write · AI tool: `member_set_status`
 
 Path parameters: `id` (required).
 
@@ -3804,7 +3805,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/pin/reissue" \
 
 #### `members.merge`
 
-**POST /members/{id}/merge** - Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`. · scope: `member.customer.merge` · danger · AI tool: `member_merge`
+**POST /members/{id}/merge** - Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Per channel, a real withdrawal on either record wins; otherwise consent on either record wins. A box simply left unticked in the signup form or at the till is not a withdrawal; a refusal recorded through the API, held by the CRM for the same person (even when that member has no consent row) or carried over from old data counts as one. A record that was merged before cannot be merged again, on either side, and a member whose personal data was erased cannot be the one that is kept (409 `conflict`). Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`. · scope: `member.customer.merge` · danger · AI tool: `member_merge`
 
 Path parameters: `id` (required).
 

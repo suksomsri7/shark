@@ -45,6 +45,7 @@ await build({
       if (a.kind === "entry-point") return null;
       if (a.path === "zod") return { path: createRequire(join(SERVER, "package.json")).resolve("zod") };
       if (a.importer.includes("node_modules")) return null;
+      if (a.path.startsWith("node:")) return { path: a.path, external: true }; // ของ Node จริง (people.ts ใช้ node:async_hooks) ไม่ใช่ตัวว่าง
       const abs = a.path.startsWith("@/") ? join(SERVER, "src", a.path.slice(2)) : a.path.startsWith(".") ? resolve(dirname(a.importer), a.path) : a.path;
       if (abs.endsWith("kanban/db")) return { path: "db", namespace: "fake" };
       if (abs.endsWith("kanban/members")) return { path: "members", namespace: "fake" };
@@ -339,7 +340,7 @@ await test("กฎที่ไม่มีการ์ด (ตามเวลา
   const scope = { ...T, boardId: "b1", boardName: "ก", ruleId: "r", ruleName: "ก", actorUserId: null, actor: {} };
   const needs = async (a) => { try { await S.runAction(a, scope, null); return false; } catch (e) { return e.message.includes("ต้องทำกับการ์ด"); } };
   const w = await form(); for (const type of F.ACT_TYPES) for (const p of ACTS[type]) { const a = { ...F.newAct(type), ...p }; eq(F.fits("SCHEDULED", a), !(await needs(F.buildAct(w.d(), a, w.s.words()))), `${type} ${JSON.stringify(p.to ?? "")}`); eq([F.fits("RULE", a), F.fits("CARD_BUTTON", a), F.fits("BOARD_BUTTON", a)], [true, true, F.fits("SCHEDULED", a)], type); }
-  if (!SRC_AUTO.includes('let card: RuleCard | null = null;\n  if (rule.kind === "CARD_BUTTON") {') || !SRC_AUTO.includes("await executeActions(scope, readActions(rule.actions), null, undefined);")) throw new Error("ปุ่มบนบอร์ด/ตามเวลา เริ่มมีการ์ดแล้ว?");
+  if (!SRC_AUTO.includes('let card: RuleCard | null = null;\n  if (rule.kind === "CARD_BUTTON") {') || !SRC_AUTO.includes("await round.run(scope, readActions(rule.actions), null);")) throw new Error("ปุ่มบนบอร์ด/ตามเวลา เริ่มมีการ์ดแล้ว?");
   const part = (a, b) => SRC_AUTO.slice(SRC_AUTO.indexOf(a), SRC_AUTO.indexOf(b)); for (const [k, a, b] of [["RULE", "export async function runForKanbanEvent", "export async function sweepScheduledRules"], ["SCHEDULED", "export async function sweepScheduledRules", "export async function sweepDueDateRules"], ["DUE_DATE", "export async function sweepDueDateRules", "export async function buttonCardIsMirror"], ["CARD_BUTTON", "export async function runButton", "export async function assertButtonRunnable"]]) eq(F.usesConds(k), part(a, b).includes("matchesConditions("), k);
   await w.set((d) => F.setActType(F.setWhen(d, "schedule", []), d.acts[0].k, "archive")); await w.save(); eq([w.saved.length, w.s.state.step, w.s.state.problem.key], [0, 3, "rbNoCardAct"], "ไม่ให้สร้างกฎที่ล้มทุกครั้ง");
   const old = rule({ kind: "SCHEDULED", event: "", scheduleCron: "0 8 * * *" }); const e = await form(old.id); await e.set((d) => ({ ...d, name: "แก้ชื่อ" })); await e.save(); eq(e.saved.length, 1, "กฎเดิมจากเว็บที่เป็นแบบนั้นอยู่แล้ว แก้ชื่อได้");

@@ -374,10 +374,13 @@ export async function crmRevocations(
 ): Promise<string[]> {
   const out = new Set<string>();
   for (const [channel, s] of await latestCrmStates(db, tenantId, contact.id)) if (!s.granted) out.add(channel);
-  if (contact.marketingOptOut) for (const d of consentChannels()) out.add(d.key);
-  if (contact.emailOptOut) out.add("EMAIL");
+  for (const key of flaggedChannels(contact)) out.add(key);
   return [...out].sort();
 }
+
+/** native C11 ▸ ธงขอไม่รับ → คีย์ช่องทาง (กติกาเดียวกับ `canContact`): ไม่รับข่าวสาร = ทุกช่องทางที่ `canConsent` · ไม่รับอีเมล = EMAIL ◂ */
+export const flaggedChannels = (c: { marketingOptOut: boolean; emailOptOut: boolean }): string[] =>
+  consentChannels().map((d) => d.key as string).filter((key) => c.marketingOptOut || (c.emailOptOut && key === "EMAIL"));
 
 /**
  * ถอนความยินยอมของสมาชิกผ่าน facade สมาชิก (`setConsent` granted=false · ที่มา STAFF) — **ถอนอย่างเดียว ไม่เคยให้**

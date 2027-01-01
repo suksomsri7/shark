@@ -18,6 +18,7 @@ import * as stamp from "@/lib/modules/stamp";
 import { checkRateLimitDb, resetRateLimitDb } from "@/lib/core/rate-limit-db";
 import { prisma } from "./db";
 import type { MemberActor } from "./access";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { MemberInputError, MemberNotFoundError } from "./errors";
 import { listHistory } from "./history";
 import { memberSummary } from "./insights";
@@ -178,7 +179,7 @@ export async function staffSummary(ctx: MemberCtx, actor: MemberActor, customerI
   if (!id) throw new MemberInputError("ไม่ได้ระบุสมาชิก — กลับไปค้นหาแล้วเลือกใหม่อีกครั้ง");
   const s = await memberSummary(ctx, actor, id);
   const [history, cards] = await Promise.all([
-    listHistory(ctx, actor, id, { take: 3 }).catch(() => null),
+    listHistory(ctx, actor, id, { take: 3, staffName: shownStaffName }).catch(() => null),
     staffStampCards(ctx, actor, id).catch(() => [] as StaffStampCard[]),
   ]);
   // ใบที่คืบหน้ามากที่สุดขึ้นเป็นตัวเลขสแตมป์ (ภาพ "7/10") — ใบที่ประทับให้ได้ (รวมใบที่ยัง 0 ดวง) ก่อน แล้วค่อยใบในกระเป๋า

@@ -159,7 +159,7 @@ const quotasBoard = defineCrmOp({
   summary:
     "The quota table of one period (default: this month): every staff member and team with target, achieved amount and percent - the same rows as the quota settings page.",
   label: "ตารางโควตา",
-  tool: { name: "crm_quota_board", hint: "Use for the quota leaderboard of a period: target, achieved and gap per salesperson." },
+  tool: { name: "crm_quota_board", hint: "Use for the quota table of a period: target, achieved amount and percent per salesperson and team." },
   input: z.object({ periodKey: periodKeyText.optional() }).strict(),
   rate: "report",
   test: "C3.8-S8.1",

@@ -5,6 +5,8 @@
 import { Stack } from "expo-router";
 import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
 import { useSecretaryZone } from "@/src/api/secretary";
+import { useOwnAi } from "@/src/lib/own-ai";
+import { NO_HOMES, ZONE_HOMES, zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
 import { CustomersThemeProvider, useTheme } from "@/src/theme/index";
 import { ThemedStatusBar } from "@/src/components/airy/ThemedStatusBar";
 
@@ -13,12 +15,13 @@ export const unstable_settings = { initialRouteName: "index" };
 
 export default function CustomersLayout() {
   const { c } = useTheme();
+  const HOMES = useOwnAi() ? NO_HOMES : ZONE_HOMES.customers; // ปลายทางของเมนู: เปลี่ยนอยู่กับที่ ไม่ค้างใน stack (src/lib/zone-stack.ts)
   useSecretaryZone(); // R-S2.1b/e: secretary/me ต่อ user.id + badge ของโซน (focus/foreground)
   return (
     <BusinessSwitcherHost>
       <ThemedStatusBar />
       <CustomersThemeProvider>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.shell.bg }, animation: "slide_from_right" }} />
+        <Stack screenListeners={zoneListeners(HOMES)} screenOptions={({ route }) => ({ headerShown: false, contentStyle: { backgroundColor: c.shell.bg }, animation: zoneAnimation(HOMES, route.name) })} />
       </CustomersThemeProvider>
     </BusinessSwitcherHost>
   );

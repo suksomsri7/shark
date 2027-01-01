@@ -29,7 +29,7 @@ const list = defineCrmOp({
   action: "crm.activity.read",
   summary: "List activities (calls, meetings, tasks, notes, ...) this key can see, filtered by status, type, record or date range. An EMAIL item with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged).",
   label: "รายการกิจกรรม",
-  tool: { name: "crm_list_activities", hint: "Use to list calls, meetings, notes and tasks with filters (contact, deal, owner, type, date range, open or done)." },
+  tool: { name: "crm_list_activities", hint: "Use to list calls, meetings, notes and tasks with filters (contact, company, deal, type, date range, open or done; scope mine = only the caller's own)." },
   input: z
     .object({
       take,

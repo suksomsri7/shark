@@ -98,12 +98,13 @@ const noteScenes = [
 ];
 
 // ═════════ d เมนู ⋯ ═════════
-const WEB = [["settings", "/crm/settings", "ตั้งค่า", "Settings"], ["reports", "/crm/reports", "รายงาน", "Reports"], ["commissions", "/crm/commissions", "ค่าคอม", "Commissions"], ["calendar", "/crm/calendar", "ปฏิทิน", "Calendar"], ["emails", "/crm/emails", "อีเมล", "Email"]];
+const WEB = [["settings", "/crm/settings", "ตั้งค่า", "Settings"], ["reports", "/crm/reports", "รายงาน", "Reports"], ["commissions", "/crm/commissions", "ค่าคอม", "Commissions"], ["emails", "/crm/emails", "อีเมล", "Email"]];
 const TABS = [["today", TD, "crm.today.menu", "crm.today.task.o2"], ["deals", DL, "crm.deals.menu", null], ["customers", CUS, "crm.customers.menu", null]];
 const menuOpen = async (h, menu) => { await h.tap(menu, 700); await h.wait("crm.deals.menu-sheet"); await h.sleep(500); };
 const menuChecks = async (h, en, tag) => {
   const ids = (await h.ids("crm.menu.web.")), txt = await h.text("crm.deals.menu-sheet");
-  h.ck(`d ${tag}: แถวหน้าเว็บ 5 แถวตามลำดับ`, JSON.stringify(ids) === JSON.stringify(WEB.map(([k]) => `crm.menu.web.${k}`)), ids);
+  { const ct = ((await h.text("crm.menu.calendar")) ?? "").replace(/[^\p{L}\p{M}]+$/u, ""); h.ck(`d ${tag}: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar`, ct === (en ? "Calendar" : "ปฏิทิน") && !(await h.has("crm.menu.web.calendar")), ct); }
+  h.ck(`d ${tag}: แถวหน้าเว็บ ${WEB.length} แถวตามลำดับ`, JSON.stringify(ids) === JSON.stringify(WEB.map(([k]) => `crm.menu.web.${k}`)), ids);
   const bad = [];
   for (const [k, , th, e] of WEB) { const t = (await h.text(`crm.menu.web.${k}`)) ?? ""; if (t.replace(/[^\p{L}\p{M}]+$/u, "") !== (en ? e : th)) bad.push([k, t, [...t].map((c) => c.codePointAt(0).toString(16)).join(",")]); }
   h.ck(`d ${tag}: ข้อความแถว${en ? "อังกฤษ" : "ไทย"}ถูกทั้ง 5`, bad.length === 0, bad);
@@ -127,6 +128,9 @@ const menu = [
       h.ck(`d แตะแถว ${k}: เมนูปิด · ไปที่ ?open=/app/sys/crm1${sub}`, !(await h.has("crm.deals.menu-sheet")) && u.includes(`open=/app/sys/crm1${sub}`), u);
     }
     await h.shot();
+    await h.goto(TD); await h.wait("crm.today.menu"); await h.sleep(1500); await menuOpen(h, "crm.today.menu");
+    await h.tap("crm.menu.calendar", 2000);
+    { const u = h.page.url(); h.ck("d แตะแถวปฏิทิน: เมนูปิด · ไปจอปฏิทินกลาง /secretary/calendar (ไม่ใช่ ?open= หน้าเว็บ)", !(await h.has("crm.deals.menu-sheet")) && u.includes("/secretary/calendar") && !u.includes("open="), u); await h.shot("c10-menu-calendar-opened"); }
     await h.goto(TD); await h.wait("crm.today.menu"); await h.sleep(1500); await menuOpen(h, "crm.today.menu"); await h.tap("sys-open-web", 1500);
     const u0 = decodeURIComponent(h.url()); h.ck("d แถวเดิม เปิดแบบเว็บ: ไป ?open=/app/sys/crm1 (หน้าหลักระบบ ไม่มีหน้าย่อย)", /open=\/app\/sys\/crm1(&|$)/.test(u0), u0);
   } },

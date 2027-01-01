@@ -19,6 +19,7 @@ import { memberActorOf, memberCtxOf, recordedConsentSource } from "../actor";
 import { recordedUnitOf, seesMember } from "../app-loyalty";
 import { as400 } from "../http-errors";
 import { identityRow, jsonSafe } from "../serialize";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { defineMemberOp, type ApiOp } from "../op";
 
 // ── ตัวช่วยที่ใช้ร่วมกันในไฟล์นี้ ────────────────────────────────────────────
@@ -181,7 +182,7 @@ const membersGet = defineMemberOp({
   tool: { name: "member_get", hint: "Use this after member_search when the user asks about one specific customer." },
   test: "M1.11-S2.3",
   async handler({ actor, params }) {
-    const res = await profile.getMember360(memberCtxOf(actor), memberActorOf(actor), idParam(params.id));
+    const res = await profile.getMember360(memberCtxOf(actor), memberActorOf(actor), idParam(params.id), shownStaffName);
     return jsonSafe(res);
   },
 });
@@ -290,8 +291,8 @@ const membersDuplicatesCompare = defineMemberOp({
       throw new ApiError(404, "not_found", "ไม่พบคู่ที่อาจซ้ำคู่นี้ (อาจถูกตัดสินไปแล้ว)", "Duplicate pair not found.");
     }
     const [a, b] = await Promise.all([
-      profile.getMember360(ctx, me, pair.a.id),
-      profile.getMember360(ctx, me, pair.b.id),
+      profile.getMember360(ctx, me, pair.a.id, shownStaffName),
+      profile.getMember360(ctx, me, pair.b.id, shownStaffName),
     ]);
     return jsonSafe({ pair, a, b });
   },
@@ -411,7 +412,7 @@ const membersSetStatus = defineMemberOp({
   path: "/members/{id}/status",
   kind: "write",
   action: "member.customer.update",
-  summary: "Suspend, close or reopen a membership. The reason is written to the member's timeline.",
+  summary: "Suspend, close or reopen a membership. The reason is written to the member's timeline. A member that was merged into another one cannot be reopened (409 `conflict`).",
   label: "เปลี่ยนสถานะสมาชิก",
   tool: { name: "member_set_status", hint: "Use to suspend or reactivate a member. Needs a human to confirm; say why." },
   input: z
@@ -683,7 +684,7 @@ const membersMerge = defineMemberOp({
   kind: "danger",
   action: "member.customer.merge",
   summary:
-    "Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`.",
+    "Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Per channel, a real withdrawal on either record wins; otherwise consent on either record wins. A box simply left unticked in the signup form or at the till is not a withdrawal; a refusal recorded through the API, held by the CRM for the same person (even when that member has no consent row) or carried over from old data counts as one. A record that was merged before cannot be merged again, on either side, and a member whose personal data was erased cannot be the one that is kept (409 `conflict`). Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`.",
   label: "รวมสมาชิกซ้ำ",
   tool: { name: "member_merge", hint: "Only after the user confirmed which record to keep.", risk: "DESTRUCTIVE" },
   input: z
