@@ -242,6 +242,7 @@ type RecurringParent = {
   reminderMinutesBefore: number | null;
   recurrenceRule: string;
   createdById: string | null;
+  assigneeUserId: string | null;
 };
 
 /** คอลัมน์แรก (active) ของบอร์ด — เรียงแบบเดียวกับที่ใช้ทั้งโมดูล (position → sortOrder → createdAt) */
@@ -266,9 +267,9 @@ async function createRecurringChild(parent: RecurringParent, key: string, dueAt:
   const columnId = await firstActiveColumnId(parent.tenantId, parent.systemId, parent.boardId);
   if (!columnId) return "no-column"; // คอลัมน์สุดท้ายเพิ่งถูกเก็บระหว่างรอบ — ตัวกวาดคัดบอร์ดแบบนี้ออกก่อนแล้ว
 
-  const [labelRows, assigneeRows, checklists, fieldValueRows] = await Promise.all([
+  const [labelRows, people, checklists, fieldValueRows] = await Promise.all([
     prisma.kanbanCardLabel.findMany({ where: { cardId: parent.id }, select: { labelId: true } }),
-    prisma.kanbanCardAssignee.findMany({ where: { cardId: parent.id }, select: { userId: true } }),
+    prisma.kanbanCardAssignee.findMany({ where: { cardId: parent.id }, orderBy: [{ assignedAt: "asc" }, { userId: "asc" }], select: { userId: true } }),
     prisma.kanbanChecklist.findMany({
       where: { cardId: parent.id },
       orderBy: { position: "asc" },
@@ -276,6 +277,8 @@ async function createRecurringChild(parent: RecurringParent, key: string, dueAt:
     }),
     prisma.kanbanCustomFieldValue.findMany({ where: { cardId: parent.id } }),
   ]);
+  // คนหลักของลูก = คนหลักของแม่ (K3y R1) — เดิมใช้แถวแรกที่ฐานคืนมาโดยไม่เรียง จึงเป็นคนอื่นได้
+  const assigneeRows = [...people.filter((a) => a.userId === parent.assigneeUserId), ...people.filter((a) => a.userId !== parent.assigneeUserId)];
 
   let child: { id: string };
   try {
@@ -468,7 +471,7 @@ async function makeDueChildren(now: Date, opts: { parentIds?: string[] }, tally:
   const readDue = async (ids: string[]): Promise<Map<string, RecurringParent>> => {
     const rows = await prisma.kanbanCard.findMany({
       where: { AND: [where, { id: { in: ids } }] },
-      select: { id: true, tenantId: true, systemId: true, boardId: true, columnId: true, title: true, description: true, dueAt: true, reminderMinutesBefore: true, recurrenceRule: true, createdById: true },
+      select: { id: true, tenantId: true, systemId: true, boardId: true, columnId: true, title: true, description: true, dueAt: true, reminderMinutesBefore: true, recurrenceRule: true, createdById: true, assigneeUserId: true },
     });
     return new Map(rows.flatMap((p) => (isDue(p) ? [[p.id, { ...p, dueAt: p.dueAt, recurrenceRule: p.recurrenceRule }] as const] : [])));
   };

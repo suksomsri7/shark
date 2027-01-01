@@ -179,12 +179,12 @@ export async function setCardAssignees(
  * เพิ่ม/เอาออกผู้รับผิดชอบโดยไม่แตะคนอื่น (K3b) — ทั้งคำสั่งอยู่ในธุรกรรมเดียว · ผู้เรียกตรวจบทบาทบอร์ดเอง (เท่า `setCardAssignees`)
  * ตรวจเฉพาะคนที่ขอเพิ่ม: คนที่ออกจากร้านแล้วแต่ยังค้างบนการ์ดไม่ทำให้คำสั่งล้ม และเอาออกได้
  */
-export function changeCardAssignees(ctx: KanbanCtx, cardId: string, change: ListChange) {
+export function changeCardAssignees(ctx: KanbanCtx, cardId: string, change: ListChange, opts?: { notify?: boolean }) {
   return changeAssignees(ctx, cardId, [...new Set(change.add ?? [])], (now) => {
     const next = applyListChange(now, change);
     if (next.length > now.length && next.length > KANBAN_LIMITS.assigneesPerCard) throw new Error(`การ์ด 1 ใบมีผู้รับผิดชอบได้ไม่เกิน ${KANBAN_LIMITS.assigneesPerCard} คน — เอาคนอื่นออกก่อน`);
     return next;
-  });
+  }, opts);
 }
 
 /** ผู้รับผิดชอบของการ์ด (เรียงตามเวลาที่ถูกมอบหมาย — คนแรก = เจ้าของช่องเดิม) */
