@@ -257,7 +257,8 @@ export async function updateCustomer(
   const save = (client: Client, granted: boolean | undefined) =>
     client.customer.update({ where: { id: customerId }, data: { name, phone, email, ...consentPatch(granted), partyId } });
   if (patch.marketingConsent === false && existing.marketingConsent) {
-    // เอาติ๊กออก = พนักงานบันทึกว่าลูกค้าขอเลิกรับ ⇒ ถอนรายช่องทางทุกแถวที่ยังยินยอม (ตัวส่งข้อความอ่านแถว ไม่ได้อ่านธงนี้)
+    // เอาติ๊กออก = พนักงานบันทึกว่าลูกค้าขอเลิกรับ ⇒ ถอนทุกช่องที่ยังยินยอม (ตัวส่งข้อความอ่านแถว ไม่ได้อ่านธงนี้)
+    // มติเจ้าของ 1 ม.ค.: LINE · อีเมล · SMS ต้องมีแถวถอนจริงครบทั้งสามช่องเสมอ แม้ลูกค้าไม่เคยมีรายการรายช่องทาง (ช่องอื่นไม่สร้างให้)
     const { setConsent } = await import("./privacy"); // โหลดตอนใช้ — privacy ลากโมดูลอนุมัติ/แต้มมาด้วย
     const consentCtx = { tenantId: ctx.tenantId, systemId: existing.memberSystemId, actorUserId: by.userId || null };
     const { row, audits } = await retryTxConflict(() =>
@@ -270,19 +271,22 @@ export async function updateCustomer(
         for (const id of ids) unquit.set(id, await notYetQuitOf(tx, consentCtx, id));
         const rows = (await tx.memberConsent.findMany({ where: { customerId: { in: ids } }, orderBy: { channel: "asc" } })).filter((r) => getChannel(r.channel)?.canConsent);
         const open = rows.filter((r) => unquit.get(r.customerId)?.(r));
+        const opened = new Set(open.map((r) => r.channel));
+        const settled = new Set(rows.filter((r) => r.customerId === ownerId && !open.includes(r)).map((r) => r.channel));
+        const quit = [...new Set([...opened, ...LEGACY_CONSENT_CHANNELS.filter((c) => !settled.has(c))])].sort();
         // ช่องที่ถอนจริงไว้ก่อนแล้ว: ไม่แตะแถว (หลักฐานเดิมคงอยู่) แต่ประวัติบอกว่าครั้งนี้ใครสั่งไม่รับ
-        const alreadyRefused = [...new Set(rows.filter((r) => !open.includes(r)).map((r) => r.channel))].filter((c) => !open.some((r) => r.channel === c));
+        const alreadyRefused = [...settled].filter((c) => !quit.includes(c));
         const audits: { targetId: string; after: Record<string, unknown> }[] = [];
-        for (const channel of [...new Set(open.map((r) => r.channel))]) {
+        for (const channel of quit) {
           await setConsent(consentCtx, by, customerId, { channel, granted: false, source: "STAFF" }, tx);
           const touched = new Set([ownerId, ...open.filter((r) => r.channel === channel).map((r) => r.customerId)]);
           for (const targetId of touched) audits.push({ targetId, after: { channel, granted: false, source: "STAFF" } });
         }
         // ธงดับไปแล้วระหว่างรอคิว (ลูกค้าถอนเอง / กดซ้อน) = คนอื่นเป็นคนเอาออก ไม่ลงหลักฐานซ้ำ
         if (chain[0]?.marketingConsent) {
-          // ไม่มีช่องทางให้ถอน (ยินยอมไว้แค่ที่ธง) = ไม่สร้างแถว "ไม่ยินยอม" ให้เอง · ลูกค้าเห็นข้อความนี้ในประวัติของตัวเอง
+          // หนึ่งบรรทัดต่อการกดหนึ่งครั้ง · ลูกค้าเห็นข้อความนี้ในประวัติของตัวเอง
           await tx.memberActivity.create({
-            data: { tenantId: ctx.tenantId, customerId: ownerId, module: "member", type: "MARKETING_FLAG_OFF", summary: "ร้านบันทึกว่าไม่รับข่าวสาร", data: { source: "STAFF", requestedCustomerId: customerId, channels: [...new Set(open.map((r) => r.channel))], alreadyRefused }, actorUserId: by.userId || null },
+            data: { tenantId: ctx.tenantId, customerId: ownerId, module: "member", type: "MARKETING_FLAG_OFF", summary: "ร้านบันทึกว่าไม่รับข่าวสาร", data: { source: "STAFF", requestedCustomerId: customerId, channels: quit, alreadyRefused }, actorUserId: by.userId || null },
           });
           if (audits.length === 0 || alreadyRefused.length > 0) {
             audits.push({ targetId: ownerId, after: { marketingConsent: false, channels: [], alreadyRefused, source: "STAFF", ...(ownerId === customerId ? {} : { requestedCustomerId: customerId }) } });

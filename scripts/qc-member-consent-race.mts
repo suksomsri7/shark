@@ -205,7 +205,7 @@ try {
     const s3 = await see(c);
     const act = (await P.memberActivity.findMany({ where: { customerId: c, type: "MARKETING_FLAG_OFF" } })) as Any[];
     const aud = (await P.auditLog.findMany({ where: { tenantId: T, action: "member.privacy.consent", targetId: c } })) as Any[];
-    chk("3.6", "เอาติ๊กออกโดยไม่มีแถวรายช่องทาง: ไม่สร้างแถว แต่ประวัติและสมุดตรวจบอกว่าใครเอาออก", same(s3.rows, {}) && act.length === 1 && act[0].actorUserId === userId && aud.length === 1 && aud[0].actorId === userId && aud[0].after?.marketingConsent === false && act[0].summary === "ร้านบันทึกว่าไม่รับข่าวสาร", "ประวัติ 1 สมุดตรวจ 1", { s3, act, aud });
+    chk("3.6", "เอาติ๊กออกโดยไม่มีแถวรายช่องทาง: LINE/อีเมล/SMS มีแถวถอนจริงครบ · ประวัติหนึ่งบรรทัด สมุดตรวจช่องละหนึ่ง บอกว่าใครเอาออก", same(s3.rows, { EMAIL: false, LINE: false, SMS: false }) && act.length === 1 && act[0].actorUserId === userId && same(act[0].data?.channels, ["EMAIL", "LINE", "SMS"]) && aud.length === 3 && aud.every((a) => a.actorId === userId && a.after?.granted === false) && act[0].summary === "ร้านบันทึกว่าไม่รับข่าวสาร", "3 แถว · ประวัติ 1 · สมุดตรวจ 3", { s3, act, aud });
     chk("3.2", "ฟอร์มหน้าเดิม: คนที่ถอนครบแล้ว ติ๊กค้างจากฟอร์มเก่าไม่ทำให้ธงกลับ · คนที่ไม่มีแถวตั้ง/เอาออกได้เหมือนเดิม", r1.ok && r2.ok && r3.ok && !s1.flag && s2.flag && !s3.flag && same(s2.rows, {}), "false true false", { r1: r1.msg, r2: r2.msg, r3: r3.msg, s1, s2, s3 });
 
     const dbl = await person({});
@@ -216,7 +216,7 @@ try {
     await h7.release();
     const r7 = await Promise.all(p7);
     const n7 = [await P.memberActivity.count({ where: { customerId: dbl, type: "MARKETING_FLAG_OFF" } }), await P.auditLog.count({ where: { tenantId: T, action: "member.privacy.consent", targetId: dbl } })];
-    chk("3.7", "กดเอาติ๊กออกซ้อนกัน → บันทึกผ่านทั้งคู่ หลักฐานลงครั้งเดียว", w8 && r7.every((x) => x.ok) && same(n7, [1, 1]) && (await flagOf(dbl)) === false, "1/1", { w8, r7: r7.map((x) => x.msg), n7 });
+    chk("3.7", "กดเอาติ๊กออกซ้อนกัน → บันทึกผ่านทั้งคู่ หลักฐานลงครั้งเดียว", w8 && r7.every((x) => x.ok) && same(n7, [1, 3]) && (await flagOf(dbl)) === false, "1/3", { w8, r7: r7.map((x) => x.msg), n7 });
 
     const d = await person({ LINE: true });
     const h3 = await hold((tx) => withdraw(d, "LINE", tx));
@@ -310,7 +310,7 @@ try {
     const [k2, m2] = [await person({ LINE: true }), await person({ LINE: true })];
     await merge(k2, m2);
     const form2 = await run(SV.updateCustomer({ tenantId: T }, m2, { name: "รหัสเก่า", marketingConsent: false }, owner));
-    chk("7.4", "เอาติ๊กออกที่หน้าของรหัสที่ถูกรวมแล้ว → ถอนที่คนที่เก็บไว้ · รหัสที่ไม่ได้ติ๊กอยู่ไม่ถอนใคร", form.ok && kFlagOnly.rows.LINE === true && form2.ok && same(await see(k2), { flag: false, rows: { LINE: false } }), "k2 LINE false", { form: form.msg, kFlagOnly, form2: form2.msg, k2: await see(k2) });
+    chk("7.4", "เอาติ๊กออกที่หน้าของรหัสที่ถูกรวมแล้ว → ถอนที่คนที่เก็บไว้ · รหัสที่ไม่ได้ติ๊กอยู่ไม่ถอนใคร", form.ok && kFlagOnly.rows.LINE === true && form2.ok && same(await see(k2), { flag: false, rows: { EMAIL: false, LINE: false, SMS: false } }) && same(await rowsOf(m2), {}), "k2 ถอนครบ", { form: form.msg, kFlagOnly, form2: form2.msg, k2: await see(k2) });
 
     if (typeof M.lockConsents === "function") {
       const st: Any[] = await P.$transaction((tx: Any) => M.lockConsents(ctx, old, tx));
@@ -357,12 +357,12 @@ try {
     const [k12, m12] = await reopened(t12, { EMAIL: true }, { EMAIL: true, LINE: true });
     const r12 = await reach(t12);
     const u12 = await run(SV.updateCustomer({ tenantId: T }, m12, { name: "เปิดกลับ", marketingConsent: false }, owner));
-    chk("7.12", "เอาติ๊กออกที่รหัสที่ถูกเปิดกลับ → ถอนทุกแถวของทั้งสาย แคมเปญไม่เลือกใคร", r12 === 2 && u12.ok && (await reach(t12)) === 0 && same(await see(m12), { flag: false, rows: { EMAIL: false, LINE: false } }) && same(await see(k12), { flag: false, rows: { EMAIL: false, LINE: false } }), "2 → 0", { r12, u12: u12.msg, m: await see(m12), k: await see(k12) });
+    chk("7.12", "เอาติ๊กออกที่รหัสที่ถูกเปิดกลับ → ถอนทุกแถวของทั้งสาย แคมเปญไม่เลือกใคร", r12 === 2 && u12.ok && (await reach(t12)) === 0 && same(await see(m12), { flag: false, rows: { EMAIL: false, LINE: false } }) && same(await see(k12), { flag: false, rows: { EMAIL: false, LINE: false, SMS: false } }), "2 → 0", { r12, u12: u12.msg, m: await see(m12), k: await see(k12) });
 
     const [k13, m13] = await reopened(`cr${rand}g`, {}, {});
     const u13 = await run(SV.updateCustomer({ tenantId: T }, m13, { name: "ธงล้วน", marketingConsent: false }, owner));
     const act13 = await P.memberActivity.count({ where: { customerId: k13, type: "MARKETING_FLAG_OFF" } });
-    chk("7.13", "เอาติ๊กออกที่รหัสที่ถูกรวม โดยไม่มีแถวรายช่องทาง → ธงของคนที่เก็บไว้ดับด้วย ตรงกับหลักฐานที่ลง", u13.ok && act13 === 1 && same(await see(k13), { flag: false, rows: {} }) && same(await see(m13), { flag: false, rows: {} }), "ดับทั้งคู่ หลักฐาน 1", { u13: u13.msg, act13, k: await see(k13), m: await see(m13) });
+    chk("7.13", "เอาติ๊กออกที่รหัสที่ถูกรวม โดยไม่มีแถวรายช่องทาง → ถอนครบสามช่องที่คนที่เก็บไว้ ธงดับทั้งคู่", u13.ok && act13 === 1 && same(await see(k13), { flag: false, rows: { EMAIL: false, LINE: false, SMS: false } }) && same(await see(m13), { flag: false, rows: {} }), "ดับทั้งคู่ หลักฐาน 1", { u13: u13.msg, act13, k: await see(k13), m: await see(m13) });
 
     const odd: unknown[] = [];
     for (const status of ["ACTIVE", "SUSPENDED", "CLOSED"]) {
@@ -810,6 +810,31 @@ try {
     await merge(q3, q4);
     chk("10.9", "ตัวเทียบ: ไม่มีแถวทั้งสองคน = ไม่สร้างแถวไม่ยินยอม · ผู้ติดต่อ Party เดียวกันที่ไม่ได้ขอไม่รับ = ความยินยอมคงอยู่", same(await rowsOf(q1), {}) && same(await rowsOf(q3), { EMAIL: true }), "{} / ยินยอม", [await rowsOf(q1), await rowsOf(q3)]);
 
+    // มติเจ้าของ 1 ม.ค.: สมาชิกที่ยินยอมแค่ธง (หน้าสมัครเดิม/เช็กอินโรงแรม ผ่าน findOrCreate) → เอาติ๊กออก = ถอนจริงสามช่อง
+    const store = async () => (await SV.findOrCreate({ tenantId: T, memberSystemId: SYS, name: `หน้าร้าน ${phone()}`, phone: phone(), source: "SELF", consents: ["marketing"] })).id as string;
+    const untick = (id: string) => SV.updateCustomer({ tenantId: T }, id, { name: "เลิกรับ", marketingConsent: false }, owner);
+    const three = { EMAIL: false, LINE: false, SMS: false };
+    const f1 = await store();
+    const start = await see(f1);
+    await untick(f1);
+    const made = (await P.memberConsent.findMany({ where: { customerId: f1 } })) as Any[];
+    chk("10.10", "สมาชิกยินยอมแค่ธง → พนักงานเอาติ๊กออก: LINE/อีเมล/SMS มีแถวถอนจริง (STAFF · ผู้กด · เวลา) · ไม่สร้างช่องอื่น", same(start, { flag: true, rows: {} }) && same(await see(f1), { flag: false, rows: three }) && made.every((r) => r.source === "STAFF" && r.byUserId === userId && r.revokedAt && !r.grantedAt), "3 แถว", { start, now: await see(f1), made: made.map((r) => [r.channel, r.source, r.byUserId, r.revokedAt]) });
+    const flagOut: unknown[] = [];
+    for (const flip of [false, true]) {
+      const no = await store();
+      await untick(no);
+      const yes = await signup({ EMAIL: true, LINE: true });
+      const [k, m] = flip ? [yes, no] : [no, yes];
+      await merge(k, m);
+      if (!same(await see(k), { flag: false, rows: three })) flagOut.push([flip, await see(k)]);
+    }
+    chk("10.11", "ยินยอมแค่ธง → เอาติ๊กออก → รวมกับคนที่ยินยอม = ไม่ยินยอม ทั้งสองทิศ", flagOut.length === 0, "ไม่ยินยอม", flagOut);
+    const part = await signup({ LINE: true, PUSH: false });
+    await untick(part);
+    const part2 = await signup({ EMAIL: true, PUSH: true });
+    await untick(part2);
+    chk("10.12", "มีแถวบางช่อง: ช่องที่ขาดในสามช่องถูกสร้าง · PUSH ถอนเฉพาะเมื่อมีแถวอยู่ ไม่สร้างใหม่", same(await rowsOf(part), { EMAIL: false, LINE: false, PUSH: false, SMS: false }) && same(await rowsOf(part2), { EMAIL: false, LINE: false, PUSH: false, SMS: false }) && !("PUSH" in (await rowsOf(f1))), "ครบสามช่อง", [await rowsOf(part), await rowsOf(part2)]);
+
     const bare = await signup({ EMAIL: false });
     const u = await CONS.set(cx, owner, await contactOf(bare), { channel: "EMAIL", granted: false }, { ifChanged: true });
     await merge(bare, await signup({ EMAIL: true }));
@@ -830,7 +855,7 @@ try {
     const s2 = await quitSelf({ LINE: true, EMAIL: true });
     const f2 = await run(SV.updateCustomer({ tenantId: T }, s2.id, { name: "เอาออก", marketingConsent: false }, owner));
     const a2 = await acts(s2.id, "MARKETING_FLAG_OFF");
-    chk("11.2", "ลูกค้าถอน LINE เอง → พนักงานเอาติ๊กออก: แถว LINE เดิม · EMAIL เป็นของพนักงาน · ประวัติบอกช่องที่ถอนอยู่ก่อน", f2.ok && proof(await rowOf(s2.id)) === s2.was && (await rowOf(s2.id, "EMAIL")).source === "STAFF" && a2.length === 1 && a2[0].actorUserId === userId && same(a2[0].data?.alreadyRefused, ["LINE"]) && same(a2[0].data?.channels, ["EMAIL"]), "LINE เดิม", { was: s2.was, now: proof(await rowOf(s2.id)), a2: a2.map((x) => x.data) });
+    chk("11.2", "ลูกค้าถอน LINE เอง → พนักงานเอาติ๊กออก: แถว LINE เดิม · EMAIL เป็นของพนักงาน · ประวัติบอกช่องที่ถอนอยู่ก่อน", f2.ok && proof(await rowOf(s2.id)) === s2.was && (await rowOf(s2.id, "EMAIL")).source === "STAFF" && a2.length === 1 && a2[0].actorUserId === userId && same(a2[0].data?.alreadyRefused, ["LINE"]) && same(a2[0].data?.channels, ["EMAIL", "SMS"]), "LINE เดิม", { was: s2.was, now: proof(await rowOf(s2.id)), a2: a2.map((x) => x.data) });
 
     const crmWays: Record<string, (c: string) => Promise<unknown>> = {
       "บันทึกไม่รับ": (c) => CONS.set(cx, owner, c, { channel: "LINE", granted: false }),
