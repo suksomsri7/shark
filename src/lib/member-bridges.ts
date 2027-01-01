@@ -97,9 +97,12 @@ async function earnerOf(sale: SaleForBridge, m: member.BillMember): Promise<Earn
       `บิล ${sale.receiptNo ?? sale.id} ผูกกับสมาชิกที่ไม่อยู่ในระบบสมาชิกของสาขานี้แล้ว — ข้ามการให้แต้ม/สแตมป์/ยอดสะสม`,
     );
   }
-  const why = m.reason === "SUSPENDED" ? "สมาชิกถูกระงับอยู่" : m.reason === "CLOSED" ? "บัญชีสมาชิกปิดไปแล้ว" : "สายการรวมสมาชิกไม่ครบ";
+  // เคยให้ไปแล้ว (คิวเล่นซ้ำ · ถูกระงับกลางคิว) = ของเดิมยังอยู่ — บันทึกต้องไม่บอกว่าไม่ได้ให้
+  const skipped = (await saleRow(sale, m, "PURCHASE"))
+    ? "ของที่ให้ไปแล้วจากบิลนี้ยังอยู่ ข้ามเฉพาะขั้นที่ยังไม่ได้ทำ"
+    : "ไม่ให้แต้ม ตรา ยอดสะสม ระดับ และรางวัลแนะนำเพื่อนของบิลนี้";
   const { logOps } = await import("@/lib/core/ops");
-  await logOps("WARN", "member-bridge", `บิล ${sale.receiptNo ?? sale.id}: ${why} — ไม่ให้แต้ม/สแตมป์/ยอดสะสม`, {
+  await logOps("WARN", "member-bridge", `บิล ${sale.receiptNo ?? sale.id}: ${member.billMemberWhy(m.reason)} — ${skipped}`, {
     tenantId: sale.tenantId,
     detail: `saleId=${sale.id} memberId=${sale.memberId} endId=${m.endId} reason=${m.reason}`,
   });
@@ -358,7 +361,7 @@ async function giveForSale(sale: SaleForBridge, m: Earner, sys: { memberSystemId
   // M3.5 — แนะนำเพื่อน: บิลของเพื่อนที่ยังรอแปลง (FIRST_PURCHASE ≥ ขั้นต่ำ) → evaluateConversion → รางวัลสองฝั่ง
   //   ขั้นสุดท้ายโดยตั้งใจ (ของที่ลูกค้าได้จากบิลตัวเองต้องมาก่อน) · ไม่ใช่เพื่อนที่ถูกแนะนำ = จบใน 1 คำสั่ง
   //   พัง = โยนต่อ → ผู้เรียกเขียน WARN "สะพานสมาชิก" (บิล/บัญชีไม่กระทบ) · แถวค้าง CONVERTED จ่ายต่อในบิลถัดไป
-  await member.referralOnSalePaid(ctx, { customerId: m.earnId, saleId: sale.id, billMemberId: sale.memberId });
+  await member.referralOnSalePaid(ctx, { customerId: m.earnId, saleId: sale.id, chain: m.chain });
 
   // 🔴 AUDIT M11: บิลถูกยกเลิกระหว่างคิวนี้วิ่ง แล้วคิว void วิ่งจบไปก่อน = มันไม่เห็นแต้ม/ตราที่เราเพิ่งให้
   //    ⇒ ปิดท้ายด้วยการอ่านสถานะซ้ำ แล้วเก็บกวาดเอง (ทุกขั้นของสะพาน void idempotent — เรียกซ้ำไม่คืนของซ้ำ)

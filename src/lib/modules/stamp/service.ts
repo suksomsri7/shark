@@ -1257,7 +1257,7 @@ async function runAuto(
     const res = await prisma.$transaction(
       async (tx) => {
         if (holder) await lockBillMember(tx, holder);
-        return addStampInTx(
+        const added = await addStampInTx(
           tx,
           ctx,
           {
@@ -1275,6 +1275,9 @@ async function runAuto(
           },
           now,
         );
+        // บิลจำตราของตัวเองใน tx เดียวกับที่ประทับ: สมาชิกถูกรวมคั่นก่อนใบถัดไป = ใบเดิมถูกยุบ เหลือแต่รหัสบนบิลที่บอกว่าเคยให้แล้ว
+        if (holder && added) await tx.posSale.updateMany({ where: { id: refId, NOT: { stampEventIds: { has: added.eventId } } }, data: { stampEventIds: { push: added.eventId } } });
+        return added;
       },
       { timeout: 30_000, maxWait: 15_000 },
     );
@@ -1396,10 +1399,6 @@ async function stampSaleFor(ctx: StampCtx, input: { saleId: string }, holder: Bi
   }
 
   const res = await runAuto(ctx, holder.earnId, sale.unitId, "SALE", sale.id, candidates, (cardId) => `sale:${sale.id}:${cardId}`, holder);
-  if (res.events.length > 0) {
-    const ids = [...new Set([...sale.stampEventIds, ...res.events.map((e) => e.eventId)])];
-    await prisma.posSale.update({ where: { id: sale.id }, data: { stampEventIds: ids } });
-  }
   return { ...res, who: `receiptNo=${sale.receiptNo ?? "-"} customerId=${holder.earnId}` };
 }
 

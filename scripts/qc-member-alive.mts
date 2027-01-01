@@ -1,4 +1,4 @@
-// QC — บิล POS ที่ผูกสมาชิกที่ถูกรวม / ระงับ / ปิด (ALIVE-1…10) · ใบงาน: ledger/native-plan/member/MEMBER-ALIVE-TICKET.md
+// QC — บิล POS ที่ผูกสมาชิกที่ถูกรวม / ระงับ / ปิด (ALIVE-1…14) · ใบงาน: ledger/native-plan/member/MEMBER-ALIVE-TICKET.md
 // กติกา: ถูกรวม = ของทั้งหมดลงปลายสาย · ระงับ/ปิด/ลบข้อมูล = ไม่ได้อะไร แต่ไม่ล้มและมีบันทึก · ของที่เคยให้ต้องย้อนได้เสมอ · คิวซ้ำไม่ให้ซ้ำ
 //
 // บิลสร้างตรงในฐาน (คุมสถานะ/รหัสบนบิลได้) แล้วยิงผ่านตัวรับคิวจริง `consumers["pos.sale.*"]` — ลำดับเดียวกับของจริง (ตรา → สะพาน)
@@ -28,6 +28,31 @@ const TENANTS: string[] = [];
 const USERS: string[] = [];
 const BILL = 100_000; // ฿1,000 → 40 แต้ม (฿25/แต้ม) · 1 ตรา
 const PTS = 40;
+/** ธุรกรรมของข้อสอบถือคิวตรา/แถวไว้จนกว่าจะปล่อย + นับว่ามีใครติดรออยู่จริง (ต่อกันเป็นทอด) — กำหนดจังหวะชนเอง ไม่พึ่งดวง */
+async function hold(body: (tx: Any) => Promise<unknown>) {
+  let release!: () => void;
+  let ready!: (pid: number) => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const at = new Promise<number>((r) => { ready = r; });
+  const done = P.$transaction(async (tx: Any) => {
+    const [{ pid }] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`;
+    await body(tx);
+    ready(Number(pid));
+    await gate;
+  }, { timeout: 60_000, maxWait: 20_000 });
+  const pid = (await Promise.race([at, done])) as number;
+  return { pid, release: async () => { release(); await done; } };
+}
+async function untilWaiting(pid: number, n: number): Promise<boolean> {
+  for (let i = 0; i < 200; i += 1) {
+    const rows = (await P.$queryRaw`SELECT pid, pg_blocking_pids(pid) AS by FROM pg_stat_activity WHERE wait_event_type = 'Lock'`) as { pid: number; by: number[] }[];
+    const seen = new Set<number>([pid]);
+    for (let grew = true; grew; ) { grew = false; for (const r of rows) if (!seen.has(Number(r.pid)) && r.by.some((b) => seen.has(Number(b)))) { seen.add(Number(r.pid)); grew = true; } }
+    if (seen.size - 1 >= n) return true;
+    await sleep(60);
+  }
+  return false;
+}
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 try {
@@ -37,6 +62,7 @@ try {
   const { eraseMember } = (await import("@/lib/modules/member/privacy" as string)) as Any;
   const R = (await import("@/lib/modules/member/referrals" as string)) as Any;
   const ST = (await import("@/lib/modules/stamp" as string)) as Any;
+  const J = (await import("@/lib/modules/member/journeys" as string)) as Any;
   const bridges = (await import("@/lib/member-bridges" as string)) as Any;
   const { consumers } = (await import("@/lib/outbox-consumers" as string)) as Any;
 
@@ -211,6 +237,18 @@ try {
     same(`${n}b`, `คืนเงินครบหลัง ${st}: เหลือศูนย์`, await got(a), { pts: 0, spent: 0, stamps: 0 });
   }
 
+  for (const [n, st] of [["5.3", "SUSPENDED"], ["5.4", "CLOSED"]] as const) {
+    const a = await mk(`คืนบางส่วน${st}`);
+    const s = await bill(a);
+    await paid(s);
+    await status(a, st);
+    await refund(s, 50_000, false);
+    same(n, `คืนเงินบางส่วนหลัง ${st}: แต้มและยอดลดครึ่ง ตราอยู่`, await got(a), { pts: 20, spent: 50_000, stamps: 1 });
+    await paid(s);
+    same(`${n}b`, `คิวปิดบิลเล่นซ้ำหลัง ${st}: ไม่ได้เพิ่ม`, await got(a), { pts: 20, spent: 50_000, stamps: 1 });
+    chk(`${n}c`, "บันทึกบอกตรงว่าของที่ให้ไปแล้วยังอยู่ (ไม่ใช่ไม่ได้ให้)", (await logs(s)).some((x: Any) => /ยังอยู่/.test(x.message)), "ยังอยู่", await logs(s), "MINOR");
+  }
+
   console.log("── 6 ซื้อก่อน แล้วถูกรวม แล้วคิวเล่นซ้ำ ──");
   for (const keepHasCard of [false, true]) {
     const k = keepHasCard ? "b" : "a";
@@ -230,7 +268,9 @@ try {
     await voidBill(s);
     const after = await got(b);
     chk(`6.4${k}`, "ยกเลิกทีหลัง: ยอดสะสมหักจากคนที่เคยได้ ไม่หักปลายสายที่ไม่เคยได้ยอดนี้", after.spent === before.spent && (await got(a)).spent === 0, [before.spent, 0], [after.spent, (await got(a)).spent]);
-    console.log(`     ข้อมูลประกอบ (ไม่ใช่ข้อตัดสิน): แต้มหลังยกเลิกบิลที่ให้ก่อนถูกรวม — ปลายสาย ${after.pts} (ก่อน ${before.pts}) · บัญชีที่ถูกรวม ${(await got(a)).pts} · ตราปลายสาย ${after.stamps} (ก่อน ${before.stamps})`);
+    // known-behavior: การคืนแต้มข้ามบัญชีแยกเป็นอีกใบ — ข้อนี้ต้องแดงเมื่อพฤติกรรมเปลี่ยน แล้วแก้ค่าที่คาดพร้อมใบนั้น
+    chk(`6.5${k}`, "(พฤติกรรมวันนี้) แต้มที่ให้ก่อนถูกรวม: ยกเลิกแล้วหักที่บัญชีเก่า −40 ปลายสายไม่ลด", after.pts === before.pts && (await got(a)).pts === -PTS, [before.pts, -PTS], [after.pts, (await got(a)).pts]);
+    console.log(`     ตราปลายสาย ${after.stamps} (ก่อน ${before.stamps})`);
   }
 
   console.log("── 7 ถูกรวม/ระงับระหว่างคิววิ่ง ──");
@@ -265,6 +305,58 @@ try {
     chk("7.2", "6 บิลของบัญชีเก่า คิวละ 2 ชุดพร้อมกัน: ปลายสายได้ 6 บิลพอดี", bad.length === 0, { pts: PTS * 6, spent: BILL * 6, stamps: 6, rows: 6 }, bad);
   }
 
+  const holdStamp = (card: string, who: string) => hold((tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`stamp:${card}:${who}`}, 0))`);
+  {
+    const [a, b] = [await mk("ชนเก่า"), await mk("ชนเก็บ")];
+    await paid(await bill(a)); // มีแถวยอดแต้มให้ถือ
+    const s = await bill(a);
+    const h = await hold((tx) => tx.$queryRaw`SELECT 1 AS x FROM "PointBalance" WHERE "customerId" = ${a} FOR UPDATE`);
+    const q = paid(s);
+    const w1 = await untilWaiting(h.pid, 1);
+    const m = merge(b, a).then(() => "ok", (e: Error) => e.message);
+    const w2 = await untilWaiting(h.pid, 2);
+    await h.release();
+    await q;
+    const r = await m;
+    const [ga, gb] = [await got(a), await got(b)];
+    chk("7.3", "การรวมมาถึงขณะคิวกำลังลงแต้ม (พิสูจน์ว่าติดรอกันจริง): รอให้ลงเสร็จแล้วยกแต้มไปครบ", w1 && w2 && r === "ok" && ga.pts === 0 && gb.pts === PTS * 2 && gb.stamps === 2 && gb.rows === 2, "รอ 2 ทอด · 80", { w1, w2, r, ga, gb });
+  }
+  {
+    const [a, b] = [await mk("ชนเก่า2"), await mk("ชนเก็บ2")];
+    const s = await bill(a);
+    const h = await holdStamp(S.card, a);
+    const m = merge(b, a).then(() => "ok", (e: Error) => e.message);
+    const w1 = await untilWaiting(h.pid, 1);
+    const q = paid(s);
+    const w2 = await untilWaiting(h.pid, 2);
+    await h.release();
+    const r = await m;
+    await q;
+    same("7.4", "คิวมาถึงขณะกำลังรวม (พิสูจน์ว่าติดรอกันจริง): รอรวมเสร็จแล้วให้ปลายสายครบครั้งเดียว", { ...(await got(b)), w1, w2, r }, { ...ONE, w1: true, w2: true, r: "ok" });
+    same("7.4b", "บัญชีเก่าไม่มีของค้าง", await got(a), NONE);
+  }
+  {
+    // L1: บิลได้ตรา 2 ใบอัตโนมัติ · ปลายสายมีใบแรกอยู่แล้ว · ถูกรวมคั่นระหว่างใบแรกกับใบที่สอง
+    const [a, b] = [await mk("สองใบเก่า"), await mk("สองใบเก็บ")];
+    await paid(await bill(b));
+    const second = (await ST.createCard(S.ctx, owner, { name: `บัตรสอง ${rand}`, slots: 30, ruleKind: "PER_SALE_MIN", ruleConfig: { minSatang: 50_000, perDayMax: 20, allowAutoFromSale: true }, rewardKind: "POINTS", rewardConfig: { points: 10 }, autoRestart: true, tierDefIds: [], unitIds: [] })).id as string;
+    const on = async (card: string) => (await P.stampCardProgress.aggregate({ where: { customerId: b, cardId: card }, _sum: { stamps: true } }))._sum.stamps ?? 0;
+    const s = await bill(a);
+    const h = await holdStamp(S.card, a);
+    const q = paid(s);
+    const w1 = await untilWaiting(h.pid, 1);
+    const m = merge(b, a).then(() => "ok", (e: Error) => e.message);
+    const w2 = await untilWaiting(h.pid, 2);
+    await h.release();
+    const r = await m;
+    await q;
+    await paid(s);
+    const [c1, c2] = [await on(S.card), await on(second)];
+    chk("7.5", "ถูกรวมคั่นระหว่างตราสองใบของบิลเดียว + ปลายสายมีใบแรกอยู่แล้ว: ใบแรกได้จากบิลนี้ดวงเดียว ไม่ซ้ำ", w1 && w2 && r === "ok" && c1 === 2 && c2 <= 1, "ใบแรก 2 (ของเดิม 1 + บิลนี้ 1)", { w1, w2, r, c1, c2 });
+    console.log(`     ใบที่สองของปลายสาย ${c2} ดวง (0 = ไม่ประทับเพราะรู้ไม่ได้ว่าแถวที่ถูกยุบเป็นของใบไหน — ประทับด้วยมือได้)`);
+    await ST.toggleCard(S.ctx, owner, second, false);
+  }
+
   console.log("── 8 แนะนำเพื่อน ──");
   {
     await R.setProgram(S.ctx, owner, { enabled: true, referrerRewardKind: "POINTS", referrerRewardValue: { points: 300 }, refereeRewardKind: "POINTS", refereeRewardValue: { points: 50 }, convertOn: "FIRST_PURCHASE", minFirstPurchaseSatang: 50_000, monthlyCap: 10, fraudPhoneDevice: false });
@@ -284,6 +376,44 @@ try {
     await status(two.f, "SUSPENDED");
     await paid(await bill(two.f));
     chk("8.2", "เพื่อนถูกระงับ: ไม่แปลง ไม่จ่ายใคร", (await got(two.host)).pts === 0 && (await got(two.f)).pts === 0, 0, [await got(two.host), await got(two.f)]);
+  }
+
+  {
+    const friend = async (label: string) => {
+      const [host, f] = [await mk(`ชวน${label}`), await mk(`เพื่อน${label}`)];
+      await R.attach(S.ctx, { refereeCustomerId: f, code: (await R.codeFor(S.ctx, host)).code });
+      return { host, f };
+    };
+    const ref = (f: string) => P.referral.findFirst({ where: { tenantId: S.t, refereeCustomerId: f }, select: { status: true } }).then((r: Any) => r?.status);
+    for (const [n, stuck] of [["8.3", false], ["8.4", true]] as const) {
+      const { host, f } = await friend(n);
+      if (stuck) await P.referral.updateMany({ where: { tenantId: S.t, refereeCustomerId: f }, data: { status: "CONVERTED", convertedAt: new Date() } });
+      const k = await mk(`เก็บเพื่อน${n}`);
+      await merge(k, f);
+      const s = await bill(f);
+      await paid(s);
+      await paid(s);
+      chk(n, `เพื่อนถูกรวมเข้าอีกบัญชีแล้วซื้อ${stuck ? " (แปลงแล้วแต่ยังจ่ายไม่เสร็จ)" : ""}: ผู้แนะนำได้รางวัล ฝั่งเพื่อนลงปลายสาย ครั้งเดียว`, (await got(host)).pts === 300 && (await got(k)).pts === PTS + 50 && (await got(f)).pts === 0 && (await ref(f)) === "REWARDED", [300, PTS + 50, 0, "REWARDED"], [await got(host), await got(k), await got(f), await ref(f)]);
+    }
+    const x = await friend("8.5");
+    await merge(x.host, x.f);
+    await paid(await bill(x.f));
+    chk("8.5", "เพื่อนถูกรวมเข้าผู้แนะนำ = แนะนำตัวเอง: ได้แต้มของบิลอย่างเดียว การแนะนำปิดเป็นปฏิเสธ", (await got(x.host)).pts === PTS && (await ref(x.f)) === "REJECTED", [PTS, "REJECTED"], [await got(x.host), await ref(x.f)]);
+    const y = await friend("8.6");
+    await merge(y.f, y.host);
+    await paid(await bill(y.f));
+    chk("8.6", "ผู้แนะนำถูกรวมเข้าเพื่อน = แนะนำตัวเอง: ไม่จ่ายฝั่งไหน", (await got(y.f)).pts === PTS && (await got(y.host)).pts === 0 && (await ref(y.f)) === "REJECTED", [PTS, 0, "REJECTED"], [await got(y.f), await got(y.host), await ref(y.f)]);
+    // known-behavior (รอเจ้าของตัดสิน): ผู้แนะนำเองถูกระงับ/ปิด/ถูกรวมเข้าคนอื่น ยังได้รางวัลที่รหัสเดิม
+    const now: Record<string, number> = {};
+    for (const st of ["SUSPENDED", "CLOSED", "MERGED"] as const) {
+      const z = await friend(`8.7${st}`);
+      if (st === "MERGED") await merge(await mk("เก็บผู้แนะนำ"), z.host);
+      else await status(z.host, st);
+      await paid(await bill(z.f));
+      now[st] = (await got(z.host)).pts;
+    }
+    console.log(`     ผู้แนะนำที่ใช้งานไม่ได้ ได้รางวัล: ${JSON.stringify(now)}`);
+    same("8.7", "(พฤติกรรมวันนี้ · รอเจ้าของ) ผู้แนะนำถูกระงับ/ปิด/ถูกรวม ยังได้ 300 ที่รหัสเดิม", now, { SUSPENDED: 300, CLOSED: 300, MERGED: 300 });
   }
 
   console.log("── 9 สายรวมเสีย · ข้ามร้าน ──");
@@ -332,6 +462,119 @@ try {
     }
     const r2 = await ask(act, X.ctx);
     chk("10.12", "ถามด้วยร้านอื่น: ไม่พบ", no(r2, "NOT_FOUND"), "NOT_FOUND", r2);
+    const r3 = await ask("");
+    chk("10.13", "รหัสว่าง: ไม่พบ", no(r3, "NOT_FOUND"), "NOT_FOUND", r3);
+  }
+
+  console.log("── 11 journey ที่เริ่มจากปิดบิล ──");
+  {
+    const jid = (await J.createJourney(S.ctx, owner, { name: `บิล ${rand}`, trigger: { event: "pos.sale.paid" }, conditions: { groups: [] }, actions: [{ type: "GIVE_POINTS", params: { points: 7 } }, { type: "WAIT_THEN", params: { days: 1, thenActions: [{ type: "GIVE_POINTS", params: { points: 3 } }] } }], holdoutPct: 0, enabled: true })).id as string;
+    const go = (saleId: string) => J.runForEvent({ tenantId: S.t, type: "pos.sale.paid", payload: { saleId }, idempotencyKey: `PosSale#${saleId}#PAID` });
+    const later = () => J.runDueWaits({ now: new Date(Date.now() + 2 * 86_400_000), tenantId: S.t });
+    const runs = (id: string) => P.automationRun.findMany({ where: { ruleId: jid, customerId: id }, select: { status: true, detail: true, stepIndex: true }, orderBy: { createdAt: "asc" } });
+    const pts = async (id: string) => (await got(id)).pts;
+
+    const act = await mk("เจปกติ");
+    await go(await bill(act));
+    const first = await pts(act);
+    await later();
+    chk("11.1", "ใช้งานอยู่: ได้ขั้นแรกและขั้นหลังรอ", first === 7 && (await pts(act)) === 10, [7, 10], [first, await pts(act)]);
+    for (const [n, st] of [["11.2", "SUSPENDED"], ["11.3", "CLOSED"]] as const) {
+      const a = await mk(`เจ${st}`);
+      await status(a, st);
+      const s = await bill(a);
+      await go(s);
+      await go(s);
+      await later();
+      const r = await runs(a);
+      chk(n, `${st}: ไม่ได้แต้ม มีแถวข้าม 1 แถวพร้อมเหตุผล`, (await pts(a)) === 0 && r.length === 1 && r[0].status === "SKIPPED" && /ระงับ|ปิด/.test(r[0].detail), "0 + SKIPPED", [await pts(a), r]);
+      const b = await mk(`เจรอ${st}`);
+      await go(await bill(b));
+      await status(b, st);
+      await later();
+      const rb = await runs(b);
+      chk(`${n}b`, `${st} ระหว่างรอ: ขั้นหลังรอไม่ให้ ปิดเป็นข้ามพร้อมเหตุผล`, (await pts(b)) === 7 && rb.some((x: Any) => x.stepIndex !== null && x.status === "SKIPPED" && /ระงับ|ปิด/.test(x.detail)), "7 + SKIPPED", [await pts(b), rb]);
+    }
+    {
+      const [a, b] = [await mk("เจเก่า"), await mk("เจเก็บ")];
+      await merge(b, a);
+      const s = await bill(a);
+      await go(s);
+      await go(s);
+      const one = await pts(b);
+      await later();
+      chk("11.4", "บิลของคนที่ถูกรวม: ปลายสายได้ขั้นแรกครั้งเดียวและขั้นหลังรอ", one === 7 && (await pts(b)) === 10 && (await pts(a)) === 0, [7, 10, 0], [one, await pts(b), await pts(a)]);
+    }
+    {
+      const [a, b] = [await mk("เจก่อนรวม"), await mk("เจหลังรวม")];
+      const s = await bill(a);
+      await go(s);
+      await merge(b, a);
+      await go(s);
+      const one = await pts(b);
+      await later();
+      chk("11.5", "เข้า journey แล้วถูกรวม: คิวเดิมเล่นซ้ำไม่ให้อีก · ขั้นหลังรอลงปลายสาย", one === 7 && (await pts(b)) === 10 && (await pts(a)) === 0, [7, 10, 0], [one, await pts(b), await pts(a)]);
+    }
+    {
+      const [a, b] = [await mk("เจปลายระงับเก่า"), await mk("เจปลายระงับ")];
+      await merge(b, a);
+      await status(b, "SUSPENDED");
+      await go(await bill(a));
+      const r = await runs(b);
+      chk("11.6", "ปลายสายถูกระงับ: ไม่ได้ มีแถวข้ามที่ปลายสาย", (await pts(a)) === 0 && (await pts(b)) === 0 && r.length === 1 && r[0].status === "SKIPPED", "SKIPPED", [await pts(a), await pts(b), r]);
+    }
+    await J.deleteJourney(S.ctx, owner, jid);
+    const other = (await J.createJourney(S.ctx, owner, { name: `อื่น ${rand}`, trigger: { event: "booking.completed" }, conditions: { groups: [] }, actions: [{ type: "GIVE_POINTS", params: { points: 7 } }], holdoutPct: 0, enabled: true })).id as string;
+    const o = await mk("เจอื่น");
+    await status(o, "SUSPENDED");
+    await J.runForEvent({ tenantId: S.t, type: "booking.completed", payload: { customerId: o }, idempotencyKey: `${TAG}-bk` });
+    chk("11.7", "(พฤติกรรมวันนี้) journey ของเหตุการณ์อื่นไม่เปลี่ยน: สมาชิกระงับยังได้", (await pts(o)) === 7, 7, await pts(o), "MAJOR");
+    await J.deleteJourney(S.ctx, owner, other);
+  }
+
+  console.log("── 12 รหัสที่ถูกรวมถูกลบข้อมูล/เปิดกลับทีหลัง ──");
+  {
+    const setup = async () => {
+      const [a, b] = [await mk("ลบเก่า"), await mk("ลบเก็บ")];
+      await merge(b, a);
+      const s = await bill(a);
+      await paid(s);
+      await eraseMember(S.ctx, a);
+      const st = (await P.customer.findUnique({ where: { id: a }, select: { status: true, mergedIntoId: true } })) as Any;
+      return { a, b, s, st };
+    };
+    const v = await setup();
+    await voidBill(v.s);
+    await queue("pos.sale.voided", v.s);
+    same("12.1", `ลบข้อมูลรหัสเก่า (สถานะ ${v.st.status}) แล้วยกเลิกบิล: ย้อนจากปลายสายครบครั้งเดียว`, await got(v.b), { pts: 0, spent: 0, stamps: 0 });
+    const r = await setup();
+    await refund(r.s, 50_000, false);
+    same("12.2", "ลบข้อมูลรหัสเก่าแล้วคืนบางส่วน: ปลายสายลดครึ่ง", await got(r.b), { pts: 20, spent: 50_000, stamps: 1 });
+    await refund(r.s, 50_000, true);
+    same("12.3", "แล้วคืนที่เหลือ: เป็นศูนย์", await got(r.b), { pts: 0, spent: 0, stamps: 0 });
+    const s2 = await bill(r.a);
+    await paid(s2);
+    same("12.4", "บิลใหม่ที่ผูกรหัสเก่าที่ถูกลบข้อมูล: ยังตามไปปลายสาย", await got(r.b), { pts: PTS, spent: BILL, stamps: 1 });
+    const [c, d] = [await mk("เปิดกลับ"), await mk("เปิดกลับเก็บ")];
+    await merge(d, c);
+    await P.customer.update({ where: { id: c }, data: { status: "ACTIVE" } }); // ข้อมูลก่อนมีกฎห้ามเปิดกลับ
+    await paid(await bill(c));
+    same("12.5", "รหัสที่ถูกรวมแล้วเคยถูกเปิดกลับ: ของลงปลายสาย", await got(d), ONE);
+    same("12.6", "รหัสเก่าไม่ได้อะไร", await got(c), NONE);
+  }
+
+  console.log("── 13 ระดับ · 14 ซื้อครั้งแรก ของปลายสาย ──");
+  {
+    const [a, b] = [await mk("ระดับเก่า"), await mk("ระดับเก็บ")];
+    await merge(b, a);
+    const s = await bill(a);
+    await paid(s);
+    const c = (await P.customer.findUnique({ where: { id: b }, select: { spent12mSatang: true, sourceDetail: true } })) as Any;
+    chk("13.1", "(พฤติกรรมวันนี้) ยอด 12 เดือนที่ใช้เลื่อนระดับไม่นับบิลที่ยังเป็นรหัสเก่า — ใบแยก", Number(c.spent12mSatang) === 0, 0, String(c.spent12mSatang), "MAJOR");
+    chk("14.1", "ซื้อครั้งแรกของปลายสาย = บิลนี้", c.sourceDetail?.firstPurchaseSaleId === s, s, c.sourceDetail);
+    await paid(await bill(a));
+    const again = (await P.customer.findUnique({ where: { id: b }, select: { sourceDetail: true } })) as Any;
+    chk("14.2", "บิลถัดไปไม่เปลี่ยนซื้อครั้งแรก", again.sourceDetail?.firstPurchaseSaleId === s, s, again.sourceDetail);
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: …${e.message.slice(-600)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-alive")).slice(0, 2).join(" ")}` : String(e));

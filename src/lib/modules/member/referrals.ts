@@ -33,6 +33,7 @@ import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import type { MemberCtx } from "./privacy";
+import { resolveBillMember } from "./alive";
 import {
   REFERRAL_DEFAULTS,
   REFERRAL_DEFAULT_VALUE,
@@ -459,7 +460,7 @@ export async function attach(ctx: MemberCtx, input: AttachInput): Promise<Attach
 
   let rejectReason: string | null = null;
   if (referee.id === referrer.id) {
-    rejectReason = "แนะนำตัวเองไม่ได้ — โค้ดนี้เป็นของสมาชิกคนเดียวกัน";
+    rejectReason = SELF_REFERRAL;
   } else {
     const oldMember = referee.createdAt.getTime() < now.getTime() - REFERRAL_LIMITS.newMemberHours * 3_600_000;
     const boughtBefore = oldMember
@@ -557,6 +558,8 @@ export async function attach(ctx: MemberCtx, input: AttachInput): Promise<Attach
 
 // ───────────────────────── แปลง + จ่ายรางวัล ─────────────────────────
 
+const SELF_REFERRAL = "แนะนำตัวเองไม่ได้ — โค้ดนี้เป็นของสมาชิกคนเดียวกัน";
+
 export type EvaluateInput = {
   refereeCustomerId: string;
   trigger: "SIGNUP" | "PURCHASE";
@@ -564,6 +567,8 @@ export type EvaluateInput = {
   netSatang?: number | null;
   /** รหัสสมาชิกที่อยู่บนบิล เมื่อไม่ใช่รหัสของเพื่อนคนนี้ตรง ๆ (บิลผูกบัญชีเก่าที่ถูกรวมเข้าคนนี้ — ผู้เรียกเดินสายมาแล้ว) */
   billMemberId?: string | null;
+  /** เพื่อนคนนี้ถูกรวมไปแล้ว ⇒ จ่ายรางวัลฝั่งเพื่อนให้คนที่เก็บไว้แทน (จ่ายเข้ารหัสเดิม = ของค้างในบัญชีที่ไม่มีใครใช้) */
+  payRefereeTo?: string | null;
 };
 
 /**
@@ -580,7 +585,7 @@ export async function evaluateConversion(ctx: MemberCtx, input: EvaluateInput): 
   if (r.status === "REWARDED") return { converted: true, rewarded: false, referralId: r.id, reason: "จ่ายรางวัลของการแนะนำนี้ไปแล้ว" };
   if (r.status === "CONVERTED") {
     // แปลงแล้วแต่จ่ายไม่ครบ (ครั้งก่อนล้มกลางทาง) → จ่ายต่อให้ครบ (ทุกขั้นกันซ้ำ)
-    await rewardBoth(rctx, r.id);
+    await rewardBoth(rctx, r.id, input.payRefereeTo);
     return { converted: true, rewarded: true, referralId: r.id };
   }
 
@@ -637,7 +642,7 @@ export async function evaluateConversion(ctx: MemberCtx, input: EvaluateInput): 
     const fresh = await prisma.referral.findFirst({ where: { id: r.id }, select: { status: true } });
     return { converted: fresh?.status === "CONVERTED" || fresh?.status === "REWARDED", rewarded: false, referralId: r.id, reason: "การแนะนำนี้ถูกแปลงไปแล้ว" };
   }
-  await rewardBoth(rctx, r.id);
+  await rewardBoth(rctx, r.id, input.payRefereeTo);
   return { converted: true, rewarded: true, referralId: r.id };
 }
 
@@ -694,7 +699,7 @@ async function payReward(
  * จ่ายรางวัลสองฝั่งของการแนะนำที่แปลงแล้ว (idempotent — เรียกซ้ำคืนผลเดิม ไม่จ่ายเพิ่ม)
  * เพดานรายเดือน: ผู้แนะนำได้รางวัลในเดือนไทยนี้ครบ `monthlyCap` แล้ว → เพื่อนยังได้ ผู้แนะนำไม่ได้
  */
-export async function rewardBoth(ctx: MemberCtx, referralId: string): Promise<RewardBothResult> {
+export async function rewardBoth(ctx: MemberCtx, referralId: string, payRefereeTo?: string | null): Promise<RewardBothResult> {
   const r = await prisma.referral.findFirst({ where: { id: referralId, tenantId: ctx.tenantId } });
   if (!r) throw new MemberNotFoundError("ไม่พบการแนะนำนี้ (อาจถูกลบไปแล้ว)");
   if (r.status === "REJECTED") throw new MemberInputError("การแนะนำนี้ถูกปฏิเสธแล้ว — จ่ายรางวัลไม่ได้");
@@ -750,7 +755,7 @@ export async function rewardBoth(ctx: MemberCtx, referralId: string): Promise<Re
     ? decided
     : await payReward(r, "referrer", r.referrerCustomerId, referrerKind, referrerValue);
   const refereeRef: ReferralRewardRef = r.refereeCustomerId
-    ? await payReward(r, "referee", r.refereeCustomerId, program.refereeRewardKind, program.refereeRewardValue)
+    ? await payReward(r, "referee", payRefereeTo ?? r.refereeCustomerId, program.refereeRewardKind, program.refereeRewardValue)
     : { kind: program.refereeRewardKind, skipped: "ไม่พบสมาชิกเพื่อน (อาจถูกลบไปแล้ว)" };
 
   // ── ขั้น 3: ปิดแถวเป็น REWARDED + ไทม์ไลน์ + event (ครั้งเดียว — guard ที่สถานะ CONVERTED) ──
@@ -1098,12 +1103,38 @@ export async function onMemberCreatedEvent(evt: { tenantId: string; systemId: st
   await onMemberJoined(ctx, { refereeCustomerId: referee.id, code });
 }
 
-/** คิว `pos.sale.paid` (ผ่าน `member-bridges.ts`) → บิลของเพื่อนที่ยังรอแปลง */
-export async function onSalePaid(ctx: MemberCtx, input: { customerId: string; saleId: string; billMemberId?: string | null }): Promise<EvaluateResult | null> {
-  const waiting = await prisma.referral.findFirst({
-    where: { tenantId: ctx.tenantId, refereeCustomerId: input.customerId, status: { in: ["PENDING", "CONVERTED"] } },
-    select: { id: true },
+/**
+ * คิว `pos.sale.paid` (ผ่าน `member-bridges.ts`) → บิลของเพื่อนที่ยังรอแปลง
+ * `chain` = รหัสบนบิล … ปลายสาย (`customerId`): การแนะนำผูกอยู่กับรหัสเดิมของเพื่อน การรวมสมาชิกไม่ย้ายแถวนี้ ⇒ ต้องค้นทุกรหัสในสาย
+ * แถวที่แปลงแล้วแต่จ่ายไม่ครบ = จ่ายต่อทุกแถว · แถวที่ยังรอ = บิลหนึ่งใบแปลงได้แถวเดียว (รหัสบนบิลก่อน)
+ */
+export async function onSalePaid(ctx: MemberCtx, input: { customerId: string; saleId: string; chain?: string[] }): Promise<EvaluateResult | null> {
+  const people = input.chain?.length ? input.chain : [input.customerId];
+  const rows = await prisma.referral.findMany({
+    where: { tenantId: ctx.tenantId, refereeCustomerId: { in: people }, status: { in: ["PENDING", "CONVERTED"] } },
+    select: { id: true, status: true, systemId: true, referrerCustomerId: true, refereeCustomerId: true },
   });
-  if (!waiting) return null; // สมาชิกส่วนใหญ่ไม่ได้มาจากการแนะนำ — จบใน 1 คำสั่ง
-  return evaluateConversion(ctx, { refereeCustomerId: input.customerId, trigger: "PURCHASE", saleId: input.saleId, billMemberId: input.billMemberId });
+  if (rows.length === 0) return null; // สมาชิกส่วนใหญ่ไม่ได้มาจากการแนะนำ — จบใน 1 คำสั่ง
+  const order = (r: (typeof rows)[number]) => (r.status === "CONVERTED" ? 0 : people.length) + people.indexOf(r.refereeCustomerId ?? "");
+  let result: EvaluateResult | null = null;
+  let converted = false;
+  for (const r of rows.sort((a, b) => order(a) - order(b))) {
+    if (r.status === "PENDING" && converted) break;
+    // ผู้แนะนำกับเพื่อนถูกรวมเป็นคนเดียวกันแล้ว = แนะนำตัวเอง — ไม่จ่ายฝั่งไหน
+    const referrer = await resolveBillMember({ tenantId: ctx.tenantId, systemId: r.systemId }, r.referrerCustomerId);
+    if (referrer.endId === input.customerId) {
+      await prisma.referral.updateMany({ where: { id: r.id, status: r.status }, data: { status: "REJECTED", rejectReason: SELF_REFERRAL } });
+      result ??= { converted: false, rewarded: false, referralId: r.id, reason: SELF_REFERRAL };
+      continue;
+    }
+    result = await evaluateConversion(ctx, {
+      refereeCustomerId: r.refereeCustomerId!,
+      trigger: "PURCHASE",
+      saleId: input.saleId,
+      billMemberId: people[0],
+      payRefereeTo: input.customerId,
+    });
+    converted ||= r.status === "PENDING" && result.converted;
+  }
+  return result;
 }

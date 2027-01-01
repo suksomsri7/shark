@@ -38,7 +38,7 @@ export { MEMBER_LIMITS, memberLimitError } from "./limits";
 export { manualGrantVerdict } from "./grant-verdict";
 // บิลผูกกับสมาชิกคนไหนได้จริง (ถูกรวม = ตามสาย · ระงับ/ปิด = ไม่ผูก) — POS ใช้ `memberForBill` · สะพานขายใช้ตัวที่เหลือ
 export type { MemberForBill, BillMember, BillMemberReason } from "./alive";
-export { memberForBill, withBillMember, lockBillMember, assertBillMemberStill } from "./alive";
+export { memberForBill, withBillMember, lockBillMember, assertBillMemberStill, billMemberWhy } from "./alive";
 export type { ManualGrant, ManualGrantVerdict } from "./grant-verdict";
 
 // ── ระบบสมาชิก v2 (M1.4) ──

@@ -29,7 +29,11 @@ export type BillMember = {
   reason: BillMemberReason;
 };
 
-/** เดินสาย `mergedIntoId` จากรหัสบนบิลถึงปลายสาย (อ่านล้วน · ไม่ออกนอกร้าน/ระบบสมาชิกที่ระบุ) */
+/**
+ * เดินสาย `mergedIntoId` จากรหัสบนบิลถึงปลายสาย (อ่านล้วน · ไม่ออกนอกร้าน/ระบบสมาชิกที่ระบุ)
+ * 🔴 เดินตาม `mergedIntoId` อย่างเดียว ไม่ดูสถานะระหว่างทาง (นิยามเดียวกับ `holdConsentChain`): รหัสที่ถูกรวมแล้วยังถูกลบข้อมูลเป็น CLOSED ได้
+ *    หยุดที่สถานะ = ขายกเลิกบิลหาของที่เคยให้ปลายสายไม่เจอ · มีแค่สถานะของ **ปลายสาย** ที่ตัดสินว่าได้ของไหม
+ */
 export async function resolveBillMember(scope: Scope, memberId: string, db: Tx | typeof prisma = prisma): Promise<BillMember> {
   const chain: string[] = [];
   let endStatus: string | null = null;
@@ -37,8 +41,7 @@ export async function resolveBillMember(scope: Scope, memberId: string, db: Tx |
     const endId = chain.at(-1) ?? null;
     return { tenantId: scope.tenantId, chain, endId, endStatus, earnId: reason === "ACTIVE" || reason === "MERGED" ? endId : null, reason };
   };
-  let next: string | null = memberId;
-  while (next) {
+  for (let next: string | null = memberId; next; ) {
     if (chain.includes(next) || chain.length > MERGE_CHAIN_MAX) return end("MERGE_CHAIN_BROKEN");
     const row: { status: string; mergedIntoId: string | null } | null = await db.customer.findFirst({
       where: { id: next, tenantId: scope.tenantId, memberSystemId: scope.systemId },
@@ -47,13 +50,19 @@ export async function resolveBillMember(scope: Scope, memberId: string, db: Tx |
     if (!row) return end(chain.length === 0 ? "NOT_FOUND" : "MERGE_CHAIN_BROKEN");
     chain.push(next);
     endStatus = row.status;
-    if (row.status !== "MERGED") {
-      if (row.status === "ACTIVE") return end(chain.length === 1 ? "ACTIVE" : "MERGED");
-      return end(row.status === "SUSPENDED" ? "SUSPENDED" : "CLOSED");
-    }
     next = row.mergedIntoId;
   }
-  return end("MERGE_CHAIN_BROKEN"); // MERGED แต่ไม่มีปลายทาง
+  if (endStatus === null) return end("NOT_FOUND"); // รหัสว่าง
+  if (endStatus === "MERGED") return end("MERGE_CHAIN_BROKEN"); // ถูกรวมแต่ไม่มีปลายทาง
+  if (endStatus === "ACTIVE") return end(chain.length === 1 ? "ACTIVE" : "MERGED");
+  return end(endStatus === "SUSPENDED" ? "SUSPENDED" : "CLOSED");
+}
+
+/** เหตุที่บิลไม่มีคนได้ของ — ข้อความในบันทึกของร้าน (สะพานขาย · journey) */
+export function billMemberWhy(reason: BillMemberReason): string {
+  if (reason === "SUSPENDED") return "สมาชิกถูกระงับอยู่";
+  if (reason === "CLOSED") return "บัญชีสมาชิกปิดไปแล้ว";
+  return reason === "NOT_FOUND" ? "ไม่พบสมาชิกในระบบสมาชิกนี้" : "สายการรวมสมาชิกไม่ครบ";
 }
 
 // ───────────────────────── กันสมาชิกถูกรวม/ระงับ "ระหว่าง" ที่กำลังให้ของ ─────────────────────────
