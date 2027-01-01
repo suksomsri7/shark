@@ -14,7 +14,7 @@ export default function BusinessLayout() {
   return (
     <BusinessSwitcherHost>
       <ThemedStatusBar />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg.base }, animation: "slide_from_right" }} />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.shell.bg }, animation: "slide_from_right" }} />
     </BusinessSwitcherHost>
   );
 }
