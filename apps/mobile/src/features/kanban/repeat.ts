@@ -125,29 +125,43 @@ export function nextRepeat(rule: string, dueMs: number, now: number): string | n
 }
 
 // ───────── คำอธิบายใต้แถว ─────────
+const dayNo = (ms: number): number => Math.floor((ms + BKK) / DAY);
 const dayTime = (ms: number, lang: CalLang): string => {
   const d = new Date(ms + BKK);
   return `${shortDate(d.toISOString().slice(0, 10), lang)} ${minuteText(d.getUTCHours() * 60 + d.getUTCMinutes())}`;
 };
-/** 🔴 เซิร์ฟเวอร์เตือนครั้งเดียวต่อกำหนดส่ง (`reminders.ts` กรอง reminderSentAt null · `cards.ts` ล้างเฉพาะเมื่อวันเปลี่ยน) และแอปไม่รู้ว่าเตือนไปหรือยัง (ไม่มี reminderSentAt ในคำตอบ)
- *  ⇒ บอกเวลาแบบไม่มีเงื่อนไขได้เฉพาะเมื่อแน่ใจว่ายังไม่เคยเตือน: วันส่งถูกเลื่อนในแผ่นนี้ (เริ่มรอบใหม่) หรือเหลือเกินช่วงที่ตัวกวาดมองเห็น (2 วัน)
+/** ที่เซิร์ฟเวอร์บอกเรื่องการเตือนของการ์ดใบนี้ */
+export type Told = { /** `reminderSentAt`: เตือนกำหนดส่งนี้ไปเมื่อไร · null = ยัง · undefined = เซิร์ฟเวอร์รุ่นก่อน K3s ไม่บอก */ reminded?: string | null; /** "เตือนก่อน" ที่เซิร์ฟเวอร์เก็บอยู่ */ min?: number | null; /** ใบที่เกิดจากงานซ้ำ */ born?: boolean };
+/** 🔴 เซิร์ฟเวอร์เตือนครั้งเดียวต่อกำหนดส่ง (`reminders.ts` กรอง reminderSentAt null · `cards.ts` ล้างเฉพาะเมื่อวันเปลี่ยน)
+ *  รุ่นที่บอก `reminded`: เตือนแล้ว = บอกว่าเตือนไปแล้วเมื่อไร · ยัง = บอกเวลาตรง ๆ เว้นแต่เวลาเตือนที่เก็บอยู่เพิ่งผ่านไป (จออ่านไว้ก่อนรอบนั้น อาจเพิ่งส่ง) = มีเงื่อนไข
+ *  รุ่นที่ไม่บอก: บอกเวลาแบบไม่มีเงื่อนไขได้เฉพาะเมื่อแน่ใจว่ายังไม่เคยเตือน: วันส่งถูกเลื่อนในแผ่นนี้ (เริ่มรอบใหม่) หรือเหลือเกินช่วงที่ตัวกวาดมองเห็น (2 วัน)
  *  `savedDue` = กำหนดส่งที่เซิร์ฟเวอร์เก็บอยู่ · เทียบเป็นนาที (แผ่นปัดวินาทีทิ้ง) */
-export function remindNote(dueMs: number, min: number | null, now: number, done: boolean, lang: CalLang, savedDue: number | null = null): string | null {
+export function remindNote(dueMs: number, min: number | null, now: number, done: boolean, lang: CalLang, savedDue: number | null = null, told: Told = {}): string | null {
   const t = tOf(lang);
   if (min === null) return null;
   if (done) return t("remindDone");
   const moved = savedDue === null || Math.floor(savedDue / 60_000) !== Math.floor(dueMs / 60_000);
-  const sure = moved || dueMs - now > REMIND_REACH * 60_000;
+  if (!moved && told.reminded) return t("remindWent", { d: dayTime(Date.parse(told.reminded), lang) });
   const { at, past } = remindAt(dueMs, min, now);
+  const reach = min > REMIND_REACH ? t("remindReach") : "";
+  // ใบที่เกิดจากงานซ้ำและเลยเวลาเตือนตั้งแต่เกิด รอเวลาของร้าน ไม่ใช่รอบถัดไป — แอปไม่รู้เวลาเปิดร้าน
+  //   คนแก้เวลา/การเตือนในวันเดิม = รอบถัดไป เว้นแต่แก้กลับเป็นค่าตอนเกิด (ตัวกวาดกลับไปรอเวลาร้าน) ซึ่งแอปไม่รู้ว่าค่าตอนเกิดคืออะไร ⇒ คำเดียวกัน ไม่สัญญาเวลา
+  //   วันเดิม = กำหนดส่งที่เก็บอยู่เป็นวันนั้น หรือวันนี้ (เลื่อนไปวันอื่น/เอาออกแล้วตั้งกลับ — แอปไม่รู้ว่าใบนี้เกิดวันไหน ตัวกวาดกลับไปรอเวลาร้านเมื่อตรงกับวันเกิด)
+  //   เลยกำหนดส่งแล้ว: ใบเตือนออกไปแล้วหรือไม่ออกเลย (ส่งก่อนร้านเปิด) ⇒ ไม่พูดถึงใบเตือน · เลื่อนไปวันอื่น = การ์ดธรรมดา
+  if (told.reminded !== undefined && told.born && past && (dayNo(dueMs) === dayNo(now) || (savedDue !== null && dayNo(savedDue) === dayNo(dueMs))) && bornLate(dueMs, min)) return dueMs <= now ? null : [t("remindBorn"), reach].filter(Boolean).join(" · ");
+  const justPast = savedDue !== null && told.min != null && remindAt(savedDue, told.min, now).past;
+  const sure = moved || dueMs - now > REMIND_REACH * 60_000 || (told.reminded === null && !justPast);
   const x = past ? t("remindNext", { d: dayTime(Math.floor(now / HOUR) * HOUR + HOUR, lang) }) : t("remindWhen", { d: dayTime(at, lang) });
-  return [sure ? x : `${x} ${t("remindIf")}`, past && !sure ? t("remindAgain") : "", min > REMIND_REACH ? t("remindReach") : ""].filter(Boolean).join(" · ");
+  return [sure ? x : `${x} ${t("remindIf")}`, past && !sure ? t("remindAgain") : "", reach].filter(Boolean).join(" · ");
 }
-/** ใบที่ระบบสร้างเกิดตีสามของวันส่ง (`createRecurringChild` คัดลอกค่าเตือนมาด้วย) ⇒ เวลาเตือนที่อยู่ก่อนนั้นผ่านไปแล้ว รอบต้นชั่วโมงถัดไปส่งทันที
- *  คืนเวลาที่จะเตือนจริง "04:00" · null = เตือนตามที่ตั้งได้ */
-export function bornLate(dueMs: number, min: number): string | null {
-  const born = Math.floor((dueMs + BKK) / DAY) * DAY - BKK + RUN_AT;
-  return remindAt(dueMs, min, born).past ? minuteText((((born + HOUR + BKK) % DAY) / HOUR | 0) * 60) : null;
+/** ใบที่ระบบสร้างเกิดตีสามของวันส่ง (`createRecurringChild` คัดลอกค่าเตือนมาด้วย) ⇒ เวลาเตือนที่อยู่ก่อนนั้นผ่านไปแล้วตั้งแต่เกิด */
+export function bornLate(dueMs: number, min: number): boolean {
+  return remindAt(dueMs, min, Math.floor((dueMs + BKK) / DAY) * DAY - BKK + RUN_AT).past;
 }
+/** ใบใหม่ของงานซ้ำจะเตือนเมื่อไร เมื่อเลยเวลาเตือนตั้งแต่เกิด · null = เตือนตามที่ตั้งได้
+ *  รุ่นก่อน K3s = รอบต้นชั่วโมงถัดจากตอนเกิด (เช้ามืด) · K3s/K3t = เวลาของร้านในวันส่ง (เวลาเปิด → สิ้นสุดช่วงงดส่ง → 08:00) ส่งก่อนนั้นทั้งหมด = ไม่มีใบ
+ *  🔴 ไม่บอกเป็นเวลาที่คำนวณเอง: แอปไม่รู้เวลาเปิดร้าน ช่วงงดส่ง และเขตเวลาของร้าน · แยกรุ่นด้วย `reminded` ที่เซิร์ฟเวอร์ส่งมากับการ์ด */
+export const repeatLate = (dueMs: number, min: number, reminded: string | null | undefined, lang: CalLang): string | null => (bornLate(dueMs, min) ? tOf(lang)(reminded === undefined ? "repeatRemindDim" : "repeatRemindShop") : null);
 export function repeatNote(rule: string | null, dueMs: number, now: number, lang: CalLang): string | null {
   const t = tOf(lang);
   const day = rule === null ? null : nextRepeat(rule, dueMs, now);

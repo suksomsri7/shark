@@ -62,7 +62,15 @@ export function memoryDb(seed) {
     updateMany: async ({ where, data }) => { const l = (T[name] ?? []).filter((x) => fits(name, x, where)); for (const r of l) Object.assign(r, structuredClone(data)); return { count: l.length }; },
     deleteMany: async ({ where } = {}) => { const gone = (T[name] ?? []).filter((x) => fits(name, x, where)); T[name] = (T[name] ?? []).filter((x) => !gone.includes(x)); return { count: gone.length }; },
   });
-  const client = new Proxy({}, { get: (_, k) => (k === "then" || typeof k === "symbol" ? undefined : k === "$transaction" ? (x) => (typeof x === "function" ? x(client) : Promise.all(x)) : k === "$extends" ? () => client : k === "$queryRaw" || k === "$executeRaw" ? async () => [] : table(k)) });
+  // SQL ดิบ: รู้จักคำถามเดียว = "ใบไหนอาจมาจากงานบุคคล" (modules/kanban/hr-cards.ts `hrAmong` · K7i R2) เงื่อนไขเดียวกับ SQL จริง ⇒ ตัวตัดสินตัวจริงได้ทำงาน · ที่เหลือตอบว่าง
+  const flat = (v) => (Array.isArray(v?.values) ? v.values.flatMap(flat) : [v]);
+  const raw = async (sql, ...values) => {
+    if (!sql?.join?.("").includes("hrleave:%")) return [];
+    const ids = values.flatMap(flat);
+    const copied = (id) => (T.kanbanActivity ?? []).some((a) => a.cardId === id && a.type === "CARD_CREATED" && (a.data?.duplicatedFromCardId || a.data?.copiedFromCardId));
+    return (T.kanbanCard ?? []).filter((c) => (ids.includes(c.id) || ids.includes(c.boardId)) && (c.mirrorOfId || c.recurrenceParentId || ["TEMPLATE", "AUTOMATION"].includes(c.sourceType) || /^(hrleave|hrlife|hrtask|approval):/.test(c.sourceKey ?? "") || copied(c.id))).map((c) => ({ id: c.id }));
+  };
+  const client = new Proxy({}, { get: (_, k) => (k === "then" || typeof k === "symbol" ? undefined : k === "$transaction" ? (x) => (typeof x === "function" ? x(client) : Promise.all(x)) : k === "$extends" ? () => client : k === "$queryRaw" ? raw : k === "$executeRaw" ? async () => [] : table(k)) });
   return { T, client };
 }
 
@@ -179,6 +187,10 @@ export function shotSeed({ now, who = "u1", edit = "" }) {
     if (edit === "k7g-plain" || edit === "k7g-nodue") r1.recurrenceRule = null;
     if (edit === "k7g-nodue") Object.assign(r1, { dueAt: null, reminderMinutesBefore: null });
     if (edit === "k7g-spent") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: null }); // เวลาเตือนที่เก็บอยู่ผ่านไปแล้ว
+    // K7i: "-told" เซิร์ฟเวอร์บอกว่าเตือนกำหนดส่งนี้ไปแล้ว · "-kid" ใบจากงานซ้ำที่ยังรอใบเตือน
+    if (edit === "k7g-told") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: null, reminderSentAt: at("2026-12-22T18:00:00") });
+    if (edit.startsWith("k7g-hr")) Object.assign(r1, { title: "ครบทดลองงาน: สมชาย ใจดี", description: "นัดคุยผลก่อนสิ้นเดือน", sourceKey: edit === "k7g-hr" ? "hrlife:e1" : null, recurrenceRule: null }); // K7i R2 · "-late" = กลายเป็นงานบุคคลหลังเปิดการ์ด (ตอนกดบันทึกแม่แบบ)
+    if (edit === "k7g-kid") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: null, recurrenceParentId: "r2", recurrenceKey: "r2.2026-12-23", createdAt: at("2026-12-23T03:00:00") });
     if (edit === "k7g-early") Object.assign(r1, { reminderMinutesBefore: 1440, recurrenceRule: "FREQ=DAILY", dueAt: at("2026-12-28T18:00:00"), startAt: at("2026-12-26T00:00:00") });
     if (edit === "k7g-odd") Object.assign(r1, { reminderMinutesBefore: 10080, recurrenceRule: "FREQ=DAILY;INTERVAL=3", dueAt: at("2026-12-31T18:00:00") });
     if (edit === "k7g-born") Object.assign(r1, { recurrenceRule: null, recurrenceParentId: "r2" });
@@ -224,6 +236,7 @@ if (process.argv.includes("--serve")) {
       turn = turn.then(async () => {
         const { sid, now, who, edit, q } = JSON.parse(raw); delta = RD.parse(now) - RD.now();
         if (!dbs.has(sid)) dbs.set(sid, memoryDb(shotSeed({ now, who, edit }))); useDb(dbs.get(sid)); globalThis.__who = who;
+        if (edit === "k7g-hr-late" && q.path === "/cards/r1/card-templates") dbs.get(sid).T.kanbanCard.find((c) => c.id === "r1").sourceKey = "hrlife:e1";
         const out = await S.call(q).catch((e) => ({ status: 599, json: { error: { code: "mock", message_th: e.message } } })); res.end(JSON.stringify(out));
       });
     });

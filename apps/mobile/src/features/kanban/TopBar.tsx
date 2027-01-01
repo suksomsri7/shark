@@ -10,13 +10,13 @@ import { PlainIconBtn } from "./ui";
 const PHONE_TOP = 7;
 
 /** `quiet` = หัวจอการ์ด (.tt 15/500 เทา ปุ่ม x) */
-export function KbTopBar({ title, wide, onBack, screen, right, field, quiet = false, cross = quiet, hold = false }: { title: string; wide: boolean; /** ไม่ส่ง = ไม่มีปุ่มกลับ (แท็บเล็ตมีรางซ้าย) */ onBack?: () => void; screen: string; right?: ReactNode; /** แทนชื่อจอ (ช่องค้นหา) */ field?: ReactNode; quiet?: boolean; /** ปุ่มซ้าย = x (ออกจากโหมด) */ cross?: boolean; /** ซ่อนปุ่มซ้ายชั่วคราว (รอผลบันทึก) โดยชื่อไม่ขยับ */ hold?: boolean }) {
+export function KbTopBar({ title, wide, onBack, lead, screen, right, field, quiet = false, cross = quiet, hold = false }: { title: string; wide: boolean; /** ไม่ส่ง = ไม่มีปุ่มกลับ (แท็บเล็ตมีรางซ้าย) */ onBack?: () => void; /** ซ้ายสุดแทนปุ่มกลับ (โทรศัพท์ จอระดับบน = ไอคอนกิจการ) */ lead?: ReactNode; screen: string; right?: ReactNode; /** แทนชื่อจอ (ช่องค้นหา) */ field?: ReactNode; quiet?: boolean; /** ปุ่มซ้าย = x (ออกจากโหมด) */ cross?: boolean; /** ซ่อนปุ่มซ้ายชั่วคราว (รอผลบันทึก) โดยชื่อไม่ขยับ */ hold?: boolean }) {
   const { c } = useTheme();
   const t = useKbT();
   const marginTop = wide ? 0 : PHONE_TOP;
   return (
     <View style={[styles.bar, wide && styles.wide, field ? styles.withField : null, { marginTop }]}>
-      {hold ? <View style={styles.hold} /> : onBack ? <PlainIconBtn testID={`kanban.${screen}.back`} icon={cross ? "x" : "chevron-left"} label={t(cross ? "close" : "back")} onPress={onBack} /> : null}
+      {hold ? <View style={styles.hold} /> : onBack ? <PlainIconBtn testID={`kanban.${screen}.back`} icon={cross ? "x" : "chevron-left"} label={t(cross ? "close" : "back")} onPress={onBack} /> : lead ? <View style={styles.lead}>{lead}</View> : null}
       {field ?? (
         <Text accessibilityRole="header" style={[styles.t, wide && styles.tWide, { color: c.text }, quiet && [styles.quiet, { color: c.textDim }]]} numberOfLines={1}>
           {title}
@@ -31,6 +31,7 @@ const styles = StyleSheet.create({
   bar: { height: 52, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12 },
   wide: { height: 64, paddingTop: 8, paddingLeft: 16, paddingRight: 20 },
   withField: { gap: 8, paddingRight: 20 },
+  lead: { paddingLeft: 8, paddingRight: 2 },
   hold: { width: 44, height: 44 },
   t: { flex: 1, paddingLeft: 4, fontSize: 19, lineHeight: 27, fontWeight: "700" },
   quiet: { fontSize: 15, lineHeight: 22, fontWeight: "500" },

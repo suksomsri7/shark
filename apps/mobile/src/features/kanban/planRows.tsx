@@ -9,7 +9,7 @@ import { addMonths, dateNum, dayOfMs, monthYear, shortDate, wdShortOf, ymOf } fr
 import { useTheme } from "@/src/theme/index";
 import type { CardInfo } from "./cardStore";
 import { MonthDays } from "./DayGrid";
-import { bornLate, DAY_CODE, dueMsOf, flipDay, KINDS, remindNote, remindOptions, remindText, repeatDraft, repeatNote, repeatText, type RepeatKind, type RepeatPick } from "./repeat";
+import { DAY_CODE, dueMsOf, flipDay, KINDS, remindNote, remindOptions, remindText, repeatDraft, repeatLate, repeatNote, repeatText, type RepeatKind, type RepeatPick } from "./repeat";
 import { useKbT, type KbKey } from "./strings";
 import { rangeDraft } from "./timeView";
 import { PlainIconBtn } from "./ui";
@@ -85,8 +85,11 @@ export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, onAt, 
   const start = startOf(card, pick, due);
   const [ym, setYm] = useState(() => ymOf(start.start ?? day));
   const at = (o: PlanOpen) => (e: { nativeEvent: { layout: { y: number } } }) => onAt?.(o, e.nativeEvent.layout.y);
-  const late = rep.rule !== null && remind !== null ? bornLate(due, remind) : null;
+  const late = rep.rule !== null && remind !== null ? repeatLate(due, remind, card.reminded, lang) : null;
   const saved = card.dueAt ? Date.parse(card.dueAt) : null;
+  const told = remindNote(due, remind, now, !!card.completedAt, lang, saved, { reminded: card.reminded, min: cur, born: !!card.bornFrom });
+  /** เตือนกำหนดส่งนี้ไปแล้ว = บอกแม้ไม่กางแถว */
+  const went = !!card.reminded && !card.completedAt && saved !== null && Math.floor(saved / 60_000) === Math.floor(due / 60_000);
   const kindText = (k: RepeatKind) => (k === "monthly" ? t("repeatMonthly", { d: dateNum(day) }) : t(KIND[k]));
   return (
     <>
@@ -94,15 +97,13 @@ export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, onAt, 
         <View onLayout={at("remind")}>
           <FoldRow testID="kanban.due.remind" label={t("remindRow")} value={remindText(remind, lang)} open={open === "remind"} onPress={fold("remind")} />
           {open === "remind" ? (
-            <>
-              <PickChips label={t("remindRow")}>
-                {remindOptions(cur).map((x) => (
-                  <PickChip key={String(x)} testID={`kanban.due.remind.${x ?? "none"}`} label={remindText(x, lang)} on={x === remind} onPress={() => setPick({ ...pick, remind: x })} />
-                ))}
-              </PickChips>
-              <Why testID="kanban.due.remind-note" text={remindNote(due, remind, now, !!card.completedAt, lang, saved)} />
-            </>
+            <PickChips label={t("remindRow")}>
+              {remindOptions(cur).map((x) => (
+                <PickChip key={String(x)} testID={`kanban.due.remind.${x ?? "none"}`} label={remindText(x, lang)} on={x === remind} onPress={() => setPick({ ...pick, remind: x })} />
+              ))}
+            </PickChips>
           ) : null}
+          {open === "remind" || went ? <Why testID="kanban.due.remind-note" text={told} /> : null}
         </View>
       ) : null}
       {card.startAt !== undefined ? (
@@ -150,7 +151,7 @@ export function PlanRows({ card, canRepeat, day, min, now, open, setOpen, onAt, 
               ) : null}
             </>
           ) : null}
-          <Why testID="kanban.due.repeat-note" text={[!canRepeat ? (card.bornFrom ? (card.bornFrom.title ? t("repeatBorn", { title: card.bornFrom.title }) : t("repeatBornHidden")) : card.mirror ? t("repeatMirror") : null) : open === "repeat" || rep.changed ? repeatNote(rep.rule, due, now, lang) : null, late ? t("repeatRemind", { time: late }) : null].filter(Boolean).join("\n") || null} />
+          <Why testID="kanban.due.repeat-note" text={[!canRepeat ? (card.bornFrom ? (card.bornFrom.title ? t("repeatBorn", { title: card.bornFrom.title }) : t("repeatBornHidden")) : card.mirror ? t("repeatMirror") : null) : open === "repeat" || rep.changed ? repeatNote(rep.rule, due, now, lang) : null, late].filter(Boolean).join("\n") || null} />
         </View>
       ) : null}
     </>

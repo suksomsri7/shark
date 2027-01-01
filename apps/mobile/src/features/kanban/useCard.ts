@@ -6,10 +6,10 @@ import { ApiError } from "@/src/api/client";
 import { getLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
 import { cardWrites, kanbanApi, kanbanSystems, fileNoText, kbErrorText, kbLoadFail, newKey, type KbLabel, type KbLoadFail, type Scope } from "./api";
-import { emitChanged, emitDated, emitLate, onChanged, onLate } from "./bus";
+import { emitChanged, emitDated, emitLate, emitNoted, onChanged, onLate, onNoted } from "./bus";
 import type { BoardFetch } from "./boardStore";
-import { CardStore, GoneError, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
-import { editOver, notesOf, parkEdit, returnComment, returnEdit, startEdit, stopEdit, takeComment, takeEdit } from "./drafts";
+import { CardStore, FieldTakenError, GoneError, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
+import { editOver, notesOf, parkEdit, returnComment, returnEdit, startEdit, stopEdit, takeComment, takeEdit, type KeptField } from "./drafts";
 import type { Picked } from "./files";
 import { lateText } from "./lateText";
 import { movedText } from "./movedText";
@@ -100,6 +100,8 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
       return { text: t("repeatFailed", { why: kbErrorText(n.error) }), bad: true, long: true };
     case "shelved":
       return { text: t("unsavedShelf"), bad: true, long: true, shelf: true };
+    case "templateNo":
+      return { text: kbErrorText(n.error), bad: true, long: true };
     case "templated":
       return { text: t("tplSaved", { name: shortName(n.name) }) };
     case "noDoneColumn":
@@ -109,7 +111,7 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
     case "denied":
       return { text: t(DENIED[n.what]), bad: true };
     case "failed":
-      return { text: [kbErrorText(n.error), (n.n ?? 1) > 1 ? t("unsavedN", { n: n.n! }) : ""].filter(Boolean).join(" · "), bad: true };
+      return { text: [kbErrorText(n.error), (n.n ?? 1) > 1 ? t("unsavedN", { n: n.n! }) : ""].filter(Boolean).join(" · "), bad: true, ...(n.error instanceof FieldTakenError ? { long: true } : {}) };
   }
 }
 /** โหลดบอร์ดไม่ได้ (เน็ตสะดุด บอร์ดใหญ่) แต่การ์ดบอกคอลัมน์มาแล้ว ⇒ เปิดการ์ดได้ แค่ไม่รู้ลำดับในคอลัมน์
@@ -130,8 +132,8 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
   const key = cardId ?? "";
   const [raw, setRaw] = useState<State>(() => blank(key));
   const st = raw.key === key ? raw : blank(key);
-  const env = useRef({ t, key });
-  env.current = { t, key };
+  const env = useRef({ t, key, sheet: st.sheet });
+  env.current = { t, key, sheet: st.sheet };
 
   const box = useMemo(() => {
     if (!cardId) return null;
@@ -240,6 +242,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       },
       onNotice: (n, late) => {
         if (n.kind === "fileFail" && pane === "files") return;
+        if (n.kind === "templateNo" && env.current.sheet !== "template") return; // อ่านในแผ่นแล้วปิดเอง หรือแถบบอกไปแล้ว
         if (late && up?.undo) return void (reason = { ...barOf(n, env.current.t, ""), of: store.data?.card.title ?? "" });
         if (n.kind !== "stepGone") store.flush(); // แถบอื่นมาแทน = ย้อนการลบไม่ได้แล้ว
         if (n.kind === "pickColumn") return patch((s) => (s.data?.can.move ? { sheet: "move" } : {}));
@@ -289,9 +292,11 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       box.patch((s) => ({ rev: s.rev + 1 }));
       box.say({ text: lateText(l, env.current.t), bad: true });
     });
+    const unheard = onNoted(box.notes, () => box.patch((s) => ({ rev: s.rev + 1 })));
     return () => {
       app.remove();
       off();
+      unheard();
       box.leave();
       store.setAlive(false);
       store.flush(); // ออกจากจอ = ลบจริง (คำสั่งยังส่งต่อจนจบ)
@@ -377,12 +382,12 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       box.store.dropComment(id);
     },
     /** ที่พิมพ์ในช่องข้อมูลแล้วยังไม่ได้บันทึก · null = ไม่มี */
-    keptField: (id: string): string | null => box?.notes.fields.get(id) ?? null,
-    keepField: (id: string, text: string | null) => {
-      if (!box || (box.notes.fields.get(id) ?? null) === text) return;
-      if (text === null) box.notes.fields.delete(id);
-      else box.notes.fields.set(id, text);
-      box.patch((s) => ({ rev: s.rev + 1 }));
+    keptField: (id: string): KeptField | null => box?.notes.fields.get(id) ?? null,
+    keepField: (id: string, kept: KeptField | null) => {
+      if (!box || (!kept && !box.notes.fields.has(id))) return;
+      if (!kept) box.notes.fields.delete(id);
+      else box.notes.fields.set(id, kept);
+      emitNoted(box.notes);
     },
     /** ปิดแผ่นไปก่อนแล้วคำขอล้ม */
     fail: (e: unknown) => box?.say({ text: kbErrorText(e), bad: true }),
