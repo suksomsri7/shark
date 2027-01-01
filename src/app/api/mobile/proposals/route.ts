@@ -3,6 +3,7 @@ import { requireMobile, mobileError } from "@/lib/mobile/auth";
 import { listPendingProposals } from "@/lib/ai/proposals";
 import { mobileDenied, mobileAiCtx, AI_CHAT } from "@/lib/mobile/guard";
 import { liveOriginOf } from "@/lib/ai/grant-room-origins";
+import { confirmKindField } from "@/lib/ai/kind-tables";
 import { kindLabelsOf } from "@/lib/ai/secretary/dto";
 
 export async function GET(req: Request) {
@@ -21,6 +22,7 @@ export async function GET(req: Request) {
     ...kindLabelsOf(p.kind),
     ...(origin ? { origin } : {}),
     risk: p.risk,
+    ...confirmKindField(p), // ประเภทของการยืนยันสองชั้น (แอปรุ่นเก่าไม่อ่าน)
     summary: p.summary,
     createdAt: p.createdAt,
   }));

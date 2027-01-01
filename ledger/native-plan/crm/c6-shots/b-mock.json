@@ -1748,7 +1748,7 @@
        "body": "โทรไม่ติด ฝากข้อความไว้",
        "dealId": "d1"
       },
-      "key": "pefgqf",
+      "key": "hjbe5j",
       "out": 200
      },
      {
@@ -1759,7 +1759,7 @@
        "body": "โทรไม่ติด ฝากข้อความไว้",
        "dealId": "d1"
       },
-      "key": "uyiakp",
+      "key": "yykzim",
       "out": 200
      }
     ]
@@ -1785,7 +1785,7 @@
   "writes": [
    {
     "r": "POST /activities",
-    "key": "crm-m538zbv9-1m9gpm973zq8g1pefgqf",
+    "key": "crm-m538zc1c-gipv09nh6e4avvhjbe5j",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -1796,7 +1796,7 @@
    },
    {
     "r": "POST /activities",
-    "key": "crm-m538zdm0-f307p74ji21d94uyiakp",
+    "key": "crm-m538zdv5-yhlepa3md5i8d5yykzim",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -1823,7 +1823,7 @@
        "body": "โทรไม่ติด ฝากข้อความไว้",
        "dealId": "d1"
       },
-      "key": "xelr09",
+      "key": "b9zt2c",
       "out": 200
      },
      {
@@ -1834,7 +1834,7 @@
        "body": "โทรไม่ติด ฝากข้อความไว้",
        "dealId": "d1"
       },
-      "key": "g64bbp",
+      "key": "mfwhsw",
       "out": 200
      }
     ]
@@ -1860,7 +1860,7 @@
   "writes": [
    {
     "r": "POST /activities",
-    "key": "crm-m538zbum-9m9risg2nqbvlexelr09",
+    "key": "crm-m538zbx3-phfx9oe5y6czznb9zt2c",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -1871,7 +1871,7 @@
    },
    {
     "r": "POST /activities",
-    "key": "crm-m538zdof-ew6ra86txrky91g64bbp",
+    "key": "crm-m538zdqs-kfmphqgbnte918mfwhsw",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -1914,7 +1914,7 @@
   "writes": [
    {
     "r": "POST /activities",
-    "key": "crm-m538zbw4-am4k44lpl5hrh6yp1pfe",
+    "key": "crm-m538zbwe-btq0grnczo7gnbl15zi5",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -1957,7 +1957,7 @@
   "writes": [
    {
     "r": "POST /activities",
-    "key": "crm-m538zbv9-mctk75al28yry0379d51",
+    "key": "crm-m538zbyl-jftak91v7457f579f379",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2000,7 +2000,7 @@
   "writes": [
    {
     "r": "POST /activities",
-    "key": "crm-m538zcgh-ek31bu4xpdiwldt4mwwu",
+    "key": "crm-m538zc1x-ki02tez1nb0pqxyxm7w2",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2043,7 +2043,7 @@
   "writes": [
    {
     "r": "POST /activities",
-    "key": "crm-m538zbx3-46b2v0n94zqg4h426hgb",
+    "key": "crm-m538zbv3-kgk7ryokvpxh6aufu6pr",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2077,7 +2077,7 @@
   "writes": [
    {
     "r": "POST /activities",
-    "key": "crm-m538zbwx-khm1by0wp1e5f5coyugi",
+    "key": "crm-m538zbxk-80gk1e27r976o6iytz1m",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2088,7 +2088,7 @@
    },
    {
     "r": "POST /activities",
-    "key": "crm-m538zcyw-ja7asxo9obstxheyp485",
+    "key": "crm-m538zcz1-4ah7gewjqdtswwz1zehl",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2108,8 +2108,8 @@
     "pass": true,
     "ev": {
      "keys": [
-      "crm-m538zbw3-9c3d8pe0ng3tw3910hg3",
-      "crm-m538zd9k-k42sx7ahxbve44je8kem"
+      "crm-m538zbv6-g2dukaf135exggmno1hg",
+      "crm-m538zd7v-kvca8bnlus88yr9k40xm"
      ],
      "asks": 0
     }
@@ -2126,7 +2126,7 @@
   "writes": [
    {
     "r": "POST /activities",
-    "key": "crm-m538zbw3-9c3d8pe0ng3tw3910hg3",
+    "key": "crm-m538zbv6-g2dukaf135exggmno1hg",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2137,7 +2137,7 @@
    },
    {
     "r": "POST /activities",
-    "key": "crm-m538zd9k-k42sx7ahxbve44je8kem",
+    "key": "crm-m538zd7v-kvca8bnlus88yr9k40xm",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2157,8 +2157,8 @@
     "pass": true,
     "ev": {
      "keys": [
-      "crm-m538zbww-aqz92ulauut0g8pyd1w9",
-      "crm-m538zd90-ekg91d84d3oosnczno1r"
+      "crm-m538zbxh-m7enzcw4w4ir3lemngf9",
+      "crm-m538zdao-kq5epb95xs0uffu29xdh"
      ],
      "asks": 0
     }
@@ -2175,7 +2175,7 @@
   "writes": [
    {
     "r": "POST /activities",
-    "key": "crm-m538zbww-aqz92ulauut0g8pyd1w9",
+    "key": "crm-m538zbxh-m7enzcw4w4ir3lemngf9",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2186,7 +2186,7 @@
    },
    {
     "r": "POST /activities",
-    "key": "crm-m538zd90-ekg91d84d3oosnczno1r",
+    "key": "crm-m538zdao-kq5epb95xs0uffu29xdh",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2206,8 +2206,8 @@
     "pass": true,
     "ev": {
      "keys": [
-      "yzzbqq",
-      "yzzbqq"
+      "crclrr",
+      "crclrr"
      ],
      "outs": [
       "lost",
@@ -2223,7 +2223,7 @@
   "writes": [
    {
     "r": "POST /activities",
-    "key": "crm-m538zbvl-r60agawwu57z0oyzzbqq",
+    "key": "crm-m538zbyi-sjeqs90p6vtdtocrclrr",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2234,7 +2234,7 @@
    },
    {
     "r": "POST /activities",
-    "key": "crm-m538zbvl-r60agawwu57z0oyzzbqq",
+    "key": "crm-m538zbyi-sjeqs90p6vtdtocrclrr",
     "body": {
      "type": "NOTE",
      "title": "โทรไม่ติด ฝากข้อความไว้",
@@ -2251,13 +2251,17 @@
   "scene": "c6-menu-today-th",
   "checks": [
    {
-    "what": "d today th: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d today th: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "ปฏิทิน"
+   },
+   {
+    "what": "d today th: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -2276,7 +2280,7 @@
    {
     "what": "d today th: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | อีเมล |  | ปฏิทิน | "
    },
    {
     "what": "d today th: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -2309,11 +2313,6 @@
       [
        706,
        760,
-       false
-      ],
-      [
-       760,
-       814,
        false
       ]
      ]
@@ -2330,13 +2329,17 @@
   "scene": "c6-menu-today-en",
   "checks": [
    {
-    "what": "d today en: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d today en: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "Calendar"
+   },
+   {
+    "what": "d today en: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -2355,7 +2358,7 @@
    {
     "what": "d today en: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Email |  | Calendar | "
    },
    {
     "what": "d today en: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -2389,11 +2392,6 @@
        706,
        760,
        false
-      ],
-      [
-       760,
-       814,
-       false
       ]
      ]
     }
@@ -2409,13 +2407,17 @@
   "scene": "c6-menu-today-th-dark",
   "checks": [
    {
-    "what": "d today th: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d today th: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "ปฏิทิน"
+   },
+   {
+    "what": "d today th: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -2434,7 +2436,7 @@
    {
     "what": "d today th: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | อีเมล |  | ปฏิทิน | "
    },
    {
     "what": "d today th: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -2468,11 +2470,6 @@
        706,
        760,
        false
-      ],
-      [
-       760,
-       814,
-       false
       ]
      ]
     }
@@ -2488,13 +2485,17 @@
   "scene": "c6-menu-today-en-dark",
   "checks": [
    {
-    "what": "d today en: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d today en: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "Calendar"
+   },
+   {
+    "what": "d today en: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -2513,7 +2514,7 @@
    {
     "what": "d today en: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Email |  | Calendar | "
    },
    {
     "what": "d today en: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -2547,11 +2548,6 @@
        706,
        760,
        false
-      ],
-      [
-       760,
-       814,
-       false
       ]
      ]
     }
@@ -2567,13 +2563,17 @@
   "scene": "c6-menu-deals-th",
   "checks": [
    {
-    "what": "d deals th: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d deals th: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "ปฏิทิน"
+   },
+   {
+    "what": "d deals th: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -2592,7 +2592,7 @@
    {
     "what": "d deals th: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | อีเมล |  | ปฏิทิน | "
    },
    {
     "what": "d deals th: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -2626,11 +2626,6 @@
        706,
        760,
        false
-      ],
-      [
-       760,
-       814,
-       false
       ]
      ]
     }
@@ -2646,13 +2641,17 @@
   "scene": "c6-menu-deals-en-dark",
   "checks": [
    {
-    "what": "d deals en: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d deals en: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "Calendar"
+   },
+   {
+    "what": "d deals en: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -2671,7 +2670,7 @@
    {
     "what": "d deals en: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Email |  | Calendar | "
    },
    {
     "what": "d deals en: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -2705,11 +2704,6 @@
        706,
        760,
        false
-      ],
-      [
-       760,
-       814,
-       false
       ]
      ]
     }
@@ -2725,13 +2719,17 @@
   "scene": "c6-menu-customers-th",
   "checks": [
    {
-    "what": "d customers th: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d customers th: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "ปฏิทิน"
+   },
+   {
+    "what": "d customers th: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -2750,7 +2748,7 @@
    {
     "what": "d customers th: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | อีเมล |  | ปฏิทิน | "
    },
    {
     "what": "d customers th: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -2784,11 +2782,6 @@
        706,
        760,
        false
-      ],
-      [
-       760,
-       814,
-       false
       ]
      ]
     }
@@ -2804,13 +2797,17 @@
   "scene": "c6-menu-customers-en-dark",
   "checks": [
    {
-    "what": "d customers en: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d customers en: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "Calendar"
+   },
+   {
+    "what": "d customers en: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -2829,7 +2826,7 @@
    {
     "what": "d customers en: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Email |  | Calendar | "
    },
    {
     "what": "d customers en: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -2863,11 +2860,6 @@
        706,
        760,
        false
-      ],
-      [
-       760,
-       814,
-       false
       ]
      ]
     }
@@ -2883,13 +2875,17 @@
   "scene": "c6-menu-tab-th",
   "checks": [
    {
-    "what": "d แท็บเล็ต th: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d แท็บเล็ต th: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "ปฏิทิน"
+   },
+   {
+    "what": "d แท็บเล็ต th: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -2908,7 +2904,7 @@
    {
     "what": "d แท็บเล็ต th: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | อีเมล |  | ปฏิทิน | "
    },
    {
     "what": "d แท็บเล็ต th: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -2942,11 +2938,6 @@
        630,
        684,
        false
-      ],
-      [
-       684,
-       738,
-       false
       ]
      ]
     }
@@ -2962,13 +2953,17 @@
   "scene": "c6-menu-tab-en",
   "checks": [
    {
-    "what": "d แท็บเล็ต en: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d แท็บเล็ต en: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "Calendar"
+   },
+   {
+    "what": "d แท็บเล็ต en: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -2987,7 +2982,7 @@
    {
     "what": "d แท็บเล็ต en: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Email |  | Calendar | "
    },
    {
     "what": "d แท็บเล็ต en: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -3021,11 +3016,6 @@
        630,
        684,
        false
-      ],
-      [
-       684,
-       738,
-       false
       ]
      ]
     }
@@ -3041,13 +3031,17 @@
   "scene": "c6-menu-tab-th-dark",
   "checks": [
    {
-    "what": "d แท็บเล็ต th-dark: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d แท็บเล็ต th-dark: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "ปฏิทิน"
+   },
+   {
+    "what": "d แท็บเล็ต th-dark: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -3066,7 +3060,7 @@
    {
     "what": "d แท็บเล็ต th-dark: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | ปฏิทิน |  | อีเมล | "
+    "ev": "ขายทริปและคอร์ส | เปิดแบบเว็บ |  | ตั้งค่า |  | รายงาน |  | ค่าคอม |  | อีเมล |  | ปฏิทิน | "
    },
    {
     "what": "d แท็บเล็ต th-dark: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -3100,11 +3094,6 @@
        630,
        684,
        false
-      ],
-      [
-       684,
-       738,
-       false
       ]
      ]
     }
@@ -3120,13 +3109,17 @@
   "scene": "c6-menu-tab-en-dark",
   "checks": [
    {
-    "what": "d แท็บเล็ต en-dark: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d แท็บเล็ต en-dark: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "Calendar"
+   },
+   {
+    "what": "d แท็บเล็ต en-dark: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -3145,7 +3138,7 @@
    {
     "what": "d แท็บเล็ต en-dark: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Email |  | Calendar | "
    },
    {
     "what": "d แท็บเล็ต en-dark: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -3179,11 +3172,6 @@
        630,
        684,
        false
-      ],
-      [
-       684,
-       738,
-       false
       ]
      ]
     }
@@ -3199,13 +3187,17 @@
   "scene": "c6-menu-tab-360",
   "checks": [
    {
-    "what": "d 360 en dark: แถวหน้าเว็บ 5 แถวตามลำดับ",
+    "what": "d 360 en dark: แถวปฏิทิน (ปฏิทินกลางของแอป) มีและข้อความถูก · ไม่มี crm.menu.web.calendar",
+    "pass": true,
+    "ev": "Calendar"
+   },
+   {
+    "what": "d 360 en dark: แถวหน้าเว็บ 4 แถวตามลำดับ",
     "pass": true,
     "ev": [
      "crm.menu.web.settings",
      "crm.menu.web.reports",
      "crm.menu.web.commissions",
-     "crm.menu.web.calendar",
      "crm.menu.web.emails"
     ]
    },
@@ -3224,7 +3216,7 @@
    {
     "what": "d 360 en dark: ไม่มีคำ pipeline/Shark",
     "pass": true,
-    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Calendar |  | Email | "
+    "ev": "ขายทริปและคอร์ส | Open web version |  | Settings |  | Reports |  | Commissions |  | Email |  | Calendar | "
    },
    {
     "what": "d 360 en dark: ทุกแถวอยู่ในจอ ไม่ซ้อนกัน ไม่ล้นแนวนอน",
@@ -3258,11 +3250,6 @@
        602,
        656,
        false
-      ],
-      [
-       656,
-       710,
-       false
       ]
      ]
     }
@@ -3280,36 +3267,37 @@
    {
     "what": "d แตะแถว settings: เมนูปิด · ไปที่ ?open=/app/sys/crm1/crm/settings",
     "pass": true,
-    "ev": "/?open=/app/sys/crm1/crm/settings&t=1735092006169"
+    "ev": "/?open=/app/sys/crm1/crm/settings&t=1735092006230"
    },
    {
     "what": "d แตะแถว reports: เมนูปิด · ไปที่ ?open=/app/sys/crm1/crm/reports",
     "pass": true,
-    "ev": "/?open=/app/sys/crm1/crm/reports&t=1735092006183"
+    "ev": "/?open=/app/sys/crm1/crm/reports&t=1735092006168"
    },
    {
     "what": "d แตะแถว commissions: เมนูปิด · ไปที่ ?open=/app/sys/crm1/crm/commissions",
     "pass": true,
-    "ev": "/?open=/app/sys/crm1/crm/commissions&t=1735092006109"
-   },
-   {
-    "what": "d แตะแถว calendar: เมนูปิด · ไปที่ ?open=/app/sys/crm1/crm/calendar",
-    "pass": true,
-    "ev": "/?open=/app/sys/crm1/crm/calendar&t=1735092006122"
+    "ev": "/?open=/app/sys/crm1/crm/commissions&t=1735092006143"
    },
    {
     "what": "d แตะแถว emails: เมนูปิด · ไปที่ ?open=/app/sys/crm1/crm/emails",
     "pass": true,
-    "ev": "/?open=/app/sys/crm1/crm/emails&t=1735092006163"
+    "ev": "/?open=/app/sys/crm1/crm/emails&t=1735092006149"
+   },
+   {
+    "what": "d แตะแถวปฏิทิน: เมนูปิด · ไปจอปฏิทินกลาง /secretary/calendar (ไม่ใช่ ?open= หน้าเว็บ)",
+    "pass": true,
+    "ev": "http://127.0.0.1:4796/secretary/calendar"
    },
    {
     "what": "d แถวเดิม เปิดแบบเว็บ: ไป ?open=/app/sys/crm1 (หน้าหลักระบบ ไม่มีหน้าย่อย)",
     "pass": true,
-    "ev": "/?open=/app/sys/crm1&t=1735092006103"
+    "ev": "/?open=/app/sys/crm1&t=1735092006153"
    }
   ],
   "shots": [
-   "c6-menu-tap"
+   "c6-menu-tap",
+   "c10-menu-calendar-opened"
   ],
   "writes": [],
   "unmocked": []

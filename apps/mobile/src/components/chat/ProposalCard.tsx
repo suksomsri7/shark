@@ -6,7 +6,7 @@ import { Text } from "@/src/components/ui/text";
 import { C, R, S } from "@/src/theme";
 import { useBrand } from "@/src/lib/brand";
 import { useT } from "@/src/i18n";
-import type { Origin } from "@/src/api/secretary";
+import type { ConfirmKind, Origin } from "@/src/api/secretary";
 import { isNeutralTwoStep } from "@/src/components/secretary/labels";
 
 export type ProposalView = {
@@ -16,6 +16,8 @@ export type ProposalView = {
   origin?: Origin | null;
   summary: string;
   risk: "NORMAL" | "DESTRUCTIVE";
+  /** ประเภทของการยืนยันสองชั้นจากเซิร์ฟเวอร์ · null = เซิร์ฟเวอร์รุ่นเก่า (ข้อความเดิม) */
+  confirmKind?: ConfirmKind | null;
   resolved?: boolean;
   /** resolved แล้วเป็นอะไร — ตีกลับ = ไม่ได้ทำ (ห้ามแสดงแบบทำสำเร็จ) */
   outcome?: "approved" | "rejected";
@@ -44,6 +46,7 @@ export function ProposalCard({
   const brand = useBrand();
   const t = useT();
   const destructive = proposal.risk === "DESTRUCTIVE";
+  const send = destructive && proposal.confirmKind === "send";
 
   if (proposal.resolved) {
     return (
@@ -58,12 +61,12 @@ export function ProposalCard({
     );
   }
 
-  const confirmLabel = busy ? "กำลังทำ…" : long ? t("sec.full.readApprove") : "ยืนยัน";
+  const confirmLabel = busy ? "กำลังทำ…" : long ? t("sec.full.readApprove") : send ? t("sec.confirm.send.ok") : "ยืนยัน";
 
   return (
     <View style={[styles.card, { borderColor: destructive ? C.danger : brand.accent }]}>
       <Text style={[styles.head, { color: destructive ? C.danger : C.textDim }]}>
-        {destructive ? (isNeutralTwoStep(proposal.kind) ? `ผู้ช่วยขอยืนยันสองชั้น${proposal.kindLabel ? `: ${proposal.kindLabel}` : ""}` : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
+        {send ? t("sec.confirm.send.head") : destructive ? (proposal.confirmKind === "important" || isNeutralTwoStep(proposal.kind) ? `ผู้ช่วยขอยืนยันสองชั้น${proposal.kindLabel ? `: ${proposal.kindLabel}` : ""}` : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
       </Text>
       {long ? (
         <Pressable testID="chat-approval-open" accessibilityRole="button" onPress={onOpen}>
