@@ -6,7 +6,7 @@ import { Loading } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import { Avatar } from "./DealCardView";
 import type { StageMove } from "./dealStore";
@@ -123,7 +123,7 @@ function ActCard({ x, now }: { x: Act; now: number }) {
   const [long, setLong] = useState(false);
   const a = actLine(x, now, lang, t);
   return (
-    <Pressable testID={`crm.timeline.act.${x.id}`} disabled={!long} onPress={() => setOpen(!open)} accessibilityRole={long ? "button" : undefined} accessibilityHint={long && !open ? t("readMore") : undefined} style={[styles.card, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+    <Pressable testID={`crm.timeline.act.${x.id}`} disabled={!long} onPress={() => setOpen(!open)} accessibilityRole={long ? "button" : undefined} accessibilityHint={long && !open ? t("readMore") : undefined} style={[styles.card, { backgroundColor: c.box }]}>
       <View style={styles.who}>
         <Avatar name={a.by} />
         <Text style={[styles.meta, { color: c.textDim }]}>

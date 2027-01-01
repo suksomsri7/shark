@@ -130,7 +130,7 @@ export default function ThemeEditScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { paddingBottom: spacing.xxl },
+  page: { paddingTop: 14, paddingBottom: spacing.xxl },
   pad: { paddingHorizontal: spacing.page },
   preview: { alignItems: "center", marginTop: 10, marginBottom: spacing.lg },
   cname: { fontSize: T.h, fontWeight: "700", textAlign: "center", marginTop: spacing.lg },

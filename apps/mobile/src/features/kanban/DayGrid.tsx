@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { dateNum, monthCells, wdShortOf } from "@/src/lib/cal-date";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import type { Cell } from "./calView";
 import { lateColors } from "./colors";
 import { DAY, WEEK, weekRows } from "./weeks";
@@ -17,7 +17,7 @@ export function CalGrid({ cells, onPick }: { cells: Cell[]; onPick: (day: string
   const lang = useLang();
   const red = lateColors(c).fg;
   return (
-    <View testID="kanban.calendar.grid" style={[styles.grid, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+    <View testID="kanban.calendar.grid" style={[styles.grid, { backgroundColor: c.box }]}>
       <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={WEEK}>
         {SEVEN.map((i) => (
           <View key={i} style={[DAY, styles.head]}>
