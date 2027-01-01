@@ -15,7 +15,7 @@ import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
 import { branchGateNote, closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";
-import { isBatchBKind, needsPin, STALE_PLAN_NOTE, trustedPlanPayload } from "./kind-tables";
+import { isBatchBKind, needsPin, planConfirmKindField, STALE_PLAN_NOTE, trustedPlanPayload, type ConfirmKind } from "./kind-tables";
 import type { DetailLine } from "./payload-detail";
 import type { ConvCtx } from "./conversation-owner";
 import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S2 R-Z34 ◂
@@ -144,6 +144,8 @@ export type PlanExecResult = {
   results: PlanStepResult[];
   doneCount: number;
   needsSecondConfirm?: boolean;
+  /** ประเภทของการยืนยันชั้นที่สองของแผน (kind-tables.ts planConfirmKindField) */
+  confirmKind?: ConfirmKind;
   /** SEC S1.7 R-S1.7a — เหตุที่ไม่เริ่มแผน (ด่านผู้อนุมัติของห้องเลขา) · ไทย · optional */
   note?: string;
 };
@@ -203,7 +205,7 @@ export async function executePlan(
   // ── ยืนยัน 2 ชั้นระดับแผน เมื่อมี step ลบ/ยกเลิกถาวร ──
   // ชั้นแรก (ไม่มี confirm2x) → คง PENDING ไม่ทำจริง แจ้ง UI ให้ถามยืนยันอีกครั้ง
   if (row.hasDestructive && !opts?.confirm2x) {
-    return { ok: false, results: [], doneCount: 0, needsSecondConfirm: true };
+    return { ok: false, results: [], doneCount: 0, needsSecondConfirm: true, ...planConfirmKindField(row.stepsJson) };
   }
 
   // AIGAP2 ▸ ขั้นใดเป็นสาขาที่คนกดทำไม่ได้ ⇒ ไม่ทำสักขั้น · แผน **คง PENDING** ให้คนที่ทำได้กดต่อ · runKind ยังตรวจซ้ำรายขั้น ◂

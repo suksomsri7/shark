@@ -289,6 +289,78 @@ export const DESTRUCTIVE_KINDS = new Set<string>([
 ]);
 
 /**
+ * ประเภทของการยืนยันสองชั้น — ส่งไปกับข้อเสนอเป็นช่อง `confirmKind` (หน้าจอห้ามเดาจากชื่อชนิดงาน · ไม่มีช่องนี้/ไม่รู้จัก = ข้อความเดิม)
+ *   remove = ลบ/ยกเลิกถาวร (ข้อความเดิม) · important = งานบุคคลที่มีผลสำคัญ (ถ้อยคำกลางเดิม) · send = ส่งอีเมล/ข้อความถึงลูกค้าจริง
+ */
+export type ConfirmKind = "remove" | "important" | "send";
+
+/**
+ * ประเภทของการยืนยันสองชั้นต่อชนิดงาน (ที่เดียวของระบบ · ใช้เลือกข้อความเท่านั้น ไม่ใช่สิทธิ์/ชั้นความเสี่ยง)
+ * 🔴 ชนิดใหม่ที่เข้าชุด `DESTRUCTIVE_KINDS` ต้องประกาศที่นี่ (ไม่ประกาศ = scripts/qc-confirm-kind.mts แดง · ตอนรันใช้ข้อความเดิม "ลบ/ยกเลิกถาวร") ·
+ *   งานบุคคล `hr.*` = important ทั้งทะเบียน (HRAPI-INT) ไม่ต้องลงแถว · ประกาศล่วงหน้าให้ชนิดที่ยังเป็นชั้นเดียวได้
+ */
+export const CONFIRM_KINDS: Readonly<Record<string, ConfirmKind>> = {
+  // ส่งอีเมล/ข้อความถึงลูกค้าจริง — เครื่องมือ crm_send_email · crm_schedule_email · crm_enroll_sequence · crm_portal_invite · review_request · journey_toggle (ตอนเปิด)
+  "crm.emails.send": "send",
+  "crm.emails.schedule": "send",
+  "crm.sequences.enroll": "send",
+  "crm.portal.invite": "send",
+  "member.reviews.request": "send",
+  "member.journeys.toggle": "send",
+  "chat.send": "send", // สองชั้นเฉพาะใบเสนอราคาฉบับร่าง (proposals.ts quoteIssueFence)
+  // ลบ/ยกเลิก/กลับรายการ และงานเดิมที่ใช้ข้อความนี้มาแต่แรก
+  void_sale: "remove",
+  cancel_appointment: "remove",
+  cancel_reservation: "remove",
+  kanban_archive_card: "remove",
+  shop_refund_order: "remove",
+  restaurant_close_bill: "remove",
+  queue_cancel_ticket: "remove",
+  booking_remove_closure: "remove",
+  inventory_archive_item: "remove",
+  "account.assets.dispose": "remove",
+  "account.bad-debt.recovery-void": "remove",
+  "account.cheques.void": "remove",
+  "account.contacts.merge": "remove",
+  "account.documents.forfeit-deposit": "remove",
+  "account.documents.refund-deposit": "remove",
+  "account.documents.void": "remove",
+  "account.journal.reverse": "remove",
+  "account.links.disconnect": "remove",
+  "account.payments.void": "remove",
+  "account.payments.void-group": "remove",
+  "account.periods.reopen": "remove",
+  "account.periods.vat-unfiled": "remove",
+  "account.wht.unmark-filed": "remove",
+  "crm.commissions.approve": "remove",
+  "crm.contacts.consents.set": "remove",
+  "kanban.cards.archive": "remove",
+  "member.members.merge": "remove",
+  "member.segments.delete": "remove",
+  "member.tiers.setManual": "remove",
+  "pos.sales.void": "remove",
+};
+
+/** ประเภทที่ประกาศไว้ของชนิดงาน · ไม่ได้ประกาศ = null · `payload` = ค่าจริงของข้อเสนอ (ปิดเส้นทางอัตโนมัติ = ยกเลิกขั้นที่รอ ไม่ได้ส่งอะไร) */
+export function confirmKindOf(kind: string, payload?: unknown): ConfirmKind | null {
+  if (kind === "member.journeys.toggle" && (payload as { input?: { enabled?: unknown } } | null | undefined)?.input?.enabled === false) return "remove";
+  if (Object.prototype.hasOwnProperty.call(CONFIRM_KINDS, kind)) return CONFIRM_KINDS[kind]!;
+  return kind.startsWith("hr.") ? "important" : null;
+}
+
+/** ช่อง `confirmKind` ของข้อเสนอ: เฉพาะใบสองชั้น (ใบชั้นเดียว = ไม่มีช่อง) · ไม่ได้ประกาศ = remove (ข้อความเดิม) */
+export function confirmKindField(p: { kind: string; risk?: string | null; payload?: unknown }): { confirmKind?: ConfirmKind } {
+  return p.risk === "DESTRUCTIVE" ? { confirmKind: confirmKindOf(p.kind, p.payload) ?? "remove" } : {};
+}
+
+/** ช่อง `confirmKind` ของแผน (จาก stepsJson): งานสองชั้นทุกขั้นส่งถึงลูกค้า = send · ปนกัน = remove · ไม่มีงานสองชั้น = ไม่มีช่อง */
+export function planConfirmKindField(steps: unknown): { confirmKind?: ConfirmKind } {
+  const two = (Array.isArray(steps) ? steps : []).map((s) => (s ?? {}) as { kind?: unknown; payload?: unknown }).filter((s) => DESTRUCTIVE_KINDS.has(String(s.kind ?? "")));
+  if (two.length === 0) return {};
+  return { confirmKind: two.every((s) => confirmKindOf(String(s.kind), s.payload) === "send") ? "send" : "remove" };
+}
+
+/**
  * ตารางสิทธิ์จริงที่ใช้ตอนกดยืนยัน = ชุดคงที่ + ของทะเบียน op ที่ derive จาก `op.action` (เติมโดย proposals.ts)
  * (บัญชีมี 30+ คำสั่ง และ action ของมันเปลี่ยนได้ตามสัญญา REST — พิมพ์ซ้ำที่นี่คือแหล่งที่สองที่จะเพี้ยน)
  */

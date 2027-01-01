@@ -29,6 +29,8 @@ import { logOps } from "@/lib/core/ops";
 import type { MemberActor } from "@/lib/modules/member";
 import { canSpend, chargeUsageSafe, spendRefusalMessage } from "@/lib/ai/credit";
 import { resolveProvider, type AiChatMessage, type AiProvider } from "@/lib/ai/provider";
+import { CONFIRM_AGAIN_TH } from "@/lib/ai/confirm-text";
+import { confirmKindOf } from "@/lib/ai/kind-tables";
 import { canSeeConversationId, sightOfConfirmer } from "@/lib/ai/conversation-owner";
 import { prisma } from "./db";
 import { crmCan, crmForbiddenMessage } from "./access";
@@ -806,7 +808,7 @@ export async function confirmProposal(ctx: AiBridgeCtx, actor: Actor, proposalId
   }
   if (row.kind !== ASSIST_TASKS_KIND) {
     if (!isCrmKind(row.kind)) throw fail("FORBIDDEN", MSG.cannotAct);
-    if ((row.risk === "DESTRUCTIVE" || crmDestructiveKinds().includes(row.kind)) && opts?.confirm2x !== true) throw fail("CONFLICT", MSG.confirm2x);
+    if ((row.risk === "DESTRUCTIVE" || crmDestructiveKinds().includes(row.kind)) && opts?.confirm2x !== true) throw fail("CONFLICT", confirmKindOf(row.kind, row.payload) === "send" ? CONFIRM_AGAIN_TH.send : MSG.confirm2x);
   }
 
   const claim = await prisma.aiProposal.updateMany({

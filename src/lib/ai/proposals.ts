@@ -10,6 +10,7 @@
 
 import { safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
+import { CONFIRM_AGAIN_TH, type ConfirmKind } from "./confirm-text";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { Prisma as PrismaNs, type Prisma, type SystemType, type UnitType, type PosPayType } from "@prisma/client";
@@ -84,7 +85,7 @@ import { maskName } from "./mask-name"; // AIGAP2 ◂
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
 import { fenceOf, isFenceAckNeeded, type FenceWarning } from "./account-fence"; // ACC T7.6 ◂
-import { DESTRUCTIVE_KINDS, KIND_ACCESS, STALE_CARD_NOTE, UNIT_UNPICKED, hasCardPin, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
+import { DESTRUCTIVE_KINDS, KIND_ACCESS, STALE_CARD_NOTE, UNIT_UNPICKED, hasCardPin, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, confirmKindField, confirmKindOf, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
 
 // SEC S1.7 ▸ R-S1.7d: ชนิดคงที่ (StaticProposalKind) · ตารางสิทธิ์ · ชุดยืนยัน 2 ชั้น ย้ายไป `./kind-tables` (pure ล้วน) —
 //   ไฟล์นี้เติมส่วนที่ derive จากทะเบียน op ด้วย `registerDerivedKinds` ข้างล่าง แล้ว re-export ชื่อเดิม (ผู้เรียกเดิมไม่แตะ) ◂
@@ -355,7 +356,7 @@ export async function executeProposal(
   ctx: Ctx,
   id: string,
   opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[]; auto?: AutoRun },
-): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string; needsAck?: boolean; warnings?: FenceWarning[]; /** ไม่พบ/มองไม่เห็น — หน้าจอเอาการ์ดออก */ gone?: true }> {
+): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; confirmKind?: ConfirmKind; why?: string; needsAck?: boolean; warnings?: FenceWarning[]; /** ไม่พบ/มองไม่เห็น — หน้าจอเอาการ์ดออก */ gone?: true }> {
   const notFound = { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)", gone: true as const };
   const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id } });
   if (!row) return notFound;
@@ -513,8 +514,9 @@ export async function executeProposal(
     const irr = fenceOf(row.payload)?.irreversible; // ACC T7.6 ▸ สรุปไทยของงานที่กลับไม่ได้ ◂
     return {
       ok: false,
-      note: irr ? `${irr.titleTh}: ${irr.whatTh} — ${irr.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` : isHrOpKind(row.kind) ? "ต้องยืนยันอีกครั้งเพื่อดำเนินการ" /* HRAPI-INT: สองชั้นของงานบุคคลไม่ใช่การลบเสมอ */ : "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร",
+      note: irr ? `${irr.titleTh}: ${irr.whatTh} — ${irr.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` : CONFIRM_AGAIN_TH[confirmKindOf(row.kind, row.payload) ?? "remove"], // ตามประเภท (ลบ/ยกเลิก · งานบุคคล · ส่งถึงลูกค้า)
       needsSecondConfirm: true,
+      ...confirmKindField(row),
     };
   }
 
@@ -1821,7 +1823,7 @@ async function quoteSendGate(tenantId: string, m: MembershipCtx, userId: string 
  *   2) ออกเลขที่ = กลับไม่ได้ ⇒ ชั้นแรกคืน needsSecondConfirm + สรุปไทย (หมวด NUMBERED) · ชั้นสองจึงทำ
  *   null = ผ่าน (ให้ executeProposal ทำต่อ)
  */
-async function quoteIssueFence(m: MembershipCtx, tenantId: string, doc: QuoteDoc, userId: string | null, confirm2x: boolean): Promise<{ ok: false; note: string; needsSecondConfirm?: boolean } | null> {
+async function quoteIssueFence(m: MembershipCtx, tenantId: string, doc: QuoteDoc, userId: string | null, confirm2x: boolean): Promise<{ ok: false; note: string; needsSecondConfirm?: boolean; confirmKind?: ConfirmKind } | null> {
   const { assistantLimitFor, overLimitMessage, IRREVERSIBLE_TEXT, POSTING_OPS, bahtTh } = await import("./account-fence");
   if (POSTING_OPS.has("documents.issue")) {
     const lim = await assistantLimitFor(tenantId, doc.systemId, m, userId);
@@ -1829,7 +1831,7 @@ async function quoteIssueFence(m: MembershipCtx, tenantId: string, doc: QuoteDoc
   }
   if (!confirm2x) {
     const t = IRREVERSIBLE_TEXT.NUMBERED;
-    return { ok: false, needsSecondConfirm: true, note: `${t.titleTh}: ใบเสนอราคาฉบับร่างของ ${doc.buyer} ยอด ${bahtTh(doc.grandTotal)} จะได้เลขที่ก่อนส่งให้ลูกค้า — ${t.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` };
+    return { ok: false, needsSecondConfirm: true, confirmKind: "send", note: `${t.titleTh}: ใบเสนอราคาฉบับร่างของ ${doc.buyer} ยอด ${bahtTh(doc.grandTotal)} จะได้เลขที่ก่อนส่งให้ลูกค้า — ${t.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` };
   }
   return null;
 }

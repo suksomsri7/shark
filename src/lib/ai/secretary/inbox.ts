@@ -20,7 +20,8 @@ import { toPlanSteps } from "../pending-view";
 import { summaryNeedsFullView } from "../full-view";
 import { maskPiiLines } from "../pii-view"; // H2-R2 (M4) ▸ ย้ายออกไปใช้ร่วม ◂
 import { keyRoomOrigins, type ProposalOrigin } from "../key-room-pending";
-import { DESTRUCTIVE_KINDS, kindAccessOf } from "../kind-tables";
+import { confirmKindField, DESTRUCTIVE_KINDS, kindAccessOf, planConfirmKindField } from "../kind-tables";
+import type { ConfirmKind } from "../confirm-text";
 import { actorCanConfirmKind } from "../tool-access";
 import { getAccess, kindAllowedByAccess } from "./access";
 import { approvalGate, planApprovalGate } from "./approval-gate";
@@ -38,6 +39,8 @@ export type InboxItem = {
   summary: string;
   kind?: string;
   risk?: string;
+  /** ประเภทของการยืนยันสองชั้น (ใบ/แผนชั้นเดียว = ไม่มี) */
+  confirmKind?: ConfirmKind;
   createdAt: Date;
   expiresAt: Date | null;
   canApprove: boolean;
@@ -185,6 +188,7 @@ export async function inboxProposalFull(tenantId: string, m: MembershipCtx, user
     id: row.id,
     kind: row.kind,
     risk: row.risk,
+    ...confirmKindField(row),
     status,
     summary,
     summaryLength: summary.length,
@@ -195,7 +199,7 @@ export async function inboxProposalFull(tenantId: string, m: MembershipCtx, user
 }
 
 /** ขั้นของแผนในหน้าอ่านเต็ม (ไม่มี payload) — ป้ายชนิด/ระบบใส่ที่ route (`kindLabelsOf`) */
-export type InboxPlanStep = { kind: string; module: string; risk: "NORMAL" | "DESTRUCTIVE"; summary: string; /** H2-R2 (M6) ▸ ค่าจริงจาก payload — เฉพาะคนที่อนุมัติได้ ◂ */ details?: DetailLine[] };
+export type InboxPlanStep = { kind: string; module: string; risk: "NORMAL" | "DESTRUCTIVE"; confirmKind?: ConfirmKind; summary: string; /** H2-R2 (M6) ▸ ค่าจริงจาก payload — เฉพาะคนที่อนุมัติได้ ◂ */ details?: DetailLine[] };
 
 /**
  * MCP มือถือ (20 ธ.ค. รอบ 2) ▸ แผนเดียวแบบเต็ม (GET secretary/plans/[id]) — ชื่อแผน + ทุกขั้น (kind · risk · summary ไม่ตัด · คนที่อนุมัติไม่ได้ = ปิดเบอร์/อีเมล) ·
@@ -218,13 +222,15 @@ export async function inboxPlanFull(tenantId: string, m: MembershipCtx, userId: 
   const steps: InboxPlanStep[] = rawSteps.map((x, n) => {
     const o = x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
     const kind = typeof o.kind === "string" ? o.kind : "";
-    return { kind, module: kindAccessOf(kind)?.module ?? "", risk: DESTRUCTIVE_KINDS.has(kind) ? "DESTRUCTIVE" : "NORMAL", summary: cardText(show(o.summary)), ...(real?.[n] ? { details: real[n].details } : {}) };
+    const risk = DESTRUCTIVE_KINDS.has(kind) ? "DESTRUCTIVE" : "NORMAL";
+    return { kind, module: kindAccessOf(kind)?.module ?? "", risk, ...confirmKindField({ kind, risk, payload: o.payload }), summary: cardText(show(o.summary)), ...(real?.[n] ? { details: real[n].details } : {}) };
   });
   return {
     id: row.id,
     status,
     title: show(row.title),
     hasDestructive: row.hasDestructive || steps.some((s) => s.risk === "DESTRUCTIVE"),
+    ...planConfirmKindField(row.stepsJson),
     steps,
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
@@ -354,6 +360,7 @@ async function scanItems(t: Tenancy, userId: string, kind: "proposal" | "plan" |
       ...(origin ? { origin } : {}),
       kind: p.kind,
       risk: p.risk,
+      ...confirmKindField(p),
       createdAt: p.createdAt,
       expiresAt: p.expiresAt,
       canApprove,
@@ -386,6 +393,7 @@ async function scanItems(t: Tenancy, userId: string, kind: "proposal" | "plan" |
       canApprove,
       canOpenRoom: sight.get(p.conversationId)?.readable === true,
       kinds,
+      ...planConfirmKindField(p.stepsJson),
     });
   }
   return out.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, take);

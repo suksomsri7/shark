@@ -202,7 +202,7 @@ export function ApprovalList({ items, tenantId }: { items: ExternalApproval[]; t
                     {i.type === "plan" ? t("aiSays", { text: i.summary }) : i.kindLabel && i.summary.startsWith(`${i.kindLabel} · `) ? i.summary.slice(i.kindLabel.length + 3) : i.summary}
                   </p>
                   {i.steps.length > 0 && (
-                    <PlanSteps steps={i.steps} dangerLabel={t("stepDanger")} aiSays={(text) => t("aiSays", { text })} />
+                    <PlanSteps steps={i.steps} dangerLabel={t("stepDanger")} sendLabel={t("stepSend")} aiSays={(text) => t("aiSays", { text })} />
                   )}
                 </div>
                 {i.fence?.irreversible && (
@@ -240,7 +240,7 @@ export function ApprovalList({ items, tenantId }: { items: ExternalApproval[]; t
                     : !i.canApprove
                       ? t("cannotApprove")
                       : i.destructive
-                        ? t(i.neutralConfirm ? "reasonDouble" : "reasonDanger")
+                        ? t(i.confirmKind === "send" ? "reasonSend" : i.neutralConfirm ? "reasonDouble" : "reasonDanger")
                         : t(i.type === "plan" ? "reasonPlan" : "reasonChange")}
                   {i.canApprove && i.expiresAt && ` · ${t("until", { time: formatThaiDateTime(i.expiresAt) })}`}
                 </p>
@@ -250,7 +250,7 @@ export function ApprovalList({ items, tenantId }: { items: ExternalApproval[]; t
                 <div className="flex gap-2">
                   {i.canApprove && (
                     <button type="button" disabled={busy || (isArmed && ready !== i.id)} onClick={() => confirm(i)} className="btn btn-primary min-h-[44px] flex-1 text-base disabled:opacity-50" style={isArmed ? danger : undefined} data-testid="ai-inbox-confirm">
-                      {working ? t("working") : isArmed ? t("confirmAgain") : t("confirm")}
+                      {working ? t("working") : isArmed ? t(i.confirmKind === "send" ? "confirmSendAgain" : "confirmAgain") : t(i.confirmKind === "send" ? "confirmSend" : "confirm")}
                     </button>
                   )}
                   <button type="button" disabled={busy} onClick={() => reject(i)} className="btn btn-ghost min-h-[44px] text-base disabled:opacity-50" data-testid="ai-inbox-reject">

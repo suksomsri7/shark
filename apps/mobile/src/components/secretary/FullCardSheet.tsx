@@ -154,16 +154,17 @@ export function FullCardSheet({
   // แผน: ชื่อแผนยาวได้ (ผู้ช่วยภายนอกตั้งเอง) ⇒ อยู่เต็ม ๆ เป็นบรรทัดแรกของเนื้อหา · หัวใบบอกแค่ว่าเป็นแผน
   const title = item.type === "plan" ? (item.steps.length > 0 ? t("sec.room.ap.plan", { n: item.steps.length }) : t("sec.inbox.plan")) : kindLabel(t, item.kind, item.module, item.kindLabel);
   const neutral = item.type === "proposal" && isNeutralTwoStep(item.kind);
-  const lead = mode === "confirm" ? (neutral ? t("sec.room.c2.bodyNeutral", { job: title }) : t("sec.room.c2.body")) : t("sec.inbox.detail.hint");
+  const send = item.confirmKind === "send"; // ส่งถึงลูกค้าจริง (ประเภทจากเซิร์ฟเวอร์)
+  const lead = mode === "confirm" ? (send ? t("sec.confirm.send.body") : neutral ? t("sec.room.c2.bodyNeutral", { job: title }) : t("sec.room.c2.body")) : t("sec.inbox.detail.hint");
   const problem = state === "error" ? t("sec.room.ap.err") : state === "gone" ? t("sec.inbox.detail.gone") : state === "partial" ? t("sec.full.partial") : state === "ready" && !shown ? t("sec.full.partial") : null;
   const off = busy || !item.canApprove || dead || !read;
   const okLabel =
-    mode === "confirm" ? t("sec.room.c2.ok") : item.type === "plan" ? t("sec.room.ap.approvePlan") : item.customerFacing ? t("sec.room.ap.approveSend") : t("sec.room.ap.approve");
+    mode === "confirm" ? t(send ? "sec.confirm.send.ok" : "sec.room.c2.ok") : item.type === "plan" ? t("sec.room.ap.approvePlan") : item.customerFacing || send ? t("sec.room.ap.approveSend") : t("sec.room.ap.approve");
   const id = (read_: string, confirm_: string) => `${testID}-${mode === "confirm" ? confirm_ : read_}`;
 
   const head = (
     <>
-      {mode === "confirm" ? <Text maxFontSizeMultiplier={FIXED_SCALE} style={[styles.big, { color: c.text }]}>{t("sec.room.c2.title")}</Text> : null}
+      {mode === "confirm" ? <Text maxFontSizeMultiplier={FIXED_SCALE} style={[styles.big, { color: c.text }]}>{t(send ? "sec.confirm.send.title" : "sec.room.c2.title")}</Text> : null}
       <View style={styles.head}>
         {module ? <SysBadge sys={sysColor(module)} label={t(sysShortKey(module))} solid /> : null}
         <Text maxFontSizeMultiplier={FIXED_SCALE} style={[mode === "confirm" ? styles.title2 : styles.title, { color: c.text }]} numberOfLines={2}>
@@ -228,7 +229,7 @@ export function FullCardSheet({
                     </View>
                     {s.destructive ? (
                       <Text testID={`${testID}-step-destructive`} style={[styles.stepX, { color: c.bad.fg, backgroundColor: c.warn.bg }]}>
-                        {t("sec.inbox.detail.stepDestructive")}
+                        {t(s.confirmKind === "send" ? "sec.confirm.send.step" : "sec.inbox.detail.stepDestructive")}
                       </Text>
                     ) : null}
                     <Text style={[styles.body, { color: c.text }]} selectable>

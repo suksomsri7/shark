@@ -4,6 +4,8 @@
 //   ไม่ขึ้นกับสวิตช์ LEKHA_OWN_AI (ทำงานเหมือนกันทั้งสองค่า)
 import { tenantDb } from "@/lib/core/db";
 import { grantRoomOrigins } from "./grant-room-origins";
+import type { ConfirmKind } from "./confirm-text";
+import { planConfirmKindField } from "./kind-tables";
 import { toPending, toPlanSteps, type PendingFence, type PendingPlanStep } from "./pending-view";
 import { approvableIdsFor, inboxForUser } from "./secretary/inbox";
 import { kindLabelsOf } from "./secretary/dto";
@@ -25,6 +27,8 @@ export type ExternalApproval = {
   /** ต้องยืนยัน 2 ชั้น */
   destructive: boolean;
   neutralConfirm: string | null;
+  /** ประเภทของการยืนยันสองชั้น · null = ชั้นเดียว หรือคนนี้กดไม่ได้ */
+  confirmKind: ConfirmKind | null;
   fence: PendingFence | null;
   createdAt: string;
   expiresAt: string | null;
@@ -45,7 +49,7 @@ export async function listExternalApprovals(tenantId: string, userId: string): P
     db.aiPlan.findMany({ where: { id: { in: items.filter((i) => i.type === "plan").map((i) => i.id) }, hasDestructive: true }, select: { id: true } }),
   ]);
   const full = new Map(props.map((p) => [p.id, toPending(p)]));
-  const fullPlan = new Map(await Promise.all(plans.map(async (p) => [p.id, { title: p.title, steps: await toPlanSteps(tenantId, p.stepsJson) }] as const)));
+  const fullPlan = new Map(await Promise.all(plans.map(async (p) => [p.id, { title: p.title, ...planConfirmKindField(p.stepsJson), steps: await toPlanSteps(tenantId, p.stepsJson) }] as const)));
   const planDanger = new Set(dangerous.map((p) => p.id));
   return items.map((i) => {
     const p = full.get(i.id);
@@ -63,6 +67,7 @@ export async function listExternalApprovals(tenantId: string, userId: string): P
       canApprove: i.canApprove,
       destructive: i.type === "plan" ? planDanger.has(i.id) : i.risk === "DESTRUCTIVE",
       neutralConfirm: p?.neutralConfirm ?? null,
+      confirmKind: (p ?? fullPlan.get(i.id))?.confirmKind ?? null,
       fence: p?.fence ?? null,
       createdAt: i.createdAt.toISOString(),
       expiresAt: i.expiresAt?.toISOString() ?? null,

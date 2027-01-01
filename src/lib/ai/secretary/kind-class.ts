@@ -9,7 +9,7 @@
 // 🔴 R-S1.7d: import ได้จาก `../kind-tables` เท่านั้น (pure ล้วน) — ห้าม import proposals.ts / ฐานข้อมูล / service
 //    ตารางส่วนที่ derive จากทะเบียน op ถูกเติมเมื่อ proposals.ts โหลด (ฝั่ง server เสมอ) · ฝั่งที่ไม่ได้โหลด = เห็นชุดคงที่ + fail-closed
 
-import { DERIVED_CLASS, DESTRUCTIVE_KINDS, kindAccessOf } from "../kind-tables";
+import { confirmKindOf, DERIVED_CLASS, DESTRUCTIVE_KINDS, kindAccessOf } from "../kind-tables";
 
 /** `destructive` = ยืนยันสองชั้น · `cancels` = งานลบ/ยกเลิก (แท็บของกล่องรออนุมัติ) — งานบุคคลสองชั้นส่วนใหญ่ไม่ใช่การลบ (HRAPI-FINAL-FIX L2) */
 export type KindClass = { destructive: boolean; cancels: boolean; money: boolean; customerFacing: boolean; piiExport: boolean; known: boolean };
@@ -89,7 +89,7 @@ export function whyApproval(kind: string, payload: unknown, rules: RuleMap): str
   const c = classOfKind(kind);
   const out: string[] = [];
   if (!c.known) out.push("ไม่รู้จักประเภทรายการนี้ — ต้องให้คนตรวจก่อนเสมอ");
-  if (c.destructive && c.known) out.push(kind.startsWith("hr.") ? "มีผลสำคัญ — ต้องยืนยัน 2 ชั้น" : "ลบ/ยกเลิกถาวร — ต้องยืนยัน 2 ชั้น"); // HRAPI-INT ▸ งานบุคคลสองชั้นไม่ใช่การลบเสมอ ◂
+  if (c.destructive && c.known) out.push(kind.startsWith("hr.") ? "มีผลสำคัญ — ต้องยืนยัน 2 ชั้น" : confirmKindOf(kind, payload) === "send" ? "ส่งถึงลูกค้าจริง — ต้องยืนยัน 2 ชั้น" : "ลบ/ยกเลิกถาวร — ต้องยืนยัน 2 ชั้น"); // HRAPI-INT ▸ งานบุคคลสองชั้นไม่ใช่การลบเสมอ ◂
   if (c.money && c.known) {
     const amt = amountSatangOf(payload);
     const lim = rules?.["money.limit"];

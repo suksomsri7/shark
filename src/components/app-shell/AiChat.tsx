@@ -2,6 +2,7 @@
 
 import { PlanSteps } from "@/components/ai/PlanSteps"; // H2-R1 ข้อ 1 ▸ ชื่องาน + ค่าจริงต่อขั้น ◂
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
 import { emitProposalDone } from "@/lib/ui/ai-events"; // ACC T7.9 ◂
 import {
   confirmPlanAction,
@@ -38,6 +39,7 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // ~2MB ต่อรูป (base64 data
 
 // POS P3.9U ▸ CD-P39U-2: seed = ข้อความตั้งต้นจาก AiDock (app:ai-open detail.prompt) — วางในช่องพิมพ์ให้ผู้ใช้กดส่งเอง (ไม่ส่งอัตโนมัติ) · ไม่มี seed = เหมือนเดิม ◂
 export function AiChat({ seed = null }: { seed?: { text: string; n: number } | null } = {}) {
+  const t = useTranslations("aiInbox"); // ถ้อยคำของงานที่ส่งถึงลูกค้า (ชุดเดียวกับหน้า "รออนุมัติจาก AI")
   const [state, setState] = useState<AiChatState | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [proposals, setProposals] = useState<PendingProposal[]>([]);
@@ -519,9 +521,12 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       {allProposals.map((p) => {
         const destructive = p.risk === "DESTRUCTIVE";
         const armed = armedId === p.id;
+        const send = p.confirmKind === "send"; // ประเภทจากเซิร์ฟเวอร์ — จอไม่เดาจากชื่อชนิดงาน
         const confirmLabel =
           busyId === p.id
             ? "กำลังทำ…"
+            : destructive && send
+              ? t(armed ? "confirmSendAgain" : "confirmSend")
             : destructive
               ? armed
                 ? p.fence?.irreversible
@@ -551,7 +556,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
               className="text-xs font-medium"
               style={destructive ? { color: "var(--color-danger)" } : { color: "var(--color-muted)" }}
             >
-              {destructive ? (p.fence?.irreversible ? "ผู้ช่วยขอยืนยันสองชั้น — งานนี้ย้อนกลับไม่ได้" : p.neutralConfirm ? `ผู้ช่วยขอยืนยันสองชั้น: ${p.neutralConfirm}` : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
+              {destructive ? (send ? t("sendTitle") : p.fence?.irreversible ? "ผู้ช่วยขอยืนยันสองชั้น — งานนี้ย้อนกลับไม่ได้" : p.neutralConfirm ? `ผู้ช่วยขอยืนยันสองชั้น: ${p.neutralConfirm}` : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
             </div>
             <p className="mt-1 whitespace-pre-wrap break-words text-sm">{p.summary}</p>
             {p.fence?.irreversible && (
@@ -623,9 +628,12 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       {plans.map((pl) => {
         const destructive = pl.hasDestructive;
         const armed = armedId === pl.id;
+        const send = pl.confirmKind === "send";
         const confirmLabel =
           busyId === pl.id
             ? "กำลังทำ…"
+            : destructive && send
+              ? t(armed ? "confirmSendAgain" : "confirmPlanSend")
             : destructive
               ? armed
                 ? "แน่ใจนะ? มีลบถาวร กดอีกครั้ง"
@@ -641,10 +649,10 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
               className="text-xs font-medium"
               style={destructive ? { color: "var(--color-danger)" } : { color: "var(--color-muted)" }}
             >
-              {destructive ? "ผู้ช่วยขอยืนยันแผน (มีรายการลบ/ยกเลิกถาวร)" : "ผู้ช่วยเสนอแผนงาน — ยืนยันครั้งเดียว ทำต่อเนื่อง"}
+              {destructive ? send ? t("sendTitle") : "ผู้ช่วยขอยืนยันแผน (มีรายการลบ/ยกเลิกถาวร)" : "ผู้ช่วยเสนอแผนงาน — ยืนยันครั้งเดียว ทำต่อเนื่อง"}
             </div>
             <p className="mt-1 text-sm font-medium">{pl.title}</p>
-            <PlanSteps steps={pl.steps} dangerLabel="ย้อนกลับไม่ได้" aiSays={(text) => `ผู้ช่วยเขียนไว้ว่า: ${text}`} />
+            <PlanSteps steps={pl.steps} dangerLabel="ย้อนกลับไม่ได้" sendLabel={t("stepSend")} aiSays={(text) => `ผู้ช่วยเขียนไว้ว่า: ${text}`} />
             {cardNotes[pl.id] && (
               <p role="alert" data-testid="ai-card-note" className="mt-2 break-words text-sm text-[color:var(--color-danger)]">{cardNotes[pl.id]}</p>
             )}
