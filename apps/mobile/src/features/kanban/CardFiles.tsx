@@ -93,7 +93,7 @@ export function Files({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide:
         ) : null}
       </ScrollView>
       {/* แผ่นเลือกที่มา → op: attachments.create */}
-      {can.attach && !ctl.sheet ? <AddFab testID="kanban.files.add" label={t("attach")} wide={wide} onPress={() => ctl.openSheet("attach")} /> : null}
+      {can.attach && !ctl.sheet ? <AddFab testID="kanban.files.add" label={t("attach")} onPress={() => ctl.openSheet("attach")} /> : null}
     </>
   );
 }

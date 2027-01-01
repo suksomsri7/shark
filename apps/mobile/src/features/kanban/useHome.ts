@@ -24,7 +24,8 @@ function barOf(n: HomeNotice, t: KbT): Omit<Bar<HomeUndo>, "id"> {
     case "placed":
       return { text: t("placed", { board: n.board }) };
     case "noted":
-      return { text: t("noted") };
+    case "notedBefore":
+      return { text: t(n.kind) };
     case "added":
       return { text: t("kept", { col: n.col }) };
     case "denied":

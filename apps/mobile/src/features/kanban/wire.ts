@@ -55,7 +55,7 @@ export type Caps = ReturnType<typeof createCaps>;
 // ───────── การ์ด ─────────
 export type KbLabel = { id: string; name: string; color: string };
 /** สิ่งที่ผู้ใช้คนนี้ทำกับการ์ดได้จริง (สิทธิ์ ∩ บทบาท ∩ สถานะการ์ด) */
-export type CardViewer = Record<"update" | "move" | "complete" | "archive" | "restore" | "comment" | "assign" | "label", boolean> & { /** K3d · ไม่มี = เซิร์ฟเวอร์ย้ายข้ามบอร์ดไม่ได้ */ moveToBoard?: boolean };
+export type CardViewer = Record<"update" | "move" | "complete" | "archive" | "restore" | "comment" | "assign" | "label", boolean> & { /** K3d · ไม่มี = เซิร์ฟเวอร์ย้ายข้ามบอร์ดไม่ได้ */ moveToBoard?: boolean; /** K3v · false = การ์ดใบนี้บันทึกเป็นแม่แบบไม่ได้ · ไม่มี = รุ่นเก่า ดูจากบทบาท */ saveAsTemplate?: boolean };
 
 type ApiFileRow = { id: string; name: string; contentType: string; bytes?: number; url: string; isCover: boolean; createdAt: string };
 /** คำตอบของ attachments.create */
@@ -78,14 +78,16 @@ export type ApiCardBack = {
   startAt?: string | null;
   reminderMinutesBefore?: number | null;
   recurrenceRule?: string | null;
+  /** กำหนดส่งปัจจุบันถูกเตือน “ใกล้ถึงกำหนด” ไปเมื่อไร (K3s) · null = ยัง · ไม่มีช่อง = เซิร์ฟเวอร์รุ่นก่อน */
+  reminderSentAt?: string | null;
   /** ใบที่ระบบสร้างจากงานซ้ำ · ชื่อใบแม่ null = มองไม่เห็นใบแม่ */
   recurrenceParentId?: string | null;
   recurrenceParentTitle?: string | null;
   customFields?: ApiCardField[];
 };
 /** ช่องของ `customFields` และคำตอบของ cards.fields.set · `value` ของวันที่ = ISO */
-export type ApiCardField = { fieldId: string; name: string; type: string; options?: unknown; value: FieldValue; display?: string };
-export const cardFieldOf = (f: ApiCardField): CardField => ({ id: f.fieldId, name: f.name, kind: kindOf(f.type), options: optionsOf(f.options), value: f.value ?? null, ...(f.display ? { display: f.display } : {}) });
+export type ApiCardField = { fieldId: string; name: string; type: string; options?: unknown; value: FieldValue; display?: string; /** รุ่นของค่าช่องนี้บนการ์ดนี้ (K3s) */ contentVersion?: string };
+export const cardFieldOf = (f: ApiCardField): CardField => ({ id: f.fieldId, name: f.name, kind: kindOf(f.type), options: optionsOf(f.options), value: f.value ?? null, ...(f.display ? { display: f.display } : {}), ...(f.contentVersion ? { version: f.contentVersion } : {}) });
 /** ช่องของ cards.detail (CardFullDetailDto) ที่ cards.get ไม่มี · ตั้งแต่ `role` ลงไป = รุ่นใหม่เท่านั้น */
 export type ApiCardFull = {
   title: string;
@@ -135,6 +137,7 @@ export function cardOf(cardId: string, full: ApiCardFull, back: ApiCardBack): Ca
     ...(back.startAt !== undefined ? { startAt: back.startAt } : {}),
     ...(back.reminderMinutesBefore !== undefined ? { remind: back.reminderMinutesBefore } : {}),
     ...(back.recurrenceRule !== undefined ? { rule: back.recurrenceRule } : {}),
+    ...(back.reminderSentAt !== undefined ? { reminded: back.reminderSentAt } : {}),
     ...(back.recurrenceParentId ? { bornFrom: { title: back.recurrenceParentTitle ?? null } } : {}),
     ...(back.customFields ? { fields: back.customFields.map(cardFieldOf) } : {}),
   };
@@ -232,8 +235,8 @@ export const memberOf = (m: ApiMember): Member => ({ userId: m.userId, name: per
 export const setLabelOf = (l: KbLabel & { cardCount?: number }): SetLabel => ({ id: l.id, name: l.name, color: l.color, cards: l.cardCount ?? null });
 
 /** fields.list */
-export type ApiSetField = { id: string; name: string; type: string; options?: unknown; showOnCard?: boolean };
-export const setFieldOf = (f: ApiSetField): SetField => ({ id: f.id, name: f.name, kind: kindOf(f.type), options: optionsOf(f.options), show: f.showOnCard === true });
+export type ApiSetField = { id: string; name: string; type: string; options?: unknown; showOnCard?: boolean; /** รุ่นของชื่อ ตัวเลือก และแสดงบนการ์ด (K3s) */ contentVersion?: string };
+export const setFieldOf = (f: ApiSetField): SetField => ({ id: f.id, name: f.name, kind: kindOf(f.type), options: optionsOf(f.options), show: f.showOnCard === true, ...(f.contentVersion ? { version: f.contentVersion } : {}) });
 
 /** templates.cards.list (K7h) · steps = จำนวนขั้นตอนทั้งหมด · 🔴 ไม่มีรายละเอียดในคำตอบ และ labelCount นับป้ายที่ถูกลบแล้วด้วย (ไม่รับ) */
 export type CardTemplate = { id: string; name: string; /** ชื่อการ์ดที่จะได้ */ title: string; steps: number };

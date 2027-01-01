@@ -16,8 +16,9 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { sendPushToUsers } from "@/lib/core/push";
 import { scheduleDrain } from "@/lib/outbox-consumers";
 import { prisma } from "./db";
+import { HR_CARD_NOTICE_TH } from "./hr-cards";
 import { boardRoleOfUser } from "./members";
-import { personName } from "./people";
+import { outwardPersonName } from "./people";
 
 /** ลิงก์ลึกไปหลังการ์ดใบนั้นโดยตรง (หน้าบอร์ดอ่าน `?card=` แล้วเปิดหลังการ์ดให้เลย · K1.6) */
 export function cardLink(systemId: string, boardId: string, cardId: string): string {
@@ -26,6 +27,9 @@ export function cardLink(systemId: string, boardId: string, cardId: string): str
 
 /** หัวข้อใบเตือนกำหนดส่ง — รอบอีเมลรายชั่วโมงใช้แยกใบที่ต้องตรวจซ้ำว่าผู้รับยังเปิดการ์ดได้ (K3k) */
 export const DUE_NOTICE = { soon: "ใกล้ถึงกำหนดส่ง", overdue: "เลยกำหนดส่งแล้ว" } as const;
+
+/** หัวข้อใบมอบหมาย */
+export const ASSIGN_NOTICE = "ได้รับมอบหมายงาน";
 
 export type KanbanNotifyInput = {
   tenantId: string;
@@ -195,9 +199,11 @@ export async function notifyKanbanUser(input: KanbanNotifyInput): Promise<void> 
 export async function notifyCardAssigned(
   tenantId: string,
   systemId: string,
-  card: { id: string; title: string; boardId: string },
+  card: { id: string; title: string; boardId: string; /** การ์ดงานบุคคล: ใบแจ้งใช้คำกลางแทนชื่อ */ hr?: boolean },
   assigneeUserId: string,
   seat?: { id: string; boardId: string },
+  /** `notice` = ใบแจ้งอย่างเดียว เหตุการณ์ออกไปแล้วตอนการ์ดเกิด (K3v · `reminders.ts`) */
+  parts: "both" | "notice" = "both",
 ): Promise<void> {
   const sees = async (boardId: string) => (await boardRoleOfUser({ tenantId, systemId }, boardId, assigneeUserId)) !== null;
   const at = seat && ((await sees(seat.boardId)) || !(await sees(card.boardId))) ? seat : card;
@@ -205,8 +211,22 @@ export async function notifyCardAssigned(
     prisma.kanbanBoard.findFirst({ where: { id: at.boardId, tenantId }, select: { name: true } }),
     prisma.membership.findFirst({ where: { tenantId, userId: assigneeUserId }, include: { user: true } }),
   ]);
-  const who = membership ? personName(assigneeUserId, membership.user.name) : "พนักงาน";
+  const who = membership ? outwardPersonName(assigneeUserId, membership.user.name) : "พนักงาน";
   const link = cardLink(systemId, at.boardId, at.id);
+  if (parts !== "notice") await emitCardAssigned(tenantId, systemId, card, assigneeUserId);
+  await notifyKanbanUser({
+    tenantId,
+    systemId,
+    recipientUserId: assigneeUserId,
+    title: ASSIGN_NOTICE,
+    body: `${who}: ${card.hr ? HR_CARD_NOTICE_TH : `"${card.title}"`}${board ? ` · บอร์ด ${board.name}` : ""} · ดูงาน ${link}`,
+    data: { cardId: at.id, boardId: at.boardId, systemId },
+  });
+  if (parts !== "notice") scheduleDrain();
+}
+
+/** เหตุการณ์ `kanban.card.assigned` (กฎ/เว็บฮุคของร้าน) อย่างเดียว — ใบลูกของงานซ้ำส่งตอนเกิด ส่วนใบแจ้งคนรอเช้า (K3v) · ผู้เรียกปลุกคิวเอง */
+export async function emitCardAssigned(tenantId: string, systemId: string, card: { id: string; boardId: string }, assigneeUserId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await emitOutbox(tx, {
       tenantId,
@@ -216,15 +236,6 @@ export async function notifyCardAssigned(
       systemId,
     });
   });
-  await notifyKanbanUser({
-    tenantId,
-    systemId,
-    recipientUserId: assigneeUserId,
-    title: "ได้รับมอบหมายงาน",
-    body: `${who}: "${card.title}"${board ? ` · บอร์ด ${board.name}` : ""} · ดูงาน ${link}`,
-    data: { cardId: at.id, boardId: at.boardId, systemId },
-  });
-  scheduleDrain();
 }
 
 // ───────────────────────── K2.11: ผู้ติดตาม (§7.4) ─────────────────────────

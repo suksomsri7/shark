@@ -315,7 +315,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
           empty={only ? <Empty testID="kanban.list.no-match" icon="search" title={t("noMatch")} sub={t("noMatchSub")} /> : <Empty testID="kanban.list.empty" title={t(opts.done ? "listEmptyDone" : "listEmpty")} sub={opts.done ? undefined : t("listEmptySub")} />}
         />
       )}
-      {fab ? <AddFab testID="kanban.list.add" label={t("addCard")} wide={wide} onPress={() => setAddTo((columns.find((x) => !x.isDoneColumn) ?? columns[0]!).id)} /> : null}
+      {fab ? <AddFab testID="kanban.list.add" label={t("addCard")} onPress={() => setAddTo((columns.find((x) => !x.isDoneColumn) ?? columns[0]!).id)} /> : null}
       {showBar ? <PickBar title={t("withPicked", { n: ids.length })} note={tooMany ? t("overMany", { n: max, left: ids.length - max }) : null} rows={tooMany ? [] : actions.map((a) => ({ id: a, title: t(ACTS[a]), go: a !== "done" && a !== "drop", press: () => act(a) }))} onHeight={setBarH} /> : null}
       <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
         <ShelfBars ctl={shelf} bottom={fab ? TOAST_BOTTOM : gone ? SHELVED_BAR : CTA_BOTTOM} onOpen={() => {}}>
