@@ -808,7 +808,10 @@ export async function confirmProposal(ctx: AiBridgeCtx, actor: Actor, proposalId
   }
   if (row.kind !== ASSIST_TASKS_KIND) {
     if (!isCrmKind(row.kind)) throw fail("FORBIDDEN", MSG.cannotAct);
-    if ((row.risk === "DESTRUCTIVE" || crmDestructiveKinds().includes(row.kind)) && opts?.confirm2x !== true) throw fail("CONFLICT", confirmKindOf(row.kind, row.payload) === "send" ? CONFIRM_AGAIN_TH.send : MSG.confirm2x);
+    if ((row.risk === "DESTRUCTIVE" || crmDestructiveKinds().includes(row.kind)) && opts?.confirm2x !== true) {
+      const as = confirmKindOf(row.kind, row.payload) ?? "remove";
+      throw fail("CONFLICT", as === "remove" ? MSG.confirm2x : CONFIRM_AGAIN_TH[as]);
+    }
   }
 
   const claim = await prisma.aiProposal.updateMany({

@@ -23,12 +23,13 @@ export type PendingFence = {
 
 export function toPending(p: { id: string; kind: string; summary: string; risk: string; payload: unknown }): PendingProposal {
   const f = fenceOf(p.payload);
-  const neutralConfirm = p.kind.startsWith("hr.") && p.risk === "DESTRUCTIVE" ? hrOpKindLabel(p.kind) : null; // HRAPI-INT ◂
+  const confirm = confirmKindField(p);
+  const neutralConfirm = confirm.confirmKind === "important" ? (hrOpKindLabel(p.kind) ?? opKindLabelTh(p.kind)) : null; // HRAPI-INT ◂
   return {
     id: p.id,
     summary: p.summary,
     risk: toRisk(p.risk),
-    ...confirmKindField(p),
+    ...confirm,
     ...(neutralConfirm ? { neutralConfirm } : {}),
     ...(f
       ? {

@@ -308,6 +308,10 @@ export const CONFIRM_KINDS: Readonly<Record<string, ConfirmKind>> = {
   "member.reviews.request": "send",
   "member.journeys.toggle": "send",
   "chat.send": "send", // สองชั้นเฉพาะใบเสนอราคาฉบับร่าง (proposals.ts quoteIssueFence)
+  // มีผลสำคัญแต่ไม่ลบ ไม่ยกเลิก ไม่ย้อนเงิน (ตรวจจากตัวลงมือแล้ว) — งานอื่นที่ก้ำกึ่งคงเป็น remove
+  restaurant_close_bill: "important", // รับชำระและปิดโต๊ะ
+  "crm.commissions.approve": "important", // PENDING → APPROVED พร้อมจ่าย
+  "member.tiers.setManual": "important", // เปลี่ยนระดับ + เก็บประวัติเดิมไว้
   // ลบ/ยกเลิก/กลับรายการ และงานเดิมที่ใช้ข้อความนี้มาแต่แรก
   // บัญชี: หมวดรั้วเป็นออกเลขที่/งวด แต่ผลจริงคือยกเลิกของเดิม (ชนะหมวดรั้ว)
   "account.documents.replace-tax-invoice": "remove",
@@ -318,16 +322,13 @@ export const CONFIRM_KINDS: Readonly<Record<string, ConfirmKind>> = {
   cancel_reservation: "remove",
   kanban_archive_card: "remove",
   shop_refund_order: "remove",
-  restaurant_close_bill: "remove",
   queue_cancel_ticket: "remove",
   booking_remove_closure: "remove",
   inventory_archive_item: "remove",
-  "crm.commissions.approve": "remove",
-  "crm.contacts.consents.set": "remove",
+  "crm.contacts.consents.set": "remove", // ถอนความยินยอม · บันทึกว่ายินยอม = important (`byInput`)
   "kanban.cards.archive": "remove",
   "member.members.merge": "remove",
   "member.segments.delete": "remove",
-  "member.tiers.setManual": "remove",
   "pos.sales.void": "remove",
 };
 
@@ -350,13 +351,25 @@ const FENCE: Readonly<Record<string, ConfirmKind | undefined>> = FENCE_CONFIRM_K
 /** หมวดรั้วของงานบัญชีต่อชนิด (เติมจากทะเบียน op ด้วย `registerDerivedKinds`) — ใช้เมื่อไม่มี payload ให้อ่านรั้วของใบ */
 const FENCE_CATEGORY: Record<string, string> = {};
 
-/** ประเภทที่ประกาศไว้ของชนิดงาน · ไม่ได้ประกาศ = null · `payload` = ค่าจริงของข้อเสนอ (ปิดเส้นทางอัตโนมัติ = ยกเลิกขั้นที่รอ ไม่ได้ส่งอะไร) */
+/** ชนิดที่ผลจริงขึ้นกับค่าที่ส่ง (เปิด/ปิด · ให้/ถอน · ตั้ง/ลบรูป) — ไม่เข้าเงื่อนไข = ใช้ประเภทประจำชนิด */
+function byInput(kind: string, payload: unknown): ConfirmKind | null {
+  const input = (payload as { input?: Record<string, unknown> | null } | null | undefined)?.input;
+  if (!input || typeof input !== "object") return null;
+  if (kind === "member.journeys.toggle") return input.enabled === false ? "remove" : null; // ปิด = ยกเลิกขั้นที่รอ ไม่ได้ส่งอะไร
+  if (kind === "crm.contacts.consents.set") return input.granted === true ? "important" : null;
+  if (kind === "account.print.images.update") return input.dataBase64 ? null : "remove"; // ไม่มีรูป = ลบรูปเดิม
+  if (kind === "account.reminders.settings.update") return input.enabled === true ? "send" : null; // เปิดทวงอัตโนมัติ = ระบบเริ่มส่งถึงลูกค้า
+  return null;
+}
+
+/** ประเภทที่ประกาศไว้ของชนิดงาน · ไม่ได้ประกาศ = null · `payload` = ค่าจริงของข้อเสนอ */
 export function confirmKindOf(kind: string, payload?: unknown): ConfirmKind | null {
-  if (kind === "member.journeys.toggle" && (payload as { input?: { enabled?: unknown } } | null | undefined)?.input?.enabled === false) return "remove";
+  const own = byInput(kind, payload);
+  if (own) return own;
   if (Object.prototype.hasOwnProperty.call(CONFIRM_KINDS, kind)) return CONFIRM_KINDS[kind]!;
   if (kind.startsWith("account.")) {
-    const own = (payload as { _fence?: { irreversible?: { category?: unknown } | null } } | null | undefined)?._fence?.irreversible?.category; // รั้วของใบนี้เอง
-    return FENCE[typeof own === "string" ? own : (FENCE_CATEGORY[kind] ?? "")] ?? null;
+    const category = (payload as { _fence?: { irreversible?: { category?: unknown } | null } } | null | undefined)?._fence?.irreversible?.category; // รั้วของใบนี้เอง
+    return FENCE[typeof category === "string" ? category : (FENCE_CATEGORY[kind] ?? "")] ?? null;
   }
   return kind.startsWith("hr.") ? "important" : null;
 }

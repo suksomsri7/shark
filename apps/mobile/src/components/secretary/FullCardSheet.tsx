@@ -230,7 +230,7 @@ export function FullCardSheet({
                     </View>
                     {s.destructive ? (
                       <Text testID={`${testID}-step-destructive`} style={[styles.stepX, { color: c.bad.fg, backgroundColor: c.warn.bg }]}>
-                        {t(s.confirmKind === "send" ? "sec.confirm.send.step" : "sec.inbox.detail.stepDestructive")}
+                        {t(s.confirmKind === "send" ? "sec.confirm.send.step" : s.confirmKind === "important" ? "sec.room.ap.cls.twoStep" : "sec.inbox.detail.stepDestructive")}
                       </Text>
                     ) : null}
                     <Text style={[styles.body, { color: c.text }]} selectable>

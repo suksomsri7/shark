@@ -54,7 +54,7 @@ export function classOfKind(kind: string, confirmKind: ConfirmKind | null = conf
     /refund|void|pay/i.test(k);
   // ส่งถึงลูกค้า = แท็บ "ส่งลูกค้า" ไม่ใช่ "ลบ/ยกเลิก" · ใบลบ/ยกเลิก (เช่นปิดเส้นทางอัตโนมัติ) ไม่ได้ส่งอะไร
   const customerFacing = confirmKind === "send" || (confirmKind !== "remove" && (CUSTOMER_KINDS.has(k) || CUSTOMER_PREFIXES.some((p) => k.startsWith(p))));
-  return { destructive, cancels: destructive && confirmKind !== "send", money, customerFacing, piiExport, known: true };
+  return { destructive, cancels: destructive && confirmKind !== "send" && confirmKind !== "important", money, customerFacing, piiExport, known: true };
 }
 
 /** จำนวนเงิน (สตางค์) ในข้อเสนอ ถ้าระบุ — payload ตรง ๆ หรือ `input` ของทะเบียน op · บิลขายรวมจากรายการ */
@@ -92,7 +92,7 @@ export function whyApproval(kind: string, payload: unknown, rules: RuleMap): str
   const c = classOfKind(kind, confirmKind);
   const out: string[] = [];
   if (!c.known) out.push("ไม่รู้จักประเภทรายการนี้ — ต้องให้คนตรวจก่อนเสมอ");
-  if (c.destructive && c.known) out.push(kind.startsWith("hr.") ? "มีผลสำคัญ — ต้องยืนยัน 2 ชั้น" : confirmKind === "send" ? "ส่งถึงลูกค้าจริง — ต้องยืนยัน 2 ชั้น" : "ลบ/ยกเลิกถาวร — ต้องยืนยัน 2 ชั้น"); // HRAPI-INT ▸ งานบุคคลสองชั้นไม่ใช่การลบเสมอ ◂
+  if (c.destructive && c.known) out.push(confirmKind === "important" ? "มีผลสำคัญ — ต้องยืนยัน 2 ชั้น" : confirmKind === "send" ? "ส่งถึงลูกค้าจริง — ต้องยืนยัน 2 ชั้น" : "ลบ/ยกเลิกถาวร — ต้องยืนยัน 2 ชั้น"); // HRAPI-INT ▸ งานบุคคลสองชั้นไม่ใช่การลบเสมอ ◂
   if (c.money && c.known) {
     const amt = amountSatangOf(payload);
     const lim = rules?.["money.limit"];

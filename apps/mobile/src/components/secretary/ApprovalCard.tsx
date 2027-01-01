@@ -380,7 +380,7 @@ function tagOf(t: ReturnType<typeof useT>, item: ApprovalItem, approver: string 
     if (item.piiExport) cls.push(t("sec.room.ap.cls.pii"));
   }
   if (send) cls.push(t("sec.room.ap.cls.customer"), t("sec.room.ap.cls.twoStep"));
-  else if (item.destructive) cls.push(t(item.type === "proposal" && isNeutralTwoStep(item.kind) ? "sec.room.ap.cls.twoStep" : "sec.room.ap.cls.destructive"));
+  else if (item.destructive) cls.push(t(item.confirmKind === "important" || (item.type === "proposal" && isNeutralTwoStep(item.kind)) ? "sec.room.ap.cls.twoStep" : "sec.room.ap.cls.destructive"));
   if (item.type === "plan" && item.alsoSends) cls.push(t("sec.room.ap.cls.customer"));
   const parts = [approver ? t("sec.room.ap.pendingBy", { who: approver }) : t("sec.room.ap.pending"), ...(cls.length ? [cls.join(" + ")] : []), ...(item.type === "proposal" && item.edited ? [t("sec.room.ap.edited")] : [])];
   return parts.join(" · ");

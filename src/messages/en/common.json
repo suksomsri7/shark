@@ -2893,6 +2893,7 @@
     "planImportant": "Confirm twice: this plan has important work",
     "confirmPlanImportant": "Do everything (includes important work)",
     "alsoSends": "This plan also sends to real customers",
+    "stepImportant": "confirm twice",
     "reasonPlan": "Several jobs in one go. After you confirm, they run in order.",
     "willHappen": "What will happen: {text}",
     "cannotUndo": "Cannot be undone: {text}",

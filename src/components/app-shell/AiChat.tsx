@@ -655,7 +655,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
               {pl.alsoSends && ` · ${t("alsoSends")}`}
             </div>
             <p className="mt-1 text-sm font-medium">{pl.title}</p>
-            <PlanSteps steps={pl.steps} dangerLabel="ย้อนกลับไม่ได้" sendLabel={t("stepSend")} aiSays={(text) => `ผู้ช่วยเขียนไว้ว่า: ${text}`} />
+            <PlanSteps steps={pl.steps} dangerLabel="ย้อนกลับไม่ได้" sendLabel={t("stepSend")} importantLabel={t("stepImportant")} aiSays={(text) => `ผู้ช่วยเขียนไว้ว่า: ${text}`} />
             {cardNotes[pl.id] && (
               <p role="alert" data-testid="ai-card-note" className="mt-2 break-words text-sm text-[color:var(--color-danger)]">{cardNotes[pl.id]}</p>
             )}

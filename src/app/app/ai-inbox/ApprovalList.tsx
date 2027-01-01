@@ -202,7 +202,7 @@ export function ApprovalList({ items, tenantId }: { items: ExternalApproval[]; t
                     {i.type === "plan" ? t("aiSays", { text: i.summary }) : i.kindLabel && i.summary.startsWith(`${i.kindLabel} · `) ? i.summary.slice(i.kindLabel.length + 3) : i.summary}
                   </p>
                   {i.steps.length > 0 && (
-                    <PlanSteps steps={i.steps} dangerLabel={t("stepDanger")} sendLabel={t("stepSend")} aiSays={(text) => t("aiSays", { text })} />
+                    <PlanSteps steps={i.steps} dangerLabel={t("stepDanger")} sendLabel={t("stepSend")} importantLabel={t("stepImportant")} aiSays={(text) => t("aiSays", { text })} />
                   )}
                 </div>
                 {i.fence?.irreversible && (
@@ -240,7 +240,7 @@ export function ApprovalList({ items, tenantId }: { items: ExternalApproval[]; t
                     : !i.canApprove
                       ? t("cannotApprove")
                       : i.destructive
-                        ? t(i.confirmKind === "send" ? "reasonSend" : i.neutralConfirm || (i.confirmKind === "important" && !i.fence?.irreversible) ? "reasonDouble" : "reasonDanger")
+                        ? t(i.confirmKind === "send" ? "reasonSend" : i.confirmKind === "important" ? "reasonDouble" : "reasonDanger")
                         : t(i.type === "plan" ? "reasonPlan" : "reasonChange")}
                   {i.canApprove && !i.inactive && i.alsoSends && ` · ${t("alsoSends")}`}
                   {i.canApprove && i.expiresAt && ` · ${t("until", { time: formatThaiDateTime(i.expiresAt) })}`}

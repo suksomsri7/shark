@@ -6,7 +6,7 @@ import type { PendingPlanStep } from "@/lib/ai/pending-view";
 
 const muted = "text-[color:var(--color-muted)]";
 
-export function PlanSteps({ steps, dangerLabel, sendLabel, aiSays }: { steps: PendingPlanStep[]; dangerLabel: string; /** ขั้นที่ส่งถึงลูกค้าจริง */ sendLabel: string; aiSays: (text: string) => string }) {
+export function PlanSteps({ steps, dangerLabel, sendLabel, importantLabel, aiSays }: { steps: PendingPlanStep[]; dangerLabel: string; /** ขั้นที่ส่งถึงลูกค้าจริง */ sendLabel: string; importantLabel: string; aiSays: (text: string) => string }) {
   return (
     <ol className="mt-3 flex flex-col gap-3 text-base">
       {steps.map((s, n) => (
@@ -16,7 +16,7 @@ export function PlanSteps({ steps, dangerLabel, sendLabel, aiSays }: { steps: Pe
             <span>{s.label}</span>
             {s.danger && (
               <span className="rounded-full border px-2 py-0.5 text-sm font-normal" style={{ borderColor: "var(--color-danger)", color: "var(--color-danger)" }} data-testid="ai-plan-step-danger">
-                {s.confirmKind === "send" ? sendLabel : dangerLabel}
+                {s.confirmKind === "send" ? sendLabel : s.confirmKind === "important" ? importantLabel : dangerLabel}
               </span>
             )}
           </p>
