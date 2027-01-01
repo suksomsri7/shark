@@ -143,15 +143,14 @@ try {
   const NAMED = ["boards.members.list", "boards.assignees.list", "boards.activity", "boards.archived", "boards.archivedList", "boards.table", "boards.calendar", "boards.timeline", "boards.export.csv", "cards.get", "cards.detail", "cards.activity", "comments.list", "attachments.list", "cards.links.list", "search", "overview", "calendar", "reports.overdue", "reports.workload", "reports.export.csv", "automation.rules.list"];
   /** คำสั่งอ่านที่ตั้งใจให้คนทำด้วยบัญชีตัวเองเท่านั้น — คีย์/ผู้ช่วยถูกปฏิเสธ */
   const PERSON = ["settings.notify.get", "settings.apiKeys.list"];
-  const mailField = /"email":"[^"]*"/g;
 
   /** ทุก GET ผ่านผู้เรียกหนึ่งคน → [รั่ว, ไม่ผ่าน, ขาดชื่อ] */
-  const sweep = async (call: (o: Any) => Promise<{ ok: boolean; text: string }>, want: string[], strip = false) => {
+  const sweep = async (call: (o: Any) => Promise<{ ok: boolean; text: string }>, want: string[]) => {
     const bad: Any[] = [], fail: Any[] = [], poor: Any[] = [], seen: string[] = [];
     for (const o of GETS) {
       const r = await call(o);
       if (!r.ok) { fail.push([o.id, r.text.slice(0, 160)]); continue; }
-      const text = strip && o.id === "boards.members.list" ? r.text.replace(mailField, "") : r.text;
+      const text = r.text;
       const l = leaks(text); if (l.length) bad.push([o.id, l.map((x) => JSON.stringify(x).replace(/[​⠀]/g, "<ล่องหน>"))]);
       if (text.includes(NAMES.ok!)) seen.push(o.id);
       if (want.includes(o.id)) { const miss = ["ok", "at", ...(o.id === "cards.links.list" ? [] : ["nn", "em", "ph", "sp", "zw", "bl"])].filter((k) => !text.includes(OUT[k]!)); if (miss.length) poor.push([o.id, miss]); }
@@ -163,7 +162,7 @@ try {
   const viaHttp = (n: string) => async (o: Any) => { const r = await go(n)("GET", pathOf(o)); return { ok: ok2(r), text: r.text }; };
   await section("1", "REST + ประตูแอป: ทุกคำสั่งอ่านในทะเบียน", async () => {
     const noHr = NAMED.filter((x) => x !== "cards.links.list"); // ใบลา/พนักงานต้องมีสิทธิ์ HR — คีย์บอร์ดงานไม่เห็นชื่อ
-    const key = await sweep(viaHttp("คีย์ผู้ดูแล"), noHr, true);
+    const key = await sweep(viaHttp("คีย์ผู้ดูแล"), noHr);
     console.log(`      op ที่มีชื่อคนแต่ไม่อยู่ในรายการ: ${JSON.stringify(key.extra)} · คีย์ไม่ผ่าน: ${JSON.stringify(key.fail)}`);
     chk("NK3W-1.1", `คีย์ API (ผู้ดูแล) × ${GETS.length} คำสั่งอ่าน: ไม่มีอีเมล/เบอร์/ชื่อล่องหนแทนชื่อคน`, key.bad.length === 0, key.bad);
     chk("NK3W-1.2", "คนมีชื่อยังเห็นชื่อ · คนที่แสดงชื่อไม่ได้ = คำแทน + ท้ายรหัส ทุกคำสั่งที่มีชื่อคน · ตอบสำเร็จทุกคำสั่งยกเว้นสองตัวที่คีย์ทำแทนคนไม่ได้", key.poor.length === 0 && same(key.fail.map(([id]) => id), PERSON) && key.extra.length === 0, [key.poor, key.fail, key.extra]);
@@ -238,7 +237,7 @@ try {
   // ═══ 4 ช่อง email · ค้นคน ═══
   await section("4", "ช่อง email ต่อผู้เรียก · ค้นคนด้วยอีเมลบางส่วน", async () => {
     const [ka, kr, ap, ed, lo] = [await go("คีย์ผู้ดูแล")("GET", `/boards/${B.id}/members`), await go("คีย์อ่าน")("GET", `/boards/${B.id}/members`), await go("owner")("GET", `/boards/${B.id}/members`), await go("ok")("GET", `/boards/${B.id}/members`), await go("lo")("GET", `/boards/${B.id}/members`)];
-    chk("NK3W-4.1", "email: คีย์ที่จัดการสมาชิกได้ = มี (เท่าหน้าตั้งค่าของผู้ดูแลบอร์ด) · คีย์อ่าน/แอป = ไม่มีช่องนี้", ka.data.every((x: Any) => x.email === mail(WHO.find((k) => uid[k] === x.userId)!)) && [kr, ap].every((r) => r.data.length === WHO.length && r.data.every((x: Any) => !("email" in x))), [ka.text, kr.text, ap.text]);
+    chk("NK3W-4.1", "email: ไม่มีช่องนี้ทุกผู้เรียก รวมคีย์ที่จัดการสมาชิกได้ (K4b · มติเจ้าของ 1 ม.ค. 2570)", [ka, kr, ap].every((r) => r.data.length === WHO.length && r.data.every((x: Any) => !("email" in x))), [ka.text, kr.text, ap.text]);
     chk("NK3W-4.2", "แอป: ผู้แก้ไข/ผู้ดูที่ไม่ใช่ผู้ดูแลบอร์ด ขอรายชื่อสมาชิกไม่ได้ (เท่าหน้าเว็บ)", ed.status === 403 && lo.status === 403, [ed.status, lo.status]);
     chk("NK3W-4.3", "ชื่อในรายชื่อสมาชิกและรายชื่อให้เลือก = ชื่อ/คำแทนตรงคน", [ka, kr, ap, await go("owner")("GET", `/boards/${B.id}/assignees`)].every((r) => WHO.every((k) => r.data.find((x: Any) => x.userId === uid[k])?.name === OUT[k])), ap.text);
     const find = async (n: string, q: string) => (await go(n)("GET", `/boards/${B.id}/assignees?q=${encodeURIComponent(q)}`)).data.map((x: Any) => WHO.find((k) => uid[k] === x.userId) ?? "?");
