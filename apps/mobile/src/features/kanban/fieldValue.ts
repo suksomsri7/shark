@@ -8,7 +8,7 @@ export type FieldKind = (typeof FIELD_KINDS)[number];
 export type FieldOptions = { choices?: string[]; unit?: string; decimals?: number };
 export type FieldValue = string | number | boolean | null;
 /** `kind` null = ชนิดที่แอปรุ่นนี้ไม่รู้จัก ⇒ แสดง `display` ของเซิร์ฟเวอร์ แก้ไม่ได้ */
-export type CardField = { id: string; name: string; kind: FieldKind | null; options: FieldOptions; value: FieldValue; display?: string };
+export type CardField = { id: string; name: string; kind: FieldKind | null; options: FieldOptions; value: FieldValue; display?: string; /** รุ่นของค่านี้ ส่งกลับเป็น `ifContentVersion` — สตริงทึบ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน (ห้ามส่ง) */ version?: string };
 export const kindOf = (x: string): FieldKind | null => FIELD_KINDS.find((k) => k === x) ?? null;
 /** รูปที่เซิร์ฟเวอร์เก็บใน options (Json) — ไม่ใช่ตามคาด = ไม่มี */
 export function optionsOf(x: unknown): FieldOptions {

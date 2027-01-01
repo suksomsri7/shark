@@ -68,6 +68,8 @@ function rig() {
     where: () => s.data.columns.map((c) => `${c.id}:${c.cards.map((x) => x.id).join("")}`).join(" "),
   };
 }
+/** เซิร์ฟเวอร์จำลองนี้ไม่ส่งรุ่น ⇒ แก้ชื่อการ์ดต้องอ่านก่อนเขียน (K7i R3 N2): ตอบการอ่านนั้น */
+const readFirst = async (r, p = page()) => { eq(r.calls.some((x) => x.kind === "update" && x.open), false, "ยังไม่เขียนก่อนอ่าน"); const c = r.calls.filter((x) => x.kind === "open" && x.open).at(-1); if (!c) throw new Error("ไม่อ่านก่อนเขียน"); c.open = false; c.ok(p); await flush(); };
 const results = [];
 const eq = (got, want, what) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`${what}: ได้ ${a} ควรเป็น ${b}`); };
 async function test(name, fn) {
@@ -86,7 +88,7 @@ async function test(name, fn) {
 await test("ผลโหลดเก่ามาหลังบันทึกสำเร็จ: ห้ามทับ และโหลดใหม่เอง", async () => {
   const r = rig(); await r.start(page());
   void r.s.load(true); await flush(); // GET ออกไปก่อน
-  r.s.rename("ใหม่"); await flush();
+  r.s.rename("ใหม่"); await flush(); await readFirst(r);
   await r.ok("update");
   await r.ok("open", page()); // คำตอบเก่า ชื่อเดิม
   eq(r.s.data.card.title, "ใหม่", "ชื่อบนจอ");
@@ -104,7 +106,7 @@ await test("ผลโหลดมาระหว่างรอคำตอบ: 
 });
 await test("ถูกปฏิเสธ: คืนค่าเฉพาะรายการนั้น อีกรายการยังอยู่", async () => {
   const r = rig(); await r.start(page());
-  r.s.rename("ใหม่"); r.s.setDue("2026-12-25T00:00:00.000Z"); await flush();
+  r.s.rename("ใหม่"); r.s.setDue("2026-12-25T00:00:00.000Z"); await flush(); await readFirst(r);
   await r.no("update", err(422, "validation"));
   eq([r.s.data.card.title, r.s.data.card.dueAt, r.kinds()], ["T", "2026-12-25T00:00:00.000Z", "failed"], "ถอยเฉพาะชื่อ");
   await r.ok("setDue");
@@ -113,7 +115,7 @@ await test("ถูกปฏิเสธ: คืนค่าเฉพาะรา
 });
 await test("ไม่ได้คำตอบ: ส่งซ้ำ 1 ครั้งคีย์เดิม แล้วถอยพร้อมที่ค้างคิว", async () => {
   const r = rig(); await r.start(page());
-  r.s.rename("ก"); r.s.tick("s1", true); await flush();
+  r.s.rename("ก"); r.s.tick("s1", true); await flush(); await readFirst(r);
   await r.no("update", new Error("Network request failed"));
   await r.no("update", new Error("Network request failed"));
   eq(r.sent("update").map((c) => c.args.at(-1)), ["key1", "key1"], "คีย์");
@@ -126,7 +128,7 @@ await test("403 ขาดสิทธิ์รายข้อ: ปิดเฉ�
   eq([r.s.data.can.label, r.s.data.can.edit, r.s.data.card.labels, r.kinds()], [false, true, [], "denied"], "รายข้อ");
   await r.ok("open", page());
   eq(r.s.data.can.label, false, "โหลดใหม่ยังปิด");
-  r.s.rename("ก"); await flush(); await r.no("update", err(403, "forbidden"));
+  r.s.rename("ก"); await flush(); await readFirst(r); await r.no("update", err(403, "forbidden"));
   eq(Object.values(r.s.data.can).some(Boolean), false, "ปิดหมด");
 });
 await test("ผู้ดูอย่างเดียว: ไม่มีสิทธิ์สักข้อ และเรียกแล้วไม่ส่ง", async () => {
@@ -316,13 +318,13 @@ await test("ก2 รายละเอียด: ไม่แก้ = ไม่�
 });
 await test("ก3 ส่งล้ม: ชื่อ รายละเอียด ขั้นตอน กลับมาครบ รวมที่ค้างคิว และแถบบอกจำนวน", async () => {
   const r = rig(); await r.start(page());
-  r.s.rename("ชื่อใหม่"); r.s.describe("ยาว ๆ"); r.s.addStep("l1", "ข้อใหม่", "S"); await flush();
+  r.s.rename("ชื่อใหม่"); r.s.describe("ยาว ๆ"); r.s.addStep("l1", "ข้อใหม่", "S"); await flush(); await readFirst(r);
   await lost(r, "update");
   const u = r.s.data.unsent;
   eq([u.title.text, u.detail.text, u.steps.map((s) => s.text), r.notices.at(-1).n], ["ชื่อใหม่", "ยาว ๆ", ["ข้อใหม่"], 3], "ของที่คืน");
   eq([r.s.data.card.title, r.s.data.card.text, r.steps()], ["T", "", "a b"], "การ์ดแสดงของจริง");
   await r.ok("open", page());
-  r.s.rename(u.title.text, u.title.was); await flush();
+  r.s.rename(u.title.text, u.title.was); await flush(); await readFirst(r);
   eq(r.s.data.unsent.title, null, "ส่งใหม่แล้วไม่ค้าง"); await r.ok("update");
   eq([r.s.data.card.title, r.s.data.unsent.title], ["ชื่อใหม่", null], "สำเร็จ");
 });
@@ -341,12 +343,12 @@ await test("ก3 ขั้นตอน: ลองใหม่หลังไม�
 });
 await test("ก3 ปิดจอก่อนรู้ผลแล้วล้ม: ข้อความอยู่ในที่เก็บ และบอกจออื่น", async () => {
   const r = rig(); await r.start(page());
-  r.s.rename("ชื่อใหม่"); r.s.setAlive(false); await flush(); await lost(r, "update");
+  r.s.rename("ชื่อใหม่"); r.s.setAlive(false); await flush(); await readFirst(r); await lost(r, "update");
   eq([r.notes.title.text, r.late, r.kinds()], ["ชื่อใหม่", ["T"], ""], "ผล");
 });
 await test("ก3 ถูกปิดสิทธิ์ (403) ระหว่างพิมพ์: ข้อความไม่หาย", async () => {
   const r = rig(); await r.start(page());
-  r.s.rename("ก"); await flush(); await r.no("update", err(403, "forbidden"));
+  r.s.rename("ก"); await flush(); await readFirst(r); await r.no("update", err(403, "forbidden"));
   r.s.describe("ข"); await flush();
   eq([r.s.data.unsent.title.text, r.s.data.unsent.detail.text, r.sent("update").length], ["ก", "ข", 1], "เก็บไว้ ไม่ส่ง");
   r.s.discard("title"); r.s.discard("detail");
@@ -354,7 +356,7 @@ await test("ก3 ถูกปิดสิทธิ์ (403) ระหว่า�
 });
 await test("ก3 พิมพ์ชื่อใหม่ทับระหว่างที่อันเก่าล้ม: ไม่คืนอันเก่า", async () => {
   const r = rig(); await r.start(page());
-  r.s.rename("หนึ่ง"); r.s.rename("สอง"); await flush(); await r.no("update", err(422, "validation"));
+  r.s.rename("หนึ่ง"); r.s.rename("สอง"); await flush(); await readFirst(r); await r.no("update", err(422, "validation")); await readFirst(r);
   eq([r.s.data.unsent.title, r.s.data.card.title], [null, "สอง"], "ผล");
   await r.ok("update"); eq(r.s.data.card.title, "สอง", "สำเร็จ");
 });
