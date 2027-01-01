@@ -190,6 +190,19 @@ export type DueAudience = { asked: string[]; owners: string[]; seats: DueSeat[];
  */
 export const soonKey = (cardId: string, dueAt?: Date): string => `soon:${cardId}:${dueAt?.toISOString() ?? ""}`;
 
+/**
+ * กำหนดส่งปัจจุบันของการ์ดนี้ถูกเตือน "ใกล้ถึงกำหนด" ไปแล้วเมื่อไร (K3s) · `null` = ยัง
+ * `reminderSentAt` = รอบนี้ปิดแล้ว · ยังไม่ปิดแต่มีคนได้ใบแล้ว (การ์ดที่มีแต่ผู้สร้าง/ผู้ติดตาม) = ใบแรกของรอบ
+ */
+export async function soonNoticeAt(tenantId: string, card: { id: string; dueAt: Date | null; reminderSentAt: Date | null }): Promise<Date | null> {
+  if (card.reminderSentAt || !card.dueAt) return card.reminderSentAt;
+  const first = await prisma.kanbanDigestSent.findFirst({ where: { tenantId, periodKey: soonKey(card.id, card.dueAt) }, orderBy: { sentAt: "asc" }, select: { sentAt: true } });
+  return first?.sentAt ?? null;
+}
+
+/** หลักฐาน "คนนี้ได้ใบมอบหมายของใบลูกงานซ้ำแล้ว" (K3v) — ตารางเดียวกับ `soonKey` คนละคำนำหน้า */
+export const assignKey = (cardId: string): string => `assign:${cardId}`;
+
 /** กำหนดส่งเปลี่ยน = รอบใหม่ของทุกคน (เลื่อนออกแล้วเลื่อนกลับวันเดิมก็ต้องได้ใบอีก) */
 export async function forgetSoonNotices(tx: Prisma.TransactionClient, tenantId: string, cardId: string): Promise<void> {
   await tx.kanbanDigestSent.deleteMany({ where: { tenantId, periodKey: { startsWith: soonKey(cardId) } } });
@@ -199,11 +212,11 @@ export async function forgetSoonNotices(tx: Prisma.TransactionClient, tenantId: 
 const SOON_KEEP_MS = 90 * 86_400_000;
 
 /**
- * ล้างหลักฐานใบใกล้ถึงกำหนดที่เก่ากว่า 90 วันของทุกร้าน (K3m L7) — ไม่แตะหลักฐานอีเมลสรุป
+ * ล้างหลักฐานใบใกล้ถึงกำหนด/ใบมอบหมายของงานซ้ำที่เก่ากว่า 90 วันของทุกร้าน (K3m L7) — ไม่แตะหลักฐานอีเมลสรุป
  * K3n L-d: ทีละก้อน (`size` แถว ไม่เกิน `rounds` ก้อน) และไม่เริ่มก้อนใหม่หลัง `until` — ที่เหลือรอบวันถัดไป · `cardIds` = จำกัดเฉพาะการ์ด (ข้อสอบบนฐานร่วม)
  */
 export async function purgeSoonNotices(now: Date, limit: { until: number; size: number; rounds: number }, cardIds?: string[]): Promise<void> {
-  const keys = cardIds ? cardIds.map((id) => soonKey(id)) : ["soon:"];
+  const keys = cardIds ? cardIds.flatMap((id) => [soonKey(id), assignKey(id)]) : ["soon:", "assign:"];
   const where = { sentAt: { lt: new Date(now.getTime() - SOON_KEEP_MS) }, OR: keys.map((k) => ({ periodKey: { startsWith: k } })) };
   for (let i = 0; i < limit.rounds && Date.now() < limit.until; i++) {
     const old = await prisma.kanbanDigestSent.findMany({ where, select: { id: true }, take: limit.size });

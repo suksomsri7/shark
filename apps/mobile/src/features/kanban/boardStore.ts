@@ -46,7 +46,7 @@ export type Notice =
   | { kind: "undoGone" }
   | { kind: "added"; col: string }
   /** คำสั่งครั้งก่อนที่ไม่ได้คำตอบสร้างใบนี้ไว้แล้ว ครั้งนี้ไม่ได้สร้างอะไร (ใบนั้นอาจถูกย้ายหรือเก็บไปแล้ว) */
-  | { kind: "addedBefore" }
+  | { kind: "addedBefore"; /** ไม่ได้มาจากแม่แบบ */ plain?: true }
   | { kind: "columnGone"; col: string; undo: Undo }
   | { kind: "columnBack" }
   | { kind: "columnAdded"; col: string }
@@ -125,7 +125,8 @@ export type StoreDeps = {
     move(cardId: string, toColumnId: string, anchors: Anchors, key: string): Promise<{ placedAt?: "between" | "end"; undoToken?: string | null }>;
     /** op undo (เซิร์ฟเวอร์ K3f: การย้ายใบเดียว · ทั้งชุด) */
     undo?(token: string, key: string): Promise<Partial<ManyResult>>;
-    create(columnId: string, title: string, key: string): Promise<KbCard>;
+    /** `replayed` = คำตอบเดิมของคีย์นี้ */
+    create(columnId: string, title: string, key: string): Promise<KbCard & { replayed?: true }>;
     /** op cards.createFromTemplate · title ไม่ส่ง = ชื่อในแม่แบบ */
     fromTemplate?(templateId: string, columnId: string, title: string | undefined, key: string): Promise<{ card: KbCard; /** เซิร์ฟเวอร์ตอบผลเดิมของคีย์นี้ ไม่ได้สร้างใหม่ */ replayed: boolean }>;
     /** เมนูของบอร์ด (K5c) — ไม่มี = ไม่มีเมนู */
@@ -198,6 +199,8 @@ export class BoardStore {
   private made = new Map<string, string | null>();
   /** สร้างจากแม่แบบแล้วไม่ได้คำตอบ: แม่แบบ+คอลัมน์+ชื่อเดิม = คีย์เดิม (แบบแผน addAttempt) ไม่งั้นลองใหม่แล้วได้สองใบ */
   private tplKeys = new Map<string, { key: string; at: number }>();
+  /** คีย์ของการเพิ่มการ์ดธรรมดาที่เคยส่งแล้ว (แผ่นใช้คีย์เดิมเมื่อไม่รู้ผลครั้งก่อน — net.ts addAttempt) */
+  private tried = new Set<string>();
   /** โหลดบอร์ดสำเร็จครั้งล่าสุด */
   private seenAt = 0;
   private temp = 0;
@@ -918,10 +921,18 @@ export class BoardStore {
   async addCard(columnId: string, title: string, key: string): Promise<void> {
     if (!this.data?.can.create) return;
     this.begin();
+    const again = this.tried.has(key);
+    this.tried.add(key);
     try {
-      const card = await this.deps.api.create(columnId, title, key);
+      const { replayed, ...card } = await this.deps.api.create(columnId, title, key);
       if (this.pending > 1) this.stale = true; // มีการย้ายคาบเกี่ยว ลำดับจริงอาจต่างจากที่เดา
-      if (!locate(this.base, card.id)) this.base = this.base.map((x) => (x.id === columnId ? { ...x, cards: [...x.cards, card] } : x));
+      // ครั้งก่อนลงไปแล้วแต่คำตอบหาย: ครั้งนี้ไม่ได้สร้างอะไร และใบนั้นอาจถูกย้ายหรือเก็บไปแล้ว ⇒ ไม่วางลงจอเอง ตามบอร์ดของจริง
+      if (locate(this.base, card.id) || (again && replayed)) {
+        this.stale = true;
+        this.whenIdle(() => this.deps.onNotice({ kind: "addedBefore", plain: true }));
+        return;
+      }
+      this.base = this.base.map((x) => (x.id === columnId ? { ...x, cards: [...x.cards, card] } : x));
       this.sync();
       this.whenIdle(() => this.deps.onNotice({ kind: "added", col: this.data?.columns.find((x) => x.id === columnId)?.name ?? "" }));
     } catch (e) {

@@ -10,7 +10,7 @@ import { ErrorLine, useSubmit } from "./boardSheets";
 import { H2 } from "./cardSheets";
 import { FIELD_KINDS, FIELD_NAME_MAX, KIND_KEY, typedChoices, UNIT_MAX, type FieldKind, type FieldOptions } from "./fieldValue";
 import { PickChip, PickChips } from "./planRows";
-import { FieldClashError, mergeChoices, sameName, type SetData, type SetField } from "./settingsStore";
+import { FieldClashError, mergeChoices, NameClashError, sameName, type SetData, type SetField } from "./settingsStore";
 import { useKbT } from "./strings";
 import { CtaButton, useSheetPad } from "./ui";
 import type { SettingsCtl } from "./useSettings";
@@ -46,9 +46,8 @@ export function FieldForm({ ctl, d, field, draft, onClose, onDrop }: { draft?: F
     setBad(null);
     void run(async () => {
       if (!field) return kind && ctl.store.addField({ name: n, kind, ...(options ? { options } : {}), show });
-      const same = JSON.stringify(options) === JSON.stringify(was?.options);
       try {
-        await ctl.store.editField(field.id, { name: n === was?.name ? field.name : n, ...(options && !same ? { options } : {}), show: show === was?.show ? field.show : show }, was?.options);
+        await ctl.store.editField(field.id, { name: n, ...(options ? { options } : {}), show }, was);
       } catch (e) {
         if (e instanceof FieldClashError && was) {
           // รวมของเขากับของเราให้ดูก่อน กดบันทึกอีกครั้งจึงส่ง
@@ -56,7 +55,7 @@ export function FieldForm({ ctl, d, field, draft, onClose, onDrop }: { draft?: F
           if (unit.trim() === (was.options.unit ?? "")) setUnit(e.latest.unit ?? "");
           setWas({ ...was, options: e.latest });
           setBad(t("fieldClash"));
-        }
+        } else if (e instanceof NameClashError && was) setWas({ ...was, name: e.latest.name }); // เห็นชื่อของเขาแล้ว กดอีกครั้ง = ใช้ของเรา
         throw e;
       }
     }, () => {});

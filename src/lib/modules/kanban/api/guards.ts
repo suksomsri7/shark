@@ -4,6 +4,7 @@ import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { KanbanBoardArchivedError, KanbanNotFoundError } from "../access";
 import { HrCheckFailedError } from "../hr-cards";
 import { assertCardRole } from "../members";
+import { FieldChangedError } from "../content-version";
 import { KANBAN_DENY_TH, kanbanCtxOf } from "./actor";
 
 /**
@@ -28,6 +29,16 @@ export async function hideNotFound<T>(messageTh: string, run: () => Promise<T>):
   } catch (e) {
     if (e instanceof KanbanNotFoundError) throw new KanbanNotFoundError(messageTh);
     throw e;
+  }
+}
+
+/** ช่องข้อมูลถูกแก้หลังอ่าน (K3s) → 409 พร้อมค่าล่าสุดใน `details` · ยังไม่เขียนอะไร (`details` ของคำสั่งเขียนยังไม่ถึงผู้เรียก — ดู `boardOpenOrRetry`) */
+export async function staleFieldOr409<T>(hintTh: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!(e instanceof FieldChangedError)) throw e;
+    throw nothingWritten(new ApiError(409, "state_conflict", e.message, "Someone changed this field since you read it. Nothing was written. `details` holds the current values.", hintTh, Object.entries(e.latest).map(([path, message]) => ({ path, message }))));
   }
 }
 
