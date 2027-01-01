@@ -25,6 +25,7 @@ import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
+import { lockMembersForMerge } from "./alive";
 import { actorScopeWhere, inOwnBranches, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
@@ -1780,12 +1781,17 @@ async function doMerge(
   await assertEditable(ctx, actor, merge);
 
   const pointSystemId = await pointSystemOf(ctx);
-  const mergeBalance = pointSystemId ? await point.getBalance(pointSystemId, merge.id) : 0;
+  let mergeBalance = 0;
 
   // `await import` ด้วยเหตุผลเดียวกับ `mergeProgress` ข้างล่าง (วงกลมตอนโหลดโมดูล)
   const { lockStampsForMerge } = await import("@/lib/modules/stamp");
   await prisma.$transaction(
     async (tx) => {
+      // ของจากบิลที่คิวกำลังให้อยู่ต้องลงให้เสร็จก่อน แล้วค่อยอ่านยอดที่จะโอน (อ่านก่อนล็อก = แต้มที่เพิ่งได้ค้างในบัญชีที่ถูกรวม)
+      await lockMembersForMerge(tx, ctx.tenantId, [keep.id, merge.id]);
+      if (pointSystemId) {
+        mergeBalance = (await tx.pointBalance.findUnique({ where: { systemId_customerId: { systemId: pointSystemId, customerId: merge.id } }, select: { balance: true } }))?.balance ?? 0;
+      }
       await lockStampsForMerge(ctx, { keepId: keep.id, mergeId: merge.id }, tx); // 🔴 ก่อนแตะแถวสมาชิก/แต้ม — ลำดับล็อกเดียวกับการประทับ (stamp/service.ts `lockHolder`)
 
       // (1) ค่าฟิลด์ที่คนเลือกให้ใช้ของฝั่ง B

@@ -562,6 +562,8 @@ export type EvaluateInput = {
   trigger: "SIGNUP" | "PURCHASE";
   saleId?: string | null;
   netSatang?: number | null;
+  /** รหัสสมาชิกที่อยู่บนบิล เมื่อไม่ใช่รหัสของเพื่อนคนนี้ตรง ๆ (บิลผูกบัญชีเก่าที่ถูกรวมเข้าคนนี้ — ผู้เรียกเดินสายมาแล้ว) */
+  billMemberId?: string | null;
 };
 
 /**
@@ -605,7 +607,7 @@ export async function evaluateConversion(ctx: MemberCtx, input: EvaluateInput): 
     const saleId = input.saleId ? String(input.saleId) : null;
     if (saleId) {
       const sale = await prisma.posSale.findFirst({
-        where: { id: saleId, tenantId: ctx.tenantId, memberId: input.refereeCustomerId },
+        where: { id: saleId, tenantId: ctx.tenantId, memberId: input.billMemberId ?? input.refereeCustomerId },
         select: { status: true, grandTotalSatang: true },
       });
       if (!sale || sale.status !== "PAID") {
@@ -1097,11 +1099,11 @@ export async function onMemberCreatedEvent(evt: { tenantId: string; systemId: st
 }
 
 /** คิว `pos.sale.paid` (ผ่าน `member-bridges.ts`) → บิลของเพื่อนที่ยังรอแปลง */
-export async function onSalePaid(ctx: MemberCtx, input: { customerId: string; saleId: string }): Promise<EvaluateResult | null> {
+export async function onSalePaid(ctx: MemberCtx, input: { customerId: string; saleId: string; billMemberId?: string | null }): Promise<EvaluateResult | null> {
   const waiting = await prisma.referral.findFirst({
     where: { tenantId: ctx.tenantId, refereeCustomerId: input.customerId, status: { in: ["PENDING", "CONVERTED"] } },
     select: { id: true },
   });
   if (!waiting) return null; // สมาชิกส่วนใหญ่ไม่ได้มาจากการแนะนำ — จบใน 1 คำสั่ง
-  return evaluateConversion(ctx, { refereeCustomerId: input.customerId, trigger: "PURCHASE", saleId: input.saleId });
+  return evaluateConversion(ctx, { refereeCustomerId: input.customerId, trigger: "PURCHASE", saleId: input.saleId, billMemberId: input.billMemberId });
 }
