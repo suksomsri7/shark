@@ -280,7 +280,7 @@ const BOARD_IN = "src/lib/platform/kanban-email-in.ts";
 // baselines pinned 19 Sep 2569 on 02ba30bc (identical on shark-crm / shark-crm-c20) — v1 surfaces that C2.5 must NOT change
 const SHA_MEMBER_PIXEL = "e9ea7b94fe067a828d9d0c84d8e840baf54cf88b6a145651c2ec9326e89f97aa";
 const SHA_BOARD_IN = "65cdbcd55ef48dbc7352bd70a82d6f10c4c926f074b5d331bc1adaf4eece0504"; // ORACLE-EDIT C5.5-fix5: kanban-email-in.ts changes = header caps at the top of ingestInboundEmail (capInboundEnvelope) + linear From parser (firstAngleAddr ≡ /<([^>]+)>/), +8/−3 · before: 1405870825b2e9f1… (C5.5-fix2 A9 ciEquals)
-const SHA_CORE_SENDEMAIL_FN = "66316328743f8dd4ad3802be6cd111181f9ff35f8a1dda57d05cc0eea4e5b714";
+const SHA_CORE_SENDEMAIL_FN = "ce9402249f8f0eb4ad947dd87b29b76ae174f03dae53977c0d770afd72a0bac8";
 const SAN_FIXTURES = [
   `<p onclick="x()">สวัสดี <b>ครับ</b><img src="https://t.example/p.gif" onerror="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)">x</a><a href="https://ok.example/a?b=1">ok</a></p>`,
   `<div style="color:red"><h1>หัว</h1><iframe src="https://e.example"></iframe><ul><li>1</li></ul></div>`,

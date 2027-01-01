@@ -6,7 +6,8 @@ import { assertCan, type MembershipCtx } from "@/lib/core/rbac";
 import { aiEnabled, latestConversation, listMessages, sendMessage, type Clarify } from "./service";
 import { aiMemberActor } from "./actor";
 import { executeProposal, executeProposalBatch, listPendingProposals, rejectProposal } from "./proposals";
-import { toPending, toPlanSteps } from "./pending-view"; // H2 ◂
+import { toPending, toPendingPlan } from "./pending-view"; // H2 ◂
+import { planConfirmAgainTh, type ConfirmKind } from "./confirm-text";
 import type * as View from "./pending-view"; // H2 ◂
 import { executePlan, listPendingPlans, rejectPlan } from "./plans";
 import { recordFeedback, type FeedbackRating } from "./feedback";
@@ -133,7 +134,7 @@ export async function loadAiChatAction(): Promise<AiChatState> {
     conversationId: conv?.id ?? null,
     messages: messages.map((m) => ({ id: m.id, role: m.role, content: m.content })),
     pendingProposals: pending.map(toPending),
-    pendingPlans: await Promise.all(plans.map(async (p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: await toPlanSteps(ctx.tenantId, p.stepsJson) }))),
+    pendingPlans: await Promise.all(plans.map((p) => toPendingPlan(ctx.tenantId, p))),
   };
 }
 
@@ -143,7 +144,7 @@ export async function loadPlansAction(conversationId: string): Promise<PendingPl
   assertAiCan(auth, "ai.chat.send");
   const ctx = convCtxOf(auth);
   const plans = await listPendingPlans(ctx, conversationId);
-  return await Promise.all(plans.map(async (p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: await toPlanSteps(ctx.tenantId, p.stepsJson) })));
+  return await Promise.all(plans.map((p) => toPendingPlan(ctx.tenantId, p)));
 }
 
 /** ดึงข้อเสนอที่รอยืนยันของบทสนทนา (refresh หลังส่งข้อความทุกครั้ง — LLM อาจสร้างใหม่) */
@@ -155,7 +156,7 @@ export async function listPendingProposalsAction(conversationId: string): Promis
 }
 
 /** `closed` = ไม่สำเร็จและใบ/แผนไม่ได้รออยู่แล้ว (ทำไปแล้ว · หมดอายุ · ล้มเหลว) ⇒ หน้าจอเอาการ์ดออก · ไม่มีช่องนี้ = ยังรออยู่ */
-export type ProposalResult = { ok: boolean; note: string; closed?: true; /** H2-R1 (L3) ▸ เปิดร้านอื่นอยู่ — หน้าจอห้ามโหลดใหม่ (จะกลายเป็นรายการของอีกร้าน) */ wrongShop?: true; needsSecondConfirm?: boolean; needsAck?: boolean; warnings?: PendingFence["warnings"] };
+export type ProposalResult = { ok: boolean; note: string; closed?: true; /** H2-R1 (L3) ▸ เปิดร้านอื่นอยู่ — หน้าจอห้ามโหลดใหม่ (จะกลายเป็นรายการของอีกร้าน) */ wrongShop?: true; needsSecondConfirm?: boolean; confirmKind?: ConfirmKind; needsAck?: boolean; warnings?: PendingFence["warnings"] };
 
 /** H2-R1 (L3) ▸ หน้าส่งร้านของการ์ดมาด้วย (`tenantId`): สลับร้านในอีกแท็บแล้ว = บอกให้สลับกลับ การ์ดไม่หาย (ไม่ส่ง closed) · ไม่ส่ง = เดิม · ใช้เทียบเท่านั้น ไม่ใช้เป็นขอบเขต ◂ */
 const wrongShop = (auth: Awaited<ReturnType<typeof requireTenant>>, tenantId: string | undefined): { ok: false; note: string; wrongShop: true } | null =>
@@ -264,7 +265,7 @@ export async function confirmPlanAction(
     const res = await executePlan(membershipOf(auth), ctx, planId, { confirm2x: opts?.confirm2x, userId: auth.user.id });
     if (res.doneCount && res.doneCount > 0) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep ◂
     if (res.needsSecondConfirm) {
-      return { ok: false, needsSecondConfirm: true, note: "แผนนี้มีรายการลบ/ยกเลิกถาวร ต้องยืนยันอีกครั้งก่อนทำจริง" };
+      return { ok: false, needsSecondConfirm: true, note: planConfirmAgainTh(res) };
     }
     if (res.ok) {
       return { ok: true, doneCount: res.doneCount, note: `ทำครบทั้ง ${res.doneCount} ขั้นเรียบร้อยแล้ว` };

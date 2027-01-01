@@ -19,7 +19,7 @@ import { Keyboard, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
 import { Icon, SysBadge } from "@/src/components/airy";
 import { ApiError } from "@/src/api/client";
-import { needsFullCard, type ApprovalItem, type ApproveRes, type LoadedFull, type ProposalItem, type RejectBody } from "@/src/api/secretary";
+import { confirmKindOf, needsFullCard, type ApprovalItem, type ApproveRes, type LoadedFull, type ProposalItem, type RejectBody } from "@/src/api/secretary";
 import { useT } from "@/src/i18n";
 import { useOwnAi } from "@/src/lib/own-ai";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
@@ -74,7 +74,7 @@ const errText = (e: unknown, fallback: string) => (e instanceof ApiError && e.de
 /** สถานะที่แปลว่ารายการเปลี่ยนไปแล้ว (ไม่พบ/ไม่ PENDING/หมดอายุ) ⇒ โหลดใหม่ */
 const stale = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 409 || e.status === 410);
 /** ข้อความกลางของ executeProposal ตอนขอยืนยันครั้งที่ 2 — ซ้ำกับหัวชีตแล้ว ไม่ต้องแสดง */
-const GENERIC_2X_NOTES: ReadonlySet<string> = new Set(["ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร", "ต้องยืนยันอีกครั้งเพื่อดำเนินการ"]);
+const GENERIC_2X_NOTES: ReadonlySet<string> = new Set(["ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร", "ต้องยืนยันอีกครั้งเพื่อดำเนินการ", "ขอยืนยันอีกครั้ง: จะส่งถึงลูกค้าจริง"]);
 
 /** การ์ดยาวในห้อง: ย่อเท่านี้บรรทัด แล้วแตะเพื่อเปิดใบเต็ม (อนุมัติได้จากใบเต็มเท่านั้น) */
 const LONG_PREVIEW_LINES = 8;
@@ -168,7 +168,8 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
         if (!r.ok && r.needsSecondConfirm && !confirm2x) {
           readSeq.current++;
           Keyboard.dismiss();
-          setOpen({ kind: "confirm2x", item, note: r.note && !GENERIC_2X_NOTES.has(r.note) ? r.note : null });
+          // ประเภทล่าสุดจากคำตอบของเซิร์ฟเวอร์ก่อน (รายการที่โหลดไว้อาจไม่มีช่องนี้)
+          setOpen({ kind: "confirm2x", item: { ...item, confirmKind: confirmKindOf(r.confirmKind) ?? item.confirmKind }, note: r.note && !GENERIC_2X_NOTES.has(r.note) ? r.note : null });
           return;
         }
         if (!r.ok && r.needsFullView && !seen) {
@@ -372,12 +373,15 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
 /** ป้ายชั้นความเสี่ยงของการ์ด: "รออนุมัติ · เงิน + ส่งถึงลูกค้า" (+ "· แก้แล้ว") */
 function tagOf(t: ReturnType<typeof useT>, item: ApprovalItem, approver: string | null): string {
   const cls: string[] = [];
+  const send = item.destructive && item.confirmKind === "send";
   if (item.type === "proposal") {
     if (item.money) cls.push(t("sec.room.ap.cls.money"));
-    if (item.customerFacing) cls.push(t("sec.room.ap.cls.customer"));
+    if (item.customerFacing && !send) cls.push(t("sec.room.ap.cls.customer"));
     if (item.piiExport) cls.push(t("sec.room.ap.cls.pii"));
   }
-  if (item.destructive) cls.push(t(item.type === "proposal" && isNeutralTwoStep(item.kind) ? "sec.room.ap.cls.twoStep" : "sec.room.ap.cls.destructive"));
+  if (send) cls.push(t("sec.room.ap.cls.customer"), t("sec.room.ap.cls.twoStep"));
+  else if (item.destructive) cls.push(t(item.confirmKind === "important" || (item.type === "proposal" && isNeutralTwoStep(item.kind)) ? "sec.room.ap.cls.twoStep" : "sec.room.ap.cls.destructive"));
+  if (item.type === "plan" && item.alsoSends) cls.push(t("sec.room.ap.cls.customer"));
   const parts = [approver ? t("sec.room.ap.pendingBy", { who: approver }) : t("sec.room.ap.pending"), ...(cls.length ? [cls.join(" + ")] : []), ...(item.type === "proposal" && item.edited ? [t("sec.room.ap.edited")] : [])];
   return parts.join(" · ");
 }
@@ -403,7 +407,7 @@ export function ApprovalCard({ item, flow, showPolicy = false, approver = null }
   const head = item.type === "proposal" ? kindLabel(t, item.kind, item.module, item.kindLabel) : item.title || (item.steps.length > 0 ? t("sec.room.ap.plan", { n: item.steps.length }) : t("sec.inbox.plan")); // (g) ไม่โชว์ "แผน 0 ขั้น"
   const origin = item.type === "proposal" ? originText(t, item.origin) : null;
   const long = needsFullCard(item);
-  const approveLabel = long ? t("sec.full.readApprove") : item.type === "plan" ? t("sec.room.ap.approvePlan") : item.customerFacing ? t("sec.room.ap.approveSend") : t("sec.room.ap.approve");
+  const approveLabel = long ? t("sec.full.readApprove") : item.type === "plan" ? t("sec.room.ap.approvePlan") : item.customerFacing || (item.destructive && item.confirmKind === "send") ? t("sec.room.ap.approveSend") : t("sec.room.ap.approve");
   const tag = useMemo(() => tagOf(t, item, approver), [t, item, approver]);
   const fields = flow.editedOf(item);
   const blocked = !item.canApprove;

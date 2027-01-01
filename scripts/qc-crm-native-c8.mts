@@ -188,6 +188,9 @@ try {
   await ((await import("@/lib/modules/crm/consents" as string)) as Any).set(cx(), act("boss"), id.mail!.contact, { channel: "EMAIL", granted: true, source: "STAFF" }); // ร้านไม่ส่งถึงคนที่ยังไม่ยินยอม
   const mail = await EM.sendEmail(cx("mail"), act("mail"), { contactId: id.mail!.contact, subject: `เรื่อง ${rand}`, bodyHtml: "<p>สวัสดี</p>" }, { transport: async () => ({ ok: true, id: `x-${rand}` }) });
   threadKey = mail.threadKey as string;
+  // C12: new mail no longer stores a staff e-mail as the sender name — put the row back to what mail sent BEFORE C12 looks like,
+  //      so R1.3/R1.4 keep proving that the API hides it on the mail that is already in the shop's history.
+  await P.crmEmailMessage.update({ where: { id: mail.emailId }, data: { fromName: MAIL.mail } });
   {
     const base = await P.crmEmailMessage.findUnique({ where: { id: mail.emailId } });
     const copy = async (x: Any) => { const { id: _i, createdAt: _c, ...r } = base; const n = ++seq; await P.crmEmailMessage.create({ data: { ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null)), messageId: `<${TAG}-${n}@x>`, trackTokenHash: `${TAG}-m${n}`, ...x } }); };

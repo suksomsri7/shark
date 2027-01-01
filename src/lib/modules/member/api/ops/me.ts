@@ -24,6 +24,7 @@ import { memberActorOf, memberCtxOf } from "../actor";
 import { giftCardCtx, loyaltyCtx, memberScopedCtx, pointCtx, rewardCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { getWallet } from "../../wallet";
 import * as me from "../../me";
 import { HISTORY_KIND_KEYS, type HistoryKindKey } from "../../history-kinds";
@@ -298,7 +299,7 @@ const meHistory = defineMemberOp({
   kind: "read",
   action: "member.customer.read",
   summary:
-    "The signed-in customer's own timeline, newest first: purchases, bookings, tier changes, points and rewards, reviews and referrals. Staff-only entries (chat, internal documents, tasks, profile notes) and staff names are left out. Page with `cursor`.",
+    "The signed-in customer's own timeline, newest first: purchases, bookings, tier changes, points and rewards, reviews and referrals. Staff-only entries (chat, internal documents, tasks, profile notes) and the names of the staff who recorded an entry are left out; an appointment line may name the person who served the customer, as the public booking page does. Page with `cursor`.",
   label: "ประวัติของฉัน",
   input: z
     .object({
@@ -316,6 +317,7 @@ const meHistory = defineMemberOp({
       kind: kind ?? "all",
       take: input.take ?? 20,
       cursor: input.cursor ?? null,
+      staffName: shownStaffName,
     });
     const items = res.items
       .filter((h) => CUSTOMER_HISTORY_KINDS.includes(h.kind))
