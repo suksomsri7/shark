@@ -205,7 +205,7 @@ try {
     await P.customer.update({ where: { id: c }, data: { partyId: tenantParty } });
     const roomTypeId = (await P.hotelRoomType.create({ data: { tenantId: T, unitId: UA, name: "มาตรฐาน", rentMode: "MONTHLY" } })).id as string;
     const roomId = (await P.hotelRoom.create({ data: { tenantId: T, unitId: UA, roomTypeId, number: "101" } })).id as string;
-    await P.dormLease.create({ data: { tenantId: T, unitId: UA, roomId, partyId: tenantParty, startDate: new Date("2027-01-01T00:00:00Z"), rentSatang: 450_000 } });
+    await P.dormLease.create({ data: { tenantId: T, unitId: UA, roomId, partyId: tenantParty, status: "ACTIVE", startDate: new Date("2027-01-01T00:00:00Z"), rentSatang: 450_000 } });
     await PV.eraseMember(ctx, c);
     const lessee = await P.party.findUnique({ where: { id: tenantParty } });
     chk("2.5", "[บั๊กที่รู้แล้ว] สมาชิกที่เป็นผู้เช่าหอถูกลบ → ชื่อ/เบอร์ของผู้เช่าถูกล้างทั้งที่สัญญายังใช้อยู่", lessee.name === ERASED && lessee.phone === null, "ถูกล้าง", [lessee.name, lessee.phone], "MINOR");
@@ -389,7 +389,7 @@ try {
     await VIS.setSeesAllBranches(ctx, owner, true);
     const snap = async (ids: string[]) => {
       const where = { customerId: { in: ids } };
-      return JSON.stringify([await P.customer.findMany({ where: { id: { in: ids } }, orderBy: { id: "asc" } }), await P.memberConsent.findMany({ where, orderBy: { id: "asc" } }), await P.memberActivity.count({ where }), await P.auditLog.count({ where: { tenantId: T, targetId: { in: ids } } }), await P.outboxEvent.count({ where: { tenantId: T } })]);
+      return JSON.stringify([await P.customer.findMany({ where: { id: { in: ids } }, orderBy: { id: "asc" } }), await P.memberConsent.findMany({ where, orderBy: { id: "asc" } }), await P.memberActivity.count({ where }), await P.auditLog.count({ where: { tenantId: T, targetId: { in: ids } } }), await P.outboxEvent.count({ where: { tenantId: T } })], (_k, v) => (typeof v === "bigint" ? String(v) : v)); // แถวลูกค้ามีคอลัมน์ BigInt
     };
     const before = await snap([far, visit]);
     const no = [await edit(mgrA, far, { name: "ข้าม", marketingConsent: false }), await edit(mgrA, visit, { name: "ข้าม", marketingConsent: false }), await edit(mgrA, `c${rand}ghost`, { name: "ข้าม" })];
