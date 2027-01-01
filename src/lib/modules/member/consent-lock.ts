@@ -95,14 +95,29 @@ export async function notYetQuitOf(tx: Tx, scope: { tenantId: string; systemId: 
 
 const CRM_CONTACTS_MAX = 2_000;
 
+/** ตัวตนกลาง (Party) ของลูกค้าเหล่านี้ + ทุกตัวที่รวมเป็นรายเดียวกัน (ขึ้นไปถึงตัวปลายทาง แล้วลงทุกทอด) — การรวม Party ไม่ย้าย `partyId` ที่โมดูลอื่นเก็บไว้ */
+async function samePartiesOf(tx: Tx, tenantId: string, customerIds: string[]): Promise<string[]> {
+  const mine = await tx.customer.findMany({ where: { tenantId, id: { in: customerIds }, partyId: { not: null } }, select: { partyId: true } });
+  const ids = new Set(mine.map((c) => c.partyId!));
+  for (let frontier = [...ids]; frontier.length > 0 && ids.size <= CRM_CONTACTS_MAX; ) {
+    const near = await tx.party.findMany({ where: { tenantId, OR: [{ id: { in: frontier } }, { mergedIntoId: { in: frontier } }] }, select: { id: true, mergedIntoId: true } });
+    frontier = [...new Set(near.flatMap((p) => (p.mergedIntoId ? [p.id, p.mergedIntoId] : [p.id])))].filter((id) => !ids.has(id));
+    for (const id of frontier) ids.add(id);
+  }
+  return [...ids];
+}
+
 /**
- * ช่องทางที่ฝั่ง CRM มีบันทึกว่าลูกค้าคนนี้ไม่รับ (ธงขอไม่รับ · บันทึกรายช่องทางล่าสุด) ของผู้ติดต่อที่ผูกกับสมาชิกเหล่านี้ — ใช้ตอนรวมสมาชิกเท่านั้น
+ * ช่องทางที่ฝั่ง CRM มีบันทึกว่าลูกค้าคนนี้ไม่รับ (ธงขอไม่รับ · บันทึกรายช่องทางล่าสุด) ของผู้ติดต่อที่เป็นคนเดียวกัน: ผูกสมาชิกไว้ หรือ Party เดียวกัน (นิยามเดียวกับการเชื่อมต่อในหน้า 360) — ใช้ตอนรวมสมาชิกเท่านั้น
  * เหตุที่ต้องถาม: CRM ข้าม `setConsent` เมื่อแถวสมาชิกเป็น false อยู่แล้ว ⇒ การขอไม่รับจริงไม่ถึงแถว "ไม่ติ๊กตอนสมัคร" (ดู CONSENT-LOCK-FOR-CRM.md)
  * 🔴 อ่านตาราง CRM ตรงแบบอ่านอย่างเดียว (วิธีเดียวกับ `segments.ts`/`profile.ts`): facade ของ CRM ต้องมีผู้กดและตรวจการมองเห็นผู้ติดต่อ — คนที่กดรวมมองไม่เห็นผู้ติดต่อ = พลาดการขอไม่รับ
  */
 export async function crmRefusedOf(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<(channel: string) => boolean> {
   const pick = { id: true, marketingOptOut: true, emailOptOut: true } as const;
-  const contacts = await tx.crmContact.findMany({ where: { tenantId: scope.tenantId, memberCustomerId: { in: await mergedInto(tx, scope, customerId) } }, select: pick });
+  const ids = await mergedInto(tx, scope, customerId);
+  const partyIds = await samePartiesOf(tx, scope.tenantId, ids);
+  if (partyIds.length > CRM_CONTACTS_MAX) return () => true;
+  const contacts = await tx.crmContact.findMany({ where: { tenantId: scope.tenantId, OR: [{ memberCustomerId: { in: ids } }, { partyId: { in: partyIds } }] }, select: pick });
   // ผู้ติดต่อที่ถูกรวมเข้ามาทุกทอด: CRM ไม่ย้ายแถวความยินยอมและไม่ผูกสมาชิกให้คนที่ถูกรวม — การขอไม่รับของเขาอยู่ที่แถวเดิมเท่านั้น
   const seen = new Set(contacts.map((c) => c.id));
   for (let frontier = [...seen]; frontier.length > 0; ) {

@@ -1910,59 +1910,69 @@ async function mergeOnce(
         data: { customerId: keep.id, linkedBy: "MERGE" },
       });
       const mergeConsents = await tx.memberConsent.findMany({ where: { tenantId: ctx.tenantId, customerId: merge.id } });
-      const [keepUnticked, mergeUnticked] = mergeConsents.length ? [await signupUntickedOf(tx, ctx, keep.id), await signupUntickedOf(tx, ctx, merge.id)] : [() => false, () => false];
-      const [keepRefused, mergeRefused] = mergeConsents.length ? [await crmRefusedOf(tx, ctx, keep.id), await crmRefusedOf(tx, ctx, merge.id)] : [() => false, () => false];
-      // การขอไม่รับที่มีบันทึกเฉพาะฝั่ง CRM: เวลาในแถวยังเป็นเวลาสมัคร ⇒ ประทับตอนนี้ให้เป็นหลักฐานของสมาชิกเอง (ไม่หายเมื่อฝั่ง CRM เปลี่ยนภายหลัง)
-      // ที่มา STAFF ไม่มีชื่อผู้ทำ (เหมือนที่ CRM ถอนให้เอง) — คงที่มาของฟอร์มสมัครไว้ = อ่านเหมือนลูกค้ากดถอนเอง
+      const [keepUnticked, mergeUnticked] = [await signupUntickedOf(tx, ctx, keep.id), await signupUntickedOf(tx, ctx, merge.id)];
+      const [keepRefused, mergeRefused] = [await crmRefusedOf(tx, ctx, keep.id), await crmRefusedOf(tx, ctx, merge.id)];
+      // ที่มา STAFF ไม่มีชื่อผู้ทำ (เหมือนที่ CRM ถอนให้เอง · ไม่มีค่า CRM ในทะเบียนที่มา) — คงที่มาของฟอร์มสมัครไว้ = อ่านเหมือนลูกค้ากดถอนเอง
       const crmStamp = () => ({ revokedAt: new Date(), source: "STAFF" as const, byUserId: null });
-      const quitAt = (r: { source: string; granted: boolean; revokedAt: Date | null; updatedAt: Date }, unticked: typeof keepUnticked) => (unticked(r) ? new Date() : r.revokedAt ?? r.updatedAt);
+      const crmOff = (channel: string) => keepRefused(channel) || mergeRefused(channel);
+      const keepBefore = new Map((await tx.memberConsent.findMany({ where: { tenantId: ctx.tenantId, customerId: keep.id }, select: { channel: true, granted: true } })).map((r) => [r.channel, r.granted]));
+      const changed = (row: { id: string }, c: { channel: string; granted: boolean; source: string; policyVersion: number | null }) =>
+        emitOutbox(tx, {
+          tenantId: ctx.tenantId,
+          type: "member.consent.changed",
+          idempotencyKey: `member.consent.changed#${row.id}#merge#${merge.id}`,
+          payload: { customerId: keep.id, channel: c.channel, granted: c.granted, source: c.source, policyVersion: c.policyVersion },
+          systemId: ctx.systemId,
+          unitId: keep.homeUnitId,
+        });
       for (const c of mergeConsents) {
         const own = await tx.memberConsent.findFirst({ where: { customerId: keep.id, channel: c.channel } });
         if (own) {
           // มติเจ้าของ 31 ธ.ค.: ฝั่งใด **ถอนจริง** = ไม่ยินยอม · ไม่งั้นฝั่งใดยินยอม = ยินยอม · ไม่ติ๊กตอนสมัคร/ไม่เคยมีแถว ไม่นับเป็นการถอน
           const cReal = !c.granted && !mergeUnticked(c);
           const ownReal = !own.granted && !keepUnticked(own);
-          const cQuit = cReal || (!c.granted && mergeRefused(c.channel));
-          const ownQuit = ownReal || (!own.granted && keepRefused(own.channel));
-          if (c.granted !== own.granted) {
-            const yes = c.granted ? c : own;
-            const no = c.granted ? own : c;
-            if (cQuit || ownQuit) refused.push({ channel: c.channel, from: c.granted ? keep.id : merge.id, source: (c.granted ? ownReal : cReal) ? no.source : "STAFF", revokedAt: quitAt(no, c.granted ? keepUnticked : mergeUnticked).toISOString() });
-            else agreed.push({ channel: c.channel, from: c.granted ? merge.id : keep.id, source: yes.source, grantedAt: yes.grantedAt?.toISOString() ?? null });
-          }
-          if (cReal && ownReal) alsoRefused.push({ channel: c.channel, from: merge.id, source: c.source, revokedAt: (c.revokedAt ?? c.updatedAt).toISOString(), byUserId: c.byUserId });
-          // แถวผลรวมใช้หลักฐานของฝั่งที่ชนะ — ถอนจริงทับ "ไม่ติ๊ก" ด้วยแม้ค่าเท่ากัน (ไม่งั้นการรวมครั้งหน้ามองไม่เห็นการถอน)
-          if (!ownReal && (cReal || (!ownQuit && (cQuit || (c.granted && !own.granted))))) {
-            await tx.memberConsent.update({
-              where: { id: own.id },
-              data: {
-                granted: c.granted,
-                grantedAt: c.granted ? c.grantedAt ?? new Date() : null,
-                revokedAt: c.granted ? null : cQuit ? quitAt(c, mergeUnticked) : c.revokedAt,
-                source: c.source,
-                policyVersion: c.policyVersion,
-                byUserId: c.byUserId,
-                ...(cQuit && !cReal ? crmStamp() : {}),
-              },
-            });
+          const quit = cReal || ownReal;
+          // CRM ขอไม่รับและยังไม่มีใครถอนจริง = ไม่ต้องเทียบสองฝั่ง — ประทับเป็นไม่ยินยอมข้างล่าง
+          if (quit || !crmOff(c.channel)) {
             if (c.granted !== own.granted) {
-              await emitOutbox(tx, {
-                tenantId: ctx.tenantId,
-                type: "member.consent.changed",
-                idempotencyKey: `member.consent.changed#${own.id}#merge#${merge.id}`,
-                payload: { customerId: keep.id, channel: c.channel, granted: c.granted, source: c.source, policyVersion: c.policyVersion },
-                systemId: ctx.systemId,
-                unitId: keep.homeUnitId,
+              const yes = c.granted ? c : own;
+              const no = c.granted ? own : c;
+              if (quit) refused.push({ channel: c.channel, from: c.granted ? keep.id : merge.id, source: no.source, revokedAt: (no.revokedAt ?? no.updatedAt).toISOString() });
+              else agreed.push({ channel: c.channel, from: c.granted ? merge.id : keep.id, source: yes.source, grantedAt: yes.grantedAt?.toISOString() ?? null });
+            }
+            if (cReal && ownReal) alsoRefused.push({ channel: c.channel, from: merge.id, source: c.source, revokedAt: (c.revokedAt ?? c.updatedAt).toISOString(), byUserId: c.byUserId });
+            // แถวผลรวมใช้หลักฐานของฝั่งที่ชนะ — ถอนจริงทับ "ไม่ติ๊ก" ด้วยแม้ค่าเท่ากัน (ไม่งั้นการรวมครั้งหน้ามองไม่เห็นการถอน)
+            if (!ownReal && (cReal || (c.granted && !own.granted))) {
+              await tx.memberConsent.update({
+                where: { id: own.id },
+                data: {
+                  granted: c.granted,
+                  grantedAt: c.granted ? c.grantedAt ?? new Date() : null,
+                  revokedAt: c.granted ? null : c.revokedAt ?? c.updatedAt,
+                  source: c.source,
+                  policyVersion: c.policyVersion,
+                  byUserId: c.byUserId,
+                },
               });
+              if (c.granted !== own.granted) await changed(own, c);
             }
           }
-          if (ownQuit && !ownReal && !cReal) await tx.memberConsent.update({ where: { id: own.id }, data: crmStamp() });
           await tx.memberConsent.delete({ where: { id: c.id } });
         } else {
-          await tx.memberConsent.update({ where: { id: c.id }, data: { customerId: keep.id, ...(mergeUnticked(c) && mergeRefused(c.channel) ? crmStamp() : {}) } });
+          await tx.memberConsent.update({ where: { id: c.id }, data: { customerId: keep.id } });
         }
       }
-      if (mergeConsents.some((c) => LEGACY_CONSENT_CHANNELS.includes(c.channel))) await syncMarketingFlag(tx, keep.id, new Date());
+      // CRM มีบันทึกว่าคนใดคนหนึ่งไม่รับช่องนี้ = ผลรวมไม่ยินยอม แม้ฝั่งนั้นไม่เคยมีแถวสมาชิก · ไม่มีแถวทั้งสองฝั่ง = ไม่สร้าง (ไม่มีความยินยอมให้ปิด)
+      const kept = await tx.memberConsent.findMany({ where: { tenantId: ctx.tenantId, customerId: keep.id } });
+      for (const r of kept) {
+        const real = !r.granted && !keepUnticked(r) && !mergeUnticked(r);
+        if (real || !crmOff(r.channel)) continue;
+        const stamp = crmStamp();
+        await tx.memberConsent.update({ where: { id: r.id }, data: { granted: false, grantedAt: null, ...stamp } });
+        refused.push({ channel: r.channel, from: keepRefused(r.channel) ? keep.id : merge.id, source: "CRM", revokedAt: stamp.revokedAt.toISOString() });
+        if (keepBefore.get(r.channel) === true) await changed(r, { ...r, granted: false, source: stamp.source });
+      }
+      if (kept.some((c) => LEGACY_CONSENT_CHANNELS.includes(c.channel))) await syncMarketingFlag(tx, keep.id, new Date());
       await tx.memberAddress.updateMany({ where: { tenantId: ctx.tenantId, customerId: merge.id }, data: { customerId: keep.id } });
       await tx.memberActivity.updateMany({ where: { tenantId: ctx.tenantId, customerId: merge.id }, data: { customerId: keep.id } });
       // M3.4 — รีวิวย้ายตามคน (unique ต่อบิล/นัด ไม่ชนกัน) + คิดคะแนนเฉลี่ยของคนที่เก็บไว้ใหม่ในคำสั่งเดียว

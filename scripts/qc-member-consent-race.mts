@@ -694,8 +694,9 @@ try {
     const phone = () => { i += 1; return `06${String(10_000_000 + ((parseInt(rand, 16) + i * 7919) % 89_999_999))}`; };
     const signup = async (rows: Record<string, boolean>): Promise<string> =>
       (await PR.createMember(ctx, owner, { phone: phone(), name: `สมัครสอง ${i}`, source: "LIFF", consents: Object.entries(rows).map(([channel, granted]) => ({ channel, granted, source: "LIFF" })) })).customerId as string;
-    const contactOf = async (memberCustomerId: string | null): Promise<string> => {
-      const r = await CONT.createContact(cx, owner, { firstName: `คู่ค้า ${phone()}`, phone: phone(), sourceKind: "CRM", force: true });
+    const contactOf = async (memberCustomerId: string | null, samePhoneAs?: string): Promise<string> => {
+      const tel = samePhoneAs ? (await P.customer.findUnique({ where: { id: samePhoneAs } })).phone : phone();
+      const r = await CONT.createContact(cx, owner, { firstName: `คู่ค้า ${phone()}`, phone: tel, sourceKind: "CRM", force: true });
       if (memberCustomerId) await P.crmContact.update({ where: { id: r.contact.id }, data: { memberCustomerId } });
       return r.contact.id as string;
     };
@@ -773,6 +774,41 @@ try {
       if (got !== false) deep.push([hops, flip, got]);
     }
     chk("10.7", "ผู้ติดต่อที่ขอไม่รับถูกรวมเข้าผู้ติดต่อที่ผูกสมาชิก (หนึ่ง/สองทอด) → รวมสมาชิกกับคนที่ยินยอม = ไม่ยินยอม ทั้งสองทิศ", deep.length === 0, "ไม่ยินยอม", deep);
+
+    // ผู้ติดต่อ Party เดียวกันที่ยังไม่ผูก · สมาชิกที่ไม่มีแถวความยินยอมเลย
+    const party = async (id: string) => (await P.customer.findUnique({ where: { id } })).partyId as string;
+    const flagMail = (c: string) => P.$transaction((tx: Any) => CONT.markEmailOptOutInTx(tx, cx, c));
+    const say = (c: string) => CONS.set(cx, owner, c, { channel: "EMAIL", granted: false });
+    const hidden: Record<string, () => Promise<string>> = {
+      "Party เดียวกัน ไม่ผูก · เลิกรับอีเมล": async () => { const id = await signup({ EMAIL: false }); const c = await contactOf(null, id); if ((await P.crmContact.findUnique({ where: { id: c } })).partyId !== (await party(id))) throw new Error("fixture: คนละ Party"); await flagMail(c); return id; },
+      "Party เดียวกัน ไม่ผูก · ขอไม่รับทุกช่อง": async () => { const id = await signup({ EMAIL: false }); await optOut(await contactOf(null, id), true); return id; },
+      "Party ถูกรวมเข้าอีกราย": async () => { const id = await signup({ EMAIL: false }); const c = await contactOf(null); await say(c); const cp = (await P.crmContact.findUnique({ where: { id: c } })).partyId; await (await import("@/lib/modules/party")).mergeParties(T, cp, await party(id)); return id; },
+      "ผูกแล้ว ไม่มีแถว · เลิกรับอีเมลก่อนผูก": async () => { const c = await contactOf(null); await flagMail(c); const id = await signup({}); await link(c, id); return id; },
+      "ผูกแล้ว ไม่มีแถว · บันทึกไม่รับก่อนผูก": async () => { const c = await contactOf(null); await say(c); const id = await signup({}); await link(c, id); return id; },
+      "ไม่ผูก ไม่มีแถว · Party เดียวกัน": async () => { const id = await signup({}); await say(await contactOf(null, id)); return id; },
+    };
+    let hn = 0;
+    for (const [name, make] of Object.entries(hidden)) {
+      hn += 1;
+      const out: unknown[] = [];
+      for (const flip of [false, true]) {
+        const [no, yes] = [await make(), await signup({ EMAIL: true })];
+        const [k, m] = flip ? [yes, no] : [no, yes];
+        await merge(k, m);
+        const r = (await P.memberConsent.findFirst({ where: { customerId: k, channel: "EMAIL" } })) as Any;
+        const act = (await P.memberActivity.findFirst({ where: { customerId: k, type: "MERGED_IN" } })) as Any;
+        const why = act?.data?.consentRefused?.find((x: Any) => x.channel === "EMAIL");
+        if (!(r?.granted === false && r.source === "STAFF" && r.revokedAt && !r.grantedAt && why?.source === "CRM" && why.from === no && (await flagOf(k)) === false)) out.push([flip, r?.granted, r?.source, why, await flagOf(k)]);
+      }
+      chk(`10.8${"abcdef"[hn - 1]}`, `CRM มีบันทึกไม่รับ (${name}) → รวมกับคนที่ยินยอม = ไม่ยินยอม ทั้งสองทิศ พร้อมประวัติว่ามาจาก CRM`, out.length === 0, "ไม่ยินยอม", out);
+    }
+    const [q1, q2] = [await signup({}), await signup({})];
+    await optOut(await contactOf(null, q1), true);
+    await merge(q1, q2);
+    const [q3, q4] = [await signup({ EMAIL: true }), await signup({})];
+    await contactOf(null, q4);
+    await merge(q3, q4);
+    chk("10.9", "ตัวเทียบ: ไม่มีแถวทั้งสองคน = ไม่สร้างแถวไม่ยินยอม · ผู้ติดต่อ Party เดียวกันที่ไม่ได้ขอไม่รับ = ความยินยอมคงอยู่", same(await rowsOf(q1), {}) && same(await rowsOf(q3), { EMAIL: true }), "{} / ยินยอม", [await rowsOf(q1), await rowsOf(q3)]);
 
     const bare = await signup({ EMAIL: false });
     const u = await CONS.set(cx, owner, await contactOf(bare), { channel: "EMAIL", granted: false }, { ifChanged: true });

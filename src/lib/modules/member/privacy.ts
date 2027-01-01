@@ -1367,7 +1367,7 @@ export async function eraseMember(
   // 🔴 AUDIT M5: เป้าหมาย OTP ที่ต้องกวาด (เบอร์/อีเมลของคนนี้ก่อนถูกลบชื่อ)
   const otpTargets = [c.phone, c.phone2, c.email].filter((v): v is string => !!v && v.trim() !== "");
 
-  const now = new Date();
+  let now = new Date();
   const removedFiles: string[] = [];
   // CRM C3.9 ▸ AUDIT-CLASS X3/X4 (รีวิว C3.9 B3): ล็อกแถวลูกค้าแล้วอ่านสถานะใหม่ใต้ล็อก — สองทางที่ลบคนเดียวกันพร้อมกัน
   //   (คำขอสมาชิก + ตัวรับ `crm.contact.erased` / ปุ่มในหน้า CRM) เคยผ่านด่าน "ลบแล้ว" ด้านบนทั้งคู่ แล้วชนกุญแจ outbox กลายเป็น error
@@ -1376,6 +1376,7 @@ export async function eraseMember(
   await retryTxConflict(() => prisma.$transaction(async (tx) => {
     removedFiles.length = 0; // รอบที่ฐานยกเลิกไปแล้วไม่ได้ลบแถวรูปจริง
     await holdConsents(tx, ctx.tenantId, [customerId]); // ก่อนแถว Customer — ลำดับเดียวกับ setConsent
+    now = new Date(); // หลังได้คิว
     await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} FOR UPDATE`;
     const live = await tx.customer.findFirst({ where: { id: customerId }, select: { name: true, status: true } });
     if (!live || (live.name === ERASED_NAME && live.status === "CLOSED")) {
