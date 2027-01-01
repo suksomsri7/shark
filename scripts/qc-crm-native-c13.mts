@@ -133,11 +133,24 @@ try {
     for (const b of ["crm.readonly", "crm.admin"]) { const r = await rest(await key(b), C); chk(`C13-S3.${b}`, `คีย์ API ${b} (ไม่มีสิทธิ์ระบบสมาชิก): member null ไม่มีแต้ม/ระดับรั่ว`, r.status === 200 && r.data.member === null && r.data.contact.memberCustomerId === null && leaks(r.text, M).length === 0, mem(r)); }
   }
 
-  // ════════════════════════════ 4 ผู้ช่วย/AI ภายนอก = สิทธิ์ของคนที่ถาม ════════════════════════════
+  // ════════════════════════════ 4 ผู้ช่วย/AI ภายนอก = สิทธิ์ของคนที่ถาม · ไม่เกินก้อนเดิมก่อน C13 (มติเจ้าของ 1 ม.ค. 2570) ════════════════════════════
   {
-    const [a, b] = [await ai("see", C), await ai("blind", C)]; const m = a.result?.member;
-    chk("C13-S4.1", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกได้ = เห็นแต้ม สีระดับ สถานะ", a.mode === "read" && m?.points === 1250 && m.tierColor === "AMBER" && m.status === "ACTIVE", a.error ?? m);
+    const OLD_KEYS = ["customerId", "memberCode", "name", "phoneMasked", "systemId", "tierName"]; const keysOf = (m: Any) => Object.keys(m ?? {}).sort();
+    const noNew = (x: Any) => !/"(points|tierColor|missing)":/.test(JSON.stringify(x));
+    const [a, b, human] = [await ai("see", C), await ai("blind", C), await app("see", C)]; const m = a.result?.member;
+    chk("C13-S4.1", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกได้ = ก้อนแบบเดิมหกช่อง ไม่มีแต้ม/สีระดับ/สถานะ/missing", a.mode === "read" && same(keysOf(m), OLD_KEYS) && m.customerId === M.id && m.systemId === MEM && noNew(a.result), a.error ?? m);
     chk("C13-S4.2", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกไม่ได้ = ไม่มีก้อน member (คำตอบของเครื่องมือตัดช่อง null ทิ้ง — `trimResult`)", b.mode === "read" && typeof b.result.contact?.id === "string" && !("member" in b.result) && leaks(JSON.stringify(b), M).length === 0, b.error ?? b.result?.member);
+    chk("C13-S4.3", "ตัวเทียบ: คนเดียวกันเปิดเองในแอปยังได้ครบ (แต้ม · สี · สถานะ)", human.status === 200 && human.data.member?.points === 1250 && human.data.member.tierColor === "AMBER" && human.data.member.status === "ACTIVE", mem(human));
+    for (const [label, x] of [["ถูกลบ", gone], ["ปิด", shut]] as [string, Any][]) {
+      const r = await ai("see", await mkContact(x.id));
+      chk(`C13-S4.${label}`, `เครื่องมือ crm_contact_360 × สมาชิก${label}: เหลือรหัสเดียว ไม่มีธง missing`, r.mode === "read" && same(r.result.member, { customerId: x.id }) && noNew(r.result), r.error ?? r.result?.member);
+    }
+    // ผู้กระทำแบบ "ทำแทน" ที่ไม่ผ่าน runCrmTool: เรียก op ตรงด้วยสิทธิ์ของคนเดียวกัน ต่างกันแค่ช่องทาง
+    const { CRM_OPS } = (await import("@/lib/modules/crm/api/registry" as string)) as { CRM_OPS: Any[] }; const { userActor } = (await import("@/lib/modules/crm/api/tools" as string)) as Any;
+    const op = CRM_OPS.find((o) => o.id === "contacts.get"); const w = who.see!;
+    const asVia = async (via: string) => (await op.handler({ actor: { ...userActor(T, SYS, { tenantId: T, systemId: SYS, userId: w.id, role: w.role, unitAccess: w.unitAccess, permissions: w.permissions }), via }, params: { id: C }, input: {} })).member;
+    const [v1m, v2m, v3m] = [await asVia("assistant"), await asVia("mcp-auto"), await asVia("app")];
+    chk("C13-S4.4", "op ตรง: via assistant / mcp-auto = หกช่องเดิม · via app = ครบ", same(keysOf(v1m), OLD_KEYS) && same(keysOf(v2m), OLD_KEYS) && v3m?.points === 1250 && v3m.status === "ACTIVE", { v1m, v2m, v3m });
   }
 
   // ════════════════════════════ 5 ผูกไว้แต่ไม่มีสมาชิกแล้ว · ไม่ผูก ════════════════════════════

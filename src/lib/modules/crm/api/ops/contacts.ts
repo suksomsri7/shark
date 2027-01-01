@@ -6,10 +6,10 @@
 // AUDIT-CLASS X9: archive · merge · export = danger (dispatch ของแกนบังคับ confirm:true + reason ≥ 5 ตัว · reason ลง audit)
 
 import { z } from "zod";
-import { actorVia } from "@/lib/api/actor";
+import { actorVia, isAgentActor } from "@/lib/api/actor";
 import * as consents from "../../consents";
 import * as contacts from "../../contacts";
-import { CONSENT_SOURCES, CONTACT_SORTS, CONTACT_SOURCES, IMPORT_DUPLICATE_MODES, LEAD_STATUSES, LIFECYCLE_STAGES, MERGE_CHOICE_FIELDS, SCORE_BANDS } from "../../contacts-shared";
+import { CONSENT_SOURCES, CONTACT_SORTS, CONTACT_SOURCES, IMPORT_DUPLICATE_MODES, LEAD_STATUSES, LIFECYCLE_STAGES, MERGE_CHOICE_FIELDS, SCORE_BANDS, type Contact360Member } from "../../contacts-shared";
 import { COMPANY_CONTACT_ROLES, type CompanyContactRole } from "../../companies-shared";
 import { shownStaffName } from "../../staff-name";
 import { crmActorOf, crmCtxOf, recordedConsentSource } from "../actor";
@@ -111,20 +111,28 @@ const byParty = defineCrmOp({
   },
 });
 
+/**
+ * native C13 R2 (มติเจ้าของ 1 ม.ค. 2570) ▸ ก้อนสมาชิกที่ AI/MCP ได้ = ไม่เกินที่เคยได้ก่อน C13 จนกว่าตัวกั้นกลางจะรู้ว่าการเชื่อมนี้ได้รับอนุญาตหัวข้อ "สมาชิก":
+ *   ไม่มี points · tierColor · status · missing · สมาชิกที่ไม่มีแล้ว/ปิด/รวม = เหลือรหัสเดียว (เท่ากับตอนแถวถูกลบเดิม)
+ * 🔴 เขียนเป็นรายการช่องที่ส่งได้ — ช่องใหม่ของ `Contact360Member` ต้องไม่ถึง AI เอง ◂
+ */
+const memberForAgent = (m: Contact360Member | null) =>
+  m && { customerId: m.customerId, systemId: m.missing ? null : m.systemId, memberCode: m.memberCode, name: m.name, tierName: m.tierName, phoneMasked: m.phoneMasked };
+
 const get = defineCrmOp({
   id: "contacts.get",
   method: "GET",
   path: "/contacts/{id}",
   kind: "read",
   action: "crm.contact.read",
-  summary: "One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. member = the linked membership: memberCode, name, tierName, tierColor (SLATE, BLUE, GREEN, AMBER, RED or PURPLE; null without a tier), points (the balance; 0 when the shop has no points system), status (ACTIVE or SUSPENDED) and phoneMasked. member is null when there is no link or the caller may not read that member. missing = true when the linked member no longer exists, was closed or was merged; every other member field except customerId and systemId is then null, and systemId is null too when the member record is gone. AI tool results leave out null fields, so a result without member means not linked or not readable by the asker, never proof that the person is not a member. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged).",
+  summary: "One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. member = the linked membership: memberCode, name, tierName, tierColor (SLATE, BLUE, GREEN, AMBER, RED or PURPLE; null without a tier), points (the balance; 0 when the shop has no points system), status (ACTIVE or SUSPENDED) and phoneMasked. member is null when there is no link or the caller may not read that member. missing = true when the linked member no longer exists, was closed or was merged; every other member field except customerId and systemId is then null, and systemId is null too when the member record is gone (a branch-limited caller gets member = null in that case). AI tools never receive tierColor, points, status or missing until a connection can be granted the membership topic; for a member that is gone, closed or merged they get customerId only. AI tool results leave out null fields, so a result without member means not linked or not readable by the asker, never proof that the person is not a member. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged).",
   label: "ผู้ติดต่อ 360",
-  tool: { name: "crm_contact_360", hint: "Use after crm_search to read everything about one contact before answering." },
+  tool: { name: "crm_contact_360", hint: "Use after crm_search to read everything about one contact before answering. Points balance, tier colour and member status are not in this result; do not guess them." },
   test: "C1.10-X8.3",
   async handler({ actor, params }) {
     const r = await contacts.getContact360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
     const [marketing, viewerCan] = await Promise.all([consents.latestMarketing(crmCtxOf(actor), crmActorOf(actor), r.contact.id), contactCan(actor, r.consent.memberLinked)]);
-    return { ...r, consent: { ...r.consent, marketing }, viewerCan };
+    return { ...r, member: isAgentActor(actor) ? memberForAgent(r.member) : r.member, consent: { ...r.consent, marketing }, viewerCan };
   },
 });
 
