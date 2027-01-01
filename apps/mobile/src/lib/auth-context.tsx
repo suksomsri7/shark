@@ -15,6 +15,7 @@ import {
 import { currentPushToken, resetPushRegistration } from "@/src/lib/push-register";
 import { clearSignedUp, dropHeldCode, markSignedUp } from "@/src/lib/post-signup";
 import { setOwnAi } from "@/src/lib/own-ai";
+import { setZoneShop } from "@/src/lib/zone-stack";
 
 // ธีมกิจการต่อ membership — ตรงกับ `branding` ที่ /api/mobile/me ส่งมา (null เมื่อร้านไม่ได้เปิด applyMobile)
 export type Branding = {
@@ -162,6 +163,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const switchTenant = useCallback(async (tenantId: string) => {
     await setTenantId(tenantId);
+    setZoneShop(tenantId); // ก่อน setActive: แจ้งเตือนสั่งเปิดจอต่อทันทีหลังบรรทัดนี้
     setActive(tenantId);
   }, []);
 

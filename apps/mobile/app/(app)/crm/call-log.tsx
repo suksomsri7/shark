@@ -11,6 +11,7 @@ import { Text, TextInput } from "@/src/components/ui/text";
 import { PageColumn } from "@/src/components/ui/page";
 import { api, apiErrorText } from "@/src/api/client";
 import { useBrand } from "@/src/lib/brand";
+import { useHoldRoute } from "@/src/lib/use-hold-route";
 import { Chip, CrmHeader, CrmNotice, crmApiPath, crmStyles, mmss, newIdempotencyKey, paramOf, parseMmss, type CrmCallPrompt } from "@/src/components/crm/ui";
 import { C, S } from "@/src/theme";
 
@@ -43,6 +44,7 @@ export default function CrmCallLogScreen() {
   const [note, setNote] = useState("");
   const [nextTask, setNextTask] = useState("");
   const [busy, setBusy] = useState(false);
+  useHoldRoute(busy); // ส่งไปแล้วยังไม่ตอบ: ถอดจอ = รหัสกันกดซ้ำหาย บันทึกสายซ้ำได้
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const key = useRef(newIdempotencyKey());

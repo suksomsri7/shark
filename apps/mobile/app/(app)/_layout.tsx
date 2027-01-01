@@ -21,7 +21,7 @@ import { crmRouteFromLink } from "@/src/lib/crm-link";
 import { C, R, S } from "@/src/theme";
 // Lekaa FAB (15 พ.ย. เจ้าของอนุมัติแบบ fab6) ▸ ปุ่มลอย Lekaa + แผ่น Lekaa ครอบทุกจอในกิจการ (ติดตั้งครั้งเดียวที่นี่ · ฮุกต่อจอใน src/components/lekaa/core.tsx) ◂
 import { syncAccountThemes } from "@/src/lib/custom-theme-store";
-import { zoneRouter } from "@/src/lib/zone-stack";
+import { setZoneShop, zoneRouter } from "@/src/lib/zone-stack";
 import { LekaaFabHost } from "@/src/components/lekaa/LekaaFab";
 
 // type ของ props ระหว่าง expo-router/drawer กับ @react-navigation/drawer ชนกัน (identity ซ้ำสองแพ็กเกจ)
@@ -193,6 +193,7 @@ export default function AppLayout() {
     const sub = Notifications.addNotificationResponseReceivedListener((resp) => waiter.current.tap(resp));
     return () => sub.remove();
   }, [router]);
+  useEffect(() => setZoneShop(secActive), [secActive]);
   useEffect(() => {
     if (secReady) waiter.current.ready(); // ต้องอยู่หลัง effect ข้างบน (openPush ตั้งแล้ว)
   }, [secReady]);

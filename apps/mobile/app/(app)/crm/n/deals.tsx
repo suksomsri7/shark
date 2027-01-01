@@ -9,6 +9,7 @@ import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { DealsCanvas } from "@/src/features/crm/DealsCanvas";
@@ -53,6 +54,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   const { c } = useTheme();
   const t = useCrmT();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const router = useRouter();
   const { user } = useAuth();
   const owner = `${user?.id ?? ""}:${tenantId}`;
@@ -132,7 +134,8 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
         screen="deals"
         title={d.title}
         wide={wide}
-        lead={wide ? undefined : <BizDot />}
+        onBack={wide || shell ? undefined : () => (router.canGoBack() ? router.back() : router.replace("/"))}
+        lead={shell ? <BizDot /> : undefined}
         middle={wide ? tabs : undefined}
         right={
           <>
@@ -184,11 +187,11 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
       {dragging ? null : <UndoBar screen="deals" bar={d.bar} onUndo={d.undo} onClose={d.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />}
     </>
   );
-  const menuBar = <SecTopBar zone="systems" activePath={d.systemId ? `/app/sys/${d.systemId}` : null} showPlus={false} />;
+  const menuBar = <SecTopBar zone="systems" activePath={(d.systemId ?? sys) ? `/app/sys/${d.systemId ?? sys}` : null} showPlus={false} />;
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !still }} />
-      <AiryScreen testID="crm.deals" topBar={wide ? menuBar : undefined} navBar={wide ? undefined : menuBar}>
+      <AiryScreen testID="crm.deals" topBar={wide ? menuBar : undefined} navBar={shell ? menuBar : undefined}>
         {/* จอแคบลงขณะแผงเปิดอยู่ (แบ่งจอ/พับเครื่อง) ⇒ เนื้อในแผงเต็มจอ */}
         {side.full ?? pane}
         {side.panel}

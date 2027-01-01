@@ -47,7 +47,7 @@ import { useT, type I18nKey } from "@/src/i18n";
 import { F, bgImage, linear, shadow, useTheme, type ZoneKey } from "@/src/theme/index";
 import { size, type as T } from "@/src/theme/tokens";
 import { useBusinessSwitcher } from "./BusinessSwitcherSheet";
-import { APPROVALS_KEY, CAL_KEY, SETTINGS_KEY, TEAM_KEY, activeTileKey, loadNavSystems, mergeMovedOrder, saveNavOrder, setLiveOrder, useNavTiles, type NavTile } from "./navSystems";
+import { APPROVALS_KEY, CAL_KEY, HOME_KEY, SETTINGS_KEY, TEAM_KEY, activeTileKey, loadNavSystems, mergeMovedOrder, saveNavOrder, setLiveOrder, useNavTiles, type NavTile } from "./navSystems";
 import { PhoneNav } from "./PhoneNav";
 import { SysStrip } from "./SysStrip";
 /** 12 ธ.ค. (เจ้าของสั่ง): ปุ่ม ? (ช่วยเหลือ) ยังไม่เปิดให้บริการ — ซ่อนจากแถบบน · เปิดคืน = true */
@@ -117,7 +117,7 @@ export function SecTopBar(props: SecTopBarProps) {
   const shared = useZoneBadgeCounts(); // R-S2.1e: store กลาง (โหลดที่ layout ของโซน) ไม่ยิงต่อ mount
   const counts = badges ?? shared;
   const plus = !showPlus ? null : onPlus ? { path: "", label: plusLabel ?? PLUS[zone]?.label ?? "sec.top.new" } : PLUS[zone];
-  const { tiles, order: navOrder, key: navK } = useNavTiles(counts);
+  const { tiles, loaded: navLoaded, order: navOrder, key: navK } = useNavTiles(counts);
   // H3-R2 (เจ้าของสั่ง 25 ธ.ค. · AI ของเราปิด): โทรศัพท์ = ⚙ ตั้งค่า ปักขวาสุดนอกแถบเลื่อน เห็นตลอด (แท็บเล็ตมี ⚙ ท้ายรางเดิม) · เปิด = แถบเดิมทุกอย่าง
   const pinSettings = !ownAi && !rail;
   const openSystem = useOpenSystem();
@@ -223,7 +223,10 @@ export function SecTopBar(props: SecTopBarProps) {
   // โครงจอใหม่ 2B (โทรศัพท์ · ภาพร่าง shell-5): แถบล่าง — ตัวเปิด/ช่องที่เปิดอยู่/badge ชุดเดียวกับราง · ตั้งค่าเป็นช่องท้ายในแผ่น ⋯ · ไอคอนกิจการและ + อยู่ในแผ่นขาว (PhoneHead · ui/Fab)
   if (phoneNav && !inPanel) {
     const settings: NavTile = { key: SETTINGS_KEY, code: "SETTINGS", label: t("sec.title.settings"), icon: "settings", fg: c.tab.fg, bg: c.box, badge: 0, href: "/secretary/settings" };
-    return <PhoneNav testID={testID} tiles={[...tiles, settings]} activeKey={inSettings ? SETTINGS_KEY : activeKey} onOpen={(x) => openSystem(x.href, x.code)} badgeOf={badgeText} />;
+    // หน้าหลักร้าน (WebView /app): ช่องแรกในแผ่น ⋯ — โทรศัพท์ไม่มีปุ่มกลับบนหน้าแรกของระบบ และ iPhone ไม่มีปุ่มย้อนของเครื่อง
+    const home: NavTile = { key: HOME_KEY, code: "HOME", label: t("sec.nav.home"), icon: "home", fg: c.tab.fg, bg: c.box, badge: 0, href: "/app" };
+    const atHome = zone === "systems" && activeTileKey([home, ...tiles], activePath) === HOME_KEY;
+    return <PhoneNav testID={testID} home={home} atHome={atHome} loaded={navLoaded} tiles={[...tiles, settings]} activeKey={inSettings ? SETTINGS_KEY : activeKey} onOpen={(x) => openSystem(x.href, x.code)} badgeOf={badgeText} />;
   }
 
   // 22 ธ.ค. (จอกว้าง · ภาพร่าง rail2/rail3): รางไอคอนแนวตั้งด้านซ้าย — [กิจการ] · ระบบที่เปิดใช้ (เลื่อนขึ้นลง) · [+ ของโซน] · [ตั้งค่า]

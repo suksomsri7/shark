@@ -2,11 +2,12 @@
 //   params: ?sys=<systemId> · โทรศัพท์: แตะแถว = จอลูกค้า/บริษัท · แท็บเล็ต: แผงเลื่อนเข้าจากขวา (SidePanels)
 import { useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
-import { Stack, useLocalSearchParams, useNavigation } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { CallBtn, Chip, cardStyles } from "@/src/features/crm/cards";
@@ -46,6 +47,8 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
   const { c } = useTheme();
   const t = useCrmT();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
+  const router = useRouter();
   const { user } = useAuth();
   const who = `${user?.id ?? ""}:${tenantId}`;
   const h = useHome(tenantId, sys);
@@ -95,7 +98,8 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
         screen="customers"
         title={h.home?.title ?? "CRM"}
         wide={wide}
-        lead={wide ? undefined : <BizDot />}
+        onBack={wide || shell ? undefined : () => (router.canGoBack() ? router.back() : router.replace("/"))}
+        lead={shell ? <BizDot /> : undefined}
         middle={wide ? tabs : undefined}
         right={
           <>
@@ -183,11 +187,11 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
       <UndoBar screen="customers" bar={bar} onUndo={clear} onClose={close} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
-  const menuBar = <SecTopBar zone="systems" activePath={h.home ? `/app/sys/${h.home.scope.systemId}` : null} showPlus={false} />;
+  const menuBar = <SecTopBar zone="systems" activePath={(h.home?.scope.systemId ?? sys) ? `/app/sys/${h.home?.scope.systemId ?? sys}` : null} showPlus={false} />;
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !still }} />
-      <AiryScreen testID="crm.customers" topBar={wide ? menuBar : undefined} navBar={wide ? undefined : menuBar}>
+      <AiryScreen testID="crm.customers" topBar={wide ? menuBar : undefined} navBar={shell ? menuBar : undefined}>
         {side.full ?? pane}
         {side.panel}
       </AiryScreen>

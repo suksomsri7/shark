@@ -1,12 +1,26 @@
 // ข้อสอบตรรกะโครงจอใหม่ 2A/2B: สลับโซนไม่สไลด์ ไม่สะสม stack · เลือกไอคอนแถบล่าง — รัน: pnpm exec tsx apps/mobile/qc/zone-stack-logic.mjs
 //   ใช้ StackRouter ตัวจริงของ expo-router (ตรรกะ stack) · animation จริงบนเครื่อง = ต้องลองเครื่องจริง
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
-import { ZONE_HOMES, trimToHome, zoneAnimation, zoneListeners, zoneRouter } from "../src/lib/zone-stack.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { badgeStore } from "../src/lib/badge-store.ts";
 import { PHONE_PINS, splitPhoneNav } from "../src/components/secretary/navPins.ts";
 
 const require = createRequire(import.meta.url);
-const { StackRouter } = require("../node_modules/expo-router/build/react-navigation/routers/StackRouter.js");
+// require ทั้งคู่ = อินสแตนซ์เดียวกับที่ zone-stack อ่านสวิตช์ (import จาก .mjs ได้คนละอินสแตนซ์)
+const { NO_HOMES, ZONE_HOMES, holdRoute, setZoneShop, trimToHome, zoneAnimation, zoneListeners, zoneRouter } = require("../src/lib/zone-stack.ts");
+const { setOwnAi } = require("../src/lib/own-ai-core.ts");
+const { StackRouter: PlainStack } = require("../node_modules/expo-router/build/react-navigation/routers/StackRouter.js");
+// ตัวที่ <Stack> ของ expo-router ใช้จริง = StackRouter + stackRouterOverride (layouts/StackClient.js) — ไฟล์นั้นพึ่ง React Native จึงรันด้วยตัวแทนของชิ้นที่ไม่ใช่ตรรกะ
+const stackRouterOverride = (() => {
+  const at = new URL("../node_modules/expo-router/build/layouts/StackClient.js", import.meta.url);
+  const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => "" : any), apply: () => any });
+  const real = { "nanoid/non-secure": 1, "../navigationParams": 1 };
+  const own = createRequire(at);
+  const mod = { exports: {} };
+  new Function("require", "exports", "module", readFileSync(at, "utf8"))((id) => (real[id] ? own(id) : any), mod.exports, mod);
+  return mod.exports.stackRouterOverride;
+})();
+const StackRouter = (o) => { const base = PlainStack(o); return { ...base, ...stackRouterOverride(base) }; };
 let bad = 0;
 const eq = (name, a, b) => {
   const ok = JSON.stringify(a) === JSON.stringify(b);
@@ -16,7 +30,7 @@ const eq = (name, a, b) => {
 const app = (f) => readFileSync(new URL(`../app/(app)/${f}`, import.meta.url), "utf8");
 
 const readApp = app;
-const HOMES = ["inbox", "calendar/index", "staff/index", "settings/index"];
+const HOMES = ZONE_HOMES.secretary;
 const names = ["index", ...HOMES, "settings/account", "calendar/settings"];
 const opts = { routeNames: names, routeParamList: {}, routeGetIdList: {} };
 /** Stack จำลอง: ทุก action ผ่าน router จริง · จอใหม่ได้ focus แล้วเรียก listener ของโซน (trim = false ⇒ พฤติกรรมเดิม) */
@@ -78,7 +92,7 @@ const tour = ["calendar/index", "staff/index", "settings/index", "inbox", "calen
   const { DrawerRouter } = require("../node_modules/expo-router/build/react-navigation/routers/DrawerRouter.js");
   const SCREENS = {
     index: null, secretary: ["index", ...ZONE_HOMES.secretary, "calendar/settings"], customers: ["index", "[id]/index", "[id]/info"],
-    member: ["index", "[customerId]", "giftcard"], kanban: ["index", "b/[boardId]", "c/[cardId]"], crm: ["index", "n"], "crm/n": ["index", "deals", "customers", "c/[contactId]"],
+    member: ["index", "[customerId]", "giftcard", "new"], kanban: ["index", "b/[boardId]", "c/[cardId]"], crm: ["index", "tasks", "call-log", "n"], "crm/n": ["index", "deals", "customers", "c/[contactId]"],
   };
   const homesOf = (z) => (z === "crm/n" ? ZONE_HOMES.crmN : (ZONE_HOMES[z] ?? []));
   const top = { routeNames: Object.keys(SCREENS).filter((x) => x !== "crm/n"), routeParamList: {}, routeGetIdList: {} };
@@ -89,18 +103,18 @@ const tour = ["calendar/index", "staff/index", "settings/index", "inbox", "calen
   /** "now" = zoneRouter ของเรา · "first" = ค่าปริยายเดิมของ Drawer · "history" = backBehavior="history" เฉย ๆ */
   function app(mode) {
     const base = DrawerRouter(mode === "history" ? { backBehavior: "history" } : {});
-    const d = mode === "now" ? { ...base, ...zoneRouter(base) } : base;
+    let d = mode === "now" ? { ...base, ...zoneRouter(base) } : base;
     let s = d.getInitialState(top);
     const used = new WeakSet();
     const local = new Map(); // state ที่ Stack เก็บไว้เองก่อน action แรก
-    const stOf = (route) => route.state ?? local.get(route.key);
+    const stOf = (route) => (route.state?.stale === false ? route.state : local.get(route.key)); // โครงจากลิงก์ (ยังไม่มีคีย์) ค้างที่ Drawer จนมี action แรก
     const settle = (route, z) => {
       if (!SCREENS[z]) return route;
       const r = StackRouter({});
       const p = route.params;
       let st = stOf(route);
       const mounting = !st;
-      if (mounting) st = r.getRehydratedState({ routes: [p?.screen ? { name: p.screen, params: p.params } : { name: "index" }] }, inner(z));
+      if (mounting) st = r.getRehydratedState(route.state ?? { routes: [p?.screen ? { name: p.screen, params: p.params } : { name: "index" }] }, inner(z));
       else if (st.routeNames.length !== SCREENS[z].length) st = r.getStateForRouteNamesChange(st, { ...inner(z), routeKeyChanges: [] }); // useNavigationBuilder แทนรายชื่อจอจริงตอนเรนเดอร์
       if (!mounting && p?.screen && !used.has(p)) st = r.getStateForAction(st, { type: "NAVIGATE", payload: { name: p.screen, params: p.params } }, inner(z));
       if (p) used.add(p);
@@ -123,7 +137,11 @@ const tour = ["calendar/index", "staff/index", "settings/index", "inbox", "calen
       const kid = kidOf(z, t) ? inStack(t, kidOf(z, t), action) : null;
       if (kid) return { ...route, state: swap(st, kid) };
       const n = StackRouter({}).getStateForAction(st, action, inner(z));
-      return n ? { ...route, state: trim(n, z) } : null;
+      if (!n) return null;
+      const cut = trim(n, z);
+      const kid2 = kidOf(z, cut.routes[cut.index]);
+      if (kid2) settle(cut.routes[cut.index], kid2); // จอใหม่มี Stack ข้างใน = ขึ้นพร้อมกัน
+      return { ...route, state: cut };
     };
     const act = (type, payload) => { const f = s.routes[s.index]; const r = inStack(f, f.name, { type, payload }); if (r) s = swap(s, r); return !!r; };
     const leaf = () => { const names = []; let r = s.routes[s.index]; for (;;) { names.push(r.name); const st = stOf(r); if (!st) return { at: names.join("/"), key: r.key }; r = st.routes[st.index]; } };
@@ -131,7 +149,11 @@ const tour = ["calendar/index", "staff/index", "settings/index", "inbox", "calen
       if (!act("GO_BACK")) { const n = d.getStateForAction(s, { type: "GO_BACK" }, top); if (!n) return "ออกแอป"; s = n; }
       return leaf().at;
     };
-    return { go, back, push: (name) => act("PUSH", { name, params: {} }), menu: (name) => act("NAVIGATE", { name, params: {} }), at: () => leaf().at, key: () => leaf().key, hist: () => s.history.length };
+    /** เปิดแอปจากลิงก์ตรง */
+    const link = (zone, name) => { s = d.getRehydratedState({ routes: [{ name: zone, state: { routes: [{ name }] } }] }, top); s = swap(s, settle(s.routes[s.index], zone)); };
+    const leafKey = () => leaf().key;
+    const outer = (...path) => act("NAVIGATE", { name: path[0], params: path.length > 1 ? nest(path.slice(1)) : {} });
+    return { go, back, link, leafKey, outer, use: (m) => { d = m === "now" ? { ...base, ...zoneRouter(base) } : base; }, push: (name) => act("PUSH", { name, params: {} }), menu: (name) => act("NAVIGATE", { name, params: {} }), at: () => leaf().at, key: () => leaf().key, hist: () => s.history.length };
   }
   const CUST = "crm/n/customers";
   const first = app("first"); first.go("crm", "n", "customers"); first.go("member", "[customerId]");
@@ -158,12 +180,110 @@ const tour = ["calendar/index", "staff/index", "settings/index", "inbox", "calen
   eq("ข: เข้าสมาชิกจาก CRM แล้วแตะเมนูสมาชิก → ย้อนครั้งเดียว = หน้าหลัก (ไม่กลับ CRM)", [n.at(), n.back()], ["member/index", "index"]);
   const q = app("now"); q.go("crm", "n", "customers"); q.go("member", "[customerId]"); q.go("kanban", "index"); q.go("member", "index");
   eq("ข: หลังข้ามโซนแล้วสลับเมนูต่อ = ไม่เหลือทางเก่า ไม่เหลือจอลึกค้าง", [q.at(), q.back()], ["member/index", "index"]);
+  // ── R2: จอ CRM เดิมที่แจ้งเตือนเปิดไว้ ──
+  for (const old of ["index", "tasks", "call-log"]) {
+    const o1 = app("now"); o1.go("crm", old); o1.go("kanban", "index"); o1.go("crm", "n", "index");
+    eq(`R2: แจ้งเตือนเปิดจอ CRM เดิม (${old}) → ระบบอื่น → CRM ในเมนู → ย้อนครั้งเดียว = หน้าหลัก`, [o1.at(), o1.back()], ["crm/n/index", "index"]);
+    const o2 = app("now"); o2.go("crm", old); o2.outer("n", "deals");
+    eq(`R2: อยู่จอ CRM เดิม (${old}) แตะ CRM ในเมนูตรง ๆ → ย้อนครั้งเดียว = หน้าหลัก`, [o2.at(), o2.back()], ["crm/n/deals", "index"]);
+  }
+  // ── R2: จอที่ห้ามถอด ──
+  {
+    const p = app("now"); p.go("member", "index"); p.push("giftcard"); const gift = p.leafKey(); const free = holdRoute(gift);
+    p.menu("index");
+    eq("R2 PIN: แตะเมนูสมาชิกทับจอ PIN = จอ PIN ยังอยู่ใต้ ย้อนแล้วได้จอเดิม", [p.at(), p.back(), p.leafKey() === gift], ["member/index", "member/giftcard", true]);
+    p.go("customers", "index"); p.push("[id]/index"); p.go("member", "[customerId]");
+    eq("R2 PIN: แชท → สมาชิก ทับจอ PIN = จอ PIN เดิมยังอยู่ใต้", [p.at(), p.back(), p.leafKey() === gift], ["member/[customerId]", "member/giftcard", true]);
+    free();
+    p.go("customers", "index"); p.push("[id]/index"); p.go("member", "[customerId]");
+    eq("R2 PIN: ปิดแผ่นแล้ว (เลิกห้ามถอด) = กลับจอที่มาตามปกติ", [p.at(), p.back()], ["member/[customerId]", "customers/[id]/index"]);
+    const z = app("first"); z.go("member", "giftcard"); const g2 = z.leafKey(); const free2 = holdRoute(g2);
+    z.use("now"); z.go("customers", "index"); z.go("member", "[customerId]");
+    eq("R2 PIN: Stack ที่ยังไม่ส่ง state ขึ้น Drawer (มองไม่เห็นข้างใน) = ซ้อนทับ ไม่แทน", [z.at(), z.back(), z.leafKey() === g2], ["member/[customerId]", "member/giftcard", true]);
+    free2();
+    const l = app("now"); l.link("member", "giftcard"); const g3 = l.leafKey(); const free3 = holdRoute(g3);
+    l.go("customers", "index"); l.go("member", "[customerId]");
+    eq("R2 PIN: จอ PIN ที่เปิดจากลิงก์ตรง (Drawer เห็นแค่โครงไม่มีคีย์) = ไม่แทน", [l.at(), l.back(), l.leafKey() === g3], ["member/[customerId]", "member/giftcard", true]);
+    free3();
+    const twice = [holdRoute("x"), holdRoute("x")]; twice[0](); twice[0]();
+    const st = { index: 1, routes: [{ key: "x", name: "giftcard" }, { key: "h", name: "index" }] };
+    eq("R2 PIN: สองเหตุห้ามถอดจอเดียว เลิกเหตุเดียว = ยังห้าม", [trimToHome(st, "h", ["index"]), (twice[1](), trimToHome(st, "h", ["index"])?.routes.length)], [null, 1]);
+  }
+  // ── R2: ข้ามร้าน ──
+  {
+    setZoneShop("A"); const h = app("now"); h.go("secretary", "staff/index"); h.push("calendar/settings"); setZoneShop("B"); h.go("customers", "[id]/index");
+    eq("R2 ข้ามร้าน: แจ้งเตือนร้าน B ขณะอยู่จอลึกร้าน A → ย้อน = หน้าหลัก ไม่ใช่จอร้าน A", [h.at(), h.back()], ["customers/[id]/index", "index"]);
+    setZoneShop("A"); const h2 = app("now"); h2.go("secretary", "calendar/index"); h2.go("kanban", "c/[cardId]"); setZoneShop("B");
+    eq("R2 ข้ามร้าน: สลับร้านขณะอยู่จอลึกที่เปิดจากโซนอื่น → ย้อน = หน้าหลัก", h2.back(), "index");
+    setZoneShop("B"); const h3 = app("now"); h3.go("secretary", "calendar/index"); h3.go("kanban", "c/[cardId]");
+    eq("R2 ข้ามร้าน: ร้านเดิมตลอด = กลับจอที่มาเหมือนเดิม", h3.back(), "secretary/calendar/index");
+  }
+  // ── R2: เปิด AI ของเรา = Drawer เดิมทุกอย่าง ──
+  {
+    setOwnAi(true);
+    const walk = (x) => { const out = []; x.go("member", "index"); x.go("crm", "n", "customers"); x.go("member", "[customerId]"); out.push(x.at(), x.hist(), x.back(), x.back(), x.back()); x.go("secretary", "inbox"); x.menu("calendar/index"); out.push(x.at(), x.back(), x.back()); return out; };
+    eq("R2 เปิด AI ของเรา: zoneRouter ให้ผลเท่า Drawer เดิมทุกก้าว", walk(app("now")), walk(app("first")));
+    setOwnAi(false);
+    eq("R2 ปิด AI ของเรา: เส้นทางเดียวกันต่างจาก Drawer เดิม (ตัวเทียบ)", JSON.stringify(walk(app("now"))) !== JSON.stringify(walk(app("first"))), true);
+    const gate = { "secretary": "secretary", "customers": "customers", "kanban": "kanban", "member": "member", "crm/n": "crmN" };
+    eq("R2 เปิด AI ของเรา: layout ทุกโซนไม่มีปลายทางเมนู (ไม่ตัด stack · สไลด์เดิม)", Object.entries(gate).filter(([z, k]) => !readApp(`${z}/_layout.tsx`).includes(`const HOMES = useOwnAi() ? NO_HOMES : ZONE_HOMES.${k};`)).map(([z]) => z), []);
+    const outer = readApp("crm/_layout.tsx");
+    eq("R2 เปิด AI ของเรา: CRM ชั้นนอกด้วย", [outer.includes("zoneListeners(own ? NO_HOMES : ZONE_HOMES.crm)"), outer.includes('own ? "slide_from_right" : zoneAnimation'), outer.includes("const own = useOwnAi();")], [true, true, true]);
+    eq("R2 เปิด AI ของเรา: NO_HOMES ว่างจริง", [NO_HOMES.length, zoneAnimation(NO_HOMES, "index")], [0, "slide_from_right"]);
+    // จอโทรศัพท์ทุกจอที่มีแถบล่าง: ต้องผ่าน shell (ปิด AI ของเรา + ไม่ใช่จอกว้าง) เท่านั้น
+    const phone = ["index.tsx", "customers/index.tsx", "kanban/index.tsx", "member/index.tsx", "crm/n/index.tsx", "crm/n/deals.tsx", "crm/n/customers.tsx", "secretary/index.tsx", "secretary/calendar/index.tsx", "secretary/help/index.tsx", "secretary/settings/index.tsx", "secretary/staff/index.tsx"];
+    const loose = phone.filter((f) => { const x = readApp(f); return !x.includes("const shell = !useOwnAi() && !wide;") || x.split("\n").some((y) => /navBar=\{|navBar:|<BizDot \/>/.test(y) && !y.includes("shell ?")) || (f === "index.tsx" && !x.includes("const nav = shell && ")); });
+    eq("R2 เปิด AI ของเรา: แถบล่าง/หัวจอใหม่ของโทรศัพท์ทุกจออยู่หลังสวิตช์เดียวกัน", loose, []);
+  }
+  // ── R2: รายการปลายทางเมนูตรงกับของจริง ──
+  {
+    const dir = { secretary: "secretary", customers: "customers", kanban: "kanban", member: "member", crmN: "crm/n" };
+    const gone = Object.entries(dir).flatMap(([k, z]) => ZONE_HOMES[k].filter((n) => !existsSync(new URL(`../app/(app)/${z}/${n}.tsx`, import.meta.url))).map((n) => `${z}/${n}`));
+    eq("R2 HOMES: ทุกชื่อมีไฟล์จอจริง", gone, []);
+    const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+    const menu = [...src("components/secretary/navSystems.ts").matchAll(/"(\/secretary\/[a-z]+)"/g)].map((m) => m[1]).concat("/secretary/settings", "/customers", [...src("lib/native-systems.ts").matchAll(/path: "([^"]+)"/g)].map((m) => m[1]));
+    const all = Object.entries(dir).flatMap(([k, z]) => ZONE_HOMES[k].map((n) => `/${z}/${n}`.replace(/\/index$/, "")));
+    eq("R2 HOMES: ทุกปลายทางของเมนู (navSystems · native-systems) อยู่ในรายการ", [...new Set(menu)].filter((p) => !all.includes(p)), []);
+  }
   eq("Drawer ต่อ zoneRouter", /UNSTABLE_router=\{zoneRouter\}/.test(readApp("_layout.tsx")), true);
 }
 {
   const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
   eq("ปุ่ม +: 54 ห่างขอบ 16 (ภาพร่าง shell-5)", ["FAB", "FAB_GAP"].map((x) => new RegExp(`export const ${x} = (\\d+);`).exec(src("components/ui/shell.ts"))?.[1]), ["54", "16"]);
   eq("ปุ่ม +: ไม่เหลือนิยามแยกของแต่ละระบบ", ["features/kanban/ui.tsx", "features/crm/ui.tsx", "components/member/parts.tsx", "components/secretary/PhoneHead.tsx"].filter((f) => /\bfab:|\bFAB = /.test(src(f))), []);
+}
+// ── R2: แถบล่าง ──
+{
+  const t = (key, code, badge = 0) => ({ key, code, badge, label: key, icon: "x", fg: "", bg: "", href: "" });
+  const early = [t("approvals", "APPROVALS"), t("calendar", "CALENDAR"), t("team", "TEAM"), t("settings", "SETTINGS")];
+  const w = splitPhoneNav(early, "team", false);
+  eq("R2 แถบ: รายการระบบยังไม่มา = เว้นช่อง 3 ไว้ ไม่เอาทีมมาใส่ · ระบบที่เปิดอยู่ยังเป็นตัวท้าย", [w.pins.map((x) => x.key), w.gap, w.open?.key], [["approvals", "calendar"], 1, "team"]);
+  const done = splitPhoneNav(early, null, true);
+  eq("R2 แถบ: มาแล้วและไม่มีแชท = เติมทีม ไม่เว้นช่อง", [done.pins.map((x) => x.key), done.gap], [["approvals", "calendar", "team"], 0]);
+  const nav = readFileSync(new URL("../src/components/secretary/PhoneNav.tsx", import.meta.url), "utf8");
+  const tail = nav.slice(nav.indexOf('testID="sec-nav-more"'), nav.indexOf("<Sheet "));
+  const after = tail.slice(tail.indexOf("/>") + 2).trim();
+  eq("R2 แถบ: ช่องขวาสุดเป็น View เปล่า กดไม่ได้", after.replace(/\s+/g, " "), "<View style={styles.slot} /> </View>");
+  eq("R2 แถบ: ตอนแผ่นคลุม ซ่อนจากโปรแกรมอ่านจอและแตะไม่ได้", ['pointerEvents={covered ? "none" : "auto"}', "aria-hidden={covered}", "accessibilityElementsHidden={covered}", 'importantForAccessibility={covered ? "no-hide-descendants" : "auto"}'].filter((x) => !nav.includes(x)), []);
+  eq("R2 แถบ: แผ่น ⋯ เริ่มด้วยหน้าหลัก", nav.includes("{[home, ...rest].map("), true);
+}
+// ── R2: เลขค้างของเมนูไม่ข้ามร้าน ──
+{
+  const ZERO = { n: 0 };
+  const b = badgeStore(ZERO);
+  b.enter("u|A"); b.begin()({ n: 4 });
+  const a4 = b.get().n;
+  b.enter("u|A");
+  const kept = b.get().n;
+  const lateA = b.begin();
+  b.enter("u|B");
+  const onB = b.get().n;
+  lateA({ n: 4 });
+  eq("R2 ป้าย: ได้เลข · โซนใหม่ร้านเดิมคงเลข · สลับร้านล้างทันที · คำตอบร้านเก่ามาช้าถูกทิ้ง", [a4, kept, onB, b.get().n], [4, 4, 0, 0]);
+  b.begin()({ n: 2 }); b.enter("v|B");
+  eq("R2 ป้าย: เปลี่ยนผู้ใช้ร้านเดิม = ล้าง", b.get().n, 0);
+  const api = readFileSync(new URL("../src/api/secretary.ts", import.meta.url), "utf8");
+  eq("R2 ป้าย: โซนแจ้งทั้งผู้ใช้และร้าน", api.includes('badges.enter(`${userId ?? ""}|${activeTenantId ?? ""}`)'), true);
 }
 console.log(bad ? `\nแดง ${bad}` : "\nเขียวทั้งหมด");
 process.exit(bad ? 1 : 0);

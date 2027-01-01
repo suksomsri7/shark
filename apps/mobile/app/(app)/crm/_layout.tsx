@@ -3,10 +3,13 @@
 // useCallPrompt: กดโทรจากการ์ดดีล → กลับเข้าแอป (AppState active) → เปิดแผ่นบันทึกสายพร้อมระยะเวลา
 import { Stack } from "expo-router";
 import { useCallPrompt } from "@/src/lib/call-prompt";
-import { zoneAnimation } from "@/src/lib/zone-stack";
+import { useOwnAi } from "@/src/lib/own-ai";
+import { NO_HOMES, ZONE_HOMES, zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
 import { C } from "@/src/theme";
 
 export default function CrmLayout() {
   useCallPrompt();
-  return <Stack screenOptions={({ route }) => ({ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: zoneAnimation(["n"], route.name) })} />;
+  const own = useOwnAi();
+  // เปิดโซน n จากเมนู = ไม่เหลือจอเดิม (แจ้งเตือนเปิดไว้) ค้างข้างใต้
+  return <Stack screenListeners={zoneListeners(own ? NO_HOMES : ZONE_HOMES.crm)} screenOptions={({ route }) => ({ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: own ? "slide_from_right" : zoneAnimation(["n"], route.name) })} />;
 }

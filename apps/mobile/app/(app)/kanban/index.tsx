@@ -12,6 +12,7 @@ import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useWideScreen } from "@/src/components/ui/page";
 import { kbLoadFail } from "@/src/features/kanban/api";
 import { CardBody } from "@/src/features/kanban/CardBody";
@@ -57,6 +58,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   const t = useKbT();
   const router = useRouter();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const { user } = useAuth();
   const [tab, setTab] = useHomeTab<Tab>(first, at);
   const [refreshing, setRefreshing] = useState(false);
@@ -117,7 +119,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   const pane = (
     <>
       <Animated.View style={col}>
-        <KbTopBar screen="home" title={t("title")} wide={wide} lead={wide ? undefined : <BizDot />} right={
+        <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide || shell ? undefined : () => (router.canGoBack() ? router.back() : router.replace("/"))} lead={shell ? <BizDot /> : undefined} right={
             <>
               {noSystem ? null : <PlainIconBtn testID="kanban.home.search" icon="search" label={t("searchTitle")} onPress={() => router.push({ pathname: "/kanban/search", params: only ? { sys: only } : {} })} />}
               <MoreBtn screen="home" onPress={() => setMenu(true)} />
@@ -203,7 +205,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   const menuBar = <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} />;
   return (
     <View style={styles.root}>
-      <AiryScreen testID="kanban.home" topBar={wide ? menuBar : undefined} navBar={wide ? undefined : menuBar}>
+      <AiryScreen testID="kanban.home" topBar={wide ? menuBar : undefined} navBar={shell ? menuBar : undefined}>
         {pane}
         {wide && open ? (
           <CardPanel ctl={panel}>

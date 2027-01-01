@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { AiryScreen, Icon, LoadError, Loading, Sheet } from "@/src/components/airy";
 import { useWideScreen } from "@/src/components/ui/page";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { SplitView, splitListWidth } from "@/src/components/ui/split";
 import TeamRoomScreen from "../team/[id]/index";
 import { PhoneHead } from "@/src/components/secretary/PhoneHead";
@@ -44,6 +45,7 @@ type Row =
 export default function TeamListScreen() {
   const { c } = useTheme();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const t = useT();
   const lang = useLang();
   const router = useRouter();
@@ -187,9 +189,9 @@ export default function TeamListScreen() {
         }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        {wide ? null : <PhoneHead title={t("sec.zone.team")} />}
+        {wide ? null : shell ? <PhoneHead title={t("sec.zone.team")} /> : topBar}
 
-        <View style={[styles.searchRow, !wide && styles.searchPhone]} onLayout={onSearchLayout}>
+        <View style={[styles.searchRow, shell && styles.searchPhone]} onLayout={onSearchLayout}>
           <View style={[glassStyle(c, SEARCH_H / 2), styles.search]}>
             <TextInput
               testID="team-search"
@@ -201,7 +203,7 @@ export default function TeamListScreen() {
               style={[styles.searchField, { color: c.text }]}
             />
           </View>
-          {data && wide ? (
+          {data && !shell ? (
             <Pressable testID="team-plus" accessibilityRole="button" accessibilityLabel={manage ? t("team.plus") : t("team.menu.group")} onPress={onPlus} style={[styles.plus, { backgroundColor: c.accent }]}>
               <Icon name="plus" size={22} color={c.onAccent} />
             </Pressable>
@@ -277,7 +279,7 @@ export default function TeamListScreen() {
       </ScrollView>
   );
   return (
-    <AiryScreen testID="team" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
+    <AiryScreen testID="team" topBar={wide ? topBar : undefined} navBar={shell ? topBar : undefined}>
       {wide ? (
         <SplitView
           testID="team-split"
@@ -287,11 +289,11 @@ export default function TeamListScreen() {
         />
       ) : list}
 
-      {data && !wide && !plusMenu ? <AddFab testID="team-plus" label={manage ? t("team.plus") : t("team.menu.group")} onPress={onPlus} /> : null}
+      {data && shell && !plusMenu ? <AddFab testID="team-plus" label={manage ? t("team.plus") : t("team.menu.group")} onPress={onPlus} /> : null}
       {plusMenu ? (
         <View testID="team-plus-menu" style={StyleSheet.absoluteFill}>
           <Pressable testID="team-plus-menu-dim" accessibilityRole="button" accessibilityLabel={t("team.menu.close")} onPress={() => setPlusMenu(false)} style={[StyleSheet.absoluteFill, styles.dimFull, { backgroundColor: c.dim }]} />
-          <View style={[styles.menu, wide && { right: undefined, left: Math.max(spacing.page, splitListWidth() - spacing.page - MENU_W) }, wide ? { top: menuTop } : styles.menuPhone, { backgroundColor: c.surface }, shadow(c.tabShadow)]}>
+          <View style={[styles.menu, wide && { right: undefined, left: Math.max(spacing.page, splitListWidth() - spacing.page - MENU_W) }, shell ? styles.menuPhone : { top: menuTop }, { backgroundColor: c.surface }, shadow(c.tabShadow)]}>
             <Pressable testID="team-menu-add" accessibilityRole="button" onPress={() => go("/secretary/team/add")} style={styles.mi}>
               <Icon name="user-plus" size={20} color={c.zone.team} />
               <View style={styles.miX}>

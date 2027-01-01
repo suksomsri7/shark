@@ -64,6 +64,7 @@ function queryOf(tab: TabKey): { status?: string; assignee?: string } {
 export default function CustomersScreen() {
   const { c } = useTheme();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const t = useT();
   const router = useRouter();
   const chLabel = useChannelLabel();
@@ -306,9 +307,9 @@ export default function CustomersScreen() {
   const topBar = <SecTopBar zone="customers" center="none" />;
   if (denied) {
     return (
-      <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
+      <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined} navBar={shell ? topBar : undefined}>
         <View style={styles.pad}>
-          {wide ? null : <PhoneHead title={t("sec.nav.chat")} />}
+          {wide ? null : shell ? <PhoneHead title={t("sec.nav.chat")} /> : topBar}
           <Glass testID="cust-denied" style={styles.denied}>
             <Icon name="lock" size={22} color={c.warn.fg} />
             <Text style={[styles.deniedT, { color: c.text }]}>{t("cust.denied.title")}</Text>
@@ -326,7 +327,7 @@ export default function CustomersScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        {wide ? null : <PhoneHead title={t("sec.nav.chat")} />}
+        {wide ? null : shell ? <PhoneHead title={t("sec.nav.chat")} /> : topBar}
         {!canReply ? <Note testID="cust-readonly">{t("cust.readOnly")}</Note> : null}
 
         {systems.length > 1 ? (
@@ -469,7 +470,7 @@ export default function CustomersScreen() {
       </ScrollView>
   );
   return (
-    <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
+    <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined} navBar={shell ? topBar : undefined}>
       {wide ? (
         <SplitView
           testID="cust-split"

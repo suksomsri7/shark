@@ -22,6 +22,7 @@ import BusinessSettingsScreen from "../../business/[tenantId]/settings";
 export default function SecretarySettingsScreen() {
   const { c } = useTheme();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const t = useT();
   const ownAi = useOwnAi();
   const router = useRouter();
@@ -32,12 +33,13 @@ export default function SecretarySettingsScreen() {
   const topBar = <SecTopBar zone="secretary" center="none" />;
   const header = (
     <>
-      {wide ? (
-        <Text testID="sec-settings-title" style={[styles.h, { color: c.text }]}>
+      {wide || shell ? null : topBar}
+      {shell ? (
+        <PhoneHead testID="sec-settings-title" title={t("sec.title.settings")} />
+      ) : (
+        <Text testID="sec-settings-title" style={[styles.h, !wide && styles.hPhone, { color: c.text }]}>
           {t("sec.title.settings")}
         </Text>
-      ) : (
-        <PhoneHead testID="sec-settings-title" title={t("sec.title.settings")} />
       )}
       <SectionLabel testID="sec-settings-me">{t("sec.set.group.me")}</SectionLabel>
       {/* 22 ธ.ค.: แถว "เลขาของฉัน" (/secretary/settings/secretary) เจ้าของสั่งเอาออกก่อน — หน้ายังเข้าได้จาก บัญชีของฉัน → ภาษา */}
@@ -53,10 +55,10 @@ export default function SecretarySettingsScreen() {
   );
 
   if (admin) {
-    return <BusinessSettingsScreen key={activeTenantId} embed={{ tenantId: activeTenantId, header, topBar: wide ? topBar : undefined, navBar: wide ? undefined : topBar, testID: "sec-settings" }} />;
+    return <BusinessSettingsScreen key={activeTenantId} embed={{ tenantId: activeTenantId, header, topBar: wide ? topBar : undefined, navBar: shell ? topBar : undefined, testID: "sec-settings" }} />;
   }
   return (
-    <AiryScreen testID="sec-settings" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
+    <AiryScreen testID="sec-settings" topBar={wide ? topBar : undefined} navBar={shell ? topBar : undefined}>
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
         {header}
         <SettingRow testID="sec-settings-row-log" icon="list" title={ownAi ? t("sec.title.settingsLog") : t("ownai.set.log")} sub={ownAi ? t("sec.set.row.log") : t("ownai.set.row.log")} onPress={() => router.push("/secretary/settings/log")} />
@@ -69,4 +71,5 @@ const styles = StyleSheet.create({
   page: { paddingHorizontal: spacing.page, paddingTop: 14, paddingBottom: spacing.xxl },
   tenant: { alignItems: "flex-start" },
   h: { fontSize: T.title, fontWeight: "700", letterSpacing: -0.8, lineHeight: 42, marginTop: F.v(10) },
+  hPhone: { marginTop: 18 }, // ใต้แถบไอคอนบนของโทรศัพท์ (เปิด AI ของเรา)
 });

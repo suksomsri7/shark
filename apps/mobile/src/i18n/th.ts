@@ -51,6 +51,7 @@ const th = {
   "sec.panel.reorderA11y": "กดค้างแล้วลากเพื่อย้าย {name}",
   "sec.top.systems": "ระบบที่เปิดใช้",
   "sec.nav.more": "เมนูทั้งหมด",
+  "sec.nav.home": "หน้าหลัก",
   "sec.nav.chat": "แชทลูกค้า",
   "sys.openWeb": "เปิดแบบเว็บ",
   "sec.role.OWNER": "เจ้าของ",

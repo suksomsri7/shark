@@ -66,6 +66,7 @@ export default function SecretaryHomeGate() {
 function SecretaryHome() {
   const { c } = useTheme();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const t = useT();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -185,7 +186,7 @@ function SecretaryHome() {
 
   const topBar = <SecTopBar zone="secretary" center="none" showPlus={false} />;
   return (
-    <AiryScreen testID="sec-secretary" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
+    <AiryScreen testID="sec-secretary" topBar={wide ? topBar : undefined} navBar={shell ? topBar : undefined}>
       <ScrollView
         testID="sec-home"
         contentContainerStyle={[styles.page, { paddingBottom: LIST_BOTTOM + insets.bottom }]}
@@ -193,7 +194,7 @@ function SecretaryHome() {
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        {wide ? null : <PhoneHead title={t("sec.zone.secretary")} />}
+        {wide ? null : shell ? <PhoneHead title={t("sec.zone.secretary")} /> : topBar}
 
         {!denied && pending > 0 ? (
           <Pressable

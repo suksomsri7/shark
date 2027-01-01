@@ -16,29 +16,31 @@ import { splitPhoneNav } from "./navPins";
 
 const tileId = (key: string) => (key === "team" ? "sec-top-team" : key === "calendar" ? "sec-top-calendar" : `sec-top-sys-${key}`);
 
-export function PhoneNav({ testID, tiles, activeKey, onOpen, badgeOf }: { testID: string; tiles: NavTile[]; activeKey: string | null; onOpen: (x: NavTile) => void; badgeOf: (n: number) => string | null }) {
+export function PhoneNav({ testID, home, atHome, loaded, tiles, activeKey, onOpen, badgeOf }: { testID: string; /** ช่องแรกของแผ่น ⋯ */ home: NavTile; atHome: boolean; /** รายการระบบของร้านมาแล้ว */ loaded: boolean; tiles: NavTile[]; activeKey: string | null; onOpen: (x: NavTile) => void; badgeOf: (n: number) => string | null }) {
   const { c } = useTheme();
   const t = useT();
   const insets = useSafeAreaInsets();
   const win = useWindowDimensions();
   const covered = useContext(NavCoveredCtx);
   const [more, setMore] = useState(false);
-  const { bar, rest, dot } = splitPhoneNav(tiles, activeKey);
+  const { pins, gap, open, rest, dot } = splitPhoneNav(tiles, activeKey, loaded);
   const label = (x: NavTile) => (x.badge > 0 ? `${x.label} · ${t("sec.sheet.unread", { n: x.badge })}` : x.label);
+  const btn = (x: NavTile) => <NavBtn key={x.key} testID={tileId(x.key)} icon={x.icon} fg={x.fg} on={x.key === activeKey} label={label(x)} badge={badgeOf(x.badge)} onPress={() => onOpen(x)} />;
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <View testID={testID} accessibilityRole="tablist" pointerEvents={covered ? "none" : "auto"} style={[styles.bar, { bottom: navPad(insets.bottom) }, covered && styles.covered]}>
-        {bar.map((x) => {
-          const on = x.key === activeKey;
-          return <NavBtn key={x.key} testID={tileId(x.key)} icon={x.icon} fg={x.fg} on={on} label={label(x)} badge={badgeOf(x.badge)} onPress={() => onOpen(x)} />;
-        })}
-        {rest.length ? <NavBtn testID="sec-nav-more" icon="more-horizontal" fg={c.tab.fg} on={false} label={t("sec.nav.more")} dot={dot} onPress={() => setMore(true)} /> : null}
+      <View testID={testID} accessibilityRole="tablist" pointerEvents={covered ? "none" : "auto"} aria-hidden={covered} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} style={[styles.bar, { bottom: navPad(insets.bottom) }, covered && styles.covered]}>
+        {pins.map(btn)}
+        {Array.from({ length: gap }, (_, i) => (
+          <View key={`gap${i}`} style={styles.slot} />
+        ))}
+        {open ? btn(open) : null}
+        <NavBtn testID="sec-nav-more" icon="more-horizontal" fg={c.tab.fg} on={false} label={t("sec.nav.more")} dot={dot} onPress={() => setMore(true)} />
         <View style={styles.slot} />
       </View>
       <Sheet visible={more} fit onClose={() => setMore(false)} testID="sec-nav-sheet">
         <ScrollView style={{ maxHeight: win.height * 0.7 }} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.grid, { paddingBottom: Math.max(insets.bottom - 8, 4) }]}>
-          {rest.map((x) => {
-            const on = x.key === activeKey;
+          {[home, ...rest].map((x) => {
+            const on = x === home ? atHome : x.key === activeKey;
             const badge = badgeOf(x.badge);
             return (
               <Pressable

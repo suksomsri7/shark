@@ -9,6 +9,7 @@ import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { AiryScreen, PrimaryButton } from "@/src/components/airy";
 import { Empty } from "@/src/components/member/parts";
 import { useAuth } from "@/src/lib/auth-context";
+import { useHoldRoute } from "@/src/lib/use-hold-route";
 import { pinBind } from "./api";
 import { useMbT } from "./strings";
 
@@ -30,6 +31,7 @@ function Held({ activeTenantId, children }: { activeTenantId: string; children: 
   const t = useMbT();
   const [tenantId] = useState(activeTenantId);
   const [busy, setBusy] = useState(false);
+  useHoldRoute(busy); // แตะเมนูสมาชิก/เปิดสมาชิกจากโซนอื่น ก็ห้ามถอดจอนี้เช่นกัน
   const sameShop = tenantId === activeTenantId;
   const shop = tenants.find((x) => x.tenantId === tenantId);
   const keep = busy && (!!shop || tenants.length === 0); // ถูกถอดจากร้านเดิมแล้ว = กลับไปไม่ได้ ไม่ค้างจอไว้

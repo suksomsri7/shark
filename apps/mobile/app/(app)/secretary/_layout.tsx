@@ -7,20 +7,16 @@ import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitche
 import { CalSheetHost } from "@/src/components/calendar/AddCalSheet";
 import { useSecretaryZone } from "@/src/api/secretary";
 import { useOwnAi } from "@/src/lib/own-ai";
-import { ZONE_HOMES, zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
+import { NO_HOMES, ZONE_HOMES, zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
 import { useTheme } from "@/src/theme/index";
 import { ThemedStatusBar } from "@/src/components/airy/ThemedStatusBar";
 
 // R-S2.1a: เปิดจาก deep link/push แล้วกดกลับ = รากโซน (ไม่ใช่หน้าแรก 1.0)
 export const unstable_settings = { initialRouteName: "index" };
 
-/** ปลายทางของเมนู: เปลี่ยนอยู่กับที่ ไม่สไลด์ ไม่ค้างใน stack (src/lib/zone-stack.ts) */
-const MENU = ZONE_HOMES.secretary;
-const NONE: string[] = [];
-
 export default function SecretaryLayout() {
   const { c } = useTheme();
-  const HOMES = useOwnAi() ? NONE : MENU; // เปิด AI ของเรา = จอเหล่านี้เข้าจากห้อง/หน้าเลขาได้ ⇒ ย้อนตาม stack เดิม
+  const HOMES = useOwnAi() ? NO_HOMES : ZONE_HOMES.secretary; // เปิด AI ของเรา = จอเหล่านี้เข้าจากห้อง/หน้าเลขาได้ ⇒ ย้อนตาม stack เดิม
   useSecretaryZone(); // R-S2.1b/e: secretary/me ต่อ user.id + badge ของโซน (focus/foreground)
   return (
     <BusinessSwitcherHost>

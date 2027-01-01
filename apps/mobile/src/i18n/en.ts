@@ -50,6 +50,7 @@ const en: Record<I18nKey, string> = {
   "sec.panel.reorderA11y": "Press and hold, then drag to move {name}",
   "sec.top.systems": "Enabled systems",
   "sec.nav.more": "All menus",
+  "sec.nav.home": "Home",
   "sec.nav.chat": "Customer chat",
   "sys.openWeb": "Open web version",
   "sec.role.OWNER": "Owner",

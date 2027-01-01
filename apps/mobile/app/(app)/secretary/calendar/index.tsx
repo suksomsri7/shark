@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Icon, LoadError, Loading, Segment } from "@/src/components/airy";
 import { useWideScreen } from "@/src/components/ui/page";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { AddFab } from "@/src/components/ui/Fab";
 import { FAB_PAD } from "@/src/components/ui/shell";
@@ -50,6 +51,7 @@ type DayData = { day: string; res: AgendaResult; device: AgendaItem[] };
 export default function CalendarScreen() {
   const { c } = useTheme();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const t = useT();
   const lang = useLang();
   const router = useRouter();
@@ -307,15 +309,16 @@ export default function CalendarScreen() {
 
   const topBar = <SecTopBar zone="calendar" center="none" />;
   return (
-    <AiryScreen testID="cal-screen" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
+    <AiryScreen testID="cal-screen" topBar={wide ? topBar : undefined} navBar={shell ? topBar : undefined}>
       <ScrollView
-        contentContainerStyle={[styles.page, { paddingBottom: (wide ? spacing.xxl : FAB_PAD) + insets.bottom }]}
+        contentContainerStyle={[styles.page, { paddingBottom: (shell ? FAB_PAD : spacing.xxl) + insets.bottom }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        <View style={[styles.hdr, !wide && styles.hdrPhone]}>
-          {wide ? null : <BizDot />}
-          <Text testID="cal-title" style={[styles.h, !wide && styles.hPhone, { color: c.text }]} numberOfLines={1}>
+        {wide || shell ? null : topBar}
+        <View style={[styles.hdr, shell && styles.hdrPhone]}>
+          {shell ? <BizDot /> : null}
+          <Text testID="cal-title" style={[styles.h, shell && styles.hPhone, { color: c.text }]} numberOfLines={1}>
             {title}
           </Text>
           <View style={styles.hr}>
@@ -444,7 +447,7 @@ export default function CalendarScreen() {
           <RemindList onEdit={editItem} reloadKey={reloadKey} onAskDelete={(it, run) => setAsk({ it, run })} />
         )}
       </ScrollView>
-      {wide ? null : <AddFab testID="sec-top-new" label={t("cal.plus.cal")} onPress={() => sheet?.openAdd()} />}
+      {!shell ? null : <AddFab testID="sec-top-new" label={t("cal.plus.cal")} onPress={() => sheet?.openAdd()} />}
       <ConfirmSheet
         testID="cal-rem-ask"
         visible={!!ask}

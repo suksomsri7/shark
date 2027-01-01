@@ -37,7 +37,7 @@ const CAMERA = loadCamera();
 const NO_OUTLINE = { outlineStyle: "none" } as object;
 const QR_PREFIX = "SHARK-MC:";
 
-export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, lead, refreshKey = 0, sheetOpen = false, onSys }: { /** เซิร์ฟเวอร์ตอบแล้วว่าระบบใน `sys` เป็นของร้านนี้ (true) หรือของร้านอื่น (false ⇒ ผู้เรียกทิ้ง `sys` แล้วจอหาระบบของร้านนี้เอง) */ onSys?: (tenantId: string | null, mine: boolean) => void; /** แท็บเล็ต: ความกว้างของคอลัมน์รายการ (listColumn) · อยู่ที่เดิมเสมอ · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; /** แท็บเล็ต: แผ่นของคนในแผงเปิดอยู่ (ผลสแกนที่มาช้าห้ามสลับแผง) */ sheetOpen?: boolean; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; /** โทรศัพท์: ไอคอนกิจการซ้ายหัวจอ */ lead?: ReactNode }) {
+export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, onBack, lead, refreshKey = 0, sheetOpen = false, onSys }: { /** เซิร์ฟเวอร์ตอบแล้วว่าระบบใน `sys` เป็นของร้านนี้ (true) หรือของร้านอื่น (false ⇒ ผู้เรียกทิ้ง `sys` แล้วจอหาระบบของร้านนี้เอง) */ onSys?: (tenantId: string | null, mine: boolean) => void; /** แท็บเล็ต: ความกว้างของคอลัมน์รายการ (listColumn) · อยู่ที่เดิมเสมอ · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; /** แท็บเล็ต: แผ่นของคนในแผงเปิดอยู่ (ผลสแกนที่มาช้าห้ามสลับแผง) */ sheetOpen?: boolean; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; /** โทรศัพท์แบบเดิม (เปิด AI ของเรา): ปุ่มกลับ */ onBack?: () => void; /** โทรศัพท์: ไอคอนกิจการซ้ายหัวจอ */ lead?: ReactNode }) {
   const { c } = useTheme();
   const t = useMbT();
   const { activeTenantId, user } = useAuth();
@@ -191,6 +191,8 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
         testID="member.home"
         title={t("title")}
         wide={wide}
+        onBack={onBack}
+        backLabel={t("back")}
         lead={lead}
         right={
           <IconBtn testID="member.home.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />

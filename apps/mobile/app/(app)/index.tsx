@@ -18,7 +18,7 @@ import { WebView } from "react-native-webview";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { api, apiErrorText, BASE_URL } from "@/src/api/client";
-import { getOwnAi } from "@/src/lib/own-ai";
+import { getOwnAi, useOwnAi } from "@/src/lib/own-ai";
 import { useAuth } from "@/src/lib/auth-context";
 import { C, R, S } from "@/src/theme";
 import { themePalette, useTheme } from "@/src/theme/index";
@@ -78,6 +78,7 @@ export default function DashboardScreen() {
   //   เว็บเป็นพื้นสว่างเสมอ ⇒ ใช้สีของธีมในโหมดสว่าง · โหลดหน้าใหม่ = injectedJavaScript · เปลี่ยนธีม/สลับระบบ = injectJavaScript
   const { c: th } = useTheme();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const webAccent = themePalette("light", activeTheme(useThemeState())).accent;
   const accentJs = `try{document.documentElement.style.setProperty("--color-accent",${JSON.stringify(webAccent)});}catch(e){} true;`;
   useEffect(() => {
@@ -195,24 +196,25 @@ export default function DashboardScreen() {
   // โครงจอใหม่ 2B (โทรศัพท์): หน้าเว็บอยู่ในแผ่นขาวเหมือนจอแอป · หัวจอ = ไอคอนกิจการ + ชื่อระบบที่เปิดอยู่ · เมนู = แถบล่างบนพื้นเทา
   const insets = useSafeAreaInsets();
   const { tiles } = useNavTiles();
-  const typing = useKeyboardOpen(!wide);
-  const nav = !wide && !hideOrb && !typing;
+  const typing = useKeyboardOpen(shell);
+  const nav = shell && !hideOrb && !typing;
   const here = tiles.find((x) => x.key === activeTileKey(tiles, webCtx?.path));
   const shop = tenants.find((x) => x.tenantId === activeTenantId)?.name ?? "";
   const navBar = <SecTopBar zone="systems" center="none" activePath={webCtx?.path ?? "/app"} />;
 
   return (
     <BusinessSwitcherHost>
-    <SafeAreaView style={[styles.screen, { backgroundColor: th.shell.bg }]} edges={["top", "left", "right"]}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: wide || shell ? th.shell.bg : th.bg.base }]} edges={["top", "left", "right"]}>
+      {wide || shell || hideOrb ? null : <View style={[styles.bar, { backgroundColor: th.bg.base }]}>{navBar}</View>}
       {/* 22 ธ.ค. จอกว้าง: รางไอคอนซ้าย + หน้าระบบเป็นแผ่นขาวมุมมนบนพื้นธีม (ภาพร่าง rail2) */}
-      <View style={wide ? styles.wideRow : [styles.phone, { paddingBottom: nav ? navPad(insets.bottom) + NAV_H : Math.max(insets.bottom, SHEET_GAP_PHONE) }]}>
+      <View style={wide ? styles.wideRow : !shell ? styles.flex : [styles.phone, { paddingBottom: nav ? navPad(insets.bottom) + NAV_H : Math.max(insets.bottom, SHEET_GAP_PHONE) }]}>
       {wide && !hideOrb ? (
         <RailCtx.Provider value={true}>
           <View style={styles.rail}>{navBar}</View>
         </RailCtx.Provider>
       ) : null}
-      <View style={[styles.sheet, !wide && [styles.sheetPhone, { backgroundColor: th.bg.base }]]}>
-      {wide || hideOrb ? null : <PhoneHead flush title={here?.label ?? shop} />}
+      <View style={wide ? styles.sheet : shell ? [styles.sheet, styles.sheetPhone, { backgroundColor: th.bg.base }] : styles.flex}>
+      {!shell || hideOrb ? null : <PhoneHead flush title={here?.label ?? shop} />}
       <View style={styles.flex}>
         {uri && (
           <WebView
@@ -303,6 +305,7 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   flex: { flex: 1, backgroundColor: C.bg },
+  bar: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4, backgroundColor: C.bg },
   phone: { flex: 1, paddingHorizontal: SHEET_GAP_PHONE },
   webview: { flex: 1, backgroundColor: C.bg },
   wideRow: { flex: 1, flexDirection: "row", paddingTop: 4 }, // ระยะเดียวกับ AiryScreen — รางไม่กระโดดตอนสลับจอ

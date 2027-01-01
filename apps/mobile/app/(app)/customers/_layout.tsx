@@ -5,18 +5,17 @@
 import { Stack } from "expo-router";
 import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
 import { useSecretaryZone } from "@/src/api/secretary";
-import { ZONE_HOMES, zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
+import { useOwnAi } from "@/src/lib/own-ai";
+import { NO_HOMES, ZONE_HOMES, zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
 import { CustomersThemeProvider, useTheme } from "@/src/theme/index";
 import { ThemedStatusBar } from "@/src/components/airy/ThemedStatusBar";
 
 // R-S2.1a: เปิดจาก deep link/push แล้วกดกลับ = รากโซน (ไม่ใช่หน้าแรก 1.0)
 export const unstable_settings = { initialRouteName: "index" };
 
-/** ปลายทางของเมนู: เปลี่ยนอยู่กับที่ ไม่สไลด์ ไม่ค้างใน stack (src/lib/zone-stack.ts) */
-const HOMES = ZONE_HOMES.customers;
-
 export default function CustomersLayout() {
   const { c } = useTheme();
+  const HOMES = useOwnAi() ? NO_HOMES : ZONE_HOMES.customers; // ปลายทางของเมนู: เปลี่ยนอยู่กับที่ ไม่ค้างใน stack (src/lib/zone-stack.ts)
   useSecretaryZone(); // R-S2.1b/e: secretary/me ต่อ user.id + badge ของโซน (focus/foreground)
   return (
     <BusinessSwitcherHost>

@@ -379,7 +379,7 @@ const NOFAB = ["kanban.board.add", "kanban.home.add"], NOPANEL = ["kanban.panel"
 const DOWN = { end: "kanban.board.column.3" }, HDOWN = { end: "kanban.home.tasks" };
 const both = (name, x) => [{ name: `${name}-th-light`, ...x }, { name: `${name}-th-dark`, dark: true, ...x }];
 const TABFIX = [
-  ...both("tab-home", { route: H, tab: true, absent: NOPANEL, sized: { "kanban.home.add": 56 }, steps: home }),
+  ...both("tab-home", { route: H, tab: true, absent: NOPANEL, sized: { "kanban.home.add": 54 }, steps: home }),
   { name: "tab-home-en-light", route: H, tab: true, lang: "en", absent: NOPANEL, steps: home },
   ...both("tab-home-card", { route: H, tab: true, absent: NOFAB, steps: tapTask("r1") }),
   { name: "tab-inbox-th-light", route: `${H}?tab=inbox`, tab: true, absent: NOPANEL, steps: inbox },
@@ -387,7 +387,7 @@ const TABFIX = [
   { name: "tab-empty-th-light", route: H, tab: true, home: "empty", steps: [{ wait: "kanban.home.empty" }, { sleep: 700 }] },
   { name: "tab-quick-th-light", route: H, tab: true, place: PLACE, absent: ["kanban.home.add"], steps: [...home, { tap: "kanban.home.add" }, { wait: "kanban.quick.title" }, { sleep: 500 }] },
   { name: "tab-home-undo-th-light", route: H, tab: true, apart: [["kanban.home.toast", "kanban.home.add"]], steps: [...home, { tap: "kanban.home.done.r1" }, { wait: "kanban.home.undo" }, { sleep: 400 }] },
-  ...both("tab-board", { route: TB, tab: true, absent: NOPANEL, sized: { "kanban.board.add": 56 }, steps: onBoard }),
+  ...both("tab-board", { route: TB, tab: true, absent: NOPANEL, sized: { "kanban.board.add": 54 }, steps: onBoard }),
   { name: "tab-board-en-light", route: TB, tab: true, lang: "en", steps: onBoard },
   ...both("tab-board-card", { route: TB, tab: true, absent: NOFAB, apart: [["kanban.board.card.r1", "kanban.panel"]], steps: tapCard("r1") }),
   { name: "tab-board-card-en-light", route: TB, tab: true, lang: "en", absent: NOFAB, steps: tapCard("r1") },
@@ -432,13 +432,13 @@ const TABFIX = [
   { name: "narrow-board-card-th-light", route: TB, tab: true, absent: ["kanban.panel", ...NOFAB], steps: [...tapCard("r1"), { view: { w: 600, h: 820 } }, { sleep: 1200 }, { wait: "kanban.card.title" }] },
   { name: "narrow-board-closed-th-light", route: TB, tab: true, absent: NOPANEL, apart: [["kanban.board.card.r1", "kanban.board.add"]], steps: [...tapCard("r1"), { view: { w: 600, h: 820 } }, { sleep: 800 }, { tap: "kanban.card.back" }, { wait: "kanban.board.add" }, { sleep: 700 }] },
   // ── โทรศัพท์ ──
-  ...both("home", { route: H, sized: { "kanban.home.add": 56 }, steps: home }),
+  ...both("home", { route: H, sized: { "kanban.home.add": 54 }, steps: home }),
   { name: "home-en-light", route: H, lang: "en", steps: home },
   { name: "home-end-th-light", route: H, home: "more", above: [["kanban.home.task.last", "kanban.home.add"]], steps: [...home, HDOWN] },
   { name: "home-undo-th-light", route: H, apart: [["kanban.home.toast", "kanban.home.add"]], steps: [...home, { tap: "kanban.home.done.r1" }, { wait: "kanban.home.undo" }, { sleep: 400 }] },
   { name: "home-viewer-th-light", route: H, role: "STAFF", roles: { b1: "VIEWER", b6: "VIEWER" }, steps: [...home, { sleep: 1500 }] },
   { name: "inbox-th-light", route: `${H}?tab=inbox`, steps: inbox },
-  ...both("board", { route: B1, sized: { "kanban.board.add": 56 }, steps: onBoard }),
+  ...both("board", { route: B1, sized: { "kanban.board.add": 54 }, steps: onBoard }),
   { name: "board-en-light", route: B1, lang: "en", steps: onBoard },
   { name: "board-end-th-light", route: "/kanban/b/b1?sys=kb1&col=3", above: [["kanban.board.card.last", "kanban.board.add"]], steps: [{ wait: "kanban.board.card.x1" }, { sleep: 800 }, DOWN] },
   { name: "board-undo-th-light", route: B1, apart: [["kanban.board.toast", "kanban.board.add"]], steps: [...onBoard, { hold: ["kanban.board.card.r1", 450] }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.undo" }, { sleep: 400 }] },
@@ -687,10 +687,10 @@ const K5D = [
   { name: "tab-archive-restored-th-light", route: AR, tab: true, archCard: true, writes: ["POST /cards/a1/restore"], absent: ["kanban.archive.open.a1", "kanban.card.undo"], steps: [...tapArch, { tap: "kanban.archive.restore.a1" }, { wait: "kanban.card.comment" }, { sleep: 700 }] },
   { name: "port-archive-card-th-light", route: AR, size: PT, archCard: true, apart: [["kanban.archive.open.a1", "kanban.panel"]], steps: tapArch },
   { name: "port-archive-th-dark", route: AR, size: PT, dark: true, absent: NOPANEL, steps: arch },
-  ...both("tab-boards", { route: BT, tab: true, absent: ["kanban.home.add", ...NOPANEL], sized: { "kanban.boards.create": 56 }, steps: onBoards }),
+  ...both("tab-boards", { route: BT, tab: true, absent: ["kanban.home.add", ...NOPANEL], sized: { "kanban.boards.create": 54 }, steps: onBoards }),
   { name: "tab-newboard-th-light", route: BT, tab: true, absent: ["kanban.boards.create"], steps: nb },
-  { name: "port-boards-th-light", route: BT, size: PT, sized: { "kanban.boards.create": 56 }, steps: onBoards },
-  ...both("boards", { route: BT, sized: { "kanban.boards.create": 56 }, steps: onBoards }),
+  { name: "port-boards-th-light", route: BT, size: PT, sized: { "kanban.boards.create": 54 }, steps: onBoards },
+  ...both("boards", { route: BT, sized: { "kanban.boards.create": 54 }, steps: onBoards }),
   { name: "tab-boardmenu-th-light", route: TB, tab: true, absent: ["kanban.board.add"], expect: "เปิดแบบเว็บ", steps: bm },
   // ── ข. ย้ายไปบอร์ดอื่น ──
   ...both("menu", { d: true, route: C1, expect: "ย้ายไปบอร์ดอื่น", steps: sheet("kanban.card.menu", "kanban.menu.sheet") }),
@@ -832,7 +832,7 @@ const over = [{ wait: "kanban.overview.row.r1" }, { sleep: 700 }];
 const BULK = "POST /boards/b14/cards/bulk", BYE = "POST /boards/b14/cards/bulk-archive";
 const K6A = [
   // ── รายการ ──
-  ...both("list", { route: L1, writes: [], expect: "จัดกลุ่ม: คอลัมน์", absent: ["kanban.list.row.x1", "kanban.list.actions"], sized: { "kanban.list.add": 60 }, steps: lst }),
+  ...both("list", { route: L1, writes: [], expect: "จัดกลุ่ม: คอลัมน์", absent: ["kanban.list.row.x1", "kanban.list.actions"], sized: { "kanban.list.add": 54 }, steps: lst }),
   { name: "list-en-light", route: L1, lang: "en", expect: "Group: Column", steps: lst },
   { name: "list-from-menu-th-light", route: B1, steps: [...bm, { shot: true }, { tap: "kanban.board-menu.list" }, { wait: "kanban.list.row.r1" }, { sleep: 500 }] },
   { name: "list-due-th-light", route: L1, expect: "ไม่กำหนดวัน", steps: [...lst, { tap: "kanban.list.group" }, { tap: "kanban.list.group.due" }, { sleep: 400 }] },
@@ -1323,7 +1323,7 @@ const K7C = [
   { name: "edit-web-lone", route: RE("w2"), rules7b: WEB7C(), writes: [], expect: "จึงแจ้งผู้รับผิดชอบหรือผู้สร้างไม่ได้", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, { wait: `${K}act.0.lone` }, { sleep: 400 }] },
   { name: "edit-gone", route: RE("zzz"), writes: [], expect: "กฎนี้ถูกลบไปแล้ว", steps: [{ wait: `${K}gone` }, { sleep: 400 }] },
   { name: "edit-load-error", route: RE("ru1"), fail: { "GET /boards/b1/automation/rules": "off" }, writes: [], expect: "เชื่อมต่อไม่ได้", steps: [{ wait: `${K}load-error` }, { sleep: 400 }] },
-  { name: "list-th-light", route: RB, writes: [], sized: { "kanban.rules.add": 60 }, expect: "แตะกฎเพื่อแก้ ทดลอง หรือลบ", steps: rl7 }, { name: "list-th-dark", route: RB, dark: true, writes: [], steps: rl7 }, { name: "list-en-light", route: RB, lang: "en", writes: [], steps: rl7 }, { name: "tab-list-th-light", route: RB, tab: true, writes: [], steps: rl7 },
+  { name: "list-th-light", route: RB, writes: [], sized: { "kanban.rules.add": 54 }, expect: "แตะกฎเพื่อแก้ ทดลอง หรือลบ", steps: rl7 }, { name: "list-th-dark", route: RB, dark: true, writes: [], steps: rl7 }, { name: "list-en-light", route: RB, lang: "en", writes: [], steps: rl7 }, { name: "tab-list-th-light", route: RB, tab: true, writes: [], steps: rl7 },
   { name: "list-empty", route: "/kanban/rules/b7?sys=kb1", writes: [], expect: "แตะ + เพื่อสร้างกฎแรก", steps: [{ wait: "kanban.rules.empty" }, { wait: "kanban.rules.add" }, { sleep: 400 }] },
   { name: "list-sheet", route: RB, writes: [], expect: "แก้กฎ", steps: [...rl7, { tap: "kanban.rules.row.ru1" }, { wait: "kanban.rules.edit" }, { sleep: 500 }] }, { name: "list-sheet-tab", route: RB, tab: true, writes: [], absent: ["kanban.rules.add"], steps: [...rl7, { tap: "kanban.rules.row.ru1" }, { wait: "kanban.rules.edit" }, { sleep: 500 }] },
   { name: "list-edit", route: RB, writes: [], expect: "แก้กฎ", steps: [...rl7, { tap: "kanban.rules.row.ru1" }, { tap: "kanban.rules.edit" }, ...s1] },
