@@ -4,6 +4,7 @@
 //    ใช้ advisory lock ไม่ใช่ล็อกแถว: ช่องทางที่ยังไม่เคยถามไม่มีแถวให้ล็อก และจองแถวเปล่าไว้ = ลูกค้าที่ไม่เคยถูกถามกลายเป็น "ไม่ยินยอม"
 //    สมัครใหม่/นำเข้าไม่ต้องถือ — เขียนในธุรกรรมเดียวกับที่สร้างลูกค้า ยังไม่มีใครเห็นรหัสนี้
 // 🔴 ลำดับล็อกทั้งโซน: คิวตราสะสม (รวมสมาชิก) → คิวนี้ (หลายคน = เรียงรหัส) → แถว MemberConsent → แถว Customer
+//    แก้ข้อมูลลูกค้าที่มีอยู่แล้ว = `lockWritable` ก่อนเขียน (หลังคิวนี้ ถ้าธุรกรรมนั้นแตะตารางลูกของลูกค้าด้วย) — ไม่งั้นข้อมูลส่วนบุคคลกลับไปอยู่บนรหัสที่เพิ่งถูกลบ
 //    ธุรกรรมต้องเป็น READ COMMITTED (ค่าเริ่มต้น) — ระดับสูงกว่านับจากภาพก่อนได้ล็อก
 // ไฟล์ปลายทาง: ไม่ import ไฟล์ข้อมูลของโมดูล (privacy/profile/service ใช้ร่วมได้โดยไม่เกิดวงโหลด)
 
@@ -14,6 +15,11 @@ type Tx = Prisma.TransactionClient;
 
 /** ช่องทางที่ธงรวม `Customer.marketingConsent` (คอลัมน์ของ v1) เป็นตัวแทนอยู่ — §4.5 */
 export const LEGACY_CONSENT_CHANNELS: readonly string[] = ["LINE", "EMAIL", "SMS"];
+
+/** ชื่อบนแถวลูกค้าที่ลบข้อมูลส่วนบุคคลแล้ว (คู่กับสถานะ CLOSED) */
+export const ERASED_NAME = "ลูกค้าที่ถูกลบ";
+type LiveMark = Pick<Customer, "name" | "status">;
+export const isErased = (c: LiveMark): boolean => c.name === ERASED_NAME && c.status === "CLOSED";
 
 /** ถือคิวความยินยอมของลูกค้าเหล่านี้จนจบธุรกรรม · ถือซ้ำในธุรกรรมเดิมได้ · ไม่เขียนอะไร */
 export async function holdConsents(tx: Tx, tenantId: string, customerIds: readonly string[]): Promise<void> {
@@ -136,9 +142,23 @@ export async function crmRefusedOf(tx: Tx, scope: { tenantId: string; systemId: 
   return (channel) => all || (email && channel === "EMAIL") || off.has(channel);
 }
 
-/** ลูกค้าถูกรวม/ปิดไประหว่างที่รอคิว ⇒ ค่าที่ตัดสินใจไว้ก่อนรอใช้ไม่ได้แล้ว */
-export function goneWhileWaiting(before: { status: string }, after: { status: string } | null): boolean {
-  return !after || (after.status !== before.status && (after.status === "MERGED" || after.status === "CLOSED"));
+/** ลูกค้าถูกรวม/ปิด/ลบข้อมูลไประหว่างที่รอคิว ⇒ ค่าที่ตัดสินใจไว้ก่อนรอใช้ไม่ได้แล้ว · คนที่ปิดอยู่ก่อนแล้วถูกลบข้อมูล สถานะไม่เปลี่ยน จึงต้องดูชื่อด้วย */
+export function goneWhileWaiting(before: LiveMark, after: LiveMark | null): boolean {
+  return !after || (isErased(after) && !isErased(before)) || (after.status !== before.status && (after.status === "MERGED" || after.status === "CLOSED"));
+}
+
+/**
+ * ล็อกแถวลูกค้าแล้วคืนค่าสด — เรียกใน `tx` เดียวกับการเขียน ก่อนเขียนข้อมูลของลูกค้าที่มีอยู่แล้ว · `before` = แถวที่ผู้เรียกอ่านไว้ก่อนเริ่ม `tx`
+ * ถูกปิด/รวมไปหลังอ่าน = 409 · ลบข้อมูลส่วนบุคคลแล้ว = 409 เสมอ แม้ลบก่อนที่ผู้เรียกจะอ่าน (ฟอร์มที่เปิดค้างไว้ยังถือข้อมูลเดิมอยู่)
+ * FOR UPDATE (ไม่ใช่ NO KEY): แก้เบอร์ = แก้คีย์ unique — ล็อกเบาแล้วค่อยยกระดับ จะไขว้กับบิลที่เพิ่งลงแถวลูกของลูกค้าคนนี้
+ */
+export async function lockWritable(tx: Tx, before: Pick<Customer, "id" | "name" | "status">): Promise<Customer> {
+  await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${before.id} FOR UPDATE`;
+  const live = await tx.customer.findFirst({ where: { id: before.id } });
+  if (!live || isErased(live) || goneWhileWaiting(before, live)) {
+    throw new MemberConflictError("สมาชิกคนนี้ถูกปิด ลบข้อมูล หรือรวมกับสมาชิกอีกคนไปแล้ว ระบบจึงไม่ได้บันทึกที่แก้ไว้ — เปิดหน้าสมาชิกใหม่แล้วตรวจอีกครั้ง");
+  }
+  return live;
 }
 
 /** ฐานยกเลิกธุรกรรมเพราะล็อกไขว้ (40P01) หรือชนกัน (40001) — ย้อนครบแล้ว ทำใหม่ได้ */

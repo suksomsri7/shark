@@ -31,6 +31,7 @@ import type { Customer, CustomRecordType, MemberAddress, MemberConsentSource, Me
 import { z } from "zod";
 // prisma ดิบผ่าน `./db` ซึ่ง re-export มาจาก "@/lib/core/db" (จุดเดียวของโมดูลนี้ที่ล้วง core — ดู member/db.ts)
 import { ciEquals } from "@/lib/core/ci-equals";
+import { holdConsents, lockWritable, retryTxConflict } from "./consent-lock";
 import { prisma } from "./db";
 import type { MemberActor } from "./access";
 import type { SensitiveDecision, SensitiveTargetType } from "./privacy";
@@ -1487,6 +1488,7 @@ const LOOKUP_LABEL: Record<MemberLookupTarget, string> = {
 /**
  * เขียนค่าฟิลด์หลายตัวของสมาชิก 1 คน
  * ลำดับ: ตรวจครบทุกค่า → อ่านค่าเดิม → เขียนทั้งชุดใน transaction เดียว → คืน key ที่ค่าเปลี่ยนจริง
+ * 🔴 ส่ง `tx` มา = ผู้เรียกต้องกันการลบข้อมูลที่แทรกเอง (`holdConsents` + `lockWritable` ก่อนเรียก · ลูกค้าที่เพิ่งสร้างใน `tx` นั้นไม่ต้อง)
  */
 export async function setFieldValues(
   ctx: FieldCtx,
@@ -1619,7 +1621,15 @@ export async function setFieldValues(
     }
   };
   if (tx) await write(tx);
-  else await prisma.$transaction(async (t) => write(t));
+  else {
+    await retryTxConflict(() =>
+      prisma.$transaction(async (t) => {
+        await holdConsents(t, ctx.tenantId, [customerId]);
+        await lockWritable(t, customer);
+        await write(t);
+      }, { timeout: 30_000, maxWait: 15_000 }),
+    );
+  }
 
   return { changed: changedWrites.map((p) => p.field.key) };
 }

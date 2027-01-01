@@ -27,7 +27,7 @@ import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
 import { actorScopeWhere, inOwnBranches, mayTakeRoom, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
-import { crmRefusedOf, goneWhileWaiting, holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict, signupUntickedOf, syncMarketingFlag } from "./consent-lock";
+import { crmRefusedOf, goneWhileWaiting, holdConsents, LEGACY_CONSENT_CHANNELS, lockWritable, retryTxConflict, signupUntickedOf, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
@@ -1108,6 +1108,8 @@ async function mutate(
   const outcome = await retryTxConflict(() => prisma.$transaction(
     async (tx) => {
       if (patch.status !== undefined) await assertStatusOpen(tx, ctx, customer.id, normalizeStatus(patch.status));
+      await holdConsents(tx, ctx.tenantId, [customer.id]); // การลบข้อมูล/การรวมที่กำลังทำอยู่ต้องจบก่อน
+      await lockWritable(tx, customer);
       const res = await applyPatch(ctx, actor, customer, patch, tx);
       const activityId = await writeActivity(ctx, tx, {
         customerId: customer.id,
@@ -1883,7 +1885,7 @@ async function mergeOnce(
     async (tx) => {
       await lockStampsForMerge(ctx, { keepId: keep.id, mergeId: merge.id }, tx); // 🔴 ก่อนแตะแถวสมาชิก/แต้ม — ลำดับล็อกเดียวกับการประทับ (stamp/service.ts `lockHolder`)
       await holdConsents(tx, ctx.tenantId, [keep.id, merge.id]); // ก่อนอ่านความยินยอม — การถอนที่กำลังบันทึกอยู่ต้องจบก่อน ไม่ถูกทับด้วยค่าที่อ่านไว้
-      const live = new Map((await tx.customer.findMany({ where: { id: { in: [keep.id, merge.id] } }, select: { id: true, status: true, mergedIntoId: true } })).map((c) => [c.id, c]));
+      const live = new Map((await tx.customer.findMany({ where: { id: { in: [keep.id, merge.id] } }, select: { id: true, name: true, status: true, mergedIntoId: true } })).map((c) => [c.id, c]));
       if (goneWhileWaiting(keep, live.get(keep.id) ?? null) || goneWhileWaiting(merge, live.get(merge.id) ?? null)) {
         throw new MemberConflictError("สมาชิกคู่นี้มีคนเพิ่งถูกรวมหรือปิดไปเมื่อครู่ ระบบจึงยังไม่รวม — เปิดหน้าสมาชิกใหม่แล้วตรวจอีกครั้ง");
       }

@@ -27,7 +27,7 @@ import * as party from "@/lib/modules/party";
 import * as point from "@/lib/modules/point";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { goneWhileWaiting, holdConsentChain, holdConsents, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
+import { ERASED_NAME, goneWhileWaiting, holdConsentChain, holdConsents, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
 import { lockMemberSettings } from "./settings-lock";
@@ -990,7 +990,7 @@ export async function listAccessLog(ctx: MemberCtx, actor: MemberActor, filter: 
 // ───────────────────────── (ง) คำขอตาม PDPA — สำเนาข้อมูล ─────────────────────────
 
 /** ชื่อที่ใช้แทนคนที่ถูกลบข้อมูลแล้ว (ต้องคงที่ — หน้าอื่น/รายงานเทียบกับค่านี้) */
-export const ERASED_NAME = "ลูกค้าที่ถูกลบ";
+export { ERASED_NAME };
 
 export type ExportBundle = {
   exportedAt: Date;
@@ -1377,16 +1377,20 @@ export async function eraseMember(
   //   (คำขอสมาชิก + ตัวรับ `crm.contact.erased` / ปุ่มในหน้า CRM) เคยผ่านด่าน "ลบแล้ว" ด้านบนทั้งคู่ แล้วชนกุญแจ outbox กลายเป็น error
   //   ⇒ ผู้แพ้เห็นว่าลบแล้ว = จบเงียบ (ไม่มี audit/event ซ้ำ) ◂
   let lost = false as boolean;
+  // `c` อ่านก่อนได้ล็อก: การแก้ที่บันทึกแทรกเข้ามาอาจเพิ่งใส่เบอร์/รูป/ตัวตนกลาง ซึ่งต้องลบไปด้วย ⇒ เริ่มใหม่จากค่าล่าสุด
+  let outdated = false as boolean;
   await retryTxConflict(() => prisma.$transaction(async (tx) => {
     removedFiles.length = 0; // รอบที่ฐานยกเลิกไปแล้วไม่ได้ลบแถวรูปจริง
     await holdConsents(tx, ctx.tenantId, [customerId]); // ก่อนแถว Customer — ลำดับเดียวกับ setConsent
     now = new Date(); // หลังได้คิว
     await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} FOR UPDATE`;
-    const live = await tx.customer.findFirst({ where: { id: customerId }, select: { name: true, status: true } });
+    const live = await tx.customer.findFirst({ where: { id: customerId }, select: { name: true, status: true, phone: true, phone2: true, email: true, avatarFileId: true, partyId: true } });
     if (!live || (live.name === ERASED_NAME && live.status === "CLOSED")) {
       lost = true;
       return;
     }
+    outdated = (["phone", "phone2", "email", "avatarFileId", "partyId"] as const).some((k) => live[k] !== c[k]);
+    if (outdated) return;
     await tx.memberFieldValue.deleteMany({ where: { customerId } });
     await tx.memberFieldValueHistory.deleteMany({ where: { customerId } });
     await tx.memberAddress.deleteMany({ where: { customerId } });
@@ -1485,6 +1489,7 @@ export async function eraseMember(
       unitId: c.homeUnitId,
     });
   }));
+  if (outdated) return eraseMember(ctx, customerId, options);
   if (lost) {
     await closeRequest();
     return { erased: false };
