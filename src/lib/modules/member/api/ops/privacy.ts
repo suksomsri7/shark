@@ -183,7 +183,8 @@ const hrPositions = defineMemberOp({
   label: "ตำแหน่ง/แผนกจากทะเบียนพนักงาน",
   test: "M1.11-S1.2",
   async handler({ actor }) {
-    return jsonSafe(await privacy.hrPositionsSummary(memberCtxOf(actor)));
+    const res = await privacy.hrPositionsSummary(memberCtxOf(actor));
+    return jsonSafe({ ...res, unlinked: res.unlinked.map((r) => ({ ...r, name: shownStaffName(r.name) })) });
   },
 });
 

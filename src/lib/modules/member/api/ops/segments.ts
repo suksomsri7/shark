@@ -19,7 +19,7 @@ import { shownStaffName } from "@/lib/core/staff-name";
 const TEST = "M3.10-S3.1";
 
 /** บริการใช้อีเมลแทนชื่อเจ้าของกลุ่มที่ไม่ได้ตั้งชื่อ (หน้าเว็บแสดงแบบนั้น) — คำตอบของ op ไม่มีอีเมลพนักงาน */
-const withStaffName = <T extends { ownerName: string | null }>(r: T): T => ({ ...r, ownerName: r.ownerName && shownStaffName(r.ownerName) });
+const withStaffName = <T extends { ownerName: string | null }>(r: T): T => ({ ...r, ownerName: r.ownerName === null ? null : shownStaffName(r.ownerName) });
 
 const conditionSchema = z
   .object({

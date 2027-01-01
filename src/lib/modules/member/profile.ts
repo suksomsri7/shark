@@ -419,7 +419,7 @@ export async function resolveLookupNames(ctx: MemberCtx, entries: { target: stri
         }
         case "EMPLOYEE": {
           const rows = await prisma.hrEmployee.findMany({ where: { tenantId: ctx.tenantId, id: { in: ids } }, select: { id: true, name: true } });
-          for (const r of rows) out.set(r.id, r.name);
+          for (const r of rows) out.set(r.id, staffName ? staffName(r.name) : r.name);
           return;
         }
         case "PRODUCT": {

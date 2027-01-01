@@ -21,6 +21,8 @@ const rand = randomBytes(4).toString("hex");
 const TAG = `qc-mstaff-${rand}`;
 const MAIL = `${TAG}-`; // ทุกอีเมลพนักงานของชุดนี้ขึ้นต้นด้วยคำนี้
 const NAMELESS = "ผู้ใช้";
+/** อีเมลพนักงานของชุดนี้ในข้อความ (สำเนาข้อมูลทั้งก้อนมีรหัสกันซ้ำ `<TAG>-<เลข>` ที่ขึ้นต้นเหมือนกัน จึงต้องดูถึง @) · คืนบริบทไว้พิมพ์ */
+const mailIn = (text: string): string | null => text.match(new RegExp(`.{0,80}${MAIL}[a-z]+@.{0,20}`))?.[0] ?? null;
 const TENANTS: string[] = [];
 const USERS: string[] = [];
 const KEYS: string[] = [];
@@ -81,6 +83,7 @@ try {
     { k: "a", what: "ไม่ตั้งชื่อ", u: await mkUser("noname", null, "MANAGER"), shown: NAMELESS },
     { k: "b", what: "ชื่อเป็นอีเมล", u: await mkUser("mailname", `${MAIL}private@qc.invalid`, "MANAGER"), shown: NAMELESS },
     { k: "d", what: "ชื่อเป็นเบอร์โทร", u: await mkUser("phone", "081-234-5678", "MANAGER"), shown: NAMELESS },
+    { k: "e", what: "ชื่อเป็นข้อความว่าง", u: await mkUser("blank", "", "MANAGER"), shown: NAMELESS },
     { k: "c", what: "มีชื่อจริง (ตัวเทียบ)", u: await mkUser("named", real, "MANAGER"), shown: real },
   ];
   const k = await ak.createApiKey({ tenantId: t }, "QC MSTAFF", { scopes: expandBundles(["member-admin"]), systemId: sys.MEMBER, createdById: owner.id });
@@ -103,23 +106,31 @@ try {
 
   const section = must(await api("POST", "/fields/sections", { key: "qcteam", label: "ทีมดูแล" }), "ส่วน").id as string;
   must(await api("POST", "/fields", { sectionId: section, key: "qcguide", label: "พนักงานประจำตัว", type: "LOOKUP", options: { target: "USER" } }), "ฟิลด์");
+  // ทะเบียนพนักงาน (HrEmployee) — ช่องชื่อพิมพ์เอง ใส่อีเมล/เบอร์ได้
+  must(await api("POST", "/fields", { sectionId: section, key: "qcemp", label: "ช่างประจำ", type: "LOOKUP", options: { target: "EMPLOYEE" } }), "ฟิลด์ช่าง");
+  const hr = (await createSystem(t, "HR", "HR")).id as string;
+  const empName = (f: { k: string }) => (f.k === "c" ? real : f.k === "d" ? "089-765-4321" : `${MAIL}emp@qc.invalid`);
+  const oldReason = (who: string, f: { k: string }) => `แต้มจากยอดซื้อ 100 บาท — สาขา: สาขาหลัก — ผู้ขอ: ${who} — โน้ตท้าย ${f.k}`;
+  const TYPED = "ผู้ขอ: คนพิมพ์เอง@หน้าร้าน";
   const reward = must(await api("POST", "/rewards", { name: `แก้ว ${rand}`, kind: "ITEM", pointsCost: 10, stock: 50 }), "รางวัล").id as string;
-  type Fix = (typeof staff)[number] & { m: string; party: string; code: string; rd: string; review: string; seg: string };
+  type Fix = (typeof staff)[number] & { m: string; party: string; code: string; rd: string; review: string; seg: string; emp: string };
   const fx: Fix[] = [];
   for (const [i, s] of staff.entries()) {
     const c = must(await api("POST", "/members", { firstName: `ลูกค้า${s.k}`, phone: `08${String(10_000_000 + ((parseInt(rand, 16) + i * 7919) % 89_999_999))}`, source: "WALK_IN", homeUnitId: unit }), "สมาชิก");
     const m = c.customerId as string;
     must(await api("PUT", `/members/${m}/owner`, { ownerUserId: s.u.id }), "ตั้งผู้ดูแล");
-    must(await api("PATCH", `/members/${m}`, { fields: { qcguide: s.u.id } }), "ค่าฟิลด์");
+    const emp = (await P.hrEmployee.create({ data: { tenantId: t, systemId: hr, name: empName(s) } })).id as string;
+    must(await api("PATCH", `/members/${m}`, { fields: { qcguide: s.u.id, qcemp: emp } }), "ค่าฟิลด์");
+    for (const [n, reason] of [oldReason(s.u.name ?? s.u.email, s), TYPED].entries()) await P.pointLedger.create({ data: { tenantId: t, systemId: sys.POINT, customerId: m, delta: 1, type: "ADJUST", reason, idempotencyKey: `${TAG}-old-${s.k}-${n}` } });
     must(await api("POST", `/members/${m}/points/credit`, { points: 100, reason: "ตั้งต้น" }), "แต้ม");
     must(await api("POST", `/members/${m}/rewards/redeem`, { rewardId: reward, unitId: unit }), "แลก");
     const rd = await P.rewardRedemption.findFirst({ where: { customerId: m } });
     await P.rewardRedemption.update({ where: { id: rd.id }, data: { status: "FULFILLED", fulfilledById: s.u.id, fulfilledUnitId: unit } });
     await P.memberActivity.create({ data: { tenantId: t, customerId: m, module: "member", type: "NOTE", summary: "จดบันทึก", unitId: unit, actorUserId: s.u.id } });
     await P.memberAccessLog.create({ data: { tenantId: t, customerId: m, userId: s.u.id, targetType: "SECTION", targetId: section, page: "members.get" } });
-    const review = (await P.memberReview.create({ data: { tenantId: t, systemId: sys.MEMBER, customerId: m, unitId: unit, rating: 5, body: "ดี", status: "REPLIED", replyBody: "ขอบคุณ", repliedById: s.u.id, repliedAt: new Date(), submittedAt: new Date() } })).id as string;
+    const review = (await P.memberReview.create({ data: { tenantId: t, systemId: sys.MEMBER, customerId: m, unitId: unit, staffEmployeeId: emp, rating: 5, body: "ดี", status: "REPLIED", replyBody: "ขอบคุณ", repliedById: s.u.id, repliedAt: new Date(), submittedAt: new Date() } })).id as string;
     const seg = (await P.memberSegment.create({ data: { tenantId: t, systemId: sys.MEMBER, name: `กลุ่ม ${s.k}`, definition: { groups: [] }, ownerUserId: s.u.id, scope: "TEAM" } })).id as string;
-    fx.push({ ...s, m, party: c.partyId, code: rd.code, rd: rd.id, review, seg });
+    fx.push({ ...s, m, party: c.partyId, code: rd.code, rd: rd.id, review, seg, emp });
   }
   const pair = async (x: Fix, y: Fix) => {
     const [a, b] = [x.party, y.party].sort();
@@ -135,12 +146,14 @@ try {
   const only = (xs: Any[], id: string) => xs.find((x) => x.id === id);
   /** รายการรวมหลายพนักงาน: ตัดเหลือแถวของคนนี้ก่อนตรวจ เพื่อให้ผลของแต่ละแบบแยกกัน */
   const rowOf = (r: { status?: number }, row: Any) => ({ status: r.status, text: JSON.stringify(row ?? null) });
-  const guideOf = (p: Any) => (p?.sections ?? []).flatMap((s: Any) => s.fields ?? []).concat(p?.lockedFields ?? []).find((f: Any) => f.key === "qcguide")?.display;
+  const fieldOf = (p: Any, key: string) => (p?.sections ?? []).flatMap((s: Any) => s.fields ?? []).concat(p?.lockedFields ?? []).find((f: Any) => f.key === key)?.display;
+  const guideOf = (p: Any) => fieldOf(p, "qcguide");
   const profileNames = (d: Any) => [d?.profile?.ownerName, d?.profile?.owner?.name, guideOf(d), (d?.sections ?? []).flatMap((s: Any) => s.fields).find((f: Any) => f.key === "ownerUserId")?.display ?? d?.profile?.ownerName];
 
   const ctx = { tenantId: t, systemId: sys.MEMBER!, actorUserId: owner.id };
   const CS = (await import("@/lib/modules/member/customer-session" as string)) as Any;
   const ME = (await import("@/lib/modules/member/me" as string)) as Any;
+  const PRV = (await import("@/lib/modules/member/privacy" as string)) as Any;
   const { customerActor } = CS;
   for (const f of fx) {
     const g = await api("GET", `/members/${f.m}`);
@@ -152,6 +165,18 @@ try {
     expectName(`R3${f.k}`, "REST members.history: items[].actor.name", f, h, items(h).filter((x) => x.actor?.id === f.u.id).map((x) => x.actor.name));
     const rv = await api("GET", `/reviews/${f.review}`);
     expectName(`R5${f.k}`, "REST reviews.get: repliedByName", f, rv, rv.body?.data?.repliedByName);
+    expectName(`E1${f.k}`, "REST members.get: ฟิลด์ชี้ทะเบียนพนักงาน", f, { text: "" }, fieldOf(head, "qcemp"));
+    expectName(`E5${f.k}`, "REST reviews.get: staff.name", f, { text: "" }, rv.body?.data?.staff?.name);
+    const old = (rows: Any[] | undefined) => (rows ?? []).filter((x) => String(x.reason ?? "").includes("โน้ตท้าย")).map((x) => x.reason);
+    const wantOld = oldReason(f.shown === NAMELESS ? "ไม่ทราบชื่อ" : real, f);
+    const oldOk = (text: string, rows: Any[] | undefined) => !mailIn(text) && old(rows).length === 1 && old(rows)[0] === wantOld && !!rows?.some((x) => x.reason === TYPED);
+    const lg = await api("GET", `/members/${f.m}/points/ledger`);
+    chk(`L1${f.k}`, `REST points.ledger แถวเก่าที่ฝังชื่อผู้ขอ (${f.what}): ชื่อถูกแปลง โน้ตท้ายและข้อความที่คนพิมพ์เองอยู่ครบ`, oldOk(lg.text, items(lg)), old(items(lg)));
+    const ex = await api("POST", `/members/${f.m}/privacy/export`, {});
+    chk(`L2${f.k}`, `REST privacy.export แถวเก่า (${f.what})`, ex.status === 200 && oldOk(ex.text, ex.body.data.bundle.points.ledger), ex.status === 200 ? { อีเมล: mailIn(ex.text), แถว: old(ex.body.data.bundle.points.ledger) } : sum(ex));
+    const mine = (await PRV.requestExport(ctx, customerActor(f.m), f.m, "LIFF")).bundle;
+    chk(`L3${f.k}`, `ลูกค้าขอสำเนาของตัวเองจากหน้า /m (${f.what})`, oldOk(JSON.stringify(mine), mine.points.ledger), { อีเมล: mailIn(JSON.stringify(mine)), ชนกับ: JSON.stringify(mine).match(new RegExp(`.{0,60}${MAIL}.{0,30}`))?.[0], แถว: old(mine.points.ledger) });
+    if (f.k === "c") console.log(`  (ที่ขึ้นต้นเหมือนอีเมลในสำเนาข้อมูล: ${JSON.stringify(mine).match(new RegExp(`.{0,60}${MAIL}.{0,30}`))?.[0] ?? "ไม่มี"})`);
     const su = await api("PATCH", `/segments/${f.seg}`, { name: `กลุ่มใหม่ ${f.k}` });
     expectName(`R14${f.k}`, "REST segments.update: ownerName", f, su, su.body?.data?.ownerName);
     const sg = await api("GET", `/segments/${f.seg}`);
@@ -184,6 +209,8 @@ try {
     const cs = via({ authorization: `Bearer ${(await CS.mintCustomerSession(f.m, { userAgent: TAG })).token}` });
     const me = await cs("GET", "/me");
     expectName(`C1${f.k}`, "เลนลูกค้า me.get: ฟิลด์ชี้พนักงาน", f, me, guideOf(me.body?.data));
+    expectName(`E2${f.k}`, "เลนลูกค้า me.get: ฟิลด์ชี้ทะเบียนพนักงาน", f, { text: "" }, fieldOf(me.body?.data, "qcemp"));
+    expectName(`E3${f.k}`, "ประตูแอป members.get: ฟิลด์ชี้ทะเบียนพนักงาน", f, { text: "" }, fieldOf(ag.body?.data, "qcemp"));
     const page = await ME.meGet(ctx, customerActor(f.m), f.m);
     expectName(`C3${f.k}`, "หน้าเว็บลูกค้า /m (meGet ที่หน้าเรียกตรง)", f, { text: JSON.stringify(page) }, guideOf(page));
     const mh = await cs("GET", "/me/history");
@@ -199,6 +226,15 @@ try {
       expectName(`R11${f.k}`, "REST rewards.redemptions.list: fulfilledByName", f, rowOf(rds, only(items(rds), f.rd)), only(items(rds), f.rd)?.fulfilledByName);
       expectName(`A4${f.k}`, "ประตูแอป rewards.redemptions.list", f, rowOf(ards, only(items(ards), f.rd)), only(items(ards), f.rd)?.fulfilledByName, true);
     }
+    const hp = await api("GET", "/privacy/hr-positions");
+    for (const f of fx) {
+      expectName(`E6${f.k}`, "REST reviews.list: staff.name", f, { text: "" }, only(items(rvs), f.review)?.staff?.name);
+      expectName(`E7${f.k}`, "REST privacy.hrPositions: unlinked[].name", f, { text: "" }, only(hp.body?.data?.unlinked ?? [], f.emp)?.name);
+    }
+    const [d, e] = [fx.find((f) => f.k === "d")!, fx.find((f) => f.k === "e")!];
+    const c2 = await api("GET", `/members/duplicates/${await pair(d, e)}`);
+    const names2 = [c2.body?.data?.a, c2.body?.data?.b].flatMap((x) => [...profileNames(x), fieldOf(x, "qcemp")]);
+    chk("R15", "REST members.duplicates.compare: ชื่อเป็นเบอร์/ว่าง → \"ผู้ใช้\" ทั้งสองฝั่ง", c2.status === 200 && !c2.text.includes(MAIL) && names2.every((n) => n === NAMELESS), names2);
     const cmp = await api("GET", `/members/duplicates/${await pair(fx[0]!, fx[1]!)}`);
     chk("R12", "REST members.duplicates.compare: โปรไฟล์สองฝั่งไม่มีอีเมลพนักงาน", cmp.status === 200 && !!cmp.body.data.a && !!cmp.body.data.b && !cmp.text.includes(MAIL), cmp.status === 200 ? cut(cmp.text.slice(Math.max(0, cmp.text.indexOf(MAIL) - 60)), 160) : sum(cmp));
   }
@@ -207,12 +243,18 @@ try {
   {
     await approval.createPolicy({ tenantId: t }, { name: "ปรับแต้ม", entityType: "member.point.adjust", steps: [{ order: 1, approverRole: "OWNER" }] });
     const { applyPointAdjustApproved } = (await import("@/lib/modules/point/adjust" as string)) as Any;
+    // คำขอที่ค้างอยู่ก่อนแก้ (ข้อความเก่า) แล้วเพิ่งถูกอนุมัติ → ลงสมุดด้วยข้อความเก่า แต่ตอนอ่านไม่มีอีเมล
+    const b = fx.find((f) => f.k === "b")!;
+    await P.pointAdjustRequest.create({ data: { tenantId: t, systemId: sys.POINT, customerId: b.m, delta: 7, reason: oldReason(b.u.name!, { k: "ค้าง" }), idempotencyKey: `${TAG}-stale`, approvalRequestId: `${TAG}-stale` } });
+    await applyPointAdjustApproved({ tenantId: t, approvalRequestId: `${TAG}-stale`, approved: true });
+    const stale = items(await api("GET", `/members/${b.m}/points/ledger`)).find((x) => x.delta === 7);
+    chk("L4", "คำขอค้างที่ใช้ข้อความเก่า อนุมัติแล้วอ่านออกมาไม่มีอีเมล", stale?.reason === oldReason("ไม่ทราบชื่อ", { k: "ค้าง" }), stale);
     for (const f of fx) {
       const asked = must(await (await appOf(f.u.id))("POST", `/members/${f.m}/points/earn-purchase`, { amountSatang: 2_500_000, unitId: unit }), "ขอแต้มเกินเพดาน");
       await applyPointAdjustApproved({ tenantId: t, approvalRequestId: asked.approvalRequestId, approved: true });
       const led = await api("GET", `/members/${f.m}/points/ledger`);
-      const row = items(led).find((x) => String(x.reason ?? "").includes("ผู้ขอ:"));
-      chk(`R13${f.k}`, `REST points.ledger: เหตุผลที่มีชื่อผู้ขอไม่มีอีเมล (${f.what})`, asked.pending === true && !!row && !led.text.includes(MAIL) && (f.shown === NAMELESS ? !f.u.name || !row.reason.includes(f.u.name) : row.reason.includes(real)), row ?? sum(led));
+      const row = items(led).find((x) => x.delta === 1000);
+      chk(`R13${f.k}`, `REST points.ledger: เหตุผลที่มีชื่อผู้ขอไม่มีอีเมล (${f.what})`, asked.pending === true && !!row && !String(row.reason).includes(MAIL) && (f.shown === NAMELESS ? !f.u.name || !row.reason.includes(f.u.name) : row.reason.includes(real)), row ?? sum(led));
     }
   }
 
@@ -232,7 +274,16 @@ try {
         review: revs.items.find((x: Any) => x.id === f.review)?.repliedByName, segment: sgl.find((x: Any) => x.id === f.seg)?.ownerName,
         redemption: rdl.find((x: Any) => x.id === f.rd)?.fulfilledByName, lookup: lk?.fulfilledBy?.name,
       };
-      chk(`W1${f.k}`, `ทางหน้าเว็บได้ค่าเดิมทั้ง 9 ช่อง (${f.what})`, Object.values(got).every((v) => v === was), { ควรเป็น: was, got });
+      const { segment, ...rest9 } = got; // กลุ่มลูกค้าใช้อีเมลแทนชื่อว่างด้วย (ต่างจากจุดอื่นมาแต่เดิม)
+      chk(`W1${f.k}`, `ทางหน้าเว็บได้ค่าเดิมทั้ง 9 ช่อง (${f.what})`, Object.values(rest9).every((v) => v === was) && segment === (f.u.name?.trim() || f.u.email), { ควรเป็น: was, got });
+    }
+    const pts = (await (await M("point")).listPointLedgerForMemberSystem(t, sys.MEMBER, { take: 200 })).rows as Any[];
+    const hrp = await PV.hrPositionsSummary(ctx);
+    for (const f of fx) {
+      const p = await PR.getMember360(ctx, boss, f.m);
+      const got = [fieldOf(p, "qcemp"), revs.items.find((x: Any) => x.id === f.review)?.staff?.name, hrp.unlinked.find((x: Any) => x.id === f.emp)?.name];
+      chk(`W2${f.k}`, `ทางหน้าเว็บ: ชื่อจากทะเบียนพนักงานค่าเดิม 3 ช่อง (${f.what})`, got.every((v) => v === empName(f)), got);
+      chk(`W3${f.k}`, `หน้ารายการแต้มฝั่งพนักงานค่าเดิม (${f.what})`, pts.some((x) => x.customerId === f.m && x.reason === oldReason(f.u.name ?? f.u.email, f)), pts.filter((x) => x.customerId === f.m).map((x) => x.reason));
     }
   }
 } catch (e) {
