@@ -97,6 +97,15 @@ export {
 
 export { canViewSensitive, logAccess } from "./privacy";
 
+// ── CRM ดึงสมาชิกเข้าเป็นผู้ติดต่อ (คู่มือ ledger/native-plan/member/CRM-LINK-FACADE.md) ──
+export type { LinkActor, LinkCandidate, LinkIdentity } from "./crm-link";
+export {
+  /** ค้นสมาชิกให้ CRM — ปิดเบอร์เสมอ · ไม่มีจำนวนรวม · ไม่มีสิทธิ์ = ว่าง */
+  searchForLink,
+  /** ตัวตนเต็มของสมาชิกสาขาตน สำหรับคนที่กดดึงเท่านั้น (ลงบันทึกการเข้าถึง) · ไม่ผ่าน = null */
+  identityForLink,
+} from "./crm-link";
+
 // ── กระเป๋าสิทธิ์ (M2.7 · §5.8 §9.1) ──
 // 🔴 จุดเดียวที่ POS / จอง / LIFF / REST ถามเรื่อง "สิทธิ์ของลูกค้าคนนี้" ได้ — ห้ามไปเรียก
 //    voucher/giftcard/point/stamp/coupon ตรงเองแล้วประกอบลำดับส่วนลดเอง (ลำดับ = สัญญา §9.1

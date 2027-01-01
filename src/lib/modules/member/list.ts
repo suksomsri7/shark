@@ -261,7 +261,7 @@ const notAccount = (w: NameWhere): Prisma.CustomerWhereInput => {
 const nameMatch = (q: string): Prisma.CustomerWhereInput[] => [...nameLike({ contains: q, mode: "insensitive" }), { memberCode: { contains: q, mode: "insensitive" } }];
 
 /** `ownBranches` = ไม่ใช้สวิตช์ "เห็นทุกสาขา" (ไฟล์ส่งออก: ข้อมูลส่วนบุคคลจำนวนมากออกนอกระบบ — ไม่ใช่แค่การเห็น) */
-async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersOptions, ownBranches = false): Promise<Prisma.CustomerWhereInput> {
+export async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersOptions, ownBranches = false): Promise<Prisma.CustomerWhereInput> {
   const AND: Prisma.CustomerWhereInput[] = [];
   const scope = ownBranches ? actorScopeWhere(actor) : await visibleWhere(ctx, actor);
   /** มีค่า = เห็นเกินสาขาตนเพราะสวิตช์ (ค่า = เงื่อนไขของคนในสาขาตน) */
