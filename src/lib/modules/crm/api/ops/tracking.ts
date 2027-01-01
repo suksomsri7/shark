@@ -44,7 +44,7 @@ const create = defineCrmOp({
     "one of the shop's web-tracking domains, or the Lekaa host itself; IP addresses, local/internal hosts and URLs with a user name are refused (422 validation). " +
     "A link whose host is later removed from the list stops redirecting.",
   label: "สร้างลิงก์ติดตาม",
-  tool: { name: "crm_create_tracking_link", hint: "Use to make a tracked short link for a campaign or a contact. Needs a human to confirm." },
+  tool: { name: "crm_create_tracking_link", hint: "Use to make a tracked short link, for example one per campaign or channel. A link is not tied to one contact. Needs a human to confirm." },
   input: z.object({ url: httpUrl, name: optText(120), label: optText(120), channel: optText(40), code: optText(32) }).strict(),
   test: "C2.11-S2.11",
   async handler({ actor, input }) {

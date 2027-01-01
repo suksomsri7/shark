@@ -1,9 +1,9 @@
 // risk-tiers.ts — ชั้นความเสี่ยงของคำสั่ง CRM (native B2a · วิธีเติม: ledger/native-plan/base/RISK-TIERS-HOWTO.md)
-// 🔴 ตอนนี้มีเฉพาะคำสั่งที่เปิดในประตูแอป (57 + automation.rules.list) — ที่เหลือยังไม่ประกาศ = ชั้น 4 ตอนรัน (fitness F13.42 นับจำนวน ไม่แดง)
+// 🔴 คำสั่งที่เปิดในประตูแอป + เครื่องมือเขียนของผู้ช่วย/MCP ทุกตัว (C9 · ข้อสอบ qc-crm-native-c9) — ที่เหลือยังไม่ประกาศ = ชั้น 4 ตอนรัน
 
 import type { RiskTable } from "@/lib/api/risk";
 
-/** ชั้น 3 เพราะเหตุการณ์ (`crm.deal.* · crm.contact.* · crm.company.*` ผ่าน emitOutbox ในบริการ) เข้ากฎอัตโนมัติของร้านได้ ซึ่งส่งของออกนอกได้ */
+/** ชั้น 3 เพราะเหตุการณ์ (`crm.deal.* · crm.contact.* · crm.company.* · custom.record.*` ผ่าน emitOutbox ในบริการ) เข้ากฎอัตโนมัติของร้านได้ ซึ่งส่งของออกนอกได้ */
 const FIRES = "ยิงเหตุการณ์ที่ปลุกกฎอัตโนมัติของร้านได้ (กฎส่งอีเมล/ข้อความ/เว็บฮุค) ย้อนแล้วของที่ส่งไม่ถอย";
 
 export const CRM_RISK: RiskTable = {
@@ -70,5 +70,27 @@ export const CRM_RISK: RiskTable = {
     "deals.reopen": { tier: 4, why: "ถอนคอมมิชชันของการชนะครั้งก่อน" },
     "contacts.restore": { tier: 4, why: "ข้อมูลส่วนบุคคลกลับมาใช้งาน" },
     "companies.restore": { tier: 4, why: "กลับเข้ารายการพร้อมเลขภาษีและผู้ติดต่อ" },
+    // ── C9: เครื่องมือเขียนที่เหลือ 21 ตัว (ชั้น · เงื่อนไข = ตารางเดียวกัน `ledger/native-plan/crm/RISK-TIERS.md`) ──
+    "contacts.import.start": { tier: 4, why: "นำเข้าทั้งชุด ย้อนไม่ได้ · ข้อมูลส่วนบุคคล", many: true },
+    "records.create": { tier: 3, why: "เก็บถาวรได้แต่ยังไม่มีคำสั่งกู้คืน (การเก็บเป็นชั้น 4) · ปลุกกฎอัตโนมัติ" },
+    "records.update": { tier: 3, why: `${FIRES} · ระบบไม่เก็บค่าเดิม`, undo: "records.update" },
+    "records.archive": { tier: 4, why: "ไม่มีคำสั่งกู้คืนในทะเบียน" },
+    "emails.send": { tier: 3, why: "ส่งถึงลูกค้า" },
+    "emails.schedule": { tier: 3, why: "ส่งถึงลูกค้า" },
+    "emails.templates.upsert": { tier: 3, why: "แม่แบบที่ใช้ส่งถึงลูกค้า · ไม่เก็บฉบับเดิม" },
+    "sequences.create": { tier: 4, why: "กฎส่งข้อความอัตโนมัติ" },
+    "sequences.enroll": { tier: 3, why: "ส่งถึงลูกค้า" },
+    "sequences.stop": { tier: 3, why: "หยุดแล้วเริ่มต่อจากเดิมไม่ได้" },
+    "assignment.rules.create": { tier: 4, why: "กฎอัตโนมัติ · กำหนดว่าใครได้ดูแลลูกค้าใหม่" },
+    "scoring.rules.create": { tier: 4, why: "กฎอัตโนมัติ" },
+    "tracking.links.create": { tier: 3, why: "ลิงก์สาธารณะ ไม่มีคำสั่งลบในทะเบียน" },
+    "quotas.set": { tier: 3, why: "เป้ายอดขายที่ใช้คิดผลตอบแทน" },
+    "commissions.approve": { tier: 4, why: "เงินของพนักงาน · ไม่มีคำสั่งถอนการอนุมัติ" },
+    "portal.invite": { tier: 4, why: "ให้สิทธิ์เข้าระบบแก่คนนอก + ส่งถึงลูกค้า" },
+    "pipelines.create": { tier: 3, why: "ยังไม่มีคำสั่งเก็บสายงานในทะเบียน" },
+    "pipelines.update": { tier: 3, why: "ตั้งเป็นสายงานเริ่มต้นแล้วส่งค่าเดิมกลับไม่ย้อน", byInput: ["stageOnQuoteAcceptedId", "stageOnQuoteRejectedId"].map((field) => ({ field, sent: true, tier: 4, why: "กฎย้ายดีลอัตโนมัติเมื่อลูกค้าตอบใบเสนอราคา" }) as const) },
+    "stages.add": { tier: 3, why: "ยังไม่มีคำสั่งลบขั้นในทะเบียน" },
+    "stages.update": { tier: 3, why: "จำนวนวันค้าง (staleDays) ปลุกกฎอัตโนมัติของดีลทั้งขั้นได้ · โอกาสปิดเปลี่ยนยอดพยากรณ์ของทุกดีลในขั้น (ชนิดเปลี่ยนได้เฉพาะขั้นที่ยังไม่มีดีล)", undo: "stages.update" },
+    "stages.reorder": { tier: 2, why: "ส่งลำดับเดิมกลับ", undo: "stages.reorder" },
   },
 };

@@ -2076,13 +2076,20 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
 {
   // C6-4 เมนู ⋯: แถวหน้าเว็บตรง — ทุกพาธเป็น route เว็บจริงของ CRM · ตรงกติกา sub ของ useOpenAsWeb · มีคำไทย/อังกฤษ · ร้านไม่มีระบบ = ไม่มีแถวหน้าย่อย
   const raw = readFileSync(join(CRM, "WebMenu.tsx"), "utf8"), pages = [...raw.matchAll(/\{ key: "(\w+)", sub: "([^"]+)", label: "(\w+)" \}/g)].map((x) => ({ key: x[1], sub: x[2], label: x[3] }));
-  assert.equal(pages.length, 5); assert.deepEqual(pages.map((x) => x.key), ["settings", "reports", "commissions", "calendar", "emails"]);
+  assert.equal(pages.length, 4); assert.deepEqual(pages.map((x) => x.key), ["settings", "reports", "commissions", "emails"]);
   const s4 = readFileSync(join(CRM, "strings4.ts"), "utf8");
   for (const x of pages) { assert.ok(/^\/[A-Za-z0-9_\-\/]{1,119}$/.test(x.sub) && !x.sub.includes("//"), x.sub); assert.ok(existsSync(join(MOBILE, "../../src/app/app/sys/[id]", x.sub, "page.tsx")), `ไม่มีหน้าเว็บ ${x.sub}`); assert.equal(s4.split(`  ${x.label}: "`).length, 3, x.label); }
   uses("WebMenu.tsx", "useOpenAsWeb(systemId, sub)", "systemId ? WEB_PAGES.map(", "<Row key={p.key} systemId={systemId} sub={p.sub} label={t(p.label)}", "label ?? web.label", "testID={`crm.menu.web.${p.key}`}", "<Row systemId={systemId} onClose={onClose} />");
   assert.match(src("WebMenu.tsx"), /onPress=\{\(\) => \{\s*onClose\(\);\s*web\.open\(\);\s*\}\}/, "กดแล้วปิดเมนูและเปิดหน้าเว็บจริง");
   assert.ok(!/pipeline|Shark/i.test(pages.map((x) => s4.match(new RegExp(`  ${x.label}: "([^"]+)"`, "g")).join()).join()));
-  ok("C6-4 the system menu opens the web pages that stay on the web (settings, reports, commissions, calendar, e-mail), each a real route");
+  ok("C6-4 the system menu opens the web pages that stay on the web (settings, reports, commissions, e-mail), each a real route");
+  // C10-1 แถว "ปฏิทิน" เปิดปฏิทินกลางของแอป ไม่ใช่หน้าเว็บ — จอปลายทางมีจริง · ไม่ผ่าน useOpenAsWeb · ปิดเมนูก่อนไป
+  assert.ok(!/sub: "\/crm\/calendar"/.test(raw), "ปฏิทินไม่อยู่ในรายการหน้าเว็บแล้ว");
+  uses("WebMenu.tsx", 'export const CALENDAR_HREF = "/secretary/calendar";', 'testID="crm.menu.calendar"', '{systemId ? <CalendarRow label={t("web_calendar")} onClose={onClose} /> : null}');
+  assert.ok(existsSync(join(MOBILE, "app/(app)/secretary/calendar/index.tsx")), "ไม่มีจอปฏิทินกลาง");
+  assert.match(src("WebMenu.tsx"), /onPress=\{\(\) => \{\s*onClose\(\);\s*router\.push\(CALENDAR_HREF\);\s*\}\}/, "กดแล้วปิดเมนูและไปปฏิทินกลาง");
+  assert.ok(/  web_calendar: "ปฏิทิน"/.test(s4) && /  web_calendar: "Calendar"/.test(s4));
+  ok("C10-1 the calendar row opens the app's shared calendar instead of the CRM web calendar");
 }
 
 console.log(n, "groups passed");

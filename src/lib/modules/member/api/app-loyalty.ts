@@ -15,6 +15,7 @@ import * as stamp from "@/lib/modules/stamp";
 import { getUnitSystems } from "@/lib/modules/system";
 import * as voucher from "@/lib/modules/voucher";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
+import { staffNameOrNull } from "@/lib/core/staff-name";
 import { isUnitScoped, soleUnit } from "../access";
 import { maskContactText } from "../contact-mask";
 import { MemberNotFoundError } from "../errors";
@@ -250,7 +251,7 @@ export const giftPinGuard: AppGuard = async (c) => {
 // ───────────────────────── คำตอบ ─────────────────────────
 
 /** ชื่อพนักงานที่ออกจอ: บริการใช้อีเมลแทนเมื่อไม่ได้ตั้งชื่อ (หน้าเว็บแสดงแบบนั้น) — ทางแอปไม่ส่งอีเมลออก ให้จอเขียน "พนักงานอีกคน" */
-const staffName = (v: unknown): string | null => (typeof v === "string" && v !== "" && !v.includes("@") ? v : null);
+const staffName = (v: unknown): string | null => (typeof v === "string" ? staffNameOrNull(v) : null);
 
 /** รหัสรับของเห็นเฉพาะคนที่ส่งมอบได้ — ใครถือรหัส = รับของได้ */
 const canSeeCode = (actor: ApiActor): boolean => actor.can("member.loyalty.fulfil");

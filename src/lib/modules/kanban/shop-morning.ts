@@ -49,6 +49,18 @@ function morningOf(tz: string, open: Map<number, number>, quietEnd: number | nul
   return (due, orFirstOf) => timesOf(due).find((at) => at <= due.getTime()) ?? (orFirstOf ? Math.min(...timesOf(orFirstOf)) : null);
 }
 
+/** วันไทย "YYYY-MM-DD" */
+const bkkDay = (d: Date): string => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+
+/**
+ * เวลาเช้าของใบลูกงานซ้ำในวันที่เกิด (K3v/K3y · ใบมอบหมายและใบของกฎใช้เวลาเดียวกัน) — ได้ค่าเสมอ แม้ทุกเวลาเช้าเลยกำหนดส่ง
+ * คนย้ายกำหนดส่งไปวันอื่นหรือเอาออก: ยังเป็นเรื่องของเช้าวันที่เกิด (วันอยู่ท้าย `recurrenceKey`)
+ */
+export function birthMorning(morning: ShopMorning, c: { dueAt: Date | null; recurrenceKey: string | null; createdAt: Date }): number {
+  const day = c.recurrenceKey?.slice(-10) ?? "";
+  return morning(c.dueAt && bkkDay(c.dueAt) === day ? c.dueAt : new Date(`${day}T23:59:59+07:00`), c.createdAt)!;
+}
+
 /** อ่านไม่ได้ = 08:00 เวลาไทย + ลงบันทึก (ร้านยังต้องได้ใบเตือน และต้องไม่ใช่กลางดึก) */
 export async function shopMorning(tenantId: string): Promise<ShopMorning> {
   try {
