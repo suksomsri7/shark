@@ -2296,13 +2296,14 @@ try {
       chk("AIGAP2-18.22", "เปิดบิลสำเร็จ เขียนบันทึกผลไม่ได้เลย = ตอบว่าสำเร็จ ใบไม่เป็น FAILED · กดซ้ำไม่ได้บิลที่สอง", z.hit >= 1 && z.v.ok && z.v.note.includes("เปิดบิลขาย") && st.status === "EXECUTED" && !again.ok && again.status === "EXECUTED" && (await salesOf(c.n)).length === 1, [z, st, again]);
       const t = tag();
       await openTable(RA.id, t);
-      const atRA = () => prisma.posSale.count({ where: { tenantId: tid, unitId: RA.id } });
-      const before = await atRA();
       o = await offer(own, "restaurant_close_bill", { tableName: t, unitName: RA.name });
+      const sid = String((await payloadOf(o.pid)).sessionId);
+      const paidAs = async () => (await prisma.restaurantOrderItem.findMany({ where: { order: { sessionId: sid } }, select: { saleId: true } })).map((y) => y.saleId); // สาขาไม่ผูก POS: รหัสการเก็บเงินอยู่ที่รายการ
       z = await noNote(99, () => press("u-owner", OWNER, o.pid));
       st = await rowOf(o.pid);
+      const first = await paidAs();
       again = await press("u-owner", OWNER, o.pid);
-      chk("AIGAP2-18.23", "ปิดบิลโต๊ะสำเร็จ เขียนบันทึกผลไม่ได้เลย = ใบไม่เป็น FAILED เก็บเงินครั้งเดียว กดซ้ำไม่เก็บอีก", z.hit >= 1 && z.v.ok && st.status === "EXECUTED" && !again.ok && (await atRA()) === before + 1, [z, st, again, before, await atRA()]);
+      chk("AIGAP2-18.23", "ปิดบิลโต๊ะสำเร็จ เขียนบันทึกผลไม่ได้เลย = ใบไม่เป็น FAILED เก็บเงินครั้งเดียว กดซ้ำไม่เก็บอีก", z.hit >= 1 && z.v.ok && st.status === "EXECUTED" && !again.ok && first.length === 1 && typeof first[0] === "string" && JSON.stringify(await paidAs()) === JSON.stringify(first), [z, st, again, first, await paidAs()]);
       const bad = await noNote(99, () => confirmOld("u-owner", OWNER, "kanban_create_board", { name: "บอร์ด" }));
       chk("AIGAP2-18.24", "[คุม] งานที่ล้มจริง (ยังไม่เปิดระบบ) = FAILED พร้อมเหตุเหมือนเดิม", !bad.v.ok && bad.v.status === "FAILED" && bad.v.note === "ยังไม่ได้เปิดระบบบอร์ดงาน (Kanban)", bad);
 
