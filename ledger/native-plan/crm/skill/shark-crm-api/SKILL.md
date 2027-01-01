@@ -101,8 +101,10 @@ curl -sS "https://lekha.plus/api/v1/crm/ping" -H "Authorization: Bearer $LEKHA_A
    the command can still answer 409 or 422 (closed deal, missing fields).
 7. **`seesOthers`** (contact and company lists; inside `viewerCan` on the
    board): `false` = the caller sees only their own rows, so an empty list does
-   not mean the shop has none. It is always true for API keys; what a filtered
-   key sees is decided by its filter.
+   not mean the shop has none. For API keys: a key without a filter always gets
+   `true`; a key filtered to one owner always gets `false`; any other filtered
+   key gets `true` only when the rows it can see belong to more than one owner
+   ("no owner" counts as one).
 8. **Phone numbers and e-mails may be masked.** Read-only keys and all AI tools
    always get masked values (`xxxxxxx678`, `s***@...`). Phones attached to a
    deal, a company's people or an activity (`contactPhone`) are null when the
@@ -177,13 +179,30 @@ are confirmed by a shop owner, those of a signed-in person by that person. Say
 "proposed", never "done". Calling again makes a second proposal. A tool cannot
 approve its own proposal.
 
-**Risk tiers.** The registry ranks every command: 1 read · 2 can be put back
-exactly · 3 cannot be fully put back (it may fire the shop's automation, change
-who sees a record, or touch money) · 4 permanent, personal data or not yet
-ranked. No CRM tool writes without a person, whatever its tier. Tools marked
-**W2** reach a customer, touch money or change consent and need a two-step
-confirmation. Also tier 4: `crm_convert`, `crm_company_remove_contact`, and
-turning a contact's opt-out back off.
+**Two-step confirmation (W2).** Six tools reach a customer, approve money or
+record consent, so the person confirms them twice: `crm_send_email`,
+`crm_schedule_email`, `crm_enroll_sequence`, `crm_portal_invite`,
+`crm_set_contact_consent`, `crm_approve_commission`. Tell the user before you
+propose one.
+
+**Risk tiers.** The registry ranks commands from 1 to 4. The tier is not the
+same thing as W2, and today no tier lets a tool write without a person.
+- **1** - read.
+- **2** - can be put back exactly: `crm_reschedule_activity`,
+  `crm_reorder_stages`, and `crm_update_activity` when it only pins or unpins
+  (any sent text, outcome or mention makes it 3).
+- **3** - cannot be fully put back: it may fire the shop's automation, change
+  who sees a record, reach a customer or touch money. Every write tool not named
+  under 2 or 4, including `crm_update_record`, `crm_update_stage` and
+  `crm_update_pipeline`.
+- **4** - permanent, personal data, access, automatic rules or staff pay:
+  `crm_convert`, `crm_import_contacts`, `crm_set_contact_consent`,
+  `crm_company_remove_contact`, `crm_archive_record`, `crm_create_sequence`,
+  `crm_create_assignment_rule`, `crm_create_scoring_rule`, `crm_portal_invite`,
+  `crm_approve_commission`. Also 4: turning `crm_set_contact_opt_out` or
+  `crm_set_tracking_opt_out` back off, and `crm_update_pipeline` when it sets the
+  stage used after a quotation is accepted or rejected. Rejecting a commission
+  (REST only) is 4 too. A command that is not ranked yet counts as 4.
 
 Marks: no mark = read, answers at once · **W** = write, proposal · **W2** =
 proposal with two-step confirmation · **A** = needs a scope outside
@@ -191,8 +210,13 @@ proposal with two-step confirmation · **A** = needs a scope outside
 
 Arguments are flat: path ids become `contactId`, `companyId`, `dealId`,
 `activityId`, `pipelineId`, `stageId`, `objectKey`, `recordId`, ... next to the
-body fields. Ids come from `crm_search` or the matching list tool. A list inside
-an answer is cut to 20 rows.
+body fields. `crm_search` finds contact, company and deal ids only; every other
+id comes from its own list: `crm_pipelines` (pipeline, stage),
+`crm_list_activities` or `crm_activities_due` (activity), `crm_objects` (object
+key), `crm_records_query` (record), `crm_email_thread` (thread), `crm_sequences`
+(sequence), `crm_tracking_links` (link), `crm_commissions` (commission),
+`crm_owners` (user). No tool lists sequence enrollments. A list inside an answer
+is cut to 20 rows.
 
 Find and overview
 - `crm_search` - contacts, companies and deals by text; start here to get an id
@@ -202,36 +226,36 @@ Contacts
 - `crm_contact_360` - one contact: details, deals, timeline, consent
 - `crm_create_lead` **W** - new lead; takes only `name`, `phone`, `email`
 - `crm_update_contact` **W** - correct name, phone, e-mail, job title, company or custom fields; send only what changes
-- `crm_set_lead_status` **W** - NEW, CONTACTED, QUALIFIED, UNQUALIFIED or NURTURE; takes `expected`
+- `crm_set_lead_status` **W** - NEW, CONTACTED, QUALIFIED, UNQUALIFIED or NURTURE; takes `expected`; does not change the lifecycle stage
 - `crm_set_contact_tags` **W** - `add` and `remove` tags
 - `crm_assign` **W** - hand the contact to another owner (`userId`, null = nobody)
 - `crm_convert` **W A** - turn a lead into a customer: member, company and first deal in one step
-- `crm_contact_duplicates` **A** - pairs that look like the same person (merging is REST only)
+- `crm_contact_duplicates` **A** - pairs that look like the same person; no tool merges them, a person does it on the CRM web page (or REST)
 - `crm_import_contacts` **W A** - up to 5,000 rows plus a column mapping; `options.onDuplicate` = update, skip or candidate
 - `crm_score_explain` - why the contact is HOT, WARM or COLD
 
 Consent and personal data
 - `crm_set_contact_consent` **W2** - gives or withdraws consent for ONE channel (EMAIL, LINE, SMS ...); takes `expected`
-- `crm_set_contact_opt_out` **W** - refuses (or accepts again) ALL marketing
+- `crm_set_contact_opt_out` **W** - refuses (or accepts again) ALL marketing, every channel at once; for one channel use `crm_set_contact_consent`
 - `crm_set_tracking_opt_out` **W** - refuses open, click and web tracking; e-mail itself stays allowed
 
 Companies
-- `crm_company_360` - one company: people, deals, documents, timeline
+- `crm_company_360` - one company: people, deals, documents, timeline (custom field values are not in the answer)
 - `crm_create_company` **W** - new company; see `force` in rule 10
-- `crm_update_company` **W** - name, tax id, industry, contact details, custom fields
+- `crm_update_company` **W** - name, tax id, phone, e-mail, website, industry, note, custom fields; there is no address field, the owner has its own tool
 - `crm_set_company_owner` **W** - hand it to another owner
 - `crm_set_company_parent` **W** - set or clear the parent company
 - `crm_company_add_contact` **W** - link a contact with a role
 - `crm_company_remove_contact` **W** - unlink a contact; ends that person's portal access and linking again does not bring it back
-- `crm_company_duplicates` **A** - pairs that look like the same business
+- `crm_company_duplicates` **A** - pairs that look like the same business; no tool merges them
 
 Deals
 - `crm_list_deals` - deals with filters
-- `crm_deal_360` - one deal: stage, lines, `linesRev`, documents, approvals, timeline
+- `crm_deal_360` - one deal: stage, lines, `linesRev`, documents, approvals, timeline (custom field values are not in the answer)
 - `crm_stale_deals` - deals that have gone quiet
 - `crm_deals_at_risk` - deals at risk this month and why
 - `crm_create_deal` **W** - open a deal for a contact in a pipeline
-- `crm_update_deal` **W** - title, value, close date, probability, tags, forecast category, custom fields (not the owner)
+- `crm_update_deal` **W** - title, value, close date, probability, tags, forecast category, custom fields; owner = `crm_reassign_deal`, stage = `crm_move_deal`
 - `crm_move_deal` **W** - move to another stage; a lost stage takes `lostReasonId`
 - `crm_lost_reasons` - the shop's lost reasons
 - `crm_stage_fields` - what the keys in a stage's `requireFields` mean and which can be sent with the move
@@ -243,17 +267,17 @@ Deals
 - `crm_issue_invoice` **W** - invoice of the deal; also needs the accounting right to create documents
 
 Pipelines and stages
-- `crm_pipeline_summary` - the board: count and value per stage, newest cards
+- `crm_pipeline_summary` - the board: count and value per stage, newest cards; the rest of a stage = `crm_list_deals`
 - `crm_pipelines` - pipelines with stage ids, order, probability, requirements
 - `crm_create_pipeline` **W A** - new pipeline with its stages
 - `crm_update_pipeline` **W A** - rename, make default, stages used when a quotation is accepted or rejected
-- `crm_add_stage` **W A** - add a stage
+- `crm_add_stage` **W A** - add a stage; to move it afterwards use `crm_reorder_stages`
 - `crm_update_stage` **W A** - name, probability, stale days, entry requirements
 - `crm_reorder_stages` **W A** - send every stage id in the new order
 
 Activities, calls and tasks
 - `crm_activities_due` - what is due or overdue
-- `crm_list_activities` - calls, meetings, notes and tasks with filters
+- `crm_list_activities` - calls, meetings, notes and tasks by contact, company, deal, type, dates, open or done; `scope: mine` = only the caller's own (no filter by another owner)
 - `crm_calendar` - activities between `from` and `to`
 - `crm_activity_get` - one activity in full
 - `crm_log_activity` **W** - record a meeting, visit or note, or plan a task
@@ -268,37 +292,37 @@ E-mail
 - `crm_email_thread` - threads of a contact (subjects and snippets)
 - `crm_email_thread_get` - one thread with its messages
 - `crm_email_templates` - the shop's templates
-- `crm_draft_email` - prepare a draft; never sends
-- `crm_send_email` **W** - one e-mail to one contact; a contact who opted out answers 409
+- `crm_draft_email` - start an e-mail: subject, signature and the templates; the body is filled only when `templateId` is given; never sends
+- `crm_send_email` **W2** - one e-mail to one contact; a contact who opted out answers 409
 - `crm_schedule_email` **W2** - the same at a later `scheduledAt` (a past time sends at once)
 - `crm_save_email_template` **W A** - create or change a template
 
 Follow-up sequences
 - `crm_sequences` **A** - list with ids and states
 - `crm_sequence_get` **A** - one sequence with its steps
-- `crm_sequence_stats` **A** - sent, skipped, failed per step
+- `crm_sequence_stats` **A** - sent, skipped, failed per step, and how many contacts are active, paused, done or stopped; replies are not counted
 - `crm_create_sequence` **W A** - new sequence (EMAIL, LINE, SMS, TASK, WAIT)
-- `crm_enroll_sequence` **W** - put one contact in; `replace: true` stops the old run first
-- `crm_stop_sequence` **W** - stop one enrollment (`enrollmentId`, not the sequence id)
+- `crm_enroll_sequence` **W2** - put one contact in; its steps reach the customer; a contact who opted out is skipped; already in it = 409 unless `replace: true`, which stops the old run first
+- `crm_stop_sequence` **W** - stop one enrollment (`enrollmentId`, not the sequence id); no tool gives that id, so without it a person stops it on the CRM web page
 
 Lead assignment, scoring, links, automation
 - `crm_assignment_rules` **A** - who gets new leads, in order
 - `crm_assignment_simulate` **A** - who would get these draft leads; writes nothing
 - `crm_create_assignment_rule` **W A** - add a rule at the end
-- `crm_scoring_rules` **A** - which event gives how many points
+- `crm_scoring_rules` **A** - which event gives how many points; no tool changes an existing rule
 - `crm_create_scoring_rule` **W A** - add a scoring rule
 - `crm_tracking_links` **A** - tracked short links
 - `crm_tracking_link_stats` **A** - clicks per day of one link
-- `crm_create_tracking_link` **W A** - new link; the destination host must be on the shop's allowed list
+- `crm_create_tracking_link` **W A** - new link, for example one per campaign or channel (not tied to one contact); the destination host must be on the shop's allowed list
 - `crm_automation_rules` **A** - automation rules, read only
-- `crm_automation_dry_run` **A** - what a draft rule would have caught in the last days; writes nothing
+- `crm_automation_dry_run` **A** - which past records a draft rule would have caught; cannot test one chosen record; writes nothing
 
 Reports, quotas, commissions
 - `crm_reports` - one report tab with filters
 - `crm_forecast` - expected sales by month, owner or team
 - `crm_quota_progress` - how far a person or team is from quota
 - `crm_quotas` - the quotas that are set
-- `crm_quota_board` **A** - target against achieved for everyone
+- `crm_quota_board` **A** - target, achieved amount and percent per person and team
 - `crm_set_quota` **W A** - set the quota of a person or team for a period
 - `crm_commissions_mine` **A** - commissions of the person asking
 - `crm_commissions` **A** - commission rows with filters
