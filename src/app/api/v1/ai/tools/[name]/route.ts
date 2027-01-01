@@ -17,6 +17,7 @@ import { crmApi } from "@/lib/modules/crm";
 import { aiApiKeyActor } from "@/lib/ai/actor";
 import { toolVerdict } from "@/lib/ai/tool-access";
 import { getAccess } from "@/lib/ai/secretary/access";
+import { SEND_PROPOSAL_NOTE } from "@/lib/ai/confirm-text";
 import { newConversationId } from "@/lib/ai/conversation-owner";
 import { findVisibleConversation } from "@/lib/ai/conversations";
 import { generalToolGate, posToolNeedsPosKey } from "../../general-key-gate";
@@ -124,10 +125,12 @@ export async function POST(
     body.args ?? {},
   );
   // H1-R1 (L5) ▸ ข้อเสนอ/แผนที่เกิดจากประตูนี้แจ้งคนที่กดอนุมัติได้เหมือนทาง MCP (รวบต่อคีย์ 5 นาที · หลังตอบ · ไม่ทำให้คำตอบล้ม) ◂
+  let sends = false; // ข้อเสนอนี้ส่งถึงลูกค้าจริงเมื่อยืนยัน — บอกผู้เรียกเท่ากับทาง MCP (ประเภทเท่านั้น ไม่มีข้อมูลลูกค้า)
   if (conversationId && !thrown.hit) {
-    const { pendingIdsOf, scheduleExternalProposalNotice } = await import("@/lib/ai/external-proposal-notify");
+    const { pendingIdsOf, scheduleExternalProposalNotice, sendsToCustomer } = await import("@/lib/ai/external-proposal-notify");
     const pending = pendingIdsOf(raw);
     if (pending.proposalIds.length + pending.planIds.length > 0) await scheduleExternalProposalNotice({ tenantId: auth.tenantId, conversationId, ...pending });
+    sends = await sendsToCustomer(auth.tenantId, pending.proposalIds);
   }
   const internal = thrown.hit && !(thrown.e instanceof Error && isSafeUserMessage(thrown.e.message));
   const reference = `ERR-${crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`;
@@ -142,6 +145,7 @@ export async function POST(
       write: Boolean(tool.action),
       // เขียน = ยังไม่เกิดผล ต้องรอเจ้าของยืนยันในห้องนี้
       ...(tool.action ? { pendingConfirmation: true, conversationId } : {}),
+      ...(sends ? { confirmKind: "send", note: SEND_PROPOSAL_NOTE } : {}),
       result,
     },
     200,

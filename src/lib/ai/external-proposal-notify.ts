@@ -20,6 +20,7 @@ import { checkRateLimitDb, refundRateLimitDb } from "@/lib/core/rate-limit-db";
 import { conversationCreatorOf, likePrefix } from "./conversation-owner";
 import { EXTERNAL_NOTICE_ID_PREFIX } from "./external-notice-id"; // H2-R1 ◂
 import { isGrantRoom, roomOriginOf } from "./grant-room-origins";
+import { confirmKindField } from "./kind-tables";
 import { isKeyRoomConversation } from "./key-room-pending";
 import { approvableCounts, approvableIdsFor } from "./secretary/inbox";
 import { notifyModesFor, notifyUser, type NotifyDeps } from "./secretary/notify";
@@ -162,6 +163,13 @@ export async function scheduleExternalProposalNotice(input: ExternalProposalNoti
   } catch {
     await notifyExternalProposals(input);
   }
+}
+
+/** ข้อเสนอชุดนี้มีใบสองชั้นที่ส่งถึงลูกค้าจริงไหม — ประตู MCP และ REST บอก AI ภายนอกเหมือนกัน · อ่านไม่ได้ = ไม่บอก (ข้อเสนอเกิดแล้ว คำตอบต้องไม่ล้ม) */
+export async function sendsToCustomer(tenantId: string, proposalIds: readonly string[]): Promise<boolean> {
+  if (proposalIds.length === 0) return false;
+  const rows = await tenantDb({ tenantId }).aiProposal.findMany({ where: { id: { in: [...proposalIds] } }, select: { kind: true, risk: true, payload: true } }).catch(() => []);
+  return rows.some((r) => confirmKindField(r).confirmKind === "send");
 }
 
 /** H1-R1 (L5) ▸ รหัสข้อเสนอ/แผนในผลของ runTool (`proposalId` · `proposals[].proposalId` · `planId`) — ไม่มี/ไม่ใช่ JSON = ว่าง */

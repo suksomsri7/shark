@@ -7,6 +7,7 @@
 //    (ถ้ารวมเป็นขั้นเดียว ลูกค้าที่จองของไว้แล้วมารับวันหลังจะโดนคนอื่นแย่งสต็อกไปก่อน)
 
 import { z } from "zod";
+import type { ApiActor } from "@/lib/api/actor";
 import { PointShortError } from "@/lib/modules/point";
 import * as reward from "@/lib/modules/reward";
 import { StampShortError } from "@/lib/modules/stamp";
@@ -18,8 +19,13 @@ import { retrySafe } from "../http-errors";
 import { loyaltyCtx, rewardCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
+import { shownStaffName, staffNameOrNull } from "@/lib/core/staff-name";
 
 const idOf = (v: string | undefined): string => (v ?? "").trim();
+
+/** ชื่อคนส่งมอบ: บริการใช้อีเมลแทนเมื่อไม่ได้ตั้งชื่อ (หน้าเว็บแสดงแบบนั้น) — op ไม่ส่งอีเมล · แอปได้ null ให้จอเขียน "พนักงานอีกคน" */
+const staffNameFor = (actor: ApiActor, name: string | null): string | null => (actor.via === "app" ? staffNameOrNull(name) : shownStaffName(name));
+const withFulfiller = <T extends { fulfilledBy?: { name: string | null } } | null>(actor: ApiActor, r: T) => (r?.fulfilledBy ? { ...r, fulfilledBy: { name: staffNameFor(actor, r.fulfilledBy.name) } } : r);
 
 const rewardFields = {
   name: z.string().trim().min(1).max(80),
@@ -213,7 +219,7 @@ const redemptionsList = defineMemberOp({
       // native M5a: "คน" เห็นเฉพาะรายการของสมาชิกที่ตัวเองมองเห็น · คีย์ API เห็นทั้งร้านเหมือนเดิม
       ...(actor.kind === "apikey" ? {} : { visibleTo: memberActorOf(actor) }),
     });
-    return jsonSafe({ items, total: items.length });
+    return jsonSafe({ items: items.map((r) => (r.fulfilledByName === undefined ? r : { ...r, fulfilledByName: staffNameFor(actor, r.fulfilledByName) })), total: items.length });
   },
 });
 
@@ -231,7 +237,7 @@ const redemptionsLookup = defineMemberOp({
   test: "M2.10-S1.1",
   async handler({ actor, input }) {
     const b = await loyaltyCtx(actor);
-    return jsonSafe(await reward.lookupRedemption(rewardCtx(b), { code: input.code }));
+    return jsonSafe(withFulfiller(actor, await reward.lookupRedemption(rewardCtx(b), { code: input.code })));
   },
 });
 
@@ -251,10 +257,10 @@ const fulfil = defineMemberOp({
     const b = await loyaltyCtx(actor, actor.via === "app" ? null : (input.unitId ?? null));
     try {
       return jsonSafe(
-        await reward.fulfilV2(rewardCtx(b), memberActorOf(actor), {
+        withFulfiller(actor, await reward.fulfilV2(rewardCtx(b), memberActorOf(actor), {
           redemptionId: idOf(params.id),
           unitId: recordedUnitOf(actor, input.unitId) ?? b.systems.unitId ?? "",
-        }),
+        })),
       );
     } catch (e) {
       // จอต้องแยก "ถูกยกเลิกแล้ว ห้ามให้ของ" ออกจากข้อมูลผิด · คีย์ API ได้ 422 เหมือนเดิม

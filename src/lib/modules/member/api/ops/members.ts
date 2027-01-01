@@ -19,6 +19,7 @@ import { memberActorOf, memberCtxOf, recordedConsentSource } from "../actor";
 import { recordedUnitOf, seesMember } from "../app-loyalty";
 import { as400 } from "../http-errors";
 import { identityRow, jsonSafe } from "../serialize";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { defineMemberOp, type ApiOp } from "../op";
 
 // ── ตัวช่วยที่ใช้ร่วมกันในไฟล์นี้ ────────────────────────────────────────────
@@ -181,7 +182,7 @@ const membersGet = defineMemberOp({
   tool: { name: "member_get", hint: "Use this after member_search when the user asks about one specific customer." },
   test: "M1.11-S2.3",
   async handler({ actor, params }) {
-    const res = await profile.getMember360(memberCtxOf(actor), memberActorOf(actor), idParam(params.id));
+    const res = await profile.getMember360(memberCtxOf(actor), memberActorOf(actor), idParam(params.id), shownStaffName);
     return jsonSafe(res);
   },
 });
@@ -290,8 +291,8 @@ const membersDuplicatesCompare = defineMemberOp({
       throw new ApiError(404, "not_found", "ไม่พบคู่ที่อาจซ้ำคู่นี้ (อาจถูกตัดสินไปแล้ว)", "Duplicate pair not found.");
     }
     const [a, b] = await Promise.all([
-      profile.getMember360(ctx, me, pair.a.id),
-      profile.getMember360(ctx, me, pair.b.id),
+      profile.getMember360(ctx, me, pair.a.id, shownStaffName),
+      profile.getMember360(ctx, me, pair.b.id, shownStaffName),
     ]);
     return jsonSafe({ pair, a, b });
   },

@@ -170,12 +170,30 @@ function pathArgsOf(op: ApiOp): { arg: string; param: string }[] {
   return out;
 }
 
+/** C9 ▸ รหัสของแต่ละช่องหาได้จากเครื่องมือไหน — `crm_search` หาได้แค่ลูกค้า บริษัท ดีล ◂ */
+const ARG_HINT: Readonly<Record<string, string>> = {
+  contactId: "Contact id - find it with crm_search.",
+  companyId: "Company id - find it with crm_search.",
+  dealId: "Deal id - find it with crm_search.",
+  activityId: "Activity id - find it with crm_list_activities or crm_activities_due.",
+  objectKey: "Key of the custom object type - find it with crm_objects.",
+  recordId: "Record id - find it with crm_records_query.",
+  pipelineId: "Pipeline id - find it with crm_pipelines.",
+  stageId: "Stage id - find it with crm_pipelines.",
+  threadKey: "Thread key - find it with crm_email_thread.",
+  sequenceId: "Sequence id - find it with crm_sequences.",
+  enrollmentId: "Enrollment id (not the sequence id). No tool lists enrollments.",
+  linkId: "Tracked link id - find it with crm_tracking_links.",
+  commissionId: "Commission row id - find it with crm_commissions_pending or crm_commissions.",
+  tab: "Report tab: overview, forecast, funnel, reps, activities, lost, sources or scores.",
+};
+
 function parametersOf(op: ApiOp): JsonSchema {
   const base = op.input ? jsonSchemaOf(op.input, "input") : {};
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   for (const { arg } of pathArgsOf(op)) {
-    properties[arg] = { type: "string", minLength: 1, maxLength: 64, description: "Id (or object key) of the record this operation works on - find it with crm_search first." };
+    properties[arg] = { type: "string", minLength: 1, maxLength: 64, description: ARG_HINT[arg] ?? "Id of the record this operation works on." };
     required.push(arg);
   }
   const baseProps = isRecord(base.properties) ? base.properties : {};
