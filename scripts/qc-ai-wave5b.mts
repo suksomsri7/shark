@@ -40,8 +40,8 @@ try {
   const t = await prisma.tenant.create({ data: { name: "QC W5B", slug: `qc-w5b-${Date.now()}` } }); tid = t.id;
   const ctx = { tenantId: tid };
   const conv = await prisma.aiConversation.create({ data: { tenantId: tid, title: "w5b" } });
-  const mkProp = async (kind: string, payload: Record<string, unknown>) => props.createProposal(ctx, { conversationId: conv.id, kind, summary: kind, payload });
-  const run = async (kind: string, payload: Record<string, unknown>, opts?: any) => { const p = await mkProp(kind, payload); return props.executeProposal(OWNER, ctx, p.id, opts); };
+  // ORACLE-EDIT (AIGAP2 รอบ 8 · A): งานเงิน/แต้มต้องมีรหัสแถวที่เซิร์ฟเวอร์ตรึงตอนเสนอ ⇒ เดินทางจริง: เครื่องมือเสนอ → กดยืนยัน (เสนอไม่ได้ = ok:false)
+  const run = async (kind: string, payload: Record<string, unknown>, opts?: any) => { const o = JSON.parse(await tools.runTool({ tenantId: tid, actor: qcOwner(tid), conversationId: conv.id }, kind, payload)); return o.proposalId ? props.executeProposal(OWNER, ctx, o.proposalId, opts) : { ok: false, note: o.error }; };
   const parse = (s: string) => { try { return JSON.parse(s); } catch { return {}; } };
 
   // ── tools ใหม่ครบ ──
@@ -141,7 +141,8 @@ try {
   chk("W5B-3.4", "โต๊ะไม่พบ → ok:false (guard)", rc2?.ok === false);
 
   const rcTool = parse(await tools.runTool({ tenantId: tid, actor: qcOwner(tid), conversationId: conv.id }, "restaurant_close_bill", { tableName: "A1" }));
-  chk("W5B-3.5", "tool restaurant_close_bill → proposal", !!rcTool.proposalId, "MAJOR");
+  // ORACLE-EDIT (AIGAP2 รอบ 10 · H1): หาโต๊ะและบิลค้างตั้งแต่ตอนเสนอ — โต๊ะที่ปิดไปแล้วไม่มีใบ (การเสนอสำเร็จตรวจอยู่ใน W5B-3.1/3.2 ซึ่งเดินผ่านเครื่องมือ)
+  chk("W5B-3.5", "tool restaurant_close_bill โต๊ะที่ปิดบิลไปแล้ว → บอกว่าไม่มีบิลเปิดอยู่ ไม่สร้างใบ", !rcTool.proposalId && /ไม่มีบิล/.test(String(rcTool.error ?? "")), "MAJOR");
 
   // ORACLE-EDIT ผู้คุม 16 ต.ค. (P2.14 LEG-3) ▸ สาขาที่ผูก POS: ผู้ช่วยปิดบิลทางเดิมไม่ได้ (POS_LINKED) — โต๊ะยังเปิด · ไม่มี PosSale
   const lUnit = await prisma.businessUnit.create({ data: { tenantId: tid, type: "RESTAURANT", name: "ครัวผูกพีโอเอส", slug: `w5bl-${Date.now()}` } });

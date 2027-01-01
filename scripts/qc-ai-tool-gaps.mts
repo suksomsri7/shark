@@ -235,12 +235,15 @@ try {
   for (const k of kinds) {
     const id = (n: number | string) => `AIGAP-3.${k.n}${String(n).padStart(2, "0")}`;
     const clean = (s: string) => !k.secret.some((x) => s.includes(x));
+    /** AIGAP2 ▸ เครื่องมือปฏิเสธสาขาที่ไม่ระบุ/ไม่ตรงตั้งแต่ตอนเสนอแล้ว ⇒ สร้างใบแบบเดียวกันตรง ๆ (ใบเก่าที่ค้างอยู่ · คนอื่นเสนอ) เพื่อตรวจด่านของคนกดต่อ — ปฏิเสธเรื่องอื่น = ไม่สร้างให้ */
+    const stale = async (out: J, args: J, conversationId: string) =>
+      typeof out.suggestion === "string" && /unitName|ชื่อสาขาซ้ำกัน/.test(out.suggestion) ? props.createProposal({ tenantId: tid }, { conversationId, kind: k.kind, summary: "ใบค้าง", payload: args }) : null;
     /** ผู้ยืนยันสั่ง AI เอง → เครื่องมือสร้างข้อเสนอในห้องของเขา → เขากดยืนยัน (ทางของแอปที่เชื่อม OAuth) */
     const confirm = async (uid: string, m: M, args: J): Promise<{ ok: boolean; note: string; status?: string }> => {
       const actor = who(uid, m);
       const conversationId = await convOf(actor);
       const out = parse(await run(actor, k.kind, args, conversationId));
-      const p = await prisma.aiProposal.findFirst({ where: { tenantId: tid, kind: k.kind, conversationId }, select: { id: true } });
+      const p = (await prisma.aiProposal.findFirst({ where: { tenantId: tid, kind: k.kind, conversationId }, select: { id: true } })) ?? (await stale(out, args, conversationId));
       if (!p) return { ok: false, note: `NO_PROPOSAL ${JSON.stringify(out)}` };
       const r = await props.executeProposal(m, { tenantId: tid }, p.id, { userId: uid });
       return { ok: r.ok, note: r.note, status: (await prisma.aiProposal.findUniqueOrThrow({ where: { id: p.id }, select: { status: true } })).status };
@@ -331,7 +334,8 @@ try {
     const mgr = who("u-m", MGR_A);
     const room = await convOf(mgr);
     await prisma.aiRoom.create({ data: { conversationId: room, tenantId: tid, startedById: "u-m", title: "ห้องร่วม", members: { create: [{ tenantId: tid, userId: "u-m", addedById: "u-m" }] } } });
-    await run(mgr, k.kind, k.args("ใบไม่ตาย", k.far.name), room);
+    // AIGAP2 ▸ เครื่องมือไม่รับสาขาที่ผู้เสนอเข้าไม่ได้แล้ว ⇒ ตอนเสนอเขายังคุมสองสาขา แล้วถูกลดเหลือสาขาเหนือก่อนกด
+    await run(who("u-m", { ...MGR_A, unitAccess: [...MGR_A.unitAccess, k.far.id] }), k.kind, k.args("ใบไม่ตาย", k.far.name), room);
     const card = await prisma.aiProposal.findFirstOrThrow({ where: { tenantId: tid, conversationId: room, kind: k.kind } });
     chk(id(32), `${k.kind}: การ์ดข้อเสนอบอกชื่อสาขาที่ AI ระบุ`, card.summary.includes(k.far.name), card.summary);
     const statusOf = async (pid: string) => (await prisma.aiProposal.findUniqueOrThrow({ where: { id: pid }, select: { status: true } })).status;
@@ -364,7 +368,9 @@ try {
     chk(id(55), `${k.kind}: เหลือสาขาเดียว + ระบุชื่อเต็มของกิจการคนละชนิด = ไม่ลงสาขาที่เหลือ`, !s5.ok && (await k.count("สาขาเดียวแต่ชื่อต่างชนิด")) === 0, s5);
   }
 
-  // kind ที่ไม่ส่งด่านสาขา — ข้อความและการเลือกสาขาต้องเหมือนเดิมทุกตัวอักษร
+  // AIGAP2 ▸ รอบก่อนส่วนนี้ตรึงพฤติกรรมเดิมของ kind อื่น (คลินิก/ร้านอาหาร) ไว้ — ใบงาน AIGAP2 ให้ kind เหล่านี้ใช้กติกาเดียวกับนัด/บัตรคิวแล้ว:
+  //   301 302 = ข้อความเดิม + "ใบนี้แก้ชื่อสาขาไม่ได้…" · 303 = เดิมทุกตัวอักษร · 304 = ชื่อตรงตัวลงสาขานั้น (เดิมลงตัวแรกที่ชื่อมีคำนี้ = ผิดสาขา)
+  const AGAIN = " · ใบนี้แก้ชื่อสาขาไม่ได้ ให้สั่งใหม่พร้อมชื่อสาขาเต็ม";
   {
     const c1 = await mkUnit("CLINIC", "คลินิก 10");
     const c2 = await mkUnit("CLINIC", "คลินิก 1");
@@ -376,14 +382,14 @@ try {
       }
     };
     const a = await say("clinic_create_patient", { name: "คนไข้", phone: "1", unitName: "ไม่มีจริง" });
-    chk("AIGAP-3.301", "[คุม] kind อื่น: ชื่อไม่มีจริง = ข้อความเดิมทุกตัวอักษร", a === `ERR ไม่พบคลินิก "ไม่มีจริง" — ที่มี: คลินิก 10, คลินิก 1`, a);
+    chk("AIGAP-3.301", "[คุม] kind อื่น: ชื่อไม่มีจริง = ไม่พบ + รายชื่อ + ให้สั่งใหม่", a === `ERR ไม่พบคลินิก "ไม่มีจริง" — ที่มี: คลินิก 10, คลินิก 1${AGAIN}`, a);
     const b = await say("clinic_create_patient", { name: "คนไข้", phone: "1" });
-    chk("AIGAP-3.302", "[คุม] kind อื่น: ไม่ระบุสาขา = ข้อความเดิมทุกตัวอักษร", b === "ERR มีหลายสาขา กรุณาระบุคลินิก — ที่มี: คลินิก 10, คลินิก 1", b);
+    chk("AIGAP-3.302", "[คุม] kind อื่น: ไม่ระบุสาขา = ให้ระบุ + รายชื่อ + ให้สั่งใหม่", b === `ERR มีหลายสาขา กรุณาระบุคลินิก — ที่มี: คลินิก 10, คลินิก 1${AGAIN}`, b);
     const c = await say("restaurant_close_bill", { tableName: "1" });
     chk("AIGAP-3.303", "[คุม] kind อื่น: ร้านไม่มีหน่วยชนิดนี้ = ข้อความเดิมทุกตัวอักษร", c === "ERR ยังไม่มีร้านอาหารในร้าน", c);
     await say("clinic_create_patient", { name: "คนไข้ซ้อน", phone: "1", unitName: "คลินิก 1" });
     const hit = await prisma.patientRecord.findMany({ where: { tenantId: tid, name: "คนไข้ซ้อน" }, select: { unitId: true } });
-    chk("AIGAP-3.304", "[คุม] kind อื่น: การเลือกสาขาแบบเดิมไม่เปลี่ยน (ตัวแรกที่ชื่อมีคำนี้)", hit.length === 1 && hit[0]!.unitId === c1.id && c1.id !== c2.id, hit);
+    chk("AIGAP-3.304", "kind อื่น: ระบุ \"คลินิก 1\" ตรงตัว = ลงคลินิก 1 ไม่ใช่คลินิก 10", hit.length === 1 && hit[0]!.unitId === c2.id && c1.id !== c2.id, hit);
   }
 
   // สภาพของ MCP วันนี้ (บันทึกไว้อ่าน ไม่ใช่ข้อสอบ): เครื่องมือไหนถูกยื่นในร้านที่เปิดระบบตามที่หน้าเว็บสร้างได้

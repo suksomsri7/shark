@@ -10,6 +10,7 @@ import { card, cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) �
 import { prisma } from "@/lib/core/db";
 import { aiActorUserId } from "./actor";
 import { CARD_BODY_MAX, meetingChannelOf, systemOf, visibleConversation } from "./proposals-batch-b";
+import { maskName } from "./mask-name"; // AIGAP2 ◂
 import type { AiTool, ToolCtx } from "./tools";
 import { json, str } from "./tools-read-kit";
 import { PROPOSAL_NOTE, proposeB, proposerMembership, writeTool } from "./tools-write-kit";
@@ -20,7 +21,7 @@ const NO_CONV = json({ error: "ไม่พบห้องแชทนี้ใ�
 async function conv(ctx: ToolCtx, id: string) {
   return visibleConversation(proposerMembership(ctx), ctx.tenantId, id);
 }
-const whoOf = (c: { contact: { displayName: string | null } }) => c.contact.displayName?.trim() || "ลูกค้า";
+const whoOf = (c: { contact: { displayName: string | null } }) => maskName(c.contact.displayName?.trim() || "ลูกค้า"); // AIGAP2 ◂
 
 /** พนักงานของร้าน (Membership ที่รับคำเชิญแล้ว) ด้วย userId หรือชื่อเต็ม — ตัวเดียวกับที่ service ตรวจผู้รับ */
 async function staffOf(tenantId: string, want: string, svc: "chat" | "meeting") {
