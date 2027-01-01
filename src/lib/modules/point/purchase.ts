@@ -9,6 +9,7 @@
 //    (แต้มจากหน้าขายวิ่งในคิวคนละล็อก — ชนกันพอดียังเกินเพดานได้เท่าบิลเดียว เหมือนที่หน้าขายสองบิลชนกันวันนี้)
 // ⚠️ ไม่ผูกกับบิล ⇒ ถ้าหน้าขายให้แต้มของการซื้อนั้นไปแล้ว ที่นี่ไม่รู้
 
+import { shownStaffName } from "@/lib/core/staff-name";
 import * as approval from "@/lib/modules/approval/service";
 import type { MemberActor } from "@/lib/modules/member/access";
 import { adjustVerdictOf } from "./adjust";
@@ -48,7 +49,7 @@ async function requestReason(tx: Client, ctx: PointCtx, input: EarnFromPurchaseI
     requesterId ? tx.user.findUnique({ where: { id: requesterId }, select: { name: true } }) : null,
   ]);
   const note = input.note?.trim();
-  return [`แต้มจากยอดซื้อ ${bahtOf(input.amountSatang)} บาท`, `สาขา: ${unit?.name ?? "ไม่ระบุ"}`, `ผู้ขอ: ${by?.name ?? "ไม่ทราบชื่อ"}`, ...(note ? [note] : [])].join(" — ");
+  return [`แต้มจากยอดซื้อ ${bahtOf(input.amountSatang)} บาท`, `สาขา: ${unit?.name ?? "ไม่ระบุ"}`, `ผู้ขอ: ${shownStaffName(by?.name, "ไม่ทราบชื่อ")}`, ...(note ? [note] : [])].join(" — ");
 }
 
 export async function earnFromPurchase(ctx: PointCtx, actor: MemberActor, input: EarnFromPurchaseInput): Promise<EarnFromPurchaseResult | EarnFromPurchasePending> {
