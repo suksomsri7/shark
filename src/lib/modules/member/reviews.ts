@@ -27,10 +27,12 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { canSpend, chargeUsageSafe } from "@/lib/ai/credit";
 import { resolveProvider } from "@/lib/ai/provider";
 import { earnWithLot, resolvePointSystemIds } from "@/lib/modules/point";
+import { cutText, maskCodes } from "./bearer-codes";
 import { prisma } from "./db";
 import { canReadMember, hasMemberPerm, isUnitScoped, canManageSettings, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import type { MemberCtx } from "./profile";
+import { lockMemberSettings } from "./settings-lock";
 import {
   REVIEW_ASSIGNEE_ROLES,
   REVIEW_BODY_MAX,
@@ -151,10 +153,10 @@ async function refreshCustomerAvg(customerId: string): Promise<void> {
     WHERE "id" = ${customerId}`;
 }
 
-/** เขียน `AppSystem.settings.member.<key>` แบบคำสั่งเดียว (ไม่ทับคีย์อื่นของ member ที่ใบอื่นเป็นเจ้าของ) */
-async function writeMemberSettingsKey(ctx: MemberCtx, key: "review", value: unknown): Promise<void> {
+/** เขียน `AppSystem.settings.member.<key>` แบบคำสั่งเดียว (ไม่ทับคีย์อื่นของ member ที่ใบอื่นเป็นเจ้าของ) · ค่าที่รวมจากของเดิม ต้องอ่านใต้ `lockMemberSettings` ใน `tx` เดียวกัน */
+async function writeMemberSettingsKey(tx: Prisma.TransactionClient, ctx: MemberCtx, key: "review", value: unknown): Promise<void> {
   const json = JSON.stringify(value);
-  await prisma.$executeRaw`
+  await tx.$executeRaw`
     UPDATE "AppSystem"
     SET "settings" = jsonb_set(
       CASE WHEN jsonb_typeof("settings") = 'object' THEN "settings" ELSE '{}'::jsonb END,
@@ -181,9 +183,11 @@ async function writeSummaryCache(ctx: MemberCtx, month: string, value: unknown):
     WHERE "id" = ${ctx.systemId} AND "tenantId" = ${ctx.tenantId}`;
 }
 
+const noSystem = () => new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้ — รีเฟรชหน้าแล้วลองใหม่");
+
 async function memberSettingsOf(ctx: MemberCtx): Promise<Record<string, unknown>> {
   const sys = await prisma.appSystem.findFirst({ where: { id: ctx.systemId, tenantId: ctx.tenantId, type: "MEMBER" }, select: { settings: true } });
-  if (!sys) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้ — รีเฟรชหน้าแล้วลองใหม่");
+  if (!sys) throw noSystem();
   const s = (sys.settings ?? {}) as Record<string, unknown>;
   const m = s.member;
   return m && typeof m === "object" && !Array.isArray(m) ? (m as Record<string, unknown>) : {};
@@ -259,10 +263,13 @@ export async function setReviewSettings(ctx: MemberCtx, actor: MemberActor, patc
     const board = await prisma.kanbanBoard.findFirst({ where: { id: p.escalateBoardId, tenantId: ctx.tenantId, status: "ACTIVE" }, select: { id: true } });
     if (!board) throw new MemberInputError("ไม่พบบอร์ดงานที่เลือกในร้านนี้ (อาจถูกเก็บเข้าคลังแล้ว) — เลือกบอร์ดใหม่อีกครั้ง");
   }
-  const current = await getReviewSettings(ctx);
-  const next = normalizeSettings({ ...current, ...p });
-  await writeMemberSettingsKey(ctx, "review", next);
-  return next;
+  return prisma.$transaction(async (tx) => {
+    const cur = await lockMemberSettings(tx, ctx);
+    if (!cur) throw noSystem();
+    const next = normalizeSettings({ ...normalizeSettings(cur.member.review), ...p });
+    await writeMemberSettingsKey(tx, ctx, "review", next);
+    return next;
+  });
 }
 
 // ───────────────────────── ขอรีวิว ─────────────────────────
@@ -1097,7 +1104,7 @@ function monthRange(month: string): { from: Date; to: Date; prev: string } {
 
 const excerpt = (s: string | null, n = 48): string => {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
-  return t.length > n ? `${t.slice(0, n)}…` : t;
+  return t.length > n ? cutText(t, n) : t;
 };
 
 /** แปลผล AI (JSON) — เพี้ยน/ว่าง = null (ใช้สรุปจากข้อมูลตรง ๆ แทน) */
@@ -1169,7 +1176,7 @@ export async function summarize(
       const svcs = svcIds.length ? await prisma.bookingService.findMany({ where: { id: { in: svcIds }, tenantId: ctx.tenantId }, select: { id: true, name: true } }) : [];
       const svcName = new Map(svcs.map((s) => [s.id, s.name]));
       // ส่งเฉพาะคะแนน/ข้อความรีวิว/ชื่อบริการ — ไม่มีชื่อ/ช่องทางติดต่อของลูกค้าใน prompt
-      const lines = rows.slice(0, 80).map((r) => `- rating ${r.rating}/5${r.serviceId && svcName.get(r.serviceId) ? ` | service: ${svcName.get(r.serviceId)}` : ""} | text: ${scrubDigits(excerpt(r.body, 240) || "(no text)")}`);
+      const lines = rows.slice(0, 80).map((r) => `- rating ${r.rating}/5${r.serviceId && svcName.get(r.serviceId) ? ` | service: ${svcName.get(r.serviceId)}` : ""} | text: ${scrubDigits(maskCodes(excerpt(r.body, 240)) || "(no text)")}`);
       const system =
         "You are an analyst for a small Thai business. Summarize the customer reviews below. " +
         'Reply with JSON only: {"strengths": "...", "frequent": "..."}. ' +

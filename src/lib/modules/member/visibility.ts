@@ -18,6 +18,7 @@ import { chatChannelToKey } from "@/lib/core/channels";
 import { canManagePrivacy, coversUnit, isUnitScoped, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
 import { prisma } from "./db";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
+import { lockMemberSettings } from "./settings-lock";
 
 type Ctx = { tenantId: string; systemId: string; actorUserId?: string | null };
 
@@ -99,13 +100,12 @@ export async function setSeesAllBranches(ctx: Ctx, actor: MemberActor, allBranch
   if (typeof allBranches !== "boolean") throw new MemberInputError("เลือกเปิดหรือปิดการเห็นสมาชิกข้ามสาขา");
   // ล็อกแถว: ค่าตั้งทุกเรื่องของระบบอยู่ก้อนเดียวกัน — อ่านแล้วเขียนทับโดยไม่ล็อกจะลบค่าที่เรื่องอื่นเพิ่งบันทึก
   const previous = await prisma.$transaction(async (tx) => {
-    const [row] = await tx.$queryRaw<{ settings: unknown }[]>`SELECT "settings" FROM "AppSystem" WHERE "id" = ${ctx.systemId} AND "tenantId" = ${ctx.tenantId} AND "type" = 'MEMBER' FOR UPDATE`;
-    if (!row) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
-    const root = obj(row.settings);
-    const member = obj(root.member);
+    const cur = await lockMemberSettings(tx, ctx);
+    if (!cur) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
+    const { root, member } = cur;
     const settings = { ...root, member: { ...member, visibility: { ...obj(member.visibility), allBranches } } };
     await tx.appSystem.update({ where: { id: ctx.systemId }, data: { settings: settings as Prisma.InputJsonValue } });
-    return read(row.settings);
+    return read(root);
   });
   await writeAudit({
     tenantId: ctx.tenantId,

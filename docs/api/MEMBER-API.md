@@ -290,12 +290,12 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/settings" \
 
 #### `giftcards.list`
 
-**GET /giftcards** - Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. Card numbers come back masked. · scope: `member.giftcard.manage` · read
+**GET /giftcards** - Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. An API key gets the full card number in `number` next to `numberMasked`; an AI caller gets both masked, and `q` then matches a card only when the number is complete and each search with a complete number counts as a card lookup (same caps as `giftcards.balance`, 429 above them) - work with the `id` instead. · scope: `member.giftcard.manage` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `status` | enum("ACTIVE", "DEPLETED", "EXPIRED", "SUSPENDED") | no | - |
-| `q` | string | no | Match on card number or the buyer's name. · max length 60 |
+| `q` | string | no | Match on card number. AI callers see masked numbers: only a complete number matches, refer to a card by its id. · max length 60 |
 | `take` | integer | no | min 1 · max 500 |
 
 ```bash
@@ -641,7 +641,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/tier" \
 
 #### `vouchers.forMember`
 
-**GET /members/{id}/vouchers** - The vouchers one member is holding. · scope: `member.promo.read` · read · AI tool: `member_vouchers_of_member`
+**GET /members/{id}/vouchers** - The vouchers one member is holding. An API key gets full codes; the AI tool gets voucher codes partly hidden. · scope: `member.promo.read` · read · AI tool: `member_vouchers_of_member`
 
 Path parameters: `id` (required).
 
@@ -674,7 +674,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/wallet/quote" \
 
 #### `wallet.get`
 
-**GET /members/{id}/wallet** - Everything this member can spend: point balance and the lots expiring soon, vouchers, coupons, gift cards, rewards waiting to be collected, stamp cards and the benefits of their tier. · scope: `member.customer.read` · read · AI tool: `member_wallet`
+**GET /members/{id}/wallet** - Everything this member can spend: point balance and the lots expiring soon, vouchers, coupons, gift cards, rewards waiting to be collected, stamp cards and the benefits of their tier. An API key gets full codes; the AI tool gets voucher codes partly hidden and no pick-up codes - work with the ids instead. · scope: `member.customer.read` · read · AI tool: `member_wallet`
 
 Path parameters: `id` (required).
 
@@ -1441,14 +1441,14 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/vouchers/validate" \
 
 #### `vouchers.list`
 
-**GET /vouchers** - Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month. · scope: `member.promo.read` · read · AI tool: `member_vouchers_list`
+**GET /vouchers** - Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month. An API key gets full codes; the AI tool gets voucher codes partly hidden, and `q` then matches a code only when it is complete. · scope: `member.promo.read` · read · AI tool: `member_vouchers_list`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `status` | enum("ACTIVE", "USED", "EXPIRED", "CANCELLED") | no | - |
 | `origin` | enum("TIER", "BIRTHDAY", "JOURNEY", "CAMPAIGN", "REDEEM", "COMPENSATION", "REFERRAL", "STAMP", "MANUAL", "API") | no | - |
 | `customerId` | string | no | max length 40 |
-| `q` | string | no | Match on voucher code or member name. · max length 60 |
+| `q` | string | no | Match on voucher code or member name. AI callers see masked codes: only a complete code matches, refer to a voucher by its id. · max length 60 |
 | `take` | integer | no | min 1 · max 500 |
 
 ```bash
@@ -1552,7 +1552,7 @@ Path parameters: `id` (required).
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |
 | `holdoutPct` | integer | no | Share of the audience kept as a control group that receives nothing (0-50, default 0). · min 0 · max 50 |
 | `attachVoucherTemplateId` | string or null | no | Voucher template issued to each recipient (GET /vouchers/templates). · max length 40 |
-| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
+| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code, or a personal code issued to one member, is refused (422). · max length 40 |
 | `scheduledAt` | string or null | no | New ISO time to send automatically. Leave out to keep the stored time; `null` returns the campaign to draft. · format date-time |
 | `expectedUpdatedAt` | string | no | `updatedAt` of the campaign you read before this call. If the campaign changed since then the answer is 409 and nothing is saved or sent. · format date-time |
 | `expectedVoucherMark` | string or null | no | `voucherMark` of the campaign you read before this call (`null` = no voucher). If the voucher template this campaign would hand out is not that one any more (value, kind, conditions or validity edited, or another template) the answer is 409 and nothing is saved or sent. Leave it out when you attach another template in the same call. · max length 100 |
@@ -1585,7 +1585,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |
 | `holdoutPct` | integer | no | Share of the audience kept as a control group that receives nothing (0-50, default 0). · min 0 · max 50 |
 | `attachVoucherTemplateId` | string or null | no | Voucher template issued to each recipient (GET /vouchers/templates). · max length 40 |
-| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
+| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code, or a personal code issued to one member, is refused (422). · max length 40 |
 | `scheduledAt` | string or null | no | ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send. · format date-time |
 
 ```bash

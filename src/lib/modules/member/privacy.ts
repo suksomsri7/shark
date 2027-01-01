@@ -31,6 +31,7 @@ import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActo
 import { goneWhileWaiting, holdConsentChain, holdConsents, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
+import { lockMemberSettings } from "./settings-lock";
 
 type Client = PrismaClient | Prisma.TransactionClient;
 
@@ -1770,22 +1771,19 @@ export async function getAutoEraseYears(ctx: MemberCtx): Promise<number> {
 
 /**
  * ตั้ง "ลบข้อมูลลูกค้าที่ไม่เคลื่อนไหวอัตโนมัติหลัง N ปี" (0 = ปิด)
- * 🔴 อ่าน-แก้-เขียน `settings` ทั้งก้อน: เก็บคีย์อื่นของระบบไว้ครบ (settings เป็น Json ก้อนเดียว)
+ * 🔴 `settings` เป็น Json ก้อนเดียวของทุกเรื่อง: ล็อกแถวแล้วทับเฉพาะคีย์ของตัวเอง (`settings-lock.ts`)
  */
 export async function setAutoEraseYears(ctx: MemberCtx, actor: MemberActor, years: number): Promise<{ years: number }> {
   requirePrivacy(actor, "ตั้งค่าการลบข้อมูลอัตโนมัติ");
   const n = Number(years);
   if (!Number.isFinite(n) || n < 0 || n > 20) throw new MemberInputError("จำนวนปีต้องอยู่ระหว่าง 0 ถึง 20 (0 = ไม่ลบอัตโนมัติ)");
-  const sys = await prisma.appSystem.findFirst({ where: { id: ctx.systemId, tenantId: ctx.tenantId }, select: { settings: true } });
-  if (!sys) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
-  const current = (sys.settings ?? {}) as Record<string, unknown>;
-  const member = (current.member ?? {}) as Record<string, unknown>;
-  const privacy = (member.privacy ?? {}) as Record<string, unknown>;
-  const settings = {
-    ...current,
-    member: { ...member, privacy: { ...privacy, autoEraseYears: Math.floor(n) } },
-  } as Prisma.InputJsonValue;
-  await prisma.appSystem.update({ where: { id: ctx.systemId }, data: { settings } });
+  await prisma.$transaction(async (tx) => {
+    const cur = await lockMemberSettings(tx, ctx);
+    if (!cur) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
+    const privacy = (cur.member.privacy ?? {}) as Record<string, unknown>;
+    const settings = { ...cur.root, member: { ...cur.member, privacy: { ...privacy, autoEraseYears: Math.floor(n) } } } as Prisma.InputJsonValue;
+    await tx.appSystem.update({ where: { id: ctx.systemId }, data: { settings } });
+  });
   await writeAudit({
     tenantId: ctx.tenantId,
     actorId: ctx.actorUserId ?? actor.userId ?? null,

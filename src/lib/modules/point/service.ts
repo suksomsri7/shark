@@ -7,6 +7,7 @@ import type { MemberStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { MemberActor } from "@/lib/modules/member/access";
 import { MemberNotFoundError } from "@/lib/modules/member/errors";
+import { lockMemberSettings } from "@/lib/modules/member/settings-lock";
 import { mayHandleValue } from "@/lib/modules/member/visibility";
 import { ciEquals, likeEscape } from "@/lib/core/ci-equals"; // AIGAP2 ◂
 import { shownStaffName } from "@/lib/core/staff-name";
@@ -596,29 +597,29 @@ export async function getPointExtras(target: { tenantId: string; systemId: strin
 }
 
 /**
- * บันทึกค่าที่ไม่มีคอลัมน์ (อ่าน-แก้-เขียน `settings` ทั้งก้อน — เก็บคีย์อื่นของระบบไว้ครบ)
+ * บันทึกค่าที่ไม่มีคอลัมน์ (ล็อกแถวแล้วทับเฉพาะ `settings.member.points` — คีย์อื่นของระบบอยู่ครบ)
  * `target.systemId` = **ระบบสมาชิก** (AppSystem ที่มี `settings.member.*`) ไม่ใช่ระบบแต้ม
  */
 export async function setPointExtras(
   target: { tenantId: string; systemId: string },
   input: Partial<PointExtras>,
 ): Promise<PointExtras> {
-  const sys = await prisma.appSystem.findFirst({ where: { id: target.systemId, tenantId: target.tenantId }, select: { settings: true } });
-  if (!sys) throw pointError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
-  const current = (sys.settings ?? {}) as Record<string, unknown>;
-  const member = (current.member ?? {}) as Record<string, unknown>;
-  const existing = pointExtrasOf(current);
-  const merged: PointExtras = {
-    burnAllowedAt:
-      Array.isArray(input.burnAllowedAt) && input.burnAllowedAt.length > 0
-        ? input.burnAllowedAt.filter((v) => POINT_EXTRAS_BURN_AT.has(v))
-        : existing.burnAllowedAt,
-    transferFeePoints: typeof input.transferFeePoints === "number" ? Math.max(0, Math.floor(input.transferFeePoints)) : existing.transferFeePoints,
-    requireOtp: typeof input.requireOtp === "boolean" ? input.requireOtp : existing.requireOtp,
-  };
-  const settings = { ...current, member: { ...member, points: merged } } as Prisma.InputJsonValue;
-  await prisma.appSystem.update({ where: { id: target.systemId }, data: { settings } });
-  return merged;
+  return prisma.$transaction(async (tx) => {
+    const cur = await lockMemberSettings(tx, target);
+    if (!cur) throw pointError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
+    const existing = pointExtrasOf(cur.root);
+    const merged: PointExtras = {
+      burnAllowedAt:
+        Array.isArray(input.burnAllowedAt) && input.burnAllowedAt.length > 0
+          ? input.burnAllowedAt.filter((v) => POINT_EXTRAS_BURN_AT.has(v))
+          : existing.burnAllowedAt,
+      transferFeePoints: typeof input.transferFeePoints === "number" ? Math.max(0, Math.floor(input.transferFeePoints)) : existing.transferFeePoints,
+      requireOtp: typeof input.requireOtp === "boolean" ? input.requireOtp : existing.requireOtp,
+    };
+    const settings = { ...cur.root, member: { ...cur.member, points: merged } } as Prisma.InputJsonValue;
+    await tx.appSystem.update({ where: { id: target.systemId }, data: { settings } });
+    return merged;
+  });
 }
 
 export type PointLedgerFilter = {
