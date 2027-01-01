@@ -9,8 +9,10 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import Feather from "@expo/vector-icons/Feather";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { PageColumn } from "@/src/components/ui/page";
-import { api, apiErrorText } from "@/src/api/client";
+import { ApiError, api, apiErrorText } from "@/src/api/client";
 import { useBrand } from "@/src/lib/brand";
+import { holdsCallLog } from "@/src/lib/call-hold";
+import { useHoldRoute } from "@/src/lib/use-hold-route";
 import { Chip, CrmHeader, CrmNotice, crmApiPath, crmStyles, mmss, newIdempotencyKey, paramOf, parseMmss, type CrmCallPrompt } from "@/src/components/crm/ui";
 import { C, S } from "@/src/theme";
 
@@ -45,7 +47,9 @@ export default function CrmCallLogScreen() {
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [unsure, setUnsure] = useState(false); // ส่งแล้วยังไม่รู้ผล: รหัสกันกดซ้ำของรอบนั้นต้องอยู่กับจอนี้
   const key = useRef(newIdempotencyKey());
+  useHoldRoute(holdsCallLog({ saved, busy, unsure, note, nextTask })); // แตะ CRM ในเมนู/เปิดจอ CRM จากโซนอื่น ห้ามถอดจอนี้
 
   useEffect(() => {
     if (!contactId) {
@@ -80,6 +84,8 @@ export default function CrmCallLogScreen() {
       return;
     }
     setBusy(true);
+    const again = unsure; // รอบก่อนยังไม่รู้ผล: คำปฏิเสธของรอบนี้ไม่บอกอะไรเรื่องรอบก่อน
+    setUnsure(true);
     try {
       await api<{ activityId: string }>(crmApiPath("/api/mobile/crm/call-log", systemId), {
         body: {
@@ -95,6 +101,7 @@ export default function CrmCallLogScreen() {
       });
       setSaved(true);
     } catch (e) {
+      if (!again && e instanceof ApiError && e.status >= 400 && e.status < 500) setUnsure(false); // เซิร์ฟเวอร์ปฏิเสธ = ยังไม่ได้บันทึกแน่
       setSaveError(apiErrorText(e));
     } finally {
       setBusy(false);

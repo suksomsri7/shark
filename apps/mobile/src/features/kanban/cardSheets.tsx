@@ -448,6 +448,7 @@ function DetailSheet({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onC
     onClose();
   };
   const save = () => {
+    if (!from.kept && text === from.text) return end(); // ไม่ได้แก้อะไร: ที่แสดงอาจเก่ากว่าที่เราเพิ่งบันทึกจากจอก่อน ห้ามส่งกลับไปทับ
     if (store?.describe(text, from.was, clash) === "changed") setClash(true);
     else end();
   };

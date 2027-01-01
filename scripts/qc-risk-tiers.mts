@@ -193,7 +193,7 @@ try {
     return out;
   };
   // สิ่งที่ต่างทุกคำขอโดยธรรมชาติ: รหัสแถว · เวลา · รหัสคำขอ · เลขการ์ด · โทเคนเลิกทำ
-  const norm = (s: string) => s.replace(/\bc[a-z0-9]{24}\b/g, "<id>").replace(/\d{4}-\d\d-\d\dT\d\d:\d\d[\d:.]*Z?/g, "<t>").replace(/(\\?"requestId\\?":\\?")[^"\\]+/g, "$1<r>").replace(/(\\?"(?:cardNo|cardCount)\\?":)\d+/g, "$1<n>").replace(/(\\?"undoToken\\?":\\?")[^"\\]+/g, "$1<u>").replace(/#\d+/g, "#<n>").replace(/\d\d\/\d\d\/\d{4} \d\d:\d\d/g, "<t>").replace(/(\\n)\d+,/g, "$1<n>,"); // สองตัวท้าย = เวลา/เลขการ์ดในไฟล์ CSV
+  const norm = (s: string) => s.replace(/\bc[a-z0-9]{24}\b/g, "<id>").replace(/\d{4}-\d\d-\d\dT\d\d:\d\d[\d:.]*Z?/g, "<t>").replace(/(\\?"requestId\\?":\\?")[^"\\]+/g, "$1<r>").replace(/(\\?"(?:cardNo|cardCount)\\?":)\d+/g, "$1<n>").replace(/(\\?"undoToken\\?":\\?")[^"\\]+/g, "$1<u>").replace(/#\d+/g, "#<n>").replace(/\d{1,2}\/\d{1,2}\/\d{4} \d{1,2}:\d\d/g, "<t>").replace(/(\\n)\d+,/g, "$1<n>,"); // สองตัวท้าย = เวลา/เลขการ์ดในไฟล์ CSV
   const saved = KANBAN_OPS.map((o: Any) => o.risk);
   await round(); // รอบอุ่นเครื่อง (ห้องของคีย์ · แคช)
   const a = await round();
