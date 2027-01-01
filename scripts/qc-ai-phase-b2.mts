@@ -30,7 +30,9 @@ try {
   const t = await prisma.tenant.create({ data: { name: "QC PB2", slug: `qc-pb2-${Date.now()}` } }); tid = t.id;
   const ctx = { tenantId: tid };
   const conv = await prisma.aiConversation.create({ data: { tenantId: tid, title: "b2" } });
-  const run = async (kind: string, payload: Record<string, unknown>) => { const p = await props.createProposal(ctx, { conversationId: conv.id, kind, summary: kind, payload }); return props.executeProposal(OWNER, ctx, p.id); };
+  // ORACLE-EDIT (AIGAP2 รอบ 8 · A): งานเงิน/แต้มต้องมีรหัสแถวที่เซิร์ฟเวอร์ตรึงตอนเสนอ ⇒ สองงานของโรงเรียนเดินทางจริง: เครื่องมือเสนอ → กดยืนยัน
+  const viaTool = async (kind: string, payload: Record<string, unknown>) => { const o = JSON.parse(await tools.runTool({ tenantId: tid, actor: qcOwner(tid), conversationId: conv.id }, kind, payload)) as { proposalId?: string; error?: string }; return o.proposalId ? props.executeProposal(OWNER, ctx, o.proposalId) : { ok: false, note: o.error }; };
+  const run = async (kind: string, payload: Record<string, unknown>) => { if (kind.startsWith("school_")) return viaTool(kind, payload); const p = await props.createProposal(ctx, { conversationId: conv.id, kind, summary: kind, payload }); return props.executeProposal(OWNER, ctx, p.id); };
 
   const NEW = ["crm_create_lead", "kb_create_article", "school_enroll", "school_mark_paid", "clinic_create_patient", "rental_create_booking", "approval_decide", "inventory_consume", "approvals_pending", "rental_active"];
   const reg = tools.toolRegistry().map((x) => x.def.name);

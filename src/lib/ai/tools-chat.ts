@@ -12,6 +12,7 @@
 
 import type { ChatChannelType } from "@prisma/client";
 import { prisma } from "@/lib/core/db";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { CHANNEL_ORDER, channelSentenceLabel } from "@/lib/modules/chat/channel-icon";
 import { aiActorMembership, aiActorUserId } from "./actor";
 import type { AiTool, ToolCtx } from "./tools";
@@ -89,7 +90,7 @@ const listConversations = readTool(
     rows.sort((x, y) => (y.c.lastMessageAt?.getTime() ?? 0) - (x.c.lastMessageAt?.getTime() ?? 0));
     if (rows.length === 0) return json({ ห้องแชท: [], ข้อความ: "ไม่พบห้องแชทตามเงื่อนไขนี้" });
     const { maskChatText } = await import("@/lib/modules/chat/pii-mask");
-    const staff = new Map((await listStaff(ctx.tenantId)).map((p) => [p.userId, p.name]));
+    const staff = new Map((await listStaff(ctx.tenantId)).map((p) => [p.userId, shownStaffName(p.name)]));
     return json({
       ห้องแชท: rows.slice(0, limit).map(({ c, sys }) => ({
         conversationId: c.id,
@@ -129,7 +130,7 @@ const getThread = readTool(
     const t = await thread({ tenantId: ctx.tenantId, systemId: conv.systemId, conversationId: id, limit: limit + 1, unitAccess: chatUnitAccess(ctx), page: {} });
     if (!t) return json({ error: "ไม่พบห้องแชทนี้" });
     const { maskChatText } = await import("@/lib/modules/chat/pii-mask");
-    const staff = new Map((await listStaff(ctx.tenantId)).map((p) => [p.userId, p.name]));
+    const staff = new Map((await listStaff(ctx.tenantId)).map((p) => [p.userId, shownStaffName(p.name)]));
     const older = t.messages.length > limit;
     const msgs = (older ? t.messages.slice(t.messages.length - limit) : t.messages).map((m) => {
       const [text, cutDone] = cut(maskChatText(m.body ?? ""), BODY_MAX);

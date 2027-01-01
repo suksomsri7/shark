@@ -102,6 +102,7 @@ import {
   type PipelineDto,
   type StageDto,
 } from "./deals-shared";
+import { shownStaffName } from "./staff-name";
 import { crmSystemRow } from "./visibility"; // CRM C5.1-fix ▸ ระบบ CRM ผ่านด่านรวมคำสั่งเดียว (memo ต่อคำขอ) ◂
 
 export { DealsError };
@@ -1242,7 +1243,7 @@ export type DealApproval = { requestId: string; kind: "DISCOUNT" | "REASSIGN"; s
  *   โอน — แต่ละใบตัดสินเอง ใบของคนอื่นไม่บังกัน: รอ = ทุกใบ · อนุมัติแล้ว = ทุกใบที่ดีลยังไม่ย้าย · ไม่ผ่าน = เฉพาะใบล่าสุดของผู้ขอคนนั้น ·
  *     สองสถานะหลังหายเมื่อมีการโอนหลัง**ตัดสิน** (โอนระหว่างรอไม่นับ — ผู้ขอยังไม่รู้ผล) · ถอนแล้ว = ไม่นับ ·
  *     อนุมัติแล้วแต่ทำตามไม่ได้แล้ว (ดีลปิด · ผู้รับไม่ใช่คนของร้านที่รับคำเชิญแล้ว) = ไม่แสดง
- *   ชื่อคน = `shownName` ทุกผู้เรียก (รวมคีย์ API) — ไม่มีอีเมลพนักงาน
+ *   ชื่อคน = `shownStaffName` ทุกผู้เรียก (รวมคีย์ API) — ไม่มีอีเมลพนักงาน
  *   ไม่มีรายการ/ตัวเลขของคำขอส่วนลด (หน้าเว็บบอกแค่ว่ามี) · ดีลที่มองไม่เห็น = NOT_FOUND
  *   อ่าน ApprovalRequest ก่อน — ดีลที่ไม่มีคำขอ (กรณีปกติ) ไม่แตะ AuditLog ซึ่งไม่มีดัชนี targetId ◂
  */
@@ -1294,7 +1295,7 @@ export async function dealApprovals(ctx: DealsCtx, actor: MemberActor, id: strin
   const shown = relevant.filter((r) => { const to = takerOf(r); return to === null || active.has(to); });
   shown.sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
   const people = await userNames(ctx, shown.flatMap((r) => [r.actorId, r.to]));
-  const nameOf = (id: string | null) => (id && people.has(id) ? shownName(people.get(id)) : null);
+  const nameOf = (id: string | null) => (id && people.has(id) ? shownStaffName(people.get(id)) : null);
   return shown.map((r) => ({ requestId: r.requestId, kind: r.kind, status: r.status, requestedAt: r.createdAt.toISOString(), byUserId: r.actorId, byName: nameOf(r.actorId), toOwnerUserId: r.to, ownerName: nameOf(r.to) }));
 }
 
@@ -1976,9 +1977,6 @@ async function pageIdsSql(where: Prisma.Sql, orderBy: readonly Record<string, un
 
 type CardRow = Prisma.CrmDealGetPayload<{ include: { contact: { select: { name: true; score: true } }; stage: { select: { name: true; probability: true } } } }>;
 
-/** ชื่อคนที่ส่งออกได้ทุกผู้เรียก: ไม่มีชื่อ หรือชื่อเป็นอีเมล (`userNames` ใช้อีเมลแทนชื่อที่ว่าง) = "ผู้ใช้" */
-const shownName = (name: string | null | undefined): string => (!name?.trim() || name.includes("@") ? "ผู้ใช้" : name);
-
 async function userNames(ctx: DealsCtx, ids: (string | null | undefined)[]): Promise<Map<string, string>> {
   const uniq = [...new Set(ids.filter((x): x is string => !!x))];
   if (uniq.length === 0) return new Map();
@@ -2426,7 +2424,7 @@ export async function assignableOwners(ctx: DealsCtx, actor: MemberActor): Promi
   const a = await enter(ctx, actor);
   const [all, crm] = await Promise.all([companies.ownerOptions(coCtx(ctx), a), mentionOptions(ctx, a)]);
   const ok = new Set([a.userId, ...crm.map((m) => m.id)]);
-  return all.filter((o) => ok.has(o.id)).map((o) => ({ id: o.id, name: shownName(o.name), me: o.id === a.userId }));
+  return all.filter((o) => ok.has(o.id)).map((o) => ({ id: o.id, name: shownStaffName(o.name), me: o.id === a.userId }));
 }
 
 /** บริษัทที่ผู้ติดต่อคนนี้อยู่ (ลิงก์ที่ยังใช้งาน) — ช่องเลือกบริษัทของฟอร์มเพิ่มดีล */

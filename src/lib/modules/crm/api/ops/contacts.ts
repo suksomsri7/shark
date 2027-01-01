@@ -11,6 +11,7 @@ import * as consents from "../../consents";
 import * as contacts from "../../contacts";
 import { CONSENT_SOURCES, CONTACT_SORTS, CONTACT_SOURCES, IMPORT_DUPLICATE_MODES, LEAD_STATUSES, LIFECYCLE_STAGES, MERGE_CHOICE_FIELDS, SCORE_BANDS } from "../../contacts-shared";
 import { COMPANY_CONTACT_ROLES, type CompanyContactRole } from "../../companies-shared";
+import { shownStaffName } from "../../staff-name";
 import { crmActorOf, crmCtxOf, recordedConsentSource } from "../actor";
 import { crmApiError } from "../http-errors";
 import { assertNoTeamFilter, assertOwnerInFilter } from "../filters";
@@ -441,7 +442,7 @@ const exportCsv = defineCrmOp({
     assertAdminKeyForExport(actor);
     const { reason: why, ...filters } = input;
     // AUDIT-CLASS X6: ทุกแถวผ่าน csvRow ของบริการ (กันสูตรในสเปรดชีต)
-    const csv = await contacts.exportContacts(crmCtxOf(actor), crmActorOf(actor), { ...filters, confirm: true, reason: why });
+    const csv = await contacts.exportContacts(crmCtxOf(actor), crmActorOf(actor), { ...filters, confirm: true, reason: why }, shownStaffName);
     return { csv };
   },
 });
