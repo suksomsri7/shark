@@ -19,7 +19,7 @@ import { scheduleDrain } from "@/lib/outbox-consumers";
 import { prisma } from "./db";
 import { HR_CARD_NOTICE_TH } from "./hr-cards";
 import { boardRoleOfUser } from "./members";
-import { personName } from "./people";
+import { outwardPersonName } from "./people";
 
 /** ลิงก์ลึกไปหลังการ์ดใบนั้นโดยตรง (หน้าบอร์ดอ่าน `?card=` แล้วเปิดหลังการ์ดให้เลย · K1.6) */
 export function cardLink(systemId: string, boardId: string, cardId: string): string {
@@ -227,7 +227,7 @@ export async function notifyCardAssigned(
     prisma.kanbanBoard.findFirst({ where: { id: at.boardId, tenantId }, select: { name: true } }),
     prisma.membership.findFirst({ where: { tenantId, userId: assigneeUserId }, include: { user: true } }),
   ]);
-  const who = membership ? personName(assigneeUserId, membership.user.name) : "พนักงาน";
+  const who = membership ? outwardPersonName(assigneeUserId, membership.user.name) : "พนักงาน";
   const link = cardLink(systemId, at.boardId, at.id);
   if (!noticeOnly) await emitCardAssigned(tenantId, systemId, card, assigneeUserId);
   await notifyKanbanUser({
