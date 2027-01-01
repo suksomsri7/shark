@@ -36,7 +36,7 @@ import type {
   KanbanCtx,
   KanbanTagColor,
 } from "./types";
-import { personName } from "./people";
+import { employeeName, personName } from "./people";
 // re-export ให้ผู้เรียกนอกโมดูล (service.ts/page.tsx) ใช้ชื่อเดิมได้จากที่นี่เหมือนเดิม
 export type { BoardCalendarDto, CalCardDto, CalDayDto, CalExternalDto } from "./types";
 
@@ -77,6 +77,13 @@ export type ListBoardCalendarInput = {
   /** true = ผสมงานอ่านอย่างเดียวจากปฏิทินกลางของร้าน — นัดหมาย/เข้าพักต้องมีสิทธิ์ดูปฏิทินรวม · ใบลาต้องมีสิทธิ์ดูใบลา · ไม่มีสิทธิ์ = ไม่มีแถว ไม่ใช่ error */
   includeExternal?: boolean;
 };
+
+/** ปฏิทินกลางคืนชื่อใบลาเป็นข้อความเดียว "<ชนิดการลา> — <ชื่อพนักงาน>" ⇒ แยกที่ขีดแรก (ชนิดการลาไม่มีขีด) */
+const LEAVE_SEP = " — ";
+function leaveTitle(title: string): string {
+  const at = title.indexOf(LEAVE_SEP);
+  return at < 0 ? title : title.slice(0, at + LEAVE_SEP.length) + employeeName(title.slice(at + LEAVE_SEP.length));
+}
 
 /**
  * มุมมองปฏิทินของบอร์ดหนึ่งใบ — VIEWER ขึ้นไป (มองไม่เห็นบอร์ด = ไม่พบ ตาม §6.3)
@@ -201,7 +208,7 @@ export async function listBoardCalendar(
         const dto: CalExternalDto = {
           id: ev.id,
           kind: ev.kind,
-          title: ev.title,
+          title: ev.kind === "HR_LEAVE" ? leaveTitle(ev.title) : ev.title,
           startAt: ev.startAt.toISOString(),
           endAt: ev.endAt.toISOString(),
           href: `/app/calendar?d=${key}`,
