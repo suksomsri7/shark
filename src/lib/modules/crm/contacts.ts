@@ -104,6 +104,7 @@ import {
   nameProblem,
   type Contact360,
   type Contact360Company,
+  type Contact360Member,
   type Contact360Section,
   type Contact360TimelineItem,
   type ContactDto,
@@ -1626,6 +1627,8 @@ async function getContact360In(ctx: ContactsCtx, actor: MemberActor, id: string)
   let member: Contact360["member"] = null;
   let memberSeen = false;
   if (row.memberCustomerId) {
+    // native C13 ▸ ผูกไว้แต่ไม่มีสมาชิกที่ใช้งานได้แล้ว (เฉพาะผู้ดูที่มีสิทธิ์อ่านสมาชิก) ◂
+    const gone = (systemId: string | null): Contact360Member => ({ customerId: row.memberCustomerId!, systemId, memberCode: null, name: null, tierName: null, tierColor: null, points: null, status: null, phoneMasked: null, missing: true });
     const mf = await memberFacade();
     const sys = await consents.memberSystemOf(ctx.tenantId, row.memberCustomerId);
     if (sys) {
@@ -1633,11 +1636,15 @@ async function getContact360In(ctx: ContactsCtx, actor: MemberActor, id: string)
       const b = briefs[0];
       if (b) {
         memberSeen = true;
-        member = { customerId: row.memberCustomerId, systemId: sys.systemId, memberCode: sys.memberCode ?? null, name: sys.name ?? null, tierName: b.tier?.name ?? null, phoneMasked: b.phoneMasked };
+        // native C13 ▸ ทุกช่องมาจาก `briefFor` (ชื่อใน `sys` ไม่ผ่านการปิดบังสมาชิกสาขาอื่น — ห้ามส่งออก) ◂
+        member =
+          b.status === "MERGED" || b.status === "CLOSED"
+            ? gone(sys.systemId)
+            : { customerId: b.id, systemId: sys.systemId, memberCode: b.memberCode || null, name: b.name || null, tierName: b.tier?.name ?? null, tierColor: b.tier?.color ?? null, points: b.points, status: b.status, phoneMasked: b.phoneMasked };
       }
     } else if (mf.canReadMember(a)) {
       memberSeen = true;
-      member = { customerId: row.memberCustomerId, systemId: null, memberCode: null, name: null, tierName: null, phoneMasked: null };
+      member = gone(null);
     }
   }
   // ชื่อบริษัทผ่านบริการบริษัท (companyWhere · ยังใช้งาน) — ลิงก์ไปบริษัทที่ถูกรวม/เก็บถาวร/มองไม่เห็น ไม่แสดง

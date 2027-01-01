@@ -1,0 +1,167 @@
+// QC — CRM ใบ C13/CM-1 · ก้อน `member` ของคำสั่ง contacts.get (แต้ม · สีระดับ · สถานะ · ชื่อตามนโยบายปิดบัง · สมาชิกหาย)
+// เกณฑ์: ledger/native-plan/crm/briefs/C13-CM1-notes.md · รหัสข้อ `C13-S<n>`
+//
+// ทุกอย่างอยู่ในร้านชั่วคราว "C13ทดสอบ …" (slug `qc-ncrm13-<rand>`) ที่สร้างเองและลบเมื่อจบ · ไม่นับแถวนอกร้านนี้
+// รัน: bash /root/projects/shark-native-kfix/scripts/studio-run.sh qc qc-crm-native-c13
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
+accEnv.loadQcEnv();
+import { randomBytes } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+
+const { prisma } = await import("@/lib/core/db");
+const P = prisma as Any;
+type Sev = "CRITICAL" | "MAJOR" | "MINOR";
+const cks: { id: string; ok: boolean; sev: Sev }[] = [];
+const cut = (v: unknown, n = 1100) => (typeof v === "string" ? v : (JSON.stringify(v) ?? String(v))).slice(0, n);
+const chk = (id: string, n: string, ok: unknown, act: unknown = "", s: Sev = "CRITICAL") => { cks.push({ id, ok: !!ok, sev: s }); console.log(`  ${ok ? "✅" : "❌"} [${id}] ${n}${ok ? "" : ` — act ${cut(act)}`}`); };
+const same = (a: unknown, b: unknown) => isDeepStrictEqual(a, b);
+const rand = randomBytes(4).toString("hex");
+const TAG = `qc-ncrm13-${rand}`;
+const TENANTS: string[] = [], USERS: string[] = [], KEY_IDS: string[] = [];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+type Res = { status: number; data: Any; code?: string; text: string };
+
+try {
+  const { createSystem } = (await import("@/lib/modules/system/service" as string)) as Any;
+  const { issueMobileToken } = (await import("@/lib/mobile/auth" as string)) as Any;
+  const ak = (await import("@/lib/api-keys/service" as string)) as Any;
+  const { expandBundles } = (await import("@/lib/api-keys/scopes" as string)) as Any;
+  const v1 = (await import("@/app/api/v1/crm/[...path]/route" as string)) as Any;
+  const gw = (await import("@/app/api/mobile/v1/[module]/[...path]/route" as string)) as Any;
+  const contacts = (await import("@/lib/modules/crm/contacts" as string)) as Any;
+  const { runCrmTool } = (await import("@/lib/modules/crm/api/tools" as string)) as Any;
+
+  // ═══ ร้าน · สาขา · ระบบ ═══
+  const T = (await P.tenant.create({ data: { name: `C13ทดสอบ ${rand}`, slug: TAG } })).id as string; TENANTS.push(T);
+  const unit = async (k: string) => (await P.businessUnit.create({ data: { tenantId: T, type: "SHOP", name: `สาขา ${k}`, slug: `${TAG}-${k}` } })).id as string;
+  const [UA, UB] = [await unit("a"), await unit("b")];
+  const SYS = (await createSystem(T, "CRM", `งานขาย ${rand}`)).id as string;
+  await P.appSystem.update({ where: { id: SYS }, data: { settings: { crm: { uiVersion: 2, bridgesEnabled: false } } } });
+  const MEM = (await createSystem(T, "MEMBER", `สมาชิก ${rand}`)).id as string;
+  const PT = (await createSystem(T, "POINT", `แต้ม ${rand}`)).id as string;
+  for (const [systemId, type] of [[MEM, "MEMBER"], [PT, "POINT"]] as const) await P.appSystemUnit.upsert({ where: { tenantId_unitId_type: { tenantId: T, unitId: UA, type } }, create: { tenantId: T, unitId: UA, systemId, type }, update: { systemId } });
+  /** สวิตช์ "เห็นสมาชิกทุกสาขา" ของระบบสมาชิก (`member/visibility.ts`) */
+  const allBranches = async (on: boolean) => { const s = (await P.appSystem.findUnique({ where: { id: MEM } })).settings ?? {}; await P.appSystem.update({ where: { id: MEM }, data: { settings: { ...s, member: { ...(s.member ?? {}), visibility: { allBranches: on } } } } }); };
+
+  // ═══ คน ═══ see = อ่านสมาชิกได้ทุกสาขา · blind = ใช้ CRM ได้แต่ไม่มีคีย์สมาชิกเลย · br = อ่านสมาชิกได้ จำกัดสาขา ก
+  const who = {} as Record<string, { id: string; role: string; permissions: Any; unitAccess: string[]; tok: string }>;
+  for (const [k, role, perms, unitAccess] of [["owner", "OWNER", {}, []], ["see", "STAFF", { "member.customer.read": true }, []], ["blind", "STAFF", {}, []], ["br", "STAFF", { "member.customer.read": true }, [UA]]] as [string, string, Any, string[]][]) {
+    const permissions = role === "STAFF" ? { "crm.contact.read": true, ...perms } : {};
+    const u = await P.user.create({ data: { email: `${TAG}-${k}@qc.invalid`, name: `คน${k} ${rand}` } }); USERS.push(u.id);
+    await P.membership.create({ data: { userId: u.id, tenantId: T, role, permissions, unitAccess, acceptedAt: new Date() } });
+    who[k] = { id: u.id, role, permissions, unitAccess, tok: (await issueMobileToken(u.id, { userAgent: TAG })).token };
+  }
+
+  // ═══ สมาชิก · ผู้ติดต่อ ═══
+  const PHONE_NAME = "0812345678";
+  const tier = await P.memberTierDef.create({ data: { tenantId: T, systemId: MEM, key: `${TAG}-gold`, name: `ทอง${rand}`, color: "AMBER" } });
+  let n = 0;
+  const mkMember = async (x: Any = {}) => (await P.customer.create({ data: { tenantId: T, memberSystemId: MEM, name: `สมาชิก${++n} ${rand}`, memberCode: `${TAG}-m${n}`, phone: `08${String(10_000_000 + ((parseInt(rand, 16) + n * 7919) % 89_999_999))}`, homeUnitId: UA, ...x } })) as Any;
+  /** SQL ดิบ = `updatedAt` ไม่ขยับ ⇒ เทียบคำตอบก่อน/หลังผูกได้ทั้งก้อน */
+  const link = (contactId: string, customerId: string | null) => P.$executeRaw`UPDATE "CrmContact" SET "memberCustomerId" = ${customerId} WHERE "id" = ${contactId} AND "tenantId" = ${T}`;
+  const mkContact = async (customerId: string | null) => {
+    const r = await contacts.createContact({ tenantId: T, systemId: SYS, actorUserId: who.owner!.id }, { userId: who.owner!.id, role: "OWNER", unitAccess: [], permissions: {} }, { firstName: `ลูกค้า${++n} ${rand}`, email: `c${n}-${rand}@qc.invalid`, sourceKind: "CRM", force: true });
+    await P.crmContact.update({ where: { id: r.contact.id }, data: { ownerUserId: null, teamId: null } });
+    if (customerId) await link(r.contact.id, customerId);
+    return r.contact.id as string;
+  };
+
+  // ═══ ผู้เรียก (route จริง) ═══
+  const shape = async (r: Response): Promise<Res> => { const text = await r.text(); let b: Any = null; try { b = JSON.parse(text); } catch { /* ไม่ใช่ JSON */ } return { status: r.status, data: b?.data, code: b?.error?.code, text }; };
+  const app = async (name: string, id: string) => shape(await gw.GET(new Request(`http://x/api/mobile/v1/crm/contacts/${id}`, { headers: { authorization: `Bearer ${who[name]!.tok}`, "x-tenant-id": T, "x-shark-system": SYS } }), { params: Promise.resolve({ module: "crm", path: ["contacts", id] }) }));
+  const rest = async (raw: string, id: string) => shape(await v1.GET(new Request(`http://x/api/v1/crm/contacts/${id}`, { headers: { authorization: `Bearer ${raw}` } }), { params: Promise.resolve({ path: ["contacts", id] }) }));
+  const ai = (name: string, id: string) => runCrmTool({ tenantId: T, systemId: SYS, userId: who[name]!.id, role: who[name]!.role, unitAccess: who[name]!.unitAccess, permissions: who[name]!.permissions }, "crm_contact_360", { contactId: id }) as Promise<Any>;
+  const mem = (r: Res) => ({ s: r.status, c: r.code, link: r.data?.contact?.memberCustomerId, member: r.data?.member });
+  const NONE = { memberCode: null, name: null, tierName: null, tierColor: null, points: null, status: null, phoneMasked: null, missing: true };
+
+  const M = await mkMember({ tierDefId: tier.id });
+  await P.pointBalance.create({ data: { tenantId: T, systemId: PT, customerId: M.id, balance: 1250 } });
+  const C = await mkContact(M.id);
+  const free = await mkContact(null);
+
+  // ════════════════════════════ 1 มีสิทธิ์อ่านสมาชิก ════════════════════════════
+  {
+    for (const k of ["owner", "see", "br"]) {
+      const r = await app(k, C); const m = r.data?.member;
+      chk(`C13-S1.${k}`, `${k}: ก้อนสมาชิกครบ (แต้ม 1250 · สี AMBER · ACTIVE · ชื่อ · ระดับ · รหัส) และไม่มีช่อง missing`,
+        r.status === 200 && r.data.contact.memberCustomerId === M.id && typeof m?.phoneMasked === "string" && !r.text.includes(M.phone)
+          && same({ ...m, phoneMasked: "" }, { customerId: M.id, systemId: MEM, memberCode: M.memberCode, name: M.name, tierName: tier.name, tierColor: "AMBER", points: 1250, status: "ACTIVE", phoneMasked: "" }), mem(r));
+    }
+    const p = await mkMember({ status: "SUSPENDED" }); const r = await app("see", await mkContact(p.id)); const m = r.data?.member;
+    chk("C13-S1.4", "ไม่มีระดับ/ไม่มีแต้ม/ถูกระงับ: ระดับและสี = null · แต้ม = 0 · status SUSPENDED · ไม่ใช่ missing", r.status === 200 && m?.customerId === p.id && m.tierName === null && m.tierColor === null && m.points === 0 && m.status === "SUSPENDED" && !("missing" in m), mem(r));
+  }
+
+  // ════════════════════════════ 2 ชื่อตามนโยบายปิดบัง (สมาชิกสาขาอื่น) ════════════════════════════
+  {
+    const X = await mkMember({ name: PHONE_NAME, homeUnitId: UB }); const c = await mkContact(X.id);
+    const off = await app("br", c);
+    chk("C13-S2.1", "สวิตช์เห็นทุกสาขาปิด: สมาชิกสาขาอื่น = member null และไม่มีรหัสสมาชิกในคำตอบ", off.status === 200 && off.data.member === null && off.data.contact.memberCustomerId === null && !off.text.includes(X.id) && !off.text.includes(X.memberCode) && !off.text.includes(PHONE_NAME), mem(off));
+    await allBranches(true); const [on, all] = [await app("br", c), await app("see", c)]; await allBranches(false);
+    chk("C13-S2.2", "สวิตช์เปิด: คนสาขาอื่นเห็นสมาชิก แต่ชื่อที่เป็นเบอร์ถูกปิด · เบอร์เต็มไม่อยู่ที่ใดในคำตอบ", on.status === 200 && on.data.member?.customerId === X.id && on.data.member.name && on.data.member.name !== PHONE_NAME && !on.text.includes(PHONE_NAME), mem(on));
+    chk("C13-S2.3", "ตัวเทียบ: คนที่ดูแลทุกสาขาเห็นชื่อเดิม", all.status === 200 && all.data.member?.name === PHONE_NAME, mem(all));
+  }
+
+  // ════════════════════════════ 3 ไม่มีสิทธิ์อ่านสมาชิก = เหมือนไม่ผูก ════════════════════════════
+  /**
+   * ธงสองตัวที่ระบบเดิมจงใจคงไว้ให้คนที่ไม่เห็นสมาชิก (ล็อกการแก้ความยินยอม · คำถามเจ้าของ Q4 ใน `consents.current`) — ไม่ใช่ของใบนี้
+   * ตัดออกก่อนเทียบเฉพาะสองช่องนี้ ที่เหลือต้องเท่ากันทั้งก้อน
+   */
+  const bare = (d: Any) => { const x = structuredClone(d); delete x.consent?.memberLinked; delete x.viewerCan?.setConsents; return x; };
+  const leaks = (text: string, m: Any) => [m.id, m.memberCode, m.name, MEM, tier.name].filter((s) => text.includes(s));
+  const gone = await mkMember(); const shut = await mkMember({ status: "CLOSED" });
+  await P.customer.delete({ where: { id: gone.id } });
+  {
+    for (const [label, m] of [["ใช้งานอยู่", M], ["ถูกลบไปแล้ว", gone], ["ปิดแล้ว", shut]] as [string, Any][]) {
+      const c = await mkContact(m.id); const a = await app("blind", c); await link(c, null); const b = await app("blind", c);
+      chk(`C13-S3.${label}`, `ไม่มีสิทธิ์อ่านสมาชิก (สมาชิก${label}): ผูกกับไม่ผูกได้คำตอบเดียวกันทั้งก้อน · member null`, a.status === 200 && b.status === 200 && a.data.member === null && a.data.contact.memberCustomerId === null && same(JSON.stringify(bare(a.data)), JSON.stringify(bare(b.data))) && leaks(a.text, m).length === 0, { a: mem(a), b: mem(b), leaks: leaks(a.text, m) });
+    }
+    const key = async (b: string) => { const k = await ak.createApiKey({ tenantId: T }, `${TAG} ${b}`, { scopes: expandBundles([b]), systemId: SYS, createdById: who.owner!.id }); KEY_IDS.push(k.id); return k.rawKey as string; };
+    for (const b of ["crm.readonly", "crm.admin"]) { const r = await rest(await key(b), C); chk(`C13-S3.${b}`, `คีย์ API ${b} (ไม่มีสิทธิ์ระบบสมาชิก): member null ไม่มีแต้ม/ระดับรั่ว`, r.status === 200 && r.data.member === null && r.data.contact.memberCustomerId === null && leaks(r.text, M).length === 0, mem(r)); }
+  }
+
+  // ════════════════════════════ 4 ผู้ช่วย/AI ภายนอก = สิทธิ์ของคนที่ถาม ════════════════════════════
+  {
+    const [a, b] = [await ai("see", C), await ai("blind", C)]; const m = a.result?.member;
+    chk("C13-S4.1", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกได้ = เห็นแต้ม สีระดับ สถานะ", a.mode === "read" && m?.points === 1250 && m.tierColor === "AMBER" && m.status === "ACTIVE", a.error ?? m);
+    chk("C13-S4.2", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกไม่ได้ = member null", b.mode === "read" && b.result.member === null && leaks(JSON.stringify(b), M).length === 0, b.error ?? b.result?.member);
+  }
+
+  // ════════════════════════════ 5 ผูกไว้แต่ไม่มีสมาชิกแล้ว · ไม่ผูก ════════════════════════════
+  {
+    const merged = await mkMember({ status: "MERGED" });
+    for (const [label, m, systemId] of [["ถูกลบ", gone, null], ["ปิด", shut, MEM], ["รวมไปแล้ว", merged, MEM]] as [string, Any, string | null][]) {
+      const r = await app("see", await mkContact(m.id));
+      chk(`C13-S5.${label}`, `สมาชิก${label}: missing true · ช่องอื่น null · systemId ${systemId ? "ของระบบสมาชิก" : "null (ไม่เหลือแถวให้รู้)"}`, r.status === 200 && same(r.data.member, { customerId: m.id, systemId, ...NONE }), mem(r));
+    }
+    const o = await app("owner", free);
+    chk("C13-S5.4", "ผู้ติดต่อที่ไม่ผูกสมาชิก: member null แม้เป็นเจ้าของร้าน", o.status === 200 && o.data.member === null && o.data.contact.memberCustomerId === null, mem(o));
+  }
+} catch (e) {
+  chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("c13")).slice(0, 3).join(" ")}` : String(e));
+} finally {
+  const del = async (fn: () => Promise<unknown>) => { try { await fn(); } catch { /* ลำดับ FK — รอบถัดไป */ } };
+  await sleep(4000); // งานปลุกคิวหลังเขียนรันแบบไม่รอ — ให้จบก่อนลบ
+  for (const k of [...KEY_IDS, ...USERS]) await del(() => P.chatRateBucket.deleteMany({ where: { key: { contains: k } } }));
+  if (TENANTS.length > 0) {
+    const inList = TENANTS.map((x) => `'${x}'`).join(",");
+    const tables = ((await P.$queryRawUnsafe(`select c.table_name from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema='public' and c.column_name='tenantId' and t.table_type='BASE TABLE'`)) as Any[]).map((r) => r.table_name as string);
+    const dirty = async () => ((await P.$queryRawUnsafe(tables.map((t) => `SELECT '${t}' AS t WHERE EXISTS (SELECT 1 FROM "${t}" WHERE "tenantId" IN (${inList}))`).join(" UNION ALL "))) as Any[]).map((r) => r.t as string);
+    let left = await dirty();
+    for (let i = 0; i < 6 && left.length > 0; i++) {
+      for (const id of TENANTS) for (const t of left) await del(() => P.$transaction([P.$executeRaw`SELECT set_config('shark.ledger_purge', ${id}, true)`, P.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "tenantId" = '${id}'`)]));
+      left = await dirty();
+    }
+    for (const id of TENANTS) await del(() => P.tenant.delete({ where: { id } }));
+    for (const id of USERS) await del(() => P.user.delete({ where: { id } }));
+    const [tn, us] = [await P.tenant.count({ where: { id: { in: TENANTS } } }), await P.user.count({ where: { id: { in: USERS } } })];
+    chk("C13-CLEAN", "เก็บกวาดครบ (ร้าน · คน · ทุกตารางที่มี tenantId)", left.length === 0 && tn === 0 && us === 0, `${left.join(" ")} tenants=${tn} users=${us}`, "MAJOR");
+  }
+  await prisma.$disconnect();
+}
+const f = cks.filter((c) => !c.ok);
+console.log(`\n===== QC native CRM C13 =====\nผ่าน ${cks.length - f.length}/${cks.length}`);
+console.log(`FINDINGS: CRITICAL ${f.filter((c) => c.sev === "CRITICAL").length} · MAJOR ${f.filter((c) => c.sev === "MAJOR").length} · MINOR ${f.filter((c) => c.sev === "MINOR").length}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.length - f.length, findings: f.map((c) => c.id) })}`);
+process.exit(f.length > 0 ? 1 : 0);

@@ -264,7 +264,25 @@ export type ConsentView = { memberLinked: boolean; optOut: boolean; emailBounced
 
 export type Contact360Field = { key: string; label: string; type: string; value: unknown; display: string; hidden: boolean };
 export type Contact360Section = { key: string; label: string; sensitive: boolean; isSystem: boolean; fields: Contact360Field[] };
-export type Contact360Member = { customerId: string; systemId: string | null; memberCode: string | null; name: string | null; tierName: string | null; phoneMasked: string | null };
+/**
+ * สมาชิกที่ผู้ติดต่อผูกอยู่ (ไม่ผูก / ผู้ดูไม่เห็นสมาชิกคนนี้ = `null` ทั้งก้อน)
+ * `missing: true` = ผูกไว้แต่ไม่มีสมาชิกที่ใช้งานได้แล้ว (ถูกลบ · ปิด · รวมไปแล้ว) ⇒ ช่องอื่น null · `systemId` null เมื่อไม่เหลือแถวให้รู้ว่าอยู่ระบบไหน
+ */
+export type Contact360Member = {
+  customerId: string;
+  systemId: string | null;
+  memberCode: string | null;
+  /** ตามนโยบายปิดบังชื่อของระบบสมาชิก (สมาชิกสาขาอื่น: ชื่อที่เป็นเบอร์/อีเมลถูกปิด) */
+  name: string | null;
+  tierName: string | null;
+  /** สีระดับที่ร้านตั้ง (SLATE · BLUE · GREEN · AMBER · RED · PURPLE) */
+  tierColor: string | null;
+  /** แต้มคงเหลือ · ร้านที่ไม่มีระบบแต้ม = 0 */
+  points: number | null;
+  status: string | null;
+  phoneMasked: string | null;
+  missing?: true;
+};
 export type Contact360Company = { id: string; name: string; role: string; jobTitle: string | null; isPrimary: boolean; current: boolean };
 export type Contact360Deal = { id: string; title: string; stageName: string; kind: "OPEN" | "WON" | "LOST"; valueSatang: number; expectedCloseAt: Date | null; pipelineName: string };
 export type Contact360TimelineItem = {
