@@ -1988,7 +1988,7 @@ async function runScheduledRules(now: Date, opts: RuleSweepOpts, tally: SweepTal
  * idempotent ต่อ (กฎ, การ์ด, วันไทย) ผ่าน `AutomationRun.detail` ที่ขึ้นต้น `due:YYYY-MM-DD`
  * 🔴 `now` มาจากผู้เรียกเสมอ
  */
-export function sweepDueDateRules(now: Date, opts: RuleSweepOpts = {}): Promise<number> {
+export async function sweepDueDateRules(now: Date, opts: RuleSweepOpts = {}): Promise<number> {
   // ส่งช่องจำกัดต่อแบบระบุชื่อ: ข้อสอบบนฐานร่วมอ่านตัวฟังก์ชันว่าจำกัดได้จริงก่อนเรียก (กันกวาดร้านอื่น)
   return withSweepLine("due-date-rules", (tally) => runDueDateRules(now, { ruleIds: opts.ruleIds }, tally));
 }

@@ -433,7 +433,7 @@ export function fromTurn<T>(rows: T[], dayIndex: number): T[] {
  *   · บอร์ดที่ไม่มีคอลัมน์ใช้งานสร้างใบไม่ได้: คัดออกก่อน (ไม่กินเพดานและเวลา ไม่นับว่าทำไม่ครบ) แล้วลง WARN พร้อมจำนวน (K3t)
  * กวาดซ้ำในวันเดียวกัน = เก็บใบที่ยังไม่ได้ทำต่อ ใบที่ทำแล้วไม่กินโควตา
  */
-export function sweepRecurringCards(now: Date, opts: { parentIds?: string[] } = {}): Promise<number> {
+export async function sweepRecurringCards(now: Date, opts: { parentIds?: string[] } = {}): Promise<number> {
   // ส่งช่องจำกัดต่อแบบระบุชื่อ: ข้อสอบบนฐานร่วมอ่านตัวฟังก์ชันว่าจำกัดได้จริงก่อนเรียก (กันกวาดร้านอื่น)
   return withSweepLine("recurring", (tally) => makeDueChildren(now, { parentIds: opts.parentIds }, tally));
 }

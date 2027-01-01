@@ -475,7 +475,7 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
  *    ติดตามคอลัมน์/ทั้งบอร์ดก็ไม่ได้ (K3k-R2: "ไม่อย่างนั้นอีเมลจะท่วม") — อยากได้ใบไหน = ติดตามการ์ดใบนั้น · ไม่มีผู้รับ = ไม่มีใบ แต่ event ยังออก (กฎอัตโนมัติ/เว็บฮุคของร้าน)
  * 🔴 ไม่ push (§7.4): เลยกำหนดคือสถานะที่อยู่ต่อเนื่อง ไม่ใช่เหตุการณ์ที่ต้องปลุกคนตอนตี 3
  */
-export function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {}): Promise<number> {
+export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {}): Promise<number> {
   // ส่งช่องจำกัดต่อแบบระบุชื่อ: ข้อสอบบนฐานร่วมอ่านตัวฟังก์ชันว่าจำกัดได้จริงก่อนเรียก (กันกวาดร้านอื่น)
   return withSweepLine("overdue", (tally) => tellOverdue(now, { cardIds: opts.cardIds }, tally));
 }
