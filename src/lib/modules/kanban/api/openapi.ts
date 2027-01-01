@@ -21,7 +21,7 @@ const INFO_DESCRIPTION = [
   "",
   "Conventions that apply to every operation:",
   "1. Authentication is `Authorization: Bearer <api key>`. The key carries its own scopes; an operation returns 403 `scope_missing` when the key lacks the scope listed as `x-shark-scope`.",
-  "2. The board role of a key comes from its scopes, not from board membership: a key holding `kanban.board.member.manage` acts as ADMIN on every board, a key holding any write scope acts as EDITOR, a read-only key acts as VIEWER.",
+  "2. The board role of a key comes from its scopes, not from board membership: a key holding `kanban.board.member.manage` acts as ADMIN on every board, a key holding any write scope acts as EDITOR, a read-only key acts as VIEWER. Member data is the exception: who belongs to a board can only be read or changed while the person who created the key can open that board themselves (a key with no recorded creator: boards open to the whole shop only). E-mail addresses and phone numbers of staff are never returned.",
   "3. `X-Shark-System` selects the task board system and is only needed when the key is not bound to one; if the key is bound and the header disagrees, the call fails with 403 `system_mismatch`.",
   "4. Timestamps are ISO-8601 strings in UTC (`dueAt`, `createdAt`, `completedAt`). A due date with no time means the end of that Thai calendar day as stored by the app.",
   "5. Card and column order is a fractional index string in `position`. Never compute it yourself: move a card or a column by naming its neighbours (`beforeCardId` / `afterCardId`), and the server returns the new `position`.",

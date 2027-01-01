@@ -88,6 +88,15 @@ export function boardRoleOfUser(ctx: KanbanCtx, boardId: string, userId: string)
   return boardRoleOf({ tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: userId }, boardId);
 }
 
+/**
+ * คนออกคีย์ API เปิดบอร์ดนี้ได้ไหม**ตอนนี้** (K4b) — คิดจากสมาชิกภาพจริงของเขาด้วยกติกาเดียวกับหน้าเว็บ ไม่ใช่บทบาทของคีย์ (D18)
+ * คีย์ที่ไม่รู้ว่าใครออก = เฉพาะบอร์ดที่ทั้งร้านเห็น
+ */
+export async function keyIssuerSeesBoard(ctx: KanbanCtx, boardId: string): Promise<boolean> {
+  if (ctx.actorUserId) return (await boardRoleOfUser(ctx, boardId, ctx.actorUserId)) !== null;
+  return (await loadBoard(ctx, boardId))?.visibility === "TENANT";
+}
+
 /** บทบาทของผู้เรียกในหลายบอร์ดพร้อมกัน (K3b · รายการที่ต้องบอกสิทธิ์ต่อแถว) — บอร์ดที่มองไม่เห็นไม่อยู่ในผล · คิวรีเดียวไม่ใช่ต่อบอร์ด */
 export async function boardRolesOf(ctx: KanbanCtx, boardIds: readonly string[]): Promise<Map<string, Exclude<BoardRole, null>>> {
   const out = new Map<string, Exclude<BoardRole, null>>();

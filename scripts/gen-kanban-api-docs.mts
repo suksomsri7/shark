@@ -741,7 +741,7 @@ export function renderDocs(ops: ApiOp[] = KANBAN_OPS): string {
     "",
     "`GET /ping` tells you which one you got, so an integration can check it once at startup instead of guessing from a 403.",
     "",
-    "A key also **sees every board of the system it is bound to, including private ones**: the shop owner issued the key and chose its scopes, exactly like an automation of their own. A board of another shop, or of another task board system, answers 404 - never 403.",
+    "A key also **sees every board of the system it is bound to, including private ones**: the shop owner issued the key and chose its scopes, exactly like an automation of their own. **Who belongs to a board is the exception**: the member operations answer 404 unless the person who created the key can open that board themselves at that moment, and no operation returns the e-mail address or phone number of a staff member. A board of another shop, or of another task board system, answers 404 - never 403.",
     "",
     "A key is normally bound to one task board system. If it is not, every call must carry `X-Shark-System: <AppSystem id>`. Calls that need a scope the key lacks fail with 403 `scope_missing` and the missing scope in `hint`.",
     "",

@@ -33,7 +33,7 @@ A key has no board membership: nobody invites it to a board. Its role on **every
 
 `GET /ping` tells you which one you got, so an integration can check it once at startup instead of guessing from a 403.
 
-A key also **sees every board of the system it is bound to, including private ones**: the shop owner issued the key and chose its scopes, exactly like an automation of their own. A board of another shop, or of another task board system, answers 404 - never 403.
+A key also **sees every board of the system it is bound to, including private ones**: the shop owner issued the key and chose its scopes, exactly like an automation of their own. **Who belongs to a board is the exception**: the member operations answer 404 unless the person who created the key can open that board themselves at that moment, and no operation returns the e-mail address or phone number of a staff member. A board of another shop, or of another task board system, answers 404 - never 403.
 
 A key is normally bound to one task board system. If it is not, every call must carry `X-Shark-System: <AppSystem id>`. Calls that need a scope the key lacks fail with 403 `scope_missing` and the missing scope in `hint`.
 
@@ -45,7 +45,7 @@ REST API for the Lekaa task board module (Kanban). One API key works inside one 
 
 Conventions that apply to every operation:
 1. Authentication is `Authorization: Bearer <api key>`. The key carries its own scopes; an operation returns 403 `scope_missing` when the key lacks the scope listed as `x-shark-scope`.
-2. The board role of a key comes from its scopes, not from board membership: a key holding `kanban.board.member.manage` acts as ADMIN on every board, a key holding any write scope acts as EDITOR, a read-only key acts as VIEWER.
+2. The board role of a key comes from its scopes, not from board membership: a key holding `kanban.board.member.manage` acts as ADMIN on every board, a key holding any write scope acts as EDITOR, a read-only key acts as VIEWER. Member data is the exception: who belongs to a board can only be read or changed while the person who created the key can open that board themselves (a key with no recorded creator: boards open to the whole shop only). E-mail addresses and phone numbers of staff are never returned.
 3. `X-Shark-System` selects the task board system and is only needed when the key is not bound to one; if the key is bound and the header disagrees, the call fails with 403 `system_mismatch`.
 4. Timestamps are ISO-8601 strings in UTC (`dueAt`, `createdAt`, `completedAt`). A due date with no time means the end of that Thai calendar day as stored by the app.
 5. Card and column order is a fractional index string in `position`. Never compute it yourself: move a card or a column by naming its neighbours (`beforeCardId` / `afterCardId`), and the server returns the new `position`.
@@ -122,7 +122,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/access-preview" \
 
 #### `boards.activity`
 
-**GET /boards/{id}/activity** - History of everything that happened on a board, newest first. 409 when its board is archived. · scope: `kanban.board.read` · read
+**GET /boards/{id}/activity** - History of everything that happened on a board, newest first. For an API key whose creator cannot open the board, the entries about board members (`MEMBER_ADDED`, `MEMBER_ROLE_CHANGED`, `MEMBER_REMOVED`) are left out. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -348,7 +348,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/labels" \
 
 #### `boards.members.list`
 
-**GET /boards/{id}/members** - List the people explicitly invited to this board and their board role. People need the ADMIN role on the board; an API key may read it with any scope. `email` is only sent to an API key that may manage board members, never to the app or through an assistant tool. · scope: `kanban.board.read` · read
+**GET /boards/{id}/members** - List the people explicitly invited to this board and their board role. People need the ADMIN role on the board; an API key may read it with any scope, but only on a board that the person who created the key can open right now. Any other board is a 404, exactly as if it did not exist. Returns the user id, display name and roles only, never an e-mail or phone number. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -1051,7 +1051,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/labels" \
 
 #### `boards.members.update`
 
-**PATCH /boards/{id}/members/{userId}** - Change the board role of one member. The last declared ADMIN of a board cannot be demoted. · scope: `kanban.board.member.manage` · write
+**PATCH /boards/{id}/members/{userId}** - Change the board role of one member. The last declared ADMIN of a board cannot be demoted. An API key can only do this on a board that the person who created the key can open; any other board is a 404, as if it did not exist. · scope: `kanban.board.member.manage` · write
 
 Path parameters: `id`, `userId` (required).
 
@@ -1069,7 +1069,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/boards/123/members/123" \
 
 #### `boards.members.add`
 
-**POST /boards/{id}/members** - Invite a staff member who has joined the shop to a board. Inviting someone who is already on it changes their role; the last declared ADMIN cannot be demoted this way. · scope: `kanban.board.member.manage` · write
+**POST /boards/{id}/members** - Invite a staff member who has joined the shop to a board. Inviting someone who is already on it changes their role; the last declared ADMIN cannot be demoted this way. An API key can only do this on a board that the person who created the key can open; any other board is a 404, as if it did not exist. · scope: `kanban.board.member.manage` · write
 
 Path parameters: `id` (required).
 
@@ -2356,7 +2356,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/email/rotate" \
 
 #### `boards.members.remove`
 
-**DELETE /boards/{id}/members/{userId}** - Remove a member from a board. On a private board that person immediately stops seeing it. The last declared ADMIN of a board cannot be removed. · scope: `kanban.board.member.manage` · danger
+**DELETE /boards/{id}/members/{userId}** - Remove a member from a board. On a private board that person immediately stops seeing it. The last declared ADMIN of a board cannot be removed. An API key can only do this on a board that the person who created the key can open; any other board is a 404, as if it did not exist. · scope: `kanban.board.member.manage` · danger
 
 Path parameters: `id`, `userId` (required).
 
