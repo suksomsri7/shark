@@ -23,6 +23,7 @@ import { LINK_TYPE_META } from "./link-labels";
 import { KanbanNotFoundError, visibleBoardsWhere } from "./access";
 import { prisma } from "./db";
 import { assertCardRole, loadActor } from "./members";
+import { employeeName } from "./people";
 import type {
   CardForTargetDto,
   CardLinkDto,
@@ -329,7 +330,7 @@ export const LINK_TYPES: Record<KanbanLinkKind, LinkTypeSpec> = {
         rows.map((r) => [
           r.id,
           {
-            title: `ใบลาของ ${r.employee?.name ?? "พนักงาน"}`,
+            title: `ใบลาของ ${r.employee ? employeeName(r.employee.name) : "พนักงาน"}`,
             subtitle: `${thDay(r.fromDate)} – ${thDay(r.toDate)}`,
             status: th(LEAVE_STATUS_TH, r.status),
             systemId: r.systemId,
@@ -352,7 +353,7 @@ export const LINK_TYPES: Record<KanbanLinkKind, LinkTypeSpec> = {
       return new Map(
         rows.map((r) => [
           r.id,
-          { title: r.name, subtitle: r.position, status: r.active ? null : "พ้นสภาพแล้ว", systemId: r.systemId },
+          { title: employeeName(r.name), subtitle: r.position, status: r.active ? null : "พ้นสภาพแล้ว", systemId: r.systemId },
         ]),
       );
     },

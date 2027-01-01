@@ -11,6 +11,7 @@ import { logActivity } from "./activity-log";
 import { setCardAssignees } from "./cards";
 import { prisma } from "./db";
 import { getCardFieldValues, setCardFieldValue } from "./fields";
+import { hrCardsAmong } from "./hr-cards";
 import { KANBAN_LIMITS } from "./limits";
 import { assertActiveColumnRole, assertBoardOpen, assertBoardRole, assertCardRole } from "./members";
 import { keyBetween, keysBetween } from "./ordering";
@@ -84,6 +85,14 @@ export async function listCardTemplates(ctx: KanbanCtx, actor: KanbanActor | und
 
 export type SaveCardTemplateInput = { name: string };
 
+/** การ์ดงานบุคคลเป็นแม่แบบไม่ได้ (K3v) — ข้อความไม่บอกอะไรของการ์ด */
+export class HrCardTemplateError extends Error {
+  constructor() {
+    super("การ์ดนี้มาจากงานบุคคล จึงบันทึกเป็นเทมเพลตไม่ได้");
+    this.name = "HrCardTemplateError";
+  }
+}
+
 /**
  * บันทึกการ์ดที่เปิดอยู่เป็นเทมเพลตใหม่ของบอร์ด — ADMIN เท่านั้น (เมนู ⋯ ของการ์ด)
  * เก็บ title/description/labelIds/checklists(ข้อความอย่างเดียว)/ค่าฟิลด์กำหนดเอง/reminderMinutesBefore
@@ -96,6 +105,9 @@ export async function saveAsCardTemplate(
   input: SaveCardTemplateInput,
 ): Promise<CardTemplateDto> {
   const { boardId } = await assertCardRole(ctx, cardId, "ADMIN");
+  // 🔴 มติเจ้าของ 31 ธ.ค. (K3v): แม่แบบอยู่กับบอร์ดถาวรและทุกคนที่เปิดบอร์ดเห็น แม้การ์ดถูกเก็บไปแล้ว ⇒ ชื่อคน/เรื่องลาต้องไม่ถูกคัดมาที่นี่
+  //    ตัวตัดสินเดียวกับตัวปิดของฐาน (รวมใบสะท้อน สำเนา ลูกงานซ้ำ) · ตัดสินไม่ได้ = โยน ไม่บันทึก · ทุกทางรวมปุ่มเว็บเดินผ่านที่นี่
+  if ((await hrCardsAmong(ctx.tenantId, [cardId])).has(cardId)) throw new HrCardTemplateError();
   const name = input.name.trim();
   if (!name) throw new Error("ต้องตั้งชื่อเทมเพลตก่อนจึงบันทึกได้");
 
