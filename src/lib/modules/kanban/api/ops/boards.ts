@@ -495,7 +495,8 @@ const boardsMembersList = defineKanbanOp({
     if (!key) await assertBoardRole(ctx, params.id!, "ADMIN");
     const rows = await listMembers(ctx, params.id!);
     const withEmail = key && actor.can(ACCESS_ACTION);
-    return rows.map((m) => ({ userId: m.userId, name: personName(m.userId, m.name), ...(withEmail ? { email: m.email } : {}), role: m.role, tenantRole: m.tenantRole }));
+    // `listMembers` เป็นค่าของหน้าตั้งค่าบอร์ด: คนไม่มีชื่อได้อีเมลหรือรหัสมาในช่อง name
+    return rows.map((m) => ({ userId: m.userId, name: personName(m.userId, m.name === m.email || m.name === m.userId ? null : m.name), ...(withEmail ? { email: m.email } : {}), role: m.role, tenantRole: m.tenantRole }));
   },
 });
 
