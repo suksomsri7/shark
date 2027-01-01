@@ -1,4 +1,4 @@
-// แผงดีลของแท็บเล็ต (คัดจาก features/kanban/CardPanel.tsx + ม่านตามแบบ TabDealOpen): เลื่อนเข้าจากขวาทับจอเดิม เลื่อนออกทางขวาเมื่อปิด (เจ้าของสั่ง 24 ธ.ค. — แทน 2 คอลัมน์ถาวรของ ui/split)
+// แผงดีลของแท็บเล็ต (คัดจาก features/kanban/CardPanel.tsx · ม่านใส ไม่หรี่จอข้างหลัง — เจ้าของสั่ง 1 ม.ค. 2570 ให้เหมือนบอร์ดงาน · ยังแตะนอกแผงเพื่อปิดได้): เลื่อนเข้าจากขวาทับจอเดิม เลื่อนออกทางขวาเมื่อปิด (เจ้าของสั่ง 24 ธ.ค. — แทน 2 คอลัมน์ถาวรของ ui/split)
 //   จอข้างหลังไม่ถูกถอด/วาดใหม่ · แตะม่าน = ปิดแผง
 //   ขยับด้วย transform บนเธรด UI ค่าเดียว (`progress`) · เครื่องที่ตั้งลดการเคลื่อนไหว = ขึ้นทันที (withTiming ทำให้เอง)
 //   ไม่มีท่าปัดขวาเพื่อปิด: ชนการลากเลือกข้อความ/ลากเคอร์เซอร์ในช่องพิมพ์ของดีล
@@ -70,7 +70,7 @@ export function DealPanel({ ctl, children }: { ctl: Pick<DealPanelCtl<unknown>, 
   const dim = useAnimatedStyle(() => ({ opacity: progress.value }));
   return (
     <>
-      <Animated.View pointerEvents={ctl.open ? "auto" : "none"} style={[styles.dim, { backgroundColor: c.dim }, dim]}>
+      <Animated.View pointerEvents={ctl.open ? "auto" : "none"} style={[styles.dim, dim]}>
         <Pressable testID="crm.panel.dim" onPress={ctl.close} accessibilityRole="button" accessibilityLabel={t("close")} style={styles.fill} />
       </Animated.View>
       <Animated.View
