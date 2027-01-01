@@ -17,7 +17,7 @@ import type { MemberActor } from "@/lib/modules/member";
 import { formatThaiDateFull } from "@/lib/ui/date";
 import { prisma } from "./db";
 import { crmCan, crmForbiddenMessage, isApiActor } from "./access";
-import { dueAtOf, type EraseClaim } from "./erase-hold";
+import { dueAtOf, eraseTestClock, notifyEraseInTx, type EraseClaim } from "./erase-hold";
 import { isErasedContact } from "./erased";
 import { eraseClaimedRequest, mergedChain, type PrivacyCtx, type PrivacyDeps } from "./privacy";
 import {
@@ -44,6 +44,8 @@ const DELETE_KEY = "crm.contact.delete";
 const TX_OPTS = { maxWait: 30_000, timeout: 90_000 } as const;
 const LEASE_MS = 15 * 60_000;
 const RUN_MAX = 200;
+/** ขัดข้องชั่วคราว: ลองได้กี่รอบ (วันละรอบ) ก่อนเป็น FAILED ถาวร */
+const TRIES_MAX = 3;
 const NOT_FOUND_MSG = "ไม่พบผู้ติดต่อนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่นอกทีมของคุณ) — รีเฟรชหน้าแล้วลองใหม่";
 const API_MSG = "การขอลบและยกเลิกการลบข้อมูลส่วนบุคคลต้องทำโดยพนักงานที่เข้าสู่ระบบ (คีย์ API ไม่มีตัวตนของผู้ขอ)";
 
@@ -124,8 +126,8 @@ function dtoOf(job: JobRow, now: Date): EraseRequestDto {
 
 export type RequestEraseInput = { contactId: string; confirm?: boolean | null; reason?: string | null; /** ทางที่ขอ เช่น "APP" (เก็บเป็นหลักฐาน) */ via?: string | null };
 
-/** ขอลบ — ยังไม่แตะข้อมูลใดของผู้ติดต่อ/สมาชิก · `deps.now` = นาฬิกาของข้อสอบ */
-export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, input: RequestEraseInput, deps?: { now?: Date | null } | null): Promise<EraseRequestDto & { already: boolean }> {
+/** ขอลบ — ยังไม่แตะข้อมูลใดของผู้ติดต่อ/สมาชิก */
+export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, input: RequestEraseInput, deps?: PrivacyDeps | null): Promise<EraseRequestDto & { already: boolean }> {
   const reason = confirmedEraseReason(input?.confirm, input?.reason);
   const e = await enter(ctx, actor, input?.contactId);
   const userId = needPerson(e.actor);
@@ -139,7 +141,7 @@ export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, i
     if (!c) throw fail("NOT_FOUND", NOT_FOUND_MSG);
     if (await isErasedContact(scope.tenantId, contactId, tx)) throw fail("CONFLICT", "ผู้ติดต่อนี้ถูกลบข้อมูลส่วนบุคคลไปแล้ว");
     // เวลาหลังได้ล็อก: คนที่รอคิวนานไม่ได้ระยะรอที่สั้นลง
-    const now = deps?.now ?? new Date();
+    const now = eraseTestClock(deps) ?? new Date();
     const open = await openRequestInTx(tx, scope, contactId);
     if (open) return { ...dtoOf(open, now), already: true };
     if (c.mergedIntoId) throw fail("VALIDATION", "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — ขอลบที่ผู้ติดต่อที่เก็บไว้แทน (ระบบลบข้อมูลของทั้งสองคนพร้อมกัน)");
@@ -170,21 +172,10 @@ export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, i
         after: { requestId: job.id, systemId: scope.systemId, reason, dueAt: dueAt.toISOString(), memberAllowed, memberCustomerIds, via },
       },
     });
-    await notifyRequested(tx, scope.tenantId, c.ownerUserId, dueAt);
+    const d = eraseDays(dueAt);
+    await notifyEraseInTx(tx, scope.tenantId, c.ownerUserId, "มีคำขอลบข้อมูลลูกค้า", `ผู้ติดต่อ 1 รายในระบบลูกค้าจะถูกลบข้อมูลส่วนบุคคลถาวรเช้ามืดวันที่ ${formatThaiDateFull(d.eraseOn)} — ยกเลิกคำขอได้ถึงสิ้นวันที่ ${formatThaiDateFull(d.cancelUntil)}`);
     return { ...dtoOf(job, now), already: false };
   }, TX_OPTS);
-}
-
-/** แจ้งเจ้าของร้าน + ผู้ดูแลผู้ติดต่อ — ไม่มีชื่อลูกค้า (X8) */
-async function notifyRequested(tx: Tx, tenantId: string, ownerUserId: string | null, dueAt: Date): Promise<void> {
-  const people = await tx.membership.findMany({
-    where: { tenantId, acceptedAt: { not: null }, OR: [{ role: "OWNER" }, ...(ownerUserId ? [{ userId: ownerUserId }] : [])] },
-    select: { userId: true },
-  });
-  const d = eraseDays(dueAt);
-  const body = `ผู้ติดต่อ 1 รายในระบบลูกค้าจะถูกลบข้อมูลส่วนบุคคลถาวรเช้ามืดวันที่ ${formatThaiDateFull(d.eraseOn)} — ยกเลิกคำขอได้ถึงสิ้นวันที่ ${formatThaiDateFull(d.cancelUntil)}`;
-  const to = [...new Set(people.map((p) => p.userId))];
-  if (to.length) await tx.appNotification.createMany({ data: to.map((recipientUserId) => ({ tenantId, recipientUserId, title: "มีคำขอลบข้อมูลลูกค้า", body })) });
 }
 
 // ───────────────────────── ยกเลิก ─────────────────────────
@@ -210,6 +201,8 @@ export async function cancelContactErase(ctx: PrivacyCtx, actor: MemberActor, in
     await tx.auditLog.create({
       data: { tenantId: scope.tenantId, actorType: "USER", actorId: userId, action: ERASE_CANCELLED_AUDIT_ACTION, targetType: "CrmContact", targetId: contactId, after: { requestId: job.id, systemId: scope.systemId, reason, wasStatus: job.status } },
     });
+    const c = await tx.crmContact.findFirst({ where: { id: contactId, ...scope }, select: { ownerUserId: true } });
+    await notifyEraseInTx(tx, scope.tenantId, c?.ownerUserId ?? null, "ยกเลิกคำขอลบข้อมูลลูกค้าแล้ว", "คำขอลบข้อมูลส่วนบุคคลของผู้ติดต่อ 1 รายถูกยกเลิก ข้อมูลยังอยู่ครบ — ดูผู้ยกเลิกและเหตุผลได้ในประวัติการแก้ไข");
     return { requestId: job.id, contactId, cancelled: true as const };
   }, TX_OPTS);
 }
@@ -253,15 +246,17 @@ export type RunDueOpts = { now?: Date; tenantIds?: string[]; systemIds?: string[
 
 /**
  * ลบผู้ติดต่อที่คำขอครบกำหนด (`dueAt <= now`) — จองทีละแถวด้วย lease (SKIP LOCKED) แล้วให้ `eraseClaimedRequest` ตรวจใบจองซ้ำใต้ล็อกแถวผู้ติดต่อ
- * แถวคำขอเป็น DONE ใน tx เดียวกับการลบ ⇒ ตายกลางทาง = ไม่มีอะไรถูกลบ หมด lease แล้วรอบหลังทำต่อ · ขัดข้องชั่วคราว = กลับไปรอรอบหน้า ·
+ * แถวคำขอเป็น DONE ใน tx เดียวกับการลบ ⇒ ตายกลางทาง = ไม่มีอะไรถูกลบ หมด lease แล้วรอบหลังทำต่อ · ขัดข้องชั่วคราว = กลับไปรอรอบหน้า ครบ 3 รอบ = FAILED ·
  * ใหญ่เกินธุรกรรมเดียว = FAILED (ลองซ้ำไม่ช่วย) · เจอแถวเลยกำหนด/FAILED = OpsEvent (id ล้วน)
  */
 export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureSummary> {
   const out: DueErasureSummary = { claimed: 0, erased: 0, skipped: 0, retried: 0, failed: 0, overdue: 0, cutOff: false };
-  const clock = opts.now instanceof Date && !Number.isNaN(opts.now.getTime()) ? opts.now : new Date();
   const list = (v: unknown): string[] | null => (Array.isArray(v) ? strs(v) : null);
   const [tenants, systems] = [list(opts.tenantIds), list(opts.systemIds)];
   if (tenants?.length === 0 || systems?.length === 0) return out;
+  // 🔴 ไม่เกินเวลาจริงเสมอ: `now` ที่ผิดไปข้างหน้าต้องไม่ทำให้ลบก่อนกำหนด (ตรวจซ้ำกับเวลาจริงใต้ล็อกอีกชั้น)
+  const given = opts.now instanceof Date && !Number.isNaN(opts.now.getTime()) ? opts.now.getTime() : Date.now();
+  const clock = (tenants ? eraseTestClock(opts.deps) : null) ?? new Date(Math.min(given, Date.now()));
   const within = Prisma.sql`${tenants ? Prisma.sql`AND x."tenantId" = ANY(${tenants}::text[])` : Prisma.empty} ${systems ? Prisma.sql`AND x."systemId" = ANY(${systems}::text[])` : Prisma.empty}`;
   const stopped = () => !!opts.signal?.aborted || (typeof opts.deadline === "number" && Date.now() >= opts.deadline - 500);
   const t0 = Date.now();
@@ -275,7 +270,7 @@ export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureS
     const now = new Date(clock.getTime() + (Date.now() - t0));
     const lease = new Date(now.getTime() + LEASE_MS);
     // เทียบ dueAt เป็นข้อความ ISO (รูปเดียวเสมอจาก toISOString) — แถวที่รูปผิดไม่ทำให้คำสั่งของทั้งรอบล้ม · แถวที่เคยล้มไปท้ายคิว
-    const [job] = await prisma.$queryRaw<{ id: string; tenantId: string; systemId: string; createdById: string | null; options: unknown }[]>`
+    const [job] = await prisma.$queryRaw<{ id: string; tenantId: string; systemId: string; createdById: string | null; options: unknown; attempts: number }[]>`
       UPDATE "CrmImportJob" j SET "status" = 'RUNNING', "leaseUntil" = ${tsSql(lease)}, "startedAt" = COALESCE(j."startedAt", ${tsSql(now)}), "updatedAt" = ${tsSql(now)},
              "result" = (CASE WHEN jsonb_typeof(j."result") = 'object' THEN j."result" ELSE '{}'::jsonb END)
                || jsonb_build_object('attempts', CASE WHEN jsonb_typeof(j."result"->'attempts') = 'number' THEN (j."result"->>'attempts')::int + 1 ELSE 1 END)
@@ -287,7 +282,7 @@ export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureS
             AND NOT (x."id" = ANY(${tried}::text[])) ${within}
           ORDER BY x."result"->'attempts' ASC NULLS FIRST, (x."options"->>'dueAt') COLLATE "C" ASC, x."id" ASC
           LIMIT 1 FOR UPDATE SKIP LOCKED)
-      RETURNING j."id", j."tenantId", j."systemId", j."createdById", j."options"`;
+      RETURNING j."id", j."tenantId", j."systemId", j."createdById", j."options", (j."result"->>'attempts')::int AS "attempts"`;
     if (!job) break;
     tried.push(job.id);
     out.claimed += 1;
@@ -311,7 +306,6 @@ export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureS
       memberAllowed: o.memberAllowed === true,
       memberCustomerIds: strs(o.memberCustomerIds),
       lease,
-      now,
     };
     try {
       const r = await eraseClaimedRequest(claim, opts.deps);
@@ -321,15 +315,13 @@ export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureS
         if (r.stopped === "NOT_DUE") await release({ status: "QUEUED" });
       }
     } catch (err) {
-      const code = err instanceof PrivacyError ? err.code : null;
-      if (code === "TOO_LARGE" || code === "NOT_FOUND") {
-        await release({ status: "FAILED", error: code, finishedAt: now });
-        out.failed += 1;
-      } else {
-        await release({ status: "QUEUED" }).catch(() => undefined); // ปล่อยไม่ได้ = หมด lease แล้วรอบหลังหยิบเอง
-        out.retried += 1;
-        await logOps("WARN", "crm.privacy", "ลบข้อมูลตามคำขอที่ครบกำหนดไม่สำเร็จรอบนี้ — ยังไม่มีอะไรถูกลบ ระบบจะลองใหม่รอบถัดไป", { tenantId: job.tenantId, detail: `${ref} ${errDetail(err)}` });
-      }
+      const known = err instanceof PrivacyError && (err.code === "TOO_LARGE" || err.code === "NOT_FOUND") ? err.code : null;
+      const code = known ?? (job.attempts >= TRIES_MAX ? "RETRY_EXHAUSTED" : null);
+      if (!known) await logOps("WARN", "crm.privacy", `ลบข้อมูลตามคำขอที่ครบกำหนดไม่สำเร็จ (ครั้งที่ ${job.attempts} จาก ${TRIES_MAX}) — ยังไม่มีอะไรถูกลบ`, { tenantId: job.tenantId, detail: `${ref} ${errDetail(err)}` });
+      // ปล่อยใบจองไม่ได้ (ฐานยังสะดุด) = หมด lease แล้วรอบหลังหยิบเอง — ไม่พาคำขอของคนอื่นในรอบนี้ล้ม
+      await release(code ? { status: "FAILED", error: code, finishedAt: now } : { status: "QUEUED" }).catch(() => undefined);
+      if (code) out.failed += 1;
+      else out.retried += 1;
     }
   }
   if (tried.length >= RUN_MAX) out.cutOff = true;
@@ -347,7 +339,7 @@ async function reportOverdue(now: Date, within: Prisma.Sql): Promise<number> {
   const byTenant = new Map<string, typeof rows>();
   for (const r of rows) byTenant.set(r.tenantId, [...(byTenant.get(r.tenantId) ?? []), r]);
   for (const [tenantId, mine] of byTenant) {
-    await logOps("WARN", "crm.privacy", `คำขอลบข้อมูลส่วนบุคคล ${mine.length} รายการลบไม่สำเร็จหรือเลยกำหนดเกิน 48 ชั่วโมง — ต้องให้ทีมงานตรวจ`, {
+    await logOps("ERROR", "crm.privacy", `คำขอลบข้อมูลส่วนบุคคล ${mine.length} รายการลบไม่สำเร็จหรือเลยกำหนดเกิน 48 ชั่วโมง — ต้องให้ทีมงานตรวจ`, {
       tenantId,
       detail: JSON.stringify(mine.slice(0, 20).map((r) => ({ requestId: r.id, contactId: r.contactId, status: r.status }))),
     });

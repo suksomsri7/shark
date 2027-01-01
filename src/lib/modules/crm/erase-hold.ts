@@ -34,9 +34,19 @@ export async function holdContactInTx(tx: Tx, tenantId: string, contactId: strin
   await tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${contactId} AND "tenantId" = ${tenantId} FOR SHARE`;
 }
 
+/** แจ้งในแอปถึงเจ้าของร้านทุกคน (+ ผู้ดูแลผู้ติดต่อ) ใน tx เดียวกับเหตุการณ์ — 🔴 ห้ามมีชื่อ/เบอร์ลูกค้าในข้อความ (X8) */
+export async function notifyEraseInTx(tx: Tx, tenantId: string, ownerUserId: string | null, title: string, body: string): Promise<void> {
+  const people = await tx.membership.findMany({
+    where: { tenantId, acceptedAt: { not: null }, OR: [{ role: "OWNER" }, ...(ownerUserId ? [{ userId: ownerUserId }] : [])] },
+    select: { userId: true },
+  });
+  const to = [...new Set(people.map((p) => p.userId))];
+  if (to.length) await tx.appNotification.createMany({ data: to.map((recipientUserId) => ({ tenantId, recipientUserId, title, body })) });
+}
+
 // ───────────────────────── ใบจองของตัวรัน ─────────────────────────
 
-/** คำขอที่ตัวรันจองแล้ว + ค่าที่จดไว้ตอนขอ · `lease` = ค่า leaseUntil ที่รอบนี้ตั้ง · `now` = นาฬิกาของรอบ */
+/** คำขอที่ตัวรันจองแล้ว + ค่าที่จดไว้ตอนขอ · `lease` = ค่า leaseUntil ที่รอบนี้ตั้ง (นาฬิกาไม่อยู่ในนี้ — ตรวจกับเวลาจริงใต้ล็อก) */
 export type EraseClaim = {
   jobId: string;
   tenantId: string;
@@ -47,7 +57,6 @@ export type EraseClaim = {
   memberAllowed: boolean;
   memberCustomerIds: string[];
   lease: Date;
-  now: Date;
 };
 /** เหตุที่ไม่ลบ: CANCELLED ถูกยกเลิก · LOST ใบจองไม่ใช่ของรอบนี้แล้ว · NOT_DUE ยังไม่ถึงกำหนด · ALREADY_ERASED ถูกลบไปแล้วจากทางอื่น · HELD (อายุเก็บ) มีคำขอรออยู่ */
 export type EraseStop = "CANCELLED" | "LOST" | "NOT_DUE" | "ALREADY_ERASED" | "HELD";
@@ -59,8 +68,18 @@ export function dueAtOf(options: unknown): Date | null {
   return Number.isNaN(t) ? null : new Date(t);
 }
 
-/** ตรวจใบจองใต้ล็อกแถวคำขอ (ผู้เรียกถือ FOR UPDATE ของแถวผู้ติดต่อแล้ว) — null = ลบได้ */
-export async function checkEraseClaimInTx(tx: Tx, claim: EraseClaim): Promise<EraseStop | null> {
+/**
+ * 🔴 นาฬิกาของข้อสอบเท่านั้น: `deps.__testClock` — ทางเดียวที่ระยะรอ 7 วันใช้เวลาอื่นนอกจากเวลาจริง · ไม่อยู่ในชนิดของ deps ใด
+ * ⇒ ผู้เรียกปกติส่งไม่ได้โดยไม่ตั้งใจ · บนเซิร์ฟเวอร์จริง (NODE_ENV production) ไม่มีผล · ตัวรันรับเฉพาะเมื่อระบุ `tenantIds` ด้วย
+ */
+export function eraseTestClock(deps: unknown): Date | null {
+  if (process.env.NODE_ENV === "production" || !isObj(deps)) return null;
+  const t = deps.__testClock;
+  return t instanceof Date && !Number.isNaN(t.getTime()) ? t : null;
+}
+
+/** ตรวจใบจองใต้ล็อกแถวคำขอ (ผู้เรียกถือ FOR UPDATE ของแถวผู้ติดต่อแล้ว) — null = ลบได้ · `now` = เวลาจริงตอนได้ล็อก */
+export async function checkEraseClaimInTx(tx: Tx, claim: EraseClaim, now: Date): Promise<EraseStop | null> {
   await tx.$queryRaw`SELECT "id" FROM "CrmImportJob" WHERE "id" = ${claim.jobId} FOR UPDATE`;
   const job = await tx.crmImportJob.findFirst({
     where: { id: claim.jobId, tenantId: claim.tenantId, systemId: claim.systemId, kind: CONTACT_ERASE_KIND },
@@ -71,7 +90,7 @@ export async function checkEraseClaimInTx(tx: Tx, claim: EraseClaim): Promise<Er
   if (job.status !== "RUNNING" || job.leaseUntil?.getTime() !== claim.lease.getTime()) return "LOST";
   if (!isObj(job.options) || job.options.contactId !== claim.contactId) return "LOST";
   const due = dueAtOf(job.options);
-  return due && due.getTime() <= claim.now.getTime() ? null : "NOT_DUE";
+  return due && due.getTime() <= now.getTime() ? null : "NOT_DUE";
 }
 
 /**

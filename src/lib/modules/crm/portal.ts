@@ -1137,6 +1137,8 @@ export async function invite(
     //   จบก่อน (session ใหม่ถูก commit แล้วโดนฆ่าข้างล่าง) หรือหลัง (เห็น session ต้นทางถูกฆ่าแล้ว ⇒ ปฏิเสธ) — ไม่มีทางรอด ◂
     await lockPortalContactInTx(tx, ctx.tenantId, contactId);
     // ใบ ง-E2: ไม่เปิดสิทธิ์ใหม่ให้คนที่กำลังจะถูกลบ (ล็อกแถวผู้ติดต่อ — คำขอลบที่ชนกันจบก่อนหรือหลังทั้งก้อน)
+    //   ลำดับล็อกของ CRM = บริษัทก่อนผู้ติดต่อ (companies.ts) ⇒ ถือแถวบริษัท (ล็อกเดียวกับที่ FK ของแถวสิทธิ์ต้องใช้) ก่อน
+    await tx.$queryRaw`SELECT "id" FROM "CrmCompany" WHERE "id" = ${co.id} AND "tenantId" = ${ctx.tenantId} FOR KEY SHARE`;
     await holdContactInTx(tx, ctx.tenantId, contactId);
     if ((await awaitingEraseIds(ctx.tenantId, [contactId], tx)).size) throw new PortalError("VALIDATION", eraseHoldMessage("เชิญเข้าพอร์ทัล"));
     // รีวิว RV2-5: "เชิญซ้ำ" = มีสิทธิ์ของ (บริษัท, ผู้ติดต่อ) นี้อยู่แล้ว — เชิญครั้งแรกเข้าบริษัทใหม่ไม่ใช่เหตุให้ออกจากบริษัทอื่น ◂

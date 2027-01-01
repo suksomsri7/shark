@@ -2,7 +2,7 @@
 // เกณฑ์: ledger/native-plan/crm/briefs/D-erase-wait-design.md ("ข้อสอบขั้นต่ำ") + D-E1E2-notes.md · รหัสข้อ: D1-T เวลา · D1-R ขอ/ยกเลิก/รายการ ·
 //   D1-E ลบจริง · D1-M สมาชิก · D1-X ชนกัน · D1-H กั้นระหว่างรอ
 //
-// เวลา = ฉีด `now` เข้าตัวขอ/ตัวรัน (ไม่รอเวลาจริง) · ตัวรันทุกครั้งจำกัด `tenantIds` = ร้านของชุดนี้ ⇒ ไม่แตะคำขอของร้านอื่นในฐานร่วม
+// เวลา = ช่องของข้อสอบ `deps.__testClock` (ไม่รอเวลาจริง · `now` ปกติถูกตัดไม่เกินเวลาจริง — D1-E14) · ตัวรันทุกครั้งจำกัด `tenantIds` = ร้านของชุดนี้ ⇒ ไม่แตะคำขอของร้านอื่นในฐานร่วม
 // "ชนจริง" = ธุรกรรมของข้อสอบถือล็อกแถวผู้ติดต่อไว้ → ยิงสองทางตามลำดับจนฐานยืนยันว่ารอล็อก → ปล่อย
 // ทุกอย่างอยู่ในร้านชั่วคราว (slug `qc-ncrmd1-<rand>-*`) ที่สร้างเองและลบเมื่อจบ
 // รัน: bash /root/projects/shark-native-kfix/scripts/studio-run.sh qc qc-crm-native-d1
@@ -63,7 +63,7 @@ try {
   const DEL = { "crm.contact.read": true, "crm.contact.delete": true };
   await mkUser("owner", T, "OWNER", {}); await mkUser("mgr", T, "MANAGER", {}); await mkUser("mgrp", T, "MANAGER", { "member.privacy.manage": true });
   await mkUser("sale", T, "STAFF", { "crm.contact.read": true }); await mkUser("del", T, "STAFF", DEL); await mkUser("delm", T, "STAFF", { ...DEL, "member.customer.delete": true });
-  await mkUser("delp", T, "STAFF", { ...DEL, "member.customer.delete": true, "member.privacy.manage": true }); await mkUser("gone", T, "MANAGER", {}); await mkUser("ownerb", TB, "OWNER", {});
+  await mkUser("delp", T, "STAFF", { ...DEL, "member.customer.delete": true, "member.privacy.manage": true }); await mkUser("gone", T, "MANAGER", { "member.privacy.manage": true }); await mkUser("cut", T, "MANAGER", { "member.privacy.manage": true }); await mkUser("up", T, "MANAGER", {}); await mkUser("ownerb", TB, "OWNER", {});
   const act = (k: string) => ({ userId: who[k]!.id, role: who[k]!.role, unitAccess: ["*"], permissions: who[k]!.permissions });
   const cx = (k = "owner", systemId = SYS, tenantId = T) => ({ tenantId, systemId, actorUserId: who[k]!.id });
   const deps = { del: async () => undefined };
@@ -75,9 +75,9 @@ try {
     return (await P.crmContact.create({ data: { tenantId: T, systemId: SYS, name, firstName: name, phone, email, partyId, lineUserId: `U${rand}${n}`, ownerUserId: who.sale!.id, lastActivityAt: new Date(), ...x } })) as Any;
   };
   const mkMember = async () => { n += 1; const name = `สมาชิกเลขที่${n} ${rand}`; const phone = `09${String(10_000_000 + ((parseInt(rand, 16) + n * 7919) % 89_999_999))}`; return (await P.customer.create({ data: { tenantId: T, memberSystemId: MEM, name, phone } })) as Any; };
-  const ask = (k: string, contactId: string, at?: Date, c = cx(k)) => call(() => W.requestContactErase(c, act(k), { contactId, confirm: true, reason: WHY, via: "QC" }, at ? { now: at } : undefined));
+  const ask = (k: string, contactId: string, at?: Date, c = cx(k)) => call(() => W.requestContactErase(c, act(k), { contactId, confirm: true, reason: WHY, via: "QC" }, at ? { __testClock: at } : undefined));
   const undo = (k: string, contactId: string) => call(() => W.cancelContactErase(cx(k), act(k), { contactId, reason: "ลูกค้าเปลี่ยนใจไม่ลบแล้ว" }));
-  const run = (now: Date, x: Any = {}) => W.runDueErasures({ now, tenantIds: [T], deps, ...x }) as Promise<Any>;
+  const run = (at: Date, x: Any = {}) => W.runDueErasures({ tenantIds: [T], deps: { ...deps, ...x, __testClock: at } }) as Promise<Any>;
   const jobsOf = (contactId: string) => P.crmImportJob.findMany({ where: { tenantId: T, kind: "CONTACT_ERASE", options: { path: ["contactId"], equals: contactId } }, orderBy: { createdAt: "asc" } }) as Promise<Any[]>;
   const erasedRows = (contactId: string) => P.auditLog.findMany({ where: { tenantId: T, action: "crm.contact.erase", targetId: contactId } }) as Promise<Any[]>;
   const contactOf = (id: string) => P.crmContact.findUnique({ where: { id } }) as Promise<Any>;
@@ -127,6 +127,8 @@ try {
     const noWhy = await call(() => W.cancelContactErase(cx("mgr"), act("mgr"), { contactId: c.id, reason: "" })); const x = await undo("mgr", c.id); const [j] = await jobsOf(c.id);
     const ca = await P.auditLog.findMany({ where: { tenantId: T, action: "crm.contact.erase_cancelled", targetId: c.id } });
     chk("D1-R8", "ยกเลิก: ต้องมีเหตุผล · แถว CANCELLED + ผู้ยกเลิก · หลักฐานหนึ่งแถว · ผู้ติดต่อเหมือนเดิม", refused(noWhy, "VALIDATION") && x.ok && j.status === "CANCELLED" && j.result?.cancelledById === who.mgr!.id && ca.length === 1 && ca[0].after?.reason && (await intact(c)), { noWhy, x, j });
+    const cn = (await P.appNotification.findMany({ where: { tenantId: T, title: "ยกเลิกคำขอลบข้อมูลลูกค้าแล้ว" } })) as Any[];
+    chk("D1-R15", "ยกเลิกแล้วแจ้งในแอปถึงเจ้าของร้านและผู้ดูแล ไม่มีชื่อ/เบอร์ลูกค้า", same(cn.map((q) => q.recipientUserId).sort(), [who.owner!.id, who.sale!.id].sort()) && cn.every((q) => !`${q.title}${q.body}`.includes(c.name) && !`${q.title}${q.body}`.includes(c.phone)), cn);
     const s = await run(late(r1)); const x2 = await undo("mgr", c.id);
     chk("D1-R9", "ยกเลิกแล้วถึงวันเดิม = ไม่ลบ · ยกเลิกซ้ำ = บอกว่าไม่มีคำขอ", s.claimed === 0 && (await intact(c)) && refused(x2, "CONFLICT"), { s, x2 });
     const r2 = await ask("mgr", c.id);
@@ -169,9 +171,14 @@ try {
     const A = await linked(); const other = await mkMember(); const t1 = new Date(); const ra = await ask("owner", A.c.id); await P.crmContact.update({ where: { id: A.c.id }, data: { memberCustomerId: other.id } }); const sa = await run(late(ra));
     const w = (await P.opsEvent.findMany({ where: { tenantId: T, level: "WARN", createdAt: { gte: t1 } } })) as Any[];
     chk("D1-M2", "สมาชิกที่ผูกเปลี่ยนคนระหว่างรอ: ลบผู้ติดต่อ · ไม่ลบสมาชิกทั้งคนเก่าและคนใหม่ · WARN", sa.erased === 1 && (await isGone(A.c)) && (await custOf(A.cust.id)).status === "ACTIVE" && (await custOf(other.id)).status === "ACTIVE" && w.some((q) => String(q.detail).includes(other.id)), { sa, w });
+    const told = (await P.appNotification.findMany({ where: { tenantId: T, title: { startsWith: "ลบข้อมูลลูกค้าแล้ว แต่ยังไม่ได้ลบข้อมูลสมาชิก" } } })) as Any[];
+    chk("D1-M6", "กรณีเดียวกัน: เจ้าของร้านได้แจ้งในแอปหนึ่งใบ ไม่มีชื่อ/เบอร์", told.length === 1 && told[0].recipientUserId === who.owner!.id && ![A.c.name, A.c.phone, other.name, other.phone].some((q) => told[0].body.includes(q)), told);
 
     const G = await linked(); const rg = await ask("gone", G.c.id); await P.membership.deleteMany({ where: { tenantId: T, userId: who.gone!.id } }); const sg = await run(late(rg)); const [eg] = await erasedRows(G.c.id);
-    chk("D1-M3", "ผู้ขอออกจากร้านก่อนครบกำหนด: ยังลบ · หลักฐานเป็นชื่อผู้ขอ", sg.erased === 1 && (await isGone(G.c)) && eg?.actorId === who.gone!.id, { sg, eg });
+    chk("D1-M3", "ผู้ขอมีสิทธิ์ลบสมาชิกตอนขอ แล้วออกจากร้านก่อนครบกำหนด: ลบทั้งผู้ติดต่อและสมาชิก · หลักฐานเป็นชื่อผู้ขอ", sg.erased === 1 && (await isGone(G.c)) && eg?.actorId === who.gone!.id && (await custOf(G.cust.id)).status === "CLOSED", { sg, eg });
+    const perm = (k: string, permissions: Any) => P.membership.updateMany({ where: { tenantId: T, userId: who[k]!.id }, data: { permissions } });
+    const C = await linked(); const rc = await ask("cut", C.c.id); await perm("cut", {}); const U = await linked(); const ru = await ask("up", U.c.id); await perm("up", { "member.privacy.manage": true }); const sc = await run(late(ru));
+    chk("D1-M7", "สิทธิ์ตัดสิน ณ วันกดขอ: ถูกถอดทีหลัง = ยังลบสมาชิก · ได้มาทีหลัง = ไม่ลบสมาชิก", rc.v?.memberWillErase === true && ru.v?.memberWillErase === false && sc.erased === 2 && (await custOf(C.cust.id)).status === "CLOSED" && (await custOf(U.cust.id)).status === "ACTIVE", { rc, ru, sc });
 
     const X = await linked(); const rx = await ask("mgr", X.c.id); await member.eraseMemberById(T, X.cust.id, { actorUserId: null }); await PRIV.onMemberErased({ tenantId: T, payload: { customerId: X.cust.id } }); const [jx] = await jobsOf(X.c.id); const sx = await run(late(rx));
     chk("D1-M4", "สมาชิกถูกลบจากหน้าสมาชิกกลางทาง: ผู้ติดต่อถูกลบทันที · คำขอปิดเป็น DONE ไม่ค้าง · ถึงกำหนดไม่มีอะไรให้ทำ", (await isGone(X.c)) && jx.status === "DONE" && jx.result?.closedBy === "MEMBER" && sx.claimed === 0, { jx, sx });
@@ -182,6 +189,23 @@ try {
     await P.approvalPolicy.update({ where: { id: pol.id }, data: { active: false } });
   }
 
+  // ═══ เครื่องมือชนจริง ═══
+  /** pid ที่กำลังรอล็อกของ `of` (ตรง ๆ) */
+  const waiters = async (of: number) => ((await P.$queryRaw`SELECT pid::int AS p FROM pg_stat_activity WHERE pid <> ${of}::int AND ${of}::int = ANY(pg_blocking_pids(pid))`) as Any[]).map((r) => Number(r.p));
+  const until = async (f: () => Promise<boolean>, ms = 9000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(60)) if (await f()) return true; return false; };
+  /** ถือล็อกแถวผู้ติดต่อ → ยิง a จนฐานบอกว่ารอเรา → (ทำ `mid`) → ยิง b จนฐานบอกว่ารอต่อคิว → ปล่อย · a ได้ล็อกก่อนเสมอ */
+  const collide = async (contactId: string, a: () => Promise<Any>, b?: (() => Promise<Any>) | null, mid?: () => Promise<unknown>) => {
+    let pa: Promise<Any> | null = null, pb: Promise<Any> | null = null, first: number[] = [], blocked = false, queued = false;
+    await P.$transaction(async (tx: Any) => {
+      await tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${contactId} FOR UPDATE`;
+      const pid = Number((await tx.$queryRaw`SELECT pg_backend_pid() AS p`)[0].p);
+      pa = a(); blocked = await until(async () => (first = await waiters(pid)).length > 0);
+      await mid?.();
+      if (b) { pb = b(); queued = await until(async () => { for (const p of [pid, ...first]) if ((await waiters(p)).some((x) => !first.includes(x))) return true; return false; }); }
+    }, { timeout: 40_000, maxWait: 20_000 });
+    return { a: await pa!, b: (pb ? await pb : null) as Any, blocked, queued };
+  };
+
   // ════════════════════════════ E ตัวรัน · อายุเก็บ · ล้ม ════════════════════════════
   {
     const c = await mk(); const r = await ask("owner", c.id); const [j] = await jobsOf(c.id); const at = late(r);
@@ -189,16 +213,54 @@ try {
     await P.crmImportJob.update({ where: { id: j.id }, data: { leaseUntil: new Date(at.getTime() - 1000) } }); const taken = await run(at);
     chk("D1-E5", "ตัวรันตายหลังจอง: ใบจองยังไม่หมด = ไม่หยิบซ้ำ · หมดแล้ว = ทำต่อจนลบ", held.claimed === 0 && taken.erased === 1 && (await isGone(c)), { held, taken });
 
-    const b = await mk(); const rb = await ask("owner", b.id); const broken = { ...deps, get batch(): number { throw new Error("ฐานสะดุดชั่วคราว (จำลอง)"); } }; const s1 = await W.runDueErasures({ now: late(rb), tenantIds: [T], deps: broken }); const [jb] = await jobsOf(b.id); const s2 = await run(new Date(late(rb).getTime() + DAY)); const [jb2] = await jobsOf(b.id);
-    chk("D1-E6", "ขัดข้องชั่วคราว: กลับไปรอ (ไม่ลบครึ่ง · นับครั้ง) แล้วรอบถัดไปลบสำเร็จ", s1.retried === 1 && s1.erased === 0 && jb.status === "QUEUED" && jb.leaseUntil === null && jb.result?.attempts === 1 && s2.erased === 1 && jb2.status === "DONE" && jb2.result?.attempts === 2 && (await isGone(b)), { s1, jb, s2, jb2 });
+    // ล้ม "หลังเขียนเกือบครบแล้ว": ตัวลบเขียนทุกตาราง + ปิดคำขอเป็น DONE แล้วจึงถอนไฟล์ส่งออก ⇒ ข้อสอบถือล็อกแถวไฟล์ส่งออกไว้ให้มันค้างตรงนั้น
+    //   แล้ว (ก) ให้ฐานยกเลิกคำสั่ง = ขัดข้องชั่วคราว (ข) ปล่อยให้ธุรกรรมหมดเวลา = ใหญ่เกิน
+    const full = async () => {
+      const k = await mk(); const activity = await P.crmActivity.create({ data: { tenantId: T, systemId: SYS, type: "NOTE", title: `คุยกับ ${k.name}`, body: `โทร ${k.phone}`, contactId: k.id, ownerUserId: who.sale!.id } });
+      const mail = await P.crmEmailMessage.create({ data: { tenantId: T, systemId: SYS, contactId: k.id, direction: "OUT", status: "SENT", fromAddr: "shop@qc.invalid", toAddrs: [k.email], subject: `เรียน ${k.name}`, bodyText: "เนื้อจดหมาย", messageId: `<${k.id}@qc>`, threadKey: `${k.id}-th`, trackTokenHash: `${k.id}-tok` } });
+      const snap = async () => JSON.stringify([await contactOf(k.id), await P.party.findUnique({ where: { id: k.partyId } }), await P.crmActivity.findUnique({ where: { id: activity.id } }), await P.crmEmailMessage.findUnique({ where: { id: mail.id } }), await P.outboxEvent.count({ where: { tenantId: T, idempotencyKey: `crm.contact.erased#${k.id}` } })]);
+      return { k, snap };
+    };
+    const exp = await P.crmImportJob.create({ data: { tenantId: T, systemId: SYS, kind: "CRM_EXPORT", status: "DONE", createdById: who.owner!.id, fileId: `qc-none-${rand}`, finishedAt: new Date() } });
+    /** ยิงตัวรันจนค้างที่แถวไฟล์ส่งออก แล้วทำ `mid` กับ pid ของมัน */
+    const stuckLate = async (fire: () => Promise<Any>, mid: (pid: number) => Promise<unknown>) => {
+      let p: Promise<Any> | null = null, pids: number[] = [];
+      await P.$transaction(async (tx: Any) => {
+        await tx.$queryRaw`SELECT "id" FROM "CrmImportJob" WHERE "id" = ${exp.id} FOR UPDATE`; const me = Number((await tx.$queryRaw`SELECT pg_backend_pid() AS p`)[0].p);
+        p = fire(); await until(async () => (pids = await waiters(me)).length > 0, 20_000); if (pids.length) await mid(pids[0]!);
+      }, { timeout: 60_000, maxWait: 20_000 });
+      return { s: await p!, reached: pids.length === 1 };
+    };
+    const B6 = await full(); const b = B6.k; const rb = await ask("owner", b.id); const before6 = await B6.snap();
+    const s1 = await stuckLate(() => run(late(rb)), (pid) => P.$queryRaw`SELECT pg_cancel_backend(${pid}::int)`); const [jb] = await jobsOf(b.id);
+    chk("D1-E6", "ขัดข้องชั่วคราวหลังเขียนเกือบครบ: ย้อนทั้งธุรกรรม (ผู้ติดต่อ · Party · กิจกรรม · จดหมาย · event เท่าเดิมทุกไบต์ · คำขอไม่เป็น DONE) แล้วกลับไปรอ นับครั้ง", s1.reached && s1.s.retried === 1 && s1.s.erased === 0 && (await B6.snap()) === before6 && (await erasedRows(b.id)).length === 0 && jb.status === "QUEUED" && jb.leaseUntil === null && jb.result?.attempts === 1 && jb.options.reason === WHY, { s1, jb });
+    const brk = (at: Date) => W.runDueErasures({ tenantIds: [T], deps: { del: deps.del, __testClock: at, get batch(): number { throw new Error("ฐานสะดุดชั่วคราว (จำลอง)"); } } });
+    const s2 = await run(new Date(late(rb).getTime() + DAY)); const [jb2] = await jobsOf(b.id);
+    chk("D1-E15", "คืนถัดไปฐานปกติ = ลบสำเร็จ", s2.erased === 1 && jb2.status === "DONE" && jb2.result?.attempts === 2 && (await isGone(b)), { s2, jb2 });
+    const t3 = await mk(); const r3 = await ask("owner", t3.id); const nights = [await brk(late(r3)), await brk(new Date(late(r3).getTime() + DAY)), await brk(new Date(late(r3).getTime() + 2 * DAY))]; const [j3] = await jobsOf(t3.id); const n4 = await run(new Date(late(r3).getTime() + 3 * DAY));
+    chk("D1-E16", "ขัดข้องต่อเนื่อง 3 คืน: สองคืนแรกลองใหม่เอง คืนที่สามเป็น FAILED ถาวร · คืนที่สี่ไม่ลอง", same(nights.map((q: Any) => [q.retried, q.failed]), [[1, 0], [1, 0], [0, 1]]) && j3.status === "FAILED" && j3.error === "RETRY_EXHAUSTED" && n4.claimed === 0 && (await intact(t3)), { nights, j3, n4 }); await undo("owner", t3.id);
 
-    const big = await mk(); const rBig = await ask("owner", big.id); const t0 = new Date(); const s3 = await run(late(rBig), { deps: { ...deps, txTimeoutMs: 1 } }); const [jBig] = await jobsOf(big.id); const lst = await W.listEraseRequests(cx(), act("owner"), { contactId: big.id }); const ops = await P.opsEvent.findMany({ where: { tenantId: T, createdAt: { gte: t0 } } });
-    chk("D1-E7", "ใหญ่เกินธุรกรรมเดียว: FAILED มองเห็นในรายการ · ไม่มีอะไรถูกลบ · OpsEvent (ล้ม + ต้องให้ทีมงานตรวจ) · รอบหน้าไม่ลองวนเอง", s3.failed === 1 && jBig.status === "FAILED" && jBig.error === "TOO_LARGE" && lst.items[0]?.state === "FAILED" && (await intact(big)) && ops.some((o: Any) => o.level === "ERROR") && ops.some((o: Any) => o.level === "WARN" && String(o.detail).includes(jBig.id)) && (await run(late(rBig))).claimed === 0, { s3, jBig, lst, ops: ops.map((o: Any) => o.message) });
+    const B7 = await full(); const big = B7.k; const rBig = await ask("owner", big.id); const before7 = await B7.snap(); await P.crmImportJob.update({ where: { id: exp.id }, data: { fileId: `qc-none-${rand}` } }); const t0 = new Date();
+    const s3 = await stuckLate(() => run(late(rBig), { txTimeoutMs: 15_000 }), () => sleep(16_000)); const [jBig] = await jobsOf(big.id); const lst = await W.listEraseRequests(cx(), act("owner"), { contactId: big.id }); const ops = await P.opsEvent.findMany({ where: { tenantId: T, createdAt: { gte: t0 } } });
+    chk("D1-E7", "หมดเวลาธุรกรรมหลังเขียนเกือบครบ (ใหญ่เกิน): ย้อนทั้งธุรกรรม · FAILED ทันทีและมองเห็นในรายการ · OpsEvent ERROR (ล้ม + ต้องให้ทีมงานตรวจ) · รอบหน้าไม่ลองวนเอง", s3.reached && s3.s.failed === 1 && (await B7.snap()) === before7 && (await erasedRows(big.id)).length === 0 && jBig.status === "FAILED" && jBig.error === "TOO_LARGE" && lst.items[0]?.state === "FAILED" && ops.filter((o: Any) => o.level === "ERROR").length === 2 && ops.some((o: Any) => o.level === "ERROR" && String(o.detail).includes(jBig.id)) && (await run(late(rBig))).claimed === 0, { s3, jBig, lst, ops: ops.map((o: Any) => [o.level, o.message]) });
+    await P.crmImportJob.delete({ where: { id: exp.id } });
+
+    // ใบจอง: เรียกแกนลบตรงด้วยใบที่ใช้ไม่ได้ทุกแบบ
+    const q = await mk(); const rq = await ask("owner", q.id, new Date(Date.now() - 9 * DAY)); const mineL = new Date(Date.now() + 10 * 60_000); const theirs = new Date(Date.now() + 14 * 60_000); const qid = rq.v.requestId as string;
+    const claim = (x: Any = {}) => ({ jobId: qid, tenantId: T, systemId: SYS, contactId: q.id, requestedById: who.owner!.id, reason: WHY, memberAllowed: false, memberCustomerIds: [], lease: mineL, ...x });
+    const tryIt = async (row: Any, x: Any = {}) => { await P.crmImportJob.update({ where: { id: qid }, data: row }); const o = await PRIV.eraseClaimedRequest(claim(x), deps); return [o.erased, o.stopped]; };
+    const opt = (await jobsOf(q.id))[0].options; const future = { ...opt, dueAt: new Date(Date.now() + 3600_000).toISOString() };
+    const lost = { otherLease: await tryIt({ status: "RUNNING", leaseUntil: theirs }), queued: await tryIt({ status: "QUEUED", leaseUntil: null }), queuedSameLease: await tryIt({ status: "QUEUED", leaseUntil: mineL }), done: await tryIt({ status: "DONE", leaseUntil: null }), failed: await tryIt({ status: "FAILED", leaseUntil: null }), cancelled: await tryIt({ status: "CANCELLED", leaseUntil: null }), otherPerson: await tryIt({ status: "RUNNING", leaseUntil: mineL, options: { ...opt, contactId: "someone-else" } }), early: await tryIt({ status: "RUNNING", leaseUntil: mineL, options: future }) };
+    const untouched = await intact(q); const okNow = await tryIt({ status: "RUNNING", leaseUntil: mineL, options: opt });
+    chk("D1-E17", "ใบจองที่ไม่ใช่ของเรา/ไม่ได้กำลังลบ/คนละคน/ยังไม่ถึงกำหนด = ไม่ลบ · ตัวควบคุม: ใบจองถูกต้อง = ลบ", same(lost, { otherLease: [false, "LOST"], queued: [false, "LOST"], queuedSameLease: [false, "LOST"], done: [false, "LOST"], failed: [false, "LOST"], cancelled: [false, "CANCELLED"], otherPerson: [false, "LOST"], early: [false, "NOT_DUE"] }) && untouched && same(okNow, [true, null]) && (await isGone(q)), { lost, untouched, okNow });
+    const z = await mk(); const rz = await ask("owner", z.id); const slow = await collide(z.id, () => run(late(rz)), null, () => P.crmImportJob.update({ where: { id: rz.v.requestId }, data: { leaseUntil: new Date(late(rz).getTime() + 2 * 3_600_000) } })); const [jz] = await jobsOf(z.id);
+    chk("D1-E18", "ตัวรันค้างรอล็อกจนอีกตัวหยิบใบไปแล้ว: ตื่นมาไม่ลบ และไม่ทับใบจองของอีกตัว", slow.blocked && slow.a.erased === 0 && slow.a.skipped === 1 && (await intact(z)) && jz.status === "RUNNING" && jz.leaseUntil?.getTime() === late(rz).getTime() + 2 * 3_600_000, { slow, jz }); await undo("owner", z.id);
+
     const cf = await undo("owner", big.id); const nf = await ask("owner", big.id); await undo("owner", big.id);
     chk("D1-E8", "คำขอที่ล้มถาวรยกเลิกได้ และขอใหม่ได้", cf.ok && nf.ok && nf.v.already === false, { cf, nf });
 
     const od = await mk(); const rod = await ask("owner", od.id, new Date(Date.now() - 20 * DAY)); const t2 = new Date(); await P.crmImportJob.update({ where: { id: rod.v.requestId }, data: { status: "RUNNING", leaseUntil: new Date(Date.now() + DAY) } }); const s4 = await run(new Date()); const ol = await W.listEraseRequests(cx(), act("owner"), { contactId: od.id });
-    chk("D1-E9", "เลยกำหนดเกิน 48 ชม.: รายการติดธง + OpsEvent WARN (id ล้วน) · ยังยกเลิกได้", s4.overdue >= 1 && ol.items[0]?.overdue === true && (await P.opsEvent.count({ where: { tenantId: T, level: "WARN", createdAt: { gte: t2 }, detail: { contains: rod.v.requestId } } })) === 1 && (await undo("owner", od.id)).ok && (await intact(od)), { s4, ol });
+    chk("D1-E9", "เลยกำหนดเกิน 48 ชม.: รายการติดธง + OpsEvent ERROR (id ล้วน) · ยังยกเลิกได้", s4.overdue >= 1 && ol.items[0]?.overdue === true && (await P.opsEvent.count({ where: { tenantId: T, level: "ERROR", createdAt: { gte: t2 }, detail: { contains: rod.v.requestId } } })) === 1 && (await undo("owner", od.id)).ok && (await intact(od)), { s4, ol });
   }
   {
     const LONG = new Date(Date.now() - 800 * DAY); const old = { createdAt: LONG, lastActivityAt: LONG, lifecycleStage: "LEAD" };
@@ -210,24 +272,14 @@ try {
     chk("D1-E11", "งานรายวันเดิม (retentionLeads) ลบคำขอที่ครบกำหนดจริง — รวมระบบที่ยังใช้หน้าจอรุ่นเดิม", (await isGone(due)) && (await isGone(v1)), { due: await jobsOf(due.id), v1: await jobsOf(v1.id) });
     await PRIV.retentionLeads(new Date(Date.now() + 60 * DAY), { tenantIds: [T], deps });
     chk("D1-E12", "ทางงานรายวัน: ส่งเวลาในอนาคตมาก็ไม่ลบก่อนกำหนดจริง", (await intact(waiting)) && (await jobsOf(waiting.id))[0].status === "QUEUED");
+    const [f1, f2] = [await W.runDueErasures({ now: new Date(Date.now() + 60 * DAY), tenantIds: [T], deps }), await W.runDueErasures({ systemIds: [SYS], deps: { ...deps, __testClock: new Date(Date.now() + 60 * DAY) } })];
+    chk("D1-E14", "เรียกตัวรันตรงด้วยเวลาอนาคต = ใช้เวลาจริง ไม่จอง · นาฬิกาข้อสอบที่ไม่ระบุร้าน = ไม่มีผล", f1.claimed === 0 && f2.claimed === 0 && (await intact(waiting)) && (await jobsOf(waiting.id))[0].status === "QUEUED", { f1, f2 });
     const race = await PRIV.eraseContact({ tenantId: T, systemId: SYS, actorUserId: null }, null, { contactId: waiting.id, confirm: true, reason: "lead ครบอายุเก็บ (ชนกับคำขอ)", source: "RETENTION" }, deps);
     chk("D1-E13", "งานอายุเก็บเลือกแถวไปก่อนแล้วคำขอเข้ามา: ตรวจใต้ล็อก = ไม่ลบ", race.erased === false && (await intact(waiting)), race);
     await undo("owner", waiting.id);
   }
 
   // ════════════════════════════ X ชนกันจริง ════════════════════════════
-  /** ถือล็อกแถวผู้ติดต่อ → ยิง a จนฐานบอกว่ารอเรา → ยิง b → ปล่อย */
-  const collide = async (contactId: string, a: () => Promise<Any>, b: () => Promise<Any>) => {
-    let pa: Promise<Any> | null = null, pb: Promise<Any> | null = null, blocked = false;
-    await P.$transaction(async (tx: Any) => {
-      await tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${contactId} FOR UPDATE`;
-      const pid = Number((await tx.$queryRaw`SELECT pg_backend_pid() AS p`)[0].p);
-      pa = a();
-      for (let i = 0; i < 80 && !blocked; i++) { await sleep(60); blocked = Number((await P.$queryRaw`SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid <> ${pid}::int AND ${pid}::int = ANY(pg_blocking_pids(pid))`)[0].n) > 0; }
-      pb = b(); await sleep(700);
-    }, { timeout: 30_000, maxWait: 20_000 });
-    return { a: await pa!, b: await pb!, blocked };
-  };
   {
     const got: Any[] = [];
     for (let i = 0; i < 10; i++) {
@@ -235,7 +287,7 @@ try {
       const o = await collide(c.id, cancelFirst ? stop : fire, cancelFirst ? fire : stop); const [x, s] = cancelFirst ? [o.a, o.b] : [o.b, o.a];
       const [j] = await jobsOf(c.id); const gone = await isGone(c); const kept = await intact(c);
       const ca = await P.auditLog.count({ where: { tenantId: T, action: "crm.contact.erase_cancelled", targetId: c.id } });
-      got.push({ i, blocked: o.blocked, end: gone ? "ERASED" : kept ? "KEPT" : "HALF", cancel: x.ok ? "ok" : x.code, run: s.erased, job: j.status, ok: o.blocked && (gone ? !x.ok && x.code === "CONFLICT" && s.erased === 1 && j.status === "DONE" && ca === 0 : kept && x.ok && s.erased === 0 && j.status === "CANCELLED" && ca === 1) });
+      got.push({ i, blocked: o.blocked && o.queued, end: gone ? "ERASED" : kept ? "KEPT" : "HALF", cancel: x.ok ? "ok" : x.code, run: s.erased, job: j.status, ok: o.blocked && o.queued && (gone ? !x.ok && x.code === "CONFLICT" && s.erased === 1 && j.status === "DONE" && ca === 0 : kept && x.ok && s.erased === 0 && j.status === "CANCELLED" && ca === 1) });
     }
     chk("D1-X1", "ยกเลิกชนตัวลบ 10 คู่ (สลับใครถึงก่อน): จบแบบเดียวเสมอ คำตอบ/สถานะ/หลักฐานตรงกัน ไม่มีลบครึ่ง", got.every((g) => g.ok), got);
     chk("D1-X2", "ตัวควบคุมของข้อบน: เห็นทั้งสองตอนจบ (ยกเลิกชนะ และลบชนะ)", new Set(got.map((g) => g.end)).size === 2, got.map((g) => g.end), "MAJOR");
@@ -244,9 +296,14 @@ try {
     const two = await Promise.all([run(at), run(at)]); const ev = await P.outboxEvent.groupBy({ by: ["idempotencyKey"], where: { tenantId: T, type: "crm.contact.erased", idempotencyKey: { in: cs.map((c) => `crm.contact.erased#${c.id}`) } }, _count: true });
     chk("D1-X3", "สองตัวรันพร้อมกัน: ลบคนละครั้งเดียว หลักฐาน/event ครั้งเดียว", two[0].erased + two[1].erased === 3 && (await Promise.all(cs.map(isGone))).every(Boolean) && ev.length === 3 && ev.every((e: Any) => e._count === 1), { two, ev });
 
+    const duel: Any[] = [];
+    for (let i = 0; i < 6; i++) { const c = await mk(); const r = await ask("owner", c.id); const [a, b] = await Promise.all([run(late(r)), run(late(r))]); duel.push({ claimed: a.claimed + b.claimed, erased: a.erased + b.erased, ok: await isGone(c) }); }
+    const one = await mk(); const r1 = await ask("owner", one.id); let second: Any = null; const held = await collide(one.id, () => run(late(r1)), null, async () => { second = await run(late(r1)); });
+    chk("D1-X5", "สองตัวรันแย่งคำขอเดียวกัน (พร้อมกัน 6 รอบ + รอบที่ตัวแรกจองแล้วค้าง): ตัวเดียวเท่านั้นที่จองและลบ", duel.every((d) => d.claimed === 1 && d.erased === 1 && d.ok) && held.blocked && held.a.erased === 1 && second?.claimed === 0 && (await isGone(one)), { duel, held, second });
+
     const [k, m] = [await mk(), await mk()]; const o = await collide(k.id, () => ask("owner", k.id), () => call(() => contacts.mergeContacts(cx(), act("owner"), { keepId: m.id, mergeId: k.id, confirm: true, reason: WHY })));
     const merged = (await contactOf(k.id)).mergedIntoId !== null; const open = (await jobsOf(k.id)).some((q) => q.status === "QUEUED");
-    chk("D1-X4", "ขอลบชนการรวม: ไม่มีทางได้ทั้งสองอย่าง (คำขอค้างบนคนที่ถูกรวมไปแล้ว)", o.blocked && !(merged && open) && (o.a.ok !== o.b.ok), { o, merged, open });
+    chk("D1-X4", "ขอลบชนการรวม: ไม่มีทางได้ทั้งสองอย่าง (คำขอค้างบนคนที่ถูกรวมไปแล้ว)", o.blocked && o.queued && !(merged && open) && o.a.ok && refused(o.b, "VALIDATION"), { o, merged, open });
     await undo("owner", k.id);
   }
 
@@ -256,6 +313,21 @@ try {
     const can = async (x?: Any) => consents.canContact(await contactOf(c.id), "EMAIL", x);
     const q0 = await can(); await ask("owner", c.id); const [q1, q2, flag] = [await can(), await can({ transactional: true }), await contactOf(c.id)]; await undo("owner", c.id); const q3 = await can();
     chk("D1-H1", "ข่าวสารหยุดทันทีที่ขอลบ · ใบเสนอราคา/ตอบเธรดลูกค้ายังได้ · ไม่ตั้งธงขอไม่รับ · ยกเลิกแล้วกลับมาเอง", q0 === true && q1 === false && q2 === true && !flag.marketingOptOut && !flag.emailOptOut && q3 === true, { q0, q1, q2, q3 });
+
+    // ทางส่งจริงสามทาง (ตัวส่งปลอม — ไม่มีจดหมาย/LINE ออกจริง)
+    const emails = CRM.emails; const auto = CRM.automation; const out: string[] = []; const ed = { transport: async (x: Any) => { out.push(String(x.subject)); return { ok: true, providerId: `qc-${rand}-${out.length}` }; } };
+    const mail2 = (subject: string, x: Any = {}) => call(() => emails.sendEmail(cx(), act("owner"), { contactId: c.id, subject, bodyText: "ข่าวสารของร้าน", ...x }, ed));
+    const soon = () => new Date(Date.now() + 5 * 60_000).toISOString(); const tick2 = () => emails.runScheduled(new Date(Date.now() + 10 * 60_000), { tenantIds: [T], deps: ed });
+    const statusOf = async (subject: string) => (await P.crmEmailMessage.findFirst({ where: { tenantId: T, subject } }))?.status ?? null;
+    const okSend = await mail2(`ก่อนขอ ${rand}`); const q1s = await mail2(`ตั้งเวลาหนึ่ง ${rand}`, { scheduledAt: soon() }); await tick2();
+    const ctrlMail = { send: okSend.ok, sched: q1s.ok, st: await statusOf(`ตั้งเวลาหนึ่ง ${rand}`), out: [...out] };
+    const q2s = await mail2(`ตั้งเวลาสอง ${rand}`, { scheduledAt: soon() }); await ask("owner", c.id); const noSend = await mail2(`ระหว่างรอ ${rand}`); await tick2();
+    chk("D1-H9", "อีเมลจริง: ส่งเองระหว่างรอ = ปฏิเสธไม่มีแถว · ตั้งเวลาไว้ก่อนแล้วถึงเวลาระหว่างรอ = FAILED ไม่ถึงตัวส่ง · ตัวควบคุมก่อนขอ = ออกทั้งสองทาง", ctrlMail.send && ctrlMail.sched && ctrlMail.st === "SENT" && ctrlMail.out.length === 2 && q2s.ok && refused(noSend, "EMAIL_BLOCKED") && (await statusOf(`ระหว่างรอ ${rand}`)) === null && (await statusOf(`ตั้งเวลาสอง ${rand}`)) === "FAILED" && out.length === 2, { ctrlMail, q2s, noSend, out });
+    const rule = await auto.createRule(cx(), act("owner"), { name: `กฎทักลูกค้า ${rand}`, trigger: { event: "crm.contact.created" }, actions: [{ type: "SEND_EMAIL", params: { subject: "สวัสดี", template: "ยินดีต้อนรับ" } }], enabled: true });
+    const byRule: string[] = []; const fireRule = (key: string) => auto.runForCrmEvent({ tenantId: T, systemId: SYS, type: "crm.contact.created", payload: { contactId: c.id }, id: key, idempotencyKey: key }, { deps: { email: async (x: Any) => { byRule.push(x.contactId); return { ok: true }; } } });
+    const f1 = await fireRule(`${TAG}-rule-1`); const during = byRule.length; await undo("owner", c.id); const f2 = await fireRule(`${TAG}-rule-2`);
+    chk("D1-H10", "กฎอัตโนมัติส่งอีเมล: ระหว่างรอ = กฎทำงานแต่ไม่ส่ง · ยกเลิกแล้ว = ส่ง (ตัวควบคุม)", f1.runs === 1 && during === 0 && f2.runs === 1 && byRule.length === 1, { f1, during, f2, byRule });
+    await auto.toggleRule(cx(), act("owner"), rule.id, false);
 
     const seq = await sequences.createSequence(cx(), act("owner"), { name: `ติดตาม ${rand}`, businessDaysOnly: false, sendWindow: null, steps: [{ kind: "EMAIL", subject: "สวัสดี", body: "ขั้นแรก" }, { kind: "WAIT", waitDays: 1 }, { kind: "EMAIL", subject: "ตามต่อ", body: "ขั้นสอง" }] });
     const sent: Any[] = []; const sd = { email: async (q: Any) => { sent.push(q.contactId); return { ok: true }; } }; const tick = (at: Date) => sequences.runDue(at, { deps: sd, tenantIds: [T] });
@@ -279,6 +351,23 @@ try {
     chk("D1-H7", "เชิญเข้าพอร์ทัล: ปฏิเสธ ไม่มีสิทธิ์เกิด", refused(i1, "VALIDATION") && /รอลบ/.test(i1.msg ?? "") && acc === 0, { i1, acc });
     await undo("owner", w.id); const [i2, cv2, e4] = [await inv(), await conv(), await call(() => sequences.enroll(cx(), act("owner"), { sequenceId: seq.id, contactId: w.id }))]; const m3 = await merge(w.id, plain.id);
     chk("D1-H8", "ตัวควบคุม: ยกเลิกคำขอแล้วเชิญ/แปลง/ใส่ลำดับ/รวม ทำได้ตามปกติ", i2.ok && i2.v.emailed === false && cv2.ok && e4.ok && m3.ok, { i2: i2.msg, cv2: cv2.msg, e4: e4.msg, m3: m3.msg });
+    // ชนจริง: คำขอลบได้ล็อกก่อน อีกทางผ่านด่านอ่านล่วงหน้าไปแล้วและรอต่อคิว ⇒ ต้องเห็นคำขอ "ใต้ล็อก"
+    const [hc, hv, hi] = [await mk(), await mk(), await mk({ email: null })]; await companies.addContact(cx(), act("owner"), co.id, { contactId: hi.id });
+    const xe = await collide(hc.id, () => ask("owner", hc.id), () => call(() => sequences.enroll(cx(), act("owner"), { sequenceId: seq.id, contactId: hc.id })));
+    const xc = await collide(hv.id, () => ask("owner", hv.id), () => call(() => contacts.convertContact(cx(), act("owner"), hv.id, { idempotencyKey: `${TAG}-${++n}`, member: { systemId: MEM } })));
+    const xi = await collide(hi.id, () => ask("owner", hi.id), () => call(() => portal.invite(cx(), act("owner"), { companyId: co.id, contactId: hi.id })));
+    chk("D1-X6", "ขอลบชนกับใส่ลำดับ/แปลง/เชิญพอร์ทัล (รอล็อกจริงทั้งสองทาง): ทางหลังถูกปฏิเสธ ไม่มีแถวค้าง", [xe, xc, xi].every((o) => o.blocked && o.queued && o.a.ok && refused(o.b, "VALIDATION") && /รอลบ/.test(o.b.msg ?? "")) && (await P.crmSequenceEnrollment.count({ where: { contactId: hc.id } })) === 0 && (await contactOf(hv.id)).memberCustomerId === null && (await P.crmPortalAccess.count({ where: { contactId: hi.id } })) === 0, { xe, xc, xi });
+    for (const q of [hc, hv, hi]) await undo("owner", q.id);
+    // ลำดับล็อกบริษัท → ผู้ติดต่อ: งานบริษัทถือบริษัทอยู่ คำเชิญต้องรอที่บริษัทโดยยังไม่ถือผู้ติดต่อ (ไม่งั้นล็อกไขว้)
+    let pInv: Promise<Any> | null = null, free = false, waited = false;
+    await P.$transaction(async (tx: Any) => {
+      await tx.$queryRaw`SELECT "id" FROM "CrmCompany" WHERE "id" = ${co.id} FOR UPDATE`; const me = Number((await tx.$queryRaw`SELECT pg_backend_pid() AS p`)[0].p);
+      pInv = call(() => portal.invite(cx(), act("owner"), { companyId: co.id, contactId: hi.id })); waited = await until(async () => (await waiters(me)).length > 0);
+      free = ((await tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${hi.id} FOR UPDATE SKIP LOCKED`) as Any[]).length === 1;
+    }, { timeout: 30_000, maxWait: 20_000 });
+    const inv1 = await pInv!;
+    chk("D1-X7", "เชิญพอร์ทัลล็อกบริษัทก่อนผู้ติดต่อ: ชนกับงานบริษัทแล้วไม่ล็อกไขว้ และเชิญสำเร็จหลังรอ", waited && free && inv1.ok, { waited, free, inv1 });
+
     const late1 = await ask("owner", plain.id); const keep = await ask("owner", w.id); const sEnd = await run(late(keep));
     chk("D1-R14", "คนที่ถูกรวมไปแล้ว: ขอที่ตัวเขาไม่ได้ (ชี้ไปคนที่เก็บไว้) · ขอที่คนที่เก็บไว้ = ลบทั้งสองคน", refused(late1, "VALIDATION") && sEnd.erased === 1 && (await isGone(w)) && (await isGone(plain)), { late1, sEnd });
   }

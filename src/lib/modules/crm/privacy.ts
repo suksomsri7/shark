@@ -52,7 +52,7 @@ import { anonymizeContactInTx, AUDIT_CHANGED_MARK, AUDIT_IDENTITY_KEYS } from ".
 import { isPlaceholderContactName, joinName } from "./contacts-shared";
 import * as party from "@/lib/modules/party";
 import { errDetail, logOps } from "@/lib/core/ops";
-import { awaitingEraseIds, checkEraseClaimInTx, closeEraseRequestsInTx, type EraseClaim, type EraseStop } from "./erase-hold";
+import { awaitingEraseIds, checkEraseClaimInTx, closeEraseRequestsInTx, eraseTestClock, notifyEraseInTx, type EraseClaim, type EraseStop } from "./erase-hold";
 import * as portal from "./portal";
 import * as emails from "./emails";
 import * as calls from "./calls";
@@ -332,7 +332,7 @@ async function eraseCore(
   const startedAt = Date.now();
   let out: EraseTxOut;
   try {
-    out = await prisma.$transaction((tx) => eraseInTx(tx, c, pre.id, reason, source, { memberAllowed, dealRunIds, batch: deps?.batch ?? null, wait }), { ...TX_OPTS, timeout: timeoutMs });
+    out = await prisma.$transaction((tx) => eraseInTx(tx, c, pre.id, reason, source, { memberAllowed, dealRunIds, batch: deps?.batch ?? null, wait, testClock: eraseTestClock(deps) }), { ...TX_OPTS, timeout: timeoutMs });
   } catch (e) {
     if (!isTxTimeout(e)) throw e;
     const elapsedMs = Date.now() - startedAt;
@@ -679,7 +679,7 @@ async function eraseInTx(
   id: string,
   reason: string,
   source: EraseSource,
-  opts: { memberAllowed: boolean; dealRunIds?: readonly string[]; batch?: number | null; wait?: EraseClaim | null },
+  opts: { memberAllowed: boolean; dealRunIds?: readonly string[]; batch?: number | null; wait?: EraseClaim | null; testClock?: Date | null },
 ): Promise<EraseTxOut> {
   const t = ctx.tenantId;
   const sysScope = { tenantId: t, systemId: ctx.systemId };
@@ -696,7 +696,7 @@ async function eraseInTx(
   const wait = opts.wait ?? null;
   const halt = (stopped: EraseStop): EraseTxOut => ({ erased: false, partyId: row.partyId, counts, memberSkipped: [], resweepFileIds: [], followUpFiles: 0, stopped });
   if (wait) {
-    const stop = await checkEraseClaimInTx(tx, wait);
+    const stop = await checkEraseClaimInTx(tx, wait, opts.testClock ?? now);
     if (stop) return halt(stop);
     if (resweep) {
       await closeEraseRequestsInTx(tx, { ...sysScope, contactIds: [id], closedBy: "ALREADY_ERASED", at: now });
@@ -1195,6 +1195,10 @@ async function eraseInTx(
 
   // ── ใบ ง-E1: คำขอลบที่รออยู่ของคนในสายนี้จบไปกับการลบ (ไม่ว่าลบจากทางไหน) + ล้างเหตุผลที่พิมพ์ไว้ในทุกคำขอ รวมที่ยกเลิกแล้ว ──
   await closeEraseRequestsInTx(tx, { ...sysScope, contactIds: ids, closedBy: wait ? "DUE" : source, at: now });
+  // ผู้ขอมีสิทธิ์ลบสมาชิก แต่สมาชิกที่ผูกเปลี่ยนไประหว่างรอ (เช่น ถูกรวม) ⇒ ไม่ลบสมาชิก — ต้องบอกเจ้าของร้าน ไม่ใช่หายเงียบ
+  if (memberChanged && opts.memberAllowed) {
+    await notifyEraseInTx(tx, t, null, "ลบข้อมูลลูกค้าแล้ว แต่ยังไม่ได้ลบข้อมูลสมาชิก", "ผู้ติดต่อ 1 รายถูกลบข้อมูลตามคำขอแล้ว แต่สมาชิกที่ผูกอยู่เปลี่ยนไประหว่างรอ ระบบจึงไม่ได้ลบข้อมูลสมาชิก — ถ้าลูกค้าขอลบข้อมูลสมาชิกด้วย ให้ลบที่ระบบสมาชิก");
+  }
 
   if (resweep) return { erased: false, partyId: row.partyId, counts, memberSkipped: [], resweepFileIds: [...new Set(fileIds)], followUpFiles: 0 };
 
@@ -2051,9 +2055,8 @@ const LEAD_WARNED_ACTION = "crm.retention.warned";
 export async function retentionLeads(now: Date, opts: PurgeOpts = {}): Promise<{ leadsErased: number; leadsWarned: number }> {
   const at = clockOf(now);
   // ใบ ง-E1: คำขอลบที่ครบ 7 วัน — ก่อนด่าน uiVersion/leadMonths (หน้าที่ตามกฎหมาย: ร้านถอยรุ่นหรือปิดอายุเก็บก็ต้องลบ) · ล้มไม่พางานอายุเก็บล้ม
-  //   นาฬิกา = ไม่เกินเวลาจริง: ทางนี้เดินเองทุกวัน `now` ที่ผิดไปข้างหน้าต้องไม่ทำให้ลบก่อนกำหนด
   await (await import("./erase-wait"))
-    .runDueErasures({ ...opts, now: new Date(Math.min(at.getTime(), Date.now())) })
+    .runDueErasures({ ...opts, now: at })
     .catch((e) => logOps("ERROR", "crm.privacy", "งานลบข้อมูลตามคำขอที่ครบกำหนดล้มก่อนจบ — คำขอยังอยู่ครบ รอบถัดไปทำต่อ", { detail: errDetail(e) }));
   let leadsErased = 0;
   let leadsWarned = 0;
