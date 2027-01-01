@@ -1,4 +1,4 @@
-// QC — facade สมาชิกให้ CRM: `searchForLink` (ค้น ปิดบัง ไม่มีจำนวนรวม) · `identityForLink` (ตัวตนเต็ม เฉพาะคนกดเอง + สาขาตน + ลงบันทึก)
+// QC — facade สมาชิกให้ CRM: `searchForLink` (ค้น ปิดบัง ไม่มีจำนวนรวม) · `identityForLink` (ตัวตนเต็ม เฉพาะคนกดเอง + สาขาหลักของสมาชิกอยู่ในสิทธิ์ + ลงบันทึก)
 // เกณฑ์/คู่มือ: ledger/native-plan/member/CRM-LINK-FACADE.md
 //
 // เรียก facade ตรงบนฐาน QC · ร้านชั่วคราว `qc-crmlink-<rand>-*` สร้างเองลบเองเมื่อจบ
@@ -78,6 +78,9 @@ try {
   const far = await mk(S, `ไกล${rand}`, UB, 2);
   const visit = await mk(S, `แวะ${rand}`, UB, 3);
   await P.memberActivity.create({ data: { tenantId: S.t, customerId: visit, module: "pos", type: "VISIT", summary: "ซื้อของ", unitId: UA } });
+  const homeless = await mk(S, `ไร้สาขา${rand}`, null, 10);
+  await P.customer.update({ where: { id: homeless }, data: { homeUnitId: null } });
+  await P.memberActivity.create({ data: { tenantId: S.t, customerId: homeless, module: "pos", type: "VISIT", summary: "ซื้อของ", unitId: UA } });
   const susp = await mk(S, `พัก${rand}`, UA, 4, { status: "SUSPENDED" });
   const closed = await mk(S, `ปิด${rand}`, UA, 5, { status: "CLOSED" });
   const merged = await mk(S, `รวม${rand}`, UA, 6, { status: "MERGED", mergedIntoId: near });
@@ -85,12 +88,12 @@ try {
   const farBare = await mk(S, `เบอร์ล้วน${rand}`, UB, 8, { name: `ลูกค้า${rand} ${phone(8)}` }); // มีเบอร์ปนในชื่อ
   const alien = await mk(X, `ต่างร้าน${rand}`, X.units[0]!, 9);
   await P.pointBalance.create({ data: { tenantId: S.t, systemId: S.sys.POINT, customerId: near, balance: 123 } });
-  const live = [near, far, visit, susp, farBare];
+  const live = [near, far, visit, susp, farBare, homeless];
   const before = await P.memberAccessLog.count({ where: { tenantId: S.t } });
 
   // ═══ 1 ค้น: สิทธิ์ · สถานะ · รูปคำตอบ ═══
   const o = await search(ctx, ownerActor, rand);
-  chk("1.1", "เจ้าของค้นเจอทุกสาขา · ไม่มี MERGED · CLOSED · คนที่ชี้ไปคนอื่น · ร้านอื่น", isDeepStrictEqual(ids(o).sort(), [...live].sort()) && ![closed, merged, pointing, alien].some((x) => ids(o).includes(x)), "5 คน", o);
+  chk("1.1", "เจ้าของค้นเจอทุกสาขา · ไม่มี MERGED · CLOSED · คนที่ชี้ไปคนอื่น · ร้านอื่น", isDeepStrictEqual(ids(o).sort(), [...live].sort()) && ![closed, merged, pointing, alien].some((x) => ids(o).includes(x)), "6 คน", o);
   chk("1.2", "ช่องในคำตอบ = ที่ตกลง · ไม่มี total", isDeepStrictEqual(Object.keys(o ?? {}), ["items"]) && Object.keys(row(o, near) ?? {}).sort().join(" ") === "id linkable memberCode name own partyId phoneMasked points tier", "allowlist", [Object.keys(o ?? {}), row(o, near)]);
   const n0 = row(o, near);
   chk("1.3", "ค่าตรงฐาน: แต้ม · รหัส · Party · เบอร์ปิดบังแม้เป็นสาขาตน", n0?.points === 123 && /^M-/.test(n0.memberCode) && n0.partyId === (await P.customer.findUnique({ where: { id: near } })).partyId && n0.own === true && n0.phoneMasked === `${phone(1).slice(0, 3)}-xxx-${phone(1).slice(-4)}`, "123", n0);
@@ -101,12 +104,13 @@ try {
   for (let i = 20; i < 29; i++) many.push(await mk(S, `กลุ่ม${rand}`, UA, i));
   const big = [await search(ctx, ownerActor, rand, 500), await search(ctx, ownerActor, rand)].map((r) => ids(r).length);
   await P.customer.deleteMany({ where: { id: { in: many } } });
-  chk("1.5", "จำนวนต่อครั้ง: ตามที่ขอ · ไม่เกิน 10 แม้ขอ 500 จาก 14 คน", isDeepStrictEqual(takes.slice(0, 3), [2, 1, 1]) && takes[3]! <= 10 && isDeepStrictEqual(big, [10, 10]), "2 1 1 · 10 10", [takes, big]);
+  chk("1.5", "จำนวนต่อครั้ง: ตามที่ขอ · ไม่เกิน 10 แม้ขอ 500 จาก 15 คน", isDeepStrictEqual(takes.slice(0, 3), [2, 1, 1]) && takes[3]! <= 10 && isDeepStrictEqual(big, [10, 10]), "2 1 1 · 10 10", [takes, big]);
   chk("1.6", "SUSPENDED ค้นเจอแต่ดึงไม่ได้ · ACTIVE สาขาตนดึงได้", row(o, susp)?.own === true && row(o, susp).linkable === false && n0?.linkable === true, "false/true", [row(o, susp), n0]);
 
   // ═══ 2 ขอบเขตสาขา ═══
   const a1 = await search(ctx, staffA, rand);
-  chk("2.1", "พนักงานสาขา ก (สวิตช์ปิด) เห็นสาขาตน + คนที่เคยใช้บริการ · ไม่เห็นสาขา ข", isDeepStrictEqual(ids(a1).sort(), [near, visit, susp].sort()) && a1.items.every((i: Any) => i.own), "3 คน", a1);
+  chk("2.1", "พนักงานสาขา ก (สวิตช์ปิด) เห็นสาขาตน + คนที่เคยใช้บริการ · ไม่เห็นสาขา ข", isDeepStrictEqual(ids(a1).sort(), [near, visit, susp, homeless].sort()) && a1.items.every((i: Any) => i.own), "4 คน", a1);
+  chk("2.1ก", "linkable แคบกว่า own: คนที่แค่เคยใช้บริการ (สาขาหลัก ข / ไม่มีสาขาหลัก) own=true แต่ดึงไม่ได้ · เจ้าของดึงได้ทั้งคู่", [visit, homeless].every((x) => row(a1, x)?.own === true && row(a1, x).linkable === false && row(o, x)?.linkable === true) && row(a1, near)?.linkable === true, "false/true", [row(a1, visit), row(a1, homeless), row(o, homeless)]);
   chk("2.2", "ค้นเบอร์เต็มของคนสาขา ข ตอนสวิตช์ปิด → ว่างเหมือนไม่มีเบอร์นี้", empty(await search(ctx, staffA, phone(2))) && empty(await search(ctx, staffA, phone(777))), "ว่าง", await search(ctx, staffA, phone(2)));
   await setAll(true);
   const a2 = await search(ctx, staffA, rand);
@@ -139,15 +143,15 @@ try {
   const seen = (await priv.listAccessLog(ctx, ownerActor, { customerId: near })) as Any[];
   chk("3.3", "เจ้าของเห็นแถวนี้ในหน้าบันทึกการเข้าถึง มีป้ายไทย", seen.length === 1 && seen[0].userId === staffA.userId && seen[0].targetLabel === "ส่งออกข้อมูลของสมาชิก", "1", seen);
   const mid = (await logs()).length;
-  const twice = [await identity(ctx, staffA, near), await identity(ctx, staffA, visit), await identity(ctx, ownerActor, far), await identity(ctx, mgrA, near)];
-  chk("3.4", "ทุกครั้งที่คืนค่า = หนึ่งแถว (ซ้ำก็ลง) · คนที่เคยใช้บริการสาขาตน · เจ้าของ · ผู้จัดการ ดึงได้", twice.every((r) => r?.status === "ACTIVE" && !!r.phone) && (await logs()).length === mid + 4, "4", [twice, (await logs()).length - mid]);
+  const twice = [await identity(ctx, staffA, near), await identity(ctx, ownerActor, homeless), await identity(ctx, ownerActor, far), await identity(ctx, mgrA, near)];
+  chk("3.4", "ทุกครั้งที่คืนค่า = หนึ่งแถว (ซ้ำก็ลง) · เจ้าของดึงคนทุกสาขา/ไม่มีสาขาหลักได้ · ผู้จัดการสาขาดึงคนสาขาตนได้", twice.every((r) => r?.status === "ACTIVE" && !!r.phone) && (await logs()).length === mid + 4, "4", [twice, (await logs()).length - mid]);
 
   // ═══ 4 ตัวตนเต็ม: ปฏิเสธ = null รูปเดียว ไม่ลงบันทึก ═══
   const end = (await logs()).length;
   const keyAdmin = { ...memberActorForKey({ keyId: KEY, scopes: ["member.customer.read", "member.privacy.manage", "member.settings.manage"], createdById: uOwner }), agent: false };
   const { agent: _a, ...noFlag } = ownerActor;
   const deny: [string, Any, string][] = [
-    ["สาขาอื่น (สวิตช์เปิด)", staffA, far], ["ผู้จัดการสาขาอื่น", mgrA, far], ["SUSPENDED", ownerActor, susp], ["CLOSED", ownerActor, closed], ["MERGED", ownerActor, merged], ["ชี้ไปคนอื่น", ownerActor, pointing],
+    ["สาขาอื่น (สวิตช์เปิด)", staffA, far], ["ผู้จัดการสาขาอื่น", mgrA, far], ["แค่เคยใช้บริการสาขาตน", staffA, visit], ["แค่เคยใช้บริการสาขาตน (ผู้จัดการ)", mgrA, visit], ["ไม่มีสาขาหลัก", staffA, homeless], ["SUSPENDED", ownerActor, susp], ["CLOSED", ownerActor, closed], ["MERGED", ownerActor, merged], ["ชี้ไปคนอื่น", ownerActor, pointing],
     ["ร้านอื่น", ownerActor, alien], ["ไม่มีจริง", ownerActor, `c${rand}ghost`], ["ไม่มีสิทธิ์สมาชิก", nobody, near], ["ไม่มีผู้เรียก", null, near], ["ลูกค้าเอง", { userId: "", role: "CUSTOMER", customerId: near, unitAccess: [], permissions: {}, agent: false }, near],
     ["คีย์ API ผู้ดูแล", keyAdmin, near], ["คีย์ไม่มี apiRole", { ...ownerActor, keyId: KEY }, near], ["AI ในนามเจ้าของ", { ...ownerActor, agent: true }, near], ["ไม่บอกว่าใครกด", noFlag, near], ["ผู้ช่วยของ CRM", { ...ownerActor, noSensitive: true }, near], ["ไม่มีตัวตนคน", { ...ownerActor, userId: "" }, near],
   ];
@@ -157,7 +161,7 @@ try {
   chk("4.1", `ปฏิเสธ ${deny.length + 1} แบบ → null เหมือนกันหมด`, leak.length === 0 && wrongSys === null, "null", [leak, wrongSys]);
   chk("4.2", "ปฏิเสธแล้วไม่ลงบันทึก (ไม่มีค่าออก)", (await logs()).length === end, String(end), (await logs()).length, "MAJOR");
   const agentSees = [await search(ctx, keyAdmin, rand), await search(ctx, { ...ownerActor, agent: true }, rand), await search(ctx, noFlag, rand)];
-  chk("4.3", "คีย์/AI ค้นได้ตามสิทธิ์ แต่ linkable=false ทุกแถว", agentSees.every((r) => ids(r).length === 5 && r.items.every((i: Any) => i.linkable === false)), "false", agentSees);
+  chk("4.3", "คีย์/AI ค้นได้ตามสิทธิ์ แต่ linkable=false ทุกแถว", agentSees.every((r) => ids(r).length === 6 && r.items.every((i: Any) => i.linkable === false)), "false", agentSees);
 
   // ═══ 5 นโยบายข้อมูลอ่อนไหวของร้าน ═══
   const sec = await P.memberSection.findFirst({ where: { systemId: ctx.systemId } }) ?? (await P.memberSection.create({ data: { tenantId: S.t, systemId: ctx.systemId, key: "base", label: "ข้อมูล" } }));

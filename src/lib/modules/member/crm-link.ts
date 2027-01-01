@@ -1,14 +1,14 @@
 // crm-link.ts — สมาชิกที่ CRM ค้นเจอ และตัวตนเต็มของสมาชิกที่ CRM กำลังดึงเข้าเป็นผู้ติดต่อ (คู่มือ: ledger/native-plan/member/CRM-LINK-FACADE.md)
 //
 // 🔴 CRM เห็นผู้ติดต่อตามเจ้าของ/ทีม ไม่ใช่ตามสาขา ⇒ ตัวตนเต็มที่ออกจากไฟล์นี้หลุดพ้นกฎสาขาของสมาชิกถาวร
-//    ออกได้เฉพาะ: คนกดเอง · อ่านสมาชิกได้ · สมาชิกของสาขาตน · ACTIVE · ดูเบอร์/อีเมล/ชื่อของคนนี้ได้ตามนโยบายข้อมูลอ่อนไหว · มีบันทึกการเข้าถึงในธุรกรรมเดียวกัน
+//    ออกได้เฉพาะ: คนกดเอง · อ่านสมาชิกได้ · เห็นทั้งร้านหรือดูแลสาขาหลักของสมาชิก · ACTIVE · ดูเบอร์/อีเมล/ชื่อของคนนี้ได้ตามนโยบายข้อมูลอ่อนไหว · มีบันทึกการเข้าถึงในธุรกรรมเดียวกัน
 //    ไม่ผ่านข้อไหนก็ `null` เหมือนกัน — ผู้เรียกห้ามแต่งเหตุผลเอง
 // กติกาค้น/ปิดบังไม่ได้เขียนใหม่ที่นี่: ขอบเขตสาขา + เพดานค้นเบอร์ = `list.buildWhere` · ปิดเบอร์/ชื่อของคนสาขาอื่น = `profile.briefFor` · ชื่อที่เป็นเบอร์/อีเมลที่ดูไม่ได้ = `app-contact.shownName`
 
 import type { Prisma } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
 import type { ApiActor } from "@/lib/api/actor";
-import { canReadMember, type MemberActor } from "./access";
+import { canReadMember, coversUnit, type MemberActor } from "./access";
 import { hiddenContacts, shownName, viewerOf } from "./api/app-contact";
 import { prisma } from "./db";
 import { listLayout } from "./fields";
@@ -34,7 +34,7 @@ export type LinkCandidate = {
   points: number;
   /** ใช้ตัดคนที่เป็นผู้ติดต่ออยู่แล้วฝั่งเซิร์ฟเวอร์ — ห้ามส่งออกไปถึงจอ/AI */
   partyId: string | null;
-  /** สมาชิกของสาขาที่ผู้ดูดูแล (ไม่ขึ้นกับสวิตช์ "เห็นทุกสาขา") */
+  /** สมาชิกของสาขาผู้ดู รวมคนที่เคยใช้บริการ (ไม่ขึ้นกับสวิตช์ "เห็นทุกสาขา") — ใช้แสดงผลเท่านั้น ไม่ใช่สิทธิ์ดึง */
   own: boolean;
   /** ผู้เรียกคนนี้เรียก `identityForLink` ตอนนี้แล้วจะได้ค่า — ใช้ตัดสินว่าโชว์ปุ่มดึงไหม (ตัดสินซ้ำเสมอตอนดึง) */
   linkable: boolean;
@@ -71,13 +71,16 @@ const isPerson = (actor: LinkActor): boolean => actor.agent === false && !actor.
 /** ช่องที่ตัวตนเต็มพาออกไป */
 const IDENTITY_KEYS: readonly string[] = ["name", "firstName", "lastName", "phone", "email"];
 
-/** ในสมาชิกชุดนี้ ผู้เรียกดึงใครเข้า CRM ได้บ้าง — ด่านเดียวของทั้ง `linkable` และ `identityForLink` */
+/**
+ * ในสมาชิกชุดนี้ ผู้เรียกดึงใครเข้า CRM ได้บ้าง — ด่านเดียวของทั้ง `linkable` และ `identityForLink`
+ * 🔴 แคบกว่า `own` โดยตั้งใจ (มติ 1 ม.ค.): ดูสาขาหลักอย่างเดียว ไม่นับ "เคยใช้บริการ" — สร้างเองได้ด้วยบิล 1 บาท แล้วจะได้เบอร์เต็มของคนสาขาอื่น
+ *    ไม่มีสาขาหลัก = เฉพาะผู้ที่เห็นทั้งร้าน
+ */
 async function linkableIds(ctx: MemberCtx, actor: LinkActor, ids: string[], db: Db): Promise<Set<string>> {
   if (ids.length === 0 || !isPerson(actor) || !mayRead(actor)) return new Set();
-  const own = await ownMemberIds(ctx, actor, ids, db);
   const active = await db.customer.findMany({
     where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: "ACTIVE", mergedIntoId: null },
-    select: { id: true },
+    select: { id: true, homeUnitId: true },
   });
   // นับฟิลด์ที่เก็บถาวรด้วย — เก็บฟิลด์เบอร์ที่ตั้งอ่อนไหวไว้ ไม่ใช่การเปิดเบอร์
   const secret = (await listLayout(ctx, { includeArchived: true }, db)).sections.flatMap((s) =>
@@ -86,8 +89,8 @@ async function linkableIds(ctx: MemberCtx, actor: LinkActor, ids: string[], db: 
       .map((f): Pick<SensitiveTarget, "targetType" | "targetId"> => (s.sensitive ? { targetType: "SECTION", targetId: s.id } : { targetType: "FIELD", targetId: f.id })),
   );
   const out = new Set<string>();
-  for (const { id } of active) {
-    if (own && !own.has(id)) continue;
+  for (const { id, homeUnitId } of active) {
+    if (!coversUnit(actor, homeUnitId)) continue;
     let allowed = true;
     for (const t of secret) allowed &&= (await evaluateSensitiveAccess(ctx, actor, { ...t, customerId: id }, db)).allowed;
     if (allowed) out.add(id);
