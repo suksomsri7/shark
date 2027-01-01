@@ -5,7 +5,7 @@ import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Loading } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
 import { CallBtn, Chip, List, Section, SoonRow, cardStyles } from "./cards";
 import { KPI_GAP, KPI_PAD, kpiFit, money } from "./format";
@@ -73,7 +73,7 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
   const win = useWindowDimensions();
   const [row, setRow] = useState<number | null>(null); // กว้างจริงของแถวตัวเลข (จอเต็ม · แผงแท็บเล็ต) · ยังไม่วัด = คิดแบบจอแคบไว้ก่อน
   const fit = kpiFit([open.big, paid], row ?? Math.min(win.width, 360) - PAGE_PAD * 2, win.fontScale);
-  const box = [styles.kpi, fit.stack ? null : styles.half, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)];
+  const box = [styles.kpi, fit.stack ? null : styles.half, { backgroundColor: c.box }];
   const kpi = (text: string) => (
     <Text style={[styles.kpiN, { color: c.text, fontSize: fit.size }]} numberOfLines={1} adjustsFontSizeToFit>
       {text}

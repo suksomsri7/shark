@@ -28,7 +28,7 @@ import { useEar } from "@/src/features/crm/useFront";
 import { useCall, useNav } from "@/src/features/crm/useNav";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import type { Firm, Person } from "@/src/features/crm/wire";
 
@@ -110,7 +110,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
         <View style={styles.state}>{h.error ? <LoadErrorView testID="crm.customers.load-error" fail={h.error} onRetry={h.retry} /> : <Loading testID="crm.customers.loading" />}</View>
       ) : (
         <>
-          <View style={[styles.search, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+          <View style={[styles.search, { backgroundColor: c.box }]}>
             <Icon name="search" size={20} color={c.textDim} />
             {/* op: contacts.list / companies.list (q) */}
             <TextInput testID="crm.customers.search" accessibilityLabel={field} value={list.q} onChangeText={list.setQ} autoCorrect={false} maxLength={100} placeholder={field} placeholderTextColor={c.textDim} style={[styles.input, { color: c.text }]} returnKeyType="search" />
@@ -122,7 +122,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
           </View>
           <View style={styles.filter}>
             {/* ป้าย = ของแถวที่แสดงอยู่ (เปลี่ยนเมื่อข้อมูลชุดใหม่ขึ้นจอ) */}
-            <Pressable testID="crm.customers.whose" onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whoseCustomers")} ${filterText}`} accessibilityState={{ busy: list.switching }} style={[styles.whose, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+            <Pressable testID="crm.customers.whose" onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whoseCustomers")} ${filterText}`} accessibilityState={{ busy: list.switching }} style={[styles.whose, { backgroundColor: c.box }]}>
               <Text style={[styles.whoseT, { color: c.text }]} numberOfLines={1}>
                 {t(list.mode)}
               </Text>
@@ -173,7 +173,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
               ListHeaderComponent={list.failed === "first" ? failRow : null}
               ListFooterComponent={list.loadingMore ? <ActivityIndicator testID="crm.customers.more-loading" style={styles.more} color={c.textDim} /> : list.failed === "more" ? failRow : null}
               renderItem={({ item, index }) => {
-                const edge = { backgroundColor: c.surface, ...(index === 0 ? { borderTopLeftRadius: 20, borderTopRightRadius: 20 } : { borderTopWidth: 1, borderTopColor: c.divider }), ...(index === rows.length - 1 ? { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 } : null) };
+                const edge = { backgroundColor: c.box, ...(index === 0 ? { borderTopLeftRadius: 20, borderTopRightRadius: 20 } : { borderTopWidth: 1, borderTopColor: c.divider }), ...(index === rows.length - 1 ? { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 } : null) };
                 return list.kind === "people" ? <PersonRow p={item as Person} edge={edge} onOpen={openPerson} onCall={(p) => call(p.id, null, p.phone)} /> : <FirmRow f={item as Firm} edge={edge} onOpen={openFirm} />;
               }}
             />

@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center" },
   side: { width: 44 },
   title: { fontSize: 17, fontWeight: "800" },
-  page: { paddingHorizontal: 18 },
+  page: { paddingHorizontal: 18, paddingTop: 14 },
   flex: { flex: 1 },
   sect: { fontSize: 12, marginTop: 16, marginBottom: 6, marginHorizontal: 4 },
   grp: { overflow: "hidden" },

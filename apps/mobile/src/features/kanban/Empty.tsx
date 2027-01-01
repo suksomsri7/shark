@@ -2,13 +2,13 @@
 import { StyleSheet, View } from "react-native";
 import { Icon, type IconName } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 
 export function Empty({ testID, icon = "check", title, sub }: { testID: string; icon?: IconName; title: string; sub?: string }) {
   const { c } = useTheme();
   return (
     <View testID={testID} style={styles.empty}>
-      <View style={[styles.emptyI, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+      <View style={[styles.emptyI, { backgroundColor: c.box }]}>
         <Icon name={icon} size={30} />
       </View>
       <Text style={[styles.emptyT, { color: c.text }]}>{title}</Text>

@@ -23,7 +23,7 @@ import { useCall, useNav } from "@/src/features/crm/useNav";
 import { useSearch } from "@/src/features/crm/useSearch";
 import type { Hit } from "@/src/features/crm/wire";
 import { useAuth } from "@/src/lib/auth-context";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -86,7 +86,7 @@ function Search({ tenantId, sys }: { tenantId: string; sys: string | null }) {
     <>
       <View style={[styles.top, wide && styles.topWide, { marginTop: shift }]}>
         <PlainIconBtn testID="crm.search.back" icon="chevron-left" label={t("back")} onPress={back} />
-        <View style={[styles.box, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+        <View style={[styles.box, { backgroundColor: c.box }]}>
           <Icon name="search" size={20} color={c.textDim} />
           {/* op: search */}
           <TextInput testID="crm.search.input" accessibilityLabel={t("searchAll")} value={s.q} onChangeText={s.setQ} autoFocus autoCorrect={false} maxLength={100} placeholder={t("searchAll")} placeholderTextColor={c.textDim} returnKeyType="search" style={[styles.input, s.q ? styles.typed : null, { color: c.text }]} />

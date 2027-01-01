@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireTenant } from "@/lib/core/context";
 import { assertCan } from "@/lib/core/rbac";
+import { toMemberActor } from "./access";
 import { updateCustomer } from "./service";
 
 // Member customer actions — ตรวจสิทธิ์โมดูล member
@@ -45,7 +46,7 @@ export async function updateCustomerAction(
       phone,
       email,
       marketingConsent,
-    });
+    }, toMemberActor(auth.user.id, auth.active));
     revalidatePath(`/app/members/${customerId}`);
     return { status: "ok" };
   } catch (e) {
