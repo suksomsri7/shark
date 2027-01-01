@@ -23,6 +23,9 @@ globalThis.fetch = (async (url: unknown, o?: { body?: unknown }) => {
   return realFetch(url as Any, o as Any);
 }) as typeof fetch;
 
+/** บรรทัดสรุปของตัวกวาดมีหลายร้อยบรรทัดในชุดนี้ — แสดงเฉพาะหัวข้อ 8 ซึ่งดักเอง */
+const realLog = console.log;
+console.log = (...x: unknown[]) => { if (!String(x[0]).startsWith("[kanban-sweep]")) realLog(...x); };
 const { prisma } = await import("@/lib/core/db");
 const P = prisma as Any;
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";
@@ -235,6 +238,8 @@ try {
     chk("NK3Y-5.4", "เพดานต่อร้าน: ที่เหลือออกชั่วโมงถัดไป", m1 === 2 && m2 === 3, [m1, m2]);
     const e = await mk(); await tick(8 + 25, [e.r]); const er = (await runOf(e.r))[0]; await tick(8 + 26, [e.r]); const key = { where: { tenantId: T, periodKey: { startsWith: "rule:" } } }; const kept = await P.kanbanDigestSent.count(key); await P.kanbanDigestSent.updateMany({ ...key, data: { sentAt: new Date(Date.now() - 91 * DAY) } }); await rem.sweepOverdue(new Date(), { cardIds: [a.c, b.c] }); const kept2 = await P.kanbanDigestSent.count(key);
     chk("NK3Y-5.5", "ส่งไม่ได้จนพ้น 24 ชม. = เลิกส่ง ขึ้นว่าล้ม · หลักฐานกันซ้ำเก่ากว่า 90 วันถูกล้างรอบรายวัน", (await told(e.r)).length === 0 && er.status === "FAILED" && /^การกระทำที่ 1 \([^)]*\): /.test(er.detail) && kept - kept2 === 4, [er?.status, er?.detail, kept, kept2]);
+    const x = await mk(); const xr = (await runOf(x.r))[0]; await P.kanbanDigestSent.create({ data: { tenantId: T, userId: uid.ed, periodKey: `rule:${x.c}:${xr.id}:1` } }); await tick(8, [x.r]); await tick(9, [x.r]);
+    chk("NK3Y-5.6", "ถูกตัดหลังจองหลักฐานแต่ก่อนเขียนใบ: รอบถัดไปรู้ว่าไม่มีใบจึงส่งให้ ไม่หาย ไม่ซ้ำ", same(await told(x.r), ["ed", "owner"]), await told(x.r));
   });
 
   // ═══ 6 เหตุอื่น = เดิม ═══

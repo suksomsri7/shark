@@ -199,7 +199,7 @@ const automationRunsList = defineKanbanOp({
   path: "/boards/{id}/automation/runs",
   kind: "read",
   action: "kanban.automation.manage",
-  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board.",
+  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). `morningNotice` is set when a rule ran because a repeating task created its card at night: its notify steps wait for the shop's morning while every other step runs at once. `waiting` = not sent yet, `sent` = sent in the morning, `notSent` = not sent (`detail` says why, for example the card was finished first); otherwise null. Requires the ADMIN role on the board.",
   label: "บันทึกการทำงานของกฎอัตโนมัติ",
   input: z
     .object({

@@ -19,6 +19,7 @@ import { logOps } from "@/lib/core/ops";
 import { emitOutbox } from "@/lib/core/outbox";
 import { scheduleDrain } from "@/lib/outbox-consumers";
 import { publishBoardSignal, boardSignal } from "./realtime";
+import { withSweepLine, type SweepTally } from "./sweep-log";
 import type { KanbanActor, KanbanCtx } from "./types";
 import { repeatAssigneeTargets } from "./watch";
 
@@ -432,7 +433,11 @@ export function fromTurn<T>(rows: T[], dayIndex: number): T[] {
  *   · บอร์ดที่ไม่มีคอลัมน์ใช้งานสร้างใบไม่ได้: คัดออกก่อน (ไม่กินเพดานและเวลา ไม่นับว่าทำไม่ครบ) แล้วลง WARN พร้อมจำนวน (K3t)
  * กวาดซ้ำในวันเดียวกัน = เก็บใบที่ยังไม่ได้ทำต่อ ใบที่ทำแล้วไม่กินโควตา
  */
-export async function sweepRecurringCards(now: Date, opts: { parentIds?: string[] } = {}): Promise<number> {
+export function sweepRecurringCards(now: Date, opts: { parentIds?: string[] } = {}): Promise<number> {
+  return withSweepLine("recurring", (tally) => makeDueChildren(now, opts, tally));
+}
+
+async function makeDueChildren(now: Date, opts: { parentIds?: string[] }, tally: SweepTally): Promise<number> {
   const nowBkk = bkk(now.getTime());
   const todayKey = bkkDateStrOfIndex(nowBkk.dayIndex);
   const until = Date.now() + RECUR_LIMITS.ms;
@@ -492,6 +497,7 @@ export async function sweepRecurringCards(now: Date, opts: { parentIds?: string[
         if (rows.length >= RECUR_LIMITS.scan) unread.push({ tenantId: q.tenantId, cards: (await prisma.kanbanCard.count({ where: { AND: [where, { tenantId: q.tenantId }] } })) - rows.length });
         const ids = rows.filter(isDue).map((r) => r.id);
         q.ids = ids.length > Math.min(RECUR_LIMITS.group, RECUR_LIMITS.perTenant) ? fromTurn(ids, nowBkk.dayIndex) : ids;
+        if (ids.length > 0) tally.shops.add(q.tenantId);
       }
       const ids = q.ids.slice(0, RECUR_LIMITS.group);
       // อ่านสดทุกคิว — บางใบถูกเก็บ/เลื่อนวัน/สร้างลูกไปแล้วระหว่างรอ
@@ -507,16 +513,17 @@ export async function sweepRecurringCards(now: Date, opts: { parentIds?: string[
           try {
             if (await make(parent)) {
               created++;
+              tally.done++;
               q.used++;
               total++;
-            }
+            } else tally.skipped++;
           } catch {
             trouble = true;
             q.used++;
             total++;
             retry.push(parent);
           }
-        }
+        } else tally.skipped++; // มีลูกของวันนี้แล้ว หรือระหว่างรอถูกเก็บ/เลื่อน
         q.ids.shift();
       }
       q.stumbled = false;
@@ -540,13 +547,17 @@ export async function sweepRecurringCards(now: Date, opts: { parentIds?: string[
     try {
       if (!timeUp()) {
         const fresh = (await readDue([p.id])).get(p.id); // ระหว่างรอ แม่อาจถูกเก็บหรือเลิกทำซ้ำแล้ว = ไม่ต้องสร้าง
-        if (fresh && (await make(fresh))) created++;
+        if (fresh && (await make(fresh))) {
+          created++;
+          tally.done++;
+        } else tally.skipped++;
         continue;
       }
     } catch (e) {
       why = errKind(e);
     }
     failed.set(p.tenantId, [...(failed.get(p.tenantId) ?? []), `${p.id} ${why}`]);
+    tally.failed++;
   }
   for (const [tenantId, list] of failed) {
     await logOps("ERROR", "kanban.recurrence", `งานประจำ: ${list.length} ใบที่สร้างการ์ดของวันนี้ไม่สำเร็จหลังลองซ้ำ`, { tenantId, detail: list.slice(0, 20).join(" · ") });
@@ -554,6 +565,8 @@ export async function sweepRecurringCards(now: Date, opts: { parentIds?: string[
   // ใบที่เหลือของวันนี้ไม่เกิดย้อนหลัง ⇒ ERROR (ส่งเมลถึงผู้ดูแลระบบ) · แหล่งแยก เพราะเมลหนึ่งแหล่งส่งได้ชั่วโมงละฉบับ ใบที่ล้มข้างบนจะบังเรื่องนี้
   const cut = async (message: string, shops: { tenantId: string; cards: number }[]) =>
     logOps("ERROR", "kanban.recurrence.cut", message, { detail: shops.slice(0, 20).map((x) => `${x.tenantId} ${x.cards}`).join(" · ") });
+  tally.leftShops = unfinished.length;
+  tally.left = unfinished.reduce((n, q) => n + (q.ids?.length ?? 0), 0);
   if (unfinished.length > 0) {
     try {
       const at = { tenantId: { in: unfinished.map((q) => q.tenantId) } };
@@ -576,7 +589,12 @@ export async function sweepRecurringCards(now: Date, opts: { parentIds?: string[
     const rows = (await prisma.kanbanCard.findMany({ where: { ...recurring, board: { status: "ACTIVE", ...NO_COLUMN } }, select: { id: true, tenantId: true, dueAt: true, recurrenceRule: true }, orderBy: { id: "asc" }, take: RECUR_LIMITS.scan })).filter(isDue);
     const kids = rows.length === 0 ? [] : await prisma.kanbanCard.findMany({ where: { tenantId: { in: [...new Set(rows.map((r) => r.tenantId))] }, recurrenceKey: { in: rows.map((r) => keyOf(r.id)) } }, select: { recurrenceParentId: true } });
     const done = new Set(kids.map((k) => k.recurrenceParentId));
-    for (const r of rows) if (!done.has(r.id)) noColumn.set(r.id, r.tenantId);
+    for (const r of rows) {
+      if (done.has(r.id)) continue;
+      if (!noColumn.has(r.id)) tally.skipped++;
+      tally.shops.add(r.tenantId);
+      noColumn.set(r.id, r.tenantId);
+    }
   } catch (e) {
     await logOps("WARN", "kanban.recurrence", "งานประจำ: นับใบของบอร์ดที่ไม่มีคอลัมน์ใช้งานไม่ได้", { detail: errKind(e) });
   }

@@ -9,7 +9,7 @@ import { KanbanNotFoundError } from "./access";
 import { emitOutbox } from "@/lib/core/outbox";
 // K3.5 — "ร้านนี้ใช้ผู้ช่วย AI ได้ไหม" (อ่าน env ล้วน ไม่แตะ DB) — ดู `ai.ts` สำหรับตัวเรียกจริง
 import { resolveProvider } from "@/lib/ai/provider";
-import { logActivity } from "./activity-log";
+import { birthMark, logActivity } from "./activity-log";
 import { listAttachments } from "./attachments";
 import { getCardChecklists } from "./checklists";
 import { prisma } from "./db";
@@ -250,7 +250,7 @@ async function logAssigneeChange(
     await logActivity(tx, { ...base, type: "CARD_ASSIGNED", data: { userIds: change.added, ...(onCreate ? { onCreate: true } : {}) } });
   }
   if (change.removed.length > 0) {
-    await logActivity(tx, { ...base, type: "CARD_UNASSIGNED", data: { userIds: change.removed } });
+    await logActivity(tx, { ...base, type: "CARD_UNASSIGNED", data: { userIds: change.removed, ...birthMark(ctx) } });
   }
 }
 
@@ -744,6 +744,7 @@ export async function archiveCard(ctx: KanbanCtx, cardId: string, opts: { /** na
       cardId,
       actorUserId: ctx.actorUserId ?? null,
       type: "CARD_ARCHIVED",
+      data: birthMark(ctx),
     });
     const row = await tx.kanbanCard.findFirstOrThrow({ where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
     // K1.15 — เหตุการณ์ `kanban.card.archived` ใน tx เดียวกับการเก็บ · คีย์กันซ้ำผูกเวลาที่เก็บ
