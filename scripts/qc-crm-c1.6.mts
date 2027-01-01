@@ -1077,12 +1077,21 @@ try {
   // ═════════════════════════════════════════════════════════════════════════════
   // X1 — scope: other shop · other CRM system of the same shop · invisible mention targets
   // ═════════════════════════════════════════════════════════════════════════════
+  // Diagnostics for a count that moved inside a before/after window: name the CrmActivity rows that appeared.
+  // (Other suites drain the outbox for the whole database; under a shared lock they can deliver this tenant's pending events.)
+  const actIds = async (where: Any) => new Set<string>(((await P.crmActivity.findMany({ where, select: { id: true } })) as Any[]).map((r) => String(r.id)));
+  const strayActs = async (where: Any, seen: Set<string>) => {
+    const rows = ((await P.crmActivity.findMany({ where, orderBy: { createdAt: "desc" }, take: 400 })) as Any[]).filter((r) => !seen.has(String(r.id))).slice(0, 5);
+    const pick = (r: Any) => Object.fromEntries(["id", "type", "title", "createdAt", "createdById", "createdByUserId", "ownerUserId", "source", "dealId", "contactId"].filter((k) => r[k] !== undefined && r[k] !== null).map((k) => [k, r[k] instanceof Date ? r[k].toISOString() : String(r[k]).slice(0, 60)]));
+    return rows.length ? JSON.stringify(rows.map(pick)) : "none-new (a row was removed or the count raced)";
+  };
   console.log("\n── X1 · scope ──");
   const actA2 = await rawAct(cA2, { dealId: dA2, contactId: kA2, title: `กิจกรรมระบบสอง ${rand}`, dueAt: new Date(NOW + DAY_MS) });
   const actB = await rawAct(cB, { dealId: dB, contactId: kB, title: `กิจกรรมร้านอื่นลับ ${rand}`, dueAt: new Date(NOW + DAY_MS), ownerUserId: userA });
   chk("C1.6-X1.0", "[positive control] the foreign activities / deals exist (crmA2 of tenant A · crmB of tenant B)", !!(await actRow(actA2)) && !!(await actRow(actB)) && !!(await dealRow(dB)), "rows", `${actA2} ${actB}`, "MAJOR");
   {
     const before = await P.crmActivity.count({ where: { tenantId: { in: TENANTS } } });
+    const seenX11 = await actIds({ tenantId: { in: TENANTS } });
     const tries = await Promise.all([
       log({ type: "CALL", title: `ข้ามร้าน ${rand}`, dealId: dB }), log({ type: "CALL", title: `ข้ามระบบ ${rand}`, dealId: dA2 }),
       log({ type: "CALL", title: `ข้ามร้านผู้ติดต่อ ${rand}`, contactId: kB }), log({ type: "CALL", title: `ข้ามระบบบริษัท ${rand}`, companyId: coA2 }),
@@ -1091,7 +1100,7 @@ try {
     const after = await P.crmActivity.count({ where: { tenantId: { in: TENANTS } } });
     const leak = tries.some((r) => /ร้านอื่นลับ|ระบบสอง/.test(r.msg));
     chk("C1.6-X1.1", "logActivity on another shop's deal / contact / record or another CRM system's deal / company ⇒ NOT_FOUND (a company not linked to the contact ⇒ NOT_FOUND|VALIDATION) · no row · no foreign text in the error",
-      tries.slice(0, 5).every(isNotFound) && (isNotFound(tries[5]) || isValidation(tries[5])) && after === before && !leak, "NOT_FOUND ×6", `${tries.map((r) => r.err || "accepted").map((s) => cut(s, 50)).join(" | ")} rows+${after - before}`);
+      tries.slice(0, 5).every(isNotFound) && (isNotFound(tries[5]) || isValidation(tries[5])) && after === before && !leak, "NOT_FOUND ×6", `${tries.map((r) => r.err || "accepted").map((s) => cut(s, 50)).join(" | ")} rows+${after - before}${after === before ? "" : ` stray=${await strayActs({ tenantId: { in: TENANTS } }, seenX11)}`}`);
   }
   {
     const ops = await Promise.all([actA2, actB].flatMap((x) => [
@@ -1266,10 +1275,11 @@ try {
   const redeliver = async (ev: Any, alreadyOnce: boolean) => {
     const first = !ev ? ({ ok: false, err: "no event" } as Res) : alreadyOnce ? ({ ok: true, err: "" } as Res) : await consume(ev);
     const fp1 = await footprint();
+    const seenFp = await actIds({ tenantId: tidA });
     const again = ev ? [await consume(ev), ...(await Promise.all(Array.from({ length: 5 }, () => consume(ev))))] : [];
     const fp2 = await footprint();
     const diff = fp1.split(";").filter((x, n) => x !== fp2.split(";")[n]);
-    return { ok: !!ev && first.ok && again.every((r) => r.ok) && diff.length === 0, info: `${first.err}${again.find((r) => !r.ok)?.err ?? ""} diff=${cut(diff.join(" "), 160)}` };
+    return { ok: !!ev && first.ok && again.every((r) => r.ok) && diff.length === 0, info: `${first.err}${again.find((r) => !r.ok)?.err ?? ""} diff=${cut(diff.join(" "), 160)}${diff.some((d) => d.startsWith("CrmActivity=")) ? ` stray=${await strayActs({ tenantId: tidA }, seenFp)}` : ""}` };
   };
   {
     const doneAt0 = (await actRow(taskAct))?.doneAt?.getTime();

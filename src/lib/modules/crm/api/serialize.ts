@@ -6,9 +6,11 @@
 //      — ปิดทั้งช่องที่ชื่อบอกว่าเป็นเบอร์/อีเมล และค่าเดียวกันที่โผล่ในช่องอื่น (เช่น ฟิลด์ระบบใน 360)
 //   3. AUDIT-CLASS X8: ค่าในส่วน/ฟิลด์ที่ร้านตั้งเป็น "อ่อนไหว" ไม่ออกจากระบบทางคีย์ readonly/operate และทางผู้ช่วย AI เลย
 //      (คีย์ admin = ตามนโยบาย D8 ของร้านที่ engine ฟิลด์ตัดสินแล้ว)
+//   4. ช่องชื่อพนักงานไม่มีอีเมล ทุกผู้เรียก (`../staff-name.ts` · native C8)
 
 import type { ApiActor } from "@/lib/api/actor";
 import { replaceEmailsInText } from "@/lib/core/linear-text"; // CRM C5.5-fix5 ◂
+import { withoutStaffEmail } from "../staff-name";
 
 const HIDDEN_KEYS = new Set(["tenantId"]);
 /** ชื่อช่องที่เป็นข้อมูลติดต่อโดยตรง */
@@ -136,7 +138,7 @@ const CRM_WRITE_VERB = /\.(create|update|delete|convert|import|merge|move|quote|
  * คีย์ readonly = ปิดบังเบอร์/อีเมล + ตัดค่าอ่อนไหว · operate = ตัดค่าอ่อนไหว · ผู้ช่วย AI = ตัดค่าอ่อนไหว + ปิดบังเบอร์/อีเมล/LINE เสมอ (แม้เจ้าของร้านถาม)
  */
 export function present(actor: ApiActor, data: unknown): unknown {
-  let out = jsonSafe(data);
+  let out = withoutStaffEmail(jsonSafe(data)); // native C8 ▸ ทุกผู้เรียก · ก่อนปิดบัง (รูปปิดบังยังบอกโดเมน) ◂
   const role = apiRoleOfActor(actor);
   if (actor.kind === "assistant" || role === "READONLY" || role === "OPERATE") out = stripSensitive(out);
   // CRM C5.4-B ▸ L5-m3: ผู้ช่วย AI ได้เบอร์/อีเมล/LINE id แบบปิดบังเสมอ (กติกาเดียวกับ op อีเมลของผู้ช่วย + ai-bridges "prompt ไม่มีเบอร์/อีเมล")

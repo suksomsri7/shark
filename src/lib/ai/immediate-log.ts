@@ -7,6 +7,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { AT_ONCE_VIA } from "@/lib/api/actor";
 import { ApiError } from "@/lib/api/respond";
 import { connectionName } from "@/lib/oauth/config";
@@ -100,7 +101,7 @@ async function itemsOf(v: Viewer, rows: Row[], now: Date): Promise<AtOnceItem[]>
   ]);
   const [logs, undos] = [all.filter((l) => !l.kind.startsWith("undo:")), all.filter((l) => l.kind.startsWith("undo:"))];
   const touched = await touchedCards(tenantId, logs.filter((l) => l.kind === "kanban.cards.create" && !l.undoneAt && l.entityId).map((l) => l.entityId!));
-  const people = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set([...grants.map((g) => g.userId), ...logs.map((l) => l.undoneById ?? "")])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name?.trim() || PERSON])); // ไม่ส่งอีเมล
+  const people = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set([...grants.map((g) => g.userId), ...logs.map((l) => l.undoneById ?? "")])] } }, select: { id: true, name: true } })).map((u) => [u.id, shownStaffName(u.name, PERSON)])); // ไม่ส่งอีเมล
   return rows.map((r) => {
     const log = logs.find((l) => l.proposalId === r.id);
     const g = grants.find((x) => x.id === r.autoGrantId);
