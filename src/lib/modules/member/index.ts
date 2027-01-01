@@ -188,9 +188,11 @@ export {
   currentPolicy,
   /** ลูกค้ากดยอมรับนโยบายเวอร์ชันหนึ่ง */
   acceptPolicy,
-  /** ความยินยอมรายช่องทางของสมาชิก (D19) */
-  getConsents,
-  setConsent,
+  /** ความยินยอมรายช่องทางของสมาชิก (D19) — ทาง facade `revokedAt` = เวลายืนยันไม่รับล่าสุด (ไว้เทียบสถานะ · ดู `consentStates`) */
+  consentStates as getConsents,
+  setConsentState as setConsent,
+  /** ถือคิวความยินยอมของลูกค้าหนึ่งคนใน `tx` ของผู้เรียก แล้วคืนสถานะล่าสุด — คู่มือ: ledger/native-plan/member/CONSENT-LOCK-FOR-CRM.md */
+  lockConsentStates as lockConsents,
   /** สำเนาข้อมูลทั้งหมดของสมาชิก (PDPA) */
   exportBundle,
   requestExport,

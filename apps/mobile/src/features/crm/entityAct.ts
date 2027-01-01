@@ -21,7 +21,7 @@ export function learnEntity(at: Target, keep?: string): void {
   editDoubtOf(slotOf(at, "edit")).known();
 }
 
-/** ผู้ดูแลของดีลก่อนสั่งโอนครั้งล่าสุด */
+/** ผู้ดูแลของดีลก่อนสั่งโอนครั้งล่าสุด — ใช้เมื่อ deals.get ไม่บอกคำขอโอน (เซิร์ฟเวอร์รุ่นก่อน) · บอก (`approvals`) = ไม่ส่ง ownerId ให้ learnDeal: เซิร์ฟเวอร์คืนใบเดิมที่ยังรอให้เอง และใบที่ไม่ผ่านแล้วต้องขอใหม่ได้ทันที */
 const ownerBefore = new Map<string, string | null>();
 /** กำลังจะโอน — 🔴 ผู้ดูแลยังคนเดิม ≠ ไม่มีอะไรเกิดขึ้น (อาจยื่นขออนุมัติไปแล้ว ซึ่ง deals.get ไม่บอก) ⇒ คงรหัสเดิมจนเห็นผู้ดูแลเปลี่ยน กดซ้ำ = คำขอใบเดิม */
 export const askOwner = (at: Target, now: string | null): void => void ownerBefore.set(slotOf(at, "owner"), now);

@@ -1,8 +1,8 @@
 // สมัครสมาชิกใหม่ (จอ 7) — จอแรก 3 ช่อง: ชื่อ · เบอร์ · ยินยอมรับข่าวสาร · "เพิ่มรายละเอียด" พับเก็บ (ช่องของร้านจาก fields.layout)
 // ปุ่ม → คำสั่ง: เพิ่มรายละเอียด=fields.layout · สมัครสมาชิก=members.create (เบอร์ซ้ำ ⇒ บอกในจอ + ปุ่มเปิดคนเดิม)
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Chip, Glass, Icon, Loading, PrimaryButton } from "@/src/components/airy";
 import { Avatar, Field, GhostButton, MbTopBar, Msg, TapGuard, UnitBlock, UnsureBox, useUnitNudge } from "@/src/components/member/parts";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
@@ -10,6 +10,7 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { MemberApiError, type Pinned, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type MemberRow, type Section } from "@/src/features/member/api";
+import { SameShop } from "@/src/features/member/shop";
 import { useMbT } from "@/src/features/member/strings";
 import { tierLine, useMemberSystem, useUnits } from "@/src/features/member/util";
 import { type } from "@/src/theme/tokens";
@@ -19,6 +20,14 @@ const SYS_INPUT = new Set(["email", "birthDate", "gender", "nickname"]); // ช�
 const BASIC = new Set(["TEXT", "LONG_TEXT", "NUMBER", "MONEY", "DATE", "SELECT", "BOOLEAN"]);
 
 export default function NewMemberScreen() {
+  return (
+    <SameShop>
+      <NewMemberBody />
+    </SameShop>
+  );
+}
+
+function NewMemberBody() {
   const { sys } = useLocalSearchParams<{ sys?: string }>();
   const { c } = useTheme();
   const t = useMbT();
@@ -44,6 +53,13 @@ export default function NewMemberScreen() {
   const [factOk, setFactOk] = useState(true);
   const scroller = useRef<ScrollView>(null);
   const unitY = useRef(0);
+  const front = useRef(false); // จอนี้ยังอยู่ข้างหน้า (ไม่ถูกถอด/ไม่มีจออื่นทับ) — คำตอบที่มาช้าห้ามพาจออื่นไปที่สมาชิกใหม่
+  useFocusEffect(
+    useCallback(() => {
+      front.current = true;
+      return () => void (front.current = false);
+    }, []),
+  );
 
   useEffect(() => {
     if (!more || layout || !systemId) return;
@@ -119,6 +135,7 @@ export default function NewMemberScreen() {
         r = await memberApi.create(systemId, p.body, p.key);
       }
       if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
+      if (!front.current) return setPend(p); // ออกจากจอนี้ไปแล้ว: คงรายการไว้ กลับมาเห็น "ตรวจอีกครั้ง" (รหัสเดิม = ผลเดิม)
       pinClear(scope);
       setPend(null);
       setStuck(false);

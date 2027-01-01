@@ -189,12 +189,14 @@ export function useSubmit(onDone: () => void, onLate: (e: unknown) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const here = useRef(true);
+  const going = useRef(false); // แตะสองครั้งก่อนจอวาดใหม่ = คำสั่งเดียว
   useEffect(() => {
     here.current = true;
     return () => void (here.current = false);
   }, []);
   const run = async (send: () => Promise<unknown>, settled: (e?: unknown) => void) => {
-    if (busy) return;
+    if (going.current) return;
+    going.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -206,6 +208,7 @@ export function useSubmit(onDone: () => void, onLate: (e: unknown) => void) {
       if (here.current) setError(kbErrorText(e));
       else if (statusOf(e) !== 403) onLate(e); // 403 = แถบบอกเรื่องสิทธิ์ไปแล้ว
     }
+    going.current = false;
     if (here.current) setBusy(false);
   };
   return { busy, error, run };
@@ -219,7 +222,7 @@ export function ErrorLine({ text }: { text: string | null }) {
   ) : null;
 }
 
-export function NameStep({ title, initial: latest, placeholder, max, onSave, onBack, onDone, onLate }: { title: string; initial: string; placeholder: string; max: number; onSave: (text: string, key: string) => Promise<unknown>; onBack: () => void; onDone: () => void; onLate: (e: unknown) => void }) {
+export function NameStep({ title, initial: latest, placeholder, max, note, fresh = false, onSave, onBack, onDone, onLate }: { title: string; initial: string; placeholder: string; max: number; /** คำอธิบายใต้ช่อง */ note?: string; /** `initial` เป็นแค่ชื่อที่เสนอ (ของใหม่) — ไม่แก้ก็ส่ง */ fresh?: boolean; onSave: (text: string, key: string) => Promise<unknown>; onBack: () => void; onDone: () => void; onLate: (e: unknown) => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const pad = useSheetPad();
@@ -230,13 +233,14 @@ export function NameStep({ title, initial: latest, placeholder, max, onSave, onB
   const name = text.trim();
   const submit = () => {
     if (!name) return;
-    if (name === initial) return onDone(); // ไม่ได้แก้ = ไม่ส่ง
+    if (!fresh && name === initial) return onDone(); // ไม่ได้แก้ = ไม่ส่ง
     void run(() => onSave(name, attempt.keyFor(title, name)), (e = null) => attempt.settled(e));
   };
   return (
     <KeyboardFrame inSheet bottomInset={pad - 14}>
       <SubHead title={title} onBack={onBack} />
       <TextInput testID="kanban.board-menu.name" accessibilityLabel={title} value={text} onChangeText={setText} autoFocus maxLength={max} placeholder={placeholder} placeholderTextColor={c.placeholder} returnKeyType="done" onSubmitEditing={submit} style={[styles.field, { color: c.text, borderColor: c.accent }]} />
+      {note ? <Text style={[styles.nameNote, { color: c.textDim }]}>{note}</Text> : null}
       <ErrorLine text={error} />
       <CtaButton flat testID="kanban.board-menu.save" label={busy ? t("saving") : t("save")} disabled={!name || busy} onPress={submit} />
     </KeyboardFrame>
@@ -294,6 +298,7 @@ export function Ask({ title, note, error = null, yes, no, busy = false, lockBack
 const styles = StyleSheet.create({
   list: { flexGrow: 0, flexShrink: 1 },
   note: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingTop: 10 },
+  nameNote: { fontSize: 16, lineHeight: 23, paddingBottom: 14 },
   ask: { fontSize: 16, lineHeight: 23, paddingBottom: 18 },
   field: { borderWidth: 1.5, borderRadius: 16, height: 54, paddingHorizontal: 16, paddingVertical: 0, fontSize: 17, fontWeight: "600", marginBottom: 14 },
   err: { fontSize: 16, lineHeight: 22, paddingBottom: 12 },

@@ -3,12 +3,13 @@
 // 🔴 M2.1: ตัวช่วยภายใน (withTx / getSettings / balanceIn / applyDelta) ย้ายไป `./internal`
 //    เพราะ `lots.ts` (v2) ต้องใช้ตัวเดียวกัน และ v1 ในไฟล์นี้ก็ต้องเรียก v2 กลับ (สร้างล็อตให้ POS เดิม)
 //    ⇒ วางไว้ตรงกลางกันวงกลม · prisma ดิบเข้าผ่าน `./db` ที่เดียว (fitness F5.1)
-import type { Prisma } from "@prisma/client";
+import type { MemberStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { MemberActor } from "@/lib/modules/member/access";
 import { MemberNotFoundError } from "@/lib/modules/member/errors";
 import { lockMemberSettings } from "@/lib/modules/member/settings-lock";
 import { mayHandleValue } from "@/lib/modules/member/visibility";
+import { ciEquals, likeEscape } from "@/lib/core/ci-equals"; // AIGAP2 ◂
 import {
   addMonths,
   applyDelta,
@@ -393,6 +394,39 @@ export async function listPointCustomers(
   });
   return rows.map((c) => ({ ...c, memberCode: c.memberCode ?? "" }));
 }
+
+// AIGAP2 ▸ หาสมาชิกด้วยตัวระบุเดียว ค้นตรงในฐาน (listPointCustomers/listRewardCustomers เป็นรายการ 200 คนล่าสุดสำหรับ dropdown —
+//   ร้านที่มีเกินนั้น คนเก่าถูกมองไม่เห็นและชื่อซ้ำไม่ถูกจับ ⇒ แต้มลงผิดคน) · ขอบเขตเดียวกัน: ระบบสมาชิกที่ผูก unit เดียวกัน ·
+//   บัญชีที่ใช้ไม่ได้แล้ว (MERGED = ถูกรวมเข้ากับอีกคน · CLOSED = ปิด/ลบข้อมูลตาม PDPA) ไม่เป็นตัวเลือก — แต้มที่ลงตรงนั้นไม่มีใครใช้ได้
+//     (นิยาม "สมาชิกที่ยังใช้อยู่" ของโมดูลสมาชิก: member/service.ts followPartyMerge · staff-notes.ts) · SUSPENDED ยังปรับได้เหมือนหน้าเว็บ ·
+//     หาด้วย `customerId` = คืนแถวนั้นพร้อม `status` ให้ผู้เรียกบอกเหตุ (ไม่ตามไป mergedIntoId)
+//   รหัส = ตรงทุกตัวอักษรไม่สนตัวพิมพ์ · เบอร์/ชื่อ = มีคำนี้ · คืนไม่เกิน MEMBER_MATCH_MAX + 1 แถว (เกิน = ผู้เรียกให้ระบุให้ชัด)
+export type MemberKey = { customerId: string } | { memberCode: string } | { phone: string } | { name: string };
+export type MemberMatch = { id: string; name: string | null; memberCode: string; phone: string | null; memberSystemId: string | null; status: MemberStatus };
+export const MEMBER_MATCH_MAX = 500;
+export async function matchCustomers(tenantId: string, memberSystemIds: string[], key: MemberKey): Promise<MemberMatch[]> {
+  if (memberSystemIds.length === 0) return [];
+  const where: Prisma.CustomerWhereInput =
+    "customerId" in key ? { id: key.customerId }
+    : "memberCode" in key ? { memberCode: ciEquals(key.memberCode) }
+    : "phone" in key ? { phone: { contains: likeEscape(key.phone) } }
+    : { name: { contains: likeEscape(key.name) } };
+  const rows = await prisma.customer.findMany({
+    where: { tenantId, memberSystemId: { in: memberSystemIds }, ...("customerId" in key ? {} : { status: { notIn: ["MERGED", "CLOSED"] } }), ...where },
+    orderBy: { createdAt: "desc" },
+    take: MEMBER_MATCH_MAX + 1,
+    select: { id: true, name: true, memberCode: true, phone: true, memberSystemId: true, status: true },
+  });
+  return rows.map((c) => ({ ...c, memberCode: c.memberCode ?? "" }));
+}
+/** สมาชิกที่ปรับแต้มในระบบแต้มนี้ได้ (ขอบเขตเดียวกับ listPointCustomers) — null = ยังไม่มีระบบสมาชิกที่เชื่อม */
+export async function findPointCustomers(tenantId: string, pointSystemId: string, key: MemberKey): Promise<MemberMatch[] | null> {
+  const units = await prisma.appSystemUnit.findMany({ where: { tenantId, systemId: pointSystemId }, select: { unitId: true } });
+  const links = await prisma.appSystemUnit.findMany({ where: { tenantId, type: "MEMBER", unitId: { in: units.map((u) => u.unitId) } }, select: { systemId: true } });
+  const ids = [...new Set(links.map((l) => l.systemId))];
+  return ids.length === 0 ? null : matchCustomers(tenantId, ids, key);
+}
+// ◂ AIGAP2
 
 // รวมแต้มของลูกค้า จากระบบแต้มที่ผูกกับ unit เดียวกับระบบสมาชิกของลูกค้า
 export type CustomerLedgerRow = {

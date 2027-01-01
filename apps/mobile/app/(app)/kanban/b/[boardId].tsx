@@ -15,10 +15,11 @@ import { BoardCanvas } from "@/src/features/kanban/BoardCanvas";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel } from "@/src/features/kanban/CardPanel";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
+import { useCardTemplates } from "@/src/features/kanban/cardTemplates";
 import { isShut } from "@/src/features/kanban/gate";
 import { boardsTab } from "@/src/features/kanban/homeTab";
 import { canColumns } from "@/src/features/kanban/menus";
-import { locate } from "@/src/features/kanban/model";
+import { isGhost, locate } from "@/src/features/kanban/model";
 import { fabShown } from "@/src/features/kanban/panel";
 import { AddCardSheet, MoveSheet, UndoBar } from "@/src/features/kanban/sheets";
 import { SHELVED_BAR, ShelfBars, ShelvedNote } from "@/src/features/kanban/Shelved";
@@ -104,6 +105,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
   // สิทธิ์จากคำตอบของ boards.get เท่านั้น (ห้ามใช้ ping) + ปิดเองเมื่อเซิร์ฟเวอร์ตอบ 403 (boardStore) · เซิร์ฟเวอร์ตรวจซ้ำทุกคำสั่ง
   const canMove = !!data?.can.move && !gone;
   const canCreate = !!data?.can.create && !gone;
+  const templates = useCardTemplates({ tenantId, systemId: data ? b.systemId : null, boardId, on: canCreate });
   const columns = data?.columns ?? [];
   const movingAt = canMove && moving ? locate(columns, moving) : null;
   const addCol = !canCreate ? null : columns.find((x) => x.id === addTo) ?? null;
@@ -113,6 +115,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
   const bottomPad = canCreate ? LIST_PAD : 24;
 
   const open = (id: string) => {
+    if (isGhost(id)) return; // กำลังสร้างจากแม่แบบ ยังไม่มีใบจริงให้เปิด
     if (!wide) {
       router.push({ pathname: "/kanban/c/[cardId]", params: { cardId: id, ...(b.systemId ? { sys: b.systemId } : {}) } });
       return;
@@ -182,7 +185,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
           cover={panel.cover}
           tail={panel.tail}
           onOpen={open}
-          onPick={setMoving}
+          onPick={(id) => (isGhost(id) ? undefined : setMoving(id))}
           onDrop={move} // op: cards.move
           setBusy={b.setBusy}
           onColumn={canColumns(data.manage) ? onColumn : undefined}
@@ -236,6 +239,8 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
         onClose={() => setAddTo(null)}
         onSubmit={b.addCard}
         onLateError={b.fail}
+        templates={templates}
+        onTemplate={b.fromTemplate}
       />
       {data && sameShop && !gone ? (
         <BoardSheets

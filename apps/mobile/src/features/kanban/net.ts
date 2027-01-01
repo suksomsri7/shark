@@ -1,4 +1,5 @@
 // กติกาเครือข่ายของบอร์ดงาน — ล้วน ไม่แตะ React/fetch (ข้อสอบ: apps/mobile/qc/kanban-k4-logic.mjs)
+import { FileError } from "./files";
 
 /** Android ของ React Native ไม่ตั้งเพดานเวลาให้คำขอเลย ⇒ ซ็อกเก็ตเงียบ = ค้างตลอดไป */
 export const CALL_MS = 15_000;
@@ -34,6 +35,7 @@ export const codeOf = (e: unknown): string => (typeof read(e).code === "string" 
 
 /** ไม่ได้คำตอบจากระบบจริง ๆ (เน็ตหลุด · หมดเวลา · ตัวกลางตอบแทนโดยไม่มีซองของเรา) ⇒ ไม่รู้ว่าทำไปแล้วหรือยัง — ส่งซ้ำด้วยคีย์เดิมได้ */
 export function unanswered(e: unknown): boolean {
+  if (e instanceof FileError) return false; // ตัวไฟล์มีปัญหา ยังไม่ได้ส่งอะไร
   const s = statusOf(e);
   return s === null || (codeOf(e) === "error" && !(s >= 400 && s < 500));
 }

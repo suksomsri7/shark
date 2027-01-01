@@ -1,7 +1,7 @@
 // กล่องตัวเลข (.kpi) และแถบเทียบจำนวน (.br) — จอสรุปของบอร์ด · ภาพรวมทุกบอร์ด
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { lateColors } from "./colors";
 import { List, Sec } from "./HomeBody";
 import type { Bar } from "./summary";
@@ -11,7 +11,7 @@ export function Kpis({ screen, items }: { screen: string; items: { id: string; n
   return (
     <View style={styles.kpis}>
       {items.map((x) => (
-        <View key={x.id} testID={`kanban.${screen}.kpi.${x.id}`} accessible accessibilityLabel={`${x.label} ${x.n}`} style={[styles.kpi, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+        <View key={x.id} testID={`kanban.${screen}.kpi.${x.id}`} accessible accessibilityLabel={`${x.label} ${x.n}`} style={[styles.kpi, { backgroundColor: c.box }]}>
           <Text style={[styles.n, { color: x.late && x.n ? lateColors(c).fg : c.text }]}>{x.n}</Text>
           <Text style={[styles.l, { color: c.textDim }]}>{x.label}</Text>
         </View>

@@ -20,6 +20,7 @@ import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
 import { WebMenuSheet } from "@/src/features/crm/WebMenu";
 import { AddFab, CrmTabs, LIST_PAD, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
+import { archiveNote, firmLine } from "@/src/features/crm/customers";
 import { useCustomers } from "@/src/features/crm/useCustomers";
 import { useHome, useTodayCount } from "@/src/features/crm/useHome";
 import { useBar } from "@/src/features/crm/useBar";
@@ -27,7 +28,7 @@ import { useEar } from "@/src/features/crm/useFront";
 import { useCall, useNav } from "@/src/features/crm/useNav";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import type { Firm, Person } from "@/src/features/crm/wire";
 
@@ -74,7 +75,8 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
   const { rows, view } = list;
   const searching = !!list.q.trim();
   const [pulling, setPulling] = useState(false);
-  const filterText = [t(list.mode), list.archived ? t("withArchived") : null].filter(Boolean).join(" · ");
+  const filterText = [t(list.mode), list.only ? t("archivedOnly") : list.archived ? t("withArchived") : null].filter(Boolean).join(" · ");
+  const seeing = archiveNote(list);
   const field = t(list.kind === "people" ? "searchCustomers" : "searchFirms");
   // มีแถวอยู่แล้วแต่คำขอล่าสุดล้ม: บอกเหนือรายการ (หน้าถัดไปล้ม = บอกท้ายรายการ)
   const failText = list.error ? (list.failed === "more" ? t("moreFailed", { why: list.error }) : t("refreshFailed", { why: list.error })) : null;
@@ -108,7 +110,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
         <View style={styles.state}>{h.error ? <LoadErrorView testID="crm.customers.load-error" fail={h.error} onRetry={h.retry} /> : <Loading testID="crm.customers.loading" />}</View>
       ) : (
         <>
-          <View style={[styles.search, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+          <View style={[styles.search, { backgroundColor: c.box }]}>
             <Icon name="search" size={20} color={c.textDim} />
             {/* op: contacts.list / companies.list (q) */}
             <TextInput testID="crm.customers.search" accessibilityLabel={field} value={list.q} onChangeText={list.setQ} autoCorrect={false} maxLength={100} placeholder={field} placeholderTextColor={c.textDim} style={[styles.input, { color: c.text }]} returnKeyType="search" />
@@ -120,9 +122,9 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
           </View>
           <View style={styles.filter}>
             {/* ป้าย = ของแถวที่แสดงอยู่ (เปลี่ยนเมื่อข้อมูลชุดใหม่ขึ้นจอ) */}
-            <Pressable testID="crm.customers.whose" onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whoseCustomers")} ${filterText}`} accessibilityState={{ busy: list.switching }} style={[styles.whose, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+            <Pressable testID="crm.customers.whose" onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whoseCustomers")} ${filterText}`} accessibilityState={{ busy: list.switching }} style={[styles.whose, { backgroundColor: c.box }]}>
               <Text style={[styles.whoseT, { color: c.text }]} numberOfLines={1}>
-                {filterText}
+                {t(list.mode)}
               </Text>
               {list.switching ? <ActivityIndicator size="small" color={c.textDim} /> : <Icon name="chevron-down" size={18} />}
             </Pressable>
@@ -130,6 +132,11 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
               <CrmTabs testID="crm.customers.kind" inline value={list.kind} onChange={list.setKind} tabs={[{ key: "people", label: t("people") }, { key: "firms", label: t("firms") }]} />
             </View>
           </View>
+          {seeing ? (
+            <Text testID="crm.customers.archive-note" style={[styles.seeing, { color: c.textDim }]}>
+              {t(seeing)}
+            </Text>
+          ) : null}
           {view === "loading" ? (
             <View style={styles.state}>
               <Loading testID="crm.customers.loading" />
@@ -140,8 +147,8 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
             </View>
           ) : view === "empty" ? (
             <View testID="crm.customers.empty" style={[styles.state, styles.empty]}>
-              <Text style={[styles.emptyT, { color: c.text }]}>{searching ? t(list.kind === "people" ? "noneFound" : "noFirmFound") : t(list.kind === "people" ? "noPeople" : "noFirms")}</Text>
-              <Text style={[styles.emptyS, { color: c.textDim }]}>{searching ? t(list.canTeam && list.mode === "mine" ? "noneFoundSub" : "noneFoundTry") : t(list.kind === "people" ? "noPeopleSub" : "noFirmsSub")}</Text>
+              <Text style={[styles.emptyT, { color: c.text }]}>{searching ? t(list.kind === "people" ? "noneFound" : "noFirmFound") : list.only ? t("noArchived") : t(list.kind === "people" ? "noPeople" : "noFirms")}</Text>
+              <Text style={[styles.emptyS, { color: c.textDim }]}>{searching ? t(list.canTeam && list.mode === "mine" ? "noneFoundSub" : "noneFoundTry") : list.only ? t("noArchivedSub") : t(list.kind === "people" ? "noPeopleSub" : "noFirmsSub")}</Text>
             </View>
           ) : (
             <FlatList
@@ -166,7 +173,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
               ListHeaderComponent={list.failed === "first" ? failRow : null}
               ListFooterComponent={list.loadingMore ? <ActivityIndicator testID="crm.customers.more-loading" style={styles.more} color={c.textDim} /> : list.failed === "more" ? failRow : null}
               renderItem={({ item, index }) => {
-                const edge = { backgroundColor: c.surface, ...(index === 0 ? { borderTopLeftRadius: 20, borderTopRightRadius: 20 } : { borderTopWidth: 1, borderTopColor: c.divider }), ...(index === rows.length - 1 ? { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 } : null) };
+                const edge = { backgroundColor: c.box, ...(index === 0 ? { borderTopLeftRadius: 20, borderTopRightRadius: 20 } : { borderTopWidth: 1, borderTopColor: c.divider }), ...(index === rows.length - 1 ? { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 } : null) };
                 return list.kind === "people" ? <PersonRow p={item as Person} edge={edge} onOpen={openPerson} onCall={(p) => call(p.id, null, p.phone)} /> : <FirmRow f={item as Firm} edge={edge} onOpen={openFirm} />;
               }}
             />
@@ -200,14 +207,26 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
         <ChoiceRow
           testID="crm.customers.archived"
           label={t("withArchived")}
-          on={list.archived}
+          on={list.archived && !list.only}
           onPress={() => {
             setChoosing(false);
-            list.setArchived(!list.archived);
+            list.setArchived(!list.archived || list.only);
           }}
         />
+        {/* archivedOnly (C2b) · เซิร์ฟเวอร์รุ่นก่อนไม่รู้จัก = ไม่มีแถวนี้ */}
+        {list.modern ? (
+          <ChoiceRow
+            testID="crm.customers.archived-only"
+            label={t("archivedOnly")}
+            on={list.only}
+            onPress={() => {
+              setChoosing(false);
+              list.setOnly(!list.only);
+            }}
+          />
+        ) : null}
       </WhoseSheet>
-      <LeadSheets scope={h.home?.scope ?? null} who={who} adding={adding} onClose={() => setAdding(null)} onOpenContact={(id) => (setAdding(null), openPerson(id))} onOpenCompany={(id) => (setAdding(null), openFirm(id))} />
+      <LeadSheets scope={h.home?.scope ?? null} who={who} adding={adding} look={list.modern} onClose={() => setAdding(null)} onOpenContact={(id) => (setAdding(null), openPerson(id))} onOpenCompany={(id) => (setAdding(null), openFirm(id))} />
       {side.sheets}
       <WebMenuSheet open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? sys} onClose={() => setMenu(false)} />
     </View>
@@ -243,9 +262,9 @@ function PersonRow({ p, edge, onOpen, onCall }: { p: Person; edge: Edge; onOpen:
 function FirmRow({ f, edge, onOpen }: { f: Firm; edge: Edge; onOpen: (id: string) => void }) {
   const { c } = useTheme();
   const t = useCrmT();
-  const sub = [f.industry, f.archived ? t("archivedChip") : f.openDeals ? t("openDealsN", { n: f.openDeals }) : t("noDealYet")].filter(Boolean).join(" · ");
+  const { sub, value } = firmLine(f, t);
   return (
-    <Pressable testID={`crm.customers.firm.${f.id}`} onPress={() => onOpen(f.id)} accessibilityRole="button" accessibilityLabel={`${f.name} ${sub}`} style={[cardStyles.row, styles.row, styles.hit, edge]}>
+    <Pressable testID={`crm.customers.firm.${f.id}`} onPress={() => onOpen(f.id)} accessibilityRole="button" accessibilityLabel={[f.name, sub, value].filter(Boolean).join(" ")} style={[cardStyles.row, styles.row, styles.hit, edge]}>
       <Avatar name={f.name} />
       <View style={cardStyles.mid}>
         <Text style={[cardStyles.t, { color: c.text }]} numberOfLines={1}>
@@ -255,6 +274,8 @@ function FirmRow({ f, edge, onOpen }: { f: Firm; edge: Edge; onOpen: (id: string
           {sub}
         </Text>
       </View>
+      {/* ยอดจากเซิร์ฟเวอร์ (companies.list seen) */}
+      {value ? <Text style={[styles.amt, { color: c.text }]}>{value}</Text> : null}
     </Pressable>
   );
 }
@@ -271,6 +292,7 @@ const styles = StyleSheet.create({
   filter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingTop: 10, paddingHorizontal: 20, paddingBottom: 6 },
   whose: { flexShrink: 1, height: 44, borderRadius: 12, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 5 },
   whoseT: { flexShrink: 1, fontSize: 15, lineHeight: 21, fontWeight: "600" },
+  seeing: { fontSize: 14, lineHeight: 20, fontWeight: "600", paddingHorizontal: 24, paddingBottom: 4 },
   seg: { width: 168 },
   segEn: { width: 204 }, // "Companies" ยาวกว่า "บริษัท"
   fail: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 4, paddingBottom: 6 },
@@ -281,5 +303,6 @@ const styles = StyleSheet.create({
   listWide: { width: "100%", maxWidth: 720, alignSelf: "center" },
   more: { paddingVertical: 16 },
   row: { minHeight: 64, paddingVertical: 8, paddingLeft: 12, paddingRight: 10, gap: 6 },
+  amt: { fontSize: 17, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"], paddingRight: 4 },
   hit: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
 });

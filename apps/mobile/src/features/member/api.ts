@@ -172,6 +172,12 @@ async function call<T>(op: OpDef, o: CallOpts): Promise<T> {
 
 /** 403 = บัญชีนี้ยังไม่มีสิทธิ์ทำรายการนี้ (ไม่ใช่จอพัง) */
 export const isDenied = (e: unknown): boolean => e instanceof ApiError && e.status === 403;
+/** 403 เพราะคนนี้ไม่มีสิทธิ์ของคำสั่งนั้นจริง ๆ (403 มีเหตุอื่นด้วย — สองตัวล่าง) */
+export const isNoScope = (e: unknown): boolean => isDenied(e) && (e as ApiError).code === "scope_missing";
+/** 403 เพราะระบบใน X-Shark-System ไม่ใช่ของร้านที่ใช้งานอยู่ */
+export const isSysMismatch = (e: unknown): boolean => isDenied(e) && (e as ApiError).code === "system_mismatch";
+/** 403 ของด่านร้าน: ร้านถูกระงับ/ปิด · ถูกถอดจากร้าน (details ชี้ X-Tenant-Id) — ข้อความของเซิร์ฟเวอร์บอกเหตุ */
+export const isShopRefused = (e: unknown): boolean => isDenied(e) && e instanceof MemberApiError && e.code === "forbidden" && Array.isArray(e.details) && (e.details as { path?: unknown }[]).some((d) => d?.path === "X-Tenant-Id");
 /** 404 = ไม่พบ หรืออยู่นอกสาขาที่ดูแล (แยกไม่ออกโดยตั้งใจ) */
 export const isNotFound = (e: unknown): boolean => e instanceof ApiError && e.status === 404;
 /** ซ่อนแถว/ส่วนนั้นเงียบ ๆ ได้ (ไม่มีสิทธิ์ หรือคำสั่งนั้นยังไม่เปิดให้แอป) */
@@ -198,6 +204,7 @@ export function mbErrorText(e: unknown): string {
   if (e instanceof MemberApiError && e.hint === "pin_required") return mbTranslate(lang, "pinNeeded");
   if (e.status === 0) return mbTranslate(lang, "offline");
   if (e.status === 401) return mbTranslate(lang, "signedOut");
+  if (isShopRefused(e) || isSysMismatch(e)) return (lang === "en" ? (e as MemberApiError).messageEn : e.detail) ?? mbTranslate(lang, "denied");
   if (e.status === 403) return mbTranslate(lang, "denied");
   if (e.status === 404) return mbTranslate(lang, "notFound");
   if (e.status === 409 || e.status === 422 || e.status === 429) {

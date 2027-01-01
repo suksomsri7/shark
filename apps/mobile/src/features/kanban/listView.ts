@@ -6,7 +6,7 @@ import { groupOf, rowChip, type GroupKey } from "./home";
 import type { KbCard, KbColumn } from "./model";
 import { kbTranslate, type KbKey } from "./strings";
 
-export type GroupBy = "column" | "due" | "person";
+export type GroupBy = "column" | "due" | "person" | "none";
 export type SortBy = "due" | "board";
 export type ListOpts = { group: GroupBy; sort: SortBy; done: boolean };
 export const LIST_START: ListOpts = { group: "column", sort: "due", done: false };
@@ -30,9 +30,9 @@ function sorted(rows: Item[], sort: SortBy): Item[] {
   return [...rows].sort((a, b) => Number(!!a.card.completedAt) - Number(!!b.card.completedAt) || (at(a) === at(b) ? 0 : at(a) - at(b)));
 }
 
-export function listSections(cols: readonly KbColumn[], o: ListOpts, people: Readonly<Record<string, string>>, now: number, lang: CalLang): Section[] {
+export function listSections(cols: readonly KbColumn[], o: ListOpts, people: Readonly<Record<string, string>>, now: number, lang: CalLang, /** ใบที่ผ่านตัวกรอง (ไม่ส่ง = ไม่ได้กรอง) */ only?: ReadonlySet<string>): Section[] {
   const t = (k: KbKey) => kbTranslate(lang, k);
-  const all = sorted(cols.flatMap((col) => col.cards.map((card) => ({ card, col }))).filter((x) => o.done || !x.card.completedAt), o.sort);
+  const all = sorted(cols.flatMap((col) => col.cards.map((card) => ({ card, col }))).filter((x) => (o.done || !x.card.completedAt) && (!only || only.has(x.card.id))), o.sort);
   const nameOf = (x: Item) => (x.card.assigneeUserId ? (people[x.card.assigneeUserId] ?? "") : "");
   const rows = (l: Item[]): Section["rows"] =>
     l.map((x) => ({
@@ -42,6 +42,7 @@ export function listSections(cols: readonly KbColumn[], o: ListOpts, people: Rea
       chip: rowChip(x.card.dueAt, x.card.completedAt, now, lang),
       done: !!x.card.completedAt,
     }));
+  if (o.group === "none") return [{ key: "all", title: t("allTasks"), rows: rows(all) }];
   if (o.group === "column") return cols.map((c) => ({ key: c.id, title: c.name, rows: rows(all.filter((x) => x.col === c)) }));
   if (o.group === "due") {
     const open = all.filter((x) => !x.card.completedAt);

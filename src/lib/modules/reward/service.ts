@@ -196,6 +196,12 @@ export async function listRewardCustomers(
   return rows.map((c) => ({ ...c, memberCode: c.memberCode ?? "" }));
 }
 
+/** AIGAP2 ▸ สมาชิกที่แลกรางวัลในระบบนี้ได้ ค้นตรงในฐานด้วยตัวระบุเดียว (ขอบเขตเดียวกับ listRewardCustomers · ไม่จำกัด 200 คน) — null = ยังไม่มีระบบสมาชิกที่เชื่อม ◂ */
+export async function findRewardCustomers(tenantId: string, rewardSystemId: string, key: point.MemberKey): Promise<point.MemberMatch[] | null> {
+  const ids = await resolveMemberSystemIds(tenantId, rewardSystemId);
+  return ids.length === 0 ? null : point.matchCustomers(tenantId, ids, key);
+}
+
 export type RedemptionRow = {
   id: string;
   code: string;
