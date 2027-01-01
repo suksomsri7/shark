@@ -1,6 +1,7 @@
 // ขนาดช่องพิมพ์ของห้องแชททีม (B27 · team4.png จอ 4) — แชร์ให้ตัวโฮสต์ปุ่ม Lekaa (เลน wip/b27-fab · โหมด inline-with-composer)
 //   ช่องพิมพ์สูง 52 · ปุ่ม Lekaa สูง 52 (รวมวง) อยู่ขวาของช่องพิมพ์ แถวเดียวกัน · ช่องห่าง 10 ⇒ ช่องพิมพ์เว้นขวา 52 + 10 = 62 (+ ขอบจอ 20 = 82 จากขอบ)
 //   TODO(b27-fab): ตอน merge ให้โฮสต์อ่าน TEAM_COMPOSER (ความสูง/ระยะจากขอบล่าง) แล้ววางปุ่มในแถวเดียวกัน — จอนี้ไม่วาดปุ่มเอง
+import { FAB_PAD } from "@/src/components/ui/shell";
 import { spacing } from "@/src/theme/tokens";
 
 export const TEAM_COMPOSER_H = 52;
@@ -16,5 +17,5 @@ export const TEAM_COMPOSER = {
   rightInset: spacing.page + TEAM_COMPOSER_H + TEAM_FAB_GAP,
   bottom: TEAM_COMPOSER_BOTTOM,
 } as const;
-/** รายชื่อทีม: ปุ่ม Lekaa ลอยมุมขวาล่าง (team4.png จอ 1) — เว้นท้ายรายการไม่ให้แถวสุดท้ายโดนบัง */
-export const TEAM_LIST_FAB_CLEARANCE = 88;
+/** รายชื่อทีม: ปุ่ม + ลอยมุมขวาล่าง — เว้นท้ายรายการไม่ให้แถวสุดท้ายโดนบัง */
+export const TEAM_LIST_FAB_CLEARANCE = FAB_PAD;

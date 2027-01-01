@@ -8,12 +8,12 @@ import { shadow, useTheme } from "@/src/theme/index";
 import { type } from "@/src/theme/tokens";
 
 /** หัวจอ: ปุ่มกลับ (ไม่ใส่ = ไม่มี · `close` = ปุ่ม x ของแผงแท็บเล็ต) · ชื่อชิดซ้าย · ปุ่มขวา */
-export function MbTopBar({ title, wide, close, onBack, backLabel, right, testID }: { title: string; wide?: boolean; close?: boolean; onBack?: () => void; backLabel?: string; right?: ReactNode; testID: string }) {
+export function MbTopBar({ title, wide, close, onBack, lead, backLabel, right, testID }: { title: string; wide?: boolean; close?: boolean; onBack?: () => void; /** ซ้ายสุดแทนปุ่มกลับ (โทรศัพท์ หน้าแรก = ไอคอนกิจการ) */ lead?: ReactNode; backLabel?: string; right?: ReactNode; testID: string }) {
   const { c } = useTheme();
   return (
     <View style={[styles.top, wide && styles.topWide]}>
       <TopBar
-        left={onBack ? <IconBtn testID={`${testID}.${close ? "close" : "back"}`} icon={close ? "x" : "chevron-left"} label={backLabel} onPress={onBack} /> : <View />}
+        left={onBack ? <IconBtn testID={`${testID}.${close ? "close" : "back"}`} icon={close ? "x" : "chevron-left"} label={backLabel} onPress={onBack} /> : (lead ?? <View />)}
         center={
           <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide, wide && !onBack && styles.titleFlush, { color: c.text }]} numberOfLines={1}>
             {title}
@@ -22,16 +22,6 @@ export function MbTopBar({ title, wide, close, onBack, backLabel, right, testID 
         right={right}
       />
     </View>
-  );
-}
-
-/** ปุ่มเพิ่ม: วงกลม + อย่างเดียว ไม่มีคำบนปุ่ม (เจ้าของสั่ง 24 ธ.ค.) — โปรแกรมอ่านจออ่าน `label` · ขนาดเท่าปุ่ม + ของบอร์ดงาน */
-export function AddFab({ label, testID, onPress }: { label: string; testID: string; onPress: () => void }) {
-  const { c } = useTheme();
-  return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={[styles.fab, { backgroundColor: c.accent }, shadow(c.accentShadow)]}>
-      <Icon name="plus" size={28} color={c.onAccent} />
-    </Pressable>
   );
 }
 
@@ -300,7 +290,6 @@ const styles = StyleSheet.create({
   title: { alignSelf: "stretch", fontSize: 19, lineHeight: 26, fontWeight: "700" },
   titleFlush: { marginLeft: -40 }, // ไม่มีปุ่มกลับ (แท็บเล็ต): TopBar กลางยังเว้นที่ปุ่ม 44 — ดึงชื่อมาชิดแนวคอลัมน์
   titleWide: { fontSize: 22, lineHeight: 30 },
-  fab: { width: 60, height: 60, borderRadius: 30, alignItems: "center", justifyContent: "center" },
   avatar: { alignItems: "center", justifyContent: "center" },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingVertical: 10, paddingHorizontal: 16 },
   mid: { flex: 1, minWidth: 0 },
