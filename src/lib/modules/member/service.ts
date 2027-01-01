@@ -254,7 +254,7 @@ export async function updateCustomer(
   const consentPatch = (live: { marketingConsent: boolean }, granted: boolean | undefined): { marketingConsent?: boolean; consentAt?: Date | null } =>
     granted === undefined ? {} : !granted ? { marketingConsent: false, consentAt: null } : { marketingConsent: true, ...(live.marketingConsent ? {} : { consentAt: new Date() }) };
 
-  const changesKey = changesCustomerKey(existing, { phone });
+  const changesKey = (row: Customer) => changesCustomerKey(row, { phone: edited(row).phone });
   const stillMine = async (tx: Prisma.TransactionClient) => {
     if (!(await mayEdit(existing.memberSystemId, tx))) throw new Error("ไม่พบสมาชิกนี้"); // ถูกย้ายสาขาระหว่างรอ
   };

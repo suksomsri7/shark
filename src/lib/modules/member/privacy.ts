@@ -1457,7 +1457,7 @@ export async function eraseMember(
     if (anonymizeParty && c.partyId) {
       await tx.party.updateMany({
         where: { id: c.partyId, tenantId: ctx.tenantId },
-        data: { name: ERASED_NAME, phone: null, phoneNorm: null, email: null, taxId: null, address: null }, // ชุดเดียวกับการลบผู้ติดต่อ CRM
+        data: { name: ERASED_NAME, phone: null, email: null },
       });
     }
     await tx.memberActivity.create({

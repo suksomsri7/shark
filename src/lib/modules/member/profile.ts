@@ -1109,7 +1109,7 @@ async function mutate(
     async (tx) => {
       if (patch.status !== undefined) await assertStatusOpen(tx, ctx, customer.id, normalizeStatus(patch.status));
       await holdConsents(tx, ctx.tenantId, [customer.id]); // การลบข้อมูล/การรวมที่กำลังทำอยู่ต้องจบก่อน
-      const live = await lockWritable(tx, customer, changesCustomerKey(customer, patch.fields));
+      const live = await lockWritable(tx, customer, (row) => changesCustomerKey(row, patch.fields));
       // ถูกย้ายสาขาระหว่างรอ
       if (opts.gate !== "tags") assertEditable(actor, live);
       else if (!(await inOwnBranches(ctx, actor, live, tx))) throw new MemberNotFoundError(NOT_FOUND_MSG);

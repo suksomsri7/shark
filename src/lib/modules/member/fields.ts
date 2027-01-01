@@ -1625,7 +1625,8 @@ export async function setFieldValues(
     await retryTxConflict(() =>
       prisma.$transaction(async (t) => {
         await holdConsents(t, ctx.tenantId, [customerId]);
-        await lockWritable(t, customer, changesCustomerKey(customer, Object.fromEntries(changedWrites.filter((p) => p.field.isSystem).map((p) => [p.field.systemKey ?? p.field.key, p.value ?? null]))));
+        const columns = Object.fromEntries(changedWrites.filter((p) => p.field.isSystem).map((p) => [p.field.systemKey ?? p.field.key, p.value]));
+        await lockWritable(t, customer, (row) => changesCustomerKey(row, columns));
         await write(t);
       }, { timeout: 30_000, maxWait: 15_000 }),
     );

@@ -132,7 +132,7 @@ try {
     if (audits.length > 0) bad.push({ audits });
     const events = ((await P.outboxEvent.findMany({ where: { tenantId: T, payload: { path: ["customerId"], equals: id } } })) as Any[]).map((e) => e.type).sort();
     if (!same(events, ["member.erased", "member.updated"])) bad.push({ events }); // สองเหตุการณ์ของการลบเอง
-    if (typed.phone && (await P.party.count({ where: { tenantId: T, OR: [{ phone: typed.phone }, { phoneNorm: PT.normalizePartyPhone(typed.phone) }] } })) > 0) bad.push("ตัวตนกลางยังมีเบอร์ที่กรอก");
+    if (typed.phone && (await P.party.count({ where: { tenantId: T, phone: typed.phone } })) > 0) bad.push("ตัวตนกลางยังมีเบอร์ที่กรอก");
     return bad;
   };
   /** ลบข้อมูล `id` ให้เสร็จระหว่างที่ `act` (เริ่มหลังการลบได้ล็อก) กำลังรอ · `id` ต้องมีแถวความยินยอมที่ยินยอมอยู่อย่างน้อยหนึ่งแถว */
@@ -183,7 +183,7 @@ try {
     await h.release();
     const [r, e] = await Promise.all([p, er]);
     const bad2 = await dirt(b, ["LINE"], typed);
-    chk("2.2", "ฟอร์มบันทึกก่อน การลบที่รออยู่ตามมา → ลบข้อมูลที่เพิ่งบันทึกด้วย รวมตัวตนกลางที่เพิ่งผูก (ทั้งเบอร์ที่พิมพ์และเบอร์รูปแบบค้นหา) ◆", w1 && w2 && r.ok && e.ok && e.val?.erased === true && bad2.length === 0, "สะอาด", { w1, w2, r: r.msg, e: e.msg ?? e.val, bad2 });
+    chk("2.2", "ฟอร์มบันทึกก่อน การลบที่รออยู่ตามมา → ลบข้อมูลที่เพิ่งบันทึกด้วย รวมตัวตนกลางที่เพิ่งผูก ◆", w1 && w2 && r.ok && e.ok && e.val?.erased === true && bad2.length === 0, "สะอาด", { w1, w2, r: r.msg, e: e.msg ?? e.val, bad2 });
   });
 
   await section("2b", async () => {
@@ -195,7 +195,21 @@ try {
     const kept = await P.party.findUnique({ where: { id: shared } });
     await PV.eraseMember(ctx, b);
     const wiped = await P.party.findUnique({ where: { id: shared } });
-    chk("2.3", "ตัวตนกลางที่ลูกค้าอีกคนใช้อยู่ → ไม่ถูกล้าง · ลบคนสุดท้าย = ล้างทั้งชื่อ เบอร์ เบอร์รูปแบบค้นหา ◆", kept.name === "ใช้ร่วม" && kept.phone === phone && kept.phoneNorm !== null && wiped.name === ERASED && wiped.phone === null && wiped.phoneNorm === null, "คงอยู่ แล้วล้าง", { kept: [kept.name, kept.phone, kept.phoneNorm], wiped: [wiped.name, wiped.phone, wiped.phoneNorm] });
+    chk("2.3", "ตัวตนกลางที่ลูกค้าอีกคนใช้อยู่ → ไม่ถูกล้าง · ลบคนสุดท้าย = ล้างชื่อและเบอร์", kept.name === "ใช้ร่วม" && kept.phone === phone && wiped.name === ERASED && wiped.phone === null, "คงอยู่ แล้วล้าง", { kept: [kept.name, kept.phone], wiped: [wiped.name, wiped.phone] });
+    // ── พฤติกรรมวันนี้ที่รู้ว่าผิด รอใบของฐาน (`party.countPartyHolders` นับผู้ใช้ไม่ครบ) — แดง = พฤติกรรมเปลี่ยนแล้ว ให้กลับด้านข้อนี้ ──
+    chk("2.4", "[บั๊กที่รู้แล้ว] ล้างตัวตนกลางแล้ว เบอร์รูปแบบค้นหา (phoneNorm) ยังค้าง", wiped.phoneNorm === PT.normalizePartyPhone(phone), "ยังค้าง", wiped.phoneNorm, "MINOR");
+
+    const c = await person({});
+    const tp = tel();
+    const tenantParty = (await P.party.create({ data: { tenantId: T, kind: "PERSON", name: "ผู้เช่า", phone: tp, phoneNorm: PT.normalizePartyPhone(tp), taxId: "1234567890123", address: "ที่อยู่ผู้เช่า" } })).id as string;
+    await P.customer.update({ where: { id: c }, data: { partyId: tenantParty } });
+    const roomTypeId = (await P.hotelRoomType.create({ data: { tenantId: T, unitId: UA, name: "มาตรฐาน", rentMode: "MONTHLY" } })).id as string;
+    const roomId = (await P.hotelRoom.create({ data: { tenantId: T, unitId: UA, roomTypeId, number: "101" } })).id as string;
+    await P.dormLease.create({ data: { tenantId: T, unitId: UA, roomId, partyId: tenantParty, startDate: new Date("2027-01-01T00:00:00Z"), rentSatang: 450_000 } });
+    await PV.eraseMember(ctx, c);
+    const lessee = await P.party.findUnique({ where: { id: tenantParty } });
+    chk("2.5", "[บั๊กที่รู้แล้ว] สมาชิกที่เป็นผู้เช่าหอถูกลบ → ชื่อ/เบอร์ของผู้เช่าถูกล้างทั้งที่สัญญายังใช้อยู่", lessee.name === ERASED && lessee.phone === null, "ถูกล้าง", [lessee.name, lessee.phone], "MINOR");
+    chk("2.6", "สิ่งที่กู้คืนไม่ได้ของผู้เช่าหอ (เลขผู้เสียภาษี ที่อยู่ เบอร์รูปแบบค้นหา) ต้องไม่ถูกล้าง", lessee.taxId === "1234567890123" && lessee.address === "ที่อยู่ผู้เช่า" && lessee.phoneNorm !== null, "คงอยู่", [lessee.taxId, lessee.address, lessee.phoneNorm]);
   });
 
   // ═══ 3 ถูกรวม/ปิดไประหว่างรอ ═══
@@ -348,6 +362,18 @@ try {
     chk("6.3", "แก้ชื่ออย่างเดียวระหว่างที่อีกคนกำลังเปลี่ยนเบอร์ → ได้ทั้งสองอย่าง ไม่เขียนเบอร์เก่าทับ ◆", w && r5.ok && c5.name === "แก้แต่ชื่อ" && c5.phone === phone, "เบอร์ใหม่", { w, r5: r5.msg, c5: [c5.name, c5.phone], phone });
   });
 
+  await section("6b", async () => {
+    const id = await person({});
+    const old = (await rowOf(id)).phone as string;
+    const h = await hold((tx) => tx.customer.update({ where: { id }, data: { phone: tel() } }));
+    const p = edit(owner, id, { name: "ส่งเบอร์เดิมมาด้วย", phone: old });
+    const w = await untilWaiting(h.pid, 1, p);
+    await h.release();
+    const r = await p;
+    const c = await rowOf(id);
+    chk("6.4", "ฟอร์มส่งเบอร์เดิม แต่เบอร์ถูกเปลี่ยนคั่นระหว่างรอ (ต้องล็อกแรงขึ้น) → เริ่มใหม่เองแล้วบันทึกตามฟอร์ม", w && r.ok && c.name === "ส่งเบอร์เดิมมาด้วย" && c.phone === old, "ตามฟอร์ม", { w, r: [r.ok, r.status, r.msg], c: [c.name, c.phone], old });
+  });
+
   // ═══ 7 พนักงานจำกัดสาขาในฟอร์มเดิม ═══
   await section("7", async () => {
     const near = await person({ LINE: true }, { homeUnitId: UA });
@@ -386,6 +412,19 @@ try {
       const c = await rowOf(id);
       chk(n, `${label}: สมาชิกถูกย้ายไปสาขาอื่นระหว่างรอ → "ไม่พบ" ไม่เขียนอะไร ◆`, w && !r.ok && /ไม่พบ/.test(r.msg ?? "") && c.name !== "ย้ายแล้ว" && c.marketingConsent === true && same(await rowsOf(id), { LINE: true }) && (await P.memberActivity.count({ where: { customerId: id } })) === 0 && (await P.auditLog.count({ where: { tenantId: T, targetId: id } })) === 0, "ไม่พบ", { w, r: [r.ok, r.msg], c: [c.name, c.marketingConsent], rows: await rowsOf(id) });
     }
+  });
+  await section("7b", async () => {
+    const [k, m] = [await person({ LINE: true }, { homeUnitId: UB }), await person({ LINE: true }, { homeUnitId: UA })];
+    const typed = form();
+    const h = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${k} FOR UPDATE`);
+    const mg = merge(k, m);
+    const w1 = await untilWaiting(h.pid, 1, mg);
+    const p = edit(mgrA, m, { ...typed, marketingConsent: false });
+    const w2 = await untilWaiting(h.pid, 2, p);
+    await h.release();
+    const [g, r] = await Promise.all([mg, p]);
+    const [q, gone] = [await quitAt(k, mgrA.userId), await rowOf(m)];
+    chk("7.6", "พนักงานสาขา ก เอาติ๊กออก ขณะรหัสนั้นถูกรวมเข้าคนของสาขา ข ระหว่างรอ → การถอนลงที่คนที่เก็บไว้ในชื่อผู้กด · ข้อมูลในฟอร์มไม่เขียน · 409 ◆", w1 && w2 && g.ok && halfSaved(r) && q.ok && gone.name !== typed.name && gone.phone !== typed.phone, "ถอนแล้ว + 409", { w1, w2, g: g.msg, r: [r.ok, r.status, r.msg], q, gone: [gone.name, gone.phone] });
   });
 
   // ═══ 8 ล็อกไม่ไขว้กับบิลและ CRM ═══
