@@ -86,14 +86,14 @@ const reportsGet = defineCrmOp({
   test: "C3.8-S1.1",
   tool: { name: "crm_reports", hint: "Use for sales report questions: funnel, forecast, results per salesperson, lost reasons, lead sources or scores." },
   async handler({ actor, params, input }) {
-    return reports.getReport(crmCtxOf(actor), crmActorOf(actor), params.tab ?? "", {
+    return reports.withSafeStaffNames(params.tab ?? "", await reports.getReport(crmCtxOf(actor), crmActorOf(actor), params.tab ?? "", {
       from: input.from ?? null,
       to: input.to ?? null,
       teamId: input.teamId ?? null,
       pipelineId: input.pipelineId ?? null,
       ownerUserId: input.ownerUserId ?? null,
       ...(input.groupBy ? { groupBy: input.groupBy } : {}),
-    });
+    }));
   },
 });
 

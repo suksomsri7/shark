@@ -22,9 +22,9 @@ export function mergeTimeline(acts: readonly Act[], moves: readonly StageMove[],
   return [...rows, ...seen.map((move): Entry => ({ kind: "stage", id: move.id, at: move.at, move }))].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
-type Page = { items: Act[]; next: string | null };
+type Page = { items: Act[]; next: string | null; /** เซิร์ฟเวอร์ตอบ 404 เองเมื่อมองไม่เห็น */ told?: true };
 type Ask = { q: string; cursor?: string };
-/** หน้าของแถบเวลา — คำสั่งกิจกรรมตอบ "ว่าง" ทั้งที่ลูกค้าคนนั้นมองไม่เห็น ⇒ ว่างตั้งแต่หน้าแรก = ถามตัวลูกค้าหนึ่งครั้ง (รู้แล้วไม่ถามอีก)
+/** หน้าของแถบเวลา — มองไม่เห็น = เซิร์ฟเวอร์ตอบ 404 (`told`) · รุ่นก่อนตอบ "ว่าง" ⇒ ว่างตั้งแต่หน้าแรก = ถามตัวลูกค้าหนึ่งครั้ง (รู้แล้วไม่ถามอีก)
  *  `open` = เปิดในระบบ CRM ที่ถูกตัว (โยน 404 ข้างใน = ไประบบถัดไป) · `sees` null = เจ้าของแถบรู้จากที่อื่นแล้ว (ดีลใช้ผล deals.get ดู timelineView) */
 export function timelineFetch<S>(o: { open(go: (s: S) => Promise<Page>): Promise<Page>; list(s: S, a: Ask, signal: AbortSignal): Promise<Page>; sees: ((s: S, signal: AbortSignal) => Promise<boolean>) | null; notSeen(): Error }) {
   let known = !o.sees;
@@ -32,7 +32,7 @@ export function timelineFetch<S>(o: { open(go: (s: S) => Promise<Page>): Promise
     const r = await o.open(async (s) => {
       const page = await o.list(s, a, signal);
       if (!known && !a.cursor) {
-        if (!page.items.length && !(await o.sees!(s, signal))) throw o.notSeen();
+        if (!page.told && !page.items.length && !(await o.sees!(s, signal))) throw o.notSeen();
         known = true;
       }
       return page;

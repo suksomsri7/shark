@@ -41,7 +41,8 @@ try {
   // ORACLE-EDIT ผู้คุม POS 17 ต.ค. (P3.9 B1-1.1 · R3 มติ 9): จุดขายต้องผูกระบบ POS (ด่าน R3 ของ pos_create_sale) — เดิมสร้างระบบโดยไม่ linkUnit
   const pb1Pos = await sys.createSystem(tid, "POS", "ขาย");
   await sys.linkUnit(tid, pb1Pos.id, shopUnit.id);
-  const sp = await props.createProposal(ctx, { conversationId: conv.id, kind: "pos_create_sale", summary: "เปิดบิล 150 บาท", payload: { lines: [{ name: "กาแฟ", qty: 1, unitPriceSatang: 15000 }], payType: "CASH" } });
+  // ORACLE-EDIT (AIGAP2 รอบ 8 · A): งานเงิน/แต้มต้องมีรหัสแถวที่เซิร์ฟเวอร์ตรึงตอนเสนอ (unitId)
+  const sp = await props.createProposal(ctx, { conversationId: conv.id, kind: "pos_create_sale", summary: "เปิดบิล 150 บาท", payload: { unitId: shopUnit.id, lines: [{ name: "กาแฟ", qty: 1, unitPriceSatang: 15000 }], payType: "CASH" } });
   const sx = await props.executeProposal(OWNER, ctx, sp.id);
   const sale = await prisma.posSale.findFirst({ where: { tenantId: tid, status: "PAID" } });
   chk("B1-1.1", "pos_create_sale → PosSale PAID 150 บาทเกิดจริง + idempotencyKey ai-<proposalId>", sx?.ok === true && sale?.grandTotalSatang === 15000 && sale?.idempotencyKey === `ai-${sp.id}`);
@@ -88,7 +89,7 @@ try {
   const sctx = { tenantId: tid, unitId: shopUnit.id };
   const prod = await shopSvc.createProduct(sctx, { name: "เสื้อ", priceSatang: 20000 });
   const order = await shopSvc.createOrder(sctx, { customerName: "ลูกค้าเว็บ", customerPhone: "1", lines: [{ productId: prod.id, qty: 1 }] });
-  const op = await props.createProposal(ctx, { conversationId: conv.id, kind: "shop_confirm_order", summary: "ยืนยันรับเงินออเดอร์", payload: { orderCode: order.code } });
+  const op = await props.createProposal(ctx, { conversationId: conv.id, kind: "shop_confirm_order", summary: "ยืนยันรับเงินออเดอร์", payload: { orderCode: order.code, unitId: shopUnit.id } }); // ORACLE-EDIT (AIGAP2 รอบ 8 · A): งานเงิน/แต้มต้องมีรหัสแถวที่เซิร์ฟเวอร์ตรึงตอนเสนอ (unitId)
   const ox = await props.executeProposal(OWNER, ctx, op.id);
   chk("B1-5.1", "shop_confirm_order → ออเดอร์ PAID + เส้นเงินเดิน (PosSale ecom)", ox?.ok === true && (await prisma.shopOrder.findUnique({ where: { id: order.id } }))?.status === "PAID" && (await prisma.posSale.count({ where: { tenantId: tid, idempotencyKey: `ecom-${order.id}` } })) === 1);
 

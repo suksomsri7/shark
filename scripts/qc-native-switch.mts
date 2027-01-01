@@ -581,7 +581,7 @@ try {
           /sys=\{one\(params\.sys\) \|\| null\}/.test(cust) && /useHome\(tenantId, sys\)/.test(cust),
           /openIn\(/.test(src(`${F}/useDeals.ts`)),
           tab(home, "today") && tab(deals, "deals") && tab(cust, "customers"),
-          /useOpenAsWeb\(systemId\)/.test(src(`${F}/WebMenu.tsx`)),
+          /useOpenAsWeb\(systemId(?:, sub)?\)/.test(src(`${F}/WebMenu.tsx`)),
         ];
         const old = ["index", "tasks", "call-log", "scan-card"].filter((x) => !existsSync(`apps/mobile/app/(app)/crm/${x}.tsx`));
         const go = [M.nativeRoute(row({ code: "CRM", native: true })), M.nativeRoute(row({ code: "CRM" }))];

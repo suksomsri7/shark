@@ -3,7 +3,7 @@
 const S = "sys=crm1";
 const TAB = { w: 1024, h: 768, dsf: 1.5 };
 const LOOK = [["", {}], ["-dark", { dark: true }], ["-en", { lang: "en" }]];
-const AI = /AI|เลขา|Lekha|สแกน|นามบัตร|scan/i;
+const AI = /\bAI\b|เลขา|Lekha|สแกน|นามบัตร|\bscan/i; // C6: เดิม /AI|…|scan/i จับ "Email" (ai) ของแถวเมนูหน้าเว็บใหม่ — ใช้ขอบคำ
 const TABS = [["today", "/crm/n", "crm.today.menu", "crm.today.search", "crm.today.add"], ["deals", "/crm/n/deals", "crm.deals.menu", "crm.deals.search", "crm.deals.add"], ["customers", "/crm/n/customers", "crm.customers.menu", "crm.customers.search-all", "crm.customers.add"]];
 const count = (h, id) => h.page.evaluate((s) => [...document.querySelectorAll(`[data-testid="${s}"]`)].filter((e) => e.getClientRects().length).length, id);
 const dimClick = (h) => h.page.evaluate(() => document.querySelector('[data-testid="crm.deals.menu-sheet-dim"]').click());

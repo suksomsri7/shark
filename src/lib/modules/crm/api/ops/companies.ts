@@ -101,10 +101,10 @@ const create = defineCrmOp({
   path: "/companies",
   kind: "write",
   action: "crm.company.create",
-  summary: "Create a company. The same tax id as an existing company creates nothing and returns that company (created: false, duplicateOf). Without a tax id, a company with the same e-mail domain or a very similar name does not stop the creation: created: true with candidates (id, name, reason; only companies the caller can see). Send force: false to look first: when there are candidates nothing is saved and the answer is created: false with companyId null. A same-tax-id company the caller cannot see is refused (409 duplicate) without any detail of it.",
+  summary: "Create a company. The same tax id as an existing company creates nothing and returns that company (created: false, duplicateOf). Without a tax id, a company with the same e-mail domain or a very similar name does not stop the creation: created: true with candidates (id, name, reason; only companies the caller can see). Send force: false to look first: when there are candidates nothing is saved and the answer is created: false with companyId null. That is a similar-name warning, not a duplicate guard: requests sent at the same time, or a similar company the caller cannot see, can still end in two companies. A same-tax-id company the caller cannot see is refused (409 duplicate) without any detail of it.",
   label: "เพิ่มบริษัท",
   input: z.object({ name: text(200).min(1), ...body, ownerUserId: optId, teamId: optId, parentCompanyId: optId, force: z.boolean().optional() }).strict(),
-  tool: { name: "crm_create_company", hint: "Use when the user wants to add a business customer; give the company name and the tax id if known." },
+  tool: { name: "crm_create_company", hint: "Use when the user wants to add a business customer; give the company name and the tax id if known. force: false only warns about similar names, it does not guarantee there is no duplicate." },
   test: "C1.10-X6.4",
   async handler({ actor, input: { force, ...input } }) {
     // AUDIT-CLASS X2: บริษัทใหม่ต้องลงในขอบเขตของคีย์ (ผู้ดูแล · ทีม — ตัวกรองทีมเดียว = ใช้ทีมนั้นให้)

@@ -30,7 +30,8 @@ export function useNav(sys: string | null) {
 }
 
 /** ปุ่มโทรทุกปุ่มของโซน: จำสายไว้ (callStore) แล้วเปิดหน้าโทรของเครื่อง · ไม่ได้ = ข้อความในจอ
- *  🔴 ไม่ส่ง `known` = ขอเบอร์ตอนกด (op contacts.get หนึ่งคำขอ) ใช้แล้วทิ้ง — ห้ามเก็บเบอร์ลง state/ref และห้าม log */
+ *  `known` = เบอร์ที่มากับแถว/จอนั้นอยู่แล้ว (wire.ts telOf)
+ *  🔴 ไม่ส่ง `known` = ขอเบอร์ตอนกด (op contacts.get หนึ่งคำขอ) ใช้แล้วทิ้ง — ห้ามเก็บเบอร์ที่ขอมาลง state/ref · ห้าม log และห้ามเก็บเบอร์ลงที่เก็บถาวรทุกกรณี */
 export function useCall(scope: Scope | null, warn: (text: string) => void) {
   const t = useCrmT();
   const front = useFront();
