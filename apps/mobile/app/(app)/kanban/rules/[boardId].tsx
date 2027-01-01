@@ -132,7 +132,7 @@ function RulesPage({ boardId, boardName, sys, tenantId, header, onBack, onBlock 
   useLateFails(tenantId, ctl.say); // ผลล้มของสวิตช์/ลบที่ทิ้งไว้จากบอร์ดอื่น/จอก่อนหน้า
   return (
     <View style={styles.root}>
-      <KbFrame screen="rules" title={t("rulesTitle")} sys={sys} onBack={onBack} header={header} bar={ctl.bar} onCloseBar={ctl.closeBar} fab={fabShown({ canAdd: canWrite, panelOpen: false, wide, sheetOpen: !!openId || history }) ? <AddFab testID="kanban.rules.add" label={t("newRule")} wide={wide} onPress={() => openForm("new")} /> : null}>
+      <KbFrame screen="rules" title={t("rulesTitle")} sys={sys} onBack={onBack} header={header} bar={ctl.bar} onCloseBar={ctl.closeBar} fab={fabShown({ canAdd: canWrite, panelOpen: false, wide, sheetOpen: !!openId || history }) ? <AddFab testID="kanban.rules.add" label={t("newRule")} onPress={() => openForm("new")} /> : null}>
         {!rules ? (
           <View style={styles.state}>{ctl.error ? <KbLoadError testID="kanban.rules.load-error" fail={ctl.error} onRetry={() => void ctl.store.load()} /> : <Loading testID="kanban.rules.loading" />}</View>
         ) : (

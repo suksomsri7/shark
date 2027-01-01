@@ -32,7 +32,8 @@
 //   ⇒ ตัดมุมมอง ① + ตาราง/จัดลำดับออกทั้งหมด · เปิดแผ่นทุกทาง (แตะ/ลากแถบลง/open("switch")) = ② · ลำดับแถบบนที่บันทึกไว้ยังใช้ (navSystems) แต่ไม่มีที่จัดลำดับในแอปแล้ว
 //   ③ "catalog": ‹ กลับ ② · "ระบบของ <ชื่อ>" + เปิดอยู่ n จาก 24 · ตาราง 24 ระบบ (SystemCatalogGrid ← GET/POST secretary/systems/catalog)
 //     แตะระบบที่ปิด = เปิดทันที · แตะระบบที่เปิด = การ์ดยืนยันกลางแผ่น ④ (ปิด = เจ้าของเท่านั้น · ไม่ลบข้อมูล) · สำเร็จ + เป็นกิจการ active ⇒ โหลดแถบบนใหม่
-import { secretaryHomeNow } from "@/src/lib/own-ai";
+import { getOwnAi, secretaryHomeNow } from "@/src/lib/own-ai";
+import { webRoute } from "@/src/lib/native-systems";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BackHandler, Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { useRouter } from "expo-router";
@@ -322,6 +323,7 @@ function TopPanel({
   async function pick(id: string) {
     if (id === activeTenantId) {
       closeAll();
+      if (!getOwnAi()) router.navigate(webRoute("/app", String(Date.now()))); // ร้านที่ใช้อยู่ = หน้าหลักของร้าน (เปิด AI ของเรา = ปิดแผ่นอย่างเดียวแบบเดิม)
       return;
     }
     await switchTenant(id);
