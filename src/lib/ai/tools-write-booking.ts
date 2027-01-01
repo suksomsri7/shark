@@ -13,6 +13,7 @@ import { prisma } from "@/lib/core/db";
 import { evaluate } from "@/lib/core/rbac";
 import { apptUnitVisible, BOOKING_STATUS_FROM, BOOKING_STATUS_TH, closureStateOf, QUEUE_FROM, QUEUE_STATUS_TH, RESCHEDULE_NOTIFY_NOTE } from "./proposals-batch-b";
 import type { BatchBKind } from "./kind-tables";
+import { maskName } from "./mask-name"; // AIGAP2 ◂
 import type { AiTool, ToolCtx } from "./tools";
 import { bkkDateTime, hhmm, isDay, json, str, todayBkk, visibleUnitsOf } from "./tools-read-kit";
 import { NOT_ALLOWED, PROPOSAL_NOTE, proposeB, proposerMembership, proposerPasses, writeTool } from "./tools-write-kit";
@@ -73,7 +74,7 @@ const setStatus = writeTool(
     if (!BOOKING_STATUS_FROM[status].includes(appt.status)) {
       return json({ error: `นัดนี้อยู่ในสถานะ "${BOOKING_STATUS_TH[appt.status] ?? appt.status}" จึงเปลี่ยนเป็น "${BOOKING_STATUS_TH[status]}" ไม่ได้` });
     }
-    const summary = card`เปลี่ยนนัดของ ${appt.customerName} (${appt.service?.name ?? "บริการ"} ${bkkDateTime(appt.startAt)} · ${appt.unit.name}) จาก "${BOOKING_STATUS_TH[appt.status]}" เป็น "${BOOKING_STATUS_TH[status]}"`;
+    const summary = card`เปลี่ยนนัดของ ${maskName(appt.customerName)} (${appt.service?.name ?? "บริการ"} ${bkkDateTime(appt.startAt)} · ${appt.unit.name}) จาก "${BOOKING_STATUS_TH[appt.status]}" เป็น "${BOOKING_STATUS_TH[status]}"`;
     return proposeB(ctx, "booking_set_status", summary, { appointmentId: appt.id, unitId: appt.unitId, status, fromStatus: appt.status });
   },
 );
@@ -114,7 +115,7 @@ const reschedule = writeTool(
       if (!st) return json({ error: "ไม่พบผู้ให้บริการนี้ในสาขาของนัด" });
       staffName = st.name;
     }
-    const summary = card`เลื่อนนัดของ ${appt.customerName} (${appt.service?.name ?? "บริการ"} · ${appt.unit.name}) จาก ${bkkDateTime(appt.startAt)}${appt.staff?.name ? ` กับ ${appt.staff.name}` : ""} เป็น ${date} ${hhmm(startMin)}${staffName ? ` กับ ${staffName}` : ""} · ${RESCHEDULE_NOTIFY_NOTE}`;
+    const summary = card`เลื่อนนัดของ ${maskName(appt.customerName)} (${appt.service?.name ?? "บริการ"} · ${appt.unit.name}) จาก ${bkkDateTime(appt.startAt)}${appt.staff?.name ? ` กับ ${appt.staff.name}` : ""} เป็น ${date} ${hhmm(startMin)}${staffName ? ` กับ ${staffName}` : ""} · ${RESCHEDULE_NOTIFY_NOTE}`;
     return proposeB(ctx, "booking_reschedule", summary, {
       appointmentId: appt.id, unitId: appt.unitId, dateStr: date, startMin, ...(staffId ? { staffId } : {}), expectStartAt: appt.startAt.toISOString(), expectStaffId: appt.staffId,
     });
