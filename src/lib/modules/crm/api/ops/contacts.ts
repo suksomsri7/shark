@@ -117,7 +117,7 @@ const get = defineCrmOp({
   path: "/contacts/{id}",
   kind: "read",
   action: "crm.contact.read",
-  summary: "One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. member = the linked membership (memberCode, name, tierName, tierColor, points balance, status); null when there is no link or the caller may not read that member; missing = true when the linked member no longer exists, was closed or was merged. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged).",
+  summary: "One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. member = the linked membership: memberCode, name, tierName, tierColor (SLATE, BLUE, GREEN, AMBER, RED or PURPLE; null without a tier), points (the balance; 0 when the shop has no points system), status (ACTIVE or SUSPENDED) and phoneMasked. member is null when there is no link or the caller may not read that member. missing = true when the linked member no longer exists, was closed or was merged; every other member field except customerId and systemId is then null, and systemId is null too when the member record is gone. AI tool results leave out null fields, so a result without member means not linked or not readable by the asker, never proof that the person is not a member. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged).",
   label: "ผู้ติดต่อ 360",
   tool: { name: "crm_contact_360", hint: "Use after crm_search to read everything about one contact before answering." },
   test: "C1.10-X8.3",

@@ -81,6 +81,10 @@ try {
 
   const M = await mkMember({ tierDefId: tier.id });
   await P.pointBalance.create({ data: { tenantId: T, systemId: PT, customerId: M.id, balance: 1250 } });
+  // ความยินยอมจริงของสมาชิก — ไม่มีแถวนี้ การเทียบ "ผูกกับไม่ผูก" ในส่วนที่ 3 จะผ่านโดยไม่ได้พิสูจน์อะไร
+  const CONSENT_AT = new Date("2026-05-01T03:00:00.000Z");
+  await P.memberConsent.create({ data: { tenantId: T, customerId: M.id, channel: "LINE", granted: true, source: "CUSTOMER_SELF", grantedAt: CONSENT_AT } });
+  await P.memberConsent.create({ data: { tenantId: T, customerId: M.id, channel: "EMAIL", granted: false, source: "CUSTOMER_SELF", revokedAt: CONSENT_AT } });
   const C = await mkContact(M.id);
   const free = await mkContact(null);
 
@@ -108,18 +112,23 @@ try {
 
   // ════════════════════════════ 3 ไม่มีสิทธิ์อ่านสมาชิก = เหมือนไม่ผูก ════════════════════════════
   /**
-   * ธงสองตัวที่ระบบเดิมจงใจคงไว้ให้คนที่ไม่เห็นสมาชิก (ล็อกการแก้ความยินยอม · คำถามเจ้าของ Q4 ใน `consents.current`) — ไม่ใช่ของใบนี้
-   * ตัดออกก่อนเทียบเฉพาะสองช่องนี้ ที่เหลือต้องเท่ากันทั้งก้อน
+   * 🔴 ข้อยกเว้นสามช่องที่ระบบเดิมจงใจคงไว้ให้คนที่ไม่เห็นสมาชิก (คำถามเจ้าของ Q4 ใน `consents.current`) — ไม่ใช่ของใบนี้ และยังต่างจากไม่ผูกจริง:
+   *   1) `consent.memberLinked` 2) `viewerCan.setConsents` (ล็อกการแก้ความยินยอม) 3) `consent.channels[].granted` (ค่าของฝั่งสมาชิก · ใช้ตัดสินการส่ง)
+   * ตัดออกก่อนเทียบเฉพาะสามช่องนี้ ที่เหลือ (รวมที่มา/เวลาของความยินยอม) ต้องเท่ากันทั้งก้อนทุกไบต์ · ช่องที่ 3 มีข้อ C13-S3.granted คุมว่าต่างจริงแค่ไหน
    */
-  const bare = (d: Any) => { const x = structuredClone(d); delete x.consent?.memberLinked; delete x.viewerCan?.setConsents; return x; };
+  const bare = (d: Any) => { const x = structuredClone(d); delete x.consent?.memberLinked; delete x.viewerCan?.setConsents; for (const ch of x.consent?.channels ?? []) delete ch.granted; return x; };
   const leaks = (text: string, m: Any) => [m.id, m.memberCode, m.name, MEM, tier.name].filter((s) => text.includes(s));
   const gone = await mkMember(); const shut = await mkMember({ status: "CLOSED" });
   await P.customer.delete({ where: { id: gone.id } });
   {
     for (const [label, m] of [["ใช้งานอยู่", M], ["ถูกลบไปแล้ว", gone], ["ปิดแล้ว", shut]] as [string, Any][]) {
       const c = await mkContact(m.id); const a = await app("blind", c); await link(c, null); const b = await app("blind", c);
-      chk(`C13-S3.${label}`, `ไม่มีสิทธิ์อ่านสมาชิก (สมาชิก${label}): ผูกกับไม่ผูกได้คำตอบเดียวกันทั้งก้อน · member null`, a.status === 200 && b.status === 200 && a.data.member === null && a.data.contact.memberCustomerId === null && same(JSON.stringify(bare(a.data)), JSON.stringify(bare(b.data))) && leaks(a.text, m).length === 0, { a: mem(a), b: mem(b), leaks: leaks(a.text, m) });
+      chk(`C13-S3.${label}`, `ไม่มีสิทธิ์อ่านสมาชิก (สมาชิก${label}): ผูกกับไม่ผูกได้คำตอบเดียวกันทุกไบต์ นอกจากสามช่องที่ประกาศยกเว้น (Q4) · member null`, a.status === 200 && b.status === 200 && a.data.member === null && a.data.contact.memberCustomerId === null && same(JSON.stringify(bare(a.data)), JSON.stringify(bare(b.data))) && leaks(a.text, m).length === 0, { a: mem(a), b: mem(b), leaks: leaks(a.text, m) });
     }
+    const [r, full] = [await app("blind", C), await app("see", C)]; const ch = (x: Res, k: string) => x.data?.consent?.channels?.find((y: Any) => y.channel === k);
+    chk("C13-S3.granted", "ข้อยกเว้นที่สามเป็นของจริง: คนไม่มีสิทธิ์เห็นแค่ granted ของช่องทาง ไม่เห็นที่มา/เวลา · ตัวเทียบ: คนมีสิทธิ์เห็นที่มาและเวลา",
+      r.status === 200 && ch(r, "LINE")?.granted === true && ch(r, "EMAIL")?.granted === false && r.data.consent.channels.every((y: Any) => y.source === null && y.at === null) && !r.text.includes(CONSENT_AT.toISOString())
+        && ch(full, "LINE")?.source === "CUSTOMER_SELF" && ch(full, "LINE").at === CONSENT_AT.toISOString(), { blind: r.data?.consent, see: full.data?.consent });
     const key = async (b: string) => { const k = await ak.createApiKey({ tenantId: T }, `${TAG} ${b}`, { scopes: expandBundles([b]), systemId: SYS, createdById: who.owner!.id }); KEY_IDS.push(k.id); return k.rawKey as string; };
     for (const b of ["crm.readonly", "crm.admin"]) { const r = await rest(await key(b), C); chk(`C13-S3.${b}`, `คีย์ API ${b} (ไม่มีสิทธิ์ระบบสมาชิก): member null ไม่มีแต้ม/ระดับรั่ว`, r.status === 200 && r.data.member === null && r.data.contact.memberCustomerId === null && leaks(r.text, M).length === 0, mem(r)); }
   }
@@ -138,6 +147,8 @@ try {
       const r = await app("see", await mkContact(m.id));
       chk(`C13-S5.${label}`, `สมาชิก${label}: missing true · ช่องอื่น null · systemId ${systemId ? "ของระบบสมาชิก" : "null (ไม่เหลือแถวให้รู้)"}`, r.status === 200 && same(r.data.member, { customerId: m.id, systemId, ...NONE }), mem(r));
     }
+    const br = await app("br", await mkContact(gone.id));
+    chk("C13-S5.br", "พนักงานจำกัดสาขา × สมาชิกที่แถวถูกลบ (ไม่เหลืออะไรให้ตรวจสาขา): member null ไม่ใช่ missing · ไม่มีรหัสสมาชิกในคำตอบ", br.status === 200 && br.data.member === null && br.data.contact.memberCustomerId === null && !br.text.includes(gone.id), mem(br));
     const o = await app("owner", free);
     chk("C13-S5.4", "ผู้ติดต่อที่ไม่ผูกสมาชิก: member null แม้เป็นเจ้าของร้าน", o.status === 200 && o.data.member === null && o.data.contact.memberCustomerId === null, mem(o));
   }

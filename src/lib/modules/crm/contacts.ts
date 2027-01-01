@@ -1627,7 +1627,7 @@ async function getContact360In(ctx: ContactsCtx, actor: MemberActor, id: string)
   let member: Contact360["member"] = null;
   let memberSeen = false;
   if (row.memberCustomerId) {
-    // native C13 ▸ ผูกไว้แต่ไม่มีสมาชิกที่ใช้งานได้แล้ว (เฉพาะผู้ดูที่มีสิทธิ์อ่านสมาชิก) ◂
+    // native C13 ▸ ผูกไว้แต่ไม่มีสมาชิกที่ใช้งานได้แล้ว (เฉพาะผู้ดูที่เห็นสมาชิกคนนั้นได้) ◂
     const gone = (systemId: string | null): Contact360Member => ({ customerId: row.memberCustomerId!, systemId, memberCode: null, name: null, tierName: null, tierColor: null, points: null, status: null, phoneMasked: null, missing: true });
     const mf = await memberFacade();
     const sys = await consents.memberSystemOf(ctx.tenantId, row.memberCustomerId);
@@ -1642,7 +1642,8 @@ async function getContact360In(ctx: ContactsCtx, actor: MemberActor, id: string)
             ? gone(sys.systemId)
             : { customerId: b.id, systemId: sys.systemId, memberCode: b.memberCode || null, name: b.name || null, tierName: b.tier?.name ?? null, tierColor: b.tier?.color ?? null, points: b.points, status: b.status, phoneMasked: b.phoneMasked };
       }
-    } else if (mf.canReadMember(a)) {
+    } else if ((await mf.memberIdsVisibleTo(ctx.tenantId, a, [row.memberCustomerId])).has(row.memberCustomerId)) {
+      // native C13 ▸ ไม่เหลือแถวให้ตรวจสาขา ⇒ ผู้ดูที่ถูกจำกัดสาขาได้ null (เหมือนตอนแถวยังอยู่และเป็นของสาขาอื่น) · ผู้ที่เห็นทั้งร้าน = missing ◂
       memberSeen = true;
       member = gone(null);
     }
