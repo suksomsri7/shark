@@ -7,7 +7,7 @@ import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitche
 import { CalSheetHost } from "@/src/components/calendar/AddCalSheet";
 import { useSecretaryZone } from "@/src/api/secretary";
 import { useOwnAi } from "@/src/lib/own-ai";
-import { zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
+import { ZONE_HOMES, zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
 import { useTheme } from "@/src/theme/index";
 import { ThemedStatusBar } from "@/src/components/airy/ThemedStatusBar";
 
@@ -15,7 +15,7 @@ import { ThemedStatusBar } from "@/src/components/airy/ThemedStatusBar";
 export const unstable_settings = { initialRouteName: "index" };
 
 /** ปลายทางของเมนู: เปลี่ยนอยู่กับที่ ไม่สไลด์ ไม่ค้างใน stack (src/lib/zone-stack.ts) */
-const MENU = ["inbox", "calendar/index", "staff/index", "settings/index"];
+const MENU = ZONE_HOMES.secretary;
 const NONE: string[] = [];
 
 export default function SecretaryLayout() {

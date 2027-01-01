@@ -6,11 +6,14 @@ import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type St
 import Animated, { type AnimatedStyle } from "react-native-reanimated";
 import { useFocusEffect } from "expo-router";
 import { Glass, Icon, IconBtn, LoadError, Loading, PrimaryButton } from "@/src/components/airy";
-import { AddFab, Avatar, Empty, GhostButton, Heading, List, MbTopBar, Msg, Row } from "@/src/components/member/parts";
+import { Avatar, Empty, GhostButton, Heading, List, MbTopBar, Msg, Row } from "@/src/components/member/parts";
+import { AddFab } from "@/src/components/ui/Fab";
+import { FAB, FAB_GAP } from "@/src/components/ui/shell";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { getTenantId } from "@/src/lib/session";
 import { useTheme } from "@/src/theme/index";
+import { size } from "@/src/theme/tokens";
 import { isDenied, isHidden, isNoScope, isShopRefused, isSysMismatch, mbErrorText, memberApi, memberSystemId, type MemberRow } from "./api";
 import { useMbT } from "./strings";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
@@ -307,7 +310,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
           {selectedId ? <GhostButton testID="member.home.scan" label={t("scan")} onPress={() => void scan()} /> : <PrimaryButton testID="member.home.scan" label={t("scan")} onPress={() => void scan()} />}
         </View>
         {/* สมัครสมาชิกใหม่ · แผงรายละเอียดเปิดอยู่ (แท็บเล็ต) = ซ่อน */}
-        {selectedId ? null : <AddFab testID="member.home.new" label={t("newMember")} onPress={() => onNew(systemId)} />}
+        {selectedId ? null : <AddFab inline testID="member.home.new" label={t("newMember")} onPress={() => onNew(systemId)} />}
       </Animated.View>
       )}
       {CameraView ? (
@@ -343,7 +346,7 @@ const styles = StyleSheet.create({
   searchIn: { flex: 1, minWidth: 0, fontSize: 17, minHeight: 54 },
   clear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   plain: { fontSize: 16, lineHeight: 22, paddingHorizontal: 4 },
-  foot: { flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 },
+  foot: { flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 20, paddingRight: FAB_GAP, paddingTop: 8, paddingBottom: FAB_GAP - (size.btnH - FAB) / 2 }, // ปุ่ม + อยู่กลางแถวของปุ่มสแกน ⇒ ห่างขอบล่าง FAB_GAP พอดี
   menuWrap: { position: "absolute", zIndex: 5, alignItems: "flex-end", paddingRight: 16 },
   menuPhone: { top: 56, left: 0, right: 0 },
   menuWide: { top: 44 },

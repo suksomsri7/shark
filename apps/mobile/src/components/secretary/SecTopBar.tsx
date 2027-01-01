@@ -220,7 +220,7 @@ export function SecTopBar(props: SecTopBarProps) {
   const fadeL = box.x > 1;
   const fadeR = box.cw > box.w + 1 && box.x < box.cw - box.w - 1;
 
-  // โครงจอใหม่ 2B (โทรศัพท์ · ภาพร่าง shell-5): แถบล่าง — ตัวเปิด/ช่องที่เปิดอยู่/badge ชุดเดียวกับราง · ตั้งค่าเป็นช่องท้ายในแผ่น ⋯ · ไอคอนกิจการและ + อยู่ในแผ่นขาว (PhoneHead · PhoneFab)
+  // โครงจอใหม่ 2B (โทรศัพท์ · ภาพร่าง shell-5): แถบล่าง — ตัวเปิด/ช่องที่เปิดอยู่/badge ชุดเดียวกับราง · ตั้งค่าเป็นช่องท้ายในแผ่น ⋯ · ไอคอนกิจการและ + อยู่ในแผ่นขาว (PhoneHead · ui/Fab)
   if (phoneNav && !inPanel) {
     const settings: NavTile = { key: SETTINGS_KEY, code: "SETTINGS", label: t("sec.title.settings"), icon: "settings", fg: c.tab.fg, bg: c.box, badge: 0, href: "/secretary/settings" };
     return <PhoneNav testID={testID} tiles={[...tiles, settings]} activeKey={inSettings ? SETTINGS_KEY : activeKey} onOpen={(x) => openSystem(x.href, x.code)} badgeOf={badgeText} />;

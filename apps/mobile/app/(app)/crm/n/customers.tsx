@@ -179,7 +179,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
           )}
         </>
       )}
-      {h.home && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: choosing || menu || !!adding || side.sheetOpen }) ? <AddFab testID="crm.customers.add" label={t(list.kind === "people" ? "newLead" : "newCompany")} wide={wide} onPress={() => setAdding(list.kind === "people" ? "lead" : "company")} /> : null}
+      {h.home && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: choosing || menu || !!adding || side.sheetOpen }) ? <AddFab testID="crm.customers.add" label={t(list.kind === "people" ? "newLead" : "newCompany")} onPress={() => setAdding(list.kind === "people" ? "lead" : "company")} /> : null}
       <UndoBar screen="customers" bar={bar} onUndo={clear} onClose={close} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );

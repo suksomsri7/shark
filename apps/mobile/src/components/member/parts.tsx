@@ -25,16 +25,6 @@ export function MbTopBar({ title, wide, close, onBack, lead, backLabel, right, t
   );
 }
 
-/** ปุ่มเพิ่ม: วงกลม + อย่างเดียว ไม่มีคำบนปุ่ม (เจ้าของสั่ง 24 ธ.ค.) — โปรแกรมอ่านจออ่าน `label` · ขนาดเท่าปุ่ม + ของบอร์ดงาน */
-export function AddFab({ label, testID, onPress }: { label: string; testID: string; onPress: () => void }) {
-  const { c } = useTheme();
-  return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={[styles.fab, { backgroundColor: c.accent }, shadow(c.accentShadow)]}>
-      <Icon name="plus" size={28} color={c.onAccent} />
-    </Pressable>
-  );
-}
-
 export function Avatar({ name, size = 44 }: { name: string; size?: number }) {
   const { c } = useTheme();
   return (
@@ -300,7 +290,6 @@ const styles = StyleSheet.create({
   title: { alignSelf: "stretch", fontSize: 19, lineHeight: 26, fontWeight: "700" },
   titleFlush: { marginLeft: -40 }, // ไม่มีปุ่มกลับ (แท็บเล็ต): TopBar กลางยังเว้นที่ปุ่ม 44 — ดึงชื่อมาชิดแนวคอลัมน์
   titleWide: { fontSize: 22, lineHeight: 30 },
-  fab: { width: 60, height: 60, borderRadius: 30, alignItems: "center", justifyContent: "center" },
   avatar: { alignItems: "center", justifyContent: "center" },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingVertical: 10, paddingHorizontal: 16 },
   mid: { flex: 1, minWidth: 0 },

@@ -5,7 +5,7 @@
 import { Stack } from "expo-router";
 import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
 import { useSecretaryZone } from "@/src/api/secretary";
-import { zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
+import { ZONE_HOMES, zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
 import { CustomersThemeProvider, useTheme } from "@/src/theme/index";
 import { ThemedStatusBar } from "@/src/components/airy/ThemedStatusBar";
 
@@ -13,7 +13,7 @@ import { ThemedStatusBar } from "@/src/components/airy/ThemedStatusBar";
 export const unstable_settings = { initialRouteName: "index" };
 
 /** ปลายทางของเมนู: เปลี่ยนอยู่กับที่ ไม่สไลด์ ไม่ค้างใน stack (src/lib/zone-stack.ts) */
-const HOMES = ["index"];
+const HOMES = ZONE_HOMES.customers;
 
 export default function CustomersLayout() {
   const { c } = useTheme();

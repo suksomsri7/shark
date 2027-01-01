@@ -72,7 +72,7 @@ export function SettingsScreen({ boardId, sys, activeTenantId, screen, parts, ti
             <UndoBar stacked screen={screen} bar={ctl.bar} canUndo={false} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={0} />
           </ShelfBars>
         </View>
-        {canAdd && !(wide && add.hide) ? <AddFab testID={`kanban.${screen}.add`} label={add.label} wide={wide} onPress={add.press} /> : null}
+        {canAdd && !(wide && add.hide) ? <AddFab testID={`kanban.${screen}.add`} label={add.label} onPress={add.press} /> : null}
       </AiryScreen>
       {data && !gone ? sheet(ctl, data) : null}
     </View>

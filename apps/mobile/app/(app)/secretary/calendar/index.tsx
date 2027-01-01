@@ -17,7 +17,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Icon, LoadError, Loading, Segment } from "@/src/components/airy";
 import { useWideScreen } from "@/src/components/ui/page";
-import { BizDot, PHONE_FAB_PAD, PhoneFab } from "@/src/components/secretary/PhoneHead";
+import { BizDot } from "@/src/components/secretary/PhoneHead";
+import { AddFab } from "@/src/components/ui/Fab";
+import { FAB_PAD } from "@/src/components/ui/shell";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { AgendaRow } from "@/src/components/calendar/AgendaRow";
 import { WeekStrip } from "@/src/components/calendar/WeekStrip";
@@ -307,7 +309,7 @@ export default function CalendarScreen() {
   return (
     <AiryScreen testID="cal-screen" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
       <ScrollView
-        contentContainerStyle={[styles.page, { paddingBottom: (wide ? spacing.xxl : PHONE_FAB_PAD) + insets.bottom }]}
+        contentContainerStyle={[styles.page, { paddingBottom: (wide ? spacing.xxl : FAB_PAD) + insets.bottom }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
@@ -442,7 +444,7 @@ export default function CalendarScreen() {
           <RemindList onEdit={editItem} reloadKey={reloadKey} onAskDelete={(it, run) => setAsk({ it, run })} />
         )}
       </ScrollView>
-      {wide ? null : <PhoneFab testID="sec-top-new" label={t("cal.plus.cal")} onPress={() => sheet?.openAdd()} />}
+      {wide ? null : <AddFab testID="sec-top-new" label={t("cal.plus.cal")} onPress={() => sheet?.openAdd()} />}
       <ConfirmSheet
         testID="cal-rem-ask"
         visible={!!ask}

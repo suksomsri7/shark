@@ -18,7 +18,8 @@ import { AiryScreen, Icon, LoadError, Loading, Sheet } from "@/src/components/ai
 import { useWideScreen } from "@/src/components/ui/page";
 import { SplitView, splitListWidth } from "@/src/components/ui/split";
 import TeamRoomScreen from "../team/[id]/index";
-import { PhoneFab, PhoneHead } from "@/src/components/secretary/PhoneHead";
+import { PhoneHead } from "@/src/components/secretary/PhoneHead";
+import { AddFab } from "@/src/components/ui/Fab";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { ReceivedInvites } from "@/src/components/secretary/InviteRow";
 import { TeamRow } from "@/src/components/team/TeamRow";
@@ -286,7 +287,7 @@ export default function TeamListScreen() {
         />
       ) : list}
 
-      {data && !wide && !plusMenu ? <PhoneFab testID="team-plus" label={manage ? t("team.plus") : t("team.menu.group")} onPress={onPlus} /> : null}
+      {data && !wide && !plusMenu ? <AddFab testID="team-plus" label={manage ? t("team.plus") : t("team.menu.group")} onPress={onPlus} /> : null}
       {plusMenu ? (
         <View testID="team-plus-menu" style={StyleSheet.absoluteFill}>
           <Pressable testID="team-plus-menu-dim" accessibilityRole="button" accessibilityLabel={t("team.menu.close")} onPress={() => setPlusMenu(false)} style={[StyleSheet.absoluteFill, styles.dimFull, { backgroundColor: c.dim }]} />

@@ -179,7 +179,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
           <Text style={[styles.hintT, { color: c.textDim, backgroundColor: c.bg.base }]}>{t(wide ? "dragHintWide" : "dragHint")}</Text>
         </View>
       ) : data && !blank && cols.length && fabShown({ canAdd, panelOpen: side.isOpen, dragging, wide, sheetOpen }) ? (
-        <AddFab testID="crm.deals.add" label={t("addDeal")} wide={wide} onPress={add} />
+        <AddFab testID="crm.deals.add" label={t("addDeal")} onPress={add} />
       ) : null}
       {dragging ? null : <UndoBar screen="deals" bar={d.bar} onUndo={d.undo} onClose={d.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />}
     </>

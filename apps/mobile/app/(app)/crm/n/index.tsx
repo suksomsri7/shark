@@ -109,7 +109,7 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
       ) : (
         <Content ctl={ctl} open={side.open} wide={wide} />
       )}
-      {d && !empty && fabShown({ canAdd: d.canAdd, panelOpen: side.isOpen, wide, sheetOpen: adding || menu || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
+      {d && !empty && fabShown({ canAdd: d.canAdd, panelOpen: side.isOpen, wide, sheetOpen: adding || menu || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} onPress={() => setAdding(true)} /> : null}
       <UndoBar screen="today" bar={ctl.bar} onUndo={ctl.undo} onClose={ctl.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );

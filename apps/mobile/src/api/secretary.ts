@@ -962,6 +962,7 @@ const badgeListeners = new Set<() => void>();
 //   ทีม = team.invites (คำเชิญรอรับ · server นับเฉพาะ OWNER/MANAGER) + team.help (ห้องที่ถูกเรียกมาช่วย) + team.support (เรื่องช่วยเหลือที่ยังไม่อ่าน)
 //   สิทธิ์ดูแชทลูกค้า: เส้นนี้ไม่บอก (customers=0 ทั้ง "ไม่มีสิทธิ์" และ "อ่านหมด") ⇒ ไอคอนลูกค้าซ่อนจาก 403 ของ K1/K2/K3 เท่านั้น (ตั๋ว server: เพิ่มธงสิทธิ์ใน badges)
 let badgeSeq = 0;
+let badgeOwner = ""; // ผู้ใช้|ร้าน ของเลขชุดปัจจุบัน
 const nonNeg = (v: unknown) => Math.max(0, Math.floor(Number(v ?? 0) || 0));
 /** แปลงผล secretary/badges เป็นตัวเลข 3 โซน (pure · รูปเสีย = 0) */
 export function zoneCountsOf(r: Partial<ZoneBadgesRes> | null | undefined): ZoneCounts {
@@ -1025,7 +1026,9 @@ export function useSecretaryZone(): void {
   const userId = user?.id ?? null;
   useEffect(() => {
     resetSecretaryMe();
-    badges = ZERO;
+    const owner = `${userId ?? ""}|${activeTenantId ?? ""}`;
+    if (owner !== badgeOwner) badges = ZERO; // โซนใหม่ของร้านเดิมเพิ่งเปิดครั้งแรก = คงเลขไว้จนผลใหม่มา (ไม่กระพริบ/ไม่หายเมื่อโหลดพลาด)
+    badgeOwner = owner;
     badgeSeq++; // ผลของร้านเดิมที่ยังค้างอยู่ไม่ทับร้านใหม่
     badgeListeners.forEach((fn) => fn());
     setCustomersAccess(true);

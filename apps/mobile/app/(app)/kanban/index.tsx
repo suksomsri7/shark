@@ -176,7 +176,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
         </Animated.View>
       </ScrollView>
       {fabShown({ canAdd: cta, panelOpen: panel.open, wide, sheetOpen }) ? (
-        tab === "boards" ? <AddFab testID="kanban.boards.create" label={t("newBoard")} wide={wide} onPress={() => setMaking(true)} /> : <AddFab testID="kanban.home.add" label={t("quickAdd")} wide={wide} onPress={openAdd} />
+        tab === "boards" ? <AddFab testID="kanban.boards.create" label={t("newBoard")} onPress={() => setMaking(true)} /> : <AddFab testID="kanban.home.add" label={t("quickAdd")} onPress={openAdd} />
       ) : null}
       <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
         <ShelfBars ctl={shelf} bottom={cta ? TOAST_BOTTOM : CTA_BOTTOM} onOpen={openBoard}>

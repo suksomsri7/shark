@@ -13,7 +13,9 @@ import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput,
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Glass, Icon, LoadError, Loading, Note, PrimaryButton, Sheet } from "@/src/components/airy";
-import { PHONE_FAB_PAD, PhoneFab, PhoneHead } from "@/src/components/secretary/PhoneHead";
+import { PhoneHead } from "@/src/components/secretary/PhoneHead";
+import { AddFab } from "@/src/components/ui/Fab";
+import { FAB_PAD } from "@/src/components/ui/shell";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { CaseRow } from "@/src/components/secretary/CaseRow";
@@ -161,7 +163,7 @@ export default function SecretaryHelpScreen() {
       <ScrollView
         testID="help-list"
         style={styles.flex}
-        contentContainerStyle={[styles.page, !wide && { paddingBottom: PHONE_FAB_PAD }]}
+        contentContainerStyle={[styles.page, !wide && { paddingBottom: FAB_PAD }]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
@@ -220,7 +222,7 @@ export default function SecretaryHelpScreen() {
         {offline && list.length > 0 ? <Note style={styles.foot}>{t("help.offline")}</Note> : null}
       </ScrollView>
 
-      {wide ? null : <PhoneFab testID="sec-top-new" label={t("help.top.new")} onPress={() => setSheet(true)} />}
+      {wide ? null : <AddFab testID="sec-top-new" label={t("help.top.new")} onPress={() => setSheet(true)} />}
       <Sheet visible={sheet} onClose={() => setSheet(false)} testID="help-new" top={Platform.OS === "web" ? 110 : 90}>
         <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetPage}>
           <Text accessibilityRole="header" style={[styles.sh, { color: c.text }]}>
