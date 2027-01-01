@@ -162,6 +162,8 @@ type PosCreateSalePayload = {
   memberId?: string; // SEC S3a.1-R2 ▸ R-Z42 ◂
   lines: { name: string; qty: number; unitPriceSatang: number }[];
   payType: "CASH" | "TRANSFER" | "PROMPTPAY";
+  /** ยอดสุทธิที่การ์ดแสดง (เซิร์ฟเวอร์ตรึงตอนเสนอ · เฉพาะบิลที่ผูกสมาชิก) */
+  totalSatang?: number;
 };
 type BookingCreateApptPayload = {
   unitName?: string;
@@ -528,18 +530,14 @@ export async function executeProposal(
     : (await tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date() } })).count === 1;
   if (!claimed) return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
 
+  let note: string;
+  let before: unknown;
+  const out: DispatchOut = {}; // SEC S1.8 ▸ entity ของของที่สร้าง/แตะ (out-param · R-S1.8a) ◂
   try {
     // ส่ง m (คนกดยืนยัน) ให้ dispatch ด้วย — kind ที่ต้องใช้สิทธิ์ผู้กด (เช่น approval_decide) จะหยิบไปใช้
-    const out: DispatchOut = {}; // SEC S1.8 ▸ entity ของของที่สร้าง/แตะ (out-param · R-S1.8a) ◂
-    const before = await secSnapshotBefore(ctx.tenantId, row.kind, row.payload); // SEC S1.8 ◂
+    before = await secSnapshotBefore(ctx.tenantId, row.kind, row.payload); // SEC S1.8 ◂
     const act = () => dispatch(ctx.tenantId, row.id, row.kind as ProposalKind, row.payload, m, opts?.userId ?? null, out, { ackCodes: opts?.ackCodes });
-    const note = await (opts?.auto ? opts.auto.run(act) : act());
-    await tenantDb(ctx).aiProposal.update({ where: { id }, data: { resultNote: note } });
-    // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
-    const did = (s: string) => (out.awaitingApproval ? `ส่งขออนุมัติ (ยังไม่มีผล): ${s}` : s); // AIGAP2 ◂
-    await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: did(hrActionSummary(row.kind, summaryHead(row.summary))) /* HRAPI-10 ▸ งานของตัวพนักงานเอง: ไม่เก็บเหตุผล/ยอดเงิน ◂ */, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
-    await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: did(summaryHead(row.summary)), payload: row.payload }); // SEC S1.15 ◂
-    return why ? { ok: true, note, why } : { ok: true, note };
+    note = await (opts?.auto ? opts.auto.run(act) : act());
   } catch (e) {
     // ACC T7.6 ▸ op ตอบว่าต้องรับทราบคำเตือน (ยังไม่ได้เขียนอะไร) → ใบกลับเป็น PENDING + คำเตือนขึ้นการ์ด ให้คนติ๊กแล้วกดใหม่ ◂
     if (isFenceAckNeeded(e)) {
@@ -568,6 +566,23 @@ export async function executeProposal(
       data: { status: "FAILED", executedAt: null, resultNote: note },
     });
     return { ok: false, note };
+  }
+  // FOLLOW2 ▸ งานเกิดแล้ว (เงินอาจลงแล้ว): ตั้งแต่บรรทัดนี้ไม่มีอะไรทำให้ใบเป็น FAILED ได้ — ใบที่บอกว่าล้มทำให้คนสั่งซ้ำได้รายการที่สอง ◂
+  await saveResultNote(ctx, id, row.kind, note);
+  // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
+  const did = (s: string) => (out.awaitingApproval ? `ส่งขออนุมัติ (ยังไม่มีผล): ${s}` : s); // AIGAP2 ◂
+  await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: did(hrActionSummary(row.kind, summaryHead(row.summary))) /* HRAPI-10 ▸ งานของตัวพนักงานเอง: ไม่เก็บเหตุผล/ยอดเงิน ◂ */, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
+  await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: did(summaryHead(row.summary)), payload: row.payload }); // SEC S1.15 ◂
+  return why ? { ok: true, note, why } : { ok: true, note };
+}
+
+/** บันทึกผลของใบที่ทำสำเร็จ — ฐานสะดุด = ลองอีกครั้ง · ยังไม่ได้ = log แล้วปล่อยผ่าน (ใบเป็น EXECUTED ตั้งแต่ตอนจอง) */
+async function saveResultNote(ctx: Ctx, id: string, kind: string, note: string): Promise<void> {
+  const write = () => tenantDb(ctx).aiProposal.update({ where: { id }, data: { resultNote: note } });
+  try {
+    await write().catch(write);
+  } catch (e) {
+    await logOps("WARN", "ai", `ทำรายการสำเร็จแต่เขียนบันทึกผลของข้อเสนอไม่ได้ (${kind})`, { tenantId: ctx.tenantId, detail: `${id} ${String(e).slice(0, 300)}` }).catch(() => {});
   }
 }
 
@@ -1109,11 +1124,7 @@ async function dispatch(
     if (!system) throw new Error("ยังไม่ได้เปิดระบบขายหน้าร้าน (POS)");
     // resolve unit ที่ผูก POS ได้ (ทุก type) — หน่วยเดียวใช้เลย · หลายหน่วยไม่ระบุ = throw ไทย + รายชื่อ (เฉพาะที่คนกดเข้าได้ · AIGAP2)
     const unit = await confirmerUnit(tenantId, m, kind, payload);
-    const lines = (Array.isArray(p.lines) ? p.lines : []).map((l) => ({
-      name: String(l?.name ?? "").trim() || "รายการ",
-      qty: Math.round(Number(l?.qty)),
-      unitPriceSatang: Math.round(Number(l?.unitPriceSatang)),
-    }));
+    const lines = saleLinesOf(p.lines);
     if (lines.length === 0) throw new Error("ไม่มีรายการสินค้าในบิล");
     for (const l of lines) {
       if (!Number.isFinite(l.qty) || l.qty <= 0) throw new Error(`จำนวนของ "${l.name}" ต้องมากกว่า 0`);
@@ -1122,7 +1133,6 @@ async function dispatch(
     // POS P3.9 ▸ R3 มติ 9: ผู้กดยืนยันต้องใช้สาขานี้ได้ + สาขาผูกระบบ POS นี้ · บรรทัดที่ไม่ตรงชื่อ+ราคาแคตตาล็อก = ราคาเอง ⇒ ต้องมี pos.sale.priceOverride ◂
     if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะเปิดบิลได้");
     await assertLegacySaleAllowed({ tenantId, systemId: system.id, unitId: unit.id }, m, lines);
-    const grand = lines.reduce((s, l) => s + l.unitPriceSatang * l.qty, 0);
     let payType: PosPayType = "CASH";
     if (p.payType === "TRANSFER") payType = "TRANSFER";
     else if (p.payType === "PROMPTPAY") payType = "PROMPTPAY";
@@ -1130,22 +1140,35 @@ async function dispatch(
     const wantMember = typeof p.memberId === "string" ? p.memberId.trim() : "";
     const member = wantMember ? await saleMemberRow(tenantId, wantMember) : null;
     const unusable = wantMember ? await saleMemberProblem(tenantId, unit.id, member) : null; // AIGAP2 ▸ ถูกรวม/ปิด/พักใช้/คนละระบบสมาชิก = ไม่เปิดบิล (กติกาหน้าขาย) ◂
-    if (unusable) throw new Error(`${unusable} — สั่งใหม่โดยค้นสมาชิกอีกครั้ง`);
+    if (unusable) throw new Error(saleMemberRedo(unusable));
+    // FOLLOW2 ▸ createSale หักส่วนลดตามระดับของสมาชิกเอง ⇒ แถวชำระต้องเป็นยอดสุทธิ และต้องเท่ากับที่การ์ดแสดง ◂
+    const total = await saleTotal(tenantId, unit.id, member?.id ?? null, lines);
+    const changed = member ? saleTotalProblem(p, total) : null;
+    if (changed) throw new Error(changed);
     // สะพานสมาชิกให้แต้มเฉพาะสาขาที่เชื่อมระบบแต้ม (member-bridges.ts earnForSale) · 🔴 อ่านก่อนเปิดบิล: หลัง createSale เงินลงแล้ว อะไรที่โยนตรงนั้นทำให้ใบเป็น FAILED แล้วคนสั่งซ้ำได้บิลที่สอง
     const points = member ? ((await systemForUnit(tenantId, unit.id, "POINT")) ? "แต้มคิดตามอัตราของร้าน" : "สาขานี้ไม่ได้เชื่อมระบบแต้ม บิลนี้จึงไม่ได้แต้ม") : "";
-    await posSvc.createSale({
-      tenantId,
-      unitId: unit.id,
-      systemId: system.id,
-      sourceModule: "AI",
-      sourceId: proposalId,
-      idempotencyKey: `ai-${proposalId}`, // execute ซ้ำ = กันโดยธรรมชาติ
-      lines,
-      payMethods: [{ type: payType, amountSatang: grand }],
-      ...(member ? { memberId: member.id } : {}),
-    });
-    const baht = (grand / 100).toLocaleString("th-TH");
-    return `เปิดบิลขาย ${baht} บาท ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${maskName(member.name?.trim() || "สมาชิก")} (${points})` : ""}`;
+    const saleKey = `ai-${proposalId}`; // execute ซ้ำ = กันโดยธรรมชาติ
+    try {
+      await posSvc.createSale({
+        tenantId,
+        unitId: unit.id,
+        systemId: system.id,
+        sourceModule: "AI",
+        sourceId: proposalId,
+        idempotencyKey: saleKey,
+        lines,
+        payMethods: [{ type: payType, amountSatang: total.netSatang }],
+        ...(member ? { memberId: member.id } : {}),
+      });
+    } catch (e) {
+      // FOLLOW2 ▸ การเชื่อมต่อขาดตอนรอผล COMMIT = บิลอาจลงแล้ว: ค้นด้วยคีย์ของใบก่อนบอกว่าล้ม · ค้นไม่ได้ = ไม่ทราบผล (คนต้องดูบิลจริงก่อนสั่งใหม่) ◂
+      const landed = await posSvc.saleStatusByKey(tenantId, saleKey).catch(() => "UNKNOWN");
+      if (landed === "UNKNOWN") throw new Error(UNKNOWN_RESULT_NOTE);
+      if (landed !== "PAID") throw e instanceof Error && e.message.startsWith("PAYMENT_MISMATCH") ? new Error(SALE_TOTAL_MOVED) : e;
+    }
+    const baht = (satang: number) => (satang / 100).toLocaleString("th-TH");
+    const off = total.discountSatang > 0 ? ` (ยอดเต็ม ${baht(total.grossSatang)} ส่วนลดสมาชิก ${baht(total.discountSatang)})` : "";
+    return `เปิดบิลขาย ${baht(total.netSatang)} บาท${off} ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${maskName(member.name?.trim() || "สมาชิก")} (${points})` : ""}`;
   }
 
   if (kind === "booking_create_appointment") {
@@ -2083,14 +2106,44 @@ export async function rewardTarget(tenantId: string, systemId: string, p: Record
  *   `unitId` ว่าง = ใบที่ยังไม่ได้เลือกสาขา (กดไม่ผ่านอยู่แล้ว) ◂
  */
 export const saleMemberRow = (tenantId: string, id: string) => prisma.customer.findFirst({ where: { id, tenantId }, select: { id: true, name: true, memberSystemId: true, status: true } });
+const NO_MEMBER_SYSTEM = "สาขานี้ยังไม่ได้เชื่อมระบบสมาชิก จึงผูกสมาชิกกับบิลไม่ได้ (เชื่อมได้บนเว็บ ที่เมนู ตั้งค่า › สาขาและการเชื่อมระบบ)";
+/** เหตุ + สิ่งที่ต้องทำต่อ — สาขาไม่ได้เชื่อมระบบสมาชิก: ค้นสมาชิกใหม่ไม่ช่วย จึงไม่แนะ */
+const saleMemberRedo = (why: string): string => (why === NO_MEMBER_SYSTEM ? why : `${why} — ให้สั่งใหม่โดยค้นสมาชิกอีกครั้ง`);
 export async function saleMemberProblem(tenantId: string, unitId: string | undefined, row: { status: string; memberSystemId: string | null } | null): Promise<string | null> {
   if (!row || row.status === "MERGED" || row.status === "CLOSED") return "ไม่พบสมาชิกที่จะผูกกับบิลนี้ในร้าน (อาจถูกรวมกับคนอื่นหรือปิดบัญชีไปแล้ว)";
   if (unitId) {
     const systemId = await systemForUnit(tenantId, unitId, "MEMBER");
-    if (!systemId) return "สาขานี้ยังไม่ได้เชื่อมระบบสมาชิก จึงผูกสมาชิกกับบิลไม่ได้ (เชื่อมได้ที่ ตั้งค่า › สาขาและการเชื่อมระบบ)";
+    if (!systemId) return NO_MEMBER_SYSTEM;
     if (row.memberSystemId !== systemId) return "สมาชิกคนนี้ไม่ได้อยู่ในระบบสมาชิกที่เชื่อมกับสาขานี้ จึงผูกกับบิลไม่ได้";
   }
   return row.status === "SUSPENDED" ? "สมาชิกคนนี้ถูกระงับอยู่ ผูกกับบิลไม่ได้" : null;
+}
+
+/** บรรทัดขายในค่าที่จะถูกบันทึกจริง (จำนวนเต็ม) — ยังไม่ตรวจความถูกต้อง */
+const saleLinesOf = (raw: unknown): { name: string; qty: number; unitPriceSatang: number }[] =>
+  (Array.isArray(raw) ? raw : []).map((l) => ({ name: String(l?.name ?? "").trim() || "รายการ", qty: Math.round(Number(l?.qty)), unitPriceSatang: Math.round(Number(l?.unitPriceSatang)) }));
+
+/**
+ * FOLLOW2 ▸ ยอดที่บิลจะเก็บจริง — ตัวเดียวของเครื่องมือ (การ์ด) ด่านก่อนจองใบ และ dispatch
+ *   ส่วนลด = ส่วนลดตามระดับที่ createSale หักเองเมื่อผูกสมาชิกโดยไม่เลือกสิทธิ์ (ขั้นแรกของกระเป๋าสิทธิ์ · ตะกร้าเดียวกับหน้าขาย · อ่านอย่างเดียว) ·
+ *   แต้ม ว่อชเชอร์ คูปอง บัตรของขวัญ ไม่ถูกหักถ้าไม่ได้เลือก และบิลจาก AI ไม่เลือกให้ ◂
+ */
+export type SaleTotal = { grossSatang: number; discountSatang: number; netSatang: number };
+export async function saleTotal(tenantId: string, unitId: string, memberId: string | null, lines: { name: string; qty: number; unitPriceSatang: number }[]): Promise<SaleTotal> {
+  const grossSatang = lines.reduce((s, l) => s + l.unitPriceSatang * l.qty, 0);
+  const systemId = memberId ? await systemForUnit(tenantId, unitId, "MEMBER") : null;
+  if (!memberId || !systemId) return { grossSatang, discountSatang: 0, netSatang: grossSatang };
+  const { automaticDiscountForSale } = await import("@/lib/modules/member"); // import ตอนเรียก: facade นี้วนกลับมาที่ pos (แบบเดียวกับ createSale)
+  const discountSatang = await automaticDiscountForSale({ tenantId, systemId, actorUserId: null }, memberId, posSvc.saleWalletCart(lines, unitId, null));
+  return { grossSatang, discountSatang, netSatang: grossSatang - discountSatang };
+}
+const SALE_TOTAL_MOVED = "ส่วนลดตามระดับของสมาชิกเปลี่ยนระหว่างทำรายการ จึงยังไม่ได้เปิดบิล — ให้สั่งใหม่";
+/** ยอดตอนนี้ไม่เท่าที่การ์ดแสดง = เหตุ (null = เท่า) · ใบที่ไม่มียอดตรึง (เสนอก่อนมีส่วนลดบนการ์ด) เขียนยอดเต็มไว้ */
+function saleTotalProblem(p: Record<string, unknown>, now: SaleTotal): string | null {
+  const shown = typeof p.totalSatang === "number" ? p.totalSatang : now.grossSatang;
+  if (now.netSatang === shown) return null;
+  const baht = (satang: number) => (satang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 });
+  return `การ์ดนี้แสดงยอด ${baht(shown)} บาท แต่ตอนนี้ต้องเก็บ ${baht(now.netSatang)} บาทตามส่วนลดของระดับสมาชิก จึงยังไม่ได้เปิดบิล — ให้สั่งใหม่`;
 }
 
 /**
@@ -2351,8 +2404,11 @@ export async function branchGateNote(tenantId: string, m: MembershipCtx, kind: s
       if (kind === "school_enroll") await enrollTarget(tenantId, unit.id, p); // คอร์ส/รอบ/ราคายังเป็นอย่างที่การ์ดแสดง
       if (kind === "restaurant_close_bill" && p.tableId) await tableTarget(tenantId, unit.id, p); // โต๊ะ/รอบบิล/ยอดยังเป็นอย่างที่การ์ดแสดง
       if (kind === "pos_create_sale" && typeof p.memberId === "string" && p.memberId.trim()) {
-        const unusable = await saleMemberProblem(tenantId, unit.id, await saleMemberRow(tenantId, p.memberId.trim()));
-        if (unusable) return `${unusable} — ให้สั่งใหม่โดยค้นสมาชิกอีกครั้ง`;
+        const memberId = p.memberId.trim();
+        const unusable = await saleMemberProblem(tenantId, unit.id, await saleMemberRow(tenantId, memberId));
+        if (unusable) return saleMemberRedo(unusable);
+        const lines = saleLinesOf(p.lines);
+        if (lines.every((l) => Number.isFinite(l.qty * l.unitPriceSatang))) return saleTotalProblem(p, await saleTotal(tenantId, unit.id, memberId, lines)); // บรรทัดผิดรูป = dispatch ตอบเรื่องนั้นเอง
       }
     }
     else if (isRowKind(kind)) await confirmerRow(tenantId, m, kind, p, kind === "school_mark_paid" ? await soonEnrollments(tenantId, before, (unitId) => canAtUnit(m, "school_enroll", unitId)) : []);

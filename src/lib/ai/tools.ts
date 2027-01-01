@@ -43,7 +43,7 @@ import { inventoryReadTools } from "./tools-inventory";
 import { bookingWriteTools } from "./tools-write-booking"; // MCP batch B ▸ เสนอ (ข้อเสนอให้คนกด) ◂
 import { chatWriteTools, meetingWriteTools } from "./tools-write-chat";
 import { miscWriteTools } from "./tools-write-misc";
-import { chooseUnit, createProposal, isKnownKind as isKnownKindName, enrollTarget, memberTarget, NO_POINT_REASON, proposerRow, rewardTarget, saleMemberProblem, saleMemberRow, tableTarget, UNIT_KINDS, UnitNotChosen, type MemberKey, type PointKind, type ProposalKind, type ProposerRow, type RowTool } from "./proposals";
+import { chooseUnit, createProposal, isKnownKind as isKnownKindName, enrollTarget, memberTarget, NO_POINT_REASON, proposerRow, rewardTarget, saleMemberProblem, saleMemberRow, saleTotal, tableTarget, UNIT_KINDS, UnitNotChosen, type MemberKey, type PointKind, type ProposalKind, type ProposerRow, type RowTool, type SaleTotal } from "./proposals";
 import type { MemberMatch } from "@/lib/modules/point/service"; // AIGAP2 ◂
 import { maskName } from "./mask-name"; // AIGAP2 ◂
 import { chatSendBodyMax } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
@@ -589,7 +589,7 @@ const NO_SALE_MEMBER = JSON.stringify({ error: "ไม่พบสมาชิ�
 /**
  * สมาชิกที่จะผูกกับบิล (ใบเดี่ยวและขั้นของแผน) — ของร้านนี้ ผู้เสนอมองเห็น (ตัวกรองเดียวกับ customer_search) และหน้าขายยอมให้ผูกที่สาขานี้ (`saleMemberProblem`) ·
  *   ระบุด้วย `memberId` หรือ `memberCode` (ตรงตัว · ตัวค้นเดียวกับแต้ม/รางวัล) มีทั้งคู่ต้องเป็นคนเดียวกัน · ไม่ระบุเลย = null (ช่องว่างล้วน = ปฏิเสธ ไม่ใช่ "ไม่ระบุ") ·
- *   รหัสไม่ซ้ำแค่ในระบบสมาชิกเดียวกัน: ซ้ำข้ามระบบ = คนในระบบที่เชื่อมกับสาขาของบิล · ไม่ได้ = JSON ของ error
+ *   รหัสไม่ซ้ำแค่ในระบบสมาชิกเดียวกัน: ซ้ำข้ามระบบ = คนในระบบที่เชื่อมกับสาขาของบิล · ไม่มีใครอยู่ในระบบนั้น = เหตุจริง (นับเฉพาะคนที่ผู้เสนอมองเห็น) · ไม่ได้ = JSON ของ error
  */
 async function saleMember(ctx: ToolCtx, a: { memberId?: unknown; memberCode?: unknown }, unitId: string | undefined): Promise<{ row: { id: string; name: string | null } } | { error: string } | null> {
   const memberId = String(a.memberId ?? "").trim();
@@ -597,6 +597,7 @@ async function saleMember(ctx: ToolCtx, a: { memberId?: unknown; memberCode?: un
   if (!memberId && !memberCode) {
     return a.memberId || a.memberCode ? { error: JSON.stringify({ error: "memberId/memberCode เป็นช่องว่าง จึงไม่รู้ว่าจะผูกสมาชิกคนไหน", suggestion: "ระบุ id จาก customer_search หรือรหัสสมาชิก · ถ้าไม่ผูกสมาชิกให้ตัดช่องนี้ออก" }) } : null;
   }
+  const cannot = (why: string) => ({ error: JSON.stringify({ error: why, suggestion: "เปิดบิลแบบไม่ผูกสมาชิก หรือให้ผู้ดูแลระบบสมาชิกแก้เรื่องนี้ก่อน" }) });
   let id = memberId;
   if (memberCode) {
     const systems = await tenantDb({ tenantId: ctx.tenantId }).appSystem.findMany({ where: { type: "MEMBER" }, select: { id: true } });
@@ -606,14 +607,19 @@ async function saleMember(ctx: ToolCtx, a: { memberId?: unknown; memberCode?: un
     if (memberId && !seen.some((c) => c.id === memberId)) return { error: JSON.stringify({ error: `memberId กับรหัสสมาชิก "${code}" เป็นคนละคน`, suggestion: "ระบุอย่างใดอย่างหนึ่ง" }) };
     const home = !memberId && seen.length > 1 && unitId ? await systemForUnit(ctx.tenantId, unitId, "MEMBER") : null;
     const pick = home ? seen.filter((c) => c.memberSystemId === home) : seen;
+    const why = !memberId && unitId && seen.length > 1 && (!home || pick.length === 0) ? await saleMemberProblem(ctx.tenantId, unitId, seen[0]!) : null;
+    if (why) return cannot(why);
     if (!memberId && pick.length !== 1) return { error: JSON.stringify({ error: `รหัสสมาชิก "${code}" มีหลายคน`, suggestion: "ค้นด้วย customer_search แล้วใช้ id ที่ได้เป็น memberId" }) };
     id = memberId || pick[0]!.id;
   }
   const row = await saleMemberRow(ctx.tenantId, id);
   if (!row || row.status === "MERGED" || row.status === "CLOSED" || (await visibleMembers(ctx.actor, ctx.tenantId, [row])).length === 0) return { error: NO_SALE_MEMBER };
   const why = await saleMemberProblem(ctx.tenantId, unitId, row);
-  return why ? { error: JSON.stringify({ error: why, suggestion: "เปิดบิลแบบไม่ผูกสมาชิก หรือให้ผู้ดูแลระบบสมาชิกแก้เรื่องนี้ก่อน" }) } : { row };
+  return why ? cannot(why) : { row };
 }
+/** ยอดของบิลบนการ์ด — มีส่วนลดตามระดับ = สามบรรทัด (ยอดสุทธิ = ที่จะเก็บจริง) · ไม่มี = ไม่มีบรรทัดเพิ่ม */
+const discountFacts = (t: SaleTotal): Fact[] =>
+  t.discountSatang > 0 ? ([["ยอดเต็ม", t.grossSatang], ["ส่วนลดสมาชิก", t.discountSatang], ["ยอดสุทธิ", t.netSatang]] as const).map(([label, v]) => ({ label, value: `${bahtText2(v)} บาท` })) : [];
 
 type SaleLine = { name: string; qty: number; unitPriceSatang: number };
 /** บรรทัดขายที่ตรวจและปัดเป็นจำนวนเต็มแล้ว (ค่าเดียวกับที่ dispatch บันทึก) — ผิด = JSON ของ error · ใช้ทั้งเครื่องมือเดี่ยวและแผน */
@@ -815,7 +821,20 @@ async function pinPlanSteps(ctx: ToolCtx, steps: PlanStepDraft[]): Promise<strin
       const cust = await saleMember(ctx, st.payload, String(st.payload.unitId));
       if (cust && "error" in cust) return cust.error;
       delete st.payload.memberCode; // ตัวคนอยู่ใน memberId แล้ว
-      if (cust) st.payload.memberId = cust.row.id;
+      if (cust) {
+        // FOLLOW2 ▸ บิลที่ผูกสมาชิก: ตรึงยอดสุทธิ (หลังส่วนลดตามระดับ) และเซิร์ฟเวอร์เขียนการ์ดเอง — ยอดในข้อความของ AI ไม่รู้ส่วนลด ◂
+        const lines = st.payload.lines as SaleLine[];
+        const total = await saleTotal(ctx.tenantId, String(st.payload.unitId), cust.row.id, lines);
+        Object.assign(st.payload, { memberId: cust.row.id, totalSatang: total.netSatang });
+        const sums = discountFacts(total);
+        tell([
+          ...(sums.length > 0 ? sums : [{ label: "ยอด", value: `${bahtText2(total.netSatang)} บาท` }]),
+          { label: "รับเงินทาง", value: PAY_TH[String(st.payload.payType)] ?? PAY_TH.CASH! },
+          await unitFact(ctx, st.payload.unitId),
+          { label: "สมาชิก", value: personValue(cust.row.name?.trim() || "สมาชิก") },
+          ...lines.map((l) => ({ label: "รายการ", value: `${factValue(l.name)} ${l.qty.toLocaleString("th-TH")} × ${bahtText2(l.unitPriceSatang)} = ${bahtText2(l.qty * l.unitPriceSatang)} บาท` })),
+        ]);
+      }
     }
     if (st.kind === "restaurant_close_bill") {
       const r = await pinTable(ctx, st.payload);
@@ -1509,7 +1528,7 @@ const posCreateSale: AiTool = {
           },
         },
         payType: { type: "string", enum: ["CASH", "TRANSFER", "PROMPTPAY"], description: "วิธีชำระเงิน" },
-        memberId: { type: "string", description: "id สมาชิกจาก customer_search เพื่อสะสมแต้มตามอัตราร้าน (ไม่ระบุ = บิลไม่ผูกสมาชิก)" }, // SEC S3a.1-R2 ▸ R-Z42 ◂
+        memberId: { type: "string", description: "id สมาชิกจาก customer_search เพื่อสะสมแต้มตามอัตราร้าน (ไม่ระบุ = บิลไม่ผูกสมาชิก) · ส่วนลดตามระดับสมาชิกระบบหักให้เองและแสดงบนการ์ด ไม่ต้องลดราคาใน lines" }, // SEC S3a.1-R2 ▸ R-Z42 ◂
         memberCode: { type: "string", description: "รหัสสมาชิกตรงตัว ใช้แทน memberId ได้" },
       },
       required: ["lines", "payType"],
@@ -1528,8 +1547,6 @@ const posCreateSale: AiTool = {
     const payload: Record<string, unknown> = { lines, payType };
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    const grand = lines.reduce((s, l) => s + l.unitPriceSatang * l.qty, 0);
-    const baht = (grand / 100).toLocaleString("th-TH");
     const payLabel = payType === "TRANSFER" ? "โอน" : payType === "PROMPTPAY" ? "พร้อมเพย์" : "เงินสด";
     // H2-R1 ข้อ 2 (M6) ▸ การ์ดแจกแจงทุกบรรทัด + สาขาที่บิลจะไปอยู่ (ตัวเลือกสาขาตัวเดียวกับตอนลงมือ · AIGAP2: เฉพาะสาขาที่ผู้เสนอเข้าได้) ◂
     const { unit, total, note, sameName } = await chooseUnit(ctx.tenantId, "pos_create_sale", { unitName }, (id) => seesUnit(ctx.actor, id));
@@ -1542,10 +1559,14 @@ const posCreateSale: AiTool = {
     const cust = await saleMember(ctx, a, unit?.id);
     if (cust && "error" in cust) return cust.error;
     if (cust) payload.memberId = cust.row.id;
+    // FOLLOW2 ▸ ส่วนลดตามระดับถูกหักเองตอนเปิดบิล ⇒ การ์ดแสดงและตรึงยอดสุทธิ (ยังไม่ได้เลือกสาขา = กดไม่ผ่านอยู่แล้ว) ◂
+    const sum = await saleTotal(ctx.tenantId, unit?.id ?? "", cust && unit ? cust.row.id : null, lines);
+    if (cust && unit) payload.totalSatang = sum.netSatang;
+    const baht = (sum.netSatang / 100).toLocaleString("th-TH");
     const memberLabel = cust ? ` · ผูกสมาชิก ${personValue(cust.row.name?.trim() || "สมาชิก")}` : "";
     const unitLine = `สาขา: ${cardText(unit?.name) || (unitName ? `ไม่พบสาขาชื่อ "${cardText(unitName)}"` : total === 0 ? "ร้านยังไม่มีสาขา" : "ไม่พบสาขาที่คุณเข้าได้")}`;
     const lineText = lines.map((l) => `- ${cardText(l.name)} ${l.qty.toLocaleString("th-TH")} × ${bahtText2(l.unitPriceSatang)} = ${bahtText2(l.qty * l.unitPriceSatang)} บาท`);
-    const summary = [`เปิดบิลขาย ${baht} บาท (${lines.length} รายการ · ${payLabel})${memberLabel}`, unitLine, ...lineText].join("\n");
+    const summary = [`เปิดบิลขาย ${baht} บาท (${lines.length} รายการ · ${payLabel})${memberLabel}`, ...discountFacts(sum).map((f) => `${f.label}: ${f.value}`), unitLine, ...lineText].join("\n");
     return propose(ctx, "pos_create_sale", summary, payload);
   },
 };
