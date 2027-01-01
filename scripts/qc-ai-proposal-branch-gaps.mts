@@ -2112,7 +2112,8 @@ try {
       const seer = who("u-seer", { role: "STAFF", unitAccess: ids(near), permissions: { ...KEYS, "member.customer.read": true } });
       await mk17("F1-MINE", "คุณสาขาฉัน", { homeUnitId: SA.id });
       const ask = async (memberId: string, memberCode: string) => mask((await offer(seer, "pos_create_sale", bill(SA, 81600, { memberId, memberCode }))).text, memberCode);
-      const hidden = [await ask(live.id, "F1-LIVE"), await ask(live.id, "F1-NONE"), await ask("ghost-id", "F1-NONE")], beside = [await ask(live.id, "F1-MINE"), await ask("ghost-id", "F1-MINE")];
+      const unseen = await mk17("F1-UNSEEN", "คุณไม่เคยมา"); // ไม่ใช้ live: เคยซื้อที่ SA แล้ว พนักงาน SA จึงมองเห็น
+      const hidden = [await ask(unseen.id, "F1-UNSEEN"), await ask(unseen.id, "F1-NONE"), await ask("ghost-id", "F1-NONE")], beside = [await ask(unseen.id, "F1-MINE"), await ask("ghost-id", "F1-MINE")];
       chk("AIGAP2-17.08", "[คุม] memberId ที่ผู้เสนอมองไม่เห็น คู่กับรหัสจริงของเขา = ข้อความเดียวกับรหัสที่ไม่มี · คู่กับรหัสที่มองเห็น = เท่ากับ id ที่ไม่มีจริง", new Set(hidden).size === 1 && hidden[0]!.includes("ไม่พบ") && new Set(beside).size === 1 && (await offer(seer, "pos_create_sale", bill(SA, 81600, { memberCode: "F1-MINE" }))).pid !== "", [hidden, beside]);
 
       // ── L8 กรองบัญชีที่ปิดก่อนจำกัดจำนวน ──
