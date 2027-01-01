@@ -28,12 +28,13 @@ export const ACCENTS: readonly { key: string; hex: string }[] = [
   { key: "indigo", hex: "#4654d8" },
 ];
 
-/** โทนพื้น: base = พื้นจอ · sheet = แผ่นเนื้อหา/การ์ด */
-export const TONES: Record<ToneKey, { base: string; sheet: string }> = {
-  gray: { base: "#eeeeec", sheet: "#ffffff" },
-  white: { base: "#ffffff", sheet: "#f4f4f2" },
-  cream: { base: "#f3efe6", sheet: "#fffdf8" },
-  mist: { base: "#e6efef", sheet: "#ffffff" },
+/** โทนพื้น: base = พื้นโครงหลังแผ่น · sheet = แผ่นเนื้อหา · box = กล่อง/รายการในแผ่น
+ *  1 ม.ค. 2570 (โครงจอใหม่): gray = ค่าในภาพร่าง · white เดิมเป็นพื้นขาวกล่องเทา ⇒ แผ่นขาวกล่องเทาเท่าเดิม พื้นโครงเทาจางพอเห็นขอบแผ่น */
+export const TONES: Record<ToneKey, { base: string; sheet: string; box: string }> = {
+  gray: { base: "#ebebe8", sheet: "#ffffff", box: "#f5f5f3" },
+  white: { base: "#f6f6f5", sheet: "#ffffff", box: "#f4f4f2" },
+  cream: { base: "#f3efe6", sheet: "#fffdf8", box: "#f7f3ea" },
+  mist: { base: "#e6efef", sheet: "#ffffff", box: "#f0f5f5" },
 };
 export const TONE_KEYS: readonly ToneKey[] = ["gray", "white", "cream", "mist"];
 
@@ -80,12 +81,14 @@ export function applyCustomTheme(base: Palette, th: CustomTheme): Palette {
   }
   const tone = TONES[th.tone] ?? TONES.gray;
   const on = onColor(th.accent);
-  const clear = alpha(tone.base, 0);
+  const clear = alpha(tone.sheet, 0);
   return {
     ...base,
-    bg: { base: tone.base, spots: [] },
+    bg: { base: tone.sheet, spots: [] },
+    shell: { ...base.shell, bg: tone.base },
+    box: tone.box,
     surface: "#ffffff",
-    glass: { fillFrom: tone.sheet, fillTo: tone.sheet, border: "rgba(0,0,0,0.05)", shadow: "0px 2px 10px rgba(0,0,0,0.04)" },
+    glass: { fillFrom: tone.box, fillTo: tone.box, border: "rgba(0,0,0,0.04)", shadow: "0px 0px 0px rgba(0,0,0,0)" },
     text: "#1a1a18",
     icon: "#1a1a18",
     accent: th.accent,
@@ -95,16 +98,16 @@ export function applyCustomTheme(base: Palette, th: CustomTheme): Palette {
     zone: { ...base.zone, secretary: th.accent, customers: th.accent, team: th.accent, onZone: on },
     team: { ...base.team, unreadBg: th.accent, unreadFg: on, tagBg: alpha(th.accent, 0.1), tagFg: mono ? "#55554f" : th.accent },
     bubbleUser: { from: th.accent, to: th.accent, fg: on },
-    bubbleOther: { from: tone.sheet, to: tone.sheet, fg: "#1a1a18" },
-    inputBg: tone.sheet,
-    dock: { fade: clear, solid: tone.base, bar: "#ffffff" },
+    bubbleOther: { from: tone.box, to: tone.box, fg: "#1a1a18" },
+    inputBg: tone.box,
+    dock: { fade: clear, solid: tone.sheet, bar: "#ffffff" },
     chip: { bg: "rgba(0,0,0,0.06)", fg: "#55554f" },
     tab: { fg: "#55554f" },
     seg: { ...base.seg, track: "rgba(0,0,0,0.06)" },
     btnOff: { bg: "rgba(0,0,0,0.12)", fg: "#8a8a85" },
     sheet: { from: "#ffffff", to: "#ffffff", grab: "#d1d1cc" },
     sysTag: { bg: "rgba(0,0,0,0.06)", fg: "#55554f" },
-    topPanel: { ...base.topPanel, panelFade: clear, bg: tone.base, fade: clear, fadeTo: tone.base, link: mono ? "#1a1a18" : th.accent },
+    topPanel: { ...base.topPanel, panelFade: clear, bg: tone.sheet, fade: clear, fadeTo: tone.sheet, link: mono ? "#1a1a18" : th.accent },
     divider: "rgba(0,0,0,0.08)",
   };
 }

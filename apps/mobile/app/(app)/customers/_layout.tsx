@@ -18,7 +18,7 @@ export default function CustomersLayout() {
     <BusinessSwitcherHost>
       <ThemedStatusBar />
       <CustomersThemeProvider>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg.base }, animation: "slide_from_right" }} />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.shell.bg }, animation: "slide_from_right" }} />
       </CustomersThemeProvider>
     </BusinessSwitcherHost>
   );

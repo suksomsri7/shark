@@ -6,9 +6,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PAGE_MAX_WIDTH, useWideScreen } from "@/src/components/ui/page";
-import { RAIL_W } from "@/src/components/ui/rail";
+import { useWideScreen } from "@/src/components/ui/page";
+import { SHEET_PAD_TOP, SHEET_RADIUS, sheetArea } from "@/src/components/ui/shell";
 import { shadow, useTheme } from "@/src/theme/index";
 import { useCrmT } from "./strings";
 import { panelWidth, slideClose, slideDone, slideOpen, type Slide } from "./panel";
@@ -24,8 +23,6 @@ const easeOut = (t: number) => {
   "worklet";
   return Math.max(0, t) ** 2;
 };
-/** ขอบบนที่ AiryScreen เว้นอย่างน้อย (Screen.tsx MIN_TOP) */
-const SCREEN_MIN_TOP = 47;
 
 export type DealPanelCtl<T> = {
   /** ดีลในแผง (ยังอยู่ระหว่างเลื่อนออก) */
@@ -49,7 +46,7 @@ export function useDealPanel<T>(): DealPanelCtl<T> {
   const [s, setS] = useState<Slide<T>>({ item: null, closing: false });
   const progress = useSharedValue(0);
   const open = wide && !!s.item && !s.closing;
-  const area = Math.min(win - RAIL_W, PAGE_MAX_WIDTH);
+  const area = sheetArea(win);
   const width = panelWidth(area);
   const done = useCallback(() => setS(slideDone), []);
   useEffect(() => {
@@ -64,27 +61,23 @@ export function useDealPanel<T>(): DealPanelCtl<T> {
 }
 
 /** วางเป็นพี่น้องตัวสุดท้ายในเนื้อของ AiryScreen (แท็บเล็ตเท่านั้น) */
-export function DealPanel({ ctl, children }: { ctl: Pick<DealPanelCtl<unknown>, "open" | "progress" | "width" | "area" | "close">; children: ReactNode }) {
+export function DealPanel({ ctl, children }: { ctl: Pick<DealPanelCtl<unknown>, "open" | "progress" | "width" | "close">; children: ReactNode }) {
   const { c } = useTheme();
   const t = useCrmT();
-  const insets = useSafeAreaInsets();
-  const { width: win } = useWindowDimensions();
-  const { progress, width, area } = ctl;
-  const top = Math.max(insets.top, SCREEN_MIN_TOP);
-  const spare = Math.max(0, win - RAIL_W - area);
-  const travel = width + spare + 24; // พ้นขอบจอรวมเงา
+  const { progress, width } = ctl;
+  const travel = width + 24; // พ้นขอบแผ่นรวมเงา
   const st = useAnimatedStyle(() => ({ transform: [{ translateX: (1 - progress.value) * travel }] }));
   const dim = useAnimatedStyle(() => ({ opacity: progress.value }));
   return (
     <>
-      <Animated.View pointerEvents={ctl.open ? "auto" : "none"} style={[styles.dim, { top: -top, bottom: -insets.bottom, right: -spare, backgroundColor: c.dim }, dim]}>
+      <Animated.View pointerEvents={ctl.open ? "auto" : "none"} style={[styles.dim, { backgroundColor: c.dim }, dim]}>
         <Pressable testID="crm.panel.dim" onPress={ctl.close} accessibilityRole="button" accessibilityLabel={t("close")} style={styles.fill} />
       </Animated.View>
       <Animated.View
         testID="crm.panel"
         pointerEvents={ctl.open ? "auto" : "none"}
-        // พื้นทึบคลุมถึงขอบจอบน/ล่าง (AiryScreen เว้นไว้) — หัวจอของดีลดึงขึ้นไปในส่วนนั้น
-        style={[styles.panel, { width, top: -top, bottom: -insets.bottom, paddingTop: top, paddingBottom: insets.bottom, backgroundColor: c.bg.base, borderLeftColor: c.divider }, shadow(c.topPanel.btnShadow), st]}
+        // พื้นทึบเต็มความสูงแผ่น · มุมขวาแผ่นเป็นตัวตัด
+        style={[styles.panel, { width, backgroundColor: c.bg.base, borderLeftColor: c.divider }, shadow(c.shell.panelShadow), st]}
       >
         <View style={styles.fill}>{children}</View>
       </Animated.View>
@@ -94,6 +87,6 @@ export function DealPanel({ ctl, children }: { ctl: Pick<DealPanelCtl<unknown>, 
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  dim: { position: "absolute", left: 0 },
-  panel: { position: "absolute", right: 0, borderLeftWidth: StyleSheet.hairlineWidth },
+  dim: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 },
+  panel: { position: "absolute", top: 0, bottom: 0, right: 0, paddingTop: SHEET_PAD_TOP, borderLeftWidth: StyleSheet.hairlineWidth, borderTopLeftRadius: SHEET_RADIUS, borderBottomLeftRadius: SHEET_RADIUS },
 });

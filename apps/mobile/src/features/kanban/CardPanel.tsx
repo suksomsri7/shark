@@ -6,9 +6,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PAGE_MAX_WIDTH, useWideScreen } from "@/src/components/ui/page";
-import { RAIL_W } from "@/src/components/ui/rail";
+import { useWideScreen } from "@/src/components/ui/page";
+import { SHEET_PAD_TOP, SHEET_RADIUS, sheetArea } from "@/src/components/ui/shell";
 import { shadow, useTheme } from "@/src/theme/index";
 import { listBox, panelWidth, slideClose, slideDone, slideOpen, type Slide } from "./panel";
 
@@ -23,8 +22,6 @@ const easeOut = (t: number) => {
   "worklet";
   return Math.max(0, t) ** 2;
 };
-/** ขอบบนที่ AiryScreen เว้นอย่างน้อย (Screen.tsx MIN_TOP) */
-const SCREEN_MIN_TOP = 47;
 
 export type CardPanelCtl<T> = {
   /** การ์ดในแผง (ยังอยู่ระหว่างเลื่อนออก) */
@@ -48,7 +45,7 @@ export function useCardPanel<T>(): CardPanelCtl<T> {
   const [s, setS] = useState<Slide<T>>({ item: null, closing: false });
   const progress = useSharedValue(0);
   const open = wide && !!s.item && !s.closing;
-  const area = Math.min(win - RAIL_W, PAGE_MAX_WIDTH);
+  const area = sheetArea(win);
   const width = panelWidth(area);
   const done = useCallback(() => setS(slideDone), []);
   useEffect(() => {
@@ -75,20 +72,17 @@ export function useListCol({ area, width, cover, progress }: Pick<CardPanelCtl<u
 }
 
 /** วางเป็นพี่น้องตัวสุดท้ายในเนื้อของ AiryScreen (แท็บเล็ตเท่านั้น) */
-export function CardPanel({ ctl, children }: { ctl: Pick<CardPanelCtl<unknown>, "open" | "progress" | "width" | "area">; children: ReactNode }) {
+export function CardPanel({ ctl, children }: { ctl: Pick<CardPanelCtl<unknown>, "open" | "progress" | "width">; children: ReactNode }) {
   const { c } = useTheme();
-  const insets = useSafeAreaInsets();
-  const { width: win } = useWindowDimensions();
-  const { progress, width, area } = ctl;
-  const top = Math.max(insets.top, SCREEN_MIN_TOP);
-  const travel = width + Math.max(0, win - RAIL_W - area) + 24; // พ้นขอบจอรวมเงา
+  const { progress, width } = ctl;
+  const travel = width + 24; // พ้นขอบแผ่นรวมเงา
   const st = useAnimatedStyle(() => ({ transform: [{ translateX: (1 - progress.value) * travel }] }));
   return (
     <Animated.View
       testID="kanban.panel"
       pointerEvents={ctl.open ? "auto" : "none"}
-      // พื้นทึบคลุมถึงขอบจอบน/ล่าง (AiryScreen เว้นไว้) — หัวจอของการ์ดดึงขึ้นไปในส่วนนั้น
-      style={[styles.panel, { width, top: -top, bottom: -insets.bottom, paddingTop: top, paddingBottom: insets.bottom, backgroundColor: c.bg.base, borderLeftColor: c.divider }, shadow(c.topPanel.btnShadow), st]}
+      // พื้นทึบเต็มความสูงแผ่น · มุมขวาแผ่นเป็นตัวตัด
+      style={[styles.panel, { width, backgroundColor: c.bg.base, borderLeftColor: c.divider }, shadow(c.shell.panelShadow), st]}
     >
       <View style={styles.fill}>{children}</View>
     </Animated.View>
@@ -97,5 +91,5 @@ export function CardPanel({ ctl, children }: { ctl: Pick<CardPanelCtl<unknown>, 
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  panel: { position: "absolute", right: 0, borderLeftWidth: StyleSheet.hairlineWidth },
+  panel: { position: "absolute", top: 0, bottom: 0, right: 0, paddingTop: SHEET_PAD_TOP, borderLeftWidth: StyleSheet.hairlineWidth, borderTopLeftRadius: SHEET_RADIUS, borderBottomLeftRadius: SHEET_RADIUS },
 });
