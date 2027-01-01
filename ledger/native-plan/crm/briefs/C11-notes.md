@@ -72,3 +72,7 @@ const refused = r.incomplete ? consentChannels().map((c) => c.key) : r.all.chann
 ## พฤติกรรมเดิม
 
 ไม่เปลี่ยน · `crmRevocations` แค่ใช้ตัวแปลงธง → ช่องทาง (`flaggedChannels`) ตัวเดียวกับฟังก์ชันใหม่
+
+## ผลด่าน (ฐาน QC)
+
+typecheck ผ่าน · fitness 79/79 · `qc-crm-native-c11` 29/29 · `qc-crm-native-c2b` 65/65 · `qc-crm-native-c2a` 76/76 · `qc-crm-c1.4` 110/110
