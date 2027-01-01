@@ -32,17 +32,17 @@ const J = (s: string): Any => { try { return JSON.parse(s); } catch { return { _
 
 /** ชั้นที่ตกลงไว้ของเครื่องมือเขียน 21 ตัวที่ C9 ประกาศ (ledger/native-plan/crm/RISK-TIERS.md) — เปลี่ยนชั้น = ต้องแก้ที่นี่ด้วยเจตนา */
 const TIERS: Record<string, 2 | 3 | 4> = {
-  "contacts.import.start": 4, "records.create": 3, "records.update": 2, "records.archive": 4,
+  "contacts.import.start": 4, "records.create": 3, "records.update": 3, "records.archive": 4,
   "emails.send": 3, "emails.schedule": 3, "emails.templates.upsert": 3,
   "sequences.create": 4, "sequences.enroll": 3, "sequences.stop": 3,
   "assignment.rules.create": 4, "scoring.rules.create": 4, "tracking.links.create": 3,
-  "quotas.set": 3, "commissions.approve": 3, "portal.invite": 4,
-  "pipelines.create": 3, "pipelines.update": 2, "stages.add": 3, "stages.update": 2, "stages.reorder": 2,
+  "quotas.set": 3, "commissions.approve": 4, "portal.invite": 4,
+  "pipelines.create": 3, "pipelines.update": 3, "stages.add": 3, "stages.update": 3, "stages.reorder": 2,
 };
 /** ยกชั้นตามช่องที่ส่ง */
 const RAISED: [string, Any, number][] = [
-  ["pipelines.update", { name: "x" }, 2], ["pipelines.update", { stageOnQuoteAcceptedId: "s" }, 4], ["pipelines.update", { stageOnQuoteRejectedId: null }, 4],
-  ["stages.update", { color: "x" }, 2], ["stages.update", { probability: 10 }, 3], ["stages.update", { kind: "WON" }, 3],
+  ["pipelines.update", { name: "x" }, 3], ["pipelines.update", { isDefault: true }, 3], ["pipelines.update", { stageOnQuoteAcceptedId: "s" }, 4], ["pipelines.update", { stageOnQuoteRejectedId: null }, 4],
+  ["stages.update", { color: "x" }, 3], ["stages.update", { staleDays: 7 }, 3], ["stages.update", { probability: 10 }, 3], ["stages.update", { kind: "WON" }, 3],
 ];
 /** เครื่องมือที่ส่งของถึงลูกค้าโดยตรง — ต้องยืนยันสองชั้นทุกตัว */
 const TO_CUSTOMER = ["crm_send_email", "crm_schedule_email", "crm_enroll_sequence", "crm_portal_invite"];
@@ -69,7 +69,11 @@ try {
     const off = Object.entries(TIERS).filter(([id, t]) => op(id)?.risk?.tier !== t).map(([id, t]) => `${id}: ควร ${t} ได้ ${op(id)?.risk?.tier ?? "ไม่ประกาศ"}`);
     chk("C9-T1.3", "ชั้นของ 21 ตัวตรงกับที่ตกลงไว้", off.length === 0, off.join(" · "));
     const up = RAISED.filter(([id, input, t]) => tierOf(op(id), { input }) !== t).map(([id, input, t]) => `${id} ${JSON.stringify(input)}: ควร ${t} ได้ ${tierOf(op(id), { input })}`);
-    chk("C9-T1.4", "ยกชั้นตามช่องที่ส่ง (ขั้นอัตโนมัติเมื่อลูกค้าตอบใบเสนอราคา = 4 · ชนิด/โอกาสปิดของขั้น = 3)", up.length === 0, up.join(" · "));
+    chk("C9-T1.4", "ยกชั้นตามช่องที่ส่ง (ขั้นอัตโนมัติเมื่อลูกค้าตอบใบเสนอราคา = 4 · นอกนั้นของสายงานและขั้น = 3)", up.length === 0, up.join(" · "));
+    const keep = { "stages.reorder": 2, "sequences.enroll": 3, "sequences.stop": 3 }; const moved = Object.entries(keep).filter(([id, t]) => tierOf(op(id)) !== t || tierOf(op(id), { input: {} }) !== t).map(([id, t]) => `${id}: ควร ${t} ได้ ${tierOf(op(id))}`);
+    chk("C9-T1.8", "สามตัวที่เจ้าของไม่ให้ยก (เรียงขั้น 2 · ใส่ลำดับ 3 · หยุดลำดับ 3) ไม่ถูกยกตาม และไม่มีเงื่อนไขยกชั้นซ่อน", moved.length === 0, moved.join(" · "));
+    const nowProposal = ["records.update", "stages.update", "pipelines.update", "commissions.approve"].map((id) => { const o = op(id); const i = (ct.crmToolInfos() as Any[]).find((t) => t.opId === id); return `${id} ${o.kind} ${needsProposal("crm", o)} ${i?.danger} ${CRM_RISK.immediateReady}`; });
+    chk("C9-T1.9", "ยกชั้นแล้วพฤติกรรมวันนี้เท่าเดิม: สี่ตัวยังเป็นเครื่องมือเขียนที่เป็นข้อเสนอ · จำนวนชั้นการยืนยันเท่าเดิม (อนุมัติค่าคอม = สองชั้น นอกนั้นชั้นเดียว) · ทำทันทีไม่ได้", nowProposal.join("|") === "records.update write true false null|stages.update write true false null|pipelines.update write true false null|commissions.approve write true true null", nowProposal);
     const bad = riskProblems({ name: "crm", ops: CRM_OPS, table: CRM_RISK, complete: false }) as string[];
     chk("C9-T1.5", "ตารางชั้นของ CRM ถูกรูป (คำสั่งมีจริง · ชั้น 2 มีคำสั่งย้อน · ช่องมีจริง)", bad.length === 0, bad.join(" · "));
     // ตลอดเส้น: ทะเบียน → REST (ตัวจับคู่ path) → ข้อเสนอ → รายการเครื่องมือ → MCP
