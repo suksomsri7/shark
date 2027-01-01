@@ -383,13 +383,16 @@ export function displayOf(
   return String(value);
 }
 
+/** ชื่อพนักงานที่ออกนอกหน้าเว็บของร้าน (คีย์ API · MCP · แอป · ลูกค้า) — ไม่ส่ง = แบบหน้าเว็บ: ไม่มีชื่อใช้อีเมล */
+export type StaffNameView = (name: string | null) => string;
+
 /**
  * ตีกลับรอบ 2 ข้อ 2 — resolve id→ชื่อของฟิลด์ LOOKUP แบบ batch (1 query ต่อ target ที่ใช้จริงในหน้านั้น
  * ไม่ใช่ 1 query ต่อฟิลด์) ใช้ได้ทั้งฟิลด์ระบบ (homeUnitId target UNIT · ownerUserId target USER) และ
  * ฟิลด์กำหนดเอง (เช่น instructorId target EMPLOYEE) — id ที่หาไม่เจอ (ถูกลบไปแล้ว) ไม่ใส่ลง map
  * (`displayOf` คืน "(ถูกลบ)" เอง) · `viewer` = คนดู: ปลายทางที่เป็นสมาชิกสาขาอื่น (เห็นเพราะสวิตช์) ชื่อที่เป็นเบอร์/อีเมลถูกปิดบัง · อ่านอย่างเดียวข้ามโมดูล (แบบเดียวกับ `connectionsOf`/`privacy.ts` — ดูหมายเหตุหัวไฟล์)
  */
-export async function resolveLookupNames(ctx: MemberCtx, entries: { target: string | undefined; id: string }[], viewer?: MemberActor): Promise<Map<string, string>> {
+export async function resolveLookupNames(ctx: MemberCtx, entries: { target: string | undefined; id: string }[], viewer?: MemberActor, staffName?: StaffNameView): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const byTarget = new Map<string, string[]>();
   for (const e of entries) {
@@ -411,7 +414,7 @@ export async function resolveLookupNames(ctx: MemberCtx, entries: { target: stri
         }
         case "USER": {
           const rows = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } });
-          for (const r of rows) out.set(r.id, r.name ?? r.email);
+          for (const r of rows) out.set(r.id, staffName ? staffName(r.name) : (r.name ?? r.email));
           return;
         }
         case "EMPLOYEE": {
@@ -1198,7 +1201,7 @@ async function connectionsOf(ctx: MemberCtx, customer: CustomerRow): Promise<Mem
  * ส่วนที่ดูได้และนโยบายสั่งให้บันทึก → เขียน `MemberAccessLog` + ยิง `member.sensitive.viewed`
  * สมาชิกที่เห็นเพราะสวิตช์ "เห็นทุกสาขา" เท่านั้น → ช่องทางติดต่อทุกช่องเป็นแบบปิดบัง (`contact-mask.ts`)
  */
-export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: string): Promise<Member360> {
+export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: string, staffName?: StaffNameView): Promise<Member360> {
   const customer = await loadCustomer(ctx, id);
   const { own } = await assertVisible(ctx, actor, customer);
 
@@ -1228,7 +1231,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
     prisma.referral.count({ where: { tenantId: ctx.tenantId, referrerCustomerId: customer.id, status: { not: "REJECTED" }, NOT: { refereeCustomerId: customer.id } } }),
     prisma.referral.count({ where: { tenantId: ctx.tenantId, referrerCustomerId: customer.id, status: { in: ["CONVERTED", "REWARDED"] } } }),
     prisma.memberActivity.count({ where: { tenantId: ctx.tenantId, customerId: customer.id, module: "booking", type: "VISIT" } }),
-    import("./history").then((h) => h.listHistory(ctx, actor, customer.id, { take: 5 })).then((r) => r.items).catch(() => [] as HistoryItem[]),
+    import("./history").then((h) => h.listHistory(ctx, actor, customer.id, { take: 5, staffName })).then((r) => r.items).catch(() => [] as HistoryItem[]),
   ]);
 
   // ระดับถัดไปบนบันได (ปิดหนี้ M1.4) — อ่านอย่างเดียว (`noCache`) เพื่อไม่ให้การ "เปิดดูโปรไฟล์"
@@ -1257,6 +1260,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
       .filter((f) => f.type === "LOOKUP")
       .map((f) => ({ target: f.options.target, id: typeof bag[f.key] === "string" ? (bag[f.key] as string) : "" })),
     actor.role === "CUSTOMER" ? undefined : actor,
+    staffName,
   );
   const sections: Member360Section[] = [];
   for (const s of layout.sections) {
@@ -1346,8 +1350,8 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
       status: customer.status,
       tags: tagsOf(customer).map(typed),
       ownerUserId: customer.ownerUserId,
-      ownerName: owner?.name ?? owner?.email ?? null,
-      owner: owner ? { name: owner.name ?? owner.email ?? "" } : null,
+      ownerName: owner ? (staffName ? staffName(owner.name) : (owner.name ?? owner.email ?? null)) : null,
+      owner: owner ? { name: staffName ? staffName(owner.name) : (owner.name ?? owner.email ?? "") } : null,
       homeUnitId: customer.homeUnitId,
       homeUnit: homeUnitRow ? { id: homeUnitRow.id, name: homeUnitRow.name } : null,
       partyId: customer.partyId,

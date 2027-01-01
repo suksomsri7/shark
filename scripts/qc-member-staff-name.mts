@@ -80,6 +80,7 @@ try {
   const staff = [
     { k: "a", what: "ไม่ตั้งชื่อ", u: await mkUser("noname", null, "MANAGER"), shown: NAMELESS },
     { k: "b", what: "ชื่อเป็นอีเมล", u: await mkUser("mailname", `${MAIL}private@qc.invalid`, "MANAGER"), shown: NAMELESS },
+    { k: "d", what: "ชื่อเป็นเบอร์โทร", u: await mkUser("phone", "081-234-5678", "MANAGER"), shown: NAMELESS },
     { k: "c", what: "มีชื่อจริง (ตัวเทียบ)", u: await mkUser("named", real, "MANAGER"), shown: real },
   ];
   const k = await ak.createApiKey({ tenantId: t }, "QC MSTAFF", { scopes: expandBundles(["member-admin"]), systemId: sys.MEMBER, createdById: owner.id });
@@ -126,9 +127,9 @@ try {
   };
 
   // ═══ ตัวตรวจ: ไม่มีอีเมลพนักงานในทั้งคำตอบ และช่องชื่อเป็นค่าที่ควรเป็น ═══
-  const expectName = (id: string, what: string, f: Fix, r: { status?: number; text: string }, got: unknown, okNull = false) =>
-    chk(id, `${what} · พนักงาน${f.what} → "${f.shown === NAMELESS ? NAMELESS : "ชื่อจริง"}"${okNull ? " หรือว่าง" : ""}`,
-      (r.status ?? 200) === 200 && !r.text.includes(MAIL) && (Array.isArray(got) ? got.length > 0 && got.every((g) => g === f.shown) : got === f.shown || (okNull && f.shown === NAMELESS && got === null)),
+  const expectName = (id: string, what: string, f: Fix, r: { status?: number; text: string }, got: unknown, viaApp = false) =>
+    chk(id, `${what} · พนักงาน${f.what} → "${f.shown === NAMELESS ? NAMELESS : "ชื่อจริง"}"${viaApp && f.shown === NAMELESS ? " (แอป: null)" : ""}`,
+      (r.status ?? 200) === 200 && !r.text.includes(MAIL) && (Array.isArray(got) ? got.length > 0 && got.every((g) => g === f.shown) : viaApp && f.shown === NAMELESS ? got === null : got === f.shown),
       { ช่องชื่อ: got === undefined ? "(ไม่มีช่อง)" : got, คำตอบ: r.text.includes(MAIL) ? `มีอีเมลพนักงาน …${r.text.slice(Math.max(0, r.text.indexOf(MAIL) - 60), r.text.indexOf(MAIL) + 40)}` : cut(r.text, 160) });
   const items = (r: Res): Any[] => r.body?.data?.items ?? [];
   const only = (xs: Any[], id: string) => xs.find((x) => x.id === id);
@@ -139,6 +140,8 @@ try {
 
   const ctx = { tenantId: t, systemId: sys.MEMBER!, actorUserId: owner.id };
   const CS = (await import("@/lib/modules/member/customer-session" as string)) as Any;
+  const ME = (await import("@/lib/modules/member/me" as string)) as Any;
+  const { customerActor } = CS;
   for (const f of fx) {
     const g = await api("GET", `/members/${f.m}`);
     const { history: hist, ...head } = g.body?.data ?? {};
@@ -149,12 +152,14 @@ try {
     expectName(`R3${f.k}`, "REST members.history: items[].actor.name", f, h, items(h).filter((x) => x.actor?.id === f.u.id).map((x) => x.actor.name));
     const rv = await api("GET", `/reviews/${f.review}`);
     expectName(`R5${f.k}`, "REST reviews.get: repliedByName", f, rv, rv.body?.data?.repliedByName);
+    const su = await api("PATCH", `/segments/${f.seg}`, { name: `กลุ่มใหม่ ${f.k}` });
+    expectName(`R14${f.k}`, "REST segments.update: ownerName", f, su, su.body?.data?.ownerName);
     const sg = await api("GET", `/segments/${f.seg}`);
     expectName(`R7${f.k}`, "REST segments.get: ownerName", f, sg, sg.body?.data?.ownerName);
     const lk = await api("GET", `/rewards/redemptions/lookup?code=${f.code}`);
     expectName(`R9${f.k}`, "REST rewards.redemptions.lookup: fulfilledBy.name", f, lk, lk.body?.data?.fulfilledBy?.name);
     const fu = await api("POST", `/rewards/redemptions/${f.rd}/fulfil`, { unitId: unit });
-    expectName(`R10${f.k}`, "REST rewards.fulfil ซ้ำ: fulfilledBy.name", f, fu, fu.body?.data?.fulfilledBy?.name, true);
+    expectName(`R10${f.k}`, "REST rewards.fulfil ซ้ำ: fulfilledBy.name", f, fu, fu.body?.data?.fulfilledBy?.name);
 
     const tg = await tool("member_get", { customerId: f.m });
     expectName(`T1${f.k}`, "MCP/ผู้ช่วย member_get", f, tg, (tg.data?.data ?? tg.data)?.profile?.ownerName);
@@ -169,6 +174,8 @@ try {
 
     const ag = await app("GET", `/members/${f.m}`);
     expectName(`A1${f.k}`, "ประตูแอป members.get", f, ag, profileNames(ag.body?.data));
+    const ah = (ag.body?.data?.history ?? []).filter((h: Any) => h.actor?.id === f.u.id);
+    expectName(`A5${f.k}`, "ประตูแอป members.get: history[].actor.name", f, rowOf(ag, ah), ah.map((h: Any) => h.actor.name));
     const al = await app("GET", `/rewards/redemptions/lookup?code=${f.code}`);
     expectName(`A2${f.k}`, "ประตูแอป rewards.redemptions.lookup", f, al, al.body?.data?.fulfilledBy?.name, true);
     const af = await app("POST", `/rewards/redemptions/${f.rd}/fulfil`, { unitId: unit });
@@ -177,6 +184,8 @@ try {
     const cs = via({ authorization: `Bearer ${(await CS.mintCustomerSession(f.m, { userAgent: TAG })).token}` });
     const me = await cs("GET", "/me");
     expectName(`C1${f.k}`, "เลนลูกค้า me.get: ฟิลด์ชี้พนักงาน", f, me, guideOf(me.body?.data));
+    const page = await ME.meGet(ctx, customerActor(f.m), f.m);
+    expectName(`C3${f.k}`, "หน้าเว็บลูกค้า /m (meGet ที่หน้าเรียกตรง)", f, { text: JSON.stringify(page) }, guideOf(page));
     const mh = await cs("GET", "/me/history");
     chk(`C2${f.k}`, `เลนลูกค้า me.history ไม่มีชื่อ/อีเมลพนักงาน (${f.what})`, mh.status === 200 && !mh.text.includes(MAIL) && !mh.text.includes(real), sum(mh));
   }
@@ -203,7 +212,7 @@ try {
       await applyPointAdjustApproved({ tenantId: t, approvalRequestId: asked.approvalRequestId, approved: true });
       const led = await api("GET", `/members/${f.m}/points/ledger`);
       const row = items(led).find((x) => String(x.reason ?? "").includes("ผู้ขอ:"));
-      chk(`R13${f.k}`, `REST points.ledger: เหตุผลที่มีชื่อผู้ขอไม่มีอีเมล (${f.what})`, asked.pending === true && !!row && !led.text.includes(MAIL) && (f.shown === NAMELESS || row.reason.includes(real)), row ?? sum(led));
+      chk(`R13${f.k}`, `REST points.ledger: เหตุผลที่มีชื่อผู้ขอไม่มีอีเมล (${f.what})`, asked.pending === true && !!row && !led.text.includes(MAIL) && (f.shown === NAMELESS ? !f.u.name || !row.reason.includes(f.u.name) : row.reason.includes(real)), row ?? sum(led));
     }
   }
 

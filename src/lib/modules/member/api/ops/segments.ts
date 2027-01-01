@@ -14,8 +14,12 @@ import { memberActorOf, memberCtxOf } from "../actor";
 import { badRequest } from "../http-errors";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
+import { shownStaffName } from "@/lib/core/staff-name";
 
 const TEST = "M3.10-S3.1";
+
+/** บริการใช้อีเมลแทนชื่อเจ้าของกลุ่มที่ไม่ได้ตั้งชื่อ (หน้าเว็บแสดงแบบนั้น) — คำตอบของ op ไม่มีอีเมลพนักงาน */
+const withStaffName = <T extends { ownerName: string | null }>(r: T): T => ({ ...r, ownerName: r.ownerName && shownStaffName(r.ownerName) });
 
 const conditionSchema = z
   .object({
@@ -92,7 +96,7 @@ const list = defineMemberOp({
   test: TEST,
   async handler({ actor }) {
     const items = await segments.listSegments(memberCtxOf(actor), memberActorOf(actor));
-    return jsonSafe({ items, total: items.length });
+    return jsonSafe({ items: items.map(withStaffName), total: items.length });
   },
 });
 
@@ -107,7 +111,7 @@ const get = defineMemberOp({
   tool: { name: "segment_get", hint: "Read one saved segment's definition by its id from segment_list." },
   test: TEST,
   async handler({ actor, params }) {
-    return jsonSafe(await segments.getSegment(memberCtxOf(actor), memberActorOf(actor), params.id ?? ""));
+    return jsonSafe(withStaffName(await segments.getSegment(memberCtxOf(actor), memberActorOf(actor), params.id ?? "")));
   },
 });
 
@@ -133,7 +137,7 @@ const create = defineMemberOp({
   async handler({ actor, input }) {
     const ctx = memberCtxOf(actor);
     const definition = await normalizeDefinition(ctx, input.definition);
-    return jsonSafe(await segments.saveSegment(ctx, memberActorOf(actor), { name: input.name, definition, scope: input.scope ?? "TEAM" }));
+    return jsonSafe(withStaffName(await segments.saveSegment(ctx, memberActorOf(actor), { name: input.name, definition, scope: input.scope ?? "TEAM" })));
   },
 });
 
@@ -160,7 +164,7 @@ const update = defineMemberOp({
     const cur = await segments.getSegment(ctx, who, params.id ?? "");
     const definition = input.definition ? await normalizeDefinition(ctx, input.definition) : cur.definition;
     return jsonSafe(
-      await segments.saveSegment(ctx, who, { id: cur.id, name: input.name ?? cur.name, definition, scope: input.scope ?? cur.scope }),
+      withStaffName(await segments.saveSegment(ctx, who, { id: cur.id, name: input.name ?? cur.name, definition, scope: input.scope ?? cur.scope })),
     );
   },
 });

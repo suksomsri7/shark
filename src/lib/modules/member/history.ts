@@ -22,7 +22,7 @@ import { unitsForSystem } from "@/lib/modules/system/service";
 import { prisma } from "./db";
 import { canReadMember, coversUnit, isUnitScoped, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
-import { loadVisibleMember, type MemberCtx } from "./profile";
+import { loadVisibleMember, type MemberCtx, type StaffNameView } from "./profile";
 import { STAFF_ONLY_MODULES } from "./activity";
 import { maskContactText } from "./contact-mask";
 import {
@@ -82,6 +82,7 @@ export type HistoryOptions = {
   /** ≤ 100 (ค่าปริยาย 30) */
   take?: number | null;
   cursor?: string | null;
+  staffName?: StaffNameView;
 };
 
 export type HistoryItem = {
@@ -693,7 +694,7 @@ export async function listHistory(ctx: MemberCtx, actor: MemberActor, customerId
   const unitSlug = new Map(units.map((u) => [u.id, u.slug]));
   const hrefs = await hrefsFor(viewer, page, unitSlug);
   const unitOf = new Map(units.map((u) => [u.id, { id: u.id, name: u.name }]));
-  const userOf = new Map(users.map((u) => [u.id, { id: u.id, name: u.name ?? u.email ?? "" }]));
+  const userOf = new Map(users.map((u) => [u.id, { id: u.id, name: opts.staffName ? opts.staffName(u.name) : (u.name ?? u.email ?? "") }]));
 
   const items: HistoryItem[] = page.map((r) => {
     const { title, badge } = titleOf(r);
