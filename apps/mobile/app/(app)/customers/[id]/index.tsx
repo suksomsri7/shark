@@ -975,7 +975,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   pad: { paddingHorizontal: spacing.page },
-  bar: { flexDirection: "row", alignItems: "center", gap: 8, height: 52 },
+  bar: { flexDirection: "row", alignItems: "center", gap: 8, height: 52, marginTop: 8 },
   center: { flex: 1, minWidth: 0, alignItems: "center" },
   name: { fontSize: T.body, fontWeight: "700" },
   subRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 2, maxWidth: "100%" },

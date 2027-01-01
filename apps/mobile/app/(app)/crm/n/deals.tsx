@@ -29,7 +29,7 @@ import { useNav } from "@/src/features/crm/useNav";
 import { allowed } from "@/src/features/crm/viewerCan";
 import { memo } from "@/src/features/crm/remember";
 import { useAuth } from "@/src/lib/auth-context";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -116,7 +116,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   const filter = (
     <View style={styles.filter}>
       {/* op: deals.board */}
-      <Pressable testID="crm.deals.whose" disabled={!d.canTeam} onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whose")} ${t(d.whose)}`} style={[styles.whose, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+      <Pressable testID="crm.deals.whose" disabled={!d.canTeam} onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whose")} ${t(d.whose)}`} style={[styles.whose, { backgroundColor: c.box }]}>
         <Text style={[styles.whoseT, { color: c.text }]}>{t(d.whose)}</Text>
         {d.canTeam ? <Icon name="chevron-down" size={18} /> : null}
       </Pressable>

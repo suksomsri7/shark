@@ -23,7 +23,7 @@ const legacyDark = {
 export const dark: Palette = {
   isDark: true,
   bg: {
-    base: "#0e0e15",
+    base: "#15151c",
     spots: [
       { x: "90%", y: "8%", w: 306, h: 276, color: "rgba(60,170,120,0.22)" },
       { x: "0%", y: "35%", w: 364, h: 364, color: "rgba(210,90,140,0.20)" },
@@ -31,6 +31,8 @@ export const dark: Palette = {
       { x: "20%", y: "100%", w: 291, h: 291, color: "rgba(220,150,60,0.16)" },
     ],
   },
+  shell: { bg: "#09090e", shadow: "0px 8px 24px rgba(0,0,0,0.35)", panelShadow: "-18px 0px 40px rgba(0,0,0,0.45)" },
+  box: "#22222c",
   surface: "#1a1a22",
   glass: {
     fillFrom: "rgba(255,255,255,0.115)",
@@ -96,7 +98,7 @@ export const dark: Palette = {
   channel: { LINE: "#06c755", WEBCHAT: "#7c85f0", FACEBOOK: "#4a90f5", INSTAGRAM: "#ff6b8f", SHOPEE: "#ff7a59", LAZADA: "#7f86d6", WHATSAPP: "#3ee07c", TIKTOK: "#f6f6fb", other: "#8e8e93" },
   cust: { bannerBg: "rgba(52,199,89,0.18)", bannerFg: "#6ee39a", noteBg: "rgba(255,176,32,0.08)", noteBorder: "rgba(255,198,92,0.5)", ai: "#a996ff", aiBg: "rgba(169,150,255,0.12)", aiBorder: "rgba(169,150,255,0.6)", waiting: "#ffb020" },
   inputBg: "rgba(255,255,255,0.115)",
-  dock: { fade: "rgba(14,14,21,0)", solid: "#0e0e15", bar: "#1d1d26" },
+  dock: { fade: "rgba(21,21,28,0)", solid: "#15151c", bar: "#1d1d26" },
   chip: { bg: "rgba(255,255,255,0.09)", fg: "#b4b4c4" },
   tab: { fg: "#b4b4c4" },
   seg: { track: "rgba(255,255,255,0.08)", on: "rgba(255,255,255,0.24)", onShadow: "0px 0px 0px rgba(0,0,0,0)", fg: "#a6a6b4", onFg: "#ffffff" },
@@ -113,7 +115,7 @@ export const dark: Palette = {
   // ไอคอนกิจการวงกลม (BizIcon · bizsheet4): ชุดสีพื้นเมื่อร้านไม่ได้ตั้งสีแบรนด์ (เลือกตามชื่อ คงที่ต่อร้าน) · ตัวอักษร · เงาลูกศรเล็ก — ย้ายจาก SecTopBar (17 พ.ย. · ห้ามสีฝังในคอมโพเนนต์)
   biz: { palette: ["#1E7A8F", "#E07A1F", "#5B5FD6", "#2F9E5B", "#C2456B", "#8A5CD1", "#B8860B", "#3A7BD5"], fg: "#FFFFFF", chevShadow: "#000000" },
   // แผ่นดึงลงจากแถบบน (topbar2 จอ 2–4): พื้นแผ่น · เงา · กรอบเส้นประของช่องที่จะวาง · เงาไอคอนที่ยก · ลิงก์ "จัดลำดับ" · ขอบจางของแถบเลื่อน · ปุ่มกลมบนแถบ
-  topPanel: { panelFade: "rgba(26,26,34,0)", bg: "#1a1a22", shadow: "0px 18px 40px rgba(0,0,0,0.55)", slot: "rgba(255,255,255,0.3)", lift: "0px 14px 26px rgba(0,0,0,0.6)", link: "#a3abff", fade: "rgba(14,14,21,0)", fadeTo: "#0e0e15", btn: "rgba(255,255,255,0.1)", btnShadow: "0px 2px 8px rgba(0,0,0,0.3)" },
+  topPanel: { panelFade: "rgba(26,26,34,0)", bg: "#1a1a22", shadow: "0px 18px 40px rgba(0,0,0,0.55)", slot: "rgba(255,255,255,0.3)", lift: "0px 14px 26px rgba(0,0,0,0.6)", link: "#a3abff", fade: "rgba(21,21,28,0)", fadeTo: "#15151c", btn: "rgba(255,255,255,0.1)", btnShadow: "0px 2px 8px rgba(0,0,0,0.3)" },
   divider: "rgba(255,255,255,0.14)",
   orb: {
     hi: "rgba(255,255,255,0.95)",
