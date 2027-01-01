@@ -1942,7 +1942,8 @@ async function sweepRules(
  */
 export async function sweepScheduledRules(now: Date, opts: RuleSweepOpts = {}): Promise<number> {
   try {
-    return await withSweepLine("scheduled-rules", (tally) => runScheduledRules(now, opts, tally));
+    // ส่งช่องจำกัดต่อแบบระบุชื่อ: ข้อสอบบนฐานร่วมอ่านตัวฟังก์ชันว่าจำกัดได้จริงก่อนเรียก (กันกวาดร้านอื่น)
+    return await withSweepLine("scheduled-rules", (tally) => runScheduledRules(now, { ruleIds: opts.ruleIds }, tally));
   } finally {
     // K3y: ใบของกฎที่รอเช้า เกาะรอบรายชั่วโมงเดียวกัน (ไฟล์ cron ไม่ต้องแก้) · ล้ม = ผลของกฎตั้งเวลาไม่เสีย ชั่วโมงหน้าทำต่อ
     await withSweepLine("morning-rules", (tally) => sendMorningRules(now, opts, tally)).catch((e) => logOps("ERROR", "kanban.automation.morning", "ใบแจ้งของกฎที่รอเช้า: รอบนี้ไม่ได้ทำ", { detail: errKind(e) }));
@@ -1988,7 +1989,8 @@ async function runScheduledRules(now: Date, opts: RuleSweepOpts, tally: SweepTal
  * 🔴 `now` มาจากผู้เรียกเสมอ
  */
 export function sweepDueDateRules(now: Date, opts: RuleSweepOpts = {}): Promise<number> {
-  return withSweepLine("due-date-rules", (tally) => runDueDateRules(now, opts, tally));
+  // ส่งช่องจำกัดต่อแบบระบุชื่อ: ข้อสอบบนฐานร่วมอ่านตัวฟังก์ชันว่าจำกัดได้จริงก่อนเรียก (กันกวาดร้านอื่น)
+  return withSweepLine("due-date-rules", (tally) => runDueDateRules(now, { ruleIds: opts.ruleIds }, tally));
 }
 
 async function runDueDateRules(now: Date, opts: RuleSweepOpts, tally: SweepTally): Promise<number> {

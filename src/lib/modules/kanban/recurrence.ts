@@ -434,7 +434,8 @@ export function fromTurn<T>(rows: T[], dayIndex: number): T[] {
  * กวาดซ้ำในวันเดียวกัน = เก็บใบที่ยังไม่ได้ทำต่อ ใบที่ทำแล้วไม่กินโควตา
  */
 export function sweepRecurringCards(now: Date, opts: { parentIds?: string[] } = {}): Promise<number> {
-  return withSweepLine("recurring", (tally) => makeDueChildren(now, opts, tally));
+  // ส่งช่องจำกัดต่อแบบระบุชื่อ: ข้อสอบบนฐานร่วมอ่านตัวฟังก์ชันว่าจำกัดได้จริงก่อนเรียก (กันกวาดร้านอื่น)
+  return withSweepLine("recurring", (tally) => makeDueChildren(now, { parentIds: opts.parentIds }, tally));
 }
 
 async function makeDueChildren(now: Date, opts: { parentIds?: string[] }, tally: SweepTally): Promise<number> {

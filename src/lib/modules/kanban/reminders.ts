@@ -264,7 +264,8 @@ async function resetByPerson(tenantId: string, cards: readonly (SoonCard & { id:
  */
 export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepOpts = {}): Promise<number> {
   const startedAt = new Date();
-  const sent = await withSweepLine("due-soon", (tally) => remindDueSoon(now, opts, tally));
+  // ส่งช่องจำกัดต่อแบบระบุชื่อ: ข้อสอบบนฐานร่วมอ่านตัวฟังก์ชันว่าจำกัดได้จริงก่อนเรียก (กันกวาดร้านอื่น)
+  const sent = await withSweepLine("due-soon", (tally) => remindDueSoon(now, { cardIds: opts.cardIds }, tally));
   // หลังใบเตือนเสมอ: คนที่เพิ่งได้ใบเตือนของการ์ดนี้ไม่ต้องได้ใบมอบหมายซ้ำอีกใบ · ล้ม = ผลของใบเตือนไม่เสีย ชั่วโมงหน้าลองใหม่
   await withSweepLine("morning-assigned", (tally) => tellRepeatAssignees(now, opts, startedAt, tally)).catch((e) => logOps("ERROR", "kanban.notice", `${ROUND_NAME.assigned}: รอบนี้ไม่ได้ทำ`, { detail: errKind(e) }));
   return sent;
@@ -475,7 +476,8 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
  * 🔴 ไม่ push (§7.4): เลยกำหนดคือสถานะที่อยู่ต่อเนื่อง ไม่ใช่เหตุการณ์ที่ต้องปลุกคนตอนตี 3
  */
 export function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {}): Promise<number> {
-  return withSweepLine("overdue", (tally) => tellOverdue(now, opts, tally));
+  // ส่งช่องจำกัดต่อแบบระบุชื่อ: ข้อสอบบนฐานร่วมอ่านตัวฟังก์ชันว่าจำกัดได้จริงก่อนเรียก (กันกวาดร้านอื่น)
+  return withSweepLine("overdue", (tally) => tellOverdue(now, { cardIds: opts.cardIds }, tally));
 }
 
 async function tellOverdue(now: Date, opts: SweepOpts, tally: SweepTally): Promise<number> {
