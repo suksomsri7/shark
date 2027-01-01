@@ -90,7 +90,7 @@ export const CRM_RISK: RiskTable = {
     "pipelines.create": { tier: 3, why: "ยังไม่มีคำสั่งเก็บสายงานในทะเบียน" },
     "pipelines.update": { tier: 3, why: "ตั้งเป็นสายงานเริ่มต้นแล้วส่งค่าเดิมกลับไม่ย้อน", byInput: ["stageOnQuoteAcceptedId", "stageOnQuoteRejectedId"].map((field) => ({ field, sent: true, tier: 4, why: "กฎย้ายดีลอัตโนมัติเมื่อลูกค้าตอบใบเสนอราคา" }) as const) },
     "stages.add": { tier: 3, why: "ยังไม่มีคำสั่งลบขั้นในทะเบียน" },
-    "stages.update": { tier: 3, why: "จำนวนวันค้าง (staleDays) ปลุกกฎอัตโนมัติของดีลทั้งขั้นได้ · ชนิด/โอกาสปิดเปลี่ยนยอดพยากรณ์ของทุกดีลในขั้น", undo: "stages.update" },
+    "stages.update": { tier: 3, why: "จำนวนวันค้าง (staleDays) ปลุกกฎอัตโนมัติของดีลทั้งขั้นได้ · โอกาสปิดเปลี่ยนยอดพยากรณ์ของทุกดีลในขั้น (ชนิดเปลี่ยนได้เฉพาะขั้นที่ยังไม่มีดีล)", undo: "stages.update" },
     "stages.reorder": { tier: 2, why: "ส่งลำดับเดิมกลับ", undo: "stages.reorder" },
   },
 };
