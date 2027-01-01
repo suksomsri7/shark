@@ -75,7 +75,7 @@ try {
   await mk("off", `คนนอก ${rand}`); // สิทธิ์ครบเท่า adm แต่ไม่อยู่ในบอร์ดลับ
   await mk("rm", `คนถูกถอด ${rand}`); await mk("gone", `คนลาออก ${rand}`);
   await mk("noperm", `คนไม่มีสิทธิ์ ${rand}`, { permissions: {} }); // มีชื่อในบอร์ด แต่เว็บเปิดบอร์ดงานไม่ได้
-  await mk("mgr1", `ผู้จัดการ1 ${rand}`, { role: "MANAGER", unitAccess: [U1] }); await mk("mgr2", `ผู้จัดการ2 ${rand}`, { role: "MANAGER", unitAccess: [U2] });
+  await mk("mgr1", `ผู้จัดการก ${rand}`, { role: "MANAGER", unitAccess: [U1] }); await mk("mgr2", `ผู้จัดการข ${rand}`, { role: "MANAGER", unitAccess: [U2] });
   // สมัครด้วยเบอร์: ไม่มีชื่อ · มีชื่อ · ชื่อเป็นอีเมลแทนตัวเอง
   await mk("pn", null, { email: fake[0] }); await mk("pk", `มานี ${rand}`, { email: fake[1] }); await mk("pm", fake[2]!, { email: fake[2] });
   await mk("zo", `เจ้าของร้านอื่น ${rand}`, { role: "OWNER", permissions: {}, tenant: Z.t });
@@ -244,6 +244,73 @@ try {
     chk("NK4B-6.1", "หน้าตั้งค่าบอร์ดของผู้ดูแล: ยังเห็นอีเมลทุกคนตามเดิม · คนนอกยังไม่พบบอร์ด", IN.every((k) => rows.find((x) => x.userId === uid[k])?.email === emailOf[k]) && no === "KanbanNotFoundError", [rows, no]);
     const r = [await go("read:off")("GET", `/boards/${SEC.id}`), await go("read:off")("GET", `/cards/${CARD}`), await go("read:off")("GET", "/boards")];
     chk("NK4B-6.2", "ตรึงของเดิม (D18): คีย์ของคนนอกยังอ่านบอร์ดลับ/การ์ด/รายการบอร์ดได้ — ใบนี้ปิดเฉพาะข้อมูลสมาชิก", r.every(ok2) && r[2]!.data.some((b: Any) => b.id === SEC.id), r.map((x) => x.status), "MINOR");
+  });
+
+  // ═══ R1: ทางอ้อมที่ผู้ตรวจอิสระรันพิสูจน์ (K4b-review.md F1–F5) ═══
+  await section("7", "F1 ย้ายการ์ดไปบอร์ดลับ: ไม่บอกว่าใครเปิดบอร์ดนั้นได้/ไม่ได้", async () => {
+    const ppl = ["adm", "off", "mgr1", "mgr2", "noperm", "pk"].map((k) => uid[k]!);
+    const move = async (n: string, to: string) => { const c = await mkCard(OPEN, `เหยื่อ ${n}`, { assigneeUserId: ppl[0], assignees: { create: ppl.map((userId) => ({ userId, tenantId: T })) } }); return go(n)("POST", `/cards/${c}/move-to-board`, { boardId: to }); };
+    const shut = [await move("edit:off", SEC.id), await move("admin:off", SEC.id), await move("admin:null", SEC.id)];
+    chk("NK4B-7.1", "คนออกคีย์เปิดบอร์ดปลายทางไม่ได้: ย้ายได้ตามเดิม แต่ unseenAssignees = null และไม่มีรหัสคนในคำตอบ", shut.every((r) => ok2(r) && r.data.unseenAssignees === null && !ppl.some((u) => r.text.includes(u))), shut.map((r) => r.text));
+    const open = [await move("edit:adm", SEC.id), await move("owner", SEC.id)]; const want = ["off", "mgr1", "mgr2", "noperm"].map((k) => uid[k]!).sort();
+    chk("NK4B-7.2", "คนออกคีย์เปิดได้ / คนในแอป: ยังบอกครบตรงคนตามเดิม", open.every((r) => ok2(r) && same(r.data.unseenAssignees?.map((x: Any) => x.userId).sort(), want)), open.map((r) => r.text));
+  });
+
+  await section("8", "F2 เปลี่ยนการมองเห็น/สาขา และดูผลก่อนเปลี่ยน", async () => {
+    const row = () => P.kanbanBoard.findUnique({ where: { id: SEC.id }, select: { name: true, visibility: true, unitId: true, color: true } }); const before = await row(); const out: Any[] = [];
+    for (const [n, body] of [["admin:off", { visibility: "TENANT" }], ["admin:off", { unitId: U1 }], ["admin:off", { unitId: null }], ["admin:off", { name: "แอบเปลี่ยน", visibility: "TENANT" }], ["admin:mgr2", { unitId: U2 }], ["admin:null", { visibility: "TENANT" }]] as [string, Any][]) { const [x, y] = [await go(n)("PATCH", `/boards/${SEC.id}`, body), await go(n)("PATCH", `/boards/${NONE}`, body)]; if (x.status !== 404 || !same(bare(x), bare(y))) out.push([n, body, x.text, y.text]); }
+    for (const q of ["", "?visibility=TENANT", `?unitId=${U1}`]) for (const n of ["admin:off", "admin:null"]) { const [x, y] = [await go(n)("GET", `/boards/${SEC.id}/access-preview${q}`), await go(n)("GET", `/boards/${NONE}/access-preview${q}`)]; if (x.status !== 404 || !same(bare(x), bare(y))) out.push([n, q, x.text, y.text]); }
+    chk("NK4B-8.1", "คนออกคีย์เปิดบอร์ดไม่ได้ = เหมือนไม่มีบอร์ดนั้นทุกตัวอักษร ไม่มีอะไรเปลี่ยน (รวมชื่อที่ส่งมาด้วยกัน)", out.length === 0 && same(await row(), before), [out, await row()]);
+    await P.kanbanBoard.update({ where: { id: SEC.id }, data: before });
+    const nm = await go("admin:off")("PATCH", `/boards/${SEC.id}`, { color: "BLUE" }); await P.kanbanBoard.update({ where: { id: SEC.id }, data: before });
+    const w = [await go("admin:adm")("GET", `/boards/${SEC.id}/access-preview?visibility=TENANT`), await go("admin:adm")("PATCH", `/boards/${SEC.id}`, { visibility: "TENANT" }), await go("admin:off")("PATCH", `/boards/${OPEN.id}`, { visibility: "TENANT" })]; await P.kanbanBoard.update({ where: { id: SEC.id }, data: before });
+    chk("NK4B-8.2", "ชื่อ/สี/คำอธิบายยังเปลี่ยนได้ตามกติกาเดิม (D18) · คนออกคีย์เปิดบอร์ดได้ = เปลี่ยนการมองเห็นและดูผลก่อนได้ตามเดิม", ok2(nm) && w.every(ok2), [nm.text, w.map((r) => r.text)]);
+    const { BOARD_SETTINGS_BUTTONS } = (await import("@/lib/modules/kanban/api/viewer-can" as string)) as Any; const was = BOARD_SETTINGS_BUTTONS.on; BOARD_SETTINGS_BUTTONS.on = true;
+    let v: Any[] = []; try { v = [await go("admin:off")("GET", `/boards/${SEC.id}`), await go("admin:adm")("GET", `/boards/${SEC.id}`)].map((r) => [r.data?.viewerCan?.setVisibility, r.data?.viewerCan?.setUnit]); } finally { BOARD_SETTINGS_BUTTONS.on = was; }
+    chk("NK4B-8.3", "viewerCan.setVisibility / setUnit (ตอนเปิดสวิตช์) ตรงกับผลจริง", same(v, [[false, false], [true, true]]), v);
+  });
+
+  await section("9", "F5 ปุ่ม/กฎแจ้งเตือนคนเดียว: ไม่บอกว่าเขาเปิดบอร์ดลับได้ไหม", async () => {
+    const btn = async (k: string, broken = false) => (await P.automationRule.create({ data: { ...A, boardId: SEC.id, name: `ปุ่ม ${broken}`, event: "", kind: "CARD_BUTTON", actionType: "NOTIFY", scope: "KANBAN", conditions: [], actions: [{ type: "notify", params: { to: [uid[k]], message: "ดูหน่อย" } }, ...(broken ? [{ type: "move_column", params: { columnId: "cnocolumn000000000000000" } }] : [])] } })).id as string;
+    const press = async (n: string, id: string) => go(n)("POST", `/automation/buttons/${id}/run`, { cardId: CARD });
+    const res: Any[] = []; const ids: string[] = [];
+    for (const n of ["admin:off", "admin:null"]) for (const broken of [false, true]) { const pair = []; for (const k of ["pk", "mgr2"]) { const id = await btn(k, broken); ids.push(id); const r = await press(n, id); const b = bare(r); if (b.body.data) { const { ruleId: _r, ...d } = b.body.data; b.body.data = d; } pair.push(b); } res.push([n, broken, same(pair[0], pair[1]), pair]); }
+    chk("NK4B-9.1", "คำตอบของการกดปุ่มเท่ากันทุกตัวอักษรไม่ว่าแจ้งคนในหรือคนนอก (ทั้งตอนสำเร็จและตอนขั้นถัดไปล้ม)", res.every((x) => x[2]) && res.filter((x) => !x[1]).every((x) => x[3][0].status === 200 && x[3][0].body.data.skipped === null) && res.filter((x) => x[1]).every((x) => x[3][0].status === 422), res);
+    const log = async (n: string) => { const r = await go(n)("GET", `/boards/${SEC.id}/automation/runs?take=100`); return ok2(r) ? r.data.items.filter((x: Any) => ids.includes(x.ruleId)) : r.text; };
+    const [a, b] = [await log("admin:off"), await log("admin:adm")];
+    chk("NK4B-9.2", "บันทึกการรัน: คีย์ของคนนอกไม่เห็นว่าขั้นไหนถูกข้าม (skippedSteps = null ทุกแถว) แต่ยังเห็นเหตุที่ล้ม", a.length === ids.length && a.every((x: Any) => x.skippedSteps === null && !/ข้าม/.test(x.detail ?? "")) && a.filter((x: Any) => x.status === "FAILED" && /การกระทำที่ 2/.test(x.detail)).length === 4, a);
+    chk("NK4B-9.3", "คนออกคีย์เปิดบอร์ดได้: บันทึกและคำตอบของปุ่มบอกขั้นที่ข้ามตามเดิม", b.length === ids.length && b.filter((x: Any) => x.skippedSteps === true && /ข้าม/.test(x.detail)).length === 4, b);
+    const own = [await press("admin:adm", await btn("mgr2")), await press("admin:adm", await btn("pk"))]; chk("NK4B-9.4", "คนออกคีย์เปิดบอร์ดได้: `skipped` เป็นรายการตามเดิม", same(own.map((r) => r.data?.skipped?.length), [1, 0]), own.map((r) => r.text));
+  });
+
+  await section("10", "F3 เบอร์โทรปนในชื่อ", async () => {
+    const d = `0${num(0)}`; const [x, y, z] = [d.slice(0, 3), d.slice(3, 6), d.slice(6)];
+    const bad: Record<string, string> = { ล้วน: d, ขีด: `${x}-${y}-${z}`, สากล: `+66${num(0)}`, เลขไทย: d.replace(/\d/g, (c) => String.fromCharCode(0x0e50 + Number(c))), โทร: `โทร ${d}`, ชื่อหน้า: `นิด ${d}`, ชื่อหลัง: `${d} นิด`, ติดกัน: `นิด${d}`, tel: `tel:${d}`, ทับ: `${x}/${y}/${z}`, จุลภาค: `${x},${y}${z}`, แทนตัว: fake[0]!, คำว่าat: `66${num(0)} at phone`, ชื่อขีดไทย: `นิด ${x}-${y}-${z}`.replace(/\d/g, (c) => String.fromCharCode(0x0e50 + Number(c))), ล่องหน: `นิด ${[...d].join("​")}`, วงเล็บ: `นิด (${x}) ${y} ${z}`, ต่างชาติ: `Taro +81 90 ${z} 5678`, ปุ่มเลข: `นิด ${[...d].map((c) => `${c}️⃣`).join("")}` };
+    const fine = ["สาขา 2", "ทีม 24", "ก้อง รุ่น 2570", "ช่าง A-12/34", "สมชาย 01/01/2570", "กะ 08:00-17:00", "รหัส 12345678", "นิด @ป่าตอง", "3BB 4G 5G ทีม 24 สาขา 7 ชั้น 11"];
+    const CM = (await import("@/lib/modules/kanban/comments" as string)) as Any; const SV = (await import("@/lib/modules/kanban/members" as string)) as Any; const u = uid.pn!; const tag = `พนักงานที่ยังไม่ตั้งชื่อ (${u.slice(-4)})`;
+    const c = await mkCard(OPEN, "งานชื่อ", { assigneeUserId: u, assignees: { create: { userId: u, tenantId: T } } });
+    const seen = async (name: string) => { await P.user.update({ where: { id: u }, data: { name } }); const r = [await list("read:owner", OPEN.id), await go("read:off")("GET", `/boards/${OPEN.id}/assignees`), await list("owner", OPEN.id)].map((q) => q.data?.find((p: Any) => p.userId === u)?.name); const t = await go("read:owner")("GET", `/cards/${c}/detail`); const w = (await SV.listMembers(await web("adm"), OPEN.id)).find((p: Any) => p.userId === u)?.name; return { r, card: t.text, w }; };
+    const leak: Any[] = [], lost: Any[] = [], webBad: Any[] = [];
+    for (const [k, v] of Object.entries(bad)) { const s = await seen(v); if (!s.r.every((n) => n === tag) || s.card.includes(JSON.stringify(v).slice(1, -1))) leak.push([k, s.r]); if (s.w !== v) webBad.push([k, s.w]); }
+    for (const v of fine) { const s = await seen(v); if (!s.r.every((n) => n === v) || !s.card.includes(v)) lost.push([v, s.r]); }
+    await P.user.update({ where: { id: u }, data: { name: null } });
+    chk("NK4B-10.1", `${Object.keys(bad).length} รูปที่มีเบอร์อยู่ในชื่อ = คำแทน + ท้ายรหัส (สมาชิก · คนให้เลือก · แอป · การ์ด)`, leak.length === 0, leak);
+    chk("NK4B-10.2", "ชื่อที่มีเลขปกติ (สาขา ทีม ปี วันที่ เวลา รหัส 8 หลัก) ไม่ถูกแทน", lost.length === 0, lost);
+    chk("NK4B-10.3", "หน้าเว็บ: ชื่อเดิมทุกรูป", webBad.length === 0, webBad);
+    const cm = await go("admin:owner")("POST", `/cards/${c}/comments`, { body: `ฝาก @[นิด ${d}](${u})` }); const rd = await go("read:owner")("GET", `/cards/${c}/comments`); const raw = (await CM.listComments(await web("owner"), c))[0]?.body;
+    chk("NK4B-10.4", "ชื่อที่พิมพ์ติดใน @[…] ของความเห็น: เบอร์ไม่ออก · ฐาน/เว็บเก็บตามที่พิมพ์", ok2(cm) && contact(cm.text + rd.text).length === 0 && rd.text.includes(tag) && raw === `ฝาก @[นิด ${d}](${u})`, [cm.text, rd.text, raw]);
+    const HR = (await createSystem(T, "HR", `งานบุคคล2 ${rand}`)).id as string; const e = await P.hrEmployee.create({ data: { tenantId: T, systemId: HR, name: `นิด ${d}` } }); await P.kanbanCardLink.create({ data: { ...A, cardId: c, linkType: "HR_EMPLOYEE", linkId: e.id } }); const ln = await go("owner")("GET", `/cards/${c}/links`);
+    chk("NK4B-10.5", "ชื่อในทะเบียนพนักงานที่ผูกกับการ์ด: เบอร์ไม่ออก", ok2(ln) && ln.text.includes(e.id) && contact(ln.text).length === 0, ln.text);
+  });
+
+  await section("11", "F4 ข้อความของกฎที่มี @[อีเมล/เบอร์](รหัส)", async () => {
+    const text = `ฝาก @[${emailOf.adm}](${uid.adm}) และ @[นิด 0${num(0)}](${uid.pn}) และ @[มานี ${rand}](${uid.pk})`;
+    const rid = (await P.automationRule.create({ data: { ...A, boardId: SEC.id, name: "กฎเก่า", event: "kanban.card.created", kind: "RULE", actionType: "NOTIFY", scope: "KANBAN", conditions: [], actions: [{ type: "notify", params: { to: [uid.adm], message: text } }, { type: "comment", params: { text } }] } })).id as string;
+    const url = `/boards/${SEC.id}/automation/rules`; const r = [await go("read:off")("GET", url), await go("admin:owner")("GET", url), await go("owner")("GET", url), await go("admin:owner")("PATCH", `/automation/rules/${rid}`, { name: "กฎเก่า ๆ" })];
+    const { runKanbanTool } = (await import("@/lib/ai/kanban-ops" as string)) as Any; const m = await actorOf("owner"); const t = JSON.stringify(await runKanbanTool(T, "kanban_list_rules", { boardId: SEC.id }, { systemId: SYS, viewer: { userId: uid.owner, membership: m } }));
+    chk("NK4B-11.1", "รายการกฎ (คีย์ · แอป · เครื่องมือ) และคำตอบของการแก้กฎ: ไม่มีอีเมล/เบอร์ · รหัสคนและชื่อปกติยังอยู่", [...r.map((x) => (ok2(x) ? x.text : `mail${rand} ${x.text}`)), t].every((s) => contact(s).length === 0 && s.includes(uid.adm!) && s.includes(`@[มานี ${rand}](${uid.pk})`)), [...r.map((x) => [x.status, contact(x.text)]), contact(t), t.slice(0, 300)]);
+    const AU = (await import("@/lib/modules/kanban/automation" as string)) as Any; const wb = (await AU.listRules(await web("owner"), await actorOf("owner"), SEC.id)).find((x: Any) => x.id === rid); const db = await P.automationRule.findUnique({ where: { id: rid } });
+    chk("NK4B-11.2", "หน้าเว็บและฐาน: ข้อความเดิมทุกตัวอักษร", wb?.actions?.[0]?.params?.message === text && wb.sentence.includes(text) && db.actions[1].params.text === text, [wb, db?.actions]);
   });
 } catch (e) {
   chk("NK4B-CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("k4b")).slice(0, 3).join(" ")}` : String(e));
