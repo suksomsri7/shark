@@ -25,6 +25,7 @@ import { consentChannels, getChannel } from "@/lib/core/channels";
 import * as approval from "@/lib/modules/approval/service";
 import * as party from "@/lib/modules/party";
 import * as point from "@/lib/modules/point";
+import { withoutStaffContact } from "./activity-staff";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
@@ -1062,7 +1063,7 @@ export async function exportBundle(ctx: MemberCtx, customerId: string): Promise<
     identities,
     attribution: { first: attributionOf("FIRST"), last: attributionOf("LAST") },
     tierHistory,
-    activities,
+    activities: activities.map(withoutStaffContact),
     points: { balance, ledger },
     sales: sales.map((s) => ({
       id: s.id,

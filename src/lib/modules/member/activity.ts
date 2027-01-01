@@ -12,6 +12,7 @@ import { canReadMember, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError } from "./errors";
 import { loadVisibleMember, type MemberCtx } from "./profile";
 import { maskContactText } from "./contact-mask";
+import { withoutStaffContact } from "./activity-staff";
 
 export type MemberActivityDto = {
   id: string;
@@ -62,6 +63,7 @@ function objectOf(v: unknown): Record<string, unknown> | null {
 
 /**
  * ไทม์ไลน์ของสมาชิก (ใหม่สุดขึ้นก่อน) — ใช้ทั้งแท็บ "ประวัติ" ของหน้า 360 และ `GET /members/{id}/activity`
+ * ผู้อ่าน = คีย์ API และลูกค้าเอง (`/m/[slug]/history`) ⇒ ชื่อช่างที่เป็นอีเมล/เบอร์ถูกแทนเสมอ (แท็บประวัติของร้านใช้ `listHistory`)
  * 🔴 ไม่มีข้อมูลอ่อนไหวอยู่ในตารางนี้ (มีแต่สรุปเหตุการณ์) ⇒ ไม่ต้องผ่านนโยบาย D8 ซ้ำ
  */
 export async function listActivity(
@@ -102,7 +104,7 @@ export async function listActivity(
 
   const page = rows.slice(0, take);
   return {
-    items: page.map((r) => ({
+    items: page.map(withoutStaffContact).map((r) => ({
       id: r.id,
       at: r.createdAt,
       module: r.module,

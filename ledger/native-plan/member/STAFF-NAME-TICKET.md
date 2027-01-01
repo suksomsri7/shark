@@ -77,6 +77,10 @@
 
 หนี้
 - กลับด้าน `staffName` ให้ปิดโดยปริยาย และให้หน้าเว็บพนักงานเป็นฝ่ายขอค่าเต็ม (วันนี้ผู้เรียกใหม่ที่ลืมส่ง = ได้อีเมล)
-- `src/lib/member-bridges.ts:520` ชื่อช่าง (BookingStaff) ในสรุปนัด — ไฟล์โซนฐาน
 - ชื่อเก่าที่มี " — " คั่นอยู่ในตัวชื่อเอง ถูกอ่านแค่ส่วนแรก (ข้อความไม่มีตัวคั่นอื่นให้แยก)
 - ตรวจแล้วไม่ใช่ชื่อแสดง: `settings.get` `reports.schedule.emails` = ที่อยู่ผู้รับที่ร้านตั้ง
+
+## ฌ. ชื่อช่างในแถวประวัตินัด (1 ม.ค. 2570 · ผู้ตรวจอิสระรอบสอง)
+- `member-bridges.ts` เขียน `BookingStaff.name` ลง `summary` และ `data.staffName` ดิบ · ไม่แตะผู้เขียน (โซนฐาน) และไม่แตะแถวเก่า — ปิดตอนอ่านด้วย `member/activity-staff.ts` withoutStaffContact
+- ใช้ที่: listActivity (`members.activity` · หน้า `/m/[slug]/history`) · listHistory เมื่อผู้เรียกส่ง `staffName` (`members.history` · `members.get` รวมประตูแอป · `me.history` · การ์ดสรุป `/api/mobile/member/summary` ที่พบเพิ่ม) · exportBundle (`privacy.export` · ลูกค้าขอสำเนา · ปุ่มส่งออกของร้านใช้ก้อนเดียวกัน)
+- ชื่อช่างจริงยังแสดงถึงลูกค้า (เหมือนหน้าจองสาธารณะ) · แท็บประวัติและแผงแชทบนเว็บพนักงานค่าเดิม

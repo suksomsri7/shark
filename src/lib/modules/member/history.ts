@@ -24,6 +24,7 @@ import { canReadMember, coversUnit, isUnitScoped, type MemberActor } from "./acc
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { loadVisibleMember, type MemberCtx, type StaffNameView } from "./profile";
 import { STAFF_ONLY_MODULES } from "./activity";
+import { withoutStaffContact } from "./activity-staff";
 import { maskContactText } from "./contact-mask";
 import {
   HISTORY_KINDS,
@@ -82,6 +83,7 @@ export type HistoryOptions = {
   /** ≤ 100 (ค่าปริยาย 30) */
   take?: number | null;
   cursor?: string | null;
+  /** ออกนอกหน้าเว็บของร้าน: ชื่อผู้ทำผ่านตัวนี้ และชื่อช่างในแถวนัดที่เป็นอีเมล/เบอร์ถูกแทน */
   staffName?: StaffNameView;
 };
 
@@ -696,7 +698,7 @@ export async function listHistory(ctx: MemberCtx, actor: MemberActor, customerId
   const unitOf = new Map(units.map((u) => [u.id, { id: u.id, name: u.name }]));
   const userOf = new Map(users.map((u) => [u.id, { id: u.id, name: opts.staffName ? opts.staffName(u.name) : (u.name ?? u.email ?? "") }]));
 
-  const items: HistoryItem[] = page.map((r) => {
+  const items: HistoryItem[] = (opts.staffName ? page.map(withoutStaffContact) : page).map((r) => {
     const { title, badge } = titleOf(r);
     // เห็นคนนี้เพราะสวิตช์ "เห็นทุกสาขา" ⇒ ข้อความปิดบังเบอร์/อีเมล · `data` ดิบไม่ออก เหลือโค้ดที่ทางแอปใช้ปิดโค้ดในข้อความ (`api/app-profile.ts`)
     const text = (s: string) => (member.own ? s : maskContactText(s));

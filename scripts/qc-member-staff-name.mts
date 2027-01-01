@@ -19,10 +19,10 @@ const chk = (id: string, n: string, ok: boolean, act: unknown = "") => {
 };
 const rand = randomBytes(4).toString("hex");
 const TAG = `qc-mstaff-${rand}`;
-const MAIL = `${TAG}-`; // ทุกอีเมลพนักงานของชุดนี้ขึ้นต้นด้วยคำนี้
+const MAIL = `staffmail${rand}-`; // ทุกอีเมลพนักงานของชุดนี้ขึ้นต้นด้วยคำนี้ และไม่มีค่าอื่นใช้ (ห้ามสร้างจาก TAG: slug สาขาใน href และรหัสกันซ้ำขึ้นต้นด้วย TAG ⇒ จับผิดตัว)
 const NAMELESS = "ผู้ใช้";
-/** อีเมลพนักงานของชุดนี้ในข้อความ (สำเนาข้อมูลทั้งก้อนมีรหัสกันซ้ำ `<TAG>-<เลข>` ที่ขึ้นต้นเหมือนกัน จึงต้องดูถึง @) · คืนบริบทไว้พิมพ์ */
-const mailIn = (text: string): string | null => text.match(new RegExp(`.{0,80}${MAIL}[a-z]+@.{0,20}`))?.[0] ?? null;
+/** อีเมลพนักงานของชุดนี้ในข้อความ (คืนบริบทไว้พิมพ์) */
+const mailIn = (text: string): string | null => (text.includes(MAIL) ? text.slice(Math.max(0, text.indexOf(MAIL) - 80), text.indexOf(MAIL) + 60) : null);
 const TENANTS: string[] = [];
 const USERS: string[] = [];
 const KEYS: string[] = [];
@@ -111,6 +111,7 @@ try {
   const hr = (await createSystem(t, "HR", "HR")).id as string;
   const empName = (f: { k: string }) => (f.k === "c" ? real : f.k === "d" ? "089-765-4321" : `${MAIL}emp@qc.invalid`);
   const oldReason = (who: string, f: { k: string }) => `แต้มจากยอดซื้อ 100 บาท — สาขา: สาขาหลัก — ผู้ขอ: ${who} — โน้ตท้าย ${f.k}`;
+  const bookingRows = (who: string) => [["APPOINTMENT_BOOKED", "จองนัด ตัดผม · 30 ธ.ค.", 2], ["NO_SHOW", "ไม่มาตามนัด ตัดผม · 30 ธ.ค.", 1], ["VISIT", `มาตามนัด ตัดผม · 30 ธ.ค. · ${who}`, 0]] as const;
   const TYPED = "ผู้ขอ: คนพิมพ์เอง@หน้าร้าน";
   const reward = must(await api("POST", "/rewards", { name: `แก้ว ${rand}`, kind: "ITEM", pointsCost: 10, stock: 50 }), "รางวัล").id as string;
   type Fix = (typeof staff)[number] & { m: string; party: string; code: string; rd: string; review: string; seg: string; emp: string };
@@ -127,6 +128,8 @@ try {
     const rd = await P.rewardRedemption.findFirst({ where: { customerId: m } });
     await P.rewardRedemption.update({ where: { id: rd.id }, data: { status: "FULFILLED", fulfilledById: s.u.id, fulfilledUnitId: unit } });
     await P.memberActivity.create({ data: { tenantId: t, customerId: m, module: "member", type: "NOTE", summary: "จดบันทึก", unitId: unit, actorUserId: s.u.id } });
+    // แถวนัดแบบที่ `member-bridges.ts` เขียน (ชื่อช่างดิบใน summary + data)
+    for (const [type, summary, days] of bookingRows(empName(s))) await P.memberActivity.create({ data: { tenantId: t, customerId: m, module: "booking", type, summary, unitId: unit, refType: "Appointment", refId: `${type}-${s.k}`, data: { serviceName: "ตัดผม", staffName: empName(s), startAt: "2026-12-30T03:00:00.000Z" }, ...(days ? { createdAt: new Date(Date.now() - days * 86_400_000) } : {}) } });
     await P.memberAccessLog.create({ data: { tenantId: t, customerId: m, userId: s.u.id, targetType: "SECTION", targetId: section, page: "members.get" } });
     const review = (await P.memberReview.create({ data: { tenantId: t, systemId: sys.MEMBER, customerId: m, unitId: unit, staffEmployeeId: emp, rating: 5, body: "ดี", status: "REPLIED", replyBody: "ขอบคุณ", repliedById: s.u.id, repliedAt: new Date(), submittedAt: new Date() } })).id as string;
     const seg = (await P.memberSegment.create({ data: { tenantId: t, systemId: sys.MEMBER, name: `กลุ่ม ${s.k}`, definition: { groups: [] }, ownerUserId: s.u.id, scope: "TEAM" } })).id as string;
@@ -154,6 +157,8 @@ try {
   const CS = (await import("@/lib/modules/member/customer-session" as string)) as Any;
   const ME = (await import("@/lib/modules/member/me" as string)) as Any;
   const PRV = (await import("@/lib/modules/member/privacy" as string)) as Any;
+  const SA = (await import("@/lib/modules/member/staff-app" as string)) as Any;
+  const ACT = (await import("@/lib/modules/member/activity" as string)) as Any;
   const { customerActor } = CS;
   for (const f of fx) {
     const g = await api("GET", `/members/${f.m}`);
@@ -175,8 +180,25 @@ try {
     const ex = await api("POST", `/members/${f.m}/privacy/export`, {});
     chk(`L2${f.k}`, `REST privacy.export แถวเก่า (${f.what})`, ex.status === 200 && oldOk(ex.text, ex.body.data.bundle.points.ledger), ex.status === 200 ? { อีเมล: mailIn(ex.text), แถว: old(ex.body.data.bundle.points.ledger) } : sum(ex));
     const mine = (await PRV.requestExport(ctx, customerActor(f.m), f.m, "LIFF")).bundle;
-    chk(`L3${f.k}`, `ลูกค้าขอสำเนาของตัวเองจากหน้า /m (${f.what})`, oldOk(JSON.stringify(mine), mine.points.ledger), { อีเมล: mailIn(JSON.stringify(mine)), ชนกับ: JSON.stringify(mine).match(new RegExp(`.{0,60}${MAIL}.{0,30}`))?.[0], แถว: old(mine.points.ledger) });
-    if (f.k === "c") console.log(`  (ที่ขึ้นต้นเหมือนอีเมลในสำเนาข้อมูล: ${JSON.stringify(mine).match(new RegExp(`.{0,60}${MAIL}.{0,30}`))?.[0] ?? "ไม่มี"})`);
+    chk(`L3${f.k}`, `ลูกค้าขอสำเนาของตัวเองจากหน้า /m (${f.what})`, oldOk(JSON.stringify(mine), mine.points.ledger), { อีเมล: mailIn(JSON.stringify(mine)), แถว: old(mine.points.ledger) });
+    const who = f.shown === NAMELESS ? NAMELESS : real;
+    const visit = bookingRows(who)[2][1];
+    /** แถวนัดในคำตอบ: ครบตามจำนวน · ข้อความเท่าที่ควรเป็น · ไม่มีค่าดิบที่ไหนในแถว (ชื่อจริงต้องอยู่) */
+    const bookingOk = (rows: Any[] | undefined, n: number) => {
+      const b = (rows ?? []).filter((x) => x.module === "booking" || x.kind === "booking");
+      const text = JSON.stringify(b);
+      return b.length === n && b.some((x) => String(x.summary ?? x.sub).startsWith(visit)) && b.every((x) => !x.data || x.data.staffName === who) && (f.shown !== NAMELESS || !text.includes(empName(f)));
+    };
+    const bk = (id: string, what: string, rows: Any[] | undefined, n: number) =>
+      chk(`${id}${f.k}`, `${what}: ชื่อช่างในแถวนัด (${f.k === "c" ? "ชื่อจริงอยู่ครบ" : f.k === "d" ? "เบอร์" : "อีเมล"})`, bookingOk(rows, n), (rows ?? []).filter((x) => x.module === "booking" || x.kind === "booking").map((x) => [x.summary ?? x.sub, x.data?.staffName]));
+    bk("B1", "REST members.activity", items(await api("GET", `/members/${f.m}/activity?take=50`)), 3);
+    bk("B2", "REST members.history", items(h), 3);
+    bk("B3", "REST members.get history[]", hist, 1);
+    bk("B4", "ประตูแอป members.get history[]", (await app("GET", `/members/${f.m}`)).body?.data?.history, 1);
+    bk("B6", "REST privacy.export", ex.body?.data?.bundle?.activities, 3);
+    bk("B7", "ลูกค้าขอสำเนาของตัวเอง", mine.activities, 3);
+    bk("B8", "แอปเดิม /api/mobile/member/summary", (await SA.staffSummary(ctx, toMemberActor(owner.id, { role: "OWNER", permissions: {}, unitAccess: ["*"] }), f.m)).history, 1);
+    bk("B9", "หน้าเว็บลูกค้า /m/history", (await ACT.listActivity(ctx, customerActor(f.m), f.m, { take: 30 })).items, 3);
     const su = await api("PATCH", `/segments/${f.seg}`, { name: `กลุ่มใหม่ ${f.k}` });
     expectName(`R14${f.k}`, "REST segments.update: ownerName", f, su, su.body?.data?.ownerName);
     const sg = await api("GET", `/segments/${f.seg}`);
@@ -214,7 +236,8 @@ try {
     const page = await ME.meGet(ctx, customerActor(f.m), f.m);
     expectName(`C3${f.k}`, "หน้าเว็บลูกค้า /m (meGet ที่หน้าเรียกตรง)", f, { text: JSON.stringify(page) }, guideOf(page));
     const mh = await cs("GET", "/me/history");
-    chk(`C2${f.k}`, `เลนลูกค้า me.history ไม่มีชื่อ/อีเมลพนักงาน (${f.what})`, mh.status === 200 && !mh.text.includes(MAIL) && !mh.text.includes(real), sum(mh));
+    bk("B5", "เลนลูกค้า me.history", items(mh), 3);
+    chk(`C2${f.k}`, `เลนลูกค้า me.history ไม่มีชื่อ/อีเมลพนักงาน (${f.what})`, mh.status === 200 && !mh.text.includes(MAIL) && !mh.text.includes(f.u.name || f.u.email) || (f.k === "c" && !/"actor"/.test(mh.text)), sum(mh));
   }
   {
     const [log, rvs, sgs, rds, ards] = [await api("GET", "/privacy/access-log?take=50"), await api("GET", "/reviews"), await api("GET", "/segments"), await api("GET", "/rewards/redemptions"), await app("GET", "/rewards/redemptions")];
@@ -231,6 +254,7 @@ try {
       expectName(`E6${f.k}`, "REST reviews.list: staff.name", f, { text: "" }, only(items(rvs), f.review)?.staff?.name);
       expectName(`E7${f.k}`, "REST privacy.hrPositions: unlinked[].name", f, { text: "" }, only(hp.body?.data?.unlinked ?? [], f.emp)?.name);
     }
+    chk("E8", "REST privacy.hrPositions ทั้งคำตอบไม่มีอีเมล/เบอร์พนักงาน", hp.status === 200 && !hp.text.includes(MAIL) && !hp.text.includes("089-765-4321"), hp.text);
     const [d, e] = [fx.find((f) => f.k === "d")!, fx.find((f) => f.k === "e")!];
     const c2 = await api("GET", `/members/duplicates/${await pair(d, e)}`);
     const names2 = [c2.body?.data?.a, c2.body?.data?.b].flatMap((x) => [...profileNames(x), fieldOf(x, "qcemp")]);
@@ -283,6 +307,8 @@ try {
       const p = await PR.getMember360(ctx, boss, f.m);
       const got = [fieldOf(p, "qcemp"), revs.items.find((x: Any) => x.id === f.review)?.staff?.name, hrp.unlinked.find((x: Any) => x.id === f.emp)?.name];
       chk(`W2${f.k}`, `ทางหน้าเว็บ: ชื่อจากทะเบียนพนักงานค่าเดิม 3 ช่อง (${f.what})`, got.every((v) => v === empName(f)), got);
+      const web = (await HI.listHistory(ctx, boss, f.m, { take: 50 })).items.filter((x: Any) => x.module === "booking");
+      chk(`W4${f.k}`, `แท็บประวัติฝั่งพนักงาน: แถวนัดค่าเดิม (${f.what})`, web.length === 3 && web.every((x: Any) => x.data.staffName === empName(f)) && web.some((x: Any) => x.summary === bookingRows(empName(f))[2][1]), web.map((x: Any) => x.summary));
       chk(`W3${f.k}`, `หน้ารายการแต้มฝั่งพนักงานค่าเดิม (${f.what})`, pts.some((x) => x.customerId === f.m && x.reason === oldReason(f.u.name ?? f.u.email, f)), pts.filter((x) => x.customerId === f.m).map((x) => x.reason));
     }
   }
