@@ -10,6 +10,7 @@ import { MemberInputError } from "../../errors";
 import * as privacy from "../../privacy";
 import { memberActorOf, memberCtxOf, recordedConsentSource } from "../actor";
 import { jsonSafe } from "../serialize";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { defineMemberOp, type ApiOp } from "../op";
 
 const requiredId = (v: string | undefined): string => (v ?? "").trim();
@@ -182,7 +183,8 @@ const hrPositions = defineMemberOp({
   label: "ตำแหน่ง/แผนกจากทะเบียนพนักงาน",
   test: "M1.11-S1.2",
   async handler({ actor }) {
-    return jsonSafe(await privacy.hrPositionsSummary(memberCtxOf(actor)));
+    const res = await privacy.hrPositionsSummary(memberCtxOf(actor));
+    return jsonSafe({ ...res, unlinked: res.unlinked.map((r) => ({ ...r, name: shownStaffName(r.name) })) });
   },
 });
 
@@ -213,7 +215,7 @@ const accessLog = defineMemberOp({
       to: input.to ?? null,
       ...(input.take ? { take: input.take } : {}),
     });
-    return jsonSafe({ items, total: items.length });
+    return jsonSafe({ items: items.map((r) => ({ ...r, userName: shownStaffName(r.userName) })), total: items.length });
   },
 });
 

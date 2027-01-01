@@ -6,7 +6,7 @@
 ## สรุป
 
 - คำสั่งทั้งหมด **141**
-- เปิดเป็นเครื่องมือของตัวเอง **98** — อ่าน 47 · เขียน (ข้อเสนอ) 47 · ยืนยันสองชั้น 4
+- เปิดเป็นเครื่องมือของตัวเอง **98** — อ่าน 47 · เขียน (ข้อเสนอ) 45 · ยืนยันสองชั้น 6
 - ใช้ผ่านเครื่องมืออื่น **0**
 - ไม่เปิด (มีเหตุผล) **43** — test 1 · dup_search 5 · people_export 2 · danger_rule 12 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3
 - ยังไม่ตัดสิน **0**
@@ -99,7 +99,7 @@
 | `settings.set` | PUT `/settings` | write | ไม่เปิด · `settings_blob` |
 | `emails.threads.list` | GET `/emails/threads` | read | `crm_email_thread` (crm) · อ่าน — ทำทันที |
 | `emails.thread.get` | GET `/emails/threads/{threadKey}` | read | `crm_email_thread_get` (crm_sales) · อ่าน — ทำทันที |
-| `emails.send` | POST `/emails/send` | write | `crm_send_email` (crm) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `emails.send` | POST `/emails/send` | write | `crm_send_email` (crm) · ยืนยันสองชั้น |
 | `emails.sendBulk` | POST `/emails/send-bulk` | danger | ไม่เปิด · `bulk_send` |
 | `emails.schedule` | POST `/emails/schedule` | write | `crm_schedule_email` (crm_sales) · ยืนยันสองชั้น |
 | `emails.draft` | POST `/emails/draft` | read | `crm_draft_email` (crm) · อ่าน — ทำทันที |
@@ -114,7 +114,7 @@
 | `sequences.list` | GET `/sequences` | read | `crm_sequences` (crm_automation) · อ่าน — ทำทันที |
 | `sequences.get` | GET `/sequences/{id}` | read | `crm_sequence_get` (crm_automation) · อ่าน — ทำทันที |
 | `sequences.create` | POST `/sequences` | write | `crm_create_sequence` (crm_automation) · เขียน — ข้อเสนอให้คนยืนยัน |
-| `sequences.enroll` | POST `/sequences/{id}/enroll` | write | `crm_enroll_sequence` (crm) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `sequences.enroll` | POST `/sequences/{id}/enroll` | write | `crm_enroll_sequence` (crm) · ยืนยันสองชั้น |
 | `sequences.bulkEnroll` | POST `/sequences/{id}/bulk-enroll` | danger | ไม่เปิด · `bulk_send` |
 | `sequences.stop` | POST `/sequences/enrollments/{id}/stop` | write | `crm_stop_sequence` (crm) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `sequences.stats` | GET `/sequences/{id}/stats` | read | `crm_sequence_stats` (crm_automation) · อ่าน — ทำทันที |

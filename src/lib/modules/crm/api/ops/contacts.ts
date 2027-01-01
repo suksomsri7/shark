@@ -209,7 +209,7 @@ const setLeadStatus = defineCrmOp({
   action: "crm.contact.update",
   summary: "Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). With expected (the status you last read) a contact changed by someone else answers 409 state_conflict with the current status in hint, and nothing is saved.",
   label: "ตั้งสถานะ lead",
-  tool: { name: "crm_set_lead_status", hint: "Use to set a lead's status (and lifecycle stage) by its id, e.g. \"mark as qualified\". Needs a human to confirm." },
+  tool: { name: "crm_set_lead_status", hint: "Use to set a lead's status by its id, e.g. \"mark as qualified\". It does not change the lifecycle stage. Needs a human to confirm." },
   input: z.object({ leadStatus: z.enum(LEAD_STATUSES), expected: z.enum(LEAD_STATUSES).optional() }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
@@ -271,7 +271,7 @@ const setOptOut = defineCrmOp({
   action: "crm.contact.update",
   summary: "Record that the contact does (true) or no longer does (false) refuse marketing messages. API keys and assistants are always recorded with the source API, whatever source is sent.",
   label: "ตั้งไม่รับข่าวสาร",
-  tool: { name: "crm_set_contact_opt_out", hint: "Use to record that a contact does not want marketing on a channel (or wants it again). Needs a human to confirm." },
+  tool: { name: "crm_set_contact_opt_out", hint: "Use to record that a contact does not want marketing at all (every channel at once), or accepts it again. For one channel use crm_set_contact_consent. Needs a human to confirm." },
   input: z.object({ optOut: z.boolean(), source: z.enum(CONSENT_SOURCES).optional() }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
@@ -365,7 +365,7 @@ const duplicates = defineCrmOp({
   action: "crm.contact.merge",
   summary: "Pairs of contacts that look like the same person (same phone, e-mail or name).",
   label: "ผู้ติดต่อที่อาจซ้ำ",
-  tool: { name: "crm_contact_duplicates", hint: "Use to list likely duplicate contacts before proposing a merge." },
+  tool: { name: "crm_contact_duplicates", hint: "Use to list likely duplicate contacts. No tool can merge them: a person merges them on the CRM web page." },
   input: z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }).strict(),
   test: "C1.10-X2.1",
   async handler({ actor, input }) {
