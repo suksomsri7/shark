@@ -53,6 +53,9 @@ try {
     await P.membership.create({ data: { userId: u.id, tenantId: T, role, permissions, unitAccess, acceptedAt: new Date() } });
     who[k] = { id: u.id, role, permissions, unitAccess, tok: (await issueMobileToken(u.id, { userAgent: TAG })).token };
   }
+  // พนักงานเห็นผู้ติดต่อระดับ TEAM โดยปริยาย (`CRM_VIS_DEFAULT`) — ไม่มีผู้ดูแลและไม่มีทีม = 404 ⇒ ทุกคนอยู่ทีมเดียวกัน และผู้ติดต่อทุกรายเป็นของทีมนี้
+  const TEAM = (await P.team.create({ data: { tenantId: T, name: `ทีมขาย ${rand}` } })).id as string;
+  for (const k of ["see", "blind", "br"]) await P.teamMember.create({ data: { tenantId: T, teamId: TEAM, userId: who[k]!.id } });
 
   // ═══ สมาชิก · ผู้ติดต่อ ═══
   const PHONE_NAME = "0812345678";
@@ -63,7 +66,7 @@ try {
   const link = (contactId: string, customerId: string | null) => P.$executeRaw`UPDATE "CrmContact" SET "memberCustomerId" = ${customerId} WHERE "id" = ${contactId} AND "tenantId" = ${T}`;
   const mkContact = async (customerId: string | null) => {
     const r = await contacts.createContact({ tenantId: T, systemId: SYS, actorUserId: who.owner!.id }, { userId: who.owner!.id, role: "OWNER", unitAccess: [], permissions: {} }, { firstName: `ลูกค้า${++n} ${rand}`, email: `c${n}-${rand}@qc.invalid`, sourceKind: "CRM", force: true });
-    await P.crmContact.update({ where: { id: r.contact.id }, data: { ownerUserId: null, teamId: null } });
+    await P.crmContact.update({ where: { id: r.contact.id }, data: { ownerUserId: null, teamId: TEAM } });
     if (customerId) await link(r.contact.id, customerId);
     return r.contact.id as string;
   };
@@ -125,7 +128,7 @@ try {
   {
     const [a, b] = [await ai("see", C), await ai("blind", C)]; const m = a.result?.member;
     chk("C13-S4.1", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกได้ = เห็นแต้ม สีระดับ สถานะ", a.mode === "read" && m?.points === 1250 && m.tierColor === "AMBER" && m.status === "ACTIVE", a.error ?? m);
-    chk("C13-S4.2", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกไม่ได้ = member null", b.mode === "read" && b.result.member === null && leaks(JSON.stringify(b), M).length === 0, b.error ?? b.result?.member);
+    chk("C13-S4.2", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกไม่ได้ = ไม่มีก้อน member (คำตอบของเครื่องมือตัดช่อง null ทิ้ง — `trimResult`)", b.mode === "read" && typeof b.result.contact?.id === "string" && !("member" in b.result) && leaks(JSON.stringify(b), M).length === 0, b.error ?? b.result?.member);
   }
 
   // ════════════════════════════ 5 ผูกไว้แต่ไม่มีสมาชิกแล้ว · ไม่ผูก ════════════════════════════
