@@ -17,6 +17,7 @@ import { lowStock as invLowStock } from "@/lib/modules/inventory/service";
 import { hrScopeOf, leaveListScopeOf, pendingLeaves as hrPendingLeaves, scopedLeaveWhere } from "@/lib/modules/hr/service"; // HR H0.7 R10 ▸ ขอบเขตแถวใบลา ◂ · HR H1.1 ▸ + ขอบเขตสาขา (R12: upcoming_schedule) ◂
 import { listCustomers as memberListCustomers } from "@/lib/modules/member/service";
 import { listRedemptions as rewardListRedemptions } from "@/lib/modules/reward/service";
+import { systemForUnit } from "@/lib/modules/system/service";
 import { getCustomerPoints, matchCustomers } from "@/lib/modules/point/service";
 import { listMyCards as kanbanListMyCards } from "@/lib/modules/kanban/service";
 import { searchKb as kbSearchArticles, createArticle as kbCreateArticleSvc } from "@/lib/modules/kb/service";
@@ -587,12 +588,15 @@ async function proposeRow(ctx: ToolCtx, kind: RowTool, payload: Record<string, u
 const NO_SALE_MEMBER = JSON.stringify({ error: "ไม่พบสมาชิกคนนี้ในร้าน", suggestion: "ค้นด้วย customer_search แล้วใช้ id ที่ได้" });
 /**
  * สมาชิกที่จะผูกกับบิล (ใบเดี่ยวและขั้นของแผน) — ของร้านนี้ ผู้เสนอมองเห็น (ตัวกรองเดียวกับ customer_search) และหน้าขายยอมให้ผูกที่สาขานี้ (`saleMemberProblem`) ·
- *   ระบุด้วย `memberId` หรือ `memberCode` (ตรงตัว · ตัวค้นเดียวกับแต้ม/รางวัล) มีทั้งคู่ต้องเป็นคนเดียวกัน · ไม่ระบุเลย = null · ไม่ได้ = JSON ของ error
+ *   ระบุด้วย `memberId` หรือ `memberCode` (ตรงตัว · ตัวค้นเดียวกับแต้ม/รางวัล) มีทั้งคู่ต้องเป็นคนเดียวกัน · ไม่ระบุเลย = null (ช่องว่างล้วน = ปฏิเสธ ไม่ใช่ "ไม่ระบุ") ·
+ *   รหัสไม่ซ้ำแค่ในระบบสมาชิกเดียวกัน: ซ้ำข้ามระบบ = คนในระบบที่เชื่อมกับสาขาของบิล · ไม่ได้ = JSON ของ error
  */
 async function saleMember(ctx: ToolCtx, a: { memberId?: unknown; memberCode?: unknown }, unitId: string | undefined): Promise<{ row: { id: string; name: string | null } } | { error: string } | null> {
   const memberId = String(a.memberId ?? "").trim();
   const memberCode = String(a.memberCode ?? "").trim();
-  if (!memberId && !memberCode) return null;
+  if (!memberId && !memberCode) {
+    return a.memberId || a.memberCode ? { error: JSON.stringify({ error: "memberId/memberCode เป็นช่องว่าง จึงไม่รู้ว่าจะผูกสมาชิกคนไหน", suggestion: "ระบุ id จาก customer_search หรือรหัสสมาชิก · ถ้าไม่ผูกสมาชิกให้ตัดช่องนี้ออก" }) } : null;
+  }
   let id = memberId;
   if (memberCode) {
     const systems = await tenantDb({ tenantId: ctx.tenantId }).appSystem.findMany({ where: { type: "MEMBER" }, select: { id: true } });
@@ -600,8 +604,10 @@ async function saleMember(ctx: ToolCtx, a: { memberId?: unknown; memberCode?: un
     const code = cardText(memberCode).slice(0, 60);
     if (seen.length === 0) return { error: JSON.stringify({ error: `ไม่พบสมาชิกรหัส "${code}"`, suggestion: "ตรวจรหัส หรือค้นด้วย customer_search แล้วใช้ id ที่ได้เป็น memberId" }) };
     if (memberId && !seen.some((c) => c.id === memberId)) return { error: JSON.stringify({ error: `memberId กับรหัสสมาชิก "${code}" เป็นคนละคน`, suggestion: "ระบุอย่างใดอย่างหนึ่ง" }) };
-    if (!memberId && seen.length > 1) return { error: JSON.stringify({ error: `รหัสสมาชิก "${code}" มีหลายคน`, suggestion: "ค้นด้วย customer_search แล้วใช้ id ที่ได้เป็น memberId" }) };
-    id = memberId || seen[0]!.id;
+    const home = !memberId && seen.length > 1 && unitId ? await systemForUnit(ctx.tenantId, unitId, "MEMBER") : null;
+    const pick = home ? seen.filter((c) => c.memberSystemId === home) : seen;
+    if (!memberId && pick.length !== 1) return { error: JSON.stringify({ error: `รหัสสมาชิก "${code}" มีหลายคน`, suggestion: "ค้นด้วย customer_search แล้วใช้ id ที่ได้เป็น memberId" }) };
+    id = memberId || pick[0]!.id;
   }
   const row = await saleMemberRow(ctx.tenantId, id);
   if (!row || row.status === "MERGED" || row.status === "CLOSED" || (await visibleMembers(ctx.actor, ctx.tenantId, [row])).length === 0) return { error: NO_SALE_MEMBER };

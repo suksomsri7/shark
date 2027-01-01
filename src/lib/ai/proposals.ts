@@ -1127,6 +1127,8 @@ async function dispatch(
     const member = wantMember ? await saleMemberRow(tenantId, wantMember) : null;
     const unusable = wantMember ? await saleMemberProblem(tenantId, unit.id, member) : null; // AIGAP2 ▸ ถูกรวม/ปิด/พักใช้/คนละระบบสมาชิก = ไม่เปิดบิล (กติกาหน้าขาย) ◂
     if (unusable) throw new Error(`${unusable} — สั่งใหม่โดยค้นสมาชิกอีกครั้ง`);
+    // สะพานสมาชิกให้แต้มเฉพาะสาขาที่เชื่อมระบบแต้ม (member-bridges.ts earnForSale) · 🔴 อ่านก่อนเปิดบิล: หลัง createSale เงินลงแล้ว อะไรที่โยนตรงนั้นทำให้ใบเป็น FAILED แล้วคนสั่งซ้ำได้บิลที่สอง
+    const points = member ? ((await systemForUnit(tenantId, unit.id, "POINT")) ? "แต้มคิดตามอัตราของร้าน" : "สาขานี้ไม่ได้เชื่อมระบบแต้ม บิลนี้จึงไม่ได้แต้ม") : "";
     await posSvc.createSale({
       tenantId,
       unitId: unit.id,
@@ -1139,8 +1141,6 @@ async function dispatch(
       ...(member ? { memberId: member.id } : {}),
     });
     const baht = (grand / 100).toLocaleString("th-TH");
-    // สะพานสมาชิกให้แต้มเฉพาะสาขาที่เชื่อมระบบแต้ม (member-bridges.ts earnForSale)
-    const points = member ? ((await systemForUnit(tenantId, unit.id, "POINT")) ? "แต้มคิดตามอัตราของร้าน" : "สาขานี้ไม่ได้เชื่อมระบบแต้ม บิลนี้จึงไม่ได้แต้ม") : "";
     return `เปิดบิลขาย ${baht} บาท ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${maskName(member.name?.trim() || "สมาชิก")} (${points})` : ""}`;
   }
 
@@ -2083,7 +2083,7 @@ export async function saleMemberProblem(tenantId: string, unitId: string | undef
   if (!row || row.status === "MERGED" || row.status === "CLOSED") return "ไม่พบสมาชิกที่จะผูกกับบิลนี้ในร้าน (อาจถูกรวมกับคนอื่นหรือปิดบัญชีไปแล้ว)";
   if (unitId) {
     const systemId = await systemForUnit(tenantId, unitId, "MEMBER");
-    if (!systemId) return "สาขานี้ยังไม่ได้เชื่อมระบบสมาชิก จึงผูกสมาชิกกับบิลไม่ได้";
+    if (!systemId) return "สาขานี้ยังไม่ได้เชื่อมระบบสมาชิก จึงผูกสมาชิกกับบิลไม่ได้ (เชื่อมได้ที่ ตั้งค่า › สาขาและการเชื่อมระบบ)";
     if (row.memberSystemId !== systemId) return "สมาชิกคนนี้ไม่ได้อยู่ในระบบสมาชิกที่เชื่อมกับสาขานี้ จึงผูกกับบิลไม่ได้";
   }
   return row.status === "SUSPENDED" ? "สมาชิกคนนี้ถูกระงับอยู่ ผูกกับบิลไม่ได้" : null;
