@@ -25,7 +25,7 @@ export type {
   RefundStampsInput,
 } from "./service";
 
-export { StampNotFoundError, StampForbiddenError, StampInputError, StampStateError } from "./errors";
+export { StampNotFoundError, StampForbiddenError, StampInputError, StampShortError, StampStateError } from "./errors";
 
 export {
   /** สแตมป์การ์ดทั้งหมดของระบบสมาชิกนี้ + สถิติต่อใบ */
@@ -37,12 +37,21 @@ export {
   toggleCard,
   /** ประทับตรา — ทางเข้าเดียวของทั้งระบบ (พนักงานกด · ลูกค้าใส่ PIN · อัตโนมัติ) */
   addStamp,
+  /** native M5a — ตรวจ PIN ของใบก่อนประทับ · เจ้าของของเหตุการณ์ตรา (ทางเข้าแอปใช้ตัดสินการมองเห็น) */
+  staffPinCheck,
+  customerOfStampEvent,
   /** ยกเลิกตรา 1 รายการ / ยกเลิกตราทั้งหมดของบิลที่ถูก void */
   voidStampEvent,
   voidStampsForSale,
+  /** native M5a — คนประทับยกเลิกตราของตัวเองภายใน 2 นาที / ยกเลิกได้ถึงเมื่อไร */
+  voidOwnStamp,
+  ownUndoUntil,
   /** ใช้ตราบางส่วนแลกของรางวัล / คืนตราที่เคยใช้ (M2.4 — reward module เรียกผ่าน facade นี้) */
   useStamps,
   refundStamps,
+  refundedStampsOf,
+  /** native M5b — ตราที่ตัดไปจริงด้วยรหัสหนึ่ง (กี่ดวง · ใบไหน) */
+  usedStampsOf,
   /** ใบสะสมของลูกค้า 1 คน (แผงสิทธิ์ที่หน้าขาย · LIFF · โปรไฟล์ 360) */
   progressFor,
   /** สถิติของใบเดียว {active, completed, rewardsPaid} */
@@ -58,6 +67,8 @@ export {
   expireDue,
   /** รวมสมาชิกซ้ำ → ย้าย/บวกตราไปคนที่เก็บไว้ (เรียกจาก member/profile.ts) */
   mergeProgress,
+  /** native M5b — ขอคิวตราของทั้งสองคนก่อนแตะแต้มใน tx ของการรวมสมาชิก */
+  lockStampsForMerge,
   /** สะพานจากคิว outbox — รู้แค่ tenant + id ของบิล/นัด แล้วหาระบบสมาชิกเอง */
   autoStampFromSaleEvent,
   voidStampsForSaleEvent,

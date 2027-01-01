@@ -1,4 +1,4 @@
-// โครงของจอตั้งค่าบอร์ด · สมาชิก · ป้าย (K7a · แบบ BoardSettings / Members / Labels) — จอเต็มทีละเรื่อง
+// โครงของจอตั้งค่าบอร์ด · สมาชิก · ป้าย · ช่องข้อมูลเพิ่มเติม (K7a · แบบ BoardSettings / Members / Labels) — จอเต็มทีละเรื่อง
 //   แท็บเล็ต: คอลัมน์เดียวกลางจอ ไม่แบ่งสองคอลัมน์ (คำเจ้าของ 24 ธ.ค.) · params ทุกจอ: boardId · sys
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
@@ -16,8 +16,12 @@ import { LIST_MAX } from "./panel";
 import type { SetData } from "./settingsStore";
 import { UndoBar } from "./sheets";
 import { KbTopBar } from "./TopBar";
-import { AddFab, KbLoadError, LIST_PAD, TOAST_BOTTOM } from "./ui";
+import { useKbT } from "./strings";
+import { AddFab, KbLoadError, LIST_PAD, PlainIconBtn, TOAST_BOTTOM } from "./ui";
+import { SHELVED_BAR, ShelfBars, ShelvedNote } from "./Shelved";
+import { useOpenBoard } from "./shelfUi";
 import { useSettings, type SettingsCtl } from "./useSettings";
+import { useShelf } from "./useShelf";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 type At = { boardId: string; sys: string };
@@ -34,7 +38,7 @@ export function SettingsGate({ children }: { children: (at: At & { activeTenantI
   return activeTenantId && sys && boardId ? children({ boardId, sys, activeTenantId }) : null;
 }
 
-type Screen = "settings" | "members" | "labels";
+type Screen = "settings" | "members" | "labels" | "fields" | "templates" | "views";
 export function SettingsScreen({ boardId, sys, activeTenantId, screen, parts, title, add, sheet, children }: At & { activeTenantId: string; screen: Screen; parts: SetParts; title: string; /** ปุ่ม + · on = คนนี้ทำได้ */ add?: { label: string; on: (d: SetData) => boolean; press: () => void; /** แผ่นเปิดอยู่ */ hide: boolean }; /** แผ่นล่าง (นอก AiryScreen) */ sheet: (ctl: SettingsCtl, d: SetData) => ReactNode; children: (ctl: SettingsCtl, d: SetData) => ReactNode }) {
   const { c } = useTheme();
   const router = useRouter();
@@ -42,11 +46,14 @@ export function SettingsScreen({ boardId, sys, activeTenantId, screen, parts, ti
   const [tenantId] = useState(activeTenantId); // ร้านตอนเปิดจอ — สลับร้านกลางทาง คำสั่งต้องไปร้านเดิม
   const sameShop = tenantId === activeTenantId;
   const ctl = useSettings({ boardId, sys, tenantId, sameShop, parts });
+  const shelf = useShelf({ tenantId, sys, list: false }); // บอร์ดถูกเก็บขณะจอนี้เปิดอยู่: กู้จากที่นี่ได้
+  const openBoard = useOpenBoard();
   useLekaaFabHidden(true);
   if (!sameShop) return null;
   const { data } = ctl;
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: screen === "settings" ? "/kanban/b/[boardId]" : "/kanban/settings/[boardId]", params: { boardId, sys } }));
-  const canAdd = !!add && !!data && add.on(data);
+  const gone = !!data?.archived;
+  const canAdd = !!add && !!data && !gone && add.on(data);
   return (
     <View style={styles.root}>
       <AiryScreen testID={`kanban.${screen}`} topBar={wide ? <SecTopBar zone="systems" activePath={`/app/sys/${sys}`} showPlus={false} /> : undefined}>
@@ -54,16 +61,20 @@ export function SettingsScreen({ boardId, sys, activeTenantId, screen, parts, ti
           <KbTopBar screen={screen} title={title} wide={wide} onBack={back} />
           {!data ? (
             <View style={styles.state}>{ctl.error ? <KbLoadError testID={`kanban.${screen}.load-error`} fail={ctl.error} onRetry={() => void ctl.store.load()} /> : <Loading testID={`kanban.${screen}.loading`} />}</View>
+          ) : gone ? (
+            <ShelvedNote board={{ id: boardId, name: data.name, systemId: sys }} restore={data.canRestore ?? null} ctl={shelf} onRefresh={() => ctl.store.load()} />
           ) : (
             <ScrollView testID={`kanban.${screen}.body`} style={styles.root} contentContainerStyle={[styles.page, { paddingBottom: canAdd ? LIST_PAD : 40 }]} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={ctl.refreshing} onRefresh={() => void ctl.refresh()} tintColor={c.textMuted} />}>
               {children(ctl, data)}
             </ScrollView>
           )}
-          <UndoBar screen={screen} bar={ctl.bar} canUndo={false} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={canAdd ? TOAST_BOTTOM : CTA_BOTTOM} />
+          <ShelfBars ctl={shelf} bottom={canAdd ? TOAST_BOTTOM : gone ? SHELVED_BAR : CTA_BOTTOM} onOpen={openBoard}>
+            <UndoBar stacked screen={screen} bar={ctl.bar} canUndo={false} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={0} />
+          </ShelfBars>
         </View>
         {canAdd && !(wide && add.hide) ? <AddFab testID={`kanban.${screen}.add`} label={add.label} wide={wide} onPress={add.press} /> : null}
       </AiryScreen>
-      {data ? sheet(ctl, data) : null}
+      {data && !gone ? sheet(ctl, data) : null}
     </View>
   );
 }
@@ -94,6 +105,44 @@ export function SetRow({ testID, first, flat = false, lead, title, value, onPres
     </View>
   );
 }
+/** แถวสองบรรทัดของจอจัดการ (แม่แบบการ์ด · มุมมอง — แบบแผนเดียวกับช่องข้อมูลเพิ่มเติม): ชื่อ + คำอธิบาย · ท้ายแถว = ลูกศร หรือปุ่มเลื่อนขึ้น/ลง (`sort`) */
+export function ItemRow({ screen, id, name, sub, first, onPress, sort }: { screen: "templates" | "views"; id: string; name: string; sub: string; first: boolean; /** ไม่ส่ง = ดูได้อย่างเดียว */ onPress?: () => void; /** โหมดจัดลำดับ: ทางไหนเลื่อนได้ (อีกทางเว้นที่ไว้ให้ปุ่มตรงกันทุกแถว) */ sort?: { up?: () => void; down?: () => void } }) {
+  const { c } = useTheme();
+  const t = useKbT();
+  const testID = `kanban.${screen}.row.${id}`;
+  const line = [styles.item, !first && { borderTopWidth: 1, borderTopColor: c.divider }];
+  const text = (
+    <View style={styles.mid}>
+      <Text style={[styles.name, { color: c.text }]}>{name}</Text>
+      {sub ? <Text style={[styles.sub, { color: c.textDim }]}>{sub}</Text> : null}
+    </View>
+  );
+  if (onPress) {
+    return (
+      <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={[name, sub].filter(Boolean).join(" ")} style={line}>
+        {text}
+        <Icon name="chevron-right" size={18} color={c.textDim} />
+      </Pressable>
+    );
+  }
+  return (
+    <View testID={testID} style={line}>
+      {text}
+      {sort ? (sort.up ? <PlainIconBtn testID={`kanban.${screen}.up.${id}`} icon="arrow-up" label={t("fieldUp", { name })} onPress={sort.up} /> : <View style={styles.noBtn} />) : null}
+      {sort ? (sort.down ? <PlainIconBtn testID={`kanban.${screen}.down.${id}`} icon="arrow-down" label={t("fieldDown", { name })} onPress={sort.down} /> : <View style={styles.noBtn} />) : null}
+    </View>
+  );
+}
+/** ปุ่ม "จัดลำดับ" / "เสร็จ" เหนือรายการ */
+export function SortBtn({ screen, on, onPress }: { screen: "templates" | "views"; on: boolean; onPress: () => void }) {
+  const { c } = useTheme();
+  const t = useKbT();
+  return (
+    <Pressable testID={`kanban.${screen}.sort`} onPress={onPress} accessibilityRole="button" style={styles.sort}>
+      <Text style={[styles.sortT, { color: c.text }]}>{t(on ? "doneBtn" : "fieldsSort")}</Text>
+    </Pressable>
+  );
+}
 export function Note({ children }: { children: string }) {
   const { c } = useTheme();
   return <Text style={[styles.note, { color: c.textDim }]}>{children}</Text>;
@@ -108,5 +157,12 @@ const styles = StyleSheet.create({
   flat: { minHeight: 54, paddingLeft: 0, paddingRight: 0 },
   t: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 22, fontWeight: "600" },
   v: { flexShrink: 1, maxWidth: "55%", fontSize: 15, lineHeight: 21 },
+  item: { minHeight: 60, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 16, paddingRight: 14, paddingVertical: 8 },
+  mid: { flex: 1, minWidth: 0 },
+  name: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  sub: { fontSize: 14, lineHeight: 20 },
+  noBtn: { width: 44 },
+  sort: { minHeight: 44, minWidth: 44, alignSelf: "flex-end", justifyContent: "center", paddingHorizontal: 6 },
+  sortT: { fontSize: 16, lineHeight: 23, fontWeight: "600" },
   note: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingTop: 14 },
 });

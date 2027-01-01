@@ -7,6 +7,8 @@ import { isCronAuthorized } from "@/lib/core/cron-auth";
 // auth: isCronAuthorized (Bearer SHARK_CRON_SECRET หรือ X-Cron-Secret — รวมมาตรฐาน)
 // ไม่มี secret ใน env หรือไม่ตรง → 401 ตอบสั้น ๆ (ไม่บอกรายละเอียด)
 export const dynamic = "force-dynamic";
+// งานรายวันมีตัวกวาดหลายสิบตัวต่อกัน — ไม่ประกาศ = ถูกตัดที่ค่าปริยาย แล้วงานท้ายรอบ (กฎวันครบกำหนด · แต้ม · บัตรของขวัญ ฯลฯ) ไม่ได้ทำ
+export const maxDuration = 300;
 
 export async function GET(req: Request) {
   if (!isCronAuthorized(req)) {

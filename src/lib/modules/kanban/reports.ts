@@ -7,10 +7,12 @@
 //    (งบประสิทธิภาพ §12.1 · ข้อสอบ S7.1/S7.2) — ขอบเขตบอร์ดผ่าน `visibleBoardsWhere(actor)` ของ access.ts
 //    เสมอ (ห้ามเขียนตรรกะสิทธิ์ซ้ำ) · เวลาไทยผ่าน `dueBucketOf`/`dayIndexOf`/`bkkDayStartMs` ของ filters.ts
 //    (ห้ามใช้ตัวอ่านวันในสัปดาห์ตรงจาก Date แบบ local/Intl — ต้องเลื่อน +07:00 ก่อนเสมอ · `reference_thai_date_getday_trap`)
+import type { Prisma } from "@prisma/client";
 import { csvRow } from "@/lib/core/csv";
 import { canViewReports, KanbanForbiddenError, KanbanNotFoundError, visibleBoardsWhere } from "./access";
 import { prisma } from "./db";
 import { BKK_OFFSET_MS, bkkDayStartMs, dayIndexOf, dueBucketOf } from "./filters";
+import { exceptCards, hrCardIds, hrRowsLast, TOOL_ROWS } from "./hr-cards";
 import { listBoardTable } from "./table";
 import type { BoardFilters } from "./filters";
 import type {
@@ -28,6 +30,7 @@ import type {
   ReportWorkloadDto,
   ReportWorkloadRowDto,
 } from "./types";
+import { personName } from "./people";
 
 const CSV_BOM = "﻿";
 const CSV_HEADER = ["#", "การ์ด", "คอลัมน์", "ผู้รับผิดชอบ", "กำหนดส่ง", "เช็คลิสต์", "ป้ายกำกับ", "แก้ไขล่าสุด"];
@@ -101,7 +104,12 @@ export function assertReportAccess(actor: KanbanActor): void {
   }
 }
 
-export type ReportBaseInput = { now: Date; boardId?: string };
+export type ReportBaseInput = {
+  now: Date;
+  boardId?: string;
+  /** ทางเครื่องมือ (K3h): ตัวเลขไม่นับการ์ดงานบุคคล · แถวของมันอยู่ท้าย (กติกาที่ `hr-cards.ts`) */
+  hrApart?: boolean;
+};
 
 /**
  * บอร์ด ACTIVE ที่ `actor` มองเห็น (`visibleBoardsWhere`) — ระบุ `boardId` = กรองเหลือใบเดียว
@@ -183,10 +191,11 @@ export async function overdue(ctx: KanbanCtx, actor: KanbanActor, opts: ReportBa
     dueAt: { lt: opts.now },
   };
 
-  const [total, cards] = await Promise.all([
-    prisma.kanbanCard.count({ where }),
+  const hr = opts.hrApart ? await hrCardIds(ctx, boardIds) : new Set<string>();
+  const plain = { ...where, ...exceptCards(hr) };
+  const rowsOf = (w: Prisma.KanbanCardWhereInput, take: number) =>
     prisma.kanbanCard.findMany({
-      where,
+      where: w,
       select: {
         id: true,
         cardNo: true,
@@ -194,18 +203,20 @@ export async function overdue(ctx: KanbanCtx, actor: KanbanActor, opts: ReportBa
         boardId: true,
         dueAt: true,
         column: { select: { name: true } },
-        assignees: { select: { userId: true } },
+        assignees: { select: { userId: true }, orderBy: [{ assignedAt: "asc" }, { userId: "asc" }] },
       },
-      orderBy: { dueAt: "asc" },
-      take: 500,
-    }),
-  ]);
+      // K3q: ปิดท้ายด้วย `id` — กำหนดส่งเท่ากันแล้วลำดับ (และใบที่คร่อมเพดาน) ต้องไม่ขึ้นกับแผนคิวรี
+      orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+      take,
+    });
+  const [total, plainCards, hrCards] = await Promise.all([prisma.kanbanCard.count({ where: plain }), rowsOf(plain, 500), hr.size > 0 ? rowsOf({ ...where, id: { in: [...hr] } }, TOOL_ROWS) : []]);
+  const cards = hr.size > 0 ? hrRowsLast([...plainCards, ...hrCards], (c) => hr.has(c.id)) : plainCards;
 
   const userIds = Array.from(new Set(cards.flatMap((c) => c.assignees.map((a) => a.userId))));
   const users = userIds.length
-    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const nowDay = dayIndexOf(opts.now.getTime());
   const rows: ReportOverdueRowDto[] = cards.map((c) => ({
@@ -234,7 +245,8 @@ export async function workload(ctx: KanbanCtx, actor: KanbanActor, opts: ReportB
 
   const nowMs = opts.now.getTime();
   const since30 = new Date(nowMs - 30 * DAY_MS);
-  const boardActiveWhere = { tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" as const, board: { status: "ACTIVE" as const }, boardId: { in: boardIds } };
+  const hr = opts.hrApart ? await hrCardIds(ctx, boardIds) : undefined;
+  const boardActiveWhere = { tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" as const, board: { status: "ACTIVE" as const }, boardId: { in: boardIds }, ...exceptCards(hr) };
 
   const [openRows, doneRows] = await Promise.all([
     prisma.kanbanCard.findMany({
@@ -272,9 +284,9 @@ export async function workload(ctx: KanbanCtx, actor: KanbanActor, opts: ReportB
 
   const userIds = [...stat.keys()].filter((k) => k !== NONE_KEY);
   const users = userIds.length
-    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const rows: ReportWorkloadRowDto[] = [...stat.entries()]
     .map(([userId, rec]) => ({

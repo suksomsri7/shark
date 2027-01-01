@@ -1,4 +1,5 @@
 // กติกาเครือข่ายของบอร์ดงาน — ล้วน ไม่แตะ React/fetch (ข้อสอบ: apps/mobile/qc/kanban-k4-logic.mjs)
+import { FileError } from "./files";
 
 /** Android ของ React Native ไม่ตั้งเพดานเวลาให้คำขอเลย ⇒ ซ็อกเก็ตเงียบ = ค้างตลอดไป */
 export const CALL_MS = 15_000;
@@ -34,9 +35,14 @@ export const codeOf = (e: unknown): string => (typeof read(e).code === "string" 
 
 /** ไม่ได้คำตอบจากระบบจริง ๆ (เน็ตหลุด · หมดเวลา · ตัวกลางตอบแทนโดยไม่มีซองของเรา) ⇒ ไม่รู้ว่าทำไปแล้วหรือยัง — ส่งซ้ำด้วยคีย์เดิมได้ */
 export function unanswered(e: unknown): boolean {
+  if (e instanceof FileError) return false; // ตัวไฟล์มีปัญหา ยังไม่ได้ส่งอะไร
   const s = statusOf(e);
   return s === null || (codeOf(e) === "error" && !(s >= 400 && s < 500));
 }
+/** 409 ที่มีได้หลายเหตุ (มีคนแก้ก่อน · คอลัมน์เต็ม · บอร์ดอยู่ในคลัง) — คำสั่งเขียนไม่บอกว่าเหตุไหน (`lib/api/idempotency.ts` ทิ้ง `details`) ⇒ อ่านบอร์ดยืนยัน */
+export const clashed = (e: unknown) => statusOf(e) === 409 && codeOf(e) === "state_conflict";
+/** ดูบอร์ดจริงแล้วพบว่าอยู่ในคลัง — ไม่ใช่คำตอบของเซิร์ฟเวอร์ (ข้อความอยู่ใน api.ts `kbErrorText`) */
+export class ShelvedError extends Error {}
 /** เซิร์ฟเวอร์ยังทำคำสั่งคีย์นี้อยู่ */
 export const inProgress = (e: unknown) => codeOf(e) === "idempotency_in_progress";
 

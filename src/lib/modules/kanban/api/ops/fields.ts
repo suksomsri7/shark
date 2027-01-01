@@ -7,6 +7,7 @@ import { z } from "zod";
 import { createField, deleteField, listFields, reorderFields, updateField } from "../../fields";
 import { assertBoardRole } from "../../members";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import { hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { assertCompleteOrder } from "../order";
 
@@ -65,6 +66,8 @@ const fieldsCreate = defineKanbanOp({
   },
 });
 
+const FIELD_NOT_FOUND_TH = "ไม่พบฟิลด์นี้";
+
 const fieldsUpdateInput = z
   .object({
     name: z.string().trim().min(1).max(60).optional().describe("New field name. Must stay unique inside the board."),
@@ -85,11 +88,11 @@ const fieldsUpdate = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
-    return updateField(ctx, kanbanActorOf(actor), params.id!, {
+    return hideNotFound(FIELD_NOT_FOUND_TH, () => updateField(ctx, kanbanActorOf(actor), params.id!, {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.options !== undefined ? { options: input.options } : {}),
       ...(input.showOnCard !== undefined ? { showOnCard: input.showOnCard } : {}),
-    });
+    }));
   },
 });
 
@@ -106,7 +109,7 @@ const fieldsDelete = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    await deleteField(ctx, kanbanActorOf(actor), params.id!);
+    await hideNotFound(FIELD_NOT_FOUND_TH, () => deleteField(ctx, kanbanActorOf(actor), params.id!));
     return { ok: true, fieldId: params.id! };
   },
 });

@@ -3,7 +3,7 @@ const S = "sys=crm1", SEARCH = `/crm/n/search?${S}`, D = (id = "d1") => `/crm/n/
 const N = { w: 360, h: 740, dsf: 2 }, TAB = { w: 1024, h: 768, dsf: 1.5 };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const LOOK = [["", {}], ["-dark", { dark: true }], ["-en", { lang: "en" }]];
-const AI = /AI|เลขา|Lekha|สแกน|นามบัตร|scan/i;
+const AI = /\bAI\b|เลขา|Lekha|สแกน|นามบัตร|\bscan/i; // C6: เดิม /AI|…|scan/i จับ "Email" (ai) ของแถวเมนูหน้าเว็บใหม่ — ใช้ขอบคำ
 const Q = { id: "doc-q", docType: "QUOTATION", docNo: "QT-2569-0142", status: "AWAITING_ACCEPT", grandTotal: 10272000 };
 const I = { id: "doc-i", docType: "INVOICE", docNo: "IV-2569-0077", status: "AWAITING_PAYMENT", grandTotal: 10272000 };
 const withDocs = (...docs) => (w) => { const d = w.deals.d1; d.docs = docs.map((x) => ({ ...x })); d.quotationDocId = docs.find((x) => x.docType === "QUOTATION")?.id ?? null; d.invoiceDocId = docs.find((x) => x.docType === "INVOICE")?.id ?? null; };

@@ -1,0 +1,145 @@
+studio-run: ทาง = VPS (--vps)
+studio-run: ล็อกฐาน=shared
+[env] qc-ai-tool-gaps · ไฟล์ .env.qc · DB ep-jolly-haze-aoe6pwpm-pooler.c-2.ap-southeast-1.aws.neon.tech
+(node:4013530) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✅ [AIGAP-0.1] ฉากถูก: แถวเดียวเปิดจริงเฉพาะสาขาแถวเดียว · NO_LINE เข้าสาขาได้แต่ lineAccess.view = false · LINE = true
+  ✅ [AIGAP-0.2] ฉากถูก: NO_INV เปิดหน้าคลังไม่ได้ (canReadInventory) · STAFF_A/INV_WRITER เปิดได้
+── AIGAP-1: low_stock ──
+  ✅ [AIGAP-1.1] [คุม] เจ้าของร้านได้ชื่อ/รหัส/คงเหลือจริง
+  ✅ [AIGAP-1.2] [คุม] พนักงานที่มี inventory.item.read ได้ข้อมูลจริง
+  ✅ [AIGAP-1.3] [คุม] พนักงานที่มีแค่ inventory.movement.receive ได้ข้อมูลจริง (เท่าหน้าเว็บ)
+  ✅ [AIGAP-1.4] พนักงานที่ไม่มีสิทธิ์คลังเรียก low_stock = ปฏิเสธ ไม่มีชื่อ/รหัสสินค้า
+  ✅ [AIGAP-1.5] [คุม] คนเดียวกันเรียก inventory_search_items = ปฏิเสธอยู่แล้ว (เครื่องมือคู่กันกั้นไว้)
+  ✅ [AIGAP-1.6] MCP (OAuth) ไม่ยื่น low_stock ให้คนที่ไม่มีสิทธิ์คลัง
+  ✅ [AIGAP-1.7] [คุม] MCP (OAuth) ยังยื่น low_stock ให้คนที่มีสิทธิ์คลัง
+  ✅ [AIGAP-1.8] [คุม] คีย์ API กลางยังอ่าน low_stock ได้ตามเดิม (เท่า inventory_search_items)
+── AIGAP-2: today_appointments · upcoming_schedule ──
+  ✅ [AIGAP-2.1] [คุม] booking_appointments: คนที่ไม่ผ่าน lineAccess ไม่เห็นนัดสาขาแถวเดียว แต่เห็นสาขาเหนือ (ตัวอ้างอิง)
+  ✅ [AIGAP-2.11] [คุม] today_appointments: เจ้าของร้านเห็นนัดทั้งสองสาขา
+  ✅ [AIGAP-2.12] [คุม] today_appointments: พนักงานที่ผ่าน lineAccess เห็นนัดสาขาแถวเดียว
+  ✅ [AIGAP-2.13] [คุม] today_appointments: คีย์ API กลางเห็นทั้งร้านตามเดิม
+  ✅ [AIGAP-2.14] today_appointments: คนที่ไม่ผ่าน lineAccess ไม่ได้ชื่อลูกค้าของสาขาแถวเดียว
+  ✅ [AIGAP-2.15] [คุม] today_appointments: คนเดียวกันยังเห็นนัดของสาขาแบบเดิม
+  ✅ [AIGAP-2.16] today_appointments: unitAccess "*" ก็ไม่ข้ามด่าน lineAccess (และยังเห็นสาขาแบบเดิม)
+  ✅ [AIGAP-2.17] today_appointments includeCancelled: ไม่ได้ชื่อลูกค้า/สถานะมัดจำของสาขาแถวเดียว
+  ✅ [AIGAP-2.18] [คุม] today_appointments includeCancelled: คนที่ผ่าน lineAccess เห็นนัดที่ยกเลิก + มัดจำ
+  ✅ [AIGAP-2.19] today_appointments: คนที่มีแต่สาขาแถวเดียว ไม่ได้ชื่อลูกค้า และคำตอบบอกว่าดูนัดไม่ได้ (ไม่ใช่ "ไม่มีนัด" เฉย ๆ)
+  ✅ [AIGAP-2.21] [คุม] upcoming_schedule: เจ้าของร้านเห็นนัดทั้งสองสาขา
+  ✅ [AIGAP-2.22] [คุม] upcoming_schedule: พนักงานที่ผ่าน lineAccess เห็นนัดสาขาแถวเดียว
+  ✅ [AIGAP-2.23] [คุม] upcoming_schedule: คีย์ API กลางเห็นทั้งร้านตามเดิม
+  ✅ [AIGAP-2.24] upcoming_schedule: คนที่ไม่ผ่าน lineAccess ไม่ได้ชื่อลูกค้าของสาขาแถวเดียว
+  ✅ [AIGAP-2.25] [คุม] upcoming_schedule: คนเดียวกันยังเห็นนัดของสาขาแบบเดิม
+  ✅ [AIGAP-2.26] upcoming_schedule: unitAccess "*" ก็ไม่ข้ามด่าน lineAccess (และยังเห็นสาขาแบบเดิม)
+  ✅ [AIGAP-2.27] upcoming_schedule includeCancelled: ไม่ได้ชื่อลูกค้า/สถานะมัดจำของสาขาแถวเดียว
+  ✅ [AIGAP-2.28] [คุม] upcoming_schedule includeCancelled: คนที่ผ่าน lineAccess เห็นนัดที่ยกเลิก + มัดจำ
+  ✅ [AIGAP-2.29] upcoming_schedule: คนที่มีแต่สาขาแถวเดียว ไม่ได้ชื่อลูกค้า และคำตอบบอกว่าดูนัดไม่ได้ (ไม่ใช่ "ไม่มีนัด" เฉย ๆ)
+  ✅ [AIGAP-2.41] [คุม] refund_booking_deposit: คนที่ดูคิวสาขาแถวเดียวได้ = เสนอได้ การ์ดมีชื่อลูกค้า
+  ✅ [AIGAP-2.42] refund_booking_deposit: คนที่ไม่ผ่าน lineAccess = ไม่พบนัด (ข้อความเดียวกับรหัสที่ไม่มีจริง) ไม่มีการ์ด
+  ✅ [AIGAP-2.31] [คุม] upcoming_schedule: ส่วนเข้าพักเหมือนเดิม (คนที่เข้าสาขาที่พักได้ = เท่าเจ้าของ)
+  ✅ [AIGAP-2.32] [คุม] upcoming_schedule: ส่วนวันลาเหมือนเดิม (มี hr.leave.read + สาขาเดียวกัน = เท่าเจ้าของ)
+── AIGAP-3: ข้อเสนอสร้างนัด / ออกบัตรคิว ──
+  ✅ [AIGAP-3.101] [คุม] booking_create_appointment: พนักงานสาขาเหนือยืนยันของสาขาเหนือ = เกิดในสาขาเหนือ
+  ✅ [AIGAP-3.102] [คุม] booking_create_appointment: เจ้าของร้านยืนยันของสาขาใต้ = เกิดในสาขาใต้
+  ✅ [AIGAP-3.103] [คุม] booking_create_appointment: พนักงานที่เข้าได้ทั้งสองสาขายืนยันสาขาใต้ = เกิดในสาขาใต้
+  ✅ [AIGAP-3.104] [คุม] booking_create_appointment: runKind ของพนักงานสาขาเหนือ = เกิดในสาขาเหนือ
+  ✅ [AIGAP-3.105] [คุม] booking_create_appointment: เจ้าของพิมพ์ชื่อผิด = ไม่พบ + ยังได้รายชื่อครบทุกสาขา
+  ✅ [AIGAP-3.106] [คุม] booking_create_appointment: เจ้าของไม่ระบุสาขา (หลายสาขา) = ให้ระบุ + รายชื่อครบ ไม่เกิดอะไร
+  ✅ [AIGAP-3.111] booking_create_appointment: พนักงานสาขาเหนือยืนยันข้อเสนอที่ชี้สาขาใต้ = ไม่เกิดอะไรในร้าน
+  ✅ [AIGAP-3.112] booking_create_appointment: runKind ข้ามสาขา = ไม่เกิดอะไรในร้าน
+  ✅ [AIGAP-3.113] booking_create_appointment: ผู้จัดการที่คุมเฉพาะสาขาเหนือ ยืนยันสาขาใต้ = ไม่เกิดอะไรในร้าน
+  ✅ [AIGAP-3.114] booking_create_appointment: แผน (executePlan → runKind) ข้ามสาขา = ไม่เกิดอะไรในร้าน
+  ✅ [AIGAP-3.115] booking_create_appointment: พิมพ์ชื่อที่ไม่มีจริง — ข้อความมีเฉพาะสาขาที่คนนั้นเข้าได้
+  ✅ [AIGAP-3.116] booking_create_appointment: runKind ชื่อที่ไม่มีจริง — ข้อความมีเฉพาะสาขาที่คนนั้นเข้าได้
+  ✅ [AIGAP-3.117] booking_create_appointment: ชี้สาขาที่เข้าไม่ได้ = ข้อความเดียวกับสาขาที่ไม่มีจริง (แยกไม่ออก)
+  ✅ [AIGAP-3.118] booking_create_appointment: ไม่ระบุสาขาในร้านหลายสาขา = ให้ระบุ (แม้ทำได้สาขาเดียว) · รายชื่อมีเฉพาะสาขาที่ทำได้
+  ✅ [AIGAP-3.121] booking_create_appointment: ระบุ "สาขา 1" แต่คนกดทำได้แค่ "สาขา 10" = ไม่เกิดอะไรในร้าน
+  ✅ [AIGAP-3.122] booking_create_appointment: ข้อความของข้อก่อน = เดียวกับชื่อที่ไม่มีจริง
+  ✅ [AIGAP-3.123] [คุม] booking_create_appointment: คนเดียวกันระบุ "สาขา 10" = เกิดในสาขา 10
+  ✅ [AIGAP-3.124] booking_create_appointment: เจ้าของพิมพ์ชื่อตรงตัว "สาขา 1" = ลงสาขา 1 ไม่ใช่สาขา 10
+  ❌ [AIGAP-3.125] booking_create_appointment: คำที่ตรงหลายสาขา = ไม่พบ (ข้อความเดียวกับชื่อที่ไม่มีจริง) ไม่เดา — ได้: [{"ok":false,"note":"\"สาขา\" ตรงกับหลายสาขา กรุณาระบุชื่อเต็มของร้านรับจองนัด — ที่มี: สาขา 10, สาขา 1, สาขา 20","status":"PENDING"},{"ok":false,"note":"ไม่พบร้านรับจองนัด \"สาขาไม่มีจริง\" — ที่มี: นัดเหนือ, นัดใต้ลับ, นัดแถวเดียว, สาขา 10, สาขา 1, สาขา 20, ชื่อซ้ำกัน, ชื่อซ้ำกัน","status":"PENDING"}]
+  ❌ [AIGAP-3.126] booking_create_appointment: คำที่ตรงหลายสาขาแต่ทำได้สาขาเดียว = ไม่พบ (ข้อความเดียวกัน) ไม่ลง — ได้: [{"ok":false,"note":"\"สาขา\" ตรงกับหลายสาขา กรุณาระบุชื่อเต็มของร้านรับจองนัด — ที่มี: สาขา 10","status":"PENDING"},{"ok":false,"note":"ไม่พบร้านรับจองนัด \"สาขาไม่มีจริง\" — ที่มี: สาขา 10","status":"PENDING"}]
+  ❌ [AIGAP-3.127] booking_create_appointment: ร้านหลายสาขา คำบางส่วนที่ตรงสาขาเดียว = ไม่พบ ไม่ลง ใบยังรอ — ได้: [{"ok":true,"note":"จองนัด \"ตัดผม\" ให้ บางส่วนไม่ซ้ำ กับ ช่างกลาง ที่ \"นัดเหนือ\" เรียบร้อยแล้ว","status":"EXECUTED"},{"ok":false,"note":"ไม่พบร้านรับจองนัด \"สาขาไม่มีจริง\" — ที่มี: นัดเหนือ","status":"PENDING"}]
+  ✅ [AIGAP-3.128] booking_create_appointment: คำบางส่วนที่ตรงเฉพาะสาขาที่ทำไม่ได้ = เหมือนชื่อที่ไม่มีจริง
+  ❌ [AIGAP-3.141] booking_create_appointment: ระบุ "สาขา 2" (ปิดไปแล้ว) = ไม่ลง "สาขา 20" · ใบยังรอ — ได้: {"ok":true,"note":"จองนัด \"ตัดผม\" ให้ สาขาปิดแล้ว กับ ช่างกลาง ที่ \"สาขา 20\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ❌ [AIGAP-3.142] booking_create_appointment: เจ้าของระบุ "สาขา 2" (ปิดไปแล้ว) = ไม่ลง "สาขา 20" · ใบยังรอ — ได้: {"ok":true,"note":"จองนัด \"ตัดผม\" ให้ สาขาปิดแล้วเจ้าของ กับ ช่างกลาง ที่ \"สาขา 20\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ❌ [AIGAP-3.143] booking_create_appointment: ชื่อที่ไม่มีจริงแต่อยู่ในชื่อสาขาอื่น = ไม่ลง · runKind ก็ไม่ลง — ได้: {"ok":true,"note":"จองนัด \"ตัดผม\" ให้ ไม่มีจริงบางส่วน กับ ช่างกลาง ที่ \"สาขา 20\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ✅ [AIGAP-3.144] [คุม] booking_create_appointment: ระบุ "สาขา 20" เต็ม = ลงได้
+  ❌ [AIGAP-3.145] booking_create_appointment: สองสาขาชื่อเดียวกันและทำได้ทั้งคู่ = ไม่เดา บอกว่าชื่อซ้ำ · ใบยังรอ — ได้: {"ok":true,"note":"จองนัด \"ตัดผม\" ให้ ชื่อซ้ำสองสาขา กับ ช่างกลาง ที่ \"ชื่อซ้ำกัน\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ✅ [AIGAP-3.146] [คุม] booking_create_appointment: ชื่อซ้ำแต่ทำได้สาขาเดียว = ลงสาขานั้น
+  ❌ [AIGAP-3.147] booking_create_appointment: "ไม่พบ" และ "มีหลายสาขา" บอกให้สั่งใหม่พร้อมชื่อสาขาเต็ม — ได้: ["ไม่พบร้านรับจองนัด \"สาขาไม่มีจริง\" — ที่มี: นัดเหนือ","มีหลายสาขา กรุณาระบุร้านรับจองนัด — ที่มี: นัดเหนือ"]
+  ✅ [AIGAP-3.131] booking_create_appointment: ข้อความสำเร็จบอกชื่อสาขาที่ลงจริง (ทั้งกดยืนยันและ runKind)
+  ✅ [AIGAP-3.132] booking_create_appointment: การ์ดข้อเสนอบอกชื่อสาขาที่ AI ระบุ
+  ✅ [AIGAP-3.133] booking_create_appointment: ผู้จัดการที่ทำสาขานั้นไม่ได้กด = ปฏิเสธ ใบยังรอ (PENDING) ไม่เกิดอะไร
+  ✅ [AIGAP-3.134] booking_create_appointment: เจ้าของกดใบเดียวกันต่อ = สำเร็จในสาขาที่ระบุ · กดซ้ำ = ไม่เกิดซ้ำ
+  ✅ [AIGAP-3.135] booking_create_appointment: สถานะใบของสาขาที่เข้าไม่ได้ = เดียวกับชื่อที่ไม่มีจริง (สถานะไม่บอกใบ้ว่าสาขามีอยู่)
+  ✅ [AIGAP-3.119] booking_create_appointment: คนที่ไม่มีสาขาชนิดนี้เลย = ไม่เกิดอะไร ไม่เปิดชื่อสาขาใด
+  ✅ [AIGAP-3.151] [คุม] booking_create_appointment: ร้านสาขาเดียว + คำบางส่วน = ลงได้
+  ✅ [AIGAP-3.152] [คุม] booking_create_appointment: ร้านสาขาเดียว + ไม่ระบุ = ลงได้
+  ✅ [AIGAP-3.153] [คุม] booking_create_appointment: ร้านสาขาเดียว + ชื่อที่ไม่เกี่ยว = ไม่พบ ไม่ลง
+  ❌ [AIGAP-3.154] booking_create_appointment: เหลือสาขาเดียว + ระบุชื่อเต็มของสาขาที่ปิดแล้ว = ไม่ลงสาขาที่เหลือ · ใบยังรอ — ได้: {"ok":true,"note":"จองนัด \"ตัดผม\" ให้ สาขาเดียวแต่ชื่อที่ปิดแล้ว กับ ช่างกลาง ที่ \"นัดเหนือ\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ❌ [AIGAP-3.155] booking_create_appointment: เหลือสาขาเดียว + ระบุชื่อเต็มของกิจการคนละชนิด = ไม่ลงสาขาที่เหลือ — ได้: {"ok":true,"note":"จองนัด \"ตัดผม\" ให้ สาขาเดียวแต่ชื่อต่างชนิด กับ ช่างกลาง ที่ \"นัดเหนือ\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ✅ [AIGAP-3.201] [คุม] queue_issue_ticket: พนักงานสาขาเหนือยืนยันของสาขาเหนือ = เกิดในสาขาเหนือ
+  ✅ [AIGAP-3.202] [คุม] queue_issue_ticket: เจ้าของร้านยืนยันของสาขาใต้ = เกิดในสาขาใต้
+  ✅ [AIGAP-3.203] [คุม] queue_issue_ticket: พนักงานที่เข้าได้ทั้งสองสาขายืนยันสาขาใต้ = เกิดในสาขาใต้
+  ✅ [AIGAP-3.204] [คุม] queue_issue_ticket: runKind ของพนักงานสาขาเหนือ = เกิดในสาขาเหนือ
+  ✅ [AIGAP-3.205] [คุม] queue_issue_ticket: เจ้าของพิมพ์ชื่อผิด = ไม่พบ + ยังได้รายชื่อครบทุกสาขา
+  ✅ [AIGAP-3.206] [คุม] queue_issue_ticket: เจ้าของไม่ระบุสาขา (หลายสาขา) = ให้ระบุ + รายชื่อครบ ไม่เกิดอะไร
+  ✅ [AIGAP-3.211] queue_issue_ticket: พนักงานสาขาเหนือยืนยันข้อเสนอที่ชี้สาขาใต้ = ไม่เกิดอะไรในร้าน
+  ✅ [AIGAP-3.212] queue_issue_ticket: runKind ข้ามสาขา = ไม่เกิดอะไรในร้าน
+  ✅ [AIGAP-3.213] queue_issue_ticket: ผู้จัดการที่คุมเฉพาะสาขาเหนือ ยืนยันสาขาใต้ = ไม่เกิดอะไรในร้าน
+  ✅ [AIGAP-3.214] queue_issue_ticket: แผน (executePlan → runKind) ข้ามสาขา = ไม่เกิดอะไรในร้าน
+  ✅ [AIGAP-3.215] queue_issue_ticket: พิมพ์ชื่อที่ไม่มีจริง — ข้อความมีเฉพาะสาขาที่คนนั้นเข้าได้
+  ✅ [AIGAP-3.216] queue_issue_ticket: runKind ชื่อที่ไม่มีจริง — ข้อความมีเฉพาะสาขาที่คนนั้นเข้าได้
+  ✅ [AIGAP-3.217] queue_issue_ticket: ชี้สาขาที่เข้าไม่ได้ = ข้อความเดียวกับสาขาที่ไม่มีจริง (แยกไม่ออก)
+  ✅ [AIGAP-3.218] queue_issue_ticket: ไม่ระบุสาขาในร้านหลายสาขา = ให้ระบุ (แม้ทำได้สาขาเดียว) · รายชื่อมีเฉพาะสาขาที่ทำได้
+  ✅ [AIGAP-3.221] queue_issue_ticket: ระบุ "สาขา 1" แต่คนกดทำได้แค่ "สาขา 10" = ไม่เกิดอะไรในร้าน
+  ✅ [AIGAP-3.222] queue_issue_ticket: ข้อความของข้อก่อน = เดียวกับชื่อที่ไม่มีจริง
+  ✅ [AIGAP-3.223] [คุม] queue_issue_ticket: คนเดียวกันระบุ "สาขา 10" = เกิดในสาขา 10
+  ✅ [AIGAP-3.224] queue_issue_ticket: เจ้าของพิมพ์ชื่อตรงตัว "สาขา 1" = ลงสาขา 1 ไม่ใช่สาขา 10
+  ❌ [AIGAP-3.225] queue_issue_ticket: คำที่ตรงหลายสาขา = ไม่พบ (ข้อความเดียวกับชื่อที่ไม่มีจริง) ไม่เดา — ได้: [{"ok":false,"note":"\"สาขา\" ตรงกับหลายสาขา กรุณาระบุชื่อเต็มของจุดออกบัตรคิว — ที่มี: สาขา 10, สาขา 1, สาขา 20","status":"PENDING"},{"ok":false,"note":"ไม่พบจุดออกบัตรคิว \"สาขาไม่มีจริง\" — ที่มี: คิวเหนือ, คิวใต้ลับ, สาขา 10, สาขา 1, สาขา 20, ชื่อซ้ำกัน, ชื่อซ้ำกัน","status":"PENDING"}]
+  ❌ [AIGAP-3.226] queue_issue_ticket: คำที่ตรงหลายสาขาแต่ทำได้สาขาเดียว = ไม่พบ (ข้อความเดียวกัน) ไม่ลง — ได้: [{"ok":false,"note":"\"สาขา\" ตรงกับหลายสาขา กรุณาระบุชื่อเต็มของจุดออกบัตรคิว — ที่มี: สาขา 10","status":"PENDING"},{"ok":false,"note":"ไม่พบจุดออกบัตรคิว \"สาขาไม่มีจริง\" — ที่มี: สาขา 10","status":"PENDING"}]
+  ❌ [AIGAP-3.227] queue_issue_ticket: ร้านหลายสาขา คำบางส่วนที่ตรงสาขาเดียว = ไม่พบ ไม่ลง ใบยังรอ — ได้: [{"ok":true,"note":"ออกบัตรคิว A003 (ทั่วไป) ให้ บางส่วนไม่ซ้ำ ที่ \"คิวเหนือ\" เรียบร้อยแล้ว","status":"EXECUTED"},{"ok":false,"note":"ไม่พบจุดออกบัตรคิว \"สาขาไม่มีจริง\" — ที่มี: คิวเหนือ","status":"PENDING"}]
+  ✅ [AIGAP-3.228] queue_issue_ticket: คำบางส่วนที่ตรงเฉพาะสาขาที่ทำไม่ได้ = เหมือนชื่อที่ไม่มีจริง
+  ❌ [AIGAP-3.241] queue_issue_ticket: ระบุ "สาขา 2" (ปิดไปแล้ว) = ไม่ลง "สาขา 20" · ใบยังรอ — ได้: {"ok":true,"note":"ออกบัตรคิว A001 (ทั่วไป) ให้ สาขาปิดแล้ว ที่ \"สาขา 20\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ❌ [AIGAP-3.242] queue_issue_ticket: เจ้าของระบุ "สาขา 2" (ปิดไปแล้ว) = ไม่ลง "สาขา 20" · ใบยังรอ — ได้: {"ok":true,"note":"ออกบัตรคิว A002 (ทั่วไป) ให้ สาขาปิดแล้วเจ้าของ ที่ \"สาขา 20\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ❌ [AIGAP-3.243] queue_issue_ticket: ชื่อที่ไม่มีจริงแต่อยู่ในชื่อสาขาอื่น = ไม่ลง · runKind ก็ไม่ลง — ได้: {"ok":true,"note":"ออกบัตรคิว A003 (ทั่วไป) ให้ ไม่มีจริงบางส่วน ที่ \"สาขา 20\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ✅ [AIGAP-3.244] [คุม] queue_issue_ticket: ระบุ "สาขา 20" เต็ม = ลงได้
+  ❌ [AIGAP-3.245] queue_issue_ticket: สองสาขาชื่อเดียวกันและทำได้ทั้งคู่ = ไม่เดา บอกว่าชื่อซ้ำ · ใบยังรอ — ได้: {"ok":true,"note":"ออกบัตรคิว A001 (ทั่วไป) ให้ ชื่อซ้ำสองสาขา ที่ \"ชื่อซ้ำกัน\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ✅ [AIGAP-3.246] [คุม] queue_issue_ticket: ชื่อซ้ำแต่ทำได้สาขาเดียว = ลงสาขานั้น
+  ❌ [AIGAP-3.247] queue_issue_ticket: "ไม่พบ" และ "มีหลายสาขา" บอกให้สั่งใหม่พร้อมชื่อสาขาเต็ม — ได้: ["ไม่พบจุดออกบัตรคิว \"สาขาไม่มีจริง\" — ที่มี: คิวเหนือ","มีหลายสาขา กรุณาระบุจุดออกบัตรคิว — ที่มี: คิวเหนือ"]
+  ✅ [AIGAP-3.231] queue_issue_ticket: ข้อความสำเร็จบอกชื่อสาขาที่ลงจริง (ทั้งกดยืนยันและ runKind)
+  ✅ [AIGAP-3.232] queue_issue_ticket: การ์ดข้อเสนอบอกชื่อสาขาที่ AI ระบุ
+  ✅ [AIGAP-3.233] queue_issue_ticket: ผู้จัดการที่ทำสาขานั้นไม่ได้กด = ปฏิเสธ ใบยังรอ (PENDING) ไม่เกิดอะไร
+  ✅ [AIGAP-3.234] queue_issue_ticket: เจ้าของกดใบเดียวกันต่อ = สำเร็จในสาขาที่ระบุ · กดซ้ำ = ไม่เกิดซ้ำ
+  ✅ [AIGAP-3.235] queue_issue_ticket: สถานะใบของสาขาที่เข้าไม่ได้ = เดียวกับชื่อที่ไม่มีจริง (สถานะไม่บอกใบ้ว่าสาขามีอยู่)
+  ✅ [AIGAP-3.219] queue_issue_ticket: คนที่ไม่มีสาขาชนิดนี้เลย = ไม่เกิดอะไร ไม่เปิดชื่อสาขาใด
+  ✅ [AIGAP-3.251] [คุม] queue_issue_ticket: ร้านสาขาเดียว + คำบางส่วน = ลงได้
+  ✅ [AIGAP-3.252] [คุม] queue_issue_ticket: ร้านสาขาเดียว + ไม่ระบุ = ลงได้
+  ✅ [AIGAP-3.253] [คุม] queue_issue_ticket: ร้านสาขาเดียว + ชื่อที่ไม่เกี่ยว = ไม่พบ ไม่ลง
+  ❌ [AIGAP-3.254] queue_issue_ticket: เหลือสาขาเดียว + ระบุชื่อเต็มของสาขาที่ปิดแล้ว = ไม่ลงสาขาที่เหลือ · ใบยังรอ — ได้: {"ok":true,"note":"ออกบัตรคิว A006 (ทั่วไป) ให้ สาขาเดียวแต่ชื่อที่ปิดแล้ว ที่ \"คิวเหนือ\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ❌ [AIGAP-3.255] queue_issue_ticket: เหลือสาขาเดียว + ระบุชื่อเต็มของกิจการคนละชนิด = ไม่ลงสาขาที่เหลือ — ได้: {"ok":true,"note":"ออกบัตรคิว A007 (ทั่วไป) ให้ สาขาเดียวแต่ชื่อต่างชนิด ที่ \"คิวเหนือ\" เรียบร้อยแล้ว","status":"EXECUTED"}
+  ✅ [AIGAP-3.301] [คุม] kind อื่น: ชื่อไม่มีจริง = ข้อความเดิมทุกตัวอักษร
+  ✅ [AIGAP-3.302] [คุม] kind อื่น: ไม่ระบุสาขา = ข้อความเดิมทุกตัวอักษร
+  ✅ [AIGAP-3.303] [คุม] kind อื่น: ร้านไม่มีหน่วยชนิดนี้ = ข้อความเดิมทุกตัวอักษร
+  ✅ [AIGAP-3.304] [คุม] kind อื่น: การเลือกสาขาแบบเดิมไม่เปลี่ยน (ตัวแรกที่ชื่อมีคำนี้)
+  ℹ️ MCP OAuth (เจ้าของร้าน · ระบบ HR+INVENTORY): low_stock = ยื่น · ถ้ามี AppSystem BOOKING = ยื่น
+  ℹ️ MCP OAuth (เจ้าของร้าน · ระบบ HR+INVENTORY): today_appointments = system_not_enabled · ถ้ามี AppSystem BOOKING = ยื่น
+  ℹ️ MCP OAuth (เจ้าของร้าน · ระบบ HR+INVENTORY): upcoming_schedule = system_not_enabled · ถ้ามี AppSystem BOOKING = ยื่น
+  ℹ️ MCP OAuth (เจ้าของร้าน · ระบบ HR+INVENTORY): booking_create_appointment = system_not_enabled · ถ้ามี AppSystem BOOKING = ยื่น
+  ℹ️ MCP OAuth (เจ้าของร้าน · ระบบ HR+INVENTORY): queue_issue_ticket = system_not_enabled · ถ้ามี AppSystem BOOKING = ยื่น
+  ✅ [AIGAP-0.9] เก็บกวาดร้านทดสอบครบ (ไม่เหลือแถวในตารางใด)
+
+===== QC AI tool gaps =====
+ผ่าน 98/118
+FINDINGS: CRITICAL 20 · MAJOR 0 · MINOR 0
+JSON_SUMMARY {"total":118,"passed":98,"findings":[{"id":"AIGAP-3.125","sev":"CRITICAL"},{"id":"AIGAP-3.126","sev":"CRITICAL"},{"id":"AIGAP-3.127","sev":"CRITICAL"},{"id":"AIGAP-3.141","sev":"CRITICAL"},{"id":"AIGAP-3.142","sev":"CRITICAL"},{"id":"AIGAP-3.143","sev":"CRITICAL"},{"id":"AIGAP-3.145","sev":"CRITICAL"},{"id":"AIGAP-3.147","sev":"CRITICAL"},{"id":"AIGAP-3.154","sev":"CRITICAL"},{"id":"AIGAP-3.155","sev":"CRITICAL"},{"id":"AIGAP-3.225","sev":"CRITICAL"},{"id":"AIGAP-3.226","sev":"CRITICAL"},{"id":"AIGAP-3.227","sev":"CRITICAL"},{"id":"AIGAP-3.241","sev":"CRITICAL"},{"id":"AIGAP-3.242","sev":"CRITICAL"},{"id":"AIGAP-3.243","sev":"CRITICAL"},{"id":"AIGAP-3.245","sev":"CRITICAL"},{"id":"AIGAP-3.247","sev":"CRITICAL"},{"id":"AIGAP-3.254","sev":"CRITICAL"},{"id":"AIGAP-3.255","sev":"CRITICAL"}]}
+studio-run: จบ · ทาง=VPS โหมด=qc รหัสออก=1 เวลา=1196วิ (รวมคิว)
+RC=1

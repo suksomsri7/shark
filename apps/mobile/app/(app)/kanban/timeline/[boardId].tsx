@@ -1,7 +1,7 @@
 // ไทม์ไลน์ของบอร์ด (K7d · N14 · Timeline.png) — รายการช่วงวัน ไม่ใช่ Gantt ลาก · เปิดจากเมนู ⋯ ของบอร์ด "ดูเป็นไทม์ไลน์"
 //   params: boardId · ?sys · op: boards.timeline · แตะงาน → แผ่นวันเริ่ม/กำหนดส่ง (op: cards.update) มีย้อนกลับ · คนที่แก้ไม่ได้ = เปิดการ์ด
 //   ⋯: ช่วงที่ดู (สัปดาห์/เดือน/3 เดือน) · จัดกลุ่ม · ดูของใคร · งานที่เสร็จแล้ว
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -52,6 +52,13 @@ function Timeline({ boardId, sys, tenantId }: { boardId: string; sys: string | n
   const col = useListCol(panel);
   const card = useCard({ cardId: wide ? panel.item : null, sys: ctl.systemId, tenantId });
   useLekaaFabHidden(true);
+  const shut = !!ctl.shelved;
+  const { close: closePanel } = panel;
+  useEffect(() => {
+    if (!shut) return;
+    closePanel();
+    setSheet(null); // กู้คืนแล้วแผ่นเดิมไม่เด้งกลับ
+  }, [shut, closePanel]);
   useLateFails(tenantId, ctl.warn);
   const { data, can, systemId } = ctl;
   const to = systemId ? { sys: systemId } : {};
@@ -73,6 +80,8 @@ function Timeline({ boardId, sys, tenantId }: { boardId: string; sys: string | n
       onBack={() => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban/b/[boardId]", params: { boardId, ...to } }))}
       onMenu={ctl.seen ? () => setSheet("menu") : undefined}
       blocked={ctl.blocked}
+      tenantId={tenantId}
+      shelved={ctl.shelved && { board: { id: boardId, name: ctl.seen?.name ?? "", systemId: ctl.systemId ?? "" }, restore: ctl.shelved.restore, onRefresh: ctl.refresh }}
       plan={ctl}
       panel={panel}
       card={card}

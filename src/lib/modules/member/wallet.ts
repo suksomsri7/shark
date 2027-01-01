@@ -26,7 +26,8 @@ import * as stamp from "@/lib/modules/stamp";
 import * as voucher from "@/lib/modules/voucher";
 import { getUnitSystems, listSystems, systemForUnit, unitsForSystem } from "@/lib/modules/system";
 import type { Prisma } from "@prisma/client";
-import { canReadMember, coversUnit, isUnitScoped, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
+import { canReadMember, type MemberActor } from "./access";
+import { inOwnBranches, seesAllBranches } from "./visibility";
 import { prisma } from "./db";
 import { MemberInputError, MemberNotFoundError } from "./errors";
 import { MEMBER_LIMITS } from "./limits";
@@ -241,12 +242,7 @@ async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: Custo
     if (actor.customerId !== customer.id) throw new MemberNotFoundError(NOT_FOUND_MSG);
     return;
   }
-  if (!isUnitScoped(actor)) return;
-  if (coversUnit(actor, customer.homeUnitId)) return;
-  const seen = await prisma.memberActivity.count({
-    where: { tenantId: ctx.tenantId, customerId: customer.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } },
-  });
-  if (seen === 0) throw new MemberNotFoundError(NOT_FOUND_MSG);
+  if (!(await inOwnBranches(ctx, actor, customer)) && !(await seesAllBranches(ctx))) throw new MemberNotFoundError(NOT_FOUND_MSG);
 }
 
 /** ระบบแต้ม/คูปอง/POS/รางวัล ที่ผูก "สาขาของบิลนี้" (ไม่มีสาขา = สาขาแรกของระบบสมาชิก) */
@@ -761,10 +757,13 @@ async function cartFromSale(ctx: MemberCtx, saleId: string, tx: Tx): Promise<Wal
  *    แล้วค่อยเรียกตัวนี้ · ถ้าตัดสิทธิ์ไม่ผ่านข้อใดข้อหนึ่ง จะไม่มีสิทธิ์ไหนถูกตัดเลย (rollback ทั้งก้อน)
  */
 export async function applyOnSaleStandalone(ctx: MemberCtx, input: ApplyOnSaleInput): Promise<ApplyOnSaleResult> {
-  return prisma.$transaction((tx) => applyOnSale(ctx, input, tx));
+  const after: giftcard.AfterCommit = []; // บันทึกเตือนของบัตร — เขียนเมื่อธุรกรรมนี้ commit แล้วเท่านั้น
+  const res = await prisma.$transaction((tx) => applyOnSale(ctx, input, tx, after), { timeout: 30_000, maxWait: 15_000 }); // เท่า `giftcard.use` ที่เปิดธุรกรรมเอง
+  for (const run of after) await run();
+  return res;
 }
 
-export async function applyOnSale(ctx: MemberCtx, input: ApplyOnSaleInput, tx: Tx): Promise<ApplyOnSaleResult> {
+export async function applyOnSale(ctx: MemberCtx, input: ApplyOnSaleInput, tx: Tx, after?: giftcard.AfterCommit): Promise<ApplyOnSaleResult> {
   const saleId = String(input.saleId ?? "").trim();
   if (!saleId) throw new MemberInputError("บิลนี้ยังไม่มีเลขที่อ้างอิง — เริ่มรายการใหม่อีกครั้ง");
   const customer = await loadCustomer(ctx, input.customerId);
@@ -843,6 +842,7 @@ export async function applyOnSale(ctx: MemberCtx, input: ApplyOnSaleInput, tx: T
         idempotencyKey: `pos-gift-${saleId}`,
       },
       tx,
+      after,
     );
     giftCardSatang = applied.giftCard.satang;
     giftCardTxnId = used.txnId;
@@ -854,6 +854,7 @@ export async function applyOnSale(ctx: MemberCtx, input: ApplyOnSaleInput, tx: T
       giftCtxOf(ctx, sys),
       { number: String(tenderCard.number ?? ""), pin: String(tenderCard.pin ?? ""), satang, saleId, idempotencyKey: `pos-gift-${saleId}` },
       tx,
+      after,
     );
     giftCardSatang = satang;
     giftCardTxnId = used.txnId;

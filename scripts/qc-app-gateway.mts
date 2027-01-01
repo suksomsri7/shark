@@ -747,26 +747,66 @@ try {
     const mids = (ml.body?.data?.items ?? []).map((x: Any) => x.id ?? x.customerId) as string[];
     chk("12.3", "สมาชิก: พนักงานสาขา A อ่าน/แก้สมาชิกสาขา B → 404 · รายชื่อไม่มีคนนั้น", mr.every((r) => denied(r, 404)) && ml.status === 200 && mids.includes(memA) && !mids.includes(memFar), "404", `${mr.map(sum).join(" | ")} ids=${mids.length} A=${mids.includes(memA)} far=${mids.includes(memFar)}`);
     // เส้นลูกของสมาชิก: ทุก op ที่ path มี /members/{id} — เปิดแล้วต้องผ่านการมองเห็น · ยังไม่เปิด = 404 อยู่แล้ว
+    // ลำดับของประตู: รูปแบบข้อมูล (422) → การมองเห็น (404) ⇒ พิสูจน์สองชั้น
+    //   ก) คำขอเดียวกันถึงสมาชิกสาขาอื่น กับ id ที่ไม่มีจริง ได้คำตอบเดียวกัน (ครอบ op ใหม่ที่ยังไม่รู้รูปแบบข้อมูล)
+    //   ข) ข้อมูลถูกรูปแบบ → 404 จริง · op เขียนที่เปิดแล้วต้องเป็น 404 ของ "สมาชิก" ไม่ใช่ของ id ปลอมใน body
     {
       await setStaff({ "member.*": true });
       const mm = (await loadAppModule("member"))!;
       const sub404: string[] = [];
       const open = new Set(appOpsOf(mm).map((o) => o.id));
-      const farSnap = async () => JSON.stringify([await P.customer.findUnique({ where: { id: memFar } }), await P.memberConsent.count({ where: { customerId: memFar } }), await P.voucher.findUnique({ where: { id: vFar } }), await P.memberAttribution.count({ where: { customerId: memFar } })], (_k, v) => (typeof v === "bigint" ? String(v) : v));
+      const farSnap = async () => {
+        const one = { tenantId: T, customerId: memFar };
+        return JSON.stringify([
+          await P.customer.findUnique({ where: { id: memFar } }), await P.voucher.findUnique({ where: { id: vFar } }),
+          ...(await Promise.all(["memberConsent", "memberAttribution", "memberChannelIdentity", "pointLedger", "pointLot", "stampEvent", "rewardRedemption"].map((t) => P[t].count({ where: t === "stampEvent" ? { tenantId: T } : one })))),
+        ], (_k, v) => (typeof v === "bigint" ? String(v) : v));
+      };
       const f0 = await farSnap();
       const lines = mm.ops.filter((o) => o.path.startsWith("/members/{id}"));
+      const why = "ข้ามสาขา ทดสอบ";
+      const emptyCart = { lines: [] };
+      /** body น้อยที่สุดที่ถูกรูปแบบของ op ที่ไม่รับ body กลาง (id ข้างในเป็นของปลอม) — op เขียนที่เปิดใหม่ต้องมาเติมที่นี่ */
+      const VALID: Record<string, Any> = {
+        "members.update": {}, "members.setStatus": { status: "SUSPENDED" }, "members.setTags": { add: ["x"] }, "members.setOwner": { ownerUserId: null },
+        "members.identities.link": { channel: "LINE", externalId: `U${rand}x` }, "members.merge": { confirm: true, mergeId: "x", reason: why },
+        "consents.set": { channel: "SMS", granted: true }, "privacy.erase": { confirm: true, reason: why }, "sources.touch": { source: "WALK_IN" },
+        "tiers.setManual": { confirm: true, tierDefId: "x", reason: why }, "points.earnPurchase": { amountSatang: 10_000 }, "points.credit": { points: 1, reason: why },
+        "points.adjust": { confirm: true, delta: 1, reason: why }, "points.transfer": { toCustomerId: "x", points: 1, otp: "0000" }, "stamps.add": { cardId: "x" },
+        "rewards.redeem": { rewardId: "x" }, "wallet.quote": { cart: emptyCart }, "wallet.apply": { saleId: "x", cart: emptyCart, choices: {} },
+        "reviews.request": { refType: "PosSale", refId: "x" }, "coupons.saveToWallet": { couponId: "x" },
+      };
+      /** ส่วน error ทั้งก้อน (ไม่มี requestId) + สถานะ */
+      const answer = (r: Res) => JSON.stringify([r.status, r.body?.error ?? r.text]);
+      const noMember = (await app("GET", "member", `/members/${memFar}`, at(tStaff, "member"))).body?.error?.message_th as string | undefined;
+      const table: string[] = [];
       for (const o of lines) {
-        const p = o.path.replace("{id}", memFar).replace(/\{[^}]+\}/g, "x");
-        const r = await app(o.method, "member", p, at(tStaff, "member", o.method === "GET" ? {} : { body: { confirm: true, reason: "ข้ามสาขา ทดสอบ", ...(o.id === "members.setTags" ? { add: ["x"] } : {}) } }));
-        const strict = o.id === "members.setTags" ? await app(o.method, "member", p, at(tStaff, "member", { body: { add: ["x"] } })) : r;
-        if (!denied(strict, 404)) sub404.push(`${o.id}: ${sum(strict)}`);
+        const ask = async (id: string, body?: Any) => app(o.method, "member", o.path.replace("{id}", id).replace(/\{[^}]+\}/g, "x"), at(tStaff, "member", body === undefined ? {} : { body }));
+        const pair = async (kind: string, body?: Any) => {
+          const [far, none] = [await ask(memFar, body), await ask(`cx_nonexistent_${rand}`, body)];
+          if (answer(far) !== answer(none)) sub404.push(`${o.id} ${kind}: สาขาอื่น ${sum(far)} ≠ ไม่มีจริง ${sum(none)}`);
+          return { far, txt: `${far.status}/${none.status}` };
+        };
+        const wide = await pair("body กลาง", o.method === "GET" ? undefined : { confirm: true, reason: why });
+        const valid = VALID[o.id];
+        const strict = valid === undefined ? null : await pair("body ถูกรูปแบบ", valid);
+        table.push(`${o.id}${open.has(o.id) ? "*" : ""} ${wide.txt}${strict ? ` ${strict.txt}` : ""}`);
+        // 422 ของ body กลางยอมรับได้เฉพาะเมื่อมี body ถูกรูปแบบมาพิสูจน์ 404 ต่อ
+        if (!denied(wide.far, 404, "not_found") && !(strict && denied(wide.far, 422, "validation"))) sub404.push(`${o.id} body กลาง: ${sum(wide.far)}`);
+        const last = (strict ?? wide).far;
+        if (strict && !denied(last, 404, "not_found")) sub404.push(`${o.id} body ถูกรูปแบบ: ${sum(last)}`);
+        if (open.has(o.id) && last.status === 404 && (!noMember || last.body?.error?.message_th !== noMember)) sub404.push(`${o.id}: 404 ไม่ใช่ของสมาชิก: ${sum(last)}`);
+        // op ที่ยังไม่เปิดตอบ 404 ก่อนอ่าน body ⇒ ตรวจรูปแบบกับ schema ตรง ๆ ไม่งั้นวันที่เปิดจะไม่ได้พิสูจน์อะไร
+        const { confirm: _c, ...plain } = valid ?? {};
+        if (valid && o.input && !o.input.safeParse(o.kind === "danger" ? plain : valid).success) sub404.push(`${o.id}: body ในข้อสอบไม่ตรง schema แล้ว`);
       }
+      console.log(`     12.10 (* = เปิดในประตูแอป · สาขาอื่น/ไม่มีจริง · body กลาง แล้ว body ถูกรูปแบบ) ${table.join(" · ")}`);
       const seen: string[] = [];
       for (const o of lines.filter((x) => open.has(x.id) && x.method === "GET")) {
         const r = await app("GET", "member", o.path.replace("{id}", memA), at(tStaff, "member"));
         if (r.status !== 200) seen.push(`${o.id}: ${sum(r)}`);
       }
-      chk("12.10", `สมาชิก: เส้นลูกทุกเส้น (${lines.length}) ของสมาชิกคนละสาขา → 404 ข้อมูลไม่เปลี่ยน · ของสาขาตัวเอง op อ่านที่เปิด 200`, lines.length > 20 && sub404.length === 0 && seen.length === 0 && (await farSnap()) === f0, "404/200", `${sub404.join(" ;; ")} || ${seen.join(" ;; ")} same=${(await farSnap()) === f0}`);
+      chk("12.10", `สมาชิก: เส้นลูกทุกเส้น (${lines.length}) ของสมาชิกคนละสาขา ตอบเหมือน id ที่ไม่มีจริงทุกตัวอักษร · ข้อมูลถูกรูปแบบ → 404 ไม่พบสมาชิก · ข้อมูลไม่เปลี่ยน · ของสาขาตัวเอง op อ่านที่เปิด 200`, lines.length > 20 && sub404.length === 0 && seen.length === 0 && (await farSnap()) === f0, "404/200", `${sub404.join(" ;; ")} || ${seen.join(" ;; ")} same=${(await farSnap()) === f0}`);
       await setStaff(all);
       await cool();
     }
@@ -1360,6 +1400,8 @@ try {
     const X = await mk(HID, "PRIVATE");
     const M = await mk(`เทียบ${rand}`, "PRIVATE"); // คนนี้เป็นผู้ดูแล — ตัวเทียบว่าคำขอเดียวกันใช้ได้จริง
     await P.kanbanBoardMember.create({ data: { tenantId: T, boardId: M.b, userId: uStaff, role: "ADMIN" } });
+    // K3k: รายการบอร์ดในคลัง — ลับ (ต้องไม่เห็น) กับของที่ตัวเองดูแล (ตัวเทียบ)
+    for (const [n, mine0] of [[HID, false], [`เทียบ${rand}`, true]] as const) await P.kanbanBoard.create({ data: { tenantId: T, systemId: SYS.kanban, name: `ในคลัง ${n}`, visibility: "PRIVATE", status: "ARCHIVED", archivedAt: new Date(), ...(mine0 ? { members: { create: { tenantId: T, userId: uStaff, role: "ADMIN" } } } : {}) } });
     // เคยถูกมอบหมาย + เคยติดตาม ก่อนออกจากบอร์ด — ต้องไม่ใช่ทางลัดกลับเข้าไป
     await P.kanbanCardAssignee.create({ data: { tenantId: T, cardId: X.c1, userId: uStaff } });
     await P.kanbanCard.update({ where: { id: X.c1 }, data: { assigneeUserId: uStaff } });
@@ -1376,13 +1418,13 @@ try {
 
     /** `{id}` ของ path → ของบนบอร์ด (ตามคำนำหน้า) */
     const idOf = (path: string, z: Record<string, string>): string | null => {
-      const PRE: [string, string][] = [["/boards/", z.b!], ["/columns/", z.todo!], ["/cards/", z.c1!], ["/checklists/", z.list!], ["/checklist-items/", z.item!], ["/comments/", z.comment!], ["/attachments/", z.file!], ["/views/", z.view!], ["/fields/", z.field!], ["/card-templates/", z.tpl!], ["/automation/rules/", z.rule!], ["/automation/buttons/", z.btn!]];
+      const PRE: [string, string][] = [["/boards/", z.b!], ["/columns/", z.todo!], ["/cards/", z.c1!], ["/checklists/", z.list!], ["/checklist-items/", z.item!], ["/comments/", z.comment!], ["/attachments/", z.file!], ["/views/", z.view!], ["/fields/", z.field!], ["/card-templates/", z.tpl!], ["/automation/rules/", z.rule!], ["/automation/buttons/", z.btn!], ["/labels/", z.label!]];
       return PRE.find(([p]) => path.startsWith(`${p}{id}`))?.[1] ?? null;
     };
     const RULE_BODY = { name: "กฎทดสอบ", kind: "RULE", event: "kanban.card.created", actions: [{ type: "comment", params: { text: "x" } }] };
     /** เนื้อที่ถูกรูปของ op เขียน (id ทุกตัวชี้บอร์ดเดียวกับ path) */
     const bodyOf = (id: string, z: Record<string, string>): Any => ({
-      "boards.update": { name: "แก้ชื่อ" }, "boards.star": { starred: true }, "boards.saveAsTemplate": { name: `ขโมย ${rand}` }, "columns.create": { name: "คอลัมน์ใหม่" }, "columns.update": { name: "แก้คอลัมน์" },
+      "boards.update": { name: "แก้ชื่อ" }, "boards.members.add": { userId: uOwner }, "boards.members.update": { role: "VIEWER" }, "cards.moveToBoard": { boardId: boardOpen.id }, "cards.assignees.change": { add: [uStaff] }, "cards.assignees.add": { userId: uStaff }, "cards.labels.add": { labelId: z.label }, "cards.labels.change": { add: [z.label] }, "labels.update": { color: "BLUE" }, "boards.star": { starred: true }, "boards.saveAsTemplate": { name: `ขโมย ${rand}` }, "columns.create": { name: "คอลัมน์ใหม่" }, "columns.update": { name: "แก้คอลัมน์" },
       "columns.move": { afterColumnId: z.doing }, "columns.move-all": { toColumnId: z.doing }, "cards.create": { columnId: z.todo, title: "แอบสร้าง" }, "cards.update": { title: "แอบแก้" },
       "cards.move": { toColumnId: z.doing }, "cards.mirror": { toBoardId: boardOpen.id }, "cards.assignees.set": { userIds: [uStaff] }, "cards.labels.set": { labelIds: [z.label] }, "cards.fields.set": { value: "x" },
       "cards.recurrence.set": { rule: null }, "cards.setDue": { dueAt: null }, "labels.create": { name: "ป้ายใหม่", color: "BLUE" }, "checklists.create": { title: "เช็คใหม่" }, "checklists.update": { title: "แก้เช็ค" },
@@ -1395,7 +1437,7 @@ try {
     })[id] ?? {};
     const Q: Record<string, string> = { "boards.calendar": `?from=${new Date(Date.now() - 30 * 86_400_000).toISOString()}&to=${new Date().toISOString()}` };
     const fireAt = (o: Any, id: string, z: Record<string, string>) =>
-      app(o.method, "kanban", o.path.replace("{id}", id).replace("{fieldId}", z.field) + (Q[o.id] ?? ""), at(tStaff, "kanban", o.method === "GET" ? {} : { body: { ...bodyOf(o.id, z), ...(o.kind === "danger" ? { confirm: true, reason: "คนนอกบอร์ดลองยิง" } : {}) } }));
+      app(o.method, "kanban", o.path.replace("{id}", id).replace("{fieldId}", z.field).replace("{userId}", uOwner).replace("{labelId}", z.label) + (Q[o.id] ?? ""), at(tStaff, "kanban", o.method === "GET" ? {} : { body: { ...bodyOf(o.id, z), ...(o.kind === "danger" ? { confirm: true, reason: "คนนอกบอร์ดลองยิง" } : {}) } }));
 
     const TABLES = ["KanbanBoard", "KanbanColumn", "KanbanCard", "KanbanLabel", "KanbanCardLabel", "KanbanCardAssignee", "KanbanBoardMember", "KanbanBoardStar", "KanbanChecklist", "KanbanChecklistItem", "KanbanComment", "KanbanAttachment", "KanbanCardLink", "KanbanActivity", "KanbanBoardTemplate", "KanbanUndoToken", "KanbanBoardView", "KanbanCustomField", "KanbanCardFieldValue", "KanbanCardTemplate", "KanbanInboxItem", "KanbanWatcher", "AutomationRule", "AutomationRun", "AppSystem", "ApiKey", "FileAsset"];
     const real = new Set(((await P.$queryRawUnsafe(`select distinct table_name from information_schema.columns where table_schema='public' and column_name='tenantId'`)) as Any[]).map((r) => r.table_name as string));
@@ -1432,7 +1474,7 @@ try {
     const month = new Date().toISOString().slice(0, 7);
     /** คำขอรายการ/รายงาน — z = ของบอร์ดที่ขอเจาะจง · name = คำค้น */
     const listsOf = (z: Record<string, string>, name: string): Record<string, string[]> => ({
-      "ping": [""], "boards.list": [""], "templates.list": [""], "inbox.list": [""], "my-tasks": ["", `?userId=${uStaff}`], "watching.list": [""], "views.system.list": [""], "settings.notify.get": [""], "settings.integrations.get": [""], "settings.apiKeys.list": [""],
+      "ping": [""], "boards.list": [""], "boards.archivedList": [""], "templates.list": [""], "inbox.list": [""], "my-tasks": ["", `?userId=${uStaff}`], "watching.list": [""], "views.system.list": [""], "settings.notify.get": [""], "settings.integrations.get": [""], "settings.apiKeys.list": [""],
       "search": [`?q=${encodeURIComponent(name)}`, `?board=${encodeURIComponent(name)}`, `?label=${encodeURIComponent(`ป้าย ${name}`)}`, `?assignee=${uStaff}`], "overview": ["", `?board=${z.b}`, `?column=${z.todo}`, `?assignee=${uStaff}`], "calendar": [`?month=${month}`, `?month=${month}&board=${z.b}`],
       ...Object.fromEntries(["overdue", "workload", "throughput", "aging"].map((k) => [`reports.${k}`, ["", `?boardId=${z.b}`]])), "reports.export.csv": ["overdue", "workload", "throughput", "aging"].flatMap((k) => [`?kind=${k}`, `?kind=${k}&boardId=${z.b}`]),
     });
@@ -1496,7 +1538,7 @@ try {
     chk("21.4", `ชี้ของบอร์ดส่วนตัวผ่านเนื้อคำขอ (${CROSS.length} ทาง · ${new Set(CROSS.map((x) => x[0])).size} op) → ปฏิเสธด้วยด่านจริง (403/404 หรือข้อความข้ามบอร์ด) ไม่ใช่ผิดรูป · ไม่รั่ว ไม่มีแถวเปลี่ยน`, bad3.length === 0 && moved.length === 0, "4xx", `${bad3.join(" ;; ")} เปลี่ยน=${moved}`);
 
     // (ง) ที่เหลือไม่มีทางชี้บอร์ดใด — รายชื่อตายตัว: op ใหม่ที่ไม่เข้ากลุ่มไหน = ล้ม
-    const NO_BOARD = ["boards.create", "inbox.dismiss", "inbox.quickAdd", "settings.apiKeys.create", "settings.apiKeys.revoke", "settings.notify.set", "views.system.create"];
+    const NO_BOARD = ["boards.create", "inbox.dismiss", "inbox.quickAdd", "inbox.reopen", "settings.apiKeys.create", "settings.apiKeys.revoke", "settings.notify.set", "units.list", "views.system.create"];
     const seen = new Set([...onBoard.map((o) => o.id), ...Object.keys(LISTS), ...CROSS.map((x) => x[0])]);
     const rest0 = ops.map((o) => o.id).filter((id) => !seen.has(id)).sort();
     console.log(`  ℹ️  [APPGW-21] ${ops.length} op: path ชี้บอร์ด ${onBoard.length} · รายการ/รายงาน ${Object.keys(LISTS).length} · ชี้ผ่านเนื้อ (ไม่ซ้ำกลุ่มแรก) ${[...new Set(CROSS.map((x) => x[0]))].filter((id) => !onBoard.some((o) => o.id === id)).length} · ไม่ชี้บอร์ด ${rest0.length}`);
@@ -1504,13 +1546,13 @@ try {
 
     // ตัวเทียบ: คำขอรูปเดียวกันบนบอร์ดที่เป็นผู้ดูแล ต้องไม่ใช่ 404/403/422 (พิสูจน์ว่า 404 ข้างบนมาจากการมองไม่เห็น ไม่ใช่ยิงผิดรูป)
     const ctl: string[] = [];
-    const LAST = ["comments.delete", "attachments.delete", "checklist-items.delete", "checklists.delete", "templates.cards.delete", "fields.delete", "views.delete", "automation.rules.delete", "cards.bulkArchive", "cards.archive", "cards.restore", "columns.archive", "columns.restore", "boards.archive"];
+    const LAST = ["comments.delete", "attachments.delete", "checklist-items.delete", "checklists.delete", "templates.cards.delete", "fields.delete", "views.delete", "automation.rules.delete", "cards.bulkArchive", "cards.archive", "cards.restore", "cards.moveToBoard", "labels.delete", "columns.archive", "columns.restore", "boards.archive", "boards.restore"];
     const FIRST = ["fields.reorder", "templates.cards.reorder", "views.reorder"]; // ต้องส่งครบทุกตัวของบอร์ด ⇒ ก่อน op ที่สร้างเพิ่ม
     const pick = (ids: string[]) => ids.map((id) => onBoard.find((o) => o.id === id)!).filter(Boolean);
     const order = [...pick(FIRST), ...onBoard.filter((o) => !LAST.includes(o.id) && !FIRST.includes(o.id)), ...pick(LAST)];
     for (const [i, o] of order.entries()) {
       if (i % 20 === 0) await cool();
-      const r = await fireAt(o, o.id === "columns.restore" ? M.arch! : o.id === "columns.archive" ? M.spare! : idOf(o.path, M)!, M);
+      const r = await fireAt(o, o.id === "columns.restore" ? M.arch! : o.id === "columns.archive" ? M.spare! : o.id === "cards.moveToBoard" ? M.c2! : idOf(o.path, M)!, M);
       if (r.status !== 200) ctl.push(`${o.id}: ${sum(r)}`);
     }
     chk("21.6", `ตัวเทียบ: คำขอชุดเดียวกัน (${order.length}) โดยคนเดียวกันบนบอร์ดที่เป็นผู้ดูแล → 200`, ctl.length === 0, "200", ctl.join(" ;; "));

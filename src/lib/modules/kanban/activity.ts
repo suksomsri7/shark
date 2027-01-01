@@ -13,7 +13,7 @@
 
 import type { KanbanActivityType, Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { assertBoardRole, assertCardRole } from "./members";
+import { assertBoardRole, assertCardRole, boardRolesOf } from "./members";
 import type {
   KanbanActivityDto,
   KanbanActivityNames,
@@ -23,6 +23,8 @@ import type {
   KanbanTimelineFilter,
   KanbanTimelineItemDto,
 } from "./types";
+import { isStandardField } from "./activity-text";
+import { personName } from "./people";
 
 // ประโยคไทย/ไอคอนอยู่ไฟล์บริสุทธิ์แยก (client component import ไฟล์นี้ไม่ได้ — มี prisma ติดมา)
 // re-export ไว้ให้ฝั่ง server เรียกชื่อเดียวกันตามสัญญา §K1.10
@@ -98,10 +100,24 @@ function idOf(value: unknown): string | null {
 }
 
 /**
+ * `data` ที่ส่งออกได้ — ตัด `label` ของสิ่งที่การ์ดผูกไว้ออกให้ผู้อ่านทุกคน (คนเห็นบอร์ดไม่จำเป็นต้องมีสิทธิ์เห็นชื่อลูกค้า/ดีล/เอกสาร)
+ * 🔴 ตัดตอนอ่าน เพราะแถวเก่าเก็บชื่อไว้แล้วและประวัติเป็น append-only · ตัดสินรายคนไม่ได้เพราะแถวไม่ได้เก็บ `linkId`
+ *    คง `label` ไว้เฉพาะลิงก์ URL (ข้อความที่คนตั้งเอง) · แถว `outbound` = รอยเอกสารบัญชีตอนปิดการ์ด (`platform/kanban-outbound.ts`)
+ */
+function publicData(type: KanbanActivityType, data: Record<string, unknown>): Record<string, unknown> {
+  const internalLink = (type === "LINK_ADDED" || type === "LINK_REMOVED") && data.linkType !== "URL";
+  if (!internalLink && !("outbound" in data)) return data;
+  const { label: _label, ...rest } = data;
+  return rest;
+}
+
+/**
  * แปลงแถวดิบ → DTO พร้อมชื่อที่ resolve แล้ว (คิวรีคงที่ 4 ตัวต่อหน้า ไม่ว่าจะกี่แถว)
  * ของที่ถูกลบไปแล้วจะไม่มีชื่อ — จอมีประโยคสำรองให้ (`describeActivity`) ไม่โชว์ id ดิบ
+ * 🔴 K3d: การ์ดย้ายข้ามบอร์ดได้ ⇒ ประวัติของบอร์ด/การ์ดหนึ่งอ้างถึงของบอร์ดอื่นได้ — ชื่อคอลัมน์/ป้าย/การ์ดของบอร์ดที่ผู้อ่าน
+ *    มองไม่เห็น ไม่ออก (รวม id ใน `data` และ `boardId`) · `openBoardId` = บอร์ดที่ผ่านด่านแล้ว · ไม่มีของบอร์ดอื่น = ไม่มีคิวรีเพิ่ม
  */
-async function toDtos(ctx: KanbanCtx, rows: ActivityRow[]): Promise<KanbanActivityDto[]> {
+async function toDtos(ctx: KanbanCtx, rows: ActivityRow[], openBoardId: string): Promise<KanbanActivityDto[]> {
   if (rows.length === 0) return [];
   const userIds = new Set<string>();
   const columnIds = new Set<string>();
@@ -124,35 +140,41 @@ async function toDtos(ctx: KanbanCtx, rows: ActivityRow[]): Promise<KanbanActivi
 
   const [users, columns, labels, cards] = await Promise.all([
     userIds.size > 0
-      ? prisma.user.findMany({ where: { id: { in: [...userIds] } }, select: { id: true, name: true, email: true } })
+      ? prisma.user.findMany({ where: { id: { in: [...userIds] } }, select: { id: true, name: true } })
       : Promise.resolve([]),
     columnIds.size > 0
       ? prisma.kanbanColumn.findMany({
           where: { id: { in: [...columnIds] }, tenantId: ctx.tenantId, systemId: ctx.systemId },
-          select: { id: true, name: true },
+          select: { id: true, name: true, boardId: true },
         })
       : Promise.resolve([]),
     labelIds.size > 0
       ? prisma.kanbanLabel.findMany({
           where: { id: { in: [...labelIds] }, tenantId: ctx.tenantId, systemId: ctx.systemId },
-          select: { id: true, name: true },
+          select: { id: true, name: true, boardId: true },
         })
       : Promise.resolve([]),
     cardIds.size > 0
       ? prisma.kanbanCard.findMany({
           where: { id: { in: [...cardIds] }, tenantId: ctx.tenantId, systemId: ctx.systemId },
-          select: { id: true, title: true, cardNo: true },
+          select: { id: true, title: true, cardNo: true, boardId: true },
         })
       : Promise.resolve([]),
   ]);
 
-  const nameOfUser = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
-  const nameOfColumn = new Map(columns.map((c) => [c.id, c.name]));
-  const nameOfLabel = new Map(labels.map((l) => [l.id, l.name]));
-  const titleOfCard = new Map(cards.map((c) => [c.id, c.cardNo ? `#${c.cardNo} ${c.title}` : c.title]));
+  const elsewhere = [...new Set([...rows, ...columns, ...labels, ...cards].map((x) => x.boardId))].filter((b) => b !== openBoardId);
+  const seen = elsewhere.length > 0 ? await boardRolesOf(ctx, elsewhere) : null;
+  const shut = (boardId: string) => boardId !== openBoardId && !seen?.has(boardId);
+  const shutIds = new Set([...columns, ...labels].filter((x) => shut(x.boardId)).map((x) => x.id));
+
+  const nameOfUser = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
+  const nameOfColumn = new Map(columns.filter((c) => !shutIds.has(c.id)).map((c) => [c.id, c.name]));
+  const nameOfLabel = new Map(labels.filter((l) => !shutIds.has(l.id)).map((l) => [l.id, l.name]));
+  const titleOfCard = new Map(cards.filter((c) => !shut(c.boardId)).map((c) => [c.id, c.cardNo ? `#${c.cardNo} ${c.title}` : c.title]));
 
   return rows.map((row) => {
-    const data = asRecord(row.data);
+    const data = shutIds.size > 0 ? withoutIds(asRecord(row.data), shutIds) : { ...asRecord(row.data) };
+    if (shut(row.boardId) && Array.isArray(data.fields)) data.fields = data.fields.filter(isStandardField); // ชื่อช่องข้อมูลเพิ่มเติมเป็นของบอร์ดนั้น
     const names: KanbanActivityNames = {};
     const userList = [...idsOf(data.userIds), ...(idOf(data.userId) ? [idOf(data.userId)!] : [])]
       .map((id) => nameOfUser.get(id))
@@ -173,16 +195,22 @@ async function toDtos(ctx: KanbanCtx, rows: ActivityRow[]): Promise<KanbanActivi
     return {
       id: row.id,
       type: row.type as KanbanActivityDto["type"],
-      boardId: row.boardId,
+      boardId: shut(row.boardId) ? openBoardId : row.boardId,
       cardId: row.cardId,
       actor: row.actorUserId
         ? { userId: row.actorUserId, name: nameOfUser.get(row.actorUserId) ?? row.actorUserId }
         : null,
-      data,
+      data: publicData(row.type, data),
       names,
       createdAt: row.createdAt.toISOString(),
     };
   });
+}
+
+/** ตัด id ของบอร์ดที่มองไม่เห็นออกจาก `data` (ค่าเดี่ยวและรายการ) */
+function withoutIds(data: Record<string, unknown>, hidden: ReadonlySet<string>): Record<string, unknown> {
+  const is = (v: unknown) => typeof v === "string" && hidden.has(v);
+  return Object.fromEntries(Object.entries(data).filter(([, v]) => !is(v)).map(([k, v]) => [k, Array.isArray(v) ? v.filter((x) => !is(x)) : v]));
 }
 
 const ACTIVITY_SELECT = {
@@ -215,7 +243,7 @@ export async function listCardActivity(
   cardId: string,
   opts: ActivityQuery = {},
 ): Promise<KanbanPage<KanbanActivityDto>> {
-  await assertCardRole(ctx, cardId, "VIEWER");
+  const { boardId } = await assertCardRole(ctx, cardId, "VIEWER");
   const take = clampTake(opts.take);
   const rows = await prisma.kanbanActivity.findMany({
     where: { cardId, tenantId: ctx.tenantId, ...olderThan(decodeCursor(opts.cursor)) },
@@ -224,7 +252,7 @@ export async function listCardActivity(
     select: ACTIVITY_SELECT,
   });
   const { page, nextCursor } = paginate(rows, take);
-  return { items: await toDtos(ctx, page), nextCursor };
+  return { items: await toDtos(ctx, page, boardId), nextCursor };
 }
 
 // ───────────────────────── อ่าน: สายของบอร์ด ─────────────────────────
@@ -244,7 +272,7 @@ export async function listBoardActivity(
     select: ACTIVITY_SELECT,
   });
   const { page, nextCursor } = paginate(rows, take);
-  return { items: await toDtos(ctx, page), nextCursor };
+  return { items: await toDtos(ctx, page, boardId), nextCursor };
 }
 
 // ───────────────────────── อ่าน: สายรวม (ความเห็น + กิจกรรม) ─────────────────────────
@@ -267,7 +295,7 @@ export async function listCardTimeline(
   cardId: string,
   opts: { filter?: KanbanTimelineFilter; take?: number; cursor?: string | null } = {},
 ): Promise<KanbanPage<KanbanTimelineItemDto>> {
-  await assertCardRole(ctx, cardId, "VIEWER");
+  const { boardId } = await assertCardRole(ctx, cardId, "VIEWER");
   const filter: KanbanTimelineFilter = opts.filter ?? "all";
   const take = clampTake(opts.take);
   const pos = decodeCursor(opts.cursor);
@@ -303,11 +331,11 @@ export async function listCardTimeline(
   const authorIds = [...new Set(commentRows.map((c) => c.authorUserId))];
   const [authors, activityDtos] = await Promise.all([
     authorIds.length > 0
-      ? prisma.user.findMany({ where: { id: { in: authorIds } }, select: { id: true, name: true, email: true } })
+      ? prisma.user.findMany({ where: { id: { in: authorIds } }, select: { id: true, name: true } })
       : Promise.resolve([]),
-    toDtos(ctx, activityRows),
+    toDtos(ctx, activityRows, boardId),
   ]);
-  const nameOfAuthor = new Map(authors.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOfAuthor = new Map(authors.map((u) => [u.id, personName(u.id, u.name)]));
 
   const merged: (KanbanTimelineItemDto & { createdAtMs: number })[] = [
     ...commentRows.map((row) => {

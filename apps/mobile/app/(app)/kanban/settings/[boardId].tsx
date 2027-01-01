@@ -1,8 +1,9 @@
 // ตั้งค่าบอร์ด (K7a · แบบ BoardSettings.png) — เปิดจากเมนู ⋯ ของบอร์ด · แถวสั้น ๆ เข้าเรื่องทีละจอ (ไม่ใช่แท็บแบบหน้าเดิม)
-//   แสดงเฉพาะแถวที่มีจอแล้ว: ชื่อและคนที่เห็นได้ (แผ่น) · สมาชิก (ผู้ดูแลบอร์ดเท่านั้น) · ป้าย · คลังเก็บ
+//   แสดงเฉพาะแถวที่มีจอแล้ว: ชื่อและคนที่เห็นได้ (แผ่น) · สมาชิก (ผู้ดูแลบอร์ดเท่านั้น) · ป้าย · ช่องข้อมูลเพิ่มเติม (ผู้ดูแลบอร์ด · K7g) · แม่แบบการ์ด (ผู้ดูแลบอร์ด) · มุมมองที่บันทึกไว้ (K7h) · คลังเก็บ · ท้ายจอ: เก็บบอร์ดเข้าคลัง (ผู้ดูแลบอร์ด/เจ้าของร้านที่มีสิทธิ์ · K7e)
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
+import { Text } from "@/src/components/ui/text";
 import { accessPreview, type Scope, type Unit } from "@/src/features/kanban/api";
 import { Ask, ErrorLine, NameStep } from "@/src/features/kanban/boardSheets";
 import { Choice, H2 } from "@/src/features/kanban/cardSheets";
@@ -10,41 +11,67 @@ import { List } from "@/src/features/kanban/HomeBody";
 import { isShut } from "@/src/features/kanban/gate";
 import { accessWords } from "@/src/features/kanban/menus";
 import { unitShown, type Sees, type SetData } from "@/src/features/kanban/settingsStore";
+import { lateColors } from "@/src/features/kanban/colors";
+import { ArchiveBoardSheet } from "@/src/features/kanban/shelfUi";
 import { SetRow, SettingsGate, SettingsScreen } from "@/src/features/kanban/settingsUi";
 import { useKbT } from "@/src/features/kanban/strings";
 import { KbSheet, SubHead } from "@/src/features/kanban/ui";
 import type { SettingsCtl } from "@/src/features/kanban/useSettings";
 import type { AccessPreview } from "@/src/features/kanban/wire";
 import { useAuth } from "@/src/lib/auth-context";
+import { useTheme } from "@/src/theme/index";
 
 type Step = "main" | "rename" | "sees" | "unit" | { sees: Sees } | { unit: Unit | null };
 
 export default function KanbanSettingsScreen() {
+  const { c } = useTheme();
   const t = useKbT();
   const router = useRouter();
   const [step, setStep] = useState<Step | null>(null);
+  const [asking, setAsking] = useState(false); // แผ่นถามก่อนเก็บบอร์ด
   const { user } = useAuth();
   return (
     <SettingsGate>
       {(at) => {
         const params = { boardId: at.boardId, sys: at.sys };
         return (
-          <SettingsScreen key={at.boardId} {...at} screen="settings" parts="all" title={t("boardSettings")} sheet={(ctl, d) => <AboutSheet ctl={ctl} d={d} sys={at.sys} boardId={at.boardId} step={step} setStep={setStep} />}>
-            {(_, d) => (
+          <SettingsScreen key={at.boardId} {...at} screen="settings" parts="all" title={t("boardSettings")} sheet={(ctl, d) => (
+            <>
+              <AboutSheet ctl={ctl} d={d} sys={at.sys} boardId={at.boardId} step={step} setStep={setStep} />
+              <ArchiveBoardSheet ctl={ctl} d={d} sys={at.sys} boardId={at.boardId} asking={asking} onClose={() => setAsking(false)} />
+            </>
+          )}>
+            {(_, d) => {
+              const rulesShut = d.role !== "ADMIN" || isShut(`${user?.id ?? ""}:${at.activeTenantId}`, `rules:${at.boardId}`);
+              return (
               <>
                 <List>
                   <SetRow testID="kanban.settings.about" first title={t("nameAndSees")} value={d.sees ? t(d.sees === "PRIVATE" ? "seeMembers" : "seeAll") : null} onPress={() => setStep("main")} />
                   {d.role === "ADMIN" ? <SetRow testID="kanban.settings.members" first={false} title={t("membersTitle")} value={d.members ? t("membersN", { n: d.members.length }) : null} onPress={() => router.push({ pathname: "/kanban/members/[boardId]", params })} /> : null}
                   <SetRow testID="kanban.settings.labels" first={false} title={t("labelsTitle")} value={d.labels ? String(d.labels.length) : null} onPress={() => router.push({ pathname: "/kanban/labels/[boardId]", params })} />
-                  {/* กฎอัตโนมัติ: เงื่อนไขของ automation.rules.list = ผู้ดูแลบอร์ด + สิทธิ์ตั้งกฎ · แอปรู้สิทธิ์ล่วงหน้าไม่ได้ ⇒ ผู้ดูแลเห็นแถวนี้ แล้วซ่อนเมื่อเซิร์ฟเวอร์ปฏิเสธ */}
-                  {d.role === "ADMIN" && !isShut(`${user?.id ?? ""}:${at.activeTenantId}`, `rules:${at.boardId}`) ? <SetRow testID="kanban.settings.rules" first={false} title={t("rulesTitle")} onPress={() => router.push({ pathname: "/kanban/rules/[boardId]", params: { ...params, name: d.name } })} /> : null}
+                  {d.role === "ADMIN" && !d.noFields ? <SetRow testID="kanban.settings.fields" first={false} title={t("fieldsTitle")} value={d.fields ? String(d.fields.length) : null} onPress={() => router.push({ pathname: "/kanban/fields/[boardId]", params })} /> : null}
                 </List>
                 <View style={styles.gap} />
                 <List>
-                  <SetRow testID="kanban.settings.archive" first title={t("archiveBox")} onPress={() => router.push({ pathname: "/kanban/archive/[boardId]", params })} />
+                  {/* แม่แบบ: จัดการได้เฉพาะผู้ดูแลบอร์ด · มุมมอง: ทุกคนมีของตัวเอง · เซิร์ฟเวอร์ปิดให้ = ไม่มีแถว */}
+                  {d.role === "ADMIN" && !d.noTemplates ? <SetRow testID="kanban.settings.templates" first title={t("tplTitle")} value={d.templates ? String(d.templates.length) : null} onPress={() => router.push({ pathname: "/kanban/templates/[boardId]", params })} /> : null}
+                  {!d.noViews ? <SetRow testID="kanban.settings.views" first={d.role !== "ADMIN" || !!d.noTemplates} title={t("savedViews")} value={d.views ? String(d.views.length) : null} onPress={() => router.push({ pathname: "/kanban/views/[boardId]", params })} /> : null}
+                  {/* กฎอัตโนมัติ: เงื่อนไขของ automation.rules.list = ผู้ดูแลบอร์ด + สิทธิ์ตั้งกฎ · แอปรู้สิทธิ์ล่วงหน้าไม่ได้ ⇒ ผู้ดูแลเห็นแถวนี้ แล้วซ่อนเมื่อเซิร์ฟเวอร์ปฏิเสธ */}
+                  {!rulesShut ? <SetRow testID="kanban.settings.rules" first={!!d.noTemplates && !!d.noViews} title={t("rulesTitle")} onPress={() => router.push({ pathname: "/kanban/rules/[boardId]", params: { ...params, name: d.name } })} /> : null}
+                  <SetRow testID="kanban.settings.archive" first={(d.role !== "ADMIN" || !!d.noTemplates) && !!d.noViews && rulesShut} title={t("archiveBox")} onPress={() => router.push({ pathname: "/kanban/archive/[boardId]", params })} />
                 </List>
+                {/* เก็บบอร์ดเข้าคลัง: ขึ้นเมื่อเซิร์ฟเวอร์บอก viewerCan.archiveBoard เท่านั้น */}
+                {d.can.archive ? (
+                  <>
+                    <View style={styles.push} />
+                    <Pressable testID="kanban.settings.archive-board" onPress={() => setAsking(true)} accessibilityRole="button" style={[styles.bye, { backgroundColor: c.chip.bg }]}>
+                      <Text style={[styles.byeT, { color: lateColors(c).fg }]}>{t("archiveBoard")}</Text>
+                    </Pressable>
+                  </>
+                ) : null}
               </>
-            )}
+              );
+            }}
           </SettingsScreen>
         );
       }}
@@ -133,5 +160,8 @@ function AccessAsk({ scope, boardId, to, note, ...ask }: { scope: Scope; boardId
 
 const styles = StyleSheet.create({
   gap: { height: 14 },
+  push: { flexGrow: 1, minHeight: 28 },
+  bye: { minHeight: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", paddingHorizontal: 20, paddingVertical: 10 },
+  byeT: { fontSize: 16, lineHeight: 23 },
   list: { flexGrow: 0, flexShrink: 1 },
 });
