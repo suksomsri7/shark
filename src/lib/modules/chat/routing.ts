@@ -13,6 +13,7 @@
 
 import { ChatChannelType } from "@prisma/client";
 import { publicNameOf } from "@/lib/core/phone-auth";
+import { staffLabel } from "@/lib/core/staff-name";
 // `after()` = ตอบคำขอไปก่อน แล้วค่อยทำงานที่เหลือ (นอกคำขอโยน ⇒ ทำทันที) — แบบเดียวกับ S1.22 after-hours
 import { after } from "next/server";
 import type { ChatRoutingRule, Role } from "@prisma/client";
@@ -307,6 +308,12 @@ async function userName(userId: string): Promise<string> {
   return nameOf(await prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } }));
 }
 
+/** ชื่อในบันทึกที่เขียนลงห้อง — ผู้ช่วยภายนอกอ่านบันทึกได้ (`chat_get_thread`) ⇒ ห้ามมีส่วนใดของอีเมล (ต่างจาก `nameOf` ที่จอทีมใช้) */
+async function noteNames(...userIds: string[]): Promise<string[]> {
+  const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
+  return userIds.map((id) => staffLabel(id, users.find((u) => u.id === id)?.name));
+}
+
 async function pushInbox(
   tenantId: string,
   systemId: string,
@@ -355,12 +362,13 @@ export async function callHelper(args: {
     update: { calledById: args.byUserId, note },
   });
   const byName = await userName(args.byUserId);
+  const [by, called] = await noteNames(args.byUserId, helper.userId);
   await sendReply({
     tenantId,
     systemId,
     conversationId: conv.id,
     senderUserId: args.byUserId,
-    body: `[เรียกคนช่วย] ${byName} เรียก ${helper.name} มาช่วย${note ? `: ${note}` : ""}`,
+    body: `[เรียกคนช่วย] ${by} เรียก ${called} มาช่วย${note ? `: ${note}` : ""}`,
     isInternal: true,
   });
   await pushInbox(tenantId, systemId, helper.userId, conv.id, "helper", "มีคนเรียกให้ช่วยตอบแชท", `${byName} เรียกคุณมาช่วยตอบลูกค้า`, args.deps?.post);
@@ -403,12 +411,13 @@ export async function handoff(args: {
   if (!res.ok) return { ok: false, reason: res.reason ?? "ส่งต่อไม่สำเร็จ ลองใหม่อีกครั้ง", conflict: true };
   await tenantDb({ tenantId }).chatConversationHelper.deleteMany({ where: { tenantId, conversationId: conv.id, userId: to.userId } });
   const byName = await userName(args.byUserId);
+  const [from, next] = await noteNames(args.byUserId, to.userId);
   await sendReply({
     tenantId,
     systemId,
     conversationId: conv.id,
     senderUserId: args.byUserId,
-    body: `[ส่งต่อ] จาก ${byName} ถึง ${to.name}: ${why}`,
+    body: `[ส่งต่อ] จาก ${from} ถึง ${next}: ${why}`,
     isInternal: true,
   });
   await pushInbox(tenantId, systemId, to.userId, conv.id, "handoff", "มีห้องแชทส่งต่อถึงคุณ", `${byName} ส่งต่อห้องแชทลูกค้าให้คุณดูแล`, args.deps?.post);
@@ -606,8 +615,7 @@ export async function sweepChatSla(
             const managers = bosses.filter((x) => x.role === "MANAGER").map((x) => x.userId);
             const target = (await leastLoaded(tenantId, systemId, managers)) ?? (await leastLoaded(tenantId, systemId, bosses.map((x) => x.userId)));
             if (target) {
-              const fromName = responders.find((x) => x.userId === from)?.name ?? (await userName(from));
-              const toName = bosses.find((x) => x.userId === target)?.name ?? "ผู้จัดการ";
+              const [fromName, toName] = await noteNames(from, target);
               // ย้ายก่อน (updateMany มีเงื่อนไข: ผู้ดูแลยังเป็นคนเดิม · L-7) แล้วค่อยเขียนโน้ต (N.2-N1)
               //   ย้ายไม่สำเร็จ (มีคนรับ/ย้ายตัดหน้า) = ไม่เขียนอะไร ⇒ รอบหน้าห้องนี้ถูกพิจารณาใหม่ด้วยสภาพจริง
               const res = await assign({ tenantId, systemId, conversationId: c.id, assigneeUserId: target, actorUserId: SLA_ACTOR }, { onlyIfAssignee: from });

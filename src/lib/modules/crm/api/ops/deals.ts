@@ -20,6 +20,7 @@ import { assertNoTeamFilter, assertOwnerInFilter, teamInFilter } from "../filter
 import { defineCrmOp, type ApiOp } from "../op";
 import { phonesFor } from "../phones";
 import { boardCan, dealCan } from "../viewer-can";
+import { withStaffLabels } from "../../staff-name";
 import { cursor, fieldsBag, flag, idStr, isOn, isoDate, optId, optText, reason, satang, tags, take, text } from "../schema";
 
 const KINDS = ["OPEN", "WON", "LOST"] as const;
@@ -108,7 +109,8 @@ const forecast = defineCrmOp({
   tool: { name: "crm_forecast", hint: "Use for questions about expected sales: this month, by owner or by team." },
   test: "C1.10-X7.2",
   async handler({ actor, input }) {
-    return deals.forecast(crmCtxOf(actor), crmActorOf(actor), input);
+    const r = await deals.forecast(crmCtxOf(actor), crmActorOf(actor), input);
+    return r.groupBy === "owner" ? withStaffLabels(r) : r;
   },
 });
 

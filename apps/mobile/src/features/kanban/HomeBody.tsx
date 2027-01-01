@@ -5,7 +5,7 @@ import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeabl
 import { Icon } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { Tick } from "./CardBody";
 import { lateColors } from "./colors";
 import { agoText, byBranch, groupTasks, taskChip, type GroupKey, type HomeBoard, type InboxItem } from "./home";
@@ -26,7 +26,7 @@ export function Sec({ title, n, late = false }: { title: string; n?: number | st
 }
 export function List({ children }: { children: ReactNode }) {
   const { c } = useTheme();
-  return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>{children}</View>;
+  return <View style={[styles.list, { backgroundColor: c.box }]}>{children}</View>;
 }
 export function Chip({ text, late = false, line = false, on = false }: { text: string; late?: boolean; /** กรอบบาง ไม่มีพื้น (.chip.line) */ line?: boolean; /** อยู่บนแถวที่เลือก (พื้นเทา) */ on?: boolean }) {
   const { c } = useTheme();
@@ -133,7 +133,7 @@ function InboxRow({ item, now, first, last, canPlace, onOpen, onPlace, onDrop }:
         onDrop(item.id); // op: inbox.dismiss
       }}
     >
-      <View style={[styles.row, styles.pad, { backgroundColor: c.surface }, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <View style={[styles.row, styles.pad, { backgroundColor: c.box }, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
         <Pressable
           testID={`kanban.inbox.item.${item.id}`}
           onPress={() => onOpen(item)}

@@ -167,7 +167,7 @@ export default function SecretaryHelpScreen() {
       >
         {wide ? null : topBar}
 
-        <View style={[styles.search, { backgroundColor: c.surface }]}>
+        <View style={[styles.search, { backgroundColor: c.box }]}>
           <Icon name="search" size={16} color={c.textMuted} />
           <TextInput
             testID="help-search"
@@ -197,7 +197,7 @@ export default function SecretaryHelpScreen() {
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
                 onPress={() => setFilter(f.key)}
-                style={[styles.chip, { backgroundColor: on ? c.accent : c.surface }]}
+                style={[styles.chip, { backgroundColor: on ? c.accent : c.box }]}
               >
                 <Text style={[styles.chipT, { color: on ? c.onAccent : c.textDim }, on && styles.chipOn]}>
                   {t(f.label)}

@@ -7,7 +7,7 @@ import { Icon, Loading } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { approvalRows } from "./approvals";
 import { Field } from "./cards";
 import { Avatar } from "./DealCardView";
@@ -26,7 +26,7 @@ import { canRing } from "./wire";
 
 function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
-  return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow), style]}>{children}</View>;
+  return <View style={[styles.list, { backgroundColor: c.box }, style]}>{children}</View>;
 }
 
 /** แถวที่เปิดจอต่อ */

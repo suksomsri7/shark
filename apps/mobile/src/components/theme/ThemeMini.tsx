@@ -7,10 +7,10 @@ export function ThemeMini({ theme, width = 150, selected = false, testID }: { th
   const p = usePaletteOf(theme);
   const k = width / 150;
   const h = Math.round(width * 1.42);
-  const sheet = p.glass.fillFrom;
+  const sheet = p.bg.base;
   const dot = (d: number, color: string) => ({ width: d * k, height: d * k, borderRadius: (d * k) / 2, backgroundColor: color });
   return (
-    <View testID={testID} style={[styles.box, { width, height: h, borderRadius: 18 * k, backgroundColor: p.bg.base, borderColor: selected ? p.accent : p.divider, padding: 6 * k, gap: 5 * k }, shadow(p.glass.shadow)]}>
+    <View testID={testID} style={[styles.box, { width, height: h, borderRadius: 18 * k, backgroundColor: p.shell.bg, borderColor: selected ? p.accent : p.divider, padding: 6 * k, gap: 5 * k }, shadow(p.glass.shadow)]}>
       <View style={[styles.rail, { width: 18 * k, gap: 5 * k, paddingTop: 4 * k }]}>
         <View style={dot(11, p.text)} />
         <View style={dot(14, p.accent)} />
