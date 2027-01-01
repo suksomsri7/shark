@@ -2103,7 +2103,7 @@ try {
       o = await offer(own, "pos_create_sale", bill(near.TICKET!, 81500, { memberId: live.id }));
       chk("AIGAP2-17.94", "สาขาไม่ได้เชื่อมระบบสมาชิก = ข้อความบอกหน้าที่ต้องไปแก้ (ชื่อเมนูจริง)", o.pid === "" && o.text.includes("ตั้งค่า › สาขาและการเชื่อมระบบ"), o);
       // ร้านอื่น · มองไม่เห็น
-      const tX = await prisma.tenant.create({ data: { name: "QC AIGAP2 d", slug: `qc-aigap2d-${stamp}` } });
+      const tX = await prisma.tenant.create({ data: { name: "QC AIGAP2 f", slug: `qc-aigap2f-${stamp}` } });
       tids.push(tX.id);
       const sysX = (await sys.createSystem(tX.id, "MEMBER", "สมาชิกร้านอื่น")) as { id: string };
       const alien = await prisma.customer.create({ data: { tenantId: tX.id, memberSystemId: sysX.id, memberCode: "F1-ALIEN", name: "คุณร้านอื่น" } });
