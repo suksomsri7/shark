@@ -318,6 +318,76 @@ try {
     const AU = (await import("@/lib/modules/kanban/automation" as string)) as Any; const wb = (await AU.listRules(await web("owner"), await actorOf("owner"), SEC.id)).find((x: Any) => x.id === rid); const db = await P.automationRule.findUnique({ where: { id: rid } });
     chk("NK4B-11.2", "หน้าเว็บและฐาน: ข้อความเดิมทุกตัวอักษร", wb?.actions?.[0]?.params?.message === text && wb.sentence.includes(text) && db.actions[1].params.text === text, [wb, db?.actions]);
   });
+
+  // ═══ R2: ใบเตือนกำหนดส่งออกเฉพาะเมื่อผู้รับเปิดบอร์ดได้ ⇒ "เตือนเมื่อไร" บนการ์ด = คำตอบว่าใครเปิดบอร์ดลับได้ (REPORT-R1 N1) ═══
+  await section("12", "N1 เวลาที่เตือนบนการ์ด: ไม่บอกว่าใครเปิดบอร์ดลับได้", async () => {
+    const RM = (await import("@/lib/modules/kanban/reminders" as string)) as Any; if (!/cardIds/.test(String(RM.sweepDueSoonReminders))) throw new Error("จำกัดการ์ดไม่ได้ ไม่รัน");
+    const P1 = await mkBoard("บอร์ดของคนนอก"); await seat(P1.id, "off");
+    const due = new Date(Date.now() + 30 * 60_000); // กำหนดส่งกับเวลาเตือนอิงนาฬิกาตอนรัน · ไม่ใช่งานซ้ำ จึงไม่รอเวลาเช้าของร้าน
+    const soon = (b: { id: string; col: string }, k: string, title: string) => mkCard(b, title, { dueAt: due, reminderMinutesBefore: 60, assigneeUserId: uid[k], assignees: { create: { userId: uid[k], tenantId: T } } });
+    const CAN = ["adm", "owner", "pk"]; const CANT = ["off", "mgr1", "noperm0"]; await mk("noperm0", `คนไม่มีสิทธิ์สอง ${rand}`, { permissions: {} }); await seat(SEC.id, "noperm0");
+    const of: Record<string, string> = {}; for (const k of [...CAN, ...CANT]) of[k] = await soon(SEC, k, `เตือน ${k}`);
+    const [srcP1, srcSec, ownP1] = [await soon(P1, "adm", "ต้นฉบับบอร์ดคนนอก"), await soon(SEC, "adm", "ต้นฉบับบอร์ดลับ"), await soon(P1, "off", "งานของคนนอก")];
+    await mkCard(SEC, "สะท้อนเข้าบอร์ดลับ", { mirrorOfId: srcP1, dueAt: null, startAt: null }); const seatP1 = await mkCard(P1, "สะท้อนออกจากบอร์ดลับ", { mirrorOfId: srcSec, dueAt: null, startAt: null });
+    const [moved, plain, busy] = [await soon(SEC, "adm", "จะย้ายออก"), await soon(OPEN, "adm", "งานบอร์ดร้าน"), await soon(SEC, "adm", "จะถูกแก้หลายแบบ")];
+    const ids = [...Object.values(of), srcP1, srcSec, ownP1, moved, plain, busy];
+    const rowsOf = async () => ((await go("edit:off")("GET", `/boards/${SEC.id}/cards`)).data as Any[]).filter((c) => ids.includes(c.id)).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const stamp = async () => Object.fromEntries(((await P.kanbanCard.findMany({ where: { id: { in: ids } }, select: { id: true, updatedAt: true } })) as Any[]).map((c) => [c.id, c.updatedAt.toISOString()]));
+    const [list0, stamp0] = [await rowsOf(), await stamp()];
+    await RM.sweepDueSoonReminders(new Date(), { cardIds: ids });
+    const swept = { list: await rowsOf(), stamp: await stamp() };
+    const sent: Record<string, string | null> = Object.fromEntries(((await P.kanbanCard.findMany({ where: { id: { in: ids } }, select: { id: true, reminderSentAt: true } })) as Any[]).map((c) => [c.id, c.reminderSentAt?.toISOString() ?? null]));
+    chk("NK4B-12.0", "ตัวคุมบวก: ตัวกวาดตัวจริงเตือนเฉพาะการ์ดของคนที่เปิดบอร์ดได้ (ต้นฉบับที่เปิดได้แค่ใบสะท้อนก็นับ)", CAN.every((k) => sent[of[k]!]) && CANT.every((k) => sent[of[k]!] === null) && [srcP1, srcSec, ownP1, moved, plain, busy].every((id) => sent[id]), sent);
+
+    const at = (r: Res) => (ok2(r) && r.data && "reminderSentAt" in r.data ? r.data.reminderSentAt : `ไม่มีช่อง ${r.status} ${r.text.slice(0, 120)}`);
+    const WAYS: [string, string, (n: string, id: string) => Promise<Res>][] = [
+      ["1", "GET /cards/{id}", (n, id) => go(n)("GET", `/cards/${id}`)],
+      ["2", "GET /cards/{id}/detail", (n, id) => go(n)("GET", `/cards/${id}/detail`)],
+      ["3", "PATCH /cards/{id}", (n, id) => go(n)("PATCH", `/cards/${id}`, { reminderMinutesBefore: 60 })],
+      ["4", "POST /cards/{id}/due", (n, id) => go(n)("POST", `/cards/${id}/due`, { dueAt: due.toISOString() })],
+    ];
+    for (const [no, way, call] of WAYS) {
+      const readOnly = no < "3"; const bad: Any[] = [];
+      for (const n of readOnly ? ["read:off", "edit:off", "admin:off", "admin:noperm", "admin:null"] : ["edit:off", "admin:off", "admin:null"]) for (const k of ["adm", "pk", "mgr1"]) { const v = at(await call(n, of[k]!)); if (v !== null) bad.push([n, k, v]); }
+      chk(`NK4B-12.${no}a`, `${way}: คนออกคีย์เปิดบอร์ดไม่ได้ (หรือไม่รู้คนออก) = null ทุกใบ ไม่ว่าเตือนไปแล้วหรือยัง`, bad.length === 0, bad);
+      const diff: Any[] = []; for (const n of ["edit:adm", "edit:owner", "adm", "owner"]) for (const k of ["adm", "off"]) { const v = at(await call(n, of[k]!)); if (v !== sent[of[k]!]) diff.push([n, k, v, sent[of[k]!]]); }
+      for (const [n, id] of [["edit:off", plain], ["admin:null", plain], ["edit:off", ownP1]] as const) { const v = at(await call(n, id)); if (v !== sent[id]) diff.push([n, id, v, sent[id]]); }
+      chk(`NK4B-12.${no}b`, `${way}: คนออกคีย์เปิดบอร์ดได้ / คนในแอป / บอร์ดร้าน = ค่าตามเดิม`, diff.length === 0, diff);
+    }
+
+    const hid: Any[] = [], shown: Any[] = [];
+    for (const [, way, call] of WAYS) {
+      for (const [n, id, why] of [["edit:off", srcP1, "ต้นฉบับบอร์ดตัวเอง มีใบสะท้อนในบอร์ดลับ"], ["edit:off", seatP1, "ใบสะท้อนในบอร์ดตัวเอง ต้นฉบับอยู่บอร์ดลับ"], ["edit:adm", srcP1, "เปิดได้แค่ใบสะท้อน"]] as const) { const v = at(await call(n, id)); if (v !== null) hid.push([way, n, why, v]); }
+      for (const [id, want] of [[srcP1, sent[srcP1]], [seatP1, sent[srcSec]]] as const) { const v = at(await call("edit:owner", id)); if (v !== want) shown.push([way, v, want]); }
+    }
+    chk("NK4B-12.5", "การ์ดสะท้อน: ต้องเปิดได้ทั้งบอร์ดต้นฉบับและบอร์ดของใบสะท้อน · เปิดได้ครบ = ค่าตามเดิม", hid.length === 0 && shown.length === 0, { hid, shown });
+
+    const mv = await go("edit:off")("POST", `/cards/${moved}/move-to-board`, { boardId: OPEN.id }); const after = { off: [] as Any[], owner: [] as Any[] };
+    for (const [, , call] of WAYS) { after.off.push(at(await call("edit:off", moved))); after.owner.push(at(await call("edit:owner", moved))); }
+    chk("NK4B-12.6", "ย้ายการ์ดจากบอร์ดลับออกมาบอร์ดที่ตัวเองเปิดได้หลังเตือนแล้ว: ยังเป็น null · คนที่เปิดได้ทั้งสองบอร์ดเห็นค่า", ok2(mv) && after.off.every((v) => v === null) && after.owner.every((v) => v === sent[moved]), [mv.status, after]);
+
+    // `updatedAt` ออกในทุกแถวการ์ด — ใบเตือนไม่ใช่การแก้การ์ด ขยับเมื่อไร = บอกเรื่องเดียวกันอีกทาง
+    const fresh = [...CAN, ...CANT].map((k) => of[k]!);
+    chk("NK4B-12.7", "รายการการ์ดก่อน/หลังเตือนเท่ากันทุกช่อง (รวม updatedAt) ทั้งใบที่เตือนและไม่ได้เตือน", list0.length >= fresh.length && same(swept.list, list0) && same(swept.stamp, stamp0), [ids.filter((id) => swept.stamp[id] !== stamp0[id]).map((id) => [id, stamp0[id], swept.stamp[id]])]);
+
+    const LEAK = /reminderSentAt\\*":\s*\\*"/; const q = `from=${encodeURIComponent(new Date(now - DAY).toISOString())}&to=${encodeURIComponent(new Date(now + 2 * DAY).toISOString())}`;
+    const query: Record<string, string> = { "boards.calendar": q, calendar: q, search: `q=${encodeURIComponent("เตือน")}&take=50`, "reports.export.csv": "kind=overdue" };
+    const scan = async (n: string) => { const hit: string[] = []; let good = 0; for (const o of KANBAN_OPS.filter((x) => x.method === "GET")) { const r = await go(n)("GET", `${String(o.path).replace("{id}", String(o.path).startsWith("/cards/") ? of.adm! : SEC.id)}${query[o.id] ? `?${query[o.id]}` : ""}`); if (ok2(r)) good++; if (LEAK.test(r.text)) hit.push(o.id); } return { hit, good }; };
+    const [sOff, sAdm] = [await scan("admin:off"), await scan("admin:adm")];
+    chk("NK4B-12.8", "ทุกคำสั่งอ่านในทะเบียน: คีย์ของคนนอกไม่ได้เวลาที่เตือนจากคำสั่งใด · คีย์ของคนในได้จากสองคำสั่งอ่านการ์ดเท่านั้น", sOff.hit.length === 0 && sOff.good >= sAdm.good - 2 && same(sAdm.hit.sort(), ["cards.detail", "cards.get"]), [sOff, sAdm]);
+
+    const wr: Any[] = []; const w = async (method: string, path: string, body?: unknown) => { const r = await go("admin:off")(method, path, body); wr.push([method, path.split("/").slice(3).join("/") || "/", r.status, LEAK.test(r.text)]); return r; };
+    await w("POST", `/cards/${busy}/move`, { toColumnId: SEC.col }); await w("POST", `/cards/${busy}/duplicate`); await w("PUT", `/cards/${busy}/assignees`, { userIds: [uid.adm] }); await w("POST", `/cards/${busy}/mirror`, { toBoardId: P1.id });
+    await w("PUT", `/cards/${busy}/watch`); const bulk = await w("POST", `/boards/${SEC.id}/cards/bulk`, { cardIds: [busy], dueAt: new Date(due.getTime() + DAY).toISOString() }); await w("POST", "/undo", { token: bulk.data?.undoToken });
+    await w("DELETE", `/cards/${busy}`, { confirm: true, reason: "ทดสอบ K4b R2" }); await w("POST", `/cards/${busy}/restore`); await w("POST", `/boards/${SEC.id}/cards`, { columnId: SEC.col, title: "งานใหม่", assigneeUserId: uid.adm });
+    const still = await P.kanbanCard.findUnique({ where: { id: busy }, select: { reminderSentAt: true } });
+    chk("NK4B-12.9", "คำสั่งเขียนอื่นที่คืนการ์ด (สร้าง ย้าย สำเนา มอบหมาย สะท้อน หลายใบ เลิกทำ เก็บ กู้): สำเร็จและไม่มีเวลาที่เตือนในคำตอบ", wr.every((x) => x[2] < 300 && !x[3]) && still.reminderSentAt !== null, [wr, still]);
+
+    const mcp = (await import("@/app/api/v1/mcp/route" as string)) as Any; await P.apiKey.updateMany({ where: { id: { in: KEY_IDS } }, data: { mcpEnabledAt: new Date() } });
+    const tool = async (n: string, cardId: string) => { await cool(); const r = (await mcp.POST(new Request("http://localhost/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${RAW[n]}`, "x-shark-system": SYS, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "kanban_card_detail", arguments: { cardId } } }) }))) as Response; const text = await r.text(); return { text, has: /reminderSentAt/.test(text), leak: LEAK.test(text) }; };
+    const m1 = [await tool("edit:off", of.adm!), await tool("read:off", of.pk!), await tool("edit:off", srcP1)]; const m2 = await tool("edit:off", plain);
+    chk("NK4B-12.10", "เครื่องมือ MCP อ่านการ์ดด้วยคีย์: บอร์ดลับ = null · บอร์ดร้าน = ค่าตามเดิม", m1.every((x) => x.has && !x.leak) && m2.leak, [...m1, m2].map((x) => x.text.slice(0, 1500)));
+  });
 } catch (e) {
   chk("NK4B-CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("k4b")).slice(0, 3).join(" ")}` : String(e));
 } finally {
