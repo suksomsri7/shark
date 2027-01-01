@@ -3,12 +3,12 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { useCrmT } from "./strings";
 
 export function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
-  return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow), style]}>{children}</View>;
+  return <View style={[styles.list, { backgroundColor: c.box }, style]}>{children}</View>;
 }
 
 /** แถวข้อมูล (.row .lbl) · `onPress` = มีลูกศร */

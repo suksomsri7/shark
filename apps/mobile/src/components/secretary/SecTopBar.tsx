@@ -254,7 +254,7 @@ export function SecTopBar(props: SecTopBarProps) {
                   <Icon name={x.icon} color={on ? c.onAccent : x.fg} />
                 </Pressable>
                 {badge ? (
-                  <View testID={`${id}-badge`} pointerEvents="none" style={[styles.railBadge, { backgroundColor: c.danger.bg, borderColor: c.bg.base }]}>
+                  <View testID={`${id}-badge`} pointerEvents="none" style={[styles.railBadge, { backgroundColor: c.danger.bg, borderColor: c.shell.bg }]}>
                     <Text style={[styles.railBadgeT, { color: c.danger.fg }]}>{badge}</Text>
                   </View>
                 ) : null}

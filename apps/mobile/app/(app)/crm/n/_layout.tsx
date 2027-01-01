@@ -17,7 +17,7 @@ export default function CrmNativeLayout() {
     <BusinessSwitcherHost>
       <ThemedStatusBar />
       <View style={{ flex: 1 }}>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg.base }, animation: "slide_from_right" }} />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.shell.bg }, animation: "slide_from_right" }} />
         {/* แผ่นบันทึกสาย: ชั้นเดียวของโซน — เด้งเองเมื่อกลับเข้าแอปหลังกดโทรจากจอใหม่ */}
         <CallHost />
       </View>
