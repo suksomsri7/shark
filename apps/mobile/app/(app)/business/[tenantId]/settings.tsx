@@ -68,7 +68,7 @@ const EMPTY_SUMMARY: Summary = { access: null, rules: null, afterHours: null };
 
 /** 22 ธ.ค. (เจ้าของสั่ง "รวม ⚙ 2 จุด"): หน้าตั้งค่ารวม (/secretary/settings) ฝังจอนี้ทั้งชุดใต้กลุ่ม "ของฉัน"
  *  header = ส่วนบนของหน้ารวม (แทนแถบ ‹ + ชื่อกิจการ) · เส้นทาง /business/<id>/settings เดิมยังเปิดตรงได้ */
-export type BusinessSettingsEmbed = { tenantId: string; header: ReactNode; topBar?: ReactNode; testID: string };
+export type BusinessSettingsEmbed = { tenantId: string; header: ReactNode; topBar?: ReactNode; navBar?: ReactNode; testID: string };
 
 export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSettingsEmbed } = {}) {
   const { c } = useTheme();
@@ -377,7 +377,7 @@ export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSett
   const initials = bizInitials(name0);
 
   return (
-    <AiryScreen testID={embed ? embed.testID : "biz-set"} topBar={embed?.topBar}>
+    <AiryScreen testID={embed ? embed.testID : "biz-set"} topBar={embed?.topBar} navBar={embed?.navBar}>
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
         {embed ? embed.header : <SettingsTop testID="biz-set-top" title={t("bizset.title")} subtitle={name0} />}
         {!allowed ? (

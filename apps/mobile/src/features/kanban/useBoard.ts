@@ -67,7 +67,7 @@ function barOf(n: Notice, t: KbT, max: number): Omit<Bar, "id"> {
     case "added":
       return { text: t("added", { col: n.col }) };
     case "addedBefore":
-      return { text: t("addedBefore") };
+      return { text: t(n.plain ? "addedBeforeCard" : "addedBefore") };
     case "undone":
       return { text: t("undone") };
     case "undoGone":

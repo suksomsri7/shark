@@ -7,8 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** รอ ms แล้วให้คิวงานของ React เดินต่ออีกหลายรอบ (เครื่องช้า: ตัวจับเวลาครบก่อน React วาดเสร็จ) */
+/** ตัวคูณเวลารอ — ข้อสอบที่ไล่หลายร้อยกรณีลดลงได้ เพราะรอด้วย "ไม่มีคำขอค้าง" ไม่ใช่เวลา */
+export const pace = { scale: 1 };
 export const settle = async (ms = 30) => {
-  await new Promise((ok) => setTimeout(ok, ms));
+  await new Promise((ok) => setTimeout(ok, ms * pace.scale));
   for (let i = 0; i < 40; i++) await new Promise((ok) => setImmediate(ok));
 };
 
@@ -43,7 +45,8 @@ const COMMON = {
 /** ของกลางที่ไม่ได้ระบุ: ชื่อไหนก็ได้ = ค่าที่เรียก/อ่านต่อได้เรื่อย ๆ เป็นสตริงว่างเมื่อแปลง */
 const ANY = "const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive || k === 'toString' ? () => '#000' : k === 'then' || k === '$$typeof' ? undefined : any), apply: () => any }); module.exports = Object.create(new Proxy({}, { get: (_, k) => (k === '__esModule' ? true : k === 'useTheme' ? () => ({ c: any }) : any) }));";
 /** `swap` = {ชื่อไฟล์ใน src: โค้ดแทน} — ชิ้นที่ไม่มีทางวาดนอกเครื่อง (กระดานลาก) */
-export async function reactHost({ build, src, mobile, app = join(mobile, "app/(app)/kanban"), files, auth, screens = [], swap = {} }) {
+/** `openWeb` = ใช้ `useOpenAsWeb` ตัวจริงของฐาน (K7i: พาธที่เปิดต้องเป็นของจริง) · เพื่อนข้าง ๆ ในโฟลเดอร์เดียวกันยังเป็นของแทน */
+export async function reactHost({ build, src, mobile, app = join(mobile, "app/(app)/kanban"), files, auth, screens = [], swap = {}, openWeb = false }) {
   const need = createRequire(join(mobile, "package.json"));
   const STUB = {
     "expo-router": `import { useEffect, useSyncExternalStore } from "react";
@@ -52,7 +55,7 @@ export async function reactHost({ build, src, mobile, app = join(mobile, "app/(a
       export const useFocusEffect = (fn) => { const on = useIsFocused(); useEffect(() => (on ? fn() : undefined), [on, fn]); };
       const R = (globalThis.__router ??= {}); export const useRouter = () => R; export const Stack = { Screen: () => null }; export const useLocalSearchParams = () => globalThis.__params ?? {};`,
     "react-native": "export const AppState = { addEventListener: () => ({ remove() {} }) }; export const Keyboard = { dismiss() {} }; export const Platform = { OS: 'ios' };",
-    "@/src/i18n": "export const useLang = () => globalThis.__lang ?? 'th'; export const getLang = () => globalThis.__lang ?? 'th';",
+    "@/src/i18n": "export const useLang = () => globalThis.__lang ?? 'th'; export const getLang = () => globalThis.__lang ?? 'th'; export const useT = () => (k) => (k === 'sys.openWeb' ? (globalThis.__lang === 'en' ? 'Open web version' : 'เปิดแบบเว็บ') : k);",
     "@/src/lib/session": "export const getToken = async () => globalThis.__token ?? 'tok';",
     "@/src/lib/auth-context": auth ?? "const A = { user: { id: 'u' }, tenants: [{ tenantId: 't', role: 'OWNER' }] }; export const useAuth = () => A;",
     "@/src/api/client": "export class ApiError extends Error { constructor(s, c, d) { super(c); this.status = s; this.code = c; this.detail = d; } } export const BASE_URL = 'http://x'; export const api = async (p) => { (globalThis.__apiAsked ??= []).push(p); return globalThis.__api ?? { items: [] }; };",
@@ -68,6 +71,11 @@ export async function reactHost({ build, src, mobile, app = join(mobile, "app/(a
     stdin: { contents: [...files.map((f) => `export * from "./${f}.ts";`), ...screens.map((f, i) => (f.startsWith("app:") ? `export { default as Screen${i} } from ${JSON.stringify(at(f))};` : `export * from "${at(f)}";`)), 'export { createElement } from "react"; export { createRoot } from "react-dom/client";'].join("\n"), resolveDir: src, loader: "ts" },
     bundle: true, format: "cjs", platform: "node", jsx: "automatic", outfile: join(dir, "r.cjs"), logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
     plugins: [{ name: "host", setup(b) {
+      if (openWeb) {
+        const real = join(mobile, "src/components/secretary/openSystem.ts");
+        b.onResolve({ filter: /secretary\/openSystem$/ }, () => ({ path: real }));
+        b.onResolve({ filter: /^\.\// }, (a) => (a.importer === real ? { path: a.path, namespace: "any" } : null));
+      }
       b.onResolve({ filter: /./ }, (a) => (a.path in STUB ? { path: a.path, namespace: "stub" } : null));
       b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({ contents: STUB[a.path], resolveDir: mobile }));
       b.onResolve({ filter: /^(@\/src\/features\/kanban|\.)\// }, (a) => (a.path.split("/").pop() in swap ? { path: a.path.split("/").pop(), namespace: "swap" } : null));

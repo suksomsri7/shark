@@ -26,7 +26,7 @@ import { assertBoardRole, assertCardRole, boardRoleOfUser, grantViewerForMention
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
 import { cardLink, notifyKanbanUser, notifyWatchers, shortenForNotice } from "./notify";
 import type { KanbanCommentDto, KanbanCtx } from "./types";
-import { personName } from "./people";
+import { commentText, outwardMentions, outwardPersonName, personName } from "./people";
 
 /** `@[ชื่อ](userId)` — ชื่อห้ามมี `]` และห้ามข้ามบรรทัด · userId เป็น cuid (ตัวอักษร/เลข/-/_) */
 const MENTION_RE = /@\[([^\]\n]{1,80})\]\(([A-Za-z0-9_-]{1,64})\)/g;
@@ -102,7 +102,7 @@ async function notifyMentions(
     prisma.kanbanBoard.findMany({ where: { id: { in: [args.boardId, ...(source ? [source.boardId] : [])] }, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
     prisma.user.findUnique({ where: { id: args.authorUserId }, select: { name: true } }),
   ]);
-  const who = author ? personName(args.authorUserId, author.name) : "เพื่อนร่วมงาน";
+  const who = author ? outwardPersonName(args.authorUserId, author.name) : "เพื่อนร่วมงาน";
   for (const userId of targets) {
     const sees = async (boardId: string) => (await boardRoleOfUser(ctx, boardId, userId)) !== null;
     const viaSource = source !== undefined && !(await sees(args.boardId)) && (await sees(source.boardId));
@@ -191,7 +191,7 @@ export async function addComment(
       excludeUserIds: mentions,
       title: "มีความเห็นใหม่ในการ์ดที่คุณติดตาม",
       // ไม่ใส่เนื้อความเต็ม (§7.4) — ตัด ≤ 80 ตัวอักษร แล้วให้ไปอ่านต่อที่การ์ด
-      body: `การ์ด "${card?.title ?? "งาน"}" · "${shortenForNotice(body)}" · ${link}`,
+      body: `การ์ด "${card?.title ?? "งาน"}" · "${shortenForNotice(outwardMentions(body))}" · ${link}`,
     });
   }
   // K1.14 — สัญญาณหลัง commit · ไม่มีเนื้อความในนี้ (จอที่ได้รับไปดึงความเห็นจากเซิร์ฟเวอร์เราเอง)
@@ -262,7 +262,7 @@ export async function listComments(ctx: KanbanCtx, cardId: string): Promise<Kanb
   const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   return rows.map((r) => ({
     id: r.id,
-    body: r.body,
+    body: commentText(r.body),
     author: { userId: r.authorUserId, name: nameOf.get(r.authorUserId) ?? r.authorUserId },
     mentions: toIdList(r.mentions),
     createdAt: r.createdAt.toISOString(),
