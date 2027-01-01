@@ -247,7 +247,8 @@ export type RunDueOpts = { now?: Date; tenantIds?: string[]; systemIds?: string[
 /**
  * ลบผู้ติดต่อที่คำขอครบกำหนด (`dueAt <= now`) — จองทีละแถวด้วย lease (SKIP LOCKED) แล้วให้ `eraseClaimedRequest` ตรวจใบจองซ้ำใต้ล็อกแถวผู้ติดต่อ
  * แถวคำขอเป็น DONE ใน tx เดียวกับการลบ ⇒ ตายกลางทาง = ไม่มีอะไรถูกลบ หมด lease แล้วรอบหลังทำต่อ · ขัดข้องชั่วคราว = กลับไปรอรอบหน้า ครบ 3 รอบ = FAILED ·
- * หมดเวลาธุรกรรม (รอล็อก/ฐานช้า/ใหญ่เกิน) นับเป็นเหตุชั่วคราวเดียวกัน · เจอแถวเลยกำหนด/FAILED = OpsEvent (id ล้วน)
+ * หมดเวลาธุรกรรม (รอล็อก/ฐานช้า/ใหญ่เกิน) นับเป็นเหตุชั่วคราวเดียวกัน · โพรเซสตายกลางทางก็นับ (นับตอนจอง) ⇒ จองครั้งที่ 4 = FAILED โดยไม่ลองลบ
+ * เจอแถวเลยกำหนด/FAILED = OpsEvent (id ล้วน) ทั้งก่อนและหลังลูป — รอบที่ตายกลางทางยังได้รายงาน · แถวเดียวรายงานครั้งเดียวต่อรอบ
  */
 export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureSummary> {
   const out: DueErasureSummary = { claimed: 0, erased: 0, skipped: 0, retried: 0, failed: 0, overdue: 0, cutOff: false };
@@ -261,6 +262,8 @@ export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureS
   const stopped = () => !!opts.signal?.aborted || (typeof opts.deadline === "number" && Date.now() >= opts.deadline - 500);
   const t0 = Date.now();
   const tried: string[] = [];
+  const reported = new Set<string>();
+  await reportOverdue(clock, within, reported).catch(() => undefined); // รายงานไม่ได้ต้องไม่ขวางการลบ
 
   while (tried.length < RUN_MAX) {
     if (stopped()) {
@@ -296,6 +299,12 @@ export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureS
       out.failed += 1;
       continue;
     }
+    // ลองครบแล้วแต่ไม่เคยถึง catch ข้างล่าง (โพรเซสตาย/ถูกตัดทุกคืน) — หยุดลอง ไม่งั้นคำขอเดียวพางานรายวันล้มทุกคืนไม่จบ
+    if (job.attempts > TRIES_MAX) {
+      const r = await release({ status: "FAILED", error: "RETRY_EXHAUSTED", finishedAt: now }).catch(() => null);
+      if (r?.count) out.failed += 1;
+      continue;
+    }
     const claim: EraseClaim = {
       jobId: job.id,
       tenantId: job.tenantId,
@@ -316,8 +325,8 @@ export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureS
       }
     } catch (err) {
       const why = err instanceof PrivacyError ? err.code : null;
-      // หมดเวลาธุรกรรม (TOO_LARGE) คืนเดียวแยกไม่ออกจากรอล็อก/ฐานช้า ⇒ ลองซ้ำเหมือนเหตุชั่วคราว · ครบทุกคืนแล้วจึงถือว่าใหญ่เกินจริง
-      const code = why === "NOT_FOUND" ? why : job.attempts < TRIES_MAX ? null : why === "TOO_LARGE" ? why : "RETRY_EXHAUSTED";
+      // หมดเวลาธุรกรรม (TOO_LARGE) แยกไม่ออกจากรอล็อก/ฐานช้า ⇒ ลองซ้ำเหมือนเหตุชั่วคราว และไม่ใช้เป็นป้ายของคำขอ (เหตุของแต่ละคืนอยู่ใน WARN)
+      const code = why === "NOT_FOUND" ? why : job.attempts < TRIES_MAX ? null : "RETRY_EXHAUSTED";
       if (why !== "NOT_FOUND") await logOps("WARN", "crm.privacy", `ลบข้อมูลตามคำขอที่ครบกำหนดไม่สำเร็จ (ครั้งที่ ${job.attempts} จาก ${TRIES_MAX}) — ยังไม่มีอะไรถูกลบ`, { tenantId: job.tenantId, detail: `${ref} ${errDetail(err)}` });
       // ปล่อยใบจองไม่ได้ (ฐานยังสะดุด) = หมด lease แล้วรอบหลังหยิบเอง — ไม่พาคำขอของคนอื่นในรอบนี้ล้ม
       await release(code ? { status: "FAILED", error: code, finishedAt: now } : { status: "QUEUED" }).catch(() => undefined);
@@ -326,19 +335,23 @@ export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureS
     }
   }
   if (tried.length >= RUN_MAX) out.cutOff = true;
-  out.overdue = await reportOverdue(new Date(clock.getTime() + (Date.now() - t0)), within);
+  out.overdue = await reportOverdue(new Date(clock.getTime() + (Date.now() - t0)), within, reported);
   return out;
 }
 
-/** คำขอที่ล้มถาวรหรือเลยกำหนดเกิน 48 ชม. — OpsEvent ร้านละหนึ่งแถวต่อรอบ (id ล้วน) จนกว่าจะมีคนจัดการ */
-async function reportOverdue(now: Date, within: Prisma.Sql): Promise<number> {
+/** คำขอที่ล้มถาวรหรือเลยกำหนดเกิน 48 ชม. — OpsEvent ร้านละหนึ่งแถวต่อครั้ง (id ล้วน) จนกว่าจะมีคนจัดการ · `reported` = ที่รายงานไปแล้วในรอบนี้ (ไม่รายงานซ้ำ) · คืนจำนวนที่ยังค้างทั้งหมด */
+async function reportOverdue(now: Date, within: Prisma.Sql, reported: Set<string>): Promise<number> {
   const rows = await prisma.$queryRaw<{ id: string; tenantId: string; contactId: string | null; status: string }[]>`
     SELECT x."id", x."tenantId", x."options"->>'contactId' AS "contactId", x."status" FROM "CrmImportJob" x
      WHERE x."kind" = ${CONTACT_ERASE_KIND}
        AND (x."status" = 'FAILED' OR (x."status" IN ('QUEUED', 'RUNNING') AND (x."options"->>'dueAt') COLLATE "C" <= ${new Date(now.getTime() - ERASE_OVERDUE_MS).toISOString()})) ${within}
      ORDER BY x."id" LIMIT 500`;
   const byTenant = new Map<string, typeof rows>();
-  for (const r of rows) byTenant.set(r.tenantId, [...(byTenant.get(r.tenantId) ?? []), r]);
+  for (const r of rows) {
+    if (reported.has(r.id)) continue;
+    reported.add(r.id);
+    byTenant.set(r.tenantId, [...(byTenant.get(r.tenantId) ?? []), r]);
+  }
   for (const [tenantId, mine] of byTenant) {
     await logOps("ERROR", "crm.privacy", `คำขอลบข้อมูลส่วนบุคคล ${mine.length} รายการลบไม่สำเร็จหรือเลยกำหนดเกิน 48 ชั่วโมง — ต้องให้ทีมงานตรวจ`, {
       tenantId,

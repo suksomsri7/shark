@@ -12,6 +12,15 @@ const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () =
 accEnv.loadQcEnv();
 delete process.env.OPS_ALERT_EMAIL; // ข้อ "ใหญ่เกิน" ลง OpsEvent ERROR — ห้ามมีอีเมลออกจริง
 if ((process.env.SESSION_SECRET ?? "").length < 32) process.env.SESSION_SECRET = `qc-ncrmd1-${"s".repeat(40)}`; // พอร์ทัล/ลิงก์จดหมายต้องมีกุญแจ — เครื่องที่ไม่ได้ตั้งไว้ใช้ค่าปลอมของชุดนี้
+// ห้ามมีจดหมายออกจริง: กุญแจปลอม + ดักทางออกไปผู้ให้บริการ (บันทึกผู้รับไว้ให้ข้อสอบนับ — คำเชิญพอร์ทัลส่งตรง ไม่ผ่านแถวในฐาน)
+process.env.RESEND_API_KEY = "re_qc_fake";
+const mailed: string[] = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (u: Any, init?: Any) => {
+  if (!/resend\.com/i.test(String(u?.url ?? u))) return realFetch(u, init);
+  mailed.push(String(init?.body ?? ""));
+  return new Response(JSON.stringify({ id: `qc-${mailed.length}` }), { status: 200, headers: { "Content-Type": "application/json" } });
+}) as typeof fetch;
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
@@ -254,14 +263,27 @@ try {
     const B7 = await full(); const big = B7.k; const rBig = await ask("owner", big.id); const before7 = await B7.snap(); await P.crmImportJob.update({ where: { id: exp.id }, data: { fileId: `qc-none-${rand}` } }); const t0 = new Date();
     const s3 = await stuckLate(() => run(late(rBig), { txTimeoutMs: 15_000 }), () => sleep(16_000)); const [jBig] = await jobsOf(big.id); const lst = await W.listEraseRequests(cx(), act("owner"), { contactId: big.id }); const ops = await P.opsEvent.findMany({ where: { tenantId: T, createdAt: { gte: t0 } } });
     const okNight1 = s3.reached && s3.s.retried === 1 && s3.s.failed === 0 && (await B7.snap()) === before7 && (await erasedRows(big.id)).length === 0 && jBig.status === "QUEUED" && jBig.leaseUntil === null && jBig.result?.attempts === 1;
-    chk("D1-E7", "หมดเวลาธุรกรรมหลังเขียนเกือบครบ: ย้อนทั้งธุรกรรม · คืนแรกกลับไปรอ นับครั้ง (ยังไม่ FAILED) · OpsEvent เป็น WARN ยังไม่รบกวนทีมงาน", okNight1 && lst.items[0]?.state === "WAITING" && ops.some((o: Any) => o.level === "WARN" && String(o.detail).includes(jBig.id)) && !ops.some((o: Any) => o.level === "ERROR"), { s3, jBig, lst, ops: ops.map((o: Any) => [o.level, o.message]) });
+    chk("D1-E7", "หมดเวลาธุรกรรมหลังเขียนเกือบครบ: ย้อนทั้งธุรกรรม · คืนแรกกลับไปรอ นับครั้ง (ยังไม่ FAILED) · OpsEvent เป็น WARN ยังไม่รบกวนทีมงาน", okNight1 && lst.items[0]?.state === "WAITING" && ops.some((o: Any) => o.level === "WARN" && String(o.detail).includes(jBig.id)) && !ops.some((o: Any) => /แจ้งทีมงานแล้ว|จะไม่ช่วย/.test(`${o.message}${o.detail}`)) && !ops.some((o: Any) => o.level === "ERROR"), { s3, jBig, lst, ops: ops.map((o: Any) => [o.level, o.message]) });
     /** ตัวรันรอล็อกแถวผู้ติดต่อจนธุรกรรมหมดเวลา */
     const lockOut = (id: string, at: Date) => collide(id, () => run(at, { txTimeoutMs: 2_000 }), null, () => sleep(3_500));
     const [nb2, nb3] = [await lockOut(big.id, new Date(late(rBig).getTime() + DAY)), await lockOut(big.id, new Date(late(rBig).getTime() + 2 * DAY))]; const [jBig3] = await jobsOf(big.id); const lst3 = await W.listEraseRequests(cx(), act("owner"), { contactId: big.id }); const ops3 = await P.opsEvent.findMany({ where: { tenantId: T, createdAt: { gte: t0 }, level: "ERROR" } });
-    chk("D1-E19", "หมดเวลาครบสามคืน: คืนที่สามเป็น FAILED (TOO_LARGE) มองเห็นในรายการ + OpsEvent ERROR · คืนที่สี่ไม่ลอง · ข้อมูลเท่าเดิม", nb2.blocked && nb3.blocked && same([nb2.a.retried, nb2.a.failed, nb3.a.retried, nb3.a.failed], [1, 0, 0, 1]) && jBig3.status === "FAILED" && jBig3.error === "TOO_LARGE" && jBig3.result?.attempts === 3 && lst3.items[0]?.state === "FAILED" && ops3.length === 1 && String(ops3[0].detail).includes(jBig.id) && (await B7.snap()) === before7 && (await run(new Date(late(rBig).getTime() + 3 * DAY))).claimed === 0, { nb2, nb3, jBig3, lst3, ops3: ops3.map((o: Any) => o.message) });
+    chk("D1-E19", "หมดเวลาครบสามคืน: คืนที่สามเป็น FAILED (ป้ายกลาง ไม่ชี้ว่าใหญ่) มองเห็นในรายการ + OpsEvent ERROR · คืนที่สี่ไม่ลอง · ข้อมูลเท่าเดิม", nb2.blocked && nb3.blocked && same([nb2.a.retried, nb2.a.failed, nb3.a.retried, nb3.a.failed], [1, 0, 0, 1]) && jBig3.status === "FAILED" && jBig3.error === "RETRY_EXHAUSTED" && jBig3.result?.attempts === 3 && lst3.items[0]?.state === "FAILED" && ops3.length === 1 && String(ops3[0].detail).includes(jBig.id) && (await B7.snap()) === before7 && (await run(new Date(late(rBig).getTime() + 3 * DAY))).claimed === 0, { nb2, nb3, jBig3, lst3, ops3: ops3.map((o: Any) => o.message) });
     const lk = await mk(); const rlk = await ask("owner", lk.id); const lk1 = await lockOut(lk.id, late(rlk)); const lk2 = await run(new Date(late(rlk).getTime() + DAY));
     chk("D1-E20", "รอล็อกไม่ได้จนหมดเวลาคืนเดียว = เหตุชั่วคราว: คืนถัดไปลบสำเร็จโดยไม่ต้องขอใหม่", lk1.blocked && lk1.a.retried === 1 && lk1.a.failed === 0 && lk2.erased === 1 && (await isGone(lk)), { lk1, lk2 });
     await P.crmImportJob.delete({ where: { id: exp.id } });
+    const failedRows = (id: string) => P.auditLog.findMany({ where: { tenantId: T, action: "crm.contact.erase.failed", targetId: id } }) as Promise<Any[]>;
+    const byRun = await failedRows(big.id); const hand = await mk(); const hx = await collide(hand.id, () => call(() => PRIV.eraseContact(cx(), act("owner"), { contactId: hand.id, confirm: true, reason: WHY }, { ...deps, txTimeoutMs: 2_000 })), null, () => sleep(3_500)); const byHand = await failedRows(hand.id);
+    chk("D1-E24", "หลักฐานของรอบที่ล้ม: รอบที่ระบบรันเอง = ผู้ทำเป็นระบบ + รหัสคำขอ · ตัวเทียบ: คนกดลบทันทีแล้วหมดเวลา = ชื่อคนกด ข้อความเดิม", byRun.length === 3 && byRun.every((x) => x.actorType === "SYSTEM" && x.actorId === null && x.after?.requestId === jBig.id) && hx.blocked && refused(hx.a, "TOO_LARGE") && /แจ้งทีมงานแล้ว/.test(hx.a.msg ?? "") && byHand.length === 1 && byHand[0].actorType === "USER" && byHand[0].actorId === who.owner!.id && (await intact(hand)), { byRun, hx, byHand });
+
+    // โพรเซสตายกลางทางทุกคืน = แถวค้าง RUNNING ใบจองหมด โดยไม่เคยถึง catch
+    const died = async (attempts: number) => { const k = await mk(); const r = await ask("owner", k.id); await P.crmImportJob.update({ where: { id: r.v.requestId }, data: { status: "RUNNING", leaseUntil: new Date(late(r).getTime() - 1000), result: { attempts } } }); return { k, r }; };
+    const errorsOf = (id: string) => P.opsEvent.findMany({ where: { tenantId: T, level: "ERROR", detail: { contains: id } } }) as Promise<Any[]>;
+    const D3 = await died(3); await P.crmContactConsent.create({ data: { tenantId: T, systemId: SYS, contactId: D3.k.id, channel: "EMAIL", granted: true, source: "STAFF" } }); const sd3 = await run(late(D3.r)); const [jd3] = await jobsOf(D3.k.id); const ed3 = await errorsOf(jd3.id);
+    const keptD3 = await intact(D3.k); const ld3 = await W.listEraseRequests(cx(), act("owner"), { contactId: D3.k.id }); const mayMail = await consents.canContact(await contactOf(D3.k.id), "EMAIL"); const mg = await call(() => contacts.mergeContacts(cx(), act("owner"), { keepId: hand.id, mergeId: D3.k.id, confirm: true, reason: WHY }));
+    const sd3b = await run(new Date(late(D3.r).getTime() + DAY)); const cd3 = await undo("owner", D3.k.id); const mayMail2 = await consents.canContact(await contactOf(D3.k.id), "EMAIL"); const D2 = await died(2); const sd2 = await run(late(D2.r));
+    chk("D1-E22", "โพรเซสตายครบสามคืน: รอบถัดไปเป็น FAILED โดยไม่ลบ + OpsEvent ERROR · ยังกั้นอยู่ · ไม่ถูกจองอีก · ยกเลิกได้ · ตัวควบคุม: ตายสองคืน = คืนที่สามยังลบ", same([sd3.claimed, sd3.failed, sd3.erased], [1, 1, 0]) && jd3.status === "FAILED" && jd3.error === "RETRY_EXHAUSTED" && jd3.leaseUntil === null && ed3.length === 1 && String(ed3[0].detail).includes("FAILED") && keptD3 && ld3.items[0]?.state === "FAILED" && mayMail === false && mayMail2 === true && refused(mg, "VALIDATION") && /รอลบ/.test(mg.msg ?? "") && sd3b.claimed === 0 && cd3.ok && (await intact(D3.k)) && sd2.erased === 1 && (await isGone(D2.k)), { sd3, jd3, ed3, ld3, mayMail, mayMail2, mg, sd3b, cd3, sd2 });
+    const ov = await mk(); const rov = await ask("owner", ov.id); let midErr = -1; const so = await collide(ov.id, () => run(new Date(late(rov).getTime() + 3 * DAY)), null, async () => { midErr = (await errorsOf(rov.v.requestId)).length; });
+    chk("D1-E23", "คำขอเลยกำหนด: รายงานก่อนเริ่มลบ (ตายกลางทางก็ยังมีรายงาน) และรายงานครั้งเดียวต่อรอบ", so.blocked && midErr === 1 && so.a.erased === 1 && (await errorsOf(rov.v.requestId)).length === 1, { so, midErr });
 
     // ใบจอง: เรียกแกนลบตรงด้วยใบที่ใช้ไม่ได้ทุกแบบ
     const q = await mk(); const rq = await ask("owner", q.id, new Date(Date.now() - 9 * DAY)); const mineL = new Date(Date.now() + 10 * 60_000); const theirs = new Date(Date.now() + 14 * 60_000); const qid = rq.v.requestId as string;
@@ -383,9 +405,13 @@ try {
     chk("D1-X6", "ขอลบชนกับใส่ลำดับ/แปลง/เชิญพอร์ทัล (รอล็อกจริงทั้งสองทาง): ทางหลังถูกปฏิเสธ ไม่มีแถวค้าง", [xe, xc, xi].every((o) => o.blocked && o.queued && o.a.ok && refused(o.b, "VALIDATION") && /รอลบ/.test(o.b.msg ?? "")) && (await P.crmSequenceEnrollment.count({ where: { contactId: hc.id } })) === 0 && (await contactOf(hv.id)).memberCustomerId === null && (await P.crmPortalAccess.count({ where: { contactId: hi.id } })) === 0, { xe, xc, xi });
     for (const q of [hc, hv, hi]) await undo("owner", q.id);
     // ตัวลบได้ล็อกก่อน อีกทางรอจนลบเสร็จ (คำขอเป็น DONE แล้ว — ไม่นับว่ารอลบ) ⇒ ต้องเห็นว่าถูกลบไปแล้ว
-    const [de, di] = [await mk(), await mk({ email: null })]; await companies.addContact(cx(), act("owner"), co.id, { contactId: di.id }); const rde = await ask("owner", de.id);
+    const [de, di, ctl] = [await mk(), await mk(), await mk()]; await companies.addContact(cx(), act("owner"), co.id, { contactId: ctl.id }); await companies.addContact(cx(), act("owner"), co.id, { contactId: di.id }); const rde = await ask("owner", de.id);
     const ye = await collide(de.id, () => run(late(rde)), () => call(() => sequences.enroll(cx(), act("owner"), { sequenceId: seq.id, contactId: de.id }))); const rdi = await ask("owner", di.id);
     const yi = await collide(di.id, () => run(late(rdi)), () => call(() => portal.invite(cx(), act("owner"), { companyId: co.id, contactId: di.id })));
+    const mailTo = (q: Any) => mailed.filter((b) => b.includes(q.email)).length; const ci = await call(() => portal.invite(cx(), act("owner"), { companyId: co.id, contactId: ctl.id }));
+    const queued = Number((await P.$queryRaw`SELECT (SELECT count(*) FROM "OutboxEvent" WHERE "tenantId" = ${T} AND "payload"::text LIKE ${`%${di.email}%`}) + (SELECT count(*) FROM "CrmEmailMessage" WHERE "tenantId" = ${T} AND ("contactId" = ${di.id} OR ${di.email} = ANY("toAddrs"))) AS n`)[0].n);
+    const invited = await P.auditLog.count({ where: { tenantId: T, action: "crm.portal.invite", after: { path: ["contactId"], equals: di.id } } });
+    chk("D1-X9", "คนเดียวกับ X8 มีอีเมล: ไม่มีคำเชิญถูกส่ง ไม่มีแถวจดหมาย/คิว ไม่มีหลักฐานเชิญ · ตัวควบคุม: คนที่ไม่ถูกลบ = ถึงตัวส่ง (ปลอม) หนึ่งฉบับ", !!di.email && mailTo(di) === 0 && queued === 0 && invited === 0 && ci.ok && ci.v.emailed === true && mailTo(ctl) === 1, { di: mailTo(di), queued, invited, ci: ci.msg, ctl: mailTo(ctl) });
     chk("D1-X8", "ใส่ลำดับ/เชิญพอร์ทัลที่รอล็อกจนตัวลบเสร็จ: ถูกปฏิเสธ ไม่เข้าลำดับ ไม่เกิดสิทธิ์บนคนที่ลบแล้ว", [ye, yi].every((o) => o.blocked && o.queued && o.a.erased === 1) && refused(ye.b, "NOT_FOUND") && refused(yi.b, "VALIDATION") && (await isGone(de)) && (await isGone(di)) && (await P.crmSequenceEnrollment.count({ where: { contactId: de.id } })) === 0 && (await P.crmPortalAccess.count({ where: { contactId: di.id } })) === 0, { ye, yi });
     // ลำดับล็อกบริษัท → ผู้ติดต่อ: งานบริษัทถือบริษัทอยู่ คำเชิญต้องรอที่บริษัทโดยยังไม่ถือผู้ติดต่อ (ไม่งั้นล็อกไขว้)
     let pInv: Promise<Any> | null = null, free = false, waited = false;

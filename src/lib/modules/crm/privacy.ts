@@ -343,13 +343,15 @@ async function eraseCore(
     });
     await writeAudit({
       tenantId: c.tenantId,
-      actorId: c.actorUserId,
-      actorType: c.actorUserId ? "USER" : "SYSTEM",
+      // รอบที่ครบ 7 วัน = ระบบเป็นผู้ทำ (ผู้ขออยู่ที่แถวคำขอ — `requestId`)
+      actorId: wait ? null : c.actorUserId,
+      actorType: !wait && c.actorUserId ? "USER" : "SYSTEM",
       action: CRM_ERASE_FAILED_AUDIT_ACTION,
       targetType: "CrmContact",
       targetId: pre.id,
-      after: { systemId: c.systemId, source, failure: "TIMEOUT", elapsedMs, timeoutMs },
+      after: { systemId: c.systemId, source, failure: "TIMEOUT", elapsedMs, timeoutMs, ...(wait ? { requestId: wait.jobId } : {}) },
     });
+    if (wait) throw fail("TOO_LARGE", "ลบไม่เสร็จภายในเวลาของธุรกรรมเดียว (รอล็อก ฐานช้า หรือข้อมูลมาก) — ยกเลิกการลบทั้งหมด ยังไม่มีข้อมูลใดถูกลบ");
     throw fail("TOO_LARGE", "ข้อมูลของผู้ติดต่อนี้มีมากเกินกว่าจะลบให้เสร็จในครั้งเดียว — ระบบยกเลิกการลบทั้งหมด (ยังไม่มีข้อมูลใดถูกลบ) และแจ้งทีมงานแล้ว · การกดลบซ้ำจะไม่ช่วย");
   }
   const none = { memberSkipped: false, memberPending: false };
