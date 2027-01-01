@@ -518,7 +518,7 @@ await test("R3 V20 แก้ชื่อช่อง คำตอบหาย �
 });
 
 // ═════════ R4: ข้อพบผู้ตรวจรอบ 3 — คำสั่งค้าง/ล้มแล้วผู้ใช้แก้ต่อ ไล่เป็นตาราง ═════════
-//   จำนวนครั้งที่แก้รวด 1–5 × แบบล้ม 8 × เซิร์ฟเวอร์ส่งรุ่น/ไม่ส่งรุ่น × ทำอะไรต่อ (แตะข้อความค้าง · พิมพ์ต่อ · ปิดการ์ดแล้วเปิดใหม่ ก่อน/หลังรู้ผล) × มีคนอื่นแก้ไหม
+//   จำนวนครั้งที่แก้รวด 1–5 × แบบล้ม 9 × เซิร์ฟเวอร์ส่งรุ่น/ไม่ส่งรุ่น × ทำอะไรต่อ (แตะข้อความค้าง · พิมพ์ต่อ · ปิดการ์ดแล้วเปิดใหม่ ก่อน/หลังรู้ผล) × มีคนอื่นแก้ไหม
 /** รอจนไม่มีคำขอค้าง (ไม่พึ่งความเร็วเครื่อง) */
 const idle = async () => { for (let free = 0; free < 2; ) { await settle(6); free = net.busy ? 0 : free + 1; } };
 const WORDS = ["หนึ่ง", "สอง", "สาม", "สี่", "ห้า"], TIMES = [1, 2, 3, 4, 5], MORE = "ต่อท้าย";
@@ -526,6 +526,7 @@ const WORDS = ["หนึ่ง", "สอง", "สาม", "สี่", "ห้
 const FAILS = [...HOWS.map(([name, how]) => [name, () => how]),
   ["ครั้งแรกสำเร็จ ครั้งถัดไปคำตอบหาย โหลดไม่ได้", () => { let w = 0; return (q) => (isWrite(q) ? (++w === 1 ? null : "lost") : w > 1 ? "off" : null); }],
   ["500 แล้วเน็ตหลุดทั้งหมด", () => { let w = 0; return (q) => (isWrite(q) && ++w === 1 ? E500 : w ? "off" : null); }],
+  ["สองครั้งแรกสำเร็จ ครั้งถัดไปคำตอบหาย โหลดไม่ได้", () => { let w = 0; return (q) => (isWrite(q) ? (++w <= 2 ? null : "lost") : w > 2 ? "off" : null); }],
   ["สำเร็จ", () => () => null]];
 /** ช่องที่แก้รวดได้: chain = แก้ครั้งหนึ่งแล้วออกจากช่อง · open = เปิดช่อง (มีข้อความค้าง = ข้อความนั้น) · done = ออก/บันทึก */
 const KINDS = {
@@ -563,12 +564,14 @@ const twoDays = () => [`${dayIn(0).slice(0, 8)}10`, `${dayIn(0).slice(0, 8)}20`]
 async function table(kind, cases) { pace.scale = 0.1; const bad = []; let n = 0; for (const [vi, fi, times, end, his] of cases) { n++; const [ver, fix] = VERS[vi], [name, how] = FAILS[fi]; try { await oneCase(kind, fix, how, times, end, his); } catch (e) { bad.push(`${ver} | ${name} | ${times} ครั้ง | ${end}${his ? ` | เขาแก้ ${his}` : ""} → ${e.message}`); } await wipe(); } console.log(`      ตาราง ${kind}: ${n - bad.length}/${n} กรณี`); if (process.env.ROWS) for (const b of bad) console.log(`      × ${b}`); if (bad.length) throw new Error(`${bad.length}/${n} กรณีผิด เช่น ${bad[0]}`); }
 const each = (...ls) => ls.reduce((a, l) => a.flatMap((x) => l.map((y) => [...x, y])), [[]]);
 const FI = FAILS.map((_, i) => i), OK = FAILS.length - 1;
+/** แก้เท่านี้ครั้งแล้วยังไม่ล้มเลย */
+const fine = (f, n) => f === OK || (f === 5 && n === 1) || (f === 7 && n <= 2);
 /** มีคนอื่นแก้: แบบสำเร็จไม่มีข้อความค้าง ⇒ เฉพาะพิมพ์ต่อ */
-const THEIRS = each([0, 1], FI, [1, 2, 3, 5], ["แตะข้อความค้าง", "พิมพ์ต่อ", "ปิดก่อนรู้ผล เปิดใหม่ แตะข้อความค้าง", "ปิดก่อนรู้ผล เปิดใหม่ พิมพ์ต่อ", "ปิดหลังรู้ผล เปิดใหม่ แตะข้อความค้าง", "ล้มทีละครั้ง แก้จากข้อความค้าง"], ["ยังไม่โหลด", "โหลดแล้ว"]).filter(([, f, n, end, his]) => (f !== OK && !(f === 5 && n === 1)) || end.endsWith("พิมพ์ต่อ")).filter(([, , , end, his]) => !end.startsWith("ปิดหลัง") || his === "โหลดแล้ว");
+const THEIRS = each([0, 1], FI, [1, 2, 3, 5], ["แตะข้อความค้าง", "พิมพ์ต่อ", "ปิดก่อนรู้ผล เปิดใหม่ แตะข้อความค้าง", "ปิดก่อนรู้ผล เปิดใหม่ พิมพ์ต่อ", "ปิดหลังรู้ผล เปิดใหม่ แตะข้อความค้าง", "ล้มทีละครั้ง แก้จากข้อความค้าง"], ["ยังไม่โหลด", "โหลดแล้ว"]).filter(([, f, n, end, his]) => !fine(f, n) || end.endsWith("พิมพ์ต่อ")).filter(([, , , end, his]) => !end.startsWith("ปิดหลัง") || his === "โหลดแล้ว");
 for (const [kind, name] of [["title", "ชื่อการ์ด"], ["detail", "รายละเอียด"], ["field", "ค่าช่องข้อมูล"]]) {
   await test(`R4 P1 ตาราง${name}: แก้รวด 1–5 ครั้งขณะค้าง × แบบล้ม × ส่งรุ่น/ไม่ส่งรุ่น × ทำต่อ/ปิดการ์ดแล้วเปิดใหม่ = ลงจริง ไม่โทษใคร ไม่มีของค้าง`, () => table(kind, each([0, 1], FI, TIMES, ENDS, [null])), "both", 900_000);
   // รายละเอียดกับเซิร์ฟเวอร์ที่ไม่ส่งรุ่นและไม่มีครั้งที่ล้ม = ยังไม่อ่านก่อนเขียน (ข้อจำกัดเดิมตั้งแต่ R3)
-  await test(`R4 P1 ตาราง${name}: กรณีเดียวกันแต่คนอื่นแก้จริง (จอโหลดแล้ว/ยังไม่โหลด) = ไม่ทับ บอก ข้อความยังอยู่ แตะอีกครั้งเดียวใช้ของเรา`, () => table(kind, THEIRS.filter(([v, f, n]) => kind !== "detail" || !v || !(f === OK || (f === 5 && n === 1)))), "both", 900_000);
+  await test(`R4 P1 ตาราง${name}: กรณีเดียวกันแต่คนอื่นแก้จริง (จอโหลดแล้ว/ยังไม่โหลด) = ไม่ทับ บอก ข้อความยังอยู่ แตะอีกครั้งเดียวใช้ของเรา`, () => table(kind, THEIRS.filter(([v, f, n]) => kind !== "detail" || !v || !fine(f, n))), "both", 900_000);
 }
 await test("R4 P1 ตัวเลือกของช่อง (แตะเลือก): เลือกรวด 1–5 ครั้งขณะค้างแล้วล้มทุกแบบ เลือกใหม่ = ลงจริง ไม่โทษใคร", async () => {
   pace.scale = 0.1; const C3 = ["สูง", "กลาง", "ต่ำ"], bad = []; let n = 0; for (const [[ver, fix], [name, how], times] of each(VERS, FAILS, TIMES)) { n++; fresh(fix); const k = await card(), go = stall(); net.cut = how(); for (let i = 0; i < times; i++) { await V.tap("kanban.card.field.fd"); await V.tap(`kanban.field.pick.${i % 3}`); } await go(0); await idle(); net.cut = null; const want = C3[times % 3]; await V.tap("kanban.card.field.fd"); await V.tap(`kanban.field.pick.${times % 3}`); await idle(); if (val("k1", "fd")?.valueOption !== want || k.f("fd").value !== want || `${V.text()}${k.v.bar?.text}`.includes("มีคน")) bad.push(`${ver} ${name} ${times}: ${val("k1", "fd")?.valueOption} ${k.v.bar?.text}`); await wipe(); }
@@ -577,6 +580,9 @@ await test("R4 P1 ตัวเลือกของช่อง (แตะเล
 await test("R4 P1 รายละเอียดที่ตัวหนังสือเท่าเดิมแต่คนอื่นใส่หัวข้อ (แก้ในแอปไม่ได้) = ของเขา ไม่ทับ: เราล้มก่อนหน้า (ไม่ส่งรุ่น) · ชื่อเราลงแต่ไม่รู้ผล (ส่งรุ่น)", async () => {
   const H = "<h2>เดิม</h2>"; fresh(UNV); row("k1").description = "<p>เดิม</p>"; let k = await card(); net.cut = D500; await KINDS.detail.open("ของเรา"); await KINDS.detail.done(); await idle(); net.cut = null; row("k1").description = H; net.asked = []; await KINDS.detail.open(); await KINDS.detail.done(); await idle(); eq([row("k1").description, writes(), k.v.data.unsent.detail?.text], [H, [], "ของเรา"], "รายละเอียด"); has(k.v.bar?.text, CLASH, "บอก"); await wipe();
   fresh(); row("k1").description = "<p>เดิม</p>"; k = await card(); net.cut = BLIND; await titled("หนึ่ง"); net.cut = null; row("k1").description = H; net.asked = []; await KINDS.detail.open("ของเรา"); await KINDS.detail.done(); await idle(); eq([row("k1").description, k.v.data.unsent.detail?.text], [H, "ของเรา"], "ส่งรุ่น"); has(k.v.bar?.text, CLASH, "บอก");
+});
+await test("R4 P1 ปิดการ์ดขณะค้าง: ครั้งแรกลง ครั้งที่สองล้ม แล้วคนอื่นตั้งกลับเป็นของเดิม (จอใหม่โหลดแล้ว) = ของเขา บอก ไม่ทับ (ชื่อ · รายละเอียด)", async () => {
+  for (const [ver, fix] of VERS) for (const kind of ["title", "detail"]) { const K = KINDS[kind]; fresh(fix); row("k1").description = "<p>เดิม</p>"; await card(); const first = K.get(), go = stall(); let w = 0; net.cut = (q) => (isWrite(q) && ++w === 2 ? E500 : null); for (const x of ["หนึ่ง", "สอง"]) { await K.open(x); await K.done(); } await wipe(); const k = await card(); await go(0); await idle(); net.cut = null; eq([K.get(), K.kept(k)], ["หนึ่ง", "สอง"], "ก่อน"); await K.his(first); await k.v.reload(); await idle(); net.asked = []; await K.open(); await K.done(); await idle(); eq([writes(), K.get()], [[], first], `${kind} ${ver}`); has(`${V.text()}${k.v.bar?.text}`, "มีคนแก้", `${kind} ${ver}`); await wipe(); }
 });
 await test("R4 P1 ครั้งก่อนไม่รู้ผล แล้วครั้งนี้ได้ 409 โดยไม่มีอะไรต่าง (เหตุอื่นของเซิร์ฟเวอร์) = ไม่ส่งซ้ำ ข้อความยังอยู่", async () => { fresh(); const k = await card(); net.cut = (q) => (isWrite(q) || net.wrote ? "off" : null); await titled("หนึ่ง"); net.cut = (q) => (isWrite(q) ? { status: 409, error: { code: "state_conflict", message_th: "การ์ดกำลังถูกย้าย", message_en: "moving" } } : null); net.asked = []; await V.tap("kanban.card.title-unsaved"); await titleDone(); eq([writes().length, k.v.data.unsent.title?.text], [1, "หนึ่ง"], "ครั้งเดียว"); });
 await test("R4 P4 เปิดดูแล้วออกโดยไม่พิมพ์ ไม่ส่งอะไร แม้จอยังเป็นของก่อนที่เราเพิ่งบันทึกจากจอก่อนหน้า (ชื่อ · รายละเอียด)", async () => {
@@ -589,8 +595,8 @@ await test("R4 P4 ตัวเลือก/วันที่ที่อาจ�
     const first = canon([val("k1", "fd").valueOption, val("k1", "fc").valueDate]); for (const act of [async (i) => { await V.tap("kanban.card.field.fd"); await V.tap(`kanban.field.pick.${i}`); await idle(); }, (i) => pickDay(day[i])]) { net.cut = BLIND; await act(1); net.cut = null; eq(canon([val("k1", "fd").valueOption, val("k1", "fc").valueDate]) === first, false, `ลงแล้วแต่ไม่รู้ ${ver}`); await act(0); eq(canon([val("k1", "fd").valueOption, val("k1", "fc").valueDate]), first, `กลับ ${ver}`); } hasnt(`${V.text()}${k.v.bar?.text}`, "มีคน", ver); await wipe(); }
 });
 await test("R4 P1 ล้างค่าแล้วกดย้อนกลับขณะค้าง: การล้างลง การย้อนล้ม/ไม่ได้ส่ง แล้วกรอกต่อจากแผ่นที่เปิดไว้ = ลงครั้งเดียว ไม่โทษใคร", async () => {
-  for (const [ver, fix] of VERS) for (const [name, cut] of [["500", () => { let w = 0; return (q) => (isWrite(q) && ++w === 2 ? E500 : null); }], ["คำตอบการล้างหาย", () => LOST], ["อ่านก่อนย้อนไม่ได้", () => (q) => (!isWrite(q) && net.wrote ? "off" : null)]]) {
-    fresh(fix); await other("u2", "PUT", "/cards/k1/fields/fa", { value: "เดิม" }); const k = await card(), go = stall(); net.cut = cut(); k.v.store.clearField("fa"); await settle(10); k.v.undo(); await settle(10); await V.tap("kanban.card.field.fa"); await V.type("kanban.field.input", "ใหม่"); await go(0); await idle(); net.cut = null; eq(val("k1", "fa")?.valueText ?? null, null, `ล้างแล้ว ${name}`); await V.tap("kanban.field.save"); await idle(); eq([val("k1", "fa")?.valueText, V.has("kanban.field.input")], ["ใหม่", false], `${ver} ${name}`); hasnt(V.text(), "มีคน", `${ver} ${name}`); await wipe();
+  for (const [ver, fix] of VERS) for (const [name, cut] of [["500", () => { let w = 0; return (q) => (isWrite(q) && ++w === 2 ? E500 : null); }], ["คำตอบการล้างหาย", () => LOST], ["อ่านก่อนย้อนไม่ได้", () => (q) => (!isWrite(q) && net.wrote ? "off" : null)], ["กรอกก่อนล้างสำเร็จ คำตอบการล้างหาย", () => { let w = 0; return (q) => (isWrite(q) ? (++w === 2 ? "lost" : null) : w >= 2 ? "off" : null); }]]) {
+    fresh(fix); await other("u2", "PUT", "/cards/k1/fields/fa", { value: "เดิม" }); const k = await card(), go = stall(); net.cut = cut(); if (name.startsWith("กรอกก่อน")) void k.v.store.setField("fa", "ก่อนล้าง").catch(() => {}); k.v.store.clearField("fa"); await settle(10); k.v.undo(); await settle(10); await V.tap("kanban.card.field.fa"); await V.type("kanban.field.input", "ใหม่"); await go(0); await idle(); net.cut = null; eq(val("k1", "fa")?.valueText ?? null, null, `ล้างแล้ว ${name}`); await V.tap("kanban.field.save"); await idle(); eq([val("k1", "fa")?.valueText, V.has("kanban.field.input")], ["ใหม่", false], `${ver} ${name}`); hasnt(V.text(), "มีคน", `${ver} ${name}`); await wipe();
   }
 });
 await test("R4 P1 ชื่อและรายละเอียดลงทั้งคู่แต่ไม่รู้ผล แล้วแก้ต่ออย่างละครั้ง: รุ่นที่เปลี่ยนเป็นของเราเอง = ลงทั้งคู่ ไม่โทษใคร · คนอื่นแก้กำหนดส่งด้วย = บอก ไม่ทับ", async () => {
@@ -603,6 +609,7 @@ await test("R4 P4 ชื่อ/รายละเอียดที่อาจ�
     n++; const K = KINDS[kind], [ver, fix] = VERS[v], [name, how] = FAILS[f]; fresh(fix); row("k1").description = "<p>เดิม</p>"; const k = await card(), first = K.get(), go = stall(), what = `${kind} ${ver} | ${name} | ${times} | ${way}${his ? " | เขาแก้" : ""}`; net.cut = how(); for (const x of WORDS.slice(0, times)) { await K.open(x); await K.done(); }
     try {
       if (way[0] === "พ") await K.open(first); else if (way.startsWith("แก้รวด")) { await K.open(first); await K.done(); } await go(0); await idle(); net.cut = null; if (his) { await K.his("ของเขา"); } net.asked = [];
+      if (!his && way.startsWith("แก้รวด") && (f === 3 || f === 4)) eq(K.kept(k), null, "ข้อความค้างลวง");
       if (way.startsWith("แก้จาก") && K.kept(k) === null) { if (his) continue; } // ครั้งแรกสำเร็จ
       const was = K.get(); if (way.startsWith("แก้รวด")) { if (K.kept(k) !== null) { await K.open(); eq(K.text(), first, "ค้าง"); await K.done(); } } else { await K.open(first); await K.done(); } await idle();
       if (his) { if (K.get() !== "ของเขา" && !(way.startsWith("แก้รวด") && was !== "ของเขา")) throw new Error("ทับของเขา"); continue; }
