@@ -62,6 +62,12 @@ export async function logActivities(db: ActivityDb, inputs: readonly LogActivity
   await db.kanbanActivity.createMany({ data: inputs.map(activityRow) });
 }
 
+/**
+ * รอยใน `data` ของงานที่กฎทำต่อจากใบลูกงานซ้ำเกิดกลางคืน (K3y) — กฎที่ตามมาจึงรู้ว่ายังเป็นเรื่องของคืนนั้น (ใบแจ้งรอเช้าด้วย)
+ * และตอนเช้าแยกได้ว่า "กฎปิดงาน/ปลดคนเอง" ไม่ใช่คนทำ
+ */
+export const birthMark = (ctx: { atBirth?: true }): { atBirth?: true } => (ctx.atBirth ? { atBirth: true } : {});
+
 /** ผสม `automation` เข้า data โดยไม่ทับคีย์เดิม (data ปกติเป็น object; ถ้าไม่ใช่ก็ปล่อยผ่าน) */
 function mergeAutomation(
   data: Prisma.InputJsonValue | undefined,

@@ -47,6 +47,10 @@ export { companyWhere } from "./where";
 export * as contacts from "./contacts";
 export * as consents from "./consents";
 export { canContact } from "./consents";
+//   native C11 ▸ `optOutsOfMember` (`member-opt-outs.ts`) ← โมดูลสมาชิกตอนรวมสมาชิก · โหลดแบบ lazy (`await import`) · ไม่ตรวจสิทธิ์ ห้ามต่อออก API/เครื่องมือ
+export { optOutsOfMember } from "./member-opt-outs";
+export type { MemberOptOut, MemberOptOuts, OptOutVia } from "./member-opt-outs";
+// ◂ native C11
 export { contactWhere } from "./where";
 //   บริษัท (namespace `companies` ข้างบน) ได้ทางเข้าที่เข้าร่วม tx ของผู้เรียกเพิ่ม 4 ตัว (มติ C1.4 Option A):
 //   companies.createInTx · companies.linkContactInTx · companies.transferContactLinksInTx · companies.liveCompanyRefs
