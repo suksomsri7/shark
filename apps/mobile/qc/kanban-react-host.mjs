@@ -14,6 +14,7 @@ export const settle = async (ms = 30) => {
   for (let i = 0; i < 40; i++) await new Promise((ok) => setImmediate(ok));
 };
 
+/** ขนาดจอ = globalThis.__win (ปริยาย 390×844) · globalThis.__anim = true ⇒ สไตล์ที่ขยับได้คืนค่าจริงตามค่าร่วมตอนวาด (K7j) */
 /** `auth` = ตัวแทนของคนที่ล็อกอิน (ไม่ส่ง = ผู้ใช้ u เจ้าของร้าน) */
 /** ชิ้นจอจริง (K7g R1): `screens` = ไฟล์ .tsx (ใน SRC หรือ "app:<ทางใต้ app/(app)/kanban>") ⇒ เรนเดอร์ด้วย React จริง มี state/effect จริง แล้วแตะผ่าน host.screen
  *  ของแทนมีแค่ชิ้นของ React Native และของกลาง (@/src/components · ธีม): ทุกชิ้นจด props ล่าสุดไว้ ไม่มี DOM */
@@ -29,7 +30,7 @@ const UI = `import { useRef, useLayoutEffect, createElement, Fragment } from "re
 const RN = `${UI} export const View = make("View"), Pressable = make("Pressable"), ScrollView = make("ScrollView"), Image = make("Image"), ActivityIndicator = () => null, RefreshControl = () => null;
   const Flat = make("FlatList"); export const FlatList = (p) => createElement(Flat, p, p.ListHeaderComponent, p.data?.length ? p.data.map((item, index) => createElement(Fragment, { key: p.keyExtractor ? p.keyExtractor(item, index) : index }, p.renderItem({ item, index }))) : p.ListEmptyComponent, p.ListFooterComponent);
   const off = () => ({ remove() {} }); export const AppState = { addEventListener: off }, BackHandler = { addEventListener: off }, Keyboard = { dismiss() {}, addListener: off }, Platform = { OS: "android", select: (x) => x.android ?? x.default }, AccessibilityInfo = { announceForAccessibility() {} }, Linking = { openURL: async () => {}, openSettings: async () => {} };
-  export const StyleSheet = { create: (x) => x, absoluteFill: {}, hairlineWidth: 1, flatten: (x) => Object.assign({}, ...[x].flat(9).filter((y) => y && typeof y === "object")) }; export const useWindowDimensions = () => ({ width: 390, height: 844 });`;
+  export const StyleSheet = { create: (x) => x, absoluteFill: {}, hairlineWidth: 1, flatten: (x) => Object.assign({}, ...[x].flat(9).filter((y) => y && typeof y === "object")) }; export const useWindowDimensions = () => globalThis.__win ?? { width: 390, height: 844 };`;
 const COMMON = {
   "@/src/components/ui/text": `${UI} export const Text = make("Text"), TextInput = make("TextInput");`,
   "@/src/components/ui/page": "export const useWideScreen = () => globalThis.__wide === true; export const PAGE_MAX_WIDTH = 1100;",
@@ -38,7 +39,7 @@ const COMMON = {
   "@/src/components/secretary/SettingRow": `${UI} export const Toggle = make("Toggle");`,
   "@/src/components/ui/rail": "export const RAIL_W = 72;",
   // K7h: จอบอร์ด/รายการ/ภาพรวมทั้งจอ (แผงข้างของแท็บเล็ต)
-  "react-native-reanimated": `${UI} const A = { View: make("View"), ScrollView: make("ScrollView") }; export default A; export const useSharedValue = (v) => useRef({ value: v }).current, useAnimatedStyle = () => ({}), withTiming = (v, _o, done) => (done && setTimeout(() => done(true), 0), v);`,
+  "react-native-reanimated": `${UI} const A = { View: make("View"), ScrollView: make("ScrollView") }; export default A; export const useSharedValue = (v) => useRef({ value: v }).current, useAnimatedStyle = (f) => (globalThis.__anim ? f() : {}), withTiming = (v, _o, done) => (done && setTimeout(() => done(true), 0), v);`,
   "react-native-worklets": "export const scheduleOnRN = (f, ...a) => f(...a);",
   "react-native-safe-area-context": "export const useSafeAreaInsets = () => ({ top: 0, bottom: 0, left: 0, right: 0 });",
 };

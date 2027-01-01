@@ -277,12 +277,12 @@ await test("ร1 ตัดแถว: ทุกเดือนของ 2 ปี 
   for (const f of files) { const x = readFileSync(f, "utf8"); if (/100 \/ 7|14\.28/.test(x)) throw new Error(`${f}: กว้าง 1/7`); if (/from "[^"]*components\/calendar/.test(x)) throw new Error(`${f}: ใช้ตารางของกลาง`); }
   const grid = readFileSync(join(SRC, "DayGrid.tsx"), "utf8"); if (/flexWrap|%["`']/.test(grid)) throw new Error("DayGrid ตกแถวเอง");
 });
-await test("ร1 ตัวจัดวางของ React Native จริง (Yoga): จอ 320–820 × ความหนาแน่น 2/2.75/3 และแท็บเล็ตแผงเปิด — ทุกแถว 7 ช่อง ไม่ตกบรรทัด ช่องวันตรงหัววัน · ช่อง ≥ 44 ตั้งแต่จอ 360 · แผ่นย่อหน้าตาเท่าของกลาง · ตัวคุม: แบบเดิมต้องแตก", async () => {
+await test("ร1 ตัวจัดวางของ React Native จริง (Yoga): จอ 320–820 × ความหนาแน่น 2/2.75/3 และแท็บเล็ต — ทุกแถว 7 ช่อง ไม่ตกบรรทัด ช่องวันตรงหัววัน · ช่อง ≥ 44 ตั้งแต่จอ 360 · แผ่นย่อหน้าตาเท่าของกลาง · ตัวคุม: แบบเดิมต้องแตก", async () => {
   const mobile = join(HERE, ".."), g = await screenTree({ build, src: SRC, mobile, entry: "DayGrid.tsx" }), old = await screenTree({ build, src: join(mobile, "src/components/calendar"), mobile, entry: "MonthGrid.tsx" }); const Y = yoga(mobile);
   try {
     const cells = (ym, mode = "month") => F.cellsOf(null, { mode, ym, day: `${ym}-05` }, "2026-12-23", "th"); const pick = { onPick() {} }; const sheet = (n) => ({ type: "View", style: { paddingHorizontal: 6 }, kids: [n] });
     const check = (t, what, scale, min) => { const head = t.kids[0].kids.map((k) => k.x); for (const r of t.kids) { eq([r.kids.length, new Set(r.kids.map((k) => k.y)).size], [7, 1], `${what} แถว`); r.kids.forEach((k, i) => { if (Math.abs(k.x - head[i]) > 0.01 || k.x + k.w > r.w + 1 / scale + 0.001 || (i && k.x < r.kids[i - 1].x + 1)) throw new Error(`${what} ช่อง ${i} ที่ ${k.x}`); if (min && r !== t.kids[0] && (k.w < min || k.h < 44)) throw new Error(`${what} ช่อง ${k.w}×${k.h}`); }); } };
-    const panels = [768, 820, 834, 1024].flatMap((w) => { const area = w - 68; return [F.listBox(area, 0).width, F.listBox(area, F.panelWidth(area)).width]; });
+    const panels = [768, 820, 834, 1024].map((w) => F.listBox(w - 80).width); /* K7j: แผงเปิดไม่บีบรายการแล้ว ⇒ เหลือความกว้างเดียวต่อจอ */
     for (const scale of [2, 2.75, 3]) for (const [w, isPhone] of [...PHONES.map((x) => [x, true]), ...panels.map((x) => [x, false])]) {
       const big = Y.layout(g.tree(g.M.CalGrid, { cells: cells("2027-05"), ...pick }), w - 40, scale); eq(big.kids.length, 7, "หัว + 6 แถว"); check(big, `ปฏิทิน ${w}@${scale}`, scale, isPhone && w >= 360 ? 44 : 0); check(Y.layout(g.tree(g.M.CalGrid, { cells: cells("2026-12", "week"), ...pick }), w - 40, scale), `สัปดาห์ ${w}@${scale}`, scale);
       check(Y.layout(sheet(g.tree(g.M.MonthDays, { testID: "d", ym: "2026-12", selected: "2026-12-05", today: "2026-12-23", ...pick })), w - 40, scale).kids[0], `แผ่น ${w}@${scale}`, scale);

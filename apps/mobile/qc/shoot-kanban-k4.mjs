@@ -675,17 +675,17 @@ const K5D = [
   { name: "tab-search-start-th-light", route: S, tab: true, absent: NOPANEL, steps: [{ wait: "kanban.search.start" }, { sleep: 500 }] },
   ...both("tab-search", { route: S, tab: true, absent: NOPANEL, steps: hitsOf }),
   { name: "tab-search-en-light", route: S, tab: true, lang: "en", absent: NOPANEL, steps: hitsOf },
-  ...both("tab-search-card", { route: S, tab: true, apart: [["kanban.search.hit.r1", "kanban.panel"]], steps: tapHit }),
+  ...both("tab-search-card", { route: S, tab: true, still: ["kanban.search.hit.r1"], steps: tapHit }),
   { name: "tab-search-slide-th-light", route: S, tab: true, steps: [...hitsOf, { frames: ["kanban.search.hit.r1", "in"] }, { sleep: 900 }] },
   { name: "tab-search-closed-th-light", route: S, tab: true, absent: NOPANEL, steps: [...tapHit, { tap: "kanban.card.back" }, { gone: "kanban.panel" }, { sleep: 600 }] },
   { name: "tab-search-error-th-light", route: S, tab: true, fail: { "GET /search": 500 }, steps: [{ wait: "kanban.search.open" }, { tap: "kanban.search.open" }, { wait: "kanban.search.error" }] },
   { name: "port-search-th-light", route: S, size: PT, absent: NOPANEL, steps: hitsOf },
-  { name: "port-search-card-th-light", route: S, size: PT, apart: [["kanban.search.hit.r1", "kanban.panel"]], steps: tapHit },
+  { name: "port-search-card-th-light", route: S, size: PT, still: ["kanban.search.hit.r1"], steps: tapHit },
   { name: "narrow-search-card-th-light", route: S, tab: true, absent: ["kanban.panel"], flush: "kanban.search.mine", flushAt: 20, steps: [...tapHit, { view: { w: 600, h: 820 } }, { sleep: 1200 }] },
   ...both("tab-archive", { route: AR, tab: true, absent: NOPANEL, steps: arch }),
-  ...both("tab-archive-card", { route: AR, tab: true, archCard: true, apart: [["kanban.archive.open.a1", "kanban.panel"]], steps: tapArch }),
+  ...both("tab-archive-card", { route: AR, tab: true, archCard: true, still: ["kanban.archive.open.a1"], steps: tapArch }),
   { name: "tab-archive-restored-th-light", route: AR, tab: true, archCard: true, writes: ["POST /cards/a1/restore"], absent: ["kanban.archive.open.a1", "kanban.card.undo"], steps: [...tapArch, { tap: "kanban.archive.restore.a1" }, { wait: "kanban.card.comment" }, { sleep: 700 }] },
-  { name: "port-archive-card-th-light", route: AR, size: PT, archCard: true, apart: [["kanban.archive.open.a1", "kanban.panel"]], steps: tapArch },
+  { name: "port-archive-card-th-light", route: AR, size: PT, archCard: true, still: ["kanban.archive.open.a1"], steps: tapArch },
   { name: "port-archive-th-dark", route: AR, size: PT, dark: true, absent: NOPANEL, steps: arch },
   ...both("tab-boards", { route: BT, tab: true, absent: ["kanban.home.add", ...NOPANEL], sized: { "kanban.boards.create": 54 }, steps: onBoards }),
   { name: "tab-newboard-th-light", route: BT, tab: true, absent: ["kanban.boards.create"], steps: nb },
@@ -896,9 +896,9 @@ const K6A = [
   // ── แท็บเล็ต ──
   { name: "tab-list-th-light", route: "/kanban/list/b2?sys=kb1", tab: true, steps: lst },
   { name: "tab-list-th-dark", route: "/kanban/list/b2?sys=kb1", tab: true, dark: true, steps: lst },
-  { name: "tab-list-card-th-light", route: "/kanban/list/b2?sys=kb1", tab: true, absent: ["kanban.list.add"], apart: [["kanban.list.row.r1", "kanban.panel"]], steps: [...lst, { tap: "kanban.list.row.r1" }, ...onCard()] },
+  { name: "tab-list-card-th-light", route: "/kanban/list/b2?sys=kb1", tab: true, absent: ["kanban.list.add"], still: ["kanban.list.row.r1"], steps: [...lst, { tap: "kanban.list.row.r1" }, ...onCard()] },
   { name: "tab-select-th-light", team: true, route: "/kanban/list/b2?sys=kb1", tab: true, steps: three },
-  { name: "port-list-card-th-light", route: L1, size: PT, apart: [["kanban.list.row.r1", "kanban.panel"]], steps: [...lst, { tap: "kanban.list.row.r1" }, ...onCard()] },
+  { name: "port-list-card-th-light", route: L1, size: PT, still: ["kanban.list.row.r1"], steps: [...lst, { tap: "kanban.list.row.r1" }, ...onCard()] },
   { name: "port-list-th-light", route: L1, size: PT, steps: lst },
   // ── สรุป ──
   ...both("summary", { route: S1, expect: "งานที่เสร็จ รายสัปดาห์", steps: sumr }),
@@ -927,7 +927,7 @@ const K6A = [
   { name: "overview-noviews-th-light", route: O1, fail: { "GET /views": 500 }, absent: ["kanban.overview.save"], steps: [...over, { tap: "kanban.overview.filter" }, { tap: "kanban.overview.pick-person" }, { tap: "kanban.overview.person.me" }, { wait: "kanban.overview.chip.person" }, { sleep: 600 }] },
   { name: "overview-open-th-light", route: O1, steps: [...over, { tap: "kanban.overview.row.r1" }, ...onCard()] },
   { name: "tab-overview-th-light", route: O1, tab: true, steps: over },
-  { name: "tab-overview-card-th-light", route: O1, tab: true, apart: [["kanban.overview.row.r1", "kanban.panel"]], steps: [...over, { tap: "kanban.overview.row.r1" }, ...onCard()] },
+  { name: "tab-overview-card-th-light", route: O1, tab: true, still: ["kanban.overview.row.r1"], steps: [...over, { tap: "kanban.overview.row.r1" }, ...onCard()] },
   { name: "port-overview-th-light", route: O1, size: PT, steps: over },
   // ── แก้ตามผู้ตรวจ K5d ──
   { name: "search-two-th-light", route: "/kanban/search?sys=kb2", two: true, only: "kb2", expect: "ค้นจากทุกบอร์ดใน “บอร์ดคลังสินค้า” ที่คุณเห็นได้", steps: [{ type: ["kanban.search.input", "เ"] }, { wait: "kanban.search.results" }, { sleep: 1200 }] },
@@ -1707,6 +1707,20 @@ const KID7I = { ...CARD7I, seed7e: "k7g-kid", now: "2026-12-23T05:00:00+07:00", 
 SHOTS.push(...[{ name: "kid-picked", ...KID7I, expect: "ออกต้นชั่วโมงถัดไป" }, { name: "kid-picked-360-en", ...C360(KID7I), lang: "en", expect: "at the next full hour" }].map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, ...x, name: `19-${x.name}` })));
 for (const x of SHOTS) if (/^14-field-lost/.test(x.name)) x.apart = [["kanban.card.lost-field", "kanban.card.error"]]; // K7h ค: แถบไม่ทับข้อความค้าง
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
+// ───────── K7j: แท็บเล็ต 8 จอ แผงปิด/เปิด ตั้งและนอน — รายการไม่ขยับไม่แคบ (ภาพลง ../k7j) ─────────
+const AT7J = [["home", H, home, "kanban.home.task.r1"], ["overview", O1, over, "kanban.overview.row.r1"], ["search", S, hitsOf, "kanban.search.hit.r1"], ["list", "/kanban/list/b2?sys=kb1", lst, "kanban.list.row.r1"], ["archive", AR, arch, "kanban.archive.open.a1", { archCard: true }], ["timeline", TI, ti, "kanban.timeline.row.w1", { via: [{ wait: "kanban.range.save" }, { sleep: 400 }, { tap: "kanban.range.open" }] }], ["calendar-all", AL, ca, "kanban.calendar.row.r1", { also: [DAY7(23)] }], ["calendar", CA, ca, "kanban.calendar.row.r1", { also: [DAY7(23)] }]];
+const K7J = AT7J.flatMap(([name, route, ready, row, { via = [], also = [], ...x } = {}]) => [["land", { w: 1180, h: 820 }], ["port", { w: 800, h: 1180 }]].flatMap(([way, size]) => {
+  const base = { route, size, ...x, ...(/^(timeline|calendar)/.test(name) ? { k7d: true, now: NOW7D } : {}), ...(/^(list|overview)$/.test(name) ? { k6: true } : {}), ...(/^(search|archive)$/.test(name) ? { k5d: true } : {}) };
+  return [{ ...base, name: `${way}-${name}-shut`, absent: NOPANEL, steps: ready }, { ...base, name: `${way}-${name}-open`, absent: ["kanban.home.add", "kanban.list.add"], still: [row, ...also], steps: [...ready, { tap: row }, ...via, ...onCard(), { sleep: 500 }] }];
+}));
+K7J.push({ name: "land-home-open-dark", route: H, tab: true, dark: true, still: ["kanban.home.task.r1"], steps: [...home, { tap: "kanban.home.task.r1" }, ...onCard(), { sleep: 500 }] });
+// แตะใบอื่นในส่วนที่ยังเห็น = แผงเปลี่ยนใบ รายการไม่ขยับ · ปิดแผง = กลับเหมือนเดิม · แถบย้อนกลับไม่จมใต้แผง
+K7J.push(...[["land", { w: 1180, h: 820 }], ["port", { w: 800, h: 1180 }]].flatMap(([way, size]) => [
+  { name: `${way}-home-next`, route: H, size, still: ["kanban.home.task.r1"], steps: [...home, { tap: "kanban.home.task.r1" }, ...onCard(), { tapLeft: "kanban.home.task.r4" }, ...onCard(), { sleep: 500 }] },
+  { name: `${way}-home-closed`, route: H, size, absent: NOPANEL, still: ["kanban.home.task.r1"], steps: [...home, { tap: "kanban.home.task.r1" }, ...onCard(), { tap: "kanban.card.back" }, { gone: "kanban.panel" }, { wait: "kanban.home.add" }, { sleep: 500 }] },
+  { name: `${way}-home-toast`, route: H, size, apart: [["kanban.home.toast", "kanban.panel"]], steps: [...home, { tap: "kanban.home.done.r1" }, { wait: "kanban.home.undo" }, { tapLeft: "kanban.home.task.r4" }, ...onCard(), { wait: "kanban.home.undo" }] },
+]));
+SHOTS.push(...K7J.map((x) => ({ k5: true, k5b: true, k5c: true, k7j: true, ...x, name: `20-${x.name}` })));
 /** SHOTS_PREFIX=9- = ทุกภาพของใบนั้น */
 const PREFIX = process.env.SHOTS_PREFIX ?? null;
 const skip = (name) => (PREFIX ? !name.startsWith(PREFIX) : !!ONLY && !ONLY.has(name));
@@ -1816,7 +1830,7 @@ try {
     if (skip(spec.name)) continue;
     const dark = !!spec.dark;
     const size = spec.size ?? (spec.tab ? T : P);
-    const outDir = spec.k7i ? join(OUT, "../k7i") : spec.k7h ? join(OUT, "../k7h") : spec.k7g ? join(OUT, "../k7g") : spec.k7f ? join(OUT, "../k7f") : spec.k7e || spec.k7eOut ? join(OUT, "../k7e") : spec.k7d ? join(OUT, "../k7d") : spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
+    const outDir = spec.k7j ? join(OUT, "../k7j") : spec.k7i ? join(OUT, "../k7i") : spec.k7h ? join(OUT, "../k7h") : spec.k7g ? join(OUT, "../k7g") : spec.k7f ? join(OUT, "../k7f") : spec.k7e || spec.k7eOut ? join(OUT, "../k7e") : spec.k7d ? join(OUT, "../k7d") : spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
     mkdirSync(outDir, { recursive: true });
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
@@ -1996,10 +2010,14 @@ try {
     page.on("console", (msg) => { if (msg.type() === "error") consoleErr.push(msg.text().slice(0, 300)); });
     await page.goto(BASE + spec.route, { waitUntil: "networkidle0", timeout: 90000 }).catch((e) => errors.push("goto " + String(e.message).slice(0, 100)));
     await sleep(4000); // รอฉากเปิดแอป (โลโก้) หายก่อน
+    let stood = null; // ตำแหน่งก่อนแผงเปิด (spec.still)
+    const spot = (id) => page.evaluate((x) => { const b = document.querySelector(`[data-testid="${x}"]`)?.getBoundingClientRect(); return b ? [b.left, b.top, b.width, b.height].map((v) => Math.round(v * 100) / 100) : null; }, id);
     for (const st of spec.steps ?? []) {
       try {
         if (st.wait) await page.waitForSelector(`[data-testid="${st.wait}"]`, { timeout: 25000 });
+        if (st.tap && spec.still?.[0] === st.tap && !stood) { await page.waitForSelector(`[data-testid="${st.tap}"]`, { timeout: 20000 }); stood = await Promise.all(spec.still.map(spot)); }
         if (st.tap) { await page.waitForSelector(`[data-testid="${st.tap}"]`, { timeout: 20000 }); await page.click(`[data-testid="${st.tap}"]`); await sleep(700); }
+        if (st.tapLeft) { const b = await (await page.waitForSelector(`[data-testid="${st.tapLeft}"]`, { timeout: 20000 })).boundingBox(); await page.mouse.click(b.x + 120, b.y + b.height / 2); await sleep(700); } // แตะส่วนซ้ายของแถว (ขวาอยู่ใต้แผง)
         if (st.hold) {
           const el = await page.waitForSelector(`[data-testid="${st.hold[0]}"]`, { timeout: 20000 });
           const b = await el.boundingBox();
@@ -2104,11 +2122,12 @@ try {
     if (spec.web) { const u = new URL(page.url()); if (u.pathname !== "/" || u.searchParams.get("open") !== spec.web) errors.push(`เปิดแบบเว็บพาไป ${u.pathname}${u.search}`); }
     for (const x of spec.absent ?? []) if (await page.$(`[data-testid="${x}"]`)) errors.push(`ต้องไม่มี ${x}`);
     if (spec.maxRows) { const n = await page.evaluate(() => document.querySelectorAll('[data-testid*=".row."]').length); notes.push(`วาด ${n} แถว`); if (n > spec.maxRows) errors.push(`วาด ${n} แถว เกิน ${spec.maxRows}`); }
-    // ตำแหน่ง: sized = เป้าแตะไม่เล็กกว่า · apart = สองชิ้นไม่ทับกัน · above = ใบสุดท้ายอยู่เหนือปุ่ม (.last = ใบล่างสุดบนจอ)
+    // ตำแหน่ง: still = [ชิ้นที่แตะเปิดแผง, …] อยู่ที่เดิมขนาดเดิมหลังแผงเปิด (K7j) · sized = เป้าแตะไม่เล็กกว่า · apart = สองชิ้นไม่ทับกัน · above = ใบสุดท้ายอยู่เหนือปุ่ม (.last = ใบล่างสุดบนจอ)
     const rect = (id) => page.evaluate((x) => { const all = [...document.querySelectorAll(x.endsWith(".last") ? `[data-testid^="${x.slice(0, -4)}"]` : `[data-testid="${x}"]`)].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.right > 0 && b.left < innerWidth); const b = all.sort((p, q) => q.bottom - p.bottom)[0]; return b && { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height }; }, id);
     for (const [id, min] of Object.entries(spec.sized ?? {})) { const b = await rect(id); if (!b || b.w < min || b.h < min || b.w !== b.h) errors.push(`${id} ขนาด ${b?.w}×${b?.h}`); }
     if (spec.flush) { const b = await rect(spec.flush); if (!b || Math.abs(b.l - (spec.flushAt ?? 24)) > 1) errors.push(`${spec.flush} ขอบซ้าย ${b?.l} ควรเป็น ${spec.flushAt ?? 24}`); }
     for (const [a, b] of spec.apart ?? []) { const x = await rect(a), y = await rect(b); if (!x || !y || !(x.r <= y.l + 0.5 || y.r <= x.l + 0.5 || x.b <= y.t + 0.5 || y.b <= x.t + 0.5)) errors.push(`${a} ทับ ${b} ${JSON.stringify([x, y])}`); }
+    if (spec.still) { const now = await Promise.all(spec.still.map(spot)); notes.push(`อยู่ที่เดิม ${JSON.stringify(now)}`); if (!stood || stood.includes(null) || JSON.stringify(stood) !== JSON.stringify(now)) errors.push(`ขยับหลังแผงเปิด ${JSON.stringify(stood)} → ${JSON.stringify(now)}`); }
     for (const [a, b] of spec.above ?? []) { const x = await rect(a), y = await rect(b); if (!x || !y || x.b > y.t) errors.push(`${a} ไม่พ้น ${b} ${JSON.stringify([x, y])}`); else notes.push(`ใบสุดท้ายห่างปุ่ม ${Math.round(y.t - x.b)}`); }
     await page.close();
     results.push({ name: spec.name, notes, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], posts, writes, texts });
