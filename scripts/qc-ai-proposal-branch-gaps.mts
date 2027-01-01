@@ -9,6 +9,7 @@
 //   [AIGAP2-8] (รอบ 3) ค่าเรียนตรึงแถว/คอร์ส · แผนตรึงแบบใบเดี่ยวและไม่เชื่อ pin ที่ AI ใส่ · POS ที่เลือกสาขาไม่ได้ · ข้อความไม่คืนชื่อดิบ · เงินเกิดหนึ่งบิลถูกสาขา
 //   [AIGAP2-9] (รอบ 4) การ์ดแผน = ค่าจริงที่เซิร์ฟเวอร์เขียน (ยอดตรงบิล) · คอร์ส/รอบชื่อตรงตัวชนะ · ช่องที่ไม่ใช้ไม่ถูกแสดง · สมาชิกที่ผู้เสนอไม่เห็น · กดพร้อมกัน/แถวถูกย้าย-ลบ
 //   [AIGAP2-10] (รอบ 5) การ์ดแผน = ค่าที่บันทึกจริง: เลขถูกปัดก่อนแสดง · คอร์ส/รอบ/ราคาถูกตรึง · ชื่อที่ AI พิมพ์ปลอมบรรทัดราคาไม่ได้ · ขั้นรับเงินใช้รหัสจากขั้นสมัคร
+//   [AIGAP2-17] (FOLLOW1) ชื่อที่พบไม่ตรงที่ขอ · สาขาผูก POS บอกตั้งแต่เสนอ · สมาชิกของบิล = กติกา registerMemberGate · memberCode · เก็บเฉพาะรายการที่ตรวจยอด · โควตาผลค้น
 //   [AIGAP2-5] queue_waiting: บัตรของสาขาคิวแถวเดียวต้องผ่านด่านจอคิวของสาขานั้น
 //   ไม่ผ่าน = ใบคง PENDING ให้คนที่มีสิทธิ์กดต่อ · ข้อความ/สถานะของ "สาขาต้องห้าม" = เท่ากับ "ไม่มีจริง" ทุกตัวอักษร
 // ข้อเสนอในข้อ 1–2 สร้างตรงด้วย createProposal (ใบเก่าที่ค้างอยู่/ใบจากทางอื่น) — ด่านต้องอยู่ที่คนกด ไม่ใช่ที่เครื่องมืออย่างเดียว
@@ -996,6 +997,8 @@ try {
       linkedSys[t] = String(((await sys.createSystem(tid, t as never, t)) as { id: string }).id);
       await sys.linkUnit(tid, linkedSys[t]!, pu.id);
     }
+    // FOLLOW1 · L5: บิลผูกสมาชิกได้เฉพาะสาขาที่เชื่อมระบบสมาชิกของเขา (กติกาหน้าขาย) ⇒ สาขาขายที่ใช้ในข้อผูกสมาชิกต้องเชื่อมด้วย (ไม่เชื่อมระบบแต้ม)
+    await sys.linkUnit(tid, linkedSys.MEMBER!, near.SHOP!.id);
     const reward = await prisma.reward.create({ data: { tenantId: tid, systemId: linkedSys.REWARD!, name: "แก้วน้ำ", pointsCost: 1 } });
     const members: string[] = [];
     for (let i = 1; i <= 7; i++) members.push((await prisma.customer.create({ data: { tenantId: tid, memberSystemId: linkedSys.MEMBER!, memberCode: `MC-${i}`, name: `สมาชิก${i} mem${i}@mail.com 0812345678` } })).id);
@@ -1944,6 +1947,154 @@ try {
     const blind = await offer(who("u-pt", { role: "STAFF", unitAccess: ids(near), permissions: { "point.adjust.create": true } }), "point_adjust", { delta: 1, customerName: "ฝูงใหญ่" });
     const big = await offer(own, "point_adjust", { delta: 1, customerName: "ฝูงใหญ่" });
     chk("AIGAP2-16.43", "ตรงเกิน 500 คน: คนที่ดูสมาชิกไม่ได้ = ไม่พบ (ไม่บอกว่ามีมาก) · เจ้าของ = ให้ระบุรหัส", blind.err && blind.text.includes("ไม่พบสมาชิก") && !blind.text.includes("มากเกินไป") && big.err && big.text.includes("มากเกินไป"), [blind, big]);
+  }
+
+  // ═════════════════════════ 17) FOLLOW1 (1 ม.ค. 2027 · รายการระดับต่ำจากผู้ตรวจอิสระของห้องฐาน) ═════════════════════════
+  console.log("── AIGAP2-17: FOLLOW1 ──");
+  {
+    const own = who("u-owner", OWNER);
+    const RA = near.RESTAURANT!, RL = u10.RESTAURANT!, SA = near.SHOP!, S = near.SCHOOL!;
+    const via = async (kind: string, a: J) => { const o = await offer(own, kind, a); return { ...o, r: o.pid ? await press("u-owner", OWNER, o.pid) : null }; };
+    const payloadOf = async (pid: string): Promise<J> => (pid ? ((await prisma.aiProposal.findUniqueOrThrow({ where: { id: pid }, select: { payload: true } })).payload as J) : {});
+    const openOf = (unitId: string, name: string) => prisma.tableSession.count({ where: { tenantId: tid, unitId, status: "OPEN", table: { name } } });
+    const order1 = async (unitId: string, sessionId: string) => rorder.createOrder!({ tenantId: tid, unitId, type: "DINE_IN", sessionId, cart: [{ menuItemId: kitchen[unitId]!.item, qty: 1, choiceIds: [] }], placedByUserId: "qc" });
+    const { toPlanSteps } = await import("@/lib/ai/pending-view");
+    const planBy = async (steps: { kind: string; payload: J }[]) => {
+      const cv = await convOf(own);
+      const text = await run(own, "propose_plan", { title: "แผน", steps: steps.map((y) => ({ summary: "คำของผู้ช่วย", ...y })) }, cv);
+      const row = await prisma.aiPlan.findFirst({ where: { tenantId: tid, conversationId: cv }, select: { id: true, stepsJson: true } });
+      const view = row ? await toPlanSteps(tid, row.stepsJson) : [];
+      return { text, err: typeof parse(text).error === "string", id: row?.id ?? "", raw: (row?.stepsJson ?? []) as unknown as { payload: J }[], card: view.map((v) => v.details.map((d) => `${d.label}: ${d.value}`).join(" · ")).join("\n"), go: () => plans.executePlan(OWNER, { tenantId: tid }, row!.id, { userId: "u-owner", confirm2x: true }) };
+    };
+    const oldSwitch = process.env.LEKHA_OWN_AI;
+    process.env.LEKHA_OWN_AI = "1";
+    try {
+      // ── L2 ชื่อที่พบไม่ตรงกับที่ขอ ──
+      let t = tag();
+      await openTable(RA.id, `${t}10`);
+      let o = await offer(own, "restaurant_close_bill", { tableName: `${t}1`, unitName: RA.name });
+      const after = (card: string, real: string, asked: string) => card.includes(real) && card.indexOf(asked) > card.indexOf(real);
+      chk("AIGAP2-17.21", "ปิดบิลโต๊ะ: ขอ A1 แต่พบ A10 = การ์ดบอก \"ที่ขอ: A1\" ต่อท้ายค่าจริงทุกบรรทัด", after(o.card, `โต๊ะ: ${t}10`, `ที่ขอ: ${t}1`) && o.card.endsWith(`ที่ขอ: ${t}1`), o);
+      let pl = await planBy([{ kind: "restaurant_close_bill", payload: { tableName: `${t}1`, unitName: RA.name } }]);
+      chk("AIGAP2-17.22", "แผนปิดบิลโต๊ะ: การ์ดแผนบอก \"ที่ขอ\" เหมือนใบเดี่ยว", pl.card.endsWith(`ที่ขอ: ${t}1`), pl);
+      o = await offer(own, "restaurant_close_bill", { tableName: ` ${t}10 `, unitName: RA.name });
+      chk("AIGAP2-17.01", "[คุม] ขอชื่อตรงตัว (มีช่องว่างหัวท้าย) = ไม่มีบรรทัด \"ที่ขอ\"", o.pid !== "" && !o.card.includes("ที่ขอ"), o);
+      const long = `โต๊ะริมน้ำ 081-234-5678 ${"ก".repeat(100)}`;
+      await openTable(RA.id, `${long} ใหญ่`);
+      o = await offer(own, "restaurant_close_bill", { tableName: long, unitName: RA.name });
+      const askedText = o.card.split("ที่ขอ: ")[1] ?? "";
+      chk("AIGAP2-17.23", "\"ที่ขอ\" ยาว/มีเบอร์ = ตัดสั้นและปิดเบอร์ บรรทัดเดียว", askedText !== "" && [...askedText].length <= 61 && !askedText.includes("234-5678") && !askedText.includes("\n"), o.card);
+      const ck = tag();
+      const crs = await prisma.schoolCourse.create({ data: { tenantId: tid, unitId: S.id, name: `${ck}ขั้นสูง`, priceSatang: 12300 } });
+      await prisma.schoolClass.create({ data: { tenantId: tid, unitId: S.id, courseId: crs.id, name: "รอบเสาร์เช้า" } });
+      o = await offer(own, "school_enroll", { courseName: ck, className: "เสาร์", studentName: "น้องขอ", studentPhone: "0810000009", unitName: S.name });
+      chk("AIGAP2-17.24", "สมัครเรียน: คอร์ส/รอบที่พบไม่ตรงคำที่ขอ = การ์ดบอกทั้งสองค่า ต่อท้ายค่าจริง", after(o.card, `คอร์ส: ${ck}ขั้นสูง`, `คอร์สที่ขอ: ${ck}`) && after(o.card, "รอบ: รอบเสาร์เช้า", "รอบที่ขอ: เสาร์"), o);
+      o = await offer(own, "school_enroll", { courseName: `${ck}ขั้นสูง`, studentName: "น้องขอ", studentPhone: "0810000009", unitName: S.name });
+      chk("AIGAP2-17.02", "[คุม] สมัครเรียนชื่อคอร์สตรงตัว ไม่ระบุรอบ = ไม่มีบรรทัด \"ที่ขอ\"", o.pid !== "" && !o.card.includes("ที่ขอ"), o);
+
+      // ── LT เก็บเฉพาะรายการที่ตรวจยอดแล้ว ──
+      t = tag();
+      await openTable(RA.id, t);
+      o = await offer(own, "restaurant_close_bill", { tableName: t, unitName: RA.name });
+      const sid = String((await payloadOf(o.pid)).sessionId);
+      // สั่งเพิ่ม "หลังตรวจยอด ก่อนเก็บเงิน": แทรกที่ตัวกันแผนแยกบิล ซึ่ง dispatch เรียกระหว่างสองขั้นนั้นพอดี
+      const split = prisma.posTableSplit as unknown as { findFirst: (a: unknown) => Promise<unknown> };
+      const real = split.findFirst;
+      let injected = 0;
+      split.findFirst = async (a: unknown) => { if (injected === 0 && JSON.stringify(a).includes(sid)) { injected += 1; await order1(RA.id, sid); } return real.call(prisma.posTableSplit, a); };
+      let r: Res | null;
+      try { r = o.pid ? await press("u-owner", OWNER, o.pid) : null; } finally { split.findFirst = real; }
+      const its = await prisma.restaurantOrderItem.findMany({ where: { order: { sessionId: sid } }, orderBy: { createdAt: "asc" }, select: { saleId: true, lineTotal: true } });
+      chk("AIGAP2-17.51", "ปิดบิลโต๊ะ: สั่งเพิ่มหลังตรวจยอดก่อนเก็บเงิน = เก็บเท่าการ์ด (50 บาท) รายการใหม่ยังค้าง โต๊ะยังเปิด", injected === 1 && r?.ok === true && / 50 บาท/.test(r.note) && r.note.includes("ยังมีรายการค้าง") && its.length === 2 && its[0]!.saleId !== null && its[1]!.saleId === null && (await openOf(RA.id, t)) === 1, { injected, r, its });
+      const again = await via("restaurant_close_bill", { tableName: t, unitName: RA.name });
+      chk("AIGAP2-17.52", "[คุม] สั่งปิดโต๊ะเดิมอีกครั้ง = เก็บรายการที่ค้างแล้วปิดโต๊ะ", again.r?.ok === true && again.card.includes("50.00 บาท") && (await openOf(RA.id, t)) === 0, again);
+
+      // ── L4 สาขาที่ผูก POS ──
+      t = tag();
+      await openTable(RL.id, t);
+      const before = await offer(own, "restaurant_close_bill", { tableName: t, unitName: RL.name });
+      const beforePlan = await planBy([{ kind: "clinic_create_patient", payload: { name: `${t}ผป`, phone: "1", unitName: near.CLINIC!.name } }, { kind: "restaurant_close_bill", payload: { tableName: t, unitName: RL.name } }]);
+      await sys.linkUnit(tid, posSys.id, RL.id);
+      o = await offer(own, "restaurant_close_bill", { tableName: t, unitName: RL.name });
+      pl = await planBy([{ kind: "restaurant_close_bill", payload: { tableName: t, unitName: RL.name } }]);
+      chk("AIGAP2-17.41", "สาขาที่ผูก POS: เสนอปิดบิลโต๊ะ (ใบเดี่ยวและแผน) = บอกให้ปิดที่ POS ตั้งแต่ตอนเสนอ ไม่สร้างใบ", o.err && o.pid === "" && o.text.includes("POS") && o.text.includes("โต๊ะ") && pl.err && pl.id === "" && parse(pl.text).error === parse(o.text).error, [o, pl]);
+      r = before.pid ? await press("u-owner", OWNER, before.pid) : null;
+      const w4 = beforePlan.id ? await beforePlan.go() : null;
+      chk("AIGAP2-17.42", "ผูก POS หลังเสนอ → กดใบเดิม = ไม่ปิดบิล ใบยังรอ (ไม่ใช่ FAILED) · แผนไม่เริ่มสักขั้น", r?.ok === false && r.status === "PENDING" && r.note.includes("POS_LINKED") && w4?.ok === false && w4.doneCount === 0 && (await prisma.patientRecord.count({ where: { tenantId: tid, name: `${t}ผป` } })) === 0 && (await openOf(RL.id, t)) === 1 && (await prisma.posSale.count({ where: { tenantId: tid, unitId: RL.id } })) === 0, [r, w4]);
+      const d4 = await direct(OWNER, "restaurant_close_bill", { tableName: t, unitName: RL.name, payMethod: "CASH" });
+      chk("AIGAP2-17.03", "[คุม] ชั้นลงมือของสาขาที่ผูก POS = ปฏิเสธ POS_LINKED", !d4.ok && d4.note.includes("POS_LINKED"), d4);
+
+      // ── L5 สมาชิกต้องอยู่ในระบบสมาชิกของสาขานั้น ──
+      const memSys = (await prisma.customer.findFirstOrThrow({ where: { tenantId: tid, memberCode: "MC-1" }, select: { memberSystemId: true } })).memberSystemId!;
+      const memSys2 = String(((await sys.createSystem(tid, "MEMBER", "สมาชิกอีกชุด")) as { id: string }).id);
+      const mk17 = (code: string, name: string, more: J = {}) => prisma.customer.create({ data: { tenantId: tid, memberSystemId: memSys, memberCode: code, name, ...more } });
+      const live = await mk17("F1-LIVE", "คุณฟอลโลว์"), other = await mk17("F1-OTHER", "คุณอีกระบบ", { memberSystemId: memSys2 }), held = await mk17("F1-HOLD", "คุณพัก", { status: "SUSPENDED" }), shut = await mk17("F1-SHUT", "คุณปิด", { status: "CLOSED" });
+      const pu = (await prisma.businessUnit.findFirstOrThrow({ where: { tenantId: tid, name: "ร้านแต้ม" }, select: { id: true, name: true } }));
+      await sys.linkUnit(tid, posSys.id, pu.id);
+      const bill = (unit: U, satang: number, m0: J): J => ({ lines: [{ name: tag(), qty: 1, unitPriceSatang: satang }], payType: "CASH", unitName: unit.name, ...m0 });
+      const bills = (satang: number) => prisma.posSale.count({ where: { tenantId: tid, grandTotalSatang: satang } });
+      const { registerMemberGate } = await import("@/lib/modules/pos/register-member");
+      const gateActor = { userId: "u-owner", role: "OWNER" as const, unitAccess: ["*"], permissions: {} };
+      const diff: unknown[] = [];
+      for (const unit of [SA, pu, near.TICKET!]) for (const c of [live, other, held, shut]) {
+        const g = await registerMemberGate({ tenantId: tid, unitId: unit.id, actor: gateActor }, c.id);
+        const x = await offer(own, "pos_create_sale", bill(unit, 80100, { memberId: c.id }));
+        if (g.ok !== (x.pid !== "")) diff.push([unit.name, c.memberCode, g.ok, x.text]);
+      }
+      chk("AIGAP2-17.61", "เปิดบิลผูกสมาชิก: ผล \"ผูกได้ไหม\" ตอนเสนอ = ด่านหน้าขาย registerMemberGate ทุกคู่ (3 สาขา × 4 คน · รวมสมาชิกของอีกระบบ และสาขาที่ไม่เชื่อมระบบสมาชิก)", diff.length === 0, diff);
+      pl = await planBy([{ kind: "pos_create_sale", payload: bill(SA, 80150, { memberId: other.id }) }]);
+      chk("AIGAP2-17.62", "แผนขายผูกสมาชิกของอีกระบบ = ไม่สร้างแผน", pl.err && pl.id === "", pl);
+      const late = await offer(own, "pos_create_sale", bill(SA, 80200, { memberId: live.id }));
+      await sys.linkUnit(tid, memSys2, SA.id);
+      r = late.pid ? await press("u-owner", OWNER, late.pid) : null;
+      const d5 = await direct(OWNER, "pos_create_sale", { ...bill(SA, 80200, { memberId: live.id }), unitId: SA.id });
+      await sys.linkUnit(tid, memSys, SA.id);
+      chk("AIGAP2-17.63", "สาขาเปลี่ยนระบบสมาชิกหลังเสนอ → กดการ์ดเดิม = ไม่เปิดบิล ใบยังรอ ให้สั่งใหม่ · ชั้นลงมือก็ปฏิเสธ", r?.ok === false && r.status === "PENDING" && r.note.includes("สั่งใหม่") && !d5.ok && (await bills(80200)) === 0, [late, r, d5]);
+      const bridges = await import("@/lib/member-bridges");
+      await prisma.pointSettings.upsert({ where: { tenantId: tid }, create: { tenantId: tid, satangPerPoint: 2500 }, update: { satangPerPoint: 2500 } });
+      const pts: { note: string; n: number }[] = [];
+      for (const [unit, satang] of [[SA, 80300], [pu, 80400]] as const) {
+        const x = await via("pos_create_sale", bill(unit, satang, { memberId: live.id }));
+        const sale = await prisma.posSale.findFirst({ where: { tenantId: tid, grandTotalSatang: satang, memberId: live.id }, select: { id: true } });
+        if (sale) await bridges.onPosSalePaid(tid, sale.id);
+        pts.push({ note: x.r?.ok ? x.r.note : `ไม่สำเร็จ ${x.text}`, n: sale ? await prisma.pointLedger.count({ where: { tenantId: tid, customerId: live.id, refId: sale.id } }) : -1 });
+      }
+      chk("AIGAP2-17.64", "ข้อความผลเรื่องแต้ม = ที่เกิดจริง: สาขาที่ไม่เชื่อมระบบแต้ม = บอกว่าไม่ได้แต้ม (สมุดแต้ม 0 แถว) · สาขาที่เชื่อม = ตามอัตราของร้าน (มีแถว)", pts[0]!.n === 0 && !pts[0]!.note.includes("ตามอัตรา") && /ไม่ได้แต้ม/.test(pts[0]!.note) && pts[1]!.n === 1 && pts[1]!.note.includes("ตามอัตราของร้าน"), pts);
+
+      // ── L6 memberCode ──
+      let x = await via("pos_create_sale", bill(SA, 80500, { memberCode: " f1-live " }));
+      const pay = await payloadOf(x.pid);
+      chk("AIGAP2-17.71", "เปิดบิลด้วย memberCode = หาให้ ปักเป็น memberId การ์ดบอกชื่อ บิลผูกคนนั้น", x.r?.ok === true && pay.memberId === live.id && !("memberCode" in pay) && x.card.includes("คุณฟอลโลว์") && (await prisma.posSale.count({ where: { tenantId: tid, grandTotalSatang: 80500, memberId: live.id } })) === 1, [x, pay]);
+      const bad = [];
+      for (const m0 of [{ memberCode: "F1-NONE" }, { memberCode: "F1-OTHER" }, { memberCode: "F1-HOLD" }, { memberCode: "F1-SHUT" }, { memberId: live.id, memberCode: "MC-1" }]) bad.push(await offer(own, "pos_create_sale", bill(SA, 80600, m0)));
+      chk("AIGAP2-17.72", "memberCode ที่ไม่มี/อีกระบบ/พักใช้/ปิดแล้ว หรือขัดกับ memberId = บอกเหตุ ไม่สร้างใบ (ไม่ทิ้งเงียบ)", bad.every((y) => y.err && y.pid === ""), bad);
+      const blindA = await offer(who("u-a", STAFF_A), "pos_create_sale", bill(SA, 80600, { memberCode: "F1-LIVE" })), blindB = await offer(who("u-a", STAFF_A), "pos_create_sale", bill(SA, 80600, { memberCode: "F1-NONE" }));
+      chk("AIGAP2-17.73", "memberCode ของคนที่ผู้เสนอมองไม่เห็น = คำตอบเดียวกับรหัสที่ไม่มีจริง", blindA.err && blindA.pid === "" && mask(blindA.text, "F1-LIVE") === mask(blindB.text, "F1-NONE"), [blindA, blindB]);
+      pl = await planBy([{ kind: "pos_create_sale", payload: bill(SA, 80700, { memberCode: "F1-LIVE" }) }]);
+      const w6 = pl.id ? await pl.go() : null;
+      chk("AIGAP2-17.74", "แผนขายด้วย memberCode = ปักเป็น memberId การ์ดแผนบอกชื่อ บิลผูกคนนั้น", w6?.ok === true && pl.raw[0]?.payload.memberId === live.id && !("memberCode" in pl.raw[0]!.payload) && pl.card.includes("คุณฟอลโลว์") && (await prisma.posSale.count({ where: { tenantId: tid, grandTotalSatang: 80700, memberId: live.id } })) === 1, [pl, w6]);
+      pl = await planBy([{ kind: "pos_create_sale", payload: bill(SA, 80800, { memberCode: "F1-NONE" }) }]);
+      chk("AIGAP2-17.75", "แผนขายด้วย memberCode ที่ไม่มี = ไม่สร้างแผน บอกว่าไม่พบสมาชิก", pl.err && pl.id === "" && pl.text.includes("F1-NONE") && pl.text.includes("ไม่พบสมาชิก"), pl);
+      x = await via("pos_create_sale", bill(SA, 80900, {}));
+      chk("AIGAP2-17.04", "[คุม] ไม่ระบุสมาชิก = บิลไม่ผูกสมาชิก", x.r?.ok === true && !x.card.includes("สมาชิก") && (await prisma.posSale.count({ where: { tenantId: tid, grandTotalSatang: 80900, memberId: null } })) === 1, x);
+
+      // ── L8 กรองบัญชีที่ปิดก่อนจำกัดจำนวน ──
+      const now = Date.now();
+      const crowd = (n: number, status: "CLOSED" | "ACTIVE" | "SUSPENDED", from: number) => prisma.customer.createMany({ data: Array.from({ length: n }, (_, i) => ({ tenantId: tid, memberSystemId: memSys, homeUnitId: SA.id, memberCode: `LQ-${status}-${i}`, name: `คุณโควตา${status === "ACTIVE" ? i : "x"}`, status, lastActivityAt: new Date(from - i * 1000) })) });
+      await crowd(4, "ACTIVE", now - 86_400_000);
+      await crowd(1, "SUSPENDED", now - 90_000_000);
+      await crowd(110, "CLOSED", now);
+      const sysRow = await prisma.appSystem.findUniqueOrThrow({ where: { id: memSys }, select: { settings: true } });
+      await prisma.appSystem.update({ where: { id: memSys }, data: { settings: { ...((sysRow.settings ?? {}) as J), member: { visibility: { allBranches: true } } } as never } });
+      const reader: M = { role: "STAFF", unitAccess: ids(near), permissions: { ...KEYS, "member.customer.read": true } };
+      const found = (await run(who("u-r", reader), "customer_search", { query: "คุณโควตา" }));
+      await prisma.appSystem.update({ where: { id: memSys }, data: { settings: (sysRow.settings ?? {}) as never } });
+      const list = (parse(found)["ลูกค้า"] ?? []) as { รหัสสมาชิก: string }[];
+      chk("AIGAP2-17.81", "customer_search (พนักงานจำกัดสาขา + สวิตช์เห็นทุกสาขา): บัญชีที่ปิดแล้ว 110 คนที่เคลื่อนไหวล่าสุดไม่กินโควตา — ได้คนที่ใช้อยู่และพักใช้ครบ 5", list.length === 5 && list.every((y) => !y.รหัสสมาชิก.includes("CLOSED")), found);
+    } finally {
+      if (oldSwitch === undefined) delete process.env.LEKHA_OWN_AI;
+      else process.env.LEKHA_OWN_AI = oldSwitch;
+    }
   }
 
   // ═════════════════════════ 6) ทางที่ไม่เกี่ยว ═════════════════════════
