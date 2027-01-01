@@ -11,6 +11,7 @@ import { api, ApiError, BASE_URL } from "@/src/api/client";
 import { getTenantId, getToken } from "@/src/lib/session";
 import { useAuth } from "@/src/lib/auth-context";
 import { langFrom, setLang } from "@/src/i18n";
+import { badgeStore } from "@/src/lib/badge-store";
 import { resetInboxState } from "@/src/api/inbox";
 import { needsFullCard, textNeedsFullCard } from "./full-card";
 import type { CalItemDto } from "@/src/api/calendar";
@@ -954,14 +955,12 @@ export function useSecretaryMe(): SecretaryMe | null {
 // ───────── badge 3 โซน — store กลาง (R-S2.1e) · โหลดที่ layout ของโซน (focus/foreground) ─────────
 export type ZoneCounts = { secretary: number; customers: number; team: number; calendar: number };
 const ZERO: ZoneCounts = { secretary: 0, customers: 0, team: 0, calendar: 0 };
-let badges: ZoneCounts = ZERO;
-const badgeListeners = new Set<() => void>();
+const badges = badgeStore<ZoneCounts>(ZERO);
 
 // S2.14 (R-S2.13b · §Y.2): badge 3 โซนจาก `GET secretary/badges` เส้นเดียว (เดิมยิง 3–4 เส้น)
 //   เลขา = approvals (รออนุมัติที่ฉันกดได้ของกิจการนี้) · ลูกค้า = customers (ห้องที่ยังไม่อ่าน · ไม่มีสิทธิ์อ่านแชท = 0)
 //   ทีม = team.invites (คำเชิญรอรับ · server นับเฉพาะ OWNER/MANAGER) + team.help (ห้องที่ถูกเรียกมาช่วย) + team.support (เรื่องช่วยเหลือที่ยังไม่อ่าน)
 //   สิทธิ์ดูแชทลูกค้า: เส้นนี้ไม่บอก (customers=0 ทั้ง "ไม่มีสิทธิ์" และ "อ่านหมด") ⇒ ไอคอนลูกค้าซ่อนจาก 403 ของ K1/K2/K3 เท่านั้น (ตั๋ว server: เพิ่มธงสิทธิ์ใน badges)
-let badgeSeq = 0;
 const nonNeg = (v: unknown) => Math.max(0, Math.floor(Number(v ?? 0) || 0));
 /** แปลงผล secretary/badges เป็นตัวเลข 3 โซน (pure · รูปเสีย = 0) */
 export function zoneCountsOf(r: Partial<ZoneBadgesRes> | null | undefined): ZoneCounts {
@@ -975,12 +974,10 @@ export function zoneCountsOf(r: Partial<ZoneBadgesRes> | null | undefined): Zone
   };
 }
 export async function refreshZoneBadges(): Promise<void> {
-  const seq = ++badgeSeq;
+  const put = badges.begin(); // รอบใหม่กว่าเริ่มแล้ว (เปลี่ยนร้าน/กดซ้ำ) — ผลเก่าไม่ทับ
   const r = await secGet("secretary/badges").catch(() => null);
-  if (seq !== badgeSeq) return; // รอบใหม่กว่าเริ่มแล้ว (เปลี่ยนร้าน/กดซ้ำ) — ผลเก่าไม่ทับ
   if (!r) return; // พลาด = คงตัวเลขเดิม (เปลี่ยนร้านล้างเป็น 0 แล้วที่ useSecretaryZone)
-  badges = zoneCountsOf(r);
-  badgeListeners.forEach((fn) => fn());
+  put(zoneCountsOf(r));
 }
 
 // ───────── สิทธิ์ดูแชทลูกค้า (S2.17) — false = ซ่อนไอคอน "ลูกค้า" ใน SecTopBar ─────────
@@ -1004,16 +1001,8 @@ export function useCustomersAccess(): boolean {
   );
 }
 
-const getBadges = () => badges;
 export function useZoneBadgeCounts(): ZoneCounts {
-  return useSyncExternalStore(
-    (l) => {
-      badgeListeners.add(l);
-      return () => badgeListeners.delete(l);
-    },
-    getBadges,
-    getBadges,
-  );
+  return useSyncExternalStore(badges.subscribe, badges.get, badges.get);
 }
 
 /**
@@ -1025,9 +1014,7 @@ export function useSecretaryZone(): void {
   const userId = user?.id ?? null;
   useEffect(() => {
     resetSecretaryMe();
-    badges = ZERO;
-    badgeSeq++; // ผลของร้านเดิมที่ยังค้างอยู่ไม่ทับร้านใหม่
-    badgeListeners.forEach((fn) => fn());
+    badges.enter(`${userId ?? ""}|${activeTenantId ?? ""}`);
     setCustomersAccess(true);
     resetInboxState(); // R-S2.17c: ระบบแชทที่เลือก + canReply ของร้านเดิมไม่ข้ามร้าน
     void loadSecretaryMe(userId);

@@ -13,6 +13,9 @@ import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput,
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Glass, Icon, LoadError, Loading, Note, PrimaryButton, Sheet } from "@/src/components/airy";
+import { PhoneHead } from "@/src/components/secretary/PhoneHead";
+import { AddFab } from "@/src/components/ui/Fab";
+import { FAB_PAD } from "@/src/components/ui/shell";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { CaseRow } from "@/src/components/secretary/CaseRow";
@@ -48,6 +51,7 @@ const FILTERS: { key: HelpFilter; label: I18nKey }[] = [
 export default function SecretaryHelpScreen() {
   const { c } = useTheme();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const t = useT();
   const router = useRouter();
   const params = useLocalSearchParams<{ roomId?: string; new?: string }>();
@@ -156,16 +160,16 @@ export default function SecretaryHelpScreen() {
 
   const topBar = <SecTopBar zone="secretary" center="none" helpOn onPlus={() => setSheet(true)} plusLabel="help.top.new" />;
   return (
-    <AiryScreen testID="help-home" topBar={wide ? topBar : undefined}>
+    <AiryScreen testID="help-home" topBar={wide ? topBar : undefined} navBar={shell ? topBar : undefined}>
       <ScrollView
         testID="help-list"
         style={styles.flex}
-        contentContainerStyle={styles.page}
+        contentContainerStyle={[styles.page, shell && { paddingBottom: FAB_PAD }]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        {wide ? null : topBar}
+        {wide ? null : shell ? <PhoneHead title={t("help.title")} /> : topBar}
 
         <View style={[styles.search, { backgroundColor: c.box }]}>
           <Icon name="search" size={16} color={c.textMuted} />
@@ -219,6 +223,7 @@ export default function SecretaryHelpScreen() {
         {offline && list.length > 0 ? <Note style={styles.foot}>{t("help.offline")}</Note> : null}
       </ScrollView>
 
+      {!shell ? null : <AddFab testID="sec-top-new" label={t("help.top.new")} onPress={() => setSheet(true)} />}
       <Sheet visible={sheet} onClose={() => setSheet(false)} testID="help-new" top={Platform.OS === "web" ? 110 : 90}>
         <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetPage}>
           <Text accessibilityRole="header" style={[styles.sh, { color: c.text }]}>

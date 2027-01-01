@@ -11,7 +11,9 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
+import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useWideScreen } from "@/src/components/ui/page";
 import { kbLoadFail } from "@/src/features/kanban/api";
 import { CardBody } from "@/src/features/kanban/CardBody";
@@ -57,6 +59,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   const t = useKbT();
   const router = useRouter();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const { user } = useAuth();
   const [tab, setTab] = useHomeTab<Tab>(first, at);
   const [refreshing, setRefreshing] = useState(false);
@@ -104,7 +107,6 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   const failed = data.errors[tab];
   const cta = (tab === "boards" ? ctl.canMakeBoard : data.canAdd) && !(failed && !rows); // เปิดไม่สำเร็จ = เหลือปุ่ม "ลองใหม่" ปุ่มเดียว
   const sheetOpen = adding || making || menu || !!item || !!card.sheet;
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
   const toShelf = () => router.push({ pathname: "/kanban/archived-boards", params: only ? { sys: only } : {} });
   // ท้ายแท็บบอร์ด: มีบอร์ดในคลังที่คนนี้กู้ได้ (หรือเพิ่งเก็บเอง) เท่านั้น
@@ -118,7 +120,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   const pane = (
     <>
       <Animated.View style={col}>
-        <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide ? undefined : back} right={
+        <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide || shell ? undefined : () => (router.canGoBack() ? router.back() : router.replace("/"))} lead={shell ? <BizDot /> : undefined} right={
             <>
               {noSystem ? null : <PlainIconBtn testID="kanban.home.search" icon="search" label={t("searchTitle")} onPress={() => router.push({ pathname: "/kanban/search", params: only ? { sys: only } : {} })} />}
               <MoreBtn screen="home" onPress={() => setMenu(true)} />
@@ -177,7 +179,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
         </Animated.View>
       </ScrollView>
       {fabShown({ canAdd: cta, panelOpen: panel.open, wide, sheetOpen }) ? (
-        tab === "boards" ? <AddFab testID="kanban.boards.create" label={t("newBoard")} wide={wide} onPress={() => setMaking(true)} /> : <AddFab testID="kanban.home.add" label={t("quickAdd")} wide={wide} onPress={openAdd} />
+        tab === "boards" ? <AddFab testID="kanban.boards.create" label={t("newBoard")} onPress={() => setMaking(true)} /> : <AddFab testID="kanban.home.add" label={t("quickAdd")} onPress={openAdd} />
       ) : null}
       <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
         <ShelfBars ctl={shelf} bottom={cta ? TOAST_BOTTOM : CTA_BOTTOM} onOpen={openBoard}>
@@ -207,9 +209,10 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
     ...(ctl.canMakeBoard && makeIn ? [{ id: "templates", title: makeName ? `${t("boardTemplates")} · ${makeName}` : t("boardTemplates"), sub: templatesWeb.label, press: templatesWeb.open }] : []),
     ...(shelf.known ? [{ id: "archived", title: t("shelfTitle"), press: toShelf }] : []),
   ];
+  const menuBar = <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} />;
   return (
     <View style={styles.root}>
-      <AiryScreen testID="kanban.home" topBar={wide ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
+      <AiryScreen testID="kanban.home" topBar={wide ? menuBar : undefined} navBar={shell ? menuBar : undefined}>
         {pane}
         {wide && open ? (
           <CardPanel ctl={panel}>
