@@ -6,6 +6,8 @@ import { Stack } from "expo-router";
 import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
 import { CalSheetHost } from "@/src/components/calendar/AddCalSheet";
 import { useSecretaryZone } from "@/src/api/secretary";
+import { useOwnAi } from "@/src/lib/own-ai";
+import { NO_HOMES, ZONE_HOMES, zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
 import { useTheme } from "@/src/theme/index";
 import { ThemedStatusBar } from "@/src/components/airy/ThemedStatusBar";
 
@@ -14,12 +16,13 @@ export const unstable_settings = { initialRouteName: "index" };
 
 export default function SecretaryLayout() {
   const { c } = useTheme();
+  const HOMES = useOwnAi() ? NO_HOMES : ZONE_HOMES.secretary; // เปิด AI ของเรา = จอเหล่านี้เข้าจากห้อง/หน้าเลขาได้ ⇒ ย้อนตาม stack เดิม
   useSecretaryZone(); // R-S2.1b/e: secretary/me ต่อ user.id + badge ของโซน (focus/foreground)
   return (
     <BusinessSwitcherHost>
       <CalSheetHost>
         <ThemedStatusBar />
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.shell.bg }, animation: "slide_from_right" }} />
+        <Stack screenListeners={zoneListeners(HOMES)} screenOptions={({ route }) => ({ headerShown: false, contentStyle: { backgroundColor: c.shell.bg }, animation: zoneAnimation(HOMES, route.name) })} />
       </CalSheetHost>
     </BusinessSwitcherHost>
   );

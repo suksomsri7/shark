@@ -9,19 +9,15 @@ import { useLekaaSuppress } from "@/src/components/lekaa/core";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
-import { CTA_BOTTOM } from "@/src/theme/tokens";
 import type { LoadFail } from "./api";
 import { sheetShown } from "./sheetSend";
 import { useCrmT } from "./strings";
 
 /** ความสูงปุ่มหลัก (.cta) */
 export const CTA_H = 58;
-/** ปุ่มกลม + มุมล่างขวา (เจ้าของสั่ง 24 ธ.ค. แทนแถบยาว) */
-export const FAB = 60;
-/** แถบย้อนกลับเหนือปุ่ม + */
-export const TOAST_BOTTOM = CTA_BOTTOM + FAB + 14;
-/** เว้นท้ายรายการ: การ์ดใบสุดท้ายเลื่อนพ้นปุ่ม + ได้ */
-export const LIST_PAD = CTA_BOTTOM + FAB + 20;
+/** ปุ่ม + (ของกลาง ui/Fab) · แถบย้อนกลับเหนือปุ่ม · เว้นท้ายรายการให้พ้นปุ่ม */
+export { AddFab } from "@/src/components/ui/Fab";
+export { FAB_TOAST as TOAST_BOTTOM, FAB_PAD as LIST_PAD } from "@/src/components/ui/shell";
 /** เว้นล่างในแผ่น (.sheet padding-bottom 30) — เครื่องที่มีแถบโฮมสูงกว่า เว้นตามเครื่อง */
 export const useSheetPad = () => Math.max(30, useSafeAreaInsets().bottom + 10);
 
@@ -44,16 +40,6 @@ export function CtaButton({ label, testID, icon, flat = false, quiet = false, da
     <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }} style={[styles.cta, { backgroundColor: disabled ? c.btnOff.bg : quiet ? c.chip.bg : danger ? c.danger.bg : c.accent }, flat || quiet || disabled ? null : shadow(c.accentShadow)]}>
       {icon ? <Icon name={icon} size={22} color={fg} /> : null}
       <Text style={[styles.ctaT, { color: fg }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-/** ปุ่มเพิ่ม: วงกลม + ลอยมุมล่างขวาของเนื้อหา · ไม่มีคำบนปุ่ม โปรแกรมอ่านจออ่าน `label` */
-export function AddFab({ label, testID, wide, onPress }: { label: string; testID: string; wide: boolean; onPress: () => void }) {
-  const { c } = useTheme();
-  return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={[styles.fab, wide && styles.fabWide, { backgroundColor: c.accent }, shadow(c.accentShadow)]}>
-      <Icon name="plus" size={28} color={c.onAccent} />
     </Pressable>
   );
 }
@@ -146,8 +132,6 @@ const styles = StyleSheet.create({
   emptyB: { minWidth: 128, marginTop: 14 },
   ib: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   cta: { height: CTA_H, borderRadius: CTA_H / 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  fab: { position: "absolute", right: 20, bottom: CTA_BOTTOM, width: FAB, height: FAB, borderRadius: FAB / 2, alignItems: "center", justifyContent: "center" },
-  fabWide: { right: 24 },
   ctaT: { fontSize: 16, lineHeight: 23, fontWeight: "400" },
   seg: { flexDirection: "row", marginTop: 14, marginHorizontal: 20, borderRadius: 16, padding: 4 },
   segInline: { marginTop: 0, marginHorizontal: 0, maxWidth: 360, width: "100%" },
