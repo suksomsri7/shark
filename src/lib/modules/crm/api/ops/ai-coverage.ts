@@ -109,7 +109,7 @@ const stageAdd = defineCrmOp({
   action: "crm.settings.manage",
   summary: "Add a stage to a pipeline (placed before the WON/LOST stages). Use stages.reorder to move it.",
   label: "เพิ่มขั้นในไปป์ไลน์",
-  tool: { name: "crm_add_stage", hint: "Use for requests like 'add a Site visit stage'; read crm_pipelines first for the pipeline id. Needs a human to confirm." },
+  tool: { name: "crm_add_stage", hint: "Use for requests like 'add a Site visit stage'; read crm_pipelines first for the pipeline id. To move the stage afterwards use crm_reorder_stages. Needs a human to confirm." },
   input: stageIn,
   test: "C6.0-S4",
   async handler({ actor, params, input }) {

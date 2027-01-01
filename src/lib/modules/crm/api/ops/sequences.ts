@@ -113,7 +113,7 @@ const enroll = defineCrmOp({
   label: "ใส่ผู้ติดต่อเข้าลำดับ",
   input: z.object({ contactId: idStr, dealId: optId, replace: z.boolean().optional() }).strict(),
   test: "C2.11-S2.6",
-  tool: { name: "crm_enroll_sequence", hint: "Use to propose putting a contact into a follow-up sequence; find the sequence id with crm_search or the sequence list first." },
+  tool: { name: "crm_enroll_sequence", hint: "Use to propose putting one contact into a follow-up sequence; get the sequence id from crm_sequences first. Its steps reach the customer, so it needs a two-step confirmation.", risk: "DESTRUCTIVE" },
   async handler({ actor, params, input }) {
     const r = await sequences.enroll(crmCtxOf(actor), crmActorOf(actor), {
       sequenceId: params.id ?? "",
@@ -163,7 +163,7 @@ const stop = defineCrmOp({
   input: z.object({ reason: optText(500) }).strict(),
   test: "C2.11-S2.6",
   // CRM C3.4 ▸ tool ของผู้ช่วย (addendum ข้อ 1) — id ของการลงทะเบียน (enrollment) ไม่ใช่ของลำดับ ◂
-  tool: { name: "crm_stop_sequence", hint: "Use to propose stopping one contact's follow-up sequence enrollment (pass the enrollment id and a short reason)." },
+  tool: { name: "crm_stop_sequence", hint: "Use to propose stopping one contact's follow-up sequence. It needs the enrollment id (not the sequence id), and no tool lists enrollments: without the id, a person stops it on the CRM web page." },
   async handler({ actor, params, input }) {
     const r = await sequences.stop(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { reason: input.reason ?? null });
     return { enrollmentId: params.id ?? "", stopped: r.stopped, status: r.status };
@@ -178,7 +178,7 @@ const stats = defineCrmOp({
   action: "crm.sequence.manage",
   summary: "Per-step counters of one sequence version: sent, skipped, failed and how many contacts sit on each step, plus totals per state.",
   label: "สถิติลำดับการติดตาม",
-  tool: { name: "crm_sequence_stats", hint: "Use to report how a sequence performs (enrolled, replied, finished)." },
+  tool: { name: "crm_sequence_stats", hint: "Use to report how a sequence performs: sent, skipped and failed per step, and how many contacts are active, paused, done or stopped. Replies are not counted." },
   input: z.object({ version: z.coerce.number().int().min(1).max(1000).optional() }).strict(),
   rate: "report",
   test: "C2.11-S2.6",
