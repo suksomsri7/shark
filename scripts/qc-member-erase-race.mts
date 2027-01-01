@@ -1,7 +1,7 @@
 // QC — แก้ข้อมูลสมาชิกชนกับการลบข้อมูลส่วนบุคคล: ข้อมูลที่ลบแล้วต้องไม่ถูกเขียนกลับ (ER-*)
 //
 // จังหวะแข่งกำหนดเองทุกข้อ (วิธีเดียวกับ qc-member-consent-race.mts): ธุรกรรมของข้อสอบถือล็อกค้าง → ปล่อยคำสั่งจริง → รอจนฐานรายงานว่า "ติดรออยู่" จริง → ปล่อยล็อก
-// ข้อที่ลงท้ายชื่อด้วย ◆ = ตัวจับบั๊ก ต้องแดงบนโค้ดก่อนแก้ · ข้ออื่นเป็นตัวเทียบ/กันถอยหลัง
+// ข้อที่ลงท้ายชื่อด้วย ◆ = ตัวจับบั๊ก ต้องแดงบนโค้ดก่อนแก้ (ea0bd9ded) · ◆(เฉพาะโค้ดรอบแรก) = แดงบน cb30a5365 · ข้ออื่นเป็นตัวเทียบ/กันถอยหลัง
 // ร้านชั่วคราว `qc-erace-<rand>` บนฐาน QC สร้างเองลบเอง · ไม่ต้องมี seed
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-member-erase-race.mts
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -71,6 +71,9 @@ try {
   const SV = (await import("@/lib/modules/member/service" as string)) as Any;
   const ME = (await import("@/lib/modules/member/me" as string)) as Any;
   const VIS = (await import("@/lib/modules/member/visibility" as string)) as Any;
+  const MB = (await import("@/lib/modules/member" as string)) as Any;
+  const IM = (await import("@/lib/modules/member/import" as string)) as Any;
+  const PT = (await import("@/lib/modules/party" as string)) as Any;
   T = (await P.tenant.create({ data: { name: `QC erase ${rand}`, slug: TAG } })).id;
   const user = async (s: string, role: string, unitAccess: string[]) => {
     const u = await P.user.create({ data: { email: `${TAG}-${s}@qc.invalid`, name: `คน ${s} ${rand}` } });
@@ -129,7 +132,7 @@ try {
     if (audits.length > 0) bad.push({ audits });
     const events = ((await P.outboxEvent.findMany({ where: { tenantId: T, payload: { path: ["customerId"], equals: id } } })) as Any[]).map((e) => e.type).sort();
     if (!same(events, ["member.erased", "member.updated"])) bad.push({ events }); // สองเหตุการณ์ของการลบเอง
-    if (typed.phone && (await P.party.count({ where: { tenantId: T, phone: typed.phone } })) > 0) bad.push("ตัวตนกลางยังมีเบอร์ที่กรอก");
+    if (typed.phone && (await P.party.count({ where: { tenantId: T, OR: [{ phone: typed.phone }, { phoneNorm: PT.normalizePartyPhone(typed.phone) }] } })) > 0) bad.push("ตัวตนกลางยังมีเบอร์ที่กรอก");
     return bad;
   };
   /** ลบข้อมูล `id` ให้เสร็จระหว่างที่ `act` (เริ่มหลังการลบได้ล็อก) กำลังรอ · `id` ต้องมีแถวความยินยอมที่ยินยอมอยู่อย่างน้อยหนึ่งแถว */
@@ -180,10 +183,32 @@ try {
     await h.release();
     const [r, e] = await Promise.all([p, er]);
     const bad2 = await dirt(b, ["LINE"], typed);
-    chk("2.2", "ฟอร์มบันทึกก่อน การลบที่รออยู่ตามมา → ลบข้อมูลที่เพิ่งบันทึกด้วย รวมตัวตนกลางที่เพิ่งผูก ◆", w1 && w2 && r.ok && e.ok && e.val?.erased === true && bad2.length === 0, "สะอาด", { w1, w2, r: r.msg, e: e.msg ?? e.val, bad2 });
+    chk("2.2", "ฟอร์มบันทึกก่อน การลบที่รออยู่ตามมา → ลบข้อมูลที่เพิ่งบันทึกด้วย รวมตัวตนกลางที่เพิ่งผูก (ทั้งเบอร์ที่พิมพ์และเบอร์รูปแบบค้นหา) ◆", w1 && w2 && r.ok && e.ok && e.val?.erased === true && bad2.length === 0, "สะอาด", { w1, w2, r: r.msg, e: e.msg ?? e.val, bad2 });
   });
 
-  // ═══ 3 ถูกรวมไประหว่างรอ ═══
+  await section("2b", async () => {
+    const [a, b] = [await person({ LINE: true }), await person({})];
+    const phone = tel();
+    const shared = (await P.party.create({ data: { tenantId: T, kind: "PERSON", name: "ใช้ร่วม", phone, phoneNorm: PT.normalizePartyPhone(phone) } })).id as string;
+    await P.customer.updateMany({ where: { id: { in: [a, b] } }, data: { partyId: shared } });
+    await PV.eraseMember(ctx, a);
+    const kept = await P.party.findUnique({ where: { id: shared } });
+    await PV.eraseMember(ctx, b);
+    const wiped = await P.party.findUnique({ where: { id: shared } });
+    chk("2.3", "ตัวตนกลางที่ลูกค้าอีกคนใช้อยู่ → ไม่ถูกล้าง · ลบคนสุดท้าย = ล้างทั้งชื่อ เบอร์ เบอร์รูปแบบค้นหา ◆", kept.name === "ใช้ร่วม" && kept.phone === phone && kept.phoneNorm !== null && wiped.name === ERASED && wiped.phone === null && wiped.phoneNorm === null, "คงอยู่ แล้วล้าง", { kept: [kept.name, kept.phone, kept.phoneNorm], wiped: [wiped.name, wiped.phone, wiped.phoneNorm] });
+  });
+
+  // ═══ 3 ถูกรวม/ปิดไประหว่างรอ ═══
+  /** ตอบ 409 แต่บอกว่าการขอเลิกรับลงแล้ว */
+  const halfSaved = (r: Out) => thai409(r) && /บันทึกไม่รับข่าวสารแล้ว/.test(r.msg ?? "");
+  /** การถอนลงครบที่ `id`: สามช่อง มีผู้ทำและเวลา · ประวัติหนึ่งบรรทัด · สมุดตรวจสามแถว · ธงดับ */
+  const quitAt = async (id: string, by: string) => {
+    const rows = (await P.memberConsent.findMany({ where: { customerId: id, channel: { in: ["EMAIL", "LINE", "SMS"] } } })) as Any[];
+    const acts = (await P.memberActivity.findMany({ where: { customerId: id, type: "MARKETING_FLAG_OFF" } })) as Any[];
+    const aud = await P.auditLog.count({ where: { tenantId: T, targetId: id, action: "member.privacy.consent", actorId: by } });
+    const ok = rows.length === 3 && rows.every((r) => !r.granted && r.source === "STAFF" && r.byUserId === by && r.revokedAt) && acts.length === 1 && acts[0].actorUserId === by && aud === 3 && (await rowOf(id)).marketingConsent === false;
+    return { ok, rows: rows.map((r) => [r.channel, r.granted, r.source, r.byUserId === by]), acts: acts.length, aud };
+  };
   await section("3", async () => {
     for (const [n, label, flag] of [["3.1", "เอาติ๊กออก", false], ["3.2", "ติ๊กเพิ่ม", true]] as const) {
       const [k, m] = [await person({ LINE: true }), await person({ LINE: true })];
@@ -196,9 +221,33 @@ try {
       await h.release();
       const [g, r] = await Promise.all([mg, p]);
       const [keep, gone] = [await rowOf(k), await rowOf(m)];
-      const flagOff = await P.memberActivity.count({ where: { customerId: { in: [k, m] }, type: "MARKETING_FLAG_OFF" } });
-      chk(n, `${label}: ถูกรวมเข้าคนอื่นระหว่างรอ → 409 ไม่เขียนลงรหัสที่ปิดไปแล้ว และไม่แตะความยินยอมของคนที่เก็บไว้ ◆`, w1 && w2 && g.ok && thai409(r) && gone.status === "MERGED" && gone.name !== typed.name && gone.phone !== typed.phone && keep.marketingConsent === true && same(await rowsOf(k), { LINE: true }) && flagOff === 0, "409", { w1, w2, g: g.msg, r: [r.ok, r.status, r.msg], gone: [gone.status, gone.name, gone.phone], keep: [keep.marketingConsent, await rowsOf(k)], flagOff });
+      const same3 = gone.status === "MERGED" && gone.name !== typed.name && gone.phone !== typed.phone && gone.email !== typed.email;
+      if (flag) {
+        const flagOff = await P.memberActivity.count({ where: { customerId: { in: [k, m] }, type: "MARKETING_FLAG_OFF" } });
+        chk(n, `${label}: ถูกรวมเข้าคนอื่นระหว่างรอ → 409 ไม่เขียนลงรหัสที่ปิดไปแล้ว และไม่แตะความยินยอมของคนที่เก็บไว้ ◆`, w1 && w2 && g.ok && thai409(r) && same3 && keep.marketingConsent === true && same(await rowsOf(k), { LINE: true }) && flagOff === 0, "409", { w1, w2, g: g.msg, r: [r.ok, r.status, r.msg], gone: [gone.status, gone.name, gone.phone], keep: [keep.marketingConsent, await rowsOf(k)], flagOff });
+      } else {
+        const q = await quitAt(k, owner.userId);
+        chk(n, `${label}: ถูกรวมเข้าคนอื่นระหว่างรอ → การถอนลงที่คนที่เก็บไว้พร้อมหลักฐาน · ชื่อ/เบอร์/อีเมลไม่เขียน · 409 บอกว่าอะไรลงแล้ว ◆`, w1 && w2 && g.ok && halfSaved(r) && same3 && q.ok && gone.marketingConsent === false, "ถอนแล้ว + 409", { w1, w2, g: g.msg, r: [r.ok, r.status, r.msg], gone: [gone.status, gone.name, gone.phone, gone.marketingConsent], q });
+      }
     }
+
+    const c = await person({ LINE: true });
+    const typed = form();
+    const h = await hold(async (tx) => { await queue(tx, c); await tx.customer.update({ where: { id: c }, data: { status: "CLOSED" } }); });
+    const p = edit(owner, c, { ...typed, marketingConsent: false });
+    const w = await untilWaiting(h.pid, 1, p);
+    await h.release();
+    const r = await p;
+    const [now, q] = [await rowOf(c), await quitAt(c, owner.userId)];
+    chk("3.3", "เอาติ๊กออก: บัญชีถูกปิด (ไม่ได้ลบข้อมูล) ระหว่างรอ → การถอนยังอยู่ครบ · ข้อมูลในฟอร์มไม่เขียน · 409 ◆", w && halfSaved(r) && q.ok && now.status === "CLOSED" && now.name !== typed.name && now.phone !== typed.phone, "ถอนแล้ว + 409", { w, r: [r.ok, r.status, r.msg], now: [now.status, now.name, now.phone], q });
+
+    const [k4, m4] = [await person({ LINE: true }), await person({ LINE: true })];
+    const mg4 = await merge(k4, m4);
+    await P.memberConsent.create({ data: { tenantId: T, customerId: m4, channel: "PUSH", granted: true, source: "SIGNUP_FORM", grantedAt: new Date() } }); // ให้การลบมีแถวที่ต้องรอ
+    const typed4 = form();
+    const x = await duringErase(m4, () => edit(owner, m4, { ...typed4, marketingConsent: false }));
+    const [old, q4] = [await rowOf(m4), await quitAt(k4, owner.userId)];
+    chk("3.4", "เอาติ๊กออกที่รหัสที่ถูกรวมแล้ว ซึ่งถูกลบข้อมูลระหว่างรอ → คนที่เก็บไว้ยังถูกถอนครบ · รหัสที่ลบไม่มีข้อมูลกลับมา ◆", mg4.ok && x.raced && halfSaved(x.r) && q4.ok && old.name === ERASED && old.phone === null && old.email === null && !old.marketingConsent && (await P.party.count({ where: { tenantId: T, phone: typed4.phone } })) === 0, "ถอนแล้ว + 409", { mg4: mg4.msg, ...x.info, old: [old.name, old.phone, old.email], q4 });
   });
 
   // ═══ 4 ทางแก้ข้อมูลของแอป/API และหน้าลูกค้า ═══
@@ -222,6 +271,23 @@ try {
     chk("4.3", "updateMember บนรหัสที่ลบไปก่อนแล้ว → 409 ◆", thai409(late) && bad3.length === 0, "409", { late: [late.ok, late.status, late.msg], bad3 });
   });
 
+  await section("4b", async () => {
+    const id = await person({ LINE: true }, { homeUnitId: UA });
+    const h = await hold(async (tx) => { await queue(tx, id); await tx.customer.update({ where: { id }, data: { homeUnitId: UB } }); });
+    const p = run(PR.updateMember({ ...ctx, actorUserId: mgrA.userId }, mgrA, id, { fields: { firstName: "ย้ายแล้ว" } }));
+    const w = await untilWaiting(h.pid, 1, p);
+    await h.release();
+    const r = await p;
+    const c = await rowOf(id);
+    chk("4.4", "updateMember: สมาชิกถูกย้ายไปสาขาอื่นระหว่างรอ → \"ไม่พบ\" ไม่เขียนอะไร ◆", w && !r.ok && r.status === 404 && c.firstName === null && (await P.memberActivity.count({ where: { customerId: id } })) === 0, "404", { w, r: [r.ok, r.status, r.msg], first: c.firstName });
+
+    const gone = await person({ LINE: true });
+    const [phone, fresh] = [(await rowOf(gone)).phone as string, tel()];
+    const x = await duringErase(gone, () => run(IM.importMembers(ctx, owner, { rows: [{ p: phone, n: "จากไฟล์" }, { p: fresh, n: "คนถัดไป" }], mapping: { p: "phone", n: "firstName" }, options: { onDuplicate: "update" } })));
+    const bad = await dirt(gone, ["LINE"]);
+    chk("4.5", "นำเข้าไฟล์: คนในแถวแรกถูกลบข้อมูลระหว่างรอ → แถวนั้นนับเป็นแถวผิด แถวถัดไปนำเข้าต่อ ◆", x.raced && x.r.ok && x.r.val?.failed === 1 && x.r.val?.created === 1 && x.r.val?.errors?.[0]?.row === 1 && bad.length === 0, "ผิด 1 สร้าง 1", { ...x.info, val: x.r.val, bad });
+  });
+
   // ═══ 5 คนที่ปิดบัญชีไว้ก่อน (สถานะ CLOSED อยู่แล้ว) ถูกลบข้อมูลระหว่างรอ ═══
   await section("5", async () => {
     const [k, m] = [await person({ LINE: true }, { status: "CLOSED" }), await person({})];
@@ -235,6 +301,13 @@ try {
     const y = await duringErase(g, () => run(PV.setConsent(ctx, owner, g, { channel: "LINE", granted: true, source: "STAFF" })));
     const bad2 = await dirt(g, ["LINE"]);
     chk("5.2", "ให้ความยินยอมกับบัญชีที่ปิดอยู่ ซึ่งถูกลบข้อมูลระหว่างรอ → 409 ไม่กลับเป็นยินยอม ◆", y.raced && thai409(y.r) && bad2.length === 0, "409", { ...y.info, bad2 });
+
+    const dead = await person({ LINE: true });
+    await PV.eraseMember(ctx, dead);
+    const give = await run(PV.setConsent(ctx, owner, dead, { channel: "LINE", granted: true, source: "STAFF" }));
+    const bad4 = await dirt(dead, ["LINE"]);
+    const take = await run(PV.setConsent(ctx, owner, dead, { channel: "LINE", granted: false, source: "STAFF" }));
+    chk("5.4", "รหัสที่ลบข้อมูลไปก่อนแล้ว: ให้ความยินยอม → 409 ไม่เขียนอะไร · ถอนยังผ่านเหมือนเดิม ◆", thai409(give) && bad4.length === 0 && take.ok && take.val?.granted === false, "409 / ผ่าน", { give: [give.ok, give.status, give.msg], bad4, take: take.msg });
 
     const c = await person({ LINE: true }, { status: "CLOSED" });
     const typed = form();
@@ -313,6 +386,45 @@ try {
       const c = await rowOf(id);
       chk(n, `${label}: สมาชิกถูกย้ายไปสาขาอื่นระหว่างรอ → "ไม่พบ" ไม่เขียนอะไร ◆`, w && !r.ok && /ไม่พบ/.test(r.msg ?? "") && c.name !== "ย้ายแล้ว" && c.marketingConsent === true && same(await rowsOf(id), { LINE: true }) && (await P.memberActivity.count({ where: { customerId: id } })) === 0 && (await P.auditLog.count({ where: { tenantId: T, targetId: id } })) === 0, "ไม่พบ", { w, r: [r.ok, r.msg], c: [c.name, c.marketingConsent], rows: await rowsOf(id) });
     }
+  });
+
+  // ═══ 8 ล็อกไม่ไขว้กับบิลและ CRM ═══
+  await section("8", async () => {
+    for (const [n, label, extra] of [["8.1", "แก้แค่ชื่อ", {}], ["8.2", "แก้เบอร์ด้วย", { phone: tel() }]] as const) {
+      // ถอน EMAIL = ธงดับ (แก้แถวลูกค้า) แล้วไปค้างที่แถว SMS ซึ่งข้อสอบถือไว้ → บิลลงแถวลูกแล้วรอแก้แถวลูกค้า → ปล่อย
+      const id = await person({ EMAIL: true, SMS: false });
+      await P.memberConsent.updateMany({ where: { customerId: id, channel: "SMS" }, data: { revokedAt: null } }); // ยังไม่มีหลักฐานถอนจริง ⇒ การเอาติ๊กออกต้องประทับแถวนี้
+      const h = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "MemberConsent" WHERE "customerId" = ${id} AND "channel" = 'SMS' FOR UPDATE`);
+      const ours = edit(owner, id, { name: "เลิกรับ", ...extra, marketingConsent: false });
+      const w1 = await untilWaiting(h.pid, 1, ours);
+      const ref = `qc-${rand}-${n}`;
+      // ลำดับคำสั่งเดียวกับ `member-bridges.ts recordSpendOnce`
+      const bill = run(P.$transaction(async (tx: Any) => {
+        const flag = await MB.recordOnce(ctx, { customerId: id, unitId: UA, module: "pos", type: "PURCHASE", refType: "PosSale", refId: ref, summary: "ชำระเงิน" }, tx);
+        if (flag.created) await MB.recordSpend(T, id, 12_300, tx);
+      }, { timeout: 30_000, maxWait: 15_000 }));
+      const w2 = await untilWaiting(h.pid, 2, bill);
+      await h.release(); // ต้องปล่อยภายใน 1 วินาทีหลังบิลเริ่มรอ — ฐานตรวจล็อกไขว้ครั้งเดียวต่อผู้รอ บิลจึงเป็นคนพบ
+      const [o, b] = await Promise.all([ours, bill]);
+      const c = await rowOf(id);
+      chk(n, `เอาติ๊กออก (${label}) ชนกับบิลที่ลงแถวประวัติแล้วรอบวกยอด → สำเร็จทั้งคู่ บิลไม่ถูกยกเลิก ยอดเข้าครบ ◆(เฉพาะโค้ดรอบแรก)`, w1 && w2 && o.ok && b.ok && c.totalSpentSatang === 12_300 && c.name === "เลิกรับ" && same(await rowsOf(id), { EMAIL: false, LINE: false, SMS: false }), "สำเร็จทั้งคู่", { w1, w2, o: [o.ok, o.status, o.msg], b: [b.ok, b.msg], spent: c.totalSpentSatang, rows: await rowsOf(id) });
+    }
+
+    const CONS = (await import("@/lib/modules/crm/consents" as string)) as Any;
+    const CONT = (await import("@/lib/modules/crm/contacts" as string)) as Any;
+    const CRM = (await createSystem(T, "CRM", `งานขาย ${rand}`)).id as string;
+    const cx = { tenantId: T, systemId: CRM, actorUserId: owner.userId };
+    const id = await person({ LINE: true, SMS: true });
+    const contact = (await CONT.createContact(cx, owner, { firstName: `ผู้ติดต่อ ${rand}`, phone: tel(), sourceKind: "CRM", force: true })).contact.id as string;
+    await P.crmContact.update({ where: { id: contact }, data: { memberCustomerId: id } });
+    const h = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "MemberConsent" WHERE "customerId" = ${id} AND "channel" = 'SMS' FOR UPDATE`);
+    const crm = run(CONS.set(cx, owner, contact, { channel: "EMAIL", granted: true }, { expected: { granted: null } })); // จองแถว EMAIL แล้วค้างที่ SMS
+    const w = await untilWaiting(h.pid, 1, crm);
+    const tags = run(PR.updateMember(ctx, owner, id, { tags: ["ประจำ"] }));
+    const early = await Promise.race([tags, sleep(6_000).then(() => null)]); // ข้อสอบยังถือล็อกอยู่
+    await h.release();
+    const [t, g] = await Promise.all([tags, crm]);
+    chk("8.3", "CRM จองช่องความยินยอมค้างอยู่ → แก้แท็กสมาชิกคนนั้นเสร็จได้ทันทีไม่ต้องรอ และ CRM บันทึกสำเร็จ ◆(เฉพาะโค้ดรอบแรก)", w && early !== null && t.ok && g.ok && same((await rowOf(id)).tags, ["ประจำ"]) && (await rowsOf(id)).EMAIL === true, "ไม่รอกัน", { w, early: early !== null, t: t.msg, g: g.msg });
   });
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: ${e.message.slice(-700)}` : String(e));

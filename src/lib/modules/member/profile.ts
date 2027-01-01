@@ -27,7 +27,7 @@ import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
 import { actorScopeWhere, inOwnBranches, mayTakeRoom, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
-import { crmRefusedOf, goneWhileWaiting, holdConsents, LEGACY_CONSENT_CHANNELS, lockWritable, retryTxConflict, signupUntickedOf, syncMarketingFlag } from "./consent-lock";
+import { changesCustomerKey, crmRefusedOf, goneWhileWaiting, holdConsents, LEGACY_CONSENT_CHANNELS, lockWritable, retryTxConflict, signupUntickedOf, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
@@ -1109,13 +1109,16 @@ async function mutate(
     async (tx) => {
       if (patch.status !== undefined) await assertStatusOpen(tx, ctx, customer.id, normalizeStatus(patch.status));
       await holdConsents(tx, ctx.tenantId, [customer.id]); // การลบข้อมูล/การรวมที่กำลังทำอยู่ต้องจบก่อน
-      await lockWritable(tx, customer);
-      const res = await applyPatch(ctx, actor, customer, patch, tx);
+      const live = await lockWritable(tx, customer, changesCustomerKey(customer, patch.fields));
+      // ถูกย้ายสาขาระหว่างรอ
+      if (opts.gate !== "tags") assertEditable(actor, live);
+      else if (!(await inOwnBranches(ctx, actor, live, tx))) throw new MemberNotFoundError(NOT_FOUND_MSG);
+      const res = await applyPatch(ctx, actor, live, patch, tx);
       const activityId = await writeActivity(ctx, tx, {
         customerId: customer.id,
         type: opts.type ?? res.type,
         summary: opts.summary ?? res.summary,
-        unitId: customer.homeUnitId,
+        unitId: live.homeUnitId,
         data: { changedKeys: res.changedKeys } as Prisma.InputJsonValue,
       });
       await emitOutbox(tx, {
@@ -1124,19 +1127,19 @@ async function mutate(
         idempotencyKey: `member.updated#${activityId}`,
         payload: { customerId: customer.id, changedKeys: res.changedKeys },
         systemId: ctx.systemId,
-        unitId: customer.homeUnitId,
+        unitId: live.homeUnitId,
       });
-      return res;
+      return { ...res, homeBefore: live.homeUnitId };
     },
     { timeout: 30_000, maxWait: 15_000 },
   ));
 
   // เปลี่ยนสาขาประจำ = จดสาขาเดิมกับใหม่ไว้ด้วย (ย้ายผิดแล้วต้องหาทางกลับได้)
   const home = patch.homeUnitId !== undefined ? trimOrNull(patch.homeUnitId) : homeInFields(patch.fields);
-  const moved = home !== undefined && home !== customer.homeUnitId && outcome.changedKeys.includes("homeUnitId");
+  const moved = home !== undefined && home !== outcome.homeBefore && outcome.changedKeys.includes("homeUnitId");
   await afterMutation(ctx, customer.id, outcome.changedKeys, {
     action: opts.action,
-    ...(moved ? { before: { homeUnitId: customer.homeUnitId }, after: { changedKeys: outcome.changedKeys, homeUnitId: home } } : {}),
+    ...(moved ? { before: { homeUnitId: outcome.homeBefore }, after: { changedKeys: outcome.changedKeys, homeUnitId: home } } : {}),
   });
   return briefOf(ctx, await loadCustomer(ctx, id));
 }

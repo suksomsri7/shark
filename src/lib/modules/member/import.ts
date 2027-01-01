@@ -17,7 +17,7 @@ import { publicOrigin } from "@/lib/core/origin";
 import * as party from "@/lib/modules/party";
 import { prisma } from "./db";
 import { coversUnit, hasMemberPerm, soleUnit, type MemberActor } from "./access";
-import { MemberForbiddenError, MemberInputError, MemberLookupMissingError, MemberNotFoundError, MemberValueTakenError } from "./errors";
+import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberLookupMissingError, MemberNotFoundError, MemberValueTakenError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import * as fieldsMod from "./fields";
 import * as profile from "./profile";
@@ -370,9 +370,9 @@ export async function importMembers(
   let candidates = 0;
   let failed = 0;
   const errors: ImportRowError[] = [];
-  /** ผิดเฉพาะแถวนี้ (ค่าห้ามซ้ำไปตรงกับคนอื่น · อ้างรายการที่ไม่มีจริง) → จดแล้วแถวอื่นเดินต่อ · อย่างอื่นโยนต่อ */
+  /** ผิดเฉพาะแถวนี้ (ค่าห้ามซ้ำไปตรงกับคนอื่น · อ้างรายการที่ไม่มีจริง · คนนี้เพิ่งถูกปิด/รวม/ลบข้อมูล) → จดแล้วแถวอื่นเดินต่อ · อย่างอื่นโยนต่อ */
   const rowFailed = (row: number, e: unknown, alsoNotFound = false) => {
-    if (!(e instanceof MemberValueTakenError || e instanceof MemberLookupMissingError || (alsoNotFound && e instanceof MemberNotFoundError))) throw e;
+    if (!(e instanceof MemberValueTakenError || e instanceof MemberLookupMissingError || e instanceof MemberConflictError || (alsoNotFound && e instanceof MemberNotFoundError))) throw e;
     failed++;
     errors.push({ row, message: e.message });
   };

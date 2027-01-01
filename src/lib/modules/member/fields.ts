@@ -31,7 +31,7 @@ import type { Customer, CustomRecordType, MemberAddress, MemberConsentSource, Me
 import { z } from "zod";
 // prisma ดิบผ่าน `./db` ซึ่ง re-export มาจาก "@/lib/core/db" (จุดเดียวของโมดูลนี้ที่ล้วง core — ดู member/db.ts)
 import { ciEquals } from "@/lib/core/ci-equals";
-import { holdConsents, lockWritable, retryTxConflict } from "./consent-lock";
+import { changesCustomerKey, holdConsents, lockWritable, retryTxConflict } from "./consent-lock";
 import { prisma } from "./db";
 import type { MemberActor } from "./access";
 import type { SensitiveDecision, SensitiveTargetType } from "./privacy";
@@ -1625,7 +1625,7 @@ export async function setFieldValues(
     await retryTxConflict(() =>
       prisma.$transaction(async (t) => {
         await holdConsents(t, ctx.tenantId, [customerId]);
-        await lockWritable(t, customer);
+        await lockWritable(t, customer, changesCustomerKey(customer, Object.fromEntries(changedWrites.filter((p) => p.field.isSystem).map((p) => [p.field.systemKey ?? p.field.key, p.value ?? null]))));
         await write(t);
       }, { timeout: 30_000, maxWait: 15_000 }),
     );
