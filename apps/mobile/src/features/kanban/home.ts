@@ -92,3 +92,7 @@ export function agoText(iso: string, now: number, lang: CalLang): string {
   const full = shortDate(day, lang);
   return full.slice(full.indexOf(" ") + 1);
 }
+
+/** แท็บบอร์ดว่าง · `shelf` = มีบอร์ดในคลังที่กู้ได้ (ไม่ใช่ร้านที่ยังไม่เคยมีบอร์ด) */
+export const noBoardsText = (shelf: boolean, canMake: boolean) =>
+  shelf ? ({ title: "noBoardsLive", sub: canMake ? "noBoardsShelfMake" : "noBoardsShelf" } as const) : ({ title: "noBoards", sub: canMake ? "noBoardsMine" : "noBoardsSub" } as const);

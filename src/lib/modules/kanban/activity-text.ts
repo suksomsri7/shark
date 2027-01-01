@@ -68,6 +68,9 @@ const FIELD_TH: Record<string, string> = {
   emailKey: "ที่อยู่อีเมลของบอร์ด",
 };
 
+/** ช่องมาตรฐานของการ์ด/บอร์ด (ไม่ใช่ชื่อช่องข้อมูลเพิ่มเติมที่บอร์ดตั้งเอง) */
+export const isStandardField = (key: unknown): boolean => typeof key === "string" && Object.hasOwn(FIELD_TH, key);
+
 const ROLE_TH: Record<string, string> = { VIEWER: "ผู้ดู", EDITOR: "ผู้แก้ไข", ADMIN: "ผู้ดูแล" };
 
 function str(v: unknown): string | null {
@@ -146,6 +149,9 @@ export function describeActivity(item: Pick<KanbanActivityDto, "type" | "data" |
       return f ? `แก้ไข ${f}` : "แก้ไขการ์ด";
     }
     case "CARD_MOVED": {
+      // K3d — ย้ายข้ามบอร์ด: ไม่บอกชื่ออีกบอร์ด (คนอ่านอาจมองไม่เห็นบอร์ดนั้น)
+      if (data.crossBoard === "out") return `ย้ายการ์ด${typeof data.cardNo === "number" ? ` #${data.cardNo}` : ""} ไปบอร์ดอื่น`;
+      if (data.crossBoard === "in") return names.toColumn ? `ย้ายมาจากบอร์ดอื่น เข้าคอลัมน์ ${names.toColumn}` : "ย้ายมาจากบอร์ดอื่น";
       const from = names.fromColumn;
       const to = names.toColumn;
       if (from && to) return `ย้ายจาก ${from} ไป ${to}`;

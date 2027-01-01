@@ -11,7 +11,7 @@ import { Text } from "@/src/components/ui/text";
 import { kanbanApi, kbErrorText, kbLoadFail, type KbLoadFail } from "@/src/features/kanban/api";
 import { Ask } from "@/src/features/kanban/boardSheets";
 import { H2 } from "@/src/features/kanban/cardSheets";
-import { KbFrame } from "@/src/features/kanban/frame";
+import { Blocked, KbFrame } from "@/src/features/kanban/frame";
 import { isShut } from "@/src/features/kanban/gate";
 import { statusOf } from "@/src/features/kanban/net";
 import { fabShown } from "@/src/features/kanban/panel";
@@ -75,12 +75,16 @@ function RulesShell({ tenantId, sys, first, hintName }: { tenantId: string; sys:
   // ป้ายเลือกบอร์ดมีเมื่อมีหลายบอร์ด · มีบอร์ดเดียวหรือรายชื่อโหลดไม่ได้ = บอกชื่อบอร์ดที่กำลังดูเป็นบรรทัดเดียว (กันลบ/ปิดกฎผิดบอร์ด)
   const head = chips ?? (name ? <BoardLine name={name} /> : null);
   if (current && !note) return <RulesPage key={current} boardId={current} boardName={name} sys={sys} tenantId={tenantId} header={head} onBack={back} onBlock={redraw} />;
+  if (note === "denied" || note === "missing")
+    return (
+      <KbFrame screen="rules" title={t("rulesTitle")} sys={sys} onBack={back} header={chips} bar={null} onCloseBar={() => {}}>
+        <Blocked screen="rules" sys={sys} why={note} no="rulesDenied" missing="rulesMissing" />
+      </KbFrame>
+    );
   return (
     <KbFrame screen="rules" title={t("rulesTitle")} sys={sys} onBack={back} header={chips} bar={null} onCloseBar={() => {}}>
       <View style={styles.state}>
-        {note === "denied" || note === "missing" ? (
-          <Empty testID="kanban.rules.denied" icon="lock" title={t(note === "missing" ? "rulesMissing" : "rulesDenied")} />
-        ) : !boards && !fail ? (
+        {!boards && !fail ? (
           <Loading testID="kanban.rules.loading" />
         ) : fail ? (
           <KbLoadError testID="kanban.rules.load-error" fail={fail} onRetry={() => (setFail(null), setAgain((n) => n + 1))} />

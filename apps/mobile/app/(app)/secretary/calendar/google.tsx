@@ -246,7 +246,7 @@ const styles = StyleSheet.create({
   side: { width: 44 },
   title: { fontSize: 17, fontWeight: "800" },
   tsub: { fontSize: 12.5, marginTop: 1 },
-  page: { paddingHorizontal: 18 },
+  page: { paddingHorizontal: 18, paddingTop: 14 },
   note: { fontSize: 12.5, marginTop: 10, marginHorizontal: 4 },
   sect: { fontSize: 12, marginTop: 16, marginBottom: 6, marginHorizontal: 4 },
   grp: { overflow: "hidden" },

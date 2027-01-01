@@ -1,7 +1,7 @@
 // moves.ts — ย้ายการ์ด/คอลัมน์ (K1.4 · พิมพ์เขียว 13-kanban-v2 §5.5 · §11.1–§11.4 · D10/D16)
 //
 // ไฟล์นี้เป็น "ที่เดียว" ที่เขียน `position` ของการ์ด/คอลัมน์เวลาผู้ใช้สั่งย้าย
-// (คีย์ทุกตัวมาจาก `ordering.ts` — ห้ามคิดอัลกอริทึมเองตาม §11.1)
+// (คีย์ทุกตัวมาจาก `ordering.ts` — ห้ามคิดอัลกอริทึมเองตาม §11.1) · ย้ายข้ามบอร์ดอยู่ `move-to-board.ts` ใช้ตัวช่วยชุดเดียวกันจากที่นี่ (K3d)
 //
 // 🔴 กติกาที่ถือไว้ทั้งไฟล์
 //  1. client ส่งได้แค่ **id ของเพื่อนบ้าน** — server อ่าน `position` จริงใน transaction แล้วค่อย gen คีย์
@@ -23,16 +23,16 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { logActivity } from "./activity-log";
 import { prisma } from "./db";
 import { KANBAN_LIMITS } from "./limits";
-import { assertBoardRole, assertColumnRole } from "./members";
+import { assertBoardRole, assertColumnRole, boardRoleOf } from "./members";
 import { cardLink, notifyWatchers } from "./notify";
 import { keyBetween, keysBetween, rebalanceKeys } from "./ordering";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import type { KanbanCtx } from "./types";
 
-type Tx = Prisma.TransactionClient;
+export type Tx = Prisma.TransactionClient;
 
 /** งานย้ายทั้งหมดใช้ tx แบบ interactive — ตั้งเวลาให้เผื่อคิวล็อกตอนหลายคนลากพร้อมกัน */
-const TX_OPTS = { maxWait: 30_000, timeout: 30_000 } as const;
+export const TX_OPTS = { maxWait: 30_000, timeout: 30_000 } as const;
 
 // ───────────────────────── ชนิดของผลลัพธ์ (สัญญา K1.4) ─────────────────────────
 
@@ -52,7 +52,14 @@ export type MoveCardInput = {
 };
 
 export type MoveCardResult =
-  | { ok: true; position: string; placedAt: "between" | "end"; card: KanbanCard }
+  | {
+      ok: true;
+      position: string;
+      placedAt: "between" | "end";
+      card: KanbanCard;
+      /** ที่เดิมก่อนย้าย อ่านหลังได้ล็อก (K3f · ใช้ย้อนกลับ) */
+      from: { columnId: string; position: string | null; completedAt: Date | null };
+    }
   | { ok: false; code: MoveCardFailCode; message: string };
 
 const fail = (code: MoveCardFailCode, message: string): MoveCardResult => ({ ok: false, code, message });
@@ -63,7 +70,7 @@ const fail = (code: MoveCardFailCode, message: string): MoveCardResult => ({ ok:
  * ล็อกแถวคอลัมน์ (จุด serialize ของการย้าย) — เรียง id ก่อนล็อกเสมอ
  * 🔴 ล็อกไม่เรียง = ย้าย A→B พร้อมกับ B→A แล้ว deadlock (Postgres จะ abort ตัวหนึ่งทิ้ง)
  */
-async function lockColumns(tx: Tx, ctx: KanbanCtx, columnIds: readonly string[]): Promise<void> {
+export async function lockColumns(tx: Tx, ctx: KanbanCtx, columnIds: readonly string[]): Promise<void> {
   for (const id of [...new Set(columnIds)].sort()) {
     await tx.$queryRaw`
       SELECT "id" FROM "KanbanColumn"
@@ -74,7 +81,7 @@ async function lockColumns(tx: Tx, ctx: KanbanCtx, columnIds: readonly string[])
 }
 
 /** ล็อกแถวบอร์ด — ใช้ตอนย้าย "คอลัมน์" (ลำดับคอลัมน์เป็นของบอร์ด ไม่ใช่ของคอลัมน์ใดคอลัมน์หนึ่ง) */
-async function lockBoard(tx: Tx, ctx: KanbanCtx, boardId: string): Promise<void> {
+export async function lockBoard(tx: Tx, ctx: KanbanCtx, boardId: string): Promise<void> {
   await tx.$queryRaw`
     SELECT "id" FROM "KanbanBoard"
      WHERE "id" = ${boardId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}
@@ -86,7 +93,7 @@ async function lockBoard(tx: Tx, ctx: KanbanCtx, boardId: string): Promise<void>
  * dual-write `sortOrder` = ลำดับจริงในคอลัมน์ 0..n-1 (D10) — **คำสั่งเดียว**
  * เรียงแบบเดียวกับ `getBoard()` (position ก่อน · แถวที่ยังไม่ backfill อยู่หน้า · แล้ว createdAt)
  */
-async function renumberCardSortOrder(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<void> {
+export async function renumberCardSortOrder(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<void> {
   await tx.$executeRaw`
     WITH ord AS (
       SELECT "id",
@@ -115,7 +122,7 @@ async function renumberColumnSortOrder(tx: Tx, ctx: KanbanCtx, boardId: string):
 }
 
 /** ความยาวคีย์ที่ยาวที่สุดในคอลัมน์ (ตัวชี้ว่าถึงเวลา rebalance หรือยัง) — 1 คำสั่ง ไม่ต้องดึงทุกแถว */
-async function maxKeyLength(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<number> {
+export async function maxKeyLength(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<number> {
   const rows = await tx.$queryRaw<{ len: number | null }[]>`
     SELECT COALESCE(max(length("position")), 0)::int AS len
       FROM "KanbanCard"
@@ -129,7 +136,7 @@ async function maxKeyLength(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<n
  * rewrite คีย์ทั้งคอลัมน์เป็นคีย์สั้นที่สุดที่ห่างเท่ากัน (a0, a1, …) โดย **ลำดับเดิมไม่เปลี่ยน**
  * เขียนกลับด้วย `UPDATE … FROM (VALUES …)` คำสั่งเดียว (คอลัมน์ 300 ใบ = 1 round trip ไม่ใช่ 300)
  */
-async function rebalanceColumnCards(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<Map<string, string>> {
+export async function rebalanceColumnCards(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<Map<string, string>> {
   const rows = await tx.kanbanCard.findMany({
     where: { columnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" },
     orderBy: [{ position: { sort: "asc", nulls: "first" } }, { sortOrder: "asc" }, { createdAt: "asc" }],
@@ -159,7 +166,7 @@ type Neighbors = { prev: string | null; next: string | null; placedAt: "between"
  * - ไม่ส่งเพื่อนบ้าน / เพื่อนบ้านหาย-ถูกเก็บ-ย้ายไปคอลัมน์อื่น → ต่อท้าย (`placedAt:"end"`) ไม่ error (§11.1)
  * 🔴 กันการ์ดที่กำลังย้ายออกจากการคิดเสมอ (ย้ายในคอลัมน์เดิม คีย์ของตัวเองยังอยู่ในคอลัมน์)
  */
-async function resolveNeighbors(
+export async function resolveNeighbors(
   tx: Tx,
   ctx: KanbanCtx,
   columnId: string,
@@ -236,7 +243,11 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
     select: { id: true, boardId: true, status: true, name: true },
   });
   if (!target) return fail("NOT_FOUND", "ไม่พบคอลัมน์ปลายทาง");
-  if (target.boardId !== card.boardId) return fail("CROSS_BOARD", "ย้ายการ์ดข้ามบอร์ดไม่ได้");
+  if (target.boardId !== card.boardId) {
+    // K3r: คอลัมน์ของบอร์ดที่ผู้เรียกมองไม่เห็น = คำตอบเดียวกับคอลัมน์ที่ไม่มีจริง
+    if ((await boardRoleOf(ctx, target.boardId)) === null) return fail("NOT_FOUND", "ไม่พบคอลัมน์ปลายทาง");
+    return fail("CROSS_BOARD", "ย้ายการ์ดข้ามบอร์ดไม่ได้");
+  }
   if (target.status !== "ACTIVE") return fail("NOT_FOUND", "คอลัมน์ปลายทางถูกเก็บเข้าคลังแล้ว");
 
   const result = await prisma.$transaction(async (tx) => {
@@ -245,7 +256,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
     // อ่านซ้ำ "หลังได้ล็อก" — ระหว่างที่รอคิว คนอื่นอาจเก็บการ์ด/คอลัมน์ไปแล้ว
     const fresh = await tx.kanbanCard.findFirst({
       where: { id: card.id, tenantId: ctx.tenantId, systemId: ctx.systemId },
-      select: { id: true, columnId: true, boardId: true, status: true, cardNo: true, title: true, completedAt: true },
+      select: { id: true, columnId: true, boardId: true, status: true, cardNo: true, title: true, completedAt: true, position: true },
     });
     if (!fresh) return fail("NOT_FOUND", "ไม่พบการ์ดนี้");
     if (fresh.status !== "ACTIVE") return fail("CARD_ARCHIVED", "การ์ดนี้ถูกเก็บเข้าคลังไปแล้ว");
@@ -370,7 +381,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
     // rebalance/renumber เขียนทับ position+sortOrder ด้วย SQL ดิบไปแล้ว (Prisma ไม่รู้)
     // → อ่านแถวจริงกลับมาให้ผู้เรียกเสมอ ไม่ส่งค่าที่ค้างอยู่ใน `updated` กลับไปหลอกจอ
     const finalCard = await tx.kanbanCard.findFirstOrThrow({ where: { id: fresh.id } });
-    return { ok: true as const, position: finalCard.position ?? position, placedAt: nb.placedAt, card: finalCard };
+    return { ok: true as const, position: finalCard.position ?? position, placedAt: nb.placedAt, card: finalCard, from: { columnId: fresh.columnId, position: fresh.position, completedAt: fresh.completedAt } };
   }, TX_OPTS);
 
   // K1.14 — สัญญาณ "บอร์ดนี้มีของใหม่" ยิง **หลัง commit** เท่านั้น และไม่บล็อกผลลัพธ์ที่ผู้ใช้รอ
@@ -620,6 +631,9 @@ export async function moveAllCards(
 ): Promise<{ moved: number }> {
   const { boardId } = await assertColumnRole(ctx, input.fromColumnId, "EDITOR");
   if (input.fromColumnId === input.toColumnId) return { moved: 0 };
+  // K3r: ปลายทางบนบอร์ดที่ผู้เรียกมองไม่เห็น = คำตอบเดียวกับคอลัมน์ที่ไม่มีจริง (ตรวจนอกธุรกรรม)
+  const to = await prisma.kanbanColumn.findFirst({ where: { id: input.toColumnId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { boardId: true } });
+  if (to && to.boardId !== boardId && (await boardRoleOf(ctx, to.boardId)) === null) throw new Error("ไม่พบคอลัมน์ปลายทาง");
 
   const result = await prisma.$transaction(async (tx) => {
     await lockColumns(tx, ctx, [input.fromColumnId, input.toColumnId]);

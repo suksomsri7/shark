@@ -24,6 +24,7 @@ import { canReadMember, coversUnit, isUnitScoped, type MemberActor } from "./acc
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { loadVisibleMember, type MemberCtx } from "./profile";
 import { STAFF_ONLY_MODULES } from "./activity";
+import { maskContactText } from "./contact-mask";
 import {
   HISTORY_KINDS,
   channelDisplayName,
@@ -696,16 +697,19 @@ export async function listHistory(ctx: MemberCtx, actor: MemberActor, customerId
 
   const items: HistoryItem[] = page.map((r) => {
     const { title, badge } = titleOf(r);
+    // เห็นคนนี้เพราะสวิตช์ "เห็นทุกสาขา" ⇒ ข้อความปิดบังเบอร์/อีเมล · `data` ดิบไม่ออก เหลือโค้ดที่ทางแอปใช้ปิดโค้ดในข้อความ (`api/app-profile.ts`)
+    const text = (s: string) => (member.own ? s : maskContactText(s));
+    const code = r.module === "voucher" || r.module === "giftcard" ? { code: r.data?.code, number: r.data?.number } : null;
     return {
       id: r.id,
       at: r.at,
       kind: kindOf(r),
       module: r.module,
       type: r.type,
-      title: title || historyKindDef(kindOf(r)).label,
-      summary: detailOf(r, title),
+      title: text(title || historyKindDef(kindOf(r)).label),
+      summary: text(detailOf(r, title)),
       badge,
-      data: r.data,
+      data: member.own ? r.data : code,
       ref: r.refType && r.refId ? { type: r.refType, id: r.refId, href: r.href ?? hrefs.get(r.id) ?? null } : null,
       unit: r.unitId ? (unitOf.get(r.unitId) ?? null) : null,
       actor: r.actorUserId ? (userOf.get(r.actorUserId) ?? null) : null,

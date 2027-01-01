@@ -90,6 +90,11 @@ try {
   await members.addMember(ctxOf(owner), bPatong.id, pook.userId, "ADMIN");
   await members.setMemberRole(ctxOf(pook), bPatong.id, thana.userId, "VIEWER");
   chk("K1.3-S3.6", "ADMIN (pook) เปลี่ยนบทบาท thana → VIEWER", (await P.kanbanBoardMember.findFirst({ where: { boardId: bPatong.id, userId: thana.userId } }))?.role === "VIEWER", "VIEWER", "ไม่ใช่");
+  // ผู้สร้างบอร์ดเป็นผู้ดูแลในรายชื่อด้วย (K3d) → ถอดแถวนั้นออกก่อน ให้ pook เป็น ADMIN ที่ประกาศคนสุดท้ายจริง
+  const creatorAdmin = (await P.kanbanBoardMember.count({ where: { boardId: bPatong.id, userId: owner.userId, role: "ADMIN" } })) === 1;
+  chk("K1.3-S3.6b", "ผู้สร้างบอร์ด (เจ้าของร้าน) อยู่ในรายชื่อเป็น ADMIN", creatorAdmin, "ADMIN", "ไม่มีแถว");
+  if (creatorAdmin) await members.removeMember(ctxOf(pook), bPatong.id, owner.userId);
+  chk("K1.3-S3.6c", "ADMIN (pook) ถอดแถวผู้สร้างได้ · เจ้าของร้านยังเปิดบอร์ดได้จากบทบาทร้าน", (await P.kanbanBoardMember.count({ where: { boardId: bPatong.id, userId: owner.userId } })) === 0 && (await members.boardRoleOf(ctxOf(owner), bPatong.id).catch(() => null)) != null, "ถอดได้ + ยังเข้าได้", "ไม่ตรง");
   const eLastAdmin = await fails(() => members.removeMember(ctxOf(pook), bPatong.id, pook.userId));
   chk("K1.3-S3.7", "ถอด ADMIN ที่ประกาศคนสุดท้ายออก → error ไทย (ต้องตั้ง ADMIN ใหม่ก่อน)", !!eLastAdmin && /[ก-๙]/.test(String(eLastAdmin?.message ?? eLastAdmin)) && (await P.kanbanBoardMember.count({ where: { boardId: bPatong.id, userId: pook.userId } })) === 1, "error", String(eLastAdmin?.message ?? eLastAdmin).slice(0, 80));
   await members.removeMember(ctxOf(owner), bPatong.id, thana.userId);

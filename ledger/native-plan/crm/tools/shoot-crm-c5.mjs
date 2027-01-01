@@ -13,11 +13,17 @@ import { SCENES as C5 } from "./c5-flows.mjs";
 import { SCENES as R1 } from "./r1-flows.mjs";
 import { SCENES as R2 } from "./r2-flows.mjs";
 import { SCENES as M } from "./m-flows.mjs";
+import { SCENES as B0, answerB } from "./b-flows.mjs";
+import { SCENES as BR1 } from "./br1-flows.mjs"; // SCENES=br1 = ฉากรอบแก้ R1 ของ C5 ส่วน ข (ผู้ทดสอบ)
+import { SCENES as BR2 } from "./br2-flows.mjs"; // SCENES=br2 = ฉากรอบแก้ R2
+import { SCENES as C6 } from "./c6-flows.mjs"; // SCENES=c6 = ฉากของ C6 เก็บงานฝั่งจอ
+const B = process.env.SCENES === "c6" ? C6 : process.env.SCENES === "br2" ? BR2 : process.env.SCENES === "br1" ? BR1 : B0; // SCENES=b = C5 ส่วน ข · โลกที่มี w.b ตอบด้วย answerB (รุ่นใหม่/รุ่นเก่าแบบเข้มงวด)
+const ISB = ["b", "br1", "br2", "c6"].includes(process.env.SCENES);
 // SCENES=r1 = ฉากรอบ R1 เท่านั้น · SCENES=all = ทั้งสองชุด · ปริยาย = ชุด C5 เดิม
-const SCENES = process.env.SCENES === "m" ? M : process.env.SCENES === "r2" ? R2 : process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : process.env.SCENES === "all2" ? [...C5, ...R1, ...R2] : C5;
+const SCENES = ISB ? B : process.env.SCENES === "m" ? M : process.env.SCENES === "r2" ? R2 : process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : process.env.SCENES === "all2" ? [...C5, ...R1, ...R2] : C5;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = resolve(process.env.QC_OUT ?? join(HERE, "../c5-shots"));
+const OUT = resolve(process.env.QC_OUT ?? join(HERE, process.env.SCENES === "c6" ? "../c6-shots" : ISB ? "../c5b-shots" : "../c5-shots"));
 const MOCK = join(HERE, "../mockups/png");
 const DIST = resolve(process.env.QC_DIST ?? "/tmp/crm-c5/dist");
 const PORT = Number(process.env.QC_PORT ?? 4796);
@@ -128,6 +134,7 @@ function answer(w, spec, m, r, q, b) {
       return { docId: doc.id, created: true };
     }
   }
+  if (m === "GET" && r === "/activities" && w.c6notes && q.get("scope") === "mine" && q.get("type") === "NOTE") return { items: w.acts.filter((a) => a.type === "NOTE" && a.dealId === q.get("dealId") && a.ownerName === "ธนา"), nextCursor: null }; // C6: โน้ตของเราเองในดีล (ตามที่แอปถามก่อนส่งซ้ำ)
   if (m === "GET" && r === "/activities") {
     if (q.get("scope") === "mine") return { items: q.get("status") === "overdue" ? [act("o1", "CALL", "โทรตามใบเสนอราคา", "2024-12-20T09:00:00+07:00", { contactName: "คุณศิริพร", dealTitle: "คอร์ส Open Water", dueAt: T("2024-12-23T10:00:00+07:00") })] : [["o2", "CALL", "โทรยืนยันจำนวนคน", "14:00"], ["o3", "TASK", "ส่งใบเสนอราคาเรือเหมาลำ", "16:00"], ["o4", "MEETING", "นัดพบที่ร้าน ดูอุปกรณ์", "17:30"]].map(([id, ty, ti, hm]) => act(id, ty, ti, "2024-12-24T09:00:00+07:00", { dueAt: T(`2024-12-25T${hm}:00+07:00`) })), nextCursor: null };
     if (q.get("status")) return { items: q.get("status") === "pending" && q.get("dealId") === "d1" ? [act("k1", "CALL", "โทรยืนยันจำนวนคน", "2024-12-24T09:00:00+07:00", { dueAt: T("2024-12-25T14:00:00+07:00") })] : [], nextCursor: null };
@@ -170,7 +177,7 @@ try {
       const m = req.method(), p = u.pathname, q = u.searchParams;
       if (m === "OPTIONS") return void req.respond({ status: 204, headers: cors, body: "" });
       if (p === "/api/mobile/me") return j(200, { user: { id: "u1", email: "qc@example.com", name: "ธนา", phone: "0800000000" }, memberships: [{ tenantId: "t1", name: "SHARK DIVE", role: spec.role ?? "OWNER", logoUrl: null, businessType: null, branding: null }] });
-      if (p === "/api/mobile/secretary/systems") return j(200, { items: [{ key: "s-crm1", kind: "system", code: "CRM", href: "/app/sys/crm1", label: spec.label ?? "ขายทริปและคอร์ส", badge: 0 }] });
+      if (p === "/api/mobile/secretary/systems") return j(200, { items: spec.noSystems ? [] : [{ key: "s-crm1", kind: "system", code: "CRM", href: "/app/sys/crm1", label: spec.label ?? "ขายทริปและคอร์ส", badge: 0 }] });
       if (!p.startsWith("/api/mobile/v1/crm")) return j(404, { error: { code: "not_found" } });
       const r = p.slice("/api/mobile/v1/crm".length), key = req.headers()["idempotency-key"] ?? null, line = `${m} ${r}${decodeURIComponent(u.search)}`;
       const b = m === "GET" ? null : JSON.parse(req.postData() ?? "null");
@@ -184,12 +191,13 @@ try {
       if (rule?.how === "err") { ent.out = rule.status; return j(rule.status, { error: { code: rule.code ?? "internal", message_th: rule.th ?? "ขัดข้อง", message_en: rule.en ?? "error" } }); }
       const run = () => {
         if (key && w.keys.has(key)) { ent.replay = true; return w.keys.get(key); }
-        const a = answer(w, spec, m, r, q, b);
+        const base = () => answer(w, spec, m, r, q, b), a = w.b ? answerB({ w, m, r, q, b, Err, compute, base }) : base();
         const v = a === null ? { status: 404, body: { error: { code: "not_found" } } } : a instanceof Err ? { status: a.status, body: a.body } : { status: 200, body: { data: a } };
         if (a === null) st.unmocked.push(line);
-        if (key) w.keys.set(key, v);
+        if (key && !(w.b && v.body.error?.code === "state_conflict")) w.keys.set(key, v); // state_conflict ไม่ถูกจำ (สัญญา C2b)
         return v;
       };
+      if (rule?.how === "hold" && rule.status) return void st.held.push(() => { ent.out = rule.status; j(rule.status, { error: { code: rule.code ?? "internal", message_th: rule.th ?? "ขัดข้อง", message_en: rule.en ?? "error" } }); }); // hold + status = ค้างไว้แล้วตอบข้อผิดพลาดตอนปล่อย (ไม่ทำคำสั่ง)
       if (rule?.how === "hold") { const v = rule.early ? run() : null; return void st.held.push(() => { const k = v ?? run(); ent.out = k.status; j(k.status, clone(k.body)); }); }
       const v = clone(run()); ent.out = v.status;
       if (rule?.how === "lost") return drop();
@@ -237,12 +245,12 @@ try {
     try { await h.goto(spec.route); if (spec.ready !== null) await h.wait(spec.ready); await sleep(spec.settle ?? 1500); await spec.run(h); } catch (e) { h.ck("ฉากจบโดยไม่ล้ม", false, String(e.message).slice(0, 260)); await page.screenshot({ path: `/tmp/crm-c5/fail-${spec.name}.png` }).catch(() => {}); }
     if (st.errors.length) h.ck("ไม่มี pageerror", false, st.errors);
     results.push({ scene: spec.name, checks: st.checks, shots: st.shots, writes: st.bodies.map(({ m, r, key, body, out, replay }) => ({ r: `${m} ${r}`, key, body, out, replay })), unmocked: [...new Set(st.unmocked)] });
-    if (spec.mock) for (const [mock, shot] of spec.mock) { const a = join(MOCK, `${mock}.png`), b = join(OUT, `${shot}.png`); if (existsSync(a) && existsSync(b)) execFileSync("convert", [a, "-background", "gray50", "-gravity", "east", "-splice", "8x0", b, "+append", join(OUT, `pair-${mock}.png`)]); }
+    if (spec.mock) for (const [mock, shot] of spec.mock) { const a = join(MOCK, `${mock}.png`), b = join(OUT, `${shot}.png`); if (existsSync(a) && existsSync(b)) execFileSync("convert", [a, "-background", "gray50", "-gravity", "east", "-splice", "8x0", b, "+append", join(OUT, `${ISB ? "b-" : ""}pair-${mock}.png`)]); }
     await page.close();
   }
 } finally {
   await browser.close(); server.close();
-  const f = join(OUT, "c5-mock.json"), old = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : [];
+  const f = join(OUT, ISB ? "b-mock.json" : "c5-mock.json"), old = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : [];
   const names = new Set(results.map((x) => x.scene)), all = [...old.filter((x) => !names.has(x.scene)), ...results];
   writeFileSync(f, JSON.stringify(all, null, 1));
   const n = (l) => l.flatMap((x) => x.checks);

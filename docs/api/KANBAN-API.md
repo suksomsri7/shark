@@ -1,7 +1,7 @@
 # Lekaa Task Board API
 
 Machine readable contract: `/api/v1/kanban/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 126 operations.
+Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 139 operations.
 Generated from the operation registry by `scripts/gen-kanban-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -102,11 +102,27 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 43 of the 126 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 47 of the 139 operations.
+
+#### `boards.access.preview`
+
+**GET /boards/{id}/access-preview** - What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing; without a parameter it compares the board with itself, so nobody loses or gains it. Requires the ADMIN role on that board and the permission kanban.board.member.manage. · scope: `kanban.board.read` · read
+
+Path parameters: `id` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `visibility` | enum("PRIVATE", "TENANT") | no | The visibility to try. |
+| `unitId` | string | no | The branch to try. `none` = whole company. · max length 40 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/access-preview" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
 
 #### `boards.activity`
 
-**GET /boards/{id}/activity** - History of everything that happened on a board, newest first. · scope: `kanban.board.read` · read
+**GET /boards/{id}/activity** - History of everything that happened on a board, newest first. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -135,9 +151,24 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/archive" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `boards.assignees.list`
+
+**GET /boards/{id}/assignees** - List the people a card on this board can be assigned to: every staff member who has joined the shop, invited to the board or not. Returns the user id and display name only, never an e-mail or phone number. · scope: `kanban.board.read` · read
+
+Path parameters: `id` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `q` | string | no | Part of the person's name. Leave out to get everyone. · max length 120 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/assignees" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `automation.rules.dryRun`
 
-**POST /boards/{id}/automation/rules/dry-run** - Preview which existing cards a not-yet-saved rule would match, and what it would do to them. Nothing is written. · scope: `kanban.automation.manage` · read
+**POST /boards/{id}/automation/rules/dry-run** - Preview which existing cards a not-yet-saved rule would match, and what it would do to them. Nothing is written. 409 when its board is archived. · scope: `kanban.automation.manage` · read
 
 Path parameters: `id` (required).
 
@@ -161,7 +192,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/automation/rules/
 
 #### `automation.rules.list`
 
-**GET /boards/{id}/automation/rules** - List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. · scope: `kanban.board.read` · read · AI tool: `kanban_list_rules`
+**GET /boards/{id}/automation/rules** - List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. Webhook addresses are cut down to their domain unless the caller has the ADMIN role on the board and the automation.manage permission (a key needs both kanban.board.member.manage and kanban.automation.manage); assistant tools always get the domain only. · scope: `kanban.board.read` · read · AI tool: `kanban_list_rules`
 
 Path parameters: `id` (required).
 
@@ -174,7 +205,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/automation/rules" 
 
 #### `automation.runs.list`
 
-**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
+**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
 
 Path parameters: `id` (required).
 
@@ -190,7 +221,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/automation/runs" \
 
 #### `boards.calendar`
 
-**GET /boards/{id}/calendar** - Cards of a board grouped by due day inside a window, plus the tray of cards with no due date — the same data as the Calendar view of the app. · scope: `kanban.board.read` · read
+**GET /boards/{id}/calendar** - Cards of a board grouped by due day inside a window, plus the tray of cards with no due date — the same data as the Calendar view of the app. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -204,7 +235,7 @@ Path parameters: `id` (required).
 | `column` | string | no | Column id — only cards currently in that column. · max length 40 |
 | `from` | string | yes | Start of the window (inclusive). · format date-time |
 | `to` | string | yes | End of the window (exclusive). · format date-time |
-| `includeExternal` | enum("true", "false") | no | Mix in read-only events from the shop's other calendars (leave, bookings, meetings). Default false. |
+| `includeExternal` | enum("true", "false") | no | Mix in read-only events from the shop's other calendars, limited to what the caller may see: bookings and hotel stays (with the customer's name) need calendar.event.read, leave needs hr.leave.read; the rest is left out without an error. The window may then be at most 62 days and `to` must not be before `from` (422 otherwise). Default false. |
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/calendar?from=example%20from&to=example%20to" \
@@ -226,7 +257,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/card-templates" \
 
 #### `cards.list`
 
-**GET /boards/{id}/cards** - List the cards of one board, with column, assignee, status and text filters. · scope: `kanban.board.read` · read · AI tool: `kanban_list_cards` · `Accept: text/csv` supported
+**GET /boards/{id}/cards** - List the cards of one board, with column, assignee, status and text filters. Read through an assistant tool, cards opened from HR records come last, and only while the list has 20 rows or fewer. 409 when its board is archived. · scope: `kanban.board.read` · read · AI tool: `kanban_list_cards` · `Accept: text/csv` supported
 
 Path parameters: `id` (required).
 
@@ -271,7 +302,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/email" \
 
 #### `boards.export.csv`
 
-**GET /boards/{id}/export** - Every card of a board that matches the filters as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Table view. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. There is no row limit, so use the filters on very large boards. Contains the names of the people responsible. · scope: `kanban.board.read` · read · `Accept: text/csv` supported
+**GET /boards/{id}/export** - Every card of a board that matches the filters as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Table view. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. There is no row limit, so use the filters on very large boards. Contains the names of the people responsible. 409 when its board is archived. · scope: `kanban.board.read` · read · `Accept: text/csv` supported
 
 Path parameters: `id` (required).
 
@@ -317,7 +348,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/labels" \
 
 #### `boards.members.list`
 
-**GET /boards/{id}/members** - List the people explicitly invited to this board and their board role. · scope: `kanban.board.read` · read
+**GET /boards/{id}/members** - List the people explicitly invited to this board and their board role. People need the ADMIN role on the board; an API key may read it with any scope. `email` is only sent to an API key that may manage board members, never to the app or through an assistant tool. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -330,7 +361,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/members" \
 
 #### `boards.summary`
 
-**GET /boards/{id}/summary** - Counts for one board: cards per column, how many are done, overdue or unassigned. · scope: `kanban.board.read` · read · AI tool: `kanban_board_summary`
+**GET /boards/{id}/summary** - Counts for one board. `cardCount`, `doneCount`, `unassignedCount` and `columns[].cardCount` count every active card, mirrors and completed ones included. `openCount`, `overdueCount`, `unassignedOpenCount` and `columns[].openCount` count cards that are not completed, without mirrors (they are counted on their source board), so they match GET /boards and GET /overview. `throughput` = cards created and completed per week (Monday to Sunday, Thai time; oldest first, this week last), archived cards included, mirrors not. Read through an assistant tool, cards opened from HR records are not counted. 409 when its board is archived. · scope: `kanban.board.read` · read · AI tool: `kanban_board_summary`
 
 Path parameters: `id` (required).
 
@@ -343,7 +374,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/summary" \
 
 #### `boards.table`
 
-**GET /boards/{id}/table** - Spreadsheet-shaped view of a board's cards: one row per card, with filters, grouping, sorting and paging — the same data as the Table view of the app. · scope: `kanban.board.read` · read
+**GET /boards/{id}/table** - Spreadsheet-shaped view of a board's cards: one row per card, with filters, grouping, sorting and paging — the same data as the Table view of the app. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -367,7 +398,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/table" \
 
 #### `boards.timeline`
 
-**GET /boards/{id}/timeline** - Cards of a board as bars from start date to due date, grouped into rows, plus how many cards have no due date - the same data as the Timeline view of the app. The window starts on the Monday (Thai time) of the given day and covers 14, 42 or 91 days. · scope: `kanban.board.read` · read
+**GET /boards/{id}/timeline** - Cards of a board as bars from start date to due date, grouped into rows, plus how many cards have no due date - the same data as the Timeline view of the app. The window starts on the Monday (Thai time) of the given day and covers 14, 42 or 91 days. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -403,7 +434,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/views" \
 
 #### `boards.get`
 
-**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role this key has on it. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
+**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of comments, moves and archiving on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. While the board is archived (`status`) its cards cannot be read or changed until it is restored: the columns come without cards (`cardCount` still counts them) and the card and column buttons are false. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
 
 Path parameters: `id` (required).
 
@@ -414,9 +445,20 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `boards.archivedList`
+
+**GET /boards/archived** - Archived boards the caller may restore with POST /boards/{id}/restore, last archived first: name, when and by whom it was archived (`archivedByName`; null when not recorded) and how many active cards it holds. Boards the caller can see but is not an ADMIN of are left out. Needs the permission kanban.board.delete. For the archived cards and columns of one board use GET /boards/{id}/archive. Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.board.read` · read · AI tool: `kanban_list_archived_boards`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/archived" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `boards.list`
 
-**GET /boards** - List every board of this task board system with its card count. · scope: `kanban.board.read` · read · AI tool: `kanban_list_boards`
+**GET /boards** - List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and what the caller can do with it (`viewerCan`: `createCard`, `archiveBoard`, `restoreBoard`; null when the caller is not known). Next to `data`, the answer has `viewerCan.createBoard`: whether the caller may create boards here (not sent through assistant tools). Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.board.read` · read · AI tool: `kanban_list_boards`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -445,7 +487,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/calendar" \
 
 #### `cards.activity`
 
-**GET /cards/{id}/activity** - History of one card, newest first. · scope: `kanban.board.read` · read
+**GET /cards/{id}/activity** - History of one card, newest first. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -461,7 +503,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/activity" \
 
 #### `attachments.list`
 
-**GET /cards/{id}/attachments** - List the files attached to a card, oldest first, with a public URL for each one. · scope: `kanban.board.read` · read
+**GET /cards/{id}/attachments** - List the files attached to a card, oldest first, with a public URL for each one. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -474,7 +516,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/attachments" \
 
 #### `comments.list`
 
-**GET /cards/{id}/comments** - Read every comment on a card, oldest first. Deleted comments are not returned. · scope: `kanban.board.read` · read
+**GET /cards/{id}/comments** - Read every comment on a card, oldest first. Deleted comments are not returned. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -487,7 +529,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/comments" \
 
 #### `cards.detail`
 
-**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, recent comments and the Lekaa records the card is linked to. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
+**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. 409 when its board is archived. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
 
 Path parameters: `id` (required).
 
@@ -500,7 +542,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/detail" \
 
 #### `cards.links.list`
 
-**GET /cards/{id}/links** - List everything this card is linked to (contact, chat, accounting document, approval request, external URL and so on). Rows the caller may not open are still returned, but without any detail: canView is false, title says the Thai equivalent of 'no access', and href is null. · scope: `kanban.board.read` · read
+**GET /cards/{id}/links** - List everything this card is linked to (contact, chat, accounting document, approval request, external URL and so on). Rows the caller may not open are still returned, but without any detail: canView is false, title says the Thai equivalent of 'no access', and href is null. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -513,7 +555,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/links" \
 
 #### `cards.get`
 
-**GET /cards/{id}** - Read one card with its description, checklists, comments and attachments. · scope: `kanban.board.read` · read
+**GET /cards/{id}** - Read one card with its description, checklists, comments and attachments. `role` and `viewerCan` have the same meaning as in GET /cards/{id}/detail. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -537,11 +579,11 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/inbox" \
 
 #### `my-tasks`
 
-**GET /my-tasks** - The task inbox of one user: cards grouped by due date, checklist items assigned to them and the weekly counters. · scope: `kanban.board.read` · read · AI tool: `kanban_my_tasks`
+**GET /my-tasks** - The task inbox of one user: open cards grouped by due date, checklist items assigned to them, cards they watch and the weekly counters. At most 300 open cards, the soonest due first; `truncated` is true when there are more. Every card row has its `id` and `viewerCan` (whether the caller can complete it and edit it; null when the caller is not known). · scope: `kanban.board.read` · read · AI tool: `kanban_my_tasks`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `userId` | string | no | Whose tasks to read. Only a key with `kanban.board.member.manage` may ask about someone else; other keys read the tasks of the user who created the key. · max length 40 |
+| `userId` | string | no | Whose tasks to read. Only a key with `kanban.board.member.manage` may ask about someone else; other keys read the tasks of the user who created the key. An assistant acting for a person may ask about a colleague and gets only the cards on boards that person can see, without the colleague's watch list. · max length 40 |
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/kanban/my-tasks" \
@@ -550,7 +592,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/my-tasks" \
 
 #### `overview`
 
-**GET /overview** - Open cards of every board the caller can see in one table, with filters, grouping, sorting and paging, plus four totals (open, overdue, due today, due this week). The totals always cover every visible board and ignore the filters. Completed cards and mirrors are not included. · scope: `kanban.board.read` · read
+**GET /overview** - Open cards of every board the caller can see in one table, with filters, grouping, sorting and paging, plus four totals (open, overdue, due today, due this week). `totals` always cover every visible board and ignore the filters; `filteredTotals` are the same four numbers for the cards that match the filters, across all pages. Completed cards and mirrors are not included. Called as a tool, cards the system opened from HR (leave, employment, HR approvals) are left out of the rows and of every number (`hrCardsExcluded: true`). · scope: `kanban.board.read` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -611,7 +653,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/reports/export?kind=overdue" 
 
 #### `reports.overdue`
 
-**GET /reports/overdue** - Cards that are past their due date and not yet completed, across every board this key can see (or one board), oldest overdue first. · scope: `kanban.report.view` · read · AI tool: `kanban_overdue_report`
+**GET /reports/overdue** - Cards that are past their due date and not yet completed, across every board this key can see (or one board), oldest overdue first. Read through an assistant tool, `total` leaves out cards opened from HR records and those rows, if the caller may see them, come last. · scope: `kanban.report.view` · read · AI tool: `kanban_overdue_report`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -638,7 +680,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/reports/throughput" \
 
 #### `reports.workload`
 
-**GET /reports/workload** - Per-person load across every board this key can see (or one board): open cards, overdue, due this week, and completed in the last 30 days. · scope: `kanban.report.view` · read · AI tool: `kanban_workload_report`
+**GET /reports/workload** - Per-person load across every board this key can see (or one board): open cards, overdue, due this week, and completed in the last 30 days. Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.report.view` · read · AI tool: `kanban_workload_report`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -651,16 +693,18 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/reports/workload" \
 
 #### `search`
 
-**GET /search** - Search cards across every board this key can see, with the same filters as the app. · scope: `kanban.board.read` · read · AI tool: `kanban_search_cards`
+**GET /search** - Search cards across every board this key can see, with the same filters as the app. `total` counts every match; `truncated` is true when more cards match than this page holds (continue with `nextCursor`, keeping the same filters and sort). Read through an assistant tool, matching cards opened from HR records (leave, employment, HR approvals) are not in `data` or any number; the first page lists up to 20 of them in `hrCards` when the caller may see them. · scope: `kanban.board.read` · read · AI tool: `kanban_search_cards`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `q` | string | no | Free text on the card title. · max length 200 |
 | `assignee` | string | no | User id, or the literal `me` for the user who created this key. · max length 40 |
 | `label` | string | no | Label name. · max length 60 |
-| `due` | enum("overdue", "today", "week", "none") | no | Due bucket. |
+| `due` | enum("overdue", "today", "week", "this_week", "none") | no | Due bucket. today and week do not overlap: week is the rest of the week after today. this_week is today plus the rest of the week up to Sunday, without overdue cards. |
 | `status` | enum("open", "done") | no | open = not completed, done = completed. |
 | `board` | string | no | Only boards whose name contains this text. · max length 120 |
+| `boardId` | string | no | Only this board. A board the caller cannot see gives an empty list. · max length 40 |
+| `sort` | enum("created", "due") | no | created (default) = oldest card first. due = what needs attention first: overdue, then the soonest due date, then cards without a due date, then completed cards. |
 | `take` | integer | no | How many cards to return. Default 20. · min 1 · max 100 |
 | `cursor` | string | no | `nextCursor` of the previous page. · max length 400 |
 
@@ -713,6 +757,17 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/templates" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `units.list`
+
+**GET /units** - Branches (business units) a new board can belong to: the active ones of this shop, id and name only. Use an id as `unitId` in POST /boards. Managers of that branch can then edit the board. · scope: `kanban.board.create` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/units" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `views.system.list`
 
 **GET /views** - Saved views of the cross-board overview: the whole team's first, then the caller's own private ones. Rename or delete one with PATCH or DELETE /views/{id}. · scope: `kanban.board.read` · read
@@ -737,11 +792,11 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/watching" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 75 of the 126 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 84 of the 139 operations.
 
 #### `attachments.delete`
 
-**DELETE /attachments/{id}** - Remove one attachment from a card. If it was the card cover, the cover is cleared too. · scope: `kanban.card.attach` · write
+**DELETE /attachments/{id}** - Remove one attachment from a card. If it was the card cover, the cover is cleared too. 409 when its board is archived. · scope: `kanban.card.attach` · write
 
 Path parameters: `id` (required).
 
@@ -755,7 +810,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/attachments/123" \
 
 #### `automation.buttons.run`
 
-**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. · scope: `kanban.card.update` · write
+**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. When the board or column of a card to create is archived or gone, the button answers 422 before the first step and does nothing: this card is not moved, finished or archived. A notification nobody can receive because they cannot open this board is passed over and listed in `skipped` (`step` counts from 1, with the reason in Thai); the other steps still run. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -857,19 +912,20 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/card-templates/ord
 
 #### `cards.bulk`
 
-**POST /boards/{id}/cards/bulk** - Change many cards of one board at once: move, assign, label or set the due date. Everything is checked before anything is written: if one card cannot take the change (target column without room under its WIP limit, start date after the new due date, archived card in a move, people or labels of a mirror card), the whole call is rejected, nothing changes and `details` lists the cards. `skipped` is only for cards that someone else changed while the call was running; read such a card again before retrying, because part of the change may already be on it. · scope: `kanban.card.update` · write
+**POST /boards/{id}/cards/bulk** - Change many cards of one board at once: move, assign, label or set the due date. Everything is checked before anything is written: if one card cannot take the change (target column without room under its WIP limit, start date after the new due date, archived card in a move, people or labels of a mirror card), the whole call is rejected, nothing changes and `details` lists the cards. `skipped` is only for cards that someone else changed while the call was running; read such a card again before retrying, because part of the change may already be on it (`partial: true`). Set `skipProblems` to change the cards that can take it and list the others in `skipped`. `undoToken` for POST /undo (5 minutes, single use; null when nothing changed or the key has no owning user) takes the whole call back in one request: column, place, people, labels, due date with its reminder and the old completion time. Cards that were changed again since are left alone. Automation rules and notifications run per card, exactly as if each card had been changed by hand. The server works for about 45 seconds: cards it did not reach are listed in `remaining`, untouched; send them again in a new call with a new Idempotency-Key (each call has its own `undoToken`, so keep them all). If a call is cut off without an answer, repeat it with the same key first: idempotency_in_progress means it is still running, idempotency_outcome_unknown means part of the cards may be done - read the board, then send only the cards that still need the change with a new key. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `cardIds` | array of string | yes | Cards to change, all on this board. Up to 200. One id that is not on the board rejects the whole call. · max 200 items |
+| `cardIds` | array of string | yes | Cards to change, all on this board. Up to 200. One id that is not on the board rejects the whole call, unless skipProblems is true. · max 200 items |
 | `toColumnId` | string | no | Move every card to this column of the same board. A key also needs the scope kanban.card.move. · min length 1 · max length 40 |
 | `addAssigneeUserIds` | array of string | no | People to add to every card. · max 20 items |
 | `removeAssigneeUserIds` | array of string | no | People to take off every card. · max 20 items |
 | `addLabelIds` | array of string | no | Labels of this board to add to every card. · max 20 items |
 | `removeLabelIds` | array of string | no | Labels to take off every card. · max 20 items |
 | `dueAt` | string or null | no | Due date and time for every card. null clears it. · format date-time |
+| `skipProblems` | boolean | no | false (default): one card that cannot take the change rejects the whole call. true: such cards are left alone and listed in `skipped` with the reason, the rest are changed. A card that is not on this board, whatever the cause, is reported the same way. |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards/bulk" \
@@ -881,7 +937,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards/bulk" \
 
 #### `cards.create`
 
-**POST /boards/{id}/cards** - Create a card in a column of this board. · scope: `kanban.card.create` · write · AI tool: `kanban_create_card`
+**POST /boards/{id}/cards** - Create a card in a column of this board. 409 when the board is archived. · scope: `kanban.card.create` · write · AI tool: `kanban_create_card`
 
 Path parameters: `id` (required).
 
@@ -905,7 +961,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards" \
 
 #### `columns.create`
 
-**POST /boards/{id}/columns** - Add a column to the end of a board. · scope: `kanban.column.create` · write
+**POST /boards/{id}/columns** - Add a column to the end of a board. 409 when its board is archived. · scope: `kanban.column.create` · write
 
 Path parameters: `id` (required).
 
@@ -976,7 +1032,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/fields" \
 
 #### `labels.create`
 
-**POST /boards/{id}/labels** - Create a label on a board. Labels belong to one board, not to the whole shop. · scope: `kanban.label.manage` · write
+**POST /boards/{id}/labels** - Create a label on a board. Labels belong to one board, not to the whole shop. `undoToken` for POST /undo (5 minutes, single use; null when the key has no owning user) removes the label again while no card carries it and nobody changed it; it only needs the EDITOR role. · scope: `kanban.label.manage` · write
 
 Path parameters: `id` (required).
 
@@ -1013,7 +1069,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/boards/123/members/123" \
 
 #### `boards.members.add`
 
-**POST /boards/{id}/members** - Invite a staff member to a board (or change the role of someone already invited). · scope: `kanban.board.member.manage` · write
+**POST /boards/{id}/members** - Invite a staff member who has joined the shop to a board. Inviting someone who is already on it changes their role; the last declared ADMIN cannot be demoted this way. · scope: `kanban.board.member.manage` · write
 
 Path parameters: `id` (required).
 
@@ -1032,7 +1088,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/members" \
 
 #### `boards.restore`
 
-**POST /boards/{id}/restore** - Bring an archived board back into the app. · scope: `kanban.board.delete` · write
+**POST /boards/{id}/restore** - Bring an archived board back into the app, with its columns, cards and members. Who may restore it = who may archive it: the ADMIN role on that board (the shop owner always has it). A board that is not archived is left as it is (`changed` = false). · scope: `kanban.board.delete` · write · AI tool: `kanban_restore_board`
 
 Path parameters: `id` (required).
 
@@ -1046,7 +1102,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/restore" \
 
 #### `boards.saveAsTemplate`
 
-**POST /boards/{id}/save-as-template** - Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage. · scope: `kanban.board.read` · write
+**POST /boards/{id}/save-as-template** - Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Cards that come from HR records (leave, employees, HR approvals), copies and mirrors included, are left out too, because everyone who can read task boards can read the template. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1135,7 +1191,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/boards/123/watch" \
 
 #### `boards.watch`
 
-**PUT /boards/{id}/watch** - Start watching a board: get notified of activity on every card in it. Watching again is a no-op. · scope: `kanban.board.read` · write
+**PUT /boards/{id}/watch** - Start watching a board: get notified of new comments, moves and archiving of every card in it. Due date reminders are not included, and these cards are not in the work summary e-mail either: both go to the people responsible for a card and to those who watch that card itself. Watching again is a no-op. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1149,7 +1205,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/watch" \
 
 #### `boards.update`
 
-**PATCH /boards/{id}** - Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board. · scope: `kanban.board.rename` · write
+**PATCH /boards/{id}** - Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board; `visibility` and `unitId` change who can see it and also need the permission kanban.board.member.manage. GET /boards/{id}/access-preview tells beforehand how many people would lose or gain the board. · scope: `kanban.board.rename` · write
 
 Path parameters: `id` (required).
 
@@ -1171,7 +1227,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/boards/123" \
 
 #### `boards.create`
 
-**POST /boards** - Create a board, optionally from a template. · scope: `kanban.board.create` · write · AI tool: `kanban_create_board`
+**POST /boards** - Create a board, optionally from a template. The caller becomes an ADMIN of it (for a key: the user who created the key). Without a template it gets three columns and none of them is the done column: set `isDoneColumn` with PATCH /columns/{id} before completing cards. · scope: `kanban.board.create` · write · AI tool: `kanban_create_board`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1192,7 +1248,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards" \
 
 #### `cards.createFromTemplate`
 
-**POST /card-templates/{id}/cards** - Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board. Unlike POST /boards/{id}/cards, this does not send the kanban.card.created event, so automation rules and webhooks do not run. · scope: `kanban.card.create` · write
+**POST /card-templates/{id}/cards** - Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board. Unlike POST /boards/{id}/cards, this does not send the kanban.card.created event, so automation rules and webhooks do not run. 409 when the board is archived. · scope: `kanban.card.create` · write
 
 Path parameters: `id` (required).
 
@@ -1245,15 +1301,66 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/card-templates/123" \
   -d '{}'
 ```
 
-#### `cards.assignees.set`
+#### `cards.assignees.remove`
 
-**PUT /cards/{id}/assignees** - Replace the list of people responsible for a card. Everyone newly added is notified. · scope: `kanban.card.update` · write · AI tool: `kanban_assign_card`
+**DELETE /cards/{id}/assignees/{userId}** - Take one person off a card; everyone else stays. Removing someone who is not on the card changes nothing (`changed: false`). On a mirrored card the change is made on the source card. 409 when its board is archived. · scope: `kanban.card.update` · write
+
+Path parameters: `id`, `userId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123/assignees/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `cards.assignees.change`
+
+**PATCH /cards/{id}/assignees** - Add and take off people responsible for a card in one step, leaving everyone else as they are now, even if somebody else changed the list since you read it. All or nothing. Answers the full list, the main person first, plus `added` and `removed` (who really changed) and `changed`. To take the step back, swap those two; the main person may differ afterwards. Newly added people are notified. On a mirrored card the change is made on the source card. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `userIds` | array of string | yes | Complete list of user ids responsible for this card. The first one owns the legacy single-assignee field. · max 20 items |
+| `add` | array of string | no | User ids to put on the card (from GET /boards/{id}/assignees). Already there = no change. · max 20 items |
+| `remove` | array of string | no | User ids to take off the card. Not there = no change. · max 20 items |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/cards/123/assignees" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `cards.assignees.add`
+
+**POST /cards/{id}/assignees** - Add one person to the people responsible for a card; everyone already there stays. The person is notified. Adding someone who is already there changes nothing (`changed: false`). On a mirrored card the change is made on the source card. 409 when its board is archived. · scope: `kanban.card.update` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `userId` | string | yes | User id of a staff member of this shop (from GET /boards/{id}/assignees). · min length 1 · max length 40 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/assignees" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"usr_123"}'
+```
+
+#### `cards.assignees.set`
+
+**PUT /cards/{id}/assignees** - Replace the list of people responsible for a card. Everyone newly added is notified. 409 when its board is archived. · scope: `kanban.card.update` · write · AI tool: `kanban_assign_card`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `userIds` | array of string | yes | Complete list of user ids responsible for this card (from GET /boards/{id}/assignees). The first one owns the legacy single-assignee field. · max 20 items |
 
 ```bash
 curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/assignees" \
@@ -1265,7 +1372,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/assignees" \
 
 #### `attachments.create`
 
-**POST /cards/{id}/attachments** - Attach one file to a card by sending its content base64 encoded. The file type must be an allowed one and its real bytes must match the declared contentType. · scope: `kanban.card.attach` · write
+**POST /cards/{id}/attachments** - Attach one file to a card by sending its content base64 encoded. The file type must be an allowed one and its real bytes must match the declared contentType. 409 when its board is archived. · scope: `kanban.card.attach` · write
 
 Path parameters: `id` (required).
 
@@ -1285,7 +1392,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/attachments" \
 
 #### `templates.cards.create`
 
-**POST /cards/{id}/card-templates** - Save the given card as a new template of its board: title, description, labels, checklists (text only) and custom field values. Due date, assignees, attachments and ticked state are never copied. Requires the ADMIN role on the board. · scope: `kanban.template.manage` · write
+**POST /cards/{id}/card-templates** - Save the given card as a new template of its board: title, description, labels, checklists (text only) and custom field values. Due date, assignees, attachments and ticked state are never copied. Requires the ADMIN role on the board. 409 when its board is archived. · scope: `kanban.template.manage` · write
 
 Path parameters: `id` (required).
 
@@ -1303,7 +1410,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/card-templates" \
 
 #### `checklists.create`
 
-**POST /cards/{id}/checklists** - Add a checklist to a card. A card can hold several checklists, each with its own items. · scope: `kanban.card.update` · write · AI tool: `kanban_add_checklist`
+**POST /cards/{id}/checklists** - Add a checklist to a card. A card can hold several checklists, each with its own items. 409 when its board is archived. · scope: `kanban.card.update` · write · AI tool: `kanban_add_checklist`
 
 Path parameters: `id` (required).
 
@@ -1321,7 +1428,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/checklists" \
 
 #### `comments.create`
 
-**POST /cards/{id}/comments** - Write a comment on a card. The author is the user who created this API key, so a key with no owning user cannot comment. · scope: `kanban.card.comment` · write · AI tool: `kanban_add_comment`
+**POST /cards/{id}/comments** - Write a comment on a card. The author is the user who created this API key, so a key with no owning user cannot comment. 409 when its board is archived. · scope: `kanban.card.comment` · write · AI tool: `kanban_add_comment`
 
 Path parameters: `id` (required).
 
@@ -1339,7 +1446,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/comments" \
 
 #### `cards.complete`
 
-**POST /cards/{id}/complete** - Mark a card done by moving it into the board's done column. · scope: `kanban.card.move` · write · AI tool: `kanban_complete_card`
+**POST /cards/{id}/complete** - Mark a card done by moving it into the board's done column. 409 when its board is archived. · scope: `kanban.card.move` · write · AI tool: `kanban_complete_card`
 
 Path parameters: `id` (required).
 
@@ -1353,7 +1460,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/complete" \
 
 #### `cards.cover`
 
-**PUT /cards/{id}/cover** - Set or clear the cover image of a card. Only an image attachment already on that card can be the cover. · scope: `kanban.card.attach` · write
+**PUT /cards/{id}/cover** - Set or clear the cover image of a card. Only an image attachment already on that card can be the cover. 409 when its board is archived. · scope: `kanban.card.attach` · write
 
 Path parameters: `id` (required).
 
@@ -1371,7 +1478,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/cover" \
 
 #### `cards.setDue`
 
-**POST /cards/{id}/due** - Set or clear the due date of a card, with an optional start date and reminder. · scope: `kanban.card.update` · write · AI tool: `kanban_set_due`
+**POST /cards/{id}/due** - Set or clear the due date of a card, with an optional start date and reminder. 409 when its board is archived. · scope: `kanban.card.update` · write · AI tool: `kanban_set_due`
 
 Path parameters: `id` (required).
 
@@ -1391,7 +1498,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/due" \
 
 #### `cards.duplicate`
 
-**POST /cards/{id}/duplicate** - Copy a card (description, dates, labels, assignees and checklists) into the same column. · scope: `kanban.card.create` · write
+**POST /cards/{id}/duplicate** - Copy a card (description, dates, labels, assignees and checklists) into the same column. 409 when its board is archived. · scope: `kanban.card.create` · write
 
 Path parameters: `id` (required).
 
@@ -1405,7 +1512,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/duplicate" \
 
 #### `cards.fields.set`
 
-**PUT /cards/{id}/fields/{fieldId}** - Set (or clear with null) the value of one custom field on a card. · scope: `kanban.card.update` · write
+**PUT /cards/{id}/fields/{fieldId}** - Set (or clear with null) the value of one custom field on a card. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id`, `fieldId` (required).
 
@@ -1421,9 +1528,60 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/fields/123" \
   -d '{"value":"example value"}'
 ```
 
+#### `cards.labels.remove`
+
+**DELETE /cards/{id}/labels/{labelId}** - Take one label off a card; the other labels stay. Removing a label that is not on the card changes nothing (`changed: false`). On a mirrored card the change is made on the source card. 409 when its board is archived. · scope: `kanban.card.update` · write
+
+Path parameters: `id`, `labelId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123/labels/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `cards.labels.change`
+
+**PATCH /cards/{id}/labels** - Put on and take off labels of a card in one step, leaving the other labels as they are now, even if somebody else changed them since you read the card. All or nothing. Answers the full list of label ids, plus `added` and `removed` (what really changed) and `changed`. On a mirrored card the labels must belong to the board of the source card. 409 when its board is archived. · scope: `kanban.card.update` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `add` | array of string | no | Label ids to put on the card (from GET /boards/{id}/labels). Already there = no change. · max 20 items |
+| `remove` | array of string | no | Label ids to take off the card. Not there = no change. · max 20 items |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/cards/123/labels" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `cards.labels.add`
+
+**POST /cards/{id}/labels** - Put one label on a card; the labels already there stay. Adding a label that is already there changes nothing (`changed: false`). On a mirrored card the label must belong to the board of the source card. 409 when its board is archived. · scope: `kanban.card.update` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `labelId` | string | yes | Label id of this board (from GET /boards/{id}/labels). · min length 1 · max length 40 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/labels" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"labelId":"example labelId"}'
+```
+
 #### `cards.labels.set`
 
-**PUT /cards/{id}/labels** - Replace the labels on a card. · scope: `kanban.card.update` · write · AI tool: `kanban_set_labels`
+**PUT /cards/{id}/labels** - Replace the labels on a card. 409 when its board is archived. · scope: `kanban.card.update` · write · AI tool: `kanban_set_labels`
 
 Path parameters: `id` (required).
 
@@ -1441,7 +1599,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/labels" \
 
 #### `cards.links.remove`
 
-**DELETE /cards/{id}/links** - Unlink one object from this card. The link is kept in the card history and linking the same object again revives the same row. Removing a link twice is a no-op. · scope: `kanban.card.update` · write
+**DELETE /cards/{id}/links** - Unlink one object from this card. The link is kept in the card history and linking the same object again revives the same row. Removing a link twice is a no-op. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1459,7 +1617,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123/links" \
 
 #### `cards.links.add`
 
-**POST /cards/{id}/links** - Link this card to an object elsewhere in Lekaa, or to an external URL. Linking the same object twice returns the existing link instead of creating a second one. The target must exist in this shop. · scope: `kanban.card.update` · write
+**POST /cards/{id}/links** - Link this card to an object elsewhere in Lekaa, or to an external URL. Linking the same object twice returns the existing link instead of creating a second one. The target must exist in this shop. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1480,7 +1638,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/links" \
 
 #### `cards.mirror`
 
-**POST /cards/{id}/mirror** - Reflect a card onto another board — one shared task, editable from either board. Not for cards that are already a mirror. · scope: `kanban.card.create` · write
+**POST /cards/{id}/mirror** - Reflect a card onto another board — one shared task, editable from either board. Not for cards that are already a mirror. 409 when its board is archived. · scope: `kanban.card.create` · write
 
 Path parameters: `id` (required).
 
@@ -1497,15 +1655,36 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/mirror" \
   -d '{"toBoardId":"example toBoardId"}'
 ```
 
-#### `cards.move`
+#### `cards.moveToBoard`
 
-**POST /cards/{id}/move** - Move a card to another column and/or another position, by naming its new neighbours. · scope: `kanban.card.move` · write · AI tool: `kanban_move_card`
+**POST /cards/{id}/move-to-board** - Move a card to another board of the same task board system. Needs the EDITOR role on both boards and the permissions kanban.card.create and kanban.card.delete as well (the card leaves its old board as if archived). People, dates, checklists, comments, attachments and links go with the card; it gets a new card number (`from` holds the old place). Labels are matched by name: a missing label is created on the target board when the caller may manage labels (`createdLabels`), otherwise it comes off the card (`droppedLabels`). Custom field values follow when the target board has a field with the same name and type; the others are kept but not shown until the card goes back (`hiddenFields`). Members of the target board can see everything on the card afterwards, and people who cannot see that board lose it: `unseenAssignees` lists the people responsible who stay on the card but cannot open it any more. `activeMirrors` counts mirrors on other boards, whose members keep seeing the card. 409 when either board or the card is archived, the target column is at its WIP limit, the card is a mirrored card, or the target board already holds a mirror of it. `undoToken` for POST /undo takes the move back (5 minutes, single use; null when the key has no owning user) as long as nobody moved or archived the card since; labels created on the target board stay there. · scope: `kanban.card.move` · write
 
 Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `toColumnId` | string | yes | Column the card ends up in (same board). · min length 1 · max length 40 |
+| `boardId` | string | yes | Board the card moves to (GET /boards: `viewerCan.createCard` says where this is possible). · min length 1 · max length 40 |
+| `columnId` | string | no | Column of that board. Default: its first column. · min length 1 · max length 40 |
+| `beforeCardId` | string or null | no | Put the card immediately before this card of the target column. Default: at the end. · max length 40 |
+| `afterCardId` | string or null | no | Put the card immediately after this card. Ignored when beforeCardId is given. · max length 40 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/move-to-board" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"boardId":"example boardId"}'
+```
+
+#### `cards.move`
+
+**POST /cards/{id}/move** - Move a card to another column and/or another position, by naming its new neighbours. `undoToken` for POST /undo (5 minutes, single use) puts it back in its old column and place with its old completion time; null when the card stayed in its column or the key has no owning user. 409 when its board is archived. · scope: `kanban.card.move` · write · AI tool: `kanban_move_card`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `toColumnId` | string | yes | Column the card ends up in (same board; for another board use POST /cards/{id}/move-to-board). · min length 1 · max length 40 |
 | `beforeCardId` | string or null | no | Put the card immediately before this card. · max length 40 |
 | `afterCardId` | string or null | no | Put the card immediately after this card. Ignored when beforeCardId is given. · max length 40 |
 | `force` | boolean | no | Ignore the WIP limit of the target column. Requires the ADMIN role on the board. |
@@ -1520,7 +1699,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/move" \
 
 #### `cards.recurrence.set`
 
-**PUT /cards/{id}/recurrence** - Set (or clear with null) the recurrence rule of a card. The card must already have a due date. · scope: `kanban.card.update` · write
+**PUT /cards/{id}/recurrence** - Set (or clear with null) the recurrence rule of a card. The card must already have a due date. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1536,9 +1715,23 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/recurrence" \
   -d '{"rule":"example rule"}'
 ```
 
+#### `cards.reopen`
+
+**POST /cards/{id}/reopen** - Take back 'done' on a card, however long ago it was completed. The card goes back to the last column it was in before the done column, or to the first column that is not a done column when that one is gone; the completion time is cleared. A card that is not done is left as it is (`changed: false`). 409 when that column is at its WIP limit or the card is archived: use POST /cards/{id}/move or /restore. 409 when its board is archived. · scope: `kanban.card.move` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/reopen" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
 #### `cards.restore`
 
-**POST /cards/{id}/restore** - Bring an archived card back onto the board. · scope: `kanban.card.delete` · write
+**POST /cards/{id}/restore** - Bring an archived card back onto the board, at the end of its column. A card that is not archived is left exactly as it is. 409 when its board is archived. · scope: `kanban.card.delete` · write
 
 Path parameters: `id` (required).
 
@@ -1566,7 +1759,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123/watch" \
 
 #### `cards.watch`
 
-**PUT /cards/{id}/watch** - Start watching a card: get notified of its activity even when not assigned to it. Watching again is a no-op. · scope: `kanban.board.read` · write
+**PUT /cards/{id}/watch** - Start watching a card: get notified of new comments, moves and archiving, and get its due date reminders, even when not assigned to it. On a mirrored card that means moves and archiving of the mirror and the due date reminders of the task, not new comments. Watching again is a no-op. 409 when its board is archived. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1580,7 +1773,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/watch" \
 
 #### `cards.update`
 
-**PATCH /cards/{id}** - Change the title, description, dates or reminder of a card. · scope: `kanban.card.update` · write · AI tool: `kanban_update_card`
+**PATCH /cards/{id}** - Change the title, description, dates or reminder of a card. 409 when its board is archived. · scope: `kanban.card.update` · write · AI tool: `kanban_update_card`
 
 Path parameters: `id` (required).
 
@@ -1588,9 +1781,11 @@ Path parameters: `id` (required).
 | --- | --- | --- | --- |
 | `title` | string | no | min length 1 · max length 300 |
 | `description` | string or null | no | Same format as in POST /boards/{id}/cards. null clears it. Sending back the value you read leaves it unchanged. · max length 20000 |
+| `descriptionFormat` | enum("auto", "text") | no | How to read `description`. auto (default): HTML when it contains HTML tags, otherwise plain text. text: always plain text as a person typed it, so <b> stays on the card as those characters; - lists, **bold**, *italic* and links still work. |
 | `dueAt` | string or null | no | ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z · format date-time |
 | `startAt` | string or null | no | ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z · format date-time |
 | `reminderMinutesBefore` | integer or null | no | Remind this many minutes before the due time. · min 0 · max 43200 |
+| `ifContentVersion` | string | no | `contentVersion` from the read your change is based on. If the title, description, dates or reminder were changed since, nothing is written and the answer is 409 `state_conflict`: read the card again (`details`, when present, holds the current values). Moving the card or changing people or labels does not count. Leave out to write anyway. · min length 1 · max length 40 |
 
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/cards/123" \
@@ -1602,7 +1797,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/cards/123" \
 
 #### `checklist-items.move`
 
-**POST /checklist-items/{id}/move** - Reorder one item inside its checklist by naming its new neighbour. Returns the new position key. · scope: `kanban.card.update` · write
+**POST /checklist-items/{id}/move** - Reorder one item inside its checklist by naming its new neighbour. Returns the new position key. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1621,7 +1816,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/checklist-items/123/move" \
 
 #### `checklist-items.delete`
 
-**DELETE /checklist-items/{id}** - Delete one checklist item. · scope: `kanban.card.update` · write
+**DELETE /checklist-items/{id}** - Delete one checklist item. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1635,7 +1830,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/checklist-items/123" \
 
 #### `checklist-items.update`
 
-**PATCH /checklist-items/{id}** - Change the text, assignee or due date of one checklist item, and/or tick it off. Sending only done just ticks it. · scope: `kanban.card.update` · write
+**PATCH /checklist-items/{id}** - Change the text, assignee or due date of one checklist item, and/or tick it off. Sending only done just ticks it. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1656,7 +1851,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/checklist-items/123" \
 
 #### `checklist-items.create`
 
-**POST /checklists/{id}/items** - Add one item to the end of a checklist, optionally assigned to a person and with its own due date. · scope: `kanban.card.update` · write
+**POST /checklists/{id}/items** - Add one item to the end of a checklist, optionally assigned to a person and with its own due date. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1676,7 +1871,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/checklists/123/items" \
 
 #### `checklists.delete`
 
-**DELETE /checklists/{id}** - Delete a whole checklist and every item inside it. Items are removed for good, not archived. · scope: `kanban.card.update` · write
+**DELETE /checklists/{id}** - Delete a whole checklist and every item inside it. Items are removed for good, not archived. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1690,7 +1885,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/checklists/123" \
 
 #### `checklists.update`
 
-**PATCH /checklists/{id}** - Rename one checklist. · scope: `kanban.card.update` · write
+**PATCH /checklists/{id}** - Rename one checklist. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1708,7 +1903,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/checklists/123" \
 
 #### `columns.move-all`
 
-**POST /columns/{id}/move-all** - Move every active card of one column to the end of another column on the same board, keeping their order. · scope: `kanban.card.move` · write
+**POST /columns/{id}/move-all** - Move every active card of one column to the end of another column on the same board, keeping their order. 409 when its board is archived. · scope: `kanban.card.move` · write
 
 Path parameters: `id` (required).
 
@@ -1726,7 +1921,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/columns/123/move-all" \
 
 #### `columns.move`
 
-**POST /columns/{id}/move** - Move a column left or right. Without an anchor the column goes to the end of the board. · scope: `kanban.card.move` · write
+**POST /columns/{id}/move** - Move a column left or right. Without an anchor the column goes to the end of the board. 409 when its board is archived. · scope: `kanban.card.move` · write
 
 Path parameters: `id` (required).
 
@@ -1745,7 +1940,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/columns/123/move" \
 
 #### `columns.restore`
 
-**POST /columns/{id}/restore** - Bring an archived column back. It returns to the end of the board with the cards still attached to it. · scope: `kanban.column.create` · write
+**POST /columns/{id}/restore** - Bring an archived column back. It returns to the end of the board with the cards still attached to it. 409 when its board is archived. · scope: `kanban.column.create` · write
 
 Path parameters: `id` (required).
 
@@ -1773,7 +1968,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/columns/123/watch" \
 
 #### `columns.watch`
 
-**PUT /columns/{id}/watch** - Start watching a column: get notified of activity on every card in it. Watching again is a no-op. · scope: `kanban.board.read` · write
+**PUT /columns/{id}/watch** - Start watching a column: get notified of new comments, moves and archiving of every card in it. Due date reminders are not included, and these cards are not in the work summary e-mail either: both go to the people responsible for a card and to those who watch that card itself. Watching again is a no-op. 409 when its board is archived. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1787,7 +1982,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/columns/123/watch" \
 
 #### `columns.update`
 
-**PATCH /columns/{id}** - Rename a column, set its work-in-progress limit, or turn it into the done column. · scope: `kanban.column.create` · write
+**PATCH /columns/{id}** - Rename a column, set its work-in-progress limit, or turn it into the done column. 409 when its board is archived. · scope: `kanban.column.create` · write
 
 Path parameters: `id` (required).
 
@@ -1807,7 +2002,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/columns/123" \
 
 #### `comments.delete`
 
-**DELETE /comments/{id}** - Delete a comment. Allowed for the author of the comment, or for a key that holds the board member management scope (board ADMIN). · scope: `kanban.card.comment` · write
+**DELETE /comments/{id}** - Delete a comment. Allowed for the author of the comment, or for a key that holds the board member management scope (board ADMIN). 409 when its board is archived. · scope: `kanban.card.comment` · write
 
 Path parameters: `id` (required).
 
@@ -1821,7 +2016,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/comments/123" \
 
 #### `comments.update`
 
-**PATCH /comments/{id}** - Edit a comment. Only the author can edit their own words, so this works only on comments written by the user who created this API key. · scope: `kanban.card.comment` · write
+**PATCH /comments/{id}** - Edit a comment. Only the author can edit their own words, so this works only on comments written by the user who created this API key. 409 when its board is archived. · scope: `kanban.card.comment` · write
 
 Path parameters: `id` (required).
 
@@ -1873,7 +2068,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/fields/123" \
 
 #### `inbox.dismiss`
 
-**POST /inbox/{id}/dismiss** - Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. A key also needs the scope kanban.card.create, and there is no command that reopens the item. · scope: `kanban.board.read` · write
+**POST /inbox/{id}/dismiss** - Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. A key also needs the scope kanban.card.create, and POST /inbox/{id}/reopen brings the item back. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1887,7 +2082,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox/123/dismiss" \
 
 #### `inbox.move`
 
-**POST /inbox/{id}/move** - Turn an inbox item into a real card on a board and close the inbox item. · scope: `kanban.card.create` · write
+**POST /inbox/{id}/move** - Turn an inbox item into a real card on a board and close the inbox item. 409 when the board is archived; the item stays in the inbox. · scope: `kanban.card.create` · write
 
 Path parameters: `id` (required).
 
@@ -1906,6 +2101,20 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox/123/move" \
   -d '{"boardId":"example boardId","columnId":"col_123"}'
 ```
 
+#### `inbox.reopen`
+
+**POST /inbox/{id}/reopen** - Bring a dismissed inbox item back. Only the owner of the inbox can do this; anything else is 404. An item that is already open is returned as it is; one that became a card is 409. A key also needs the scope kanban.card.create. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox/123/reopen" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
 #### `inbox.quickAdd`
 
 **POST /inbox** - Jot a task into the personal inbox of the user this key was created by, to be sorted onto a board later. · scope: `kanban.card.create` · write · AI tool: `kanban_inbox_add`
@@ -1913,6 +2122,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox/123/move" \
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `title` | string | yes | What has to be done. Jotted down for later, not yet placed on any board. · min length 1 · max length 300 |
+| `note` | string | no | Details, plain text. Becomes the description of the card when the item is moved to a board. · max length 5000 |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox" \
@@ -1924,7 +2134,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox" \
 
 #### `labels.delete`
 
-**DELETE /labels/{id}** - Delete a label. The label is removed from every card that carried it; no card is deleted. · scope: `kanban.label.manage` · write
+**DELETE /labels/{id}** - Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored. Requires the ADMIN role on the board; a key has it only with the scope kanban.board.member.manage. · scope: `kanban.label.manage` · write
 
 Path parameters: `id` (required).
 
@@ -2002,7 +2212,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/settings/integrations" \
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `emailMode` | enum("OFF", "HOURLY", "INSTANT") | no | Notification e-mails: OFF, HOURLY (one bundle per hour) or INSTANT. |
-| `digest` | enum("OFF", "DAILY", "WEEKLY") | no | Work summary e-mail. |
+| `digest` | enum("OFF", "DAILY", "WEEKLY") | no | Work summary e-mail: overdue, due today, due this week and newly assigned cards. Covers cards assigned to the caller and cards they watch directly, not every card of a watched board or column. |
 
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/settings/notifications" \
@@ -2014,11 +2224,11 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/settings/notifications" \
 
 #### `undo`
 
-**POST /undo** - Undo completing or archiving a card with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive. · scope: `kanban.board.read` · write
+**POST /undo** - Undo completing, archiving or moving a card, moving it to another board, creating a label nobody used yet, or a whole bulk change (`restored` counts the cards taken back; `skipped` lists cards somebody changed since, which are left alone), with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive, kanban.card.move, kanban.card.create and kanban.card.delete for a move to another board (people need these too), kanban.label.manage for a label. 409 when the board of the card is archived; the token stays valid. · scope: `kanban.board.read` · write
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `token` | string | yes | `undoToken` from POST /cards/{id}/complete or DELETE /cards/{id}. · min length 1 · max length 100 |
+| `token` | string | yes | `undoToken` from POST /cards/{id}/complete, POST /cards/{id}/move, POST /cards/{id}/move-to-board, DELETE /cards/{id}, POST /boards/{id}/labels or the two bulk calls. · min length 1 · max length 100 |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/kanban/undo" \
@@ -2081,7 +2291,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/views" \
 
 ### Danger operations
 
-Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 126 operations.
+Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 139 operations.
 
 #### `automation.rules.delete`
 
@@ -2104,13 +2314,14 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/automation/rules/123" \
 
 #### `cards.bulkArchive`
 
-**POST /boards/{id}/cards/bulk-archive** - Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. Cards that are already archived are left as they are and listed in `skipped`. A key also needs the scope kanban.card.delete. · scope: `kanban.card.update` · danger
+**POST /boards/{id}/cards/bulk-archive** - Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. Cards that are already archived are left as they are and listed in `skipped`. `undoToken` for POST /undo (5 minutes, single use; null when nothing changed or the key has no owning user) takes the whole call back in one request: the cards return to their old place. The server works for about 45 seconds: cards it did not reach are listed in `remaining`, untouched; send them again in a new call with a new Idempotency-Key (each call has its own `undoToken`, so keep them all). If a call is cut off without an answer, repeat it with the same key first: idempotency_in_progress means it is still running, idempotency_outcome_unknown means part of the cards may be done - read the board, then send only the cards that still need the change with a new key. A key also needs the scope kanban.card.delete. 409 when its board is archived. · scope: `kanban.card.update` · danger
 
 Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `cardIds` | array of string | yes | Cards to change, all on this board. Up to 200. One id that is not on the board rejects the whole call. · max 200 items |
+| `cardIds` | array of string | yes | Cards to change, all on this board. Up to 200. One id that is not on the board rejects the whole call, unless skipProblems is true. · max 200 items |
+| `skipProblems` | boolean | no | false (default): one card that cannot take the change rejects the whole call. true: such cards are left alone and listed in `skipped` with the reason, the rest are changed. A card that is not on this board, whatever the cause, is reported the same way. |
 | `reason` | string | yes | Why the cards are being archived. Stored in the audit log. · min length 5 |
 | `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
 
@@ -2143,7 +2354,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/email/rotate" \
 
 #### `boards.members.remove`
 
-**DELETE /boards/{id}/members/{userId}** - Remove a member from a board. On a private board that person immediately stops seeing it. · scope: `kanban.board.member.manage` · danger
+**DELETE /boards/{id}/members/{userId}** - Remove a member from a board. On a private board that person immediately stops seeing it. The last declared ADMIN of a board cannot be removed. · scope: `kanban.board.member.manage` · danger
 
 Path parameters: `id`, `userId` (required).
 
@@ -2162,7 +2373,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/boards/123/members/123" \
 
 #### `boards.archive`
 
-**DELETE /boards/{id}** - Archive a whole board. The board and everything on it disappears from the app until it is restored. · scope: `kanban.board.delete` · danger
+**DELETE /boards/{id}** - Archive a whole board. The board and everything on it disappears from the app until it is restored. Requires the ADMIN role on that board (the shop owner always has it). `changed` is false when it was already archived. · scope: `kanban.board.delete` · danger
 
 Path parameters: `id` (required).
 
@@ -2181,7 +2392,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/boards/123" \
 
 #### `cards.archive`
 
-**DELETE /cards/{id}** - Archive a card. It leaves the board and lives in the board archive until restored. The answer carries `undoToken` for POST /undo (5 minutes, single use; null when the key has no owning user). · scope: `kanban.card.delete` · danger · AI tool: `kanban_archive_card`
+**DELETE /cards/{id}** - Archive a card. It leaves the board and lives in the board archive until restored. The answer carries `undoToken` for POST /undo (5 minutes, single use; null when the key has no owning user). 409 when its board is archived. · scope: `kanban.card.delete` · danger · AI tool: `kanban_archive_card`
 
 Path parameters: `id` (required).
 
@@ -2200,7 +2411,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123" \
 
 #### `columns.archive`
 
-**DELETE /columns/{id}** - Archive a column. The column must be empty first: move its cards away with POST /columns/{id}/move-all. · scope: `kanban.column.delete` · danger
+**DELETE /columns/{id}** - Archive a column. The column must be empty first: move its cards away with POST /columns/{id}/move-all. 409 when its board is archived. · scope: `kanban.column.delete` · danger
 
 Path parameters: `id` (required).
 
@@ -2238,7 +2449,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/settings/api-keys/123" \
 
 ## AI tools
 
-22 of these operations are also exposed to the SHARK assistant as tools of the `tasks` skill.
+24 of these operations are also exposed to the SHARK assistant as tools of the `tasks` skill.
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 Tools carrying the destructive flag: `kanban_archive_card`.
@@ -2256,12 +2467,14 @@ Tools carrying the destructive flag: `kanban_archive_card`.
 | `kanban_create_card` | `cards.create` | write | `kanban.card.create` |
 | `kanban_get_board` | `boards.get` | read | `kanban.board.read` |
 | `kanban_inbox_add` | `inbox.quickAdd` | write | `kanban.card.create` |
+| `kanban_list_archived_boards` | `boards.archivedList` | read | `kanban.board.read` |
 | `kanban_list_boards` | `boards.list` | read | `kanban.board.read` |
 | `kanban_list_cards` | `cards.list` | read | `kanban.board.read` |
 | `kanban_list_rules` | `automation.rules.list` | read | `kanban.board.read` |
 | `kanban_move_card` | `cards.move` | write | `kanban.card.move` |
 | `kanban_my_tasks` | `my-tasks` | read | `kanban.board.read` |
 | `kanban_overdue_report` | `reports.overdue` | read | `kanban.report.view` |
+| `kanban_restore_board` | `boards.restore` | write | `kanban.board.delete` |
 | `kanban_search_cards` | `search` | read | `kanban.board.read` |
 | `kanban_set_due` | `cards.setDue` | write | `kanban.card.update` |
 | `kanban_set_labels` | `cards.labels.set` | write | `kanban.card.update` |
@@ -2281,7 +2494,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/tasks" -H "Authorization: Bearer 
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The task board skill is listed only when the shop has an active task board system and the key is allowed to call at least one of its tools. A shop without task boards, or a key whose scopes reach none of the tools, gets 404 from `https://shark.in.th/api/v1/ai/skills/tasks` - the same answer as a skill that does not exist, so nothing leaks about what is behind the wall.
 
-`GET https://shark.in.th/api/v1/ai/skills/tasks` returns the 22 tools (10 read, 12 write or danger) in OpenAI function-calling shape, so they can be handed to the model without conversion:
+`GET https://shark.in.th/api/v1/ai/skills/tasks` returns the 24 tools (11 read, 13 write or danger) in OpenAI function-calling shape, so they can be handed to the model without conversion:
 
 ```text
 { "id": "tasks", "label": "งานและบอร์ด", "summary": "...", "tools": [

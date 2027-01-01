@@ -1,15 +1,17 @@
 // แผ่นล่างของจอบอร์ด (KbSheet · วางนอก AiryScreen): ย้ายการ์ดด้วยการแตะ · เพิ่มการ์ด — และแถบข้อความ/ย้อนกลับ
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { kbErrorText, newKey } from "./api";
+import { barButtons } from "./bar";
 import type { KbColumn } from "./model";
 import { addAttempt, statusOf } from "./net";
 import { useKbT } from "./strings";
-import { CtaButton, KbSheet, Opt, useSheetPad } from "./ui";
+import type { TemplatesCtl } from "./cardTemplates";
+import { CtaButton, KbSheet, Opt, SubHead, useSheetPad } from "./ui";
 import type { Bar } from "./useBoard";
 
 /** แบบ MoveSheet.png — แตะคอลัมน์ = ย้ายไปท้ายคอลัมน์นั้น (op cards.move) แล้วปิดแผ่น · "บอร์ดอื่น" (boardMove.tsx) เฉพาะจอการ์ดที่ย้ายข้ามบอร์ดได้ */
@@ -59,7 +61,13 @@ export function AddCardSheet({
   onSubmit,
   onLateError,
   onClose,
+  templates,
+  onTemplate,
 }: {
+  /** แม่แบบของบอร์ด — ไม่มีแม่แบบ = ไม่มีแถว "จากแม่แบบ" */
+  templates: TemplatesCtl;
+  /** ใบขึ้นจอทันที แผ่นปิดเลย · false = สร้างไม่สำเร็จ (เหตุอยู่บนแถบ) · title = ชื่อที่พิมพ์ไว้ */
+  onTemplate: (tpl: { id: string; title: string }, columnId: string, title?: string) => Promise<boolean>;
   open: boolean;
   column: KbColumn | null;
   columns?: KbColumn[];
@@ -81,6 +89,17 @@ export function AddCardSheet({
   const visits = useRef(0);
   const typed = useRef("");
   typed.current = title.trim();
+  /** ขั้นเลือกแม่แบบ */
+  const [choosing, setChoosing] = useState(false);
+  const chosen = useRef(false);
+  const { list, refresh } = templates;
+  useEffect(() => {
+    if (!open) return;
+    chosen.current = false;
+    setChoosing(false);
+    refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- อ่านแม่แบบใหม่ครั้งเดียวต่อการเปิดแผ่น
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     visit.current = ++visits.current;
@@ -108,6 +127,28 @@ export function AddCardSheet({
       setBusy(false);
     }
   };
+  const pick = (tpl: { id: string; title: string }) => {
+    if (chosen.current || !column) return; // แตะรัว = ใบเดียว
+    chosen.current = true;
+    setTitle("");
+    onClose();
+    void onTemplate(tpl, column.id, text || undefined).then((ok) => (ok || !text ? undefined : setTitle((now) => now || text))); // ล้ม = ชื่อที่พิมพ์กลับมา
+  };
+  if (choosing && list.length) {
+    return (
+      <KbSheet visible={open} onClose={onClose} onBack={() => setChoosing(false)} testID="kanban.template.sheet">
+        <SubHead title={t("useTemplateIn", { col: column?.name ?? "" })} onBack={() => setChoosing(false)} />
+        <Text style={[styles.gives, { color: c.textDim }]}>{t("tplGives")}</Text>
+        {text ? <Text testID="kanban.template.named" style={[styles.gives, { color: c.text }]}>{t("tplNamed", { title: text })}</Text> : null}
+        <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+          {list.map((x, i) => (
+            // op: cards.createFromTemplate
+            <Opt key={x.id} testID={`kanban.template.pick.${x.id}`} first={i === 0} title={x.name} sub={[x.title, x.steps ? t("stepsN", { n: x.steps }) : ""].filter(Boolean).join(" · ")} onPress={() => pick(x)} />
+          ))}
+        </ScrollView>
+      </KbSheet>
+    );
+  }
   return (
     <KbSheet visible={open} onClose={onClose} testID="kanban.add.sheet">
       <KeyboardFrame inSheet bottomInset={pad - 14}>
@@ -148,13 +189,18 @@ export function AddCardSheet({
         ) : null}
         {/* op: cards.create */}
         <CtaButton flat testID="kanban.add.submit" label={busy ? t("adding") : t("addCard")} disabled={!text || busy} onPress={() => void submit()} />
+        {list.length && !busy ? (
+          <View style={styles.fromTpl}>
+            <Opt testID="kanban.add.template" first title={t("useTemplate")} go onPress={() => (Keyboard.dismiss(), setChoosing(true))} />
+          </View>
+        ) : null}
       </KeyboardFrame>
     </KbSheet>
   );
 }
 
 /** แถบเหนือปุ่มหลัก (แบบ Empty.png): ผลการย้าย + ย้อนกลับ · ข้อผิดพลาดใช้แถบเดียวกันมีไอคอนเตือน */
-export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom, stacked = false }: { bar: Bar<unknown> | null; screen?: "board" | "card" | "home" | "search" | "archive" | "list" | "overview" | "settings" | "members" | "labels" | "rules" | "reports" | "calendar" | "timeline"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number; /** เรียงกับแถบอื่นในกล่องของผู้เรียก (ไม่ลอยเอง) */ stacked?: boolean }) {
+export function UndoBar({ onHeight, bar, screen = "board", canUndo, onUndo, onClose, wide, bottom, stacked = false }: { /** ความสูงจริงของแถบ (จอเผื่อท้ายเนื้อหาให้เลื่อนพ้น) */ onHeight?: (h: number) => void; bar: Bar<unknown> | null; screen?: "board" | "card" | "home" | "search" | "archive" | "list" | "overview" | "settings" | "members" | "labels" | "fields" | "templates" | "views" | "rules" | "reports" | "calendar" | "timeline" | "shelf" | "archived-boards"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number; /** เรียงกับแถบอื่นในกล่องของผู้เรียก (ไม่ลอยเอง) */ stacked?: boolean }) {
   const { c } = useTheme();
   const t = useKbT();
   // accessibilityLiveRegion เป็นของ Android · iOS ต้องสั่งอ่านเอง
@@ -164,22 +210,30 @@ export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide,
     if (say && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(say);
   }, [say, sayId]);
   if (!bar) return null;
+  const { act, close } = barButtons(bar, canUndo);
+  const actBtn = act ? (
+    // op: cards.move (กลับที่เดิม) · หน้าแรก: undo / ยกเลิกการทิ้งที่ยังไม่ส่ง · เก็บ/กู้บอร์ด: boards.restore หรือเปิดบอร์ด
+    <Pressable testID={`kanban.${screen}.undo`} onPress={onUndo} accessibilityRole="button" style={styles.barBtn}>
+      <Text style={[styles.barB, { color: c.onAccent }]}>{t(act)}</Text>
+    </Pressable>
+  ) : null;
+  // ผลล้มข้อความยาว + สองปุ่ม: ปุ่มลองอีกครั้งลงแถวล่าง ข้อความได้เต็มความกว้าง
+  const tall = !!bar.bad && !!act && close;
   return (
-    <View testID={`kanban.${screen}.${bar.bad ? "error" : "toast"}`} accessibilityLiveRegion="polite" style={[styles.bar, stacked ? styles.barIn : [wide ? styles.barWide : styles.barPhone, { bottom }], { backgroundColor: c.accent }, shadow(c.accentShadow)]}>
-      {bar.bad ? <Icon name="alert-circle" size={20} color={c.onAccent} /> : null}
-      <Text style={[styles.barT, { color: c.onAccent }]} numberOfLines={stacked && bar.bad ? 12 : bar.long ? 7 : 3}>
-        {bar.text}
-      </Text>
-      {bar.undo && canUndo ? (
-        // op: cards.move (กลับที่เดิม) · หน้าแรก: undo / ยกเลิกการทิ้งที่ยังไม่ส่ง
-        <Pressable testID={`kanban.${screen}.undo`} onPress={onUndo} accessibilityRole="button" style={styles.barBtn}>
-          <Text style={[styles.barB, { color: c.onAccent }]}>{t(bar.again ? "tryAgain" : "undo")}</Text>
-        </Pressable>
-      ) : (
-        <Pressable testID={`kanban.${screen}.toast-close`} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("close")} style={styles.barBtn}>
-          <Icon name="x" size={20} color={c.onAccent} />
-        </Pressable>
-      )}
+    <View testID={`kanban.${screen}.${bar.bad ? "error" : "toast"}`} onLayout={onHeight ? (e) => onHeight(e.nativeEvent.layout.height) : undefined} accessibilityLiveRegion="polite" style={[styles.bar, tall && styles.barTall, stacked ? styles.barIn : [wide ? styles.barWide : styles.barPhone, { bottom }], { backgroundColor: c.accent }, shadow(c.accentShadow)]}>
+      <View style={styles.barRow}>
+        {bar.bad ? <Icon name="alert-circle" size={20} color={c.onAccent} /> : null}
+        <Text style={[styles.barT, { color: c.onAccent }]} numberOfLines={stacked && bar.bad ? 12 : bar.long ? 7 : 3}>
+          {bar.text}
+        </Text>
+        {tall ? null : actBtn}
+        {close ? (
+          <Pressable testID={`kanban.${screen}.toast-close`} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("close")} style={styles.barBtn}>
+            <Icon name="x" size={20} color={c.onAccent} />
+          </Pressable>
+        ) : null}
+      </View>
+      {tall ? <View style={styles.barLow}>{actBtn}</View> : null}
     </View>
   );
 }
@@ -188,6 +242,8 @@ const styles = StyleSheet.create({
   h2: { fontSize: 19, lineHeight: 27, fontWeight: "700", paddingTop: 2, paddingBottom: 10 },
   sub: { fontSize: 14, lineHeight: 20, paddingBottom: 8 },
   list: { flexGrow: 0, flexShrink: 1 },
+  gives: { fontSize: 16, lineHeight: 23, paddingBottom: 8 },
+  fromTpl: { marginTop: 6 },
   opt: { minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12 },
   optT: { flex: 1, fontSize: 16, lineHeight: 23 },
   bold: { fontWeight: "700" },
@@ -200,7 +256,10 @@ const styles = StyleSheet.create({
   pick: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },
   pickT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
   err: { fontSize: 16, lineHeight: 22, paddingBottom: 12 },
-  bar: { position: "absolute", minHeight: 52, borderRadius: 18, paddingLeft: 18, paddingRight: 8, flexDirection: "row", alignItems: "center", gap: 8 },
+  bar: { position: "absolute", minHeight: 52, borderRadius: 18, paddingLeft: 18, paddingRight: 8, justifyContent: "center" },
+  barTall: { paddingBottom: 4 },
+  barRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  barLow: { flexDirection: "row", justifyContent: "flex-end", marginTop: -6 },
   barPhone: { left: 20, right: 20 },
   barIn: { position: "relative" },
   barWide: { left: 20, width: 420 },

@@ -12,7 +12,6 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { kanbanSystems, kbErrorText, kbLoadFail, newKey, readOverview, viewsApi } from "@/src/features/kanban/api";
 import { NameStep } from "@/src/features/kanban/boardSheets";
-import { onChanged } from "@/src/features/kanban/bus";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets, Choice, H2 } from "@/src/features/kanban/cardSheets";
@@ -27,10 +26,11 @@ import { UndoBar } from "@/src/features/kanban/sheets";
 import { personName } from "@/src/features/kanban/people";
 import { useKbT, type KbT } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
-import { CtaButton, CTA_H, KbLoadError, KbSheet, Opt, PlainIconBtn } from "@/src/features/kanban/ui";
+import { CtaButton, CTA_H, KbLoadError, KbSheet, Opt, Pills, PlainIconBtn } from "@/src/features/kanban/ui";
 import { useBarTimer, type Bar } from "@/src/features/kanban/useBoard";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
+import { useLookAgain } from "@/src/features/kanban/useLookAgain";
 import { systemsShown } from "@/src/features/kanban/wire";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
@@ -123,7 +123,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
       return () => sub.remove();
     }, [look, readViews]),
   );
-  useEffect(() => onChanged("card", null, () => void look.again()), [look]); // แก้ในแผงการ์ดข้าง ๆ
+  useLookAgain(look);
 
   const apply = (next: OvFilter) => {
     setSheet(null);
@@ -154,8 +154,8 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban", params: only ? { sys: only } : {} }));
   const mine = { who: "me" as const };
   const whoName = f.who === "me" ? t("mine") : f.who?.name;
-  // มุมมองที่บันทึกไว้ = ชิปเดียวตามชื่อมุมมอง
-  const chips = f.view ? [{ id: "view", label: f.view.name, off: OV_ALL }] : [...(f.board ? [{ id: "board", label: f.board.name, off: { who: f.who, board: null } }] : []), ...(f.who ? [{ id: "person", label: whoName!, off: { who: null, board: f.board } }] : [])];
+  // มุมมองที่บันทึกไว้ = ป้ายที่เลือกอยู่ในแถวป้าย (รายการเพิ่งอ่านไม่ได้ = ชิปตามชื่อ ยังเอาออกได้)
+  const chips = f.view && views?.some((v) => v.id === f.view!.id) ? [] : f.view ? [{ id: "view", label: f.view.name, off: OV_ALL }] : [...(f.board ? [{ id: "board", label: f.board.name, off: { who: f.who, board: null } }] : []), ...(f.who ? [{ id: "person", label: whoName!, off: { who: null, board: f.board } }] : [])];
   const canSave = views !== null && !f.view && !ovBlank(f) && !panel.open && !sheet && !st.result?.gone;
   const saveAt = f.board?.systemId ?? systems.current?.[0]?.id;
   const shown = result ? result.lateRows.length + result.todayRows.length : 0;
@@ -166,6 +166,11 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
     <>
       <Animated.View style={col}>
         <KbTopBar screen="overview" title={t("overviewTitle")} wide={wide} onBack={back} right={<PlainIconBtn testID="kanban.overview.filter" icon="filter-lines" label={t("filter")} onPress={() => setSheet("filter")} />} />
+        {views?.length ? (
+          <View style={styles.views}>
+            <Pills testID="kanban.overview.saved" value={f.view?.id ?? (ovBlank(f) ? "all" : null)} items={[{ key: "all", label: t("viewAll") }, ...views.map((v) => ({ key: v.id, label: v.name }))]} onChange={(k) => apply(views.find((v) => v.id === k)?.filter ?? OV_ALL)} />
+          </View>
+        ) : null}
         {chips.length ? (
           <View style={styles.chips}>
             {chips.map((x) => (
@@ -321,6 +326,7 @@ function Value({ text }: { text: string }) {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   state: { flex: 1, paddingHorizontal: 20 },
+  views: { paddingBottom: 6 },
   chips: { flexDirection: "row", flexWrap: "wrap", columnGap: 8, rowGap: 2, paddingHorizontal: 20, paddingTop: 5 },
   chipHit: { paddingVertical: 3, maxWidth: "100%" },
   chip: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 14, paddingVertical: 9, paddingLeft: 14, paddingRight: 10 },

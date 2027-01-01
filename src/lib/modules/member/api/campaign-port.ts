@@ -50,6 +50,15 @@ export type MemberCampaignPort = {
   stats(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
 };
 
+/**
+ * ระบบสมาชิกที่แคมเปญนี้เป็นของ — ระบบการตลาดมีตัวเดียวต่อร้าน ⇒ แคมเปญของทุกระบบสมาชิกอยู่รวมกัน ต้องแยกด้วยค่านี้เสมอ
+ *   ใบรุ่นแรกไม่มีช่องของตัวเอง เก็บไว้ใน `segmentJson.memberSystemId` · null = ใบเก่าที่ไม่ได้บันทึกเจ้าของไว้เลย
+ */
+export function campaignOwner(row: { memberSystemId: string | null; segmentJson?: unknown }): string | null {
+  const old = (row.segmentJson as { memberSystemId?: unknown } | null)?.memberSystemId;
+  return row.memberSystemId ?? (typeof old === "string" && old ? old : null);
+}
+
 let port: MemberCampaignPort | null = null;
 
 /** เสียบตัวจริง (เรียกจาก composition root เท่านั้น · เรียกซ้ำ = ทับด้วยตัวเดิม) */

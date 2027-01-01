@@ -19,12 +19,13 @@ import { setCardAssignees } from "./cards";
 import { setCardLabels } from "./labels";
 import { sanitizeDescription } from "./sanitize";
 import { createCard } from "./service";
-import { LINK_TYPES, targetExists } from "./link-resolvers";
+import { LINK_TYPES, requireLinkActor, targetExists } from "./link-resolvers";
 import { Prisma } from "@prisma/client";
 import type { KanbanCardSourceType } from "@prisma/client";
 import type { KanbanActor, KanbanCtx, KanbanLinkKind, KanbanLinkRole } from "./types";
 // CRM C1.6 ▸ ด่านการมองเห็นบอร์ดของโมดูลนี้เอง (visibleBoardOptions ท้ายไฟล์) · +KanbanActor ในบรรทัดบน ◂
 import { visibleBoardsWhere, KanbanForbiddenError, KanbanNotFoundError } from "./access";
+import { ForbiddenError } from "@/lib/core/rbac";
 
 // ── ทางเข้าเดียว: ผู้เรียกทุกคน import จาก `@/lib/modules/kanban/links` ──
 export {
@@ -199,8 +200,15 @@ export async function removeLink(ctx: KanbanCtx, cardId: string, linkRowId: stri
   return { removed: true };
 }
 
-/** ค้นผู้ติดต่อจากชื่อ (ป๊อปอัป "เพิ่มการเชื่อม" — ผ่าน facade ของโมดูลผู้ติดต่อเท่านั้น) */
+/**
+ * ค้นผู้ติดต่อจากชื่อ (ป๊อปอัป "เพิ่มการเชื่อม" — ผ่าน facade ของโมดูลผู้ติดต่อเท่านั้น)
+ * 🔴 ด่านเดียวกับการเห็นชื่อในแถวเชื่อมชนิด PARTY: ทะเบียนนี้เป็นรายชื่อลูกค้าทั้งร้าน — สิทธิ์แก้การ์ดอย่างเดียวค้นไม่ได้
+ *    (target = null เพราะผู้ติดต่อเป็นของร้าน ไม่ผูกสาขา · ตรวจก่อนค้นเสมอ ⇒ ข้อความล้มไม่บอกว่ามีชื่อนั้นอยู่หรือไม่)
+ */
 export async function searchPartiesForLink(ctx: KanbanCtx, query: string): Promise<{ id: string; name: string }[]> {
+  if (!LINK_TYPES.PARTY.canView(await requireLinkActor(ctx), null)) {
+    throw new KanbanForbiddenError("คุณไม่มีสิทธิ์ดูรายชื่อผู้ติดต่อของร้าน — ขอสิทธิ์จากเจ้าของร้าน");
+  }
   return searchByName(ctx.tenantId, query, 10);
 }
 
@@ -694,3 +702,13 @@ async function maskCardsInTx(
   return out;
 }
 // ◂ CRM C3.9-fix
+
+/**
+ * ข้อความเมื่อป๊อปอัป "เพิ่มการเชื่อม" ค้นผู้ติดต่อไม่ได้ — ป๊อปอัปแสดงข้อความนี้ตรง ๆ
+ * ⇒ ส่งออกเฉพาะข้อความสิทธิ์ที่เขียนไว้ให้คนอ่าน ความผิดพลาดอื่น (เช่น ข้อความดิบของฐานข้อมูล) ใช้ข้อความกลาง
+ */
+export function partySearchFailure(e: unknown): string {
+  if (e instanceof KanbanForbiddenError) return e.message;
+  if (e instanceof ForbiddenError) return "คุณไม่มีสิทธิ์แก้ไขการ์ด — ขอสิทธิ์จากเจ้าของร้าน";
+  return "ค้นหาไม่สำเร็จ ลองอีกครั้ง";
+}

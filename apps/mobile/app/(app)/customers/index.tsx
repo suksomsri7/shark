@@ -497,7 +497,7 @@ export default function CustomersScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: spacing.page, paddingBottom: spacing.xxl },
+  page: { paddingHorizontal: spacing.page, paddingTop: 14, paddingBottom: spacing.xxl },
   pad: { paddingHorizontal: spacing.page },
   title: { fontSize: F.title, fontWeight: "700", letterSpacing: -0.8, lineHeight: 38, marginTop: F.v(34) },
   sub: { fontSize: T.sub, lineHeight: 20, marginTop: 4 },

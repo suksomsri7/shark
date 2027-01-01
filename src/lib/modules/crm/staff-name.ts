@@ -4,13 +4,10 @@
 // หน้าเว็บเรียกบริการตรงและยังแสดงแบบเดิม ⇒ ปิดที่ชั้นคำตอบ (`api/serialize.ts#present`) ที่ทุก op ผ่าน: คีย์ API · MCP/ผู้ช่วย · ประตูแอป
 // 🔴 op ที่คืนชื่อพนักงานในช่องชื่ออื่น (หรือใน CSV) ต้องเติมช่องที่นี่ หรือเรียก `shownStaffName` เอง
 
-const NAMELESS = "ผู้ใช้";
+// กติกา "ชื่อไหนแสดงได้" อยู่ที่ของกลาง — ไฟล์นี้มีแค่ความรู้ว่าช่องไหนในคำตอบของ CRM เป็นชื่อพนักงาน
+import { shownStaffName } from "@/lib/core/staff-name";
 
-/** `@` ที่มีอักขระติดทั้งสองข้าง (a@b · boss@shop.co) — "นก @สาขา2" เป็นชื่อเล่น ไม่ใช่อีเมล */
-const EMAIL_LIKE = /\S@\S/;
-
-/** ไม่มีชื่อ หรือในชื่อมีรูปอีเมล = "ผู้ใช้" */
-export const shownStaffName = (name: string | null | undefined): string => (!name?.trim() || EMAIL_LIKE.test(name) ? NAMELESS : name);
+export { shownStaffName };
 
 type Row = Record<string, unknown>;
 const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Date);

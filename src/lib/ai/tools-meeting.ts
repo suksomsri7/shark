@@ -9,6 +9,7 @@
 // service ของ meeting โหลดตอนเรียก
 
 import { prisma } from "@/lib/core/db";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { aiActorUserId } from "./actor";
 import type { AiTool, ToolCtx } from "./tools";
 import { bkkDateTime, clampInt, cut, json, readTool, str } from "./tools-read-kit";
@@ -24,7 +25,7 @@ async function meetingSystems(ctx: ToolCtx, systemId: string) {
 /** ชื่อผู้เขียนแบบหน้าเว็บ (system:crm = ระบบ CRM · system:* = ระบบ · คนที่ไม่พบ = ผู้ใช้) */
 async function namer(tenantId: string): Promise<(uid: string) => string> {
   const { listStaff } = await svc();
-  const staff = new Map((await listStaff(tenantId)).map((s) => [s.userId, s.name]));
+  const staff = new Map((await listStaff(tenantId)).map((s) => [s.userId, shownStaffName(s.name)]));
   return (uid) => (uid === "system:crm" ? "ระบบ CRM" : uid.startsWith("system:") ? "ระบบ" : (staff.get(uid) ?? "ผู้ใช้"));
 }
 

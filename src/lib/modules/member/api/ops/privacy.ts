@@ -6,8 +6,9 @@
 // 🔴 "ลบ" = ทำให้ไม่ระบุตัวตน ไม่ใช่ DELETE แถว (บิล/แต้มเป็นหลักฐานทางบัญชี — ดู `privacy.ts`)
 
 import { z } from "zod";
+import { MemberInputError } from "../../errors";
 import * as privacy from "../../privacy";
-import { memberActorOf, memberCtxOf } from "../actor";
+import { memberActorOf, memberCtxOf, recordedConsentSource } from "../actor";
 import { jsonSafe } from "../serialize";
 import { defineMemberOp, type ApiOp } from "../op";
 
@@ -24,7 +25,7 @@ const consentsGet = defineMemberOp({
   path: "/members/{id}/consents",
   kind: "read",
   action: "member.customer.read",
-  summary: "Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn.",
+  summary: "Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn (`lastRefusedAt`: when a withdrawal was last confirmed again, null if never).",
   label: "ความยินยอมของสมาชิก",
   tool: { name: "member_consents", hint: "Use to read a member's marketing consents per channel before proposing a message." },
   test: "M1.11-S2.7",
@@ -41,7 +42,7 @@ const consentsSet = defineMemberOp({
   kind: "write",
   action: "member.customer.update",
   summary:
-    "Record that a member agreed to, or withdrew consent for, one channel. Always send where the answer came from; that is what makes the record defensible later.",
+    "Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). Withdrawing again never overwrites the first withdrawal: `revokedAt` and `source` stay those of the first one, `lastRefusedAt` is the latest time the refusal was confirmed, and the repeat is written to the member's history. For a member that was already merged into another one, a withdrawal is applied to the member that was kept and to every merged record of that chain that still consents, and giving consent answers 409 `conflict`.",
   label: "บันทึกความยินยอม",
   tool: { name: "member_consent_set", hint: "Only after the customer themself said yes or no to being contacted." },
   input: z
@@ -50,13 +51,17 @@ const consentsSet = defineMemberOp({
       granted: z.boolean(),
       source: z
         .enum(["SIGNUP_FORM", "LIFF", "STAFF", "IMPORT", "API", "CUSTOMER_SELF"])
-        .describe("Where this answer came from. An outside integration should send API."),
+        .optional()
+        .describe("Leave it out. Called with an API key or by an AI, the answer is always recorded as API, whichever listed value is sent here."),
       policyVersion: z.coerce.number().int().min(1).nullish().describe("Privacy policy version the customer agreed to, when there is one."),
     })
     .strict(),
   test: "M1.11-S2.7",
   async handler({ actor, params, input }) {
-    const res = await privacy.setConsent(memberCtxOf(actor), memberActorOf(actor), requiredId(params.id), input);
+    const source = recordedConsentSource(actor, input.source);
+    // คนจริงที่ไม่ส่งที่มา: ทางนี้ไม่เคยมีค่าปริยาย (เดิมบังคับส่ง = 422) — ไม่เดาแทน เพราะเป็นหลักฐาน PDPA
+    if (!source) throw new MemberInputError("ระบุที่มาของความยินยอมด้วย");
+    const res = await privacy.setConsent(memberCtxOf(actor), memberActorOf(actor), requiredId(params.id), { ...input, source });
     return jsonSafe(res);
   },
 });

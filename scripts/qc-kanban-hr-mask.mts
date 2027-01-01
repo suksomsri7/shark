@@ -71,7 +71,7 @@ try {
   const ask = async (w: string, tool: string, args: Any, external = true) =>
     (await runTool({ tenantId: T, systemId: SYS, conversationId: conv[w], actor: aiMemberActor(T, who[w]!.id, who[w]!.m), ...(external ? { external: ext } : {}) }, tool, args)) as string;
   /** ตัดสิ่งที่ต่างกันโดยธรรมชาติ (รหัส · เวลา · ชื่อที่ถาม) ⇒ สองคำตอบที่เหลือต้องเท่ากัน */
-  const shape = (s: string, guess: string) => s.split(guess).join("<ชื่อที่ถาม>").replace(/cm[a-z0-9]{20,}/g, "ID").replace(/"(createdAt|updatedAt|at)":"[^"]*"/g, '"$1":"TS"');
+  const shape = (s: string, guess: string) => s.split(guess).join("<ชื่อที่ถาม>").replace(/cm[a-z0-9]{20,}/g, "ID").replace(/"(createdAt|updatedAt|at)":"[^"]*"/g, '"$1":"TS"').replace(/"contentVersion":"[^"]*"/g, '"contentVersion":"V"'); // contentVersion = ลายเซ็นของการ์ดใบนั้น (มีรหัสการ์ดอยู่ข้างใน) ต่างทุกใบเสมอ
 
   // ═══ A. เดาชื่อในคำสั่งเขียน — แค่เสนอก็ห้ามรู้คำตอบ ═══
   const mine = await card(OPEN, `งานของฉัน ${rand}`);
@@ -201,7 +201,15 @@ try {
 
   // R1 เทมเพลตบอร์ด
   const bt = await BT.saveBoardAsTemplate(own, actor, SRC.id, { name: `แม่แบบบอร์ด ${rand}` });
-  const made = async (n: string) => (await BT.createBoardFromTemplate(own, actor, bt.id, { name: `${n} ${rand}`, visibility: "TENANT" })).id as string;
+  // K3x: แม่แบบไม่พาการ์ดงานบุคคลไปแล้ว ⇒ เขียนการ์ดปลายทางตรง ๆ ตามรูปที่ `createBoardFromTemplate` รุ่นก่อนเขียน — ใบแบบนี้มีอยู่แล้วบนบอร์ดของร้าน และตัวปิดยังต้องครอบ
+  const made = async (n: string, from = SRC.id) => {
+    const b = await board(n, "TENANT");
+    for (const [i, c] of (await cardsOn(from)).entries()) {
+      const made1 = await P.kanbanCard.create({ data: { tenantId: T, systemId: SYS, boardId: b.id, columnId: b.col, title: c.title, sourceType: "TEMPLATE", createdById: who.owner!.id, cardNo: i + 1, sortOrder: i + 1, position: `b${String(i).padStart(4, "0")}V` } });
+      await P.kanbanActivity.create({ data: { tenantId: T, boardId: b.id, cardId: made1.id, actorUserId: who.owner!.id, type: "CARD_CREATED", data: { title: c.title, columnId: b.col, sourceType: "TEMPLATE", copiedFromCardId: c.id } } });
+    }
+    return b.id;
+  };
   const [bNew, bOld] = [await made("จากแม่แบบ"), await made("จากแม่แบบเดิม")];
   await forget((await cardsOn(bOld)).map((c) => c.id));
   const r1: string[] = [];
@@ -251,8 +259,7 @@ try {
   await TPL.updateCardTemplate(own, undefined, t3.id, { name: `ง ${rand}` });
   const afterRename = await fromTpl(t3.id);
   await TPL.deleteCardTemplate(own, undefined, t3.id);
-  const btFree = await BT.saveBoardAsTemplate(own, actor, TB.id, { name: `แม่แบบ 2 ${rand}` });
-  const bFree = (await BT.createBoardFromTemplate(own, actor, btFree.id, { visibility: "TENANT" })).id as string;
+  const bFree = await made("จากแม่แบบ 2", TB.id);
   const ruleFree = await AU.createRule(own, actor, { boardId: TB.id, name: `ปุ่มท้าย ${rand}`, kind: "CARD_BUTTON", conditions: [], actions: [{ type: "create_card", params: { boardId: DST.id, columnId: DST.col, title: "ดู {ชื่อการ์ด}" } }] });
   await AU.runButton(own, actor, ruleFree.id, { cardId: tplSrc });
   const r5 = [...(await leaksOf(TB.id, [beforeRename, afterRename], V)), ...(await leaksOf(bFree, (await cardsOn(bFree)).map((c) => c.id), V)), ...(await leaksOf(DST.id, (await cardsOn(DST.id)).filter((c) => c.title.includes(V)).map((c) => c.id), V))];

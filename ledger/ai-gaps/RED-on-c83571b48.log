@@ -1,0 +1,89 @@
+studio-run: ทาง = VPS (--vps)
+studio-run: ล็อกฐาน=shared
+[env] qc-ai-tool-gaps · ไฟล์ .env.qc · DB ep-jolly-haze-aoe6pwpm-pooler.c-2.ap-southeast-1.aws.neon.tech
+(node:3764930) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✅ [AIGAP-0.1] ฉากถูก: แถวเดียวเปิดจริงเฉพาะสาขาแถวเดียว · NO_LINE เข้าสาขาได้แต่ lineAccess.view = false · LINE = true
+  ✅ [AIGAP-0.2] ฉากถูก: NO_INV เปิดหน้าคลังไม่ได้ (canReadInventory) · STAFF_A/INV_WRITER เปิดได้
+── AIGAP-1: low_stock ──
+  ✅ [AIGAP-1.1] [คุม] เจ้าของร้านได้ชื่อ/รหัส/คงเหลือจริง
+  ✅ [AIGAP-1.2] [คุม] พนักงานที่มี inventory.item.read ได้ข้อมูลจริง
+  ✅ [AIGAP-1.3] [คุม] พนักงานที่มีแค่ inventory.movement.receive ได้ข้อมูลจริง (เท่าหน้าเว็บ)
+  ❌ [AIGAP-1.4] พนักงานที่ไม่มีสิทธิ์คลังเรียก low_stock = ปฏิเสธ ไม่มีชื่อ/รหัสสินค้า — ได้: {"สินค้าใกล้หมด":[{"ชื่อ":"ของใกล้หมดจริง","รหัส":"LOWSKU","คงเหลือ":2,"จุดสั่งซื้อ":10}]}
+  ✅ [AIGAP-1.5] [คุม] คนเดียวกันเรียก inventory_search_items = ปฏิเสธอยู่แล้ว (เครื่องมือคู่กันกั้นไว้)
+  ❌ [AIGAP-1.6] MCP (OAuth) ไม่ยื่น low_stock ให้คนที่ไม่มีสิทธิ์คลัง — ได้: {"ok":true}
+  ✅ [AIGAP-1.7] [คุม] MCP (OAuth) ยังยื่น low_stock ให้คนที่มีสิทธิ์คลัง
+  ✅ [AIGAP-1.8] [คุม] คีย์ API กลางยังอ่าน low_stock ได้ตามเดิม (เท่า inventory_search_items)
+── AIGAP-2: today_appointments · upcoming_schedule ──
+  ✅ [AIGAP-2.1] [คุม] booking_appointments: คนที่ไม่ผ่าน lineAccess ไม่เห็นนัดสาขาแถวเดียว แต่เห็นสาขาเหนือ (ตัวอ้างอิง)
+  ✅ [AIGAP-2.11] [คุม] today_appointments: เจ้าของร้านเห็นนัดทั้งสองสาขา
+  ✅ [AIGAP-2.12] [คุม] today_appointments: พนักงานที่ผ่าน lineAccess เห็นนัดสาขาแถวเดียว
+  ✅ [AIGAP-2.13] [คุม] today_appointments: คีย์ API กลางเห็นทั้งร้านตามเดิม
+  ❌ [AIGAP-2.14] today_appointments: คนที่ไม่ผ่าน lineAccess ไม่ได้ชื่อลูกค้าของสาขาแถวเดียว — ได้: {"วันที่":"2026-12-27","นัดวันนี้":[{"id":"cmy60ozhf000g1ekzn22q7v3e","เวลา":"12:00","ลูกค้า":"วันนี้ลูกค้าเหนือ","บริการ":"ตัดผม","ช่าง":"ช่างกลาง"},{"id":"cmy60ozhs000h1ekzlan6ohxb","เวลา":"12:00","ลูกค้า":"วันนี้ลูกค้าแถวเดียว","บริการ":"ตัดผม","ช่าง":"ช่างกลาง"}]}
+  ✅ [AIGAP-2.15] [คุม] today_appointments: คนเดียวกันยังเห็นนัดของสาขาแบบเดิม
+  ❌ [AIGAP-2.16] today_appointments: unitAccess "*" ก็ไม่ข้ามด่าน lineAccess (และยังเห็นสาขาแบบเดิม) — ได้: {"วันที่":"2026-12-27","นัดวันนี้":[{"id":"cmy60ozhf000g1ekzn22q7v3e","เวลา":"12:00","ลูกค้า":"วันนี้ลูกค้าเหนือ","บริการ":"ตัดผม","ช่าง":"ช่างกลาง"},{"id":"cmy60ozhs000h1ekzlan6ohxb","เวลา":"12:00","ลูกค้า":"วันนี้ลูกค้าแถวเดียว","บริการ":"ตัดผม","ช่าง":"ช่างกลาง"}]}
+  ❌ [AIGAP-2.17] today_appointments includeCancelled: ไม่ได้ชื่อลูกค้า/สถานะมัดจำของสาขาแถวเดียว — ได้: {"วันที่":"2026-12-27","นัดวันนี้":[{"id":"cmy60ozhf000g1ekzn22q7v3e","เวลา":"12:00","ลูกค้า":"วันนี้ลูกค้าเหนือ","บริการ":"ตัดผม","ช่าง":"ช่างกลาง"},{"id":"cmy60ozhs000h1ekzlan6ohxb","เวลา":"12:00","ลูกค้า":"วันนี้ลูกค้าแถวเดียว","บริการ":"ตัดผม","ช่าง":"ช่างกลาง"},{"id":"cmy60ozi3000i1ekzn1kwv0u4","เวลา":"13:00","ลูกค้า":"วันนี้ยกเลิกแถวเดียว","บริการ":"ตัดผม","ช่าง":"ช่างกลาง","สถานะ":"ยกเลิก","มัดจำ":{"สถานะ":"ไม่มีมัดจำ","จำนวนบาท":0,"คืนได้":false}}]}
+  ✅ [AIGAP-2.18] [คุม] today_appointments includeCancelled: คนที่ผ่าน lineAccess เห็นนัดที่ยกเลิก + มัดจำ
+  ❌ [AIGAP-2.19] today_appointments: คนที่มีแต่สาขาแถวเดียว ไม่ได้ชื่อลูกค้า และคำตอบบอกว่าดูนัดไม่ได้ (ไม่ใช่ "ไม่มีนัด" เฉย ๆ) — ได้: {"วันที่":"2026-12-27","นัดวันนี้":[{"id":"cmy60ozhs000h1ekzlan6ohxb","เวลา":"12:00","ลูกค้า":"วันนี้ลูกค้าแถวเดียว","บริการ":"ตัดผม","ช่าง":"ช่างกลาง"}]}
+  ✅ [AIGAP-2.21] [คุม] upcoming_schedule: เจ้าของร้านเห็นนัดทั้งสองสาขา
+  ✅ [AIGAP-2.22] [คุม] upcoming_schedule: พนักงานที่ผ่าน lineAccess เห็นนัดสาขาแถวเดียว
+  ✅ [AIGAP-2.23] [คุม] upcoming_schedule: คีย์ API กลางเห็นทั้งร้านตามเดิม
+  ❌ [AIGAP-2.24] upcoming_schedule: คนที่ไม่ผ่าน lineAccess ไม่ได้ชื่อลูกค้าของสาขาแถวเดียว — ได้: {"ช่วงเวลา":"7 วันข้างหน้า","นัดหมาย":[{"id":"cmy60ozie000j1ekzdvhxckcl","เมื่อ":"28/12/69 12:00","บริการ":"ตัดผม","ลูกค้า":"พรุ่งนี้ลูกค้าเหนือ"},{"id":"cmy60ozio000k1ekzci3wng3s","เมื่อ":"28/12/69 12:00","บริการ":"ตัดผม","ลูกค้า":"พรุ่งนี้ลูกค้าแถวเดียว"}],"การเข้าพัก":[{"เช็คอิน":"2026-12-29","ห้อง":"ห้องวิว","ผู้เข้าพัก":"แขกพักจริง"}],"วันลา":[{"ตั้งแต่":"2026-12-29","ถึง":"2026-12-29","พนักงาน":"พนักงานลาจริง","ประเภท":"PERSONAL"}]}
+  ✅ [AIGAP-2.25] [คุม] upcoming_schedule: คนเดียวกันยังเห็นนัดของสาขาแบบเดิม
+  ❌ [AIGAP-2.26] upcoming_schedule: unitAccess "*" ก็ไม่ข้ามด่าน lineAccess (และยังเห็นสาขาแบบเดิม) — ได้: {"ช่วงเวลา":"7 วันข้างหน้า","นัดหมาย":[{"id":"cmy60ozie000j1ekzdvhxckcl","เมื่อ":"28/12/69 12:00","บริการ":"ตัดผม","ลูกค้า":"พรุ่งนี้ลูกค้าเหนือ"},{"id":"cmy60ozio000k1ekzci3wng3s","เมื่อ":"28/12/69 12:00","บริการ":"ตัดผม","ลูกค้า":"พรุ่งนี้ลูกค้าแถวเดียว"}],"การเข้าพัก":[{"เช็คอิน":"2026-12-29","ห้อง":"ห้องวิว","ผู้เข้าพัก":"แขกพักจริง"}],"วันลา":[{"ตั้งแต่":"2026-12-29","ถึง":"2026-12-29","พนักงาน":"พนักงานลาจริง","ประเภท":"PERSONAL"}]}
+  ❌ [AIGAP-2.27] upcoming_schedule includeCancelled: ไม่ได้ชื่อลูกค้า/สถานะมัดจำของสาขาแถวเดียว — ได้: {"ช่วงเวลา":"7 วันข้างหน้า","นัดหมาย":[{"id":"cmy60ozie000j1ekzdvhxckcl","เมื่อ":"28/12/69 12:00","บริการ":"ตัดผม","ลูกค้า":"พรุ่งนี้ลูกค้าเหนือ"},{"id":"cmy60ozio000k1ekzci3wng3s","เมื่อ":"28/12/69 12:00","บริการ":"ตัดผม","ลูกค้า":"พรุ่งนี้ลูกค้าแถวเดียว"},{"id":"cmy60oziy000l1ekznphcssah","เมื่อ":"28/12/69 13:00","บริการ":"ตัดผม","ลูกค้า":"พรุ่งนี้ยกเลิกแถวเดียว","สถานะ":"ยกเลิก","มัดจำ":{"สถานะ":"ไม่มีมัดจำ","จำนวนบาท":0,"คืนได้":false}}],"การเข้าพัก":[{"เช็คอิน":"2026-12-29","ห้อง":"ห้องวิว"
+  ✅ [AIGAP-2.28] [คุม] upcoming_schedule includeCancelled: คนที่ผ่าน lineAccess เห็นนัดที่ยกเลิก + มัดจำ
+  ❌ [AIGAP-2.29] upcoming_schedule: คนที่มีแต่สาขาแถวเดียว ไม่ได้ชื่อลูกค้า และคำตอบบอกว่าดูนัดไม่ได้ (ไม่ใช่ "ไม่มีนัด" เฉย ๆ) — ได้: {"ช่วงเวลา":"7 วันข้างหน้า","นัดหมาย":[{"id":"cmy60ozio000k1ekzci3wng3s","เมื่อ":"28/12/69 12:00","บริการ":"ตัดผม","ลูกค้า":"พรุ่งนี้ลูกค้าแถวเดียว"}],"การเข้าพัก":[],"วันลา":[]}
+  ✅ [AIGAP-2.31] [คุม] upcoming_schedule: ส่วนเข้าพักเหมือนเดิม (คนที่เข้าสาขาที่พักได้ = เท่าเจ้าของ)
+  ✅ [AIGAP-2.32] [คุม] upcoming_schedule: ส่วนวันลาเหมือนเดิม (มี hr.leave.read + สาขาเดียวกัน = เท่าเจ้าของ)
+── AIGAP-3: ข้อเสนอสร้างนัด / ออกบัตรคิว ──
+  ✅ [AIGAP-3.101] [คุม] booking_create_appointment: พนักงานสาขาเหนือยืนยันของสาขาเหนือ = เกิดในสาขาเหนือ
+  ✅ [AIGAP-3.102] [คุม] booking_create_appointment: เจ้าของร้านยืนยันของสาขาใต้ = เกิดในสาขาใต้
+  ✅ [AIGAP-3.103] [คุม] booking_create_appointment: พนักงานที่เข้าได้ทั้งสองสาขายืนยันสาขาใต้ = เกิดในสาขาใต้
+  ✅ [AIGAP-3.104] [คุม] booking_create_appointment: runKind ของพนักงานสาขาเหนือ = เกิดในสาขาเหนือ
+  ✅ [AIGAP-3.105] [คุม] booking_create_appointment: เจ้าของพิมพ์ชื่อผิด = ไม่พบ + ยังได้รายชื่อครบทุกสาขา
+  ✅ [AIGAP-3.106] [คุม] booking_create_appointment: เจ้าของไม่ระบุสาขา (หลายสาขา) = ให้ระบุ + รายชื่อครบ ไม่เกิดอะไร
+  ❌ [AIGAP-3.111] booking_create_appointment: พนักงานสาขาเหนือยืนยันข้อเสนอที่ชี้สาขาใต้ = ไม่เกิดอะไรในร้าน — ได้: {"ok":true,"note":"จองนัด \"ตัดผม\" ให้ ข้ามสาขากดยืนยัน กับ ช่างกลาง เรียบร้อยแล้ว"}
+  ❌ [AIGAP-3.112] booking_create_appointment: runKind ข้ามสาขา = ไม่เกิดอะไรในร้าน — ได้: {"ok":true,"note":"จองนัด \"ตัดผม\" ให้ ข้ามสาขารันไคนด์ กับ ช่างกลาง เรียบร้อยแล้ว"}
+  ❌ [AIGAP-3.113] booking_create_appointment: ผู้จัดการที่คุมเฉพาะสาขาเหนือ ยืนยันสาขาใต้ = ไม่เกิดอะไรในร้าน — ได้: {"ok":true,"note":"จองนัด \"ตัดผม\" ให้ ข้ามสาขาผู้จัดการ กับ ช่างกลาง เรียบร้อยแล้ว"}
+  ❌ [AIGAP-3.114] booking_create_appointment: แผน (executePlan → runKind) ข้ามสาขา = ไม่เกิดอะไรในร้าน — ได้: {"ok":true,"results":[{"summary":"ขั้นเดียว","ok":true,"note":"จองนัด \"ตัดผม\" ให้ ข้ามสาขาแผน กับ ช่างกลาง เรียบร้อยแล้ว"}],"doneCount":1}
+  ❌ [AIGAP-3.115] booking_create_appointment: พิมพ์ชื่อที่ไม่มีจริง — ข้อความมีเฉพาะสาขาที่คนนั้นเข้าได้ — ได้: {"ok":false,"note":"ไม่พบร้านรับจองนัด \"สาขาไม่มีจริง\" — ที่มี: นัดเหนือ, นัดใต้ลับ, นัดแถวเดียว"}
+  ❌ [AIGAP-3.116] booking_create_appointment: runKind ชื่อที่ไม่มีจริง — ข้อความมีเฉพาะสาขาที่คนนั้นเข้าได้ — ได้: {"ok":false,"note":"ไม่พบร้านรับจองนัด \"สาขาไม่มีจริง\" — ที่มี: นัดเหนือ, นัดใต้ลับ, นัดแถวเดียว"}
+  ❌ [AIGAP-3.117] booking_create_appointment: ชี้สาขาที่เข้าไม่ได้ = ข้อความเดียวกับสาขาที่ไม่มีจริง (แยกไม่ออก) — ได้: ["จองนัด \"ตัดผม\" ให้ ข้ามสาขากดยืนยัน กับ ช่างกลาง เรียบร้อยแล้ว","ไม่พบร้านรับจองนัด \"สาขาไม่มีจริง\" — ที่มี: นัดเหนือ, นัดใต้ลับ, นัดแถวเดียว"]
+  ❌ [AIGAP-3.118] booking_create_appointment: ไม่ระบุสาขา + ทำได้สาขาเดียว = ลงสาขานั้น ไม่เปิดชื่อสาขาอื่น — ได้: {"ok":false,"note":"มีหลายสาขา กรุณาระบุร้านรับจองนัด — ที่มี: นัดเหนือ, นัดใต้ลับ, นัดแถวเดียว"}
+  ❌ [AIGAP-3.119] booking_create_appointment: คนที่ไม่มีสาขาชนิดนี้เลย = ไม่เกิดอะไร ไม่เปิดชื่อสาขาใด — ได้: {"ok":true,"note":"จองนัด \"ตัดผม\" ให้ ไม่มีสาขาเลย กับ ช่างกลาง เรียบร้อยแล้ว"}
+  ✅ [AIGAP-3.201] [คุม] queue_issue_ticket: พนักงานสาขาเหนือยืนยันของสาขาเหนือ = เกิดในสาขาเหนือ
+  ✅ [AIGAP-3.202] [คุม] queue_issue_ticket: เจ้าของร้านยืนยันของสาขาใต้ = เกิดในสาขาใต้
+  ✅ [AIGAP-3.203] [คุม] queue_issue_ticket: พนักงานที่เข้าได้ทั้งสองสาขายืนยันสาขาใต้ = เกิดในสาขาใต้
+  ✅ [AIGAP-3.204] [คุม] queue_issue_ticket: runKind ของพนักงานสาขาเหนือ = เกิดในสาขาเหนือ
+  ✅ [AIGAP-3.205] [คุม] queue_issue_ticket: เจ้าของพิมพ์ชื่อผิด = ไม่พบ + ยังได้รายชื่อครบทุกสาขา
+  ✅ [AIGAP-3.206] [คุม] queue_issue_ticket: เจ้าของไม่ระบุสาขา (หลายสาขา) = ให้ระบุ + รายชื่อครบ ไม่เกิดอะไร
+  ❌ [AIGAP-3.211] queue_issue_ticket: พนักงานสาขาเหนือยืนยันข้อเสนอที่ชี้สาขาใต้ = ไม่เกิดอะไรในร้าน — ได้: {"ok":true,"note":"ออกบัตรคิว A003 (ทั่วไป) ให้ ข้ามสาขากดยืนยัน เรียบร้อยแล้ว"}
+  ❌ [AIGAP-3.212] queue_issue_ticket: runKind ข้ามสาขา = ไม่เกิดอะไรในร้าน — ได้: {"ok":true,"note":"ออกบัตรคิว A004 (ทั่วไป) ให้ ข้ามสาขารันไคนด์ เรียบร้อยแล้ว"}
+  ❌ [AIGAP-3.213] queue_issue_ticket: ผู้จัดการที่คุมเฉพาะสาขาเหนือ ยืนยันสาขาใต้ = ไม่เกิดอะไรในร้าน — ได้: {"ok":true,"note":"ออกบัตรคิว A005 (ทั่วไป) ให้ ข้ามสาขาผู้จัดการ เรียบร้อยแล้ว"}
+  ❌ [AIGAP-3.214] queue_issue_ticket: แผน (executePlan → runKind) ข้ามสาขา = ไม่เกิดอะไรในร้าน — ได้: {"ok":true,"results":[{"summary":"ขั้นเดียว","ok":true,"note":"ออกบัตรคิว A006 (ทั่วไป) ให้ ข้ามสาขาแผน เรียบร้อยแล้ว"}],"doneCount":1}
+  ❌ [AIGAP-3.215] queue_issue_ticket: พิมพ์ชื่อที่ไม่มีจริง — ข้อความมีเฉพาะสาขาที่คนนั้นเข้าได้ — ได้: {"ok":false,"note":"ไม่พบจุดออกบัตรคิว \"สาขาไม่มีจริง\" — ที่มี: คิวเหนือ, คิวใต้ลับ"}
+  ❌ [AIGAP-3.216] queue_issue_ticket: runKind ชื่อที่ไม่มีจริง — ข้อความมีเฉพาะสาขาที่คนนั้นเข้าได้ — ได้: {"ok":false,"note":"ไม่พบจุดออกบัตรคิว \"สาขาไม่มีจริง\" — ที่มี: คิวเหนือ, คิวใต้ลับ"}
+  ❌ [AIGAP-3.217] queue_issue_ticket: ชี้สาขาที่เข้าไม่ได้ = ข้อความเดียวกับสาขาที่ไม่มีจริง (แยกไม่ออก) — ได้: ["ออกบัตรคิว A003 (ทั่วไป) ให้ ข้ามสาขากดยืนยัน เรียบร้อยแล้ว","ไม่พบจุดออกบัตรคิว \"สาขาไม่มีจริง\" — ที่มี: คิวเหนือ, คิวใต้ลับ"]
+  ❌ [AIGAP-3.218] queue_issue_ticket: ไม่ระบุสาขา + ทำได้สาขาเดียว = ลงสาขานั้น ไม่เปิดชื่อสาขาอื่น — ได้: {"ok":false,"note":"มีหลายสาขา กรุณาระบุจุดออกบัตรคิว — ที่มี: คิวเหนือ, คิวใต้ลับ"}
+  ❌ [AIGAP-3.219] queue_issue_ticket: คนที่ไม่มีสาขาชนิดนี้เลย = ไม่เกิดอะไร ไม่เปิดชื่อสาขาใด — ได้: {"ok":true,"note":"ออกบัตรคิว A007 (ทั่วไป) ให้ ไม่มีสาขาเลย เรียบร้อยแล้ว"}
+  ℹ️ MCP OAuth (เจ้าของร้าน · ระบบ HR+INVENTORY): low_stock = ยื่น · ถ้ามี AppSystem BOOKING = ยื่น
+  ℹ️ MCP OAuth (เจ้าของร้าน · ระบบ HR+INVENTORY): today_appointments = system_not_enabled · ถ้ามี AppSystem BOOKING = ยื่น
+  ℹ️ MCP OAuth (เจ้าของร้าน · ระบบ HR+INVENTORY): upcoming_schedule = system_not_enabled · ถ้ามี AppSystem BOOKING = ยื่น
+  ℹ️ MCP OAuth (เจ้าของร้าน · ระบบ HR+INVENTORY): booking_create_appointment = system_not_enabled · ถ้ามี AppSystem BOOKING = ยื่น
+  ℹ️ MCP OAuth (เจ้าของร้าน · ระบบ HR+INVENTORY): queue_issue_ticket = system_not_enabled · ถ้ามี AppSystem BOOKING = ยื่น
+  ✅ [AIGAP-0.9] เก็บกวาดร้านทดสอบครบ (ไม่เหลือแถวในตารางใด)
+
+===== QC AI tool gaps =====
+ผ่าน 34/62
+FINDINGS: CRITICAL 28 · MAJOR 0 · MINOR 0
+JSON_SUMMARY {"total":62,"passed":34,"findings":[{"id":"AIGAP-1.4","sev":"CRITICAL"},{"id":"AIGAP-1.6","sev":"CRITICAL"},{"id":"AIGAP-2.14","sev":"CRITICAL"},{"id":"AIGAP-2.16","sev":"CRITICAL"},{"id":"AIGAP-2.17","sev":"CRITICAL"},{"id":"AIGAP-2.19","sev":"CRITICAL"},{"id":"AIGAP-2.24","sev":"CRITICAL"},{"id":"AIGAP-2.26","sev":"CRITICAL"},{"id":"AIGAP-2.27","sev":"CRITICAL"},{"id":"AIGAP-2.29","sev":"CRITICAL"},{"id":"AIGAP-3.111","sev":"CRITICAL"},{"id":"AIGAP-3.112","sev":"CRITICAL"},{"id":"AIGAP-3.113","sev":"CRITICAL"},{"id":"AIGAP-3.114","sev":"CRITICAL"},{"id":"AIGAP-3.115","sev":"CRITICAL"},{"id":"AIGAP-3.116","sev":"CRITICAL"},{"id":"AIGAP-3.117","sev":"CRITICAL"},{"id":"AIGAP-3.118","sev":"CRITICAL"},{"id":"AIGAP-3.119","sev":"CRITICAL"},{"id":"AIGAP-3.211","sev":"CRITICAL"},{"id":"AIGAP-3.212","sev":"CRITICAL"},{"id":"AIGAP-3.213","sev":"CRITICAL"},{"id":"AIGAP-3.214","sev":"CRITICAL"},{"id":"AIGAP-3.215","sev":"CRITICAL"},{"id":"AIGAP-3.216","sev":"CRITICAL"},{"id":"AIGAP-3.217","sev":"CRITICAL"},{"id":"AIGAP-3.218","sev":"CRITICAL"},{"id":"AIGAP-3.219","sev":"CRITICAL"}]}
+studio-run: จบ · ทาง=VPS โหมด=qc รหัสออก=1 เวลา=1387วิ (รวมคิว)
+RC=1

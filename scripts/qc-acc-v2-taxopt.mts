@@ -21,6 +21,8 @@
 //   หมดอายุ SS ที่ใช้ไป 30,000: คงเหลือ 77,000 · ภาษีค้าง 7,000 − 1,963 = 5,037 ⇒ JV Dr 2110 71,963 / Cr 4900 71,963 · ภาษีที่ออกแล้วคงไว้ [U]
 //   สมุดไม่จด VAT: SS ขาย = Dr เงินสด / Cr 2110 เต็ม (ไม่มี VAT) · ใช้ = ไม่มี VAT
 import { readFileSync } from "node:fs";
+// จุดตัด "ระบบลงย้อนหลังให้เอง" ของรุ่นจริงอยู่ในอนาคต (ผู้รวมตั้งวันขึ้นระบบ) — ชุดนี้ทดสอบพฤติกรรมหลังจุดตัด จึงเลื่อนมาก่อนวันทดสอบ
+process.env.GIFTCARD_POST_AUTO_SINCE = "2026-12-24 00:00:00";
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-acc-v2-taxopt");
 
@@ -407,9 +409,9 @@ try {
     const j = await linesOf({ refType: "PosSale", refId: b.saleId });
     eq("G7.4", "บัตร SS ที่ VAT ตอนขายไม่ถูกลง (ไม่มี JV ขาย) ใช้ที่ POS ⇒ เหมือนมูลค่าเงิน: บิล VAT 7,000 · USE ส่วนภาษี 0 · Cr 2200 7,000 · ใบกำกับอย่างย่อของบิล", [s?.vatSatang, u?.vatSatang, j.by["2200"], (await docsOf(b.saleId)).map((d: Any) => [d.docType, d.grandTotal, d.vatAmount])], [7_000, 0, 7_000, [["TAX_INVOICE_ABB", 107_000, 7_000]]]);
     const L2 = await legacySS();
-    await G.use(gctx, { number: L2.number, pin: L2.pin, satang: 50_000, saleId: `ext-${tag}-g75`, idempotencyKey: `tx-${tag}-g75` });
-    const u2 = await prisma.giftCardTxn.findFirst({ where: { giftCardId: L2.giftCardId, type: "USE" } });
-    eq("G7.5", "บัตรเดียวกันแบบใช้นอก POS ⇒ ส่วนภาษี 0 (ไม่หักภาษีที่ไม่เคยลง)", u2?.vatSatang, 0);
+    // ORACLE-EDIT (native M5b รอบแก้ที่หก): เดิมใช้ได้แต่ไม่มีอะไรลงสมุด (ภาษีขายหาย) ⇒ ทางนอก POS ปฏิเสธ บอกให้คิดเงินที่หน้าขาย (G7.4 = ทางนั้นลงภาษีครบ) ◂
+    const e75 = await refusal(() => G.use(gctx, { number: L2.number, pin: L2.pin, satang: 50_000, saleId: `ext-${tag}-g75`, idempotencyKey: `tx-${tag}-g75` }));
+    eq("G7.5", "บัตรเดียวกันแบบใช้นอก POS ⇒ ปฏิเสธ ไม่ตัดยอด บอกให้คิดเงินที่หน้าขาย", [/หน้าขาย/.test(e75), await prisma.giftCardTxn.count({ where: { giftCardId: L2.giftCardId, type: "USE" } }), (await card(L2.giftCardId))?.balanceSatang], [true, 0, 107_000]);
     const L3 = await legacySS();
     await sell("g76", 107_000, [gcPay(L3, 107_000)]);
     await G.ensureGiftCardSalePosted(tid, L3.giftCardId, { accountingLink: true });
