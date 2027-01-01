@@ -48,6 +48,7 @@ import { crmCan, crmForbiddenMessage } from "./access";
 import * as companies from "./companies";
 import { bindPortalLineUserIdInTx } from "./contacts";
 import { awaitingEraseIds, eraseHoldMessage, holdContactInTx } from "./erase-hold";
+import { isErasedContact } from "./erased";
 import { thaiDayStartMs } from "./activities-shared";
 import { formatThaiDateTimeFull } from "@/lib/ui/date"; // CRM C5.5-fix7 ▸ RV-3 ◂
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
@@ -113,6 +114,7 @@ const approvalFacade = () => import("@/lib/modules/approval");
 const kanbanLinks = () => import("@/lib/modules/kanban/links");
 
 const INVITE_TTL_MS = 7 * 86_400_000;
+const CONTACT_CLOSED_MSG = "ผู้ติดต่อคนนี้ถูกเก็บหรือถูกรวมไปแล้ว จึงเชิญเข้าพอร์ทัลไม่ได้";
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -1122,7 +1124,7 @@ export async function invite(
     ? await prisma.crmCompanyContact.findFirst({ where: { tenantId: ctx.tenantId, companyId: co.id, contactId, endedAt: null /* C5.4-B L1-M2 */, contact: { tenantId: ctx.tenantId, systemId: ctx.systemId } }, select: { contact: { select: { id: true, name: true, email: true, archivedAt: true, mergedIntoId: true } } } })
     : null;
   if (!link) throw new PortalError("NOT_FOUND", "ผู้ติดต่อคนนี้ไม่ได้อยู่ในบริษัทนี้ — เพิ่มเข้าบริษัทก่อนแล้วค่อยเชิญ");
-  if (link.contact.archivedAt || link.contact.mergedIntoId) throw new PortalError("VALIDATION", "ผู้ติดต่อคนนี้ถูกเก็บหรือถูกรวมไปแล้ว จึงเชิญเข้าพอร์ทัลไม่ได้");
+  if (link.contact.archivedAt || link.contact.mergedIntoId) throw new PortalError("VALIDATION", CONTACT_CLOSED_MSG);
   const rawRole = input?.role;
   const role = isPortalRole(rawRole) ? rawRole : "VIEW";
   const methods = Array.isArray(input?.loginMethods) ? [...new Set(input.loginMethods.filter((m) => m === "EMAIL_OTP" || m === "LINE"))] : ["EMAIL_OTP", "LINE"];
@@ -1141,6 +1143,8 @@ export async function invite(
     await tx.$queryRaw`SELECT "id" FROM "CrmCompany" WHERE "id" = ${co.id} AND "tenantId" = ${ctx.tenantId} FOR KEY SHARE`;
     await holdContactInTx(tx, ctx.tenantId, contactId);
     if ((await awaitingEraseIds(ctx.tenantId, [contactId], tx)).size) throw new PortalError("VALIDATION", eraseHoldMessage("เชิญเข้าพอร์ทัล"));
+    // ถูกลบเสร็จระหว่างรอล็อก (อีเมลที่อ่านไว้ก่อนล็อกเป็นของคนที่ลบแล้ว) — ข้อความเดียวกับผู้ติดต่อที่ถูกเก็บ เหมือนเชิญหลังลบ
+    if (await isErasedContact(ctx.tenantId, contactId, tx)) throw new PortalError("VALIDATION", CONTACT_CLOSED_MSG);
     // รีวิว RV2-5: "เชิญซ้ำ" = มีสิทธิ์ของ (บริษัท, ผู้ติดต่อ) นี้อยู่แล้ว — เชิญครั้งแรกเข้าบริษัทใหม่ไม่ใช่เหตุให้ออกจากบริษัทอื่น ◂
     const reinvite = !!(await tx.crmPortalAccess.findUnique({ where: { companyId_contactId: { companyId: co.id, contactId } }, select: { id: true } }));
     const row = await tx.crmPortalAccess.upsert({

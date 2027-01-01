@@ -247,7 +247,7 @@ export type RunDueOpts = { now?: Date; tenantIds?: string[]; systemIds?: string[
 /**
  * ลบผู้ติดต่อที่คำขอครบกำหนด (`dueAt <= now`) — จองทีละแถวด้วย lease (SKIP LOCKED) แล้วให้ `eraseClaimedRequest` ตรวจใบจองซ้ำใต้ล็อกแถวผู้ติดต่อ
  * แถวคำขอเป็น DONE ใน tx เดียวกับการลบ ⇒ ตายกลางทาง = ไม่มีอะไรถูกลบ หมด lease แล้วรอบหลังทำต่อ · ขัดข้องชั่วคราว = กลับไปรอรอบหน้า ครบ 3 รอบ = FAILED ·
- * ใหญ่เกินธุรกรรมเดียว = FAILED (ลองซ้ำไม่ช่วย) · เจอแถวเลยกำหนด/FAILED = OpsEvent (id ล้วน)
+ * หมดเวลาธุรกรรม (รอล็อก/ฐานช้า/ใหญ่เกิน) นับเป็นเหตุชั่วคราวเดียวกัน · เจอแถวเลยกำหนด/FAILED = OpsEvent (id ล้วน)
  */
 export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureSummary> {
   const out: DueErasureSummary = { claimed: 0, erased: 0, skipped: 0, retried: 0, failed: 0, overdue: 0, cutOff: false };
@@ -315,9 +315,10 @@ export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureS
         if (r.stopped === "NOT_DUE") await release({ status: "QUEUED" });
       }
     } catch (err) {
-      const known = err instanceof PrivacyError && (err.code === "TOO_LARGE" || err.code === "NOT_FOUND") ? err.code : null;
-      const code = known ?? (job.attempts >= TRIES_MAX ? "RETRY_EXHAUSTED" : null);
-      if (!known) await logOps("WARN", "crm.privacy", `ลบข้อมูลตามคำขอที่ครบกำหนดไม่สำเร็จ (ครั้งที่ ${job.attempts} จาก ${TRIES_MAX}) — ยังไม่มีอะไรถูกลบ`, { tenantId: job.tenantId, detail: `${ref} ${errDetail(err)}` });
+      const why = err instanceof PrivacyError ? err.code : null;
+      // หมดเวลาธุรกรรม (TOO_LARGE) คืนเดียวแยกไม่ออกจากรอล็อก/ฐานช้า ⇒ ลองซ้ำเหมือนเหตุชั่วคราว · ครบทุกคืนแล้วจึงถือว่าใหญ่เกินจริง
+      const code = why === "NOT_FOUND" ? why : job.attempts < TRIES_MAX ? null : why === "TOO_LARGE" ? why : "RETRY_EXHAUSTED";
+      if (why !== "NOT_FOUND") await logOps("WARN", "crm.privacy", `ลบข้อมูลตามคำขอที่ครบกำหนดไม่สำเร็จ (ครั้งที่ ${job.attempts} จาก ${TRIES_MAX}) — ยังไม่มีอะไรถูกลบ`, { tenantId: job.tenantId, detail: `${ref} ${errDetail(err)}` });
       // ปล่อยใบจองไม่ได้ (ฐานยังสะดุด) = หมด lease แล้วรอบหลังหยิบเอง — ไม่พาคำขอของคนอื่นในรอบนี้ล้ม
       await release(code ? { status: "FAILED", error: code, finishedAt: now } : { status: "QUEUED" }).catch(() => undefined);
       if (code) out.failed += 1;

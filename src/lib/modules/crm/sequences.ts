@@ -31,6 +31,7 @@ import { evaluate as rbacEvaluate } from "@/lib/core/rbac"; // CRM C5.5 ▸ H55-
 import { assertCrmV2 } from "./ui-version";
 import { canContact } from "./consents";
 import { awaitingEraseIds, eraseHoldMessage, holdContactInTx, isAwaitingErase } from "./erase-hold";
+import { isErasedContact } from "./erased";
 import { contactWhere, dealWhere } from "./where";
 import { visibleCompanyStates } from "./companies"; // CRM C5.5-fix10 ▸ เดิม visibleLiveCompanyNames ◂
 import { mergeCrmHolidays, removeCrmHoliday, setCrmBusinessDays } from "./settings";
@@ -714,6 +715,7 @@ async function enrollOne(
       // ใบ ง-E2: คนที่รอลบข้อมูลไม่ถูกใส่เข้าลำดับ (ล็อกแถวผู้ติดต่อก่อนทุกอย่าง — คำขอลบที่ชนกันจบก่อนหรือหลังทั้งก้อน)
       await holdContactInTx(tx, ctx.tenantId, contactId);
       if ((await awaitingEraseIds(ctx.tenantId, [contactId], tx)).size) throw fail("VALIDATION", eraseHoldMessage("ใส่เข้าลำดับการติดตาม"));
+      if (await isErasedContact(ctx.tenantId, contactId, tx)) throw fail("NOT_FOUND", CONTACT_NOT_FOUND); // ถูกลบเสร็จระหว่างรอล็อก
       await tx.$queryRaw`SELECT "id" FROM "CrmSequence" WHERE "id" = ${sequenceId} FOR SHARE`;
       const seq = await loadSequence(ctx, sequenceId, tx);
       // สวิตช์ "เปิดรับคนใหม่" = ด่านนี้ที่เดียว (คนที่เดินอยู่แล้วไม่ถูกแตะ — มติรีวิว C2.2 ข้อ 2 ทางเลือก (ก))

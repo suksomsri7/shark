@@ -336,7 +336,8 @@ async function eraseCore(
   } catch (e) {
     if (!isTxTimeout(e)) throw e;
     const elapsedMs = Date.now() - startedAt;
-    await logOps("ERROR", "crm.privacy", "ลบข้อมูลส่วนบุคคลไม่สำเร็จ — ข้อมูลของผู้ติดต่อนี้มากเกินกว่าจะลบเสร็จในธุรกรรมเดียว ระบบยกเลิกทั้งหมด (ยังไม่มีอะไรถูกลบ) ต้องให้ทีมงานดำเนินการ", {
+    // ลบตามคำขอที่รอครบ: ตัวรันลองซ้ำเองและลง OpsEvent เอง (ยังไม่ต้องให้ทีมงานทำอะไร)
+    if (!wait) await logOps("ERROR", "crm.privacy", "ลบข้อมูลส่วนบุคคลไม่สำเร็จ — ข้อมูลของผู้ติดต่อนี้มากเกินกว่าจะลบเสร็จในธุรกรรมเดียว ระบบยกเลิกทั้งหมด (ยังไม่มีอะไรถูกลบ) ต้องให้ทีมงานดำเนินการ", {
       tenantId: c.tenantId,
       detail: JSON.stringify({ contactId: pre.id, systemId: c.systemId, source, elapsedMs, timeoutMs }),
     });
