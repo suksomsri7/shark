@@ -7,6 +7,7 @@
 
 import { postingAmountOf } from "./account-amounts"; // H2-R2 (S1–S2) ◂
 export { POSTING_AMOUNT, postingAmountOf, type PostingAmount } from "./account-amounts";
+import { FENCE_CONFIRM_KINDS, type ConfirmKind } from "./kind-tables";
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { tenantDb } from "@/lib/core/db";
 import { evaluate, permissionValue, type MembershipCtx } from "@/lib/core/rbac";
@@ -21,6 +22,9 @@ import { APPROVE_CAP_KEY, allRoles } from "@/lib/modules/account/permissions-mat
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type IrreversibleCategory = "NUMBERED" | "FILING" | "PERIOD" | "VOID" | "ETAX" | "SHOP_SETTINGS" | "FILED_MONTH" | "SEND";
+
+/** ทุกหมวดต้องมีประเภทของการยืนยัน (ขาดแถว = typecheck แดง) */
+FENCE_CONFIRM_KINDS satisfies Record<IrreversibleCategory, ConfirmKind>;
 
 export const IRREVERSIBLE_TEXT: Record<IrreversibleCategory, { titleTh: string; cannotUndoTh: string }> = {
   NUMBERED: { titleTh: "ออกเลขที่เอกสาร", cannotUndoTh: "เลขที่ที่ออกแล้วใช้ซ้ำหรือคืนไม่ได้ — แก้ได้ด้วยการยกเลิกแล้วออกใบใหม่เท่านั้น (เลขเดิมยังอยู่ในรายงาน)" },

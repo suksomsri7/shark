@@ -66,7 +66,7 @@ export function ProposalCard({
   return (
     <View style={[styles.card, { borderColor: destructive ? C.danger : brand.accent }]}>
       <Text style={[styles.head, { color: destructive ? C.danger : C.textDim }]}>
-        {send ? t("sec.confirm.send.head") : destructive ? (isNeutralTwoStep(proposal.kind) ? `ผู้ช่วยขอยืนยันสองชั้น${proposal.kindLabel ? `: ${proposal.kindLabel}` : ""}` : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
+        {send ? t("sec.confirm.send.head") : destructive ? (proposal.confirmKind === "important" || isNeutralTwoStep(proposal.kind) ? `ผู้ช่วยขอยืนยันสองชั้น${proposal.kindLabel ? `: ${proposal.kindLabel}` : ""}` : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
       </Text>
       {long ? (
         <Pressable testID="chat-approval-open" accessibilityRole="button" onPress={onOpen}>

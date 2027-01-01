@@ -55,6 +55,7 @@ import { UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
+  accountFenceCategories,
   accountKindAccess,
   accountPreConfirm,
   approverCanIssueDocument,
@@ -119,6 +120,7 @@ registerDerivedKinds({
   },
   anyOf: hrKindAnyOf(), // HRAPI-0 ◂
   classes: hrKindClass(), // HRAPI-FINAL-FIX L2 ◂
+  fence: accountFenceCategories(),
   destructive: [
     // บัญชี: ทุก op ชนิด `danger` ที่เปิดเป็นเครื่องมือ (ยกเลิกเอกสาร/ยกเลิกการชำระ/เปิดงวด/รวมผู้ติดต่อ)
     ...accountDestructiveKinds(),

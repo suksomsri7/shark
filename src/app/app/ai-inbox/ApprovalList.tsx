@@ -240,8 +240,9 @@ export function ApprovalList({ items, tenantId }: { items: ExternalApproval[]; t
                     : !i.canApprove
                       ? t("cannotApprove")
                       : i.destructive
-                        ? t(i.confirmKind === "send" ? "reasonSend" : i.neutralConfirm ? "reasonDouble" : "reasonDanger")
+                        ? t(i.confirmKind === "send" ? "reasonSend" : i.neutralConfirm || (i.confirmKind === "important" && !i.fence?.irreversible) ? "reasonDouble" : "reasonDanger")
                         : t(i.type === "plan" ? "reasonPlan" : "reasonChange")}
+                  {i.canApprove && !i.inactive && i.alsoSends && ` · ${t("alsoSends")}`}
                   {i.canApprove && i.expiresAt && ` · ${t("until", { time: formatThaiDateTime(i.expiresAt) })}`}
                 </p>
                 {notes[i.id] && (

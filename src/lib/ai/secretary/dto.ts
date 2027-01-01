@@ -8,7 +8,7 @@ import { pageContextDto } from "./page-context";
 import type { AiActionLog, AiLesson, AiMessage, AiPlan, AiProposal, AiScheduledTask } from "@prisma/client";
 import { classOfKind } from "./kind-class";
 import { opKindLabelTh } from "../op-kind-label"; // H2-R1 ▸ ครบทุกทะเบียน (HRAPI-SYNC: hr.* · บัญชี · บอร์ดงาน · สมาชิก · CRM · POS) ◂
-import { confirmKindField, DESTRUCTIVE_KINDS, kindAccessOf, planConfirmKindField } from "../kind-tables";
+import { confirmKindField, confirmKindOf, DESTRUCTIVE_KINDS, kindAccessOf, planConfirmKindField, type ConfirmKind, type PlanConfirmFields } from "../kind-tables";
 import { cardText } from "@/lib/core/card-text"; // H2-R2 ◂
 import type { DetailLine } from "../payload-detail";
 import type { ProposalOrigin } from "../key-room-pending";
@@ -39,10 +39,10 @@ export function secretaryDto(identity: SecretaryIdentity, sample: string, saved:
 }
 
 /** ชั้นรวมของหลาย kind (แผน) — ชั้นใดจริงในขั้นใดขั้นหนึ่ง = จริง */
-export function classesOf(kinds: readonly string[]) {
+export function classesOf(kinds: readonly string[], confirmKind?: ConfirmKind) {
   const out = { money: false, customerFacing: false, destructive: false, cancels: false };
   for (const k of kinds) {
-    const c = classOfKind(k);
+    const c = classOfKind(k, confirmKind);
     out.money ||= c.money;
     out.customerFacing ||= c.customerFacing;
     out.destructive ||= c.destructive;
@@ -50,6 +50,12 @@ export function classesOf(kinds: readonly string[]) {
   }
   return out;
 }
+
+/** ชั้นรวมของแผน + ประเภทของแผนที่อ่านจากค่าจริงของขั้น (`planConfirmKindField`): มีลบ/ยกเลิก = อยู่แท็บ "ลบ/ยกเลิก" */
+export const planClassesOf = (kinds: readonly string[], f: PlanConfirmFields) => {
+  const c = classesOf(kinds);
+  return { ...c, cancels: c.cancels || f.confirmKind === "remove" };
+};
 
 /** การ์ดห้อง · `pendingProposals` = ข้อเสนอ+แผนที่รออนุมัติของห้อง (ตัวนับ — ผู้เรียกส่งมา) */
 export function roomCardDto(r: RoomCard, pendingProposals = 0) {
@@ -140,7 +146,7 @@ export function proposalDto(p: Pick<AiProposal, "id" | "kind" | "risk" | "summar
   const payload = obj(p.payload);
   // HRAPI-24-FIX (F9) ▸ kind งานบุคคล: ไม่ส่ง input ดิบ (เหตุผล/หมายเหตุที่การ์ดซ่อนไว้) และแก้ก่อนอนุมัติไม่ได้ (editProposal ไม่รู้จัก hr.*) — การ์ดบอกครบทุกช่องอยู่แล้ว ◂
   const input = typeof payload.opId === "string" && payload.opId && !p.kind.startsWith("hr.") ? obj(payload.input) : null;
-  const k = classOfKind(p.kind);
+  const k = classOfKind(p.kind, confirmKindOf(p.kind, p.payload));
   return {
     id: p.id,
     type: "proposal" as const,
@@ -265,9 +271,10 @@ export function inboxItemDto(i: InboxItem) {
     ...(i.origin ? { origin: i.origin } : {}),
     ...(i.kind ? { kind: i.kind, ...kindLabelsOf(i.kind) } : {}),
     ...(i.kinds ? { kinds: i.kinds } : {}),
-    classes: classesOf(i.kind ? [i.kind] : (i.kinds ?? [])),
+    classes: i.kind ? classesOf([i.kind], i.confirmKind) : planClassesOf(i.kinds ?? [], i),
     ...(i.risk ? { risk: i.risk } : {}),
     ...(i.confirmKind ? { confirmKind: i.confirmKind } : {}),
+    ...(i.alsoSends ? { alsoSends: true } : {}),
     canApprove: i.canApprove,
     canOpenRoom: i.canOpenRoom, // Lekaa FAB: false = ผู้อนุมัติไม่ได้อ่านห้อง (แอปไม่เปิดห้อง)
     ...(i.why ? { why: i.why } : {}),

@@ -153,9 +153,10 @@ export function FullCardSheet({
   const long = state !== "ready" || tight || textNeedsFullCard(text);
   // แผน: ชื่อแผนยาวได้ (ผู้ช่วยภายนอกตั้งเอง) ⇒ อยู่เต็ม ๆ เป็นบรรทัดแรกของเนื้อหา · หัวใบบอกแค่ว่าเป็นแผน
   const title = item.type === "plan" ? (item.steps.length > 0 ? t("sec.room.ap.plan", { n: item.steps.length }) : t("sec.inbox.plan")) : kindLabel(t, item.kind, item.module, item.kindLabel);
-  const neutral = item.type === "proposal" && isNeutralTwoStep(item.kind);
+  const neutral = (item.type === "proposal" && isNeutralTwoStep(item.kind)) || item.confirmKind === "important"; // ไม่ใช่การลบ
   const send = item.confirmKind === "send"; // ส่งถึงลูกค้าจริง (ประเภทจากเซิร์ฟเวอร์)
   const lead = mode === "confirm" ? (send ? t("sec.confirm.send.body") : neutral ? t("sec.room.c2.bodyNeutral", { job: title }) : t("sec.room.c2.body")) : t("sec.inbox.detail.hint");
+  const also = plan?.alsoSends ? ` · ${t("sec.confirm.send.also")}` : "";
   const problem = state === "error" ? t("sec.room.ap.err") : state === "gone" ? t("sec.inbox.detail.gone") : state === "partial" ? t("sec.full.partial") : state === "ready" && !shown ? t("sec.full.partial") : null;
   const off = busy || !item.canApprove || dead || !read;
   const okLabel =
@@ -192,7 +193,7 @@ export function FullCardSheet({
   /** คำนำ + ข้อความของเซิร์ฟเวอร์ (สิ่งที่จะเกิด/ย้อนไม่ได้) — อยู่บนสุดของเนื้อหา */
   const intro = (
     <>
-      {plan && !shown ? null : <Text testID={`${testID}-lead`} style={[styles.lead, { color: c.textMuted }]}>{context ? `${context} · ${lead}` : lead}</Text>}
+      {plan && !shown ? null : <Text testID={`${testID}-lead`} style={[styles.lead, { color: c.textMuted }]}>{`${context ? `${context} · ` : ""}${lead}${also}`}</Text>}
       {note ? <Text testID={`${testID}-servernote`} style={[styles.box, styles.inBox, { color: c.warn.fg, backgroundColor: c.warn.bg }]}>{note}</Text> : null}
     </>
   );

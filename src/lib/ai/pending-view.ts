@@ -1,7 +1,7 @@
 // pending-view.ts — รูปของข้อเสนอ/แผนที่รอยืนยันสำหรับการ์ดบนเว็บ (แผ่นแชท `actions.ts` และหน้า "รออนุมัติ" `external-approvals.ts` ใช้ตัวเดียวกัน)
 //   แยกจาก actions.ts (ไฟล์ "use server" ส่งออกได้เฉพาะ async) — ตรรกะเดิมทุกบรรทัด
 import { fenceOf } from "./account-fence"; // ACC T7.6 ◂
-import { confirmKindField, DESTRUCTIVE_KINDS, PLAN_FIELDS, SERVER_PINS, trustedPlanPayload } from "./kind-tables";
+import { confirmKindField, DESTRUCTIVE_KINDS, PLAN_FIELDS, planConfirmKindField, SERVER_PINS, trustedPlanPayload } from "./kind-tables";
 import type { ConfirmKind } from "./confirm-text";
 import { cardText } from "@/lib/core/card-text"; // H2-R2 ◂
 import { opKindLabelTh } from "./op-kind-label"; // H2-R1 ◂
@@ -54,7 +54,12 @@ export function toRisk(v: unknown): "NORMAL" | "DESTRUCTIVE" {
  * H2-R1 ข้อ 1 ▸ `summary` = ข้อความที่ AI เขียน (เชื่อไม่ได้) ⇒ การ์ดแสดง `label` (ชื่องานจากเซิร์ฟเวอร์) + `danger` + `details` (ค่าจริงจาก payload) เป็นหลัก ◂
  */
 export type PendingPlanStep = { summary: string; kind: string; label: string; danger: boolean; confirmKind?: ConfirmKind; details: DetailLine[] };
-export type PendingPlan = { id: string; title: string; hasDestructive: boolean; confirmKind?: ConfirmKind; steps: PendingPlanStep[] };
+export type PendingPlan = { id: string; title: string; hasDestructive: boolean; confirmKind?: ConfirmKind; /** มีขั้นที่ส่งถึงลูกค้าปนกับงานประเภทอื่น */ alsoSends?: true; steps: PendingPlanStep[] };
+
+/** แถวแผน → การ์ดแผนบนเว็บ (แผ่นแชท · หน้า "รออนุมัติ") */
+export async function toPendingPlan(tenantId: string, p: { id: string; title: string; hasDestructive: boolean; stepsJson: unknown }): Promise<PendingPlan> {
+  return { id: p.id, title: p.title, hasDestructive: p.hasDestructive, ...planConfirmKindField(p.stepsJson), steps: await toPlanSteps(tenantId, p.stepsJson) };
+}
 
 /**
  * AIGAP2 ▸ ช่องที่เซิร์ฟเวอร์ตรึงไว้เป็นรหัสภายใน (`enrollmentId` ของค่าเรียนชื่อชนกับของ CRM · `orderId` ไม่มีตารางชื่อ) ⇒ ไม่แสดง ·

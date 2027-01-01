@@ -634,6 +634,8 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
             ? "กำลังทำ…"
             : destructive && send
               ? t(armed ? "confirmSendAgain" : "confirmPlanSend")
+            : destructive && pl.confirmKind === "important"
+              ? t(armed ? "confirmAgain" : "confirmPlanImportant")
             : destructive
               ? armed
                 ? "แน่ใจนะ? มีลบถาวร กดอีกครั้ง"
@@ -649,7 +651,8 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
               className="text-xs font-medium"
               style={destructive ? { color: "var(--color-danger)" } : { color: "var(--color-muted)" }}
             >
-              {destructive ? send ? t("sendTitle") : "ผู้ช่วยขอยืนยันแผน (มีรายการลบ/ยกเลิกถาวร)" : "ผู้ช่วยเสนอแผนงาน — ยืนยันครั้งเดียว ทำต่อเนื่อง"}
+              {destructive ? send ? t("sendTitle") : pl.confirmKind === "important" ? t("planImportant") : "ผู้ช่วยขอยืนยันแผน (มีรายการลบ/ยกเลิกถาวร)" : "ผู้ช่วยเสนอแผนงาน — ยืนยันครั้งเดียว ทำต่อเนื่อง"}
+              {pl.alsoSends && ` · ${t("alsoSends")}`}
             </div>
             <p className="mt-1 text-sm font-medium">{pl.title}</p>
             <PlanSteps steps={pl.steps} dangerLabel="ย้อนกลับไม่ได้" sendLabel={t("stepSend")} aiSays={(text) => `ผู้ช่วยเขียนไว้ว่า: ${text}`} />

@@ -41,6 +41,8 @@ export type InboxItem = {
   risk?: string;
   /** ประเภทของการยืนยันสองชั้น (ใบ/แผนชั้นเดียว = ไม่มี) */
   confirmKind?: ConfirmKind;
+  /** แผนที่มีขั้นส่งถึงลูกค้าปนกับงานประเภทอื่น */
+  alsoSends?: true;
   createdAt: Date;
   expiresAt: Date | null;
   canApprove: boolean;

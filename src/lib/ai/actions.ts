@@ -6,9 +6,8 @@ import { assertCan, type MembershipCtx } from "@/lib/core/rbac";
 import { aiEnabled, latestConversation, listMessages, sendMessage, type Clarify } from "./service";
 import { aiMemberActor } from "./actor";
 import { executeProposal, executeProposalBatch, listPendingProposals, rejectProposal } from "./proposals";
-import { toPending, toPlanSteps } from "./pending-view"; // H2 ◂
+import { toPending, toPendingPlan } from "./pending-view"; // H2 ◂
 import { planConfirmAgainTh, type ConfirmKind } from "./confirm-text";
-import { planConfirmKindField } from "./kind-tables";
 import type * as View from "./pending-view"; // H2 ◂
 import { executePlan, listPendingPlans, rejectPlan } from "./plans";
 import { recordFeedback, type FeedbackRating } from "./feedback";
@@ -135,7 +134,7 @@ export async function loadAiChatAction(): Promise<AiChatState> {
     conversationId: conv?.id ?? null,
     messages: messages.map((m) => ({ id: m.id, role: m.role, content: m.content })),
     pendingProposals: pending.map(toPending),
-    pendingPlans: await Promise.all(plans.map(async (p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, ...planConfirmKindField(p.stepsJson), steps: await toPlanSteps(ctx.tenantId, p.stepsJson) }))),
+    pendingPlans: await Promise.all(plans.map((p) => toPendingPlan(ctx.tenantId, p))),
   };
 }
 
@@ -145,7 +144,7 @@ export async function loadPlansAction(conversationId: string): Promise<PendingPl
   assertAiCan(auth, "ai.chat.send");
   const ctx = convCtxOf(auth);
   const plans = await listPendingPlans(ctx, conversationId);
-  return await Promise.all(plans.map(async (p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, ...planConfirmKindField(p.stepsJson), steps: await toPlanSteps(ctx.tenantId, p.stepsJson) })));
+  return await Promise.all(plans.map((p) => toPendingPlan(ctx.tenantId, p)));
 }
 
 /** ดึงข้อเสนอที่รอยืนยันของบทสนทนา (refresh หลังส่งข้อความทุกครั้ง — LLM อาจสร้างใหม่) */
@@ -266,7 +265,7 @@ export async function confirmPlanAction(
     const res = await executePlan(membershipOf(auth), ctx, planId, { confirm2x: opts?.confirm2x, userId: auth.user.id });
     if (res.doneCount && res.doneCount > 0) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep ◂
     if (res.needsSecondConfirm) {
-      return { ok: false, needsSecondConfirm: true, note: planConfirmAgainTh(res.confirmKind) };
+      return { ok: false, needsSecondConfirm: true, note: planConfirmAgainTh(res) };
     }
     if (res.ok) {
       return { ok: true, doneCount: res.doneCount, note: `ทำครบทั้ง ${res.doneCount} ขั้นเรียบร้อยแล้ว` };

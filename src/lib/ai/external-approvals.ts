@@ -5,8 +5,7 @@
 import { tenantDb } from "@/lib/core/db";
 import { grantRoomOrigins } from "./grant-room-origins";
 import type { ConfirmKind } from "./confirm-text";
-import { planConfirmKindField } from "./kind-tables";
-import { toPending, toPlanSteps, type PendingFence, type PendingPlanStep } from "./pending-view";
+import { toPending, toPendingPlan, type PendingFence, type PendingPlanStep } from "./pending-view";
 import { approvableIdsFor, inboxForUser } from "./secretary/inbox";
 import { kindLabelsOf } from "./secretary/dto";
 
@@ -29,6 +28,8 @@ export type ExternalApproval = {
   neutralConfirm: string | null;
   /** ประเภทของการยืนยันสองชั้น · null = ชั้นเดียว หรือคนนี้กดไม่ได้ */
   confirmKind: ConfirmKind | null;
+  /** แผนที่มีขั้นส่งถึงลูกค้าปนกับงานประเภทอื่น */
+  alsoSends: boolean;
   fence: PendingFence | null;
   createdAt: string;
   expiresAt: string | null;
@@ -45,11 +46,11 @@ export async function listExternalApprovals(tenantId: string, userId: string): P
   const idsOf = (type: "proposal" | "plan") => items.filter((i) => i.type === type && i.canApprove).map((i) => i.id);
   const [props, plans, dangerous] = await Promise.all([
     db.aiProposal.findMany({ where: { id: { in: idsOf("proposal") } }, select: { id: true, kind: true, summary: true, risk: true, payload: true } }),
-    db.aiPlan.findMany({ where: { id: { in: idsOf("plan") } }, select: { id: true, title: true, stepsJson: true } }),
+    db.aiPlan.findMany({ where: { id: { in: idsOf("plan") } }, select: { id: true, title: true, hasDestructive: true, stepsJson: true } }),
     db.aiPlan.findMany({ where: { id: { in: items.filter((i) => i.type === "plan").map((i) => i.id) }, hasDestructive: true }, select: { id: true } }),
   ]);
   const full = new Map(props.map((p) => [p.id, toPending(p)]));
-  const fullPlan = new Map(await Promise.all(plans.map(async (p) => [p.id, { title: p.title, ...planConfirmKindField(p.stepsJson), steps: await toPlanSteps(tenantId, p.stepsJson) }] as const)));
+  const fullPlan = new Map(await Promise.all(plans.map(async (p) => [p.id, await toPendingPlan(tenantId, p)] as const)));
   const planDanger = new Set(dangerous.map((p) => p.id));
   return items.map((i) => {
     const p = full.get(i.id);
@@ -68,6 +69,7 @@ export async function listExternalApprovals(tenantId: string, userId: string): P
       destructive: i.type === "plan" ? planDanger.has(i.id) : i.risk === "DESTRUCTIVE",
       neutralConfirm: p?.neutralConfirm ?? null,
       confirmKind: (p ?? fullPlan.get(i.id))?.confirmKind ?? null,
+      alsoSends: fullPlan.get(i.id)?.alsoSends === true,
       fence: p?.fence ?? null,
       createdAt: i.createdAt.toISOString(),
       expiresAt: i.expiresAt?.toISOString() ?? null,

@@ -146,6 +146,7 @@ export type PlanExecResult = {
   needsSecondConfirm?: boolean;
   /** ประเภทของการยืนยันชั้นที่สองของแผน (kind-tables.ts planConfirmKindField) */
   confirmKind?: ConfirmKind;
+  alsoSends?: true;
   /** SEC S1.7 R-S1.7a — เหตุที่ไม่เริ่มแผน (ด่านผู้อนุมัติของห้องเลขา) · ไทย · optional */
   note?: string;
 };

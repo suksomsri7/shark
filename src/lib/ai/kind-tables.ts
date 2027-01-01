@@ -290,14 +290,14 @@ export const DESTRUCTIVE_KINDS = new Set<string>([
 
 /**
  * ประเภทของการยืนยันสองชั้น — ส่งไปกับข้อเสนอเป็นช่อง `confirmKind` (หน้าจอห้ามเดาจากชื่อชนิดงาน · ไม่มีช่องนี้/ไม่รู้จัก = ข้อความเดิม)
- *   remove = ลบ/ยกเลิกถาวร (ข้อความเดิม) · important = งานบุคคลที่มีผลสำคัญ (ถ้อยคำกลางเดิม) · send = ส่งอีเมล/ข้อความถึงลูกค้าจริง
+ *   remove = ลบ/ยกเลิกถาวร (ข้อความเดิม) · important = มีผลสำคัญแต่ไม่ใช่การลบ (งานบุคคล · ออกเลขที่/ปิดงวด/ค่าตั้งของบัญชี — ถ้อยคำกลางเดิม) · send = ส่งอีเมล/ข้อความถึงลูกค้าจริง
  */
 export type ConfirmKind = "remove" | "important" | "send";
 
 /**
  * ประเภทของการยืนยันสองชั้นต่อชนิดงาน (ที่เดียวของระบบ · ใช้เลือกข้อความเท่านั้น ไม่ใช่สิทธิ์/ชั้นความเสี่ยง)
  * 🔴 ชนิดใหม่ที่เข้าชุด `DESTRUCTIVE_KINDS` ต้องประกาศที่นี่ (ไม่ประกาศ = scripts/qc-confirm-kind.mts แดง · ตอนรันใช้ข้อความเดิม "ลบ/ยกเลิกถาวร") ·
- *   งานบุคคล `hr.*` = important ทั้งทะเบียน (HRAPI-INT) ไม่ต้องลงแถว · ประกาศล่วงหน้าให้ชนิดที่ยังเป็นชั้นเดียวได้
+ *   งานบุคคล `hr.*` = important ทั้งทะเบียน (HRAPI-INT) ไม่ต้องลงแถว · งานบัญชี `account.*` = ตามหมวดรั้ว (`FENCE_CONFIRM_KINDS`) ไม่ต้องลงแถว · ประกาศล่วงหน้าให้ชนิดที่ยังเป็นชั้นเดียวได้
  */
 export const CONFIRM_KINDS: Readonly<Record<string, ConfirmKind>> = {
   // ส่งอีเมล/ข้อความถึงลูกค้าจริง — เครื่องมือ crm_send_email · crm_schedule_email · crm_enroll_sequence · crm_portal_invite · review_request · journey_toggle (ตอนเปิด)
@@ -309,6 +309,10 @@ export const CONFIRM_KINDS: Readonly<Record<string, ConfirmKind>> = {
   "member.journeys.toggle": "send",
   "chat.send": "send", // สองชั้นเฉพาะใบเสนอราคาฉบับร่าง (proposals.ts quoteIssueFence)
   // ลบ/ยกเลิก/กลับรายการ และงานเดิมที่ใช้ข้อความนี้มาแต่แรก
+  // บัญชี: หมวดรั้วเป็นออกเลขที่/งวด แต่ผลจริงคือยกเลิกของเดิม (ชนะหมวดรั้ว)
+  "account.documents.replace-tax-invoice": "remove",
+  "account.wht.replace-cert": "remove",
+  "account.periods.signoff-revoke": "remove",
   void_sale: "remove",
   cancel_appointment: "remove",
   cancel_reservation: "remove",
@@ -318,20 +322,6 @@ export const CONFIRM_KINDS: Readonly<Record<string, ConfirmKind>> = {
   queue_cancel_ticket: "remove",
   booking_remove_closure: "remove",
   inventory_archive_item: "remove",
-  "account.assets.dispose": "remove",
-  "account.bad-debt.recovery-void": "remove",
-  "account.cheques.void": "remove",
-  "account.contacts.merge": "remove",
-  "account.documents.forfeit-deposit": "remove",
-  "account.documents.refund-deposit": "remove",
-  "account.documents.void": "remove",
-  "account.journal.reverse": "remove",
-  "account.links.disconnect": "remove",
-  "account.payments.void": "remove",
-  "account.payments.void-group": "remove",
-  "account.periods.reopen": "remove",
-  "account.periods.vat-unfiled": "remove",
-  "account.wht.unmark-filed": "remove",
   "crm.commissions.approve": "remove",
   "crm.contacts.consents.set": "remove",
   "kanban.cards.archive": "remove",
@@ -341,10 +331,33 @@ export const CONFIRM_KINDS: Readonly<Record<string, ConfirmKind>> = {
   "pos.sales.void": "remove",
 };
 
+/**
+ * หมวดงานที่กลับไม่ได้ของรั้วบัญชี (account-fence.ts `IrreversibleCategory`) → ประเภทของการยืนยัน · รั้วยกเป็นสองชั้นรายใบได้แม้ชนิดไม่อยู่ใน `DESTRUCTIVE_KINDS`
+ * 🔴 หมวดใหม่ต้องลงแถวที่นี่ (account-fence.ts ตรวจชนิดให้ครบ · qc-confirm-kind แดง)
+ */
+export const FENCE_CONFIRM_KINDS = {
+  SEND: "send",
+  ETAX: "send",
+  VOID: "remove",
+  NUMBERED: "important",
+  FILING: "important",
+  PERIOD: "important",
+  SHOP_SETTINGS: "important",
+  FILED_MONTH: "important",
+} as const satisfies Record<string, ConfirmKind>;
+const FENCE: Readonly<Record<string, ConfirmKind | undefined>> = FENCE_CONFIRM_KINDS;
+
+/** หมวดรั้วของงานบัญชีต่อชนิด (เติมจากทะเบียน op ด้วย `registerDerivedKinds`) — ใช้เมื่อไม่มี payload ให้อ่านรั้วของใบ */
+const FENCE_CATEGORY: Record<string, string> = {};
+
 /** ประเภทที่ประกาศไว้ของชนิดงาน · ไม่ได้ประกาศ = null · `payload` = ค่าจริงของข้อเสนอ (ปิดเส้นทางอัตโนมัติ = ยกเลิกขั้นที่รอ ไม่ได้ส่งอะไร) */
 export function confirmKindOf(kind: string, payload?: unknown): ConfirmKind | null {
   if (kind === "member.journeys.toggle" && (payload as { input?: { enabled?: unknown } } | null | undefined)?.input?.enabled === false) return "remove";
   if (Object.prototype.hasOwnProperty.call(CONFIRM_KINDS, kind)) return CONFIRM_KINDS[kind]!;
+  if (kind.startsWith("account.")) {
+    const own = (payload as { _fence?: { irreversible?: { category?: unknown } | null } } | null | undefined)?._fence?.irreversible?.category; // รั้วของใบนี้เอง
+    return FENCE[typeof own === "string" ? own : (FENCE_CATEGORY[kind] ?? "")] ?? null;
+  }
   return kind.startsWith("hr.") ? "important" : null;
 }
 
@@ -353,11 +366,17 @@ export function confirmKindField(p: { kind: string; risk?: string | null; payloa
   return p.risk === "DESTRUCTIVE" ? { confirmKind: confirmKindOf(p.kind, p.payload) ?? "remove" } : {};
 }
 
-/** ช่อง `confirmKind` ของแผน (จาก stepsJson): งานสองชั้นทุกขั้นส่งถึงลูกค้า = send · ปนกัน = remove · ไม่มีงานสองชั้น = ไม่มีช่อง */
-export function planConfirmKindField(steps: unknown): { confirmKind?: ConfirmKind } {
-  const two = (Array.isArray(steps) ? steps : []).map((s) => (s ?? {}) as { kind?: unknown; payload?: unknown }).filter((s) => DESTRUCTIVE_KINDS.has(String(s.kind ?? "")));
+/**
+ * ช่องของแผน (จาก stepsJson) — `confirmKind`: มีลบ/ยกเลิกแม้ขั้นเดียว = remove · ไม่มีลบแต่มีงานสำคัญ = important · สองชั้นทุกขั้นเป็นการส่ง = send · ไม่มีงานสองชั้น = ไม่มีช่อง
+ *   `alsoSends` = ประเภทไม่ใช่ send แต่แผนมีขั้นที่ส่งถึงลูกค้าด้วย (นับขั้นชั้นเดียวด้วย)
+ */
+export type PlanConfirmFields = { confirmKind?: ConfirmKind; alsoSends?: true };
+export function planConfirmKindField(steps: unknown): PlanConfirmFields {
+  const all = (Array.isArray(steps) ? steps : []).map((s) => (s ?? {}) as { kind?: unknown; payload?: unknown }).map((s) => ({ kind: String(s.kind ?? ""), as: confirmKindOf(String(s.kind ?? ""), s.payload) }));
+  const two = all.filter((s) => DESTRUCTIVE_KINDS.has(s.kind)).map((s) => s.as ?? "remove");
   if (two.length === 0) return {};
-  return { confirmKind: two.every((s) => confirmKindOf(String(s.kind), s.payload) === "send") ? "send" : "remove" };
+  const confirmKind = two.includes("remove") ? "remove" : two.includes("important") ? "important" : "send";
+  return { confirmKind, ...(confirmKind !== "send" && all.some((s) => s.as === "send") ? { alsoSends: true as const } : {}) };
 }
 
 /**
@@ -374,9 +393,10 @@ export const DERIVED_CLASS: Record<string, DerivedClass> = {};
  * เติมส่วนที่ derive จากทะเบียน op — เรียกจาก proposals.ts ตอนโหลดโมดูลเท่านั้น
  * ลำดับเดียวกับของเดิม (ชุดคงที่ก่อน · ทะเบียนทับเมื่อชื่อชน) · เรียกซ้ำได้ (ผลเท่าเดิม)
  */
-export function registerDerivedKinds(input: { access: Readonly<Record<string, KindAccess>>; destructive: readonly string[]; anyOf?: Readonly<Record<string, readonly string[]>>; classes?: Readonly<Record<string, DerivedClass>> }): void {
+export function registerDerivedKinds(input: { access: Readonly<Record<string, KindAccess>>; destructive: readonly string[]; anyOf?: Readonly<Record<string, readonly string[]>>; classes?: Readonly<Record<string, DerivedClass>>; /** ชนิดงานบัญชี → หมวดรั้ว */ fence?: Readonly<Record<string, string>> }): void {
   for (const [k, v] of Object.entries(input.access)) KIND_ACCESS[k] = v;
   for (const k of input.destructive) DESTRUCTIVE_KINDS.add(k);
+  for (const [k, v] of Object.entries(input.fence ?? {})) FENCE_CATEGORY[k] = v;
   for (const [k, v] of Object.entries(input.classes ?? {})) DERIVED_CLASS[k] = v; // HRAPI-FINAL-FIX L2 ◂
   for (const [k, v] of Object.entries(input.anyOf ?? {})) KIND_ACCESS_ANY_OF[k] = v; // HRAPI-0 ▸ ปุ่มที่ยอมหลายคีย์ของทะเบียน HR ◂
 }
