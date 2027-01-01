@@ -547,6 +547,11 @@ export async function createCard(input: {
   /** การ์ดที่ชื่อถูกคัดมา (กฎอัตโนมัติ) — จดในประวัติ ให้รู้ที่มาได้แม้ชื่อเปลี่ยน */
   copiedFromCardId?: string | null;
   /**
+   * กฎของใบลูกงานซ้ำที่เกิดกลางคืนเป็นคนสร้าง (K3y R1) — เวลาที่ใบแจ้งของกฎซึ่งทำงานต่อจากการ์ดนี้ต้องรอถึง
+   * จดในประวัติ "สร้างการ์ด" (`automation.ts` `nightCardMorning` อ่าน) · ใบ "ได้รับมอบหมาย" ของระบบยังออกทันที
+   */
+  noticesWaitUntil?: Date;
+  /**
    * K3.1 — กุญแจกันสร้างซ้ำของการ์ดที่เกิดจากภายนอก (`unique(tenantId, sourceKey)` แบบ partial ที่ DB)
    * 🔴 ผู้เรียกที่ส่งค่านี้ต้องพร้อมรับ error จากการชน unique (ยิงพร้อมกัน) — `links.createCardFromExternal`
    *    จับไว้แล้วอ่านการ์ดใบเดิมคืนเป็น `created: false` (ประตูเดียวของทางเข้าภายนอกทั้งหมด)
@@ -604,7 +609,7 @@ export async function createCard(input: {
       cardId: created.id,
       actorUserId: input.createdById ?? null,
       type: "CARD_CREATED",
-      data: { title: created.title, columnId: col.id, sourceType: created.sourceType, ...(input.copiedFromCardId ? { copiedFromCardId: input.copiedFromCardId } : {}) },
+      data: { title: created.title, columnId: col.id, sourceType: created.sourceType, ...(input.copiedFromCardId ? { copiedFromCardId: input.copiedFromCardId } : {}), ...(input.noticesWaitUntil ? { atBirth: true, noticesWaitUntil: input.noticesWaitUntil.toISOString() } : {}) },
     });
     // K1.15 — เหตุการณ์ `kanban.card.created` ใน tx เดียวกับการสร้างการ์ด (ฮุคขาออก/กฎอัตโนมัติของร้าน)
     // idempotencyKey ผูกกับ id ของการ์ด ⇒ การ์ด 1 ใบ = event 1 ใบตลอดกาล
