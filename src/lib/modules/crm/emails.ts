@@ -728,6 +728,15 @@ function tenantSenderName(name: string | null | undefined): string | null {
   return clean && !/\S@\S+\.[a-z]{2,}/i.test(clean) ? clean : null;
 }
 
+/**
+ * ชื่อที่ทั้งช่องเป็นเบอร์โทร (ตัวเลข ≥ 7 หลักกับตัวคั่นเบอร์เท่านั้น · `+` ได้เฉพาะข้างหน้า) — ชื่อที่มีตัวอักษรปนไม่ใช่ ("นก 0812345678" · "สาขา 2")
+ * NFKC = เลข/เครื่องหมายเต็มความกว้าง · \p{Nd} รวมเลขไทย · \p{Cf} = ตัวล่องหนที่ติดมากับการคัดลอกเบอร์ · \p{Pd} = ขีดทุกแบบ
+ */
+function isPhoneName(name: string): boolean {
+  const t = name.normalize("NFKC").replace(/\p{Cf}/gu, "").trim();
+  return /^\(?\+?[\p{Nd}\s().\p{Pd}]+$/u.test(t) && (t.match(/\p{Nd}/gu)?.length ?? 0) >= 7;
+}
+
 async function routingFor(
   ctx: EmailsCtx,
   actorUserId: string | null,
@@ -757,10 +766,10 @@ async function routingFor(
     via = "DOMAIN";
   }
   // native C12 ▸ ลำดับเดิม: ชื่อผู้ส่งรายคน → ชื่อพนักงาน (โดเมนกลาง หรือร้านไม่ได้ตั้งชื่อ) → ชื่อที่ร้านตั้ง · ชื่อจากพนักงานที่เป็นรูปอีเมล
-  //   ⇒ ชื่อร้านแทน (เจ้าของสั่ง 1 ม.ค.) — ลูกค้าไม่เห็นอีเมลพนักงานเป็นชื่อผู้ส่ง · ชื่อที่ร้านตั้งเองไม่แตะ ◂
+  //   หรือเป็นเบอร์โทร ⇒ ชื่อร้านแทน (เจ้าของสั่ง 1 ม.ค.) — ลูกค้าไม่เห็นอีเมล/เบอร์พนักงานเป็นชื่อผู้ส่ง · ชื่อที่ร้านตั้งเองไม่แตะ ◂
   const shopName = strOrNull(settings.fromName);
   const staffName = strOrNull(overridable?.fromName) ?? (via === "SHARK" || !shopName ? strOrNull(user?.name) : null);
-  const fromName = staffName && looksLikeEmail(staffName) ? (shopName ?? tenantSenderName(tenant?.name)) : (staffName ?? shopName);
+  const fromName = staffName && (looksLikeEmail(staffName) || isPhoneName(staffName)) ? (shopName ?? tenantSenderName(tenant?.name)) : (staffName ?? shopName);
 
   const modeRow = overridable && str(overridable.replyToMode) ? overridable : null;
   const mode = (modeRow ? str(modeRow.replyToMode) : settings.replyToMode) as CrmEmailRoutingView["via"] | string;

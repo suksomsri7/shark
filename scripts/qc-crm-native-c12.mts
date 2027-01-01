@@ -1,4 +1,4 @@
-// QC — CRM ใบ C12 · ชื่อผู้ส่งของจดหมายถึงลูกค้า: ชื่อพนักงานที่เป็นรูปอีเมล ⇒ ชื่อร้าน · พนักงานชื่อปกติ = เหมือนเดิม
+// QC — CRM ใบ C12 · ชื่อผู้ส่งของจดหมายถึงลูกค้า: ชื่อพนักงานที่เป็นรูปอีเมลหรือเบอร์โทร ⇒ ชื่อร้าน · พนักงานชื่อปกติ = เหมือนเดิม
 // เกณฑ์: ledger/native-plan/crm/briefs/C12-notes.md
 //
 // ตัวส่งจำลอง = `sendEmailRich` ตัวจริงของแพลตฟอร์ม + fetch ปลอม ⇒ ตรวจหัว `from` ที่จะถึงผู้ให้บริการจริง โดยไม่มีคำขอออกเครือข่าย
@@ -34,7 +34,7 @@ try {
   const T = (await P.tenant.create({ data: { name: SHOP, slug: TAG } })).id as string; TENANTS.push(T);
   const S = (await createSystem(T, "CRM", `งานขาย ${rand}`)).id as string;
   const uid = {} as Record<string, string>;
-  for (const [k, name] of [["named", NAMED], ["mail", STAFF_MAIL], ["mixed", `บอส ${STAFF_MAIL}`], ["spaced", STAFF_MAIL.replace("@", " @ ")], ["nick", NICK], ["nameless", null]] as const) {
+  for (const [k, name] of [["named", NAMED], ["mail", STAFF_MAIL], ["mixed", `บอส ${STAFF_MAIL}`], ["spaced", STAFF_MAIL.replace("@", " @ ")], ["nick", NICK], ["nameless", null], ["phone", "0812345678"]] as const) {
     const u = await P.user.create({ data: { email: `${TAG}-${k}@qc.invalid`, name } }); USERS.push(u.id); uid[k] = u.id;
     await P.membership.create({ data: { userId: u.id, tenantId: T, role: "OWNER", permissions: {}, unitAccess: [], acceptedAt: new Date() } });
   }
@@ -90,6 +90,26 @@ try {
     await shop({ fromName: `hello@shop-${rand}.invalid` }); const g = await one("mail");
     chk("C12-S2.5", "ชื่อที่ร้านตั้งเองเป็นอีเมล = ไม่แตะ", is(g, `hello@shop-${rand}.invalid`), g);
     await shop(); const all = [a, b, c, d, e, f, g]; chk("C12-S2.6", "ไม่มีคำว่า \"ผู้ใช้\" ในชื่อผู้ส่งถึงลูกค้า", !JSON.stringify(all).includes("ผู้ใช้"), all);
+  }
+  // ═══ 5 ชื่อพนักงานเป็นเบอร์โทร (C12b) — ใช้พนักงานคนเดียว เปลี่ยนชื่อทีละแบบ ═══
+  {
+    const rename = async (name: string | null) => { await P.user.update({ where: { id: uid.phone }, data: { name } }); return one("phone"); };
+    const each = async (names: string[]) => { const o: Record<string, Any> = {}; for (const x of names) o[x] = await rename(x); return o; };
+    const all = (o: Record<string, Any>, want: (k: string) => string) => Object.entries(o).every(([k, v]) => is(v, want(k)));
+    const PHONES = ["0812345678", "081-234-5678", "+66 81 234 5678", " (02) 123.4567 ", "๐๘๑-๒๓๔-๕๖๗๘", "＋６６８１２３４５６７８", "1234567"];
+    await shop({ fromName: SHOP_SET }); const a = await each(PHONES.slice(0, 3)); await shop(); const b = await each(PHONES);
+    chk("C12-S5.1", "ชื่อเป็นเบอร์โทร + ร้านตั้งชื่อผู้ส่ง = ชื่อที่ร้านตั้ง", all(a, () => SHOP_SET), a);
+    chk("C12-S5.2", "ชื่อเป็นเบอร์โทร (ติดกัน · ขีด · +66 · วงเล็บ/จุด · เลขไทย · เต็มความกว้าง · 7 หลัก) + ร้านไม่ตั้ง = ชื่อกิจการ", all(b, () => SHOP), b);
+    const c = await each(["นก 0812345678", "สาขา 2", "Shop 24", "24", "123456", "0812345678 ฝ่ายขาย", "08123456 + 7"]);
+    chk("C12-S5.3", "มีตัวอักษรปน · เลขไม่ถึง 7 หลัก · + กลางข้อความ = ชื่อพนักงานเหมือนเดิม", all(c, (k) => k), c);
+    await rename(NAMED); await own("phone", "081-234-5678"); const d1 = await one("phone"); await shop({ fromName: SHOP_SET }); const d2 = await one("phone");
+    await rename("0812345678"); await own("phone", "ฝ่ายขาย"); const d3 = await one("phone"); await own("phone", null); await shop();
+    chk("C12-S5.4", "ชื่อผู้ส่งรายคนเป็นเบอร์ = ชื่อกิจการ / ชื่อที่ร้านตั้ง (ไม่ถอยไปชื่อบัญชี) · รายคนปกติชนะชื่อบัญชีที่เป็นเบอร์", is(d1, SHOP) && is(d2, SHOP_SET) && is(d3, "ฝ่ายขาย"), { d1, d2, d3 });
+    await shop({ fromName: "02-123-4567" }); const e = await one("phone"); await shop();
+    chk("C12-S5.5", "ชื่อที่ร้านตั้งเองเป็นเบอร์ = ไม่แตะ", is(e, "02-123-4567"), e);
+    const q = await EM.sendEmail(cx("phone"), act("phone"), { contactId: people[0], subject: `ตั้งเวลาเบอร์ ${rand}`, bodyHtml: "<p>ก</p>", scheduledAt: new Date(Date.now() + 3_600_000) }, deps);
+    await P.crmEmailMessage.update({ where: { id: q.emailId }, data: { fromName: "0812345678" } }); outbox = []; await EM.runScheduled(new Date(Date.now() + 2 * 3_600_000), { tenantIds: [T], deps });
+    chk("C12-S5.6", "ตั้งเวลา: แถวที่เข้าคิวด้วยชื่อเป็นเบอร์ = ออกเป็นชื่อร้าน", q.status === "QUEUED" && outbox.length === 1 && nameOf(outbox[0]) === SHOP, { q, outbox });
   }
   // ═══ 3 ส่งผ่านโดเมนของร้าน ═══
   {
