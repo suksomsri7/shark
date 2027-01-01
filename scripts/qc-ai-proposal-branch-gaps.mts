@@ -10,6 +10,7 @@
 //   [AIGAP2-9] (รอบ 4) การ์ดแผน = ค่าจริงที่เซิร์ฟเวอร์เขียน (ยอดตรงบิล) · คอร์ส/รอบชื่อตรงตัวชนะ · ช่องที่ไม่ใช้ไม่ถูกแสดง · สมาชิกที่ผู้เสนอไม่เห็น · กดพร้อมกัน/แถวถูกย้าย-ลบ
 //   [AIGAP2-10] (รอบ 5) การ์ดแผน = ค่าที่บันทึกจริง: เลขถูกปัดก่อนแสดง · คอร์ส/รอบ/ราคาถูกตรึง · ชื่อที่ AI พิมพ์ปลอมบรรทัดราคาไม่ได้ · ขั้นรับเงินใช้รหัสจากขั้นสมัคร
 //   [AIGAP2-17] (FOLLOW1) ชื่อที่พบไม่ตรงที่ขอ · สาขาผูก POS บอกตั้งแต่เสนอ · สมาชิกของบิล = กติกา registerMemberGate · memberCode · เก็บเฉพาะรายการที่ตรวจยอด · โควตาผลค้น
+//   [AIGAP2-18] (FOLLOW2) ส่วนลดระดับสมาชิกบนการ์ด = ยอดบิลจริง ตรึงยอด · บันทึกผลล้มหลังงานสำเร็จไม่ทำให้ใบ FAILED · ค้นบิลด้วยคีย์ก่อนตัดสินว่าล้ม · รหัสซ้ำบอกเหตุจริง
 //   [AIGAP2-5] queue_waiting: บัตรของสาขาคิวแถวเดียวต้องผ่านด่านจอคิวของสาขานั้น
 //   ไม่ผ่าน = ใบคง PENDING ให้คนที่มีสิทธิ์กดต่อ · ข้อความ/สถานะของ "สาขาต้องห้าม" = เท่ากับ "ไม่มีจริง" ทุกตัวอักษร
 // ข้อเสนอในข้อ 1–2 สร้างตรงด้วย createProposal (ใบเก่าที่ค้างอยู่/ใบจากทางอื่น) — ด่านต้องอยู่ที่คนกด ไม่ใช่ที่เครื่องมืออย่างเดียว
@@ -2099,9 +2100,12 @@ try {
       chk("AIGAP2-17.93", "memberId/memberCode เป็นช่องว่างล้วน (ใบเดี่ยวและแผน) = บอกเหตุ ไม่สร้างใบ (ไม่ได้บิลที่ไม่ผูกสมาชิกแบบเงียบ)", blank.every((y) => y.err && y.pid === "") && blankPlan.every((y) => y.err && y.id === ""), [blank, blankPlan]);
       pl = await planBy([{ kind: "pos_create_sale", payload: bill(SA, 81400, { memberId: "  ", memberCode: "F1-LIVE" }) }]);
       chk("AIGAP2-17.06", "[คุม] แผน: memberId ว่าง + memberCode จริง = ปักคนตามรหัส", pl.id !== "" && pl.raw[0]?.payload.memberId === live.id, pl);
-      // M4
+      // M4 · R6: ป้ายจริงจากเมนูของเว็บ (กลุ่มที่เปิดด้วย setSettingsOpen › ลิงก์ /app/settings/connections)
+      const nav = (await import("node:fs")).readFileSync(new URL("../src/components/app-shell/NavDrawer.tsx", import.meta.url), "utf8");
+      const menuItem = /href: "\/app\/settings\/connections"[^}]*?label: "([^"]+)"/.exec(nav)?.[1] ?? "";
+      const menuGroup = /setSettingsOpen\(\(o\) => !o\)[\s\S]*?<span[^>]*>\s*([^\s<{]+)/.exec(nav)?.[1] ?? "";
       o = await offer(own, "pos_create_sale", bill(near.TICKET!, 81500, { memberId: live.id }));
-      chk("AIGAP2-17.94", "สาขาไม่ได้เชื่อมระบบสมาชิก = ข้อความบอกหน้าที่ต้องไปแก้ (ชื่อเมนูจริง)", o.pid === "" && o.text.includes("ตั้งค่า › สาขาและการเชื่อมระบบ"), o);
+      chk("AIGAP2-17.94", "สาขาไม่ได้เชื่อมระบบสมาชิก = ข้อความบอกหน้าที่ต้องไปแก้ (ป้ายเมนูจริงที่อ่านจาก NavDrawer.tsx)", menuGroup !== "" && menuItem !== "" && o.pid === "" && o.text.includes(`${menuGroup} › ${menuItem}`), { menuGroup, menuItem, o });
       // ร้านอื่น · มองไม่เห็น
       const tX = await prisma.tenant.create({ data: { name: "QC AIGAP2 f", slug: `qc-aigap2f-${stamp}` } });
       tids.push(tX.id);
@@ -2113,8 +2117,9 @@ try {
       await mk17("F1-MINE", "คุณสาขาฉัน", { homeUnitId: SA.id });
       const ask = async (memberId: string, memberCode: string) => mask((await offer(seer, "pos_create_sale", bill(SA, 81600, { memberId, memberCode }))).text, memberCode);
       const unseen = await mk17("F1-UNSEEN", "คุณไม่เคยมา"); // ไม่ใช้ live: เคยซื้อที่ SA แล้ว พนักงาน SA จึงมองเห็น
+      const seenByOwner = await offer(own, "pos_create_sale", bill(SA, 81600, { memberId: unseen.id, memberCode: "F1-UNSEEN" })); // R6 ตัวคุมบวก: คนนี้มีจริงและผูกได้
       const hidden = [await ask(unseen.id, "F1-UNSEEN"), await ask(unseen.id, "F1-NONE"), await ask("ghost-id", "F1-NONE")], beside = [await ask(unseen.id, "F1-MINE"), await ask("ghost-id", "F1-MINE")];
-      chk("AIGAP2-17.08", "[คุม] memberId ที่ผู้เสนอมองไม่เห็น คู่กับรหัสจริงของเขา = ข้อความเดียวกับรหัสที่ไม่มี · คู่กับรหัสที่มองเห็น = เท่ากับ id ที่ไม่มีจริง", new Set(hidden).size === 1 && hidden[0]!.includes("ไม่พบ") && new Set(beside).size === 1 && (await offer(seer, "pos_create_sale", bill(SA, 81600, { memberCode: "F1-MINE" }))).pid !== "", [hidden, beside]);
+      chk("AIGAP2-17.08", "[คุม] memberId ที่ผู้เสนอมองไม่เห็น คู่กับรหัสจริงของเขา = ข้อความเดียวกับรหัสที่ไม่มี · คู่กับรหัสที่มองเห็น = เท่ากับ id ที่ไม่มีจริง · เจ้าของเสนอคนเดียวกัน = ได้ใบ", seenByOwner.pid !== "" && new Set(hidden).size === 1 && hidden[0]!.includes("ไม่พบ") && new Set(beside).size === 1 && (await offer(seer, "pos_create_sale", bill(SA, 81600, { memberCode: "F1-MINE" }))).pid !== "", [hidden, beside, seenByOwner]);
 
       // ── L8 กรองบัญชีที่ปิดก่อนจำกัดจำนวน ──
       const now = Date.now();
@@ -2129,6 +2134,235 @@ try {
       await prisma.appSystem.update({ where: { id: memSys }, data: { settings: (sysRow.settings ?? {}) as never } });
       const list = (parse(found)["ลูกค้า"] ?? []) as { รหัสสมาชิก: string }[];
       chk("AIGAP2-17.81", "customer_search (พนักงานจำกัดสาขา + สวิตช์เห็นทุกสาขา): บัญชีที่ปิดแล้ว 110 คนที่เคลื่อนไหวล่าสุดไม่กินโควตา — ได้คนที่ใช้อยู่และพักใช้ครบ 5", list.length === 5 && list.every((y) => !y.รหัสสมาชิก.includes("CLOSED")), found);
+    } finally {
+      if (oldSwitch === undefined) delete process.env.LEKHA_OWN_AI;
+      else process.env.LEKHA_OWN_AI = oldSwitch;
+    }
+  }
+
+  // ═════════════════════════ 18) FOLLOW2 (2 ม.ค. 2027 · R1–R7 ของ REPORT-FOLLOW1) ═════════════════════════
+  console.log("── AIGAP2-18: FOLLOW2 ──");
+  {
+    const own = who("u-owner", OWNER);
+    const RA = near.RESTAURANT!, SA = near.SHOP!, TK = near.TICKET!;
+    const via = async (kind: string, a: J) => { const o = await offer(own, kind, a); return { ...o, r: o.pid ? await press("u-owner", OWNER, o.pid) : null }; };
+    const payloadOf = async (pid: string): Promise<J> => (pid ? ((await prisma.aiProposal.findUniqueOrThrow({ where: { id: pid }, select: { payload: true } })).payload as J) : {});
+    const rowOf = async (pid: string) => (pid ? prisma.aiProposal.findUniqueOrThrow({ where: { id: pid }, select: { status: true, resultNote: true } }) : { status: "", resultNote: null });
+    const { toPlanSteps } = await import("@/lib/ai/pending-view");
+    const memberMod = await import("@/lib/modules/member");
+    const posSvc18 = await import("@/lib/modules/pos/service");
+    const planBy = async (steps: { kind: string; payload: J }[]) => {
+      const cv = await convOf(own);
+      const text = await run(own, "propose_plan", { title: "แผน", steps: steps.map((y) => ({ summary: "คำของผู้ช่วย", ...y })) }, cv);
+      const row = await prisma.aiPlan.findFirst({ where: { tenantId: tid, conversationId: cv }, select: { id: true, stepsJson: true } });
+      const view = row ? await toPlanSteps(tid, row.stepsJson) : [];
+      return { text, err: typeof parse(text).error === "string", id: row?.id ?? "", raw: (row?.stepsJson ?? []) as unknown as { summary: string; payload: J }[], card: view.map((v) => v.details.map((d) => `${d.label}: ${d.value}`).join(" · ")).join("\n"), go: () => plans.executePlan(OWNER, { tenantId: tid }, row!.id, { userId: "u-owner", confirm2x: true }) };
+    };
+    const planStatus = async (id: string) => (id ? (await prisma.aiPlan.findUniqueOrThrow({ where: { id }, select: { status: true } })).status : "");
+    const memSys = (await prisma.customer.findFirstOrThrow({ where: { tenantId: tid, memberCode: "MC-1" }, select: { memberSystemId: true } })).memberSystemId!;
+    const memSys2 = (await prisma.customer.findFirstOrThrow({ where: { tenantId: tid, memberCode: "F1-OTHER" }, select: { memberSystemId: true } })).memberSystemId!;
+    const pu = await prisma.businessUnit.findFirstOrThrow({ where: { tenantId: tid, name: "ร้านแต้ม" }, select: { id: true, name: true } });
+    const mk18 = (code: string, name: string, more: J = {}) => prisma.customer.create({ data: { tenantId: tid, memberSystemId: memSys, memberCode: code, name, ...more } });
+    const tier = async (name: string, benefits: { type: "DISCOUNT_PCT" | "DISCOUNT_FIXED"; config: J }[]) => {
+      const d = await prisma.memberTierDef.create({ data: { tenantId: tid, systemId: memSys, key: `f2-${tag().toLowerCase()}`, name } });
+      const rows = [];
+      for (const b of benefits) rows.push(await prisma.memberTierBenefit.create({ data: { tenantId: tid, tierDefId: d.id, type: b.type, config: b.config as never } }));
+      return { id: d.id, benefitId: rows[0]!.id };
+    };
+    const setPct = (benefitId: string, pct: number) => prisma.memberTierBenefit.update({ where: { id: benefitId }, data: { config: { pct } } });
+    /** บิลหนึ่งใบ = ชื่อสินค้าไม่ซ้ำหนึ่งชื่อ (นับบิลจากชื่อ ไม่ใช่ยอด — ยอดคือสิ่งที่กำลังตรวจ) */
+    const cart = (unit: U, satang: number, m0: J): { n: string; a: J } => { const n = tag(); return { n, a: { lines: [{ name: n, qty: 1, unitPriceSatang: satang }], payType: "CASH", unitName: unit.name, ...m0 } }; };
+    const salesOf = async (n: string) => {
+      const ls = await prisma.posSaleLine.findMany({ where: { tenantId: tid, name: n }, select: { saleId: true } });
+      return prisma.posSale.findMany({ where: { tenantId: tid, id: { in: ls.map((l) => l.saleId) } }, select: { id: true, memberId: true, subtotalSatang: true, discountSatang: true, grandTotalSatang: true, status: true, payments: { select: { amountSatang: true } } } });
+    };
+    const isBill = (b: Awaited<ReturnType<typeof salesOf>>, memberId: string, gross: number, off: number) =>
+      b.length === 1 && b[0]!.status === "PAID" && b[0]!.memberId === memberId && b[0]!.subtotalSatang === gross && b[0]!.discountSatang === off && b[0]!.grandTotalSatang === gross - off && b[0]!.payments.reduce((t, x) => t + x.amountSatang, 0) === gross - off;
+    const oldSwitch = process.env.LEKHA_OWN_AI;
+    process.env.LEKHA_OWN_AI = "1";
+    try {
+      // ── R2 สมาชิกที่ระดับมีส่วนลดอัตโนมัติ ──
+      const gold = await tier("ทอง", [{ type: "DISCOUNT_PCT", config: { pct: 10 } }]);
+      const G = await mk18("F2-GOLD", "คุณทองคำ", { tierDefId: gold.id }), P = await mk18("F2-PLAIN", "คุณธรรมดา");
+      let c = cart(SA, 90000, { memberId: G.id });
+      const s1 = await via("pos_create_sale", c.a);
+      console.log(`  หลักฐาน R2: ${JSON.stringify({ card: s1.card, r: s1.r, bills: (await salesOf(c.n)).length })}`);
+      const rows3 = (t: string) => t.includes("ยอดเต็ม: 900.00 บาท") && t.includes("ส่วนลดสมาชิก: 90.00 บาท") && t.includes("ยอดสุทธิ: 810.00 บาท");
+      chk("AIGAP2-18.01", "เปิดบิลผูกสมาชิกที่ระดับลด 10%: การ์ดบอก ยอดเต็ม/ส่วนลดสมาชิก/ยอดสุทธิ · หัวการ์ด = ยอดสุทธิ", rows3(s1.card) && s1.card.split("\n")[0]!.includes("810 บาท") && !s1.card.split("\n")[0]!.includes("900"), s1);
+      chk("AIGAP2-18.02", "กดการ์ดนั้น = บิลเดียว ยอด/แถวชำระเท่าการ์ด (810) ส่วนลด 90 · ข้อความผลบอกยอดสุทธิ", s1.r?.ok === true && s1.r.status === "EXECUTED" && s1.r.note.includes("810 บาท") && isBill(await salesOf(c.n), G.id, 90000, 9000), [s1.r, await salesOf(c.n)]);
+      c = cart(SA, 90000, { memberCode: "F2-GOLD" });
+      let pl = await planBy([{ kind: "pos_create_sale", payload: c.a }]);
+      const w = pl.id ? await pl.go() : null;
+      chk("AIGAP2-18.03", "แผนขาย: การ์ดแผนและข้อความขั้น (แอปแสดง) บอกสามยอดเดียวกัน มีชื่อสินค้า/สมาชิก/วิธีรับเงิน · ทำแล้วบิลตรงการ์ด", rows3(pl.card) && rows3(pl.raw[0]?.summary ?? "") && pl.card.includes(c.n) && pl.card.includes("คุณทองคำ") && pl.card.includes("เงินสด") && pl.card.includes(SA.name) && w?.ok === true && isBill(await salesOf(c.n), G.id, 90000, 9000), [pl, w]);
+
+      // ส่วนลด/ระดับเปลี่ยนหลังเสนอ
+      const stay = (r: Res | null) => r?.ok === false && r.status === "PENDING" && r.note.includes("สั่งใหม่") && !r.note.includes("PAYMENT_MISMATCH");
+      c = cart(SA, 90000, { memberId: G.id });
+      let o = await offer(own, "pos_create_sale", c.a);
+      const c2 = cart(SA, 90000, { memberId: G.id }), cp = tag();
+      pl = await planBy([{ kind: "clinic_create_patient", payload: { name: cp, phone: "1", unitName: near.CLINIC!.name } }, { kind: "pos_create_sale", payload: c2.a }]);
+      await setPct(gold.benefitId, 20);
+      let r = o.pid ? await press("u-owner", OWNER, o.pid) : null;
+      const w2 = pl.id ? await pl.go() : null;
+      chk("AIGAP2-18.04", "ส่วนลดของระดับเปลี่ยนหลังเสนอ (10→20%) → กดใบเดิม = ไม่เปิดบิล ใบยังรอ บอกยอดเดิม/ใหม่และให้สั่งใหม่", stay(r) && r!.note.includes("810") && r!.note.includes("720") && (await salesOf(c.n)).length === 0, r);
+      chk("AIGAP2-18.05", "แผนเดียวกัน: ไม่เริ่มสักขั้น แผนยังรอ", w2?.ok === false && w2.doneCount === 0 && (await planStatus(pl.id)) === "PENDING" && (await prisma.patientRecord.count({ where: { tenantId: tid, name: cp } })) === 0 && (await salesOf(c2.n)).length === 0, [w2, await planStatus(pl.id)]);
+      await setPct(gold.benefitId, 10);
+      r = o.pid ? await press("u-owner", OWNER, o.pid) : null;
+      chk("AIGAP2-18.06", "[คุม] ส่วนลดกลับเท่าเดิม → กดใบเดิมได้ บิลตรงการ์ด", r?.ok === true && isBill(await salesOf(c.n), G.id, 90000, 9000), r);
+      c = cart(SA, 90000, { memberId: G.id });
+      o = await offer(own, "pos_create_sale", c.a);
+      await prisma.customer.update({ where: { id: G.id }, data: { tierDefId: null } });
+      r = o.pid ? await press("u-owner", OWNER, o.pid) : null;
+      await prisma.customer.update({ where: { id: G.id }, data: { tierDefId: gold.id } });
+      chk("AIGAP2-18.07", "สมาชิกหลุดจากระดับหลังเสนอ (ต้องจ่ายแพงขึ้น) → ไม่เปิดบิล ใบยังรอ ให้สั่งใหม่", stay(r) && (await salesOf(c.n)).length === 0, r);
+      // ชั้นลงมือ + ใบเก่าที่ไม่มียอดตรึง (เสนอก่อนรุ่นนี้ · การ์ดเขียนยอดเต็ม)
+      c = cart(SA, 90000, { memberId: G.id, unitId: SA.id, totalSatang: 85000 });
+      const d1 = await direct(OWNER, "pos_create_sale", c.a);
+      chk("AIGAP2-18.08", "ชั้นลงมือ: ยอดที่ตรึงไม่เท่ายอดจริง = ปฏิเสธด้วยข้อความไทย ไม่เปิดบิล", !d1.ok && d1.note.includes("สั่งใหม่") && !d1.note.includes("PAYMENT_MISMATCH") && (await salesOf(c.n)).length === 0, d1);
+      c = cart(SA, 90000, { memberId: G.id, unitId: SA.id });
+      r = await confirmOld("u-owner", OWNER, "pos_create_sale", c.a);
+      const cOld = cart(SA, 90000, { memberId: P.id, unitId: SA.id });
+      const rOld = await confirmOld("u-owner", OWNER, "pos_create_sale", cOld.a);
+      chk("AIGAP2-18.09", "ใบเก่า (ไม่มียอดตรึง · การ์ดเขียนยอดเต็ม) ของสมาชิกที่มีส่วนลด = ใบยังรอ ให้สั่งใหม่ · [คุม] ของสมาชิกไม่มีส่วนลด = กดได้", stay(r) && (await salesOf(c.n)).length === 0 && rOld.ok && isBill(await salesOf(cOld.n), P.id, 90000, 0), [r, rOld]);
+      // ส่วนลดเปลี่ยน "ระหว่างลงมือ" (หลังตรวจยอด ก่อนเปิดบิล)
+      c = cart(SA, 90000, { memberId: G.id });
+      o = await offer(own, "pos_create_sale", c.a);
+      const links = prisma.appSystemUnit as unknown as { findUnique: (a: unknown) => Promise<unknown> };
+      const realLink = links.findUnique;
+      let swapped = 0;
+      links.findUnique = async (a: unknown) => { if (swapped === 0 && JSON.stringify(a).includes('"POINT"')) { swapped += 1; await setPct(gold.benefitId, 30); } return realLink.call(prisma.appSystemUnit, a); };
+      try { r = o.pid ? await press("u-owner", OWNER, o.pid) : null; } finally { links.findUnique = realLink; await setPct(gold.benefitId, 10); }
+      chk("AIGAP2-18.10", "ส่วนลดเปลี่ยนระหว่างลงมือ = ไม่มีบิล และข้อความคนอ่านรู้เรื่อง (ไม่มี PAYMENT_MISMATCH)", swapped === 1 && r?.ok === false && !r.note.includes("PAYMENT_MISMATCH") && r.note.includes("สั่งใหม่") && (await salesOf(c.n)).length === 0, { swapped, r });
+      // ยอดที่ตรึง = ตัวคิดของหน้าขาย (quoteApply) ทุกแบบของส่วนลด
+      const odd = await tier("เศษ", [{ type: "DISCOUNT_PCT", config: { pct: 7, maxSatang: 5000 } }, { type: "DISCOUNT_FIXED", config: { satang: 333 } }]), big = await tier("ใหญ่", [{ type: "DISCOUNT_FIXED", config: { satang: 50000 } }]);
+      const O = await mk18("F2-ODD", "คุณเศษ", { tierDefId: odd.id }), B = await mk18("F2-BIG", "คุณใหญ่", { tierDefId: big.id });
+      const actor = { userId: "u-owner", role: "OWNER" as const, unitAccess: ["*"], permissions: {} };
+      const off: unknown[] = [];
+      for (const [m0, satang] of [[O, 33333], [O, 999999], [O, 101], [B, 50001], [B, 20000]] as const) {
+        const k = cart(SA, satang, { memberId: m0.id });
+        const q = await memberMod.quoteApply({ tenantId: tid, systemId: memSys, actorUserId: null }, actor, m0.id, posSvc18.saleWalletCart([{ name: k.n, qty: 1, unitPriceSatang: satang }], SA.id, null), {});
+        const x = await via("pos_create_sale", k.a);
+        const pin = (await payloadOf(x.pid)).totalSatang;
+        if (q.netSatang === satang || pin !== q.netSatang || x.r?.ok !== true || !isBill(await salesOf(k.n), m0.id, satang, satang - q.netSatang)) off.push({ satang, quote: q.netSatang, pin, r: x.r, bills: await salesOf(k.n) });
+      }
+      chk("AIGAP2-18.11", "ยอดสุทธิที่ตรึง = quoteApply ของหน้าขาย = ยอดบิลจริง (เปอร์เซ็นต์มีเศษ · มีเพดาน · คงที่ · ลดเกินยอด = 0 บาท)", off.length === 0, off);
+      // สิทธิ์อื่นของสมาชิกไม่ถูกหักเอง
+      const pointSys = (await prisma.appSystemUnit.findFirstOrThrow({ where: { tenantId: tid, unitId: pu.id, type: "POINT" }, select: { systemId: true } })).systemId;
+      const cpSys = (await sys.createSystem(tid, "COUPON", "คูปอง")) as { id: string };
+      await sys.linkUnit(tid, cpSys.id, pu.id);
+      const cpn = await prisma.coupon.create({ data: { tenantId: tid, systemId: cpSys.id, code: `F2${stamp}`.toUpperCase(), name: "คูปองร้าน", type: "FIXED", valueSatang: 1000 } });
+      const vch = await prisma.voucher.create({ data: { tenantId: tid, systemId: memSys, customerId: G.id, code: `V-${stamp}`, kind: "FIXED", value: 2000, config: {}, origin: "MANUAL", expiresAt: new Date(Date.now() + 86_400_000), idempotencyKey: `f2-${stamp}` } });
+      await prisma.pointBalance.create({ data: { tenantId: tid, systemId: pointSys, customerId: G.id, balance: 5000 } });
+      c = cart(pu, 90000, { memberId: G.id });
+      const s2 = await via("pos_create_sale", c.a);
+      const kept = { voucher: (await prisma.voucher.findUniqueOrThrow({ where: { id: vch.id } })).status, coupon: (await prisma.coupon.findUniqueOrThrow({ where: { id: cpn.id } })).usedCount, burn: await prisma.pointLedger.count({ where: { tenantId: tid, customerId: G.id, delta: { lt: 0 } } }) };
+      chk("AIGAP2-18.12", "สมาชิกมีแต้ม 5,000 + ว่อชเชอร์ + ร้านมีคูปอง: บิลจาก AI หักเฉพาะส่วนลดระดับ สิทธิ์อื่นไม่ถูกใช้เอง", s2.r?.ok === true && isBill(await salesOf(c.n), G.id, 90000, 9000) && kept.voucher === "ACTIVE" && kept.coupon === 0 && kept.burn === 0, [s2, kept]);
+      c = cart(SA, 90000, { memberId: P.id });
+      const s3 = await via("pos_create_sale", c.a);
+      chk("AIGAP2-18.13", "[คุม] สมาชิกไม่มีส่วนลด: การ์ดไม่มีบรรทัดส่วนลด บิลเต็มยอด", s3.r?.ok === true && !/ส่วนลด|ยอดสุทธิ/.test(s3.card) && s3.card.startsWith("เปิดบิลขาย 900 บาท") && isBill(await salesOf(c.n), P.id, 90000, 0), s3);
+      c = cart(SA, 90000, {});
+      const s4 = await via("pos_create_sale", c.a);
+      chk("AIGAP2-18.14", "[คุม] ไม่ผูกสมาชิก = เดิมทุกอย่าง (ไม่มียอดตรึง ไม่มีบรรทัดส่วนลด)", s4.r?.ok === true && !/ส่วนลด|ยอดสุทธิ/.test(s4.card) && !("totalSatang" in (await payloadOf(s4.pid))) && (await salesOf(c.n))[0]?.grandTotalSatang === 90000, s4);
+      c = cart(SA, 90000, { memberId: G.id, totalSatang: 100 });
+      pl = await planBy([{ kind: "pos_create_sale", payload: c.a }]);
+      o = await offer(own, "pos_create_sale", c.a);
+      chk("AIGAP2-18.15", "AI ใส่ totalSatang เอง = ไม่มีผล (ปฏิเสธ หรือยอดตรึงเป็นยอดจริง)", (pl.err || pl.raw[0]?.payload.totalSatang === 81000) && (o.err || (await payloadOf(o.pid)).totalSatang === 81000), [pl, o]);
+
+      // ── R1 เขียนบันทึกผลล้มหลังงานสำเร็จ ──
+      const ext = prisma as unknown as { $extends: (x: unknown) => unknown };
+      const realExt = ext.$extends;
+      /** ให้ฐานสะดุด `times` ครั้งแรกที่เขียน resultNote ของงานที่สำเร็จ (ไม่แตะการเปลี่ยนสถานะ) ระหว่าง fn */
+      const noNote = async <T,>(times: number, fn: () => Promise<T>): Promise<{ v: T; hit: number }> => {
+        let hit = 0;
+        ext.$extends = function (x: unknown) {
+          const db = realExt.call(prisma, x) as Record<string | symbol, unknown>;
+          const table = db.aiProposal as Record<string | symbol, (a: { data?: J }) => Promise<unknown>>;
+          const write = (op: string) => async (a: { data?: J }) => { if (typeof a.data?.resultNote === "string" && a.data.status === undefined && hit < times) { hit += 1; throw new Error("QC: ฐานสะดุดตอนเขียนบันทึกผล"); } return table[op]!(a); };
+          const fake = new Proxy(table, { get: (q, k) => (k === "update" || k === "updateMany" ? write(String(k)) : Reflect.get(q, k)) });
+          return new Proxy(db, { get: (q, k) => (k === "aiProposal" ? fake : Reflect.get(q, k)) });
+        };
+        try { return { v: await fn(), hit }; } finally { ext.$extends = realExt; }
+      };
+      c = cart(SA, 91000, {});
+      o = await offer(own, "pos_create_sale", c.a);
+      let z = await noNote(1, () => press("u-owner", OWNER, o.pid));
+      let st = await rowOf(o.pid);
+      chk("AIGAP2-18.21", "เปิดบิลสำเร็จ เขียนบันทึกผลล้มครั้งแรก = ใบสำเร็จ ลองเขียนอีกครั้งจนได้บันทึกผล บิลเดียว", z.hit === 1 && z.v.ok && st.status === "EXECUTED" && (st.resultNote ?? "").includes("เปิดบิลขาย") && (await salesOf(c.n)).length === 1, [z, st]);
+      c = cart(SA, 91000, {});
+      o = await offer(own, "pos_create_sale", c.a);
+      z = await noNote(99, () => press("u-owner", OWNER, o.pid));
+      st = await rowOf(o.pid);
+      let again = await press("u-owner", OWNER, o.pid);
+      chk("AIGAP2-18.22", "เปิดบิลสำเร็จ เขียนบันทึกผลไม่ได้เลย = ตอบว่าสำเร็จ ใบไม่เป็น FAILED · กดซ้ำไม่ได้บิลที่สอง", z.hit >= 1 && z.v.ok && z.v.note.includes("เปิดบิลขาย") && st.status === "EXECUTED" && !again.ok && again.status === "EXECUTED" && (await salesOf(c.n)).length === 1, [z, st, again]);
+      const t = tag();
+      await openTable(RA.id, t);
+      const atRA = () => prisma.posSale.count({ where: { tenantId: tid, unitId: RA.id } });
+      const before = await atRA();
+      o = await offer(own, "restaurant_close_bill", { tableName: t, unitName: RA.name });
+      z = await noNote(99, () => press("u-owner", OWNER, o.pid));
+      st = await rowOf(o.pid);
+      again = await press("u-owner", OWNER, o.pid);
+      chk("AIGAP2-18.23", "ปิดบิลโต๊ะสำเร็จ เขียนบันทึกผลไม่ได้เลย = ใบไม่เป็น FAILED เก็บเงินครั้งเดียว กดซ้ำไม่เก็บอีก", z.hit >= 1 && z.v.ok && st.status === "EXECUTED" && !again.ok && (await atRA()) === before + 1, [z, st, again, before, await atRA()]);
+      const bad = await noNote(99, () => confirmOld("u-owner", OWNER, "kanban_create_board", { name: "บอร์ด" }));
+      chk("AIGAP2-18.24", "[คุม] งานที่ล้มจริง (ยังไม่เปิดระบบ) = FAILED พร้อมเหตุเหมือนเดิม", !bad.v.ok && bad.v.status === "FAILED" && bad.v.note === "ยังไม่ได้เปิดระบบบอร์ดงาน (Kanban)", bad);
+
+      // ── R7 การเชื่อมต่อขาดตอนรอผล COMMIT ของบิล ──
+      const tx$ = prisma as unknown as { $transaction: (...a: unknown[]) => Promise<unknown> };
+      const realTx = tx$.$transaction;
+      const sale$ = prisma.posSale as unknown as { findUnique: (a: unknown) => Promise<unknown> };
+      const realSale = sale$.findUnique;
+      const cutAfterCommit = async (n: string, pid: string, blind: boolean) => {
+        let cut = 0;
+        tx$.$transaction = async (...a: unknown[]) => { const v = await realTx.apply(prisma, a); if (cut === 0 && (await prisma.posSaleLine.count({ where: { tenantId: tid, name: n } })) > 0) { cut += 1; throw new Error("QC: Connection terminated unexpectedly"); } return v; };
+        if (blind) sale$.findUnique = async () => { throw new Error("QC: ฐานยังต่อไม่ติด"); };
+        try { return { v: await press("u-owner", OWNER, pid), cut: () => cut, n: cut }; } finally { tx$.$transaction = realTx; sale$.findUnique = realSale; }
+      };
+      c = cart(SA, 92000, {});
+      o = await offer(own, "pos_create_sale", c.a);
+      let y = await cutAfterCommit(c.n, o.pid, false);
+      chk("AIGAP2-18.31", "บิลลงแล้วแต่การเชื่อมต่อขาดตอนรอผล = ค้นบิลด้วยคีย์ของใบก่อน พบ = ใบสำเร็จ บิลเดียว", y.cut() === 1 && y.v.ok && y.v.status === "EXECUTED" && (await salesOf(c.n)).length === 1, [y, await salesOf(c.n)]);
+      c = cart(SA, 92000, {});
+      o = await offer(own, "pos_create_sale", c.a);
+      y = await cutAfterCommit(c.n, o.pid, true);
+      chk("AIGAP2-18.32", "ค้นบิลก็ไม่ได้ = บอกว่าไม่ทราบผล ให้ตรวจบิลจริงก่อนสั่งใหม่ (ไม่บอกว่าล้มเหลวเฉย ๆ)", y.cut() === 1 && !y.v.ok && y.v.note.includes("ไม่ทราบผล") && y.v.note.includes("ก่อนสั่งใหม่"), y);
+
+      // ── R3 รหัสสมาชิกซ้ำ แต่ไม่มีใครผูกกับสาขานี้ได้ ──
+      const NOT_HERE = "ไม่ได้อยู่ในระบบสมาชิกที่เชื่อมกับสาขานี้", NO_LINK = "ยังไม่ได้เชื่อมระบบสมาชิก";
+      await mk18("F2-TWIN", "คุณแฝดหนึ่ง"); await mk18("F2-TWIN", "คุณแฝดสอง", { memberSystemId: memSys2 });
+      const memSys3 = ((await sys.createSystem(tid, "MEMBER", "สมาชิกชุดสาม")) as { id: string }).id;
+      const ask = async (who0: Actor, unit: U, memberCode: string) => offer(who0, "pos_create_sale", cart(unit, 93000, { memberCode }).a);
+      const noLink = await ask(own, TK, "F2-TWIN");
+      await sys.linkUnit(tid, memSys3, SA.id);
+      const nobody = await ask(own, SA, "F2-TWIN");
+      pl = await planBy([{ kind: "pos_create_sale", payload: cart(SA, 93000, { memberCode: "F2-TWIN" }).a }]);
+      await sys.linkUnit(tid, memSys, SA.id);
+      chk("AIGAP2-18.41", "รหัสซ้ำสองคน: สาขาไม่ได้เชื่อมระบบสมาชิก = บอกเหตุนั้น · ไม่มีใครอยู่ในระบบของสาขา (ใบเดี่ยวและแผน) = บอกว่าคนละระบบ · ไม่ใช่ \"มีหลายคน\"", noLink.pid === "" && noLink.text.includes(NO_LINK) && nobody.pid === "" && nobody.text.includes(NOT_HERE) && pl.err && pl.text.includes(NOT_HERE) && ![noLink.text, nobody.text, pl.text].some((s) => s.includes("มีหลายคน")), [noLink, nobody, pl]);
+      // พนักงานจำกัดสาขา: เห็นเฉพาะคนของสาขาตัวเอง
+      const seer = who("u-seer", { role: "STAFF", unitAccess: ids(near), permissions: { ...KEYS, "member.customer.read": true } });
+      const mineHome = await mk18("F2-DUO", "คุณคู่บ้าน", { homeUnitId: SA.id }); await mk18("F2-DUO", "คุณคู่ไกล", { memberSystemId: memSys2 });
+      const duo = await ask(seer, SA, "F2-DUO");
+      chk("AIGAP2-18.42", "พนักงานจำกัดสาขา: รหัสซ้ำข้ามระบบ เห็นเฉพาะคนของสาขาตัวเอง = ได้คนนั้น", duo.pid !== "" && (await payloadOf(duo.pid)).memberId === mineHome.id, duo);
+      await mk18("F2-HID", "คุณบ้านที่มองไม่เห็น"); await mk18("F2-HID", "คุณไกลที่เห็น", { memberSystemId: memSys2, homeUnitId: SA.id }); await mk18("F2-SOLO", "คุณไกลคนเดียว", { memberSystemId: memSys2, homeUnitId: SA.id });
+      await mk18("F2-GONE", "คุณลับหนึ่ง"); await mk18("F2-GONE", "คุณลับสอง", { memberSystemId: memSys2 });
+      const [hid, solo, gone, none] = [await ask(seer, SA, "F2-HID"), await ask(seer, SA, "F2-SOLO"), await ask(seer, SA, "F2-GONE"), await ask(seer, SA, "F2-NONE")];
+      const [goneTK, noneTK] = [await ask(seer, TK, "F2-GONE"), await ask(seer, TK, "F2-NONE")];
+      chk("AIGAP2-18.43", "พนักงานจำกัดสาขา: แฝดในระบบของสาขาที่เขามองไม่เห็น ไม่ถูกบอกใบ้ (= คำตอบของคนที่ไม่มีแฝด) · มองไม่เห็นทั้งคู่ = เท่ากับรหัสที่ไม่มีจริง ทั้งสองสาขา", hid.pid === "" && hid.text.includes(NOT_HERE) && mask(hid.text, "F2-HID") === mask(solo.text, "F2-SOLO") && gone.text.includes("ไม่พบ") && mask(gone.text, "F2-GONE") === mask(none.text, "F2-NONE") && mask(goneTK.text, "F2-GONE") === mask(noneTK.text, "F2-NONE"), [hid, solo, gone, none, goneTK, noneTK]);
+
+      // ── R4 R5 ข้อความสาขาไม่ได้เชื่อมระบบสมาชิก ──
+      chk("AIGAP2-18.51", "ข้อความบอกว่าหน้าตั้งค่านี้อยู่บนเว็บ", noLink.text.includes("บนเว็บ"), noLink.text);
+      c = cart(pu, 94000, { memberId: P.id });
+      o = await offer(own, "pos_create_sale", c.a);
+      await prisma.appSystemUnit.deleteMany({ where: { tenantId: tid, unitId: pu.id, type: "MEMBER" } });
+      r = o.pid ? await press("u-owner", OWNER, o.pid) : null;
+      const d2 = await direct(OWNER, "pos_create_sale", { ...c.a, unitId: pu.id });
+      await sys.linkUnit(tid, memSys, pu.id);
+      const rBack = o.pid ? await press("u-owner", OWNER, o.pid) : null;
+      chk("AIGAP2-18.52", "สาขาถูกถอดจากระบบสมาชิกหลังเสนอ: ใบยังรอ บอกเหตุ ไม่แนะให้ \"ค้นสมาชิกอีกครั้ง\" (ด่านก่อนกดและชั้นลงมือ) · เชื่อมกลับแล้วกดใบเดิมได้", r?.ok === false && r.status === "PENDING" && r.note.includes(NO_LINK) && !r.note.includes("ค้นสมาชิกอีกครั้ง") && !d2.ok && d2.note.includes(NO_LINK) && !d2.note.includes("ค้นสมาชิกอีกครั้ง") && rBack?.ok === true && (await salesOf(c.n)).length === 1, [r, d2, rBack]);
+      c = cart(SA, 94000, { memberId: P.id });
+      o = await offer(own, "pos_create_sale", c.a);
+      await prisma.customer.update({ where: { id: P.id }, data: { status: "CLOSED" } });
+      r = o.pid ? await press("u-owner", OWNER, o.pid) : null;
+      chk("AIGAP2-18.53", "[คุม] เหตุอยู่ที่ตัวสมาชิก (ปิดบัญชีหลังเสนอ) = ยังแนะให้ค้นสมาชิกอีกครั้ง", r?.ok === false && r.status === "PENDING" && r.note.includes("ค้นสมาชิกอีกครั้ง"), r);
     } finally {
       if (oldSwitch === undefined) delete process.env.LEKHA_OWN_AI;
       else process.env.LEKHA_OWN_AI = oldSwitch;
