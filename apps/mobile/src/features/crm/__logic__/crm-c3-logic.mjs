@@ -2104,14 +2104,16 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   for (const x of ["", "amber", "PINK", "#C9951A", "#fff", "constructor", "toString", null, undefined, 3, {}]) { const k = w.memberOf({ ...full, tierColor: x }).tierColor; assert.equal(k, null, String(x)); assert.equal(m.format.tierDot(C, k), null); }
   ok("C13-2 the tier dot maps the six tier colour names to theme colours; any other value shows no dot");
   // ไม่พบในระบบสมาชิก: รุ่นใหม่ส่ง missing · รุ่นก่อนส่ง systemId: null
-  for (const x of [{ ...full, missing: true }, { ...full, systemId: null }, { customerId: "cm1", systemId: null, memberCode: null, name: null, tierName: null, phoneMasked: null }]) { const g = w.memberOf(x); assert.equal(g.missing, true); assert.equal(w.memberHref(g), null); assert.deepEqual(m.format.memberText(g, "th"), { head: "ผูกสมาชิกแล้ว", sub: "ไม่พบในระบบสมาชิก", held: "" }); }
+  const empty = { memberCode: null, name: null, tierName: null, tierColor: null, points: null, status: null, phoneMasked: null };
+  for (const x of [{ customerId: "cm1", systemId: "mem1", ...empty, missing: true }, { customerId: "cm1", systemId: null, ...empty, missing: true }, { ...full, missing: true }, { ...full, systemId: null }, { customerId: "cm1", systemId: null, memberCode: null, name: null, tierName: null, phoneMasked: null }]) { const g = w.memberOf(x); assert.equal(g.missing, true); assert.equal(w.memberHref(g), null); assert.deepEqual(m.format.memberText(g, "th"), { head: "ผูกสมาชิกแล้ว", held: "", parts: [{ key: "gone", text: "ไม่พบในระบบสมาชิก" }] }); }
   assert.equal("missing" in w.memberOf({ ...full, missing: false }), false);
   assert.deepEqual(w.memberHref(w.memberOf(full)), { pathname: "/member/[customerId]", params: { customerId: "cm1", sys: "mem1" } });
   assert.ok(existsSync(join(MOBILE, "app/(app)/member/[customerId].tsx")), "ปลายทางมีจริงในแอป");
-  uses("useNav.ts", "const to = memberHref(m);", "if (to) router.push(to);");
+  uses("useNav.ts", "const to = memberHref(m);", "if (to) once.go(() => router.push(to));", "useFocusEffect(useCallback(() => once.back(), [once]));");
+  { const g = m.callStore.onceTillBack(); let n = 0; const tap = () => g.go(() => n++); tap(); tap(); assert.equal(n, 1, "แตะรัว = เปิดใบเดียว"); g.back(); tap(); tap(); assert.equal(n, 2, "กลับมาแล้วแตะได้อีก"); }
   ok("C13-3 a member that is gone has no link; otherwise one tap opens /member/[customerId] with the member system");
   // ข้อความ
-  const all = (o, l = "th") => m.format.memberText(w.memberOf({ ...full, ...o }), l), text = (o, l) => { const { held, ...x } = all(o, l); assert.equal(held, ""); return x; };
+  const all = (o, l = "th") => { const { parts, ...x } = m.format.memberText(w.memberOf({ ...full, ...o }), l); return { ...x, sub: parts.map((p) => p.text).join(" · ") }; }, text = (o, l) => { const { held, ...x } = all(o, l); assert.equal(held, ""); return x; };
   assert.equal(all({ status: "SUSPENDED" }).held, "ระงับ"); assert.equal(all({ status: "SUSPENDED" }, "en").held, "Suspended"); assert.equal(all({ status: "SUSPENDED" }).sub, "1,250 แต้ม · M-00421"); assert.equal(w.memberHref(w.memberOf({ ...full, status: "SUSPENDED" })).params.customerId, "cm1", "ระงับ = ยังเปิดหน้าสมาชิกได้"); assert.equal(all({ status: "SUSPENDED", missing: true }).held, "");
   // consent.memberLinked ไม่เกี่ยวกับแถวนี้
   assert.equal(c360({ consent: { memberLinked: true, optOut: false, trackingOptOut: false, channels: [] }, member: null }), null); assert.ok(!/memberLinked/.test(src("MemberRow.tsx") + src("ContactBody.tsx")));

@@ -166,7 +166,7 @@ export const en4: Record<keyof typeof th4, string> = {
   memberNoTier: "No tier yet",
   memberHeld: "Suspended",
   memberLinked: "Linked to a member",
-  memberGone: "Not found in the member system",
+  memberGone: "Member not found",
   memberOpen: "Opens the member page",
   cannotLines: "You do not have permission to edit items. Ask your manager.",
 };

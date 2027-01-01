@@ -13,13 +13,16 @@ export function money(satang: number): string {
   return `${satang < 0 ? "-" : ""}฿${whole}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
 }
 
-/** แถวสมาชิกบนจอลูกค้า: บรรทัดบน = ระดับ (ไม่มีระดับ = "ยังไม่มีระดับ") · บรรทัดล่าง = แต้ม · รหัส (ส่วนที่ไม่รู้ไม่แสดง) */
-export function memberText(m: MemberLink, lang: CalLang): { head: string; sub: string; /** ต่อท้ายชื่อระดับ ห้ามถูกตัด (บรรทัดล่างเต็มแล้วบนจอ 390) */ held: string } {
-  if (m.missing) return { head: crmTranslate(lang, "memberLinked"), sub: crmTranslate(lang, "memberGone"), held: "" };
+/** แถวสมาชิกบนจอลูกค้า: `head` = ระดับ · `held` = ต่อท้ายชื่อระดับ ห้ามถูกตัด · `parts` = บรรทัดล่างทีละชิ้น (แต้ม รหัส) ไม่พอบรรทัด = ชิ้นถัดไปขึ้นบรรทัดใหม่ ส่วนที่ไม่รู้ไม่อยู่ในนี้ */
+export function memberText(m: MemberLink, lang: CalLang): { head: string; held: string; parts: { key: "points" | "code" | "gone"; text: string }[] } {
+  if (m.missing) return { head: crmTranslate(lang, "memberLinked"), held: "", parts: [{ key: "gone", text: crmTranslate(lang, "memberGone") }] };
   const pts = m.points === null ? null : Math.round(m.points);
   const num = pts === null ? "" : `${pts < 0 ? "-" : ""}${String(Math.abs(pts)).replace(/\B(?=(\d{3})+$)/g, ",")}`;
-  const sub = [pts === null ? null : crmTranslate(lang, pts === 1 ? "memberPoint" : "memberPoints", { n: num }), m.memberCode].filter(Boolean).join(" · ");
-  return { head: m.tierName ?? crmTranslate(lang, "memberNoTier"), sub, held: m.status === "SUSPENDED" ? crmTranslate(lang, "memberHeld") : "" };
+  return {
+    head: m.tierName ?? crmTranslate(lang, "memberNoTier"),
+    held: m.status === "SUSPENDED" ? crmTranslate(lang, "memberHeld") : "",
+    parts: [...(pts === null ? [] : [{ key: "points" as const, text: crmTranslate(lang, pts === 1 ? "memberPoint" : "memberPoints", { n: num }) }]), ...(m.memberCode ? [{ key: "code" as const, text: m.memberCode }] : [])],
+  };
 }
 /** สีจุดของระดับจากตัวแปรธีม (คีย์ชุดเดียวกับจุดป้ายของบอร์ดงาน kanban/colors.ts) */
 export function tierDot(c: Palette, color: TierColor | null): string | null {
