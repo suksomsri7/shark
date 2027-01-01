@@ -49,6 +49,25 @@ export class MemberConflictError extends Error {
   }
 }
 
+/**
+ * ค่าของฟิลด์ "ห้ามซ้ำ" ไปตรงกับสมาชิกคนอื่น — แยกชนิดไว้ให้นำเข้าไฟล์นับเป็นแถวผิดพลาดแทนที่จะหยุดทั้งไฟล์
+ * 🔴 ตั้งใจไม่ประกาศ `status`/`code`: เดิมเป็น `Error` ธรรมดา แกน REST จึงตัดสินรหัสจากข้อความ — ประกาศเพิ่ม = คำตอบของผู้เรียกเปลี่ยน
+ */
+export class MemberValueTakenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MemberValueTakenError";
+  }
+}
+
+/** ค่าของฟิลด์ชนิด "เลือกจากรายการของร้าน" อ้างรายการที่ไม่มีจริง — แยกชนิดด้วยเหตุผลเดียวกับ `MemberValueTakenError` และไม่ประกาศ `status`/`code` เช่นกัน */
+export class MemberLookupMissingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MemberLookupMissingError";
+  }
+}
+
 /** ขอถี่เกินเพดานของบริการ — ปฏิเสธก่อนเขียนอะไร (`as400` ของ REST แปลงเป็น 429 `rate_limited`) */
 export class MemberRateLimitError extends Error {
   readonly status = 429;

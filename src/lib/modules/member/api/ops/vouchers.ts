@@ -315,7 +315,7 @@ const release = defineMemberOp({
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
     return jsonSafe(
-      await voucher.release(memberScopedCtx(memberCtxOf(actor)), {
+      await voucher.release(memberScopedCtx(memberCtxOf(actor)), memberActorOf(actor), {
         voucherId: idOf(params.id),
         ...(input.reason === undefined ? {} : { reason: input.reason }),
       }),

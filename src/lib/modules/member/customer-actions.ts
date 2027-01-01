@@ -41,12 +41,12 @@ export async function updateCustomerAction(
   const marketingConsent = formData.get("marketingConsent") != null;
 
   try {
-    await updateCustomer({ tenantId: auth.active.tenantId }, customerId, {
+    await updateCustomer({ tenantId: auth.active.tenantId }, toMemberActor(auth.user.id, auth.active), customerId, {
       name,
       phone,
       email,
       marketingConsent,
-    }, toMemberActor(auth.user.id, auth.active));
+    });
     revalidatePath(`/app/members/${customerId}`);
     return { status: "ok" };
   } catch (e) {

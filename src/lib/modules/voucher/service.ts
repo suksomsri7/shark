@@ -25,6 +25,7 @@ import {
   briefFor,
   hasMemberPerm,
   logActivity,
+  mayHandleValue,
   memberLimitError,
   memberRefs,
   namesForViewer,
@@ -639,8 +640,8 @@ export type PreparedIssue = { spec: VoucherSpec; names: Map<string, string> };
 export async function prepareIssue(ctx: VoucherCtx, actor: MemberActor, input: Pick<IssueInput, "customerIds" | "templateId" | "adhoc" | "origin">): Promise<PreparedIssue> {
   const spec = await resolveSpec(ctx, input);
   const memberCtx = { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId ?? null };
-  // ออกของมีมูลค่า = ทางเขียน ⇒ สาขาของตัวเองเท่านั้น แม้ร้านเปิดให้เห็นสมาชิกทุกสาขา
-  const briefs = await briefFor(memberCtx, actor, input.customerIds, { ownBranches: true });
+  // ออกของมีมูลค่า ⇒ สมาชิกที่สังกัดสาขาตนเท่านั้น (ไม่ถามสวิตช์ · ไม่นับเคยใช้บริการ — รอบ 16)
+  const briefs = await briefFor(memberCtx, actor, input.customerIds, { editable: true });
   if (briefs.length !== input.customerIds.length) {
     const missing = input.customerIds.length - briefs.length;
     throw new VoucherNotFoundError(
@@ -1049,11 +1050,18 @@ export async function redeem(ctx: VoucherCtx, input: RedeemInput, tx?: Tx): Prom
   });
 }
 
+/** คนสั่งคืนใบที่ใช้ไปแล้ว — ใบของระบบสมาชิกนี้ และเจ้าของใบสังกัดสาขาที่คนนี้ดูแล (รอบ 16 · กฎเดียวกับ `cancel`) ไม่งั้น = ไม่พบ */
+export async function release(ctx: VoucherCtx, actor: MemberActor, input: { voucherId: string; reason?: string | null }): Promise<{ ok: true; changed: boolean; expiresAt?: Date }> {
+  const row = await prisma.voucher.findFirst({ where: { id: input.voucherId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { customerId: true } });
+  if (!row || !(await mayHandleValue(ctx, actor, { customerId: row.customerId }))) throw new VoucherNotFoundError();
+  return releaseOne(ctx, input);
+}
+
 /**
- * คืนใบกลับให้ลูกค้า (บิลถูก void) — USED → ACTIVE
+ * คืนใบกลับให้ลูกค้า (บิลถูก void) — USED → ACTIVE · ไม่ถามว่าใครทำ (ผู้เรียกตรวจแล้ว หรือเป็นงานของบิลที่ถูกยกเลิก)
  * §11.5: ใบที่หมดอายุไประหว่างที่ถูกใช้อยู่ ต้องได้เวลาใหม่ 7 วัน ไม่งั้นลูกค้าเสียสิทธิ์เพราะความผิดของร้าน
  */
-export async function release(
+async function releaseOne(
   ctx: VoucherCtx,
   input: { voucherId: string; reason?: string | null },
   tx?: Tx,
@@ -1098,13 +1106,13 @@ export async function releaseForSale(
   });
   let released = 0;
   for (const row of rows) {
-    const res = await release(ctx, { voucherId: row.id, reason: input.reason ?? null }, tx);
+    const res = await releaseOne(ctx, { voucherId: row.id, reason: input.reason ?? null }, tx);
     if (res.changed) released += 1;
   }
   return { released };
 }
 
-/** ยกเลิกใบ (ออกผิดคน/ผิดมูลค่า) — ใบที่ลูกค้าใช้ไปแล้วยกเลิกไม่ได้ (ต้อง void บิลก่อน) */
+/** ยกเลิกใบ (ออกผิดคน/ผิดมูลค่า) · ใบของระบบสมาชิกนี้ และเจ้าของใบสังกัดสาขาที่คนนี้ดูแล (รอบ 16) ไม่งั้น = ไม่พบ — ใบที่ลูกค้าใช้ไปแล้วยกเลิกไม่ได้ (ต้อง void บิลก่อน) */
 export async function cancel(
   ctx: VoucherCtx,
   actor: MemberActor,
@@ -1114,8 +1122,8 @@ export async function cancel(
   const reason = String(input?.reason ?? "").trim();
   if (!reason) throw new VoucherInputError("กรุณาระบุเหตุผลก่อนยกเลิก voucher (ลูกค้าอาจถามภายหลัง)");
 
-  const row = await prisma.voucher.findFirst({ where: { id: input.voucherId, tenantId: ctx.tenantId } });
-  if (!row) throw new VoucherNotFoundError();
+  const row = await prisma.voucher.findFirst({ where: { id: input.voucherId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
+  if (!row || !(await mayHandleValue(ctx, actor, { customerId: row.customerId }))) throw new VoucherNotFoundError();
   if (row.status === "USED") {
     throw new VoucherStateError("voucher ใบนี้ถูกใช้กับบิลไปแล้ว — ยกเลิกบิลนั้นก่อน ใบจึงจะกลับมาให้จัดการได้");
   }

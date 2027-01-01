@@ -24,18 +24,18 @@ export type LinkToMemberInput = {
   contactId?: string | null;
 };
 
-/** ผูก id ช่องทางภายนอกเข้ากับสมาชิกที่ระบุ — ชนกับคนอื่น = 409 (ไม่แย่งของใคร) */
+/** ผูก id ช่องทางภายนอกเข้ากับสมาชิกที่ระบุ — ชนกับคนอื่น = 409 (ไม่แย่งของใคร) · คนนั้นอยู่สาขาที่ผู้สั่งมองไม่เห็น = 404 ไม่บอกว่ามีคนผูกอยู่ (รอบ 16) */
 export async function linkIdentityToMember(
   ctx: MemberCtx,
   actor: MemberActor,
   customerId: string,
   input: LinkToMemberInput,
 ): Promise<LinkIdentityResult> {
-  const [brief] = await briefFor(ctx, actor, [customerId], { ownBranches: true });
+  const [brief] = await briefFor(ctx, actor, [customerId], { editable: true });
   if (!brief) throw new MemberNotFoundError();
 
   const customer = await prisma.customer.findFirst({
-    where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId },
+    where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: { not: "MERGED" } }, // ถูกรวมไปแล้ว = ไม่มีคนนี้
     select: { phone: true, email: true },
   });
   if (!customer) throw new MemberNotFoundError();
@@ -46,7 +46,7 @@ export async function linkIdentityToMember(
     );
   }
 
-  const res = await linkIdentity(ctx, {
+  return linkIdentity(ctx, {
     channel: input.channel,
     externalId: input.externalId,
     phone: customer.phone,
@@ -54,10 +54,5 @@ export async function linkIdentityToMember(
     displayName: input.displayName ?? null,
     contactId: input.contactId ?? null,
     ...(input.verified === undefined ? {} : { verified: input.verified }),
-  });
-  if (res.customerId && res.customerId !== customerId) {
-    // เบอร์/อีเมลของคนนี้ดันไปตรงกับอีกคน (ข้อมูลซ้ำในระบบ) — ไม่เขียนทับ ให้ไปรวมคนซ้ำก่อน
-    throw new MemberInputError("เบอร์หรืออีเมลของสมาชิกคนนี้ตรงกับสมาชิกอีกคนในระบบ — รวมคนซ้ำให้เรียบร้อยก่อนแล้วค่อยผูกช่องทาง");
-  }
-  return res;
+  }, actor, customerId); // เบอร์/อีเมลของคนนี้ดันไปตรงกับอีกคน (ข้อมูลซ้ำในระบบ) = โยนก่อนเขียน ให้ไปรวมคนซ้ำก่อน
 }
