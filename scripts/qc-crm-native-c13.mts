@@ -118,7 +118,7 @@ try {
    */
   const bare = (d: Any) => { const x = structuredClone(d); delete x.consent?.memberLinked; delete x.viewerCan?.setConsents; for (const ch of x.consent?.channels ?? []) delete ch.granted; return x; };
   const leaks = (text: string, m: Any) => [m.id, m.memberCode, m.name, MEM, tier.name].filter((s) => text.includes(s));
-  const gone = await mkMember(); const shut = await mkMember({ status: "CLOSED" });
+  const gone = await mkMember(); const shut = await mkMember({ status: "CLOSED" }); const merged = await mkMember({ status: "MERGED" });
   await P.customer.delete({ where: { id: gone.id } });
   {
     for (const [label, m] of [["ใช้งานอยู่", M], ["ถูกลบไปแล้ว", gone], ["ปิดแล้ว", shut]] as [string, Any][]) {
@@ -131,20 +131,28 @@ try {
         && ch(full, "LINE")?.source === "CUSTOMER_SELF" && ch(full, "LINE").at === CONSENT_AT.toISOString(), { blind: r.data?.consent, see: full.data?.consent });
     const key = async (b: string) => { const k = await ak.createApiKey({ tenantId: T }, `${TAG} ${b}`, { scopes: expandBundles([b]), systemId: SYS, createdById: who.owner!.id }); KEY_IDS.push(k.id); return k.rawKey as string; };
     for (const b of ["crm.readonly", "crm.admin"]) { const r = await rest(await key(b), C); chk(`C13-S3.${b}`, `คีย์ API ${b} (ไม่มีสิทธิ์ระบบสมาชิก): member null ไม่มีแต้ม/ระดับรั่ว`, r.status === 200 && r.data.member === null && r.data.contact.memberCustomerId === null && leaks(r.text, M).length === 0, mem(r)); }
+    // คีย์ที่เจ้าของเลือก scope สมาชิกให้เอง = ได้ครบ (ไม่ใช่ทาง AI)
+    const both = await ak.createApiKey({ tenantId: T }, `${TAG} both`, { scopes: ["crm.contact.read", "member.customer.read"], systemId: SYS, createdById: who.owner!.id }); KEY_IDS.push(both.id);
+    const [kr, kg, mine] = [await rest(both.rawKey, C), await rest(both.rawKey, await mkContact(gone.id)), await app("see", C)];
+    chk("C13-S3.คีย์สมาชิก", "คีย์ API crm.contact.read + member.customer.read: ได้ทุกช่องเท่าคนในแอป (แต้ม · สี · สถานะ) และได้ธง missing เมื่อสมาชิกถูกลบ", kr.status === 200 && kr.data.member?.points === 1250 && kr.data.member.tierColor === "AMBER" && kr.data.member.status === "ACTIVE" && same(kr.data.member, mine.data?.member) && same(kg.data?.member, { customerId: gone.id, systemId: null, ...NONE }), { kr: mem(kr), kg: mem(kg) });
   }
 
   // ════════════════════════════ 4 ผู้ช่วย/AI ภายนอก = สิทธิ์ของคนที่ถาม · ไม่เกินก้อนเดิมก่อน C13 (มติเจ้าของ 1 ม.ค. 2570) ════════════════════════════
   {
     const OLD_KEYS = ["customerId", "memberCode", "name", "phoneMasked", "systemId", "tierName"]; const keysOf = (m: Any) => Object.keys(m ?? {}).sort();
     const noNew = (x: Any) => !/"(points|tierColor|missing)":/.test(JSON.stringify(x));
+    /** หกช่องเดิมพร้อมค่าที่รู้ล่วงหน้า · เบอร์ปิดบัง = ค่าเดียวกับที่คนเดียวกันเห็นในแอป · ช่อง null ไม่มีในคำตอบของเครื่องมือ */
+    const six = (seen: Res, x: Any, tierName?: string) => ({ customerId: x.id, systemId: MEM, memberCode: x.memberCode, name: x.name, ...(tierName ? { tierName } : {}), phoneMasked: seen.data?.member?.phoneMasked });
     const [a, b, human] = [await ai("see", C), await ai("blind", C), await app("see", C)]; const m = a.result?.member;
-    chk("C13-S4.1", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกได้ = ก้อนแบบเดิมหกช่อง ไม่มีแต้ม/สีระดับ/สถานะ/missing", a.mode === "read" && same(keysOf(m), OLD_KEYS) && m.customerId === M.id && m.systemId === MEM && noNew(a.result), a.error ?? m);
+    chk("C13-S4.1", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกได้ = ก้อนแบบเดิมหกช่องค่าถูกทุกช่อง ไม่มีแต้ม/สีระดับ/สถานะ/missing", a.mode === "read" && same(m, six(human, M, tier.name)) && typeof m.phoneMasked === "string" && noNew(a.result), a.error ?? m);
     chk("C13-S4.2", "เครื่องมือ crm_contact_360: คนถามอ่านสมาชิกไม่ได้ = ไม่มีก้อน member (คำตอบของเครื่องมือตัดช่อง null ทิ้ง — `trimResult`)", b.mode === "read" && typeof b.result.contact?.id === "string" && !("member" in b.result) && leaks(JSON.stringify(b), M).length === 0, b.error ?? b.result?.member);
     chk("C13-S4.3", "ตัวเทียบ: คนเดียวกันเปิดเองในแอปยังได้ครบ (แต้ม · สี · สถานะ)", human.status === 200 && human.data.member?.points === 1250 && human.data.member.tierColor === "AMBER" && human.data.member.status === "ACTIVE", mem(human));
-    for (const [label, x] of [["ถูกลบ", gone], ["ปิด", shut]] as [string, Any][]) {
-      const r = await ai("see", await mkContact(x.id));
-      chk(`C13-S4.${label}`, `เครื่องมือ crm_contact_360 × สมาชิก${label}: เหลือรหัสเดียว ไม่มีธง missing`, r.mode === "read" && same(r.result.member, { customerId: x.id }) && noNew(r.result), r.error ?? r.result?.member);
+    for (const [label, x] of [["ถูกลบ", gone], ["ปิด", shut], ["รวมไปแล้ว", merged]] as [string, Any][]) {
+      const r = await ai("see", await mkContact(x.id)); const res = r.result ?? {};
+      chk(`C13-S4.${label}`, `เครื่องมือ crm_contact_360 × สมาชิก${label}: ไม่มีก้อน member และไม่มีรหัสสมาชิกที่ใดในคำตอบ (ไม่ใบ้สถานะ)`, r.mode === "read" && typeof res.contact?.id === "string" && !("member" in res) && !("memberCustomerId" in res.contact) && !JSON.stringify(res).includes(x.id) && noNew(res), r.error ?? { m: res.member, link: res.contact?.memberCustomerId });
     }
+    const held = await mkMember({ status: "SUSPENDED" }); const hc = await mkContact(held.id); const [ha, hp] = [await ai("see", hc), await app("see", hc)];
+    chk("C13-S4.ระงับ", "เครื่องมือ crm_contact_360 × สมาชิกถูกระงับ: หกช่องเดิม (ไม่มีระดับ = ตัดช่องนั้น) ไม่บอกสถานะ · ตัวเทียบ: ในแอปเห็น SUSPENDED", ha.mode === "read" && same(ha.result.member, six(hp, held)) && noNew(ha.result) && !JSON.stringify(ha.result).includes("SUSPENDED") && hp.data?.member?.status === "SUSPENDED", { ai: ha.error ?? ha.result?.member, app: mem(hp) });
     // ผู้กระทำแบบ "ทำแทน" ที่ไม่ผ่าน runCrmTool: เรียก op ตรงด้วยสิทธิ์ของคนเดียวกัน ต่างกันแค่ช่องทาง
     const { CRM_OPS } = (await import("@/lib/modules/crm/api/registry" as string)) as { CRM_OPS: Any[] }; const { userActor } = (await import("@/lib/modules/crm/api/tools" as string)) as Any;
     const op = CRM_OPS.find((o) => o.id === "contacts.get"); const w = who.see!;
@@ -155,7 +163,6 @@ try {
 
   // ════════════════════════════ 5 ผูกไว้แต่ไม่มีสมาชิกแล้ว · ไม่ผูก ════════════════════════════
   {
-    const merged = await mkMember({ status: "MERGED" });
     for (const [label, m, systemId] of [["ถูกลบ", gone, null], ["ปิด", shut, MEM], ["รวมไปแล้ว", merged, MEM]] as [string, Any, string | null][]) {
       const r = await app("see", await mkContact(m.id));
       chk(`C13-S5.${label}`, `สมาชิก${label}: missing true · ช่องอื่น null · systemId ${systemId ? "ของระบบสมาชิก" : "null (ไม่เหลือแถวให้รู้)"}`, r.status === 200 && same(r.data.member, { customerId: m.id, systemId, ...NONE }), mem(r));
