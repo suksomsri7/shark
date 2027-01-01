@@ -7,9 +7,11 @@ import { Icon, Loading } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
+import { approvalRows } from "./approvals";
 import { Field } from "./cards";
 import { Avatar } from "./DealCardView";
+import { mayReopen, moveWhy } from "./dealMenu";
 import type { Deal, DealData, Task } from "./dealStore";
 import { dayText, lateDays, money, whenText } from "./format";
 import { UndoBar } from "./sheets";
@@ -19,10 +21,12 @@ import { LoadErrorView, PlainIconBtn } from "./ui";
 import type { DealCtl } from "./useDeal";
 import { useHardwareBack } from "./useFront";
 import { useCall, type CrmNav } from "./useNav";
+import { allowed } from "./viewerCan";
+import { canRing } from "./wire";
 
 function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
-  return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow), style]}>{children}</View>;
+  return <View style={[styles.list, { backgroundColor: c.box }, style]}>{children}</View>;
 }
 
 /** แถวที่เปิดจอต่อ */
@@ -142,8 +146,10 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
   const { deal, tasks, now } = data;
   const [refreshing, setRefreshing] = useState(false);
   const closed = deal.stages.find((x) => x.id === deal.stageId)?.kind !== "OPEN";
+  const noMove = moveWhy(deal);
+  const reopen = mayReopen(deal, ctl.boss);
   const left = tasks?.filter((x) => !data.done.has(x.id)).length ?? 0;
-  // ขอเบอร์ตอนกด (op contacts.get) แล้วจำสายไว้ที่ callStore ของ CRM ใหม่ ⇒ กลับเข้าแอปแล้วแผ่นบันทึกสายใหม่เด้งเอง · แผ่นของจอเดิมไม่เด้งซ้อน
+  // เบอร์ที่มากับดีล · ไม่มี = ขอตอนกด (op contacts.get) แล้วจำสายไว้ที่ callStore ของ CRM ใหม่ ⇒ กลับเข้าแอปแล้วแผ่นบันทึกสายใหม่เด้งเอง · แผ่นของจอเดิมไม่เด้งซ้อน
   const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true));
   return (
     <ScrollView
@@ -170,17 +176,20 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
         {money(deal.valueSatang)}
       </Text>
       <Stepper deal={deal} enabled={data.canMove && !closed} onMove={ctl.move} />
+      {noMove ? <Text testID="crm.deal.move-why" style={[styles.note, styles.noMove, { color: c.textDim }]}>{t(noMove)}</Text> : null}
       {closed ? (
         <View style={styles.closed}>
-          <Text testID="crm.deal.closed" style={[styles.note, styles.fill, { color: c.textDim }]}>{t(ctl.boss ? "closedBoss" : "closedAsk")}</Text>
+          <Text testID="crm.deal.closed" style={[styles.note, styles.fill, { color: c.textDim }]}>{t(reopen ? "closedBoss" : "closedAsk")}</Text>
           {/* op: deals.reopen (ผู้จัดการขึ้นไป) — เปิดแผ่นยืนยันสองจังหวะ */}
-          {ctl.boss ? (
+          {reopen ? (
             <Pressable testID="crm.deal.reopen" onPress={() => ctl.setSheet("reopen")} accessibilityRole="button" style={[styles.reopen, { backgroundColor: c.chip.bg }]}>
               <Text style={[styles.reopenT, { color: c.text }]}>{t("reopenDeal")}</Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
+
+      <Approvals ctl={ctl} deal={deal} />
 
       <List style={styles.gap14}>
         <View style={[styles.row, styles.person]}>
@@ -192,16 +201,18 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
               <Text style={[styles.s, { color: c.textDim }]}>{[deal.company, t("primaryContact")].filter(Boolean).join(" · ")}</Text>
             </View>
           </Pressable>
-          <Pressable testID="crm.deal.call" onPress={() => call(deal.contact.id, deal.id)} disabled={calling !== null} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} accessibilityState={{ disabled: calling !== null }} style={[styles.call, { backgroundColor: c.chip.bg }]}>
-            <Icon name="phone" size={20} color={calling !== null ? c.btnOff.fg : undefined} />
-          </Pressable>
+          {canRing(deal.contact) ? (
+            <Pressable testID="crm.deal.call" onPress={() => call(deal.contact.id, deal.id, deal.contact.tel)} disabled={calling !== null} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} accessibilityState={{ disabled: calling !== null }} style={[styles.call, { backgroundColor: c.chip.bg }]}>
+              <Icon name="phone" size={20} color={calling !== null ? c.btnOff.fg : undefined} />
+            </Pressable>
+          ) : null}
         </View>
       </List>
 
       <List style={styles.gap12}>
         <Field first testID="crm.deal.next-step" label={t("nextStep")} value={deal.nextStep} empty={t("notSet")} />
-        <Field testID="crm.deal.close-at" label={t("closeAt")} value={deal.closeAt ? dayText(deal.closeAt, now, lang) : null} empty={t("noDate")} onPress={() => ctl.setSheet("edit")} />
-        <Field testID="crm.deal.owner" label={t("owner")} value={deal.owner} empty={t("nobody")} onPress={() => ctl.setSheet("owner")} />
+        <Field testID="crm.deal.close-at" label={t("closeAt")} value={deal.closeAt ? dayText(deal.closeAt, now, lang) : null} empty={t("noDate")} onPress={allowed(deal.can?.edit) ? () => ctl.setSheet("edit") : undefined} />
+        <Field testID="crm.deal.owner" label={t("owner")} value={deal.owner} empty={t("nobody")} onPress={allowed(deal.can?.reassign) ? () => ctl.setSheet("owner") : undefined} />
         {deal.lostReason ? <Field testID="crm.deal.lost-reason" label={t("lostWhy")} value={deal.lostReason} empty="" /> : null}
       </List>
 
@@ -227,6 +238,35 @@ function Main({ ctl, data, nav }: { ctl: DealCtl; data: DealData; nav: CrmNav })
         <LinkRow testID="crm.deal.timeline" label={t("activity")} value={deal.moves} onPress={() => nav.timeline({ kind: "deal", id: deal.id })} />
       </List>
     </ScrollView>
+  );
+}
+
+/** คำขออนุมัติที่ยังเกี่ยวกับดีลตอนนี้ — ข้อความ/ปุ่มมาจาก approvalRows · อนุมัติโอนแล้ว = ต้องโอนด้วยมือ (เปิดแผ่นเปลี่ยนผู้ดูแล) */
+function Approvals({ ctl, deal }: { ctl: DealCtl; deal: Deal }) {
+  const { c } = useTheme();
+  const t = useCrmT();
+  const rows = approvalRows(deal, t, ctl.viewer);
+  if (!rows.length) return null;
+  return (
+    <View testID="crm.deal.approvals">
+      <Text accessibilityRole="header" style={[styles.sec, { color: c.textDim }]}>{t("approvals")}</Text>
+      <List>
+        {rows.map((x, i) => (
+          <View key={x.id} testID={`crm.deal.approval.${x.id}`} style={[styles.row, styles.ask, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+            <View style={styles.mid}>
+              <Text style={[x.todo ? styles.t : styles.val, { color: c.text }]}>{x.text}</Text>
+              {x.sub ? <Text style={[styles.s, { color: c.textDim }]}>{x.sub}</Text> : null}
+              {x.go ? (
+                // op: deals.reassign — ในแผ่นเปลี่ยนผู้ดูแล
+                <Pressable testID={`crm.deal.approval.${x.id}.go`} onPress={() => ctl.setSheet(x.sheet)} accessibilityRole="button" style={[styles.reopen, styles.hand, { backgroundColor: c.chip.bg }]}>
+                  <Text style={[styles.reopenT, { color: c.text }]}>{x.go}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        ))}
+      </List>
+    </View>
   );
 }
 
@@ -289,6 +329,9 @@ const styles = StyleSheet.create({
   step: { height: 44, borderRadius: 14, paddingHorizontal: 11, justifyContent: "center", minWidth: 44, alignItems: "center" },
   stepT: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
   note: { fontSize: 14, lineHeight: 20, paddingHorizontal: 4 },
+  ask: { paddingVertical: 10 },
+  hand: { alignSelf: "flex-start", marginTop: 8 },
+  noMove: { paddingTop: 8 },
   closed: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 10 },
   reopen: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: "center" },
   reopenT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },

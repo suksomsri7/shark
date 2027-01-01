@@ -13,6 +13,8 @@ export type KbCard = {
   /** ใบสะท้อนจากบอร์ดอื่น: คน/ป้าย/วันของใบนี้ว่างเพราะอยู่ที่ต้นฉบับ (เซิร์ฟเวอร์ก่อน K3f ไม่บอก) */
   mirror?: true;
 };
+/** ใบที่กำลังสร้างจากแม่แบบ ยังไม่มี id จริง — เปิด/ย้าย/เลือกไม่ได้จนเซิร์ฟเวอร์ตอบ */
+export const isGhost = (id: string): boolean => id.startsWith("new-");
 export type KbColumn = { id: string; name: string; isDoneColumn: boolean; cards: KbCard[] };
 
 /** ตำแหน่งเดิมของการ์ด — จำเพื่อนบ้านไว้ด้วย (ลำดับอาจเปลี่ยนไปแล้วตอนย้ายกลับ) */

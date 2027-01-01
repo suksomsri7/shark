@@ -23,6 +23,7 @@ import { C, R, S } from "@/src/theme";
 import { themePalette, useTheme } from "@/src/theme/index";
 import { useWideScreen } from "@/src/components/ui/page";
 import { RAIL_W, RailCtx } from "@/src/components/ui/rail";
+import { SHEET_GAP, SHEET_RADIUS } from "@/src/components/ui/shell";
 import { activeTheme, useThemeState } from "@/src/lib/custom-theme-store";
 import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
@@ -189,7 +190,7 @@ export default function DashboardScreen() {
 
   return (
     <BusinessSwitcherHost>
-    <SafeAreaView style={[styles.screen, { backgroundColor: th.bg.base }]} edges={["top", "left", "right"]}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: wide ? th.shell.bg : th.bg.base }]} edges={["top", "left", "right"]}>
       {hideOrb || wide ? null : (
         <View style={[styles.bar, { backgroundColor: th.bg.base }]}>
           <SecTopBar zone="systems" center="none" activePath={webCtx?.path ?? "/app"} />
@@ -294,9 +295,9 @@ const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: C.bg },
   bar: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4, backgroundColor: C.bg },
   webview: { flex: 1, backgroundColor: C.bg },
-  wideRow: { flex: 1, flexDirection: "row" },
+  wideRow: { flex: 1, flexDirection: "row", paddingTop: 4 }, // ระยะเดียวกับ AiryScreen — รางไม่กระโดดตอนสลับจอ
   rail: { width: RAIL_W, paddingTop: 6, paddingBottom: 10 },
-  sheet: { flex: 1, backgroundColor: C.bg, borderRadius: 22, overflow: "hidden", marginRight: 10, marginBottom: 10, marginTop: 4 },
+  sheet: { flex: 1, backgroundColor: C.bg, borderRadius: SHEET_RADIUS, overflow: "hidden", marginRight: SHEET_GAP, marginBottom: SHEET_GAP },
   overlay: {
     position: "absolute",
     top: 0,

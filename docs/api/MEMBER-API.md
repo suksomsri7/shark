@@ -496,7 +496,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/activity" \
 
 #### `consents.get`
 
-**GET /members/{id}/consents** - Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn. · scope: `member.customer.read` · read · AI tool: `member_consents`
+**GET /members/{id}/consents** - Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn (`lastRefusedAt`: when a withdrawal was last confirmed again, null if never). · scope: `member.customer.read` · read · AI tool: `member_consents`
 
 Path parameters: `id` (required).
 
@@ -2297,7 +2297,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/me/rewards/redeem" \
 
 #### `consents.set`
 
-**PUT /members/{id}/consents** - Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). · scope: `member.customer.update` · write · AI tool: `member_consent_set`
+**PUT /members/{id}/consents** - Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). Withdrawing again never overwrites the first withdrawal: `revokedAt` and `source` stay those of the first one, `lastRefusedAt` is the latest time the refusal was confirmed, and the repeat is written to the member's history. For a member that was already merged into another one, a withdrawal is applied to the member that was kept and to every merged record of that chain that still consents, and giving consent answers 409 `conflict`. · scope: `member.customer.update` · write · AI tool: `member_consent_set`
 
 Path parameters: `id` (required).
 
@@ -2529,7 +2529,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/stamps" \
 
 #### `members.setStatus`
 
-**PUT /members/{id}/status** - Suspend, close or reopen a membership. The reason is written to the member's timeline. · scope: `member.customer.update` · write · AI tool: `member_set_status`
+**PUT /members/{id}/status** - Suspend, close or reopen a membership. The reason is written to the member's timeline. A member that was merged into another one cannot be reopened (409 `conflict`). · scope: `member.customer.update` · write · AI tool: `member_set_status`
 
 Path parameters: `id` (required).
 
@@ -3812,7 +3812,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/pin/reissue" \
 
 #### `members.merge`
 
-**POST /members/{id}/merge** - Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`. · scope: `member.customer.merge` · danger · AI tool: `member_merge`
+**POST /members/{id}/merge** - Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Per channel, a real withdrawal on either record wins; otherwise consent on either record wins. A box simply left unticked in the signup form or at the till is not a withdrawal; a refusal recorded through the API, held by the CRM for the same person (even when that member has no consent row) or carried over from old data counts as one. A record that was merged before cannot be merged again, on either side, and a member whose personal data was erased cannot be the one that is kept (409 `conflict`). Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`. · scope: `member.customer.merge` · danger · AI tool: `member_merge`
 
 Path parameters: `id` (required).
 

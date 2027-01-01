@@ -138,9 +138,9 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "inbox.quickAdd": { input: "note title", web: "lib/modules/kanban/actions.ts:2018 quickAddInboxAction", can: ["kanban.board.read"] },
     "inbox.move": { input: "assigneeUserIds boardId columnId dueAt", web: "lib/modules/kanban/actions.ts:2035 moveInboxToBoardAction" },
     "automation.rules.list": { input: "", web: "app/app/sys/[id]/kanban/automation/page.tsx:34 canManageAutomation", can: ["kanban.automation.manage"], guard: rulesAdmin },
-    "automation.rules.create": { input: "actions conditions dueOffsetDays event kind name scheduleCron", web: "lib/modules/kanban/automation-actions.ts:58 createRuleAction" },
-    "automation.rules.toggle": { input: "enabled", web: "lib/modules/kanban/automation-actions.ts:87 toggleRuleAction" },
-    "automation.rules.dryRun": { input: "actions conditions days dueOffsetDays event kind name scheduleCron", web: "lib/modules/kanban/automation-actions.ts:114 dryRunAction" },
+    "automation.rules.create": { input: "actions conditions dueOffsetDays event kind name scheduleCron", web: "lib/modules/kanban/automation-actions.ts:59 createRuleAction" },
+    "automation.rules.toggle": { input: "enabled", web: "lib/modules/kanban/automation-actions.ts:88 toggleRuleAction" },
+    "automation.rules.dryRun": { input: "actions conditions days dueOffsetDays event kind name scheduleCron", web: "lib/modules/kanban/automation-actions.ts:115 dryRunAction" },
     "reports.overdue": { input: "boardId", web: "app/app/sys/[id]/kanban/reports/page.tsx:34 canViewReports" },
     "reports.workload": { input: "boardId", web: "app/app/sys/[id]/kanban/reports/page.tsx:34 canViewReports" },
     "reports.throughput": { input: "boardId weeks", web: "app/app/sys/[id]/kanban/reports/page.tsx:34 canViewReports" },
@@ -153,9 +153,9 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     // ── K2c: op ใหม่ของ K2 (38) ──
     //   `boards.saveAsTemplate` (`saveBoardAsTemplateAction`) · `settings.notify.set` (`setKanbanNotifyPrefsAction`): server action ของปุ่มไม่ตรวจคีย์ชั้น 1 เลย ⇒ อ้างหน้าที่ปุ่มอยู่ (ต้องเปิดหน้าได้ก่อน) · ด่านจริงอยู่ใน service (ผู้ดูแลบอร์ด / ของตัวเอง)
     //   `boards.email.get`: หน้าตั้งค่าบอร์ดแสดงให้ผู้ดูแลบอร์ดทุกคน แต่ op ขอสิทธิ์จัดการสมาชิกด้วยเท่าปุ่มเปิดที่อยู่ (ซึ่งคืนที่อยู่เดียวกัน)
-    "automation.buttons.run": { input: "cardId", web: "lib/modules/kanban/automation-actions.ts:128 runButtonAction" },
-    "automation.rules.update": { input: "actions conditions dueOffsetDays event kind name scheduleCron", web: "lib/modules/kanban/automation-actions.ts:72 updateRuleAction" },
-    "automation.rules.delete": { input: "reason", web: "lib/modules/kanban/automation-actions.ts:102 deleteRuleAction" },
+    "automation.buttons.run": { input: "cardId", web: "lib/modules/kanban/automation-actions.ts:129 runButtonAction" },
+    "automation.rules.update": { input: "actions conditions dueOffsetDays event kind name scheduleCron", web: "lib/modules/kanban/automation-actions.ts:73 updateRuleAction" },
+    "automation.rules.delete": { input: "reason", web: "lib/modules/kanban/automation-actions.ts:103 deleteRuleAction" },
     "automation.runs.list": { input: "cursor take", web: "app/app/sys/[id]/kanban/automation/page.tsx:34 canManageAutomation" },
     "boards.email.get": { input: "", web: "lib/modules/kanban/actions.ts:2168 ensureEmailKeyAction" },
     "boards.email.enable": { input: "", web: "lib/modules/kanban/actions.ts:2168 ensureEmailKeyAction" },

@@ -512,9 +512,10 @@ try {
   }
   {
     const src = read(`${APP_DIR}/tasks.tsx`);
-    const miss = tids(src, ["crm-tasks", "crm-tasks-count-today", "crm-tasks-count-overdue", "crm-tasks-count-done", "crm-task-", "crm-task-check-", "crm-scan-card-open"]);
-    chk("C3.7-S2.3", "screen ค \"งานวันนี้\" (mockup 13 c): tasks.tsx loads /api/mobile/crm/tasks · 3 counters (วันนี้ · เลยกำหนด · เสร็จแล้ว) · rows with a check box that POSTs tasks/[id]/complete · entry to the card scanner — testIDs crm-tasks · crm-tasks-count-{today,overdue,done} · crm-task-* · crm-task-check-* · crm-scan-card-open [static]",
-      miss.length === 0 && /\/api\/mobile\/crm\/tasks/.test(src) && /\/complete/.test(src), "testIDs · api", `missing=${miss.join(",") || "-"} api=${/\/api\/mobile\/crm\/tasks/.test(src)} complete=${/\/complete/.test(src)}${ABSENT}`, "MAJOR");
+    const miss = tids(src, ["crm-tasks", "crm-tasks-count-today", "crm-tasks-count-overdue", "crm-tasks-count-done", "crm-task-", "crm-task-check-"]);
+    const scanEntry = src.includes("crm-scan-card-open"); // มติเจ้าของ (C4 · 26 ธ.ค.): ซ่อนทางเข้าสแกนนามบัตรจากจองานวันนี้
+    chk("C3.7-S2.3", "screen ค \"งานวันนี้\" (mockup 13 c): tasks.tsx loads /api/mobile/crm/tasks · 3 counters (วันนี้ · เลยกำหนด · เสร็จแล้ว) · rows with a check box that POSTs tasks/[id]/complete · no entry to the card scanner (hidden by the owner) — testIDs crm-tasks · crm-tasks-count-{today,overdue,done} · crm-task-* · crm-task-check-* [static]",
+      miss.length === 0 && !scanEntry && /\/api\/mobile\/crm\/tasks/.test(src) && /\/complete/.test(src), "testIDs · api", `missing=${miss.join(",") || "-"} scanEntry=${scanEntry} api=${/\/api\/mobile\/crm\/tasks/.test(src)} complete=${/\/complete/.test(src)}${ABSENT}`, "MAJOR");
   }
   {
     const r = rendered("crm-tasks", ["crm-tasks", "crm-tasks-count-today"]);
