@@ -1,15 +1,16 @@
 // บริษัทรายตัว (แบบ Company.png) — เนื้อจอ · ตัวเลขใช้ kpis ของ companies.get (นับเฉพาะดีลที่คนเปิดเห็น) ไม่ใช้ตัวเลขใน `company`
 import { useCallback, useRef, useState } from "react";
-import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Loading } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
 import { CallBtn, Chip, List, Section, SoonRow, cardStyles } from "./cards";
-import { money } from "./format";
+import { KPI_GAP, KPI_PAD, kpiFit, money } from "./format";
 import { UndoBar } from "./sheets";
+import { openKpi } from "./customers";
 import { useCrmT } from "./strings";
 import { CrmTopBar } from "./TopBar";
 import { LoadErrorView, PlainIconBtn } from "./ui";
@@ -64,9 +65,20 @@ export function CompanyBody({ ctl, wide, nav, onClose }: { ctl: CompanyCtl; wide
 function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
   const { c } = useTheme();
   const t = useCrmT();
-  const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true)); // ขอเบอร์ตอนกด (op contacts.get)
+  const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true)); // เบอร์ที่มากับแถว · ไม่มี = ขอตอนกด (op contacts.get)
   const [refreshing, setRefreshing] = useState(false);
   const d = ctl.data!;
+  const open = openKpi(d, t);
+  const paid = money(d.accountLinked ? d.outstandingSatang : d.wonValueSatang);
+  const win = useWindowDimensions();
+  const [row, setRow] = useState<number | null>(null); // กว้างจริงของแถวตัวเลข (จอเต็ม · แผงแท็บเล็ต) · ยังไม่วัด = คิดแบบจอแคบไว้ก่อน
+  const fit = kpiFit([open.big, paid], row ?? Math.min(win.width, 360) - PAGE_PAD * 2, win.fontScale);
+  const box = [styles.kpi, fit.stack ? null : styles.half, { backgroundColor: c.box }];
+  const kpi = (text: string) => (
+    <Text style={[styles.kpiN, { color: c.text, fontSize: fit.size }]} numberOfLines={1} adjustsFontSizeToFit>
+      {text}
+    </Text>
+  );
   return (
     <ScrollView
       testID="crm.company.scroll"
@@ -102,15 +114,13 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
       ) : null}
 
       {/* ตัวเลขจาก kpis: ดีลที่เปิดอยู่ · ค้างชำระ (เชื่อมบัญชีแล้ว) หรือยอดที่ปิดได้ */}
-      <View style={styles.kpis}>
-        <View testID="crm.company.kpi.open" style={[styles.kpi, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-          <Text style={[styles.kpiN, { color: c.text }]}>{d.openDeals}</Text>
-          <Text style={[cardStyles.s, { color: c.textDim }]}>{t("kpiOpen")}</Text>
+      <View onLayout={(e) => setRow(e.nativeEvent.layout.width)} style={[styles.kpis, fit.stack && styles.stack]}>
+        <View testID="crm.company.kpi.open" style={box}>
+          {kpi(open.big)}
+          <Text style={[cardStyles.s, { color: c.textDim }]}>{open.label}</Text>
         </View>
-        <View testID="crm.company.kpi.money" style={[styles.kpi, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-          <Text style={[styles.kpiN, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
-            {money(d.accountLinked ? d.outstandingSatang : d.wonValueSatang)}
-          </Text>
+        <View testID="crm.company.kpi.money" style={box}>
+          {kpi(paid)}
           <Text style={[cardStyles.s, { color: c.textDim }]}>{t(d.accountLinked ? "kpiOwed" : "kpiWon")}</Text>
         </View>
       </View>
@@ -132,7 +142,7 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
                   </Text>
                 </View>
               </Pressable>
-              {x.canCall ? <CallBtn testID={`crm.company.call.${x.id}`} label={`${t("call")} ${x.name}`} disabled={calling !== null} onPress={() => call(x.id)} /> : null}
+              {x.canCall ? <CallBtn testID={`crm.company.call.${x.id}`} label={`${t("call")} ${x.name}`} disabled={calling !== null} onPress={() => call(x.id, null, x.tel)} /> : null}
             </View>
           ))
         ) : (
@@ -171,16 +181,19 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
   );
 }
 
+const PAGE_PAD = 20;
 const styles = StyleSheet.create({
   state: { flex: 1, paddingHorizontal: 20 },
-  page: { paddingHorizontal: 20, paddingBottom: 90, width: "100%", maxWidth: 720, alignSelf: "center" },
+  page: { paddingHorizontal: PAGE_PAD, paddingBottom: 90, width: "100%", maxWidth: 720, alignSelf: "center" },
   head: { flexDirection: "row", alignItems: "center", gap: 14, paddingTop: 4 },
   bigAv: { transform: [{ scale: 1.35 }], marginHorizontal: 6 },
   big: { fontSize: 24, lineHeight: 31, fontWeight: "700" },
   chips: { flexDirection: "row", paddingTop: 12 },
-  kpis: { flexDirection: "row", gap: 12, paddingTop: 16 },
-  kpi: { flex: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 14 },
-  kpiN: { fontSize: 26, lineHeight: 33, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  kpis: { flexDirection: "row", gap: KPI_GAP, paddingTop: 16 },
+  stack: { flexDirection: "column" },
+  half: { flex: 1 },
+  kpi: { borderRadius: 20, paddingHorizontal: KPI_PAD, paddingVertical: 14 },
+  kpiN: { lineHeight: 33, fontWeight: "700", fontVariant: ["tabular-nums"] },
   hit: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   rowTall: { minHeight: 62, paddingVertical: 9 },
   amt: { fontSize: 17, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },

@@ -1,32 +1,39 @@
 // เมนู ⋯ ของดีล: แถวไหนมี · แถวไหนปิดพร้อมเหตุผล — ล้วน ไม่แตะ React
-//   มีเฉพาะรายการที่มีคำสั่งเปิดทางแอป · สิทธิ์ที่เซิร์ฟเวอร์ไม่บอกล่วงหน้า = แสดงแล้วรับ 403 ในแผ่น · ที่ผูกกับตำแหน่งตายตัว (ผู้จัดการขึ้นไป) = ซ่อนจากพนักงาน
+//   มีเฉพาะรายการที่มีคำสั่งเปิดทางแอป · ธงสิทธิ์ `d.can` เป็น false = ไม่มีแถว · ธงไม่มา = แสดงแล้วรับ 403 ในแผ่น · เปิดอีกครั้ง/ย้ายสายงาน ไม่มีธง = ดูตำแหน่ง (`boss`)
 import { docState, docWhy } from "./dealMoney";
 import type { Deal } from "./dealStore";
 import type { StageKind } from "./model";
 import type { CrmKey } from "./strings";
+import { allowed, whyOff } from "./viewerCan";
 
 /** deals.reopen · deals.pipeline.set รับเฉพาะตำแหน่งนี้ (deals.ts isManager) */
 export const isBoss = (role: string | null | undefined): boolean => role === "OWNER" || role === "MANAGER";
 export const kindOf = (d: Pick<Deal, "stageId" | "stages">): StageKind => d.stages.find((x) => x.id === d.stageId)?.kind ?? "OPEN";
 
+/** ปุ่ม "เปิดดีลอีกครั้ง" */
+export const mayReopen = (d: Pick<Deal, "stageId" | "stages" | "can">, boss: boolean): boolean => kindOf(d) !== "OPEN" && (d.can?.reopen ?? boss);
+/** เหตุผลใต้แถบขั้นที่ย้ายไม่ได้ (ดีลที่ปิดแล้วมีข้อความของมันเอง) */
+export const moveWhy = (d: Pick<Deal, "stageId" | "stages" | "can">): CrmKey | null => (kindOf(d) === "OPEN" ? whyOff(d.can?.move, "cannotMove") : null);
+
 export type DealAction = "reopen" | "quote" | "invoice" | "edit" | "owner" | "forecast" | "pipeline" | "delete";
 export type DealMenuRow = { key: DealAction; label: CrmKey; /** ปิดอยู่เพราะอะไร */ off: CrmKey | null };
 export function dealMenu(d: Deal, boss: boolean): DealMenuRow[] {
   const kind = kindOf(d);
+  const can = d.can ?? {};
   const doc = (k: "quote" | "invoice", label: CrmKey): DealMenuRow[] => {
     const s = docState(k, d);
-    return s === "has" ? [] : [{ key: k, label, off: docWhy(s) }];
+    return s === "has" || !allowed(can[k]) ? [] : [{ key: k, label, off: docWhy(s) }];
   };
   return [
-    ...(kind !== "OPEN" && boss ? [{ key: "reopen" as const, label: "reopenDeal" as const, off: null }] : []),
+    ...(mayReopen(d, boss) ? [{ key: "reopen" as const, label: "reopenDeal" as const, off: null }] : []),
     ...doc("quote", "issueQuote"),
     ...doc("invoice", "issueInvoice"),
-    { key: "edit", label: "editDeal", off: null },
-    { key: "owner", label: "changeOwner", off: null },
-    { key: "forecast", label: "confidence", off: null },
-    ...(kind === "OPEN" && boss ? [{ key: "pipeline" as const, label: "movePipeline" as const, off: null }] : []),
+    ...(allowed(can.edit) ? [{ key: "edit" as const, label: "editDeal" as const, off: null }] : []),
+    ...(allowed(can.reassign) ? [{ key: "owner" as const, label: "changeOwner" as const, off: null }] : []),
+    ...(allowed(can.forecast) ? [{ key: "forecast" as const, label: "confidence" as const, off: null }] : []),
+    ...(kind === "OPEN" && (can.changePipeline ?? boss) ? [{ key: "pipeline" as const, label: "movePipeline" as const, off: null }] : []),
     // ชนะแล้ว/มีเอกสารบัญชี = เซิร์ฟเวอร์ไม่ให้ลบ (409)
-    ...(kind === "WON" || d.hasDocs ? [] : [{ key: "delete" as const, label: "deleteDeal" as const, off: null }]),
+    ...(kind === "WON" || d.hasDocs || !allowed(can.delete) ? [] : [{ key: "delete" as const, label: "deleteDeal" as const, off: null }]),
   ];
 }
 

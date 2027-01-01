@@ -25,7 +25,7 @@ const consentsGet = defineMemberOp({
   path: "/members/{id}/consents",
   kind: "read",
   action: "member.customer.read",
-  summary: "Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn.",
+  summary: "Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn (`lastRefusedAt`: when a withdrawal was last confirmed again, null if never).",
   label: "ความยินยอมของสมาชิก",
   tool: { name: "member_consents", hint: "Use to read a member's marketing consents per channel before proposing a message." },
   test: "M1.11-S2.7",
@@ -42,7 +42,7 @@ const consentsSet = defineMemberOp({
   kind: "write",
   action: "member.customer.update",
   summary:
-    "Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`).",
+    "Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). Withdrawing again never overwrites the first withdrawal: `revokedAt` and `source` stay those of the first one, `lastRefusedAt` is the latest time the refusal was confirmed, and the repeat is written to the member's history. For a member that was already merged into another one, a withdrawal is applied to the member that was kept and to every merged record of that chain that still consents, and giving consent answers 409 `conflict`.",
   label: "บันทึกความยินยอม",
   tool: { name: "member_consent_set", hint: "Only after the customer themself said yes or no to being contacted." },
   input: z

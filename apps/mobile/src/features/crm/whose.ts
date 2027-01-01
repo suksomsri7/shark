@@ -1,4 +1,4 @@
-// "ของฉัน / ทั้งทีม" ของจอดีล — ตัดสินว่าจะอ่านบอร์ดของใคร และมีดีลของคนอื่นให้ดูไหม (จากคำตอบของ deals.board เท่านั้น ไม่เดาจากบทบาท) — ล้วน ไม่แตะ React
+// "ของฉัน / ทั้งทีม" ของจอดีล — ตัดสินว่าจะอ่านบอร์ดของใคร และมีดีลของคนอื่นให้ดูไหม (จากคำตอบของ deals.board เท่านั้น ไม่เดาจากบทบาท · ธง `seesOthers` มา = ใช้ธง ไม่ถามเพิ่ม · ไม่มา = ถามทั้งทีมเทียบเอง) — ล้วน ไม่แตะ React
 import type { Board, Loaded } from "./dealsStore";
 import { totalOf } from "./model";
 import type { Memo } from "./remember";
@@ -46,6 +46,11 @@ export class WhoseReader {
     if (this.chosen) this.deps.saved?.().set(w);
   }
 
+  /** ผู้ดูแลของชุดที่อยู่บนจอ (โหลดต่อท้ายขั้นต้องใช้ตัวกรองเดียวกัน) · undefined = ทั้งทีม */
+  shownOwner(): string | undefined {
+    return this.seen === "mine" ? (this.me ?? undefined) : undefined;
+  }
+
   async read(): Promise<Loaded> {
     const saved = this.seen === null && !this.chosen ? this.deps.saved?.().get() : null;
     if (saved) {
@@ -56,8 +61,18 @@ export class WhoseReader {
     try {
       this.me ??= await this.deps.me();
       if (!this.me) return { ...(await this.deps.board()), whose: "team", canTeam: false }; // ไม่มี "ของฉัน"
-      if (view === "team") return { ...(await this.deps.board()), whose: view, canTeam: true };
+      if (view === "team") {
+        const all = await this.deps.board();
+        return { ...all, whose: view, canTeam: true, ...(all.can?.seesOthers !== undefined && totalOf(all.cols) === 0 ? { none: true as const } : {}) };
+      }
       const mine = await this.deps.board(this.me);
+      const sees = mine.can?.seesOthers;
+      if (sees !== undefined) {
+        // ของตัวเองไม่มีและยังไม่ได้เลือกเอง: ขอชุดของทีมมาแสดง (มติเจ้าของ) — คำขอเดียวกับที่ต้องใช้อยู่แล้ว ไม่ใช่การถามเผื่อ
+        if (!sees || this.chosen || totalOf(mine.cols) > 0) return { ...mine, whose: view, canTeam: sees };
+        const all = await this.deps.board();
+        return totalOf(all.cols) > 0 ? { ...all, whose: "team", canTeam: true } : { ...mine, whose: view, canTeam: true, none: true };
+      }
       // 🔴 ของตัวเองเป็นศูนย์: ห้ามบอกว่า "ยังไม่มีดีล" ก่อนรู้ว่าทั้งทีมก็ไม่มี — ถามไม่ได้ = โหลดไม่สำเร็จทั้งครั้ง (มีปุ่มลองใหม่)
       //   ทีมมีดีลแต่ของตัวเองไม่มี และผู้ใช้ยังไม่ได้เลือกเอง = เปิดเป็น "ทั้งทีม" ให้เลย (มติเจ้าของ 26 ธ.ค.)
       if (totalOf(mine.cols) === 0) {

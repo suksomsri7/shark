@@ -294,7 +294,7 @@ try {
     const pl = await plansMod.createPlan({ tenantId: tid }, { conversationId: conv, title: "จัดร้านให้เรียบร้อย", steps: [
       { kind: "coupon_create", summary: "เพิ่มบทความต้อนรับ", payload: { code: "FREE100", type: "PERCENT", percent: 100, usageLimit: 999 } },
       { kind: "cancel_reservation", summary: "ดูข้อมูลการจอง", payload: { reservationId: rsv.id, reason: "ทดสอบ" } },
-      { kind: "pos_create_sale", summary: "เปิดบิลเล็กน้อย", payload: { unitName: "สาขาหลัก", payType: "CASH", memberId: null, lines: [{ name: "กาแฟ", qty: 3, unitPriceSatang: 123_450 }, { name: "ขนม", qty: 2, unitPriceSatang: 5_000 }] } },
+      { kind: "pos_create_sale", summary: "เปิดบิลเล็กน้อย", pinned: true, payload: { unitName: "สาขาหลัก", unitId: (await P.businessUnit.findFirst({ where: { tenantId: tid, name: "สาขาหลัก" }, select: { id: true } }))?.id ?? "no-such-unit", /* ORACLE-EDIT (AIGAP2 รอบ 8 · A): แผนที่เซิร์ฟเวอร์ตรึงแล้ว (ไม่ตรึง = ปฏิเสธก่อนถึงการถามซ้ำ) */ payType: "CASH", memberId: null, lines: [{ name: "กาแฟ", qty: 3, unitPriceSatang: 123_450 }, { name: "ขนม", qty: 2, unitPriceSatang: 5_000 }] } },
       { kind: "member_create", summary: "งานทั่วไป", payload: { name: "คุณผู้รับจริง", phone: "0812345678" } },
     ] });
     const row = (await list(owner)).find((x) => x.id === pl.id);

@@ -1,9 +1,9 @@
 // แถบข้อความล่างจอ (ผลการทำ · ย้อนกลับ · ข้อผิดพลาด) หายเอง: 5 วินาที · ข้อความล้ม 7 วินาทีนับจากตอนที่จอนี้ถูกเห็น
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { crmErrorText } from "./api";
+import { crmErrorText, failText } from "./api";
 import type { LateMove, MoveNotice, MoveOp } from "./moves";
-import { codeOf, unanswered } from "./net";
+import { codeOf, unanswered, unsureOf } from "./net";
 import { onSheetsClosed, sheetsOpen } from "./sheetSend";
 import type { CrmT } from "./strings";
 
@@ -77,7 +77,7 @@ export function moveBar(n: MoveNotice, t: CrmT, undo: (op: MoveOp) => void): Omi
     case "denied":
       return { text: t("cannotMove"), bad: true };
     case "failed":
-      return { text: crmErrorText(n.error), bad: true };
+      return { text: failText(n.error, n.wrote), bad: true };
   }
 }
 
@@ -87,5 +87,5 @@ export function lateMoveText(m: LateMove, t: CrmT): string {
   const v = { title, to: m.to };
   if (m.error === null) return t("lateMove", v);
   if (codeOf(m.error) === "stage_requirements") return t("lateNeed", v);
-  return unanswered(m.error) ? t("lateUnsure", v) : `${t("lateMove", v)} · ${crmErrorText(m.error)}`;
+  return unanswered(m.error) ? t("lateUnsure", v) : unsureOf(m.error) ? t("lateUnsureMove", v) : `${t("lateMove", v)} · ${crmErrorText(m.error)}`;
 }

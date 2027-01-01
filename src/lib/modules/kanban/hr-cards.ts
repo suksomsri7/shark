@@ -49,6 +49,43 @@ export async function hrCardsOrAll(tenantId: string, cardIds: string[]): Promise
   }
 }
 
+/** ตัดสินการ์ดงานบุคคลไม่ได้ตอนกำลังจะบันทึกแม่แบบ (K3x) — ยังไม่ได้เขียนอะไร ลองใหม่ได้ */
+export class HrCheckFailedError extends Error {
+  constructor() {
+    super("ตรวจการ์ดก่อนบันทึกไม่สำเร็จ จึงยังไม่ได้บันทึกเทมเพลต ลองใหม่อีกครั้ง");
+    this.name = "HrCheckFailedError";
+  }
+}
+
+/**
+ * เหมือน `hrCardsAmong` สำหรับการคัดเนื้อหาการ์ดไปไว้ในแม่แบบ (K3x): ตัดสินไม่ได้ = ไม่บันทึก
+ * ข้อความเดิมของ error ไม่ออกไป (ปุ่มเว็บแสดง `message` ตรง ๆ) — เหลือแต่ชนิดในบันทึกระบบ
+ */
+export async function hrCardsBeforeSave(tenantId: string, cardIds: string[]): Promise<Set<string>> {
+  try {
+    return await hrCardsAmong(tenantId, cardIds);
+  } catch (e) {
+    await logOps("ERROR", "kanban.template", `ตัดสินการ์ดงานบุคคลไม่ได้ — ไม่บันทึกแม่แบบ (${cardIds.length} ใบ)`, { detail: errKind(e), tenantId });
+    throw new HrCheckFailedError();
+  }
+}
+
+/**
+ * เวลาที่ร้านมีการ์ดซึ่งระบบเปิดจากงานบุคคลใบแรก (ทุกสถานะ ทุกบอร์ด) · null = ไม่เคยมี (K3x)
+ * คัดใบแรกของแต่ละชนิดคำขอ แล้วให้ตัวตัดสินเดียวกับตัวปิดของฐานชี้ว่าชนิดไหนเป็นงานบุคคล (คำขอที่หาไม่เจอแล้ว = นับ)
+ */
+export async function firstHrCardAt(tenantId: string): Promise<Date | null> {
+  const firsts = await prisma.$queryRaw<{ id: string; createdAt: Date }[]>`
+    SELECT DISTINCT ON (r."entityType") c."id", c."createdAt" FROM "KanbanCard" c
+      LEFT JOIN "ApprovalRequest" r ON c."sourceKey" LIKE 'approval:%' AND r."id" = substring(c."sourceKey" FROM 10) AND r."tenantId" = c."tenantId"
+     WHERE c."tenantId" = ${tenantId}
+       AND (c."sourceKey" LIKE 'hrleave:%' OR c."sourceKey" LIKE 'hrlife:%' OR c."sourceKey" LIKE 'hrtask:%' OR c."sourceKey" LIKE 'approval:%')
+     ORDER BY r."entityType", c."createdAt"
+  `;
+  const hr = await hrCardsAmong(tenantId, firsts.map((c) => c.id));
+  return firsts.filter((c) => hr.has(c.id)).reduce<Date | null>((min, c) => (min && min <= c.createdAt ? min : c.createdAt), null);
+}
+
 /** ชนิดของ error อย่างเดียว ไม่มีข้อความ — ข้อความอาจมีชื่อการ์ด/ชื่อคนติดมา */
 export function errKind(e: unknown): string {
   const code = (e as { code?: unknown } | null)?.code;

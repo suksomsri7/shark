@@ -11,6 +11,19 @@ export function money(satang: number): string {
   return `${satang < 0 ? "-" : ""}฿${whole}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
 }
 
+/** แถวตัวเลขของจอบริษัท: ช่องไฟระหว่างสองกล่อง · ขอบในซ้าย/ขวาของกล่อง (จอใช้ค่าเดียวกัน) */
+export const KPI_GAP = 12;
+export const KPI_PAD = 16;
+const KPI_MAX = 26, KPI_MIN = 12;
+/** ขนาดตัวเลขใหญ่ของสองกล่อง (ใช้ขนาดเดียวกัน) ให้ตัวยาวสุดพอหนึ่งบรรทัด — `adjustsFontSizeToFit` ไม่ทำงานบนเว็บ จึงคิดขนาดเริ่มเอง
+ *  `row` = ความกว้างจริงของแถว · `scale` = ขนาดตัวอักษรของเครื่อง · วางข้างกันแล้วตัวที่เห็นเล็กกว่า 12 = `stack` (กล่องละแถว) — ตัวเลขเงินห้ามถูกตัด */
+export function kpiFit(texts: readonly string[], row: number, scale = 1): { size: number; stack: boolean } {
+  const em = Math.max(...texts.map((s) => [...s].reduce((n, x) => n + (x === "," || x === "." ? 0.3 : 0.63), 0)));
+  const seen = (box: number) => Math.floor((box - KPI_PAD * 2) / em);
+  const half = seen((row - KPI_GAP) / 2), stack = half < KPI_MIN;
+  return { size: Math.max(1, Math.min(KPI_MAX, (stack ? seen(row) : half) / scale)), stack };
+}
+
 /** สิ่งที่พิมพ์ในช่องเงิน → "12,500.5" (ตัดตัวอื่นทิ้ง · ทศนิยมไม่เกิน 2) */
 export function typedBaht(raw: string): string {
   const x = raw.replace(/[๐-๙]/g, (d) => String("๐๑๒๓๔๕๖๗๘๙".indexOf(d))).replace(/[^\d.]/g, "");
@@ -55,10 +68,15 @@ export function lateDays(iso: string, now: number): number {
   return day ? Math.max(0, Math.round((dayStartMs(dayOfMs(now)) - dayStartMs(day)) / DAY)) : 0;
 }
 
+/** ป้ายงานนัด: โทร/นัดพบ บอกชนิด · อย่างอื่น = "นัด …" */
+const nextKey = (type: string | undefined) => (type === "CALL" ? "callOn" : type === "MEETING" ? "meetOn" : "nextOn") as "callOn" | "meetOn" | "nextOn";
 export type DealChip = { text: string; tone: "plain" | "red" | "line" };
-/** ชิปเดียวของการ์ด: นิ่ง > นัดที่เลย > นัดถัดไป > ยังไม่มีงานนัด · ดีลที่ปิดแล้วไม่มีชิป */
-export function dealChip(k: Pick<DealCard, "kind" | "stalledAt" | "nextAt">, now: number, lang: CalLang, wide: boolean): DealChip | null {
-  if (k.kind !== "OPEN") return null;
+/** ชิปเดียวของการ์ด: นิ่ง > นัดที่เลย > นัดถัดไป > ยังไม่มีงานนัด · ดีลที่ปิดแล้ว = "ปิดเมื่อ …" (รู้วันปิด) */
+export function dealChip(k: Pick<DealCard, "kind" | "stalledAt" | "nextAt" | "nextType" | "closedAt">, now: number, lang: CalLang, wide: boolean): DealChip | null {
+  if (k.kind !== "OPEN") {
+    const day = k.closedAt ? dayOfIso(k.closedAt) : null;
+    return day ? { text: crmTranslate(lang, "closedOn", { when: dayText(day, now, lang) }), tone: "line" } : null;
+  }
   if (k.stalledAt) {
     const n = Math.max(0, Math.floor((now - Date.parse(k.stalledAt)) / DAY)); // นับแบบเดียวกับเว็บ (crm/brief.ts)
     return { text: n > 0 ? crmTranslate(lang, "staleDays", { n }) : crmTranslate(lang, "stale"), tone: "red" };
@@ -67,7 +85,7 @@ export function dealChip(k: Pick<DealCard, "kind" | "stalledAt" | "nextAt">, now
   const late = lateDays(k.nextAt, now);
   if (late) return { text: crmTranslate(lang, "lateDays", { n: late }), tone: "red" };
   const when = whenText(k.nextAt, now, lang);
-  return { text: wide ? when : crmTranslate(lang, "nextOn", { when }), tone: "plain" };
+  return { text: wide ? when : crmTranslate(lang, nextKey(k.nextType), { when }), tone: "plain" };
 }
 
 /** "2 ชม. ที่แล้ว" · "เมื่อวาน" — เวลาที่ผ่านมา (จัดรูปอย่างเดียว) */

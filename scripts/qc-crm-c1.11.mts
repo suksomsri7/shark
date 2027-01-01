@@ -3,6 +3,8 @@
 //      CRM block on /app/party/[partyId] (R-A) · regression file scripts/qc-crm-v1.mts (BUILDER's file — this oracle runs it)
 // Oracle writer · the C1.11 builder must NOT touch this file · QC database only (.env.qc)
 // Run: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-crm-c1.11.mts
+// Env: the switch is hidden from real shops unless `CRM_V2_SWITCH=all` (ui-version.ts isCrmV2SwitchAllowed — reads process.env on every
+//      call), so this file sets it for its own process below; no `--set` needed. S6.11 takes it away again and proves the gate is closed.
 //      (`--force-run` = run every check while the C1.11 artefacts are absent — functional checks red, S0.2/S0.3/CLEAN green: proves
 //       the fixtures, the Next request-scope harness, the page renderer and the cleanup)
 // requires: crm-seed   (house style — this oracle reads NO seeded row; everything lives in FOUR throwaway tenants `qc-c111-<rand>[-v|-b|-w]`)
@@ -134,6 +136,9 @@ import { pathToFileURL } from "node:url";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
+
+// ข้อสอบชุดนี้ทดสอบสวิตช์ v1↔v2 ⇒ เปิดด่าน env ให้กระบวนการนี้เอง ก่อนโหลดโค้ดแอปตัวใด (import ข้างบนเป็นของ node ล้วน) · ชุดลูก (S5.2) รับต่อไปด้วย
+process.env.CRM_V2_SWITCH = "all";
 
 const THIS_FILE = "scripts/qc-crm-c1.11.mts";
 const BASE_COMMIT = "6f37399"; // session/crm HEAD when this oracle was written — "new in C1.11" = absent at this commit
@@ -1170,6 +1175,21 @@ try {
     chk("C1.11-S6.2", "the switch action refuses MANAGER and STAFF (FORBIDDEN|NOT_FOUND), a value other than 1|2 (VALIDATION) and another tenant's system (NOT_FOUND|FORBIDDEN) — settings.crm of SW and of the foreign SV unchanged",
       aRefused(m) && aRefused(st) && aVal(bad) && aRefused(fr) && pj(await crmOf(SW)) === s0 && (await crmOf(SV))?.uiVersion === 1,
       "refused", `mgr=${aDesc(m)} staff=${aDesc(st)} value3=${aDesc(bad)} foreign=${aDesc(fr)}`);
+    // ไม่มี env = ร้านจริงโดยปริยาย: เจ้าของร้านคนเดียวกับ S6.1/S6.3 (ซึ่งผ่านเมื่อมี env) ต้องไม่เห็นหน้าและสลับไม่ได้ · คืนค่าเสมอ
+    const was = { all: process.env.CRM_V2_SWITCH, some: process.env.CRM_V2_SWITCH_TENANTS };
+    let hidden: PR | null = null, no: AR | null = null;
+    try {
+      delete process.env.CRM_V2_SWITCH;
+      delete process.env.CRM_V2_SWITCH_TENANTS;
+      hidden = await render(ownerW, SETTINGS_PAGE, { id: SW });
+      no = await act(ownerW, "setUiVersion", SW, 2);
+    } finally {
+      process.env.CRM_V2_SWITCH = was.all;
+      if (was.some !== undefined) process.env.CRM_V2_SWITCH_TENANTS = was.some;
+    }
+    chk("C1.11-S6.11", "without CRM_V2_SWITCH / CRM_V2_SWITCH_TENANTS the switch is closed even for the OWNER at uiVersion 1: page → 404 · 1 → 2 refused (Thai) · settings.crm unchanged",
+      hidden?.status === 404 && !!no && aRefused(no) && thai(no.msg) && pj(await crmOf(SW)) === s0,
+      "closed", `page=${hidden ? pDesc(hidden) : "-"} switch=${no ? aDesc(no) : "-"}`);
   }
   // data made while at 1 (v1 action) · bridges + ops + v2 action at 1
   const v1Name = `คุณสร้างจากวีหนึ่ง ${rand}`;

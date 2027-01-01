@@ -6,9 +6,11 @@
 //   🔴 ข้อความที่พิมพ์แล้วส่งไม่สำเร็จ ไม่ว่าเหตุใด กลับเข้า `notes` เสมอ (drafts.ts) แม้ปิดจอไปแล้ว
 //   ลบขั้นตอน: ซ่อนจากจอทันที แต่ส่งจริงเมื่อแถบ "ย้อนกลับ" หายไป (เซิร์ฟเวอร์ลบถาวร กู้คืนไม่ได้)
 import type { BoardFetch } from "./boardStore";
-import { blankNotes, sameKey, type CardNotes, type Kept, type KeptStep } from "./drafts";
+import { blankNotes, sameKey, type CardNotes, type Kept, type KeptStep, type Upload } from "./drafts";
+import type { CardField, FieldValue } from "./fieldValue";
+import { FILES_PER_CARD, sortPicked, type FileNo, type Picked } from "./files";
 import { applyMove, indexOfOrigin, locate, replayMove, type Anchors, type BoardRole, type KbColumn, type Origin } from "./model";
-import { clashed, codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
+import { clashed, codeOf, isUnknownOp, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 import { htmlToEditable, plainOf, toStored } from "./richtext";
 import type { CardPatch, CardViewer } from "./wire";
 
@@ -35,8 +37,23 @@ export type Person = { userId: string; name: string };
 export type Step = { id: string; text: string; done: boolean };
 export type Checklist = { id: string; title: string; items: Step[] };
 /** by: คนเขียน · ผู้ช่วยเขียน · กฎอัตโนมัติเขียน (ห้ามแสดงสองอย่างหลังเป็นคำพูดของคน) */
-export type CardComment = { id: string; name: string; body: string; at: string; by: "person" | "assistant" | "rule" };
-export type CardFile = { id: string; name: string; image: boolean; url: string; by: string; at: string; cover: boolean };
+export type CardComment = {
+  id: string;
+  name: string;
+  body: string;
+  at: string;
+  by: "person" | "assistant" | "rule";
+  /** ผู้เขียน (ความเห็นของกฎ/ผู้ช่วย = คนที่สั่ง) */
+  userId?: string;
+  edited?: true;
+  /** กำลังส่งการแก้ */
+  busy?: true;
+  /** ทำกับความเห็นนี้ได้ไหม — store คิดให้ตามกติกาของเซิร์ฟเวอร์ (`mayTouch`) */
+  may?: { edit: boolean; drop: boolean };
+};
+export type CardFile = { id: string; name: string; image: boolean; url: string; by: string; at: string; cover: boolean; bytes?: number };
+/** ความเห็นที่จะแก้ถูกลบไปแล้ว (คนอื่นลบก่อน) */
+export class GoneError extends Error {}
 export type CardInfo = {
   id: string;
   title: string;
@@ -61,6 +78,16 @@ export type CardInfo = {
   labelBoardId?: string;
   /** ฉันติดตามการ์ดนี้อยู่ไหม · ไม่มี = ไม่รู้ ⇒ ไม่แสดงแถว */
   watching?: boolean;
+  // ── K7g · ไม่มี = เซิร์ฟเวอร์ไม่บอก ⇒ จอไม่แสดงแถว ──
+  startAt?: string | null;
+  /** เตือนกี่นาทีก่อนกำหนดส่ง */
+  remind?: number | null;
+  /** กฎทำซ้ำ (repeat.ts) */
+  rule?: string | null;
+  /** ใบที่ระบบสร้างจากงานซ้ำ · title null = มองไม่เห็นใบแม่ */
+  bornFrom?: { title: string | null };
+  /** ช่องข้อมูลเพิ่มเติมของบอร์ด (ใบสะท้อน = ของบอร์ดต้นฉบับ) ตามลำดับ */
+  fields?: CardField[];
   people: Person[];
   labels: string[];
   /** ข้อความล้วน (ดู richtext.ts) · lossy = มีรูปแบบที่แอปรักษาไม่ได้ ⇒ อ่านอย่างเดียว */
@@ -70,15 +97,15 @@ export type CardInfo = {
   comments: CardComment[];
   files: CardFile[];
 };
-export type CardGroup = "move" | "edit" | "label" | "comment" | "archive" | "copy" | "watch" | "toBoard";
+export type CardGroup = "move" | "edit" | "label" | "comment" | "archive" | "copy" | "watch" | "toBoard" | "attach" | "template";
 /** complete: วงกลมของการ์ดที่ยังไม่เสร็จ (เสร็จแล้ว = move) · people: ผู้รับผิดชอบ
  *  steps: ขั้นตอนงาน — การ์ดสะท้อนของเซิร์ฟเวอร์รุ่นก่อนอ่านอย่างเดียว (ตรวจสิทธิ์ที่บอร์ดต้นฉบับ อาจปฏิเสธทั้งที่แก้ใบนี้ได้) */
-export type CardCan = Record<CardGroup, boolean> & { complete: boolean; people: boolean; restore: boolean; steps: boolean; /** มีอย่างน้อยหนึ่งแถวในเมนู ⋯ */ menu: boolean };
+export type CardCan = Record<CardGroup, boolean> & { complete: boolean; people: boolean; restore: boolean; steps: boolean; /** ลบไฟล์แนบ (ไม่มีกติการายไฟล์: ผู้แก้ไขลบได้ทุกไฟล์) */ dropFile: boolean; /** ตั้ง "ทำซ้ำ" · ใบสะท้อน: คำสั่งแก้ที่นั่งซึ่งไม่มีกำหนดส่ง ไม่ถึงต้นฉบับ · ใบที่เกิดจากงานซ้ำ: เซิร์ฟเวอร์รับแต่ไม่ทำซ้ำให้ ⇒ ไม่มีปุ่มทั้งคู่ (recurrence.ts) */ repeat: boolean; /** กรอกช่องข้อมูลเพิ่มเติม */ fields: boolean; /** มีอย่างน้อยหนึ่งแถวในเมนู ⋯ */ menu: boolean };
 /** การ์ดสะท้อนที่ไม่รู้คน/ป้ายจริง */
 export const blindMirror = (k: CardInfo): boolean => k.mirror && !k.sourceKnown;
 /** ข้อความที่พิมพ์แล้วยังไม่ได้บันทึก */
-export type Unsent = { title: Kept | null; detail: Kept | null; steps: Pick<KeptStep, "id" | "listId" | "text">[] };
-export type CardData = { card: CardInfo; columns: KbColumn[]; /** บอร์ดของการ์ดอยู่ในคลัง (จาก boards.get): แก้อะไรไม่ได้ จอแสดงข้อความเดียวกับจอบอร์ด · restore null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก */ shelved?: { restore: boolean | null }; can: CardCan; unsent: Unsent; now: number };
+export type Unsent = { title: Kept | null; detail: Kept | null; steps: Pick<KeptStep, "id" | "listId" | "text">[]; /** ที่พิมพ์ในช่องข้อมูลที่ไม่อยู่บนการ์ดนี้แล้ว */ lost?: CardNotes["lost"] };
+export type CardData = { card: CardInfo; columns: KbColumn[]; /** บอร์ดของการ์ดอยู่ในคลัง (จาก boards.get): แก้อะไรไม่ได้ จอแสดงข้อความเดียวกับจอบอร์ด · restore null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก */ shelved?: { restore: boolean | null }; can: CardCan; unsent: Unsent; /** ไฟล์ที่กำลังส่ง/ส่งไม่สำเร็จ */ uploads: Upload[]; now: number };
 export type Tag = { id: string; name: string };
 /** add/remove = เฉพาะที่ผู้ใช้เปลี่ยน · all = ชุดเต็มหลังแก้ (ทางถอยของเซิร์ฟเวอร์รุ่นก่อนที่ตั้งได้แต่ทั้งชุด) */
 export type SetChange = { all: string[]; add: string[]; remove: string[] };
@@ -89,6 +116,8 @@ export type CardUndo = { kind: "move"; origin: Origin; /** วันที่เ
   | { kind: "board"; token: string; from: string }
   /** กลับด้านของที่เซิร์ฟเวอร์บอกว่าเพิ่ม/เอาออกจริง */
   | { kind: "people"; add: Person[]; remove: Person[] }
+  /** ค่าของช่องก่อนล้าง */
+  | { kind: "field"; id: string; name: string; value: FieldValue }
   | { kind: "labels"; add: Tag[]; remove: Tag[] };
 export type CardNotice =
   | { kind: "moved"; col: string; undo: CardUndo }
@@ -110,14 +139,36 @@ export type CardNotice =
   | { kind: "labelsChanged" }
   | { kind: "restored" }
   | { kind: "commented" }
+  | { kind: "commentGone"; /** เราเพิ่งลบเอง · ไม่มี = คนอื่นลบไปก่อน */ mine?: true; /** ข้อความที่แก้ค้างไว้ย้ายไปช่องเขียนใหม่ */ kept?: true }
+  | { kind: "fileGone"; mine?: true }
+  | { kind: "commentLong"; over: number }
+  /** ไม่ได้ส่งเลย: ชนิด/ขนาด/จำนวน · n = จำนวนไฟล์ที่ถูกคัดออก */
+  | { kind: "fileNo"; name: string; why: FileNo; n: number }
+  /** ส่งไฟล์ไม่สำเร็จ — แถวแดงในจอไฟล์ลองใหม่ได้ (จอไฟล์เปิดอยู่ = ไม่ขึ้นแถบซ้ำ) */
+  | { kind: "fileFail"; name: string }
+  /** เซิร์ฟเวอร์รุ่นนี้ไม่มีคำสั่ง */
+  | { kind: "noWay" }
   | { kind: "copied"; undo?: CardUndo }
   | { kind: "copyGone" }
   | { kind: "watching"; on: boolean }
   | { kind: "denied"; what: CardGroup }
   /** มีคนแก้การ์ดก่อน ยังไม่ได้บันทึก — ข้อความอยู่ใน "ยังไม่ได้บันทึก" */
   | { kind: "conflict" }
+  /** เหมือนข้างบน แต่เป็นกำหนดส่ง/เตือนก่อน — ไม่มีข้อความค้างให้แตะ เปิดแผ่นตั้งใหม่ */
+  | { kind: "datesConflict" }
+  /** ช่องที่กำลังกรอกไม่มีบนการ์ดนี้แล้ว (ช่องถูกลบ · การ์ดย้ายบอร์ด) · kept = ที่พิมพ์ไว้แสดงเป็นแถวให้คัดลอก */
+  | { kind: "fieldGone"; kept?: true }
+  | { kind: "fieldCleared"; name: string; /** ไม่มี = ค่าเดิมตั้งกลับไม่ได้ (ตัวเลือกถูกเอาออกแล้ว) */ undo?: CardUndo }
+  /** มีคนกรอกใหม่แล้ว · old = ค่าเดิมไม่อยู่ในตัวเลือกแล้ว */
+  | { kind: "fieldUndoGone"; name: string; old?: string }
+  /** อ่านหรือส่งไม่ได้ ⇒ ยังย้อนได้ กดอีกครั้ง */
+  | { kind: "fieldUndoFail"; error: unknown; undo: CardUndo }
+  /** วัน/เตือน/วันเริ่มบันทึกแล้ว เหลือทำซ้ำที่ล้ม */
+  | { kind: "repeatFailed"; error: unknown }
   /** ยังไม่ได้บันทึกเพราะบอร์ดอยู่ในคลัง (ข้อความที่พิมพ์ยังอยู่) */
   | { kind: "shelved" }
+  /** บันทึกการ์ดเป็นแม่แบบแล้ว */
+  | { kind: "templated"; name: string }
   /** ไม่รู้คอลัมน์เดิม ให้จอเปิดแผ่นเลือกคอลัมน์ */
   | { kind: "pickColumn" }
   /** บอร์ดยังไม่มีคอลัมน์งานเสร็จ (บอร์ดเปล่าที่เพิ่งสร้าง) — ไม่ได้ส่งอะไร */
@@ -135,6 +186,10 @@ export type CardApi = {
   update(patch: CardPatch, key: string): Promise<{ contentVersion?: string } | null | void>;
   /** ไม่มีด่านรุ่นเนื้อหา: `contentVersion` เป็นของเนื้อหาล่าสุดทั้งใบ อาจรวมของคนอื่นที่จอยังไม่เห็น */
   setDue(dueAt: string | null, key: string): Promise<{ contentVersion?: string; title?: string; description?: string | null } | null | void>;
+  /** op cards.recurrence.set */
+  setRepeat?(rule: string | null, key: string): Promise<unknown>;
+  /** op cards.fields.set · คืนช่องพร้อมค่าที่เก็บจริง */
+  setField?(fieldId: string, value: FieldValue, key: string): Promise<CardField>;
   setPeople(change: SetChange, key: string): Promise<SetResult>;
   setLabels(change: SetChange, key: string): Promise<SetResult>;
   archive(key: string): Promise<unknown>;
@@ -143,6 +198,8 @@ export type CardApi = {
   duplicate?(key: string): Promise<{ id: string }>;
   /** ย้อนการทำสำเนา = เก็บสำเนาเข้าคลัง */
   dropCopy?(cardId: string, key: string): Promise<unknown>;
+  /** op templates.cards.create */
+  saveTemplate?(name: string, key: string): Promise<unknown>;
   watch?(on: boolean, key: string): Promise<unknown>;
   /** op cards.moveToBoard */
   toBoard?(boardId: string, columnId: string, key: string): Promise<ApiMoved>;
@@ -153,9 +210,21 @@ export type CardApi = {
   tickStep(stepId: string, done: boolean, key: string): Promise<unknown>;
   dropStep(stepId: string, key: string): Promise<unknown>;
   comment(body: string, key: string): Promise<{ id: string; createdAt: string | null }>;
+  /** op comments.update */
+  editComment?(commentId: string, body: string, key: string): Promise<{ body: string; edited: boolean }>;
+  /** op comments.delete */
+  dropComment?(commentId: string, key: string): Promise<unknown>;
+  /** op attachments.create */
+  attach?(file: Picked, key: string, still?: () => Promise<boolean>): Promise<CardFile>;
+  /** จำคนที่ล็อกอินอยู่ตอนนี้ → ถามได้ทีหลังว่ายังเป็นคนเดิมไหม (คิวส่งไฟล์ห้ามไปในชื่อคนอื่น) */
+  still?(): () => Promise<boolean>;
+  /** op attachments.delete */
+  dropFile?(fileId: string, key: string): Promise<unknown>;
 };
 export type CardDeps = {
   api: CardApi;
+  /** รหัสผู้ใช้ที่ล็อกอิน (ความเห็นของฉัน) */
+  me?: string;
   newKey(): string;
   nowMs(): number;
   sleep(ms: number): Promise<void>;
@@ -178,9 +247,15 @@ export type CardDeps = {
 type Base = { shelved?: { restore: boolean | null }; card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; copyOk: boolean; /** เซิร์ฟเวอร์คืนรหัสย้อนของการย้าย (K3f) */ sets: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
 type Apply = (b: Base) => Base;
 /** silent = บอร์ดไม่แสดงสิ่งนี้ (ขั้นตอน ความเห็น) ไม่ต้องให้บอร์ดโหลดใหม่ */
-type Op = { apply: Apply; silent?: boolean; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void };
+type Op = { apply: Apply; silent?: boolean; /** กำหนดส่ง/เตือนก่อน (มีด่านรุ่นเนื้อหา แต่ไม่มีข้อความที่พิมพ์) */ dates?: true; /** ผู้เรียกแสดงข้อผิดพลาดเอง (แผ่นค้างรอผล) */ quiet?: true; /** คำบอกเมื่อล้มแทนคำทั่วไป */ failed?: (e: unknown) => CardNotice; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void; /** สิทธิ์ตัดสินรายชิ้น: 403 ที่ไม่ใช่สิทธิ์รายข้อ = ชิ้นนี้ชิ้นเดียว (ไม่ใช่ทั้งการ์ด) */ one?: string; /** คำสั่งที่ใช้ — เซิร์ฟเวอร์ไม่รู้จัก = ซ่อนทางเข้า */ way?: Way };
+type Way = "template" | "editComment" | "dropComment" | "attach" | "dropFile" | "repeat" | "field";
+/** ที่เปลี่ยนในแผ่นกำหนดส่ง · ไม่มีช่อง = ไม่ได้แตะ */
+export type DatePlan = { dueAt?: string | null; startAt?: string | null; remind?: number | null; rule?: string | null };
 const onCard = (fn: (k: CardInfo) => CardInfo): Apply => (b) => ({ ...b, card: fn(b.card) });
 const onSteps = (fn: (l: Step[], listId: string) => Step[]): Apply => onCard((k) => ({ ...k, checklists: k.checklists.map((l) => ({ ...l, items: fn(l.items, l.id) })) }));
+
+/** ค่าเป็นตัวเลือกที่ถูกเอาออกจากรายการแล้ว ⇒ ตั้งกลับไม่ได้อีก */
+export const staleChoice = (f: CardField): boolean => f.kind === "SELECT" && typeof f.value === "string" && !f.options.choices?.includes(f.value);
 
 class Dropped extends Error {}
 
@@ -210,10 +285,13 @@ export class CardStore {
   private usedUndo: CardUndo | null = null;
   private noReopen = false;
   private copying = false;
+  /** ชิ้นที่เซิร์ฟเวอร์ปฏิเสธรายชิ้น · คำสั่งที่เซิร์ฟเวอร์ไม่มี */
+  private locked = new Set<string>();
+  private noWay = new Set<Way>();
   /** ชื่อป้าย → id ที่เคยเห็น */
   private tags = new Map<string, string>();
   /** คำสั่งได้ 409 แล้วยังไม่ได้อ่านของจริง: บอร์ดอยู่ในคลังหรือไม่ · held = "มีคนแก้ก่อน" ที่ยังไม่ได้บอก เพราะอาจไม่ใช่เหตุนั้น */
-  private clash: { error: unknown; held: boolean; title: string } | null = null;
+  private clash: { error: unknown; held: boolean; title: string; /** ที่ค้างบอกมีแต่กำหนดส่ง/เตือนก่อน */ dates?: boolean } | null = null;
   private readonly notes: CardNotes;
 
   constructor(private readonly deps: CardDeps) {
@@ -222,6 +300,8 @@ export class CardStore {
 
   setAlive(on: boolean): void {
     this.alive = on;
+    if (on) this.notes.heard = this.heard;
+    else if (this.notes.heard === this.heard) this.notes.heard = null;
     if (on || !this.clash) return;
     if (this.clash.held) this.deps.onLateFail?.(this.clash.title); // ปิดจอก่อนได้บอก
     this.clash = null;
@@ -249,8 +329,11 @@ export class CardStore {
     const copy = edit && v.copyOk && !v.card.archived && !v.card.mirror && !this.denied.has("copy") && !!this.deps.api.duplicate;
     const toBoard = w?.moveToBoard === true && live && !this.denied.has("toBoard") && !!this.deps.api.toBoard;
     const watch = v.card.watching !== undefined && live && !this.denied.has("watch") && !!this.deps.api.watch;
+    const attach = ok("attach", "update") && !this.noWay.has("attach") && !!this.deps.api.attach;
+    // ผู้ดูแลบอร์ดเท่านั้น (card-templates.ts) · ใบสะท้อน: เซิร์ฟเวอร์รับแต่อ่านแถวของใบสะท้อนเอง ได้แม่แบบที่มีแค่ชื่อ ⇒ ไม่มีแถวนี้
+    const template = v.role === "ADMIN" && live && !v.card.mirror && !this.denied.has("template") && !this.noWay.has("template") && !!this.deps.api.saveTemplate;
     this.data = {
-      card: v.card,
+      card: { ...v.card, comments: v.card.comments.map((x) => ({ ...x, may: this.mayTouch(v, x) })) },
       columns: v.columns,
       ...(v.shelved ? { shelved: v.shelved } : {}),
       can: {
@@ -264,14 +347,32 @@ export class CardStore {
         copy,
         watch,
         toBoard,
-        menu: move || toBoard || steps || archive || copy || watch,
+        template,
+        menu: template || move || toBoard || steps || archive || copy || watch || attach,
         restore: edit && back && v.card.archived && !this.denied.has("archive"),
         steps,
+        repeat: ok("edit", "update") && v.card.rule !== undefined && !v.card.mirror && !v.card.bornFrom && !this.noWay.has("repeat") && !!this.deps.api.setRepeat,
+        fields: ok("edit", "update") && !!v.card.fields?.length && !this.noWay.has("field") && !!this.deps.api.setField,
+        attach,
+        dropFile: attach && !v.card.mirror && !this.noWay.has("dropFile") && !!this.deps.api.dropFile,
       },
-      unsent: { title: this.notes.title, detail: this.notes.detail, steps: [...this.notes.steps] },
+      unsent: { title: this.notes.title, detail: this.notes.detail, steps: [...this.notes.steps], lost: [...this.notes.lost] },
+      uploads: [...this.notes.uploads],
       now: this.deps.nowMs(),
     };
     this.deps.onData(this.data);
+  }
+  /** กติกาเดียวกับเซิร์ฟเวอร์ (ไม่มีธงรายความเห็นในคำตอบ): แก้ = ผู้เขียนที่ยังเป็นผู้แก้ไขบอร์ด (`comments.ts` editComment) · ลบ = ผู้เขียน หรือผู้ดูแลบอร์ด (`deleteComment`)
+   *  · ที่ผู้ช่วย/กฎเขียนแก้ไม่ได้ (ปุ่มเว็บก็ไม่มี) แต่ลบได้
+   *  · การ์ดสะท้อน: เซิร์ฟเวอร์ตรวจบทบาทที่บอร์ดต้นฉบับ ซึ่งคำตอบไม่บอก ⇒ ไม่มีปุ่ม */
+  private mayTouch(v: Base, x: CardComment): { edit: boolean; drop: boolean } {
+    const { api, me } = this.deps;
+    const w = v.card.viewer;
+    const editor = v.role === "EDITOR" || v.role === "ADMIN";
+    const mine = !!me && x.userId === me;
+    const live = !v.shelved && !v.card.archived && !v.card.mirror && !x.busy && !x.id.startsWith("tmp-") && !this.locked.has(x.id) && !this.denied.has("comment");
+    const may = live && (!w || !editor || w.comment === true); // ผู้ดูที่เคยเขียนไว้: `viewer.comment` เป็น false เพราะบทบาท ไม่ได้บอกเรื่องสิทธิ์ ⇒ ให้ลองลบของตัวเองได้
+    return { edit: may && editor && mine && x.by === "person" && !!api.editComment && !this.noWay.has("editComment"), drop: may && (mine || v.role === "ADMIN") && !!api.dropComment && !this.noWay.has("dropComment") };
   }
   /** `notes` ถูกแก้จากที่อื่น (จอก่อนหน้าของการ์ดใบเดียวกันเพิ่งล้ม) */
   refresh(): void {
@@ -322,7 +423,7 @@ export class CardStore {
     this.clash = shelved === null ? { ...x, held: false } : null;
     const late = !!this.base?.card.version;
     if (shelved) this.deps.onNotice({ kind: "shelved" }, late);
-    else if (x.held) this.deps.onNotice(shelved === null ? { kind: "failed", error: x.error } : { kind: "conflict" }, late);
+    else if (x.held) this.deps.onNotice(shelved === null ? { kind: "failed", error: x.error } : { kind: x.dates ? "datesConflict" : "conflict" }, late);
   }
 
   /** ขึ้นจอทันที → ส่งตามคิว → ยืนยันลง base หรือเอาออก · `send` คืนวิธีลง base ได้เอง (เช่นใส่ id จริง) */
@@ -354,15 +455,20 @@ export class CardStore {
         if (!op.field || !this.ops.some((x) => x.field === op.field)) op.keep?.(e);
         if (!this.alive) this.deps.onLateFail?.(title);
         // ย้ายข้ามบอร์ด: 403 ที่ไม่ใช่สิทธิ์รายข้อ = บอร์ดปลายทาง (หรือบอร์ดเดิมตอนย้อน) ไม่รับ — การ์ดใบนี้ยังแก้ได้ตามเดิม โหลดใหม่แล้วเซิร์ฟเวอร์บอกสิทธิ์จริงเอง
-        if (statusOf(e) === 403 && (group !== "toBoard" || codeOf(e) === "scope_missing")) this.deny(group, e);
+        if (statusOf(e) === 403 && ((group !== "toBoard" && !op.one) || codeOf(e) === "scope_missing")) this.deny(group, e);
+        else if (op.way && isUnknownOp(e)) {
+          this.noWay.add(op.way);
+          if (this.alive) this.deps.onNotice({ kind: "noWay" });
+        }
         else if (!(e instanceof Dropped)) {
+          if (op.one && statusOf(e) === 403) this.locked.add(op.one);
           const lost = unanswered(e);
           if (lost) this.gen++; // เน็ตตาย: ที่ค้างคิวไม่ต้องรอหมดเวลาทีละตัว
           // "มีคนแก้ก่อน" บอกหลังอ่านของจริงแล้วเท่านั้น (บอร์ดในคลังใช้รหัสเดียวกัน) · คำสั่งอื่นคำของเซิร์ฟเวอร์ตรงเหตุอยู่แล้ว
-          const held = clashed(e) && !!op.field && !!this.base?.card.version;
-          if (this.alive && clashed(e)) this.clash = { error: e, held: held || !!this.clash?.held, title };
+          const held = clashed(e) && (!!op.field || !!op.dates) && !!this.base?.card.version;
+          if (this.alive && clashed(e)) this.clash = { error: e, held: held || !!this.clash?.held, title, dates: held ? !!op.dates && (!this.clash?.held || !!this.clash.dates) : this.clash?.dates };
           if (this.alive && held && op.field === "detail") this.deps.onUnsaved?.();
-          if (this.alive && !held) this.deps.onNotice({ kind: "failed", error: e, n: lost ? this.pending : 1 });
+          if (this.alive && !held && !op.quiet) this.deps.onNotice(op.failed?.(e) ?? { kind: "failed", error: e, n: lost ? this.pending : 1 });
         }
         throw e;
       } finally {
@@ -399,18 +505,20 @@ export class CardStore {
   /** ขาดสิทธิ์รายข้อ = ซ่อนตัวควบคุมกลุ่มนั้น · 403 อื่น (ยศบอร์ด/ร้าน/ระบบ) = อ่านอย่างเดียวทั้งใบ */
   private deny(what: CardGroup, e: unknown): void {
     const first = !this.denied.has(what);
-    for (const g of codeOf(e) === "scope_missing" ? [what] : ([what, "move", "edit", "label", "comment", "archive", "copy", "toBoard"] as const)) this.denied.add(g);
+    for (const g of codeOf(e) === "scope_missing" ? [what] : ([what, "move", "edit", "label", "comment", "archive", "copy", "toBoard", "attach"] as const)) this.denied.add(g);
     if (first && this.alive) this.deps.onNotice({ kind: "denied", what });
   }
 
   // ───────── ช่องข้อมูล ─────────
   /** op cards.update — อ้างรุ่นล่าสุดที่รู้ "ตอนถึงคิวส่ง" (คำสั่งก่อนหน้าในคิวของเราเองเปลี่ยนรุ่นไปแล้ว) · ส่งซ้ำ = เนื้อเดิม คีย์เดิม */
-  private update(patch: CardPatch, apply: Apply, more: Omit<Op, "apply">): void {
+  private update(patch: CardPatch, apply: Apply, more: Omit<Op, "apply">, sent?: () => void): void {
     const key = this.deps.newKey();
     this.go("edit", apply, async () => {
       const version = this.base?.card.version;
       const body: CardPatch = version ? { ...patch, version } : patch;
-      return this.versioned(apply, await sendKeyed(() => this.deps.api.update(body, key), this.deps.sleep));
+      const r = await sendKeyed(() => this.deps.api.update(body, key), this.deps.sleep);
+      sent?.();
+      return this.versioned(apply, r);
     }, more);
   }
   private versioned(apply: Apply, r: { contentVersion?: string } | null | void): Apply {
@@ -475,13 +583,38 @@ export class CardStore {
     else this.notes.steps = this.notes.steps.filter((x) => x.id !== what);
     this.emit();
   }
-  setDue(dueAt: string | null): void {
+  /** แผ่นกำหนดส่งทั้งใบ — วัน+เตือนก่อน = คำขอเดียว (cards.update · มีด่านรุ่นเนื้อหา) · วันอย่างเดียว = cards.setDue เหมือนเดิม · ทำซ้ำ = cards.recurrence.set ส่งหลังวันสำเร็จเท่านั้น (กฎนับจากวันส่ง) */
+  setPlan({ dueAt, startAt, remind, rule }: DatePlan): void {
+    const now = this.data?.card;
+    if (!now || !this.data?.can.edit) return;
+    const moved = dueAt !== undefined && dueAt !== now.dueAt;
+    const bell = remind !== undefined && remind !== (now.remind ?? null) && dueAt !== null;
+    const begin = startAt !== undefined && startAt !== (now.startAt ?? null);
+    const dates = moved || bell || begin;
+    let dated = !dates;
+    const sent = () => {
+      dated = true;
+      if (moved || begin) this.deps.onDated?.();
+    };
+    const patch = { ...(moved ? { dueAt } : {}), ...(begin ? { startAt } : {}), ...(bell ? { remind } : {}) };
+    if (bell || begin) this.update(patch, onCard((k) => ({ ...k, ...patch, ...(patch.dueAt === null ? { remind: null } : {}) })), { dates: true }, sent);
+    else if (moved) this.setDue(dueAt, sent);
+    if (rule === undefined || rule === (now.rule ?? null) || !this.data?.can.repeat) return;
+    const send = this.keyed((key) => this.deps.api.setRepeat!(rule, key));
+    this.go("edit", onCard((k) => ({ ...k, rule })), async () => {
+      if (!dated) throw new Dropped(); // วันไม่ได้บันทึก — เหตุบอกไปแล้ว
+      await send();
+    }, { silent: true, way: "repeat", ...(dates ? { failed: (error: unknown): CardNotice => ({ kind: "repeatFailed", error }) } : {}) });
+  }
+  setDue(dueAt: string | null, sent: () => void = () => this.deps.onDated?.()): void {
     if (dueAt === this.data?.card.dueAt) return;
     const send = this.keyed((key) => this.deps.api.setDue(dueAt, key));
-    const put = onCard((k) => ({ ...k, dueAt }));
+    // เอากำหนดส่งออก = เซิร์ฟเวอร์ล้างเตือนก่อนด้วย (cards.ts updateCardFields) · กฎทำซ้ำยังอยู่แต่ไม่ทำงาน
+    const put = onCard((k) => ({ ...k, dueAt, ...(dueAt === null && k.remind !== undefined ? { remind: null } : {}) }));
     this.go("edit", put, async () => {
       const r = await send();
-      this.deps.onDated?.();
+      sent();
+      if (this.base?.card.remind !== undefined) this.stale = true; // คำตอบไม่บอก "เตือนก่อน" ซึ่งอยู่ในรุ่นเนื้อหาด้วย ⇒ อ่านของจริง ก่อนการแก้ครั้งหน้าจะอ้างรุ่นนี้
       return (b) => {
         const n = put(b);
         if (!n.card.version) return n;
@@ -491,6 +624,58 @@ export class CardStore {
         return n;
       };
     });
+  }
+  /** op cards.fields.set — ขึ้นจอทันที · โยนข้อผิดพลาดให้แผ่นที่รอผล (`quiet`) · ไม่ส่ง `quiet` = บอกบนแถบ */
+  async setField(id: string, value: FieldValue, /** ค่าที่ผู้ใช้พิมพ์ในแผ่นซึ่งค้างรอผล */ quiet?: true): Promise<void> {
+    const { api } = this.deps;
+    const f = this.data?.card.fields?.find((x) => x.id === id);
+    if (!f || !this.data?.can.fields || f.value === value) return;
+    const send = this.keyed((key) => api.setField!(id, value, key));
+    const put = (v: CardField | FieldValue): Apply => onCard((k) => ({ ...k, fields: k.fields?.map((x) => (x.id !== id ? x : v !== null && typeof v === "object" ? { ...x, value: v.value, ...(v.display ? { display: v.display } : {}) } : { ...x, value: v })) }));
+    await this.write("edit", put(value), async () => {
+      const r = await this.orGone(send);
+      if (r !== null) return put(r);
+      const kept = quiet && value !== null; // เฉพาะที่พิมพ์เอง
+      if (kept) this.notes.lost = [...this.notes.lost.filter((x) => x.id !== id), { id, name: f.name, text: String(value) }];
+      if (this.alive) this.deps.onNotice({ kind: "fieldGone", ...(kept ? { kept } : {}) });
+      return onCard((k) => ({ ...k, fields: k.fields?.filter((x) => x.id !== id) }));
+    }, undefined, { silent: true, way: "field", ...(quiet ? { quiet } : {}) });
+  }
+  /** ล้างค่า — ไม่ถามก่อน แต่ย้อนได้: แอปถือค่าเดิมอยู่ ส่งกลับด้วยคำสั่งเดียวกัน */
+  clearField(id: string): void {
+    const f = this.data?.card.fields?.find((x) => x.id === id);
+    if (!f || f.value === null || !this.data?.can.fields) return;
+    this.deps.onNotice({ kind: "fieldCleared", name: f.name, ...(staleChoice(f) ? {} : { undo: { kind: "field", id, name: f.name, value: f.value } }) });
+    void this.setField(id, null).catch(() => {});
+  }
+  /** ตั้งค่าเดิมกลับ — อ่านการ์ดจริงก่อนในคิวเดียวกัน (หลังการล้างลงแล้ว): มีคนกรอกใหม่ = ไม่ทับ · อ่านไม่ได้ = ไม่ส่ง */
+  private unclear(u: Extract<CardUndo, { kind: "field" }>): void {
+    const key = this.deps.newKey();
+    const put = (f: CardField | null): Apply => onCard((k) => ({ ...k, fields: k.fields?.flatMap((x) => (x.id !== u.id ? [x] : f ? [{ ...x, ...f }] : [])) }));
+    const say = (n: CardNotice) => void (this.alive ? this.deps.onNotice(n) : undefined);
+    void this.write("edit", onCard((k) => ({ ...k, fields: k.fields?.map((x) => (x.id === u.id ? { ...x, value: u.value } : x)) })), async () => {
+      const now = (await this.deps.api.open()).card.fields?.find((x) => x.id === u.id);
+      const no: CardNotice | null = !now ? { kind: "fieldGone" } : now.value !== null ? { kind: "fieldUndoGone", name: u.name } : staleChoice({ ...now, value: u.value }) ? { kind: "fieldUndoGone", name: u.name, old: String(u.value) } : null;
+      if (no) {
+        say(no);
+        return put(now ?? null);
+      }
+      const r = await this.orGone(() => sendKeyed(() => this.deps.api.setField!(u.id, u.value, key), this.deps.sleep));
+      say(r ? { kind: "detailBack" } : { kind: "fieldGone" });
+      return put(r);
+    }, undefined, { silent: true, way: "field", failed: (error) => ((this.usedUndo = null), { kind: "fieldUndoFail", error, undo: u }) }).catch(() => {});
+  }
+  /** op templates.cards.create — รอการแก้ที่ค้างคิวลงก่อน (แม่แบบได้ของล่าสุด) · โยน error ให้แผ่น */
+  async saveTemplate(name: string, key: string): Promise<void> {
+    const { api } = this.deps;
+    if (!this.data?.can.template) return;
+    await this.write("template", (b) => b, async () => void (await sendKeyed(() => api.saveTemplate!(name, key), this.deps.sleep)), undefined, { silent: true, quiet: true, way: "template" });
+    if (this.alive) this.deps.onNotice({ kind: "templated", name });
+  }
+  /** กากบาทของแถว "ช่องไม่มีบนการ์ดนี้แล้ว" */
+  dropLost(id: string): void {
+    this.notes.lost = this.notes.lost.filter((x) => x.id !== id);
+    this.emit();
   }
   /** ย้อนได้เมื่อเซิร์ฟเวอร์บอกว่าอะไรเปลี่ยนจริง (รุ่นก่อนไม่บอก = ไม่มีแถบ เหมือนเดิม) · ย้อน = กลับด้านเฉพาะส่วนนั้น ของที่คนอื่นแก้ระหว่างนั้นอยู่ครบ */
   private offerBack(kind: "peopleChanged" | "labelsSaved", r: SetResult, back: (add: string[], remove: string[]) => CardUndo, quiet: boolean): void {
@@ -836,7 +1021,7 @@ export class CardStore {
   /** op comments.create — โยน error เพื่อให้ช่องพิมพ์คืนข้อความ (แถบบอกเหตุไปแล้ว) */
   async comment(body: string, name: string, key: string): Promise<void> {
     if (!this.data?.can.comment) return;
-    const row: CardComment = { id: `tmp-${++this.tmp}`, name, body, at: this.now(), by: "person" };
+    const row: CardComment = { id: `tmp-${++this.tmp}`, name, body, at: this.now(), by: "person", ...(this.deps.me ? { userId: this.deps.me } : {}) };
     const put = (c: CardComment): Apply => onCard((k) => ({ ...k, comments: k.comments.some((x) => x.id === c.id) ? k.comments : [...k.comments, c] }));
     await this.write("comment", put(row), async () => {
       const r = await sendKeyed(() => this.deps.api.comment(body, key), this.deps.sleep);
@@ -844,6 +1029,122 @@ export class CardStore {
     }, undefined, { silent: true });
     if (this.alive) this.deps.onNotice({ kind: "commented" });
   }
+  /** op comments.update — ขึ้นจอทันที · โยน error ให้ช่องแก้เอาข้อความกลับมา (แถบบอกเหตุไปแล้ว) · GoneError = คนอื่นลบไปแล้ว */
+  async editComment(id: string, body: string, key: string): Promise<void> {
+    const row = this.data?.card.comments.find((x) => x.id === id);
+    if (this.data && !row) {
+      this.deps.onNotice({ kind: "commentGone", kept: true });
+      throw new GoneError();
+    }
+    if (!row?.may?.edit) {
+      if (this.alive && !row?.busy) this.deps.onNotice(this.data?.shelved ? { kind: "shelved" } : { kind: "denied", what: "comment" });
+      throw new Dropped();
+    }
+    const set = (p: Partial<CardComment>): Apply => onCard((k) => ({ ...k, comments: k.comments.map((x) => (x.id === id ? { ...x, ...p } : x)) }));
+    let gone = false;
+    await this.write("comment", set({ body, edited: true, busy: true }), async () => {
+      const r = await this.orGone(() => sendKeyed(() => this.deps.api.editComment!(id, body, key), this.deps.sleep));
+      gone = r === null;
+      return r ? set({ body: r.body, ...(r.edited ? { edited: true as const } : {}), busy: undefined }) : onCard((k) => ({ ...k, comments: k.comments.filter((x) => x.id !== id) }));
+    }, undefined, { silent: true, one: id, way: "editComment" });
+    if (!gone) return;
+    if (this.alive) this.deps.onNotice({ kind: "commentGone", kept: true });
+    throw new GoneError();
+  }
+  /** op comments.delete — กู้คืนไม่ได้ (จอถามยืนยันแล้ว) · หายจากจอทันที ล้มแล้วกลับมา */
+  dropComment(id: string): void {
+    if (!this.data?.card.comments.find((x) => x.id === id)?.may?.drop) return;
+    const send = this.keyed((key) => this.deps.api.dropComment!(id, key));
+    this.dropOne("comment", id, onCard((k) => ({ ...k, comments: k.comments.filter((x) => x.id !== id) })), send, "dropComment", "commentGone");
+  }
+  /** op attachments.delete — กู้คืนไม่ได้ (จอถามยืนยันแล้ว) */
+  dropFile(id: string): void {
+    if (!this.data?.can.dropFile || !this.data.card.files.some((x) => x.id === id)) return;
+    const send = this.keyed((key) => this.deps.api.dropFile!(id, key));
+    this.dropOne("attach", id, onCard((k) => ({ ...k, files: k.files.filter((x) => x.id !== id) })), send, "dropFile", "fileGone");
+  }
+  private dropOne(group: CardGroup, id: string, apply: Apply, send: () => Promise<unknown>, way: Way, kind: "commentGone" | "fileGone"): void {
+    void this.write(group, apply, async () => {
+      const r = await this.orGone(send);
+      if (this.alive) this.deps.onNotice({ kind, ...(r === null ? {} : { mine: true }) });
+    }, undefined, { silent: true, one: way === "dropComment" ? id : undefined, way }).catch(() => {});
+  }
+  /** null = ไม่มีแล้ว (มีคนลบไปก่อน) ⇒ เอาออกจากจอ แล้วโหลดใหม่ดูของจริง (อาจเป็นทั้งการ์ดที่หาย) */
+  private async orGone<T>(send: () => Promise<T>): Promise<T | null> {
+    try {
+      return (await send()) ?? ({} as T);
+    } catch (e) {
+      if (statusOf(e) !== 404 || isUnknownOp(e)) throw e;
+      this.stale = true;
+      return null;
+    }
+  }
+
+  // ───────── ไฟล์แนบ ─────────
+  //   ไม่อยู่ในคิวคำสั่งของการ์ด: ไฟล์ใหญ่บนเน็ตช้าใช้เวลาเป็นนาที ห้ามขวางการติ๊ก/ความเห็น · รายการอยู่ใน `notes` ⇒ ปิดจอแล้วส่งต่อจนจบ กลับมาเปิดยังเห็น
+  /** op attachments.create ทีละไฟล์ · ขนาด/ชนิด/จำนวนไม่ผ่าน = ไม่ส่งเลย บอกเหตุ */
+  attach(list: Picked[]): void {
+    if (!list.length) return;
+    if (!this.data?.can.attach) {
+      if (this.alive) this.deps.onNotice(this.data?.shelved ? { kind: "shelved" } : { kind: "denied", what: "attach" });
+      return;
+    }
+    const { ok, no } = sortPicked(list, this.room());
+    const ups = ok.map((file): Upload => ({ id: `up-${this.deps.newKey()}`, file, key: this.deps.newKey(), busy: true, error: null, still: this.deps.api.still?.() }));
+    this.notes.uploads = [...this.notes.uploads, ...ups];
+    this.emit();
+    if (no.length) this.deps.onNotice({ kind: "fileNo", name: no[0]!.name, why: no[0]!.why, n: no.length });
+    for (const u of ups) this.sendFile(u);
+  }
+  /** แนบได้อีกกี่ไฟล์ (ที่ล้มค้างอยู่ก็นับ — กดลองใหม่ได้ทุกเมื่อ) */
+  room(): number {
+    return Math.max(0, FILES_PER_CARD - (this.data?.card.files.length ?? 0) - this.notes.uploads.length);
+  }
+  /** ลองใหม่ด้วยไฟล์เดิม */
+  retryFile(id: string): void {
+    const u = this.notes.uploads.find((x) => x.id === id);
+    if (!u || u.busy || !this.data?.can.attach) return;
+    this.sendFile(this.putUpload({ ...u, busy: true, error: null, still: this.deps.api.still?.() }));
+  }
+  /** กากบาทของแถวที่ล้ม */
+  forgetFile(id: string): void {
+    this.notes.uploads = this.notes.uploads.filter((x) => x.id !== id || x.busy);
+    this.emit();
+  }
+  private putUpload(u: Upload): Upload {
+    this.notes.uploads = this.notes.uploads.map((x) => (x.id === u.id ? u : x));
+    this.emit();
+    return u;
+  }
+  private sendFile(u: Upload): void {
+    const title = this.base?.card.title ?? "";
+    const { notes } = this;
+    notes.line = notes.line.then(async () => {
+      try {
+        const file = await sendKeyed(() => this.deps.api.attach!(u.file, u.key, u.still), this.deps.sleep);
+        notes.uploads = notes.uploads.filter((x) => x.id !== u.id);
+        notes.heard?.(file, null, u.file.name);
+      } catch (e) {
+        notes.uploads = notes.uploads.map((x) => (x.id === u.id ? { ...u, busy: false, error: e, key: sameKey(e) ? u.key : this.deps.newKey() } : x));
+        if (notes.heard) notes.heard(null, e, u.file.name);
+        else this.deps.onLateFail?.(title);
+      }
+    });
+  }
+  /** รู้ผลของไฟล์ (จอไหนเริ่มส่งก็ได้) · สำเร็จ = ลงของจริงทันที และผลโหลดที่อ่านก่อนหน้านี้ใช้ไม่ได้ (`writes`) */
+  private heard = (file: CardFile | null, e: unknown, name: string): void => {
+    if (file) {
+      this.writes++;
+      if (this.base) this.base = onCard((k) => (k.files.some((x) => x.id === file.id) ? k : { ...k, files: [...k.files, file] }))(this.base);
+      return this.emit();
+    }
+    if (isUnknownOp(e)) this.noWay.add("attach");
+    if (statusOf(e) === 403) this.deny("attach", e);
+    else this.deps.onNotice({ kind: "fileFail", name });
+    this.emit();
+    // การ์ด/บอร์ดหาย · บอร์ดถูกเก็บ · สิทธิ์เปลี่ยน ⇒ ดูของจริง (มีคำสั่งค้างอยู่ = โหลดหลังส่งครบ)
+    if (statusOf(e) === 403 || statusOf(e) === 404 || clashed(e)) void this.load(true);
+  };
 
   /** ปุ่ม "ย้อนกลับ" บนแถบ — กดซ้ำก่อนจอวาดใหม่ไม่ทำสองครั้ง */
   undo(u: CardUndo): void {
@@ -872,6 +1173,10 @@ export class CardStore {
       if (cur.length !== d.card.labels.length) return this.deps.onNotice({ kind: "undoGone" }); // มีป้ายที่ไม่รู้ id — ส่งไปป้ายนั้นอาจหลุด
       this.deps.onNotice({ kind: "detailBack" });
       return this.setLabels([...cur.filter((l) => !u.remove.some((x) => x.name === l.name)), ...u.add.filter((x) => !cur.some((l) => l.name === x.name))], undefined, true);
+    }
+    if (u.kind === "field") {
+      if (!d?.can.fields || d.card.fields?.find((x) => x.id === u.id)?.value !== null) return this.deps.onNotice({ kind: "fieldUndoGone", name: u.name });
+      return this.unclear(u);
     }
     if (u.kind === "copy") {
       if (!d?.can.archive) return;

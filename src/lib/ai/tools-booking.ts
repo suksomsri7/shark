@@ -14,6 +14,7 @@ import type { AppointmentStatus } from "@prisma/client";
 import { prisma } from "@/lib/core/db";
 import { BOOKING_STATUS_LABEL } from "@/lib/ui/status-labels";
 import { aiActorMembership } from "./actor";
+import { actorBranches } from "./tool-access";
 import type { AiTool, ToolCtx } from "./tools";
 import { addDays, baht, bkkDateTime, bkkMidnight, clampInt, hhmm, isDay, json, noUnitMessage, readTool, str, todayBkk, unitsPartialNote, visibleUnitsOf, type VisibleUnits } from "./tools-read-kit";
 
@@ -36,19 +37,46 @@ type Unit = { id: string; name: string };
 const bookingUnits = (ctx: ToolCtx, unitId?: string) => visibleUnitsOf(ctx, "BOOKING", unitId || undefined);
 
 /**
+ * ผู้ถามเข้าสาขานี้ได้แต่ดูนัดไม่ได้ไหม: กิจการ BOOKING ที่เปิดคิวแถวเดียว ต้องผ่าน lineAccess(m).view (ด่านของหน้าคิววันนี้/ปฏิทินนัด)
+ *   OWNER · คีย์ API = ไม่ตัด — กติกาเดียวของเครื่องมืออ่านนัดทุกตัว (booking_* · today_appointments · upcoming_schedule)
+ */
+export async function apptHidden(ctx: ToolCtx, unitId: string): Promise<boolean> {
+  const m = aiActorMembership(ctx.actor);
+  if (ctx.actor.kind === "apiKey" || m?.role === "OWNER") return false;
+  const [{ lineSettingsOf }, { lineAccess }] = await Promise.all([import("@/lib/modules/booking/planner-run"), import("@/lib/modules/booking/line-access")]);
+  return !lineAccess(m, unitId).view && (await lineSettingsOf(ctx.tenantId, unitId)) !== null;
+}
+
+/**
+ * AIGAP ก16 ▸ เงื่อนไขของการอ่านนัดทุกสาขา (today_appointments · upcoming_schedule): สาขาที่เปิดได้ ลบสาขาที่ดูนัดไม่ได้ (`apptHidden`)
+ *   เป็น where ไม่ใช่รายการสาขา — ไม่ติดเพดาน UNIT_CAP · `hidden` = ชื่อสาขาที่ถูกตัด (ผู้ถามเข้าสาขานั้นได้อยู่แล้ว) ให้คำตอบบอกว่าดูไม่ได้ ◂
+ */
+export async function apptScopeOf(ctx: ToolCtx): Promise<{ where: { unitId?: { in: string[] } | { notIn: string[] } }; hidden: string[] }> {
+  const branches = actorBranches(ctx.actor);
+  const all = branches === null ? {} : { unitId: { in: branches } };
+  if (ctx.actor.kind === "apiKey" || aiActorMembership(ctx.actor)?.role === "OWNER") return { where: all, hidden: [] };
+  const units = await prisma.businessUnit.findMany({
+    where: { tenantId: ctx.tenantId, type: "BOOKING", ...(branches === null ? {} : { id: { in: branches } }) },
+    select: { id: true, name: true },
+  });
+  const flags = await Promise.all(units.map((u) => apptHidden(ctx, u.id)));
+  const cut = units.filter((_, i) => flags[i]);
+  if (cut.length === 0) return { where: all, hidden: [] };
+  const ids = cut.map((u) => u.id);
+  return { where: { unitId: branches === null ? { notIn: ids } : { in: branches.filter((b) => !ids.includes(b)) } }, hidden: cut.map((u) => u.name) };
+}
+
+/** ข้อความในช่อง "ข้าม" ของคำตอบ (ว่าง = ไม่มีสาขาที่ถูกตัด) — "ดูไม่ได้" ต้องไม่ดูเหมือน "ไม่มีนัด" */
+export const apptSkipNotes = (hidden: string[]): string[] => (hidden.length > 0 ? [`ข้ามนัดหมายของ ${hidden.join(", ")} (คุณไม่มีสิทธิ์ดูคิวของสาขานี้ — ไม่ได้แปลว่าไม่มีนัด)`] : []);
+
+/**
  * กิจการที่ผู้ถามเห็น "นัด" ได้ — requireUnit (ทุกชนิดกิจการ แบบ today_appointments) และ
- * กิจการ BOOKING ที่เปิดคิวแถวเดียว ต้องผ่าน lineAccess(m).view เพิ่ม (ด่านของหน้าคิววันนี้/ปฏิทินนัด) · คีย์ API = ไม่ตัด
+ * ไม่ถูก `apptHidden` ตัด (คิวแถวเดียว)
  */
 async function apptUnits(ctx: ToolCtx, unitId?: string): Promise<VisibleUnits> {
   const units = await visibleUnitsOf(ctx, undefined, unitId || undefined);
-  const m = aiActorMembership(ctx.actor);
-  if (ctx.actor.kind === "apiKey" || units.length === 0) return units;
-  const [{ lineSettingsOf }, { lineAccess }] = await Promise.all([import("@/lib/modules/booking/planner-run"), import("@/lib/modules/booking/line-access")]);
   const out: Unit[] = [];
-  for (const u of units) {
-    if (m?.role !== "OWNER" && (await lineSettingsOf(ctx.tenantId, u.id)) && !lineAccess(m, u.id).view) continue;
-    out.push(u);
-  }
+  for (const u of units) if (!(await apptHidden(ctx, u.id))) out.push(u);
   return Object.assign(out, units.partial ? { partial: true } : {});
 }
 

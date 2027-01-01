@@ -23,7 +23,9 @@ import { mapError } from "@/lib/api/respond";
 import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { crmCan } from "../access";
+import { LEAD_STATUS_LABEL } from "../contacts-shared";
 import { getCrmSettings } from "../settings";
+import { shownStaffName } from "../staff-name";
 import { visibleIdsAmong } from "../visibility"; // H2-R2 (M4 · X2) ◂
 import { CRM_DENY_TH, crmScopesCan } from "./actor";
 import { NAMED_TARGET_OPS, proposalTargets } from "./proposal-targets";
@@ -312,6 +314,8 @@ const TARGET_KEYS = ["contactId", "dealId", "companyId", "pipelineId", "parentCo
 async function visibleNames(tenantId: string, systemId: string, viewers: readonly Viewer[], ...values: unknown[]): Promise<IdNameMap> {
   const names = await idNamesWithin(tenantId, ["crm", "shop", "org"], { crm: systemId }, ...values);
   names.bound = true;
+  // native C8 ▸ ชื่อพนักงานในทุกข้อความของข้อเสนอ (หัวที่กลับไปถึง AI ภายนอก · บรรทัดรายละเอียด) = กติกาเดียวกับคำตอบของ op ◂
+  for (const [id, n] of names) if (names.nameFor("userId", id) !== undefined) names.set(id, shownStaffName(n));
   if (viewers.length === 0 || names.guards.size === 0) return names;
   const { toMemberActor } = await import("@/lib/modules/member"); // แบบเดียวกับ visibility.visibleIdsForViewer (กันวงโหลด)
   for (const viewer of viewers) {
@@ -399,11 +403,31 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
     parts.push(b.granted ? "ลูกค้ายินยอมให้ติดต่อ" : "ลูกค้าถอนความยินยอม");
     free.push(`ช่องทาง ${String(b.channel)}`);
     shown.push("channel", "granted");
+    if (isRecord(b.expected)) {
+      parts.push(`บันทึกเฉพาะเมื่อสถานะยังเป็น "${b.expected.granted === null ? "ยังไม่เคยบันทึก" : b.expected.granted ? "ยินยอม" : "ไม่ยินยอม"}"`); // native C2b ◂
+      shown.push("expected");
+    }
+  }
+  if (p.op.id === "contacts.setLeadStatus" && typeof b.expected === "string") {
+    parts.push(`เปลี่ยนเฉพาะเมื่อสถานะยังเป็น "${LEAD_STATUS_LABEL[b.expected as keyof typeof LEAD_STATUS_LABEL] ?? b.expected}"`); // native C2b ◂
+    shown.push("expected");
+  }
+  if (p.op.id === "deals.lines.set" && b.expected) {
+    parts.push("บันทึกเฉพาะเมื่อรายการยังไม่ถูกแก้หลังจากที่อ่าน");
+    shown.push("expected");
+  }
+  if (p.op.id === "companies.create" && typeof b.force === "boolean") {
+    parts.push(b.force ? "เพิ่มแม้มีบริษัทชื่อคล้ายกัน" : "ถ้ามีบริษัทชื่อคล้ายกันจะยังไม่เพิ่ม");
+    shown.push("force");
   }
   if (p.op.id === "deals.pipeline.set") parts.push("ไปขั้นแรกของสายงานนั้น");
   if (p.op.id === "companies.setParent" && b.parentCompanyId === null) {
     parts.push("เอาบริษัทแม่ออก");
     shown.push("parentCompanyId");
+  }
+  if (["contacts.setOptOut", "contacts.setTrackingOptOut", "contacts.consents.set"].includes(p.op.id)) {
+    parts.push("บันทึกที่มาเป็น ระบบภายนอก (API)"); // native C2b ข้อ 16 ▸ ค่า source ที่ผู้เรียกส่งไม่มีผล ◂
+    shown.push("source");
   }
   // ช่องที่หัวแสดงชื่อจริงแล้วไม่ซ้ำ · หาชื่อไม่เจอ = ให้บรรทัดรายละเอียดบอกว่าไม่พบ
   const skip = new Set([...HEAD_KEYS, ...shown]);
@@ -630,6 +654,7 @@ export async function dispatchCrmKind(ctx: CrmToolCtx, kind: string, rawPayload:
       audit: { proposalId, actor: ctx.auditActor ?? "ai-assistant" },
     });
     const d = op.kind !== "read" && isRecord(env.data) ? env.data : {};
+    if (op.id === "companies.create" && d.created === false && d.companyId === null) return "ยังไม่ได้เพิ่มบริษัท — มีบริษัทชื่อหรือโดเมนอีเมลคล้ายกันอยู่แล้ว ตรวจในรายชื่อบริษัทก่อน แล้วสั่งเพิ่มอีกครั้งถ้าเป็นคนละบริษัท"; // native C2b ◂
     const title = isRecord(d.deal) && typeof d.deal.title === "string" ? d.deal.title : isRecord(d.contact) && typeof d.contact.name === "string" ? d.contact.name : null;
     if (!title && NAMED_TARGET_OPS.has(op.id)) {
       // บันทึกไปแล้ว ⇒ อ่านชื่อไม่สำเร็จ (หรือคนกดมองไม่เห็นแล้ว) ห้ามทำให้ผลเป็นล้มเหลว

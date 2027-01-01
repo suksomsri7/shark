@@ -11,8 +11,8 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { DealsCanvas } from "@/src/features/crm/DealsCanvas";
-import { money } from "@/src/features/crm/format";
-import { openCount, totalOf } from "@/src/features/crm/model";
+import { boardSummary } from "@/src/features/crm/boardSummary";
+import { blankBoard } from "@/src/features/crm/dealsStore";
 import { MoveSheets } from "@/src/features/crm/MoveSheets";
 import { fabShown } from "@/src/features/crm/panel";
 import { useSidePanels } from "@/src/features/crm/SidePanels";
@@ -26,9 +26,10 @@ import { useDeals } from "@/src/features/crm/useDeals";
 import { useTodayCount } from "@/src/features/crm/useHome";
 import { useEar } from "@/src/features/crm/useFront";
 import { useNav } from "@/src/features/crm/useNav";
+import { allowed } from "@/src/features/crm/viewerCan";
 import { memo } from "@/src/features/crm/remember";
 import { useAuth } from "@/src/lib/auth-context";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -100,10 +101,9 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   }, [parent, still]);
 
   const cols = data?.cols ?? [];
-  const stage = cols[Math.min(page, cols.length - 1)];
+  const canAdd = allowed(data?.can?.create);
   const sheetOpen = choosing || menu || !!d.ask || side.sheetOpen;
-  // ไม่มีดีลให้เห็นเลยสักใบ (รวมของคนอื่นที่คนนี้มองเห็น) = จอว่างพร้อมปุ่มเริ่ม
-  const blank = !!data && cols.length > 0 && totalOf(cols) === 0 && !d.canTeam;
+  const blank = !!data && blankBoard(data);
   const add = () => router.push({ pathname: "/crm/n/new-deal", params: { ...(d.systemId ? { sys: d.systemId } : {}), ...(data ? { pl: data.pipelineId } : {}) } });
   const open = (id: string) => {
     if (wide) setPage(Math.max(0, cols.findIndex((x) => x.cards.some((k) => k.id === id)))); // จอแคบลงทีหลัง = เปิดขั้นของดีลนั้น
@@ -112,12 +112,11 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
   const tabs = <CrmTabBar at="deals" count={todayN} nav={nav} wide={wide} />;
-  // ยอดเงินจากเซิร์ฟเวอร์เท่านั้น · เพิ่งย้าย = ยังไม่แสดงจนได้ตัวเลขใหม่ · แท็บเล็ต: ยอดรวมทุกขั้นเซิร์ฟเวอร์ยังไม่ส่ง จึงบอกแค่จำนวน
-  const summary = wide ? t("openCount", { n: openCount(cols) }) : stage ? [t("stageCount", { n: stage.count }), stage.sumSatang === null ? null : money(stage.sumSatang)].filter(Boolean).join(" · ") : "";
+  const summary = data ? boardSummary(data, page, wide, t) : "";
   const filter = (
     <View style={styles.filter}>
       {/* op: deals.board */}
-      <Pressable testID="crm.deals.whose" disabled={!d.canTeam} onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whose")} ${t(d.whose)}`} style={[styles.whose, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+      <Pressable testID="crm.deals.whose" disabled={!d.canTeam} onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whose")} ${t(d.whose)}`} style={[styles.whose, { backgroundColor: c.box }]}>
         <Text style={[styles.whoseT, { color: c.text }]}>{t(d.whose)}</Text>
         {d.canTeam ? <Icon name="chevron-down" size={18} /> : null}
       </Pressable>
@@ -149,7 +148,8 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
         <View testID="crm.deals.empty" style={[styles.state, styles.empty]}>
           <Text style={[styles.emptyT, { color: c.text }]}>{t(cols.length ? "noDeals" : "noStages")}</Text>
           <Text style={[styles.emptyS, { color: c.textDim }]}>{t(cols.length ? "noDealsSub" : "noStagesSub")}</Text>
-          <View style={styles.emptyB}>{cols.length ? <CtaButton flat testID="crm.deals.first" label={t("firstDeal")} onPress={add} /> : <CtaButton flat testID="crm.deals.reload" label={t("retry")} onPress={() => void load()} />}</View>
+          <View style={styles.emptyB}>{cols.length ? <CtaButton flat testID="crm.deals.first" label={t("firstDeal")} disabled={!canAdd} onPress={add} /> : <CtaButton flat testID="crm.deals.reload" label={t("retry")} onPress={() => void load()} />}</View>
+          {cols.length && !canAdd ? <Text testID="crm.deals.add-why" style={[styles.emptyS, { color: c.textDim }]}>{t("cannotCreate")}</Text> : null}
         </View>
       ) : (
         <DealsCanvas
@@ -166,6 +166,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
           cover={side.cover}
           tail={side.tail}
           onOpen={open}
+          onMore={d.more} // op: deals.list (ใบถัดไปของขั้น)
           onDrop={d.move} // op: deals.move
           setBusy={d.setBusy}
           demoOver={demoOver}
@@ -177,7 +178,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
         <View pointerEvents="none" testID="crm.deals.drag-hint" style={styles.hint}>
           <Text style={[styles.hintT, { color: c.textDim, backgroundColor: c.bg.base }]}>{t(wide ? "dragHintWide" : "dragHint")}</Text>
         </View>
-      ) : data && !blank && cols.length && fabShown({ canAdd: true, panelOpen: side.isOpen, dragging, wide, sheetOpen }) ? (
+      ) : data && !blank && cols.length && fabShown({ canAdd, panelOpen: side.isOpen, dragging, wide, sheetOpen }) ? (
         <AddFab testID="crm.deals.add" label={t("addDeal")} wide={wide} onPress={add} />
       ) : null}
       {dragging ? null : <UndoBar screen="deals" bar={d.bar} onUndo={d.undo} onClose={d.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />}
