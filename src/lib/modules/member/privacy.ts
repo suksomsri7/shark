@@ -990,7 +990,7 @@ export async function listAccessLog(ctx: MemberCtx, actor: MemberActor, filter: 
 // ───────────────────────── (ง) คำขอตาม PDPA — สำเนาข้อมูล ─────────────────────────
 
 /** ชื่อที่ใช้แทนคนที่ถูกลบข้อมูลแล้ว (ต้องคงที่ — หน้าอื่น/รายงานเทียบกับค่านี้) */
-export const ERASED_NAME = "ลูกค้าที่ถูกลบ";
+export const ERASED_NAME = party.ERASED_MEMBER_NAME; // ค่าจริงอยู่ของกลาง — ตัวนับผู้ถือ Party ใช้แยกแถวที่ลบแล้ว
 
 export type ExportBundle = {
   exportedAt: Date;
