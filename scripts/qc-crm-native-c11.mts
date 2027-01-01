@@ -101,9 +101,16 @@ try {
   const loop = await ask(m2); await P.party.update({ where: { id: m1.partyId }, data: { mergedIntoId: null } });
   chk("C11-S2.3", "Party วงวน = จบและยังเจอครบ", loop.incomplete === false && same(sum(loop.byCustomer[m2.id]), sum(p2.all)), loop);
   const rival = await member(); await P.crmContact.update({ where: { id: lead }, data: { memberCustomerId: rival.id } });
-  chk("C11-S2.4", "Party เดียวกันแต่ผูกกับสมาชิกคนอื่น = เป็นของคนนั้น", same((await ask(pos)).all, EMPTY) && same(sum((await ask(pos, rival)).byCustomer[rival.id]), want(ALL, `${lead}:linked`)), await ask(pos, rival));
+  const solo = await ask(pos), duo = await ask(pos, rival);
+  chk("C11-S2.4", "Party เดียวกันแต่ผูกกับสมาชิกคนอื่น = นับ พร้อมป้าย samePartyOtherMember · สมาชิกคนนั้นอยู่ในชุดด้วย = linked และนับให้ทั้งสองคน (R1: เดิมไม่นับ)", same(sum(solo.byCustomer[pos.id]), want(ALL, `${lead}:samePartyOtherMember`)) && same(sum(solo.all), sum(solo.byCustomer[pos.id])) && [pos, rival].every((m) => same(sum(duo.byCustomer[m.id]), want(ALL, `${lead}:linked`))), { solo, duo });
   const noParty = (await optOutsOfMember(A.t, [{ id: m1.id, partyId: null }])) as Any;
   chk("C11-S2.5", "สมาชิกไม่มี Party = หาเฉพาะที่ผูกตรง ไม่ล้ม", same(noParty.all, EMPTY) && noParty.incomplete === false, noParty);
+
+  const mem2 = { ...A.mem, systemId: (await createSystem(A.t, "MEMBER", `สมาชิก2 ${rand}`)).id as string };
+  const first = await member(), twinId = (await M.createMember(mem2, boss, { firstName: `คนเดิม ${rand}`, phone: first.phone, source: "WALK_IN" })).customerId as string;
+  const twin: Mem = { id: twinId, partyId: (await P.customer.findUnique({ where: { id: twinId }, select: { partyId: true } })).partyId, phone: first.phone };
+  const ct = await contact(A.crm, { tel: first.phone, to: first }); await noNews(A.crm, ct);
+  chk("C11-S2.6", "สองระบบสมาชิก คนเดียวกัน: ผู้ติดต่อผูกสมาชิกของระบบแรก ถามด้วยสมาชิกของระบบที่สอง = เจอ", twin.partyId === first.partyId && same(sum((await ask(twin)).byCustomer[twin.id]), want(ALL, `${ct}:samePartyOtherMember`)), await ask(twin));
 
   // ═══ 3 ถูกรวมหลายทอด · แถวความยินยอม · เวลา ═══
   const deep = await member(), d1 = await contact(A.crm, { to: deep }), d2 = await contact(A.crm), d3 = await contact(A.crm);
@@ -118,6 +125,28 @@ try {
   await P.crmContact.update({ where: { id: d1 }, data: { mergedIntoId: null } });
   const lineRow = await P.crmContactConsent.findFirst({ where: { contactId: d3, channel: "LINE" }, orderBy: { createdAt: "desc" } });
   chk("C11-S3.3", "at = เวลาของแถวที่บันทึกว่าไม่รับ", x.all.channels[0]?.at?.getTime() === lineRow.createdAt.getTime(), [x.all.channels, lineRow.createdAt]);
+  // ลีดเบอร์เดียวกับสมาชิกถูกรวมเข้าลีดที่มีแต่เบอร์ โดยเลือกเบอร์ของคนที่ถูกรวม ⇒ คนที่เก็บไว้ได้ Party ใหม่ (`partyAfterChange`) แล้วค่อยขอไม่รับ
+  const up = await member(), um = await contact(A.crm, { tel: up.phone }), uk = await contact(A.crm), us = await contact(A.crm); await say(A.crm, us, "LINE", false);
+  await P.crmContact.update({ where: { id: uk }, data: { email: null } }); await P.party.update({ where: { id: (await row(uk)).partyId }, data: { email: null } });
+  await contacts.mergeContacts(A.crm, boss, { keepId: uk, mergeId: um, ...why, fieldChoices: { phone: "merge" } });
+  await P.crmContact.update({ where: { id: us }, data: { mergedIntoId: uk, archivedAt: new Date() } }); await noNews(A.crm, uk);
+  const [ukRow, above] = [await row(uk), await ask(up)];
+  chk("C11-S3.7", "ตัวที่เก็บไว้ซึ่งย้าย Party ไปแล้ว ขอไม่รับ = เจอทาง keptAfterMerge · คนอื่นที่ถูกรวมเข้าตัวเดียวกัน = mergedInto", ukRow.partyId !== up.partyId && ukRow.memberCustomerId === null && same(sum(above.byCustomer[up.id]), want(ALL, `${uk}:keptAfterMerge`, `${us}:mergedInto`)) && above.incomplete === false, { uk: [ukRow.partyId, up.partyId, ukRow.memberCustomerId], above });
+  // `at` ของธง: แถวถูกย้อนเป็น ม.ค. แล้วธงถูกตั้งวันนี้โดยไม่มีแถวคู่
+  const jan = new Date("2026-01-10T00:00:00Z"), mar = new Date("2026-03-10T00:00:00Z"); const date = (id: string, createdAt: Date) => P.crmContactConsent.updateMany({ where: { contactId: id }, data: { createdAt } });
+  const atOf = (o: Any, ch: string) => { const c = o.channels.find((x: Any) => x.channel === ch); return c === undefined ? "ไม่มีช่อง" : (c.at?.getTime() ?? null); };
+  const e1 = await member(), k1 = await contact(A.crm); await say(A.crm, k1, "EMAIL", false); await date(k1, jan); await P.crmContact.update({ where: { id: k1 }, data: { memberCustomerId: e1.id } });
+  const before1 = atOf((await ask(e1)).all, "EMAIL"); await noMail(A.crm, k1);
+  chk("C11-S3.8", "ธงไม่รับอีเมล + แถว EMAIL เก่า: ไม่ยืมเวลาของแถว = null (ก่อนตั้งธง = เวลาของแถว)", before1 === jan.getTime() && atOf((await ask(e1)).all, "EMAIL") === null, [before1, (await ask(e1)).all]);
+  const e2 = await member(), k2 = await contact(A.crm, { to: e2 }); await noNews(A.crm, k2); await date(k2, jan); await noMail(A.crm, k2); const two2 = (await ask(e2)).all;
+  chk("C11-S3.9", "ธงข่าวสารรู้เวลา + ธงอีเมล: EMAIL = null · ช่องอื่น = เวลาของธงข่าวสาร", atOf(two2, "EMAIL") === null && ALL.filter((c) => c !== "EMAIL").every((c) => atOf(two2, c) === jan.getTime()), two2);
+  const e3 = await member(), k3 = await contact(A.crm, { tel: e3.phone }), k3b = await contact(A.crm2, { tel: e3.phone }); await say(A.crm, k3, "SMS", false); await say(A.crm2, k3b, "SMS", false); await date(k3, jan); await date(k3b, mar);
+  const known = atOf((await ask(e3)).all, "SMS"); await P.crmContact.update({ where: { id: k3 }, data: { marketingOptOut: true } });
+  chk("C11-S3.10", "หลายผู้ติดต่อ: รู้เวลาครบ = ล่าสุด · มีคนหนึ่งไม่รู้เวลา = null", known === mar.getTime() && atOf((await ask(e3)).all, "SMS") === null, [known, (await ask(e3)).all]);
+  const e4 = await member(), k4 = await contact(A.crm, { to: e4 }); await noNews(A.crm, k4); await date(k4, jan); await privacy.eraseContact(A.crm, boss, { contactId: k4, ...why }); const wiped = (await ask(e4)).all;
+  chk("C11-S3.11", "ลบตาม PDPA ตั้งธงโดยไม่มีแถว = ทุกช่อง null แม้เคยมีแถวเก่า", wiped.contacts[0]?.erased === true && ALL.every((c) => atOf(wiped, c) === null), wiped);
+  const e5 = await member(), k5 = await contact(A.crm, { tel: e5.phone }); await noNews(A.crm, k5); const seen5 = (await ask(e5)).all.contacts.length; await privacy.eraseContact(A.crm, boss, { contactId: k5, ...why });
+  chk("C11-S3.12", "ข้อจำกัดที่รู้: ลีด Party เดียวกันที่ไม่ผูกสมาชิก ถูกลบ PDPA แล้วหาไม่เจอ (ระบบตัด Party ออกจากแถว)", seen5 === 1 && (await row(k5)).partyId === null && same((await ask(e5)).all, EMPTY), [seen5, await ask(e5)], "MINOR");
   const talk = await member(), t1 = await contact(A.crm, { tel: talk.phone });
   await say(A.crm, t1, "SMS", false); await say(A.crm, t1, "SMS", true); await say(A.crm, t1, "PHONE", true); await say(A.crm, t1, "PHONE", false);
   chk("C11-S3.4", "ดูแถวล่าสุดของช่องทาง: ไม่รับแล้วกลับมารับ = ไม่นับ · รับแล้วถอน = นับ", same(sum((await ask(talk)).all), want(["PHONE"], `${t1}:sameParty`)), (await ask(talk)).all);
@@ -172,8 +201,9 @@ try {
   chk("C11-S5.6", "Party ที่ถูกรวมเกิน 1,000 = incomplete", (await ask(big)).incomplete === true);
   const noShop = await optOutsOfMember("", [plain]).then(() => null, (e: Any) => e);
   chk("C11-S5.7", "ไม่ระบุร้าน = โยน · รายการว่าง = ว่าง ไม่ล้ม · รหัสซ้ำไม่นับซ้ำ", noShop instanceof Error && same(await optOutsOfMember(A.t, []), { byCustomer: {}, all: EMPTY, incomplete: false }) && (await ask(plain, plain)).all.contacts.length === 1);
-  const apiDir = "src/lib/modules/crm/api"; const used = (readdirSync(apiDir, { recursive: true }) as string[]).filter((f) => f.endsWith(".ts") && readFileSync(`${apiDir}/${f}`, "utf8").includes("optOutsOfMember"));
-  chk("C11-S5.8", "ไม่มี op/เครื่องมือของ CRM เรียกฟังก์ชันนี้ (ไม่ตรวจสิทธิ์)", used.length === 0, used);
+  const callers = (readdirSync("src", { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && readFileSync(`src/${f}`, "utf8").includes("optOutsOfMember"));
+  const allowed = (f: string) => ["lib/modules/crm/member-opt-outs.ts", "lib/modules/crm/index.ts"].includes(f) || f.startsWith("lib/modules/member/");
+  chk("C11-S5.8", "ทั้ง src: ไม่มี route/op/เครื่องมือ/หน้าจอเรียกฟังก์ชันนี้ (ไม่ตรวจสิทธิ์) — ได้เฉพาะโมดูลสมาชิก", callers.length >= 2 && callers.every(allowed), callers);
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("c11")).slice(0, 3).join(" ")}` : String(e));
 } finally {
