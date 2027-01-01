@@ -23,11 +23,13 @@ import {
   toggleRule,
   updateRule,
   usageThisMonth,
+  withoutSkips,
   type KanbanRuleAction,
 } from "../../automation";
 import { maskRuleUrls } from "../../webhook-mask";
 import { isAssistantCaller, kanbanActorOf, kanbanCtxOf } from "../actor";
-import { assertKeyScope, hideNotFound } from "../guards";
+import { commentText, commentTexts } from "../../people";
+import { assertKeyScope, hideNotFound, seesBoardMembers } from "../guards";
 import type { ApiActor } from "@/lib/api/actor";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { CARDS_OPS } from "./cards";
@@ -164,12 +166,13 @@ const automationRulesUpdate = defineKanbanOp({
     const out = {
       id: r.id,
       boardId: r.boardId,
-      name: r.name,
+      name: commentText(r.name),
       kind: r.kind,
       event: r.event || null,
       enabled: r.enabled,
-      conditions: r.conditions,
-      actions: r.actions,
+      // ช่องที่ผู้เรียกไม่ได้ส่งมาคือข้อความเดิมในฐาน — กติกาเดียวกับ `listRules` (K4b R1)
+      conditions: commentTexts(r.conditions),
+      actions: commentTexts(r.actions),
       scheduleCron: r.scheduleCron,
       dueOffsetDays: r.dueOffsetDays,
     };
@@ -199,7 +202,7 @@ const automationRunsList = defineKanbanOp({
   path: "/boards/{id}/automation/runs",
   kind: "read",
   action: "kanban.automation.manage",
-  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board.",
+  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). For an API key whose creator cannot open the board `skippedSteps` is always null and `detail` leaves the skipped steps out. Requires the ADMIN role on the board.",
   label: "บันทึกการทำงานของกฎอัตโนมัติ",
   input: z
     .object({
@@ -212,8 +215,9 @@ const automationRunsList = defineKanbanOp({
     const ctx = kanbanCtxOf(actor);
     // ด่านสิทธิ์อยู่ใน listRunsPage — ต้องผ่านก่อนจึงอ่านโควตา
     const page = await listRunsPage(ctx, kanbanActorOf(actor), params.id!, { take: input.take, cursor: input.cursor ?? null });
+    const sees = await seesBoardMembers(actor, params.id!);
     return {
-      items: page.items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+      items: page.items.map((r) => ({ ...r, ...(sees ? {} : { detail: (r.detail && withoutSkips(r.detail)) || null, skippedSteps: null }), createdAt: r.createdAt.toISOString() })),
       nextCursor: page.nextCursor,
       usage: await usageThisMonth(ctx, params.id!),
     };
@@ -274,14 +278,14 @@ const automationButtonsRun = defineKanbanOp({
   path: "/automation/buttons/{id}/run",
   kind: "write",
   action: "kanban.card.update",
-  summary: "Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. When the board or column of a card to create is archived or gone, the button answers 422 before the first step and does nothing: this card is not moved, finished or archived. A notification nobody can receive because they cannot open this board is passed over and listed in `skipped` (`step` counts from 1, with the reason in Thai); the other steps still run. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs.",
+  summary: "Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. When the board or column of a card to create is archived or gone, the button answers 422 before the first step and does nothing: this card is not moved, finished or archived. A notification nobody can receive because they cannot open this board is passed over and listed in `skipped` (`step` counts from 1, with the reason in Thai); the other steps still run. For an API key whose creator cannot open the board `skipped` is always null. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs.",
   label: "กดปุ่มอัตโนมัติ",
   input: z.object({ cardId: z.string().min(1).max(40).optional().describe("Card to act on. Required for CARD_BUTTON, ignored for BOARD_BUTTON.") }).strict(),
   test: "NK2A-1.S1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
     const self = kanbanActorOf(actor);
-    const { enabled, onCard, actions } = await hideNotFound(RULE_NOT_FOUND_TH, () => assertButtonRunnable(ctx, self, params.id!));
+    const { boardId, enabled, onCard, actions } = await hideNotFound(RULE_NOT_FOUND_TH, () => assertButtonRunnable(ctx, self, params.id!));
     assertKeyScope(actor, ...actions.map((a) => scopeForAction(a.type)));
     if (!enabled) throw new ApiError(409, "state_conflict", "ปุ่มนี้ถูกปิดใช้งานอยู่", "This button is turned off.");
     // ตัวสะท้อน: กฎอ่านคน/ป้ายเดิมจาก id ตัวสะท้อน (ว่างเสมอ) — มอบหมายจะแทนที่ทั้งชุดที่ต้นฉบับ (คนเดิมหาย) · ปลดคน/ปลดป้ายจะตอบสำเร็จทั้งที่ไม่ทำอะไร
@@ -289,15 +293,17 @@ const automationButtonsRun = defineKanbanOp({
     if (onCard && input.cardId && actions.some((a) => TOUCHES_PEOPLE_OR_LABELS.has(a.type ?? "")) && (await buttonCardIsMirror(ctx, params.id!, input.cardId))) {
       throw nothingWritten(new ApiError(409, "state_conflict", "การ์ดนี้เป็นการ์ดสะท้อน — ปุ่มที่แตะผู้รับผิดชอบหรือป้ายต้องกดที่ต้นฉบับ", "This card is a mirror. Buttons that change assignees or labels must be run on the source card. Nothing was changed."));
     }
+    // K4b R1: ขั้นที่ข้าม = คนนั้นเปิดบอร์ดไม่ได้ ⇒ บอกเฉพาะผู้เรียกที่รู้ได้ว่าใครอยู่ในบอร์ด · ไม่บอก = null เสมอ ไม่ว่าข้ามหรือไม่
+    const sees = await seesBoardMembers(actor, boardId);
     let skipped: SkippedStep[];
     try {
       ({ skipped } = await runButton(ctx, self, params.id!, input.cardId ? { cardId: input.cardId } : {}));
     } catch (e) {
-      const message = e instanceof Error ? buttonStepMessage(e.message) : null;
+      const message = e instanceof Error ? buttonStepMessage(sees ? e.message : withoutSkips(e.message)) : null;
       if (!message) throw e;
       throw new ApiError(422, "unprocessable", message, "One step of this button failed. Steps before it stay done, except when the target of a card to create is not usable or could not be checked: then no step was started. A board ADMIN can read the reason in GET /boards/{id}/automation/runs.");
     }
-    return { ok: true, ruleId: params.id!, skipped };
+    return { ok: true, ruleId: params.id!, skipped: sees ? skipped : null };
   },
 });
 

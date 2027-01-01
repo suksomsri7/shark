@@ -58,7 +58,7 @@ import { KANBAN_LIMITS } from "../../limits";
 import { descriptionFromInput } from "../../sanitize";
 import { createCard, getBoardFor } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { assertCardEditor, assertKeyScope, boardOpenOrRetry, hideNotFound, staleFieldOr409 } from "../guards";
+import { assertCardEditor, assertKeyScope, boardOpenOrRetry, hideNotFound, seesBoardMembers, staleFieldOr409 } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { cardRow, type ApiCardRow } from "../serialize";
 import { callerMay, callerUnknown, isEditor, viaAssistant } from "../viewer-can";
@@ -423,7 +423,7 @@ const cardsMoveToBoard = defineKanbanOp({
   kind: "write",
   action: "kanban.card.move",
   summary:
-    "Move a card to another board of the same task board system. Needs the EDITOR role on both boards and the permissions kanban.card.create and kanban.card.delete as well (the card leaves its old board as if archived). People, dates, checklists, comments, attachments and links go with the card; it gets a new card number (`from` holds the old place). Labels are matched by name: a missing label is created on the target board when the caller may manage labels (`createdLabels`), otherwise it comes off the card (`droppedLabels`). Custom field values follow when the target board has a field with the same name and type; the others are kept but not shown until the card goes back (`hiddenFields`). Members of the target board can see everything on the card afterwards, and people who cannot see that board lose it: `unseenAssignees` lists the people responsible who stay on the card but cannot open it any more. `activeMirrors` counts mirrors on other boards, whose members keep seeing the card. 409 when either board or the card is archived, the target column is at its WIP limit, the card is a mirrored card, or the target board already holds a mirror of it. `undoToken` for POST /undo takes the move back (5 minutes, single use; null when the key has no owning user) as long as nobody moved or archived the card since; labels created on the target board stay there.",
+    "Move a card to another board of the same task board system. Needs the EDITOR role on both boards and the permissions kanban.card.create and kanban.card.delete as well (the card leaves its old board as if archived). People, dates, checklists, comments, attachments and links go with the card; it gets a new card number (`from` holds the old place). Labels are matched by name: a missing label is created on the target board when the caller may manage labels (`createdLabels`), otherwise it comes off the card (`droppedLabels`). Custom field values follow when the target board has a field with the same name and type; the others are kept but not shown until the card goes back (`hiddenFields`). Members of the target board can see everything on the card afterwards, and people who cannot see that board lose it: `unseenAssignees` lists the people responsible who stay on the card but cannot open it any more (null for an API key whose creator cannot open the target board). `activeMirrors` counts mirrors on other boards, whose members keep seeing the card. 409 when either board or the card is archived, the target column is at its WIP limit, the card is a mirrored card, or the target board already holds a mirror of it. `undoToken` for POST /undo takes the move back (5 minutes, single use; null when the key has no owning user) as long as nobody moved or archived the card since; labels created on the target board stay there.",
   label: "ย้ายการ์ดไปบอร์ดอื่น",
   // tool: CARD_MOVE_TO_BOARD_TOOL,
   input: z
@@ -443,7 +443,7 @@ const cardsMoveToBoard = defineKanbanOp({
     // ย้ายสำเร็จแล้ว ⇒ ออก token ไม่ได้ต้องไม่ทำให้ดูเหมือนล้ม (เหมือน cards.archive)
     const undoToken = ctx.actorUserId ? await issueMoveToBoardUndoToken(ctx, ctx.actorUserId, res.undo).catch(() => null) : null;
     const { id, boardId, columnId, cardNo, position, completedAt } = res.card;
-    return { ok: true, cardId: id, boardId, boardName: res.boardName, columnId, cardNo, position, placedAt: res.placedAt, completedAt: completedAt?.toISOString() ?? null, from: res.from, createdLabels: res.createdLabels, droppedLabels: res.droppedLabels, hiddenFields: res.hiddenFields, unseenAssignees: await assigneesWhoCannotOpen(ctx, id).catch(() => null), activeMirrors: res.activeMirrors, undoToken };
+    return { ok: true, cardId: id, boardId, boardName: res.boardName, columnId, cardNo, position, placedAt: res.placedAt, completedAt: completedAt?.toISOString() ?? null, from: res.from, createdLabels: res.createdLabels, droppedLabels: res.droppedLabels, hiddenFields: res.hiddenFields, unseenAssignees: (await seesBoardMembers(actor, boardId)) ? await assigneesWhoCannotOpen(ctx, id).catch(() => null) : null, activeMirrors: res.activeMirrors, undoToken };
   },
 });
 

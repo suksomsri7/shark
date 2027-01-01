@@ -223,7 +223,7 @@ try {
     const viaBot = async (o: Any) => { try { const input = o.input ? o.input.parse(Object.fromEntries(new URLSearchParams(queryOf[o.id] ?? ""))) : undefined; return { ok: true, text: JSON.stringify(await o.handler({ actor: bot, params: { id: idOf(o) }, input, requestId: TAG })) ?? "" }; } catch (e) { return { ok: false, text: String(e) }; } };
     const GETS = KANBAN_OPS.filter((o) => o.method === "GET"); const PERSON = ["settings.notify.get", "settings.apiKeys.list"]; // สองตัวนี้ให้คนทำด้วยบัญชีตัวเองเท่านั้น
     const bad: Any[] = [], fail: Any[] = [], few: Any[] = [];
-    for (const [n, call, no] of [["คีย์ผู้ดูแล:เจ้าของ", http("admin:owner"), PERSON], ["คีย์ผู้ดูแล:คนนอก", http("admin:off"), [...PERSON, "boards.members.list"]], ["แอป", http("owner"), []], ["ผู้ช่วย", viaBot, PERSON]] as [string, (o: Any) => Promise<{ ok: boolean; text: string }>, string[]][]) {
+    for (const [n, call, no] of [["คีย์ผู้ดูแล:เจ้าของ", http("admin:owner"), PERSON], ["คีย์ผู้ดูแล:คนนอก", http("admin:off"), [...PERSON, "boards.members.list", "boards.access.preview"]], ["แอป", http("owner"), []], ["ผู้ช่วย", viaBot, PERSON]] as [string, (o: Any) => Promise<{ ok: boolean; text: string }>, string[]][]) {
       let named = 0; for (const o of GETS) { const r = await call(o); if (!r.ok && !no.includes(o.id)) fail.push([n, o.id, r.text.slice(0, 160)]); const c = contact(r.text); if (c.length) bad.push([n, o.id, c]); if (r.text.includes(`มานี ${rand}`)) named++; }
       if (named < 15) few.push([n, named]); // ตัวคุมบวก: คนกลุ่มนี้อยู่ในคำตอบจริง
     }
