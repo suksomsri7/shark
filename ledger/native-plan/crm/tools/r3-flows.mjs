@@ -19,7 +19,7 @@ let routerId = 0;
 export function patchDist(dist) {
   const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : p.endsWith(".js") ? [p] : []; });
   let store = 0, google = 0;
-  for (const f of walk(join(dist, "_expo"))) { const m = /\},(\d+),\[[^\]]*\],"node_modules\/expo-router\/build\/imperative-api\.js"\)/.exec(readFileSync(f, "utf8")); if (m) routerId = Number(m[1]); }
+  for (const f of walk(join(dist, "_expo"))) { const m = /\},(\d+),\[[^\]]*\],"[^"]*node_modules\/expo-router\/build\/imperative-api\.js"\)/.exec(readFileSync(f, "utf8")); if (m) routerId = Number(m[1]); }
   for (const f of walk(join(dist, "_expo"))) {
     let s = readFileSync(f, "utf8");
     if (s.includes("/*QC ONLY PATCH*/")) return;

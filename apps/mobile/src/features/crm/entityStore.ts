@@ -1,6 +1,6 @@
 // สถานะของจอ "รายตัว" (ลูกค้า · บริษัท): โหลด · เขียนแล้วโหลดเท่าที่จำเป็น · มองไม่เห็นแล้ว (404/403 ตอนโหลดซ้ำ) = ทิ้งข้อมูล + บอกครั้งเดียว — ล้วน ไม่แตะ React
 import { Live } from "./live";
-import { statusOf } from "./net";
+import { statusOf, vague } from "./net";
 
 /** ส่วนที่ต้องถามใหม่: all = ทั้งจอ (รวมงานติดตาม) · self = ตัวลูกค้า/บริษัทเอง */
 export type Part = "all" | "self";
@@ -96,7 +96,7 @@ export class EntityStore<T> {
       r = await fn();
     } catch (e) {
       const s = statusOf(e);
-      this.end(s === 403 || s === 422 ? "none" : "all"); // ถูกปฏิเสธชัดเจน = ไม่มีอะไรเปลี่ยน · นอกนั้นยังไม่รู้ ⇒ ถามของจริง
+      this.end(s === 403 || (s === 422 && !vague(e)) ? "none" : "all"); // ถูกปฏิเสธชัดเจน = ไม่มีอะไรเปลี่ยน · นอกนั้นยังไม่รู้ ⇒ ถามของจริง
       throw e;
     }
     if (after.patch && this.data && this.live.alive) {

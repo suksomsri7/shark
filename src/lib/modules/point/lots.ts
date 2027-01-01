@@ -21,6 +21,7 @@ import {
   endOfBkkYear,
   getSettings,
   pointError,
+  PointShortError,
   prisma,
   readSettings,
   withTx,
@@ -111,6 +112,12 @@ async function resolveExpiry(
   if (settings.expiryMode === "NEVER") return null;
   if (settings.expiryMode === "END_OF_YEAR") return endOfBkkYear(earnedAt);
   return addMonths(earnedAt, settings.expiryMonths);
+}
+
+/** วันหมดอายุที่ล็อตใหม่ของสมาชิกคนนี้จะได้ถ้าให้แต้มตอนนี้ — ผู้เรียกที่ถือ tx คิดไว้ก่อน (ตัวคิดอ่านสิทธิ์ระดับผ่านอีก connection) */
+export async function lotExpiryFor(ctx: PointCtx, customerId: string): Promise<Date | null> {
+  const [customer, settings] = await Promise.all([findCustomer(prisma, ctx, customerId), getSettings(prisma, ctx.tenantId)]);
+  return resolveExpiry(ctx, customer, settings, new Date(), undefined);
 }
 
 // ───────────────────────── ได้แต้ม ─────────────────────────
@@ -245,7 +252,7 @@ export async function burnFifo(ctx: PointCtx, input: BurnFifoInput, client: Clie
     });
     if (claimed.count !== 1) {
       const current = await balanceIn(tx, ctx.systemId, input.customerId);
-      throw pointError(`แต้มคงเหลือไม่พอ (มี ${current} แต้ม ต้องใช้ ${input.points} แต้ม)`);
+      throw new PointShortError(current, input.points);
     }
     // คืนยอดที่เพิ่ง "จอง" ไว้ เพราะตัวเขียน ledger (`writeLedger`) จะหักยอดให้อีกครั้งใน tx เดียวกันนี้
     // (แถวยอดถูกล็อกไว้ตั้งแต่คำสั่งจองจนจบ tx ⇒ ไม่มีคำขออื่นเห็น/แทรกยอดระหว่างกลางได้)
@@ -295,7 +302,7 @@ export async function burnFifo(ctx: PointCtx, input: BurnFifoInput, client: Clie
       if (cut.count !== 1) {
         // ล็อตถูกตัด/หมดอายุไปก่อนโดยคำสั่งอื่นที่เพิ่ง commit ⇒ ถอยทั้งรายการ (tx rollback) แล้วบอกเป็นภาษาคน
         const current = (await balanceIn(tx, ctx.systemId, input.customerId)) + input.points; // +คืนยอดที่ tx นี้หักไปแล้ว
-        throw pointError(`แต้มคงเหลือไม่พอ (มี ${current} แต้ม ต้องใช้ ${input.points} แต้ม)`);
+        throw new PointShortError(current, input.points);
       }
     }
     await emitOutbox(tx, {
@@ -415,6 +422,12 @@ export async function reverseWithLots(
     }
     return { reversed };
   });
+}
+
+/** native M5a — แต้มที่คืนกลับไปแล้วจากการยกเลิก ref นี้ (ผลรวม REVERSE ฝั่งบวก) */
+export async function refundedPointsOf(ctx: Pick<PointCtx, "tenantId">, ref: { refType: string; refId: string }): Promise<number> {
+  const sum = await prisma.pointLedger.aggregate({ where: { tenantId: ctx.tenantId, type: "REVERSE", refType: ref.refType, refId: ref.refId, delta: { gt: 0 } }, _sum: { delta: true } });
+  return sum._sum.delta ?? 0;
 }
 
 // ───────────────────────── POS P1.8 — คืนเงินบางส่วน (D5: โมดูลแต้มคิดแต้มเอง · POS ส่งแค่ยอดเงิน) ─────────────────────────

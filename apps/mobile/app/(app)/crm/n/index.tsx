@@ -30,7 +30,7 @@ import { useToday, type TodayCtl } from "@/src/features/crm/useToday";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
-import type { Lead as LeadRow, TodayTask } from "@/src/features/crm/wire";
+import { canRing, type Lead as LeadRow, type TodayTask } from "@/src/features/crm/wire";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -103,13 +103,14 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
           <Text style={[styles.emptyT, { color: c.text }]}>{t("todayEmpty")}</Text>
           <Text style={[styles.emptyS, { color: c.textDim }]}>{t("todayEmptySub")}</Text>
           <View style={styles.emptyB}>
-            <CtaButton flat testID="crm.today.first" label={t("newTask")} onPress={() => setAdding(true)} />
+            <CtaButton flat testID="crm.today.first" label={t("newTask")} disabled={!d.canAdd} onPress={() => setAdding(true)} />
+            {d.canAdd ? null : <Text testID="crm.today.add-why" style={[styles.emptyS, styles.why, { color: c.textDim }]}>{t("cannotTask")}</Text>}
           </View>
         </View>
       ) : (
         <Content ctl={ctl} open={side.open} wide={wide} />
       )}
-      {d && !empty && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: adding || menu || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
+      {d && !empty && fabShown({ canAdd: d.canAdd, panelOpen: side.isOpen, wide, sheetOpen: adding || menu || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
       <UndoBar screen="today" bar={ctl.bar} onUndo={ctl.undo} onClose={ctl.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
@@ -170,7 +171,7 @@ function Content({ ctl, open, wide }: { ctl: TodayCtl; open: OpenRow; wide: bool
   );
 }
 
-/** แถวงาน: วงกลมติ๊ก (op activities.complete หน่วงส่ง) · ชิปเวลา · โทร (งานที่ผูกลูกค้า · ขอเบอร์ตอนกด op contacts.get) · แตะแถว = เปิดดีล/ลูกค้าที่ผูก */
+/** แถวงาน: วงกลมติ๊ก (op activities.complete หน่วงส่ง) · ชิปเวลา · โทร (งานที่ผูกลูกค้า · เบอร์ที่มากับแถว ไม่มี = ขอตอนกด op contacts.get) · แตะแถว = เปิดดีล/ลูกค้าที่ผูก */
 function Row({ task: x, first, ctl, open: openRow, calls }: { task: TodayTask; first: boolean; ctl: TodayCtl; open: OpenRow; calls: Calls }) {
   const { c } = useTheme();
   const t = useCrmT();
@@ -198,7 +199,7 @@ function Row({ task: x, first, ctl, open: openRow, calls }: { task: TodayTask; f
         </View>
         {chip ? <Chip testID={`crm.today.chip.${x.id}`} text={chip.text} tone={chip.late ? "red" : "plain"} /> : null}
       </Pressable>
-      {x.contactId ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling !== null} onPress={() => calls.call(x.contactId!, x.dealId)} /> : null}
+      {x.contactId && canRing(x) ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling !== null} onPress={() => calls.call(x.contactId!, x.dealId, x.tel)} /> : null}
     </View>
   );
 }
@@ -236,6 +237,7 @@ const styles = StyleSheet.create({
   empty: { alignItems: "center", justifyContent: "center", gap: 6, paddingBottom: 120 },
   emptyT: { fontSize: 22, lineHeight: 30, fontWeight: "700", textAlign: "center" },
   emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center" },
+  why: { paddingTop: 10 },
   emptyB: { minWidth: 180, marginTop: 14 },
   page: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 130 },
   pageWide: { width: "100%", maxWidth: 720, alignSelf: "center" },

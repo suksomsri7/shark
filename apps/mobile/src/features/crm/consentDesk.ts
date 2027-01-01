@@ -77,6 +77,7 @@ export class ConsentDesk {
     else if (why.unsure) this.unsure.set(p.row, { row: p.row, yes: p.yes, checked: false });
     else {
       this.error = why.text;
+      if (why.clash) this.unsure.delete(p.row); // อ่านค่าปัจจุบันมาแล้ว รู้ผลแน่ (expected.ts)
       this.queue.clear(); // ถูกปฏิเสธชัดเจน: ให้คนเห็นเหตุผลก่อน
     }
     const [next] = this.queue.values();
@@ -89,7 +90,7 @@ export class ConsentDesk {
   }
 
   /** ค่าจริงจากเซิร์ฟเวอร์ (คำขอโหลดที่ส่งหลังคำสั่งเขียนจบแล้วเท่านั้น) · คืนแถวที่รู้ค่าจริงแล้ว */
-  loaded(p: Pick<ContactFull, "optOut" | "trackingOptOut" | "channels">): ConsentRow[] {
+  loaded(p: Pick<ContactFull, "optOut" | "trackingOptOut" | "channels" | "marketing">): ConsentRow[] {
     if (this.busy || !this.unsure.size) return [];
     const rows = [...this.unsure.keys()];
     for (const x of [...this.unsure.values()]) {

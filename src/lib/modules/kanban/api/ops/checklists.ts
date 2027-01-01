@@ -23,8 +23,23 @@ import {
   type EditChecklistItemInput,
 } from "../../checklists";
 import { kanbanCtxOf } from "../actor";
+import { hideNotFound } from "../guards";
+import type { ApiOpTool } from "@/lib/api/op";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { iso } from "../serialize";
+
+// 🔴 K3d: `// tool:` = เครื่องมือที่เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts` · ตารางรวม K3d-notes.md
+/** ชั้น 2 */
+export const CHECKLIST_ITEM_CREATE_TOOL: ApiOpTool = { name: "kanban_add_checklist_item", hint: "Use this to add a step to a checklist that already exists on a task. Get the checklist id from kanban_card_detail." };
+
+/** ชั้น 2 (K3f) — แก้ข้อความ = ข้อความเดิมหาย ฐานตั้งเป็นข้อเสนอเอง (`risk-tiers.ts` byInput) */
+export const CHECKLIST_ITEM_UPDATE_TOOL: ApiOpTool = { name: "kanban_update_checklist_item", hint: "Use this to tick or untick a step of a task, or change its text, person or date. Get the item id from kanban_card_detail." };
+/** ชั้น 4 — ลบถาวร */
+export const CHECKLIST_ITEM_DELETE_TOOL: ApiOpTool = { name: "kanban_delete_checklist_item", hint: "Use this only when a step should disappear for good. To mark it done use kanban_update_checklist_item.", risk: "DESTRUCTIVE" };
+
+/** ขั้นตอนของการ์ดในบอร์ดที่มองไม่เห็น = คำตอบเดียวกับไม่มีจริง (K3c) */
+const LIST_NOT_FOUND_TH = "ไม่พบเช็คลิสต์นี้";
+const ITEM_NOT_FOUND_TH = "ไม่พบรายการเช็คลิสต์นี้";
 
 /** วันเวลาที่ผู้เรียกส่งมา (ISO-8601) — รูปแบบเดียวกับทุก op ของการ์ด (`ops/cards.ts`) */
 const isoDate = z.iso.datetime({ offset: true }).describe("ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z");
@@ -116,7 +131,7 @@ const checklistsUpdate = defineKanbanOp({
   input: checklistUpdateInput,
   test: "K1.15-S1.2",
   async handler({ actor, params, input }) {
-    const row = await renameChecklist(kanbanCtxOf(actor), params.id!, input.title);
+    const row = await hideNotFound(LIST_NOT_FOUND_TH, () => renameChecklist(kanbanCtxOf(actor), params.id!, input.title));
     return checklistRow(row);
   },
 });
@@ -134,7 +149,7 @@ const checklistsDelete = defineKanbanOp({
   label: "ลบเช็คลิสต์",
   test: "K1.15-S1.2",
   async handler({ actor, params }) {
-    await deleteChecklist(kanbanCtxOf(actor), params.id!);
+    await hideNotFound(LIST_NOT_FOUND_TH, () => deleteChecklist(kanbanCtxOf(actor), params.id!));
     return { ok: true, checklistId: params.id! };
   },
 });
@@ -162,13 +177,14 @@ const itemsCreate = defineKanbanOp({
   action: "kanban.card.update",
   summary: "Add one item to the end of a checklist, optionally assigned to a person and with its own due date.",
   label: "เพิ่มรายการในเช็คลิสต์",
+  // tool: CHECKLIST_ITEM_CREATE_TOOL,
   input: itemCreateInput,
   test: "K1.15-S1.2",
   async handler({ actor, params, input }) {
-    const row = await addItem(kanbanCtxOf(actor), params.id!, input.text, {
+    const row = await hideNotFound(LIST_NOT_FOUND_TH, () => addItem(kanbanCtxOf(actor), params.id!, input.text, {
       assigneeUserId: input.assigneeUserId ?? null,
       dueAt: toDate(input.dueAt) ?? null,
-    });
+    }));
     return checklistItemRow(row);
   },
 });
@@ -190,6 +206,7 @@ const itemsUpdate = defineKanbanOp({
   action: "kanban.card.update",
   summary: "Change the text, assignee or due date of one checklist item, and/or tick it off. Sending only done just ticks it.",
   label: "แก้/ติ๊กรายการเช็คลิสต์",
+  // tool: CHECKLIST_ITEM_UPDATE_TOOL,
   input: itemUpdateInput,
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
@@ -204,9 +221,10 @@ const itemsUpdate = defineKanbanOp({
     // 🔴 ลำดับ "แก้ก่อน แล้วค่อยติ๊ก" มีเหตุผล: `toggleItem` เป็นตัวที่เขียนประวัติ CHECKLIST_ITEM_DONE
     //    (เก็บสำเนา `text` ไว้ในแถวประวัติ) และยิง outbox `kanban.checklist.completed` ⇒ ถ้าติ๊กก่อนแก้
     //    ประวัติจะจำข้อความเก่าที่ผู้เรียกเพิ่งสั่งเปลี่ยนในคำขอเดียวกัน
-    if (input.done === undefined) return checklistItemRow(await editItem(ctx, itemId, patch));
-    if (Object.keys(patch).length > 0) await editItem(ctx, itemId, patch);
-    return checklistItemRow(await toggleItem(ctx, itemId, input.done));
+    if (input.done === undefined) return checklistItemRow(await hideNotFound(ITEM_NOT_FOUND_TH, () => editItem(ctx, itemId, patch)));
+    if (Object.keys(patch).length > 0) await hideNotFound(ITEM_NOT_FOUND_TH, () => editItem(ctx, itemId, patch));
+    const done = input.done;
+    return checklistItemRow(await hideNotFound(ITEM_NOT_FOUND_TH, () => toggleItem(ctx, itemId, done)));
   },
 });
 
@@ -218,9 +236,10 @@ const itemsDelete = defineKanbanOp({
   action: "kanban.card.update",
   summary: "Delete one checklist item.",
   label: "ลบรายการเช็คลิสต์",
+  // tool: CHECKLIST_ITEM_DELETE_TOOL,
   test: "K1.15-S1.2",
   async handler({ actor, params }) {
-    await deleteItem(kanbanCtxOf(actor), params.id!);
+    await hideNotFound(ITEM_NOT_FOUND_TH, () => deleteItem(kanbanCtxOf(actor), params.id!));
     return { ok: true, itemId: params.id! };
   },
 });
@@ -250,10 +269,10 @@ const itemsMove = defineKanbanOp({
   async handler({ actor, params, input }) {
     // บริการรับ `{ beforeItemId?: string; afterItemId?: string }` (ไม่รับ null) — `null` ของผู้เรียกแปลว่า
     // "ไม่ระบุเพื่อนบ้าน" เท่ากับไม่ส่งช่องนั้นมา ⇒ ตัดทิ้งก่อนส่งต่อ ไม่ใช่ส่ง null ลงไปให้ชนชนิด
-    const row = await moveItem(kanbanCtxOf(actor), params.id!, {
+    const row = await hideNotFound(ITEM_NOT_FOUND_TH, () => moveItem(kanbanCtxOf(actor), params.id!, {
       ...(input.beforeItemId ? { beforeItemId: input.beforeItemId } : {}),
       ...(input.afterItemId ? { afterItemId: input.afterItemId } : {}),
-    });
+    }));
     return { ok: true, itemId: row.id, checklistId: row.checklistId, position: row.position };
   },
 });

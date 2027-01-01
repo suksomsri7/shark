@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { crmApi, crmErrorText, type Home } from "./api";
 import { onChanged, onRow } from "./bus";
-import { CustomerView, type Meta } from "./customers";
+import { CustomerView, onlyPick, type Meta } from "./customers";
 import { listView, PagedSearch, type PagedState } from "./pagedSearch";
 import { memo } from "./remember";
 import { useFront } from "./useFront";
@@ -82,7 +82,7 @@ export function useCustomers(home: Home | null, tenantId: string, who: string) {
 
   const active: PagedState<Person, Meta> | PagedState<Firm, Meta> | null = kind === "people" ? people : firms;
   const ask = useCallback(
-    (p: Partial<Meta>) => {
+    (p: Parameters<CustomerView["pick"]>[0]) => {
       if (at?.view.pick(p)) void at[live.current.kind].reload();
     },
     [at],
@@ -104,11 +104,15 @@ export function useCustomers(home: Home | null, tenantId: string, who: string) {
     /** ป้ายตัวกรอง = ของแถวที่แสดงอยู่ */
     mode: active?.meta?.whose ?? at?.view.whose ?? "mine",
     archived: active?.meta?.archived ?? false,
+    only: !!active?.meta?.only,
+    /** เซิร์ฟเวอร์รับตัวกรอง "เฉพาะที่เก็บเข้าคลัง" และดูชื่อคล้ายก่อนเพิ่มบริษัท */
+    modern: !!at?.view.modern,
     canTeam: team && me !== null,
     /** ไม่มี "ของฉัน" (ไม่อยู่ในรายชื่อผู้ดูแล) */
     noMine: !!home && me === null,
     pickMode: useCallback((w: "mine" | "team") => ask({ whose: w }), [ask]),
     setArchived: useCallback((on: boolean) => ask({ archived: on }), [ask]),
+    setOnly: useCallback((on: boolean) => ask(onlyPick(on)), [ask]),
     q,
     setQ: useCallback(
       (x: string) => {

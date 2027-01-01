@@ -208,7 +208,7 @@ export default function ThemeSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { paddingBottom: spacing.xxl },
+  page: { paddingTop: 14, paddingBottom: spacing.xxl },
   pad: { paddingHorizontal: spacing.page },
   flex: { flex: 1, minWidth: 0 },
   label: { fontSize: T.cap, marginTop: spacing.lg, marginBottom: 6, marginLeft: 2 },

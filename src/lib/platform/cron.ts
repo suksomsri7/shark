@@ -236,6 +236,18 @@ export async function notificationsDue(now: Date = new Date()): Promise<number> 
 }
 
 /**
+ * ตัวกวาดของบอร์ดงานโยนทั้งรอบ → ลงบันทึก ERROR (ชนิด error เท่านั้น ไม่มีชื่อการ์ด/ร้าน) แล้วให้ cron เดินต่อ
+ * 🔴 ห้ามโยน — การลงบันทึกล้มต้องไม่ทำให้งานถัดไปของรอบไม่ได้ทำ
+ */
+async function logKanbanSweepFailure(source: string, e: unknown): Promise<void> {
+  try {
+    await logOps("ERROR", source, "ตัวกวาดของบอร์ดงานล้มทั้งรอบ (คืน -1)", { detail: e instanceof Error ? e.name : typeof e });
+  } catch {
+    // ลงบันทึกไม่ได้ → เงียบตามเดิม
+  }
+}
+
+/**
  * M3.8 — step `memberReportsEmail`: ส่งอีเมลรายงานสมาชิกตามที่ร้านตั้งไว้ (`settings.member.reports.schedule`)
  * เรียกจาก cron **รายชั่วโมง** · ร้านที่ตั้ง 06:00 ได้ฉบับแรกของวันในรอบที่ชั่วโมงไทย ≥ 6 (ค่าปริยาย = ราว 06:00)
  * แล้วไม่ส่งซ้ำวันเดียวกัน (`lastSentDate`) · ตัวส่งจริง = `core/email` เดิม (import แบบ dynamic ในตัว service)
@@ -422,20 +434,23 @@ export async function runDailyCron(
   try {
     // K2.7: การ์ดเกิดซ้ำ — สร้างการ์ดลูกของงานประจำที่ถึงรอบวันนี้ (idempotent ผ่าน recurrenceKey)
     recurringCards = await sweepRecurringCards(now);
-  } catch {
-    // sweep งานประจำพัง → -1 ไปต่อ (ห้ามพา cron ทั้งรอบล้ม)
+  } catch (e) {
+    // sweep งานประจำพัง → -1 ไปต่อ (ห้ามพา cron ทั้งรอบล้ม) · ลงบันทึกให้เห็น — เดิมเงียบ จึงไม่มีใครรู้ว่าการ์ดงานประจำไม่เกิด
+    await logKanbanSweepFailure("kanban.recurrence", e);
   }
   try {
     // K2.9: กฎอัตโนมัติชนิด "ตามวันครบกำหนด" (idempotent ต่อ กฎ+การ์ด+วันไทย ผ่าน AutomationRun.detail)
     kanbanDueRules = await sweepDueDateRules(now);
-  } catch {
+  } catch (e) {
     // sweep กฎวันครบกำหนดพัง → -1 ไปต่อ (try/catch แยกของตัวเองตามสัญญา K2.9)
+    await logKanbanSweepFailure("kanban.due-rules", e);
   }
   try {
-    // K2.11: การ์ดที่เลยกำหนดส่ง — แจ้งผู้รับผิดชอบ + ผู้ดูแลบอร์ดที่ถูกเชิญชัด วันละครั้งต่อการ์ด
+    // K2.11: การ์ดที่เลยกำหนดส่ง — แจ้งผู้รับผิดชอบ + คนที่ติดตามการ์ดใบนั้น วันละครั้งต่อการ์ด
     kanbanOverdue = await sweepOverdue(now);
-  } catch {
+  } catch (e) {
     // sweep เลยกำหนดพัง → -1 ไปต่อ (try/catch แยกของตัวเองตามสัญญา K2.11)
+    await logKanbanSweepFailure("kanban.overdue", e);
   }
   try {
     // native B2e: สรุปงานที่ AI ทำทันทีเมื่อวาน ถึงเจ้าของร้าน (ไม่มีรายการ = ไม่ส่ง · รันซ้ำไม่ส่งซ้ำ)

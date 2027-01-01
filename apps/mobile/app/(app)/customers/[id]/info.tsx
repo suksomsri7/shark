@@ -579,7 +579,7 @@ function InfoRow({ testID, title, value, onPress }: { testID: string; title: str
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: spacing.page, paddingBottom: spacing.xxl },
+  page: { paddingHorizontal: spacing.page, paddingTop: 14, paddingBottom: spacing.xxl },
   pad: { paddingHorizontal: spacing.page },
   flex: { flex: 1, minWidth: 0 },
   spacer: { width: 44 },

@@ -9,11 +9,15 @@
 
 import { prisma } from "./db";
 import { KANBAN_LIMITS } from "./limits";
-import { assertBoardRole, assertColumnRole } from "./members";
+import { assertBoardRole, assertColumnRole, boardRolesOf, loadActor } from "./members";
+import { visibleBoardsWhere } from "./access";
+import { activeCountsByBoard } from "./overview";
+import { lockBoard, TX_OPTS } from "./moves";
 import { keyBetween } from "./ordering";
 import { logActivity } from "./activity-log";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import type { ArchivedCardDto, ArchivedColumnDto, ArchiveListDto, KanbanCtx } from "./types";
+import { personName } from "./people";
 
 /**
  * รายการในคลังของบอร์ด — การ์ดและคอลัมน์ที่ถูกเก็บ เรียง "ล่าสุดก่อน"
@@ -65,9 +69,9 @@ export async function listArchived(
   // ชื่อคนที่กดเก็บ — ดึงเป็นก้อนเดียว (N+1 บนหน้าที่มีของเป็นร้อยใบคือคำขอ DB เป็นร้อยครั้ง)
   const byIds = [...new Set(cardRows.map((c) => c.archivedById).filter((v): v is string => !!v))];
   const users = byIds.length
-    ? await prisma.user.findMany({ where: { id: { in: byIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: byIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name?.trim() || u.email]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const cards: ArchivedCardDto[] = cardRows.map((c) => ({
     id: c.id,
@@ -88,6 +92,45 @@ export async function listArchived(
   return { cards, columns };
 }
 
+/** ระยะห่างสูงสุดระหว่างเวลาที่บอร์ดถูกเก็บกับแถวประวัติของมัน (นาฬิกาแอปกับฐานไม่ตรงกันเป๊ะ) */
+const ARCHIVE_LOG_NEAR_MS = 10 * 60_000;
+
+export type ArchivedBoardDto = { id: string; name: string; archivedAt: string | null; archivedByName: string | null; cardCount: number };
+
+/**
+ * บอร์ดในคลังที่ผู้เรียก "กู้ได้" (K3k) — ผู้ดูแลของบอร์ดนั้น หรือเจ้าของร้าน · ล่าสุดก่อน
+ * คนที่เห็นบอร์ดแต่ไม่ใช่ผู้ดูแล ไม่เห็นในรายการนี้ · สิทธิ์ `kanban.board.delete` ผู้เรียกตรวจเอง
+ * `except` = ใบที่ไม่นับ (การ์ดงานบุคคล ทางผู้ช่วย)
+ */
+export async function listArchivedBoards(ctx: KanbanCtx, except?: (boardIds: string[]) => Promise<ReadonlySet<string>>): Promise<ArchivedBoardDto[]> {
+  const actor = await loadActor(ctx);
+  if (!actor) return [];
+  const rows = await prisma.kanbanBoard.findMany({
+    where: { AND: [{ tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ARCHIVED" }, visibleBoardsWhere(actor)] },
+    orderBy: [{ archivedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
+    select: { id: true, name: true, archivedAt: true },
+  });
+  const roles = await boardRolesOf(ctx, rows.map((b) => b.id));
+  const boards = rows.filter((b) => roles.get(b.id) === "ADMIN");
+  const ids = boards.map((b) => b.id);
+  if (ids.length === 0) return [];
+  const [counts, last] = await Promise.all([
+    activeCountsByBoard(ctx, ids, await except?.(ids)),
+    // คนที่เก็บ = ประวัติ "เก็บบอร์ด" แถวล่าสุด (ตัวบอร์ดจดแค่เวลา) · เก็บไว้ก่อนมีประวัติ = ไม่รู้
+    // เขียนในธุรกรรมเดียวกับ `archivedAt` ⇒ ดูเฉพาะช่วงเวลานั้น (ดัชนี boardId+createdAt) ไม่ไล่ประวัติทั้งบอร์ด
+    prisma.kanbanActivity.findMany({
+      where: { tenantId: ctx.tenantId, type: "BOARD_ARCHIVED", OR: boards.flatMap((b) => (b.archivedAt ? [{ boardId: b.id, createdAt: { gte: new Date(b.archivedAt.getTime() - ARCHIVE_LOG_NEAR_MS), lte: new Date(b.archivedAt.getTime() + ARCHIVE_LOG_NEAR_MS) } }] : [])) },
+      orderBy: { createdAt: "asc" }, // แถวหลังทับแถวก่อนใน Map ข้างล่าง = ได้คนล่าสุด
+      select: { boardId: true, actorUserId: true },
+    }),
+  ]);
+  const byIds = [...new Set(last.flatMap((a) => (a.actorUserId ? [a.actorUserId] : [])))];
+  const users = byIds.length ? await prisma.user.findMany({ where: { id: { in: byIds } }, select: { id: true, name: true } }) : [];
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
+  const byOf = new Map(last.map((a) => [a.boardId, a.actorUserId ? (nameOf.get(a.actorUserId) ?? "ผู้ใช้ที่ถูกลบ") : null]));
+  return boards.map((b) => ({ id: b.id, name: b.name, archivedAt: b.archivedAt?.toISOString() ?? null, archivedByName: byOf.get(b.id) ?? null, cardCount: counts.get(b.id) ?? 0 }));
+}
+
 /**
  * กู้คืนคอลัมน์ — กลับมาเป็น ACTIVE ที่ **ท้ายบอร์ด** เสมอ
  *
@@ -98,14 +141,15 @@ export async function listArchived(
 export async function restoreColumn(ctx: KanbanCtx, columnId: string): Promise<{ ok: true; boardId: string }> {
   const { boardId } = await assertColumnRole(ctx, columnId, "ADMIN");
 
-  const last = await prisma.kanbanColumn.findFirst({
-    where: { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", position: { not: null } },
-    orderBy: { position: "desc" },
-    select: { position: true },
-  });
-  const position = keyBetween(last?.position ?? null, null);
-
   await prisma.$transaction(async (tx) => {
+    // K3d: ล็อกบอร์ดก่อนคิดตำแหน่ง (จุดเดียวกับ `moveColumn`) — เดิมอ่านนอกธุรกรรม กู้หลายคอลัมน์พร้อมกันได้คีย์ซ้ำ
+    await lockBoard(tx, ctx, boardId);
+    const last = await tx.kanbanColumn.findFirst({
+      where: { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", position: { not: null } },
+      orderBy: { position: "desc" },
+      select: { position: true },
+    });
+    const position = keyBetween(last?.position ?? null, null);
     const col = await tx.kanbanColumn.findFirst({
       where: { id: columnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ARCHIVED" },
       select: { id: true, name: true },
@@ -127,7 +171,7 @@ export async function restoreColumn(ctx: KanbanCtx, columnId: string): Promise<{
       type: "COLUMN_UPDATED",
       data: { columnId, name: col.name, restored: true },
     });
-  });
+  }, TX_OPTS);
 
   // หลัง commit เท่านั้น (ดูหัวไฟล์ realtime.ts ข้อ 2)
   await publishBoardSignal(ctx, boardId, boardSignal({ type: "column.changed", boardId, columnId }));

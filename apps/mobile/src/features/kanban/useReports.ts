@@ -78,7 +78,10 @@ export function useReports({ tenantId, sys, say }: { tenantId: string; sys: stri
     if (pulled && (blocked || (have && have.gen === gen))) setPulled(false);
   }, [pulled, blocked, have, gen]);
   // การ์ดบันทึกที่เซิร์ฟเวอร์ (เสร็จ/เลื่อนกำหนด/มอบหมาย) = ตัวเลขเปลี่ยนได้ ⇒ จออยู่ข้างหน้าโหลดใหม่ทันที · อยู่ข้างหลังจำไว้โหลดตอนกลับมา
-  useEffect(() => onChanged("card", null, () => store.changed()), [store]);
+  useEffect(() => {
+    const offs = [onChanged("card", null, () => store.changed()), onChanged("shelf", null, () => store.changed())]; // เก็บ/กู้ทั้งบอร์ดเปลี่ยนทุกตัวเลขและรายชื่อบอร์ด
+    return () => offs.forEach((off) => off());
+  }, [store]);
   useFocusEffect(
     useCallback(() => {
       store.setFocused(true);

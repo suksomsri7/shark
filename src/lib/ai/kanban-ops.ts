@@ -16,19 +16,21 @@ import { cardBody } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
 import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { htmlToText } from "@/lib/core/sanitize";
 import { z } from "zod";
-import { prisma, tenantDb } from "@/lib/core/db";
+import { tenantDb } from "@/lib/core/db";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/api/run";
-import { KanbanNotFoundError } from "@/lib/modules/kanban/access";
-import { KANBAN_DENY_TH, kanbanScopesCan } from "@/lib/modules/kanban/api/actor";
+import { KanbanBoardArchivedError, KanbanNotFoundError } from "@/lib/modules/kanban/access";
+import { KANBAN_DENY_TH, kanbanCtxOf, kanbanScopesCan } from "@/lib/modules/kanban/api/actor";
+import { boardRolesOf } from "@/lib/modules/kanban/members";
 // ประโยควันเวลาไทย (ไฟล์บริสุทธิ์ของโมดูล ไม่แตะ prisma) — การ์ดยืนยันต้องอ่านออกว่า "วันไหน"
 import { thaiDayTime } from "@/lib/modules/kanban/activity-text";
 import { KANBAN_OPS } from "@/lib/modules/kanban/api/registry";
 import { needsProposal } from "@/lib/api/risk";
+import { findStaff, staffOptions } from "./staff-lookup";
 import { boardsSeenBy, type KanbanSight, type KanbanToolAdapter, type KanbanToolCall, type KanbanToolViewer } from "./kanban-adapter";
 // K3.5 — op ที่ "ต่อสองโมดูลเข้าด้วยกัน" อยู่ที่ชั้นนี้ ไม่ใช่ในทะเบียนของโมดูลบอร์ดงาน (ดูหัวไฟล์นั้น)
 import { CARD_FROM_CHAT_ADAPTER, CARD_FROM_CHAT_OP, chatCardLines, chatCardSource } from "./kanban-op-from-chat";
@@ -146,7 +148,7 @@ const myTasksArgs = z
       .string()
       .max(120)
       .optional()
-      .describe("Name or email of the staff member whose tasks to read. Omit only when the caller already knows the user id."),
+      .describe("Staff member whose tasks to read: name (part of it is enough), full email address or user id. Omit only when the caller already knows the user id."),
     userId: z.string().max(40).optional().describe("User id, when it is already known."),
   })
   .strict();
@@ -215,24 +217,14 @@ const ADAPTERS: Record<string, KanbanToolAdapter> = {
   "my-tasks": {
     args: myTasksArgs,
     description:
-      "The task inbox of one staff member: cards grouped by due date (overdue, today, this week, later), checklist items assigned to them and weekly counters. Give the person's name or email.",
+      "The task inbox of one staff member: cards grouped by due date (overdue, today, this week, later), checklist items assigned to them and weekly counters. Give the person's name (part of it is enough), full email address or user id.",
     toCall: async (a, tenantId) => {
       if (typeof a.userId === "string" && a.userId.trim()) return { input: { userId: a.userId.trim() } };
       const assignee = typeof a.assignee === "string" ? a.assignee.trim() : "";
       if (!assignee) throw new Error("ต้องบอกชื่อหรืออีเมลของพนักงานที่จะดูงาน");
-      const members = await prisma.membership.findMany({
-        where: {
-          tenantId,
-          OR: [
-            { user: { name: { contains: assignee, mode: "insensitive" } } },
-            { user: { email: { contains: assignee, mode: "insensitive" } } },
-          ],
-        },
-        select: { userId: true },
-        take: 2,
-      });
+      const members = await findStaff(tenantId, assignee);
       if (members.length === 0) throw new Error(`ไม่พบพนักงานชื่อ "${assignee}" ในร้านนี้`);
-      if (members.length > 1) throw new Error(`ชื่อ "${assignee}" ตรงกับพนักงานหลายคน — ระบุให้ชัดกว่านี้`);
+      if (members.length > 1) throw new Error(`ชื่อ "${assignee}" ตรงกับพนักงานหลายคน — ระบุให้ชัดกว่านี้ หรือส่ง userId: ${staffOptions(members).ตัวเลือก.map((o) => `${o.ชื่อ} = ${o.userId}`).join(" · ")}`);
       return { input: { userId: members[0]!.userId } };
     },
   },
@@ -477,24 +469,53 @@ async function nameOfCard(tenantId: string, systemId: string, cardId: unknown, v
   return row ? `${row.cardNo ? `#${row.cardNo} ` : ""}${row.title}` : null;
 }
 
+/** รหัสการ์ด/บอร์ด/คอลัมน์/ป้ายทุกตัวที่คำสั่งนี้อ้าง (path + input) */
+function targetIdsOf(p: Prepared): { cards: string[]; boards: string[]; columns: string[]; labels: string[] } {
+  const body = isRecord(p.input) ? p.input : {};
+  const ids = (...vs: unknown[]) => [...new Set(vs.flat().filter((v): v is string => typeof v === "string" && v !== ""))];
+  const own = (prefix: string) => (p.op.path === prefix || p.op.path.startsWith(`${prefix}/`) ? p.params.id : undefined);
+  return {
+    cards: ids(own("/cards/{id}"), body.beforeCardId, body.afterCardId, body.cardIds),
+    boards: ids(own("/boards/{id}"), body.boardId, body.toBoardId),
+    columns: ids(body.columnId, body.toColumnId),
+    labels: ids(body.labelIds),
+  };
+}
+
+/**
+ * K3l ▸ คำสั่งเขียนที่ชี้ของบนบอร์ดในคลัง = ปฏิเสธตั้งแต่ตอนเสนอ ด้วยประโยคเดียวกับ 409 ตอนลงมือ (เดิมคนกดยืนยันแล้วค่อยล้ม)
+ *   🔴 เรียกหลัง `unseenTarget` เสมอ และดูเฉพาะบอร์ดที่ผู้ถามมองเห็น — บอร์ดลับต้องได้ "ไม่พบ" ไม่ใช่คำว่าคลัง · คีย์ API (viewer null) เห็นทุกบอร์ด (D18)
+ *   ยกเว้น: กู้บอร์ด (ทำกับบอร์ดในคลังโดยนิยาม) และคำสั่งอ่าน
+ *   เปิดเครื่องมือ "ตั้งค่าบอร์ด" เพิ่มเมื่อไร (`/boards/{id}` ที่ไม่ใช่เนื้อหา — ใช้กับบอร์ดในคลังได้ตาม `api/shelved.ts`) ต้องมาเพิ่มข้อยกเว้นที่นี่ ◂
+ */
+async function shelvedTarget(p: Prepared, tenantId: string, systemId: string, viewer: KanbanToolViewer | null): Promise<string | null> {
+  if (p.op.kind === "read" || p.op.id === "boards.restore") return null;
+  const { cards, boards, columns } = targetIdsOf(p);
+  if (cards.length + boards.length + columns.length === 0) return null;
+  const shelved = await tenantDb({ tenantId, systemId }).kanbanBoard.findFirst({
+    where: { AND: [{ status: { not: "ACTIVE" } }, boardsSeenBy(viewer), { OR: [{ id: { in: boards } }, { cards: { some: { id: { in: cards } } } }, { columns: { some: { id: { in: columns } } } }] }] },
+    select: { id: true },
+  });
+  return shelved ? new KanbanBoardArchivedError(boards.includes(shelved.id) ? "เพิ่มการ์ด" : "แก้ไข").message : null;
+}
+
 /**
  * B2-R1 (R1-3) ▸ ข้อเสนออ้างของที่ผู้ถามมองไม่เห็น = ปฏิเสธตั้งแต่ตอนเสนอ ด้วยประโยคเดียวกับรหัสที่ไม่มีจริง
  *   (เดิมสร้างใบไม่มีชื่อ — ในห้องร่วม คนที่เห็นบอร์ดนั้นอาจกดยืนยันโดยไม่รู้ว่าเป็นของอะไร) · null = ครบทุกตัว ◂
  */
 async function unseenTarget(p: Prepared, tenantId: string, systemId: string, viewer: KanbanToolViewer): Promise<string | null> {
-  const body = isRecord(p.input) ? p.input : {};
-  const ids = (...vs: unknown[]) => [...new Set(vs.flat().filter((v): v is string => typeof v === "string" && v !== ""))];
-  const own = (prefix: string) => (p.op.path === prefix || p.op.path.startsWith(`${prefix}/`) ? p.params.id : undefined);
-  const cards = ids(own("/cards/{id}"), body.beforeCardId, body.afterCardId, body.cardIds);
-  const boards = ids(own("/boards/{id}"), body.boardId, body.toBoardId);
-  const columns = ids(body.columnId, body.toColumnId);
-  const labels = ids(body.labelIds);
+  const { cards, boards, columns, labels } = targetIdsOf(p);
   const db = tenantDb({ tenantId, systemId });
   const board = boardsSeenBy(viewer);
   if (cards.length > 0 && (await db.kanbanCard.count({ where: { id: { in: cards }, board } })) !== cards.length) return "ไม่พบการ์ดนี้";
   if (boards.length > 0 && (await db.kanbanBoard.count({ where: { AND: [{ id: { in: boards } }, board] } })) !== boards.length) return "ไม่พบบอร์ดนี้";
   if (columns.length > 0 && (await db.kanbanColumn.count({ where: { id: { in: columns }, board } })) !== columns.length) return "ไม่พบคอลัมน์นี้";
   if (labels.length > 0 && (await db.kanbanLabel.count({ where: { id: { in: labels }, board } })) !== labels.length) return "ไม่พบป้ายนี้";
+  // กู้บอร์ด (K3k): บอร์ดที่เห็นแต่ไม่ได้ดูแล = คำตอบเดียวกับไม่มีจริง — ตรงกับรายการบอร์ดในคลังซึ่งไม่บอกว่ามีใบนั้น
+  if (p.op.id === "boards.restore") {
+    const roles = await boardRolesOf(kanbanCtxOf(assistantActor(tenantId, systemId, viewer)), boards);
+    if (boards.some((id) => roles.get(id) !== "ADMIN")) return "ไม่พบบอร์ดนี้";
+  }
   return null;
 }
 
@@ -548,7 +569,10 @@ export async function summarizeKanbanPayload(tenantId: string, viewers: readonly
 export async function unseenInKanbanEdit(opId: string, viewer: KanbanToolViewer, added: Record<string, unknown>, tenantId: string, systemId: string): Promise<string | null> {
   const op = kanbanToolOps().find((o) => o.id === opId);
   if (op?.id === CARD_FROM_CHAT_OP.id && "conversationId" in added) return "ไม่พบบทสนทนานี้"; // ห้องต้นทางเปลี่ยนไม่ได้ (สิทธิ์อ่านแชทไม่ได้ตรวจที่นี่)
-  return op ? unseenTarget({ op, input: added, params: {}, args: {} }, tenantId, systemId, viewer) : null;
+  if (!op) return null;
+  const prepared: Prepared = { op, input: added, params: {}, args: {} };
+  // แก้ใบข้อเสนอให้ชี้บอร์ดในคลัง = ปฏิเสธตอนแก้ ไม่ปล่อยไปล้ม 409 ตอนคนกดยืนยัน (ด่านเดียวกับตอนเสนอ)
+  return (await unseenTarget(prepared, tenantId, systemId, viewer)) ?? (await shelvedTarget(prepared, tenantId, systemId, viewer));
 }
 
 /**
@@ -604,9 +628,9 @@ export async function runKanbanTool(
   const prepared = prep.prepared;
 
   if (needsProposal("kanban", prepared.op)) {
-    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด · ตอนนี้ตรวจแค่ว่ามองเห็นของที่อ้างครบ)
-    const unseen = viewer ? await unseenTarget(prepared, tenantId, system.id, viewer) : null;
-    if (unseen) return { mode: "error", error: unseen };
+    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด · ตอนนี้ตรวจแค่ว่ามองเห็นของที่อ้างครบ และไม่ได้อยู่บนบอร์ดในคลัง)
+    const refused = (viewer ? await unseenTarget(prepared, tenantId, system.id, viewer) : null) ?? (await shelvedTarget(prepared, tenantId, system.id, viewer));
+    if (refused) return { mode: "error", error: refused };
     const summary = await summarize(prepared, tenantId, system.id, viewer);
     return {
       mode: "propose",

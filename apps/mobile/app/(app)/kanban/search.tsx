@@ -12,7 +12,6 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { kanbanApi, kanbanSystems, kbLoadFail, searchById, type KbLabel } from "@/src/features/kanban/api";
-import { onChanged } from "@/src/features/kanban/bus";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets, Choice, H2, SheetWait, useSheetLoad } from "@/src/features/kanban/cardSheets";
@@ -31,6 +30,7 @@ import { FindField, KbLoadError, KbSheet } from "@/src/features/kanban/ui";
 import { useBarTimer, type Bar } from "@/src/features/kanban/useBoard";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
+import { useLookAgain } from "@/src/features/kanban/useLookAgain";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
@@ -101,8 +101,7 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
   useEffect(() => () => look.cancel(), [look]);
   // กลับมาจากจอการ์ด: งานอาจเปลี่ยนไปแล้ว
   useFocusEffect(useCallback(() => void look.again(), [look]));
-  // แก้ในแผงการ์ดข้าง ๆ (แท็บเล็ต)
-  useEffect(() => onChanged("card", null, () => void look.again()), [look]);
+  useLookAgain(look);
 
   const apply = (next: Filters, delay = 0) => {
     setF(next);

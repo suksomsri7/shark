@@ -55,6 +55,8 @@ export {
   unlinkIdentity,
   /** คนซ้ำ/รวมคน */
   findDuplicates,
+  listDuplicates,
+  scanDuplicates,
   dismissDuplicate,
   mergeMembers,
   mergeMembersApproved,
@@ -184,9 +186,11 @@ export {
   currentPolicy,
   /** ลูกค้ากดยอมรับนโยบายเวอร์ชันหนึ่ง */
   acceptPolicy,
-  /** ความยินยอมรายช่องทางของสมาชิก (D19) */
-  getConsents,
-  setConsent,
+  /** ความยินยอมรายช่องทางของสมาชิก (D19) — ทาง facade `revokedAt` = เวลายืนยันไม่รับล่าสุด (ไว้เทียบสถานะ · ดู `consentStates`) */
+  consentStates as getConsents,
+  setConsentState as setConsent,
+  /** ถือคิวความยินยอมของลูกค้าหนึ่งคนใน `tx` ของผู้เรียก แล้วคืนสถานะล่าสุด — คู่มือ: ledger/native-plan/member/CONSENT-LOCK-FOR-CRM.md */
+  lockConsentStates as lockConsents,
   /** สำเนาข้อมูลทั้งหมดของสมาชิก (PDPA) */
   exportBundle,
   requestExport,
@@ -454,6 +458,9 @@ export { getMemberKpis, getMemberKpis as memberKpis } from "./list";
 // POS P1.12 ▸ ค้นสมาชิกที่หน้าขาย (R2) ผ่านตัวค้นเดียวกับหน้ารวมสมาชิก (ขอบเขตสาขา · ไม่มี MERGED · เบอร์ปิดบัง) — เพิ่ม export ล้วน ◂
 export type { ListMembersOptions, ListMembersResult, MemberListRow } from "./list";
 export { listMembers } from "./list";
+// native M5a ▸ โมดูลที่ถือรายการผูกสมาชิก (ใบแลก) กรองแถวตามการมองเห็นด้วยด่านเดียวกับหน้ารายชื่อ ◂
+export { visibleMemberIds, ownMemberIds, namesForViewer } from "./list";
+export { maskContactText } from "./contact-mask";
 
 // ── แนะนำเพื่อน (M3.5 · D6 §4.3 §5.10 §7.1 §11.7 · ภาพ 24 · 08 ขวา) ──
 // 🔴 ชื่อที่ export ออกนอกโมดูลมีคำว่า referral กำกับ (ชื่อสั้นในไฟล์ `reject`/`stats`/`attach` ชนง่าย)
@@ -593,7 +600,8 @@ export {
 // ── REST ชุดสาม (M3.10) — ช่องเสียบแคมเปญของ REST ระบบสมาชิก ──
 // composition root `src/lib/member-api-ports.ts` เสียบตัวจริงของ marketing เข้ามาที่นี่
 // (โมดูลสมาชิกไม่ import marketing — F2 อนุญาตทิศเดียว marketing→member)
-export { registerMemberCampaignPort } from "./api/campaign-port";
+export { campaignOwner, registerMemberCampaignPort } from "./api/campaign-port";
+export { knownCouponCode, UNKNOWN_COUPON_TH } from "./api/campaign-coupon";
 export type { CampaignPortCtx, CampaignPortInput, CampaignTestInput, MemberCampaignPort } from "./api/campaign-port";
 
 // ── แอปพนักงาน (M3.11 · ภาพ 28) — จอสมาชิก 3 จอของ SHARK HUB ผ่าน `/api/mobile/member/*` ──

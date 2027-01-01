@@ -46,6 +46,8 @@ export type CanvasProps = {
   cover?: number;
   tail?: number;
   onOpen: (dealId: string) => void;
+  /** โหลดใบถัดไปของขั้น */
+  onMore: (stageId: string, again: boolean) => void;
   /** วางบนขั้นอื่น */
   onDrop: (dealId: string, stageId: string) => void;
   setBusy: (on: boolean) => void;
@@ -511,6 +513,7 @@ export function DealsCanvas(p: CanvasProps) {
                   onRefresh={onPull}
                   openId={p.openId}
                   onTap={onTap}
+                  onMore={p.onMore}
                 />
               ))}
               {tail ? <View style={{ width: tail }} /> : null}

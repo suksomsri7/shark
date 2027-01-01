@@ -3,7 +3,7 @@
 // หลัก (เดียวกับ hotfix 1 ต.ค.): เครื่องมือที่แตะข้อมูลของโมดูลใด ใช้ **คีย์สิทธิ์ตัวเดียวกับประตูเว็บ/REST ของข้อมูลนั้น**
 //   ตัดสินด้วยตัวตัดสินของโมดูลนั้นเอง (CRM `crmCan` · สมาชิก `canReadMember`/`hasMemberPerm` · บัญชี `membershipCanAccount` ·
 //   บอร์ดงาน `kanbanMembershipCan` · โมดูลอื่น `evaluate` ของ RBAC กลาง) — ไม่มีคีย์สิทธิ์ใหม่
-//   ประตูเว็บที่ไม่มีคีย์อ่าน (POS · คลัง · ลา · นัด · คิว ฯลฯ — สมาชิกทุกคนของร้านเปิดหน้าได้) = ไม่มีคีย์เพิ่มจาก `ai.chat.send`
+//   ประตูเว็บที่ไม่มีคีย์อ่าน (ลา · นัด · คิว ฯลฯ — สมาชิกทุกคนของร้านเปิดหน้าได้) = ไม่มีคีย์เพิ่มจาก `ai.chat.send`
 //   ขอบเขตการมองเห็นรายแถว (สาขา/ทีม/ระบบ CRM/ผู้อนุมัติ) ตรวจในตัวเครื่องมือด้วย helper ของโมดูล (tools.ts)
 //
 // ใช้ 2 ที่ (ตารางเดียวกัน):
@@ -92,7 +92,7 @@ export const HAND_TOOL_ACCESS: Readonly<Record<string, HandRule>> = {
   list_memories: OPEN,
   // ── อ่าน · ประตูเว็บไม่มีคีย์อ่าน ──
   // POS P3.9 ▸ R1 มติ 1: sales_summary / sales_by_day ย้ายเป็นเครื่องมือของทะเบียน POS (pos.report.view + สาขา — moduleToolQuery) ◂
-  low_stock: OPEN, // inventory hub / items
+  low_stock: { needs: [INVENTORY_READ] }, // AIGAP ก1 ▸ หน้าคลังทุกหน้า = requireInventoryPage (canReadInventory) — เท่า inventory_* ◂
   pending_leaves: OPEN, // hr/leave
   kb_search: OPEN, // /app/kb
   // ── อ่าน · ประตูเว็บไม่มีคีย์ แต่ผูกสาขา (requireUnit) ⇒ กรองสาขาในเครื่องมือ ──
@@ -105,7 +105,7 @@ export const HAND_TOOL_ACCESS: Readonly<Record<string, HandRule>> = {
   // ── อ่าน · ประตูเว็บกรองรายแถวด้วยผู้อนุมัติ (approval/service listPending) ──
   approvals_pending: { needs: [], needsPerson: true },
   // ── อ่าน · มีคีย์ ──
-  // ระบบแลกรางวัลรุ่นเดิม: หน้า reward/history (REWARD_PAGE_KEYS.history ใน modules/reward/ui.tsx) เปิดเมื่อถือคีย์ใดคีย์หนึ่ง — คืนชื่อลูกค้า + โค้ดรับของ
+  // ระบบแลกรางวัลรุ่นเดิม: หน้า reward/history (REWARD_PAGE_KEYS.history ใน modules/reward/ui.tsx) เปิดเมื่อถือคีย์ใดคีย์หนึ่ง — คืนชื่อลูกค้า (โค้ดรับของไม่คืนให้ AI)
   reward_list_redemptions: {
     needs: [],
     needsAny: [
@@ -380,6 +380,12 @@ const DENY_KEY_CRM_READ: ToolVerdict = {
   reason: "เครื่องมืออ่านข้อมูล CRM ของผู้ช่วยใช้ได้เฉพาะคนในร้านที่เปิดผู้ช่วยในแอป (ผู้ช่วยอ่านด้วยสิทธิ์ของคนที่ถาม) — คีย์ API อ่านข้อมูล CRM ได้ทาง REST API ที่ /api/v1/crm ด้วยคีย์ใบเดียวกันนี้",
 };
 const isCrmReadTool = (name: string): boolean => crmApi.crmToolInfos().some((t) => t.name === name && !t.write);
+/** K3k ▸ เหตุเดียวกับ CRM: รายการบอร์ดในคลังตอบตาม "คนที่ถามกู้ใบไหนได้" — ตัวรันปฏิเสธคีย์เสมอ (`kanban/api/ops/boards.ts` callerUnknown) ⇒ ไม่ยื่นให้คีย์ ◂ */
+const KANBAN_ARCHIVED_TOOL = "kanban_list_archived_boards";
+const DENY_KEY_KANBAN_ARCHIVED: ToolVerdict = {
+  ok: false,
+  reason: 'รายการบอร์ดในคลังแบบ "ที่คนนี้กู้ได้" ใช้ได้เฉพาะเมื่อรู้ว่าใครถาม — คีย์ API หาบอร์ดในคลังได้จาก kanban_list_boards โดยส่ง includeArchived เป็น "true" แล้วดูบอร์ดที่ status เป็น ARCHIVED',
+};
 const denyMember = (q: AccessQuery): ToolVerdict => ({
   ok: false,
   reason: `คุณไม่มีสิทธิ์เข้าถึงข้อมูลส่วนนี้ (ต้องมีสิทธิ์ ${q.action}) — ขอให้เจ้าของร้านเปิดสิทธิ์ให้ก่อน`,
@@ -428,6 +434,7 @@ function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLe
   if (actor.kind === "apiKey") {
     if (mod) {
       if (mod.module === "crm" && isCrmReadTool(name)) return DENY_KEY_CRM_READ; // CRM C5.5-fix13 ▸ H4-4 ◂
+      if (name === KANBAN_ARCHIVED_TOOL && toolAllowedForApiKey(name, actor.scopes, opts)) return DENY_KEY_KANBAN_ARCHIVED; // K3k ▸ คีย์ที่ไม่มีสิทธิ์บอร์ดงาน = ข้อความเดิม ◂
       const extra = EXTRA_MODULE_TOOL_NEEDS[name] ?? [];
       if (extra.length > 0 && !isGeneralKeyActor(actor)) return DENY_KEY;
       return toolAllowedForApiKey(name, actor.scopes, opts) ? OK : DENY_KEY;

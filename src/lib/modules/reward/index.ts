@@ -22,6 +22,7 @@ export type {
   RedemptionRowV2,
   PendingRedemptionDto,
   CatalogItem,
+  RewardRefusal,
 } from "./v2";
 
 export {
@@ -37,15 +38,22 @@ export {
   listRewardsV2,
   /** แลกด้วยแต้ม และ/หรือ สแตมป์ */
   redeemV2,
+  redeemedBy,
   /** ส่งมอบ / ยกเลิก (คืนแต้ม/สแตมป์/สต็อก) — ต้องมีสิทธิ์ `member.loyalty.fulfil` */
   fulfilV2,
   cancelV2,
+  /** native M5a — ส่งมอบใบที่ถูกยกเลิก (คืนแต้มแล้ว) */
+  RewardCancelledError,
+  /** native M5b — แลกไม่ได้ + รหัสเหตุ (`reason`) */
+  RewardRefusedError,
   /** cron รายวัน — รายการที่หมดอายุรับของทุกร้าน */
   expireDue,
   /** หารายการด้วย qrCode หรือ code (v1) — ใช้ที่แผงรับของหน้าร้าน */
   lookupRedemption,
   /** ประวัติการแลก */
   listRedemptionsV2,
+  /** native M5a — เจ้าของของใบแลก (ทางเข้าแอปใช้ตัดสินการมองเห็น) */
+  customerOfRedemption,
   /** รายการที่สมาชิกคนนี้แลกแล้วยังไม่ได้รับของ (กระเป๋าสิทธิ์ M2.7 · LIFF M2.9) */
   pendingForCustomer,
   /** แคตตาล็อกสำหรับลูกค้าคนหนึ่ง (LIFF M2.9 ใช้ต่อ) */

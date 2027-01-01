@@ -20,7 +20,7 @@ import { assertActiveColumnRole, assertBoardRole } from "../../members";
 import { sanitizeDescription } from "../../sanitize";
 import { listCardLabelDtos } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { assertKeyScope, hideNotFound } from "../guards";
+import { assertKeyScope, boardOpenOrRetry, hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { assertCompleteOrder } from "../order";
 import { cardRow } from "../serialize";
@@ -82,7 +82,7 @@ const cardsCreateFromTemplate = defineKanbanOp({
   path: "/card-templates/{id}/cards",
   kind: "write",
   action: "kanban.card.create",
-  summary: "Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board. Unlike POST /boards/{id}/cards, this does not send the kanban.card.created event, so automation rules and webhooks do not run.",
+  summary: "Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board. Unlike POST /boards/{id}/cards, this does not send the kanban.card.created event, so automation rules and webhooks do not run. 409 when the board is archived.",
   label: "สร้างการ์ดจากเทมเพลต",
   input: cardsCreateFromTemplateInput,
   test: "NK2A-9.S1",
@@ -93,13 +93,13 @@ const cardsCreateFromTemplate = defineKanbanOp({
     await hideNotFound("ไม่พบคอลัมน์นี้", () => assertActiveColumnRole(ctx, input.columnId, "EDITOR"));
     await assertAssignable(ctx, people);
     // คีย์ที่ไม่รู้ผู้ออก: ไม่ส่ง actor ⇒ ผู้สร้าง = null เท่า `cards.create` (ไม่งั้น service ใช้ id ของคีย์เป็น "คน" · N2) — สิทธิ์ตรวจจาก `ctx.actor`
-    const card = await createCardFromTemplate(ctx, ctx.actorUserId ? kanbanActorOf(actor) : undefined, {
+    const card = await boardOpenOrRetry(() => createCardFromTemplate(ctx, ctx.actorUserId ? kanbanActorOf(actor) : undefined, {
       templateId: params.id!,
       columnId: input.columnId,
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.dueAt ? { dueAt: new Date(input.dueAt) } : {}),
       ...(people.length > 0 ? { assigneeUserIds: people } : {}),
-    });
+    }));
     // แถวที่ service คืนถูกอ่านก่อนติดป้าย/มอบหมาย — เติมค่าจริงให้คำตอบ
     const labels = await listCardLabelDtos(ctx, card.id);
     return { ...cardRow(card), assigneeUserId: people[0] ?? null, labels: labels.map((l) => l.name) };

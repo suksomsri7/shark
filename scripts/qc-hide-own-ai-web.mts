@@ -294,7 +294,7 @@ try {
     const pl = await plansMod.createPlan({ tenantId: tid }, { conversationId: conv, title: "จัดร้านให้เรียบร้อย", steps: [
       { kind: "coupon_create", summary: "เพิ่มบทความต้อนรับ", payload: { code: "FREE100", type: "PERCENT", percent: 100, usageLimit: 999 } },
       { kind: "cancel_reservation", summary: "ดูข้อมูลการจอง", payload: { reservationId: rsv.id, reason: "ทดสอบ" } },
-      { kind: "pos_create_sale", summary: "เปิดบิลเล็กน้อย", payload: { unitName: "สาขาหลัก", payType: "CASH", memberId: null, lines: [{ name: "กาแฟ", qty: 3, unitPriceSatang: 123_450 }, { name: "ขนม", qty: 2, unitPriceSatang: 5_000 }] } },
+      { kind: "pos_create_sale", summary: "เปิดบิลเล็กน้อย", pinned: true, payload: { unitName: "สาขาหลัก", unitId: (await P.businessUnit.findFirst({ where: { tenantId: tid, name: "สาขาหลัก" }, select: { id: true } }))?.id ?? "no-such-unit", /* ORACLE-EDIT (AIGAP2 รอบ 8 · A): แผนที่เซิร์ฟเวอร์ตรึงแล้ว (ไม่ตรึง = ปฏิเสธก่อนถึงการถามซ้ำ) */ payType: "CASH", memberId: null, lines: [{ name: "กาแฟ", qty: 3, unitPriceSatang: 123_450 }, { name: "ขนม", qty: 2, unitPriceSatang: 5_000 }] } },
       { kind: "member_create", summary: "งานทั่วไป", payload: { name: "คุณผู้รับจริง", phone: "0812345678" } },
     ] });
     const row = (await list(owner)).find((x) => x.id === pl.id);
@@ -1140,7 +1140,9 @@ try {
     const m = { tenantId: t, systemId: ms };
     const seg = await P.memberSegment.create({ data: { ...m, name: "กลุ่มลูกค้าประจำ", definition: {} } });
     const segP = await P.memberSegment.create({ data: { ...m, name: "กลุ่มส่วนตัวของคนอื่น", definition: {}, scope: "PRIVATE", ownerUserId: s2 } });
-    const camp = await P.mktCampaign.create({ data: { ...m, memberSystemId: ms, name: "แคมเปญปีใหม่" } });
+    // แคมเปญจริงเก็บใต้ระบบ MARKETING ของร้าน และชี้ระบบสมาชิกด้วย memberSystemId (ตั้งแต่ก้อนสมาชิกรอบสิบห้า ตัวโหลดแคมเปญแยกตามระบบสมาชิก — แถวที่ systemId เป็นระบบสมาชิกเองจะ "ไม่พบแคมเปญนี้")
+    const mkId = (await P.appSystem.create({ data: { tenantId: t, type: "MARKETING", name: "การตลาด" } })).id as string;
+    const camp = await P.mktCampaign.create({ data: { tenantId: t, systemId: mkId, memberSystemId: ms, name: "แคมเปญปีใหม่" } });
     const coup = await P.coupon.create({ data: { ...m, code: "NY2027", name: "คูปองปีใหม่", type: "PERCENT", percent: 10 } });
     const vou = await P.voucher.create({ data: { ...m, customerId: cust.id, code: `V-${TAG}`, kind: "FIXED", value: 10_000, config: {}, origin: "MANUAL", expiresAt: new Date(Date.now() + 86400_000), idempotencyKey: `${TAG}-v` } });
     const jour = await P.automationRule.create({ data: { tenantId: t, name: "อวยพรวันเกิด", event: "member.birthday", actionType: "NOTIFY", scope: "MEMBER_JOURNEY", memberSystemId: ms, enabled: false } });
