@@ -7,7 +7,6 @@
 
 import type {
   KanbanBoard,
-  KanbanBoardRole,
   KanbanCard,
   KanbanColumn,
   KanbanEntityStatus,
@@ -127,18 +126,6 @@ export function columnRow(c: KanbanColumn): ApiColumnRow {
     color: c.color,
     createdAt: iso(c.createdAt),
   };
-}
-
-export type ApiMemberRow = {
-  userId: string;
-  name: string;
-  email: string;
-  role: KanbanBoardRole;
-  tenantRole: string;
-};
-
-export function memberRow(m: ApiMemberRow): ApiMemberRow {
-  return { userId: m.userId, name: m.name, email: m.email, role: m.role, tenantRole: m.tenantRole };
 }
 
 /** ไฟล์ CSV ในคำตอบ JSON (K2b) — `csv` = ข้อความเดียวกับที่ปุ่มเว็บดาวน์โหลดทุกไบต์ (มี BOM นำหน้าแล้ว) */

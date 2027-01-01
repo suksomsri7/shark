@@ -24,7 +24,7 @@ import type {
   KanbanTimelineItemDto,
 } from "./types";
 import { isStandardField } from "./activity-text";
-import { personName } from "./people";
+import { commentText, personName } from "./people";
 
 // ประโยคไทย/ไอคอนอยู่ไฟล์บริสุทธิ์แยก (client component import ไฟล์นี้ไม่ได้ — มี prisma ติดมา)
 // re-export ไว้ให้ฝั่ง server เรียกชื่อเดียวกันตามสัญญา §K1.10
@@ -341,7 +341,7 @@ export async function listCardTimeline(
     ...commentRows.map((row) => {
       const comment: KanbanCommentDto = {
         id: row.id,
-        body: row.body,
+        body: commentText(row.body),
         author: { userId: row.authorUserId, name: nameOfAuthor.get(row.authorUserId) ?? row.authorUserId },
         mentions: toIdList(row.mentions),
         createdAt: row.createdAt.toISOString(),
