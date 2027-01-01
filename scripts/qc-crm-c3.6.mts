@@ -29,10 +29,10 @@
 //   uiVersion ≠ 2 ⇒ CrmV2DisabledError · errors carry `.code` ∈ VALIDATION | NOT_FOUND | FORBIDDEN · Thai messages that never blame the user.
 //   A. `src/lib/modules/crm/integrations-shared.ts` (pure): CRM_TARGET_KINDS = ["member","account","kanban","chat","inventory"] ·
 //      TARGET_TYPE = { member:"MEMBER", account:"ACCOUNT", kanban:"KANBAN", chat:"CHAT", inventory:"INVENTORY" } ·
-//      INTEGRATION_EVENTS: Record<SystemCode (all 24 of SYSTEM_DEFS), readonly string[]> — the CRM-relevant outbox types of §9 for that
+//      INTEGRATION_EVENTS: Record<SystemCode (EVERY code of SYSTEM_DEFS), readonly string[]> — the CRM-relevant outbox types of §9 for that
 //      system (in + out); every listed type is a key of the outbox consumer map (no invented names) and each list ⊇ REQUIRED_EVENTS below.
 //   B. `src/lib/modules/crm/integrations.ts`:
-//      integrationStatus(ctx, actor, { now? }) → { systems: Row[24] in SYSTEM_DEFS order, jobs: JobRow[] }  (key `crm.settings.manage`)
+//      integrationStatus(ctx, actor, { now? }) → { systems: Row[] = every SYSTEM_DEFS entry, in its order, jobs: JobRow[] }  (key `crm.settings.manage`)
 //        Row = { code, no, label, kind, enabled, systemIds: string[], lastEventAt: ISO|null, lastEventType: string|null, events7d: number }
 //        enabled: FIXED_PAGE system (KB · PAGES) ⇒ true · kind "business" ⇒ a BusinessUnit of that type with status ≠ ARCHIVED ·
 //          kind "feature" ⇒ an AppSystem of that type with active = true · systemIds = those unit / system ids
@@ -118,6 +118,11 @@ const REQUIRED_EVENTS: Record<string, string[]> = {
   KANBAN: ["kanban.card.completed"], POS: ["pos.sale.paid", "pos.sale.voided"], HR: ["hr.leave.submitted"], MARKETING: ["campaign.sent"],
   RENTAL: ["rental.returned"], SCHOOL: ["school.enrolled"], CLINIC: ["clinic.visit.done"], PAGES: ["forms.submission.received"],
 };
+// ORACLE-EDIT (native tidy · 1 Jan 2570): this file pinned "24 systems" in 5 places; the registry grew on 14 Dec (TOUR + LIVEABOARD = 26) and K.1/S1.1–S1.3
+//   went red with the product right. The expected set is now READ from SYSTEM_DEFS. To keep the pin's other half (a shrunken or duplicated
+//   registry must not pass quietly) the 24 codes of blueprint §9 must still all be in it — S0.1 stays red while INTEGRATION_EVENTS lacks a code.
+const BLUEPRINT_CODES = ["HOTEL", "RESTAURANT", "SHOP", "BOOKING", "QUEUE", "TICKET", "MEMBER", "REWARD", "COUPON", "POINT", "CHAT", "MEETING", "ACCOUNT",
+  "KANBAN", "POS", "CRM", "KB", "HR", "INVENTORY", "MARKETING", "RENTAL", "SCHOOL", "CLINIC", "PAGES"];
 
 const ARGV = process.argv.slice(2);
 const FORCE = ARGV.includes("--force-run");
@@ -254,6 +259,9 @@ try {
   const DEFS = (SYS.SYSTEM_DEFS ?? []) as Any[];
   const FIXED = (SYS.FIXED_PAGE_SYSTEMS ?? {}) as Record<string, string>;
   const consumerKeys = new Set(Object.keys(CONS));
+  const CODES = DEFS.map((d) => String(d.code));
+  /** registry sanity (replaces `length === 24`): no duplicate code · none of the 24 blueprint systems lost */
+  const regOk = new Set(CODES).size === CODES.length && BLUEPRINT_CODES.every((c) => CODES.includes(c));
 
   // ═════════════════════════════════════════════════════════════════════════════
   // S0 — structure
@@ -265,13 +273,15 @@ try {
     const missing = [["integrationStatus", statusF], ["getTargets", getTargetsF], ["setTargets", setTargetsF], ["resolveCrmTargets", resolveF], ["listTargetCandidates", candF]]
       .filter(([, f]) => typeof f !== "function").map(([x]) => x);
     const IE = (IS.INTEGRATION_EVENTS ?? {}) as Record<string, string[]>;
-    const codes = DEFS.map((d) => String(d.code));
-    const keysOk = codes.length === 24 && codes.every((c) => Array.isArray(IE[c])) && Object.keys(IE).length === 24;
+    // ORACLE-EDIT (native tidy): keys = exactly the registry's codes (was: exactly 24) — still red when a registry system has no key
+    const noKey = CODES.filter((c) => !Array.isArray(IE[c]));
+    const extraKey = Object.keys(IE).filter((c) => !CODES.includes(c));
+    const keysOk = regOk && noKey.length === 0 && extraKey.length === 0;
     const invented = Object.values(IE).flat().filter((t) => !consumerKeys.has(String(t)));
     const short = Object.entries(REQUIRED_EVENTS).filter(([c, need]) => !need.every((t) => (IE[c] ?? []).includes(t))).map(([c]) => c);
-    chk("C3.6-S0.1", "integrations.ts exports integrationStatus · getTargets · setTargets · resolveCrmTargets · listTargetCandidates and integrations-shared.ts is pure with CRM_TARGET_KINDS = [member, account, kanban, chat, inventory] and INTEGRATION_EVENTS keyed by the 24 SYSTEM_DEFS codes — every listed type is a key of the outbox consumer map (no invented event) and each list ⊇ the §9 minimum",
+    chk("C3.6-S0.1", "integrations.ts exports integrationStatus · getTargets · setTargets · resolveCrmTargets · listTargetCandidates and integrations-shared.ts is pure with CRM_TARGET_KINDS = [member, account, kanban, chat, inventory] and INTEGRATION_EVENTS keyed by exactly the SYSTEM_DEFS codes — every listed type is a key of the outbox consumer map (no invented event) and each list ⊇ the §9 minimum",
       BUILT && isSrc.length > 0 && !impure && missing.length === 0 && j(IS.CRM_TARGET_KINDS) === j(KINDS) && keysOk && invented.length === 0 && short.length === 0,
-      "5 fns · pure · 24 keys · real events", `built=${BUILT} shared=${isSrc.length > 0} impure=${impure} missing=${missing.join(",") || "-"} kinds=${j(IS.CRM_TARGET_KINDS)} keys=${keysOk} invented=${invented.join(",") || "-"} short=${short.join(",") || "-"}${ABSENT}`);
+      `5 fns · pure · ${CODES.length} keys · real events`, `built=${BUILT} shared=${isSrc.length > 0} impure=${impure} missing=${missing.join(",") || "-"} kinds=${j(IS.CRM_TARGET_KINDS)} keys=${keysOk} registry=${CODES.length}/${regOk} noKey=${noKey.join(",") || "-"} extraKey=${extraKey.join(",") || "-"} invented=${invented.join(",") || "-"} short=${short.join(",") || "-"}${ABSENT}`);
   }
   {
     const defs = ((REG.WIDGET_DEFS ?? []) as Any[]);
@@ -492,15 +502,15 @@ try {
     const evA = await sqlEvents(tidA, REQUIRED_EVENTS.MEMBER);
     const evCh = await sqlEvents(tidA, REQUIRED_EVENTS.CHAT);
     const ok = keyA.CRM.enabled && keyA.MEMBER.ids.length === 2 && !keyA.HR.enabled && keyA.HOTEL.enabled && !keyA.CLINIC.enabled && keyA.KB.enabled && keyA.PAGES.enabled && !keyA.SHOP.enabled
-      && evA.last === ago(1 * H).toISOString() && evCh.n7 === 2 && evCh.last === ago(1 * D).toISOString() && DEFS.length === 24;
-    chk("C3.6-K.1", "answer-key control: the raw-SQL derivation over the fixture gives CRM/MEMBER(2)/HOTEL/KB/PAGES enabled, HR (inactive) · CLINIC (archived) · SHOP (absent) disabled · MEMBER last event = member.updated 1 h ago (other tenant's newer event ignored) · CHAT 2 events in 7 days (the 9-day-old one out) · SYSTEM_DEFS = 24",
-      ok, "fixture facts", `enabled=${Object.entries(keyA).filter(([, v]) => v.enabled).map(([k]) => k).join(",")} member=${j(evA)} chat=${j(evCh)} defs=${DEFS.length}`, "MAJOR");
+      && evA.last === ago(1 * H).toISOString() && evCh.n7 === 2 && evCh.last === ago(1 * D).toISOString() && regOk && CODES.every((c) => !!keyA[c]); // ORACLE-EDIT: was DEFS.length === 24
+    chk("C3.6-K.1", "answer-key control: the raw-SQL derivation over the fixture gives CRM/MEMBER(2)/HOTEL/KB/PAGES enabled, HR (inactive) · CLINIC (archived) · SHOP (absent) disabled · MEMBER last event = member.updated 1 h ago (other tenant's newer event ignored) · CHAT 2 events in 7 days (the 9-day-old one out) · the key covers every SYSTEM_DEFS code (no duplicate, no blueprint system lost)",
+      ok, "fixture facts", `enabled=${Object.entries(keyA).filter(([, v]) => v.enabled).map(([k]) => k).join(",")} member=${j(evA)} chat=${j(evCh)} defs=${DEFS.length} registryOk=${regOk}`, "MAJOR");
   }
 
   // ═════════════════════════════════════════════════════════════════════════════
   // S1 — integration status (4)
   // ═════════════════════════════════════════════════════════════════════════════
-  console.log("\n── S1 · status of the 24 systems ──");
+  console.log("\n── S1 · status of every registry system ──");
   const cA = (uid: string | null) => ctx(tidA, crmA, uid);
   const st = await call(statusF, cA(uO), aO, { now: NOWR });
   const rows = ((st.v?.systems ?? []) as Any[]);
@@ -509,13 +519,13 @@ try {
     const order = rows.map((r) => String(r?.code)).join(",");
     const want = DEFS.map((d) => String(d.code)).join(",");
     const labels = rows.every((r) => { const d = DEFS.find((x) => x.code === r?.code); return !!d && r.label === d.label && Number(r.no) === Number(d.no) && r.kind === d.kind; });
-    chk("C3.6-S1.1", "integrationStatus(owner) lists exactly the 24 systems of src/lib/systems.ts in SYSTEM_DEFS order with the registry's code · no · label · kind (mockup 17: CRM in the centre + 23 around it)",
-      st.ok && rows.length === 24 && order === want && labels, "24 rows · registry order", `${st.ok ? `rows=${rows.length} order=${order === want} labels=${labels}` : st.err}${ABSENT}`);
+    chk("C3.6-S1.1", "integrationStatus(owner) lists exactly the systems of src/lib/systems.ts in SYSTEM_DEFS order with the registry's code · no · label · kind (one row per registry entry, none missing or doubled)",
+      st.ok && regOk && rows.length === DEFS.length && order === want && labels, `${DEFS.length} rows · registry order`, `${st.ok ? `rows=${rows.length} order=${order === want} labels=${labels}` : st.err}${ABSENT}`);
   }
   {
     const bad = DEFS.map((d) => String(d.code)).filter((c) => { const r = rowOf(c); return !r || r.enabled !== keyA[c].enabled || !same(((r.systemIds ?? []) as Any[]).map(String).sort(), keyA[c].ids); });
     chk("C3.6-S1.2", "enabled + systemIds per system = the raw-SQL answer key: feature ⇒ active AppSystem of that type (HR switched off = disabled) · business ⇒ BusinessUnit not ARCHIVED (HOTEL on · CLINIC archived = off · SHOP none = off) · KB/PAGES (fixed pages) = on · MEMBER lists both member systems",
-      st.ok && rows.length === 24 && bad.length === 0, "24/24 match", `${st.ok ? `mismatch=${bad.map((c) => `${c}:${rowOf(c)?.enabled}/${j(rowOf(c)?.systemIds)}≠${keyA[c].enabled}/${j(keyA[c].ids)}`).join(" ; ") || "-"}` : st.err}${ABSENT}`);
+      st.ok && regOk && rows.length === DEFS.length && bad.length === 0, `${DEFS.length}/${DEFS.length} match`, `${st.ok ? `mismatch=${bad.map((c) => `${c}:${rowOf(c)?.enabled}/${j(rowOf(c)?.systemIds)}≠${keyA[c].enabled}/${j(keyA[c].ids)}`).join(" ; ") || "-"}` : st.err}${ABSENT}`);
   }
   {
     const IE = (IS.INTEGRATION_EVENTS ?? {}) as Record<string, string[]>;
@@ -529,7 +539,7 @@ try {
     const anchors = isoOf(rowOf("MEMBER")?.lastEventAt) === ago(1 * H).toISOString() && Number(rowOf("CHAT")?.events7d) === 2 && isoOf(rowOf("ACCOUNT")?.lastEventAt) === ago(10 * D).toISOString()
       && Number(rowOf("ACCOUNT")?.events7d) === 0 && isoOf(rowOf("HOTEL")?.lastEventAt) === ago(5 * H).toISOString() && isoOf(rowOf("POS")?.lastEventAt) === ago(30 * 60_000).toISOString() && rowOf("SHOP")?.lastEventAt == null;
     chk("C3.6-S1.3", "lastEventAt / events7d per system = max(createdAt) / 7-day count over THIS tenant's outbox rows whose type ∈ INTEGRATION_EVENTS[code] — anchors: MEMBER = member.updated 1 h ago (tenant B's newer member.created ignored) · CHAT 2 in 7 d · ACCOUNT 10 d ago with 0 in 7 d · HOTEL 5 h (by unit) · POS 30 min · SHOP none",
-      st.ok && rows.length === 24 && bad.length === 0 && anchors, "SQL answer key", `${st.ok ? `mismatch=${bad.join(" ; ") || "-"} anchors=${anchors}` : st.err}${ABSENT}`);
+      st.ok && regOk && rows.length === DEFS.length && bad.length === 0 && anchors, "SQL answer key", `${st.ok ? `mismatch=${bad.join(" ; ") || "-"} anchors=${anchors}` : st.err}${ABSENT}`);
   }
   {
     const jobs = ((st.v?.jobs ?? []) as Any[]);
