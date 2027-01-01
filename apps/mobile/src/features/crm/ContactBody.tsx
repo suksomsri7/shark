@@ -9,6 +9,7 @@ import { useLang } from "@/src/i18n";
 import { useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
 import { Chip, Field, List, Section, cardStyles } from "./cards";
+import { MemberRow } from "./MemberRow";
 import { lateDays, money, whenText } from "./format";
 import { UndoBar } from "./sheets";
 import { useCrmT } from "./strings";
@@ -129,7 +130,8 @@ function Main({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
       </View>
 
       <List style={styles.gap14}>
-        <Field first testID="crm.contact.phone" label={t("phone")} value={p.phoneHidden ? t("hiddenByRight") : p.phoneText} dim={p.phoneHidden} empty={t("none")} />
+        {p.member ? <MemberRow member={p.member} onOpen={nav.member} /> : null}
+        <Field first={!p.member} testID="crm.contact.phone" label={t("phone")} value={p.phoneHidden ? t("hiddenByRight") : p.phoneText} dim={p.phoneHidden} empty={t("none")} />
         <Field testID="crm.contact.email" label={t("email")} value={p.emailHidden ? t("hiddenByRight") : p.email} dim={p.emailHidden} empty={t("none")} />
         <Field testID="crm.contact.owner" label={t("owner")} value={ctl.data!.contact.owner} empty={t("nobody")} onPress={may.owner ? () => ctl.setSheet("owner") : undefined} />
       </List>

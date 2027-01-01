@@ -2,6 +2,8 @@
 import { addDays, dayOfIso, dayOfMs, dayStartMs, hhmm, shortDate, yearLabel, type CalLang } from "@/src/lib/cal-date";
 import type { DealCard } from "./model";
 import { crmTranslate } from "./strings";
+import type { Palette } from "@/src/theme/index";
+import type { MemberLink, TierColor } from "./wire";
 
 /** สตางค์ → "฿96,000" · มีเศษสตางค์ = แสดงครบสองหลัก */
 export function money(satang: number): string {
@@ -9,6 +11,20 @@ export function money(satang: number): string {
   const cents = s % 100;
   const whole = String((s - cents) / 100).replace(/\B(?=(\d{3})+$)/g, ",");
   return `${satang < 0 ? "-" : ""}฿${whole}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
+}
+
+/** แถวสมาชิกบนจอลูกค้า: บรรทัดบน = ระดับ (ไม่มีระดับ = "ยังไม่มีระดับ") · บรรทัดล่าง = แต้ม · รหัส (ส่วนที่ไม่รู้ไม่แสดง) */
+export function memberText(m: MemberLink, lang: CalLang): { head: string; sub: string; /** ต่อท้ายชื่อระดับ ห้ามถูกตัด (บรรทัดล่างเต็มแล้วบนจอ 390) */ held: string } {
+  if (m.missing) return { head: crmTranslate(lang, "memberLinked"), sub: crmTranslate(lang, "memberGone"), held: "" };
+  const pts = m.points === null ? null : Math.round(m.points);
+  const num = pts === null ? "" : `${pts < 0 ? "-" : ""}${String(Math.abs(pts)).replace(/\B(?=(\d{3})+$)/g, ",")}`;
+  const sub = [pts === null ? null : crmTranslate(lang, pts === 1 ? "memberPoint" : "memberPoints", { n: num }), m.memberCode].filter(Boolean).join(" · ");
+  return { head: m.tierName ?? crmTranslate(lang, "memberNoTier"), sub, held: m.status === "SUSPENDED" ? crmTranslate(lang, "memberHeld") : "" };
+}
+/** สีจุดของระดับจากตัวแปรธีม (คีย์ชุดเดียวกับจุดป้ายของบอร์ดงาน kanban/colors.ts) */
+export function tierDot(c: Palette, color: TierColor | null): string | null {
+  if (!color) return null;
+  return { SLATE: c.iconDim, BLUE: c.navSys.QUEUE.fg, GREEN: c.navSys.CHAT.fg, AMBER: c.navSys.INVENTORY.fg, RED: c.status.fail, PURPLE: c.navSys.HR.fg }[color];
 }
 
 /** แถวตัวเลขของจอบริษัท: ช่องไฟระหว่างสองกล่อง · ขอบในซ้าย/ขวาของกล่อง (จอใช้ค่าเดียวกัน) */

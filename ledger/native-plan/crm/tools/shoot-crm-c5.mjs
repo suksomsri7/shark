@@ -17,13 +17,14 @@ import { SCENES as B0, answerB } from "./b-flows.mjs";
 import { SCENES as BR1 } from "./br1-flows.mjs"; // SCENES=br1 = ฉากรอบแก้ R1 ของ C5 ส่วน ข (ผู้ทดสอบ)
 import { SCENES as BR2 } from "./br2-flows.mjs"; // SCENES=br2 = ฉากรอบแก้ R2
 import { SCENES as C6 } from "./c6-flows.mjs"; // SCENES=c6 = ฉากของ C6 เก็บงานฝั่งจอ
-const B = process.env.SCENES === "c6" ? C6 : process.env.SCENES === "br2" ? BR2 : process.env.SCENES === "br1" ? BR1 : B0; // SCENES=b = C5 ส่วน ข · โลกที่มี w.b ตอบด้วย answerB (รุ่นใหม่/รุ่นเก่าแบบเข้มงวด)
-const ISB = ["b", "br1", "br2", "c6"].includes(process.env.SCENES);
+import { SCENES as C13 } from "./c13-flows.mjs"; // SCENES=c13 = แถวสมาชิกบนจอลูกค้า
+const B = process.env.SCENES === "c13" ? C13 : process.env.SCENES === "c6" ? C6 : process.env.SCENES === "br2" ? BR2 : process.env.SCENES === "br1" ? BR1 : B0; // SCENES=b = C5 ส่วน ข · โลกที่มี w.b ตอบด้วย answerB (รุ่นใหม่/รุ่นเก่าแบบเข้มงวด)
+const ISB = ["b", "br1", "br2", "c6", "c13"].includes(process.env.SCENES);
 // SCENES=r1 = ฉากรอบ R1 เท่านั้น · SCENES=all = ทั้งสองชุด · ปริยาย = ชุด C5 เดิม
 const SCENES = ISB ? B : process.env.SCENES === "m" ? M : process.env.SCENES === "r2" ? R2 : process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : process.env.SCENES === "all2" ? [...C5, ...R1, ...R2] : C5;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = resolve(process.env.QC_OUT ?? join(HERE, process.env.SCENES === "c6" ? "../c6-shots" : ISB ? "../c5b-shots" : "../c5-shots"));
+const OUT = resolve(process.env.QC_OUT ?? join(HERE, process.env.SCENES === "c13" ? "../c13-shots" : process.env.SCENES === "c6" ? "../c6-shots" : ISB ? "../c5b-shots" : "../c5-shots"));
 const MOCK = join(HERE, "../mockups/png");
 const DIST = resolve(process.env.QC_DIST ?? "/tmp/crm-c5/dist");
 const PORT = Number(process.env.QC_PORT ?? 4796);
@@ -178,6 +179,7 @@ try {
       if (m === "OPTIONS") return void req.respond({ status: 204, headers: cors, body: "" });
       if (p === "/api/mobile/me") return j(200, { user: { id: "u1", email: "qc@example.com", name: "ธนา", phone: "0800000000" }, memberships: [{ tenantId: "t1", name: "SHARK DIVE", role: spec.role ?? "OWNER", logoUrl: null, businessType: null, branding: null }] });
       if (p === "/api/mobile/secretary/systems") return j(200, { items: spec.noSystems ? [] : [{ key: "s-crm1", kind: "system", code: "CRM", href: "/app/sys/crm1", label: spec.label ?? "ขายทริปและคอร์ส", badge: 0 }] });
+      if (p.startsWith("/api/mobile/v1/member/") && spec.memberApi) { const a = spec.memberApi(m, p.slice("/api/mobile/v1/member".length), req.headers()["x-shark-system"] ?? null, st); return a ? j(200, { data: a }) : j(404, { error: { code: "not_found" } }); } // จอของระบบสมาชิกที่ CRM เปิดไป (C13)
       if (!p.startsWith("/api/mobile/v1/crm")) return j(404, { error: { code: "not_found" } });
       const r = p.slice("/api/mobile/v1/crm".length), key = req.headers()["idempotency-key"] ?? null, line = `${m} ${r}${decodeURIComponent(u.search)}`;
       const b = m === "GET" ? null : JSON.parse(req.postData() ?? "null");

@@ -7,6 +7,7 @@ import { callContact, oneAtATime } from "./callStore";
 import { statusOf } from "./net";
 import { useCrmT } from "./strings";
 import { useFront } from "./useFront";
+import { memberHref, type MemberLink } from "./wire";
 
 export type CrmNav = ReturnType<typeof useNav>;
 export function useNav(sys: string | null) {
@@ -18,6 +19,11 @@ export function useNav(sys: string | null) {
       deal: (dealId: string) => router.push({ pathname: "/crm/n/d/[dealId]", params: { dealId, ...p } }),
       contact: (contactId: string) => router.push({ pathname: "/crm/n/c/[contactId]", params: { contactId, ...p } }),
       company: (companyId: string) => router.push({ pathname: "/crm/n/co/[companyId]", params: { companyId, ...p } }),
+      /** หน้าสมาชิกของระบบสมาชิก (นอกโซน CRM — ในแผงแท็บเล็ตก็เปิดเต็มจอ) */
+      member: (m: MemberLink) => {
+        const to = memberHref(m);
+        if (to) router.push(to);
+      },
       /** ค้นหาทั้งระบบ */
       search: () => router.push({ pathname: "/crm/n/search", params: p }),
       /** รายการสินค้าและเอกสารของดีล */

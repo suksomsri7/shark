@@ -268,6 +268,49 @@ export type ConsentChannel = { channel: string; label: string; granted: boolean 
 
 /** การรับ/ไม่รับข่าวสารครั้งล่าสุด */
 export type Marketing = { granted: boolean; source: string; at: string };
+export const TIER_COLORS = ["SLATE", "BLUE", "GREEN", "AMBER", "RED", "PURPLE"] as const;
+export type TierColor = (typeof TIER_COLORS)[number];
+/** สมาชิกที่ผูกกับลูกค้า (ระบบสมาชิก) · 🔴 ตัวเดียวที่บอกว่าแสดงแถวสมาชิกไหม (ไม่ใช่ consent.memberLinked) · null = ไม่ได้ผูก หรือคนเปิดไม่มีสิทธิ์ดูสมาชิก (เซิร์ฟเวอร์ไม่บอกว่าอันไหน) */
+export type MemberLink = {
+  customerId: string;
+  systemId: string | null;
+  memberCode: string | null;
+  name: string | null;
+  tierName: string | null;
+  /** ชื่อสีที่ร้านเลือกให้ระดับ (ชุดปิด · จอแปลงเป็นสีของธีมที่ format.ts tierDot) · ชื่ออื่น = null */
+  tierColor: TierColor | null;
+  /** null = ไม่รู้ (เซิร์ฟเวอร์รุ่นก่อนไม่ส่ง) ⇒ ไม่แสดงแต้ม · 0 = ไม่มีแต้ม หรือร้านไม่มีระบบแต้ม (แยกไม่ได้) */
+  points: number | null;
+  /** ACTIVE / SUSPENDED (ปิดหรือรวมแล้ว = missing) */
+  status: string | null;
+  phoneMasked: string | null;
+  /** ผูกไว้แต่ไม่พบในระบบสมาชิกแล้ว */
+  missing?: true;
+};
+const str = (x: unknown): string | null => (typeof x === "string" ? blank(x) : null);
+/** ค่าผิดชนิด = ถือว่าไม่มี · ไม่มีรหัสสมาชิกของระบบ = ไม่มีแถว · เซิร์ฟเวอร์รุ่นก่อนบอก "ไม่พบ" ด้วย systemId: null */
+export const memberOf = (x: unknown): MemberLink | null => {
+  if (!x || typeof x !== "object") return null;
+  const m = x as Record<string, unknown>;
+  const customerId = str(m.customerId);
+  if (!customerId) return null;
+  const systemId = str(m.systemId);
+  const color = str(m.tierColor);
+  return {
+    customerId,
+    systemId,
+    memberCode: str(m.memberCode),
+    name: str(m.name),
+    tierName: str(m.tierName),
+    tierColor: TIER_COLORS.find((k) => k === color) ?? null,
+    points: typeof m.points === "number" && Number.isFinite(m.points) ? m.points : null,
+    status: str(m.status),
+    phoneMasked: str(m.phoneMasked),
+    ...(m.missing === true || !systemId ? { missing: true as const } : {}),
+  };
+};
+/** หน้าสมาชิกในแอป · null = เปิดไม่ได้ */
+export const memberHref = (m: MemberLink) => (m.missing || !m.systemId ? null : { pathname: "/member/[customerId]" as const, params: { customerId: m.customerId, sys: m.systemId } });
 export type ApiContact360 = {
   contact: ApiPerson;
   owner: { id: string; name: string } | null;
@@ -275,10 +318,13 @@ export type ApiContact360 = {
   deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
   timeline: unknown[];
   consent: { /** C2b · null = ไม่เคยบันทึก */ marketing?: Marketing | null; memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: ConsentChannel[] };
+  /** รูปตรวจใน memberOf (ช่อง points tierColor status missing มากับ C13) */
+  member?: unknown;
   /** C2b */
   viewerCan?: unknown;
 };
 export type ContactFull = Person & {
+  member: MemberLink | null;
   companyId: string | null;
   deals: DealRow[];
   moves: string;
@@ -302,6 +348,7 @@ export const contactOf = (d: ApiContact360): ContactFull => {
   const p = personOf(d.contact);
   return {
     ...p,
+    member: memberOf(d.member),
     companyId: d.company?.id ?? d.contact.companyId ?? null,
     company: d.company?.name ?? p.company,
     ownerId: d.owner?.id ?? p.ownerId,

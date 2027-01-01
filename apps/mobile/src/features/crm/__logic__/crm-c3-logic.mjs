@@ -2085,4 +2085,45 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   ok("C6-4 the system menu opens the web pages that stay on the web (settings, reports, commissions, calendar, e-mail), each a real route");
 }
 
+// ═════════════════════════ C13 แถวสมาชิกบนจอลูกค้า ═════════════════════════
+{
+  const w = m.wire, full = { customerId: "cm1", systemId: "mem1", memberCode: "M-00421", name: "มานพ", tierName: "Gold", tierColor: "AMBER", points: 1250, status: "ACTIVE", phoneMasked: "081-xxx-5678" };
+  const c360 = (x) => w.contactOf({ contact: { id: "1", name: "ก" }, owner: null, company: null, deals: [], timeline: [], consent: { memberLinked: false, optOut: false, trackingOptOut: false, channels: [] }, ...x }).member;
+  assert.deepEqual(c360({ member: full }), full, "ครบทุกช่อง ไม่มีช่อง missing");
+  // ไม่ผูก / ไม่มีสิทธิ์ / คำตอบไม่มีช่อง / ไม่ใช่ก้อน = ไม่มีแถว
+  for (const x of [{}, { member: null }, { member: "x" }, { member: 5 }, { member: [] }, { member: {} }, { member: { ...full, customerId: " " } }, { member: { ...full, customerId: 7 } }]) assert.equal(c360(x), null, JSON.stringify(x));
+  // ค่าผิดชนิด = ถือว่าไม่มี
+  assert.deepEqual(w.memberOf({ customerId: "cm1", systemId: "mem1", memberCode: 42, name: {}, tierName: ["Gold"], tierColor: 0xffffff, points: "1250", status: true, phoneMasked: 81, missing: "yes" }), { customerId: "cm1", systemId: "mem1", memberCode: null, name: null, tierName: null, tierColor: null, points: null, status: null, phoneMasked: null });
+  for (const x of [NaN, Infinity, null, undefined, "0", true]) assert.equal(w.memberOf({ ...full, points: x }).points, null, String(x));
+  assert.equal(w.memberOf({ ...full, points: 0 }).points, 0, "0 แต้ม ≠ ไม่รู้");
+  ok("C13-1 the member block of contacts.get is read defensively: no block or a bad block = no row, a wrong type = that field is absent");
+  // สีของระดับ = ชื่อจากชุดปิด → ตัวแปรธีม · ชื่ออื่นทุกแบบ (รวมรหัสสี) = ไม่มีจุด
+  const C = { iconDim: "dim", navSys: { QUEUE: { fg: "q" }, CHAT: { fg: "ch" }, INVENTORY: { fg: "inv" }, HR: { fg: "hr" } }, status: { fail: "fail" } };
+  assert.deepEqual(w.TIER_COLORS.map((x) => m.format.tierDot(C, w.memberOf({ ...full, tierColor: x }).tierColor)), ["dim", "q", "ch", "inv", "fail", "hr"]);
+  const real = readFileSync(join(CRM, "../../../../../src/lib/modules/member/tiers.ts"), "utf8").match(/color: z\.enum\(\[([^\]]+)\]\)/)[1].split(",").map((x) => x.trim().replace(/"/g, "")); assert.deepEqual([...w.TIER_COLORS], real, "ชุดสีเดียวกับระบบสมาชิก");
+  for (const x of ["", "amber", "PINK", "#C9951A", "#fff", "constructor", "toString", null, undefined, 3, {}]) { const k = w.memberOf({ ...full, tierColor: x }).tierColor; assert.equal(k, null, String(x)); assert.equal(m.format.tierDot(C, k), null); }
+  ok("C13-2 the tier dot maps the six tier colour names to theme colours; any other value shows no dot");
+  // ไม่พบในระบบสมาชิก: รุ่นใหม่ส่ง missing · รุ่นก่อนส่ง systemId: null
+  for (const x of [{ ...full, missing: true }, { ...full, systemId: null }, { customerId: "cm1", systemId: null, memberCode: null, name: null, tierName: null, phoneMasked: null }]) { const g = w.memberOf(x); assert.equal(g.missing, true); assert.equal(w.memberHref(g), null); assert.deepEqual(m.format.memberText(g, "th"), { head: "ผูกสมาชิกแล้ว", sub: "ไม่พบในระบบสมาชิก", held: "" }); }
+  assert.equal("missing" in w.memberOf({ ...full, missing: false }), false);
+  assert.deepEqual(w.memberHref(w.memberOf(full)), { pathname: "/member/[customerId]", params: { customerId: "cm1", sys: "mem1" } });
+  assert.ok(existsSync(join(MOBILE, "app/(app)/member/[customerId].tsx")), "ปลายทางมีจริงในแอป");
+  uses("useNav.ts", "const to = memberHref(m);", "if (to) router.push(to);");
+  ok("C13-3 a member that is gone has no link; otherwise one tap opens /member/[customerId] with the member system");
+  // ข้อความ
+  const all = (o, l = "th") => m.format.memberText(w.memberOf({ ...full, ...o }), l), text = (o, l) => { const { held, ...x } = all(o, l); assert.equal(held, ""); return x; };
+  assert.equal(all({ status: "SUSPENDED" }).held, "ระงับ"); assert.equal(all({ status: "SUSPENDED" }, "en").held, "Suspended"); assert.equal(all({ status: "SUSPENDED" }).sub, "1,250 แต้ม · M-00421"); assert.equal(w.memberHref(w.memberOf({ ...full, status: "SUSPENDED" })).params.customerId, "cm1", "ระงับ = ยังเปิดหน้าสมาชิกได้"); assert.equal(all({ status: "SUSPENDED", missing: true }).held, "");
+  // consent.memberLinked ไม่เกี่ยวกับแถวนี้
+  assert.equal(c360({ consent: { memberLinked: true, optOut: false, trackingOptOut: false, channels: [] }, member: null }), null); assert.ok(!/memberLinked/.test(src("MemberRow.tsx") + src("ContactBody.tsx")));
+  assert.deepEqual(text({}), { head: "Gold", sub: "1,250 แต้ม · M-00421" }); assert.deepEqual(text({}, "en"), { head: "Gold", sub: "1,250 points · M-00421" });
+  assert.deepEqual(text({ points: undefined, tierColor: undefined, status: undefined }), { head: "Gold", sub: "M-00421" }, "เซิร์ฟเวอร์รุ่นก่อน = ไม่มีแต้ม");
+  assert.equal(text({ points: 0 }).sub, "0 แต้ม · M-00421"); assert.equal(text({ points: 1 }, "en").sub, "1 point · M-00421"); assert.equal(text({ points: 1234567 }, "en").sub, "1,234,567 points · M-00421"); assert.equal(text({ points: -1250 }).sub, "-1,250 แต้ม · M-00421");
+  assert.deepEqual(text({ tierName: null, memberCode: null }), { head: "ยังไม่มีระดับ", sub: "1,250 แต้ม" }); assert.equal(text({ tierName: null, points: null, memberCode: null }, "en").sub, "");
+  // จอ: แถวแรกของการ์ดเดิม · ไม่มีสมาชิก = แถวเบอร์เป็นแถวแรกตามเดิม · ไม่ฝังค่าสี · ไม่ใช้กล่องของเครื่อง
+  uses("ContactBody.tsx", "{p.member ? <MemberRow member={p.member} onOpen={nav.member} /> : null}", 'first={!p.member} testID="crm.contact.phone"');
+  const row = src("MemberRow.tsx"); assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(|Alert/i.test(row)); assert.equal(row.split('testID="crm.contact.member"').length, 3); assert.equal(row.split("accessibilityLabel={label}").length, 3);
+  for (const l of ["th", "en"]) for (const k of ["member", "memberPoints", "memberPoint", "memberNoTier", "memberHeld", "memberLinked", "memberGone", "memberOpen"]) assert.ok(tr(l)(k) && !/shark|pipeline/i.test(tr(l)(k)), `${l} ${k}`);
+  ok("C13-4 the row says tier, points and code in Thai and English; an older server shows no points; the phone row stays first without a member");
+}
+
 console.log(n, "groups passed");

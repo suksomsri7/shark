@@ -78,6 +78,15 @@ export const th4 = {
   clashNoRead: "มีการแก้ไปก่อนแล้ว และยังโหลดค่าล่าสุดไม่ได้ ตรวจดูก่อนกดอีกครั้ง",
   leadChanged: "มีคนเปลี่ยนสถานะไปก่อนแล้ว ตอนนี้เป็น “{now}” จึงไม่ได้เปลี่ยนให้ ถ้ายังต้องการ เลือกอีกครั้ง",
   consentChanged: "{label}: มีการบันทึกไปก่อนแล้ว ตอนนี้แสดงค่าล่าสุด ถ้าไม่ตรงให้เลือกอีกครั้ง",
+  // ── แถวสมาชิกบนจอลูกค้า ──
+  member: "สมาชิก",
+  memberPoints: "{n} แต้ม",
+  memberPoint: "{n} แต้ม",
+  memberNoTier: "ยังไม่มีระดับ",
+  memberHeld: "ระงับ",
+  memberLinked: "ผูกสมาชิกแล้ว",
+  memberGone: "ไม่พบในระบบสมาชิก",
+  memberOpen: "เปิดหน้าสมาชิก",
   cannotLines: "คุณยังไม่มีสิทธิ์แก้รายการสินค้า ให้ผู้จัดการเปิดสิทธิ์ก่อน",
 };
 export const en4: Record<keyof typeof th4, string> = {
@@ -151,5 +160,13 @@ export const en4: Record<keyof typeof th4, string> = {
   clashNoRead: "This was changed first, and the latest value could not be loaded. Check before trying again.",
   leadChanged: "Someone changed the status first. It is now “{now}”, so yours was not applied. Choose again if you still want to change it.",
   consentChanged: "{label}: something was recorded first. The latest is shown now. Choose again if it is wrong.",
+  member: "Member",
+  memberPoints: "{n} points",
+  memberPoint: "{n} point",
+  memberNoTier: "No tier yet",
+  memberHeld: "Suspended",
+  memberLinked: "Linked to a member",
+  memberGone: "Not found in the member system",
+  memberOpen: "Opens the member page",
   cannotLines: "You do not have permission to edit items. Ask your manager.",
 };
