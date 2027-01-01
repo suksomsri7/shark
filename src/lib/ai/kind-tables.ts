@@ -230,7 +230,7 @@ export const PLAN_FIELDS: Readonly<Record<string, readonly string[]>> = {
   clinic_create_patient: ["unitName", "name", "phone", "allergies"],
   rental_create_booking: ["unitName", "assetName", "customerName", "customerPhone", "startDate", "endDate"],
   restaurant_close_bill: ["unitName", "tableName", "payMethod"],
-  pos_create_sale: ["unitName", "lines", "payType", "memberId"],
+  pos_create_sale: ["unitName", "lines", "payType", "memberId", "memberCode"], // memberCode = ตัวระบุที่เครื่องมือแปลงเป็น memberId ตอนเสนอ (ไม่ถูกเก็บ)
   shop_confirm_order: ["unitName", "orderCode"],
   shop_refund_order: ["unitName", "orderCode"],
   school_mark_paid: ["unitName", "studentName", "studentPhone", "courseName", "className"],

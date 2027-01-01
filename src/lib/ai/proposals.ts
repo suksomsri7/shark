@@ -41,7 +41,7 @@ import * as restaurantSvc from "@/lib/modules/restaurant/order";
 import * as accountFacade from "@/lib/modules/account";
 import * as automationSvc from "@/lib/automation/service";
 import { AUTOMATION_EVENTS, eventLabel } from "@/lib/automation/labels";
-import { createSystemAutoLink } from "@/lib/modules/system/service";
+import { createSystemAutoLink, systemForUnit } from "@/lib/modules/system/service";
 import type { ConvCtx } from "./conversation-owner";
 import { CHAT_SEND_SENDER_NAME, chatSendBodyMax, chatSendClientMessageId, chatSendSignature } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
@@ -1125,8 +1125,10 @@ async function dispatch(
     // SEC S3a.1-R2 ▸ R-Z42 (F2): ผูกสมาชิก (ตรวจซ้ำตอนลงมือว่าเป็นสมาชิกของร้านนี้) ⇒ สะพานสมาชิกคิดแต้มตามอัตราร้านเมื่อบิล PAID ◂
     const wantMember = typeof p.memberId === "string" ? p.memberId.trim() : "";
     const member = wantMember ? await saleMemberRow(tenantId, wantMember) : null;
-    const unusable = wantMember ? saleMemberProblem(member) : null; // AIGAP2 ▸ ถูกรวม/ปิด/พักใช้ = ไม่เปิดบิล (กติกาหน้าขาย) ◂
+    const unusable = wantMember ? await saleMemberProblem(tenantId, unit.id, member) : null; // AIGAP2 ▸ ถูกรวม/ปิด/พักใช้/คนละระบบสมาชิก = ไม่เปิดบิล (กติกาหน้าขาย) ◂
     if (unusable) throw new Error(`${unusable} — สั่งใหม่โดยค้นสมาชิกอีกครั้ง`);
+    // สะพานสมาชิกให้แต้มเฉพาะสาขาที่เชื่อมระบบแต้ม (member-bridges.ts earnForSale) · 🔴 อ่านก่อนเปิดบิล: หลัง createSale เงินลงแล้ว อะไรที่โยนตรงนั้นทำให้ใบเป็น FAILED แล้วคนสั่งซ้ำได้บิลที่สอง
+    const points = member ? ((await systemForUnit(tenantId, unit.id, "POINT")) ? "แต้มคิดตามอัตราของร้าน" : "สาขานี้ไม่ได้เชื่อมระบบแต้ม บิลนี้จึงไม่ได้แต้ม") : "";
     await posSvc.createSale({
       tenantId,
       unitId: unit.id,
@@ -1139,7 +1141,7 @@ async function dispatch(
       ...(member ? { memberId: member.id } : {}),
     });
     const baht = (grand / 100).toLocaleString("th-TH");
-    return `เปิดบิลขาย ${baht} บาท ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${maskName(member.name?.trim() || "สมาชิก")} (แต้มคิดตามอัตราของร้าน)` : ""}`;
+    return `เปิดบิลขาย ${baht} บาท ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${maskName(member.name?.trim() || "สมาชิก")} (${points})` : ""}`;
   }
 
   if (kind === "booking_create_appointment") {
@@ -1550,12 +1552,7 @@ async function dispatch(
   if (kind === "restaurant_close_bill") {
     const p = payload as RestaurantCloseBillPayload;
     const unit = await confirmerUnit(tenantId, m, kind, payload); // AIGAP2 ◂
-    // POS P2.14 ▸ LEG-3 มติ 1: สาขาที่ผูก POS ⇒ ผู้ช่วยปิดบิลทางเดิมไม่ได้ (POS_LINKED — ทางเดิมไม่มีล็อกโต๊ะ/แผนแยกบิลของ POS · ปิดบิลที่ POS › โต๊ะ) ·
-    //   ค้นไม่ได้ = ปฏิเสธ (fail-closed · ทางเงิน) · สาขาไม่ผูก POS = ทางเดิม
-    if (await (await import("@/lib/modules/pos/legacy-door")).posLinkedLegacyDoor(tenantId, unit.id, { write: true }))
-      throw new Error("POS_LINKED: สาขานี้ใช้ POS แล้ว — ปิดบิลโต๊ะที่ POS › โต๊ะ (ผู้ช่วยปิดบิลทางหน้าร้านอาหารเดิมไม่ได้)");
-    // ◂
-    const { table, session, itemIds } = await tableTarget(tenantId, unit.id, payload); // AIGAP2 ▸ โต๊ะ + รอบบิล + ยอดที่ตรึงตอนเสนอ ◂
+    const { table, session, itemIds } = await tableTarget(tenantId, unit.id, payload); // AIGAP2 ▸ สาขาผูก POS = ปฏิเสธ (POS_LINKED) · โต๊ะ + รอบบิล + ยอดที่ตรึงตอนเสนอ ◂
     // conservative: ปิดด้วยวิธีที่ระบุ (ค่าเริ่มต้นเงินสด) ยอดตามบิลทั้งหมดที่ค้าง · checkout กันเบิ้ลด้วย idempotencyKey ในตัว
     let payMethod: "CASH" | "TRANSFER" | "PROMPTPAY" = "CASH";
     if (p.payMethod === "TRANSFER") payMethod = "TRANSFER";
@@ -2076,10 +2073,19 @@ export async function rewardTarget(tenantId: string, systemId: string, p: Record
   return hits[0]!;
 }
 
-/** AIGAP2 ▸ สมาชิกที่จะผูกกับบิลขาย + เหตุที่ผูกไม่ได้ (null = ผูกได้) — กติกาเดียวกับหน้าขาย (pos/register-member.ts registerMemberGate): MERGED/CLOSED = ไม่พบ · SUSPENDED = ถูกระงับ ◂ */
+/**
+ * AIGAP2 ▸ สมาชิกที่จะผูกกับบิลขาย + เหตุที่ผูกไม่ได้ (null = ผูกได้) — กติกาเดียวกับหน้าขาย (pos/register-member.ts registerMemberGate):
+ *   MERGED/CLOSED = ไม่พบ · SUSPENDED = ถูกระงับ · ต้องอยู่ในระบบสมาชิกที่เชื่อมกับสาขาของบิล (คนละระบบ = สะพานสมาชิกไม่ให้แต้ม) ·
+ *   `unitId` ว่าง = ใบที่ยังไม่ได้เลือกสาขา (กดไม่ผ่านอยู่แล้ว) ◂
+ */
 export const saleMemberRow = (tenantId: string, id: string) => prisma.customer.findFirst({ where: { id, tenantId }, select: { id: true, name: true, memberSystemId: true, status: true } });
-export function saleMemberProblem(row: { status: string } | null): string | null {
+export async function saleMemberProblem(tenantId: string, unitId: string | undefined, row: { status: string; memberSystemId: string | null } | null): Promise<string | null> {
   if (!row || row.status === "MERGED" || row.status === "CLOSED") return "ไม่พบสมาชิกที่จะผูกกับบิลนี้ในร้าน (อาจถูกรวมกับคนอื่นหรือปิดบัญชีไปแล้ว)";
+  if (unitId) {
+    const systemId = await systemForUnit(tenantId, unitId, "MEMBER");
+    if (!systemId) return "สาขานี้ยังไม่ได้เชื่อมระบบสมาชิก จึงผูกสมาชิกกับบิลไม่ได้ (เชื่อมได้ที่ ตั้งค่า › สาขาและการเชื่อมระบบ)";
+    if (row.memberSystemId !== systemId) return "สมาชิกคนนี้ไม่ได้อยู่ในระบบสมาชิกที่เชื่อมกับสาขานี้ จึงผูกกับบิลไม่ได้";
+  }
   return row.status === "SUSPENDED" ? "สมาชิกคนนี้ถูกระงับอยู่ ผูกกับบิลไม่ได้" : null;
 }
 
@@ -2087,10 +2093,13 @@ export function saleMemberProblem(row: { status: string } | null): string | null
  * AIGAP2 ▸ โต๊ะที่จะปิดบิล — ตัวเลือกเดียวของเครื่องมือ (ตอนเสนอ) ด่านก่อนจองใบ และ dispatch
  * - ตรึงแล้ว (`tableId` `sessionId` `totalSatang` — เซิร์ฟเวอร์ตั้งตอนเสนอ): โต๊ะเดิม รอบบิลเดิมที่ยังเปิด และยอดเท่าการ์ด ไม่งั้น = ให้สั่งใหม่
  *   (ลูกค้าชุดใหม่นั่งโต๊ะเดิม · สั่งเพิ่มหลังเสนอ — ปิดไปเลย = เก็บเงินผิดชุด/ผิดยอดจากที่คนกดเห็น)
- * - ไม่ตรึง (ตอนเสนอ): ชื่อตรงตัวก่อน ("A1" ต้องไม่กลายเป็น "A10" เมื่อมี A1) · ตรงบางส่วนหลายโต๊ะ = ถาม · ต้องมีบิลค้าง ◂
+ * - ไม่ตรึง (ตอนเสนอ): ชื่อตรงตัวก่อน ("A1" ต้องไม่กลายเป็น "A10" เมื่อมี A1) · ตรงบางส่วนหลายโต๊ะ = ถาม · ต้องมีบิลค้าง
+ * - POS P2.14 ▸ LEG-3 มติ 1: สาขาที่ผูก POS ⇒ ผู้ช่วยปิดบิลทางเดิมไม่ได้ (POS_LINKED — ทางเดิมไม่มีล็อกโต๊ะ/แผนแยกบิลของ POS) · ค้นไม่ได้ = ปฏิเสธ (fail-closed · ทางเงิน) ◂
  */
 export async function tableTarget(tenantId: string, unitId: string, p: Record<string, unknown>): Promise<{ table: { id: string; name: string }; session: { id: string }; totalSatang: number; itemIds: string[] }> {
   const baht = (v: unknown) => (Number(v) / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 });
+  if (await (await import("@/lib/modules/pos/legacy-door")).posLinkedLegacyDoor(tenantId, unitId, { write: true }))
+    throw new UnitNotChosen("POS_LINKED: สาขานี้ใช้ POS แล้ว — ปิดบิลโต๊ะที่ POS › โต๊ะ (ผู้ช่วยปิดบิลทางหน้าร้านอาหารเดิมไม่ได้)");
   const tables = await prisma.restaurantTable.findMany({ where: { tenantId, unitId, status: "ACTIVE" }, select: { id: true, name: true }, orderBy: { name: "asc" } });
   const want = String(p.tableName ?? "").trim();
   const pinned = typeof p.tableId === "string" && p.tableId !== "";
@@ -2338,7 +2347,7 @@ export async function branchGateNote(tenantId: string, m: MembershipCtx, kind: s
       if (kind === "school_enroll") await enrollTarget(tenantId, unit.id, p); // คอร์ส/รอบ/ราคายังเป็นอย่างที่การ์ดแสดง
       if (kind === "restaurant_close_bill" && p.tableId) await tableTarget(tenantId, unit.id, p); // โต๊ะ/รอบบิล/ยอดยังเป็นอย่างที่การ์ดแสดง
       if (kind === "pos_create_sale" && typeof p.memberId === "string" && p.memberId.trim()) {
-        const unusable = saleMemberProblem(await saleMemberRow(tenantId, p.memberId.trim()));
+        const unusable = await saleMemberProblem(tenantId, unit.id, await saleMemberRow(tenantId, p.memberId.trim()));
         if (unusable) return `${unusable} — ให้สั่งใหม่โดยค้นสมาชิกอีกครั้ง`;
       }
     }
