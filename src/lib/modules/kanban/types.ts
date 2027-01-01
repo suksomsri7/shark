@@ -24,6 +24,8 @@ export type KanbanCtx = {
    * แยกออกได้ว่า "ระบบทำให้" (actorUserId = null) เพราะกฎใบไหน ไม่ใช่แค่ "ไม่รู้ว่าใครทำ"
    */
   automation?: { ruleId: string };
+  /** K3y — กฎนี้ทำงานเพราะใบลูกของงานซ้ำเพิ่งเกิดตอนกลางคืน (`automation.ts` `waitUntil`) — ประวัติที่เขียนได้ `data.atBirth` */
+  atBirth?: true;
 };
 
 /**

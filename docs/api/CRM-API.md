@@ -390,7 +390,7 @@ Body:
 | --- | --- | --- | --- | --- |
 | `companies.list` | `GET /companies` | read | `crm.company.read` | List the companies this key can see, with filters and cursor paging. Each item carries seen: the people, open deals and open value that this caller can see (openDealCount and wonValueSatang on the item are the shop-wide cache). archivedOnly=true lists only archived companies. |
 | `companies.duplicates.list` | `GET /companies/duplicates` | read | `crm.company.merge` | Pairs of companies that look like the same business (tax id, e-mail domain or name). |
-| `companies.get` | `GET /companies/{id}` | read | `crm.company.read` | One company in full: details, contacts and their roles, deals, documents, custom fields and timeline. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). |
+| `companies.get` | `GET /companies/{id}` | read | `crm.company.read` | One company in full: details, contacts and their roles, deals, documents and timeline. Custom field values are not in the answer. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). |
 | `companies.create` | `POST /companies` | write | `crm.company.create` | Create a company. The same tax id as an existing company creates nothing and returns that company (created: false, duplicateOf). Without a tax id, a company with the same e-mail domain or a very similar name does not stop the creation: created: true with candidates (id, name, reason; only companies the caller can see). Send force: false to look first: when there are candidates nothing is saved and the answer is created: false with companyId null. That is a similar-name warning, not a duplicate guard: requests sent at the same time, or a similar company the caller cannot see, can still end in two companies. A same-tax-id company the caller cannot see is refused (409 duplicate) without any detail of it. |
 | `companies.update` | `PATCH /companies/{id}` | write | `crm.company.update` | Change a company's details or custom fields. A tax id that belongs to another company fails with 409. |
 | `companies.setOwner` | `PUT /companies/{id}/owner` | write | `crm.company.update` | Give the company to another owner (a user of this shop), or null for no owner. |
@@ -433,7 +433,7 @@ Query:
 
 #### `GET /companies/{id}` — companies.get
 
-One company in full: details, contacts and their roles, deals, documents, custom fields and timeline. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). (บริษัท 360) AI tool: `crm_company_360`.
+One company in full: details, contacts and their roles, deals, documents and timeline. Custom field values are not in the answer. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). (บริษัท 360) AI tool: `crm_company_360`.
 
 #### `POST /companies` — companies.create
 
@@ -561,7 +561,7 @@ Body:
 | `deals.board` | `GET /deals/board` | read | `crm.deal.read` | The pipeline board: one column per stage with count, total and weighted value, and the newest 60 deal cards. totals has the open deals and the deals won this month (Thai calendar), with the same filters and visibility. For the rest of a column: GET /deals?pipelineId=&stage=&sort=-stageEnteredAt&cursor=<column nextCursor>. |
 | `deals.forecast` | `GET /deals/forecast` | read | `crm.report.view` | Forecast of open deals grouped by expected close month, owner or team, with weighted value. |
 | `pipelines.list` | `GET /pipelines` | read | `crm.deal.read` | The pipelines of this CRM system with their stages (id, name, kind, probability, requirements) and open deal counts. |
-| `deals.get` | `GET /deals/{id}` | read | `crm.deal.read` | One deal in full: stage and history, lines, documents, contacts, custom fields, timeline and linked task cards. |
+| `deals.get` | `GET /deals/{id}` | read | `crm.deal.read` | One deal in full: stage and history, lines, documents, contact, collaborators, timeline and linked task cards. Custom field values are not in the answer. |
 | `deals.create` | `POST /deals` | write | `crm.deal.create` | Open a deal for a contact in a pipeline (first stage unless stageId is given). Value above 20,000,000 baht is refused. |
 | `deals.update` | `PATCH /deals/{id}` | write | `crm.deal.update` | Change a deal's title, value, expected close date, probability, tags, next step, forecast category or custom fields. |
 | `deals.move` | `PUT /deals/{id}/stage` | write | `crm.deal.move` | Move a deal to another stage of its pipeline. Missing stage requirements fail with 409 stage_requirements; a lost stage takes lostReasonId. |
@@ -646,7 +646,7 @@ Query:
 
 #### `GET /deals/{id}` — deals.get
 
-One deal in full: stage and history, lines, documents, contacts, custom fields, timeline and linked task cards. (ดีล 360) AI tool: `crm_deal_360`.
+One deal in full: stage and history, lines, documents, contact, collaborators, timeline and linked task cards. Custom field values are not in the answer. (ดีล 360) AI tool: `crm_deal_360`.
 
 #### `POST /deals` — deals.create
 

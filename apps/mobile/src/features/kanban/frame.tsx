@@ -35,12 +35,12 @@ export function Blocked({ screen, sys, why, no, missing }: { screen: string; sys
   );
 }
 
-export function KbFrame({ screen, title, sys, onBack, header, bar, onCloseBar, fab = null, children }: { screen: "rules" | "reports"; title: string; sys: string; onBack: () => void; header?: ReactNode; bar: Bar | null; onCloseBar: () => void; /** ปุ่ม + มุมล่างขวา (แถบข้อความขยับขึ้นพ้นปุ่ม) */ fab?: ReactNode; children: ReactNode }) {
+export function KbFrame({ screen, title, sys, onBack, header, bar, onCloseBar, right, fab = null, children }: { screen: "rules" | "reports"; title: string; sys: string; onBack: () => void; header?: ReactNode; bar: Bar | null; onCloseBar: () => void; /** ปุ่มขวาของหัวจอ */ right?: ReactNode; /** ปุ่ม + มุมล่างขวา (แถบข้อความขยับขึ้นพ้นปุ่ม) */ fab?: ReactNode; children: ReactNode }) {
   const wide = useWideScreen();
   return (
     <AiryScreen testID={`kanban.${screen}`} topBar={wide ? <SecTopBar zone="systems" activePath={`/app/sys/${sys}`} showPlus={false} /> : undefined}>
       <View style={[styles.root, wide && styles.center]}>
-        <KbTopBar screen={screen} title={title} wide={wide} onBack={onBack} />
+        <KbTopBar screen={screen} title={title} wide={wide} onBack={onBack} right={right} />
         {header}
         {children}
         <UndoBar screen={screen} bar={bar} canUndo={false} onUndo={() => {}} onClose={onCloseBar} wide={false} bottom={fab ? TOAST_BOTTOM : CTA_BOTTOM} />

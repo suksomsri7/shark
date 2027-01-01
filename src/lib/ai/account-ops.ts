@@ -535,6 +535,11 @@ export function accountKindAccess(): Record<string, { module: string; action: st
 }
 
 /** kind ที่ต้องยืนยัน 2 ชั้น = op ชนิด `danger` ทุกตัวที่เปิดเป็น tool */
+/** ชนิดงานบัญชี → หมวดงานที่กลับไม่ได้ของรั้ว (เฉพาะคำสั่งที่มีหมวดประจำตัว) — kind-tables ใช้เลือกข้อความยืนยัน */
+export function accountFenceCategories(): Record<string, string> {
+  return Object.fromEntries(accountToolOps().flatMap((o) => { const c = irreversibleCategoryOf(o); return c ? [[accountKindOf(o.id), c]] : []; }));
+}
+
 export function accountDestructiveKinds(): string[] {
   return accountToolOps().filter((o) => o.kind === "danger").map((o) => accountKindOf(o.id));
 }
