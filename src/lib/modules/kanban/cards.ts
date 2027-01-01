@@ -9,7 +9,7 @@ import { KanbanNotFoundError } from "./access";
 import { emitOutbox } from "@/lib/core/outbox";
 // K3.5 — "ร้านนี้ใช้ผู้ช่วย AI ได้ไหม" (อ่าน env ล้วน ไม่แตะ DB) — ดู `ai.ts` สำหรับตัวเรียกจริง
 import { resolveProvider } from "@/lib/ai/provider";
-import { logActivity } from "./activity-log";
+import { birthMark, logActivity } from "./activity-log";
 import { listAttachments } from "./attachments";
 import { getCardChecklists } from "./checklists";
 import { prisma } from "./db";
@@ -179,12 +179,12 @@ export async function setCardAssignees(
  * เพิ่ม/เอาออกผู้รับผิดชอบโดยไม่แตะคนอื่น (K3b) — ทั้งคำสั่งอยู่ในธุรกรรมเดียว · ผู้เรียกตรวจบทบาทบอร์ดเอง (เท่า `setCardAssignees`)
  * ตรวจเฉพาะคนที่ขอเพิ่ม: คนที่ออกจากร้านแล้วแต่ยังค้างบนการ์ดไม่ทำให้คำสั่งล้ม และเอาออกได้
  */
-export function changeCardAssignees(ctx: KanbanCtx, cardId: string, change: ListChange) {
+export function changeCardAssignees(ctx: KanbanCtx, cardId: string, change: ListChange, opts?: { notify?: boolean }) {
   return changeAssignees(ctx, cardId, [...new Set(change.add ?? [])], (now) => {
     const next = applyListChange(now, change);
     if (next.length > now.length && next.length > KANBAN_LIMITS.assigneesPerCard) throw new Error(`การ์ด 1 ใบมีผู้รับผิดชอบได้ไม่เกิน ${KANBAN_LIMITS.assigneesPerCard} คน — เอาคนอื่นออกก่อน`);
     return next;
-  });
+  }, opts);
 }
 
 /** ผู้รับผิดชอบของการ์ด (เรียงตามเวลาที่ถูกมอบหมาย — คนแรก = เจ้าของช่องเดิม) */
@@ -250,7 +250,7 @@ async function logAssigneeChange(
     await logActivity(tx, { ...base, type: "CARD_ASSIGNED", data: { userIds: change.added, ...(onCreate ? { onCreate: true } : {}) } });
   }
   if (change.removed.length > 0) {
-    await logActivity(tx, { ...base, type: "CARD_UNASSIGNED", data: { userIds: change.removed } });
+    await logActivity(tx, { ...base, type: "CARD_UNASSIGNED", data: { userIds: change.removed, ...birthMark(ctx) } });
   }
 }
 
@@ -744,6 +744,7 @@ export async function archiveCard(ctx: KanbanCtx, cardId: string, opts: { /** na
       cardId,
       actorUserId: ctx.actorUserId ?? null,
       type: "CARD_ARCHIVED",
+      data: birthMark(ctx),
     });
     const row = await tx.kanbanCard.findFirstOrThrow({ where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
     // K1.15 — เหตุการณ์ `kanban.card.archived` ใน tx เดียวกับการเก็บ · คีย์กันซ้ำผูกเวลาที่เก็บ

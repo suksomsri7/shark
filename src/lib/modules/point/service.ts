@@ -10,6 +10,7 @@ import { MemberNotFoundError } from "@/lib/modules/member/errors";
 import { lockMemberSettings } from "@/lib/modules/member/settings-lock";
 import { mayHandleValue } from "@/lib/modules/member/visibility";
 import { ciEquals, likeEscape } from "@/lib/core/ci-equals"; // AIGAP2 ◂
+import { shownStaffName } from "@/lib/core/staff-name";
 import {
   addMonths,
   applyDelta,
@@ -442,6 +443,13 @@ export type CustomerLedgerRow = {
 };
 
 /**
+ * เหตุผลที่ระบบเขียนเอง (`purchase.ts` requestReason) ฝังชื่อผู้ขอไว้ — แถวก่อน 1 ม.ค. 2570 เก็บชื่อที่เป็นอีเมล/เบอร์ตามจริง
+ * ผู้อ่านทางนี้คือคีย์ API และตัวลูกค้าเอง (สำเนาข้อมูล) ⇒ ปิดตอนอ่าน · ข้อความที่คนพิมพ์เองไม่ถูกแตะ
+ */
+const withoutRequesterContact = (reason: string | null): string | null =>
+  reason?.replace(/^(แต้มจากยอดซื้อ [\s\S]*? — ผู้ขอ: )([\s\S]*?)(?= — |$)/u, (_, head: string, name: string) => head + shownStaffName(name, "ไม่ทราบชื่อ")) ?? null;
+
+/**
  * รายการแต้มทั้งหมดของสมาชิก 1 คน (M1.7 — คำขอ "ขอสำเนาข้อมูลของฉัน" ตาม PDPA)
  * resolve ระบบแต้มด้วยกติกาเดียวกับ `getCustomerPoints` (ระบบ POINT ที่ผูกสาขาเดียวกับระบบสมาชิก)
  * ⇒ ไม่มีใครนอกโมดูลแต้มต้องรู้จักตาราง `PointLedger` เอง (fitness F2 · พิมพ์เขียว §5.11)
@@ -474,7 +482,7 @@ export async function listCustomerLedger(
     unitId: r.unitId,
     delta: r.delta,
     type: r.type,
-    reason: r.reason,
+    reason: withoutRequesterContact(r.reason),
     refType: r.refType,
     refId: r.refId,
     createdAt: r.createdAt,

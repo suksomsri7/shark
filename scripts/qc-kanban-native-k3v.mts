@@ -11,11 +11,16 @@ accEnv.loadQcEnv();
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 // ไม่มีอะไรออกนอกเครื่อง: อีเมล/push/เว็บฮุคถูกดักทั้งหมด
+/** นาฬิกาของข้อสอบ: push หนึ่งครั้งกินเวลา `pushMs` โดยไม่ต้องรอจริง (เฉพาะ `Date.now` ซึ่งตัวกวาดใช้ดูเพดานเวลา) ⇒ ไม่ขึ้นกับความเร็วฐาน */
+let pushMs = 0;
+let skew = 0;
+const clockNow = Date.now.bind(Date);
+Date.now = () => clockNow() + skew;
 const pushed: { to: string; text: string }[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (url: unknown, o?: { body?: unknown }) => {
   const u = String(url instanceof Request ? url.url : url);
-  if (u.startsWith("https://exp.host/")) { const b = JSON.parse(String(o?.body)) as Any[]; for (const x of b) pushed.push({ to: x.to, text: JSON.stringify(x) }); return new Response(JSON.stringify({ data: b.map(() => ({ status: "ok" })) }), { status: 200 }); }
+  if (u.startsWith("https://exp.host/")) { skew += pushMs; const b = JSON.parse(String(o?.body)) as Any[]; for (const x of b) pushed.push({ to: x.to, text: JSON.stringify(x) }); return new Response(JSON.stringify({ data: b.map(() => ({ status: "ok" })) }), { status: 200 }); }
   if (u.startsWith("https://api.resend.com/")) return new Response("{}", { status: 200 });
   return realFetch(url as Any, o as Any);
 }) as typeof fetch;
@@ -302,6 +307,48 @@ try {
     chk("NK3V-6.3", "คนที่เปิดได้แค่ใบสะท้อน: ได้ใบเตือนของใบสะท้อนแล้วไม่ได้ใบมอบหมายซ้ำอีกใบ", same(m8, ["เตือน vw"]) && same(m9, m8), [m8, m9]);
     const old = await born(B, A, "17:00", null, ["owner"]); await P.appNotification.create({ data: { tenantId: T, recipientUserId: uid.owner, title: SOON, body: `x · /app/sys/${SYS}/kanban/b/${B.id}?card=${old}`, createdAt: new Date(BORN.getTime() - DAY) } }); await tick(8, [old]);
     chk("NK3V-6.4", "ใบเตือนที่ลงเวลาก่อนการ์ดเกิดไม่นับ (ค้นเฉพาะช่วงหลังการ์ดเกิด ไม่ใช่ทั้งประวัติ)", same(await list(old), ["มอบ owner", "เตือน owner"].sort()), await list(old), "MAJOR");
+  });
+
+  // ═══ 7 ใบเช้าไม่ซ้ำ ไม่หาย ไม่ลากเวลา (K3y R1 · M1 M2 N1) ═══
+  await section("7", "ใบมอบหมายตอนเช้า: คำตอบหาย · เพิ่มกลับแล้วเลิกทำ · push ช้า", async () => {
+    const B = await mkBoard("แปด", A, { adm: "ADMIN", ed: "EDITOR" }); const mk = (people = ["owner", "ed"]) => born(B, A, "17:00", null, people); const tick = (h: number, ids: string[]) => rem.sweepDueSoonReminders(new Date(at("00:00").getTime() + h * HOUR + 1500), { cardIds: ids }); const mine = async (id: string) => (await slipsOf([id])).filter((s) => s.title === ASSIGN).map((s) => nameOf(s.recipientUserId)).sort(); const pushesOf = (id: string) => pushed.filter((x) => x.text.includes(`card=${id}`)).map((x) => x.to.slice(0, -1).split("-").at(-1)).sort();
+    for (const n of ["owner", "adm", "ed", "vw"]) await P.pushDevice.upsert({ where: { expoToken: `ExponentPushToken[${TAG}-${n}]` }, create: { userId: uid[n], tenantId: T, expoToken: `ExponentPushToken[${TAG}-${n}]`, platform: "ios" }, update: {} });
+    const lost = async (id: string, times: number, run: () => Promise<unknown>) => { const o = P.appNotification; const was = o.create; let left = times; o.create = async (x: Any) => { let row: Any, err: unknown; try { row = await was.call(o, x); } catch (e) { err = e; } if (x?.data?.body?.includes(id) && left-- > 0) throw new TypeError("คำตอบหาย"); if (err) throw err; return row; }; try { await run(); } finally { o.create = was; } return left <= 0; };
+    const a = await mk(), b = await mk(); pushed.length = 0; const hitA = await lost(a, 1, () => tick(8, [a])); await tick(9, [a]); const hitB = await lost(b, 4, () => tick(8, [b])); await tick(9, [b]); await tick(10, [b]);
+    chk("NK3V-7.1", "เขียนใบแล้วคำตอบหาย (ครั้งเดียว · ทุกครั้งในรอบ): คนละใบเดียว ไม่ซ้ำ ไม่หาย และ push คนละครั้ง", hitA && hitB && same(await mine(a), ["ed", "owner"]) && same(await mine(b), ["ed", "owner"]) && same(pushesOf(a), ["ed", "owner"]) && same(pushesOf(b), ["ed", "owner"]), [hitA, hitB, await mine(a), await mine(b), pushesOf(a), pushesOf(b)]);
+    const z = await mk(); pushed.length = 0; { const o = P.kanbanDigestSent; const was = o.createMany; let left = 1; o.createMany = async (x: Any) => { const r = await was.call(o, x); if (x?.data?.some?.((y: Any) => y.periodKey === watch.assignKey(z) && y.userId === uid.ed) && left-- > 0) throw new TypeError("คำตอบหาย"); return r; }; try { await tick(8, [z]); } finally { o.createMany = was; } } await tick(9, [z]);
+    chk("NK3V-7.4", "จองหลักฐานสำเร็จแต่คำตอบหาย: คนนั้นไม่ถูกนับว่าได้แล้ว ยังได้ใบเดียว push เดียว", same(await mine(z), ["ed", "owner"]) && same(pushesOf(z), ["ed", "owner"]), [await mine(z), pushesOf(z)]);
+    const bulk = async (id: string, body: Any) => (await go("adm")("POST", `/boards/${B.id}/cards/bulk`, { cardIds: [id], ...body })).data.undoToken as string; const undo = async (token: string) => { const r = await go("adm")("POST", "/undo", { token }); if (r.data?.restored !== 1) throw new Error(`undo ${r.status} ${r.text.slice(0, 200)}`); };
+    const c = await mk(), d = await mk(); const got = await clock([c, d], { 5: async () => { const t1 = await bulk(c, { removeAssigneeUserIds: [uid.ed] }); const t2 = await bulk(c, { addAssigneeUserIds: [uid.ed] }); await undo(t2); await undo(t1); await undo(await bulk(d, { removeAssigneeUserIds: [uid.ed] })); } }, 10);
+    chk("NK3V-7.2", "ถอด → เพิ่มกลับ (ได้ใบทันที) → เลิกทำทั้งสอง: ไม่ได้ใบเช้าซ้ำ · คนที่ไม่เคยได้ใบ (ถอดแล้วเลิกทำเฉย ๆ) ยังได้ใบเช้า", same(got(c), ["05:00* มอบ ed", "08:00 มอบ owner"]) && same(got(d), ["08:00 มอบ ed", "08:00 มอบ owner"]), [got(c), got(d)]);
+    const y = await mk(); pushed.length = 0; { const o = P.appNotification; const was = o.create; let mid = true; o.create = async (x: Any) => { if (mid && x?.data?.body?.includes(y)) { mid = false; await tick(8, [y]); } return was.call(o, x); }; try { await tick(8, [y]); } finally { o.create = was; } await tick(9, [y]); }
+    chk("NK3V-7.5", "cron ตัวที่สองเข้ามาระหว่างจองกับเขียนใบของคนแรก: คนละใบเดียว push เดียว ไม่มีใครหาย", same(await mine(y), ["ed", "owner"]) && same(pushesOf(y), ["ed", "owner"]), [await mine(y), pushesOf(y)]);
+    const w = await mk(["ed"]); await P.appNotification.create({ data: { tenantId: T, recipientUserId: uid.ed, title: ASSIGN, body: `x · /app/sys/${SYS}/kanban/b/${B.id}?card=${w}`, createdAt: new Date(BORN.getTime() - DAY) } }); await tick(8, [w]); chk("NK3V-7.6", "ใบมอบหมายที่ลงเวลาก่อนการ์ดเกิดไม่นับว่าได้แล้ว", same(await mine(w), ["ed", "ed"]), await mine(w));
+    const four = ["owner", "adm", "ed", "vw"]; const e = await mk(four), f = await mk(["ed"]); pushed.length = 0; const wasMs = SL.ms!; SL.ms = 60_000; pushMs = 20_000; const t0 = Date.now(); const lines: string[] = []; const log = console.log; console.log = (...x: unknown[]) => { lines.push(x.map(String).join(" ")); }; try { await tick(8, [e, f]); } finally { console.log = log; } const used = Date.now() - t0; pushMs = 0; skew = 0; const e8 = (await mine(e)).length + (await mine(f)).length; const line = lines.find((x) => x.includes("morning-assigned")) ?? ""; await tick(9, [e, f]); SL.ms = wasMs;
+    chk("NK3V-7.3", "push ค้างนาน: รอบหยุดระหว่างคนในใบเดียวกัน เกินเพดานไม่เกินหนึ่ง push · ที่เหลือนับเป็นค้าง และได้ชั่วโมงหน้า ไม่ซ้ำ", used < 60_000 + 20_000 + 5000 && e8 > 0 && e8 <= 3 && / left=[12] /.test(line) && same(await mine(e), [...four].sort()) && same(await mine(f), ["ed"]) && pushed.length === 5, [used, e8, line, await mine(e), await mine(f), pushed.length]);
+  });
+
+  // ═══ 8 หลายใบในคำสั่งเดียว (K3y R1 · N2 ของผู้ตรวจ) ═══
+  await section("8", "เลิกทำ/ส่งใบเช้าหลายใบพร้อมกัน: ของใบใครใบมัน", async () => {
+    const [B, PV] = [await mkBoard("เก้า", A, { adm: "ADMIN", ed: "EDITOR" }), await mkBoard("ลับเก้า", A, { adm: "ADMIN" }, "PRIVATE")]; const { mirrorCard } = (await import("@/lib/modules/kanban/mirror" as string)) as Any; const as = { ...A, actorUserId: uid.adm }; const ids4 = (...n: string[]) => n.map((x) => uid[x]!);
+    const seats = async (id: string) => [((await P.kanbanCard.findUnique({ where: { id } })) as Any).assigneeUserId, ((await P.kanbanCardAssignee.findMany({ where: { cardId: id }, orderBy: { userId: "asc" } })) as Any[]).map((r) => [nameOf(r.userId), r.assignedAt.toISOString(), r.assignedById])];
+    const plain = async (rows: [string, number, string][]) => { const id = await mkCard(B, { assigneeUserId: uid[rows[0]![0]] }); for (const [n, days, by] of rows) await P.kanbanCardAssignee.create({ data: { cardId: id, userId: uid[n], tenantId: T, assignedAt: new Date(Date.now() - days * DAY), assignedById: uid[by] } }); return id; };
+    const roundTrip = async (ids: string[], body: Any) => { const was = await Promise.all(ids.map(seats)); const r = await go("adm")("POST", `/boards/${B.id}/cards/bulk`, { cardIds: ids, ...body }); const mid = await Promise.all(ids.map(seats)); const u = await go("adm")("POST", "/undo", { token: r.data.undoToken }); return { ok: u.data?.restored === ids.length && !same(mid, was) && same(await Promise.all(ids.map(seats)), was), was, now: await Promise.all(ids.map(seats)), text: r.text + u.text }; };
+    const x = await roundTrip([await plain([["ed", 5, "owner"]]), await plain([["ed", 2, "adm"]])], { removeAssigneeUserIds: ids4("ed") }); chk("NK3V-8.1", "คนเดียวกันบนสองใบ คนละเวลามอบและคนละผู้มอบ: ย้อนแล้วคืนของใบนั้นเอง", x.ok, [x.was, x.now]);
+    const y = await roundTrip([await plain([["owner", 9, "adm"], ["ed", 8, "adm"]]), await plain([["ed", 7, "owner"], ["vw", 6, "owner"]])], { removeAssigneeUserIds: ids4("ed"), addAssigneeUserIds: ids4("vw") }); chk("NK3V-8.2", "สองใบคนละชุดคน: คนที่เพิ่มในใบหนึ่งถูกเอาออก แม้เขาเป็นคนเดิมของอีกใบ", y.ok, [y.was, y.now]);
+    const src = await born(PV, A, "17:00", 1440, ["vw"]), other = await born(B, A, "17:00", null, ["vw"]); const seat = (await mirrorCard(as, { cardId: src, toBoardId: B.id })).mirrorId as string; await rem.sweepDueSoonReminders(new Date(at("08:00").getTime() + 1500), { cardIds: [src, other] }); const list = async (...ids: string[]) => (await slipsOf(ids)).map((s) => `${s.title === ASSIGN ? "มอบ" : "เตือน"} ${nameOf(s.recipientUserId)}`).sort();
+    chk("NK3V-8.3", "รอบเดียวกัน ใบหนึ่งได้ใบเตือนผ่านใบสะท้อน: อีกใบของคนเดียวกันยังได้ใบมอบหมาย", same(await list(src, seat), ["เตือน vw"]) && same(await list(other), ["มอบ vw"]), [await list(src, seat), await list(other)]);
+    const put = await go("adm")("PUT", `/cards/${await plain([["ed", 5, "owner"]])}/assignees`, { userIds: ids4("vw") }); chk("NK3V-8.4", "คำตอบของคำสั่งตั้งผู้รับ/หลายใบ/เลิกทำ ไม่มีเวลามอบหรือผู้มอบเดิม", put.status === 200 && same(Object.keys(put.data).sort(), ["added", "assigneeUserIds", "cardId", "ok"]) && !/removedSeats|assignedAt|assignedById/.test(put.text + x.text + y.text), [put.status, put.text]);
+  });
+
+  // ═══ 9 คนหลักของลูกงานซ้ำ (K3y R1 · N3) ═══
+  await section("9", "คนหลักของใบลูก = คนหลักของแม่", async () => {
+    const B = await mkBoard("สิบ", A, { adm: "ADMIN", ed: "EDITOR" }); const people = ["vw", "ed", "adm", "owner"]; const bad: string[] = []; let n = 0;
+    const mainOf = async (id: string) => { const m = ((await P.kanbanCard.findUnique({ where: { id } })) as Any).assigneeUserId; return m && nameOf(m); };
+    for (let i = 0; i < 8; i++) { const who = [...people.slice(i % 4), ...people.slice(0, i % 4)].slice(0, 2 + (i % 3)); const id = await born(B, A, "17:00", null, who, {}, i < 4 ? undefined : async (p) => { const r = await go("adm")("POST", `/boards/${B.id}/cards/bulk`, { cardIds: [p], removeAssigneeUserIds: [uid[who[0]!]] }); await go("adm")("POST", "/undo", { token: r.data.undoToken }); }); n++; const kids = ((await P.kanbanCardAssignee.findMany({ where: { cardId: id } })) as Any[]).map((r) => nameOf(r.userId)).sort(); if ((await mainOf(id)) !== who[0] || !same(kids, [...who].sort())) bad.push(`${i} แม่ ${who} → ลูก ${await mainOf(id)} [${kids}]`); }
+    chk("NK3V-9.1", "แม่ 8 แบบ (คนหลักต่างกัน · เคยถอดคนหลักแล้วเลิกทำ): คนหลักของลูกตรงกับแม่ทุกใบ คนครบ", bad.length === 0 && n === 8, bad);
+    const later: string[] = []; for (const m of ["ed", "vw", "owner"]) { const id = await born(B, A, "17:00", null, ["ed", "vw", "owner"], {}, (p) => P.kanbanCard.update({ where: { id: p }, data: { assigneeUserId: uid[m] } })); if ((await mainOf(id)) !== m) later.push(`${m} → ${await mainOf(id)}`); } chk("NK3V-9.3", "แม่ที่คนหลักไม่ใช่คนที่ถูกมอบก่อน: ลูกได้คนหลักของแม่", later.length === 0, later);
+    const old = await born(B, A, "17:00", null, ["ed", "vw"], {}, (p) => P.kanbanCard.update({ where: { id: p }, data: { assigneeUserId: null } })); const order = ((await P.kanbanCardAssignee.findMany({ where: { cardId: ((await P.kanbanCard.findUnique({ where: { id: old } })) as Any).recurrenceParentId }, orderBy: [{ assignedAt: "asc" }, { userId: "asc" }] })) as Any[]).map((r) => nameOf(r.userId)); chk("NK3V-9.2", "แม่ไม่มีช่องคนหลัก: ใช้คนที่ถูกมอบก่อน", (await mainOf(old)) === order[0], [await mainOf(old), order]);
   });
 } catch (e) {
   chk("NK3V-CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("k3v")).slice(0, 3).join(" ")}` : String(e));
