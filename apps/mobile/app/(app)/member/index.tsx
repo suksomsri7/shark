@@ -6,6 +6,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { AiryScreen } from "@/src/components/airy";
 import { SheetLayer, useHeldWide, useSheetSlot } from "@/src/components/member/sheetLayer";
 import { SidePanel, listColumn, useSidePanel } from "@/src/components/member/SidePanel";
+import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { MemberDetail, type Hold } from "@/src/features/member/Detail";
 import { MemberHome } from "@/src/features/member/Home";
@@ -40,8 +41,8 @@ export default function MemberIndexScreen() {
   const key = `${activeTenantId ?? ""}:${sys ?? ""}`;
   if (wide) return <Wide key={key} nav={nav} hold={hold} first={pick && sys ? { id: pick, systemId: sys } : null} onUsed={() => navigation.setParams({ pick: undefined } as never)} />;
   return (
-    <AiryScreen testID="member.index">
-      <MemberHome key={key} {...nav} onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} onOpen={(id, systemId) => router.push({ pathname: "/member/[customerId]", params: { customerId: id, sys: systemId } })} />
+    <AiryScreen testID="member.index" navBar={<SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} />}>
+      <MemberHome key={key} {...nav} lead={<View style={styles.lead}><BizDot /></View>} onOpen={(id, systemId) => router.push({ pathname: "/member/[customerId]", params: { customerId: id, sys: systemId } })} />
     </AiryScreen>
   );
 }
@@ -82,4 +83,4 @@ function Wide({ nav, hold, first, onUsed }: { /** พนักงานปิด
   );
 }
 
-const styles = StyleSheet.create({ root: { flex: 1 } });
+const styles = StyleSheet.create({ root: { flex: 1 }, lead: { marginLeft: 6, marginTop: 2 } });

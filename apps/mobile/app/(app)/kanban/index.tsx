@@ -10,6 +10,7 @@ import Animated from "react-native-reanimated";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
+import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { kbLoadFail } from "@/src/features/kanban/api";
@@ -103,7 +104,6 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   const failed = data.errors[tab];
   const cta = (tab === "boards" ? ctl.canMakeBoard : data.canAdd) && !(failed && !rows); // เปิดไม่สำเร็จ = เหลือปุ่ม "ลองใหม่" ปุ่มเดียว
   const sheetOpen = adding || making || menu || !!item || !!card.sheet;
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
   const toShelf = () => router.push({ pathname: "/kanban/archived-boards", params: only ? { sys: only } : {} });
   // ท้ายแท็บบอร์ด: มีบอร์ดในคลังที่คนนี้กู้ได้ (หรือเพิ่งเก็บเอง) เท่านั้น
@@ -117,7 +117,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   const pane = (
     <>
       <Animated.View style={col}>
-        <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide ? undefined : back} right={
+        <KbTopBar screen="home" title={t("title")} wide={wide} lead={wide ? undefined : <BizDot />} right={
             <>
               {noSystem ? null : <PlainIconBtn testID="kanban.home.search" icon="search" label={t("searchTitle")} onPress={() => router.push({ pathname: "/kanban/search", params: only ? { sys: only } : {} })} />}
               <MoreBtn screen="home" onPress={() => setMenu(true)} />
@@ -200,9 +200,10 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
     ...(home && !rulesMenuShut(owner, home) ? [{ id: "rules", title: sysTitle("rulesTitle"), press: () => router.push({ pathname: "/kanban/rules/[boardId]", params: { boardId: "pick", sys: home } }) }] : []),
     ...(shelf.known ? [{ id: "archived", title: t("shelfTitle"), press: toShelf }] : []),
   ];
+  const menuBar = <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} />;
   return (
     <View style={styles.root}>
-      <AiryScreen testID="kanban.home" topBar={wide ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
+      <AiryScreen testID="kanban.home" topBar={wide ? menuBar : undefined} navBar={wide ? undefined : menuBar}>
         {pane}
         {wide && open ? (
           <CardPanel ctl={panel}>

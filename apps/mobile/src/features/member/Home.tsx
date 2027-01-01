@@ -1,7 +1,7 @@
 // หน้าแรกสมาชิก (จอ 1 · แท็บเล็ต: คอลัมน์กลางจอ `col`) — ค้นหา · ต้องทำวันนี้ · เปิดล่าสุด · ปุ่มหลัก "สแกนบัตรสมาชิก"
 // ปุ่ม → คำสั่ง: ค้น=members.search · รอรับของ=rewards.redemptions.list · เปิดล่าสุด=members.brief · สแกน=/api/mobile/member/scan (ทางเดิม)
 // 🔴 กล้อง (expo-camera) เป็นของเสริม: แอปรุ่นนี้ยังไม่มี native module ⇒ โหลดแบบ optional ไม่มี = โฟกัสช่องค้นหาให้พิมพ์รหัสบัตร
-import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type StyleProp, type TextInput as RNTextInput, type ViewStyle } from "react-native";
 import Animated, { type AnimatedStyle } from "react-native-reanimated";
 import { useFocusEffect } from "expo-router";
@@ -34,7 +34,7 @@ const CAMERA = loadCamera();
 const NO_OUTLINE = { outlineStyle: "none" } as object;
 const QR_PREFIX = "SHARK-MC:";
 
-export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, onBack, refreshKey = 0, sheetOpen = false, onSys }: { /** เซิร์ฟเวอร์ตอบแล้วว่าระบบใน `sys` เป็นของร้านนี้ (true) หรือของร้านอื่น (false ⇒ ผู้เรียกทิ้ง `sys` แล้วจอหาระบบของร้านนี้เอง) */ onSys?: (tenantId: string | null, mine: boolean) => void; /** แท็บเล็ต: ความกว้างของคอลัมน์รายการ (listColumn) · อยู่ที่เดิมเสมอ · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; /** แท็บเล็ต: แผ่นของคนในแผงเปิดอยู่ (ผลสแกนที่มาช้าห้ามสลับแผง) */ sheetOpen?: boolean; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
+export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, lead, refreshKey = 0, sheetOpen = false, onSys }: { /** เซิร์ฟเวอร์ตอบแล้วว่าระบบใน `sys` เป็นของร้านนี้ (true) หรือของร้านอื่น (false ⇒ ผู้เรียกทิ้ง `sys` แล้วจอหาระบบของร้านนี้เอง) */ onSys?: (tenantId: string | null, mine: boolean) => void; /** แท็บเล็ต: ความกว้างของคอลัมน์รายการ (listColumn) · อยู่ที่เดิมเสมอ · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; /** แท็บเล็ต: แผ่นของคนในแผงเปิดอยู่ (ผลสแกนที่มาช้าห้ามสลับแผง) */ sheetOpen?: boolean; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; /** โทรศัพท์: ไอคอนกิจการซ้ายหัวจอ */ lead?: ReactNode }) {
   const { c } = useTheme();
   const t = useMbT();
   const { activeTenantId, user } = useAuth();
@@ -188,8 +188,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
         testID="member.home"
         title={t("title")}
         wide={wide}
-        onBack={onBack}
-        backLabel={t("back")}
+        lead={lead}
         right={
           <IconBtn testID="member.home.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />
         }

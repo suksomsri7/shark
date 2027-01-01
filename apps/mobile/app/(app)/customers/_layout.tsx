@@ -5,11 +5,15 @@
 import { Stack } from "expo-router";
 import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
 import { useSecretaryZone } from "@/src/api/secretary";
+import { zoneAnimation, zoneListeners } from "@/src/lib/zone-stack";
 import { CustomersThemeProvider, useTheme } from "@/src/theme/index";
 import { ThemedStatusBar } from "@/src/components/airy/ThemedStatusBar";
 
 // R-S2.1a: เปิดจาก deep link/push แล้วกดกลับ = รากโซน (ไม่ใช่หน้าแรก 1.0)
 export const unstable_settings = { initialRouteName: "index" };
+
+/** ปลายทางของเมนู: เปลี่ยนอยู่กับที่ ไม่สไลด์ ไม่ค้างใน stack (src/lib/zone-stack.ts) */
+const HOMES = ["index"];
 
 export default function CustomersLayout() {
   const { c } = useTheme();
@@ -18,7 +22,7 @@ export default function CustomersLayout() {
     <BusinessSwitcherHost>
       <ThemedStatusBar />
       <CustomersThemeProvider>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.shell.bg }, animation: "slide_from_right" }} />
+        <Stack screenListeners={zoneListeners(HOMES)} screenOptions={({ route }) => ({ headerShown: false, contentStyle: { backgroundColor: c.shell.bg }, animation: zoneAnimation(HOMES, route.name) })} />
       </CustomersThemeProvider>
     </BusinessSwitcherHost>
   );

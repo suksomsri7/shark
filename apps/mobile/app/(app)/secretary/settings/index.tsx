@@ -1,5 +1,5 @@
 // ตั้งค่า — หน้าเดียวของแอป (22 ธ.ค. 2026 · เจ้าของสั่งรวม ⚙ ของราง กับ ⚙ ในรายการกิจการ)
-//   ทางเข้า: จอกว้าง = ⚙ ล่างสุดของราง · โทรศัพท์ = ไอคอนกิจการ → "ตั้งค่า"
+//   ทางเข้า: จอกว้าง = ⚙ ล่างสุดของราง · โทรศัพท์ = แถบล่าง ⋯ → ตั้งค่า หรือไอคอนกิจการ → "ตั้งค่า"
 //   ของฉัน: บัญชีของฉัน · ธีมสี (เหมือนกันทุกกิจการ)
 //   กิจการที่ใช้อยู่ (ชื่อ + ลูกศร = สลับกิจการ): OWNER/MANAGER = จอตั้งค่ากิจการทั้งชุด (business/[tenantId]/settings ฝัง) · STAFF = บันทึกการกระทำ
 //   ตั้งค่ากิจการอื่น = สลับไปกิจการนั้นก่อน (กันแก้ผิดร้าน)
@@ -8,6 +8,7 @@ import { useRouter } from "expo-router";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, SectionLabel } from "@/src/components/airy";
 import { useWideScreen } from "@/src/components/ui/page";
+import { PhoneHead } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar, TenantTitle } from "@/src/components/secretary/SecTopBar";
 import { SettingRow } from "@/src/components/secretary/SettingRow";
 import { BIZ_SETTING_ROLES } from "@/src/api/secretary";
@@ -31,10 +32,13 @@ export default function SecretarySettingsScreen() {
   const topBar = <SecTopBar zone="secretary" center="none" />;
   const header = (
     <>
-      {wide ? null : topBar}
-      <Text testID="sec-settings-title" style={[styles.h, !wide && styles.hPhone, { color: c.text }]}>
-        {t("sec.title.settings")}
-      </Text>
+      {wide ? (
+        <Text testID="sec-settings-title" style={[styles.h, { color: c.text }]}>
+          {t("sec.title.settings")}
+        </Text>
+      ) : (
+        <PhoneHead testID="sec-settings-title" title={t("sec.title.settings")} />
+      )}
       <SectionLabel testID="sec-settings-me">{t("sec.set.group.me")}</SectionLabel>
       {/* 22 ธ.ค.: แถว "เลขาของฉัน" (/secretary/settings/secretary) เจ้าของสั่งเอาออกก่อน — หน้ายังเข้าได้จาก บัญชีของฉัน → ภาษา */}
       <SettingRow testID="sec-settings-row-account" icon="user-check" title={t("sec.title.settingsAccount")} sub={t("sec.set.row.account")} onPress={() => router.push("/secretary/settings/account")} />
@@ -49,10 +53,10 @@ export default function SecretarySettingsScreen() {
   );
 
   if (admin) {
-    return <BusinessSettingsScreen key={activeTenantId} embed={{ tenantId: activeTenantId, header, topBar: wide ? topBar : undefined, testID: "sec-settings" }} />;
+    return <BusinessSettingsScreen key={activeTenantId} embed={{ tenantId: activeTenantId, header, topBar: wide ? topBar : undefined, navBar: wide ? undefined : topBar, testID: "sec-settings" }} />;
   }
   return (
-    <AiryScreen testID="sec-settings" topBar={wide ? topBar : undefined}>
+    <AiryScreen testID="sec-settings" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
         {header}
         <SettingRow testID="sec-settings-row-log" icon="list" title={ownAi ? t("sec.title.settingsLog") : t("ownai.set.log")} sub={ownAi ? t("sec.set.row.log") : t("ownai.set.row.log")} onPress={() => router.push("/secretary/settings/log")} />
@@ -65,5 +69,4 @@ const styles = StyleSheet.create({
   page: { paddingHorizontal: spacing.page, paddingTop: 14, paddingBottom: spacing.xxl },
   tenant: { alignItems: "flex-start" },
   h: { fontSize: T.title, fontWeight: "700", letterSpacing: -0.8, lineHeight: 42, marginTop: F.v(10) },
-  hPhone: { marginTop: 18 }, // ใต้แถบไอคอนบนของโทรศัพท์
 });

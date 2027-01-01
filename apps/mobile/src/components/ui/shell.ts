@@ -11,5 +11,9 @@ export const SHEET_RADIUS_PHONE = 24;
 /** ระยะในแผ่นเหนือหัวจอบนแท็บเล็ต (โทรศัพท์ = 0) — แผงคลุมส่วนนี้และเว้นเท่ากันเอง */
 export const SHEET_PAD_TOP = 8;
 
+/** โทรศัพท์: แถบเมนูล่างใต้แผ่น (ภาพร่าง shell-5: แผ่นจบเหนือขอบล่าง 74 = 64 + 10) · ระยะใต้แถบตามแถบท่าทาง/ปุ่มระบบของเครื่อง (ปุ่มในแถบเว้นขอบในตัวอีก 9) */
+export const NAV_H = 64;
+export const navPad = (insetBottom: number): number => Math.max(insetBottom - 6, 10);
+
 /** ความกว้างเนื้อหาในแผ่นบนแท็บเล็ตที่มีรางซ้าย = เต็มแผ่นเสมอ (ไม่ติดเพดาน PAGE_MAX_WIDTH ⇒ แผงขวาชิดขอบแผ่นบนจอใหญ่ด้วย · รายการมีเพดานของตัวเองใน listBox) */
 export const sheetArea = (win: number): number => win - RAIL_W - SHEET_GAP;

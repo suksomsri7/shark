@@ -2,9 +2,10 @@
 //   params: ?sys=<systemId> · โทรศัพท์: แตะแถว = จอลูกค้า/บริษัท · แท็บเล็ต: แผงเลื่อนเข้าจากขวา (SidePanels)
 import { useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
-import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
+import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text, TextInput } from "@/src/components/ui/text";
@@ -45,7 +46,6 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
   const { c } = useTheme();
   const t = useCrmT();
   const wide = useWideScreen();
-  const router = useRouter();
   const { user } = useAuth();
   const who = `${user?.id ?? ""}:${tenantId}`;
   const h = useHome(tenantId, sys);
@@ -69,7 +69,6 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
     parent?.setOptions({ gestureEnabled: !still } as object);
   }, [parent, still]);
 
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const openPerson = (id: string) => side.open({ kind: "contact", id });
   const openFirm = (id: string) => side.open({ kind: "company", id });
   const { rows, view } = list;
@@ -96,7 +95,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
         screen="customers"
         title={h.home?.title ?? "CRM"}
         wide={wide}
-        onBack={wide ? undefined : back}
+        lead={wide ? undefined : <BizDot />}
         middle={wide ? tabs : undefined}
         right={
           <>
@@ -184,10 +183,11 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
       <UndoBar screen="customers" bar={bar} onUndo={clear} onClose={close} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
+  const menuBar = <SecTopBar zone="systems" activePath={h.home ? `/app/sys/${h.home.scope.systemId}` : null} showPlus={false} />;
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !still }} />
-      <AiryScreen testID="crm.customers" topBar={wide ? <SecTopBar zone="systems" activePath={h.home ? `/app/sys/${h.home.scope.systemId}` : null} showPlus={false} /> : undefined}>
+      <AiryScreen testID="crm.customers" topBar={wide ? menuBar : undefined} navBar={wide ? undefined : menuBar}>
         {side.full ?? pane}
         {side.panel}
       </AiryScreen>

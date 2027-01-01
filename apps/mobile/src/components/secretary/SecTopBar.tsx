@@ -33,7 +33,7 @@
 //   ระหว่างจัด: ไอคอนกิจการจาง แตะไม่ได้ · ไม่มี + · ท่าลากแถบลงปิด · "เสร็จ"/แตะพื้นมืด = บันทึก (saveNavOrder · PUT systems/order) · ออกจากจอระหว่างจัด = บันทึกเหมือนกัน
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from "react-native";
-import { RailCtx } from "@/src/components/ui/rail";
+import { PhoneNavCtx, RailCtx } from "@/src/components/ui/rail";
 import { useIsFocused, usePathname, useRouter } from "expo-router";
 import { setThemeScope } from "@/src/lib/custom-theme-store";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -47,7 +47,8 @@ import { useT, type I18nKey } from "@/src/i18n";
 import { F, bgImage, linear, shadow, useTheme, type ZoneKey } from "@/src/theme/index";
 import { size, type as T } from "@/src/theme/tokens";
 import { useBusinessSwitcher } from "./BusinessSwitcherSheet";
-import { APPROVALS_KEY, CAL_KEY, SETTINGS_KEY, TEAM_KEY, activeTileKey, loadNavSystems, mergeMovedOrder, saveNavOrder, setLiveOrder, useNavTiles } from "./navSystems";
+import { APPROVALS_KEY, CAL_KEY, SETTINGS_KEY, TEAM_KEY, activeTileKey, loadNavSystems, mergeMovedOrder, saveNavOrder, setLiveOrder, useNavTiles, type NavTile } from "./navSystems";
+import { PhoneNav } from "./PhoneNav";
 import { SysStrip } from "./SysStrip";
 /** 12 ธ.ค. (เจ้าของสั่ง): ปุ่ม ? (ช่วยเหลือ) ยังไม่เปิดให้บริการ — ซ่อนจากแถบบน · เปิดคืน = true */
 const SHOW_HELP = false;
@@ -103,6 +104,7 @@ export function SecTopBar(props: SecTopBarProps) {
   const { zone, badges, testID = "sec-top", showPlus = true, helpOn = false, onPlus, plusLabel, activePath, inPanel = false } = props;
   const { c } = useTheme();
   const rail = useContext(RailCtx);
+  const phoneNav = useContext(PhoneNavCtx);
   const { tenants, activeTenantId } = useAuth();
   const canSystems = BIZ_SETTING_ROLES.includes(tenants.find((x) => x.tenantId === activeTenantId)?.role ?? ""); // ⊞ เปิด/ปิดระบบ = เจ้าของ/ผู้จัดการ
   const pathname = usePathname();
@@ -143,6 +145,7 @@ export function SecTopBar(props: SecTopBarProps) {
   }, [focused, activeKey]);
   // รางซ้าย: แต่ละจอมีรางของตัวเอง ⇒ จำตำแหน่งเลื่อนร่วมกัน เปลี่ยนหน้าแล้วรางไม่เด้งกลับบนสุด
   const railRef = useRef<ScrollView>(null);
+  const [railAt] = useState(() => ({ x: 0, y: railY })); // เฟรมแรกของจอใหม่ = ตำแหน่งเดิม (สลับระบบแล้วรางไม่กระตุก)
   useEffect(() => {
     if (focused) railRef.current?.scrollTo({ y: railY, animated: false });
   }, [focused]);
@@ -217,6 +220,12 @@ export function SecTopBar(props: SecTopBarProps) {
   const fadeL = box.x > 1;
   const fadeR = box.cw > box.w + 1 && box.x < box.cw - box.w - 1;
 
+  // โครงจอใหม่ 2B (โทรศัพท์ · ภาพร่าง shell-5): แถบล่าง — ตัวเปิด/ช่องที่เปิดอยู่/badge ชุดเดียวกับราง · ตั้งค่าเป็นช่องท้ายในแผ่น ⋯ · ไอคอนกิจการและ + อยู่ในแผ่นขาว (PhoneHead · PhoneFab)
+  if (phoneNav && !inPanel) {
+    const settings: NavTile = { key: SETTINGS_KEY, code: "SETTINGS", label: t("sec.title.settings"), icon: "settings", fg: c.tab.fg, bg: c.box, badge: 0, href: "/secretary/settings" };
+    return <PhoneNav testID={testID} tiles={[...tiles, settings]} activeKey={inSettings ? SETTINGS_KEY : activeKey} onOpen={(x) => openSystem(x.href, x.code)} badgeOf={badgeText} />;
+  }
+
   // 22 ธ.ค. (จอกว้าง · ภาพร่าง rail2/rail3): รางไอคอนแนวตั้งด้านซ้าย — [กิจการ] · ระบบที่เปิดใช้ (เลื่อนขึ้นลง) · [+ ของโซน] · [ตั้งค่า]
   //   แตะไอคอนกิจการ = แผ่นกิจการ · ไม่มีท่าลากแถบลง/กดค้างจัดลำดับ (จัดลำดับทำบนโทรศัพท์ หรือจอแคบ)
   if (rail && !inPanel) {
@@ -225,6 +234,7 @@ export function SecTopBar(props: SecTopBarProps) {
         <BizIcon testID="sec-top-biz" onPress={() => switcher.open()} />
         <ScrollView
           ref={railRef}
+          contentOffset={railAt}
           testID="sec-top-strip"
           style={styles.railScroll}
           contentContainerStyle={styles.railStrip}
@@ -398,7 +408,7 @@ export function BizIcon({ tenantId, onPress, testID, sz = size.iconBtn, chevron 
   );
   if (!onPress) return <View testID={testID}>{body}</View>;
   return (
-    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={`${name} · ${t("sec.top.switch")}`} onPress={onPress} style={{ width: sz, height: sz }}>
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={`${name} · ${t("sec.top.switch")}`} hitSlop={Math.max(0, (size.iconBtn - sz) / 2)} onPress={onPress} style={{ width: sz, height: sz }}>
       {body}
       {chevron ? (
         <View pointerEvents="none" style={[styles.bizChev, { backgroundColor: c.surface, shadowColor: c.biz.chevShadow }]}>

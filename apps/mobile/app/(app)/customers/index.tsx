@@ -15,6 +15,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { AiryScreen, Chip, Glass, Icon, Loading, Note, Sheet, Tabs, type TabItem } from "@/src/components/airy";
+import { PhoneHead } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { SplitView } from "@/src/components/ui/split";
@@ -305,9 +306,9 @@ export default function CustomersScreen() {
   const topBar = <SecTopBar zone="customers" center="none" />;
   if (denied) {
     return (
-      <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined}>
+      <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
         <View style={styles.pad}>
-          {wide ? null : topBar}
+          {wide ? null : <PhoneHead title={t("sec.nav.chat")} />}
           <Glass testID="cust-denied" style={styles.denied}>
             <Icon name="lock" size={22} color={c.warn.fg} />
             <Text style={[styles.deniedT, { color: c.text }]}>{t("cust.denied.title")}</Text>
@@ -325,7 +326,7 @@ export default function CustomersScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        {wide ? null : topBar}
+        {wide ? null : <PhoneHead title={t("sec.nav.chat")} />}
         {!canReply ? <Note testID="cust-readonly">{t("cust.readOnly")}</Note> : null}
 
         {systems.length > 1 ? (
@@ -468,7 +469,7 @@ export default function CustomersScreen() {
       </ScrollView>
   );
   return (
-    <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined}>
+    <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
       {wide ? (
         <SplitView
           testID="cust-split"

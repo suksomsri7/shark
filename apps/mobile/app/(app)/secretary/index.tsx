@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { AiryScreen, Glass, Icon, LoadError, Loading, Orb, SectionLabel, SysBadge } from "@/src/components/airy";
 import { useWideScreen } from "@/src/components/ui/page";
+import { PhoneHead } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { RoomCard, isTodayBkk, sysName } from "@/src/components/secretary/RoomCard";
 import { TodayCard } from "@/src/components/calendar/TodayCard";
@@ -184,7 +185,7 @@ function SecretaryHome() {
 
   const topBar = <SecTopBar zone="secretary" center="none" showPlus={false} />;
   return (
-    <AiryScreen testID="sec-secretary" topBar={wide ? topBar : undefined}>
+    <AiryScreen testID="sec-secretary" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
       <ScrollView
         testID="sec-home"
         contentContainerStyle={[styles.page, { paddingBottom: LIST_BOTTOM + insets.bottom }]}
@@ -192,7 +193,7 @@ function SecretaryHome() {
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        {wide ? null : topBar}
+        {wide ? null : <PhoneHead title={t("sec.zone.secretary")} />}
 
         {!denied && pending > 0 ? (
           <Pressable

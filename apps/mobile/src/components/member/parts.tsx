@@ -8,12 +8,12 @@ import { shadow, useTheme } from "@/src/theme/index";
 import { type } from "@/src/theme/tokens";
 
 /** หัวจอ: ปุ่มกลับ (ไม่ใส่ = ไม่มี · `close` = ปุ่ม x ของแผงแท็บเล็ต) · ชื่อชิดซ้าย · ปุ่มขวา */
-export function MbTopBar({ title, wide, close, onBack, backLabel, right, testID }: { title: string; wide?: boolean; close?: boolean; onBack?: () => void; backLabel?: string; right?: ReactNode; testID: string }) {
+export function MbTopBar({ title, wide, close, onBack, lead, backLabel, right, testID }: { title: string; wide?: boolean; close?: boolean; onBack?: () => void; /** ซ้ายสุดแทนปุ่มกลับ (โทรศัพท์ หน้าแรก = ไอคอนกิจการ) */ lead?: ReactNode; backLabel?: string; right?: ReactNode; testID: string }) {
   const { c } = useTheme();
   return (
     <View style={[styles.top, wide && styles.topWide]}>
       <TopBar
-        left={onBack ? <IconBtn testID={`${testID}.${close ? "close" : "back"}`} icon={close ? "x" : "chevron-left"} label={backLabel} onPress={onBack} /> : <View />}
+        left={onBack ? <IconBtn testID={`${testID}.${close ? "close" : "back"}`} icon={close ? "x" : "chevron-left"} label={backLabel} onPress={onBack} /> : (lead ?? <View />)}
         center={
           <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide, wide && !onBack && styles.titleFlush, { color: c.text }]} numberOfLines={1}>
             {title}

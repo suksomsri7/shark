@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Icon, LoadError, Loading, Segment } from "@/src/components/airy";
 import { useWideScreen } from "@/src/components/ui/page";
+import { BizDot, PHONE_FAB_PAD, PhoneFab } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { AgendaRow } from "@/src/components/calendar/AgendaRow";
 import { WeekStrip } from "@/src/components/calendar/WeekStrip";
@@ -304,15 +305,15 @@ export default function CalendarScreen() {
 
   const topBar = <SecTopBar zone="calendar" center="none" />;
   return (
-    <AiryScreen testID="cal-screen" topBar={wide ? topBar : undefined}>
+    <AiryScreen testID="cal-screen" topBar={wide ? topBar : undefined} navBar={wide ? undefined : topBar}>
       <ScrollView
-        contentContainerStyle={[styles.page, { paddingBottom: spacing.xxl + insets.bottom }]}
+        contentContainerStyle={[styles.page, { paddingBottom: (wide ? spacing.xxl : PHONE_FAB_PAD) + insets.bottom }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        {wide ? null : topBar}
-        <View style={styles.hdr}>
-          <Text testID="cal-title" style={[styles.h, { color: c.text }]} numberOfLines={1}>
+        <View style={[styles.hdr, !wide && styles.hdrPhone]}>
+          {wide ? null : <BizDot />}
+          <Text testID="cal-title" style={[styles.h, !wide && styles.hPhone, { color: c.text }]} numberOfLines={1}>
             {title}
           </Text>
           <View style={styles.hr}>
@@ -441,6 +442,7 @@ export default function CalendarScreen() {
           <RemindList onEdit={editItem} reloadKey={reloadKey} onAskDelete={(it, run) => setAsk({ it, run })} />
         )}
       </ScrollView>
+      {wide ? null : <PhoneFab testID="sec-top-new" label={t("cal.plus.cal")} onPress={() => sheet?.openAdd()} />}
       <ConfirmSheet
         testID="cal-rem-ask"
         visible={!!ask}
@@ -461,7 +463,9 @@ export default function CalendarScreen() {
 const styles = StyleSheet.create({
   page: { paddingHorizontal: 18, paddingTop: 14 },
   hdr: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 14, marginBottom: 14, paddingHorizontal: 2 },
+  hdrPhone: { height: 52, marginTop: -7, marginBottom: 6, paddingHorizontal: 0, gap: 10 },
   h: { fontSize: 22, fontWeight: "800", flexShrink: 1 },
+  hPhone: { flex: 1, fontSize: 19, lineHeight: 27, fontWeight: "700" },
   hr: { flexDirection: "row", alignItems: "center", gap: 8 },
   hs: { fontSize: 13 },
   yr: { flexDirection: "row", alignItems: "center", gap: 6 },
