@@ -10,6 +10,7 @@
 
 import { safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
+import { CONFIRM_AGAIN_TH, type ConfirmKind } from "./confirm-text";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { Prisma as PrismaNs, type Prisma, type SystemType, type UnitType, type PosPayType } from "@prisma/client";
@@ -41,7 +42,7 @@ import * as restaurantSvc from "@/lib/modules/restaurant/order";
 import * as accountFacade from "@/lib/modules/account";
 import * as automationSvc from "@/lib/automation/service";
 import { AUTOMATION_EVENTS, eventLabel } from "@/lib/automation/labels";
-import { createSystemAutoLink } from "@/lib/modules/system/service";
+import { createSystemAutoLink, systemForUnit } from "@/lib/modules/system/service";
 import type { ConvCtx } from "./conversation-owner";
 import { CHAT_SEND_SENDER_NAME, chatSendBodyMax, chatSendClientMessageId, chatSendSignature } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
@@ -54,6 +55,7 @@ import { UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
+  accountFenceCategories,
   accountKindAccess,
   accountPreConfirm,
   approverCanIssueDocument,
@@ -84,7 +86,7 @@ import { maskName } from "./mask-name"; // AIGAP2 ◂
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
 import { fenceOf, isFenceAckNeeded, type FenceWarning } from "./account-fence"; // ACC T7.6 ◂
-import { DESTRUCTIVE_KINDS, KIND_ACCESS, STALE_CARD_NOTE, UNIT_UNPICKED, hasCardPin, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
+import { DESTRUCTIVE_KINDS, KIND_ACCESS, STALE_CARD_NOTE, UNIT_UNPICKED, hasCardPin, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, confirmKindField, confirmKindOf, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
 
 // SEC S1.7 ▸ R-S1.7d: ชนิดคงที่ (StaticProposalKind) · ตารางสิทธิ์ · ชุดยืนยัน 2 ชั้น ย้ายไป `./kind-tables` (pure ล้วน) —
 //   ไฟล์นี้เติมส่วนที่ derive จากทะเบียน op ด้วย `registerDerivedKinds` ข้างล่าง แล้ว re-export ชื่อเดิม (ผู้เรียกเดิมไม่แตะ) ◂
@@ -118,6 +120,7 @@ registerDerivedKinds({
   },
   anyOf: hrKindAnyOf(), // HRAPI-0 ◂
   classes: hrKindClass(), // HRAPI-FINAL-FIX L2 ◂
+  fence: accountFenceCategories(),
   destructive: [
     // บัญชี: ทุก op ชนิด `danger` ที่เปิดเป็นเครื่องมือ (ยกเลิกเอกสาร/ยกเลิกการชำระ/เปิดงวด/รวมผู้ติดต่อ)
     ...accountDestructiveKinds(),
@@ -355,7 +358,7 @@ export async function executeProposal(
   ctx: Ctx,
   id: string,
   opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[]; auto?: AutoRun },
-): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string; needsAck?: boolean; warnings?: FenceWarning[]; /** ไม่พบ/มองไม่เห็น — หน้าจอเอาการ์ดออก */ gone?: true }> {
+): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; confirmKind?: ConfirmKind; why?: string; needsAck?: boolean; warnings?: FenceWarning[]; /** ไม่พบ/มองไม่เห็น — หน้าจอเอาการ์ดออก */ gone?: true }> {
   const notFound = { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)", gone: true as const };
   const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id } });
   if (!row) return notFound;
@@ -513,8 +516,9 @@ export async function executeProposal(
     const irr = fenceOf(row.payload)?.irreversible; // ACC T7.6 ▸ สรุปไทยของงานที่กลับไม่ได้ ◂
     return {
       ok: false,
-      note: irr ? `${irr.titleTh}: ${irr.whatTh} — ${irr.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` : isHrOpKind(row.kind) ? "ต้องยืนยันอีกครั้งเพื่อดำเนินการ" /* HRAPI-INT: สองชั้นของงานบุคคลไม่ใช่การลบเสมอ */ : "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร",
+      note: irr ? `${irr.titleTh}: ${irr.whatTh} — ${irr.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` : CONFIRM_AGAIN_TH[confirmKindOf(row.kind, row.payload) ?? "remove"], // ตามประเภท (ลบ/ยกเลิก · งานบุคคล · ส่งถึงลูกค้า)
       needsSecondConfirm: true,
+      ...confirmKindField(row),
     };
   }
 
@@ -1125,8 +1129,10 @@ async function dispatch(
     // SEC S3a.1-R2 ▸ R-Z42 (F2): ผูกสมาชิก (ตรวจซ้ำตอนลงมือว่าเป็นสมาชิกของร้านนี้) ⇒ สะพานสมาชิกคิดแต้มตามอัตราร้านเมื่อบิล PAID ◂
     const wantMember = typeof p.memberId === "string" ? p.memberId.trim() : "";
     const member = wantMember ? await saleMemberRow(tenantId, wantMember) : null;
-    const unusable = wantMember ? saleMemberProblem(member) : null; // AIGAP2 ▸ ถูกรวม/ปิด/พักใช้ = ไม่เปิดบิล (กติกาหน้าขาย) ◂
+    const unusable = wantMember ? await saleMemberProblem(tenantId, unit.id, member) : null; // AIGAP2 ▸ ถูกรวม/ปิด/พักใช้/คนละระบบสมาชิก = ไม่เปิดบิล (กติกาหน้าขาย) ◂
     if (unusable) throw new Error(`${unusable} — สั่งใหม่โดยค้นสมาชิกอีกครั้ง`);
+    // สะพานสมาชิกให้แต้มเฉพาะสาขาที่เชื่อมระบบแต้ม (member-bridges.ts earnForSale) · 🔴 อ่านก่อนเปิดบิล: หลัง createSale เงินลงแล้ว อะไรที่โยนตรงนั้นทำให้ใบเป็น FAILED แล้วคนสั่งซ้ำได้บิลที่สอง
+    const points = member ? ((await systemForUnit(tenantId, unit.id, "POINT")) ? "แต้มคิดตามอัตราของร้าน" : "สาขานี้ไม่ได้เชื่อมระบบแต้ม บิลนี้จึงไม่ได้แต้ม") : "";
     await posSvc.createSale({
       tenantId,
       unitId: unit.id,
@@ -1139,7 +1145,7 @@ async function dispatch(
       ...(member ? { memberId: member.id } : {}),
     });
     const baht = (grand / 100).toLocaleString("th-TH");
-    return `เปิดบิลขาย ${baht} บาท ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${maskName(member.name?.trim() || "สมาชิก")} (แต้มคิดตามอัตราของร้าน)` : ""}`;
+    return `เปิดบิลขาย ${baht} บาท ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${maskName(member.name?.trim() || "สมาชิก")} (${points})` : ""}`;
   }
 
   if (kind === "booking_create_appointment") {
@@ -1550,12 +1556,7 @@ async function dispatch(
   if (kind === "restaurant_close_bill") {
     const p = payload as RestaurantCloseBillPayload;
     const unit = await confirmerUnit(tenantId, m, kind, payload); // AIGAP2 ◂
-    // POS P2.14 ▸ LEG-3 มติ 1: สาขาที่ผูก POS ⇒ ผู้ช่วยปิดบิลทางเดิมไม่ได้ (POS_LINKED — ทางเดิมไม่มีล็อกโต๊ะ/แผนแยกบิลของ POS · ปิดบิลที่ POS › โต๊ะ) ·
-    //   ค้นไม่ได้ = ปฏิเสธ (fail-closed · ทางเงิน) · สาขาไม่ผูก POS = ทางเดิม
-    if (await (await import("@/lib/modules/pos/legacy-door")).posLinkedLegacyDoor(tenantId, unit.id, { write: true }))
-      throw new Error("POS_LINKED: สาขานี้ใช้ POS แล้ว — ปิดบิลโต๊ะที่ POS › โต๊ะ (ผู้ช่วยปิดบิลทางหน้าร้านอาหารเดิมไม่ได้)");
-    // ◂
-    const { table, session, itemIds } = await tableTarget(tenantId, unit.id, payload); // AIGAP2 ▸ โต๊ะ + รอบบิล + ยอดที่ตรึงตอนเสนอ ◂
+    const { table, session, itemIds } = await tableTarget(tenantId, unit.id, payload); // AIGAP2 ▸ สาขาผูก POS = ปฏิเสธ (POS_LINKED) · โต๊ะ + รอบบิล + ยอดที่ตรึงตอนเสนอ ◂
     // conservative: ปิดด้วยวิธีที่ระบุ (ค่าเริ่มต้นเงินสด) ยอดตามบิลทั้งหมดที่ค้าง · checkout กันเบิ้ลด้วย idempotencyKey ในตัว
     let payMethod: "CASH" | "TRANSFER" | "PROMPTPAY" = "CASH";
     if (p.payMethod === "TRANSFER") payMethod = "TRANSFER";
@@ -1824,7 +1825,7 @@ async function quoteSendGate(tenantId: string, m: MembershipCtx, userId: string 
  *   2) ออกเลขที่ = กลับไม่ได้ ⇒ ชั้นแรกคืน needsSecondConfirm + สรุปไทย (หมวด NUMBERED) · ชั้นสองจึงทำ
  *   null = ผ่าน (ให้ executeProposal ทำต่อ)
  */
-async function quoteIssueFence(m: MembershipCtx, tenantId: string, doc: QuoteDoc, userId: string | null, confirm2x: boolean): Promise<{ ok: false; note: string; needsSecondConfirm?: boolean } | null> {
+async function quoteIssueFence(m: MembershipCtx, tenantId: string, doc: QuoteDoc, userId: string | null, confirm2x: boolean): Promise<{ ok: false; note: string; needsSecondConfirm?: boolean; confirmKind?: ConfirmKind } | null> {
   const { assistantLimitFor, overLimitMessage, IRREVERSIBLE_TEXT, POSTING_OPS, bahtTh } = await import("./account-fence");
   if (POSTING_OPS.has("documents.issue")) {
     const lim = await assistantLimitFor(tenantId, doc.systemId, m, userId);
@@ -1832,7 +1833,7 @@ async function quoteIssueFence(m: MembershipCtx, tenantId: string, doc: QuoteDoc
   }
   if (!confirm2x) {
     const t = IRREVERSIBLE_TEXT.NUMBERED;
-    return { ok: false, needsSecondConfirm: true, note: `${t.titleTh}: ใบเสนอราคาฉบับร่างของ ${doc.buyer} ยอด ${bahtTh(doc.grandTotal)} จะได้เลขที่ก่อนส่งให้ลูกค้า — ${t.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` };
+    return { ok: false, needsSecondConfirm: true, confirmKind: "send", note: `${t.titleTh}: ใบเสนอราคาฉบับร่างของ ${doc.buyer} ยอด ${bahtTh(doc.grandTotal)} จะได้เลขที่ก่อนส่งให้ลูกค้า — ${t.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` };
   }
   return null;
 }
@@ -2076,10 +2077,19 @@ export async function rewardTarget(tenantId: string, systemId: string, p: Record
   return hits[0]!;
 }
 
-/** AIGAP2 ▸ สมาชิกที่จะผูกกับบิลขาย + เหตุที่ผูกไม่ได้ (null = ผูกได้) — กติกาเดียวกับหน้าขาย (pos/register-member.ts registerMemberGate): MERGED/CLOSED = ไม่พบ · SUSPENDED = ถูกระงับ ◂ */
+/**
+ * AIGAP2 ▸ สมาชิกที่จะผูกกับบิลขาย + เหตุที่ผูกไม่ได้ (null = ผูกได้) — กติกาเดียวกับหน้าขาย (pos/register-member.ts registerMemberGate):
+ *   MERGED/CLOSED = ไม่พบ · SUSPENDED = ถูกระงับ · ต้องอยู่ในระบบสมาชิกที่เชื่อมกับสาขาของบิล (คนละระบบ = สะพานสมาชิกไม่ให้แต้ม) ·
+ *   `unitId` ว่าง = ใบที่ยังไม่ได้เลือกสาขา (กดไม่ผ่านอยู่แล้ว) ◂
+ */
 export const saleMemberRow = (tenantId: string, id: string) => prisma.customer.findFirst({ where: { id, tenantId }, select: { id: true, name: true, memberSystemId: true, status: true } });
-export function saleMemberProblem(row: { status: string } | null): string | null {
+export async function saleMemberProblem(tenantId: string, unitId: string | undefined, row: { status: string; memberSystemId: string | null } | null): Promise<string | null> {
   if (!row || row.status === "MERGED" || row.status === "CLOSED") return "ไม่พบสมาชิกที่จะผูกกับบิลนี้ในร้าน (อาจถูกรวมกับคนอื่นหรือปิดบัญชีไปแล้ว)";
+  if (unitId) {
+    const systemId = await systemForUnit(tenantId, unitId, "MEMBER");
+    if (!systemId) return "สาขานี้ยังไม่ได้เชื่อมระบบสมาชิก จึงผูกสมาชิกกับบิลไม่ได้ (เชื่อมได้ที่ ตั้งค่า › สาขาและการเชื่อมระบบ)";
+    if (row.memberSystemId !== systemId) return "สมาชิกคนนี้ไม่ได้อยู่ในระบบสมาชิกที่เชื่อมกับสาขานี้ จึงผูกกับบิลไม่ได้";
+  }
   return row.status === "SUSPENDED" ? "สมาชิกคนนี้ถูกระงับอยู่ ผูกกับบิลไม่ได้" : null;
 }
 
@@ -2087,10 +2097,13 @@ export function saleMemberProblem(row: { status: string } | null): string | null
  * AIGAP2 ▸ โต๊ะที่จะปิดบิล — ตัวเลือกเดียวของเครื่องมือ (ตอนเสนอ) ด่านก่อนจองใบ และ dispatch
  * - ตรึงแล้ว (`tableId` `sessionId` `totalSatang` — เซิร์ฟเวอร์ตั้งตอนเสนอ): โต๊ะเดิม รอบบิลเดิมที่ยังเปิด และยอดเท่าการ์ด ไม่งั้น = ให้สั่งใหม่
  *   (ลูกค้าชุดใหม่นั่งโต๊ะเดิม · สั่งเพิ่มหลังเสนอ — ปิดไปเลย = เก็บเงินผิดชุด/ผิดยอดจากที่คนกดเห็น)
- * - ไม่ตรึง (ตอนเสนอ): ชื่อตรงตัวก่อน ("A1" ต้องไม่กลายเป็น "A10" เมื่อมี A1) · ตรงบางส่วนหลายโต๊ะ = ถาม · ต้องมีบิลค้าง ◂
+ * - ไม่ตรึง (ตอนเสนอ): ชื่อตรงตัวก่อน ("A1" ต้องไม่กลายเป็น "A10" เมื่อมี A1) · ตรงบางส่วนหลายโต๊ะ = ถาม · ต้องมีบิลค้าง
+ * - POS P2.14 ▸ LEG-3 มติ 1: สาขาที่ผูก POS ⇒ ผู้ช่วยปิดบิลทางเดิมไม่ได้ (POS_LINKED — ทางเดิมไม่มีล็อกโต๊ะ/แผนแยกบิลของ POS) · ค้นไม่ได้ = ปฏิเสธ (fail-closed · ทางเงิน) ◂
  */
 export async function tableTarget(tenantId: string, unitId: string, p: Record<string, unknown>): Promise<{ table: { id: string; name: string }; session: { id: string }; totalSatang: number; itemIds: string[] }> {
   const baht = (v: unknown) => (Number(v) / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 });
+  if (await (await import("@/lib/modules/pos/legacy-door")).posLinkedLegacyDoor(tenantId, unitId, { write: true }))
+    throw new UnitNotChosen("POS_LINKED: สาขานี้ใช้ POS แล้ว — ปิดบิลโต๊ะที่ POS › โต๊ะ (ผู้ช่วยปิดบิลทางหน้าร้านอาหารเดิมไม่ได้)");
   const tables = await prisma.restaurantTable.findMany({ where: { tenantId, unitId, status: "ACTIVE" }, select: { id: true, name: true }, orderBy: { name: "asc" } });
   const want = String(p.tableName ?? "").trim();
   const pinned = typeof p.tableId === "string" && p.tableId !== "";
@@ -2338,7 +2351,7 @@ export async function branchGateNote(tenantId: string, m: MembershipCtx, kind: s
       if (kind === "school_enroll") await enrollTarget(tenantId, unit.id, p); // คอร์ส/รอบ/ราคายังเป็นอย่างที่การ์ดแสดง
       if (kind === "restaurant_close_bill" && p.tableId) await tableTarget(tenantId, unit.id, p); // โต๊ะ/รอบบิล/ยอดยังเป็นอย่างที่การ์ดแสดง
       if (kind === "pos_create_sale" && typeof p.memberId === "string" && p.memberId.trim()) {
-        const unusable = saleMemberProblem(await saleMemberRow(tenantId, p.memberId.trim()));
+        const unusable = await saleMemberProblem(tenantId, unit.id, await saleMemberRow(tenantId, p.memberId.trim()));
         if (unusable) return `${unusable} — ให้สั่งใหม่โดยค้นสมาชิกอีกครั้ง`;
       }
     }

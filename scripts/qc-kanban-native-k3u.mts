@@ -370,7 +370,7 @@ try {
     const b = await play("e/2", {}); chk("NK3U-11.2", "คนแก้ระหว่างขั้นเว็บฮุค (กฎไม่ได้พัก): เช่นกัน", same(b, want), [b, want]);
     const [cb] = await mkRules([rule(mine, A, "CARD_BUTTON", { dueOffsetDays: null, actions: [{ type: "add_label", params: { labelId: l2 } }, { type: "assign", params: { userId: uid.adm } }] })]) as [string]; const c = await mkCard(mine); const reads = { label: 0, who: 0, made: 0 }; const count = async (o: Any, k: keyof typeof reads, run: () => Promise<Any>) => { const was = o.findMany; o.findMany = (...z: Any[]) => { reads[k]++; return was.apply(o, z); }; try { return await run(); } finally { o.findMany = was; } };
     const l = await news("kanban.automation", () => count(P.kanbanCardLabel, "label", () => count(P.kanbanCardAssignee, "who", () => failing(P.automationRun, "create", () => ++reads.made > 0, () => au.runButton(byHand, byHand.actor, cb, { cardId: c })))));
-    chk("NK3U-11.3", "ปุ่ม: อ่านการ์ดครั้งเดียวเหมือนเดิม เขียนประวัติไม่ได้ก็เงียบเหมือนเดิม (ไม่ลองซ้ำ ไม่ลงบันทึก)", same(reads, { label: 1, who: 1, made: 1 }) && l.length === 0 && same(await labelsOf(c), [l2]) && same(await peopleOf(c), [uid.adm]), [reads, l]);
+    chk("NK3U-11.3", "ปุ่ม: อ่านป้าย/ผู้รับใหม่ก่อนขั้นที่ใช้ (K3y · โหลดการ์ด 1 + ขั้น 1) · เขียนประวัติไม่ได้ก็เงียบเหมือนเดิม (ไม่ลองซ้ำ ไม่ลงบันทึก)", same(reads, { label: 2, who: 2, made: 1 }) && l.length === 0 && same(await labelsOf(c), [l2]) && same(await peopleOf(c), [uid.adm]), [reads, l]);
   });
 
 } catch (e) {

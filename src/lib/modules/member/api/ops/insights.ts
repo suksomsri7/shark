@@ -12,6 +12,7 @@ import { memberSummary, recommendOffer } from "../../insights";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
+import { shownStaffName } from "@/lib/core/staff-name";
 
 const summary = defineMemberOp({
   id: "members.summary",
@@ -77,6 +78,7 @@ const history = defineMemberOp({
       unitId: input.unitId ?? null,
       take: input.take ?? null,
       cursor: input.cursor ?? null,
+      staffName: shownStaffName,
     });
     return jsonSafe(res);
   },

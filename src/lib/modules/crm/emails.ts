@@ -58,6 +58,7 @@ import {
 } from "@/lib/storage/service";
 import type { MemberActor } from "@/lib/modules/member";
 import type { RichEmail, RichEmailResult } from "@/lib/core/email";
+import { looksLikeEmail } from "@/lib/core/staff-name"; // native C12 ◂
 import { prisma } from "./db";
 import { assertCrmLimit } from "./limits"; // CRM C3.9 ▸ เพดานอีเมลต่อวัน + แม่แบบ ◂
 import { CRM_HARD_CAPS, CrmLimitError } from "./limits-shared"; // CRM C3.9 ◂
@@ -718,13 +719,31 @@ async function verifiedDomains(tenantId: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.domain.toLowerCase()));
 }
 
+/**
+ * ชื่อกิจการเป็นชื่อผู้ส่ง — ตัดอักขระที่ทำให้หัวจดหมายพัง · มีที่อยู่อีเมลเต็มรูป (เจ้าของตั้งกิจการด้วยอีเมลตัวเอง) = ไม่มีชื่อ โปรแกรมอีเมลแสดงที่อยู่แทน
+ * ไม่ใช้ `looksLikeEmail` ของชื่อพนักงาน: ตัวนั้นจับเกิน — "Cafe@Nimman" เป็นชื่อร้านจริงได้
+ */
+function tenantSenderName(name: string | null | undefined): string | null {
+  const clean = str(name).replace(/[\r\n"<>]+/g, " ").replace(/\s+/g, " ").trim();
+  return clean && !/\S@\S+\.[a-z]{2,}/i.test(clean) ? clean : null;
+}
+
+/**
+ * ชื่อที่ทั้งช่องเป็นเบอร์โทร (ตัวเลข ≥ 7 หลักกับตัวคั่นเบอร์เท่านั้น · `+` ได้เฉพาะข้างหน้า) — ชื่อที่มีตัวอักษรปนไม่ใช่ ("นก 0812345678" · "สาขา 2")
+ * NFKC = เลข/เครื่องหมายเต็มความกว้าง · \p{Nd} รวมเลขไทย · \p{Cf} = ตัวล่องหนที่ติดมากับการคัดลอกเบอร์ · \p{Pd} = ขีดทุกแบบ
+ */
+function isPhoneName(name: string): boolean {
+  const t = name.normalize("NFKC").replace(/\p{Cf}/gu, "").trim();
+  return /^\(?\+?[\p{Nd}\s().\p{Pd}]+$/u.test(t) && (t.match(/\p{Nd}/gu)?.length ?? 0) >= 7;
+}
+
 async function routingFor(
   ctx: EmailsCtx,
   actorUserId: string | null,
   settings: CrmEmailSettings & { inboundKey: string | null },
 ): Promise<CrmEmailRoutingView> {
   const [tenant, user, userRow, verified] = await Promise.all([
-    prisma.tenant.findFirst({ where: { id: ctx.tenantId }, select: { slug: true } }),
+    prisma.tenant.findFirst({ where: { id: ctx.tenantId }, select: { slug: true, name: true } }),
     actorUserId ? prisma.user.findFirst({ where: { id: actorUserId }, select: { name: true, email: true } }) : Promise.resolve(null),
     actorUserId
       ? prisma.crmEmailUserSetting.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, userId: actorUserId } })
@@ -746,7 +765,11 @@ async function routingFor(
     fromAddr = shopFrom;
     via = "DOMAIN";
   }
-  const fromName = strOrNull(overridable?.fromName) ?? (via === "SHARK" ? strOrNull(user?.name) : null) ?? strOrNull(settings.fromName) ?? strOrNull(user?.name);
+  // native C12 ▸ ลำดับเดิม: ชื่อผู้ส่งรายคน → ชื่อพนักงาน (โดเมนกลาง หรือร้านไม่ได้ตั้งชื่อ) → ชื่อที่ร้านตั้ง · ชื่อจากพนักงานที่เป็นรูปอีเมล
+  //   หรือเป็นเบอร์โทร ⇒ ชื่อร้านแทน (เจ้าของสั่ง 1 ม.ค.) — ลูกค้าไม่เห็นอีเมล/เบอร์พนักงานเป็นชื่อผู้ส่ง · ชื่อที่ร้านตั้งเองไม่แตะ ◂
+  const shopName = strOrNull(settings.fromName);
+  const staffName = strOrNull(overridable?.fromName) ?? (via === "SHARK" || !shopName ? strOrNull(user?.name) : null);
+  const fromName = staffName && (looksLikeEmail(staffName) || isPhoneName(staffName)) ? (shopName ?? tenantSenderName(tenant?.name)) : (staffName ?? shopName);
 
   const modeRow = overridable && str(overridable.replyToMode) ? overridable : null;
   const mode = (modeRow ? str(modeRow.replyToMode) : settings.replyToMode) as CrmEmailRoutingView["via"] | string;

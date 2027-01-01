@@ -23,6 +23,7 @@ import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { ipKey } from "@/lib/oauth/clients";
 import { bearerChallenge } from "@/lib/oauth/metadata";
 import { AT_ONCE_INSTRUCTION, atOnceOn, immediateSurface, planImmediate, type ImmediatePlan } from "@/lib/ai/immediate";
+import { SEND_PROPOSAL_NOTE } from "@/lib/ai/confirm-text";
 import { withToolCallKey } from "@/lib/ai/tool-call-key";
 import { grantConversation, isOAuthAccessToken, resolveAccessToken, type OAuthPrincipal } from "@/lib/oauth/grants";
 import { LIMITS as OAUTH_LIMITS } from "@/lib/oauth/config";
@@ -293,11 +294,12 @@ async function runAndRespond(
     if (ctx.conversationId) await (await import("@/lib/ai/external-proposal-notify")).scheduleExternalProposalNotice({ tenantId, conversationId: ctx.conversationId, proposalIds });
     // A1 ▸ บอกที่ยืนยัน + เวลาหมดอายุจริงของข้อเสนอ (AiProposal.expiresAt · 24 ชม.)
     const rows = await tenantDb({ tenantId }).aiProposal.findMany({ where: { id: { in: proposalIds } }, select: { expiresAt: true }, orderBy: { expiresAt: "asc" }, take: 1 });
+    const sends = await (await import("@/lib/ai/external-proposal-notify")).sendsToCustomer(tenantId, proposalIds); // บอก AI ว่ายืนยันแล้วของออกถึงลูกค้าจริง
     const expiresAt = bkkDateTime(rows[0]?.expiresAt ?? null);
-    const note = `สร้างข้อเสนอแล้ว — ยังไม่มีอะไรเปลี่ยน จนกว่าคนในร้านจะกดยืนยัน: ${confirm.th} · ข้อเสนอหมดอายุใน ${PROPOSAL_TTL_HOURS} ชั่วโมง${expiresAt ? ` (${expiresAt} เวลาไทย)` : ""} (A proposal was created; nothing changes until ${confirm.en}. It expires after ${PROPOSAL_TTL_HOURS} h.)`;
+    const note = `สร้างข้อเสนอแล้ว — ยังไม่มีอะไรเปลี่ยน จนกว่าคนในร้านจะกดยืนยัน: ${confirm.th} · ข้อเสนอหมดอายุใน ${PROPOSAL_TTL_HOURS} ชั่วโมง${expiresAt ? ` (${expiresAt} เวลาไทย)` : ""} (A proposal was created; nothing changes until ${confirm.en}. It expires after ${PROPOSAL_TTL_HOURS} h.)${sends ? ` · ${SEND_PROPOSAL_NOTE}` : ""}`;
     return toolResult(id, {
       text: `${note}\n${raw}`,
-      structured: { ...parsed, pendingConfirmation: true, confirmWhere: confirm.th, ...(expiresAt ? { expiresAt } : {}) },
+      structured: { ...parsed, pendingConfirmation: true, confirmWhere: confirm.th, ...(sends ? { confirmKind: "send" } : {}), ...(expiresAt ? { expiresAt } : {}) },
       isError: false,
     });
   }

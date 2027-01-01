@@ -16,7 +16,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 import { ApiError, ChatStreamError, api, apiErrorText, sendChat } from "@/src/api/client";
 import { useT } from "@/src/i18n";
-import { DEFAULT_SECRETARY_NAME, isExternalOrigin, isNonMemberConversation, moduleOfKind, needsFullCard, originOf, secPostId, type ApprovalItem, type ApproveRes, type Origin } from "@/src/api/secretary";
+import { confirmKindOf, DEFAULT_SECRETARY_NAME, isExternalOrigin, isNonMemberConversation, moduleOfKind, needsFullCard, originOf, secPostId, type ApprovalItem, type ApproveRes, type Origin } from "@/src/api/secretary";
 import { useApprovalFlow, type ApprovalActions, type ApprovalDone, type ApprovalIds } from "@/src/components/secretary/ApprovalCard";
 import { originText } from "@/src/components/secretary/labels";
 import { ChatBubble } from "@/src/components/chat/ChatBubble";
@@ -52,6 +52,7 @@ const toItem = (p: ProposalView): ApprovalItem => ({
   module: moduleOfKind(p.kind),
   summary: p.summary,
   destructive: p.risk === "DESTRUCTIVE",
+  confirmKind: p.confirmKind ?? null,
   money: false,
   customerFacing: false,
   piiExport: false,
@@ -124,7 +125,7 @@ export default function ChatScreen() {
   /** คืนรหัสที่ยังรออยู่ (null = โหลดไม่ได้) */
   const loadProposals = useCallback(async (): Promise<string[] | null> => {
     try {
-      const res = await api<{ proposals: { id: string; kind?: string; kindLabel?: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; origin?: unknown }[] }>(
+      const res = await api<{ proposals: { id: string; kind?: string; kindLabel?: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; confirmKind?: unknown; origin?: unknown }[] }>(
         "/api/mobile/proposals?conversationId=" + encodeURIComponent(conversationId),
       );
       const o = res.proposals.map((p) => originOf(p.origin)).find((x) => !!x);
@@ -137,7 +138,7 @@ export default function ChatScreen() {
         const done = prev.filter((p) => p.resolved);
         const doneIds = new Set(done.map((p) => p.id));
         const noteOf = new Map(prev.filter((p) => !p.resolved && p.note).map((p) => [p.id, p.note]));
-        const fresh = res.proposals.filter((p) => !doneIds.has(p.id)).map((p) => ({ id: p.id, kind: p.kind ?? "", kindLabel: p.kindLabel ?? null, origin: originOf(p.origin), summary: p.summary, risk: p.risk, ...(noteOf.has(p.id) ? { note: noteOf.get(p.id) } : {}) }));
+        const fresh = res.proposals.filter((p) => !doneIds.has(p.id)).map((p) => ({ id: p.id, kind: p.kind ?? "", kindLabel: p.kindLabel ?? null, origin: originOf(p.origin), summary: p.summary, risk: p.risk, confirmKind: confirmKindOf(p.confirmKind), ...(noteOf.has(p.id) ? { note: noteOf.get(p.id) } : {}) }));
         return [...done, ...fresh];
       });
       return res.proposals.map((p) => p.id);
