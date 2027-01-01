@@ -30,6 +30,7 @@ import { permissionLabel } from "@/lib/core/permissions"; // CRM C5.5 ▸ H55-2 
 import { evaluate as rbacEvaluate } from "@/lib/core/rbac"; // CRM C5.5 ▸ H55-2 (ลำดับการติดตาม) ◂
 import { assertCrmV2 } from "./ui-version";
 import { canContact } from "./consents";
+import { awaitingEraseIds, eraseHoldMessage, holdContactInTx, isAwaitingErase } from "./erase-hold";
 import { contactWhere, dealWhere } from "./where";
 import { visibleCompanyStates } from "./companies"; // CRM C5.5-fix10 ▸ เดิม visibleLiveCompanyNames ◂
 import { mergeCrmHolidays, removeCrmHoliday, setCrmBusinessDays } from "./settings";
@@ -710,6 +711,9 @@ async function enrollOne(
   const now = new Date();
   try {
     return await prisma.$transaction(async (tx) => {
+      // ใบ ง-E2: คนที่รอลบข้อมูลไม่ถูกใส่เข้าลำดับ (ล็อกแถวผู้ติดต่อก่อนทุกอย่าง — คำขอลบที่ชนกันจบก่อนหรือหลังทั้งก้อน)
+      await holdContactInTx(tx, ctx.tenantId, contactId);
+      if ((await awaitingEraseIds(ctx.tenantId, [contactId], tx)).size) throw fail("VALIDATION", eraseHoldMessage("ใส่เข้าลำดับการติดตาม"));
       await tx.$queryRaw`SELECT "id" FROM "CrmSequence" WHERE "id" = ${sequenceId} FOR SHARE`;
       const seq = await loadSequence(ctx, sequenceId, tx);
       // สวิตช์ "เปิดรับคนใหม่" = ด่านนี้ที่เดียว (คนที่เดินอยู่แล้วไม่ถูกแตะ — มติรีวิว C2.2 ข้อ 2 ทางเลือก (ก))
@@ -1552,6 +1556,14 @@ async function runClaimed(c: Claimed, now: Date, deps: SequenceDeps | null, cach
   const cal = await calendarOf(cache, seq.systemId);
   const kind = step.kind as SeqStepKind;
 
+  // ใบ ง-E2: คนที่รอลบข้อมูล — เลื่อนทั้งขั้นไปวันถัดไป (คงขั้นเดิม ไม่ข้าม ไม่หยุด) ⇒ ยกเลิกคำขอแล้วเดินต่อเอง · ขั้น "รอ" นับเวลาต่อได้ตามปกติ
+  const deferForErase = async (): Promise<StepResult> => {
+    const next = clampIntoWindow(new Date(now.getTime() + 24 * 3_600_000), rules, cal);
+    const n = await prisma.crmSequenceEnrollment.updateMany({ where: { id: e.id, leaseUntil: c.lease, stepIndex: c.stepIndex, status: { in: ACTIVE_OR_PAUSED } }, data: { nextAt: next, leaseUntil: null } });
+    return n.count === 1 ? "deferred" : "failed";
+  };
+  if (kind !== "WAIT" && (await isAwaitingErase(e.tenantId, e.contactId))) return deferForErase();
+
   // CRM C5.4-D ▸ L3-M1 (ส่วน CRM): ด่าน "ดีลปิดแล้ว" ณ เวลาขั้นทำงาน — ก่อนขั้นส่ง/ขั้นงานทุกขั้น
   //   เดิมการหยุดเมื่อชนะ/แพ้มีทางเดียวคือตัวรับ event `crm.deal.won/lost` (crm-bridges/sequences.ts) ⇒ ช่วงที่ event ยังไม่ถูกระบาย
   //   ลำดับยังส่งอีเมลหาลูกค้าที่ซื้อแล้ว/ปฏิเสธแล้ว และร้านที่ปิด "เชื่อมโมดูลอื่น" (bridgesEnabled=false) ไม่มีวันหยุดเลย
@@ -1645,6 +1657,8 @@ async function runClaimed(c: Claimed, now: Date, deps: SequenceDeps | null, cach
     o = { i: c.stepIndex, type: action.type, ok: false, note: `ทำขั้นนี้ไม่สำเร็จ — ${errText(err)}` };
   }
   const outcome: SeqOutcome = o.ok ? (kind === "TASK" ? "DONE" : "SENT") : o.skipped ? "SKIPPED" : "FAILED";
+  // คำขอลบเข้ามาระหว่างทำขั้น ⇒ canContact ปฏิเสธ = ข้ามขั้น — คืนเป็น "เลื่อน" ไม่ให้ขั้นหาย
+  if (outcome === "SKIPPED" && SEQ_SEND_KINDS.has(kind) && (await isAwaitingErase(e.tenantId, e.contactId))) return deferForErase();
   // CRM C5.4-D ▸ L3-M2: ขั้น "ส่ง" ที่ตัวส่งตอบว่าไม่สำเร็จ (Resend 429/5xx/หมดเวลา · LINE ล่ม — ไม่ใช่ "ข้าม") **ไม่เลื่อนขั้น**
   //   เดิม advance() ทุกผล ⇒ ข้อความ "ระบบจะลองขั้นนี้อีกครั้งในรอบถัดไป" ไม่เคยจริง: ขั้นนั้นหายถาวร และขั้นถัดไปยิงต่อในรอบเดียวกัน
   //   ⇒ คงขั้นเดิม · ปล่อย lease · nextAt = now + พักตามจำนวนครั้ง (15 นาที × 2^ครั้งก่อน ≤ 2 ชม.) · บันทึกขั้น (tx เดียว · เงื่อนไข lease ของฉัน)

@@ -47,6 +47,7 @@ import { prisma } from "./db";
 import { crmCan, crmForbiddenMessage } from "./access";
 import * as companies from "./companies";
 import { bindPortalLineUserIdInTx } from "./contacts";
+import { awaitingEraseIds, eraseHoldMessage, holdContactInTx } from "./erase-hold";
 import { thaiDayStartMs } from "./activities-shared";
 import { formatThaiDateTimeFull } from "@/lib/ui/date"; // CRM C5.5-fix7 ▸ RV-3 ◂
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
@@ -1135,6 +1136,9 @@ export async function invite(
     // รีวิว R2b-1: ล็อกผู้ติดต่อก่อนอย่างอื่นในธุรกรรม (กุญแจ/ลำดับเดียวกับ `switchCompany`) ⇒ การสลับบริษัทที่วิ่งชนกัน
     //   จบก่อน (session ใหม่ถูก commit แล้วโดนฆ่าข้างล่าง) หรือหลัง (เห็น session ต้นทางถูกฆ่าแล้ว ⇒ ปฏิเสธ) — ไม่มีทางรอด ◂
     await lockPortalContactInTx(tx, ctx.tenantId, contactId);
+    // ใบ ง-E2: ไม่เปิดสิทธิ์ใหม่ให้คนที่กำลังจะถูกลบ (ล็อกแถวผู้ติดต่อ — คำขอลบที่ชนกันจบก่อนหรือหลังทั้งก้อน)
+    await holdContactInTx(tx, ctx.tenantId, contactId);
+    if ((await awaitingEraseIds(ctx.tenantId, [contactId], tx)).size) throw new PortalError("VALIDATION", eraseHoldMessage("เชิญเข้าพอร์ทัล"));
     // รีวิว RV2-5: "เชิญซ้ำ" = มีสิทธิ์ของ (บริษัท, ผู้ติดต่อ) นี้อยู่แล้ว — เชิญครั้งแรกเข้าบริษัทใหม่ไม่ใช่เหตุให้ออกจากบริษัทอื่น ◂
     const reinvite = !!(await tx.crmPortalAccess.findUnique({ where: { companyId_contactId: { companyId: co.id, contactId } }, select: { id: true } }));
     const row = await tx.crmPortalAccess.upsert({
