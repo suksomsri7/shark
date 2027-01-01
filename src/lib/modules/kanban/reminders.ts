@@ -435,9 +435,10 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
         tally.left++;
         break;
       }
-      if ((await claim([userId])) === 0) continue; // cron อีกตัวกำลังส่งคนนี้
-      handled++;
       try {
+        // ใน try: จองสำเร็จแต่คำตอบหาย = ต้องคืนเหมือนกัน ไม่งั้นคนนี้ถูกนับว่าได้แล้ว
+        if ((await claim([userId])) === 0) continue; // cron อีกตัวกำลังส่งคนนี้
+        handled++;
         await notifyCardAssigned(tenantId, card.systemId, { id: card.id, title: card.title, boardId: card.boardId, hr }, userId, undefined, { slipKey: periodKey });
       } catch (e) {
         failure = e;
