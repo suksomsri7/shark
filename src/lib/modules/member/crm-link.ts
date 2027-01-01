@@ -32,7 +32,7 @@ export type LinkCandidate = {
   phoneMasked: string;
   tier: { name: string; color: string } | null;
   points: number;
-  /** ใช้ตัดคนที่เป็นผู้ติดต่ออยู่แล้วฝั่งเซิร์ฟเวอร์ — ห้ามส่งออกไปถึงจอ/AI */
+  /** ดึงไม่ได้ (`linkable: false`) = `null` · ใช้ฝั่งเซิร์ฟเวอร์เท่านั้น ห้ามส่งออกไปถึงจอ/AI */
   partyId: string | null;
   /** สมาชิกของสาขาผู้ดู รวมคนที่เคยใช้บริการ (ไม่ขึ้นกับสวิตช์ "เห็นทุกสาขา") — ใช้แสดงผลเท่านั้น ไม่ใช่สิทธิ์ดึง */
   own: boolean;
@@ -68,8 +68,11 @@ const isBlind = (actor: MemberActor): boolean => (actor as { noSensitive?: unkno
 /** คนจริงที่กดเอง — คีย์ API มี `userId` ของผู้ออกคีย์ จึงดูแค่ userId ไม่ได้ */
 const isPerson = (actor: LinkActor): boolean => actor.agent === false && !actor.apiRole && !actor.keyId && !isBlind(actor) && !!actor.userId;
 
-/** ช่องที่ตัวตนเต็มพาออกไป */
-const IDENTITY_KEYS: readonly string[] = ["name", "firstName", "lastName", "phone", "email"];
+/** ค่าว่างใน `where` ของ Prisma = ไม่กรอง (ข้ามร้าน/ข้ามระบบ) */
+const isCtx = (ctx: MemberCtx | null | undefined): boolean => !!ctx?.tenantId && !!ctx.systemId;
+
+/** ช่องที่ตัวตนเต็มพาออกไป — เบอร์สำรองไม่ได้ส่ง แต่ปนอยู่ในชื่อได้ (`app-contact.hiddenContacts` ปิดเหมือนกัน) */
+const IDENTITY_KEYS: readonly string[] = ["name", "firstName", "lastName", "phone", "phone2", "email"];
 
 /**
  * ในสมาชิกชุดนี้ ผู้เรียกดึงใครเข้า CRM ได้บ้าง — ด่านเดียวของทั้ง `linkable` และ `identityForLink`
@@ -78,24 +81,23 @@ const IDENTITY_KEYS: readonly string[] = ["name", "firstName", "lastName", "phon
  */
 async function linkableIds(ctx: MemberCtx, actor: LinkActor, ids: string[], db: Db): Promise<Set<string>> {
   if (ids.length === 0 || !isPerson(actor) || !mayRead(actor)) return new Set();
-  const active = await db.customer.findMany({
+  const rows = await db.customer.findMany({
     where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: "ACTIVE", mergedIntoId: null },
     select: { id: true, homeUnitId: true },
   });
+  const mine = rows.filter((r) => coversUnit(actor, r.homeUnitId)).map((r) => r.id);
+  if (mine.length === 0) return new Set(); // รวมกรณีไม่ใช่ระบบสมาชิกของร้านนี้ ซึ่ง `listLayout` โยน
   // นับฟิลด์ที่เก็บถาวรด้วย — เก็บฟิลด์เบอร์ที่ตั้งอ่อนไหวไว้ ไม่ใช่การเปิดเบอร์
   const secret = (await listLayout(ctx, { includeArchived: true }, db)).sections.flatMap((s) =>
     s.fields
       .filter((f) => IDENTITY_KEYS.includes(f.key) && (s.sensitive || f.sensitive))
       .map((f): Pick<SensitiveTarget, "targetType" | "targetId"> => (s.sensitive ? { targetType: "SECTION", targetId: s.id } : { targetType: "FIELD", targetId: f.id })),
   );
-  const out = new Set<string>();
-  for (const { id, homeUnitId } of active) {
-    if (!coversUnit(actor, homeUnitId)) continue;
-    let allowed = true;
-    for (const t of secret) allowed &&= (await evaluateSensitiveAccess(ctx, actor, { ...t, customerId: id }, db)).allowed;
-    if (allowed) out.add(id);
+  // คำตอบขึ้นกับตัวสมาชิกแค่ "สาขาหลักอยู่ในสิทธิ์" ซึ่งทุกคนใน `mine` ผ่านแล้ว ⇒ ถามครั้งเดียวต่อเป้าหมาย
+  for (const t of new Map(secret.map((x) => [`${x.targetType}:${x.targetId}`, x])).values()) {
+    if (!(await evaluateSensitiveAccess(ctx, actor, { ...t, customerId: mine[0]! }, db)).allowed) return new Set();
   }
-  return out;
+  return new Set(mine);
 }
 
 /** รูปผู้เรียกของประตูแอป (`app-contact.ts` รับ `ApiActor`) — ผู้ที่ไม่มีวันเห็นข้อมูลอ่อนไหว = คีย์ไม่มี scope ซึ่งถูกปฏิเสธทุกฟิลด์อ่อนไหวเหมือนกัน */
@@ -120,7 +122,7 @@ function doorActorOf(ctx: MemberCtx, actor: MemberActor): ApiActor {
  */
 export async function searchForLink(ctx: MemberCtx, actor: LinkActor, input: { q: string; take?: number }): Promise<{ items: LinkCandidate[] }> {
   const q = String(input?.q ?? "").trim();
-  if (!mayRead(actor) || q.length < Q_MIN || q.length > Q_MAX) return { items: [] };
+  if (!isCtx(ctx) || !mayRead(actor) || q.length < Q_MIN || q.length > Q_MAX) return { items: [] };
   const take = Math.min(Math.max(Math.trunc(Number(input.take ?? TAKE_MAX)) || 1, 1), TAKE_MAX);
 
   const found = await prisma.customer.findMany({
@@ -151,7 +153,7 @@ export async function searchForLink(ctx: MemberCtx, actor: LinkActor, input: { q
         phoneMasked: b.phoneMasked,
         tier: b.tier && { name: b.tier.name, color: b.tier.color },
         points: b.points,
-        partyId,
+        partyId: linkable.has(id) ? partyId : null,
         own: !own || own.has(id),
         linkable: linkable.has(id),
       }];
@@ -161,16 +163,13 @@ export async function searchForLink(ctx: MemberCtx, actor: LinkActor, input: { q
 
 /**
  * ตัวตนเต็มของสมาชิกหนึ่งคน สำหรับสร้าง/ผูกผู้ติดต่อ CRM — เงื่อนไขดูหัวไฟล์ · ไม่ผ่าน = `null`
- * 🔴 ส่ง `tx` ของธุรกรรมที่สร้างผู้ติดต่อ และเรียกก่อนล็อกแถวอื่น: แถวสมาชิกถูกล็อกไว้จนจบ ⇒ การลบตาม PDPA ที่มาพร้อมกันต้องรอ
- *    แล้วจึงเห็นผู้ติดต่อที่เพิ่งผูกและลบตาม (ไม่งั้นตัวตนที่ลบไปแล้วค้างใน CRM)
+ * 🔴 `tx` = ธุรกรรมที่สร้างผู้ติดต่อ และเรียกก่อนล็อกแถวอื่น: แถวสมาชิกถูกล็อกไว้จนจบ ⇒ การลบตาม PDPA ที่มาพร้อมกันต้องรอ
+ *    แล้วจึงเห็นผู้ติดต่อที่เพิ่งผูกและลบตาม (ไม่งั้นตัวตนที่ลบไปแล้วค้างใน CRM) · ลำดับล็อกกับทางอื่นของ CRM: คู่มือข้อ 4
  */
-export async function identityForLink(ctx: MemberCtx, actor: LinkActor, customerId: string, tx?: Tx): Promise<LinkIdentity | null> {
-  if (!actor || !isPerson(actor) || !mayRead(actor) || typeof customerId !== "string" || !customerId) return null;
-  return tx ? readIdentity(ctx, actor, customerId, tx) : prisma.$transaction((t) => readIdentity(ctx, actor, customerId, t));
-}
-
-async function readIdentity(ctx: MemberCtx, actor: LinkActor, customerId: string, tx: Tx): Promise<LinkIdentity | null> {
-  await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} AND "tenantId" = ${ctx.tenantId} FOR SHARE`;
+export async function identityForLink(ctx: MemberCtx, actor: LinkActor, customerId: string, tx: Tx): Promise<LinkIdentity | null> {
+  if (!isCtx(ctx) || !actor || !isPerson(actor) || !mayRead(actor) || typeof customerId !== "string" || !customerId) return null;
+  // ไม่ใช้ FOR SHARE: สองธุรกรรมที่ดึงคนเดียวกันจะถือพร้อมกัน แล้วเดดล็อกตอนฝั่งใดเขียนแถวสมาชิก
+  await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} AND "tenantId" = ${ctx.tenantId} AND "memberSystemId" = ${ctx.systemId} FOR NO KEY UPDATE`;
   if (!(await linkableIds(ctx, actor, [customerId], tx)).has(customerId)) return null;
   const c = await tx.customer.findFirst({
     where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: "ACTIVE", mergedIntoId: null },

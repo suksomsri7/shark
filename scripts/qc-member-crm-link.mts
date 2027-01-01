@@ -21,7 +21,9 @@ const chk = (id: string, n: string, ok: boolean, exp: string, act: unknown, s: S
   console.log(`  ${ok ? "✅" : "❌"} [CRMLINK-${id}] ${n}${ok ? "" : ` — exp ${exp} | act ${cut(act)}`}`);
 };
 
-const rand = randomBytes(4).toString("hex");
+const seed = randomBytes(4).readUInt32BE();
+/** ตัวอักษรล้วน — เลขในคำค้นเปลี่ยนกติกาเทียบชื่อของคนสาขาอื่น (≥ 3 หลัก = เทียบเต็มค่า) */
+const rand = [...seed.toString(16).padStart(8, "0")].map((c) => "abcdefghijklmnop"[parseInt(c, 16)]).join("");
 const TAG = `qc-crmlink-${rand}`;
 const TENANTS: string[] = [];
 const USERS: string[] = [];
@@ -30,6 +32,10 @@ const KEY = `k${rand}key`;
 try {
   const M = (await import("@/lib/modules/member")) as Any;
   const vis = (await import("@/lib/modules/member/visibility")) as Any;
+  const gw = (await import("@/app/api/mobile/v1/[module]/[...path]/route" as string)) as Record<string, (req: Request, ctx: Any) => Promise<Response>>;
+  const { issueMobileToken } = await import("@/lib/mobile/auth");
+  const { isAgentActor } = await import("@/lib/api/actor");
+  const { crmActorOf, crmApiKeyActor } = (await import("@/lib/modules/crm/api/actor")) as Any;
   const priv = (await import("@/lib/modules/member/privacy")) as Any;
   const { memberActorForKey } = (await import("@/lib/modules/member/api/actor")) as Any;
   const { createSystem, linkUnit } = (await import("@/lib/modules/system/service")) as Any;
@@ -38,7 +44,7 @@ try {
 
   const safe = async (fn: () => Promise<unknown>): Promise<Any> => { try { return await fn(); } catch (e) { return `โยน: ${(e as Error).message.slice(-200)}`; } };
   const search = (ctx: Any, actor: Any, q: string, take?: number) => safe(async () => M.searchForLink(ctx, actor, { q, take }));
-  const identity = (ctx: Any, actor: Any, id: string, tx?: Any) => safe(async () => M.identityForLink(ctx, actor, id, tx));
+  const identity = (ctx: Any, actor: Any, id: string) => safe(() => P.$transaction((tx: Any) => M.identityForLink(ctx, actor, id, tx), { timeout: 30_000, maxWait: 15_000 }));
   const ids = (r: Any): string[] => (r?.items ?? []).map((i: Any) => i.id);
   const row = (r: Any, id: string): Any => (r?.items ?? []).find((i: Any) => i.id === id);
   const empty = (r: unknown) => isDeepStrictEqual(r, { items: [] });
@@ -68,7 +74,7 @@ try {
   const setAll = (on: boolean) => vis.setSeesAllBranches(ctx, { ...ownerActor }, on);
   const cool = async () => { for (const u of USERS) await P.chatRateBucket.deleteMany({ where: { key: { contains: u } } }); };
 
-  const phone = (i: number) => `08${String(10_000_000 + ((parseInt(rand, 16) + i * 7919) % 89_999_999))}`;
+  const phone = (i: number) => `08${String(10_000_000 + ((seed + i * 7919) % 89_999_999))}`;
   const mk = async (shop: typeof S, name: string, unit: string | null, i: number, data: Any = {}) => {
     const r = await M.createMember(shop.ctx, ownerActor, { firstName: name, lastName: rand, phone: phone(i), email: `m${i}.${rand}@qc.invalid`, source: "WALK_IN", homeUnitId: unit });
     if (Object.keys(data).length) await P.customer.update({ where: { id: r.customerId }, data });
@@ -96,7 +102,7 @@ try {
   chk("1.1", "เจ้าของค้นเจอทุกสาขา · ไม่มี MERGED · CLOSED · คนที่ชี้ไปคนอื่น · ร้านอื่น", isDeepStrictEqual(ids(o).sort(), [...live].sort()) && ![closed, merged, pointing, alien].some((x) => ids(o).includes(x)), "6 คน", o);
   chk("1.2", "ช่องในคำตอบ = ที่ตกลง · ไม่มี total", isDeepStrictEqual(Object.keys(o ?? {}), ["items"]) && Object.keys(row(o, near) ?? {}).sort().join(" ") === "id linkable memberCode name own partyId phoneMasked points tier", "allowlist", [Object.keys(o ?? {}), row(o, near)]);
   const n0 = row(o, near);
-  chk("1.3", "ค่าตรงฐาน: แต้ม · รหัส · Party · เบอร์ปิดบังแม้เป็นสาขาตน", n0?.points === 123 && /^M-/.test(n0.memberCode) && n0.partyId === (await P.customer.findUnique({ where: { id: near } })).partyId && n0.own === true && n0.phoneMasked === `${phone(1).slice(0, 3)}-xxx-${phone(1).slice(-4)}`, "123", n0);
+  chk("1.3", "ค่าตรงฐาน: แต้ม · รหัส · Party (เฉพาะคนที่ดึงได้) · เบอร์ปิดบังแม้เป็นสาขาตน", n0?.points === 123 && /^M-/.test(n0.memberCode) && n0.partyId === (await P.customer.findUnique({ where: { id: near } })).partyId && !!n0.partyId && row(o, susp)?.partyId === null && n0.own === true && n0.phoneMasked === `${phone(1).slice(0, 3)}-xxx-${phone(1).slice(-4)}`, "123", n0);
   const no = [await search(ctx, nobody, rand), await search(ctx, null, rand), await search(ctx, { userId: "", role: "CUSTOMER", customerId: near, unitAccess: [], permissions: {}, agent: false }, rand), await search(ctx, ownerActor, "ก"), await search(ctx, ownerActor, "   "), await search(ctx, ownerActor, "ก".repeat(121)), await search(ctx, ownerActor, `ไม่มีใคร${rand}zz`)];
   chk("1.4", "ไม่มีสิทธิ์สมาชิก · ไม่มีผู้เรียก · ลูกค้าเอง · คำค้นสั้น/ว่าง/ยาวเกิน · ไม่เจอ → ว่างรูปเดียวกัน ไม่โยน", no.every(empty), "{items:[]}", no);
   const takes = [await search(ctx, ownerActor, rand, 2), await search(ctx, ownerActor, rand, 0), await search(ctx, ownerActor, rand, -5), await search(ctx, ownerActor, rand, Number.NaN)].map((r) => ids(r).length);
@@ -115,18 +121,29 @@ try {
   await setAll(true);
   const a2 = await search(ctx, staffA, rand);
   const [fr, fb] = [row(a2, far), row(a2, farBare)];
-  chk("2.3", "เปิดสวิตช์: เห็นสาขา ข · own=false · linkable=false · เบอร์เหลือแค่ท้าย 4", fr?.own === false && fr.linkable === false && fr.phoneMasked === `xxx-xxx-${phone(2).slice(-4)}` && row(a2, near)?.own === true && row(a2, visit)?.own === true, "ปิดบัง", [fr, row(a2, near)]);
+  chk("2.3", "เปิดสวิตช์: เห็นสาขา ข · own=false · linkable=false · เบอร์เหลือแค่ท้าย 4", fr?.own === false && fr.linkable === false && fr.partyId === null && fr.phoneMasked === `xxx-xxx-${phone(2).slice(-4)}` && row(a2, near)?.own === true && row(a2, visit)?.own === true, "ปิดบัง", [fr, row(a2, near)]);
   chk("2.4", "ชื่อที่มีเบอร์ปนของคนสาขา ข ถูกปิด · ไม่มีเบอร์/อีเมลเต็มของใครในคำตอบ", !!fb && !fb.name.includes(phone(8)) && ![1, 2, 3, 4, 8].some((i) => JSON.stringify(a2).includes(phone(i))) && !JSON.stringify(a2).includes("@qc.invalid"), "ปิด", fb);
   await cool();
   const full = await search(ctx, staffA, phone(2));
   const partial = [await search(ctx, staffA, phone(2).slice(0, 8)), await search(ctx, staffA, phone(2).slice(3, 9)), await search(ctx, staffA, `m2.${rand}`)];
   chk("2.5", "เปิดสวิตช์: เบอร์เต็มของคนสาขา ข เจอ (ปิดบัง) · เบอร์/อีเมลบางส่วนไม่เจอ", isDeepStrictEqual(ids(full), [far]) && full.items[0].own === false && partial.every((r) => !ids(r).includes(far)), "เจอ/ไม่เจอ", [full, partial]);
   await cool();
-  let hits = 0;
-  for (let i = 0; i < 31; i++) await search(ctx, staffA, phone(1000 + i));
-  for (const [q, want] of [[phone(2), 0], [phone(1), 1]] as const) hits += ids(await search(ctx, staffA, q)).length === want ? 1 : 0;
+  // ตัวนับต่อวันของระบบสมาชิกเต็มแล้ว (เติมในฐานตรง ๆ) · เบอร์ที่ยังไม่เคยค้น — คำค้นซ้ำใน 60 วิ ใช้ผลเดิม
+  const DAY_MS = 86_400_000;
+  const bucket = (userId: string) => `member:contact-lookup:${S.t}:u:${userId}:${DAY_MS}`;
+  const used = async (userId: string): Promise<number> => (await P.chatRateBucket.findUnique({ where: { key: bucket(userId) } }))?.count ?? 0;
+  await P.chatRateBucket.create({ data: { key: bucket(staffA.userId), count: 500, windowStart: new Date() } });
+  const capped = [await search(ctx, staffA, phone(8)), await search(ctx, staffA, phone(1))];
   await cool();
-  chk("2.6", "ไล่เบอร์เกินเพดานของระบบสมาชิก → เบอร์คนสาขา ข ไม่เจอเฉย ๆ · เบอร์คนสาขาตนยังเจอ", hits === 2, "2", hits);
+  chk("2.6", "เกินเพดานค้นเบอร์ → เบอร์คนสาขา ข ไม่เจอเฉย ๆ · เบอร์คนสาขาตนยังเจอ", empty(capped[0]) && isDeepStrictEqual(ids(capped[1]), [near]), "ว่าง/เจอ", capped);
+  await P.membership.create({ data: { userId: staffA.userId, tenantId: S.t, role: "STAFF", permissions: staffA.permissions, unitAccess: [UA], acceptedAt: new Date() } });
+  const tok = (await issueMobileToken(staffA.userId, { userAgent: TAG })).token;
+  const viaApp = await gw.GET!(new Request(`http://x/api/mobile/v1/member/members/search?q=${phone(501)}`, { headers: { authorization: `Bearer ${tok}`, "x-tenant-id": S.t, "x-shark-system": ctx.systemId } }), { params: Promise.resolve({ module: "member", path: ["members", "search"] }) });
+  const u1 = await used(staffA.userId);
+  await search(ctx, staffA, phone(502));
+  const u2 = await used(staffA.userId);
+  await cool();
+  chk("2.7", "ค้นเบอร์ทางแอปสมาชิกกับทาง CRM ใช้ตัวนับเดียวกัน", viaApp.status === 200 && u1 === 1 && u2 === 2, "1 → 2", [viaApp.status, u1, u2]);
 
   // ═══ 3 ตัวตนเต็ม: ได้เมื่อไหร่ ═══
   const logs = () => P.memberAccessLog.findMany({ where: { tenantId: S.t }, orderBy: { createdAt: "asc" } }) as Promise<Any[]>;
@@ -157,11 +174,25 @@ try {
   ];
   const leak: unknown[] = [];
   for (const [n, who, id] of deny) { const r = await identity(ctx, who, id); if (r !== null) leak.push([n, r]); }
-  const wrongSys = await identity({ ...ctx, systemId: X.sys.MEMBER }, ownerActor, near);
-  chk("4.1", `ปฏิเสธ ${deny.length + 1} แบบ → null เหมือนกันหมด`, leak.length === 0 && wrongSys === null, "null", [leak, wrongSys]);
+  const wrong = [{ ...ctx, systemId: X.sys.MEMBER }, { ...ctx, systemId: S.sys.POINT }, { ...ctx, systemId: `c${rand}ghost` }, { ...ctx, systemId: "" }, { ...ctx, systemId: undefined }, { ...ctx, tenantId: undefined }, { ...ctx, tenantId: X.t }, null];
+  const [wrongId, wrongQ]: unknown[][] = [[], []];
+  for (const c of wrong) { wrongId!.push(await identity(c, ownerActor, near)); wrongQ!.push(await search(c, ownerActor, rand)); }
+  chk("4.1", `ปฏิเสธ ${deny.length} แบบ → null เหมือนกันหมด`, leak.length === 0, "null", leak);
+  chk("4.1ก", "ระบบ/ร้านผิดหรือว่าง → null และรายการว่าง ไม่โยน ไม่ข้ามร้าน", wrongId!.every((r) => r === null) && wrongQ!.every(empty), "null/ว่าง", [wrongId, wrongQ]);
   chk("4.2", "ปฏิเสธแล้วไม่ลงบันทึก (ไม่มีค่าออก)", (await logs()).length === end, String(end), (await logs()).length, "MAJOR");
   const agentSees = [await search(ctx, keyAdmin, rand), await search(ctx, { ...ownerActor, agent: true }, rand), await search(ctx, noFlag, rand)];
   chk("4.3", "คีย์/AI ค้นได้ตามสิทธิ์ แต่ linkable=false ทุกแถว", agentSees.every((r) => ids(r).length === 6 && r.items.every((i: Any) => i.linkable === false)), "false", agentSees);
+  // actor จากตัวสร้างจริงของ CRM — รูปเดียวกับที่ op ของ CRM จะส่งมา
+  const human = { kind: "user", via: "app", module: "crm", tenantId: S.t, systemId: "crm", userId: uOwner, keyName: "", scopes: [], membership: { role: "OWNER", unitAccess: [], permissions: {} }, can: () => true };
+  const fromCrm = (a: Any) => ({ ...crmActorOf(a), agent: isAgentActor(a) });
+  const keyActor = crmApiKeyActor({ tenantId: S.t, systemId: "crm", keyId: KEY, keyName: "k", scopes: ["crm.contact.create", "member.customer.read"], createdById: uOwner });
+  const real: Any[] = [];
+  for (const a of [human, { ...human, via: undefined }, { ...human, via: "assistant" }, { ...human, via: "mcp-auto" }, { ...human, kind: "assistant", via: undefined }, keyActor]) real.push((await identity(ctx, fromCrm(a), near))?.id ?? null);
+  chk("4.4", "actor จาก crmActorOf: คนกดในแอป/คนยืนยันข้อเสนอ = ได้ · AI ในนามคน · AI ทำทันที · ผู้ช่วย · คีย์ API = null", isDeepStrictEqual(real, [near, near, null, null, null, null]), "ได้ ได้ null×4", real);
+  const wide = [await staff("wide", "STAFF", ["member.customer.read"], []), await staff("star", "STAFF", ["member.customer.read"], ["*"])];
+  const w: unknown[] = [];
+  for (const x of wide) { const r = await search(ctx, x, rand); w.push([ids(r).length, row(r, far)?.own, row(r, far)?.linkable, row(r, homeless)?.linkable, (await identity(ctx, x, far))?.id === far]); }
+  chk("4.5", "พนักงานที่ไม่ถูกจำกัดสาขา (`[]` และ `*`) = เห็นทั้งร้าน ดึงได้ทุกสาขา (เท่าหน้าสมาชิก)", w.every((x) => isDeepStrictEqual(x, [6, true, true, true, true])), "6 true×4", w);
 
   // ═══ 5 นโยบายข้อมูลอ่อนไหวของร้าน ═══
   const sec = await P.memberSection.findFirst({ where: { systemId: ctx.systemId } }) ?? (await P.memberSection.create({ data: { tenantId: S.t, systemId: ctx.systemId, key: "base", label: "ข้อมูล" } }));
@@ -180,12 +211,30 @@ try {
   await P.memberSection.update({ where: { id: fld.sectionId }, data: { sensitive: true } });
   chk("5.4", "ทั้งส่วนเป็นข้อมูลอ่อนไหว → พนักงานดึงไม่ได้", (await identity(ctx, staffA, near)) === null, "null", await identity(ctx, staffA, near));
   await P.memberSection.update({ where: { id: fld.sectionId }, data: { sensitive: false } });
+  const spare = phone(600);
+  await P.customer.update({ where: { id: visit }, data: { phone2: spare, name: `โทร ${spare}` } });
+  const others: unknown[] = [];
+  for (const key of ["email", "firstName", "phone2"]) {
+    const f0 = (await P.memberField.findFirst({ where: { systemId: ctx.systemId, key } })) ?? (await P.memberField.create({ data: { tenantId: S.t, systemId: ctx.systemId, sectionId: fld.sectionId, key, systemKey: key, label: key, type: "TEXT", isSystem: true } }));
+    await P.memberField.update({ where: { id: f0.id }, data: { sensitive: true } });
+    const [no5, ok5, list5] = [await identity(ctx, staffA, near), await identity(ctx, mgrA, near), await search(ctx, staffA, rand)];
+    if (no5 !== null || ok5?.id !== near || row(list5, near)?.linkable !== false || (key === "phone2" && row(list5, visit)?.name !== nameHasPhone.memberCode)) others.push([key, no5, ok5, row(list5, near), row(list5, visit)]);
+    await P.memberField.update({ where: { id: f0.id }, data: { sensitive: f0.sensitive } });
+  }
+  chk("5.5", "อีเมล · ชื่อ · เบอร์สำรอง เป็นข้อมูลอ่อนไหว → พนักงานดึงไม่ได้ ผู้จัดการได้ · ชื่อที่มีเบอร์สำรองปน = รหัสสมาชิก", others.length === 0, "null/ได้", others);
 
   // ═══ 6 ธุรกรรมของผู้เรียก ═══
   const z0 = (await logs()).length;
   const inTx = await safe(() => P.$transaction(async (tx: Any) => { const r = await M.identityForLink(ctx, staffA, near, tx); return [r?.id, await tx.memberAccessLog.count({ where: { tenantId: S.t } })]; }));
   const back = await safe(() => P.$transaction(async (tx: Any) => { await M.identityForLink(ctx, staffA, near, tx); throw new Error("ผู้เรียกล้ม"); }));
   chk("6.1", "บันทึกอยู่ในธุรกรรมของผู้เรียก: สำเร็จ = ลงด้วยกัน · ผู้เรียกล้ม = ย้อนด้วยกัน", isDeepStrictEqual(inTx, [near, z0 + 1]) && String(back).includes("ผู้เรียกล้ม") && (await logs()).length === z0 + 1, "+1", [inTx, back, (await logs()).length - z0]);
+  const both = await Promise.all([1, 2, 3].map(() => safe(() => P.$transaction(async (tx: Any) => {
+    const r = await M.identityForLink(ctx, ownerActor, near, tx);
+    await new Promise((ok) => setTimeout(ok, 400));
+    await tx.customer.update({ where: { id: near }, data: { lastActivityAt: new Date() } });
+    return r?.id;
+  }, { timeout: 30_000, maxWait: 15_000 }))));
+  chk("6.1ก", "ดึงคนเดียวกันพร้อมกันสามธุรกรรมแล้วเขียนแถวสมาชิกต่อ → เข้าคิว ไม่เดดล็อก", both.every((r) => r === near), "ได้ทั้งสาม", both);
   // การลบตาม PDPA ระหว่างที่ CRM กำลังสร้างผู้ติดต่อ: ต้องรอ แล้วหลังลบดึงไม่ได้อีก
   const order: string[] = [];
   const pull = P.$transaction(async (tx: Any) => { const r = await M.identityForLink(ctx, ownerActor, near, tx); order.push(r ? "อ่าน" : "ไม่ได้อ่าน"); await new Promise((ok) => setTimeout(ok, 2_500)); order.push("ผู้ติดต่อเสร็จ"); }, { timeout: 30_000, maxWait: 15_000 }).catch((e: Error) => order.push(`โยน ${e.message.slice(-80)}`));
@@ -193,6 +242,21 @@ try {
   const wipe = M.eraseMemberById(S.t, near).then((r: Any) => order.push(r.erased ? "ลบ" : "ไม่ลบ"), (e: Error) => order.push(`โยน ${e.message.slice(-80)}`));
   await Promise.all([pull, wipe]);
   chk("6.2", "ลบสมาชิกพร้อมกับดึง → การลบรอธุรกรรมที่สร้างผู้ติดต่อจบก่อน · หลังลบค้นไม่เจอ ดึงไม่ได้", isDeepStrictEqual(order, ["อ่าน", "ผู้ติดต่อเสร็จ", "ลบ"]) && (await identity(ctx, ownerActor, near)) === null && !ids(await search(ctx, ownerActor, "ลูกค้าที่ถูกลบ")).includes(near), "อ่าน → เสร็จ → ลบ", order);
+
+  // ═══ 7 ทางเลี่ยงที่ปิดโดย r16 — 🔴 สาขานี้ขึ้น main ได้หลัง r16 เท่านั้น ═══
+  {
+    const r16 = typeof vis.mayHandleValue === "function";
+    const editor = await staff("editor", "STAFF", ["member.customer.read", "member.customer.update"], [UA]);
+    const first = await identity(ctx, editor, visit);
+    const moved = await safe(() => M.updateMember({ ...ctx, actorUserId: editor.userId }, editor, visit, { homeUnitId: UA }));
+    const home = (await P.customer.findUnique({ where: { id: visit } })).homeUnitId;
+    const then = await identity(ctx, editor, visit);
+    if (r16) chk("7.1", "คนที่แค่เคยแวะ: ย้ายสาขาหลักมาสาขาตนไม่ได้ ⇒ ดึงไม่ได้", first === null && home === UB && then === null, "null · ข · null", [first, moved, home, then]);
+    else {
+      console.log("  ⚠️ ยังไม่มี r16: ข้อ 7.1 ตรึงช่องที่ยังเปิดอยู่ ไม่ใช่ผลที่ต้องการ — ห้ามขึ้น main ก่อน r16");
+      chk("7.1", "[ก่อน r16 = ช่องเปิด] คนที่แค่เคยแวะ: ย้ายสาขาหลักมาสาขาตนได้ แล้วดึงได้", first === null && home === UA && then?.id === visit, "null · ก · ได้", [first, moved, home, then]);
+    }
+  }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-crm-link")).slice(0, 2).join(" ")}` : String(e));
 } finally {
