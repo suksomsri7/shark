@@ -518,10 +518,15 @@
    },
    {
     "what": "ย้อนกลับ → /crm/n/c/c1",
-    "pass": false,
+    "pass": true,
     "ev": {
-     "url": "/",
-     "row": []
+     "url": "/crm/n/c/c1?sys=crm1",
+     "row": [
+      "crm.contact.member",
+      "crm.contact.member.dot",
+      "crm.contact.member.tier",
+      "crm.contact.member.sub"
+     ]
     }
    }
   ],
@@ -557,10 +562,15 @@
    },
    {
     "what": "ย้อนกลับ → /crm/n/c/c1",
-    "pass": false,
+    "pass": true,
     "ev": {
-     "url": "/",
-     "row": []
+     "url": "/crm/n/c/c1?sys=crm1",
+     "row": [
+      "crm.contact.member",
+      "crm.contact.member.dot",
+      "crm.contact.member.tier",
+      "crm.contact.member.sub"
+     ]
     }
    }
   ],
@@ -616,10 +626,15 @@
    },
    {
     "what": "ย้อนกลับ → /crm/n/customers",
-    "pass": false,
+    "pass": true,
     "ev": {
-     "url": "/",
-     "row": []
+     "url": "/crm/n/customers?sys=crm1",
+     "row": [
+      "crm.contact.member",
+      "crm.contact.member.dot",
+      "crm.contact.member.tier",
+      "crm.contact.member.sub"
+     ]
     }
    }
   ],
