@@ -25,6 +25,7 @@ import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { crmCan } from "../access";
 import { LEAD_STATUS_LABEL } from "../contacts-shared";
 import { getCrmSettings } from "../settings";
+import { shownStaffName } from "../staff-name";
 import { visibleIdsAmong } from "../visibility"; // H2-R2 (M4 · X2) ◂
 import { CRM_DENY_TH, crmScopesCan } from "./actor";
 import { NAMED_TARGET_OPS, proposalTargets } from "./proposal-targets";
@@ -313,6 +314,8 @@ const TARGET_KEYS = ["contactId", "dealId", "companyId", "pipelineId", "parentCo
 async function visibleNames(tenantId: string, systemId: string, viewers: readonly Viewer[], ...values: unknown[]): Promise<IdNameMap> {
   const names = await idNamesWithin(tenantId, ["crm", "shop", "org"], { crm: systemId }, ...values);
   names.bound = true;
+  // native C8 ▸ ชื่อพนักงานในทุกข้อความของข้อเสนอ (หัวที่กลับไปถึง AI ภายนอก · บรรทัดรายละเอียด) = กติกาเดียวกับคำตอบของ op ◂
+  for (const [id, n] of names) if (names.nameFor("userId", id) !== undefined) names.set(id, shownStaffName(n));
   if (viewers.length === 0 || names.guards.size === 0) return names;
   const { toMemberActor } = await import("@/lib/modules/member"); // แบบเดียวกับ visibility.visibleIdsForViewer (กันวงโหลด)
   for (const viewer of viewers) {

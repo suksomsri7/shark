@@ -8,6 +8,7 @@
 
 import { card, cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { prisma } from "@/lib/core/db";
+import { staffLabel } from "@/lib/core/staff-name";
 import { aiActorUserId } from "./actor";
 import { CARD_BODY_MAX, meetingChannelOf, systemOf, visibleConversation } from "./proposals-batch-b";
 import { maskName } from "./mask-name"; // AIGAP2 ◂
@@ -29,7 +30,7 @@ async function staffOf(tenantId: string, want: string, svc: "chat" | "meeting") 
   const all = (await listStaff(tenantId)) as { userId: string; name: string }[];
   const w = want.trim().toLowerCase();
   const hits = all.filter((p) => p.userId === want || p.name.trim().toLowerCase() === w);
-  return hits.length === 1 ? hits[0]! : null;
+  return hits.length === 1 ? { userId: hits[0]!.userId, name: staffLabel(hits[0]!.userId, hits[0]!.name) } : null; // จับคู่ด้วยค่าจริง คืนชื่อที่แสดงได้
 }
 
 const assign = writeTool(
