@@ -319,7 +319,7 @@ const CardSlot = memo(function CardSlot({ card, index, home, ready, col, colId, 
         accessibilityActions={canMove ? [{ name: "longpress", label: t("moveAction") }] : undefined}
         onAccessibilityAction={canMove ? () => onMovePick(id) : undefined}
       >
-        <CardView card={card} now={now} labelColors={labelColors} person={person} selected={selected} />
+        <CardView card={card} now={now} labelColors={labelColors} person={person} wide={pad === COL_PAD} selected={selected} />
       </Pressable>
     </Animated.View>
   );

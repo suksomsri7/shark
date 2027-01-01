@@ -1,0 +1,15 @@
+// โครงจอ "แผ่นขาวมุมมนบนพื้นเทา" — ระยะและมุมที่เดียวของทั้งแอป (ภาพร่าง ledger/native-plan/app-shell-v2-mock · เจ้าของยืนยัน 1 ม.ค. 2570)
+//   AiryScreen วาดแผ่น · แผงเลื่อนจากขวา (CardPanel / DealPanel / SidePanel) และหัวจอคิดระยะจากค่าชุดเดียวกัน · สี = ธีม (c.shell · c.bg.base = พื้นแผ่น · c.box = กล่องในแผ่น)
+import { RAIL_W } from "./rail";
+
+/** ขอบเทารอบแผ่น: แท็บเล็ต (บน/ขวา/ล่าง · ซ้ายชิดราง) · โทรศัพท์ (ซ้าย/ขวา/ล่าง) */
+export const SHEET_GAP = 12;
+export const SHEET_GAP_PHONE = 8;
+/** มุมแผ่น · มุมซ้ายของแผงที่เลื่อนทับใช้ค่าแท็บเล็ต */
+export const SHEET_RADIUS = 26;
+export const SHEET_RADIUS_PHONE = 24;
+/** ระยะในแผ่นเหนือหัวจอบนแท็บเล็ต (โทรศัพท์ = 0) — แผงคลุมส่วนนี้และเว้นเท่ากันเอง */
+export const SHEET_PAD_TOP = 8;
+
+/** ความกว้างเนื้อหาในแผ่นบนแท็บเล็ตที่มีรางซ้าย = เต็มแผ่นเสมอ (ไม่ติดเพดาน PAGE_MAX_WIDTH ⇒ แผงขวาชิดขอบแผ่นบนจอใหญ่ด้วย · รายการมีเพดานของตัวเองใน listBox) */
+export const sheetArea = (win: number): number => win - RAIL_W - SHEET_GAP;

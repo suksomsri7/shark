@@ -32,7 +32,7 @@ const Row = memo(function Row({ id, screen, title, sub, chip, tone, done, first,
       accessibilityHint={picking ? undefined : t("openHint")}
       accessibilityActions={onHold && !picking ? [{ name: "longpress", label: t("pickAction") }] : undefined}
       onAccessibilityAction={(e) => (e.nativeEvent.actionName === "longpress" ? onHold?.(id) : undefined)}
-      style={[styles.row, picking && styles.rowPick, { backgroundColor: on ? c.chip.bg : c.surface }, first ? styles.top : { borderTopWidth: 1, borderTopColor: c.divider }, last && styles.bottom]}
+      style={[styles.row, picking && styles.rowPick, { backgroundColor: on ? c.divider : c.box }, first ? styles.top : { borderTopWidth: 1, borderTopColor: c.divider }, last && styles.bottom]}
     >
       {picking ? (
         <View style={styles.ck}>

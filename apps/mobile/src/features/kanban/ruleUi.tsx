@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from "
 import { Keyboard, Pressable, ScrollView, StyleSheet, View, type TextInputProps } from "react-native";
 import { Icon, type IconName } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { revealBy, RevealCtx, useReveal } from "./reveal";
 
 /** เนื้อของแต่ละขั้น: เลื่อนได้ และเลื่อนช่องที่โฟกัสให้พ้นคีย์บอร์ดเอง (พื้นที่หดเมื่อไหร่ก็คิดใหม่) */
@@ -51,7 +51,7 @@ export function Steps({ at }: { at: number }) {
 export function PickCard({ testID, title, sub, on = false, go = false, onPress }: { testID: string; title: string; sub?: string; on?: boolean; /** เปิดแผ่นต่อ */ go?: boolean; onPress: () => void }) {
   const { c } = useTheme();
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole={go && !on ? "button" : "radio"} accessibilityState={go && !on ? undefined : { checked: on }} accessibilityLabel={sub ? `${title}, ${sub}` : title} style={[styles.pick, { backgroundColor: c.surface, borderColor: on ? c.accent : c.divider }, on && styles.pickOn]}>
+    <Pressable testID={testID} onPress={onPress} accessibilityRole={go && !on ? "button" : "radio"} accessibilityState={go && !on ? undefined : { checked: on }} accessibilityLabel={sub ? `${title}, ${sub}` : title} style={[styles.pick, { backgroundColor: c.box, borderColor: on ? c.accent : c.divider }, on && styles.pickOn]}>
       <View style={styles.mid}>
         <Text style={[styles.t, { color: c.text }]}>{title}</Text>
         {sub ? <Text style={[styles.s, { color: c.textDim }]}>{sub}</Text> : null}
@@ -65,7 +65,7 @@ export function PickCard({ testID, title, sub, on = false, go = false, onPress }
 export function RowCard({ testID, label, value, empty = false, top = false, onPress }: { testID: string; label: string; value: string; /** ยังไม่ได้เลือก */ empty?: boolean; /** ใบแรกใต้ตัวเลือก (เว้น 18) */ top?: boolean; onPress: () => void }) {
   const { c } = useTheme();
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} ${value}`} style={[styles.pick, top && styles.top, { backgroundColor: c.surface, borderColor: c.divider }]}>
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} ${value}`} style={[styles.pick, top && styles.top, { backgroundColor: c.box, borderColor: c.divider }]}>
       <Text style={[styles.lbl, { color: c.textDim }]}>{label}</Text>
       <Text style={[styles.val, { color: empty ? c.textDim : c.text }]} numberOfLines={2}>
         {value}
@@ -92,7 +92,7 @@ export function TextBox({ testID, label, note, short = false, top = false, stron
   );
   return (
     <View ref={ref} collapsable={false} style={top && styles.top}>
-      <View style={[styles.pick, short ? null : styles.boxTall, { backgroundColor: c.surface, borderColor: strong ? c.accent : c.divider }]}>
+      <View style={[styles.pick, short ? null : styles.boxTall, { backgroundColor: c.box, borderColor: strong ? c.accent : c.divider }]}>
         <Text style={[short ? styles.lbl : styles.head, { color: c.textDim }]}>{label}</Text>
         {input}
       </View>
@@ -125,7 +125,7 @@ export function DoneCard({ testID, title, onPress, right, children }: { testID: 
   const { c } = useTheme();
   const head = <Text style={[styles.t, { color: c.text }]}>{title}</Text>;
   return (
-    <View testID={testID} style={[styles.done, { backgroundColor: c.surface, borderColor: c.divider }]}>
+    <View testID={testID} style={[styles.done, { backgroundColor: c.box, borderColor: c.divider }]}>
       <View style={styles.doneTop}>
         {onPress ? (
           <Pressable testID={`${testID}.open`} onPress={onPress} accessibilityRole="button" style={styles.doneMain}>
@@ -168,7 +168,7 @@ export function AddRound({ testID, label, onPress }: { testID: string; label: st
 export function Box({ testID, children }: { testID?: string; children: ReactNode }) {
   const { c } = useTheme();
   return (
-    <View testID={testID} style={[styles.box, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+    <View testID={testID} style={[styles.box, { backgroundColor: c.box }]}>
       {children}
     </View>
   );

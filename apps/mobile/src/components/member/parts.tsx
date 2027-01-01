@@ -2,22 +2,16 @@
 // ของกลางที่ยังขาด (จดใน REQUESTS): ปุ่มรอง · แถวรายการ · แถบแจ้งผล — ที่นี่เป็นของชั่วคราวจนฐานย้ายเข้ากลาง
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Glass, Icon, IconBtn, TopBar, type IconName } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { type } from "@/src/theme/tokens";
 
-/** AiryScreen เว้นบนอย่างน้อย 47 (แถบสถานะโทรศัพท์) · แท็บเล็ตสูง 24 ⇒ ดึงหัวจอขึ้นเท่าส่วนที่เกิน (เท่าหัวจอบอร์ดงาน) */
-const SCREEN_MIN_TOP = 47;
-const TABLET_TOP = 24;
-
 /** หัวจอ: ปุ่มกลับ (ไม่ใส่ = ไม่มี · `close` = ปุ่ม x ของแผงแท็บเล็ต) · ชื่อชิดซ้าย · ปุ่มขวา */
 export function MbTopBar({ title, wide, close, onBack, backLabel, right, testID }: { title: string; wide?: boolean; close?: boolean; onBack?: () => void; backLabel?: string; right?: ReactNode; testID: string }) {
   const { c } = useTheme();
-  const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.top, wide && [styles.topWide, { marginTop: Math.max(insets.top, TABLET_TOP) - Math.max(insets.top, SCREEN_MIN_TOP) }]]}>
+    <View style={[styles.top, wide && styles.topWide]}>
       <TopBar
         left={onBack ? <IconBtn testID={`${testID}.${close ? "close" : "back"}`} icon={close ? "x" : "chevron-left"} label={backLabel} onPress={onBack} /> : <View />}
         center={
@@ -301,8 +295,8 @@ export function Empty({ title, sub, testID, children }: { title: string; sub?: s
 }
 
 const styles = StyleSheet.create({
-  top: { paddingHorizontal: 12 },
-  topWide: { height: 64, justifyContent: "center", paddingRight: 20 },
+  top: { paddingHorizontal: 14, marginTop: 6 }, // โทรศัพท์: ปุ่มกลมไม่ชิดมุมมนของแผ่น
+  topWide: { height: 64, marginTop: 0, justifyContent: "center", paddingRight: 20 },
   title: { alignSelf: "stretch", fontSize: 19, lineHeight: 26, fontWeight: "700" },
   titleFlush: { marginLeft: -40 }, // ไม่มีปุ่มกลับ (แท็บเล็ต): TopBar กลางยังเว้นที่ปุ่ม 44 — ดึงชื่อมาชิดแนวคอลัมน์
   titleWide: { fontSize: 22, lineHeight: 30 },
