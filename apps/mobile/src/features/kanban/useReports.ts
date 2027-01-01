@@ -101,6 +101,8 @@ export function useReports({ tenantId, sys, say }: { tenantId: string; sys: stri
     slot: have ?? null,
     blocked,
     refreshing: pulled,
+    /** เซิร์ฟเวอร์เคยตอบรายงานให้คนนี้แล้ว = มีสิทธิ์ดูรายงาน (แท็บ "ค้าง" มาจากรายชื่อบอร์ด ไม่ได้พิสูจน์) */
+    allowed: !blocked && Object.entries(store.slots).some(([k, x]) => !k.startsWith("open|") && x.data !== null),
     /** ลองใหม่เฉพาะแท็บนี้ */
     retry: () => store.retry(tab, board),
     /** ดึงลงโหลดใหม่: ผลเดิมอยู่บนจอจนผลใหม่มา */

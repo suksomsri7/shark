@@ -9,7 +9,7 @@ import { addMonths, dayOfIso, dayOfMs, monthYear, ymOf } from "@/src/lib/cal-dat
 import { useTheme } from "@/src/theme/index";
 import { Ask, ErrorLine, useSubmit } from "./boardSheets";
 import { Choice, H2 } from "./cardSheets";
-import { staleChoice, type CardData } from "./cardStore";
+import { FieldTakenError, staleChoice, type CardData } from "./cardStore";
 import { MonthDays } from "./DayGrid";
 import { dateValue, editText, TEXT_MAX, typedNumber, typedText, type CardField, type FieldValue } from "./fieldValue";
 import { useKbT, type KbKey } from "./strings";
@@ -52,23 +52,35 @@ function TypeField({ ctl, f, onClose }: Props) {
   const { c } = useTheme();
   const t = useKbT();
   const pad = useSheetPad();
+  const [kept] = useState(() => ctl.keptField(f.id)); // ที่พิมพ์ไว้คราวก่อนแล้วบันทึกไม่สำเร็จ — ใช้รุ่นที่เห็นตอนพิมพ์ ไม่ใช่ตอนเปิดแผ่นนี้
   const [was] = useState(f.value); // คนอื่นแก้ระหว่างเปิดแผ่น: กดบันทึกโดยไม่ได้พิมพ์ต้องไม่ทับ
-  const [kept] = useState(() => ctl.keptField(f.id)); // ที่พิมพ์ไว้คราวก่อนแล้วบันทึกไม่สำเร็จ
-  const [text, setText] = useState(kept ?? editText(was));
+  const [seen, setSeen] = useState(() => (kept ? ctl.store?.resumeField(f.id, kept.seen) : ctl.store?.seeField(f.id))); // รุ่นที่เห็นตอนเปิดแผ่น
+  const [text, setText] = useState(kept?.text ?? editText(was));
   const [bad, setBad] = useState<KbKey | null>(null);
   const { busy, error, run } = useSubmit(onClose, ctl.fail);
   const number = f.kind === "NUMBER";
   // กดบันทึกแล้วยังไม่สำเร็จ แผ่นหายไม่ว่าเหตุใด (บอร์ดถูกเก็บ สิทธิ์หาย ผู้ใช้ปิด) = เก็บที่พิมพ์ไว้ แถวบนการ์ดบอก · ไม่เคยกดบันทึก = ทิ้ง
-  const last = useRef({ text, sent: kept !== null, keep: ctl.keepField });
-  last.current.text = text;
+  const pressed = useRef(false);
+  const last = useRef({ text, seen, sent: kept !== null, keep: ctl.keepField, note: ctl.keptField });
+  Object.assign(last.current, { text, seen });
   last.current.keep = ctl.keepField;
-  useEffect(() => () => void (last.current.sent ? last.current.keep(f.id, last.current.text) : undefined), [f.id]);
+  last.current.note = ctl.keptField;
+  useEffect(() => () => {
+    const { text, seen, sent, note, keep } = last.current;
+    // เปิดด้วยข้อความค้างขณะคำสั่งก่อนหน้ายังไม่รู้ผล แล้วคำสั่งนั้นสำเร็จ (ข้อความค้างถูกล้าง) โดยไม่ได้พิมพ์ต่อ = บันทึกแล้ว ไม่มีอะไรค้าง
+    if (sent && (pressed.current || text !== kept?.text || note(f.id))) keep(f.id, { text, seen });
+  }, [f.id, kept]);
   const send = (value: FieldValue) => {
-    last.current.sent = true;
+    last.current.sent = pressed.current = true;
     void run(async () => {
-      await ctl.store?.setField(f.id, value, true);
+      await ctl.store?.setField(f.id, value, true, seen).catch((e) => {
+        if (e instanceof FieldTakenError) setSeen(e.seen); // บอกของเขาแล้ว กดอีกครั้ง = ใช้ของเรา
+        throw e;
+      });
       last.current.sent = false;
-      last.current.keep(f.id, null);
+      // แผ่นนี้ปิดไปแล้วและพิมพ์อย่างอื่นค้างไว้จากแผ่นใหม่ = ไม่ใช่ของเรา ห้ามล้าง
+      const note = last.current.note(f.id);
+      if (note === kept || note?.text === text) last.current.keep(f.id, null);
     }, () => {});
   };
   const drop = () => {
@@ -80,7 +92,7 @@ function TypeField({ ctl, f, onClose }: Props) {
     if (busy) return;
     const x = number ? typedNumber(text) : typedText(text);
     if (!x.ok) return setBad(x.why);
-    if (x.value === was) return drop();
+    if (x.value === was && !last.current.sent) return drop(); // เคยส่งแล้วไม่สำเร็จ: ครั้งนั้นอาจลงไปแล้ว พิมพ์กลับเป็นค่าเดิม = ต้องส่ง
     send(x.value);
   };
   return (
@@ -113,6 +125,7 @@ function PickField({ ctl, f, onClose }: Props) {
   const [asking, setAsking] = useState(false);
   // ตัวเลือกที่ถูกเอาออกแล้ว ล้างแล้วตั้งกลับไม่ได้ ⇒ ถามก่อน (ค่าอื่นล้างเลย มีแถบย้อนกลับ)
   if (asking && staleChoice(f)) return <Ask danger keep title={t("fieldClearAsk", { x: String(f.value) })} note={t("fieldClearNote")} yes={t("fieldClear")} no={t("cancel")} onBack={() => setAsking(false)} onYes={() => clear(ctl, f, onClose)} />;
+  // แตะค่าที่เลือกอยู่แล้วก็ส่งให้ store ตัดสิน: ปกติไม่มีอะไรต้องส่ง เว้นแต่ค่าอื่นที่เคยเลือกอาจลงไปแล้วโดยไม่ได้คำตอบ
   const put = (v: FieldValue) => {
     onClose();
     void ctl.store?.setField(f.id, v).catch(() => {}); // เหตุขึ้นบนแถบแล้ว
@@ -130,7 +143,7 @@ function PickField({ ctl, f, onClose }: Props) {
       <H2>{f.name}</H2>
       <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
         {list.map((x, i) => (
-          <Choice key={String(x.v)} testID={`kanban.field.pick.${i}`} first={i === 0} on={x.v === f.value} lead={null} lines={3} title={x.title} sub={x.sub} onPress={() => (x.v === f.value ? onClose() : put(x.v))} />
+          <Choice key={String(x.v)} testID={`kanban.field.pick.${i}`} first={i === 0} on={x.v === f.value} lead={null} lines={3} title={x.title} sub={x.sub} onPress={() => put(x.v)} />
         ))}
       </ScrollView>
       <Clear show={f.value !== null} onPress={() => (staleChoice(f) ? setAsking(true) : clear(ctl, f, onClose))} />
@@ -163,7 +176,7 @@ function DateField({ ctl, f, onClose }: Props) {
           {go("next-year", "chevrons-right", "nextYear", 12)}
         </View>
         <View style={styles.cal}>
-          <MonthDays testID="kanban.field.day" ym={ym} selected={day} today={now} onPick={(d) => (d === day ? onClose() : put(dateValue(d)))} />
+          <MonthDays testID="kanban.field.day" ym={ym} selected={day} today={now} onPick={(d) => put(d === day ? f.value : dateValue(d))} />
         </View>
       </ScrollView>
       <Clear show={f.value !== null} onPress={() => clear(ctl, f, onClose)} />

@@ -12,6 +12,7 @@
 // ย้ายออกมาจาก service.ts ใน K1.2 เพื่อให้ `cards.ts` เรียกได้โดยไม่เกิด import วงกลม
 // (service.ts re-export `setCardAssignees` จาก cards.ts · cards.ts จึงห้าม import service.ts)
 
+import { createHash } from "node:crypto";
 import { emitOutbox } from "@/lib/core/outbox";
 import { sendPushToUsers } from "@/lib/core/push";
 import { scheduleDrain } from "@/lib/outbox-consumers";
@@ -54,7 +55,18 @@ export type KanbanNotifyInput = {
    * (ทั้งกรณีส่งทันที INSTANT และกรณี OFF ที่ตั้งใจไม่ส่ง — ทั้งคู่ต้องไม่ถูก sweep หยิบไปส่งซ้ำ)
    */
   emailedAt?: Date | null;
+  /**
+   * K3y R1 — กุญแจของเรื่องที่คนหนึ่งได้ใบเดียวตลอดไป (`slipId`) · ส่งซ้ำด้วยกุญแจเดิม = ใช้ใบที่มีอยู่แล้ว ไม่เขียนเพิ่ม แต่ push ยังออก
+   * ไม่ส่งมา = ใบใหม่ทุกครั้งเหมือนเดิม
+   */
+  slipKey?: string;
 };
+
+/**
+ * รหัสใบแจ้งที่คิดจากกุญแจ + ผู้รับ (K3y R1) — ฐานกันซ้ำให้ด้วยคีย์หลักของตาราง: เขียนสำเร็จแต่คำตอบหายแล้วลองใหม่ ก็ไม่มีใบที่สอง
+ * และรู้ได้ว่าใบของเรื่องนี้เขียนแล้วหรือยังโดยไม่เทียบหัวข้อหรือเนื้อความ
+ */
+export const slipId = (key: string, userId: string): string => `c${createHash("sha256").update(`${key} ${userId}`).digest("hex").slice(0, 24)}`;
 
 /**
  * เขียนใบในแอป + อีเมลของ **คนเดียว** — ไม่ยิง push (ตัวเรียกรวบ push ไว้ยิงครั้งเดียวท้ายรอบ)
@@ -65,6 +77,7 @@ export type KanbanNotifyInput = {
 async function deliverInAppAndEmail(input: KanbanNotifyInput): Promise<void> {
   await prisma.appNotification.create({
     data: {
+      ...(input.slipKey ? { id: slipId(input.slipKey, input.recipientUserId) } : {}),
       tenantId: input.tenantId,
       recipientUserId: input.recipientUserId,
       title: input.title,
@@ -72,6 +85,9 @@ async function deliverInAppAndEmail(input: KanbanNotifyInput): Promise<void> {
       // K2.11: ใบที่ "จัดการเรื่องอีเมลแล้ว" (ส่งทันที หรือเจ้าตัวปิดอีเมลไว้) ต้องไม่ถูกรอบสรุปหยิบซ้ำ
       emailedAt: input.emailedAt !== undefined ? input.emailedAt : input.email ? new Date() : null,
     },
+  }).catch((e: unknown) => {
+    // ตารางนี้ไม่ซ้ำเฉพาะคีย์หลัก ⇒ ชน = ใบของเรื่องนี้เขียนไปแล้ว
+    if (!input.slipKey || (e as { code?: unknown } | null)?.code !== "P2002") throw e;
   });
 
   if (input.email) {
@@ -202,8 +218,8 @@ export async function notifyCardAssigned(
   card: { id: string; title: string; boardId: string; /** การ์ดงานบุคคล: ใบแจ้งใช้คำกลางแทนชื่อ */ hr?: boolean },
   assigneeUserId: string,
   seat?: { id: string; boardId: string },
-  /** `notice` = ใบแจ้งอย่างเดียว เหตุการณ์ออกไปแล้วตอนการ์ดเกิด (K3v · `reminders.ts`) */
-  parts: "both" | "notice" = "both",
+  /** ใบแจ้งอย่างเดียว เหตุการณ์ออกไปแล้วตอนการ์ดเกิด (K3v · `reminders.ts`) — กุญแจกันใบซ้ำ (`slipKey`) */
+  noticeOnly?: { slipKey: string },
 ): Promise<void> {
   const sees = async (boardId: string) => (await boardRoleOfUser({ tenantId, systemId }, boardId, assigneeUserId)) !== null;
   const at = seat && ((await sees(seat.boardId)) || !(await sees(card.boardId))) ? seat : card;
@@ -213,7 +229,7 @@ export async function notifyCardAssigned(
   ]);
   const who = membership ? outwardPersonName(assigneeUserId, membership.user.name) : "พนักงาน";
   const link = cardLink(systemId, at.boardId, at.id);
-  if (parts !== "notice") await emitCardAssigned(tenantId, systemId, card, assigneeUserId);
+  if (!noticeOnly) await emitCardAssigned(tenantId, systemId, card, assigneeUserId);
   await notifyKanbanUser({
     tenantId,
     systemId,
@@ -221,8 +237,9 @@ export async function notifyCardAssigned(
     title: ASSIGN_NOTICE,
     body: `${who}: ${card.hr ? HR_CARD_NOTICE_TH : `"${card.title}"`}${board ? ` · บอร์ด ${board.name}` : ""} · ดูงาน ${link}`,
     data: { cardId: at.id, boardId: at.boardId, systemId },
+    ...noticeOnly,
   });
-  if (parts !== "notice") scheduleDrain();
+  if (!noticeOnly) scheduleDrain();
 }
 
 /** เหตุการณ์ `kanban.card.assigned` (กฎ/เว็บฮุคของร้าน) อย่างเดียว — ใบลูกของงานซ้ำส่งตอนเกิด ส่วนใบแจ้งคนรอเช้า (K3v) · ผู้เรียกปลุกคิวเอง */

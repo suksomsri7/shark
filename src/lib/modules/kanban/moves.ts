@@ -20,7 +20,7 @@
 import { Prisma } from "@prisma/client";
 import type { KanbanCard } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
-import { logActivity } from "./activity-log";
+import { birthMark, logActivity } from "./activity-log";
 import { prisma } from "./db";
 import { KANBAN_LIMITS } from "./limits";
 import { assertBoardRole, assertColumnRole, boardRoleOf } from "./members";
@@ -325,7 +325,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
         cardId: fresh.id,
         actorUserId: ctx.actorUserId ?? null,
         type: "CARD_MOVED",
-        data: { fromColumnId: fresh.columnId, toColumnId: col.id, ...(input.atOnce ? { ref: input.atOnce.ref } : {}) },
+        data: { fromColumnId: fresh.columnId, toColumnId: col.id, ...(input.atOnce ? { ref: input.atOnce.ref } : {}), ...birthMark(ctx) },
       });
     }
     if (justCompleted && completedAt) {
@@ -335,7 +335,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
         cardId: fresh.id,
         actorUserId: ctx.actorUserId ?? null,
         type: "CARD_COMPLETED",
-        data: { toColumnId: col.id, completedAt: completedAt.toISOString() },
+        data: { toColumnId: col.id, completedAt: completedAt.toISOString(), ...birthMark(ctx) },
       });
     }
 

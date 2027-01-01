@@ -8,15 +8,17 @@ import { useTheme } from "@/src/theme/index";
 import { useKbT } from "./strings";
 import { KbSheet, Opt, PlainIconBtn } from "./ui";
 
-type Screen = "home" | "board";
+type Screen = "home" | "board" | "reports";
+/** หน้าเว็บที่แอปไม่ทำจอเอง (มติ 30 ธ.ค.) — พาธของ src/app/app/sys/[id]/kanban/** ใช้ได้โดยไม่ต้องมี ?… */
+export const WEB_PAGE = { /** แท็บรายงาน + ปุ่ม "ส่งออก CSV" */ reports: "/kanban/reports", /** หน้ารวมบอร์ด + แถว "เริ่มจากเทมเพลต" */ templates: "/kanban/boards" } as const;
 
 export function MoreBtn({ screen, onPress }: { screen: Screen; onPress: () => void }) {
   const t = useKbT();
-  return <PlainIconBtn testID={`kanban.${screen}.menu`} icon="more-horizontal" label={t(screen === "home" ? "sysMenu" : "menu")} onPress={onPress} />;
+  return <PlainIconBtn testID={`kanban.${screen}.menu`} icon="more-horizontal" label={t(screen === "home" ? "sysMenu" : screen === "reports" ? "reportsMenu" : "menu")} onPress={onPress} />;
 }
 
 /** วางนอก AiryScreen (ดู KbSheet) · `systemId` null = หน้าหลักของร้าน */
-export function WebMenuSheet({ screen, open, title, systemId, rows = [], onClose }: { rows?: { id: string; title: string; press: () => void }[]; screen: Screen; open: boolean; title: string; systemId: string | null; onClose: () => void }) {
+export function WebMenuSheet({ screen, open, title, systemId, rows = [], onClose }: { rows?: { id: string; title: string; sub?: string; press: () => void }[]; screen: Screen; open: boolean; title: string; systemId: string | null; onClose: () => void }) {
   const { c } = useTheme();
   const web = useOpenAsWeb(systemId);
   return (
@@ -25,7 +27,7 @@ export function WebMenuSheet({ screen, open, title, systemId, rows = [], onClose
         {title}
       </Text>
       {rows.map((x, i) => (
-        <Opt key={x.id} testID={`kanban.${screen}.menu.${x.id}`} first={i === 0} title={x.title} go onPress={() => (onClose(), x.press())} />
+        <Opt key={x.id} testID={`kanban.${screen}.menu.${x.id}`} first={i === 0} title={x.title} sub={x.sub} go onPress={() => (onClose(), x.press())} />
       ))}
       {/* ไม่เรียก op — เปิดหน้าเดียวกันของระบบใน WebView */}
       <Pressable
