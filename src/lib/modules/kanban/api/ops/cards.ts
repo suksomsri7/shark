@@ -40,7 +40,7 @@ import {
   type BulkUpdatePatch,
   type BulkUpdateResult,
 } from "../../cards";
-import { getCardFieldValues, setCardFieldValue } from "../../fields";
+import { fieldValueVersion, getCardFieldValues, setCardFieldValue } from "../../fields";
 import { changeCardLabelSet, LABEL_NAME_MAX, missingLabelNames, setCardLabels } from "../../labels";
 import type { ListChange } from "../../list-change";
 import { assertBoardOpen, assertBoardRole, assertCardRole, boardOfActiveColumn, boardRoleOf } from "../../members";
@@ -49,20 +49,21 @@ import { mirrorCard } from "../../mirror";
 import { moveCard } from "../../moves";
 import { moveCardToBoard, type MoveToBoardFailCode } from "../../move-to-board";
 import { completeCard, issueArchiveUndoToken, issueCardSetUndoToken, issueMoveToBoardUndoToken, reopenCard, undoDetailed } from "../../my-tasks";
-import { describeRecurrence, setCardRecurrence } from "../../recurrence";
-import { hrCardIds, hrRowsLast } from "../../hr-cards";
+import { describeRecurrence, setCardRecurrence, whyCannotRepeat } from "../../recurrence";
+import { hrCardIds, hrCardsOrAll, hrRowsLast } from "../../hr-cards";
 import type { CardSetUndo, CardTrail } from "../../undo-set";
 import { assertNotShelved } from "../../open-board";
-import { assigneesWhoCannotOpen } from "../../watch";
+import { assigneesWhoCannotOpen, soonNoticeAt } from "../../watch";
 import { KANBAN_LIMITS } from "../../limits";
 import { descriptionFromInput } from "../../sanitize";
 import { createCard, getBoardFor } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { assertCardEditor, assertKeyScope, boardOpenOrRetry, hideNotFound } from "../guards";
+import { assertCardEditor, assertKeyScope, boardOpenOrRetry, hideNotFound, staleFieldOr409 } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { cardRow, type ApiCardRow } from "../serialize";
 import { callerMay, callerUnknown, isEditor, viaAssistant } from "../viewer-can";
 import { COMMENTS_CREATE } from "./comments";
+import { TEMPLATES_CARDS_CREATE } from "./templates";
 
 /** วันเวลาที่ผู้เรียกส่งมา (ISO-8601) → Date · `null` = ล้างค่า */
 const isoDate = z.iso.datetime({ offset: true }).describe("ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z");
@@ -161,11 +162,14 @@ export function boardViewerCan(actor: ApiActor, role: BoardRole, archived: boole
 }
 
 /** บทบาท + สิทธิ์ที่แนบกับคำตอบอ่านการ์ด */
+/** `saveAsTemplate` (K3v) = ผู้ดูแลบอร์ด + สิทธิ์ของคำสั่ง และการ์ดไม่ได้มาจากงานบุคคล · ถามตัวตัดสินเฉพาะเมื่อสองข้อแรกผ่าน */
 async function viewerOf(actor: ApiActor, cardId: string, card: { archived: boolean; sourceArchived: boolean; isMirror: boolean }) {
   const ctx = kanbanCtxOf(actor);
   const { boardId } = await assertCardRole(ctx, cardId, "VIEWER");
   const role = await boardRoleOf(ctx, boardId);
-  return { role: callerUnknown(actor) ? null : role, viewerCan: cardViewerCan(actor, { role, ...card }) };
+  const can = cardViewerCan(actor, { role, ...card });
+  const saveAsTemplate = can !== null && role === "ADMIN" && callerMay(actor, TEMPLATES_CARDS_CREATE) && !(await hrCardsOrAll(ctx.tenantId, [cardId])).has(cardId);
+  return { role: callerUnknown(actor) ? null : role, viewerCan: can && { ...can, saveAsTemplate } };
 }
 
 const cardsGet = defineKanbanOp({
@@ -175,12 +179,13 @@ const cardsGet = defineKanbanOp({
   kind: "read",
   action: "kanban.board.read",
   summary:
-    "Read one card with its description, checklists, comments and attachments. `role` and `viewerCan` have the same meaning as in GET /cards/{id}/detail.",
+    "Read one card with its description, checklists, comments and attachments. `role`, `viewerCan` and `reminderSentAt` have the same meaning as in GET /cards/{id}/detail. Each entry of `customFields` has a `contentVersion` to send back as `ifContentVersion` when setting its value.",
   label: "เปิดการ์ด",
   test: "K1.15-S1.3",
   async handler({ actor, params }) {
     const d = await getCardDetail(kanbanCtxOf(actor), params.id!);
-    return { ...d, ...(await viewerOf(actor, params.id!, { archived: d.status === "ARCHIVED", sourceArchived: d.mirror.sourceArchived, isMirror: d.mirror.isMirror })) };
+    const customFields = d.customFields.map((f) => ({ ...f, contentVersion: fieldValueVersion(d.id, f.fieldId, f.value) }));
+    return { ...d, customFields, ...(await viewerOf(actor, params.id!, { archived: d.status === "ARCHIVED", sourceArchived: d.mirror.sourceArchived, isMirror: d.mirror.isMirror })) };
   },
 });
 
@@ -290,7 +295,7 @@ const cardsUpdate = defineKanbanOp({
   path: "/cards/{id}",
   kind: "write",
   action: "kanban.card.update",
-  summary: "Change the title, description, dates or reminder of a card.",
+  summary: "Change the title, description, dates or reminder of a card. `reminderSentAt` in the answer says when people were already reminded of the current due date: then changing only `reminderMinutesBefore` does not remind them again, moving `dueAt` does.",
   label: "แก้ไขการ์ดงาน",
   tool: { name: "kanban_update_card", hint: "Use this to rename a task or change its due date." },
   input: cardsUpdateInput,
@@ -311,8 +316,13 @@ const cardsUpdate = defineKanbanOp({
   },
 });
 
-/** แถวหลังแก้ + รุ่นใหม่ ⇒ แก้ต่อได้โดยไม่ต้องอ่านซ้ำ */
-const updatedCard = (card: Parameters<typeof cardRow>[0]) => ({ ...cardRow(card), contentVersion: cardContentVersion(card) });
+/** แถวหลังแก้ + รุ่นใหม่ + สถานะใบเตือน (K3s) ⇒ แก้ต่อได้โดยไม่ต้องอ่านซ้ำ */
+const updatedCard = async (card: Parameters<typeof cardRow>[0]) => ({
+  ...cardRow(card),
+  reminderMinutesBefore: card.reminderMinutesBefore,
+  reminderSentAt: (await soonNoticeAt(card.tenantId, card))?.toISOString() ?? null,
+  contentVersion: cardContentVersion(card),
+});
 
 /**
  * 409 พร้อมค่าล่าสุด — ซองข้อผิดพลาดมีแค่ `details[{path, message}]` จึงส่งทีละช่อง (ว่าง = ไม่มีค่า) · ยังไม่เขียนอะไร
@@ -802,6 +812,7 @@ const cardsFieldsSetInput = z
       .union([z.string().max(500), z.number(), z.boolean()])
       .nullable()
       .describe("Value matching the field's type (text/number/checkbox/select option/ISO date string). null clears the value."),
+    ifContentVersion: z.string().min(1).max(40).optional().describe("`contentVersion` of this field in `customFields` of GET /cards/{id}, or of the answer to your previous change. If the value was changed since, nothing is written and the answer is 409 `state_conflict`. Other fields of the card do not count. Leave out to write anyway."),
   })
   .strict();
 
@@ -835,7 +846,7 @@ const cardsFieldsSet = defineKanbanOp({
         value = d;
       }
     }
-    return setCardFieldValue(ctx, kanbanActorOf(actor), cardId, fieldId, value);
+    return staleFieldOr409("อ่านการ์ดใหม่แล้วลองอีกครั้ง (GET /cards/{id})", () => setCardFieldValue(ctx, kanbanActorOf(actor), cardId, fieldId, value, { ifContentVersion: input.ifContentVersion }));
   },
 });
 
@@ -855,12 +866,14 @@ const cardsRecurrenceSet = defineKanbanOp({
   path: "/cards/{id}/recurrence",
   kind: "write",
   action: "kanban.card.update",
-  summary: "Set (or clear with null) the recurrence rule of a card. The card must already have a due date.",
+  summary: "Set (or clear with null) the recurrence rule of a card. The card must already have a due date. 409 on a mirrored card (use the source card) and when setting a rule on a card that a repeating card created (use that card): it would never repeat.",
   label: "ตั้งกำหนดส่งซ้ำของการ์ด",
   input: cardsRecurrenceSetInput,
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
+    const why = await whyCannotRepeat(ctx, params.id!, input.rule ?? null);
+    if (why) throw nothingWritten(new ApiError(409, "state_conflict", why, "A rule on this card has no effect: it is a mirror, or it was created by a repeating card. Nothing was changed."));
     await setCardRecurrence(ctx, kanbanActorOf(actor), params.id!, input.rule ?? null);
     return { ok: true, cardId: params.id!, rule: input.rule ?? null, label: input.rule ? describeRecurrence(input.rule) : null };
   },
@@ -879,7 +892,7 @@ const cardsDetail = defineKanbanOp({
   kind: "read",
   action: "kanban.board.read",
   summary:
-    "Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column.",
+    "Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. `viewerCan.saveAsTemplate` is false for a card that comes from HR records. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. `reminderSentAt` = when people were reminded that the current due date is near (null = not yet); moving the due date clears it.",
   label: "อ่านการ์ดฉบับเต็ม",
   tool: {
     name: "kanban_card_detail",
