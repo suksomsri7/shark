@@ -135,7 +135,7 @@ export function Pills<K extends string>({ items, value, testID, onChange, wrap =
 export function FindField({ testID, label, value, focus = false, onChange }: { testID: string; label: string; value: string; focus?: boolean; onChange: (x: string) => void }) {
   const { c } = useTheme();
   return (
-    <View style={[styles.find, { backgroundColor: c.surface, borderColor: focus ? c.accent : c.divider }]}>
+    <View style={[styles.find, { backgroundColor: c.box, borderColor: focus ? c.accent : c.divider }]}>
       <Icon name="search" size={18} color={c.text} />
       <TextInput testID={testID} accessibilityLabel={label} value={value} onChangeText={onChange} autoFocus={focus} placeholder={label} placeholderTextColor={c.textDim} autoCorrect={false} maxLength={200} returnKeyType="search" clearButtonMode="while-editing" style={[styles.findIn, { color: c.text }, value ? styles.findOn : null]} />
     </View>

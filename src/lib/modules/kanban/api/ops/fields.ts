@@ -4,10 +4,11 @@
 // (`assertBoardRole` เรียกจากในนั้นแล้ว: อ่าน = VIEWER · นิยามฟิลด์ (สร้าง/แก้/ลบ) = ADMIN) ⇒ ไม่ต้องตรวจซ้ำที่นี่
 
 import { z } from "zod";
-import { createField, deleteField, listFields, reorderFields, updateField } from "../../fields";
+import { createField, deleteField, fieldVersion, listFields, reorderFields, updateField } from "../../fields";
+import type { CustomFieldDto } from "../../types";
 import { assertBoardRole } from "../../members";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { hideNotFound } from "../guards";
+import { hideNotFound, staleFieldOr409 } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { assertCompleteOrder } from "../order";
 
@@ -21,18 +22,21 @@ const optionsInput = z
   })
   .strict();
 
+/** K3s: `contentVersion` = รุ่นที่ส่งกลับใน `ifContentVersion` ของ `fields.update` */
+const versioned = (f: CustomFieldDto) => ({ ...f, contentVersion: fieldVersion(f) });
+
 const fieldsList = defineKanbanOp({
   id: "fields.list",
   method: "GET",
   path: "/boards/{id}/fields",
   kind: "read",
   action: "kanban.board.read",
-  summary: "List the custom fields defined on a board, in display order.",
+  summary: "List the custom fields defined on a board, in display order. Each field has a `contentVersion` (name, options, show on card) to send back as `ifContentVersion` when changing it.",
   label: "รายการฟิลด์กำหนดเอง",
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    return listFields(ctx, kanbanActorOf(actor), params.id!);
+    return (await listFields(ctx, kanbanActorOf(actor), params.id!)).map(versioned);
   },
 });
 
@@ -57,12 +61,12 @@ const fieldsCreate = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
-    return createField(ctx, kanbanActorOf(actor), params.id!, {
+    return versioned(await createField(ctx, kanbanActorOf(actor), params.id!, {
       name: input.name,
       type: input.type,
       ...(input.options ? { options: input.options } : {}),
       ...(input.showOnCard !== undefined ? { showOnCard: input.showOnCard } : {}),
-    });
+    }));
   },
 });
 
@@ -73,6 +77,7 @@ const fieldsUpdateInput = z
     name: z.string().trim().min(1).max(60).optional().describe("New field name. Must stay unique inside the board."),
     options: optionsInput.optional().describe("SELECT choices / NUMBER unit and decimals. Replaces the previous options object."),
     showOnCard: z.boolean().optional(),
+    ifContentVersion: z.string().min(1).max(40).optional().describe("`contentVersion` of the field you read. If its name, options or show-on-card setting changed since, nothing is written and the answer is 409 `state_conflict`: read GET /boards/{id}/fields again. Leave out to write anyway."),
   })
   .strict();
 
@@ -88,11 +93,12 @@ const fieldsUpdate = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
-    return hideNotFound(FIELD_NOT_FOUND_TH, () => updateField(ctx, kanbanActorOf(actor), params.id!, {
+    const field = await staleFieldOr409("อ่านรายการช่องใหม่แล้วลองอีกครั้ง (GET /boards/{id}/fields)", () => hideNotFound(FIELD_NOT_FOUND_TH, () => updateField(ctx, kanbanActorOf(actor), params.id!, {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.options !== undefined ? { options: input.options } : {}),
       ...(input.showOnCard !== undefined ? { showOnCard: input.showOnCard } : {}),
-    }));
+    }, { ifContentVersion: input.ifContentVersion })));
+    return versioned(field);
   },
 });
 

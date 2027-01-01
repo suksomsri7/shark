@@ -7,9 +7,11 @@
 // `assertCardRole` เรียกจากในนั้นแล้ว: อ่าน = VIEWER · บันทึกเทมเพลตใหม่จากการ์ด = ADMIN) ⇒ ไม่ต้องตรวจซ้ำ
 
 import { z } from "zod";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
 import {
   createCardFromTemplate,
   deleteCardTemplate,
+  HrCardTemplateError,
   listCardTemplates,
   reorderCardTemplates,
   saveAsCardTemplate,
@@ -50,13 +52,18 @@ const templatesCardsCreate = defineKanbanOp({
   path: "/cards/{id}/card-templates",
   kind: "write",
   action: "kanban.template.manage",
-  summary: "Save the given card as a new template of its board: title, description, labels, checklists (text only) and custom field values. Due date, assignees, attachments and ticked state are never copied. Requires the ADMIN role on the board.",
+  summary: "Save the given card as a new template of its board: title, description, labels, checklists (text only) and custom field values. Due date, assignees, attachments and ticked state are never copied. Requires the ADMIN role on the board. 409 when the card comes from HR records (leave, employees, HR approvals), copies and mirrors included; `viewerCan.saveAsTemplate` of GET /cards/{id} says so beforehand.",
   label: "บันทึกเป็นเทมเพลตการ์ด",
   input: templatesCardsCreateInput,
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
-    return saveAsCardTemplate(ctx, kanbanActorOf(actor), params.id!, { name: input.name });
+    try {
+      return await saveAsCardTemplate(ctx, kanbanActorOf(actor), params.id!, { name: input.name });
+    } catch (e) {
+      if (!(e instanceof HrCardTemplateError)) throw e;
+      throw nothingWritten(new ApiError(409, "state_conflict", e.message, "Cards that come from HR records cannot be saved as a template. Nothing was saved."));
+    }
   },
 });
 
@@ -169,6 +176,9 @@ const templatesCardsReorder = defineKanbanOp({
     return { ok: true, boardId: params.id!, templateIds: input.templateIds };
   },
 });
+
+/** ใช้คิด `viewerCan.saveAsTemplate` ของการ์ด (K3v) */
+export const TEMPLATES_CARDS_CREATE = templatesCardsCreate;
 
 export const TEMPLATES_CARDS_OPS: ApiOp[] = [
   templatesCardsList,

@@ -39,7 +39,7 @@ export const DealCardView = memo(function DealCardView({ card, now, wide, lifted
     </View>
   ) : null;
   return (
-    <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.glass.border }, selected ? { backgroundColor: c.chip.bg } : null, lifted ? shadow(c.topPanel.lift) : selected ? null : SOFT_SHADOW ? shadow(c.topPanel.btnShadow) : null]}>
+    <View style={[styles.card, { backgroundColor: wide ? c.surface : c.box, borderColor: c.glass.border }, selected ? { backgroundColor: c.chip.bg } : null, lifted ? shadow(c.topPanel.lift) : selected ? null : SOFT_SHADOW && wide ? shadow(c.topPanel.btnShadow) : null]}>
       <View style={styles.head}>
         <Text style={[styles.title, { color: c.text }]} numberOfLines={2}>
           {card.title}

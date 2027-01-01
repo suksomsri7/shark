@@ -343,6 +343,6 @@ const styles = StyleSheet.create({
   miT: { fontSize: T.sub + 1, fontWeight: "700", lineHeight: 21 },
   miS: { fontSize: T.cap, lineHeight: 17, marginTop: 1 },
   miLine: { height: StyleSheet.hairlineWidth, marginHorizontal: 12 },
-  // พื้นมืดคลุมถึงแถบสถานะ (team4 จอ 2 มืดทั้งจอ) — AiryScreen เว้นบน ≥ 47 · ล้นขึ้นไปได้ (root ตัดขอบเอง)
+  // พื้นมืดคลุมทั้งแผ่น (AiryScreen ตัดตามมุมแผ่น)
   dimFull: { top: -120, bottom: -60 },
 });
