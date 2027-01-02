@@ -10,7 +10,9 @@ accEnv.loadQcEnv();
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 if (process.env.CLOCK_AT) await import("../apps/mobile/qc/kanban-clock.mjs" as string);
-// ไม่มีอะไรออกนอกเครื่อง: อีเมล/push/เว็บฮุคถูกดักทั้งหมด
+// ไม่มีอะไรออกนอกเครื่อง: อีเมล/push/เว็บฮุคถูกดักทั้งหมด (คีย์อีเมลปลอม — ทางส่งทันทีต้องเดินถึงตัวดัก)
+process.env.RESEND_API_KEY = "qc-not-a-real-key"; process.env.EMAIL_FROM = "qc@qc.invalid";
+const mailed: string[] = [];
 /** ทำระหว่างที่เว็บฮุคของปุ่มกำลังรอ */
 let hook: () => Promise<void> = async () => {};
 /** นาฬิกาของข้อสอบ: push หนึ่งครั้งกินเวลา `pushMs` โดยไม่ต้องรอจริง (เฉพาะ `Date.now` ซึ่งตัวกวาดใช้ดูเพดานเวลา) ⇒ ไม่ขึ้นกับความเร็วฐาน */
@@ -26,7 +28,7 @@ globalThis.fetch = (async (url: unknown, o?: { body?: unknown }) => {
   const u = String(url instanceof Request ? url.url : url);
   if (u.startsWith("https://exp.host/")) { skew += pushMs; const b = JSON.parse(String(o?.body)) as Any[]; for (const x of b) pushed.push({ to: x.to, text: JSON.stringify(x) }); return new Response(JSON.stringify({ data: b.map(() => ({ status: "ok" })) }), { status: 200 }); }
   if (u.startsWith("https://hook-k4a.invalid/")) { hooks.push(String(o?.body)); await hook(); return new Response("{}", { status: 200 }); }
-  if (u.startsWith("https://api.resend.com/")) return new Response("{}", { status: 200 });
+  if (u.startsWith("https://api.resend.com/")) { const b = JSON.parse(String(o?.body)) as Any; mailed.push(`${b.subject}\n${b.text}`); return new Response("{}", { status: 200 }); }
   return realFetch(url as Any, o as Any);
 }) as typeof fetch;
 
@@ -241,6 +243,9 @@ try {
     const watched = async (hr: boolean) => { pushed.length = 0; const c = await mkCard(G.b, { title: hr ? HRT : PLAIN, ...(hr ? { sourceKey: `hrleave:${rand}-w${++n}` } : {}) }); await P.kanbanWatcher.create({ data: { ...A, userId: uid.ed, targetType: "CARD", targetId: c } }); await com.addComment(byHand, c, "รับทราบครับ"); await moveCard(byHand, { cardId: c, toColumnId: G.b.doing }); await moveCardToBoard(byHand, { cardId: c, toBoardId: G2.b.id }); await cards.archiveCard(byHand, c); return forms([c], hr ? SECRET : PLAIN); };
     const [hw, pw] = [await watched(true), await watched(false)];
     chk("NK4A-1.19", "ใบถึงผู้ติดตาม (ความเห็นใหม่ · ย้ายคอลัมน์ · ย้ายบอร์ด · เก็บเข้าคลัง) ของการ์ดงานบุคคล: คำกลางทั้งในแอป push และอีเมล · การ์ดทั่วไปออกชื่อจริงเหมือนเดิม", hw.slips === 4 && hw.push === 1 && hw.mail === 4 && hw.real === 0 && hw.mid === 9 && same(hw.titles, pw.titles) && pw.real === 9, [hw, pw]);
+    const MENTION = "มีคนพูดถึงคุณในการ์ด"; const named = async (hr: boolean) => { pushed.length = 0; mailed.length = 0; const c = await mkCard(G.b, { title: hr ? HRT : PLAIN, ...(hr ? { sourceKey: `hrleave:${rand}-n${++n}` } : {}) }); const seat = (await mirrorCard(byHand, { cardId: c, toBoardId: G2.b.id })).mirrorId as string; const hey = `ดูหน่อย @[คน](${uid.ed})`; await com.addComment(byHand, c, hey); await com.addComment(byHand, seat, hey); const plain = (await com.addComment(byHand, c, "รับทราบ")).id as string; await com.editComment(byHand, plain, hey); const slips = ((await P.appNotification.findMany({ where: { tenantId: T, title: MENTION, OR: [c, seat].map((id) => ({ body: { contains: `card=${id}` } })) } })) as Any[]).map((x) => x.body as string); const mine = (x: string) => x.includes(MENTION) && (x.includes(c) || x.includes(seat)); const all = [slips, pushed.map((x) => x.text).filter(mine), mailed.filter(mine)]; const name = hr ? SECRET : PLAIN; return { ways: all.map((w) => w.length), real: all.flat().filter((x) => x.includes(name)).length, mid: all.flat().filter((x) => x.includes(HR_TH)).length, said: slips.every((x) => x.includes("พูดถึงคุณในการ์ด ") && x.includes(`คน owner ${rand}`)), slips }; };
+    const [hn, pn] = [await named(true), await named(false)];
+    chk("NK4A-1.21", "ใบ 'มีคนพูดถึงคุณในการ์ด' (เขียนใหม่ · บนใบสะท้อน · แก้ความเห็นแล้วเพิ่มชื่อ) ของการ์ดงานบุคคล: คำกลางทั้งในแอป push และอีเมลทันที ยังบอกว่าใครพูดถึง · การ์ดทั่วไปออกชื่อจริงเหมือนเดิม", same(hn.ways, [3, 3, 3]) && hn.real === 0 && hn.mid === 9 && hn.said && same(pn.ways, [3, 3, 3]) && pn.real === 9 && pn.mid === 0 && pn.said, [hn, pn]);
     const open = await mkCard(G.b, { title: HRT, sourceKey: `hrleave:${rand}-o` }); const seen = await go("ed")("GET", `/cards/${open}/detail`);
     chk("NK4A-1.20", "เปิดการ์ดในแอป: คนที่เปิดได้ยังเห็นชื่อจริง", seen.status === 200 && seen.text.includes(SECRET), [seen.status, seen.text.slice(0, 200)]);
   });
@@ -361,7 +366,13 @@ try {
     // ใบ "ได้รับมอบหมาย" ของการ์ดที่กฎสร้าง
     const [C, O] = [await main("สร้าง"), await main("สร้างปลาย")]; const r = await dueRule(C, [{ type: "create_card", params: { boardId: O.b.id, title: "ตามงาน", assigneeUserId: uid.ed } }]); const made: string[] = []; for (let i = 0; i < 2; i++) { await mkCard(C.b, { dueAt: at("17:00") }); await au.sweepDueDateRules(at("03:00"), { ruleIds: [r] }); made.push(((await P.kanbanCard.findFirst({ where: { boardId: O.b.id, id: { notIn: made } } })) as Any).id); } await assignTick(20, [made[0]!]); await assignTick(21, [made[1]!]); await assignTick(22, [made[1]!]); const ops = (await P.opsEvent.findMany({ where: { tenantId: T, source: "kanban.notice", detail: { contains: made[1]! } } })) as Any[];
     chk("NK4A-5.3", "ใบ 'ได้รับมอบหมาย' ของการ์ดที่กฎกลางคืนสร้าง: 20:00 ยังออก · 21:00 เลิกส่ง ลงบันทึกระบบครั้งเดียวว่าเพราะไม่ทันก่อนค่ำ", same(await slipsOf(made[0]!), [`ed ${GOT_ASSIGNED}`]) && (await slipsOf(made[1]!)).length === 0 && ops.length === 1 && /ค่ำ/.test(ops[0].message), [await slipsOf(made[0]!), await slipsOf(made[1]!), ops.map((x) => [x.level, x.message, x.detail])]);
-    const B = await main("ใบลูก"); const kid = await born(B, "17:00", ["ed"]); await drain([kid]); await assignTick(22, [kid]); chk("NK4A-5.4", "ใบ 'ได้รับมอบหมาย' ของใบลูกงานซ้ำ (K3v · ไม่ใช่ใบของกฎ): เหมือนเดิม ยังออกจนพ้น 24 ชม.", same(await slipsOf(kid), [`ed ${GOT_ASSIGNED}`]), await slipsOf(kid));
+    // ใบของใบลูกงานซ้ำ: เลิกตอนค่ำเหมือนกัน (มติเจ้าของ 2 ม.ค. ~13:40)
+    const B = await main("ใบลูก"); const [k20, k21, had, shut] = [await born(B, "17:00", ["ed"]), await born(B, "17:00", ["ed"]), await born(B, "17:00", ["ed"]), await born(B, "17:00", ["vw"])]; const given = async (id: string) => (await slipsOf(id)).filter((x) => x.endsWith(GOT_ASSIGNED)); const logs = async (id: string) => ((await P.opsEvent.findMany({ where: { tenantId: T, source: "kanban.notice", detail: { contains: id } } })) as Any[]).map((x) => `${x.level} ${x.message}`);
+    await P.appNotification.create({ data: { tenantId: T, recipientUserId: uid.ed, title: GOT_ASSIGNED, body: `x · /app/sys/${SYS}/kanban/b/${B.b.id}?card=${had}`, createdAt: new Date(BORN.getTime() + HOUR) } }); const staff = (acceptedAt: Date | null) => P.membership.updateMany({ where: { userId: uid.vw, tenantId: T }, data: { acceptedAt } });
+    await assignTick(20, [k20]); await staff(null); try { for (const h of [21, 22]) await assignTick(h, [k21, had, shut]); } finally { await staff(new Date()); } await assignTick(23, [k21, shut]); const l21 = await logs(k21);
+    chk("NK4A-5.4", "ใบ 'ได้รับมอบหมาย' ของใบลูกงานซ้ำ (K3v): 20:00 ยังออก · 21:00 เลิกส่ง ไม่กลับมาส่ง ลงบันทึกระบบครั้งเดียวว่าเพราะไม่ทันก่อนค่ำ", same(await given(k20), [`ed ${GOT_ASSIGNED}`]) && (await given(k21)).length === 0 && l21.length === 1 && /^WARN .*ค่ำ/.test(l21[0]!), [await given(k20), await given(k21), l21]);
+    chk("NK4A-5.5", "ค่ำแล้ว แต่คนนั้นได้ใบของการ์ดนี้ไปแล้ว หรือเปิดการ์ดไม่ได้: ไม่ลงบันทึกว่าส่งไม่ทัน และไม่มีใบเพิ่ม", (await given(had)).length === 1 && (await given(shut)).length === 0 && (await logs(had)).length === 0 && (await logs(shut)).length === 0, [await given(had), await given(shut), await logs(had), await logs(shut)]);
+    const night2 = await born(B, "23:00", ["ed"], {}, at("21:30")); await assignTick(22, [night2]); chk("NK4A-5.6", "รอบงานซ้ำวิ่งช้าจนใบเกิดหลังค่ำ (21:30): ใบ 'ได้รับมอบหมาย' ไม่หาย ออกชั่วโมงถัดไปเหมือนเดิม", same(await given(night2), [`ed ${GOT_ASSIGNED}`]), [await given(night2), await logs(night2)]);
   });
 
   // ═══ 6 (มติ F) ซ่อนขั้นขออนุมัติ ═══
