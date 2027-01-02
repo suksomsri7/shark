@@ -1367,11 +1367,12 @@ async function sensitiveFieldIds(tenantId: string): Promise<string[]> {
 }
 
 /**
- * ค่าอ่อนไหว (+ไฟล์ของช่องนั้น +ประวัติค่า) ในระเบียนกำหนดเองที่แม่เป็นสมาชิกซึ่ง **ถูกลบจริงแล้ว** — ทุกระบบ CRM ของร้าน (มติ 2 ม.ค. รอบ 4)
+ * ระเบียนกำหนดเองที่แม่เป็นสมาชิกซึ่ง **ถูกลบจริงแล้ว** — ทุกระบบ CRM ของร้าน (มติ 2 ม.ค. รอบ 4 + รอบ 6): ลบค่าอ่อนไหว (+ไฟล์ของช่องนั้น +ประวัติค่า)
+ * และไฟล์แนบของระเบียน (`CrmFileLink` RECORD) · ชื่อระเบียน → คำกลาง · ค่าทั่วไปคงไว้
  * 🔴 คนที่เคยถูกรวมแล้วร้านเปิดกลับ (มี `mergedIntoId` แต่ ACTIVE/SUSPENDED) = ลูกค้าที่ยังใช้งาน: ไม่ลบ และไม่เดินต่อจากเขา ·
  *   ไม่ใช้เงื่อนไข "ต้องเป็น MERGED" เพราะคนกลางสายที่ถูกลบไปก่อนเป็น CLOSED
  * ค้นด้วยรหัสสมาชิก (รวมคนที่ถูกรวมเข้ามาในเขา) ไม่ใช่ Party ⇒ สมาชิกอื่นที่ใช้ Party ร่วมไม่ถูกแตะ · ไม่ขึ้นกับว่ามีผู้ติดต่อ CRM หรือผู้ติดต่อถูกลบไปก่อนแล้วไหม
- * ทำซ้ำ/พร้อมกันได้ · ไฟล์: ลบวัตถุก่อนแล้วค่อยลบแถวค่า (แถวคือที่จำรหัสไฟล์) ⇒ ที่เก็บล้ม = แถวยังอยู่ โยนให้ event ส่งใหม่แล้วทำต่อได้
+ * ทำซ้ำ/พร้อมกันได้ · ไฟล์: ลบวัตถุก่อนแล้วค่อยลบแถวค่า/ลิงก์ (แถวคือที่จำรหัสไฟล์) ⇒ ที่เก็บล้ม = แถวยังอยู่ โยนให้ event ส่งใหม่แล้วทำต่อได้
  */
 async function eraseMemberRecords(tenantId: string, customerId: string, deps?: PrivacyDeps | null): Promise<void> {
   const members = [customerId];
@@ -1381,9 +1382,8 @@ async function eraseMemberRecords(tenantId: string, customerId: string, deps?: P
   }
   const ids = (await prisma.customRecord.findMany({ where: { tenantId, parentType: "CUSTOMER", parentId: { in: members } }, select: { id: true } })).map((r) => r.id);
   if (!ids.length) return;
-  const secret = await sensitiveFieldIds(tenantId);
-  if (!secret.length) return;
-  const sens = { tenantId, recordId: { in: ids }, fieldId: { in: secret } };
+  const titles = (await prisma.customRecord.updateMany({ where: { tenantId, id: { in: ids }, title: { not: CRM_ERASED_RECORD_TITLE } }, data: { title: CRM_ERASED_RECORD_TITLE } })).count;
+  const sens = { tenantId, recordId: { in: ids }, fieldId: { in: await sensitiveFieldIds(tenantId) } };
   let values = (await prisma.customRecordValue.deleteMany({ where: { ...sens, valueFileId: null } })).count;
   values += (await prisma.customRecordValueHistory.deleteMany({ where: sens })).count;
   let files = 0;
@@ -1393,12 +1393,17 @@ async function eraseMemberRecords(tenantId: string, customerId: string, deps?: P
     if ((await deleteFileAsset({ tenantId }, v.valueFileId ?? "", d).catch(() => ({ ok: false as const }))).ok) files += (await prisma.customRecordValue.deleteMany({ where: { id: v.id, tenantId } })).count;
     else failed += 1;
   }
-  if (values + files > 0) await writeAudit({ tenantId, actorId: null, actorType: "SYSTEM", action: "crm.member_records.erased", targetType: "Customer", targetId: customerId, after: { records: ids.length, values, files, filesPending: failed } });
+  let attachments = 0;
+  for (const l of await prisma.crmFileLink.findMany({ where: { tenantId, entityType: "RECORD", entityId: { in: ids } }, select: { id: true, fileId: true } })) {
+    if ((await deleteFileAsset({ tenantId }, l.fileId, d).catch(() => ({ ok: false as const }))).ok) attachments += (await prisma.crmFileLink.deleteMany({ where: { id: l.id, tenantId } })).count;
+    else failed += 1;
+  }
+  if (titles + values + files + attachments > 0) await writeAudit({ tenantId, actorId: null, actorType: "SYSTEM", action: "crm.member_records.erased", targetType: "Customer", targetId: customerId, after: { records: ids.length, titles, values, files, attachments, filesPending: failed } });
   if (failed) throw new Error(`crm.privacy.eraseMemberRecords pending files (${failed})`);
 }
 
 /**
- * ตัวรับ `member.erased` — ค่าอ่อนไหวของระเบียนสมาชิก (`eraseMemberRecords`) แล้วผู้ติดต่อ CRM ทุกคนที่ผูกสมาชิกคนนี้ (ทุกระบบ CRM ของร้าน) ถูกลบครั้งเดียว
+ * ตัวรับ `member.erased` — ค่าอ่อนไหว ไฟล์แนบ และชื่อของระเบียนสมาชิก (`eraseMemberRecords`) แล้วผู้ติดต่อ CRM ทุกคนที่ผูกสมาชิกคนนี้ (ทุกระบบ CRM ของร้าน) ถูกลบครั้งเดียว
  * วนจนเงียบ (ข้ามคนที่ลบแล้ว · ข้ามคนที่ล้มในรอบนี้) · มีคนล้ม = OpsEvent WARN (id ล้วน) + throw ⇒ event ส่งใหม่
  */
 export async function onMemberErased(evt: { tenantId: string; payload: unknown }, deps?: PrivacyDeps | null): Promise<{ erased: number }> {
@@ -1409,7 +1414,7 @@ export async function onMemberErased(evt: { tenantId: string; payload: unknown }
   let recordsPending = false;
   await eraseMemberRecords(evt.tenantId, customerId, deps).catch(async (e: unknown) => {
     recordsPending = true;
-    await logOps("WARN", "crm.privacy", "ลบค่าอ่อนไหวในระเบียน CRM ของสมาชิกที่ถูกลบยังไม่ครบ — ระบบจะลองใหม่อัตโนมัติ", { tenantId: evt.tenantId, detail: `${JSON.stringify({ customerId })} ${errDetail(e)}` });
+    await logOps("WARN", "crm.privacy", "ลบค่าอ่อนไหว/ไฟล์แนบในระเบียน CRM ของสมาชิกที่ถูกลบยังไม่ครบ — ระบบจะลองใหม่อัตโนมัติ", { tenantId: evt.tenantId, detail: `${JSON.stringify({ customerId })} ${errDetail(e)}` });
   });
   let erased = 0;
   const skip: string[] = [];
