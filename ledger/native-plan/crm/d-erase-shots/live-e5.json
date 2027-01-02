@@ -1,0 +1,4888 @@
+{
+ "1-menu-owner": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "แถวลบขึ้น ตรงกับ erasePreview จริง",
+    "pass": true,
+    "ev": {
+     "เมนู": [
+      "edit",
+      "new-deal",
+      "status",
+      "tags",
+      "owner",
+      "consent",
+      "archive",
+      "erase"
+     ],
+     "erasePreview": {
+      "cancelUntil": "2027-01-10",
+      "eraseOn": "2027-01-11",
+      "memberLinked": false,
+      "memberWillErase": false,
+      "memberEraseNeedsApproval": false
+     },
+     "erasure": null,
+     "erased": false,
+     "viewerCan": {
+      "eraseRequest": true,
+      "eraseCancel": true
+     }
+    }
+   },
+   {
+    "what": "ช่อง erased/erasedAt/erasure มาครบ และธง viewerCan ตรงกัน",
+    "pass": true,
+    "ev": [
+     false,
+     null,
+     null
+    ]
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-menu-owner.png"
+  ],
+  "errors": []
+ },
+ "1-menu-mgr": {
+  "role": "mgr",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "แถวลบขึ้น ตรงกับ erasePreview จริง",
+    "pass": true,
+    "ev": {
+     "เมนู": [
+      "edit",
+      "new-deal",
+      "status",
+      "tags",
+      "owner",
+      "consent",
+      "archive",
+      "erase"
+     ],
+     "erasePreview": {
+      "cancelUntil": "2027-01-10",
+      "eraseOn": "2027-01-11",
+      "memberLinked": false,
+      "memberWillErase": false,
+      "memberEraseNeedsApproval": false
+     },
+     "erasure": null,
+     "erased": false,
+     "viewerCan": {
+      "eraseRequest": true,
+      "eraseCancel": true
+     }
+    }
+   },
+   {
+    "what": "ช่อง erased/erasedAt/erasure มาครบ และธง viewerCan ตรงกัน",
+    "pass": true,
+    "ev": [
+     false,
+     null,
+     null
+    ]
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-menu-mgr.png"
+  ],
+  "errors": []
+ },
+ "1-menu-staff": {
+  "role": "staff",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "แถวลบไม่ขึ้น ตรงกับ erasePreview จริง",
+    "pass": true,
+    "ev": {
+     "เมนู": [
+      "edit",
+      "new-deal",
+      "status",
+      "tags",
+      "owner",
+      "consent"
+     ],
+     "erasePreview": null,
+     "erasure": null,
+     "erased": false,
+     "viewerCan": {
+      "eraseRequest": false,
+      "eraseCancel": false
+     }
+    }
+   },
+   {
+    "what": "ช่อง erased/erasedAt/erasure มาครบ และธง viewerCan ตรงกัน",
+    "pass": true,
+    "ev": [
+     false,
+     null,
+     null
+    ]
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-menu-staff.png"
+  ],
+  "errors": []
+ },
+ "2-ask-plain-mgr": {
+  "role": "mgr",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "erasePreview จริงตรงที่ตั้งไว้",
+    "pass": true,
+    "ev": {
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "memberEraseNeedsApproval": false
+    }
+   },
+   {
+    "what": "แผ่น: วันลบและวันยกเลิกตรงกับเซิร์ฟเวอร์",
+    "pass": true,
+    "ev": [
+     "จะลบเช้ามืดวันที่ 11 ม.ค. | ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "2027-01-11",
+     "2027-01-10"
+    ]
+   },
+   {
+    "what": "แผ่น: ข้อความสมาชิกตามค่าจริง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ยังไม่กรอก: ปุ่มกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ขอลบ 200 · เนื้อ = confirm + reason · มีรหัสกันซ้ำ",
+    "pass": true,
+    "ev": [
+     200,
+     null,
+     null,
+     {
+      "confirm": true,
+      "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+     }
+    ]
+   },
+   {
+    "what": "ช่องและชนิดในคำตอบตรงสัญญา · already=false · เรื่องสมาชิกตามจริง",
+    "pass": true,
+    "ev": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:14:02.270Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "what": "แผ่นปิด · บอกว่าขอแล้ว",
+    "pass": true,
+    "ev": "ขอลบข้อมูลแล้ว"
+   },
+   {
+    "what": "แถบ: วันจากเซิร์ฟเวอร์ · เรื่องสมาชิก · ปุ่มยกเลิก",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 11 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "มีคำขออยู่: เมนูไม่มีแถวลบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "0ev7zu",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:14:02.270Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-ask-plain-sheet.png",
+   "live-ask-plain-bar.png"
+  ],
+  "errors": []
+ },
+ "2-ask-member-owner": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "erasePreview จริงตรงที่ตั้งไว้",
+    "pass": true,
+    "ev": {
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "memberEraseNeedsApproval": false
+    }
+   },
+   {
+    "what": "แผ่น: วันลบและวันยกเลิกตรงกับเซิร์ฟเวอร์",
+    "pass": true,
+    "ev": [
+     "จะลบเช้ามืดวันที่ 11 ม.ค. | ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "2027-01-11",
+     "2027-01-10"
+    ]
+   },
+   {
+    "what": "แผ่น: ข้อความสมาชิกตามค่าจริง",
+    "pass": true,
+    "ev": "ข้อมูลสมาชิกจะถูกลบด้วย | เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "ยังไม่กรอก: ปุ่มกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ขอลบ 200 · เนื้อ = confirm + reason · มีรหัสกันซ้ำ",
+    "pass": true,
+    "ev": [
+     200,
+     null,
+     null,
+     {
+      "confirm": true,
+      "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+     }
+    ]
+   },
+   {
+    "what": "ช่องและชนิดในคำตอบตรงสัญญา · already=false · เรื่องสมาชิกตามจริง",
+    "pass": true,
+    "ev": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:14:15.483Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "เจ้าของทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "what": "แผ่นปิด · บอกว่าขอแล้ว",
+    "pass": true,
+    "ev": "ขอลบข้อมูลแล้ว"
+   },
+   {
+    "what": "แถบ: วันจากเซิร์ฟเวอร์ · เรื่องสมาชิก · ปุ่มยกเลิก",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 11 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "member": "ข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ จะถูกลบด้วย",
+     "reach": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
+     "cancel": true
+    }
+   },
+   {
+    "what": "มีคำขออยู่: เมนูไม่มีแถวลบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "k9p2qk",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:14:15.483Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "เจ้าของทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-ask-member-owner-sheet.png",
+   "live-ask-member-owner-bar.png"
+  ],
+  "errors": []
+ },
+ "2-ask-member-mgr": {
+  "role": "mgr",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "erasePreview จริงตรงที่ตั้งไว้",
+    "pass": true,
+    "ev": {
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "memberLinked": true,
+     "memberWillErase": false,
+     "memberEraseNeedsApproval": false
+    }
+   },
+   {
+    "what": "แผ่น: วันลบและวันยกเลิกตรงกับเซิร์ฟเวอร์",
+    "pass": true,
+    "ev": [
+     "จะลบเช้ามืดวันที่ 11 ม.ค. | ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "2027-01-11",
+     "2027-01-10"
+    ]
+   },
+   {
+    "what": "แผ่น: ข้อความสมาชิกตามค่าจริง",
+    "pass": true,
+    "ev": "ข้อมูลสมาชิกจะไม่ถูกลบ ต้องให้เจ้าของร้านลบในระบบสมาชิก"
+   },
+   {
+    "what": "ยังไม่กรอก: ปุ่มกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ขอลบ 200 · เนื้อ = confirm + reason · มีรหัสกันซ้ำ",
+    "pass": true,
+    "ev": [
+     200,
+     null,
+     null,
+     {
+      "confirm": true,
+      "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+     }
+    ]
+   },
+   {
+    "what": "ช่องและชนิดในคำตอบตรงสัญญา · already=false · เรื่องสมาชิกตามจริง",
+    "pass": true,
+    "ev": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:14:28.696Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "what": "แผ่นปิด · บอกว่าขอแล้ว",
+    "pass": true,
+    "ev": "ขอลบข้อมูลแล้ว"
+   },
+   {
+    "what": "แถบ: วันจากเซิร์ฟเวอร์ · เรื่องสมาชิก · ปุ่มยกเลิก",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 11 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "member": "ข้อมูลสมาชิกจะไม่ถูกลบตามคำขอนี้ ให้ผู้มีสิทธิ์ลบในระบบสมาชิก",
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "มีคำขออยู่: เมนูไม่มีแถวลบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "rwt7xz",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:14:28.696Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-ask-member-mgr-sheet.png",
+   "live-ask-member-mgr-bar.png"
+  ],
+  "errors": []
+ },
+ "2-ask-member-approval": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "erasePreview จริงตรงที่ตั้งไว้",
+    "pass": true,
+    "ev": {
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "memberEraseNeedsApproval": true
+    }
+   },
+   {
+    "what": "แผ่น: วันลบและวันยกเลิกตรงกับเซิร์ฟเวอร์",
+    "pass": true,
+    "ev": [
+     "จะลบเช้ามืดวันที่ 11 ม.ค. | ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "2027-01-11",
+     "2027-01-10"
+    ]
+   },
+   {
+    "what": "แผ่น: ข้อความสมาชิกตามค่าจริง",
+    "pass": true,
+    "ev": "จะยื่นลบข้อมูลสมาชิกให้ด้วย แต่ต้องผ่านการอนุมัติของร้านก่อน | เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "ยังไม่กรอก: ปุ่มกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ขอลบ 200 · เนื้อ = confirm + reason · มีรหัสกันซ้ำ",
+    "pass": true,
+    "ev": [
+     200,
+     null,
+     null,
+     {
+      "confirm": true,
+      "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+     }
+    ]
+   },
+   {
+    "what": "ช่องและชนิดในคำตอบตรงสัญญา · already=false · เรื่องสมาชิกตามจริง",
+    "pass": true,
+    "ev": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:14:43.349Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "overdue": false,
+     "memberEraseNeedsApproval": true,
+     "requestedById": "<id>",
+     "requestedByName": "เจ้าของทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "what": "แผ่นปิด · บอกว่าขอแล้ว",
+    "pass": true,
+    "ev": "ขอลบข้อมูลแล้ว"
+   },
+   {
+    "what": "แถบ: วันจากเซิร์ฟเวอร์ · เรื่องสมาชิก · ปุ่มยกเลิก",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 11 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "member": "จะยื่นลบข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ให้ด้วย แต่ต้องผ่านการอนุมัติของร้านก่อน",
+     "reach": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
+     "cancel": true
+    }
+   },
+   {
+    "what": "มีคำขออยู่: เมนูไม่มีแถวลบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "sk9aor",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:14:43.349Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "overdue": false,
+     "memberEraseNeedsApproval": true,
+     "requestedById": "<id>",
+     "requestedByName": "เจ้าของทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-ask-member-approval-sheet.png",
+   "live-ask-member-approval-bar.png"
+  ],
+  "errors": []
+ },
+ "2-list-owner": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "ป้ายรอลบตรงกับ awaitingErase จริงทุกแถว",
+    "pass": true,
+    "ev": [
+     "E | E5 มานพ | มาจาก เพิ่มเองใน CRM | รอลบ",
+     "E | E5 เอก | มาจาก เพิ่มเองใน CRM | ใหม่",
+     14
+    ]
+   },
+   {
+    "what": "เมนูมีแถวรอลบ จำนวนตรงกับเซิร์ฟเวอร์",
+    "pass": true,
+    "ev": [
+     "รอลบ | 4",
+     4
+    ]
+   },
+   {
+    "what": "ช่องของแถวรายการตรงสัญญา (+contactName · ไม่มี already)",
+    "pass": true,
+    "ev": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:14:02.270Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "contactName": "E5 มานพ",
+     "canCancel": true
+    }
+   },
+   {
+    "what": "หน้ารายการ: ลำดับ ชื่อ วัน ตรงกับเซิร์ฟเวอร์",
+    "pass": true,
+    "ev": [
+     "E | E5 มานพ | ลบเช้ามืดวันที่ 11 ม.ค. | รอ | ",
+     "E | E5 ปริม | ลบเช้ามืดวันที่ 11 ม.ค. | รอ | ",
+     "E | E5 วิทยา | ลบเช้ามืดวันที่ 11 ม.ค. | รอ | ",
+     "E | E5 จันทร์ | ลบเช้ามืดวันที่ 11 ม.ค. | รอ | "
+    ]
+   },
+   {
+    "what": "แตะแถว = จอลูกค้าพร้อมแถบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/privacy/erase-requests?take=50",
+    "st": 200,
+    "out": {
+     "items": [
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:02.270Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5 มานพ",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:15.483Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": true,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 ปริม",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:28.696Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5 วิทยา",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:43.349Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": true,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 จันทร์",
+       "canCancel": true
+      }
+     ],
+     "nextCursor": null
+    }
+   },
+   {
+    "r": "GET /contacts/privacy/erase-requests?take=50",
+    "st": 200,
+    "out": {
+     "items": [
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:02.270Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5 มานพ",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:15.483Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": true,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 ปริม",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:28.696Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5 วิทยา",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:43.349Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": true,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 จันทร์",
+       "canCancel": true
+      }
+     ],
+     "nextCursor": null
+    }
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-list-owner.png",
+   "live-system-menu-owner.png",
+   "live-wait-list.png"
+  ],
+  "errors": []
+ },
+ "2-list-staff": {
+  "role": "staff",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "ป้ายรอลบตรงกับ awaitingErase จริงทุกแถว",
+    "pass": true,
+    "ev": [
+     "E | E5 มานพ | มาจาก เพิ่มเองใน CRM | รอลบ",
+     "E | E5 เอก | มาจาก เพิ่มเองใน CRM | ใหม่",
+     12
+    ]
+   },
+   {
+    "what": "พนักงาน: eraseList จริงตอบ 403 · ไม่มีแถวรอลบ",
+    "pass": true,
+    "ev": [
+     403,
+     "scope_missing",
+     "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้ — ขอสิทธิ์จากเจ้าของร้าน"
+    ]
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/privacy/erase-requests?take=50",
+    "st": 403,
+    "code": "scope_missing",
+    "th": "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้ — ขอสิทธิ์จากเจ้าของร้าน",
+    "en": "Your account does not have the permission required for this operation.",
+    "out": null
+   }
+  ],
+  "shots": [
+   "live-list-staff.png",
+   "live-system-menu-staff.png"
+  ],
+  "errors": []
+ },
+ "3-staff-waiting": {
+  "role": "staff",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "คำตอบจริง: ผู้ขอและเรื่องสมาชิกเป็น null · canCancel=false · มีวัน",
+    "pass": true,
+    "ev": {
+     "requestId": null,
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:14:28.696Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": null,
+     "memberWillErase": null,
+     "overdue": false,
+     "memberEraseNeedsApproval": null,
+     "requestedById": null,
+     "requestedByName": null,
+     "canCancel": false
+    }
+   },
+   {
+    "what": "จอ: สถานะกับวัน ไม่มีปุ่มยกเลิก ไม่มีเรื่องสมาชิก",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 11 ม.ค.",
+     "sub": "ผู้จัดการยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "member": null,
+     "reach": null,
+     "cancel": false
+    }
+   },
+   {
+    "what": "ทั้งจอไม่มีชื่อผู้ขอ · เมนูไม่มีแถวลบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-staff-waiting.png"
+  ],
+  "errors": []
+ },
+ "3-staff-direct": {
+  "role": "staff",
+  "checks": [
+   {
+    "what": "ยิงตรง: พนักงานยกเลิก = 403",
+    "pass": true,
+    "ev": [
+     403,
+     "scope_missing",
+     "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้ — ขอสิทธิ์จากเจ้าของร้าน"
+    ]
+   }
+  ],
+  "reqs": []
+ },
+ "4-already-same": {
+  "role": "mgr",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "ขอซ้ำ: 200 already=true คำขอเดิม",
+    "pass": true,
+    "ev": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:15:24.022Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "already": true,
+     "canCancel": true
+    }
+   },
+   {
+    "what": "จอ: แผ่นปิด บอกว่ามีอยู่แล้ว แถบขึ้น",
+    "pass": true,
+    "ev": "มีคำขอลบของลูกค้าคนนี้อยู่แล้ว"
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "l3q08z",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:15:24.022Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "already": true,
+     "canCancel": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-already-same.png"
+  ],
+  "errors": []
+ },
+ "4-owner-after-mgr": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "เจ้าของขอซ้ำหลังผู้จัดการ: already · ไม่ยกระดับ (memberWillErase=false)",
+    "pass": true,
+    "ev": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:15:35.431Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "already": true,
+     "canCancel": true
+    }
+   },
+   {
+    "what": "จอบอกทางแก้: ยกเลิกคำขอเดิมแล้วขอใหม่",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 11 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "member": "คำขอนี้ไม่ลบข้อมูลสมาชิก ถ้าต้องการให้ลบด้วย ให้ยกเลิกคำขอเดิมแล้วขอใหม่",
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ยกเลิก 200 · cancelled:true · เนื้อ = reason",
+    "pass": true,
+    "ev": [
+     200,
+     null,
+     {
+      "requestId": "<id>",
+      "contactId": "<id>",
+      "cancelled": true
+     }
+    ]
+   },
+   {
+    "what": "แผ่นปิด แถบหาย บอกผล",
+    "pass": true,
+    "ev": "ยกเลิกการลบแล้ว"
+   },
+   {
+    "what": "เมนูกลับมามีแถวลบ (erasePreview จริงกลับมา)",
+    "pass": true,
+    "ev": {
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "memberEraseNeedsApproval": false
+    }
+   },
+   {
+    "what": "erasePreview จริงตรงที่ตั้งไว้",
+    "pass": true,
+    "ev": {
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "memberEraseNeedsApproval": false
+    }
+   },
+   {
+    "what": "แผ่น: วันลบและวันยกเลิกตรงกับเซิร์ฟเวอร์",
+    "pass": true,
+    "ev": [
+     "จะลบเช้ามืดวันที่ 11 ม.ค. | ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "2027-01-11",
+     "2027-01-10"
+    ]
+   },
+   {
+    "what": "แผ่น: ข้อความสมาชิกตามค่าจริง",
+    "pass": true,
+    "ev": "ข้อมูลสมาชิกจะถูกลบด้วย | เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "ยังไม่กรอก: ปุ่มกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ขอลบ 200 · เนื้อ = confirm + reason · มีรหัสกันซ้ำ",
+    "pass": true,
+    "ev": [
+     200,
+     null,
+     null,
+     {
+      "confirm": true,
+      "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+     }
+    ]
+   },
+   {
+    "what": "ช่องและชนิดในคำตอบตรงสัญญา · already=false · เรื่องสมาชิกตามจริง",
+    "pass": true,
+    "ev": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:15:53.556Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "เจ้าของทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "what": "แผ่นปิด · บอกว่าขอแล้ว",
+    "pass": true,
+    "ev": "ขอลบข้อมูลแล้ว"
+   },
+   {
+    "what": "แถบ: วันจากเซิร์ฟเวอร์ · เรื่องสมาชิก · ปุ่มยกเลิก",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 11 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "member": "ข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ จะถูกลบด้วย",
+     "reach": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
+     "cancel": true
+    }
+   },
+   {
+    "what": "มีคำขออยู่: เมนูไม่มีแถวลบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "8ak4v8",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:15:35.431Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "already": true,
+     "canCancel": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-cancel",
+    "st": 200,
+    "body": {
+     "reason": "ลูกค้าขอยกเลิกคำขอลบ"
+    },
+    "key": "axee65",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "cancelled": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "35x68g",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:15:53.556Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "เจ้าของทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-already-owner-after-mgr.png",
+   "live-owner-redo-cancel-sheet.png",
+   "live-owner-redo-cancelled.png",
+   "live-owner-redo-sheet.png",
+   "live-owner-redo-bar.png"
+  ],
+  "errors": []
+ },
+ "4-owner-opens-mgr-request": {
+  "role": "mgr",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "ผู้จัดการเปิดคำขอของเจ้าของ: เห็นว่าลบสมาชิกด้วย (ค่าของคำขอ ไม่ใช่ของคนดู) และยกเลิกได้",
+    "pass": true,
+    "ev": [
+     {
+      "title": "จะถูกลบเช้ามืดวันที่ 11 ม.ค.",
+      "sub": "ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+      "member": "ข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ จะถูกลบด้วย",
+      "reach": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
+      "cancel": true
+     },
+     {
+      "requestId": "<id>",
+      "contactId": "<id>",
+      "state": "WAITING",
+      "requestedAt": "2027-01-02T17:15:53.556Z",
+      "cancelUntil": "2027-01-10",
+      "eraseOn": "2027-01-11",
+      "eraseAfter": "2027-01-10T17:00:00.000Z",
+      "memberLinked": true,
+      "memberWillErase": true,
+      "overdue": false,
+      "memberEraseNeedsApproval": false,
+      "requestedById": "<id>",
+      "requestedByName": "เจ้าของทดสอบ",
+      "canCancel": true
+     }
+    ]
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "shots": [],
+  "errors": []
+ },
+ "5-cancel": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "ยกเลิก 200 · cancelled:true · เนื้อ = reason",
+    "pass": true,
+    "ev": [
+     200,
+     null,
+     {
+      "requestId": "<id>",
+      "contactId": "<id>",
+      "cancelled": true
+     }
+    ]
+   },
+   {
+    "what": "แผ่นปิด แถบหาย บอกผล",
+    "pass": true,
+    "ev": "ยกเลิกการลบแล้ว"
+   },
+   {
+    "what": "เมนูกลับมามีแถวลบ (erasePreview จริงกลับมา)",
+    "pass": true,
+    "ev": {
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "memberEraseNeedsApproval": false
+    }
+   },
+   {
+    "what": "รายการลูกค้า: ป้ายหาย",
+    "pass": true,
+    "ev": "E | E5 มานพ | มาจาก เพิ่มเองใน CRM | ใหม่"
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-cancel",
+    "st": 200,
+    "body": {
+     "reason": "ลูกค้าขอยกเลิกคำขอลบ"
+    },
+    "key": "cpugzc",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "cancelled": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?take=30",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-cancel-cancel-sheet.png",
+   "live-cancel-cancelled.png"
+  ],
+  "errors": []
+ },
+ "5-cancel-twice": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "ยกเลิกซ้ำ: 409 state_conflict ข้อความจริง",
+    "pass": true,
+    "ev": [
+     409,
+     "state_conflict",
+     "ผู้ติดต่อนี้ไม่มีคำขอลบที่รออยู่ (อาจมีคนยกเลิกไปแล้ว) — รีเฟรชหน้าเพื่อดูสถานะล่าสุด",
+     "The record is not in a state that allows this operation."
+    ]
+   },
+   {
+    "what": "จอบอกว่าไม่มีคำขอแล้ว (ในแผ่นหรือที่จอ) และแถบหาย",
+    "pass": true,
+    "ev": {
+     "แผ่นยังเปิด": false,
+     "ในแผ่น": null,
+     "ที่จอ": "ไม่มีคำขอลบค้างอยู่แล้ว",
+     "แถบ": false
+    }
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-cancel",
+    "st": 409,
+    "code": "state_conflict",
+    "th": "ผู้ติดต่อนี้ไม่มีคำขอลบที่รออยู่ (อาจมีคนยกเลิกไปแล้ว) — รีเฟรชหน้าเพื่อดูสถานะล่าสุด",
+    "en": "The record is not in a state that allows this operation.",
+    "body": {
+     "reason": "ลูกค้าขอยกเลิกคำขอลบ"
+    },
+    "key": "79x43m",
+    "out": null
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-cancel-twice.png"
+  ],
+  "errors": []
+ },
+ "6-422-short": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "จอกันเองก่อน: ปุ่มกดไม่ได้และบอกเหตุ",
+    "pass": true,
+    "ev": "เหตุผลต้องยาวอย่างน้อย 5 ตัวอักษร"
+   },
+   {
+    "what": "422 จริงของเหตุผลสั้น: ข้อความเซิร์ฟเวอร์ขึ้นในแผ่น แผ่นยังเปิด สิ่งที่พิมพ์อยู่",
+    "pass": true,
+    "ev": {
+     "st": 422,
+     "code": "validation",
+     "th": "ต้องระบุเหตุผล (reason) อย่างน้อย 5 ตัวอักษร",
+     "en": "A reason of at least 5 characters is required.",
+     "จอ": "ต้องระบุเหตุผล (reason) อย่างน้อย 5 ตัวอักษร"
+    }
+   },
+   {
+    "what": "ไม่ส่ง confirm (จอส่งเสมอ): เซิร์ฟเวอร์ปฏิเสธ 409 confirm_required ไม่เกิดคำขอ จอไม่พัง",
+    "pass": true,
+    "ev": {
+     "st": 409,
+     "code": "confirm_required",
+     "th": "คำสั่งนี้ย้อนกลับยาก — ต้องส่ง confirm: true (ค่าตรรกะ ไม่ใช่ข้อความ) มาด้วย",
+     "จอ": "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง"
+    }
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 422,
+    "code": "validation",
+    "th": "ต้องระบุเหตุผล (reason) อย่างน้อย 5 ตัวอักษร",
+    "en": "A reason of at least 5 characters is required.",
+    "body": {
+     "confirm": true,
+     "reason": "สั้น"
+    },
+    "key": "eqa9uf",
+    "แก้เนื้อคำขอก่อนส่ง": true,
+    "out": null
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 409,
+    "code": "confirm_required",
+    "th": "คำสั่งนี้ย้อนกลับยาก — ต้องส่ง confirm: true (ค่าตรรกะ ไม่ใช่ข้อความ) มาด้วย",
+    "en": "This operation is irreversible. Send confirm: true (boolean) to proceed.",
+    "body": {
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "1f5cnw",
+    "แก้เนื้อคำขอก่อนส่ง": true,
+    "out": null
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-422-short.png"
+  ],
+  "errors": []
+ },
+ "6-422-merged": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "ถูกรวมไปแล้ว: 422 ข้อความจริง และจอแสดง",
+    "pass": true,
+    "ev": {
+     "st": 422,
+     "code": "validation",
+     "th": "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — ขอลบที่ผู้ติดต่อที่เก็บไว้แทน (ระบบลบข้อมูลของทั้งสองคนพร้อมกัน)",
+     "จอ": "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — ขอลบที่ผู้ติดต่อที่เก็บไว้แทน (ระบบลบข้อมูลของทั้งสองคนพร้อมกัน)",
+     "ที่จอ": null,
+     "url": "/crm/n/c/<id>?sys=<id>"
+    }
+   },
+   {
+    "what": "ลูกค้าที่ถูกรวมแล้ว: เซิร์ฟเวอร์ไม่ควรบอกว่าขอลบได้ (erasePreview = null)",
+    "pass": false,
+    "ev": {
+     "erasePreview": {
+      "cancelUntil": "2027-01-10",
+      "eraseOn": "2027-01-11",
+      "memberLinked": false,
+      "memberWillErase": false,
+      "memberEraseNeedsApproval": false
+     },
+     "viewerCan": true,
+     "mergedIntoId": "<id>"
+    }
+   },
+   {
+    "what": "ลูกค้าที่ถูกรวมแล้ว: เปิดจอใหม่ เมนูไม่มีแถวลบ",
+    "pass": false,
+    "ev": {
+     "เมนู": [
+      "edit",
+      "new-deal",
+      "status",
+      "tags",
+      "owner",
+      "consent",
+      "archive",
+      "erase"
+     ],
+     "จอ": "กิจการ | E5ทดสอบ ร้าน 60fabbdc | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc-e5live-60fabbdc-owner@qc.invalid | ออกจากระบบ |  | ลูกค้า |  | E | E5 บุญ | ใหม่ | เบอร์โทร | 0899900015 | อีเมล | ไม่มี | ผู้ดูแ"
+    }
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 422,
+    "code": "validation",
+    "th": "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — ขอลบที่ผู้ติดต่อที่เก็บไว้แทน (ระบบลบข้อมูลของทั้งสองคนพร้อมกัน)",
+    "en": "The request was understood but a value cannot be accepted.",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "a29rf8",
+    "out": null
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-422-merged.png",
+   "live-merged-menu.png"
+  ],
+  "errors": []
+ },
+ "6-403-revoked": {
+  "role": "del",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "สิทธิ์ถูกถอนกลางแผ่น: 403 จริง บอกในแผ่น (จอใช้คำของตัวเองแทนคำเซิร์ฟเวอร์) ไม่มีคำขอ",
+    "pass": true,
+    "ev": {
+     "st": 403,
+     "code": "scope_missing",
+     "th": "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้ — ขอสิทธิ์จากเจ้าของร้าน",
+     "en": "Your account does not have the permission required for this operation.",
+     "จอ": "คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+    }
+   },
+   {
+    "what": "เปิดจอใหม่: แถวลบหายตามสิทธิ์",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 403,
+    "code": "scope_missing",
+    "th": "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้ — ขอสิทธิ์จากเจ้าของร้าน",
+    "en": "Your account does not have the permission required for this operation.",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "vqqow2",
+    "out": null
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-403-revoked.png"
+  ],
+  "errors": []
+ },
+ "6-404-hidden": {
+  "role": "del",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "มองไม่เห็นแล้ว: 404 จริง จอปิดและบอก",
+    "pass": true,
+    "ev": {
+     "st": 404,
+     "code": "not_found",
+     "th": "ไม่พบผู้ติดต่อนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่นอกทีมของคุณ) — รีเฟรชหน้าแล้วลองใหม่",
+     "url": "/crm/n",
+     "จอ": "ลูกค้า “E5 ของบีสอง” ถูกโอนหรือถูกลบแล้ว คุณเปิดดูไม่ได้ "
+    }
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 404,
+    "code": "not_found",
+    "th": "ไม่พบผู้ติดต่อนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่นอกทีมของคุณ) — รีเฟรชหน้าแล้วลองใหม่",
+    "en": "The requested CRM record was not found in this CRM system.",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "90tayu",
+    "out": null
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 404,
+    "code": "not_found",
+    "th": "ไม่พบผู้ติดต่อนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่คนละระบบ) — รีเฟรชหน้าแล้วลองใหม่",
+    "en": "The requested CRM record was not found in this CRM system."
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 404,
+    "code": "not_found",
+    "th": "ไม่พบลูกค้าคนนี้ในระบบ CRM นี้",
+    "en": "The contact was not found in this CRM system."
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-404-hidden.png"
+  ],
+  "errors": []
+ },
+ "6-404-none": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "ลูกค้าที่ไม่มี: 404 จริง จอบอกไม่พบ ไม่พัง",
+    "pass": true,
+    "ev": [
+     [
+      "GET /contacts/<id>",
+      "not_found",
+      "ไม่พบผู้ติดต่อนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่คนละระบบ) — รีเฟรชหน้าแล้วลองใหม่"
+     ],
+     "กิจการ | E5ทดสอบ ร้าน 60fabbdc | ▾ | ระบบงาน | สมาชิก | CRM ขาย | qc-e5live-60fabbdc-owner@qc.invalid | ออกจากระบบ |  | ลูกค้า |  |  | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+    ]
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /contacts/<id>",
+    "st": 404,
+    "code": "not_found",
+    "th": "ไม่พบผู้ติดต่อนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่คนละระบบ) — รีเฟรชหน้าแล้วลองใหม่",
+    "en": "The requested CRM record was not found in this CRM system."
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 404,
+    "code": "not_found",
+    "th": "ไม่พบลูกค้าคนนี้ในระบบ CRM นี้",
+    "en": "The contact was not found in this CRM system."
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-404-none.png"
+  ],
+  "errors": []
+ },
+ "7-held": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "จอไม่มีปุ่มส่งอีเมล/ลำดับติดตาม/แปลง/รวม/เชิญพอร์ทัลในจอและเมนู",
+    "pass": true,
+    "ev": [
+     "edit",
+     "new-deal",
+     "status",
+     "tags",
+     "owner",
+     "consent",
+     "archive"
+    ]
+   },
+   {
+    "what": "จดโน้ตระหว่างรอ: ทำได้",
+    "pass": true,
+    "ev": [
+     "POST /activities",
+     200,
+     null
+    ]
+   },
+   {
+    "what": "ยิงตรง (จอไม่มีปุ่ม): แปลงเป็นลูกค้า = ถูกกั้นพร้อมเหตุผลจริง",
+    "pass": true,
+    "ev": [
+     422,
+     "validation",
+     "ผู้ติดต่อนี้อยู่ระหว่างรอลบข้อมูลส่วนบุคคล จึงแปลงเป็นลูกค้าไม่ได้ — ยกเลิกคำขอลบก่อน แล้วลองอีกครั้ง"
+    ]
+   },
+   {
+    "what": "[จดไว้] ลำดับติดตาม ผ่านประตูแอป → 404 not_found",
+    "pass": true,
+    "ev": "ไม่พบปลายทางนี้ใน API ของ CRM"
+   },
+   {
+    "what": "[จดไว้] อีเมล ผ่านประตูแอป → 404 not_found",
+    "pass": true,
+    "ev": "ไม่พบปลายทางนี้ใน API ของ CRM"
+   },
+   {
+    "what": "หลังทำทั้งหมด คำขอลบยังอยู่ครบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "POST /activities",
+    "st": 200,
+    "body": {
+     "type": "NOTE",
+     "title": "โน้ตระหว่างรอลบ",
+     "body": "โน้ตระหว่างรอลบ",
+     "contactId": "<id>"
+    },
+    "key": "dkooee"
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [],
+  "errors": []
+ },
+ "8-tablet": {
+  "role": "mgr",
+  "จอ": "1180×820",
+  "checks": [
+   {
+    "what": "erasePreview จริงตรงที่ตั้งไว้",
+    "pass": true,
+    "ev": {
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "memberEraseNeedsApproval": false
+    }
+   },
+   {
+    "what": "แผ่น: วันลบและวันยกเลิกตรงกับเซิร์ฟเวอร์",
+    "pass": true,
+    "ev": [
+     "จะลบเช้ามืดวันที่ 11 ม.ค. | ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "2027-01-11",
+     "2027-01-10"
+    ]
+   },
+   {
+    "what": "แผ่น: ข้อความสมาชิกตามค่าจริง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ยังไม่กรอก: ปุ่มกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ขอลบ 200 · เนื้อ = confirm + reason · มีรหัสกันซ้ำ",
+    "pass": true,
+    "ev": [
+     200,
+     null,
+     null,
+     {
+      "confirm": true,
+      "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+     }
+    ]
+   },
+   {
+    "what": "ช่องและชนิดในคำตอบตรงสัญญา · already=false · เรื่องสมาชิกตามจริง",
+    "pass": true,
+    "ev": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:18:09.393Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "what": "แผ่นปิด · บอกว่าขอแล้ว",
+    "pass": true,
+    "ev": "ขอลบข้อมูลแล้ว"
+   },
+   {
+    "what": "แถบ: วันจากเซิร์ฟเวอร์ · เรื่องสมาชิก · ปุ่มยกเลิก",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 11 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 10 ม.ค.",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "มีคำขออยู่: เมนูไม่มีแถวลบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผงจากขวา หน้าเดิม",
+    "pass": true,
+    "ev": "/crm/n/customers?sys=<id>"
+   },
+   {
+    "what": "ป้ายรอลบขึ้นในรายการข้างหลังเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ยกเลิก 200 · cancelled:true · เนื้อ = reason",
+    "pass": true,
+    "ev": [
+     200,
+     null,
+     {
+      "requestId": "<id>",
+      "contactId": "<id>",
+      "cancelled": true
+     }
+    ]
+   },
+   {
+    "what": "แผ่นปิด แถบหาย บอกผล",
+    "pass": true,
+    "ev": "ยกเลิกการลบแล้ว"
+   },
+   {
+    "what": "เมนูกลับมามีแถวลบ (erasePreview จริงกลับมา)",
+    "pass": true,
+    "ev": {
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "memberEraseNeedsApproval": false
+    }
+   },
+   {
+    "what": "ยกเลิกแล้ว: ป้ายข้างหลังหายเอง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "key": "6z10jh",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:18:09.393Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": false,
+     "memberWillErase": false,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "ผู้จัดการทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-cancel",
+    "st": 200,
+    "body": {
+     "reason": "ลูกค้าขอยกเลิกคำขอลบ"
+    },
+    "key": "c958p7",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "cancelled": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-tablet-sheet.png",
+   "live-tablet-bar.png",
+   "live-tablet-cancel-sheet.png",
+   "live-tablet-cancelled.png"
+  ],
+  "errors": []
+ },
+ "8-english": {
+  "role": "owner",
+  "จอ": "390×844 อังกฤษ",
+  "checks": [
+   {
+    "what": "แผ่นอังกฤษ: วันตรงกับเซิร์ฟเวอร์ · ลบสมาชิกด้วย",
+    "pass": true,
+    "ev": "Will be erased early on 11 Jan | You can cancel until the end of 10 Jan"
+   },
+   {
+    "what": "422 จริงในอังกฤษ: มีข้อความอังกฤษในแผ่น ไม่มีไทย",
+    "pass": true,
+    "ev": {
+     "th": "ต้องระบุเหตุผล (reason) อย่างน้อย 5 ตัวอักษร",
+     "en": "A reason of at least 5 characters is required.",
+     "จอ": "You can't request erasure on this record. If it was merged into another customer, open the customer that was kept and request it there."
+    }
+   },
+   {
+    "what": "ขอสำเร็จ แถบอังกฤษ",
+    "pass": true,
+    "ev": {
+     "title": "Will be erased early on 11 Jan",
+     "sub": "You can cancel until the end of 10 Jan",
+     "member": "Members linked at the request and still linked will be erased too",
+     "reach": "Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait.",
+     "cancel": true
+    }
+   },
+   {
+    "what": "409 จริงในอังกฤษ",
+    "pass": true,
+    "ev": {
+     "en": "The record is not in a state that allows this operation.",
+     "ในแผ่น": null,
+     "ที่จอ": "There is no open erasure request any more"
+    }
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 422,
+    "code": "validation",
+    "th": "ต้องระบุเหตุผล (reason) อย่างน้อย 5 ตัวอักษร",
+    "en": "A reason of at least 5 characters is required.",
+    "body": {
+     "confirm": true,
+     "reason": "no"
+    },
+    "key": "txqx67",
+    "แก้เนื้อคำขอก่อนส่ง": true,
+    "out": null
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-request",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "Customer asked by email"
+    },
+    "key": "ux6277",
+    "out": {
+     "requestId": "<id>",
+     "contactId": "<id>",
+     "state": "WAITING",
+     "requestedAt": "2027-01-02T17:18:35.786Z",
+     "cancelUntil": "2027-01-10",
+     "eraseOn": "2027-01-11",
+     "eraseAfter": "2027-01-10T17:00:00.000Z",
+     "memberLinked": true,
+     "memberWillErase": true,
+     "overdue": false,
+     "memberEraseNeedsApproval": false,
+     "requestedById": "<id>",
+     "requestedByName": "เจ้าของทดสอบ",
+     "already": false,
+     "canCancel": true
+    }
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/privacy/erase-cancel",
+    "st": 409,
+    "code": "state_conflict",
+    "th": "ผู้ติดต่อนี้ไม่มีคำขอลบที่รออยู่ (อาจมีคนยกเลิกไปแล้ว) — รีเฟรชหน้าเพื่อดูสถานะล่าสุด",
+    "en": "The record is not in a state that allows this operation.",
+    "body": {
+     "reason": "Customer changed their mind"
+    },
+    "key": "kwldoi",
+    "out": null
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "shots": [
+   "live-en-422.png",
+   "live-en-bar.png",
+   "live-en-409.png"
+  ],
+  "errors": []
+ },
+ "9-pages": {
+  "role": "owner",
+  "จอ": "390×844",
+  "checks": [
+   {
+    "what": "มากกว่าหนึ่งหน้า: เมนูเขียน 50+",
+    "pass": true,
+    "ev": "รอลบ | 50+"
+   },
+   {
+    "what": "เลื่อนถึงท้าย: ขอหน้าสองด้วย cursor จริง ครบทุกคน ลำดับเดียวกับเซิร์ฟเวอร์ ไม่ซ้ำ",
+    "pass": true,
+    "ev": {
+     "ลำดับผิด": [],
+     "จอ": 59,
+     "เซิร์ฟเวอร์": 59,
+     "คำขอหน้าต่อ": [
+      "GET /contacts/privacy/erase-requests?take=50&cursor=<id>"
+     ]
+    }
+   },
+   {
+    "what": "ไม่มีข้อผิดของหน้า · ไม่มีคำตอบ 5xx/429",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/privacy/erase-requests?take=50",
+    "st": 200,
+    "out": {
+     "items": [
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:15.483Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": true,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 ปริม",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:43.349Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": true,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 จันทร์",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:15:53.556Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": true,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 วิทยา",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:17:47.626Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 ดาว",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.080Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 01",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.087Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 04",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.089Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 05",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.088Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 02",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.088Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 03",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.356Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 08",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.357Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 07",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.358Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 06",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.358Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 09",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.363Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 10",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.633Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 11",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.637Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 14",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.636Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 13",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.638Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 12",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.644Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 15",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.901Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 16",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.909Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 20",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.908Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 18",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.909Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 17",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.910Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 19",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.188Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 23",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.187Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 22",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.189Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 24",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.191Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 21",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.311Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 25",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.576Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 29",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.574Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 27",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.577Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 30",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.579Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 26",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.584Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 28",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.855Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 32",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.855Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 31",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.860Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 35",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.866Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 33",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.871Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 34",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.141Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 36",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.142Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 38",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.148Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 39",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.149Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 37",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.152Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 40",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.441Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 43",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.450Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 44",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.450Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 41",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.454Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 45",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.455Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 42",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.726Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 47",
+       "canCancel": true
+      }
+     ],
+     "nextCursor": "<id>"
+    }
+   },
+   {
+    "r": "GET /contacts/privacy/erase-requests?take=50",
+    "st": 200,
+    "out": {
+     "items": [
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:15.483Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": true,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 ปริม",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:14:43.349Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": true,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 จันทร์",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:15:53.556Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": true,
+       "memberWillErase": true,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 วิทยา",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:17:47.626Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5 ดาว",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.080Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 01",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.087Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 04",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.089Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 05",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.088Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 02",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.088Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 03",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.356Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 08",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.357Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 07",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.358Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 06",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.358Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 09",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.363Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 10",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.633Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 11",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.637Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 14",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.636Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 13",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.638Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 12",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.644Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 15",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.901Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 16",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.909Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 20",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.908Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 18",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.909Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 17",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:45.910Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 19",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.188Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 23",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.187Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 22",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.189Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 24",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.191Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 21",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.311Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 25",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.576Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 29",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.574Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 27",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.577Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 30",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.579Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 26",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.584Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 28",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.855Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 32",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.855Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 31",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.860Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 35",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.866Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 33",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:46.871Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 34",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.141Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 36",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.142Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 38",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.148Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 39",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.149Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 37",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.152Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 40",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.441Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 43",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.450Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 44",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.450Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 41",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.454Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 45",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.455Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 42",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.726Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 47",
+       "canCancel": true
+      }
+     ],
+     "nextCursor": "<id>"
+    }
+   },
+   {
+    "r": "GET /contacts/privacy/erase-requests?take=50&cursor=<id>",
+    "st": 200,
+    "out": {
+     "items": [
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.728Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 48",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.728Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 49",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.733Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 46",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:47.735Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "เจ้าของทดสอบ",
+       "contactName": "E5เติม 50",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:48.028Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 54",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:48.030Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 52",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:48.031Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 53",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:48.030Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 51",
+       "canCancel": true
+      },
+      {
+       "requestId": "<id>",
+       "contactId": "<id>",
+       "state": "WAITING",
+       "requestedAt": "2027-01-02T17:18:48.035Z",
+       "cancelUntil": "2027-01-10",
+       "eraseOn": "2027-01-11",
+       "eraseAfter": "2027-01-10T17:00:00.000Z",
+       "memberLinked": false,
+       "memberWillErase": false,
+       "overdue": false,
+       "memberEraseNeedsApproval": false,
+       "requestedById": "<id>",
+       "requestedByName": "ผู้จัดการทดสอบ",
+       "contactName": "E5เติม 55",
+       "canCancel": true
+      }
+     ],
+     "nextCursor": null
+    }
+   }
+  ],
+  "shots": [
+   "live-pages.png"
+  ],
+  "errors": []
+ }
+}
