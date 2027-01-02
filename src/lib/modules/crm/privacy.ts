@@ -688,8 +688,8 @@ async function partyRecordsToErase(tx: Tx, t: string, a: { partyIds: readonly st
   const members = new Set(a.erasingMembers);
   const memberParties = new Set(members.size ? (await tx.customer.findMany({ where: { tenantId: t, id: { in: [...members] } }, select: { partyId: true } })).map((m) => m.partyId).filter((x): x is string => !!x) : []);
   const dealIds = [...new Set(recs.filter((r) => r.parentType === "DEAL").map((r) => r.parentId).filter((x): x is string => !!x))];
-  // ดีลหายไปแล้ว/ไม่มีผู้ติดต่อ = ไม่มีเจ้าของรายอื่นที่พิสูจน์ได้ (ระเบียนถือ Party ของเขา) ⇒ ลบ · ดีลเป็นของคนอื่นแล้ว = ไม่ลบ แต่ WARN ให้คนตรวจ
-  const othersDeals = new Set(dealIds.length ? (await tx.crmDeal.findMany({ where: { tenantId: t, id: { in: dealIds }, contactId: { not: null, notIn: [...a.contactIds] } }, select: { id: true } })).map((d) => d.id) : []);
+  // ดีลหายไปแล้ว (ดีลที่ยังอยู่มีผู้ติดต่อเสมอ — คอลัมน์บังคับ) = ไม่มีเจ้าของรายอื่นที่พิสูจน์ได้ (ระเบียนถือ Party ของเขา) ⇒ ลบ · ดีลเป็นของคนอื่นแล้ว = ไม่ลบ แต่ WARN ให้คนตรวจ
+  const othersDeals = new Set(dealIds.length ? (await tx.crmDeal.findMany({ where: { tenantId: t, id: { in: dealIds }, contactId: { notIn: [...a.contactIds] } }, select: { id: true } })).map((d) => d.id) : []);
   const moved = recs.filter((r) => r.parentType === "DEAL" && !!r.parentId && othersDeals.has(r.parentId) && !(r.partyId && memberParties.has(r.partyId))).map((r) => r.id);
   if (moved.length) await logOps("WARN", "crm.privacy", "ระเบียนกำหนดเองของดีลที่เปลี่ยนไปเป็นของลูกค้าคนอื่นยังอ้างตัวตนของผู้ติดต่อที่ถูกลบ — ไม่ลบค่าอ่อนไหวให้ ตรวจว่าเป็นข้อมูลของใคร", { tenantId: t, detail: JSON.stringify({ contactId: a.contactIds[0], recordIds: moved.slice(0, 20), total: moved.length }) });
   return recs
