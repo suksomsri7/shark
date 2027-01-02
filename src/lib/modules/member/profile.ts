@@ -25,6 +25,7 @@ import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
+import { lockMembersForMerge } from "./alive";
 import { actorScopeWhere, inOwnBranches, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
 import { crmRefusedOf, goneWhileWaiting, holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict, signupUntickedOf, syncMarketingFlag } from "./consent-lock";
@@ -1815,7 +1816,7 @@ async function mergeOnce(
   await assertEditable(ctx, actor, merge);
 
   const pointSystemId = await pointSystemOf(ctx);
-  const mergeBalance = pointSystemId ? await point.getBalance(pointSystemId, merge.id) : 0;
+  let mergeBalance = 0;
 
   /** ช่องทางที่สองคนตอบไม่ตรงกัน — ลงประวัติ/สมุดตรวจว่าผลมาจากการรวม: ถอนจริงชนะ (`from` = คนที่ถอน) */
   const refused: { channel: string; from: string; source: string; revokedAt: string }[] = [];
@@ -1828,6 +1829,11 @@ async function mergeOnce(
   const { lockStampsForMerge } = await import("@/lib/modules/stamp");
   await prisma.$transaction(
     async (tx) => {
+      // ของจากบิลที่คิวกำลังให้อยู่ต้องลงให้เสร็จก่อน แล้วค่อยอ่านยอดที่จะโอน (อ่านก่อนล็อก = แต้มที่เพิ่งได้ค้างในบัญชีที่ถูกรวม)
+      await lockMembersForMerge(tx, ctx.tenantId, [keep.id, merge.id]);
+      if (pointSystemId) {
+        mergeBalance = (await tx.pointBalance.findUnique({ where: { systemId_customerId: { systemId: pointSystemId, customerId: merge.id } }, select: { balance: true } }))?.balance ?? 0;
+      }
       await lockStampsForMerge(ctx, { keepId: keep.id, mergeId: merge.id }, tx); // 🔴 ก่อนแตะแถวสมาชิก/แต้ม — ลำดับล็อกเดียวกับการประทับ (stamp/service.ts `lockHolder`)
       await holdConsents(tx, ctx.tenantId, [keep.id, merge.id]); // ก่อนอ่านความยินยอม — การถอนที่กำลังบันทึกอยู่ต้องจบก่อน ไม่ถูกทับด้วยค่าที่อ่านไว้
       const live = new Map((await tx.customer.findMany({ where: { id: { in: [keep.id, merge.id] } }, select: { id: true, status: true, mergedIntoId: true } })).map((c) => [c.id, c]));
