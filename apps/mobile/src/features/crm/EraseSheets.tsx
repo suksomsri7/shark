@@ -43,7 +43,7 @@ export function AskEraseSheet({ ctl, p }: Props) {
   const had = useRef<Erasure | null>(null);
   /** แผ่นนี้เคยส่งแล้วไม่รู้ผล */
   const lost = useRef(!!kept?.unsure);
-  const s = useSend<string>({ who: ctl.who, what: t("eraseMenu"), title: p.name, okText: () => t(had.current ? foundText(had.current, ctl.who, lost.current) : "eraseAsked"), lateOk: () => t("lateErase", { title: p.name }), unsureText: { open: t("eraseUnsure"), late: () => t("lateEraseUnsure", { what: t("eraseMenu"), title: p.name }) }, draftKey: key, why: kept?.why });
+  const s = useSend<string>({ who: ctl.who, what: t("eraseMenu"), title: p.name, okText: () => t(had.current ? foundText(had.current, ctl.who, lost.current) : "eraseAsked"), lateOk: () => t(!had.current || foundText(had.current, ctl.who, lost.current) === "eraseAsked" ? "lateErase" : "lateEraseAlready", { title: p.name }), unsureText: { open: t("eraseUnsure"), late: () => t("lateEraseUnsure", { what: t("eraseMenu"), title: p.name }) }, draftKey: key, why: kept?.why });
   if (s.unsure) lost.current = true;
   const fresh = useFresh(ctl.store);
   // คำตอบสำเร็จทำให้ `erasePreview` หายก่อนแผ่นปิด — ค้างค่าที่แสดงอยู่ไว้

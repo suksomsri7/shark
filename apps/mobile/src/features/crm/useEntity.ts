@@ -4,8 +4,8 @@ import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { crmErrorText, loadFail, openIn, type LoadFail, type Scope, type Why } from "./api";
 import { emitChanged, emitRow, onChanged, say, type RowNews } from "./bus";
-import { learnEntity, runAct } from "./entityAct";
-import { EntityStore, type After, type Part } from "./entityStore";
+import { learnEntity, runAct, slotOf } from "./entityAct";
+import { EntityStore, joinTwins, recheckTwins, type After, type Part } from "./entityStore";
 import type { Patience } from "./net";
 import { useCrmT, type CrmKey } from "./strings";
 import { useBar } from "./useBar";
@@ -30,7 +30,7 @@ type Opts<T> = {
   onGone(): void;
 };
 /** `people` = จอวันนี้/จออื่นที่แสดงลูกค้าคนนี้ต้องโหลดใหม่ (ชื่อ สถานะ ผู้ดูแล) */
-export type ActOpts<T, R> = After<T, R> & { people?: boolean; patience?: Patience };
+export type ActOpts<T, R> = After<T, R> & { people?: boolean; patience?: Patience; /** จบแล้วให้จออื่นของใบเดียวกันถามค่าจริงใหม่ (คำสั่งที่รอเป็นนาที) */ twins?: true };
 
 export function useEntity<T>(o: Opts<T>) {
   const t = useCrmT();
@@ -109,6 +109,7 @@ export function useEntity<T>(o: Opts<T>) {
   );
   // บันทึกสาย/เพิ่มงาน/ติ๊กงานขณะจอนี้เปิดอยู่ ⇒ งานและความเคลื่อนไหวต้องใหม่ (ถูกบังอยู่ = จำไว้ โหลดตอนกลับมา)
   const { tenantId, who, kind, id: entityId } = o;
+  useEffect(() => (store && entityId ? joinTwins(slotOf({ who, kind, id: entityId }, ""), store) : undefined), [store, who, kind, entityId]);
   useEffect(() => (store ? onChanged(["tasks", "today", "deal"], tenantId, () => void (front.current ? store.live.load(true) : (seen.current = store))) : undefined), [store, tenantId, front]);
 
   /** คำสั่งเขียนหนึ่งตัว · คืนเหตุผลที่ล้ม (null = สำเร็จ) · รหัสกันซ้ำคงเดิมเมื่อยังไม่รู้ผล · ใบ/คน/ร้านจับไว้ตอนกด */
@@ -116,6 +117,7 @@ export function useEntity<T>(o: Opts<T>) {
     async <R,>(name: string, body: unknown, fn: (scope: Scope, key: string) => Promise<R>, after: ActOpts<T, R> = { load: "all" }): Promise<Why | null> => {
       if (!store || !scope || !entityId) return { text: tRef.current("failed"), unsure: false };
       const why = await runAct(store, { who, kind, id: entityId }, name, body, (key) => fn(scope, key), after, (ms) => new Promise((ok) => setTimeout(ok, ms)));
+      if (after.twins) recheckTwins(slotOf({ who, kind, id: entityId }, ""), store);
       if (!why && after.people) emitChanged("contact", tenantId);
       return why;
     },

@@ -76,8 +76,8 @@ export function useContact(o: { contactId: string | null; sys: string | null; te
     restore: useCallback((reason: string) => act("restore", reason, (s, k) => crmApi.restoreContact(s, cid, reason, k), { load: "none", patch: (d) => withContact(d, { archived: false }), people: true }), [act, cid]),
     eraseAgain: askAgain(at?.erasure, !!at && couldMember.current === at.id),
     /** ขอลบ: แถบและป้ายขึ้นจากคำตอบของเซิร์ฟเวอร์ทันที แล้วถามของจริงซ้ำ · `onAnswer` = คำขอที่อยู่ก่อนแล้ว (null = เพิ่งรับใหม่) */
-    askErase: useCallback((reason: string, onAnswer: (had: Erasure | null) => void) => act("erase", reason, async (s, k) => { const r = await crmApi.eraseRequest(s, cid, reason, k); onAnswer(r.already ? r.erasure : null); return r; }, { patience: ERASE_PATIENCE, load: "self", patch: (d, r) => (r.erasure ? withContact(d, { erasure: r.erasure, erasePreview: null }) : d), people: true }), [act, cid]),
-    cancelErase: useCallback((reason: string) => act("erase-cancel", reason, (s, k) => crmApi.eraseCancel(s, cid, reason, k), { patience: ERASE_PATIENCE, load: "self", patch: (d) => withContact(d, { erasure: null }), people: true }), [act, cid]),
+    askErase: useCallback((reason: string, onAnswer: (had: Erasure | null) => void) => act("erase", reason, async (s, k) => { const r = await crmApi.eraseRequest(s, cid, reason, k); onAnswer(r.already ? r.erasure : null); return r; }, { patience: ERASE_PATIENCE, twins: true, load: "self", patch: (d, r) => (r.erasure ? withContact(d, { erasure: r.erasure, erasePreview: null }) : d), people: true }), [act, cid]),
+    cancelErase: useCallback((reason: string) => act("erase-cancel", reason, (s, k) => crmApi.eraseCancel(s, cid, reason, k), { patience: ERASE_PATIENCE, twins: true, load: "self", patch: (d) => withContact(d, { erasure: null }), people: true }), [act, cid]),
     note: useCallback((text: string) => act("note", text, (s, k) => crmApi.noteOn(s, { contactId: cid }, text, k), { load: "self" }), [act, cid]),
   };
 }

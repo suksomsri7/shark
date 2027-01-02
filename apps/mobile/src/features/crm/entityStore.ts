@@ -24,6 +24,23 @@ export type After<T, R> = { patch?: (d: T, r: R) => T; load: Part | "none" | ((r
 /** ผลของการถามค่าจริง: true = ได้ค่าแล้ว (อยู่บนจอแล้ว) · false = โหลดล้ม */
 export type Seen = (ok: boolean) => void;
 
+/** จอ/แผงที่เปิดใบเดียวกันอยู่ (ออกจากจอระหว่างรอผล แล้วเปิดคนเดิมใหม่ = ตัวเก็บคนละตัว) */
+type Twin = { recheck(): void };
+const twins = new Map<string, Set<Twin>>();
+/** `slot` = คน+ร้าน+ใบ · คืนตัวเลิก */
+export function joinTwins(slot: string, st: Twin): () => void {
+  const set = twins.get(slot) ?? new Set<Twin>();
+  twins.set(slot, set.add(st));
+  return () => {
+    set.delete(st);
+    if (!set.size && twins.get(slot) === set) twins.delete(slot);
+  };
+}
+/** คำสั่งที่รอนานจบแล้ว (ไม่ว่าผลใด) ⇒ จออื่นของใบเดียวกันถามค่าจริงใหม่ · จอที่ส่งรู้ผลเองแล้ว */
+export function recheckTwins(slot: string, sender: Twin): void {
+  for (const x of [...(twins.get(slot) ?? [])]) if (x !== sender) x.recheck();
+}
+
 export class EntityStore<T> {
   data: T | null = null;
   readonly live: Live<T>;

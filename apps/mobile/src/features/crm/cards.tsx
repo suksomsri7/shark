@@ -1,6 +1,6 @@
 // ชิ้นส่วนหน้ารายตัว (ลูกค้า · บริษัท) ที่ซ้ำกับ DealBody — รายการมุมมน · แถวข้อมูล · แถวที่ยังไม่เปิดใช้ · หัวหมวด · ปุ่มโทรกลม
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
@@ -68,23 +68,26 @@ export function CallBtn({ onPress, label, testID, disabled = false }: { onPress:
   );
 }
 
-export function Chip({ text, tone = "plain", testID, label }: { text: string; /** คำที่โปรแกรมอ่านจออ่านแทนป้าย */ label?: string; tone?: "plain" | "red" | /** รอลบ/ลบไม่สำเร็จ */ "alarm" | /** ขอบอย่างเดียว */ "line"; testID?: string }) {
+export function Chip({ text, tone = "plain", testID, two = false }: { text: string; /** ป้ายแคบสองบรรทัด (ตัดบรรทัดที่ \n) */ two?: boolean; tone?: "plain" | "red" | /** รอลบ/ลบไม่สำเร็จ */ "alarm" | /** ขอบอย่างเดียว */ "line"; testID?: string }) {
   const { c } = useTheme();
   const a = alarm(c);
   const look = { plain: { backgroundColor: c.chip.bg }, red: { backgroundColor: c.status.failHalo }, alarm: { backgroundColor: a.bg, borderWidth: 1, borderColor: a.line }, line: { borderWidth: 1.5, borderColor: c.textDim } }[tone];
   return (
-    <View testID={testID} accessible={label ? true : undefined} accessibilityLabel={label} style={[styles.chip, look]}>
-      <Text style={[styles.chipT, { color: { plain: c.text, red: c.status.fail, alarm: a.ink, line: c.textDim }[tone] }]} numberOfLines={1}>
+    <View testID={testID} style={[styles.chip, two && styles.chip2, look]}>
+      <Text style={[styles.chipT, two && styles.chipT2, { color: { plain: c.text, red: c.status.fail, alarm: a.ink, line: c.textDim }[tone] }]} numberOfLines={two ? 2 : 1}>
         {text}
       </Text>
     </View>
   );
 }
 
-/** ป้ายท้ายแถวลูกค้าในรายการ: "รอลบ" มาแทนป้ายเดิม · นอกนั้น เก็บเข้าคลัง/สถานะ ตามเดิม */
+/** ป้ายท้ายแถวลูกค้าในรายการ: "รอลบ" มาแทนป้ายเดิม · นอกนั้น เก็บเข้าคลัง/สถานะ ตามเดิม
+ *  จอโทรศัพท์: "Erase pending" ซ้อนสองบรรทัดให้ชื่อได้ที่ (ไทยคำเดียวจึงเท่าเดิม) · คำอ่านอยู่ที่แถว (customers.tsx) */
 export function PersonChip({ p }: { p: Pick<Person, "id" | "archived" | "lead" | "awaitingErase"> }) {
   const t = useCrmT();
-  if (p.awaitingErase) return <Chip testID={`crm.customers.erasing.${p.id}`} text={t("eraseBadge")} label={t("eraseAwaits")} tone="alarm" />;
+  const phone = useWindowDimensions().width < 600;
+  const wait = t("eraseBadge"), two = phone && wait.includes(" ");
+  if (p.awaitingErase) return <Chip testID={`crm.customers.erasing.${p.id}`} text={two ? wait.replace(" ", "\n") : wait} two={two} tone="alarm" />;
   return p.archived ? <Chip text={t("archivedChip")} tone="red" /> : <Chip text={t(`leadS_${p.lead}`)} />;
 }
 
@@ -103,5 +106,7 @@ const styles = StyleSheet.create({
   sec: { fontSize: 14, lineHeight: 20, fontWeight: "600", paddingTop: 18, paddingBottom: 8, paddingHorizontal: 4 },
   call: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   chip: { minHeight: 32, borderRadius: 12, paddingHorizontal: 12, justifyContent: "center", alignSelf: "center" },
+  chip2: { paddingHorizontal: 8, paddingVertical: 4 },
   chipT: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
+  chipT2: { lineHeight: 18, textAlign: "center" },
 });

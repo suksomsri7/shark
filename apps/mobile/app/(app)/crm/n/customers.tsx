@@ -246,7 +246,7 @@ function PersonRow({ p, edge, onOpen, onCall }: { p: Person; edge: Edge; onOpen:
   return (
     <View style={[cardStyles.row, styles.row, edge]}>
       {/* แตะแถว = เปิดลูกค้ารายคน (op contacts.get) */}
-      <Pressable testID={`crm.customers.person.${p.id}`} onPress={() => onOpen(p.id)} accessibilityRole="button" accessibilityLabel={`${p.name} ${sub}`} style={styles.hit}>
+      <Pressable testID={`crm.customers.person.${p.id}`} onPress={() => onOpen(p.id)} accessibilityRole="button" accessibilityLabel={`${p.name} ${sub}${p.awaitingErase ? ` ${t("eraseAwaits")}` : ""}`} style={styles.hit}>
         <Avatar name={p.name} />
         <View style={cardStyles.mid}>
           <Text style={[cardStyles.t, { color: c.text }]} numberOfLines={1}>

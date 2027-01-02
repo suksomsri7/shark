@@ -124,9 +124,9 @@ export function bannerOf(e: Erasure, now: number, lang: CalLang, again = false):
   const t = (k: CrmKey, d?: string | null) => crmTranslate(lang, k, d ? { day: dayText(d, now, lang) } : undefined);
   const me = e.canCancel;
   const still = t(me ? "eraseStill" : "eraseStillBoss");
-  // ห้ามบอกว่าเพราะไม่มีสิทธิ์ (อาจผูกสมาชิกหลังขอ) · ลบด้วย = เฉพาะสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ (R4) เซิร์ฟเวอร์ไม่บอกว่ามีคนผูกเพิ่มไหม จึงพูดแบบนี้เสมอ
+  // ห้ามบอกว่าเพราะไม่มีสิทธิ์ (อาจผูกสมาชิกหลังขอ) · ลบด้วย = สมาชิกที่ผูกอยู่ ไม่รวมคนที่ผูกเพิ่มหลังขอ (R4) เซิร์ฟเวอร์ไม่บอกว่ามีคนผูกเพิ่มไหม จึงพูดแบบนี้เสมอ
   const member = !e.memberLinked ? null : e.memberWillErase === false ? t(again ? "eraseAgain" : "eraseMemberKept") : e.state === "FAILED" || !e.memberWillErase ? null : t(e.memberNeedsApproval ? "eraseBarMemberAsk" : "eraseBarMember"); // ล้มแล้ว = ไม่สัญญาว่าจะลบสมาชิก
-  const say = (title: string, sub: string): EraseBanner => ({ title, sub, cancel: me, member, reach: e.state !== "FAILED" && reaches(e) ? t("eraseReach") : null });
+  const say = (title: string, sub: string): EraseBanner => ({ title, sub, cancel: me, member, reach: e.state !== "FAILED" && reaches(e) ? t("eraseBarReach") : null });
   // ล้มแล้วระบบไม่ลองเองอีก ⇒ ห้ามพูดถึงวันลบ · ทางต่อเดียวคือยกเลิกแล้วขอใหม่
   if (e.state === "FAILED") return say(t("eraseFailed"), t(me ? "eraseFailedSub" : "eraseFailedBoss"));
   if (e.state === "ERASING") return say(t("eraseNow"), t(me ? "eraseNowSub" : "eraseNowBoss"));

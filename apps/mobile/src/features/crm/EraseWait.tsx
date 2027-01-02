@@ -126,7 +126,7 @@ function Rows({ scope, wide, onOpen, onClose }: { scope: Scope; wide: boolean; o
               <Pressable testID={`crm.erase-wait.row.${x.id}`} onPress={() => onOpen(x.id)} accessibilityRole="button" accessibilityLabel={`${x.name} ${r.sub} ${r.chip}`} style={[cardStyles.row, styles.row, { backgroundColor: c.box }, i === 0 ? styles.first : { borderTopWidth: 1, borderTopColor: c.divider }, i === rows.length - 1 && styles.last]}>
                 <Avatar name={x.name} />
                 <View style={cardStyles.mid}>
-                  <Text style={[cardStyles.t, { color: c.text }]} numberOfLines={2}>{x.name}</Text>
+                  <Text testID={`crm.erase-wait.name.${x.id}`} style={[cardStyles.t, { color: c.text }]} numberOfLines={2}>{x.name}</Text>
                   <Text style={[cardStyles.s, { color: c.textDim }]}>{r.sub}</Text>
                 </View>
                 <Chip text={r.chip} tone={r.alarm ? "alarm" : "plain"} />
