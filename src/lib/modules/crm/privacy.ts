@@ -14,7 +14,7 @@
 //     ชื่อเรคคอร์ดกำหนดเองของคนนั้น · หัวจดหมาย (ผู้ส่ง/ผู้รับ/หัวข้อ)
 //   ลบ: เนื้อจดหมาย + ไฟล์แนบ · เนื้อ/ถอดเสียง/สรุป AI ของกิจกรรม + ไฟล์เสียง · CrmWebSession/Event · CrmTrackedClick · CrmEmailEvent ·
 //     พอร์ทัล (access/session/request ผ่าน `portal.eraseContact`) · AiProposal ที่เอ่ยถึง (นามบัตร) · ค่าฟิลด์กำหนดเองของเรคคอร์ดที่มีแม่เป็นคนนี้
-//     + ค่าฟิลด์ sensitive ที่อ้าง Party (R-E.10 · ของสมาชิก/คนอื่นเฉพาะเมื่อรอบนี้ลบสมาชิกด้วย) · MemberAccessLog แถวของ CRM · AutomationRun.payload
+//     + ค่าฟิลด์ sensitive ที่อ้าง Party (R-E.10 · ของสมาชิก = เมื่อสมาชิกถูกลบจริง `eraseMemberRecords`) · MemberAccessLog แถวของ CRM · AutomationRun.payload
 //   คงไว้ (ตัวเลข): ดีล (มูลค่า/ขั้น/ยอดรับ/ผู้ดูแล — ชื่อดีล/ขั้นต่อไป/เหตุผลแพ้ ถูกปิดคำระบุตัว · C5.4-B L5-M1) · ประวัติขั้น · CrmDealPayment · CrmCommission · แถวกิจกรรม (เหลือแต่เปลือก) · คะแนน
 //   ⇒ AuditLog `crm.contact.erase` (เหตุผล) + outbox `crm.contact.erased` {contactId, systemId, partyId} (id ล้วน · X8) ใน tx เดียวกัน
 //   ผู้ติดต่อที่ผูกสมาชิก ⇒ ยื่นคำขอลบของระบบสมาชิกผ่าน member facade (`requestEraseFromCrm` — สายอนุมัติ `member.erase` · ไม่มีนโยบาย =
@@ -677,28 +677,22 @@ async function dealRuleRunsOf(ctx: { tenantId: string; systemId: string }, conta
 }
 
 /**
- * มติเจ้าของ 2 ม.ค. ("ข้อ 2 ทาง ก"): ระเบียนกำหนดเองที่อ้าง Party เดียวกัน (R-E.10) ตัวไหนที่ค่าอ่อนไหวถูกลบในรอบนี้
- *   ลบจากหน้าสมาชิก (MEMBER) = ทุกตัวเหมือนเดิม · ระเบียนของสมาชิก = เฉพาะสมาชิกที่รอบนี้ยื่นลบด้วย (`erasingMembers`) ·
- *   ตัวอื่น = ของคนในสายนี้เอง (ดีลของเขา — ระเบียนที่แม่เป็นผู้ติดต่อถูกลบทั้งก้อนไปแล้ว) หรือ Party ของสมาชิกที่รอบนี้ยื่นลบด้วย (เหมือนเดิม)
- *   ⇒ ไม่ได้ลบสมาชิก = ไม่แตะของสมาชิก ของผู้ติดต่อคนอื่น/ระบบ CRM อื่น และของบริษัทที่ใช้ Party ร่วมกัน
+ * ระเบียนกำหนดเองที่อ้าง Party เดียวกับผู้ติดต่อที่ถูกลบ (R-E.10) ตัวไหนที่ค่าอ่อนไหวถูกลบ **ในรอบนี้** (มติ 2 ม.ค. "ข้อ 2 ทาง ก" + รอบ 4)
+ *   🔴 ระเบียนของสมาชิก (แม่ CUSTOMER) ไม่ถูกลบที่นี่เลย ไม่ว่าใครขอ: ลบเมื่อสมาชิกถูกลบจริงเท่านั้น (`eraseMemberRecords` ← ตัวรับ `member.erased`)
+ *     — ตอนลบผู้ติดต่อ การลบสมาชิกอาจยังรออนุมัติและถูกปฏิเสธได้
+ *   ของดีล: เฉพาะดีลของคนในสายนี้ · ระเบียนที่แม่เป็นเขาถูกลบทั้งก้อนไปแล้ว · ของผู้ติดต่อคนอื่น/ระบบ CRM อื่น/บริษัท = ไม่แตะ ·
+ *   ผู้ติดต่อถูกลบตามสมาชิกที่ถูกลบ (MEMBER) = ตัวที่ไม่ใช่ของสมาชิกเหมือนเดิมทุกตัว
  */
-async function partyRecordsToErase(tx: Tx, t: string, a: { partyIds: readonly string[]; contactIds: readonly string[]; source: EraseSource; erasingMembers: readonly string[] }): Promise<string[]> {
-  const recs = await tx.customRecord.findMany({ where: { tenantId: t, partyId: { in: [...a.partyIds] } }, select: { id: true, parentType: true, parentId: true, partyId: true } });
+async function partyRecordsToErase(tx: Tx, t: string, a: { partyIds: readonly string[]; contactIds: readonly string[]; source: EraseSource }): Promise<string[]> {
+  const recs = await tx.customRecord.findMany({ where: { tenantId: t, partyId: { in: [...a.partyIds] }, parentType: { not: "CUSTOMER" } }, select: { id: true, parentType: true, parentId: true } });
   if (a.source === "MEMBER" || recs.length === 0) return recs.map((r) => r.id);
-  const members = new Set(a.erasingMembers);
-  const memberParties = new Set(members.size ? (await tx.customer.findMany({ where: { tenantId: t, id: { in: [...members] } }, select: { partyId: true } })).map((m) => m.partyId).filter((x): x is string => !!x) : []);
-  const dealIds = [...new Set(recs.filter((r) => r.parentType === "DEAL").map((r) => r.parentId).filter((x): x is string => !!x))];
+  const deals = recs.filter((r) => r.parentType === "DEAL" && !!r.parentId);
+  const dealIds = [...new Set(deals.map((r) => r.parentId).filter((x): x is string => !!x))];
   // ดีลหายไปแล้ว (ดีลที่ยังอยู่มีผู้ติดต่อเสมอ — คอลัมน์บังคับ) = ไม่มีเจ้าของรายอื่นที่พิสูจน์ได้ (ระเบียนถือ Party ของเขา) ⇒ ลบ · ดีลเป็นของคนอื่นแล้ว = ไม่ลบ แต่ WARN ให้คนตรวจ
   const othersDeals = new Set(dealIds.length ? (await tx.crmDeal.findMany({ where: { tenantId: t, id: { in: dealIds }, contactId: { notIn: [...a.contactIds] } }, select: { id: true } })).map((d) => d.id) : []);
-  const moved = recs.filter((r) => r.parentType === "DEAL" && !!r.parentId && othersDeals.has(r.parentId) && !(r.partyId && memberParties.has(r.partyId))).map((r) => r.id);
+  const moved = deals.filter((r) => othersDeals.has(r.parentId ?? "")).map((r) => r.id);
   if (moved.length) await logOps("WARN", "crm.privacy", "ระเบียนกำหนดเองของดีลที่เปลี่ยนไปเป็นของลูกค้าคนอื่นยังอ้างตัวตนของผู้ติดต่อที่ถูกลบ — ไม่ลบค่าอ่อนไหวให้ ตรวจว่าเป็นข้อมูลของใคร", { tenantId: t, detail: JSON.stringify({ contactId: a.contactIds[0], recordIds: moved.slice(0, 20), total: moved.length }) });
-  return recs
-    .filter((r) => {
-      if (r.parentType === "CUSTOMER") return !!r.parentId && members.has(r.parentId);
-      if (r.partyId && memberParties.has(r.partyId)) return true;
-      return !!r.parentId && (r.parentType === "CONTACT" ? a.contactIds.includes(r.parentId) : r.parentType === "DEAL" && !othersDeals.has(r.parentId));
-    })
-    .map((r) => r.id);
+  return [...recs.filter((r) => r.parentType === "CONTACT" && a.contactIds.includes(r.parentId ?? "")), ...deals.filter((r) => !othersDeals.has(r.parentId ?? ""))].map((r) => r.id);
 }
 
 async function eraseInTx(
@@ -1120,7 +1114,7 @@ async function eraseInTx(
   counts.customValues = (await tx.customRecordValue.deleteMany({ where: { tenantId: t, recordId: { in: valueRecordIds } } })).count;
   await tx.customRecordValueHistory.deleteMany({ where: { tenantId: t, recordId: { in: valueRecordIds } } });
   if (partyIds.length) {
-    const partyRecs = await partyRecordsToErase(tx, t, { partyIds, contactIds: ids, source, erasingMembers: memberAsk });
+    const partyRecs = await partyRecordsToErase(tx, t, { partyIds, contactIds: ids, source });
     if (partyRecs.length) {
       const sens = { tenantId: t, recordId: { in: partyRecs }, field: { sensitive: true } };
       for (const v of await tx.customRecordValue.findMany({ where: { ...sens, valueFileId: { not: null } }, select: { valueFileId: true } })) if (v.valueFileId) fileIds.push(v.valueFileId);
@@ -1364,13 +1358,48 @@ export async function onContactErased(evt: { tenantId: string; payload: unknown 
 }
 
 /**
- * ตัวรับ `member.erased` — ผู้ติดต่อ CRM ทุกคนที่ผูกสมาชิกคนนี้ (ทุกระบบ CRM ของร้าน) ถูกลบครั้งเดียว
+ * ค่าอ่อนไหว (+ไฟล์ของช่องนั้น +ประวัติค่า) ในระเบียนกำหนดเองที่แม่เป็นสมาชิกซึ่ง **ถูกลบจริงแล้ว** — ทุกระบบ CRM ของร้าน (มติ 2 ม.ค. รอบ 4)
+ * ค้นด้วยรหัสสมาชิก (รวมคนที่ถูกรวมเข้ามาในเขา) ไม่ใช่ Party ⇒ สมาชิกอื่นที่ใช้ Party ร่วมไม่ถูกแตะ · ไม่ขึ้นกับว่ามีผู้ติดต่อ CRM หรือผู้ติดต่อถูกลบไปก่อนแล้วไหม
+ * ทำซ้ำ/พร้อมกันได้ · ไฟล์: ลบวัตถุก่อนแล้วค่อยลบแถวค่า (แถวคือที่จำรหัสไฟล์) ⇒ ที่เก็บล้ม = แถวยังอยู่ โยนให้ event ส่งใหม่แล้วทำต่อได้
+ */
+async function eraseMemberRecords(tenantId: string, customerId: string, deps?: PrivacyDeps | null): Promise<void> {
+  const members = [customerId];
+  for (let frontier = [customerId], depth = 0; frontier.length && depth < CHAIN_DEPTH_MAX; depth += 1) {
+    frontier = (await prisma.customer.findMany({ where: { tenantId, mergedIntoId: { in: frontier } }, select: { id: true } })).map((m) => m.id).filter((x) => !members.includes(x));
+    members.push(...frontier);
+  }
+  const ids = (await prisma.customRecord.findMany({ where: { tenantId, parentType: "CUSTOMER", parentId: { in: members } }, select: { id: true } })).map((r) => r.id);
+  if (!ids.length) return;
+  const sens = { tenantId, recordId: { in: ids }, field: { sensitive: true } };
+  let values = (await prisma.customRecordValue.deleteMany({ where: { ...sens, valueFileId: null } })).count;
+  const past = await prisma.customRecordValueHistory.findMany({ where: { tenantId, recordId: { in: ids } }, distinct: ["fieldId"], select: { fieldId: true } });
+  const secret = past.length ? (await prisma.memberField.findMany({ where: { tenantId, id: { in: past.map((h) => h.fieldId) }, sensitive: true }, select: { id: true } })).map((f) => f.id) : [];
+  if (secret.length) values += (await prisma.customRecordValueHistory.deleteMany({ where: { tenantId, recordId: { in: ids }, fieldId: { in: secret } } })).count;
+  let files = 0;
+  let failed = 0;
+  const d = storeDeps(deps);
+  for (const v of await prisma.customRecordValue.findMany({ where: { ...sens, valueFileId: { not: null } }, select: { id: true, valueFileId: true } })) {
+    if ((await deleteFileAsset({ tenantId }, v.valueFileId ?? "", d).catch(() => ({ ok: false as const }))).ok) files += (await prisma.customRecordValue.deleteMany({ where: { id: v.id, tenantId } })).count;
+    else failed += 1;
+  }
+  if (values + files > 0) await writeAudit({ tenantId, actorId: null, actorType: "SYSTEM", action: "crm.member_records.erased", targetType: "Customer", targetId: customerId, after: { records: ids.length, values, files, filesPending: failed } });
+  if (failed) throw new Error(`crm.privacy.eraseMemberRecords pending files (${failed})`);
+}
+
+/**
+ * ตัวรับ `member.erased` — ค่าอ่อนไหวของระเบียนสมาชิก (`eraseMemberRecords`) แล้วผู้ติดต่อ CRM ทุกคนที่ผูกสมาชิกคนนี้ (ทุกระบบ CRM ของร้าน) ถูกลบครั้งเดียว
  * วนจนเงียบ (ข้ามคนที่ลบแล้ว · ข้ามคนที่ล้มในรอบนี้) · มีคนล้ม = OpsEvent WARN (id ล้วน) + throw ⇒ event ส่งใหม่
  */
-export async function onMemberErased(evt: { tenantId: string; payload: unknown }): Promise<{ erased: number }> {
+export async function onMemberErased(evt: { tenantId: string; payload: unknown }, deps?: PrivacyDeps | null): Promise<{ erased: number }> {
   const p = isObj(evt?.payload) ? evt.payload : {};
   const customerId = str(p.customerId);
   if (!evt?.tenantId || !customerId) return { erased: 0 };
+  // ล้ม = ลบผู้ติดต่อต่อให้ครบก่อน แล้วค่อยโยนให้ event ส่งใหม่
+  let recordsPending = false;
+  await eraseMemberRecords(evt.tenantId, customerId, deps).catch(async (e: unknown) => {
+    recordsPending = true;
+    await logOps("WARN", "crm.privacy", "ลบค่าอ่อนไหวในระเบียน CRM ของสมาชิกที่ถูกลบยังไม่ครบ — ระบบจะลองใหม่อัตโนมัติ", { tenantId: evt.tenantId, detail: `${JSON.stringify({ customerId })} ${errDetail(e)}` });
+  });
   let erased = 0;
   const skip: string[] = [];
   let more = false;
@@ -1390,6 +1419,7 @@ export async function onMemberErased(evt: { tenantId: string; payload: unknown }
           { tenantId: evt.tenantId, systemId: r.systemId, actorUserId: null },
           null,
           { contactId: r.id, confirm: true, reason: "สมาชิกถูกลบข้อมูลตามคำขอ PDPA (ลบผู้ติดต่อ CRM ที่ผูกกันตาม)", source: "MEMBER" },
+          deps,
         );
         if (res.erased) erased += 1;
         else skip.push(r.id);
@@ -1405,6 +1435,7 @@ export async function onMemberErased(evt: { tenantId: string; payload: unknown }
   if (skip.length > pending) throw new Error(`crm.privacy.onMemberErased pending (${skip.length - pending})`);
   // CRM C5.5-fix9 (sweep): ครบ 50 รอบแล้วรอบสุดท้ายยังเต็ม = อาจยังมีผู้ติดต่อที่ผูกสมาชิกนี้เหลือ — ห้ามตอบสำเร็จ (throw ⇒ event ส่งใหม่ · คนที่ลบแล้วถูกข้าม)
   if (more) throw new Error("crm.privacy.onMemberErased pending (more linked contacts than one delivery handles)");
+  if (recordsPending) throw new Error("crm.privacy.onMemberErased pending (member records)");
   return { erased };
 }
 

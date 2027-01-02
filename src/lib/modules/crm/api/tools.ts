@@ -429,8 +429,8 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
     }
   }
   // ใบ ง-E3 ▸ คนยืนยันต้องรู้ว่ายังไม่ลบทันที และเรื่องสมาชิกขึ้นกับสิทธิ์ของคนยืนยันเอง ◂
-  if (p.op.id === "contacts.privacy.eraseRequest") parts.push("ยังไม่ลบทันที รอ 7 วันนับจากวันที่ยืนยัน ระหว่างนั้นยกเลิกได้", "ครบกำหนดแล้วลบถาวร กู้คืนไม่ได้", "ถ้าเป็นสมาชิกด้วย ข้อมูลสมาชิกถูกลบตามเฉพาะเมื่อผู้ยืนยันมีสิทธิ์ลบข้อมูลสมาชิก (ร้านที่ตั้งสายอนุมัติไว้ต้องอนุมัติก่อน)");
-  if (p.op.id === "contacts.privacy.eraseCancel") parts.push("ข้อมูลของลูกค้าจะไม่ถูกลบ");
+  if (p.op.id === "contacts.privacy.eraseRequest") parts.push("ยังไม่ลบทันที รอ 7 วันนับจากวันที่ยืนยัน ระหว่างนั้นยกเลิกได้", "ครบกำหนดแล้วลบถาวรเฉพาะข้อมูลในระบบ CRM นี้ กู้คืนไม่ได้", "ถ้าเป็นสมาชิกด้วย ข้อมูลสมาชิกถูกลบตามเฉพาะเมื่อผู้ยืนยันมีสิทธิ์ลบข้อมูลสมาชิก (ร้านที่ตั้งสายอนุมัติไว้ต้องอนุมัติก่อน)");
+  if (p.op.id === "contacts.privacy.eraseCancel") parts.push("ข้อมูลของลูกค้าในระบบ CRM นี้จะไม่ถูกลบ");
   if (p.op.id === "contacts.setLeadStatus" && typeof b.expected === "string") {
     parts.push(`เปลี่ยนเฉพาะเมื่อสถานะยังเป็น "${LEAD_STATUS_LABEL[b.expected as keyof typeof LEAD_STATUS_LABEL] ?? b.expected}"`); // native C2b ◂
     shown.push("expected");

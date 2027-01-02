@@ -200,8 +200,8 @@ export type RequestEraseInput = { contactId: string; confirm?: boolean | null; r
  * 🔴 คำขอเดิมอาจล้มถาวรหรือถึงกำหนดไปแล้ว: ห้ามสัญญาวันที่ที่ผ่านไปแล้ว · FAILED = ตัวรันไม่ลองเองอีก ทางต่อมีทางเดียวคือยกเลิกแล้วขอใหม่
  */
 export function eraseRequestMessage(r: Pick<EraseRequestInfo, "state" | "eraseAfter" | "eraseOn" | "cancelUntil" | "memberLinked" | "memberWillErase" | "memberEraseNeedsApproval"> & { already: boolean }, now: Date = new Date()): string {
-  if (r.state === "FAILED") return "คำขอลบที่มีอยู่ลบไม่สำเร็จ และระบบหยุดลองแล้ว ข้อมูลยังอยู่ — ระบบแจ้งทีมงานแล้ว · ถ้าต้องการให้ลบอีกครั้ง ให้ยกเลิกคำขอนี้ในแอป Lekha แล้วขอลบใหม่ (นับ 7 วันใหม่)";
-  if (r.state === "ERASING") return "ระบบกำลังลบข้อมูลของลูกค้าคนนี้อยู่ — รอสักครู่แล้วเปิดดูอีกครั้ง";
+  if (r.state === "FAILED") return "คำขอลบที่มีอยู่ลบไม่สำเร็จ และระบบหยุดลองแล้ว ข้อมูลในระบบนี้ยังอยู่ — ระบบแจ้งทีมงานแล้ว · ถ้าต้องการให้ลบอีกครั้ง ให้ยกเลิกคำขอนี้ในแอป Lekha แล้วขอลบใหม่ (นับ 7 วันใหม่)";
+  if (r.state === "ERASING") return "กำลังลบข้อมูลของลูกค้าคนนี้ในระบบนี้อยู่ — รอสักครู่แล้วเปิดดูอีกครั้ง";
   if (now.getTime() >= Date.parse(r.eraseAfter)) return `มีคำขอลบอยู่แล้ว ใช้คำขอเดิม — ถึงกำหนดตั้งแต่วันที่ ${formatThaiDateFull(r.eraseOn)} แต่ยังไม่ได้ลบ ระบบจะลองอีกในรอบเช้ามืดถัดไป · ระหว่างนี้ยังยกเลิกได้ในแอป Lekha`;
   const member = !r.memberLinked
     ? ""
@@ -210,7 +210,7 @@ export function eraseRequestMessage(r: Pick<EraseRequestInfo, "state" | "eraseAf
       : r.memberEraseNeedsApproval
         ? " · เมื่อถึงกำหนดระบบจะยื่นลบข้อมูลสมาชิกที่ผูกไว้ให้ด้วย ซึ่งต้องผ่านการอนุมัติของร้านก่อนจึงจะลบ"
         : " · ข้อมูลสมาชิกที่ผูกไว้จะถูกลบด้วย";
-  return `${r.already ? "มีคำขอลบรออยู่แล้ว ใช้คำขอเดิม" : "รับคำขอลบแล้ว ยังไม่ลบทันที"} — ข้อมูลจะถูกลบถาวรเช้ามืดวันที่ ${formatThaiDateFull(r.eraseOn)} · ยกเลิกได้ในแอป Lekha ถึงสิ้นวันที่ ${formatThaiDateFull(r.cancelUntil)}${member}`;
+  return `${r.already ? "มีคำขอลบรออยู่แล้ว ใช้คำขอเดิม" : "รับคำขอลบแล้ว ยังไม่ลบทันที"} — ข้อมูลของลูกค้าคนนี้ในระบบนี้จะถูกลบถาวรเช้ามืดวันที่ ${formatThaiDateFull(r.eraseOn)} · ยกเลิกได้ในแอป Lekha ถึงสิ้นวันที่ ${formatThaiDateFull(r.cancelUntil)}${member}`;
 }
 
 /** ขอลบ — ยังไม่แตะข้อมูลใดของผู้ติดต่อ/สมาชิก */
