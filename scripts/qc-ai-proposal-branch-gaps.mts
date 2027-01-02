@@ -2264,20 +2264,53 @@ try {
       const s4 = await via("pos_create_sale", c.a);
       chk("AIGAP2-18.14", "[คุม] ไม่ผูกสมาชิก = เดิมทุกอย่าง (ไม่มียอดตรึง ไม่มีบรรทัดส่วนลด)", s4.r?.ok === true && !/ส่วนลด|ยอดสุทธิ/.test(s4.card) && !("totalSatang" in (await payloadOf(s4.pid))) && (await salesOf(c.n))[0]?.grandTotalSatang === 90000, s4);
       c = cart(SA, 90000, { memberId: G.id, totalSatang: 100 });
-      pl = await planBy([{ kind: "pos_create_sale", payload: c.a }]);
       o = await offer(own, "pos_create_sale", c.a);
-      chk("AIGAP2-18.15", "AI ใส่ totalSatang เอง = ไม่มีผล (ปฏิเสธ หรือยอดตรึงเป็นยอดจริง)", (pl.err || pl.raw[0]?.payload.totalSatang === 81000) && (o.err || (await payloadOf(o.pid)).totalSatang === 81000), [pl, o]);
+      r = o.pid ? await press("u-owner", OWNER, o.pid) : null;
+      chk("AIGAP2-18.15", "AI ใส่ totalSatang เองในเครื่องมือเดี่ยว = ไม่มีผล การ์ด ยอดตรึง และบิลเป็นยอดจริง", o.pid !== "" && (await payloadOf(o.pid)).totalSatang === 81000 && rows3(o.card) && r?.ok === true && isBill(await salesOf(c.n), G.id, 90000, 9000), [o, r]);
+      pl = await planBy([{ kind: "pos_create_sale", payload: c.a }]);
+      chk("AIGAP2-18.16", "[คุม] AI ใส่ totalSatang เองในขั้นของแผน = ไม่สร้างแผน บอกว่าไม่รู้จักช่อง", pl.err && pl.id === "" && pl.text.includes("ไม่รู้จักช่อง") && pl.text.includes("totalSatang"), pl);
+      // หลายบรรทัด จำนวนเกินหนึ่ง ส่วนลดมีเศษ
+      const many: unknown[] = [];
+      for (const m0 of [G, O]) for (const asPlan of [false, true]) {
+        const names = [tag(), tag(), tag()];
+        const lines = [{ name: names[0]!, qty: 3, unitPriceSatang: 3333 }, { name: names[1]!, qty: 2, unitPriceSatang: 1999 }, { name: names[2]!, qty: 7, unitPriceSatang: 101 }];
+        const gross = 14704, q = await memberMod.quoteApply({ tenantId: tid, systemId: memSys, actorUserId: null }, actor, m0.id, posSvc18.saleWalletCart(lines, SA.id, null), {});
+        const a = { lines, payType: "CASH", unitName: SA.name, memberId: m0.id };
+        const x = asPlan ? null : await via("pos_create_sale", a), y = asPlan ? await planBy([{ kind: "pos_create_sale", payload: a }]) : null;
+        const done = x ? x.r?.ok === true : (await y!.go()).ok;
+        const shown = (x?.card ?? y?.card ?? "").includes(`ยอดสุทธิ: ${(q.netSatang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 })} บาท`);
+        if (!done || !shown || q.netSatang >= gross || !isBill(await salesOf(names[0]!), m0.id, gross, gross - q.netSatang)) many.push({ m: m0.memberCode, asPlan, net: q.netSatang, card: x?.card ?? y?.card, bills: await salesOf(names[0]!) });
+      }
+      chk("AIGAP2-18.17", "หลายบรรทัด จำนวนเกินหนึ่ง ส่วนลดมีเศษ (ใบเดี่ยวและแผน): ยอดสุทธิบนการ์ด = บิล = ตัวคิดของหน้าขาย", many.length === 0, many);
+      // ร้านจด VAT
+      const acc = (await sys.createSystem(tid, "ACCOUNT", "บัญชี")) as { id: string };
+      await prisma.accountSettings.upsert({ where: { systemId: acc.id }, create: { tenantId: tid, systemId: acc.id, vatRegistered: true, vatRateBp: 700 }, update: { vatRegistered: true, vatRateBp: 700 } });
+      await prisma.accountSystemLink.deleteMany({ where: { tenantId: tid, linkedKind: "POS", linkedId: posSys.id } });
+      await prisma.accountSystemLink.create({ data: { tenantId: tid, systemId: acc.id, linkedKind: "POS", linkedId: posSys.id } });
+      c = cart(SA, 90000, { memberId: G.id });
+      const sv = await via("pos_create_sale", c.a);
+      const vat = (await prisma.posSale.findFirst({ where: { tenantId: tid, id: (await salesOf(c.n))[0]?.id ?? "-" }, select: { vatSatang: true } }))?.vatSatang;
+      await prisma.accountSystemLink.deleteMany({ where: { tenantId: tid, linkedKind: "POS", linkedId: posSys.id } });
+      chk("AIGAP2-18.18", "ร้านจด VAT 7%: VAT ของบิลถอดจากยอดสุทธิหลังส่วนลด (810.00 → 52.99) ไม่ใช่ยอดเต็ม", sv.r?.ok === true && isBill(await salesOf(c.n), G.id, 90000, 9000) && vat === 5299, { r: sv.r, vat });
+      // ระดับปริยายมีส่วนลด
+      const N = await mk18("F2-NOTIER", "คุณไม่มีระดับ");
+      const def = (await prisma.memberTierDef.findFirst({ where: { tenantId: tid, systemId: memSys, isDefault: true, archivedAt: null }, select: { id: true } })) ?? (await prisma.memberTierDef.create({ data: { tenantId: tid, systemId: memSys, key: `f2-def-${stamp}`, name: "ทั่วไป", isDefault: true } }));
+      const ben = await prisma.memberTierBenefit.create({ data: { tenantId: tid, tierDefId: def.id, type: "DISCOUNT_PCT", config: { pct: 5 } } });
+      c = cart(SA, 90000, { memberId: N.id });
+      const sd = await via("pos_create_sale", c.a);
+      await prisma.memberTierBenefit.delete({ where: { id: ben.id } });
+      chk("AIGAP2-18.19", "สมาชิกไม่มีระดับของตัวเอง แต่ระดับปริยายของร้านลด 5%: การ์ดและบิลหักเท่ากัน", sd.r?.ok === true && N.tierDefId === null && sd.card.includes("ยอดสุทธิ: 855.00 บาท") && isBill(await salesOf(c.n), N.id, 90000, 4500), sd);
 
       // ── R1 เขียนบันทึกผลล้มหลังงานสำเร็จ ──
       const ext = prisma as unknown as { $extends: (x: unknown) => unknown };
       const realExt = ext.$extends;
       /** ให้ฐานสะดุด `times` ครั้งแรกที่เขียน resultNote ของงานที่สำเร็จ (ไม่แตะการเปลี่ยนสถานะ) ระหว่าง fn */
-      const noNote = async <T,>(times: number, fn: () => Promise<T>): Promise<{ v: T; hit: number }> => {
+      const noNote = async <T,>(times: number, fn: () => Promise<T>, failedToo = false): Promise<{ v: T; hit: number }> => {
         let hit = 0;
         ext.$extends = function (x: unknown) {
           const db = realExt.call(prisma, x) as Record<string | symbol, unknown>;
           const table = db.aiProposal as Record<string | symbol, (a: { data?: J }) => Promise<unknown>>;
-          const write = (op: string) => async (a: { data?: J }) => { if (typeof a.data?.resultNote === "string" && a.data.status === undefined && hit < times) { hit += 1; throw new Error("QC: ฐานสะดุดตอนเขียนบันทึกผล"); } return table[op]!(a); };
+          const write = (op: string) => async (a: { data?: J }) => { if (typeof a.data?.resultNote === "string" && (failedToo || a.data.status === undefined) && hit < times) { hit += 1; throw new Error("QC: ฐานสะดุดตอนเขียนบันทึกผล"); } return table[op]!(a); };
           const fake = new Proxy(table, { get: (q, k) => (k === "update" || k === "updateMany" ? write(String(k)) : Reflect.get(q, k)) });
           return new Proxy(db, { get: (q, k) => (k === "aiProposal" ? fake : Reflect.get(q, k)) });
         };
@@ -2312,20 +2345,92 @@ try {
       const realTx = tx$.$transaction;
       const sale$ = prisma.posSale as unknown as { findUnique: (a: unknown) => Promise<unknown> };
       const realSale = sale$.findUnique;
-      const cutAfterCommit = async (n: string, pid: string, blind: boolean) => {
-        let cut = 0;
-        tx$.$transaction = async (...a: unknown[]) => { const v = await realTx.apply(prisma, a); if (cut === 0 && (await prisma.posSaleLine.count({ where: { tenantId: tid, name: n } })) > 0) { cut += 1; throw new Error("QC: Connection terminated unexpectedly"); } return v; };
-        if (blind) sale$.findUnique = async () => { throw new Error("QC: ฐานยังต่อไม่ติด"); };
-        try { return { v: await press("u-owner", OWNER, pid), cut: () => cut, n: cut }; } finally { tx$.$transaction = realTx; sale$.findUnique = realSale; }
+      type Cut = "after" | "before" | "late";
+      /** ตัดการเชื่อมต่อที่ธุรกรรมแรกระหว่าง fn: after = บิลลงแล้ว · before = ไม่ถึงฐาน · late = บิลลงตามหลังคำตอบ · blind = จำนวนครั้งที่การค้นบิลล้ม */
+      const cutDuring = async <T,>(n: string, how: Cut, blind: number, fn: () => Promise<T>): Promise<{ v: T | null; threw: string; cut: number; looks: number }> => {
+        let cut = 0, looks = 0, threw = "", v: T | null = null, late: Promise<unknown> = Promise.resolve();
+        const gone = () => { cut += 1; return new Error("QC: Connection terminated unexpectedly"); };
+        tx$.$transaction = async (...a: unknown[]) => {
+          if (cut === 0 && how === "before") throw gone();
+          if (cut === 0 && how === "late") { late = new Promise((ok) => setTimeout(ok, 6000)).then(() => realTx.apply(prisma, a)); throw gone(); }
+          const x = await realTx.apply(prisma, a);
+          if (cut === 0 && how === "after" && (await prisma.posSaleLine.count({ where: { tenantId: tid, name: n } })) > 0) throw gone();
+          return x;
+        };
+        sale$.findUnique = async (a: unknown) => { looks += 1; if (looks <= blind) throw new Error("QC: ฐานยังต่อไม่ติด"); return realSale.call(prisma.posSale, a); };
+        try { v = await fn(); } catch (e) { threw = String(e); } finally { tx$.$transaction = realTx; sale$.findUnique = realSale; }
+        await late;
+        return { v, threw, cut, looks };
       };
+      const press1 = (pid: string) => () => press("u-owner", OWNER, pid);
+      const RAW = /QC:|Connection|terminated|prisma/i;
+      /** "ไม่ทราบผล": บอกยอด สาขา และห้ามสั่งใหม่ก่อนตรวจ · ไม่มีข้อความดิบ */
+      const unsure = (note: string | undefined, baht: string) => !!note && note.includes("ไม่ทราบผล") && note.includes(baht) && note.includes(SA.name) && note.includes("อย่าสั่งใหม่") && !RAW.test(note);
       c = cart(SA, 92000, {});
       o = await offer(own, "pos_create_sale", c.a);
-      let y = await cutAfterCommit(c.n, o.pid, false);
-      chk("AIGAP2-18.31", "บิลลงแล้วแต่การเชื่อมต่อขาดตอนรอผล = ค้นบิลด้วยคีย์ของใบก่อน พบ = ใบสำเร็จ บิลเดียว", y.cut() === 1 && y.v.ok && y.v.status === "EXECUTED" && (await salesOf(c.n)).length === 1, [y, await salesOf(c.n)]);
+      let y = await cutDuring(c.n, "after", 0, press1(o.pid));
+      chk("AIGAP2-18.31", "บิลลงแล้วแต่การเชื่อมต่อขาดตอนรอผล = ค้นบิลด้วยคีย์ของใบก่อน พบ = ใบสำเร็จ บิลเดียว", y.cut === 1 && y.v?.ok === true && y.v.status === "EXECUTED" && (await salesOf(c.n)).length === 1, [y, await salesOf(c.n)]);
       c = cart(SA, 92000, {});
       o = await offer(own, "pos_create_sale", c.a);
-      y = await cutAfterCommit(c.n, o.pid, true);
-      chk("AIGAP2-18.32", "ค้นบิลก็ไม่ได้ = บอกว่าไม่ทราบผล ให้ตรวจบิลจริงก่อนสั่งใหม่ (ไม่บอกว่าล้มเหลวเฉย ๆ)", y.cut() === 1 && !y.v.ok && y.v.note.includes("ไม่ทราบผล") && y.v.note.includes("ก่อนสั่งใหม่"), y);
+      y = await cutDuring(c.n, "after", 99, press1(o.pid));
+      again = await press("u-owner", OWNER, o.pid);
+      chk("AIGAP2-18.32", "ค้นบิลก็ไม่ได้ = ใบปิดเป็น FAILED \"ไม่ทราบผล\" บอกยอด/สาขา และอย่าสั่งใหม่จนกว่าจะตรวจ · กดซ้ำไม่ได้บิลที่สอง", y.cut === 1 && y.v?.ok === false && y.v.status === "FAILED" && unsure(y.v.note, "920.00") && !again.ok && (await salesOf(c.n)).length === 1, [y, again]);
+      c = cart(SA, 92000, {});
+      o = await offer(own, "pos_create_sale", c.a);
+      y = await cutDuring(c.n, "after", 1, press1(o.pid));
+      chk("AIGAP2-18.33", "ค้นบิลครั้งแรกล้ม ครั้งต่อมาฐานกลับมา = รู้ผลจริง ใบสำเร็จ บิลเดียว", y.cut === 1 && y.looks >= 2 && y.v?.ok === true && y.v.status === "EXECUTED" && (await salesOf(c.n)).length === 1, y);
+      // M1: ค้นบิลไม่ได้ และเขียน FAILED ก็ไม่ได้
+      const cM = cart(SA, 92000, {});
+      const oM = await offer(own, "pos_create_sale", cM.a);
+      const zM = await noNote(99, () => cutDuring(cM.n, "after", 99, press1(oM.pid)), true);
+      again = await press("u-owner", OWNER, oM.pid);
+      chk("AIGAP2-18.34", "ค้นบิลไม่ได้ และเขียนสถานะล้มก็ไม่ได้ = ไม่โยนออก คืน ok:false ข้อความไม่ทราบผล · ใบค้าง EXECUTED กดซ้ำไม่ได้บิลที่สอง", zM.hit >= 1 && zM.v.cut === 1 && zM.v.threw === "" && zM.v.v?.ok === false && unsure(zM.v.v?.note, "920.00") && (await rowOf(oM.pid)).status === "EXECUTED" && !again.ok && again.status === "EXECUTED" && (await salesOf(cM.n)).length === 1, [zM, again, await rowOf(oM.pid)]);
+      // ตัวเก็บตกรายชั่วโมง: ใบขายที่ค้างโดยไม่มีบันทึกผล → ตัดสินจากบิลจริง
+      const { settleStuckImmediate } = await import("@/lib/ai/immediate-outcome");
+      const stuck = async (kind: string, minutes: number) => { const k = cart(SA, 92500, {}); const p0 = await props.createProposal({ tenantId: tid }, { conversationId: await convOf(own), kind: kind as Kind, summary: "ข้อสอบค้าง", payload: { ...k.a, unitId: SA.id } }); await prisma.aiProposal.update({ where: { id: p0.id }, data: { status: "EXECUTED", executedAt: new Date(Date.now() - minutes * 60_000) } }); return p0.id; };
+      await prisma.aiProposal.update({ where: { id: oM.pid }, data: { executedAt: new Date(Date.now() - 10 * 60_000) } });
+      const [noBill, fresh, notSale] = [await stuck("pos_create_sale", 10), await stuck("pos_create_sale", 1), await stuck("kanban_create_board", 10)];
+      await settleStuckImmediate(new Date());
+      const [rM, rNo, rFresh, rOther] = [await rowOf(oM.pid), await rowOf(noBill), await rowOf(fresh), await rowOf(notSale)];
+      chk("AIGAP2-18.35", "เก็บตก: ใบค้างที่มีบิลจริง = สำเร็จพร้อมเลขที่ใบเสร็จ · ไม่มีบิล = FAILED บอกว่าไม่ได้เปิดบิล · [คุม] ใบที่เพิ่งกด และงานชนิดอื่น ไม่ถูกแตะ", rM.status === "EXECUTED" && (rM.resultNote ?? "").includes(String((await prisma.posSale.findFirst({ where: { tenantId: tid, sourceId: oM.pid }, select: { receiptNo: true } }))?.receiptNo)) && rNo.status === "FAILED" && (rNo.resultNote ?? "").includes("ไม่ได้เปิดบิล") && [rFresh, rOther].every((x) => x.status === "EXECUTED" && x.resultNote === null), [rM, rNo, rFresh, rOther]);
+      // L1 บิลลงตามหลังการค้น
+      c = cart(SA, 92000, {});
+      o = await offer(own, "pos_create_sale", c.a);
+      y = await cutDuring(c.n, "late", 0, press1(o.pid));
+      chk("AIGAP2-18.36", "ค้นไม่พบทั้งที่ฐานกำลัง COMMIT (บิลลงตามหลัง) = ตอบว่าไม่ทราบผล ไม่ใช่ว่าไม่ได้เปิดบิล", y.cut === 1 && y.v?.ok === false && unsure(y.v.note, "920.00") && (await salesOf(c.n)).length === 1, [y, (await salesOf(c.n)).length]);
+      // L2 คีย์ชน / บิลที่พบไม่ตรงใบ
+      const clash = async (how: Cut | null) => {
+        const k = cart(SA, 92000, {}), q = await offer(own, "pos_create_sale", k.a), other = tag();
+        await posSvc18.createSale({ tenantId: tid, unitId: SA.id, systemId: posSys.id, sourceModule: "AI", sourceId: q.pid, idempotencyKey: `ai-${q.pid}`, lines: [{ name: other, qty: 1, unitPriceSatang: 500 }], payMethods: [{ type: "CASH", amountSatang: 500 }] });
+        return { x: how ? await cutDuring(k.n, how, 0, press1(q.pid)) : { v: await press("u-owner", OWNER, q.pid) }, bills: (await salesOf(k.n)).length };
+      };
+      const [k1, k2] = [await clash(null), await clash("before")];
+      chk("AIGAP2-18.37", "คีย์ของใบมีบิลอื่นอยู่แล้ว (ยอดไม่ตรง) = ไม่นับว่าสำเร็จ: ระบบขายปฏิเสธ = บอกเหตุของระบบขาย · เชื่อมต่อขาด = ไม่ทราบผล", k1.x.v?.ok === false && k1.x.v.status === "FAILED" && k1.x.v.note.includes("มีบิลของรหัสรายการนี้อยู่แล้ว") && k1.bills === 0 && k2.x.v?.ok === false && unsure(k2.x.v.note, "920.00") && k2.bills === 0, [k1, k2]);
+      // L3 ข้อความดิบ · สะดุดก่อนเปิดบิล / ก่อนจองใบ
+      c = cart(SA, 92000, { memberId: P.id });
+      o = await offer(own, "pos_create_sale", c.a);
+      const cp3 = cart(SA, 92000, { memberId: P.id });
+      pl = await planBy([{ kind: "pos_create_sale", payload: cp3.a }]);
+      links.findUnique = async (a: unknown) => { if (JSON.stringify(a).includes('"POINT"')) throw new Error("QC: Connection terminated unexpectedly"); return realLink.call(prisma.appSystemUnit, a); };
+      let w3: Awaited<ReturnType<typeof pl.go>> | null = null;
+      try { r = await press("u-owner", OWNER, o.pid); w3 = pl.id ? await pl.go() : null; } finally { links.findUnique = realLink; }
+      const notOpened = (note: string | undefined) => !!note && note.includes("ยังไม่ได้เปิดบิล") && !RAW.test(note);
+      chk("AIGAP2-18.38", "ฐานสะดุดก่อนเปิดบิล (ใบเดี่ยวและแผน) = ข้อความไทยว่ายังไม่ได้เปิดบิล ไม่มีข้อความดิบ", r?.ok === false && notOpened(r.note) && w3?.ok === false && notOpened(w3.results[0]?.note) && (await salesOf(c.n)).length === 0 && (await salesOf(cp3.n)).length === 0, [r, w3]);
+      c = cart(SA, 92000, {});
+      o = await offer(own, "pos_create_sale", c.a);
+      ext.$extends = function () { throw new Error("QC: ฐานต่อไม่ติด"); };
+      let early: { ok: boolean; note: string } | string;
+      try { early = await props.executeProposal(OWNER, { tenantId: tid }, o.pid, { userId: "u-owner" }); } catch (e) { early = `โยนออก ${String(e)}`; } finally { ext.$extends = realExt; }
+      r = await press("u-owner", OWNER, o.pid);
+      chk("AIGAP2-18.39", "ฐานสะดุดก่อนจองใบ = ไม่โยนออก บอกว่ายังไม่ได้ทำรายการ · กดใบเดิมใหม่ได้บิลเดียว", typeof early !== "string" && !early.ok && early.note.includes("ยังไม่ได้ทำรายการ") && !RAW.test(early.note) && r.ok && (await salesOf(c.n)).length === 1, [early, r]);
+      // ขั้นของแผน
+      const cA = cart(SA, 92000, {}), cB = cart(SA, 92000, {}), [pA, pB] = [tag(), tag()];
+      const patient = (name: string) => ({ kind: "clinic_create_patient", payload: { name, phone: "1", unitName: near.CLINIC!.name } });
+      const plA = await planBy([{ kind: "pos_create_sale", payload: cA.a }, patient(pA)]), plB = await planBy([{ kind: "pos_create_sale", payload: cB.a }, patient(pB)]);
+      const yA = await cutDuring(cA.n, "after", 0, plA.go), yB = await cutDuring(cB.n, "after", 99, plB.go);
+      const againB = await plB.go();
+      const pts = (name: string) => prisma.patientRecord.count({ where: { tenantId: tid, name } });
+      chk("AIGAP2-18.40", "แผน: ขาดตอน COMMIT ของขั้นขาย พบบิล = ทำขั้นต่อไปจนจบ · ค้นไม่ได้ = หยุด บอกไม่ทราบผล ไม่ทำขั้นต่อ · กดแผนซ้ำไม่ได้บิลที่สอง", yA.cut === 1 && yA.v?.ok === true && (await planStatus(plA.id)) === "DONE" && (await pts(pA)) === 1 && (await salesOf(cA.n)).length === 1 && yB.cut === 1 && yB.v?.ok === false && unsure(yB.v.results[0]?.note, "920.00") && (await planStatus(plB.id)) === "FAILED" && (await pts(pB)) === 0 && !againB.ok && (await salesOf(cB.n)).length === 1, [yA, yB, againB]);
 
       // ── R3 รหัสสมาชิกซ้ำ แต่ไม่มีใครผูกกับสาขานี้ได้ ──
       const NOT_HERE = "ไม่ได้อยู่ในระบบสมาชิกที่เชื่อมกับสาขานี้", NO_LINK = "ยังไม่ได้เชื่อมระบบสมาชิก";
