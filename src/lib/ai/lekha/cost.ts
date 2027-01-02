@@ -7,7 +7,7 @@
 //       HOLD_USER ยอดจองระหว่างเรียก · DAY_USER สมุดยอดของร้าน 1 แถวต่อวันไทย (เพดานอ่านจากแถวนี้ ไม่ใช่จากแถวงาน) · DOWN_USER ตัวตัดวงจร ร้านละไม่เกิน 1 แถว
 //     🔴 นับแถวของตารางนี้ "ทั้งร้าน" ต้องตัด SYSTEM_USERS ออก · ทางอ่านของคน (myTasks ฯลฯ) กรองด้วย userId อยู่แล้ว
 //   • ยอดลงวัน/เดือนของเวลาที่เรียก ไม่ใช่วันที่สั่ง ⇒ งานที่ติดเพดานเมื่อวานทำต่อวันนี้ได้
-//   • กระบวนการตายระหว่างเรียก: เลย HOLD_TTL_MS แล้วการจองครั้งถัดไปเปลี่ยนเป็นยอดใช้ของวันนั้น (แถวจองเป็น SWEPT ไว้รอผลจริงที่อาจมาทีหลัง)
+//   • กระบวนการตายระหว่างเรียก: เลย HOLD_TTL_MS แล้วการจองครั้งถัดไปเปลี่ยนเป็นยอดใช้ของวันนั้น (แถวจองเป็น SWEPT ไว้รอผลจริงที่อาจมาทีหลัง) และนับเป็นล้มของตัวตัดวงจร (ตายพร้อมกัน = หนึ่งเหตุ · มีครั้งที่ตอบได้หลังจองแล้ว = ไม่นับ)
 //   • ทุกการแตะแถวของระบบถือล็อกต่อร้านตัวเดียวกัน (advisory) และไม่ถือระหว่างเรียกโมเดล · ฐานล้ม = ไม่ให้เรียก
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
@@ -33,13 +33,20 @@ const HOLD_USER = "__hold__";
 const DAY_USER = "__day__";
 const DOWN_USER = "__down__";
 export const SYSTEM_USERS: readonly string[] = [HOLD_USER, DAY_USER, DOWN_USER];
-/** ต้องยาวกว่าเวลาสูงสุดของการเรียกหนึ่งครั้ง (PROVIDER_FETCH_TIMEOUT_MS 90 วิ) มากพอ — สั้นไป = ลงยอดประมาณทั้งที่ยังเรียกอยู่ (ผลจริงมาทีหลังยังแทนได้) */
+/** เวลาสูงสุดของการเรียกหนึ่งครั้ง = PROVIDER_FETCH_TIMEOUT_MS ของ ai/provider.ts (ไฟล์นี้ห้าม import ค่าจากผู้ให้บริการ ตาม LAI-8.11 · ข้อสอบ LAI-8.26 คุมให้ตรงกัน) */
+export const CALL_MAX_MS = 90_000;
+/** ต้องยาวกว่า CALL_MAX_MS มากพอ — สั้นไป = ลงยอดประมาณทั้งที่ยังเรียกอยู่ (ผลจริงมาทีหลังยังแทนได้) */
 export const HOLD_TTL_MS = 5 * 60_000;
 const SWEEP_MAX = 50;
-/** ตัวตัดวงจรต่อร้าน: ผู้ให้บริการล่ม/ผลไม่แน่ชัดติดกันครบจำนวนในช่วงเวลานี้ = พักไม่ยิง (กันร้านเสียเพดานและผู้ใช้รอเปล่า) */
+/** ตัวตัดวงจรต่อร้าน: ผู้ให้บริการล่ม/ผลไม่แน่ชัดติดกันครบจำนวนในช่วงเวลานี้ = พักไม่ยิง (กันร้านเสียเพดานและผู้ใช้รอเปล่า) · พ้นพักแล้วลองทีละหนึ่ง จนมีครั้งที่ตอบได้ */
 export const DOWN_LIMIT = 3;
 export const DOWN_WINDOW_MS = 10 * 60_000;
 export const DOWN_PAUSE_MS = 5 * 60_000;
+/**
+ * ยอดจองค้างที่จองห่างจากแถวแรกของเหตุไม่เกินนี้ = กระบวนการตายครั้งเดียว: คำขอที่วิ่งอยู่พร้อมกัน ณ เวลาที่ตาย จองห่างกันได้ไม่เกินอายุของคำขอหนึ่งรายการ
+ *   (เวลาเรียกสูงสุด + เผื่อช่วงจองและปิดยอด 30 วิ) · จองห่างกว่านี้ = อธิบายด้วยการตายครั้งเดียวไม่ได้ จึงนับเป็นคนละเหตุ
+ */
+export const SAME_DEATH_MS = CALL_MAX_MS + 30_000;
 const LIVE = ["QUEUED", "RUNNING", "WAITING"];
 const DB_WAIT = { timeout: 10_000, maxWait: 5_000 };
 
@@ -57,7 +64,7 @@ const SAY: Record<LekhaBudgetReason, string> = {
 };
 /**
  * ไม่ได้เรียกโมเดล — ข้อความแสดงผู้ใช้ได้
- *   `cap_day` พรุ่งนี้ใช้ได้อีก · `cap_month`/`cap_commands` รอรอบใหม่ · `provider_down` รอจนพ้นช่วงพัก (สี่เหตุนี้มี resetAt)
+ *   `cap_day` พรุ่งนี้ใช้ได้อีก · `cap_month`/`cap_commands` รอรอบใหม่ · `provider_down` รอจนพ้นช่วงพักหรือจนตัวลองหลังพักจบ (สี่เหตุนี้มี resetAt)
  *   `busy` ที่เหลือถูกคำสั่งอื่นจองไว้ชั่วคราว · `too_large` ครั้งเดียวเกินเพดานของร้าน/รูปมากเกิน รอแล้วก็ไม่ผ่าน · `unsupported_input` มีไฟล์เอกสาร
  */
 export class LekhaAiBudgetError extends Error {
@@ -155,10 +162,13 @@ async function addToDay(tx: Prisma.TransactionClient, tenantId: string, at: Date
     ON CONFLICT ("tenantId", "userId", "clientMessageId") DO UPDATE SET "costMicroUsd" = d."costMicroUsd" + EXCLUDED."costMicroUsd", "rounds" = d."rounds" + EXCLUDED."rounds", "updatedAt" = now()`;
 }
 
-/** ยอดจองที่เลยอายุ → ยอดใช้ของงานและวันที่จอง ครั้งละไม่เกิน SWEEP_MAX (ที่เหลือยังกันที่อยู่ รอรอบถัดไป) · แถวเก็บไว้ 1 วันเป็น SWEPT รอผลจริงมาแทน */
-async function sweep(tx: Prisma.TransactionClient, tenantId: string, now: Date): Promise<number> {
+/**
+ * ยอดจองที่เลยอายุ → ยอดใช้ของงานและวันที่จอง ครั้งละไม่เกิน SWEEP_MAX (ที่เหลือยังกันที่อยู่ รอรอบถัดไป) · แถวเก็บไว้ 1 วันเป็น SWEPT รอผลจริงมาแทน
+ *   ตัวตัดวงจรรู้ว่าล้ม ณ เวลาที่เลยอายุ (ไม่ใช่เวลาที่กวาด — ค้างจากเมื่อวานไม่ทำให้ร้านถูกพักวันนี้)
+ */
+async function sweep(tx: Prisma.TransactionClient, tenantId: string, now: Date): Promise<{ stale: number; paused: boolean }> {
   const old = await tx.lekhaAiTask.findMany({ where: { tenantId, userId: HOLD_USER, status: "RUNNING", createdAt: { lte: new Date(now.getTime() - HOLD_TTL_MS) } }, orderBy: { createdAt: "asc" }, take: SWEEP_MAX, select: { id: true, costMicroUsd: true, createdAt: true } });
-  if (!old.length) return 0;
+  if (!old.length) return { stale: 0, paused: false };
   const ids = old.map((d) => d.id);
   await tx.lekhaAiTask.updateMany({ where: { id: { in: ids } }, data: { status: "SWEPT" } });
   await tx.$executeRaw`
@@ -168,46 +178,92 @@ async function sweep(tx: Prisma.TransactionClient, tenantId: string, now: Date):
   for (const d of old) (days[bkkYmd(d.createdAt)] ??= { at: d.createdAt, micro: 0 }).micro += d.costMicroUsd;
   for (const d of Object.values(days)) await addToDay(tx, tenantId, d.at, d.micro, 0);
   await tx.lekhaAiTask.deleteMany({ where: { tenantId, userId: HOLD_USER, status: "SWEPT", createdAt: { lte: new Date(now.getTime() - 86_400_000) } } });
-  return old.length;
+  return { stale: old.length, paused: await noteDown(tx, tenantId, old.map((d) => ({ at: new Date(d.createdAt.getTime() + HOLD_TTL_MS), heldAt: d.createdAt, died: true })), now) };
 }
 
-/** จดสุขภาพผู้ให้บริการของร้านนี้ — true = เพิ่งเริ่มพัก */
-async function noteHealth(tx: Prisma.TransactionClient, tenantId: string, end: CallEnd, now: Date): Promise<boolean> {
-  if (end === "neutral") return false;
-  if (end !== "down") {
-    await tx.lekhaAiTask.deleteMany({ where: { tenantId, userId: DOWN_USER } });
-    return false;
+/** ความล้มหนึ่งครั้ง: at รู้ว่าล้มเมื่อไร · heldAt จองเมื่อไร · died = ยอดจองค้างที่ถูกกวาด (ไม่มีผลกลับมา) */
+type Down = { at: Date; heldAt: Date; died: boolean };
+/**
+ * จดความล้มตามลำดับเวลา — true = เริ่มพักหรือพักต่อ และยังไม่พ้นพัก ณ ตอนนี้
+ *   แถว DOWN_USER: rounds ล้มติดกัน · startedAt ล้มครั้งแรกของช่วงนับ · finishedAt พักถึงเมื่อไร (มีค่าและผ่านไปแล้ว = รอผลตัวลอง)
+ *     · decidedAt ผู้ให้บริการตอบได้ล่าสุดเมื่อไร · undoneAt เวลาจองแถวแรกของเหตุตายล่าสุดที่นับแล้ว (เหตุเดียวอาจถูกกวาดคนละรอบ)
+ */
+async function noteDown(tx: Prisma.TransactionClient, tenantId: string, downs: readonly Down[], now: Date): Promise<boolean> {
+  const was = await tx.lekhaAiTask.findFirst({ where: { tenantId, userId: DOWN_USER }, select: { id: true, rounds: true, startedAt: true, finishedAt: true, decidedAt: true, undoneAt: true } });
+  let [rounds, startedAt, finishedAt, diedAt, set] = [was?.rounds ?? 0, was?.startedAt ?? null, was?.finishedAt ?? null, was?.undoneAt ?? null, false];
+  for (const { at, heldAt, died } of downs) {
+    if (finishedAt && heldAt < finishedAt) continue; // จองก่อนพ้นพัก = ไม่ใช่ตัวลอง: ไม่ยืดเวลาพัก
+    const probe = !!finishedAt; // เคยพักแล้วและยังไม่มีครั้งที่ตอบได้ = ตัวลองล้ม: พักต่อทันที ไม่ดูช่วงเวลานับ
+    if (died) {
+      if (was?.decidedAt && heldAt < was.decidedAt) continue; // หลังจองแล้วผู้ให้บริการยังตอบได้ = เครื่องเราตายเอง ไม่ใช่ล่ม
+      if (!probe && diedAt && Math.abs(heldAt.getTime() - diedAt.getTime()) <= SAME_DEATH_MS) continue;
+      diedAt = heldAt;
+    }
+    const gap = startedAt ? at.getTime() - startedAt.getTime() : null;
+    if (!probe && gap !== null && gap <= -DOWN_WINDOW_MS) continue; // เก่ากว่าช่วงที่กำลังนับ
+    const again = probe || (gap !== null && gap < DOWN_WINDOW_MS);
+    rounds = again ? rounds + 1 : 1;
+    if (!again) startedAt = at;
+    if (!probe && rounds < DOWN_LIMIT) continue;
+    finishedAt = new Date(at.getTime() + DOWN_PAUSE_MS);
+    set = true;
   }
-  const was = await tx.lekhaAiTask.findFirst({ where: { tenantId, userId: DOWN_USER }, select: { id: true, rounds: true, startedAt: true, finishedAt: true } });
-  if (was?.finishedAt && was.finishedAt > now) return false; // พักอยู่แล้ว: ครั้งที่ค้างจากก่อนพักไม่ยืดเวลา
-  const again = !!was?.startedAt && was.startedAt.getTime() > now.getTime() - DOWN_WINDOW_MS;
-  const fails = again ? was!.rounds + 1 : 1;
-  const open = fails >= DOWN_LIMIT;
-  const data = { rounds: fails, startedAt: again ? was!.startedAt : now, finishedAt: open ? new Date(now.getTime() + DOWN_PAUSE_MS) : null };
+  const paused = set && finishedAt! > now;
+  // พักที่เพิ่งรู้จากการกวาดแต่จบไปนานกว่าช่วงนับแล้ว (เช่นเมื่อวาน) = เริ่มนับใหม่ ไม่ต้องรอตัวลอง
+  if (set && !was?.finishedAt && finishedAt!.getTime() <= now.getTime() - DOWN_WINDOW_MS) [rounds, startedAt, finishedAt] = [0, null, null];
+  const data = { rounds, startedAt, finishedAt, undoneAt: diedAt };
   if (was) await tx.lekhaAiTask.updateMany({ where: { id: was.id }, data });
-  else await tx.lekhaAiTask.create({ data: { ...data, tenantId, userId: DOWN_USER, clientMessageId: "down", source: "HEALTH", status: "DONE", wipedAt: now }, select: { id: true } });
-  return open;
+  else await tx.lekhaAiTask.create({ data: { ...data, tenantId, userId: DOWN_USER, clientMessageId: "down", source: "HEALTH", status: "DONE", wipedAt: new Date() }, select: { id: true } });
+  return paused;
+}
+/** ผู้ให้บริการตอบได้: เริ่มนับใหม่ และจำเวลาไว้หักล้างยอดจองค้างที่จองก่อนหน้านี้ */
+async function noteUp(tx: Prisma.TransactionClient, tenantId: string, now: Date): Promise<void> {
+  await tx.$executeRaw`
+    INSERT INTO "LekhaAiTask" AS d ("id", "tenantId", "userId", "clientMessageId", "source", "status", "wipedAt", "decidedAt")
+    VALUES (${randomUUID()}, ${tenantId}, ${DOWN_USER}, 'down', 'HEALTH', 'DONE', now(), ${now})
+    ON CONFLICT ("tenantId", "userId", "clientMessageId") DO UPDATE SET "rounds" = 0, "startedAt" = NULL, "finishedAt" = NULL, "undoneAt" = NULL, "decidedAt" = GREATEST(d."decidedAt", EXCLUDED."decidedAt"), "updatedAt" = now()`;
+}
+
+/** ตัวตัดวงจรให้เรียกได้ไหม — null = ได้ · เวลา = ควรลองใหม่เมื่อไร · ต้องถือล็อกร้านและกวาดยอดค้างแล้ว */
+async function blockedUntil(tx: Prisma.TransactionClient, tenantId: string, now: Date): Promise<Date | null> {
+  const until = (await tx.lekhaAiTask.findFirst({ where: { tenantId, userId: DOWN_USER, finishedAt: { not: null } }, select: { finishedAt: true } }))?.finishedAt;
+  if (!until || until > now) return until ?? null;
+  // พ้นพักแล้วแต่ยังไม่มีครั้งที่ตอบได้: ยอดจองที่เกิดหลังพ้นพัก = ตัวลองที่กำลังเรียก ให้มีทีละหนึ่ง · ตัวลองที่ตายหลุดเองเมื่อยอดจองเลยอายุ
+  const probe = await tx.lekhaAiTask.findFirst({ where: { tenantId, userId: HOLD_USER, status: "RUNNING", createdAt: { gte: until } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+  if (!probe) return null;
+  // ปกติรู้ผลภายในเวลาเรียกสูงสุด · เลยแล้วยังไม่ปิดยอด = ตัวลองน่าจะตาย ต้องรอยอดจองเลยอายุ
+  const end = new Date(probe.createdAt.getTime() + CALL_MAX_MS);
+  return end > now ? end : new Date(probe.createdAt.getTime() + HOLD_TTL_MS);
 }
 
 type Close = { micro: number; use: TokenUse | null; tier: string | null; end: CallEnd };
 /**
  * ปิดยอดจองหนึ่งรายการ (ถือล็อกร้านแล้ว) — ไม่ดูสถานะงาน: ถูกหยุด/ล้างระหว่างเรียกก็จ่ายไปแล้ว · แถวงานหาย = ยอดของร้านยังลง
- *   RUNNING = ลงยอดเต็ม · SWEPT = ลงยอดประมาณไปแล้ว ⇒ ลงเฉพาะส่วนต่าง · ไม่มีแถว = ปิดไปแล้ว (รอบลองซ้ำ) หรือร้านถูกลบ ⇒ ห้ามลง คืน false
+ *   RUNNING = ลงยอดเต็ม · SWEPT = ลงยอดประมาณไปแล้ว ⇒ ลงเฉพาะส่วนต่าง · ไม่มีแถว = ปิดไปแล้ว (รอบลองซ้ำ) หรือร้านถูกลบ ⇒ ห้ามลง คืน null
  */
-async function close(tx: Prisma.TransactionClient, h: LekhaHold, b: Close): Promise<boolean> {
+async function close(tx: Prisma.TransactionClient, h: LekhaHold, b: Close): Promise<"RUNNING" | "SWEPT" | null> {
   const row = await tx.lekhaAiTask.findFirst({ where: { id: h.id, tenantId: h.tenantId, userId: HOLD_USER }, select: { status: true } });
-  if (!row) return false;
+  if (!row) return null;
+  const was = row.status === "SWEPT" ? "SWEPT" : "RUNNING";
   await tx.lekhaAiTask.deleteMany({ where: { id: h.id, tenantId: h.tenantId, userId: HOLD_USER } });
-  const micro = row.status === "SWEPT" ? b.micro - h.worstMicroUsd : b.micro;
+  const micro = was === "SWEPT" ? b.micro - h.worstMicroUsd : b.micro;
   const answered = b.end === "answered" ? 1 : 0;
-  if (!micro && !answered && !b.use) return true;
+  if (!micro && !answered && !b.use) return was;
   const [t] = await tx.$queryRaw<{ rounds: number }[]>`
     UPDATE "LekhaAiTask" SET "tier" = COALESCE(${b.tier}, "tier"), "model" = ${h.model}, "rounds" = "rounds" + ${answered}, "costMicroUsd" = "costMicroUsd" + ${micro},
            "tokensIn" = "tokensIn" + ${count(b.use?.tokensIn)}, "tokensOut" = "tokensOut" + ${count(b.use?.tokensOut)}, "cacheWrite" = "cacheWrite" + ${count(b.use?.cacheWrite)}, "cacheRead" = "cacheRead" + ${count(b.use?.cacheRead)}, "updatedAt" = now()
      WHERE "id" = ${h.taskId} AND "tenantId" = ${h.tenantId} RETURNING "rounds"`;
   await addToDay(tx, h.tenantId, h.at, micro, answered && t?.rounds === 1 ? 1 : 0);
-  return true;
+  return was;
 }
+
+/** จดสุขภาพผู้ให้บริการจากผลของครั้งหนึ่ง — true = เริ่มพัก · ล้มของแถวที่ถูกกวาดไปแล้ว = นับไปแล้วตอนกวาด */
+async function noteHealth(tx: Prisma.TransactionClient, h: LekhaHold, end: CallEnd, was: "RUNNING" | "SWEPT", now: Date): Promise<boolean> {
+  if (end === "down") return was === "RUNNING" && noteDown(tx, h.tenantId, [{ at: now, heldAt: h.at, died: false }], now);
+  if (end !== "neutral") await noteUp(tx, h.tenantId, now);
+  return false;
+}
+const PAUSED = `ผู้ให้บริการโมเดลล้มติดกันครบ ${DOWN_LIMIT} ครั้งหรือตัวลองหลังพักล้ม — พักร้านนี้ชั่วคราว`;
 
 /** 🔴 เสียบเพดาน/นาฬิกาเองได้เฉพาะข้อสอบ — ใน src/ ใช้ `lekhaBudget` ตัวเดียว (LAI-8.11) */
 export function makeLekhaBudget(deps: { capsOf?: (tenantId: string) => LekhaCaps; now?: () => Date } = {}): LekhaBudget {
@@ -216,14 +272,14 @@ export function makeLekhaBudget(deps: { capsOf?: (tenantId: string) => LekhaCaps
 
   const book = async ({ tenantId, taskId, model, worstMicroUsd }: Parameters<LekhaBudget["reserve"]>[0]) => {
     const now = clock();
-    return prisma.$transaction(async (tx): Promise<{ stale: number } & ({ id: string; at: Date } | { no: LekhaAiBudgetError })> => {
+    return prisma.$transaction(async (tx): Promise<{ stale: number; paused: boolean } & ({ id: string; at: Date } | { no: LekhaAiBudgetError })> => {
       await lockShop(tx, tenantId);
-      const stale = await sweep(tx, tenantId, now);
-      const no = (reason: LekhaBudgetReason, resetAt: Date | null = null) => ({ no: new LekhaAiBudgetError(reason, resetAt), stale });
+      const swept = await sweep(tx, tenantId, now);
+      const no = (reason: LekhaBudgetReason, resetAt: Date | null = null) => ({ no: new LekhaAiBudgetError(reason, resetAt), ...swept });
       const t = await tx.lekhaAiTask.findFirst({ where: { id: taskId, tenantId, userId: { notIn: [...SYSTEM_USERS] }, status: { in: LIVE }, wipedAt: null }, select: { rounds: true } });
       if (!t) return no("bad_task");
-      const down = await tx.lekhaAiTask.findFirst({ where: { tenantId, userId: DOWN_USER, finishedAt: { gt: now } }, select: { finishedAt: true } });
-      if (down) return no("provider_down", down.finishedAt);
+      const blocked = await blockedUntil(tx, tenantId, now);
+      if (blocked) return no("provider_down", blocked);
       const [s, caps] = [await sumsOf(tx, tenantId, now), capsOf(tenantId)];
       const [month, day, one] = [caps.costMicroUsd, caps.dayMicroUsd, worstMicroUsd];
       // เขียนแบบ "ไม่ใช่ว่าพอ" — ค่าเพี้ยน (NaN) = ไม่พอ · เดือนก่อนวัน: เต็มทั้งคู่ห้ามบอกว่าพรุ่งนี้ใช้ได้
@@ -237,7 +293,7 @@ export function makeLekhaBudget(deps: { capsOf?: (tenantId: string) => LekhaCaps
         data: { tenantId, userId: HOLD_USER, jobId: taskId, source: "HOLD", status: "RUNNING", model, costMicroUsd: worstMicroUsd, createdAt: now, wipedAt: now },
         select: { id: true },
       });
-      return { id: h.id, at: now, stale };
+      return { id: h.id, at: now, ...swept };
     }, DB_WAIT);
   };
 
@@ -248,11 +304,11 @@ export function makeLekhaBudget(deps: { capsOf?: (tenantId: string) => LekhaCaps
       try {
         const done = await prisma.$transaction(async (tx) => {
           await lockShop(tx, h.tenantId);
-          const closed = await close(tx, h, b);
-          return { closed, paused: closed && (await noteHealth(tx, h.tenantId, b.end, clock())) };
+          const was = await close(tx, h, b);
+          return { closed: !!was, paused: !!was && (await noteHealth(tx, h, b.end, was, clock())) };
         }, DB_WAIT);
         if (!done.closed && round === 1) await noteOps("แถวจองหายก่อนปิดยอดค่าโมเดล — ยอดนี้ไม่ได้ลง", h.tenantId, memo);
-        if (done.paused) await noteOps(`ผู้ให้บริการโมเดลล้มติดกัน ${DOWN_LIMIT} ครั้ง — พักร้านนี้ชั่วคราว`, h.tenantId, memo);
+        if (done.paused) await noteOps(PAUSED, h.tenantId, memo);
         return;
       } catch {
         if (round === 2) await noteOps("ปิดยอดจองค่าโมเดลไม่ได้ — จะกลายเป็นยอดใช้เมื่อหมดอายุ", h.tenantId, memo);
@@ -270,6 +326,7 @@ export function makeLekhaBudget(deps: { capsOf?: (tenantId: string) => LekhaCaps
       }
       // ผู้ให้บริการอาจคิดเงินครั้งที่ตายกลางทางต่างจากที่ประมาณ — ให้คนเทียบกับใบแจ้งหนี้ได้
       if (got.stale) await noteOps("ยอดจองค่าโมเดลค้างเกินอายุ ลงเป็นยอดใช้โดยประมาณ", r.tenantId, `count=${got.stale}`);
+      if (got.paused) await noteOps(PAUSED, r.tenantId, `swept=${got.stale}`);
       if ("no" in got) throw got.no;
       return { id: got.id, at: got.at, tenantId: r.tenantId, taskId: r.taskId, model: r.model, worstMicroUsd: r.worstMicroUsd };
     },

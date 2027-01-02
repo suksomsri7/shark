@@ -2,6 +2,8 @@
 //   LAI-8.1 นับครั้ง · LAI-8.2 เต็มแล้วไม่เรียกโมเดล (รวมงานในห้อง/งานตั้งเวลา) · LAI-8.3 แข่งกันจอง · LAI-8.4 เรียกล้ม: แน่ใจว่าไม่ถูกคิดเงิน = คืน · ผลไม่แน่ชัด = นับไว้
 //   LAI-8.5 ยอดจองค้าง (กระบวนการตาย) กลายเป็นยอดใช้ของวันนั้น · LAI-8.6 ไม่ปนข้ามร้าน/งานที่จบแล้ว · LAI-8.7 ร้านไม่ได้เปิด · LAI-8.8 รอบเดือนเวลาไทย + สิ่งที่จอเห็น
 //   LAI-8.15 สิ่งที่ยังไม่รับ · ใหญ่เกิน · คิวเต็มชั่วคราว · รุ่น · ราคา · LAI-8.16 ตัวตัดวงจร · LAI-8.17 กวาดยอดค้าง/ชนกัน · LAI-8.18 ลบร้าน/ลบบัญชี (รอบแก้ 1)
+//   LAI-8.19 พ้นพักแล้วลองทีละตัว · LAI-8.20 ตัวลองล้ม = พักต่อ · LAI-8.21 ยอดจองค้างนับเป็นล้ม · LAI-8.22 จองก่อนเที่ยงคืน (รอบแก้ 2)
+//   LAI-8.23 ตายพร้อมกัน/มีครั้งสำเร็จคั่น · LAI-8.24 ผลกวาดที่จบไปนานแล้ว · LAI-8.25 จองก่อนพักไม่ใช่ตัวลอง · LAI-8.26 เวลาลองใหม่ระหว่างตัวลองวิ่ง (รอบแก้ 3)
 //   LAI-8.9 ยอดจริง/ยอดจอง · LAI-8.10 ฐานล้ม = ไม่เรียก · LAI-8.14 เพดานต่อวัน · LAI-8.11 โครงสร้าง: จุดเรียกผู้ให้บริการจุดเดียวหลังการจอง · LAI-8.12 แถวจองไม่โผล่ที่ใด
 // 🔴 โมเดลเป็นของปลอมทั้งหมด · fetch ทั้งโปรเซสถูกแทนและนับ (ต้องเป็น 0) · รัน: studio-run.sh qc qc-lekha-ai-cost
 import { readFileSync, readdirSync } from "node:fs";
@@ -373,16 +375,18 @@ try {
   });
 
   await group("LAI-8.17", "กวาดยอดค้าง · ชนกัน", async () => {
-    const S = await mk("sweep"); const st = await task(S); const old = new Date(Date.now() - (cost?.HOLD_TTL_MS ?? 300_000) - 60_000);
+    const S = await mk("sweep"); const st = await task(S);
+    // 60 แถวจองพร้อมกัน = เหตุเดียวของตัวตัดวงจร (LAI-8.23) จึงไม่พัก
+    const old = new Date(Date.now() - (cost?.HOLD_TTL_MS ?? 300_000) - (cost?.DOWN_PAUSE_MS ?? 300_000) - 60_000);
     await P.lekhaAiTask.createMany({ data: Array.from({ length: 60 }, () => ({ tenantId: S, userId: "__hold__", jobId: st, source: "HOLD", status: "RUNNING", model: MID, costMicroUsd: 100, createdAt: old, wipedAt: old })) });
     const f = fakeMaker(); await call(gateOf(f), S, await task(S)); const left = (await holds(S)).length; const s1 = await cost?.lekhaSpendOf(S); await call(gateOf(f), S, await task(S)); const s2 = await cost?.lekhaSpendOf(S);
     chk("LAI-8.17a", "กวาดครั้งละ 50 · ที่เหลือยังกันที่ไว้ และถูกกวาดรอบถัดไป · ยอดรวมครบ", left === 10 && s1?.heldMicroUsd === 1_000 && s1.costMicroUsd === 5_000 + ONE && s2?.heldMicroUsd === 0 && s2.costMicroUsd === 6_000 + ONE * 2 && (await row(st)).costMicroUsd === 6_000, [left, s1, s2]);
     const C = await mk("clash"); const b = capped(1e12); const ids: string[] = []; for (let i = 0; i < 12; i++) ids.push(await task(C)); const hs: Any[] = []; for (const id of ids) hs.push(await b?.reserve({ tenantId: C, taskId: id, model: MID, worstMicroUsd: 7_000 }));
     await P.lekhaAiTask.updateMany({ where: { tenantId: C, userId: "__hold__" }, data: { createdAt: old } });
     const more = await Promise.all([1, 2, 3, 4].map(() => task(C)));
-    const t0 = Date.now(); await Promise.all([...hs.slice(0, 6).map((h) => b?.settle(h, { ...USAGE }, "mid", "answered")), ...more.map((id) => call(gateOf(fakeMaker(), b), C, id)), ...hs.slice(6).map((h) => b?.release(h, "neutral"))]);
-    const rows = await Promise.all(ids.map(row)); const sc = await cost?.lekhaSpendOf(C);
-    chk("LAI-8.17b", "🔴 ปิดยอดพร้อมกับตัวกวาด: ไม่ติดตาย ยอดไม่หายไม่ซ้ำ ไม่ว่าใครมาก่อน", rows.slice(0, 6).every((w: Any) => w.costMicroUsd === ONE && w.rounds === 1 && w.tokensIn === 1000) && rows.slice(6).every((w: Any) => w.costMicroUsd === 0) && sc?.costMicroUsd === ONE * 10 && sc.commands === 10 && (await holds(C)).length === 0 && Date.now() - t0 < 60_000 && (await prisma.opsEvent.count({ where: { tenantId: C, message: { contains: "ไม่ได้" } } })) === 0, [rows.map((w: Any) => [w.costMicroUsd, w.rounds]), sc]);
+    const t0 = Date.now(); const mr: Any[] = []; await Promise.all([...hs.slice(0, 6).map((h) => b?.settle(h, { ...USAGE }, "mid", "answered")), ...more.map(async (id) => { mr.push(await call(gateOf(fakeMaker(), b), C, id)); }), ...hs.slice(6).map((h) => b?.release(h, "neutral"))]);
+    const rows = await Promise.all(ids.map(row)); const sc = await cost?.lekhaSpendOf(C); const won = mr.filter((x) => x.rep).length;
+    chk("LAI-8.17b", "🔴 ปิดยอดพร้อมกับตัวกวาด: ไม่ติดตาย ยอดไม่หายไม่ซ้ำ ไม่ว่าใครมาก่อน", rows.slice(0, 6).every((w: Any) => w.costMicroUsd === ONE && w.rounds === 1 && w.tokensIn === 1000) && rows.slice(6).every((w: Any) => w.costMicroUsd === 0) && won === 4 && mr.every((x) => x.rep || x.err?.reason === "provider_down") && sc?.costMicroUsd === ONE * (6 + won) && sc.commands === 6 + won && (await holds(C)).length === 0 && Date.now() - t0 < 60_000 && (await prisma.opsEvent.count({ where: { tenantId: C, message: { contains: "ไม่ได้" } } })) === 0, [rows.map((w: Any) => [w.costMicroUsd, w.rounds]), sc, mr.map((x) => x.err?.reason ?? "ok")]);
     const D = await mk("twice"); const dt = await task(D); const h = await b?.reserve({ tenantId: D, taskId: dt, model: MID, worstMicroUsd: 7_000 }); await b?.settle(h, { ...USAGE }, "mid", "answered"); await b?.settle(h, { ...USAGE }, "mid", "answered"); await b?.release(h, "neutral");
     chk("LAI-8.17c", "ปิดซ้ำ/แถวจองหาย = ไม่ลงซ้ำ ไม่ติดลบ และมีบันทึกเหตุการณ์ (ไม่เงียบ)", (await row(dt)).costMicroUsd === ONE && (await row(dt)).rounds === 1 && (await cost?.lekhaSpendOf(D))?.costMicroUsd === ONE && (await prisma.opsEvent.count({ where: { tenantId: D, source: "lekha-ai", message: { contains: "แถวจองหาย" } } })) === 2, [await row(dt), await cost?.lekhaSpendOf(D)]);
     const F = await mk("first"); const ft = await Promise.all([1, 2, 3, 4].map(() => task(F))); const fr = await Promise.all(ft.map((id) => call(gateOf(fakeMaker()), F, id))); const led = await P.lekhaAiTask.findMany({ where: { tenantId: F, userId: "__day__" } });
@@ -400,6 +404,119 @@ try {
     const PD: Any = await import("@/lib/platform/pdpa" as string); await prisma.tenant.update({ where: { id: L }, data: { status: "PENDING_DELETE", deleteRequestedAt: new Date("1900-01-01T00:00:00Z") } as Any });
     const n = await PD.sweepPendingDeletes(new Date(), 36_500);
     chk("LAI-8.18b", "ลบร้าน: แถวของระบบหายหมด", n >= 1 && (await P.lekhaAiTask.count({ where: { tenantId: L } })) === 0 && (await prisma.tenant.findUnique({ where: { id: L } })) === null, n);
+  });
+
+  // ── รอบแก้ 2: ตัวตัดวงจร ──
+  const TTL = cost?.HOLD_TTL_MS ?? 300_000, REST = cost?.DOWN_PAUSE_MS ?? 300_000, MIN = 60_000, WM = (cost?.worstCallMicroUsd(MID, MSG, undefined, 1024) ?? 1000) as number;
+  const T0 = new Date("2031-05-10T03:00:00Z").getTime();
+  const boom = () => new Error("The operation was aborted due to timeout"), fine = () => ({ text: "ตอบ", model: "x", ...USAGE });
+  /** ร้านหนึ่งร้าน + นาฬิกา (ms นับจาก T0) + พฤติกรรมผู้ให้บริการที่เปลี่ยนได้ */
+  const rig = async (n: string) => {
+    const id = await mk(n); const st = { at: 0, behave: boom as () => Any };
+    const now = () => new Date(T0 + st.at); const b = capped(CAP, null, DAY, now); const f = fakeMaker(() => st.behave()); const g = gateOf(f, b);
+    return { id, st, b, f, go: async (t?: string) => call(g, id, t ?? (await task(id))), sum: () => cost?.lekhaSpendOf(id, now()), die: async (at: number) => { st.at = at; const taskId = await task(id); return b?.reserve({ tenantId: id, taskId, model: MID, worstMicroUsd: WM }); } };
+  };
+  const why = (x: Any) => x.err?.reason ?? x.err?.name ?? "ok";
+  const left = (x: Any) => (x.err?.resetAt ? x.err.resetAt.getTime() - T0 : null);
+
+  await group("LAI-8.19", "พ้นช่วงพัก: ลองทีละตัว", async () => {
+    const a = await rig("probe"); for (let i = 0; i < 3; i++) await a.go(); const paid = (await a.sum())?.costMicroUsd;
+    a.st.at = REST + 1; let heldMid = -1;
+    const slow = (end: () => Any) => async () => { await new Promise((r) => setTimeout(r, 6_000)); heldMid = (await a.sum())?.heldMicroUsd ?? -1; return end(); };
+    a.st.behave = slow(boom); const ids = await Promise.all(Array.from({ length: 8 }, () => task(a.id))); const out = await Promise.all(ids.map((t) => a.go(t))); const s = await a.sum();
+    chk("LAI-8.19a", "🔴 พ้นพักแล้วเข้าพร้อมกัน 8 = เรียกโมเดลตัวเดียว ที่เหลือ provider_down ไม่จองยอด · ล้ม = เสียยอดจองเดียว", a.f.calls.length === 4 && out.filter((x) => why(x) === "LekhaAiUnavailableError").length === 1 && out.filter((x) => why(x) === "provider_down" && x.err.resetAt).length === 7 && heldMid === WM && paid === WM * 3 && s?.costMicroUsd === WM * 4 && s.heldMicroUsd === 0, [a.f.calls.length, out.map(why), heldMid, WM, s]);
+    const n1 = a.f.calls.length; const rest = await a.go();
+    chk("LAI-8.19b", "ตัวลองล้ม = พักต่อ", why(rest) === "provider_down" && left(rest) === REST * 2 + 1 && a.f.calls.length === n1, [why(rest), left(rest)]);
+    a.st.at = REST * 2 + 2; a.st.behave = slow(fine); const ids2 = await Promise.all([1, 2, 3, 4].map(() => task(a.id))); const out2 = await Promise.all(ids2.map((t) => a.go(t))); const n2 = a.f.calls.length; const out3 = await Promise.all(ids2.map((t) => a.go(t)));
+    chk("LAI-8.19c", "ตัวลองสำเร็จ = เปิดปกติ เรียกพร้อมกันได้ทุกตัว", out2.filter((x) => x.rep).length === 1 && out2.filter((x) => why(x) === "provider_down").length === 3 && n2 === n1 + 1 && out3.every((x) => x.rep) && a.f.calls.length === n2 + 4, [out2.map(why), out3.map(why)]);
+    const d = await rig("probedie"); for (let i = 0; i < 3; i++) await d.go(); const at = REST + 1; d.st.behave = fine;
+    const hold = await d.die(at).catch(() => null); const wait = await d.go(); d.st.at = at + TTL + 1; const still = await d.go(); d.st.at = at + TTL + REST + 1; const back = await d.go(), back2 = await d.go(); const ds = await d.sum();
+    chk("LAI-8.19d", "🔴 ตัวลองตายกลางทาง: ระหว่างนั้นไม่ให้ตัวอื่น · เลยอายุ = นับเป็นล้ม พักต่ออีกช่วงเดียว · แล้วลองใหม่ได้ ไม่ถูกตัดถาวร", !!hold && why(wait) === "provider_down" && why(still) === "provider_down" && left(still) === at + TTL + REST && !!back.rep && !!back2.rep && ds?.costMicroUsd === WM * 4 + ONE * 2 && ds.heldMicroUsd === 0, [!!hold, why(wait), why(still), left(still), why(back), why(back2), ds]);
+    const e = await rig("probeneutral"); for (let i = 0; i < 3; i++) await e.go(); e.st.at = REST + 1; e.st.behave = () => new provider.AiProviderHttpError(400, "x"); const neu = await e.go(); e.st.behave = boom; const nx = await e.go(), nx2 = await e.go();
+    chk("LAI-8.19e", "ตัวลองถูกปัดคำขอ (ไม่บอกว่าดีหรือเสีย) = ตัวถัดไปได้ลองแทน ยังไม่ถือว่าเปิดปกติ", why(neu) === "LekhaAiUnavailableError" && why(nx) === "LekhaAiUnavailableError" && why(nx2) === "provider_down", [neu, nx, nx2].map(why));
+  });
+
+  await group("LAI-8.20", "ตัวลองหลังพักล้ม = พักต่อทันที", async () => {
+    const a = await rig("slowfail"); for (const m of [0, 5, 9]) { a.st.at = m * MIN; await a.go(); } const p0 = await a.go(); const res: Any[] = [why(p0), left(p0)];
+    for (let i = 0, at = 9 * MIN + REST + 1; i < 3; i++, at += REST + 1) { a.st.at = at; res.push(why(await a.go())); const q = await a.go(); res.push(why(q), left(q) === at + REST); }
+    chk("LAI-8.20a", "🔴 ล้มนาที 0, 5, 9 → พักถึง 14 → ตัวลองล้ม = พักต่อทันที ทุกรอบ", J(res) === J(["provider_down", 14 * MIN, ...Array.from({ length: 3 }, () => ["LekhaAiUnavailableError", "provider_down", true]).flat()]) && a.f.calls.length === 6, [res, a.f.calls.length]);
+    const b = await rig("slowok"); for (const m of [0, 5, 9]) { b.st.at = m * MIN; await b.go(); } b.st.at = 14 * MIN + 1; b.st.behave = fine; const ok = await b.go(); b.st.behave = boom; const r = [await b.go(), await b.go(), await b.go(), await b.go()].map(why);
+    chk("LAI-8.20b", "ตัวคุมบวก: ตัวลองสำเร็จ = เริ่มนับใหม่ ล้มครั้งเดียวยังไม่พัก ครบ 3 จึงพัก", !!ok.rep && J(r) === J(["LekhaAiUnavailableError", "LekhaAiUnavailableError", "LekhaAiUnavailableError", "provider_down"]), [why(ok), r]);
+  });
+
+  await group("LAI-8.21", "ยอดจองค้างนับเป็นความล้ม", async () => {
+    const a = await rig("dead"); a.st.behave = fine; const hs: Any[] = []; for (const m of [0, 3, 6]) hs.push(await a.die(m * MIN));
+    a.st.at = 6 * MIN + TTL + 1; const no = await a.go(); const s = await a.sum(); const tasks = await Promise.all(hs.map((h) => row(h.taskId)));
+    chk("LAI-8.21a", "🔴 กระบวนการตายซ้ำ 3 ครั้ง = กวาดแล้วพัก ไม่เรียก + มีบันทึกเหตุการณ์", why(no) === "provider_down" && left(no) === 6 * MIN + TTL + REST && a.f.calls.length === 0 && (await prisma.opsEvent.count({ where: { tenantId: a.id, message: { contains: "พัก" } } })) === 1, [why(no), left(no), a.f.calls.length]);
+    chk("LAI-8.21b", "กติกาเงินเดิม: ยอดค้าง = ยอดใช้ของงานและวันที่จอง ไม่นับครั้ง ไม่ลงซ้ำ", s?.costMicroUsd === WM * 3 + (no.rep ? ONE : 0) && s.dayMicroUsd === s.costMicroUsd && s.heldMicroUsd === 0 && tasks.every((t: Any) => t.costMicroUsd === WM && t.rounds === 0), [s, tasks.map((t: Any) => t.costMicroUsd)]);
+    await a.b?.settle(hs[0], { ...USAGE }, "mid", "answered"); const open = await a.go(); const s2 = await a.sum();
+    chk("LAI-8.21c", "ผลจริงที่มาช้าแต่สำเร็จ = เปิดปกติ ยอดจริงแทนยอดประมาณ", !!open.rep && (await row(hs[0].taskId)).costMicroUsd === ONE && s2?.costMicroUsd === WM * 2 + ONE * 2, [why(open), s2]);
+    const c = await rig("dead2"); const h1 = await c.die(0); await c.die(3 * MIN); c.st.at = 3 * MIN + TTL + 1; c.st.behave = () => new provider.AiProviderHttpError(400, "x"); const two = await c.go(); await c.b?.settle(h1, null, "mid", "down"); const same = await c.go(); c.st.behave = boom; const third = await c.go(), stop = await c.go();
+    chk("LAI-8.21d", "ตัวคุมบวก: ค้าง 2 ยังไม่พัก · ผลล้มที่มาช้าของแถวที่กวาดแล้วไม่นับซ้ำ · ล้มจริงอีก 1 = พัก", [two, same, third].every((x) => why(x) === "LekhaAiUnavailableError") && why(stop) === "provider_down", [two, same, third, stop].map(why));
+    const o = await rig("deadold"); for (const m of [0, 3, 6]) await o.die(m * MIN); o.st.at = 180 * MIN; o.st.behave = fine; const late = await o.go(), late2 = await o.go(); const os = await o.sum();
+    chk("LAI-8.21e", "ค้างมานานแล้วเพิ่งกวาด = นับตามเวลาที่ค้าง ไม่พักร้านใหม่จากเรื่องเก่า · ยอดยังลงครบ", !!late.rep && !!late2.rep && os?.costMicroUsd === WM * 3 + ONE * 2, [why(late), why(late2), os]);
+  });
+
+  await group("LAI-8.22", "จองก่อนเที่ยงคืนไทย ลงยอดหลังเที่ยงคืน", async () => {
+    const M = await mk("midnight"); const eve = new Date("2031-05-10T16:59:30Z"), morn = new Date("2031-05-10T17:00:30Z"); let clock = eve; let end: () => Any = fine;
+    const f = fakeMaker(() => { clock = morn; return end(); }); const g = gateOf(f, capped(CAP, null, DAY, () => clock)); const t1 = await task(M), t2 = await task(M);
+    await call(g, M, t1); clock = eve; end = boom; await call(g, M, t2); const [d1, d2] = [await cost?.lekhaSpendOf(M, eve), await cost?.lekhaSpendOf(M, morn)];
+    chk("LAI-8.22a", "ยอดจริงและผลไม่แน่ชัดลงวันที่จอง วันใหม่เป็นศูนย์", f.calls.length === 2 && d1?.dayMicroUsd === ONE + WM && d2?.dayMicroUsd === 0 && d2.costMicroUsd === ONE + WM && d2.commands === 1, [d1, d2]);
+  });
+  // ── รอบแก้ 3: ตัวตัดวงจร ──
+  const SEC = 1_000, FETCH_MAX = provider.PROVIDER_FETCH_TIMEOUT_MS as number, FAIL = "LekhaAiUnavailableError";
+  const reject = () => new provider.AiProviderHttpError(400, "x"), lag = (end: () => Any) => async () => { await new Promise((r) => setTimeout(r, 4_000)); return end(); };
+  const rests = (tenantId: string) => prisma.opsEvent.count({ where: { tenantId, message: { contains: "พัก" } } });
+  type Rig = Awaited<ReturnType<typeof rig>>;
+  /** เรียกหลายครั้งต่อกัน · เรียกพร้อมกัน */
+  const seq = async (a: Rig, n: number) => { const out: Any[] = []; for (let i = 0; i < n; i++) out.push(why(await a.go())); return out; };
+  const burst = async (a: Rig, n: number) => { const ids = await Promise.all(Array.from({ length: n }, () => task(a.id))); return (await Promise.all(ids.map((t) => a.go(t)))).map(why); };
+
+  await group("LAI-8.23", "ตายพร้อมกัน · มีครั้งสำเร็จคั่น", async () => {
+    const a = await rig("crashok"); a.st.behave = fine; for (const x of [0, 20, 40]) await a.die(x * SEC);
+    const mid: Any[] = []; for (const m of [1, 2, 4]) { a.st.at = m * MIN; mid.push(why(await a.go())); } a.st.at = 40 * SEC + TTL + 1; const r = await burst(a, 3); const s = await a.sum();
+    chk("LAI-8.23a", "🔴 ตายพร้อมกัน 3 แล้วเรียกสำเร็จหลายครั้งก่อนกวาด = ไม่พัก เรียกพร้อมกันได้ · ยอดค้างยังลงครบ", [...mid, ...r].every((x) => x === "ok") && (await rests(a.id)) === 0 && s?.costMicroUsd === WM * 3 + ONE * 6 && s.heldMicroUsd === 0, [mid, r, s]);
+    const b = await rig("crashapart"); b.st.behave = fine; for (const m of [0, 3, 6]) await b.die(m * MIN); b.st.at = 6 * MIN + TTL + 1; const br = await b.go();
+    chk("LAI-8.23b", "ตัวคุมบวก: ตายต่างเวลา 3 ครั้งไม่มีสำเร็จคั่น = พัก", why(br) === "provider_down" && left(br) === 6 * MIN + TTL + REST && (await rests(b.id)) === 1, [why(br), left(br)]);
+    const c = await rig("crashmid"); c.st.behave = fine; for (const m of [0, 3]) await c.die(m * MIN); c.st.at = 4 * MIN; const ok = why(await c.go()); await c.die(6 * MIN); c.st.at = 6 * MIN + TTL + 1; c.st.behave = boom; const cr = await seq(c, 3);
+    chk("LAI-8.23c", "🔴 ตายต่างเวลาแต่มีสำเร็จคั่น = นับเฉพาะแถวที่จองหลังครั้งสำเร็จ (1) · ล้มจริงอีก 2 = พัก", ok === "ok" && J(cr) === J([FAIL, FAIL, "provider_down"]), [ok, cr]);
+    const d = await rig("crashone"); for (const x of [0, 20, 40]) await d.die(x * SEC); d.st.at = 40 * SEC + TTL + 1; const dr = await seq(d, 3);
+    chk("LAI-8.23d", "🔴 ตายพร้อมกัน 3 ไม่มีสำเร็จคั่น = เหตุเดียว ไม่พัก · ล้มจริงอีก 2 = พัก (เหตุนั้นนับเป็นหนึ่ง ไม่ใช่ศูนย์)", J(dr) === J([FAIL, FAIL, "provider_down"]), dr);
+    const e = await rig("crashsplit"); for (const x of [0, 20, 40]) await e.die(x * SEC); e.st.behave = reject; const er: Any[] = []; for (const x of [0, 20, 40]) { e.st.at = x * SEC + TTL + 1; er.push(why(await e.go())); } e.st.behave = boom; er.push(...(await seq(e, 3)));
+    chk("LAI-8.23e", "🔴 เหตุเดียวที่ถูกกวาดคนละรอบ = ยังนับหนึ่ง", J(er) === J([FAIL, FAIL, FAIL, FAIL, FAIL, "provider_down"]), er);
+    const f = await rig("crashlater"); f.st.behave = fine; for (const x of [0, 20, 40]) await f.die(x * SEC); f.st.at = MIN; const f0 = why(await f.go()); f.st.at = 4 * MIN; f.st.behave = boom; const f1 = why(await f.go()); f.st.at = 40 * SEC + TTL + 1; const fr = await seq(f, 3);
+    chk("LAI-8.23f", "เวลาสำเร็จล่าสุดไม่หายเมื่อมีล้มตามหลัง: แถวค้างก่อนครั้งสำเร็จไม่ถูกนับ · ล้มจริงครบ 3 = พัก", f0 === "ok" && f1 === FAIL && J(fr) === J([FAIL, FAIL, "provider_down"]), [f0, f1, fr]);
+    chk("LAI-8.23g", "ช่วงที่นับเป็นเหตุเดียวคลุมการเรียกหนึ่งครั้ง และสั้นพอที่ตายซ้ำต่อเนื่องยังครบเกณฑ์ในช่วงนับ", cost?.SAME_DEATH_MS >= FETCH_MAX && cost.SAME_DEATH_MS * (cost.DOWN_LIMIT - 1) < cost.DOWN_WINDOW_MS, cost?.SAME_DEATH_MS);
+  });
+
+  await group("LAI-8.24", "ผลกวาดที่จบไปนานแล้ว", async () => {
+    const H20 = 1_200 * MIN; const a = await rig("yday"); for (const m of [0, 3, 6]) await a.die(m * MIN);
+    a.st.at = H20; a.st.behave = lag(fine); const r = await burst(a, 6); const s = await a.sum(), y = await cost?.lekhaSpendOf(a.id, new Date(T0));
+    chk("LAI-8.24a", "🔴 ค้างจากเมื่อวาน เช้านี้เข้าพร้อมกัน 6 = ผ่านทุกตัว ไม่มีบันทึกพัก · ยอดค้างลงเมื่อวาน", r.every((x) => x === "ok") && (await rests(a.id)) === 0 && s?.dayMicroUsd === ONE * 6 && y?.dayMicroUsd === WM * 3, [r, await rests(a.id), s, y]);
+    const b = await rig("yday2"); for (const m of [0, 3, 6]) await b.die(m * MIN); b.st.at = H20; const br = await seq(b, 4);
+    chk("LAI-8.24b", "🔴 ค้างจากเมื่อวาน เช้านี้ล้มครั้งเดียว = ยังไม่พัก ต้องครบ 3", J(br) === J([FAIL, FAIL, FAIL, "provider_down"]), br);
+    const c = await rig("ended"); for (const m of [0, 3, 6]) await c.die(m * MIN); c.st.at = 6 * MIN + TTL + REST + MIN; c.st.behave = lag(reject); const cr = await burst(c, 4); const log0 = await rests(c.id); c.st.behave = boom; const c2 = await seq(c, 2);
+    chk("LAI-8.24c", "ช่วงพักจากการกวาดเพิ่งพ้นไป = ลองทีละหนึ่ง แต่ไม่บันทึกว่าพัก · ตัวลองล้มจึงพักและบันทึก", cr.filter((x) => x === FAIL).length === 1 && cr.filter((x) => x === "provider_down").length === 3 && log0 === 0 && J(c2) === J([FAIL, "provider_down"]) && (await rests(c.id)) === 1, [cr, log0, c2]);
+    const d = await rig("ydaylate"); const d1 = why(await d.go()); const old = new Date(T0 - H20); await P.lekhaAiTask.create({ data: { tenantId: d.id, userId: "__hold__", jobId: await task(d.id), source: "HOLD", status: "RUNNING", model: MID, costMicroUsd: 100, createdAt: old, wipedAt: old } }); const dr = await seq(d, 3);
+    chk("LAI-8.24d", "แถวเก่าที่เพิ่งกวาดหลังมีล้มวันนี้ = ไม่ถูกนับรวมกับล้มวันนี้", d1 === FAIL && J(dr) === J([FAIL, FAIL, "provider_down"]), [d1, dr]);
+  });
+
+  await group("LAI-8.25", "จองก่อนพัก ไม่ใช่ตัวลอง", async () => {
+    // ย่นเวลาพ้นพักในฐาน เพื่อให้คำขอที่จองก่อนพักยังไม่เลยอายุตอนพ้นพัก (ค่าจริงของค่าคงที่ทำให้เกิดเองไม่ได้)
+    const short = async (n: string) => { const a = await rig(n); const h = await a.die(0); await seq(a, 3); await P.lekhaAiTask.updateMany({ where: { tenantId: a.id, userId: "__down__" }, data: { finishedAt: new Date(T0 + 2 * MIN) } }); a.st.at = 2 * MIN + 1; return { a, h }; };
+    const { a } = await short("prehold"); a.st.behave = lag(fine); const r = await burst(a, 3); const open = (await holds(a.id)).length; const r2 = await burst(a, 3);
+    chk("LAI-8.25a", "คำขอที่จองก่อนพักยังวิ่งอยู่ตอนพ้นพัก = ไม่ขวางตัวลองจริง (ผ่านหนึ่ง) · สำเร็จแล้วเปิดปกติ", open === 1 && r.filter((x) => x === "ok").length === 1 && r.filter((x) => x === "provider_down").length === 2 && r2.every((x) => x === "ok"), [open, r, r2]);
+    const { a: b } = await short("predead"); b.st.behave = reject; const b1 = why(await b.go()); b.st.at = TTL + 1; b.st.behave = fine; const b2 = why(await b.go());
+    chk("LAI-8.25b", "🔴 จองก่อนพักแล้วตาย เลยอายุหลังพ้นพัก = ไม่ใช่ตัวลองล้ม ไม่พักต่อ (เทียบเวลาจองกับเวลาพ้นพัก)", b1 === FAIL && b2 === "ok", [b1, b2]);
+    const { a: c, h } = await short("prelate"); await c.b?.settle(h, null, "mid", "down"); c.st.behave = fine; const c1 = why(await c.go());
+    chk("LAI-8.25c", "🔴 จองก่อนพักแล้วรายงานล้มหลังพ้นพัก = ไม่ใช่ตัวลองล้ม", c1 === "ok", c1);
+    chk("LAI-8.25d", "อายุยอดจองไม่ยาวกว่าช่วงพัก: พ้นพักเมื่อไร คำขอที่จองก่อนพักถูกกวาดหมดแล้ว", cost?.HOLD_TTL_MS <= cost?.DOWN_PAUSE_MS && cost?.HOLD_TTL_MS > cost?.SAME_DEATH_MS, [cost?.HOLD_TTL_MS, cost?.DOWN_PAUSE_MS, cost?.SAME_DEATH_MS]);
+  });
+
+  await group("LAI-8.26", "เวลาลองใหม่ระหว่างตัวลองวิ่ง", async () => {
+    const a = await rig("when"); await seq(a, 3); const at = REST + 1; await a.die(at); const w1 = await a.go(); a.st.at = at + FETCH_MAX + 1; const w2 = await a.go();
+    chk("LAI-8.26a", "🔴 ตัวลองกำลังวิ่ง = บอกเวลาจอง + เวลาเรียกสูงสุดของผู้ให้บริการ · เลยแล้วยังไม่จบ = บอกเวลาที่ยอดจองเลยอายุ (ไม่บอกเวลาที่ผ่านไปแล้ว)", why(w1) === "provider_down" && left(w1) === at + FETCH_MAX && why(w2) === "provider_down" && left(w2) === at + TTL, [left(w1), left(w2), at]);
+    chk("LAI-8.26b", "ค่าคงที่ใน cost.ts ตรงกับของผู้ให้บริการ", cost?.CALL_MAX_MS === FETCH_MAX, cost?.CALL_MAX_MS);
   });
   chk("LAI-8.13", "ไม่มีการเรียกเครือข่ายเลย", net === 0, net);
 } catch (e) {
