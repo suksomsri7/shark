@@ -292,6 +292,8 @@ export * as aiBridges from "./ai-bridges";
 //   `limits`: CRM_LIMITS (19 คีย์ §11.9) · crmLimits/crmUsage/assertCrmLimit/noteCrmUsage/limitStatus · CRM_PARAM_CAPS · CRM_HARD_CAPS —
 //     ค่าคงที่/ชนิด/ป้ายไทยสำหรับหน้า 'use client' อยู่ที่ `./limits-shared`
 export * as privacy from "./privacy";
+// ใบ ง-E1 ▸ ระยะรอ 7 วันก่อนลบข้อมูลของผู้ติดต่อ: requestContactErase · cancelContactErase · listEraseRequests · runDueErasures (ขี่งานรายวัน `crm.retention.leads`)
+export * as eraseWait from "./erase-wait";
 export * as limits from "./limits";
 // ◂ CRM C3.9
 // CRM C5.5 ▸ (fix1 r1b · L55-4 ต่อ) หน้าตั้งค่า webhook กลางของร้านตรวจ "สมัคร event ของ CRM ได้ไหม" ผ่านที่นี่

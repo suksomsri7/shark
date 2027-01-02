@@ -101,7 +101,8 @@ export type CrmExportDto = {
 export type PurgeSummary = { emails: number; recordings: number; webSessions: number; exports: number; leadsErased: number; leadsWarned: number };
 
 /** TOO_LARGE (C5.5-fix9 r2): การลบไม่เสร็จภายในเวลาของธุรกรรมเดียว — ยกเลิกทั้งหมด (ไม่มีอะไรถูกลบ) · OpsEvent ERROR + audit แถวล้มเหลวแล้ว */
-export type PrivacyErrorCode = "NOT_FOUND" | "FORBIDDEN" | "VALIDATION" | "CONFIRM_REQUIRED" | "TOO_LARGE";
+/** CONFLICT (ใบ ง-E1) = สถานะของคำขอลบไม่ตรงกับคำสั่ง (ลบไปแล้ว · ไม่มีคำขอที่รออยู่) */
+export type PrivacyErrorCode = "NOT_FOUND" | "FORBIDDEN" | "VALIDATION" | "CONFIRM_REQUIRED" | "TOO_LARGE" | "CONFLICT";
 /**
  * C5.5-fix11 (review fix9-r2 R2-3): ธุรกรรม interactive ของ Prisma **หมดเวลา** เท่านั้น — P2028 ที่ข้อความเป็น "… cannot be executed on an expired
  * transaction" (คำสั่งหรือ commit หลังหมดเวลา · ข้อความของ transaction manager ใน @prisma/client runtime) · P2028 แบบอื่น (Transaction not found ·
@@ -121,6 +122,61 @@ export class PrivacyError extends Error {
     this.name = "PrivacyError";
     this.code = code;
   }
+}
+
+// ───────────────────────── ระยะรอ 7 วันก่อนลบ (ใบ ง-E1) ─────────────────────────
+
+/** ชนิดแถว `CrmImportJob` ของคำขอลบ — options/result ดูที่ `erase-wait.ts` */
+export const CONTACT_ERASE_KIND = "CONTACT_ERASE";
+/** คำขอที่ยังไม่จบ (คนยังรอลบ) · FAILED รวมด้วย: ลูกค้าขอลบไว้แล้วแต่ระบบลบไม่สำเร็จ — ต้องไม่กลับไปส่งข่าวสารหรือรวม/แปลงคนนี้ */
+export const ERASE_OPEN_STATUSES = ["QUEUED", "RUNNING", "FAILED"] as const;
+/** ยกเลิกได้ถึงสิ้นวันที่เท่านี้นับถัดจากวันที่ขอ (วันตามเวลาไทย) */
+export const ERASE_WAIT_DAYS = 7;
+/** เลยกำหนดเกินเท่านี้แล้วยังไม่ถูกลบ = "เลยกำหนด" (งานรายวันพลาดไปอย่างน้อยหนึ่งรอบ) */
+export const ERASE_OVERDUE_MS = 48 * 3_600_000;
+/** ห้ามใช้ชื่อ `crm.contact.erase` — ชื่อนั้นคือธง "ลบแล้ว" */
+export const ERASE_REQUESTED_AUDIT_ACTION = "crm.contact.erase_requested";
+export const ERASE_CANCELLED_AUDIT_ACTION = "crm.contact.erase_cancelled";
+
+const TH_OFFSET_MS = 7 * 3_600_000;
+/** เวลาที่ลบได้ = เที่ยงคืนไทยหลังสิ้นวันที่ 7 ถัดจากวันที่ขอ ⇒ ไม่มีทางน้อยกว่า 168 ชม. */
+export function eraseDueAt(requestedAt: Date): Date {
+  const th = new Date(requestedAt.getTime() + TH_OFFSET_MS);
+  return new Date(Date.UTC(th.getUTCFullYear(), th.getUTCMonth(), th.getUTCDate() + ERASE_WAIT_DAYS + 1) - TH_OFFSET_MS);
+}
+/** วันตามเวลาไทย "YYYY-MM-DD": วันสุดท้ายที่ยกเลิกได้ และวันที่ลบ (เช้ามืด) */
+export function eraseDays(dueAt: Date): { cancelUntil: string; eraseOn: string } {
+  const day = (ms: number) => new Date(ms + TH_OFFSET_MS).toISOString().slice(0, 10);
+  return { cancelUntil: day(dueAt.getTime() - 1), eraseOn: day(dueAt.getTime()) };
+}
+
+export type EraseRequestState = "WAITING" | "ERASING" | "FAILED";
+export type EraseRequestDto = {
+  requestId: string;
+  contactId: string;
+  state: EraseRequestState;
+  requestedAt: string;
+  /** วันสุดท้ายที่ยกเลิกได้ (สิ้นวัน · เวลาไทย) */
+  cancelUntil: string;
+  /** วันที่จะถูกลบ (เช้ามืด · เวลาไทย) */
+  eraseOn: string;
+  /** เวลาที่ลบได้ (UTC) */
+  eraseAfter: string;
+  /** ตอนขอมีสมาชิกผูกอยู่ · `memberWillErase` = ผู้ขอมีสิทธิ์ลบสมาชิก ⇒ ยื่นลบสมาชิกด้วยเมื่อถึงกำหนด */
+  memberLinked: boolean;
+  memberWillErase: boolean;
+  overdue: boolean;
+};
+export type EraseRequestListItem = EraseRequestDto & { contactName: string; requestedById: string | null; requestedByName: string | null };
+export type DueErasureSummary = { claimed: number; erased: number; skipped: number; retried: number; failed: number; overdue: number; cutOff: boolean };
+
+/** ด่านยืนยัน + เหตุผลของการลบ (ลบทันที · ขอลบ) — คืนเหตุผลที่ตัดช่องว่างแล้ว */
+export function confirmedEraseReason(confirm: unknown, reason: unknown): string {
+  if (confirm !== true) throw new PrivacyError("CONFIRM_REQUIRED", "การลบข้อมูลส่วนบุคคลย้อนกลับไม่ได้ — ติ๊กยืนยันก่อนแล้วลองอีกครั้ง");
+  const why = typeof reason === "string" ? reason.trim() : "";
+  if (why.length < PRIVACY_REASON_MIN) throw new PrivacyError("VALIDATION", `ใส่เหตุผลของการลบอย่างน้อย ${PRIVACY_REASON_MIN} ตัวอักษร (เช่น "ลูกค้าขอลบข้อมูลทางอีเมล") เพื่อเก็บเป็นหลักฐาน`);
+  if (why.length > PRIVACY_REASON_MAX) throw new PrivacyError("VALIDATION", `เหตุผลยาวเกิน ${PRIVACY_REASON_MAX} ตัวอักษร — ย่อให้สั้นลงแล้วลองใหม่`);
+  return why;
 }
 
 /** ป้ายไทยของตารางในชุดส่งออก (หน้าจอ + หัวตารางใน CSV) */
