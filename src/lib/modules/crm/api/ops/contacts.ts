@@ -118,14 +118,14 @@ const get = defineCrmOp({
   path: "/contacts/{id}",
   kind: "read",
   action: "crm.contact.read",
-  summary: "One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). erasure is the open erase request (null when none), erased/erasedAt say the personal data is already gone, and erasePreview is what asking now would mean (only for callers who may ask).",
+  summary: "One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). erasure is the open erase request (null when none), erased/erasedAt say the personal data is already gone, and erasePreview is what asking now would mean (only for callers who may ask; null when this contact was merged into another one - ask on the contact that was kept).",
   label: "ผู้ติดต่อ 360",
   tool: { name: "crm_contact_360", hint: "Use after crm_search to read everything about one contact before answering." },
   test: "C1.10-X8.3",
   async handler({ actor, params }) {
     const r = await contacts.getContact360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
     const [marketing, viewerCan] = await Promise.all([consents.latestMarketing(crmCtxOf(actor), crmActorOf(actor), r.contact.id), contactCan(actor, r.consent.memberLinked)]);
-    return { ...r, consent: { ...r.consent, marketing }, ...(await contactErasure(actor, r.contact.id, viewerCan)), viewerCan };
+    return { ...r, consent: { ...r.consent, marketing }, ...(await contactErasure(actor, r.contact, viewerCan)), viewerCan };
   },
 });
 

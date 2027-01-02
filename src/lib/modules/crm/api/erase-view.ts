@@ -10,9 +10,13 @@ import * as eraseWait from "../erase-wait";
 import { contactErasedAt } from "../erased";
 import { crmActorOf } from "./actor";
 
-/** `can` = ธงของ `contactCan` (ไม่ขึ้นกับวัน: ยกเลิกได้จนกว่าจะลบจริง แม้เลย `cancelUntil`) */
-export async function contactErasure(actor: ApiActor, contactId: string, can: { eraseRequest: boolean; eraseCancel: boolean }) {
+/**
+ * `contact` = แถวที่ผู้เรียกอ่านมาแล้ว (ไม่คิวรีซ้ำ)
+ * `can` = ธงของ `contactCan` (ไม่ขึ้นกับวัน: ยกเลิกได้จนกว่าจะลบจริง แม้เลย `cancelUntil`)
+ */
+export async function contactErasure(actor: ApiActor, contact: { id: string; mergedIntoId: string | null }, can: { eraseRequest: boolean; eraseCancel: boolean }) {
   const who = crmActorOf(actor);
+  const contactId = contact.id;
   const c = { tenantId: actor.tenantId, systemId: actor.systemId }; // ขอบเขตล้วน — ไม่ส่ง ctx เต็มให้ตัวอ่านที่เอาไปต่อเป็นเงื่อนไขของฐาน
   const [erasedAt, open] = await Promise.all([contactErasedAt(c.tenantId, contactId), eraseWait.openEraseRequestOf(c, contactId)]);
   const waiting = erasedAt ? null : open;
@@ -21,7 +25,7 @@ export async function contactErasure(actor: ApiActor, contactId: string, can: { 
     erased: erasedAt !== null,
     erasedAt,
     erasure: waiting ? { ...waiting, ...secret, canCancel: can.eraseCancel } : null,
-    erasePreview: can.eraseRequest && !erasedAt && !waiting ? await eraseWait.erasePreviewOf(c, who, contactId) : null,
+    erasePreview: can.eraseRequest && !erasedAt && !waiting && !eraseWait.mergedAway(contact) ? await eraseWait.erasePreviewOf(c, who, contactId) : null,
   };
 }
 

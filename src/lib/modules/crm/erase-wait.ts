@@ -222,6 +222,9 @@ export function eraseRequestMessage(r: Pick<EraseRequestInfo, "state" | "eraseAf
   return `${r.already ? "มีคำขอลบรออยู่แล้ว ใช้คำขอเดิม" : "รับคำขอลบแล้ว ยังไม่ลบทันที"} — ข้อมูลของลูกค้าคนนี้ในระบบนี้จะถูกลบถาวรเช้ามืดวันที่ ${formatThaiDateFull(r.eraseOn)} · ยกเลิกได้ในแอป Lekha ถึงสิ้นวันที่ ${formatThaiDateFull(r.cancelUntil)}${member}`;
 }
 
+/** ถูกรวมเข้ากับอีกคนแล้ว = ขอลบที่คนนี้ไม่ได้ ต้องขอที่คนที่เก็บไว้ — ใช้ทั้งตอนปฏิเสธคำขอและตอนตัดสินว่าจะส่ง `erasePreview` ไหม */
+export const mergedAway = (c: { mergedIntoId: string | null }): boolean => c.mergedIntoId !== null;
+
 /** ขอลบ — ยังไม่แตะข้อมูลใดของผู้ติดต่อ/สมาชิก */
 export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, input: RequestEraseInput, deps?: PrivacyDeps | null): Promise<EraseRequestInfo & { already: boolean }> {
   const reason = confirmedEraseReason(input?.confirm, input?.reason);
@@ -240,7 +243,7 @@ export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, i
     const now = eraseTestClock(deps) ?? new Date();
     const open = await openRequestInTx(tx, scope, contactId);
     if (open) return { job: open, now, already: true };
-    if (c.mergedIntoId) throw fail("VALIDATION", "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — ขอลบที่ผู้ติดต่อที่เก็บไว้แทน (ระบบลบข้อมูลของทั้งสองคนพร้อมกัน)");
+    if (mergedAway(c)) throw fail("VALIDATION", "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — ขอลบที่ผู้ติดต่อที่เก็บไว้แทน (ระบบลบข้อมูลของทั้งสองคนพร้อมกัน)");
 
     const memberCustomerIds = (await linkedMembers(tx, scope, [contactId])).get(contactId) ?? [];
     const dueAt = eraseDueAt(now);
