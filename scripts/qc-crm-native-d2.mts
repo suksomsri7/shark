@@ -1,0 +1,339 @@
+// QC — CRM ใบ ง-E3+E4 · คำสั่งขอลบ/ยกเลิก/รายการรอลบ (ทะเบียน → ประตูแอป · REST · ข้อเสนอของ AI/MCP) + ปุ่มเว็บรอ 7 วัน + มติ ก-2 (ค่าอ่อนไหวของสมาชิก)
+// เกณฑ์: ledger/native-plan/crm/briefs/D-erase-wait-design.md ข้อ 6–7 · D-E1E2-review.md · D-E3E4-notes.md
+//   C7.3-S1 ขอลบ · S2 ยกเลิก · S3 รายการ + สถานะในจอลูกค้า · S4 AI/MCP · S5 ก-2 · S6 ปุ่มเว็บ · S7 ข้อต่ำของผู้ตรวจ
+//
+// ผู้เรียก (route จริง): `app` = /api/mobile/v1/crm ด้วย session แอป · `rest` = คีย์ API ที่ /api/v1/crm · ผู้ช่วย = `runTool` → `executeProposal`
+// 🔴 เครื่องมือ AI ของสามคำสั่งนี้ยังไม่ผูกกับ op (รอไฟล์ของห้องฐาน) ⇒ ชุดนี้ผูกให้เองในโพรเซสก่อนโหลด `lib/ai/*` (พิมพ์บอกไว้) — พิสูจน์ทางข้อเสนอด้วยตัวจริงที่จะผูก
+// เวลา = `deps.__testClock` แบบเดียวกับ d1 · ตัวรันทุกครั้งจำกัด `tenantIds` · ทุกอย่างอยู่ในร้านชั่วคราว (slug `qc-ncrmd2-<rand>-*`) ที่สร้างเองและลบเมื่อจบ
+// รัน: bash /root/projects/shark-native-kfix/scripts/studio-run.sh qc qc-crm-native-d2
+process.env.SHARK_AI_MOCK = "1";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
+accEnv.loadQcEnv();
+delete process.env.OPS_ALERT_EMAIL; // S7.1 ตั้งเองเฉพาะช่วงของมัน
+if ((process.env.SESSION_SECRET ?? "").length < 32) process.env.SESSION_SECRET = `qc-ncrmd2-${"s".repeat(40)}`;
+// ห้ามมีจดหมายออกจริง: กุญแจปลอม + ดักทางออกไปผู้ให้บริการ · `hang` = ผู้ให้บริการรับสายแต่ไม่ตอบ (S7.1)
+process.env.RESEND_API_KEY = "re_qc_fake";
+const mailed: string[] = [];
+let hang = false;
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (u: Any, init?: Any) => {
+  if (!/resend\.com/i.test(String(u?.url ?? u))) return realFetch(u, init);
+  mailed.push(String(init?.body ?? ""));
+  if (hang) return new Promise<Response>(() => undefined);
+  return new Response(JSON.stringify({ id: `qc-${mailed.length}` }), { status: 200, headers: { "Content-Type": "application/json" } });
+}) as typeof fetch;
+import { createHash, randomBytes } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { isDeepStrictEqual } from "node:util";
+
+const { prisma } = await import("@/lib/core/db");
+const P = prisma as Any;
+type Sev = "CRITICAL" | "MAJOR" | "MINOR";
+const cks: { id: string; ok: boolean; sev: Sev }[] = [];
+const js = (v: unknown): string => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? `${x}n` : x)) ?? String(v);
+const cut = (v: unknown, n = 1300) => (typeof v === "string" ? v : js(v)).slice(0, n);
+const chk = (id: string, n: string, ok: unknown, act: unknown = "", s: Sev = "CRITICAL") => { cks.push({ id, ok: !!ok, sev: s }); console.log(`  ${ok ? "✅" : "❌"} [${id}] ${n}${ok ? "" : ` — act ${cut(act)}`}`); };
+const same = (a: unknown, b: unknown) => isDeepStrictEqual(a, b);
+const J = (s: string): Any => { try { return JSON.parse(s); } catch { return { _raw: s }; } };
+const rand = randomBytes(4).toString("hex");
+const TAG = `qc-ncrmd2-${rand}`;
+const TENANTS: string[] = [], USERS: string[] = [], KEY_IDS: string[] = [];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const DAY = 86_400_000;
+type Res = { status: number; data: Any; code?: string; msg?: string; text: string };
+const call = async (fn: () => Promise<unknown>): Promise<{ ok: boolean; v: Any; code?: string; status?: number; msg?: string }> => { try { return { ok: true, v: await fn() }; } catch (e) { const x = e as Any; return { ok: false, v: null, code: x?.code ?? x?.name, status: x?.status, msg: String(x?.message_th ?? x?.message ?? e).slice(0, 300) }; } };
+const part = async (name: string, f: () => Promise<void>) => {
+  try { await f(); } catch (e) { chk(`CRASH-${name}`, `ตอน ${name} จบโดยไม่ล้มกลางทาง`, false, e instanceof Error ? `${e.name}: …${e.message.slice(-600)} ${e.stack?.split("\n").filter((l) => l.includes("qc-crm-native-d2")).slice(0, 3).join(" ")}` : String(e)); }
+  // ตอนที่จบแล้วต้องไม่ทิ้งคำขอไว้ให้ตัวรันของตอนถัดไปหยิบ
+  if (TENANTS.length) await P.crmImportJob.updateMany({ where: { tenantId: { in: TENANTS }, kind: "CONTACT_ERASE", status: { in: ["QUEUED", "RUNNING", "FAILED"] } }, data: { status: "CANCELLED", leaseUntil: null } });
+};
+
+// ── ขอบเขตคำขอของ Next (เทคนิคเดียวกับ c1.11) — server action อ่าน session ด้วย cookies() ──
+(globalThis as Any).AsyncLocalStorage ??= AsyncLocalStorage;
+const nextWork = (await import("next/dist/server/app-render/work-async-storage.external.js" as string)) as Any;
+const nextWorkUnit = (await import("next/dist/server/app-render/work-unit-async-storage.external.js" as string)) as Any;
+const nextCookies = (await import("next/dist/server/web/spec-extension/cookies.js" as string)) as Any;
+async function inAction<T>(cookie: string, pathname: string, fn: () => Promise<T>): Promise<T> {
+  const req = new Request(`http://qc.local${pathname}`, { headers: { cookie, "user-agent": TAG } });
+  const jar = new nextCookies.RequestCookies(req.headers);
+  const work = { route: pathname, page: `${pathname}/page`, forceStatic: false, dynamicShouldError: false, isStaticGeneration: false, fallbackRouteParams: null, incrementalCache: {}, pendingRevalidatedTags: [] };
+  const unit = { type: "request", phase: "action", implicitTags: [], cookies: jar, mutableCookies: jar, userspaceMutableCookies: jar, headers: req.headers, draftMode: undefined, rootParams: {}, url: { pathname, search: "" } };
+  return nextWork.workAsyncStorage.run(work, () => nextWorkUnit.workUnitAsyncStorage.run(unit, fn));
+}
+
+try {
+  // ═══ ทะเบียน + ผูกเครื่องมือ (ก่อนโหลด lib/ai) ═══
+  const { CRM_OPS } = (await import("@/lib/modules/crm/api/registry" as string)) as { CRM_OPS: Any[] };
+  const { ERASE_TOOLS } = (await import("@/lib/modules/crm/api/ops/contact-privacy" as string)) as { ERASE_TOOLS: Record<string, Any> };
+  const op = (id: string) => CRM_OPS.find((o) => o.id === id) as Any;
+  const [REQ, CAN, LIST] = ["contacts.privacy.eraseRequest", "contacts.privacy.eraseCancel", "contacts.privacy.eraseList"] as const;
+  const bound = [REQ, CAN, LIST].filter((id) => op(id)?.tool);
+  for (const id of [REQ, CAN, LIST]) if (op(id) && !op(id).tool) op(id).tool = ERASE_TOOLS[id];
+  console.log(`[เครื่องมือ] ผูกในโค้ดแล้ว ${bound.length}/3${bound.length < 3 ? " — ที่เหลือชุดนี้ผูกให้เอง (รอไฟล์ของห้องฐาน: skills.ts · kind-tables.ts)" : ""}`);
+
+  const { createSystem } = (await import("@/lib/modules/system/service" as string)) as Any;
+  const { issueMobileToken } = (await import("@/lib/mobile/auth" as string)) as Any;
+  const ak = (await import("@/lib/api-keys/service" as string)) as Any;
+  const { expandBundles } = (await import("@/lib/api-keys/scopes" as string)) as Any;
+  const v1 = (await import("@/app/api/v1/crm/[...path]/route" as string)) as Any;
+  const gw = (await import("@/app/api/mobile/v1/[module]/[...path]/route" as string)) as Any;
+  const mcpRoute = (await import("@/app/api/v1/mcp/route" as string)) as Any;
+  const shared = (await import("@/lib/modules/crm/privacy-shared" as string)) as Any;
+  const CRM = (await import("@/lib/modules/crm" as string)) as Any;
+  const { tierOf } = (await import("@/lib/api/risk" as string)) as Any;
+  const { DESTRUCTIVE_KINDS } = (await import("@/lib/ai/kind-tables" as string)) as Any;
+  const { SKILLS } = (await import("@/lib/ai/skills" as string)) as { SKILLS: Any[] };
+  for (const id of [REQ, CAN, LIST]) { const name = op(id).tool.name as string; if (!SKILLS.some((x) => x.tools.includes(name))) SKILLS.find((x) => x.id === "crm_records")!.tools.push(name); } // บ้านของเครื่องมือ = ที่แพตช์ใส่ให้
+  const aiTools = (await import("@/lib/ai/tools" as string)) as Any;
+  const props = (await import("@/lib/ai/proposals" as string)) as Any;
+  const { aiMemberActor } = (await import("@/lib/ai/actor" as string)) as Any;
+  const { newConversationId } = (await import("@/lib/ai/conversation-owner" as string)) as Any;
+  const webActions = (await import("@/lib/modules/crm/privacy-actions" as string)) as Any;
+  const { eraseWait: W, privacy: PRIV, companies, portal } = CRM;
+
+  // ═══ ร้าน · ระบบ · คน ═══
+  const mkTenant = async (s: string) => { const t = await P.tenant.create({ data: { name: `ง3ทดสอบ ${s} ${rand}`, slug: `${TAG}-${s}` } }); TENANTS.push(t.id); return t.id as string; };
+  const mkSys = async (t: string, crm: Any) => { const id = (await createSystem(t, "CRM", `งานขาย ${rand}`)).id as string; await P.appSystem.update({ where: { id }, data: { settings: { crm } } }); return id; };
+  const T = await mkTenant("a"), TB = await mkTenant("b");
+  const SYS = await mkSys(T, { uiVersion: 2, bridgesEnabled: false, portal: { enabled: true, loginMethods: ["EMAIL_OTP"], showDeals: false, allowIssue: false, issueBoardId: null } });
+  const SYS2 = await mkSys(T, { uiVersion: 2, bridgesEnabled: false }), SYSB = await mkSys(TB, { uiVersion: 2, bridgesEnabled: false });
+  const MEM = (await createSystem(T, "MEMBER", `สมาชิก ${rand}`)).id as string;
+  type Person = { id: string; role: string; permissions: Any; tok: string; cookie: string; name: string };
+  const who = {} as Record<string, Person>;
+  const mkUser = async (k: string, t: string, role: string, permissions: Any, name = `คน${k} ${rand}`) => {
+    const u = await P.user.create({ data: { email: `${TAG}-${k}@qc.invalid`, name } }); USERS.push(u.id);
+    await P.membership.create({ data: { userId: u.id, tenantId: t, role, permissions, unitAccess: ["*"], acceptedAt: new Date() } });
+    const raw = randomBytes(32).toString("hex"); await P.session.create({ data: { userId: u.id, tokenHash: createHash("sha256").update(raw).digest("hex"), idleExpiresAt: new Date(Date.now() + DAY), expiresAt: new Date(Date.now() + DAY), userAgent: TAG } });
+    who[k] = { id: u.id, role, permissions, tok: (await issueMobileToken(u.id, { userAgent: TAG })).token, cookie: `shark_session=${raw}; __Host-shark_session=${raw}; shark_tenant=${t}`, name };
+  };
+  const DEL = { "crm.contact.read": true, "crm.contact.delete": true };
+  await mkUser("owner", T, "OWNER", {}); await mkUser("mgr", T, "MANAGER", {}); // ผู้จัดการโดยปริยาย: ลบผู้ติดต่อได้ ลบสมาชิกไม่ได้
+  await mkUser("sale", T, "STAFF", { "crm.contact.read": true }); await mkUser("del", T, "STAFF", DEL); await mkUser("mail", T, "OWNER", {}, `${TAG}-boss@qc.invalid`);
+  await mkUser("port", T, "STAFF", { ...DEL, "crm.company.read": true, "crm.portal.manage": true }); await mkUser("ownerb", TB, "OWNER", {});
+  const act = (k: string) => ({ userId: who[k]!.id, role: who[k]!.role, unitAccess: ["*"], permissions: who[k]!.permissions });
+  const cx = (k = "owner", systemId = SYS, tenantId = T) => ({ tenantId, systemId, actorUserId: who[k]!.id });
+  const key = await ak.createApiKey({ tenantId: T }, `${TAG} admin`, { scopes: expandBundles(["crm.admin"]), systemId: SYS, createdById: who.owner!.id }); KEY_IDS.push(key.id);
+  await P.apiKey.update({ where: { id: key.id }, data: { mcpEnabledAt: new Date() } });
+
+  let n = 0;
+  const mk = async (x: Any = {}) => {
+    n += 1; const name = `ลูกค้าเลขที่${n} ${rand}`, phone = `08${String(10_000_000 + ((parseInt(rand, 16) + n * 7919) % 89_999_999))}`, email = `e${n}-${rand}@qc.invalid`;
+    const partyId = x.partyId ?? (await P.party.create({ data: { tenantId: x.tenantId ?? T, name, kind: "PERSON", phone, email } })).id;
+    return (await P.crmContact.create({ data: { tenantId: T, systemId: SYS, name, firstName: name, phone, email, ownerUserId: who.sale!.id, lastActivityAt: new Date(), ...x, partyId } })) as Any;
+  };
+  const WHY = `ลูกค้าขอลบทางโทรศัพท์ ${TAG}`;
+  const D = { confirm: true, reason: WHY };
+  const jobsOf = (contactId: string) => P.crmImportJob.findMany({ where: { kind: "CONTACT_ERASE", options: { path: ["contactId"], equals: contactId } }, orderBy: { createdAt: "asc" } }) as Promise<Any[]>;
+  const openOf = async (contactId: string) => (await jobsOf(contactId)).filter((j) => ["QUEUED", "RUNNING", "FAILED"].includes(j.status));
+  const contactOf = (id: string) => P.crmContact.findUnique({ where: { id } }) as Promise<Any>;
+  const erasedRows = (id: string) => P.auditLog.count({ where: { action: "crm.contact.erase", targetId: id } }) as Promise<number>;
+  const intact = async (c: Any) => { const r = await contactOf(c.id); return r.name === c.name && r.phone === c.phone && r.email === c.email && r.archivedAt === null && (await erasedRows(c.id)) === 0; };
+  const gone = async (c: Any) => (await contactOf(c.id)).name === shared.CRM_ERASED_NAME && (await erasedRows(c.id)) === 1;
+  const deleted: string[] = [];
+  const deps = { del: async (p: string) => { deleted.push(p); } };
+  const run = (at: Date, x: Any = {}) => W.runDueErasures({ tenantIds: [T], deps: { ...deps, __testClock: at }, ...x }) as Promise<Any>;
+  /** ขอผ่านบริการด้วยนาฬิกาของข้อสอบ (ตั้งฉาก "ขอไว้นานแล้ว") */
+  const askAt = (k: string, contactId: string, at: Date) => W.requestContactErase(cx(k), act(k), { contactId, confirm: true, reason: WHY, via: "QC" }, { __testClock: at }) as Promise<Any>;
+  /** วันของคำขอที่เกิดจากเวลาจริงช่วง [a,b] — ข้ามเที่ยงคืนระหว่างข้อสอบได้ */
+  const duesOf = (a: number, b: number) => [a, b].map((t) => shared.eraseDueAt(new Date(t)).toISOString()) as string[];
+
+  let seq = 0;
+  const segs = (p: string) => p.split("?")[0]!.split("/").filter(Boolean);
+  const shape = async (r: Response): Promise<Res> => { const text = await r.text(); const b = J(text); return { status: r.status, data: b?.data, code: b?.error?.code, msg: b?.error?.message_th, text }; };
+  const init = (method: string, headers: Record<string, string>, body?: unknown, idem?: string) => ({ method, headers: { ...headers, ...(method === "GET" ? {} : { "content-type": "application/json", "idempotency-key": idem ?? `${TAG}-${++seq}` }) }, body: method === "GET" ? undefined : JSON.stringify(body ?? {}) });
+  const cool = () => P.chatRateBucket.deleteMany({ where: { OR: [...USERS, ...KEY_IDS].map((x) => ({ key: { contains: x } })) } });
+  const app = async (k: string, method: string, path: string, body?: unknown, o: { idem?: string; sys?: string; tenant?: string } = {}) => { if (seq % 20 === 19) await cool(); return shape(await gw[method](new Request(`http://x/api/mobile/v1/crm${path}`, init(method, { authorization: `Bearer ${who[k]!.tok}`, "x-tenant-id": o.tenant ?? T, "x-shark-system": o.sys ?? SYS }, body, o.idem)), { params: Promise.resolve({ module: "crm", path: segs(path) }) })); };
+  const rest = async (method: string, path: string, body?: unknown) => shape(await v1[method](new Request(`http://x/api/v1/crm${path}`, init(method, { authorization: `Bearer ${key.rawKey}` }, body)), { params: Promise.resolve({ path: segs(path) }) }));
+  const why = (r: Res) => ({ s: r.status, c: r.code, m: r.msg });
+  const ER = (id: string) => `/contacts/${id}/privacy/erase-request`, EC = (id: string) => `/contacts/${id}/privacy/erase-cancel`, EL = "/contacts/privacy/erase-requests";
+  const NO = { reason: "ลูกค้าเปลี่ยนใจไม่ลบแล้ว" };
+
+  // ════════════════════════════ S1 ขอลบ ════════════════════════════
+  const DTO = ["already", "canCancel", "cancelUntil", "contactId", "eraseAfter", "eraseOn", "memberLinked", "memberWillErase", "overdue", "requestId", "requestedAt", "requestedById", "requestedByName", "state"];
+  await part("S1", async () => {
+    chk("C7.3-S1.0", "ชั้นความเสี่ยง: ขอ/ยกเลิก = 4 · รายการ = 1 · ขอลบเป็น danger (ต้อง confirm + เหตุผล) · ขอลบยืนยันสองชั้น", tierOf(op(REQ)) === 4 && tierOf(op(CAN)) === 4 && tierOf(op(LIST)) === 1 && op(REQ).kind === "danger" && DESTRUCTIVE_KINDS.has(`crm.${REQ}`) && !DESTRUCTIVE_KINDS.has(`crm.${CAN}`), [REQ, CAN, LIST].map((id) => [id, op(id)?.kind, op(id)?.risk]));
+    const c = await mk(); const t0 = Date.now(); const r = await app("owner", "POST", ER(c.id), D); const dues = duesOf(t0, Date.now());
+    const [j] = await jobsOf(c.id); const rows = await P.auditLog.findMany({ where: { tenantId: T, targetId: c.id, action: { in: ["crm.contact.erase_requested", `crm.api.${REQ}`] } } }) as Any[];
+    chk("C7.3-S1.1", "ขอจากแอป: 200 · ทุกช่องที่จอใช้ครบ · วันลบ/ยกเลิกถึง = นับจากเวลาจริง · มีคำขอเดียว ทางแอป · ข้อมูลลูกค้ายังอยู่ · หลักฐานเป็นคนกด", r.status === 200 && same(Object.keys(r.data ?? {}).sort(), DTO) && r.data.state === "WAITING" && dues.includes(r.data.eraseAfter) && same({ cancelUntil: r.data.cancelUntil, eraseOn: r.data.eraseOn }, shared.eraseDays(new Date(r.data.eraseAfter))) && r.data.already === false && r.data.canCancel === true && r.data.memberLinked === false && r.data.requestedById === who.owner!.id && r.data.requestedByName === who.owner!.name && (await jobsOf(c.id)).length === 1 && j.status === "QUEUED" && j.options.via === "app" && (await intact(c)) && rows.length === 2 && rows.every((x) => x.actorId === who.owner!.id), { r: why(r), data: r.data, j, rows: rows.map((x) => [x.action, x.actorId]) });
+
+    const mine = await mk(), hid = await mk({ ownerUserId: who.owner!.id }), c2 = await mk({ systemId: SYS2 }), cB = await mk({ tenantId: TB, systemId: SYSB, ownerUserId: null });
+    const ghost = await app("del", "POST", ER(`cqc${rand}nothing`), D); const far = [await app("del", "POST", ER(hid.id), D), await app("owner", "POST", ER(c2.id), D), await app("owner", "POST", ER(cB.id), D), await app("ownerb", "POST", ER(hid.id), D, { tenant: TB, sys: SYSB })]; const noKey = await app("sale", "POST", ER(mine.id), D);
+    chk("C7.3-S1.2", "ไม่มีคีย์ลบ = 403 · มองไม่เห็น/ระบบอื่น/ร้านอื่น = 404 ข้อความเดียวกับรหัสที่ไม่มีจริง · ไม่มีคำขอเกิดเลย", noKey.status === 403 && ghost.status === 404 && far.every((x) => x.status === 404 && same(why(x), why(ghost))) && (await Promise.all([mine, hid, c2, cB].map((x) => jobsOf(x.id)))).every((x) => x.length === 0), { noKey: why(noKey), ghost: why(ghost), far: far.map(why) });
+    const k = [await rest("POST", ER(hid.id), D), await rest("POST", EC(c.id), NO)], kl = await rest("GET", EL);
+    chk("C7.3-S1.3", "คีย์ API ผู้ดูแล: ขอ/ยกเลิก = 403 ไม่มีผล · อ่านรายการได้ แต่ canCancel = false", k.every((x) => x.status === 403) && (await jobsOf(hid.id)).length === 0 && (await openOf(c.id)).length === 1 && kl.status === 200 && kl.data.items.length === 1 && kl.data.items.every((x: Any) => x.canCancel === false), { k: k.map(why), kl: kl.data });
+
+    const past = new Date(Date.now() - 40 * DAY).toISOString(); const odd: Any[] = [];
+    for (const x of [{ deps: { __testClock: past } }, { __testClock: past }, { now: past }, { dueAt: past }, { options: { dueAt: past } }, { memberAllowed: true }, { via: "x" }]) { const q = await app("owner", "POST", ER(mine.id), { ...D, ...x }); odd.push([Object.keys(x)[0], q.status]); }
+    const queued0 = (await jobsOf(mine.id)).length; const t1 = Date.now();
+    // ข้ามสคีมาไปเลย (ถ้าวันหนึ่งสคีมาหลวม): ตัว handler ต้องไม่ส่งช่องแปลกปลอมต่อให้บริการ
+    const actor = { kind: "user", via: "app", module: "crm", tenantId: T, systemId: SYS, userId: who.owner!.id, keyName: "qc", scopes: [], membership: { role: "OWNER", unitAccess: ["*"], permissions: {} }, can: () => true };
+    const raw = await call(() => op(REQ).handler({ actor, params: { id: mine.id }, input: { reason: WHY, deps: { __testClock: new Date(past) }, __testClock: new Date(past), now: new Date(past) }, requestId: "qc", idempotencyKey: null })); const [jm] = await jobsOf(mine.id);
+    chk("C7.3-S1.4", "ส่งเวลา/deps/ช่องแปลกปลอมมา: 422 ไม่มีคำขอ · แม้ข้ามสคีมา วันลบก็นับจากเวลาจริง ไม่ถอย", odd.every((x) => x[1] === 422) && queued0 === 0 && raw.ok && duesOf(t1, Date.now()).includes(jm?.options?.dueAt) && jm.options.memberAllowed === true, { odd, queued0, raw, due: jm?.options?.dueAt });
+
+    const same1 = await mk(); const idem = `${TAG}-same`; const [a1, a2] = [await app("owner", "POST", ER(same1.id), D, { idem }), await app("owner", "POST", ER(same1.id), D, { idem })]; const a3 = await app("owner", "POST", ER(same1.id), D);
+    chk("C7.3-S1.5", "กดซ้ำ: รหัสเดิม = คำตอบเดิมทุกช่อง · รหัสใหม่ = คำขอเดิม (already) วันเดิม · มีคำขอเดียว", a1.status === 200 && same(a1.data, a2.data) && a3.data?.already === true && a3.data.requestId === a1.data.requestId && a3.data.eraseAfter === a1.data.eraseAfter && (await jobsOf(same1.id)).length === 1, { a1: a1.data, a2: a2.data, a3: a3.data });
+    const q = await mk(); const bad = [await app("owner", "POST", ER(q.id), { reason: WHY }), await app("owner", "POST", ER(q.id), { confirm: "true", reason: WHY }), await app("owner", "POST", ER(q.id), { confirm: true, reason: "ลบ" }), await app("owner", "POST", ER(q.id), { confirm: true, reason: "     " })];
+    chk("C7.3-S1.6", "ไม่ยืนยัน = 409 · เหตุผลสั้น/ว่าง = 422 · ไม่มีคำขอ", same(bad.map((x) => x.status), [409, 409, 422, 422]) && (await jobsOf(q.id)).length === 0, bad.map(why));
+    const cust = await P.customer.create({ data: { tenantId: T, memberSystemId: MEM, name: `สมาชิกก ${rand}`, phone: `0911${rand.slice(0, 6).replace(/[a-f]/g, "1")}` } }); const L = await mk({ memberCustomerId: cust.id });
+    const [pm, po] = [(await app("mgr", "GET", `/contacts/${L.id}`)).data?.erasePreview, (await app("owner", "GET", `/contacts/${L.id}`)).data?.erasePreview]; const [m1, o1] = [await app("mgr", "POST", ER(L.id), D), await app("owner", "POST", ER(L.id), D)];
+    chk("C7.3-S1.7", "ลูกค้าเป็นสมาชิก: แผ่นยืนยันบอกล่วงหน้าตรงสิทธิ์ (ผู้จัดการ = ไม่ลบสมาชิก · เจ้าของ = ลบ) · ผู้จัดการขอก่อน เจ้าของขอซ้ำ = คำขอเดิม ไม่ยกระดับ บอกว่าใครขอไว้", pm?.memberLinked === true && pm?.memberWillErase === false && po?.memberWillErase === true && m1.data?.memberLinked === true && m1.data?.memberWillErase === false && o1.data?.already === true && o1.data?.memberWillErase === false && o1.data?.requestedById === who.mgr!.id && o1.data?.requestId === m1.data?.requestId, { pm, po, m1: m1.data, o1: o1.data });
+  });
+
+  // ════════════════════════════ S2 ยกเลิก ════════════════════════════
+  await part("S2", async () => {
+    const c = await mk(); await app("mgr", "POST", ER(c.id), D); const noWhy = await app("owner", "POST", EC(c.id), { reason: "" }); const r = await app("owner", "POST", EC(c.id), NO); const [j] = await jobsOf(c.id); const g = await app("owner", "GET", `/contacts/${c.id}`);
+    chk("C7.3-S2.1", "ยกเลิก: ต้องมีเหตุผล · สำเร็จแล้วคำขอปิด ข้อมูลครบ จอลูกค้ากลับปกติ (ขอใหม่ได้)", noWhy.status === 422 && r.status === 200 && same(r.data, { requestId: j.id, contactId: c.id, cancelled: true }) && j.status === "CANCELLED" && (await intact(c)) && g.data?.erasure === null && g.data?.erased === false && !!g.data?.erasePreview, { noWhy: why(noWhy), r: r.data, j, e: g.data?.erasure });
+    const none = await app("owner", "POST", EC(c.id), NO); const z = await mk(); const q = await askAt("owner", z.id, new Date(Date.now() - 20 * DAY)); await run(new Date()); const [zc, za] = [await app("owner", "POST", EC(z.id), NO), await app("owner", "POST", ER(z.id), D)]; const gz = await app("owner", "GET", `/contacts/${z.id}`);
+    chk("C7.3-S2.2", "สถานะไม่ตรง = 409 ข้อความไทยเดิม ไม่ใช่ 500: ไม่มีคำขอ · ลบไปแล้ว (ยกเลิก/ขอใหม่) · จอลูกค้าบอกว่าลบแล้วพร้อมวันเวลา", none.status === 409 && none.code === "state_conflict" && /ไม่มีคำขอลบที่รออยู่/.test(none.msg ?? "") && (await gone(z)) && [zc, za].every((x) => x.status === 409 && x.code === "state_conflict" && /ลบไปแล้ว|ถูกลบข้อมูลส่วนบุคคลไปแล้ว/.test(x.msg ?? "")) && gz.data?.erased === true && !Number.isNaN(Date.parse(gz.data?.erasedAt)) && gz.data?.erasure === null && gz.data?.erasePreview === null, { q, none: why(none), zc: why(zc), za: why(za), gz: [gz.data?.erased, gz.data?.erasedAt, gz.data?.erasure] });
+
+    const late = await mk(); await askAt("owner", late.id, new Date(Date.now() - 12 * DAY)); const [jl] = await jobsOf(late.id); await P.crmImportJob.update({ where: { id: jl.id }, data: { result: { attempts: 1 } } }); const gl = (await app("owner", "GET", `/contacts/${late.id}`)).data;
+    const failed = await mk(); await askAt("owner", failed.id, new Date(Date.now() - 12 * DAY)); const [jf] = await jobsOf(failed.id); await P.crmImportJob.update({ where: { id: jf.id }, data: { status: "FAILED", error: "RETRY_EXHAUSTED" } }); const gf = (await app("owner", "GET", `/contacts/${failed.id}`)).data;
+    const [xl, xf] = [await app("owner", "POST", EC(late.id), NO), await app("owner", "POST", EC(failed.id), NO)];
+    chk("C7.3-S2.3", "เลยวัน \"ยกเลิกได้ถึง\" แล้วแต่ยังลองซ้ำ/ลบไม่สำเร็จ: จอยังบอกว่ายกเลิกได้ (ไม่ตัดตามวัน) · สถานะเลยกำหนด/ล้มเหลวถูก · ยกเลิกสำเร็จ ข้อมูลครบ", gl.erasure?.state === "WAITING" && gl.erasure.overdue === true && Date.parse(`${gl.erasure.cancelUntil}T23:59:59+07:00`) < Date.now() && gl.erasure.canCancel === true && gl.viewerCan.eraseCancel === true && gf.erasure?.state === "FAILED" && gf.erasure.canCancel === true && xl.status === 200 && xf.status === 200 && (await intact(late)) && (await intact(failed)), { gl: gl.erasure, gf: gf.erasure, xl: why(xl), xf: why(xf) });
+    const h = await mk({ ownerUserId: who.owner!.id }), s = await mk(); for (const x of [h, s]) await app("owner", "POST", ER(x.id), D); const no = [await app("del", "POST", EC(h.id), NO), await app("sale", "POST", EC(s.id), NO), await app("ownerb", "POST", EC(h.id), NO, { tenant: TB, sys: SYSB })];
+    chk("C7.3-S2.4", "ยกเลิกไม่ได้: มองไม่เห็น 404 · ไม่มีคีย์ 403 · ร้านอื่น 404 — คำขอยังรออยู่", same(no.map((x) => x.status), [404, 403, 404]) && (await openOf(h.id)).length === 1 && (await openOf(s.id)).length === 1, no.map(why));
+  });
+
+  // ════════════════════════════ S3 รายการ · สถานะในจอลูกค้า ════════════════════════════
+  await part("S3", async () => {
+    const [a, b, f, e, h] = [await mk({ ownerUserId: who.del!.id }), await mk(), await mk(), await mk(), await mk({ ownerUserId: who.owner!.id })]; const o2 = await mk({ systemId: SYS2 }); const oB = await mk({ tenantId: TB, systemId: SYSB, ownerUserId: null });
+    for (const x of [a, b, h]) await app("owner", "POST", ER(x.id), D); await app("owner", "POST", ER(o2.id), D, { sys: SYS2 }); await app("ownerb", "POST", ER(oB.id), D, { tenant: TB, sys: SYSB });
+    await askAt("owner", f.id, new Date(Date.now() - 12 * DAY)); await askAt("mail", e.id, new Date(Date.now() - 2 * DAY)); await P.crmImportJob.update({ where: { id: (await jobsOf(f.id))[0].id }, data: { status: "FAILED" } }); await P.crmImportJob.update({ where: { id: (await jobsOf(e.id))[0].id }, data: { status: "RUNNING", leaseUntil: new Date(Date.now() + 60_000) } });
+    const l = await app("owner", "GET", EL); const items = (l.data?.items ?? []) as Any[]; const by = new Map(items.map((x) => [x.contactId, x]));
+    chk("C7.3-S3.1", "รายการ: เฉพาะคำขอค้างของระบบนี้ (ไม่มีระบบอื่น/ร้านอื่น) · สถานะ รอ/กำลังลบ/ลบไม่สำเร็จ + เลยกำหนด · ครบทุกช่อง · ไม่มีเหตุผลที่พิมพ์", l.status === 200 && same([...by.keys()].sort(), [a, b, f, e, h].map((x) => x.id).sort()) && by.get(a.id).state === "WAITING" && by.get(f.id).state === "FAILED" && by.get(f.id).overdue === true && by.get(e.id).state === "ERASING" && items.every((x) => same(Object.keys(x).sort(), [...DTO.filter((k) => k !== "already"), "contactName"].sort()) && x.canCancel === true) && by.get(a.id).contactName === a.name && !l.text.includes(WHY), l.data);
+    const [ld, ls, lb, one] = [await app("del", "GET", EL), await app("sale", "GET", EL), await app("ownerb", "GET", EL, undefined, { tenant: TB, sys: SYSB }), await app("owner", "GET", `${EL}?contactId=${b.id}`)];
+    chk("C7.3-S3.2", "เห็นตามสิทธิ์: ไม่มีคีย์ลบ = 403 · มีคีย์แต่เห็นเฉพาะลูกค้าของตัวเอง · ร้านอื่นเห็นของตัวเอง · กรองรายคนได้", ls.status === 403 && same(ld.data?.items.map((x: Any) => x.contactId), [a.id]) && same(lb.data?.items.map((x: Any) => x.contactId), [oB.id]) && same(one.data?.items.map((x: Any) => x.contactId), [b.id]), { ld: ld.data, ls: why(ls), lb: lb.data, one: one.data });
+    const p1 = await app("owner", "GET", `${EL}?take=2`), p2 = await app("owner", "GET", `${EL}?take=100&cursor=${p1.data?.nextCursor}`);
+    chk("C7.3-S3.3", "แบ่งหน้าไม่ซ้ำไม่ขาด · ชื่อผู้ขอที่ตั้งเป็นอีเมลไม่หลุด", p1.data?.items.length === 2 && same([...p1.data.items, ...p2.data.items].map((x: Any) => x.contactId), items.map((x) => x.contactId)) && by.get(e.id).requestedById === who.mail!.id && !l.text.includes("@qc.invalid"), { p1: p1.data, p2: p2.data, e: by.get(e.id) });
+    const [cs, go, gs, gd] = [await app("sale", "GET", "/contacts?take=100"), await app("owner", "GET", `/contacts/${b.id}`), await app("sale", "GET", `/contacts/${b.id}`), await app("del", "GET", `/contacts/${a.id}`)]; const badge = new Map((cs.data?.items ?? []).map((x: Any) => [x.id, x.awaitingErase])); const calm = await mk(); const gc = await app("sale", "GET", `/contacts/${calm.id}`);
+    const hiddenKeys = ["requestId", "requestedById", "requestedByName", "memberLinked", "memberWillErase"];
+    chk("C7.3-S3.4", "ป้าย \"รอลบ\" ในรายชื่อ + แถบในจอลูกค้า: คนไม่มีสิทธิ์ลบเห็นว่ารอลบและวัน แต่ไม่เห็นผู้ขอ/เรื่องสมาชิก ไม่มีปุ่ม · คนมีสิทธิ์เห็นครบ · คนที่ไม่รอลบ = ไม่มี", badge.get(b.id) === true && [...badge.values()].every((v) => typeof v === "boolean") && go.data?.erasure?.requestedByName === who.owner!.name && gs.data?.erasure?.eraseOn === go.data.erasure.eraseOn && gs.data.erasure.canCancel === false && hiddenKeys.every((k) => gs.data.erasure[k] === null) && !gs.text.includes(WHY) && gs.data.viewerCan.eraseRequest === false && gs.data.viewerCan.eraseCancel === false && gd.data?.viewerCan?.eraseCancel === true && gc.data?.erasure === null && gc.data?.erasePreview === null, { b: badge.get(b.id), go: go.data?.erasure, gs: [gs.data?.erasure, gs.data?.viewerCan], gc: [gc.data?.erasure, gc.data?.erasePreview] });
+    const kg = await rest("GET", `/contacts/${b.id}`);
+    chk("C7.3-S3.5", "ธงของคีย์ API: ขอ/ยกเลิก = false (ตรงกับ 403 จริง) · ไม่มีแผ่นยืนยันล่วงหน้า", kg.data?.viewerCan?.eraseRequest === false && kg.data?.viewerCan?.eraseCancel === false && kg.data?.erasure?.canCancel === false && kg.data?.erasePreview === null, [kg.data?.viewerCan, kg.data?.erasure]);
+  });
+
+  // ════════════════════════════ S4 AI / MCP ════════════════════════════
+  await part("S4", async () => {
+    const conv = {} as Record<string, string>; const actorOf = (k: string) => aiMemberActor(T, who[k]!.id, { role: who[k]!.role, unitAccess: ["*"], permissions: who[k]!.permissions });
+    const tool = async (k: string, name: string, args: Any, more: Any = {}) => { const a = actorOf(k); if (!conv[k]) { conv[k] = newConversationId({ tenantId: T, actor: a }); await P.aiConversation.create({ data: { id: conv[k], tenantId: T, title: TAG } }); } return J(await aiTools.runTool({ tenantId: T, actor: a, conversationId: conv[k], ...more }, name, args)); };
+    const press = (k: string, id: string, confirm2x: boolean) => props.executeProposal({ role: who[k]!.role, unitAccess: ["*"], permissions: who[k]!.permissions }, { tenantId: T }, id, { userId: who[k]!.id, confirm2x }) as Promise<Any>;
+    const prop = (id: string) => P.aiProposal.findFirst({ where: { id } }) as Promise<Any>;
+    const [RQ, CQ, LQ] = [REQ, CAN, LIST].map((id) => op(id).tool.name as string) as [string, string, string];
+
+    // ตัว op เอง: ผู้เรียกที่ไม่มีคนกด = ปฏิเสธก่อนถึงบริการ (ทาง "ทำทันที" ข้ามด่านกลางได้ จึงต้องกันที่นี่)
+    const base = { module: "crm", tenantId: T, systemId: SYS, userId: who.owner!.id, keyName: "qc", scopes: [], membership: { role: "OWNER", unitAccess: ["*"], permissions: {} }, can: () => true }; const c0 = await mk(), c1 = await mk(); await app("owner", "POST", ER(c1.id), D); const direct: Any[] = [];
+    for (const [label, a] of [["ผู้ช่วย", { ...base, kind: "assistant" }], ["ผู้ช่วยในนามคน", { ...base, kind: "user", via: "assistant" }], ["ทำทันที", { ...base, kind: "user", via: "mcp-auto" }]] as [string, Any][]) for (const [o, id] of [[REQ, c0.id], [CAN, c1.id]] as const) { const r = await call(() => op(o).handler({ actor: a, params: { id }, input: { reason: WHY }, requestId: "qc", idempotencyKey: null })); direct.push([label, o, r.ok, r.status, r.code]); }
+    const human = await call(() => op(CAN).handler({ actor: { ...base, kind: "user" }, params: { id: c1.id }, input: { reason: WHY }, requestId: "qc", idempotencyKey: null }));
+    chk("C7.3-S4.1", "ผู้ช่วย · ผู้ช่วยในนามคน · mcp-auto เรียกขอ/ยกเลิกตรง ๆ = 403 ต้องมีคนยืนยัน ไม่มีผล · ตัวเทียบ: คนกดยืนยันข้อเสนอ = ผ่าน", direct.length === 6 && direct.every((d) => d[2] === false && d[3] === 403 && d[4] === "human_confirmation_required") && (await jobsOf(c0.id)).length === 0 && human.ok && human.v.cancelled === true, { direct, human });
+
+    const c = await mk(); const p = await tool("owner", RQ, { contactId: c.id, reason: WHY }); const pid = String(p.proposalId ?? ""); const row = pid ? await prop(pid) : null; const none0 = (await jobsOf(c.id)).length;
+    chk("C7.3-S4.2", "AI ขอลบ = ข้อเสนอรอคน (ไม่มีคำขอเกิด) · การ์ดบอกชื่อลูกค้า ว่ายังไม่ลบทันที รอ 7 วัน · บรรทัดที่กลับไปถึง AI ไม่มีชื่อ", !!pid && row?.status === "PENDING" && row?.risk === "DESTRUCTIVE" && none0 === 0 && row.summary.includes(c.name) && /ยังไม่ลบทันที รอ 7 วัน/.test(row.summary) && row.summary.includes(WHY) && !js(p).includes(c.name), { p, row, none0 });
+    const y1 = await press("owner", pid, false); const mid = (await jobsOf(c.id)).length; const t0 = Date.now(); const y2 = await press("owner", pid, true); const [j] = await jobsOf(c.id); const y3 = await press("owner", pid, true);
+    chk("C7.3-S4.3", "คนยืนยัน: กดครั้งแรก = ถามอีกครั้ง ยังไม่มีคำขอ · ครบสองชั้น = คำขอเดียว นับ 7 วันจากตอนยืนยัน ในชื่อคนกด · กดซ้ำไม่เกิดเพิ่ม", y1.ok === false && y1.needsSecondConfirm === true && mid === 0 && y2.ok === true && j?.status === "QUEUED" && j.createdById === who.owner!.id && duesOf(t0, Date.now()).includes(j.options.dueAt) && y3.ok === false && (await jobsOf(c.id)).length === 1 && (await intact(c)), { y1, mid, y2, j, y3 });
+    const again = await tool("owner", RQ, { contactId: c.id, reason: WHY }); const ya = await press("owner", String(again.proposalId), true);
+    const q = await tool("owner", CQ, { contactId: c.id, reason: NO.reason }); const still = (await openOf(c.id)).length; const yq = await press("owner", String(q.proposalId), false); const after = (await openOf(c.id)).length;
+    chk("C7.3-S4.4", "ขอซ้ำผ่าน AI = บอกว่าใช้คำขอเดิม · AI ยกเลิก = ข้อเสนอ คำขอยังรออยู่จนคนกดยืนยัน (ชั้นเดียว)", ya.ok && /คำขอเดิม/.test(ya.note) && !!q.proposalId && still === 1 && yq.ok === true && after === 0 && (await intact(c)), { ya, q, still, yq, after });
+
+    const h = await mk({ ownerUserId: who.owner!.id }), d = await mk({ ownerUserId: who.del!.id }); const [s1, s2, s3] = [await tool("sale", RQ, { contactId: d.id, reason: WHY }), await tool("del", RQ, { contactId: h.id, reason: WHY }), await tool("del", RQ, { contactId: `cqc${rand}none`, reason: WHY })]; const pd = await tool("owner", RQ, { contactId: d.id, reason: WHY }); const bySale = await press("sale", String(pd.proposalId), true).catch((e: unknown) => ({ ok: false, note: String(e) })); const noOne = await props.executeProposal({ role: "OWNER", unitAccess: ["*"], permissions: {} }, { tenantId: T }, String(pd.proposalId), { confirm2x: true }).catch((e: unknown) => ({ ok: false, note: String(e) })) as Any;
+    chk("C7.3-S4.5", "ไม่มีคีย์ลบ = เสนอไม่ได้ · มองไม่เห็นลูกค้า = ไม่พบ ข้อความเดียวกับรหัสไม่มีจริง · คนไม่มีสิทธิ์กดยืนยันแทนไม่ได้ · ไม่รู้ว่าใครกด = ไม่ทำ · ไม่มีคำขอเกิด", !!s1.error && !s1.proposalId && !!s2.error && s2.error === s3.error && !bySale.ok && !noOne.ok && (await jobsOf(d.id)).length === 0 && (await jobsOf(h.id)).length === 0, { s1, s2, s3, bySale, noOne });
+
+    await app("owner", "POST", ER(d.id), D); await app("owner", "POST", ER(h.id), D); const [rl, rd, rs] = [await tool("owner", LQ, {}), await tool("del", LQ, {}), await tool("sale", LQ, {})]; const bad = await tool("owner", RQ, { contactId: d.id, reason: WHY, now: "2020-01-01", deps: {} });
+    chk("C7.3-S4.6", "AI อ่านรายการรอลบได้เท่าที่คนที่ถามเห็น · ไม่มีเหตุผลที่พิมพ์ · ไม่มีคีย์ = ปฏิเสธ · ช่องแปลกปลอม = ไม่เสนอ", rl.items?.length === 2 && same(rd.items?.map((x: Any) => x.contactId), [d.id]) && !js(rl).includes(WHY) && !!rs.error && !!bad.error && !bad.proposalId, { rl, rd, rs, bad });
+
+    let rid = 0; const mcp = async (method: string, params: Any = {}) => { await cool(); return J(await (await mcpRoute.POST(new Request("http://qc.local/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${key.rawKey}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rid, method, params }) }))).text()); };
+    const list = ((await mcp("tools/list"))?.result?.tools ?? []) as Any[]; const m = await mk(); const mc = await mcp("tools/call", { name: RQ, arguments: { contactId: m.id, reason: WHY } }); const mp = await P.aiProposal.findFirst({ where: { tenantId: T, kind: `crm.${REQ}`, status: "PENDING", payload: { path: ["contactId"], equals: m.id } } }) as Any;
+    const yes = list.filter((t) => /confirm|execute_proposal|approve_proposal/i.test(t.name)).map((t) => t.name);
+    chk("C7.3-S4.7", "MCP (คีย์ภายนอก): เครื่องมือขอลบมีป้ายอันตราย · เรียกแล้วได้แค่ข้อเสนอ ไม่มีคำขอ · คำตอบไม่มีชื่อลูกค้า · ไม่มีเครื่องมือยืนยันข้อเสนอให้ AI", list.find((t) => t.name === RQ)?.annotations?.destructiveHint === true && !!mp && (await jobsOf(m.id)).length === 0 && !js(mc).includes(m.name) && yes.length === 0, { ann: list.find((t) => t.name === RQ)?.annotations, mc: cut(mc, 400), mp: mp?.id, yes });
+  });
+
+  // ════════════════════════════ S5 ก-2: ค่าอ่อนไหวของระเบียนสมาชิก ════════════════════════════
+  await part("S5", async () => {
+    const field = async (sys: string, parentType: string) => {
+      const objectKey = `o${parentType.toLowerCase()}${rand}`; const ob = await P.customObject.create({ data: { tenantId: T, systemId: sys, key: objectKey, label: `วัตถุ ${parentType}`, labelPlural: `วัตถุ ${parentType}`, parentType, titleFieldKey: "t" } });
+      const sec = await P.memberSection.create({ data: { tenantId: T, systemId: sys, objectKey, key: "s", label: "ส่วน" } }); const f = async (key: string, type: string, sensitive: boolean) => (await P.memberField.create({ data: { tenantId: T, systemId: sys, sectionId: sec.id, objectKey, key, label: key, type, sensitive } })).id as string;
+      return { ob: ob.id as string, secret: await f("secret", "TEXT", true), file: await f("file", "FILE", true), open: await f("open", "TEXT", false), sys, parentType };
+    };
+    const O = { CUSTOMER: await field(SYS, "CUSTOMER"), CONTACT: await field(SYS, "CONTACT"), DEAL: await field(SYS, "DEAL"), OTHER: await field(SYS2, "CONTACT") };
+    const pipe = await P.crmPipeline.create({ data: { tenantId: T, systemId: SYS, name: `สาย ${rand}`, isDefault: true, stages: { create: [{ tenantId: T, systemId: SYS, sortOrder: 0, name: "ใหม่", kind: "OPEN", probability: 10 }] } }, include: { stages: true } });
+    const rec = async (o: (typeof O)["CUSTOMER"], parentId: string, partyId: string) => {
+      const r = await P.customRecord.create({ data: { tenantId: T, systemId: o.sys, objectId: o.ob, parentType: o.parentType, parentId, partyId, title: "ระเบียน" } }); n += 1;
+      const file = await P.fileAsset.create({ data: { tenantId: T, kind: "ATTACHMENT", path: `t/${T}/private/${TAG}-${n}.pdf`, cdnUrl: `private://t/${T}/private/${TAG}-${n}.pdf`, contentType: "application/pdf", bytes: 3 } });
+      for (const v of [{ fieldId: o.secret, valueText: "แพ้ยา" }, { fieldId: o.file, valueFileId: file.id }, { fieldId: o.open, valueText: "ทั่วไป" }]) await P.customRecordValue.create({ data: { tenantId: T, recordType: "CUSTOM", recordId: r.id, ...v } });
+      return { id: r.id as string, file: file.id as string, o };
+    };
+    /** เหลืออะไร: s = ค่าอ่อนไหว · f = ไฟล์ (ทั้งค่าและตัวไฟล์) · o = ค่าทั่วไป */
+    const left = async (r: { id: string; file: string; o: (typeof O)["CUSTOMER"] }) => { const v = (await P.customRecordValue.findMany({ where: { recordId: r.id } })) as Any[]; const file = (await P.fileAsset.count({ where: { id: r.file } })) as number; const has = (x: string) => v.some((q) => q.fieldId === x); return `${has(r.o.secret) ? "s" : "-"}${has(r.o.file) && file === 1 ? "f" : !has(r.o.file) && file === 0 ? "-" : "?"}${has(r.o.open) ? "o" : "-"}`; };
+    const scene = async () => {
+      n += 1; const phone = `09${String(10_000_000 + ((parseInt(rand, 16) + n * 104_729) % 89_999_999))}`; const party = await P.party.create({ data: { tenantId: T, name: `สมาชิกเลขที่${n} ${rand}`, kind: "PERSON", phone } });
+      const cust = await P.customer.create({ data: { tenantId: T, memberSystemId: MEM, name: party.name, phone, partyId: party.id } }); const c = await mk({ memberCustomerId: cust.id, partyId: party.id, phone }); const twin = await mk({ systemId: SYS2, partyId: party.id });
+      const deal = await P.crmDeal.create({ data: { tenantId: T, systemId: SYS, pipelineId: pipe.id, stageId: pipe.stages[0].id, contactId: c.id, title: `ดีล ${n}`, valueSatang: 100, kind: "OPEN", collaboratorUserIds: [] } });
+      return { c, cust, twin, M: await rec(O.CUSTOMER, cust.id, party.id), C: await rec(O.CONTACT, c.id, party.id), D: await rec(O.DEAL, deal.id, party.id), X: await rec(O.OTHER, twin.id, party.id) };
+    };
+    const state = async (s: Awaited<ReturnType<typeof scene>>) => ({ member: (await P.customer.findUnique({ where: { id: s.cust.id } })).status as string, M: await left(s.M), C: await left(s.C), D: await left(s.D), X: await left(s.X) });
+    const erase = async (k: string, s: Awaited<ReturnType<typeof scene>>) => { const r = await app(k, "POST", ER(s.c.id), D); await run(new Date(Date.parse(r.data.eraseAfter) + 1000)); return r.data; };
+
+    const A = await scene(); const ra = await erase("mgr", A); const sa = await state(A);
+    chk("C7.3-S5.1", "ผู้ขอลบสมาชิกไม่ได้: ค่าอ่อนไหว+ไฟล์ของระเบียนสมาชิกยังอยู่ สมาชิกยังอยู่ · ของลูกค้าคนนี้หายครบ (ระเบียนของเขาทุกค่า · ระเบียนของดีลเขาเฉพาะอ่อนไหว) · ของลูกค้าอีกระบบที่ใช้ตัวตนร่วมไม่ถูกแตะ", ra.memberWillErase === false && (await gone(A.c)) && same(sa, { member: "ACTIVE", M: "sfo", C: "---", D: "--o", X: "sfo" }) && (await intact(A.twin)), { ra, sa });
+    const B = await scene(); const rb = await erase("owner", B); const sb = await state(B);
+    chk("C7.3-S5.2", "ผู้ขอลบสมาชิกได้: เหมือนเดิม — ค่าอ่อนไหวที่อ้างตัวตนเดียวกันหายทุกตัว และสมาชิกถูกลบด้วย", rb.memberWillErase === true && (await gone(B.c)) && same(sb, { member: "CLOSED", M: "--o", C: "---", D: "--o", X: "--o" }), { rb, sb });
+    const E = await scene(); const me = await PRIV.eraseContact({ tenantId: T, systemId: SYS, actorUserId: null }, null, { contactId: E.c.id, confirm: true, reason: "สมาชิกถูกลบ", source: "MEMBER" }, deps); const se = await state(E); // = ที่ตัวรับ member.erased เรียก (ฉีดที่เก็บไฟล์ปลอม)
+    chk("C7.3-S5.3", "ลูกค้าถูกลบตามสมาชิกที่ถูกลบจากหน้าสมาชิก: เหมือนเดิม — ทันที และค่าอ่อนไหวที่อ้างตัวตนเดียวกันหายทุกตัว (ตัวสมาชิกเป็นงานของระบบสมาชิกซึ่งเกิดก่อน จึงไม่ตรวจที่นี่)", me.erased === true && (await gone(E.c)) && same(se, { member: "ACTIVE", M: "--o", C: "---", D: "--o", X: "--o" }), { me, se });
+    const F = await scene(); await P.crmContact.update({ where: { id: F.c.id }, data: { memberCustomerId: null } }); await erase("owner", F); const sf = await state(F);
+    chk("C7.3-S5.4", "ลูกค้าไม่ได้ผูกสมาชิก แต่ตัวตนเดียวกันเป็นของสมาชิก/ลูกค้าคนอื่น: เจ้าของขอลบก็ไม่แตะของคนอื่น", (await gone(F.c)) && same(sf, { member: "ACTIVE", M: "sfo", C: "---", D: "--o", X: "sfo" }), sf);
+  });
+
+  // ════════════════════════════ S6 ปุ่มเว็บ (server action จริง) ════════════════════════════
+  await part("S6", async () => {
+    const web = (k: string, contactId: string, x: Any = D) => inAction(who[k]!.cookie, `/app/sys/${SYS}/crm/contacts/${contactId}`, () => webActions.eraseContactAction(SYS, contactId, x)) as Promise<Any>;
+    const c = await mk(); const t0 = Date.now(); const r = await web("owner", c.id); const [j] = await jobsOf(c.id); const r2 = await web("owner", c.id);
+    chk("C7.3-S6.1", "กดลบบนเว็บ = คำขอรอ 7 วัน ไม่ลบทันที · ข้อความบอกวันลบและยกเลิกได้ถึง · กดซ้ำ = คำขอเดิม", r.ok === true && r.erased === false && r.counts === null && /ยังไม่ลบทันที/.test(r.message) && /ยกเลิกได้ในแอป Lekha/.test(r.message) && j?.status === "QUEUED" && j.options.via === "WEB" && duesOf(t0, Date.now()).includes(j.options.dueAt) && (await intact(c)) && r2.ok && /คำขอเดิม/.test(r2.message) && (await jobsOf(c.id)).length === 1, { r, j, r2 });
+    const cust = await P.customer.create({ data: { tenantId: T, memberSystemId: MEM, name: `สมาชิกเว็บ ${rand}`, phone: `0899${rand.slice(0, 6).replace(/[a-f]/g, "2")}` } }); const L = await mk({ memberCustomerId: cust.id }); const lm = await web("mgr", L.id); const [jl] = await jobsOf(L.id);
+    chk("C7.3-S6.2", "ผู้จัดการกดบนเว็บ: ลบสมาชิกตามไม่ได้เหมือนในแอป และข้อความบอกชัด · สมาชิกไม่ถูกแตะ", lm.ok && /จะไม่ถูกลบ/.test(lm.message) && jl.options.memberAllowed === false && (await P.customer.findUnique({ where: { id: cust.id } })).status === "ACTIVE", { lm, jl });
+    const [q, hid] = [await mk(), await mk({ ownerUserId: who.owner!.id })]; const no = [await web("owner", q.id, { confirm: false, reason: WHY }), await web("sale", q.id), await web("del", hid.id), await web("owner", q.id, { confirm: true, reason: "ลบ" })];
+    chk("C7.3-S6.3", "เว็บปฏิเสธเหมือนเดิม: ไม่ยืนยัน · ไม่มีคีย์ · มองไม่เห็น · เหตุผลสั้น — ไม่มีคำขอ", no.every((x) => x.ok === false && /[ก-๙]/.test(x.error)) && (await jobsOf(q.id)).length === 0 && (await jobsOf(hid.id)).length === 0, no);
+    await run(new Date(Date.parse(j.options.dueAt) + 1000)); const r3 = await web("owner", c.id);
+    chk("C7.3-S6.4", "หน้าเว็บที่เปิดค้างไว้หลังลบจริงแล้ว: กดอีก = กวาดซ้ำเหมือนเดิม ไม่มีคำขอใหม่ ไม่มีหลักฐานลบแถวที่สอง", (await gone(c)) && r3.ok === true && /ก่อนหน้านี้แล้ว/.test(r3.message) && (await jobsOf(c.id)).length === 1, r3);
+  });
+
+  // ════════════════════════════ S7 ข้อต่ำของผู้ตรวจ ════════════════════════════
+  await part("S7", async () => {
+    const stuck = await mk(), due = await mk(); await askAt("owner", stuck.id, new Date(Date.now() - 30 * DAY)); await P.crmImportJob.update({ where: { id: (await jobsOf(stuck.id))[0].id }, data: { status: "FAILED", error: "RETRY_EXHAUSTED" } }); await askAt("owner", due.id, new Date(Date.now() - 9 * DAY));
+    // ให้ทีมงานได้อีเมลแน่ ๆ ในรอบนี้ (ตัวจำกัดชั่วโมงละฉบับเป็นแถวกลางของฐาน QC — เลื่อนเวลาเดิมถอยไป ไม่ลบ)
+    await P.opsAlertState.updateMany({ where: { source: "crm.privacy" }, data: { lastAlertAt: new Date(Date.now() - 2 * 3_600_000) } });
+    const m0 = mailed.length, t0 = new Date(); process.env.OPS_ALERT_EMAIL = `${TAG}@qc.invalid`; hang = true; let s: Any = null; const started = Date.now();
+    try { s = await Promise.race([run(new Date(), { deadline: Date.now() + 20_000 }), sleep(40_000).then(() => "ค้าง")]); } finally { hang = false; delete process.env.OPS_ALERT_EMAIL; }
+    const ms = Date.now() - started; const ev = (await P.opsEvent.count({ where: { tenantId: T, level: "ERROR", source: "crm.privacy", createdAt: { gte: t0 } } })) as number;
+    chk("C7.3-S7.1", "ผู้ให้บริการอีเมลรับสายแต่ไม่ตอบ: คืนนั้นยังลบคำขอที่ครบกำหนดได้ในงบ 20 วินาที · ยังลงเหตุการณ์ ERROR หนึ่งแถว · ตัวเทียบ: มีการส่งอีเมลที่ค้างจริง", s !== "ค้าง" && s?.erased === 1 && (await gone(due)) && mailed.length > m0 && ev === 1 && ms < 20_000, { s, ms, mails: mailed.length - m0, ev });
+    const held = await mk({ ownerUserId: who.owner!.id }); const co = (await companies.createCompany(cx(), act("owner"), { name: `บริษัทพอร์ทัล ${rand}` })).company; await P.crmCompany.update({ where: { id: co.id }, data: { ownerUserId: who.port!.id } }); await companies.addContact(cx(), act("owner"), co.id, { contactId: held.id }); await app("owner", "POST", ER(held.id), D);
+    const inv = (k: string) => call(() => portal.invite(cx(k), act(k), { companyId: co.id, contactId: held.id })); const [ip, io, see] = [await inv("port"), await inv("owner"), await app("port", "GET", `/contacts/${held.id}`)];
+    chk("C7.3-S7.2", "เชิญพอร์ทัลโดยคนที่เห็นบริษัทแต่ไม่เห็นลูกค้าคนนั้น: ถูกปฏิเสธโดยไม่บอกว่ารอลบ · คนที่เห็นได้เหตุผลจริง", see.status === 404 && !ip.ok && ip.code === "VALIDATION" && !/รอลบ/.test(ip.msg ?? "") && !io.ok && /รอลบ/.test(io.msg ?? "") && (await P.crmPortalAccess.count({ where: { contactId: held.id } })) === 0, { see: why(see), ip, io });
+  });
+} catch (e) {
+  chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("d2")).slice(0, 3).join(" ")}` : String(e));
+} finally {
+  const del = async (fn: () => Promise<unknown>) => { try { await fn(); } catch { /* ลำดับ FK — รอบถัดไป */ } };
+  await sleep(4000); // งานปลุกคิวหลังเขียนรันแบบไม่รอ — ให้จบก่อนลบ
+  for (const k of [...KEY_IDS, ...USERS]) await del(() => P.chatRateBucket.deleteMany({ where: { key: { contains: k } } }));
+  if (TENANTS.length > 0) {
+    const inList = TENANTS.map((x) => `'${x}'`).join(",");
+    const tables = ((await P.$queryRawUnsafe(`select c.table_name from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema='public' and c.column_name='tenantId' and t.table_type='BASE TABLE'`)) as Any[]).map((r) => r.table_name as string);
+    const dirty = async () => ((await P.$queryRawUnsafe(tables.map((t) => `SELECT '${t}' AS t WHERE EXISTS (SELECT 1 FROM "${t}" WHERE "tenantId" IN (${inList}))`).join(" UNION ALL "))) as Any[]).map((r) => r.t as string);
+    let left = await dirty();
+    for (let i = 0; i < 6 && left.length > 0; i++) {
+      for (const id of TENANTS) for (const t of left) await del(() => P.$transaction([P.$executeRaw`SELECT set_config('shark.ledger_purge', ${id}, true)`, P.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "tenantId" = '${id}'`)]));
+      left = await dirty();
+    }
+    for (const id of TENANTS) await del(() => P.tenant.delete({ where: { id } }));
+    for (const id of USERS) await del(() => P.user.delete({ where: { id } }));
+    const [tn, us] = [await P.tenant.count({ where: { id: { in: TENANTS } } }), await P.user.count({ where: { id: { in: USERS } } })];
+    chk("D2-CLEAN", "เก็บกวาดครบ (ร้าน · คน · ทุกตารางที่มี tenantId)", left.length === 0 && tn === 0 && us === 0, `${left.join(" ")} tenants=${tn} users=${us}`, "MAJOR");
+  }
+  await prisma.$disconnect();
+}
+const f = cks.filter((c) => !c.ok);
+console.log(`\n===== QC native CRM D2 =====\nผ่าน ${cks.length - f.length}/${cks.length}`);
+console.log(`FINDINGS: CRITICAL ${f.filter((c) => c.sev === "CRITICAL").length} · MAJOR ${f.filter((c) => c.sev === "MAJOR").length} · MINOR ${f.filter((c) => c.sev === "MINOR").length}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.length - f.length, findings: f.map((c) => c.id) })}`);
+process.exit(f.length > 0 ? 1 : 0);
