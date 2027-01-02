@@ -30,7 +30,7 @@ export function cardLink(systemId: string, boardId: string, cardId: string): str
 export const DUE_NOTICE = { soon: "ใกล้ถึงกำหนดส่ง", overdue: "เลยกำหนดส่งแล้ว" } as const;
 
 /** ชื่อการ์ดในใบแจ้ง — การ์ดงานบุคคลใช้คำกลางเสมอ ไม่ว่าเหตุใดหรือใครเป็นคนทำ (K4a · มติ 2 ม.ค.): ใบออกไปถึงจอล็อกและกล่องอีเมล ชื่อจริงดูได้เมื่อเปิดการ์ด */
-const noticeName = (title: string, hr: boolean): string => (hr ? HR_CARD_NOTICE_TH : `"${title}"`);
+export const noticeName = (title: string, hr: boolean): string => (hr ? HR_CARD_NOTICE_TH : `"${title}"`);
 
 /** หัวข้อใบมอบหมาย */
 export const ASSIGN_NOTICE = "ได้รับมอบหมายงาน";

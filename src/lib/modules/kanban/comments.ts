@@ -24,7 +24,8 @@ import { KANBAN_LIMITS } from "./limits";
 import { assertBoardRole, assertCardRole, boardRoleOfUser, grantViewerForMention } from "./members";
 // K3.7 — ความเห็นเป็น "เนื้อหาการ์ด": เขียน/อ่านผ่าน cardId ที่ส่งมาต้อง resolve ไปต้นฉบับก่อนเสมอ
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
-import { cardLink, notifyKanbanUser, notifyWatchers, shortenForNotice } from "./notify";
+import { cardLink, notifyKanbanUser, notifyWatchers, noticeName, shortenForNotice } from "./notify";
+import { hrCardsOrAll } from "./hr-cards";
 import type { KanbanCommentDto, KanbanCtx } from "./types";
 import { commentText, outwardMentions, outwardPersonName, personName } from "./people";
 
@@ -103,6 +104,8 @@ async function notifyMentions(
     prisma.user.findUnique({ where: { id: args.authorUserId }, select: { name: true } }),
   ]);
   const who = author ? outwardPersonName(args.authorUserId, author.name) : "เพื่อนร่วมงาน";
+  // การ์ดงานบุคคลใช้คำกลางเหมือนใบอื่นทุกชนิด (มติเจ้าของ 2 ม.ค. · K4a) — ใบนี้ออกทั้ง push และอีเมลทันที
+  const name = noticeName(card?.title ?? "งาน", (await hrCardsOrAll(ctx.tenantId, [args.cardId])).has(args.cardId));
   for (const userId of targets) {
     const sees = async (boardId: string) => (await boardRoleOfUser(ctx, boardId, userId)) !== null;
     const viaSource = source !== undefined && !(await sees(args.boardId)) && (await sees(source.boardId));
@@ -117,7 +120,7 @@ async function notifyMentions(
       recipientUserId: userId,
       title: "มีคนพูดถึงคุณในการ์ด",
       body:
-        `${who} พูดถึงคุณในการ์ด "${card?.title ?? "งาน"}"${board ? ` · บอร์ด ${board.name}` : ""} · ${link}` +
+        `${who} พูดถึงคุณในการ์ด ${name}${board ? ` · บอร์ด ${board.name}` : ""} · ${link}` +
         (granted ? " · คุณได้รับสิทธิ์ดูบอร์ดนี้แล้ว (ผู้ดู)" : ""),
       data: { cardId: at.cardId, boardId: at.boardId, systemId: ctx.systemId },
       email: true,
