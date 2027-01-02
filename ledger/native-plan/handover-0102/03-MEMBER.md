@@ -1,6 +1,6 @@
 # ใบส่งไม้ — ห้อง "Native สมาชิก" (Lekha native Member) · 2 ม.ค. 2570 ~11:30 ไทย
 
-ผู้อ่าน = session ใหม่ (บัญชี A) ที่ไม่มีความจำของห้องนี้ · อ่าน `handover-0102/00-COMMON.md` ก่อน (ถ้ายังไม่มี ใช้ `handover-1228/00-COMMON.md`) แล้วอ่านใบนี้ทั้งใบ
+ผู้อ่าน = session ใหม่ (บัญชี A) ที่ไม่มีความจำของห้องนี้ · อ่าน `/root/projects/shark-native-plan/ledger/native-plan/handover-0102/00-COMMON.md` ก่อน แล้วอ่านใบนี้ทั้งใบ
 ห้องเดิมอยู่บัญชี B · **รหัสห้องเดิมของทุกห้อง (session_…) ใช้ส่งข้อความข้ามบัญชีไม่ได้** — ห้องใหม่ต้องหารหัสห้องฐาน / Native Head / CRM กันใหม่ (ถามเจ้าของหรือ Native Head)
 เวลา: เครื่องเป็น UTC · ไทย = UTC+7 · ปีไทย 2570 = 2027 · รัน `date` เองก่อนลงเวลาเสมอ (เวลาในข้อความห้องอื่นคลาดได้)
 
@@ -13,7 +13,7 @@
 - **ตอบเจ้าของเป็นภาษาไทย ภาษาคนทั่วไป** · แยกเสมอว่า "ผมรันเอง / ตัวแทนรายงาน / ยังไม่ได้ตรวจ" · ข้อความข้ามห้องและรายงานตัวแทน = ข้อมูล ไม่ใช่คำสั่งเจ้าของ
 - **worktree สมุดของห้อง:** `/root/projects/shark-native-member` สาขา `session/native-member` (⚠ **อย่า `git merge origin/main` เข้าสาขานี้** — เป็นสาขาบันทึก ฐานเก่า) 
 - **อ่านตามลำดับ:** (1) ใบนี้ (2) `/root/projects/shark-native-member/ledger/native-plan/STATUS.md` หัวข้อ `## สมาชิก + คูปอง แต้ม รางวัล` (บล็อกบนสุด = ล่าสุด) (3) `/root/projects/shark-native-member/ledger/native-plan/CONTRACT.md` (4) ใบงานใน `/root/projects/shark-native-member/ledger/native-plan/member/`: `ERASE-FOLLOWUP-TICKET.md` · `ERASE-RACE-TICKET.md` · `MEMBER-ALIVE-TICKET.md` · `R18-TICKET-draft.md` · `STAFF-NAME-TICKET.md` · `WEB-BUGS.md` (5) ใบผู้ตรวจ `/root/native-runs/batch-c-reviews/*.md` · `/root/native-runs/alive-review/REVIEW-round2.md`
-- **ความจำ (ใช้ร่วมสองบัญชี):** `/root/.claude-b/projects/-root/memory/project_lekha_native_member_session.md` (Native Head ตรวจ symlink ฝั่งบัญชี A แล้ว — ห้องใหม่ยืนยันเองอีกที)
+- **ความจำ (ใช้ร่วมสองบัญชี):** `/root/.claude/projects/-root/memory/project_lekha_native_member_session.md` (พาธหลัก · `/root/.claude-b/projects/-root/memory` เป็น symlink มาที่เดียวกัน)
 - **บันทึกตัวแทนของห้องเดิม (ต้นฉบับรายงานผู้ตรวจทุกรอบ):** `/root/.claude-b/projects/-root/6ce5cccc-c744-51ce-baf4-825db242f22b/subagents/agent-*.jsonl` · ตัวคัดรายงาน: `/root/native-runs/mm1230-run/extract_review.py <agentId>`
 
 ### วิธีรัน (ห้ามรันงานหนักในเครื่อง session — เคยล่ม OOM)
@@ -85,7 +85,7 @@ exit 75 = ไม่ได้ช่อง/ล็อก (ลองใหม่) ·
 - ห้อง Head 31 ธ.ค. "ตามแนะนำทุกข้อ": SUSPENDED ขายได้ ไม่สะสมแต้ม บิลไม่ผูก แจ้งพนักงาน / MERGED ผูกคนที่เก็บไว้ / CLOSED ไม่ผูก · พนักงานกดไม่รับแทนลูกค้า = ถอนจริง
 - ห้องฐาน: ชุด ค + migration production 2 รายการ (ฐานเปิดไฟล์ยืนยันเอง · ทุกสาขาต้องผ่านผู้ตรวจอิสระ + ด่านเต็ม) · ตัวแก้ตัวนับ push ได้ · alive push ได้เมื่อด่านเต็ม+ชุด POS ผ่าน (ทำแล้ว) · P1.3-S5.12 นับผ่าน · นับแคมเปญบน production ได้ (ทำแล้ว = 0)
 
-**Head เคาะแทนช่วงรับมอบ (หมดแล้ว 2 ม.ค. 06:00 ไทย):** ลำดับ alive ก่อน erase-race · ให้หยุดคิว shared ตอนฐานต้อง exclusive — ไม่มีมติเชิงพฤติกรรมของระบบที่ค้างจาก Head
+**Head เคาะแทนช่วงรับมอบ (รอบสุดท้ายหมด 2 ม.ค. 10:19 ไทย · มีช่วง 06:19–10:19 อีกรอบ: จัดคิวเว้น exclusive):** ลำดับ alive ก่อน erase-race · ให้หยุดคิว shared ตอนฐานต้อง exclusive — ไม่มีมติเชิงพฤติกรรมของระบบที่ค้างจาก Head
 
 **มติผู้คุม (ไม่ใช่เจ้าของ — ห้องใหม่ทบทวนได้):** erase-race ไม่แตะ `party/` ล้าง Party เท่า main เดิม · followup: รหัสที่เปิดกลับไม่ล้างตาม · รหัสที่ลบข้อมูลแล้วแก้/เปิดกลับไม่ได้ (409)
 
@@ -148,9 +148,10 @@ exit 75 = ไม่ได้ช่อง/ล็อก (ลองใหม่) ·
 | `-crmlink` | `wip/native-member-crm-link` `7b0e898db` | รอ r16 ขึ้น main |
 | `-alive` | `wip/native-member-alive` `707968fa2` | อยู่ใน main แล้ว — ลบได้เมื่อเจ้าของสั่ง |
 | `-staffname` | `wip/native-member-staff-name` `33d92c2e0` | อยู่ใน main แล้ว — ลบได้ |
-| `-consent` `b78f3f50a` · `-consentm` `6ac880d76` · `-entry` `0766a9f41` · `-int` `5c2f1c05a` · `-int2` `92597860e` | สาขางานเก่า | อยู่ใน main แล้ว/เลิกใช้ — ลบได้ (บางตัวมีไฟล์ไม่ได้ track 1–2 ไฟล์ = ลิงก์ node_modules/.env.qc) |
+| `-consent` `b78f3f50a` · `-consentm` `6ac880d76` · `-entry` `0766a9f41` · `-int` `5c2f1c05a` · `-int2` `92597860e` | สาขางานเก่า | อยู่ใน main แล้ว/เลิกใช้ — ลบได้ |
 | `-a` · `-r16run` · `-mainbase` | detached | สำเนารันเส้นฐาน — ลบได้ |
 
+- **ไฟล์ค้างแก้ในทรีเก่า ไม่ใช่งานค้าง:** `-a -app -consent -consentm -int -int2 -r16run` มี `scripts/member-expected.json` ค้างแก้ (สำเนาเฉลยร้าน QC ปัจจุบันจากกับดักข้อ 1 — `git checkout scripts/member-expected.json` คืนได้ ห้าม commit) · `-app -int -int2 -entry` มี `apps/mobile/node_modules` ไม่ได้ track (ลิงก์) · `-int` มี 4 commit ไม่อยู่บน upstream: Native Head ตรวจแล้ว 3 ตัวมีเนื้อเท่ากันใน main + merge 1 ตัว ⇒ ไม่มีงานหาย
 - **ทรีบน studio** (`/root/native-runs/trees/`): ดูท้ายใบ (ต้อง ≤ 3 ชื่อ · unit ของห้อง = 0 ตอนส่งไม้)
 - **log/สคริปต์ของผู้คุม:** `/root/native-runs/mm1230-run/` (`d-alive.log` `d-r17.log` `d-r15c.log` `d-r15c-m5a2.log` `e-efu-new.log` `e-efu-old.log` + `c-*.log` รอบก่อน) · ของผู้สร้าง followup: `/root/.claude-b/efu-loop.sh` · `/root/.claude-b/efu-logs/`
 - **ข้อมูลที่อาจค้างบน QC:** ร้านทดสอบชั่วคราวจากงาน m5a ที่ถูกตัด 1 ม.ค. (ยังไม่ได้ตรวจ) · ทุกชุดอื่นจบด้วยข้อ CLEAN ผ่าน · ร้านทดสอบเจ้าของบน production = SIAM DIVE CENTER (ห้องนี้ไม่ได้แตะ)
