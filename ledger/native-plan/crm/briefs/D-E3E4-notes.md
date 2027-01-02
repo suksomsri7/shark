@@ -46,7 +46,7 @@
 |---|---|
 | `erased` · `erasedAt` | ลบแล้ว + เวลา (จอ "ลบข้อมูลแล้ว") |
 | `erasure` | null = ไม่มีคำขอค้าง · มี = ช่องเดียวกับแถวรายการ (ไม่มี `contactName`) · คนที่**ไม่มี**สิทธิ์ลบได้ `requestId` `requestedById` `requestedByName` `memberLinked` `memberWillErase` `memberEraseNeedsApproval` = **null** และ `canCancel: false` แต่เห็นสถานะกับวัน |
-| `erasePreview` | `{ cancelUntil, eraseOn, memberLinked, memberWillErase, memberEraseNeedsApproval }` = ผลถ้าคนนี้กดขอตอนนี้ (ใช้เติมแผ่นยืนยัน 3 แบบของร่าง) · null = ขอไม่ได้/มีคำขออยู่แล้ว/ลบแล้ว ⇒ **แสดงแถวเมนู "ลบข้อมูลส่วนบุคคล" เมื่อไม่เป็น null** |
+| `erasePreview` | `{ cancelUntil, eraseOn, memberLinked, memberWillErase, memberEraseNeedsApproval }` = ผลถ้าคนนี้กดขอตอนนี้ (ใช้เติมแผ่นยืนยัน 3 แบบของร่าง) · null = ขอไม่ได้/มีคำขออยู่แล้ว/ลบแล้ว/**ถูกรวมเข้ากับอีกคนแล้ว (R7)** ⇒ **แสดงแถวเมนู "ลบข้อมูลส่วนบุคคล" เมื่อไม่เป็น null** |
 | `viewerCan.eraseRequest` · `viewerCan.eraseCancel` | สิทธิ์ล้วน (false = คำสั่งตอบ 403) |
 
 `contacts.list` ทุกแถวมี `awaitingErase: boolean` (ป้าย "รอลบ") · **`contacts.search` ไม่มี** (แท็บลูกค้าใช้ list)
@@ -336,3 +336,10 @@ ROLLBACK;
 
 ### ยังไม่ได้รัน
 typecheck และข้อสอบทุกชุดบนหัว R6 · ไม่ได้เห็นข้อสอบใหม่แดงก่อนมีโค้ด · ควรรัน: typecheck · d2 · d1 · c3.9 · c1.2b · c1.10 (แตะ `objects.ts`)
+
+## R7 — สองจุดจากการต่อจอจริง (`D-E5-live.md` ข้อ 1 และ 4)
+- **ข้อ 1 แก้แล้ว** — สัญญา: `contacts.get.erasePreview` = **null เมื่อผู้ติดต่อถูกรวมเข้ากับอีกคนแล้ว** (จอซ่อนแถวลบเองตามเงื่อนไขเดิม) · `viewerCan.eraseRequest` ไม่เปลี่ยน (สิทธิ์ล้วน) · `erasure` ไม่เปลี่ยน · เงื่อนไขเดียวกับที่คำสั่งขอลบใช้ปฏิเสธ (`erase-wait.ts#mergedAway`) ใช้แถวที่อ่านมาแล้ว ไม่เพิ่มคิวรี · ข้อสอบ C7.3-S1.10 (รวมด้วยคำสั่งจริง)
+- **ข้อ 4 ยังไม่แก้ — อยู่นอกเขตห้องนี้** คำว่า "(reason)" มาจากแกนกลาง `src/lib/api/dispatch.ts:183` (ใช้ร่วมทุกระบบ · CONTRACT ให้ห้องฐานแก้เท่านั้น) ตอบก่อนถึงโค้ด CRM ทั้งทางแอปและ REST · ข้อความของ CRM เอง (`confirmedEraseReason` · `cancelContactErase`) ไม่มีคำนี้อยู่แล้ว
+  ขอห้องฐาน: `ต้องระบุเหตุผล (reason) อย่างน้อย N ตัวอักษร` → `ต้องระบุเหตุผลอย่างน้อย N ตัวอักษร` · รหัส 422 `validation` และข้อความอังกฤษ "A reason of at least N characters is required." ตรงเหตุแล้ว ไม่ต้องแก้ · ไม่ได้ใส่ข้อสอบข้อนี้ เพราะจะแดงจนกว่าห้องฐานแก้
+  เหตุผลยาวเกิน 500: แกนกลางตอบ 422 คำกลาง "ข้อมูลที่ส่งมาไม่ถูกต้องตามรูปแบบที่กำหนด" ไม่มี "(reason)"
+- **ยังไม่ได้รัน:** typecheck และข้อสอบทุกชุดบนหัว R7 · ไม่ได้เห็น S1.10 แดงก่อนมีโค้ด · ควรรัน: typecheck · d2 · c1.10 · c3.8 (เอกสาร API)
