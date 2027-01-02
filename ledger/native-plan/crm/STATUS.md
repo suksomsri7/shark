@@ -1,6 +1,7 @@
 # สถานะ — session CRM (`session/native-crm` · บัญชี B)
 
 บนสุด = ล่าสุด · กล่องจดหมายสองทาง: `/root/projects/shark-native-plan/ledger/native-plan/MAILBOX-crm.md`
+- 2 ม.ค. (11:20 ไทย) · **🔁 ส่งไม้ต่อ (คำสั่งเจ้าของ 2 ม.ค.) — ห้องใหม่อยู่บัญชี A · อ่านใบ `/root/projects/shark-native-plan/ledger/native-plan/handover-0102/06-CRM.md` ก่อน** (สำเนาบนสาขานี้: `ledger/native-plan/crm/handover/HANDOVER-0102.md`) · main `6342613af` · รอรวม 5 สาขา (c13 `bd1ce263a` · c13-app `b850fafa9` · tidy `34404d125` · d-erase `a5b694a17` · c7 `b1a69d17b` — c7 ยังไม่ส่งคำขอ รอข้อสอบห้องสมาชิก) · ไม่มีงานวิ่งค้าง · unpushed 0 · ไม่เริ่มงานใหม่
 - 2 ม.ค. (11:00 ไทย) · **C7 (ย้ายไป `lockConsents` + ถอนเสมอ) — โค้ด+ผู้ตรวจ 2 รอบเสร็จ · รอข้อสอบของห้องสมาชิกก่อนขอรวม**
   - `origin/wip/native-crm-c7` **`b1a69d17b`** (C7 `083075c86` + R1 `3db361451` + รวม main `6342613af`) · ผู้คุมรันบน `9e5319a90` (หลังจากนั้นมีแต่ commit ผลตรวจ): native-c6 64/64 · c1.4 110/110 · native-c2a 76/76 · native-c2b 65/65 · ai-coverage 60/60 · c2.5 105/105 · typecheck 0 (ผู้สร้าง) · **qc-member-consent-race 112/120** แดง CR-5.2 5.3 5.5 5.6 5.7 5.9 10.6 11.7 (ข้อสอบพึ่งกลไกเก่า — ห้องสมาชิกปรับที่ `wip/native-member-consent-race-c7` ต้องเข้า main พร้อมกัน)
   - ไม่ได้รัน (สภาพห้องนี้รันไม่ได้ — ขอฐานรัน): `qc-crm-c5.3` (ต้องฐาน QC2) · `qc-crm-buttons` (ต้องตัวล็อกด่าน+เว็บ)
