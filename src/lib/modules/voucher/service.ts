@@ -140,6 +140,8 @@ export type IssueInput = {
   reason?: string | null;
   /** แจ้งลูกค้าทาง LINE ตอนออก (การส่งจริงเป็นงานของ M3.6 — ใบนี้ส่งต่อไปกับ event) */
   notify?: boolean;
+  /** ลายนิ้วมือของแบบที่ผู้สั่งเห็น (`describeTemplate`) — แบบถูกแก้หลังจากนั้น = ไม่ออก */
+  mark?: string | null;
 };
 
 export type IssuedVoucherDto = {
@@ -598,6 +600,25 @@ async function resolveSpec(ctx: VoucherCtx, input: Pick<IssueInput, "templateId"
   throw new VoucherInputError("ยังไม่ได้เลือกแบบของ voucher — เลือกแบบที่ตั้งไว้ หรือกรอกเงื่อนไขเองก่อนออกใบ");
 }
 
+/** ลายนิ้วมือของสิ่งที่ลูกค้าจะได้จากแบบนี้ (ชนิด · มูลค่า · เงื่อนไข · อายุ) — แก้ชื่อแบบไม่นับ */
+const specMark = (s: Omit<VoucherSpec, "name">): string => sha256(stableJson({ templateId: s.templateId, kind: s.kind, value: s.value, config: s.config, validDays: s.validDays }));
+
+/** แบบ voucher ในสายตาของผู้ที่จะส่งมันออกไปทีหลัง (แคมเปญที่ตั้งเวลาไว้) · `mark` ส่งกลับมาที่ `issue` ได้: แบบถูกแก้ไปแล้ว = ไม่ออก · null = ไม่พบแบบนี้ */
+export async function describeTemplate(ctx: VoucherCtx, templateId: string): Promise<{ name: string; worth: string; worthEn: string; mark: string } | null> {
+  const tpl = await prisma.voucherTemplate.findFirst({
+    where: { id: templateId, tenantId: ctx.tenantId, systemId: ctx.systemId },
+    select: { id: true, name: true, kind: true, value: true, config: true, validDays: true },
+  });
+  if (!tpl) return null;
+  const config = configOf(tpl.config), cap = tpl.kind === "PERCENT" && config.maxDiscountSatang !== undefined ? config.maxDiscountSatang : null;
+  return {
+    name: tpl.name,
+    worth: `${adhocLabel(tpl.kind, tpl.value, config)}${cap === null ? "" : ` ไม่เกิน ฿${baht(cap)}`}`,
+    worthEn: tpl.kind === "FIXED" ? `THB ${baht(tpl.value)} off` : tpl.kind === "PERCENT" ? `${tpl.value}% off${cap === null ? "" : `, up to THB ${baht(cap)}`}` : tpl.kind === "FREE_SERVICE" ? "a free service" : "a free item",
+    mark: specMark({ templateId: tpl.id, kind: tpl.kind, value: tpl.value, config, validDays: tpl.validDays }),
+  };
+}
+
 /** กุญแจกันออกซ้ำต่อ (ต้นทาง, งาน, ลูกค้า) — ไม่มี originRef = งานครั้งเดียว (สุ่มกุญแจใหม่ทุกครั้ง) */
 function idempotencyKeyFor(origin: VoucherOrigin, keyRef: Record<string, unknown> | null, customerId: string, salt: string): string {
   const digest = keyRef ? sha256(stableJson(keyRef)).slice(0, 24) : salt;
@@ -767,6 +788,7 @@ export async function issue(ctx: VoucherCtx, actor: MemberActor, input: IssueInp
   }
   const origin = assertOrigin(input.origin);
   const { spec, names } = prepared ?? (await prepareIssue(ctx, actor, { ...input, customerIds, origin }));
+  if (input.mark && specMark(spec) !== input.mark) throw new VoucherInputError("แบบ voucher ถูกแก้หลังตั้งเวลาหรือสั่งส่ง — ตรวจแบบ voucher ก่อนออกให้ลูกค้า");
 
   // §11.6 — กฎอัตโนมัติ (journey) ออกให้คนเดียวกันได้ไม่เกิน N ใบต่อวันไทย (กันวนซ้ำ)
   if (origin === "JOURNEY") {

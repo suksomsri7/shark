@@ -607,9 +607,12 @@ export {
 // ── REST ชุดสาม (M3.10) — ช่องเสียบแคมเปญของ REST ระบบสมาชิก ──
 // composition root `src/lib/member-api-ports.ts` เสียบตัวจริงของ marketing เข้ามาที่นี่
 // (โมดูลสมาชิกไม่ import marketing — F2 อนุญาตทิศเดียว marketing→member)
-export { campaignOwner, registerMemberCampaignPort } from "./api/campaign-port";
+export { CAMPAIGN_LEASE_MS, campaignOwner, campaignSending, registerMemberCampaignPort } from "./api/campaign-port";
+export { memberActorForKey } from "./api/actor";
 export { knownCouponCode, UNKNOWN_COUPON_TH } from "./api/campaign-coupon";
-export type { CampaignPortCtx, CampaignPortInput, CampaignTestInput, MemberCampaignPort } from "./api/campaign-port";
+export { audienceChange, AudienceError, audienceProblem, audienceWhere, campaignMessage, frozenAudience, isFirstGen, ONE_AUDIENCE_TH, sentFields, takesOver, twoAudiences, UNREADABLE_TH, voucherMark } from "./api/campaign-audience";
+export { audienceView } from "./api/card-audience";
+export type { CampaignPortCtx, CampaignPortInput, CampaignSendInput, CampaignTestInput, MemberCampaignPort } from "./api/campaign-port";
 
 // ── แอปพนักงาน (M3.11 · ภาพ 28) — จอสมาชิก 3 จอของ SHARK HUB ผ่าน `/api/mobile/member/*` ──
 // route ของแอปเรียกชุดนี้เท่านั้น (ไม่แตะ prisma/ตารางของโมดูล) · ทุกตัวรับ actor ของพนักงานคนนั้น
