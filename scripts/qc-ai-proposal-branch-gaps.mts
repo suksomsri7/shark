@@ -2390,8 +2390,8 @@ try {
       // ตัวเก็บตกรายชั่วโมง: ใบขายที่ค้างโดยไม่มีบันทึกผล → ตัดสินจากบิลจริง
       const { settleStuckImmediate } = await import("@/lib/ai/immediate-outcome");
       const stuck = async (kind: string, minutes: number) => { const k = cart(SA, 92500, {}); const p0 = await props.createProposal({ tenantId: tid }, { conversationId: await convOf(own), kind: kind as Kind, summary: "ข้อสอบค้าง", payload: { ...k.a, unitId: SA.id } }); await prisma.aiProposal.update({ where: { id: p0.id }, data: { status: "EXECUTED", executedAt: new Date(Date.now() - minutes * 60_000) } }); return p0.id; };
-      await prisma.aiProposal.update({ where: { id: oM.pid }, data: { executedAt: new Date(Date.now() - 10 * 60_000) } });
-      const [noBill, fresh, notSale] = [await stuck("pos_create_sale", 10), await stuck("pos_create_sale", 1), await stuck("kanban_create_board", 10)];
+      await prisma.aiProposal.update({ where: { id: oM.pid }, data: { executedAt: new Date(Date.now() - 20 * 60_000) } });
+      const [noBill, fresh, notSale] = [await stuck("pos_create_sale", 20), await stuck("pos_create_sale", 10), await stuck("kanban_create_board", 20)];
       await settleStuckImmediate(new Date());
       const [rM, rNo, rFresh, rOther] = [await rowOf(oM.pid), await rowOf(noBill), await rowOf(fresh), await rowOf(notSale)];
       chk("AIGAP2-18.35", "เก็บตก: ใบค้างที่มีบิลจริง = สำเร็จพร้อมเลขที่ใบเสร็จ · ไม่มีบิล = FAILED บอกว่าไม่ได้เปิดบิล · [คุม] ใบที่เพิ่งกด และงานชนิดอื่น ไม่ถูกแตะ", rM.status === "EXECUTED" && (rM.resultNote ?? "").includes(String((await prisma.posSale.findFirst({ where: { tenantId: tid, sourceId: oM.pid }, select: { receiptNo: true } }))?.receiptNo)) && rNo.status === "FAILED" && (rNo.resultNote ?? "").includes("ไม่ได้เปิดบิล") && [rFresh, rOther].every((x) => x.status === "EXECUTED" && x.resultNote === null), [rM, rNo, rFresh, rOther]);
