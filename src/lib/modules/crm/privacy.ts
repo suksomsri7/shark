@@ -1358,23 +1358,34 @@ export async function onContactErased(evt: { tenantId: string; payload: unknown 
 }
 
 /**
+ * ช่องที่ร้านถือว่าอ่อนไหว = ช่องติดธงเอง **หรือ** อยู่ในส่วนที่ติดธง (รวมช่องที่เก็บถาวรแล้ว) — นิยามเดียวกับที่จอใช้ปิดค่า
+ * (`member/fields.ts#dropSensitiveValues` · facade ของสมาชิกไม่มีตัวถามแบบทั้งร้าน จึงเขียนซ้ำที่นี่ — หนี้ใน D-E3E4-notes.md หัวข้อ R3)
+ */
+async function sensitiveFieldIds(tenantId: string): Promise<string[]> {
+  const sections = (await prisma.memberSection.findMany({ where: { tenantId, sensitive: true }, select: { id: true } })).map((x) => x.id);
+  return (await prisma.memberField.findMany({ where: { tenantId, OR: [{ sensitive: true }, { sectionId: { in: sections } }] }, select: { id: true } })).map((f) => f.id);
+}
+
+/**
  * ค่าอ่อนไหว (+ไฟล์ของช่องนั้น +ประวัติค่า) ในระเบียนกำหนดเองที่แม่เป็นสมาชิกซึ่ง **ถูกลบจริงแล้ว** — ทุกระบบ CRM ของร้าน (มติ 2 ม.ค. รอบ 4)
+ * 🔴 คนที่เคยถูกรวมแล้วร้านเปิดกลับ (มี `mergedIntoId` แต่ ACTIVE/SUSPENDED) = ลูกค้าที่ยังใช้งาน: ไม่ลบ และไม่เดินต่อจากเขา ·
+ *   ไม่ใช้เงื่อนไข "ต้องเป็น MERGED" เพราะคนกลางสายที่ถูกลบไปก่อนเป็น CLOSED
  * ค้นด้วยรหัสสมาชิก (รวมคนที่ถูกรวมเข้ามาในเขา) ไม่ใช่ Party ⇒ สมาชิกอื่นที่ใช้ Party ร่วมไม่ถูกแตะ · ไม่ขึ้นกับว่ามีผู้ติดต่อ CRM หรือผู้ติดต่อถูกลบไปก่อนแล้วไหม
  * ทำซ้ำ/พร้อมกันได้ · ไฟล์: ลบวัตถุก่อนแล้วค่อยลบแถวค่า (แถวคือที่จำรหัสไฟล์) ⇒ ที่เก็บล้ม = แถวยังอยู่ โยนให้ event ส่งใหม่แล้วทำต่อได้
  */
 async function eraseMemberRecords(tenantId: string, customerId: string, deps?: PrivacyDeps | null): Promise<void> {
   const members = [customerId];
   for (let frontier = [customerId], depth = 0; frontier.length && depth < CHAIN_DEPTH_MAX; depth += 1) {
-    frontier = (await prisma.customer.findMany({ where: { tenantId, mergedIntoId: { in: frontier } }, select: { id: true } })).map((m) => m.id).filter((x) => !members.includes(x));
+    frontier = (await prisma.customer.findMany({ where: { tenantId, mergedIntoId: { in: frontier }, status: { notIn: ["ACTIVE", "SUSPENDED"] } }, select: { id: true } })).map((m) => m.id).filter((x) => !members.includes(x));
     members.push(...frontier);
   }
   const ids = (await prisma.customRecord.findMany({ where: { tenantId, parentType: "CUSTOMER", parentId: { in: members } }, select: { id: true } })).map((r) => r.id);
   if (!ids.length) return;
-  const sens = { tenantId, recordId: { in: ids }, field: { sensitive: true } };
+  const secret = await sensitiveFieldIds(tenantId);
+  if (!secret.length) return;
+  const sens = { tenantId, recordId: { in: ids }, fieldId: { in: secret } };
   let values = (await prisma.customRecordValue.deleteMany({ where: { ...sens, valueFileId: null } })).count;
-  const past = await prisma.customRecordValueHistory.findMany({ where: { tenantId, recordId: { in: ids } }, distinct: ["fieldId"], select: { fieldId: true } });
-  const secret = past.length ? (await prisma.memberField.findMany({ where: { tenantId, id: { in: past.map((h) => h.fieldId) }, sensitive: true }, select: { id: true } })).map((f) => f.id) : [];
-  if (secret.length) values += (await prisma.customRecordValueHistory.deleteMany({ where: { tenantId, recordId: { in: ids }, fieldId: { in: secret } } })).count;
+  values += (await prisma.customRecordValueHistory.deleteMany({ where: sens })).count;
   let files = 0;
   let failed = 0;
   const d = storeDeps(deps);
