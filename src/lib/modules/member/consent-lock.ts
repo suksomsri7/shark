@@ -3,15 +3,16 @@
 // 🔴 ทุกจุดที่เขียน `MemberConsent` ของลูกค้าที่มีอยู่แล้ว ต้องถือคิวนี้ **ก่อนอ่าน** ค่าที่ใช้ตัดสิน (setConsent · รวมสมาชิก · ลบข้อมูล)
 //    ใช้ advisory lock ไม่ใช่ล็อกแถว: ช่องทางที่ยังไม่เคยถามไม่มีแถวให้ล็อก และจองแถวเปล่าไว้ = ลูกค้าที่ไม่เคยถูกถามกลายเป็น "ไม่ยินยอม"
 //    สมัครใหม่/นำเข้าไม่ต้องถือ — เขียนในธุรกรรมเดียวกับที่สร้างลูกค้า ยังไม่มีใครเห็นรหัสนี้
-// 🔴 ลำดับล็อกทั้งโซน: คิวตราสะสม (รวมสมาชิก) → คิวนี้ (หลายคน = เรียงรหัส) → แถวข้อมูล
+// 🔴 ลำดับล็อกทั้งโซน: ผู้ถือของจากบิล (`alive.ts` — คำสั่งแรกของธุรกรรมเสมอ: รวมสมาชิก · ให้/ย้อนของของบิล) → คิวตราสะสม (รวมสมาชิก · ประทับตรา) → คิวนี้ (หลายคน = เรียงรหัส) → แถวข้อมูล
 //    ใต้คิวนี้ แถว Customer กับ MemberConsent สลับลำดับกันได้ (`setConsent` เริ่มที่ความยินยอม · ลบข้อมูล/ฟอร์มแก้ข้อมูลเริ่มที่ลูกค้า) เพราะทุกทางที่แตะสองตารางถือคิวก่อน
 //    ยกเว้น CRM ที่จองแถว MemberConsent ก่อนคิว — ไขว้กันได้ ทั้งสองฝั่งทำใหม่เอง (`retryTxConflict`)
-//    บิลไม่ถือคิว (แถวลูก → แถว Customer) ⇒ จะเขียนข้อมูลลูกค้าต้อง `lockWritable`/`lockCustomer` ครั้งเดียวก่อนเขียนอะไร ห้ามยกระดับทีหลัง
+//    บิลไม่ถือคิวนี้ (ผู้ถือ → แถวลูก → แถว Customer) ⇒ จะเขียนข้อมูลลูกค้าต้อง `lockWritable`/`lockCustomer` ครั้งเดียวก่อนเขียนอะไร ห้ามยกระดับทีหลัง
 //    ทางที่แตะแถว Customer แถวเดียวไม่ต้องถือคิว
 //    ธุรกรรมต้องเป็น READ COMMITTED (ค่าเริ่มต้น) — ระดับสูงกว่านับจากภาพก่อนได้ล็อก
 // ไฟล์ปลายทาง: ไม่ import ไฟล์ข้อมูลของโมดูล (privacy/profile/service ใช้ร่วมได้โดยไม่เกิดวงโหลด)
 
 import type { Customer, Prisma } from "@prisma/client";
+import { ERASED_MEMBER_NAME } from "@/lib/modules/party";
 import { MemberConflictError } from "./errors";
 
 type Tx = Prisma.TransactionClient;
@@ -20,7 +21,7 @@ type Tx = Prisma.TransactionClient;
 export const LEGACY_CONSENT_CHANNELS: readonly string[] = ["LINE", "EMAIL", "SMS"];
 
 /** ชื่อบนแถวลูกค้าที่ลบข้อมูลส่วนบุคคลแล้ว (คู่กับสถานะ CLOSED) */
-export const ERASED_NAME = "ลูกค้าที่ถูกลบ";
+export const ERASED_NAME = ERASED_MEMBER_NAME; // ค่าจริงอยู่ของกลาง — ตัวนับผู้ถือ Party ใช้แยกแถวที่ลบแล้ว
 type LiveMark = Pick<Customer, "name" | "status">;
 export const isErased = (c: LiveMark): boolean => c.name === ERASED_NAME && c.status === "CLOSED";
 

@@ -38,6 +38,9 @@ export { MemberNotFoundError, MemberForbiddenError, MemberInputError, MemberConf
 export { MEMBER_LIMITS, memberLimitError } from "./limits";
 // CRM C5.5 ▸ H55-2 r1b: กฎอัตโนมัติ CRM ถาม "ผู้ตั้งกฎให้แต้ม/voucher นี้ได้ทันทีด้วยมือไหม" (ตัวตัดสินของแต้ม/voucher เอง) ◂
 export { manualGrantVerdict } from "./grant-verdict";
+// บิลผูกกับสมาชิกคนไหนได้จริง (ถูกรวม = ตามสาย · ระงับ/ปิด = ไม่ผูก) — POS ใช้ `memberForBill` · สะพานขายใช้ตัวที่เหลือ
+export type { MemberForBill, BillMember, BillMemberReason } from "./alive";
+export { memberForBill, withBillMember, lockBillMember, assertBillMemberStill, billMemberWhy } from "./alive";
 export type { ManualGrant, ManualGrantVerdict } from "./grant-verdict";
 
 // ── ระบบสมาชิก v2 (M1.4) ──
