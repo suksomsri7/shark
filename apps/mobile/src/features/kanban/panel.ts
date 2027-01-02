@@ -6,16 +6,16 @@ export const PANEL_MIN = 400;
 export const PANEL_MAX = 600;
 /** ข้างซ้ายต้องเหลือให้เห็นคอลัมน์เต็มหนึ่งคอลัมน์ (20 + 262 + 12) */
 export const LIST_MIN = 294;
-/** หน้าแรกแบบรายการ: กว้างกว่านี้อ่านยาก */
+/** รายการ: กว้างกว่านี้อ่านยาก */
 export const LIST_MAX = 720;
 
 export function panelWidth(area: number): number {
   return Math.min(Math.max(PANEL_MIN, Math.min(PANEL_MAX, Math.round(area / 2))), Math.max(0, area - LIST_MIN));
 }
 
-/** คอลัมน์รายการของหน้าแรก: กลางที่ว่างที่เหลือจากแผง */
-export function listBox(area: number, cover: number): { left: number; width: number } {
-  const free = Math.max(0, area - cover);
+/** คอลัมน์กลางที่ว่างกว้าง `room` กว้างพออ่าน */
+export function listBox(room: number): { left: number; width: number } {
+  const free = Math.max(0, room);
   const width = Math.min(LIST_MAX, free);
   return { left: Math.round((free - width) / 2), width };
 }

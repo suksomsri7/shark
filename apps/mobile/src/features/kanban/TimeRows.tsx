@@ -2,7 +2,6 @@
 //   แท่ง = View ธรรมดา ไม่ลาก (มติในแบบ: รายการช่วงวัน ไม่ใช่ Gantt)
 import { memo, useCallback, useState, type ReactElement } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { addMonths, monthYear, shortDate, ymOf } from "@/src/lib/cal-date";
@@ -76,7 +75,7 @@ export function Ticks({ win, today }: { win: TimeWin; today: string }) {
   );
 }
 
-export function TimeRows({ lines, col: [box, glide], openId, bottom, refreshing, onRefresh, onPress, footer, empty }: { lines: TimeLine[]; col: ReturnType<typeof useListCol>; openId: string | null; bottom: number; refreshing: boolean; onRefresh: () => void; onPress: (b: TimeBar) => void; footer?: ReactElement | null; empty: ReactElement }) {
+export function TimeRows({ lines, col, openId, bottom, refreshing, onRefresh, onPress, footer, empty }: { lines: TimeLine[]; col: ReturnType<typeof useListCol>; openId: string | null; bottom: number; refreshing: boolean; onRefresh: () => void; onPress: (b: TimeBar) => void; footer?: ReactElement | null; empty: ReactElement }) {
   const { c } = useTheme();
   const render = useCallback(
     ({ item: x }: { item: TimeLine }) =>
@@ -90,9 +89,9 @@ export function TimeRows({ lines, col: [box, glide], openId, bottom, refreshing,
     [openId, onPress],
   );
   return (
-    <Animated.View style={[styles.fill, glide]}>
-      <FlatList testID="kanban.timeline.list" data={lines} keyExtractor={(x) => x.key} renderItem={render} ListFooterComponent={lines.length ? footer : null} ListEmptyComponent={empty} contentContainerStyle={[styles.page, box, { paddingBottom: bottom }]} initialNumToRender={12} windowSize={9} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.textMuted} />} />
-    </Animated.View>
+    <View style={styles.fill}>
+      <FlatList testID="kanban.timeline.list" data={lines} keyExtractor={(x) => x.key} renderItem={render} ListFooterComponent={lines.length ? footer : null} ListEmptyComponent={empty} contentContainerStyle={[styles.page, col, { paddingBottom: bottom }]} initialNumToRender={12} windowSize={9} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.textMuted} />} />
+    </View>
   );
 }
 

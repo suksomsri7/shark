@@ -59,16 +59,18 @@ export function useCardPanel<T>(): CardPanelCtl<T> {
   return { item: s.item, open, area, width, cover: open ? width : 0, tail: wide && s.item ? width : 0, progress, show, close };
 }
 
-/** รายการของจอที่มีแผงข้าง (หน้าแรก · ค้นหา · คลัง): กลางจอ กว้างพออ่าน · แผงเปิด = เลื่อนไปชิดซ้ายพร้อมกัน (ความกว้างเปลี่ยนครั้งเดียว ที่ขยับทุกเฟรมมีแค่ transform)
- *  ใส่กับ Animated.View เท่านั้น · จอแคบ: คง glide ไว้ด้วยระยะ 0 — ถอดสไตล์ออกเฉย ๆ Reanimated ไม่ล้าง transform ที่ค้าง (รายการเยื้องซ้าย) */
-export function useListCol({ area, width, cover, progress }: Pick<CardPanelCtl<unknown>, "area" | "width" | "cover" | "progress">) {
-  const wide = useWideScreen();
-  const rest = listBox(area, 0);
-  const shift = wide ? listBox(area, width).left - rest.left : 0;
-  const glide = useAnimatedStyle(() => ({ transform: [{ translateX: progress.value * shift }] }));
-  const box: { marginLeft: number; width: number } | null = wide ? { marginLeft: rest.left, width: listBox(area, cover).width } : null;
-  const out: [typeof box, typeof glide] = [box, glide];
-  return out;
+type Col = { marginLeft: number; width: number } | null;
+const colIn = (room: number): Col => {
+  const { left, width } = listBox(room);
+  return { marginLeft: left, width };
+};
+/** คอลัมน์ของรายการ/ปฏิทิน/เส้นเวลาบนแท็บเล็ต: กลางจอ · อยู่ที่เดิมขนาดเดิมเสมอ แผงการ์ดเลื่อนทับด้านบน (มติเจ้าของ 2 ม.ค. 2570) · โทรศัพท์ = เต็มจอ */
+export function useListCol({ area }: Pick<CardPanelCtl<unknown>, "area">): Col {
+  return useWideScreen() ? colIn(area) : null;
+}
+/** คอลัมน์ของแถบแจ้งผล/ย้อนกลับ: แผงเปิดอยู่ = กลางส่วนที่ยังเห็น ปุ่มย้อนกลับต้องไม่จมใต้แผง (เหมือนจอบอร์ด) */
+export function useBarCol({ area, cover }: Pick<CardPanelCtl<unknown>, "area" | "cover">): Col {
+  return useWideScreen() ? colIn(area - cover) : null;
 }
 
 /** วางเป็นพี่น้องตัวสุดท้ายในเนื้อของ AiryScreen (แท็บเล็ตเท่านั้น) */

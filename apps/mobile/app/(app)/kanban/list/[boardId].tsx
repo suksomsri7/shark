@@ -3,7 +3,6 @@
 //   แตะ = เปิดการ์ด (แท็บเล็ต = แผงเลื่อนจากขวา) · กดค้าง หรือเมนู ⋯ = เลือกหลายงาน แล้ว ย้าย / มอบหมาย / ติดป้าย / ตั้งวัน / ทำเสร็จ / เก็บ พร้อมย้อนกลับ (ครั้งละไม่เกิน data.maxMany)
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -15,7 +14,7 @@ import { assignees, kbErrorText, kbLoadFail } from "@/src/features/kanban/api";
 import { configOf, GAP_KEY, mayEditView, narrowWords, NO_NARROW, ViewClashError, ViewGoneError, webDiffers } from "@/src/features/kanban/boardViews";
 import { useCardTemplates } from "@/src/features/kanban/cardTemplates";
 import { CardBody } from "@/src/features/kanban/CardBody";
-import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
+import { CardPanel, useBarCol, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets, Choice, H2 } from "@/src/features/kanban/cardSheets";
 import type { Person } from "@/src/features/kanban/cardStore";
 import { Empty } from "@/src/features/kanban/HomeBody";
@@ -77,6 +76,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   const panel = useCardPanel<string>();
   const open = panel.item;
   const col = useListCol(panel);
+  const barCol = useBarCol(panel);
   const card = useCard({ cardId: wide ? open : null, sys: b.systemId, tenantId });
   useLekaaFabHidden(true);
   useLateFails(tenantId, b.warn);
@@ -234,7 +234,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
 
   const pane = (
     <>
-      <Animated.View style={col}>
+      <View style={col}>
         {active ? (
           <KbTopBar
             screen="list.pick"
@@ -289,13 +289,13 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
             ) : null}
           </>
         )}
-      </Animated.View>
+      </View>
       {!data ? (
         <View style={styles.state}>{b.error ? <KbLoadError testID="kanban.list.load-error" fail={b.error} onRetry={() => void load()} /> : <Loading testID="kanban.list.loading" />}</View>
       ) : gone ? (
-        <Animated.View style={[styles.root, col]}>
+        <View style={[styles.root, col]}>
           <ShelvedNote board={{ id: boardId, name: data.name, systemId: b.systemId ?? "" }} restore={gone.restore} ctl={shelf} onRefresh={() => load()} />
-        </Animated.View>
+        </View>
       ) : only === null ? (
         <View style={styles.state}>{filterError ? <KbLoadError testID="kanban.list.filter-error" fail={kbLoadFail(filterError)} onRetry={filterAgain} /> : <Loading testID="kanban.list.filtering" />}</View>
       ) : (
@@ -317,11 +317,11 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
       )}
       {fab ? <AddFab testID="kanban.list.add" label={t("addCard")} onPress={() => setAddTo((columns.find((x) => !x.isDoneColumn) ?? columns[0]!).id)} /> : null}
       {showBar ? <PickBar title={t("withPicked", { n: ids.length })} note={tooMany ? t("overMany", { n: max, left: ids.length - max }) : null} rows={tooMany ? [] : actions.map((a) => ({ id: a, title: t(ACTS[a]), go: a !== "done" && a !== "drop", press: () => act(a) }))} onHeight={setBarH} /> : null}
-      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
+      <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
         <ShelfBars ctl={shelf} bottom={fab ? TOAST_BOTTOM : gone ? SHELVED_BAR : CTA_BOTTOM} onOpen={() => {}}>
           <UndoBar stacked screen="list" bar={active ? null : b.bar} canUndo={!gone} onUndo={b.undo} onClose={b.closeBar} wide={false} bottom={0} />
         </ShelfBars>
-      </Animated.View>
+      </View>
     </>
   );
   const close = () => setSheet(null);

@@ -2,7 +2,6 @@
 //   ตารางวันอยู่ใน DayGrid.tsx
 import type { ReactElement, ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { Icon, Loading } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
@@ -99,7 +98,7 @@ export function CalPane({ ctl, col, openId, chips, under, bottom, onPress }: { c
   );
   return (
     <>
-      <Animated.View style={col}>
+      <View style={col}>
         <View style={styles.tabs}>
           <KbTabs
             testID="kanban.calendar.mode"
@@ -115,7 +114,7 @@ export function CalPane({ ctl, col, openId, chips, under, bottom, onPress }: { c
         <View style={styles.pad}>
           <SpanNav screen="calendar" title={ctl.title} prev={t(month ? "prevMonth" : "weekPrev")} next={t(month ? "nextMonth" : "weekNext")} onShift={ctl.shift} onToday={ctl.goToday} />
         </View>
-      </Animated.View>
+      </View>
       <ListRows
         screen="calendar"
         lines={ctl.lines}

@@ -1,7 +1,6 @@
 // ชิ้นส่วนที่ปฏิทินกับไทม์ไลน์ใช้ร่วมกัน (K7d): ชิปตัวกรองคน · แถวในแผ่นตัวเลือก · แผ่นเลือกคน · โครงจอ (หัวจอ + เนื้อ + แถบ + แผงการ์ดของแท็บเล็ต)
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { Stack } from "expo-router";
 import { AiryScreen, Icon } from "@/src/components/airy";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
@@ -11,7 +10,7 @@ import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import { CardBody } from "./CardBody";
-import { CardPanel, type CardPanelCtl, type useListCol } from "./CardPanel";
+import { CardPanel, useBarCol, type CardPanelCtl, type useListCol } from "./CardPanel";
 import { CardSheets } from "./cardSheets";
 import type { Who } from "./calView";
 import { Blocked } from "./frame";
@@ -54,30 +53,31 @@ export function PlanFrame({ screen, title, sys, onBack, onMenu, blocked, tenantI
   const t = useKbT();
   const w = WORDS[screen];
   const open = panel.item;
+  const barCol = useBarCol(panel);
   const shelf = useShelf({ tenantId, sys, list: false }); // บอร์ดถูกเก็บขณะเปิดอยู่: กู้จากที่นี่ได้
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !panel.open }} />
       <AiryScreen testID={`kanban.${screen}`} topBar={wide ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
-        <Animated.View style={col}>
+        <View style={col}>
           <KbTopBar screen={screen} title={title} wide={wide} onBack={onBack} right={onMenu && !blocked && !shelved ? <PlainIconBtn testID={`kanban.${screen}.menu`} icon="more-horizontal" label={t(w.menu)} onPress={onMenu} /> : undefined} />
-        </Animated.View>
+        </View>
         {blocked ? (
           <Blocked screen={screen} sys={sys} why={blocked} no={w.no} missing={w.missing} />
         ) : shelved ? (
-          <Animated.View style={[styles.root, col]}>
+          <View style={[styles.root, col]}>
             <ShelvedNote {...shelved} ctl={shelf} />
-          </Animated.View>
+          </View>
         ) : (
           children
         )}
-        <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
+        <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
           {/* ผลล้มอยู่เหนือผลสำเร็จ ไม่ทับกัน */}
           <ShelfBars ctl={shelf} bottom={shelved ? SHELVED_BAR : CTA_BOTTOM} onOpen={() => {}}>
             <UndoBar stacked screen={screen} bar={plan.fail && { id: 0, text: plan.fail.text, bad: true, ...(plan.fail.again ? { undo: true, again: true } : {}) }} canUndo={!shelved} onUndo={plan.retryFail} onClose={plan.closeFail} wide={false} bottom={0} />
             <UndoBar stacked screen={screen} bar={plan.bar} canUndo={!shelved} onUndo={plan.undo} onClose={plan.closeBar} wide={false} bottom={0} />
           </ShelfBars>
-        </Animated.View>
+        </View>
         {wide && open ? (
           <CardPanel ctl={panel}>
             <CardBody key={open} ctl={card} wide onClose={panel.close} />

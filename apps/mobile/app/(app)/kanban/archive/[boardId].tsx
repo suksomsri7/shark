@@ -2,7 +2,6 @@
 //   params: boardId · sys · แตะแถว = เปิดการ์ด (อ่านอย่างเดียว · แท็บเล็ต = แผงเลื่อนจากขวา) · กู้คืน = แถวหายทันที ล้มแล้วกลับมา (archiveStore.ts)
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -13,7 +12,7 @@ import { archiveApi, kbErrorText, kbLoadFail, newKey } from "@/src/features/kanb
 import { ArchiveStore, type ArchNotice } from "@/src/features/kanban/archiveStore";
 import { emitRestored, onChanged } from "@/src/features/kanban/bus";
 import { CardBody } from "@/src/features/kanban/CardBody";
-import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
+import { CardPanel, useBarCol, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
 import { whenText } from "@/src/features/kanban/due";
 import { Empty, List } from "@/src/features/kanban/HomeBody";
@@ -75,6 +74,7 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
   const panel = useCardPanel<string>(); // การ์ดในแผงขวา (แท็บเล็ต)
   const open = panel.item;
   const col = useListCol(panel);
+  const barCol = useBarCol(panel);
   const [bar, setBar] = useState<Bar | null>(null);
   const card = useCard({ cardId: wide ? open : null, sys, tenantId });
   const tRef = useRef(t);
@@ -168,7 +168,7 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
 
   const pane = (
     <>
-      <Animated.View style={col}>
+      <View style={col}>
         <KbTopBar screen="archive" title={t("archiveBox")} wide={wide} onBack={back} />
         <View style={styles.tabs}>
           <KbTabs
@@ -192,9 +192,9 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
             }}
           />
         </View>
-      </Animated.View>
+      </View>
       <ScrollView testID="kanban.archive.list" style={styles.root} contentContainerStyle={styles.grow} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={c.textMuted} />}>
-        <Animated.View style={[styles.page, col]}>
+        <View style={[styles.page, col]}>
           {data.error !== null ? (
             <KbLoadError testID="kanban.archive.error" fail={kbLoadFail(data.error)} onRetry={() => void store.load()} />
           ) : !list ? (
@@ -208,11 +208,11 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
                 : rows!.columns.map((x, i) => row(x.id, i, list.length, x.name, line(x.at, t("cards", { n: x.cards })), can.columns, () => store.restoreColumn(x.id)))}
             </List>
           )}
-        </Animated.View>
+        </View>
       </ScrollView>
-      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
+      <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
         <UndoBar screen="archive" bar={bar} canUndo={false} onUndo={() => {}} onClose={() => setBar(null)} wide={false} bottom={CTA_BOTTOM} />
-      </Animated.View>
+      </View>
     </>
   );
   return (

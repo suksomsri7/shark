@@ -3,7 +3,6 @@
 //   "บันทึกมุมมองนี้" ขึ้นเมื่อมีตัวกรองที่ยังไม่ได้บันทึก — ไม่มีตัวกรอง = ไม่มีอะไรให้บันทึก
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -13,7 +12,7 @@ import { Text } from "@/src/components/ui/text";
 import { kanbanSystems, kbErrorText, kbLoadFail, newKey, readOverview, viewsApi } from "@/src/features/kanban/api";
 import { NameStep } from "@/src/features/kanban/boardSheets";
 import { CardBody } from "@/src/features/kanban/CardBody";
-import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
+import { CardPanel, useBarCol, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets, Choice, H2 } from "@/src/features/kanban/cardSheets";
 import { Empty, Sec } from "@/src/features/kanban/HomeBody";
 import { ListRows } from "@/src/features/kanban/ListRows";
@@ -76,6 +75,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
   const panel = useCardPanel<{ id: string; sys: string }>();
   const open = panel.item;
   const col = useListCol(panel);
+  const barCol = useBarCol(panel);
   const card = useCard({ cardId: wide ? (open?.id ?? null) : null, sys: open?.sys ?? null, tenantId });
   const systems = useRef<{ id: string }[] | null>(null);
   /** บอร์ดที่เห็นได้ต่อระบบ (เลือกบอร์ดแล้วคำตอบมีแค่ระบบนั้น ตัวเลือกอื่นต้องไม่หาย) */
@@ -164,7 +164,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
 
   const pane = (
     <>
-      <Animated.View style={col}>
+      <View style={col}>
         <KbTopBar screen="overview" title={t("overviewTitle")} wide={wide} onBack={back} right={<PlainIconBtn testID="kanban.overview.filter" icon="filter-lines" label={t("filter")} onPress={() => setSheet("filter")} />} />
         {views?.length ? (
           <View style={styles.views}>
@@ -185,7 +185,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
             ))}
           </View>
         ) : null}
-      </Animated.View>
+      </View>
       {!result ? (
         <View style={styles.state}>{st.error !== null ? <KbLoadError testID="kanban.overview.error" fail={kbLoadFail(st.error)} onRetry={() => look.ask(f)} /> : <Loading testID="kanban.overview.loading" />}</View>
       ) : (
@@ -212,7 +212,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
           empty={result.gone ? <Empty testID="kanban.overview.gone" icon="grid" title={t("boardGone")} sub={t("boardGoneSub")} /> : <Empty testID="kanban.overview.empty" title={t("overviewClear")} sub={t("overviewClearSub")} />}
         />
       )}
-      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
+      <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
         {canSave && !bar && saveAt ? (
           <View style={styles.save}>
             <CtaButton quiet testID="kanban.overview.save" label={t("saveView")} onPress={() => setSheet("name")} />
@@ -230,7 +230,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
           wide={false}
           bottom={CTA_BOTTOM}
         />
-      </Animated.View>
+      </View>
     </>
   );
   const sys = open?.sys ?? only ?? systems.current?.[0]?.id;

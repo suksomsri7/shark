@@ -1,9 +1,8 @@
 // รายการยาวแบบมีหัวกลุ่ม (.sec + .list .row ใน kb.css) — ใช้สองจอ: รายการของบอร์ด · ภาพรวมทุกบอร์ด
 //   FlatList วาดเฉพาะที่เห็น (คอลัมน์จริงมี 300+ ใบ) ⇒ กรอบมนของกลุ่มวาดที่แถวแรก/แถวท้าย ไม่ใช่กล่องครอบ และไม่มีเงา (เงาต่อแถวซ้อนกันเป็นเส้น)
-//   แท็บเล็ต: ตัวเลื่อนเต็มพื้นที่ เนื้อหาอยู่กลางจอ แล้วเลื่อนทั้งก้อนไปชิดซ้ายพร้อมแผงการ์ด (สูตรเดียวกับ useListCol)
+//   แท็บเล็ต: ตัวเลื่อนเต็มพื้นที่ เนื้อหาอยู่กลางจอตาม useListCol (แผงการ์ดเปิดก็ไม่ขยับ)
 import { memo, useCallback, useRef, type ReactElement } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { Tick } from "./CardBody";
@@ -73,7 +72,7 @@ export type ListRowsProps = {
   empty: ReactElement;
 };
 
-export function ListRows({ screen, lines, col: [box, glide], openId, picked, bottom, refreshing, onRefresh, onPress, onHold, header, footer, cover = 0, empty }: ListRowsProps) {
+export function ListRows({ screen, lines, col, openId, picked, bottom, refreshing, onRefresh, onPress, onHold, header, footer, cover = 0, empty }: ListRowsProps) {
   const { c } = useTheme();
   const { height } = useWindowDimensions();
   const ref = useRef<FlatList<Line>>(null);
@@ -100,7 +99,7 @@ export function ListRows({ screen, lines, col: [box, glide], openId, picked, bot
     [screen, openId, picked, onPress, onHold, hold],
   );
   return (
-    <Animated.View style={[styles.fill, glide]}>
+    <View style={styles.fill}>
       <FlatList
         ref={ref}
         onScrollToIndexFailed={() => {}}
@@ -111,7 +110,7 @@ export function ListRows({ screen, lines, col: [box, glide], openId, picked, bot
         ListHeaderComponent={header}
         ListFooterComponent={lines.length ? footer : null}
         ListEmptyComponent={empty}
-        contentContainerStyle={[styles.page, box, { paddingBottom: bottom }]}
+        contentContainerStyle={[styles.page, col, { paddingBottom: bottom }]}
         initialNumToRender={16}
         maxToRenderPerBatch={16}
         windowSize={9}
@@ -119,7 +118,7 @@ export function ListRows({ screen, lines, col: [box, glide], openId, picked, bot
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.textMuted} />}
       />
-    </Animated.View>
+    </View>
   );
 }
 

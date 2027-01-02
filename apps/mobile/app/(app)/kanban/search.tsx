@@ -4,7 +4,6 @@
 //   แตะผล: โทรศัพท์ = จอการ์ด · แท็บเล็ต = แผงเลื่อนจากขวา · ไม่มี "บันทึกตัวกรอง" (ยังไม่ทำ)
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -13,7 +12,7 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { kanbanApi, kanbanSystems, kbLoadFail, searchById, type KbLabel } from "@/src/features/kanban/api";
 import { CardBody } from "@/src/features/kanban/CardBody";
-import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
+import { CardPanel, useBarCol, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets, Choice, H2, SheetWait, useSheetLoad } from "@/src/features/kanban/cardSheets";
 import { PersonFilter } from "@/src/features/kanban/pickPerson";
 import { dotColor } from "@/src/features/kanban/colors";
@@ -70,6 +69,7 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
   const panel = useCardPanel<{ id: string; sys: string }>(); // การ์ดในแผงขวา (แท็บเล็ต)
   const open = panel.item;
   const col = useListCol(panel);
+  const barCol = useBarCol(panel);
   const [bar, setBar] = useState<Bar | null>(null);
   const card = useCard({ cardId: wide ? (open?.id ?? null) : null, sys: open?.sys ?? null, tenantId });
   const systems = useRef<Awaited<ReturnType<typeof kanbanSystems>> | null>(null);
@@ -135,7 +135,7 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
   const words = scopeWords(!!f.board, limit);
   const pane = (
     <>
-      <Animated.View style={col}>
+      <View style={col}>
         <KbTopBar screen="search" title="" wide={wide} onBack={back} field={<View style={styles.fill}><FindField focus testID="kanban.search.input" label={t("findTask")} value={f.q} onChange={(q) => apply({ ...f, q }, TYPE_MS)} /></View>} />
         <View style={styles.chips}>
           {chips.map((x) => (
@@ -148,9 +148,9 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
             </Pressable>
           ))}
         </View>
-      </Animated.View>
+      </View>
       <ScrollView testID="kanban.search.results" style={styles.fill} contentContainerStyle={styles.grow} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>
-        <Animated.View style={[styles.page, col]}>
+        <View style={[styles.page, col]}>
           {st.q === null ? (
             <Empty testID="kanban.search.start" icon="search" title={t("searchStart")} sub={t("searchStartSub")} />
           ) : st.error !== null ? (
@@ -172,11 +172,11 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
               <Text style={[styles.note, { color: c.textDim }]}>{result.more ? t("foundSome", { n: result.hits.length, total: result.total }) : t(words.note, words.vars)}</Text>
             </>
           )}
-        </Animated.View>
+        </View>
       </ScrollView>
-      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
+      <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
         <UndoBar screen="search" bar={bar} canUndo={false} onUndo={() => {}} onClose={() => setBar(null)} wide={false} bottom={CTA_BOTTOM} />
-      </Animated.View>
+      </View>
     </>
   );
   const sys = open?.sys ?? only ?? systems.current?.[0]?.id;

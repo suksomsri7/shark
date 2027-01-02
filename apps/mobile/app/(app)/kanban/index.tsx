@@ -6,7 +6,6 @@
 //   เมนู ⋯: ภาพรวม · ปฏิทินงานรวม · รายงาน · กฎอัตโนมัติ · แม่แบบบอร์ด (หน้าเว็บ) · บอร์ดในคลัง · เปิดแบบเว็บ (TODO: ตั้งค่าระบบ เมื่อมีจอ)
 import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -17,7 +16,7 @@ import { useOwnAi } from "@/src/lib/own-ai";
 import { useWideScreen } from "@/src/components/ui/page";
 import { kbLoadFail } from "@/src/features/kanban/api";
 import { CardBody } from "@/src/features/kanban/CardBody";
-import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
+import { CardPanel, useBarCol, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
 import { BoardList, Empty, InboxList, List, TaskList } from "@/src/features/kanban/HomeBody";
 import { noBoardsText, type InboxItem } from "@/src/features/kanban/home";
@@ -81,6 +80,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   useLateFails(tenantId, ctl.warn);
 
   const col = useListCol(panel);
+  const barCol = useBarCol(panel);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -119,7 +119,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
   ) : null;
   const pane = (
     <>
-      <Animated.View style={col}>
+      <View style={col}>
         <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide || shell ? undefined : () => (router.canGoBack() ? router.back() : router.replace("/"))} lead={shell ? <BizDot /> : undefined} right={
             <>
               {noSystem ? null : <PlainIconBtn testID="kanban.home.search" icon="search" label={t("searchTitle")} onPress={() => router.push({ pathname: "/kanban/search", params: only ? { sys: only } : {} })} />}
@@ -141,7 +141,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
             />
           </View>
         )}
-      </Animated.View>
+      </View>
       <ScrollView
         key={tab}
         testID={`kanban.home.${tab}`}
@@ -150,7 +150,7 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={c.textMuted} />}
       >
-        <Animated.View style={[styles.page, { paddingBottom: (cta ? LIST_PAD : 32) + (tab === "boards" && (shelf.bar || shelf.fail) ? 80 : 0) }, col]}>
+        <View style={[styles.page, { paddingBottom: (cta ? LIST_PAD : 32) + (tab === "boards" && (shelf.bar || shelf.fail) ? 80 : 0) }, col]}>
           {noSystem ? (
             <Empty testID="kanban.home.no-system" icon="grid" title={t("noSystem")} sub={t("noSystemSub")} />
           ) : !rows ? (
@@ -176,16 +176,16 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
               {shelfRow}
             </>
           )}
-        </Animated.View>
+        </View>
       </ScrollView>
       {fabShown({ canAdd: cta, panelOpen: panel.open, wide, sheetOpen }) ? (
         tab === "boards" ? <AddFab testID="kanban.boards.create" label={t("newBoard")} onPress={() => setMaking(true)} /> : <AddFab testID="kanban.home.add" label={t("quickAdd")} onPress={openAdd} />
       ) : null}
-      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
+      <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
         <ShelfBars ctl={shelf} bottom={cta ? TOAST_BOTTOM : CTA_BOTTOM} onOpen={openBoard}>
           <UndoBar stacked screen="home" bar={ctl.bar} canUndo onUndo={ctl.undo} onClose={() => ctl.closeBar()} wide={false} bottom={0} />
         </ShelfBars>
-      </Animated.View>
+      </View>
     </>
   );
   // ยังโหลดรายการระบบไม่ได้ = ใช้ตัวที่แตะเข้ามา (ทางถอยไปหน้าเว็บต้องใช้ได้เสมอ)

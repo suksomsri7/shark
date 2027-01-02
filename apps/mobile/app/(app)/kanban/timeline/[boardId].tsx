@@ -3,7 +3,6 @@
 //   ⋯: ช่วงที่ดู (สัปดาห์/เดือน/3 เดือน) · จัดกลุ่ม · ดูของใคร · งานที่เสร็จแล้ว
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -127,13 +126,13 @@ function Timeline({ boardId, sys, tenantId }: { boardId: string; sys: string | n
         </KbSheet>
       }
     >
-      <Animated.View style={col}>
+      <View style={col}>
         <WhoChip screen="timeline" who={ctl.who} onClear={() => ctl.setWho(null)} />
         <View style={styles.nav}>
           <SpanNav screen="timeline" title={ctl.title} prev={t(week ? "weekPrev" : month ? "prevMonth" : "prevSpan")} next={t(week ? "weekNext" : month ? "nextMonth" : "nextSpan")} onShift={ctl.shift} onToday={ctl.goToday} />
         </View>
         {ctl.lines.length ? <Ticks win={ctl.win} today={ctl.today} /> : null}
-      </Animated.View>
+      </View>
       {!data ? (
         <View style={styles.state}>{ctl.state.error !== null ? <KbLoadError testID="kanban.timeline.load-error" fail={kbLoadFail(ctl.state.error)} onRetry={ctl.retry} /> : <Loading testID="kanban.timeline.loading" />}</View>
       ) : (
