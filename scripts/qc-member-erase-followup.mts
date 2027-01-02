@@ -159,12 +159,18 @@ try {
     const hit = await run(CB.linkContact({ ...ctx, actorUserId: null }, { contactId: r4.id }));
     chk("1.7", "ผูกอัตโนมัติกับสมาชิกปกติยังทำงาน (เบอร์ตรง)", hit.ok && hit.val?.matchedBy === "PHONE" && hit.val?.customerId === auto && (await roomOf(r4.id)).customerId === auto && (await idsOf(auto)) === 1, "PHONE", say(hit));
 
-    await PV.eraseMember(ctx, auto);
+    // ฐาน QC ใช้ร่วมกันหลายห้อง: โปรเซสอื่นที่ระบายคิวทั้งฐานหยิบเหตุการณ์ของร้านนี้ไปทำด้วยโค้ดของเขาได้ (ข้อสอบนี้ไม่เคยระบายคิวเอง)
+    // ⇒ ผูกห้องตรงในฐานโดยไม่ผ่าน `linkContact` = ไม่มีเหตุการณ์ในคิวให้ใครหยิบ เหลือแต่ตัวจัดการที่เราเรียกเอง
+    const [was, still] = [await person(), await person()];
+    const [r5, r6] = [await room({ customerId: was, linkedBy: "PHONE" }), await room({ customerId: still, linkedBy: "PHONE" })];
+    await PV.eraseMember(ctx, was);
     const evt = (customerId: string, contactId: string) => ({ id: `efu-${++seq}`, tenantId: T, type: "chat.contact.linked", payload: { customerId, contactId, method: "PHONE" }, systemId: SYS, unitId: null });
     const linkedActs = (id: string) => P.memberActivity.count({ where: { customerId: id, type: "CHANNEL_LINKED" } }) as Promise<number>;
-    await BR.onChatContactLinked(evt(auto, r4.id));
-    await BR.onChatContactLinked(evt(live, r0.id));
-    chk("1.8", "เหตุการณ์ผูกแชทที่ค้างคิวจากก่อนลบ → ไม่เขียนชื่อในแชทลงประวัติของรหัสที่ลบ · สมาชิกปกติยังเขียน ◆", (await linkedActs(auto)) === 0 && (await linkedActs(live)) === 1, "0 / 1", [await linkedActs(auto), await linkedActs(live)]);
+    const before = [await linkedActs(was), await linkedActs(still)];
+    await BR.onChatContactLinked(evt(was, r5.id));
+    await BR.onChatContactLinked(evt(still, r6.id));
+    const after = [await linkedActs(was), await linkedActs(still)];
+    chk("1.8", "เหตุการณ์ผูกแชทที่ค้างคิวจากก่อนลบ → ไม่เขียนชื่อในแชทลงประวัติของรหัสที่ลบ · สมาชิกปกติยังเขียน ◆", same(before, [0, 0]) && same(after, [0, 1]), "0 / 1", { before, after });
   });
 
   await section("1b", async () => {
@@ -401,6 +407,8 @@ try {
     const g = await fire(gone);
     chk("4.5", "journey ของรหัสที่ลบไปก่อนแล้ว (เหตุการณ์ค้างคิว) → ไม่มีแท็ก ไม่ล้ม ◆", g.ok && (await tags(gone)).length === 0, "ไม่มีแท็ก", { g: g.msg ?? g.val, tags: await tags(gone) });
   });
+  const taken = (await P.outboxEvent.findMany({ where: { tenantId: T, OR: [{ status: { not: "PENDING" } }, { attempts: { gt: 0 } }] }, select: { type: true, status: true } })) as Any[];
+  console.log(`     (เหตุการณ์ของร้านทดสอบที่โปรเซสอื่นหยิบไปทำ: ${taken.length}${taken.length ? ` — ${[...new Set(taken.map((e) => `${e.type}:${e.status}`))].join(" · ")}` : ""})`);
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: ${e.message.slice(-700)}` : String(e));
 } finally {
