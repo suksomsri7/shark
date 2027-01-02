@@ -184,9 +184,20 @@ try {
   chk("M1.7-S6.1", "requestErase: STAFF (ไม่มี member.customer.delete) → throw · OWNER → {requestId, approvalRequestId, status PENDING} · MemberPrivacyRequest DELETE PENDING approvalRequestId · ApprovalRequest entityType member.erase PENDING · ขอซ้ำขณะ PENDING → requestId เดิม · ลูกค้ายังไม่ถูกลบ", thai(eEraseT) && re1?.requestId && re1.approvalRequestId && re1.status === "PENDING" && reRow?.type === "DELETE" && reRow.status === "PENDING" && reRow.approvalRequestId === re1.approvalRequestId && (await prisma.approvalRequest.count({ where: { id: re1.approvalRequestId, entityType: "member.erase", status: "PENDING" as Any } })) === 1 && re2?.requestId === re1.requestId && ((await prisma.customer.findUnique({ where: { id: X } })) as Any).status === "ACTIVE", "PENDING", JSON.stringify({ t: !!eEraseT, re1, same: re2?.requestId === re1?.requestId }).slice(0, 200));
   // ฐาน QC ใช้ร่วมกันหลายงาน: โปรเซสอื่นหยิบ event ของเราไปทำได้ และ drainOutbox คืนค่าก่อนงานเราเสร็จได้ ⇒ รอ "ผล" ไม่ใช่รอ drain
   //   ก่อนอนุมัติ: งานของบิลต้องจบ (ผู้ติดต่อบัญชี + แต้ม) — ลบก่อนได้แต้ม = สมาชิกปิดแล้ว ระบบไม่ให้แต้มใคร (alive.ts) ซึ่งถูกต้อง
-  // ⚠️ ตั้งใจไม่ทดสอบช่องแข่ง "ผู้ถือ Party รายใหม่ถูกสร้างพร้อมกับการลบ" (พบรอบ e-3 · 2 ม.ค. 2570 · มีคำขอถึงฐานแยก)
-  const { drainOutbox } = await import("@/lib/core/outbox");
+  // ช่องแข่ง "ผู้ถือ Party รายใหม่ถูกสร้างพร้อมกับการลบ" (พบรอบ e-3 · 2 ม.ค. 2570) ไม่ตรวจที่นี่ — บังคับลำดับไว้ใน qc-member-erase-holder-race.mts
+  const { drainOutbox, dispatchOutboxEvents } = await import("@/lib/core/outbox");
   const { consumers: C } = (await import("@/lib/outbox-consumers" as string)) as Any;
+  // จดว่าโปรเซสนี้เป็นคนทำ event ใดบ้าง (ตารางคิวไม่มีช่องผู้ทำ) — ครอบตัวรับตัวจริงในโปรเซสนี้เท่านั้น
+  const ranHere = new Set<string>();
+  const applyApproved = C["approval.request.approved"];
+  C["approval.request.approved"] = async (evt: Any) => { ranHere.add(evt.id); return applyApproved(evt); };
+  /** ส่ง event อนุมัติของตัวเองทันที (ไม่รอคิวรวม) · โปรเซสอื่นหยิบไปก่อน = ไม่แดง แต่บอกไว้ เพราะผลที่ตรวจอาจมาจากโค้ดสาขาอื่น */
+  const applyOwnApproval = async (approvalRequestId: string) => {
+    const find = () => P.outboxEvent.findUnique({ where: { tenantId_idempotencyKey: { tenantId: tid, idempotencyKey: `approval.request.approved#${approvalRequestId}` } } });
+    const id = (await find())?.id as string | undefined;
+    const dispatch = id ? (await dispatchOutboxEvents(C, [id]))[id] : "ไม่พบ event";
+    return async () => { const e = await find(); return { by: !e ? "ไม่ทราบ" : ranHere.has(e.id) ? "โปรเซสนี้" : e.status === "DONE" ? "⚠️ โปรเซสอื่น (อาจเป็นโค้ดสาขาอื่น)" : "ยังไม่มีใครทำเสร็จ", dispatch, ev: e && [e.status, e.attempts, e.lastError, e.processedAt] }; };
+  };
   const { PARTY_HOLDERS } = (await import("@/lib/modules/party/holders" as string)) as Any;
   const WAIT_MS = 180_000;
   const settle = async (done: () => Promise<boolean>): Promise<{ ok: boolean; ms: number }> => {
@@ -205,41 +216,50 @@ try {
     if (partyId) for (const [k, count] of Object.entries(PARTY_HOLDERS) as [string, Any][]) { const n = await count(prisma, { tenantId: tid, partyId }, { customerIds: [customerId] }); if (n > 0) out[k] = n; }
     return out;
   };
+  // นับผู้ถือตรงจากฐาน ไม่ผ่านทะเบียน — ทะเบียนนับขาดต้องแดง ไม่ใช่ย้ายความคาดหวังตาม
+  const directHolders = async (partyId: string | null | undefined) => {
+    const where = { tenantId: tid, partyId: partyId ?? "-" };
+    return { accountContact: await P.accountContact.count({ where }), crmContact: await P.crmContact.count({ where }), chatContact: await P.chatContact.count({ where }), posSale: await P.posSale.count({ where: { tenantId: tid, customerPartyId: where.partyId } }) };
+  };
   const partyOf = async (partyId: string | null | undefined) => (partyId ? ((await prisma.party.findUnique({ where: { id: partyId } })) as Any) : null);
   const partyBrief = (p: Any) => p && [p.name, p.phone, p.email];
   const pointsOf = (customerId: string) => prisma.pointLedger.count({ where: { tenantId: tid, customerId } });
   const saleEvent = () => P.outboxEvent.findFirst({ where: { tenantId: tid, type: "pos.sale.paid", payload: { path: ["saleId"], equals: sale.saleId } } });
   const wSale = await settle(async () => (await saleEvent())?.status === "DONE" && (await pointsOf(X)) >= 1);
   const evSale = await saleEvent();
-  chk("M1.7-S6.1b", "เตรียมฉาก: คิวของบิล X ระบายจบก่อนอนุมัติลบ (pos.sale.paid DONE · มีแถวแต้มของ X)", wSale.ok, "DONE · แต้ม ≥ 1", JSON.stringify({ wait: waited(wSale), ev: evSale && [evSale.status, evSale.attempts, evSale.lastError], points: await pointsOf(X) }));
   const partyX0 = await partyOf(((await prisma.customer.findUnique({ where: { id: X } })) as Any)?.partyId);
+  const directX0 = await directHolders(partyX0?.id);
+  chk("M1.7-S6.1b", "เตรียมฉาก: คิวของบิล X ระบายจบก่อนอนุมัติลบ (pos.sale.paid DONE · มีแถวแต้มของ X) · ผู้ติดต่อบัญชีถือ Party ของ X แล้ว (นับตรงจากฐาน ≥ 1)", wSale.ok && !!partyX0 && directX0.accountContact >= 1, "DONE · แต้ม ≥ 1 · AccountContact ≥ 1", JSON.stringify({ wait: waited(wSale), ev: evSale && [evSale.status, evSale.attempts, evSale.lastError], points: await pointsOf(X), direct: directX0 }));
   const dec = await approval.decide({ userId: U.owner, role: "OWNER", unitAccess: ["*"], permissions: {} } as Any, { tenantId: tid }, re1.approvalRequestId, { decision: "APPROVED", note: "QC" });
+  const doerX = await applyOwnApproval(re1.approvalRequestId);
   const wX = await settle(reqClosed(re1.requestId));
   const cX = (await prisma.customer.findUnique({ where: { id: X } })) as Any;
   const partyX = await partyOf(cX?.partyId);
-  const heldX = await holdersOf(cX?.partyId, X); // ทะเบียนเดียวกับที่ระบบใช้ตัดสิน (§11.8) — QC มีระบบบัญชีผูก POS ตั้งแต่ M2.6 จึงปกติมี AccountContact
+  const heldX = await holdersOf(cX?.partyId, X); // ทะเบียนที่ระบบใช้ตัดสิน — พิมพ์ไว้วินิจฉัยเท่านั้น
+  const directX = await directHolders(partyX0?.id);
   const reRow2 = await P.memberPrivacyRequest.findUnique({ where: { id: re1.requestId } });
   const evErased = await outbox("member.updated", (p) => p.customerId === X && (p.changedKeys ?? []).includes("erased"));
   const fvX = await P.memberFieldValue.count({ where: { customerId: X } }); const idX = await P.memberChannelIdentity.count({ where: { customerId: X } });
   const onX = await P.memberConsent.count({ where: { customerId: X, granted: true } }); const saleX = await prisma.posSale.count({ where: { id: sale.saleId, memberId: X } }); const ptX = await pointsOf(X);
-  const partyOkX = !!partyX0 && !!partyX && (Object.keys(heldX).length > 0 ? partyX.name === partyX0.name && partyX.phone === partyX0.phone && partyX.email === partyX0.email : partyX.name === "ลูกค้าที่ถูกลบ" && partyX.phone === null && partyX.email === null);
-  const actX = JSON.stringify({ wait: waited(wX), dec, name: cX?.name, st: cX?.status, fn: cX?.firstName, ln: cX?.lastName, nick: cX?.nickname, phone: cX?.phone, email: cX?.email, birth: cX?.birthDate, tags: cX?.tags, fv: fvX, ident: idX, consentOn: onX, holders: heldX, partyBefore: partyBrief(partyX0), party: partyBrief(partyX), sale: saleX, points: ptX, req: [reRow2?.status, reRow2?.doneAt], ev: !!evErased });
+  const partyOkX = !!partyX0 && !!partyX && partyX0.name !== "ลูกค้าที่ถูกลบ" && !!partyX0.phone && !!partyX0.email && directX.accountContact >= 1 && partyX.id === partyX0.id && partyX.name === partyX0.name && partyX.phone === partyX0.phone && partyX.email === partyX0.email;
+  const actX = JSON.stringify({ wait: waited(wX), dec, name: cX?.name, st: cX?.status, fn: cX?.firstName, ln: cX?.lastName, nick: cX?.nickname, phone: cX?.phone, email: cX?.email, birth: cX?.birthDate, tags: cX?.tags, fv: fvX, ident: idX, consentOn: onX, doneBy: await doerX(), direct: directX, registry: heldX, partyBefore: partyBrief(partyX0), party: partyBrief(partyX), sale: saleX, points: ptX, req: [reRow2?.status, reRow2?.doneAt], ev: !!evErased });
   console.log(`  · S6.2 ${actX}`);
-  chk("M1.7-S6.2", "🔴 approve → consumer approval.request.approved → approval-effects member.erase → eraseMember: name 'ลูกค้าที่ถูกลบ' · firstName/lastName/nickname/phone/email/birthDate null · tags [] · status CLOSED · ค่าฟิลด์ 0 · identities 0 · consents ทั้งหมด granted false · Party: มีผู้ถือตามทะเบียน PARTY_HOLDERS = คงเดิม · ไม่มี = anonymize (name เดียวกัน · phone/email null) · PosSale 1 บิลคง (memberId คง) · PointLedger คง · request DONE doneAt · event member.updated changedKeys ['erased']", wX.ok && dec?.ok === true && cX.name === "ลูกค้าที่ถูกลบ" && cX.firstName === null && cX.lastName === null && cX.phone === null && cX.email === null && cX.birthDate === null && cX.nickname === null && JSON.stringify(cX.tags) === "[]" && cX.status === "CLOSED" && fvX === 0 && idX === 0 && onX === 0 && partyOkX && saleX === 1 && ptX >= 1 && reRow2?.status === "DONE" && !!reRow2.doneAt && !!evErased, "anonymized", actX);
+  chk("M1.7-S6.2", "🔴 approve → consumer approval.request.approved → approval-effects member.erase → eraseMember: name 'ลูกค้าที่ถูกลบ' · firstName/lastName/nickname/phone/email/birthDate null · tags [] · status CLOSED · ค่าฟิลด์ 0 · identities 0 · consents ทั้งหมด granted false · Party ที่ผู้ติดต่อบัญชีถืออยู่ (นับตรงจากฐาน ≥ 1) ต้องคงเดิม (name/phone/email เท่าก่อนลบ) · PosSale 1 บิลคง (memberId คง) · PointLedger คง · request DONE doneAt · event member.updated changedKeys ['erased']", wX.ok && dec?.ok === true && cX.name === "ลูกค้าที่ถูกลบ" && cX.firstName === null && cX.lastName === null && cX.phone === null && cX.email === null && cX.birthDate === null && cX.nickname === null && JSON.stringify(cX.tags) === "[]" && cX.status === "CLOSED" && fvX === 0 && idX === 0 && onX === 0 && partyOkX && saleX === 1 && ptX >= 1 && reRow2?.status === "DONE" && !!reRow2.doneAt && !!evErased, "anonymized", actX);
 
   // S6.2b — ทาง "ล้าง Party" ที่ควบคุมได้แน่นอน: สมาชิกไม่มีบิล ไม่มีผู้ถืออื่น
   const W = await mkMember("4");
   const pidW = ((await prisma.customer.findUnique({ where: { id: W } })) as Any)?.partyId as string | null;
   const reW = await PV.requestErase(ctxO, owner, W, "STAFF");
   if (reW?.requestId) made.requests.push(reW.requestId);
-  const partyW0 = await partyOf(pidW); const heldW0 = await holdersOf(pidW, W);
+  const partyW0 = await partyOf(pidW); const heldW0 = await holdersOf(pidW, W); const directW0 = await directHolders(pidW);
   const decW = await approval.decide({ userId: U.owner, role: "OWNER", unitAccess: ["*"], permissions: {} } as Any, { tenantId: tid }, reW.approvalRequestId, { decision: "APPROVED", note: "QC" });
+  const doerW = await applyOwnApproval(reW.approvalRequestId);
   const wW = await settle(reqClosed(reW.requestId));
   const cW = (await prisma.customer.findUnique({ where: { id: W } })) as Any; const partyW = await partyOf(pidW); const heldW = await holdersOf(pidW, W);
   const reWRow = await P.memberPrivacyRequest.findUnique({ where: { id: reW.requestId } });
-  const actW = JSON.stringify({ wait: waited(wW), dec: decW?.ok, name: cW?.name, st: cW?.status, holdersBefore: heldW0, holders: heldW, partyBefore: partyBrief(partyW0), party: partyBrief(partyW), req: reWRow?.status });
+  const actW = JSON.stringify({ wait: waited(wW), dec: decW?.ok, name: cW?.name, st: cW?.status, doneBy: await doerW(), directBefore: directW0, registryBefore: heldW0, registry: heldW, partyBefore: partyBrief(partyW0), party: partyBrief(partyW), req: reWRow?.status });
   console.log(`  · S6.2b ${actW}`);
-  chk("M1.7-S6.2b", "🔴 สมาชิกไม่มีบิล · ผู้ถือ Party อื่นตามทะเบียน = 0 ก่อนลบ (Party มีชื่อ/เบอร์/อีเมลจริง) → อนุมัติลบ → Party ถูกล้างจริง (name 'ลูกค้าที่ถูกลบ' · phone/email null)", wW.ok && decW?.ok === true && !!partyW0?.phone && !!partyW0.email && partyW0.name !== "ลูกค้าที่ถูกลบ" && Object.keys(heldW0).length === 0 && cW?.status === "CLOSED" && cW.name === "ลูกค้าที่ถูกลบ" && partyW?.name === "ลูกค้าที่ถูกลบ" && partyW.phone === null && partyW.email === null && reWRow?.status === "DONE", "Party ถูกล้าง", actW);
+  chk("M1.7-S6.2b", "🔴 สมาชิกไม่มีบิล · ไม่มีผู้ถือ Party อื่นก่อนลบ (นับตรง: ผู้ติดต่อบัญชี/CRM/แชท/บิล = 0 และทะเบียน = 0) (Party มีชื่อ/เบอร์/อีเมลจริง) → อนุมัติลบ → Party ถูกล้างจริง (name 'ลูกค้าที่ถูกลบ' · phone/email null)", wW.ok && decW?.ok === true && !!partyW0?.phone && !!partyW0.email && partyW0.name !== "ลูกค้าที่ถูกลบ" && Object.values(directW0).every((n) => n === 0) && Object.keys(heldW0).length === 0 && cW?.status === "CLOSED" && cW.name === "ลูกค้าที่ถูกลบ" && partyW?.name === "ลูกค้าที่ถูกลบ" && partyW.phone === null && partyW.email === null && reWRow?.status === "DONE", "Party ถูกล้าง", actW);
   const reY = await PV.requestErase(ctxO, owner, Y, "STAFF");
   if (reY?.requestId) made.requests.push(reY.requestId);
   await approval.decide({ userId: U.owner, role: "OWNER", unitAccess: ["*"], permissions: {} } as Any, { tenantId: tid }, reY.approvalRequestId, { decision: "REJECTED", note: "ไม่ลบ" });
