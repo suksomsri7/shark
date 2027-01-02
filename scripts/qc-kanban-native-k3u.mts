@@ -154,6 +154,8 @@ try {
   const runs = (ids: string[], more: Any = {}) => P.automationRun.count({ where: { ruleId: { in: ids }, ...more } }) as Promise<number>;
   const sch = (ruleIds: string[], now = D(`${TODAY}T08:10:00`)) => safe(() => au.sweepScheduledRules(now, { ruleIds }));
   const dd = (ruleIds: string[], now = D(`${TODAY}T03:00:00`)) => safe(() => au.sweepDueDateRules(now, { ruleIds }));
+  /** หลังเวลาเช้าของร้าน: ขั้นแจ้งเตือนทำทันที (K4a · ก่อนเช้าจะรอเช้า — เฝ้าใน k4a) */
+  const AFTER = D(`${TODAY}T14:00:00`);
 
   const hooked = (tag: string, count: number) => Array.from({ length: count }, (_, i) => ({ type: "webhook", params: { url: `https://hook-k3u.invalid/${tag}/${i + 1}` } }));
   /** เว็บฮุคที่ถูกเรียก ตามลำดับ (ชื่อ/ขั้น · เวลา) */
@@ -213,7 +215,7 @@ try {
     // ล้มหลังพัก · ขั้นที่ข้ามก่อนพัก
     const b4 = await mkBoard("ล้ม", A, { adm: "ADMIN" }, "PRIVATE"); await dueOn(b4, TODAY, 1); const quiet = { type: "notify", params: { to: [uid.ed], message: "ถึงกำหนด" } };
     const [f1, f2] = await mkRules([rule(b4, A, "DUE_DATE", { actions: [quiet, ...hooked("x", 5)] }), rule(b4, A, "DUE_DATE", { actions: [quiet, ...hooked("y", 5)] })]) as [string, string];
-    hookTakes(300, async (tag) => (tag === "x/4" ? 500 : undefined)); await limited(AL, { slice: 300 }, () => dd([f1, f2])); const [x1, y1] = [await rowsOf([f1]), await rowsOf([f2])];
+    hookTakes(300, async (tag) => (tag === "x/4" ? 500 : undefined)); await limited(AL, { slice: 300 }, () => dd([f1, f2], AFTER)); const [x1, y1] = [await rowsOf([f1]), await rowsOf([f2])];
     chk("NK3U-2.7", "ขั้นล้มหลังพัก: หยุดเหมือนเดิม ประวัติแถวเดียวบอกขั้นที่ล้ม · กฎถัดไปทำต่อ และยังจำขั้นที่ข้ามไว้ก่อนพัก", tags("x").length === 4 && x1.length === 1 && x1[0].status === "FAILED" && /การกระทำที่ 5 \(.*ข้ามการกระทำที่ 1$/.test(x1[0].detail) && tags("y").length === 5 && y1.length === 1 && y1[0].status === "OK" && y1[0].detail.includes("ข้ามการกระทำที่ 1 "), [x1.map((x) => x.detail), y1.map((x) => [x.status, x.detail])]);
     const [sr] = await mkRules([rule(e, A, "SCHEDULED", { actions: hooked("sr", 5) })]) as [string]; hookTakes(300); const n = await limited(AL, { slice: 0, hard: 8000 }, () => sch([sr])); const sr1 = await rowsOf([sr]);
     chk("NK3U-2.8", "กฎตั้งเวลา แม้คิวสั้นจนหมดทันทีก็ได้คิวละหนึ่งขั้น: พักแล้วทำครบ แถวเดียว นับหนึ่งกฎ", n === 1 && tags("sr").join() === "sr/1,sr/2,sr/3,sr/4,sr/5" && sr1.length === 1 && sr1[0].status === "OK" && sr1[0].detail === null, [n, tags("sr"), sr1]);
@@ -364,7 +366,7 @@ try {
     /** คนแก้การ์ดตอนเว็บฮุค `when` กำลังทำ */
     const play = async (when: string, lim: Record<string, number>) => { const c = await mkCard(mine, { dueAt: D(`${TODAY}T10:00:00`) }); await lab.setCardLabels(byHand, c, [l3]); let put = 0;
       hookTakes(300, async (tag) => { if (tag === when && put++ === 0) { await lab.changeCardLabelSet(byHand, c, { add: [l2], remove: [l3] }); await cards.changeCardAssignees(byHand, c, { add: [uid.ed] }); } });
-      await limited(AL, lim, () => dd([lr])); const told = ((await P.appNotification.findMany({ where: { tenantId: T, body: { contains: c }, title: { startsWith: "กฎ" } } })) as Any[]).map((x) => x.recipientUserId ?? x.userId).sort(); const out = { put, labels: (await labelsOf(c)).sort(), people: (await peopleOf(c)).sort(), told }; await P.kanbanCard.update({ where: { id: c }, data: { completedAt: new Date() } }); return out; };
+      await limited(AL, lim, () => dd([lr], AFTER)); const told = ((await P.appNotification.findMany({ where: { tenantId: T, body: { contains: c }, title: { startsWith: "กฎ" } } })) as Any[]).map((x) => x.recipientUserId ?? x.userId).sort(); const out = { put, labels: (await labelsOf(c)).sort(), people: (await peopleOf(c)).sort(), told }; await P.kanbanCard.update({ where: { id: c }, data: { completedAt: new Date() } }); return out; };
     const want = { put: 1, labels: [mine.label, l2].sort(), people: [uid.adm, uid.ed].sort(), told: [uid.adm, uid.ed].sort() };
     const a = await play("e/1", { slice: 200 }); chk("NK3U-11.1", "คนติด/ปลดป้ายและเพิ่มผู้รับก่อนกฎพัก แล้วกฎทำต่อ: ของคนอยู่ครบ ของกฎเพิ่มเข้าไป แจ้งผู้รับชุดปัจจุบัน", same(a, want), [a, want]);
     const b = await play("e/2", {}); chk("NK3U-11.2", "คนแก้ระหว่างขั้นเว็บฮุค (กฎไม่ได้พัก): เช่นกัน", same(b, want), [b, want]);
