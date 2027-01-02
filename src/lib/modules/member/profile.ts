@@ -25,13 +25,15 @@ import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
-import { actorScopeWhere, inOwnBranches, seesAllBranches } from "./visibility";
+import { lockMembersForMerge } from "./alive";
+import { actorScopeWhere, inOwnBranches, mayTakeRoom, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
+import { crmRefusedOf, goneWhileWaiting, holdConsents, LEGACY_CONSENT_CHANNELS, retryTxConflict, signupUntickedOf, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
 import * as tiers from "./tiers";
-import { evaluateSensitiveAccess, logAccess, type MemberCtx } from "./privacy";
+import { ERASED_NAME, evaluateSensitiveAccess, logAccess, type MemberCtx } from "./privacy";
 import { uniqueMemberCode } from "./service";
 import type { HistoryItem } from "./history";
 
@@ -270,8 +272,6 @@ const SOURCES: readonly string[] = [
 const STATUSES: readonly string[] = ["ACTIVE", "SUSPENDED", "CLOSED", "MERGED"];
 const GENDERS: readonly string[] = ["MALE", "FEMALE", "OTHER", "UNSPECIFIED"];
 const CONSENT_SOURCES: readonly string[] = ["SIGNUP_FORM", "LIFF", "STAFF", "IMPORT", "API", "CUSTOMER_SELF"];
-/** ช่องทางที่ค่า `Customer.marketingConsent` (v1) เป็นตัวแทนอยู่ — §4.5 */
-const LEGACY_CONSENT_CHANNELS = ["LINE", "EMAIL", "SMS"];
 /** ตัวอักษรของโค้ดแนะนำเพื่อน (ตัดตัวสับสน 0/O/1/I เหมือนรหัสสมาชิก) */
 const REFERRAL_ALPHABET = "ACDEFGHJKLMNPQRSTUVWXY3456789";
 
@@ -383,13 +383,16 @@ export function displayOf(
   return String(value);
 }
 
+/** ชื่อพนักงานที่ออกนอกหน้าเว็บของร้าน (คีย์ API · MCP · แอป · ลูกค้า) — ไม่ส่ง = แบบหน้าเว็บ: ไม่มีชื่อใช้อีเมล */
+export type StaffNameView = (name: string | null) => string;
+
 /**
  * ตีกลับรอบ 2 ข้อ 2 — resolve id→ชื่อของฟิลด์ LOOKUP แบบ batch (1 query ต่อ target ที่ใช้จริงในหน้านั้น
  * ไม่ใช่ 1 query ต่อฟิลด์) ใช้ได้ทั้งฟิลด์ระบบ (homeUnitId target UNIT · ownerUserId target USER) และ
  * ฟิลด์กำหนดเอง (เช่น instructorId target EMPLOYEE) — id ที่หาไม่เจอ (ถูกลบไปแล้ว) ไม่ใส่ลง map
  * (`displayOf` คืน "(ถูกลบ)" เอง) · `viewer` = คนดู: ปลายทางที่เป็นสมาชิกสาขาอื่น (เห็นเพราะสวิตช์) ชื่อที่เป็นเบอร์/อีเมลถูกปิดบัง · อ่านอย่างเดียวข้ามโมดูล (แบบเดียวกับ `connectionsOf`/`privacy.ts` — ดูหมายเหตุหัวไฟล์)
  */
-export async function resolveLookupNames(ctx: MemberCtx, entries: { target: string | undefined; id: string }[], viewer?: MemberActor): Promise<Map<string, string>> {
+export async function resolveLookupNames(ctx: MemberCtx, entries: { target: string | undefined; id: string }[], viewer?: MemberActor, staffName?: StaffNameView): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const byTarget = new Map<string, string[]>();
   for (const e of entries) {
@@ -411,12 +414,12 @@ export async function resolveLookupNames(ctx: MemberCtx, entries: { target: stri
         }
         case "USER": {
           const rows = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } });
-          for (const r of rows) out.set(r.id, r.name ?? r.email);
+          for (const r of rows) out.set(r.id, staffName ? staffName(r.name) : (r.name ?? r.email));
           return;
         }
         case "EMPLOYEE": {
           const rows = await prisma.hrEmployee.findMany({ where: { tenantId: ctx.tenantId, id: { in: ids } }, select: { id: true, name: true } });
-          for (const r of rows) out.set(r.id, r.name);
+          for (const r of rows) out.set(r.id, staffName ? staffName(r.name) : r.name);
           return;
         }
         case "PRODUCT": {
@@ -492,8 +495,17 @@ async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: Custo
   return { own };
 }
 
-/** ด่าน **แก้ไขได้** — ทางเขียนข้อมูลสมาชิกใช้ตัวนี้เสมอ: สวิตช์ "เห็นทุกสาขา" ไม่ทำให้แก้สมาชิกสาขาอื่นได้ */
-async function assertEditable(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<void> {
+/**
+ * ด่าน **แก้ไขได้** — ทางเขียนข้อมูลสมาชิกใช้ตัวนี้เสมอ: คนที่ถูกจำกัดสาขา = สมาชิกที่ **สังกัด** สาขาที่ดูแลเท่านั้น
+ * 🔴 รอบ 16: นิยามเดียวกับ `visibility.mayHandleValue` — ไม่ถามสวิตช์ ไม่นับ "เคยใช้บริการ" (แก้ได้ = ย้ายสังกัด/ผูกไลน์/รวมคนได้ ⇒ ถึงมูลค่าของเขา)
+ */
+function assertEditable(actor: MemberActor, customer: CustomerRow): void {
+  const ok = actor.role === "CUSTOMER" ? actor.customerId === customer.id : coversUnit(actor, customer.homeUnitId);
+  if (!ok) throw new MemberNotFoundError(NOT_FOUND_MSG);
+}
+
+/** ด่าน **ติดแท็กได้** — แท็กไม่ใช่มูลค่า: ยังนับ "เคยใช้บริการที่สาขาตน" (รอบ 16) · ไม่ถามสวิตช์ */
+async function assertTaggable(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<void> {
   if (!(await isOwn(ctx, actor, customer))) throw new MemberNotFoundError(NOT_FOUND_MSG);
 }
 
@@ -525,6 +537,23 @@ function assertUnitAllowed(actor: MemberActor, unitId: string | null | undefined
   if (!coversUnit(actor, unitId)) {
     throw new MemberForbiddenError("ตั้งสาขาหลักเป็นสาขาที่คุณไม่ได้ดูแลไม่ได้ — เลือกสาขาที่คุณมีสิทธิ์");
   }
+}
+
+/** สาขาหลักที่ส่งมาทาง `fields` (ฟิลด์ระบบ `homeUnitId` ชี้คอลัมน์เดียวกัน) — ไม่ได้ส่ง = undefined */
+function homeInFields(fields: Record<string, unknown> | null | undefined): string | null | undefined {
+  if (!fields || !Object.hasOwn(fields, "homeUnitId")) return undefined;
+  const v = fields.homeUnitId;
+  return v === null || v === undefined ? null : trimOrNull(String(v));
+}
+
+/**
+ * ย้ายสาขาสังกัดได้ไหม (รอบ 16) — สังกัด = ใครทำงานมูลค่ากับคนนี้ได้ ⇒ ต้องดูแลทั้งสาขาเดิมและสาขาใหม่
+ * ไม่มีสังกัดเดิม: คนที่ถูกจำกัดสาขาตั้งให้ไม่ได้ (ยกเว้นตอนสมัครใหม่ ซึ่งไม่ผ่านที่นี่)
+ */
+function assertHomeMove(actor: MemberActor, from: string | null, to: string | null): void {
+  if (from === to) return;
+  if (!coversUnit(actor, from)) throw new MemberNotFoundError(NOT_FOUND_MSG);
+  assertUnitAllowed(actor, to);
 }
 
 // ───────────────────────── ระดับ · แต้ม · การ์ดย่อ ─────────────────────────
@@ -733,6 +762,7 @@ export async function createMember(ctx: MemberCtx, actor: MemberActor, input: Cr
   let source = normalizeSource(input.source);
   const homeUnitId = trimOrNull(input.homeUnitId);
   assertUnitAllowed(actor, homeUnitId);
+  assertUnitAllowed(actor, homeInFields(input.fields));
 
   const idempotencyKey = trimOrNull(input.idempotencyKey);
   if (idempotencyKey) {
@@ -961,7 +991,7 @@ async function afterMutation(
   ctx: MemberCtx,
   customerId: string,
   changedKeys: string[],
-  audit: { action: string; after?: unknown },
+  audit: { action: string; before?: unknown; after?: unknown },
 ): Promise<void> {
   await writeAudit({
     tenantId: ctx.tenantId,
@@ -969,6 +999,7 @@ async function afterMutation(
     action: audit.action,
     targetType: "Customer",
     targetId: customerId,
+    before: audit.before,
     after: audit.after ?? { changedKeys },
   });
 }
@@ -985,6 +1016,10 @@ async function applyPatch(
   const changedKeys: string[] = [];
   const data: Prisma.CustomerUpdateInput = {};
   const isCustomer = actor.role === "CUSTOMER";
+
+  const viaFields = homeInFields(patch.fields);
+  if (viaFields !== undefined) assertHomeMove(actor, customer.homeUnitId, viaFields);
+  if (patch.homeUnitId !== undefined) assertHomeMove(actor, customer.homeUnitId, trimOrNull(patch.homeUnitId));
 
   if (patch.fields && Object.keys(patch.fields).length > 0) {
     const res = await fields.setFieldValues(
@@ -1016,9 +1051,7 @@ async function applyPatch(
   }
 
   if (patch.homeUnitId !== undefined) {
-    const homeUnitId = trimOrNull(patch.homeUnitId);
-    assertUnitAllowed(actor, homeUnitId);
-    data.homeUnitId = homeUnitId;
+    data.homeUnitId = trimOrNull(patch.homeUnitId);
     changedKeys.push("homeUnitId");
   }
 
@@ -1045,12 +1078,24 @@ async function assertUserOfTenant(ctx: MemberCtx, userId: string, tx?: Tx): Prom
   }
 }
 
+/**
+ * มติเจ้าของ 31 ธ.ค.: รหัสที่ถูกรวมแล้วห้ามเปิดกลับ — ถือคิวเดียวกับการรวมก่อนอ่าน (การรวมที่กำลังทำอยู่ต้องจบก่อน)
+ * รหัสที่เคยถูกเปิดกลับไว้ก่อนมีกฎนี้ (มี `mergedIntoId` แต่สถานะไม่ใช่ MERGED) ยังระงับ/ปิดได้ แต่เปิดไม่ได้
+ */
+async function assertStatusOpen(tx: Tx, ctx: MemberCtx, customerId: string, next: MemberStatus): Promise<void> {
+  await holdConsents(tx, ctx.tenantId, [customerId]);
+  const live = await tx.customer.findFirst({ where: { id: customerId, tenantId: ctx.tenantId }, select: { status: true, mergedIntoId: true } });
+  if (live?.status === "MERGED" || (live?.mergedIntoId && next === "ACTIVE")) {
+    throw new MemberConflictError(`สมาชิกรายนี้ถูกรวมเข้ากับอีกรายการแล้ว ${next === "ACTIVE" ? "เปิดกลับ" : "เปลี่ยนสถานะ"}ไม่ได้ — ใช้งานต่อที่สมาชิกที่เก็บไว้`);
+  }
+}
+
 async function mutate(
   ctx: MemberCtx,
   actor: MemberActor,
   id: string,
   patch: UpdateMemberInput,
-  opts: { action: string; type?: string; summary?: string },
+  opts: { action: string; type?: string; summary?: string; gate?: "tags" },
 ): Promise<MemberBrief> {
   const isCustomer = actor.role === "CUSTOMER";
   if (isCustomer) {
@@ -1061,10 +1106,12 @@ async function mutate(
     requirePerm(actor, "member.customer.update", "แก้ไขข้อมูลสมาชิก");
   }
   const customer = await loadCustomer(ctx, id);
-  await assertEditable(ctx, actor, customer);
+  if (opts.gate === "tags") await assertTaggable(ctx, actor, customer);
+  else assertEditable(actor, customer);
 
-  const outcome = await prisma.$transaction(
+  const outcome = await retryTxConflict(() => prisma.$transaction(
     async (tx) => {
+      if (patch.status !== undefined) await assertStatusOpen(tx, ctx, customer.id, normalizeStatus(patch.status));
       const res = await applyPatch(ctx, actor, customer, patch, tx);
       const activityId = await writeActivity(ctx, tx, {
         customerId: customer.id,
@@ -1084,9 +1131,15 @@ async function mutate(
       return res;
     },
     { timeout: 30_000, maxWait: 15_000 },
-  );
+  ));
 
-  await afterMutation(ctx, customer.id, outcome.changedKeys, { action: opts.action });
+  // เปลี่ยนสาขาประจำ = จดสาขาเดิมกับใหม่ไว้ด้วย (ย้ายผิดแล้วต้องหาทางกลับได้)
+  const home = patch.homeUnitId !== undefined ? trimOrNull(patch.homeUnitId) : homeInFields(patch.fields);
+  const moved = home !== undefined && home !== customer.homeUnitId && outcome.changedKeys.includes("homeUnitId");
+  await afterMutation(ctx, customer.id, outcome.changedKeys, {
+    action: opts.action,
+    ...(moved ? { before: { homeUnitId: customer.homeUnitId }, after: { changedKeys: outcome.changedKeys, homeUnitId: home } } : {}),
+  });
   return briefOf(ctx, await loadCustomer(ctx, id));
 }
 
@@ -1143,7 +1196,7 @@ export async function setTags(
   input: { add?: string[]; remove?: string[] },
 ): Promise<MemberBrief> {
   const customer = await loadCustomer(ctx, id);
-  await assertEditable(ctx, actor, customer);
+  await assertTaggable(ctx, actor, customer);
   const remove = new Set((input.remove ?? []).map((t) => String(t).trim()));
   const current = tagsOf(customer).filter((t) => !remove.has(t));
   for (const raw of input.add ?? []) {
@@ -1151,6 +1204,7 @@ export async function setTags(
     if (t && !current.includes(t)) current.push(t);
   }
   return mutate(ctx, actor, id, { tags: current }, {
+    gate: "tags",
     action: "member.tags.changed",
     type: "TAGS_CHANGED",
     summary: `แก้ไขแท็ก (${current.join(", ") || "ไม่มีแท็ก"})`,
@@ -1198,7 +1252,7 @@ async function connectionsOf(ctx: MemberCtx, customer: CustomerRow): Promise<Mem
  * ส่วนที่ดูได้และนโยบายสั่งให้บันทึก → เขียน `MemberAccessLog` + ยิง `member.sensitive.viewed`
  * สมาชิกที่เห็นเพราะสวิตช์ "เห็นทุกสาขา" เท่านั้น → ช่องทางติดต่อทุกช่องเป็นแบบปิดบัง (`contact-mask.ts`)
  */
-export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: string): Promise<Member360> {
+export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: string, staffName?: StaffNameView): Promise<Member360> {
   const customer = await loadCustomer(ctx, id);
   const { own } = await assertVisible(ctx, actor, customer);
 
@@ -1228,7 +1282,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
     prisma.referral.count({ where: { tenantId: ctx.tenantId, referrerCustomerId: customer.id, status: { not: "REJECTED" }, NOT: { refereeCustomerId: customer.id } } }),
     prisma.referral.count({ where: { tenantId: ctx.tenantId, referrerCustomerId: customer.id, status: { in: ["CONVERTED", "REWARDED"] } } }),
     prisma.memberActivity.count({ where: { tenantId: ctx.tenantId, customerId: customer.id, module: "booking", type: "VISIT" } }),
-    import("./history").then((h) => h.listHistory(ctx, actor, customer.id, { take: 5 })).then((r) => r.items).catch(() => [] as HistoryItem[]),
+    import("./history").then((h) => h.listHistory(ctx, actor, customer.id, { take: 5, staffName })).then((r) => r.items).catch(() => [] as HistoryItem[]),
   ]);
 
   // ระดับถัดไปบนบันได (ปิดหนี้ M1.4) — อ่านอย่างเดียว (`noCache`) เพื่อไม่ให้การ "เปิดดูโปรไฟล์"
@@ -1257,6 +1311,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
       .filter((f) => f.type === "LOOKUP")
       .map((f) => ({ target: f.options.target, id: typeof bag[f.key] === "string" ? (bag[f.key] as string) : "" })),
     actor.role === "CUSTOMER" ? undefined : actor,
+    staffName,
   );
   const sections: Member360Section[] = [];
   for (const s of layout.sections) {
@@ -1346,8 +1401,8 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
       status: customer.status,
       tags: tagsOf(customer).map(typed),
       ownerUserId: customer.ownerUserId,
-      ownerName: owner?.name ?? owner?.email ?? null,
-      owner: owner ? { name: owner.name ?? owner.email ?? "" } : null,
+      ownerName: owner ? (staffName ? staffName(owner.name) : (owner.name ?? owner.email ?? null)) : null,
+      owner: owner ? { name: staffName ? staffName(owner.name) : (owner.name ?? owner.email ?? "") } : null,
       homeUnitId: customer.homeUnitId,
       homeUnit: homeUnitRow ? { id: homeUnitRow.id, name: homeUnitRow.name } : null,
       partyId: customer.partyId,
@@ -1426,9 +1481,10 @@ export async function memberRefs(ctx: MemberCtx, customerIds: string[]): Promise
 
 /**
  * การ์ดย่อของสมาชิกหลายคน (กรองตามขอบเขตสาขาของ actor) — facade ให้แผงข้างของโมดูลอื่น
- * `ownBranches` = ผู้เรียกกำลังจะเขียน/ผูกของให้คนนี้ ⇒ ใช้ด่านแก้ไขได้ (ไม่ถามสวิตช์ "เห็นทุกสาขา")
+ * `ownBranches` = ไม่ถามสวิตช์ "เห็นทุกสาขา" (สาขาตน + เคยใช้บริการ — แผงสมาชิกในแชท)
+ * `editable` = ผู้เรียกกำลังจะเขียน/ผูกของให้คนนี้ ⇒ ด่านแก้ไขได้ (สังกัดสาขาตนเท่านั้น · รอบ 16)
  */
-export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: string[], opts: { ownBranches?: boolean } = {}): Promise<MemberBrief[]> {
+export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: string[], opts: { ownBranches?: boolean; editable?: boolean } = {}): Promise<MemberBrief[]> {
   const ids = [...new Set((customerIds ?? []).filter((x) => typeof x === "string" && x))];
   if (ids.length === 0) return [];
   // CRM C5.5-fix14 r3 (รีวิว RV14-1) ▸ ด่านซ้อน: อ่านโมดูลสมาชิกไม่ได้ = ไม่เห็นใครเลย (เดิมตรวจแค่ขอบเขตสาขา ⇒ ผู้เรียกจากโมดูลอื่น
@@ -1441,7 +1497,8 @@ export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: 
   const strangers = new Set<string>();
   for (const row of rows) {
     try {
-      if (opts.ownBranches) await assertEditable(ctx, actor, row);
+      if (opts.editable) assertEditable(actor, row);
+      else if (opts.ownBranches) await assertTaggable(ctx, actor, row);
       else if (!(await assertVisible(ctx, actor, row)).own) strangers.add(row.id);
       visible.push(row);
     } catch {
@@ -1492,9 +1549,11 @@ async function nameCandidates(ctx: MemberCtx, displayName: string | null | undef
  * ชนกัน (id นี้เป็นของคนหนึ่ง แต่เบอร์/อีเมลชี้อีกคน) → CONFLICT + บันทึกคู่ "อาจเป็นคนเดียวกัน"
  * ทางเข้าของระบบ (แชท/อีคอมเมิร์ซ/LIFF) ไม่มี actor — ด่านสิทธิ์อยู่ที่ผู้เรียก
  * native M5a รอบแก้ที่หก ▸ `viewer` = คนที่สั่ง (`members.resolve`): ถูกจำกัดสาขาแล้วเบอร์/อีเมล **หรือ** id ช่องทางเป็นของคนสาขาอื่น = "ไม่ตรงกับใคร" และไม่ผูกอะไร
- *   (ผูกช่องทาง = แก้ไขสมาชิก ⇒ เฉพาะสาขาตน ไม่ถามสวิตช์) · ลำดับจับคู่ไม่เปลี่ยน: เบอร์เป็นของคนสาขาอื่น = ไม่เลื่อนไปลองอีเมล/id ช่องทาง ◂
+ *   (ผูกช่องทาง = แก้ไขสมาชิก ⇒ ไม่ถามสวิตช์) · ลำดับจับคู่ไม่เปลี่ยน: เบอร์เป็นของคนสาขาอื่น = ไม่เลื่อนไปลองอีเมล/id ช่องทาง ◂
+ * รอบ 16: ผูกได้ = ล็อกอินเป็นลูกค้าคนนั้นได้ ⇒ `viewer` ผูกได้เฉพาะคนที่**สังกัด**สาขาตน · แค่เคยแวะ = ตอบว่าเป็นใคร (ไม่มี `identityId`) แต่ไม่เขียนอะไร
+ * `onlyId` = ผู้เรียกรู้แล้วว่าจะผูกให้ใคร: เบอร์/อีเมลชี้คนอื่น = โยนก่อนเขียน · คนนั้นถูกรวมไปแล้ว = "ไม่พบ" · id ช่องทาง/ห้องเป็นของคนที่ `viewer` มองไม่เห็น = "ไม่พบ" (ไม่บอกว่ามีคนผูกอยู่)
  */
-export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, viewer?: MemberActor): Promise<LinkIdentityResult> {
+export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, viewer?: MemberActor, onlyId?: string): Promise<LinkIdentityResult> {
   const channel = assertChannel(input.channel);
   const externalId = String(input.externalId ?? "").trim();
   if (!externalId) throw new MemberInputError("ไม่มีรหัสผู้ใช้ของช่องทางนี้ส่งมา จึงผูกกับสมาชิกไม่ได้");
@@ -1508,21 +1567,33 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
 
   const byPhone = phone ? await findExisting(ctx, { phone }) : null;
   const byEmail = !byPhone && email ? await findExisting(ctx, { email }) : null;
-  const matched = byPhone ?? byEmail;
-  const matchedBy: LinkIdentityResult["matchedBy"] = byPhone ? "PHONE" : byEmail ? "EMAIL" : existing ? "CHANNEL_ID" : null;
+  let matched = byPhone ?? byEmail;
+  if (onlyId && matched?.id !== onlyId) {
+    if (matched) throw new MemberInputError("เบอร์หรืออีเมลของสมาชิกคนนี้ตรงกับสมาชิกอีกคนในระบบ — รวมคนซ้ำให้เรียบร้อยก่อนแล้วค่อยผูกช่องทาง");
+    matched = await prisma.customer.findFirst({ where: { id: onlyId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: { not: "MERGED" } } }); // อีเมลเก่าที่เก็บเป็นตัวพิมพ์ใหญ่ค้นไม่เจอ
+    if (!matched) throw new MemberNotFoundError();
+  }
+  const matchedBy: LinkIdentityResult["matchedBy"] = byPhone ? "PHONE" : matched ? "EMAIL" : existing ? "CHANNEL_ID" : null;
 
+  let mayLink = true;
   if (viewer && isUnitScoped(viewer)) {
     // ตรวจทั้งคนที่เบอร์/อีเมลชี้ และเจ้าของ id ช่องทางเดิม ก่อนกติกาชนกันข้างล่าง (ซึ่งบอกว่ามีคนผูกอยู่และเขียนคู่ซ้ำ)
     const holder = existing && existing.customerId !== matched?.id ? await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId }, select: { id: true, homeUnitId: true } }) : null;
     for (const hit of [matched, holder]) {
+      if (hit && onlyId && !(await inOwnBranches(ctx, viewer, hit))) throw new MemberNotFoundError();
       if (hit && !(await inOwnBranches(ctx, viewer, hit))) return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
+      if (hit && !coversUnit(viewer, hit.homeUnitId)) mayLink = false;
     }
+    // ห้องแชทที่แนบมา (หรือบัญชีแชทของห้องนั้น) เป็นของลูกค้าสาขาอื่นอยู่ = ไม่ย้ายห้อง — ด่านเดียวกับแผงแชท
+    const roomId = trimOrNull(input.contactId);
+    const room = roomId ? await prisma.chatContact.findFirst({ where: { id: roomId, tenantId: ctx.tenantId }, select: { channel: true, externalUserId: true, customerId: true } }) : null;
+    if (room && !(await mayTakeRoom(ctx, viewer, room))) mayLink = false;
   }
 
   // ชนกัน: id ช่องทางนี้เป็นของอีกคน — ระบบไม่เดา ให้คนตัดสิน (พร้อมคู่ "อาจเป็นคนเดียวกัน")
   if (existing && matched && matched.id !== existing.customerId) {
     const other = await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId } });
-    if (other?.partyId && matched.partyId) {
+    if (mayLink && other?.partyId && matched.partyId) {
       await party.recordMergeCandidatePair(ctx.tenantId, other.partyId, matched.partyId, byPhone ? "PHONE" : "NAME_SIMILAR");
     }
     throw new MemberConflictError(
@@ -1535,6 +1606,7 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
   if (!customerId) {
     return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
   }
+  if (!mayLink) return { customerId, matchedBy, candidates: [] };
 
   const now = new Date();
   const identityId = await prisma.$transaction(async (tx) => {
@@ -1621,7 +1693,9 @@ export async function unlinkIdentity(ctx: MemberCtx, actor: MemberActor, identit
     throw new MemberForbiddenError("ถอดการผูกช่องทางได้เฉพาะผู้จัดการขึ้นไป — แจ้งผู้จัดการสาขาให้ช่วยดำเนินการ");
   }
   const row = await prisma.memberChannelIdentity.findFirst({ where: { id: identityId, tenantId: ctx.tenantId } });
-  if (!row) throw new MemberNotFoundError("ไม่พบการผูกช่องทางนี้ (อาจถูกถอดไปแล้ว)");
+  // รอบ 16: เจ้าของแถวต้องอยู่ในระบบสมาชิกนี้และสังกัดสาขาที่คนนี้ดูแล — ไม่ใช่ = เหมือนไม่มีแถวนี้
+  const holder = row && (await prisma.customer.findFirst({ where: { id: row.customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId }, select: { homeUnitId: true } }));
+  if (!row || !holder || !coversUnit(actor, holder.homeUnitId)) throw new MemberNotFoundError("ไม่พบการผูกช่องทางนี้ (อาจถูกถอดไปแล้ว)");
   await prisma.memberChannelIdentity.delete({ where: { id: row.id } });
   await writeAudit({
     tenantId: ctx.tenantId,
@@ -1697,7 +1771,7 @@ export async function listDuplicates(
 
   const partyIds = [...new Set(rows.flatMap((r) => [r.partyAId, r.partyBId]))];
   const customers = await prisma.customer.findMany({
-    where: { tenantId: ctx.tenantId, memberSystemId: ctx.systemId, partyId: { in: partyIds } },
+    where: { tenantId: ctx.tenantId, memberSystemId: ctx.systemId, partyId: { in: partyIds }, mergedIntoId: null }, // เคยถูกรวมแล้ว = รวมอีกไม่ได้
   });
   const byParty = new Map<string, CustomerRow>();
   for (const c of customers) if (c.partyId && !byParty.has(c.partyId)) byParty.set(c.partyId, c);
@@ -1705,7 +1779,7 @@ export async function listDuplicates(
   const visible: CustomerRow[] = [];
   for (const c of customers) {
     try {
-      await assertEditable(ctx, actor, c);
+      assertEditable(actor, c); // เฉพาะคู่ที่คนนี้กดรวมได้จริง
       visible.push(c);
     } catch {
       // นอกขอบเขตสาขา — ไม่โผล่ในรายการคนซ้ำ
@@ -1765,7 +1839,24 @@ const FILL_COLUMNS = [
 /** คอลัมน์ที่ถ้าย้ายไปคนที่เก็บไว้ ต้อง **ล้างของเดิม** ด้วย (มี unique/ใช้จับคู่ตัวตน) */
 const EXCLUSIVE_COLUMNS = new Set<string>(["phone", "email"]);
 
-async function doMerge(
+/** รหัสที่เคยถูกรวมแล้ว (แม้ถูกเปิดกลับเป็นใช้งาน) รวมอีกไม่ได้ทั้งสองฝั่ง — ไม่งั้นสายการรวมวนกันเอง */
+function assertNeverMerged(...rows: { mergedIntoId: string | null }[]): void {
+  if (rows.some((r) => r.mergedIntoId)) {
+    throw new MemberConflictError("สมาชิกคู่นี้มีคนที่เคยถูกรวมเข้ากับสมาชิกอื่นไปแล้ว จึงรวมอีกไม่ได้ — เปิดโปรไฟล์ของคนที่เก็บไว้ครั้งนั้นแทน");
+  }
+}
+
+/** คนที่เก็บไว้ต้องไม่ใช่คนที่ลบข้อมูลส่วนบุคคลไปแล้ว — รวมเข้าไป = เบอร์/อีเมล/ความยินยอมของอีกคนกลับไปอยู่บนรหัสที่ลูกค้าขอลบ */
+function assertKeepNotErased(keep: { name: string | null; status: string }): void {
+  if (keep.name === ERASED_NAME && keep.status === "CLOSED") {
+    throw new MemberConflictError("สมาชิกที่เลือกให้เก็บไว้ถูกลบข้อมูลส่วนบุคคลไปแล้ว จึงรวมคนอื่นเข้ามาไม่ได้ — เลือกอีกคนเป็นคนที่เก็บไว้แทน");
+  }
+}
+
+/** ล็อกไขว้ = ทำใหม่ทั้งก้อนรวมการอ่านยอดแต้มก่อนธุรกรรม (รอบที่ล้มย้อนครบแล้ว) */
+const doMerge = (...args: Parameters<typeof mergeOnce>): ReturnType<typeof mergeOnce> => retryTxConflict(() => mergeOnce(...args));
+
+async function mergeOnce(
   ctx: MemberCtx,
   actor: MemberActor,
   input: { keepId: string; mergeId: string; fieldChoices?: Record<string, "A" | "B"> },
@@ -1776,17 +1867,37 @@ async function doMerge(
   if (merge.status === "MERGED" || keep.status === "MERGED") {
     throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
   }
-  await assertEditable(ctx, actor, keep);
-  await assertEditable(ctx, actor, merge);
+  assertEditable(actor, keep); // ก่อนด่านประวัติการรวม/การลบข้อมูล — สมาชิกนอกสาขา = "ไม่พบ" ไม่ใช่บอกว่าเคยถูกรวม/ลบ
+  assertEditable(actor, merge);
+  assertNeverMerged(keep, merge);
+  assertKeepNotErased(keep);
 
   const pointSystemId = await pointSystemOf(ctx);
-  const mergeBalance = pointSystemId ? await point.getBalance(pointSystemId, merge.id) : 0;
+  let mergeBalance = 0;
+
+  /** ช่องทางที่สองคนตอบไม่ตรงกัน — ลงประวัติ/สมุดตรวจว่าผลมาจากการรวม: ถอนจริงชนะ (`from` = คนที่ถอน) */
+  const refused: { channel: string; from: string; source: string; revokedAt: string }[] = [];
+  /** ทั้งสองคนถอนจริง: แถวเก็บของคนที่เก็บไว้ — หลักฐานของอีกคน (แถวที่กำลังถูกลบ) ลงประวัติไว้ */
+  const alsoRefused: { channel: string; from: string; source: string; revokedAt: string; byUserId: string | null }[] = [];
+  /** … หรือความยินยอมชนะ เพราะอีกฝั่งแค่ไม่ได้ติ๊กตอนสมัคร (`from` = คนที่ยินยอม) */
+  const agreed: { channel: string; from: string; source: string; grantedAt: string | null }[] = [];
 
   // `await import` ด้วยเหตุผลเดียวกับ `mergeProgress` ข้างล่าง (วงกลมตอนโหลดโมดูล)
   const { lockStampsForMerge } = await import("@/lib/modules/stamp");
   await prisma.$transaction(
     async (tx) => {
+      // ของจากบิลที่คิวกำลังให้อยู่ต้องลงให้เสร็จก่อน แล้วค่อยอ่านยอดที่จะโอน (อ่านก่อนล็อก = แต้มที่เพิ่งได้ค้างในบัญชีที่ถูกรวม)
+      await lockMembersForMerge(tx, ctx.tenantId, [keep.id, merge.id]);
+      if (pointSystemId) {
+        mergeBalance = (await tx.pointBalance.findUnique({ where: { systemId_customerId: { systemId: pointSystemId, customerId: merge.id } }, select: { balance: true } }))?.balance ?? 0;
+      }
       await lockStampsForMerge(ctx, { keepId: keep.id, mergeId: merge.id }, tx); // 🔴 ก่อนแตะแถวสมาชิก/แต้ม — ลำดับล็อกเดียวกับการประทับ (stamp/service.ts `lockHolder`)
+      await holdConsents(tx, ctx.tenantId, [keep.id, merge.id]); // ก่อนอ่านความยินยอม — การถอนที่กำลังบันทึกอยู่ต้องจบก่อน ไม่ถูกทับด้วยค่าที่อ่านไว้
+      const live = new Map((await tx.customer.findMany({ where: { id: { in: [keep.id, merge.id] } }, select: { id: true, status: true, mergedIntoId: true } })).map((c) => [c.id, c]));
+      if (goneWhileWaiting(keep, live.get(keep.id) ?? null) || goneWhileWaiting(merge, live.get(merge.id) ?? null)) {
+        throw new MemberConflictError("สมาชิกคู่นี้มีคนเพิ่งถูกรวมหรือปิดไปเมื่อครู่ ระบบจึงยังไม่รวม — เปิดหน้าสมาชิกใหม่แล้วตรวจอีกครั้ง");
+      }
+      assertNeverMerged(...live.values()); // ถูกรวมแล้วเปิดกลับระหว่างรอ
 
       // (1) ค่าฟิลด์ที่คนเลือกให้ใช้ของฝั่ง B
       const chosen = Object.entries(input.fieldChoices ?? {}).filter(([, side]) => side === "B").map(([key]) => key);
@@ -1856,6 +1967,7 @@ async function doMerge(
             reason: `MERGE โอนแต้มไปสมาชิกที่เก็บไว้ (${keep.memberCode ?? keep.id})`,
             idempotencyKey: `member-merge-out-${keep.id}-${merge.id}`,
           },
+          { system: "รวมสมาชิก (ตรวจสิทธิ์ที่ mergeMembers แล้ว)" },
           tx,
         );
       }
@@ -1866,18 +1978,69 @@ async function doMerge(
         data: { customerId: keep.id, linkedBy: "MERGE" },
       });
       const mergeConsents = await tx.memberConsent.findMany({ where: { tenantId: ctx.tenantId, customerId: merge.id } });
+      const [keepUnticked, mergeUnticked] = [await signupUntickedOf(tx, ctx, keep.id), await signupUntickedOf(tx, ctx, merge.id)];
+      const [keepRefused, mergeRefused] = [await crmRefusedOf(tx, ctx, keep.id), await crmRefusedOf(tx, ctx, merge.id)];
+      // ที่มา STAFF ไม่มีชื่อผู้ทำ (เหมือนที่ CRM ถอนให้เอง · ไม่มีค่า CRM ในทะเบียนที่มา) — คงที่มาของฟอร์มสมัครไว้ = อ่านเหมือนลูกค้ากดถอนเอง
+      const crmStamp = () => ({ revokedAt: new Date(), source: "STAFF" as const, byUserId: null });
+      const crmOff = (channel: string) => keepRefused(channel) || mergeRefused(channel);
+      const keepBefore = new Map((await tx.memberConsent.findMany({ where: { tenantId: ctx.tenantId, customerId: keep.id }, select: { channel: true, granted: true } })).map((r) => [r.channel, r.granted]));
+      const changed = (row: { id: string }, c: { channel: string; granted: boolean; source: string; policyVersion: number | null }) =>
+        emitOutbox(tx, {
+          tenantId: ctx.tenantId,
+          type: "member.consent.changed",
+          idempotencyKey: `member.consent.changed#${row.id}#merge#${merge.id}`,
+          payload: { customerId: keep.id, channel: c.channel, granted: c.granted, source: c.source, policyVersion: c.policyVersion },
+          systemId: ctx.systemId,
+          unitId: keep.homeUnitId,
+        });
       for (const c of mergeConsents) {
         const own = await tx.memberConsent.findFirst({ where: { customerId: keep.id, channel: c.channel } });
         if (own) {
-          // ยอมรับไว้ที่ใดที่หนึ่ง = ยอมรับ (OR) — ถอนความยินยอมต้องเป็นการกระทำของลูกค้าเท่านั้น
-          if (c.granted && !own.granted) {
-            await tx.memberConsent.update({ where: { id: own.id }, data: { granted: true, grantedAt: c.grantedAt ?? new Date(), revokedAt: null } });
+          // มติเจ้าของ 31 ธ.ค.: ฝั่งใด **ถอนจริง** = ไม่ยินยอม · ไม่งั้นฝั่งใดยินยอม = ยินยอม · ไม่ติ๊กตอนสมัคร/ไม่เคยมีแถว ไม่นับเป็นการถอน
+          const cReal = !c.granted && !mergeUnticked(c);
+          const ownReal = !own.granted && !keepUnticked(own);
+          const quit = cReal || ownReal;
+          // CRM ขอไม่รับและยังไม่มีใครถอนจริง = ไม่ต้องเทียบสองฝั่ง — ประทับเป็นไม่ยินยอมข้างล่าง
+          if (quit || !crmOff(c.channel)) {
+            if (c.granted !== own.granted) {
+              const yes = c.granted ? c : own;
+              const no = c.granted ? own : c;
+              if (quit) refused.push({ channel: c.channel, from: c.granted ? keep.id : merge.id, source: no.source, revokedAt: (no.revokedAt ?? no.updatedAt).toISOString() });
+              else agreed.push({ channel: c.channel, from: c.granted ? merge.id : keep.id, source: yes.source, grantedAt: yes.grantedAt?.toISOString() ?? null });
+            }
+            if (cReal && ownReal) alsoRefused.push({ channel: c.channel, from: merge.id, source: c.source, revokedAt: (c.revokedAt ?? c.updatedAt).toISOString(), byUserId: c.byUserId });
+            // แถวผลรวมใช้หลักฐานของฝั่งที่ชนะ — ถอนจริงทับ "ไม่ติ๊ก" ด้วยแม้ค่าเท่ากัน (ไม่งั้นการรวมครั้งหน้ามองไม่เห็นการถอน)
+            if (!ownReal && (cReal || (c.granted && !own.granted))) {
+              await tx.memberConsent.update({
+                where: { id: own.id },
+                data: {
+                  granted: c.granted,
+                  grantedAt: c.granted ? c.grantedAt ?? new Date() : null,
+                  revokedAt: c.granted ? null : c.revokedAt ?? c.updatedAt,
+                  source: c.source,
+                  policyVersion: c.policyVersion,
+                  byUserId: c.byUserId,
+                },
+              });
+              if (c.granted !== own.granted) await changed(own, c);
+            }
           }
           await tx.memberConsent.delete({ where: { id: c.id } });
         } else {
           await tx.memberConsent.update({ where: { id: c.id }, data: { customerId: keep.id } });
         }
       }
+      // CRM มีบันทึกว่าคนใดคนหนึ่งไม่รับช่องนี้ = ผลรวมไม่ยินยอม แม้ฝั่งนั้นไม่เคยมีแถวสมาชิก · ไม่มีแถวทั้งสองฝั่ง = ไม่สร้าง (ไม่มีความยินยอมให้ปิด)
+      const kept = await tx.memberConsent.findMany({ where: { tenantId: ctx.tenantId, customerId: keep.id } });
+      for (const r of kept) {
+        const real = !r.granted && !keepUnticked(r) && !mergeUnticked(r);
+        if (real || !crmOff(r.channel)) continue;
+        const stamp = crmStamp();
+        await tx.memberConsent.update({ where: { id: r.id }, data: { granted: false, grantedAt: null, ...stamp } });
+        refused.push({ channel: r.channel, from: keepRefused(r.channel) ? keep.id : merge.id, source: "CRM", revokedAt: stamp.revokedAt.toISOString() });
+        if (keepBefore.get(r.channel) === true) await changed(r, { ...r, granted: false, source: stamp.source });
+      }
+      if (kept.some((c) => LEGACY_CONSENT_CHANNELS.includes(c.channel))) await syncMarketingFlag(tx, keep.id, new Date());
       await tx.memberAddress.updateMany({ where: { tenantId: ctx.tenantId, customerId: merge.id }, data: { customerId: keep.id } });
       await tx.memberActivity.updateMany({ where: { tenantId: ctx.tenantId, customerId: merge.id }, data: { customerId: keep.id } });
       // M3.4 — รีวิวย้ายตามคน (unique ต่อบิล/นัด ไม่ชนกัน) + คิดคะแนนเฉลี่ยของคนที่เก็บไว้ใหม่ในคำสั่งเดียว
@@ -1948,9 +2111,9 @@ async function doMerge(
       await writeActivity(ctx, tx, {
         customerId: keep.id,
         type: "MERGED_IN",
-        summary: `รวมสมาชิกซ้ำเข้ามา (${merge.memberCode ?? merge.id})`,
+        summary: `รวมสมาชิกซ้ำเข้ามา (${merge.memberCode ?? merge.id})${refused.length ? ` · คงการไม่รับข่าวสารทาง ${refused.map((r) => getChannel(r.channel)?.label ?? r.channel).join(" ")}` : ""}`,
         unitId: keep.homeUnitId,
-        data: { mergedId: merge.id, points: mergeBalance } as Prisma.InputJsonValue,
+        data: { mergedId: merge.id, points: mergeBalance, ...(refused.length ? { consentRefused: refused } : {}), ...(agreed.length ? { consentAgreed: agreed } : {}), ...(alsoRefused.length ? { consentAlsoRefused: alsoRefused } : {}) } as Prisma.InputJsonValue,
       });
       await emitOutbox(tx, {
         tenantId: ctx.tenantId,
@@ -1969,7 +2132,7 @@ async function doMerge(
     action: "member.merged",
     targetType: "Customer",
     targetId: keep.id,
-    after: { mergedId: merge.id, points: mergeBalance },
+    after: { mergedId: merge.id, points: mergeBalance, ...(refused.length ? { consentRefused: refused } : {}), ...(agreed.length ? { consentAgreed: agreed } : {}) },
   });
   return { keptId: keep.id };
 }
@@ -1995,11 +2158,13 @@ export async function mergeMembers(ctx: MemberCtx, actor: MemberActor, input: Me
     // ตรวจให้ครบก่อนยื่น (ยื่นคำขอที่ทำไม่ได้อยู่แล้ว = ผู้อนุมัติเสียเวลาเปล่า)
     const keep = await loadCustomer(ctx, input.keepId);
     const merge = await loadCustomer(ctx, input.mergeId);
-    await assertEditable(ctx, actor, keep);
-    await assertEditable(ctx, actor, merge);
+    assertEditable(actor, keep);
+    assertEditable(actor, merge);
     if (merge.status === "MERGED" || keep.status === "MERGED") {
       throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
     }
+    assertNeverMerged(keep, merge);
+    assertKeepNotErased(keep);
     const res = await approval.submitForApproval(
       { tenantId: ctx.tenantId },
       {

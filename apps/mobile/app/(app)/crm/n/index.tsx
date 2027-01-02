@@ -7,7 +7,9 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-n
 import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
+import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
@@ -30,7 +32,7 @@ import { useToday, type TodayCtl } from "@/src/features/crm/useToday";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
-import type { Lead as LeadRow, TodayTask } from "@/src/features/crm/wire";
+import { canRing, type Lead as LeadRow, type TodayTask } from "@/src/features/crm/wire";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -54,6 +56,7 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
   const { c } = useTheme();
   const t = useCrmT();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const router = useRouter();
   const { user } = useAuth();
   const who = `${user?.id ?? ""}:${tenantId}`;
@@ -74,7 +77,6 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
   useEffect(() => {
     parent?.setOptions({ gestureEnabled: !still } as object);
   }, [parent, still]);
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const d = ctl.data;
   const empty = !!d && !d.overdue.length && !d.today.length && !d.leads.length;
 
@@ -84,7 +86,8 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
         screen="today"
         title={h.home?.title ?? "CRM"}
         wide={wide}
-        onBack={wide ? undefined : back}
+        onBack={wide || shell ? undefined : () => (router.canGoBack() ? router.back() : router.replace("/"))}
+        lead={shell ? <BizDot /> : undefined}
         middle={wide ? <CrmTabBar at="today" count={count} nav={nav} wide /> : undefined}
         right={
           <>
@@ -103,20 +106,22 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
           <Text style={[styles.emptyT, { color: c.text }]}>{t("todayEmpty")}</Text>
           <Text style={[styles.emptyS, { color: c.textDim }]}>{t("todayEmptySub")}</Text>
           <View style={styles.emptyB}>
-            <CtaButton flat testID="crm.today.first" label={t("newTask")} onPress={() => setAdding(true)} />
+            <CtaButton flat testID="crm.today.first" label={t("newTask")} disabled={!d.canAdd} onPress={() => setAdding(true)} />
+            {d.canAdd ? null : <Text testID="crm.today.add-why" style={[styles.emptyS, styles.why, { color: c.textDim }]}>{t("cannotTask")}</Text>}
           </View>
         </View>
       ) : (
         <Content ctl={ctl} open={side.open} wide={wide} />
       )}
-      {d && !empty && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: adding || menu || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
+      {d && !empty && fabShown({ canAdd: d.canAdd, panelOpen: side.isOpen, wide, sheetOpen: adding || menu || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} onPress={() => setAdding(true)} /> : null}
       <UndoBar screen="today" bar={ctl.bar} onUndo={ctl.undo} onClose={ctl.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
+  const menuBar = <SecTopBar zone="systems" activePath={(h.home?.scope.systemId ?? sys) ? `/app/sys/${h.home?.scope.systemId ?? sys}` : null} showPlus={false} />;
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !still }} />
-      <AiryScreen testID="crm.today" topBar={wide ? <SecTopBar zone="systems" activePath={h.home ? `/app/sys/${h.home.scope.systemId}` : null} showPlus={false} /> : undefined}>
+      <AiryScreen testID="crm.today" topBar={wide ? menuBar : undefined} navBar={shell ? menuBar : undefined}>
         {side.full ?? pane}
         {side.panel}
       </AiryScreen>
@@ -170,7 +175,7 @@ function Content({ ctl, open, wide }: { ctl: TodayCtl; open: OpenRow; wide: bool
   );
 }
 
-/** แถวงาน: วงกลมติ๊ก (op activities.complete หน่วงส่ง) · ชิปเวลา · โทร (งานที่ผูกลูกค้า · ขอเบอร์ตอนกด op contacts.get) · แตะแถว = เปิดดีล/ลูกค้าที่ผูก */
+/** แถวงาน: วงกลมติ๊ก (op activities.complete หน่วงส่ง) · ชิปเวลา · โทร (งานที่ผูกลูกค้า · เบอร์ที่มากับแถว ไม่มี = ขอตอนกด op contacts.get) · แตะแถว = เปิดดีล/ลูกค้าที่ผูก */
 function Row({ task: x, first, ctl, open: openRow, calls }: { task: TodayTask; first: boolean; ctl: TodayCtl; open: OpenRow; calls: Calls }) {
   const { c } = useTheme();
   const t = useCrmT();
@@ -198,7 +203,7 @@ function Row({ task: x, first, ctl, open: openRow, calls }: { task: TodayTask; f
         </View>
         {chip ? <Chip testID={`crm.today.chip.${x.id}`} text={chip.text} tone={chip.late ? "red" : "plain"} /> : null}
       </Pressable>
-      {x.contactId ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling !== null} onPress={() => calls.call(x.contactId!, x.dealId)} /> : null}
+      {x.contactId && canRing(x) ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling !== null} onPress={() => calls.call(x.contactId!, x.dealId, x.tel)} /> : null}
     </View>
   );
 }
@@ -236,6 +241,7 @@ const styles = StyleSheet.create({
   empty: { alignItems: "center", justifyContent: "center", gap: 6, paddingBottom: 120 },
   emptyT: { fontSize: 22, lineHeight: 30, fontWeight: "700", textAlign: "center" },
   emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center" },
+  why: { paddingTop: 10 },
   emptyB: { minWidth: 180, marginTop: 14 },
   page: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 130 },
   pageWide: { width: "100%", maxWidth: 720, alignSelf: "center" },

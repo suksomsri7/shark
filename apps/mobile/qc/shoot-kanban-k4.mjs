@@ -379,7 +379,7 @@ const NOFAB = ["kanban.board.add", "kanban.home.add"], NOPANEL = ["kanban.panel"
 const DOWN = { end: "kanban.board.column.3" }, HDOWN = { end: "kanban.home.tasks" };
 const both = (name, x) => [{ name: `${name}-th-light`, ...x }, { name: `${name}-th-dark`, dark: true, ...x }];
 const TABFIX = [
-  ...both("tab-home", { route: H, tab: true, absent: NOPANEL, sized: { "kanban.home.add": 56 }, steps: home }),
+  ...both("tab-home", { route: H, tab: true, absent: NOPANEL, sized: { "kanban.home.add": 54 }, steps: home }),
   { name: "tab-home-en-light", route: H, tab: true, lang: "en", absent: NOPANEL, steps: home },
   ...both("tab-home-card", { route: H, tab: true, absent: NOFAB, steps: tapTask("r1") }),
   { name: "tab-inbox-th-light", route: `${H}?tab=inbox`, tab: true, absent: NOPANEL, steps: inbox },
@@ -387,7 +387,7 @@ const TABFIX = [
   { name: "tab-empty-th-light", route: H, tab: true, home: "empty", steps: [{ wait: "kanban.home.empty" }, { sleep: 700 }] },
   { name: "tab-quick-th-light", route: H, tab: true, place: PLACE, absent: ["kanban.home.add"], steps: [...home, { tap: "kanban.home.add" }, { wait: "kanban.quick.title" }, { sleep: 500 }] },
   { name: "tab-home-undo-th-light", route: H, tab: true, apart: [["kanban.home.toast", "kanban.home.add"]], steps: [...home, { tap: "kanban.home.done.r1" }, { wait: "kanban.home.undo" }, { sleep: 400 }] },
-  ...both("tab-board", { route: TB, tab: true, absent: NOPANEL, sized: { "kanban.board.add": 56 }, steps: onBoard }),
+  ...both("tab-board", { route: TB, tab: true, absent: NOPANEL, sized: { "kanban.board.add": 54 }, steps: onBoard }),
   { name: "tab-board-en-light", route: TB, tab: true, lang: "en", steps: onBoard },
   ...both("tab-board-card", { route: TB, tab: true, absent: NOFAB, apart: [["kanban.board.card.r1", "kanban.panel"]], steps: tapCard("r1") }),
   { name: "tab-board-card-en-light", route: TB, tab: true, lang: "en", absent: NOFAB, steps: tapCard("r1") },
@@ -432,13 +432,13 @@ const TABFIX = [
   { name: "narrow-board-card-th-light", route: TB, tab: true, absent: ["kanban.panel", ...NOFAB], steps: [...tapCard("r1"), { view: { w: 600, h: 820 } }, { sleep: 1200 }, { wait: "kanban.card.title" }] },
   { name: "narrow-board-closed-th-light", route: TB, tab: true, absent: NOPANEL, apart: [["kanban.board.card.r1", "kanban.board.add"]], steps: [...tapCard("r1"), { view: { w: 600, h: 820 } }, { sleep: 800 }, { tap: "kanban.card.back" }, { wait: "kanban.board.add" }, { sleep: 700 }] },
   // ── โทรศัพท์ ──
-  ...both("home", { route: H, sized: { "kanban.home.add": 56 }, steps: home }),
+  ...both("home", { route: H, sized: { "kanban.home.add": 54 }, steps: home }),
   { name: "home-en-light", route: H, lang: "en", steps: home },
   { name: "home-end-th-light", route: H, home: "more", above: [["kanban.home.task.last", "kanban.home.add"]], steps: [...home, HDOWN] },
   { name: "home-undo-th-light", route: H, apart: [["kanban.home.toast", "kanban.home.add"]], steps: [...home, { tap: "kanban.home.done.r1" }, { wait: "kanban.home.undo" }, { sleep: 400 }] },
   { name: "home-viewer-th-light", route: H, role: "STAFF", roles: { b1: "VIEWER", b6: "VIEWER" }, steps: [...home, { sleep: 1500 }] },
   { name: "inbox-th-light", route: `${H}?tab=inbox`, steps: inbox },
-  ...both("board", { route: B1, sized: { "kanban.board.add": 56 }, steps: onBoard }),
+  ...both("board", { route: B1, sized: { "kanban.board.add": 54 }, steps: onBoard }),
   { name: "board-en-light", route: B1, lang: "en", steps: onBoard },
   { name: "board-end-th-light", route: "/kanban/b/b1?sys=kb1&col=3", above: [["kanban.board.card.last", "kanban.board.add"]], steps: [{ wait: "kanban.board.card.x1" }, { sleep: 800 }, DOWN] },
   { name: "board-undo-th-light", route: B1, apart: [["kanban.board.toast", "kanban.board.add"]], steps: [...onBoard, { hold: ["kanban.board.card.r1", 450] }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.undo" }, { sleep: 400 }] },
@@ -687,10 +687,10 @@ const K5D = [
   { name: "tab-archive-restored-th-light", route: AR, tab: true, archCard: true, writes: ["POST /cards/a1/restore"], absent: ["kanban.archive.open.a1", "kanban.card.undo"], steps: [...tapArch, { tap: "kanban.archive.restore.a1" }, { wait: "kanban.card.comment" }, { sleep: 700 }] },
   { name: "port-archive-card-th-light", route: AR, size: PT, archCard: true, apart: [["kanban.archive.open.a1", "kanban.panel"]], steps: tapArch },
   { name: "port-archive-th-dark", route: AR, size: PT, dark: true, absent: NOPANEL, steps: arch },
-  ...both("tab-boards", { route: BT, tab: true, absent: ["kanban.home.add", ...NOPANEL], sized: { "kanban.boards.create": 56 }, steps: onBoards }),
+  ...both("tab-boards", { route: BT, tab: true, absent: ["kanban.home.add", ...NOPANEL], sized: { "kanban.boards.create": 54 }, steps: onBoards }),
   { name: "tab-newboard-th-light", route: BT, tab: true, absent: ["kanban.boards.create"], steps: nb },
-  { name: "port-boards-th-light", route: BT, size: PT, sized: { "kanban.boards.create": 56 }, steps: onBoards },
-  ...both("boards", { route: BT, sized: { "kanban.boards.create": 56 }, steps: onBoards }),
+  { name: "port-boards-th-light", route: BT, size: PT, sized: { "kanban.boards.create": 54 }, steps: onBoards },
+  ...both("boards", { route: BT, sized: { "kanban.boards.create": 54 }, steps: onBoards }),
   { name: "tab-boardmenu-th-light", route: TB, tab: true, absent: ["kanban.board.add"], expect: "เปิดแบบเว็บ", steps: bm },
   // ── ข. ย้ายไปบอร์ดอื่น ──
   ...both("menu", { d: true, route: C1, expect: "ย้ายไปบอร์ดอื่น", steps: sheet("kanban.card.menu", "kanban.menu.sheet") }),
@@ -832,7 +832,7 @@ const over = [{ wait: "kanban.overview.row.r1" }, { sleep: 700 }];
 const BULK = "POST /boards/b14/cards/bulk", BYE = "POST /boards/b14/cards/bulk-archive";
 const K6A = [
   // ── รายการ ──
-  ...both("list", { route: L1, writes: [], expect: "จัดกลุ่ม: คอลัมน์", absent: ["kanban.list.row.x1", "kanban.list.actions"], sized: { "kanban.list.add": 60 }, steps: lst }),
+  ...both("list", { route: L1, writes: [], expect: "จัดกลุ่ม: คอลัมน์", absent: ["kanban.list.row.x1", "kanban.list.actions"], sized: { "kanban.list.add": 54 }, steps: lst }),
   { name: "list-en-light", route: L1, lang: "en", expect: "Group: Column", steps: lst },
   { name: "list-from-menu-th-light", route: B1, steps: [...bm, { shot: true }, { tap: "kanban.board-menu.list" }, { wait: "kanban.list.row.r1" }, { sleep: 500 }] },
   { name: "list-due-th-light", route: L1, expect: "ไม่กำหนดวัน", steps: [...lst, { tap: "kanban.list.group" }, { tap: "kanban.list.group.due" }, { sleep: 400 }] },
@@ -1323,7 +1323,7 @@ const K7C = [
   { name: "edit-web-lone", route: RE("w2"), rules7b: WEB7C(), writes: [], expect: "จึงแจ้งผู้รับผิดชอบหรือผู้สร้างไม่ได้", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, { wait: `${K}act.0.lone` }, { sleep: 400 }] },
   { name: "edit-gone", route: RE("zzz"), writes: [], expect: "กฎนี้ถูกลบไปแล้ว", steps: [{ wait: `${K}gone` }, { sleep: 400 }] },
   { name: "edit-load-error", route: RE("ru1"), fail: { "GET /boards/b1/automation/rules": "off" }, writes: [], expect: "เชื่อมต่อไม่ได้", steps: [{ wait: `${K}load-error` }, { sleep: 400 }] },
-  { name: "list-th-light", route: RB, writes: [], sized: { "kanban.rules.add": 60 }, expect: "แตะกฎเพื่อแก้ ทดลอง หรือลบ", steps: rl7 }, { name: "list-th-dark", route: RB, dark: true, writes: [], steps: rl7 }, { name: "list-en-light", route: RB, lang: "en", writes: [], steps: rl7 }, { name: "tab-list-th-light", route: RB, tab: true, writes: [], steps: rl7 },
+  { name: "list-th-light", route: RB, writes: [], sized: { "kanban.rules.add": 54 }, expect: "แตะกฎเพื่อแก้ ทดลอง หรือลบ", steps: rl7 }, { name: "list-th-dark", route: RB, dark: true, writes: [], steps: rl7 }, { name: "list-en-light", route: RB, lang: "en", writes: [], steps: rl7 }, { name: "tab-list-th-light", route: RB, tab: true, writes: [], steps: rl7 },
   { name: "list-empty", route: "/kanban/rules/b7?sys=kb1", writes: [], expect: "แตะ + เพื่อสร้างกฎแรก", steps: [{ wait: "kanban.rules.empty" }, { wait: "kanban.rules.add" }, { sleep: 400 }] },
   { name: "list-sheet", route: RB, writes: [], expect: "แก้กฎ", steps: [...rl7, { tap: "kanban.rules.row.ru1" }, { wait: "kanban.rules.edit" }, { sleep: 500 }] }, { name: "list-sheet-tab", route: RB, tab: true, writes: [], absent: ["kanban.rules.add"], steps: [...rl7, { tap: "kanban.rules.row.ru1" }, { wait: "kanban.rules.edit" }, { sleep: 500 }] },
   { name: "list-edit", route: RB, writes: [], expect: "แก้กฎ", steps: [...rl7, { tap: "kanban.rules.row.ru1" }, { tap: "kanban.rules.edit" }, ...s1] },
@@ -1466,10 +1466,13 @@ async function k7eApi(m, r, q, req, spec, sid) {
   if (spec.k3l && spec.shut7 && /^\/cards\//.test(r)) return [409, { error: { code: "state_conflict", message_th: "บอร์ดนี้ถูกเก็บเข้าคลังแล้ว — กู้คืนบอร์ดก่อนจึงแก้ไขได้", message_en: "This board is archived. Restore the board first." } }];
   const f = spec.fail?.[`${m} ${r}`];
   if (f === "hang" || f === "off") return f;
-  if (f) return [f, { error: { code: f === 403 ? "scope_missing" : "internal", message_th: f === 403 ? "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้" : "ทดสอบ: ระบบขัดข้อง ลองใหม่อีกครั้ง", message_en: f === 403 ? "No permission" : "Something went wrong" } }];
-  if (!/^\/(boards|units)(\/|$)/.test(r) || /\/(table|assignees|automation)/.test(r)) return null;
+  if (f === 413) return [413, { nope: 1 }]; // โฮสต์ตัดคำขอเอง ไม่มีซองของเรา
+  if (f && f !== "lost" && f !== "lost1") return [f, { error: { code: f === 403 ? "scope_missing" : "internal", message_th: f === 403 ? "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้" : "ทดสอบ: ระบบขัดข้อง ลองใหม่อีกครั้ง", message_en: f === 403 ? "No permission" : "Something went wrong" } }];
+  if (!spec.k7h) if (spec.k7f ? !/^\/(boards|units|cards|comments|attachments|fields)(\/|$)/.test(r) || /\/(table|automation)/.test(r) : !/^\/(boards|units)(\/|$)/.test(r) || /\/(table|assignees|automation)/.test(r)) return null;
   const raw = req.postData();
   const a = await shelfAsk(spec, sid, { method: m, path: r, query: q, ...(raw ? { body: JSON.parse(raw) } : {}), key: req.headers()["idempotency-key"] });
+  if (f === "lost") return "off"; // ทำแล้ว แต่คำตอบหายกลางทาง
+  if (f === "lost1") { delete spec.fail[`${m} ${r}`]; return "off"; } // หายครั้งเดียว (K7i)
   return [a.status, a.json];
 }
 const ST = "/kanban/settings/b1?sys=kb1", AB = "/kanban/archived-boards?sys=kb1", HB = `${H}?tab=boards&sys=kb1`, BV = "/kanban/b/b1?sys=kb1", DEL = "DELETE /boards/b1", RES = "POST /boards/a1/restore";
@@ -1529,6 +1532,180 @@ SHOTS.push(...[{ name: "cal-shelved", route: CA, writes: [], expect: "ยัง�
 // ปุ่ม "เปิดแบบเว็บ" ของจอกฎ/รายงาน (ข้อมูลของ K7b)
 SHOTS.push(...[{ name: "web-rules", route: RB, fail: { "GET /boards/b1/automation/rules": "unknown" }, expect: "เปิดแบบเว็บ", steps: [{ wait: "kanban.rules.open-web" }, { sleep: 500 }] }, { name: "web-rules-dark-en", route: RB, dark: true, lang: "en", fail: { "GET /boards/b1/automation/rules": "unknown" }, steps: [{ wait: "kanban.rules.open-web" }, { sleep: 500 }] }, { name: "web-reports", route: RP, fail: { "GET /reports/workload": "unknown" }, expect: "เปิดแบบเว็บ", steps: [{ wait: "kanban.reports.open-web" }, { sleep: 500 }] }, { name: "web-reports-open", route: RP, fail: { "GET /overview": "unknown" }, steps: tabRp("open", "kanban.reports.open-web") }, { name: "web-reports-go", route: RP, fail: { "GET /reports/workload": "unknown" }, web: "/app/sys/kb1", elsewhere: true, steps: [{ wait: "kanban.reports.open-web" }, { tap: "kanban.reports.open-web" }, { sleep: 900 }] }, { name: "tab-web-rules", route: RB, tab: true, fail: { "GET /boards/b1/automation/rules": "unknown" }, steps: [{ wait: "kanban.rules.open-web" }, { sleep: 500 }] }].map((x) => ({ k5: true, k5b: true, k5c: true, k7b: true, k7eOut: true, ...x, name: `12-${x.name}` })));
 
+// ───────── แก้/ลบความเห็น · ไฟล์แนบ (K7f) — การ์ด ความเห็น ไฟล์ บอร์ด ตอบโดยคำสั่งตัวจริงบนฐานจำลองทั้งหมด ─────────
+// who7e = คนที่เปิดแอป (รหัสผู้ใช้ของแอปตรงกัน) · seed7e: "k7f" | "k7f-empty" | "k7f-view" | "k7f-none" | "k7f-host" · step {pick:[testID, ไฟล์]} = เลือกไฟล์จริงผ่านหน้าต่างเลือกไฟล์ของเบราว์เซอร์ · no7f = ผู้ใช้ไม่ให้สิทธิ์กล้อง/รูป (จำลอง)
+const PIC7 = { img: join(COPY, "qc-tank.jpg"), big: join(COPY, "qc-big.pdf"), broken: join(COPY, "IMG_0002.jpg"), heic: join(COPY, "IMG_0001.jpg") /* ไบต์ HEIC (เบราว์เซอร์ไม่ให้เลือก .HEIC จากช่องรูป) */, mov: join(COPY, "clip.mp4") };
+const cm7f = [...onCard(), { tap: "kanban.card.comments" }, { wait: "kanban.comments.list" }, { sleep: 500 }], fl7f = [...onCard(), { tap: "kanban.card.files" }, { wait: "kanban.files.list" }, { sleep: 900 }];
+const cmMenu = [...cm7f, { tap: "kanban.comments.menu.c1" }, { wait: "kanban.comment.edit" }, { sleep: 400 }], cmEdit = [...cmMenu, { tap: "kanban.comment.edit" }, { wait: "kanban.comment.editing" }, { sleep: 400 }], cmAsk = [...cmMenu, { tap: "kanban.comment.drop" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }];
+const cmSave = [...cmEdit, { fill: ["kanban.card.comment", "ถังเปล่ามี 15 ใบ @สมชาย ช่วยเช็กวาล์วให้ด้วย"] }, { tap: "kanban.card.send" }, { sleep: 900 }];
+const flAdd = [...fl7f, { tap: "kanban.files.add" }, { wait: "kanban.attach.camera" }, { sleep: 400 }], flUp = (f) => [...flAdd, { pick: ["kanban.attach.library", f] }, { sleep: 1200 }], flMenu = [...fl7f, { tap: "kanban.files.menu.f2" }, { wait: "kanban.file.drop" }, { sleep: 400 }], flAsk = [...flMenu, { tap: "kanban.file.drop" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }];
+const PATCHC = "PATCH /comments/c1", DELC = "DELETE /comments/c1", UP7 = "POST /cards/r1/attachments", DELF = "DELETE /attachments/f2", NOCM = ["kanban.comments.menu.c1", "kanban.comments.menu.c2", "kanban.comments.menu.c3"], NOFL = ["kanban.files.add", "kanban.files.menu.f1", "kanban.files.menu.f2"];
+const two7f = (name, x) => [{ name, ...x }, { name: `${name}-dark-en`, dark: true, lang: "en", ...x, expect: undefined }];
+const panel7f = [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, { wait: "kanban.card.title" }, { sleep: 700 }];
+const K7F = [
+  ...looks("comments", { writes: [], expect: "กดค้างที่ความเห็น", steps: cm7f }), ...two7f("comment-menu", { writes: [], steps: cmMenu }), { name: "comment-hold", writes: [], expect: "ทำอะไรกับความเห็นนี้", steps: [...cm7f, { hold: ["kanban.comments.mine", 700] }, { wait: "kanban.comment.sheet" }, { sleep: 400 }] },
+  { name: "comment-menu-other", writes: [], absent: ["kanban.comment.edit"], steps: [...cm7f, { tap: "kanban.comments.menu.c2" }, { wait: "kanban.comment.drop" }, { sleep: 400 }] },
+  ...looks("editing", { writes: [], expect: "กำลังแก้ความเห็น", value: ["kanban.card.comment", "ถังเปล่ามี 14 ใบ พอสำหรับทริปนี้ @สมชาย ช่วยเช็กวาล์วให้ด้วยนะ"], steps: cmEdit }), { name: "edit-cancel", writes: [], absent: ["kanban.comment.editing"], value: ["kanban.card.comment", ""], steps: [...cmEdit, { tap: "kanban.comment.cancel" }, { sleep: 400 }] },
+  { name: "edited", writes: [PATCHC], body: { body: "ถังเปล่ามี 15 ใบ @[สมชาย](u2) ช่วยเช็กวาล์วให้ด้วย" }, expect: "แก้ไขแล้ว", absent: ["kanban.comment.editing"], steps: cmSave }, { name: "edit-wait", fail: { [PATCHC]: "hang" }, writes: [PATCHC], expect: "กำลังบันทึก", absent: ["kanban.comments.menu.c1"], steps: cmSave },
+  ...two7f("edit-failed", { fail: { [PATCHC]: 500 }, writes: [PATCHC], value: ["kanban.card.comment", "ถังเปล่ามี 15 ใบ @สมชาย ช่วยเช็กวาล์วให้ด้วย"], expect: "กำลังแก้ความเห็น", steps: cmSave }),
+  ...looks("comment-ask", { writes: [], expect: "ยังไม่ลบ", steps: cmAsk }), { name: "comment-dropped", writes: [DELC], expect: "ลบความเห็นแล้ว", absent: ["kanban.card.undo", "kanban.comments.menu.c1"], steps: [...cmAsk, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.card.toast" }, { sleep: 500 }] }, { name: "comment-drop-failed", fail: { [DELC]: 500 }, writes: [DELC], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...cmAsk, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.card.error" }, { sleep: 500 }] }, { name: "comment-kept", writes: [], absent: ["kanban.comment.sheet"], steps: [...cmAsk, { tap: "kanban.board-menu.cancel" }, { sleep: 400 }] },
+  { name: "comments-view", who7e: "u3", role: "STAFF", seed7e: "k7f-view", absent: ["kanban.comments.menu.c1", "kanban.comments.menu.c2", "kanban.card.comment"], steps: cm7f }, { name: "comments-none", who7e: "u3", role: "STAFF", seed7e: "k7f-none", absent: [...NOCM, "kanban.card.comment"], steps: cm7f }, { name: "comments-prod", srv7e: "prod", writes: [], steps: cm7f }, { name: "comments-360-en", size: { w: 360, h: 780 }, lang: "en", steps: cm7f },
+  // ไฟล์
+  ...looks("files", { writes: [], expect: "1.2 MB", steps: fl7f }), ...two7f("files-empty", { seed7e: "k7f-empty", expect: "ยังไม่มีไฟล์", steps: fl7f }), ...looks("add", { writes: [], expect: "เลือกรูปในเครื่อง", steps: flAdd }), { name: "add-denied", no7f: "denied", writes: [], expect: "ยังไม่ได้อนุญาตให้ใช้กล้อง", steps: [...flAdd, { tap: "kanban.attach.camera" }, { wait: "kanban.attach.settings" }, { sleep: 400 }] }, { name: "add-denied-dark-en", dark: true, lang: "en", no7f: "denied", writes: [], steps: [...flAdd, { tap: "kanban.attach.library" }, { wait: "kanban.attach.settings" }, { sleep: 400 }] },
+  { name: "uploading", fail: { [UP7]: "hang" }, writes: [UP7], expect: "กำลังอัปโหลด", steps: flUp(PIC7.img) }, { name: "uploading-dark-en", dark: true, lang: "en", fail: { [UP7]: "hang" }, steps: flUp(PIC7.img) }, { name: "uploaded", writes: [UP7], expect: "qc-tank.jpg", absent: ["kanban.files.uploading", "kanban.files.failed"], steps: flUp(PIC7.img) }, ...two7f("upload-failed", { fail: { [UP7]: 500 }, writes: [UP7], expect: "อัปโหลดไม่สำเร็จ", absent: ["kanban.card.error"], steps: flUp(PIC7.img) }), { name: "upload-413", fail: { [UP7]: 413 }, writes: [UP7], expect: "ไฟล์ใหญ่เกิน 3 MB", absent: ["kanban.files.retry"], steps: flUp(PIC7.img) }, { name: "upload-retry", fail: { [UP7]: 500 }, writes: [UP7, UP7], absent: ["kanban.files.failed"], expect: "qc-tank.jpg", steps: [...flUp(PIC7.img), { fail7: { [UP7]: undefined } }, { tap: "kanban.files.retry" }, { sleep: 1200 }] },
+  ...two7f("too-big", { writes: [], expect: "ไฟล์ใหญ่เกิน 3 MB", above: [["kanban.card.error", "kanban.files.add"]], steps: [...flAdd, { pick: ["kanban.attach.file", PIC7.big] }, { sleep: 900 }] }), ...two7f("upload-broken", { writes: [], expect: "ลองบันทึกรูปใหม่", absent: ["kanban.files.retry"], steps: flUp(PIC7.broken) }), ...two7f("upload-heic", { writes: [], expect: "HEIC", absent: ["kanban.files.retry"], steps: flUp(PIC7.heic) }), { name: "bad-type", writes: [], expect: "แนบได้เฉพาะรูป", steps: [...flAdd, { pick: ["kanban.attach.file", PIC7.mov] }, { sleep: 900 }] },
+  ...two7f("file-menu", { writes: [], steps: flMenu }), ...looks("file-ask", { writes: [], expect: "ยังไม่ลบ", steps: flAsk }), { name: "file-dropped", writes: [DELF], expect: "ลบไฟล์แล้ว", absent: ["kanban.card.undo", "kanban.files.menu.f2"], above: [["kanban.card.toast", "kanban.files.add"]], steps: [...flAsk, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.card.toast" }, { sleep: 500 }] },
+  { name: "photo", writes: [], steps: [...fl7f, { tap: "kanban.files.open.f1" }, { wait: "kanban.photo.image" }, { sleep: 900 }] }, { name: "photo-closed", absent: ["kanban.photo"], steps: [...fl7f, { tap: "kanban.files.open.f1" }, { tap: "kanban.photo.close" }, { sleep: 400 }] }, { name: "files-host", seed7e: "k7f-host", writes: [], expect: "ลองเปิดแบบเว็บแทน", steps: [...fl7f, { tap: "kanban.files.open.f2" }, { wait: "kanban.files.open-web" }, { sleep: 400 }] },
+  { name: "files-view", who7e: "u3", role: "STAFF", seed7e: "k7f-view", absent: NOFL, steps: fl7f }, { name: "files-none", who7e: "u3", role: "STAFF", seed7e: "k7f-none", absent: NOFL, steps: fl7f }, { name: "files-prod", srv7e: "prod", writes: [], steps: fl7f },
+  // การ์ด · เมนู · แผงขวาของแท็บเล็ต
+  { name: "card", steps: onCard() }, { name: "card-empty", seed7e: "k7f-empty", expect: "ยังไม่มีไฟล์", steps: onCard() }, { name: "card-menu", expect: "แนบไฟล์หรือรูป", steps: [...onCard(), { tap: "kanban.card.menu" }, { wait: "kanban.menu.attach" }, { sleep: 400 }] }, { name: "card-menu-attach", expect: "แนบจาก", steps: [...onCard(), { tap: "kanban.card.menu" }, { tap: "kanban.menu.attach" }, { wait: "kanban.attach.camera" }, { sleep: 400 }] },
+  { name: "tab-panel-comments", route: BV, tab: true, expect: "กดค้างที่ความเห็น", absent: ["kanban.board.add"], steps: [...panel7f, { tap: "kanban.card.comments" }, { wait: "kanban.comments.list" }, { sleep: 500 }] }, { name: "tab-panel-files", route: BV, tab: true, steps: [...panel7f, { tap: "kanban.card.files" }, { wait: "kanban.files.list" }, { sleep: 900 }] }, { name: "tab-panel-ask-dark", route: BV, tab: true, dark: true, steps: [...panel7f, { tap: "kanban.card.files" }, { tap: "kanban.files.menu.f2" }, { tap: "kanban.file.drop" }, { sleep: 500 }] },
+];
+SHOTS.push(...K7F.map((x) => ({ k5: true, k5b: true, k5c: true, k7e: true, k7f: true, route: C1, seed7e: "k7f", now: NOW7D, ...x, name: `13-${x.name}` })));
+
+// ───────── K7g: เตือนก่อน · ทำซ้ำ · ช่องข้อมูลเพิ่มเติม ─────────
+// seed7e "k7g*" (kanban-shelf-server.mjs) · step {ask7g:[METHOD, ทาง, เนื้อ, คน]} = คนอื่นทำผ่านเซิร์ฟเวอร์จำลองตัวจริงระหว่างที่จอเปิด
+const FD = "/kanban/fields/b1?sys=kb1", REP = "PUT /cards/r1/recurrence", PAT = "PATCH /cards/r1", NEWF = "POST /boards/b1/fields", fv = (x) => `PUT /cards/r1/fields/${x}`;
+const du = [...onCard(), { tap: "kanban.card.due" }, { wait: "kanban.due.repeat" }, { sleep: 500 }], duRem = [...du, { tap: "kanban.due.remind" }, { wait: "kanban.due.remind.none" }, { sleep: 300 }], duRep = [...du, { tap: "kanban.due.repeat" }, { wait: "kanban.due.repeat.none" }, { sleep: 300 }];
+const fs7 = [...onCard(), { wait: "kanban.card.field.fa" }, { end: "kanban.card.scroll" }, { sleep: 400 }], fop = (x) => [...fs7, { tap: `kanban.card.field.${x}` }, { wait: "kanban.field.sheet" }, { sleep: 400 }];
+const fl7g = [{ wait: "kanban.fields.row.fa" }, { sleep: 600 }], fNew = [...fl7g, { tap: "kanban.fields.add" }, { wait: "kanban.fields.submit" }, { sleep: 400 }], fEd = (x) => [...fl7g, { tap: `kanban.fields.row.${x}` }, { wait: "kanban.fields.submit" }, { sleep: 400 }], fAsk = [...fEd("fb"), { tap: "kanban.fields.drop" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }];
+const STAFF7 = { who7e: "u3", role: "STAFF" };
+const K7G = [
+  // แผ่นกำหนดส่ง
+  ...looks("due", { seed7e: "k7g-plain", writes: [], steps: du }), ...two7f("due-remind", { seed7e: "k7g-plain", writes: [], expect: "จะเตือนราว", steps: duRem }), ...looks("due-week", { writes: [], expect: "ระบบสร้างการ์ดใบใหม่", steps: duRep }),
+  { name: "due-week-360", size: { w: 360, h: 640 }, steps: duRep }, { name: "due-week-360-en", size: { w: 360, h: 640 }, lang: "en", steps: [...duRep, { tap: "kanban.due.repeat.day.MO" }, { tap: "kanban.due.repeat.day.FR" }, { sleep: 300 }] },
+  { name: "due-month", seed7e: "k7g-plain", writes: [], expect: "ทุกเดือน วันที่ 23", steps: [...duRep, { tap: "kanban.due.repeat.monthly" }, { sleep: 300 }] }, { name: "due-month-31", seed7e: "k7g-plain", expect: "วันสุดท้ายของเดือน", steps: [...du, { tap: "kanban.due.pick" }, { tap: "kanban.due.day-2026-12-31" }, { tap: "kanban.due.repeat" }, { tap: "kanban.due.repeat.monthly" }, { sleep: 300 }] },
+  { name: "due-changed", seed7e: "k7g-plain", writes: [], expect: "ระบบสร้างการ์ดใบใหม่", steps: [...duRep, { tap: "kanban.due.repeat.daily" }, { tap: "kanban.due.repeat" }, { sleep: 300 }] },
+  { name: "due-odd", seed7e: "k7g-odd", writes: [], expect: "มากสุด 2 วัน", steps: duRem }, { name: "due-odd-repeat", seed7e: "k7g-odd", writes: [], expect: "ทุก 3 วัน", steps: duRep }, { name: "due-nodue", seed7e: "k7g-nodue", writes: [], steps: duRem }, { name: "due-done", seed7e: "k7g-done", writes: [], expect: "จึงไม่เตือน", steps: duRem },
+  { name: "due-born", seed7e: "k7g-born", writes: [], expect: "ใบนี้ระบบสร้างจากงานซ้ำ", steps: du }, { name: "due-mirror", seed7e: "k7g-mirror", writes: [], expect: "การ์ดต้นทาง", steps: du },
+  { name: "due-saved", seed7e: "k7g-plain", writes: [PAT, REP], expect: "ทุกวัน จ. พ.", absent: ["kanban.due.sheet", "kanban.card.undo"], steps: [...duRem, { tap: "kanban.due.remind.1440" }, { tap: "kanban.due.repeat" }, { tap: "kanban.due.repeat.weekly" }, { tap: "kanban.due.repeat.day.MO" }, { tap: "kanban.due.save" }, { sleep: 900 }] },
+  ...two7f("due-failed", { fail: { [PAT]: 500 }, writes: [PAT], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...duRem, { tap: "kanban.due.remind.1440" }, { tap: "kanban.due.save" }, { wait: "kanban.card.error" }, { sleep: 700 }] }),
+  ...two7f("due-409", { writes: [PAT], expect: "มีคนแก้การ์ดนี้ก่อนหน้านี้", steps: [...duRem, { ask7g: ["PATCH", "/cards/r1", { reminderMinutesBefore: 2880 }, "u2"] }, { tap: "kanban.due.remind.1440" }, { tap: "kanban.due.save" }, { wait: "kanban.card.error" }, { sleep: 700 }] }),
+  // R1: วันเริ่ม · เตือนไปแล้ว · ใบซ้ำเตือนวันส่ง · ล้างค่า · ข้อความค้าง · มีคนแก้ตัวเลือก
+  ...looks("start", { seed7e: "k7g-early", writes: [], steps: [...du, { tap: "kanban.due.start" }, { sleep: 600 }] }), { name: "start-360", size: { w: 360, h: 640 }, seed7e: "k7g-early", steps: [...du, { tap: "kanban.due.start" }, { sleep: 800 }] }, ...two7f("start-bad", { seed7e: "k7g-early", writes: [], expect: "วันเริ่มต้องไม่หลังกำหนดส่ง", steps: [...du, { tap: "kanban.due.tomorrow" }, { sleep: 400 }] }), { name: "start-saved", seed7e: "k7g-plain", writes: [PAT], steps: [...du, { tap: "kanban.due.start" }, { tap: "kanban.due.start.day-2026-12-22" }, { tap: "kanban.due.save" }, { sleep: 700 }] },
+  ...two7f("due-spent", { seed7e: "k7g-spent", writes: [], expect: "ถ้ากำหนดส่งนี้ยังไม่เคยเตือน", steps: [...duRem, { tap: "kanban.due.remind.60" }, { sleep: 400 }] }), ...two7f("due-early", { seed7e: "k7g-early", writes: [], expect: "ออกเช้ามืดวันนั้น", steps: du }), { name: "due-early-open", seed7e: "k7g-early", writes: [], expect: "ออกเช้ามืดวันนั้น", steps: duRep }, { name: "due-early-360", size: { w: 360, h: 640 }, seed7e: "k7g-early", expect: "ออกเช้ามืดวันนั้น", steps: [...duRep, { sleep: 600 }] },
+  ...two7f("repeat-failed", { seed7e: "k7g-plain", fail: { [REP]: 500 }, writes: [PAT, REP], expect: "แต่ตั้งทำซ้ำไม่สำเร็จ", steps: [...duRem, { tap: "kanban.due.remind.1440" }, { tap: "kanban.due.repeat" }, { tap: "kanban.due.repeat.daily" }, { tap: "kanban.due.save" }, { wait: "kanban.card.error" }, { sleep: 700 }] }),
+  ...two7f("field-undo", { writes: [fv("fa")], expect: "ล้าง “เบอร์ลูกค้า” แล้ว", steps: [...fop("fa"), { tap: "kanban.field.clear" }, { wait: "kanban.card.undo" }, { sleep: 500 }] }), ...two7f("field-kept", { fail: { [fv("fa")]: 500 }, expect: "ยังไม่ได้บันทึก แตะเพื่อแก้ต่อ", steps: [...fop("fa"), { fill: ["kanban.field.input", "089-000-1111"] }, { tap: "kanban.field.save" }, { sleep: 500 }, { outside: true }, { sleep: 500 }] }), { name: "field-kept-open", fail: { [fv("fa")]: 500 }, value: ["kanban.field.input", "089-000-1111"], expect: "ไม่ใช้ที่พิมพ์ไว้", steps: [...fop("fa"), { fill: ["kanban.field.input", "089-000-1111"] }, { tap: "kanban.field.save" }, { sleep: 500 }, { outside: true }, { tap: "kanban.card.field.fa" }, { sleep: 500 }] },
+  ...two7f("fields-clash", { route: FD, writes: [], expect: "มีคนแก้ช่องนี้ก่อนหน้านี้", steps: [...fEd("fd"), { ask7g: ["PATCH", "/fields/fd", { options: { choices: ["สูง", "กลาง", "ต่ำ", "ด่วนมาก"] } }, "u2"] }, { fill: ["kanban.fields.choices", "สูง\nกลาง\nไม่รีบ"] }, { tap: "kanban.fields.submit" }, { sleep: 900 }] }),
+  // R2
+  { name: "due-moved", seed7e: "k7g-spent", writes: [], expect: "จะเตือนราว", steps: [...du, { tap: "kanban.due.nextWeek" }, { tap: "kanban.due.remind" }, { sleep: 400 }] }, { name: "start-360-end", size: { w: 360, h: 640 }, seed7e: "k7g-early", expect: "เอาวันเริ่มออก", steps: [...du, { tap: "kanban.due.start" }, { sleep: 600 }, { end: "kanban.due.scroll" }] }, ...looks("card-start", { seed7e: "k7g-early", writes: [], expect: "เริ่ม ส. 26 ธ.ค.", steps: onCard() }), { name: "card-start-360-en", size: { w: 360, h: 640 }, lang: "en", seed7e: "k7g-early", steps: onCard() },
+  ...two7f("field-clear-ask", { seed7e: "k7g-odd", writes: [], expect: "เอากลับมาไม่ได้", steps: [...fop("fd"), { tap: "kanban.field.clear" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }] }), ...two7f("field-lost", { writes: [fv("fa")], expect: "ไม่มีบนการ์ดนี้แล้ว", steps: [...fop("fa"), { ask7g: ["DELETE", "/fields/fa", {}, "u2"] }, { fill: ["kanban.field.input", "089-000-1111"] }, { tap: "kanban.field.save" }, { wait: "kanban.card.lost-field" }, { sleep: 700 }] }),
+  // การ์ด
+  ...looks("card", { writes: [], expect: "เตือน 1 ชั่วโมงก่อน", steps: onCard() }), ...two7f("card-fields", { writes: [], expect: "฿4,500", steps: fs7 }), { name: "card-born", seed7e: "k7g-born", expect: "จากงานซ้ำ", steps: onCard() }, { name: "card-paused", expect: "หยุดไว้จนกว่าจะมีกำหนดส่ง", writes: ["POST /cards/r1/due"], steps: [...du, { tap: "kanban.due.clear" }, { sleep: 900 }] },
+  { name: "card-empty", seed7e: "k7g-empty", absent: ["kanban.card.fields"], steps: [...onCard(), { end: "kanban.card.scroll" }] }, { name: "card-view", ...STAFF7, seed7e: "k7g-view", writes: [], steps: [...fs7, { tap: "kanban.card.field.fa" }] }, { name: "card-360-en", size: { w: 360, h: 640 }, lang: "en", steps: fs7 },
+  // แผ่นกรอกค่า
+  ...looks("field-text", { writes: [], steps: fop("fa") }), ...two7f("field-number", { writes: [], steps: fop("fb") }), ...two7f("field-date", { writes: [], steps: fop("fc") }), ...two7f("field-select", { writes: [], steps: fop("fd") }), ...two7f("field-check", { writes: [], steps: fop("fe") }), { name: "field-old-choice", seed7e: "k7g-odd", expect: "ไม่อยู่ในตัวเลือกแล้ว", steps: fop("fd") },
+  { name: "field-bad", writes: [], expect: "ใส่ได้เฉพาะตัวเลข", steps: [...fop("fb"), { fill: ["kanban.field.input", "1,5"] }, { tap: "kanban.field.save" }, { sleep: 300 }] }, { name: "field-saved", writes: [fv("fb")], body: { value: 12500.5 }, expect: "฿12,500.50", absent: ["kanban.field.sheet"], steps: [...fop("fb"), { fill: ["kanban.field.input", "12,500.50"] }, { tap: "kanban.field.save" }, { sleep: 700 }] },
+  { name: "field-date-saved", writes: [fv("fc")], body: { value: "2027-12-09T17:00:00.000Z" }, expect: "10 ธ.ค. 2570", steps: [...fop("fc"), { tap: "kanban.field.next-year" }, { tap: "kanban.field.day-2027-12-10" }, { sleep: 700 }] }, { name: "field-cleared", writes: [fv("fa")], body: { value: null }, steps: [...fop("fa"), { tap: "kanban.field.clear" }, { sleep: 700 }] },
+  ...two7f("field-failed", { fail: { [fv("fa")]: 500 }, writes: [fv("fa")], value: ["kanban.field.input", "089-000-1111"], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...fop("fa"), { fill: ["kanban.field.input", "089-000-1111"] }, { tap: "kanban.field.save" }, { sleep: 700 }] }), { name: "field-pick-failed", fail: { [fv("fd")]: 500 }, writes: [fv("fd")], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...fop("fd"), { tap: "kanban.field.pick.2" }, { wait: "kanban.card.error" }, { sleep: 500 }] },
+  // จอจัดการช่อง
+  ...looks("fields", { route: FD, writes: [], expect: "ตัวเลือก 3 ข้อ", steps: fl7g }), ...two7f("fields-empty", { route: FD, seed7e: "k7g-empty", expect: "ยังไม่มีช่องข้อมูลเพิ่มเติม", steps: [{ wait: "kanban.fields.empty" }, { sleep: 600 }] }), ...looks("fields-new", { route: FD, writes: [], steps: fNew }),
+  ...two7f("fields-new-select", { route: FD, writes: [], steps: [...fNew, { fill: ["kanban.fields.name", "ช่องทางที่มา"] }, { tap: "kanban.fields.kind.SELECT" }, { fill: ["kanban.fields.choices", "หน้าร้าน\nโทรศัพท์\nLINE"] }, { sleep: 300 }] }), { name: "fields-new-number", route: FD, steps: [...fNew, { tap: "kanban.fields.kind.NUMBER" }, { sleep: 300 }] },
+  { name: "fields-made", route: FD, writes: [NEWF], body: { name: "ช่องทางที่มา", type: "SELECT", options: { choices: ["หน้าร้าน", "LINE"] }, showOnCard: false }, expect: "ตัวเลือก 2 ข้อ", absent: ["kanban.fields.sheet"], steps: [...fNew, { fill: ["kanban.fields.name", "ช่องทางที่มา"] }, { tap: "kanban.fields.kind.SELECT" }, { fill: ["kanban.fields.choices", "หน้าร้าน\nLINE"] }, { tap: "kanban.fields.submit" }, { sleep: 900 }] },
+  { name: "fields-same", route: FD, writes: [], expect: "มีช่องชื่อนี้ในบอร์ดแล้ว", steps: [...fNew, { fill: ["kanban.fields.name", "ยอดเงิน"] }, { tap: "kanban.fields.submit" }, { sleep: 300 }] }, { name: "fields-new-failed", route: FD, fail: { [NEWF]: 500 }, writes: [NEWF], value: ["kanban.fields.name", "ช่องใหม่"], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...fNew, { fill: ["kanban.fields.name", "ช่องใหม่"] }, { tap: "kanban.fields.submit" }, { sleep: 700 }] },
+  ...looks("fields-edit", { route: FD, writes: [], steps: fEd("fd") }), ...looks("fields-ask", { route: FD, writes: [], expect: "บนการ์ดทุกใบจะหายไปด้วย", steps: fAsk }), { name: "fields-dropped", route: FD, writes: ["DELETE /fields/fb"], absent: ["kanban.fields.row.fb"], steps: [...fAsk, { tap: "kanban.board-menu.confirm" }, { sleep: 800 }] },
+  ...two7f("fields-sort", { route: FD, writes: [], steps: [...fl7g, { tap: "kanban.fields.sort" }, { sleep: 300 }] }), { name: "fields-sorted", route: FD, writes: ["PUT /boards/b1/fields/order", "PUT /boards/b1/fields/order"], body: { fieldIds: ["fb", "fc", "fa", "fd", "fe"] }, steps: [...fl7g, { tap: "kanban.fields.sort" }, { tap: "kanban.fields.down.fa" }, { tap: "kanban.fields.down.fa" }, { sleep: 700 }] },
+  { name: "fields-full", route: FD, seed7e: "k7g-full", absent: ["kanban.fields.add"], expect: "ครบ 20 ช่องแล้ว", steps: [...fl7g, { end: "kanban.fields.body" }] }, { name: "fields-staff", route: FD, ...STAFF7, writes: [], absent: ["kanban.fields.add", "kanban.fields.sort"], steps: fl7g }, ...two7f("fields-denied", { route: FD, fail: { "GET /boards/b1/fields": 403 }, absent: ["kanban.fields.add"], expect: "ยังไม่มีสิทธิ์ดูช่องข้อมูล", steps: [{ wait: "kanban.fields.denied" }, { sleep: 600 }] }),
+  // ตั้งค่าบอร์ด · แท็บเล็ต
+  ...two7f("settings", { route: ST, expect: "ช่องข้อมูลเพิ่มเติม", steps: [{ wait: "kanban.settings.fields" }, { sleep: 600 }] }), { name: "settings-staff", route: ST, ...STAFF7, absent: ["kanban.settings.fields"], steps: [{ wait: "kanban.settings.labels" }, { sleep: 600 }] }, { name: "settings-to-fields", route: ST, at: "/kanban/fields/b1", steps: [{ tap: "kanban.settings.fields" }, ...fl7g] },
+  { name: "tab-panel", route: BV, tab: true, absent: ["kanban.board.add"], steps: [...panel7f, { end: "kanban.card.scroll" }, { sleep: 400 }] }, { name: "tab-panel-due-dark", route: BV, tab: true, dark: true, steps: [...panel7f, { tap: "kanban.card.due" }, { tap: "kanban.due.repeat" }, { sleep: 500 }] }, { name: "tab-panel-field-en", route: BV, tab: true, lang: "en", steps: [...panel7f, { end: "kanban.card.scroll" }, { tap: "kanban.card.field.fc" }, { sleep: 500 }] },
+];
+SHOTS.push(...K7G.map((x) => ({ k5: true, k5b: true, k5c: true, k7e: true, k7f: true, k7g: true, srv7e: "prod", route: C1, seed7e: "k7g", now: NOW7D, ...x, name: `14-${x.name}` })));
+
+// ───────── K7h: แม่แบบการ์ด · มุมมองที่บันทึกไว้ ─────────
+// ทุกคำขอของบอร์ดงานตอบโดยประตูแอป/คำสั่งตัวจริงบนฐานจำลอง (srv7e "prod" = worktree นี้) · ชุดข้อมูล seed7e "k7h*" ใน kanban-shelf-server.mjs
+const LT = "/kanban/list/b1?sys=kb1", TPS = "/kanban/templates/b1?sys=kb1", VWS = "/kanban/views/b1?sys=kb1", OV7 = "/kanban/overview?sys=kb1", P360 = { w: 360, h: 640 }, NEWV = "POST /boards/b1/views", UPV = (id) => `PATCH /views/${id}`;
+const add7h = [{ wait: "kanban.board.card.r1" }, { sleep: 900 }, { tap: "kanban.board.add" }, { wait: "kanban.add.template" }, { sleep: 400 }], pick7h = [...add7h, { tap: "kanban.add.template" }, { wait: "kanban.template.pick.t1" }, { sleep: 400 }];
+const save7h = [...onCard(), { tap: "kanban.card.menu" }, { tap: "kanban.menu.template" }, { wait: "kanban.board-menu.name" }, { sleep: 400 }];
+const tl7h = [{ wait: "kanban.templates.row.t1" }, { sleep: 600 }], tf7h = (x) => [...tl7h, { tap: `kanban.templates.row.${x}` }, { wait: "kanban.templates.submit" }, { sleep: 400 }], tk7h = [...tf7h("t2"), { tap: "kanban.templates.drop" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }];
+const ls7h = [{ wait: "kanban.list.view.v1" }, { wait: "kanban.list.row.r1" }, { sleep: 700 }], use7h = (v, r) => [...ls7h, { tap: `kanban.list.view.${v}` }, { wait: `kanban.list.row.${r}` }, { sleep: 500 }], grp7h = (g) => [{ tap: "kanban.list.group" }, { tap: `kanban.list.group.${g}` }, { sleep: 400 }];
+const vl7h = [{ wait: "kanban.views.row.v1" }, { sleep: 600 }], vf7h = (x) => [...vl7h, { tap: `kanban.views.row.${x}` }, { wait: "kanban.views.submit" }, { sleep: 400 }], K7HV = { who7e: "u3", role: "STAFF", seed7e: "k7h-view" };
+const K7H = [
+  // แผ่นเพิ่มการ์ด → เลือกแม่แบบ → การ์ดขึ้น
+  ...looks("add", { writes: [], expect: "สร้างจากแม่แบบ", steps: add7h }), ...looks("pick", { writes: [], expect: "6 ขั้นตอน", steps: pick7h }), { name: "pick-named", writes: [], expect: "การ์ดใหม่ชื่อ “เติมถังทริปเกาะเต่า”", steps: [...add7h, { fill: ["kanban.add.title", "เติมถังทริปเกาะเต่า"] }, { tap: "kanban.add.template" }, { wait: "kanban.template.named" }, { sleep: 400 }] },
+  ...two7f("made", { writes: ["POST /card-templates/t2/cards"], body: { columnId: "k2" }, expect: "ทำใบเสนอราคาให้ลูกค้า", absent: ["kanban.template.sheet"], steps: [...pick7h, { tap: "kanban.template.pick.t2" }, { wait: "kanban.board.toast" }, { sleep: 900 }] }), ...two7f("made-failed", { fail: { "POST /card-templates/t2/cards": 500 }, writes: ["POST /card-templates/t2/cards"], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...pick7h, { tap: "kanban.template.pick.t2" }, { wait: "kanban.board.error" }, { sleep: 700 }] }),
+  { name: "add-none", seed7e: "k7h-none", absent: ["kanban.add.template"], steps: [{ wait: "kanban.board.card.r1" }, { sleep: 900 }, { tap: "kanban.board.add" }, { wait: "kanban.add.submit" }, { sleep: 900 }] }, { name: "pick-360-long", size: P360, seed7e: "k7h-long", steps: pick7h }, { name: "add-360-en", size: P360, lang: "en", steps: add7h },
+  // บันทึกการ์ดเป็นแม่แบบ
+  { name: "menu", route: C1, writes: [], expect: "บันทึกเป็นแม่แบบ", steps: [...onCard(), { tap: "kanban.card.menu" }, { wait: "kanban.menu.template" }, { sleep: 400 }] }, ...looks("save", { route: C1, writes: [], expect: "ไม่เก็บกำหนดส่ง", steps: save7h }), { name: "save-360-en", route: C1, size: P360, lang: "en", steps: save7h },
+  ...two7f("saved", { route: C1, writes: ["POST /cards/r1/card-templates"], body: { name: "เตรียมถังก่อนทริป" }, expect: "บันทึกแม่แบบ “เตรียมถังก่อนทริป” แล้ว", steps: [...save7h, { fill: ["kanban.board-menu.name", "เตรียมถังก่อนทริป"] }, { tap: "kanban.board-menu.save" }, { wait: "kanban.card.toast" }, { sleep: 700 }] }), { name: "save-failed", route: C1, fail: { "POST /cards/r1/card-templates": 500 }, expect: "ทดสอบ: ระบบขัดข้อง", steps: [...save7h, { tap: "kanban.board-menu.save" }, { sleep: 700 }] },
+  // จอแม่แบบ
+  ...looks("templates", { route: TPS, writes: [], expect: "แตะแม่แบบเพื่อแก้หรือลบ", absent: ["kanban.templates.add"], steps: tl7h }), ...two7f("templates-empty", { route: TPS, seed7e: "k7h-none", expect: "ยังไม่มีแม่แบบการ์ด", steps: [{ wait: "kanban.templates.empty" }, { sleep: 600 }] }), ...looks("templates-edit", { route: TPS, writes: [], steps: tf7h("t1") }), ...two7f("templates-detail", { route: TPS, writes: [], expect: "แทนของเดิมทั้งหมด", steps: [...tf7h("t1"), { tap: "kanban.templates.detail-open" }, { sleep: 400 }] }), { name: "templates-detail-360", route: TPS, size: P360, steps: [...tf7h("t1"), { tap: "kanban.templates.detail-open" }, { sleep: 400 }] },
+  ...looks("templates-ask", { route: TPS, writes: [], expect: "ยังอยู่ครบ", steps: tk7h }), { name: "templates-dropped", route: TPS, writes: ["DELETE /card-templates/t2"], absent: ["kanban.templates.row.t2"], steps: [...tk7h, { tap: "kanban.board-menu.confirm" }, { sleep: 800 }] }, ...two7f("templates-clash", { route: TPS, writes: [], expect: "มีคนเปลี่ยนเป็น “ใบเสนอราคา VIP”", steps: [...tf7h("t2"), { ask7g: ["PATCH", "/card-templates/t2", { name: "ใบเสนอราคา VIP" }, "u2"] }, { fill: ["kanban.templates.name", "เสนอราคาทริป"] }, { tap: "kanban.templates.submit" }, { sleep: 900 }] }),
+  ...two7f("templates-sort", { route: TPS, writes: [], steps: [...tl7h, { tap: "kanban.templates.sort" }, { sleep: 300 }] }), { name: "templates-staff", route: TPS, ...STAFF7, seed7e: "k7h", writes: [], absent: ["kanban.templates.sort"], steps: tl7h }, ...two7f("templates-denied", { route: TPS, fail: { "GET /boards/b1/card-templates": 403 }, expect: "ยังไม่มีสิทธิ์ดูแม่แบบ", steps: [{ wait: "kanban.templates.denied" }, { sleep: 600 }] }),
+  // จอรายการ
+  ...looks("list", { route: LT, writes: [], absent: ["kanban.list.save-view"], steps: ls7h }), { name: "list-none", route: LT, seed7e: "k7h-none", absent: ["kanban.list.view.all", "kanban.list.save-view"], steps: [{ wait: "kanban.list.row.r1" }, { sleep: 900 }] }, ...two7f("list-picked", { route: LT, writes: [], expect: "กรอง: เลยกำหนด", absent: ["kanban.list.save-view"], steps: use7h("v1", "r2") }), ...looks("list-changed", { route: LT, writes: [], expect: "อัปเดตมุมมองนี้", steps: [...use7h("v1", "r2"), ...grp7h("due")] }),
+  ...looks("list-web", { route: LT, writes: [], expect: "บางส่วนใช้ได้เฉพาะบนเว็บ", steps: use7h("v2", "r1") }), { name: "list-web-360-long", route: LT, size: P360, seed7e: "k7h-long", steps: [...use7h("v2", "r1"), ...grp7h("person")] }, { name: "list-changed-360-en", route: LT, size: P360, lang: "en", steps: [...use7h("v1", "r2"), ...grp7h("due")] }, { name: "list-viewer", route: LT, ...K7HV, expect: "บันทึกเป็นมุมมอง", absent: ["kanban.list.update-view", "kanban.list.add"], steps: [{ wait: "kanban.list.view.v1" }, { sleep: 700 }, { tap: "kanban.list.view.v1" }, { wait: "kanban.list.row.r2" }, ...grp7h("due")] },
+  ...looks("filter", { route: LT, writes: [], steps: [...use7h("v3", "r1"), { tap: "kanban.list.narrow" }, { wait: "kanban.list.f.clear" }, { sleep: 400 }] }), { name: "filter-due", route: LT, writes: [], expect: "หลังวันนี้ ในสัปดาห์นี้", steps: [...ls7h, { tap: "kanban.list.narrow" }, { tap: "kanban.list.f.due" }, { sleep: 400 }] }, ...two7f("filter-who", { route: LT, writes: [], expect: "ยังไม่มีคนรับ", steps: [...ls7h, { tap: "kanban.list.narrow" }, { tap: "kanban.list.f.who" }, { wait: "kanban.list.person.none" }, { sleep: 400 }] }), { name: "filter-label", route: LT, steps: [...ls7h, { tap: "kanban.list.narrow" }, { tap: "kanban.list.f.label" }, { wait: "kanban.list.f.label.l0" }, { sleep: 400 }] },
+  ...two7f("list-nomatch", { route: LT, expect: "ไม่มีงานตรงกับตัวกรอง", steps: [...ls7h, { tap: "kanban.list.narrow" }, { tap: "kanban.list.f.column" }, { tap: "kanban.list.f.column.k1" }, { tap: "kanban.list.f.due" }, { tap: "kanban.list.f.due.overdue" }, { outside: true }, { wait: "kanban.list.no-match" }, { sleep: 400 }] }), { name: "list-filter-failed", route: LT, fail: { "GET /boards/b1/table": 500 }, absent: ["kanban.list.row.r1"], steps: [{ wait: "kanban.list.view.v1" }, { sleep: 700 }, { tap: "kanban.list.view.v1" }, { wait: "kanban.list.filter-error" }, { sleep: 400 }] },
+  // R1: มุมมองชนิดบอร์ดจากเว็บ · จัดกลุ่มตามกำหนดส่งของทุกคน · ไม่จัดกลุ่มเก็บจริง · รอผลอัปเดต · แถวป้ายจอ 360
+  ...looks("list-board", { route: LT, seed7e: "k7h-web", writes: [], expect: "ผลอาจต่างจากหน้าบอร์ดบนเว็บ: การ์ดสะท้อน · คำค้น", steps: use7h("v5", "r1") }), { name: "list-board-360-en", route: LT, size: P360, lang: "en", seed7e: "k7h-web", steps: use7h("v5", "r1") }, { name: "list-webdue", route: LT, seed7e: "k7h-web", writes: [], expect: "หน้าเว็บไม่มีการจัดกลุ่มตามกำหนดส่ง", steps: use7h("v6", "r1") },
+  { name: "list-none-kept", route: LT, seed7e: "k7h-web", writes: [UPV("v5")], body: { config: { view: "board", filters: { assignee: "me", q: "ถัง" }, group: "none" } }, expect: "จัดกลุ่ม: ไม่จัดกลุ่ม", absent: ["kanban.list.update-view"], steps: [...use7h("v5", "r1"), ...grp7h("none"), { tap: "kanban.list.update-view" }, { wait: "kanban.list.toast" }, { sleep: 600 }] },
+  { name: "list-saving", route: LT, fail: { [UPV("v1")]: "hang" }, expect: "กำลังบันทึก", steps: [...use7h("v1", "r2"), ...grp7h("due"), { tap: "kanban.list.update-view" }, { sleep: 700 }] },
+  { name: "list-360", route: LT, size: P360, steps: ls7h }, { name: "list-360-picked", route: LT, size: P360, steps: use7h("v1", "r2") },
+  ...[{ name: "list-pick-all" }, { name: "list-pick-all-360-en", size: P360, lang: "en" }].map((x) => ({ route: LT, writes: [], steps: [...ls7h, { tap: "kanban.list.menu" }, { tap: "kanban.list.menu.pick" }, { wait: "kanban.list.pick-all" }, { sleep: 600 }, { tap: "kanban.list.pick-all" }, { wait: "kanban.list.actions" }, { sleep: 600 }], ...x })),
+  // บันทึก/อัปเดตมุมมอง
+  ...looks("view-save", { route: LT, writes: [], expect: "ทุกคนในบอร์ด", steps: [...ls7h, ...grp7h("person"), { tap: "kanban.list.save-view" }, { wait: "kanban.view-save.name" }, { sleep: 400 }] }), { name: "view-save-viewer", route: LT, ...K7HV, absent: ["kanban.view-save.scope.BOARD"], steps: [{ wait: "kanban.list.view.v1" }, { sleep: 700 }, ...grp7h("due"), { tap: "kanban.list.save-view" }, { wait: "kanban.view-save.name" }, { sleep: 400 }] },
+  ...two7f("view-saved", { route: LT, writes: [NEWV], body: { name: "แยกตามคน", scope: "BOARD", config: { view: "table", filters: { status: "open" }, sort: "due", group: "assignee" } }, expect: "แยกตามคน", absent: ["kanban.list.save-view", "kanban.list.view-sheet"], steps: [...ls7h, ...grp7h("person"), { tap: "kanban.list.save-view" }, { fill: ["kanban.view-save.name", "แยกตามคน"] }, { tap: "kanban.view-save.scope.BOARD" }, { tap: "kanban.view-save.submit" }, { sleep: 1200 }] }),
+  { name: "view-updated", route: LT, writes: [UPV("v2")], body: { config: { view: "calendar", filters: { label: "ด่วน" }, sort: "created", group: "assignee" } }, expect: "อัปเดตมุมมอง “ปฏิทินงานด่วน” แล้ว", steps: [...use7h("v2", "r1"), ...grp7h("person"), { tap: "kanban.list.update-view" }, { wait: "kanban.list.toast" }, { sleep: 600 }] }, ...two7f("view-clash", { route: LT, writes: [], expect: "มีคนแก้มุมมองนี้ก่อนหน้านี้", steps: [...use7h("v1", "r2"), ...grp7h("due"), { ask7g: ["PATCH", "/views/v1", { config: { view: "table", filters: { due: "overdue" }, sort: "updated" } }, "u2"] }, { tap: "kanban.list.update-view" }, { wait: "kanban.list.error" }, { sleep: 600 }] }),
+  // R2: คำตอบหายแล้วลองใหม่ (แม่แบบ = ถูกเพิ่มไว้แล้ว · มุมมอง = เป็นแบบนี้อยู่แล้ว) · เหตุของมุมมองที่ไม่ได้เลือกอยู่ · คำเตือนกำหนดส่ง · ป้ายกรองจอ 360 หลังเปลี่ยนการจัดกลุ่ม
+  ...[{ name: "made-before", expect: "การ์ดนี้ถูกเพิ่มไว้แล้ว" }, { name: "made-before-dark-en", dark: true, lang: "en", expect: "already added" }, { name: "made-before-360", size: P360 }, { name: "tab-made-before", tab: true }].map((x) => ({ fail: { "POST /card-templates/t2/cards": "lost" }, steps: [...pick7h, { tap: "kanban.template.pick.t2" }, { wait: "kanban.board.error" }, { sleep: 700 }, { fail7: { "POST /card-templates/t2/cards": null } }, { tap: "kanban.board.add" }, { wait: "kanban.add.template" }, { sleep: 400 }, { tap: "kanban.add.template" }, { wait: "kanban.template.pick.t2" }, { sleep: 400 }, { tap: "kanban.template.pick.t2" }, { wait: "kanban.board.toast" }, { sleep: 900 }], ...x })),
+  ...two7f("view-same", { route: LT, fail: { [UPV("v1")]: "lost" }, expect: "เป็นแบบนี้อยู่แล้ว", absent: ["kanban.list.update-view"], steps: [...use7h("v1", "r2"), ...grp7h("due"), { tap: "kanban.list.update-view" }, { wait: "kanban.list.error" }, { sleep: 600 }, { fail7: { [UPV("v1")]: null } }, { tap: "kanban.list.update-view" }, { wait: "kanban.list.toast" }, { sleep: 600 }] }),
+  { name: "view-named", route: LT, fail: { [UPV("v1")]: "hang" }, expect: "“งานเลยกำหนด” · ", steps: [...use7h("v1", "r2"), ...grp7h("due"), { tap: "kanban.list.update-view" }, { sleep: 400 }, { tap: "kanban.list.save-view" }, { fill: ["kanban.view-save.name", "ตามวันส่ง"] }, { tap: "kanban.view-save.submit" }, { sleep: 32000 }] },
+  ...[{ name: "list-webdue-dark-en", dark: true, lang: "en", expect: "The web can’t group by due date" }, { name: "list-webdue-360", size: P360 }, { name: "tab-list-webdue", tab: true }].map((x) => ({ route: LT, seed7e: "k7h-web", writes: [], steps: use7h("v6", "r1"), ...x })),
+  { name: "list-360-regroup", route: LT, size: P360, steps: [...use7h("v1", "r2"), ...grp7h("person")] }, { name: "list-360-regroup-en", route: LT, size: P360, lang: "en", dark: true, steps: [...use7h("v1", "r2"), ...grp7h("person")] },
+  // จอมุมมอง · ภาพรวม · ตั้งค่า
+  ...looks("views", { route: VWS, writes: [], expect: "เฉพาะฉัน", steps: vl7h }), ...two7f("views-empty", { route: VWS, seed7e: "k7h-none", expect: "ยังไม่มีมุมมองที่บันทึกไว้", steps: [{ wait: "kanban.views.empty" }, { sleep: 600 }] }), ...looks("views-edit", { route: VWS, writes: [], steps: vf7h("v1") }), ...two7f("views-ask", { route: VWS, writes: [], expect: "หายไปจากทุกคนในบอร์ด", steps: [...vf7h("v1"), { tap: "kanban.views.drop" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }] }), { name: "views-sort", route: VWS, steps: [...vl7h, { tap: "kanban.views.sort" }, { sleep: 300 }] }, { name: "views-viewer", route: VWS, ...K7HV, absent: ["kanban.views.sort"], steps: [{ wait: "kanban.views.row.v4" }, { sleep: 600 }] }, { name: "views-360-long", route: VWS, size: P360, seed7e: "k7h-long", steps: vl7h },
+  ...looks("overview", { route: OV7, writes: [], expect: "งานของสมชาย", steps: [{ wait: "kanban.overview.saved.o1" }, { sleep: 900 }] }), { name: "overview-picked", route: OV7, writes: [], steps: [{ wait: "kanban.overview.saved.o1" }, { tap: "kanban.overview.saved.o1" }, { sleep: 1200 }] },
+  ...looks("settings", { route: ST, expect: "มุมมองที่บันทึกไว้", steps: [{ wait: "kanban.settings.templates" }, { sleep: 700 }] }), { name: "settings-staff", route: ST, ...STAFF7, seed7e: "k7h", absent: ["kanban.settings.templates"], steps: [{ wait: "kanban.settings.views" }, { sleep: 700 }] }, { name: "settings-no-views", route: ST, ...STAFF7, seed7e: "k7h", fail: { "GET /boards/b1/views": 403 }, absent: ["kanban.settings.templates", "kanban.settings.views"], steps: [{ wait: "kanban.settings.archive" }, { sleep: 900 }] }, { name: "settings-360-en", route: ST, size: P360, lang: "en", steps: [{ wait: "kanban.settings.templates" }, { sleep: 700 }] },
+  // แท็บเล็ต: แผงขวาเปิดอยู่
+  { name: "tab-list-panel", route: LT, tab: true, absent: ["kanban.list.add"], steps: [...use7h("v3", "r1"), { tap: "kanban.list.row.r1" }, { wait: "kanban.card.title" }, { sleep: 1200 }] }, { name: "tab-save-dark", route: LT, tab: true, dark: true, steps: [...ls7h, { tap: "kanban.list.row.r1" }, { wait: "kanban.card.title" }, { sleep: 1200 }, { tap: "kanban.card.menu" }, { tap: "kanban.menu.template" }, { sleep: 500 }] },
+];
+SHOTS.push(...K7H.map((x) => ({ k5: true, k5b: true, k5c: true, k7e: true, k7f: true, k7h: true, srv7e: "prod", route: `${BV}&col=1`, seed7e: "k7h", now: NOW7D, ...x, name: `15-${x.name}` })));
+
+// ───────── K7i: ตามหลัง K3s/K3t (srv7e "next") · เปิดแบบเว็บสองจุด · ใบเดิมไม่ใช่ใบใหม่ ─────────
+const C360 = (x) => ({ size: P360, ...x }), CARD7I = { k7e: true, k7f: true, k7g: true, srv7e: "next", route: C1 }, SHOP7I = "ตามเวลาของร้าน";
+const take7i = (who = "u2") => ({ ask7g: ["PUT", "/cards/r1/fields/fa", { value: "089-999-0000 คุณเมย์" }, who] });
+const typed7i = [...fop("fa"), { fill: ["kanban.field.input", "081-111-2222"] }, take7i(), { tap: "kanban.field.save" }, { sleep: 1200 }];
+const mh7i = [{ wait: "kanban.home.menu" }, { sleep: 900 }, { tap: "kanban.home.menu" }, { wait: "kanban.home.menu.templates" }, { sleep: 400 }], mr7i = [...rp7, { tap: "kanban.reports.menu" }, { wait: "kanban.reports.menu.export" }, { sleep: 400 }];
+const K7I = [
+  ...looks("early", { ...CARD7I, seed7e: "k7g-early", writes: [], expect: SHOP7I, steps: du }), { name: "early-360", ...C360(CARD7I), seed7e: "k7g-early", expect: SHOP7I, steps: [...du, { end: "kanban.due.scroll" }, { sleep: 300 }] }, { name: "early-360-en", ...C360(CARD7I), lang: "en", seed7e: "k7g-early", steps: [...du, { end: "kanban.due.scroll" }, { sleep: 300 }] },
+  { name: "early-old", ...CARD7I, srv7e: "prod", seed7e: "k7g-early", writes: [], expect: "ออกเช้ามืดวันนั้น", steps: du }, { name: "early-old-en", ...CARD7I, srv7e: "prod", lang: "en", seed7e: "k7g-early", steps: du },
+  ...looks("told", { ...CARD7I, seed7e: "k7g-told", writes: [], expect: "เตือนไปแล้ว อ. 22 ธ.ค. 18:00", steps: du }), { name: "told-open-360", ...C360(CARD7I), seed7e: "k7g-told", expect: "เตือนไปแล้ว", steps: duRem }, { name: "told-moved", ...CARD7I, seed7e: "k7g-told", expect: "จะเตือนราว", steps: [...du, { tap: "kanban.due.nextWeek" }, { tap: "kanban.due.remind" }, { sleep: 400 }] },
+  { name: "kid", ...CARD7I, seed7e: "k7g-kid", writes: [], expect: SHOP7I, steps: duRem }, { name: "kid-360-en", ...C360(CARD7I), lang: "en", seed7e: "k7g-kid", steps: duRem },
+  ...two7f("taken", { ...CARD7I, seed7e: "k7g", expect: "มีคนแก้ช่องนี้เป็น", steps: typed7i }), { name: "taken-360", ...C360(CARD7I), seed7e: "k7g", expect: "มีคนแก้ช่องนี้เป็น", steps: typed7i },
+  { name: "taken-pick", ...CARD7I, seed7e: "k7g", expect: "มีคนแก้ช่องนี้เป็น “ต่ำ”", steps: [...fop("fd"), { ask7g: ["PUT", "/cards/r1/fields/fd", { value: "ต่ำ" }, "u2"] }, { tap: "kanban.field.pick.1" }, { wait: "kanban.card.error" }, { sleep: 900 }] },
+  ...looks("home-menu", { k7e: true, srv7e: "next", route: HB, expect: "แม่แบบบอร์ด", steps: mh7i }), { name: "home-menu-360-en", ...C360({ k7e: true, srv7e: "next" }), lang: "en", route: HB, steps: mh7i }, { name: "home-menu-staff", k7e: true, srv7e: "next", route: HB, ...STAFF7, absent: ["kanban.home.menu.templates"], steps: [{ wait: "kanban.home.menu" }, { sleep: 900 }, { tap: "kanban.home.menu" }, { wait: "sys-open-web" }, { sleep: 400 }] },
+  ...looks("reports", { k7b: true, route: RP, writes: [], steps: rp7 }), ...looks("reports-menu", { k7b: true, route: RP, writes: [], expect: "ส่งออกรายงาน (CSV)", steps: mr7i }), { name: "reports-menu-360-en", ...C360({ k7b: true }), lang: "en", route: RP, steps: mr7i },
+  ...two7f("added-before", { k7e: true, k7f: true, k7h: true, srv7e: "next", route: `${BV}&col=1`, seed7e: "k7h", fail: { "POST /boards/b1/cards": "lost1" }, expect: "การ์ดนี้ถูกเพิ่มไว้แล้ว", steps: [...add7h, { fill: ["kanban.add.title", "ล้างถังเก่า"] }, { tap: "kanban.add.submit" }, { wait: "kanban.add.error" }, { sleep: 700 }, { tap: "kanban.add.submit" }, { wait: "kanban.board.toast" }, { sleep: 700 }] }),
+];
+SHOTS.push(...K7I.map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, now: NOW7D, ...x, ...(x.fail ? { fail: { ...x.fail } } : {}), name: `16-${x.name}` })));
+// ───────── K7i R1: เฉพาะจอที่คำเปลี่ยน (ใบลูกอาจไม่มีใบเตือน · เตือนไปแล้ว · มีเงื่อนไข · ข้อความค้างที่คนอื่นแก้ไปแล้ว · ชื่อที่คนอื่นเปลี่ยน · จดซ้ำเป็นใบเดิม) ─────────
+const NOTE7I = "kanban.due.remind-note", shut7i = [{ tap: "kanban.field.sheet-dim" }, { gone: "kanban.field.sheet" }, { sleep: 400 }];
+/** พิมพ์ → ส่งไม่ถึง → ปิดแผ่น → คนอื่นกรอก → เปิดแผ่นใหม่ → บันทึก */
+const kept7i = [...fop("fa"), { fill: ["kanban.field.input", "081-111-2222"] }, { tap: "kanban.field.save" }, { wait: "kanban.board-menu.error" }, { sleep: 300 }, ...shut7i, take7i(), { fail7: { "PUT /cards/r1/fields/fa": null } }, { sleep: 500 }, { tap: "kanban.card.field.fa" }, { wait: "kanban.field.sheet" }, { sleep: 400 }, { tap: "kanban.field.save" }, { sleep: 1300 }];
+const jot7i = [{ wait: "kanban.home.add" }, { sleep: 900 }, { tap: "kanban.home.add" }, { fill: ["kanban.quick.title", "ซื้อเชือกใหม่"] }, { sleep: 300 }, { tap: "kanban.quick.save" }, { wait: "kanban.quick.error" }, { sleep: 700 }, { tap: "kanban.quick.save" }, { gone: "kanban.quick.sheet" }, { sleep: 700 }];
+const JOT7I = { k7e: true, k7f: true, k7h: true, srv7e: "next", seed7e: "k7h", route: H, place: PLACE, fail: { "POST /boards/b1/cards": "lost1" } };
+const K7IR = [
+  ...looks("kid", { ...CARD7I, seed7e: "k7g-kid", writes: [], expect: "อาจไม่มีใบเตือน", steps: duRem }), { name: "kid-360", ...C360(CARD7I), seed7e: "k7g-kid", expect: "อาจไม่มีใบเตือน", steps: duRem }, { name: "kid-360-en", ...C360(CARD7I), lang: "en", seed7e: "k7g-kid", steps: duRem },
+  { name: "kid-late", ...CARD7I, seed7e: "k7g-kid", now: "2026-12-23T19:30:00+07:00", writes: [], absent: [NOTE7I], steps: duRem },
+  ...two7f("told", { ...CARD7I, seed7e: "k7g-told", writes: [], expect: "ถ้าเลื่อนกำหนดส่ง จะเตือนตามกำหนดใหม่", steps: du }), { name: "told-360-en", ...C360(CARD7I), lang: "en", seed7e: "k7g-told", steps: duRem },
+  ...two7f("maybe-old", { ...CARD7I, srv7e: "prod", seed7e: "k7g-spent", writes: [], expect: "ถ้าเลื่อนกำหนดส่ง จะเตือนตามกำหนดใหม่", steps: duRem }),
+  ...two7f("kept-taken", { ...CARD7I, seed7e: "k7g", fail: { "PUT /cards/r1/fields/fa": 500 }, expect: "มีคนแก้ช่องนี้เป็น", steps: kept7i }),
+  ...two7f("jotted", { ...JOT7I, expect: "งานนี้ถูกจดไว้แล้ว", steps: jot7i }), { name: "jotted-360-en", ...C360(JOT7I), lang: "en", steps: jot7i }, { name: "tab-jotted", tab: true, ...JOT7I, expect: "งานนี้ถูกจดไว้แล้ว", steps: jot7i },
+];
+SHOTS.push(...K7IR.map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, now: NOW7D, ...x, ...(x.fail ? { fail: { ...x.fail } } : {}), name: `17-${x.name}` })));
+// ───────── K7i R2: การ์ดงานบุคคลเป็นแม่แบบไม่ได้ ─────────
+const menu7i = [...onCard(), { tap: "kanban.card.menu" }, { wait: "kanban.menu.archive" }, { sleep: 400 }], MHR7I = { ...CARD7I, seed7e: "k7g-hr", writes: [], absent: ["kanban.menu.template"] };
+const NO7I = { ...CARD7I, seed7e: "k7g-hr-late", writes: ["POST /cards/r1/card-templates"], absent: ["kanban.save-template.sheet"], steps: [...save7h, { tap: "kanban.board-menu.save" }, { wait: "kanban.card.error" }, { sleep: 1200 }] };
+const K7IR2 = [
+  { name: "menu-hr", ...MHR7I, expect: "เก็บเข้าคลัง", steps: menu7i }, { name: "menu-plain", ...CARD7I, seed7e: "k7g", writes: [], expect: "บันทึกเป็นแม่แบบ", steps: menu7i },
+  { name: "refused", ...NO7I, expect: "การ์ดนี้มาจากงานบุคคล จึงบันทึกเป็นเทมเพลตไม่ได้" }, { name: "refused-360-dark-en", ...C360(NO7I), dark: true, lang: "en", expect: "Cards that come from HR records cannot be saved as a template" },
+];
+SHOTS.push(...K7IR2.map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, now: NOW7D, ...x, name: `18-${x.name}` })));
+// ───────── K7i R3: ใบลูกของงานซ้ำที่เลือกเตือนใหม่ในแผ่นตอนเช้ามืด = ไม่สัญญาเวลา ─────────
+const KID7I = { ...CARD7I, seed7e: "k7g-kid", now: "2026-12-23T05:00:00+07:00", writes: [], steps: [...duRem, { tap: "kanban.due.remind.2880" }, { sleep: 400 }] };
+SHOTS.push(...[{ name: "kid-picked", ...KID7I, expect: "ออกต้นชั่วโมงถัดไป" }, { name: "kid-picked-360-en", ...C360(KID7I), lang: "en", expect: "at the next full hour" }].map((x) => ({ k5: true, k5b: true, k5c: true, k7i: true, ...x, name: `19-${x.name}` })));
+for (const x of SHOTS) if (/^14-field-lost/.test(x.name)) x.apart = [["kanban.card.lost-field", "kanban.card.error"]]; // K7h ค: แถบไม่ทับข้อความค้าง
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 /** SHOTS_PREFIX=9- = ทุกภาพของใบนั้น */
 const PREFIX = process.env.SHOTS_PREFIX ?? null;
@@ -1556,6 +1733,9 @@ function prepare() {
   const loginPath = join(COPY, "app/login.tsx");
   const login = readFileSync(loginPath, "utf8");
   if (!login.includes("QC ONLY PATCH")) writeFileSync(loginPath, login.replace(/GoogleSignin\.configure\(\{[\s\S]*?\}\);/, (m) => `// QC ONLY PATCH\ntry {\n  ${m}\n} catch {\n  /* web */\n}`));
+  // ผู้ใช้ไม่ให้สิทธิ์กล้อง/รูป: เบราว์เซอร์ตอบ "อนุญาต" เสมอ จึงจำลองที่ปากทางของตัวเลือก
+  const pickPath = join(COPY, "src/features/kanban/filePick.ts");
+  writeFileSync(pickPath, readFileSync(pickPath, "utf8").replace("Promise<PickResult> {\n", "Promise<PickResult> {\n  const qcNo = (globalThis as { __pickNo?: \"denied\" }).__pickNo; // QC ONLY PATCH\n  if (qcNo) return { no: qcNo };\n"));
   sh("npx expo export --platform web --dev --output-dir dist --clear", COPY);
 }
 
@@ -1619,6 +1799,11 @@ if (process.env.QC_PREPARE === "1") {
   if (process.env.QC_SKIP_EXPORT !== "1") prepare();
   server = await serve(join(COPY, "dist"), PORT);
 }
+if (!SHOTS.some((s) => s.k7f && !skip(s.name))) { /* ไม่ใช้ไฟล์ตัวอย่าง */ }
+else {
+  execSync(`convert -size 900x700 gradient:"#7fb7d8"-"#1f4e6b" -fill "#e8b13a" -draw "roundrectangle 180,180 300,600 50,50" -draw "roundrectangle 390,140 510,600 50,50" -draw "roundrectangle 600,180 720,600 50,50" -quality 80 "${PIC7.img}"`);
+  writeFileSync(PIC7.big, Buffer.concat([Buffer.from("%PDF-1.4"), Buffer.alloc(3.2 * 1024 * 1024)])); writeFileSync(PIC7.broken, Buffer.concat([readFileSync(PIC7.img).subarray(0, 20), Buffer.from([0, 0]), readFileSync(PIC7.img).subarray(20)])); writeFileSync(PIC7.heic, Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(200)])); writeFileSync(PIC7.mov, "x");
+}
 const BASE = process.env.QC_BASE ?? `http://127.0.0.1:${PORT}`;
 const UDD = `/tmp/chr-k4-${process.pid}`;
 const browser = await puppeteer.launch({ executablePath: "/usr/bin/chromium-browser", headless: true, args: ["--no-sandbox", "--disable-gpu", "--font-render-hinting=none", "--hide-scrollbars", `--user-data-dir=${UDD}`] });
@@ -1631,7 +1816,7 @@ try {
     if (skip(spec.name)) continue;
     const dark = !!spec.dark;
     const size = spec.size ?? (spec.tab ? T : P);
-    const outDir = spec.k7e || spec.k7eOut ? join(OUT, "../k7e") : spec.k7d ? join(OUT, "../k7d") : spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
+    const outDir = spec.k7i ? join(OUT, "../k7i") : spec.k7h ? join(OUT, "../k7h") : spec.k7g ? join(OUT, "../k7g") : spec.k7f ? join(OUT, "../k7f") : spec.k7e || spec.k7eOut ? join(OUT, "../k7e") : spec.k7d ? join(OUT, "../k7d") : spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
     mkdirSync(outDir, { recursive: true });
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
@@ -1647,12 +1832,13 @@ try {
     const boardOf = (id) => (live[id] ??= structuredClone(BOARDS[id]?.(spec.roles?.[id])));
     page.on("request", (req) => {
       const u = new URL(req.url());
+      if (u.host === "shark-in-th.b-cdn.net") return void req.respond({ status: 200, headers: cors, contentType: "image/jpeg", body: readFileSync(PIC7.img) }); // ไฟล์จำลอง ไม่ออกเน็ต
       if (u.host !== "shark.in.th") return void req.continue();
       const j = (status, body) => { const send = () => req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) }); return slowRead && req.method() === "GET" && /\/cards\//.test(u.pathname) ? void setTimeout(() => void send().catch(() => {}), slowRead) : send(); };
       const m = req.method(), p = u.pathname;
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
       reqs.push(`${m} ${p}`);
-      if (p === "/api/mobile/me") return j(200, spec.role ? { ...ME, memberships: [{ ...ME.memberships[0], role: spec.role }] } : ME);
+      if (p === "/api/mobile/me") return j(200, spec.k7f && spec.who7e ? { user: { ...ME.user, id: spec.who7e, name: "ปุ๊ก" }, memberships: [{ ...ME.memberships[0], role: spec.role }] } : spec.role ? { ...ME, memberships: [{ ...ME.memberships[0], role: spec.role }] } : ME);
       if (p === "/api/mobile/secretary/systems") return spec.home === "off" ? void req.abort("internetdisconnected") : j(200, spec.home === "nosys" ? { items: [] } : spec.two ? { items: [...SYSTEMS.items, { ...SYSTEMS.items[0], key: "s-kb2", href: "/app/sys/kb2", label: "บอร์ดคลังสินค้า" }] } : SYSTEMS);
       const K = "/api/mobile/v1/kanban";
       if (!p.startsWith(K)) { unmocked.push(`${m} ${p}`); return j(404, { error: "not_found" }); }
@@ -1782,7 +1968,8 @@ try {
       return j(404, { error: { code: "not_found" } });
     });
     await page.evaluateOnNewDocument(
-      (mode, lang, nowIso, place) => {
+      (mode, lang, nowIso, place, no) => {
+        if (no) globalThis.__pickNo = no;
         localStorage.clear();
         localStorage.setItem("shark_theme", mode);
         localStorage.setItem("shark_token", "qc-mock");
@@ -1801,6 +1988,7 @@ try {
       spec.lang ?? "th",
       spec.now ?? NOW,
       spec.place ? JSON.stringify(spec.place) : null,
+      spec.no7f ?? null,
     );
     const errors = [], notes = [];
     let shotTaken = false;
@@ -1824,7 +2012,9 @@ try {
         if (st.type) { await page.waitForSelector(`[data-testid="${st.type[0]}"]`, { timeout: 20000 }); await page.type(`[data-testid="${st.type[0]}"]`, st.type[1]); }
         if (st.other7e) spec.shut7 = true;
         if (st.other7e) await shelfAsk(spec, spec.name, { method: "DELETE", path: `/boards/${st.other7e}`, key: `other-${spec.name}`, body: { confirm: true, reason: "เก็บจากเครื่องอื่น" } }, "u1");
+        if (st.ask7g) { const [method, path, body, who] = st.ask7g; const a = await shelfAsk(spec, spec.name, { method, path, body, key: `other-${spec.name}` }, who); if (a.status >= 400) throw new Error(`คนอื่นทำไม่สำเร็จ ${a.status}`); }
         if (st.back7e) spec.shut7 = false; // กำลังจะกู้บอร์ด
+        if (st.pick) { const [fc] = await Promise.all([page.waitForFileChooser({ timeout: 10000 }), page.click(`[data-testid="${st.pick[0]}"]`)]); await fc.accept([st.pick[1]]); await sleep(500); }
         if (st.fail7) spec.fail = { ...spec.fail, ...st.fail7 };
         if (st.gone) await page.waitForSelector(`[data-testid="${st.gone}"]`, { hidden: true, timeout: 5000 });
         if (st.drag) {
@@ -1945,8 +2135,11 @@ const PAIRS7B = [["rules", "Rules", "9-rules-th-light"], ["rules-dark", "RulesDa
 const PAIRS7C = [["s1", "RuleBuilder", "10-s1-th-light"], ["s2", "RuleStep2", "10-s2-th-light"], ["s3", "RuleStep3", "10-s3-th-light"], ["s4", "RuleStep4", "10-s4-tried"], ["who", "PickPeople", "10-s3-who"], ["label", "PickLabels", "10-s2-label"]];
 const PAIRS7D = [["calendar", "Calendar", "11-cal-done-th-light"], ["calendar-dark", "CalendarDark", "11-cal-done-th-dark"], ["timeline", "Timeline", "11-time-th-light"], ["due", "DueSheet", "11-cal-due"], ["range", "DueSheet", "11-time-range"], ["boardmenu", "BoardMenu", "11-menu-board"], ["sysmenu", "SysMenu", "11-menu-sys"]];
 const PAIRS7E = [["settings", "BoardSettings", "12-settings-th-light"], ["settings-dark", "BoardSettingsDark", "12-settings-th-dark"], ["boards", "Boards", "12-boards-th-light"], ["list", "Archive", "12-list-th-light"], ["sysmenu", "SysMenu", "12-menu"]];
+const PAIRS7F = [["comments", "Comments", "13-comments-th-light"], ["files", "Files", "13-files-th-light"], ["files-add", "Files", "13-add-th-light"], ["card", "Card", "13-card"], ["card-menu", "CardMenu", "13-card-menu"]];
+const PAIRS7H = [["templates", "Labels", "15-templates-th-light"], ["views", "Labels", "15-views-th-light"], ["list", "ListView", "15-list-th-light"], ["settings", "BoardSettings", "15-settings-th-light"], ["settings-dark", "BoardSettingsDark", "15-settings-th-dark"], ["overview", "Overview", "15-overview-th-light"]];
+const PAIRS7G = [["duesheet", "DueSheet", "14-due-th-light"], ["card", "Card", "14-card-th-light"], ["card-dark", "CardDark", "14-card-th-dark"], ["fields", "Labels", "14-fields-th-light"], ["settings", "BoardSettings", "14-settings"], ["settings-dark", "BoardSettingsDark", "14-settings-dark-en"]];
 const PAIRS3 = [["boards", "Boards", "k3-boards-th-light"]];
-for (const [name, mock, shot, dir] of [...PAIRS7E.map((x) => [...x, join(OUT, "../k7e")]), ...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")]), ...PAIRS7B.map((x) => [...x, join(OUT, "../k7b")]), ...PAIRS7C.map((x) => [...x, join(OUT, "../k7c")]), ...PAIRS7D.map((x) => [...x, join(OUT, "../k7d")])]) {
+for (const [name, mock, shot, dir] of [...PAIRS7H.map((x) => [...x, join(OUT, "../k7h")]), ...PAIRS7G.map((x) => [...x, join(OUT, "../k7g")]), ...PAIRS7F.map((x) => [...x, join(OUT, "../k7f")]), ...PAIRS7E.map((x) => [...x, join(OUT, "../k7e")]), ...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")]), ...PAIRS7B.map((x) => [...x, join(OUT, "../k7b")]), ...PAIRS7C.map((x) => [...x, join(OUT, "../k7c")]), ...PAIRS7D.map((x) => [...x, join(OUT, "../k7d")])]) {
   if (skip(shot)) continue;
   const a = join(MOCK, `${mock}.png`), b = join(dir, `${shot}.png`);
   if (!existsSync(a) || !existsSync(b)) continue;

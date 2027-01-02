@@ -2,11 +2,14 @@
 //   ติ๊กเสร็จ: ระบบไม่มีคำสั่งเปิดงานกลับ ⇒ ขึ้นจอทันที แล้วส่ง activities.complete เมื่อแถบย้อนกลับหมดเวลา/ถูกแทน/ออกจากจอ (`commitTick`)
 //   🔴 งานที่รอส่งมีได้ทีละงาน = งานที่แถบย้อนกลับบนจอพูดถึงอยู่
 import type { Why } from "./api";
+import type { Approval } from "./approvals";
 import type { After, Seen } from "./entityStore";
 import { Live } from "./live";
 import type { Stage } from "./model";
 import { Moves, type Ask, type LateMove, type MoveBody, type MoveNotice } from "./moves";
 import { sendKeyed, statusOf, unsureOf } from "./net";
+import { allowed, type DealCan } from "./viewerCan";
+import type { Tel } from "./wire";
 
 export type Task = { id: string; title: string; at: string | null };
 export type Forecast = "PIPELINE" | "BEST_CASE" | "COMMIT" | "OMITTED";
@@ -20,7 +23,7 @@ export type Deal = {
   valueSatang: number;
   stageId: string;
   stages: Stage[];
-  contact: { id: string; name: string };
+  contact: { id: string; name: string } & Tel;
   company: string | null;
   nextStep: string | null;
   /** YYYY-MM-DD */
@@ -39,7 +42,7 @@ export type Deal = {
   docs: DealDoc[];
   /** ดีลชี้เอกสารบัญชีอยู่ (รวมใบที่อ่านไม่ได้ จึงไม่อยู่ใน `docs`) */
   hasDocs: boolean;
-  /** มีรายการที่รออนุมัติส่วนลด (ตัวเลขบนจอ = ชุดเดิมที่ใช้อยู่) */
+  /** มีรายการที่รออนุมัติส่วนลด (ตัวเลขบนจอ = ชุดเดิมที่ใช้อยู่) · ผู้ยื่นถอนแล้ว = false (approvals.ts linesWait) */
   waitingApproval: boolean;
   /** รายการเปลี่ยนไปหลังออกใบเสนอราคา */
   quoteDiffers: boolean;
@@ -47,11 +50,17 @@ export type Deal = {
   /** จำนวนความเคลื่อนไหว ("34+" = เซิร์ฟเวอร์ส่งมาแค่ส่วนล่าสุด) */
   moves: string;
   lostReason: string | null;
+  /** ธงสิทธิ์ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+  can?: DealCan;
+  /** คำขออนุมัติที่ยังเกี่ยวกับดีลตอนนี้ · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+  approvals?: Approval[];
+  /** รุ่นของรายการ/ส่วนลด/มูลค่า (กันเขียนทับ) · ไม่มี = เซิร์ฟเวอร์รุ่นก่อน */
+  linesRev?: string;
 };
 /** tasks null = คนนี้ไม่มีสิทธิ์อ่านงาน */
 export type DealFetch = { deal: Deal; tasks: Task[] | null };
 export type DealData = DealFetch & { canMove: boolean; canTick: boolean; canNote: boolean; done: ReadonlySet<string>; now: number };
-export type DealNotice = MoveNotice | { kind: "ticked"; taskId: string } | { kind: "noted" } | { kind: "cannot"; what: "tick" | "note" };
+export type DealNotice = MoveNotice | { kind: "ticked"; taskId: string } | { kind: "noted"; /** ครั้งก่อนบันทึกไปแล้ว ครั้งนี้ไม่ได้ส่ง */ already?: true } | { kind: "cannot"; what: "tick" | "note" };
 
 /** คำสั่งของเราเองที่ทำให้ใบนี้หายไปได้ (ใช้เลือกข้อความเมื่อโหลดแล้วไม่พบ) */
 export type GoneBy = "deleted" | "moved";
@@ -206,7 +215,7 @@ export class DealStore {
   private put(): void {
     const b = this.base;
     if (!b) return;
-    this.data = { deal: { ...b.deal, stageId: this.stageId()! }, tasks: b.tasks, canMove: !this.moves.off, canTick: !this.off.tick, canNote: !this.off.note, done: new Set(this.done), now: this.deps.nowMs() };
+    this.data = { deal: { ...b.deal, stageId: this.stageId()! }, tasks: b.tasks, canMove: !this.moves.off && allowed(b.deal.can?.move), canTick: !this.off.tick && allowed(b.deal.can?.completeTask), canNote: !this.off.note && allowed(b.deal.can?.note), done: new Set(this.done), now: this.deps.nowMs() };
     this.deps.onData(this.data);
   }
 
@@ -254,12 +263,16 @@ export class DealStore {
         if (no) this.off.tick = true;
         if (this.live.alive) this.put();
         if (this.away()) return this.deps.onLate("tick", this.base?.deal.title ?? "", unsureOf(e));
-        this.deps.onNotice(no ? { kind: "cannot", what: "tick" } : { kind: "failed", error: e });
+        this.deps.onNotice(no ? { kind: "cannot", what: "tick" } : { kind: "failed", error: e, wrote: true });
       })
       .finally(() => this.live.end());
     return true;
   }
 
+  /** โน้ตของครั้งก่อนที่ไม่รู้ผล อยู่ในแถบเวลาแล้ว ไม่ได้ส่งซ้ำ (drafts.ts sendDraft) */
+  notedBefore(): void {
+    if (this.live.alive) this.deps.onNotice({ kind: "noted", already: true });
+  }
   /** op activities.log (NOTE) — ล้ม = โยนให้ช่องพิมพ์คืนข้อความ */
   async note(body: string, key: string): Promise<void> {
     this.live.begin();
@@ -272,7 +285,7 @@ export class DealStore {
         this.off.note = true;
         this.put();
         this.deps.onNotice({ kind: "cannot", what: "note" });
-      } else this.deps.onNotice({ kind: "failed", error: e });
+      } else this.deps.onNotice({ kind: "failed", error: e, wrote: true });
       throw e;
     } finally {
       this.live.end();

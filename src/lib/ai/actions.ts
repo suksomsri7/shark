@@ -5,10 +5,12 @@ import { tenantDb } from "@/lib/core/db";
 import { assertCan, type MembershipCtx } from "@/lib/core/rbac";
 import { aiEnabled, latestConversation, listMessages, sendMessage, type Clarify } from "./service";
 import { aiMemberActor } from "./actor";
-import { executeProposal, executeProposalBatch, listPendingProposals, rejectProposal } from "./proposals";
-import { toPending, toPlanSteps } from "./pending-view"; // H2 ◂
+import { endedProposalNote, executeProposal, executeProposalBatch, listPendingProposals, rejectProposal } from "./proposals";
+import { toPending, toPendingPlan } from "./pending-view"; // H2 ◂
+import { planConfirmAgainTh, type ConfirmKind } from "./confirm-text";
 import type * as View from "./pending-view"; // H2 ◂
-import { executePlan, listPendingPlans, rejectPlan } from "./plans";
+import { endedPlanNote, executePlan, listPendingPlans, rejectPlan } from "./plans";
+import { EXPIRED_NOTE } from "./immediate-outcome";
 import { recordFeedback, type FeedbackRating } from "./feedback";
 import { quotaMessage } from "./usage";
 import { ensureWallet } from "./credit";
@@ -133,7 +135,7 @@ export async function loadAiChatAction(): Promise<AiChatState> {
     conversationId: conv?.id ?? null,
     messages: messages.map((m) => ({ id: m.id, role: m.role, content: m.content })),
     pendingProposals: pending.map(toPending),
-    pendingPlans: await Promise.all(plans.map(async (p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: await toPlanSteps(ctx.tenantId, p.stepsJson) }))),
+    pendingPlans: await Promise.all(plans.map((p) => toPendingPlan(ctx.tenantId, p))),
   };
 }
 
@@ -143,7 +145,7 @@ export async function loadPlansAction(conversationId: string): Promise<PendingPl
   assertAiCan(auth, "ai.chat.send");
   const ctx = convCtxOf(auth);
   const plans = await listPendingPlans(ctx, conversationId);
-  return await Promise.all(plans.map(async (p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: await toPlanSteps(ctx.tenantId, p.stepsJson) })));
+  return await Promise.all(plans.map((p) => toPendingPlan(ctx.tenantId, p)));
 }
 
 /** ดึงข้อเสนอที่รอยืนยันของบทสนทนา (refresh หลังส่งข้อความทุกครั้ง — LLM อาจสร้างใหม่) */
@@ -155,7 +157,7 @@ export async function listPendingProposalsAction(conversationId: string): Promis
 }
 
 /** `closed` = ไม่สำเร็จและใบ/แผนไม่ได้รออยู่แล้ว (ทำไปแล้ว · หมดอายุ · ล้มเหลว) ⇒ หน้าจอเอาการ์ดออก · ไม่มีช่องนี้ = ยังรออยู่ */
-export type ProposalResult = { ok: boolean; note: string; closed?: true; /** H2-R1 (L3) ▸ เปิดร้านอื่นอยู่ — หน้าจอห้ามโหลดใหม่ (จะกลายเป็นรายการของอีกร้าน) */ wrongShop?: true; needsSecondConfirm?: boolean; needsAck?: boolean; warnings?: PendingFence["warnings"] };
+export type ProposalResult = { ok: boolean; note: string; closed?: true; /** H2-R1 (L3) ▸ เปิดร้านอื่นอยู่ — หน้าจอห้ามโหลดใหม่ (จะกลายเป็นรายการของอีกร้าน) */ wrongShop?: true; needsSecondConfirm?: boolean; confirmKind?: ConfirmKind; needsAck?: boolean; warnings?: PendingFence["warnings"] };
 
 /** H2-R1 (L3) ▸ หน้าส่งร้านของการ์ดมาด้วย (`tenantId`): สลับร้านในอีกแท็บแล้ว = บอกให้สลับกลับ การ์ดไม่หาย (ไม่ส่ง closed) · ไม่ส่ง = เดิม · ใช้เทียบเท่านั้น ไม่ใช้เป็นขอบเขต ◂ */
 const wrongShop = (auth: Awaited<ReturnType<typeof requireTenant>>, tenantId: string | undefined): { ok: false; note: string; wrongShop: true } | null =>
@@ -163,17 +165,20 @@ const wrongShop = (auth: Awaited<ReturnType<typeof requireTenant>>, tenantId: st
     ? { ok: false, wrongShop: true, note: "ตอนนี้เปิดร้านอื่นอยู่ รายการนี้เป็นของอีกร้านหนึ่ง — สลับกลับไปร้านเดิมแล้วโหลดหน้านี้ใหม่ ยังไม่มีอะไรถูกทำ" }
     : null;
 
-const EXPIRED_NOTE = "รายการนี้หมดอายุแล้ว ไม่มีอะไรเปลี่ยนในร้าน — ถ้ายังต้องการ ให้เสนอใหม่อีกครั้ง";
-/** H2-R1 (L8) ▸ ใบ/แผนนี้จบไปแล้วแบบไหน (ทำแล้ว · ตีกลับ · หมดอายุ · ไม่สำเร็จ) — เฉพาะคนที่มองเห็นใบ · ยังรออยู่/มองไม่เห็น/ไม่พบ = null ◂ */
+/** H2-R1 (L8) ▸ ใบ/แผนนี้จบไปแล้วแบบไหน — เฉพาะคนที่มองเห็นใบ · ยังรออยู่/มองไม่เห็น/ไม่พบ = null · ข้อความ = ตัวเดียวกับที่แอปได้ (`endedProposalNote` `endedPlanNote`) ◂ */
 async function endedNote(auth: Awaited<ReturnType<typeof requireTenant>>, type: "proposal" | "plan", id: string): Promise<string | null> {
   const tenantId = auth.active.tenantId;
   const status = await endedStatusFor(tenantId, membershipOf(auth), auth.user.id, type, id);
   if (!status) return null;
-  if (status === "EXECUTED" || status === "DONE") return "รายการนี้มีคนยืนยันและทำไปแล้ว";
-  if (status === "RUNNING" || status === "CONFIRMED") return "รายการนี้มีคนยืนยันแล้ว กำลังทำอยู่";
-  if (status === "REJECTED") return "รายการนี้ถูกตีกลับไปแล้ว ไม่มีอะไรเปลี่ยนในร้าน";
-  if (status === "EXPIRED") return EXPIRED_NOTE;
-  return "รายการนี้มีคนยืนยันแล้วแต่ทำไม่สำเร็จ — ถ้ายังต้องการ ให้เสนอใหม่อีกครั้ง";
+  // สถานะกับเหตุอ่านพร้อมกัน: ใบที่เพิ่งเปลี่ยนเป็น "ไม่ทราบผล" ระหว่างสองคิวรีต้องไม่ถูกอ่านว่าทำแล้ว
+  const db = tenantDb({ tenantId });
+  const m = membershipOf(auth);
+  if (type === "plan") {
+    const p = await db.aiPlan.findFirst({ where: { id }, select: { id: true, conversationId: true, status: true, stepsJson: true } });
+    return p && ((await endedPlanNote(tenantId, m, auth.user.id, p)) ?? (status === "EXPIRED" ? EXPIRED_NOTE : null)); // ยัง PENDING แต่เลยเวลา
+  }
+  const p = await db.aiProposal.findFirst({ where: { id }, select: { id: true, kind: true, conversationId: true, payload: true, status: true, resultNote: true } });
+  return p && ((await endedProposalNote(tenantId, m, auth.user.id, p)) ?? (status === "EXPIRED" ? EXPIRED_NOTE : null));
 }
 
 /**
@@ -196,8 +201,8 @@ export async function confirmProposalAction(
     if (res.ok) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep: งานของข้อเสนอ (CRM ฯลฯ) commit แล้ว ⇒ ปลุกคิว outbox ◂
     if (res.gone) return { ok: false, note: res.note, closed: true }; // แถวหายไป/มองไม่เห็น = ไม่มีอะไรให้กดแล้ว
     if (!res.ok && !res.needsSecondConfirm && !res.needsAck) {
-      const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id: proposalId }, select: { status: true } });
-      if (!row || row.status !== "PENDING") return { ...res, closed: true };
+      const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id: proposalId }, select: { status: true } }).catch(() => undefined); // อ่านไม่ได้ = ยังคืนคำตอบจริง (อาจเป็น "ไม่ทราบผล อย่าสั่งใหม่") ไม่ใช่ "ลองใหม่"
+      if (row === null || (row && row.status !== "PENDING")) return { ...res, closed: true };
     }
     return res;
   } catch {
@@ -229,7 +234,8 @@ export async function rejectProposalAction(proposalId: string, opts?: { tenantId
   const other = wrongShop(auth, opts?.tenantId);
   if (other) return other;
   const ended = await endedNote(auth, "proposal", proposalId);
-  if (ended) return { ok: false, note: ended, closed: true };
+  // เลยเวลาแต่ใบยังรออยู่ = ต้องปิดใบให้ได้จริงก่อนบอกว่าเสนอใหม่ได้ (คนที่ผ่านด่านเวลาไปแล้วอาจกำลังจองใบนี้)
+  if (ended && ended !== EXPIRED_NOTE) return { ok: false, note: ended, closed: true };
   const ctx = { tenantId: auth.active.tenantId };
   // CRM C3.4 ▸ ข้อเสนอของ CRM ยกเลิกได้เฉพาะคนที่ยืนยันได้ (addendum ข้อ 9) — ส่งไปประตู CRM พร้อมตัวคนกด (สิทธิ์จาก session) ◂
   const crm = await aiBridges.cancelProposalById(
@@ -237,9 +243,13 @@ export async function rejectProposalAction(proposalId: string, opts?: { tenantId
     { userId: auth.user.id, role: auth.active.role, unitAccess: Array.isArray(auth.active.unitAccess) ? (auth.active.unitAccess as string[]) : [], permissions: (auth.active.permissions ?? {}) as Record<string, unknown> },
     proposalId,
   );
+  if (crm.handled && !crm.ok && ended) {
+    const now = await endedNote(auth, "proposal", proposalId);
+    return { ok: false, note: now && now !== EXPIRED_NOTE ? now : crm.note, closed: true };
+  }
   if (crm.handled) return { ok: crm.ok, note: crm.ok ? "ยกเลิกข้อเสนอแล้ว" : crm.note };
   const ok = await rejectProposal(convCtxOf(auth), proposalId);
-  if (ok) return { ok, note: "ยกเลิกข้อเสนอแล้ว" };
+  if (ok) return { ok, note: ended ? "ตีกลับแล้ว รายการนี้หมดอายุไปก่อน ไม่มีอะไรเปลี่ยนในร้าน — ถ้ายังต้องการ ให้เสนอใหม่อีกครั้ง" : "ยกเลิกข้อเสนอแล้ว" };
   const late = await endedNote(auth, "proposal", proposalId); // แพ้ให้อีกคนระหว่างกด
   return late ? { ok, note: late, closed: true } : { ok, note: "ไม่พบรายการนี้ หรือบัญชีของคุณจัดการรายการนี้ไม่ได้" };
 }
@@ -263,19 +273,20 @@ export async function confirmPlanAction(
     if (ended && ended !== EXPIRED_NOTE) return { ok: false, note: ended, closed: true, doneCount: 0 };
     const res = await executePlan(membershipOf(auth), ctx, planId, { confirm2x: opts?.confirm2x, userId: auth.user.id });
     if (res.doneCount && res.doneCount > 0) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep ◂
+    if (res.gone) return { ok: false, doneCount: 0, note: res.note!, closed: true }; // ไม่พบ/มองไม่เห็น = คำตอบเดียวกันทุกช่อง (ไม่บอกใบ้ว่าแผนมีอยู่)
     if (res.needsSecondConfirm) {
-      return { ok: false, needsSecondConfirm: true, note: "แผนนี้มีรายการลบ/ยกเลิกถาวร ต้องยืนยันอีกครั้งก่อนทำจริง" };
+      return { ok: false, needsSecondConfirm: true, note: planConfirmAgainTh(res) };
     }
     if (res.ok) {
       return { ok: true, doneCount: res.doneCount, note: `ทำครบทั้ง ${res.doneCount} ขั้นเรียบร้อยแล้ว` };
     }
-    const planRow = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { status: true } });
+    const planRow = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { status: true } }).catch(() => null); // อ่านไม่ได้ = ยังคืนผลจริงของแต่ละขั้น
     const closed = planRow && planRow.status !== "PENDING" ? { closed: true as const } : {};
     // SEC S1.7 ▸ R-S1.7a: ด่านผู้อนุมัติห้องเลขาไม่ยอม (แผนคง PENDING) — แสดงเหตุจริง ไม่ใช่ "ปิดไปแล้ว" ◂
     if (res.note) return { ok: false, doneCount: 0, note: res.note, ...closed };
     // ล้ม/ปิดไปแล้ว — สร้างข้อความไทยจากผลลัพธ์ที่มี
     if (res.results.length === 0) {
-      return { ok: false, doneCount: 0, note: (await endedNote(auth, "plan", planId)) ?? "แผนนี้ถูกดำเนินการหรือปิดไปแล้ว", ...closed };
+      return { ok: false, doneCount: 0, note: (await endedNote(auth, "plan", planId).catch(() => null)) ?? "แผนนี้ถูกดำเนินการหรือปิดไปแล้ว", ...closed };
     }
     const failedStep = res.results.find((r) => !r.ok);
     const note = failedStep

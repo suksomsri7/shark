@@ -20,10 +20,10 @@
 import { Prisma } from "@prisma/client";
 import type { KanbanCard } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
-import { logActivity } from "./activity-log";
+import { birthMark, logActivity } from "./activity-log";
 import { prisma } from "./db";
 import { KANBAN_LIMITS } from "./limits";
-import { assertBoardRole, assertColumnRole } from "./members";
+import { assertBoardRole, assertColumnRole, boardRoleOf } from "./members";
 import { cardLink, notifyWatchers } from "./notify";
 import { keyBetween, keysBetween, rebalanceKeys } from "./ordering";
 import { publishBoardSignal, boardSignal } from "./realtime";
@@ -243,7 +243,11 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
     select: { id: true, boardId: true, status: true, name: true },
   });
   if (!target) return fail("NOT_FOUND", "ไม่พบคอลัมน์ปลายทาง");
-  if (target.boardId !== card.boardId) return fail("CROSS_BOARD", "ย้ายการ์ดข้ามบอร์ดไม่ได้");
+  if (target.boardId !== card.boardId) {
+    // K3r: คอลัมน์ของบอร์ดที่ผู้เรียกมองไม่เห็น = คำตอบเดียวกับคอลัมน์ที่ไม่มีจริง
+    if ((await boardRoleOf(ctx, target.boardId)) === null) return fail("NOT_FOUND", "ไม่พบคอลัมน์ปลายทาง");
+    return fail("CROSS_BOARD", "ย้ายการ์ดข้ามบอร์ดไม่ได้");
+  }
   if (target.status !== "ACTIVE") return fail("NOT_FOUND", "คอลัมน์ปลายทางถูกเก็บเข้าคลังแล้ว");
 
   const result = await prisma.$transaction(async (tx) => {
@@ -321,7 +325,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
         cardId: fresh.id,
         actorUserId: ctx.actorUserId ?? null,
         type: "CARD_MOVED",
-        data: { fromColumnId: fresh.columnId, toColumnId: col.id, ...(input.atOnce ? { ref: input.atOnce.ref } : {}) },
+        data: { fromColumnId: fresh.columnId, toColumnId: col.id, ...(input.atOnce ? { ref: input.atOnce.ref } : {}), ...birthMark(ctx) },
       });
     }
     if (justCompleted && completedAt) {
@@ -331,7 +335,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
         cardId: fresh.id,
         actorUserId: ctx.actorUserId ?? null,
         type: "CARD_COMPLETED",
-        data: { toColumnId: col.id, completedAt: completedAt.toISOString() },
+        data: { toColumnId: col.id, completedAt: completedAt.toISOString(), ...birthMark(ctx) },
       });
     }
 
@@ -627,6 +631,9 @@ export async function moveAllCards(
 ): Promise<{ moved: number }> {
   const { boardId } = await assertColumnRole(ctx, input.fromColumnId, "EDITOR");
   if (input.fromColumnId === input.toColumnId) return { moved: 0 };
+  // K3r: ปลายทางบนบอร์ดที่ผู้เรียกมองไม่เห็น = คำตอบเดียวกับคอลัมน์ที่ไม่มีจริง (ตรวจนอกธุรกรรม)
+  const to = await prisma.kanbanColumn.findFirst({ where: { id: input.toColumnId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { boardId: true } });
+  if (to && to.boardId !== boardId && (await boardRoleOf(ctx, to.boardId)) === null) throw new Error("ไม่พบคอลัมน์ปลายทาง");
 
   const result = await prisma.$transaction(async (tx) => {
     await lockColumns(tx, ctx, [input.fromColumnId, input.toColumnId]);

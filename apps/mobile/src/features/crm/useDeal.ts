@@ -9,9 +9,10 @@ import { emitChanged, onChanged, say } from "./bus";
 import { saveLinesFlow, withApproval } from "./dealAct";
 import { dealGo } from "./dealCmd";
 import { isBoss } from "./dealMenu";
+import { viewerOf } from "./approvals";
 import { DOC_BODY, type DocKind, type LinesGo } from "./dealMoney";
 import { DealStore, type DealData, type DealNotice, type Forecast } from "./dealStore";
-import { draftOf, returnNote, takeNote } from "./drafts";
+import { draftOf, sendDraft, takeNote, typeNote } from "./drafts";
 import { askOwner, learnDeal, runAct, type Target } from "./entityAct";
 import type { Ask, Extra } from "./moves";
 import { useCrmT } from "./strings";
@@ -28,7 +29,9 @@ export type DealCtl = ReturnType<typeof useDeal>;
 export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | null; sys: string | null; tenantId: string; /** ดีลถูกลบ/โอนจนมองไม่เห็น ⇒ ปิดจอ/แผง */ onGone: () => void }) {
   const t = useCrmT();
   const { user, tenants } = useAuth();
-  const boss = isBoss(tenants.find((x) => x.tenantId === tenantId)?.role);
+  const role = tenants.find((x) => x.tenantId === tenantId)?.role;
+  const boss = isBoss(role);
+  const viewer = useMemo(() => viewerOf(user?.id, role), [user?.id, role]);
   const owner = `${user?.id ?? ""}:${tenantId}`;
   const [data, setData] = useState<DealData | null>(null);
   const [error, setError] = useState<LoadFail | null>(null);
@@ -63,7 +66,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       newKey,
       nowMs: () => Date.now(),
       sleep,
-      onLoaded: (v) => learnDeal({ who: owner, kind: "deal", id: dealId }, v.deal.docs.map((x) => x.type), v.deal.ownerId),
+      onLoaded: (v) => learnDeal({ who: owner, kind: "deal", id: dealId }, v.deal.docs.map((x) => x.type), v.deal.approvals ? undefined : v.deal.ownerId),
       onData: (d) => {
         setData(d);
         setScope((s) => (s?.systemId === at ? s : sc()));
@@ -72,7 +75,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
         const tr = tRef.current;
         if (n.kind === "ticked") return show({ text: tr("ticked"), undo: () => st.untick() });
         st.commitTick(); // แถบถูกแทน ⇒ งานที่ติ๊กไว้ส่งจริงเดี๋ยวนี้
-        if (n.kind === "noted") return show({ text: tr("noted") });
+        if (n.kind === "noted") return show({ text: tr(n.already ? "notedBefore" : "noted") });
         if (n.kind === "cannot") return show({ text: tr(n.what === "tick" ? "cannotTick" : "cannotNote"), bad: true });
         show(moveBar(n, tr, (op) => st.moves.undo(op)));
       },
@@ -165,6 +168,8 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
     store,
     /** เจ้าของร้าน/ผู้จัดการ */
     boss,
+    /** คนที่เปิดดู (คำขอโอน — approvals.ts) */
+    viewer,
     sheet,
     setSheet,
     close: useCallback(() => setSheet(null), []),
@@ -217,7 +222,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       },
       [act, did],
     ),
-    /** op deals.lines.set — อ่านของจริงก่อน (deals.get) แล้วค่อยแทนที่ทั้งชุด · รับเฉพาะใบผ่านด่านจาก saveStep (dealMoney.ts) */
+    /** op deals.lines.set — กันทับด้วยรุ่นที่เห็นตอนเปิดแผ่น (`base.rev`) · เซิร์ฟเวอร์รุ่นก่อน = อ่านของจริงก่อนแล้วค่อยแทนที่ทั้งชุด · รับเฉพาะใบผ่านด่านจาก saveStep (dealMoney.ts) */
     saveLines: useCallback(
       async ({ mine, base, tried, sure }: LinesGo) => {
         if (!scope) return { why: { text: tRef.current("failed"), unsure: false }, asked: false, now: null };
@@ -226,7 +231,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
           mine,
           tried,
           read: () => crmApi.dealNow(scope, did),
-          write: () => withApproval((watch) => act("lines", mine, (s, k) => watch(() => crmApi.setLines(s, did, mine, k)))),
+          write: (expected) => withApproval((watch) => act("lines", expected === undefined ? mine : { mine, expected }, (s, k) => watch(() => crmApi.setLines(s, did, expected === undefined ? mine : { ...mine, expected }, k)))),
           whyRead: whyOf,
           clash: tRef.current(tried ? "itemsClashTried" : "itemsClash"),
           sure,
@@ -256,17 +261,19 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
     confirm: useCallback((a: Ask, extra: Extra, key: string) => store!.moves.confirm(a, extra, key), [store]),
     rev,
     noteText: () => draft.text,
-    setNote: (x: string) => {
-      draft.text = x;
-    },
+    setNote: (x: string) => typeNote(draft, x),
     sendNote: async () => {
       const sent = takeNote(draft, newKey);
       if (!sent || !store) return;
       setRev((n) => n + 1);
-      await store.note(sent.text, sent.key).then(
-        () => setNoted((n) => n + 1),
-        (e: unknown) => returnNote(draft, sent, e),
-      );
+      const r = await sendDraft(draft, sent, {
+        // op activities.list — โน้ตของเราเองในดีลนี้ ใหม่สุดก่อน
+        mine: async () => (scope ? (await crmApi.activities(scope, { dealId: did, type: "NOTE", scope: "mine" })).items : []),
+        send: () => store.note(sent.text, sent.key),
+        now: Date.now,
+      });
+      if (r === "already") store.notedBefore();
+      if (r !== "back") setNoted((n) => n + 1);
       setRev((n) => n + 1);
     },
   };

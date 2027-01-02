@@ -60,7 +60,7 @@ const get = defineMemberOp({
   kind: "read",
   action: "member.customer.read",
   summary:
-    "Everything this member can spend: point balance and the lots expiring soon, vouchers, coupons, gift cards, rewards waiting to be collected, stamp cards and the benefits of their tier.",
+    "Everything this member can spend: point balance and the lots expiring soon, vouchers, coupons, gift cards, rewards waiting to be collected, stamp cards and the benefits of their tier. An API key gets full codes; the AI tool gets voucher codes partly hidden and no pick-up codes - work with the ids instead.",
   label: "กระเป๋าสิทธิ์ของสมาชิก",
   tool: { name: "member_wallet", hint: "Use this to answer 'what do I have' before suggesting how a customer could pay." },
   test: "M2.10-S5.2",

@@ -1,16 +1,21 @@
 // หน้าแรกสมาชิก (จอ 1 · แท็บเล็ต: คอลัมน์กลางจอ `col`) — ค้นหา · ต้องทำวันนี้ · เปิดล่าสุด · ปุ่มหลัก "สแกนบัตรสมาชิก"
 // ปุ่ม → คำสั่ง: ค้น=members.search · รอรับของ=rewards.redemptions.list · เปิดล่าสุด=members.brief · สแกน=/api/mobile/member/scan (ทางเดิม)
 // 🔴 กล้อง (expo-camera) เป็นของเสริม: แอปรุ่นนี้ยังไม่มี native module ⇒ โหลดแบบ optional ไม่มี = โฟกัสช่องค้นหาให้พิมพ์รหัสบัตร
-import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type StyleProp, type TextInput as RNTextInput, type ViewStyle } from "react-native";
 import Animated, { type AnimatedStyle } from "react-native-reanimated";
 import { useFocusEffect } from "expo-router";
 import { Glass, Icon, IconBtn, LoadError, Loading, PrimaryButton } from "@/src/components/airy";
-import { AddFab, Avatar, Empty, GhostButton, Heading, List, MbTopBar, Msg, Row } from "@/src/components/member/parts";
+import { Avatar, Empty, GhostButton, Heading, List, MbTopBar, Msg, Row } from "@/src/components/member/parts";
+import { AddFab } from "@/src/components/ui/Fab";
+import { FAB, FAB_GAP } from "@/src/components/ui/shell";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
+import { getTenantId } from "@/src/lib/session";
 import { useTheme } from "@/src/theme/index";
-import { isDenied, isHidden, mbErrorText, memberApi, memberSystemId, type MemberRow } from "./api";
+import { size } from "@/src/theme/tokens";
+import { isDenied, isHidden, isNoScope, isShopRefused, isSysMismatch, mbErrorText, memberApi, memberSystemId, type MemberRow } from "./api";
+import { HeldStrip } from "./HeldStrip";
 import { useMbT } from "./strings";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { clearEarnDenied } from "./api";
@@ -33,7 +38,7 @@ const CAMERA = loadCamera();
 const NO_OUTLINE = { outlineStyle: "none" } as object;
 const QR_PREFIX = "SHARK-MC:";
 
-export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, onBack, refreshKey = 0, sheetOpen = false }: { /** แท็บเล็ต: ความกว้างของคอลัมน์รายการ (listColumn) · อยู่ที่เดิมเสมอ · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; /** แท็บเล็ต: แผ่นของคนในแผงเปิดอยู่ (ผลสแกนที่มาช้าห้ามสลับแผง) */ sheetOpen?: boolean; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
+export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, onBack, lead, refreshKey = 0, sheetOpen = false, onSys }: { /** เซิร์ฟเวอร์ตอบแล้วว่าระบบใน `sys` เป็นของร้านนี้ (true) หรือของร้านอื่น (false ⇒ ผู้เรียกทิ้ง `sys` แล้วจอหาระบบของร้านนี้เอง) */ onSys?: (tenantId: string | null, mine: boolean) => void; /** แท็บเล็ต: ความกว้างของคอลัมน์รายการ (listColumn) · อยู่ที่เดิมเสมอ · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; /** แท็บเล็ต: แผ่นของคนในแผงเปิดอยู่ (ผลสแกนที่มาช้าห้ามสลับแผง) */ sheetOpen?: boolean; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; /** โทรศัพท์แบบเดิม (เปิด AI ของเรา): ปุ่มกลับ */ onBack?: () => void; /** โทรศัพท์: ไอคอนกิจการซ้ายหัวจอ */ lead?: ReactNode }) {
   const { c } = useTheme();
   const t = useMbT();
   const { activeTenantId, user } = useAuth();
@@ -62,8 +67,21 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     if (!systemId) return;
     const my = ++seq.current;
     const ids = await loadRecent(recentScope(user?.id, activeTenantId, systemId));
+    const shop = await getTenantId(); // ร้านที่คำขอแนบจริง (ระหว่างสลับร้าน จออาจยังถือร้านเดิม)
     const [r, p] = await Promise.allSettled([memberApi.brief(systemId, ids), memberApi.pending(systemId)]);
+    // ไม่มีสิทธิ์อ่านสมาชิก = บอกตรง ๆ · ยังไม่เคยเปิดใคร = brief ไม่ได้ถามเซิร์ฟเวอร์ ⇒ ถามด้วยคำสั่งอ่านเบา (สิทธิ์เดียวกัน) เฉพาะเมื่อรายการแลกถูกปฏิเสธด้วย
+    //   (มีสิทธิ์สมาชิกแต่ไม่มีสิทธิ์รายการแลก = ผ่าน ใช้จอได้ตามเดิม · ถามไม่สำเร็จด้วยเหตุอื่น = ไม่ตัดสินว่าไม่มีสิทธิ์)
+    let denied: unknown = r.status === "rejected" && isNoScope(r.reason) ? r.reason : null;
+    if (ids.length === 0 && p.status === "rejected" && isNoScope(p.reason)) denied = await memberApi.units(systemId).then(() => null, (e) => (isNoScope(e) ? e : null)); // op units.mine
+    const tag = sys && shop === (await getTenantId()); // สลับร้านกลางคัน = ไม่รู้ว่าคำตอบเป็นของร้านไหน ไม่จำ
     if (my !== seq.current) return;
+    // 403 ที่ไม่ใช่เรื่องสิทธิ์: `sys` เป็นของร้านอื่น (หน้านี้ค้างจากก่อนสลับร้าน) · ร้านถูกระงับ/ถูกถอดจากร้าน
+    const why: unknown[] = [r, p].flatMap((x) => (x.status === "rejected" ? [x.reason] : []));
+    const wrong = why.find(isSysMismatch);
+    if (tag && wrong) onSys?.(shop, false);
+    else if (tag && (p.status === "fulfilled" || why.some(isNoScope))) onSys?.(shop, true);
+    const refused = denied ?? wrong ?? why.find(isShopRefused);
+    if (refused) return setError(refused);
     if (r.status === "rejected" && p.status === "rejected" && !isHidden(p.reason)) {
       setError(r.reason);
       return;
@@ -74,7 +92,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     // brief ไม่รับประกันลำดับ — เรียงตามลำดับที่เปิดล่าสุด
     setRecent(r.status === "fulfilled" ? ids.map((i) => r.value.find((x) => x.id === i)).filter((x): x is MemberRow => !!x) : []);
     setPending(p.status === "fulfilled" ? p.value.length : null);
-  }, [systemId, activeTenantId, user?.id]);
+  }, [sys, systemId, activeTenantId, user?.id, onSys]);
   useFocusEffect(
     useCallback(() => {
       void loadHome();
@@ -84,7 +102,9 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
   const scanSeq = useRef(0);
   const sheetRef = useRef(sheetOpen);
   sheetRef.current = sheetOpen;
-  useFocusEffect(useCallback(() => () => void scanSeq.current++, []));
+  const [looking, setLooking] = useState(false); // ถามเซิร์ฟเวอร์ว่าเป็นบัตรของใคร
+  const dropScan = useCallback(() => (scanSeq.current++, setLooking(false)), []);
+  useFocusEffect(useCallback(() => () => void dropScan(), [dropScan]));
 
   useEffect(() => {
     if (refreshKey > 0) void loadHome();
@@ -122,9 +142,14 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     if (!token || !systemId) return;
     const my = ++scanSeq.current;
     const late = () => my !== scanSeq.current || sheetRef.current;
+    setLooking(true);
+    setMsg(null);
     try {
       const r = await memberApi.scan(token.startsWith(QR_PREFIX) ? token : `${QR_PREFIX}${token}`);
+      // คำตอบของการสแกนไม่บอกว่าเป็นของระบบใบไหน (ใช้ใบแรกของร้านเสมอ) ⇒ ถามว่าระบบของจอนี้มีคนนี้ไหม ก่อนเปิดแล้วเจอ "ไม่พบ" · ถามไม่สำเร็จ = เปิดตามเดิม
+      const here = await memberApi.brief(systemId, [r.id]).then((x) => x.length > 0, () => true); // op members.brief
       if (late()) return;
+      if (!here) return setMsg(t("scanOtherMember"));
       setMsg(null);
       setQ("");
       onOpen(r.id, systemId);
@@ -134,6 +159,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
       if (late()) return;
       setMsg(first && first !== systemId ? `${mbErrorText(e)} · ${t("scanOtherSys")}` : mbErrorText(e));
     } finally {
+      if (my === scanSeq.current) setLooking(false);
       lock.current = false;
     }
   }
@@ -159,6 +185,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     }
   }
 
+  const denied = isDenied(error); // ถูกปฏิเสธทั้งจอ: เหลือข้อความ (เหตุจริง: ไม่มีสิทธิ์ · ร้านถูกระงับ · ระบบของร้านอื่น) + เมนู ⋯ (เปิดแบบเว็บ)
   const bar = (
     <Animated.View style={col}>
       <MbTopBar
@@ -167,37 +194,44 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
         wide={wide}
         onBack={onBack}
         backLabel={t("back")}
+        lead={lead}
         right={
           <IconBtn testID="member.home.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />
         }
       />
+      <HeldStrip />
     </Animated.View>
   );
 
-  if (sysState.loading) return <View style={styles.fill}>{bar}<Loading testID="member.home.loading" label={t("loading")} /></View>;
+  // ทางถอย "เปิดแบบเว็บ" ใช้ได้ทุกสถานะของจอ รวมตอนโหลด/โหลดระบบไม่ได้ (ยังไม่รู้ระบบ = หน้าหลักของร้าน แบบเดียวกับบอร์ดงาน/CRM)
+  const menuBox = menu ? (
+    <Animated.View pointerEvents="box-none" style={[styles.menuWrap, wide ? styles.menuWide : styles.menuPhone, col]}>
+      <Glass pad={false} style={styles.menu}>
+        {systemId && !denied ? <Row first chevron={false} testID="member.home.gift" title={t("giftTitle")} onPress={() => (setMenu(false), onGift(systemId))} /> : null}
+        <Row first={!systemId || denied} chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
+      </Glass>
+    </Animated.View>
+  ) : null;
+
+  if (sysState.loading) return <View style={styles.fill}>{bar}{menuBox}<Loading testID="member.home.loading" label={t("loading")} /></View>;
   if (!systemId) {
     return (
       <View style={styles.fill}>
         {bar}
+        {menuBox}
         {sysState.error ? <Animated.View style={[styles.pad, col]}><LoadError testID="member.home.load-error" message={mbErrorText(sysState.error)} onRetry={sysState.reload} /></Animated.View> : <Empty testID="member.home.no-system" title={t("noSystem")} sub={t("noSystemSub")} />}
       </View>
     );
   }
 
-  const showResults = q.trim().length >= 2;
-  const open = (m: MemberRow) => (scanSeq.current++, onOpen(m.id, systemId));
+  const showResults = !denied && q.trim().length >= 2;
+  const open = (m: MemberRow) => (dropScan(), onOpen(m.id, systemId));
   const CameraView = CAMERA?.View;
   return (
     <View style={styles.fill}>
       {bar}
-      {menu ? (
-        <Animated.View pointerEvents="box-none" style={[styles.menuWrap, wide ? styles.menuWide : styles.menuPhone, col]}>
-          <Glass pad={false} style={styles.menu}>
-            <Row first chevron={false} testID="member.home.gift" title={t("giftTitle")} onPress={() => (setMenu(false), onGift(systemId))} />
-            <Row chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
-          </Glass>
-        </Animated.View>
-      ) : null}
+      {menuBox}
+      {denied ? null : (
       <Animated.View style={[styles.pad, col]}>
         <Glass pad={false} radius={22} style={styles.search}>
           <Icon name="search" size={20} color={c.iconDim} />
@@ -221,10 +255,12 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
           ) : null}
         </Glass>
       </Animated.View>
+      )}
       <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (clearEarnDenied(), setRefreshing(true), await loadHome(), setRefreshing(false))} tintColor={c.textMuted} />}>
         <Animated.View style={[styles.page, col]}>
         <Msg testID="member.home.msg" text={msg} tone="bad" />
-        {error && !showResults ? <LoadError testID="member.home.load-error" denied={isDenied(error)} message={isDenied(error) ? t("denied") : mbErrorText(error)} onRetry={() => void loadHome()} /> : null}
+        {looking ? <Loading testID="member.home.scan-looking" label={t("scanLooking")} /> : null}
+        {error && !showResults ? <LoadError testID="member.home.load-error" denied={denied && !isSysMismatch(error)} message={mbErrorText(error)} onRetry={() => void loadHome()} /> : null}
         {showResults ? (
           <>
             {searching && !results ? <Loading testID="member.home.searching" label={t("loading")} /> : null}
@@ -270,6 +306,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
         ) : null}
         </Animated.View>
       </ScrollView>
+      {denied ? null : (
       <Animated.View style={[styles.foot, col]}>
         {/* ทางเดิม /api/mobile/member/scan */}
         <View style={styles.fill}>
@@ -277,8 +314,9 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
           {selectedId ? <GhostButton testID="member.home.scan" label={t("scan")} onPress={() => void scan()} /> : <PrimaryButton testID="member.home.scan" label={t("scan")} onPress={() => void scan()} />}
         </View>
         {/* สมัครสมาชิกใหม่ · แผงรายละเอียดเปิดอยู่ (แท็บเล็ต) = ซ่อน */}
-        {selectedId ? null : <AddFab testID="member.home.new" label={t("newMember")} onPress={() => onNew(systemId)} />}
+        {selectedId ? null : <AddFab inline testID="member.home.new" label={t("newMember")} onPress={() => onNew(systemId)} />}
       </Animated.View>
+      )}
       {CameraView ? (
         <Modal visible={camOpen} animationType="slide" onRequestClose={() => setCamOpen(false)}>
           <View style={[styles.cam, { backgroundColor: c.bg.base }]}>
@@ -312,7 +350,7 @@ const styles = StyleSheet.create({
   searchIn: { flex: 1, minWidth: 0, fontSize: 17, minHeight: 54 },
   clear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   plain: { fontSize: 16, lineHeight: 22, paddingHorizontal: 4 },
-  foot: { flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 },
+  foot: { flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 20, paddingRight: FAB_GAP, paddingTop: 8, paddingBottom: FAB_GAP - (size.btnH - FAB) / 2 }, // ปุ่ม + อยู่กลางแถวของปุ่มสแกน ⇒ ห่างขอบล่าง FAB_GAP พอดี
   menuWrap: { position: "absolute", zIndex: 5, alignItems: "flex-end", paddingRight: 16 },
   menuPhone: { top: 56, left: 0, right: 0 },
   menuWide: { top: 44 },

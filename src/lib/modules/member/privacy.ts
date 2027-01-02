@@ -25,10 +25,13 @@ import { consentChannels, getChannel } from "@/lib/core/channels";
 import * as approval from "@/lib/modules/approval/service";
 import * as party from "@/lib/modules/party";
 import * as point from "@/lib/modules/point";
+import { withoutStaffContact } from "./activity-staff";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
+import { goneWhileWaiting, holdConsentChain, holdConsents, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
+import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
+import { lockMemberSettings } from "./settings-lock";
 
 type Client = PrismaClient | Prisma.TransactionClient;
 
@@ -327,9 +330,6 @@ const CONSENT_SOURCES: readonly string[] = ["SIGNUP_FORM", "LIFF", "STAFF", "IMP
 /** ที่มาที่แปลว่า "ลูกค้าเป็นคนกดเอง" — ใช้ตัดสินว่า actor CUSTOMER บันทึกที่มานี้ได้ไหม (M2.9) */
 const CUSTOMER_SELF_SOURCES = new Set<string>(["CUSTOMER_SELF", "LIFF"]);
 
-/** ช่องทางที่ `Customer.marketingConsent` (คอลัมน์เดิมของ v1) เป็นตัวแทนอยู่ — §4.5 */
-const LEGACY_CONSENT_CHANNELS: readonly string[] = ["LINE", "EMAIL", "SMS"];
-
 const ROLE_KEYS: readonly string[] = ["OWNER", "MANAGER", "STAFF"];
 
 export type PolicyVersionDto = {
@@ -348,8 +348,11 @@ export type ConsentDto = {
   source: string | null;
   policyVersion: number | null;
   grantedAt: Date | null;
+  /** เวลาถอนตามแถวจริง (ครั้งแรก) — คู่กับ `source`/`byUserId` ของการถอนครั้งนั้น */
   revokedAt: Date | null;
   byUserId: string | null;
+  /** เวลาที่มีการยืนยันไม่รับซ้ำครั้งล่าสุด (ใครสั่ง = ประวัติสมาชิก) · null = ไม่เคยยืนยันซ้ำ */
+  lastRefusedAt: Date | null;
 };
 
 export type SensitivePolicyDto = {
@@ -625,6 +628,7 @@ export async function getConsents(ctx: MemberCtx, customerId: string, tx?: Prism
   await loadMemberRow(ctx, customerId, tx);
   const rows = await clientOf(tx).memberConsent.findMany({ where: { tenantId: ctx.tenantId, customerId } });
   const byChannel = new Map(rows.map((r) => [r.channel, r]));
+  const again = rows.some((r) => !r.granted && r.revokedAt) ? await lastRefusals(ctx, customerId, clientOf(tx)) : new Map<string, Date>();
   return consentChannels().map((def) => {
     const row = byChannel.get(def.key);
     return {
@@ -636,14 +640,61 @@ export async function getConsents(ctx: MemberCtx, customerId: string, tx?: Prism
       grantedAt: row?.grantedAt ?? null,
       revokedAt: row?.revokedAt ?? null,
       byUserId: row?.byUserId ?? null,
+      lastRefusedAt: refusedAfter(row, again.get(def.key)),
     };
   });
+}
+
+/** การยืนยันซ้ำที่เกิดก่อนการถอนครั้งปัจจุบัน (เคยยินยอมใหม่คั่น) ไม่เกี่ยวกับแถวนี้แล้ว */
+const refusedAfter = (row: { granted: boolean; revokedAt: Date | null } | undefined, at: Date | undefined): Date | null => (row && !row.granted && row.revokedAt && at && at > row.revokedAt ? at : null);
+
+/** เวลายืนยันไม่รับซ้ำครั้งล่าสุดต่อช่องทาง */
+async function lastRefusals(ctx: MemberCtx, customerId: string, db: Client): Promise<Map<string, Date>> {
+  const rows = await db.$queryRaw<{ channel: string | null; at: Date }[]>`
+    SELECT DISTINCT ON ("data"->>'channel') "data"->>'channel' AS channel, "createdAt" AS at
+      FROM "MemberActivity"
+     WHERE "tenantId" = ${ctx.tenantId} AND "customerId" = ${customerId} AND "module" = 'member' AND "type" = ${REFUSED_AGAIN}
+     ORDER BY "data"->>'channel', "createdAt" DESC`;
+  return new Map(rows.map((r) => [r.channel ?? "", r.at]));
+}
+
+/**
+ * มุมของโมดูลอื่นที่เทียบ "สถานะยังเป็นตัวที่ผู้กดเห็นไหม" ด้วยเวลาเดียว (CRM `expected.at`) — `revokedAt` = เวลายืนยันไม่รับ**ล่าสุด**
+ * ลูกค้ายืนยันไม่รับซ้ำแทรก ต้องเห็นเป็นคนละสถานะ แม้แถวไม่ขยับ · ใช้เป็นหลักฐาน/แสดงว่าใครถอนเมื่อไรไม่ได้ (ที่มาเป็นของครั้งแรก) — ใช้ตัวเต็มข้างบน
+ * ส่งออกทาง facade ในชื่อเดิม (`getConsents` · `setConsent` · `lockConsents`) เพราะผู้เรียกทาง facade คือกลุ่มนี้
+ */
+const asState = (d: ConsentDto): ConsentDto => ({ ...d, revokedAt: d.lastRefusedAt ?? d.revokedAt });
+export const consentStates = async (...args: Parameters<typeof getConsents>): Promise<ConsentDto[]> => (await getConsents(...args)).map(asState);
+export const setConsentState = async (...args: Parameters<typeof setConsent>): Promise<ConsentDto> => asState(await setConsent(...args));
+export const lockConsentStates = async (...args: Parameters<typeof lockConsents>): Promise<ConsentDto[]> => (await lockConsents(...args)).map(asState);
+
+/** ประวัติ "ยืนยันไม่รับซ้ำ" บนแถวที่ถอนจริงอยู่แล้ว */
+const REFUSED_AGAIN = "CONSENT_REFUSED_AGAIN";
+
+/**
+ * ถือคิวความยินยอมของลูกค้าคนนี้จนจบ `tx` แล้วคืนสถานะทุกช่องทาง **ที่อ่านหลังได้คิว** — ให้โมดูลอื่นเทียบก่อนเขียนด้วย `setConsent` ใน `tx` เดียวกัน
+ * · `granted: null` = ไม่เคยมีแถว (ไม่เคยถาม) ≠ `false` · ไม่สร้างแถวใด ๆ · ลำดับล็อกอยู่ที่หัวไฟล์ `consent-lock.ts`
+ * · รหัสที่ถูกรวมไปแล้ว = สถานะของคนที่เก็บไว้ เว้นแต่รหัสใดในสายยังยินยอมอยู่ = ยินยอม (ถอนแล้วยังมีผล — `setConsent` ถอนทั้งสาย)
+ * · ล็อกไขว้ = โยนต่อ (ธุรกรรมเป็นของผู้เรียก)
+ */
+export async function lockConsents(ctx: MemberCtx, customerId: string, tx: Prisma.TransactionClient): Promise<ConsentDto[]> {
+  const chain = await holdConsentChain(tx, ctx, customerId);
+  if (chain.length === 0) throw new MemberNotFoundError();
+  let out: ConsentDto[] = [];
+  for (const c of chain.reverse()) {
+    const rows = await getConsents(ctx, c.id, tx);
+    out = out.length === 0 ? rows : out.map((o, i) => (o.granted !== true && rows[i]?.granted === true ? rows[i]! : o));
+  }
+  return out;
 }
 
 /**
  * ตั้ง/ถอนความยินยอมของช่องทางหนึ่ง (upsert — 1 แถวต่อ (สมาชิก, ช่องทาง))
  * · ลูกค้าเอง (role CUSTOMER) แก้ได้เฉพาะของตัวเอง และต้องบันทึกที่มาเป็น `CUSTOMER_SELF`
  * · พนักงานต้องมีสิทธิ์แก้ข้อมูลสมาชิก
+ * · สมาชิกที่ถูกรวมไปแล้ว: **ถอน** = ถอนที่คนที่เก็บไว้ และทุกรหัสในสายที่ยังยินยอมช่องนี้ (รหัสที่ถูกเปิดกลับยังได้รับข่าวสาร)
+ *   **ให้** = 409 (คำตอบของรหัสเก่าไม่เปิดให้อีกคน)
+ * · ถอนซ้ำบนแถวที่ถอนจริงอยู่แล้ว: **ไม่ทับ** เวลา/ที่มา/ผู้ทำเดิม (หลักฐานว่าใครถอนก่อน) — ลงประวัติแยกว่าใครสั่งซ้ำ · คืนแถวเดิม + `lastRefusedAt` = เวลาครั้งนี้
  * · sync คอลัมน์เดิม `Customer.marketingConsent` = ยินยอมช่องใดช่องหนึ่งใน LINE/EMAIL/SMS (§4.5)
  * CRM C1.4 ▸ `tx` (ไม่บังคับ · มติผู้คุมงาน C1.4) = เข้าร่วม transaction ของผู้เรียก (CRM ถอนความยินยอมตอนแปลง/รวมผู้ติดต่อ
  *   ในธุรกรรมเดียว — ถอนไม่ได้ = ทั้งก้อนย้อนกลับ) · ไม่ส่ง = พฤติกรรมเดิมทุกตัวอักษร · ส่งมา = ทุกการอ่าน/เขียนบน tx นั้น และ
@@ -681,15 +732,46 @@ export async function setConsent(
   const customer = await loadMemberRow(ctx, customerId, tx);
   const byUserId = actor.role === "CUSTOMER" ? null : ctx.actorUserId ?? (actor.userId || null);
   const granted = input.granted === true;
-  const now = new Date();
+  let now = new Date();
   const policyVersion = input.policyVersion ?? null;
 
   const run = async (tx: Prisma.TransactionClient) => {
-    const row = await tx.memberConsent.upsert({
-      where: { customerId_channel: { customerId, channel: def.key } },
+    const chain = await holdConsentChain(tx, ctx, customerId);
+    now = new Date(); // หลังได้คิว — เวลาที่บันทึกต้องเรียงตามลำดับที่เกิดจริง ไม่ใช่ตามลำดับที่เริ่มรอ
+    const live = chain[0];
+    const owner = chain[chain.length - 1];
+    if (!live || !owner) throw new MemberNotFoundError();
+    const moved = live.mergedIntoId !== null || live.status === "MERGED";
+    if (moved && granted) {
+      throw new MemberConflictError("สมาชิกคนนี้ถูกรวมเข้ากับสมาชิกอีกคนแล้ว จึงบันทึกความยินยอมที่รหัสเดิมไม่ได้ — เปิดหน้าสมาชิกที่เก็บไว้แล้วบันทึกที่นั่น");
+    }
+    if (!moved && goneWhileWaiting(customer, live)) {
+      throw new MemberConflictError("ข้อมูลสมาชิกคนนี้เพิ่งถูกปิดไปเมื่อครู่ ระบบจึงยังไม่บันทึกความยินยอม — เปิดหน้าสมาชิกใหม่แล้วลองอีกครั้ง");
+    }
+    const others = chain.slice(0, -1);
+    const rows = [await write(tx, owner)];
+    // รหัสอื่นในสาย: ทุกแถวของช่องนี้ที่ยังไม่มีหลักฐานการถอนจริง (รวมแถวที่ CRM จองไว้ที่รหัสเก่าใน tx นี้ — ปล่อยไว้ = แถวไม่ยินยอมที่ไม่มีหลักฐานค้าง)
+    for (const c of others) {
+      const row = await tx.memberConsent.findUnique({ where: { customerId_channel: { customerId: c.id, channel: def.key } } });
+      if (row && (await notYetQuitOf(tx, ctx, c.id))(row)) rows.push(await write(tx, c));
+    }
+    return rows;
+  };
+  const write = async (tx: Prisma.TransactionClient, target: { id: string; homeUnitId: string | null }) => {
+    const before = granted ? null : await tx.memberConsent.findUnique({ where: { customerId_channel: { customerId: target.id, channel: def.key } } });
+    const repeated = before && !before.granted && !(await notYetQuitOf(tx, ctx, target.id))(before) ? before : null;
+    if (repeated) {
+      // ไม่เขียนแถว แต่ยังถือล็อกแถวจนจบ tx: CRM รอที่แถว (`holdMemberConsents`) ก่อนเทียบสถานะ — ไม่มีอะไรให้รอ = เขาเทียบก่อนเห็นการยืนยันนี้แล้วเขียนยินยอมทับ
+      await tx.$queryRaw`SELECT "id" FROM "MemberConsent" WHERE "id" = ${repeated.id} FOR UPDATE`;
+      await tx.memberActivity.create({
+        data: { tenantId: ctx.tenantId, customerId: target.id, module: "member", createdAt: now, type: REFUSED_AGAIN, summary: `บันทึกการไม่รับข่าวสารทาง ${def.label} อีกครั้ง`, data: { channel: def.key, source, ...(target.id === customerId ? {} : { requestedCustomerId: customerId }) }, actorUserId: byUserId },
+      });
+    }
+    const row = repeated ?? await tx.memberConsent.upsert({
+      where: { customerId_channel: { customerId: target.id, channel: def.key } },
       create: {
         tenantId: ctx.tenantId,
-        customerId,
+        customerId: target.id,
         channel: def.key,
         granted,
         source,
@@ -710,36 +792,28 @@ export async function setConsent(
     });
 
     // sync คอลัมน์เดิมของ v1 ให้โค้ดการตลาด/แคมเปญรุ่นเก่าอ่านต่อได้ (§4.5)
-    const legacyGranted = await tx.memberConsent.count({
-      where: { customerId, channel: { in: [...LEGACY_CONSENT_CHANNELS] }, granted: true },
-    });
-    const marketingConsent = legacyGranted > 0;
-    if (customer.marketingConsent !== marketingConsent) {
-      await tx.customer.update({
-        where: { id: customerId },
-        data: { marketingConsent, consentAt: marketingConsent ? now : customer.consentAt },
-      });
-    }
+    await syncMarketingFlag(tx, target.id, now);
 
     await emitOutbox(tx, {
       tenantId: ctx.tenantId,
       type: "member.consent.changed",
       idempotencyKey: `member.consent.changed#${row.id}#${now.getTime()}`,
-      payload: { customerId, channel: def.key, granted, source, policyVersion: row.policyVersion },
+      payload: { customerId: target.id, channel: def.key, granted, source, policyVersion: row.policyVersion },
       systemId: ctx.systemId,
-      unitId: customer.homeUnitId,
+      unitId: target.homeUnitId,
     });
-    return row;
+    return { ...row, alreadyRefused: repeated !== null };
   };
-  const saved = tx ? await run(tx) : await prisma.$transaction(run);
+  const written = tx ? await run(tx) : await retryTxConflict(() => prisma.$transaction(run));
+  const saved = written[0]!;
 
-  if (!tx) await writeAudit({
+  if (!tx) for (const w of written) await writeAudit({
     tenantId: ctx.tenantId,
     actorId: byUserId,
     action: "member.privacy.consent",
     targetType: "Customer",
-    targetId: customerId,
-    after: { channel: def.key, granted, source },
+    targetId: w.customerId,
+    after: { channel: def.key, granted, source, ...(w.alreadyRefused ? { alreadyRefused: true } : {}), ...(w.customerId === customerId ? {} : { requestedCustomerId: customerId }) },
   });
 
   return {
@@ -751,6 +825,7 @@ export async function setConsent(
     grantedAt: saved.grantedAt,
     revokedAt: saved.revokedAt,
     byUserId: saved.byUserId,
+    lastRefusedAt: saved.alreadyRefused ? now : null,
   };
 }
 
@@ -916,7 +991,7 @@ export async function listAccessLog(ctx: MemberCtx, actor: MemberActor, filter: 
 // ───────────────────────── (ง) คำขอตาม PDPA — สำเนาข้อมูล ─────────────────────────
 
 /** ชื่อที่ใช้แทนคนที่ถูกลบข้อมูลแล้ว (ต้องคงที่ — หน้าอื่น/รายงานเทียบกับค่านี้) */
-export const ERASED_NAME = "ลูกค้าที่ถูกลบ";
+export const ERASED_NAME = party.ERASED_MEMBER_NAME; // ค่าจริงอยู่ของกลาง — ตัวนับผู้ถือ Party ใช้แยกแถวที่ลบแล้ว
 
 export type ExportBundle = {
   exportedAt: Date;
@@ -1062,7 +1137,7 @@ export async function exportBundle(ctx: MemberCtx, customerId: string): Promise<
     identities,
     attribution: { first: attributionOf("FIRST"), last: attributionOf("LAST") },
     tierHistory,
-    activities,
+    activities: activities.map(withoutStaffContact),
     points: { balance, ledger },
     sales: sales.map((s) => ({
       id: s.id,
@@ -1166,6 +1241,7 @@ export async function requestExport(
  * คำขอ "ลบข้อมูลของฉัน" — **ต้องผ่านสายอนุมัติกลางเสมอ** (§11.8 · D8)
  * ไม่มีนโยบายอนุมัติในร้าน = `autoApproved` ⇒ ลบทันที (เจ้าของร้านตั้งนโยบายเองได้ที่หน้าอนุมัติ)
  * ขอซ้ำระหว่างที่คำขอเดิมยังค้าง = คืนคำขอเดิม (ไม่สร้างซ้อน · ปุ่มกดรัวไม่พัง)
+ * ลูกค้าขอเองไว้แล้วผู้มีสิทธิ์ลบกด (รอบ 16): คำขอเดิมใบนั้นเดินต่อ — ไม่มีนโยบาย = ลบทันที · มี = เข้าสายอนุมัติ
  */
 export async function requestErase(
   ctx: MemberCtx,
@@ -1182,6 +1258,8 @@ export async function requestErase(
     throw new MemberForbiddenError('บัญชีของคุณยังไม่ได้รับสิทธิ์ลบข้อมูลสมาชิก — ขอสิทธิ์ "ลบข้อมูลสมาชิกถาวร (คำขอ PDPA)" จากเจ้าของร้านก่อน');
   }
   const customer = await loadMemberRow(ctx, customerId);
+  // รอบ 16: คนที่ถูกจำกัดสาขาลบได้เฉพาะสมาชิกที่สังกัดสาขาตน (ลูกค้าเอง · CRM · งานอัตโนมัติ · คนไม่จำกัดสาขา ไม่ติดด่านนี้)
+  if (!self && !coversUnit(actor, customer.homeUnitId)) throw new MemberNotFoundError();
   // 🔴 คำขอที่ **ลูกค้ากดเอง** = ชนิด ERASE และ **ไม่ลบทันทีเด็ดขาด** แม้ร้านยังไม่ตั้งนโยบายอนุมัติ
   //    (ปุ่มเดียวในไลน์ลบประวัติทั้งชีวิตของตัวเองโดยไม่มีใครเห็น = อุบัติเหตุที่ย้อนไม่ได้)
   //    คำขอที่ร้าน/ระบบเปิดให้ = DELETE ตามเดิม (ผ่านสายอนุมัติ · ไม่มีนโยบาย = ลบทันที)
@@ -1191,9 +1269,10 @@ export async function requestErase(
     where: { tenantId: ctx.tenantId, customerId, type: { in: ["DELETE", "ERASE"] }, status: { in: ["PENDING", "APPROVED"] } },
     orderBy: { createdAt: "desc" },
   });
-  if (pending) return { requestId: pending.id, ...(pending.approvalRequestId ? { approvalRequestId: pending.approvalRequestId } : {}), status: pending.status };
+  // ลูกค้ากดซ้ำ · หรือคำขอเข้าสายอนุมัติแล้ว = คืนคำขอเดิม · ที่เหลือ (ลูกค้าขอไว้ ร้านไม่มีสายอนุมัติ) = ผู้มีสิทธิ์กำลังตัดสิน ⇒ ใช้คำขอเดิมเดินต่อ
+  if (pending && (self || pending.approvalRequestId)) return { requestId: pending.id, ...(pending.approvalRequestId ? { approvalRequestId: pending.approvalRequestId } : {}), status: pending.status };
 
-  const request = await prisma.memberPrivacyRequest.create({
+  const request = pending ?? await prisma.memberPrivacyRequest.create({
     data: { tenantId: ctx.tenantId, customerId, type, status: "PENDING", requestedVia: source },
     select: { id: true },
   });
@@ -1204,7 +1283,7 @@ export async function requestErase(
     action: "member.erase",
     targetType: "Customer",
     targetId: customerId,
-    after: { requestId: request.id, via: source, step: "requested", ...(self ? { by: "customer" } : {}), ...(reason ? { reason } : {}) },
+    after: { requestId: request.id, via: source, step: pending ? "confirmed" : "requested", ...(self ? { by: "customer" } : {}), ...(reason ? { reason } : {}) },
   });
   if (self) {
     // ลูกค้าขอเอง → เปิดคำขออนุมัติให้ร้านเห็นเสมอ (มีนโยบาย = เข้าสายอนุมัติ · ไม่มี = ค้าง PENDING รอร้านกด)
@@ -1270,9 +1349,8 @@ export async function eraseMember(
       where: {
         tenantId: ctx.tenantId,
         customerId,
-        type: "DELETE",
+        type: { in: ["DELETE", "ERASE"] }, // ลบแล้ว = คำขอลบทุกใบของคนนี้จบ ไม่ว่าลูกค้าหรือร้านเป็นคนขอ
         status: { in: ["PENDING", "APPROVED"] },
-        ...(options.requestId ? { id: options.requestId } : {}),
       },
       data: { status: "DONE", doneAt: new Date() },
     });
@@ -1294,13 +1372,16 @@ export async function eraseMember(
   // 🔴 AUDIT M5: เป้าหมาย OTP ที่ต้องกวาด (เบอร์/อีเมลของคนนี้ก่อนถูกลบชื่อ)
   const otpTargets = [c.phone, c.phone2, c.email].filter((v): v is string => !!v && v.trim() !== "");
 
-  const now = new Date();
+  let now = new Date();
   const removedFiles: string[] = [];
   // CRM C3.9 ▸ AUDIT-CLASS X3/X4 (รีวิว C3.9 B3): ล็อกแถวลูกค้าแล้วอ่านสถานะใหม่ใต้ล็อก — สองทางที่ลบคนเดียวกันพร้อมกัน
   //   (คำขอสมาชิก + ตัวรับ `crm.contact.erased` / ปุ่มในหน้า CRM) เคยผ่านด่าน "ลบแล้ว" ด้านบนทั้งคู่ แล้วชนกุญแจ outbox กลายเป็น error
   //   ⇒ ผู้แพ้เห็นว่าลบแล้ว = จบเงียบ (ไม่มี audit/event ซ้ำ) ◂
   let lost = false as boolean;
-  await prisma.$transaction(async (tx) => {
+  await retryTxConflict(() => prisma.$transaction(async (tx) => {
+    removedFiles.length = 0; // รอบที่ฐานยกเลิกไปแล้วไม่ได้ลบแถวรูปจริง
+    await holdConsents(tx, ctx.tenantId, [customerId]); // ก่อนแถว Customer — ลำดับเดียวกับ setConsent
+    now = new Date(); // หลังได้คิว
     await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} FOR UPDATE`;
     const live = await tx.customer.findFirst({ where: { id: customerId }, select: { name: true, status: true } });
     if (!live || (live.name === ERASED_NAME && live.status === "CLOSED")) {
@@ -1311,7 +1392,10 @@ export async function eraseMember(
     await tx.memberFieldValueHistory.deleteMany({ where: { customerId } });
     await tx.memberAddress.deleteMany({ where: { customerId } });
     await tx.memberChannelIdentity.deleteMany({ where: { customerId } });
-    await tx.memberConsent.updateMany({ where: { customerId, granted: true }, data: { granted: false, revokedAt: now } });
+    // รวมแถวที่ไม่ได้ติ๊กตอนสมัคร: ขอลบข้อมูล = ไม่รับข่าวสารทุกช่องที่เคยถาม
+    const unquit = await notYetQuitOf(tx, ctx, customerId);
+    const quitIds = (await tx.memberConsent.findMany({ where: { customerId } })).filter(unquit).map((r) => r.id);
+    await tx.memberConsent.updateMany({ where: { id: { in: quitIds } }, data: { granted: false, revokedAt: now } });
 
     // 🔴 AUDIT M5: รีวิว — ข้อความของลูกค้า/คำตอบของร้าน (มักมีชื่อ+เบอร์) และรูปที่แนบ
     //    คงแถว + คะแนน + สถานะไว้เป็นสถิติ/หลักฐาน (ลบ PII ไม่ใช่ลบแถว)
@@ -1401,7 +1485,7 @@ export async function eraseMember(
       systemId: ctx.systemId,
       unitId: c.homeUnitId,
     });
-  });
+  }));
   if (lost) {
     await closeRequest();
     return { erased: false };
@@ -1687,22 +1771,19 @@ export async function getAutoEraseYears(ctx: MemberCtx): Promise<number> {
 
 /**
  * ตั้ง "ลบข้อมูลลูกค้าที่ไม่เคลื่อนไหวอัตโนมัติหลัง N ปี" (0 = ปิด)
- * 🔴 อ่าน-แก้-เขียน `settings` ทั้งก้อน: เก็บคีย์อื่นของระบบไว้ครบ (settings เป็น Json ก้อนเดียว)
+ * 🔴 `settings` เป็น Json ก้อนเดียวของทุกเรื่อง: ล็อกแถวแล้วทับเฉพาะคีย์ของตัวเอง (`settings-lock.ts`)
  */
 export async function setAutoEraseYears(ctx: MemberCtx, actor: MemberActor, years: number): Promise<{ years: number }> {
   requirePrivacy(actor, "ตั้งค่าการลบข้อมูลอัตโนมัติ");
   const n = Number(years);
   if (!Number.isFinite(n) || n < 0 || n > 20) throw new MemberInputError("จำนวนปีต้องอยู่ระหว่าง 0 ถึง 20 (0 = ไม่ลบอัตโนมัติ)");
-  const sys = await prisma.appSystem.findFirst({ where: { id: ctx.systemId, tenantId: ctx.tenantId }, select: { settings: true } });
-  if (!sys) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
-  const current = (sys.settings ?? {}) as Record<string, unknown>;
-  const member = (current.member ?? {}) as Record<string, unknown>;
-  const privacy = (member.privacy ?? {}) as Record<string, unknown>;
-  const settings = {
-    ...current,
-    member: { ...member, privacy: { ...privacy, autoEraseYears: Math.floor(n) } },
-  } as Prisma.InputJsonValue;
-  await prisma.appSystem.update({ where: { id: ctx.systemId }, data: { settings } });
+  await prisma.$transaction(async (tx) => {
+    const cur = await lockMemberSettings(tx, ctx);
+    if (!cur) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
+    const privacy = (cur.member.privacy ?? {}) as Record<string, unknown>;
+    const settings = { ...cur.root, member: { ...cur.member, privacy: { ...privacy, autoEraseYears: Math.floor(n) } } } as Prisma.InputJsonValue;
+    await tx.appSystem.update({ where: { id: ctx.systemId }, data: { settings } });
+  });
   await writeAudit({
     tenantId: ctx.tenantId,
     actorId: ctx.actorUserId ?? actor.userId ?? null,

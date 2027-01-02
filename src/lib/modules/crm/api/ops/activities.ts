@@ -6,11 +6,20 @@
 
 import { z } from "zod";
 import * as activities from "../../activities";
-import { ACTIVITY_DIRECTIONS, ACTIVITY_PRIORITIES, ACTIVITY_STATUSES, ACTIVITY_TYPES } from "../../activities-shared";
+import type { ApiActor } from "@/lib/api/actor";
+import { ACTIVITY_DIRECTIONS, ACTIVITY_PRIORITIES, ACTIVITY_STATUSES, ACTIVITY_TYPES, type ActivityListResult } from "../../activities-shared";
 import { crmActorOf, crmCtxOf } from "../actor";
 import { assertActivityOwnerInFilter } from "../filters";
 import { defineCrmOp, type ApiOp } from "../op";
+import { phonesFor } from "../phones";
+import { activityCan } from "../viewer-can";
 import { cursor, flag, idStr, isOn, isoDate, optId, optText, reason, take, text } from "../schema";
+
+/** native C2b ▸ รายการกิจกรรมที่ออกทาง REST/แอป/เลขา: เพิ่มเบอร์ลูกค้าที่ผู้เรียกมองเห็น + ธงสิทธิ์ (`activities.list` · `activities.due.list`) ◂ */
+export async function activityPage(actor: ApiActor, r: ActivityListResult) {
+  const [phones, viewerCan] = await Promise.all([phonesFor(actor, r.items.map((x) => x.contactId)), activityCan(actor)]);
+  return { items: r.items.map((x) => ({ ...x, contactPhone: (x.contactId && phones.get(x.contactId)) || null })), nextCursor: r.nextCursor, viewerCan };
+}
 
 const list = defineCrmOp({
   id: "activities.list",
@@ -20,7 +29,7 @@ const list = defineCrmOp({
   action: "crm.activity.read",
   summary: "List activities (calls, meetings, tasks, notes, ...) this key can see, filtered by status, type, record or date range. An EMAIL item with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged).",
   label: "รายการกิจกรรม",
-  tool: { name: "crm_list_activities", hint: "Use to list calls, meetings, notes and tasks with filters (contact, deal, owner, type, date range, open or done)." },
+  tool: { name: "crm_list_activities", hint: "Use to list calls, meetings, notes and tasks with filters (contact, company, deal, type, date range, open or done; scope mine = only the caller's own)." },
   input: z
     .object({
       take,
@@ -40,7 +49,7 @@ const list = defineCrmOp({
   async handler({ actor, input }) {
     const { take: n, ...rest } = input;
     const r = await activities.listActivities(crmCtxOf(actor), crmActorOf(actor), { ...rest, pageSize: n ?? 50 });
-    return { items: r.items, nextCursor: r.nextCursor };
+    return activityPage(actor, r);
   },
 });
 

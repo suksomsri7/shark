@@ -11,6 +11,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireTenant } from "@/lib/core/context";
+import { safeReason } from "@/lib/core/errors";
 import { assertCan } from "@/lib/core/rbac";
 import { toActor } from "./access";
 import {
@@ -137,6 +138,6 @@ export async function runButtonAction(input: {
     refresh(input.systemId, input.boardId);
     return { ok: true };
   } catch (e) {
-    return { ok: false, message: why(e, "กดปุ่มอัตโนมัติไม่สำเร็จ") };
+    return { ok: false, message: safeReason(e, "กดปุ่มอัตโนมัติไม่สำเร็จ") }; // K3r: error ดิบก่อนถึงตัวกฎไม่ขึ้นจอผู้กด
   }
 }

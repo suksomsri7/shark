@@ -6,9 +6,10 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { crmApi, crmErrorText } from "./api";
+import { askedText, ownerRows } from "./approvals";
 import { useAlready } from "./ContactSheets";
 import { DayBox, MonthPick } from "./DayPick";
-import { deleteReady, ownerTap } from "./dealCmd";
+import { deleteReady, ownerAsk, ownerDone, ownerTap, type OwnerTry } from "./dealCmd";
 import { dealPatch, fieldsOf, lockedFields, valueProblem } from "./dealEdit";
 import { dealMenu, deleteEffects, kindOf, pipelineChoices, reopenEffects, reopenReady } from "./dealMenu";
 import { QUOTE_DAYS, docNotes, docState, docWhy, type DocKind } from "./dealMoney";
@@ -22,6 +23,7 @@ import type { DealCtl } from "./useDeal";
 import { useEditForm } from "./useEditForm";
 import { useFresh, type Fresh } from "./useFresh";
 import { useKept, useSend } from "./useSend";
+import { menuNone } from "./viewerCan";
 
 type P = { ctl: DealCtl; d: Deal };
 /** คีย์ของสิ่งที่พิมพ์ค้างไว้ของแผ่นนี้ */
@@ -48,7 +50,9 @@ export function DealSheets({ ctl }: { ctl: DealCtl }) {
 
 function Menu({ ctl, d }: P) {
   const t = useCrmT();
+  const { c } = useTheme();
   const rows = dealMenu(d, ctl.boss);
+  const none = menuNone(rows.length);
   const value = (k: string) => (k === "owner" ? (d.owner ?? undefined) : k === "forecast" && d.forecast ? t(`fc_${d.forecast}`) : undefined);
   return (
     <CrmSheet visible={ctl.sheet === "menu"} onClose={ctl.close} testID="crm.deal.menu-sheet">
@@ -57,6 +61,7 @@ function Menu({ ctl, d }: P) {
         {rows.map((x, i) => (
           <MenuRow key={x.key} first={i === 0} testID={`crm.deal.menu.${x.key}`} label={t(x.label)} value={value(x.key)} off={x.off ? t(x.off) : null} danger={x.key === "delete"} arrow={x.key !== "delete"} onPress={() => ctl.setSheet(x.key)} />
         ))}
+        {none ? <Text testID="crm.deal.menu.none" style={[styles.none, { color: c.textDim }]}>{t(none)}</Text> : null}
       </ScrollView>
     </CrmSheet>
   );
@@ -156,24 +161,41 @@ function Waiting({ error, again, testID }: { error: string | null; again: () => 
   );
 }
 
-/** op deals.owners.list → deals.reassign · 409 approval_required = ส่งขออนุมัติแล้ว (ไม่ให้กดซ้ำ) */
+/** op deals.owners.list → deals.reassign · 409 approval_required = ส่งขออนุมัติแล้ว (ไม่ให้กดซ้ำ) · 🔴 ไม่แสดงข้อความของเซิร์ฟเวอร์และไม่บอกว่าดีลจะย้ายเอง (approvals.ts) */
 function Owner({ ctl, d }: P) {
   const t = useCrmT();
   const o = useList(() => (ctl.scope ? crmApi.owners(ctl.scope) : null));
   const fresh = useFresh(ctl.store);
   const asked = useRef<"no" | "new" | "old">("no");
-  const [to, setTo] = useState<string | null>(null);
-  const okText = () => t(asked.current === "new" ? "sentApproval" : asked.current === "old" ? "sentApprovalOld" : "saved");
+  const [tried, setTried] = useState<OwnerTry | null>(null);
+  const said = useRef<CrmKey>("sentApprovalOld");
+  const okText = () => t(asked.current === "no" ? "saved" : said.current);
   const s = useSend({ who: ctl.who, what: t("changeOwner"), title: d.title, okText, lateOk: () => (asked.current !== "no" ? okText() : t("lateSaved", { what: t("changeOwner"), title: d.title })) });
   // ครั้งก่อนไม่รู้ผล แล้วค่าจริงบอกว่าโอนแล้ว = จบ · ยังคนเดิม = กดซ้ำได้คำขอใบเดิม (entityAct.ts askOwner)
-  useAlready(s.unsure && !s.busy && !!to && d.ownerId === to, ctl, t("saved"));
-  const pick = (id: string) =>
-    ownerTap({ now: d.ownerId, to: id, unsure: s.unsure }) === "close"
+  const seen = { tried, unsure: s.unsure, busy: s.busy, now: d.ownerId, open: kindOf(d) === "OPEN", approvals: d.approvals };
+  const [people, setPeople] = useState<string[] | null>(null);
+  const ask = ownerAsk(seen), scope = ctl.scope;
+  useEffect(() => {
+    if (!ask || !scope) return;
+    let on = true;
+    crmApi.owners(scope).then(
+      (l) => on && setPeople(l.map((x) => x.id)),
+      () => undefined, // ถามไม่ได้ = ยังไม่รู้ผล คงข้อความเดิม
+    );
+    return () => {
+      on = false;
+      setPeople(null);
+    };
+  }, [ask, scope]);
+  useAlready(ownerDone({ ...seen, people: ask ? people : null }), ctl, t("saved"));
+  const pick = (id: string, approved: boolean) =>
+    ownerTap({ now: d.ownerId, to: id, unsure: s.unsure, approved }) === "close"
       ? ctl.close()
       : void s.run(async () => {
-          setTo(id);
+          setTried({ to: id, was: d.ownerId, approved });
           const r = await ctl.assign(id);
           asked.current = !r.asked ? "no" : r.old ? "old" : "new";
+          said.current = askedText({ replayed: asked.current === "old", approvals: d.approvals, toId: id, viewer: ctl.viewer });
           return r.why;
         }, ctl.close);
   return (
@@ -182,8 +204,8 @@ function Owner({ ctl, d }: P) {
       <FreshNote fresh={fresh} testID="crm.deal.owner" />
       {o.list ? (
         <ScrollView style={styles.scroll}>
-          {o.list.map((x, i) => (
-            <ChoiceRow key={x.id} first={i === 0} disabled={s.busy || fresh.state !== "ok"} testID={`crm.deal.owner.${x.id}`} label={x.me ? `${x.name} (${t("me")})` : x.name} on={d.ownerId === x.id} onPress={() => pick(x.id)} />
+          {ownerRows(o.list, d.approvals, ctl.viewer, !s.busy && fresh.state === "ok").map((x, i) => (
+            <ChoiceRow key={x.id} first={i === 0} disabled={x.off} testID={`crm.deal.owner.${x.id}`} label={x.me ? `${x.name} (${t("me")})` : x.name} sub={x.note ? t(x.note) : undefined} on={d.ownerId === x.id} onPress={() => pick(x.id, x.approved)} />
           ))}
         </ScrollView>
       ) : (
@@ -401,6 +423,7 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
   cta: { paddingTop: 14 },
   note: { fontSize: 15, lineHeight: 22, paddingTop: 6, paddingHorizontal: 4 },
+  none: { fontSize: 15, lineHeight: 22, paddingVertical: 12 },
   wait: { paddingVertical: 24, textAlign: "center", fontSize: 16, lineHeight: 23 },
   pair: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16 },
   pairL: { fontSize: 15, lineHeight: 21 },

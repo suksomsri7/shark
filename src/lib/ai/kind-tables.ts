@@ -190,6 +190,83 @@ export function kindAccessKeysOf(kind: string): KindAccess[] {
   return any.map((action) => ({ module: q.module, action }));
 }
 
+/**
+ * AIGAP2 ▸ ช่องใน payload ที่เซิร์ฟเวอร์ตั้งเองตอนเสนอเท่านั้น (AI ใส่มา = ถูกลบ) · `unitUnpicked` = การ์ดเขียนไว้ว่ายังไม่ได้เลือกสาขา ·
+ *   `courseId` `classId` `priceSatang` = การสมัครเรียนที่การ์ดแสดง · `fromStep` = แถวที่ขั้นนั้นของแผนเดียวกันจะสร้าง ◂
+ */
+export const UNIT_UNPICKED = "unitUnpicked";
+export const SERVER_PINS: readonly string[] = ["unitId", "orderId", "enrollmentId", "courseId", "classId", "priceSatang", "fromStep", "customerId", "rewardId", "pointsCost", "tableId", "sessionId", "totalSatang", UNIT_UNPICKED];
+/**
+ * AIGAP2 ▸ งานเงิน/แต้มที่ใบต้องมีรหัสแถวที่เซิร์ฟเวอร์ตรึงตอนเสนอ — ไม่มี = ใบที่เสนอก่อนขึ้นระบบ (หรือจากเครื่องรุ่นเก่าระหว่างสลับรุ่น):
+ *   การ์ดไม่ได้บอกว่าแถว/สาขาไหน การหาใหม่ตามสิทธิ์คนกดจึงลงผิดสาขา/ผิดคนได้ ⇒ ปฏิเสธ คง PENDING ให้สั่งใหม่ ·
+ *   เครื่องมือเดี่ยวทุกตัวของกลุ่มนี้ใส่ pin เสมอ (รวมร้านสาขาเดียว) · เปิดบิลที่ยังไม่ได้เลือกสาขา (`unitUnpicked`) มีข้อความของตัวเอง ◂
+ */
+const CARD_PINS: Readonly<Record<string, readonly string[]>> = {
+  shop_confirm_order: ["unitId"],
+  shop_refund_order: ["unitId"],
+  restaurant_close_bill: ["unitId", "tableId", "sessionId"],
+  pos_create_sale: ["unitId"],
+  ticket_mark_paid: ["orderId"],
+  school_mark_paid: ["enrollmentId"],
+  school_enroll: ["classId"],
+  point_adjust: ["customerId"],
+  reward_redeem: ["customerId", "rewardId"],
+};
+export const needsPin = (kind: unknown): boolean => typeof kind === "string" && Object.prototype.hasOwnProperty.call(CARD_PINS, kind);
+export const hasCardPin = (kind: string, payload: Readonly<Record<string, unknown>>): boolean =>
+  !needsPin(kind) || (kind === "pos_create_sale" && payload[UNIT_UNPICKED] === true) || CARD_PINS[kind]!.every((k) => typeof payload[k] === "string" && payload[k] !== "");
+export const STALE_CARD_NOTE = "ใบนี้เสนอก่อนระบบปรับปรุง ให้สั่งใหม่";
+export const STALE_PLAN_NOTE = "แผนนี้เสนอก่อนระบบปรับปรุง ให้สั่งใหม่";
+/**
+ * AIGAP2 ▸ งานเขียนมือ → ช่องที่ dispatch ใช้จริง (ชุดเดียวกับ payload ของเครื่องมือเดี่ยว)
+ *   ขั้นของแผนเก็บเฉพาะช่องเหล่านี้: ช่องอื่นที่ AI ใส่ (ยอด · สาขา · วิธีรับเงินของงานที่ไม่ใช้) ต้องไม่ขึ้นการ์ดเป็นค่าจริง ·
+ *   งานของทะเบียน op ({opId, input, params}) ไม่อยู่ที่นี่ — schema ของ op ตรวจเอง ◂
+ */
+export const PLAN_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  booking_create_appointment: ["unitName", "serviceName", "staffName", "dateStr", "startMin", "customerName", "customerPhone"],
+  queue_issue_ticket: ["unitName", "typeName", "customerName"],
+  hotel_create_reservation: ["unitName", "roomTypeName", "guestName", "guestPhone", "checkInDate", "checkOutDate"],
+  school_enroll: ["unitName", "courseName", "className", "studentName", "studentPhone"],
+  clinic_create_patient: ["unitName", "name", "phone", "allergies"],
+  rental_create_booking: ["unitName", "assetName", "customerName", "customerPhone", "startDate", "endDate"],
+  restaurant_close_bill: ["unitName", "tableName", "payMethod"],
+  pos_create_sale: ["unitName", "lines", "payType", "memberId", "memberCode"], // memberCode = ตัวระบุที่เครื่องมือแปลงเป็น memberId ตอนเสนอ (ไม่ถูกเก็บ)
+  shop_confirm_order: ["unitName", "orderCode"],
+  shop_refund_order: ["unitName", "orderCode"],
+  school_mark_paid: ["unitName", "studentName", "studentPhone", "courseName", "className"],
+  ticket_mark_paid: ["unitName", "orderNo", "eventName", "buyerName", "buyerPhone", "payType"],
+  // ── ไม่เลือกสาขา ──
+  cancel_appointment: ["appointmentId"],
+  cancel_reservation: ["reservationId", "reason"],
+  kanban_archive_card: ["cardId"],
+  kanban_create_card: ["title", "detail", "boardName"],
+  kanban_create_board: ["name", "description"],
+  inventory_receive: ["sku", "qty", "costSatang"],
+  inventory_create_item: ["sku", "name", "reorderPoint", "costSatang"],
+  inventory_adjust: ["sku", "newQty", "note"],
+  inventory_consume: ["sku", "qty", "note"],
+  marketing_create_campaign: ["name", "channel", "segment"],
+  member_create: ["name", "phone", "email"],
+  open_system: ["type", "name"],
+  hr_create_employee: ["name", "position"],
+  coupon_create: ["code", "type", "percent", "valueSatang", "usageLimit"],
+  record_expense: ["vendor", "note", "amountSatang", "date"],
+  crm_create_lead: ["name", "phone", "email"],
+  kb_create_article: ["title", "body", "category"],
+  "kb.save": ["title", "body", "category"],
+  reward_redeem: ["rewardName", "memberCode", "customerPhone", "customerName"],
+  point_adjust: ["delta", "reason", "memberCode", "customerPhone", "customerName"],
+  ai_schedule_task: ["instruction", "hourBkk", "frequency", "days"],
+  automation_create_rule: ["name", "event", "minAmountSatang", "notifyTitle"],
+};
+
+/** AIGAP2 ▸ payload ของขั้นที่ไม่มีเครื่องหมายว่าเซิร์ฟเวอร์ตรึง (`pinned`) — ช่องของเซิร์ฟเวอร์ที่อยู่ในนั้น AI ใส่มาเอง ⇒ ไม่เชื่อ ◂ */
+export function trustedPlanPayload(step: { kind?: unknown; payload?: unknown; pinned?: unknown }): Record<string, unknown> {
+  const p = (step.payload && typeof step.payload === "object" && !Array.isArray(step.payload) ? step.payload : {}) as Record<string, unknown>;
+  if (step.pinned === true || !Object.prototype.hasOwnProperty.call(PLAN_FIELDS, String(step.kind ?? ""))) return p;
+  return Object.fromEntries(Object.entries(p).filter(([k]) => !SERVER_PINS.includes(k)));
+}
+
 /** MCP batch B ▸ kind ที่ต้องมี "ตัวคน" เป็นผู้กดและผู้เสนอ (ลงมือในนามคนกด · คีย์ API/งานภายใน = ไม่ยื่น + ปฏิเสธ) ◂ */
 export const PERSON_ONLY_KIND_MODULES: ReadonlySet<string> = new Set(["meeting"]);
 
@@ -212,6 +289,110 @@ export const DESTRUCTIVE_KINDS = new Set<string>([
 ]);
 
 /**
+ * ประเภทของการยืนยันสองชั้น — ส่งไปกับข้อเสนอเป็นช่อง `confirmKind` (หน้าจอห้ามเดาจากชื่อชนิดงาน · ไม่มีช่องนี้/ไม่รู้จัก = ข้อความเดิม)
+ *   remove = ลบ/ยกเลิกถาวร (ข้อความเดิม) · important = มีผลสำคัญแต่ไม่ใช่การลบ (งานบุคคล · ออกเลขที่/ปิดงวด/ค่าตั้งของบัญชี — ถ้อยคำกลางเดิม) · send = ส่งอีเมล/ข้อความถึงลูกค้าจริง
+ */
+export type ConfirmKind = "remove" | "important" | "send";
+
+/**
+ * ประเภทของการยืนยันสองชั้นต่อชนิดงาน (ที่เดียวของระบบ · ใช้เลือกข้อความเท่านั้น ไม่ใช่สิทธิ์/ชั้นความเสี่ยง)
+ * 🔴 ชนิดใหม่ที่เข้าชุด `DESTRUCTIVE_KINDS` ต้องประกาศที่นี่ (ไม่ประกาศ = scripts/qc-confirm-kind.mts แดง · ตอนรันใช้ข้อความเดิม "ลบ/ยกเลิกถาวร") ·
+ *   งานบุคคล `hr.*` = important ทั้งทะเบียน (HRAPI-INT) ไม่ต้องลงแถว · งานบัญชี `account.*` = ตามหมวดรั้ว (`FENCE_CONFIRM_KINDS`) ไม่ต้องลงแถว · ประกาศล่วงหน้าให้ชนิดที่ยังเป็นชั้นเดียวได้
+ */
+export const CONFIRM_KINDS: Readonly<Record<string, ConfirmKind>> = {
+  // ส่งอีเมล/ข้อความถึงลูกค้าจริง — เครื่องมือ crm_send_email · crm_schedule_email · crm_enroll_sequence · crm_portal_invite · review_request · journey_toggle (ตอนเปิด)
+  "crm.emails.send": "send",
+  "crm.emails.schedule": "send",
+  "crm.sequences.enroll": "send",
+  "crm.portal.invite": "send",
+  "member.reviews.request": "send",
+  "member.journeys.toggle": "send",
+  "chat.send": "send", // สองชั้นเฉพาะใบเสนอราคาฉบับร่าง (proposals.ts quoteIssueFence)
+  // มีผลสำคัญแต่ไม่ลบ ไม่ยกเลิก ไม่ย้อนเงิน (ตรวจจากตัวลงมือแล้ว) — งานอื่นที่ก้ำกึ่งคงเป็น remove
+  restaurant_close_bill: "important", // รับชำระและปิดโต๊ะ
+  "crm.commissions.approve": "important", // PENDING → APPROVED พร้อมจ่าย
+  "member.tiers.setManual": "important", // เปลี่ยนระดับ + เก็บประวัติเดิมไว้
+  // ลบ/ยกเลิก/กลับรายการ และงานเดิมที่ใช้ข้อความนี้มาแต่แรก
+  // บัญชี: หมวดรั้วเป็นออกเลขที่/งวด แต่ผลจริงคือยกเลิกของเดิม (ชนะหมวดรั้ว)
+  "account.documents.replace-tax-invoice": "remove",
+  "account.wht.replace-cert": "remove",
+  "account.periods.signoff-revoke": "remove",
+  void_sale: "remove",
+  cancel_appointment: "remove",
+  cancel_reservation: "remove",
+  kanban_archive_card: "remove",
+  shop_refund_order: "remove",
+  queue_cancel_ticket: "remove",
+  booking_remove_closure: "remove",
+  inventory_archive_item: "remove",
+  "crm.contacts.consents.set": "remove", // ถอนความยินยอม · บันทึกว่ายินยอม = important (`byInput`)
+  "kanban.cards.archive": "remove",
+  "member.members.merge": "remove",
+  "member.segments.delete": "remove",
+  "pos.sales.void": "remove",
+};
+
+/**
+ * หมวดงานที่กลับไม่ได้ของรั้วบัญชี (account-fence.ts `IrreversibleCategory`) → ประเภทของการยืนยัน · รั้วยกเป็นสองชั้นรายใบได้แม้ชนิดไม่อยู่ใน `DESTRUCTIVE_KINDS`
+ * 🔴 หมวดใหม่ต้องลงแถวที่นี่ (account-fence.ts ตรวจชนิดให้ครบ · qc-confirm-kind แดง)
+ */
+export const FENCE_CONFIRM_KINDS = {
+  SEND: "send",
+  ETAX: "send",
+  VOID: "remove",
+  NUMBERED: "important",
+  FILING: "important",
+  PERIOD: "important",
+  SHOP_SETTINGS: "important",
+  FILED_MONTH: "important",
+} as const satisfies Record<string, ConfirmKind>;
+const FENCE: Readonly<Record<string, ConfirmKind | undefined>> = FENCE_CONFIRM_KINDS;
+
+/** หมวดรั้วของงานบัญชีต่อชนิด (เติมจากทะเบียน op ด้วย `registerDerivedKinds`) — ใช้เมื่อไม่มี payload ให้อ่านรั้วของใบ */
+const FENCE_CATEGORY: Record<string, string> = {};
+
+/** ชนิดที่ผลจริงขึ้นกับค่าที่ส่ง (เปิด/ปิด · ให้/ถอน · ตั้ง/ลบรูป) — ไม่เข้าเงื่อนไข = ใช้ประเภทประจำชนิด */
+function byInput(kind: string, payload: unknown): ConfirmKind | null {
+  const input = (payload as { input?: Record<string, unknown> | null } | null | undefined)?.input;
+  if (!input || typeof input !== "object") return null;
+  if (kind === "member.journeys.toggle") return input.enabled === false ? "remove" : null; // ปิด = ยกเลิกขั้นที่รอ ไม่ได้ส่งอะไร
+  if (kind === "crm.contacts.consents.set") return input.granted === true ? "important" : null;
+  if (kind === "account.print.images.update") return input.dataBase64 ? null : "remove"; // ไม่มีรูป = ลบรูปเดิม
+  if (kind === "account.reminders.settings.update") return input.enabled === true ? "send" : null; // เปิดทวงอัตโนมัติ = ระบบเริ่มส่งถึงลูกค้า
+  return null;
+}
+
+/** ประเภทที่ประกาศไว้ของชนิดงาน · ไม่ได้ประกาศ = null · `payload` = ค่าจริงของข้อเสนอ */
+export function confirmKindOf(kind: string, payload?: unknown): ConfirmKind | null {
+  const own = byInput(kind, payload);
+  if (own) return own;
+  if (Object.prototype.hasOwnProperty.call(CONFIRM_KINDS, kind)) return CONFIRM_KINDS[kind]!;
+  if (kind.startsWith("account.")) {
+    const category = (payload as { _fence?: { irreversible?: { category?: unknown } | null } } | null | undefined)?._fence?.irreversible?.category; // รั้วของใบนี้เอง
+    return FENCE[typeof category === "string" ? category : (FENCE_CATEGORY[kind] ?? "")] ?? null;
+  }
+  return kind.startsWith("hr.") ? "important" : null;
+}
+
+/** ช่อง `confirmKind` ของข้อเสนอ: เฉพาะใบสองชั้น (ใบชั้นเดียว = ไม่มีช่อง) · ไม่ได้ประกาศ = remove (ข้อความเดิม) */
+export function confirmKindField(p: { kind: string; risk?: string | null; payload?: unknown }): { confirmKind?: ConfirmKind } {
+  return p.risk === "DESTRUCTIVE" ? { confirmKind: confirmKindOf(p.kind, p.payload) ?? "remove" } : {};
+}
+
+/**
+ * ช่องของแผน (จาก stepsJson) — `confirmKind`: มีลบ/ยกเลิกแม้ขั้นเดียว = remove · ไม่มีลบแต่มีงานสำคัญ = important · สองชั้นทุกขั้นเป็นการส่ง = send · ไม่มีงานสองชั้น = ไม่มีช่อง
+ *   `alsoSends` = ประเภทไม่ใช่ send แต่แผนมีขั้นที่ส่งถึงลูกค้าด้วย (นับขั้นชั้นเดียวด้วย)
+ */
+export type PlanConfirmFields = { confirmKind?: ConfirmKind; alsoSends?: true };
+export function planConfirmKindField(steps: unknown): PlanConfirmFields {
+  const all = (Array.isArray(steps) ? steps : []).map((s) => (s ?? {}) as { kind?: unknown; payload?: unknown }).map((s) => ({ kind: String(s.kind ?? ""), as: confirmKindOf(String(s.kind ?? ""), s.payload) }));
+  const two = all.filter((s) => DESTRUCTIVE_KINDS.has(s.kind)).map((s) => s.as ?? "remove");
+  if (two.length === 0) return {};
+  const confirmKind = two.includes("remove") ? "remove" : two.includes("important") ? "important" : "send";
+  return { confirmKind, ...(confirmKind !== "send" && all.some((s) => s.as === "send") ? { alsoSends: true as const } : {}) };
+}
+
+/**
  * ตารางสิทธิ์จริงที่ใช้ตอนกดยืนยัน = ชุดคงที่ + ของทะเบียน op ที่ derive จาก `op.action` (เติมโดย proposals.ts)
  * (บัญชีมี 30+ คำสั่ง และ action ของมันเปลี่ยนได้ตามสัญญา REST — พิมพ์ซ้ำที่นี่คือแหล่งที่สองที่จะเพี้ยน)
  */
@@ -225,9 +406,10 @@ export const DERIVED_CLASS: Record<string, DerivedClass> = {};
  * เติมส่วนที่ derive จากทะเบียน op — เรียกจาก proposals.ts ตอนโหลดโมดูลเท่านั้น
  * ลำดับเดียวกับของเดิม (ชุดคงที่ก่อน · ทะเบียนทับเมื่อชื่อชน) · เรียกซ้ำได้ (ผลเท่าเดิม)
  */
-export function registerDerivedKinds(input: { access: Readonly<Record<string, KindAccess>>; destructive: readonly string[]; anyOf?: Readonly<Record<string, readonly string[]>>; classes?: Readonly<Record<string, DerivedClass>> }): void {
+export function registerDerivedKinds(input: { access: Readonly<Record<string, KindAccess>>; destructive: readonly string[]; anyOf?: Readonly<Record<string, readonly string[]>>; classes?: Readonly<Record<string, DerivedClass>>; /** ชนิดงานบัญชี → หมวดรั้ว */ fence?: Readonly<Record<string, string>> }): void {
   for (const [k, v] of Object.entries(input.access)) KIND_ACCESS[k] = v;
   for (const k of input.destructive) DESTRUCTIVE_KINDS.add(k);
+  for (const [k, v] of Object.entries(input.fence ?? {})) FENCE_CATEGORY[k] = v;
   for (const [k, v] of Object.entries(input.classes ?? {})) DERIVED_CLASS[k] = v; // HRAPI-FINAL-FIX L2 ◂
   for (const [k, v] of Object.entries(input.anyOf ?? {})) KIND_ACCESS_ANY_OF[k] = v; // HRAPI-0 ▸ ปุ่มที่ยอมหลายคีย์ของทะเบียน HR ◂
 }

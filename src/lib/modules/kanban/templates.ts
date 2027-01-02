@@ -11,10 +11,12 @@
 //    ไม่ใช้ `.upsert()` ของ Prisma (ต้องมี @@unique ในสคีมาก่อน upsert จึงจะรู้จัก where compound ได้)
 
 import type { KanbanBoard, Prisma } from "@prisma/client";
+import { logOps } from "@/lib/core/ops";
 import { evaluate } from "@/lib/core/rbac";
 import { KanbanForbiddenError, KanbanNotFoundError } from "./access";
 import { logActivity } from "./activity-log";
 import { prisma } from "./db";
+import { errKind, firstHrCardAt, hrCardsAmong, hrCardsBeforeSave } from "./hr-cards";
 import { keyBetween, keysBetween } from "./ordering";
 import { assertBoardRole } from "./members";
 import type { BoardTemplateDto, KanbanActor, KanbanCtx, TemplateCardSpec, TemplateStructure } from "./types";
@@ -72,21 +74,64 @@ function canManageTemplates(actor: KanbanActor): boolean {
 
 // ───────────────────────── อ่าน ─────────────────────────
 
+const IDS_PER_QUERY = 5000;
+
+/** การ์ดต้นทางที่ยืนยันแล้วว่าไม่ใช่งานบุคคล · หาไม่เจอ/ตัดสินไม่ได้ = ไม่อยู่ในชุด */
+async function plainSources(tenantId: string, ids: string[]): Promise<Set<string>> {
+  const plain = new Set<string>();
+  for (let i = 0; i < ids.length; i += IDS_PER_QUERY) {
+    const part = ids.slice(i, i + IDS_PER_QUERY);
+    const [found, hr] = await Promise.all([prisma.kanbanCard.findMany({ where: { tenantId, id: { in: part } }, select: { id: true } }), hrCardsAmong(tenantId, part)]);
+    for (const c of found) if (!hr.has(c.id)) plain.add(c.id);
+  }
+  return plain;
+}
+
+/**
+ * 🔴 K3x: ทุกคนที่อ่านบอร์ดงานได้เปิดแม่แบบของร้านอ่านได้ แม้บอร์ดต้นทางเป็นบอร์ดลับ ⇒ การ์ดที่มาจากงานบุคคลต้องไม่ออกจากโครงที่บันทึกไว้แล้ว
+ *    ทุกทางที่อ่านหรือใช้แม่แบบต้องผ่านที่นี่ · กรองตอนอ่าน ไม่แก้แถวในฐาน · แม่แบบของแพลตฟอร์มไม่เกี่ยว
+ *  - การ์ดที่จดต้นทางไว้ (`fromCardId`): ตัวตัดสินเดียวกับตัวปิดของฐาน · ต้นทางหาไม่เจอ = ตัดออก
+ *  - การ์ดที่บันทึกก่อน 25 ธ.ค. 2569 ไม่มีต้นทาง: ตัดออกถ้าร้านมีการ์ดงานบุคคลเกิดก่อนบันทึกแม่แบบ (ไม่เทียบข้อความ) — การ์ดธรรมดาในแม่แบบใบนั้นหายไปด้วย
+ *  - ตัวตัดสินล้ม = ตัดออก
+ */
+async function withoutHrRows(tenantId: string, rows: TemplateRow[]): Promise<TemplateRow[]> {
+  const cardsOf = (r: TemplateRow): TemplateCardSpec[] => {
+    const cards = (r.structure as unknown as TemplateStructure | null)?.cards;
+    return r.scope === "TENANT" && Array.isArray(cards) ? cards : [];
+  };
+  const all = rows.flatMap(cardsOf);
+  if (all.length === 0) return rows;
+  const ids = [...new Set(all.flatMap((c) => (c.fromCardId ? [c.fromCardId] : [])))];
+  let keep: (row: TemplateRow, card: TemplateCardSpec) => boolean = () => false;
+  try {
+    const plain = await plainSources(tenantId, ids);
+    const firstHr = all.some((c) => !c.fromCardId) ? await firstHrCardAt(tenantId) : null;
+    keep = (row, c) => (c.fromCardId ? plain.has(c.fromCardId) : firstHr === null || firstHr > row.createdAt);
+  } catch (e) {
+    await logOps("ERROR", "kanban.template", `ตัดสินการ์ดงานบุคคลไม่ได้ — ซ่อนการ์ดในแม่แบบของร้านไว้ก่อน (${all.length} ใบ)`, { detail: errKind(e), tenantId });
+  }
+  return rows.map((r) => {
+    const cards = cardsOf(r);
+    const kept = cards.filter((c) => keep(r, c));
+    return kept.length === cards.length ? r : { ...r, structure: { ...(r.structure as Prisma.JsonObject), cards: kept as unknown as Prisma.JsonArray } };
+  });
+}
+
 /** เทมเพลตทั้งหมดที่ ctx.tenantId มองเห็น — แพลตฟอร์มทั้ง 6 (+อนาคต) มาก่อนเสมอ แล้วต่อท้ายด้วยของร้าน */
 export async function listTemplates(ctx: KanbanCtx): Promise<BoardTemplateDto[]> {
   const rows = await prisma.kanbanBoardTemplate.findMany({
     where: { OR: [{ scope: "PLATFORM" }, { scope: "TENANT", tenantId: ctx.tenantId }] },
     orderBy: [{ scope: "asc" }, { createdAt: "asc" }],
   });
-  return rows.map(toDto);
+  return (await withoutHrRows(ctx.tenantId, rows)).map(toDto);
 }
 
 /** หาเทมเพลตด้วย id หรือ key (คีย์ใช้ได้เฉพาะเทมเพลตแพลตฟอร์ม) — จำกัดขอบเขตที่ ctx.tenantId มองเห็นเท่านั้น */
 async function findTemplate(ctx: KanbanCtx, keyOrId: string): Promise<TemplateRow | null> {
   const visible = { OR: [{ scope: "PLATFORM" as const }, { scope: "TENANT" as const, tenantId: ctx.tenantId }] };
   const byId = await prisma.kanbanBoardTemplate.findFirst({ where: { id: keyOrId, ...visible } });
-  if (byId) return byId;
-  return prisma.kanbanBoardTemplate.findFirst({ where: { key: keyOrId, ...visible } });
+  const row = byId ?? (await prisma.kanbanBoardTemplate.findFirst({ where: { key: keyOrId, ...visible } }));
+  return row && (await withoutHrRows(ctx.tenantId, [row]))[0]!;
 }
 
 // ───────────────────────── สร้างบอร์ดจากเทมเพลต (atomic) ─────────────────────────
@@ -245,7 +290,7 @@ export async function createBoardFromTemplate(
 
 export type SaveBoardAsTemplateInput = { name: string; description?: string; icon?: string };
 
-/** บันทึกบอร์ดปัจจุบันเป็นเทมเพลต TENANT ของร้าน (ADMIN ของบอร์ดเท่านั้น) — ไม่คัดลอกการ์ดที่เก็บ/ผู้รับผิดชอบ */
+/** บันทึกบอร์ดปัจจุบันเป็นเทมเพลต TENANT ของร้าน (ADMIN ของบอร์ดเท่านั้น) — ไม่คัดลอกการ์ดที่เก็บ/ผู้รับผิดชอบ/การ์ดงานบุคคล (K3x · ตัดสินไม่ได้ = ไม่บันทึก) */
 export async function saveBoardAsTemplate(
   ctx: KanbanCtx,
   actor: KanbanActor,
@@ -277,6 +322,7 @@ export async function saveBoardAsTemplate(
     },
   });
   if (!board) throw new KanbanNotFoundError();
+  const hr = await hrCardsBeforeSave(ctx.tenantId, board.columns.flatMap((c) => c.cards.map((card) => card.id)));
 
   const structure: TemplateStructure = {
     columns: board.columns.map((c) => ({
@@ -287,7 +333,7 @@ export async function saveBoardAsTemplate(
     })),
     labels: board.labels.map((l) => ({ name: l.name, color: l.color })),
     cards: board.columns.flatMap((c) =>
-      c.cards.map((card) => {
+      c.cards.filter((card) => !hr.has(card.id)).map((card) => {
         const items = card.checklists.flatMap((ch) => ch.items.map((i) => i.text));
         return {
           title: card.title,

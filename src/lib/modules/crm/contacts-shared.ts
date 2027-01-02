@@ -164,12 +164,15 @@ export class ContactsError extends Error {
   readonly field?: string;
   /** CRM C5.5-fix12 r2 ▸ RV12-1: RATE_LIMITED — กี่วินาทีจึงลองใหม่ได้ (ถ้าตัวจำกัดบอก) ◂ */
   readonly retryAfterSec?: number;
-  constructor(code: ContactsErrorCode, message: string, extra: { duplicates?: DuplicateHit[]; field?: string; retryAfterSec?: number } = {}) {
+  /** native C2b ▸ CONFLICT ของ `expected`: ค่าปัจจุบันของช่องนั้น (ไม่ใช่ข้อมูลส่วนบุคคล) ◂ */
+  readonly current?: string;
+  constructor(code: ContactsErrorCode, message: string, extra: { duplicates?: DuplicateHit[]; field?: string; retryAfterSec?: number; current?: string } = {}) {
     super(message);
     this.name = "ContactsError";
     this.code = code;
     if (extra.duplicates) this.duplicates = extra.duplicates;
     if (extra.field) this.field = extra.field;
+    if (extra.current) this.current = extra.current;
     if (typeof extra.retryAfterSec === "number" && Number.isFinite(extra.retryAfterSec)) this.retryAfterSec = extra.retryAfterSec;
   }
 }
@@ -246,6 +249,8 @@ export type ContactListInput = {
   /** CRM C3.2 ▸ (รีวิว N9) คะแนนขั้นต่ำ — ลิงก์ KPI "lead ร้อน" ของหน้าแรกเปิดชุดเดียวกับที่นับ (score ≥ เกณฑ์ร้อน ไม่ใช่ scoreBand ที่อาจค้าง) ◂ */
   minScore?: number | null;
   includeArchived?: boolean | null;
+  /** native C2b ▸ เฉพาะที่เก็บถาวร (ชนะ includeArchived) ◂ */
+  archivedOnly?: boolean | null;
   sort?: string | null;
   cursor?: string | null;
   pageSize?: number | null;

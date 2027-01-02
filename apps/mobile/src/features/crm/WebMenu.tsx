@@ -1,38 +1,80 @@
-// เมนู ⋯ ของจอดีล — ตอนนี้มีแถวเดียว: ทางถอย "เปิดแบบเว็บ" (ของกลาง useOpenAsWeb · แบบเดียวกับ features/kanban/WebMenu.tsx)
-//   TODO(C5): แถวอื่นของเมนูระบบ ใส่เมื่อจอปลายทางมีแล้ว
+// เมนู ⋯ ของระบบ CRM — ทางไป "หน้าเว็บในแอป" ของส่วนที่ไม่ทำเป็นจอแอป (ตั้งค่า · รายงาน · ค่าคอม · อีเมล)
+//   แถว "ปฏิทิน" = ปฏิทินกลางของแอป (/secretary/calendar · งาน CRM ของฉันอยู่ในนั้นแล้ว) — ไม่เปิดหน้าเว็บ (เจ้าของสั่ง 31 ธ.ค.)
+//   แถวบนสุด = ทางถอยเดิม: เปิดหน้าหลักของระบบแบบเว็บ (ของกลาง useOpenAsWeb · แบบเดียวกับ features/kanban/WebMenu.tsx)
+//   แถวถัดไป = หน้าย่อยของระบบเดียวกัน (useOpenAsWeb(systemId, sub) · พาธ = route เว็บจริง /app/sys/<id>/crm/…)
+import { useRouter } from "expo-router";
 import { Pressable, StyleSheet } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
+import { useCrmT } from "./strings";
 import { CrmSheet } from "./ui";
 
-/** วางนอก AiryScreen (ดู CrmSheet) · `systemId` null = หน้าหลักของร้าน */
+/** หน้าเว็บของ CRM ที่เมนูพาไปตรง ๆ — ข้อสอบตรรกะอ่านรายการเดียวกันนี้ */
+export const WEB_PAGES = [
+  { key: "settings", sub: "/crm/settings", label: "web_settings" },
+  { key: "reports", sub: "/crm/reports", label: "web_reports" },
+  { key: "commissions", sub: "/crm/commissions", label: "web_commissions" },
+  { key: "emails", sub: "/crm/emails", label: "web_emails" },
+] as const;
+
+function Row({ systemId, sub, label, testID, onClose }: { systemId: string | null; sub?: string; label?: string; testID?: string; onClose: () => void }) {
+  const { c } = useTheme();
+  const web = useOpenAsWeb(systemId, sub); // hook หนึ่งตัว = ปลายทางเดียว
+  return (
+    <Pressable
+      testID={testID ?? web.testID}
+      accessibilityRole="button"
+      onPress={() => {
+        onClose();
+        web.open();
+      }}
+      style={styles.opt}
+    >
+      <Text style={[styles.optT, { color: c.text }]}>{label ?? web.label}</Text>
+      <Icon name="chevron-right" size={18} color={c.textDim} />
+    </Pressable>
+  );
+}
+
+/** ปฏิทินกลางของแอป — จอเดียวกับช่อง "ปฏิทิน" บนแถบระบบ */
+export const CALENDAR_HREF = "/secretary/calendar";
+function CalendarRow({ label, onClose }: { label: string; onClose: () => void }) {
+  const { c } = useTheme();
+  const router = useRouter();
+  return (
+    <Pressable
+      testID="crm.menu.calendar"
+      accessibilityRole="button"
+      onPress={() => {
+        onClose();
+        router.push(CALENDAR_HREF);
+      }}
+      style={styles.opt}
+    >
+      <Text style={[styles.optT, { color: c.text }]}>{label}</Text>
+      <Icon name="chevron-right" size={18} color={c.textDim} />
+    </Pressable>
+  );
+}
+
+/** วางนอก AiryScreen (ดู CrmSheet) · `systemId` null = หน้าหลักของร้าน (ไม่มีแถวหน้าย่อย) */
 export function WebMenuSheet({ open, title, systemId, onClose }: { open: boolean; title: string; systemId: string | null; onClose: () => void }) {
   const { c } = useTheme();
-  const web = useOpenAsWeb(systemId);
+  const t = useCrmT();
   return (
     <CrmSheet visible={open} onClose={onClose} testID="crm.deals.menu-sheet">
       <Text accessibilityRole="header" style={[styles.h2, { color: c.text }]} numberOfLines={2}>
         {title}
       </Text>
-      {/* ไม่เรียก op — เปิดหน้าเดียวกันของระบบใน WebView */}
-      <Pressable
-        testID={web.testID}
-        accessibilityRole="button"
-        onPress={() => {
-          onClose();
-          web.open();
-        }}
-        style={styles.opt}
-      >
-        <Text style={[styles.optT, { color: c.text }]}>{web.label}</Text>
-        <Icon name="chevron-right" size={18} color={c.textDim} />
-      </Pressable>
+      {/* ไม่เรียก op — เปิดหน้าของระบบใน WebView */}
+      <Row systemId={systemId} onClose={onClose} />
+      {systemId ? WEB_PAGES.map((p) => <Row key={p.key} systemId={systemId} sub={p.sub} label={t(p.label)} testID={`crm.menu.web.${p.key}`} onClose={onClose} />) : null}
+      {systemId ? <CalendarRow label={t("web_calendar")} onClose={onClose} /> : null}
     </CrmSheet>
   );
 }
-
 const styles = StyleSheet.create({
   h2: { fontSize: 19, lineHeight: 27, fontWeight: "700", paddingTop: 2, paddingBottom: 10 },
   opt: { minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12 },

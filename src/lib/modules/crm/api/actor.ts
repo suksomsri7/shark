@@ -8,9 +8,10 @@
 //    แล้วตัดสินจาก scope ล้วน ⇒ คีย์ที่ถือแค่ `crm.contact.create` อ่านผู้ติดต่อไม่ได้
 // 🔴 ตัวกรองของคีย์ (R-C.3) ถูกบังคับใน `visibleWhere` (visibility.ts อ่านจาก permissions ของ actor ตัวนี้)
 
-import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
+import { actorVia, membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import type { MemberActor } from "@/lib/modules/member";
 import { crmCan } from "../access";
+import type { ContactConsentSource } from "../contacts-shared";
 import { crmApiRoleOf } from "./serialize";
 
 /** ข้อความไทยเมื่อคีย์/ผู้ใช้ไม่มีสิทธิ์ทำ op ของ CRM */
@@ -64,6 +65,15 @@ export function crmApiKeyActor(input: { tenantId: string; systemId: string; keyI
 /** ctx ที่บริการของ CRM รับ — `actorUserId` = คนเบื้องหลัง (ผู้สร้างคีย์ / คนกดยืนยัน / คนที่ถามผู้ช่วย) */
 export function crmCtxOf(actor: ApiActor): { tenantId: string; systemId: string; actorUserId: string | null } {
   return { tenantId: actor.tenantId, systemId: actor.systemId, actorUserId: actor.userId || null };
+}
+
+/**
+ * native C2b (ข้อ 16) — ที่มาของความยินยอมที่ op บันทึก: คนกดเองในจอแอป = ค่าที่จอส่ง (ไม่ส่ง = พนักงานบันทึก) ·
+ *   คีย์ API · AI ที่เชื่อมไว้ · ข้อเสนอของ AI ที่คนกดยืนยัน = `API` เสมอ ไม่ว่าผู้เรียกอ้างอะไร (ปุ่มเว็บเรียกบริการตรง ไม่ผ่านที่นี่)
+ * ความหมายเดียวกับ `recordedConsentSource` ของระบบสมาชิก — 🔴 op ทุกตัวที่ทำให้เกิดแถวความยินยอมต้องใช้ตัวนี้
+ */
+export function recordedConsentSource(actor: ApiActor, sent?: ContactConsentSource | null): ContactConsentSource {
+  return actorVia(actor) === "app" ? (sent ?? "STAFF") : "API";
 }
 
 const namesOnly = new WeakSet<ApiActor>();

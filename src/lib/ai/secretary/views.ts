@@ -13,13 +13,13 @@ import { canConfirmerSeeConversation } from "../conversations";
 import { listPendingPlans } from "../plans";
 import { toPlanSteps } from "../pending-view"; // H2-R2 (M6) ◂
 import { actorCanConfirmKind, membershipCan } from "../tool-access";
-import { kindAccessOf } from "../kind-tables";
+import { kindAccessOf, planConfirmKindField } from "../kind-tables";
 import type { RoomCard } from "./rooms";
 import { AI_MODULES, getAccess, kindAllowedByAccess, MODULE_LABEL_TH, type AccessMap } from "./access";
 import { approvalGate, planApprovalGate } from "./approval-gate";
 import { UNDOABLE_KINDS } from "./actions";
 import { visibleSinceFor } from "./members";
-import { classesOf, logDto, planCardDto, planDto, proposalDto, roomCardDto } from "./dto";
+import { planClassesOf, logDto, planCardDto, planDto, proposalDto, roomCardDto } from "./dto";
 
 type Viewer = { tenantId: string; userId: string; m: MembershipCtx; conv: { tenantId: string; actor: AiMemberActor } };
 
@@ -70,7 +70,7 @@ export async function pendingItemsFor(v: Viewer, conversationId: string) {
     let canApprove = !!access && kinds.length > 0 && kinds.every((k) => kindAllowedByAccess(access!, k).ok && actorCanConfirmKind(v.conv.actor, k));
     if (canApprove) canApprove = (await planApprovalGate(v.tenantId, v.m, p.conversationId, steps, v.userId)) === null;
     const real = canApprove ? (await toPlanSteps(v.tenantId, p.stepsJson)).map((s) => s.details) : undefined; // H2-R2 (M6) ▸ ค่าใน payload = คนที่อนุมัติได้เท่านั้น ◂
-    plItems.push({ ...planDto(p, real), kinds, classes: classesOf(kinds), canApprove, approvers: approversOf(kinds) });
+    plItems.push({ ...planDto(p, real), kinds, classes: planClassesOf(kinds, planConfirmKindField(p.stepsJson)), canApprove, approvers: approversOf(kinds) });
   }
   return [...pItems, ...plItems].sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime());
 }

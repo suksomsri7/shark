@@ -22,7 +22,7 @@ export type MoveNotice =
   | { kind: "undone" }
   | { kind: "undoGone" }
   | { kind: "denied" }
-  | { kind: "failed"; error: unknown };
+  | { kind: "failed"; error: unknown; /** ล้มที่คำสั่งเขียน (ไม่มี = โหลดข้อมูลล้ม) */ wrote?: true };
 /** ย้ายไม่สำเร็จหลังผู้ใช้ออกจากจอนั้นไปแล้ว · others = ดีลอื่นที่ไม่ได้ย้ายตามกัน · error null = ไม่ได้ส่ง */
 export type LateMove = { title: string; to: string; others: number; error: unknown };
 
@@ -118,7 +118,7 @@ export class Moves {
         if (next && !denied && (!silent || next.back)) return;
         if (gone) this.late(op, e);
         else if (need.length) this.askFor(op, need, {});
-        else if (!denied) this.deps.notice({ kind: "failed", error: e }); // รวม 409 ที่แยกรายชื่อช่องไม่ได้: ข้อความของเซิร์ฟเวอร์บอกชื่อช่องอยู่แล้ว
+        else if (!denied) this.deps.notice({ kind: "failed", error: e, wrote: true }); // รวม 409 ที่แยกรายชื่อช่องไม่ได้: ข้อความของเซิร์ฟเวอร์บอกชื่อช่องอยู่แล้ว
       } finally {
         if (!this.ops.length) this.lost = null; // คิวหมด = เหตุการณ์จบ
         this.deps.changed();

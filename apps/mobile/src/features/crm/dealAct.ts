@@ -1,6 +1,6 @@
 // คำสั่งเขียนของแผ่นในดีลที่มีผลมากกว่า "สำเร็จ/ล้ม" — ล้วน ไม่แตะ React · ใช้ทั้งในจอ (useDeal) และข้อสอบ
 import type { Why } from "./api";
-import { bodyOfDeal, linesRisk, linesStep, linesWhy, type LinesBody } from "./dealMoney";
+import { bodyOfDeal, linesRisk, linesStep, linesWhy, type LinesBase, type LinesBody } from "./dealMoney";
 import type { Deal } from "./dealStore";
 import { codeOf, isReplay } from "./net";
 import type { CrmKey } from "./strings";
@@ -26,15 +26,23 @@ export async function withApproval(run: (watch: <R>(go: () => Promise<R>) => Pro
 }
 
 export type LinesSaved = Asked & { /** ไม่ได้ส่งเพราะของจริงเปลี่ยนไปแล้ว: เริ่มใหม่จากของจริงใบนี้ */ now: Deal | null; /** สิ่งที่เพิ่งพิมพ์ยังไม่ได้บันทึก และเหตุผลไม่ได้พูดเรื่องนี้ (ครั้งก่อนไม่รู้ผล = ไม่พูด) */ unsaved?: true };
-/** บันทึกรายการสินค้าทั้งชุด: อ่านของจริงก่อนทุกครั้ง (ดู linesStep) — อ่านไม่ได้ = ไม่ส่ง
+/** `base.rev` มา = เซิร์ฟเวอร์กันทับเอง (`expected`): ส่งเลย ไม่อ่านก่อน · ชน = อ่านของจริงแล้วตัดสินแบบเดียวกับข้างล่าง แต่**ไม่ส่งซ้ำเอง** · ไม่มา = อ่านก่อนเขียนแบบเดิม
+ *  บันทึกรายการสินค้าทั้งชุด: อ่านของจริงก่อนทุกครั้ง (ดู linesStep) — อ่านไม่ได้ = ไม่ส่ง
  *  🔴 ของจริงที่เพิ่งอ่านต้องผ่านเงื่อนไขเดียวกับปุ่ม (linesWhy): มีคำขอส่วนลดรออยู่ = ส่งแล้วคำขอนั้นถูกล้างเงียบ (เซิร์ฟเวอร์ applyLinesInTx)
  *  `sure` = ผู้ใช้ยืนยันแล้วว่ามูลค่าเดิมจะหาย · `tried` = ครั้งก่อนไม่รู้ผล ⇒ อ่านไม่ได้ก็ยังพูดไม่ได้ว่ายังไม่ได้บันทึก */
-export async function saveLinesFlow(o: { base: LinesBody; mine: LinesBody; tried: boolean; read(): Promise<Deal>; write(): Promise<Asked>; whyRead(e: unknown): Why; clash: string; sure: boolean; say(k: CrmKey): string }): Promise<LinesSaved> {
+export async function saveLinesFlow(o: { base: LinesBase; mine: LinesBody; tried: boolean; read(): Promise<Deal>; write(expected?: string): Promise<Asked>; whyRead(e: unknown): Why; clash: string; sure: boolean; say(k: CrmKey): string }): Promise<LinesSaved> {
+  let clash = false;
+  if (o.base.rev !== undefined) {
+    const r = await o.write(o.base.rev);
+    if (!r.why?.clash) return { ...r, now: null };
+    clash = true;
+  }
   let now: Deal;
   try {
     now = await o.read();
   } catch (e) {
     const w = o.whyRead(e);
+    if (clash) return { why: { text: o.say("clashNoRead"), unsure: true }, asked: false, now: null }; // ไม่รู้ว่าที่ชนเป็นของเราเองหรือของคนอื่น
     return { why: o.tried ? { ...w, unsure: true } : { ...w, unsure: false }, asked: false, now: null };
   }
   const step = linesStep({ base: o.base, now: bodyOfDeal(now), mine: o.mine });
@@ -42,7 +50,7 @@ export async function saveLinesFlow(o: { base: LinesBody; mine: LinesBody; tried
   if (step === "already" && off !== "waitApproval") return { why: null, asked: false, now: null };
   const refuse = (text: string): LinesSaved => ({ why: { text, unsure: false }, asked: false, now });
   if (off) return { ...refuse(o.say(off)), ...(o.tried || step === "already" ? {} : { unsaved: true as const }) };
-  if (step === "clash") return refuse(o.clash);
+  if (step === "clash" || clash) return refuse(o.clash);
   const risk = linesRisk(o.mine, now);
   if (risk === "offOnly") return refuse(o.say("offNeedsItem"));
   if (risk === "empty" && !o.sure) return refuse(o.say("emptyChanged"));

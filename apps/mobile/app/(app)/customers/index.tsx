@@ -15,6 +15,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { AiryScreen, Chip, Glass, Icon, Loading, Note, Sheet, Tabs, type TabItem } from "@/src/components/airy";
+import { PhoneHead } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { SplitView } from "@/src/components/ui/split";
@@ -63,6 +64,7 @@ function queryOf(tab: TabKey): { status?: string; assignee?: string } {
 export default function CustomersScreen() {
   const { c } = useTheme();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const t = useT();
   const router = useRouter();
   const chLabel = useChannelLabel();
@@ -305,9 +307,9 @@ export default function CustomersScreen() {
   const topBar = <SecTopBar zone="customers" center="none" />;
   if (denied) {
     return (
-      <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined}>
+      <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined} navBar={shell ? topBar : undefined}>
         <View style={styles.pad}>
-          {wide ? null : topBar}
+          {wide ? null : shell ? <PhoneHead title={t("sec.nav.chat")} /> : topBar}
           <Glass testID="cust-denied" style={styles.denied}>
             <Icon name="lock" size={22} color={c.warn.fg} />
             <Text style={[styles.deniedT, { color: c.text }]}>{t("cust.denied.title")}</Text>
@@ -325,7 +327,7 @@ export default function CustomersScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        {wide ? null : topBar}
+        {wide ? null : shell ? <PhoneHead title={t("sec.nav.chat")} /> : topBar}
         {!canReply ? <Note testID="cust-readonly">{t("cust.readOnly")}</Note> : null}
 
         {systems.length > 1 ? (
@@ -468,7 +470,7 @@ export default function CustomersScreen() {
       </ScrollView>
   );
   return (
-    <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined}>
+    <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined} navBar={shell ? topBar : undefined}>
       {wide ? (
         <SplitView
           testID="cust-split"
@@ -497,7 +499,7 @@ export default function CustomersScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: spacing.page, paddingBottom: spacing.xxl },
+  page: { paddingHorizontal: spacing.page, paddingTop: 14, paddingBottom: spacing.xxl },
   pad: { paddingHorizontal: spacing.page },
   title: { fontSize: F.title, fontWeight: "700", letterSpacing: -0.8, lineHeight: 38, marginTop: F.v(34) },
   sub: { fontSize: T.sub, lineHeight: 20, marginTop: 4 },

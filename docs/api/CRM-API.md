@@ -105,7 +105,7 @@ Query:
 
 | Operation | Method and path | Kind | Scope | Summary |
 | --- | --- | --- | --- | --- |
-| `contacts.list` | `GET /contacts` | read | `crm.contact.read` | List the contacts this key can see, newest first, with filters and cursor paging. |
+| `contacts.list` | `GET /contacts` | read | `crm.contact.read` | List the contacts this key can see, newest first, with filters and cursor paging. archivedOnly=true lists only archived contacts. |
 | `contacts.search` | `GET /contacts/search` | read | `crm.contact.read` | Find contacts by name, phone or e-mail (up to 20 matches). |
 | `contacts.brief` | `GET /contacts/brief` | read | `crm.contact.read` | Short cards (no phone or e-mail) for up to 50 contact ids, comma separated. |
 | `contacts.duplicates.list` | `GET /contacts/duplicates` | read | `crm.contact.merge` | Pairs of contacts that look like the same person (same phone, e-mail or name). |
@@ -115,21 +115,21 @@ Query:
 | `contacts.get` | `GET /contacts/{id}` | read | `crm.contact.read` | One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). |
 | `contacts.create` | `POST /contacts` | write | `crm.contact.create` | Create a contact (lead). A matching phone or e-mail returns the existing contact with created: false unless force is true. A match the caller cannot see is refused (409 duplicate) without any detail of it, even with force. |
 | `contacts.update` | `PATCH /contacts/{id}` | write | `crm.contact.update` | Change a contact's details or custom fields. moveOpenDeals also moves the open deals when the main company changes. |
-| `contacts.setLeadStatus` | `PUT /contacts/{id}/lead-status` | write | `crm.contact.update` | Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). |
+| `contacts.setLeadStatus` | `PUT /contacts/{id}/lead-status` | write | `crm.contact.update` | Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). With expected (the status you last read) a contact changed by someone else answers 409 state_conflict with the current status in hint, and nothing is saved. |
 | `contacts.assign` | `PUT /contacts/{id}/owner` | write | `crm.contact.update` | Give the contact to another owner (a user of this shop), or null for no owner. |
 | `contacts.setTags` | `PUT /contacts/{id}/tags` | write | `crm.contact.update` | Add and remove tags on a contact in one call. |
-| `contacts.setOptOut` | `PUT /contacts/{id}/opt-out` | write | `crm.contact.update` | Record that the contact does (true) or no longer does (false) refuse marketing messages. |
-| `contacts.setTrackingOptOut` | `PUT /contacts/{id}/tracking-opt-out` | write | `crm.contact.update` | Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. |
+| `contacts.setOptOut` | `PUT /contacts/{id}/opt-out` | write | `crm.contact.update` | Record that the contact does (true) or no longer does (false) refuse marketing messages. API keys and assistants are always recorded with the source API, whatever source is sent. |
+| `contacts.setTrackingOptOut` | `PUT /contacts/{id}/tracking-opt-out` | write | `crm.contact.update` | Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. API keys and assistants are always recorded with the source API, whatever source is sent. |
 | `contacts.archive` | `POST /contacts/{id}/archive` | **danger** | `crm.contact.delete` | Archive a contact (hidden from lists; history is kept). Needs confirm: true and a reason. |
 | `contacts.convert` | `POST /contacts/{id}/convert` | write | `crm.contact.convert` | Convert a lead: optionally make them a member, link or create a company and open a deal. The Idempotency-Key makes a retry return the same result. |
 | `contacts.merge` | `POST /contacts/{id}/merge` | **danger** | `crm.contact.merge` | Merge another contact (mergeId) into this one; deals, activities, companies and records move over. Needs confirm: true and a reason. |
 | `scoring.explain` | `GET /contacts/{id}/score` | read | `crm.contact.read` | Why this contact has the score it has: the current score, the band (HOT, WARM, COLD) and the latest points that still count, each with its Thai reason, the rule behind it and when it expires. A contact this key cannot see answers 404. |
 | `contacts.restore` | `POST /contacts/{id}/restore` | **danger** | `crm.contact.delete` | Bring an archived contact back to the lists. Needs confirm: true and a reason. |
-| `contacts.consents.set` | `PUT /contacts/{id}/consents` | write | `crm.contact.update` | Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). |
+| `contacts.consents.set` | `PUT /contacts/{id}/consents` | write | `crm.contact.update` | Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). With expected (granted and at of this channel as last read in contacts.get) a newer record answers 409 state_conflict and nothing is saved. Always send at exactly as read, null included: without it only granted is compared, so an old request can still pass. |
 
 #### `GET /contacts` — contacts.list
 
-List the contacts this key can see, newest first, with filters and cursor paging. (รายชื่อผู้ติดต่อ)
+List the contacts this key can see, newest first, with filters and cursor paging. archivedOnly=true lists only archived contacts. (รายชื่อผู้ติดต่อ)
 
 Query:
 
@@ -146,6 +146,7 @@ Query:
 | `source` | `WALK_IN` \| `POS` \| `BOOKING` \| `LINE_OA` \| `LIFF` \| `WEB_FORM` \| `CHAT` \| `REFERRAL` \| `IMPORT` \| `CRM` \| `CAMPAIGN` \| `API` \| `MARKETPLACE` \| `APP` \| `OTHER` |  |  |
 | `companyId` | string |  | max 64 chars, min 1 |
 | `includeArchived` | `0` \| `1` \| `true` \| `false` |  |  |
+| `archivedOnly` | `0` \| `1` \| `true` \| `false` |  |  |
 | `sort` | `-createdAt` \| `createdAt` \| `name` \| `-lastActivityAt` \| `-score` |  |  |
 
 #### `GET /contacts/search` — contacts.search
@@ -262,13 +263,14 @@ Body:
 
 #### `PUT /contacts/{id}/lead-status` — contacts.setLeadStatus
 
-Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). (ตั้งสถานะ lead) AI tool: `crm_set_lead_status`.
+Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). With expected (the status you last read) a contact changed by someone else answers 409 state_conflict with the current status in hint, and nothing is saved. (ตั้งสถานะ lead) AI tool: `crm_set_lead_status`.
 
 Body:
 
 | Field | Type | Required | Limits |
 | --- | --- | --- | --- |
 | `leadStatus` | `NEW` \| `CONTACTED` \| `QUALIFIED` \| `UNQUALIFIED` \| `NURTURE` | yes |  |
+| `expected` | `NEW` \| `CONTACTED` \| `QUALIFIED` \| `UNQUALIFIED` \| `NURTURE` |  |  |
 
 #### `PUT /contacts/{id}/owner` — contacts.assign
 
@@ -293,7 +295,7 @@ Body:
 
 #### `PUT /contacts/{id}/opt-out` — contacts.setOptOut
 
-Record that the contact does (true) or no longer does (false) refuse marketing messages. (ตั้งไม่รับข่าวสาร) AI tool: `crm_set_contact_opt_out`.
+Record that the contact does (true) or no longer does (false) refuse marketing messages. API keys and assistants are always recorded with the source API, whatever source is sent. (ตั้งไม่รับข่าวสาร) AI tool: `crm_set_contact_opt_out`.
 
 Body:
 
@@ -304,7 +306,7 @@ Body:
 
 #### `PUT /contacts/{id}/tracking-opt-out` — contacts.setTrackingOptOut
 
-Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. (ตั้งไม่ให้ติดตาม) AI tool: `crm_set_tracking_opt_out`.
+Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. API keys and assistants are always recorded with the source API, whatever source is sent. (ตั้งไม่ให้ติดตาม) AI tool: `crm_set_tracking_opt_out`.
 
 Body:
 
@@ -372,7 +374,7 @@ Body:
 
 #### `PUT /contacts/{id}/consents` — contacts.consents.set
 
-Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). (ตั้งความยินยอมรายช่องทาง) AI tool: `crm_set_contact_consent`.
+Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). With expected (granted and at of this channel as last read in contacts.get) a newer record answers 409 state_conflict and nothing is saved. Always send at exactly as read, null included: without it only granted is compared, so an old request can still pass. (ตั้งความยินยอมรายช่องทาง) AI tool: `crm_set_contact_consent`.
 
 Body:
 
@@ -380,15 +382,16 @@ Body:
 | --- | --- | --- | --- |
 | `channel` | string | yes | max 40 chars, min 1 |
 | `granted` | boolean | yes |  |
+| `expected` | object |  |  |
 
 ### Companies
 
 | Operation | Method and path | Kind | Scope | Summary |
 | --- | --- | --- | --- | --- |
-| `companies.list` | `GET /companies` | read | `crm.company.read` | List the companies this key can see, with filters and cursor paging. |
+| `companies.list` | `GET /companies` | read | `crm.company.read` | List the companies this key can see, with filters and cursor paging. Each item carries seen: the people, open deals and open value that this caller can see (openDealCount and wonValueSatang on the item are the shop-wide cache). archivedOnly=true lists only archived companies. |
 | `companies.duplicates.list` | `GET /companies/duplicates` | read | `crm.company.merge` | Pairs of companies that look like the same business (tax id, e-mail domain or name). |
-| `companies.get` | `GET /companies/{id}` | read | `crm.company.read` | One company in full: details, contacts and their roles, deals, documents, custom fields and timeline. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). |
-| `companies.create` | `POST /companies` | write | `crm.company.create` | Create a company. A company with the same tax id, e-mail domain or a very similar name comes back as created: false with candidates. A same-tax-id company the caller cannot see is refused (409 duplicate) without any detail of it. |
+| `companies.get` | `GET /companies/{id}` | read | `crm.company.read` | One company in full: details, contacts and their roles, deals, documents and timeline. Custom field values are not in the answer. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). |
+| `companies.create` | `POST /companies` | write | `crm.company.create` | Create a company. The same tax id as an existing company creates nothing and returns that company (created: false, duplicateOf). Without a tax id, a company with the same e-mail domain or a very similar name does not stop the creation: created: true with candidates (id, name, reason; only companies the caller can see). Send force: false to look first: when there are candidates nothing is saved and the answer is created: false with companyId null. That is a similar-name warning, not a duplicate guard: requests sent at the same time, or a similar company the caller cannot see, can still end in two companies. A same-tax-id company the caller cannot see is refused (409 duplicate) without any detail of it. |
 | `companies.update` | `PATCH /companies/{id}` | write | `crm.company.update` | Change a company's details or custom fields. A tax id that belongs to another company fails with 409. |
 | `companies.setOwner` | `PUT /companies/{id}/owner` | write | `crm.company.update` | Give the company to another owner (a user of this shop), or null for no owner. |
 | `companies.contacts.add` | `POST /companies/{id}/contacts` | write | `crm.company.update` | Link a contact to the company with a role; isPrimary makes it the contact's main company. |
@@ -400,7 +403,7 @@ Body:
 
 #### `GET /companies` — companies.list
 
-List the companies this key can see, with filters and cursor paging. (รายชื่อบริษัท)
+List the companies this key can see, with filters and cursor paging. Each item carries seen: the people, open deals and open value that this caller can see (openDealCount and wonValueSatang on the item are the shop-wide cache). archivedOnly=true lists only archived companies. (รายชื่อบริษัท)
 
 Query:
 
@@ -415,6 +418,7 @@ Query:
 | `size` | `MICRO` \| `SMALL` \| `MEDIUM` \| `LARGE` \| `ENTERPRISE` |  |  |
 | `hasOpenDeals` | `0` \| `1` \| `true` \| `false` |  |  |
 | `includeArchived` | `0` \| `1` \| `true` \| `false` |  |  |
+| `archivedOnly` | `0` \| `1` \| `true` \| `false` |  |  |
 | `sort` | `name` \| `-name` \| `createdAt` \| `-createdAt` \| `lastActivityAt` \| `-lastActivityAt` \| `openDealCount` \| `-openDealCount` \| `wonValueSatang` \| `-wonValueSatang` |  |  |
 
 #### `GET /companies/duplicates` — companies.duplicates.list
@@ -429,11 +433,11 @@ Query:
 
 #### `GET /companies/{id}` — companies.get
 
-One company in full: details, contacts and their roles, deals, documents, custom fields and timeline. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). (บริษัท 360) AI tool: `crm_company_360`.
+One company in full: details, contacts and their roles, deals, documents and timeline. Custom field values are not in the answer. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). (บริษัท 360) AI tool: `crm_company_360`.
 
 #### `POST /companies` — companies.create
 
-Create a company. A company with the same tax id, e-mail domain or a very similar name comes back as created: false with candidates. A same-tax-id company the caller cannot see is refused (409 duplicate) without any detail of it. (เพิ่มบริษัท) AI tool: `crm_create_company`.
+Create a company. The same tax id as an existing company creates nothing and returns that company (created: false, duplicateOf). Without a tax id, a company with the same e-mail domain or a very similar name does not stop the creation: created: true with candidates (id, name, reason; only companies the caller can see). Send force: false to look first: when there are candidates nothing is saved and the answer is created: false with companyId null. That is a similar-name warning, not a duplicate guard: requests sent at the same time, or a similar company the caller cannot see, can still end in two companies. A same-tax-id company the caller cannot see is refused (409 duplicate) without any detail of it. (เพิ่มบริษัท) AI tool: `crm_create_company`.
 
 Body:
 
@@ -454,6 +458,7 @@ Body:
 | `ownerUserId` | string \| null |  | max 64 chars, min 1 |
 | `teamId` | string \| null |  | max 64 chars, min 1 |
 | `parentCompanyId` | string \| null |  | max 64 chars, min 1 |
+| `force` | boolean |  |  |
 
 #### `PATCH /companies/{id}` — companies.update
 
@@ -553,15 +558,15 @@ Body:
 | Operation | Method and path | Kind | Scope | Summary |
 | --- | --- | --- | --- | --- |
 | `deals.list` | `GET /deals` | read | `crm.deal.read` | List the deals this key can see (all pipelines unless pipelineId is given), with filters and cursor paging. |
-| `deals.board` | `GET /deals/board` | read | `crm.deal.read` | The pipeline board: one column per stage with count, total and weighted value, and the deal cards in it. |
+| `deals.board` | `GET /deals/board` | read | `crm.deal.read` | The pipeline board: one column per stage with count, total and weighted value, and the newest 60 deal cards. totals has the open deals and the deals won this month (Thai calendar), with the same filters and visibility. For the rest of a column: GET /deals?pipelineId=&stage=&sort=-stageEnteredAt&cursor=<column nextCursor>. |
 | `deals.forecast` | `GET /deals/forecast` | read | `crm.report.view` | Forecast of open deals grouped by expected close month, owner or team, with weighted value. |
 | `pipelines.list` | `GET /pipelines` | read | `crm.deal.read` | The pipelines of this CRM system with their stages (id, name, kind, probability, requirements) and open deal counts. |
-| `deals.get` | `GET /deals/{id}` | read | `crm.deal.read` | One deal in full: stage and history, lines, documents, contacts, custom fields, timeline and linked task cards. |
+| `deals.get` | `GET /deals/{id}` | read | `crm.deal.read` | One deal in full: stage and history, lines, documents, contact, collaborators, timeline and linked task cards. Custom field values are not in the answer. |
 | `deals.create` | `POST /deals` | write | `crm.deal.create` | Open a deal for a contact in a pipeline (first stage unless stageId is given). Value above 20,000,000 baht is refused. |
 | `deals.update` | `PATCH /deals/{id}` | write | `crm.deal.update` | Change a deal's title, value, expected close date, probability, tags, next step, forecast category or custom fields. |
 | `deals.move` | `PUT /deals/{id}/stage` | write | `crm.deal.move` | Move a deal to another stage of its pipeline. Missing stage requirements fail with 409 stage_requirements; a lost stage takes lostReasonId. |
 | `deals.reassign` | `PUT /deals/{id}/owner` | write | `crm.deal.reassign` | Give the deal to another owner, optionally in another team. |
-| `deals.lines.set` | `PUT /deals/{id}/lines` | write | `crm.deal.lines` | Replace the product lines of a deal; the deal value is recalculated. A discount above the shop's cap waits for approval (409 approval_required). |
+| `deals.lines.set` | `PUT /deals/{id}/lines` | write | `crm.deal.lines` | Replace the product lines of a deal; the deal value is recalculated. A discount above the shop's cap waits for approval (409 approval_required). With expected (linesRev of the deal as last read) lines, discount or a pending approval changed by someone else answer 409 state_conflict and nothing is saved. |
 | `deals.quote` | `POST /deals/{id}/quotation` | write | `crm.deal.quote` | Issue a quotation in the accounting book from the deal's lines (a repeat call returns the same document). |
 | `deals.delete` | `DELETE /deals/{id}` | **danger** | `crm.deal.delete` | Delete a deal for good. Needs confirm: true and a reason. |
 | `deals.stale.list` | `GET /deals/stale` | read | `crm.deal.read` | Open deals that have gone quiet: no activity (or no stage change) for longer than the shop's stale threshold, newest activity last. Same list and same visibility as GET /deals?stale=true - this door only fixes the filter so one call answers 'what needs a nudge'. |
@@ -604,7 +609,7 @@ Query:
 
 #### `GET /deals/board` — deals.board
 
-The pipeline board: one column per stage with count, total and weighted value, and the deal cards in it. (กระดานดีล) AI tool: `crm_pipeline_summary`.
+The pipeline board: one column per stage with count, total and weighted value, and the newest 60 deal cards. totals has the open deals and the deals won this month (Thai calendar), with the same filters and visibility. For the rest of a column: GET /deals?pipelineId=&stage=&sort=-stageEnteredAt&cursor=<column nextCursor>. (กระดานดีล) AI tool: `crm_pipeline_summary`.
 
 Query:
 
@@ -631,7 +636,7 @@ Query:
 
 #### `GET /pipelines` — pipelines.list
 
-The pipelines of this CRM system with their stages (id, name, kind, probability, requirements) and open deal counts. (pipeline และขั้น) AI tool: `crm_pipelines`.
+The pipelines of this CRM system with their stages (id, name, kind, probability, requirements) and open deal counts. (สายงานขายและขั้น) AI tool: `crm_pipelines`.
 
 Query:
 
@@ -641,7 +646,7 @@ Query:
 
 #### `GET /deals/{id}` — deals.get
 
-One deal in full: stage and history, lines, documents, contacts, custom fields, timeline and linked task cards. (ดีล 360) AI tool: `crm_deal_360`.
+One deal in full: stage and history, lines, documents, contact, collaborators, timeline and linked task cards. Custom field values are not in the answer. (ดีล 360) AI tool: `crm_deal_360`.
 
 #### `POST /deals` — deals.create
 
@@ -712,7 +717,7 @@ Body:
 
 #### `PUT /deals/{id}/lines` — deals.lines.set
 
-Replace the product lines of a deal; the deal value is recalculated. A discount above the shop's cap waits for approval (409 approval_required). (ตั้งรายการสินค้าในดีล) AI tool: `crm_set_deal_lines`.
+Replace the product lines of a deal; the deal value is recalculated. A discount above the shop's cap waits for approval (409 approval_required). With expected (linesRev of the deal as last read) lines, discount or a pending approval changed by someone else answer 409 state_conflict and nothing is saved. (ตั้งรายการสินค้าในดีล) AI tool: `crm_set_deal_lines`.
 
 Body:
 
@@ -720,6 +725,7 @@ Body:
 | --- | --- | --- | --- |
 | `lines` | object[] | yes | max 200 items |
 | `discountBp` | integer \| null |  | <= 10000 |
+| `expected` | string |  | max 64 chars, min 1 |
 
 #### `POST /deals/{id}/quotation` — deals.quote
 
@@ -785,7 +791,7 @@ Issue the invoice of a deal in the accounting book: converts the deal's issued q
 
 #### `POST /pipelines` — pipelines.create
 
-Create a pipeline with its stages in order (at least one OPEN stage; WON and LOST stages are added when missing). (สร้าง pipeline) AI tool: `crm_create_pipeline`.
+Create a pipeline with its stages in order (at least one OPEN stage; WON and LOST stages are added when missing). (สร้างสายงานขาย) AI tool: `crm_create_pipeline`.
 
 Body:
 
@@ -797,7 +803,7 @@ Body:
 
 #### `PATCH /pipelines/{id}` — pipelines.update
 
-Rename a pipeline, make it the default, or set the stage deals move to when the customer accepts or rejects the quotation (a stage of this pipeline; null = do not move). (แก้ pipeline) AI tool: `crm_update_pipeline`.
+Rename a pipeline, make it the default, or set the stage deals move to when the customer accepts or rejects the quotation (a stage of this pipeline; null = do not move). (แก้สายงานขาย) AI tool: `crm_update_pipeline`.
 
 Body:
 

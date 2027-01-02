@@ -12,6 +12,7 @@ import { listArchived, listArchivedBoards } from "../../archive";
 import { listBoardActivity } from "../../activity";
 import { EXTERNAL_MAX_DAYS, listBoardCalendar } from "../../calendar";
 import { listAssignable } from "../../cards";
+import { fieldsOnCardForCards } from "../../fields";
 import type { BoardFilters } from "../../filters";
 import {
   addMember,
@@ -47,7 +48,7 @@ import { listBoardTable } from "../../table";
 import { listBoardTimeline, TIMELINE_ZOOMS, timelineWindow } from "../../timeline";
 import { createBoardFromTemplate, saveBoardAsTemplate } from "../../templates";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { assertKeyScope } from "../guards";
+import { assertKeyScope, hrCheckOrRetry } from "../guards";
 import { isAgentActor, type ApiActor } from "@/lib/api/actor";
 import type { ApiOpTool } from "@/lib/api/op";
 import { ApiError, nothingWritten, withExtra } from "@/lib/api/respond";
@@ -210,7 +211,7 @@ const boardsGet = defineKanbanOp({
   path: "/boards/{id}",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of comments, moves and archiving on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. While the board is archived (`status`) its cards cannot be read or changed until it is restored: the columns come without cards (`cardCount` still counts them) and the card and column buttons are false. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer.",
+  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of comments, moves and archiving on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. While the board is archived (`status`) its cards cannot be read or changed until it is restored: the columns come without cards (`cardCount` still counts them) and the card and column buttons are false. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. Each card also has `isRecurring` (it creates a new card on a schedule) and `fieldsOnCard`: the filled custom fields that the board shows on the card, in display order, as text. Both are empty on a mirrored card. `fieldsOnCard` is not sent when the board is read through an assistant tool.",
   label: "เปิดบอร์ด",
   tool: { name: "kanban_get_board", hint: "Use this to see the columns of a board and what is currently on it." },
   test: "K1.15-S2.4",
@@ -221,6 +222,10 @@ const boardsGet = defineKanbanOp({
     const archived = board.status === "ARCHIVED";
     const can = boardViewerCan(actor, board.role, archived);
     const hr = viaAssistant(actor) ? await hrCardIds(ctx, [board.id]) : undefined; // K3h: `hr-cards.ts`
+    // K3s: สองคิวรีต่อบอร์ด ไม่ขึ้นกับจำนวนการ์ด
+    // 🔴 K3t: ค่าช่องคือข้อมูลที่ร้านกรอกเอง (ชื่อ/เบอร์ลูกค้าได้) ⇒ ไม่ออกทางผู้ช่วย/MCP จนกว่าฐานจะเพิ่มในตารางความเสี่ยง · เปิดเมื่อไรต้องตัดการ์ดงานบุคคล (`hr`) ออกด้วย
+    const chips = archived || viaAssistant(actor) ? null : await fieldsOnCardForCards(ctx.tenantId, board.id, board.columns.flatMap((c) => c.cards.map((x) => x.id)));
+    const boardCard = (c: (typeof board.columns)[number]["cards"][number]) => ({ ...cardRow(c), isRecurring: c.recurrenceRule !== null, ...(chips ? { fieldsOnCard: chips.get(c.id) ?? [] } : {}) });
     const cardsOf = (c: (typeof board.columns)[number]) => (hr ? hrRowsLast(c.cards, (x) => hr.has(x.id)) : c.cards);
     return {
       ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.filter((x) => !hr?.has(x.id)).length, 0), starred }),
@@ -229,7 +234,7 @@ const boardsGet = defineKanbanOp({
       watching: ctx.actorUserId ? watch.board : null,
       viewerCan: can && { ...can, ...boardMenuCan(actor, board.role, archived), ...boardArchiveCan(actor, board.role, archived) },
       // K3l: หัวบอร์ดในคลังยังเปิดได้ (แอปใช้บอกสถานะ + ปุ่มกู้) แต่ไม่ส่งการ์ด — เท่าคำสั่งอ่านการ์ดอื่น · `cardCount` ยังบอกจำนวน
-      columns: board.columns.map((c) => ({ ...columnRow(c), cards: archived ? [] : cardsOf(c).map(cardRow) })),
+      columns: board.columns.map((c) => ({ ...columnRow(c), cards: archived ? [] : cardsOf(c).map(boardCard) })),
     };
   },
 });
@@ -490,7 +495,8 @@ const boardsMembersList = defineKanbanOp({
     if (!key) await assertBoardRole(ctx, params.id!, "ADMIN");
     const rows = await listMembers(ctx, params.id!);
     const withEmail = key && actor.can(ACCESS_ACTION);
-    return rows.map((m) => ({ userId: m.userId, name: personName(m.userId, m.name), ...(withEmail ? { email: m.email } : {}), role: m.role, tenantRole: m.tenantRole }));
+    // `listMembers` เป็นค่าของหน้าตั้งค่าบอร์ด: คนไม่มีชื่อได้อีเมลหรือรหัสมาในช่อง name
+    return rows.map((m) => ({ userId: m.userId, name: personName(m.userId, m.name === m.email || m.name === m.userId ? null : m.name), ...(withEmail ? { email: m.email } : {}), role: m.role, tenantRole: m.tenantRole }));
   },
 });
 
@@ -771,7 +777,7 @@ const boardsSaveAsTemplate = defineKanbanOp({
   path: "/boards/{id}/save-as-template",
   kind: "write",
   action: "kanban.board.read",
-  summary: "Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage.",
+  summary: "Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Cards that come from HR records (leave, employees, HR approvals), copies and mirrors included, are left out too, because everyone who can read task boards can read the template. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage.",
   label: "บันทึกบอร์ดเป็นเทมเพลต",
   input: z
     .object({
@@ -782,7 +788,7 @@ const boardsSaveAsTemplate = defineKanbanOp({
   test: "NK2A-8.S1",
   async handler({ actor, params, input }) {
     assertKeyScope(actor, "kanban.template.manage");
-    const t = await saveBoardAsTemplate(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, input);
+    const t = await hrCheckOrRetry(() => saveBoardAsTemplate(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, input));
     return { id: t.id, scope: t.scope, name: t.name, description: t.description, icon: t.icon, structure: t.structure, createdAt: t.createdAt };
   },
 });

@@ -1,4 +1,4 @@
-// แผ่นล่างของจอการ์ด (วางนอก AiryScreen): ย้าย · เมนู · ผู้รับผิดชอบ (PickPeople.png) · กำหนดส่ง (DueSheet.png) · ป้าย (PickLabels.png) · รายละเอียด
+// แผ่นล่างของจอการ์ด (วางนอก AiryScreen): ย้าย · เมนู · ผู้รับผิดชอบ (PickPeople.png) · กำหนดส่ง+เตือน+วันเริ่ม+ทำซ้ำ (DueSheet.png) · ป้าย (PickLabels.png) · รายละเอียด
 //   เลือกแล้วกด เสร็จ/บันทึก จึงส่ง · ปิดแผ่นเฉย ๆ = ไม่เปลี่ยนอะไร (ยกเว้นรายละเอียด: ปิด = บันทึก ข้อความยาวห้ามหาย) · ผลขึ้นจอทันที ผิดพลาดบอกบนแถบของจอการ์ด
 //   🔴 แผ่นจำแค่ "ข้อที่ผู้ใช้แตะ" ที่เหลืออ่านจากค่าล่าสุดของการ์ดเสมอ · คน/ป้ายเลือกได้เมื่อรายการโหลดสำเร็จแล้วเท่านั้น
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -10,13 +10,18 @@ import { useLang } from "@/src/i18n";
 import { addDays, addMonths, dayOfMs, isoAt, minuteText, monthYear, shortDate, ymOf } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
 import { kbLoadFail } from "./api";
+import { NameStep } from "./boardSheets";
+import { TPL_NAME_MAX } from "./cardTemplates";
 import { BoardMove } from "./boardMove";
 import { Avatar } from "./CardBody";
-import type { CardData, Person } from "./cardStore";
+import type { CardData, CardInfo, DatePlan, Person } from "./cardStore";
 import { dotColor } from "./colors";
 import { MonthDays } from "./DayGrid";
 import { leaveDetail } from "./drafts";
 import { dueDraft } from "./due";
+import { FieldSheet } from "./fieldSheets";
+import { ItemSheets } from "./itemSheets";
+import { NO_DUE, planOf, PlanRows, startOf, type PlanOpen, type PlanPick } from "./planRows";
 import { plainOf } from "./richtext";
 import { MoveSheet } from "./sheets";
 import { useKbT, type KbKey } from "./strings";
@@ -25,6 +30,7 @@ import type { CardCtl } from "./useCard";
 
 export function CardSheets({ ctl }: { ctl: CardCtl }) {
   const { data, sheet, store } = ctl;
+  const t = useKbT();
   const step = useRef<() => void>(() => {});
   const close = () => ctl.openSheet(null);
   if (!data) return null;
@@ -53,11 +59,17 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
         <PeoplePick ctl={ctl} data={data} onClose={close} />
       </KbSheet>
       <KbSheet visible={sheet === "due" && can.edit} onClose={close} testID="kanban.due.sheet">
-        <DuePick cur={data.card.dueAt} onSave={(iso) => store?.setDue(iso)} onClose={close} />
+        <DuePick cur={data.card.dueAt} plan={{ card: data.card, canRepeat: can.repeat, onSave: (p) => store?.setPlan(p) }} onSave={(iso) => store?.setDue(iso)} onClose={close} />
       </KbSheet>
       <KbSheet visible={sheet === "labels" && can.label} onClose={close} testID="kanban.labels.sheet">
         <LabelPick ctl={ctl} data={data} onClose={close} />
       </KbSheet>
+      <KbSheet visible={sheet === "template" && can.template} onClose={close} testID="kanban.save-template.sheet">
+        {/* op: templates.cards.create */}
+        <NameStep fresh title={t("tplSaveTitle")} initial={card.title.trim().slice(0, TPL_NAME_MAX)} placeholder={t("tplName")} max={TPL_NAME_MAX} note={t("tplKeeps")} onSave={(name, key) => store?.saveTemplate(name, key) ?? Promise.resolve()} onBack={() => ctl.openSheet("menu")} onDone={close} onLate={ctl.fail} />
+      </KbSheet>
+      <ItemSheets ctl={ctl} data={data} />
+      <FieldSheet ctl={ctl} data={data} />
       {sheet === "detail" && can.edit ? <DetailSheet ctl={ctl} data={data} onClose={close} /> : null}
     </>
   );
@@ -72,7 +84,7 @@ export function H2({ children }: { children: ReactNode }) {
   );
 }
 
-/** แบบ CardMenu.png — เฉพาะแถวที่ทำได้จริง · ยังไม่มีจอ: แนบไฟล์ · เพิ่มรายละเอียด (วันเริ่ม ทำซ้ำ เชื่อมข้อมูล) */
+/** แบบ CardMenu.png — เฉพาะแถวที่ทำได้จริง · ยังไม่มีจอ: เพิ่มรายละเอียด (วันเริ่ม ทำซ้ำ เชื่อมข้อมูล) */
 function CardMenu({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
@@ -81,9 +93,11 @@ function CardMenu({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClos
   const rows: { id: string; label: string; go: () => void }[] = [
     ...(can.move ? [{ id: "move", label: t("moveOther"), go: () => ctl.openSheet("move") }] : []), // แผ่นย้าย (op: cards.move)
     ...(can.toBoard ? [{ id: "board", label: t("moveBoardTitle"), go: () => ctl.openSheet("board") }] : []), // แผ่นเลือกบอร์ด (op: cards.moveToBoard)
+    ...(can.attach ? [{ id: "attach", label: t("attach"), go: () => (ctl.setPane("files"), ctl.openSheet("attach")) }] : []), // จอไฟล์ + แผ่นเลือกที่มา (op: attachments.create)
     ...(can.steps ? [{ id: "step", label: t("addStepFull"), go: ctl.askStep }] : []), // ช่องพิมพ์ขั้นตอนบนการ์ด (op: checklist-items.create)
     ...(can.watch ? [{ id: "watch", label: t(card.watching ? "unwatchCard" : "watchCard"), go: () => store?.watch(!card.watching) }] : []), // op: cards.watch / cards.unwatch
     ...(can.copy ? [{ id: "copy", label: t("duplicate"), go: () => store?.duplicate() }] : []), // op: cards.duplicate
+    ...(can.template ? [{ id: "template", label: t("tplSaveTitle"), go: () => ctl.openSheet("template") }] : []), // แผ่นตั้งชื่อ (op: templates.cards.create)
     ...(can.archive ? [{ id: "archive", label: t("archive"), go: () => store?.archive() }] : []), // op: cards.archive
   ];
   return (
@@ -110,13 +124,13 @@ function CardMenu({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClos
 }
 
 /** แถวเลือกได้หลายข้อ (.opt + .tick) */
-export function Choice({ testID, on, first, lead, title, sub, onPress }: { testID: string; on: boolean; first: boolean; lead: ReactNode; title: string; sub?: string; onPress: () => void }) {
+export function Choice({ testID, on, first, lead, title, sub, lines = 1, onPress }: { /** คำยาวขึ้นบรรทัดใหม่ได้กี่บรรทัด */ lines?: number; testID: string; on: boolean; first: boolean; lead: ReactNode; title: string; sub?: string; onPress: () => void }) {
   const { c } = useTheme();
   return (
     <Pressable testID={testID} onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={sub ? `${title} ${sub}` : title} style={[styles.opt, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
       {lead}
       <View style={styles.optT}>
-        <Text style={[styles.optText, { color: c.text }]} numberOfLines={1}>
+        <Text style={[styles.optText, styles.tall, { color: c.text }]} numberOfLines={lines}>
           {title}
         </Text>
         {sub ? <Text style={[styles.sub, { color: c.textDim }]}>{sub}</Text> : null}
@@ -272,18 +286,35 @@ function LabelPick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClo
   );
 }
 
-/** เฉพาะกำหนดส่ง (เตือน/วันเริ่ม/ทำซ้ำ = ใบถัดไป) · แอปไม่มีตัวเลือกวันเวลาของเครื่อง ⇒ ปฏิทินเดือนของแอป + แตะชั่วโมง/นาที */
-export function DuePick({ cur, day: start, clear = !!cur, onSave, onClose }: { cur: string | null; /** ยังไม่มีกำหนดส่ง: วันที่เลือกไว้ให้ก่อน (วันที่กำลังดูบนปฏิทิน) */ day?: string; /** มีแถว "เอากำหนดส่งออก" */ clear?: boolean; onSave: (dueAt: string | null) => void; onClose: () => void }) {
+/** กำหนดส่ง · `plan` (จอการ์ด) = มีแถวเตือนก่อน วันเริ่ม และทำซ้ำด้วย บันทึกพร้อมกัน · แอปไม่มีตัวเลือกวันเวลาของเครื่อง ⇒ ปฏิทินเดือนของแอป + แตะชั่วโมง/นาที */
+export function DuePick({ cur, day: start, clear = !!cur, plan, onSave, onClose }: { plan?: { card: CardInfo; canRepeat: boolean; onSave: (p: DatePlan) => void }; cur: string | null; /** ยังไม่มีกำหนดส่ง: วันที่เลือกไว้ให้ก่อน (วันที่กำลังดูบนปฏิทิน) */ day?: string; /** มีแถว "เอากำหนดส่งออก" */ clear?: boolean; onSave: (dueAt: string | null) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
   const [at] = useState(() => Date.now()); // ค่าที่เลือกให้เองต้องไม่ขยับระหว่างแผ่นเปิด
   const now = dayOfMs(at);
   const [pick, setPick] = useState<{ day?: string; min?: number }>(() => (start && !cur ? { day: start } : {}));
-  const { day, min, changed } = dueDraft(cur, pick, at);
+  const [more, setMore] = useState<PlanPick>({ repeat: null });
+  /** ผู้ใช้เลือกวัน/เวลาเอง */
+  const touched = pick.day !== undefined || pick.min !== undefined;
+  // ยังไม่มีกำหนดส่งและยังไม่ได้แตะ: วันที่แอปเลือกให้ต้องไม่ก่อนวันเริ่มของการ์ด
+  const guess = dueDraft(cur, pick, at);
+  const first = plan && !cur && !touched ? startOf(plan.card, more, NO_DUE).start : null;
+  const { day, min, changed } = first && first > guess.day ? dueDraft(cur, { day: first }, at) : guess;
   const setDay = (d: string) => setPick((p) => ({ ...p, day: d }));
   const setMin = (m: number) => setPick((p) => ({ ...p, min: m }));
-  const [open, setOpen] = useState<"day" | "time" | null>(null);
+  const [open, setOpen] = useState<"day" | "time" | PlanOpen | null>(null);
+  const dueAt = isoAt(day, 0, min);
+  /** วันเริ่มหลังกำหนดส่ง = บอก ไม่ส่ง (วันที่แอปเลือกให้ไม่มีทางอยู่ก่อนวันเริ่ม) */
+  const bad = !!plan && plan.card.startAt !== undefined && startOf(plan.card, more, Date.parse(dueAt)).bad;
+  // กางแถว = เลื่อนแถวนั้นขึ้นบนสุด (จอเตี้ยเห็นตัวเลือกและคำอธิบายครบ) — รอวัดความสูงใหม่ก่อน
+  const scroll = useRef<ScrollView>(null);
+  const rowAt = useRef<Partial<Record<PlanOpen, number>>>({});
+  const show = useRef<PlanOpen | null>(null);
+  const unfold = (o: PlanOpen | null) => {
+    show.current = o;
+    setOpen(o);
+  };
   const [ym, setYm] = useState(ymOf(day));
   const quick = [
     { key: "today" as const, day: now },
@@ -304,10 +335,29 @@ export function DuePick({ cur, day: start, clear = !!cur, onSave, onClose }: { c
     </Pressable>
   );
   const hour = Math.floor(min / 60);
+  const save = () => {
+    if (plan) {
+      // ยังไม่มีกำหนดส่งและไม่ได้แตะวัน: มาแก้แค่วันเริ่ม/เอากฎที่หยุดไว้ออก ⇒ ไม่ตั้งกำหนดส่งให้ · เลือกเตือนหรือทำซ้ำ (ต้องมีกำหนดส่ง) หรือกดบันทึกเฉย ๆ = ใช้วันที่แสดงอยู่
+      const alone = planOf(plan.card, more, day, NO_DUE);
+      const noDue = !cur && !touched && (alone.startAt !== undefined || alone.rule === null) && alone.remind === undefined && !alone.rule;
+      plan.onSave(noDue ? alone : { ...(changed ? { dueAt } : {}), ...planOf(plan.card, more, day, Date.parse(dueAt)) });
+    } else if (changed) onSave(dueAt);
+    onClose();
+  };
   return (
     <>
       <H2>{t("due")}</H2>
-      <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={scroll}
+        testID="kanban.due.scroll"
+        style={styles.list}
+        showsVerticalScrollIndicator={false}
+        onContentSizeChange={() => {
+          const y = show.current && rowAt.current[show.current];
+          show.current = null;
+          if (typeof y === "number") scroll.current?.scrollTo({ y, animated: true });
+        }}
+      >
         <View style={styles.chips}>
           {quick.map((x) =>
             chip(x.key, t(x.key), x.day === day, () => {
@@ -341,17 +391,21 @@ export function DuePick({ cur, day: start, clear = !!cur, onSave, onClose }: { c
             <View style={styles.grid}>{[0, 10, 15, 20, 30, 45].map((m) => cell(`minute.${m}`, String(m).padStart(2, "0"), m === min % 60, () => setMin(hour * 60 + m)))}</View>
           </>
         ) : null}
+        {plan ? <PlanRows card={plan.card} canRepeat={plan.canRepeat} day={day} min={min} now={at} open={open === "day" || open === "time" ? null : open} setOpen={unfold} onAt={(o, y) => void (rowAt.current[o] = y)} pick={more} setPick={setMore} /> : null}
       </ScrollView>
-      {/* op: cards.setDue */}
+      {bad ? (
+        <Text testID="kanban.due.bad" accessibilityLiveRegion="polite" style={[styles.bad, { color: c.status.fail }]}>
+          {t("rangeBad")}
+        </Text>
+      ) : null}
+      {/* op: cards.setDue · มีเตือนก่อน/วันเริ่มด้วย = cards.update · ทำซ้ำ = cards.recurrence.set */}
       <View style={styles.cta}>
         <CtaButton
           flat
           testID="kanban.due.save"
           label={t("save")}
-          onPress={() => {
-            if (changed) onSave(isoAt(day, 0, min));
-            onClose();
-          }}
+          disabled={bad}
+          onPress={save}
         />
       </View>
       {clear ? (
@@ -394,6 +448,7 @@ function DetailSheet({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onC
     onClose();
   };
   const save = () => {
+    if (!from.kept && text === from.text) return end(); // ไม่ได้แก้อะไร: ที่แสดงอาจเก่ากว่าที่เราเพิ่งบันทึกจากจอก่อน ห้ามส่งกลับไปทับ
     if (store?.describe(text, from.was, clash) === "changed") setClash(true);
     else end();
   };
@@ -469,6 +524,7 @@ const styles = StyleSheet.create({
   opt: { minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12 },
   optT: { flex: 1, minWidth: 0 },
   optText: { fontSize: 16, lineHeight: 22 },
+  tall: { paddingTop: 4, marginTop: -4 }, // วรรณยุกต์ซ้อนสระ ("ติ๊ก") ไม่ถูกตัดหัวเมื่อจำกัดบรรทัด
   sub: { fontSize: 14, lineHeight: 20 },
   tick: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   dot: { width: 8, height: 8, borderRadius: 4, marginRight: 4 },
@@ -482,6 +538,7 @@ const styles = StyleSheet.create({
   note: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingTop: 10 },
   link: { fontSize: 15, lineHeight: 22, fontWeight: "600", textDecorationLine: "underline" },
   clear: { minHeight: 44, alignItems: "center", justifyContent: "flex-end" },
+  bad: { fontSize: 16, lineHeight: 23, paddingTop: 10 },
   chips: { flexDirection: "row", flexWrap: "wrap", columnGap: 8, rowGap: 2, paddingBottom: 7, marginTop: -3 },
   chipHit: { paddingVertical: 3 },
   chip: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },

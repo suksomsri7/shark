@@ -14,6 +14,7 @@ import QRCode from "qrcode";
 import { getChannel } from "@/lib/core/channels";
 import { writeAudit } from "@/lib/core/audit";
 import { sha256 } from "@/lib/core/hash";
+import { shownStaffName } from "@/lib/core/staff-name";
 import { prisma } from "./db";
 import type { MemberActor } from "./access";
 import { customerActor } from "./customer-session";
@@ -206,6 +207,8 @@ export async function meGet(ctx: MemberCtx, actor: MemberActor, customerId: stri
       .flatMap((sec) => sec.fields)
       .filter((f) => f.type === "LOOKUP")
       .map((f) => ({ target: f.options.target, id: typeof bag[f.key] === "string" ? (bag[f.key] as string) : "" })),
+    undefined,
+    shownStaffName, // ลูกค้าเห็น (API และหน้า /m) — ไม่มีอีเมลพนักงาน
   );
   const dtoOf = (f: fields.FieldDef, editable: boolean): MeFieldDto => ({
     key: f.key,

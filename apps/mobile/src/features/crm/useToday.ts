@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { crmApi, crmErrorText, isDenied, loadFail, newKey, type Home, type LoadFail } from "./api";
+import { crmApi, failText, isDenied, loadFail, newKey, type Home, type LoadFail } from "./api";
 import { emitChanged, onChanged, say } from "./bus";
 import { useCrmT } from "./strings";
 import { publishCount } from "./todayCount";
@@ -33,7 +33,7 @@ export function useToday(home: Home | null, tenantId: string, who: string) {
     const st: TodayStore = new TodayStore({
       open: async () => {
         const [o, d, leads] = await Promise.all([crmApi.todayTasks(scope, "overdue"), crmApi.todayTasks(scope, "today"), me ? crmApi.newLeads(scope, me) : Promise.resolve({ items: [], more: false })]);
-        return { overdue: o.items, today: d.items, moreOverdue: o.more, moreToday: d.more, leads: leads.items, moreLeads: leads.more };
+        return { overdue: o.items, today: d.items, moreOverdue: o.more, moreToday: d.more, leads: leads.items, moreLeads: leads.more, can: o.can ?? d.can };
       },
       complete: (id, key) => crmApi.complete(scope, id, key),
       isDenied,
@@ -50,7 +50,7 @@ export function useToday(home: Home | null, tenantId: string, who: string) {
         st.commitTick(); // แถบถูกแทน ⇒ งานที่ติ๊กไว้ส่งจริงเดี๋ยวนี้
         if (n.kind === "undone") return show({ text: tr("undone") });
         if (n.kind === "cannot") return show({ text: tr("cannotTick"), bad: true });
-        show({ text: crmErrorText(n.error), bad: true });
+        show({ text: failText(n.error, n.wrote), bad: true });
       },
       onLoadError: (e) => setError(e === null ? null : loadFail(e)),
       onWritten: () => emitChanged("today", tenantId),

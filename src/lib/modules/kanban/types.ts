@@ -24,6 +24,8 @@ export type KanbanCtx = {
    * แยกออกได้ว่า "ระบบทำให้" (actorUserId = null) เพราะกฎใบไหน ไม่ใช่แค่ "ไม่รู้ว่าใครทำ"
    */
   automation?: { ruleId: string };
+  /** K3y — กฎนี้ทำงานเพราะใบลูกของงานซ้ำเพิ่งเกิดตอนกลางคืน (`automation.ts` `waitUntil`) — ประวัติที่เขียนได้ `data.atBirth` */
+  atBirth?: true;
 };
 
 /**
@@ -135,6 +137,8 @@ export type CardDetailDto = {
   dueAt: string | null;
   startAt: string | null;
   reminderMinutesBefore: number | null;
+  /** กำหนดส่งปัจจุบันถูกเตือน "ใกล้ถึงกำหนด" แล้วเมื่อไร (K3s · ISO) — `null` = ยัง · มีค่า = เปลี่ยน `reminderMinutesBefore` อย่างเดียวไม่เตือนอีก ต้องเลื่อน `dueAt` */
+  reminderSentAt: string | null;
   archivedAt: string | null;
   archivedById: string | null;
   status: "ACTIVE" | "ARCHIVED";
@@ -943,6 +947,8 @@ export type CardFullDetailDto = {
   dueAt: string | null;
   startAt: string | null;
   reminderMinutesBefore: number | null;
+  /** กำหนดส่งปัจจุบันถูกเตือน "ใกล้ถึงกำหนด" แล้วเมื่อไร (K3s · ISO) — `null` = ยัง · มีค่า = เปลี่ยน `reminderMinutesBefore` อย่างเดียวไม่เตือนอีก ต้องเลื่อน `dueAt` */
+  reminderSentAt: string | null;
   completedAt: string | null;
   /** K3b: มี id/สี (เดิมเป็นชื่อล้วน) · การ์ดสะท้อน = ป้ายของต้นฉบับ */
   labels: BoardLabelDto[];

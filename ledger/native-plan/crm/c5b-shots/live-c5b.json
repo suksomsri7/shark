@@ -1,0 +1,2065 @@
+{
+ "lim-deal": {
+  "role": "lim",
+  "checks": [
+   {
+    "what": "เซิร์ฟเวอร์: ธงดีลของพนักงานอ่านอย่างเดียว = false ทุกตัว",
+    "pass": true,
+    "ev": {
+     "move": false,
+     "completeTask": false,
+     "note": false,
+     "edit": false,
+     "reopen": false,
+     "lines": false,
+     "quote": false,
+     "invoice": false,
+     "reassign": false,
+     "forecast": false,
+     "delete": false,
+     "changePipeline": false
+    }
+   },
+   {
+    "what": "มีเหตุผลย้ายขั้นไม่ได้",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์ย้ายขั้นดีล ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+   },
+   {
+    "what": "เมนูดีลไม่มีแถวคำสั่ง",
+    "pass": true,
+    "ev": "C5bทดสอบ ทริปกรุ๊ป"
+   },
+   {
+    "what": "ดีล: ไม่มีคำตอบ 403 และไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "lim-contact": {
+  "role": "lim",
+  "checks": [
+   {
+    "what": "ลูกค้า: ไม่มีจดโน้ต/เพิ่มงาน",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เมนูลูกค้าเหลือแต่ที่คำตอบไม่มีธง",
+    "pass": true,
+    "ev": [
+     "crm.contact.menu.new-deal"
+    ]
+   },
+   {
+    "what": "ลูกค้า: ไม่มีคำตอบ 403 และไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "lim-company": {
+  "role": "lim",
+  "checks": [
+   {
+    "what": "เมนูบริษัท: ไม่มีแถวคำสั่ง",
+    "pass": true,
+    "ev": "C5bทดสอบ อันดามัน ทัวร์ | เก็บเข้าคลังแล้ว ให้ผู้จัดการกู้คืนถ้าต้องการใช้อีก"
+   },
+   {
+    "what": "บริษัท: ไม่มีคำตอบ 403 และไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /companies/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "lim-today": {
+  "role": "lim",
+  "checks": [
+   {
+    "what": "วันนี้: ไม่มีปุ่ม +",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "วันนี้: ไม่มีคำตอบ 403 และไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "lim-deals": {
+  "role": "lim",
+  "checks": [
+   {
+    "what": "ดีล: ไม่มีปุ่ม + · เปิดเป็นทั้งทีมเอง (ของตัวเองไม่มี)",
+    "pass": true,
+    "ev": {
+     "ป้าย": "ทั้งทีม | ",
+     "คำขอ": [
+      "GET /deals/owners",
+      "GET /activities?scope=mine&status=overdue&take=100",
+      "GET /activities?scope=mine&status=today&take=100",
+      "GET /deals/owners",
+      "GET /deals/board?owner=<id>",
+      "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+      "GET /activities?scope=mine&status=today&take=100",
+      "GET /activities?scope=mine&status=overdue&take=100",
+      "GET /deals/board"
+     ]
+    }
+   },
+   {
+    "what": "กระดาน: ไม่มีคำตอบ 403 และไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": []
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/board?owner=<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/board",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "a-deal": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "พนักงานปกติ: แถวเมนูตรงกับธงของเซิร์ฟเวอร์ทุกข้อ",
+    "pass": true,
+    "ev": {
+     "ธง": {
+      "move": true,
+      "completeTask": true,
+      "note": true,
+      "edit": true,
+      "reopen": false,
+      "lines": true,
+      "quote": true,
+      "invoice": false,
+      "reassign": true,
+      "forecast": false,
+      "delete": false,
+      "changePipeline": false
+     },
+     "แถว": [
+      "quote",
+      "edit",
+      "owner"
+     ]
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "tel-today": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "today: โทรด้วยเบอร์ในแถว ไม่มี contacts.get",
+    "pass": true,
+    "ev": {
+     "ขอเพิ่ม": 0,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "tel-deal": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "deal: โทรด้วยเบอร์ในแถว ไม่มี contacts.get",
+    "pass": true,
+    "ev": {
+     "ขอเพิ่ม": 0,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "tel-company": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "company: โทรด้วยเบอร์ในแถว ไม่มี contacts.get",
+    "pass": true,
+    "ev": {
+     "ขอเพิ่ม": 0,
+     "ตรงเลข": true
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /companies/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "mask-deal": {
+  "role": "lim",
+  "checks": [
+   {
+    "what": "deal: เบอร์ถูกปิดจากเซิร์ฟเวอร์ · จอไม่โทร ไม่โชว์เบอร์ · กดแล้วไปทางเดิม + ข้อความ",
+    "pass": true,
+    "ev": {
+     "เบอร์จากเซิร์ฟเวอร์": "xxxxxxx001",
+     "ปุ่ม": true,
+     "ขอเพิ่ม": [
+      [
+       "GET /contacts/<id>",
+       200
+      ]
+     ],
+     "แถบ": " | เบอร์นี้ไม่เปิดให้ดูตามสิทธิ์ของคุณ | "
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "mask-company": {
+  "role": "lim",
+  "checks": [
+   {
+    "what": "company: เบอร์ถูกปิดจากเซิร์ฟเวอร์ · จอไม่โทร ไม่โชว์เบอร์ · กดแล้วไปทางเดิม + ข้อความ",
+    "pass": true,
+    "ev": {
+     "เบอร์จากเซิร์ฟเวอร์": "xxxxxxx001",
+     "ปุ่ม": true,
+     "ขอเพิ่ม": [
+      [
+       "GET /contacts/<id>",
+       200
+      ]
+     ],
+     "แถบ": " | เบอร์นี้ไม่เปิดให้ดูตามสิทธิ์ของคุณ | "
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /companies/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "firms": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "แถวบริษัทตรง seen (0/0/0)",
+    "pass": true,
+    "ev": "C | C5bทดสอบ เปล่า ไม่มีดีล | ไม่มีดีลที่เปิดอยู่"
+   },
+   {
+    "what": "แถวบริษัทตรง seen (1/2/15600050)",
+    "pass": true,
+    "ev": "C | C5bทดสอบ อันดามัน ทัวร์ | 1 คน · 2 ดีลเปิดอยู่ | ฿156,000.50"
+   },
+   {
+    "what": "รายการลูกค้า/บริษัทไม่มีคำขอเสริม",
+    "pass": true,
+    "ev": [
+     "GET /deals/owners",
+     "GET /deals/owners",
+     "GET /contacts?owner=<id>&take=30",
+     "GET /activities?scope=mine&status=overdue&take=100",
+     "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+     "GET /activities?scope=mine&status=overdue&take=100",
+     "GET /activities?scope=mine&status=today&take=100",
+     "GET /activities?scope=mine&status=today&take=100",
+     "GET /companies?owner=<id>&take=30"
+    ]
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /companies?owner=<id>&take=30",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "deals": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "หัวจอดีล ขั้นแรก = คำตอบ",
+    "pass": true,
+    "ev": [
+     "2 ดีล · ฿97,000",
+     2,
+     9700000
+    ]
+   },
+   {
+    "what": "การ์ดบอกนัดจาก nextActivity",
+    "pass": true,
+    "ev": "C5bทดสอบ ทริปกรุ๊ป | ฿96,000 | C5bทดสอบ อันดามัน ทัวร์ · C5bทดสอบมานพ | นัดโทร วันนี้ 22:02 | C"
+   },
+   {
+    "what": "ขั้นชนะ = ชนะเดือนนี้ + ปิดเมื่อ",
+    "pass": true,
+    "ev": [
+     "ชนะเดือนนี้ 1 ดีล · ฿45,000",
+     {
+      "openCount": 3,
+      "openSumSatang": 15700050,
+      "wonThisMonthCount": 1,
+      "wonThisMonthSatang": 4500000
+     },
+     "C5bทดสอบ ทริปชนะ | ฿45,000 | C5bทดสอบเจน | ปิดเมื่อ 27 ธ.ค. | C"
+    ]
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/board?owner=<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "deals-tab": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "แท็บเล็ต = totals",
+    "pass": true,
+    "ev": [
+     "3 ดีลเปิดอยู่ · ฿157,000.50 · ชนะเดือนนี้ 1 ดีล · ฿45,000",
+     {
+      "openCount": 3,
+      "openSumSatang": 15700050,
+      "wonThisMonthCount": 1,
+      "wonThisMonthSatang": 4500000
+     }
+    ]
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/board?owner=<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "company": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "จอบริษัท: มูลค่าดีลเปิด = kpis.openValueSatang",
+    "pass": true,
+    "ev": [
+     "฿156,000.50 | ดีลที่เปิดอยู่ 2",
+     {
+      "openDealCount": 2,
+      "wonDealCount": 0,
+      "wonValueSatang": 0,
+      "outstandingSatang": 0,
+      "lastActivityAt": "2026-12-27T13:02:57.343Z",
+      "openValueSatang": 15600050
+     }
+    ]
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /companies/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "clash-lead": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "สถานะชน: ส่ง expected · 409 · ไม่ทับ · บอกค่าจริง",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "r": "PUT /contacts/<id>/lead-status",
+       "st": 409,
+       "code": "state_conflict",
+       "body": {
+        "leadStatus": "NURTURE",
+        "expected": "NEW"
+       },
+       "key": "feigdm"
+      }
+     ],
+     "จอ": "มีคนเปลี่ยนสถานะไปก่อนแล้ว ตอนนี้เป็น “มีโอกาส” จึงไม่ได้เปลี่ยนให้ ถ้ายังต้องการ เลือกอีกครั้ง",
+     "จริง": "QUALIFIED"
+    }
+   },
+   {
+    "what": "เลือกอีกครั้ง = 200",
+    "pass": true,
+    "ev": {
+     "r": "PUT /contacts/<id>/lead-status",
+     "st": 200,
+     "body": {
+      "leadStatus": "NURTURE",
+      "expected": "QUALIFIED"
+     },
+     "key": "bhrxfz"
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "PUT /contacts/<id>/lead-status",
+    "st": 409,
+    "code": "state_conflict",
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "NEW"
+    },
+    "key": "feigdm"
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "PUT /contacts/<id>/lead-status",
+    "st": 200,
+    "body": {
+     "leadStatus": "NURTURE",
+     "expected": "QUALIFIED"
+    },
+    "key": "bhrxfz"
+   }
+  ],
+  "errors": []
+ },
+ "clash-lead-same": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "ชนแต่ค่าจริงเท่าที่ตั้งใจ = บอกสำเร็จ แผ่นปิด",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "r": "PUT /contacts/<id>/lead-status",
+       "st": 409,
+       "code": "state_conflict",
+       "body": {
+        "leadStatus": "CONTACTED",
+        "expected": "NURTURE"
+       },
+       "key": "dwst70"
+      }
+     ],
+     "แถบ": "บันทึกแล้ว | "
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "PUT /contacts/<id>/lead-status",
+    "st": 409,
+    "code": "state_conflict",
+    "body": {
+     "leadStatus": "CONTACTED",
+     "expected": "NURTURE"
+    },
+    "key": "dwst70"
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "clash-consent": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "ข่าวสารไม่เคยบันทึก = ยังไม่เคยถาม",
+    "pass": true,
+    "ev": "ยังไม่เคยถามลูกค้า · ยังส่งไม่ได้ ต้องมีช่องทางที่ยินยอมด้านล่าง"
+   },
+   {
+    "what": "ความยินยอมชน: expected มี at (null) · 409 · ไม่ทับ · ข้อความ",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "r": "PUT /contacts/<id>/consents",
+       "st": 409,
+       "code": "state_conflict",
+       "body": {
+        "channel": "LINE",
+        "granted": true,
+        "expected": {
+         "granted": null,
+         "at": null
+        }
+       },
+       "key": "qsqjx8"
+      }
+     ],
+     "จอ": "ไลน์: มีการบันทึกไปก่อนแล้ว ตอนนี้แสดงค่าล่าสุด ถ้าไม่ตรงให้เลือกอีกครั้ง"
+    }
+   },
+   {
+    "what": "กดอีกครั้ง = 200",
+    "pass": true,
+    "ev": {
+     "r": "PUT /contacts/<id>/consents",
+     "st": 200,
+     "body": {
+      "channel": "LINE",
+      "granted": true,
+      "expected": {
+       "granted": false,
+       "at": "2026-12-27T13:05:50.594Z"
+      }
+     },
+     "key": "jz9rxx"
+    }
+   },
+   {
+    "what": "กดต่อทันที: at ของคำตอบก่อนหน้าใช้เป็น expected ได้จริง (200)",
+    "pass": true,
+    "ev": {
+     "r": "PUT /contacts/<id>/consents",
+     "st": 200,
+     "body": {
+      "channel": "LINE",
+      "granted": false,
+      "expected": {
+       "granted": true,
+       "at": "2026-12-27T13:05:55.237Z"
+      }
+     },
+     "key": "b40yrq"
+    }
+   },
+   {
+    "what": "กดรับข่าวสาร = พนักงานบันทึก + เวลา",
+    "pass": true,
+    "ev": {
+     "จอ": "พนักงานบันทึก · วันนี้ 20:05",
+     "จริง": {
+      "granted": true,
+      "source": "STAFF",
+      "at": "2026-12-27T13:05:59.667Z"
+     }
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "PUT /contacts/<id>/consents",
+    "st": 409,
+    "code": "state_conflict",
+    "body": {
+     "channel": "LINE",
+     "granted": true,
+     "expected": {
+      "granted": null,
+      "at": null
+     }
+    },
+    "key": "qsqjx8"
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "PUT /contacts/<id>/consents",
+    "st": 200,
+    "body": {
+     "channel": "LINE",
+     "granted": true,
+     "expected": {
+      "granted": false,
+      "at": "2026-12-27T13:05:50.594Z"
+     }
+    },
+    "key": "jz9rxx"
+   },
+   {
+    "r": "PUT /contacts/<id>/consents",
+    "st": 200,
+    "body": {
+     "channel": "LINE",
+     "granted": false,
+     "expected": {
+      "granted": true,
+      "at": "2026-12-27T13:05:55.237Z"
+     }
+    },
+    "key": "b40yrq"
+   },
+   {
+    "r": "PUT /contacts/<id>/opt-out",
+    "st": 200,
+    "body": {
+     "optOut": false,
+     "source": "STAFF"
+    },
+    "key": "3y8ni4"
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "clash-lines": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "รายการชน: 409 · ของผู้จัดการยังอยู่ · แผ่นบอก",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      [
+       "PUT /deals/<id>/lines",
+       409
+      ]
+     ],
+     "จอ": "รายการนี้เพิ่งถูกแก้จากที่อื่น จึงยังไม่ได้บันทึกของคุณ ตอนนี้แสดงรายการล่าสุดแล้ว ตรวจแล้วแก้อีกครั้ง"
+    }
+   },
+   {
+    "what": "แก้ต่อแล้วบันทึก = 200 ครบ 3 แถว",
+    "pass": true,
+    "ev": [
+     409,
+     200
+    ]
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "PUT /deals/<id>/lines",
+    "st": 409,
+    "code": "state_conflict",
+    "body": {
+     "lines": [
+      {
+       "name": "C5bทดสอบ คอร์ส",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "C5bทดสอบ ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 50000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0,
+     "expected": "20527eec9d9494efacdf4595"
+    },
+    "key": "mv603n"
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "PUT /deals/<id>/lines",
+    "st": 200,
+    "body": {
+     "lines": [
+      {
+       "name": "C5bทดสอบ คอร์ส",
+       "qty": 1,
+       "unitPriceSatang": 100000,
+       "discountBp": 0
+      },
+      {
+       "name": "C5bทดสอบ ของผู้จัดการ",
+       "qty": 1,
+       "unitPriceSatang": 20000,
+       "discountBp": 0
+      },
+      {
+       "name": "C5bทดสอบ ค่าเรือ",
+       "qty": 1,
+       "unitPriceSatang": 50000,
+       "discountBp": 0
+      }
+     ],
+     "discountBp": 0,
+     "expected": "f143dc7fe115b14328c83340"
+    },
+    "key": "lwsnf5"
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "ask": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "ขอโอนเกินเพดาน: 409 → ส่งคำขอถึงผู้จัดการแล้ว · ไม่บอกว่าจะย้ายเอง",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "r": "PUT /deals/<id>/owner",
+       "st": 409,
+       "code": "approval_required",
+       "body": {
+        "ownerUserId": "<id>"
+       },
+       "key": "wz2pk4"
+      }
+     ],
+     "แถบ": "ส่งคำขอถึงผู้จัดการแล้ว ดีลยังอยู่กับผู้ดูแลเดิม | "
+    }
+   },
+   {
+    "what": "หมวดคำขอ: รออนุมัติ",
+    "pass": true,
+    "ev": "คำขออนุมัติ | C5bทดสอบ แอน ขอโอนให้ C5bทดสอบ บี · รออนุมัติ"
+   },
+   {
+    "what": "แผ่นผู้ดูแล: แถวบี ปิด + คำขอของคุณรออนุมัติอยู่",
+    "pass": true,
+    "ev": "C5bทดสอบ บี | คำขอของคุณรออนุมัติอยู่"
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "PUT /deals/<id>/owner",
+    "st": 409,
+    "code": "approval_required",
+    "body": {
+     "ownerUserId": "<id>"
+    },
+    "key": "wz2pk4"
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "archive": {
+  "role": "mgr",
+  "checks": [
+   {
+    "what": "เฉพาะที่เก็บเข้าคลัง: เห็นคนที่เก็บ ไม่เห็นคนปกติ · เซิร์ฟเวอร์รับ archivedOnly (200)",
+    "pass": true,
+    "ev": [
+     {
+      "r": "GET /contacts?archivedOnly=true&take=30",
+      "st": 200
+     }
+    ]
+   },
+   {
+    "what": "กู้คืน 200 · เซิร์ฟเวอร์ไม่อยู่ในคลังแล้ว",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /contacts/<id>/restore",
+      "st": 200,
+      "body": {
+       "confirm": true,
+       "reason": "C5bทดสอบ กลับมา"
+      },
+      "key": "i5d381"
+     }
+    ]
+   },
+   {
+    "what": "แถวหายจากรายการคลัง",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?archivedOnly=true&take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /contacts/<id>/restore",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "C5bทดสอบ กลับมา"
+    },
+    "key": "i5d381"
+   },
+   {
+    "r": "GET /contacts?archivedOnly=true&take=30",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "archive-firm": {
+  "role": "mgr",
+  "checks": [
+   {
+    "what": "บริษัท: กู้คืน 200",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /companies/<id>/restore",
+      "st": 200,
+      "body": {
+       "confirm": true,
+       "reason": "C5bทดสอบ กลับมา"
+      },
+      "key": "9zn7c7"
+     }
+    ]
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /companies/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /companies/<id>",
+    "st": 200
+   },
+   {
+    "r": "POST /companies/<id>/restore",
+    "st": 200,
+    "body": {
+     "confirm": true,
+     "reason": "C5bทดสอบ กลับมา"
+    },
+    "key": "9zn7c7"
+   }
+  ],
+  "errors": []
+ },
+ "archive-staff": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "พนักงาน: ปุ่มกู้คืนตรงกับธง restore",
+    "pass": true,
+    "ev": {
+     "restore": false,
+     "คำบอก": "เก็บเข้าคลังแล้ว ให้ผู้จัดการกู้คืนถ้าต้องการใช้อีก"
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "firm": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "ชื่อคล้าย: เซิร์ฟเวอร์ยังไม่เพิ่ม · จอถามพร้อมชื่อเดิม",
+    "pass": true,
+    "ev": {
+     "จอ": "มีบริษัทนี้อยู่แล้วหรือเปล่า | ชื่อคล้ายกับบริษัทที่มีอยู่ ยังไม่ได้เพิ่ม | C | C5bทดสอบ อันดามัน ทัวร์ จำกัด |  | C | C5bทดสอบ อันดามัน ทัวร์ |  | ไม่ใช่บริษัทเดียวกัน — สร้างต่อ",
+     "ส่ง": [
+      {
+       "r": "POST /companies",
+       "st": 200,
+       "body": {
+        "name": "C5bทดสอบ อันดามัน ทัวร์ จำกัด ภูเก็ต",
+        "force": false
+       },
+       "key": "ynbvth"
+      }
+     ]
+    }
+   },
+   {
+    "what": "สร้างต่อ กดรัว + คำตอบแรกหาย → กดอีกครั้ง: รหัสเดียว · เพิ่มบริษัทเดียว",
+    "pass": true,
+    "ev": {
+     "ข้อความ": "ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง",
+     "เพิ่ม": 1,
+     "ส่ง": [
+      {
+       "r": "POST /companies",
+       "st": 200,
+       "body": {
+        "name": "C5bทดสอบ อันดามัน ทัวร์ จำกัด ภูเก็ต",
+        "force": true
+       },
+       "key": "estgvz",
+       "ทิ้งคำตอบ": true
+      },
+      {
+       "r": "POST /companies",
+       "st": 200,
+       "body": {
+        "name": "C5bทดสอบ อันดามัน ทัวร์ จำกัด ภูเก็ต",
+        "force": true
+       },
+       "key": "estgvz"
+      }
+     ]
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&take=30",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /companies?owner=<id>&take=30",
+    "st": 200
+   },
+   {
+    "r": "POST /companies",
+    "st": 200,
+    "body": {
+     "name": "C5bทดสอบ อันดามัน ทัวร์ จำกัด ภูเก็ต",
+     "force": false
+    },
+    "key": "ynbvth"
+   },
+   {
+    "r": "POST /companies",
+    "st": 200,
+    "body": {
+     "name": "C5bทดสอบ อันดามัน ทัวร์ จำกัด ภูเก็ต",
+     "force": true
+    },
+    "key": "estgvz",
+    "ทิ้งคำตอบ": true
+   },
+   {
+    "r": "POST /companies",
+    "st": 200,
+    "body": {
+     "name": "C5bทดสอบ อันดามัน ทัวร์ จำกัด ภูเก็ต",
+     "force": true
+    },
+    "key": "estgvz"
+   },
+   {
+    "r": "GET /companies?owner=<id>&take=30",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "tl-hidden": {
+  "role": "b",
+  "checks": [
+   {
+    "what": "แถบเวลาของลูกค้าที่มองไม่เห็น: 404 → ไม่พบ/ไม่มีสิทธิ์ · ไม่ถาม brief",
+    "pass": true,
+    "ev": [
+     {
+      "r": "GET /activities?contactId=<id>&take=30",
+      "st": 404,
+      "code": "not_found"
+     },
+     {
+      "r": "GET /deals/owners",
+      "st": 200
+     },
+     {
+      "r": "GET /activities?scope=mine&status=today&take=100",
+      "st": 200
+     },
+     {
+      "r": "GET /activities?scope=mine&status=overdue&take=100",
+      "st": 200
+     },
+     {
+      "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+      "st": 200
+     }
+    ]
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&take=30",
+    "st": 404,
+    "code": "not_found"
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "whose-b": {
+  "role": "b",
+  "checks": [
+   {
+    "what": "ทีมคนเดียว: ตัวเลือกทั้งทีมตรงกับ seesOthers · คำขอกระดานไม่เกิน 2",
+    "pass": true,
+    "ev": {
+     "seesOthers": false,
+     "ป้าย": "ของฉัน",
+     "คำขอ": [
+      "GET /deals/owners",
+      "GET /activities?scope=mine&status=today&take=100",
+      "GET /activities?scope=mine&status=overdue&take=100",
+      "GET /deals/owners",
+      "GET /deals/board?owner=<id>",
+      "GET /activities?scope=mine&status=today&take=100",
+      "GET /activities?scope=mine&status=overdue&take=100",
+      "GET /contacts?owner=<id>&leadStatus=NEW&take=20"
+     ]
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/board?owner=<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "invite": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "พนักงานที่ยังไม่เคยแก้ลูกค้า ถูกชวน (canUpdateContact จริง)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เปลี่ยน = expected NEW · 200",
+    "pass": true,
+    "ev": {
+     "r": "PUT /contacts/<id>/lead-status",
+     "st": 200,
+     "body": {
+      "leadStatus": "CONTACTED",
+      "expected": "NEW"
+     },
+     "key": "vglhtz"
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /activities/calls/prompt?contactId=<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "POST /activities/calls",
+    "st": 200,
+    "body": {
+     "contactId": "<id>",
+     "direction": "OUT",
+     "outcome": "สนใจ",
+     "durationSec": 192,
+     "startAt": "2026-12-27T13:05:28.362Z"
+    },
+    "key": "lhhgdn"
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   },
+   {
+    "r": "PUT /contacts/<id>/lead-status",
+    "st": 200,
+    "body": {
+     "leadStatus": "CONTACTED",
+     "expected": "NEW"
+    },
+    "key": "vglhtz"
+   },
+   {
+    "r": "GET /activities?contactId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts/<id>",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "ask-approved-lim": {
+  "role": "lim",
+  "checks": [
+   {
+    "what": "อนุมัติจริงแล้ว ดีลยังไม่ย้าย: คนไม่มีสิทธิ์เห็น \"แจ้งผู้จัดการ\" ไม่มีปุ่ม",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง C5bทดสอบ บี แล้ว แต่ดีลยังไม่ย้าย | แจ้งผู้จัดการให้โอนดีลนี้ให้"
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "ask-approved-a": {
+  "role": "a",
+  "checks": [
+   {
+    "what": "ข้อมูล: ผู้ขอที่มีคีย์โอนแต่เพดานเต็ม เห็นปุ่มโอนให้",
+    "pass": true,
+    "ev": "คำขออนุมัติ | อนุมัติให้โอนถึง C5bทดสอบ บี แล้ว แต่ดีลยังไม่ย้าย | โอนให้ C5bทดสอบ บี"
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   }
+  ],
+  "errors": []
+ },
+ "ask-approved-mgr": {
+  "role": "mgr",
+  "checks": [
+   {
+    "what": "ผู้จัดการ: ปุ่มเปิดแผ่น ผู้รับมีป้าย อนุมัติแล้ว รอโอน",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "โอนแล้ว: ดีลอยู่กับบี หมวดคำขอหาย",
+    "pass": true,
+    "ev": {
+     "ส่ง": [
+      {
+       "r": "PUT /deals/<id>/owner",
+       "st": 200,
+       "body": {
+        "ownerUserId": "<id>"
+       },
+       "key": "km5jwq"
+      }
+     ],
+     "ผู้ดูแล": "ผู้ดูแล | C5bทดสอบ บี | "
+    }
+   }
+  ],
+  "reqs": [
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "GET /contacts?owner=<id>&leadStatus=NEW&take=20",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=overdue&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?scope=mine&status=today&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/owners",
+    "st": 200
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   },
+   {
+    "r": "PUT /deals/<id>/owner",
+    "st": 200,
+    "body": {
+     "ownerUserId": "<id>"
+    },
+    "key": "km5jwq"
+   },
+   {
+    "r": "GET /activities?dealId=<id>&status=pending&take=100",
+    "st": 200
+   },
+   {
+    "r": "GET /deals/<id>",
+    "st": 200
+   }
+  ],
+  "errors": []
+ }
+}

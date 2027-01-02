@@ -350,7 +350,7 @@ const reverse = defineMemberOp({
   async handler({ actor, input, idempotencyKey }) {
     const b = await loyaltyCtx(actor, input.unitId ?? null);
     return jsonSafe(
-      await point.reverseWithLots(pointCtx(b), {
+      await point.reverseDocumentAs(pointCtx(b), memberActorOf(actor), {
         refType: input.refType,
         refId: input.refId,
         idempotencyKey: `api.points.reverse:${idempotencyKey ?? `${input.refType}:${input.refId}`}`,

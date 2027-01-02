@@ -22,7 +22,7 @@ export type CampaignPortCtx = {
   actorUserId: string | null;
 };
 
-/** ข้อมูลแคมเปญตามสัญญา REST (ส่วนที่ PATCH ไม่ส่ง = ใช้ค่าเดิม) */
+/** ข้อมูลแคมเปญตามสัญญา REST (ส่วนที่ PATCH ไม่ส่ง = ใช้ค่าเดิม · กลุ่มเป้าหมาย: `audienceChange`) */
 export type CampaignPortInput = {
   name?: string;
   segmentId?: string | null;
@@ -34,18 +34,25 @@ export type CampaignPortInput = {
   attachVoucherTemplateId?: string | null;
   couponCode?: string | null;
   scheduledAt?: string | null;
+  /** ใบที่ผู้เรียกอ่านไป (`updatedAt`) — ใบถูกแก้หลังจากนั้น = 409 */
+  expectedUpdatedAt?: string;
+  /** แบบ voucher ที่ผู้เรียกเห็น (`voucherMark` ของ `get` · null = ไม่ได้แนบ/ไม่พบแบบ) — ใบที่บันทึกจะแนบแบบที่ไม่ใช่อย่างนี้ = 409 */
+  expectedVoucherMark?: string | null;
 };
+/** สิ่งที่คนกดส่งเห็นก่อนกด (ความหมายเดียวกับตอนแก้) */
+export type CampaignSendInput = Pick<CampaignPortInput, "expectedUpdatedAt" | "expectedVoucherMark">;
 
 export type CampaignTestInput = { channel?: string | null };
 
 export type MemberCampaignPort = {
   list(c: CampaignPortCtx, actor: MemberActor): Promise<unknown>;
   get(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
-  create(c: CampaignPortCtx, actor: MemberActor, input: CampaignPortInput): Promise<{ id: string }>;
-  update(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignPortInput): Promise<{ id: string }>;
+  create(c: CampaignPortCtx, actor: MemberActor, input: CampaignPortInput): Promise<{ id: string; note?: string; note_th?: string }>;
+  /** `note` (อังกฤษ) + `note_th` (ไทย) = ใบที่ตั้งเวลาไว้จะส่งด้วยสิทธิ์ของใคร แนบ voucher อะไร · หรือบันทึกแล้วแต่จะไม่ถูกส่งเอง/ส่งไม่ได้เลย เพราะอะไร */
+  update(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignPortInput): Promise<{ id: string; note?: string; note_th?: string }>;
   preview(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   testSend(c: CampaignPortCtx, actor: MemberActor, id: string, input: CampaignTestInput): Promise<unknown>;
-  send(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
+  send(c: CampaignPortCtx, actor: MemberActor, id: string, input?: CampaignSendInput): Promise<unknown>;
   cancel(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
   stats(c: CampaignPortCtx, actor: MemberActor, id: string): Promise<unknown>;
 };
@@ -58,6 +65,11 @@ export function campaignOwner(row: { memberSystemId: string | null; segmentJson?
   const old = (row.segmentJson as { memberSystemId?: unknown } | null)?.memberSystemId;
   return row.memberSystemId ?? (typeof old === "string" && old ? old : null);
 }
+
+/** อายุการจองใบของรอบส่ง: ยาวกว่าเพดานเวลาของ cron/คำขอ (300 วิ) · ผู้ส่งต่ออายุทุกนาที ⇒ เกินนี้ = โปรเซสดับ */
+export const CAMPAIGN_LEASE_MS = 10 * 60_000;
+/** มีรอบส่งถือใบอยู่ตอนนี้ไหม — ตัวตัดสินเดียวของตัวส่ง การ์ดยืนยัน และ REST */
+export const campaignSending = (row: { sendClaimedAt: Date | null }, now: Date): boolean => !!row.sendClaimedAt && row.sendClaimedAt.getTime() >= now.getTime() - CAMPAIGN_LEASE_MS;
 
 let port: MemberCampaignPort | null = null;
 

@@ -7,12 +7,15 @@
 
 import { z } from "zod";
 import { actorVia } from "@/lib/api/actor";
+import * as consents from "../../consents";
 import * as contacts from "../../contacts";
 import { CONSENT_SOURCES, CONTACT_SORTS, CONTACT_SOURCES, IMPORT_DUPLICATE_MODES, LEAD_STATUSES, LIFECYCLE_STAGES, MERGE_CHOICE_FIELDS, SCORE_BANDS } from "../../contacts-shared";
 import { COMPANY_CONTACT_ROLES, type CompanyContactRole } from "../../companies-shared";
-import { crmActorOf, crmCtxOf } from "../actor";
+import { shownStaffName } from "../../staff-name";
+import { crmActorOf, crmCtxOf, recordedConsentSource } from "../actor";
 import { crmApiError } from "../http-errors";
 import { assertNoTeamFilter, assertOwnerInFilter } from "../filters";
+import { contactCan, seesOthers } from "../viewer-can";
 import { assertAdminKeyForExport, defineCrmOp, type ApiOp } from "../op";
 import { cursor, fieldsBag, flag, idStr, isOn, optId, optText, reason, tags, take, text } from "../schema";
 
@@ -29,6 +32,7 @@ const listQuery = z
     source: z.enum(CONTACT_SOURCES).optional(),
     companyId: idStr.optional(),
     includeArchived: flag,
+    archivedOnly: flag,
     sort: z.enum(CONTACT_SORTS).optional(),
   })
   .strict();
@@ -39,17 +43,16 @@ const list = defineCrmOp({
   path: "/contacts",
   kind: "read",
   action: "crm.contact.read",
-  summary: "List the contacts this key can see, newest first, with filters and cursor paging.",
+  summary: "List the contacts this key can see, newest first, with filters and cursor paging. archivedOnly=true lists only archived contacts.",
   label: "รายชื่อผู้ติดต่อ",
   input: listQuery,
   test: "C1.10-X6.2",
   async handler({ actor, input }) {
-    const r = await contacts.listContacts(crmCtxOf(actor), crmActorOf(actor), {
-      ...input,
-      includeArchived: isOn(input.includeArchived),
-      pageSize: input.take ?? 50,
-    });
-    return { items: r.items, nextCursor: r.nextCursor };
+    const [r, others] = await Promise.all([
+      contacts.listContacts(crmCtxOf(actor), crmActorOf(actor), { ...input, includeArchived: isOn(input.includeArchived), archivedOnly: isOn(input.archivedOnly), pageSize: input.take ?? 50 }),
+      seesOthers(actor, "CONTACT"),
+    ]);
+    return { items: r.items, nextCursor: r.nextCursor, seesOthers: others };
   },
 });
 
@@ -119,7 +122,9 @@ const get = defineCrmOp({
   tool: { name: "crm_contact_360", hint: "Use after crm_search to read everything about one contact before answering." },
   test: "C1.10-X8.3",
   async handler({ actor, params }) {
-    return contacts.getContact360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
+    const r = await contacts.getContact360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
+    const [marketing, viewerCan] = await Promise.all([consents.latestMarketing(crmCtxOf(actor), crmActorOf(actor), r.contact.id), contactCan(actor, r.consent.memberLinked)]);
+    return { ...r, consent: { ...r.consent, marketing }, viewerCan };
   },
 });
 
@@ -202,13 +207,13 @@ const setLeadStatus = defineCrmOp({
   path: "/contacts/{id}/lead-status",
   kind: "write",
   action: "crm.contact.update",
-  summary: "Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE).",
+  summary: "Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). With expected (the status you last read) a contact changed by someone else answers 409 state_conflict with the current status in hint, and nothing is saved.",
   label: "ตั้งสถานะ lead",
-  tool: { name: "crm_set_lead_status", hint: "Use to set a lead's status (and lifecycle stage) by its id, e.g. \"mark as qualified\". Needs a human to confirm." },
-  input: z.object({ leadStatus: z.enum(LEAD_STATUSES) }).strict(),
+  tool: { name: "crm_set_lead_status", hint: "Use to set a lead's status by its id, e.g. \"mark as qualified\". It does not change the lifecycle stage. Needs a human to confirm." },
+  input: z.object({ leadStatus: z.enum(LEAD_STATUSES), expected: z.enum(LEAD_STATUSES).optional() }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
-    const contact = await contacts.setLeadStatus(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input.leadStatus);
+    const contact = await contacts.setLeadStatus(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input.leadStatus, { expected: input.expected });
     return { contactId: contact.id, contact };
   },
 });
@@ -264,13 +269,13 @@ const setOptOut = defineCrmOp({
   path: "/contacts/{id}/opt-out",
   kind: "write",
   action: "crm.contact.update",
-  summary: "Record that the contact does (true) or no longer does (false) refuse marketing messages.",
+  summary: "Record that the contact does (true) or no longer does (false) refuse marketing messages. API keys and assistants are always recorded with the source API, whatever source is sent.",
   label: "ตั้งไม่รับข่าวสาร",
-  tool: { name: "crm_set_contact_opt_out", hint: "Use to record that a contact does not want marketing on a channel (or wants it again). Needs a human to confirm." },
+  tool: { name: "crm_set_contact_opt_out", hint: "Use to record that a contact does not want marketing at all (every channel at once), or accepts it again. For one channel use crm_set_contact_consent. Needs a human to confirm." },
   input: z.object({ optOut: z.boolean(), source: z.enum(CONSENT_SOURCES).optional() }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
-    const contact = await contacts.setOptOut(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { optOut: input.optOut, source: input.source ?? "API" });
+    const contact = await contacts.setOptOut(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { optOut: input.optOut, source: recordedConsentSource(actor, input.source) });
     return { contactId: contact.id, marketingOptOut: contact.marketingOptOut };
   },
 });
@@ -282,13 +287,13 @@ const setTrackingOptOut = defineCrmOp({
   path: "/contacts/{id}/tracking-opt-out",
   kind: "write",
   action: "crm.contact.update",
-  summary: "Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent.",
+  summary: "Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. API keys and assistants are always recorded with the source API, whatever source is sent.",
   label: "ตั้งไม่ให้ติดตาม",
   tool: { name: "crm_set_tracking_opt_out", hint: "Use when a contact asks not to have their link clicks and visits tracked. Needs a human to confirm." },
   input: z.object({ optOut: z.boolean(), source: z.enum(CONSENT_SOURCES).optional() }).strict(),
   test: "C3.8-S8.1", // smoke of every op · behaviour = C5.3-L5-M4 (service writer + merge)
   async handler({ actor, params, input }) {
-    const contact = await contacts.setTrackingOptOut(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { optOut: input.optOut, source: input.source ?? "API" });
+    const contact = await contacts.setTrackingOptOut(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { optOut: input.optOut, source: recordedConsentSource(actor, input.source) });
     return { contactId: contact.id, trackingOptOut: contact.trackingOptOut };
   },
 });
@@ -348,7 +353,7 @@ const convert = defineCrmOp({
     if (input.company || input.deal) assertNoTeamFilter(actor, input.deal ? "ดีล" : "บริษัท");
     assertOwnerInFilter(actor, actor.userId ?? null);
     // X3: คีย์กันซ้ำของบริการ = Idempotency-Key ของคำขอ (retry หลังแถวกันซ้ำของ REST หมดอายุก็ยังไม่สร้างดีลซ้ำ)
-    return contacts.convertContact(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, idempotencyKey: idempotencyKey ?? requestId });
+    return contacts.convertContact(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, idempotencyKey: idempotencyKey ?? requestId }, { consentSource: recordedConsentSource(actor) });
   },
 });
 
@@ -360,7 +365,7 @@ const duplicates = defineCrmOp({
   action: "crm.contact.merge",
   summary: "Pairs of contacts that look like the same person (same phone, e-mail or name).",
   label: "ผู้ติดต่อที่อาจซ้ำ",
-  tool: { name: "crm_contact_duplicates", hint: "Use to list likely duplicate contacts before proposing a merge." },
+  tool: { name: "crm_contact_duplicates", hint: "Use to list likely duplicate contacts. No tool can merge them: a person merges them on the CRM web page." },
   input: z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }).strict(),
   test: "C1.10-X2.1",
   async handler({ actor, input }) {
@@ -385,7 +390,7 @@ const merge = defineCrmOp({
     .strict(),
   test: "C1.10-S11.6",
   async handler({ actor, params, input }) {
-    return contacts.mergeContacts(crmCtxOf(actor), crmActorOf(actor), { keepId: params.id ?? "", mergeId: input.mergeId, fieldChoices: input.fieldChoices ?? null, confirm: true, reason: input.reason });
+    return contacts.mergeContacts(crmCtxOf(actor), crmActorOf(actor), { keepId: params.id ?? "", mergeId: input.mergeId, fieldChoices: input.fieldChoices ?? null, confirm: true, reason: input.reason }, { consentSource: recordedConsentSource(actor) });
   },
 });
 
@@ -437,7 +442,7 @@ const exportCsv = defineCrmOp({
     assertAdminKeyForExport(actor);
     const { reason: why, ...filters } = input;
     // AUDIT-CLASS X6: ทุกแถวผ่าน csvRow ของบริการ (กันสูตรในสเปรดชีต)
-    const csv = await contacts.exportContacts(crmCtxOf(actor), crmActorOf(actor), { ...filters, confirm: true, reason: why });
+    const csv = await contacts.exportContacts(crmCtxOf(actor), crmActorOf(actor), { ...filters, confirm: true, reason: why }, shownStaffName);
     return { csv };
   },
 });

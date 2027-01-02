@@ -10,6 +10,7 @@
 
 import { safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
+import { CONFIRM_AGAIN_TH, type ConfirmKind } from "./confirm-text";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { Prisma as PrismaNs, type Prisma, type SystemType, type UnitType, type PosPayType } from "@prisma/client";
@@ -34,12 +35,14 @@ import * as rentalSvc from "@/lib/modules/rental/service";
 import * as approvalSvc from "@/lib/modules/approval/service";
 import * as rewardSvc from "@/lib/modules/reward/service";
 import * as pointSvc from "@/lib/modules/point/service";
+import { adjustWithApproval, manualAdjustVerdict } from "@/lib/modules/point"; // AIGAP2 ▸ ประตูปรับแต้มมือตัวเดียวกับหน้าเว็บ (เพดาน + สายอนุมัติ) ◂
+import { canReadMember, toMemberActor } from "@/lib/modules/member/access"; // AIGAP2 ◂
 import * as ticketSvc from "@/lib/modules/ticket/service";
 import * as restaurantSvc from "@/lib/modules/restaurant/order";
 import * as accountFacade from "@/lib/modules/account";
 import * as automationSvc from "@/lib/automation/service";
 import { AUTOMATION_EVENTS, eventLabel } from "@/lib/automation/labels";
-import { createSystemAutoLink } from "@/lib/modules/system/service";
+import { createSystemAutoLink, systemForUnit } from "@/lib/modules/system/service";
 import type { ConvCtx } from "./conversation-owner";
 import { CHAT_SEND_SENDER_NAME, chatSendBodyMax, chatSendClientMessageId, chatSendSignature } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
@@ -48,10 +51,11 @@ import { logOps } from "@/lib/core/ops";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
 import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21 ธ.ค. (a) ◂
 import { summaryHead } from "./summary-head";
-import { UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
+import { aiSaleByKey, aiSaleKey, cutText, endedNoteOf, isOwnSale, isOwnText, isUnknownNote, SaleUnknown, UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
+  accountFenceCategories,
   accountKindAccess,
   accountPreConfirm,
   approverCanIssueDocument,
@@ -77,11 +81,12 @@ import {
 // POS P3.9 ▸ R1 R3 R4 R5: kind `pos.*` + void_sale (เดิม) + pos_draft_po เดินผ่านสะพานในโมดูล (`pos/api/tools.ts`) · ด่าน R3 ของ pos_create_sale ◂
 import { assertLegacySaleAllowed, dispatchPosKind, isPosKind, posDestructiveKinds, posKindAccess } from "@/lib/modules/pos/api/tools";
 import { isHrApprovalEntity } from "@/lib/modules/hr/api/caller"; // HRAPI-INT-2B ◂
-import { dispatchHrOpKind, hrActionSummary, hrDestructiveKinds, hrKindAccess, hrKindAnyOf, hrKindClass, hrOpPreClaim, isHrOpKind, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ▸ kind `hr.*` จากทะเบียน op ของ HR ◂
+import { dispatchHrOpKind, hrActionSummary, hrDestructiveKinds, hrKindAccess, hrKindAnyOf, hrKindClass, hrOpCanConfirm, hrOpPreClaim, isHrOpKind, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ▸ kind `hr.*` จากทะเบียน op ของ HR ◂
+import { maskName } from "./mask-name"; // AIGAP2 ◂
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
 import { fenceOf, isFenceAckNeeded, type FenceWarning } from "./account-fence"; // ACC T7.6 ◂
-import { DESTRUCTIVE_KINDS, KIND_ACCESS, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
+import { DESTRUCTIVE_KINDS, KIND_ACCESS, STALE_CARD_NOTE, UNIT_UNPICKED, hasCardPin, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, confirmKindField, confirmKindOf, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
 
 // SEC S1.7 ▸ R-S1.7d: ชนิดคงที่ (StaticProposalKind) · ตารางสิทธิ์ · ชุดยืนยัน 2 ชั้น ย้ายไป `./kind-tables` (pure ล้วน) —
 //   ไฟล์นี้เติมส่วนที่ derive จากทะเบียน op ด้วย `registerDerivedKinds` ข้างล่าง แล้ว re-export ชื่อเดิม (ผู้เรียกเดิมไม่แตะ) ◂
@@ -115,6 +120,7 @@ registerDerivedKinds({
   },
   anyOf: hrKindAnyOf(), // HRAPI-0 ◂
   classes: hrKindClass(), // HRAPI-FINAL-FIX L2 ◂
+  fence: accountFenceCategories(),
   destructive: [
     // บัญชี: ทุก op ชนิด `danger` ที่เปิดเป็นเครื่องมือ (ยกเลิกเอกสาร/ยกเลิกการชำระ/เปิดงวด/รวมผู้ติดต่อ)
     ...accountDestructiveKinds(),
@@ -156,6 +162,8 @@ type PosCreateSalePayload = {
   memberId?: string; // SEC S3a.1-R2 ▸ R-Z42 ◂
   lines: { name: string; qty: number; unitPriceSatang: number }[];
   payType: "CASH" | "TRANSFER" | "PROMPTPAY";
+  /** ยอดสุทธิที่การ์ดแสดง (เซิร์ฟเวอร์ตรึงตอนเสนอ · เฉพาะบิลที่ผูกสมาชิก) */
+  totalSatang?: number;
 };
 type BookingCreateApptPayload = {
   unitName?: string;
@@ -187,7 +195,7 @@ type SchoolEnrollPayload = {
   studentName: string;
   studentPhone: string;
 };
-type SchoolMarkPaidPayload = { studentName?: string; studentPhone?: string };
+type SchoolMarkPaidPayload = { studentName?: string; studentPhone?: string; courseName?: string; className?: string };
 type ClinicCreatePatientPayload = { unitName?: string; name: string; phone: string; allergies?: string };
 type RentalCreateBookingPayload = {
   unitName?: string;
@@ -347,12 +355,25 @@ export async function rejectProposal(ctx: ConvCtx, id: string): Promise<boolean>
 /** native B2d ▸ AI ทำทันที: จุดจอง การลงมือ และการคืนใบ เป็นของ `lib/ai/immediate.ts` — ด่านอื่นทุกข้อเดินทางเดียวกับคนกด ◂ */
 export type AutoRun = { claim: () => Promise<boolean>; run: <T>(fn: () => Promise<T>) => Promise<T>; recover: () => Promise<"released" | "landed" | null> };
 
-export async function executeProposal(
-  m: MembershipCtx,
-  ctx: Ctx,
-  id: string,
-  opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[]; auto?: AutoRun },
-): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string; needsAck?: boolean; warnings?: FenceWarning[]; /** ไม่พบ/มองไม่เห็น — หน้าจอเอาการ์ดออก */ gone?: true }> {
+type ExecResult = { ok: boolean; note: string; needsSecondConfirm?: boolean; confirmKind?: ConfirmKind; why?: string; needsAck?: boolean; warnings?: FenceWarning[]; /** ไม่พบ/มองไม่เห็น — หน้าจอเอาการ์ดออก */ gone?: true };
+type ExecOpts = { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[]; auto?: AutoRun };
+
+/**
+ * FOLLOW2 ▸ คนกดยืนยัน = ได้คำตอบไทยเสมอ ไม่โยนออก: error ที่หลุดถึงหน้าจอกลายเป็น "ลองใหม่อีกครั้ง" ทั้งที่งานเงินอาจเกิดแล้ว ·
+ *   ก่อนจองใบ = ยังไม่ได้ทำอะไร กดใบเดิมใหม่ได้ · หลังจองใบ = ไม่ทราบผล · AI ทำทันที (`auto`) มีตัวรับของตัวเองใน immediate.ts ⇒ โยนเหมือนเดิม ◂
+ */
+export async function executeProposal(m: MembershipCtx, ctx: Ctx, id: string, opts?: ExecOpts): Promise<ExecResult> {
+  const at = { claimed: false };
+  try {
+    return await runProposal(m, ctx, id, opts, at);
+  } catch (e) {
+    if (opts?.auto) throw e;
+    await logOps("WARN", "ai", `กดยืนยันข้อเสนอแล้วระบบสะดุด (${at.claimed ? "หลังจองใบ" : "ก่อนจองใบ"})`, { tenantId: ctx.tenantId, detail: `${id} ${String(e).slice(0, 300)}` }).catch(() => {});
+    return { ok: false, note: at.claimed ? UNKNOWN_RESULT_NOTE : "ระบบสะดุดชั่วคราว ยังไม่ได้ทำรายการ — กดยืนยันใบเดิมอีกครั้งได้เลย" };
+  }
+}
+
+async function runProposal(m: MembershipCtx, ctx: Ctx, id: string, opts: ExecOpts | undefined, at: { claimed: boolean }): Promise<ExecResult> {
   const notFound = { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)", gone: true as const };
   const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id } });
   if (!row) return notFound;
@@ -397,22 +418,26 @@ export async function executeProposal(
   if (typeof row.resultNote === "string" && row.resultNote.startsWith("WORKING#")) {
     return { ok: false, note: `${ownAiEnabled() ? "ผู้ช่วย AI " : ""}กำลังเตรียมข้อเสนอนี้อยู่ — รอสักครู่แล้วลองอีกครั้ง` };
   }
+  // ไม่ใช่ PENDING → ไม่ทำซ้ำ บอกผลจริงของใบ · ก่อนด่านห้องปิด: ใบไม่ทราบผลในห้องที่ปิดแล้วต้องไม่ได้คำตอบ "เปิดห้องใหม่แล้วสั่งอีกครั้ง"
+  const ended = await endedProposalNote(ctx.tenantId, m, opts?.userId ?? null, row);
+  if (ended) return { ok: false, note: ended };
   // SEC S3a.1-S1 ▸ R-Z9: ห้องเลขาที่ปิดแล้ว ⇒ ปฏิเสธ (ใบคง PENDING จนหมดอายุ) ◂
   const closedNote = await closedRoomNote(ctx.tenantId, row.conversationId);
   if (closedNote) return { ok: false, note: closedNote };
-
-  // ทำไปแล้ว/ปิดไปแล้ว (ไม่ใช่ PENDING) → ไม่ทำซ้ำ
-  if (row.status !== "PENDING") {
-    return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
-  }
   if (goneNote) return { ok: false, note: goneNote };
 
-  // หมดอายุ → ตั้งสถานะ EXPIRED (กันกดของเก่า)
+  /** มีคนเปลี่ยนสถานะใบไปก่อนเรา = บอกผลของใบตอนนี้ · อ่านไม่ได้ = ยังไม่ทราบสถานะ */
+  const lostNote = async (): Promise<string> => {
+    const now = await tenantDb(ctx).aiProposal.findFirst({ where: { id }, select: { status: true, resultNote: true } }).catch(() => null);
+    return (now && (await endedProposalNote(ctx.tenantId, m, opts?.userId ?? null, { ...row, ...now }))) ?? CLAIM_UNSURE_NOTE;
+  };
+  // หมดอายุ → ตั้งสถานะ EXPIRED (กันกดของเก่า) · ปิดไม่ได้ = อีกคนจองไปก่อนพอดีและอาจกำลังเปิดบิล ⇒ ห้ามบอกว่าหมดอายุ
   if (row.expiresAt.getTime() <= Date.now()) {
-    await tenantDb(ctx).aiProposal.updateMany({
+    const shut = await tenantDb(ctx).aiProposal.updateMany({
       where: { id, status: "PENDING" },
       data: { status: "EXPIRED" },
     });
+    if (shut.count === 0) return { ok: false, note: await lostNote() };
     return { ok: false, note: "ข้อเสนอนี้หมดอายุแล้ว ลองสั่งใหม่อีกครั้งได้เลย" };
   }
 
@@ -498,15 +523,11 @@ export async function executeProposal(
     if (bNote) return { ok: false, note: bNote };
   }
 
-  // AIGAP ก16 รอบ 2 ▸ สร้างนัด/ออกบัตรคิว: เลือกสาขาตามสิทธิ์คนกดก่อนจองใบ — ไม่ผ่าน = คง PENDING ให้คนที่ทำสาขานั้นได้กดต่อ · dispatch เลือกซ้ำด้วยตัวเดียวกัน ◂
-  if (row.kind === "booking_create_appointment" || row.kind === "queue_issue_ticket") {
-    try {
-      await confirmerUnit(ctx.tenantId, m, row.kind, payloadObj.unitName);
-    } catch (e) {
-      if (e instanceof UnitNotChosen) return { ok: false, note: e.message };
-      throw e;
-    }
-  }
+  // AIGAP ก16 · AIGAP2 ▸ งานที่ผูกสาขา: ตรวจสาขาด้วยสิทธิ์คนกดก่อนจองใบ — ไม่ผ่าน = คง PENDING ให้คนที่ทำสาขานั้นได้กดต่อ · dispatch ตรวจซ้ำด้วยตัวเดียวกัน ◂
+  //   ใบงานเงิน/แต้มที่ไม่มีรหัสแถวที่เซิร์ฟเวอร์ตรึง = เสนอก่อนขึ้นระบบ ⇒ ไม่หาใหม่ตามสิทธิ์คนกด (คง PENDING ให้สั่งใหม่) ◂
+  if (!hasCardPin(row.kind, payloadObj)) return { ok: false, note: STALE_CARD_NOTE };
+  const branchNote = await branchGateNote(ctx.tenantId, m, row.kind, payloadObj);
+  if (branchNote) return { ok: false, note: branchNote };
 
   // ── ยืนยัน 2 ชั้น สำหรับรายการลบ/ยกเลิกถาวร (DESTRUCTIVE) ──
   // ชั้นแรก (ไม่มี confirm2x) → คง PENDING ไม่ทำจริง แจ้ง UI ให้ถามยืนยันอีกครั้ง
@@ -514,28 +535,30 @@ export async function executeProposal(
     const irr = fenceOf(row.payload)?.irreversible; // ACC T7.6 ▸ สรุปไทยของงานที่กลับไม่ได้ ◂
     return {
       ok: false,
-      note: irr ? `${irr.titleTh}: ${irr.whatTh} — ${irr.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` : isHrOpKind(row.kind) ? "ต้องยืนยันอีกครั้งเพื่อดำเนินการ" /* HRAPI-INT: สองชั้นของงานบุคคลไม่ใช่การลบเสมอ */ : "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร",
+      note: irr ? `${irr.titleTh}: ${irr.whatTh} — ${irr.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` : CONFIRM_AGAIN_TH[confirmKindOf(row.kind, row.payload) ?? "remove"], // ตามประเภท (ลบ/ยกเลิก · งานบุคคล · ส่งถึงลูกค้า)
       needsSecondConfirm: true,
+      ...confirmKindField(row),
     };
   }
 
   // กันแข่งกันกด: claim แบบอะตอมมิก PENDING→EXECUTED ก่อนลงมือ (ผู้ชนะเท่านั้นได้ทำ)
-  const claimed = opts?.auto
-    ? await opts.auto.claim()
-    : (await tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date() } })).count === 1;
-  if (!claimed) return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
+  const take = async () => (await tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date() } })).count === 1;
+  const claimed = opts?.auto ? await opts.auto.claim() : await claimOnce(take, () => tenantDb(ctx).aiProposal.findFirst({ where: { id }, select: { status: true } }));
+  if (claimed === null) return { ok: false, note: CLAIM_UNSURE_NOTE };
+  if (!claimed) {
+    // แพ้ตอนจอง = คนที่ชนะอาจกำลังเปิดบิลอยู่ ⇒ บอกผลของใบตอนนี้ (AI ทำทันทีจองไม่ได้ = ข้อความกลางเดิม ใบอาจยังรออยู่)
+    return { ok: false, note: opts?.auto ? "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" : await lostNote() };
+  }
+  at.claimed = true;
 
+  let note: string;
+  let before: unknown;
+  const out: DispatchOut = {}; // SEC S1.8 ▸ entity ของของที่สร้าง/แตะ (out-param · R-S1.8a) ◂
   try {
     // ส่ง m (คนกดยืนยัน) ให้ dispatch ด้วย — kind ที่ต้องใช้สิทธิ์ผู้กด (เช่น approval_decide) จะหยิบไปใช้
-    const out: DispatchOut = {}; // SEC S1.8 ▸ entity ของของที่สร้าง/แตะ (out-param · R-S1.8a) ◂
-    const before = await secSnapshotBefore(ctx.tenantId, row.kind, row.payload); // SEC S1.8 ◂
+    before = await secSnapshotBefore(ctx.tenantId, row.kind, row.payload); // SEC S1.8 ◂
     const act = () => dispatch(ctx.tenantId, row.id, row.kind as ProposalKind, row.payload, m, opts?.userId ?? null, out, { ackCodes: opts?.ackCodes });
-    const note = await (opts?.auto ? opts.auto.run(act) : act());
-    await tenantDb(ctx).aiProposal.update({ where: { id }, data: { resultNote: note } });
-    // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
-    await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: hrActionSummary(row.kind, summaryHead(row.summary)) /* HRAPI-10 ▸ งานของตัวพนักงานเอง: ไม่เก็บเหตุผล/ยอดเงิน ◂ */, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
-    await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: summaryHead(row.summary), payload: row.payload }); // SEC S1.15 ◂
-    return why ? { ok: true, note, why } : { ok: true, note };
+    note = await (opts?.auto ? opts.auto.run(act) : act());
   } catch (e) {
     // ACC T7.6 ▸ op ตอบว่าต้องรับทราบคำเตือน (ยังไม่ได้เขียนอะไร) → ใบกลับเป็น PENDING + คำเตือนขึ้นการ์ด ให้คนติ๊กแล้วกดใหม่ ◂
     if (isFenceAckNeeded(e)) {
@@ -558,12 +581,72 @@ export async function executeProposal(
       return { ok: false, note: UNKNOWN_RESULT_NOTE };
     }
     // service โยน → FAILED + เหตุผลไทย (rollback สถานะจาก EXECUTED)
-    const note = e instanceof Error && e.message ? e.message : "ทำรายการไม่สำเร็จ";
-    await tenantDb(ctx).aiProposal.update({
-      where: { id },
-      data: { status: "FAILED", executedAt: null, resultNote: note },
-    });
+    const note = failNote(row.kind, e);
+    // ไม่ทราบผล = เก็บเวลาที่ลงมือไว้ ตัวเก็บตกใช้นับระยะก่อนตัดสินจากบิลจริง
+    await saveOutcome(ctx, id, row.kind, { status: "FAILED", ...(e instanceof SaleUnknown ? {} : { executedAt: null }), resultNote: note });
     return { ok: false, note };
+  }
+  // FOLLOW2 ▸ งานเกิดแล้ว (เงินอาจลงแล้ว): ตั้งแต่บรรทัดนี้ไม่มีอะไรทำให้ใบเป็น FAILED ได้ — ใบที่บอกว่าล้มทำให้คนสั่งซ้ำได้รายการที่สอง ◂
+  await saveOutcome(ctx, id, row.kind, { resultNote: note });
+  // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
+  const did = (s: string) => (out.awaitingApproval ? `ส่งขออนุมัติ (ยังไม่มีผล): ${s}` : s); // AIGAP2 ◂
+  await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: did(hrActionSummary(row.kind, summaryHead(row.summary))) /* HRAPI-10 ▸ งานของตัวพนักงานเอง: ไม่เก็บเหตุผล/ยอดเงิน ◂ */, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
+  await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: did(summaryHead(row.summary)), payload: row.payload }); // SEC S1.15 ◂
+  return why ? { ok: true, note, why } : { ok: true, note };
+}
+
+/**
+ * จองใบ/แผน: true = ได้ · false = มีคนจองไปก่อน · null = คำตอบของฐานหายและใบไม่ได้รออยู่แล้ว (หรืออ่านไม่ได้) ⇒ บอกว่ายังไม่ทราบสถานะ ไม่ลงมือ ·
+ *   อ่านแล้วยังรออยู่ = การจองไม่ถึงฐาน โยนต่อ (ผู้เรียกตอบว่ายังไม่ได้ทำ กดใบเดิมใหม่ได้)
+ */
+export async function claimOnce(take: () => Promise<boolean>, read: () => Promise<{ status: string } | null>): Promise<boolean | null> {
+  try {
+    return await take();
+  } catch (e) {
+    const now = await read().catch(() => null);
+    if (now?.status === "PENDING") throw e;
+    return null;
+  }
+}
+export const CLAIM_UNSURE_NOTE = "ระบบสะดุดตอนรับคำยืนยัน ยังไม่ทราบสถานะของรายการนี้ — ตรวจที่รายการจริงก่อน อย่าเพิ่งสั่งใหม่";
+
+/**
+ * เหตุล้มละเอียดอาจมีเบอร์/ชื่อของลูกค้า ⇒ เฉพาะคนที่ยืนยันงานชนิดนี้ได้ — ตัวตรวจชุดเดียวกับหน้าอ่านเต็มของกล่องรออนุมัติ (inbox.ts `proposalApprovable`) ·
+ *   ไม่ดูระดับต่อระบบของร้าน (เรื่องของร้าน ไม่ใช่ของคน) · ตรวจไม่ได้ = ไม่ให้
+ */
+export async function canReadFailure(tenantId: string, m: MembershipCtx, userId: string | null, p: { id: string; kind: string; conversationId: string; payload: unknown }): Promise<boolean> {
+  try {
+    const { actorCanConfirmKind } = await import("./tool-access");
+    if (!actorCanConfirmKind({ kind: "member", tenantId, userId: userId ?? "", membership: m }, p.kind)) return false;
+    if (!(await secApprovalGate(tenantId, m, p, userId)).ok) return false;
+    if (isHrOpKind(p.kind)) return await hrOpCanConfirm({ tenantId, proposalId: p.id, userId, role: m.role }, p.kind, p.payload);
+    if (p.kind === "hr_draft_roster" || p.kind === "hr_flag_pattern") return await (await import("@/lib/modules/hr/ai")).hrAiCanConfirm(m, tenantId, p.kind, p.payload, userId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** ผลของใบที่ไม่ได้รออยู่แล้ว (null = ยังรออยู่) — ทุกทางที่กดซ้ำใช้ตัวนี้ (หลังด่านมองเห็น) · คำเตือนไม่ทราบผลให้ทุกคนที่เห็นห้อง เหตุล้มละเอียดตาม `canReadFailure` */
+export async function endedProposalNote(tenantId: string, m: MembershipCtx, userId: string | null, row: { id: string; kind: string; conversationId: string; payload: unknown; status: string; resultNote: string | null }): Promise<string | null> {
+  const hide = row.status === "FAILED" && !isUnknownNote(row.resultNote) && !(await canReadFailure(tenantId, m, userId, row));
+  return endedNoteOf(row.status, hide ? null : row.resultNote);
+}
+
+/** ข้อความที่ระบบเขียนเอง (ขึ้นต้นด้วยคำไทย และไม่ใช่ error ของฐาน) — นอกนั้น = ข้อความดิบ ห้ามแสดง */
+const ownWords = (e: unknown): string => (e instanceof Error && !e.name.startsWith("Prisma") && isOwnText(e.message) ? e.message : "");
+/** ข้อความของงานที่ล้ม · บิลขาย: หลังเรียกระบบขายแล้วทุกเหตุเป็นภาษาไทย (dispatch) ⇒ ข้อความดิบ = สะดุดก่อนเปิดบิล */
+export const failNote = (kind: string, e: unknown): string => {
+  if (kind !== "pos_create_sale") return (e instanceof Error && e.message) || "ทำรายการไม่สำเร็จ";
+  return cutText(ownWords(e) || "ระบบสะดุดก่อนเปิดบิล จึงยังไม่ได้เปิดบิล — สั่งใหม่อีกครั้งได้", 300);
+};
+
+/** เขียนผลของใบที่จองแล้ว (เฉพาะใบที่ยังไม่มีผล — ตัวเก็บตกปิดไปก่อน = ไม่ทับ) — ฐานสะดุด = ลองอีกครั้ง · ยังไม่ได้ = log แล้วปล่อยผ่าน (ใบเป็น EXECUTED ตั้งแต่ตอนจอง ⇒ กดซ้ำไม่ได้ · ใบขายมีตัวเก็บตกรายชั่วโมง) */
+async function saveOutcome(ctx: Ctx, id: string, kind: string, data: { resultNote: string; status?: "FAILED"; executedAt?: null }): Promise<void> {
+  const write = () => tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "EXECUTED", resultNote: null }, data });
+  try {
+    await write().catch(write);
+  } catch (e) {
+    await logOps("WARN", "ai", `เขียนผลของข้อเสนอไม่ได้ (${kind} · ${data.status ?? "สำเร็จ"})`, { tenantId: ctx.tenantId, detail: `${id} ${String(e).slice(0, 300)}` }).catch(() => {});
   }
 }
 
@@ -611,43 +694,78 @@ export async function executeProposalBatch(
   const items: BatchItemResult[] = [];
   // ACC T7c ▸ ใบที่ "ไม่สำเร็จ" ในชุดนี้ (ยืนยันแล้วล้ม · ต้องรับทราบคำเตือน · ถูกปฏิเสธ/หมดอายุ/ล้มมาก่อน) — ใบที่ขึ้นกับใบเหล่านี้ไม่ถูกรัน ◂
   const notDone = new Set<number>();
+  // ใบที่จองแล้วไม่มีบันทึกผล / ล้มแบบไม่ทราบผล = ยังไม่รู้ว่าเกิดหรือไม่ ⇒ ไม่นับว่าทำแล้ว และไม่ทำใบที่ขึ้นกับมัน
+  const unknown = new Set<number>();
+  const isUnknown = (r: { status: string; resultNote: string | null }) => (r.status === "EXECUTED" && r.resultNote === null) || (r.status === "FAILED" && isUnknownNote(r.resultNote));
   const byIndex = new Map<number, string>();
   for (const r of rows) {
     const f = fenceOf(r.payload)?.batch;
     const index = f?.index ?? 0;
+    const landed = r.status === "EXECUTED" && r.resultNote !== null;
+    if (isUnknown(r)) unknown.add(index);
     if (!sight.get(r.id)) {
       byIndex.set(index, "รายการที่คุณไม่มีสิทธิ์ดู");
-      if (r.status !== "EXECUTED") notDone.add(index);
+      if (!landed) notDone.add(index);
       continue;
     }
     byIndex.set(index, summaryHead(r.summary));
     if (r.status !== "PENDING") {
-      if (r.status !== "EXECUTED") notDone.add(index);
-      items.push({ id: r.id, index, summary: r.summary, ok: r.status === "EXECUTED", note: r.status === "EXECUTED" ? "ทำไปแล้ว" : "ปิดไปแล้ว", skipped: true });
+      if (!landed) notDone.add(index);
+      items.push({ id: r.id, index, summary: r.summary, ok: landed, note: landed ? "ทำไปแล้ว" : ((isUnknown(r) && endedNoteOf(r.status, r.resultNote)) || "ปิดไปแล้ว"), skipped: true });
       continue;
     }
     const deps = batchDependenciesOf(r.kind, r.payload, index);
     const blockedBy = deps.filter((d) => notDone.has(d)).sort((a, b) => a - b);
     if (blockedBy.length > 0) {
       notDone.add(index);
-      const why = `ไม่ได้ทำ — ขึ้นกับรายการที่ ${blockedBy.join(", ")} ซึ่งยังไม่สำเร็จ (${blockedBy.map((b) => byIndex.get(b) ?? `รายการ ${b}`).join(" · ").slice(0, 200)}) · แก้รายการนั้นก่อนแล้วยืนยันใหม่ (ใบนี้ยังรอยืนยัน)`;
+      const why = blockedNote(blockedBy, unknown, byIndex, isPeriodLock(r.kind, r.payload));
       items.push({ id: r.id, index, summary: r.summary, ok: false, note: why, skipped: true, dependencySkipped: true, blockedBy });
       continue;
     }
     const res = await executeProposal(m, ctx, r.id, { confirm2x: opts?.confirm2x === true, userId: opts?.userId ?? null, ackCodes: opts?.ackCodes?.[r.id] });
-    if (!res.ok) notDone.add(index);
+    if (!res.ok) {
+      // ใบที่เพิ่งกดแล้วไม่ทราบผล (รวมแพ้การจอง/คำตอบหาย) ตัดสินจากแถวจริง · อ่านไม่ได้ = ถือว่าไม่ทราบผลไว้ก่อน
+      const now = await tenantDb(ctx).aiProposal.findFirst({ where: { id: r.id }, select: { status: true, resultNote: true } }).catch(() => null);
+      if (now?.status === "EXECUTED" && now.resultNote !== null) { // อีกคนทำเสร็จไปก่อนพอดี = ทำไปแล้ว ใบที่ขึ้นกับมันทำต่อได้
+        items.push({ id: r.id, index, summary: r.summary, ok: true, note: "ทำไปแล้ว", skipped: true });
+        continue;
+      }
+      notDone.add(index);
+      if (!now || isUnknown(now)) unknown.add(index);
+    }
     items.push({ id: r.id, index, summary: r.summary, ok: res.ok, note: res.note, ...(res.needsAck ? { needsAck: true } : {}) });
   }
   const done = items.filter((i) => i.ok && !i.skipped).length;
-  const failed = items.filter((i) => !i.ok && !i.skipped).length;
+  const isUnsure = (i: BatchItemResult) => !i.ok && !i.dependencySkipped && unknown.has(i.index);
+  const failed = items.filter((i) => !i.ok && !i.skipped && !isUnsure(i)).length;
   const depSkipped = items.filter((i) => i.dependencySkipped).length;
-  const skipped = items.filter((i) => i.skipped && !i.dependencySkipped).length;
+  const unsure = items.filter(isUnsure).length;
+  const skipped = items.filter((i) => i.skipped && !i.dependencySkipped && !isUnsure(i)).length;
   return {
-    ok: failed === 0 && depSkipped === 0,
-    note: `ทำแล้ว ${done} รายการ${failed ? ` · ไม่สำเร็จ ${failed}` : ""}${depSkipped ? ` · ไม่ได้ทำ ${depSkipped} (ขึ้นกับรายการที่ไม่สำเร็จ)` : ""}${skipped ? ` · ข้าม ${skipped} (ทำ/ปิดไปก่อนแล้ว)` : ""}`,
+    ok: failed === 0 && depSkipped === 0 && unsure === 0,
+    note: `ทำแล้ว ${done} รายการ${failed ? ` · ไม่สำเร็จ ${failed}` : ""}${depSkipped ? ` · ไม่ได้ทำ ${depSkipped} (ขึ้นกับรายการที่ไม่สำเร็จ)` : ""}${unsure ? ` · ยังไม่ทราบผล ${unsure} (ตรวจที่รายการจริงก่อน อย่าเพิ่งสั่งใหม่)` : ""}${skipped ? ` · ข้าม ${skipped} (ทำ/ปิดไปก่อนแล้ว)` : ""}`,
     items,
   };
 }
+
+/**
+ * ทำไมใบนี้ถูกกัน และต้องทำอะไรต่อ · ทุกใบที่กันอยู่ไม่ทราบผล = กดทั้งชุดใหม่ก็ถูกกันอีก ⇒ ตรวจของจริงแล้วกดใบนี้เดี่ยว ๆ ·
+ *   มีใบที่รู้แน่ว่ายังไม่ได้ทำปนอยู่ = ห้ามชวนกดใบนี้ (งวดจะปิดโดยขาดใบนั้น)
+ */
+function blockedNote(blockedBy: number[], unknown: ReadonlySet<number>, names: ReadonlyMap<number, string>, lock: boolean): string {
+  const blind = blockedBy.filter((b) => unknown.has(b)), todo = blockedBy.filter((b) => !unknown.has(b));
+  const no = (xs: number[]) => `รายการที่ ${xs.join(", ")}`;
+  const called = (xs: number[]) => `(${xs.map((b) => names.get(b) ?? `รายการ ${b}`).join(" · ").slice(0, 200)})`;
+  const sure = "เมื่อแน่ใจว่าทุกรายการก่อนหน้าลงครบแล้วเท่านั้น";
+  const body =
+    blind.length && todo.length
+      ? `${no(blind)} ยังไม่ทราบผล ${called(blind)} ให้ตรวจที่รายการจริง · ${no(todo)} ยังไม่ได้ทำ ${called(todo)} ให้ทำก่อน · ${lock ? `ยืนยันใบนี้${sure}` : "อย่าเพิ่งยืนยันใบนี้"}`
+      : blind.length
+        ? `${no(blind)} ซึ่งยังไม่ทราบผล ${called(blind)} · ตรวจผลของใบก่อนหน้าที่รายการจริง แล้วกดยืนยันใบนี้ทีละใบ${lock ? ` ${sure}` : ""}`
+        : `${no(todo)} ซึ่งยังไม่สำเร็จ ${called(todo)} · แก้รายการนั้นก่อนแล้วยืนยันใหม่${lock ? ` ${sure}` : ""}`;
+  return `ไม่ได้ทำ — ขึ้นกับ${body} (ใบนี้ยังรอยืนยัน)`;
+}
+const isPeriodLock = (kind: string, payload: unknown): boolean => kind === "account.periods.close" || fenceOf(payload)?.irreversible?.category === "PERIOD";
 
 /**
  * ACC T7c ▸ ใบนี้ขึ้นกับใบไหนในชุด (ลำดับ 1..n):
@@ -657,8 +775,7 @@ export async function executeProposalBatch(
 export function batchDependenciesOf(kind: string, payload: unknown, index: number): number[] {
   const f = fenceOf(payload);
   const declared = Array.isArray(f?.batch?.dependsOn) ? f!.batch!.dependsOn!.filter((n) => Number.isInteger(n) && n > 0 && n < index) : [];
-  const isPeriodLock = kind === "account.periods.close" || f?.irreversible?.category === "PERIOD";
-  if (isPeriodLock) return Array.from({ length: Math.max(0, index - 1) }, (_, i) => i + 1);
+  if (isPeriodLock(kind, payload)) return Array.from({ length: Math.max(0, index - 1) }, (_, i) => i + 1);
   return [...new Set(declared)];
 }
 
@@ -686,6 +803,8 @@ export async function runKind(
   userId?: string | null,
   /** SEC S1.8 R-S1.8g — สรุปของขั้นนี้ (ลงบันทึกการกระทำแทนชื่อแผน) */
   summary?: string | null,
+  /** AIGAP2 ▸ ช่องรับรหัสของที่ขั้นนี้สร้าง (ส่งให้ขั้นถัดไปของแผน) ◂ */
+  made?: { enrollmentId?: string },
 ): Promise<string> {
   const access = KIND_ACCESS[kind];
   if (!access) throw new Error("ไม่รู้จักประเภทงานนี้");
@@ -705,11 +824,12 @@ export async function runKind(
   const out: DispatchOut = {};
   const before = await secSnapshotBefore(tenantId, kind, payload);
   const note = await dispatch(tenantId, refId ?? `run-${kind}-${Date.now()}`, kind, payload, m, userId ?? null, out);
+  if (made) made.enrollmentId = out.enrollmentId; // AIGAP2 ◂
   const planId = typeof refId === "string" ? (/^plan-([^-]+)-\d+$/.exec(refId)?.[1] ?? null) : null;
   if (planId) {
     const plan = await tenantDb({ tenantId }).aiPlan.findFirst({ where: { id: planId }, select: { conversationId: true, title: true } }).catch(() => null);
     const stepSummary = typeof summary === "string" && summary.trim() ? summary.trim() : null; // R-S1.8g ◂
-    await secRecordAction({ tenantId, conversationId: plan?.conversationId ?? null, kind, summary: stepSummary ?? plan?.title ?? kind, approverId: userId ?? null, planId, payload, out, before });
+    await secRecordAction({ tenantId, conversationId: plan?.conversationId ?? null, kind, summary: `${out.awaitingApproval ? "ส่งขออนุมัติ (ยังไม่มีผล): " : ""}${stepSummary ?? plan?.title ?? kind}`, approverId: userId ?? null, planId, payload, out, before });
   }
   return note;
 }
@@ -931,7 +1051,7 @@ async function dispatch(
       email: p.email ? String(p.email).trim() : undefined,
       source: "STAFF",
     });
-    const who = c.name ?? (String(p.name ?? "").trim() || "ลูกค้า");
+    const who = maskName(c.name ?? (String(p.name ?? "").trim() || "ลูกค้า"));
     return `สมัครสมาชิกให้ "${who}" เรียบร้อยแล้ว${c.memberCode ? ` (รหัสสมาชิก ${c.memberCode})` : ""}`;
   }
 
@@ -1100,13 +1220,9 @@ async function dispatch(
     const p = payload as PosCreateSalePayload;
     const system = await resolveSystem(tenantId, "POS");
     if (!system) throw new Error("ยังไม่ได้เปิดระบบขายหน้าร้าน (POS)");
-    // resolve unit ที่ผูก POS ได้ (ทุก type) — หน่วยเดียวใช้เลย · หลายหน่วยไม่ระบุ = throw ไทย + รายชื่อ
-    const unit = await resolveUnit(tenantId, { unitName: p.unitName, label: "จุดขาย" });
-    const lines = (Array.isArray(p.lines) ? p.lines : []).map((l) => ({
-      name: String(l?.name ?? "").trim() || "รายการ",
-      qty: Math.round(Number(l?.qty)),
-      unitPriceSatang: Math.round(Number(l?.unitPriceSatang)),
-    }));
+    // resolve unit ที่ผูก POS ได้ (ทุก type) — หน่วยเดียวใช้เลย · หลายหน่วยไม่ระบุ = throw ไทย + รายชื่อ (เฉพาะที่คนกดเข้าได้ · AIGAP2)
+    const unit = await confirmerUnit(tenantId, m, kind, payload);
+    const lines = saleLinesOf(p.lines);
     if (lines.length === 0) throw new Error("ไม่มีรายการสินค้าในบิล");
     for (const l of lines) {
       if (!Number.isFinite(l.qty) || l.qty <= 0) throw new Error(`จำนวนของ "${l.name}" ต้องมากกว่า 0`);
@@ -1115,32 +1231,48 @@ async function dispatch(
     // POS P3.9 ▸ R3 มติ 9: ผู้กดยืนยันต้องใช้สาขานี้ได้ + สาขาผูกระบบ POS นี้ · บรรทัดที่ไม่ตรงชื่อ+ราคาแคตตาล็อก = ราคาเอง ⇒ ต้องมี pos.sale.priceOverride ◂
     if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะเปิดบิลได้");
     await assertLegacySaleAllowed({ tenantId, systemId: system.id, unitId: unit.id }, m, lines);
-    const grand = lines.reduce((s, l) => s + l.unitPriceSatang * l.qty, 0);
     let payType: PosPayType = "CASH";
     if (p.payType === "TRANSFER") payType = "TRANSFER";
     else if (p.payType === "PROMPTPAY") payType = "PROMPTPAY";
     // SEC S3a.1-R2 ▸ R-Z42 (F2): ผูกสมาชิก (ตรวจซ้ำตอนลงมือว่าเป็นสมาชิกของร้านนี้) ⇒ สะพานสมาชิกคิดแต้มตามอัตราร้านเมื่อบิล PAID ◂
     const wantMember = typeof p.memberId === "string" ? p.memberId.trim() : "";
-    const member = wantMember ? await prisma.customer.findFirst({ where: { id: wantMember, tenantId }, select: { id: true, name: true } }) : null;
-    if (wantMember && !member) throw new Error("ไม่พบสมาชิกที่จะผูกกับบิลนี้ในร้าน — สั่งใหม่โดยค้นสมาชิกอีกครั้ง");
-    await posSvc.createSale({
-      tenantId,
-      unitId: unit.id,
-      systemId: system.id,
-      sourceModule: "AI",
-      sourceId: proposalId,
-      idempotencyKey: `ai-${proposalId}`, // execute ซ้ำ = กันโดยธรรมชาติ
-      lines,
-      payMethods: [{ type: payType, amountSatang: grand }],
-      ...(member ? { memberId: member.id } : {}),
-    });
-    const baht = (grand / 100).toLocaleString("th-TH");
-    return `เปิดบิลขาย ${baht} บาท ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${member.name?.trim() || "สมาชิก"} (แต้มคิดตามอัตราของร้าน)` : ""}`;
+    const member = wantMember ? await saleMemberRow(tenantId, wantMember) : null;
+    const unusable = wantMember ? await saleMemberProblem(tenantId, unit.id, member) : null; // AIGAP2 ▸ ถูกรวม/ปิด/พักใช้/คนละระบบสมาชิก = ไม่เปิดบิล (กติกาหน้าขาย) ◂
+    if (unusable) throw new Error(saleMemberRedo(unusable));
+    // FOLLOW2 ▸ createSale หักส่วนลดตามระดับของสมาชิกเอง ⇒ แถวชำระต้องเป็นยอดสุทธิ และต้องเท่ากับที่การ์ดแสดง ◂
+    const total = await saleTotal(tenantId, unit.id, member?.id ?? null, lines);
+    const changed = member ? saleTotalProblem(p, total) : null;
+    if (changed) throw new Error(changed);
+    // สะพานสมาชิกให้แต้มเฉพาะสาขาที่เชื่อมระบบแต้ม (member-bridges.ts earnForSale) · 🔴 อ่านก่อนเปิดบิล: หลัง createSale เงินลงแล้ว อะไรที่โยนตรงนั้นทำให้ใบเป็น FAILED แล้วคนสั่งซ้ำได้บิลที่สอง
+    const points = member ? ((await systemForUnit(tenantId, unit.id, "POINT")) ? "แต้มคิดตามอัตราของร้าน" : "สาขานี้ไม่ได้เชื่อมระบบแต้ม บิลนี้จึงไม่ได้แต้ม") : "";
+    try {
+      await posSvc.createSale({
+        tenantId,
+        unitId: unit.id,
+        systemId: system.id,
+        sourceModule: "AI",
+        sourceId: proposalId,
+        idempotencyKey: aiSaleKey(proposalId), // execute ซ้ำ = กันโดยธรรมชาติ
+        lines,
+        payMethods: [{ type: payType, amountSatang: total.netSatang }],
+        ...(member ? { memberId: member.id } : {}),
+      });
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith("PAYMENT_MISMATCH")) throw new Error(SALE_TOTAL_MOVED);
+      if (e instanceof posSvc.PosSaleError || ownWords(e)) throw e; // ระบบขายปฏิเสธเอง = ไม่มีบิลจากใบนี้ (รวมคีย์ชน)
+      // FOLLOW2 ▸ นอกนั้น (การเชื่อมต่อขาดตอนรอผล COMMIT ฯลฯ) บิลอาจลงแล้ว: ค้นด้วยคีย์ของใบ · สำเร็จเฉพาะบิลของใบนี้ที่ยอดตรง ·
+      //   ไม่พบก็ยังสรุปไม่ได้ (ฐานอาจกำลัง COMMIT) = ไม่ทราบผล ให้คนดูบิลจริงก่อนสั่งใหม่ ◂
+      const sale = await aiSaleByKey(tenantId, proposalId);
+      if (sale?.status !== "PAID" || !isOwnSale(sale, proposalId, total.netSatang)) throw new SaleUnknown(total.netSatang, unit.name);
+    }
+    const baht = (satang: number) => (satang / 100).toLocaleString("th-TH");
+    const off = total.discountSatang > 0 ? ` (ยอดเต็ม ${baht(total.grossSatang)} ส่วนลดสมาชิก ${baht(total.discountSatang)})` : "";
+    return `เปิดบิลขาย ${baht(total.netSatang)} บาท${off} ที่ "${unit.name}" เรียบร้อยแล้ว${member ? ` · ผูกสมาชิก ${maskName(member.name?.trim() || "สมาชิก")} (${points})` : ""}`;
   }
 
   if (kind === "booking_create_appointment") {
     const p = payload as BookingCreateApptPayload;
-    const unit = await confirmerUnit(tenantId, m, kind, p.unitName); // AIGAP ก16 ◂
+    const unit = await confirmerUnit(tenantId, m, kind, payload); // AIGAP ก16 ◂
     const wantSvc = String(p.serviceName ?? "").trim();
     const services = await prisma.bookingService.findMany({
       where: { tenantId, unitId: unit.id, active: true },
@@ -1174,12 +1306,12 @@ async function dispatch(
     });
     if (!res.ok) throw new Error(res.reason);
     if (out) out.entity = { type: "booking.appointment", id: res.id, unitId: unit.id }; // SEC S1.8 ◂
-    return `จองนัด "${service.name}" ให้ ${String(p.customerName ?? "").trim() || "ลูกค้า"} กับ ${staff.name} ที่ "${unit.name}" เรียบร้อยแล้ว`;
+    return `จองนัด "${service.name}" ให้ ${maskName(String(p.customerName ?? "").trim() || "ลูกค้า")} กับ ${staff.name} ที่ "${unit.name}" เรียบร้อยแล้ว`;
   }
 
   if (kind === "hotel_create_reservation") {
     const p = payload as HotelCreateReservationPayload;
-    const unit = await resolveUnit(tenantId, { type: "HOTEL", unitName: p.unitName, label: "โรงแรม/ที่พัก" });
+    const unit = await confirmerUnit(tenantId, m, kind, payload); // AIGAP2 ◂
     const wantRt = String(p.roomTypeName ?? "").trim();
     const roomTypes = await prisma.hotelRoomType.findMany({
       where: { tenantId, unitId: unit.id, active: true },
@@ -1209,12 +1341,12 @@ async function dispatch(
       source: "PHONE", // SVC H.3 ▸ ผู้ช่วย AI จองแทนลูกค้า (หน้าเคาน์เตอร์/โทร) ◂
     });
     if (!res.ok) throw new Error(res.reason);
-    return `จองห้อง "${rt.name}" ให้ ${String(p.guestName ?? "").trim() || "ผู้เข้าพัก"} เรียบร้อยแล้ว (รหัสจอง ${res.code})`;
+    return `จองห้อง "${rt.name}" ให้ ${maskName(String(p.guestName ?? "").trim() || "ผู้เข้าพัก")} เรียบร้อยแล้ว (รหัสจอง ${res.code})`;
   }
 
   if (kind === "queue_issue_ticket") {
     const p = payload as QueueIssueTicketPayload;
-    const unit = await confirmerUnit(tenantId, m, kind, p.unitName); // AIGAP ก16 ◂
+    const unit = await confirmerUnit(tenantId, m, kind, payload); // AIGAP ก16 ◂
     const wantType = String(p.typeName ?? "").trim();
     const types = await prisma.queueType.findMany({
       where: { tenantId, unitId: unit.id, status: "ACTIVE" },
@@ -1236,19 +1368,14 @@ async function dispatch(
       actorType: "STAFF",
     });
     if (!res.ok) throw new Error(res.reason);
-    return `ออกบัตรคิว ${res.ticket.number} (${qType.name})${customerName ? ` ให้ ${customerName}` : ""} ที่ "${unit.name}" เรียบร้อยแล้ว`;
+    return `ออกบัตรคิว ${res.ticket.number} (${qType.name})${customerName ? ` ให้ ${maskName(customerName)}` : ""} ที่ "${unit.name}" เรียบร้อยแล้ว`;
   }
 
   if (kind === "shop_confirm_order") {
     const p = payload as ShopConfirmOrderPayload;
     const code = String(p.orderCode ?? "").trim();
-    if (!code) throw new Error("ต้องระบุรหัสออเดอร์");
-    // หาออเดอร์จาก code ทุก unit ของ tenant (code รันต่อ unit) — mutate จริงผ่าน shopSvc.confirmOrderPaid
-    const order = await prisma.shopOrder.findFirst({
-      where: { tenantId, code },
-      select: { id: true, unitId: true, status: true },
-    });
-    if (!order) throw new Error(`ไม่พบออเดอร์รหัส ${code}`);
+    // หาออเดอร์จาก code ในสาขาที่คนกดทำได้ (code รันต่อ unit · AIGAP2) — mutate จริงผ่าน shopSvc.confirmOrderPaid
+    const order = await confirmerRow(tenantId, m, kind, payload);
     if (order.status !== "PENDING_PAYMENT") throw new Error(`ออเดอร์ ${code} ไม่ได้อยู่ในสถานะรอชำระ (สถานะปัจจุบัน: ${order.status})`);
     const res = await shopSvc.confirmOrderPaid({ tenantId, unitId: order.unitId }, order.id);
     if (!res.ok) throw new Error(`ยืนยันรับเงินออเดอร์ ${code} ไม่สำเร็จ`);
@@ -1258,13 +1385,8 @@ async function dispatch(
   if (kind === "shop_refund_order") {
     const p = payload as ShopRefundOrderPayload;
     const code = String(p.orderCode ?? "").trim();
-    if (!code) throw new Error("ต้องระบุรหัสออเดอร์");
-    // หาออเดอร์จาก code ทุก unit ของ tenant (code รันต่อ unit) — mutate จริงผ่าน shopSvc.refundOrder
-    const order = await prisma.shopOrder.findFirst({
-      where: { tenantId, code },
-      select: { id: true, unitId: true, status: true },
-    });
-    if (!order) throw new Error(`ไม่พบออเดอร์รหัส ${code}`);
+    // หาออเดอร์จาก code ในสาขาที่คนกดทำได้ (code รันต่อ unit · AIGAP2) — mutate จริงผ่าน shopSvc.refundOrder
+    const order = await confirmerRow(tenantId, m, kind, payload);
     if (order.status !== "PAID") throw new Error(`คืนเงินออเดอร์ ${code} ไม่ได้ (สถานะปัจจุบัน: ${order.status})`);
     const res = await shopSvc.refundOrder({ tenantId, unitId: order.unitId }, order.id);
     if (!res.ok) throw new Error(res.reason ?? `คืนเงินออเดอร์ ${code} ไม่สำเร็จ`);
@@ -1277,11 +1399,7 @@ async function dispatch(
     const p = payload as CancelAppointmentPayload;
     const appointmentId = String(p.appointmentId ?? "").trim();
     if (!appointmentId) throw new Error("ต้องระบุรหัสนัดหมายที่จะยกเลิก");
-    const appt = await prisma.appointment.findFirst({
-      where: { tenantId, id: appointmentId },
-      select: { unitId: true },
-    });
-    if (!appt) throw new Error("ไม่พบนัดหมายนี้");
+    const appt = await confirmerRow(tenantId, m, kind, payload); // AIGAP2 ◂
     // POS P5.1 ▸ RC F11 (CD-P51-O10b): ถูกปฏิเสธ (เช่น บิลริบมัดจำยกเลิกไม่ได้) = โยนข้อความของ service — ไม่รายงานว่ายกเลิกแล้ว ◂
     const st = await bookingSvc.setAppointmentStatus(tenantId, appt.unitId, appointmentId, "CANCELLED", { actorUserId: userId ?? null });
     if (st.ok === false) throw new Error(st.reason);
@@ -1292,11 +1410,7 @@ async function dispatch(
     const p = payload as CancelReservationPayload;
     const reservationId = String(p.reservationId ?? "").trim();
     if (!reservationId) throw new Error("ต้องระบุรหัสการจองที่จะยกเลิก");
-    const rsv = await prisma.hotelReservation.findFirst({
-      where: { tenantId, id: reservationId },
-      select: { unitId: true },
-    });
-    if (!rsv) throw new Error("ไม่พบการจองนี้");
+    const rsv = await confirmerRow(tenantId, m, kind, payload); // AIGAP2 ◂
     const res = await hotelSvc.cancelReservation(
       tenantId,
       rsv.unitId,
@@ -1345,7 +1459,7 @@ async function dispatch(
         source: "AI",
       },
     );
-    return `บันทึกลูกค้ามุ่งหวัง "${name}" เข้าระบบ CRM เรียบร้อยแล้ว`;
+    return `บันทึกลูกค้ามุ่งหวัง "${maskName(name)}" เข้าระบบ CRM เรียบร้อยแล้ว`;
   }
 
   if (kind === "kb_create_article" || kind === "kb.save") { // SEC S3a.1-S2 ▸ R-Z22: kb.save (ห้องเลขา) ใช้ทางเดียวกัน ◂
@@ -1364,67 +1478,28 @@ async function dispatch(
 
   if (kind === "school_enroll") {
     const p = payload as SchoolEnrollPayload;
-    const unit = await resolveUnit(tenantId, { type: "SCHOOL", unitName: p.unitName, label: "โรงเรียน/สถาบัน" });
-    const wantCourse = String(p.courseName ?? "").trim();
-    const courses = await prisma.schoolCourse.findMany({
-      where: { tenantId, unitId: unit.id, active: true },
-      select: { id: true, name: true },
-      orderBy: { createdAt: "asc" },
-    });
-    const course = courses.find((c) => c.name.includes(wantCourse)) ?? (wantCourse ? undefined : courses[0]);
-    if (!course) {
-      const list = courses.map((c) => c.name).join(", ") || "ยังไม่มีคอร์ส";
-      throw new Error(`ไม่พบคอร์ส "${wantCourse}" — คอร์สที่มี: ${list}`);
-    }
-    // class: ชื่อบางส่วน (className) หรือรอบแรกถ้าไม่ระบุ
-    const classes = await prisma.schoolClass.findMany({
-      where: { tenantId, unitId: unit.id, courseId: course.id },
-      select: { id: true, name: true },
-      orderBy: { createdAt: "asc" },
-    });
-    const wantClass = String(p.className ?? "").trim();
-    const cls = wantClass ? classes.find((c) => c.name.includes(wantClass)) : classes[0];
-    if (!cls) {
-      throw new Error(wantClass ? `ไม่พบรอบเรียน "${wantClass}" ในคอร์ส ${course.name}` : `คอร์ส ${course.name} ยังไม่มีรอบเรียน`);
-    }
+    const unit = await confirmerUnit(tenantId, m, kind, payload); // AIGAP2 ◂
+    const { course, cls } = await enrollTarget(tenantId, unit.id, payload); // AIGAP2 ◂
     const studentName = String(p.studentName ?? "").trim();
-    await schoolSvc.enroll(
+    const made = await schoolSvc.enroll(
       { tenantId, unitId: unit.id },
       { classId: cls.id, studentName, studentPhone: String(p.studentPhone ?? "").trim() },
     );
-    return `สมัคร ${studentName || "นักเรียน"} เข้าคอร์ส "${course.name}" (${cls.name}) เรียบร้อยแล้ว`;
+    if (out) out.enrollmentId = made.id; // AIGAP2 ◂
+    return `สมัคร ${maskName(studentName || "นักเรียน")} เข้าคอร์ส "${course.name}" (${cls.name}) เรียบร้อยแล้ว`;
   }
 
   if (kind === "school_mark_paid") {
-    const p = payload as SchoolMarkPaidPayload;
-    const phone = String(p.studentPhone ?? "").trim();
-    const name = String(p.studentName ?? "").trim();
-    if (!phone && !name) throw new Error("ต้องระบุชื่อหรือเบอร์นักเรียน");
-    // เบอร์ก่อน ชื่อรอง · ENROLLED ล่าสุดก่อน
-    const rows = await prisma.schoolEnrollment.findMany({
-      where: {
-        tenantId,
-        status: "ENROLLED",
-        ...(phone ? { studentPhone: { contains: phone } } : { studentName: { contains: name } }),
-      },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, unitId: true, studentName: true, studentPhone: true },
-    });
-    if (rows.length === 0) throw new Error(`ไม่พบการสมัครที่รอชำระของ ${phone || name}`);
-    const distinct = new Set(rows.map((r) => `${r.studentName}|${r.studentPhone}`));
-    if (distinct.size > 1) {
-      const who = [...distinct].map((d) => d.split("|")[0]).join(", ");
-      throw new Error(`มีนักเรียนหลายคนที่ตรง กรุณาระบุเบอร์ให้ชัด — ${who}`);
-    }
-    const target = rows[0];
+    // แถวที่ตรึงไว้ตอนเสนอ (ใบเก่า: จากชื่อ/เบอร์) · เฉพาะสาขาที่คนกดรับเงินได้ · ตรงมากกว่าหนึ่งแถว = ไม่เลือกเอง (AIGAP2)
+    const target = await confirmerRow(tenantId, m, kind, payload);
     const res = await schoolSvc.markPaid({ tenantId, unitId: target.unitId }, target.id);
     if (!res.ok) throw new Error("รับชำระไม่สำเร็จ — อาจชำระไปแล้วหรือถูกยกเลิก");
-    return `รับชำระค่าเรียนของ ${target.studentName} เรียบร้อยแล้ว`;
+    return `รับชำระค่าเรียนของ ${maskName(target.studentName)} เรียบร้อยแล้ว`;
   }
 
   if (kind === "clinic_create_patient") {
     const p = payload as ClinicCreatePatientPayload;
-    const unit = await resolveUnit(tenantId, { type: "CLINIC", unitName: p.unitName, label: "คลินิก" });
+    const unit = await confirmerUnit(tenantId, m, kind, payload); // AIGAP2 ◂
     const name = String(p.name ?? "").trim();
     await clinicSvc.createPatient(
       { tenantId, unitId: unit.id },
@@ -1434,12 +1509,12 @@ async function dispatch(
         allergies: p.allergies ? String(p.allergies).trim() : null,
       },
     );
-    return `เพิ่มผู้ป่วย "${name}" เข้าคลินิกเรียบร้อยแล้ว`;
+    return `เพิ่มผู้ป่วย "${maskName(name)}" เข้าคลินิกเรียบร้อยแล้ว`;
   }
 
   if (kind === "rental_create_booking") {
     const p = payload as RentalCreateBookingPayload;
-    const unit = await resolveUnit(tenantId, { type: "RENTAL", unitName: p.unitName, label: "จุดให้เช่า" });
+    const unit = await confirmerUnit(tenantId, m, kind, payload); // AIGAP2 ◂
     const wantAsset = String(p.assetName ?? "").trim();
     const assets = await prisma.rentalAsset.findMany({
       where: { tenantId, unitId: unit.id, active: true },
@@ -1469,7 +1544,7 @@ async function dispatch(
       },
     );
     const baht = (res.quoteSatang / 100).toLocaleString("th-TH");
-    return `จองเช่า "${asset.name}" ให้ ${customerName || "ลูกค้า"} ${res.days} วัน (ประเมิน ${baht} บาท) เรียบร้อยแล้ว`;
+    return `จองเช่า "${asset.name}" ให้ ${maskName(customerName || "ลูกค้า")} ${res.days} วัน (ประเมิน ${baht} บาท) เรียบร้อยแล้ว`;
   }
 
   if (kind === "approval_decide") {
@@ -1550,30 +1625,9 @@ async function dispatch(
     // หา pointSystem ที่ผูก unit เดียวกัน (ระบบรางวัลต้องเชื่อมกับระบบแต้ม)
     const pointSystemId = await rewardSvc.resolvePointSystemId(tenantId, system.id);
     if (!pointSystemId) throw new Error("ระบบรางวัลนี้ยังไม่ได้เชื่อมกับระบบแต้ม — เชื่อมกิจการเดียวกันกับระบบแต้มก่อน");
-    // หา reward จากชื่อ (contains) ในระบบนี้ (active เท่านั้น)
-    const wantReward = String(p.rewardName ?? "").trim();
-    const rewards = (await rewardSvc.listRewards(tenantId, system.id, true)).filter((r) => r.active);
-    const reward =
-      rewards.find((r) => r.name.trim() === wantReward) ?? rewards.find((r) => r.name.includes(wantReward));
-    if (!reward) {
-      const list = rewards.map((r) => r.name).join(", ") || "ยังไม่มีรางวัล";
-      throw new Error(`ไม่พบรางวัล "${wantReward}" — รางวัลที่มี: ${list}`);
-    }
-    // หาสมาชิก: memberCode (แม่นสุด) → เบอร์ → ชื่อ (contains) จากสมาชิกที่ผูก unit เดียวกัน
-    const customers = await rewardSvc.listRewardCustomers(tenantId, system.id);
-    if (customers.length === 0) throw new Error("ยังไม่มีสมาชิกในกิจการที่เชื่อมกับระบบรางวัลนี้");
-    const memberCode = String(p.memberCode ?? "").trim().toUpperCase();
-    const phone = String(p.customerPhone ?? "").trim();
-    const name = String(p.customerName ?? "").trim();
-    let matched = memberCode ? customers.filter((c) => c.memberCode.toUpperCase() === memberCode) : [];
-    if (matched.length === 0 && phone) matched = customers.filter((c) => (c.phone ?? "").includes(phone));
-    if (matched.length === 0 && name) matched = customers.filter((c) => (c.name ?? "").includes(name));
-    if (matched.length === 0) throw new Error(`ไม่พบสมาชิก "${memberCode || phone || name}"`);
-    if (matched.length > 1) {
-      const who = matched.map((c) => `${c.name ?? "ไม่ระบุชื่อ"} (${c.memberCode})`).join(", ");
-      throw new Error(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${who}`);
-    }
-    const customer = matched[0];
+    // AIGAP2 ▸ รางวัลและสมาชิกที่ตรึงตอนเสนอ (rewardId · customerId) — ตัวเลือกเดียวกับการ์ด ◂
+    const reward = await rewardTarget(tenantId, system.id, payload);
+    const customer = await memberTarget(tenantId, kind, system.id, payload);
     const res = await rewardSvc.redeem({
       tenantId,
       rewardSystemId: system.id,
@@ -1582,7 +1636,7 @@ async function dispatch(
       customerId: customer.id,
     });
     if (!res.ok) throw new Error(res.reason);
-    return `แลกรางวัล "${reward.name}" ให้ ${customer.name ?? customer.memberCode} เรียบร้อยแล้ว — โค้ดรับของ ${res.code}`;
+    return `แลกรางวัล "${reward.name}" ให้ ${maskName(customer.name ?? customer.memberCode)} เรียบร้อยแล้ว — โค้ดรับของ ${res.code}`;
   }
 
   if (kind === "point_adjust") {
@@ -1591,63 +1645,30 @@ async function dispatch(
     if (!system) throw new Error("ยังไม่ได้เปิดระบบแต้ม");
     const delta = Math.round(Number(p.delta));
     if (!Number.isInteger(delta) || delta === 0) throw new Error("จำนวนแต้มต้องเป็นจำนวนเต็มที่ไม่เท่ากับ 0");
-    // หาสมาชิก: memberCode (แม่นสุด) → เบอร์ → ชื่อ (contains) จากสมาชิกที่ผูก unit เดียวกับระบบแต้ม
-    const customers = await pointSvc.listPointCustomers(tenantId, system.id);
-    if (customers.length === 0) throw new Error("ยังไม่มีสมาชิกในกิจการที่เชื่อมกับระบบแต้มนี้");
-    const memberCode = String(p.memberCode ?? "").trim().toUpperCase();
-    const phone = String(p.customerPhone ?? "").trim();
-    const name = String(p.customerName ?? "").trim();
-    let matched = memberCode ? customers.filter((c) => c.memberCode.toUpperCase() === memberCode) : [];
-    if (matched.length === 0 && phone) matched = customers.filter((c) => (c.phone ?? "").includes(phone));
-    if (matched.length === 0 && name) matched = customers.filter((c) => (c.name ?? "").includes(name));
-    if (matched.length === 0) throw new Error(`ไม่พบสมาชิก "${memberCode || phone || name}"`);
-    if (matched.length > 1) {
-      const who = matched.map((c) => `${c.name ?? "ไม่ระบุชื่อ"} (${c.memberCode})`).join(", ");
-      throw new Error(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${who}`);
-    }
-    const customer = matched[0];
-    // adjustPoints กันหักเกิน/เบิ้ล (idempotencyKey) เอง — โยน error ไทยถ้าแต้มไม่พอ
-    const res = await pointSvc.adjustPoints({
-      tenantId,
-      systemId: system.id,
+    const customer = await memberTarget(tenantId, kind, system.id, payload); // AIGAP2 ▸ customerId ที่ตรึงตอนเสนอ ◂
+    if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะปรับแต้มได้");
+    if (!userId && m.role !== "OWNER") throw new Error("ต้องรู้ตัวผู้กดยืนยันก่อนจึงจะปรับแต้มได้");
+    // AIGAP2 ▸ มติเจ้าของ 31 ธ.ค.: ผ่านเพดาน/สายอนุมัติเดียวกับหน้าเว็บ (เดิมเรียก adjustPoints ตรง = ข้ามทั้งสองอย่าง) · ผู้ขอ = คนกดยืนยัน ·
+    //   กันหักเกิน/เบิ้ลด้วย idempotencyKey ของใบ (คำขออนุมัติใช้คีย์เดียวกัน — อนุมัติแล้วยิงซ้ำก็ลงครั้งเดียว) ◂
+    const res = await adjustWithApproval({ tenantId, systemId: system.id, actorUserId: userId ?? null }, toMemberActor(userId ?? "", m), {
       customerId: customer.id,
       delta,
-      reason: p.reason ? String(p.reason).trim() : undefined,
-      idempotencyKey: `ai-${proposalId}`, // execute ซ้ำ = กันเบิ้ลโดยธรรมชาติ
+      reason: String(p.reason ?? "").trim() || NO_POINT_REASON,
+      idempotencyKey: `ai-${proposalId}`,
     });
-    const who = customer.name ?? customer.memberCode;
+    const who = maskName(customer.name ?? customer.memberCode);
     const verb = delta > 0 ? `แจก ${delta} แต้มให้` : `หัก ${Math.abs(delta)} แต้มจาก`;
+    if ("pending" in res) {
+      if (out) out.awaitingApproval = true;
+      return `ส่งคำขอ${verb} ${who} เข้าสายอนุมัติแล้ว — ยังไม่ได้ปรับแต้ม รอผู้มีอำนาจอนุมัติ (เกินเพดานที่ปรับเองได้) · ดูผลที่หน้า “อนุมัติ” ใบนี้ไม่เปลี่ยนตามผลอนุมัติ`;
+    }
     return `${verb} ${who} เรียบร้อยแล้ว — แต้มคงเหลือ ${res.balance} แต้ม`;
   }
 
   if (kind === "ticket_mark_paid") {
     const p = payload as TicketMarkPaidPayload;
-    const orderNo = String(p.orderNo ?? "").trim();
-    const eventName = String(p.eventName ?? "").trim();
-    const buyerName = String(p.buyerName ?? "").trim();
-    const buyerPhone = String(p.buyerPhone ?? "").trim();
-    if (!orderNo && !eventName && !buyerName && !buyerPhone) {
-      throw new Error("ต้องระบุเลขที่ออเดอร์ตั๋ว หรือชื่องาน/ผู้ซื้อ");
-    }
-    // หา TicketOrder ที่ยังรอชำระ (PENDING) — orderNo แม่นสุด · ไม่งั้นกรองด้วยชื่องาน/ผู้ซื้อ (contains)
-    const rows = await prisma.ticketOrder.findMany({
-      where: {
-        tenantId,
-        status: "PENDING",
-        ...(orderNo ? { orderNo: { contains: orderNo } } : {}),
-        ...(eventName ? { event: { name: { contains: eventName } } } : {}),
-        ...(buyerName ? { buyerName: { contains: buyerName } } : {}),
-        ...(buyerPhone ? { buyerPhone: { contains: buyerPhone } } : {}),
-      },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, unitId: true, orderNo: true, buyerName: true, totalSatang: true, event: { select: { name: true } } },
-    });
-    if (rows.length === 0) throw new Error("ไม่พบออเดอร์ตั๋วที่รอชำระตามที่ระบุ");
-    if (rows.length > 1) {
-      const list = rows.slice(0, 5).map((r) => `${r.orderNo} (${r.buyerName} · ${r.event.name})`).join(", ");
-      throw new Error(`มีหลายออเดอร์ที่ตรง กรุณาระบุเลขที่ออเดอร์ให้ชัด — ${list}`);
-    }
-    const order = rows[0];
+    // หา TicketOrder ที่ยังรอชำระในสาขาที่คนกดทำได้ · ตรงหลายใบ = ปฏิเสธ (AIGAP2)
+    const order = await confirmerRow(tenantId, m, kind, payload);
     // markPaid: PENDING→PAID + post เส้นเงินถ้าผูก POS (idempotent — PAID แล้วไม่ post ซ้ำ)
     await ticketSvc.markPaid({ tenantId, unitId: order.unitId }, order.id, p.payType ? { payType: p.payType } : {});
     const baht = (order.totalSatang / 100).toLocaleString("th-TH");
@@ -1656,35 +1677,8 @@ async function dispatch(
 
   if (kind === "restaurant_close_bill") {
     const p = payload as RestaurantCloseBillPayload;
-    const unit = await resolveUnit(tenantId, { type: "RESTAURANT", unitName: p.unitName, label: "ร้านอาหาร" });
-    // POS P2.14 ▸ LEG-3 มติ 1: สาขาที่ผูก POS ⇒ ผู้ช่วยปิดบิลทางเดิมไม่ได้ (POS_LINKED — ทางเดิมไม่มีล็อกโต๊ะ/แผนแยกบิลของ POS · ปิดบิลที่ POS › โต๊ะ) ·
-    //   ค้นไม่ได้ = ปฏิเสธ (fail-closed · ทางเงิน) · สาขาไม่ผูก POS = ทางเดิม
-    if (await (await import("@/lib/modules/pos/legacy-door")).posLinkedLegacyDoor(tenantId, unit.id, { write: true }))
-      throw new Error("POS_LINKED: สาขานี้ใช้ POS แล้ว — ปิดบิลโต๊ะที่ POS › โต๊ะ (ผู้ช่วยปิดบิลทางหน้าร้านอาหารเดิมไม่ได้)");
-    // ◂
-    const wantTable = String(p.tableName ?? "").trim();
-    if (!wantTable) throw new Error("ต้องระบุหมายเลข/ชื่อโต๊ะ");
-    // resolve โต๊ะจากชื่อ (contains) ในร้าน (active) → หา session ที่ยังเปิดอยู่ของโต๊ะนั้น
-    const tables = await prisma.restaurantTable.findMany({
-      where: { tenantId, unitId: unit.id, status: "ACTIVE" },
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    });
-    const matchedTables = tables.filter((t) => t.name.includes(wantTable));
-    if (matchedTables.length === 0) {
-      const list = tables.map((t) => t.name).join(", ") || "ยังไม่มีโต๊ะ";
-      throw new Error(`ไม่พบโต๊ะ "${wantTable}" — โต๊ะที่มี: ${list}`);
-    }
-    if (matchedTables.length > 1) {
-      throw new Error(`มีหลายโต๊ะที่ตรง กรุณาระบุให้ชัด — ${matchedTables.map((t) => t.name).join(", ")}`);
-    }
-    const table = matchedTables[0];
-    const session = await prisma.tableSession.findFirst({
-      where: { tenantId, unitId: unit.id, tableId: table.id, status: "OPEN" },
-      orderBy: { openedAt: "desc" },
-      select: { id: true },
-    });
-    if (!session) throw new Error(`โต๊ะ "${table.name}" ไม่มีบิลที่เปิดอยู่`);
+    const unit = await confirmerUnit(tenantId, m, kind, payload); // AIGAP2 ◂
+    const { table, session, itemIds } = await tableTarget(tenantId, unit.id, payload); // AIGAP2 ▸ สาขาผูก POS = ปฏิเสธ (POS_LINKED) · โต๊ะ + รอบบิล + ยอดที่ตรึงตอนเสนอ ◂
     // conservative: ปิดด้วยวิธีที่ระบุ (ค่าเริ่มต้นเงินสด) ยอดตามบิลทั้งหมดที่ค้าง · checkout กันเบิ้ลด้วย idempotencyKey ในตัว
     let payMethod: "CASH" | "TRANSFER" | "PROMPTPAY" = "CASH";
     if (p.payMethod === "TRANSFER") payMethod = "TRANSFER";
@@ -1692,7 +1686,7 @@ async function dispatch(
     // POS P2.5 ▸ fix2 มติ 1 (F1 = hunter N2): โต๊ะที่แยกบิลอยู่ใน POS (แผน OPEN) ปิดบิลทั้งโต๊ะไม่ได้ — ตัวกันเดียวกับหน้าเดิม (กันเก็บเงินซ้ำกับใบที่จ่ายแล้ว) ◂
     const splitGuard = await (await import("@/lib/modules/pos/table-split")).legacyCheckoutSplitGuard({ tenantId, unitId: unit.id, sessionId: session.id });
     if (!splitGuard.ok) throw new Error(splitGuard.reason);
-    const res = await restaurantSvc.checkout({ tenantId, unitId: unit.id, sessionId: session.id, payMethod });
+    const res = await restaurantSvc.checkout({ tenantId, unitId: unit.id, sessionId: session.id, payMethod, itemIds }); // AIGAP2 ▸ เฉพาะรายการที่ตรวจยอดแล้ว (สั่งเพิ่มเสี้ยววินาทีสุดท้าย = ค้างในโต๊ะ ไม่ถูกเก็บเกินการ์ด) ◂
     if (!res.ok) throw new Error(res.reason);
     const baht = (res.totalSatang / 100).toLocaleString("th-TH");
     const payLabel = payMethod === "TRANSFER" ? "โอน" : payMethod === "PROMPTPAY" ? "พร้อมเพย์" : "เงินสด";
@@ -1840,7 +1834,7 @@ async function dispatchChatSend(
   // SEC S1.8 (R-S1.8a) ▸ log ชี้แถวข้อความที่ส่งจริง (ซ้ำ = แถวเดิม) · ไม่อยู่ใน UNDOABLE_KINDS ⇒ undoableUntil null ◂
   if (out && res.messageId) out.entity = { type: "chat.message", id: res.messageId };
   const { channelSentenceLabel } = await import("@/lib/modules/chat/channel-icon");
-  const who = conv.contact.displayName?.trim() || "ลูกค้า";
+  const who = maskName(conv.contact.displayName?.trim() || "ลูกค้า");
   if (res.duplicate) return `ข้อความนี้ส่งถึง ${who} ไปแล้ว — ไม่ส่งซ้ำ`;
   return `ส่งถึง ${who} ทาง ${channelSentenceLabel(conv.channel)} แล้ว${ownAi ? ' (ลงชื่อ "เลขา (ผู้ช่วย AI)")' : ""}`;
 }
@@ -1859,7 +1853,7 @@ type QuoteDoc = { id: string; systemId: string; docNo: string | null; docType: s
 function buyerOf(doc: { contactSnapshot: unknown; contact: { name: string } | null }): string {
   const snap = doc.contactSnapshot && typeof doc.contactSnapshot === "object" ? (doc.contactSnapshot as Record<string, unknown>) : null;
   const name = (typeof snap?.name === "string" && snap.name.trim()) || doc.contact?.name?.trim() || "ลูกค้า";
-  return String(crmSvc.crmApi.maskPiiDeep(name));
+  return maskName(name);
 }
 
 /** ใบ `account.document` ที่บันทึกการกระทำของบทสนทนานี้อ้างถึง (ข้อเสนอของบทสนทนานี้เท่านั้น) — R-Z62 M2 */
@@ -1927,7 +1921,7 @@ export async function quoteAttachmentSummary(tenantId: string, conversationId: s
     if (type && type !== "QUOTATION") return { ok: false, error: QUOTE_WRONG_TYPE_NOTE };
     const contactId = typeof input.contactId === "string" ? input.contactId : "";
     const contact = contactId ? await prisma.accountContact.findFirst({ where: { id: contactId, tenantId }, select: { name: true } }) : null;
-    const buyer = contact?.name ? String(crmSvc.crmApi.maskPiiDeep(contact.name)) : "ลูกค้า (ยังไม่ระบุผู้ติดต่อ)";
+    const buyer = contact?.name ? maskName(contact.name) : "ลูกค้า (ยังไม่ระบุผู้ติดต่อ)";
     return { ok: true, line: `แนบใบเสนอราคา ฉบับร่าง (รออนุมัติในงานนี้) ของ ${buyer}` };
   } catch (e) {
     if (e instanceof ChatSendNotReady) return documentId ? { ok: false, error: e.message } : { ok: true, line: `แนบใบเสนอราคา: ${e.message}` };
@@ -1953,7 +1947,7 @@ async function quoteSendGate(tenantId: string, m: MembershipCtx, userId: string 
  *   2) ออกเลขที่ = กลับไม่ได้ ⇒ ชั้นแรกคืน needsSecondConfirm + สรุปไทย (หมวด NUMBERED) · ชั้นสองจึงทำ
  *   null = ผ่าน (ให้ executeProposal ทำต่อ)
  */
-async function quoteIssueFence(m: MembershipCtx, tenantId: string, doc: QuoteDoc, userId: string | null, confirm2x: boolean): Promise<{ ok: false; note: string; needsSecondConfirm?: boolean } | null> {
+async function quoteIssueFence(m: MembershipCtx, tenantId: string, doc: QuoteDoc, userId: string | null, confirm2x: boolean): Promise<{ ok: false; note: string; needsSecondConfirm?: boolean; confirmKind?: ConfirmKind } | null> {
   const { assistantLimitFor, overLimitMessage, IRREVERSIBLE_TEXT, POSTING_OPS, bahtTh } = await import("./account-fence");
   if (POSTING_OPS.has("documents.issue")) {
     const lim = await assistantLimitFor(tenantId, doc.systemId, m, userId);
@@ -1961,7 +1955,7 @@ async function quoteIssueFence(m: MembershipCtx, tenantId: string, doc: QuoteDoc
   }
   if (!confirm2x) {
     const t = IRREVERSIBLE_TEXT.NUMBERED;
-    return { ok: false, needsSecondConfirm: true, note: `${t.titleTh}: ใบเสนอราคาฉบับร่างของ ${doc.buyer} ยอด ${bahtTh(doc.grandTotal)} จะได้เลขที่ก่อนส่งให้ลูกค้า — ${t.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` };
+    return { ok: false, needsSecondConfirm: true, confirmKind: "send", note: `${t.titleTh}: ใบเสนอราคาฉบับร่างของ ${doc.buyer} ยอด ${bahtTh(doc.grandTotal)} จะได้เลขที่ก่อนส่งให้ลูกค้า — ${t.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` };
   }
   return null;
 }
@@ -2029,63 +2023,499 @@ async function dispatchBookingRefundDeposit(tenantId: string, payload: Record<st
   return r.duplicated ? "มัดจำของนัดนี้คืนไปแล้ว — ไม่คืนซ้ำ" : `คืนมัดจำ ${baht} บาทเรียบร้อยแล้ว`;
 }
 
-// resolve หน่วยธุรกิจ (BusinessUnit) ที่จะทำรายการ — Phase B1
-// - type ไม่ระบุ = ทุกประเภท (เช่น POS ผูกกับหน่วยประเภทไหนก็ได้) · ระบุ = กรองเฉพาะประเภทนั้น
-// - ระบุ unitName → match ชื่อบางส่วน (contains) หรือชื่อตรง · ไม่เจอ = throw ไทย + รายชื่อที่มี
-// - ไม่ระบุ unitName และมีหน่วยเดียว → ใช้เลย · หลายหน่วย → throw ไทยชวนระบุ + รายชื่อ (LLM เอาไป ask_clarify ต่อ)
-async function resolveUnit(
-  tenantId: string,
-  opts: { type?: UnitType; unitName?: string; label: string },
-): Promise<{ id: string; name: string }> {
-  const units = await prisma.businessUnit.findMany({
-    where: { tenantId, status: "ACTIVE", ...(opts.type ? { type: opts.type } : {}) },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, name: true },
-  });
-  if (units.length === 0) throw new Error(`ยังไม่มี${opts.label}ในร้าน`);
-  const wanted = String(opts.unitName ?? "").trim();
-  if (wanted) {
-    const hit = units.find((u) => u.name.includes(wanted)) ?? units.find((u) => u.name.trim() === wanted);
-    if (!hit) throw new Error(`ไม่พบ${opts.label} "${wanted}" — ที่มี: ${units.map((u) => u.name).join(", ")}`);
-    return hit;
+/** AIGAP ก16 ▸ เลือกสาขา/แถวตามสิทธิ์คนกดไม่ได้ — ข้อความไทยพร้อมแสดง (executeProposal คง PENDING) */
+export class UnitNotChosen extends Error {
+  constructor(
+    message: string,
+    /** ชื่อสาขาซ้ำกัน — ระบุชื่อให้ตรงกว่านี้ไม่ช่วย */
+    readonly sameName = false,
+    /** ต่อท้ายเมื่อเป็นใบที่ค้างอยู่ (คนกดแก้ใบไม่ได้ ต้องสั่งใหม่) — ผู้เสนอไม่เห็นส่วนนี้ */
+    readonly again = "",
+  ) {
+    super(message);
   }
-  if (units.length === 1) return units[0];
-  throw new Error(`มีหลายสาขา กรุณาระบุ${opts.label} — ที่มี: ${units.map((u) => u.name).join(", ")}`);
 }
 
-/** AIGAP ก16 ▸ เลือกสาขาไม่ได้ — ข้อความไทยพร้อมแสดง (executeProposal คืนใบเป็น PENDING) */
-class UnitNotChosen extends Error {}
+/** AIGAP2 ▸ kind ที่เลือกสาขาจากชื่อ (`payload.unitName`) → ชนิดกิจการ (ไม่ระบุ = ทุกชนิด) + คำเรียกในข้อความ ◂ */
+export const UNIT_KINDS: Readonly<Record<string, { type?: UnitType; label: string }>> = {
+  booking_create_appointment: { type: "BOOKING", label: "ร้านรับจองนัด" },
+  queue_issue_ticket: { type: "QUEUE", label: "จุดออกบัตรคิว" },
+  hotel_create_reservation: { type: "HOTEL", label: "โรงแรม/ที่พัก" },
+  school_enroll: { type: "SCHOOL", label: "โรงเรียน/สถาบัน" },
+  clinic_create_patient: { type: "CLINIC", label: "คลินิก" },
+  rental_create_booking: { type: "RENTAL", label: "จุดให้เช่า" },
+  restaurant_close_bill: { type: "RESTAURANT", label: "ร้านอาหาร" },
+  pos_create_sale: { label: "จุดขาย" }, // สาขาต้องผูก POS ด้วย — ตรวจต่อที่ assertLegacySaleAllowed
+};
+
+/** AIGAP2 ▸ คนกดทำงานนี้ที่สาขานี้ได้ไหม = ด่านของปุ่มเว็บ (requireUnit + assertCan @unit = KIND_ACCESS เติมสาขา · ระบบจองใช้ตัวตัดสินของโมดูล) ◂ */
+function canAtUnit(m: MembershipCtx, kind: string, unitId: string): boolean {
+  if (kind === "booking_create_appointment") return canBookingAction(m, unitId, "bookForCustomerAction");
+  if (kind === "cancel_appointment") return canBookingAction(m, unitId, "setStatusAction", { status: "CANCELLED" });
+  if (kind === "booking_refund_deposit") return canBookingAction(m, unitId, "refundDueDepositAction");
+  const access = KIND_ACCESS[kind];
+  return !!access && evaluate(m, { ...access, unitId });
+}
 
 /**
- * AIGAP ก16 ▸ สาขาของข้อเสนอสร้างนัด/ออกบัตรคิว = สาขาที่ "คนกดยืนยัน" กดปุ่มเดียวกันบนเว็บได้ (bookForCustomerAction · issueTicketAction)
+ * AIGAP ก16 ▸ เลือกสาขาจากชื่อ โดยเห็นเฉพาะสาขาที่ `can` ยอม — ใช้ทั้งคนกดยืนยัน (`confirmerUnit`) และผู้เสนอ (tools.ts)
  * - ไม่เดา: ร้านหลายสาขารับเฉพาะชื่อตรงตัว ("สาขา 1" ที่ปิดไปแล้วต้องไม่ลง "สาขา 10") · ไม่ระบุ/คำบางส่วนใช้ได้เมื่อร้านมีสาขาเดียว
- * - สาขาที่คนกดทำไม่ได้: ไม่ถูกเลือก · ไม่มีชื่อในข้อความ · ระบุมาตรง ๆ = ข้อความเดียวกับชื่อที่ไม่มีจริง ◂
+ * - สาขาที่ `can` ไม่ยอม: ไม่ถูกเลือก · ไม่มีชื่อในข้อความ · ระบุมาตรง ๆ = ข้อความเดียวกับชื่อที่ไม่มีจริง
+ * - `unitId` (เซิร์ฟเวอร์ตรึงไว้ตอนเสนอ) มาก่อนชื่อ: `can` ไม่ยอม/สาขาปิดแล้ว = ไม่พบ — ไม่ถอยไปหาสาขาอื่นที่ชื่อเหมือนกัน · ใบเก่าไม่มีช่องนี้ = เลือกจากชื่อ
+ * `total` = จำนวนสาขาที่เปิดอยู่ของชนิดนี้ทั้งร้าน · `sameName` = เลือกไม่ได้เพราะชื่อสาขาซ้ำ ◂
  */
-async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kind: "booking_create_appointment" | "queue_issue_ticket", unitName: unknown): Promise<{ id: string; name: string }> {
-  if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
-  const booking = kind === "booking_create_appointment";
-  const label = booking ? "ร้านรับจองนัด" : "จุดออกบัตรคิว";
-  const can = (u: { id: string }) => (booking ? canBookingAction(m, u.id, "bookForCustomerAction") : evaluate(m, { ...KIND_ACCESS.queue_issue_ticket!, unitId: u.id }));
+export async function chooseUnit(tenantId: string, kind: string, pick: { unitName?: unknown; unitId?: unknown }, can: (unitId: string) => boolean, again = ""): Promise<{ total: number; unit?: { id: string; name: string }; note: string; sameName?: true }> {
+  const { type, label } = UNIT_KINDS[kind]!;
   const all = await prisma.businessUnit.findMany({
-    where: { tenantId, status: "ACTIVE", type: booking ? "BOOKING" : "QUEUE" },
+    where: { tenantId, status: "ACTIVE", ...(type ? { type } : {}) },
     orderBy: { createdAt: "asc" },
     select: { id: true, name: true },
   });
-  const mine = all.filter(can);
-  if (mine.length === 0) throw new UnitNotChosen(`ยังไม่มี${label}ในร้านที่คุณทำรายการนี้ได้`);
+  const total = all.length;
+  const mine = all.filter((u) => can(u.id));
+  if (mine.length === 0) return { total, note: `ยังไม่มี${label}ในร้านที่คุณทำรายการนี้ได้` };
   const names = (units: { name: string }[]) => units.map((u) => u.name).join(", ");
-  const AGAIN = " · ใบนี้แก้ชื่อสาขาไม่ได้ ให้สั่งใหม่พร้อมชื่อสาขาเต็ม";
-  const wanted = String(unitName ?? "").trim();
+  const wanted = String(pick.unitName ?? "").trim();
+  if (typeof pick.unitId === "string" && pick.unitId) {
+    const pinned = mine.find((u) => u.id === pick.unitId);
+    if (!pinned && mine.some((u) => u.name.trim() === wanted)) {
+      // ใบนี้เป็นของอีกแห่งที่ชื่อเหมือนกัน (คนกดเข้าไม่ได้ หรือปิดไปแล้ว) — ถ้อยคำกลาง: ไม่บอกว่ามีสาขาที่คนกดมองไม่เห็น
+      return { total, sameName: true, note: `ใบนี้ทำกับ${label} "${wanted}" ของคุณไม่ได้ — ให้สั่งใหม่ หรือทำรายการจากหน้าของสาขาโดยตรง` };
+    }
+    return pinned ? { total, unit: pinned, note: "" } : { total, note: `ไม่พบ${label}${wanted ? ` "${wanted}"` : "ของใบนี้"} — ที่มี: ${names(mine)}${again}` };
+  }
   if (!wanted) {
-    if (all.length === 1) return mine[0]!;
-    throw new UnitNotChosen(`มีหลายสาขา กรุณาระบุ${label} — ที่มี: ${names(mine)}${AGAIN}`);
+    if (total === 1) return { total, unit: mine[0]!, note: "" };
+    return { total, note: `มีหลายสาขา กรุณาระบุ${label} — ที่มี: ${names(mine)}${again}` };
   }
   // คำบางส่วน: เฉพาะร้านสาขาเดียว และไม่ใช่ชื่อเต็มของที่อื่นในร้าน (สาขาที่ปิดแล้ว · กิจการคนละชนิด) — ชื่อเต็มของที่อื่น = หมายถึงที่นั่น
-  const partial = all.length === 1 && !(await prisma.businessUnit.findMany({ where: { tenantId }, select: { name: true } })).some((u) => u.name.trim() === wanted);
-  const ok = mine.filter((u) => u.name.trim() === wanted || (partial && u.name.includes(wanted)));
-  if (ok.length === 0) throw new UnitNotChosen(`ไม่พบ${label} "${wanted}" — ที่มี: ${names(mine)}${AGAIN}`);
-  if (ok.length > 1) throw new UnitNotChosen(`มีสาขาชื่อ "${wanted}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง`);
-  return ok[0]!;
+  const partial = total === 1 && !(await prisma.businessUnit.findMany({ where: { tenantId }, select: { name: true } })).some((u) => u.name.trim() === wanted);
+  let ok = mine.filter((u) => u.name.trim() === wanted || (partial && u.name.includes(wanted)));
+  if (ok.length > 1 && kind === "pos_create_sale") {
+    // จุดขายเป็นกิจการได้ทุกชนิด ชื่อจึงซ้ำกันข้ามชนิดได้ — ขายได้เฉพาะแห่งที่ผูก POS
+    const linked = await prisma.appSystemUnit.findMany({ where: { tenantId, type: "POS", unitId: { in: ok.map((u) => u.id) } }, select: { unitId: true } });
+    const sells = ok.filter((u) => linked.some((l) => l.unitId === u.id));
+    if (sells.length > 0) ok = sells;
+  }
+  if (ok.length === 0) return { total, note: `ไม่พบ${label} "${wanted}" — ที่มี: ${names(mine)}${again}` };
+  if (ok.length > 1) return { total, sameName: true, note: `มีสาขาชื่อ "${wanted}" ซ้ำกันหลายแห่ง จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง` };
+  return { total, unit: ok[0]!, note: "" };
+}
+
+const ASK_AGAIN = " · ใบนี้แก้ชื่อสาขาไม่ได้ ให้สั่งใหม่พร้อมชื่อสาขาเต็ม";
+
+/** AIGAP ก16 ▸ สาขาของข้อเสนอ = สาขาที่ "คนกดยืนยัน" กดปุ่มเดียวกันบนเว็บได้ (`canAtUnit`) — เลือกไม่ได้ = UnitNotChosen ◂ */
+async function confirmerUnit(tenantId: string, m: MembershipCtx | undefined, kind: string, payload: Record<string, unknown>): Promise<{ id: string; name: string }> {
+  if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
+  // การ์ดของใบนี้เขียนไว้ว่ายังไม่ได้เลือกสาขา (pos_create_sale) ⇒ ไม่เลือกให้ใหม่ตามสิทธิ์คนกด
+  if (payload[UNIT_UNPICKED] === true) throw new UnitNotChosen(`ใบนี้ยังไม่ได้เลือก${UNIT_KINDS[kind]!.label} (ตอนเสนอยังเลือกสาขาไม่ได้) — ให้สั่งใหม่พร้อมชื่อสาขาเต็ม`);
+  const r = await chooseUnit(tenantId, kind, payload, (unitId) => canAtUnit(m, kind, unitId), ASK_AGAIN);
+  if (r.total === 0 && m.role === "OWNER") throw new UnitNotChosen(`ยังไม่มี${UNIT_KINDS[kind]!.label}ในร้าน`); // เจ้าของเห็นทุกสาขา = ไม่มีจริง (ข้อความเดิม)
+  if (!r.unit) throw new UnitNotChosen(r.note);
+  return r.unit;
+}
+
+// ── AIGAP2 ▸ kind ที่หาแถวจากรหัส/ชื่อทั้งร้าน: สาขามาจากแถว ⇒ เห็นเฉพาะแถวของสาขาที่ `can` ยอม (แถวของสาขาอื่น = ไม่พบ ข้อความเดียวกัน) ·
+//   ตรงมากกว่าหนึ่งสาขา = ไม่เลือกเอง (รหัส SO-0001 รันแยกต่อสาขา) — ระบุสาขาได้ด้วย payload.unitId (เครื่องมือใส่ตอนเสนอ) หรือ payload.unitName (ชื่อตรงตัว) ◂
+type CanUnit = (unitId: string) => boolean;
+
+/** แถวที่เหลือหลังตัดสาขาที่ทำไม่ได้ และสาขาที่ไม่ตรงกับที่ใบระบุ */
+async function rowsInReach<T extends { unitId: string }>(tenantId: string, payload: Record<string, unknown>, rows: T[], can: CanUnit): Promise<T[]> {
+  const mine = rows.filter((r) => can(r.unitId));
+  if (typeof payload.unitId === "string" && payload.unitId) return mine.filter((r) => r.unitId === payload.unitId);
+  const wanted = String(payload.unitName ?? "").trim();
+  if (!wanted || mine.length === 0) return mine;
+  const units = await prisma.businessUnit.findMany({ where: { tenantId, id: { in: mine.map((r) => r.unitId) } }, select: { id: true, name: true } });
+  return mine.filter((r) => units.some((u) => u.id === r.unitId && u.name.trim() === wanted));
+}
+
+/** แถวเหล่านี้อยู่หลายสาขา = UnitNotChosen พร้อมชื่อสาขา (ทุกแถวผ่าน rowsInReach มาแล้ว) */
+async function assertOneUnit(tenantId: string, what: string, rows: { unitId: string }[]): Promise<void> {
+  const ids = [...new Set(rows.map((r) => r.unitId))];
+  if (ids.length <= 1) return;
+  const units = await prisma.businessUnit.findMany({ where: { tenantId, id: { in: ids } }, orderBy: { createdAt: "asc" }, select: { name: true } });
+  if (new Set(units.map((u) => u.name.trim())).size === 1) {
+    throw new UnitNotChosen(`${what} มีในหลายสาขาที่ชื่อเหมือนกัน ("${units[0]?.name}") จึงเลือกให้ไม่ได้ — เปลี่ยนชื่อสาขาให้ต่างกัน หรือทำรายการจากหน้าของสาขานั้นโดยตรง`, true);
+  }
+  throw new UnitNotChosen(`${what} มีในหลายสาขา จึงเลือกให้ไม่ได้ กรุณาระบุสาขา — ที่มี: ${units.map((u) => u.name).join(", ")}`, false, ASK_AGAIN);
+}
+
+/** รายการในข้อความกำกวม — ไม่เกิน 5 */
+const few = (items: string[]): string => `${items.slice(0, 5).join(", ")}${items.length > 5 ? ` และอีก ${items.length - 5} รายการ` : ""}`;
+const REDO = " · ใบนี้แก้ข้อมูลไม่ได้ ให้สั่งใหม่";
+
+/**
+ * AIGAP2 ▸ สมาชิกที่จะปรับแต้ม/แลกรางวัล — ตัวเลือกเดียวของเครื่องมือ (ตอนเสนอ) และ dispatch
+ * - `customerId` (เซิร์ฟเวอร์ตรึงตอนเสนอ) = คนนั้นเท่านั้น · ไม่อยู่แล้ว = ให้สั่งใหม่
+ * - ไม่ตรึง (ตอนเสนอ): ตัวระบุตัวเดียว รหัส > เบอร์ > ชื่อ · ไม่พบ = ปฏิเสธ ไม่ถอยไปหาด้วยตัวถัดไป · ตรงหลายคน = ถาม
+ * `see` = ตัดแถวที่ผู้เสนอมองไม่เห็น (ไม่เห็น = ข้อความเดียวกับไม่มีจริง) ◂
+ */
+export type PointKind = "point_adjust" | "reward_redeem";
+/** เหตุผลที่การ์ดแสดงและสมุดแต้มบันทึก เมื่อไม่มีใครระบุ (ประตูปรับแต้มบังคับเหตุผล) */
+export const NO_POINT_REASON = "ไม่ได้ระบุเหตุผล (เสนอผ่าน AI)";
+/** ด่านปรับแต้มก่อนจองใบ/ก่อนเริ่มแผน = ด่านหน้าเว็บ: เข้าระบบสมาชิกได้ · พนักงานไม่เกินเพดาน — ไม่ผ่าน = ใบคง PENDING ให้ผู้จัดการ/เจ้าของกดต่อ (ตัวตัดสินของโมดูลแต้ม) */
+async function pointGateNote(tenantId: string, m: MembershipCtx, delta: number): Promise<string | null> {
+  const actor = toMemberActor("", m);
+  if (!canReadMember(actor)) return "คุณยังไม่มีสิทธิ์เข้าระบบสมาชิก จึงปรับแต้มไม่ได้ — ให้ผู้มีสิทธิ์เป็นผู้กดยืนยัน";
+  if (!Number.isInteger(delta) || delta === 0) return null; // dispatch ตอบเรื่องจำนวนเอง
+  return (await manualAdjustVerdict(tenantId, actor, delta)) === "REFUSED" ? "จำนวนแต้มเกินเพดานที่พนักงานปรับเองได้ — ให้ผู้จัดการหรือเจ้าของร้านเป็นผู้กดยืนยัน" : null;
+}
+export type MemberKey = pointSvc.MemberKey;
+export async function memberTarget(tenantId: string, kind: PointKind, systemId: string, p: Record<string, unknown>, see?: (rows: pointSvc.MemberMatch[], key: MemberKey) => Promise<pointSvc.MemberMatch[]>): Promise<pointSvc.MemberMatch> {
+  const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
+  const [id, code, phone, name] = [text(p.customerId), text(p.memberCode).toUpperCase(), text(p.customerPhone), text(p.customerName)];
+  const key: MemberKey | null = id ? { customerId: id } : code ? { memberCode: code } : phone ? { phone } : name ? { name } : null;
+  if (!key) throw new UnitNotChosen("ต้องระบุรหัสสมาชิก เบอร์โทร หรือชื่อสมาชิกอย่างใดอย่างหนึ่ง");
+  const found = await (kind === "point_adjust" ? pointSvc.findPointCustomers : rewardSvc.findRewardCustomers)(tenantId, systemId, key);
+  if (!found) throw new UnitNotChosen(`ยังไม่มีสมาชิกในกิจการที่เชื่อมกับระบบ${kind === "point_adjust" ? "แต้ม" : "รางวัล"}นี้`);
+  const rows = see ? await see(found, key) : found;
+  // ตัดคนที่ผู้เสนอมองไม่เห็นก่อน — คนที่ไม่เห็นใครเลยต้องได้ "ไม่พบ" ไม่ใช่คำบอกใบ้ว่ามีคนชื่อนี้มาก
+  if (found.length > pointSvc.MEMBER_MATCH_MAX && rows.length > 0) throw new UnitNotChosen("มีสมาชิกที่ตรงมากเกินไป กรุณาระบุรหัสสมาชิก");
+  if (rows.length === 0) {
+    throw new UnitNotChosen(id ? `ไม่พบสมาชิกที่เสนอไว้${code ? ` (รหัส "${code}")` : ""} — อาจถูกลบหรือรวมกับคนอื่นไปแล้ว ให้สั่งใหม่`
+      : code ? `ไม่พบสมาชิกรหัส "${code}" — ตรวจรหัสแล้วสั่งใหม่ (ไม่ทราบรหัสให้ระบุเบอร์หรือชื่อแทน)` : `ไม่พบสมาชิก "${phone || name}"`);
+  }
+  if (rows.length > 1) throw new UnitNotChosen(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${few(rows.map((c) => `${maskName(c.name ?? "ไม่ระบุชื่อ")} (${c.memberCode})`))}`);
+  const one = rows[0]!;
+  // แถวที่ตรึงใช้ไม่ได้แล้ว: ไม่ลงบัญชีนั้น และไม่ตามไปลงคนที่รับรวมเอง (การ์ดที่คนกดเห็นคือคนเดิม)
+  if (one.status === "MERGED") throw new UnitNotChosen(`สมาชิกรหัส "${one.memberCode}" ถูกรวมกับคนอื่นแล้ว ให้สั่งใหม่`);
+  if (one.status === "CLOSED") throw new UnitNotChosen(`สมาชิกรหัส "${one.memberCode}" ปิดบัญชีไปแล้ว ให้สั่งใหม่`);
+  return one;
+}
+
+/** AIGAP2 ▸ รางวัลที่จะแลก — `rewardId` ที่ตรึง = รางวัลนั้นที่ยังเปิดและใช้แต้มเท่าที่การ์ดบอก (ไม่ไหลไปชื่อคล้าย) · ไม่ตรึง: ชื่อตรงตัวก่อน ตรงหลายอย่าง = ถาม ◂ */
+export async function rewardTarget(tenantId: string, systemId: string, p: Record<string, unknown>): Promise<{ id: string; name: string; pointsCost: number }> {
+  const rewards = await rewardSvc.listRewards(tenantId, systemId, true);
+  const want = String(p.rewardName ?? "").trim();
+  if (typeof p.rewardId === "string" && p.rewardId) {
+    const r = rewards.find((x) => x.id === p.rewardId);
+    if (!r) throw new UnitNotChosen(`รางวัลที่เสนอไว้ ("${want}") ปิดหรือถูกลบไปแล้ว — ให้สั่งใหม่`);
+    if (p.pointsCost !== undefined && r.pointsCost !== p.pointsCost) throw new UnitNotChosen(`แต้มที่ใช้แลก "${r.name}" เปลี่ยนจาก ${String(p.pointsCost)} เป็น ${r.pointsCost} แต้ม หลังเสนอ — ให้สั่งใหม่`);
+    return r;
+  }
+  const hits = want ? byName(rewards, want, (r) => r.name) : [];
+  if (hits.length === 0) throw new UnitNotChosen(`ไม่พบรางวัล "${want}" — รางวัลที่มี: ${rewards.map((r) => r.name).join(", ") || "ยังไม่มีรางวัล"}`);
+  if (hits.length > 1) throw new UnitNotChosen(`มีหลายรางวัลที่ตรง กรุณาระบุชื่อรางวัลให้ชัด (ถ้าชื่อเหมือนกันให้แลกจากหน้าระบบแลกรางวัล) — ${few(hits.map((r) => `${r.name} ${r.pointsCost.toLocaleString("th-TH")} แต้ม`))}`);
+  return hits[0]!;
+}
+
+/**
+ * AIGAP2 ▸ สมาชิกที่จะผูกกับบิลขาย + เหตุที่ผูกไม่ได้ (null = ผูกได้) — กติกาเดียวกับหน้าขาย (pos/register-member.ts registerMemberGate):
+ *   MERGED/CLOSED = ไม่พบ · SUSPENDED = ถูกระงับ · ต้องอยู่ในระบบสมาชิกที่เชื่อมกับสาขาของบิล (คนละระบบ = สะพานสมาชิกไม่ให้แต้ม) ·
+ *   `unitId` ว่าง = ใบที่ยังไม่ได้เลือกสาขา (กดไม่ผ่านอยู่แล้ว) ◂
+ */
+export const saleMemberRow = (tenantId: string, id: string) => prisma.customer.findFirst({ where: { id, tenantId }, select: { id: true, name: true, memberSystemId: true, status: true } });
+const NO_MEMBER_SYSTEM = "สาขานี้ยังไม่ได้เชื่อมระบบสมาชิก จึงผูกสมาชิกกับบิลไม่ได้ (เชื่อมได้บนเว็บ ที่เมนู ตั้งค่า › สาขาและการเชื่อมระบบ)";
+/** เหตุ + สิ่งที่ต้องทำต่อ — สาขาไม่ได้เชื่อมระบบสมาชิก: ค้นสมาชิกใหม่ไม่ช่วย จึงไม่แนะ */
+const saleMemberRedo = (why: string): string => (why === NO_MEMBER_SYSTEM ? why : `${why} — ให้สั่งใหม่โดยค้นสมาชิกอีกครั้ง`);
+export async function saleMemberProblem(tenantId: string, unitId: string | undefined, row: { status: string; memberSystemId: string | null } | null): Promise<string | null> {
+  if (!row || row.status === "MERGED" || row.status === "CLOSED") return "ไม่พบสมาชิกที่จะผูกกับบิลนี้ในร้าน (อาจถูกรวมกับคนอื่นหรือปิดบัญชีไปแล้ว)";
+  if (unitId) {
+    const systemId = await systemForUnit(tenantId, unitId, "MEMBER");
+    if (!systemId) return NO_MEMBER_SYSTEM;
+    if (row.memberSystemId !== systemId) return "สมาชิกคนนี้ไม่ได้อยู่ในระบบสมาชิกที่เชื่อมกับสาขานี้ จึงผูกกับบิลไม่ได้";
+  }
+  return row.status === "SUSPENDED" ? "สมาชิกคนนี้ถูกระงับอยู่ ผูกกับบิลไม่ได้" : null;
+}
+
+/** บรรทัดขายในค่าที่จะถูกบันทึกจริง (จำนวนเต็ม) — ยังไม่ตรวจความถูกต้อง */
+const saleLinesOf = (raw: unknown): { name: string; qty: number; unitPriceSatang: number }[] =>
+  (Array.isArray(raw) ? raw : []).map((l) => ({ name: String(l?.name ?? "").trim() || "รายการ", qty: Math.round(Number(l?.qty)), unitPriceSatang: Math.round(Number(l?.unitPriceSatang)) }));
+
+/**
+ * FOLLOW2 ▸ ยอดที่บิลจะเก็บจริง — ตัวเดียวของเครื่องมือ (การ์ด) ด่านก่อนจองใบ และ dispatch
+ *   ส่วนลด = ส่วนลดตามระดับที่ createSale หักเองเมื่อผูกสมาชิกโดยไม่เลือกสิทธิ์ (ขั้นแรกของกระเป๋าสิทธิ์ · ตะกร้าเดียวกับหน้าขาย · อ่านอย่างเดียว) ·
+ *   แต้ม ว่อชเชอร์ คูปอง บัตรของขวัญ ไม่ถูกหักถ้าไม่ได้เลือก และบิลจาก AI ไม่เลือกให้ ◂
+ */
+export type SaleTotal = { grossSatang: number; discountSatang: number; netSatang: number };
+export async function saleTotal(tenantId: string, unitId: string, memberId: string | null, lines: { name: string; qty: number; unitPriceSatang: number }[]): Promise<SaleTotal> {
+  const grossSatang = lines.reduce((s, l) => s + l.unitPriceSatang * l.qty, 0);
+  const systemId = memberId ? await systemForUnit(tenantId, unitId, "MEMBER") : null;
+  if (!memberId || !systemId) return { grossSatang, discountSatang: 0, netSatang: grossSatang };
+  const { automaticDiscountForSale } = await import("@/lib/modules/member"); // import ตอนเรียก: facade นี้วนกลับมาที่ pos (แบบเดียวกับ createSale)
+  const discountSatang = await automaticDiscountForSale({ tenantId, systemId, actorUserId: null }, memberId, posSvc.saleWalletCart(lines, unitId, null));
+  return { grossSatang, discountSatang, netSatang: grossSatang - discountSatang };
+}
+const SALE_TOTAL_MOVED = "ส่วนลดตามระดับของสมาชิกเปลี่ยนระหว่างทำรายการ จึงยังไม่ได้เปิดบิล — ให้สั่งใหม่";
+/** ยอดตอนนี้ไม่เท่าที่การ์ดแสดง = เหตุ (null = เท่า) · ใบที่ไม่มียอดตรึง (เสนอก่อนมีส่วนลดบนการ์ด) เขียนยอดเต็มไว้ */
+function saleTotalProblem(p: Record<string, unknown>, now: SaleTotal): string | null {
+  const shown = typeof p.totalSatang === "number" ? p.totalSatang : now.grossSatang;
+  if (now.netSatang === shown) return null;
+  const baht = (satang: number) => (satang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 });
+  return `การ์ดนี้แสดงยอด ${baht(shown)} บาท แต่ตอนนี้ต้องเก็บ ${baht(now.netSatang)} บาทตามส่วนลดของระดับสมาชิก จึงยังไม่ได้เปิดบิล — ให้สั่งใหม่`;
+}
+
+/**
+ * AIGAP2 ▸ โต๊ะที่จะปิดบิล — ตัวเลือกเดียวของเครื่องมือ (ตอนเสนอ) ด่านก่อนจองใบ และ dispatch
+ * - ตรึงแล้ว (`tableId` `sessionId` `totalSatang` — เซิร์ฟเวอร์ตั้งตอนเสนอ): โต๊ะเดิม รอบบิลเดิมที่ยังเปิด และยอดเท่าการ์ด ไม่งั้น = ให้สั่งใหม่
+ *   (ลูกค้าชุดใหม่นั่งโต๊ะเดิม · สั่งเพิ่มหลังเสนอ — ปิดไปเลย = เก็บเงินผิดชุด/ผิดยอดจากที่คนกดเห็น)
+ * - ไม่ตรึง (ตอนเสนอ): ชื่อตรงตัวก่อน ("A1" ต้องไม่กลายเป็น "A10" เมื่อมี A1) · ตรงบางส่วนหลายโต๊ะ = ถาม · ต้องมีบิลค้าง
+ * - POS P2.14 ▸ LEG-3 มติ 1: สาขาที่ผูก POS ⇒ ผู้ช่วยปิดบิลทางเดิมไม่ได้ (POS_LINKED — ทางเดิมไม่มีล็อกโต๊ะ/แผนแยกบิลของ POS) · ค้นไม่ได้ = ปฏิเสธ (fail-closed · ทางเงิน) ◂
+ */
+export async function tableTarget(tenantId: string, unitId: string, p: Record<string, unknown>): Promise<{ table: { id: string; name: string }; session: { id: string }; totalSatang: number; itemIds: string[] }> {
+  const baht = (v: unknown) => (Number(v) / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 });
+  if (await (await import("@/lib/modules/pos/legacy-door")).posLinkedLegacyDoor(tenantId, unitId, { write: true }))
+    throw new UnitNotChosen("POS_LINKED: สาขานี้ใช้ POS แล้ว — ปิดบิลโต๊ะที่ POS › โต๊ะ (ผู้ช่วยปิดบิลทางหน้าร้านอาหารเดิมไม่ได้)");
+  const tables = await prisma.restaurantTable.findMany({ where: { tenantId, unitId, status: "ACTIVE" }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  const want = String(p.tableName ?? "").trim();
+  const pinned = typeof p.tableId === "string" && p.tableId !== "";
+  if (!pinned && !want) throw new UnitNotChosen("ต้องระบุหมายเลข/ชื่อโต๊ะ");
+  const hits = pinned ? tables.filter((t) => t.id === p.tableId) : byName(tables, want, (t) => t.name);
+  const table = hits[0];
+  if (!table) throw new UnitNotChosen(pinned ? `โต๊ะที่เสนอไว้ ("${want}") ไม่มีแล้ว — ให้สั่งใหม่` : `ไม่พบโต๊ะ "${want}" — โต๊ะที่มี: ${tables.map((t) => t.name).join(", ") || "ยังไม่มีโต๊ะ"}`);
+  if (hits.length > 1) throw new UnitNotChosen(`มีหลายโต๊ะที่ตรง กรุณาระบุให้ชัด — ${hits.map((t) => t.name).join(", ")}`);
+  const session = await prisma.tableSession.findFirst({ where: { tenantId, unitId, tableId: table.id, status: "OPEN" }, orderBy: { openedAt: "desc" }, select: { id: true } });
+  if (pinned && session?.id !== p.sessionId) throw new UnitNotChosen(`บิลของโต๊ะ "${table.name}" รอบที่เสนอไว้ปิดหรือย้ายไปแล้ว (ตอนนี้โต๊ะ${session ? "เป็นลูกค้าชุดใหม่" : "ว่าง"}) — ให้สั่งใหม่`);
+  if (!session) throw new UnitNotChosen(`โต๊ะ "${table.name}" ไม่มีบิลที่เปิดอยู่`);
+  const { lines, totalSatang } = await restaurantSvc.billPreview(tenantId, unitId, session.id); // สูตรยอดเดียวกับ checkout (รายการค้าง + ค่าบริการ)
+  if (pinned && totalSatang !== p.totalSatang) throw new UnitNotChosen(`ยอดของโต๊ะ "${table.name}" เปลี่ยนจาก ${baht(p.totalSatang)} เป็น ${baht(totalSatang)} บาท หลังเสนอ — ให้สั่งใหม่`);
+  if (lines.length === 0) throw new UnitNotChosen(`โต๊ะ "${table.name}" ไม่มีบิลที่ค้างชำระ`);
+  return { table, session, totalSatang, itemIds: lines.map((l) => l.itemId) };
+}
+
+async function findShopOrder(tenantId: string, payload: Record<string, unknown>, can: CanUnit): Promise<{ id: string; unitId: string; status: string; totalSatang: number; customerName: string }> {
+  const code = String(payload.orderCode ?? "").trim();
+  if (!code) throw new UnitNotChosen("ต้องระบุรหัสออเดอร์");
+  const found = await prisma.shopOrder.findMany({ where: { tenantId, code }, select: { id: true, unitId: true, status: true, totalSatang: true, customerName: true } });
+  const rows = await rowsInReach(tenantId, payload, found, can);
+  if (rows.length === 0) throw new UnitNotChosen(`ไม่พบออเดอร์รหัส ${code}`);
+  await assertOneUnit(tenantId, `ออเดอร์รหัส ${code}`, rows);
+  return rows[0]!; // รหัสไม่ซ้ำในสาขาเดียว (@@unique([unitId, code]))
+}
+
+/** ชื่อตรงตัวชนะก่อน แล้วค่อยชื่อที่มีคำนี้ ("ดนตรี" ต้องไม่กลายเป็น "ดนตรีขั้นสูง") */
+const byName = <T,>(rows: T[], want: string, name: (r: T) => string): T[] => {
+  const exact = rows.filter((r) => name(r).trim() === want);
+  return exact.length > 0 ? exact : rows.filter((r) => name(r).includes(want));
+};
+
+/**
+ * คอร์ส + รอบที่การสมัครจะลง — ตัวเลือกเดียวของ dispatch (school_enroll) · การ์ด · ด่านก่อนเริ่ม
+ * - ใบ/ขั้นที่ตรึงแล้ว (`courseId` `classId` `priceSatang` — เซิร์ฟเวอร์ตั้งตอนเสนอ): ต้องเป็นแถวเดิมที่ยังเปิดอยู่และราคาเดิม ไม่งั้น = ให้สั่งใหม่ (ไม่ถอยไปหาคอร์สชื่อคล้าย)
+ * - ไม่ตรึง (ตอนเสนอ · ใบเก่า): ชื่อตรงตัวชนะก่อน · ตรงมากกว่าหนึ่ง = ถาม · ไม่ระบุรอบ = รอบแรก
+ */
+export async function enrollTarget(tenantId: string, unitId: string, payload: Record<string, unknown>): Promise<{ course: { id: string; name: string; priceSatang: number }; cls: { id: string; name: string } }> {
+  const courses = await prisma.schoolCourse.findMany({
+    where: { tenantId, unitId, active: true },
+    select: { id: true, name: true, priceSatang: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const classesOf = (courseId: string) =>
+    prisma.schoolClass.findMany({
+      where: { tenantId, unitId, courseId },
+      select: { id: true, name: true },
+      orderBy: { createdAt: "asc" },
+    });
+  const baht = (satang: number) => (satang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 });
+  if (typeof payload.classId === "string") {
+    const course = courses.find((c) => c.id === payload.courseId);
+    const cls = course && (await classesOf(course.id)).find((c) => c.id === payload.classId);
+    if (!course || !cls) throw new UnitNotChosen(`คอร์สหรือรอบเรียนที่เสนอไว้ ("${String(payload.courseName ?? "")}" ${String(payload.className ?? "")}) ปิดหรือถูกลบไปแล้ว — ให้สั่งใหม่`);
+    if (course.priceSatang !== payload.priceSatang) throw new UnitNotChosen(`ราคาคอร์ส "${course.name}" เปลี่ยนจาก ${baht(Number(payload.priceSatang))} เป็น ${baht(course.priceSatang)} บาท หลังเสนอ — ให้สั่งใหม่`);
+    return { course, cls };
+  }
+  const wantCourse = String(payload.courseName ?? "").trim();
+  const hits = byName(courses, wantCourse, (c) => c.name);
+  const course = hits[0];
+  if (!course) {
+    const list = courses.map((c) => c.name).join(", ") || "ยังไม่มีคอร์ส";
+    throw new UnitNotChosen(`ไม่พบคอร์ส "${wantCourse}" — คอร์สที่มี: ${list}`);
+  }
+  if (hits.length > 1) throw new UnitNotChosen(`มีหลายคอร์สที่ตรง กรุณาระบุชื่อคอร์สให้ชัด (ถ้าชื่อเหมือนกันให้สมัครจากหน้าโรงเรียน) — ${few(hits.map((c) => `${c.name} ${baht(c.priceSatang)} บาท`))}`, false, REDO);
+  const wantClass = String(payload.className ?? "").trim();
+  const rounds = byName(await classesOf(course.id), wantClass, (c) => c.name);
+  const cls = rounds[0];
+  if (!cls) {
+    throw new UnitNotChosen(wantClass ? `ไม่พบรอบเรียน "${wantClass}" ในคอร์ส ${course.name}` : `คอร์ส ${course.name} ยังไม่มีรอบเรียน`);
+  }
+  if (wantClass && rounds.length > 1) throw new UnitNotChosen(`คอร์ส ${course.name} มีหลายรอบที่ตรง กรุณาระบุชื่อรอบให้ชัด — ${few(rounds.map((c) => c.name))}`, false, REDO);
+  return { course, cls };
+}
+
+/** `soon` = การสมัครที่ขั้นก่อนหน้าของแผนเดียวกันกำลังจะสร้าง (ตรวจแผนก่อนเริ่ม · id ว่าง) — นับเหมือนแถวที่มีอยู่แล้ว */
+type Enrollment = { id: string; unitId: string; studentName: string; studentPhone: string; priceSatang: number; course: string; className: string; /** ลำดับขั้นของแผนที่จะสร้างแถวนี้ */ fromStep?: number };
+async function findEnrollment(tenantId: string, payload: Record<string, unknown>, can: CanUnit, soon: Enrollment[] = []): Promise<Enrollment> {
+  if (typeof payload.fromStep === "number") {
+    // ขั้นรับเงินของแผนที่ตรึงกับขั้นสมัครก่อนหน้า (ตรวจก่อนเริ่ม — ตอนลงมือตัวรันแผนใส่ enrollmentId ของแถวจริงให้) ⇒ ไม่ค้นด้วยชื่ออีก
+    const row = (await rowsInReach(tenantId, payload, soon, can)).find((r) => r.fromStep === payload.fromStep);
+    if (!row) throw new UnitNotChosen("รับชำระค่าเรียนของขั้นสมัครเรียนก่อนหน้าไม่ได้ — คุณไม่มีสิทธิ์รับชำระที่สาขานั้น หรือขั้นสมัครทำไม่ได้แล้ว ให้สั่งใหม่");
+    return row;
+  }
+  const enrollmentId = typeof payload.enrollmentId === "string" ? payload.enrollmentId : ""; // เซิร์ฟเวอร์ตรึงตอนเสนอ
+  const phone = String(payload.studentPhone ?? "").trim();
+  const name = String(payload.studentName ?? "").trim();
+  const course = String(payload.courseName ?? "").trim();
+  const className = String(payload.className ?? "").trim();
+  if (!phone && !name) throw new UnitNotChosen("ต้องระบุชื่อหรือเบอร์นักเรียน");
+  // มีทั้งเบอร์และชื่อ = ต้องตรงทั้งคู่ (พี่น้องใช้เบอร์ผู้ปกครองเดียวกัน) · เฉพาะที่ยังรอชำระ
+  const found = (
+    await prisma.schoolEnrollment.findMany({
+      where: {
+        tenantId,
+        status: "ENROLLED",
+        ...(enrollmentId ? { id: enrollmentId } : { ...(phone ? { studentPhone: { contains: phone } } : {}), ...(name ? { studentName: { contains: name } } : {}) }),
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, unitId: true, studentName: true, studentPhone: true, priceSatang: true, class: { select: { name: true, course: { select: { name: true } } } } },
+    })
+  ).map(({ class: c, ...r }) => ({ ...r, course: c.course.name, className: c.name }));
+  if (!enrollmentId) found.unshift(...soon.filter((r) => r.studentPhone.includes(phone) && r.studentName.includes(name)));
+  let rows = await rowsInReach(tenantId, payload, found, can);
+  const who = [name, phone].filter(Boolean).join(" ");
+  if (!enrollmentId) {
+    const exact = name ? rows.filter((r) => r.studentName.trim() === name) : [];
+    if (exact.length > 0) rows = exact;
+    // คอร์สและรอบระบุพร้อมกันได้ · ช่องคอร์สรับชื่อรอบด้วยเมื่อไม่มีคอร์สชื่อนั้น
+    if (course) rows = [byName(rows, course, (r) => r.course), byName(rows, course, (r) => r.className)].find((x) => x.length > 0) ?? [];
+    if (className) rows = byName(rows, className, (r) => r.className);
+  }
+  if (rows.length === 0) throw new UnitNotChosen(`ไม่พบการสมัครที่รอชำระของ ${who}${course ? ` คอร์ส "${course}"` : ""}${className ? ` รอบ "${className}"` : ""}`);
+  const people = new Map(rows.map((r) => [`${r.studentName}|${r.studentPhone}`, r]));
+  if (people.size > 1) {
+    const samePhone = new Set(rows.map((r) => r.studentPhone)).size === 1;
+    throw new UnitNotChosen(`มีนักเรียนหลายคนที่ตรง กรุณาระบุ${samePhone ? "ชื่อนักเรียนและคอร์ส" : "ทั้งชื่อและเบอร์"}ให้ชัด — ${few([...people.values()].map((r) => maskName(r.studentName)))}`, false, REDO);
+  }
+  await assertOneUnit(tenantId, `การสมัครที่รอชำระของ ${who}`, rows);
+  if (rows.length > 1) {
+    throw new UnitNotChosen(`${maskName(rows[0]!.studentName)} ค้างชำระหลายคอร์ส จึงเลือกให้ไม่ได้ กรุณาระบุชื่อคอร์สและรอบเรียน (ถ้าชื่อเหมือนกันให้รับเงินจากหน้าโรงเรียน) — ${few(rows.map((r) => `${r.course} · ${r.className}`))}`, false, REDO);
+  }
+  return rows[0]!;
+}
+
+async function findTicketOrder(tenantId: string, payload: Record<string, unknown>, can: CanUnit): Promise<{ id: string; unitId: string; orderNo: string; buyerName: string; totalSatang: number; event: { name: string } }> {
+  const orderNo = String(payload.orderNo ?? "").trim();
+  const eventName = String(payload.eventName ?? "").trim();
+  const buyerName = String(payload.buyerName ?? "").trim();
+  const buyerPhone = String(payload.buyerPhone ?? "").trim();
+  if (!orderNo && !eventName && !buyerName && !buyerPhone) {
+    throw new UnitNotChosen("ต้องระบุเลขที่ออเดอร์ตั๋ว หรือชื่องาน/ผู้ซื้อ");
+  }
+  // หา TicketOrder ที่ยังรอชำระ (PENDING) — orderId (เซิร์ฟเวอร์ตรึงตอนเสนอ) · orderNo แม่นสุด · ไม่งั้นกรองด้วยชื่องาน/ผู้ซื้อ (contains)
+  // เลขออเดอร์รันแยกต่อสาขา: ดูเลขซ้ำข้ามสาขาจากทุกสถานะก่อน — ใบเลขเดียวกันของสาขาหนึ่งจ่ายแล้ว ต้องไม่ไหลไปรับเงินของอีกสาขา
+  const orderId = typeof payload.orderId === "string" ? payload.orderId : "";
+  const found = await prisma.ticketOrder.findMany({
+    where: {
+      tenantId,
+      ...(orderId ? { id: orderId } : {}),
+      ...(orderNo && !orderId ? {} : { status: "PENDING" as const }),
+      ...(orderNo ? { orderNo: { contains: orderNo } } : {}),
+      ...(eventName ? { event: { name: { contains: eventName } } } : {}),
+      ...(buyerName ? { buyerName: { contains: buyerName } } : {}),
+      ...(buyerPhone ? { buyerPhone: { contains: buyerPhone } } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, unitId: true, orderNo: true, buyerName: true, totalSatang: true, status: true, event: { select: { name: true } } },
+  });
+  const reach = await rowsInReach(tenantId, payload, found, can);
+  const exact = reach.filter((r) => r.orderNo === orderNo);
+  const same = exact.length > 0 ? exact : reach;
+  if (orderNo) await assertOneUnit(tenantId, `ออเดอร์ตั๋วเลขที่ ${orderNo}`, same);
+  const rows = same.filter((r) => r.status === "PENDING");
+  if (rows.length === 0) throw new UnitNotChosen("ไม่พบออเดอร์ตั๋วที่รอชำระตามที่ระบุ");
+  if (rows.length > 1) {
+    throw new UnitNotChosen(`มีหลายออเดอร์ที่ตรง กรุณาระบุเลขที่ออเดอร์ให้ชัด — ${few(rows.map((r) => `${r.orderNo} (${maskName(r.buyerName)} · ${r.event.name})`))}`, false, REDO);
+  }
+  return rows[0]!;
+}
+
+/** แถวที่ชี้ด้วยรหัสตรง ๆ (ไม่กำกวม) — ไม่มี/อยู่สาขาที่ทำไม่ได้ = ข้อความเดียวกัน */
+async function findOwnUnit(row: { unitId: string } | null, missing: string, can: CanUnit): Promise<{ unitId: string }> {
+  if (!row || !can(row.unitId)) throw new UnitNotChosen(missing);
+  return row;
+}
+const findAppointment = async (tenantId: string, payload: Record<string, unknown>, can: CanUnit) =>
+  findOwnUnit(await prisma.appointment.findFirst({ where: { tenantId, id: String(payload.appointmentId ?? "").trim() }, select: { unitId: true } }), "ไม่พบนัดหมายนี้", can);
+const findReservation = async (tenantId: string, payload: Record<string, unknown>, can: CanUnit) =>
+  findOwnUnit(await prisma.hotelReservation.findFirst({ where: { tenantId, id: String(payload.reservationId ?? "").trim() }, select: { unitId: true } }), "ไม่พบการจองนี้", can);
+
+const ROW_KINDS = {
+  shop_confirm_order: findShopOrder,
+  shop_refund_order: findShopOrder,
+  school_mark_paid: findEnrollment,
+  ticket_mark_paid: findTicketOrder,
+  cancel_appointment: findAppointment,
+  booking_refund_deposit: findAppointment,
+  cancel_reservation: findReservation,
+} as const;
+type RowKind = keyof typeof ROW_KINDS;
+const isRowKind = (kind: string): kind is RowKind => Object.prototype.hasOwnProperty.call(ROW_KINDS, kind);
+
+/** แถวของข้อเสนอที่ "คนกดยืนยัน" ทำได้ — ไม่พบ/ทำไม่ได้/กำกวม = UnitNotChosen */
+async function confirmerRow<K extends RowKind>(tenantId: string, m: MembershipCtx | undefined, kind: K, payload: Record<string, unknown>, soon: Enrollment[] = []): Promise<Awaited<ReturnType<(typeof ROW_KINDS)[K]>>> {
+  if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
+  try {
+    const can = (unitId: string) => canAtUnit(m, kind, unitId);
+    return (await (kind === "school_mark_paid" ? findEnrollment(tenantId, payload, can, soon) : ROW_KINDS[kind](tenantId, payload, can))) as Awaited<ReturnType<(typeof ROW_KINDS)[K]>>;
+  } catch (e) {
+    throw e instanceof UnitNotChosen && e.again ? new UnitNotChosen(`${e.message}${e.again}`, e.sameName) : e;
+  }
+}
+
+/** ขั้นก่อนหน้าของแผนที่เป็นการสมัครเรียน → แถวที่กำลังจะเกิด (เลือกสาขาด้วย `can` ของผู้ถาม) */
+type PlanStepLike = { kind: string; payload: unknown };
+const asPayload = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+async function soonEnrollments(tenantId: string, before: readonly PlanStepLike[], can: CanUnit): Promise<Enrollment[]> {
+  const out: Enrollment[] = [];
+  for (const [fromStep, st] of before.entries()) {
+    if (st.kind !== "school_enroll") continue;
+    const e = asPayload(st.payload);
+    const { unit } = await chooseUnit(tenantId, "school_enroll", e, can);
+    const s = (k: string) => String(e[k] ?? "").trim();
+    if (!unit) continue;
+    try {
+      const t = await enrollTarget(tenantId, unit.id, e);
+      out.push({ id: "", unitId: unit.id, studentName: s("studentName"), studentPhone: s("studentPhone"), priceSatang: t.course.priceSatang, course: t.course.name, className: t.cls.name, fromStep });
+    } catch (err) {
+      if (!(err instanceof UnitNotChosen)) throw err; // ขั้นสมัครลงไม่ได้ = ไม่มีแถวเกิด
+    }
+  }
+  return out;
+}
+
+/** แถวที่ผู้เสนอเห็น (tools.ts ตรึงสาขา/แถวลงใบ) — ไม่พบ · อยู่สาขาที่เข้าไม่ได้ (ข้อความเดียวกัน) · กำกวม = UnitNotChosen · id ว่าง = แถวที่ขั้นก่อนหน้าของแผนจะสร้าง */
+export type RowTool = "shop_confirm_order" | "shop_refund_order" | "school_mark_paid" | "ticket_mark_paid";
+export type ProposerRow = { id: string; unitId: string; order?: { customerName: string; totalSatang: number }; ticket?: { orderNo: string; buyerName: string; totalSatang: number; eventName: string }; enrollment?: Enrollment };
+export async function proposerRow(tenantId: string, kind: RowTool, payload: Record<string, unknown>, can: CanUnit, before: readonly PlanStepLike[] = []): Promise<ProposerRow> {
+  if (kind === "school_mark_paid") {
+    const e = await findEnrollment(tenantId, payload, can, await soonEnrollments(tenantId, before, can));
+    return { id: e.id, unitId: e.unitId, enrollment: e };
+  }
+  if (kind !== "ticket_mark_paid") {
+    const o = await findShopOrder(tenantId, payload, can);
+    return { id: o.id, unitId: o.unitId, order: { customerName: o.customerName, totalSatang: o.totalSatang } };
+  }
+  const t = await findTicketOrder(tenantId, payload, can);
+  return { id: t.id, unitId: t.unitId, ticket: { orderNo: t.orderNo, buyerName: t.buyerName, totalSatang: t.totalSatang, eventName: t.event.name } };
+}
+
+/**
+ * AIGAP2 ▸ ด่านสาขาก่อนจองใบ/ก่อนเริ่มแผน: เลือกสาขาด้วยสิทธิ์คนกด — ไม่ผ่าน = ข้อความไทย (ใบคง PENDING ให้คนที่ทำสาขานั้นได้กดต่อ) ·
+ *   null = ผ่าน หรือ kind นี้ไม่ผูกสาขา · dispatch เลือกซ้ำด้วยตัวเดียวกัน ·
+ *   `before` = ขั้นก่อนหน้าของแผนเดียวกัน (รับชำระค่าเรียนของคนที่เพิ่งสมัครในแผน: ตรวจที่สาขาของขั้นสมัครนั้น) ◂
+ */
+export async function branchGateNote(tenantId: string, m: MembershipCtx, kind: string, payload: unknown, before: readonly PlanStepLike[] = []): Promise<string | null> {
+  const p = asPayload(payload);
+  if (kind === "point_adjust") return pointGateNote(tenantId, m, Math.round(Number(p.delta)));
+  try {
+    // ร้านไม่มีระบบ POS = ให้ dispatch ตอบเรื่องนั้นก่อนเหมือนเดิม
+    if (UNIT_KINDS[kind] && (kind !== "pos_create_sale" || (await resolveSystem(tenantId, "POS")))) {
+      const unit = await confirmerUnit(tenantId, m, kind, p);
+      if (kind === "school_enroll") await enrollTarget(tenantId, unit.id, p); // คอร์ส/รอบ/ราคายังเป็นอย่างที่การ์ดแสดง
+      if (kind === "restaurant_close_bill" && p.tableId) await tableTarget(tenantId, unit.id, p); // โต๊ะ/รอบบิล/ยอดยังเป็นอย่างที่การ์ดแสดง
+      if (kind === "pos_create_sale" && typeof p.memberId === "string" && p.memberId.trim()) {
+        const memberId = p.memberId.trim();
+        const unusable = await saleMemberProblem(tenantId, unit.id, await saleMemberRow(tenantId, memberId));
+        if (unusable) return saleMemberRedo(unusable);
+        const lines = saleLinesOf(p.lines);
+        if (lines.every((l) => Number.isFinite(l.qty * l.unitPriceSatang))) return saleTotalProblem(p, await saleTotal(tenantId, unit.id, memberId, lines)); // บรรทัดผิดรูป = dispatch ตอบเรื่องนั้นเอง
+      }
+    }
+    else if (isRowKind(kind)) await confirmerRow(tenantId, m, kind, p, kind === "school_mark_paid" ? await soonEnrollments(tenantId, before, (unitId) => canAtUnit(m, "school_enroll", unitId)) : []);
+    return null;
+  } catch (e) {
+    if (e instanceof UnitNotChosen) return kind === "school_enroll" ? `${e.message}${e.again}` : e.message;
+    throw e;
+  }
 }
 
 // resolve ระบบของ tenant ตามประเภท (null = ยังไม่เปิด) — AppSystem เป็น tenant-scoped
