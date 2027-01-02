@@ -8,6 +8,11 @@
 //                           the fixtures and the cleanup
 //      `--skip-children`  = do not spawn the S6 regression suites (S6.1/S6.2 are then RED "not run" — iteration only, never for sign-off)
 // requires: crm-seed   (house style — this oracle reads NO seeded row; everything lives in throwaway tenants `qc-c21-<rand>-*`)
+// requires: kanban-seed
+// requires: member-seed
+//   (ORACLE-EDIT native tidy · 1 Jan 2570: the two S6 children read the SHARED kanban/member QC shops through their answer-key files, whose ids are
+//    rewritten by every seed — a tree whose key files are older than the last seed cannot run them. With studio-run.sh give the seeds in the
+//    SAME run, which also takes the exclusive database lock the children need:  qc seed-kanban-qc seed-member-qc qc-crm-c2.1)
 //
 // REGRESSIONS THE CONTROLLER RUNS WITH THIS FILE (not re-implemented here): qc-member-fix-s3 · qc-member-m3.6 · qc-member-m3.10 (imports
 //   journeys) · qc-automation · qc-ai-automation · qc-crm-c0.5 · qc-crm-c1.8 · qc-crm-c1.11 · every earlier qc-crm-c1.* · qc-member-m1.9
@@ -215,9 +220,29 @@ const S6_BASELINE: Record<string, { total: number; allowed: string[] }> = {
   "scripts/qc-kanban-k2.9.mts": { total: 26, allowed: ["K2.9-S11.7"] },
   "scripts/qc-member-m3.3.mts": { total: 32, allowed: ["M3.3-S9.2", "M3.3-S9.3"] },
 };
-for (const [id, file] of [["C2.1-S6.1", "scripts/qc-kanban-k2.9.mts"], ["C2.1-S6.2", "scripts/qc-member-m3.3.mts"]] as const) {
+// ORACLE-EDIT (native tidy · 1 Jan 2570): S6 was red as a bare "CRASH" / "M3.3-ERR". Cause: the child's answer-key file held ids of an older seed, so
+//   `membership.findFirst(...)` gave null (TypeError … 'role'). Now (1) the key file is compared with the database first; stale = RED with that
+//   reason and the child is NOT spawned (its `finally` cleans the SHARED shop — last-10-minute notifications, DONE events — even when it tested
+//   nothing) · (2) a red child prints its own ❌ lines. Pass conditions are unchanged.
+const { prisma } = await import("@/lib/core/db");
+type Scope = { tenantId: string; systemId: string } | null;
+const keyProblem = async (shop: "kanban" | "member"): Promise<string | null> => {
+  const mod = (await import(`./${shop}-qc-env.mts` as string)) as Any;
+  const scope = (await (shop === "kanban" ? mod.resolveKanbanScope : mod.resolveMemberScope)(prisma)) as Scope;
+  if (!scope) return `the ${shop} QC shop is not seeded in this database`;
+  const keyPath = String((shop === "kanban" ? mod.KQC : mod.MQC)["expectedPath"]);
+  const key = JSON.parse(read(keyPath) || "{}") as Any;
+  const owner = String(key.users?.owner?.userId ?? "-");
+  const found = await prisma.membership.count({ where: { tenantId: scope.tenantId, userId: owner } });
+  if (key.tenantId === scope.tenantId && key.systemId === scope.systemId && found === 1) return null;
+  return `${keyPath} (generated ${key.generatedAt ?? "?"}) is not the answer key of the ${shop} QC shop in this database — run seed-${shop}-qc in the same run`;
+};
+for (const [id, file, shop] of [["C2.1-S6.1", "scripts/qc-kanban-k2.9.mts", "kanban"], ["C2.1-S6.2", "scripts/qc-member-m3.3.mts", "member"]] as const) {
   let res = { code: -2 as number | null, out: "not run (--skip-children)" };
-  if (!SKIP_CHILDREN) res = existsSync(file) ? await runChild(file) : { code: -3, out: "file missing" };
+  if (!SKIP_CHILDREN) {
+    const stale = await keyProblem(shop).catch((e) => `answer-key check failed: ${cut(e instanceof Error ? e.message : e, 160)}`);
+    res = stale ? { code: -4, out: `NOT RUN: ${stale}` } : existsSync(file) ? await runChild(file) : { code: -3, out: "file missing" };
+  }
   const line = res.out.split("\n").reverse().find((l) => l.startsWith("JSON_SUMMARY ")) ?? "";
   let sum: Any = null;
   try { sum = JSON.parse(line.slice("JSON_SUMMARY ".length)); } catch { sum = null; }
@@ -226,10 +251,10 @@ for (const [id, file] of [["C2.1-S6.1", "scripts/qc-kanban-k2.9.mts"], ["C2.1-S6
   const unexpected = failed.filter((f) => !base.allowed.includes(f));
   chk(id, `regression ${file} (child process, same gate lock) → JSON_SUMMARY not skipped · total ≥ ${base.total} · every failure is one of the pre-existing screenshot-evidence checks (${base.allowed.join(", ")} — they read .qc-shots/, absent in this worktree)`,
     !!sum && sum.skipped !== true && Number(sum.total) >= base.total && unexpected.length === 0 && Number(sum.passed) + failed.length === Number(sum.total), "green except baseline visuals",
-    `exit=${res.code} unexpected=${unexpected.join(",") || "-"} ${line ? cut(line, 200) : cut(res.out.slice(-200), 200)}`);
+    `exit=${res.code} unexpected=${unexpected.join(",") || "-"} ${line ? cut(line, 200) : cut(res.out.slice(-400), 400)}`);
+  if (unexpected.length) for (const l of res.out.split("\n").filter((x) => x.includes("❌")).slice(0, 10)) console.log(`     ↳ ${cut(l.trim(), 420)}`);
 }
 
-const { prisma } = await import("@/lib/core/db");
 const P = prisma as Any;
 const TENANTS: string[] = [];
 const USERS: string[] = [];

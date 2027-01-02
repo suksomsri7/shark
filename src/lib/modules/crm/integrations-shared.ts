@@ -104,6 +104,9 @@ export const INTEGRATION_EVENTS: Readonly<Record<string, readonly string[]>> = O
   SCHOOL: ["school.enrolled"],
   CLINIC: ["clinic.visit.done"],
   PAGES: ["forms.submission.received"],
+  // ระบบที่เพิ่มเข้าทะเบียนทีหลัง — ยังไม่มี event ที่เกี่ยวกับ CRM (ต้องมีคีย์ครบทุกระบบในทะเบียน)
+  TOUR: [],
+  LIVEABOARD: [],
 });
 
 /** คำอธิบายสั้นบนกล่องแผนผัง (→ เข้า CRM · ← CRM ส่งออก) ตามภาพ 17 */
