@@ -14,7 +14,7 @@ export {
   /** คืน/เพิ่มแต้มจำนวนเป๊ะ ๆ พร้อม idempotencyKey (เช่น โอนแต้มตอนรวมสมาชิกซ้ำ) */
   credit,
   /** ปรับแต้มด้วยมือ (บวก/ลบ) — ใช้ตอนหักแต้มออกจากคนที่ถูกรวมเข้าอีกคน */
-  adjustPoints,
+  adjustPointsAs,
   /** กลับรายการทั้งหมดของ ref หนึ่ง (void บิล) */
   reverse,
   /** ยอดแต้มคงเหลือของสมาชิกในระบบแต้มที่ระบุ */
@@ -55,7 +55,8 @@ export type {
   ExpiringLotRow,
 } from "./service";
 
-export { adjustPoints as adjust } from "./service";
+export { adjustPointsAs as adjust } from "./service";
+export type { PointDoer } from "./service";
 
 // ── แต้ม v2: กฎได้แต้ม + ล็อต/หมดอายุ (M2.1 · พิมพ์เขียว §5.5 §11.4) ──
 export type { PointCtx } from "./internal";
@@ -99,6 +100,7 @@ export {
   burnFifo,
   /** กลับรายการแต้มของบิลหนึ่ง โดยคืนเข้าล็อตเดิม (void) */
   reverseWithLots,
+  reverseDocumentAs,
   /** POS P1.8 — คืนเงินบางส่วน: หักแต้มที่บิลให้ตามสัดส่วนยอดคืน (โมดูลแต้มคิดเอง · D5) */
   reversePartialEarn,
   /** native M5a — แต้มที่คืนกลับไปแล้วของรายการที่ถูกยกเลิก */

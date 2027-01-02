@@ -25,8 +25,7 @@ import { writeAudit } from "@/lib/core/audit"; // TAXOPT-REVIEW ข้อ 6 ◂
 import { callerTx } from "@/lib/core/caller-tx"; // HF-TX ▸ createSale ในธุรกรรมของเรา (ซ่อน $transaction · ไม่มี savepoint ซ้อน) ◂
 import * as account from "@/lib/modules/account";
 import * as pos from "@/lib/modules/pos";
-import { hasMemberPerm, memberRefs, namesForViewer, type MemberActor } from "@/lib/modules/member";
-import { coversUnit, isUnitScoped } from "@/lib/modules/member/access";
+import { coversUnit, hasMemberPerm, isUnitScoped, memberRefs, namesForViewer, type MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
 import { NO_INVOICE_MESSAGE, OLD_BOOK_MESSAGE, clearNote, isUniqueViolation, lockCard, noteFailure, noteOf, openNote, tellOwners, type PostReason } from "./posting-notes"; // native M5b ◂
 import { saleUnbookedMessage, useUnpostedMessage } from "./unbooked"; // native M5b รอบแก้ที่เจ็ด ◂
@@ -1105,6 +1104,11 @@ export async function mayReissuePin(ctx: GiftCardCtx, actor: MemberActor, card: 
   return !!sale && coversUnit(actor, sale.unitId);
 }
 
+/** ระงับ · ปลดระงับ · โอนเจ้าของโดยพนักงาน (รอบ 16) = กฎสาขาเดียวกับการออก PIN: บัตรที่ขายจากสาขาตน · ไม่ใช่ = เหมือนไม่มีบัตรนี้ */
+async function assertOwnCard(ctx: GiftCardCtx, actor: MemberActor, card: { saleId: string | null }): Promise<void> {
+  if (!(await mayReissuePin(ctx, actor, card))) throw new GiftCardNotFoundError();
+}
+
 export type ReissuePinResult = { giftCardId: string; number: string; /** คืนครั้งเดียว — ยิงซ้ำด้วยคีย์เดิมได้ `null` */ pin: string | null };
 
 /**
@@ -1546,6 +1550,7 @@ export async function transfer(
     }
   } else {
     assertManage(actor);
+    await assertOwnCard(ctx, actor, card);
   }
 
   assertUsable(card);
@@ -1586,6 +1591,7 @@ export async function suspend(
 ): Promise<{ ok: true }> {
   assertManage(actor);
   const card = await loadByNumber(ctx, input.number);
+  await assertOwnCard(ctx, actor, card);
   if (card.status === "SUSPENDED") return { ok: true };
   await prisma.$transaction(async (tx) => {
     const upd = await tx.giftCard.update({ where: { id: card.id }, data: { status: "SUSPENDED" }, select: { balanceSatang: true } }); // POS HF-GC ▸ H1: ยอดจากแถวที่ล็อก ◂
@@ -1613,6 +1619,7 @@ export async function unsuspend(
 ): Promise<{ ok: true; status: GiftCardStatus }> {
   assertManage(actor);
   const card = await loadByNumber(ctx, input.number);
+  await assertOwnCard(ctx, actor, card);
   if (card.status !== "SUSPENDED") return { ok: true, status: card.status };
   // ปลดระงับแล้วกลับไปสถานะที่ "ควรจะเป็น" ตามยอดคงเหลือ (ยอด 0 = ใช้หมด ไม่ใช่พร้อมใช้)
   const status: GiftCardStatus = card.balanceSatang > 0 ? "ACTIVE" : "DEPLETED";
@@ -2011,18 +2018,23 @@ export type GiftCardKpi = {
   preRegPromptActive: boolean;
 };
 
+/** เลขบัตรครบใบ (มี/ไม่มี `GC-`) → เลข 8 หลัก · อย่างอื่น = null · 🔴 ตัวค้นแบบ `numberExact` และตัวนับเพดานค้นใช้ตัวนี้ตัวเดียว: ค้นเจอได้ = ถูกนับ */
+export const fullCardDigits = (q: string | null | undefined): string | null => /^(?:GC-)?(\d{8})$/i.exec((q ?? "").trim())?.[1] ?? null;
+
 export async function list(
   ctx: GiftCardCtx,
-  input: { status?: GiftCardStatus | null; q?: string | null; take?: number; preReg?: "UNDECIDED" | null /* TAXOPT2 REVIEW-FIX S3 ▸ ตัวกรอง "ยังไม่ได้เลือก" ◂ */; viewer?: MemberActor /* native M5a ▸ คนดู: ชื่อที่เป็นเบอร์/อีเมลของสมาชิกสาขาอื่นปิดบัง ◂ */ } = {},
+  input: { status?: GiftCardStatus | null; q?: string | null; take?: number; preReg?: "UNDECIDED" | null /* TAXOPT2 REVIEW-FIX S3 ▸ ตัวกรอง "ยังไม่ได้เลือก" ◂ */; viewer?: MemberActor /* native M5a ▸ คนดู: ชื่อที่เป็นเบอร์/อีเมลของสมาชิกสาขาอื่นปิดบัง ◂ */; numberExact?: boolean /* รอบ 17 ▸ ผู้เรียกเห็นเลขแบบปิดบัง: คำค้นตรงได้ต่อเมื่อส่งเลขมาครบ (ไล่เดาทีละหลักไม่ได้) ◂ */ } = {},
 ): Promise<{ rows: GiftCardRowDto[]; kpi: GiftCardKpi }> {
   const take = Math.min(Math.max(1, Number(input.take) || 50), 200);
   const q = String(input.q ?? "").trim();
+  const digits = q.toUpperCase().replace(/^GC-/, "");
+  const full = fullCardDigits(q);
   const where: Prisma.GiftCardWhereInput = {
     tenantId: ctx.tenantId,
     systemId: ctx.systemId,
     kind: "GIFT", // POS P2.9 ▸ fix1 F4: หน้ารายการบัตรกำนัลไม่แสดงเครดิตร้าน ◂
     ...(input.status ? { status: input.status } : {}),
-    ...(q ? { number: { contains: q.toUpperCase().replace(/^GC-/, ""), mode: "insensitive" as const } } : {}),
+    ...(q ? { number: input.numberExact ? { in: full ? [full, `GC-${full}`] : [] } : { contains: digits, mode: "insensitive" as const } } : {}),
     ...(input.preReg === "UNDECIDED" ? PRE_REG_UNDECIDED_WHERE : {}),
   };
   const cards = await prisma.giftCard.findMany({ where, orderBy: { createdAt: "desc" }, take });

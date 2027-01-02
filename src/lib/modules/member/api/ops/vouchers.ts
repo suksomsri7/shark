@@ -8,6 +8,7 @@
 //    โดยไม่แตะสถานะของใบเลย ⇒ หน้าขายเรียกได้ทุกครั้งที่ตะกร้าเปลี่ยน
 
 import { z } from "zod";
+import { isAgentActor } from "@/lib/api/actor";
 import * as voucher from "@/lib/modules/voucher";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { memberScopedCtx } from "../loyalty";
@@ -148,7 +149,7 @@ const list = defineMemberOp({
   kind: "read",
   rate: "report",
   action: "member.promo.read",
-  summary: "Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month.",
+  summary: "Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month. An API key gets full codes; the AI tool gets voucher codes partly hidden, and `q` then matches a code only when it is complete.",
   label: "รายการ voucher",
   tool: { name: "member_vouchers_list", hint: "Use to answer how many vouchers are live, what they are worth and how many were used." },
   input: z
@@ -156,7 +157,7 @@ const list = defineMemberOp({
       status: z.enum(["ACTIVE", "USED", "EXPIRED", "CANCELLED"]).optional(),
       origin: z.enum(ORIGINS).optional(),
       customerId: z.string().trim().max(40).optional(),
-      q: z.string().trim().max(60).optional().describe("Match on voucher code or member name."),
+      q: z.string().trim().max(60).optional().describe("Match on voucher code or member name. AI callers see masked codes: only a complete code matches, refer to a voucher by its id."),
       take: z.coerce.number().int().min(1).max(500).optional(),
     })
     .strict(),
@@ -164,6 +165,7 @@ const list = defineMemberOp({
   async handler({ actor, input }) {
     const res = await voucher.listVouchers(memberScopedCtx(memberCtxOf(actor)), {
       viewer: memberActorOf(actor),
+      ...(isAgentActor(actor) ? { codeExact: true } : {}),
       ...(input.status ? { status: input.status } : {}),
       ...(input.origin ? { origin: input.origin } : {}),
       ...(input.customerId ? { customerId: input.customerId } : {}),
@@ -180,7 +182,7 @@ const forMember = defineMemberOp({
   path: "/members/{id}/vouchers",
   kind: "read",
   action: "member.promo.read",
-  summary: "The vouchers one member is holding.",
+  summary: "The vouchers one member is holding. An API key gets full codes; the AI tool gets voucher codes partly hidden.",
   label: "voucher ของสมาชิก",
   tool: { name: "member_vouchers_of_member", hint: "Use to list the vouchers one member holds (find the member with member_search first)." },
   input: z.object({ status: z.enum(["ACTIVE", "USED", "EXPIRED", "CANCELLED"]).optional() }).strict(),
@@ -315,7 +317,7 @@ const release = defineMemberOp({
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
     return jsonSafe(
-      await voucher.release(memberScopedCtx(memberCtxOf(actor)), {
+      await voucher.release(memberScopedCtx(memberCtxOf(actor)), memberActorOf(actor), {
         voucherId: idOf(params.id),
         ...(input.reason === undefined ? {} : { reason: input.reason }),
       }),

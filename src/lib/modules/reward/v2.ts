@@ -16,12 +16,12 @@
 import type { Prisma, Reward as RewardRow, RewardKind as RewardKindT, RewardRedemption as RedemptionRow } from "@prisma/client";
 import { randomCode, randomToken } from "@/lib/core/hash";
 import { emitOutbox } from "@/lib/core/outbox";
-import { MEMBER_LIMITS, hasMemberPerm, maskContactText, memberLimitError, ownMemberIds, visibleMemberIds, type MemberActor } from "@/lib/modules/member";
+import { MEMBER_LIMITS, coversUnit, hasMemberPerm, isUnitScoped, maskContactText, mayHandleValue, mayHandleValues, memberLimitError, ownMemberIds, visibleMemberIds, type MemberActor } from "@/lib/modules/member";
 import { burnFifo, getBalance, refundedPointsOf, reverseWithLots } from "@/lib/modules/point";
 import { useStamps, refundStamps, refundedStampsOf, usedStampsOf } from "@/lib/modules/stamp";
 // 🔴 prisma ผ่าน `./service` (ไม่ใช่ `@/lib/core/db` ตรง) — กัน fitness F5 เพิ่มไฟล์ใหม่ที่แตะ prisma ดิบ
 //    (v1 `service.ts` import ตัวจริงไว้แล้ว นับเป็น 1 ไฟล์ในเพดานเดิม — ที่นี่แค่ยืมมาใช้ต่อ)
-import { prisma, resolveMemberSystemIds, resolvePointSystemId } from "./service";
+import { assertCounterRedeem, prisma, redeemedUnitOf, resolveMemberSystemIds, resolvePointSystemId } from "./service";
 
 type Tx = Prisma.TransactionClient;
 
@@ -85,6 +85,25 @@ function assertFulfil(actor: MemberActor): void {
   if (!hasMemberPerm(actor, "member.loyalty.fulfil")) {
     throw new Error("งานนี้ต้องมีสิทธิ์ส่งมอบของรางวัล — ขอสิทธิ์จากเจ้าของร้านก่อน");
   }
+}
+
+/** ไม่พบใบแลก (ไม่มีจริง · ระบบอื่น · นอกสาขาที่ดูแล — ข้อความเดียวกัน) */
+export class RewardNotFoundError extends Error {
+  readonly status = 404;
+  constructor(message = "ไม่พบรายการแลกของรางวัลนี้ — รีเฟรชแล้วลองใหม่อีกครั้ง") {
+    super(message);
+    this.name = "RewardNotFoundError";
+  }
+}
+
+/** สาขาของใบแลก = ที่แลก · ไม่รู้ (แลกทางไลน์ · ใบก่อนรอบ 16) = สาขาสังกัดของสมาชิก */
+const itemOf = (r: Pick<RedemptionRow, "customerId" | "redeemedUnitId">) => ({ customerId: r.customerId, recordUnitId: r.redeemedUnitId });
+const memberCtx = (ctx: RewardCtx) => ({ tenantId: ctx.tenantId, systemId: ctx.memberSystemId });
+
+/** ใบแลกที่คนนี้ส่งมอบ/ยกเลิกได้ (รอบ 16) — ไม่ได้ = null เหมือนไม่มีจริง · ทางเข้าแอปถามก่อนแถวกันซ้ำ บริการบังคับซ้ำทุกทาง */
+export async function handledRedemption(ctx: RewardCtx, actor: MemberActor, redemptionId: string): Promise<RedemptionRow | null> {
+  const r = await prisma.rewardRedemption.findFirst({ where: { id: redemptionId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
+  return r && (await mayHandleValue(memberCtx(ctx), actor, itemOf(r))) ? r : null;
 }
 
 // ───────────────────────── ตัวช่วยตรวจ/แปลงค่า ─────────────────────────
@@ -397,6 +416,8 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
   const key = typeof input.idempotencyKey === "string" ? input.idempotencyKey.trim() : "";
   if (!key) throw new Error("รายการนี้ไม่มีรหัสกันซ้ำ — รีเฟรชหน้าแล้วลองใหม่อีกครั้ง");
   assertRedeem(actor, input.customerId);
+  // รอบ 16: คนที่ถูกจำกัดสาขา = มองเห็นลูกค้าตามสวิตช์ + อ้างได้เฉพาะสาขาตน ทุกทางที่เรียกมา (ลูกค้าเอง · หน้าขาย · คีย์ · เจ้าของ ไม่ติดด่านนี้)
+  if (isUnitScoped(actor)) await assertCounterRedeem(actor, { tenantId: ctx.tenantId, rewardSystemId: ctx.systemId, customerId: input.customerId, unitId: input.unitId });
 
   const replay = await prisma.rewardRedemption.findUnique({
     where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey: key } },
@@ -451,6 +472,7 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
           status: "PENDING",
           expiresAt,
           idempotencyKey: key,
+          redeemedUnitId: redeemedUnitOf(actor, input.unitId),
         },
       });
       // 🔴 ลำดับล็อก: ตรา → ยอดแต้ม → ของรางวัล (เหตุผลที่ stamp/service.ts `lockHolder`) — ห้ามสลับ
@@ -524,8 +546,9 @@ async function alreadyFulfilled(r: RedemptionRow): Promise<FulfilV2Result> {
 /** ส่งมอบของหน้าร้าน (สแกน QR/พิมพ์รหัสแล้วกดยืนยัน) — idempotent เมื่อส่งมอบซ้ำ */
 export async function fulfilV2(ctx: RewardCtx, actor: MemberActor, input: FulfilV2Input): Promise<FulfilV2Result> {
   assertFulfil(actor);
-  const redemption = await prisma.rewardRedemption.findFirst({ where: { id: input.redemptionId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
-  if (!redemption) throw new Error("ไม่พบรายการแลกของรางวัลนี้ — รีเฟรชแล้วลองใหม่อีกครั้ง");
+  const redemption = await handledRedemption(ctx, actor, input.redemptionId);
+  if (!redemption) throw new RewardNotFoundError();
+  if (!coversUnit(actor, input.unitId)) throw new RewardNotFoundError("ไม่พบสาขานี้ในสาขาที่คุณดูแล — เลือกสาขาที่ส่งมอบใหม่อีกครั้ง");
   if (redemption.status === "FULFILLED") return alreadyFulfilled(redemption);
   if (redemption.status === "CANCELLED") throw new RewardCancelledError();
   if (redemption.expiresAt && redemption.expiresAt.getTime() < Date.now()) {
@@ -628,8 +651,8 @@ async function applyRefund(
 /** ยกเลิกการแลก (พนักงานกดที่แผงรับของ) — PENDING เท่านั้น · FULFILLED ยกเลิกไม่ได้ · CANCELLED ซ้ำ = idempotent */
 export async function cancelV2(ctx: RewardCtx, actor: MemberActor, input: CancelV2Input): Promise<CancelV2Result> {
   assertFulfil(actor);
-  const redemption = await prisma.rewardRedemption.findFirst({ where: { id: input.redemptionId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
-  if (!redemption) throw new Error("ไม่พบรายการแลกของรางวัลนี้ — รีเฟรชแล้วลองใหม่อีกครั้ง");
+  const redemption = await handledRedemption(ctx, actor, input.redemptionId);
+  if (!redemption) throw new RewardNotFoundError();
   if (redemption.status === "FULFILLED") throw new Error(DELIVERED_MSG);
   if (redemption.status === "CANCELLED") return alreadyCancelled(ctx, redemption);
 
@@ -736,7 +759,7 @@ export async function lookupRedemption(ctx: RewardCtx, input: { code: string }):
   };
 }
 
-/** `visibleTo` (native M5a) — เฉพาะรายการของสมาชิกที่คนนี้มองเห็น (สาขาหลัก/เคยใช้บริการที่สาขาตน) · ไม่ส่ง = ทุกสาขา (หน้าเว็บ) */
+/** `visibleTo` (native M5a) — เฉพาะรายการของสมาชิกที่คนนี้มองเห็น · ใบรอรับ (รอบ 16) ต้องเป็นใบที่คนนี้ส่งมอบได้ด้วย · ไม่ส่ง = ทุกสาขา (หน้าเว็บ) */
 export type ListRedemptionsFilter = { status?: RedemptionRow["status"]; unitId?: string; take?: number; visibleTo?: MemberActor };
 export type RedemptionRowV2 = {
   id: string;
@@ -766,17 +789,12 @@ async function visibleRedemptions(ctx: RewardCtx, actor: MemberActor, where: Pri
       ...(after ? { cursor: { id: after }, skip: 1 } : {}),
     });
     const seen = await visibleMemberIds({ tenantId: ctx.tenantId, systemId: ctx.memberSystemId }, actor, page.map((r) => r.customerId));
-    out.push(...page.filter((r) => seen.has(r.customerId)));
+    const mine = await mayHandleValues(memberCtx(ctx), actor, page.map(itemOf));
+    out.push(...page.filter((r, j) => seen.has(r.customerId) && (r.status !== "PENDING" || mine[j])));
     if (page.length < 200) break;
     after = page[page.length - 1]!.id;
   }
   return out.slice(0, take);
-}
-
-/** native M5a — ใบแลกนี้เป็นของสมาชิกคนไหน (เฉพาะของระบบรางวัลนี้) · ไม่มี = null */
-export async function customerOfRedemption(ctx: Pick<RewardCtx, "tenantId" | "systemId">, redemptionId: string): Promise<string | null> {
-  const row = await prisma.rewardRedemption.findFirst({ where: { id: redemptionId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { customerId: true } });
-  return row?.customerId ?? null;
 }
 
 /** ประวัติการแลกของระบบรางวัลนี้ (หน้า "ประวัติการแลก") */

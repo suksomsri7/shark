@@ -35,7 +35,7 @@ import {
   type PointCtx,
 } from "./internal";
 import type { LotUse } from "./lots";
-import { resolvePointSystemIds } from "./service"; // CRM C5.5 ▸ RV-6 ◂
+import { assertAdjustable, resolvePointSystemIds } from "./service"; // CRM C5.5 ▸ RV-6 ◂
 
 export type { PointCtx };
 
@@ -201,6 +201,7 @@ export async function adjustWithApproval(
   if (!Number.isInteger(input.delta) || input.delta === 0) {
     throw pointError("จำนวนแต้มต้องเป็นจำนวนเต็มที่ไม่เท่ากับ 0");
   }
+  await assertAdjustable(ctx, actor, input.customerId); // ก่อนเพดาน/สายอนุมัติ — อนุมัติแล้วไม่ตรวจซ้ำ
 
   const settings = await getSettings(prisma, ctx.tenantId);
   const cap = settings.adjustApprovalOver;

@@ -39,7 +39,7 @@ export {
   addStamp,
   /** native M5a — ตรวจ PIN ของใบก่อนประทับ · เจ้าของของเหตุการณ์ตรา (ทางเข้าแอปใช้ตัดสินการมองเห็น) */
   staffPinCheck,
-  customerOfStampEvent,
+  reachesStampEvent,
   /** ยกเลิกตรา 1 รายการ / ยกเลิกตราทั้งหมดของบิลที่ถูก void */
   voidStampEvent,
   voidStampsForSale,
