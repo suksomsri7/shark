@@ -2,6 +2,7 @@
 import { approvalsOf, linesWait, type ApiApproval } from "./approvals";
 import type { Board } from "./dealsStore";
 import type { Deal, Forecast, Task } from "./dealStore";
+import { eraseFields, type EraseFields } from "./erase";
 import type { DealCard, Stage, StageKind, Totals } from "./model";
 import { canOf, type ActCan, type BoardCan, type CompanyCan, type ContactCan, type DealCan } from "./viewerCan";
 
@@ -196,6 +197,8 @@ export type ApiPerson = {
   createdAt?: string | null;
   marketingOptOut?: boolean;
   trackingOptOut?: boolean;
+  /** D-E3 */
+  awaitingErase?: boolean;
 };
 export type Person = {
   id: string;
@@ -218,6 +221,8 @@ export type Person = {
   archived: boolean;
   jobTitle: string | null;
   createdAt: string | null;
+  /** รอลบข้อมูลส่วนบุคคล (ไม่มี = ไม่รอ หรือเซิร์ฟเวอร์รุ่นก่อน) */
+  awaitingErase?: true;
 };
 const blank = (x: string | null | undefined): string | null => (x && x.trim() ? x.trim() : null);
 export const personOf = (x: ApiPerson): Person => {
@@ -243,6 +248,7 @@ export const personOf = (x: ApiPerson): Person => {
     archived: !!x.archivedAt,
     jobTitle: blank(x.jobTitle),
     createdAt: x.createdAt ?? null,
+    ...(x.awaitingErase === true ? { awaitingErase: true as const } : {}),
   };
 };
 /** แถวลูกค้าใหม่ในจอวันนี้: ไม่เก็บเบอร์ — รู้แค่ว่ามีให้โทรไหม แล้วขอเบอร์ตอนกด (แถวงานใช้ telOf) */
@@ -322,8 +328,13 @@ export type ApiContact360 = {
   member?: unknown;
   /** C2b */
   viewerCan?: unknown;
+  /** D-E3 (รูปตรวจใน erase.ts eraseFields) */
+  erased?: unknown;
+  erasedAt?: unknown;
+  erasure?: unknown;
+  erasePreview?: unknown;
 };
-export type ContactFull = Person & {
+export type ContactFull = Person & EraseFields & {
   member: MemberLink | null;
   companyId: string | null;
   deals: DealRow[];
@@ -362,6 +373,7 @@ export const contactOf = (d: ApiContact360): ContactFull => {
     channels: (d.consent?.channels ?? []).map((x) => ({ channel: x.channel, label: x.label, granted: x.granted, ...(x.at === undefined ? {} : { at: x.at }) })),
     ...canOf<ContactCan>(d.viewerCan),
     ...(d.consent?.marketing === undefined ? {} : { marketing: d.consent.marketing }),
+    ...eraseFields(d),
   };
 };
 /** `acts` = ธงของงาน/โน้ตจาก activities.list ของลูกค้าคนนี้ */
@@ -468,7 +480,7 @@ export function contactTypedOk(raw: string): boolean {
 /** ลูกค้า/บริษัทที่เปิดดูอยู่ → แถวเดียวกันในรายการ (รายการไม่ต้องโหลดใหม่ทั้งชุดหลังแก้หนึ่งคน) */
 export const personRow = (c: ContactFull): Person => ({
   id: c.id, name: c.name, firstName: c.firstName, lastName: c.lastName, company: c.company, phone: c.phone, phoneHidden: c.phoneHidden, phoneText: c.phoneText, email: c.email, emailHidden: c.emailHidden,
-  lead: c.lead, source: c.source, ownerId: c.ownerId, ownerName: c.owner, tags: c.tags, archived: c.archived, jobTitle: c.jobTitle, createdAt: c.createdAt,
+  lead: c.lead, source: c.source, ownerId: c.ownerId, ownerName: c.owner, tags: c.tags, archived: c.archived, jobTitle: c.jobTitle, createdAt: c.createdAt, ...(c.erasure ? { awaitingErase: true as const } : {}),
 });
 export const firmRow = (d: CompanyFull): Firm => ({ id: d.id, name: d.name, industry: d.industry, openDeals: d.openDeals, archived: d.archived, ownerId: d.ownerId, ...(d.openValueSatang === undefined ? {} : { seen: { people: d.people.length, openDeals: d.openDeals, openValueSatang: d.openValueSatang } }) });
 

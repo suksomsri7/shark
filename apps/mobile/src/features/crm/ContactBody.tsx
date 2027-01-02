@@ -9,6 +9,7 @@ import { useLang } from "@/src/i18n";
 import { useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
 import { Chip, Field, List, Section, cardStyles } from "./cards";
+import { EraseBar, ErasedView } from "./EraseBar";
 import { MemberRow } from "./MemberRow";
 import { lateDays, money, whenText } from "./format";
 import { UndoBar } from "./sheets";
@@ -44,8 +45,10 @@ export function ContactBody({ ctl, wide, nav, onClose }: { ctl: ContactCtl; wide
   return (
     <View style={cardStyles.fill}>
       {/* op: contacts.get */}
-      <CrmTopBar quiet screen="contact" title={t("tabCustomers")} wide={wide} onBack={onClose} right={<PlainIconBtn testID="crm.contact.menu" icon="more-horizontal" label={t("contactMenu")} onPress={d ? () => ctl.setSheet("menu") : undefined} />} />
-      {d ? (
+      <CrmTopBar quiet screen="contact" title={t("tabCustomers")} wide={wide} onBack={onClose} right={d?.contact.erased ? undefined : <PlainIconBtn testID="crm.contact.menu" icon="more-horizontal" label={t("contactMenu")} onPress={d ? () => ctl.setSheet("menu") : undefined} />} />
+      {d?.contact.erased ? (
+        <ErasedView day={d.contact.erased.day} />
+      ) : d ? (
         <>
           <Main ctl={ctl} nav={nav} />
           {d.contact.archived ? null : (
@@ -106,7 +109,8 @@ function Main({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
         />
       }
     >
-      <View style={styles.head}>
+      {p.erasure ? <EraseBar e={p.erasure} again={ctl.eraseAgain} onCancel={() => ctl.setSheet("erase-cancel")} /> : null}
+      <View style={[styles.head, p.erasure && styles.headLow]}>
         <View style={styles.bigAv}>
           <Avatar name={p.name} />
         </View>
@@ -197,6 +201,7 @@ const styles = StyleSheet.create({
   state: { flex: 1, paddingHorizontal: 20 },
   page: { paddingHorizontal: 20, paddingBottom: 90, width: "100%", maxWidth: 720, alignSelf: "center" },
   head: { flexDirection: "row", alignItems: "center", gap: 14, paddingTop: 4 },
+  headLow: { paddingTop: 14 },
   bigAv: { transform: [{ scale: 1.35 }], marginHorizontal: 6 },
   big: { fontSize: 24, lineHeight: 31, fontWeight: "700" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 12 },

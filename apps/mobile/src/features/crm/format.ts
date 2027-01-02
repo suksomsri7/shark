@@ -30,6 +30,18 @@ export function tierDot(c: Palette, color: TierColor | null): string | null {
   return { SLATE: c.iconDim, BLUE: c.navSys.QUEUE.fg, GREEN: c.navSys.CHAT.fg, AMBER: c.navSys.INVENTORY.fg, RED: c.status.fail, PURPLE: c.navSys.HR.fg }[color];
 }
 
+const hex = (x: string) => /^#[0-9a-f]{6}$/i.exec(x) && [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
+/** ผสมสองสีของธีม (`n` = ส่วนของ `to`) · ไม่ใช่รหัสสีหกหลัก = ใช้ `from` */
+export function blend(from: string, to: string, n: number): string {
+  const [a, b] = [hex(from), hex(to)];
+  return a && b ? `#${a.map((x, i) => Math.round(x + (b[i]! - x) * n).toString(16).padStart(2, "0")).join("")}` : from;
+}
+/** กล่องเตือนแดงที่มีข้อความยาว (ระยะรอลบ): ธีมมีแดงระดับเดียวซึ่งจางเกินสำหรับตัวหนังสือบนพื้นแดงอ่อน ⇒ ผสมกับสีตัวอักษร/พื้นของธีม */
+export function alarm(c: Palette, on: string = c.bg.base): { bg: string; line: string; ink: string; btn: string } {
+  const red = c.status.fail;
+  return { bg: blend(on, red, c.isDark ? 0.18 : 0.12), line: blend(on, red, 0.32), ink: blend(red, c.text, c.isDark ? 0.35 : 0.5), btn: c.isDark ? blend(on, red, 0.32) : c.surface };
+}
+
 /** แถวตัวเลขของจอบริษัท: ช่องไฟระหว่างสองกล่อง · ขอบในซ้าย/ขวาของกล่อง (จอใช้ค่าเดียวกัน) */
 export const KPI_GAP = 12;
 export const KPI_PAD = 16;

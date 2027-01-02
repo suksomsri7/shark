@@ -32,9 +32,11 @@ type Waiting = Say & { at: number };
 let waiting: Waiting[] = [];
 /** ค้างนานกว่านี้ = ข่าวเก่า ไม่แสดงแล้ว (ออกจาก CRM ไปนาน) */
 const SAY_KEEP_MS = 10 * 60_000;
-const ears = new Set<{ owner: string; fn: (s: Say) => void; single: boolean }>();
+/** `top` = จอที่ทับจออื่นอยู่ในหน้าเดียวกัน (รายการรอลบ) ได้ยินก่อน */
+const ears = new Set<{ owner: string; fn: (s: Say) => void; single: boolean; top: boolean }>();
 export function say(s: Say, now = Date.now()): void {
-  const ear = [...ears].find((e) => e.owner === s.owner && !(s.leaving && e.single));
+  const can = [...ears].filter((e) => e.owner === s.owner && !(s.leaving && e.single));
+  const ear = can.find((e) => e.top) ?? can[0];
   if (ear) return ear.fn(s);
   // แถบเดียว ⇒ เก็บข้อความล่าสุดของคนนั้น · ข้อความ "สำเร็จ" ไม่ทับข้อความ "ล้ม" ที่ยังไม่มีใครเห็น
   const had = waiting.find((x) => x.owner === s.owner && now - x.at < SAY_KEEP_MS);
@@ -42,8 +44,8 @@ export function say(s: Say, now = Date.now()): void {
   waiting = [...waiting.filter((x) => x.owner !== s.owner), { ...s, at: now }];
 }
 /** `single` = จอรายตัวเต็มจอ (ปิดตัวเองได้เมื่อของหาย) */
-export function onSay(owner: string, fn: (s: Say) => void, single = false, now = Date.now()): () => void {
-  const e = { owner, fn, single };
+export function onSay(owner: string, fn: (s: Say) => void, single = false, now = Date.now(), top = false): () => void {
+  const e = { owner, fn, single, top };
   ears.add(e);
   const mine = waiting.find((x) => x.owner === owner);
   waiting = waiting.filter((x) => x !== mine);

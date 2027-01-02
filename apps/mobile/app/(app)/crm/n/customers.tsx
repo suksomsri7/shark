@@ -10,7 +10,7 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useOwnAi } from "@/src/lib/own-ai";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text, TextInput } from "@/src/components/ui/text";
-import { CallBtn, Chip, cardStyles } from "@/src/features/crm/cards";
+import { CallBtn, PersonChip, cardStyles } from "@/src/features/crm/cards";
 import { Avatar } from "@/src/features/crm/DealCardView";
 import { LeadSheets } from "@/src/features/crm/LeadSheetsHost";
 import { fabShown } from "@/src/features/crm/panel";
@@ -256,7 +256,7 @@ function PersonRow({ p, edge, onOpen, onCall }: { p: Person; edge: Edge; onOpen:
             {sub}
           </Text>
         </View>
-        {p.archived ? <Chip text={t("archivedChip")} tone="red" /> : <Chip text={t(`leadS_${p.lead}`)} />}
+        <PersonChip p={p} />
       </Pressable>
       {p.phone ? <CallBtn testID={`crm.customers.call.${p.id}`} label={`${t("call")} ${p.name}`} onPress={() => onCall(p)} /> : null}
     </View>

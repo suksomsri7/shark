@@ -1,16 +1,17 @@
 // ลูกค้ารายคน: โหลด + เมนู ⋯ ทุกอย่าง (op ชุด 2) — จอ (ContactBody) กับแผ่น (ContactSheets) ใช้ตัวควบคุมเดียวกัน
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { crmApi } from "./api";
 import { deskOf, type DeskView } from "./consentDesk";
 import { consentSender, learnConsent } from "./consentSheet";
 import { emitChanged } from "./bus";
+import { askAgain } from "./erase";
 import { leadSender } from "./expected";
 import { useEntity } from "./useEntity";
 import { personRow, type ContactFetch, type ContactFull, type LeadStatus, type Owner } from "./wire";
 
 const withContact = (d: ContactFetch, p: Partial<ContactFull>): ContactFetch => ({ ...d, contact: { ...d.contact, ...p } });
 
-export type ContactSheetKind = "menu" | "edit" | "status" | "tags" | "owner" | "consent" | "archive" | "note" | "task";
+export type ContactSheetKind = "menu" | "edit" | "status" | "tags" | "owner" | "consent" | "archive" | "note" | "task" | "erase" | "erase-cancel";
 export type ContactCtl = ReturnType<typeof useContact>;
 
 export function useContact(o: { contactId: string | null; sys: string | null; tenantId: string; who: string; onGone: () => void }) {
@@ -51,6 +52,10 @@ export function useContact(o: { contactId: string | null; sys: string | null; te
     });
   }, [desk, store]);
   const linked = !!e.data?.contact.memberLinked;
+  // เคยเห็นว่าถ้าคนนี้ขอเองจะลบสมาชิกด้วย แต่ได้คำขอเดิมที่ไม่ลบ ⇒ แถบต้องบอกทางแก้
+  const couldMember = useRef<string | null>(null);
+  const at = e.data?.contact;
+  if (at?.erasePreview?.memberWillErase) couldMember.current = at.id;
   return {
     ...e,
     sheet,
@@ -69,6 +74,10 @@ export function useContact(o: { contactId: string | null; sys: string | null; te
     sendConsent: useMemo(() => consentSender(act, cid, linked).seeing(() => store?.data?.contact), [act, cid, linked, store]),
     archive: useCallback((reason: string) => act("archive", reason, (s, k) => crmApi.archiveContact(s, cid, reason, k), { load: "none", patch: (d) => withContact(d, { archived: true }), people: true }), [act, cid]),
     restore: useCallback((reason: string) => act("restore", reason, (s, k) => crmApi.restoreContact(s, cid, reason, k), { load: "none", patch: (d) => withContact(d, { archived: false }), people: true }), [act, cid]),
+    eraseAgain: askAgain(at?.erasure, !!at && couldMember.current === at.id),
+    /** ขอลบ: แถบและป้ายขึ้นจากคำตอบของเซิร์ฟเวอร์ทันที แล้วถามของจริงซ้ำ · `onAnswer` = คำตอบบอกว่ามีคำขออยู่ก่อนไหม */
+    askErase: useCallback((reason: string, onAnswer: (already: boolean) => void) => act("erase", reason, async (s, k) => { const r = await crmApi.eraseRequest(s, cid, reason, k); onAnswer(r.already); return r; }, { load: "self", patch: (d, r) => (r.erasure ? withContact(d, { erasure: r.erasure, erasePreview: null }) : d), people: true }), [act, cid]),
+    cancelErase: useCallback((reason: string) => act("erase-cancel", reason, (s, k) => crmApi.eraseCancel(s, cid, reason, k), { load: "self", patch: (d) => withContact(d, { erasure: null }), people: true }), [act, cid]),
     note: useCallback((text: string) => act("note", text, (s, k) => crmApi.noteOn(s, { contactId: cid }, text, k), { load: "self" }), [act, cid]),
   };
 }

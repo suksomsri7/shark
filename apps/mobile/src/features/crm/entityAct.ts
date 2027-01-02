@@ -10,11 +10,11 @@ export type Target = { who: string; kind: string; id: string };
 export const slotOf = (at: Target, name: string): string => `${at.who}/${at.kind}/${at.id}/${name}`;
 /** ชื่อคำสั่งที่ค่าซ้ำได้ ไม่ใช่การ "ตั้งค่า" (โน้ตสองใบคั่นกันได้ รหัสเดิมต้องอยู่) */
 const ADDS = new Set(["note"]);
-/** เก็บเข้าคลัง ↔ กู้คืน เป็นช่องเดียวกัน */
-const slotName = (name: string) => (name === "restore" ? "archive" : name);
+/** เก็บเข้าคลัง ↔ กู้คืน · ขอลบ ↔ ยกเลิก เป็นช่องเดียวกัน (ขอ → ยกเลิก → ขอใหม่ด้วยเหตุผลเดิม ต้องเป็นคำขอใหม่) */
+const slotName = (name: string) => (name === "restore" ? "archive" : name === "erase-cancel" ? "erase" : name);
 
 /** คำสั่ง "ตั้งค่า" ของลูกค้า/บริษัท (ความยินยอมดูแลเองใน consentSheet.ts learnConsent) */
-const SETS = ["edit", "lead", "tags", "owner", "archive", "forecast", "pipeline", "reopen", "delete", "lines"];
+const SETS = ["edit", "lead", "tags", "owner", "archive", "erase", "forecast", "pipeline", "reopen", "delete", "lines"];
 /** ได้ค่าจริงของใบนี้จากเซิร์ฟเวอร์แล้ว ⇒ กดครั้งต่อไปเป็นคำสั่งใหม่ — คนอื่นอาจเปลี่ยนไปหลังคำขอเก่าที่ไม่รู้ผล รหัสเดิมจะได้คำตอบเก่าโดยไม่บันทึก */
 export function learnEntity(at: Target, keep?: string): void {
   for (const name of SETS) if (name !== keep) forgetKeys(slotOf(at, name));

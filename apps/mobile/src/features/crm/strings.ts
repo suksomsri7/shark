@@ -4,6 +4,7 @@ import { useLang, type Lang } from "@/src/i18n";
 import { en2, th2 } from "./strings2";
 import { en3, th3 } from "./strings3";
 import { en4, th4 } from "./strings4";
+import { en5, th5 } from "./strings5";
 
 const thBase = {
   back: "กลับ",
@@ -141,7 +142,7 @@ const thBase = {
   failed: "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง",
   loadFailed: "เปิดไม่สำเร็จ ลองใหม่อีกครั้ง",
 };
-const th = { ...thBase, ...th2, ...th3, ...th4 };
+const th = { ...thBase, ...th2, ...th3, ...th4, ...th5 };
 export type CrmKey = keyof typeof th;
 
 const enBase: Record<keyof typeof thBase, string> = {
@@ -277,7 +278,7 @@ const enBase: Record<keyof typeof thBase, string> = {
   loadFailed: "Could not open. Please try again.",
 };
 
-const en: Record<CrmKey, string> = { ...enBase, ...en2, ...en3, ...en4 };
+const en: Record<CrmKey, string> = { ...enBase, ...en2, ...en3, ...en4, ...en5 };
 const DICT: Record<Lang, Record<CrmKey, string>> = { th, en };
 export type CrmT = (key: CrmKey, vars?: Record<string, string | number>) => string;
 

@@ -4,7 +4,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
+import { alarm } from "./format";
 import { useCrmT } from "./strings";
+import type { Person } from "./wire";
 
 export function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
@@ -66,15 +68,24 @@ export function CallBtn({ onPress, label, testID, disabled = false }: { onPress:
   );
 }
 
-export function Chip({ text, tone = "plain", testID }: { text: string; tone?: "plain" | "red"; testID?: string }) {
+export function Chip({ text, tone = "plain", testID }: { text: string; tone?: "plain" | "red" | /** รอลบ/ลบไม่สำเร็จ */ "alarm" | /** ขอบอย่างเดียว */ "line"; testID?: string }) {
   const { c } = useTheme();
+  const a = alarm(c);
+  const look = { plain: { backgroundColor: c.chip.bg }, red: { backgroundColor: c.status.failHalo }, alarm: { backgroundColor: a.bg, borderWidth: 1, borderColor: a.line }, line: { borderWidth: 1.5, borderColor: c.textDim } }[tone];
   return (
-    <View testID={testID} style={[styles.chip, { backgroundColor: tone === "red" ? c.status.failHalo : c.chip.bg }]}>
-      <Text style={[styles.chipT, { color: tone === "red" ? c.status.fail : c.text }]} numberOfLines={1}>
+    <View testID={testID} style={[styles.chip, look]}>
+      <Text style={[styles.chipT, { color: { plain: c.text, red: c.status.fail, alarm: a.ink, line: c.textDim }[tone] }]} numberOfLines={1}>
         {text}
       </Text>
     </View>
   );
+}
+
+/** ป้ายท้ายแถวลูกค้าในรายการ: "รอลบ" มาแทนป้ายเดิม · นอกนั้น เก็บเข้าคลัง/สถานะ ตามเดิม */
+export function PersonChip({ p }: { p: Pick<Person, "id" | "archived" | "lead" | "awaitingErase"> }) {
+  const t = useCrmT();
+  if (p.awaitingErase) return <Chip testID={`crm.customers.erasing.${p.id}`} text={t("eraseBadge")} tone="alarm" />;
+  return p.archived ? <Chip text={t("archivedChip")} tone="red" /> : <Chip text={t(`leadS_${p.lead}`)} />;
 }
 
 export const cardStyles = StyleSheet.create({
