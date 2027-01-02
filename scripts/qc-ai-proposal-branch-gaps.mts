@@ -2346,11 +2346,13 @@ try {
       const sale$ = prisma.posSale as unknown as { findUnique: (a: unknown) => Promise<unknown> };
       const realSale = sale$.findUnique;
       type Cut = "after" | "before" | "late";
+      const inside = new (await import("node:async_hooks")).AsyncLocalStorage<true>(); // ตัดเฉพาะธุรกรรมของการกดครั้งนี้ (ไม่ใช่การระบายคิวของบิลก่อนหน้า)
       /** ตัดการเชื่อมต่อที่ธุรกรรมแรกระหว่าง fn: after = บิลลงแล้ว · before = ไม่ถึงฐาน · late = บิลลงตามหลังคำตอบ · blind = จำนวนครั้งที่การค้นบิลล้ม */
       const cutDuring = async <T,>(n: string, how: Cut, blind: number, fn: () => Promise<T>): Promise<{ v: T | null; threw: string; cut: number; looks: number }> => {
         let cut = 0, looks = 0, threw = "", v: T | null = null, late: Promise<unknown> = Promise.resolve();
         const gone = () => { cut += 1; return new Error("QC: Connection terminated unexpectedly"); };
         tx$.$transaction = async (...a: unknown[]) => {
+          if (!inside.getStore()) return realTx.apply(prisma, a);
           if (cut === 0 && how === "before") throw gone();
           if (cut === 0 && how === "late") { late = new Promise((ok) => setTimeout(ok, 6000)).then(() => realTx.apply(prisma, a)); throw gone(); }
           const x = await realTx.apply(prisma, a);
@@ -2358,7 +2360,7 @@ try {
           return x;
         };
         sale$.findUnique = async (a: unknown) => { looks += 1; if (looks <= blind) throw new Error("QC: ฐานยังต่อไม่ติด"); return realSale.call(prisma.posSale, a); };
-        try { v = await fn(); } catch (e) { threw = String(e); } finally { tx$.$transaction = realTx; sale$.findUnique = realSale; }
+        try { v = await inside.run(true, fn); } catch (e) { threw = String(e); } finally { tx$.$transaction = realTx; sale$.findUnique = realSale; }
         await late;
         return { v, threw, cut, looks };
       };
