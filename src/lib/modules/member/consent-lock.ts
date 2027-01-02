@@ -3,17 +3,27 @@
 // 🔴 ทุกจุดที่เขียน `MemberConsent` ของลูกค้าที่มีอยู่แล้ว ต้องถือคิวนี้ **ก่อนอ่าน** ค่าที่ใช้ตัดสิน (setConsent · รวมสมาชิก · ลบข้อมูล)
 //    ใช้ advisory lock ไม่ใช่ล็อกแถว: ช่องทางที่ยังไม่เคยถามไม่มีแถวให้ล็อก และจองแถวเปล่าไว้ = ลูกค้าที่ไม่เคยถูกถามกลายเป็น "ไม่ยินยอม"
 //    สมัครใหม่/นำเข้าไม่ต้องถือ — เขียนในธุรกรรมเดียวกับที่สร้างลูกค้า ยังไม่มีใครเห็นรหัสนี้
-// 🔴 ลำดับล็อกทั้งโซน: ผู้ถือของจากบิล (`alive.ts` — คำสั่งแรกของธุรกรรมเสมอ: รวมสมาชิก · ให้/ย้อนของของบิล) → คิวตราสะสม (รวมสมาชิก · ประทับตรา) → คิวนี้ (หลายคน = เรียงรหัส) → แถว MemberConsent → แถว Customer
+// 🔴 ลำดับล็อกทั้งโซน: ผู้ถือของจากบิล (`alive.ts` — คำสั่งแรกของธุรกรรมเสมอ: รวมสมาชิก · ให้/ย้อนของของบิล) → คิวตราสะสม (รวมสมาชิก · ประทับตรา) → คิวนี้ (หลายคน = เรียงรหัส) → แถวข้อมูล
+//    ใต้คิวนี้ แถว Customer กับ MemberConsent สลับลำดับกันได้ (`setConsent` เริ่มที่ความยินยอม · ลบข้อมูล/ฟอร์มแก้ข้อมูลเริ่มที่ลูกค้า) เพราะทุกทางที่แตะสองตารางถือคิวก่อน
+//    ยกเว้น CRM ที่จองแถว MemberConsent ก่อนคิว — ไขว้กันได้ ทั้งสองฝั่งทำใหม่เอง (`retryTxConflict`)
+//    บิลไม่ถือคิวนี้ (ผู้ถือ → แถวลูก → แถว Customer) ⇒ จะเขียนข้อมูลลูกค้าต้อง `lockWritable`/`lockCustomer` ครั้งเดียวก่อนเขียนอะไร ห้ามยกระดับทีหลัง
+//    ทางที่แตะแถว Customer แถวเดียวไม่ต้องถือคิว
 //    ธุรกรรมต้องเป็น READ COMMITTED (ค่าเริ่มต้น) — ระดับสูงกว่านับจากภาพก่อนได้ล็อก
 // ไฟล์ปลายทาง: ไม่ import ไฟล์ข้อมูลของโมดูล (privacy/profile/service ใช้ร่วมได้โดยไม่เกิดวงโหลด)
 
 import type { Customer, Prisma } from "@prisma/client";
+import { ERASED_MEMBER_NAME } from "@/lib/modules/party";
 import { MemberConflictError } from "./errors";
 
 type Tx = Prisma.TransactionClient;
 
 /** ช่องทางที่ธงรวม `Customer.marketingConsent` (คอลัมน์ของ v1) เป็นตัวแทนอยู่ — §4.5 */
 export const LEGACY_CONSENT_CHANNELS: readonly string[] = ["LINE", "EMAIL", "SMS"];
+
+/** ชื่อบนแถวลูกค้าที่ลบข้อมูลส่วนบุคคลแล้ว (คู่กับสถานะ CLOSED) */
+export const ERASED_NAME = ERASED_MEMBER_NAME; // ค่าจริงอยู่ของกลาง — ตัวนับผู้ถือ Party ใช้แยกแถวที่ลบแล้ว
+type LiveMark = Pick<Customer, "name" | "status">;
+export const isErased = (c: LiveMark): boolean => c.name === ERASED_NAME && c.status === "CLOSED";
 
 /** ถือคิวความยินยอมของลูกค้าเหล่านี้จนจบธุรกรรม · ถือซ้ำในธุรกรรมเดิมได้ · ไม่เขียนอะไร */
 export async function holdConsents(tx: Tx, tenantId: string, customerIds: readonly string[]): Promise<void> {
@@ -136,10 +146,49 @@ export async function crmRefusedOf(tx: Tx, scope: { tenantId: string; systemId: 
   return (channel) => all || (email && channel === "EMAIL") || off.has(channel);
 }
 
-/** ลูกค้าถูกรวม/ปิดไประหว่างที่รอคิว ⇒ ค่าที่ตัดสินใจไว้ก่อนรอใช้ไม่ได้แล้ว */
-export function goneWhileWaiting(before: { status: string }, after: { status: string } | null): boolean {
-  return !after || (after.status !== before.status && (after.status === "MERGED" || after.status === "CLOSED"));
+/** ลูกค้าถูกรวม/ปิด/ลบข้อมูลไประหว่างที่รอคิว ⇒ ค่าที่ตัดสินใจไว้ก่อนรอใช้ไม่ได้แล้ว · คนที่ปิดอยู่ก่อนแล้วถูกลบข้อมูล สถานะไม่เปลี่ยน จึงต้องดูชื่อด้วย */
+export function goneWhileWaiting(before: LiveMark, after: LiveMark | null): boolean {
+  return !after || (isErased(after) && !isErased(before)) || (after.status !== before.status && (after.status === "MERGED" || after.status === "CLOSED"));
 }
+
+/**
+ * ล็อกแถวลูกค้าแล้วคืนค่าสด (`null` = ไม่มีแล้ว) — เรียกครั้งเดียวต่อธุรกรรม หลังคิวความยินยอม **ก่อนเขียนอะไร**
+ * `changesKey(แถว)` = เทียบกับแถวนี้แล้วจะแก้คอลัมน์ในคีย์ unique ไหม (`changesCustomerKey`) ⇒ ต้องล็อกแรงตั้งแต่แรก · ต้องอยู่ใน `retryTxConflict`:
+ *   คีย์ถูกคนอื่นเปลี่ยนคั่นพอดีจนล็อกเบาไม่พอ = เริ่มธุรกรรมใหม่ด้วยล็อกแรง
+ * 🔴 ห้ามยกระดับล็อกกลางธุรกรรม: บิลลงแถวลูกก่อน (ล็อกอ่านคีย์) แล้วรอแก้แถวลูกค้า — เราขอล็อกแรงขึ้นทีหลัง = ไขว้กัน บิลเป็นฝ่ายแพ้และไม่ได้แต้ม
+ * ปกติใช้ล็อกเบา: ไม่ขวางแถวลูกใหม่ของลูกค้าคนนี้ (บิล · นัด · แถวความยินยอมที่ CRM จอง)
+ */
+export async function lockCustomer(tx: Tx, customerId: string, changesKey: (row: Customer) => boolean): Promise<Customer | null> {
+  const read = () => tx.customer.findFirst({ where: { id: customerId } });
+  const seen = await read();
+  const strong = seen !== null && changesKey(seen);
+  if (strong) await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} FOR UPDATE`;
+  else await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} FOR NO KEY UPDATE`;
+  const live = await read();
+  if (live && !strong && changesKey(live)) throw Object.assign(new Error("ต้องล็อกแถวลูกค้าแรงขึ้น"), { code: "40001" }); // รหัสเดียวกับที่ฐานบอกว่าชนกัน — `isTxConflict` รู้จัก
+  return live;
+}
+
+/** ค่าที่จะเขียนเปลี่ยนคอลัมน์ในคีย์ unique ของลูกค้าไหม (เบอร์ · รหัสสมาชิก) — ตัดช่องว่างหัวท้ายแบบเดียวกับตอนบันทึก */
+export function changesCustomerKey(before: Pick<Customer, "phone" | "memberCode">, next: Readonly<Record<string, unknown>> | null | undefined): boolean {
+  return (["phone", "memberCode"] as const).some((k) => {
+    const raw = next?.[k];
+    const v = typeof raw === "string" ? raw.trim() : raw;
+    return v !== undefined && (v || null) !== before[k];
+  });
+}
+
+/**
+ * `lockCustomer` + ตรวจว่ายังแก้ข้อมูลได้ · `before` = แถวที่ผู้เรียกอ่านไว้ก่อนเริ่ม `tx`
+ * ถูกปิด/รวมไปหลังอ่าน = 409 · ลบข้อมูลส่วนบุคคลแล้ว = 409 เสมอ แม้ลบก่อนที่ผู้เรียกจะอ่าน (ฟอร์มที่เปิดค้างไว้ยังถือข้อมูลเดิมอยู่)
+ */
+export async function lockWritable(tx: Tx, before: Pick<Customer, "id" | "name" | "status">, changesKey: (row: Customer) => boolean): Promise<Customer> {
+  const live = await lockCustomer(tx, before.id, changesKey);
+  if (!live || isErased(live) || goneWhileWaiting(before, live)) throw notWritable();
+  return live;
+}
+export const notWritable = () =>
+  new MemberConflictError("สมาชิกคนนี้ถูกปิด ลบข้อมูล หรือรวมกับสมาชิกอีกคนไปแล้ว ระบบจึงไม่ได้บันทึกที่แก้ไว้ — เปิดหน้าสมาชิกใหม่แล้วตรวจอีกครั้ง");
 
 /** ฐานยกเลิกธุรกรรมเพราะล็อกไขว้ (40P01) หรือชนกัน (40001) — ย้อนครบแล้ว ทำใหม่ได้ */
 export function isTxConflict(e: unknown): boolean {

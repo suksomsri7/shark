@@ -28,7 +28,7 @@ import * as point from "@/lib/modules/point";
 import { withoutStaffContact } from "./activity-staff";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { goneWhileWaiting, holdConsentChain, holdConsents, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
+import { ERASED_NAME, goneWhileWaiting, holdConsentChain, holdConsents, isErased, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
 import { lockMemberSettings } from "./settings-lock";
@@ -745,6 +745,9 @@ export async function setConsent(
     if (moved && granted) {
       throw new MemberConflictError("สมาชิกคนนี้ถูกรวมเข้ากับสมาชิกอีกคนแล้ว จึงบันทึกความยินยอมที่รหัสเดิมไม่ได้ — เปิดหน้าสมาชิกที่เก็บไว้แล้วบันทึกที่นั่น");
     }
+    if (granted && isErased(live)) {
+      throw new MemberConflictError("สมาชิกคนนี้ลบข้อมูลส่วนบุคคลไปแล้ว จึงบันทึกความยินยอมรับข่าวสารไม่ได้ — ถ้าลูกค้ากลับมาใช้บริการ ให้สมัครสมาชิกใหม่");
+    }
     if (!moved && goneWhileWaiting(customer, live)) {
       throw new MemberConflictError("ข้อมูลสมาชิกคนนี้เพิ่งถูกปิดไปเมื่อครู่ ระบบจึงยังไม่บันทึกความยินยอม — เปิดหน้าสมาชิกใหม่แล้วลองอีกครั้ง");
     }
@@ -991,7 +994,7 @@ export async function listAccessLog(ctx: MemberCtx, actor: MemberActor, filter: 
 // ───────────────────────── (ง) คำขอตาม PDPA — สำเนาข้อมูล ─────────────────────────
 
 /** ชื่อที่ใช้แทนคนที่ถูกลบข้อมูลแล้ว (ต้องคงที่ — หน้าอื่น/รายงานเทียบกับค่านี้) */
-export const ERASED_NAME = party.ERASED_MEMBER_NAME; // ค่าจริงอยู่ของกลาง — ตัวนับผู้ถือ Party ใช้แยกแถวที่ลบแล้ว
+export { ERASED_NAME };
 
 export type ExportBundle = {
   exportedAt: Date;
@@ -1340,6 +1343,8 @@ export async function eraseMember(
   ctx: MemberCtx,
   customerId: string,
   options: { requestId?: string | null } = {},
+  /** รอบที่เท่าไร — ใช้ภายในเมื่อต้องเริ่มใหม่เพราะข้อมูลเปลี่ยนระหว่างรอ */
+  round = 1,
 ): Promise<{ erased: boolean }> {
   const c = await prisma.customer.findFirst({ where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId } });
   if (!c) return { erased: false };
@@ -1362,12 +1367,7 @@ export async function eraseMember(
   }
 
   // ตัวตนกลาง (Party) ถูกโมดูลอื่นใช้อยู่ไหม — ถ้ามี ห้ามแตะ (เอกสารบัญชี/ผู้ติดต่อ CRM ยังต้องมีชื่อ)
-  let anonymizeParty = false;
-  if (c.partyId) {
-    const pid = c.partyId;
-    // CRM C3.9 ▸ ตัวนับผู้ถือ Party ตัวเดียวของร้าน (party facade — ครบทุกตารางที่มี partyId · เดิมนับแค่ 5 ตาราง) ◂
-    anonymizeParty = (await party.countPartyHolders(ctx.tenantId, pid, { customerIds: [customerId] }, prisma)) === 0;
-  }
+  let anonymizeParty = false as boolean; // ตัดสินในธุรกรรมที่ลบ
 
   // 🔴 AUDIT M5: เป้าหมาย OTP ที่ต้องกวาด (เบอร์/อีเมลของคนนี้ก่อนถูกลบชื่อ)
   const otpTargets = [c.phone, c.phone2, c.email].filter((v): v is string => !!v && v.trim() !== "");
@@ -1378,16 +1378,22 @@ export async function eraseMember(
   //   (คำขอสมาชิก + ตัวรับ `crm.contact.erased` / ปุ่มในหน้า CRM) เคยผ่านด่าน "ลบแล้ว" ด้านบนทั้งคู่ แล้วชนกุญแจ outbox กลายเป็น error
   //   ⇒ ผู้แพ้เห็นว่าลบแล้ว = จบเงียบ (ไม่มี audit/event ซ้ำ) ◂
   let lost = false as boolean;
+  // `c` อ่านก่อนได้ล็อก: การแก้ที่บันทึกแทรกเข้ามาอาจเพิ่งใส่เบอร์/รูป/ตัวตนกลาง ซึ่งต้องลบไปด้วย ⇒ เริ่มใหม่จากค่าล่าสุด
+  let outdated = false as boolean;
   await retryTxConflict(() => prisma.$transaction(async (tx) => {
     removedFiles.length = 0; // รอบที่ฐานยกเลิกไปแล้วไม่ได้ลบแถวรูปจริง
     await holdConsents(tx, ctx.tenantId, [customerId]); // ก่อนแถว Customer — ลำดับเดียวกับ setConsent
     now = new Date(); // หลังได้คิว
     await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} FOR UPDATE`;
-    const live = await tx.customer.findFirst({ where: { id: customerId }, select: { name: true, status: true } });
+    const live = await tx.customer.findFirst({ where: { id: customerId }, select: { name: true, status: true, phone: true, phone2: true, email: true, avatarFileId: true, partyId: true } });
     if (!live || (live.name === ERASED_NAME && live.status === "CLOSED")) {
       lost = true;
       return;
     }
+    outdated = (["phone", "phone2", "email", "avatarFileId", "partyId"] as const).some((k) => live[k] !== c[k]);
+    if (outdated) return;
+    // CRM C3.9 ▸ ตัวนับผู้ถือ Party ตัวเดียวของร้าน (party facade — ครบทุกตารางที่มี partyId · เดิมนับแค่ 5 ตาราง) ◂
+    anonymizeParty = c.partyId !== null && (await party.countPartyHolders(ctx.tenantId, c.partyId, { customerIds: [customerId] }, tx)) === 0;
     await tx.memberFieldValue.deleteMany({ where: { customerId } });
     await tx.memberFieldValueHistory.deleteMany({ where: { customerId } });
     await tx.memberAddress.deleteMany({ where: { customerId } });
@@ -1485,7 +1491,11 @@ export async function eraseMember(
       systemId: ctx.systemId,
       unitId: c.homeUnitId,
     });
-  }));
+  }, { timeout: 30_000, maxWait: 15_000 }));
+  if (outdated) {
+    if (round >= 5) throw new MemberConflictError("มีคนแก้ข้อมูลของสมาชิกคนนี้พร้อมกันอยู่ ระบบจึงยังไม่ได้ลบข้อมูล — รอสักครู่แล้วลองใหม่อีกครั้ง");
+    return eraseMember(ctx, customerId, options, round + 1);
+  }
   if (lost) {
     await closeRequest();
     return { erased: false };

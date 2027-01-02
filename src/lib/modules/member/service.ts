@@ -3,11 +3,11 @@ import { resolvePublicUnit } from "@/lib/core/storefront";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { ciEquals } from "@/lib/core/ci-equals"; // CRM C5.5-fix2 ◂
 import { cell, columnIndex, type CsvTable, type ImportSummary } from "@/lib/core/csv";
-import type { MemberTier, Prisma, PrismaClient } from "@prisma/client";
+import type { Customer, MemberTier, Prisma, PrismaClient } from "@prisma/client";
 // WO 3.1 — Party (INTEGRATION-MAP §F.1/§F.7): findOrCreate คือทางเข้าที่แชท (maybeAutoLinkMember)
 // เรียกอยู่แล้ว ⇒ hook ที่นี่พอ ครอบคลุมแชทโดยไม่ต้องแตะ chat/** · เรียกผ่าน facade เท่านั้น (F2.2)
 import * as party from "@/lib/modules/party";
-import { holdConsentChain, holdConsents, LEGACY_CONSENT_CHANNELS, notYetQuitOf, retryTxConflict } from "./consent-lock";
+import { changesCustomerKey, goneWhileWaiting, holdConsentChain, holdConsents, isErased, LEGACY_CONSENT_CHANNELS, lockCustomer, lockWritable, notWritable, notYetQuitOf, retryTxConflict } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError } from "./errors";
 import { writeAudit } from "@/lib/core/audit";
 import { getChannel } from "@/lib/core/channels";
@@ -221,13 +221,17 @@ export async function updateCustomer(
   const existing = await prisma.customer.findFirst({
     where: { id: customerId, tenantId: ctx.tenantId },
   });
-  if (!existing || !(await mayHandleValue({ tenantId: ctx.tenantId, systemId: existing.memberSystemId }, actor, { customerId }))) throw new Error("ไม่พบสมาชิกนี้");
+  const mayEdit = (systemId: string, tx?: Prisma.TransactionClient) => mayHandleValue({ tenantId: ctx.tenantId, systemId }, actor, { customerId }, tx);
+  if (!existing || !(await mayEdit(existing.memberSystemId))) throw new Error("ไม่พบสมาชิกนี้");
 
-  const name = patch.name !== undefined ? patch.name?.trim() || null : existing.name;
-  const phone = patch.phone !== undefined ? normPhone(patch.phone) : existing.phone;
-  // ต่างจากของเดิมแค่ตัวพิมพ์ = ไม่ได้เปลี่ยน ⇒ คงค่าเดิม (เขียนตัวเล็กทับ = ข้อมูลเก่าสองคนที่ต่างแค่ตัวพิมพ์กลายเป็นอีเมลเดียวกัน แล้วการค้นจับคนผิด)
-  const emailChanged = patch.email !== undefined && normEmail(patch.email) !== normEmail(existing.email);
-  const email = emailChanged ? normEmail(patch.email) : existing.email;
+  // ค่าหลังแก้ของแถวนี้ · ช่องที่ไม่ส่งมา = ค่าของแถวเอง
+  // อีเมลต่างจากของเดิมแค่ตัวพิมพ์ = ไม่ได้เปลี่ยน ⇒ คงค่าเดิม (เขียนตัวเล็กทับ = ข้อมูลเก่าสองคนที่ต่างแค่ตัวพิมพ์กลายเป็นอีเมลเดียวกัน แล้วการค้นจับคนผิด)
+  const edited = (row: { name: string | null; phone: string | null; email: string | null }) => ({
+    name: patch.name !== undefined ? patch.name?.trim() || null : row.name,
+    phone: patch.phone !== undefined ? normPhone(patch.phone) : row.phone,
+    email: patch.email !== undefined && normEmail(patch.email) !== normEmail(row.email) ? normEmail(patch.email) : row.email,
+  });
+  const { name, phone, email } = edited(existing);
 
   if (!name && !phone) throw new Error("ต้องมีชื่อหรือเบอร์อย่างน้อย 1 อย่าง");
 
@@ -238,7 +242,7 @@ export async function updateCustomer(
     });
     if (dupPhone) throw new Error("เบอร์นี้มีสมาชิกอื่นในระบบใช้แล้ว");
   }
-  if (email && emailChanged) {
+  if (email && email !== existing.email) {
     const dupEmail = await prisma.customer.findFirst({
       where: { memberSystemId: existing.memberSystemId, email: ciEquals(email), id: { not: customerId } },
     });
@@ -247,18 +251,22 @@ export async function updateCustomer(
 
   // marketingConsent: เปลี่ยนจากไม่ยินยอม→ยินยอม = ประทับเวลา · ถอนยินยอม = ล้างเวลา
   // ไม่ส่งมา = ไม่แตะธงเลย (เขียนค่าที่อ่านไว้กลับไป = ทับการถอนที่เพิ่งบันทึก)
-  const consentPatch = (granted: boolean | undefined): { marketingConsent?: boolean; consentAt?: Date | null } =>
-    granted === undefined ? {} : !granted ? { marketingConsent: false, consentAt: null } : { marketingConsent: true, ...(existing.marketingConsent ? {} : { consentAt: new Date() }) };
+  const consentPatch = (live: { marketingConsent: boolean }, granted: boolean | undefined): { marketingConsent?: boolean; consentAt?: Date | null } =>
+    granted === undefined ? {} : !granted ? { marketingConsent: false, consentAt: null } : { marketingConsent: true, ...(live.marketingConsent ? {} : { consentAt: new Date() }) };
 
-  // WO 3.1 — เติม partyId ให้สมาชิกเก่าที่ยังไม่มี (backfill on write) · ล้มเหลว = ข้าม (ไม่ throw)
-  let partyId = existing.partyId;
-  const partyName = name || phone || email || "";
-  if (!partyId && partyName) {
-    partyId = await party.safeFindOrCreate(ctx.tenantId, { name: partyName, phone, email, kind: "PERSON" });
-  }
-
-  const save = (client: Client, granted: boolean | undefined) =>
-    client.customer.update({ where: { id: customerId }, data: { name, phone, email, ...consentPatch(granted), partyId } });
+  const changesKey = (row: Customer) => changesCustomerKey(row, { phone: edited(row).phone });
+  const stillMine = async (tx: Prisma.TransactionClient) => {
+    if (!(await mayEdit(existing.memberSystemId, tx))) throw new Error("ไม่พบสมาชิกนี้"); // ถูกย้ายสาขาระหว่างรอ
+  };
+  /** 🔴 `live` = แถวสดที่ล็อกไว้แล้วใน `tx` นี้ */
+  const save = async (tx: Prisma.TransactionClient, live: Customer, granted: boolean | undefined) => {
+    const next = edited(live);
+    // WO 3.1 — เติม partyId ให้สมาชิกเก่าที่ยังไม่มี · สร้างใน tx นี้: บันทึกไม่ผ่านต้องไม่เหลือตัวตนกลางที่มีชื่อ/เบอร์ค้างอยู่โดยไม่มีเจ้าของ
+    const partyName = next.name || next.phone || next.email || "";
+    const partyId = live.partyId ?? (partyName ? await party.safeFindOrCreate(ctx.tenantId, { name: partyName, phone: next.phone, email: next.email, kind: "PERSON" }, tx) : null);
+    if (!partyId && partyName) throw new MemberConflictError("บันทึกข้อมูลสมาชิกไม่สำเร็จชั่วคราว ระบบยังไม่ได้เปลี่ยนอะไร — ลองบันทึกอีกครั้ง"); // ฐานผิดพลาดใน tx ⇒ ธุรกรรมนี้ใช้ต่อไม่ได้แล้ว
+    return tx.customer.update({ where: { id: customerId }, data: { ...next, ...consentPatch(live, granted), partyId } });
+  };
   if (patch.marketingConsent === false && existing.marketingConsent) {
     // เอาติ๊กออก = พนักงานบันทึกว่าลูกค้าขอเลิกรับ ⇒ ถอนทุกช่องที่ยังยินยอม (ตัวส่งข้อความอ่านแถว ไม่ได้อ่านธงนี้)
     // มติเจ้าของ 1 ม.ค.: LINE · อีเมล · SMS ต้องมีแถวถอนจริงครบทั้งสามช่องเสมอ แม้ลูกค้าไม่เคยมีรายการรายช่องทาง (ช่องอื่นไม่สร้างให้)
@@ -267,6 +275,12 @@ export async function updateCustomer(
     const { row, audits } = await retryTxConflict(() =>
       prisma.$transaction(async (tx) => {
         const chain = await holdConsentChain(tx, consentCtx, customerId);
+        const live = await lockCustomer(tx, customerId, changesKey);
+        await stillMine(tx);
+        // ถูกปิด/รวม/ลบระหว่างรอ: ข้อมูลในฟอร์มไม่เขียน แต่การขอเลิกรับยังต้องมีผล (ที่คนที่เก็บไว้ถ้าถูกรวม) · ลบแล้วและไม่เหลือใครให้ถอน = ไม่ทำอะไรเลย
+        const survivor = chain.length > 1 && !isErased(chain[chain.length - 1]!);
+        if (!live || (isErased(live) && !survivor)) throw notWritable();
+        const consentOnly = isErased(live) || goneWhileWaiting(existing, live);
         const ids = chain.map((c) => c.id);
         const ownerId = ids[ids.length - 1] ?? customerId;
         // ทุกแถวที่ยังไม่มีหลักฐานการถอนจริง ไม่ใช่แค่ที่ยินยอมอยู่ — ช่องที่ไม่ได้ติ๊กตอนสมัครก็เพิ่งถูกขอเลิกรับพร้อมกัน
@@ -286,7 +300,7 @@ export async function updateCustomer(
           for (const targetId of touched) audits.push({ targetId, after: { channel, granted: false, source: "STAFF" } });
         }
         // ธงดับไปแล้วระหว่างรอคิว (ลูกค้าถอนเอง / กดซ้อน) = คนอื่นเป็นคนเอาออก ไม่ลงหลักฐานซ้ำ
-        if (chain[0]?.marketingConsent) {
+        if (chain.some((c) => c.marketingConsent)) {
           // หนึ่งบรรทัดต่อการกดหนึ่งครั้ง · ลูกค้าเห็นข้อความนี้ในประวัติของตัวเอง
           await tx.memberActivity.create({
             data: { tenantId: ctx.tenantId, customerId: ownerId, module: "member", type: "MARKETING_FLAG_OFF", summary: "ร้านบันทึกว่าไม่รับข่าวสาร", data: { source: "STAFF", requestedCustomerId: customerId, channels: quit, alreadyRefused }, actorUserId: actor.userId || null },
@@ -296,22 +310,34 @@ export async function updateCustomer(
           }
         }
         await tx.customer.updateMany({ where: { id: { in: ids }, marketingConsent: true }, data: { marketingConsent: false, consentAt: null } });
-        return { row: await save(tx, false), audits };
-      }),
+        return { row: consentOnly ? null : await save(tx, live, false), audits };
+      }, { timeout: 30_000, maxWait: 15_000 }),
     );
     for (const a of audits) await writeAudit({ tenantId: ctx.tenantId, actorId: actor.userId || null, action: "member.privacy.consent", targetType: "Customer", ...a });
+    if (!row) throw new MemberConflictError("บันทึกไม่รับข่าวสารแล้ว แต่ข้อมูลอื่นยังไม่ได้บันทึก เพราะสมาชิกคนนี้ถูกปิด ลบข้อมูล หรือรวมกับสมาชิกอีกคนไปแล้ว — เปิดหน้าสมาชิกใหม่แล้วตรวจอีกครั้ง");
     return row;
   }
   // ธงไม่ได้ติ๊กอยู่แล้วและส่งมาว่าไม่ติ๊ก = ไม่มีอะไรเปลี่ยน ⇒ ไม่เขียนธง (ลูกค้าที่ยินยอมแทรกตอนนี้ `setConsent` ตั้งธงให้ตรงแถวไว้แล้ว)
-  if (patch.marketingConsent !== true) return save(prisma, undefined);
+  // ไม่เข้าคิวความยินยอม: แตะแถว Customer แถวเดียว ล็อกแถวก็พอกันการลบข้อมูล/การรวม และไม่ต้องรอคนที่ถือคิวอยู่
+  if (patch.marketingConsent !== true) {
+    return retryTxConflict(() =>
+      prisma.$transaction(async (tx) => {
+        const live = await lockWritable(tx, existing, changesKey);
+        await stillMine(tx);
+        return save(tx, live, undefined);
+      }, { timeout: 30_000, maxWait: 15_000 }),
+    );
+  }
   // ติ๊กเพิ่ม = ตั้งธงอย่างเดียว ไม่เปิดความยินยอมรายช่องทางให้เอง
   // ฟอร์มที่เปิดค้างส่งค่าติ๊กเก่ามาได้: ลูกค้าที่มีบันทึกรายช่องทางและถอนครบแล้ว ธงรวมต้องไม่กลับเป็น "ยินยอม"
   return retryTxConflict(() =>
     prisma.$transaction(async (tx) => {
       await holdConsents(tx, ctx.tenantId, [customerId]);
+      const live = await lockWritable(tx, existing, changesKey);
+      await stillMine(tx);
       const rows = await tx.memberConsent.findMany({ where: { customerId, channel: { in: [...LEGACY_CONSENT_CHANNELS] } }, select: { granted: true } });
-      return save(tx, rows.length > 0 && !rows.some((r) => r.granted) ? false : true);
-    }),
+      return save(tx, live, rows.length > 0 && !rows.some((r) => r.granted) ? false : true);
+    }, { timeout: 30_000, maxWait: 15_000 }),
   );
 }
 
