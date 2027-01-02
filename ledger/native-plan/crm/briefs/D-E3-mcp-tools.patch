@@ -1,5 +1,5 @@
 diff --git a/docs/api/CRM-API.md b/docs/api/CRM-API.md
-index 952982a4d..824ba4ab9 100644
+index 2b821e4ba..266298b8b 100644
 --- a/docs/api/CRM-API.md
 +++ b/docs/api/CRM-API.md
 @@ -2,7 +2,7 @@
@@ -15,8 +15,8 @@ index 952982a4d..824ba4ab9 100644
  
  #### `POST /contacts/{id}/privacy/erase-request` — contacts.privacy.eraseRequest
  
--Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it. (ขอลบข้อมูลส่วนบุคคลของลูกค้า)
-+Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it. (ขอลบข้อมูลส่วนบุคคลของลูกค้า) AI tool: `crm_request_data_deletion`.
+-Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true; with memberEraseNeedsApproval that part is only filed on that day and waits for the shop to approve it. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it. (ขอลบข้อมูลส่วนบุคคลของลูกค้า)
++Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true; with memberEraseNeedsApproval that part is only filed on that day and waits for the shop to approve it. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it. (ขอลบข้อมูลส่วนบุคคลของลูกค้า) AI tool: `crm_request_data_deletion`.
  
  Body:
  
@@ -123,7 +123,7 @@ index fb563157a..bd5ff8ea9 100644
    {
      const skills = read(SKILLS_FILE);
 diff --git a/scripts/qc-crm-c3.8.mts b/scripts/qc-crm-c3.8.mts
-index 5eada14e3..16488d7ae 100644
+index 3c50e409a..9e402e6aa 100644
 --- a/scripts/qc-crm-c3.8.mts
 +++ b/scripts/qc-crm-c3.8.mts
 @@ -106,7 +106,7 @@ const MUST: Must[] = [
@@ -193,11 +193,11 @@ index fb82de5b3..7f26d3806 100644
  
  export const CRM_OPS_VIA_TOOL: Readonly<Record<string, string>> = {};
 diff --git a/src/lib/modules/crm/api/ops/contact-privacy.ts b/src/lib/modules/crm/api/ops/contact-privacy.ts
-index eadd3b683..2a17ef8fc 100644
+index 6b2cb1702..15e7297b4 100644
 --- a/src/lib/modules/crm/api/ops/contact-privacy.ts
 +++ b/src/lib/modules/crm/api/ops/contact-privacy.ts
 @@ -28,6 +28,7 @@ const request = defineCrmOp({
-   summary: "Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it.",
+   summary: "Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true; with memberEraseNeedsApproval that part is only filed on that day and waits for the shop to approve it. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it.",
    label: "ขอลบข้อมูลส่วนบุคคลของลูกค้า",
    input: z.object({ reason }).strict(),
 +  tool: { name: "crm_request_data_deletion", hint: "Use only when the customer has asked for their personal data to be deleted. It proposes a request: a person confirms twice, the 7 days start then, and the shop can still cancel." },
