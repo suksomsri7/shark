@@ -51,12 +51,15 @@ import { CRM_HARD_CAPS } from "./limits-shared";
 import { anonymizeContactInTx, AUDIT_CHANGED_MARK, AUDIT_IDENTITY_KEYS } from "./contacts";
 import { isPlaceholderContactName, joinName } from "./contacts-shared";
 import * as party from "@/lib/modules/party";
-import { logOps } from "@/lib/core/ops";
+import { errDetail, logOps } from "@/lib/core/ops";
+import { awaitingEraseIds, checkEraseClaimInTx, closeEraseRequestsInTx, eraseTestClock, notifyEraseInTx, type EraseClaim, type EraseStop } from "./erase-hold";
 import * as portal from "./portal";
 import * as emails from "./emails";
 import * as calls from "./calls";
 import * as tracking from "./tracking";
 import {
+  confirmedEraseReason,
+  CONTACT_ERASE_KIND,
   CRM_ERASED_MASK,
   CRM_ERASE_AUDIT_ACTION,
   CRM_ERASED_NAME,
@@ -64,6 +67,7 @@ import {
   CRM_EXPORT_FORMATS,
   CRM_EXPORT_KIND,
   CRM_EXPORT_LEASE_MS,
+  ERASE_OPEN_STATUSES,
   ERASE_SOURCES,
   isExpiredTransactionError,
   EXPORT_TABLE_LABEL,
@@ -289,10 +293,7 @@ const MEMBER_DELETE_KEY = "member.customer.delete";
  */
 export async function eraseContact(ctx: PrivacyCtx, actor: Actor | null, input: EraseInput, deps?: PrivacyDeps | null): Promise<EraseResult> {
   // AUDIT-CLASS X9: ด่านของการกระทำอันตรายมาก่อนแตะฐาน (ไม่มี confirm / เหตุผลสั้น = ไม่แตะอะไรเลย)
-  if (input?.confirm !== true) throw fail("CONFIRM_REQUIRED", "การลบข้อมูลส่วนบุคคลย้อนกลับไม่ได้ — ติ๊กยืนยันก่อนแล้วลองอีกครั้ง");
-  const reason = str(input?.reason);
-  if (reason.length < PRIVACY_REASON_MIN) throw fail("VALIDATION", `ใส่เหตุผลของการลบอย่างน้อย ${PRIVACY_REASON_MIN} ตัวอักษร (เช่น "ลูกค้าขอลบข้อมูลทางอีเมล") เพื่อเก็บเป็นหลักฐาน`);
-  if (reason.length > PRIVACY_REASON_MAX) throw fail("VALIDATION", `เหตุผลยาวเกิน ${PRIVACY_REASON_MAX} ตัวอักษร — ย่อให้สั้นลงแล้วลองใหม่`);
+  const reason = confirmedEraseReason(input?.confirm, input?.reason);
   const source: EraseSource = (ERASE_SOURCES as readonly string[]).includes(str(input?.source)) ? (str(input?.source) as EraseSource) : "REQUEST";
   if (actor) assertStaff(actor);
   const sys = await resolveSystem(ctx);
@@ -301,7 +302,28 @@ export async function eraseContact(ctx: PrivacyCtx, actor: Actor | null, input: 
   if (actor) need(actor, "crm.contact.delete");
   // C3.9-fix H5 (ล่าความปลอดภัย B5): คีย์ลบสมาชิกเป็นของระบบสมาชิก — คีย์ crm.contact.delete อย่างเดียวลบสมาชิกไม่ได้
   const memberAllowed = !actor || (await import("@/lib/modules/member")).hasMemberPerm(actor, MEMBER_DELETE_KEY);
+  return (await eraseCore(c, pre.id, { reason, source, memberAllowed, wait: null }, deps)).result;
+}
 
+/**
+ * ใบ ง-E1: ลบตามคำขอที่ครบ 7 วันแล้ว (ผู้เรียกเดียว = `erase-wait.ts#runDueErasures`) — ใช้ค่าที่จดไว้ตอนขอ (ผู้ขอ · เหตุผล · สิทธิ์ลบสมาชิก)
+ * ไม่ตรวจสิทธิ์ผู้ขอซ้ำ: คำขอเป็นของลูกค้า พนักงานลาออกต้องไม่ทำให้คำขอตาย · เรียกโดยไม่มีใบจองที่ยังใช้ได้ = ไม่ลบอะไร (ตรวจใต้ล็อก)
+ */
+export async function eraseClaimedRequest(claim: EraseClaim, deps?: PrivacyDeps | null): Promise<{ erased: boolean; stopped: EraseStop | null }> {
+  const c = { tenantId: claim.tenantId, systemId: claim.systemId, actorUserId: claim.requestedById };
+  const r = await eraseCore(c, claim.contactId, { reason: claim.reason, source: "REQUEST", memberAllowed: claim.memberAllowed, wait: claim }, deps);
+  return { erased: r.result.erased, stopped: r.stopped };
+}
+
+/** แกนของการลบ (ผ่านด่านคน/สิทธิ์แล้ว) — `wait` = ลบตามคำขอที่รอครบ: ตรวจใบจองใต้ล็อกแถวผู้ติดต่อก่อนลบ */
+async function eraseCore(
+  c: PrivacyCtx & { actorUserId: string | null },
+  contactId: string,
+  o: { reason: string; source: EraseSource; memberAllowed: boolean; wait: EraseClaim | null },
+  deps?: PrivacyDeps | null,
+): Promise<{ result: EraseResult; stopped: EraseStop | null }> {
+  const { reason, source, memberAllowed, wait } = o;
+  const pre = { id: contactId };
   // รีวิว C5.4-B รอบ 2 (SF): รอบของกฎ CRM ที่ subject เป็นดีลของเขาแต่ไม่มี crmContactId — หา **ก่อน** ล็อก (คำสั่งเดียว · คีย์ JSON ตรง)
   const dealRunIds = await dealRuleRunsOf(c, pre.id);
   // CRM C5.5-fix9 r2 (review M2): ธุรกรรมเดียวเกินเวลา = rollback ทั้งก้อน (ไม่มีอะไรถูกลบ) — ไม่ปล่อยเป็น "ลองใหม่" เฉย ๆ: OpsEvent ERROR
@@ -310,26 +332,30 @@ export async function eraseContact(ctx: PrivacyCtx, actor: Actor | null, input: 
   const startedAt = Date.now();
   let out: EraseTxOut;
   try {
-    out = await prisma.$transaction((tx) => eraseInTx(tx, c, pre.id, reason, source, { memberAllowed, dealRunIds, batch: deps?.batch ?? null }), { ...TX_OPTS, timeout: timeoutMs });
+    out = await prisma.$transaction((tx) => eraseInTx(tx, c, pre.id, reason, source, { memberAllowed, dealRunIds, batch: deps?.batch ?? null, wait, testClock: eraseTestClock(deps) }), { ...TX_OPTS, timeout: timeoutMs });
   } catch (e) {
     if (!isTxTimeout(e)) throw e;
     const elapsedMs = Date.now() - startedAt;
-    await logOps("ERROR", "crm.privacy", "ลบข้อมูลส่วนบุคคลไม่สำเร็จ — ข้อมูลของผู้ติดต่อนี้มากเกินกว่าจะลบเสร็จในธุรกรรมเดียว ระบบยกเลิกทั้งหมด (ยังไม่มีอะไรถูกลบ) ต้องให้ทีมงานดำเนินการ", {
+    // ลบตามคำขอที่รอครบ: ตัวรันลองซ้ำเองและลง OpsEvent เอง (ยังไม่ต้องให้ทีมงานทำอะไร)
+    if (!wait) await logOps("ERROR", "crm.privacy", "ลบข้อมูลส่วนบุคคลไม่สำเร็จ — ข้อมูลของผู้ติดต่อนี้มากเกินกว่าจะลบเสร็จในธุรกรรมเดียว ระบบยกเลิกทั้งหมด (ยังไม่มีอะไรถูกลบ) ต้องให้ทีมงานดำเนินการ", {
       tenantId: c.tenantId,
       detail: JSON.stringify({ contactId: pre.id, systemId: c.systemId, source, elapsedMs, timeoutMs }),
     });
     await writeAudit({
       tenantId: c.tenantId,
-      actorId: c.actorUserId,
-      actorType: c.actorUserId ? "USER" : "SYSTEM",
+      // รอบที่ครบ 7 วัน = ระบบเป็นผู้ทำ (ผู้ขออยู่ที่แถวคำขอ — `requestId`)
+      actorId: wait ? null : c.actorUserId,
+      actorType: !wait && c.actorUserId ? "USER" : "SYSTEM",
       action: CRM_ERASE_FAILED_AUDIT_ACTION,
       targetType: "CrmContact",
       targetId: pre.id,
-      after: { systemId: c.systemId, source, failure: "TIMEOUT", elapsedMs, timeoutMs },
+      after: { systemId: c.systemId, source, failure: "TIMEOUT", elapsedMs, timeoutMs, ...(wait ? { requestId: wait.jobId } : {}) },
     });
+    if (wait) throw fail("TOO_LARGE", "ลบไม่เสร็จภายในเวลาของธุรกรรมเดียว (รอล็อก ฐานช้า หรือข้อมูลมาก) — ยกเลิกการลบทั้งหมด ยังไม่มีข้อมูลใดถูกลบ");
     throw fail("TOO_LARGE", "ข้อมูลของผู้ติดต่อนี้มีมากเกินกว่าจะลบให้เสร็จในครั้งเดียว — ระบบยกเลิกการลบทั้งหมด (ยังไม่มีข้อมูลใดถูกลบ) และแจ้งทีมงานแล้ว · การกดลบซ้ำจะไม่ช่วย");
   }
   const none = { memberSkipped: false, memberPending: false };
+  if (out.stopped) return { result: { contactId: pre.id, partyId: out.partyId, erased: false, counts: null, followUp: null, ...none }, stopped: out.stopped };
   if (!out.erased) {
     // C3.9-fix H7: การกวาดซ้ำเจอไฟล์ที่หลุดเข้ามา (ไม่มีแถว audit ใหม่ให้ตัวรับ event) ⇒ ลบวัตถุตรงนี้ · ล้ม = WARN (id ล้วน) ให้กวาดซ้ำได้อีก
     await deleteFilesNow(c.tenantId, pre.id, out.resweepFileIds, deps);
@@ -341,9 +367,14 @@ export async function eraseContact(ctx: PrivacyCtx, actor: Actor | null, input: 
     } catch {
       again = "PENDING";
     }
-    return { contactId: pre.id, partyId: out.partyId, erased: false, counts: null, followUp: again, ...none };
+    return { result: { contactId: pre.id, partyId: out.partyId, erased: false, counts: null, followUp: again, ...none }, stopped: null };
   }
-  if (out.memberSkipped.length) {
+  if (out.memberChanged) {
+    await logOps("WARN", "crm.privacy", "ลบผู้ติดต่อ CRM ตามคำขอแล้ว แต่สมาชิกที่ผูกอยู่ไม่ใช่คนเดียวกับตอนที่ขอลบ — ระบบไม่ลบข้อมูลสมาชิกที่ไม่ตรง ให้ผู้มีสิทธิ์ตรวจในระบบสมาชิก", {
+      tenantId: c.tenantId,
+      detail: JSON.stringify({ contactId: pre.id, customerIds: out.memberSkipped.slice(0, 20), requested: (wait?.memberCustomerIds ?? []).slice(0, 20) }),
+    });
+  } else if (out.memberSkipped.length) {
     await logOps("WARN", "crm.privacy", "ลบผู้ติดต่อ CRM แล้ว แต่ข้อมูลสมาชิกที่ผูกไว้ยังไม่ถูกลบ — ผู้ลบไม่มีสิทธิ์ลบข้อมูลสมาชิก ให้ผู้มีสิทธิ์ลบในระบบสมาชิก", {
       tenantId: c.tenantId,
       detail: JSON.stringify({ contactId: pre.id, customerIds: out.memberSkipped.slice(0, 20) }),
@@ -361,7 +392,7 @@ export async function eraseContact(ctx: PrivacyCtx, actor: Actor | null, input: 
       followUp = "PENDING"; // completeErasure ลง OpsEvent WARN (id ล้วน) ไว้แล้ว · ตัวรับ event ทำต่อ
     }
   }
-  return {
+  const result: EraseResult = {
     contactId: pre.id,
     partyId: out.partyId,
     erased: true,
@@ -370,6 +401,7 @@ export async function eraseContact(ctx: PrivacyCtx, actor: Actor | null, input: 
     memberSkipped: out.memberSkipped.length > 0,
     memberPending: post.memberPending,
   };
+  return { result, stopped: null };
 }
 
 /** ลบวัตถุไฟล์ทันที (ทางกวาดซ้ำ) — ล้ม = OpsEvent WARN (id ล้วน) · ไม่ throw (ข้อมูลในฐานถูกกวาดแล้ว) */
@@ -389,7 +421,7 @@ async function deleteFilesNow(tenantId: string, contactId: string, fileIds: read
   }
 }
 
-type EraseTxOut = { erased: boolean; partyId: string | null; counts: EraseCounts; memberSkipped: string[]; resweepFileIds: string[]; followUpFiles: number };
+type EraseTxOut = { erased: boolean; partyId: string | null; counts: EraseCounts; memberSkipped: string[]; resweepFileIds: string[]; followUpFiles: number; stopped?: EraseStop; memberChanged?: boolean };
 /** ขั้นหลัง commit ทำในคำขอได้ไม่เกินจำนวนไฟล์นี้ (ไฟล์ลบทีละคำสั่งบนที่เก็บ) — มากกว่า = ตัวรับ outbox ทำ */
 const INLINE_FOLLOWUP_FILES_MAX = 100;
 /** แถว audit ของการลบที่ล้มเพราะหมดเวลาธุรกรรม (ไม่ใช่ธง "ลบแล้ว") */
@@ -505,7 +537,7 @@ async function writeMails(tx: Tx, tenantId: string, rows: readonly MailWrite[], 
 /** ผู้ติดต่อที่ถูกรวมเข้ามาในคนนี้ทั้งสาย (`mergedIntoId` ซ้อนกันได้) — รีวิว C3.9 B2 */
 const CHAIN_DEPTH_MAX = 20;
 const CHAIN_ROWS_MAX = 1_000;
-async function mergedChain(tx: Tx, ctx: { tenantId: string; systemId: string }, id: string): Promise<{ ids: string[]; truncated: boolean }> {
+export async function mergedChain(tx: Tx, ctx: { tenantId: string; systemId: string }, id: string): Promise<{ ids: string[]; truncated: boolean }> {
   const out: string[] = [];
   const seen = new Set([id]);
   let frontier = [id];
@@ -650,7 +682,7 @@ async function eraseInTx(
   id: string,
   reason: string,
   source: EraseSource,
-  opts: { memberAllowed: boolean; dealRunIds?: readonly string[]; batch?: number | null },
+  opts: { memberAllowed: boolean; dealRunIds?: readonly string[]; batch?: number | null; wait?: EraseClaim | null; testClock?: Date | null },
 ): Promise<EraseTxOut> {
   const t = ctx.tenantId;
   const sysScope = { tenantId: t, systemId: ctx.systemId };
@@ -663,6 +695,17 @@ async function eraseInTx(
   const resweep = !!(await erasedAudit(tx, t, id));
   const now = new Date();
   const counts: EraseCounts = { ...ZERO_COUNTS };
+  // ใบ ง-E1: ลบตามคำขอที่รอครบ — ใบจองต้องยังเป็นของรอบนี้และถึงกำหนดจริง (คนกดยกเลิกที่ได้ล็อกก่อน = หยุด ไม่ลบอะไร)
+  const wait = opts.wait ?? null;
+  const halt = (stopped: EraseStop): EraseTxOut => ({ erased: false, partyId: row.partyId, counts, memberSkipped: [], resweepFileIds: [], followUpFiles: 0, stopped });
+  if (wait) {
+    const stop = await checkEraseClaimInTx(tx, wait, opts.testClock ?? now);
+    if (stop) return halt(stop);
+    if (resweep) {
+      await closeEraseRequestsInTx(tx, { ...sysScope, contactIds: [id], closedBy: "ALREADY_ERASED", at: now });
+      return halt("ALREADY_ERASED");
+    }
+  }
 
   // ── รีวิว C3.9 B2: ผู้ติดต่อที่ถูกรวมเข้ามา (ทั้งสาย) คือคนเดียวกัน ⇒ ลบในขอบเขตเดียวกัน ล็อกเรียง id ──
   const chainOut = await mergedChain(tx, sysScope, id);
@@ -675,6 +718,8 @@ async function eraseInTx(
   const chainRows = chain.length ? await tx.crmContact.findMany({ where: { id: { in: chain }, ...sysScope } }) : [];
   const people = [row, ...chainRows];
   const ids = people.map((p) => p.id);
+  // ใบ ง-E1: lead หมดอายุเก็บที่เพิ่งมีคำขอลบ (หลังงานเลือกแถวไปแล้ว) = ไม่ลบก่อนครบ 7 วัน
+  if (source === "RETENTION" && !resweep && (await awaitingEraseIds(t, ids, tx)).size) return halt("HELD");
   // C3.9-fix H12 (ล่าความปลอดภัย m2): คนในสายที่ถูกลบไปก่อนแล้ว (ลบตัวเขาตรง ๆ) มีแถว audit ของตัวเองแล้ว ⇒ ไม่เขียนแถวที่สอง
   const erasedBefore = new Set(
     (await tx.auditLog.findMany({ where: { tenantId: t, action: CRM_ERASE_AUDIT_ACTION, targetId: { in: ids } }, select: { targetId: true } })).map((a) => a.targetId),
@@ -685,8 +730,11 @@ async function eraseInTx(
   const linkedMembers = [...new Set(people.map((p) => p.memberCustomerId).filter((x): x is string => !!x))];
   // รีวิวรอบ 2 N5: สมาชิกเกี่ยวเฉพาะคำขอของคน (REQUEST) — งานอัตโนมัติ (RETENTION) ห้ามแตะสมาชิกเด็ดขาด · MEMBER = สมาชิกถูกลบมาก่อนแล้ว
   // C3.9-fix H5: REQUEST + คีย์ member.customer.delete = ยื่นคำขอลบของระบบสมาชิก (หลัง commit · สายอนุมัติของสมาชิก) · ไม่มีคีย์ = ข้าม + WARN
-  const memberAsk = !resweep && source === "REQUEST" && opts.memberAllowed ? linkedMembers : [];
-  const memberSkipped = !resweep && source === "REQUEST" && !opts.memberAllowed ? linkedMembers : [];
+  // ใบ ง-E1: รอ 7 วันแล้วสมาชิกที่ผูกเปลี่ยนคน = ไม่ลบคนที่ไม่ได้อยู่ในคำขอ
+  const asked = wait ? new Set(wait.memberCustomerIds) : null;
+  const memberAsk = !resweep && source === "REQUEST" && opts.memberAllowed ? linkedMembers.filter((m) => !asked || asked.has(m)) : [];
+  const memberSkipped = !resweep && source === "REQUEST" ? linkedMembers.filter((m) => !memberAsk.includes(m)) : [];
+  const memberChanged = !!asked && (asked.size !== linkedMembers.length || linkedMembers.some((m) => !asked.has(m)));
 
   // ── C3.9-fix H1 (ล่าความปลอดภัย B1): คำตอบฟอร์มบนเว็บของคนในสาย (ผ่าน facade ฟอร์ม) — ล้างคำตอบ + ip/หน้า/ที่มา · เก็บค่าที่เคยกรอกไว้เป็นคำระบุตัว ──
   const forms = await import("@/lib/modules/forms");
@@ -1148,6 +1196,13 @@ async function eraseInTx(
     counts.auditScrubbed += await writeRows(tx, "AuditLog", t, [{ col: "before", kind: "jsonb" }, { col: "after", kind: "jsonb" }], changed);
   }
 
+  // ── ใบ ง-E1: คำขอลบที่รออยู่ของคนในสายนี้จบไปกับการลบ (ไม่ว่าลบจากทางไหน) + ล้างเหตุผลที่พิมพ์ไว้ในทุกคำขอ รวมที่ยกเลิกแล้ว ──
+  await closeEraseRequestsInTx(tx, { ...sysScope, contactIds: ids, closedBy: wait ? "DUE" : source, at: now });
+  // ผู้ขอมีสิทธิ์ลบสมาชิก แต่สมาชิกที่ผูกเปลี่ยนไประหว่างรอ (เช่น ถูกรวม) ⇒ ไม่ลบสมาชิก — ต้องบอกเจ้าของร้าน ไม่ใช่หายเงียบ
+  if (memberChanged && opts.memberAllowed) {
+    await notifyEraseInTx(tx, t, null, "ลบข้อมูลลูกค้าแล้ว แต่ยังไม่ได้ลบข้อมูลสมาชิก", "ผู้ติดต่อ 1 รายถูกลบข้อมูลตามคำขอแล้ว แต่สมาชิกที่ผูกอยู่เปลี่ยนไประหว่างรอ ระบบจึงไม่ได้ลบข้อมูลสมาชิก — ถ้าลูกค้าขอลบข้อมูลสมาชิกด้วย ให้ลบที่ระบบสมาชิก");
+  }
+
   if (resweep) return { erased: false, partyId: row.partyId, counts, memberSkipped: [], resweepFileIds: [...new Set(fileIds)], followUpFiles: 0 };
 
   // ── C3.9-fix H9 (ล่าความปลอดภัย M4): ไฟล์ส่งออกของระบบที่ยังไม่หมดอายุ (สร้างก่อนการลบ = มีข้อมูลของเขา) ถูกถอน ──
@@ -1198,7 +1253,7 @@ async function eraseInTx(
     payload: { contactId: id, systemId: ctx.systemId, ...(partyId ? { partyId } : {}), ...(row.memberCustomerId ? { customerId: row.memberCustomerId } : {}) },
     systemId: ctx.systemId,
   });
-  return { erased: true, partyId, counts, memberSkipped, resweepFileIds: [], followUpFiles: followUp.fileIds.length };
+  return { erased: true, partyId, counts, memberSkipped, memberChanged, resweepFileIds: [], followUpFiles: followUp.fileIds.length };
 }
 
 /**
@@ -2002,6 +2057,10 @@ const LEAD_WARNED_ACTION = "crm.retention.warned";
  */
 export async function retentionLeads(now: Date, opts: PurgeOpts = {}): Promise<{ leadsErased: number; leadsWarned: number }> {
   const at = clockOf(now);
+  // ใบ ง-E1: คำขอลบที่ครบ 7 วัน — ก่อนด่าน uiVersion/leadMonths (หน้าที่ตามกฎหมาย: ร้านถอยรุ่นหรือปิดอายุเก็บก็ต้องลบ) · ล้มไม่พางานอายุเก็บล้ม
+  await (await import("./erase-wait"))
+    .runDueErasures({ ...opts, now: at })
+    .catch((e) => logOps("ERROR", "crm.privacy", "งานลบข้อมูลตามคำขอที่ครบกำหนดล้มก่อนจบ — คำขอยังอยู่ครบ รอบถัดไปทำต่อ", { detail: errDetail(e) }));
   let leadsErased = 0;
   let leadsWarned = 0;
   for (const sys of await crmSystems(opts)) {
@@ -2029,6 +2088,8 @@ export async function retentionLeads(now: Date, opts: PurgeOpts = {}): Promise<{
          AND ${anchor} < (${ts(hi)}::timestamptz AT TIME ZONE 'UTC')
          AND NOT EXISTS (SELECT 1 FROM "CrmDeal" d WHERE d."contactId" = c."id" AND d."kind"::text IN ('OPEN', 'WON'))
          AND NOT EXISTS (SELECT 1 FROM "CrmPortalAccess" p WHERE p."contactId" = c."id" AND p."revokedAt" IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM "CrmImportJob" q WHERE q."tenantId" = c."tenantId" AND q."kind" = ${CONTACT_ERASE_KIND}
+                           AND q."status" = ANY(${[...ERASE_OPEN_STATUSES]}::text[]) AND q."options"->>'contactId' = c."id")
          AND NOT EXISTS (SELECT 1 FROM "AuditLog" e WHERE e."action" = ${CRM_ERASE_AUDIT_ACTION} AND e."targetId" = c."id" AND e."tenantId" = c."tenantId")
          ${mode === "erase"
            ? Prisma.sql`AND EXISTS (${warning(Prisma.sql`AND w."createdAt" <= (${ts(warnedBy)}::timestamptz AT TIME ZONE 'UTC')`)})`
