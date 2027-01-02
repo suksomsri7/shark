@@ -69,6 +69,7 @@ model RewardRedemption {
   expiresAt       DateTime? // หมดอายุรับของ (createdAt + reward.pickupDays)
   fulfilledById   String? // userId พนักงานที่ส่งมอบ
   fulfilledUnitId String? // สาขาที่ส่งมอบ
+  redeemedUnitId  String? // สาขาที่แลก (null = ใบก่อนรอบ 16 → ถือสาขาสังกัดของสมาชิก)
   cancelReason    String? // เหตุผลยกเลิก (รวม "EXPIRED" จาก cron)
   // กันแลกซ้ำจากคีย์ที่ผู้เรียก redeemV2 ส่งมา (ปุ่มกดรัว/รีเฟรชแล้วกดซ้ำ) — nullable: แถว v1 เดิมไม่มีค่านี้
   idempotencyKey String?

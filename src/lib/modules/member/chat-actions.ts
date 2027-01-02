@@ -3,7 +3,7 @@
 // chat-actions.ts — server action ของแผงข้าง "สมาชิก" ในห้องแชท (M1.12 · ภาพ 26 · 28)
 //
 // 🔴 ตัวเดียวที่ UI (`ChatMemberPanel.tsx`) เรียก — ห้ามให้ client component ยิง `chat-bridge.ts` ตรง
-//    (ต้องผ่านด่านสิทธิ์ที่นี่ก่อนเสมอ: `linkContact`/`registerFromChat` facade ไม่รับ actor เอง
+//    (ต้องผ่านด่านสิทธิ์ที่นี่ก่อนเสมอ และส่งคนกดให้ `linkContact` ด้วย (ด่านสาขา · รอบ 16) — facade ไม่บังคับ actor
 //    เพราะถูกออกแบบให้ทั้งระบบภายใน (`chat/service.ts#maybeAutoLinkMember` — ไม่มีคนกด) และ UI
 //    (ต้องมีคนกด + มีสิทธิ์) เรียกได้ทั้งคู่ — ด่านสิทธิ์ของฝั่ง UI จึงอยู่ที่ไฟล์นี้)
 // 🔴 หา "ระบบสมาชิกของห้องแชทนี้" จาก `ChatSetting.memberSystemId` ตรง ๆ ผ่าน prisma (ไม่เรียกฟังก์ชัน
@@ -65,7 +65,7 @@ export async function linkContactAction(conversationId: string, input: LinkConta
     if (!hasMemberPerm(g.actor, "member.customer.update")) {
       throw new ForbiddenError({ module: "member", action: "member.customer.update" });
     }
-    const data = await linkContact(g.ctx, { contactId: input.contactId, customerId: input.customerId, method: input.method ?? "MANUAL" });
+    const data = await linkContact(g.ctx, { contactId: input.contactId, customerId: input.customerId, method: input.method ?? "MANUAL" }, g.actor);
     return { ok: true, data };
   } catch (e) {
     return { ok: false, reason: errorReason(e, "ผูกสมาชิกไม่สำเร็จ ลองอีกครั้งในอีกสักครู่") };

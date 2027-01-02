@@ -14,7 +14,7 @@ import { requireTenant } from "@/lib/core/context";
 import { assertCan, ForbiddenError } from "@/lib/core/rbac";
 import { safeReason } from "@/lib/core/errors";
 import { prisma } from "./db";
-import { canManagePrivacy, canReadMember, toMemberActor, type MemberActor } from "./access";
+import { canManagePrivacy, canReadMember, coversUnit, toMemberActor, type MemberActor } from "./access";
 import {
   createPolicyVersion,
   deleteSensitivePolicy,
@@ -120,7 +120,7 @@ export async function deleteSensitivePolicyAction(input: { systemId: string; id:
 // ───────────────────────── คำขอตาม PDPA ─────────────────────────
 
 /** ค้นสมาชิกจากรหัสสมาชิก/เบอร์/อีเมล (ช่องกรอกบนการ์ด "คำขอตาม PDPA") */
-async function resolveMember(ctx: MemberCtx, keyword: string): Promise<string> {
+async function resolveMember(ctx: MemberCtx, keyword: string, eraser?: MemberActor): Promise<string> {
   const q = keyword.trim();
   if (!q) throw new Error("กรอกรหัสสมาชิก เบอร์โทร หรืออีเมลของสมาชิกก่อน");
   const row = await prisma.customer.findFirst({
@@ -129,9 +129,10 @@ async function resolveMember(ctx: MemberCtx, keyword: string): Promise<string> {
       memberSystemId: ctx.systemId,
       OR: [{ memberCode: q }, { phone: q }, { email: q.toLowerCase() }],
     },
-    select: { id: true },
+    select: { id: true, homeUnitId: true },
   });
-  if (!row) throw new Error(`ไม่พบสมาชิกที่ตรงกับ "${q}" — ตรวจรหัสสมาชิก/เบอร์อีกครั้ง`);
+  // `eraser` = กำลังจะลบ: สมาชิกที่คนนี้ลบไม่ได้ (คนละสาขา · รอบ 16) ตอบข้อความเดียวกับรหัสที่ไม่มีจริง
+  if (!row || (eraser && !coversUnit(eraser, row.homeUnitId))) throw new Error(`ไม่พบสมาชิกที่ตรงกับ "${q}" — ตรวจรหัสสมาชิก/เบอร์อีกครั้ง`);
   return row.id;
 }
 
@@ -152,7 +153,7 @@ export async function requestEraseAction(
 ): Promise<PrivacyActionResult<{ requestId: string; status: string }>> {
   try {
     const { ctx, actor } = await gate(input.systemId);
-    const customerId = await resolveMember(ctx, input.keyword);
+    const customerId = await resolveMember(ctx, input.keyword, actor);
     // สิทธิ์ "ลบข้อมูลถาวร" เป็นคนละคีย์กับ privacy.manage — privacy.requestErase ตรวจให้เอง
     const res = await requestErase(ctx, actor, customerId, "STAFF");
     revalidatePath(PATH(input.systemId));

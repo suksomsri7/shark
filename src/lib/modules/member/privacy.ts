@@ -31,6 +31,7 @@ import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActo
 import { goneWhileWaiting, holdConsentChain, holdConsents, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
+import { lockMemberSettings } from "./settings-lock";
 
 type Client = PrismaClient | Prisma.TransactionClient;
 
@@ -1240,6 +1241,7 @@ export async function requestExport(
  * คำขอ "ลบข้อมูลของฉัน" — **ต้องผ่านสายอนุมัติกลางเสมอ** (§11.8 · D8)
  * ไม่มีนโยบายอนุมัติในร้าน = `autoApproved` ⇒ ลบทันที (เจ้าของร้านตั้งนโยบายเองได้ที่หน้าอนุมัติ)
  * ขอซ้ำระหว่างที่คำขอเดิมยังค้าง = คืนคำขอเดิม (ไม่สร้างซ้อน · ปุ่มกดรัวไม่พัง)
+ * ลูกค้าขอเองไว้แล้วผู้มีสิทธิ์ลบกด (รอบ 16): คำขอเดิมใบนั้นเดินต่อ — ไม่มีนโยบาย = ลบทันที · มี = เข้าสายอนุมัติ
  */
 export async function requestErase(
   ctx: MemberCtx,
@@ -1256,6 +1258,8 @@ export async function requestErase(
     throw new MemberForbiddenError('บัญชีของคุณยังไม่ได้รับสิทธิ์ลบข้อมูลสมาชิก — ขอสิทธิ์ "ลบข้อมูลสมาชิกถาวร (คำขอ PDPA)" จากเจ้าของร้านก่อน');
   }
   const customer = await loadMemberRow(ctx, customerId);
+  // รอบ 16: คนที่ถูกจำกัดสาขาลบได้เฉพาะสมาชิกที่สังกัดสาขาตน (ลูกค้าเอง · CRM · งานอัตโนมัติ · คนไม่จำกัดสาขา ไม่ติดด่านนี้)
+  if (!self && !coversUnit(actor, customer.homeUnitId)) throw new MemberNotFoundError();
   // 🔴 คำขอที่ **ลูกค้ากดเอง** = ชนิด ERASE และ **ไม่ลบทันทีเด็ดขาด** แม้ร้านยังไม่ตั้งนโยบายอนุมัติ
   //    (ปุ่มเดียวในไลน์ลบประวัติทั้งชีวิตของตัวเองโดยไม่มีใครเห็น = อุบัติเหตุที่ย้อนไม่ได้)
   //    คำขอที่ร้าน/ระบบเปิดให้ = DELETE ตามเดิม (ผ่านสายอนุมัติ · ไม่มีนโยบาย = ลบทันที)
@@ -1265,9 +1269,10 @@ export async function requestErase(
     where: { tenantId: ctx.tenantId, customerId, type: { in: ["DELETE", "ERASE"] }, status: { in: ["PENDING", "APPROVED"] } },
     orderBy: { createdAt: "desc" },
   });
-  if (pending) return { requestId: pending.id, ...(pending.approvalRequestId ? { approvalRequestId: pending.approvalRequestId } : {}), status: pending.status };
+  // ลูกค้ากดซ้ำ · หรือคำขอเข้าสายอนุมัติแล้ว = คืนคำขอเดิม · ที่เหลือ (ลูกค้าขอไว้ ร้านไม่มีสายอนุมัติ) = ผู้มีสิทธิ์กำลังตัดสิน ⇒ ใช้คำขอเดิมเดินต่อ
+  if (pending && (self || pending.approvalRequestId)) return { requestId: pending.id, ...(pending.approvalRequestId ? { approvalRequestId: pending.approvalRequestId } : {}), status: pending.status };
 
-  const request = await prisma.memberPrivacyRequest.create({
+  const request = pending ?? await prisma.memberPrivacyRequest.create({
     data: { tenantId: ctx.tenantId, customerId, type, status: "PENDING", requestedVia: source },
     select: { id: true },
   });
@@ -1278,7 +1283,7 @@ export async function requestErase(
     action: "member.erase",
     targetType: "Customer",
     targetId: customerId,
-    after: { requestId: request.id, via: source, step: "requested", ...(self ? { by: "customer" } : {}), ...(reason ? { reason } : {}) },
+    after: { requestId: request.id, via: source, step: pending ? "confirmed" : "requested", ...(self ? { by: "customer" } : {}), ...(reason ? { reason } : {}) },
   });
   if (self) {
     // ลูกค้าขอเอง → เปิดคำขออนุมัติให้ร้านเห็นเสมอ (มีนโยบาย = เข้าสายอนุมัติ · ไม่มี = ค้าง PENDING รอร้านกด)
@@ -1344,9 +1349,8 @@ export async function eraseMember(
       where: {
         tenantId: ctx.tenantId,
         customerId,
-        type: "DELETE",
+        type: { in: ["DELETE", "ERASE"] }, // ลบแล้ว = คำขอลบทุกใบของคนนี้จบ ไม่ว่าลูกค้าหรือร้านเป็นคนขอ
         status: { in: ["PENDING", "APPROVED"] },
-        ...(options.requestId ? { id: options.requestId } : {}),
       },
       data: { status: "DONE", doneAt: new Date() },
     });
@@ -1767,22 +1771,19 @@ export async function getAutoEraseYears(ctx: MemberCtx): Promise<number> {
 
 /**
  * ตั้ง "ลบข้อมูลลูกค้าที่ไม่เคลื่อนไหวอัตโนมัติหลัง N ปี" (0 = ปิด)
- * 🔴 อ่าน-แก้-เขียน `settings` ทั้งก้อน: เก็บคีย์อื่นของระบบไว้ครบ (settings เป็น Json ก้อนเดียว)
+ * 🔴 `settings` เป็น Json ก้อนเดียวของทุกเรื่อง: ล็อกแถวแล้วทับเฉพาะคีย์ของตัวเอง (`settings-lock.ts`)
  */
 export async function setAutoEraseYears(ctx: MemberCtx, actor: MemberActor, years: number): Promise<{ years: number }> {
   requirePrivacy(actor, "ตั้งค่าการลบข้อมูลอัตโนมัติ");
   const n = Number(years);
   if (!Number.isFinite(n) || n < 0 || n > 20) throw new MemberInputError("จำนวนปีต้องอยู่ระหว่าง 0 ถึง 20 (0 = ไม่ลบอัตโนมัติ)");
-  const sys = await prisma.appSystem.findFirst({ where: { id: ctx.systemId, tenantId: ctx.tenantId }, select: { settings: true } });
-  if (!sys) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
-  const current = (sys.settings ?? {}) as Record<string, unknown>;
-  const member = (current.member ?? {}) as Record<string, unknown>;
-  const privacy = (member.privacy ?? {}) as Record<string, unknown>;
-  const settings = {
-    ...current,
-    member: { ...member, privacy: { ...privacy, autoEraseYears: Math.floor(n) } },
-  } as Prisma.InputJsonValue;
-  await prisma.appSystem.update({ where: { id: ctx.systemId }, data: { settings } });
+  await prisma.$transaction(async (tx) => {
+    const cur = await lockMemberSettings(tx, ctx);
+    if (!cur) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
+    const privacy = (cur.member.privacy ?? {}) as Record<string, unknown>;
+    const settings = { ...cur.root, member: { ...cur.member, privacy: { ...privacy, autoEraseYears: Math.floor(n) } } } as Prisma.InputJsonValue;
+    await tx.appSystem.update({ where: { id: ctx.systemId }, data: { settings } });
+  });
   await writeAudit({
     tenantId: ctx.tenantId,
     actorId: ctx.actorUserId ?? actor.userId ?? null,

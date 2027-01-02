@@ -21,6 +21,7 @@ const chk = (id: string, name: string, ok: boolean, exp: string, act: string, se
   console.log(`  ${ok ? "✅" : "❌"} [${id}] ${name}${ok ? "" : ` — exp ${exp} | act ${act}`}`);
 };
 
+const QC = { system: "ข้อสอบ" }; // รอบ 16: ทางเก่าต้องบอกว่าใครทำ
 let tenantId = "";
 let tenant2Id = "";
 try {
@@ -62,35 +63,35 @@ try {
 
   console.log("\n── adjust: แจกแต้ม (+) เข้า ledger+balance ──");
   const balStart = await point.getBalance(pointSystemId, customer.id);
-  const a1 = await point.adjustPoints({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: 30, reason: "แจกทดสอบ", idempotencyKey: `qc-adj-grant-${customer.id}` });
+  const a1 = await point.adjustPointsAs({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: 30, reason: "แจกทดสอบ", idempotencyKey: `qc-adj-grant-${customer.id}` }, QC);
   chk("PT-4.1", `แจก +30 → balance ${balStart}→${balStart + 30}`, a1.balance === balStart + 30, String(balStart + 30), String(a1.balance));
   const ledgerGrant = await prisma.pointLedger.findFirst({ where: { systemId: pointSystemId, customerId: customer.id, type: "ADJUST", delta: 30 } });
   chk("PT-4.2", "เกิด ledger ADJUST delta +30 พร้อมเหตุผล", !!ledgerGrant && ledgerGrant.reason === "แจกทดสอบ", "ADJUST/+30/เหตุผล", `${ledgerGrant?.type}/${ledgerGrant?.delta}/${ledgerGrant?.reason}`);
 
   console.log("\n── adjust: หักแต้ม (-) ──");
   const balBeforeDeduct = await point.getBalance(pointSystemId, customer.id);
-  const a2 = await point.adjustPoints({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: -10, idempotencyKey: `qc-adj-deduct-${customer.id}` });
+  const a2 = await point.adjustPointsAs({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: -10, idempotencyKey: `qc-adj-deduct-${customer.id}` }, QC);
   chk("PT-4.3", `หัก -10 → balance ${balBeforeDeduct}→${balBeforeDeduct - 10}`, a2.balance === balBeforeDeduct - 10, String(balBeforeDeduct - 10), String(a2.balance));
 
   console.log("\n── หักเกิน balance → กัน (throw) ไม่แตะแต้ม ──");
   const balBeforeOver = await point.getBalance(pointSystemId, customer.id);
   let overThrew = false;
-  try { await point.adjustPoints({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: -(balBeforeOver + 1000), idempotencyKey: `qc-adj-over-${customer.id}` }); } catch { overThrew = true; }
+  try { await point.adjustPointsAs({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: -(balBeforeOver + 1000), idempotencyKey: `qc-adj-over-${customer.id}` }, QC); } catch { overThrew = true; }
   const balAfterOver = await point.getBalance(pointSystemId, customer.id);
   chk("PT-5.1", "หักเกิน balance → throw", overThrew, "throw", String(overThrew));
   chk("PT-5.2", "balance ไม่เปลี่ยนเมื่อหักไม่สำเร็จ", balAfterOver === balBeforeOver, String(balBeforeOver), String(balAfterOver));
 
   console.log("\n── idempotency: adjust คีย์เดิม ยิงซ้ำ ไม่เบิ้ล ──");
   const dupKey = `qc-adj-dup-${customer.id}`;
-  const d1 = await point.adjustPoints({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: 5, idempotencyKey: dupKey });
-  const d2 = await point.adjustPoints({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: 5, idempotencyKey: dupKey });
+  const d1 = await point.adjustPointsAs({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: 5, idempotencyKey: dupKey }, QC);
+  const d2 = await point.adjustPointsAs({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: 5, idempotencyKey: dupKey }, QC);
   chk("PT-6.1", "adjust คีย์เดิม 2 ครั้ง → balance เท่ากัน (ไม่เบิ้ล)", d1.balance === d2.balance, String(d1.balance), String(d2.balance));
   const dupCount = await prisma.pointLedger.count({ where: { tenantId, idempotencyKey: dupKey } });
   chk("PT-6.2", "ledger คีย์เดิมมีแค่ 1 รายการ", dupCount === 1, "1", String(dupCount));
 
   console.log("\n── validate: adjust delta=0 → throw ──");
   let zeroThrew = false;
-  try { await point.adjustPoints({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: 0, idempotencyKey: `qc-adj-zero-${customer.id}` }); } catch { zeroThrew = true; }
+  try { await point.adjustPointsAs({ tenantId, systemId: pointSystemId, customerId: customer.id, delta: 0, idempotencyKey: `qc-adj-zero-${customer.id}` }, QC); } catch { zeroThrew = true; }
   chk("PT-7.1", "adjust delta=0 → throw", zeroThrew, "throw", String(zeroThrew));
 
   console.log("\n── listPointCustomers: คืนสมาชิกที่ผูก unit เดียวกับระบบแต้ม ──");
