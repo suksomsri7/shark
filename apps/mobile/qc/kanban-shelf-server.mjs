@@ -70,7 +70,17 @@ export function memoryDb(seed) {
     const copied = (id) => (T.kanbanActivity ?? []).some((a) => a.cardId === id && a.type === "CARD_CREATED" && (a.data?.duplicatedFromCardId || a.data?.copiedFromCardId));
     return (T.kanbanCard ?? []).filter((c) => (ids.includes(c.id) || ids.includes(c.boardId)) && (c.mirrorOfId || c.recurrenceParentId || ["TEMPLATE", "AUTOMATION"].includes(c.sourceType) || /^(hrleave|hrlife|hrtask|approval):/.test(c.sourceKey ?? "") || copied(c.id))).map((c) => ({ id: c.id }));
   };
-  const client = new Proxy({}, { get: (_, k) => (k === "then" || typeof k === "symbol" ? undefined : k === "$transaction" ? (x) => (typeof x === "function" ? x(client) : Promise.all(x)) : k === "$extends" ? () => client : k === "$queryRaw" ? raw : k === "$executeRaw" ? async () => [] : table(k)) });
+  // SQL ดิบที่เขียน: รู้จักคำสั่งเดียว = จองใบเตือนใกล้กำหนดต่อใบ (modules/kanban/reminders.ts `remindDueSoon` · K4b R2 เขียนด้วย SQL ตรงเพื่อไม่ขยับ updatedAt)
+  // เงื่อนไขเดียวกับ SQL จริง (id + ร้าน + ยังไม่เคยจอง) และคืนจำนวนแถวเหมือน Prisma ⇒ ตัวกวาดรู้ว่าชนะการจองหรือแพ้ · ที่เหลือตอบว่างตามเดิม
+  const exec = async (sql, ...values) => {
+    const s = sql?.join?.("") ?? "";
+    if (!(s.includes('UPDATE "KanbanCard" SET "reminderSentAt"') && s.includes('"reminderSentAt" IS NULL'))) return [];
+    const [at, id, tenantId] = values;
+    const won = (T.kanbanCard ?? []).filter((c) => c.id === id && c.tenantId === tenantId && c.reminderSentAt == null);
+    for (const c of won) c.reminderSentAt = new Date(at);
+    return won.length;
+  };
+  const client = new Proxy({}, { get: (_, k) => (k === "then" || typeof k === "symbol" ? undefined : k === "$transaction" ? (x) => (typeof x === "function" ? x(client) : Promise.all(x)) : k === "$extends" ? () => client : k === "$queryRaw" ? raw : k === "$executeRaw" ? exec : table(k)) });
   return { T, client };
 }
 
