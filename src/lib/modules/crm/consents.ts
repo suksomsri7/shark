@@ -25,6 +25,7 @@ import { emitOutbox } from "@/lib/core/outbox";
 import type { ConsentDto, MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
 import { listTargetCandidates } from "./integrations"; // CRM C3.6 ▸ raw lookup ตัวเดียวของระบบปลายทาง ◂
+import { isAwaitingErase } from "./erase-hold";
 import { contactWhere } from "./where";
 import {
   CONSENT_SOURCES,
@@ -524,6 +525,7 @@ export async function history(ctx: ConsentsCtx, actor: MemberActor, contactId: s
  * ส่งหาผู้ติดต่อคนนี้ทางช่องทางนี้ได้ไหม — ผู้ส่งทุกตัวเรียก "ตอนส่งจริง" (ไม่ใช่ตอนตั้งคิว)
  *   1) EMAIL ที่เคยเด้ง ⇒ ไม่ได้เสมอ (รวม transactional)
  *   2) transactional (ใบเสนอราคา/ใบแจ้งหนี้/ใบเสร็จ · เชิญ/OTP พอร์ทัล · ตอบในเธรดที่ลูกค้าเริ่ม — R-E.11) ⇒ ได้
+ *   2ก) marketing: อยู่ระหว่างรอลบข้อมูลส่วนบุคคล (ใบ ง-E2) ⇒ ไม่ได้ — คำนวณจากคำขอที่รออยู่ ไม่แตะธงขอไม่รับ ⇒ ยกเลิกคำขอแล้วกลับมาเอง
  *   3) marketing: ขอไม่รับ (marketingOptOut · emailOptOut สำหรับอีเมล) ⇒ ไม่ได้
  *   4) marketing: ต้องมีความยินยอมที่ "ให้ไว้" ของช่องทางนั้น (ผูกสมาชิก ⇒ MemberConsent · ไม่ผูก ⇒ แถวล่าสุดของ CrmContactConsent)
  */
@@ -537,6 +539,7 @@ export async function canContact(contact: ContactConsentSubject, channel: string
   if (contact.marketingOptOut) return false;
   if (ch === "EMAIL" && contact.emailOptOut) return false;
   if (!def.canConsent) return false;
+  if (await isAwaitingErase(contact.tenantId, contact.id)) return false;
   const { channels } = await channelsOf(contact.tenantId, contact);
   return channels.find((c) => c.channel === ch)?.granted === true;
 }
