@@ -14,7 +14,7 @@
 //     ชื่อเรคคอร์ดกำหนดเองของคนนั้น · หัวจดหมาย (ผู้ส่ง/ผู้รับ/หัวข้อ)
 //   ลบ: เนื้อจดหมาย + ไฟล์แนบ · เนื้อ/ถอดเสียง/สรุป AI ของกิจกรรม + ไฟล์เสียง · CrmWebSession/Event · CrmTrackedClick · CrmEmailEvent ·
 //     พอร์ทัล (access/session/request ผ่าน `portal.eraseContact`) · AiProposal ที่เอ่ยถึง (นามบัตร) · ค่าฟิลด์กำหนดเองของเรคคอร์ดที่มีแม่เป็นคนนี้
-//     + ค่าฟิลด์ sensitive ที่อ้าง Party (R-E.10) · MemberAccessLog แถวของ CRM · AutomationRun.payload
+//     + ค่าฟิลด์ sensitive ที่อ้าง Party (R-E.10 · ของสมาชิก/คนอื่นเฉพาะเมื่อรอบนี้ลบสมาชิกด้วย) · MemberAccessLog แถวของ CRM · AutomationRun.payload
 //   คงไว้ (ตัวเลข): ดีล (มูลค่า/ขั้น/ยอดรับ/ผู้ดูแล — ชื่อดีล/ขั้นต่อไป/เหตุผลแพ้ ถูกปิดคำระบุตัว · C5.4-B L5-M1) · ประวัติขั้น · CrmDealPayment · CrmCommission · แถวกิจกรรม (เหลือแต่เปลือก) · คะแนน
 //   ⇒ AuditLog `crm.contact.erase` (เหตุผล) + outbox `crm.contact.erased` {contactId, systemId, partyId} (id ล้วน · X8) ใน tx เดียวกัน
 //   ผู้ติดต่อที่ผูกสมาชิก ⇒ ยื่นคำขอลบของระบบสมาชิกผ่าน member facade (`requestEraseFromCrm` — สายอนุมัติ `member.erase` · ไม่มีนโยบาย =
@@ -676,6 +676,28 @@ async function dealRuleRunsOf(ctx: { tenantId: string; systemId: string }, conta
   return rows.map((r) => r.id);
 }
 
+/**
+ * มติเจ้าของ 2 ม.ค. ("ข้อ 2 ทาง ก"): ระเบียนกำหนดเองที่อ้าง Party เดียวกัน (R-E.10) ตัวไหนที่ค่าอ่อนไหวถูกลบในรอบนี้
+ *   ลบจากหน้าสมาชิก (MEMBER) = ทุกตัวเหมือนเดิม · ระเบียนของสมาชิก = เฉพาะสมาชิกที่รอบนี้ยื่นลบด้วย (`erasingMembers`) ·
+ *   ตัวอื่น = ของคนในสายนี้เอง (ดีลของเขา — ระเบียนที่แม่เป็นผู้ติดต่อถูกลบทั้งก้อนไปแล้ว) หรือ Party ของสมาชิกที่รอบนี้ยื่นลบด้วย (เหมือนเดิม)
+ *   ⇒ ไม่ได้ลบสมาชิก = ไม่แตะของสมาชิก ของผู้ติดต่อคนอื่น/ระบบ CRM อื่น และของบริษัทที่ใช้ Party ร่วมกัน
+ */
+async function partyRecordsToErase(tx: Tx, t: string, a: { partyIds: readonly string[]; contactIds: readonly string[]; source: EraseSource; erasingMembers: readonly string[] }): Promise<string[]> {
+  const recs = await tx.customRecord.findMany({ where: { tenantId: t, partyId: { in: [...a.partyIds] } }, select: { id: true, parentType: true, parentId: true, partyId: true } });
+  if (a.source === "MEMBER" || recs.length === 0) return recs.map((r) => r.id);
+  const members = new Set(a.erasingMembers);
+  const memberParties = new Set(members.size ? (await tx.customer.findMany({ where: { tenantId: t, id: { in: [...members] } }, select: { partyId: true } })).map((m) => m.partyId).filter((x): x is string => !!x) : []);
+  const dealIds = [...new Set(recs.filter((r) => r.parentType === "DEAL").map((r) => r.parentId).filter((x): x is string => !!x))];
+  const ownDeals = new Set(dealIds.length ? (await tx.crmDeal.findMany({ where: { tenantId: t, id: { in: dealIds }, contactId: { in: [...a.contactIds] } }, select: { id: true } })).map((d) => d.id) : []);
+  return recs
+    .filter((r) => {
+      if (r.parentType === "CUSTOMER") return !!r.parentId && members.has(r.parentId);
+      if (r.partyId && memberParties.has(r.partyId)) return true;
+      return !!r.parentId && (r.parentType === "CONTACT" ? a.contactIds.includes(r.parentId) : r.parentType === "DEAL" && ownDeals.has(r.parentId));
+    })
+    .map((r) => r.id);
+}
+
 async function eraseInTx(
   tx: Tx,
   ctx: PrivacyCtx & { actorUserId: string | null },
@@ -1086,7 +1108,7 @@ async function eraseInTx(
   // CRM C5.5-fix13 ▸ H4-1 (เคสแจ้งทีมงานที่ผู้ช่วยเปิด `support_open_case` / ที่ร้านเขียนเอง): หัวเคส + ข้อความในเคส — ผ่าน facade ของ support ◂
   counts.notifications += await (await import("@/lib/support/service")).maskSupportTextInTx(tx, t, tokensT, CRM_ERASED_MASK);
 
-  // ── ข้อมูลกำหนดเอง (R-E.10): ค่าทุกช่องของเรคคอร์ดที่มีแม่เป็นคนนี้ + ค่าฟิลด์ของตัวผู้ติดต่อ + ค่า sensitive ที่อ้าง Party ──
+  // ── ข้อมูลกำหนดเอง (R-E.10): ค่าทุกช่องของเรคคอร์ดที่มีแม่เป็นคนนี้ + ค่าฟิลด์ของตัวผู้ติดต่อ + ค่า sensitive ที่อ้าง Party (เฉพาะที่ `partyRecordsToErase` ให้) ──
   const recs = (await tx.customRecord.findMany({ where: { tenantId: t, parentType: "CONTACT", parentId: { in: ids } }, select: { id: true } })).map((r) => r.id);
   const valueRecordIds = [...ids, ...recs];
   // รีวิว C3.9 B1(ข): ไฟล์ของฟิลด์ชนิดไฟล์ถูกลบ **ทุกชนิดการลบ** (ไม่มีงานล้างตามอายุตัวไหนเป็นเจ้าของ)
@@ -1095,7 +1117,7 @@ async function eraseInTx(
   counts.customValues = (await tx.customRecordValue.deleteMany({ where: { tenantId: t, recordId: { in: valueRecordIds } } })).count;
   await tx.customRecordValueHistory.deleteMany({ where: { tenantId: t, recordId: { in: valueRecordIds } } });
   if (partyIds.length) {
-    const partyRecs = (await tx.customRecord.findMany({ where: { tenantId: t, partyId: { in: partyIds } }, select: { id: true } })).map((r) => r.id);
+    const partyRecs = await partyRecordsToErase(tx, t, { partyIds, contactIds: ids, source, erasingMembers: memberAsk });
     if (partyRecs.length) {
       const sens = { tenantId: t, recordId: { in: partyRecs }, field: { sensitive: true } };
       for (const v of await tx.customRecordValue.findMany({ where: { ...sens, valueFileId: { not: null } }, select: { valueFileId: true } })) if (v.valueFileId) fileIds.push(v.valueFileId);
