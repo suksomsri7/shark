@@ -1,0 +1,102 @@
+Sat Jan  2 02:19:12 UTC 2027
+studio-run: ทาง = studio (โหลด 1.53 · หน่วยความจำว่าง 36351MB)
+studio-run: ส่งโค้ดแล้ว 12812 ไฟล์ · 4 วิ
+studio-run: ล็อกฐาน=shared
+  ❌ [LAI-8.0] มี src/lib/ai/lekha/cost.ts (makeLekhaBudget · lekhaSpendOf · lekhaUsageOf · worstCallMicroUsd) — ได้ 
+(node:3195001) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+── LAI-8.1 · นับครั้ง ──
+  ❌ [LAI-8.1a] เปิดงานเฉย ๆ = 0 · งานเดียวเรียกโมเดล 3 รอบ = 1 ครั้ง — ได้ [null,null]
+  ❌ [LAI-8.1b] ยอดจริงสะสมลงแถวงาน (เงิน · token · รอบ · ระดับล่าสุด) — ได้ {"id":"cmydtifx60003a1jmab17poxx","tenantId":"cmydtifhy0000a1jm2kgtggsc","userId":"qc-lai8-mydtiffe-u","clientMessageId":null,"roomId":null,"messageId":null,"source":"TYPE","jobId":null,"screen":null,"focus":[],"appVersion":null,"platform":null,"fileCount":0,"commandText":"ยอดขายวันนี้เท่าไร","answerText":null,"askOptions":null,"wipedAt":null,"status":"QUEUED","step":null,"tools":[],"systems":[],"resultKind":null,"reason":null,"money":false,"proposalIds":[],"caseId":null,"decision":null,"decidedById":null,"decidedAt":null,"undoneAt":null,"tier":null,"model":null,"escalateReason":null,"rounds":0,"tokensIn":0,"tokensOut":0,"cacheRead":0,"cacheWrite":0,"costMicroUsd":0,"trainingConsent":false,"
+  ❌ [LAI-8.1c] ตอบคำถามกลับในงานเดิม = ไม่นับเพิ่ม — ได้ 
+  ❌ [LAI-8.1d] ยืนยัน/หยุดก่อนเรียกโมเดล = 0 — ได้ 
+  ❌ [LAI-8.1e] ตัวคุมบวก: คำสั่งที่สอง = 2 ครั้ง — ได้ 
+  ❌ [LAI-8.1f] 🔴 ผู้เรียกบันทึกผลด้วยยอดต่ำกว่าจริง/ไม่บอกระดับ = ยอดที่ประตูจดไว้ไม่ลด — ได้ {"id":"cmydtikkd0007a1jmq4gt7ify","tenantId":"cmydtifhy0000a1jm2kgtggsc","userId":"qc-lai8-mydtiffe-u","clientMessageId":null,"roomId":null,"messageId":null,"source":"TYPE","jobId":null,"screen":null,"focus":[],"appVersion":null,"platform":null,"fileCount":0,"commandText":"ยอดขายวันนี้เท่าไร","answerText":"x","askOptions":null,"wipedAt":null,"status":"DONE","step":null,"tools":[],"systems":[],"resultKind":"ANSWER","reason":null,"money":false,"proposalIds":[],"caseId":null,"decision":null,"decidedById":null,"decidedAt":null,"undoneAt":null,"tier":null,"model":null,"escalateReason":null,"rounds":0,"tokensIn":1,"tokensOut":0,"cacheRead":0,"cacheWrite":0,"costMicroUsd":1,"trainingConsent":false,
+
+── LAI-8.2 · เต็มแล้วไม่เรียกโมเดล ──
+  ❌ [LAI-8.2a] 🔴 ค่าเริ่มต้น 1,000 บาท/เดือน (ประตูจริง): ใช้ครบ = ไม่เรียกโมเดล เหตุ cap_month พร้อมวันเริ่มรอบใหม่ — ได้ [null,null,1]
+  ❌ [LAI-8.2b] 🔴 งานในห้อง/งานตั้งเวลา/ระดับใหญ่ ไม่มีทางข้ามเพดาน (ต่างจากห้องเลขาเดิม) — ได้ [null,null,3]
+  ✅ [LAI-8.2c] ปฏิเสธ = ไม่นับ ไม่มียอด ไม่มีแถวจองค้าง
+  ❌ [LAI-8.2d] เหลือน้อยกว่ายอดแย่ที่สุดของครั้งนี้ = ไม่เรียก (ไม่ปล่อยให้ทะลุ) — ได้ 
+  ❌ [LAI-8.2e] ตัวคุมบวก: ยังเหลือพอ = เรียกได้ — ได้ 
+  ❌ [LAI-8.2f] เพดานจำนวนครั้ง (ถ้าตั้ง): ครั้งที่ 3 ไม่เรียก เหตุ cap_commands · งานที่นับแล้วทำต่อได้ — ได้ [null,null,4]
+  ❌ [LAI-8.2g] กลางล่มแล้วยกไประดับใหญ่ = จองใหม่ตามราคาระดับใหญ่ ไม่พอ = ไม่ยิงระดับใหญ่ — ได้ [null,["mid","large"]]
+
+── LAI-8.3 · แข่งกันจอง ──
+  ❌ [LAI-8.3a] 🔴 เหลือที่เดียว สั่งพร้อมกัน 8 = เรียกโมเดลครั้งเดียว ที่เหลือ cap_month — ได้ [8,["ok","ok","ok","ok","ok","ok","ok","ok"]]
+  ❌ [LAI-8.3b] เพดานจำนวนครั้งเหลือ 1 สั่งพร้อมกัน 6 = ผ่านหนึ่ง — ได้ [6,["ok","ok","ok","ok","ok","ok"]]
+  ❌ [LAI-8.3c] งานเดียวเรียกพร้อมกัน 5 = ยอดไม่หาย นับ 1 ครั้ง ไม่มียอดจองค้าง — ได้ {"id":"cmydtiqlj0017a1jmf4bfn4z0","tenantId":"cmydtiqhx0016a1jmj2qpodxq","userId":"qc-lai8-mydtiffe-u","clientMessageId":null,"roomId":null,"messageId":null,"source":"TYPE","jobId":null,"screen":null,"focus":[],"appVersion":null,"platform":null,"fileCount":0,"commandText":"ยอดขายวันนี้เท่าไร","answerText":null,"askOptions":null,"wipedAt":null,"status":"QUEUED","step":null,"tools":[],"systems":[],"resultKind":null,"reason":null,"money":false,"proposalIds":[],"caseId":null,"decision":null,"decidedById":null,"decidedAt":null,"undoneAt":null,"tier":null,"model":null,"escalateReason":null,"rounds":0,"tokensIn":0,"tokensOut":0,"cacheRead":0,"cacheWrite":0,"costMicroUsd":0,"trainingConsent":false,"
+
+── LAI-8.4 · เรียกล้ม: คืน หรือ นับไว้ ──
+  ❌ [LAI-8.4a] แน่ใจว่าไม่ถูกคิดเงิน 13 แบบ (4xx · 529 · ต่อไม่ติด): คืนยอดจอง ไม่มีเงิน ไม่นับครั้ง — ได้ [["400","LekhaAiUnavailableError",1,0,0,0],["401","LekhaAiUnavailableError",1,0,0,0],["402","LekhaAiUnavailableError",1,0,0,0],["403","LekhaAiUnavailableError",1,0,0,0],["404","LekhaAiUnavailableError",1,0,0,0],["413","LekhaAiUnavailableError",1,0,0,0],["422","LekhaAiUnavailableError",1,0,0,0],["429","LekhaAiUnavailableError",1,0,0,0],["529","LekhaAiUnavailableError",1,0,0,0],["ECONNREFUSED","LekhaAiUnavailableError",1,0,0,0],["ENOTFOUND","LekhaAiUnavailableError",1,0,0,0],["EAI_AGAIN","LekhaAiUnavailableError",1,0,0,0],["UND_ERR_CONNECT_TIMEOUT","LekhaAiUnavailableError",1,0,0,0]]
+  ❌ [LAI-8.4b] ตัวคุมบวก: ระหว่างเรียกมียอดจองอยู่จริง — ได้ -1
+  ❌ [LAI-8.4c] 🔴 ผลไม่แน่ชัด 12 แบบ: ลงยอดจองเป็นยอดใช้ (แถวงาน + ยอดเดือน + ยอดวัน) ไม่นับครั้ง ไม่มียอดจองค้าง — ได้ [[["หมดเวลา","LekhaAiUnavailableError",1,0,0,0],["408","LekhaAiUnavailableError",1,0,0,0],["500","LekhaAiUnavailableError",1,0,0,0],["502","LekhaAiUnavailableError",1,0,0,0],["503","LekhaAiUnavailableError",1,0,0,0],["504","LekhaAiUnavailableError",1,0,0,0],["ECONNRESET","LekhaAiUnavailableError",1,0,0,0],["UND_ERR_SOCKET","LekhaAiUnavailableError",1,0,0,0],["UND_ERR_BODY_TIMEOUT","LekhaAiUnavailableError",1,0,0,0],["ปฏิเสธ","LekhaAiUnavailableError",1,0,0,0],["ตอบว่าง","LekhaAiUnavailableError",1,0,0,0],["ไม่รู้จัก","LekhaAiUnavailableError",1,0,0,0]],1000,12000]
+  ✅ [LAI-8.4d] ล้มก่อนส่ง (สร้างผู้ให้บริการไม่ได้) = คืน
+  ❌ [LAI-8.4e] 🔴 คลาสผู้ให้บริการจริง + เครือข่ายปลอม: โมเดลปฏิเสธ/ตอบว่างแต่บอกยอดใช้ = ยอดจริง · ไม่บอก = ยอดจอง · ตอบปกติ = ยอดจริงไม่ซ้ำ — ได้ [[[0,0],[0,0],[0,0],[0,0]],3945,1000]
+  ❌ [LAI-8.4f] คนสั่งหยุดระหว่างเรียก: ยอดจริงยังลง ยอดจองคืน และครั้งถัดไปของงานนั้นไม่เรียก — ได้ [{"id":"cmydtj0190030a1jm41p71vnx","tenantId":"cmydtizxn002za1jmsc7ie4xx","userId":"qc-lai8-mydtiffe-u","clientMessageId":null,"roomId":null,"messageId":null,"source":"TYPE","jobId":null,"screen":null,"focus":[],"appVersion":null,"platform":null,"fileCount":0,"commandText":"ยอดขายวันนี้เท่าไร","answerText":null,"askOptions":null,"wipedAt":null,"status":"CANCELLED","step":null,"tools":[],"systems":[],"resultKind":"CANCELLED","reason":null,"money":false,"proposalIds":[],"caseId":null,"decision":null,"decidedById":null,"decidedAt":null,"undoneAt":null,"tier":null,"model":null,"escalateReason":null,"rounds":0,"tokensIn":0,"tokensOut":0,"cacheRead":0,"cacheWrite":0,"costMicroUsd":0,"trainingConse
+
+── LAI-8.5 · ยอดจองค้าง (กระบวนการตาย) ──
+  ❌ [LAI-8.5a] ตัวคุมบวก: ยอดจองที่ยังไม่หมดอายุกันที่ไว้ และยังเป็นยอดจอง — ได้ 
+  ❌ [LAI-8.5b] 🔴 ตายระหว่างเรียก (ไม่รู้ว่าถูกคิดเงินไหม): เลยอายุ = แถวจองหาย กลายเป็นยอดใช้ของงานและวันนั้น ไม่ใช่ยอดจองถาวร — ได้ [null,null,0]
+  ❌ [LAI-8.5c] อายุยอดจองยาวกว่าเวลาสูงสุดของการเรียกหนึ่งครั้ง — ได้ 
+  ❌ [LAI-8.5d] ผลจริงมาหลังถูกกวาด: แทนยอดประมาณด้วยยอดจริง ไม่บวกซ้ำ และนับครั้ง — ได้ [{"id":"cmydtj0nz0032a1jmjg31l7aa","tenantId":"cmydtj0kb0031a1jmi00vty7d","userId":"qc-lai8-mydtiffe-u","clientMessageId":null,"roomId":null,"messageId":null,"source":"TYPE","jobId":null,"screen":null,"focus":[],"appVersion":null,"platform":null,"fileCount":0,"commandText":"ยอดขายวันนี้เท่าไร","answerText":null,"askOptions":null,"wipedAt":null,"status":"QUEUED","step":null,"tools":[],"systems":[],"resultKind":null,"reason":null,"money":false,"proposalIds":[],"caseId":null,"decision":null,"decidedById":null,"decidedAt":null,"undoneAt":null,"tier":null,"model":null,"escalateReason":null,"rounds":0,"tokensIn":0,"tokensOut":0,"cacheRead":0,"cacheWrite":0,"costMicroUsd":0,"trainingConsent":false,
+
+── LAI-8.6 · ไม่ปนข้ามร้าน · งานใช้ไม่ได้ ──
+  ❌ [LAI-8.6a] ร้านหนึ่งเต็ม อีกร้านยังเรียกได้ ยอดแยกกัน — ได้ [null,null]
+  ❌ [LAI-8.6b] 🔴 งานของร้านอื่น/ไม่บอกงาน/งานจบแล้ว/ถูกล้าง = bad_task ไม่เรียกโมเดล — ได้ [null,null,null,null,null,null,null,null]
+
+── LAI-8.7 · ร้านที่ไม่ได้เปิด ──
+  ❌ [LAI-8.7a] ไม่เปิด = ไม่เรียก ไม่นับ ไม่จอง — ได้ {"refused":"not_allowed"}
+  ✅ [LAI-8.7b] พักหลังได้โมเดล = ไม่จอง ไม่เรียก
+
+── LAI-8.8 · รอบเดือนเวลาไทย · สิ่งที่จอเห็น ──
+  ❌ [LAI-8.8a] เปลี่ยนรอบเที่ยงคืนไทยวันที่ 1 (17:00 UTC) ตามเวลาที่เรียกจริง · งานข้ามเดือนนับ 1 ครั้งในเดือนที่เริ่ม — ได้ [null,null,null]
+  ❌ [LAI-8.8b] ยอดวันแยกตามวันไทย — ได้ [null,null,null]
+  ❌ [LAI-8.8c] จอได้เฉพาะ % ระดับ วันเริ่มรอบใหม่ และวันนี้เต็มหรือยัง ไม่มีตัวเงิน/จำนวนครั้ง/รายคน — ได้ 
+  ❌ [LAI-8.8d] 80% = near · ครบ/เกิน = full 100 · เต็มวันแต่ไม่เต็มเดือน = dayFull — ได้ [null,null,null]
+  ❌ [LAI-8.8e] งานค้างจากเดือนก่อนที่เต็มแล้ว ทำต่อเดือนนี้ได้ และยอดลงเดือนนี้ — ได้ 
+  ❌ [LAI-8.8f] เพดานเริ่มต้น = 1,000 บาท/เดือน · 100 บาท/วัน · ไม่จำกัดจำนวนครั้ง — ได้ 
+
+── LAI-8.14 · เพดานต่อวัน ──
+  ❌ [LAI-8.14a] 🔴 ค่าเริ่มต้น 100 บาท/วัน (ประตูจริง): เต็มวัน = cap_day ไม่เรียก · เวลาเปิดใหม่ = เที่ยงคืนไทยถัดไป · ข้อความต่างจากเต็มเดือน — ได้ [null,null]
+  ❌ [LAI-8.14b] งานเดิมที่ติดเพดานเมื่อวาน พรุ่งนี้ทำต่อได้ — ได้ [null,null]
+  ❌ [LAI-8.14c] เต็มทั้งวันและเดือน = บอกเดือน (พรุ่งนี้ก็ยังใช้ไม่ได้) — ได้ 
+  ❌ [LAI-8.14d] แข่งกันจองที่สุดท้ายของวัน 5 = ผ่านหนึ่ง — ได้ [5,["ok","ok","ok","ok","ok"]]
+
+── LAI-8.9 · ยอดจอง/ยอดจริง ──
+  ❌ [LAI-8.9a] ยอดแย่ที่สุด ≥ 2 token ต่ออักษรไทยทุกตัว (ระบบ+คำสั่ง+เครื่องมือ) + คำตอบเต็มเพดาน — ได้ 
+  ❌ [LAI-8.9b] รูปคิดต่อใบ ไม่ใช่ตามขนาดไฟล์ · ไฟล์ PDF คิดไม่เกินหน้าต่างของโมเดล — ได้ [null]
+  ❌ [LAI-8.9c] ความยาวคำตอบที่ส่งจริง = ค่าที่ใช้คิดยอดจอง (ค่าเพี้ยนไม่หลุดไป) — ได้ [null,300,null,-5,1000000000]
+  ❌ [LAI-8.9d] ผู้ให้บริการไม่บอกยอดใช้ = คิดเท่ายอดจอง ไม่ใช่ฟรี — ได้ 0
+  ❌ [LAI-8.9e] ใช้จริงมากกว่าที่จอง = ลงยอดจริงเต็ม — ได้ 0
+
+── LAI-8.10 · ฐานล้ม ──
+  ❌ [LAI-8.10a] 🔴 จองไม่ได้เพราะฐานล้ม = ไม่เรียกโมเดล (unreadable) ไม่มีเนื้อ error ดิบ — ได้ [null,null,1]
+  ❌ [LAI-8.10b] จดยอดจริงล้มครั้งแรก = ลองซ้ำ ยอดลงครั้งเดียว คำตอบไม่หาย — ได้ [0,null,{"id":"cmydtj960004ia1jmzwjoku1p","tenantId":"cmydtj92d004ha1jm0o9al1i8","userId":"qc-lai8-mydtiffe-u","clientMessageId":null,"roomId":null,"messageId":null,"source":"TYPE","jobId":null,"screen":null,"focus":[],"appVersion":null,"platform":null,"fileCount":0,"commandText":"ยอดขายวันนี้เท่าไร","answerText":null,"askOptions":null,"wipedAt":null,"status":"QUEUED","step":null,"tools":[],"systems":[],"resultKind":null,"reason":null,"money":false,"proposalIds":[],"caseId":null,"decision":null,"decidedById":null,"decidedAt":null,"undoneAt":null,"tier":null,"model":null,"escalateReason":null,"rounds":0,"tokensIn":0,"tokensOut":0,"cacheRead":0,"cacheWrite":0,"costMicroUsd":0,"trainingConsent"
+  ❌ [LAI-8.10c] จดยอดจริงไม่ได้เลย = ยอดจองยังกันที่ไว้จนหมดอายุ + มีบันทึกเหตุการณ์ · คำตอบไม่หาย — ได้ [null,0]
+
+── LAI-8.11 · โครงสร้าง ──
+  ❌ [LAI-8.11a] 🔴 จุดเรียกผู้ให้บริการใต้ lekha/ มีจุดเดียว อยู่ใน model-gate.ts และอยู่หลังการจอง — ได้ [["model-gate.ts:103"],["model-gate.ts:103 เรียกก่อนจอง"]]
+  ✅ [LAI-8.11b] ตัวคุมบวก: ตัวสแกนจับได้ครบ
+  ✅ [LAI-8.11c] ของเดิมไม่ถูกแก้: ทางข้ามเพดานของห้องเลขาเดิมยังอยู่ที่เดิม และไม่เกี่ยวกับ lekha/
+
+── LAI-8.12 · แถวจองไม่โผล่ที่ใด ──
+  ❌ [LAI-8.12a] ระหว่างจอง: ประวัติ/งานร้าน/ลบข้อความ ไม่เห็นและไม่แตะแถวจอง · แถวจองไม่มีข้อความ ไม่ยินยอมฝึก — ได้ [0,1,[],0]
+  ❌ [LAI-8.12b] ยอดจองแยกจากยอดจริง ไม่นับเป็นครั้ง — ได้ 
+  ❌ [LAI-8.12c] คืนแล้วแถวหาย ไม่มียอด — ได้ 
+  ❌ [LAI-8.12d] สมุดรายวัน: 1 แถวต่อวัน ไม่มีข้อความ ไม่ยินยอมฝึก ไม่โผล่ในประวัติ — ได้ []
+  ✅ [LAI-8.13] ไม่มีการเรียกเครือข่ายเลย
+
+===== QC Lekha AI W08 เพดานค่าโมเดล =====
+ผ่าน 6/57
+JSON_SUMMARY {"total":57,"passed":6,"findings":["LAI-8.0","LAI-8.1a","LAI-8.1b","LAI-8.1c","LAI-8.1d","LAI-8.1e","LAI-8.1f","LAI-8.2a","LAI-8.2b","LAI-8.2d","LAI-8.2e","LAI-8.2f","LAI-8.2g","LAI-8.3a","LAI-8.3b","LAI-8.3c","LAI-8.4a","LAI-8.4b","LAI-8.4c","LAI-8.4e","LAI-8.4f","LAI-8.5a","LAI-8.5b","LAI-8.5c","LAI-8.5d","LAI-8.6a","LAI-8.6b","LAI-8.7a","LAI-8.8a","LAI-8.8b","LAI-8.8c","LAI-8.8d","LAI-8.8e","LAI-8.8f","LAI-8.14a","LAI-8.14b","LAI-8.14c","LAI-8.14d","LAI-8.9a","LAI-8.9b","LAI-8.9c","LAI-8.9d","LAI-8.9e","LAI-8.10a","LAI-8.10b","LAI-8.10c","LAI-8.11a","LAI-8.12a","LAI-8.12b","LAI-8.12c","LAI-8.12d"]}
+studio-run: จบ · ทาง=studio โหมด=qc รหัสออก=1 · คำสั่ง=41วิ เตรียม=4วิ รวม=1528วิ · หน่วยความจำสูงสุด=765MB (รวมแคชไฟล์ 1357MB) · โหลด 1.48→1.72
+rc=1
