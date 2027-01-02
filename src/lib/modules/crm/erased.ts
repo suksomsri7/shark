@@ -27,3 +27,9 @@ export async function erasedContactIds(tenantId: string, ids: readonly (string |
 export async function isErasedContact(tenantId: string, id: string | null | undefined, db: Db = prisma): Promise<boolean> {
   return !!id && (await erasedContactIds(tenantId, [id], db)).has(id);
 }
+
+/** เวลาที่ผู้ติดต่อคนนี้ถูกลบข้อมูล · ยังไม่ถูกลบ = null (ผู้เรียกตรวจการมองเห็นแล้ว) */
+export async function contactErasedAt(tenantId: string, contactId: string): Promise<Date | null> {
+  if (!tenantId || !contactId) return null;
+  return (await prisma.auditLog.findFirst({ where: { tenantId, action: CRM_ERASE_AUDIT_ACTION, targetId: contactId }, select: { createdAt: true }, orderBy: { createdAt: "asc" } }))?.createdAt ?? null;
+}

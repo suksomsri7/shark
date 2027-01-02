@@ -2,7 +2,7 @@
 
 <!-- Generated from the operation registry (src/lib/modules/crm/api/registry.ts) by `pnpm exec tsx scripts/gen-crm-api-docs.mts`. Do not edit by hand: fitness F13.11 fails when this file and the generator disagree. -->
 
-Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 141 operations (62 read, 60 write, 19 danger) + 16 customer-portal operations · 98 AI tools.
+Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 144 operations (63 read, 61 write, 20 danger) + 16 customer-portal operations · 98 AI tools.
 
 ## Conventions
 
@@ -105,14 +105,14 @@ Query:
 
 | Operation | Method and path | Kind | Scope | Summary |
 | --- | --- | --- | --- | --- |
-| `contacts.list` | `GET /contacts` | read | `crm.contact.read` | List the contacts this key can see, newest first, with filters and cursor paging. archivedOnly=true lists only archived contacts. |
+| `contacts.list` | `GET /contacts` | read | `crm.contact.read` | List the contacts this key can see, newest first, with filters and cursor paging. archivedOnly=true lists only archived contacts. awaitingErase = true marks a contact whose personal data is waiting to be erased. |
 | `contacts.search` | `GET /contacts/search` | read | `crm.contact.read` | Find contacts by name, phone or e-mail (up to 20 matches). |
 | `contacts.brief` | `GET /contacts/brief` | read | `crm.contact.read` | Short cards (no phone or e-mail) for up to 50 contact ids, comma separated. |
 | `contacts.duplicates.list` | `GET /contacts/duplicates` | read | `crm.contact.merge` | Pairs of contacts that look like the same person (same phone, e-mail or name). |
 | `contacts.import.start` | `POST /contacts/import` | write | `crm.contact.import` | Import up to 5,000 contact rows: rows are objects of column -> text, mapping says which column feeds which field. |
 | `contacts.export` | `POST /contacts/export` | **danger** | `crm.contact.export` | Export the contacts this key can see as CSV text (formula cells neutralised). Needs confirm: true and a reason. |
 | `contacts.byParty` | `GET /contacts/by-party/{partyId}` | read | `crm.contact.read` | The contact card linked to a shared customer identity (Party id), or null when this key cannot see one. |
-| `contacts.get` | `GET /contacts/{id}` | read | `crm.contact.read` | One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). |
+| `contacts.get` | `GET /contacts/{id}` | read | `crm.contact.read` | One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). erasure is the open erase request (null when none), erased/erasedAt say the personal data is already gone, and erasePreview is what asking now would mean (only for callers who may ask). |
 | `contacts.create` | `POST /contacts` | write | `crm.contact.create` | Create a contact (lead). A matching phone or e-mail returns the existing contact with created: false unless force is true. A match the caller cannot see is refused (409 duplicate) without any detail of it, even with force. |
 | `contacts.update` | `PATCH /contacts/{id}` | write | `crm.contact.update` | Change a contact's details or custom fields. moveOpenDeals also moves the open deals when the main company changes. |
 | `contacts.setLeadStatus` | `PUT /contacts/{id}/lead-status` | write | `crm.contact.update` | Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). With expected (the status you last read) a contact changed by someone else answers 409 state_conflict with the current status in hint, and nothing is saved. |
@@ -126,10 +126,13 @@ Query:
 | `scoring.explain` | `GET /contacts/{id}/score` | read | `crm.contact.read` | Why this contact has the score it has: the current score, the band (HOT, WARM, COLD) and the latest points that still count, each with its Thai reason, the rule behind it and when it expires. A contact this key cannot see answers 404. |
 | `contacts.restore` | `POST /contacts/{id}/restore` | **danger** | `crm.contact.delete` | Bring an archived contact back to the lists. Needs confirm: true and a reason. |
 | `contacts.consents.set` | `PUT /contacts/{id}/consents` | write | `crm.contact.update` | Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). With expected (granted and at of this channel as last read in contacts.get) a newer record answers 409 state_conflict and nothing is saved. Always send at exactly as read, null included: without it only granted is compared, so an old request can still pass. |
+| `contacts.privacy.eraseRequest` | `POST /contacts/{id}/privacy/erase-request` | **danger** | `crm.contact.delete` | Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it. |
+| `contacts.privacy.eraseCancel` | `POST /contacts/{id}/privacy/erase-cancel` | write | `crm.contact.delete` | Cancel an open erase request and keep the contact's data. Works until the data is really erased, even after cancelUntil. No open request, or data already erased, answers 409 state_conflict. People only: API keys answer 403. The reason is kept as evidence; do not put the customer's name or phone in it. |
+| `contacts.privacy.eraseList` | `GET /contacts/privacy/erase-requests` | read | `crm.contact.delete` | Open erase requests of the contacts the caller can see, the next to be erased first. state: WAITING, ERASING or FAILED; overdue means the due day passed more than 48 hours ago. The typed reason is never returned. |
 
 #### `GET /contacts` — contacts.list
 
-List the contacts this key can see, newest first, with filters and cursor paging. archivedOnly=true lists only archived contacts. (รายชื่อผู้ติดต่อ)
+List the contacts this key can see, newest first, with filters and cursor paging. archivedOnly=true lists only archived contacts. awaitingErase = true marks a contact whose personal data is waiting to be erased. (รายชื่อผู้ติดต่อ)
 
 Query:
 
@@ -214,7 +217,7 @@ The contact card linked to a shared customer identity (Party id), or null when t
 
 #### `GET /contacts/{id}` — contacts.get
 
-One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). (ผู้ติดต่อ 360) AI tool: `crm_contact_360`.
+One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). erasure is the open erase request (null when none), erased/erasedAt say the personal data is already gone, and erasePreview is what asking now would mean (only for callers who may ask). (ผู้ติดต่อ 360) AI tool: `crm_contact_360`.
 
 #### `POST /contacts` — contacts.create
 
@@ -383,6 +386,39 @@ Body:
 | `channel` | string | yes | max 40 chars, min 1 |
 | `granted` | boolean | yes |  |
 | `expected` | object |  |  |
+
+#### `POST /contacts/{id}/privacy/erase-request` — contacts.privacy.eraseRequest
+
+Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it. (ขอลบข้อมูลส่วนบุคคลของลูกค้า)
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `reason` | string | yes | max 500 chars, min 5 |
+| `confirm` | boolean `true` | yes | checked before the schema |
+
+#### `POST /contacts/{id}/privacy/erase-cancel` — contacts.privacy.eraseCancel
+
+Cancel an open erase request and keep the contact's data. Works until the data is really erased, even after cancelUntil. No open request, or data already erased, answers 409 state_conflict. People only: API keys answer 403. The reason is kept as evidence; do not put the customer's name or phone in it. (ยกเลิกการลบข้อมูลส่วนบุคคลของลูกค้า)
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `reason` | string | yes | max 500 chars, min 5 |
+
+#### `GET /contacts/privacy/erase-requests` — contacts.privacy.eraseList
+
+Open erase requests of the contacts the caller can see, the next to be erased first. state: WAITING, ERASING or FAILED; overdue means the due day passed more than 48 hours ago. The typed reason is never returned. (รายการรอลบข้อมูลส่วนบุคคล)
+
+Query:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `take` | integer |  | <= 100 |
+| `cursor` | string |  | max 200 chars, min 1 |
+| `contactId` | string |  | max 64 chars, min 1 |
 
 ### Companies
 

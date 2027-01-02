@@ -72,6 +72,10 @@ export const CRM_APP_ACCESS: AppAccessTable = {
     "companies.contacts.remove": { input: "", web: "lib/modules/crm/companies-actions.ts:184 removeContactAction" },
     "companies.archive": { input: "reason", web: "lib/modules/crm/companies-actions.ts:122 archiveCompanyAction" },
     "companies.restore": { input: "reason", web: "lib/modules/crm/companies-actions.ts:239 restoreCompanyAction" },
+    // ── ใบ ง-E3: เว็บมีแต่ปุ่มขอลบ (ใบ ง-E4) — ยกเลิก/รายการใช้คีย์เดียวกัน (มติเจ้าของ 1 ม.ค.: ยกเลิกได้จากแอป) ──
+    "contacts.privacy.eraseRequest": { input: "reason", web: "lib/modules/crm/privacy-actions.ts:47 eraseContactAction" },
+    "contacts.privacy.eraseCancel": { input: "reason", web: "lib/modules/crm/privacy-actions.ts:47 eraseContactAction" },
+    "contacts.privacy.eraseList": { input: "contactId cursor take", web: "lib/modules/crm/privacy-actions.ts:47 eraseContactAction", filter: asAllowed },
   },
   closed: {
     "records.export": "เว็บไม่มีปุ่มนี้ · op ตรวจแค่ crm.record.read (REST กันด้วยคีย์ผู้ดูแล)",

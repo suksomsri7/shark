@@ -5,10 +5,10 @@
 
 ## สรุป
 
-- คำสั่งทั้งหมด **141**
+- คำสั่งทั้งหมด **144**
 - เปิดเป็นเครื่องมือของตัวเอง **98** — อ่าน 47 · เขียน (ข้อเสนอ) 45 · ยืนยันสองชั้น 6
 - ใช้ผ่านเครื่องมืออื่น **0**
-- ไม่เปิด (มีเหตุผล) **43** — test 1 · dup_search 5 · people_export 2 · danger_rule 12 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3
+- ไม่เปิด (มีเหตุผล) **46** — test 1 · dup_search 5 · people_export 2 · danger_rule 12 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3 · await_base 3
 - ยังไม่ตัดสิน **0**
 - สกิล: `crm` 35 · `crm_records` 15 · `crm_work` 25 · `crm_sales` 12 · `crm_automation` 14
 - op ไดนามิกต่อวัตถุ (`/objects/<key>/records…` ใน OpenAPI ของร้าน · id `<op>.<key>`) = op ต้นแบบ 6 ตัวข้างล่าง (`records.list` `records.export` `records.get` `records.create` `records.update` `records.archive`) ตัวเดียวกัน — สถานะตามต้นแบบ: `records.list` crm_records_query · `records.export` ไม่เปิด (people_export) · `records.get` crm_record_get · `records.create` crm_create_record · `records.update` crm_update_record · `records.archive` crm_archive_record · เครื่องมือรับ `objectKey` จึงใช้ได้กับวัตถุใหม่ทันที
@@ -27,6 +27,7 @@
 - `portal_access` — ถอนสิทธิ์เข้าพอร์ทัลของลูกค้า (สิทธิ์เข้าระบบ) — คนทำเองบนจอ/ผ่าน REST
 - `settings_blob` — ตั้งค่ารวมของระบบ CRM ในก้อนเดียว (รุ่นหน้าจอ · ระยะเก็บข้อมูล · ช่วงคะแนน ฯลฯ) — ตั้งบนหน้าตั้งค่า
 - `danger_rule` — กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล)
+- `await_base` — ตัดสินแล้วว่าเปิดเป็นข้อเสนอให้คนยืนยัน (CONTRACT ข้อ 3 · มติเจ้าของ 1 ม.ค.) — รอห้องฐานลงชื่อเครื่องมือในสกิลและชนิดการยืนยัน (ledger/native-plan/crm/briefs/D-E3-mcp-tools.patch) · ระหว่างนี้คนทำเองในแอป
 - `access` — ทีมขายกำหนดว่าใครเห็นข้อมูลของใคร (การมองเห็น) — เจ้าของร้านจัดเองบนจอ เลขาไม่แตะการควบคุมสิทธิ์
 
 ## ตาราง
@@ -174,3 +175,6 @@
 | `contacts.consents.set` | PUT `/contacts/{id}/consents` | write | `crm_set_contact_consent` (crm_records) · ยืนยันสองชั้น |
 | `companies.restore` | POST `/companies/{id}/restore` | danger | ไม่เปิด · `danger_rule` |
 | `companies.setParent` | PUT `/companies/{id}/parent` | write | `crm_set_company_parent` (crm_records) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `contacts.privacy.eraseRequest` | POST `/contacts/{id}/privacy/erase-request` | danger | ไม่เปิด · `await_base` |
+| `contacts.privacy.eraseCancel` | POST `/contacts/{id}/privacy/erase-cancel` | write | ไม่เปิด · `await_base` |
+| `contacts.privacy.eraseList` | GET `/contacts/privacy/erase-requests` | read | ไม่เปิด · `await_base` |

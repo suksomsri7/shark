@@ -23,6 +23,7 @@ export const CRM_NOT_EXPOSED_REASON_TH = {
   portal_access: "ถอนสิทธิ์เข้าพอร์ทัลของลูกค้า (สิทธิ์เข้าระบบ) — คนทำเองบนจอ/ผ่าน REST",
   settings_blob: "ตั้งค่ารวมของระบบ CRM ในก้อนเดียว (รุ่นหน้าจอ · ระยะเก็บข้อมูล · ช่วงคะแนน ฯลฯ) — ตั้งบนหน้าตั้งค่า",
   danger_rule: "กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล)",
+  await_base: "ตัดสินแล้วว่าเปิดเป็นข้อเสนอให้คนยืนยัน (CONTRACT ข้อ 3 · มติเจ้าของ 1 ม.ค.) — รอห้องฐานลงชื่อเครื่องมือในสกิลและชนิดการยืนยัน (ledger/native-plan/crm/briefs/D-E3-mcp-tools.patch) · ระหว่างนี้คนทำเองในแอป",
   access: "ทีมขายกำหนดว่าใครเห็นข้อมูลของใคร (การมองเห็น) — เจ้าของร้านจัดเองบนจอ เลขาไม่แตะการควบคุมสิทธิ์",
 } as const;
 export type CrmNotExposedReason = keyof typeof CRM_NOT_EXPOSED_REASON_TH;
@@ -71,6 +72,9 @@ export const CRM_OPS_NOT_EXPOSED: Readonly<Record<string, CrmNotExposedReason>> 
   "deals.reopen": "danger_rule",
   "contacts.restore": "danger_rule",
   "companies.restore": "danger_rule",
+  "contacts.privacy.eraseRequest": "await_base",
+  "contacts.privacy.eraseCancel": "await_base",
+  "contacts.privacy.eraseList": "await_base",
 };
 
 export const CRM_OPS_VIA_TOOL: Readonly<Record<string, string>> = {};

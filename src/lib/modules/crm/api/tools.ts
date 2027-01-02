@@ -47,6 +47,7 @@ const ASSISTANT_READ_SCOPES = [
   "crm.contact.read", "crm.company.read", "crm.deal.read", "crm.activity.read", "crm.record.read", "crm.report.view", "crm.email.read", "crm.commission.view",
   "crm.contact.merge", "crm.company.merge", "crm.quota.manage", "crm.commission.approve", "crm.sequence.manage", "crm.assignment.manage",
   "crm.score.manage", "crm.tracking.manage", "crm.automation.manage", "crm.portal.manage",
+  "crm.contact.delete", // ใบ ง-E3 ▸ op อ่าน `contacts.privacy.eraseList` ใช้คีย์ลบ — ผู้ช่วยยังรันเองได้เฉพาะ op อ่าน (ขอ/ยกเลิก = ข้อเสนอ) ◂
   "crm.activity.create", // native C2a ▸ op อ่าน `activities.calls.prompt` ใช้คีย์ของแผ่นบันทึกสาย — ผู้ช่วยยังรันเองได้เฉพาะ op อ่าน ◂
 ] as const;
 
@@ -426,6 +427,9 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
       shown.push("expected");
     }
   }
+  // ใบ ง-E3 ▸ คนยืนยันต้องรู้ว่ายังไม่ลบทันที และเรื่องสมาชิกขึ้นกับสิทธิ์ของคนยืนยันเอง ◂
+  if (p.op.id === "contacts.privacy.eraseRequest") parts.push("ยังไม่ลบทันที รอ 7 วันนับจากวันที่ยืนยัน ระหว่างนั้นยกเลิกได้", "ครบกำหนดแล้วลบถาวร กู้คืนไม่ได้", "ถ้าเป็นสมาชิกด้วย ข้อมูลสมาชิกถูกลบตามเฉพาะเมื่อผู้ยืนยันมีสิทธิ์ลบข้อมูลสมาชิก");
+  if (p.op.id === "contacts.privacy.eraseCancel") parts.push("ข้อมูลของลูกค้าจะไม่ถูกลบ");
   if (p.op.id === "contacts.setLeadStatus" && typeof b.expected === "string") {
     parts.push(`เปลี่ยนเฉพาะเมื่อสถานะยังเป็น "${LEAD_STATUS_LABEL[b.expected as keyof typeof LEAD_STATUS_LABEL] ?? b.expected}"`); // native C2b ◂
     shown.push("expected");
@@ -673,6 +677,7 @@ export async function dispatchCrmKind(ctx: CrmToolCtx, kind: string, rawPayload:
     });
     const d = op.kind !== "read" && isRecord(env.data) ? env.data : {};
     if (op.id === "companies.create" && d.created === false && d.companyId === null) return "ยังไม่ได้เพิ่มบริษัท — มีบริษัทชื่อหรือโดเมนอีเมลคล้ายกันอยู่แล้ว ตรวจในรายชื่อบริษัทก่อน แล้วสั่งเพิ่มอีกครั้งถ้าเป็นคนละบริษัท"; // native C2b ◂
+    if (op.id === "contacts.privacy.eraseRequest" && d.already === true) return "ลูกค้าคนนี้มีคำขอลบข้อมูลรออยู่แล้ว จึงใช้คำขอเดิม วันลบเดิม"; // ใบ ง-E3 ◂
     const title = isRecord(d.deal) && typeof d.deal.title === "string" ? d.deal.title : isRecord(d.contact) && typeof d.contact.name === "string" ? d.contact.name : null;
     if (!title && NAMED_TARGET_OPS.has(op.id)) {
       // บันทึกไปแล้ว ⇒ อ่านชื่อไม่สำเร็จ (หรือคนกดมองไม่เห็นแล้ว) ห้ามทำให้ผลเป็นล้มเหลว

@@ -33,6 +33,7 @@ async function doorOf(actor: ApiActor): Promise<(opId: string) => boolean> {
 
 export async function contactCan(actor: ApiActor, memberLinked: boolean) {
   const [door, r] = [await doorOf(actor), contactRights(crmActorOf(actor))];
+  const erase = r.archive && actor.kind !== "apikey" && !!actor.userId; // คีย์ API ขอ/ยกเลิกการลบไม่ได้ (erase-wait.ts#needPerson)
   return {
     update: door("contacts.update") && r.update, // ทุกช่องยกเว้น `companyId` (มีธงของตัวเอง)
     linkCompany: door("contacts.update") && r.linkCompany,
@@ -40,6 +41,8 @@ export async function contactCan(actor: ApiActor, memberLinked: boolean) {
     setConsents: door("contacts.consents.set") && (await mayConsent(crmActorOf(actor), memberLinked, actor.kind === "apikey")),
     archive: door("contacts.archive") && r.archive,
     restore: door("contacts.restore") && r.archive,
+    eraseRequest: door("contacts.privacy.eraseRequest") && erase,
+    eraseCancel: door("contacts.privacy.eraseCancel") && erase,
     setOwner: door("contacts.assign") && r.update,
   };
 }

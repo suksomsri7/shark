@@ -3,8 +3,9 @@
 //   requestContactErase  คนขอลบ → แถวคำขอ + หลักฐาน + แจ้งเจ้าของร้าน/ผู้ดูแล · ขอซ้ำ = คำขอเดิม วันเดิม
 //   cancelContactErase   ยกเลิกได้จนกว่าจะลบจริง (แม้เลยกำหนด) · ลบไปแล้ว = บอกตรง ๆ
 //   listEraseRequests    คำขอที่ยังไม่จบ เฉพาะคนที่ผู้ดูมองเห็น
+//   openEraseRequestOf · erasePreviewOf  สถานะ/ผลของผู้ติดต่อคนเดียว ให้ op อ่านผู้ติดต่อ (ผู้เรียกตรวจการมองเห็นแล้ว)
 //   runDueErasures       ตัวลบเมื่อครบกำหนด — ขี่งานรายวัน `crm.retention.leads` (`privacy.ts#retentionLeads`)
-// การลบทันที (`privacy.eraseContact`) ยังเป็นทางของสมาชิกที่ถูกลบ/อายุเก็บ/ปุ่มเว็บ และปิดคำขอที่ค้างให้เองใน tx เดียวกัน
+// การลบทันที (`privacy.eraseContact`) ยังเป็นทางของสมาชิกที่ถูกลบ/อายุเก็บ และปิดคำขอที่ค้างให้เองใน tx เดียวกัน (ปุ่มเว็บขอลบผ่านที่นี่แล้ว — ใบ ง-E4)
 //
 // แถวคำขอ = `CrmImportJob` kind CONTACT_ERASE: status QUEUED (รอ) · RUNNING (กำลังลบ) · DONE · CANCELLED · FAILED ·
 //   options { contactId, dueAt, reason, source, memberAllowed, memberCustomerIds, via } · result { attempts, closedBy, cancelledById, cancelledAt }
@@ -33,7 +34,9 @@ import {
   PRIVACY_REASON_MIN,
   PrivacyError,
   type DueErasureSummary,
+  type ErasePreview,
   type EraseRequestDto,
+  type EraseRequestInfo,
   type EraseRequestListItem,
 } from "./privacy-shared";
 import { contactWhere, visibleContactSql } from "./where";
@@ -46,6 +49,8 @@ const LEASE_MS = 15 * 60_000;
 const RUN_MAX = 200;
 /** ขัดข้องชั่วคราว: ลองได้กี่รอบ (วันละรอบ) ก่อนเป็น FAILED ถาวร */
 const TRIES_MAX = 3;
+/** รอการรายงานถึงทีมงาน (OpsEvent + อีเมล) ได้นานเท่านี้ — ผู้ให้บริการอีเมลค้างต้องไม่กินเวลาของการลบ · งานที่ค้างเดินต่อเบื้องหลัง */
+const REPORT_WAIT_MS = 3_000;
 const NOT_FOUND_MSG = "ไม่พบผู้ติดต่อนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่นอกทีมของคุณ) — รีเฟรชหน้าแล้วลองใหม่";
 const API_MSG = "การขอลบและยกเลิกการลบข้อมูลส่วนบุคคลต้องทำโดยพนักงานที่เข้าสู่ระบบ (คีย์ API ไม่มีตัวตนของผู้ขอ)";
 
@@ -55,6 +60,12 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x) : []);
 const tsSql = (d: Date) => Prisma.sql`(${d.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
 const openStatuses = (): string[] => [...ERASE_OPEN_STATUSES];
+/** รอ `p` ไม่เกิน `ms` แล้วไปต่อ (ไม่โยน · ไม่ยกเลิก `p`) */
+async function waitAtMost(p: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([p.catch(() => undefined), new Promise((done) => { timer = setTimeout(done, ms); })]);
+  clearTimeout(timer);
+}
 
 // ───────────────────────── ด่าน ─────────────────────────
 
@@ -93,7 +104,8 @@ async function mayEraseMember(actor: MemberActor): Promise<boolean> {
 const lockContact = (tx: Tx, scope: { tenantId: string; systemId: string }, id: string) =>
   tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${id} AND "tenantId" = ${scope.tenantId} AND "systemId" = ${scope.systemId} FOR UPDATE`;
 
-type JobRow = { id: string; status: string; options: unknown; createdAt: Date };
+type JobRow = { id: string; status: string; options: unknown; createdAt: Date; createdById: string | null };
+const JOB_SELECT = { id: true, status: true, options: true, createdAt: true, createdById: true } as const;
 /** คำขอที่ยังไม่จบของคนนี้ (ผู้เรียกถือล็อกแถวผู้ติดต่อ) — ล็อกแถวคำขอด้วย */
 async function openRequestInTx(tx: Tx, scope: { tenantId: string; systemId: string }, contactId: string): Promise<JobRow | null> {
   const ids = await tx.$queryRaw<{ id: string }[]>`
@@ -102,7 +114,26 @@ async function openRequestInTx(tx: Tx, scope: { tenantId: string; systemId: stri
        AND "status" = ANY(${openStatuses()}::text[]) AND "options"->>'contactId' = ${contactId}
      ORDER BY "id" FOR UPDATE`;
   if (ids.length === 0) return null;
-  return tx.crmImportJob.findFirst({ where: { id: ids[0]!.id }, select: { id: true, status: true, options: true, createdAt: true } });
+  return tx.crmImportJob.findFirst({ where: { id: ids[0]!.id }, select: JOB_SELECT });
+}
+
+/** ชื่อผู้ขอที่แสดงได้ (ชื่อที่เป็นอีเมล = ปิด · กติกาเดียวกับชื่อพนักงานทุกที่) */
+async function requesterNames(rows: readonly { createdById: string | null }[]): Promise<Map<string, string | null>> {
+  const ids = [...new Set(rows.map((r) => r.createdById).filter((x): x is string => !!x))];
+  if (ids.length === 0) return new Map();
+  return new Map((await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((u) => [u.id, u.name ? shownStaffName(u.name) : null]));
+}
+const withRequester = (job: JobRow, now: Date, names: ReadonlyMap<string, string | null>): EraseRequestInfo => ({
+  ...dtoOf(job, now),
+  requestedById: job.createdById,
+  requestedByName: job.createdById ? (names.get(job.createdById) ?? null) : null,
+});
+
+/** สมาชิกที่ผูกกับผู้ติดต่อคนนี้และทุกคนที่ถูกรวมเข้ามา (ขอบเขตเดียวกับการลบ) */
+async function linkedMembersOf(db: Tx, scope: { tenantId: string; systemId: string }, contactId: string): Promise<string[]> {
+  const ids = [contactId, ...(await mergedChain(db, scope, contactId)).ids];
+  const rows = await db.crmContact.findMany({ where: { id: { in: ids }, ...scope }, select: { memberCustomerId: true } });
+  return [...new Set(rows.map((p) => p.memberCustomerId).filter((x): x is string => !!x))];
 }
 
 function dtoOf(job: JobRow, now: Date): EraseRequestDto {
@@ -127,7 +158,7 @@ function dtoOf(job: JobRow, now: Date): EraseRequestDto {
 export type RequestEraseInput = { contactId: string; confirm?: boolean | null; reason?: string | null; /** ทางที่ขอ เช่น "APP" (เก็บเป็นหลักฐาน) */ via?: string | null };
 
 /** ขอลบ — ยังไม่แตะข้อมูลใดของผู้ติดต่อ/สมาชิก */
-export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, input: RequestEraseInput, deps?: PrivacyDeps | null): Promise<EraseRequestDto & { already: boolean }> {
+export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, input: RequestEraseInput, deps?: PrivacyDeps | null): Promise<EraseRequestInfo & { already: boolean }> {
   const reason = confirmedEraseReason(input?.confirm, input?.reason);
   const e = await enter(ctx, actor, input?.contactId);
   const userId = needPerson(e.actor);
@@ -135,20 +166,18 @@ export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, i
   const memberAllowed = await mayEraseMember(e.actor);
   const via = str(input?.via).slice(0, 20) || null;
 
-  return prisma.$transaction(async (tx) => {
+  const r = await prisma.$transaction(async (tx) => {
     await lockContact(tx, scope, contactId);
-    const c = await tx.crmContact.findFirst({ where: { id: contactId, ...scope }, select: { mergedIntoId: true, ownerUserId: true, memberCustomerId: true } });
+    const c = await tx.crmContact.findFirst({ where: { id: contactId, ...scope }, select: { mergedIntoId: true, ownerUserId: true } });
     if (!c) throw fail("NOT_FOUND", NOT_FOUND_MSG);
     if (await isErasedContact(scope.tenantId, contactId, tx)) throw fail("CONFLICT", "ผู้ติดต่อนี้ถูกลบข้อมูลส่วนบุคคลไปแล้ว");
     // เวลาหลังได้ล็อก: คนที่รอคิวนานไม่ได้ระยะรอที่สั้นลง
     const now = eraseTestClock(deps) ?? new Date();
     const open = await openRequestInTx(tx, scope, contactId);
-    if (open) return { ...dtoOf(open, now), already: true };
+    if (open) return { job: open, now, already: true };
     if (c.mergedIntoId) throw fail("VALIDATION", "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — ขอลบที่ผู้ติดต่อที่เก็บไว้แทน (ระบบลบข้อมูลของทั้งสองคนพร้อมกัน)");
 
-    const chain = (await mergedChain(tx, scope, contactId)).ids;
-    const merged = chain.length ? await tx.crmContact.findMany({ where: { id: { in: chain }, ...scope }, select: { memberCustomerId: true } }) : [];
-    const memberCustomerIds = [...new Set([c, ...merged].map((p) => p.memberCustomerId).filter((x): x is string => !!x))];
+    const memberCustomerIds = await linkedMembersOf(tx, scope, contactId);
     const dueAt = eraseDueAt(now);
     const job = await tx.crmImportJob.create({
       data: {
@@ -159,7 +188,7 @@ export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, i
         createdAt: now,
         options: { contactId, dueAt: dueAt.toISOString(), reason, source: "REQUEST", memberAllowed, memberCustomerIds, via },
       },
-      select: { id: true, status: true, options: true, createdAt: true },
+      select: JOB_SELECT,
     });
     await tx.auditLog.create({
       data: {
@@ -174,8 +203,9 @@ export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, i
     });
     const d = eraseDays(dueAt);
     await notifyEraseInTx(tx, scope.tenantId, c.ownerUserId, "มีคำขอลบข้อมูลลูกค้า", `ผู้ติดต่อ 1 รายในระบบลูกค้าจะถูกลบข้อมูลส่วนบุคคลถาวรเช้ามืดวันที่ ${formatThaiDateFull(d.eraseOn)} — ยกเลิกคำขอได้ถึงสิ้นวันที่ ${formatThaiDateFull(d.cancelUntil)}`);
-    return { ...dtoOf(job, now), already: false };
+    return { job, now, already: false };
   }, TX_OPTS);
+  return { ...withRequester(r.job, r.now, await requesterNames([r.job])), already: r.already };
 }
 
 // ───────────────────────── ยกเลิก ─────────────────────────
@@ -209,6 +239,22 @@ export async function cancelContactErase(ctx: PrivacyCtx, actor: MemberActor, in
 
 // ───────────────────────── รายการ ─────────────────────────
 
+/** คำขอที่ยังไม่จบของผู้ติดต่อคนเดียว — 🔴 ผู้เรียกตรวจการมองเห็นผู้ติดต่อมาแล้ว และตัดสินเองว่าผู้ดูได้เห็นช่องไหน · ไม่มี = null */
+export async function openEraseRequestOf(scope: { tenantId: string; systemId: string }, contactId: string): Promise<EraseRequestInfo | null> {
+  const [job] = await prisma.$queryRaw<JobRow[]>`
+    SELECT "id", "status", "options", "createdAt", "createdById" FROM "CrmImportJob"
+     WHERE "tenantId" = ${scope.tenantId} AND "systemId" = ${scope.systemId} AND "kind" = ${CONTACT_ERASE_KIND}
+       AND "status" = ANY(${openStatuses()}::text[]) AND "options"->>'contactId' = ${contactId}
+     ORDER BY "id" LIMIT 1`;
+  return job ? withRequester(job, new Date(), await requesterNames([job])) : null;
+}
+
+/** ถ้าคนนี้ขอลบตอนนี้: ยกเลิกได้ถึง · วันลบ · สมาชิกที่ผูกจะถูกลบด้วยไหม — 🔴 ผู้เรียกตรวจการมองเห็นผู้ติดต่อมาแล้ว · ตัวตัดสินชุดเดียวกับตอนขอจริง */
+export async function erasePreviewOf(scope: { tenantId: string; systemId: string }, actor: MemberActor, contactId: string): Promise<ErasePreview> {
+  const memberLinked = (await linkedMembersOf(prisma as unknown as Tx, scope, contactId)).length > 0;
+  return { ...eraseDays(eraseDueAt(new Date())), memberLinked, memberWillErase: memberLinked && (await mayEraseMember(actor)) };
+}
+
 /** คำขอที่ยังไม่จบ (ใกล้ลบก่อน) — เฉพาะผู้ติดต่อที่ผู้ดูมองเห็น · `contactId` = ของคนเดียว · ไม่ส่งเหตุผล (มักมีข้อมูลลูกค้า) */
 export async function listEraseRequests(
   ctx: PrivacyCtx,
@@ -221,7 +267,7 @@ export async function listEraseRequests(
   const only = str(input?.contactId);
   const cursor = str(input?.cursor);
   const due = Prisma.sql`(j."options"->>'dueAt') COLLATE "C"`;
-  const rows = await prisma.$queryRaw<(JobRow & { createdById: string | null; contactName: string })[]>`
+  const rows = await prisma.$queryRaw<(JobRow & { contactName: string })[]>`
     SELECT j."id", j."status", j."options", j."createdAt", j."createdById", c."name" AS "contactName"
       FROM "CrmImportJob" j JOIN "CrmContact" c ON c."id" = j."options"->>'contactId'
      WHERE j."tenantId" = ${scope.tenantId} AND j."systemId" = ${scope.systemId} AND j."kind" = ${CONTACT_ERASE_KIND} AND j."status" = ANY(${openStatuses()}::text[])
@@ -230,12 +276,10 @@ export async function listEraseRequests(
        ${cursor ? Prisma.sql`AND (${due}, j."id") > (SELECT (k."options"->>'dueAt') COLLATE "C", k."id" FROM "CrmImportJob" k WHERE k."id" = ${cursor} AND k."systemId" = ${scope.systemId} AND k."kind" = ${CONTACT_ERASE_KIND})` : Prisma.empty}
      ORDER BY ${due} ASC, j."id" ASC LIMIT ${take + 1}`;
   const page = rows.slice(0, take);
-  const names = new Map(
-    (await prisma.user.findMany({ where: { id: { in: [...new Set(page.map((r) => r.createdById).filter((x): x is string => !!x))] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name ? shownStaffName(u.name) : null]),
-  );
+  const names = await requesterNames(page);
   const now = new Date();
   return {
-    items: page.map((r) => ({ ...dtoOf(r, now), contactName: r.contactName, requestedById: r.createdById, requestedByName: r.createdById ? (names.get(r.createdById) ?? null) : null })),
+    items: page.map((r) => ({ ...withRequester(r, now, names), contactName: r.contactName })),
     nextCursor: rows.length > take ? page[page.length - 1]!.id : null,
   };
 }
@@ -263,7 +307,7 @@ export async function runDueErasures(opts: RunDueOpts = {}): Promise<DueErasureS
   const t0 = Date.now();
   const tried: string[] = [];
   const reported = new Set<string>();
-  await reportOverdue(clock, within, reported).catch(() => undefined); // รายงานไม่ได้ต้องไม่ขวางการลบ
+  await waitAtMost(reportOverdue(clock, within, reported), REPORT_WAIT_MS); // รายงานไม่ได้/อีเมลค้าง ต้องไม่ขวางการลบ
 
   while (tried.length < RUN_MAX) {
     if (stopped()) {
@@ -353,10 +397,10 @@ async function reportOverdue(now: Date, within: Prisma.Sql, reported: Set<string
     byTenant.set(r.tenantId, [...(byTenant.get(r.tenantId) ?? []), r]);
   }
   for (const [tenantId, mine] of byTenant) {
-    await logOps("ERROR", "crm.privacy", `คำขอลบข้อมูลส่วนบุคคล ${mine.length} รายการลบไม่สำเร็จหรือเลยกำหนดเกิน 48 ชั่วโมง — ต้องให้ทีมงานตรวจ`, {
+    await waitAtMost(logOps("ERROR", "crm.privacy", `คำขอลบข้อมูลส่วนบุคคล ${mine.length} รายการลบไม่สำเร็จหรือเลยกำหนดเกิน 48 ชั่วโมง — ต้องให้ทีมงานตรวจ`, {
       tenantId,
       detail: JSON.stringify(mine.slice(0, 20).map((r) => ({ requestId: r.id, contactId: r.contactId, status: r.status }))),
-    });
+    }), REPORT_WAIT_MS);
   }
   return rows.length;
 }

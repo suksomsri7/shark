@@ -49,6 +49,7 @@ import * as companies from "./companies";
 import { bindPortalLineUserIdInTx } from "./contacts";
 import { awaitingEraseIds, eraseHoldMessage, holdContactInTx } from "./erase-hold";
 import { isErasedContact } from "./erased";
+import { contactWhere } from "./where";
 import { thaiDayStartMs } from "./activities-shared";
 import { formatThaiDateTimeFull } from "@/lib/ui/date"; // CRM C5.5-fix7 ▸ RV-3 ◂
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
@@ -1102,6 +1103,8 @@ function appBase(): string {
   return (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");
 }
 
+const CONTACT_HELD_MSG = "ตอนนี้ยังเชิญผู้ติดต่อคนนี้เข้าพอร์ทัลไม่ได้ — ให้ผู้ดูแลผู้ติดต่อคนนี้หรือเจ้าของร้านตรวจสอบก่อน";
+
 /**
  * เชิญผู้ติดต่อเข้าพอร์ทัลของบริษัท — ลิงก์ใช้ครั้งเดียว 7 วัน (เก็บเฉพาะ sha256 ของ token) · เชิญซ้ำ = เปลี่ยน hash + เริ่มนับ 7 วันใหม่
  * ส่งอีเมล "เชิญเข้าพอร์ทัลลูกค้า <ร้าน>" ถึงอีเมลของผู้ติดต่อ (ไม่มีอีเมล/เบอร์ของพนักงาน ไม่มีข้อมูลดีล) · audit `crm.portal.invite`
@@ -1142,7 +1145,11 @@ export async function invite(
     //   ลำดับล็อกของ CRM = บริษัทก่อนผู้ติดต่อ (companies.ts) ⇒ ถือแถวบริษัท (ล็อกเดียวกับที่ FK ของแถวสิทธิ์ต้องใช้) ก่อน
     await tx.$queryRaw`SELECT "id" FROM "CrmCompany" WHERE "id" = ${co.id} AND "tenantId" = ${ctx.tenantId} FOR KEY SHARE`;
     await holdContactInTx(tx, ctx.tenantId, contactId);
-    if ((await awaitingEraseIds(ctx.tenantId, [contactId], tx)).size) throw new PortalError("VALIDATION", eraseHoldMessage("เชิญเข้าพอร์ทัล"));
+    if ((await awaitingEraseIds(ctx.tenantId, [contactId], tx)).size) {
+      // ด่านของคำเชิญดูแค่บริษัท ⇒ คนที่มองไม่เห็นผู้ติดต่อคนนี้ไม่ได้รู้ว่าเขากำลังรอลบ (ใบ ง-E3)
+      const sees = await tx.crmContact.findFirst({ where: { AND: [await contactWhere({ tenantId: ctx.tenantId, systemId: ctx.systemId }, actor, { db: tx }), { id: contactId }] }, select: { id: true } });
+      throw new PortalError("VALIDATION", sees ? eraseHoldMessage("เชิญเข้าพอร์ทัล") : CONTACT_HELD_MSG);
+    }
     // ถูกลบเสร็จระหว่างรอล็อก (อีเมลที่อ่านไว้ก่อนล็อกเป็นของคนที่ลบแล้ว) — ข้อความเดียวกับผู้ติดต่อที่ถูกเก็บ เหมือนเชิญหลังลบ
     if (await isErasedContact(ctx.tenantId, contactId, tx)) throw new PortalError("VALIDATION", CONTACT_CLOSED_MSG);
     // รีวิว RV2-5: "เชิญซ้ำ" = มีสิทธิ์ของ (บริษัท, ผู้ติดต่อ) นี้อยู่แล้ว — เชิญครั้งแรกเข้าบริษัทใหม่ไม่ใช่เหตุให้ออกจากบริษัทอื่น ◂

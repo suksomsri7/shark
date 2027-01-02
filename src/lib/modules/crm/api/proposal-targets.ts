@@ -15,7 +15,7 @@ type Scope = { tenantId: string; systemId: string };
 type Kind = "contact" | "company" | "deal" | "pipeline";
 type Target = { kind: Kind; id: string; label: string };
 
-export const NAMED_TARGET_OPS: ReadonlySet<string> = new Set(["contacts.consents.set", "activities.calls.log", "deals.pipeline.set", "companies.setParent"]);
+export const NAMED_TARGET_OPS: ReadonlySet<string> = new Set(["contacts.consents.set", "contacts.privacy.eraseRequest", "contacts.privacy.eraseCancel", "activities.calls.log", "deals.pipeline.set", "companies.setParent"]);
 
 const NOT_FOUND: Record<Kind, string> = {
   contact: "ไม่พบลูกค้าคนนี้ในระบบ CRM นี้",
@@ -34,6 +34,8 @@ function targetsOf(opId: string, input: Record<string, unknown>, params: Record<
   const add = (kind: Kind, id: unknown, label: string): Target[] => (text(id) ? [{ kind, id: text(id)!, label }] : []);
   switch (opId) {
     case "contacts.consents.set":
+    case "contacts.privacy.eraseRequest":
+    case "contacts.privacy.eraseCancel":
       return add("contact", params.id, "ลูกค้า");
     case "activities.calls.log":
       return [...add("contact", input.contactId, "ลูกค้า"), ...add("deal", input.dealId, "ดีล"), ...add("company", input.companyId, "บริษัท")];

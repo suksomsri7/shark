@@ -39,6 +39,7 @@ import { CRM_RISK } from "./risk-tiers";
 // native C2a ▸ คำสั่งของแอป: จอดีล (เหตุผลที่แพ้ · ช่องที่ขั้นบังคับ · ผู้ดูแลได้ · เปิดดีลใหม่) · บันทึกสาย · ย้ายสายงาน · กู้คืน · ความยินยอม · บริษัทแม่ ◂
 import { NATIVE_DEALS_OPS } from "./ops/native-deals";
 import { NATIVE_RECORDS_OPS } from "./ops/native-records";
+import { CONTACT_PRIVACY_OPS } from "./ops/contact-privacy"; // ใบ ง-E3 ▸ ขอลบ/ยกเลิก/รายการรอลบ ◂
 
 export * from "./op";
 
@@ -78,6 +79,7 @@ export const CRM_OPS: ApiOp[] = withRisk([
   ...AI_COVERAGE_OPS,
   ...NATIVE_DEALS_OPS,
   ...NATIVE_RECORDS_OPS,
+  ...CONTACT_PRIVACY_OPS,
 ], CRM_RISK);
 
 // CRM C2.11 ▸ MINOR 12 (ผู้ตรวจอิสระ 25 ก.ย. 2569) — "POST ที่เป็น kind read" ปลอดภัยเพราะอะไร ◂

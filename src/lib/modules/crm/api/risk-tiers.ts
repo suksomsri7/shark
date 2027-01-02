@@ -70,6 +70,10 @@ export const CRM_RISK: RiskTable = {
     "deals.reopen": { tier: 4, why: "ถอนคอมมิชชันของการชนะครั้งก่อน" },
     "contacts.restore": { tier: 4, why: "ข้อมูลส่วนบุคคลกลับมาใช้งาน" },
     "companies.restore": { tier: 4, why: "กลับเข้ารายการพร้อมเลขภาษีและผู้ติดต่อ" },
+    // ── ใบ ง-E3: ลบข้อมูลส่วนบุคคลแบบรอ 7 วัน ──
+    "contacts.privacy.eraseRequest": { tier: 4, why: "ข้อมูลส่วนบุคคล · ครบ 7 วันแล้วระบบลบถาวรเองโดยไม่ถามอีก", undo: "contacts.privacy.eraseCancel" },
+    "contacts.privacy.eraseCancel": { tier: 4, why: "ข้อมูลส่วนบุคคล · เท่ากับไม่ทำตามคำขอของลูกค้า" },
+    "contacts.privacy.eraseList": { tier: 1, why: "อ่าน · ไม่ส่งเหตุผลที่พิมพ์ไว้" },
     // ── C9: เครื่องมือเขียนที่เหลือ 21 ตัว (ชั้น · เงื่อนไข = ตารางเดียวกัน `ledger/native-plan/crm/RISK-TIERS.md`) ──
     "contacts.import.start": { tier: 4, why: "นำเข้าทั้งชุด ย้อนไม่ได้ · ข้อมูลส่วนบุคคล", many: true },
     "records.create": { tier: 3, why: "เก็บถาวรได้แต่ยังไม่มีคำสั่งกู้คืน (การเก็บเป็นชั้น 4) · ปลุกกฎอัตโนมัติ" },

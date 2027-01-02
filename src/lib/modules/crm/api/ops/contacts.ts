@@ -16,6 +16,7 @@ import { crmActorOf, crmCtxOf, recordedConsentSource } from "../actor";
 import { crmApiError } from "../http-errors";
 import { assertNoTeamFilter, assertOwnerInFilter } from "../filters";
 import { contactCan, seesOthers } from "../viewer-can";
+import { contactErasure, withAwaitingErase } from "../erase-view"; // ใบ ง-E3 ◂
 import { assertAdminKeyForExport, defineCrmOp, type ApiOp } from "../op";
 import { cursor, fieldsBag, flag, idStr, isOn, optId, optText, reason, tags, take, text } from "../schema";
 
@@ -43,7 +44,7 @@ const list = defineCrmOp({
   path: "/contacts",
   kind: "read",
   action: "crm.contact.read",
-  summary: "List the contacts this key can see, newest first, with filters and cursor paging. archivedOnly=true lists only archived contacts.",
+  summary: "List the contacts this key can see, newest first, with filters and cursor paging. archivedOnly=true lists only archived contacts. awaitingErase = true marks a contact whose personal data is waiting to be erased.",
   label: "รายชื่อผู้ติดต่อ",
   input: listQuery,
   test: "C1.10-X6.2",
@@ -52,7 +53,7 @@ const list = defineCrmOp({
       contacts.listContacts(crmCtxOf(actor), crmActorOf(actor), { ...input, includeArchived: isOn(input.includeArchived), archivedOnly: isOn(input.archivedOnly), pageSize: input.take ?? 50 }),
       seesOthers(actor, "CONTACT"),
     ]);
-    return { items: r.items, nextCursor: r.nextCursor, seesOthers: others };
+    return { items: await withAwaitingErase(actor, r.items), nextCursor: r.nextCursor, seesOthers: others };
   },
 });
 
@@ -117,14 +118,14 @@ const get = defineCrmOp({
   path: "/contacts/{id}",
   kind: "read",
   action: "crm.contact.read",
-  summary: "One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged).",
+  summary: "One contact in full: details, owner, company, deals, custom fields, recent timeline and consent. A timeline row with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). erasure is the open erase request (null when none), erased/erasedAt say the personal data is already gone, and erasePreview is what asking now would mean (only for callers who may ask).",
   label: "ผู้ติดต่อ 360",
   tool: { name: "crm_contact_360", hint: "Use after crm_search to read everything about one contact before answering." },
   test: "C1.10-X8.3",
   async handler({ actor, params }) {
     const r = await contacts.getContact360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
     const [marketing, viewerCan] = await Promise.all([consents.latestMarketing(crmCtxOf(actor), crmActorOf(actor), r.contact.id), contactCan(actor, r.consent.memberLinked)]);
-    return { ...r, consent: { ...r.consent, marketing }, viewerCan };
+    return { ...r, consent: { ...r.consent, marketing }, ...(await contactErasure(actor, r.contact.id, viewerCan)), viewerCan };
   },
 });
 
