@@ -16,6 +16,27 @@ export type Landed = { entity: { type: string; id: string }; before: Record<stri
 const UNKNOWN_HEAD = "ลงมือแล้วไม่ทราบผล";
 export const isUnknownNote = (note: string | null | undefined): boolean => typeof note === "string" && note.startsWith(UNKNOWN_HEAD);
 export const UNKNOWN_RESULT_NOTE = `${UNKNOWN_HEAD} — ตรวจที่รายการจริงก่อนสั่งใหม่`;
+
+/** ข้อความที่ระบบเขียนเองขึ้นต้นด้วยคำไทยเสมอ — นอกนั้น = ข้อความดิบของฐาน/บริการ ห้ามแสดง */
+export const isOwnText = (s: string): boolean => /^[\u0e00-\u0e7f]/.test(s);
+export const cutText = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).replace(/[\ud800-\udbff]$/, "")}…` : s);
+/** เหตุที่ล้มเมื่ออ่านย้อนหลัง (กดซ้ำ · คนที่สอง): ข้อความดิบไม่หลุด · เหตุยาวถูกตัด · คำเตือน "ไม่ทราบผล" ไม่ถูกตัด (เซิร์ฟเวอร์เขียน ความยาวจำกัดอยู่แล้ว) */
+export const pastReason = (note: unknown, max = 270): string =>
+  typeof note !== "string" || !isOwnText(note) ? "ทำไม่สำเร็จ ตรวจที่รายการจริงก่อนเสนอใหม่" : isUnknownNote(note) ? note : cutText(note, max);
+/**
+ * ใบ/แผนที่ไม่ได้รออยู่แล้วจบแบบไหน — ข้อความเดียวของแอป เว็บ และทุกทางที่กดซ้ำ · `null` = ยังรออยู่
+ *   `note` = บันทึกผลของใบ (แผน = ข้อความรวมของขั้น เฉพาะตอนล้ม) · EXECUTED ไม่มีบันทึก = จองแล้วคำตอบหาย หรือกำลังทำอยู่
+ */
+export function endedNoteOf(status: string, note: string | null): string | null {
+  if (status === "PENDING") return null;
+  if (status === "REJECTED") return "รายการนี้ถูกตีกลับไปแล้ว ไม่มีอะไรเปลี่ยนในร้าน";
+  if (status === "EXPIRED") return note && isOwnText(note) ? note : EXPIRED_NOTE; // มีบันทึก = ถูกปิดเพราะใบคู่แฝดถูกทำไปแล้ว (immediate.ts) ไม่ใช่เลยเวลา
+  if (status === "RUNNING") return "รายการนี้มีคนยืนยันแล้ว กำลังทำอยู่ — ถ้าค้างนาน ให้ตรวจที่รายการจริงก่อน อย่าเพิ่งสั่งใหม่";
+  if (status === "DONE" || (status === "EXECUTED" && note !== null)) return "รายการนี้ถูกดำเนินการไปแล้ว — มีคนยืนยันและทำไปแล้ว";
+  if (status === "EXECUTED") return "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว แต่ยังไม่ทราบผล (อาจกำลังทำอยู่) — ตรวจที่รายการจริงก่อน อย่าเพิ่งสั่งใหม่";
+  return `รายการนี้มีคนยืนยันแล้ว — ${pastReason(note)}`;
+}
+export const EXPIRED_NOTE = "รายการนี้หมดอายุแล้ว ไม่มีอะไรเปลี่ยนในร้าน — ถ้ายังต้องการ ให้เสนอใหม่อีกครั้ง";
 const LANDED_NOTE = "ทำแล้ว (ยืนยันจากรายการจริง)";
 /** จองแล้วเงียบเกินนี้ = โพรเซสตาย (คำขอหนึ่งใช้เวลาไม่กี่วินาที) */
 const STUCK_MS = 5 * 60_000;

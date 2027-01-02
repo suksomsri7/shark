@@ -14,10 +14,10 @@ import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
-import { branchGateNote, CLAIM_UNSURE_NOTE, claimOnce, closedRoomNote, DESTRUCTIVE_KINDS, failNote, isKnownKind, runKind, type ProposalKind } from "./proposals";
+import { branchGateNote, canReadFailure, CLAIM_UNSURE_NOTE, claimOnce, closedRoomNote, DESTRUCTIVE_KINDS, failNote, isKnownKind, runKind, type ProposalKind } from "./proposals";
 import { isBatchBKind, needsPin, planConfirmKindField, STALE_PLAN_NOTE, trustedPlanPayload, type ConfirmKind } from "./kind-tables";
 import type { DetailLine } from "./payload-detail";
-import { isUnknownNote, UNKNOWN_RESULT_NOTE } from "./immediate-outcome";
+import { endedNoteOf, EXPIRED_NOTE, isUnknownNote, pastReason, UNKNOWN_RESULT_NOTE } from "./immediate-outcome";
 import { logOps } from "@/lib/core/ops";
 import type { ConvCtx } from "./conversation-owner";
 import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S2 R-Z34 ◂
@@ -151,6 +151,8 @@ export type PlanExecResult = {
   alsoSends?: true;
   /** SEC S1.7 R-S1.7a — เหตุที่ไม่เริ่มแผน (ด่านผู้อนุมัติของห้องเลขา) · ไทย · optional */
   note?: string;
+  /** ไม่พบ/มองไม่เห็น (คำตอบเดียวกันทุกช่อง) — หน้าจอเอาการ์ดออก */
+  gone?: true;
 };
 
 // ── ลงมือทำแผนจริง — อ่าน step จาก DB, ตรวจสิทธิ์คนกดต่อ step, รันต่อเนื่องผ่าน runKind ──
@@ -168,11 +170,13 @@ export async function executePlan(m: MembershipCtx, ctx: Ctx, planId: string, op
 
 /**
  * สิ่งที่คนต้องรู้เมื่อแผนหยุดกลางทาง: ขั้นไหนทำแล้ว ขั้นไหนยัง และอย่าสั่งทั้งชุดใหม่ (ขั้นที่ทำแล้วจะเกิดซ้ำ) ·
- *   ยังไม่มีขั้นไหนทำและเหตุชัด = ข้อความเหตุอย่างเดียว · ใช้ทั้งคำตอบตอนกดและคนที่มากดทีหลัง
+ *   ยังไม่มีขั้นไหนทำและเหตุชัด = ข้อความเหตุอย่างเดียว · ใช้ทั้งคำตอบตอนกดและคนที่มากดทีหลัง ·
+ *   `past` = อ่านย้อนหลัง: กรองเหตุของขั้นก่อนต่อข้อความ (ต่อแล้วมีคำไทยเสมอ กรองทีหลังไม่ได้ผล) · 150 = เหลือที่ให้ท้ายข้อความ รวมไม่เกิน 300
  */
-export function planStopNote(steps: readonly { status?: unknown; note?: unknown }[]): string {
+export function planStopNote(steps: readonly { status?: unknown; note?: unknown }[], past = false): string {
   const at = steps.findIndex((s) => s.status === "FAILED");
-  const why = at >= 0 && typeof steps[at]!.note === "string" ? (steps[at]!.note as string) : "ทำแผนไม่สำเร็จ";
+  const raw = at >= 0 ? steps[at]!.note : undefined;
+  const why = past ? pastReason(raw, 150) : typeof raw === "string" ? raw : "ทำแผนไม่สำเร็จ";
   const nos = (of: string) => steps.flatMap((s, i) => (s.status === of ? [i + 1] : []));
   const [done, left] = [nos("DONE"), nos("PENDING")];
   const unknown = isUnknownNote(why);
@@ -186,15 +190,28 @@ export function planStopNote(steps: readonly { status?: unknown; note?: unknown 
   ].join(" · ");
 }
 
+/** ผลของแผนที่ไม่ได้รออยู่แล้ว (null = ยังรออยู่) — ทุกทางที่กดซ้ำใช้ตัวนี้ (หลังด่านมองเห็น) · เหตุละเอียดของขั้นที่ล้ม = กติกาเดียวกับใบเดี่ยว (`canReadFailure`) */
+export async function endedPlanNote(tenantId: string, m: MembershipCtx, userId: string | null, row: { id: string; conversationId: string; status: string; stepsJson: unknown }): Promise<string | null> {
+  if (row.status !== "FAILED") return endedNoteOf(row.status, null);
+  const steps = (Array.isArray(row.stepsJson) ? row.stepsJson : []) as { kind?: unknown; payload?: unknown; status?: unknown; note?: unknown }[];
+  const bad = steps.find((s) => s.status === "FAILED");
+  const hide = !!bad && typeof bad.note === "string" && !isUnknownNote(bad.note) && !(await canReadFailure(tenantId, m, userId, { id: row.id, kind: String(bad.kind ?? ""), conversationId: row.conversationId, payload: bad.payload }));
+  return endedNoteOf(row.status, planStopNote(hide ? steps.map((s) => (s === bad ? { ...s, note: undefined } : s)) : steps, true));
+}
+
+/** ไม่พบ กับ มองไม่เห็นแล้ว (ถูกถอดจากห้อง) = คำตอบเดียวกัน ไม่บอกใบ้ว่าแผนมีอยู่ · คนกดอาจเคยกดไปแล้วคำตอบหาย ⇒ ให้ตรวจก่อน */
+const PLAN_GONE = { ok: false, results: [], doneCount: 0, note: "ไม่พบแผนนี้ หรือคุณดูแผนนี้ไม่ได้แล้ว — ตรวจที่รายการจริงก่อน อย่าเพิ่งสั่งใหม่", gone: true as const };
+
 type PlanOpts = { confirm2x?: boolean; userId?: string | null };
 async function runPlan(m: MembershipCtx, ctx: Ctx, planId: string, opts: PlanOpts | undefined, at: { claimed: boolean }): Promise<PlanExecResult> {
   const row = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId } });
-  if (!row) return { ok: false, results: [], doneCount: 0 };
-  if (!(await canConfirmerSeeConversation(ctx.tenantId, m, opts?.userId ?? null, row.conversationId))) return { ok: false, results: [], doneCount: 0 }; // S1.4 R-K1
-  if (!withinSight(await visibleSinceForUser(ctx.tenantId, m.role, opts?.userId, row.conversationId), row.createdAt)) return { ok: false, results: [], doneCount: 0 }; // S1.6 R-S1.6a
+  if (!row) return { ...PLAN_GONE };
+  if (!(await canConfirmerSeeConversation(ctx.tenantId, m, opts?.userId ?? null, row.conversationId))) return { ...PLAN_GONE }; // S1.4 R-K1
+  if (!withinSight(await visibleSinceForUser(ctx.tenantId, m.role, opts?.userId, row.conversationId), row.createdAt)) return { ...PLAN_GONE }; // S1.6 R-S1.6a
 
-  // ไม่ใช่ PENDING (ทำไปแล้ว/ถูกปิด) → ไม่ทำซ้ำ
-  if (row.status !== "PENDING") return { ok: false, results: [], doneCount: 0 };
+  // ไม่ใช่ PENDING (ทำไปแล้ว/ถูกปิด) → ไม่ทำซ้ำ บอกผลจริง (ไม่มี note = แอปแสดง "ลองใหม่" แล้วคนสั่งแผนที่สอง)
+  const ended = await endedPlanNote(ctx.tenantId, m, opts?.userId ?? null, row);
+  if (ended) return { ok: false, results: [], doneCount: 0, note: ended };
   // SEC S3a.1-S1 ▸ R-Z9: แผนในห้องเลขาที่ปิดแล้ว ⇒ ไม่ทำสักขั้น (แผนคง PENDING) ◂
   const closedNote = await closedRoomNote(ctx.tenantId, row.conversationId);
   if (closedNote) return { ok: false, results: [], doneCount: 0, note: closedNote };
@@ -202,10 +219,16 @@ async function runPlan(m: MembershipCtx, ctx: Ctx, planId: string, opts: PlanOpt
   const goneNote = await originRevokedNote(ctx.tenantId, row.conversationId);
   if (goneNote) return { ok: false, results: [], doneCount: 0, note: goneNote };
 
-  // หมดอายุ → EXPIRED (กันกดของเก่า)
+  /** มีคนเปลี่ยนสถานะแผนไปก่อนเรา = บอกผลของแผนตอนนี้ · อ่านไม่ได้ = ยังไม่ทราบสถานะ */
+  const lostNote = async (): Promise<string> => {
+    const now = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { status: true, stepsJson: true } }).catch(() => null);
+    return (now && (await endedPlanNote(ctx.tenantId, m, opts?.userId ?? null, { ...row, ...now }))) ?? CLAIM_UNSURE_NOTE;
+  };
+  // หมดอายุ → EXPIRED (กันกดของเก่า) · ปิดไม่ได้ = อีกคนจองไปก่อนพอดีและอาจกำลังทำ ⇒ ห้ามบอกว่าหมดอายุ
   if (row.expiresAt.getTime() <= Date.now()) {
-    await tenantDb(ctx).aiPlan.updateMany({ where: { id: planId, status: "PENDING" }, data: { status: "EXPIRED" } });
-    return { ok: false, results: [], doneCount: 0 };
+    const shut = await tenantDb(ctx).aiPlan.updateMany({ where: { id: planId, status: "PENDING" }, data: { status: "EXPIRED" } });
+    if (shut.count === 0) return { ok: false, results: [], doneCount: 0, note: await lostNote() };
+    return { ok: false, results: [], doneCount: 0, note: EXPIRED_NOTE };
   }
 
   // HF-HR-0 ▸ รอบ 5 (R5.4): ตรวจทุกขั้นก่อนเริ่มขั้นแรก — มีขั้นที่ทำผ่านแผนไม่ได้ ⇒ ปิดแผน FAILED โดยไม่ทำสักขั้น (ทุกขั้นคง PENDING)
@@ -248,7 +271,7 @@ async function runPlan(m: MembershipCtx, ctx: Ctx, planId: string, opts: PlanOpt
     () => tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { status: true } }),
   );
   if (claimed === null) return { ok: false, results: [], doneCount: 0, note: CLAIM_UNSURE_NOTE };
-  if (!claimed) return { ok: false, results: [], doneCount: 0 };
+  if (!claimed) return { ok: false, results: [], doneCount: 0, note: await lostNote() };
   at.claimed = true;
 
   const steps = (Array.isArray(row.stepsJson) ? row.stepsJson : []) as unknown as StepState[];
@@ -289,7 +312,8 @@ async function runPlan(m: MembershipCtx, ctx: Ctx, planId: string, opts: PlanOpt
 
   // เขียนสถานะทุก step + สถานะแผน กลับ DB (สำเร็จครบ → DONE + executedAt · ล้ม → FAILED)
   // CRM C5.5-fix13 r2 ▸ (RV13-4 · race ของแผนที่กำลังทำ): เขียนแบบมีเงื่อนไข "stepsJson ยังเป็นค่าที่อ่านตอนเริ่ม" — ถ้าระหว่างทำมีคนแก้ขั้น (การลบตาม PDPA
-  //   ปิดคำในแผนนี้) ⇒ ไม่เขียนค่าเดิมทับ: เอาขั้นปัจจุบันในฐาน + สถานะของแต่ละขั้นจากรอบนี้ (ไม่ใส่ note ใหม่ — note มาจากข้อมูลก่อนถูกแก้) ◂
+  //   ปิดคำในแผนนี้) ⇒ ไม่เขียนค่าเดิมทับ: เอาขั้นปัจจุบันในฐาน + สถานะของแต่ละขั้นจากรอบนี้ (ไม่ใส่ note ใหม่ — note มาจากข้อมูลก่อนถูกแก้ ·
+  //   ยกเว้นขั้นที่ไม่ทราบผล: ใส่ข้อความคงที่ ไม่งั้นคนกดซ้ำไม่เห็นคำเตือนแล้วสั่งใหม่) ◂
   const status = failed ? "FAILED" : "DONE";
   const executedAt = failed ? null : new Date();
   const save = async () => {
@@ -300,7 +324,8 @@ async function runPlan(m: MembershipCtx, ctx: Ctx, planId: string, opts: PlanOpt
     if (wrote.count === 0) {
       const cur = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { stepsJson: true } });
       const now = (Array.isArray(cur?.stepsJson) ? cur.stepsJson : []) as unknown as Record<string, unknown>[];
-      const merged = now.map((st, i) => (steps[i] ? { ...st, status: steps[i]!.status } : st));
+      const lostWarning = (st: Record<string, unknown>, i: number) => isUnknownNote(steps[i]!.note) && !(typeof st.note === "string" && isUnknownNote(st.note));
+      const merged = now.map((st, i) => (steps[i] ? { ...st, status: steps[i]!.status, ...(lostWarning(st, i) ? { note: UNKNOWN_RESULT_NOTE } : {}) } : st));
       await tenantDb(ctx).aiPlan.update({ where: { id: planId }, data: { status, stepsJson: merged as unknown as Prisma.InputJsonValue, executedAt } });
     }
   };

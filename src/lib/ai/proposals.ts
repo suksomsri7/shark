@@ -51,7 +51,7 @@ import { logOps } from "@/lib/core/ops";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
 import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21 ธ.ค. (a) ◂
 import { summaryHead } from "./summary-head";
-import { aiSaleByKey, aiSaleKey, isOwnSale, SaleUnknown, UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
+import { aiSaleByKey, aiSaleKey, cutText, endedNoteOf, isOwnSale, isOwnText, isUnknownNote, SaleUnknown, UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
@@ -81,7 +81,7 @@ import {
 // POS P3.9 ▸ R1 R3 R4 R5: kind `pos.*` + void_sale (เดิม) + pos_draft_po เดินผ่านสะพานในโมดูล (`pos/api/tools.ts`) · ด่าน R3 ของ pos_create_sale ◂
 import { assertLegacySaleAllowed, dispatchPosKind, isPosKind, posDestructiveKinds, posKindAccess } from "@/lib/modules/pos/api/tools";
 import { isHrApprovalEntity } from "@/lib/modules/hr/api/caller"; // HRAPI-INT-2B ◂
-import { dispatchHrOpKind, hrActionSummary, hrDestructiveKinds, hrKindAccess, hrKindAnyOf, hrKindClass, hrOpPreClaim, isHrOpKind, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ▸ kind `hr.*` จากทะเบียน op ของ HR ◂
+import { dispatchHrOpKind, hrActionSummary, hrDestructiveKinds, hrKindAccess, hrKindAnyOf, hrKindClass, hrOpCanConfirm, hrOpPreClaim, isHrOpKind, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ▸ kind `hr.*` จากทะเบียน op ของ HR ◂
 import { maskName } from "./mask-name"; // AIGAP2 ◂
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
@@ -418,22 +418,26 @@ async function runProposal(m: MembershipCtx, ctx: Ctx, id: string, opts: ExecOpt
   if (typeof row.resultNote === "string" && row.resultNote.startsWith("WORKING#")) {
     return { ok: false, note: `${ownAiEnabled() ? "ผู้ช่วย AI " : ""}กำลังเตรียมข้อเสนอนี้อยู่ — รอสักครู่แล้วลองอีกครั้ง` };
   }
+  // ไม่ใช่ PENDING → ไม่ทำซ้ำ บอกผลจริงของใบ · ก่อนด่านห้องปิด: ใบไม่ทราบผลในห้องที่ปิดแล้วต้องไม่ได้คำตอบ "เปิดห้องใหม่แล้วสั่งอีกครั้ง"
+  const ended = await endedProposalNote(ctx.tenantId, m, opts?.userId ?? null, row);
+  if (ended) return { ok: false, note: ended };
   // SEC S3a.1-S1 ▸ R-Z9: ห้องเลขาที่ปิดแล้ว ⇒ ปฏิเสธ (ใบคง PENDING จนหมดอายุ) ◂
   const closedNote = await closedRoomNote(ctx.tenantId, row.conversationId);
   if (closedNote) return { ok: false, note: closedNote };
-
-  // ทำไปแล้ว/ปิดไปแล้ว (ไม่ใช่ PENDING) → ไม่ทำซ้ำ
-  if (row.status !== "PENDING") {
-    return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
-  }
   if (goneNote) return { ok: false, note: goneNote };
 
-  // หมดอายุ → ตั้งสถานะ EXPIRED (กันกดของเก่า)
+  /** มีคนเปลี่ยนสถานะใบไปก่อนเรา = บอกผลของใบตอนนี้ · อ่านไม่ได้ = ยังไม่ทราบสถานะ */
+  const lostNote = async (): Promise<string> => {
+    const now = await tenantDb(ctx).aiProposal.findFirst({ where: { id }, select: { status: true, resultNote: true } }).catch(() => null);
+    return (now && (await endedProposalNote(ctx.tenantId, m, opts?.userId ?? null, { ...row, ...now }))) ?? CLAIM_UNSURE_NOTE;
+  };
+  // หมดอายุ → ตั้งสถานะ EXPIRED (กันกดของเก่า) · ปิดไม่ได้ = อีกคนจองไปก่อนพอดีและอาจกำลังเปิดบิล ⇒ ห้ามบอกว่าหมดอายุ
   if (row.expiresAt.getTime() <= Date.now()) {
-    await tenantDb(ctx).aiProposal.updateMany({
+    const shut = await tenantDb(ctx).aiProposal.updateMany({
       where: { id, status: "PENDING" },
       data: { status: "EXPIRED" },
     });
+    if (shut.count === 0) return { ok: false, note: await lostNote() };
     return { ok: false, note: "ข้อเสนอนี้หมดอายุแล้ว ลองสั่งใหม่อีกครั้งได้เลย" };
   }
 
@@ -541,7 +545,10 @@ async function runProposal(m: MembershipCtx, ctx: Ctx, id: string, opts: ExecOpt
   const take = async () => (await tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date() } })).count === 1;
   const claimed = opts?.auto ? await opts.auto.claim() : await claimOnce(take, () => tenantDb(ctx).aiProposal.findFirst({ where: { id }, select: { status: true } }));
   if (claimed === null) return { ok: false, note: CLAIM_UNSURE_NOTE };
-  if (!claimed) return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
+  if (!claimed) {
+    // แพ้ตอนจอง = คนที่ชนะอาจกำลังเปิดบิลอยู่ ⇒ บอกผลของใบตอนนี้ (AI ทำทันทีจองไม่ได้ = ข้อความกลางเดิม ใบอาจยังรออยู่)
+    return { ok: false, note: opts?.auto ? "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" : await lostNote() };
+  }
   at.claimed = true;
 
   let note: string;
@@ -603,13 +610,34 @@ export async function claimOnce(take: () => Promise<boolean>, read: () => Promis
 }
 export const CLAIM_UNSURE_NOTE = "ระบบสะดุดตอนรับคำยืนยัน ยังไม่ทราบสถานะของรายการนี้ — ตรวจที่รายการจริงก่อน อย่าเพิ่งสั่งใหม่";
 
+/**
+ * เหตุล้มละเอียดอาจมีเบอร์/ชื่อของลูกค้า ⇒ เฉพาะคนที่ยืนยันงานชนิดนี้ได้ — ตัวตรวจชุดเดียวกับหน้าอ่านเต็มของกล่องรออนุมัติ (inbox.ts `proposalApprovable`) ·
+ *   ไม่ดูระดับต่อระบบของร้าน (เรื่องของร้าน ไม่ใช่ของคน) · ตรวจไม่ได้ = ไม่ให้
+ */
+export async function canReadFailure(tenantId: string, m: MembershipCtx, userId: string | null, p: { id: string; kind: string; conversationId: string; payload: unknown }): Promise<boolean> {
+  try {
+    const { actorCanConfirmKind } = await import("./tool-access");
+    if (!actorCanConfirmKind({ kind: "member", tenantId, userId: userId ?? "", membership: m }, p.kind)) return false;
+    if (!(await secApprovalGate(tenantId, m, p, userId)).ok) return false;
+    if (isHrOpKind(p.kind)) return await hrOpCanConfirm({ tenantId, proposalId: p.id, userId, role: m.role }, p.kind, p.payload);
+    if (p.kind === "hr_draft_roster" || p.kind === "hr_flag_pattern") return await (await import("@/lib/modules/hr/ai")).hrAiCanConfirm(m, tenantId, p.kind, p.payload, userId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** ผลของใบที่ไม่ได้รออยู่แล้ว (null = ยังรออยู่) — ทุกทางที่กดซ้ำใช้ตัวนี้ (หลังด่านมองเห็น) · คำเตือนไม่ทราบผลให้ทุกคนที่เห็นห้อง เหตุล้มละเอียดตาม `canReadFailure` */
+export async function endedProposalNote(tenantId: string, m: MembershipCtx, userId: string | null, row: { id: string; kind: string; conversationId: string; payload: unknown; status: string; resultNote: string | null }): Promise<string | null> {
+  const hide = row.status === "FAILED" && !isUnknownNote(row.resultNote) && !(await canReadFailure(tenantId, m, userId, row));
+  return endedNoteOf(row.status, hide ? null : row.resultNote);
+}
+
 /** ข้อความที่ระบบเขียนเอง (ขึ้นต้นด้วยคำไทย และไม่ใช่ error ของฐาน) — นอกนั้น = ข้อความดิบ ห้ามแสดง */
-const ownWords = (e: unknown): string => (e instanceof Error && !e.name.startsWith("Prisma") && /^[\u0e00-\u0e7f]/.test(e.message) ? e.message : "");
+const ownWords = (e: unknown): string => (e instanceof Error && !e.name.startsWith("Prisma") && isOwnText(e.message) ? e.message : "");
 /** ข้อความของงานที่ล้ม · บิลขาย: หลังเรียกระบบขายแล้วทุกเหตุเป็นภาษาไทย (dispatch) ⇒ ข้อความดิบ = สะดุดก่อนเปิดบิล */
 export const failNote = (kind: string, e: unknown): string => {
   if (kind !== "pos_create_sale") return (e instanceof Error && e.message) || "ทำรายการไม่สำเร็จ";
-  const said = [...(ownWords(e) || "ระบบสะดุดก่อนเปิดบิล จึงยังไม่ได้เปิดบิล — สั่งใหม่อีกครั้งได้")];
-  return said.length > 300 ? `${said.slice(0, 299).join("")}…` : said.join("");
+  return cutText(ownWords(e) || "ระบบสะดุดก่อนเปิดบิล จึงยังไม่ได้เปิดบิล — สั่งใหม่อีกครั้งได้", 300);
 };
 
 /** เขียนผลของใบที่จองแล้ว (เฉพาะใบที่ยังไม่มีผล — ตัวเก็บตกปิดไปก่อน = ไม่ทับ) — ฐานสะดุด = ลองอีกครั้ง · ยังไม่ได้ = log แล้วปล่อยผ่าน (ใบเป็น EXECUTED ตั้งแต่ตอนจอง ⇒ กดซ้ำไม่ได้ · ใบขายมีตัวเก็บตกรายชั่วโมง) */
@@ -666,43 +694,78 @@ export async function executeProposalBatch(
   const items: BatchItemResult[] = [];
   // ACC T7c ▸ ใบที่ "ไม่สำเร็จ" ในชุดนี้ (ยืนยันแล้วล้ม · ต้องรับทราบคำเตือน · ถูกปฏิเสธ/หมดอายุ/ล้มมาก่อน) — ใบที่ขึ้นกับใบเหล่านี้ไม่ถูกรัน ◂
   const notDone = new Set<number>();
+  // ใบที่จองแล้วไม่มีบันทึกผล / ล้มแบบไม่ทราบผล = ยังไม่รู้ว่าเกิดหรือไม่ ⇒ ไม่นับว่าทำแล้ว และไม่ทำใบที่ขึ้นกับมัน
+  const unknown = new Set<number>();
+  const isUnknown = (r: { status: string; resultNote: string | null }) => (r.status === "EXECUTED" && r.resultNote === null) || (r.status === "FAILED" && isUnknownNote(r.resultNote));
   const byIndex = new Map<number, string>();
   for (const r of rows) {
     const f = fenceOf(r.payload)?.batch;
     const index = f?.index ?? 0;
+    const landed = r.status === "EXECUTED" && r.resultNote !== null;
+    if (isUnknown(r)) unknown.add(index);
     if (!sight.get(r.id)) {
       byIndex.set(index, "รายการที่คุณไม่มีสิทธิ์ดู");
-      if (r.status !== "EXECUTED") notDone.add(index);
+      if (!landed) notDone.add(index);
       continue;
     }
     byIndex.set(index, summaryHead(r.summary));
     if (r.status !== "PENDING") {
-      if (r.status !== "EXECUTED") notDone.add(index);
-      items.push({ id: r.id, index, summary: r.summary, ok: r.status === "EXECUTED", note: r.status === "EXECUTED" ? "ทำไปแล้ว" : "ปิดไปแล้ว", skipped: true });
+      if (!landed) notDone.add(index);
+      items.push({ id: r.id, index, summary: r.summary, ok: landed, note: landed ? "ทำไปแล้ว" : ((isUnknown(r) && endedNoteOf(r.status, r.resultNote)) || "ปิดไปแล้ว"), skipped: true });
       continue;
     }
     const deps = batchDependenciesOf(r.kind, r.payload, index);
     const blockedBy = deps.filter((d) => notDone.has(d)).sort((a, b) => a - b);
     if (blockedBy.length > 0) {
       notDone.add(index);
-      const why = `ไม่ได้ทำ — ขึ้นกับรายการที่ ${blockedBy.join(", ")} ซึ่งยังไม่สำเร็จ (${blockedBy.map((b) => byIndex.get(b) ?? `รายการ ${b}`).join(" · ").slice(0, 200)}) · แก้รายการนั้นก่อนแล้วยืนยันใหม่ (ใบนี้ยังรอยืนยัน)`;
+      const why = blockedNote(blockedBy, unknown, byIndex, isPeriodLock(r.kind, r.payload));
       items.push({ id: r.id, index, summary: r.summary, ok: false, note: why, skipped: true, dependencySkipped: true, blockedBy });
       continue;
     }
     const res = await executeProposal(m, ctx, r.id, { confirm2x: opts?.confirm2x === true, userId: opts?.userId ?? null, ackCodes: opts?.ackCodes?.[r.id] });
-    if (!res.ok) notDone.add(index);
+    if (!res.ok) {
+      // ใบที่เพิ่งกดแล้วไม่ทราบผล (รวมแพ้การจอง/คำตอบหาย) ตัดสินจากแถวจริง · อ่านไม่ได้ = ถือว่าไม่ทราบผลไว้ก่อน
+      const now = await tenantDb(ctx).aiProposal.findFirst({ where: { id: r.id }, select: { status: true, resultNote: true } }).catch(() => null);
+      if (now?.status === "EXECUTED" && now.resultNote !== null) { // อีกคนทำเสร็จไปก่อนพอดี = ทำไปแล้ว ใบที่ขึ้นกับมันทำต่อได้
+        items.push({ id: r.id, index, summary: r.summary, ok: true, note: "ทำไปแล้ว", skipped: true });
+        continue;
+      }
+      notDone.add(index);
+      if (!now || isUnknown(now)) unknown.add(index);
+    }
     items.push({ id: r.id, index, summary: r.summary, ok: res.ok, note: res.note, ...(res.needsAck ? { needsAck: true } : {}) });
   }
   const done = items.filter((i) => i.ok && !i.skipped).length;
-  const failed = items.filter((i) => !i.ok && !i.skipped).length;
+  const isUnsure = (i: BatchItemResult) => !i.ok && !i.dependencySkipped && unknown.has(i.index);
+  const failed = items.filter((i) => !i.ok && !i.skipped && !isUnsure(i)).length;
   const depSkipped = items.filter((i) => i.dependencySkipped).length;
-  const skipped = items.filter((i) => i.skipped && !i.dependencySkipped).length;
+  const unsure = items.filter(isUnsure).length;
+  const skipped = items.filter((i) => i.skipped && !i.dependencySkipped && !isUnsure(i)).length;
   return {
-    ok: failed === 0 && depSkipped === 0,
-    note: `ทำแล้ว ${done} รายการ${failed ? ` · ไม่สำเร็จ ${failed}` : ""}${depSkipped ? ` · ไม่ได้ทำ ${depSkipped} (ขึ้นกับรายการที่ไม่สำเร็จ)` : ""}${skipped ? ` · ข้าม ${skipped} (ทำ/ปิดไปก่อนแล้ว)` : ""}`,
+    ok: failed === 0 && depSkipped === 0 && unsure === 0,
+    note: `ทำแล้ว ${done} รายการ${failed ? ` · ไม่สำเร็จ ${failed}` : ""}${depSkipped ? ` · ไม่ได้ทำ ${depSkipped} (ขึ้นกับรายการที่ไม่สำเร็จ)` : ""}${unsure ? ` · ยังไม่ทราบผล ${unsure} (ตรวจที่รายการจริงก่อน อย่าเพิ่งสั่งใหม่)` : ""}${skipped ? ` · ข้าม ${skipped} (ทำ/ปิดไปก่อนแล้ว)` : ""}`,
     items,
   };
 }
+
+/**
+ * ทำไมใบนี้ถูกกัน และต้องทำอะไรต่อ · ทุกใบที่กันอยู่ไม่ทราบผล = กดทั้งชุดใหม่ก็ถูกกันอีก ⇒ ตรวจของจริงแล้วกดใบนี้เดี่ยว ๆ ·
+ *   มีใบที่รู้แน่ว่ายังไม่ได้ทำปนอยู่ = ห้ามชวนกดใบนี้ (งวดจะปิดโดยขาดใบนั้น)
+ */
+function blockedNote(blockedBy: number[], unknown: ReadonlySet<number>, names: ReadonlyMap<number, string>, lock: boolean): string {
+  const blind = blockedBy.filter((b) => unknown.has(b)), todo = blockedBy.filter((b) => !unknown.has(b));
+  const no = (xs: number[]) => `รายการที่ ${xs.join(", ")}`;
+  const called = (xs: number[]) => `(${xs.map((b) => names.get(b) ?? `รายการ ${b}`).join(" · ").slice(0, 200)})`;
+  const sure = "เมื่อแน่ใจว่าทุกรายการก่อนหน้าลงครบแล้วเท่านั้น";
+  const body =
+    blind.length && todo.length
+      ? `${no(blind)} ยังไม่ทราบผล ${called(blind)} ให้ตรวจที่รายการจริง · ${no(todo)} ยังไม่ได้ทำ ${called(todo)} ให้ทำก่อน · ${lock ? `ยืนยันใบนี้${sure}` : "อย่าเพิ่งยืนยันใบนี้"}`
+      : blind.length
+        ? `${no(blind)} ซึ่งยังไม่ทราบผล ${called(blind)} · ตรวจผลของใบก่อนหน้าที่รายการจริง แล้วกดยืนยันใบนี้ทีละใบ${lock ? ` ${sure}` : ""}`
+        : `${no(todo)} ซึ่งยังไม่สำเร็จ ${called(todo)} · แก้รายการนั้นก่อนแล้วยืนยันใหม่${lock ? ` ${sure}` : ""}`;
+  return `ไม่ได้ทำ — ขึ้นกับ${body} (ใบนี้ยังรอยืนยัน)`;
+}
+const isPeriodLock = (kind: string, payload: unknown): boolean => kind === "account.periods.close" || fenceOf(payload)?.irreversible?.category === "PERIOD";
 
 /**
  * ACC T7c ▸ ใบนี้ขึ้นกับใบไหนในชุด (ลำดับ 1..n):
@@ -712,8 +775,7 @@ export async function executeProposalBatch(
 export function batchDependenciesOf(kind: string, payload: unknown, index: number): number[] {
   const f = fenceOf(payload);
   const declared = Array.isArray(f?.batch?.dependsOn) ? f!.batch!.dependsOn!.filter((n) => Number.isInteger(n) && n > 0 && n < index) : [];
-  const isPeriodLock = kind === "account.periods.close" || f?.irreversible?.category === "PERIOD";
-  if (isPeriodLock) return Array.from({ length: Math.max(0, index - 1) }, (_, i) => i + 1);
+  if (isPeriodLock(kind, payload)) return Array.from({ length: Math.max(0, index - 1) }, (_, i) => i + 1);
   return [...new Set(declared)];
 }
 

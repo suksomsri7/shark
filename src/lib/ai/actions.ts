@@ -5,12 +5,12 @@ import { tenantDb } from "@/lib/core/db";
 import { assertCan, type MembershipCtx } from "@/lib/core/rbac";
 import { aiEnabled, latestConversation, listMessages, sendMessage, type Clarify } from "./service";
 import { aiMemberActor } from "./actor";
-import { executeProposal, executeProposalBatch, listPendingProposals, rejectProposal } from "./proposals";
+import { endedProposalNote, executeProposal, executeProposalBatch, listPendingProposals, rejectProposal } from "./proposals";
 import { toPending, toPendingPlan } from "./pending-view"; // H2 ◂
 import { planConfirmAgainTh, type ConfirmKind } from "./confirm-text";
 import type * as View from "./pending-view"; // H2 ◂
-import { executePlan, listPendingPlans, planStopNote, rejectPlan } from "./plans";
-import { isSafeUserMessage } from "@/lib/core/errors";
+import { endedPlanNote, executePlan, listPendingPlans, rejectPlan } from "./plans";
+import { EXPIRED_NOTE } from "./immediate-outcome";
 import { recordFeedback, type FeedbackRating } from "./feedback";
 import { quotaMessage } from "./usage";
 import { ensureWallet } from "./credit";
@@ -165,24 +165,20 @@ const wrongShop = (auth: Awaited<ReturnType<typeof requireTenant>>, tenantId: st
     ? { ok: false, wrongShop: true, note: "ตอนนี้เปิดร้านอื่นอยู่ รายการนี้เป็นของอีกร้านหนึ่ง — สลับกลับไปร้านเดิมแล้วโหลดหน้านี้ใหม่ ยังไม่มีอะไรถูกทำ" }
     : null;
 
-const EXPIRED_NOTE = "รายการนี้หมดอายุแล้ว ไม่มีอะไรเปลี่ยนในร้าน — ถ้ายังต้องการ ให้เสนอใหม่อีกครั้ง";
-/** H2-R1 (L8) ▸ ใบ/แผนนี้จบไปแล้วแบบไหน (ทำแล้ว · ตีกลับ · หมดอายุ · ไม่สำเร็จ) — เฉพาะคนที่มองเห็นใบ · ยังรออยู่/มองไม่เห็น/ไม่พบ = null ◂ */
+/** H2-R1 (L8) ▸ ใบ/แผนนี้จบไปแล้วแบบไหน — เฉพาะคนที่มองเห็นใบ · ยังรออยู่/มองไม่เห็น/ไม่พบ = null · ข้อความ = ตัวเดียวกับที่แอปได้ (`endedProposalNote` `endedPlanNote`) ◂ */
 async function endedNote(auth: Awaited<ReturnType<typeof requireTenant>>, type: "proposal" | "plan", id: string): Promise<string | null> {
   const tenantId = auth.active.tenantId;
   const status = await endedStatusFor(tenantId, membershipOf(auth), auth.user.id, type, id);
   if (!status) return null;
-  const CHECK_FIRST = "ตรวจที่รายการจริงก่อนเสนอใหม่";
-  if (status === "REJECTED") return "รายการนี้ถูกตีกลับไปแล้ว ไม่มีอะไรเปลี่ยนในร้าน";
-  if (status === "EXPIRED") return EXPIRED_NOTE;
-  if (status === "RUNNING" || status === "CONFIRMED") return `รายการนี้มีคนยืนยันแล้ว กำลังทำอยู่ — ถ้าค้างนาน ให้${CHECK_FIRST}`;
-  if (status === "DONE") return "รายการนี้มีคนยืนยันและทำไปแล้ว";
-  // FOLLOW2 ▸ จบไปแล้ว = บอกผลจริงของใบ/แผน (อาจเป็น "ไม่ทราบผล อย่าสั่งใหม่") — เดิมตอบรวมว่า "ทำไม่สำเร็จ ให้เสนอใหม่" ทำให้ได้รายการที่สอง ◂
+  // สถานะกับเหตุอ่านพร้อมกัน: ใบที่เพิ่งเปลี่ยนเป็น "ไม่ทราบผล" ระหว่างสองคิวรีต้องไม่ถูกอ่านว่าทำแล้ว
   const db = tenantDb({ tenantId });
-  const note = type === "plan"
-    ? await db.aiPlan.findFirst({ where: { id }, select: { stepsJson: true } }).then((p) => (Array.isArray(p?.stepsJson) ? planStopNote(p.stepsJson as { status?: unknown; note?: unknown }[]) : null))
-    : await db.aiProposal.findFirst({ where: { id }, select: { resultNote: true } }).then((p) => p?.resultNote ?? null);
-  if (status === "EXECUTED") return note === null ? `รายการนี้มีคนยืนยันแล้ว แต่ยังไม่มีบันทึกผล — ${CHECK_FIRST}` : "รายการนี้มีคนยืนยันและทำไปแล้ว";
-  return `รายการนี้มีคนยืนยันแล้ว — ${isSafeUserMessage(note?.slice(0, 300)) ? note : `ทำไม่สำเร็จ ${CHECK_FIRST}`}`;
+  const m = membershipOf(auth);
+  if (type === "plan") {
+    const p = await db.aiPlan.findFirst({ where: { id }, select: { id: true, conversationId: true, status: true, stepsJson: true } });
+    return p && ((await endedPlanNote(tenantId, m, auth.user.id, p)) ?? (status === "EXPIRED" ? EXPIRED_NOTE : null)); // ยัง PENDING แต่เลยเวลา
+  }
+  const p = await db.aiProposal.findFirst({ where: { id }, select: { id: true, kind: true, conversationId: true, payload: true, status: true, resultNote: true } });
+  return p && ((await endedProposalNote(tenantId, m, auth.user.id, p)) ?? (status === "EXPIRED" ? EXPIRED_NOTE : null));
 }
 
 /**
@@ -238,7 +234,8 @@ export async function rejectProposalAction(proposalId: string, opts?: { tenantId
   const other = wrongShop(auth, opts?.tenantId);
   if (other) return other;
   const ended = await endedNote(auth, "proposal", proposalId);
-  if (ended) return { ok: false, note: ended, closed: true };
+  // เลยเวลาแต่ใบยังรออยู่ = ต้องปิดใบให้ได้จริงก่อนบอกว่าเสนอใหม่ได้ (คนที่ผ่านด่านเวลาไปแล้วอาจกำลังจองใบนี้)
+  if (ended && ended !== EXPIRED_NOTE) return { ok: false, note: ended, closed: true };
   const ctx = { tenantId: auth.active.tenantId };
   // CRM C3.4 ▸ ข้อเสนอของ CRM ยกเลิกได้เฉพาะคนที่ยืนยันได้ (addendum ข้อ 9) — ส่งไปประตู CRM พร้อมตัวคนกด (สิทธิ์จาก session) ◂
   const crm = await aiBridges.cancelProposalById(
@@ -246,9 +243,13 @@ export async function rejectProposalAction(proposalId: string, opts?: { tenantId
     { userId: auth.user.id, role: auth.active.role, unitAccess: Array.isArray(auth.active.unitAccess) ? (auth.active.unitAccess as string[]) : [], permissions: (auth.active.permissions ?? {}) as Record<string, unknown> },
     proposalId,
   );
+  if (crm.handled && !crm.ok && ended) {
+    const now = await endedNote(auth, "proposal", proposalId);
+    return { ok: false, note: now && now !== EXPIRED_NOTE ? now : crm.note, closed: true };
+  }
   if (crm.handled) return { ok: crm.ok, note: crm.ok ? "ยกเลิกข้อเสนอแล้ว" : crm.note };
   const ok = await rejectProposal(convCtxOf(auth), proposalId);
-  if (ok) return { ok, note: "ยกเลิกข้อเสนอแล้ว" };
+  if (ok) return { ok, note: ended ? "ตีกลับแล้ว รายการนี้หมดอายุไปก่อน ไม่มีอะไรเปลี่ยนในร้าน — ถ้ายังต้องการ ให้เสนอใหม่อีกครั้ง" : "ยกเลิกข้อเสนอแล้ว" };
   const late = await endedNote(auth, "proposal", proposalId); // แพ้ให้อีกคนระหว่างกด
   return late ? { ok, note: late, closed: true } : { ok, note: "ไม่พบรายการนี้ หรือบัญชีของคุณจัดการรายการนี้ไม่ได้" };
 }
@@ -272,6 +273,7 @@ export async function confirmPlanAction(
     if (ended && ended !== EXPIRED_NOTE) return { ok: false, note: ended, closed: true, doneCount: 0 };
     const res = await executePlan(membershipOf(auth), ctx, planId, { confirm2x: opts?.confirm2x, userId: auth.user.id });
     if (res.doneCount && res.doneCount > 0) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep ◂
+    if (res.gone) return { ok: false, doneCount: 0, note: res.note!, closed: true }; // ไม่พบ/มองไม่เห็น = คำตอบเดียวกันทุกช่อง (ไม่บอกใบ้ว่าแผนมีอยู่)
     if (res.needsSecondConfirm) {
       return { ok: false, needsSecondConfirm: true, note: planConfirmAgainTh(res) };
     }
