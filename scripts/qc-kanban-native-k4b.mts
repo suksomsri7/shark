@@ -384,9 +384,9 @@ try {
     chk("NK4B-12.9", "คำสั่งเขียนอื่นที่คืนการ์ด (สร้าง ย้าย สำเนา มอบหมาย สะท้อน หลายใบ เลิกทำ เก็บ กู้): สำเร็จและไม่มีเวลาที่เตือนในคำตอบ", wr.every((x) => x[2] < 300 && !x[3]) && still.reminderSentAt !== null, [wr, still]);
 
     const mcp = (await import("@/app/api/v1/mcp/route" as string)) as Any; await P.apiKey.updateMany({ where: { id: { in: KEY_IDS } }, data: { mcpEnabledAt: new Date() } });
-    const tool = async (n: string, cardId: string) => { await cool(); const r = (await mcp.POST(new Request("http://localhost/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${RAW[n]}`, "x-shark-system": SYS, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "kanban_card_detail", arguments: { cardId } } }) }))) as Response; const text = await r.text(); return { text, has: /reminderSentAt/.test(text), leak: LEAK.test(text) }; };
+    const tool = async (n: string, cardId: string) => { await cool(); const r = (await mcp.POST(new Request("http://localhost/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${RAW[n]}`, "x-shark-system": SYS, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "kanban_card_detail", arguments: { cardId } } }) }))) as Response; const text = await r.text(); return { text, read: /reminderMinutesBefore/.test(text), leak: LEAK.test(text) }; };
     const m1 = [await tool("edit:off", of.adm!), await tool("read:off", of.pk!), await tool("edit:off", srcP1)]; const m2 = await tool("edit:off", plain);
-    chk("NK4B-12.10", "เครื่องมือ MCP อ่านการ์ดด้วยคีย์: บอร์ดลับ = null · บอร์ดร้าน = ค่าตามเดิม", m1.every((x) => x.has && !x.leak) && m2.leak, [...m1, m2].map((x) => x.text.slice(0, 1500)));
+    chk("NK4B-12.10", "เครื่องมือ MCP อ่านการ์ดด้วยคีย์: บอร์ดลับ = ไม่มีค่า (เครื่องมือตัดช่องที่เป็น null) · บอร์ดร้าน = ค่าตามเดิม", m1.every((x) => x.read && !x.leak) && m2.leak, [...m1, m2].map((x) => [x.read, x.leak, /.{0,160}reminderMinutesBefore.{0,200}/.exec(x.text)?.[0] ?? x.text.slice(0, 200)]));
   });
 } catch (e) {
   chk("NK4B-CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("k4b")).slice(0, 3).join(" ")}` : String(e));

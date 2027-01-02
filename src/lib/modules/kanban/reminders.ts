@@ -329,8 +329,9 @@ async function remindDueSoon(now: Date, opts: SweepOpts, tally: SweepTally): Pro
       const won = await firstToMark(async (tx) => {
         if (settle) {
           // 🔴 claim ต่อใบ: cron 2 ตัวชนกันจะมีตัวเดียวที่ได้ count = 1 · ธุรกรรมเดียวกับหลักฐานต่อคนและ event ⇒ ล้ม = คืนสิทธิ์ทั้งหมด
-          const claim = await tx.kanbanCard.updateMany({ where: { id: card.id, reminderSentAt: null }, data: { reminderSentAt: now } });
-          if (claim.count !== 1) return false;
+          // 🔴 K4b R2: เขียนด้วย SQL ตรงเพื่อไม่ขยับ `updatedAt` (Prisma ขยับให้เอง) — ใบเตือนไม่ใช่การแก้การ์ด และช่องนั้นออกในทุกแถวการ์ด จึงบอกคีย์ API ได้ว่าใครเปิดบอร์ดลับได้
+          const claimed = await tx.$executeRaw`UPDATE "KanbanCard" SET "reminderSentAt" = ${now.toISOString()}::timestamp WHERE "id" = ${card.id} AND "tenantId" = ${card.tenantId} AND "reminderSentAt" IS NULL`;
+          if (claimed !== 1) return false;
         }
         // แถวที่มีอยู่แล้วไม่ถูกสร้างซ้ำ ⇒ ที่คืนมา = คนที่เราเป็นคนแรกที่จองให้
         fresh = everyone.length === 0 ? [] : (await tx.kanbanDigestSent.createManyAndReturn({ data: everyone.map((userId) => ({ tenantId: card.tenantId, userId, periodKey })), skipDuplicates: true, select: { userId: true } })).map((r) => r.userId);
