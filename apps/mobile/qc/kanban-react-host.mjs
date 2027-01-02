@@ -14,18 +14,19 @@ export const settle = async (ms = 30) => {
   for (let i = 0; i < 40; i++) await new Promise((ok) => setImmediate(ok));
 };
 
-/** ขนาดจอ = globalThis.__win (ปริยาย 390×844) · globalThis.__anim = true ⇒ สไตล์ที่ขยับได้คืนค่าจริงตามค่าร่วมตอนวาด (K7j) */
+/** ขนาดจอ = globalThis.__win (ปริยาย 390×844) · globalThis.__anim = true ⇒ สไตล์ที่ขยับได้คืนค่าจริงตามค่าร่วมตอนวาด · `__live()` = ค่าขณะเรียก (K7j) */
 /** `auth` = ตัวแทนของคนที่ล็อกอิน (ไม่ส่ง = ผู้ใช้ u เจ้าของร้าน) */
 /** ชิ้นจอจริง (K7g R1): `screens` = ไฟล์ .tsx (ใน SRC หรือ "app:<ทางใต้ app/(app)/kanban>") ⇒ เรนเดอร์ด้วย React จริง มี state/effect จริง แล้วแตะผ่าน host.screen
- *  ของแทนมีแค่ชิ้นของ React Native และของกลาง (@/src/components · ธีม): ทุกชิ้นจด props ล่าสุดไว้ ไม่มี DOM */
-const UI = `import { useRef, useLayoutEffect, createElement, Fragment } from "react";
+ *  ของแทนมีแค่ชิ้นของ React Native และของกลาง (@/src/components · ธีม): ทุกชิ้นจด props ล่าสุดไว้ ไม่มี DOM · `up` = ชิ้นที่ครอบอยู่ (ไล่ตำแหน่งได้) */
+const UI = `import { useRef, useLayoutEffect, useContext, createContext, createElement, Fragment } from "react";
+  const Up = (globalThis.__up ??= createContext(null));
   const S = (globalThis.__screen ??= { nodes: new Set(), scrolls: [] });
   const words = (c) => (c == null || typeof c === "boolean" ? "" : Array.isArray(c) ? c.map(words).join("") : typeof c === "object" ? words(c.props?.children) : String(c));
   const make = (type) => (props) => {
-    const n = useRef(null); n.current ??= { type }; n.current.props = props; n.current.text = type === "Text" ? words(props.children) : "";
+    const n = useRef(null); n.current ??= { type }; n.current.up = useContext(Up); n.current.props = props; n.current.text = type === "Text" ? words(props.children) : "";
     useLayoutEffect(() => { const me = n.current; S.nodes.add(me); return () => void S.nodes.delete(me); }, []);
     useLayoutEffect(() => { if (props.ref && typeof props.ref === "object") props.ref.current = { focus() {}, scrollTo: (o) => S.scrolls.push(o), scrollToEnd: () => S.scrolls.push("end") }; });
-    return type === "Text" ? null : createElement(Fragment, null, props.children);
+    return type === "Text" ? null : createElement(Up.Provider, { value: n.current }, props.children);
   };`;
 const RN = `${UI} export const View = make("View"), Pressable = make("Pressable"), ScrollView = make("ScrollView"), Image = make("Image"), ActivityIndicator = () => null, RefreshControl = () => null;
   const Flat = make("FlatList"); export const FlatList = (p) => createElement(Flat, p, p.ListHeaderComponent, p.data?.length ? p.data.map((item, index) => createElement(Fragment, { key: p.keyExtractor ? p.keyExtractor(item, index) : index }, p.renderItem({ item, index }))) : p.ListEmptyComponent, p.ListFooterComponent);
@@ -39,7 +40,7 @@ const COMMON = {
   "@/src/components/secretary/SettingRow": `${UI} export const Toggle = make("Toggle");`,
   "@/src/components/ui/rail": "export const RAIL_W = 72;",
   // K7h: จอบอร์ด/รายการ/ภาพรวมทั้งจอ (แผงข้างของแท็บเล็ต)
-  "react-native-reanimated": `${UI} const A = { View: make("View"), ScrollView: make("ScrollView") }; export default A; export const useSharedValue = (v) => useRef({ value: v }).current, useAnimatedStyle = (f) => (globalThis.__anim ? f() : {}), withTiming = (v, _o, done) => (done && setTimeout(() => done(true), 0), v);`,
+  "react-native-reanimated": `${UI} const A = { View: make("View"), ScrollView: make("ScrollView") }; export default A; export const useSharedValue = (v) => useRef({ value: v }).current, useAnimatedStyle = (f) => (globalThis.__anim ? { ...f(), __live: f } : {}), withTiming = (v, _o, done) => (done && setTimeout(() => done(true), 0), v);`,
   "react-native-worklets": "export const scheduleOnRN = (f, ...a) => f(...a);",
   "react-native-safe-area-context": "export const useSafeAreaInsets = () => ({ top: 0, bottom: 0, left: 0, right: 0 });",
 };
@@ -47,7 +48,8 @@ const COMMON = {
 const ANY = "const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive || k === 'toString' ? () => '#000' : k === 'then' || k === '$$typeof' ? undefined : any), apply: () => any }); module.exports = Object.create(new Proxy({}, { get: (_, k) => (k === '__esModule' ? true : k === 'useTheme' ? () => ({ c: any }) : any) }));";
 /** `swap` = {ชื่อไฟล์ใน src: โค้ดแทน} — ชิ้นที่ไม่มีทางวาดนอกเครื่อง (กระดานลาก) */
 /** `openWeb` = ใช้ `useOpenAsWeb` ตัวจริงของฐาน (K7i: พาธที่เปิดต้องเป็นของจริง) · เพื่อนข้าง ๆ ในโฟลเดอร์เดียวกันยังเป็นของแทน */
-export async function reactHost({ build, src, mobile, app = join(mobile, "app/(app)/kanban"), files, auth, screens = [], swap = {}, openWeb = false }) {
+/** `shell` = ระยะโครงจอตัวจริง (@/src/components/ui/shell) ⇒ วัดความกว้างพื้นที่เนื้อหาของจอจริงได้ (K7j R1) */
+export async function reactHost({ build, src, mobile, app = join(mobile, "app/(app)/kanban"), files, auth, screens = [], swap = {}, openWeb = false, shell = false }) {
   const need = createRequire(join(mobile, "package.json"));
   const STUB = {
     "expo-router": `import { useEffect, useSyncExternalStore } from "react";
@@ -77,6 +79,7 @@ export async function reactHost({ build, src, mobile, app = join(mobile, "app/(a
         b.onResolve({ filter: /secretary\/openSystem$/ }, () => ({ path: real }));
         b.onResolve({ filter: /^\.\// }, (a) => (a.importer === real ? { path: a.path, namespace: "any" } : null));
       }
+      if (shell) b.onResolve({ filter: /^@\/src\/components\/ui\/shell$/ }, () => ({ path: join(mobile, "src/components/ui/shell.ts") }));
       b.onResolve({ filter: /./ }, (a) => (a.path in STUB ? { path: a.path, namespace: "stub" } : null));
       b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({ contents: STUB[a.path], resolveDir: mobile }));
       b.onResolve({ filter: /^(@\/src\/features\/kanban|\.)\// }, (a) => (a.path.split("/").pop() in swap ? { path: a.path.split("/").pop(), namespace: "swap" } : null));
