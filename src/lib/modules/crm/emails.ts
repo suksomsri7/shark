@@ -3444,7 +3444,8 @@ async function complaintAfterSteps(ctx: { tenantId: string; systemId: string }, 
       const view = await consents.current({ ...ctx, actorUserId: null }, SYSTEM_ACTOR, contactId);
       const email = view.channels.find((ch) => ch.channel === "EMAIL");
       const changedAt = email?.at ? new Date(email.at).getTime() : 0;
-      write = email?.granted !== false && (!eventAt || changedAt <= eventAt.getTime());
+      // native C7 ▸ เดิมข้ามเมื่อค่าเป็น false — ฝั่งสมาชิก false อาจเป็นแค่ "ไม่ติ๊กตอนสมัคร" ⇒ ตัดสินที่ `ifChanged` ใต้ล็อก (ถอนจริงแล้ว = ไม่เขียนซ้ำ) ◂
+      write = !eventAt || changedAt <= eventAt.getTime();
     } catch (e) {
       if (!isPermanentAfterStep(e)) throw e;
       write = false;

@@ -2051,7 +2051,7 @@ export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: s
   const linkedMemberSystem = wantMember && contact.memberCustomerId ? ((await consents.memberSystemOf(ctx.tenantId, contact.memberCustomerId))?.systemId ?? null) : null;
   const keyHash = createHash("sha256").update(key).digest("hex").slice(0, 32);
   const eventKey = `${EVENT.converted}#${contact.id}#${keyHash}`;
-  type Outcome = { replayed: boolean; customerId: string | null; companyId: string | null; dealId: string | null; memberCreated: boolean; companyCreated: boolean; partyId: string | null; revoked: string[]; reusedCompany?: { id: string; name: string } | null };
+  type Outcome = { replayed: boolean; customerId: string | null; companyId: string | null; dealId: string | null; memberCreated: boolean; companyCreated: boolean; partyId: string | null; revoked: string[]; reaffirmed: string[]; reusedCompany?: { id: string; name: string } | null };
   let out: Outcome;
   try {
     out = await prisma.$transaction(async (tx): Promise<Outcome> => {
@@ -2060,7 +2060,7 @@ export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: s
       const prior = await tx.outboxEvent.findUnique({ where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey: eventKey } }, select: { payload: true } });
       if (prior) {
         const p = (isObj(prior.payload) ? prior.payload : {}) as Record<string, unknown>;
-        return { replayed: true, customerId: str(p.customerId), companyId: str(p.companyId), dealId: str(p.dealId), memberCreated: false, companyCreated: false, partyId: null, revoked: [] };
+        return { replayed: true, customerId: str(p.customerId), companyId: str(p.companyId), dealId: str(p.dealId), memberCreated: false, companyCreated: false, partyId: null, revoked: [], reaffirmed: [] };
       }
       const pre = await tx.crmContact.findFirst({ where: { ...identityScope(ctx), id: contact.id } });
       if (!pre) throw fail("NOT_FOUND", NOT_FOUND_MSG);
@@ -2149,6 +2149,7 @@ export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: s
       //   ผ่าน facade ใน tx เดียวกัน (ลำดับล็อก: แถว CrmContact ข้างบน → แถว Customer ใน setConsent) · ถอนไม่ได้ = การแปลงทั้งก้อนย้อนกลับ
       //   ถอนอย่างเดียว ไม่เคยให้ (แคมเปญ/journey ของสมาชิกอ่าน MemberConsent ตรง — ถอนหลัง commit = มีช่วงที่ส่งหาคนที่ขอไม่รับ)
       let revoked: string[] = [];
+      let reaffirmed: string[] = []; // native C7 ▸ ถอนจริงอยู่ก่อนแล้ว (ไม่ใช่ผลของการแปลงนี้) ◂
       if (customerId && !memberCreated) {
         if (cur.memberCustomerId && cur.memberCustomerId !== contact.memberCustomerId) {
           throw fail("CONFLICT", "ผู้ติดต่อนี้เพิ่งถูกผูกกับสมาชิกระหว่างแปลง — รีเฟรชหน้าแล้วลองใหม่");
@@ -2156,7 +2157,7 @@ export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: s
         const sysId = cur.memberCustomerId ? linkedMemberSystem : memberSystemId;
         const chans = await consents.crmRevocations(tx, ctx.tenantId, cur);
         try {
-          revoked = (await consents.revokeOnMember(ctx, a, customerId, chans, { tx, memberSystemId: sysId, source: trail.consentSource })).revoked;
+          ({ revoked, reaffirmed } = await consents.revokeOnMember(ctx, a, customerId, chans, { tx, memberSystemId: sysId, source: trail.consentSource }));
         } catch {
           throw fail("CONFLICT", "ถอนความยินยอมในระบบสมาชิกไม่สำเร็จ ระบบจึงยกเลิกการแปลงทั้งหมดให้แล้ว (ข้อมูลไม่เปลี่ยน) — ลองใหม่อีกครั้ง");
         }
@@ -2195,7 +2196,7 @@ export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: s
       const lifecycleStage = target !== cur.lifecycleStage && canAdvanceLifecycle(cur.lifecycleStage, target) ? target : cur.lifecycleStage;
       // payload ของ event (id ล้วน) ประกอบก่อนเขียนแถว — แคช companyId ของผู้ติดต่อเขียนโดยบริการบริษัท (linkContactInTx) ไม่ใช่ที่นี่
       const convertedPayload = { contactId: cur.id, customerId, companyId, dealId, partyId: cur.partyId };
-      const outcome: Outcome = { replayed: false, customerId, companyId, dealId, memberCreated, companyCreated, partyId: cur.partyId, revoked, reusedCompany };
+      const outcome: Outcome = { replayed: false, customerId, companyId, dealId, memberCreated, companyCreated, partyId: cur.partyId, revoked, reaffirmed, reusedCompany };
       await tx.crmContact.update({ where: { id: cur.id }, data: { convertedAt: now, lifecycleStage, ...(customerId ? { memberCustomerId: customerId } : {}) } });
 
       // ⑦ event ใน tx เดียวกัน (key ผูกคีย์กันซ้ำ = แถวนี้คือ "ใบเสร็จ" ของคำขอ) · payload id ล้วน
@@ -2216,8 +2217,8 @@ export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: s
       after: { customerId: out.customerId, memberCreated: out.memberCreated, companyId: out.companyId, companyCreated: out.companyCreated, dealId: out.dealId, key: keyHash, memberConsentRevoked: out.revoked },
     });
     // setConsent ที่รับ tx ไม่เขียน audit เอง ⇒ เขียนแทนหลัง commit (ช่องทางที่ถอนจริงบนสมาชิก)
-    if (out.customerId && out.revoked.length > 0) {
-      await writeAudit({ tenantId: ctx.tenantId, actorId: actorId(ctx), action: "member.privacy.consent", targetType: "Customer", targetId: out.customerId, after: { revoked: out.revoked, granted: false, source: "STAFF", via: "crm.contact.convert" } });
+    if (out.customerId && out.revoked.length + out.reaffirmed.length > 0) {
+      await writeAudit({ tenantId: ctx.tenantId, actorId: actorId(ctx), action: "member.privacy.consent", targetType: "Customer", targetId: out.customerId, after: { revoked: out.revoked, ...(out.reaffirmed.length > 0 ? { alreadyRefused: out.reaffirmed } : {}), granted: false, source: "STAFF", via: "crm.contact.convert" } });
     }
     // createMember ที่รับ tx ไม่เขียน audit เอง (เขียนนอก tx ก่อน commit = audit ของสมาชิกที่อาจไม่มีจริง) ⇒ เขียนแทนหลัง commit
     if (out.memberCreated && out.customerId) {
@@ -2294,6 +2295,7 @@ export async function mergeContacts(ctx: ContactsCtx, actor: MemberActor, input:
   const scoreSvc = await import("./scoring");
   let keepPartyAfter: string | null = keep.partyId;
   let memberRevoked: string[] = [];
+  let memberReaffirmed: string[] = []; // native C7 ▸ ถอนจริงอยู่ก่อนแล้ว ◂
   // ผลลัพธ์ที่จะผูกสมาชิก: หาระบบสมาชิกไว้ก่อนเปิด tx (ถอนความยินยอมใน tx ต้องไม่เปิด connection ที่สองระหว่างถือล็อก)
   const memberPlanned = keep.memberCustomerId ?? drop.memberCustomerId ?? null;
   const memberSystemPlanned = memberPlanned ? ((await consents.memberSystemOf(ctx.tenantId, memberPlanned))?.systemId ?? null) : null;
@@ -2403,7 +2405,7 @@ export async function mergeContacts(ctx: ContactsCtx, actor: MemberActor, input:
         // มติผู้คุมงาน C1.4 (atomic): ถอนบนสมาชิกใน tx เดียวกัน (ลำดับล็อก: แถว CrmContact → แถว Customer) · ไม่ได้ = รวมทั้งก้อนย้อนกลับ
         const memberRevs = [...new Set([...dropRevs, ...keepRevs])].sort();
         try {
-          memberRevoked = (await consents.revokeOnMember(ctx, a, memberAfter, memberRevs, { tx, memberSystemId: memberSystemPlanned, source: trail.consentSource })).revoked;
+          ({ revoked: memberRevoked, reaffirmed: memberReaffirmed } = await consents.revokeOnMember(ctx, a, memberAfter, memberRevs, { tx, memberSystemId: memberSystemPlanned, source: trail.consentSource }));
         } catch {
           throw fail("CONFLICT", "ถอนความยินยอมในระบบสมาชิกไม่สำเร็จ ระบบจึงยกเลิกการรวมทั้งหมดให้แล้ว (ข้อมูลไม่เปลี่ยน) — ลองใหม่อีกครั้ง");
         }
@@ -2475,8 +2477,8 @@ export async function mergeContacts(ctx: ContactsCtx, actor: MemberActor, input:
     warnings.push("ยังไม่ได้ย้ายรายการที่ผูกกับผู้ติดต่อที่ถูกรวม — ย้ายเองได้จากหน้ารายการนั้น");
   }
   const auditBody = { keptId: keep.id, mergedId: drop.id, reason, moved, movedMore /* CRM C5.4-E */, customValuesMoved /* CRM C1.10 */, keepPartyId: keepPartyAfter, memberConsentRevoked: memberRevoked, warnings: warnings.length };
-  if (memberPlanned && memberRevoked.length > 0) {
-    await writeAudit({ tenantId: ctx.tenantId, actorId: actorId(ctx), action: "member.privacy.consent", targetType: "Customer", targetId: memberPlanned, after: { revoked: memberRevoked, granted: false, source: "STAFF", via: "crm.contact.merge" } });
+  if (memberPlanned && memberRevoked.length + memberReaffirmed.length > 0) {
+    await writeAudit({ tenantId: ctx.tenantId, actorId: actorId(ctx), action: "member.privacy.consent", targetType: "Customer", targetId: memberPlanned, after: { revoked: memberRevoked, ...(memberReaffirmed.length > 0 ? { alreadyRefused: memberReaffirmed } : {}), granted: false, source: "STAFF", via: "crm.contact.merge" } });
   }
   await writeAudit({ tenantId: ctx.tenantId, actorId: actorId(ctx), action: "crm.contact.merge", targetType: "CrmContact", targetId: keep.id, after: auditBody });
   await writeAudit({ tenantId: ctx.tenantId, actorId: actorId(ctx), action: "crm.contact.merged", targetType: "CrmContact", targetId: drop.id, before: { mergedIntoId: null }, after: auditBody });

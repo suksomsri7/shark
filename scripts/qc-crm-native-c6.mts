@@ -3,12 +3,13 @@
 //
 // "ชนจริง" = ธุรกรรมของอีกฝั่งเปิดค้างไว้ → ยิงคำสั่ง CRM → รอจนฐานบอกว่าคำสั่งนั้น**ติดล็อกของธุรกรรมที่เปิดค้าง** (pg_blocking_pids) → ค่อย commit
 // ทุกอย่างอยู่ในร้านชั่วคราว "C6ทดสอบ …" (slug `qc-ncrm6-<rand>`) ที่สร้างเองและลบเมื่อจบ
+// ใบ C7 (หมวด 1ข · รหัส `C7K-`): ล็อกความยินยอมผ่าน `lockConsents` ของโมดูลสมาชิก ไม่มีแถวจอง · ขอไม่รับจริงถึงแถวสมาชิกเสมอ · สมาชิกที่ถูกรวมแล้ว — เกณฑ์: briefs/C7-notes.md
 // รัน: bash /root/projects/shark-native-kfix/scripts/studio-run.sh qc qc-crm-native-c6
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 const { prisma } = await import("@/lib/core/db");
@@ -137,7 +138,7 @@ try {
     const J = await both(); const rj = await overlap((tx) => self(J.cust, "EMAIL", false, tx), () => put(J.c, "LINE", J.e, undefined, false)); const zj = await rows(J.cust);
     chk("C6-S1.11", "ลูกค้าถอน EMAIL ยังไม่ commit ตอนพนักงานถอน LINE = พนักงานรอ แล้วธงการตลาดรวมเป็น false", J.was === true && rj.blocked && rj.r.status === 200 && same(zj, [false, false, false]), { was: J.was, b: rj.blocked, r: brief(rj.r), zj });
     const K = await linked(); const rk = await put(K.c, "LINE", { granted: true, at: null });
-    chk("C6-S1.12", "ยังไม่เคยมีแถวแล้ว expected ไม่ตรง = 409 current: none · แถวที่จองไว้ไม่เหลือ", rk.status === 409 && /current: none/.test(rk.hint ?? "") && (await row(K.cust, "LINE")) === null, { r: brief(rk), row: await row(K.cust, "LINE") });
+    chk("C6-S1.12", "ยังไม่เคยมีแถวแล้ว expected ไม่ตรง = 409 current: none · ไม่มีแถวใหม่ของช่องทางใดเลย", rk.status === 409 && /current: none/.test(rk.hint ?? "") && (await P.memberConsent.count({ where: { customerId: K.cust } })) === 0, { r: brief(rk), rows: await P.memberConsent.findMany({ where: { customerId: K.cust } }) });
     const L = await linked(); const rl = await overlap((tx) => tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${L.c} FOR UPDATE`, () => put(L.c, "LINE", { granted: null, at: null }), (tx) => tx.crmContact.update({ where: { id: L.c }, data: { memberCustomerId: null } }));
     chk("C6-S4.3", "ถูกถอดการผูกสมาชิกระหว่างบันทึก = 409 · ไม่มีแถวทั้งสองฝั่ง", rl.blocked && rl.r.status === 409 && /current: none/.test(rl.r.hint ?? "") && (await row(L.cust, "LINE")) === null && (await P.crmContactConsent.count({ where: { contactId: L.c, channel: "LINE" } })) === 0, { b: rl.blocked, r: brief(rl.r) });
     await cool();
@@ -163,9 +164,135 @@ try {
     const rx = await put(X, "LINE", body, `${TAG}-X`);
     chk("C6-S4.2", "รหัสกันกดซ้ำเดิมใช้ลองใหม่ได้ (ไม่ติด 409 เดิม) และบันทึกลงที่สมาชิก", rx.status === 200 && (await row(H.cust, "LINE"))?.granted === true && (await P.crmContactConsent.count({ where: { contactId: X, channel: "LINE" } })) === 0, brief(rx));
 
-    // `ifChanged` (ลูกค้ากดยกเลิกอีเมล/แจ้งสแปม) ไม่ผ่านทางนี้ — ยังทำงานเหมือนเดิม
-    const one = await consents.set(cx("mgr"), act("mgr"), X, { channel: "LINE", granted: false }, { ifChanged: true }); const two = await consents.set(cx("mgr"), act("mgr"), X, { channel: "LINE", granted: false }, { ifChanged: true });
-    chk("C6-S1.9", "ตัวเทียบ: ifChanged เดิม — ครั้งแรกบันทึก ครั้งที่สองไม่เขียนซ้ำ", one.via === "MEMBER" && !one.unchanged && two.unchanged === true, { one, two });
+    // `ifChanged` (แจ้งสแปม): ครั้งที่สองไม่เขียนซ้ำ — ไม่มีแถว/เหตุการณ์/สมุดตรวจ/ประวัติเพิ่ม
+    const trace = async (cust: string) => [await P.auditLog.count({ where: { tenantId: T, action: "member.privacy.consent", targetId: cust } }), await P.outboxEvent.count({ where: { tenantId: T, type: "member.consent.changed", payload: { path: ["customerId"], equals: cust } } }), await P.memberActivity.count({ where: { customerId: cust, type: "CONSENT_REFUSED_AGAIN" } })];
+    const quitOnce = (c: string, source: string) => consents.set(cx("mgr"), act("mgr"), c, { channel: "LINE", granted: false, source }, { ifChanged: true }) as Promise<Any>;
+    const one = await quitOnce(X, "UNSUBSCRIBE"); const t1 = await trace(H.cust); const two = await quitOnce(X, "UNSUBSCRIBE"); const t2 = await trace(H.cust);
+    chk("C6-S1.9", "ตัวเทียบ: ifChanged เดิม — ครั้งแรกบันทึก ครั้งที่สองไม่เขียนซ้ำ (ทุกที่)", one.via === "MEMBER" && !one.unchanged && two.unchanged === true && same(t1, t2) && (await row(H.cust, "LINE")).granted === false, { one, two, t1, t2 });
+
+    // ════════════════════════════ 1ข ใบ C7: ตัวล็อกของระบบสมาชิก · ขอไม่รับจริง · สมาชิกที่ถูกรวม ════════════════════════════
+    await cool();
+    const PR = (await import("@/lib/modules/member/profile" as string)) as Any; const PV = (await import("@/lib/modules/member/privacy" as string)) as Any; const emails = (await import("@/lib/modules/crm/emails" as string)) as Any;
+    const boss = { ...mctx, actorUserId: who.owner!.id };
+    const mergeM = (keepId: string, mergeId: string) => PR.mergeMembers(boss, act("owner"), { keepId, mergeId, confirm: "MERGE" });
+    const tel = () => `08${String(10_000_000 + ((parseInt(rand, 16) + ++n * 7919) % 89_999_999))}`;
+    /** ลูกค้าสมัครเอง (LIFF) — `false` = ไม่ติ๊กช่องนั้นตอนสมัคร */
+    const signup = async (rows: Record<string, boolean>, x: Any = {}) => (await PR.createMember(boss, act("owner"), { phone: tel(), name: `สมัคร${n} ${rand}`, source: "LIFF", consents: Object.entries(rows).map(([channel, granted]) => ({ channel, granted, source: "LIFF" })), ...x })).customerId as string;
+    const on = async (cust: string, x: Any = {}) => mkContact({ memberCustomerId: cust, ...x });
+    const proof = (w: Any) => [w?.granted, w?.source, w?.revokedAt?.getTime() ?? null, w?.byUserId ?? null];
+    const optOut = (c: string) => app("mgr", "PUT", `/contacts/${c}/opt-out`, { optOut: true, source: "STAFF" });
+    const again7 = (cust: string, channel: string) => P.memberActivity.count({ where: { customerId: cust, type: "CONSENT_REFUSED_AGAIN", data: { path: ["channel"], equals: channel } } });
+
+    // ไม่ติ๊กตอนสมัคร ≠ ถอน: ขอไม่รับผ่าน CRM ต้องประทับเป็นถอนจริง · ลูกค้าถอนเองไว้ก่อน = แถวเดิมไม่ถูกทับ
+    const u1 = await signup({ EMAIL: false, SMS: false }); await self(u1, "LINE", true); await self(u1, "LINE", false); const c1 = await on(u1);
+    const [b1, l1] = [await row(u1, "EMAIL"), await row(u1, "LINE")]; await sleep(5); const q1 = await optOut(c1); const [b2, l2] = [await row(u1, "EMAIL"), await row(u1, "LINE")];
+    chk("C7K-1.1", "ไม่ติ๊กตอนสมัครแล้วขอไม่รับผ่าน CRM = แถวสมาชิกเป็นถอนจริง (เวลาใหม่ · ที่มา STAFF · คนกด)", q1.status === 200 && b1.source === "LIFF" && b2.granted === false && b2.source === "STAFF" && b2.revokedAt > b1.revokedAt && b2.byUserId === who.mgr!.id, { q: brief(q1), b1: proof(b1), b2: proof(b2) });
+    chk("C7K-1.2", "ลูกค้าถอนเองไว้ก่อน แล้วพนักงานขอไม่รับซ้ำ = เวลา/ที่มาเดิมไม่ถูกทับ · มีประวัติยืนยันซ้ำหนึ่งแถว", l1.source === "CUSTOMER_SELF" && same(proof(l1), proof(l2)) && (await again7(u1, "LINE")) === 1, { l1: proof(l1), l2: proof(l2), a: await again7(u1, "LINE") });
+    const y1 = await signup({ EMAIL: true }); await mergeM(y1, u1);
+    chk("C7K-1.3", "รวมสมาชิกคนนั้นกับคนที่ยินยอม = ไม่ยินยอม (การขอไม่รับไม่หาย)", (await row(y1, "EMAIL"))?.granted === false, proof(await row(y1, "EMAIL")));
+
+    // พนักงานที่แก้ลูกค้า CRM ได้แต่ไม่มีสิทธิ์แก้สมาชิก: ไม่เหลืออะไรให้ถอน = บันทึกขอไม่รับได้เหมือนเดิม · ยังมีช่องที่ยินยอม = ไม่บันทึกครึ่งเดียว
+    {
+      const seller = { ...act("a"), permissions: { ...who.a!.permissions, "crm.contact.update": true } }; const all: Record<string, boolean> = { LINE: false, WHATSAPP: false, EMAIL: false, SMS: false, PHONE: false, PUSH: false };
+      const [p1, p2] = [await on(await signup(all), { ownerUserId: who.a!.id }), await on(await signup({ ...all, LINE: true }), { ownerUserId: who.a!.id })];
+      const go = (c: string) => contacts.setOptOut(cx("a"), seller, c, { optOut: true }).then(() => "ok", (e: Any) => e?.code); const res = [await go(p1), await go(p2)]; const flags = [(await P.crmContact.findUnique({ where: { id: p1 } })).marketingOptOut, (await P.crmContact.findUnique({ where: { id: p2 } })).marketingOptOut];
+      chk("C7K-1.4", "ตัวเทียบ: พนักงานที่ไม่มีสิทธิ์แก้สมาชิก — ทุกช่องไม่ยินยอมอยู่แล้ว = บันทึกได้ · ยังมีช่องที่ยินยอม = ปฏิเสธ ไม่ตั้งธง", same(res, ["ok", "CONFLICT"]) && same(flags, [true, false]), { res, flags });
+    }
+
+    // ifChanged: แถว false ที่ไม่ใช่การถอนจริง ห้ามข้าม
+    const u2 = await signup({ LINE: false }); const c2 = await on(u2); const s0 = await row(u2, "LINE"); await sleep(5);
+    const [i1, i2] = [await quitOnce(c2, "UNSUBSCRIBE"), await quitOnce(c2, "UNSUBSCRIBE")]; const s1 = await row(u2, "LINE");
+    chk("C7K-2.1", "ifChanged ถอนกับแถวไม่ติ๊กตอนสมัคร = ไม่ข้าม (ประทับเป็นลูกค้าถอน) · ครั้งที่สองข้าม", !i1.unchanged && i2.unchanged === true && s0.source === "LIFF" && s1.source === "CUSTOMER_SELF" && s1.revokedAt > s0.revokedAt && same((await trace(u2)).slice(2), [0]), { i1, i2, s0: proof(s0), s1: proof(s1) });
+    const u3 = await signup({}); const c3 = await on(u3); await put(c3, "LINE", undefined, undefined, false); const s3 = await row(u3, "LINE");
+    const st = [await quitOnce(c3, "STAFF"), await quitOnce(c3, "STAFF")];
+    chk("C7K-2.2", "ifChanged ถอนกับแถวถอนที่พิสูจน์จากค่าที่คืนไม่ได้ (ที่มา STAFF) = เรียกยืนยันหนึ่งครั้ง ไม่ทับแถว · ครั้งถัดไปข้าม", !st[0].unchanged && st[1].unchanged === true && same(proof(s3), proof(await row(u3, "LINE"))) && (await again7(u3, "LINE")) === 1, { st, a: await again7(u3, "LINE") });
+    await self(u3, "SMS", true); const g3 = await consents.set(cx("mgr"), act("mgr"), c3, { channel: "SMS", granted: true }, { ifChanged: true });
+    chk("C7K-2.3", "ตัวเทียบ: ifChanged ให้ ที่ยินยอมอยู่แล้ว = ไม่เขียน (ที่มาของลูกค้าคงเดิม)", g3.unchanged === true && (await row(u3, "SMS")).source === "CUSTOMER_SELF", { g3, w: proof(await row(u3, "SMS")) });
+
+    // แจ้งสแปมที่ยิงซ้ำหลังเครื่องดับ (ธงตั้งแล้ว แต่ขั้นถอนยังไม่เกิด) กับแถวไม่ติ๊กตอนสมัคร
+    {
+      const u = await signup({ EMAIL: false }); const c = await on(u, { emailOptOut: true }); const pid = `${TAG}-prov`; const ev = `${TAG}-svix`; const secret = `whsec_${randomBytes(24).toString("base64")}`; const was = process.env.RESEND_WEBHOOK_SECRET;
+      await sleep(5);
+      const mail = await P.crmEmailMessage.create({ data: { tenantId: T, systemId: SYS, contactId: c, direction: "OUT", messageId: `${SYS}:<${TAG}@qc.invalid>`, threadKey: TAG, fromAddr: "qc@qc.invalid", subject: "ทดสอบ", status: "SENT", providerId: pid, trackTokenHash: TAG, sentAt: new Date() } });
+      await P.crmEmailEvent.create({ data: { tenantId: T, emailId: mail.id, kind: "COMPLAINT", providerEventId: ev, at: new Date() } });
+      process.env.RESEND_WEBHOOK_SECRET = secret;
+      const hook = async () => { const rawBody = JSON.stringify({ type: "email.complained", data: { email_id: pid } }); const ts = String(Math.floor(Date.now() / 1000)); const sig = createHmac("sha256", Buffer.from(secret.slice(6), "base64")).update(`${ev}.${ts}.${rawBody}`).digest("base64"); return emails.providerWebhook({ rawBody, headers: { "svix-id": ev, "svix-timestamp": ts, "svix-signature": `v1,${sig}` } }); };
+      try { const h1 = await hook(); const w1 = await row(u, "EMAIL"); const [h2, h3] = await Promise.all([hook(), hook()]); const w2 = await row(u, "EMAIL");
+        chk("C7K-2.4", "แจ้งสแปมยิงซ้ำหลังเครื่องดับ: แถวไม่ติ๊กตอนสมัครกลายเป็นลูกค้าถอนจริง · ยิงซ้ำอีกไม่เขียนเพิ่ม", [h1, h2, h3].every((h) => h.status === 200) && w1.source === "CUSTOMER_SELF" && same(proof(w1), proof(w2)) && same(await trace(u), [1, 1, 0]), { h: [h1, h2, h3], w1: proof(w1), w2: proof(w2), t: await trace(u) });
+      } finally { if (was === undefined) delete process.env.RESEND_WEBHOOK_SECRET; else process.env.RESEND_WEBHOOK_SECRET = was; }
+    }
+    await cool();
+
+    // สมาชิกที่ถูกรวมแล้ว แต่ผู้ติดต่อยังชี้รหัสเก่า
+    const old = async (x: Any = {}) => { const [k, m] = [await signup({ LINE: true, EMAIL: true }), await signup({})]; await mergeM(k, m); return { k, m, c: await on(m, x) }; };
+    const o1 = await old(); const none1 = { granted: null, at: null };
+    const g = [await put(o1.c, "SMS"), await put(o1.c, "SMS", none1)];
+    chk("C7K-3.1", "ลูกค้าถูกรวมแล้ว: ให้ = 409 ข้อความไทยบอกให้ไปที่สมาชิกที่เก็บไว้ (ส่ง/ไม่ส่ง expected) · ไม่มีแถวใหม่ทั้งสองรหัส", g.every((r) => r.status === 409 && r.code === "state_conflict" && /ถูกรวม/.test(r.msg ?? "") && !/^current:/.test(r.hint ?? "")) && (await row(o1.k, "SMS")) === null && (await P.memberConsent.count({ where: { customerId: o1.m } })) === 0, g.map(brief));
+    const gi = await consents.set(cx("mgr"), act("mgr"), o1.c, { channel: "LINE", granted: true }, { ifChanged: true }).then((r: Any) => r, (e: Any) => e);
+    chk("C7K-3.2", "ลูกค้าถูกรวมแล้ว: ifChanged ให้ ไม่ตอบ unchanged จากค่าของคนที่เก็บไว้ = CONFLICT", gi?.code === "CONFLICT" && /ถูกรวม/.test(gi.message), { code: gi?.code, m: gi?.message, u: gi?.unchanged });
+    // รหัสเก่ามีแถว "ไม่ยินยอม" ค้าง — เดิมการถอนถูกข้ามและไม่ถึงคนที่เก็บไว้
+    await P.memberConsent.create({ data: { tenantId: T, customerId: o1.m, channel: "LINE", granted: false, source: "STAFF", revokedAt: new Date() } });
+    const qi = await quitOnce(o1.c, "UNSUBSCRIBE");
+    chk("C7K-3.3", "ลูกค้าถูกรวมแล้ว: ifChanged ถอนไม่ถูกข้ามเพราะแถวค้างที่รหัสเก่า = ถอนถึงคนที่เก็บไว้", !qi.unchanged && (await row(o1.k, "LINE")).granted === false && (await row(o1.k, "EMAIL")).granted === true, { qi, k: proof(await row(o1.k, "LINE")) });
+    await P.memberConsent.create({ data: { tenantId: T, customerId: o1.m, channel: "EMAIL", granted: true, source: "STAFF", grantedAt: new Date() } });
+    const qa = await optOut(o1.c); const all1 = await P.memberConsent.findMany({ where: { customerId: { in: [o1.k, o1.m] } } });
+    chk("C7K-3.4", "ลูกค้าถูกรวมแล้ว: ขอไม่รับ = สำเร็จ · ไม่เหลือรหัสใดในสายที่ยังยินยอม · ธงการตลาดรวมเป็น false", qa.status === 200 && all1.length >= 7 && all1.every((w: Any) => w.granted === false && w.revokedAt) && (await flag(o1.k)) === false && (await flag(o1.m)) === false, { q: brief(qa), all1: all1.map((w: Any) => [w.customerId === o1.k ? "k" : "m", w.channel, w.granted]) });
+
+    const o2 = await old(); const r1 = await put(o2.c, "LINE", none1, undefined, false); const mid = [(await row(o2.k, "LINE")).granted, await P.memberConsent.count({ where: { customerId: o2.m } })];
+    const r2 = await put(o2.c, "LINE", { granted: /current: granted/.test(r1.hint ?? "") }, undefined, false); const e1 = await seen(o2.c, "EMAIL"); const r3 = await put(o2.c, "EMAIL", e1, undefined, false); const e2 = await seen(o2.c, "EMAIL");
+    chk("C7K-3.5", "expected จากรหัสเก่า = 409 พร้อมค่าปัจจุบัน ไม่เขียนอะไร · ส่งซ้ำด้วยค่านั้น = ถอนถึงคนที่เก็บไว้", r1.status === 409 && /^current: granted/.test(r1.hint ?? "") && same(mid, [true, 0]) && r2.status === 200 && (await row(o2.k, "LINE")).granted === false, { r1: brief(r1), mid, r2: brief(r2) });
+    chk("C7K-3.6", "จอโหลดใหม่เห็นค่าเดียวกับที่ระบบเทียบ (ค่า + เวลา) แล้วส่งสำเร็จ ไม่วน 409", e1.granted === true && !!e1.at && r3.status === 200 && e2.granted === false && e2.at === r3.data.at && (await row(o2.k, "EMAIL")).granted === false, { e1, r3: brief(r3), e2 });
+    const o3 = await old(); const cRow = await P.crmContact.findUnique({ where: { id: o3.c } });
+    chk("C7K-3.7", "ลูกค้าถูกรวมแล้ว: จอเห็นว่ายินยอม แต่ตัวตัดสินการส่งยังอ่านรหัสที่ผูก = ไม่ส่ง · ตัวเทียบ: ชี้คนที่เก็บไว้แล้ว = ส่งได้", (await seen(o3.c, "LINE")).granted === true && (await consents.canContact(cRow, "LINE")) === false && (await consents.canContact({ ...cRow, memberCustomerId: o3.k }, "LINE")) === true, await seen(o3.c, "LINE"));
+    await cool();
+
+    // แปลง/รวมผู้ติดต่อ: ประทับการขอไม่รับ · สมุดตรวจแยก "ถอนใหม่" กับ "ถอนอยู่แล้ว" · ไม่ส่งช่องที่ไม่เคยตอบ
+    const auditOf = async (cust: string, via: string) => ((await P.auditLog.findMany({ where: { tenantId: T, action: "member.privacy.consent", targetId: cust } })) as Any[]).map((x) => x.after).filter((x) => x?.via === via);
+    const u5 = await signup({ EMAIL: false }); await self(u5, "LINE", false); const l5 = await row(u5, "LINE"); const phone5 = (await P.customer.findUnique({ where: { id: u5 } })).phone;
+    const c5 = await mkContact({ phone: phone5, email: null, marketingOptOut: true }); const v5 = await app("mgr", "POST", `/contacts/${c5}/convert`, { member: { systemId: MEM } }); const a5 = await auditOf(u5, "crm.contact.convert");
+    chk("C7K-4.1", "แปลงแล้วผูกสมาชิกเดิม: ช่องไม่ติ๊กถูกประทับเป็นถอนจริง · ช่องที่ลูกค้าถอนเองไม่ถูกทับ และสมุดตรวจไม่บอกว่าเพิ่งถอน", v5.status === 200 && (await P.crmContact.findUnique({ where: { id: c5 } })).memberCustomerId === u5 && (await row(u5, "EMAIL")).source === "STAFF" && same(proof(l5), proof(await row(u5, "LINE"))) && a5.length === 1 && a5[0].revoked.includes("EMAIL") && !a5[0].revoked.includes("LINE") && same(a5[0].alreadyRefused, ["LINE"]), { v: brief(v5), a5 });
+    const c6 = await mkContact(); await put(c6, "EMAIL"); await put(c6, "SMS", undefined, undefined, false); const v6 = await app("mgr", "POST", `/contacts/${c6}/convert`, { member: { systemId: MEM } }); const u6 = (await P.crmContact.findUnique({ where: { id: c6 } })).memberCustomerId; const w6 = (await P.memberConsent.findMany({ where: { customerId: u6 }, orderBy: { channel: "asc" } })).map((w: Any) => [w.channel, w.granted]);
+    chk("C7K-4.2", "แปลงแล้วสร้างสมาชิกใหม่: คัดลอกเฉพาะช่องที่ลูกค้าเคยตอบ (ไม่มีแถวไม่ยินยอมของช่องที่ไม่เคยถาม)", v6.status === 200 && same(w6, [["EMAIL", true], ["SMS", false]]), { v: brief(v6), w6 });
+    const u7 = await signup({ EMAIL: false }); await self(u7, "SMS", false); const s7 = await row(u7, "SMS"); const keep7 = await on(u7); const drop7 = await mkContact(); await put(drop7, "EMAIL", undefined, undefined, false); await put(drop7, "SMS", undefined, undefined, false);
+    await contacts.mergeContacts(cx(), act("owner"), { keepId: keep7, mergeId: drop7, confirm: true, reason: "คนเดียวกันในข้อสอบ" }); const a7 = await auditOf(u7, "crm.contact.merge");
+    chk("C7K-4.3", "รวมผู้ติดต่อที่ขอไม่รับเข้าคนที่ผูกสมาชิก: กติกาเดียวกัน", (await row(u7, "EMAIL")).source === "STAFF" && same(proof(s7), proof(await row(u7, "SMS"))) && a7.length === 1 && same(a7[0].revoked, ["EMAIL"]) && same(a7[0].alreadyRefused, ["SMS"]), a7);
+    await cool();
+
+    // ชนจริง: ลูกค้ารอคิวของคำสั่ง CRM แล้วถอนช่องทางเดียวกัน (CRM ถือคิวแล้วค้างที่แถวลูกค้า)
+    const N = await linked(); let late: Promise<Any> | null = null; let queued = false;
+    const rn = await overlap((tx) => tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${N.cust} FOR UPDATE`, () => put(N.c, "LINE", none1), async () => { let done = false; late = self(N.cust, "LINE", false).finally(() => { done = true; }); await sleep(800); queued = !done; });
+    await late; const zn = [(await row(N.cust, "LINE")).granted, await flag(N.cust)];
+    chk("C7K-5.1", "ลูกค้าเข้าคิวรอคำสั่งของพนักงานแล้วถอนช่องเดียวกัน = ถอนชนะ · ธงการตลาดรวมเป็น false", rn.blocked && queued && rn.r.status === 200 && same(zn, [false, false]), { b: rn.blocked, queued, r: brief(rn.r), zn });
+
+    // รวม/ลบสมาชิกพร้อมกับคำสั่ง CRM: ไม่มีข้อผิดพลาดดิบ · ค่าสุดท้ายถูก
+    const bad5: Any[] = []; let okN = 0;
+    for (let i = 0; i < 6; i++) {
+      const [k, m] = [await signup({ EMAIL: true }), await signup({ LINE: true })]; const c = await on(i % 2 ? m : k); const e = await seen(c, "LINE");
+      const [r, mg] = await Promise.all([sleep(i * 60).then(() => put(c, "LINE", e, undefined, false)), mergeM(k, m).then(() => "ok", (x: Any) => String(x?.message))]);
+      const end = [(await row(k, "LINE"))?.granted ?? null, await flag(k), (await row(k, "EMAIL"))?.granted]; if (r.status === 200) okN++;
+      if (mg !== "ok" || ![200, 409].includes(r.status) || (r.status === 200 && end[0] !== false) || (r.status === 409 && end[0] !== true) || end[1] !== true || end[2] !== true) bad5.push({ i, e, r: brief(r), mg, end });
+    }
+    chk("C7K-5.2", "ถอนผ่าน CRM พร้อมกับรวมสมาชิก ×6: 200 = คนที่เก็บไว้ถอนแล้ว · 409 = ยังยินยอมเหมือนเดิม · ไม่มีข้อผิดพลาดดิบ", bad5.length === 0 && okN > 0, { okN, bad5 });
+    await cool();
+    const bad6: Any[] = [];
+    for (let i = 0; i < 3; i++) { const u = await signup({ LINE: true }); const c = await on(u); const e = await seen(c, "LINE"); const [r, er] = await Promise.all([put(c, "LINE", e, undefined, false), sleep(i * 50).then(() => PV.eraseMember(boss, u)).then(() => "ok", (x: Any) => String(x?.message))]); if (er !== "ok" || ![200, 404, 409, 422].includes(r.status) || (await row(u, "LINE"))?.granted !== false || (await flag(u)) !== false) bad6.push({ i, r: brief(r), er, w: proof(await row(u, "LINE")) }); }
+    chk("C7K-5.3", "ถอนผ่าน CRM พร้อมกับลบข้อมูลสมาชิก ×3: ไม่มีข้อผิดพลาดดิบ · จบที่ไม่ยินยอม", bad6.length === 0, bad6);
+
+    // รอคิวเกินเวลาของธุรกรรม = P2028 จริงจากฐาน → ลองใหม่เอง
+    const shortTx = async (id: string, ms: number | null, go: () => Promise<Res>) => { const real = P.$transaction; const codes: string[] = []; let tries = 0;
+      P.$transaction = (fn: Any, o: Any) => { if (typeof fn !== "function" || o) return real.call(P, fn, o); let mine = false; const wrapped = (tx: Any) => fn(new Proxy(tx, { get: (t, k) => k !== "crmContact" ? t[k] : new Proxy(t.crmContact, { get: (m, q) => q !== "findFirst" ? m[q] : (a: Any) => { if (a?.where?.id === id && a?.select?.mergedIntoId) { mine = true; tries++; if (ms === null) throw Object.assign(new Error("simulated timeout"), { code: "P2028" }); } return m.findFirst(a); } }) }));
+        return real.call(P, wrapped, { timeout: ms ?? 30_000, maxWait: 10_000 }).catch((e: Any) => { if (mine) codes.push(String(e?.code)); throw e; }); };
+      try { return { r: await go(), codes, tries }; } finally { P.$transaction = real; } };
+    const Q = await linked(); let p: Promise<{ r: Res; codes: string[]; tries: number }> | null = null;
+    await P.$transaction(async (tx: Any) => { await member.lockConsents(mctx, Q.cust, tx); p = shortTx(Q.c, 1_500, () => put(Q.c, "LINE", none1)); await sleep(3_500); }, { timeout: 30_000 });
+    const pq = await p!;
+    chk("C7K-6.1", "รอคิวเกินเวลาของธุรกรรม (P2028 จริง) = ลองใหม่เองแล้วสำเร็จ", pq.codes.includes("P2028") && pq.tries >= 2 && pq.r.status === 200 && (await row(Q.cust, "LINE"))?.granted === true, { ...pq, r: brief(pq.r) });
+    const R = await linked(); const pr = await shortTx(R.c, null, () => put(R.c, "LINE", none1));
+    chk("C7K-6.2", "P2028 ไม่เลิก = หยุดที่ 4 รอบ ตอบ 409 ภาษาไทยพร้อมค่าปัจจุบัน ไม่ใช่ 500 · ไม่มีแถว", pr.tries === 4 && pr.r.status === 409 && /^current: none/.test(pr.r.hint ?? "") && (await P.memberConsent.count({ where: { customerId: R.cust } })) === 0, { ...pr, r: brief(pr.r) });
+
+    const empty = await P.memberConsent.findMany({ where: { tenantId: T, granted: false, revokedAt: null } });
+    chk("C7K-7.1", "จบทุกฉากแล้วไม่มีแถว \"ไม่ยินยอม\" ที่ไม่มีเวลา (แถวจอง) เหลือในร้าน", empty.length === 0 && (await P.memberConsent.count({ where: { tenantId: T } })) > 30, empty);
+    await P.crmContact.updateMany({ where: { tenantId: T }, data: { archivedAt: new Date() } });
   }
 
   // ════════════════════════════ 2 คำขอส่วนลดกำพร้า ════════════════════════════

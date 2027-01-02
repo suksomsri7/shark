@@ -6,17 +6,23 @@
 //   • `canContact(contact, channel, {transactional?})` — **ตัวตัดสินตัวเดียว** ที่ผู้ส่งทุกเส้นทางของใบหลังเรียก (อีเมล · LINE ·
 //     sequence · กฎอัตโนมัติ · portal) "ตอนส่งจริง" — ห้ามเขียนกติกานี้ซ้ำที่อื่น
 // 🔴 แหล่งความจริงแหล่งเดียว (C20): ผู้ติดต่อที่ผูกสมาชิกแล้ว (`memberCustomerId`) อ่าน/เขียน `MemberConsent` ผ่าน facade สมาชิก
-//    (`getConsents` / `setConsent`) และ **ไม่เขียน** CrmContactConsent — สองที่เก็บ = วันหนึ่งไม่ตรงกันเงียบ ๆ
-// 🔴 ระบบสมาชิกของลูกค้าคนนั้นหาได้ผ่าน facade (`memberRefs` ต่อระบบ MEMBER ของร้าน) — ไม่อ่านตาราง Customer ตรง
+//    (`getConsents` / `lockConsents` / `setConsent`) และ **ไม่เขียน** CrmContactConsent — สองที่เก็บ = วันหนึ่งไม่ตรงกันเงียบ ๆ
+// 🔴 native C7: CRM ไม่เขียนและไม่ล็อกแถว `MemberConsent` เอง — อ่านเพื่อตัดสินใน tx = `lockConsents` (คิวเดียวกับทุกผู้เขียนฝั่งสมาชิก ไม่มีแถวจอง)
+//    ลำดับล็อก: แถว CrmContact → `lockConsents` → `setConsent` · READ COMMITTED · ห้ามแตะแถว Customer ก่อน `lockConsents` ในธุรกรรมเดียวกัน
+//    คู่มือ: ledger/native-plan/member/CONSENT-LOCK-FOR-CRM.md
+// 🔴 native C7: ลูกค้าขอไม่รับจริง = เรียก `setConsent(granted: false)` เสมอ แม้แถวเป็น false อยู่แล้ว — false มีสองความหมาย
+//    (ถอนจริง / ไม่ได้ติ๊กตอนสมัคร) และมีแค่โมดูลสมาชิกที่แยกออก · แถวที่ถอนจริงอยู่แล้วไม่ถูกทับเวลา/ที่มา
+// 🔴 `lockConsents` ของรหัสที่ถูกรวม = true ถ้ารหัสใดในสายยังยินยอม ("ยังมีอะไรให้ถอน") — ห้ามใช้ตัดสินว่าส่งได้ไหม (`canContact` ใช้ `getConsents`)
+// 🔴 ระบบสมาชิกของลูกค้าคนนั้นหาได้ผ่าน facade (`memberRefs` ต่อระบบ MEMBER ของร้าน) · อ่านตาราง Customer ตรงแค่ `memberMerged`
 // AUDIT-CLASS X8: marketing ต้องมีความยินยอมที่ "ให้ไว้" + ไม่ได้ขอไม่รับ · transactional ข้ามความยินยอม/การขอไม่รับได้
 //   แต่ **อีเมลที่เด้ง (emailBouncedAt) = ส่งไม่ได้เสมอ** (มติผู้คุมงาน C1.4 ข้อ 7) · ไม่มีแถวความยินยอม = ไม่ส่ง marketing
 
 import { randomUUID } from "node:crypto";
-import type { CrmContact, MemberConsentSource, Prisma } from "@prisma/client";
+import type { CrmContact, Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/core/audit";
 import { consentChannels, getChannel } from "@/lib/core/channels";
 import { emitOutbox } from "@/lib/core/outbox";
-import type { MemberActor } from "@/lib/modules/member";
+import type { ConsentDto, MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
 import { listTargetCandidates } from "./integrations"; // CRM C3.6 ▸ raw lookup ตัวเดียวของระบบปลายทาง ◂
 import { contactWhere } from "./where";
@@ -129,25 +135,25 @@ function consentMoved(granted: boolean | null, linkMoved = false): ContactsError
 
 /** native C6 ▸ การผูกสมาชิกของผู้ติดต่อเปลี่ยนไประหว่างบันทึก (`expected` เป็นของที่เก็บเดิม จึงเทียบกับของใหม่ไม่ได้) */
 class LinkChanged extends Error {}
+/** native C7 ▸ สถานะของช่องทางในรูปที่ `expected` เทียบ (`granted: null` = ไม่เคยมีรายการ) */
+const stateOf = (r: ConsentDto | undefined) => ({ granted: r?.granted ?? null, at: r?.grantedAt ?? r?.revokedAt ?? null });
 /**
- * native C6-R1 ▸ ถือแถวความยินยอมของสมาชิกคนนี้จนจบ tx แล้วคืนว่า "ช่องทางนี้ยังไม่เคยมีแถว" ไหม
- *   · ยังไม่มีแถวให้ล็อก ⇒ จองแถวไว้ (ชนกับคนที่กำลังเพิ่ม = รอเขาก่อน) — ไม่มีใครเห็น จนกว่า `setConsent` เขียนทับใน tx เดียวกัน · ไม่ผ่าน = ย้อนหายไปด้วย
- *   · ล็อก**ทุกช่องทาง** เพราะ `setConsent` นับช่องทางที่เหลือไปตั้ง `Customer.marketingConsent`: ช่องทางอื่นที่กำลังถูกถอนต้องจบก่อนนับ
- *   🔴 ต้องอยู่ที่ READ COMMITTED (ค่าเริ่มต้น) — ระดับสูงกว่านับจากภาพเก่าของธุรกรรม ธงค้าง "ยินยอม" ทั้งที่ถอนครบ (C6-review กลาง 1)
- *   ลำดับล็อก: CrmContact → MemberConsent (เรียงช่องทาง แบบเดียวกับ `crmRevocations`) → Customer (ใน `setConsent`) ◂
+ * native C7 ▸ แถวนี้พิสูจน์ได้ไหมว่าเป็นการถอนจริงแล้ว (เรียก `setConsent` ซ้ำก็ไม่มีอะไรให้ประทับ) — ใช้กันการยิงซ้ำของ `ifChanged` เท่านั้น
+ *   · เคยยืนยันไม่รับซ้ำ (`lastRefusedAt`) — โมดูลสมาชิกลงให้เฉพาะแถวที่ถอนจริง
+ *   · ลูกค้าถอนเอง (`CUSTOMER_SELF`) — แถวไม่ติ๊กมาจากฟอร์มสมัคร/หน้าขายเท่านั้น
+ *   นอกนั้น (STAFF · SIGNUP_FORM · LIFF · ไม่มีเวลา) บอกไม่ได้จากค่าที่คืน ⇒ ต้องเรียก
  */
-async function holdMemberConsents(tx: Tx, tenantId: string, customerId: string, channel: string, source: string): Promise<boolean> {
-  const reserved = await tx.memberConsent.createMany({ data: [{ tenantId, customerId, channel, granted: false, source: source as MemberConsentSource }], skipDuplicates: true });
-  await tx.$queryRaw`SELECT "id" FROM "MemberConsent" WHERE "customerId" = ${customerId} AND "tenantId" = ${tenantId} ORDER BY "channel" COLLATE "C" FOR UPDATE`;
-  return reserved.count === 1;
-}
+const surelyWithdrawn = (r: ConsentDto | undefined): boolean => r?.granted === false && (r.lastRefusedAt !== null || (r.revokedAt !== null && r.source === "CUSTOMER_SELF"));
+/** native C7 ▸ สมาชิกที่ผูกไว้ถูกรวมเข้าอีกคนแล้ว (ผู้ติดต่อยังไม่ถูกย้ายไปชี้คนที่เก็บไว้) — ดู `mergedIntoId` ไม่ใช่สถานะ */
+const memberMerged = async (db: Db, tenantId: string, customerId: string): Promise<boolean> =>
+  (await db.customer.count({ where: { id: customerId, tenantId, mergedIntoId: { not: null } } })) > 0;
 
-/** native C6 ▸ ฐานยกเลิกธุรกรรมเพราะล็อกไขว้ (40P01) / ชนกัน (40001) = ย้อนครบแล้ว ลองใหม่ได้ ◂ */
-function isWriteConflict(e: unknown): boolean {
+/** native C6 ▸ ฐานยกเลิกธุรกรรมเพราะล็อกไขว้ (40P01) / ชนกัน (40001) · native C7 ▸ รอคิวความยินยอมเกินเวลาของธุรกรรม (P2028) = ย้อนครบแล้ว ลองใหม่ได้ ◂ */
+function isTransient(e: unknown): boolean {
   let cur: unknown = e;
   for (let depth = 0; depth < 5 && cur && typeof cur === "object"; depth += 1) {
     const o = cur as { code?: unknown; originalCode?: unknown; kind?: unknown; cause?: unknown; meta?: { code?: unknown; driverAdapterError?: unknown } | null };
-    if ([o.code, o.originalCode, o.meta?.code].some((c) => c === "P2034" || c === "40001" || c === "40P01") || o.kind === "TransactionWriteConflict") return true;
+    if ([o.code, o.originalCode, o.meta?.code].some((c) => c === "P2034" || c === "P2028" || c === "40001" || c === "40P01") || o.kind === "TransactionWriteConflict") return true;
     cur = o.cause ?? o.meta?.driverAdapterError;
   }
   return false;
@@ -197,14 +203,13 @@ export async function latestCrmStates(db: Db, tenantId: string, contactId: strin
  * · ผู้ติดต่อที่ผูกสมาชิกแล้ว ⇒ เขียน MemberConsent ผ่าน facade สมาชิก (`setConsent`) และ **ไม่มี** แถวฝั่ง CRM
  * AUDIT-CLASS X3 (รีวิว C1.4 S3): ตัดสิน "CRM หรือสมาชิก" **หลังล็อกแถวผู้ติดต่อ** ใน tx — แปลงเป็นสมาชิกพร้อมกันไม่ทำให้เขียนผิดที่
  * CRM C5.4-D r2 ▸ S4 (มติผู้คุมงาน): `opts.ifChanged` — ตรวจ "ค่าล่าสุดของช่องทางนี้เท่ากับที่จะเขียนอยู่แล้วไหม" **ภายใต้ล็อกแถวผู้ติดต่อ**
- *   เท่ากัน = ไม่เขียนแถว/event/สมุดตรวจ แล้วคืน `unchanged: true` ⇒ ผู้เรียกที่อาจถูกยิงซ้ำพร้อมกัน (webhook แจ้งสแปมของ Resend)
+ *   เท่ากัน (native C7: สมาชิก + ถอน = ต้องเป็นการถอนจริงแล้วด้วย `surelyWithdrawn`) = ไม่เขียนแถว/event/สมุดตรวจ แล้วคืน `unchanged: true` ⇒ ผู้เรียกที่อาจถูกยิงซ้ำพร้อมกัน (webhook แจ้งสแปมของ Resend)
  *   ได้ผลครั้งเดียวจริงระดับฐาน · ผู้ติดต่อที่ผูกสมาชิก: อ่าน/เขียน MemberConsent ผ่าน facade สมาชิก **ใน tx เดียวกัน** (ลำดับล็อก
  *   CrmContact → Customer แบบเดียวกับ `revokeOnMember`) และเขียนสมุดตรวจ `member.privacy.consent` เองหลัง tx (setConsent ใน tx ไม่เขียนให้)
  *   ผู้เรียกเดิมทุกรายไม่ส่งธงนี้ = พฤติกรรมเดิมทุกประการ (การบันทึกของพนักงานคือเหตุการณ์ที่ต้องมีแถวเสมอ แม้ค่าเท่าเดิม) ◂
  * native C6 ▸ `opts.expected` = เทียบแล้วเขียนเป็นอะตอมต่อผู้เขียนทุกทาง:
  *   · ยังไม่ผูกสมาชิก — ผู้เขียน CrmContactConsent ทุกทางล็อกแถว CrmContact ⇒ ล็อกนั้นพอ (READ COMMITTED)
- *   · ผูกสมาชิก — หน้าสมาชิก/ลูกค้า upsert แถว MemberConsent โดยไม่ล็อกอะไรก่อน (แตะ Customer ทีหลังเฉพาะเมื่อธงการตลาดเปลี่ยน)
- *     ⇒ `holdMemberConsents` ถือแถวของลูกค้าคนนี้ไว้ก่อนอ่าน-เทียบ (ช่องทางที่ยังไม่มีแถว = จองแถวไว้ใน tx)
+ *   · ผูกสมาชิก — ผู้เขียน MemberConsent ทุกทางถือคิวความยินยอมของลูกค้าก่อนอ่าน ⇒ `lockConsents` เข้าคิวเดียวกันแล้วค่อยเทียบ
  *     คนที่บันทึกก่อนเรา = เรารอแล้วเห็นค่าใหม่ → 409 · คนที่มาทีหลัง = รอเราแล้วทับ (ลำดับจริง) ◂
  */
 export async function set(
@@ -221,11 +226,11 @@ export async function set(
     try {
       return await setOnce(ctx, actor, contactId, input, opts, link);
     } catch (e) {
-      if (isWriteConflict(e) && attempt < EXPECTED_TRIES) continue;
-      if (!(e instanceof LinkChanged) && !isWriteConflict(e)) throw e;
+      if (isTransient(e) && attempt < EXPECTED_TRIES) continue;
+      if (!(e instanceof LinkChanged) && !isTransient(e)) throw e;
       // ธุรกรรมย้อนครบแล้ว ⇒ อ่านค่าปัจจุบัน (ที่เก็บปัจจุบัน) บอกผู้เรียก
       const channel = consentChannel(input?.channel);
-      const { channels } = await channelsOf(ctx.tenantId, await loadContact(ctx, actor, contactId));
+      const { channels } = await channelsOf(ctx.tenantId, await loadContact(ctx, actor, contactId), true);
       throw consentMoved(channels.find((c) => c.channel === channel)?.granted ?? null, e instanceof LinkChanged);
     }
   }
@@ -256,7 +261,7 @@ async function setOnce(
   const preMemberSys = memberInTx && contact.memberCustomerId ? await memberSystemOf(ctx.tenantId, contact.memberCustomerId) : null;
   const mctxOf = (systemId: string) => ({ tenantId: ctx.tenantId, systemId, actorUserId: ctx.actorUserId ?? actor.userId ?? null });
 
-  const decided = await prisma.$transaction(async (tx): Promise<{ member: string | null; unchanged?: true; memberWritten?: string; at?: Date | null }> => {
+  const decided = await prisma.$transaction(async (tx): Promise<{ member: string | null; unchanged?: true; memberWritten?: string; at?: Date | null; again?: boolean }> => {
     await tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${contact.id} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
     const pre = await tx.crmContact.findFirst({ where: { id: contact.id, tenantId: ctx.tenantId, systemId: contact.systemId }, select: { memberCustomerId: true, mergedIntoId: true } });
     if (!pre) throw fail("NOT_FOUND", NOT_FOUND_MSG);
@@ -273,18 +278,22 @@ async function setOnce(
       const sysId = preMemberSys?.systemId ?? null;
       if (!sysId) throw fail("CONFLICT", "ผู้ติดต่อนี้ผูกกับสมาชิกที่ไม่พบในระบบสมาชิกแล้ว — ตรวจการผูกสมาชิกก่อนบันทึกความยินยอม");
       let savedAt: Date | null = null;
+      let again = false;
       try {
         const m = await memberFacade();
-        const never = expected !== null && (await holdMemberConsents(tx, ctx.tenantId, pre.memberCustomerId, channel, memberSource(source)));
-        const cur = never ? undefined : (await m.getConsents(mctxOf(sysId), pre.memberCustomerId, tx)).find((r) => r.channel === channel);
-        if (expected) assertConsentAsSeen(cur ? { granted: cur.granted, at: cur.grantedAt ?? cur.revokedAt } : undefined, expected);
-        if (ifChanged && cur && cur.granted === granted) return { member: null, unchanged: true };
+        const cur = (await m.lockConsents(mctxOf(sysId), pre.memberCustomerId, tx)).find((r) => r.channel === channel);
+        const now = stateOf(cur);
+        if (expected) assertConsentAsSeen(now, expected);
+        // ให้: รหัสที่ถูกรวมแล้วตอบ unchanged ไม่ได้ (ค่า true เป็นของคนที่เก็บไว้) — ให้ `setConsent` ปฏิเสธ
+        if (ifChanged && (granted ? now.granted === true && !(await memberMerged(tx, ctx.tenantId, pre.memberCustomerId)) : surelyWithdrawn(cur))) return { member: null, unchanged: true };
         const saved = await m.setConsent(mctxOf(sysId), actor, pre.memberCustomerId, { channel, granted, source: memberSource(source) }, tx);
-        savedAt = saved.grantedAt ?? saved.revokedAt;
+        savedAt = stateOf(saved).at;
+        again = saved.lastRefusedAt !== null;
       } catch (e) {
+        // ให้ที่รหัสที่ถูกรวม = CONFLICT ข้อความของโมดูลสมาชิก **ไม่ติด `current`**: มี `current` แอปจะอ่านว่า "มีคนเปลี่ยนค่าไปก่อน" แล้วทิ้งข้อความที่บอกให้ไปหน้าสมาชิกที่เก็บไว้
         throw memberError(e);
       }
-      return { member: null, memberWritten: pre.memberCustomerId, at: savedAt };
+      return { member: null, memberWritten: pre.memberCustomerId, at: savedAt, again };
     }
     if (pre.memberCustomerId) return { member: pre.memberCustomerId };
     if (expected) assertConsentAsSeen((await latestCrmStates(tx, ctx.tenantId, contact.id)).get(channel), expected);
@@ -323,7 +332,7 @@ async function setOnce(
       action: "member.privacy.consent",
       targetType: "Customer",
       targetId: decided.memberWritten,
-      after: { channel, granted, source: memberSource(source) },
+      after: { channel, granted, source: memberSource(source), ...(decided.again ? { alreadyRefused: true } : {}) }, // รูปเดียวกับที่โมดูลสมาชิกเขียนเอง
     });
     return { channel, granted, via: "MEMBER", at: decided.at };
   }
@@ -383,9 +392,10 @@ export const flaggedChannels = (c: { marketingOptOut: boolean; emailOptOut: bool
 
 /**
  * ถอนความยินยอมของสมาชิกผ่าน facade สมาชิก (`setConsent` granted=false · ที่มา STAFF) — **ถอนอย่างเดียว ไม่เคยให้**
- * ช่องทางที่สมาชิกถอนไว้แล้วไม่เขียนซ้ำ · idempotent
+ * native C7 ▸ เรียก `setConsent` **ทุกช่องทางที่ขอ** แม้ค่าเป็น false อยู่แล้ว (ไม่ติ๊กตอนสมัคร ≠ ถอน — ดูหัวไฟล์) · ผลแยกสองกอง:
+ *   `revoked` = ถอนใหม่ (แถวเปลี่ยน) · `reaffirmed` = ถอนจริงอยู่ก่อนแล้ว แถวเดิมไม่ถูกแตะ โมดูลสมาชิกลงประวัติยืนยันซ้ำ — ห้ามบอกผู้ใช้/สมุดตรวจว่า "เพิ่งถอน" ◂
  * · `opts.tx` (มติผู้คุมงาน C1.4 — atomic): อ่าน/เขียนใน transaction ของผู้เรียก · ถอนช่องไหนไม่ได้ = **โยน** (ผู้เรียก rollback ทั้งก้อน) ·
- *   ผู้เรียกต้องส่ง `memberSystemId` มาเอง (หาไว้ก่อนเปิด tx — ไม่เปิด connection ที่สองระหว่างถือล็อก) · ลำดับล็อก: แถว CrmContact → แถว Customer
+ *   ผู้เรียกต้องส่ง `memberSystemId` มาเอง (หาไว้ก่อนเปิด tx — ไม่เปิด connection ที่สองระหว่างถือล็อก) · ลำดับล็อก: แถว CrmContact → คิวความยินยอม (`lockConsents`) → แถว Customer
  * · ไม่ส่ง tx (setOptOut — ถอนก่อนบันทึกฝั่ง CRM): คืนช่องทางที่ถอนไม่สำเร็จให้ผู้เรียกตัดสิน · สมาชิกหาไม่พบ = ทุกช่องทางไม่สำเร็จ
  */
 export async function revokeOnMember(
@@ -395,43 +405,61 @@ export async function revokeOnMember(
   channels: readonly string[],
   /** `source` (native C2b) = ที่มาที่บันทึกฝั่งสมาชิก — ไม่ส่ง = STAFF */
   opts: { tx?: Tx; memberSystemId?: string | null; source?: ContactConsentSource } = {},
-): Promise<{ revoked: string[]; failed: string[] }> {
+): Promise<{ revoked: string[]; reaffirmed: string[]; failed: string[] }> {
   const want = [...new Set(channels)].filter((c) => getChannel(c)?.canConsent);
-  if (want.length === 0) return { revoked: [], failed: [] };
+  if (want.length === 0) return { revoked: [], reaffirmed: [], failed: [] };
   const systemId = opts.memberSystemId ?? (opts.tx ? null : (await memberSystemOf(ctx.tenantId, customerId))?.systemId ?? null);
   if (!systemId) {
     if (opts.tx) throw fail("CONFLICT", "ไม่พบสมาชิกที่ผูกไว้ในระบบสมาชิก จึงถอนความยินยอมไม่ได้ — ระบบยกเลิกรายการทั้งหมดให้แล้ว (ข้อมูลไม่เปลี่ยน)");
-    return { revoked: [], failed: want };
+    return { revoked: [], reaffirmed: [], failed: want };
   }
   const m = await memberFacade();
   const mctx = { tenantId: ctx.tenantId, systemId, actorUserId: ctx.actorUserId ?? actor.userId ?? null };
-  const current = new Map((await m.getConsents(mctx, customerId, opts.tx)).map((r) => [r.channel, r.granted]));
+  // ถือคิวก่อนเขียนช่องแรก + รู้ว่าช่องไหนยังยินยอมอยู่ (สมาชิกที่ถูกรวม: คนที่เก็บไว้ถอนแล้วแต่รหัสเก่ายังยินยอม = ยังเป็นการถอนใหม่)
+  const before = new Map((opts.tx ? await m.lockConsents(mctx, customerId, opts.tx) : await memberStates(ctx.tenantId, systemId, customerId, true)).map((r) => [r.channel, r.granted]));
+  const mayStamp = m.hasMemberPerm(actor, "member.customer.update");
   const source = memberSource(opts.source ?? "STAFF");
   const revoked: string[] = [];
+  const reaffirmed: string[] = [];
   const failed: string[] = [];
   for (const channel of want) {
-    if (current.get(channel) === false) continue;
-    if (opts.tx) {
-      await m.setConsent(mctx, actor, customerId, { channel, granted: false, source }, opts.tx);
-      revoked.push(channel);
-      continue;
-    }
+    // ผู้กดไม่มีสิทธิ์แก้สมาชิก + ไม่เหลืออะไรให้ถอน = ข้ามเหมือนเดิม (ไม่งั้นพนักงานขายบันทึกขอไม่รับ/แปลง/รวมไม่ได้เลย) — แถวไม่ติ๊กที่ยังไม่ประทับ
+    //   โมดูลสมาชิกอ่านธง/บันทึกฝั่ง CRM ชดเชยตอนรวมสมาชิก (`crmRefusedOf`)
+    if (!mayStamp && before.get(channel) === false) continue;
     try {
-      await m.setConsent(mctx, actor, customerId, { channel, granted: false, source });
-      revoked.push(channel);
-    } catch {
+      const saved = await m.setConsent(mctx, actor, customerId, { channel, granted: false, source }, opts.tx);
+      (saved.lastRefusedAt !== null && before.get(channel) !== true ? reaffirmed : revoked).push(channel);
+    } catch (e) {
+      if (opts.tx) throw e;
       failed.push(channel);
     }
   }
-  return { revoked, failed };
+  return { revoked, reaffirmed, failed };
 }
 
-async function channelsOf(tenantId: string, contact: ContactConsentSubject): Promise<{ memberLinked: boolean; channels: ConsentState[] }> {
+/**
+ * ความยินยอมของสมาชิกที่ผูกไว้ · `view` (จอ + ค่าที่แนบกับ 409) = ค่าเดียวกับที่ `set` เทียบ: รหัสที่ถูกรวมแล้วอ่านผ่าน `lockConsents`
+ *   ไม่งั้นจอได้ "ยังไม่เคยบันทึก" จากรหัสเก่า ส่ง `expected` นั้นแล้วได้ 409 วนไม่จบ · 🔴 `canContact` ไม่ใช้ทางนี้
+ */
+async function memberStates(tenantId: string, systemId: string, customerId: string, view: boolean): Promise<ConsentDto[]> {
+  const m = await memberFacade();
+  const mctx = { tenantId, systemId, actorUserId: null };
+  if (view && (await memberMerged(prisma, tenantId, customerId))) {
+    try {
+      return await prisma.$transaction((tx) => m.lockConsents(mctx, customerId, tx));
+    } catch (e) {
+      if (!isTransient(e)) throw e; // คิวยาว (กำลังรวมสมาชิกก้อนใหญ่) — อ่านรหัสเดิมไปก่อน ไม่ทำให้หน้าลูกค้าเปิดไม่ได้
+    }
+  }
+  return m.getConsents(mctx, customerId);
+}
+
+async function channelsOf(tenantId: string, contact: ContactConsentSubject, view = false): Promise<{ memberLinked: boolean; channels: ConsentState[] }> {
   const defs = consentChannels();
   if (contact.memberCustomerId) {
     const sys = await memberSystemOf(tenantId, contact.memberCustomerId);
     if (!sys) return { memberLinked: true, channels: defs.map((d) => ({ channel: d.key, label: d.label, granted: null, source: null, at: null })) };
-    const rows = await (await memberFacade()).getConsents({ tenantId, systemId: sys.systemId, actorUserId: null }, contact.memberCustomerId);
+    const rows = await memberStates(tenantId, sys.systemId, contact.memberCustomerId, view);
     const byKey = new Map(rows.map((r) => [r.channel, r]));
     return {
       memberLinked: true,
@@ -454,7 +482,7 @@ async function channelsOf(tenantId: string, contact: ContactConsentSubject): Pro
 /** สถานะปัจจุบันต่อช่องทาง (+ ธงขอไม่รับ/อีเมลเด้ง) — ผู้ติดต่อที่ผูกสมาชิกอ่านจาก MemberConsent ที่เดียว */
 export async function current(ctx: ConsentsCtx, actor: MemberActor, contactId: string): Promise<ConsentView> {
   const contact = await loadContact(ctx, actor, contactId);
-  const { memberLinked, channels } = await channelsOf(ctx.tenantId, contact);
+  const { memberLinked, channels } = await channelsOf(ctx.tenantId, contact, true);
   // CRM C5.5-fix14 r4 (รีวิว RV14-13) ▸ ผู้ติดต่อที่ผูกสมาชิก + ผู้ดูที่โมดูลสมาชิกไม่ให้เห็นสมาชิกคนนั้น: คง `granted` (ตัดสินการส่ง) และ `memberLinked`
   //   (ล็อกการแก้) ไว้ แต่ตัดที่มา/เวลาของความยินยอมฝั่งสมาชิก (`source`/`at` = ข้อมูลของสมาชิก ไม่จำเป็นต่อการติดต่อ) ·
   //   ผู้ดูที่เห็นสมาชิก/งานระบบ (OWNER) = เดิมทุกไบต์ · ธง `memberLinked` ที่เหลือ = คำถามเจ้าของ (Q4) ◂
