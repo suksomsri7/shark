@@ -49,6 +49,7 @@ import * as companiesSvc from "./companies";
 import { crmRetentionOf, parseCrmSettings } from "./settings";
 import { CRM_HARD_CAPS } from "./limits-shared";
 import { anonymizeContactInTx, AUDIT_CHANGED_MARK, AUDIT_IDENTITY_KEYS } from "./contacts";
+import { CHAIN_DEPTH_MAX, erasedMemberIds } from "./erased";
 import { isPlaceholderContactName, joinName } from "./contacts-shared";
 import * as party from "@/lib/modules/party";
 import { errDetail, logOps } from "@/lib/core/ops";
@@ -535,7 +536,6 @@ async function writeMails(tx: Tx, tenantId: string, rows: readonly MailWrite[], 
 }
 
 /** ผู้ติดต่อที่ถูกรวมเข้ามาในคนนี้ทั้งสาย (`mergedIntoId` ซ้อนกันได้) — รีวิว C3.9 B2 */
-const CHAIN_DEPTH_MAX = 20;
 const CHAIN_ROWS_MAX = 1_000;
 export async function mergedChain(tx: Tx, ctx: { tenantId: string; systemId: string }, id: string): Promise<{ ids: string[]; truncated: boolean }> {
   const out: string[] = [];
@@ -1369,32 +1369,43 @@ async function sensitiveFieldIds(tenantId: string): Promise<string[]> {
 /**
  * ระเบียนกำหนดเองที่แม่เป็นสมาชิกซึ่ง **ถูกลบจริงแล้ว** — ทุกระบบ CRM ของร้าน (มติ 2 ม.ค. รอบ 4 + รอบ 6): ลบค่าอ่อนไหว (+ไฟล์ของช่องนั้น +ประวัติค่า)
  * และไฟล์แนบของระเบียน (`CrmFileLink` RECORD) · ชื่อระเบียน → คำกลาง · ค่าทั่วไปคงไว้
- * 🔴 คนที่เคยถูกรวมแล้วร้านเปิดกลับ (มี `mergedIntoId` แต่ ACTIVE/SUSPENDED) = ลูกค้าที่ยังใช้งาน: ไม่ลบ และไม่เดินต่อจากเขา ·
- *   ไม่ใช้เงื่อนไข "ต้องเป็น MERGED" เพราะคนกลางสายที่ถูกลบไปก่อนเป็น CLOSED
+ * 🔴 สายรวม: เฉพาะคนที่ยังเป็น MERGED หรือถูกลบจริงไปก่อน (`erasedMemberIds`) · เปิดกลับ/ระงับ = ลูกค้าที่ยังใช้งาน และร้านปิดบัญชีเอง (CLOSED ไม่เคยถูกลบ)
+ *   = ไม่ลบ และไม่เดินต่อจากเขา — กรณีร้านปิดเองแยกไม่ได้ว่ารวมถูกหรือรวมผิด จึง WARN รหัสให้คนตัดสิน (R4-1)
  * ค้นด้วยรหัสสมาชิก (รวมคนที่ถูกรวมเข้ามาในเขา) ไม่ใช่ Party ⇒ สมาชิกอื่นที่ใช้ Party ร่วมไม่ถูกแตะ · ไม่ขึ้นกับว่ามีผู้ติดต่อ CRM หรือผู้ติดต่อถูกลบไปก่อนแล้วไหม
  * ทำซ้ำ/พร้อมกันได้ · ไฟล์: ลบวัตถุก่อนแล้วค่อยลบแถวค่า/ลิงก์ (แถวคือที่จำรหัสไฟล์) ⇒ ที่เก็บล้ม = แถวยังอยู่ โยนให้ event ส่งใหม่แล้วทำต่อได้
  */
 async function eraseMemberRecords(tenantId: string, customerId: string, deps?: PrivacyDeps | null): Promise<void> {
   const members = [customerId];
+  const shut: string[] = [];
   for (let frontier = [customerId], depth = 0; frontier.length && depth < CHAIN_DEPTH_MAX; depth += 1) {
-    frontier = (await prisma.customer.findMany({ where: { tenantId, mergedIntoId: { in: frontier }, status: { notIn: ["ACTIVE", "SUSPENDED"] } }, select: { id: true } })).map((m) => m.id).filter((x) => !members.includes(x));
+    const into = (await prisma.customer.findMany({ where: { tenantId, mergedIntoId: { in: frontier }, status: { in: ["MERGED", "CLOSED"] } }, select: { id: true, status: true } })).filter((m) => !members.includes(m.id));
+    const dead = await erasedMemberIds(tenantId, into.filter((m) => m.status === "CLOSED").map((m) => m.id));
+    const mine = (m: { id: string; status: string }) => m.status === "MERGED" || dead.has(m.id);
+    shut.push(...into.filter((m) => !mine(m)).map((m) => m.id));
+    frontier = into.filter(mine).map((m) => m.id);
     members.push(...frontier);
   }
-  const ids = (await prisma.customRecord.findMany({ where: { tenantId, parentType: "CUSTOMER", parentId: { in: members } }, select: { id: true } })).map((r) => r.id);
+  if (shut.length) await logOps("WARN", "crm.privacy", "สมาชิกที่เคยถูกรวมเข้ากับสมาชิกที่ถูกลบ ถูกร้านปิดบัญชีเองโดยไม่เคยลบข้อมูล — ไม่ได้ลบระเบียน CRM ของเขา ตรวจว่าเป็นคนเดียวกันไหม ถ้าใช่ให้ลบข้อมูลสมาชิกนั้นด้วย", { tenantId, detail: JSON.stringify({ customerId, closedMemberIds: shut.slice(0, 20), total: shut.length }) });
+  const his = { tenantId, parentType: "CUSTOMER" as const, parentId: { in: members } };
+  const ids = (await prisma.customRecord.findMany({ where: his, select: { id: true } })).map((r) => r.id);
   if (!ids.length) return;
-  const titles = (await prisma.customRecord.updateMany({ where: { tenantId, id: { in: ids }, title: { not: CRM_ERASED_RECORD_TITLE } }, data: { title: CRM_ERASED_RECORD_TITLE } })).count;
+  const titles = (await prisma.customRecord.updateMany({ where: { ...his, id: { in: ids }, title: { not: CRM_ERASED_RECORD_TITLE } }, data: { title: CRM_ERASED_RECORD_TITLE } })).count;
   const sens = { tenantId, recordId: { in: ids }, fieldId: { in: await sensitiveFieldIds(tenantId) } };
   let values = (await prisma.customRecordValue.deleteMany({ where: { ...sens, valueFileId: null } })).count;
   values += (await prisma.customRecordValueHistory.deleteMany({ where: sens })).count;
   let files = 0;
   let failed = 0;
   const d = storeDeps(deps);
-  for (const v of await prisma.customRecordValue.findMany({ where: { ...sens, valueFileId: { not: null } }, select: { id: true, valueFileId: true } })) {
+  // ลบไฟล์ใช้เวลา: ระเบียนที่พนักงานย้ายไปให้สมาชิกอื่นระหว่างนี้ = ไม่แตะไฟล์ของมันแล้ว (R4-3)
+  const stillHis = async (recordId: string) => (await prisma.customRecord.count({ where: { ...his, id: recordId } })) > 0;
+  for (const v of await prisma.customRecordValue.findMany({ where: { ...sens, valueFileId: { not: null } }, select: { id: true, recordId: true, valueFileId: true } })) {
+    if (!(await stillHis(v.recordId))) continue;
     if ((await deleteFileAsset({ tenantId }, v.valueFileId ?? "", d).catch(() => ({ ok: false as const }))).ok) files += (await prisma.customRecordValue.deleteMany({ where: { id: v.id, tenantId } })).count;
     else failed += 1;
   }
   let attachments = 0;
-  for (const l of await prisma.crmFileLink.findMany({ where: { tenantId, entityType: "RECORD", entityId: { in: ids } }, select: { id: true, fileId: true } })) {
+  for (const l of await prisma.crmFileLink.findMany({ where: { tenantId, entityType: "RECORD", entityId: { in: ids } }, select: { id: true, entityId: true, fileId: true } })) {
+    if (!(await stillHis(l.entityId))) continue;
     if ((await deleteFileAsset({ tenantId }, l.fileId, d).catch(() => ({ ok: false as const }))).ok) attachments += (await prisma.crmFileLink.deleteMany({ where: { id: l.id, tenantId } })).count;
     else failed += 1;
   }

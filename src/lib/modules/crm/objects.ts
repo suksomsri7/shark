@@ -27,6 +27,7 @@ const memberFacade = () => import("@/lib/modules/member");
 /** engine ฟิลด์ตัวเดียวของระบบ (member facade → namespace `fields` · ใบ C1.2a) */
 const engine = async () => (await memberFacade()).fields;
 import { prisma } from "./db";
+import { erasedTitleRecordIds } from "./erased";
 import { noteCrmUsage } from "./limits"; // CRM C3.9 ▸ เตือนจำนวนวัตถุ ◂
 // CRM C1.7 ▸ การมองเห็นของรายการ = ตามแม่ (where.ts → visibility) · คีย์สิทธิ์ผ่าน access.ts ◂
 import { companyWhere, contactWhere, dealWhere, recordWhere } from "./where";
@@ -651,16 +652,18 @@ async function recomputeTitles(ctx: ObjectsCtx, actor: MemberActor, obj: CustomO
   let changed = 0;
   try {
   for (;;) {
-    const rows: { id: string; title: string }[] = await prisma.customRecord.findMany({
+    const rows: { id: string; title: string; parentType: CustomParent; parentId: string | null }[] = await prisma.customRecord.findMany({
       where: { tenantId: ctx.tenantId, systemId: ctx.systemId, objectId: obj.id },
       orderBy: { id: "asc" },
       take: RETITLE_BATCH,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, title: true },
+      select: { id: true, title: true, parentType: true, parentId: true },
     });
     if (rows.length === 0) break;
+    const erased = await erasedTitleRecordIds(ctx.tenantId, rows); // ชื่อของคนที่ถูกลบตาม PDPA ไม่คำนวณกลับ
     const values = await valuesOf(ctx, obj, actor, rows.map((r) => r.id));
     for (const r of rows) {
+      if (erased.has(r.id)) continue;
       const next = titleOf(values[r.id]?.[obj.titleFieldKey]) ?? fallbackTitle(obj);
       if (next === r.title) continue;
       await prisma.customRecord.updateMany({ where: { id: r.id, tenantId: ctx.tenantId, systemId: ctx.systemId }, data: { title: next } });
@@ -932,7 +935,7 @@ async function updateRecord(ctx: ObjectsCtx, actor: MemberActor, objectKey: stri
       // ชื่อรายการตาม titleFieldKey (ส่งชื่อมาเอง = ชื่อนั้นชนะ) · ฟิลด์อื่นเปลี่ยน = ชื่อเดิม
       let title = rec.title;
       if (explicitTitle) title = explicitTitle;
-      else if (changed.includes(obj.titleFieldKey)) {
+      else if (changed.includes(obj.titleFieldKey) && !(await erasedTitleRecordIds(ctx.tenantId, [rec], tx)).has(rec.id)) {
         // AUDIT-CLASS X8 (D8): ฟิลด์ชื่อที่ (กลายเป็น) อ่อนไหว ⇒ ชื่อสำรอง
         const titleSensitive = isSensitiveField(await (await engine()).listLayout(fc, { includeArchived: true }, tx), obj.titleFieldKey);
         title = (titleSensitive ? null : titleOf(values[obj.titleFieldKey])) ?? fallbackTitle(obj);
