@@ -12,10 +12,12 @@ import { writeAudit } from "@/lib/core/audit";
 import { toMemberActor } from "@/lib/modules/member";
 import { assertCanCrm } from "./access";
 import { assertCrmV2, CrmV2DisabledError } from "./ui-version";
-import { eraseContact, exportContact, exportTenant, getExport, listMyExports, retentionSettings, type PrivacyCtx } from "./privacy";
+import { eraseContact, exportContact, exportTenant, getExport, isContactErased, listMyExports, retentionSettings, type PrivacyCtx } from "./privacy";
+import { requestContactErase } from "./erase-wait";
 import { ERASE_PENDING_MESSAGE, LEAD_RETENTION_CONFIRM_WORD, PrivacyError, type ContactExportBundle, type CrmExportDto, type EraseCounts } from "./privacy-shared";
 import { setCrmRetentionKeys } from "./settings";
 import { CrmLimitError } from "./limits-shared";
+import { formatThaiDateFull } from "@/lib/ui/date";
 
 type Fail = { ok: false; error: string; code?: string };
 
@@ -39,9 +41,9 @@ function failOf(e: unknown): Fail {
   return { ok: false, error: "ทำรายการไม่สำเร็จ ระบบยกเลิกรายการให้แล้ว — ลองใหม่อีกครั้ง" };
 }
 
-/** ลบข้อมูลส่วนบุคคลของผู้ติดต่อ (PDPA · danger — ยืนยัน + เหตุผล ≥ 5 · คีย์ crm.contact.delete) */
-// รีวิว C3.9 B3: commit แล้ว = ลบแล้วเสมอ — ขั้นหลัง commit ที่ยังไม่ครบ (followUp PENDING) ไม่ใช่ความล้มเหลวของคำขอนี้
-//   ⇒ ตอบ ok + ข้อความ "ลบแล้ว · กำลังล้างข้อมูลที่เชื่อมโยง" (ตัวรับ `crm.contact.erased` ทำต่อจนครบ) · ไม่บอกผู้ใช้ว่า "ยกเลิกแล้ว"
+/** ปุ่ม "ลบข้อมูลส่วนบุคคล" ของหน้าผู้ติดต่อ (PDPA · danger — ยืนยัน + เหตุผล ≥ 5 · คีย์ crm.contact.delete) */
+// ใบ ง-E4 (มติเจ้าของ 1 ม.ค.): ปุ่มเว็บ = ขอลบ รอ 7 วันเหมือนในแอป และลบสมาชิกตามได้เฉพาะคนที่มีสิทธิ์ชุดเดียวกับหน้าสมาชิก ⇒ `erased: false` + ข้อความบอกวัน
+//   คนที่ถูกลบไปแล้ว (หน้าที่เปิดค้างไว้) = กวาดซ้ำทันทีเหมือนเดิม (C3.9-fix H7) — ไม่มีข้อมูลใหม่ให้รอ
 export async function eraseContactAction(
   systemId: string,
   contactId: string,
@@ -49,21 +51,24 @@ export async function eraseContactAction(
 ): Promise<{ ok: true; erased: boolean; counts: EraseCounts | null; message: string } | Fail> {
   try {
     const { ctx, actor } = await session(systemId, "crm.contact.delete");
-    const r = await eraseContact(ctx, actor, { contactId, confirm: input?.confirm === true, reason: String(input?.reason ?? ""), source: "REQUEST" });
+    const ask = { contactId, confirm: input?.confirm === true, reason: String(input?.reason ?? "") };
+    let message: string;
+    if (await isContactErased(ctx.tenantId, contactId)) {
+      const again = await eraseContact(ctx, actor, { ...ask, source: "REQUEST" });
+      message = again.followUp === "PENDING" ? ERASE_PENDING_MESSAGE : "ผู้ติดต่อนี้ถูกลบข้อมูลไปก่อนหน้านี้แล้ว — ระบบกวาดข้อมูลที่หลงเข้ามาใหม่ (ถ้ามี) ให้อีกรอบแล้ว";
+    } else {
+      const r = await requestContactErase(ctx, actor, { ...ask, via: "WEB" });
+      const when = `ข้อมูลจะถูกลบถาวรเช้ามืดวันที่ ${formatThaiDateFull(r.eraseOn)} · ยกเลิกได้ในแอป Lekha ถึงสิ้นวันที่ ${formatThaiDateFull(r.cancelUntil)}`;
+      const memberNote = !r.memberLinked
+        ? ""
+        : r.memberWillErase
+          ? " · ข้อมูลสมาชิกที่ผูกไว้จะถูกลบด้วย"
+          : " · ข้อมูลสมาชิกที่ผูกไว้จะไม่ถูกลบ เพราะผู้ขอไม่มีสิทธิ์ลบข้อมูลสมาชิก — ให้ผู้มีสิทธิ์ลบในระบบสมาชิก";
+      message = `${r.already ? "มีคำขอลบรออยู่แล้ว ใช้คำขอเดิม" : "รับคำขอลบแล้ว ยังไม่ลบทันที"} — ${when}${memberNote}`;
+    }
     revalidateAndWake(`/app/sys/${systemId}/crm/contacts`);
     revalidateAndWake(`/app/sys/${systemId}/crm/contacts/${contactId}`);
-    const message = !r.erased
-      ? "ผู้ติดต่อนี้ถูกลบข้อมูลไปก่อนหน้านี้แล้ว — ระบบกวาดข้อมูลที่หลงเข้ามาใหม่ (ถ้ามี) ให้อีกรอบแล้ว" // C3.9-fix H7 · รีวิว NOTE
-      : r.followUp === "PENDING"
-        ? ERASE_PENDING_MESSAGE
-        : "ลบข้อมูลส่วนบุคคลแล้ว — ดีลและตัวเลขยอดขายยังอยู่ครบแบบไม่ระบุตัวตน";
-    // CRM C3.9-fix ▸ H5: สมาชิกที่ผูกไว้ถูกจัดการตามกติกาของระบบสมาชิก — บอกผู้กดให้ชัดว่ายังเหลืออะไรต้องทำ ◂
-    const memberNote = r.memberSkipped
-      ? " · ข้อมูลสมาชิกที่ผูกไว้ยังไม่ถูกลบ เพราะบัญชีของคุณไม่มีสิทธิ์ลบข้อมูลสมาชิก — ให้ผู้มีสิทธิ์ลบในระบบสมาชิก"
-      : r.memberPending
-        ? " · ส่งคำขอลบข้อมูลสมาชิกที่ผูกไว้แล้ว รออนุมัติในระบบสมาชิก"
-        : "";
-    return { ok: true, erased: r.erased, counts: r.counts, message: `${message}${memberNote}` };
+    return { ok: true, erased: false, counts: null, message };
   } catch (e) {
     return failOf(e);
   }

@@ -185,6 +185,8 @@ try {
   const rows = Array.isArray(raw) ? raw : raw?.rows;
   if (!Array.isArray(rows) || rows.length === 0) throw new Error("ไม่มีแถว (rows ว่างหรือหาย)");
   ROWS = rows as Row[];
+  // ORACLE-EDIT ใบ ง-E4: ข้อความ `db` ของแถวนี้ใน registry ยังเป็นผลของการลบทันที (registry อยู่นอกเขตของใบนี้) — ผลจริงตรวจเข้มกว่าที่ POST_CHECKS
+  for (const r of ROWS) if (r.testid === "contact-privacy-erase-submit" && r.expect) r.expect.db = "AuditLog crm.contact.erase_requested";
 } catch (e) {
   console.error(`❌ อ่านทะเบียน ${INVENTORY_PATH} ไม่ได้ — ${e instanceof Error ? e.message : e}`);
   console.log(`JSON_SUMMARY ${JSON.stringify({ total: 0, passed: 0, fatal: "registry unreadable" })}`);
@@ -656,6 +658,8 @@ function ownedElsewhere(pattern: string): string[] {
 const AUDIT_STATE_ROWS = new Set(["contact-privacy-erase", "contact-privacy-erase-reason", "contact-privacy-erase-confirm", "contact-privacy-erase-submit", "contact-privacy-erase-cancel"]);
 const THROWAWAY = new Map<string, string>(); // `${user}|${device}` → CrmContact id
 const THROWAWAY_IDS = () => new Set(THROWAWAY.values());
+/** ใบ ง-E4: คำขอรอลบของ throwaway ต้องหายไปพร้อมตัวเขา — ไม่งั้นงานรายวันเจอคำขอที่ไม่มีผู้ติดต่อแล้วเตือนทุกคืน */
+const dropEraseRequests = async (): Promise<void> => { for (const id of THROWAWAY_IDS()) await P.crmImportJob.deleteMany({ where: { tenantId: TENANT, kind: "CONTACT_ERASE", options: { path: ["contactId"], equals: id } } }).catch(() => undefined); };
 async function createThrowaways(): Promise<void> {
   const owner = (E.users?.owner?.userId as string | undefined) ?? null;
   for (const u of userKeys) for (const [d] of VIEWPORTS) {
@@ -1957,8 +1961,12 @@ const poll = async (fn: () => Promise<boolean>, ms = 6000): Promise<boolean> => 
 POST_CHECKS.set("contact-privacy-erase-submit", async ({ pressedAt, pathId }) => {
   const cid = pathId("contacts");
   if (!cid || !THROWAWAY_IDS().has(cid)) return `ไม่ได้กดบนผู้ติดต่อ throwaway (${cid ?? "-"}) — ห้ามลบผู้ติดต่อซีด`;
-  const ok = await poll(async () => !!(await P.auditLog.findFirst({ where: { tenantId: TENANT, action: "crm.contact.erase", targetId: cid, createdAt: { gte: pressedAt } }, select: { id: true } })));
-  return ok ? null : `ไม่มี AuditLog crm.contact.erase ของ ${cid} หลังกด`;
+  // ORACLE-EDIT ใบ ง-E4 (มติเจ้าของ 1 ม.ค. 2570: ปุ่มเว็บรอ 7 วันเหมือนในแอป): กดแล้ว = คำขอรอลบหนึ่งรายการ · เดิมคาดว่าลบทันที (AuditLog crm.contact.erase)
+  const logged = (action: string) => P.auditLog.findFirst({ where: { tenantId: TENANT, action, targetId: cid, createdAt: { gte: pressedAt } }, select: { id: true } });
+  if (!(await poll(async () => !!(await logged("crm.contact.erase_requested"))))) return `ไม่มี AuditLog crm.contact.erase_requested ของ ${cid} หลังกด`;
+  const open = await P.crmImportJob.count({ where: { tenantId: TENANT, kind: "CONTACT_ERASE", status: "QUEUED", options: { path: ["contactId"], equals: cid } } });
+  if (open !== 1) return `คำขอรอลบของ ${cid} มี ${open} รายการ (ต้อง 1)`;
+  return (await logged("crm.contact.erase")) ? `${cid} ถูกลบทันที ทั้งที่ต้องรอ 7 วัน` : null;
 });
 const colOf = async (model: string, id: string | null | undefined, col: string): Promise<unknown> => (id ? (await P[model].findFirst({ where: { id }, select: { [col]: true } }).catch(() => null))?.[col] : undefined);
 const want = (label: string, fn: () => Promise<boolean>) => async (): Promise<string | null> => ((await poll(fn)) ? null : label);
@@ -2202,8 +2210,8 @@ async function runUser(browser: Any, user: UserKey, ctx: Ctx, items: PlanItem[])
   for (const [key, rowsOfPageRaw] of groups) {
     gi++;
     // registry order, except rows with `needs` go last: an earlier row of the same page may create what they need
-    // it5 (RV-1): the erase SUBMIT goes last on its throwaway page — after it the contact is erased (AuditLog flag) and the
-    //   erase panel/cancel no longer exist for that contact
+    // it5 (RV-1): the erase SUBMIT goes last on its throwaway page (ใบ ง-E4: it now only files a 7-day request, so the panel stays;
+    //   last is still right — a second press would answer with the same open request)
     const lastRank = (t: string) => (t === "contact-privacy-erase-submit" ? 2 : 0);
     const rowsOfPage = [...rowsOfPageRaw].sort((a, b) => lastRank(a.testid) - lastRank(b.testid) || (a.needs ? 1 : 0) - (b.needs ? 1 : 0) || a.idx - b.idx);
     const [path, device] = key.split("·") as [string, string];
@@ -2963,6 +2971,7 @@ async function main() {
     if (MINE.sessionIds.length) { try { cleaned += (await P.session.deleteMany({ where: { id: { in: MINE.sessionIds } } })).count; } catch { /* ignore */ } }
     await healFixtures();
     await healCapFixture();
+    await dropEraseRequests();
     if (THROWAWAY.size) { try { const d = await P.crmContact.deleteMany({ where: { id: { in: [...THROWAWAY.values()] }, tenantId: TENANT } }); console.log(`🧩 ลบ throwaway ${d.count}`); } catch (e) { console.log(`  ⚠️ ลบ throwaway ไม่สำเร็จ — ${e instanceof Error ? e.message : e}`); } }
     // it5 (RV-9): every runner-made row must be gone — anything left is a cleanup FAILURE of the pass (not a log line)
     {
@@ -2996,6 +3005,7 @@ if (!DRY && (THROWAWAY.size || LINES_DEALS.size || THREADS.size || XFIX.length))
     await deleteLinesDeals();
     await deleteThreadFixtures();
     await deleteExtraFixtures();
+    await dropEraseRequests();
     await P.crmContact.deleteMany({ where: { id: { in: [...THROWAWAY.values()] }, tenantId: TENANT } }).catch(() => {});
     console.log(`🧩 safety net: ลบ fixture ที่ค้าง ${left}`);
   }
