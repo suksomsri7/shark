@@ -48,7 +48,7 @@ import { listBoardTable } from "../../table";
 import { listBoardTimeline, TIMELINE_ZOOMS, timelineWindow } from "../../timeline";
 import { createBoardFromTemplate, saveBoardAsTemplate } from "../../templates";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { assertKeyScope, hrCheckOrRetry } from "../guards";
+import { assertKeyScope, assertSeesBoardMembers, hrCheckOrRetry, seesBoardMembers } from "../guards";
 import { isAgentActor, type ApiActor } from "@/lib/api/actor";
 import type { ApiOpTool } from "@/lib/api/op";
 import { ApiError, nothingWritten, withExtra } from "@/lib/api/respond";
@@ -226,13 +226,16 @@ const boardsGet = defineKanbanOp({
     // 🔴 K3t: ค่าช่องคือข้อมูลที่ร้านกรอกเอง (ชื่อ/เบอร์ลูกค้าได้) ⇒ ไม่ออกทางผู้ช่วย/MCP จนกว่าฐานจะเพิ่มในตารางความเสี่ยง · เปิดเมื่อไรต้องตัดการ์ดงานบุคคล (`hr`) ออกด้วย
     const chips = archived || viaAssistant(actor) ? null : await fieldsOnCardForCards(ctx.tenantId, board.id, board.columns.flatMap((c) => c.cards.map((x) => x.id)));
     const boardCard = (c: (typeof board.columns)[number]["cards"][number]) => ({ ...cardRow(c), isRecurring: c.recurrenceRule !== null, ...(chips ? { fieldsOnCard: chips.get(c.id) ?? [] } : {}) });
+    const menu = boardMenuCan(actor, board.role, archived);
+    // K4b: เรื่องสมาชิกและใครเห็นบอร์ด ต้องเป็นบอร์ดที่คนออกคีย์เปิดได้ — เท่าด่านของคำสั่งจริง
+    if ("manageMembers" in menu && !(await seesBoardMembers(actor, board.id))) Object.assign(menu, { manageMembers: false, setVisibility: false, setUnit: false });
     const cardsOf = (c: (typeof board.columns)[number]) => (hr ? hrRowsLast(c.cards, (x) => hr.has(x.id)) : c.cards);
     return {
       ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.filter((x) => !hr?.has(x.id)).length, 0), starred }),
       unitName: board.unitId ? (units.get(board.unitId) ?? null) : null,
       role: board.role,
       watching: ctx.actorUserId ? watch.board : null,
-      viewerCan: can && { ...can, ...boardMenuCan(actor, board.role, archived), ...boardArchiveCan(actor, board.role, archived) },
+      viewerCan: can && { ...can, ...menu, ...boardArchiveCan(actor, board.role, archived) },
       // K3l: หัวบอร์ดในคลังยังเปิดได้ (แอปใช้บอกสถานะ + ปุ่มกู้) แต่ไม่ส่งการ์ด — เท่าคำสั่งอ่านการ์ดอื่น · `cardCount` ยังบอกจำนวน
       columns: board.columns.map((c) => ({ ...columnRow(c), cards: archived ? [] : cardsOf(c).map(boardCard) })),
     };
@@ -363,7 +366,7 @@ const boardsUpdate = defineKanbanOp({
   path: "/boards/{id}",
   kind: "write",
   action: "kanban.board.rename",
-  summary: "Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board; `visibility` and `unitId` change who can see it and also need the permission kanban.board.member.manage. GET /boards/{id}/access-preview tells beforehand how many people would lose or gain the board.",
+  summary: "Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board; `visibility` and `unitId` change who can see it and also need the permission kanban.board.member.manage. With an API key they also need the person who created the key to be able to open the board; otherwise the answer is a 404, as if the board did not exist, and nothing is changed. GET /boards/{id}/access-preview tells beforehand how many people would lose or gain the board.",
   label: "แก้ไขบอร์ด",
   // tool: BOARD_UPDATE_TOOL,
   input: boardsUpdateInput,
@@ -373,7 +376,11 @@ const boardsUpdate = defineKanbanOp({
     const boardId = params.id!;
     // ตั้งค่าบอร์ด = ADMIN ของบอร์ดใบนั้น (เหมือน `renameBoardAction`) · มองไม่เห็น = 404
     await assertBoardRole(ctx, boardId, "ADMIN");
-    if (input.visibility !== undefined || input.unitId !== undefined) assertMayChangeAccess(actor);
+    if (input.visibility !== undefined || input.unitId !== undefined) {
+      // K4b R1: ไม่มีด่านนี้ คีย์เปิดบอร์ดลับให้ทั้งร้าน (หรือย้ายเข้าสาขาของคนออกคีย์) แล้วอ่านรายชื่อได้
+      await assertSeesBoardMembers(actor, boardId);
+      assertMayChangeAccess(actor);
+    }
     await assertUnitOfShop(ctx.tenantId, input.unitId);
     if (input.name !== undefined) await renameBoard(ctx.tenantId, ctx.systemId, boardId, input.name, ctx.actorUserId ?? null);
     await updateBoardFields(ctx, boardId, {
@@ -484,19 +491,18 @@ const boardsMembersList = defineKanbanOp({
   path: "/boards/{id}/members",
   kind: "read",
   action: "kanban.board.read",
-  summary: "List the people explicitly invited to this board and their board role. People need the ADMIN role on the board; an API key may read it with any scope. `email` is only sent to an API key that may manage board members, never to the app or through an assistant tool.",
+  summary: "List the people explicitly invited to this board and their board role. People need the ADMIN role on the board; an API key may read it with any scope, but only on a board that the person who created the key can open right now. Any other board is a 404, exactly as if it did not exist. Returns the user id, display name and roles only, never an e-mail or phone number.",
   label: "รายชื่อสมาชิกบอร์ด",
   // tool: BOARD_MEMBERS_TOOL,
   test: "K1.15-S2.15",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    const key = actor.kind === "apikey";
-    // K3i: ด่านอยู่ที่ op (เดิมอยู่แค่ประตูแอป) — เท่าหน้าตั้งค่าบอร์ดบนเว็บ · คีย์ที่ผู้เชื่อมต่อใช้อยู่ยังอ่านรายชื่อได้ แต่อีเมลเฉพาะคีย์ผู้ดูแล
-    if (!key) await assertBoardRole(ctx, params.id!, "ADMIN");
+    await assertSeesBoardMembers(actor, params.id!);
+    // K3i: ด่านอยู่ที่ op (เดิมอยู่แค่ประตูแอป) — เท่าหน้าตั้งค่าบอร์ดบนเว็บ · คีย์อ่านรายชื่อได้ทุกชุดสิทธิ์
+    if (actor.kind !== "apikey") await assertBoardRole(ctx, params.id!, "ADMIN");
     const rows = await listMembers(ctx, params.id!);
-    const withEmail = key && actor.can(ACCESS_ACTION);
-    // `listMembers` เป็นค่าของหน้าตั้งค่าบอร์ด: คนไม่มีชื่อได้อีเมลหรือรหัสมาในช่อง name
-    return rows.map((m) => ({ userId: m.userId, name: personName(m.userId, m.name === m.email || m.name === m.userId ? null : m.name), ...(withEmail ? { email: m.email } : {}), role: m.role, tenantRole: m.tenantRole }));
+    // 🔴 K4b: `listMembers` เป็นค่าของหน้าตั้งค่าบอร์ด — มีอีเมล และคนไม่มีชื่อได้อีเมลหรือรหัสมาในช่อง name · ห้ามส่งแถวออกทั้งก้อน
+    return rows.map((m) => ({ userId: m.userId, name: personName(m.userId, m.name === m.email || m.name === m.userId ? null : m.name), role: m.role, tenantRole: m.tenantRole }));
   },
 });
 
@@ -507,7 +513,7 @@ const boardsAccessPreview = defineKanbanOp({
   kind: "read",
   // สิทธิ์จริงตรวจใน handler (ผู้ดูแลบอร์ด + จัดการสมาชิก) — ชุดอ่านของผู้ช่วยไม่มีสิทธิ์นั้น ตั้งตรงนี้ = เจ้าของร้านใช้เครื่องมือไม่ได้ (เหตุเดียวกับ `automation.rules.list`)
   action: "kanban.board.read",
-  summary: "What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing; without a parameter it compares the board with itself, so nobody loses or gains it. Requires the ADMIN role on that board and the permission kanban.board.member.manage.",
+  summary: "What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing; without a parameter it compares the board with itself, so nobody loses or gains it. Requires the ADMIN role on that board and the permission kanban.board.member.manage. An API key also needs the person who created it to be able to open the board; otherwise 404.",
   label: "ดูผลก่อนเปลี่ยนว่าใครเห็นบอร์ด",
   // tool: BOARD_ACCESS_PREVIEW_TOOL,
   input: z
@@ -519,6 +525,7 @@ const boardsAccessPreview = defineKanbanOp({
   test: "NK3I-4.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
+    await assertSeesBoardMembers(actor, params.id!);
     await assertBoardRole(ctx, params.id!, "ADMIN");
     assertMayChangeAccess(actor);
     const unitId = input.unitId === undefined ? undefined : input.unitId === "none" ? null : input.unitId;
@@ -564,12 +571,13 @@ const boardsMembersAdd = defineKanbanOp({
   path: "/boards/{id}/members",
   kind: "write",
   action: "kanban.board.member.manage",
-  summary: "Invite a staff member who has joined the shop to a board. Inviting someone who is already on it changes their role; the last declared ADMIN cannot be demoted this way.",
+  summary: "Invite a staff member who has joined the shop to a board. Inviting someone who is already on it changes their role; the last declared ADMIN cannot be demoted this way. An API key can only do this on a board that the person who created the key can open; any other board is a 404, as if it did not exist.",
   label: "เพิ่มสมาชิกบอร์ด",
   // tool: BOARD_MEMBER_ADD_TOOL,
   input: memberAddInput,
   test: "K1.15-S2.15",
   async handler({ actor, params, input }) {
+    await assertSeesBoardMembers(actor, params.id!);
     const row = await addMember(kanbanCtxOf(actor), params.id!, input.userId, input.role ?? "EDITOR");
     return { ok: true, boardId: params.id!, userId: row.userId, role: row.role };
   },
@@ -583,12 +591,13 @@ const boardsMembersUpdate = defineKanbanOp({
   path: "/boards/{id}/members/{userId}",
   kind: "write",
   action: "kanban.board.member.manage",
-  summary: "Change the board role of one member. The last declared ADMIN of a board cannot be demoted.",
+  summary: "Change the board role of one member. The last declared ADMIN of a board cannot be demoted. An API key can only do this on a board that the person who created the key can open; any other board is a 404, as if it did not exist.",
   label: "เปลี่ยนบทบาทสมาชิกบอร์ด",
   // tool: BOARD_MEMBER_ROLE_TOOL,
   input: memberUpdateInput,
   test: "K1.15-S2.15",
   async handler({ actor, params, input }) {
+    await assertSeesBoardMembers(actor, params.id!);
     await setMemberRole(kanbanCtxOf(actor), params.id!, params.userId!, input.role);
     return { ok: true, boardId: params.id!, userId: params.userId!, role: input.role };
   },
@@ -605,12 +614,13 @@ const boardsMembersRemove = defineKanbanOp({
   path: "/boards/{id}/members/{userId}",
   kind: "danger",
   action: "kanban.board.member.manage",
-  summary: "Remove a member from a board. On a private board that person immediately stops seeing it. The last declared ADMIN of a board cannot be removed.",
+  summary: "Remove a member from a board. On a private board that person immediately stops seeing it. The last declared ADMIN of a board cannot be removed. An API key can only do this on a board that the person who created the key can open; any other board is a 404, as if it did not exist.",
   label: "ถอดสมาชิกออกจากบอร์ด",
   // tool: BOARD_MEMBER_REMOVE_TOOL,
   input: memberRemoveInput,
   test: "K1.15-S1.4",
   async handler({ actor, params }) {
+    await assertSeesBoardMembers(actor, params.id!);
     await removeMember(kanbanCtxOf(actor), params.id!, params.userId!);
     return { ok: true, boardId: params.id!, userId: params.userId!, removed: true };
   },
@@ -629,7 +639,7 @@ const boardsActivity = defineKanbanOp({
   path: "/boards/{id}/activity",
   kind: "read",
   action: "kanban.board.read",
-  summary: "History of everything that happened on a board, newest first.",
+  summary: "History of everything that happened on a board, newest first. For an API key whose creator cannot open the board, the entries about board members (`MEMBER_ADDED`, `MEMBER_ROLE_CHANGED`, `MEMBER_REMOVED`) are left out.",
   label: "ประวัติของบอร์ด",
   input: activityInput,
   test: "K1.15-S1.3",
@@ -637,6 +647,7 @@ const boardsActivity = defineKanbanOp({
     const page = await listBoardActivity(kanbanCtxOf(actor), params.id!, {
       take: input.take,
       cursor: input.cursor ?? null,
+      withoutMembers: !(await seesBoardMembers(actor, params.id!)),
     });
     return { items: page.items, nextCursor: page.nextCursor };
   },

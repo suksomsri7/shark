@@ -333,7 +333,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
     // K2.11 — ฉันติดตามใบนี้ไหม + มีคนติดตามกี่คน (โหลดมาพร้อมกันในเที่ยวเดียว)
     cardWatchState(ctx, cardId),
     viewer ? listCardLinks(ctx, viewer, cardId) : Promise.resolve([]),
-    soonNoticeAt(ctx.tenantId, card),
+    soonNoticeAt(ctx, card),
   ]);
   return {
     id: card.id,

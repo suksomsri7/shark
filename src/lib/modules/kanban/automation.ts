@@ -53,7 +53,7 @@ import { ruleKey, whoSeesBoard } from "./watch";
 import { createCard } from "./service";
 import type { KanbanActor, KanbanCtx } from "./types";
 import { errKind, HR_CARD_NOTICE_TH, hrCardsOrAll } from "./hr-cards";
-import { personName } from "./people";
+import { commentText, commentTexts, personName } from "./people";
 import { isMaskedWebhookUrl, maskRuleUrls } from "./webhook-mask";
 
 export { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
@@ -649,10 +649,12 @@ export async function deleteRule(ctx: KanbanCtx, actor: KanbanActor, ruleId: str
  */
 export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string, opts: { hideWebhooks?: boolean } = {}): Promise<KanbanRuleDto[]> {
   const { role } = await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
-  const [rows, names] = await Promise.all([
+  const [stored, names] = await Promise.all([
     prisma.automationRule.findMany({ where: { tenantId: ctx.tenantId, boardId }, orderBy: { createdAt: "asc" } }),
     loadNames(ctx, boardId),
   ]);
+  // K4b R1: ข้อความของกฎมี `@[อีเมล](รหัส)` ได้ — แทนก่อนประกอบประโยค
+  const rows = stored.map((r) => ({ ...r, name: commentText(r.name), conditions: commentTexts(r.conditions), actions: commentTexts(r.actions) }));
   const since = bkkMonthStart(new Date());
   const counts = await prisma.automationRun.groupBy({
     by: ["ruleId"],
@@ -730,7 +732,7 @@ async function runDtos(ctx: KanbanCtx, runs: AutomationRun[]): Promise<KanbanRul
   return runs.map((r) => ({
     id: r.id,
     ruleId: r.ruleId,
-    ruleName: ruleName.get(r.ruleId) ?? "กฎที่ถูกลบไปแล้ว",
+    ruleName: commentText(ruleName.get(r.ruleId) ?? "กฎที่ถูกลบไปแล้ว"),
     // M3.3 — enum AutomationRunStatus ได้ค่าเพิ่ม (WAITING/HOLDOUT/SKIPPED/CANCELLED ของ journey สมาชิก)
     //   แถวของบอร์ดงานมีแค่ OK/FAILED เสมอ (journey ไม่มี boardId) — แคบชนิดกลับเป็นสัญญาเดิมของ DTO
     status: r.status === "FAILED" ? "FAILED" : "OK",
@@ -1018,6 +1020,18 @@ class StepSkipped extends Error {}
 
 /** คำที่บอกว่ารอบนั้นมีขั้นถูกข้าม (`AutomationRun.detail`) — ตารางไม่มีสถานะแยก จึงอ่านจากคำนี้ */
 const SKIPPED_TH = "ข้ามการกระทำที่ ";
+/** ส่วนของ `detail` ที่เล่าว่าขั้นแจ้งเตือนถูกส่ง/ข้าม/เลื่อนไปเช้า (`executeActions` `heldText` `sendMorningRun`) */
+const NOTICE_PARTS_TH = [SKIPPED_TH, "ส่งการกระทำที่ ", "เลื่อนการกระทำที่ "];
+/**
+ * `detail` ที่ไม่บอกว่าใบแจ้งไปถึงใครไหม (K4b R1) — ข้าม/ไม่ส่ง = ผู้รับเปิดบอร์ดไม่ได้ จึงบอกได้ทีละคนว่าใครอยู่ในบอร์ด
+ * ท่อนสุดท้ายอาจถูกตัดกลางคำที่ 500 ตัว ⇒ ท่อนที่เป็นแค่ต้นของคำเหล่านี้ก็ตัดด้วย
+ */
+export const withoutNotices = (detail: string): string =>
+  detail
+    .split(" · ")
+    .filter((part) => !NOTICE_PARTS_TH.some((p) => part.startsWith(p) || p.startsWith(part)))
+    .join(" · ")
+    .replace(/ ·?$/, "");
 const NOTHING_DONE_TH = " · ยังไม่ได้ทำขั้นใดของกฎนี้";
 
 /** ลงมือทำ 1 การกระทำ — ล้มแล้ว throw ข้อความไทย (ผู้เรียกจับไปเขียน AutomationRun FAILED) */
@@ -2180,7 +2194,7 @@ export async function runButton(
  * ด่านบทบาทของปุ่ม **ก่อน** ดูสถานะปุ่ม (K2a · REST/แอป) — `runButton` ตรวจ "ปิดอยู่/ไม่ใช่ปุ่ม" ก่อนบทบาทบอร์ด
  * ⇒ คนที่มองไม่เห็นบอร์ดจะได้คำตอบต่างกันตามสถานะปุ่ม (= ยืนยันว่ามีปุ่มนั้นอยู่จริง) · ตัวเดิมไม่แตะ
  */
-export async function assertButtonRunnable(ctx: KanbanCtx, actor: KanbanActor, ruleId: string): Promise<{ enabled: boolean; onCard: boolean; actions: { type?: string }[] }> {
+export async function assertButtonRunnable(ctx: KanbanCtx, actor: KanbanActor, ruleId: string): Promise<{ boardId: string; enabled: boolean; onCard: boolean; actions: { type?: string }[] }> {
   const rule = await requireRule(ctx, ruleId);
   await assertBoardRole({ ...ctx, actor }, rule.boardId, "EDITOR");
   if (rule.kind !== "CARD_BUTTON" && rule.kind !== "BOARD_BUTTON") throw new KanbanNotFoundError("กฎนี้ไม่ใช่ปุ่มอัตโนมัติ");
@@ -2189,7 +2203,7 @@ export async function assertButtonRunnable(ctx: KanbanCtx, actor: KanbanActor, r
     const type = a && typeof a === "object" && !Array.isArray(a) ? a.type : undefined;
     return typeof type === "string" ? { type } : {};
   });
-  return { enabled: rule.enabled, onCard: rule.kind === "CARD_BUTTON", actions };
+  return { boardId: rule.boardId, enabled: rule.enabled, onCard: rule.kind === "CARD_BUTTON", actions };
 }
 
 /** ปุ่มของบอร์ด/การ์ดที่ควรแสดงบนจอ (VIEWER อ่านได้ แต่กดต้อง EDITOR — ปุ่มโชว์เฉพาะคนที่กดได้) */

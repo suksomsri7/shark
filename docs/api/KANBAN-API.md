@@ -33,7 +33,7 @@ A key has no board membership: nobody invites it to a board. Its role on **every
 
 `GET /ping` tells you which one you got, so an integration can check it once at startup instead of guessing from a 403.
 
-A key also **sees every board of the system it is bound to, including private ones**: the shop owner issued the key and chose its scopes, exactly like an automation of their own. A board of another shop, or of another task board system, answers 404 - never 403.
+A key also **sees every board of the system it is bound to, including private ones**: the shop owner issued the key and chose its scopes, exactly like an automation of their own. **Who belongs to a board is the exception**: the member operations, the access preview and changes to the visibility or branch of a board answer 404 unless the person who created the key can open that board themselves at that moment. Staff are identified by user id and display name only. A board of another shop, or of another task board system, answers 404 - never 403.
 
 A key is normally bound to one task board system. If it is not, every call must carry `X-Shark-System: <AppSystem id>`. Calls that need a scope the key lacks fail with 403 `scope_missing` and the missing scope in `hint`.
 
@@ -45,7 +45,7 @@ REST API for the Lekaa task board module (Kanban). One API key works inside one 
 
 Conventions that apply to every operation:
 1. Authentication is `Authorization: Bearer <api key>`. The key carries its own scopes; an operation returns 403 `scope_missing` when the key lacks the scope listed as `x-shark-scope`.
-2. The board role of a key comes from its scopes, not from board membership: a key holding `kanban.board.member.manage` acts as ADMIN on every board, a key holding any write scope acts as EDITOR, a read-only key acts as VIEWER.
+2. The board role of a key comes from its scopes, not from board membership: a key holding `kanban.board.member.manage` acts as ADMIN on every board, a key holding any write scope acts as EDITOR, a read-only key acts as VIEWER. Member data is the exception: who belongs to a board, and who can see it, can only be read or changed while the person who created the key can open that board themselves (a key with no recorded creator: boards open to the whole shop only). Staff are returned as a user id and a display name; there is no e-mail or phone field, and a name that contains an e-mail address or a phone number is replaced by a placeholder. Text people type themselves (card titles, descriptions, comments, files) is returned as typed.
 3. `X-Shark-System` selects the task board system and is only needed when the key is not bound to one; if the key is bound and the header disagrees, the call fails with 403 `system_mismatch`.
 4. Timestamps are ISO-8601 strings in UTC (`dueAt`, `createdAt`, `completedAt`). A due date with no time means the end of that Thai calendar day as stored by the app.
 5. Card and column order is a fractional index string in `position`. Never compute it yourself: move a card or a column by naming its neighbours (`beforeCardId` / `afterCardId`), and the server returns the new `position`.
@@ -106,7 +106,7 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is a
 
 #### `boards.access.preview`
 
-**GET /boards/{id}/access-preview** - What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing; without a parameter it compares the board with itself, so nobody loses or gains it. Requires the ADMIN role on that board and the permission kanban.board.member.manage. · scope: `kanban.board.read` · read
+**GET /boards/{id}/access-preview** - What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing; without a parameter it compares the board with itself, so nobody loses or gains it. Requires the ADMIN role on that board and the permission kanban.board.member.manage. An API key also needs the person who created it to be able to open the board; otherwise 404. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -122,7 +122,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/access-preview" \
 
 #### `boards.activity`
 
-**GET /boards/{id}/activity** - History of everything that happened on a board, newest first. 409 when its board is archived. · scope: `kanban.board.read` · read
+**GET /boards/{id}/activity** - History of everything that happened on a board, newest first. For an API key whose creator cannot open the board, the entries about board members (`MEMBER_ADDED`, `MEMBER_ROLE_CHANGED`, `MEMBER_REMOVED`) are left out. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -205,7 +205,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/automation/rules" 
 
 #### `automation.runs.list`
 
-**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). `morningNotice` is set when a rule ran because a repeating task created its card at night: its notify steps wait for the shop's morning while every other step runs at once. `waiting` = not sent yet, `sent` = sent in the morning to at least one person (`detail` says so when the rest did not get it), `notSent` = not sent (`detail` says why, for example the card was finished first); otherwise null. Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
+**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). `morningNotice` is set when a rule ran because a repeating task created its card at night: its notify steps wait for the shop's morning while every other step runs at once. `waiting` = not sent yet, `sent` = sent in the morning to at least one person (`detail` says so when the rest did not get it), `notSent` = not sent (`detail` says why, for example the card was finished first); otherwise null. For an API key whose creator cannot open the board `skippedSteps` and `morningNotice` are always null and `detail` leaves out which notifications were sent, put off or passed over. Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
 
 Path parameters: `id` (required).
 
@@ -348,7 +348,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/labels" \
 
 #### `boards.members.list`
 
-**GET /boards/{id}/members** - List the people explicitly invited to this board and their board role. People need the ADMIN role on the board; an API key may read it with any scope. `email` is only sent to an API key that may manage board members, never to the app or through an assistant tool. · scope: `kanban.board.read` · read
+**GET /boards/{id}/members** - List the people explicitly invited to this board and their board role. People need the ADMIN role on the board; an API key may read it with any scope, but only on a board that the person who created the key can open right now. Any other board is a 404, exactly as if it did not exist. Returns the user id, display name and roles only, never an e-mail or phone number. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -529,7 +529,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/comments" \
 
 #### `cards.detail`
 
-**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. `viewerCan.saveAsTemplate` is false for a card that comes from HR records. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. `reminderSentAt` = when people were reminded that the current due date is near (null = not yet); moving the due date clears it. 409 when its board is archived. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
+**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. `viewerCan.saveAsTemplate` is false for a card that comes from HR records. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. `reminderSentAt` = when people were reminded that the current due date is near (null = not yet); moving the due date clears it. For an API key it is also null when the person who created the key cannot open the board of the card, a board it is mirrored on or a board it was moved from. 409 when its board is archived. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
 
 Path parameters: `id` (required).
 
@@ -810,7 +810,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/attachments/123" \
 
 #### `automation.buttons.run`
 
-**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. When the board or column of a card to create is archived or gone, the button answers 422 before the first step and does nothing: this card is not moved, finished or archived. A notification nobody can receive because they cannot open this board is passed over and listed in `skipped` (`step` counts from 1, with the reason in Thai); the other steps still run. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. 409 when its board is archived. · scope: `kanban.card.update` · write
+**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. When the board or column of a card to create is archived or gone, the button answers 422 before the first step and does nothing: this card is not moved, finished or archived. A notification nobody can receive because they cannot open this board is passed over and listed in `skipped` (`step` counts from 1, with the reason in Thai); the other steps still run. For an API key whose creator cannot open the board `skipped` is always null. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1051,7 +1051,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/labels" \
 
 #### `boards.members.update`
 
-**PATCH /boards/{id}/members/{userId}** - Change the board role of one member. The last declared ADMIN of a board cannot be demoted. · scope: `kanban.board.member.manage` · write
+**PATCH /boards/{id}/members/{userId}** - Change the board role of one member. The last declared ADMIN of a board cannot be demoted. An API key can only do this on a board that the person who created the key can open; any other board is a 404, as if it did not exist. · scope: `kanban.board.member.manage` · write
 
 Path parameters: `id`, `userId` (required).
 
@@ -1069,7 +1069,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/boards/123/members/123" \
 
 #### `boards.members.add`
 
-**POST /boards/{id}/members** - Invite a staff member who has joined the shop to a board. Inviting someone who is already on it changes their role; the last declared ADMIN cannot be demoted this way. · scope: `kanban.board.member.manage` · write
+**POST /boards/{id}/members** - Invite a staff member who has joined the shop to a board. Inviting someone who is already on it changes their role; the last declared ADMIN cannot be demoted this way. An API key can only do this on a board that the person who created the key can open; any other board is a 404, as if it did not exist. · scope: `kanban.board.member.manage` · write
 
 Path parameters: `id` (required).
 
@@ -1205,7 +1205,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/watch" \
 
 #### `boards.update`
 
-**PATCH /boards/{id}** - Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board; `visibility` and `unitId` change who can see it and also need the permission kanban.board.member.manage. GET /boards/{id}/access-preview tells beforehand how many people would lose or gain the board. · scope: `kanban.board.rename` · write
+**PATCH /boards/{id}** - Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board; `visibility` and `unitId` change who can see it and also need the permission kanban.board.member.manage. With an API key they also need the person who created the key to be able to open the board; otherwise the answer is a 404, as if the board did not exist, and nothing is changed. GET /boards/{id}/access-preview tells beforehand how many people would lose or gain the board. · scope: `kanban.board.rename` · write
 
 Path parameters: `id` (required).
 
@@ -1658,7 +1658,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/mirror" \
 
 #### `cards.moveToBoard`
 
-**POST /cards/{id}/move-to-board** - Move a card to another board of the same task board system. Needs the EDITOR role on both boards and the permissions kanban.card.create and kanban.card.delete as well (the card leaves its old board as if archived). People, dates, checklists, comments, attachments and links go with the card; it gets a new card number (`from` holds the old place). Labels are matched by name: a missing label is created on the target board when the caller may manage labels (`createdLabels`), otherwise it comes off the card (`droppedLabels`). Custom field values follow when the target board has a field with the same name and type; the others are kept but not shown until the card goes back (`hiddenFields`). Members of the target board can see everything on the card afterwards, and people who cannot see that board lose it: `unseenAssignees` lists the people responsible who stay on the card but cannot open it any more. `activeMirrors` counts mirrors on other boards, whose members keep seeing the card. 409 when either board or the card is archived, the target column is at its WIP limit, the card is a mirrored card, or the target board already holds a mirror of it. `undoToken` for POST /undo takes the move back (5 minutes, single use; null when the key has no owning user) as long as nobody moved or archived the card since; labels created on the target board stay there. · scope: `kanban.card.move` · write
+**POST /cards/{id}/move-to-board** - Move a card to another board of the same task board system. Needs the EDITOR role on both boards and the permissions kanban.card.create and kanban.card.delete as well (the card leaves its old board as if archived). People, dates, checklists, comments, attachments and links go with the card; it gets a new card number (`from` holds the old place). Labels are matched by name: a missing label is created on the target board when the caller may manage labels (`createdLabels`), otherwise it comes off the card (`droppedLabels`). Custom field values follow when the target board has a field with the same name and type; the others are kept but not shown until the card goes back (`hiddenFields`). Members of the target board can see everything on the card afterwards, and people who cannot see that board lose it: `unseenAssignees` lists the people responsible who stay on the card but cannot open it any more (null for an API key whose creator cannot open the target board). `activeMirrors` counts mirrors on other boards, whose members keep seeing the card. 409 when either board or the card is archived, the target column is at its WIP limit, the card is a mirrored card, or the target board already holds a mirror of it. `undoToken` for POST /undo takes the move back (5 minutes, single use; null when the key has no owning user) as long as nobody moved or archived the card since; labels created on the target board stay there. · scope: `kanban.card.move` · write
 
 Path parameters: `id` (required).
 
@@ -1774,7 +1774,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/watch" \
 
 #### `cards.update`
 
-**PATCH /cards/{id}** - Change the title, description, dates or reminder of a card. `reminderSentAt` in the answer says when people were already reminded of the current due date: then changing only `reminderMinutesBefore` does not remind them again, moving `dueAt` does. 409 when its board is archived. · scope: `kanban.card.update` · write · AI tool: `kanban_update_card`
+**PATCH /cards/{id}** - Change the title, description, dates or reminder of a card. `reminderSentAt` in the answer says when people were already reminded of the current due date: then changing only `reminderMinutesBefore` does not remind them again, moving `dueAt` does. Null for an API key in the cases listed in GET /cards/{id}/detail. 409 when its board is archived. · scope: `kanban.card.update` · write · AI tool: `kanban_update_card`
 
 Path parameters: `id` (required).
 
@@ -2356,7 +2356,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/email/rotate" \
 
 #### `boards.members.remove`
 
-**DELETE /boards/{id}/members/{userId}** - Remove a member from a board. On a private board that person immediately stops seeing it. The last declared ADMIN of a board cannot be removed. · scope: `kanban.board.member.manage` · danger
+**DELETE /boards/{id}/members/{userId}** - Remove a member from a board. On a private board that person immediately stops seeing it. The last declared ADMIN of a board cannot be removed. An API key can only do this on a board that the person who created the key can open; any other board is a 404, as if it did not exist. · scope: `kanban.board.member.manage` · danger
 
 Path parameters: `id`, `userId` (required).
 
@@ -2805,6 +2805,18 @@ A card was archived. Archiving, restoring and archiving again produces one deliv
   "sentAt": "2026-09-06T09:15:00.000Z"
 }
 ```
+
+## Changes
+
+What changed in this contract, newest first. Dates are Thai time.
+
+### 2027-01-01 - board members and staff contact details
+
+- **Removed:** `email` in `GET /boards/{id}/members`. It used to be sent to keys holding `kanban.board.member.manage`. Match people by `userId`.
+- **404 instead of 200** when the person who created the key cannot open the board themselves: `GET` and `POST /boards/{id}/members`, `PATCH` and `DELETE /boards/{id}/members/{userId}`, `GET /boards/{id}/access-preview`, and `PATCH /boards/{id}` when it sends `visibility` or `unitId`. The answer is the same as for a board that does not exist. A key with no recorded creator only reaches member data of boards open to the whole shop: create a new key to fix that.
+- **Left out or null for the same keys:** membership entries in `GET /boards/{id}/activity`; `unseenAssignees` in `POST /cards/{id}/move-to-board`; `skipped` in `POST /automation/buttons/{id}/run`; `skippedSteps` and `morningNotice` in `GET /boards/{id}/automation/runs`; `reminderSentAt` in `GET /cards/{id}`, `GET /cards/{id}/detail`, `PATCH /cards/{id}` and `POST /cards/{id}/due`, also when the card is mirrored on, or was moved from, a board that person cannot open. Null therefore no longer always means "not reminded yet".
+- **`updatedAt` of a card** no longer moves when a due date reminder is sent. A reminder is not a change to the card.
+- **Names:** a display name that contains a phone number (nine digits or more in a row, separators ignored; any such number counts, so a long staff code or two dates in a name do too) is replaced by a placeholder ending in the last four characters of the user id, like names that are an e-mail address already were. The same goes for names inside `@[name](userId)` in comments and in the texts of automation rules.
 
 ## Glossary (Thai <-> English task board terms)
 

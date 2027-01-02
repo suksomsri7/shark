@@ -235,6 +235,9 @@ function paginate<T extends { id: string; createdAt: Date }>(rows: T[], take: nu
 
 export type ActivityQuery = { take?: number; cursor?: string | null };
 
+/** แถวที่บอกว่าใครอยู่ในบอร์ด = รายชื่อสมาชิกอีกทาง (K4b) */
+const MEMBER_TYPES: KanbanActivityType[] = ["MEMBER_ADDED", "MEMBER_ROLE_CHANGED", "MEMBER_REMOVED"];
+
 // ───────────────────────── อ่าน: สายของการ์ด ─────────────────────────
 
 /** กิจกรรมของการ์ด 1 ใบ — ล่าสุดก่อน · VIEWER อ่านได้ · บอร์ดที่มองไม่เห็น = 404 */
@@ -257,16 +260,16 @@ export async function listCardActivity(
 
 // ───────────────────────── อ่าน: สายของบอร์ด ─────────────────────────
 
-/** กิจกรรมทั้งบอร์ด (รวมระดับบอร์ด + ทุกการ์ด) — ล่าสุดก่อน · VIEWER อ่านได้ */
+/** กิจกรรมทั้งบอร์ด (รวมระดับบอร์ด + ทุกการ์ด) — ล่าสุดก่อน · VIEWER อ่านได้ · `withoutMembers` (K4b) = ตัดเรื่องสมาชิกบอร์ดออกตั้งแต่ที่ฐาน (หน้าถัดไปไม่เพี้ยน) */
 export async function listBoardActivity(
   ctx: KanbanCtx,
   boardId: string,
-  opts: ActivityQuery = {},
+  opts: ActivityQuery & { withoutMembers?: boolean } = {},
 ): Promise<KanbanPage<KanbanActivityDto>> {
   await assertBoardRole(ctx, boardId, "VIEWER");
   const take = clampTake(opts.take);
   const rows = await prisma.kanbanActivity.findMany({
-    where: { boardId, tenantId: ctx.tenantId, ...olderThan(decodeCursor(opts.cursor)) },
+    where: { boardId, tenantId: ctx.tenantId, ...(opts.withoutMembers ? { type: { notIn: MEMBER_TYPES } } : {}), ...olderThan(decodeCursor(opts.cursor)) },
     orderBy: ACTIVITY_ORDER,
     take: take + 1,
     select: ACTIVITY_SELECT,
