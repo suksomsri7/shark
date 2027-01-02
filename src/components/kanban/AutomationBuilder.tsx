@@ -125,6 +125,12 @@ const ACT_DEFS: ActDef[] = [
   { type: "webhook", label: "ยิงเว็บฮุค", value: "text" },
 ];
 
+/**
+ * ขั้นที่เลือกได้ — ซ่อน "เปิดคำขออนุมัติ" ไว้ก่อน (มติเจ้าของ 2 ม.ค. K4a): สายอนุมัติของการ์ดยังตั้งจากหน้าจอไม่ได้ ขั้นนี้จึงไม่เกิดอะไร
+ * ขั้นเดิมของกฎที่เป็นชนิดนี้ (`current`) ยังเห็นชื่อของตัวเอง แก้และเอาออกได้
+ */
+export const actionChoices = (current: string): ActDef[] => ACT_DEFS.filter((d) => d.type !== "open_approval" || d.type === current);
+
 const NOTIFY_TO: Opt[] = [
   { id: "assignees", name: "ผู้รับผิดชอบ" },
   { id: "admins", name: "ผู้ดูแลบอร์ด" },
@@ -628,7 +634,7 @@ export function AutomationBuilder({ data }: { data: AutomationPageData }) {
                       {i === 0 ? "ให้ทำ" : "และ"}
                     </span>
                     <select aria-label="การกระทำ" className={selCls} style={selStyle} value={a.type} onChange={(e) => patchAct(i, { ...emptyAct(e.target.value) })}>
-                      {ACT_DEFS.map((d) => (
+                      {actionChoices(a.type).map((d) => (
                         <option key={d.type} value={d.type}>
                           {d.label}
                         </option>

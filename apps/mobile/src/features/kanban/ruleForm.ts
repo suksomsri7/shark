@@ -42,6 +42,8 @@ export type Cond = { k: number; raw: Obj | null; hoist?: true; field: string; op
 // ───────── ให้ทำอะไร ─────────
 export const ACT_MAIN = ["notify", "assign", "move_column", "add_label"] as const;
 export const ACT_MORE = ["comment", "set_due", "add_checklist", "create_card", "remove_label", "unassign_all", "archive", "open_approval", "webhook"] as const;
+/** รายการพับที่ให้เลือก — ซ่อน "เปิดคำขออนุมัติ" ไว้ก่อน (มติเจ้าของ 2 ม.ค. K4a: สายอนุมัติของการ์ดยังตั้งไม่ได้) · กฎเดิมที่ใช้อยู่ (`current`) ยังเห็น แก้ และเปลี่ยนได้ */
+export const moreActs = (current: ActType | null): ActType[] => ACT_MORE.filter((x) => x !== "open_approval" || x === current);
 export type ActType = (typeof ACT_MAIN)[number] | (typeof ACT_MORE)[number];
 export const ACT_TYPES: readonly ActType[] = [...ACT_MAIN, ...ACT_MORE];
 export const TARGETS = ["admins", "assignees", "creator"] as const;

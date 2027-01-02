@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import {
-  ACT_MAIN, ACT_MORE, actSay, actsKept, addCond, CARD_VAR, cardless, clock, COND_MAIN, COND_MORE, condKey, condSay, cronOf, cronText, daysWord, DUE_MODES, dueMode, dueWord, dropAct, dropCond, dryCount, dryLook, drySay, editAct, editCond, editField, fieldValueWord, fieldWait, fits, hasCard, hoisted,
+  ACT_MAIN, ACT_MORE, actSay, actsKept, addCond, CARD_VAR, cardless, clock, COND_MAIN, COND_MORE, condKey, condSay, cronOf, cronText, daysWord, DUE_MODES, dueMode, dueWord, dropAct, dropCond, dryCount, dryLook, drySay, editAct, editCond, editField, fieldValueWord, fieldWait, fits, hasCard, moreActs, hoisted,
   isMaskedUrl, isTick, MAX_ITEMS, messageOf, moveAct, NAME_MAX, nameOf, newAct, newCond, OPS_OF, pickField, setActType, setDueMode, setHoist, setWhen, skipsBlank, SOURCES, toWord, usesConds, WHEN_MAIN, WHEN_MORE, whenKey, whenSay, type Act, type ActType, type Cond, type CondKey, type FieldOp, type ListKey, type WhenKey,
 } from "./ruleForm";
 import type { Item } from "./ruleFormStore";
@@ -298,7 +298,7 @@ function ActEdit({ f, a, open }: P & { a: Act }) {
   /** กฎที่ไม่มีการ์ด: เหลือเฉพาะที่ทำได้จริง (ข้อที่เลือกไว้แล้วยังเห็นอยู่) */
   const can = (x: ActType) => card || x === a.type || fits(d.kind, newAct(x));
   const main = ACT_MAIN.filter(can);
-  const rest = ACT_MORE.filter(can);
+  const rest = moreActs(a.type).filter(can);
   const pick = (x: ActType) => store.set((y) => setActType(y, a.k, x));
   const other = a.type !== null && (ACT_MORE as readonly string[]).includes(a.type);
   return (
