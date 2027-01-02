@@ -131,7 +131,7 @@ worktree ของฐานบน VPS (`/root/projects/…`):
 | พาธ | สาขา · หัว | สถานะ |
 |---|---|---|
 | `shark-native-base` | `session/native-base` | **ใช้อยู่** (สมุด) |
-| `shark-native-kfix` | `wip/studio-runner` `3c90eabbb` (**push แล้ว 2 ม.ค. ~05:25 UTC** — ก่อนหน้านั้น 2 commit `66d830d0b` เพดานรวม 32G · `3c90eabbb` เพดานรวม 44G อยู่ในเครื่องอย่างเดียว · Head ตรวจพบ) | **ใช้อยู่ทุกห้อง** (ตัวรัน studio) ห้ามลบ |
+| `shark-native-kfix` | `wip/studio-runner` `3c90eabbb` (**push แล้ว 2 ม.ค. 05:02 UTC** — ก่อนหน้านั้น 2 commit `66d830d0b` เพดานรวม 32G · `3c90eabbb` เพดานรวม 44G อยู่ในเครื่องอย่างเดียว · Head ตรวจพบ) | **ใช้อยู่ทุกห้อง** (ตัวรัน studio) ห้ามลบ |
 | `shark-in-th` | `main` | ทรีคนงาน (ff ตาม main หลัง push ทุกครั้ง) · มีไฟล์ไม่ได้ track `ledger/f4-shots/prod-*.png` (ของเก่า ไม่ใช่งานค้าง) |
 | `shark-native-batchb` | `wip/batch-c-integrate` `33b8eb426` | งานขึ้นแล้ว · ใช้ซ้ำเป็นทรีรวมก้อนถัดไปได้ |
 | `shark-native-shell2` | `wip/alive-integrate` `6342613af` | งานขึ้นแล้ว · มี `.env.qc4` (ใช้รันชุด POS) |
@@ -166,5 +166,5 @@ worktree ของฐานบน VPS (`/root/projects/…`):
 - ผู้ตรวจอิสระ: r17 รอบ 5 "ผ่าน" · r15c/r16 รอบสุดท้าย "ผ่านมีเงื่อนไข" → commit ปิดท้าย + merge แก้มือ ตรวจเพิ่ม 2 ม.ค. "ผ่าน" L 6 ข้อ (`closing-commits-and-merges-REVIEW.md`) · การรวม alive เข้าชุด ค (ชน `member/profile.ts` 1 จุด import ฐานแก้) ผู้ตรวจของฐาน "ผ่าน" (`merge-6342613af-batchc-alive-REVIEW.md` · M1 ติดมาจากต้นทาง = ใบห้องสมาชิก)
 - แจ้งห้องสมาชิก + CRM แล้วว่า r16 ขึ้น งานเชื่อมสมาชิกกับ CRM เดินต่อได้ (05:00 UTC)
 - **ไม่มีงานของฐานวิ่งอยู่:** ตัวแทน 0 · งาน studio 0 · unit `native-*` 0 · ไม่มีล็อกฐาน QC ค้าง · ไม่มีการ push/OTA/migration ค้างครึ่งทาง
-- ยังไม่ push: ไม่มี — **แก้ 05:25 UTC:** ตอนเขียนรอบแรกข้อนี้ผิด 1 จุด (`wip/studio-runner` ยังไม่อยู่บน origin · Head ตรวจพบ · push แล้ว) · ตอนนี้สาขางานของฐานอยู่บน origin ครบ: `wip/batch-c-integrate` = main · `wip/lekha-ai-2a` `33a1d7a87` · `wip/studio-runner` `3c90eabbb` · `session/native-base` — **ห้องใหม่: ทรีไหนที่ upstream ชี้ `origin/main` ห้าม `git push` เปล่า ให้ระบุชื่อสาขาเสมอ**
+- ยังไม่ push: ไม่มี — **แก้ 05:02 UTC:** ตอนเขียนรอบแรกข้อนี้ผิด 1 จุด (`wip/studio-runner` ยังไม่อยู่บน origin · Head ตรวจพบ · push แล้ว) · ตอนนี้สาขางานของฐานอยู่บน origin ครบ: `wip/batch-c-integrate` = main · `wip/lekha-ai-2a` `33a1d7a87` · `wip/studio-runner` `3c90eabbb` · `session/native-base` — **ห้องใหม่: ทรีไหนที่ upstream ชี้ `origin/main` ห้าม `git push` เปล่า ให้ระบุชื่อสาขาเสมอ**
 - งานแรกของห้องฐานใหม่: (1) ยืนยัน `git -C /root/projects/shark-in-th fetch origin main && git rev-parse --short origin/main` = `33b8eb426` (2) หารหัสห้องใหม่ (3) จดบั๊กเว็บปรับแต้มลง `WEB-BUGS.md` (4) รอคำสั่งเจ้าของสำหรับข้อ ข.2 — เริ่มจากเปิดใบผู้ตรวจ K4b เองทั้ง 3 รอบ
