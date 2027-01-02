@@ -2355,7 +2355,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/members/123/identities/123
 
 #### `members.identities.link`
 
-**POST /members/{id}/identities** - Attach an outside channel account (a LINE user id, a WhatsApp number, a marketplace buyer id) to this member. If that identifier already belongs to somebody else, the call fails with 409 instead of guessing. · scope: `member.customer.update` · write · AI tool: `member_link_identity`
+**POST /members/{id}/identities** - Attach an outside channel account (a LINE user id, a WhatsApp number, a marketplace buyer id) to this member. If that identifier already belongs to somebody else, the call fails with 409 instead of guessing. A member whose personal data was erased cannot be linked either (409 `state_conflict`): register the returning customer as a new member. · scope: `member.customer.update` · write · AI tool: `member_link_identity`
 
 Path parameters: `id` (required).
 

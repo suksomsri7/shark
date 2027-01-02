@@ -507,6 +507,15 @@ async function memberCtxOf(tenantId: string, customerId: string | null): Promise
   return { tenantId, systemId: c.memberSystemId, actorUserId: null };
 }
 
+/**
+ * ลบข้อมูลส่วนบุคคลไปแล้ว — ห้ามเขียนข้อความที่อาจมีชื่อ/เบอร์ลูกค้า (ชื่อในแชท · ข้อความ · ชื่อการ์ด · ชื่อดีล) ลงประวัติของรหัสนี้อีก
+ * 🔴 ห้ามย้ายเข้า `memberCtxOf`: แถวแต้ม/บัตรกำนัล/บิลใช้ตัวเดียวกัน และต้องยังลงได้หลังลบ (หลักฐานทางบัญชี)
+ */
+async function textNotAllowed(tenantId: string, customerId: string): Promise<boolean> {
+  const c = await prisma.customer.findFirst({ where: { id: customerId, tenantId }, select: { name: true, status: true } });
+  return !c || member.isErased(c);
+}
+
 /** event ที่มากับ outbox — รูปเดียวกับ `OutboxHandler` (ไม่ import ชนิดของ core เพื่อให้ไฟล์นี้เบา) */
 export type BridgeEvent = { id: string; tenantId: string; type: string; payload: unknown; systemId: string | null; unitId: string | null };
 
@@ -652,9 +661,7 @@ export async function onChatContactLinked(evt: BridgeEvent): Promise<void> {
   if (!customerId || !contactId) return;
   const ctx = await memberCtxOf(evt.tenantId, customerId);
   if (!ctx) return;
-  // เหตุการณ์ค้างคิวจากก่อนลบข้อมูล: ประวัตินี้มีชื่อในแชทของลูกค้า
-  const holder = await prisma.customer.findFirst({ where: { id: customerId, tenantId: evt.tenantId }, select: { name: true, status: true } });
-  if (!holder || member.isErased(holder)) return;
+  if (await textNotAllowed(evt.tenantId, customerId)) return; // เหตุการณ์ค้างคิวจากก่อนลบข้อมูล: ประวัตินี้มีชื่อในแชทของลูกค้า
   const contact = await prisma.chatContact.findFirst({ where: { id: contactId, tenantId: evt.tenantId }, select: { channel: true, displayName: true } });
   const channel = contact ? chatChannelToKey(contact.channel) : (str(p.channel) ?? "WEBCHAT");
   const name = member.channelDisplayName(channel);
@@ -684,6 +691,7 @@ export async function onChatMessageReceived(evt: BridgeEvent): Promise<void> {
   if (!conv || !customerId) return; // ห้องที่ยังไม่ผูกสมาชิก = ไม่มีไทม์ไลน์ให้เขียน
   const ctx = await memberCtxOf(evt.tenantId, customerId);
   if (!ctx) return;
+  if (await textNotAllowed(evt.tenantId, customerId)) return; // การลบไม่ถอดห้องแชทออกจากรหัส ลูกค้าจึงยังทักเข้ามาที่รหัสนี้ได้
   const channel = chatChannelToKey(conv.channel);
   const preview = (conv.lastMessagePreview ?? "").trim().slice(0, 200);
   await member.recordDaily(ctx, {
@@ -718,9 +726,10 @@ export async function onKanbanCardCompleted(evt: BridgeEvent): Promise<void> {
   if (links.length === 0) return; // การ์ดไม่ได้ผูกลูกค้า = ไม่ใช่ประวัติของใคร
   const customers = await prisma.customer.findMany({
     where: { tenantId: evt.tenantId, partyId: { in: links.map((l) => l.linkId) }, status: { not: "MERGED" } },
-    select: { id: true, memberSystemId: true },
+    select: { id: true, name: true, status: true },
   });
   for (const c of customers) {
+    if (member.isErased(c)) continue; // ชื่อการ์ดมักมีชื่อลูกค้า
     await member.recordOnce(
       { tenantId: evt.tenantId },
       {
@@ -757,6 +766,7 @@ async function memberSystemForCrm(tenantId: string, crmSystemId: string): Promis
  * หาสมาชิก: CrmContact.memberCustomerId → partyId เดียวกัน → เบอร์/อีเมล (createMember ตรวจซ้ำให้เอง —
  * ซ้ำ = คืนคนเดิม) · ไม่พบและมีเบอร์/อีเมล = สมัครสมาชิกให้ (source CRM · sourceDetail.crmContactId)
  * แล้วผูกกลับ CrmContact.partyId / memberCustomerId (เฉพาะช่องที่ยังว่าง — ไม่ทับการผูกที่ร้านตั้งเอง)
+ * สมาชิกที่พบลบข้อมูลส่วนบุคคลไปแล้ว = ไม่เขียน ไม่ผูกกลับ และไม่สมัครใหม่ให้เอง (เขาขอลบแล้ว — กลับมาเมื่อไรให้สมัครเอง)
  */
 export async function onCrmDealWon(evt: BridgeEvent): Promise<void> {
   const dealId = str(payloadOf(evt.payload).dealId);
@@ -798,9 +808,11 @@ export async function onCrmDealWon(evt: BridgeEvent): Promise<void> {
     });
     return;
   }
-  let customer =
-    linked ??
-    (contact.partyId ? await prisma.customer.findFirst({ where: { ...alive, partyId: contact.partyId }, select: { id: true, partyId: true } }) : null);
+  const samePartyMembers = !linked && contact.partyId
+    ? await prisma.customer.findMany({ where: { ...alive, partyId: contact.partyId }, select: { id: true, partyId: true, name: true, status: true } })
+    : [];
+  let customer: { id: string; partyId: string | null } | null = linked ?? samePartyMembers.find((c) => !member.isErased(c)) ?? null;
+  if (!customer && samePartyMembers.length > 0) return; // เหลือแต่รหัสที่ลบข้อมูลแล้ว
   if (!customer && (str(contact.phone) || str(contact.email))) {
     const r = await member.createMember(ctx, SYSTEM_MEMBER_ACTOR, {
       name: contact.name,
@@ -813,6 +825,7 @@ export async function onCrmDealWon(evt: BridgeEvent): Promise<void> {
     customer = await prisma.customer.findFirst({ where: { ...alive, id: r.customerId }, select: { id: true, partyId: true } });
   }
   if (!customer) return; // ผู้ติดต่อไม่มีเบอร์/อีเมล = ระบบไม่เดาว่าเป็นใคร
+  if (await textNotAllowed(evt.tenantId, customer.id)) return; // ก่อนผูกกลับ — ชื่อดีลมักมีชื่อลูกค้า
 
   const link: { partyId?: string; memberCustomerId?: string } = {};
   if (!contact.partyId && customer.partyId) link.partyId = customer.partyId;

@@ -1333,6 +1333,7 @@ export async function requestErase(
  *          🔴 AUDIT M5/M6 (ตรวจรับ 16 ก.ย. — ของที่เคยตกค้าง): ข้อความ/คำตอบ/รูปในรีวิว + FileAsset ของรูป
  *          และรูปโปรไฟล์ · `Referral.refereeContact` ฝั่งเพื่อนที่ถูกแนะนำ · หัวเรื่อง/เนื้อความของ
  *          MemberNotification · CustomerSession ทุกใบถูกเพิกถอน · CustomerOtp ของคน/เบอร์/อีเมลนี้
+ *          · ลิงก์รีวิวที่ยังไม่ได้ใช้ · รายละเอียดที่มา (`sourceDetail` — เหลือเฉพาะธงเลขบิลแรก)
  * คงไว้   : บิลขาย · รายการแต้ม · ประวัติระดับ · ไทม์ไลน์ · บันทึกการดู · แถวความยินยอม (ถอนทั้งหมด)
  *          · แถวรีวิว/แจ้งเตือน/แนะนำเพื่อน (เหลือแต่ตัวเลข+สถานะ)
  *          — เป็นหลักฐานทางบัญชี/การตรวจสอบที่กฎหมายบังคับให้เก็บ ลบทิ้ง = ทำบัญชีของร้านพัง
@@ -1431,10 +1432,13 @@ export async function eraseMember(
     //    คงแถว + คะแนน + สถานะไว้เป็นสถิติ/หลักฐาน (ลบ PII ไม่ใช่ลบแถว)
     const reviews = await tx.memberReview.findMany({ where: { customerId: everyone }, select: { photoFileIds: true } });
     const photoIds = [...new Set(reviews.flatMap((r) => r.photoFileIds))].filter((x) => !!x);
-    await tx.memberReview.updateMany({ where: { customerId: everyone }, data: { body: null, replyBody: null, photoFileIds: [] } });
+    await tx.memberReview.updateMany({ where: { customerId: everyone }, data: { body: null, replyBody: null, photoFileIds: [], requestTokenHash: null } }); // ลิงก์ที่ส่งไปก่อนลบต้องเขียนข้อความกลับเข้ามาไม่ได้
 
     // รูปรีวิว + รูปโปรไฟล์ — ลบแถว FileAsset ในนี้ · ไฟล์บน storage ลบ best-effort หลัง tx
-    const fileIds = [...photoIds, ...people.flatMap((r) => (r.avatarFileId ? [r.avatarFileId] : []))];
+    //    การรวมสมาชิกคัดลอกรูปโปรไฟล์โดยไม่ล้างต้นทาง ⇒ ไฟล์เดียวมีได้หลายรหัส — คนที่ไม่ได้ถูกลบยังใช้อยู่ = ห้ามลบไฟล์
+    const wanted = [...photoIds, ...people.flatMap((r) => (r.avatarFileId ? [r.avatarFileId] : []))];
+    const inUse = wanted.length ? await tx.customer.findMany({ where: { tenantId: ctx.tenantId, avatarFileId: { in: wanted }, id: { notIn: ids } }, select: { avatarFileId: true } }) : [];
+    const fileIds = wanted.filter((id) => !inUse.some((r) => r.avatarFileId === id));
     if (fileIds.length) {
       const files = await tx.fileAsset.findMany({ where: { id: { in: fileIds }, tenantId: ctx.tenantId }, select: { id: true, cdnUrl: true } });
       if (files.length) {
@@ -1456,6 +1460,8 @@ export async function eraseMember(
     await tx.customerOtp.deleteMany({
       where: { OR: [{ customerId: everyone }, ...(otpTargets.length ? [{ tenantId: ctx.tenantId, target: { in: otpTargets } }] : [])] },
     });
+    // ที่มามีไอดีไลน์ที่ยังไม่ยืนยัน/ค่าที่ผู้เชื่อมต่อส่งมาเอง ⇒ ล้างทั้งก้อน เหลือเลขบิลแรก (ไม่ใช่ข้อมูลส่วนบุคคล): คิวบิลที่เล่นซ้ำดูธงนี้จากรหัสเก่าด้วย หาย = นับ "ซื้อครั้งแรก" ซ้ำ
+    await tx.$executeRaw`UPDATE "Customer" SET "sourceDetail" = NULLIF(jsonb_strip_nulls(jsonb_build_object('firstPurchaseSaleId', "sourceDetail"->'firstPurchaseSaleId')), '{}'::jsonb) WHERE "id" IN (${Prisma.join(ids)}) AND "sourceDetail" IS NOT NULL`;
     await tx.customer.updateMany({
       where: { id: everyone },
       data: {

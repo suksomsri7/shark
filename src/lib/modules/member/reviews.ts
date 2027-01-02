@@ -31,6 +31,7 @@ import { cutText, maskCodes } from "./bearer-codes";
 import { prisma } from "./db";
 import { canReadMember, hasMemberPerm, isUnitScoped, canManageSettings, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
+import { NOT_ERASED } from "./consent-lock";
 import type { MemberCtx } from "./profile";
 import { lockMemberSettings } from "./settings-lock";
 import {
@@ -454,11 +455,11 @@ const submitSchema = z.object({
   photoFileIds: z.array(z.string().min(1).max(64)).max(REVIEW_MAX_PHOTOS).optional(),
 });
 
-/** แถว REQUESTED ที่ token นี้เปิดได้ (ไม่มี = null) */
+/** แถว REQUESTED ที่ token นี้เปิดได้ (ไม่มี = null) · เจ้าของลบข้อมูลส่วนบุคคลแล้ว = เปิดไม่ได้ (โทเคนอาจถูกเขียนคาบเกี่ยวกับการลบ) */
 async function openRowOf(token: string) {
   const t = String(token ?? "").trim();
   if (t.length < 10) return null;
-  return prisma.memberReview.findFirst({ where: { requestTokenHash: sha256(t), status: "REQUESTED" } });
+  return prisma.memberReview.findFirst({ where: { requestTokenHash: sha256(t), status: "REQUESTED", customer: NOT_ERASED } });
 }
 
 /**
@@ -607,7 +608,7 @@ export async function submitReviewForRef(ctx: MemberCtx, input: SubmitReviewForR
     throw new MemberInputError(`ข้อความรีวิวยาวได้ไม่เกิน ${REVIEW_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร`);
   }
   const customerId = String(input?.customerId ?? "");
-  const customer = await prisma.customer.findFirst({ where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId }, select: { id: true } });
+  const customer = await prisma.customer.findFirst({ where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, ...NOT_ERASED }, select: { id: true } });
   if (!customer) throw new MemberNotFoundError();
   const key = { tenantId_refType_refId: { tenantId: ctx.tenantId, refType, refId } };
 

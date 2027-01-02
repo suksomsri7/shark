@@ -505,7 +505,7 @@ const membersIdentitiesLink = defineMemberOp({
   kind: "write",
   action: "member.customer.update",
   summary:
-    "Attach an outside channel account (a LINE user id, a WhatsApp number, a marketplace buyer id) to this member. If that identifier already belongs to somebody else, the call fails with 409 instead of guessing.",
+    "Attach an outside channel account (a LINE user id, a WhatsApp number, a marketplace buyer id) to this member. If that identifier already belongs to somebody else, the call fails with 409 instead of guessing. A member whose personal data was erased cannot be linked either (409 `state_conflict`): register the returning customer as a new member.",
   label: "ผูกช่องทางเข้ากับสมาชิก",
   tool: { name: "member_link_identity", hint: "Use this once you know which member a chat account belongs to." },
   input: z

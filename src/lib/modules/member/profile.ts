@@ -2079,7 +2079,8 @@ async function mergeOnce(
       // (7) ปิดฝั่ง B + ชี้ทางไปคนที่เก็บไว้ (ไม่ลบแถว — ลิงก์เก่าทุกที่ยังตามมาถึงคนที่ถูกต้อง)
       await tx.customer.update({
         where: { id: merge.id },
-        data: { status: "MERGED", mergedIntoId: keep.id },
+        // รหัสที่ลบข้อมูลแล้วไม่เหลือตัวตน — ถือ Party ต่อ = ตัวนับผู้ถือนับเป็น MERGED แล้ว Party ไม่มีวันถูกล้าง (แบบเดียวกับรหัสเก่าใน `eraseMember`)
+        data: { status: "MERGED", mergedIntoId: keep.id, ...(isErased(merge) ? { partyId: null } : {}) },
       });
       if (keep.partyId && merge.partyId) {
         await party.mergeParties(ctx.tenantId, keep.partyId, merge.partyId, tx);
