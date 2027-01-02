@@ -13,11 +13,10 @@ import { toMemberActor } from "@/lib/modules/member";
 import { assertCanCrm } from "./access";
 import { assertCrmV2, CrmV2DisabledError } from "./ui-version";
 import { eraseContact, exportContact, exportTenant, getExport, isContactErased, listMyExports, retentionSettings, type PrivacyCtx } from "./privacy";
-import { requestContactErase } from "./erase-wait";
+import { eraseRequestMessage, requestContactErase } from "./erase-wait";
 import { ERASE_PENDING_MESSAGE, LEAD_RETENTION_CONFIRM_WORD, PrivacyError, type ContactExportBundle, type CrmExportDto, type EraseCounts } from "./privacy-shared";
 import { setCrmRetentionKeys } from "./settings";
 import { CrmLimitError } from "./limits-shared";
-import { formatThaiDateFull } from "@/lib/ui/date";
 
 type Fail = { ok: false; error: string; code?: string };
 
@@ -58,13 +57,7 @@ export async function eraseContactAction(
       message = again.followUp === "PENDING" ? ERASE_PENDING_MESSAGE : "ผู้ติดต่อนี้ถูกลบข้อมูลไปก่อนหน้านี้แล้ว — ระบบกวาดข้อมูลที่หลงเข้ามาใหม่ (ถ้ามี) ให้อีกรอบแล้ว";
     } else {
       const r = await requestContactErase(ctx, actor, { ...ask, via: "WEB" });
-      const when = `ข้อมูลจะถูกลบถาวรเช้ามืดวันที่ ${formatThaiDateFull(r.eraseOn)} · ยกเลิกได้ในแอป Lekha ถึงสิ้นวันที่ ${formatThaiDateFull(r.cancelUntil)}`;
-      const memberNote = !r.memberLinked
-        ? ""
-        : r.memberWillErase
-          ? " · ข้อมูลสมาชิกที่ผูกไว้จะถูกลบด้วย"
-          : " · ข้อมูลสมาชิกที่ผูกไว้จะไม่ถูกลบ เพราะผู้ขอไม่มีสิทธิ์ลบข้อมูลสมาชิก — ให้ผู้มีสิทธิ์ลบในระบบสมาชิก";
-      message = `${r.already ? "มีคำขอลบรออยู่แล้ว ใช้คำขอเดิม" : "รับคำขอลบแล้ว ยังไม่ลบทันที"} — ${when}${memberNote}`;
+      message = eraseRequestMessage(r); // ตามสถานะจริง — คำขอเดิมที่ล้ม/เลยกำหนดไม่ใช่ "จะถูกลบวันที่ …"
     }
     revalidateAndWake(`/app/sys/${systemId}/crm/contacts`);
     revalidateAndWake(`/app/sys/${systemId}/crm/contacts/${contactId}`);

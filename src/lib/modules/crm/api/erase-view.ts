@@ -16,7 +16,7 @@ export async function contactErasure(actor: ApiActor, contactId: string, can: { 
   const c = { tenantId: actor.tenantId, systemId: actor.systemId }; // ขอบเขตล้วน — ไม่ส่ง ctx เต็มให้ตัวอ่านที่เอาไปต่อเป็นเงื่อนไขของฐาน
   const [erasedAt, open] = await Promise.all([contactErasedAt(c.tenantId, contactId), eraseWait.openEraseRequestOf(c, contactId)]);
   const waiting = erasedAt ? null : open;
-  const secret = contactRights(who).archive ? {} : { requestId: null, requestedById: null, requestedByName: null, memberLinked: null, memberWillErase: null };
+  const secret = contactRights(who).archive ? {} : { requestId: null, requestedById: null, requestedByName: null, memberLinked: null, memberWillErase: null, memberEraseNeedsApproval: null };
   return {
     erased: erasedAt !== null,
     erasedAt,

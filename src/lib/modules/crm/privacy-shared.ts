@@ -167,11 +167,15 @@ export type EraseRequestDto = {
   memberWillErase: boolean;
   overdue: boolean;
 };
-/** คำขอ + ผู้ขอ (ชื่อที่เป็นอีเมลถูกปิดแล้ว) */
-export type EraseRequestInfo = EraseRequestDto & { requestedById: string | null; requestedByName: string | null };
+/**
+ * คำขอ + ผู้ขอ (ชื่อที่เป็นอีเมลถูกปิดแล้ว) + สภาพปัจจุบันของสมาชิก
+ *   `memberLinked` ที่นี่ = **ตอนนี้** ผูกสมาชิกอยู่ไหม · `memberWillErase` = คำตัดสินตอนขอ (ไม่เปลี่ยน) ·
+ *   `memberEraseNeedsApproval` = ส่วนของสมาชิกต้องผ่านสายอนุมัติของร้านก่อน ตามการตั้งค่าตอนนี้ (เป็นจริงได้เฉพาะเมื่อ `memberWillErase`)
+ */
+export type EraseRequestInfo = EraseRequestDto & { requestedById: string | null; requestedByName: string | null; memberEraseNeedsApproval: boolean };
 export type EraseRequestListItem = EraseRequestInfo & { contactName: string };
 /** สิ่งที่จะเกิดถ้าคนนี้กดขอลบตอนนี้ (แผ่นยืนยันแสดงก่อนกด) */
-export type ErasePreview = Pick<EraseRequestDto, "cancelUntil" | "eraseOn" | "memberLinked" | "memberWillErase">;
+export type ErasePreview = Pick<EraseRequestInfo, "cancelUntil" | "eraseOn" | "memberLinked" | "memberWillErase" | "memberEraseNeedsApproval">;
 export type DueErasureSummary = { claimed: number; erased: number; skipped: number; retried: number; failed: number; overdue: number; cutOff: boolean };
 
 /** ด่านยืนยัน + เหตุผลของการลบ (ลบทันที · ขอลบ) — คืนเหตุผลที่ตัดช่องว่างแล้ว */

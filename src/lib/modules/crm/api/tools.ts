@@ -24,6 +24,7 @@ import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { crmCan } from "../access";
 import { LEAD_STATUS_LABEL } from "../contacts-shared";
+import { eraseRequestMessage } from "../erase-wait";
 import { getCrmSettings } from "../settings";
 import { shownStaffName } from "../staff-name";
 import { visibleIdsAmong } from "../visibility"; // H2-R2 (M4 · X2) ◂
@@ -428,7 +429,7 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
     }
   }
   // ใบ ง-E3 ▸ คนยืนยันต้องรู้ว่ายังไม่ลบทันที และเรื่องสมาชิกขึ้นกับสิทธิ์ของคนยืนยันเอง ◂
-  if (p.op.id === "contacts.privacy.eraseRequest") parts.push("ยังไม่ลบทันที รอ 7 วันนับจากวันที่ยืนยัน ระหว่างนั้นยกเลิกได้", "ครบกำหนดแล้วลบถาวร กู้คืนไม่ได้", "ถ้าเป็นสมาชิกด้วย ข้อมูลสมาชิกถูกลบตามเฉพาะเมื่อผู้ยืนยันมีสิทธิ์ลบข้อมูลสมาชิก");
+  if (p.op.id === "contacts.privacy.eraseRequest") parts.push("ยังไม่ลบทันที รอ 7 วันนับจากวันที่ยืนยัน ระหว่างนั้นยกเลิกได้", "ครบกำหนดแล้วลบถาวร กู้คืนไม่ได้", "ถ้าเป็นสมาชิกด้วย ข้อมูลสมาชิกถูกลบตามเฉพาะเมื่อผู้ยืนยันมีสิทธิ์ลบข้อมูลสมาชิก (ร้านที่ตั้งสายอนุมัติไว้ต้องอนุมัติก่อน)");
   if (p.op.id === "contacts.privacy.eraseCancel") parts.push("ข้อมูลของลูกค้าจะไม่ถูกลบ");
   if (p.op.id === "contacts.setLeadStatus" && typeof b.expected === "string") {
     parts.push(`เปลี่ยนเฉพาะเมื่อสถานะยังเป็น "${LEAD_STATUS_LABEL[b.expected as keyof typeof LEAD_STATUS_LABEL] ?? b.expected}"`); // native C2b ◂
@@ -677,7 +678,7 @@ export async function dispatchCrmKind(ctx: CrmToolCtx, kind: string, rawPayload:
     });
     const d = op.kind !== "read" && isRecord(env.data) ? env.data : {};
     if (op.id === "companies.create" && d.created === false && d.companyId === null) return "ยังไม่ได้เพิ่มบริษัท — มีบริษัทชื่อหรือโดเมนอีเมลคล้ายกันอยู่แล้ว ตรวจในรายชื่อบริษัทก่อน แล้วสั่งเพิ่มอีกครั้งถ้าเป็นคนละบริษัท"; // native C2b ◂
-    if (op.id === "contacts.privacy.eraseRequest" && d.already === true) return "ลูกค้าคนนี้มีคำขอลบข้อมูลรออยู่แล้ว จึงใช้คำขอเดิม วันลบเดิม"; // ใบ ง-E3 ◂
+    if (op.id === "contacts.privacy.eraseRequest" && d.already === true) return eraseRequestMessage(d as Parameters<typeof eraseRequestMessage>[0]); // ใบ ง-E3 · R1 ก-1: ตามสถานะจริงของคำขอเดิม ◂
     const title = isRecord(d.deal) && typeof d.deal.title === "string" ? d.deal.title : isRecord(d.contact) && typeof d.contact.name === "string" ? d.contact.name : null;
     if (!title && NAMED_TARGET_OPS.has(op.id)) {
       // บันทึกไปแล้ว ⇒ อ่านชื่อไม่สำเร็จ (หรือคนกดมองไม่เห็นแล้ว) ห้ามทำให้ผลเป็นล้มเหลว

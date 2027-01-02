@@ -20,7 +20,7 @@ import { prisma } from "./db";
 import { crmCan, crmForbiddenMessage, isApiActor } from "./access";
 import { dueAtOf, eraseTestClock, notifyEraseInTx, type EraseClaim } from "./erase-hold";
 import { isErasedContact } from "./erased";
-import { eraseClaimedRequest, mergedChain, type PrivacyCtx, type PrivacyDeps } from "./privacy";
+import { eraseClaimedRequest, type PrivacyCtx, type PrivacyDeps } from "./privacy";
 import {
   confirmedEraseReason,
   CONTACT_ERASE_KIND,
@@ -101,6 +101,7 @@ async function mayEraseMember(actor: MemberActor): Promise<boolean> {
   return m.canReadMember(actor) && m.hasMemberPerm(actor, "member.privacy.manage") && m.hasMemberPerm(actor, "member.customer.delete");
 }
 
+type Scope = { tenantId: string; systemId: string };
 const lockContact = (tx: Tx, scope: { tenantId: string; systemId: string }, id: string) =>
   tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${id} AND "tenantId" = ${scope.tenantId} AND "systemId" = ${scope.systemId} FOR UPDATE`;
 
@@ -123,17 +124,54 @@ async function requesterNames(rows: readonly { createdById: string | null }[]): 
   if (ids.length === 0) return new Map();
   return new Map((await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((u) => [u.id, u.name ? shownStaffName(u.name) : null]));
 }
-const withRequester = (job: JobRow, now: Date, names: ReadonlyMap<string, string | null>): EraseRequestInfo => ({
-  ...dtoOf(job, now),
-  requestedById: job.createdById,
-  requestedByName: job.createdById ? (names.get(job.createdById) ?? null) : null,
-});
+/** คำขอหลายแถว → สิ่งที่แสดงได้ (ผู้ขอ · การผูกสมาชิกตอนนี้ · ต้องอนุมัติไหม) — คิวรีคงที่ต่อหน้า */
+async function describe(scope: Scope, jobs: readonly JobRow[], now: Date): Promise<EraseRequestInfo[]> {
+  const rows = jobs.map((job) => ({ job, dto: dtoOf(job, now), asked: strs(isObj(job.options) ? job.options.memberCustomerIds : null) }));
+  const [names, linked] = await Promise.all([requesterNames(jobs), linkedMembers(prisma, scope, rows.map((r) => r.dto.contactId))]);
+  const needs = await membersNeedingApproval(scope.tenantId, rows.flatMap((r) => (r.dto.memberWillErase ? r.asked : [])));
+  return rows.map(({ job, dto, asked }) => ({
+    ...dto,
+    memberLinked: (linked.get(dto.contactId) ?? []).length > 0,
+    memberEraseNeedsApproval: dto.memberWillErase && asked.some((m) => needs.has(m)),
+    requestedById: job.createdById,
+    requestedByName: job.createdById ? (names.get(job.createdById) ?? null) : null,
+  }));
+}
 
-/** สมาชิกที่ผูกกับผู้ติดต่อคนนี้และทุกคนที่ถูกรวมเข้ามา (ขอบเขตเดียวกับการลบ) · 🔴 `scope` อาจเป็น ctx เต็ม (มีช่องอื่น) — ระบุช่องเอง ห้ามกระจายลง where */
-async function linkedMembersOf(db: Tx, scope: { tenantId: string; systemId: string }, contactId: string): Promise<string[]> {
-  const ids = [contactId, ...(await mergedChain(db, scope, contactId)).ids];
-  const rows = await db.crmContact.findMany({ where: { id: { in: ids }, tenantId: scope.tenantId, systemId: scope.systemId }, select: { memberCustomerId: true } });
-  return [...new Set(rows.map((p) => p.memberCustomerId).filter((x): x is string => !!x))];
+/** สมาชิกในชุดนี้ที่การลบต้องผ่านสายอนุมัติของร้าน (`member.erase` — คำถามเดียวกับที่ระบบสมาชิกถามตอนยื่นลบ · อ่านอย่างเดียว) */
+async function membersNeedingApproval(tenantId: string, customerIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(customerIds)];
+  if (ids.length === 0) return new Set();
+  const rows = await prisma.customer.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, memberSystemId: true, homeUnitId: true } });
+  const { resolvePolicy } = await import("@/lib/modules/approval");
+  const byPlace = new Map<string, Promise<boolean>>();
+  const out = new Set<string>();
+  for (const m of rows) {
+    const key = `${m.memberSystemId ?? ""}|${m.homeUnitId ?? ""}`;
+    const ask = byPlace.get(key) ?? resolvePolicy({ tenantId }, { entityType: "member.erase", systemId: m.memberSystemId, unitId: m.homeUnitId }).then((p) => p !== null);
+    byPlace.set(key, ask);
+    if (await ask) out.add(m.id);
+  }
+  return out;
+}
+
+/**
+ * สมาชิกที่ผูกอยู่ตอนนี้ ต่อผู้ติดต่อ — รวมทุกคนที่ถูกรวมเข้ามา (ขอบเขตเดียวกับการลบ · ลึกไม่เกิน 20 ชั้น) · คิวรีเดียวทั้งหน้า
+ * 🔴 `scope` อาจเป็น ctx เต็ม (มีช่องอื่น) — ระบุช่องเอง ห้ามกระจายลงเงื่อนไข
+ */
+async function linkedMembers(db: Pick<Tx, "$queryRaw">, scope: Scope, contactIds: readonly string[]): Promise<Map<string, string[]>> {
+  const rows = await db.$queryRaw<{ root: string; member: string }[]>`
+    WITH RECURSIVE ch AS (
+      SELECT c."id" AS "root", c."id" AS "id", c."memberCustomerId" AS "member", 0 AS "depth" FROM "CrmContact" c
+       WHERE c."id" = ANY(${[...contactIds]}::text[]) AND c."tenantId" = ${scope.tenantId} AND c."systemId" = ${scope.systemId}
+      UNION ALL
+      SELECT ch."root", m."id", m."memberCustomerId", ch."depth" + 1 FROM "CrmContact" m JOIN ch ON m."mergedIntoId" = ch."id"
+       WHERE m."tenantId" = ${scope.tenantId} AND m."systemId" = ${scope.systemId} AND ch."depth" < 20
+    )
+    SELECT DISTINCT "root", "member" FROM ch WHERE "member" IS NOT NULL ORDER BY "root", "member"`;
+  const out = new Map<string, string[]>();
+  for (const r of rows) out.set(r.root, [...(out.get(r.root) ?? []), r.member]);
+  return out;
 }
 
 function dtoOf(job: JobRow, now: Date): EraseRequestDto {
@@ -157,6 +195,24 @@ function dtoOf(job: JobRow, now: Date): EraseRequestDto {
 
 export type RequestEraseInput = { contactId: string; confirm?: boolean | null; reason?: string | null; /** ทางที่ขอ เช่น "APP" (เก็บเป็นหลักฐาน) */ via?: string | null };
 
+/**
+ * ข้อความถึงคนที่กดขอลบ (ปุ่มเว็บ · ผลของข้อเสนอ AI) — ตามสถานะจริงของคำขอ
+ * 🔴 คำขอเดิมอาจล้มถาวรหรือถึงกำหนดไปแล้ว: ห้ามสัญญาวันที่ที่ผ่านไปแล้ว · FAILED = ตัวรันไม่ลองเองอีก ทางต่อมีทางเดียวคือยกเลิกแล้วขอใหม่
+ */
+export function eraseRequestMessage(r: Pick<EraseRequestInfo, "state" | "eraseAfter" | "eraseOn" | "cancelUntil" | "memberLinked" | "memberWillErase" | "memberEraseNeedsApproval"> & { already: boolean }, now: Date = new Date()): string {
+  if (r.state === "FAILED") return "คำขอลบที่มีอยู่ลบไม่สำเร็จ และระบบหยุดลองแล้ว ข้อมูลยังอยู่ — ระบบแจ้งทีมงานแล้ว · ถ้าต้องการให้ลบอีกครั้ง ให้ยกเลิกคำขอนี้ในแอป Lekha แล้วขอลบใหม่ (นับ 7 วันใหม่)";
+  if (r.state === "ERASING") return "ระบบกำลังลบข้อมูลของลูกค้าคนนี้อยู่ — รอสักครู่แล้วเปิดดูอีกครั้ง";
+  if (now.getTime() >= Date.parse(r.eraseAfter)) return `มีคำขอลบอยู่แล้ว ใช้คำขอเดิม — ถึงกำหนดตั้งแต่วันที่ ${formatThaiDateFull(r.eraseOn)} แต่ยังไม่ได้ลบ ระบบจะลองอีกในรอบเช้ามืดถัดไป · ระหว่างนี้ยังยกเลิกได้ในแอป Lekha`;
+  const member = !r.memberLinked
+    ? ""
+    : !r.memberWillErase
+      ? " · ข้อมูลสมาชิกที่ผูกไว้จะไม่ถูกลบตามคำขอนี้ — ให้ผู้มีสิทธิ์ลบในระบบสมาชิก"
+      : r.memberEraseNeedsApproval
+        ? " · เมื่อถึงกำหนดระบบจะยื่นลบข้อมูลสมาชิกที่ผูกไว้ให้ด้วย ซึ่งต้องผ่านการอนุมัติของร้านก่อนจึงจะลบ"
+        : " · ข้อมูลสมาชิกที่ผูกไว้จะถูกลบด้วย";
+  return `${r.already ? "มีคำขอลบรออยู่แล้ว ใช้คำขอเดิม" : "รับคำขอลบแล้ว ยังไม่ลบทันที"} — ข้อมูลจะถูกลบถาวรเช้ามืดวันที่ ${formatThaiDateFull(r.eraseOn)} · ยกเลิกได้ในแอป Lekha ถึงสิ้นวันที่ ${formatThaiDateFull(r.cancelUntil)}${member}`;
+}
+
 /** ขอลบ — ยังไม่แตะข้อมูลใดของผู้ติดต่อ/สมาชิก */
 export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, input: RequestEraseInput, deps?: PrivacyDeps | null): Promise<EraseRequestInfo & { already: boolean }> {
   const reason = confirmedEraseReason(input?.confirm, input?.reason);
@@ -177,7 +233,7 @@ export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, i
     if (open) return { job: open, now, already: true };
     if (c.mergedIntoId) throw fail("VALIDATION", "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — ขอลบที่ผู้ติดต่อที่เก็บไว้แทน (ระบบลบข้อมูลของทั้งสองคนพร้อมกัน)");
 
-    const memberCustomerIds = await linkedMembersOf(tx, scope, contactId);
+    const memberCustomerIds = (await linkedMembers(tx, scope, [contactId])).get(contactId) ?? [];
     const dueAt = eraseDueAt(now);
     const job = await tx.crmImportJob.create({
       data: {
@@ -205,7 +261,7 @@ export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, i
     await notifyEraseInTx(tx, scope.tenantId, c.ownerUserId, "มีคำขอลบข้อมูลลูกค้า", `ผู้ติดต่อ 1 รายในระบบลูกค้าจะถูกลบข้อมูลส่วนบุคคลถาวรเช้ามืดวันที่ ${formatThaiDateFull(d.eraseOn)} — ยกเลิกคำขอได้ถึงสิ้นวันที่ ${formatThaiDateFull(d.cancelUntil)}`);
     return { job, now, already: false };
   }, TX_OPTS);
-  return { ...withRequester(r.job, r.now, await requesterNames([r.job])), already: r.already };
+  return { ...(await describe(scope, [r.job], r.now))[0]!, already: r.already };
 }
 
 // ───────────────────────── ยกเลิก ─────────────────────────
@@ -246,13 +302,15 @@ export async function openEraseRequestOf(scope: { tenantId: string; systemId: st
      WHERE "tenantId" = ${scope.tenantId} AND "systemId" = ${scope.systemId} AND "kind" = ${CONTACT_ERASE_KIND}
        AND "status" = ANY(${openStatuses()}::text[]) AND "options"->>'contactId' = ${contactId}
      ORDER BY "id" LIMIT 1`;
-  return job ? withRequester(job, new Date(), await requesterNames([job])) : null;
+  return job ? (await describe(scope, [job], new Date()))[0]! : null;
 }
 
 /** ถ้าคนนี้ขอลบตอนนี้: ยกเลิกได้ถึง · วันลบ · สมาชิกที่ผูกจะถูกลบด้วยไหม — 🔴 ผู้เรียกตรวจการมองเห็นผู้ติดต่อมาแล้ว · ตัวตัดสินชุดเดียวกับตอนขอจริง */
 export async function erasePreviewOf(scope: { tenantId: string; systemId: string }, actor: MemberActor, contactId: string): Promise<ErasePreview> {
-  const memberLinked = (await linkedMembersOf(prisma as unknown as Tx, scope, contactId)).length > 0;
-  return { ...eraseDays(eraseDueAt(new Date())), memberLinked, memberWillErase: memberLinked && (await mayEraseMember(actor)) };
+  const members = (await linkedMembers(prisma, scope, [contactId])).get(contactId) ?? [];
+  const memberLinked = members.length > 0;
+  const memberWillErase = memberLinked && (await mayEraseMember(actor));
+  return { ...eraseDays(eraseDueAt(new Date())), memberLinked, memberWillErase, memberEraseNeedsApproval: memberWillErase && (await membersNeedingApproval(scope.tenantId, members)).size > 0 };
 }
 
 /** คำขอที่ยังไม่จบ (ใกล้ลบก่อน) — เฉพาะผู้ติดต่อที่ผู้ดูมองเห็น · `contactId` = ของคนเดียว · ไม่ส่งเหตุผล (มักมีข้อมูลลูกค้า) */
@@ -276,10 +334,9 @@ export async function listEraseRequests(
        ${cursor ? Prisma.sql`AND (${due}, j."id") > (SELECT (k."options"->>'dueAt') COLLATE "C", k."id" FROM "CrmImportJob" k WHERE k."id" = ${cursor} AND k."systemId" = ${scope.systemId} AND k."kind" = ${CONTACT_ERASE_KIND})` : Prisma.empty}
      ORDER BY ${due} ASC, j."id" ASC LIMIT ${take + 1}`;
   const page = rows.slice(0, take);
-  const names = await requesterNames(page);
-  const now = new Date();
+  const shown = await describe(scope, page, new Date());
   return {
-    items: page.map((r) => ({ ...withRequester(r, now, names), contactName: r.contactName })),
+    items: page.map((r, i) => ({ ...shown[i]!, contactName: r.contactName })),
     nextCursor: rows.length > take ? page[page.length - 1]!.id : null,
   };
 }

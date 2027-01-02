@@ -25,7 +25,7 @@ const request = defineCrmOp({
   path: "/contacts/{id}/privacy/erase-request",
   kind: "danger",
   action: "crm.contact.delete",
-  summary: "Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it.",
+  summary: "Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true; with memberEraseNeedsApproval that part is only filed on that day and waits for the shop to approve it. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it.",
   label: "ขอลบข้อมูลส่วนบุคคลของลูกค้า",
   input: z.object({ reason }).strict(),
   test: "C7.3-S1.1",
