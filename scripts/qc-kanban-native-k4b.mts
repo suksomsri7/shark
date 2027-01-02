@@ -5,6 +5,7 @@
 type Any = any;
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 // ไม่มีอะไรออกนอกเครื่อง: อีเมล/push/เว็บฮุคถูกดักทั้งหมด
@@ -361,6 +362,23 @@ try {
       for (const [id, want] of [[srcP1, sent[srcP1]], [seatP1, sent[srcSec]]] as const) { const v = at(await call("edit:owner", id)); if (v !== want) shown.push([way, v, want]); }
     }
     chk("NK4B-12.5", "การ์ดสะท้อน: ต้องเปิดได้ทั้งบอร์ดต้นฉบับและบอร์ดของใบสะท้อน · เปิดได้ครบ = ค่าตามเดิม", hid.length === 0 && shown.length === 0, { hid, shown });
+
+    // T1: งานที่ทำต้องเท่ากัน ไม่งั้นเวลาตอบแยกใบที่เตือนแล้วได้ — นับการอ่านฐานของคำขอนั้นเอง (ไม่จับเวลา · งานพื้นหลังไม่ปน)
+    const reads = new AsyncLocalStorage<string[]>(); const undo: (() => void)[] = []; const work: Any[] = [], extra: Any[] = []; let seen = 0;
+    const { Prisma: PC } = (await import("@prisma/client" as string)) as Any;
+    for (const model of (PC.dmmf.datamodel.models as Any[]).map((m) => `${m.name[0].toLowerCase()}${m.name.slice(1)}`).filter((m) => /^(kanban|membership$|user$)/.test(m))) for (const method of ["findMany", "findFirst", "findUnique", "findFirstOrThrow", "findUniqueOrThrow", "count"]) {
+      const d = P[model]; const real = d?.[method]; if (typeof real !== "function") continue;
+      d[method] = (...args: Any[]) => { reads.getStore()?.push(`${model}.${method}${/crossBoard/.test(JSON.stringify(args)) ? " ย้ายข้ามบอร์ด" : ""}`); return real.apply(d, args); }; undo.push(() => { d[method] = real; });
+    }
+    try {
+      const trace = async (call: (n: string, id: string) => Promise<Res>, n: string, id: string) => { const list: string[] = []; const r = await reads.run(list, () => call(n, id)); return { ok: ok2(r), list: list.sort() }; };
+      for (const [, way, call] of WAYS) {
+        for (const n of way.startsWith("GET") ? ["read:off", "edit:off", "admin:null"] : ["edit:off", "admin:null"]) { const [x, y] = [await trace(call, n, of.adm!), await trace(call, n, of.mgr1!)]; seen += x.list.length; if (!x.ok || !y.ok || !same(x.list, y.list) || [...x.list, ...y.list].some((q) => q.startsWith("kanbanDigestSent")) || !x.list.some((q) => q.endsWith("ย้ายข้ามบอร์ด"))) work.push([way, n, x.list.length, y.list.length, x.list.filter((q) => /Digest|ข้ามบอร์ด/.test(q)), y.list.filter((q) => /Digest|ข้ามบอร์ด/.test(q))]); }
+        for (const k of ["adm", "mgr1"]) { const a = await trace(call, "adm", of[k]!); if (!a.ok || a.list.length === 0 || a.list.some((q) => q.endsWith("ย้ายข้ามบอร์ด"))) extra.push([way, k, a]); }
+      }
+    } finally { for (const u of undo) u(); }
+    chk("NK4B-12.11", "คีย์ของคนนอก: ใบที่เตือนแล้วกับยังไม่เตือนอ่านฐานชุดเดียวกันทุกครั้ง ด่านทำงานทั้งคู่ และไม่ดูหลักฐานใบเตือนเลย", work.length === 0 && seen > 0, [seen, work]);
+    chk("NK4B-12.12", "คนในแอป: ไม่มีการอ่านฐานของด่านเพิ่ม", extra.length === 0, extra);
 
     const mv = await go("edit:off")("POST", `/cards/${moved}/move-to-board`, { boardId: OPEN.id }); const after = { off: [] as Any[], owner: [] as Any[] };
     for (const [, , call] of WAYS) { after.off.push(at(await call("edit:off", moved))); after.owner.push(at(await call("edit:owner", moved))); }
