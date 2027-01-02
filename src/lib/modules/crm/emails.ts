@@ -3292,6 +3292,22 @@ export async function trackClick(
   }
 }
 
+/** C7-R1 ▸ ถอนความยินยอมไม่สำเร็จหลังลูกค้ากดยกเลิกรับ = ต้องมีคนเห็น (ไม่มีใครลองใหม่ให้เอง จนกว่าลูกค้าจะกดอีก) · ลงแค่รหัสผู้ติดต่อและชนิดข้อผิดพลาด ไม่ลงข้อความของมัน */
+async function unsubscribeNotWithdrawn(ctx: { tenantId: string; systemId: string }, contactId: string, e: unknown): Promise<void> {
+  const code = String((e as { code?: unknown } | null)?.code ?? "-").slice(0, 40);
+  await logOps("ERROR", "crm.email.unsubscribe", "ลูกค้ากดยกเลิกรับอีเมลแล้ว แต่ถอนความยินยอมที่แหล่งข้อมูลหลัก (สมาชิก/CRM) ไม่สำเร็จ — CRM หยุดส่งแล้ว แต่ระบบสมาชิกอาจยังส่ง ต้องถอนช่องทางอีเมลให้ลูกค้าคนนี้", {
+    tenantId: ctx.tenantId,
+    detail: `systemId=${ctx.systemId} contactId=${contactId} error=${(e instanceof Error ? e.name : "Error").slice(0, 80)} code=${code}`,
+  }).catch(() => {});
+}
+
+/** C7-R1 ▸ สมาชิกที่ผูกไว้ยังยินยอมอีเมลอยู่ไหม (อ่านอย่างเดียว) — อ่านไม่ได้ = ไม่รู้ ⇒ ให้ลองถอน */
+const memberStillGrantsEmail = (ctx: { tenantId: string; systemId: string }, contactId: string): Promise<boolean> =>
+  consents.current({ ...ctx, actorUserId: null }, SYSTEM_ACTOR, contactId).then(
+    (v) => v.channels.find((c) => c.channel === "EMAIL")?.granted === true,
+    () => true,
+  );
+
 /**
  * ยกเลิกรับอีเมล — คืน `{ ok: true }` **เสมอ** ไม่ว่า token จะรู้จักหรือไม่ (ไม่มีเครื่องทำนาย token ที่ใช้ได้)
  * 🔴 ทำงานแม้ร้านกลับไป uiVersion 1 (มติผู้คุมงาน ข้อ 7): การยกเลิกรับตามกฎหมายห้ามขึ้นกับสวิตช์หน้าจอ
@@ -3300,9 +3316,9 @@ export async function trackClick(
  * CRM C5.4-F ▸ L4-m2 (มติผู้คุมงาน ข้อ 4 · 28 ก.ย.): token เลิกรับที่ **ถูกต้อง** ต้องได้ผลเสมอ ไม่ว่าถังความถี่จะเต็มแค่ไหน
  *   (Gmail/Yahoo ยิง one-click จากฝั่งเซิร์ฟเวอร์ผ่าน IP ชุดเล็กที่ใช้ร่วมกันทุกร้าน — การเลิกรับห้ามหายเงียบ)
  *   `rateLimited: true` = ผู้เรียกเต็มเพดานแล้ว ⇒ token ที่ไม่รู้จักจบที่การอ่าน 1 แถว (ไม่เขียนอะไร) · token จริงพลิกธงตามปกติ
- *   และเขียนแถวเหตุการณ์เฉพาะรอบที่ธงพลิกจริง (การยิงซ้ำตอนเต็มเพดาน = ไม่มีการเขียนเพิ่ม) · audit เขียนเฉพาะรอบที่พลิกจริงเสมอ ◂
+ *   (C7-R1: ธงพลิกแล้วแต่สมาชิกยังยินยอม = ถอนให้ด้วย) และเขียนแถวเหตุการณ์เฉพาะรอบที่ธงพลิกจริง (การยิงซ้ำตอนเต็มเพดาน = ไม่มีการเขียนเพิ่ม) · audit เขียนเฉพาะรอบที่พลิกจริงเสมอ ◂
  */
-/** CRM C5.5-fix13 r2 ▸ RV13-3: `flipped` = ธงพลิกจริงในคำขอนี้ (มี event ขาออก) — route ปลุกคิวเฉพาะเมื่อ true · คำตอบของ route ไม่เปลี่ยน (X7) ◂ */
+/** CRM C5.5-fix13 r2 ▸ RV13-3: `flipped` = ธงพลิกจริง หรือการกดซ้ำถอนที่ค้างได้สำเร็จ (C7-R1) ในคำขอนี้ (มี event ขาออก) — route ปลุกคิวเฉพาะเมื่อ true · คำตอบของ route ไม่เปลี่ยน (X7) ◂ */
 export async function unsubscribe(token: string, meta?: { ip?: string; ua?: string | null; rateLimited?: boolean }): Promise<{ ok: true; flipped?: boolean }> {
   try {
     const row = await messageOfToken("u", str(token));
@@ -3313,21 +3329,33 @@ export async function unsubscribe(token: string, meta?: { ip?: string; ua?: stri
     const contactId = row.contactId;
     // CRM C5.4-F ▸ hunt INFO: เต็มเพดาน + ขอไม่รับอยู่แล้ว ⇒ จบที่การอ่าน (ไม่เปิดธุรกรรมทุกคำขอ) ◂
     if (meta?.rateLimited === true) {
-      const cur = await prisma.crmContact.findFirst({ where: { id: contactId, tenantId: row.tenantId }, select: { emailOptOut: true } });
-      if (!cur || cur.emailOptOut) return { ok: true };
+      const cur = await prisma.crmContact.findFirst({ where: { id: contactId, tenantId: row.tenantId }, select: { emailOptOut: true, memberCustomerId: true, mergedIntoId: true } });
+      if (!cur) return { ok: true };
+      // C7-R1 ▸ เว้นแต่สมาชิกที่ผูกไว้ยังยินยอมอยู่ (รอบก่อนถอนที่สมาชิกไม่สำเร็จ) — แคมเปญของระบบสมาชิกยังส่งได้ จึงต้องถอนให้ ◂
+      if (cur.emailOptOut && (cur.mergedIntoId || !cur.memberCustomerId || !(await memberStillGrantsEmail(ctx, contactId)))) return { ok: true };
     }
     const flipped = await prisma.$transaction((tx) => contacts.markEmailOptOutInTx(tx, ctx, contactId));
-    if (flipped) {
-      await consents
-        .set({ ...ctx, actorUserId: null }, SYSTEM_ACTOR, row.contactId, { channel: "EMAIL", granted: false, source: "UNSUBSCRIBE", note: "ลูกค้ากดยกเลิกรับจากลิงก์ในอีเมล" })
-        .catch(() => null);
-      await stopSequencesFor(ctx, row.contactId, "OPT_OUT");
-    }
-    if (!flipped && meta?.rateLimited === true) return { ok: true };
+    // C7-R1 ▸ ถอนที่แหล่งความจริง (สมาชิก/CRM) **ทุกครั้งที่กด** ไม่ใช่เฉพาะรอบที่ธงพลิก: รอบก่อนล้ม = ธง CRM ตั้งแล้วแต่สมาชิกยังยินยอม
+    //   กดซ้ำใช้ `ifChanged` (ตัดสินใต้ล็อก): ถอนจริงแล้ว = ไม่เขียนแถว/เหตุการณ์/สมุดตรวจเพิ่ม · ล้ม = ERROR (ลูกค้ายังเห็นหน้ายืนยัน — CRM ไม่ส่งแล้ว) ◂
+    const withdrawn = await consents
+      .set(
+        { ...ctx, actorUserId: null },
+        SYSTEM_ACTOR,
+        contactId,
+        { channel: "EMAIL", granted: false, source: "UNSUBSCRIBE", note: "ลูกค้ากดยกเลิกรับจากลิงก์ในอีเมล" },
+        flipped ? {} : { ifChanged: true },
+      )
+      .then((r) => r.unchanged !== true)
+      .catch(async (e: unknown) => {
+        await unsubscribeNotWithdrawn(ctx, contactId, e);
+        return false;
+      });
+    if (flipped) await stopSequencesFor(ctx, contactId, "OPT_OUT");
+    if (!flipped && meta?.rateLimited === true) return { ok: true, flipped: withdrawn };
     await prisma.crmEmailEvent
       .create({ data: { tenantId: row.tenantId, emailId: row.id, kind: "UNSUBSCRIBE", providerEventId: `unsub:${row.id}`, userAgent: str(meta?.ua).slice(0, 200) || null } })
       .catch(() => null);
-    if (!flipped) return { ok: true, flipped: false };
+    if (!flipped) return { ok: true, flipped: withdrawn };
     await writeAudit({
       tenantId: row.tenantId,
       actorId: null,
