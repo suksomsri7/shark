@@ -731,9 +731,13 @@ async function runStatic() {
   // S5.12 จอเดิมไม่ถูกแตะ — sha256 ตอนฐาน a670d313 (accepted P1.1a + hotfix/pos-page-authz) + main HF-O23 (3a93a773 / 70ab5b86) ผ่าน MAIN-MERGE 2c64d972
   //   🔴 ตั้งใจเป็นสายสะดุด (มติ 3.1 ข้อ 7): merge ที่แก้สองไฟล์นี้อย่างชอบธรรม (เช่น CRM pos-deal-select · hotfix POS) ต้องเปลี่ยน hash
   //      ผ่าน ORACLE-EDIT ที่ผู้คุมงานเห็นเท่านั้น — ห้ามเปลี่ยนเป็น "diff กับ merge-base" (merge-base ของ session/pos ไม่มี hotfix ⇒ แดงหลอก)
+  // ORACLE-EDIT (ผู้คุมฐาน native 2 ม.ค. 2570 · เจ้าของสั่ง "แก้ข้อเทียบไบต์นั้นให้ตรงกับ main เป็นงานตามแยก"): หมุดสองตัวขยับตามงานตรวจบัญชี 1214
+  //   ที่อยู่บน main/production แล้ว — 1ea2f5f40 (RV2 MF4 บัตรของขวัญบนจอเดิม = แถวรับเงิน GIFT_CARD · แตะทั้งสองไฟล์) ·
+  //   9ff3ef639 + 8b0ebe779 (RV3 ปุ่มล่างหลบปุ่มลอยในแอป · register-ui.tsx) · ก่อน 1ea2f5f40 สองไฟล์ตรงหมุดเดิม (d661c7ed… / ccd87cfc…)
+  //   ยังเป็นสายสะดุดเหมือนเดิม: การแก้สองไฟล์นี้รอบถัดไปต้องขยับหมุดด้วย ORACLE-EDIT ที่ผู้คุมเห็น
   const LEGACY_SHA: Record<string, string> = {
-    [LEGACY_UI]: "d661c7edf2abc93a35632e02b3dcc4fae9a6c1739739efa350ce451eafb66cfb", // ORACLE-EDIT MAIN-MERGE (ผู้คุม 10 ต.ค.) ▸ main HF-O23 3a93a773 ◂
-    [LEGACY_ACTIONS]: "ccd87cfc5fd9d57ec2017dc0fb8fe06bf34783549a9635a129c2bdb509f4a8d3", // ORACLE-EDIT ผู้คุม B 23.10 (CD-P51-O4/O4b · P5.1 MA3: legacy action กัน V2 + assertLegacySaleAllowed + manual-confirm + เพดานส่วนลดผู้ขาย · old e076ca3d) · ORACLE-EDIT MAIN-MERGE ▸ main HF-O23 3a93a773 + R2 70ab5b86 ◂
+    [LEGACY_UI]: "3c7173ace07006c5c3979b0f36725d1ba9bfba40cb94967a652a03887151217f", // ORACLE-EDIT MAIN-MERGE (ผู้คุม 10 ต.ค.) ▸ main HF-O23 3a93a773 ◂
+    [LEGACY_ACTIONS]: "0042245ba61aab63d7a71e9c91ff3b5b8aede3c151f317ff1e7f11b05fd823a0", // ORACLE-EDIT ผู้คุม B 23.10 (CD-P51-O4/O4b · P5.1 MA3: legacy action กัน V2 + assertLegacySaleAllowed + manual-confirm + เพดานส่วนลดผู้ขาย · old e076ca3d) · ORACLE-EDIT MAIN-MERGE ▸ main HF-O23 3a93a773 + R2 70ab5b86 ◂
   };
   // ORACLE-EDIT (ผู้คุม 31 ต.ค. · G1-D): register-ui.tsx = SVC B.10 จุด 1 (แผงบิลจากคิว · เจ้าของอนุญาต) ⇒ ไบต์จอเดิมตรวจ ณ ปลายทาง POS 940e3aca (scripts/lib/svc-pos-carry.mts) · ไฟล์อื่น = ทรีงานเหมือนเดิม
   const shaOf = (p: string) => {
