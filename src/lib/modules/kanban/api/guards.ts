@@ -3,7 +3,7 @@ import { isAgentActor, type ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { KanbanBoardArchivedError, KanbanNotFoundError } from "../access";
 import { HrCheckFailedError } from "../hr-cards";
-import { assertCardRole } from "../members";
+import { assertCardRole, keyIssuerSeesBoard } from "../members";
 import { FieldChangedError } from "../content-version";
 import { KANBAN_DENY_TH, kanbanCtxOf } from "./actor";
 
@@ -17,6 +17,19 @@ export function assertKeyScope(actor: ApiActor, ...scopes: string[]): void {
   const missing = [...new Set(scopes)].filter((s) => !actor.can(s));
   if (missing.length === 0) return;
   throw new ApiError(403, "scope_missing", KANBAN_DENY_TH, "This API key does not have the scope required for this change.", `ต้องการสิทธิ์ ${missing.join(", ")}`);
+}
+
+/**
+ * ผู้เรียกเห็นได้ไหมว่าใครอยู่ในบอร์ดนี้ (K4b · มติเจ้าของ 1 ม.ค. 2570) — คนในแอป/ในนามคน: สิทธิ์ของเขาเองตัดสินที่ service อยู่แล้ว
+ * คีย์ API (และผู้ช่วยผ่านคีย์ ซึ่งไม่รู้คนออกคีย์): ต้องเป็นบอร์ดที่คนออกคีย์เปิดได้ตอนนี้ · การอ่านการ์ด/บอร์ดด้วยคีย์ยังเป็น D18
+ */
+export async function seesBoardMembers(actor: ApiActor, boardId: string): Promise<boolean> {
+  return actor.kind === "user" || keyIssuerSeesBoard(kanbanCtxOf(actor), boardId);
+}
+
+/** ด่านของทุกคำสั่งสมาชิกบอร์ด — ไม่ผ่าน = คำตอบเดียวกับบอร์ดไม่มีจริง */
+export async function assertSeesBoardMembers(actor: ApiActor, boardId: string): Promise<void> {
+  if (!(await seesBoardMembers(actor, boardId))) throw new KanbanNotFoundError();
 }
 
 /**

@@ -53,12 +53,13 @@ import { describeRecurrence, setCardRecurrence, whyCannotRepeat } from "../../re
 import { hrCardIds, hrCardsOrAll, hrRowsLast } from "../../hr-cards";
 import type { CardSetUndo, CardTrail } from "../../undo-set";
 import { assertNotShelved } from "../../open-board";
+import type { KanbanCtx } from "../../types";
 import { assigneesWhoCannotOpen, soonNoticeAt } from "../../watch";
 import { KANBAN_LIMITS } from "../../limits";
 import { descriptionFromInput } from "../../sanitize";
 import { createCard, getBoardFor } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { assertCardEditor, assertKeyScope, boardOpenOrRetry, hideNotFound, staleFieldOr409 } from "../guards";
+import { assertCardEditor, assertKeyScope, boardOpenOrRetry, hideNotFound, seesBoardMembers, staleFieldOr409 } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { cardRow, type ApiCardRow } from "../serialize";
 import { callerMay, callerUnknown, isEditor, viaAssistant } from "../viewer-can";
@@ -295,7 +296,7 @@ const cardsUpdate = defineKanbanOp({
   path: "/cards/{id}",
   kind: "write",
   action: "kanban.card.update",
-  summary: "Change the title, description, dates or reminder of a card. `reminderSentAt` in the answer says when people were already reminded of the current due date: then changing only `reminderMinutesBefore` does not remind them again, moving `dueAt` does.",
+  summary: "Change the title, description, dates or reminder of a card. `reminderSentAt` in the answer says when people were already reminded of the current due date: then changing only `reminderMinutesBefore` does not remind them again, moving `dueAt` does. Null for an API key in the cases listed in GET /cards/{id}/detail.",
   label: "แก้ไขการ์ดงาน",
   tool: { name: "kanban_update_card", hint: "Use this to rename a task or change its due date." },
   input: cardsUpdateInput,
@@ -312,15 +313,15 @@ const cardsUpdate = defineKanbanOp({
     }, { ifContentVersion: input.ifContentVersion }).catch((e: unknown) => {
       throw e instanceof CardContentChangedError ? staleCard(e) : e;
     });
-    return updatedCard(card);
+    return updatedCard(kanbanCtxOf(actor), card);
   },
 });
 
 /** แถวหลังแก้ + รุ่นใหม่ + สถานะใบเตือน (K3s) ⇒ แก้ต่อได้โดยไม่ต้องอ่านซ้ำ */
-const updatedCard = async (card: Parameters<typeof cardRow>[0]) => ({
+const updatedCard = async (ctx: KanbanCtx, card: Parameters<typeof cardRow>[0]) => ({
   ...cardRow(card),
   reminderMinutesBefore: card.reminderMinutesBefore,
-  reminderSentAt: (await soonNoticeAt(card.tenantId, card))?.toISOString() ?? null,
+  reminderSentAt: (await soonNoticeAt(ctx, card))?.toISOString() ?? null,
   contentVersion: cardContentVersion(card),
 });
 
@@ -423,7 +424,7 @@ const cardsMoveToBoard = defineKanbanOp({
   kind: "write",
   action: "kanban.card.move",
   summary:
-    "Move a card to another board of the same task board system. Needs the EDITOR role on both boards and the permissions kanban.card.create and kanban.card.delete as well (the card leaves its old board as if archived). People, dates, checklists, comments, attachments and links go with the card; it gets a new card number (`from` holds the old place). Labels are matched by name: a missing label is created on the target board when the caller may manage labels (`createdLabels`), otherwise it comes off the card (`droppedLabels`). Custom field values follow when the target board has a field with the same name and type; the others are kept but not shown until the card goes back (`hiddenFields`). Members of the target board can see everything on the card afterwards, and people who cannot see that board lose it: `unseenAssignees` lists the people responsible who stay on the card but cannot open it any more. `activeMirrors` counts mirrors on other boards, whose members keep seeing the card. 409 when either board or the card is archived, the target column is at its WIP limit, the card is a mirrored card, or the target board already holds a mirror of it. `undoToken` for POST /undo takes the move back (5 minutes, single use; null when the key has no owning user) as long as nobody moved or archived the card since; labels created on the target board stay there.",
+    "Move a card to another board of the same task board system. Needs the EDITOR role on both boards and the permissions kanban.card.create and kanban.card.delete as well (the card leaves its old board as if archived). People, dates, checklists, comments, attachments and links go with the card; it gets a new card number (`from` holds the old place). Labels are matched by name: a missing label is created on the target board when the caller may manage labels (`createdLabels`), otherwise it comes off the card (`droppedLabels`). Custom field values follow when the target board has a field with the same name and type; the others are kept but not shown until the card goes back (`hiddenFields`). Members of the target board can see everything on the card afterwards, and people who cannot see that board lose it: `unseenAssignees` lists the people responsible who stay on the card but cannot open it any more (null for an API key whose creator cannot open the target board). `activeMirrors` counts mirrors on other boards, whose members keep seeing the card. 409 when either board or the card is archived, the target column is at its WIP limit, the card is a mirrored card, or the target board already holds a mirror of it. `undoToken` for POST /undo takes the move back (5 minutes, single use; null when the key has no owning user) as long as nobody moved or archived the card since; labels created on the target board stay there.",
   label: "ย้ายการ์ดไปบอร์ดอื่น",
   // tool: CARD_MOVE_TO_BOARD_TOOL,
   input: z
@@ -443,7 +444,7 @@ const cardsMoveToBoard = defineKanbanOp({
     // ย้ายสำเร็จแล้ว ⇒ ออก token ไม่ได้ต้องไม่ทำให้ดูเหมือนล้ม (เหมือน cards.archive)
     const undoToken = ctx.actorUserId ? await issueMoveToBoardUndoToken(ctx, ctx.actorUserId, res.undo).catch(() => null) : null;
     const { id, boardId, columnId, cardNo, position, completedAt } = res.card;
-    return { ok: true, cardId: id, boardId, boardName: res.boardName, columnId, cardNo, position, placedAt: res.placedAt, completedAt: completedAt?.toISOString() ?? null, from: res.from, createdLabels: res.createdLabels, droppedLabels: res.droppedLabels, hiddenFields: res.hiddenFields, unseenAssignees: await assigneesWhoCannotOpen(ctx, id).catch(() => null), activeMirrors: res.activeMirrors, undoToken };
+    return { ok: true, cardId: id, boardId, boardName: res.boardName, columnId, cardNo, position, placedAt: res.placedAt, completedAt: completedAt?.toISOString() ?? null, from: res.from, createdLabels: res.createdLabels, droppedLabels: res.droppedLabels, hiddenFields: res.hiddenFields, unseenAssignees: (await seesBoardMembers(actor, boardId)) ? await assigneesWhoCannotOpen(ctx, id).catch(() => null) : null, activeMirrors: res.activeMirrors, undoToken };
   },
 });
 
@@ -892,7 +893,7 @@ const cardsDetail = defineKanbanOp({
   kind: "read",
   action: "kanban.board.read",
   summary:
-    "Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. `viewerCan.saveAsTemplate` is false for a card that comes from HR records. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. `reminderSentAt` = when people were reminded that the current due date is near (null = not yet); moving the due date clears it.",
+    "Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. `viewerCan.saveAsTemplate` is false for a card that comes from HR records. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. `reminderSentAt` = when people were reminded that the current due date is near (null = not yet); moving the due date clears it. For an API key it is also null when the person who created the key cannot open the board of the card, a board it is mirrored on or a board it was moved from.",
   label: "อ่านการ์ดฉบับเต็ม",
   tool: {
     name: "kanban_card_detail",
@@ -939,7 +940,7 @@ const cardsSetDue = defineKanbanOp({
       ...(input.startAt !== undefined ? { startAt: toDate(input.startAt) ?? null } : {}),
       ...(input.reminderMinutesBefore !== undefined ? { reminderMinutesBefore: input.reminderMinutesBefore } : {}),
     });
-    return updatedCard(card);
+    return updatedCard(kanbanCtxOf(actor), card);
   },
 });
 

@@ -18,7 +18,7 @@
 import type { Prisma, Role } from "@prisma/client";
 import { boardRole, KanbanNotFoundError, toActor, visibleBoardsWhere } from "./access";
 import { prisma } from "./db";
-import { assertBoardRole, loadActor } from "./members";
+import { assertBoardRole, keyIssuerSeesBoard, loadActor } from "./members";
 import { personName } from "./people";
 import type { KanbanActor, KanbanCtx, MyWatchingCardDto } from "./types";
 
@@ -193,11 +193,29 @@ export const soonKey = (cardId: string, dueAt?: Date): string => `soon:${cardId}
 /**
  * กำหนดส่งปัจจุบันของการ์ดนี้ถูกเตือน "ใกล้ถึงกำหนด" ไปแล้วเมื่อไร (K3s) · `null` = ยัง
  * `reminderSentAt` = รอบนี้ปิดแล้ว · ยังไม่ปิดแต่มีคนได้ใบแล้ว (การ์ดที่มีแต่ผู้สร้าง/ผู้ติดตาม) = ใบแรกของรอบ
+ * 🔴 K4b R2: ใบออกเฉพาะเมื่อผู้รับเปิดบอร์ดได้ ⇒ ค่านี้บอกว่าใครเปิดบอร์ดลับได้ — คีย์ API ได้ค่าเฉพาะเมื่อคนออกคีย์เปิดทุกบอร์ดที่เกี่ยวได้
+ *    ทุกทางที่บอกเวลานี้ต้องผ่านตัวนี้ ห้ามส่งคอลัมน์ `reminderSentAt` ตรง ๆ · `card` = ต้นฉบับ ไม่ใช่ใบสะท้อน
  */
-export async function soonNoticeAt(tenantId: string, card: { id: string; dueAt: Date | null; reminderSentAt: Date | null }): Promise<Date | null> {
+export async function soonNoticeAt(ctx: KanbanCtx, card: { id: string; dueAt: Date | null; reminderSentAt: Date | null }): Promise<Date | null> {
+  // ด่านก่อนเสมอ ไม่ว่าเตือนแล้วหรือยัง — ไม่งั้นเวลาตอบที่ต่างกันบอกเรื่องเดียวกันได้ (T1)
+  if (ctx.actor?.apiRole && !(await keyIssuerSeesAudience(ctx, card.id))) return null;
   if (card.reminderSentAt || !card.dueAt) return card.reminderSentAt;
-  const first = await prisma.kanbanDigestSent.findFirst({ where: { tenantId, periodKey: soonKey(card.id, card.dueAt) }, orderBy: { sentAt: "asc" }, select: { sentAt: true } });
+  const first = await prisma.kanbanDigestSent.findFirst({ where: { tenantId: ctx.tenantId, periodKey: soonKey(card.id, card.dueAt) }, orderBy: { sentAt: "asc" }, select: { sentAt: true } });
   return first?.sentAt ?? null;
+}
+
+/**
+ * คนออกคีย์เปิดได้ครบไหม: บอร์ดของต้นฉบับ + บอร์ดของใบสะท้อนทุกใบ (`dueAudience` ใช้ตัดสินผู้รับทั้งคู่)
+ * + บอร์ดที่การ์ดเคยอยู่ — ไม่งั้นรอให้เตือนในบอร์ดลับแล้วย้ายการ์ดออกมาอ่านได้ (หาบอร์ดเดิมไม่เจอ = ไม่ผ่าน)
+ */
+async function keyIssuerSeesAudience(ctx: KanbanCtx, cardId: string): Promise<boolean> {
+  const cards = await prisma.kanbanCard.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, OR: [{ id: cardId }, { mirrorOfId: cardId }] }, select: { id: true, boardId: true } });
+  const moves = await prisma.kanbanActivity.findMany({ where: { tenantId: ctx.tenantId, cardId: { in: cards.map((c) => c.id) }, type: "CARD_MOVED", data: { path: ["crossBoard"], equals: "in" } }, select: { data: true } });
+  const from = [...new Set(moves.map((m) => String((m.data as { fromColumnId?: unknown } | null)?.fromColumnId)))];
+  const columns = from.length === 0 ? [] : await prisma.kanbanColumn.findMany({ where: { id: { in: from }, tenantId: ctx.tenantId }, select: { boardId: true } });
+  if (columns.length < from.length) return false;
+  for (const boardId of new Set([...cards, ...columns].map((x) => x.boardId))) if (!(await keyIssuerSeesBoard(ctx, boardId))) return false;
+  return true;
 }
 
 /** หลักฐาน "คนนี้ได้ใบมอบหมายของใบลูกงานซ้ำแล้ว" (K3v) — ตารางเดียวกับ `soonKey` คนละคำนำหน้า */
