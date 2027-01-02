@@ -8,11 +8,12 @@ import { contactRights } from "../contacts";
 import { awaitingEraseIds } from "../erase-hold";
 import * as eraseWait from "../erase-wait";
 import { contactErasedAt } from "../erased";
-import { crmActorOf, crmCtxOf } from "./actor";
+import { crmActorOf } from "./actor";
 
 /** `can` = ธงของ `contactCan` (ไม่ขึ้นกับวัน: ยกเลิกได้จนกว่าจะลบจริง แม้เลย `cancelUntil`) */
 export async function contactErasure(actor: ApiActor, contactId: string, can: { eraseRequest: boolean; eraseCancel: boolean }) {
-  const [c, who] = [crmCtxOf(actor), crmActorOf(actor)];
+  const who = crmActorOf(actor);
+  const c = { tenantId: actor.tenantId, systemId: actor.systemId }; // ขอบเขตล้วน — ไม่ส่ง ctx เต็มให้ตัวอ่านที่เอาไปต่อเป็นเงื่อนไขของฐาน
   const [erasedAt, open] = await Promise.all([contactErasedAt(c.tenantId, contactId), eraseWait.openEraseRequestOf(c, contactId)]);
   const waiting = erasedAt ? null : open;
   const secret = contactRights(who).archive ? {} : { requestId: null, requestedById: null, requestedByName: null, memberLinked: null, memberWillErase: null };

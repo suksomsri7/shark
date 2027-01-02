@@ -129,10 +129,10 @@ const withRequester = (job: JobRow, now: Date, names: ReadonlyMap<string, string
   requestedByName: job.createdById ? (names.get(job.createdById) ?? null) : null,
 });
 
-/** สมาชิกที่ผูกกับผู้ติดต่อคนนี้และทุกคนที่ถูกรวมเข้ามา (ขอบเขตเดียวกับการลบ) */
+/** สมาชิกที่ผูกกับผู้ติดต่อคนนี้และทุกคนที่ถูกรวมเข้ามา (ขอบเขตเดียวกับการลบ) · 🔴 `scope` อาจเป็น ctx เต็ม (มีช่องอื่น) — ระบุช่องเอง ห้ามกระจายลง where */
 async function linkedMembersOf(db: Tx, scope: { tenantId: string; systemId: string }, contactId: string): Promise<string[]> {
   const ids = [contactId, ...(await mergedChain(db, scope, contactId)).ids];
-  const rows = await db.crmContact.findMany({ where: { id: { in: ids }, ...scope }, select: { memberCustomerId: true } });
+  const rows = await db.crmContact.findMany({ where: { id: { in: ids }, tenantId: scope.tenantId, systemId: scope.systemId }, select: { memberCustomerId: true } });
   return [...new Set(rows.map((p) => p.memberCustomerId).filter((x): x is string => !!x))];
 }
 
