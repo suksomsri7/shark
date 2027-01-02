@@ -16,10 +16,11 @@ if ((process.env.SESSION_SECRET ?? "").length < 32) process.env.SESSION_SECRET =
 // ห้ามมีจดหมายออกจริง: กุญแจปลอม + ดักทางออกไปผู้ให้บริการ · `hang` = ผู้ให้บริการรับสายแต่ไม่ตอบ (S7.1)
 process.env.RESEND_API_KEY = "re_qc_fake";
 const mailed: string[] = [];
+const wiped: string[] = []; // ที่อยู่ของวัตถุที่ถูกสั่งลบผ่านทางจริงของที่เก็บ (งานปลุกคิวอาจเดินตัวรับก่อนข้อสอบ)
 let hang = false;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (u: Any, init?: Any) => {
-  if (/bunny(cdn\.com|\.net)/i.test(String(u?.url ?? u))) return new Response("{}", { status: 200 }); // งานปลุกคิวลบไฟล์ของสมาชิกเอง — ห้ามแตะที่เก็บจริง
+  if (/bunny(cdn\.com|\.net)/i.test(String(u?.url ?? u))) { if (init?.method === "DELETE") wiped.push(String(u?.url ?? u)); return new Response("{}", { status: 200 }); } // งานปลุกคิวลบไฟล์ของสมาชิกเอง — ห้ามแตะที่เก็บจริง
   if (!/resend\.com/i.test(String(u?.url ?? u))) return realFetch(u, init);
   mailed.push(String(init?.body ?? ""));
   if (hang) return new Promise<Response>(() => undefined);
@@ -278,11 +279,20 @@ try {
     };
     const O = { CUSTOMER: await field(SYS, "CUSTOMER"), CONTACT: await field(SYS, "CONTACT"), DEAL: await field(SYS, "DEAL"), OTHER: await field(SYS2, "CONTACT"), HEALTH: await field(SYS, "CUSTOMER", true) };
     const pipe = await P.crmPipeline.create({ data: { tenantId: T, systemId: SYS, name: `สาย ${rand}`, isDefault: true, stages: { create: [{ tenantId: T, systemId: SYS, sortOrder: 0, name: "ใหม่", kind: "OPEN", probability: 10 }] } }, include: { stages: true } });
+    /** ไฟล์แนบของระเบียน (ปุ่มแนบไฟล์ในจอระเบียน — คนละอย่างกับช่องชนิดไฟล์) · R5 */
+    const clipOn = async (tenantId: string, systemId: string, recordId: string) => {
+      n += 1; const path = `t/${tenantId}/private/${TAG}-clip-${n}.jpg`; const f = await P.fileAsset.create({ data: { tenantId, kind: "ATTACHMENT", path, cdnUrl: `private://${path}`, contentType: "image/jpeg", bytes: 3 } });
+      await P.crmFileLink.create({ data: { tenantId, systemId, entityType: "RECORD", entityId: recordId, fileId: f.id, name: "บัตรประชาชน.jpg", size: 3, mime: "image/jpeg" } }); return { id: f.id as string, path };
+    };
+    /** เหลืออะไรของไฟล์แนบ+ชื่อ: l = ลิงก์ · a = ทะเบียนไฟล์ · b = วัตถุในที่เก็บ (ยังไม่ถูกสั่งลบ) · t = ชื่อเดิม (- = คำกลาง · ? = อย่างอื่น) */
+    const KEPT = "labt", GONE = "----";
+    const clip = async (r: { id: string; clip: { id: string; path: string } }) => { const title = (await P.customRecord.findUnique({ where: { id: r.id } }))?.title; return `${(await P.crmFileLink.count({ where: { entityType: "RECORD", entityId: r.id } })) ? "l" : "-"}${(await P.fileAsset.count({ where: { id: r.clip.id } })) ? "a" : "-"}${deleted.includes(r.clip.path) || wiped.some((u) => u.endsWith(r.clip.path)) ? "-" : "b"}${title === "ระเบียน" ? "t" : title === shared.CRM_ERASED_RECORD_TITLE ? "-" : "?"}`; };
+    const clips = (...rs: { id: string; clip: { id: string; path: string } }[]) => Promise.all(rs.map(clip));
     const rec = async (o: (typeof O)["CUSTOMER"], parentId: string, partyId: string) => {
       const r = await P.customRecord.create({ data: { tenantId: T, systemId: o.sys, objectId: o.ob, parentType: o.parentType, parentId, partyId, title: "ระเบียน" } }); n += 1;
       const file = await P.fileAsset.create({ data: { tenantId: T, kind: "ATTACHMENT", path: `t/${T}/private/${TAG}-${n}.pdf`, cdnUrl: `private://t/${T}/private/${TAG}-${n}.pdf`, contentType: "application/pdf", bytes: 3 } });
       for (const v of [{ fieldId: o.secret, valueText: "แพ้ยา" }, { fieldId: o.file, valueFileId: file.id }, { fieldId: o.open, valueText: "ทั่วไป" }]) await P.customRecordValue.create({ data: { tenantId: T, recordType: "CUSTOM", recordId: r.id, ...v } });
-      return { id: r.id as string, file: file.id as string, o };
+      return { id: r.id as string, file: file.id as string, o, clip: await clipOn(T, o.sys, r.id) };
     };
     /** เหลืออะไร: s = ค่าอ่อนไหว · f = ไฟล์ (ทั้งค่าและตัวไฟล์) · o = ค่าทั่วไป */
     const left = async (r: { id: string; file: string; o: (typeof O)["CUSTOMER"] }) => { const v = (await P.customRecordValue.findMany({ where: { recordId: r.id } })) as Any[]; const file = (await P.fileAsset.count({ where: { id: r.file } })) as number; const has = (x: string) => v.some((q) => q.fieldId === x); return `${has(r.o.secret) ? "s" : "-"}${has(r.o.file) && file === 1 ? "f" : !has(r.o.file) && file === 0 ? "-" : "?"}${has(r.o.open) ? "o" : "-"}`; };
@@ -295,40 +305,40 @@ try {
     const state = async (s: Awaited<ReturnType<typeof scene>>) => ({ member: (await P.customer.findUnique({ where: { id: s.cust.id } })).status as string, M: await left(s.M), C: await left(s.C), D: await left(s.D), X: await left(s.X) });
     const erase = async (k: string, s: Awaited<ReturnType<typeof scene>>) => { const r = await app(k, "POST", ER(s.c.id), D); await run(new Date(Date.parse(r.data.eraseAfter) + 1000)); return r.data; };
 
-    const A = await scene(); const ra = await erase("mgr", A); const sa = await state(A);
+    const A = await scene(); const ra = await erase("mgr", A); const sa = await state(A); const ca = await clips(A.M, A.X, A.C);
     chk("C7.3-S5.1", "ผู้ขอลบสมาชิกไม่ได้: ค่าอ่อนไหว+ไฟล์ของระเบียนสมาชิกยังอยู่ สมาชิกยังอยู่ · ของลูกค้าคนนี้หายครบ (ระเบียนของเขาทุกค่า · ระเบียนของดีลเขาเฉพาะอ่อนไหว) · ของลูกค้าอีกระบบที่ใช้ตัวตนร่วมไม่ถูกแตะ", ra.memberWillErase === false && (await gone(A.c)) && same(sa, { member: "ACTIVE", M: "sfo", C: "---", D: "--o", X: "sfo" }) && (await intact(A.twin)), { ra, sa });
     const ev = (s: { cust: Any }, d: Any = deps) => call(() => PRIV.onMemberErased({ tenantId: T, payload: { customerId: s.cust.id, partyId: s.cust.partyId } }, d)); // = ที่ outbox เรียกเมื่อ member.erased (ฉีดที่เก็บไฟล์ปลอม)
     // สมาชิกอีกคนที่ใช้ตัวตน (Party) เดียวกัน + ประวัติค่าของช่องอ่อนไหว/ช่องทั่วไป
     const buddy = async (s: Awaited<ReturnType<typeof scene>>) => { n += 1; const c = await P.customer.create({ data: { tenantId: T, memberSystemId: MEM, name: `ร่วมตัวตน ${n}`, phone: `07${String(10_000_000 + ((parseInt(rand, 16) + n * 31_337) % 89_999_999))}`, partyId: s.cust.partyId } }); return rec(O.CUSTOMER, c.id, s.cust.partyId); };
     const hist = async (s: Awaited<ReturnType<typeof scene>>) => { for (const fieldId of [O.CUSTOMER.secret, O.CUSTOMER.open]) await P.customRecordValueHistory.create({ data: { tenantId: T, recordId: s.M.id, fieldId, oldValue: "เดิม", newValue: "ใหม่" } }); }; const histOf = async (s: Awaited<ReturnType<typeof scene>>) => ((await P.customRecordValueHistory.findMany({ where: { recordId: s.M.id } })) as Any[]).map((h) => h.fieldId);
-    const B = await scene(); const Bb = await buddy(B); const rb = await erase("owner", B); const eb = await ev(B); const sb = await state(B);
+    const B = await scene(); const Bb = await buddy(B); const rb = await erase("owner", B); const eb = await ev(B); const sb = await state(B); const cb = await clips(B.M, Bb, B.X);
     chk("C7.3-S5.2", "ผู้ขอลบสมาชิกได้ ร้านไม่มีสายอนุมัติ: สมาชิกถูกลบ แล้วค่าอ่อนไหวของระเบียนเขาหาย · สมาชิกอื่นและลูกค้าอีกระบบที่ใช้แค่ตัวตนร่วม (ไม่ได้ผูกสมาชิกคนนี้) ไม่ถูกแตะ", rb.memberWillErase === true && (await gone(B.c)) && eb.ok && same(sb, { member: "CLOSED", M: "--o", C: "---", D: "--o", X: "sfo" }) && (await left(Bb)) === "sfo", { rb, eb, sb, buddy: await left(Bb) });
 
     // ผู้ติดต่อหายไปก่อน (ฉาก A) → เดือนถัดไปเจ้าของลบสมาชิกจากหน้าสมาชิก
-    await hist(A); const Ab = await buddy(A); const er = await member.eraseMemberById(T, A.cust.id, { actorUserId: who.owner!.id }); const sent = (await P.outboxEvent.findMany({ where: { tenantId: T, type: "member.erased", idempotencyKey: `member.erased.event#${A.cust.id}` } })) as Any[]; const e1 = await ev(A); const a1 = await state(A); const h1 = await histOf(A); const audits = () => P.auditLog.count({ where: { tenantId: T, action: "crm.member_records.erased", targetId: A.cust.id } }) as Promise<number>; const n1 = await audits(); const many = await Promise.all([ev(A), ev(A), ev(A)]); const a2 = await state(A);
+    await hist(A); const Ab = await buddy(A); const er = await member.eraseMemberById(T, A.cust.id, { actorUserId: who.owner!.id }); const sent = (await P.outboxEvent.findMany({ where: { tenantId: T, type: "member.erased", idempotencyKey: `member.erased.event#${A.cust.id}` } })) as Any[]; const e1 = await ev(A); const a1 = await state(A); const ca1 = await clips(A.M, Ab, A.X); const h1 = await histOf(A); const audits = () => P.auditLog.count({ where: { tenantId: T, action: "crm.member_records.erased", targetId: A.cust.id } }) as Promise<number>; const n1 = await audits(); const many = await Promise.all([ev(A), ev(A), ev(A)]); const a2 = await state(A); const ca2 = await clips(A.M, Ab, A.X);
     chk("C7.3-S5.6", "ลบผู้ติดต่อไปก่อนโดยไม่ลบสมาชิก แล้วลบสมาชิกจากหน้าสมาชิกทีหลัง: ค่าอ่อนไหว ไฟล์ และประวัติค่าของช่องอ่อนไหวหาย · ค่าทั่วไปอยู่ · สมาชิกอื่นที่ใช้ตัวตนร่วมไม่โดน · มีเหตุการณ์ member.erased จริงหนึ่งใบ", er.erased === true && sent.length === 1 && sent[0].payload?.customerId === A.cust.id && e1.ok && same(a1, { member: "CLOSED", M: "--o", C: "---", D: "--o", X: "sfo" }) && same(h1, [O.CUSTOMER.open]) && (await left(Ab)) === "sfo", { er, sent: sent.length, e1, a1, h1, buddy: await left(Ab) });
     chk("C7.3-S5.7", "เหตุการณ์มาซ้ำ/พร้อมกัน: ไม่ล้ม ผลเท่าเดิม ไม่มีหลักฐานแถวใหม่", many.every((x) => x.ok) && same(a2, a1) && n1 >= 1 && (await audits()) === n1, { many, a2, n1, n2: await audits() });
 
     // ร้านมีสายอนุมัติ
     const pol = await P.approvalPolicy.create({ data: { tenantId: T, name: `member.erase s5 ${TAG}`, entityType: "member.erase", active: true, steps: { create: [{ tenantId: T, order: 1, approverRole: "OWNER" }] } } });
     const reqOf = (s: { cust: Any }) => P.memberPrivacyRequest.findFirst({ where: { tenantId: T, customerId: s.cust.id }, orderBy: { createdAt: "desc" } }) as Promise<Any>; const decide = async (s: { cust: Any }, approved: boolean) => member.applyEraseApproved({ tenantId: T, systemId: MEM, actorUserId: who.owner!.id }, { requestId: (await reqOf(s)).id, approved });
-    const keep = { member: "ACTIVE", M: "sfo", C: "---", D: "--o", X: "sfo" }; const [G, H] = [await scene(), await scene()]; await erase("owner", G); await erase("owner", H); const [g0, h0, rg] = [await state(G), await state(H), await reqOf(G)];
-    await decide(G, false); const g1 = await state(G); await decide(H, true); const eh = await ev(H); const hx = await state(H); await P.approvalPolicy.update({ where: { id: pol.id }, data: { active: false } });
+    const keep = { member: "ACTIVE", M: "sfo", C: "---", D: "--o", X: "sfo" }; const [G, H] = [await scene(), await scene()]; await erase("owner", G); await erase("owner", H); const [g0, h0, rg] = [await state(G), await state(H), await reqOf(G)]; const cw = await clips(G.M, H.M);
+    await decide(G, false); const g1 = await state(G); await decide(H, true); const eh = await ev(H); const hx = await state(H); const cd = await clips(G.M, H.M); await P.approvalPolicy.update({ where: { id: pol.id }, data: { active: false } });
     chk("C7.3-S5.8", "ร้านมีสายอนุมัติลบสมาชิก: ผู้ติดต่อลบแล้วแต่ยื่นลบสมาชิกยังรออนุมัติ = ค่าอ่อนไหว+ไฟล์ของสมาชิกยังอยู่ครบ", (await gone(G.c)) && (await gone(H.c)) && rg?.status === "PENDING" && same(g0, keep) && same(h0, keep), { g0, h0, rg });
     chk("C7.3-S5.9", "ผู้อนุมัติปฏิเสธ = สมาชิกและค่ายังอยู่ · อนุมัติ = สมาชิกถูกลบ ค่า+ไฟล์หาย", same(g1, keep) && eh.ok && same(hx, { ...keep, member: "CLOSED", M: "--o" }), { g1, eh, hx });
 
     // ที่เก็บไฟล์ล้ม → เหตุการณ์ต้องล้ม (ส่งใหม่) โดยยังจำไฟล์ไว้ · ระเบียนของสมาชิกที่ถูกรวมเข้ามา และสมาชิกที่ไม่มีผู้ติดต่อ CRM
     const K = await scene(); await P.crmContact.update({ where: { id: K.c.id }, data: { memberCustomerId: null } }); n += 1; const old = await P.customer.create({ data: { tenantId: T, memberSystemId: MEM, name: `ถูกรวม ${n}`, phone: `06${String(10_000_000 + ((parseInt(rand, 16) + n * 31_337) % 89_999_999))}`, status: "MERGED", mergedIntoId: K.cust.id } }); const Ko = await rec(O.CUSTOMER, old.id, K.cust.partyId);
-    await P.customer.update({ where: { id: K.cust.id }, data: { status: "CLOSED" } }); const bad = await ev(K, { del: async () => { throw new Error("storage down"); } }); const k1 = [await left(K.M), await left(Ko)]; const good = await ev(K); const k2 = [await left(K.M), await left(Ko)];
+    await P.customer.update({ where: { id: K.cust.id }, data: { status: "CLOSED" } }); const bad = await ev(K, { del: async () => { throw new Error("storage down"); } }); const k1 = [await left(K.M), await left(Ko)], ck1 = await clips(K.M, Ko); const good = await ev(K); const k2 = [await left(K.M), await left(Ko)], ck2 = await clips(K.M, Ko, K.C);
     chk("C7.3-S5.10", "ที่เก็บไฟล์ล้ม: ค่าข้อความหายแล้ว ไฟล์ยังจำไว้ ตัวรับล้มให้ส่งใหม่ · ส่งใหม่สำเร็จ = ไฟล์หาย · ครอบสมาชิกที่ไม่มีผู้ติดต่อ CRM และคนที่ถูกรวมเข้ามาในเขา · ผู้ติดต่อที่ไม่ได้ผูกไม่โดน", !bad.ok && same(k1, ["-fo", "-fo"]) && good.ok && same(k2, ["--o", "--o"]) && (await intact(K.c)) && (await left(K.C)) === "sfo", { bad, k1, good, k2 });
 
-    const E = await scene(); const me = await PRIV.eraseContact({ tenantId: T, systemId: SYS, actorUserId: null }, null, { contactId: E.c.id, confirm: true, reason: "สมาชิกถูกลบ", source: "MEMBER" }, deps); const se = await state(E);
+    const E = await scene(); const me = await PRIV.eraseContact({ tenantId: T, systemId: SYS, actorUserId: null }, null, { contactId: E.c.id, confirm: true, reason: "สมาชิกถูกลบ", source: "MEMBER" }, deps); const se = await state(E); const ce = await clips(E.M);
     chk("C7.3-S5.3", "ตัวลบผู้ติดต่อตามสมาชิก (ครึ่งหลังของตัวรับ): ลูกค้าหายทันที · ไม่แตะระเบียนของสมาชิกเอง (เป็นของครึ่งแรก) · ลูกค้าอีกระบบที่ใช้ตัวตนร่วมแต่ไม่ได้ผูกสมาชิก = ตัวเขาอยู่ครบ แต่ค่าอ่อนไหวที่อ้างตัวตนนั้นหาย (พฤติกรรมเดิมของทางนี้)", me.erased === true && (await gone(E.c)) && same(se, { member: "ACTIVE", M: "sfo", C: "---", D: "--o", X: "--o" }) && (await intact(E.twin)), { me, se });
-    const F = await scene(); await P.crmContact.update({ where: { id: F.c.id }, data: { memberCustomerId: null } }); await erase("owner", F); const sf = await state(F);
+    const F = await scene(); await P.crmContact.update({ where: { id: F.c.id }, data: { memberCustomerId: null } }); await erase("owner", F); const sf = await state(F); const cf = await clips(F.M, F.X);
     chk("C7.3-S5.4", "ลูกค้าไม่ได้ผูกสมาชิก แต่ตัวตนเดียวกันเป็นของสมาชิก/ลูกค้าคนอื่น: เจ้าของขอลบก็ไม่แตะของคนอื่น", (await gone(F.c)) && same(sf, { member: "ACTIVE", M: "sfo", C: "---", D: "--o", X: "sfo" }), sf);
     // R2-1: ลูกค้าในระบบ CRM อื่นที่ **ผูกสมาชิกคนเดียวกัน** (ต่างจาก twin ซึ่งใช้แค่ตัวตนร่วม)
     const linked = async (s: Awaited<ReturnType<typeof scene>>) => { const c = await mk({ systemId: SYS2, memberCustomerId: s.cust.id, partyId: s.cust.partyId }); return { c, R: await rec(O.OTHER, c.id, s.cust.partyId) }; };
-    const Q = await scene(); const Ql = await linked(Q); const rq = await erase("mgr", Q); const sq = [await intact(Ql.c), await left(Ql.R)];
+    const Q = await scene(); const Ql = await linked(Q); const rq = await erase("mgr", Q); const sq = [await intact(Ql.c), await left(Ql.R)]; const cq = await clips(Q.M, Ql.R);
     const U = await scene(); const Ul = await linked(U); const ru = await erase("owner", U); const eu = await ev(U); await call(() => PRIV.completeErasure(T, Ul.c.id, deps)); const su = [await gone(Ul.c), await left(Ul.R), await intact(U.twin)];
     chk("C7.3-S5.11", "สองระบบ CRM ผูกสมาชิกคนเดียวกัน: ขอลบที่ไม่ลบสมาชิก = ลูกค้าอีกระบบและระเบียนของเขาไม่ถูกแตะ · ขอลบที่ลบสมาชิกด้วย = ลูกค้าอีกระบบที่ผูกสมาชิกคนนั้นถูกลบตามทั้งหมด · คนที่ใช้แค่ตัวตนร่วมไม่ถูกลบ", rq.memberWillErase === false && (await gone(Q.c)) && same(sq, [true, "sfo"]) && ru.memberWillErase === true && (await gone(U.c)) && eu.ok && same(su, [true, "---", true]), { rq, sq, ru, eu, su });
 
@@ -338,16 +348,28 @@ try {
     const into = async (status: string, mergedIntoId: string, name?: string) => { n += 1; const c = await P.customer.create({ data: { tenantId: T, memberSystemId: MEM, name: name ?? `สาย ${status} ${n}`, status, mergedIntoId } }); return { id: c.id as string, R: await rec(O.CUSTOMER, c.id, V.cust.partyId) }; };
     const back = await into("ACTIVE", V.cust.id), held = await into("SUSPENDED", V.cust.id), his = await into("MERGED", back.id), shut = await into("CLOSED", V.cust.id, ERASED_MEMBER_NAME), deep = await into("MERGED", shut.id); // shut = ถูกลบไปก่อนจริง (CLOSED + ชื่อที่ระบบเขียนทับ)
     const own = await into("CLOSED", V.cust.id); // ร้านปิดบัญชีเอง ไม่เคยถูกลบ
-    await hist({ ...V, M: back.R }); await P.customer.update({ where: { id: V.cust.id }, data: { status: "CLOSED" } }); const evv = await ev(V); const ownLeft = async () => left(own.R); const keptAll = await Promise.all([back, held, his].map((x) => left(x.R))), lost = await Promise.all([V.M, shut.R, deep.R].map(left)), hb = (await histOf({ ...V, M: back.R })).length;
+    await hist({ ...V, M: back.R }); await P.customer.update({ where: { id: V.cust.id }, data: { status: "CLOSED" } }); const evv = await ev(V); const ownLeft = async () => left(own.R); const keptAll = await Promise.all([back, held, his].map((x) => left(x.R))), lost = await Promise.all([V.M, shut.R, deep.R].map(left)), hb = (await histOf({ ...V, M: back.R })).length, cv = await clips(back.R, held.R, his.R, V.M, shut.R, deep.R);
     chk("C7.3-S5.12", "สมาชิกที่เคยถูกรวมแล้วเปิดกลับ/ระงับอยู่ (และคนที่รวมเข้าเขา): ลบคนที่เคยเก็บไว้ไม่ลบค่า ไฟล์ ประวัติของเขา · ตัวเทียบ: คนที่ถูกรวมจริง แม้ผ่านคนกลางที่ถูกลบไปก่อน = หาย", evv.ok && same(keptAll, ["sfo", "sfo", "sfo"]) && hb === 2 && same(lost, ["--o", "--o", "--o"]), { evv, keptAll, lost, hb });
     // 🔴 หนี้ R3-1 (D-E3E4-notes.md หัวข้อ R4): ตรึงพฤติกรรม **ปัจจุบัน** ไม่ใช่สิ่งที่ตัดสินแล้วว่าถูก — คนที่เคยรวมผิดแล้วเปิดกลับแล้วร้านปิดเอง แยกจากคนที่รวมถูกแล้วร้านปิดรหัสไม่ได้
     //   รอนับแถวบนฐานจริง (เจ้าของสั่ง) ก่อนตัดสิน · ถ้าเปลี่ยนเป็น "ข้าม + WARN" ให้แก้ค่าที่คาดข้อนี้
-    chk("C7.3-S5.14", "คนในสายที่ร้านปิดบัญชีเอง (CLOSED แต่ไม่ได้ถูกลบ): ตอนนี้ยังนับเป็นของคนที่ถูกลบ ค่าอ่อนไหวหายตาม (หนี้ R3-1)", evv.ok && (await ownLeft()) === "--o", await ownLeft(), "MINOR");
+    chk("C7.3-S5.14", "คนในสายที่ร้านปิดบัญชีเอง (CLOSED แต่ไม่ได้ถูกลบ): ตอนนี้ยังนับเป็นของคนที่ถูกลบ ค่าอ่อนไหว ไฟล์แนบ และชื่อระเบียนหายตาม (หนี้ R3-1)", evv.ok && (await ownLeft()) === "--o" && (await clip(own.R)) === GONE, [await ownLeft(), await clip(own.R)], "MINOR");
 
     // R2-3: ช่องไม่ติดธง แต่อยู่ในส่วนที่ตั้งเป็นอ่อนไหว = จอปิดค่า ⇒ ต้องถูกลบด้วย (ค่า ไฟล์ ประวัติ)
     const W3 = await scene(); const Hr = await rec(O.HEALTH, W3.cust.id, W3.cust.partyId); for (const fieldId of [O.HEALTH.secret, O.HEALTH.open]) await P.customRecordValueHistory.create({ data: { tenantId: T, recordId: Hr.id, fieldId, oldValue: "เดิม", newValue: "ใหม่" } });
     await P.customer.update({ where: { id: W3.cust.id }, data: { status: "CLOSED" } }); const ew = await ev(W3); const hh = ((await P.customRecordValueHistory.findMany({ where: { recordId: Hr.id } })) as Any[]).map((x) => x.fieldId);
     chk("C7.3-S5.13", "ช่องธรรมดาในส่วนที่ตั้งเป็นอ่อนไหว: สมาชิกถูกลบ = ค่า ไฟล์ และประวัติหาย · ช่องในส่วนธรรมดาอยู่", ew.ok && (await left(Hr)) === "--o" && same(hh, [O.HEALTH.open]), { ew, left: await left(Hr), hh });
+
+    // ── R5 (มติ 2 ม.ค. รอบ 6): ไฟล์แนบของระเบียนสมาชิก + ชื่อระเบียน — จับค่าไว้ในฉากข้างบนทีละจังหวะ ──
+    chk("C7.3-S5.15", "สมาชิกถูกลบจริง (ขอผ่านผู้ติดต่อ · ลบจากหน้าสมาชิกทีหลัง · ได้รับอนุมัติ): ไฟล์แนบของระเบียนหายทั้งลิงก์ ทะเบียนไฟล์ และวัตถุในที่เก็บ · ชื่อระเบียนเป็นคำกลาง · ค่าทั่วไปยังอยู่ · สมาชิกอื่นที่ใช้ตัวตนร่วมและลูกค้าอีกระบบไม่โดน", same(cb, [GONE, KEPT, KEPT]) && same(ca1, [GONE, KEPT, KEPT]) && cd[1] === GONE && [sb.M, a1.M, hx.M].every((x) => x.endsWith("o")), { cb, ca1, cd, M: [sb.M, a1.M, hx.M] });
+    chk("C7.3-S5.16", "สมาชิกยังไม่ถูกลบ = ไฟล์แนบและชื่อระเบียนของเขาอยู่ครบ: ผู้ขอลบสมาชิกไม่ได้ · รออนุมัติ · ถูกปฏิเสธ · ผู้ติดต่อไม่ได้ผูกสมาชิก · ผูกสมาชิกเดียวกันในอีกระบบ · ตัวลบผู้ติดต่อตามสมาชิกเอง · ตัวเทียบ: ระเบียนของผู้ติดต่อที่ถูกลบหายครบ", same(ca, [KEPT, KEPT, GONE]) && same(cw, [KEPT, KEPT]) && cd[0] === KEPT && same(cf, [KEPT, KEPT]) && same(cq, [KEPT, KEPT]) && same(ce, [KEPT]), { ca, cw, cd, cf, cq, ce });
+    chk("C7.3-S5.17", "สายรวม: สมาชิกที่เปิดกลับ/ระงับ/รวมเข้าเขา = ไฟล์แนบและชื่ออยู่ครบ · คนที่ถูกลบและคนที่ถูกรวมเข้ามาจริง = หายครบ · เหตุการณ์ซ้ำ/พร้อมกัน = ผลเท่าเดิม", same(cv, [KEPT, KEPT, KEPT, GONE, GONE, GONE]) && many.every((x) => x.ok) && same(ca2, ca1), { cv, ca1, ca2 });
+    chk("C7.3-S5.18", "ที่เก็บไฟล์ล้ม: ชื่อเป็นคำกลางแล้ว แต่ลิงก์+ทะเบียนไฟล์ยังอยู่ให้ลองใหม่ ตัวรับล้ม · ส่งใหม่ = หายครบ · ระเบียนของผู้ติดต่อที่ไม่ได้ผูกไม่โดน", !bad.ok && same(ck1, ["lab-", "lab-"]) && good.ok && same(ck2, [GONE, GONE, KEPT]), { bad, ck1, good, ck2 });
+    // ร้านที่ไม่มีช่องอ่อนไหวเลยสักช่อง (ทางออกเร็วเดิมต้องไม่ข้ามไฟล์แนบ/ชื่อ) + เหตุการณ์ของร้านอื่นแตะไม่ได้
+    const MB = (await createSystem(TB, "MEMBER", `สมาชิกข ${rand}`)).id as string; const cB = await P.customer.create({ data: { tenantId: TB, memberSystemId: MB, name: `สมาชิกร้านข ${rand}`, status: "CLOSED" } }); const oB = await P.customObject.create({ data: { tenantId: TB, systemId: SYSB, key: `ob${rand}`, label: "วัตถุ", labelPlural: "วัตถุ", parentType: "CUSTOMER", titleFieldKey: "t" } });
+    const rB = await P.customRecord.create({ data: { tenantId: TB, systemId: SYSB, objectId: oB.id, parentType: "CUSTOMER", parentId: cB.id, title: "ระเบียน" } }); const RB = { id: rB.id as string, clip: await clipOn(TB, SYSB, rB.id) };
+    for (const m of [P.memberField, P.memberSection]) await m.updateMany({ where: { tenantId: TB }, data: { sensitive: false } });
+    const secretB = (await P.memberField.count({ where: { tenantId: TB, sensitive: true } })) + (await P.memberSection.count({ where: { tenantId: TB, sensitive: true } })); const evOn = (tenantId: string) => call(() => PRIV.onMemberErased({ tenantId, payload: { customerId: cB.id } }, deps)); const x1 = await evOn(T), cx1 = await clip(RB), x2 = await evOn(TB), cx2 = await clip(RB);
+    chk("C7.3-S5.19", "ร้านที่ไม่มีช่องอ่อนไหวเลย: ไฟล์แนบและชื่อระเบียนยังหาย · เหตุการณ์ของร้านอื่นที่ถือรหัสสมาชิกนี้ = ไม่แตะ", secretB === 0 && x1.ok && cx1 === KEPT && x2.ok && cx2 === GONE, { secretB, x1, cx1, x2, cx2 });
   });
 
   await part("S5b", async () => {
