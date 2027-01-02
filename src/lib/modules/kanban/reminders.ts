@@ -374,8 +374,8 @@ type Waiting = { id: string; systemId: string; boardId: string; title: string; c
  * - ทุกเวลาเช้าเลยกำหนดส่ง: ใบเตือนไม่ออก แต่ใบนี้ยังออก (เวลาเช้าที่เร็วที่สุดของวันที่ใบเกิด)
  * - ได้ใบ "ใกล้ถึงกำหนดส่ง" หรือ "ได้รับมอบหมายงาน" ของการ์ดนี้ (หรือของใบสะท้อน) หลังการ์ดเกิดแล้ว = ใบเดียวพอ ไม่ส่งตาม (ใบมอบหมาย: คนเพิ่มกลับเองแล้วกดเลิกทำ `assignedAt` จึงกลับเป็นเวลาเกิด · K3y R1)
  * - เขียนใบสำเร็จแต่คำตอบหาย = ลองใหม่แล้วใช้ใบเดิม (`slipKey`) · เวลาของรอบดูก่อนเริ่มแต่ละคน หมดแล้ว = คนที่เหลือยังไม่ถูกจอง ชั่วโมงหน้าส่งต่อ (K3y R1)
- * - ผู้รับ = กติกาเดิม (`repeatAssigneeTargets`) · การ์ดงานบุคคลใช้คำกลาง · เกิน 24 ชม. หลังเกิด = เลิกส่ง
- * 🔴 ใบยังหายได้: โพรเซสตายหลังจองหลักฐานก่อนเขียนใบ (ช่องเดียวกับใบเตือน) · ส่งไม่ได้จนพ้น 24 ชม. · กฎตอนการ์ดเกิดที่เอาคนออกทั้งหมดแล้วมอบคนเดิมกลับ (มอบแบบไม่แจ้ง `assignedAt` ใหม่)
+ * - ผู้รับ = กติกาเดิม (`repeatAssigneeTargets`) · การ์ดงานบุคคลใช้คำกลาง · ค่ำของร้านแล้วยังไม่ออก = เลิกส่ง ลงบันทึกระบบ (มติ 2 ม.ค. · K4a) · เกิน 24 ชม. หลังเกิดไม่ค้นแล้ว
+ * 🔴 ใบยังหายได้: โพรเซสตายหลังจองหลักฐานก่อนเขียนใบ (ช่องเดียวกับใบเตือน) · ส่งไม่ได้จนค่ำ · กฎตอนการ์ดเกิดที่เอาคนออกทั้งหมดแล้วมอบคนเดิมกลับ (มอบแบบไม่แจ้ง `assignedAt` ใหม่)
  */
 async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, tally: SweepTally): Promise<void> {
   const nowMs = now.getTime();
@@ -391,12 +391,12 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
     board: { status: "ACTIVE" },
   } satisfies Where;
   const hours = new Map<string, Promise<ShopHours>>();
-  /** `late` = ใบของกฎที่ค่ำแล้วยังไม่ออก (มติ 2 ม.ค. K4a) · ใบลูกงานซ้ำไม่มีข้อนี้ ยังส่งได้จนพ้น 24 ชม. หลังเกิด */
+  /** `late` = ค่ำแล้วยังไม่ออก (มติ 2 ม.ค. K4a · ทั้งใบของกฎและใบลูกงานซ้ำ) — นับจากเวลาที่ใบเกิดเมื่อเกิดหลังเช้า: รอบตีสามที่วิ่งช้าจนค่ำต้องไม่ทำให้ใบหาย */
   const timeOf = async (tenantId: string, c: { dueAt: Date | null; recurrenceKey: string | null; createdAt: Date }, marked: number | null): Promise<"early" | "now" | "late"> => {
     if (!hours.has(tenantId)) hours.set(tenantId, shopHours(tenantId));
     const shop = await hours.get(tenantId)!;
-    if ((marked ?? birthMorning(shop.morning, c)) > nowMs) return "early";
-    return marked !== null && nowMs >= shop.evening(marked) ? "late" : "now";
+    const at = Math.max(marked ?? birthMorning(shop.morning, c), c.createdAt.getTime());
+    return at > nowMs ? "early" : nowMs >= shop.evening(at) ? "late" : "now";
   };
   const gaveUp = new Map<string, string[]>();
   const waitingIn = async (tenantId: string, only: Where): Promise<Waiting[]> => {
@@ -430,10 +430,6 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
   const tell = async (tenantId: string, card: Waiting, hr: boolean): Promise<boolean> => {
     const periodKey = assignKey(card.id);
     const claim = async (userIds: string[]) => (await prisma.kanbanDigestSent.createMany({ data: userIds.map((userId) => ({ tenantId, userId, periodKey })), skipDuplicates: true })).count;
-    if (card.late) {
-      if ((await claim(card.userIds)) > 0) gaveUp.set(tenantId, [...(gaveUp.get(tenantId) ?? []), card.id]);
-      return false;
-    }
     const targets = await repeatAssigneeTargets(tenantId, card.id, card.userIds);
     if (targets.length === 0) return false; // เปิดการ์ดไม่ได้ตอนนี้ — เชิญเข้าบอร์ดภายในวันนี้ก็ยังได้ใบ
     const [slips, reminding] = await Promise.all([
@@ -444,6 +440,11 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
     const mine = targets.filter((u) => knows.has(u) || !reminding.some((r) => r.userId === u));
     if (mine.length === 0) return false;
     let handled = await claim(mine.filter((u) => knows.has(u)));
+    if (card.late) {
+      // เฉพาะคนที่ควรได้แต่ยังไม่ได้ — คนที่รู้แล้วหรือเปิดการ์ดไม่ได้ ไม่ใช่ "ส่งไม่ทัน"
+      if ((await claim(mine.filter((u) => !knows.has(u)))) > 0) gaveUp.set(tenantId, [...(gaveUp.get(tenantId) ?? []), card.id]);
+      return false;
+    }
     let failure: unknown = null;
     for (const userId of mine.filter((u) => !knows.has(u))) {
       if (Date.now() >= round.until) {
@@ -488,7 +489,7 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
   });
   // ใบนี้ไม่มีแถวประวัติของกฎให้จดเหตุ จึงลงบันทึกระบบ — จองหลักฐานไว้แล้ว ชั่วโมงหน้าไม่ลงซ้ำ
   for (const [tenantId, ids] of gaveUp) {
-    await logOps("WARN", "kanban.notice", `${ASSIGN_NOTICE} (การ์ดที่กฎสร้าง): ${ids.length} การ์ดที่ส่งใบแจ้งไม่ทันก่อนค่ำ จึงเลิกส่ง`, { tenantId, detail: ids.slice(0, 20).join(" · ") });
+    await logOps("WARN", "kanban.notice", `${ASSIGN_NOTICE} (การ์ดที่งานซ้ำหรือกฎสร้าง): ${ids.length} การ์ดที่ส่งใบแจ้งไม่ทันก่อนค่ำ จึงเลิกส่ง`, { tenantId, detail: ids.slice(0, 20).join(" · ") });
   }
 }
 
