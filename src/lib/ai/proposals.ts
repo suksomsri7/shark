@@ -48,11 +48,10 @@ import { CHAT_SEND_SENDER_NAME, chatSendBodyMax, chatSendClientMessageId, chatSe
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import type { DispatchOut } from "./secretary/actions"; // SEC S1.8 (type เท่านั้น — ไม่มีวงโหลด) ◂
 import { logOps } from "@/lib/core/ops";
-import { isSafeUserMessage } from "@/lib/core/errors";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
 import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21 ธ.ค. (a) ◂
 import { summaryHead } from "./summary-head";
-import { aiSaleByKey, aiSaleKey, UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
+import { aiSaleByKey, aiSaleKey, isOwnSale, SaleUnknown, UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
@@ -539,9 +538,9 @@ async function runProposal(m: MembershipCtx, ctx: Ctx, id: string, opts: ExecOpt
   }
 
   // กันแข่งกันกด: claim แบบอะตอมมิก PENDING→EXECUTED ก่อนลงมือ (ผู้ชนะเท่านั้นได้ทำ)
-  const claimed = opts?.auto
-    ? await opts.auto.claim()
-    : (await tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date() } })).count === 1;
+  const take = async () => (await tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date() } })).count === 1;
+  const claimed = opts?.auto ? await opts.auto.claim() : await claimOnce(take, () => tenantDb(ctx).aiProposal.findFirst({ where: { id }, select: { status: true } }));
+  if (claimed === null) return { ok: false, note: CLAIM_UNSURE_NOTE };
   if (!claimed) return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
   at.claimed = true;
 
@@ -576,7 +575,8 @@ async function runProposal(m: MembershipCtx, ctx: Ctx, id: string, opts: ExecOpt
     }
     // service โยน → FAILED + เหตุผลไทย (rollback สถานะจาก EXECUTED)
     const note = failNote(row.kind, e);
-    await saveOutcome(ctx, id, row.kind, { status: "FAILED", executedAt: null, resultNote: note });
+    // ไม่ทราบผล = เก็บเวลาที่ลงมือไว้ ตัวเก็บตกใช้นับระยะก่อนตัดสินจากบิลจริง
+    await saveOutcome(ctx, id, row.kind, { status: "FAILED", ...(e instanceof SaleUnknown ? {} : { executedAt: null }), resultNote: note });
     return { ok: false, note };
   }
   // FOLLOW2 ▸ งานเกิดแล้ว (เงินอาจลงแล้ว): ตั้งแต่บรรทัดนี้ไม่มีอะไรทำให้ใบเป็น FAILED ได้ — ใบที่บอกว่าล้มทำให้คนสั่งซ้ำได้รายการที่สอง ◂
@@ -588,16 +588,33 @@ async function runProposal(m: MembershipCtx, ctx: Ctx, id: string, opts: ExecOpt
   return why ? { ok: true, note, why } : { ok: true, note };
 }
 
+/**
+ * จองใบ/แผน: true = ได้ · false = มีคนจองไปก่อน · null = คำตอบของฐานหายและใบไม่ได้รออยู่แล้ว (หรืออ่านไม่ได้) ⇒ บอกว่ายังไม่ทราบสถานะ ไม่ลงมือ ·
+ *   อ่านแล้วยังรออยู่ = การจองไม่ถึงฐาน โยนต่อ (ผู้เรียกตอบว่ายังไม่ได้ทำ กดใบเดิมใหม่ได้)
+ */
+export async function claimOnce(take: () => Promise<boolean>, read: () => Promise<{ status: string } | null>): Promise<boolean | null> {
+  try {
+    return await take();
+  } catch (e) {
+    const now = await read().catch(() => null);
+    if (now?.status === "PENDING") throw e;
+    return null;
+  }
+}
+export const CLAIM_UNSURE_NOTE = "ระบบสะดุดตอนรับคำยืนยัน ยังไม่ทราบสถานะของรายการนี้ — ตรวจที่รายการจริงก่อน อย่าเพิ่งสั่งใหม่";
+
+/** ข้อความที่ระบบเขียนเอง (ขึ้นต้นด้วยคำไทย และไม่ใช่ error ของฐาน) — นอกนั้น = ข้อความดิบ ห้ามแสดง */
+const ownWords = (e: unknown): string => (e instanceof Error && !e.name.startsWith("Prisma") && /^[\u0e00-\u0e7f]/.test(e.message) ? e.message : "");
 /** ข้อความของงานที่ล้ม · บิลขาย: หลังเรียกระบบขายแล้วทุกเหตุเป็นภาษาไทย (dispatch) ⇒ ข้อความดิบ = สะดุดก่อนเปิดบิล */
 export const failNote = (kind: string, e: unknown): string => {
-  const said = e instanceof Error ? e.message : "";
-  if (kind === "pos_create_sale" && !isSafeUserMessage(said)) return "ระบบสะดุดก่อนเปิดบิล จึงยังไม่ได้เปิดบิล — สั่งใหม่อีกครั้งได้";
-  return said || "ทำรายการไม่สำเร็จ";
+  if (kind !== "pos_create_sale") return (e instanceof Error && e.message) || "ทำรายการไม่สำเร็จ";
+  const said = [...(ownWords(e) || "ระบบสะดุดก่อนเปิดบิล จึงยังไม่ได้เปิดบิล — สั่งใหม่อีกครั้งได้")];
+  return said.length > 300 ? `${said.slice(0, 299).join("")}…` : said.join("");
 };
 
-/** เขียนผลของใบที่จองแล้ว — ฐานสะดุด = ลองอีกครั้ง · ยังไม่ได้ = log แล้วปล่อยผ่าน (ใบเป็น EXECUTED ตั้งแต่ตอนจอง ⇒ กดซ้ำไม่ได้ · ใบขายมีตัวเก็บตกรายชั่วโมง) */
+/** เขียนผลของใบที่จองแล้ว (เฉพาะใบที่ยังไม่มีผล — ตัวเก็บตกปิดไปก่อน = ไม่ทับ) — ฐานสะดุด = ลองอีกครั้ง · ยังไม่ได้ = log แล้วปล่อยผ่าน (ใบเป็น EXECUTED ตั้งแต่ตอนจอง ⇒ กดซ้ำไม่ได้ · ใบขายมีตัวเก็บตกรายชั่วโมง) */
 async function saveOutcome(ctx: Ctx, id: string, kind: string, data: { resultNote: string; status?: "FAILED"; executedAt?: null }): Promise<void> {
-  const write = () => tenantDb(ctx).aiProposal.update({ where: { id }, data });
+  const write = () => tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "EXECUTED", resultNote: null }, data });
   try {
     await write().catch(write);
   } catch (e) {
@@ -1180,14 +1197,11 @@ async function dispatch(
       });
     } catch (e) {
       if (e instanceof Error && e.message.startsWith("PAYMENT_MISMATCH")) throw new Error(SALE_TOTAL_MOVED);
-      if (e instanceof posSvc.PosSaleError || (e instanceof Error && /^[\u0e00-\u0e7f]/.test(e.message))) throw e; // ระบบขายปฏิเสธเอง = ไม่มีบิลจากใบนี้ (รวมคีย์ชน)
+      if (e instanceof posSvc.PosSaleError || ownWords(e)) throw e; // ระบบขายปฏิเสธเอง = ไม่มีบิลจากใบนี้ (รวมคีย์ชน)
       // FOLLOW2 ▸ นอกนั้น (การเชื่อมต่อขาดตอนรอผล COMMIT ฯลฯ) บิลอาจลงแล้ว: ค้นด้วยคีย์ของใบ · สำเร็จเฉพาะบิลของใบนี้ที่ยอดตรง ·
       //   ไม่พบก็ยังสรุปไม่ได้ (ฐานอาจกำลัง COMMIT) = ไม่ทราบผล ให้คนดูบิลจริงก่อนสั่งใหม่ ◂
       const sale = await aiSaleByKey(tenantId, proposalId);
-      if (sale?.status !== "PAID" || sale.sourceId !== proposalId || sale.grandTotalSatang !== total.netSatang) {
-        const net = (total.netSatang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 });
-        throw new Error(`ลงมือแล้วไม่ทราบผล อาจเปิดบิลไปแล้ว — ตรวจหาบิลยอด ${net} บาท ที่ "${unit.name.slice(0, 80)}" ก่อน อย่าสั่งใหม่จนกว่าจะตรวจ`);
-      }
+      if (sale?.status !== "PAID" || !isOwnSale(sale, proposalId, total.netSatang)) throw new SaleUnknown(total.netSatang, unit.name);
     }
     const baht = (satang: number) => (satang / 100).toLocaleString("th-TH");
     const off = total.discountSatang > 0 ? ` (ยอดเต็ม ${baht(total.grossSatang)} ส่วนลดสมาชิก ${baht(total.discountSatang)})` : "";

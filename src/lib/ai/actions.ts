@@ -9,7 +9,8 @@ import { executeProposal, executeProposalBatch, listPendingProposals, rejectProp
 import { toPending, toPendingPlan } from "./pending-view"; // H2 ◂
 import { planConfirmAgainTh, type ConfirmKind } from "./confirm-text";
 import type * as View from "./pending-view"; // H2 ◂
-import { executePlan, listPendingPlans, rejectPlan } from "./plans";
+import { executePlan, listPendingPlans, planStopNote, rejectPlan } from "./plans";
+import { isSafeUserMessage } from "@/lib/core/errors";
 import { recordFeedback, type FeedbackRating } from "./feedback";
 import { quotaMessage } from "./usage";
 import { ensureWallet } from "./credit";
@@ -170,11 +171,18 @@ async function endedNote(auth: Awaited<ReturnType<typeof requireTenant>>, type: 
   const tenantId = auth.active.tenantId;
   const status = await endedStatusFor(tenantId, membershipOf(auth), auth.user.id, type, id);
   if (!status) return null;
-  if (status === "EXECUTED" || status === "DONE") return "รายการนี้มีคนยืนยันและทำไปแล้ว";
-  if (status === "RUNNING" || status === "CONFIRMED") return "รายการนี้มีคนยืนยันแล้ว กำลังทำอยู่";
+  const CHECK_FIRST = "ตรวจที่รายการจริงก่อนเสนอใหม่";
   if (status === "REJECTED") return "รายการนี้ถูกตีกลับไปแล้ว ไม่มีอะไรเปลี่ยนในร้าน";
   if (status === "EXPIRED") return EXPIRED_NOTE;
-  return "รายการนี้มีคนยืนยันแล้วแต่ทำไม่สำเร็จ — ถ้ายังต้องการ ให้เสนอใหม่อีกครั้ง";
+  if (status === "RUNNING" || status === "CONFIRMED") return `รายการนี้มีคนยืนยันแล้ว กำลังทำอยู่ — ถ้าค้างนาน ให้${CHECK_FIRST}`;
+  if (status === "DONE") return "รายการนี้มีคนยืนยันและทำไปแล้ว";
+  // FOLLOW2 ▸ จบไปแล้ว = บอกผลจริงของใบ/แผน (อาจเป็น "ไม่ทราบผล อย่าสั่งใหม่") — เดิมตอบรวมว่า "ทำไม่สำเร็จ ให้เสนอใหม่" ทำให้ได้รายการที่สอง ◂
+  const db = tenantDb({ tenantId });
+  const note = type === "plan"
+    ? await db.aiPlan.findFirst({ where: { id }, select: { stepsJson: true } }).then((p) => (Array.isArray(p?.stepsJson) ? planStopNote(p.stepsJson as { status?: unknown; note?: unknown }[]) : null))
+    : await db.aiProposal.findFirst({ where: { id }, select: { resultNote: true } }).then((p) => p?.resultNote ?? null);
+  if (status === "EXECUTED") return note === null ? `รายการนี้มีคนยืนยันแล้ว แต่ยังไม่มีบันทึกผล — ${CHECK_FIRST}` : "รายการนี้มีคนยืนยันและทำไปแล้ว";
+  return `รายการนี้มีคนยืนยันแล้ว — ${isSafeUserMessage(note?.slice(0, 300)) ? note : `ทำไม่สำเร็จ ${CHECK_FIRST}`}`;
 }
 
 /**
@@ -270,13 +278,13 @@ export async function confirmPlanAction(
     if (res.ok) {
       return { ok: true, doneCount: res.doneCount, note: `ทำครบทั้ง ${res.doneCount} ขั้นเรียบร้อยแล้ว` };
     }
-    const planRow = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { status: true } });
+    const planRow = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { status: true } }).catch(() => null); // อ่านไม่ได้ = ยังคืนผลจริงของแต่ละขั้น
     const closed = planRow && planRow.status !== "PENDING" ? { closed: true as const } : {};
     // SEC S1.7 ▸ R-S1.7a: ด่านผู้อนุมัติห้องเลขาไม่ยอม (แผนคง PENDING) — แสดงเหตุจริง ไม่ใช่ "ปิดไปแล้ว" ◂
     if (res.note) return { ok: false, doneCount: 0, note: res.note, ...closed };
     // ล้ม/ปิดไปแล้ว — สร้างข้อความไทยจากผลลัพธ์ที่มี
     if (res.results.length === 0) {
-      return { ok: false, doneCount: 0, note: (await endedNote(auth, "plan", planId)) ?? "แผนนี้ถูกดำเนินการหรือปิดไปแล้ว", ...closed };
+      return { ok: false, doneCount: 0, note: (await endedNote(auth, "plan", planId).catch(() => null)) ?? "แผนนี้ถูกดำเนินการหรือปิดไปแล้ว", ...closed };
     }
     const failedStep = res.results.find((r) => !r.ok);
     const note = failedStep

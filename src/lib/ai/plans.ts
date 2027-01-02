@@ -14,9 +14,11 @@ import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
-import { branchGateNote, closedRoomNote, DESTRUCTIVE_KINDS, failNote, isKnownKind, runKind, type ProposalKind } from "./proposals";
+import { branchGateNote, CLAIM_UNSURE_NOTE, claimOnce, closedRoomNote, DESTRUCTIVE_KINDS, failNote, isKnownKind, runKind, type ProposalKind } from "./proposals";
 import { isBatchBKind, needsPin, planConfirmKindField, STALE_PLAN_NOTE, trustedPlanPayload, type ConfirmKind } from "./kind-tables";
 import type { DetailLine } from "./payload-detail";
+import { isUnknownNote, UNKNOWN_RESULT_NOTE } from "./immediate-outcome";
+import { logOps } from "@/lib/core/ops";
 import type { ConvCtx } from "./conversation-owner";
 import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S2 R-Z34 ◂
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
@@ -153,12 +155,39 @@ export type PlanExecResult = {
 
 // ── ลงมือทำแผนจริง — อ่าน step จาก DB, ตรวจสิทธิ์คนกดต่อ step, รันต่อเนื่องผ่าน runKind ──
 // CRM C5.5-G2 ▸ `opts.userId` = คนกด — แผนเป็นของบทสนทนาที่มันเกิด: คนกดต้องเห็นบทสนทนานั้น (ไม่เห็น = เหมือนไม่มีแผนนี้) ◂
-export async function executePlan(
-  m: MembershipCtx,
-  ctx: Ctx,
-  planId: string,
-  opts?: { confirm2x?: boolean; userId?: string | null },
-): Promise<PlanExecResult> {
+// FOLLOW2 ▸ ไม่โยนออก (แบบเดียวกับ executeProposal): ก่อนจองแผน = ยังไม่ได้ทำ กดแผนเดิมใหม่ได้ · หลังจอง = ผลจริงของแต่ละขั้นเสมอ ◂
+export async function executePlan(m: MembershipCtx, ctx: Ctx, planId: string, opts?: PlanOpts): Promise<PlanExecResult> {
+  const at = { claimed: false };
+  try {
+    return await runPlan(m, ctx, planId, opts, at);
+  } catch (e) {
+    await logOps("WARN", "ai", `กดยืนยันแผนแล้วระบบสะดุด (${at.claimed ? "หลังจองแผน" : "ก่อนจองแผน"})`, { tenantId: ctx.tenantId, detail: `${planId} ${String(e).slice(0, 300)}` }).catch(() => {});
+    return { ok: false, results: [], doneCount: 0, note: at.claimed ? UNKNOWN_RESULT_NOTE : "ระบบสะดุดชั่วคราว ยังไม่ได้ทำสักขั้น — กดยืนยันแผนเดิมอีกครั้งได้เลย" };
+  }
+}
+
+/**
+ * สิ่งที่คนต้องรู้เมื่อแผนหยุดกลางทาง: ขั้นไหนทำแล้ว ขั้นไหนยัง และอย่าสั่งทั้งชุดใหม่ (ขั้นที่ทำแล้วจะเกิดซ้ำ) ·
+ *   ยังไม่มีขั้นไหนทำและเหตุชัด = ข้อความเหตุอย่างเดียว · ใช้ทั้งคำตอบตอนกดและคนที่มากดทีหลัง
+ */
+export function planStopNote(steps: readonly { status?: unknown; note?: unknown }[]): string {
+  const at = steps.findIndex((s) => s.status === "FAILED");
+  const why = at >= 0 && typeof steps[at]!.note === "string" ? (steps[at]!.note as string) : "ทำแผนไม่สำเร็จ";
+  const nos = (of: string) => steps.flatMap((s, i) => (s.status === of ? [i + 1] : []));
+  const [done, left] = [nos("DONE"), nos("PENDING")];
+  const unknown = isUnknownNote(why);
+  if (done.length === 0 && !unknown) return why;
+  const list = (n: number[]) => `ขั้นที่ ${n.join(", ")}`;
+  return [
+    why,
+    ...(done.length ? [`${list(done)} ทำแล้ว`] : []),
+    ...(left.length ? [`${list(left)} ยังไม่ได้ทำ`] : []),
+    unknown ? `อย่าสั่งแผนเดิมทั้งชุดใหม่ ตรวจผลของขั้นที่ ${at + 1} ก่อน แล้วสั่งเฉพาะขั้นที่ยังไม่ทำ` : "อย่าสั่งแผนเดิมทั้งชุดใหม่ สั่งเฉพาะขั้นที่ยังไม่ทำ",
+  ].join(" · ");
+}
+
+type PlanOpts = { confirm2x?: boolean; userId?: string | null };
+async function runPlan(m: MembershipCtx, ctx: Ctx, planId: string, opts: PlanOpts | undefined, at: { claimed: boolean }): Promise<PlanExecResult> {
   const row = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId } });
   if (!row) return { ok: false, results: [], doneCount: 0 };
   if (!(await canConfirmerSeeConversation(ctx.tenantId, m, opts?.userId ?? null, row.conversationId))) return { ok: false, results: [], doneCount: 0 }; // S1.4 R-K1
@@ -214,11 +243,13 @@ export async function executePlan(
   if (branchBlock) return { ok: false, results: [branchBlock], doneCount: 0 };
 
   // กันแข่งกันกด: claim อะตอมมิก PENDING→RUNNING ก่อนลงมือ (ผู้ชนะเท่านั้นได้ทำ)
-  const claim = await tenantDb(ctx).aiPlan.updateMany({
-    where: { id: planId, status: "PENDING" },
-    data: { status: "RUNNING" },
-  });
-  if (claim.count !== 1) return { ok: false, results: [], doneCount: 0 };
+  const claimed = await claimOnce(
+    async () => (await tenantDb(ctx).aiPlan.updateMany({ where: { id: planId, status: "PENDING" }, data: { status: "RUNNING" } })).count === 1,
+    () => tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { status: true } }),
+  );
+  if (claimed === null) return { ok: false, results: [], doneCount: 0, note: CLAIM_UNSURE_NOTE };
+  if (!claimed) return { ok: false, results: [], doneCount: 0 };
+  at.claimed = true;
 
   const steps = (Array.isArray(row.stepsJson) ? row.stepsJson : []) as unknown as StepState[];
   // CRM C5.5-fix13 r2 ▸ ค่าที่อ่านตอนเริ่ม (ก่อน steps ถูกแก้ในที่) — ใช้เป็นเงื่อนไขของการเขียนกลับ ◂
@@ -261,16 +292,21 @@ export async function executePlan(
   //   ปิดคำในแผนนี้) ⇒ ไม่เขียนค่าเดิมทับ: เอาขั้นปัจจุบันในฐาน + สถานะของแต่ละขั้นจากรอบนี้ (ไม่ใส่ note ใหม่ — note มาจากข้อมูลก่อนถูกแก้) ◂
   const status = failed ? "FAILED" : "DONE";
   const executedAt = failed ? null : new Date();
-  const wrote = await tenantDb(ctx).aiPlan.updateMany({
-    where: { id: planId, stepsJson: { equals: original } },
-    data: { status, stepsJson: steps as unknown as Prisma.InputJsonValue, executedAt },
-  });
-  if (wrote.count === 0) {
-    const cur = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { stepsJson: true } });
-    const now = (Array.isArray(cur?.stepsJson) ? cur.stepsJson : []) as unknown as Record<string, unknown>[];
-    const merged = now.map((st, i) => (steps[i] ? { ...st, status: steps[i]!.status } : st));
-    await tenantDb(ctx).aiPlan.update({ where: { id: planId }, data: { status, stepsJson: merged as unknown as Prisma.InputJsonValue, executedAt } });
-  }
+  const save = async () => {
+    const wrote = await tenantDb(ctx).aiPlan.updateMany({
+      where: { id: planId, stepsJson: { equals: original } },
+      data: { status, stepsJson: steps as unknown as Prisma.InputJsonValue, executedAt },
+    });
+    if (wrote.count === 0) {
+      const cur = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { stepsJson: true } });
+      const now = (Array.isArray(cur?.stepsJson) ? cur.stepsJson : []) as unknown as Record<string, unknown>[];
+      const merged = now.map((st, i) => (steps[i] ? { ...st, status: steps[i]!.status } : st));
+      await tenantDb(ctx).aiPlan.update({ where: { id: planId }, data: { status, stepsJson: merged as unknown as Prisma.InputJsonValue, executedAt } });
+    }
+  };
+  // FOLLOW2 ▸ เขียนสถานะแผนไม่ได้ = ลองอีกครั้ง แล้ว log · ผลของขั้นที่ทำไปแล้วต้องถึงคนกดเสมอ (แผนค้าง RUNNING กดซ้ำไม่ได้) ◂
+  await save().catch(save).catch((e: unknown) => logOps("WARN", "ai", `เขียนสถานะแผนไม่ได้ (${status} · ทำแล้ว ${doneCount} ขั้น)`, { tenantId: ctx.tenantId, detail: `${planId} ${String(e).slice(0, 300)}` }).catch(() => {}));
+  if (failed) results.at(-1)!.note = planStopNote(steps);
 
   return { ok: !failed, results, doneCount };
 }
