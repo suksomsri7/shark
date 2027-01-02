@@ -3,7 +3,7 @@ import { forgetKeys, isDenied, keyed, whyOf, type Why } from "./api";
 import { learnEditRight } from "./callInvite";
 import { editDoubtOf } from "./editForm";
 import type { After, EntityStore } from "./entityStore";
-import { sendKeyed } from "./net";
+import { sendKeyed, type Patience } from "./net";
 
 /** ใบที่คำสั่งนี้เป็นของมัน — จับไว้ตอนกด (แผงเปลี่ยนไปเป็นลูกค้าคนอื่นระหว่างส่ง ต้องไม่ปนกัน) */
 export type Target = { who: string; kind: string; id: string };
@@ -40,9 +40,9 @@ export function learnDeal(at: Target, docTypes: readonly string[], ownerId?: str
 const EDITS = new Set(["edit", "lead", "tags", "owner"]);
 
 /** คืนเหตุผลที่ล้ม (null = สำเร็จ) · รหัสกันซ้ำคงเดิมเมื่อยังไม่รู้ผล */
-export async function runAct<T, R>(store: Pick<EntityStore<T>, "write">, at: Target, name: string, body: unknown, go: (key: string) => Promise<R>, after: After<T, R>, sleep: (ms: number) => Promise<void>): Promise<Why | null> {
+export async function runAct<T, R>(store: Pick<EntityStore<T>, "write">, at: Target, name: string, body: unknown, go: (key: string) => Promise<R>, after: After<T, R> & { /** คำสั่งที่เซิร์ฟเวอร์ใช้เวลานาน */ patience?: Patience }, sleep: (ms: number) => Promise<void>): Promise<Why | null> {
   try {
-    await keyed({ ...at, name, body }, (key) => store.write(() => sendKeyed(() => go(key), sleep), after), ADDS.has(name) ? null : slotOf(at, slotName(name)));
+    await keyed({ ...at, name, body }, (key) => store.write(() => sendKeyed(() => go(key), sleep, after.patience), after), ADDS.has(name) ? null : slotOf(at, slotName(name)));
     if (at.kind === "people" && EDITS.has(name)) learnEditRight(at.who, true);
     return null;
   } catch (e) {

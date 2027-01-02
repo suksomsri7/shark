@@ -1,9 +1,10 @@
-// ลบข้อมูลส่วนบุคคลของลูกค้าแบบรอ 7 วัน — 🔴 ที่เดียวที่รู้รูปคำสั่ง/คำตอบของเซิร์ฟเวอร์ (สัญญา: D-E3E4-notes.md รวมหัวข้อ R1–R3) + คำที่จอพูดตามสถานะ · ล้วน ไม่แตะ React
+// ลบข้อมูลส่วนบุคคลของลูกค้าแบบรอ 7 วัน — 🔴 ที่เดียวที่รู้รูปคำสั่ง/คำตอบของเซิร์ฟเวอร์ (สัญญา: D-E3E4-notes.md รวมหัวข้อ R1–R4) + คำที่จอพูดตามสถานะ · ล้วน ไม่แตะ React
 //   • วันมาจากเซิร์ฟเวอร์เท่านั้น (วันไทย YYYY-MM-DD) จอแค่จัดรูป · ปุ่มยกเลิกดู `canCancel` อย่างเดียว ห้ามซ่อนตามวันที่
 //   • เซิร์ฟเวอร์รุ่นก่อนไม่ส่งช่องเหล่านี้ = ไม่มีคีย์ ⇒ จอเหมือนเดิมทุกอย่าง
 import { dayOfIso, dayOfMs, isDay, type CalLang } from "@/src/lib/cal-date";
 import type { Scope } from "./api";
 import { dayText } from "./format";
+import { codeOf, statusOf, type Patience } from "./net";
 import { crmTranslate, type CrmKey } from "./strings";
 
 /** รอ · กำลังลบ · ลบไม่สำเร็จ (เลยกำหนด = `overdue`) */
@@ -22,6 +23,8 @@ export type Erasure = {
   memberWillErase: boolean | null;
   /** ส่วนของสมาชิกต้องผ่านการอนุมัติของร้านก่อน (ไม่มา = false) */
   memberNeedsApproval: boolean;
+  /** รหัสผู้ขอ — ใช้เทียบว่าเป็นคำขอของเราเองเท่านั้น ไม่แสดง (null = ไม่มีสิทธิ์รู้) */
+  askedBy: string | null;
 };
 /** ผลถ้าคนนี้กดขอตอนนี้ · null = ขอไม่ได้ (ไม่มีสิทธิ์ · มีคำขออยู่แล้ว · ลบแล้ว) */
 export type ErasePreview = { cancelUntil: string; eraseOn: string; memberLinked: boolean; memberWillErase: boolean; memberNeedsApproval: boolean };
@@ -46,6 +49,7 @@ export function erasureOf(x: unknown): Erasure | null {
     memberLinked: flag(e.memberLinked),
     memberWillErase: flag(e.memberWillErase),
     memberNeedsApproval: e.memberEraseNeedsApproval === true,
+    askedBy: typeof e.requestedById === "string" ? e.requestedById : null,
   };
 }
 /** บอกวันไม่ได้ = ไม่ให้ขอ (แผ่นยืนยันต้องบอกวันลบและวันที่ยกเลิกได้ถึง) */
@@ -70,17 +74,25 @@ const rowOf = (x: unknown): EraseRow[] => {
 
 /** ชนกับตัวลบพอดี เซิร์ฟเวอร์รอจนรู้ผล (ธุรกรรมยาวได้ 90 วินาที) ⇒ ห้ามตัดเวลาแบบคำสั่งอื่น */
 export const ERASE_MS = 100_000;
+/** iPhone ตัดคำขอเองที่ราว 60 วินาที ⇒ ส่งซ้ำแล้วเจอ "ยังทำอยู่" ต้องรอต่ออีกราวหนึ่งนาที จนพ้นเวลาที่เซิร์ฟเวอร์ใช้ได้นานสุด ก่อนบอกว่ายังไม่รู้ผล */
+export const ERASE_PATIENCE: Patience = { polls: 15, every: 4000 };
+/** ข้อความอังกฤษของเซิร์ฟเวอร์เป็นคำกลาง ("a value cannot be accepted") ไม่บอกว่าต้องทำอะไร ⇒ ใช้คำของจอแทน (ไทยใช้ของเซิร์ฟเวอร์) */
+const plainEn = (k422: CrmKey | null) => (e: unknown): never => {
+  const k = statusOf(e) === 422 ? k422 : codeOf(e) === "state_conflict" ? "eraseMoved" : null;
+  if (k) Object.assign(e as object, { messageEn: crmTranslate("en", k) });
+  throw e;
+};
 type Call = <T>(s: Scope, method: "GET" | "POST", path: string, o?: { query?: Record<string, string | undefined>; body?: unknown; key?: string; signal?: AbortSignal; ms?: number }) => Promise<T>;
 /** สามคำสั่งของเซิร์ฟเวอร์ (ผสมเข้า crmApi) */
 export const eraseOps = (call: Call) => ({
   /** op contacts.privacy.eraseRequest · `already` = มีคำขอค้างอยู่ก่อน ได้คำขอเดิม (ไม่นับใหม่ ไม่ยกระดับ) */
   eraseRequest: async (s: Scope, contactId: string, reason: string, key: string): Promise<{ erasure: Erasure | null; already: boolean }> => {
-    const r = await call<unknown>(s, "POST", `/contacts/${encodeURIComponent(contactId)}/privacy/erase-request`, { key, ms: ERASE_MS, body: { confirm: true, reason } });
+    const r = await call<unknown>(s, "POST", `/contacts/${encodeURIComponent(contactId)}/privacy/erase-request`, { key, ms: ERASE_MS, body: { confirm: true, reason } }).catch(plainEn("eraseCannot"));
     return { erasure: erasureOf(r), already: bag(r)?.already === true };
   },
   /** op contacts.privacy.eraseCancel · คำตอบต้องยืนยันว่ายกเลิกแล้ว ไม่งั้น = ไม่รู้ผล (ไปถามของจริง) */
   eraseCancel: async (s: Scope, contactId: string, reason: string, key: string): Promise<void> => {
-    const r = await call<unknown>(s, "POST", `/contacts/${encodeURIComponent(contactId)}/privacy/erase-cancel`, { key, ms: ERASE_MS, body: { reason } });
+    const r = await call<unknown>(s, "POST", `/contacts/${encodeURIComponent(contactId)}/privacy/erase-cancel`, { key, ms: ERASE_MS, body: { reason } }).catch(plainEn(null));
     if (bag(r)?.cancelled !== true) throw new Error("not_confirmed");
   },
   /** op contacts.privacy.eraseList — ไม่มีสิทธิ์ลบ = 403 · เซิร์ฟเวอร์รุ่นก่อน = 404 */
@@ -101,6 +113,8 @@ export const askReady = (x: { reason: string; agreed: boolean; known: boolean; b
 export const memberNote = (p: Omit<ErasePreview, "cancelUntil" | "eraseOn">): CrmKey | null => (!p.memberLinked ? null : !p.memberWillErase ? "eraseMemberNot" : p.memberNeedsApproval ? "eraseMemberAsk" : "eraseMemberToo");
 /** ลบสมาชิกด้วย = ลูกค้าที่ผูกสมาชิกคนเดียวกันในระบบอื่นถูกลบตาม ต้องบอกทั้งก่อนขอและระหว่างรอ */
 export const reaches = (p: Pick<Erasure, "memberLinked" | "memberWillErase">): boolean => p.memberLinked === true && p.memberWillErase === true;
+/** แผ่นนี้ส่งไปแล้วไม่ได้คำตอบ (`lost`) แล้วพบคำขอที่รออยู่ของเราเอง = ครั้งนั้นสำเร็จ · นอกนั้นใช้คำกลาง ไม่อ้างว่าใครขอหรือขอเมื่อไร · `who` = คน:ร้าน */
+export const foundText = (e: Erasure | null | undefined, who: string, lost: boolean): CrmKey => (lost && e?.state === "WAITING" && !!e.askedBy && who.startsWith(`${e.askedBy}:`) ? "eraseAsked" : "eraseAlready");
 /** คำขอเดิมไม่ลบสมาชิก แต่คนนี้เคยเห็นว่าถ้าขอเองจะลบด้วย ⇒ ต้องบอกทางแก้ (ยกเลิกแล้วขอใหม่) */
 export const askAgain = (e: Erasure | null | undefined, couldMember: boolean): boolean => !!e && couldMember && e.canCancel && e.memberLinked === true && e.memberWillErase === false;
 
@@ -110,8 +124,8 @@ export function bannerOf(e: Erasure, now: number, lang: CalLang, again = false):
   const t = (k: CrmKey, d?: string | null) => crmTranslate(lang, k, d ? { day: dayText(d, now, lang) } : undefined);
   const me = e.canCancel;
   const still = t(me ? "eraseStill" : "eraseStillBoss");
-  // ห้ามบอกว่าเพราะไม่มีสิทธิ์ (อาจผูกสมาชิกหลังขอ)
-  const member = !e.memberLinked ? null : e.memberWillErase === false ? t(again ? "eraseAgain" : "eraseMemberKept") : e.state === "FAILED" || !e.memberWillErase ? null : t(e.memberNeedsApproval ? "eraseMemberAsk" : "eraseMemberToo"); // ล้มแล้ว = ไม่สัญญาว่าจะลบสมาชิก
+  // ห้ามบอกว่าเพราะไม่มีสิทธิ์ (อาจผูกสมาชิกหลังขอ) · ลบด้วย = เฉพาะสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ (R4) เซิร์ฟเวอร์ไม่บอกว่ามีคนผูกเพิ่มไหม จึงพูดแบบนี้เสมอ
+  const member = !e.memberLinked ? null : e.memberWillErase === false ? t(again ? "eraseAgain" : "eraseMemberKept") : e.state === "FAILED" || !e.memberWillErase ? null : t(e.memberNeedsApproval ? "eraseBarMemberAsk" : "eraseBarMember"); // ล้มแล้ว = ไม่สัญญาว่าจะลบสมาชิก
   const say = (title: string, sub: string): EraseBanner => ({ title, sub, cancel: me, member, reach: e.state !== "FAILED" && reaches(e) ? t("eraseReach") : null });
   // ล้มแล้วระบบไม่ลองเองอีก ⇒ ห้ามพูดถึงวันลบ · ทางต่อเดียวคือยกเลิกแล้วขอใหม่
   if (e.state === "FAILED") return say(t("eraseFailed"), t(me ? "eraseFailedSub" : "eraseFailedBoss"));

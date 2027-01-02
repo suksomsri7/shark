@@ -8,7 +8,7 @@ import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { useTheme } from "@/src/theme/index";
 import { say } from "./bus";
-import { askReady, memberNote, reaches, REASON_MAX, reasonOk, type ErasePreview } from "./erase";
+import { askReady, foundText, memberNote, reaches, REASON_MAX, reasonOk, type ErasePreview, type Erasure } from "./erase";
 import { alarm, dayText } from "./format";
 import { Box, CheckRow, ErrorText, FadeList, FieldLabel, FreshNote, SheetTitle } from "./sheetKit";
 import { useCrmT, type CrmKey } from "./strings";
@@ -40,14 +40,17 @@ export function AskEraseSheet({ ctl, p }: Props) {
   const kept = useKept<string>(key);
   const [reason, setReason] = useState(kept?.values ?? "");
   const [agreed, setAgreed] = useState(false);
-  const already = useRef(false);
-  const s = useSend<string>({ who: ctl.who, what: t("eraseMenu"), title: p.name, okText: () => t(already.current ? "eraseAlready" : "eraseAsked"), lateOk: () => t("lateErase", { title: p.name }), draftKey: key, why: kept?.why });
+  const had = useRef<Erasure | null>(null);
+  /** แผ่นนี้เคยส่งแล้วไม่รู้ผล */
+  const lost = useRef(!!kept?.unsure);
+  const s = useSend<string>({ who: ctl.who, what: t("eraseMenu"), title: p.name, okText: () => t(had.current ? foundText(had.current, ctl.who, lost.current) : "eraseAsked"), lateOk: () => t("lateErase", { title: p.name }), unsureText: { open: t("eraseUnsure"), late: () => t("lateEraseUnsure", { what: t("eraseMenu"), title: p.name }) }, draftKey: key, why: kept?.why });
+  if (s.unsure) lost.current = true;
   const fresh = useFresh(ctl.store);
   // คำตอบสำเร็จทำให้ `erasePreview` หายก่อนแผ่นปิด — ค้างค่าที่แสดงอยู่ไว้
   const last = useRef<ErasePreview | null>(null);
   if (p.erasePreview) last.current = p.erasePreview;
   const v = last.current;
-  useOver(s.busy || p.erasePreview ? null : p.erasure ? "eraseAlready" : "eraseNoMore", ctl);
+  useOver(s.busy || p.erasePreview ? null : p.erasure ? foundText(p.erasure, ctl.who, lost.current) : "eraseNoMore", ctl);
   if (!v) return null;
   const a = alarm(c, c.surface);
   const member = memberNote(v);
@@ -58,12 +61,12 @@ export function AskEraseSheet({ ctl, p }: Props) {
         <SheetTitle title={t("eraseMenu")} />
         {/* จอเตี้ย/ตัวอักษรใหญ่/แป้นพิมพ์ขึ้น: เนื้อเลื่อนได้ ปุ่มอยู่ในจอเสมอ */}
         <FadeList testID="crm.contact.erase.form">
-          <Text style={[styles.lead, { color: c.textDim }]}>{t(reaches(v) ? "eraseLeadMember" : "eraseLead")}</Text>
+          <Text testID="crm.contact.erase.lead" style={[styles.lead, { color: c.textDim }]}>{t(reaches(v) ? "eraseLeadMember" : "eraseLead")}</Text>
           <View testID="crm.contact.erase.dates" style={[styles.box, { backgroundColor: a.bg, borderColor: a.line }]}>
             <Icon name="calendar" size={22} color={a.ink} />
             <View style={styles.fill}>
               <Text style={[styles.head, { color: a.ink }]}>{t("eraseSheetOn", { day: dayText(v.eraseOn, now, lang) })}</Text>
-              <Text style={[styles.small, { color: a.ink }]}>{t("eraseUntil", { day: dayText(v.cancelUntil, now, lang) })}</Text>
+              <Text style={[styles.noteT, { color: a.ink }]}>{t("eraseUntil", { day: dayText(v.cancelUntil, now, lang) })}</Text>
             </View>
           </View>
           {member ? <Note testID="crm.contact.erase.member-note" icon={member === "eraseMemberNot" ? "shield" : "user"} text={t(member)} more={reaches(v) ? t("eraseReach") : undefined} /> : null}
@@ -75,14 +78,14 @@ export function AskEraseSheet({ ctl, p }: Props) {
         <FreshNote fresh={fresh} testID="crm.contact.erase" />
         <ErrorText testID="crm.contact.erase.error" text={s.error} />
         <View style={styles.cta}>
-          <CtaButton flat danger fade testID="crm.contact.erase.go" label={t(s.busy ? "eraseGoing" : "eraseGo")} disabled={!askReady({ reason, agreed, known: fresh.state === "ok", busy: s.busy })} onPress={() => void s.run(() => ctl.askErase(reason.trim(), (x) => void (already.current = x)), ctl.close, () => reason)} />
+          <CtaButton flat danger fade testID="crm.contact.erase.go" label={t(s.busy ? "eraseGoing" : "eraseGo")} disabled={!askReady({ reason, agreed, known: fresh.state === "ok", busy: s.busy })} onPress={() => void s.run(() => ctl.askErase(reason.trim(), (x) => void (had.current = x)), ctl.close, () => reason)} />
         </View>
       </KeyboardFrame>
     </CrmSheet>
   );
 }
 
-/** ค้างนานกว่านี้ = บอกว่าระบบยังตรวจอยู่ (ชนกับตัวลบ เซิร์ฟเวอร์รอได้ถึงราว 1 นาที) */
+/** ค้างนานกว่านี้ = บอกว่าระบบยังตรวจอยู่ (ชนกับตัวลบ เซิร์ฟเวอร์รอได้ 1–2 นาที) */
 const SLOW_MS = 3000;
 /** op contacts.privacy.eraseCancel — ทางปลอดภัย ปุ่มจึงเป็นสีปกติ ไม่ใช่แดง */
 export function CancelEraseSheet({ ctl, p }: Props) {
@@ -92,8 +95,11 @@ export function CancelEraseSheet({ ctl, p }: Props) {
   const key = `${ctl.who}/contact/${ctl.id}/erase-cancel`;
   const kept = useKept<string>(key);
   const [reason, setReason] = useState(kept?.values ?? "");
-  const s = useSend<string>({ who: ctl.who, what: t("eraseCancel"), title: p.name, okText: t("eraseCancelled"), lateOk: () => t("lateEraseCancel", { title: p.name }), draftKey: key, why: kept?.why });
+  const s = useSend<string>({ who: ctl.who, what: t("eraseCancel"), title: p.name, okText: t("eraseCancelled"), lateOk: () => t("lateEraseCancel", { title: p.name }), unsureText: { open: t("eraseUnsure"), late: () => t("lateEraseUnsure", { what: t("eraseCancel"), title: p.name }) }, draftKey: key, why: kept?.why });
   useOver(s.busy || p.erasure ? null : p.erased ? "eraseTooLate" : "eraseGone", ctl);
+  // ยกเลิกสำเร็จแล้ว `erasure` หายก่อนแผ่นปิด — คงข้อความเดิมไว้
+  const linked = useRef(false);
+  if (p.erasure) linked.current = p.erasure.memberLinked === true;
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -106,7 +112,8 @@ export function CancelEraseSheet({ ctl, p }: Props) {
       <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
         <SheetTitle title={t("eraseCancel")} />
         <FadeList testID="crm.contact.erase-cancel.form">
-          <Text style={[styles.lead, { color: c.textDim }]}>{t("eraseCancelLead")}</Text>
+          <Text testID="crm.contact.erase-cancel.lead" style={[styles.lead, { color: c.textDim }]}>{t("eraseCancelLead")}</Text>
+          {linked.current ? <Note testID="crm.contact.erase-cancel.member" icon="user" text={t("eraseCancelMember")} /> : null}
           <FieldLabel text={t("eraseCancelReason")} />
           <Box testID="crm.contact.erase-cancel.reason" label={`${t("eraseCancelReason")} ${t("eraseReasonHint")}`} placeholder={t("eraseCancelEg")} value={reason} onChangeText={setReason} editable={!s.busy} multiline maxLength={REASON_MAX} />
           <Hint reason={reason} testID="crm.contact.erase-cancel.hint" />
@@ -134,7 +141,7 @@ function Note({ icon, text, more, testID }: { icon: IconName; text: string; more
       <Icon name={icon} size={22} color={c.textDim} />
       <View style={styles.fill}>
         <Text style={[styles.noteT, { color: c.text }]}>{text}</Text>
-        {more ? <Text testID={`${testID}.more`} style={[styles.small, styles.more, { color: c.textDim }]}>{more}</Text> : null}
+        {more ? <Text testID={`${testID}.more`} style={[styles.noteT, styles.more, { color: c.text }]}>{more}</Text> : null}
       </View>
     </View>
   );

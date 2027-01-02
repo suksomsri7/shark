@@ -20,9 +20,9 @@ export function EraseBar({ e, again, onCancel }: { e: Erasure; /** คำขอ�
         <Icon name="alert-circle" size={22} color={a.ink} />
         <View style={cardStyles.mid}>
           <Text testID="crm.contact.erase.title" accessibilityRole="header" style={[styles.head, { color: a.ink }]}>{b.title}</Text>
-          <Text testID="crm.contact.erase.sub" style={[cardStyles.s, { color: a.ink }]}>{b.sub}</Text>
-          {b.member ? <Text testID="crm.contact.erase.member" style={[cardStyles.s, styles.member, { color: a.ink }]}>{b.member}</Text> : null}
-          {b.reach ? <Text testID="crm.contact.erase.reach" style={[cardStyles.s, styles.member, { color: a.ink }]}>{b.reach}</Text> : null}
+          <Text testID="crm.contact.erase.sub" style={[styles.body, { color: a.ink }]}>{b.sub}</Text>
+          {b.member ? <Text testID="crm.contact.erase.member" style={[styles.body, styles.member, { color: a.ink }]}>{b.member}</Text> : null}
+          {b.reach ? <Text testID="crm.contact.erase.reach" style={[styles.body, styles.member, { color: a.ink }]}>{b.reach}</Text> : null}
         </View>
       </View>
       {/* แสดงเมื่อเซิร์ฟเวอร์บอกว่ายกเลิกได้เท่านั้น ไม่ดูวันที่ (op contacts.privacy.eraseCancel) */}
@@ -63,6 +63,8 @@ const styles = StyleSheet.create({
   bar: { marginTop: 8, borderWidth: 1, borderRadius: 20, paddingVertical: 14, paddingRight: 14, paddingLeft: 16 },
   line: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   head: { fontSize: 16, lineHeight: 23, fontWeight: "700" },
+  /** เนื้อหาสำคัญ = 16 (4ก ข้อ 5) */
+  body: { fontSize: 16, lineHeight: 23 },
   member: { paddingTop: 4 },
   btn: { minHeight: 46, marginTop: 12, borderRadius: 23, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
   btnT: { fontSize: 16, lineHeight: 23, fontWeight: "700" },

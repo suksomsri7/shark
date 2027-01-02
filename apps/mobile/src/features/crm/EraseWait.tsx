@@ -12,6 +12,7 @@ import { useTheme } from "@/src/theme/index";
 import { crmApi, crmErrorText, loadFail, type Scope } from "./api";
 import { onChanged } from "./bus";
 import { Chip, cardStyles } from "./cards";
+import { statusOf } from "./net";
 import { Avatar } from "./DealCardView";
 import { waitRowText, type EraseRow } from "./erase";
 import { listView, PagedSearch, type PagedState } from "./pagedSearch";
@@ -24,7 +25,8 @@ import { useBar } from "./useBar";
 import { useEar, useFront, useHardwareBack } from "./useFront";
 import { useNav } from "./useNav";
 
-/** จำนวนที่รอลบของเมนู: ถามเมื่อเปิดเมนู · ไม่มีสิทธิ์ (403) · เซิร์ฟเวอร์รุ่นก่อน (404) · อ่านไม่ได้ · ว่าง = "" (ไม่มีแถว) */
+/** จำนวนที่รอลบของเมนู: ถามเมื่อเปิดเมนู · ไม่มีสิทธิ์ (403) · เซิร์ฟเวอร์รุ่นก่อน (404) · ว่าง = "" (ไม่มีแถว)
+ *  เน็ตหลุด/ระบบขัดข้อง = คงจำนวนที่รู้ล่าสุดของร้านนี้ (เปิดครั้งแรกแล้วล้ม = ยังไม่รู้ว่ามีสิทธิ์ไหม จึงไม่มีแถว) */
 export function useWaitCount(tenantId: string, systemId: string | null, on: boolean): string {
   const [n, setN] = useState("");
   useEffect(() => setN(""), [tenantId, systemId]);
@@ -33,7 +35,7 @@ export function useWaitCount(tenantId: string, systemId: string | null, on: bool
     const ctl = new AbortController();
     crmApi.eraseList({ tenantId, systemId }, undefined, ctl.signal).then(
       (r) => !ctl.signal.aborted && setN(r.items.length ? `${r.items.length}${r.next ? "+" : ""}` : ""),
-      () => !ctl.signal.aborted && setN(""),
+      (e: unknown) => !ctl.signal.aborted && [403, 404].includes(statusOf(e) ?? 0) && setN(""),
     );
     return () => ctl.abort();
   }, [on, tenantId, systemId]);

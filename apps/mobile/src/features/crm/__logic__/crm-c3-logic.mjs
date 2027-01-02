@@ -2158,14 +2158,16 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   // คนไม่มีสิทธิ์ลบ: เห็นสถานะกับวัน ไม่มีปุ่ม ไม่มีเรื่องสมาชิก
   const other = e({ requestId: null, requestedById: null, requestedByName: null, memberLinked: null, memberWillErase: null, canCancel: false });
   assert.deepEqual(both(other), [["จะถูกลบเช้ามืดวันที่ 9 ม.ค.", "ผู้จัดการยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.", null, false], ["Will be erased early on 9 Jan", "Your manager can cancel until the end of 8 Jan", null, false]]);
-  assert.ok(!("requestedByName" in e()) && !("requestedById" in e()), "จอไม่เก็บชื่อผู้ขอ");
+  assert.ok(!Object.values(e()).includes("ธนา") && e().askedBy === "u1", "จอไม่เก็บชื่อผู้ขอ เก็บแค่รหัสไว้เทียบว่าเป็นของเรา");
   ok("E5-1 every erase state says what happens and when, from the server's dates; only canCancel decides the button");
 
   // ── สมาชิก ──
   assert.deepEqual([[false, false], [true, true], [true, false], [false, true], [true, true, true], [true, false, true], [false, false, true]].map(([memberLinked, memberWillErase, memberNeedsApproval = false]) => E.memberNote({ memberLinked, memberWillErase, memberNeedsApproval })), [null, "eraseMemberToo", "eraseMemberNot", null, "eraseMemberAsk", "eraseMemberNot", null]);
   assert.match(E.bannerOf(e({ memberLinked: true, memberWillErase: true, memberEraseNeedsApproval: true }), NOW, "th").member, /ต้องผ่านการอนุมัติของร้านก่อน/); assert.equal(E.bannerOf(e({ memberLinked: false, memberWillErase: true, memberEraseNeedsApproval: true }), NOW, "th").member, null);
   for (const l of ["th", "en"]) for (const k of ["eraseMemberKept", "eraseMemberNot"]) assert.ok(!/ไม่มีสิทธิ์|permission/.test(tr(l)(k)), "อาจผูกสมาชิกหลังขอ — ห้ามอ้างว่าเพราะสิทธิ์");
-  assert.equal(E.bannerOf(e({ memberLinked: true, memberWillErase: false }), NOW, "th").member, "ข้อมูลสมาชิกจะไม่ถูกลบตามคำขอนี้ ให้ผู้มีสิทธิ์ลบในระบบสมาชิก"); assert.equal(E.bannerOf(e({ memberLinked: true, memberWillErase: true }), NOW, "th").member, "ข้อมูลสมาชิกจะถูกลบด้วย");
+  assert.equal(E.bannerOf(e({ memberLinked: true, memberWillErase: false }), NOW, "th").member, "ข้อมูลสมาชิกจะไม่ถูกลบตามคำขอนี้ ให้ผู้มีสิทธิ์ลบในระบบสมาชิก"); assert.equal(E.bannerOf(e({ memberLinked: true, memberWillErase: true }), NOW, "th").member, "ข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ จะถูกลบด้วย");
+  // R4: แถบไม่พูดเหมารวม (สมาชิกที่ผูกเพิ่มระหว่างรอไม่ถูกลบ) ทุกสถานะที่ยังจะลบ · แผ่นขอลบครั้งแรกคงคำเดิม
+  for (const memberEraseNeedsApproval of [true, false]) for (const o of [{}, { state: "ERASING" }, { overdue: true }]) for (const l of ["th", "en"]) { const x = E.bannerOf(e({ ...o, memberLinked: true, memberWillErase: true, memberEraseNeedsApproval }), NOW, l).member; assert.match(x, /ตั้งแต่ตอนขอและยังผูกอยู่|linked at the request and still linked/); assert.equal(/อนุมัติ|approve/.test(x), memberEraseNeedsApproval); assert.ok(![tr(l)("eraseMemberToo"), tr(l)("eraseMemberAsk")].includes(x)); }
   const weak = e({ memberLinked: true, memberWillErase: false });
   assert.match(E.bannerOf(weak, NOW, "th", true).member, /ยกเลิกคำขอเดิมแล้วขอใหม่/);
   assert.deepEqual([[weak, true], [weak, false], [e({ memberLinked: true, memberWillErase: true }), true], [e(), true], [null, true], [e({ memberLinked: true, memberWillErase: false, canCancel: false }), true]].map(([x, y]) => E.askAgain(x, y)), [true, false, false, false, false, false]);
@@ -2183,7 +2185,7 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   assert.deepEqual(m.wire.contactOf(api360({ erased: true, erasedAt: "2027-01-08T20:40:00Z", erasure: null, erasePreview: null })).erased, { day: "2027-01-09" }, "วันไทย");
   assert.equal(E.erasedTitle({ day: "2027-01-09" }, NOW, "th"), "ลบข้อมูลส่วนบุคคลเมื่อวันที่ 9 ม.ค."); assert.equal(E.erasedTitle({ day: null }, NOW, "en"), "Data erased");
   for (const bad of ["x", 1, [], { ...PREV, eraseOn: "soon" }, { ...PREV, cancelUntil: null }]) assert.equal(E.eraseFields({ erasePreview: bad }).erasePreview, null);
-  const odd = E.erasureOf({ state: "LATER", eraseOn: 5 }); assert.deepEqual(odd, { state: "WAITING", cancelUntil: null, eraseOn: null, overdue: false, canCancel: false, memberLinked: null, memberWillErase: null, memberNeedsApproval: false }); assert.equal(E.bannerOf(odd, NOW, "th").title, "รอลบข้อมูล");
+  const odd = E.erasureOf({ state: "LATER", eraseOn: 5 }); assert.deepEqual(odd, { state: "WAITING", cancelUntil: null, eraseOn: null, overdue: false, canCancel: false, memberLinked: null, memberWillErase: null, memberNeedsApproval: false, askedBy: null }); assert.equal(E.bannerOf(odd, NOW, "th").title, "รอลบข้อมูล");
   assert.deepEqual([{}, { awaitingErase: false }, { awaitingErase: true }].map((x) => m.wire.personOf({ id: "a", name: "ก", ...x }).awaitingErase), [undefined, undefined, true]);
   ok("E5-3 an older server changes nothing; the menu row needs erasePreview; broken answers never invent a date");
 
@@ -2203,6 +2205,23 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   const keys = [], at = { who: "u:t", kind: "people", id: "e5" }, store = { write: (fn) => fn() }, go = (name, fail) => m.entityAct.runAct(store, at, name, "เหตุผลเดิม", async (k) => { keys.push(k); if (fail) throw new Error("offline"); }, { load: "none" }, async () => {});
   await go("erase", true); await go("erase", true); assert.equal(new Set(keys).size, 1, "ไม่รู้ผล = รหัสเดิม"); await go("erase-cancel"); await go("erase"); assert.equal(new Set(keys).size, 3);
   ok("E5-5 the three commands send exactly the contract, wait long enough, and never reuse a key across ask/cancel/ask");
+
+  // ── R1: ไม่รู้ผล / คำขอที่อยู่ก่อน ──
+  assert.deepEqual([[e(), "u1:t", true], [e(), "u1:t", false], [e(), "u10:t", true], [e({ requestedById: "u10" }), "u1:t", true], [e({ requestedById: null }), "u1:t", true], [e({ state: "FAILED" }), "u1:t", true], [null, "u1:t", true]].map((x) => E.foundText(...x)), ["eraseAsked", "eraseAlready", "eraseAlready", "eraseAlready", "eraseAlready", "eraseAlready", "eraseAlready"]);
+  {
+    const run = async (after, busy) => { let n = 0, ms = 0; const r = await m.entityAct.runAct(store, { ...at, id: `e5w${busy}${!!after.patience}` }, "erase-cancel", "เหตุผล", async () => { n++; if (n === 1) throw new Error("timeout"); if (n <= 1 + busy) throw Object.assign(new Error("x"), { status: 409, code: "idempotency_in_progress" }); return {}; }, { load: "none", ...after }, async (x) => { ms += x; }); return [r?.unsure ?? null, n, ms]; };
+    const long = { patience: E.ERASE_PATIENCE };
+    assert.deepEqual(await run(long, 14), [null, 16, 56_000], "ส่งซ้ำแล้วรอได้ราวหนึ่งนาที"); assert.deepEqual(await run(long, 99), [true, 17, 60_000], "มีเพดาน"); assert.deepEqual(await run({}, 99), [true, 5, 6000], "คำสั่งอื่นเท่าเดิม"); uses("useContact.ts", "onAnswer(r.already ? r.erasure : null); return r; }, { patience: ERASE_PATIENCE,", "crmApi.eraseCancel(s, cid, reason, k), { patience: ERASE_PATIENCE,");
+    for (const l of ["th", "en"]) for (const k of ["eraseUnsure", "lateEraseUnsure"]) assert.ok(/เปิดจอลูกค้า|[Oo]pen the customer/.test(tr(l)(k)) && !/ลองใหม่|try again/.test(tr(l)(k)), k);
+  }
+  { // อังกฤษ: คำกลางของเซิร์ฟเวอร์ไม่ถึงจอ · ไทยใช้ของเซิร์ฟเวอร์ · รหัสอื่นไม่แตะ
+    const fail = (status, code) => E.eraseOps(async () => { throw { status, code, detail: "ไทย", messageEn: "server" }; }), got = async (p) => { try { await p; } catch (x) { return [x.messageEn, x.detail]; } };
+    assert.deepEqual(await got(fail(422, "validation").eraseRequest(S, "c", "x", "k")), [tr("en")("eraseCannot"), "ไทย"]); assert.deepEqual(await got(fail(409, "state_conflict").eraseCancel(S, "c", "x", "k")), [tr("en")("eraseMoved"), "ไทย"]);
+    for (const [st, c] of [[403, "forbidden"], [409, "idempotency_in_progress"], [500, "error"]]) assert.deepEqual(await got(fail(st, c).eraseRequest(S, "c", "x", "k")), ["server", "ไทย"]); assert.deepEqual(await got(fail(422, "validation").eraseCancel(S, "c", "x", "k")), ["server", "ไทย"]);
+  }
+  for (const canCancel of [true, false]) for (const l of ["th", "en"]) assert.ok(!/สักครู่|moment|soon/.test(Object.values(E.bannerOf(e({ state: "ERASING", canCancel }), NOW, l)).join(" ")), "อาจค้างถึงรอบถัดไป ห้ามบอกเวลา");
+  uses("EraseSheets.tsx", "{linked.current ? <Note", "p.erasure.memberLinked === true"); uses("cards.tsx", 'label={t("eraseAwaits")}'); uses("EraseWait.tsx", "[403, 404].includes(statusOf(e) ?? 0) && setN(");
+  ok("E5-7 the bar limits itself to members linked at the request; a lost answer is not someone else's request; waits long enough; English says what to do");
 
   // ── รายการรอลบ ──
   const rt = (o, now = NOW, l = "th") => { const r = E.waitRowText(e(o), now, l); return [r.sub, r.chip, r.alarm]; };

@@ -6,6 +6,7 @@ import { crmErrorText, loadFail, openIn, type LoadFail, type Scope, type Why } f
 import { emitChanged, emitRow, onChanged, say, type RowNews } from "./bus";
 import { learnEntity, runAct } from "./entityAct";
 import { EntityStore, type After, type Part } from "./entityStore";
+import type { Patience } from "./net";
 import { useCrmT, type CrmKey } from "./strings";
 import { useBar } from "./useBar";
 import { useFront, useLeave } from "./useFront";
@@ -29,7 +30,7 @@ type Opts<T> = {
   onGone(): void;
 };
 /** `people` = จอวันนี้/จออื่นที่แสดงลูกค้าคนนี้ต้องโหลดใหม่ (ชื่อ สถานะ ผู้ดูแล) */
-export type ActOpts<T, R> = After<T, R> & { people?: boolean };
+export type ActOpts<T, R> = After<T, R> & { people?: boolean; patience?: Patience };
 
 export function useEntity<T>(o: Opts<T>) {
   const t = useCrmT();
