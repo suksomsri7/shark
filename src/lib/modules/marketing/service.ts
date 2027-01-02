@@ -107,6 +107,7 @@ export async function sendCampaign(
   if (camp.status === "CANCELLED") {
     throw new Error("แคมเปญถูกยกเลิกแล้ว ส่งไม่ได้");
   }
+  if (camp.sendStartedAt) throw new Error("แคมเปญนี้กำลังถูกส่งจากระบบใหม่อยู่"); // campaigns.ts: ใบยังไม่เป็น SENT จนส่งจบ
   if (!memberSystemId) throw new Error("แคมเปญยังไม่ได้ผูกระบบสมาชิก");
 
   const matched = await matchedCustomers(ctx, memberSystemId, segment);

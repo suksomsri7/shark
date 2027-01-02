@@ -31,6 +31,7 @@ type SaleForBridge = {
   id: string;
   tenantId: string;
   unitId: string;
+  /** รหัสที่อยู่บนบิล — อาจเป็นบัญชีที่ถูกรวมไปแล้ว · ห้ามให้/ย้อนของด้วยรหัสนี้ตรง ๆ (ใช้ `member.withBillMember`) */
   memberId: string;
   status: string;
   receiptNo: string | null;
@@ -79,38 +80,56 @@ async function systemsOf(tenantId: string, unitId: string): Promise<{ memberSyst
   return { memberSystemId: linked.MEMBER ?? null, pointSystemId: linked.POINT ?? null };
 }
 
+/** คนที่ได้ของจากบิลนี้ (เดินสายรวมแล้ว · ใช้งานอยู่) */
+type Earner = member.BillMember & { earnId: string };
+
+const TX_WAIT = { timeout: 30_000, maxWait: 15_000 }; // รอการรวมสมาชิกที่กำลังวิ่งได้
+
 /**
- * สมาชิกของบิลยังอยู่ในระบบสมาชิกของสาขานี้ไหม
- * ไม่อยู่ = ข้อมูลไม่สอดคล้อง (ถูกลบ/ย้ายระบบหลังปิดบิล) ⇒ **โยน** ให้ขึ้น WARN
- * ไม่ใช่การกลืนเงียบ: ถ้าไม่รู้ ร้านจะหาไม่เจอว่าทำไมลูกค้าคนนี้ไม่ได้แต้ม
+ * ใครได้ของจากบิลนี้ — ถูกรวม = ปลายสาย · ถูกระงับ/ปิด = ไม่มีใครได้ (ลงบันทึกแล้วจบ ไม่ใช่ข้อมูลเสีย)
+ * ไม่อยู่ในระบบสมาชิกของสาขานี้ (ถูกลบ/ย้ายระบบหลังปิดบิล) = ข้อมูลไม่สอดคล้อง ⇒ **โยน** ให้ขึ้น WARN
+ * ไม่ใช่การกลืนเงียบทั้งสองทาง: ถ้าไม่รู้ ร้านจะหาไม่เจอว่าทำไมลูกค้าคนนี้ไม่ได้แต้ม
  */
-async function assertMemberAlive(tenantId: string, memberSystemId: string, sale: SaleForBridge): Promise<void> {
-  const row = await prisma.customer.findFirst({
-    where: { id: sale.memberId, tenantId, memberSystemId },
-    select: { id: true },
-  });
-  if (!row) {
+async function earnerOf(sale: SaleForBridge, m: member.BillMember): Promise<Earner | null> {
+  if (m.earnId) return { ...m, earnId: m.earnId };
+  if (m.reason === "NOT_FOUND") {
     throw new Error(
       `บิล ${sale.receiptNo ?? sale.id} ผูกกับสมาชิกที่ไม่อยู่ในระบบสมาชิกของสาขานี้แล้ว — ข้ามการให้แต้ม/สแตมป์/ยอดสะสม`,
     );
   }
+  // เคยให้ไปแล้ว (คิวเล่นซ้ำ · ถูกระงับกลางคิว) = ของเดิมยังอยู่ — บันทึกต้องไม่บอกว่าไม่ได้ให้
+  const skipped = (await saleRow(sale, m, "PURCHASE"))
+    ? "ของที่ให้ไปแล้วจากบิลนี้ยังอยู่ ข้ามเฉพาะขั้นที่ยังไม่ได้ทำ"
+    : "ไม่ให้แต้ม ตรา ยอดสะสม ระดับ และรางวัลแนะนำเพื่อนของบิลนี้";
+  const { logOps } = await import("@/lib/core/ops");
+  await logOps("WARN", "member-bridge", `บิล ${sale.receiptNo ?? sale.id}: ${member.billMemberWhy(m.reason)} — ${skipped}`, {
+    tenantId: sale.tenantId,
+    detail: `saleId=${sale.id} memberId=${sale.memberId} endId=${m.endId} reason=${m.reason}`,
+  });
+  return null;
 }
 
-/** มีไทม์ไลน์ของบิลใบนี้แล้วหรือยัง — ธง "ทำไปแล้ว" ของขั้นที่บวกยอดสะสม (ไม่มีคีย์ idempotent ของตัวเอง) */
-async function activityExists(sale: SaleForBridge, type: "PURCHASE" | "VOID"): Promise<boolean> {
-  const found = await prisma.memberActivity.findFirst({
-    where: {
-      tenantId: sale.tenantId,
-      customerId: sale.memberId,
-      module: "pos",
-      type,
-      refType: "PosSale",
-      refId: sale.id,
-    },
-    select: { id: true },
+/**
+ * แถวไทม์ไลน์ของบิลใบนี้ — ธง "ทำไปแล้ว" ของขั้นที่บวกยอดสะสม (ไม่มีคีย์ idempotent ของตัวเอง)
+ * 🔴 ค้นทั้งสาย: แถวย้ายไปอยู่กับปลายสายเมื่อสมาชิกถูกรวมหลังบิล ⇒ ค้นด้วยรหัสบนบิลอย่างเดียว = บวกซ้ำ
+ */
+async function saleRow(
+  sale: SaleForBridge,
+  m: member.BillMember,
+  type: "PURCHASE" | "VOID",
+  db: Pick<typeof prisma, "memberActivity"> = prisma,
+): Promise<{ customerId: string; data: unknown } | null> {
+  return db.memberActivity.findFirst({
+    where: { tenantId: sale.tenantId, customerId: { in: m.chain }, module: "pos", type, refType: "PosSale", refId: sale.id },
+    select: { customerId: true, data: true },
   });
-  return !!found;
 }
+
+/**
+ * ยอดของบิลถูกบวกให้ใคร = คนที่ต้องหักตอนยกเลิก/คืนเงิน (การรวมสมาชิกย้ายแถวไทม์ไลน์ แต่ไม่ยกยอดสะสม ⇒ เจ้าของแถวอาจไม่ใช่คนที่ได้ยอด)
+ * ไม่ได้จดไว้ = รหัสบนบิลเอง
+ */
+const spentBy = (sale: SaleForBridge, purchase: { data: unknown }): string => str(payloadOf(purchase.data).spentCustomerId) ?? sale.memberId;
 
 /**
  * ยอดใช้จ่ายสะสม + ไทม์ไลน์ — **เขียนคู่กันใน transaction เดียว**
@@ -122,9 +141,10 @@ async function activityExists(sale: SaleForBridge, type: "PURCHASE" | "VOID"): P
 async function recordSpendOnce(
   ctx: { tenantId: string; systemId: string; actorUserId: string | null },
   sale: SaleForBridge,
+  m: member.BillMember & { endId: string },
   kind: "PURCHASE" | "VOID",
 ): Promise<void> {
-  if (await activityExists(sale, kind)) return;
+  if (await saleRow(sale, m, kind)) return;
   const delta = kind === "PURCHASE" ? sale.grandTotalSatang : -sale.grandTotalSatang;
   const summary =
     kind === "PURCHASE"
@@ -135,37 +155,40 @@ async function recordSpendOnce(
     netSatang: sale.grandTotalSatang,
     receiptNo: sale.receiptNo,
     ...(kind === "PURCHASE" ? { pointsEarned: 0, voucherUsed: sale.voucherUseIds.length, stampsAdded: 0 } : {}),
+    ...(kind === "PURCHASE" && m.endId !== sale.memberId ? { spentCustomerId: m.endId } : {}),
   };
   await prisma.$transaction(async (tx) => {
+    await member.lockBillMember(tx, m);
+    if (await saleRow(sale, m, kind, tx)) return; // เขียนไปแล้วก่อนได้ล็อก (อาจอยู่กับคนอื่นในสาย — `recordOnce` ดูเฉพาะคนเดียว)
+    let spender = m.endId;
     // 🔴 AUDIT M10: ขา VOID หักยอดได้ต่อเมื่อขา PURCHASE เคย "บวกจริง" มาก่อนเท่านั้น
     //    (บัญชีล้มถาวร/บิลถูก void ก่อนคิวปิดบิลมาถึง ⇒ ไม่เคยบวก) — ห้ามลบยอดที่ไม่เคยบวก
     if (kind === "VOID") {
-      const purchased = await tx.memberActivity.findFirst({
-        where: { tenantId: sale.tenantId, customerId: sale.memberId, module: "pos", type: "PURCHASE", refType: "PosSale", refId: sale.id },
-        select: { id: true },
-      });
+      const purchased = await saleRow(sale, m, "PURCHASE", tx);
       if (!purchased) return;
+      spender = spentBy(sale, purchased);
     }
-    const row = { customerId: sale.memberId, unitId: sale.unitId, module: "pos", refType: "PosSale", refId: sale.id, summary, data };
+    const row = { customerId: m.endId, unitId: sale.unitId, module: "pos", refType: "PosSale", refId: sale.id, summary, data };
     // 🔴 AUDIT H5: **ยึดธงก่อน แล้วค่อยบวก** — `recordOnce` ถือ advisory lock ต่อคีย์ + ตรวจซ้ำให้ในตัว
     //    ⇒ คิวที่เข้าพร้อมกันจะมีเพียงคิวเดียวที่ได้ `created: true` (ที่เหลือรอจน commit แล้วเห็นแถว)
     //    ของเดิมตรวจธงก่อน → บวก → ค่อยเขียนธง ⇒ สองคิวผ่านด่านตรวจพร้อมกันแล้วบวกยอดคนละครั้ง
     const flag = await member.recordOnce(ctx, { ...row, type: kind }, tx);
     if (!flag.created) return; // คิวอื่นยึดธงไปแล้ว = ยอดถูกบวก/หักไปแล้ว
-    await member.recordSpend(ctx.tenantId, sale.memberId, delta, tx);
+    await member.recordSpend(ctx.tenantId, spender, delta, tx);
     // M3.7 — ขา void: แถวที่ไทม์ไลน์แสดงคือ PURCHASE_VOIDED (แถว VOID = ธงกันลดยอดซ้ำ ไทม์ไลน์ซ่อนเมื่อมีคู่)
     if (kind === "VOID") await member.recordOnce(ctx, { ...row, type: "PURCHASE_VOIDED" }, tx);
-  });
+  }, TX_WAIT);
 }
 
 /**
  * M3.7 — เติมแต้มที่ได้จริง + ตราที่ได้ ลงแถว PURCHASE ของบิล (อ่านจากสมุดแต้ม/ตาราง StampEvent — ไม่ใช่ค่าที่
  * เพิ่งคิด ⇒ replay กี่รอบก็ได้ตัวเลขเดียวกัน แม้ขั้นแต้ม/ตราถูกข้ามเพราะทำไปแล้วรอบก่อน)
  */
-async function patchPurchaseRow(ctx: { tenantId: string }, sale: SaleForBridge): Promise<void> {
-  const [earned, stamps] = await Promise.all([
+async function patchPurchaseRow(ctx: { tenantId: string }, sale: SaleForBridge, m: Earner): Promise<void> {
+  const [row, earned, stamps] = await Promise.all([
+    saleRow(sale, m, "PURCHASE"),
     prisma.pointLedger.aggregate({
-      where: { tenantId: sale.tenantId, customerId: sale.memberId, refType: "PosSale", refId: sale.id, type: "EARN" },
+      where: { tenantId: sale.tenantId, customerId: { in: m.chain }, refType: "PosSale", refId: sale.id, type: "EARN" },
       _sum: { delta: true },
     }),
     prisma.stampEvent.aggregate({
@@ -174,14 +197,15 @@ async function patchPurchaseRow(ctx: { tenantId: string }, sale: SaleForBridge):
     }),
   ]);
   const pointsEarned = Math.max(0, earned._sum.delta ?? 0);
-  const stampsAdded = Math.max(0, stamps._sum.count ?? 0);
+  // ใบตราถูกยุบตอนรวมสมาชิก = แถวตราของบิลหายไป — คงจำนวนที่จดไว้แล้ว ไม่เขียนทับเป็น 0
+  const stampsAdded = Math.max(0, stamps._sum.count ?? 0, m.chain.length > 1 ? (num(payloadOf(row?.data).stampsAdded) ?? 0) : 0);
   const parts = [`ชำระเงิน ฿${baht(sale.grandTotalSatang)} (ใบเสร็จ ${sale.receiptNo ?? "—"})`];
   if (pointsEarned > 0) parts.push(`ได้ ${pointsEarned.toLocaleString("th-TH")} แต้ม`);
   if (sale.voucherUseIds.length > 0) parts.push(`ใช้ voucher ${sale.voucherUseIds.length} ใบ`);
   if (stampsAdded > 0) parts.push(`ได้ตรา ${stampsAdded} ดวง`);
   await member.patchActivity(
     ctx,
-    { customerId: sale.memberId, module: "pos", type: "PURCHASE", refId: sale.id },
+    { customerId: row?.customerId ?? m.earnId, module: "pos", type: "PURCHASE", refId: sale.id },
     { summary: parts.join(" · "), data: { pointsEarned, voucherUsed: sale.voucherUseIds.length, stampsAdded } },
   );
 }
@@ -223,11 +247,12 @@ async function paidByRights(
 
 /**
  * แต้มของบิล — คิดด้วยกฎของร้าน (`computeEarn`) แล้วลงล็อตจริง (`earnWithLot`)
- * คีย์ `pos-earn-<saleId>` = ตัวกันซ้ำ (ยิงซ้ำได้ไม่จำกัด · คืนล็อตเดิม)
+ * คีย์ `pos-earn-<saleId>` = ตัวกันซ้ำต่อ **บิล** (ไม่ใช่ต่อคน) ⇒ เคยให้ใครในสายไปแล้ว = ไม่ให้อีก แม้ปลายสายเปลี่ยน
  */
 async function earnForSale(
   ctx: { tenantId: string; memberSystemId: string; pointSystemId: string | null },
   sale: SaleForBridge,
+  m: Earner,
 ): Promise<void> {
   if (!ctx.pointSystemId) return; // สาขานี้ไม่ได้เปิดใช้ระบบแต้ม = ไม่มีอะไรให้สะสม
   const pctx = {
@@ -236,9 +261,17 @@ async function earnForSale(
     memberSystemId: ctx.memberSystemId,
     actorUserId: null,
   };
+  const idempotencyKey = `pos-earn-${sale.id}`;
+  // เขียนค่าเดิมซ้ำได้ (ไม่ใช่การบวก) — บิลโชว์แต้มที่ได้จริงหลังคิว
+  const show = (pointEarned: number) => prisma.posSale.update({ where: { id: sale.id }, data: { pointEarned } });
+  const done = await prisma.pointLedger.findUnique({ where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey } }, select: { delta: true } });
+  if (done) {
+    await show(done.delta); // ให้ไปแล้ว — ห้ามคิดใหม่ด้วยระดับ/เพดานของปลายสายวันนี้
+    return;
+  }
   const paidBy = await paidByRights(sale);
   const earn = await point.computeEarn(pctx, {
-    customerId: sale.memberId,
+    customerId: m.earnId,
     sale: {
       lines: sale.lines.map((l) => ({ itemId: l.itemId, categoryId: null, qty: l.qty, netSatang: l.lineTotalSatang })),
       netSatang: sale.grandTotalSatang,
@@ -246,18 +279,34 @@ async function earnForSale(
     },
   });
   if (earn.points <= 0) return;
-  await point.earnWithLot(pctx, {
-    customerId: sale.memberId,
-    points: earn.points,
-    refType: "PosSale",
-    refId: sale.id,
-    idempotencyKey: `pos-earn-${sale.id}`,
-    unitId: sale.unitId,
-    breakdown: earn.breakdown,
-    reason: `แต้มจากบิล ${sale.receiptNo ?? sale.id}`,
-  });
-  // เขียนค่าเดิมซ้ำได้ (ไม่ใช่การบวก) — บิลโชว์แต้มที่ได้จริงหลังคิว
-  await prisma.posSale.update({ where: { id: sale.id }, data: { pointEarned: earn.points } });
+  const expiresAt = await point.lotExpiryFor(pctx, m.earnId); // อ่านสิทธิ์ระดับผ่านอีก connection — ต้องทำก่อนเปิด tx
+  await prisma.$transaction(async (tx) => {
+    await member.lockBillMember(tx, m);
+    await point.earnWithLot(
+      pctx,
+      {
+        customerId: m.earnId,
+        points: earn.points,
+        refType: "PosSale",
+        refId: sale.id,
+        idempotencyKey,
+        unitId: sale.unitId,
+        expiresAt,
+        breakdown: earn.breakdown,
+        reason: `แต้มจากบิล ${sale.receiptNo ?? sale.id}`,
+      },
+      tx,
+    );
+  }, TX_WAIT);
+  await show(earn.points);
+}
+
+/** "ซื้อครั้งแรก" นับต่อคน — บิลนี้ถูกนับไปแล้วตอนยังเป็นบัญชีเก่า (ก่อนถูกรวม) = ไม่นับซ้ำให้ปลายสาย */
+async function firstPurchaseCounted(sale: SaleForBridge, m: Earner): Promise<boolean> {
+  const before = m.chain.filter((id) => id !== m.earnId);
+  if (before.length === 0) return false;
+  const rows = await prisma.customer.findMany({ where: { tenantId: sale.tenantId, id: { in: before } }, select: { sourceDetail: true } });
+  return rows.some((r) => payloadOf(r.sourceDetail).firstPurchaseSaleId === sale.id);
 }
 
 /**
@@ -266,6 +315,8 @@ async function earnForSale(
  * 🔴 ทำไมไม่อยู่ใน transaction ของบิล: ขั้นพวกนี้ยิงหลายโมดูล + หลาย query
  *    ถ้าอยู่ใน tx เดียวกับการรับเงิน วันหนึ่งกฎแต้มพัง = **ขายของไม่ได้ทั้งร้าน**
  *    ⇒ เงินเข้าก่อนเสมอ · ของแถมตามมาทางคิว (เสีย = แต้มมาช้า ไม่ใช่ขายไม่ได้)
+ * 🔴 สมาชิกบนบิลถูกรวม = ให้ปลายสาย · ถูกระงับ/ปิด = ไม่ให้ใคร (`member/alive.ts`) · ถูกรวมระหว่างคิววิ่ง = เดินสายใหม่แล้วทำต่อ
+ *    (ทุกขั้นกันซ้ำต่อบิล — รันซ้ำกับปลายสายใหม่ไม่ให้ของซ้ำ)
  */
 export async function onPosSalePaid(tenantId: string, saleId: string): Promise<void> {
   const sale = await loadSale(tenantId, saleId);
@@ -274,23 +325,31 @@ export async function onPosSalePaid(tenantId: string, saleId: string): Promise<v
   if (sale.status === "VOIDED") return;
   const { memberSystemId, pointSystemId } = await systemsOf(tenantId, sale.unitId);
   if (!memberSystemId) return; // สาขานี้ยังไม่ได้เปิดใช้ระบบสมาชิก
-  await assertMemberAlive(tenantId, memberSystemId, sale);
+  await member.withBillMember({ tenantId, systemId: memberSystemId }, sale.memberId, async (found) => {
+    const m = await earnerOf(sale, found);
+    if (m) await giveForSale(sale, m, { memberSystemId, pointSystemId });
+  });
+}
 
+async function giveForSale(sale: SaleForBridge, m: Earner, sys: { memberSystemId: string; pointSystemId: string | null }): Promise<void> {
+  const { tenantId } = sale;
+  const { memberSystemId, pointSystemId } = sys;
   const ctx = { tenantId, systemId: memberSystemId, actorUserId: null };
-  await recordSpendOnce(ctx, sale, "PURCHASE");
+  await recordSpendOnce(ctx, sale, { ...m, endId: m.earnId }, "PURCHASE");
   // 🔴 AUDIT M11: บิลอาจถูกยกเลิกไปแล้วระหว่างที่คิวใบนี้กำลังวิ่ง (คิว void วิ่งจบก่อนขั้นให้แต้ม)
   //    ⇒ อ่านสถานะซ้ำก่อนให้ของ · ถ้าไม่ใช่ PAID แล้ว ให้เก็บกวาดด้วยสะพาน void (ทุกขั้น idempotent)
   if (!(await saleStillPaid(tenantId, sale.id))) {
-    await onPosSaleVoided(tenantId, saleId);
+    await onPosSaleVoided(tenantId, sale.id);
     return;
   }
-  await earnForSale({ tenantId, memberSystemId, pointSystemId }, sale);
-  await stamp.autoStampFromSale({ tenantId, systemId: memberSystemId }, { saleId: sale.id });
+  await earnForSale({ tenantId, memberSystemId, pointSystemId }, sale, m);
+  await stamp.autoStampFromSale({ tenantId, systemId: memberSystemId }, { saleId: sale.id }); // เดินสายสมาชิกของบิลเอง (คิวเรียกตรงด้วย)
   // M3.7 — แถวไทม์ไลน์ของบิลได้ตัวเลขครบ (แต้ม/ตรา/voucher) หลังขั้นแต้ม+ตราเสร็จ
-  await patchPurchaseRow(ctx, sale);
-  await member.recordFirstPurchase(ctx, sale.memberId, sale.id);
+  await patchPurchaseRow(ctx, sale, m);
+  await member.assertBillMemberStill(m); // ขั้นที่เหลือไม่ถือล็อก — ถูกรวมไปแล้ว = เริ่มใหม่กับปลายสายใหม่
+  if (!(await firstPurchaseCounted(sale, m))) await member.recordFirstPurchase(ctx, m.earnId, sale.id);
   // ระดับ: ประเมินหลังยอดสะสมอัปเดตแล้วเท่านั้น (เลื่อนขึ้นทันทีถ้าเข้าเกณฑ์ · ไม่ลดระดับ)
-  await member.evaluateAndApply(ctx, sale.memberId);
+  await member.evaluateAndApply(ctx, m.earnId);
   // M3.2 — ยกยอดบิลใบนี้ให้แคมเปญที่ส่งถึงเขาภายใน 30 วัน (บิลแรกเท่านั้น)
   // 🔴 ครอบ try/catch แยก: การวัดผลการตลาดต้องไม่มีวันทำให้ "ของที่ลูกค้าควรได้จากบิล" หายไป
   //    (ถ้าโยนออกไป ผู้เรียกจะ retry ทั้งก้อน แล้วขั้นก่อนหน้าถูกทำซ้ำโดยไม่จำเป็น)
@@ -302,11 +361,11 @@ export async function onPosSalePaid(tenantId: string, saleId: string): Promise<v
   // M3.5 — แนะนำเพื่อน: บิลของเพื่อนที่ยังรอแปลง (FIRST_PURCHASE ≥ ขั้นต่ำ) → evaluateConversion → รางวัลสองฝั่ง
   //   ขั้นสุดท้ายโดยตั้งใจ (ของที่ลูกค้าได้จากบิลตัวเองต้องมาก่อน) · ไม่ใช่เพื่อนที่ถูกแนะนำ = จบใน 1 คำสั่ง
   //   พัง = โยนต่อ → ผู้เรียกเขียน WARN "สะพานสมาชิก" (บิล/บัญชีไม่กระทบ) · แถวค้าง CONVERTED จ่ายต่อในบิลถัดไป
-  await member.referralOnSalePaid(ctx, { customerId: sale.memberId, saleId: sale.id });
+  await member.referralOnSalePaid(ctx, { customerId: m.earnId, saleId: sale.id, chain: m.chain });
 
   // 🔴 AUDIT M11: บิลถูกยกเลิกระหว่างคิวนี้วิ่ง แล้วคิว void วิ่งจบไปก่อน = มันไม่เห็นแต้ม/ตราที่เราเพิ่งให้
   //    ⇒ ปิดท้ายด้วยการอ่านสถานะซ้ำ แล้วเก็บกวาดเอง (ทุกขั้นของสะพาน void idempotent — เรียกซ้ำไม่คืนของซ้ำ)
-  if (!(await saleStillPaid(tenantId, sale.id))) await onPosSaleVoided(tenantId, saleId);
+  if (!(await saleStillPaid(tenantId, sale.id))) await onPosSaleVoided(tenantId, sale.id);
 }
 
 /** บิลใบนี้ยังเป็น "ชำระแล้ว" อยู่ไหม ณ วินาทีนี้ (อ่านสด — ไม่ใช้ค่าที่อ่านไว้ตอนต้นคิว) */
@@ -333,15 +392,25 @@ export async function onPosSaleVoided(tenantId: string, saleId: string): Promise
   await member.releaseOnVoid(ctx, { saleId: sale.id, unitId: sale.unitId });
   await stamp.voidStampsForSale({ tenantId, systemId: memberSystemId }, { saleId: sale.id });
 
-  // สมาชิกอาจถูกลบไปแล้วหลังบิลถูกยกเลิก — ของที่คืนได้คืนไปข้างบนแล้ว ที่เหลือไม่มีเจ้าของ
-  const alive = await prisma.customer.findFirst({
-    where: { id: sale.memberId, tenantId, memberSystemId },
-    select: { id: true },
+  await withSaleOwner(ctx, sale, (m) => recordSpendOnce(ctx, sale, m, "VOID"));
+}
+
+/**
+ * ขาย้อนของบิล: หักยอดสะสมแล้วประเมินระดับซ้ำ — **ไม่สนสถานะ**: ของที่ให้ไว้ก่อนสมาชิกถูกระงับ/ปิด ต้องย้อนได้เสมอ
+ * ไม่พบสมาชิก (ถูกลบไปแล้วหลังบิล) = จบ — ของที่คืนได้ผู้เรียกคืนไปแล้ว ที่เหลือไม่มีเจ้าของ
+ */
+async function withSaleOwner(
+  ctx: { tenantId: string; systemId: string; actorUserId: string | null },
+  sale: SaleForBridge,
+  deduct: (m: member.BillMember & { endId: string }) => Promise<void>,
+): Promise<void> {
+  await member.withBillMember(ctx, sale.memberId, async (found) => {
+    if (!found.endId) return;
+    await deduct({ ...found, endId: found.endId });
+    // ประเมินระดับซ้ำหลังยอดสะสมลดลง (กฎ M1.9 = ไม่ลดระดับทันที · รอบทบทวนเป็นคนตัดสิน) · ระงับ/ปิดอยู่ = คิดยอดใหม่อย่างเดียว ไม่เลื่อนระดับให้
+    if (found.earnId) await member.evaluateAndApply(ctx, found.earnId);
+    else await member.evaluateMember(ctx, found.endId);
   });
-  if (!alive) return;
-  await recordSpendOnce(ctx, sale, "VOID");
-  // ประเมินระดับซ้ำหลังยอดสะสมลดลง (กฎ M1.9 = ไม่ลดระดับทันที · รอบทบทวนเป็นคนตัดสิน)
-  await member.evaluateAndApply(ctx, sale.memberId);
 }
 
 /**
@@ -383,18 +452,17 @@ export async function onPosSaleRefunded(tenantId: string, refundSaleId: string, 
     );
   }
 
-  const alive = await prisma.customer.findFirst({ where: { id: sale.memberId, tenantId, memberSystemId }, select: { id: true } });
-  if (!alive) return;
-  await prisma.$transaction(async (tx) => {
-    const purchased = await tx.memberActivity.findFirst({
-      where: { tenantId, customerId: sale.memberId, module: "pos", type: "PURCHASE", refType: "PosSale", refId: sale.id },
-      select: { id: true },
-    });
+  await withSaleOwner(ctx, sale, (m) => prisma.$transaction(async (tx) => {
+    await member.lockBillMember(tx, m);
+    const purchased = await saleRow(sale, m, "PURCHASE", tx);
     if (!purchased) return; // ยอดของบิลไม่เคยถูกบวก ⇒ ห้ามหัก
+    // ใบคืนนี้หักไปแล้วตอนแถวยังอยู่กับอีกคนในสาย (`recordOnce` ดูเฉพาะคนเดียว)
+    const before = { tenantId, customerId: { in: m.chain }, module: "pos", type: "REFUND", refId: refund.id };
+    if (await tx.memberActivity.findFirst({ where: before, select: { id: true } })) return;
     const flag = await member.recordOnce(
       ctx,
       {
-        customerId: sale.memberId,
+        customerId: m.endId,
         unitId: refund.unitId,
         module: "pos",
         type: "REFUND",
@@ -407,9 +475,8 @@ export async function onPosSaleRefunded(tenantId: string, refundSaleId: string, 
       tx,
     );
     if (!flag.created) return;
-    await member.recordSpend(tenantId, sale.memberId, -refund.grandTotalSatang, tx);
-  });
-  await member.evaluateAndApply(ctx, sale.memberId);
+    await member.recordSpend(tenantId, spentBy(sale, purchased), -refund.grandTotalSatang, tx);
+  }, TX_WAIT));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════════

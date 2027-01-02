@@ -12,7 +12,7 @@ import { PointShortError } from "@/lib/modules/point";
 import * as reward from "@/lib/modules/reward";
 import { StampShortError } from "@/lib/modules/stamp";
 import { memberActorOf } from "../actor";
-import { apiRoleOf } from "../../access";
+import { apiRoleOf, isUnitScoped } from "../../access";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { assertRedeemFor, recordedUnitOf, redeemKey, soleUnitOf } from "../app-loyalty";
 import { retrySafe } from "../http-errors";
@@ -254,12 +254,17 @@ const fulfil = defineMemberOp({
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
     // native M5a: ในแอป สาขาที่ส่งมา = ที่บันทึกว่าส่งมอบ (ระบบรางวัลหาแบบเดียวกับหน้าเว็บ) · คีย์ API = เดิม
-    const b = await loyaltyCtx(actor, actor.via === "app" ? null : (input.unitId ?? null));
+    // รอบ 16: คนยืนยันข้อเสนอที่ไม่บอกสาขา = สาขาเดียวที่เขาดูแล (เดิมตกไปสาขาแรกของร้าน) · ดูแลหลายสาขา = ให้ระบุ ไม่เดา
+    const sent = input.unitId || soleUnitOf(actor);
+    if (!sent && isUnitScoped(memberActorOf(actor))) {
+      throw nothingWritten(new ApiError(422, "validation", "คุณดูแลหลายสาขา — ระบุสาขาที่ส่งมอบก่อน", "Say which of your branches handed the item over (`unitId`).", undefined, [{ path: "unitId", message: "เลือกสาขา" }]));
+    }
+    const b = await loyaltyCtx(actor, actor.via === "app" ? null : sent);
     try {
       return jsonSafe(
         withFulfiller(actor, await reward.fulfilV2(rewardCtx(b), memberActorOf(actor), {
           redemptionId: idOf(params.id),
-          unitId: recordedUnitOf(actor, input.unitId) ?? b.systems.unitId ?? "",
+          unitId: sent ?? b.systems.unitId ?? "",
         })),
       );
     } catch (e) {

@@ -120,10 +120,11 @@ export const CAMPAIGN_STATUS_LABELS: Readonly<Record<CampaignStatus, string>> = 
   CANCELLED: "ยกเลิกแล้ว",
 });
 
-export type RecipientStatus = "PENDING" | "SENT" | "FAILED" | "SKIPPED" | "HOLDOUT";
+export type RecipientStatus = "PENDING" | "SENDING" | "SENT" | "FAILED" | "SKIPPED" | "HOLDOUT";
 
 export const RECIPIENT_STATUS_LABELS: Readonly<Record<RecipientStatus, string>> = Object.freeze({
   PENDING: "รอส่ง",
+  SENDING: "กำลังส่ง",
   SENT: "ส่งแล้ว",
   FAILED: "ส่งไม่สำเร็จ",
   SKIPPED: "ข้าม",
@@ -158,6 +159,8 @@ export type CampaignPreview = {
   remainingToday: number;
   /** จะส่งเกินโควตาของวันนี้ไหม */
   overCap: boolean;
+  /** เหตุที่สั่งส่งใบนี้จะถูกปฏิเสธ (ใบรุ่นแรกที่ยังไม่ได้บันทึกในระบบใหม่) — ไม่มี = ส่งได้ */
+  blocked?: string;
 };
 
 export type CampaignVariantStatView = {
@@ -204,12 +207,22 @@ export type CampaignListRow = {
   createdAt: Date;
 };
 
+/** กลุ่มที่จะใช้ส่งจริง (ที่แช่แข็งไว้ในใบ) · `unreadable` = ส่งไม่ได้จนกว่าจะตั้งกลุ่มใหม่ */
+export type CampaignAudience = {
+  kind: "everyone" | "definition" | "segment" | "legacy" | "unreadable";
+  definition?: unknown;
+  summary_th: string;
+};
+
 export type CampaignDto = {
   id: string;
   name: string;
   status: CampaignStatus;
+  /** มีรอบส่งถือใบอยู่ตอนนี้ (`status` ยังเป็นค่าเดิมจนส่งจบ) — ยกเลิกเพื่อหยุดคนที่เหลือได้ */
+  sending: boolean;
   segmentId: string | null;
   segmentName: string | null;
+  audience: CampaignAudience;
   channels: CampaignChannel[];
   content: CampaignContent;
   variantB: CampaignContent | null;
@@ -219,6 +232,12 @@ export type CampaignDto = {
   scheduledAt: Date | null;
   sentAt: Date | null;
   createdAt: Date;
+  updatedAt: Date;
+  /** ลายนิ้วมือของแบบ voucher ที่แนบ ณ ตอนอ่าน — ส่งกลับมาเป็น `expectedVoucherMark` ได้ · null = ไม่ได้แนบ/ไม่พบแบบ/ไม่มีสิทธิ์ดูแบบ (เฉพาะตอนเปิดดูใบเดียว) */
+  voucherMark?: string | null;
+  /** จะไม่ถูกส่งตามเวลา หรือถูกดึงกลับเป็นร่างแล้ว (คนตั้งเวลาไม่มีสิทธิ์แล้ว/ไม่รู้ว่าใคร · แบบ voucher ถูกแก้) — อังกฤษ/ไทย (เฉพาะตอนเปิดดูใบเดียว) */
+  note?: string;
+  note_th?: string;
 };
 
 export type CampaignRecipientRow = {
@@ -235,6 +254,7 @@ export type CampaignRecipientRow = {
   saleSatang: number;
 };
 
+/** ตอนแก้ (`updateCampaignV2`): ไม่มีทั้ง `segmentId`/`definition` = คงกลุ่มเดิม · ไม่มี `scheduledAt` = คงเวลาเดิม */
 export type SaveCampaignInput = {
   name: string;
   segmentId?: string | null;
