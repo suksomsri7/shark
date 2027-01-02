@@ -27,7 +27,7 @@ import { getAccess, kindAllowedByAccess } from "./access";
 import { approvalGate, planApprovalGate } from "./approval-gate";
 import { visibleSinceForUser, withinSight } from "./members";
 import { hrOpCanConfirm, isHrOpKind } from "@/lib/modules/hr/api/tools"; // HRAPI-FINAL-FIX (N5) ◂
-import { deadOriginRooms, grantRoomOrigins, isExternalRoom, liveOriginOf, type ExternalOrigin } from "../grant-room-origins"; // Leka MCP phase 2 ▸ ที่มาของข้อเสนอจากแอปที่เชื่อม OAuth (B5 · รูปเดียวกับสาขามือถือ) ◂
+import { deadOriginRooms, grantRoomOrigins, isExternalRoom, lekhaOriginOf, liveOriginOf, type ExternalOrigin } from "../grant-room-origins"; // Leka MCP phase 2 ▸ ที่มาของข้อเสนอจากแอปที่เชื่อม OAuth (B5 · รูปเดียวกับสาขามือถือ) ◂
 
 export type InboxItem = {
   tenantId: string;
@@ -347,7 +347,8 @@ async function scanItems(t: Tenancy, userId: string, kind: "proposal" | "plan" |
     const why = verdict.why;
     const canApprove = verdict.ok && !dead.has(p.conversationId); // MOBILE-CARDS ▸ ที่มาถูกเพิกถอน/หมดอายุ = executeProposal ปฏิเสธอยู่แล้ว ⇒ ไม่เสนอปุ่ม ◂
     const sum = inboxSummaryOf(p.summary);
-    const origin = originOf(p.conversationId);
+    const external = originOf(p.conversationId);
+    const origin = external ?? lekhaOriginOf(p.conversationId); // W03a ▸ ป้ายอย่างเดียว — ด่านอ่านเต็มนับเฉพาะผู้ช่วยภายนอก (ตรงกับ needsFullView) ◂
     out.push({
       tenantId: t.tenantId,
       tenantName: t.tenantName,
@@ -358,7 +359,7 @@ async function scanItems(t: Tenancy, userId: string, kind: "proposal" | "plan" |
       summary: sum.text,
       summaryTruncated: sum.truncated,
       summaryLength: sum.length,
-      requiresFullView: sum.long || (sum.masked && (!!origin || hidesDigits(p.kind))),
+      requiresFullView: sum.long || (sum.masked && (!!external || hidesDigits(p.kind))),
       ...(origin ? { origin } : {}),
       kind: p.kind,
       risk: p.risk,

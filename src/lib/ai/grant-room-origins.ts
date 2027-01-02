@@ -7,12 +7,19 @@
 //   ห้องของการเชื่อมเป็นห้องส่วนตัวของคนที่เชื่อม (u~<userId>~…) ⇒ หาเฉพาะการเชื่อมของ userId นั้น
 import { prisma } from "@/lib/core/db";
 import { grantRoomsOf } from "@/lib/oauth/grants";
+import { lekhaRoomOf } from "./conversation-owner";
 import { isKeyRoomConversation, isNonMemberConversation, originRevokedNotes, type ProposalOrigin } from "./key-room-pending";
 
 export type ExternalOrigin = { kind: "external_key" | "external_app"; label: string; name: string; /** ที่มาถูกเพิกถอน/หมดอายุแล้ว ⇒ อนุมัติไม่ได้ (ตีกลับได้) */ inactive?: true };
 
 /** ป้ายที่มาบนการ์ด (เว็บ: สตริงนี้ · แอป: ช่อง label) */
 export const grantRoomOriginLabel = (clientName: string) => `จากผู้ช่วยภายนอก · ${clientName || "แอปภายนอก"}`;
+
+/** ป้ายของห้อง Lekha AI (ใบ W03a) — ดูจากรหัสอย่างเดียว · ไม่ใช่ห้อง Lekha = undefined · ไม่ใช่ผู้ช่วยภายนอก: `isExternalRoom` ไม่นับ */
+export function lekhaOriginOf(conversationId: string): ProposalOrigin | undefined {
+  const r = lekhaRoomOf(conversationId);
+  return r ? (r.kind === "job" ? { kind: "lekha_job", label: "งานอัตโนมัติ · Lekha AI", name: "" } : { kind: "lekha", label: "Lekha AI", name: "" }) : undefined;
+}
 
 /** ที่มาของห้องของการเชื่อม OAuth ของผู้ใช้นี้ในร้านนี้ (ส่ง conversationIds = จำกัดเฉพาะห้องเหล่านั้น) · อ่านล้ม = Map ว่าง */
 export async function grantRoomOrigins(tenantId: string, userId: string, conversationIds?: readonly string[]): Promise<Map<string, ExternalOrigin>> {
@@ -32,6 +39,8 @@ export async function grantRoomOrigins(tenantId: string, userId: string, convers
  *   ห้องสองแบบไม่ซ้อนกัน (คำนำหน้ารหัสต่างกัน) จึงดูทีละแบบได้
  */
 export async function roomOriginOf(tenantId: string, userId: string, conversationId: string): Promise<ExternalOrigin | ProposalOrigin | undefined> {
+  const lekha = lekhaOriginOf(conversationId);
+  if (lekha) return lekha;
   const { keyRoomOrigins } = await import("./key-room-pending");
   const k = (await keyRoomOrigins(tenantId, [conversationId])).get(conversationId);
   if (k) return k;

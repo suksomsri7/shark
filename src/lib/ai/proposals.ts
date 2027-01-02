@@ -11,7 +11,7 @@
 import { safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { CONFIRM_AGAIN_TH, type ConfirmKind } from "./confirm-text";
-import { prisma, tenantDb } from "@/lib/core/db";
+import { prisma, tenantDb, type TenantDb } from "@/lib/core/db";
 import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { Prisma as PrismaNs, type Prisma, type SystemType, type UnitType, type PosPayType } from "@prisma/client";
 import { currentToolCallKey, parseRequestKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S1 R-Z7
@@ -43,7 +43,8 @@ import * as accountFacade from "@/lib/modules/account";
 import * as automationSvc from "@/lib/automation/service";
 import { AUTOMATION_EVENTS, eventLabel } from "@/lib/automation/labels";
 import { createSystemAutoLink, systemForUnit } from "@/lib/modules/system/service";
-import type { ConvCtx } from "./conversation-owner";
+import { lekhaRoomOf, type ConvCtx } from "./conversation-owner";
+import { createInLekhaRoom } from "./lekha-proposal"; // W03a ◂
 import { CHAT_SEND_SENDER_NAME, chatSendBodyMax, chatSendClientMessageId, chatSendSignature } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import type { DispatchOut } from "./secretary/actions"; // SEC S1.8 (type เท่านั้น — ไม่มีวงโหลด) ◂
@@ -255,24 +256,29 @@ type KanbanArchiveCardPayload = { cardId: string };
 // ── สร้างข้อเสนอ (PENDING + TTL 24 ชม.) ──
 // SEC S3a.1-S1 ▸ R-Z7: ใน tool call ที่มีกุญแจ (`tc:<messageId>:<i>` — เทิร์นห้องเลขาที่รันซ้ำได้) รหัสข้อเสนอ = hash(ร้าน · บทสนทนา · กุญแจ · kind)
 //   ⇒ รันซ้ำ = ใบเดิม (มีอยู่แล้ว/PK ชนตอนพร้อมกัน = คืนใบเดิม) · ไม่มีกุญแจ = cuid เดิมทุกไบต์ ◂
-export async function createProposal(
-  ctx: Ctx,
-  input: { conversationId: string; kind: ProposalKind; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE"; /** ทุกค่าใน `summary` เป็นบรรทัดเดียวแล้ว (ดู safeCardSummary) */ linesBuilt?: boolean },
-): Promise<{ id: string }> {
+type NewProposal = { conversationId: string; kind: ProposalKind; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE"; /** ทุกค่าใน `summary` เป็นบรรทัดเดียวแล้ว (ดู safeCardSummary) */ linesBuilt?: boolean };
+export async function createProposal(ctx: Ctx, input: NewProposal): Promise<{ id: string }> {
   const mismatch = opKindProblem(input.kind, input.payload); // H2-R2 (M5) ◂
   if (mismatch) throw new Error(mismatch);
+  // W03a ▸ ห้อง Lekha AI: เฉพาะระหว่างทำงานของห้องนั้น และผูกกับแถวงานในธุรกรรมเดียว · ห้องอื่นทางเดิม ◂
+  const lekha = lekhaRoomOf(input.conversationId);
+  return lekha ? createInLekhaRoom(ctx.tenantId, input.conversationId, lekha, (tx) => insertProposal(ctx, input, tx)) : insertProposal(ctx, input);
+}
+/** `tx` = อยู่ในธุรกรรมของผู้เรียก (ชนรหัสซ้ำ = โยนให้ผู้เรียกเริ่มใหม่ — ธุรกรรมที่ล้มอ่านต่อไม่ได้) */
+async function insertProposal(ctx: Ctx, input: NewProposal, tx?: TenantDb): Promise<{ id: string }> {
+  const db = () => tx ?? tenantDb(ctx);
   const tcKey = currentToolCallKey();
   // ACC T7.6 ▸ ชุดข้อเสนอ: หลายใบ kind เดียวกันในเครื่องมือเดียว ⇒ ใส่ลำดับในชุดเข้ากุญแจ (ไม่มีชุด = กุญแจเดิมทุกไบต์) ◂
   const bt = fenceOf(input.payload)?.batch;
   const request = parseRequestKey(tcKey); // native B2-R3 ◂
   const fixedId = request ? request.id : tcKey ? toolCallRowId("tc", [ctx.tenantId, input.conversationId, tcKey, input.kind, ...(bt ? [`${bt.id}#${bt.index}`] : [])]) : null;
   if (fixedId) {
-    const existing = await tenantDb(ctx).aiProposal.findFirst({ where: { id: fixedId }, select: { id: true } });
+    const existing = await db().aiProposal.findFirst({ where: { id: fixedId }, select: { id: true } });
     if (existing) return { id: existing.id };
   }
   if (request?.reuse) {
     // native B2-R3 (H2) ▸ ใบเนื้อเดียวกันที่ยังรอคนในห้องนี้ = ใบเดียวกัน (สองใบ = AI ทำใบหนึ่ง คนกดอีกใบ = ผลสองครั้ง) ◂
-    const [twin] = await prisma.$queryRaw<{ id: string }[]>`
+    const [twin] = await (tx ?? prisma).$queryRaw<{ id: string }[]>`
       UPDATE "AiProposal" SET "payload" = "payload" || jsonb_build_object('_request', ${request.print}::text)
        WHERE "id" = (SELECT "id" FROM "AiProposal"
                       WHERE "tenantId" = ${ctx.tenantId} AND "conversationId" = ${input.conversationId} AND "kind" = ${input.kind} AND "status" = 'PENDING' AND "expiresAt" > now()
@@ -283,7 +289,7 @@ export async function createProposal(
     if (twin) return { id: twin.id };
   }
   // tenantId ใส่ตรง ๆ ให้ตรง type (guard inject ค่าเดียวกันซ้ำ — convention repo นี้) · status = PENDING (default schema)
-  const row = await tenantDb(ctx).aiProposal.create({
+  const row = await db().aiProposal.create({
     data: {
       ...(fixedId ? { id: fixedId } : {}),
       tenantId: ctx.tenantId,
@@ -298,7 +304,7 @@ export async function createProposal(
     },
   }).catch(async (e: unknown) => {
     // R-Z7: สองรอบพร้อมกัน — ใบแรกเพิ่งเกิด (PK ชน) ⇒ คืนใบนั้น
-    if (fixedId && e instanceof PrismaNs.PrismaClientKnownRequestError && e.code === "P2002") {
+    if (!tx && fixedId && e instanceof PrismaNs.PrismaClientKnownRequestError && e.code === "P2002") {
       const again = await tenantDb(ctx).aiProposal.findFirst({ where: { id: fixedId }, select: { id: true } });
       if (again) return again;
     }

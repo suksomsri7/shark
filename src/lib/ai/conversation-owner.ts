@@ -80,6 +80,32 @@ export function newConversationId(ctx: ConvCtx): string {
   return `${own}${randomBytes(12).toString("hex")}`;
 }
 
+// ─────────────────────────────── ห้องของ Lekha AI (ใบ W03a) ───────────────────────────────
+// ชนิดห้องฝังในรหัส: `u~<userId>~lk<24 hex>` = คนสั่งเอง · `u~<userId>~lj<24 hex>` = งานอัตโนมัติของคนนั้น
+//   ไม่ชนห้องเดิม (ส่วนสุ่มเดิมเป็น hex ล้วน ไม่มี l k j) · เปลี่ยนชนิดไม่ได้ · 🔴 ห้ามสร้างแถว AiConversation/AiMessage/AiRoom ให้ห้องนี้ (ข้อความอยู่ใน LekhaAiTask ที่เดียว)
+export type LekhaRoom = { kind: "user" | "job"; userId: string };
+const LEKHA_ROOM = /^u~([^~\s]+)~l([kj])[0-9a-f]{24}$/;
+
+/** รหัสห้องใหม่ของ Lekha AI — คนในร้านเท่านั้น (ผู้สร้างไม่ชัด = throw) */
+export function newLekhaRoomId(actor: AiActor, kind: LekhaRoom["kind"]): string {
+  const own = actor?.kind === "member" ? sightOf({ tenantId: actor.tenantId, actor }).own : null;
+  const id = `${own}l${kind === "job" ? "j" : "k"}${randomBytes(12).toString("hex")}`;
+  if (!own || !lekhaRoomOf(id)) throw new Error("Lekha AI room needs a known member");
+  return id;
+}
+
+/** ห้องนี้เป็นห้อง Lekha AI ชนิดไหน ของใคร — ตรวจเต็มรูป · ผิดรูปแม้ตัวเดียว = null (เดินกติกาห้องเดิม) */
+export function lekhaRoomOf(id: string | null | undefined): LekhaRoom | null {
+  const m = typeof id === "string" ? LEKHA_ROOM.exec(id) : null;
+  return m ? { kind: m[2] === "j" ? "job" : "user", userId: m[1]! } : null;
+}
+
+/** ตัวกรองชั้นแรก (LIKE) ของใบ/แผนในห้อง Lekha (`userId` = เฉพาะของคนนี้) — แถวที่ได้ต้องผ่าน `lekhaRoomOf` ซ้ำเสมอ */
+export function lekhaRoomWhere(userId?: string) {
+  const own = userId === undefined ? MEMBER_TAG : likePrefix(`${MEMBER_TAG}${userId}${SEP}`);
+  return { OR: ["lk", "lj"].map((t) => ({ conversationId: { startsWith: own, contains: `${SEP}${t}` } })) };
+}
+
 /** ผู้ดูนี้เห็นบทสนทนารหัสนี้ไหม (ตรวจตรงตัวอักษร — ใช้ซ้ำหลัง query ทุกครั้ง) */
 export function canSeeConversationId(s: ConvSight, conversationId: string | null | undefined): boolean {
   const id = typeof conversationId === "string" ? conversationId : "";

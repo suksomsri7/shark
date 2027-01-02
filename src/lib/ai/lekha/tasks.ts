@@ -9,7 +9,9 @@ import { Prisma, type LekhaAiTask } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { isMissingTable } from "@/lib/platform/missing-table";
 import type { AiMemberActor } from "../actor";
+import { lekhaRoomOf, newLekhaRoomId } from "../conversation-owner";
 import { hasBannedWord, trainingConsentOf } from "./consent";
+import type { LekhaTaskRef } from "./run-context";
 import { FOCUS_TYPES, screenPattern, systemCode } from "./screen";
 
 export const TASK_SOURCES = ["TYPE", "SUGGEST", "DICTATION", "CAMERA", "JOB"] as const;
@@ -20,6 +22,8 @@ export const COMMAND_MAX = 4_000;
 const ANSWER_MAX = 20_000;
 const FOCUS_MAX = 20;
 const LIVE = ["QUEUED", "RUNNING", "WAITING"];
+/** ข้อเสนอต่อหนึ่งคำสั่ง */
+const PROPOSALS_MAX = 50;
 
 const db = (a: { tenantId: string }) => tenantDb({ tenantId: a.tenantId });
 const page = (n: number | undefined) => Math.min(Math.max(1, Math.floor(n ?? 30) || 30), 100);
@@ -37,21 +41,35 @@ export type StartTaskInput = {
   focus?: readonly { type: string; id: string }[];
   app?: { version?: string; platform?: string };
   fileCount?: number;
+  /** ห้องเดิมของคนนี้ (สั่งต่อ) — ไม่ส่ง = ออกห้องใหม่ · 🔴 `source: "JOB"` มาจากตัวรันงานอัตโนมัติเท่านั้น ห้ามรับจากแอป */
   roomId?: string;
   messageId?: string;
   jobId?: string;
 };
 
-/** เปิดแถวงาน — `clientMessageId` เดิมของคนเดิม = แถวเดิม (created=false) */
-export async function startTask(actor: AiMemberActor, input: StartTaskInput): Promise<{ id: string; created: boolean }> {
+const NO_ROOM = "ไม่พบห้องงานนี้ เริ่มห้องใหม่แล้วสั่งอีกครั้ง";
+/** ห้องของงานนี้: ออกใหม่ตามที่มา หรือห้องเดิมที่เป็นของคนนี้ ชนิดตรง และเคยใช้ในร้านนี้จริง — ไม่ใช่ = ปฏิเสธด้วยข้อความเดียว (ไม่บอกว่าห้องมีอยู่) */
+async function roomFor(actor: AiMemberActor, source: string, asked: unknown): Promise<string> {
+  const kind = source === "JOB" ? "job" : "user";
+  if (asked === undefined) return newLekhaRoomId(actor, kind);
+  const room = lekhaRoomOf(asked as string);
+  const used = room?.kind === kind && room.userId === actor.userId ? await db(actor).lekhaAiTask.findFirst({ where: { userId: actor.userId, roomId: asked as string }, select: { id: true } }) : null;
+  if (!used) throw new Error(NO_ROOM);
+  return asked as string;
+}
+
+/** เปิดแถวงาน — `clientMessageId` เดิมของคนเดิม = แถวและห้องเดิม (created=false) · `roomId` = รหัสห้องที่ใช้เป็น conversationId ของเครื่องมือ (null = แถวก่อนมีชนิดห้อง) */
+export async function startTask(actor: AiMemberActor, input: StartTaskInput): Promise<{ id: string; created: boolean; roomId: string | null }> {
   const command = String(input.command ?? "").trim();
   if (!command) throw new Error("พิมพ์คำสั่งก่อนส่ง");
   if (command.length > COMMAND_MAX) throw new Error(`คำสั่งยาวเกิน ${COMMAND_MAX} ตัวอักษร`);
   if (input.clientMessageId !== undefined && code(input.clientMessageId) === null) throw new Error("รหัสกันส่งซ้ำไม่ถูกต้อง");
   const key = input.clientMessageId ?? null;
-  const same = () => (key ? db(actor).lekhaAiTask.findFirst({ where: { userId: actor.userId, clientMessageId: key }, select: { id: true } }) : null);
+  const same = () => (key ? db(actor).lekhaAiTask.findFirst({ where: { userId: actor.userId, clientMessageId: key }, select: { id: true, roomId: true } }) : null);
   const had = await same();
-  if (had) return { id: had.id, created: false };
+  if (had) return { ...had, created: false };
+  const source = TASK_SOURCES.includes(input.source as never) ? input.source! : "TYPE";
+  const roomId = await roomFor(actor, source, input.roomId);
   const consent = await trainingConsentOf(actor.tenantId);
   const asked = (input.focus ?? []).slice(0, FOCUS_MAX);
   const focus = asked.flatMap((f) => (FOCUS_TYPES.has(f?.type) && code(f?.id) ? [{ type: f.type, id: f.id }] : []));
@@ -64,14 +82,14 @@ export async function startTask(actor: AiMemberActor, input: StartTaskInput): Pr
         tenantId: actor.tenantId,
         userId: actor.userId,
         clientMessageId: key,
-        source: TASK_SOURCES.includes(input.source as never) ? input.source! : "TYPE",
+        source,
         commandText: command,
         screen,
         focus,
         appVersion: code(input.app?.version, 20),
         platform: code(input.app?.platform, 10),
         fileCount: Math.max(0, Math.floor(input.fileCount ?? 0) || 0),
-        roomId: code(input.roomId),
+        roomId,
         messageId: code(input.messageId),
         jobId: code(input.jobId),
         trainingConsent: consent.granted && contextKnown,
@@ -79,10 +97,10 @@ export async function startTask(actor: AiMemberActor, input: StartTaskInput): Pr
       },
       select: { id: true },
     });
-    return { id: t.id, created: true };
+    return { id: t.id, created: true, roomId };
   } catch (e) {
     const raced = e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" ? await same() : null;
-    if (raced) return { id: raced.id, created: false };
+    if (raced) return { ...raced, created: false };
     throw e;
   }
 }
@@ -96,6 +114,27 @@ export async function markStep(actor: AiMemberActor, id: string, step: string | 
   });
   if (r.count) await db(actor).lekhaAiTask.updateMany({ where: { id, startedAt: null }, data: { startedAt: new Date() } });
   return r.count > 0;
+}
+
+/**
+ * ล็อกแถวงานที่กำลังทำ — ร้าน/คน/ห้องต้องตรง · คืนข้อเสนอที่ผูกไว้แล้ว · null = ไม่ใช่งานนี้ หรือจบ/ถูกหยุด/รอคำตอบอยู่
+ *   ถือล็อกจนจบธุรกรรม ⇒ การหยุดและการจบงานแทรกระหว่างสร้างใบกับผูกใบไม่ได้
+ */
+export async function lockRunningTaskInTx(tx: Pick<Prisma.TransactionClient, "$queryRaw">, task: LekhaTaskRef, roomId: string): Promise<string[] | null> {
+  const [t] = await tx.$queryRaw<{ proposalIds: string[] }[]>`SELECT "proposalIds" FROM "LekhaAiTask" WHERE "id" = ${task.taskId} AND "tenantId" = ${task.tenantId} AND "userId" = ${task.userId} AND "roomId" = ${roomId} AND "status" IN ('QUEUED', 'RUNNING') AND "wipedAt" IS NULL FOR UPDATE`;
+  return t ? t.proposalIds : null;
+}
+
+/** ผูกข้อเสนอกับงานในธุรกรรมของผู้สร้างใบ — ผูกซ้ำ = เท่าเดิม · false = ผูกไม่ได้ (งานไม่ตรง · ใบเป็นของห้องอื่น · เต็มเพดาน) ผู้เรียกต้องยกเลิกทั้งธุรกรรม */
+export async function linkProposalInTx(tx: Pick<Prisma.TransactionClient, "$queryRaw" | "$executeRaw">, task: LekhaTaskRef, roomId: string, proposalId: string): Promise<boolean> {
+  const ids = await lockRunningTaskInTx(tx, task, roomId);
+  if (!ids) return false;
+  if (ids.includes(proposalId)) return true;
+  if (ids.length >= PROPOSALS_MAX) return false;
+  return (await tx.$executeRaw`
+    UPDATE "LekhaAiTask" SET "proposalIds" = array_append("proposalIds", ${proposalId}), "updatedAt" = now()
+     WHERE "id" = ${task.taskId} AND "tenantId" = ${task.tenantId}
+       AND EXISTS (SELECT 1 FROM "AiProposal" p WHERE p."id" = ${proposalId} AND p."tenantId" = ${task.tenantId} AND p."conversationId" = ${roomId})`) === 1;
 }
 
 export type TaskUsage = { tier?: string; model?: string; escalateReason?: string; rounds?: number; tokensIn?: number; tokensOut?: number; cacheRead?: number; cacheWrite?: number; costMicroUsd?: number };
@@ -153,7 +192,8 @@ export async function finishTask(actor: AiMemberActor, id: string, r: TaskResult
         answerText: r.answer?.slice(0, ANSWER_MAX) ?? null,
         askOptions: r.askOptions?.length ? r.askOptions.slice(0, 20).map((x) => String(x).slice(0, 200)) : Prisma.DbNull,
         // จบหลายรอบ: ข้อเสนอรวมกัน และเคยแตะเงินแล้วถือว่าแตะเงินตลอด — รอบหลังที่ไม่บอกต้องไม่ทำให้หาย
-        proposalIds: codes([...(cur?.proposalIds ?? []), ...proposalIds]),
+        //   ใบที่ผูกไว้ตอนสร้างคงครบเสมอ (ไม่ผ่านตัวกรองรหัส) · ตัดเฉพาะส่วนที่เพิ่มใหม่
+        proposalIds: [...new Set([...(cur?.proposalIds ?? []), ...proposalIds])].slice(0, Math.max(PROPOSALS_MAX, cur?.proposalIds.length ?? 0)),
         caseId: code(r.caseId),
         systems,
         money: cur?.money === true || r.money === true,

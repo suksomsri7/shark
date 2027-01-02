@@ -1,0 +1,151 @@
+studio-run: ทาง = studio (โหลด 1.33 · หน่วยความจำว่าง 46871MB)
+studio-run: ส่งโค้ดแล้ว 13605 ไฟล์ · 5 วิ
+studio-run: ล็อกฐาน=shared
+(node:265675) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+── LAI-3.8 · ห้องเดิมทุกชนิดให้ผลเท่าก่อนแก้ ──
+  ✅ [LAI-3.8a] สร้างข้อเสนอในห้องเดิม: แถวและคำสั่ง SQL เท่าก่อนแก้ทุกตัวอักษร (13 ห้อง · อ้างอิง 39bdb787f)
+  ✅ [LAI-3.8b] กล่องรออนุมัติเท่าเดิม (90 รายการของ 3 บทบาท)
+  ✅ [LAI-3.8c] badge เท่าเดิม [10,35,16]
+  ✅ [LAI-3.8d] ใบเต็ม/แผนเต็มเท่าเดิม (234 คำตอบ)
+  ✅ [LAI-3.8e] คำตอบการกดยืนยันและสถานะใบเท่าเดิม (234 ครั้ง)
+  ✅ [LAI-3.8f] คำตอบการตีกลับเท่าเดิม (234 ครั้ง)
+  ✅ [LAI-3.8g] ตัวคุม: ตารางไม่ได้มีแต่คำตอบแบบเดียว — ทำจริง 26 · มองไม่เห็น 144 · ปฏิเสธคงค้าง 39 · ล้ม 25 · แก้หนึ่งคำตอบ = ตรวจพบ
+
+── LAI-3.1a · รหัสห้อง ──
+  ❌ [LAI-3.1a1] lk = ห้องที่คนสั่ง · lj = งานอัตโนมัติ · บอกเจ้าของห้องถูก — ได้ โยน TypeError: own.lekhaRoomOf is not a function
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:209:107)
+    at one (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:23:119)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:209:9)
+    at process.processTicksAndRej
+  ❌ [LAI-3.1a2] 🔴 รหัสผิดรูป/ห้องเดิม/ห้องคีย์/ค่าแปลก 22 แบบ = ไม่ใช่ห้อง Lekha — ได้ โยน TypeError: own.lekhaRoomOf is not a function
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:210:154)
+    at Array.filter (<anonymous>)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:210:136)
+    at one (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:23:11
+  ❌ [LAI-3.1a3] ออกรหัส: อ่านกลับตรงชนิดและคน ไม่ซ้ำ · รหัสแบบเดิม 300 ห้องไม่มีตัวไหนถูกนับเป็นห้อง Lekha — ได้ โยน TypeError: own.newLekhaRoomId is not a function
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:212:53)
+    at Function.from (<anonymous>)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:212:22)
+    at one (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:23:
+  ❌ [LAI-3.1a4] ออกรหัสให้คีย์ API · งานภายใน · คนที่รหัสมี ~ = โยน — ได้ ["ไม่มีฟังก์ชัน","ไม่มีฟังก์ชัน","ไม่มีฟังก์ชัน","ไม่มีฟังก์ชัน","ไม่มีฟังก์ชัน"]
+  ❌ [LAI-3.1a5] ตัวกรองฐานข้อมูลเลือกเฉพาะห้อง Lekha (ไม่ได้ห้องเดิม/คีย์/หน้า CRM) · ระบุคน = ของคนนั้น — ได้ โยน TypeError: own.lekhaRoomWhere is not a function
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:225:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async one (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:23:113)
+    at async <anonymous> (/root/native-runs/trees/sh
+
+── LAI-3.1b/c · ที่มา ──
+  ❌ [LAI-3.1b1] ที่มาครบ 8 แบบ · การเชื่อมที่ถูกตัดแล้วยังเป็น OAUTH — ได้ โยน TypeError: org.proposalOriginsOf is not a function
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:232:25)
+    at one (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:23:119)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:231:9)
+    at process.processTicksA
+  ❌ [LAI-3.1b2] ป้าย: Lekha AI · งานอัตโนมัติ · คีย์/แอปเชื่อมใช้ป้ายเดิม · ที่เหลือไม่มีป้าย — ได้ โยน TypeError: org.proposalOriginsOf is not a function
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:238:25)
+    at one (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:23:119)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:237:9)
+    at process.processTicksA
+  ❌ [LAI-3.1b3] ป้ายในกล่องและใบเต็ม: ห้อง Lekha มีป้าย · ไม่ถูกนับเป็นผู้ช่วยภายนอก (ห้อง รายการเฉพาะภายนอก และด่านอ่านเต็ม) — ได้ โยน TypeError: ctxm.withLekhaTask is not a function
+    at during (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:202:75)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:243:22)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async one (/root/native-runs/trees/shark-native-
+  ❌ [LAI-3.1c1] ใบเก่า/รหัสผิดรูป/ที่มาของร้านอื่น = UNKNOWN หรือชนิดจากรหัสเท่านั้น ไม่เดาเป็น Lekha · ไม่ส่งห้องมา = ว่าง — ได้ โยน TypeError: org.proposalOriginsOf is not a function
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:251:25)
+    at one (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:23:119)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:250:9)
+    at process.processTicksA
+  ❌ [LAI-3.1c2] อ่านฐานไม่ได้ = UNKNOWN ไม่โยน ไม่กลายเป็นที่มาที่มีสิทธิ์ · ห้อง Lekha ไม่ต้องถามฐานเลย — ได้ โยน TypeError: org.proposalOriginsOf is not a function
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:258:27)
+    at one (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:23:119)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:255:9)
+    at process.processTicksA
+  ✅ [LAI-3.1c3] ใบในห้องที่ไม่รู้ที่มา (ห้องเดิม · รหัสผิดรูป) ผลทุกด่านเท่าก่อนแก้ (ตารางข้อ 3.8)
+
+── LAI-3.1d · startTask กับห้อง ──
+  ❌ [LAI-3.1d1] ไม่ส่งห้อง = ออกใหม่ตามที่มา (พิมพ์/กล้อง = lk · งานอัตโนมัติ = lj) และเก็บลงแถวจริง · ส่งห้องเดิม = ใช้ต่อ — ได้ โยน TypeError: own.lekhaRoomOf is not a function
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:270:40)
+    at Array.map (<anonymous>)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:270:25)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async one (/roo
+  ❌ [LAI-3.1d2] ส่งซ้ำด้วยรหัสกันซ้ำเดิม (รวมพร้อมกัน) = งานเดิมและห้องเดิม — ได้ [{"id":"cmyeh7i6t00j9zvjmcn7hncif","created":false},{"id":"cmyeh7i6t00j9zvjmcn7hncif","created":false},{"id":"cmyeh7i6t00j9zvjmcn7hncif","created":false},{"id":"cmyeh7i6t00j9zvjmcn7hncif","created":true}]
+  ❌ [LAI-3.1d3] 🔴 ห้องของคนอื่น · ห้องของตัวเองอีกร้าน · ชนิดไม่ตรง · แต่งเองถูกรูป · ห้องเดิม · ค่าเพี้ยน = ปฏิเสธเป็นไทย ไม่เกิดแถวงาน — ได้ [["คนอื่น",null],["อีกร้าน",null],["พิมพ์ในห้องงาน",null],["งานในห้องคน",null],["แต่งเอง",null],["แต่งเองงาน",null],["ห้องเดิม",null],["ห้องเก่าแบบ r1",null],["ว่าง",null],["ตัวเลข",null],["ที่มาเพี้ยน",null]]
+
+── LAI-3.1e · สร้างใบในห้อง Lekha ได้เฉพาะในงานที่กำลังทำ ──
+  ❌ [LAI-3.1e1] 🔴 นอกงาน · บริบทคนละร้าน/คนละคน/คนละงาน · ห้องของคนอื่น = ปฏิเสธเป็นไทย ไม่เกิดใบ · ตัวคุม: งานตรง = เกิดใบ — ได้ โยน TypeError: ctxm.withLekhaTask is not a function
+    at during (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:202:75)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:299:22)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async one (/root/native-runs/trees/shark-native-
+  ❌ [LAI-3.1e2] 🔴 งานจบ/ล้ม/ถูกหยุด/รอคำตอบ/ถูกล้างข้อความ = ไม่เกิดใบ — ได้ [["จบ",null,-1],["ล้ม",null,-1],["หยุด",null,-1],["รอคำตอบ",null,-1],["ล้างข้อความ",null,-1]]
+  ❌ [LAI-3.1e3] 🔴 ร้านพัก · ร้านไม่เปิด · อ่านสถานะไม่ได้ = ไม่เกิดใบ · เปิดกลับแล้วทำได้ — ได้ โยน TypeError: ctxm.withLekhaTask is not a function
+    at during (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:202:75)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:312:11)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async one (/root/native-runs/trees/shark-native-
+  ❌ [LAI-3.1e4] บริบทไม่รั่ว: นอกงาน = ไม่มี · สองงานพร้อมกันเห็นของตัวเอง · หลังจบ/โยนแล้ว = ไม่มี · แก้ค่าจากข้างในไม่ได้ — ได้ โยน TypeError: ctxm.withLekhaTask is not a function
+    at during (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:202:75)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:316:59)
+    at Array.map (<anonymous>)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:316:
+
+── LAI-3.1f · ผูกใบกับงาน ──
+  ❌ [LAI-3.1f1] 🔴 เสนอแล้วงานล้ม/ถูกหยุดก่อนจบ = ใบยังผูกงาน · จบด้วยรายการรหัสเดิม = ไม่ซ้ำ — ได้ โยน TypeError: ctxm.withLekhaTask is not a function
+    at during (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:202:75)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:325:22)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async one (/root/native-runs/trees/shark-native-
+  ❌ [LAI-3.1f2] 🔴 รันซ้ำด้วยกุญแจเดิม (ทีละครั้งและพร้อมกัน) = ใบเดียว ผูกครั้งเดียว — ได้ โยน TypeError: ctxm.withLekhaTask is not a function
+    at during (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:202:75)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:331:84)
+    at AsyncLocalStorage.run (node:async_hooks:346:14)
+    at Object.withToolCallKey (/root/native-runs/trees/shark-native-lekha-ai-build
+  ❌ [LAI-3.1f3] ใบที่มีอยู่แล้วแต่ยังไม่ผูก (รอบก่อนค้างกลางทาง) = ผูกให้ · ใบเนื้อเดียวกันที่รออยู่ = ใบเดิมและผูก — ได้ โยน PrismaClientValidationError: 
+Invalid `P.aiProposal.create()` invocation in
+/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:338:24
+
+  335 });
+  336 await one("LAI-3.1f3", "ใบที่มีอยู่แล้วแต่ยังไม่ผูก (รอบก่อนค้างกลางทาง) = ผูกให้ · ใบเนื้อเดียวกันที่รออยู่ = ใบเดิมและผูก", async () => {
+  337   const a = await begin(S), K = `tc:${a.id}:0`, fixed = key.toolCallRowI
+  ❌ [LAI-3.1f4] 🔴 กุญแจชี้ไปที่ใบของห้องอื่น = ปฏิเสธ ไม่ผูกใบของคนอื่นเข้างานนี้ — ได้ null
+  ❌ [LAI-3.1f5] 🔴 ผูกไม่สำเร็จ = ใบไม่เกิด (ธุรกรรมเดียว) · งานถูกหยุดคั่นกลาง = ไม่มีใบลอย — ได้ โยน TypeError: ctxm.withLekhaTask is not a function
+    at during (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:202:75)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:352:25)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async one (/root/native-runs/trees/shark-native-
+  ❌ [LAI-3.1f6] หลายเครื่องมือพร้อมกันในงานเดียว = ทุกใบผูกครบ · รวมกับใบที่ผู้เรียกบอกตอนจบ · เกิน 50 ใบ = ปฏิเสธ ไม่มีใบลอย — ได้ โยน TypeError: ctxm.withLekhaTask is not a function
+    at during (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:202:75)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:359:87)
+    at Array.map (<anonymous>)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:359:
+  ❌ [LAI-3.1f7] 🔴 แผนหลายขั้นในห้อง Lekha = ปฏิเสธเป็นไทย ไม่เกิดแผน (ในและนอกงาน) · ห้องเดิมยังสร้างได้ — ได้ [null,null,null]
+  ❌ [LAI-3.1f8] ใบในห้อง Lekha เนื้อเดียวกับห้องเดิมทุกช่อง (สรุป ข้อมูล ระดับเสี่ยง สถานะ) · คำสั่งไม่ตรงชื่องานยังถูกปฏิเสธ — ได้ โยน TypeError: ctxm.withLekhaTask is not a function
+    at during (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:202:75)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:374:21)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async one (/root/native-runs/trees/shark-native-
+
+── LAI-3.1g · ครบวงจรไม่ทิ้งแถวแชทเดิม ──
+  ❌ [LAI-3.1g1] 🔴 สั่ง → เครื่องมือจริงเสนอ → จบ → ยืนยัน/ตีกลับ: ทำงานได้โดยไม่มีแถวบทสนทนา และไม่มี AiConversation/AiMessage/AiRoom/AiPlan ของห้อง Lekha เลย — ได้ โยน TypeError: ctxm.withLekhaTask is not a function
+    at during (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:202:75)
+    at <anonymous> (/root/native-runs/trees/shark-native-lekha-ai-build/scripts/qc-lekha-ai-rooms.mts:383:102)
+    at AsyncLocalStorage.run (node:async_hooks:346:14)
+    at Object.withToolCallKey (/root/native-runs/trees/shark-native-lekha-ai-buil
+  ✅ [LAI-3.1g2] ตัวคุม: ตัวนับข้างบนเห็นแถวจริง (ร้านอ้างอิงมีบทสนทนาและห้องเลขา)
+  ✅ [LAI-3.1g3] ห้อง Lekha ไม่โผล่ในรายการแชทเดิมและเปิดเป็นห้องแชทไม่ได้
+
+===== QC Lekha AI W03a ห้องและที่มา =====
+ผ่าน 10/36
+JSON_SUMMARY {"total":36,"passed":10,"findings":["LAI-3.1a1","LAI-3.1a2","LAI-3.1a3","LAI-3.1a4","LAI-3.1a5","LAI-3.1b1","LAI-3.1b2","LAI-3.1b3","LAI-3.1c1","LAI-3.1c2","LAI-3.1d1","LAI-3.1d2","LAI-3.1d3","LAI-3.1e1","LAI-3.1e2","LAI-3.1e3","LAI-3.1e4","LAI-3.1f1","LAI-3.1f2","LAI-3.1f3","LAI-3.1f4","LAI-3.1f5","LAI-3.1f6","LAI-3.1f7","LAI-3.1f8","LAI-3.1g1"]}
+studio-run: จบ · ทาง=studio โหมด=qc รหัสออก=1 · คำสั่ง=60วิ เตรียม=0วิ รวม=644วิ · หน่วยความจำสูงสุด=689MB (รวมแคชไฟล์ 766MB) · โหลด 1.30→10.71
+EXIT 1 try=1

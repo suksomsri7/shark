@@ -19,7 +19,7 @@ import { isBatchBKind, needsPin, planConfirmKindField, STALE_PLAN_NOTE, trustedP
 import type { DetailLine } from "./payload-detail";
 import { endedNoteOf, EXPIRED_NOTE, isUnknownNote, pastReason, UNKNOWN_RESULT_NOTE } from "./immediate-outcome";
 import { logOps } from "@/lib/core/ops";
-import type { ConvCtx } from "./conversation-owner";
+import { lekhaRoomOf, type ConvCtx } from "./conversation-owner";
 import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S2 R-Z34 ◂
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
@@ -93,6 +93,8 @@ export async function createPlan(
   ctx: Ctx,
   input: { conversationId: string; title: string; steps: StepInput[] },
 ): Promise<{ id: string }> {
+  // W03a (D6) ▸ ห้อง Lekha AI เสนอทีละใบเท่านั้น: แผนไม่ผูกกับแถวงานและไม่ผ่านด่านรายใบ ◂
+  if (lekhaRoomOf(input.conversationId)) throw new Error("Lekha AI เสนอหลายขั้นเป็นแผนเดียวไม่ได้ — ให้เสนอทีละรายการแล้วกดยืนยันทีละใบ");
   const steps = Array.isArray(input.steps) ? input.steps : [];
   if (steps.length === 0) throw new Error("แผนต้องมีอย่างน้อย 1 ขั้น");
   if (steps.length > MAX_STEPS) throw new Error(`แผนมีได้มากที่สุด ${MAX_STEPS} ขั้น`);
