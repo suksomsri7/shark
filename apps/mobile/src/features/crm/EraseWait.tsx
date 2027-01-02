@@ -81,7 +81,7 @@ function Rows({ scope, wide, onOpen, onClose }: { scope: Scope; wide: boolean; o
   const now = Date.now();
   return (
     <>
-      <CrmTopBar screen="erase-wait" title={t("eraseBadge")} wide={wide} onBack={onClose} />
+      <CrmTopBar screen="erase-wait" title={t("eraseListTitle")} wide={wide} onBack={onClose} />
       {view === "loading" ? (
         <View style={styles.state}><Loading testID="crm.erase-wait.loading" /></View>
       ) : view === "error" ? (

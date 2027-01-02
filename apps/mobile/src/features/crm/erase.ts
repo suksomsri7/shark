@@ -1,4 +1,4 @@
-// ลบข้อมูลส่วนบุคคลของลูกค้าแบบรอ 7 วัน — 🔴 ที่เดียวที่รู้รูปคำสั่ง/คำตอบของเซิร์ฟเวอร์ (สัญญา: D-E3E4-notes.md รวมหัวข้อ R1) + คำที่จอพูดตามสถานะ · ล้วน ไม่แตะ React
+// ลบข้อมูลส่วนบุคคลของลูกค้าแบบรอ 7 วัน — 🔴 ที่เดียวที่รู้รูปคำสั่ง/คำตอบของเซิร์ฟเวอร์ (สัญญา: D-E3E4-notes.md รวมหัวข้อ R1–R3) + คำที่จอพูดตามสถานะ · ล้วน ไม่แตะ React
 //   • วันมาจากเซิร์ฟเวอร์เท่านั้น (วันไทย YYYY-MM-DD) จอแค่จัดรูป · ปุ่มยกเลิกดู `canCancel` อย่างเดียว ห้ามซ่อนตามวันที่
 //   • เซิร์ฟเวอร์รุ่นก่อนไม่ส่งช่องเหล่านี้ = ไม่มีคีย์ ⇒ จอเหมือนเดิมทุกอย่าง
 import { dayOfIso, dayOfMs, isDay, type CalLang } from "@/src/lib/cal-date";
@@ -18,7 +18,7 @@ export type Erasure = {
   /** null = คนเปิดไม่มีสิทธิ์ลบ เซิร์ฟเวอร์ไม่บอกเรื่องสมาชิก */
   /** ตอนนี้ผูกสมาชิกอยู่ไหม (ผูกหลังขอก็นับ) */
   memberLinked: boolean | null;
-  /** คำตัดสินตอนขอ ไม่เปลี่ยนอีก */
+  /** คำขอนี้ลบสมาชิกด้วย และสมาชิกคนนั้นยังผูกอยู่ */
   memberWillErase: boolean | null;
   /** ส่วนของสมาชิกต้องผ่านการอนุมัติของร้านก่อน (ไม่มา = false) */
   memberNeedsApproval: boolean;
@@ -99,18 +99,20 @@ export const reasonOk = (x: string): boolean => x.trim().length >= REASON_MIN &&
 export const askReady = (x: { reason: string; agreed: boolean; known: boolean; busy: boolean }): boolean => reasonOk(x.reason) && x.agreed && x.known && !x.busy;
 /** กล่องเรื่องสมาชิกในแผ่นขอลบ · null = ลูกค้าไม่ใช่สมาชิก */
 export const memberNote = (p: Omit<ErasePreview, "cancelUntil" | "eraseOn">): CrmKey | null => (!p.memberLinked ? null : !p.memberWillErase ? "eraseMemberNot" : p.memberNeedsApproval ? "eraseMemberAsk" : "eraseMemberToo");
+/** ลบสมาชิกด้วย = ลูกค้าที่ผูกสมาชิกคนเดียวกันในระบบอื่นถูกลบตาม ต้องบอกทั้งก่อนขอและระหว่างรอ */
+export const reaches = (p: Pick<Erasure, "memberLinked" | "memberWillErase">): boolean => p.memberLinked === true && p.memberWillErase === true;
 /** คำขอเดิมไม่ลบสมาชิก แต่คนนี้เคยเห็นว่าถ้าขอเองจะลบด้วย ⇒ ต้องบอกทางแก้ (ยกเลิกแล้วขอใหม่) */
 export const askAgain = (e: Erasure | null | undefined, couldMember: boolean): boolean => !!e && couldMember && e.canCancel && e.memberLinked === true && e.memberWillErase === false;
 
-export type EraseBanner = { title: string; sub: string; member: string | null; cancel: boolean };
+export type EraseBanner = { title: string; sub: string; member: string | null; /** ผลถึงระบบอื่นของร้าน */ reach: string | null; cancel: boolean };
 /** แถบแดงบนจอลูกค้า · `today` ใช้เลือกคำเท่านั้น (พ้นวันที่ยกเลิกได้ถึงแล้ว ห้ามเขียนว่า "ยกเลิกได้ถึง …") */
 export function bannerOf(e: Erasure, now: number, lang: CalLang, again = false): EraseBanner {
   const t = (k: CrmKey, d?: string | null) => crmTranslate(lang, k, d ? { day: dayText(d, now, lang) } : undefined);
   const me = e.canCancel;
   const still = t(me ? "eraseStill" : "eraseStillBoss");
-  // ลบด้วยโดยไม่มีเงื่อนไข = ไม่พูด (แผ่นขอลบบอกแล้ว) · ไม่ลบ/ต้องอนุมัติก่อน = บอก · ห้ามบอกว่าเพราะไม่มีสิทธิ์ (อาจผูกสมาชิกหลังขอ)
-  const member = !e.memberLinked ? null : e.memberWillErase === false ? t(again ? "eraseAgain" : "eraseMemberKept") : e.memberNeedsApproval ? t("eraseMemberAsk") : null;
-  const say = (title: string, sub: string): EraseBanner => ({ title, sub, cancel: me, member });
+  // ห้ามบอกว่าเพราะไม่มีสิทธิ์ (อาจผูกสมาชิกหลังขอ)
+  const member = !e.memberLinked ? null : e.memberWillErase === false ? t(again ? "eraseAgain" : "eraseMemberKept") : e.state === "FAILED" || !e.memberWillErase ? null : t(e.memberNeedsApproval ? "eraseMemberAsk" : "eraseMemberToo"); // ล้มแล้ว = ไม่สัญญาว่าจะลบสมาชิก
+  const say = (title: string, sub: string): EraseBanner => ({ title, sub, cancel: me, member, reach: e.state !== "FAILED" && reaches(e) ? t("eraseReach") : null });
   // ล้มแล้วระบบไม่ลองเองอีก ⇒ ห้ามพูดถึงวันลบ · ทางต่อเดียวคือยกเลิกแล้วขอใหม่
   if (e.state === "FAILED") return say(t("eraseFailed"), t(me ? "eraseFailedSub" : "eraseFailedBoss"));
   if (e.state === "ERASING") return say(t("eraseNow"), t(me ? "eraseNowSub" : "eraseNowBoss"));

@@ -1,8 +1,11 @@
+// 🔴 ไม่ลบสมาชิก = ลบเฉพาะ "ในระบบนี้" · ลบสมาชิกด้วย = ลูกค้าที่ผูกสมาชิกคนนี้ในระบบอื่นถูกลบตามทันที (eraseReach) ⇒ ห้ามเขียนว่าระบบอื่นไม่ถูกแตะ และห้ามเขียนว่าลบทุกระบบ (R3)
 // ข้อความของการลบข้อมูลส่วนบุคคลแบบรอ 7 วัน (D-E5 · ร่าง mockups/d-erase) — th/en · ผสมเข้า strings.ts
 export const th5 = {
   eraseMenu: "ลบข้อมูลส่วนบุคคล",
   // ── แผ่นขอลบ ──
-  eraseLead: "ชื่อ เบอร์ อีเมล และโน้ตของลูกค้าคนนี้จะถูกลบถาวร กู้คืนไม่ได้ ระหว่างรอ ระบบจะหยุดส่งข่าวสารถึงลูกค้าคนนี้",
+  eraseLead: "ชื่อ เบอร์ อีเมล และโน้ตของลูกค้าคนนี้ในระบบนี้จะถูกลบถาวร กู้คืนไม่ได้ ระหว่างรอ ระบบจะหยุดส่งข่าวสารถึงลูกค้าคนนี้",
+  eraseLeadMember: "ชื่อ เบอร์ อีเมล และโน้ตของลูกค้าคนนี้จะถูกลบถาวร กู้คืนไม่ได้ ระหว่างรอ ระบบจะหยุดส่งข่าวสารถึงลูกค้าคนนี้",
+  eraseReach: "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
   eraseSheetOn: "จะลบเช้ามืดวันที่ {day}",
   eraseMemberToo: "ข้อมูลสมาชิกจะถูกลบด้วย",
   eraseMemberNot: "ข้อมูลสมาชิกจะไม่ถูกลบ ต้องให้เจ้าของร้านลบในระบบสมาชิก",
@@ -50,6 +53,7 @@ export const th5 = {
   lateEraseCancel: "ยกเลิกการลบ “{title}” แล้ว",
   // ── รายการ ──
   eraseBadge: "รอลบ",
+  eraseListTitle: "รอลบ",
   eraseListSub: "ลูกค้าที่ขอลบข้อมูลไว้ ครบกำหนดแล้วระบบลบให้เอง",
   eraseListNone: "ไม่มีลูกค้าที่รอลบ",
   eraseListNoneSub: "เมื่อขอลบข้อมูลของลูกค้า รายชื่อจะมาอยู่ที่นี่จนกว่าจะลบเสร็จ",
@@ -65,11 +69,13 @@ export const th5 = {
   erasedName: "ลูกค้าที่ลบข้อมูลแล้ว",
   erasedChip: "ลบข้อมูลแล้ว",
   erasedOn: "ลบข้อมูลส่วนบุคคลเมื่อวันที่ {day}",
-  erasedSub: "ชื่อ เบอร์ อีเมล และโน้ตถูกลบถาวร ดู แก้ไข หรือโทรไม่ได้แล้ว",
+  erasedSub: "ชื่อ เบอร์ อีเมล และโน้ตในระบบนี้ถูกลบถาวร ดู แก้ไข หรือโทรไม่ได้แล้ว",
 };
 export const en5: Record<keyof typeof th5, string> = {
   eraseMenu: "Erase personal data",
-  eraseLead: "This customer's name, phone, email and notes will be erased for good and can't be restored. While waiting, the app stops sending them messages.",
+  eraseLead: "This customer's name, phone, email and notes in this system will be erased for good and can't be restored. While waiting, the app stops sending them messages.",
+  eraseLeadMember: "This customer's name, phone, email and notes will be erased for good and can't be restored. While waiting, the app stops sending them messages.",
+  eraseReach: "Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait.",
   eraseSheetOn: "Will be erased early on {day}",
   eraseMemberToo: "Their member data will be erased too",
   eraseMemberNot: "Their member data will not be erased. The shop owner has to erase it in the member system.",
@@ -113,7 +119,8 @@ export const en5: Record<keyof typeof th5, string> = {
   eraseTooLate: "The data was already erased, so it can't be cancelled",
   lateErase: "Erasure of “{title}” was requested",
   lateEraseCancel: "Erasure of “{title}” was cancelled",
-  eraseBadge: "Erasing soon",
+  eraseBadge: "To erase",
+  eraseListTitle: "Waiting to be erased",
   eraseListSub: "Customers with an erasure request. The data is erased automatically when the time is up.",
   eraseListNone: "No customers are waiting to be erased",
   eraseListNoneSub: "When you request an erasure, the customer shows up here until it is done.",
@@ -128,5 +135,5 @@ export const en5: Record<keyof typeof th5, string> = {
   erasedName: "Erased customer",
   erasedChip: "Data erased",
   erasedOn: "Personal data erased on {day}",
-  erasedSub: "The name, phone, email and notes were erased for good. They can no longer be viewed, edited or called.",
+  erasedSub: "The name, phone, email and notes in this system were erased for good. They can no longer be viewed, edited or called.",
 };

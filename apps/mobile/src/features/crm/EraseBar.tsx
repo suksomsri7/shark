@@ -22,6 +22,7 @@ export function EraseBar({ e, again, onCancel }: { e: Erasure; /** คำขอ�
           <Text testID="crm.contact.erase.title" accessibilityRole="header" style={[styles.head, { color: a.ink }]}>{b.title}</Text>
           <Text testID="crm.contact.erase.sub" style={[cardStyles.s, { color: a.ink }]}>{b.sub}</Text>
           {b.member ? <Text testID="crm.contact.erase.member" style={[cardStyles.s, styles.member, { color: a.ink }]}>{b.member}</Text> : null}
+          {b.reach ? <Text testID="crm.contact.erase.reach" style={[cardStyles.s, styles.member, { color: a.ink }]}>{b.reach}</Text> : null}
         </View>
       </View>
       {/* แสดงเมื่อเซิร์ฟเวอร์บอกว่ายกเลิกได้เท่านั้น ไม่ดูวันที่ (op contacts.privacy.eraseCancel) */}

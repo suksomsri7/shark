@@ -88,7 +88,7 @@ export function WebMenuSheet({ open, title, systemId, onClose }: { open: boolean
         {title}
       </Text>
       {/* op contacts.privacy.eraseList · มาทีหลังได้: อยู่แถวบนสุด แผ่นชิดล่างจอ แถวอื่นจึงไม่เลื่อนหนีนิ้ว */}
-      {here && waiting ? <MenuRow first testID="crm.menu.erase-wait" label={t("eraseBadge")} value={waiting} onPress={() => setListing(true)} /> : null}
+      {here && waiting ? <MenuRow first testID="crm.menu.erase-wait" label={t("eraseListTitle")} value={waiting} onPress={() => setListing(true)} /> : null}
       {/* ไม่เรียก op — เปิดหน้าของระบบใน WebView */}
       <Row systemId={systemId} onClose={onClose} />
       {systemId ? WEB_PAGES.map((p) => <Row key={p.key} systemId={systemId} sub={p.sub} label={t(p.label)} testID={`crm.menu.web.${p.key}`} onClose={onClose} />) : null}

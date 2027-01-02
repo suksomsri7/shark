@@ -8,7 +8,7 @@ import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { useTheme } from "@/src/theme/index";
 import { say } from "./bus";
-import { askReady, memberNote, REASON_MAX, reasonOk, type ErasePreview } from "./erase";
+import { askReady, memberNote, reaches, REASON_MAX, reasonOk, type ErasePreview } from "./erase";
 import { alarm, dayText } from "./format";
 import { Box, CheckRow, ErrorText, FadeList, FieldLabel, FreshNote, SheetTitle } from "./sheetKit";
 import { useCrmT, type CrmKey } from "./strings";
@@ -58,7 +58,7 @@ export function AskEraseSheet({ ctl, p }: Props) {
         <SheetTitle title={t("eraseMenu")} />
         {/* จอเตี้ย/ตัวอักษรใหญ่/แป้นพิมพ์ขึ้น: เนื้อเลื่อนได้ ปุ่มอยู่ในจอเสมอ */}
         <FadeList testID="crm.contact.erase.form">
-          <Text style={[styles.lead, { color: c.textDim }]}>{t("eraseLead")}</Text>
+          <Text style={[styles.lead, { color: c.textDim }]}>{t(reaches(v) ? "eraseLeadMember" : "eraseLead")}</Text>
           <View testID="crm.contact.erase.dates" style={[styles.box, { backgroundColor: a.bg, borderColor: a.line }]}>
             <Icon name="calendar" size={22} color={a.ink} />
             <View style={styles.fill}>
@@ -66,7 +66,7 @@ export function AskEraseSheet({ ctl, p }: Props) {
               <Text style={[styles.small, { color: a.ink }]}>{t("eraseUntil", { day: dayText(v.cancelUntil, now, lang) })}</Text>
             </View>
           </View>
-          {member ? <Note testID="crm.contact.erase.member-note" icon={member === "eraseMemberNot" ? "shield" : "user"} text={t(member)} /> : null}
+          {member ? <Note testID="crm.contact.erase.member-note" icon={member === "eraseMemberNot" ? "shield" : "user"} text={t(member)} more={reaches(v) ? t("eraseReach") : undefined} /> : null}
           <FieldLabel text={t("eraseReason")} />
           <Box testID="crm.contact.erase.reason" label={`${t("eraseReason")} ${t("eraseReasonHint")}`} placeholder={t("eraseReasonEg")} value={reason} onChangeText={setReason} editable={!s.busy} multiline maxLength={REASON_MAX} />
           <Hint reason={reason} testID="crm.contact.erase.hint" />
@@ -127,12 +127,15 @@ function Hint({ reason, testID }: { reason: string; testID: string }) {
   const t = useCrmT();
   return <Text testID={testID} style={[styles.small, styles.hint, { color: c.textDim }]}>{t(reason.trim() && !reasonOk(reason) ? "eraseReasonShort" : "eraseReasonHint")}</Text>;
 }
-function Note({ icon, text, testID }: { icon: IconName; text: string; testID: string }) {
+function Note({ icon, text, more, testID }: { icon: IconName; text: string; more?: string; testID: string }) {
   const { c } = useTheme();
   return (
     <View testID={testID} style={[styles.box, styles.note, { backgroundColor: c.box, borderColor: c.box }]}>
       <Icon name={icon} size={22} color={c.textDim} />
-      <Text style={[styles.noteT, { color: c.text }]}>{text}</Text>
+      <View style={styles.fill}>
+        <Text style={[styles.noteT, { color: c.text }]}>{text}</Text>
+        {more ? <Text testID={`${testID}.more`} style={[styles.small, styles.more, { color: c.textDim }]}>{more}</Text> : null}
+      </View>
     </View>
   );
 }
@@ -143,7 +146,8 @@ const styles = StyleSheet.create({
   lead: { fontSize: 16, lineHeight: 23, paddingBottom: 12 },
   box: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 16, paddingVertical: 12, paddingHorizontal: 14 },
   note: { alignItems: "flex-start", marginTop: 10 },
-  noteT: { flex: 1, fontSize: 16, lineHeight: 23 },
+  more: { paddingTop: 4 },
+  noteT: { fontSize: 16, lineHeight: 23 },
   head: { fontSize: 16, lineHeight: 23, fontWeight: "700" },
   small: { fontSize: 14, lineHeight: 20 },
   hint: { paddingTop: 6, paddingHorizontal: 4 },
