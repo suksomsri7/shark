@@ -28,7 +28,7 @@ import * as point from "@/lib/modules/point";
 import { withoutStaffContact } from "./activity-staff";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { ERASED_NAME, erasedPerson, goneWhileWaiting, holdConsentChain, holdMergedCodes, isErased, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
+import { ERASED_NAME, ERASED_PARTY, erasedPerson, goneWhileWaiting, holdConsentChain, holdMergedCodes, isErased, NOT_ERASED, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
 import { lockMemberSettings } from "./settings-lock";
@@ -1492,7 +1492,7 @@ export async function eraseMember(
     if (goneParties.length) {
       await tx.party.updateMany({
         where: { id: { in: goneParties }, tenantId: ctx.tenantId },
-        data: { name: ERASED_NAME, phone: null, email: null },
+        data: ERASED_PARTY,
       });
     }
     for (const r of people) {
@@ -1683,6 +1683,7 @@ const SYSTEM_ACTOR: MemberActor = { userId: "", role: "OWNER", unitAccess: ["*"]
  * 🔴 ไม่ลบเอง: ทุกการลบต้องผ่านสายอนุมัติเหมือนที่คนกดขอ (ร้านที่ไม่ตั้งนโยบายอนุมัติ = ลบทันที
  *    ซึ่งเป็นการตัดสินใจของเจ้าของร้านเอง ไม่ใช่ของ cron)
  * 🔴 idempotent: ข้ามคนที่มีคำขอลบค้าง/เสร็จแล้ว ⇒ รันซ้ำวันเดียวกันได้คำตอบ 0
+ * บัญชีที่ปิดไว้เฉย ๆ (CLOSED) ยังมีข้อมูลจริงอยู่ ⇒ นับด้วย · รหัสเก่าที่ถูกรวมไม่ขอแยก: ล้างพร้อมคนที่เก็บไว้ (`holdMergedCodes`)
  */
 export async function sweepAutoErase(ctx?: MemberCtx, now: Date = new Date()): Promise<{ created: number }> {
   const systems = await prisma.appSystem.findMany({
@@ -1706,15 +1707,21 @@ export async function sweepAutoErase(ctx?: MemberCtx, now: Date = new Date()): P
         where: {
           tenantId: sys.tenantId,
           memberSystemId: sys.id,
-          status: { notIn: ["CLOSED", "MERGED"] },
+          status: { not: "MERGED" },
+          AND: [NOT_ERASED],
           lastActivityAt: { lt: cutoff },
           ...(already.length ? { id: { notIn: [...new Set(already.map((r) => r.customerId))] } } : {}),
         },
-        select: { id: true },
+        select: { id: true, status: true, mergedIntoId: true },
         take: 200,
       });
       for (const cust of stale) {
         try {
+          if (cust.status === "CLOSED" && cust.mergedIntoId) {
+            // รหัสเก่าที่ถูกปิดทีหลัง — คนที่เก็บไว้อาจยังใช้งานอยู่ · เขาลบข้อมูลไปแล้ว = ไม่มีใครล้างรหัสนี้ให้อีก จึงขอแยก
+            const keeper = await prisma.customer.findFirst({ where: { id: cust.mergedIntoId, tenantId: sys.tenantId, memberSystemId: sys.id }, select: { name: true, status: true } });
+            if (keeper && !isErased(keeper)) continue;
+          }
           await requestErase(sysCtx, SYSTEM_ACTOR, cust.id, "API");
           created += 1;
         } catch {

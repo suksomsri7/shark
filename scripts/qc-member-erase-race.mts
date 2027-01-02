@@ -196,8 +196,7 @@ try {
     await PV.eraseMember(ctx, b);
     const wiped = await P.party.findUnique({ where: { id: shared } });
     chk("2.3", "ตัวตนกลางที่ลูกค้าอีกคนใช้อยู่ → ไม่ถูกล้าง · ลบคนสุดท้าย = ล้างชื่อและเบอร์", kept.name === "ใช้ร่วม" && kept.phone === phone && wiped.name === ERASED && wiped.phone === null, "คงอยู่ แล้วล้าง", { kept: [kept.name, kept.phone], wiped: [wiped.name, wiped.phone] });
-    // ── พฤติกรรมวันนี้ที่รู้ว่าผิด รอใบถัดไป (F1: การลบยังไม่ล้าง phoneNorm/taxId/address) — แดง = พฤติกรรมเปลี่ยนแล้ว ให้กลับด้านข้อนี้ ──
-    chk("2.4", "[บั๊กที่รู้แล้ว] ล้างตัวตนกลางแล้ว เบอร์รูปแบบค้นหา (phoneNorm) ยังค้าง", wiped.phoneNorm === PT.normalizePartyPhone(phone), "ยังค้าง", wiped.phoneNorm, "MINOR");
+    chk("2.4", "ล้างตัวตนกลางแล้ว เบอร์รูปแบบค้นหา (phoneNorm) ต้องไม่ค้าง", wiped.phoneNorm === null, "null", wiped.phoneNorm);
 
     const c = await person({});
     const tp = tel();

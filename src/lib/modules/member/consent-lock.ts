@@ -24,6 +24,8 @@ export const LEGACY_CONSENT_CHANNELS: readonly string[] = ["LINE", "EMAIL", "SMS
 
 /** ชื่อบนแถวลูกค้าที่ลบข้อมูลส่วนบุคคลแล้ว (คู่กับสถานะ CLOSED · รหัสเก่าที่ถูกล้างตามคนที่เก็บไว้ = MERGED) */
 export const ERASED_NAME = ERASED_MEMBER_NAME; // ค่าจริงอยู่ของกลาง — ตัวนับผู้ถือ Party ใช้แยกแถวที่ลบแล้ว
+/** ค่าที่เขียนทับตัวตนกลาง (Party) ที่ไม่มีผู้ถือเหลือ — `phoneNorm`/`taxId` เป็นกุญแจจับคู่ ค้างไว้ = คนใหม่ที่ใช้เบอร์เดิมถูกผูกเข้าตัวที่ลบแล้ว (ชุดเดียวกับ `crm/privacy.ts`) */
+export const ERASED_PARTY = { name: ERASED_NAME, phone: null, phoneNorm: null, email: null, taxId: null, address: null } satisfies Prisma.PartyUpdateManyMutationInput;
 const ERASED_STATUSES = ["CLOSED", "MERGED"] satisfies MemberStatus[];
 type LiveMark = Pick<Customer, "name" | "status">;
 export const isErased = (c: LiveMark): boolean => c.name === ERASED_NAME && ERASED_STATUSES.some((s) => s === c.status);
