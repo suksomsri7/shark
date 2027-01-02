@@ -99,12 +99,12 @@ const sheet = (name, w, want, o = {}) => scene(name, { w, ...o }, async (h) => {
 const wait = (name, w, want, o = {}) => scene(name, { w, ...o }, async (h) => {
   await h.wait(B); await h.shot(); const v = await bar(h); await neat(h, B, "แถบแดง");
   h.ck(`แถบ: ${want.title}`, v.title === want.title && v.sub === want.sub && (want.member ? want.member.test(v.member ?? "") : v.member === null) && v.cancel === (want.cancel ?? true), v);
-  h.ck(want.reach ? "บอกว่าระบบอื่นของร้านถูกลบตามทันที" : "ไม่พูดถึงระบบอื่น", want.reach ? /^เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าคนนั้นในระบบอื่นของร้านจะถูกลบตามทันที$|^Once a member is erased, their data in the shop's other systems is erased right away\.$/.test(v.reach ?? "") : v.reach === null, v.reach);
+  h.ck(want.reach ? "บอกว่าระบบอื่นของร้านถูกลบตามทันที" : "ไม่พูดถึงระบบอื่น", want.reach ? /^เมื่อสมาชิกถูกลบ ลูกค้าที่ผูกกับสมาชิกคนนั้นในระบบอื่นของร้านจะถูกลบตามทันที$|^Once a member is erased, customers linked to them in the shop's other systems are erased right away\.$/.test(v.reach ?? "") : v.reach === null, v.reach);
   if (o.size === N) { const k = await h.page.evaluate((s) => document.querySelector(`[data-testid="${s}"]`).getBoundingClientRect().height / innerHeight, B); h.ck("จอ 360: แถบไม่เกิน 45% ของจอ", k <= 0.45, `${(k * 100).toFixed(1)}%`); }
   h.ck("จดโน้ต/โทร และเมนู ⋯ ยังอยู่", (await h.has("crm.contact.note")) && (await h.has("crm.contact.call")) && (await h.has("crm.contact.menu")));
   if (v.cancel) { const s = await h.seen(`${B}.cancel`); h.ck("ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน", s?.clear, s); }
 });
-const ON = { title: "จะถูกลบเช้ามืดวันที่ 9 ม.ค.", sub: "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค." }, ON_EN = { title: "Will be erased early on 9 Jan", sub: "You can cancel until the end of 8 Jan" };
+const ON = { title: "จะถูกลบเช้ามืดวันที่ 9 ม.ค.", sub: "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค." }, ON_EN = { title: "Will be erased early on 9 Jan", sub: "Cancel by the end of 8 Jan" };
 const FAIL = { title: "ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว", sub: "ระบบจะไม่ลองเองอีก ให้ยกเลิกแล้วขอใหม่" }, FAIL_EN = { title: "Could not erase. Our team has been told.", sub: "It will not be tried again. Cancel this request, then ask again." };
 const one = (o) => ({ req: { c1: REQ(o) } });
 const TOO = { memberLinked: true, memberWillErase: true }, KEPT = { memberLinked: true }, ASKS = { memberLinked: true, memberWillErase: true, memberEraseNeedsApproval: true };

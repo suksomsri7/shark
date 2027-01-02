@@ -2143,7 +2143,7 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   const e = (o = {}) => E.erasureOf({ ...ROW, ...o });
   const both = (x, now = NOW, again) => ["th", "en"].map((l) => { const b = E.bannerOf(x, now, l, again); return [b.title, b.sub, b.member, b.cancel]; });
   // ── สถานะ → แถบ ──
-  assert.deepEqual(both(e()), [["จะถูกลบเช้ามืดวันที่ 9 ม.ค.", "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.", null, true], ["Will be erased early on 9 Jan", "You can cancel until the end of 8 Jan", null, true]]);
+  assert.deepEqual(both(e()), [["จะถูกลบเช้ามืดวันที่ 9 ม.ค.", "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.", null, true], ["Will be erased early on 9 Jan", "Cancel by the end of 8 Jan", null, true]]);
   assert.deepEqual(both(e({ state: "FAILED" })), [["ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว", "ระบบจะไม่ลองเองอีก ให้ยกเลิกแล้วขอใหม่", null, true], ["Could not erase. Our team has been told.", "It will not be tried again. Cancel this request, then ask again.", null, true]]);
   for (const overdue of [true, false]) for (const canCancel of [true, false]) for (const l of ["th", "en"]) { const x = E.bannerOf(e({ state: "FAILED", overdue, canCancel }), NOW, l); assert.ok(!/\d/.test(x.title + x.sub) && !/ลองอีกครั้ง/.test(x.title + x.sub), "ล้มแล้ว: ไม่มีวันเป็นสัญญา"); } assert.match(E.bannerOf(e({ state: "FAILED", canCancel: false }), NOW, "th").sub, /ผู้จัดการ/);
   assert.deepEqual(both(e({ state: "ERASING" }))[0], ["กำลังลบข้อมูล", "ยังกดยกเลิกได้ แต่อาจไม่ทัน", null, true]);
@@ -2224,7 +2224,7 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   ok("E5-7 the bar limits itself to members linked at the request; a lost answer is not someone else's request; waits long enough; English says what to do");
 
   // ── R2 ──
-  assert.ok(!/\d|นาที|minute/.test(tr("th")("eraseSlow") + tr("en")("eraseSlow")), "รอนาน: ไม่สัญญาเวลา"); assert.match(tr("en")("eraseBarReach"), /^Once a member is erased, their data in the shop's other systems is erased right away\.$/);
+  assert.ok(!/\d|นาที|minute/.test(tr("th")("eraseSlow") + tr("en")("eraseSlow")), "รอนาน: ไม่สัญญาเวลา"); assert.match(tr("en")("eraseBarReach"), /^Once a member is erased, customers linked to them in the shop's other systems are erased right away\.$/);
   uses("EraseSheets.tsx", 'lateOk: () => t(!had.current || foundText(had.current, ctl.who, lost.current) === "eraseAsked" ? "lateErase" : "lateEraseAlready"'); for (const l of ["th", "en"]) assert.ok(!/^ขอลบข้อมูล|was requested/.test(tr(l)("lateEraseAlready", { title: "x" })));
   { // ออกจากจอระหว่างรอ แล้วเปิดคนเดิมใหม่: จอใหม่ต้องได้สถานะหลังคำสั่งจบ · จอที่ส่ง คนอื่น ร้านอื่น และจอที่ปิดแล้ว ไม่ถูกถามซ้ำ
     const ES = m.entityStore, sv = { waiting: true }; let end;
@@ -2249,7 +2249,7 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   for (const f of ["EraseBar.tsx", "EraseSheets.tsx", "EraseWait.tsx", "erase.ts"]) assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(/i.test(src(f)) && !/\bAlert\b/.test(src(f)), f);
   uses("../../../app/(app)/crm/n/customers.tsx", "<PersonChip p={p} />"); uses("cards.tsx", "if (p.awaitingErase) return", 't("archivedChip")} tone="red"', "t(`leadS_${p.lead}`)");
   // ลบสมาชิกด้วย = ต้องบอกว่าถึงระบบอื่นของร้าน · ไม่ลบ = "ในระบบนี้" และไม่อ้างถึงระบบอื่น (R3)
-  for (const memberEraseNeedsApproval of [true, false]) for (const state of ["WAITING", "ERASING"]) { const x = E.bannerOf(e({ state, memberLinked: true, memberWillErase: true, memberEraseNeedsApproval }), NOW, "th"); assert.equal(x.reach, "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าคนนั้นในระบบอื่นของร้านจะถูกลบตามทันที"); }
+  for (const memberEraseNeedsApproval of [true, false]) for (const state of ["WAITING", "ERASING"]) { const x = E.bannerOf(e({ state, memberLinked: true, memberWillErase: true, memberEraseNeedsApproval }), NOW, "th"); assert.equal(x.reach, "เมื่อสมาชิกถูกลบ ลูกค้าที่ผูกกับสมาชิกคนนั้นในระบบอื่นของร้านจะถูกลบตามทันที"); }
   for (const o of [{}, { memberLinked: true, memberWillErase: false }, { memberLinked: false, memberWillErase: true }, { memberLinked: null, memberWillErase: null }]) { const x = E.bannerOf(e(o), NOW, "th"); assert.equal(x.reach, null); assert.ok(!/ระบบอื่น|ทุกระบบ/.test(`${x.title}${x.sub}${x.member ?? ""}`)); }
   { const x = E.bannerOf(e({ state: "FAILED", memberLinked: true, memberWillErase: true }), NOW, "th"); assert.deepEqual([x.member, x.reach], [null, null], "ล้มแล้วไม่สัญญาเรื่องสมาชิก"); }
   assert.deepEqual([[true, true], [true, false], [false, true], [null, null]].map(([memberLinked, memberWillErase]) => E.reaches({ memberLinked, memberWillErase })), [true, false, false, false]); assert.match(tr("en")("eraseReach"), /other systems are erased right away, with no extra wait/); assert.ok(!/ในระบบนี้/.test(tr("th")("eraseLeadMember")) && !/this system/.test(tr("en")("eraseLeadMember"))); uses("EraseSheets.tsx", 't(reaches(v) ? "eraseLeadMember" : "eraseLead")');

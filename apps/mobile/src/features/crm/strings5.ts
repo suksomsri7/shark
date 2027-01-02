@@ -45,7 +45,7 @@ export const th5 = {
   // เฉพาะแถบ (R4): คำขอที่ค้างอยู่ไม่ลบสมาชิกที่ผูกเพิ่มทีหลัง ⇒ ห้ามพูดเหมารวมแบบแผ่นขอลบ
   eraseBarMember: "ข้อมูลสมาชิกจะถูกลบด้วย ไม่รวมคนที่ผูกเพิ่มหลังขอ",
   eraseBarMemberAsk: "ถ้าร้านอนุมัติ ข้อมูลสมาชิกจะถูกลบด้วย ไม่รวมคนที่ผูกเพิ่มหลังขอ",
-  eraseBarReach: "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าคนนั้นในระบบอื่นของร้านจะถูกลบตามทันที",
+  eraseBarReach: "เมื่อสมาชิกถูกลบ ลูกค้าที่ผูกกับสมาชิกคนนั้นในระบบอื่นของร้านจะถูกลบตามทันที",
   eraseMemberKept: "ข้อมูลสมาชิกจะไม่ถูกลบตามคำขอนี้ ให้ผู้มีสิทธิ์ลบในระบบสมาชิก",
   eraseAgain: "คำขอนี้ไม่ลบข้อมูลสมาชิก ถ้าต้องการให้ลบด้วย ให้ยกเลิกคำขอเดิมแล้วขอใหม่",
   // ── แผ่นยกเลิก ──
@@ -107,7 +107,7 @@ export const en5: Record<keyof typeof th5, string> = {
   lateEraseUnsure: "{what} · “{title}”: we don't know the result yet. Open the customer again to see the latest status.",
   eraseNoMore: "This customer's data can't be requested for erasure right now",
   eraseOn: "Will be erased early on {day}",
-  eraseUntil: "You can cancel until the end of {day}",
+  eraseUntil: "Cancel by the end of {day}",
   eraseUntilBoss: "Your manager can cancel until the end of {day}",
   eraseDue: "Was due on {day}, not erased yet",
   eraseDueSub: "It will be erased early in the morning. You can still cancel.",
@@ -124,7 +124,7 @@ export const en5: Record<keyof typeof th5, string> = {
   eraseAwaits: "Waiting to be erased",
   eraseBarMember: "Their member data is erased too, except members linked after the request.",
   eraseBarMemberAsk: "If the shop approves, their member data is erased too, except members linked after the request.",
-  eraseBarReach: "Once a member is erased, their data in the shop's other systems is erased right away.",
+  eraseBarReach: "Once a member is erased, customers linked to them in the shop's other systems are erased right away.",
   eraseMemberKept: "This request does not erase their member data. Someone with access can erase it in the member system.",
   eraseAgain: "This request does not erase their member data. To erase it too, cancel this request and ask again.",
   eraseCancel: "Cancel erasure",
