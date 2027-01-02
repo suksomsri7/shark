@@ -962,9 +962,13 @@ async function noticeTargets(to: z.infer<typeof NotifyTargetSchema>, scope: RunS
   return card?.assigneeIds ?? [];
 }
 
-/** หัวข้อ เนื้อความ และลิงก์ของใบจากกฎ — รูปเดียวกันทั้งที่ส่งทันทีและที่รอเช้า */
+/**
+ * หัวข้อ เนื้อความ และลิงก์ของใบจากกฎ — รูปเดียวกันทั้งที่ส่งทันทีและที่รอเช้า
+ * การ์ดงานบุคคล: `{ชื่อการ์ด}` เป็นคำกลางทุกเหตุ ทุกเวลา (K4a · มติ 1 ม.ค.) — ใบไปถึงจอล็อกและอีเมล · ความเห็นของกฎอยู่บนการ์ดเองจึงคงชื่อ · ข้อความที่ร้านพิมพ์เองไม่แตะ
+ */
 async function noticeSlip(text: string, scope: RunScope, card: RuleCard | null): Promise<{ title: string; body: string; data?: Record<string, string> }> {
-  const message = await fillTemplate(text, scope, card);
+  const hr = card && text.includes(CARD_TITLE_VAR) && (await hrCardsOrAll(scope.tenantId, [card.id])).has(card.id);
+  const message = await fillTemplate(text, scope, hr ? { ...card, title: HR_CARD_NOTICE_TH } : card);
   if (!card) return { title: scope.ruleName, body: message };
   return { title: scope.ruleName, body: `${message} · ดูงาน ${cardLink(scope.systemId, scope.boardId, card.id)}`, data: { cardId: card.id, boardId: scope.boardId, systemId: scope.systemId } };
 }
@@ -1600,8 +1604,6 @@ async function sendMorningRun(run: MorningRun, now: Date, until: number): Promis
   if (row.status !== "ACTIVE" && !wasAtBirth(undone.find((a) => a.type === "CARD_ARCHIVED"))) return notSent("การ์ดถูกเก็บก่อนถึงเช้า");
   const droppedByRule = (userId: string) => wasAtBirth(undone.find((a) => a.type === "CARD_UNASSIGNED" && ((a.data as { userIds?: unknown } | null)?.userIds as unknown[] | undefined)?.includes(userId)));
 
-  // การ์ดงานบุคคลใช้คำกลางแทนชื่อ (K3k) — ใบไปถึงจอล็อกและอีเมล
-  const shown = (await hrCardsOrAll(run.tenantId, [card.id])).has(card.id) ? { ...card, title: HR_CARD_NOTICE_TH } : card;
   const kept = keptNotices(readActions(rule.actions), morning.rule);
   const skips: { step: number; why: string }[] = [];
   const sent: number[] = [];
@@ -1619,7 +1621,7 @@ async function sendMorningRun(run: MorningRun, now: Date, until: number): Promis
       skip(asked.length === 0 ? "ไม่มีผู้รับแล้ว" : "ไม่มีผู้รับที่เปิดบอร์ดนี้ได้");
       continue;
     }
-    const slip = await noticeSlip(action.params.message, scope, shown);
+    const slip = await noticeSlip(action.params.message, scope, card);
     const key = ruleKey(card.id, run.id, step);
     const had = await alreadyTold(run.tenantId, key, targets);
     for (const userId of targets) {

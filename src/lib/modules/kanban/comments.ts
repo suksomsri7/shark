@@ -191,7 +191,8 @@ export async function addComment(
       excludeUserIds: mentions,
       title: "มีความเห็นใหม่ในการ์ดที่คุณติดตาม",
       // ไม่ใส่เนื้อความเต็ม (§7.4) — ตัด ≤ 80 ตัวอักษร แล้วให้ไปอ่านต่อที่การ์ด
-      body: `การ์ด "${card?.title ?? "งาน"}" · "${shortenForNotice(outwardMentions(body))}" · ${link}`,
+      cardTitle: card?.title ?? "งาน",
+      body: (name) => `การ์ด ${name} · "${shortenForNotice(outwardMentions(body))}" · ${link}`,
     });
   }
   // K1.14 — สัญญาณหลัง commit · ไม่มีเนื้อความในนี้ (จอที่ได้รับไปดึงความเห็นจากเซิร์ฟเวอร์เราเอง)

@@ -17,7 +17,7 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { sendPushToUsers } from "@/lib/core/push";
 import { scheduleDrain } from "@/lib/outbox-consumers";
 import { prisma } from "./db";
-import { HR_CARD_NOTICE_TH } from "./hr-cards";
+import { HR_CARD_NOTICE_TH, hrCardsOrAll } from "./hr-cards";
 import { boardRoleOfUser } from "./members";
 import { outwardPersonName } from "./people";
 
@@ -28,6 +28,9 @@ export function cardLink(systemId: string, boardId: string, cardId: string): str
 
 /** หัวข้อใบเตือนกำหนดส่ง — รอบอีเมลรายชั่วโมงใช้แยกใบที่ต้องตรวจซ้ำว่าผู้รับยังเปิดการ์ดได้ (K3k) */
 export const DUE_NOTICE = { soon: "ใกล้ถึงกำหนดส่ง", overdue: "เลยกำหนดส่งแล้ว" } as const;
+
+/** ชื่อการ์ดในใบแจ้ง — การ์ดงานบุคคลใช้คำกลางเสมอ ไม่ว่าเหตุใดหรือใครเป็นคนทำ (K4a · มติ 2 ม.ค.): ใบออกไปถึงจอล็อกและกล่องอีเมล ชื่อจริงดูได้เมื่อเปิดการ์ด */
+const noticeName = (title: string, hr: boolean): string => (hr ? HR_CARD_NOTICE_TH : `"${title}"`);
 
 /** หัวข้อใบมอบหมาย */
 export const ASSIGN_NOTICE = "ได้รับมอบหมายงาน";
@@ -215,7 +218,7 @@ export async function notifyKanbanUser(input: KanbanNotifyInput): Promise<void> 
 export async function notifyCardAssigned(
   tenantId: string,
   systemId: string,
-  card: { id: string; title: string; boardId: string; /** การ์ดงานบุคคล: ใบแจ้งใช้คำกลางแทนชื่อ */ hr?: boolean },
+  card: { id: string; title: string; boardId: string; /** การ์ดงานบุคคล (ผู้เรียกที่ตัดสินเป็นก้อนแล้วส่งมาได้ · ไม่ส่ง = ตัดสินที่นี่) */ hr?: boolean },
   assigneeUserId: string,
   seat?: { id: string; boardId: string },
   /** ใบแจ้งอย่างเดียว เหตุการณ์ออกไปแล้วตอนการ์ดเกิด (K3v · `reminders.ts`) — กุญแจกันใบซ้ำ (`slipKey`) */
@@ -230,12 +233,13 @@ export async function notifyCardAssigned(
   const who = membership ? outwardPersonName(assigneeUserId, membership.user.name) : "พนักงาน";
   const link = cardLink(systemId, at.boardId, at.id);
   if (!noticeOnly) await emitCardAssigned(tenantId, systemId, card, assigneeUserId);
+  const hr = card.hr ?? (await hrCardsOrAll(tenantId, [card.id])).has(card.id);
   await notifyKanbanUser({
     tenantId,
     systemId,
     recipientUserId: assigneeUserId,
     title: ASSIGN_NOTICE,
-    body: `${who}: ${card.hr ? HR_CARD_NOTICE_TH : `"${card.title}"`}${board ? ` · บอร์ด ${board.name}` : ""} · ดูงาน ${link}`,
+    body: `${who}: ${noticeName(card.title, hr)}${board ? ` · บอร์ด ${board.name}` : ""} · ดูงาน ${link}`,
     data: { cardId: at.id, boardId: at.boardId, systemId },
     ...noticeOnly,
   });
@@ -289,7 +293,9 @@ export async function notifyWatchers(
     actorUserId?: string | null;
     excludeUserIds?: string[];
     title: string;
-    body: string;
+    cardTitle: string;
+    /** `name` = ชื่อการ์ดพร้อมเครื่องหมายคำพูด หรือคำกลางเมื่อเป็นการ์ดงานบุคคล */
+    body: (name: string) => string;
   },
 ): Promise<number> {
   try {
@@ -302,6 +308,7 @@ export async function notifyWatchers(
       where: { id: args.cardId, tenantId: ctx.tenantId },
       select: { boardId: true },
     });
+    const hr = (await hrCardsOrAll(ctx.tenantId, [args.cardId])).has(args.cardId);
     const data: Record<string, string> = { cardId: args.cardId, systemId: ctx.systemId };
     if (card) data.boardId = card.boardId;
     // K3.9: ผู้ติดตามทั้งกลุ่มเดินทางเดียว — ใบในแอป/อีเมลรายคน (เคารพความถี่ของแต่ละคน)
@@ -311,7 +318,7 @@ export async function notifyWatchers(
       systemId: ctx.systemId,
       recipientUserIds: targets,
       title: args.title,
-      body: args.body,
+      body: args.body(noticeName(args.cardTitle, hr)),
       data,
       byPreference: true,
       // §7.4: push เฉพาะ "ความเห็นใหม่" — การ์ดถูกย้าย/เก็บ = ในแอปพอ

@@ -190,7 +190,8 @@ export async function moveCardToBoard(ctx: KanbanCtx, input: MoveToBoardInput): 
     kind: "MOVED",
     actorUserId: ctx.actorUserId ?? null,
     title: "การ์ดที่คุณติดตามถูกย้ายไปบอร์ดอื่น",
-    body: `"${result.card.title}" ถูกย้ายไปบอร์ด "${toBoard.name}" คอลัมน์ "${result.columnName}" · ${cardLink(ctx.systemId, toBoard.id, card.id)}`,
+    cardTitle: result.card.title,
+    body: (name) => `${name} ถูกย้ายไปบอร์ด "${toBoard.name}" คอลัมน์ "${result.columnName}" · ${cardLink(ctx.systemId, toBoard.id, card.id)}`,
   });
   return result;
 }

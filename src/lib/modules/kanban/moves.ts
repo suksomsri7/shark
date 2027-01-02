@@ -396,7 +396,8 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
       kind: "MOVED",
       actorUserId: ctx.actorUserId ?? null,
       title: "การ์ดที่คุณติดตามถูกย้ายคอลัมน์",
-      body: `"${result.card.title}" ถูกย้ายไป "${target.name}" · ${cardLink(ctx.systemId, card.boardId, card.id)}`,
+      cardTitle: result.card.title,
+      body: (name) => `${name} ถูกย้ายไป "${target.name}" · ${cardLink(ctx.systemId, card.boardId, card.id)}`,
     });
   }
 

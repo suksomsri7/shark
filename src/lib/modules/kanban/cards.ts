@@ -765,7 +765,8 @@ export async function archiveCard(ctx: KanbanCtx, cardId: string, opts: { /** na
     kind: "ARCHIVED",
     actorUserId: ctx.actorUserId ?? null,
     title: "การ์ดที่คุณติดตามถูกเก็บเข้าคลัง",
-    body: `"${archived.title}" ถูกเก็บเข้าคลังแล้ว · ${cardLink(ctx.systemId, boardId, cardId)}`,
+    cardTitle: archived.title,
+    body: (name) => `${name} ถูกเก็บเข้าคลังแล้ว · ${cardLink(ctx.systemId, boardId, cardId)}`,
   });
   return archived;
 }
