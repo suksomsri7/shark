@@ -30,10 +30,11 @@ import { Prisma } from "@prisma/client";
 import type { Customer, CustomRecordType, MemberAddress, MemberConsentSource, MemberField, MemberFieldType, MemberLookupTarget, MemberSection, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 // prisma ดิบผ่าน `./db` ซึ่ง re-export มาจาก "@/lib/core/db" (จุดเดียวของโมดูลนี้ที่ล้วง core — ดู member/db.ts)
+import { ciEquals } from "@/lib/core/ci-equals";
 import { prisma } from "./db";
 import type { MemberActor } from "./access";
 import type { SensitiveDecision, SensitiveTargetType } from "./privacy";
-import { MemberInputError, MemberNotFoundError } from "./errors";
+import { MemberInputError, MemberLookupMissingError, MemberNotFoundError, MemberValueTakenError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import { TEMPLATES, type MemberTemplateField, type MemberTemplateSection } from "./templates";
 
@@ -1533,9 +1534,9 @@ export async function setFieldValues(
     if (field.type === "LOOKUP") {
       const target = optionsOf(field).target ?? "CUSTOMER";
       const ok = await lookupExists(ctx, db, target, String(value));
-      if (!ok) throw new Error(`ไม่พบ${LOOKUP_LABEL[target]}ที่เลือกไว้ในฟิลด์ "${field.label}" ภายในร้านนี้ — เลือกใหม่จากรายการ`);
+      if (!ok) throw new MemberLookupMissingError(`ไม่พบ${LOOKUP_LABEL[target]}ที่เลือกไว้ในฟิลด์ "${field.label}" ภายในร้านนี้ — เลือกใหม่จากรายการ`);
     }
-    if (field.unique) await assertValueNotTaken(ctx, db, field, value, customerId);
+    if (field.unique) await assertValueNotTaken(ctx, db, field, value, customer);
   }
 
   // ── 3. อ่านค่าเดิม → หาว่าอะไรเปลี่ยนจริง ──
@@ -1629,12 +1630,18 @@ async function assertValueNotTaken(
   db: Client,
   field: MemberField,
   value: MemberFieldValueInput,
-  customerId: string,
+  customer: CustomerRow,
 ): Promise<void> {
+  const customerId = customer.id;
   const shown = Array.isArray(value) ? value.join(", ") : String(value);
   if (field.isSystem) {
     const target = targetOf(field);
     if (target.store !== "customer") return;
+    // อีเมลที่ต่างแค่ตัวพิมพ์ = คนเดียวกัน (การจับคู่ช่องทาง/ตรวจซ้ำตอนสมัครเทียบแบบไม่สนตัวพิมพ์) · ของเดิมที่ซ้ำอยู่แล้วและไม่ได้เปลี่ยนคน = ไม่ขวาง
+    if (target.column === "email" && String(value).toLowerCase() !== (customer.email ?? "").toLowerCase()) {
+      const twin = await db.customer.count({ where: { tenantId: ctx.tenantId, memberSystemId: ctx.systemId, id: { not: customerId }, email: ciEquals(String(value)) } });
+      if (twin > 0) throw new MemberValueTakenError(`มีสมาชิกคนอื่นใช้ ${field.label} "${shown}" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่`);
+    }
     const taken = await db.customer.count({
       where: {
         tenantId: ctx.tenantId,
@@ -1643,7 +1650,7 @@ async function assertValueNotTaken(
         ...({ [target.column as string]: systemColumnValue(field, value) } as Prisma.CustomerWhereInput),
       },
     });
-    if (taken > 0) throw new Error(`มีสมาชิกคนอื่นใช้ ${field.label} "${shown}" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่`);
+    if (taken > 0) throw new MemberValueTakenError(`มีสมาชิกคนอื่นใช้ ${field.label} "${shown}" อยู่แล้ว — ตรวจว่าเป็นคนเดียวกันหรือไม่`);
     return;
   }
   const cell = cellOf(field.type, value);
@@ -1675,7 +1682,7 @@ async function assertValueNotTaken(
       break;
   }
   const taken = await db.memberFieldValue.count({ where: match });
-  if (taken > 0) throw new Error(`มีสมาชิกคนอื่นใช้ค่า "${shown}" ในฟิลด์ "${field.label}" อยู่แล้ว — ฟิลด์นี้ตั้งไว้ว่าห้ามซ้ำ`);
+  if (taken > 0) throw new MemberValueTakenError(`มีสมาชิกคนอื่นใช้ค่า "${shown}" ในฟิลด์ "${field.label}" อยู่แล้ว — ฟิลด์นี้ตั้งไว้ว่าห้ามซ้ำ`);
 }
 
 // ───────────────────────── ตัวกรอง → Prisma where ของ Customer ─────────────────────────

@@ -14,7 +14,7 @@
 // 🔴 ยอดติดลบยอมได้ (§11.4): void บิลที่ลูกค้าใช้แต้มไปแล้ว → ล็อต remaining ติดลบ · ล็อตถัดไปหักก่อน
 
 import { emitOutbox } from "@/lib/core/outbox";
-import { benefitsFor } from "@/lib/modules/member";
+import { MemberNotFoundError, benefitsFor, isUnitScoped, mayHandleValues, type MemberActor } from "@/lib/modules/member";
 import {
   addMonths,
   balanceIn,
@@ -326,6 +326,19 @@ export async function burnFifo(ctx: PointCtx, input: BurnFifoInput, client: Clie
 // ───────────────────────── กลับรายการ (void บิล) ─────────────────────────
 
 export type ReverseInput = { refType: string; refId: string; idempotencyKey: string; reason?: string };
+
+/**
+ * กลับรายการแต้มของเอกสารโดย "คน" (REST `points.reverse`) — งานอัตโนมัติ/ยกเลิกบิลเรียก `reverseWithLots` ตรง
+ * รอบ 16: คนที่จำกัดสาขาทำได้เมื่อสมาชิก **ทุกคน** ในเอกสารสังกัดสาขาที่ดูแล · นอกนั้น = ไม่พบ เหมือนเอกสารที่ไม่มีรายการแต้ม
+ */
+export async function reverseDocumentAs(ctx: PointCtx, actor: MemberActor, input: ReverseInput): Promise<{ reversed: number }> {
+  if (isUnitScoped(actor)) {
+    const rows = await prisma.pointLedger.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, refType: input.refType, refId: input.refId, type: { in: ["EARN", "BURN"] } }, select: { customerId: true } });
+    const may = await mayHandleValues({ tenantId: ctx.tenantId, systemId: ctx.memberSystemId ?? "" }, actor, rows);
+    if (rows.length === 0 || may.includes(false)) throw new MemberNotFoundError("ไม่พบรายการแต้มของเอกสารนี้ — ตรวจเลขเอกสารอีกครั้ง");
+  }
+  return reverseWithLots(ctx, input);
+}
 
 /**
  * กลับรายการแต้มทั้งหมดของ ref หนึ่ง (void บิล) โดย **คืนเข้าล็อตเดิม** (§11.4)

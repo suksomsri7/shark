@@ -139,7 +139,7 @@ try {
   const gb0 = await bal(goldCust.id);
   await give(goldCust.id, 200, "g1");
   const eTier = await fails(() => RV.redeemV2(ctx, owner, { rewardId: goldOnly.id, customerId: X, idempotencyKey: key("t1") }));
-  const rg = await RV.redeemV2(ctx, owner, { rewardId: goldOnly.id, customerId: goldCust.id, idempotencyKey: key("t2") });
+  const rg = await RV.redeemV2(ctx, owner, { rewardId: goldOnly.id, customerId: goldCust.id, unitId: E.units.patong /* รอบ 16: แลกที่ป่าตอง ⇒ ธนา (ป่าตอง) ยกเลิกได้แม้ลูกค้าสังกัดกะตะ */, idempotencyKey: key("t2") });
   made.redemptions.push(rg?.redemptionId);
   const future = await mk({ name: "ยังไม่เริ่ม", pointsCost: 10, startAt: new Date(Date.now() + 5 * 86_400_000) });
   const past = await mk({ name: "จบแล้ว", pointsCost: 10, endAt: new Date(Date.now() - 86_400_000) });

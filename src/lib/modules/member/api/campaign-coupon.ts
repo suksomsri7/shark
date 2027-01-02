@@ -19,9 +19,21 @@ export async function couponsByCode(tenantId: string, systemId: string, code: st
   return (await Promise.all(ids.map((id) => tenantDb({ tenantId, systemId: id }).coupon.findMany({ where: { code: { in: [code, code.toUpperCase()] } }, select: { id: true, code: true, perMemberCode: true } })))).flat();
 }
 
-/** โค้ดตามที่บันทึกในคูปองจริง · null = ไม่มีคูปองนี้ (คูปองที่ปิด/หมดอายุยังนับว่ามี) */
+/**
+ * โค้ดตามที่บันทึกในคูปองจริง · null = ไม่มีคูปองนี้ (คูปองที่ปิด/หมดอายุยังนับว่ามี)
+ * 🔴 โค้ดเฉพาะคน (`perMemberCode`) = ไม่มี: ส่งทั้งกลุ่มแล้วคนแรกใช้สิทธิ์ของเจ้าของโค้ดไป · ตอบเหมือนโค้ดที่ไม่มีจริง (ไม่บอกว่ามีคนถือ)
+ */
 export async function knownCouponCode(tenantId: string, memberSystemId: string, code: string): Promise<string | null> {
-  return (await couponsByCode(tenantId, memberSystemId, code))[0]?.code ?? null;
+  return (await couponsByCode(tenantId, memberSystemId, code)).find((c) => !c.perMemberCode)?.code ?? null;
+}
+
+/** ในโค้ดเหล่านี้ ตัวไหนเป็นโค้ดทั่วไปของร้าน (ที่เหลือ = เฉพาะคนหรือไม่รู้จัก) */
+export async function publicCouponCodes(tenantId: string, memberSystemId: string, codes: readonly string[]): Promise<Set<string>> {
+  const ids = await couponSystemIds(tenantId, memberSystemId);
+  const wanted = [...new Set(codes.flatMap((c) => [c.trim(), c.trim().toUpperCase()]))];
+  const rows = (await Promise.all(ids.map((id) => tenantDb({ tenantId, systemId: id }).coupon.findMany({ where: { code: { in: wanted }, perMemberCode: false }, select: { code: true } })))).flat();
+  const shared = new Set(rows.map((r) => r.code));
+  return new Set(codes.filter((c) => shared.has(c.trim()) || shared.has(c.trim().toUpperCase())));
 }
 
 export const UNKNOWN_COUPON_TH = "ไม่พบโค้ดคูปองนี้ในระบบคูปองของร้าน — ใช้โค้ดของคูปองที่มีอยู่แล้ว สร้างคูปองก่อน หรือเว้นช่องคูปองว่างไว้";
