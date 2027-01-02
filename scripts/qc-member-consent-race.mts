@@ -578,7 +578,7 @@ try {
     chk("4.4", "สองธุรกรรมเขียนสองช่องทางสลับลำดับกัน → ผ่านทั้งคู่ ไม่ล็อกไขว้ · ผลเป็นของฝั่งใดฝั่งหนึ่งทั้งก้อน", w2 && rr.every((x) => x.ok) && s.rows.LINE === s.rows.EMAIL && s.flag === s.rows.LINE, "ผ่านทั้งคู่", { w2, rr: rr.map((x) => x.msg), s });
   });
 
-  // ═══ 5 ล็อกไขว้กับ CRM รุ่นที่ยังล็อกแถวเอง (`holdMemberConsents`) ═══
+  // ═══ 5 ล็อกไขว้ และการแข่งกับ CRM ตัวจริงที่คิวเดียวกัน (`lockConsents` · ใบ C7) ═══
   await section("5", async () => {
     const isTxConflict = CL.isTxConflict as undefined | ((e: unknown) => boolean);
     const [x, y] = [await person({}), await person({})];
@@ -589,8 +589,8 @@ try {
     const model = (await Promise.all([viaModel(x, y), viaModel(y, x)])).filter((r) => !r.ok);
     chk("5.1", "รู้จักล็อกไขว้จริงจากฐาน ทั้งคำสั่ง SQL ตรงและคำสั่งของตัวแบบ", raw.length === 1 && model.length === 1 && [raw[0]!, model[0]!].every((r) => isTxConflict?.(r.err) === true), "จับได้ทั้งสอง", { raw: raw.map((r) => r.msg), model: model.map((r) => r.msg), has: typeof isTxConflict });
 
-    // ── แข่งกับคำสั่งจริงของ CRM (`consents.set` ที่ส่ง `expected` ⇒ `holdMemberConsents` จองแถว + ล็อกทุกแถว) ──
-    // ข้อสอบถือแถว SMS (ช่องสุดท้ายที่ CRM ล็อก) ไว้: CRM ได้แถวอื่นครบแล้วค้าง → คำสั่งของเราได้คิวแล้วรอแถวของ CRM → ปล่อย = CRM รอคิวของเรา
+    // ── แข่งกับคำสั่งจริงของ CRM (`consents.set` ที่ส่ง `expected`) ──
+    // ใบ C7: CRM ใช้ `lockConsents` แล้ว ไม่ล็อก/จองแถวเอง ⇒ ข้อสอบถือคิว advisory ของลูกค้าไว้ รอจนทั้งสองคำสั่งต่อคิวจริง แล้วปล่อย · ทำทั้งสองลำดับ
     const CONS = (await import("@/lib/modules/crm/consents" as string)) as Any;
     const CONT = (await import("@/lib/modules/crm/contacts" as string)) as Any;
     const CRM = (await createSystem(T, "CRM", `งานขาย ${rand}`)).id as string;
@@ -606,48 +606,82 @@ try {
     const crmSet = (contactId: string, channel: string, granted: boolean, opts: Any) => run(CONS.set(cx, owner, contactId, { channel, granted }, opts));
     /** แถวไม่ยินยอมที่ไม่มีเวลา = แถวจองของ CRM ที่หลุดค้าง */
     const stray = async (...ids: string[]) => P.memberConsent.count({ where: { customerId: { in: ids }, granted: false, revokedAt: null } }) as Promise<number>;
-    const race = async (lockOn: string, crm: () => Promise<Out>, ours: () => Promise<Out>) => {
-      const h = await hold((tx) => tx.$queryRaw`SELECT "id" FROM "MemberConsent" WHERE "customerId" = ${lockOn} AND "channel" = 'SMS' FOR UPDATE`);
-      const c = crm();
-      const w1 = await untilWaiting(h.pid, 1, c);
-      const o = ours();
-      const w2 = await untilWaiting(h.pid, 2, o);
-      await h.release();
-      const [cr, or] = await Promise.all([c, o]);
-      return { met: w1 && w2, crm: cr, ours: or };
+    /** หลักฐานต่อช่อง: [ยินยอม, ที่มา, ผู้ทำ, เวลา] */
+    const evid = async (id: string) => Object.fromEntries(((await P.memberConsent.findMany({ where: { customerId: id } })) as Any[]).map((r) => [r.channel, [r.granted, r.source, r.byUserId, (r.grantedAt ?? r.revokedAt)?.getTime() ?? null]])) as Record<string, [boolean, string, string | null, number | null]>;
+    /** ผู้ที่ต่อคิว advisory ตัวเดียวกับที่ `pid` ถืออยู่ (ไม่นับการรอแถว) */
+    const queued = async (pid: number) => ((await P.$queryRaw`SELECT w.pid FROM pg_locks w JOIN pg_locks h ON h.locktype = 'advisory' AND h.granted AND h.pid = ${pid} AND h.database = w.database AND h.classid = w.classid AND h.objid = w.objid AND h.objsubid = w.objsubid WHERE w.locktype = 'advisory' AND NOT w.granted`) as { pid: number }[]).map((r) => Number(r.pid));
+    const untilQueued = async (pid: number, n: number, p: Promise<unknown>): Promise<boolean> => {
+      let over = false;
+      void p.then(() => { over = true; });
+      for (let i = 0; i < 150 && !over; i += 1) { if ((await queued(pid)).length >= n) return true; await sleep(60); }
+      return (await queued(pid)).length >= n;
     };
-    const show = (r: { met: boolean; crm: Out; ours: Out }) => ({ met: r.met, crm: [r.crm.ok, (r.crm.err as Any)?.code, r.crm.msg], ours: [r.ours.ok, r.ours.status, r.ours.msg] });
-    const crmOk = (r: { crm: Out }) => r.crm.ok || (r.crm.err as Any)?.code === "CONFLICT";
+    /** ตารางที่ผู้รอคิวแตะแบบล็อกแถว/เขียนไว้แล้ว (RowShare/RowExclusive) — ต้องว่าง: ถือแถวแล้วมารอคิว = ล็อกไขว้กับคนที่ถือคิวแล้วรอแถว */
+    const grip: unknown[] = [];
+    const touched = async (pid: number) => ((await P.$queryRaw`SELECT DISTINCT c.relname AS t FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE l.pid = ANY(${await queued(pid)}::int[]) AND l.granted AND l.mode IN ('RowShareLock', 'RowExclusiveLock') AND c.relname IN ('MemberConsent', 'Customer')`) as { t: string }[]).map((r) => r.t);
+    /** C7: CRM รอที่คิว advisory แทนแถวจอง ⇒ ข้อสอบถือคิวเอง · `first` ต่อคิวก่อน `second` (คิวของฐานเรียงตามมาก่อน) แล้วปล่อย */
+    const line = async (name: string, lockOn: string, first: () => Promise<Out>, second: () => Promise<Out>) => {
+      const before = await evid(lockOn);
+      const h = await hold((tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`member:consent:${T}:${lockOn}`}, 0))`);
+      const a = first();
+      const w1 = await untilQueued(h.pid, 1, a);
+      if (name.endsWith("CRM ก่อน")) { const t = await touched(h.pid); if (!w1 || t.length > 0) grip.push([name, w1, t]); }
+      const b = second();
+      const w2 = await untilQueued(h.pid, 2, b);
+      const still = same(await evid(lockOn), before); // ระหว่างรอ ยังไม่มีใครเขียนอะไร
+      await sleep(50);
+      const freed = Date.now();
+      await h.release();
+      const [ar, br] = await Promise.all([a, b]);
+      return { met: w1 && w2 && still, freed, a: ar, b: br };
+    };
+    const race = async (name: string, lockOn: string, crm: () => Promise<Out>, ours: () => Promise<Out>) => { const r = await line(`${name} CRM ก่อน`, lockOn, crm, ours); return { met: r.met, freed: r.freed, crm: r.a, ours: r.b }; };
+    const raceBack = async (name: string, lockOn: string, crm: () => Promise<Out>, ours: () => Promise<Out>) => { const r = await line(`${name} สมาชิกก่อน`, lockOn, ours, crm); return { met: r.met, freed: r.freed, crm: r.b, ours: r.a }; };
+    const show = (r: { met: boolean; crm: Out; ours: Out }) => ({ met: r.met, crm: [r.crm.ok, (r.crm.err as Any)?.code, (r.crm.err as Any)?.current, r.crm.msg], ours: [r.ours.ok, r.ours.status, r.ours.msg] });
+    /** CRM ถูกปฏิเสธพร้อมค่าปัจจุบัน */
+    const refusedAs = (r: { crm: Out }, current: string) => !r.crm.ok && (r.crm.err as Any)?.code === "CONFLICT" && (r.crm.err as Any)?.current === current;
+    /** ถอนโดยใคร หลังได้คิวจริง */
+    const by = (e: [boolean, string, string | null, number | null] | undefined, who: "STAFF" | "SELF", freed: number) => !!e && e[0] === false && e[1] === (who === "STAFF" ? "STAFF" : "CUSTOMER_SELF") && e[2] === (who === "STAFF" ? userId : null) && (e[3] ?? 0) >= freed;
 
-    const a1 = await person({ LINE: true, EMAIL: true, SMS: true });
-    const c1 = await contactOf(a1);
-    const r1 = await race(a1, () => crmSet(c1, "EMAIL", false, { expected: { granted: true } }), () => run(withdraw(a1, "LINE")));
-    chk("5.2", "CRM ตัวจริงถอน EMAIL ชนกับลูกค้าถอน LINE → สำเร็จทั้งคู่ ผลครบสองคำสั่ง", r1.met && r1.ours.ok && r1.crm.ok && same(await see(a1), { flag: true, rows: { EMAIL: false, LINE: false, SMS: true } }) && (await stray(a1)) === 0, "ครบสองคำสั่ง", { ...show(r1), s: await see(a1) });
+    for (const back of [false, true]) {
+      const a1 = await person({ LINE: true, EMAIL: true, SMS: true });
+      const c1 = await contactOf(a1);
+      const r1 = await (back ? raceBack : race)("5.2", a1, () => crmSet(c1, "EMAIL", false, { expected: { granted: true } }), () => run(withdraw(a1, "LINE")));
+      const v1 = await evid(a1);
+      const inOrder = back ? v1.LINE![3]! <= v1.EMAIL![3]! : v1.EMAIL![3]! <= v1.LINE![3]!;
+      chk(back ? "5.2b" : "5.2", `CRM ตัวจริงถอน EMAIL ชนกับลูกค้าถอน LINE (${back ? "ลูกค้า" : "CRM "}ได้คิวก่อน) → สำเร็จทั้งคู่ ผลครบสองคำสั่ง ผู้ทำและเวลาถูกคน เรียงตามคิว`, r1.met && r1.ours.ok && r1.crm.ok && same(await see(a1), { flag: true, rows: { EMAIL: false, LINE: false, SMS: true } }) && by(v1.EMAIL, "STAFF", r1.freed) && by(v1.LINE, "SELF", r1.freed) && inOrder && (await stray(a1)) === 0, "ครบสองคำสั่ง", { ...show(r1), freed: r1.freed, v1 });
 
-    const a2 = await person({ LINE: true, SMS: true });
-    const c2 = await contactOf(a2);
-    const r2 = await race(a2, () => crmSet(c2, "LINE", true, { expected: { granted: true } }), () => run(withdraw(a2, "LINE")));
-    const s2 = await see(a2);
-    chk("5.3", "CRM บันทึกยินยอม LINE ชนกับลูกค้าถอน LINE (ช่องเดียวกัน) → การถอนไม่หาย ธงตรงแถว", r2.met && r2.ours.ok && crmOk(r2) && same(s2, { flag: true, rows: { LINE: false, SMS: true } }), "LINE false", { ...show(r2), s2 });
+      const a2 = await person({ LINE: true, SMS: true });
+      const c2 = await contactOf(a2);
+      const r2 = await (back ? raceBack : race)("5.3", a2, () => crmSet(c2, "LINE", true, { expected: { granted: true } }), () => run(withdraw(a2, "LINE")));
+      const s2 = await see(a2);
+      const v2 = await evid(a2);
+      chk(back ? "5.3b" : "5.3", `CRM บันทึกยินยอม LINE ชนกับลูกค้าถอน LINE (ช่องเดียวกัน · ${back ? "ลูกค้าได้คิวก่อน → CRM เห็นการถอนแล้วได้ CONFLICT" : "CRM ได้คิวก่อน"}) → การถอนไม่หาย เป็นของลูกค้า ธงตรงแถว`, r2.met && r2.ours.ok && (back ? refusedAs(r2, "withdrawn") : r2.crm.ok) && same(s2, { flag: true, rows: { LINE: false, SMS: true } }) && by(v2.LINE, "SELF", r2.freed), "LINE false", { ...show(r2), s2, v2 });
 
-    const [k3, m3] = [await person({ LINE: true, EMAIL: true, SMS: true }), await person({ LINE: false })];
-    const c3 = await contactOf(k3);
-    const r3 = await race(k3, () => crmSet(c3, "EMAIL", false, { expected: { granted: true } }), () => run(merge(k3, m3)));
-    chk("5.5", "CRM ตัวจริงถอน EMAIL ชนกับการรวม (อีกฝั่งถอน LINE) → รวมสำเร็จ ทั้งสองการถอนอยู่ครบ", r3.met && r3.ours.ok && r3.crm.ok && same(await see(k3), { flag: true, rows: { EMAIL: false, LINE: false, SMS: true } }) && (await stray(k3, m3)) === 0, "EMAIL LINE false", { ...show(r3), s: await see(k3) });
+      const [k3, m3] = [await person({ LINE: true, EMAIL: true, SMS: true }), await person({ LINE: false })];
+      const c3 = await contactOf(k3);
+      const own3 = (await evid(m3)).LINE;
+      const r3 = await (back ? raceBack : race)("5.5", k3, () => crmSet(c3, "EMAIL", false, { expected: { granted: true } }), () => run(merge(k3, m3)));
+      const v3 = await evid(k3);
+      chk(back ? "5.5b" : "5.5", `CRM ตัวจริงถอน EMAIL ชนกับการรวม (อีกฝั่งถอน LINE · ${back ? "การรวม" : "CRM "}ได้คิวก่อน) → รวมสำเร็จ ทั้งสองการถอนอยู่ครบ หลักฐานของใครของมัน`, r3.met && r3.ours.ok && r3.crm.ok && same(await see(k3), { flag: true, rows: { EMAIL: false, LINE: false, SMS: true } }) && by(v3.EMAIL, "STAFF", r3.freed) && same(v3.LINE, own3) && (await stray(k3, m3)) === 0, "EMAIL LINE false", { ...show(r3), own3, v3 });
 
-    // แถวจองที่ยังไม่ commit ของช่องที่ไม่เคยถาม ชนกับแถวจริงที่การรวมกำลังย้ายมา
-    const [k4, m4] = [await person({ SMS: true }), await person({ EMAIL: true })];
-    const c4 = await contactOf(k4);
-    const r4 = await race(k4, () => crmSet(c4, "EMAIL", false, { expected: { granted: true } }), () => run(merge(k4, m4)));
-    const s4 = await see(k4);
-    const quit4 = r4.crm.ok; // เขาได้คิวหลังรวม = เห็นค่ายินยอมที่ย้ายมา ตรงกับที่คาดไว้ จึงถอนจริง · ก่อนรวม = ไม่ตรง 409 ไม่เขียนอะไร
-    chk("5.6", "CRM จองแถวช่องที่ไม่เคยถาม แล้วค่าที่คาดไว้ไม่ตรง ชนกับการรวมที่ย้ายความยินยอมมา → แถวจองไม่ค้างและไม่ถูกนับเป็นการถอน", r4.met && r4.ours.ok && crmOk(r4) && same(s4, { flag: true, rows: { EMAIL: !quit4, SMS: true } }) && (await stray(k4, m4)) === 0, "EMAIL ตามผลของ CRM", { ...show(r4), s4 });
+      // ช่องที่คนที่เก็บไว้ไม่เคยถาม · ความยินยอมย้ายมากับการรวม: ก่อนรวม = ไม่ตรงที่คาด ไม่เขียน · หลังรวม = ตรง ถอนจริง
+      const [k4, m4] = [await person({ SMS: true }), await person({ EMAIL: true })];
+      const c4 = await contactOf(k4);
+      const own4 = (await evid(m4)).EMAIL;
+      const r4 = await (back ? raceBack : race)("5.6", k4, () => crmSet(c4, "EMAIL", false, { expected: { granted: true } }), () => run(merge(k4, m4)));
+      const s4 = await see(k4);
+      const v4 = await evid(k4);
+      chk(back ? "5.6b" : "5.6", back ? "การรวมย้ายความยินยอม EMAIL มาก่อน แล้ว CRM ที่รอคิวอยู่ถอน EMAIL → เห็นค่าที่ย้ายมา ถอนจริงในชื่อผู้กด" : "CRM ถอน EMAIL ที่ไม่เคยถามโดยคาดว่ายินยอม ชนกับการรวมที่กำลังย้ายความยินยอมมา → CONFLICT (ไม่เคยบันทึก) ไม่มีแถวจองค้าง ไม่ถูกนับเป็นการถอน", r4.met && r4.ours.ok && (back ? r4.crm.ok && by(v4.EMAIL, "STAFF", r4.freed) : refusedAs(r4, "none") && same(v4.EMAIL, own4)) && same(s4, { flag: true, rows: { EMAIL: !back, SMS: true } }) && (await stray(k4, m4)) === 0, `EMAIL ${!back}`, { ...show(r4), s4, own4, v4 });
 
-    const a5 = await person({ LINE: true, SMS: true });
-    const c5 = await contactOf(a5);
-    const r5 = await race(a5, () => crmSet(c5, "EMAIL", true, { expected: { granted: null } }), () => run(SV.updateCustomer({ tenantId: T }, a5, { name: "เอาติ๊กออก", marketingConsent: false }, owner)));
-    const s5 = await see(a5);
-    chk("5.7", "CRM ตัวจริงให้ EMAIL (ไม่เคยถาม) ชนกับพนักงานเอาติ๊กออก → LINE/SMS ถอนครบ ธงตรงแถว", r5.met && r5.ours.ok && crmOk(r5) && s5.rows.LINE === false && s5.rows.SMS === false && s5.flag === (s5.rows.EMAIL === true) && (await stray(a5)) === 0, "LINE SMS false", { ...show(r5), s5 });
+      const a5 = await person({ LINE: true, SMS: true });
+      const c5 = await contactOf(a5);
+      const r5 = await (back ? raceBack : race)("5.7", a5, () => crmSet(c5, "EMAIL", true, { expected: { granted: null } }), () => run(SV.updateCustomer({ tenantId: T }, a5, { name: "เอาติ๊กออก", marketingConsent: false }, owner)));
+      const s5 = await see(a5);
+      const v5 = await evid(a5);
+      chk(back ? "5.7b" : "5.7", `CRM ตัวจริงให้ EMAIL (ไม่เคยถาม) ชนกับพนักงานเอาติ๊กออก (${back ? "เอาติ๊กออกได้คิวก่อน → CRM ได้ CONFLICT" : "CRM ได้คิวก่อน → ความยินยอมที่เพิ่งให้ถูกถอนด้วย"}) → ถอนครบสามช่องในชื่อพนักงาน ธงตรงแถว`, r5.met && r5.ours.ok && (back ? refusedAs(r5, "withdrawn") : r5.crm.ok) && same(s5, { flag: false, rows: { EMAIL: false, LINE: false, SMS: false } }) && ["EMAIL", "LINE", "SMS"].every((c) => by(v5[c], "STAFF", r5.freed)) && (await stray(a5)) === 0, "สามช่อง false", { ...show(r5), s5, v5 });
+    }
+    chk("5.11", "CRM ที่กำลังรอคิวความยินยอม ไม่ถือ/ไม่จองแถว MemberConsent และไม่แตะแถว Customer ไว้ก่อน (ลำดับล็อกของ C7 — ไม่มีทางไขว้)", grip.length === 0, "ว่าง", grip);
 
     // แถวที่ CRM จองแล้วบันทึกสำเร็จ ต้องมีเวลาและที่มาจริงก่อนเข้ากติกาการรวม
     const [k6, m6] = [await person({}), await person({})];
@@ -662,10 +696,24 @@ try {
     // ผู้ติดต่อยังชี้รหัสที่ถูกรวมแล้ว (ก่อนตัวรับ member.merged ย้ายให้)
     const old = async () => { const [k, m] = [await person({ LINE: true, EMAIL: true }), await person({})]; await merge(k, m); return { k, m, c: await contactOf(m) }; };
     const o1 = await old();
+    // C7: `expected` ของรหัสเก่าเทียบกับสถานะจริงของสาย (คนที่เก็บไว้) — จอเก่าที่เห็น "ไม่เคยบันทึก" ได้ 409 พร้อมค่าจริง แล้วส่งซ้ำจึงถอน
+    const was1 = await evid(o1.k);
     const e1 = await crmSet(o1.c, "LINE", false, { expected: { granted: null } });
-    const e2 = await crmSet(o1.c, "EMAIL", false, { expected: { granted: true } });
+    const e2 = await crmSet(o1.c, "EMAIL", false, { expected: { granted: false } });
     const e3 = await crmSet(o1.c, "SMS", true, { expected: { granted: null } });
-    chk("5.9", "CRM ส่ง expected กับรหัสที่ถูกรวมแล้ว: ถอนไปถึงคนที่เก็บไว้ · ค่าที่คาดไม่ตรง/ให้ = CONFLICT ไม่เขียน · ไม่มีแถวจองค้าง", e1.ok && !e2.ok && !e3.ok && [e2, e3].every((r) => (r.err as Any)?.code === "CONFLICT") && same(await see(o1.k), { flag: true, rows: { EMAIL: true, LINE: false } }) && (await stray(o1.k, o1.m)) === 0, "LINE false · CONFLICT ×2", { e: [e1, e2, e3].map((r) => [r.ok, (r.err as Any)?.code, r.msg]), k: await see(o1.k), m: await rowsOf(o1.m), stray: await stray(o1.k, o1.m) });
+    const e4 = await crmSet(o1.c, "EMAIL", true, { expected: { granted: true } });
+    const code = (r: Out) => [r.ok, (r.err as Any)?.code, (r.err as Any)?.current];
+    const view1 = ((await CONS.current(cx, owner, o1.c)) as Any).channels.find((x: Any) => x.channel === "LINE")?.granted;
+    const quiet1 = same(await evid(o1.k), was1) && same(await rowsOf(o1.m), {}) && (await flagOf(o1.k)) === true;
+    chk("5.9", "CRM ส่ง expected กับรหัสที่ถูกรวมแล้ว: ค่าที่คาดไม่ตรง = CONFLICT พร้อมค่าจริงของคนที่เก็บไว้ (จออ่านได้ค่าเดียวกัน) · ให้ = CONFLICT ไม่มี current · ไม่เขียนอะไรเลย", [e1, e2].every((r) => same(code(r), [false, "CONFLICT", "granted"])) && [e3, e4].every((r) => !r.ok && (r.err as Any)?.code === "CONFLICT" && (r.err as Any).current === undefined && /ถูกรวม/.test(r.msg ?? "")) && view1 === true && quiet1, "CONFLICT ×4", { e: [e1, e2, e3, e4].map((r) => [...code(r), r.msg]), view1, was1, k: await evid(o1.k), m: await rowsOf(o1.m) });
+    const again1 = Date.now();
+    const seen1 = ({ none: null, granted: true, withdrawn: false } as Record<string, boolean | null>)[(e1.err as Any)?.current];
+    const e5 = await crmSet(o1.c, "LINE", false, { expected: { granted: seen1 ?? null } });
+    const mid1 = await evid(o1.k);
+    const line1 = mid1.LINE;
+    const e6 = await crmSet(o1.c, "EMAIL", false, { expected: { granted: true } });
+    const end1 = await evid(o1.k);
+    chk("5.9b", "ส่งซ้ำด้วยค่าที่ 409 บอก → ถอนถึงคนที่เก็บไว้ทีละช่อง (STAFF · ผู้กด · เวลาที่ส่งซ้ำ) ช่องอื่นไม่ขยับ · ธงตรงแถว · ไม่มีแถวที่รหัสเก่า", seen1 === true && e5.ok && same(line1?.slice(0, 3), [false, "STAFF", userId]) && line1![3]! >= again1 && same(mid1.EMAIL, was1.EMAIL) && e6.ok && same(end1.LINE, line1) && same(end1.EMAIL?.slice(0, 3), [false, "STAFF", userId]) && end1.EMAIL![3]! >= line1![3]! && same(await see(o1.k), { flag: false, rows: { EMAIL: false, LINE: false } }) && same(await rowsOf(o1.m), {}) && (await stray(o1.k, o1.m)) === 0, "ถอนครบ", { seen1, e5: e5.msg, e6: e6.msg, was1, mid1, end1, m: await rowsOf(o1.m), flag: await flagOf(o1.k) });
     const o2 = await old();
     const f1 = await crmSet(o2.c, "LINE", false, { ifChanged: true });
     const f2 = await crmSet(o2.c, "EMAIL", true, { ifChanged: true });
@@ -673,7 +721,7 @@ try {
     const o3 = await old();
     await P.memberConsent.create({ data: { tenantId: T, customerId: o3.m, channel: "LINE", granted: false, source: "STAFF", revokedAt: new Date() } });
     const g1 = await crmSet(o3.c, "LINE", false, { ifChanged: true });
-    console.log(`     (ช่องที่รู้แล้วฝั่ง CRM · ไม่ตัดสิน: รหัสเก่ามีแถวไม่ยินยอมค้าง + ifChanged ⇒ unchanged=${g1.val?.unchanged === true} · คนที่เก็บไว้ LINE=${(await rowsOf(o3.k)).LINE})`);
+    chk("5.12", "รหัสเก่ามีแถวไม่ยินยอมค้าง + ifChanged ถอน (C7: เดิมถูกข้าม) → ไม่ตอบ unchanged · ถอนถึงคนที่เก็บไว้พร้อมผู้กด", g1.ok && g1.val?.unchanged !== true && same(await see(o3.k), { flag: true, rows: { EMAIL: true, LINE: false } }) && same((await evid(o3.k)).LINE?.slice(0, 3), [false, "STAFF", userId]), "LINE false", { g1: g1.msg ?? g1.val, k: await see(o3.k), e: await evid(o3.k) });
 
     const retry = CL.retryTxConflict as undefined | ((f: () => Promise<Any>) => Promise<Any>);
     let n = 0;
@@ -739,22 +787,53 @@ try {
     const pii = (await P.customer.findUnique({ where: { id: e2 }, select: { phone: true, email: true, status: true } })) as Any;
     chk("10.3", "ลบข้อมูลของคนที่มีช่องไม่ติ๊ก: เป็นฝั่งที่ถูกรวม → ไม่ยินยอมทุกช่องที่เคยถาม · เป็นคนที่เก็บไว้ → 409 ไม่มีอะไรกลับไปอยู่บนรหัสที่ลบ", er.erased === true && same(await rowsOf(y1), { EMAIL: false, LINE: false }) && keepErased.status === 409 && /[ก-๙]/.test(keepErased.msg ?? "") && same(await rowsOf(e2), { EMAIL: false }) && pii.phone === null && pii.status === "CLOSED" && same(await rowsOf(y2), { EMAIL: true }), "ไม่ยินยอม / 409", { y1: await rowsOf(y1), keepErased: [keepErased.ok, keepErased.status, keepErased.msg], e2: await rowsOf(e2), pii });
 
-    const [o1, o2] = [await signup({ EMAIL: false }), await signup({ EMAIL: true })];
+    // C7: ผู้ติดต่อที่ผูกสมาชิก — การขอไม่รับประทับทุกช่องที่แถวสมาชิกทันทีพร้อมชื่อผู้กด (เดิมรอการรวมประทับแบบไม่มีชื่อ · ทางเดิมอยู่ที่ 10.6b/10.4b)
+    const ALL = ((await import("@/lib/core/channels")) as Any).consentChannels().map((d: Any) => d.key).sort() as string[];
+    const evidence = async (id: string) => Object.fromEntries(((await P.memberConsent.findMany({ where: { customerId: id }, orderBy: { channel: "asc" } })) as Any[]).map((r) => [r.channel, [r.granted, r.source, r.byUserId, r.grantedAt, r.revokedAt?.toISOString()]])) as Record<string, Any[]>;
+    const pressOut = async (contactId: string, id: string) => {
+      const t0 = Date.now();
+      await optOut(contactId, true);
+      const t1 = Date.now();
+      const ev = await evidence(id);
+      return { ev, ok: same(Object.keys(ev), ALL) && Object.values(ev).every((v) => v[0] === false && v[1] === "STAFF" && v[2] === userId && v[3] === null && Date.parse(v[4]) >= t0 && Date.parse(v[4]) <= t1) };
+    };
+    const [o1, o2] = [await signup({ EMAIL: false }), await signup({ EMAIL: true, LINE: true, SMS: true })];
     const oc = await contactOf(o1);
-    await optOut(oc, true);
+    const p1 = await pressOut(oc, o1);
     await merge(o1, o2);
     await optOut(oc, false);
-    await merge(o1, await signup({ EMAIL: true }));
+    await merge(o1, await signup({ EMAIL: true, LINE: true, SMS: true }));
     const moved = await person({});
     const o3 = await signup({ EMAIL: false });
     const oc3 = await contactOf(o3);
-    await optOut(oc3, true);
+    const p3 = await pressOut(oc3, o3);
     await merge(moved, o3);
     await optOut(oc3, false);
-    await merge(moved, await signup({ EMAIL: true }));
-    const [st1, st3] = [(await P.memberConsent.findFirst({ where: { customerId: o1, channel: "EMAIL" } })) as Any, (await P.memberConsent.findFirst({ where: { customerId: moved, channel: "EMAIL" } })) as Any];
-    chk("10.6", "แถวที่ประทับจากการขอไม่รับฝั่ง CRM: ที่มา STAFF ไม่ใช่ที่มาของฟอร์มสมัคร (ไม่อ่านเหมือนลูกค้ากดถอนเอง)", [st1, st3].every((r) => r?.source === "STAFF" && r.byUserId === null && r.revokedAt), "STAFF", [st1, st3]);
-    chk("10.4", "การขอไม่รับฝั่ง CRM ที่ใช้ตัดสินตอนรวม ถูกประทับลงแถวสมาชิก → CRM ยกเลิกธงทีหลัง รวมอีกครั้งก็ยังไม่ยินยอม", (await rowsOf(o1)).EMAIL === false && (await rowsOf(moved)).EMAIL === false, "ไม่ยินยอม", [await rowsOf(o1), await rowsOf(moved)]);
+    await merge(moved, await signup({ EMAIL: true, LINE: true, SMS: true }));
+    const [st1, st3] = [await evidence(o1), await evidence(moved)];
+    chk("10.6", "ขอไม่รับที่ CRM ของคนที่ผูกสมาชิก: ทุกช่อง (รวม LINE/อีเมล/SMS) เป็นถอนจริงทันที ที่มา STAFF · ชื่อผู้กด · เวลาที่กด · หลักฐานเดิมไม่ขยับแม้รวมกับคนที่ยินยอมสองรอบ", p1.ok && p3.ok && same(st1, p1.ev) && same(st3, p3.ev), "STAFF + ผู้กด", { p1, st1, p3, st3 });
+    chk("10.4", "การขอไม่รับฝั่ง CRM ที่ใช้ตัดสินตอนรวม ถูกประทับลงแถวสมาชิก → CRM ยกเลิกธงทีหลัง รวมอีกครั้งก็ยังไม่ยินยอม", (await rowsOf(o1)).EMAIL === false && (await rowsOf(moved)).EMAIL === false && !(await flagOf(o1)) && !(await flagOf(moved)), "ไม่ยินยอม", [await see(o1), await see(moved)]);
+
+    // ผู้ติดต่อคนเดียวกันที่ยังไม่ผูก: CRM มีแค่ธง ⇒ การรวมเป็นผู้ประทับ
+    const late6: unknown[] = [];
+    const late4: unknown[] = [];
+    for (const move of [false, true]) {
+      const no = await signup({ EMAIL: false });
+      const was = await evidence(no);
+      const c = await contactOf(null, no);
+      await optOut(c, true);
+      const loose = (await P.crmContact.findUnique({ where: { id: c }, select: { memberCustomerId: true } })).memberCustomerId === null && same(await evidence(no), was);
+      const k = move ? await person({}) : no;
+      const t0 = Date.now();
+      await merge(k, move ? no : await signup({ EMAIL: true }));
+      const r = (await evidence(k)).EMAIL;
+      if (!loose || !(r?.[0] === false && r[1] === "STAFF" && r[2] === null && r[3] === null && Date.parse(r[4]) >= t0)) late6.push([move, loose, was, r]);
+      await optOut(c, false);
+      await merge(k, await signup({ EMAIL: true }));
+      if (!same((await evidence(k)).EMAIL, r) || (await flagOf(k))) late4.push([move, r, await evidence(k)]);
+    }
+    chk("10.6b", "ผู้ติดต่อที่ไม่ผูกขอไม่รับ: แถวสมาชิกไม่ขยับจนกว่าจะรวม · การรวมประทับที่มา STAFF ไม่มีชื่อผู้ทำ (ไม่อ่านเหมือนลูกค้ากดถอนเอง)", late6.length === 0, "STAFF ไม่มีผู้ทำ", late6);
+    chk("10.4b", "แถวที่การรวมประทับให้ (ผู้ติดต่อไม่ผูก) → CRM ยกเลิกธงทีหลัง รวมอีกครั้งก็ยังไม่ยินยอม หลักฐานเดิม", late4.length === 0, "ไม่ยินยอม", late4);
 
     // ผู้ติดต่อที่ขอไม่รับถูกรวมเข้าผู้ติดต่อที่ผูกสมาชิก (CRM ตัวจริง · สองทอด)
     const mergeCrm = (keepId: string, mergeId: string) => CONT.mergeContacts(cx, owner, { keepId, mergeId, confirm: true, reason: "คนเดียวกันในข้อสอบ" });
@@ -835,10 +914,13 @@ try {
     await untick(part2);
     chk("10.12", "มีแถวบางช่อง: ช่องที่ขาดในสามช่องถูกสร้าง · PUSH ถอนเฉพาะเมื่อมีแถวอยู่ ไม่สร้างใหม่", same(await rowsOf(part), { EMAIL: false, LINE: false, PUSH: false, SMS: false }) && same(await rowsOf(part2), { EMAIL: false, LINE: false, PUSH: false, SMS: false }) && !("PUSH" in (await rowsOf(f1))), "ครบสามช่อง", [await rowsOf(part), await rowsOf(part2)]);
 
+    // C7: ifChanged ไม่ข้ามแถวไม่ติ๊กอีกแล้ว (เดิมพิมพ์เฉย ๆ ไม่ตัดสิน)
     const bare = await signup({ EMAIL: false });
+    const fromU = Date.now();
     const u = await CONS.set(cx, owner, await contactOf(bare), { channel: "EMAIL", granted: false }, { ifChanged: true });
+    const uRow = (await P.memberConsent.findFirst({ where: { customerId: bare, channel: "EMAIL" } })) as Any;
     await merge(bare, await signup({ EMAIL: true }));
-    console.log(`     (ชดเชยฝั่งสมาชิกไม่ได้ · ต้องแก้ฝั่ง CRM · ไม่ตัดสิน: ifChanged ล้วน ไม่มีธง ⇒ unchanged=${u.unchanged === true} · หลังรวม EMAIL=${(await rowsOf(bare)).EMAIL})`);
+    chk("10.13", "ไม่ติ๊กตอนสมัคร → CRM บันทึกไม่รับแบบ ifChanged ล้วน (ไม่มีธง) → ประทับเป็นถอนจริงของผู้กด · รวมกับคนที่ยินยอมแล้วยังไม่ยินยอม", u.unchanged !== true && uRow.source === "STAFF" && uRow.byUserId === userId && uRow.revokedAt.getTime() >= fromU && same(await see(bare), { flag: false, rows: { EMAIL: false } }), "ถอนจริง", { u, uRow, s: await see(bare) });
 
     // ── หลักฐานของคนที่ถอนก่อนต้องไม่ถูกทับ ──
     const rowOf = async (id: string, channel = "LINE") => (await P.memberConsent.findFirst({ where: { customerId: id, channel } })) as Any;
@@ -942,12 +1024,33 @@ try {
     await withdraw(s6, "LINE");
     chk("11.6", "ไม่ติ๊กตอนสมัคร → พนักงานบันทึกไม่รับ (ประทับ STAFF) → ลูกค้ากดซ้ำ: คงของครั้งแรก", st6.source === "STAFF" && st6.byUserId === userId && proof(await rowOf(s6)) === proof(st6), "STAFF เดิม", { st6: proof(st6), now: proof(await rowOf(s6)) });
 
+    // C7: ผู้ติดต่อที่ผูกสมาชิกขอไม่รับ = แถวไม่ติ๊กกลายเป็นถอนจริงของพนักงานทันที ⇒ การรวมเจอถอนจริงทั้งสองฝั่ง (กติกาเดียวกับ 11.13) · กรณี "มีแค่ธง CRM" เดิมอยู่ที่ 11.7b
+    const both7: unknown[] = [];
+    for (const flip of [false, true]) {
+      const c7 = await signup({ LINE: false });
+      const from7 = Date.now();
+      await optOut(await contactOf(c7), true);
+      const staff = await rowOf(c7);
+      const self7 = await quitSelf();
+      const selfRow = await rowOf(self7.id);
+      const [keep, gone, keepRow, goneRow] = flip ? [self7.id, c7, selfRow, staff] : [c7, self7.id, staff, selfRow];
+      await merge(keep, gone);
+      const also = ((await acts(keep, "MERGED_IN"))[0]?.data?.consentAlsoRefused ?? []) as Any[];
+      const real = staff.granted === false && staff.source === "STAFF" && staff.byUserId === userId && staff.revokedAt.getTime() >= from7;
+      const line = also.filter((x) => x.channel === "LINE");
+      const told = line.length === 1 && line[0].from === gone && line[0].source === goneRow.source && line[0].byUserId === goneRow.byUserId && line[0].revokedAt === goneRow.revokedAt.toISOString();
+      if (!real || proof(await rowOf(keep)) !== proof(keepRow) || !told || (await flagOf(keep)) !== false) both7.push([flip, proof(staff), proof(keepRow), proof(await rowOf(keep)), also]);
+    }
+    chk("11.7", "รวม: คนหนึ่งพนักงานขอไม่รับให้ผ่าน CRM · อีกคนถอนเอง (ทั้งสองทิศ) → แถวเป็นหลักฐานเดิมของคนที่เก็บไว้ · หลักฐานครบของอีกคน (ที่มา ผู้ทำ เวลา) อยู่ในประวัติการรวม", both7.length === 0, "หลักฐานครบสองคน", both7);
+
     const k7 = await signup({ LINE: false });
-    await optOut(await contactOf(k7), true);
+    const was7 = proof(await rowOf(k7));
+    await optOut(await contactOf(null, k7), true); // ไม่ผูก = CRM ถอนที่สมาชิกให้ไม่ได้ มีแค่ธง
+    const only7 = proof(await rowOf(k7)) === was7;
     const m7 = await quitSelf();
     await merge(k7, m7.id);
     const r7 = await rowOf(k7);
-    chk("11.7", "รวม: คนที่เก็บไว้มีแค่การขอไม่รับฝั่ง CRM · อีกคนถอนเอง → ใช้หลักฐานของคนที่ถอนเอง", r7.granted === false && r7.source === "CUSTOMER_SELF" && JSON.parse(m7.was)[2] === JSON.parse(JSON.stringify(r7.revokedAt)), "CUSTOMER_SELF", { was: m7.was, now: proof(r7) });
+    chk("11.7b", "รวม: คนที่เก็บไว้มีแค่การขอไม่รับฝั่ง CRM (ผู้ติดต่อไม่ผูก) · อีกคนถอนเอง → ใช้หลักฐานของคนที่ถอนเอง", only7 && r7.granted === false && r7.source === "CUSTOMER_SELF" && r7.byUserId === null && JSON.parse(m7.was)[2] === JSON.parse(JSON.stringify(r7.revokedAt)), "CUSTOMER_SELF", { only7, was: m7.was, now: proof(r7) });
 
     const z = await person({});
     const ours: { p?: Promise<Out> } = {};
