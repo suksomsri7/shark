@@ -36,7 +36,9 @@ import * as approvalSvc from "@/lib/modules/approval/service";
 import * as rewardSvc from "@/lib/modules/reward/service";
 import * as pointSvc from "@/lib/modules/point/service";
 import { adjustWithApproval, manualAdjustVerdict } from "@/lib/modules/point"; // AIGAP2 ▸ ประตูปรับแต้มมือตัวเดียวกับหน้าเว็บ (เพดาน + สายอนุมัติ) ◂
-import { canReadMember, toMemberActor } from "@/lib/modules/member/access"; // AIGAP2 ◂
+import { canReadMember, hasMemberPerm, toMemberActor, type MemberActor } from "@/lib/modules/member/access"; // AIGAP2 ◂
+import { MemberInputError, MemberNotFoundError } from "@/lib/modules/member/errors";
+import type { RewardCtx } from "@/lib/modules/reward";
 import * as ticketSvc from "@/lib/modules/ticket/service";
 import * as restaurantSvc from "@/lib/modules/restaurant/order";
 import * as accountFacade from "@/lib/modules/account";
@@ -51,7 +53,7 @@ import { logOps } from "@/lib/core/ops";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
 import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21 ธ.ค. (a) ◂
 import { summaryHead } from "./summary-head";
-import { aiSaleByKey, aiSaleKey, cutText, endedNoteOf, isOwnSale, isOwnText, isUnknownNote, SaleUnknown, UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
+import { aiSaleByKey, aiSaleKey, changedNote, cutText, endedNoteOf, findLanded, isOwnSale, isOwnText, isUnknownNote, SaleUnknown, UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
@@ -214,12 +216,6 @@ type ApprovalDecidePayload = {
   notHr?: boolean; // HRAPI-INT-2B ▸ แอปที่เสนอไม่ได้รับอนุญาตเรื่องงานบุคคล ◂
 };
 type InventoryConsumePayload = { sku: string; qty: number; note?: string };
-type RewardRedeemPayload = {
-  rewardName: string;
-  memberCode?: string;
-  customerPhone?: string;
-  customerName?: string;
-};
 type PointAdjustPayload = {
   delta: number;
   reason?: string;
@@ -553,7 +549,7 @@ async function runProposal(m: MembershipCtx, ctx: Ctx, id: string, opts: ExecOpt
 
   let note: string;
   let before: unknown;
-  const out: DispatchOut = {}; // SEC S1.8 ▸ entity ของของที่สร้าง/แตะ (out-param · R-S1.8a) ◂
+  const out: RunOut = {}; // SEC S1.8 ▸ entity ของของที่สร้าง/แตะ (out-param · R-S1.8a) ◂
   try {
     // ส่ง m (คนกดยืนยัน) ให้ dispatch ด้วย — kind ที่ต้องใช้สิทธิ์ผู้กด (เช่น approval_decide) จะหยิบไปใช้
     before = await secSnapshotBefore(ctx.tenantId, row.kind, row.payload); // SEC S1.8 ◂
@@ -589,7 +585,7 @@ async function runProposal(m: MembershipCtx, ctx: Ctx, id: string, opts: ExecOpt
   // FOLLOW2 ▸ งานเกิดแล้ว (เงินอาจลงแล้ว): ตั้งแต่บรรทัดนี้ไม่มีอะไรทำให้ใบเป็น FAILED ได้ — ใบที่บอกว่าล้มทำให้คนสั่งซ้ำได้รายการที่สอง ◂
   await saveOutcome(ctx, id, row.kind, { resultNote: note });
   // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
-  const did = (s: string) => (out.awaitingApproval ? `ส่งขออนุมัติ (ยังไม่มีผล): ${s}` : s); // AIGAP2 ◂
+  const did = (s: string) => ranSummary(out, s);
   await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: did(hrActionSummary(row.kind, summaryHead(row.summary))) /* HRAPI-10 ▸ งานของตัวพนักงานเอง: ไม่เก็บเหตุผล/ยอดเงิน ◂ */, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
   await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: did(summaryHead(row.summary)), payload: row.payload }); // SEC S1.15 ◂
   return why ? { ok: true, note, why } : { ok: true, note };
@@ -634,10 +630,16 @@ export async function endedProposalNote(tenantId: string, m: MembershipCtx, user
 
 /** ข้อความที่ระบบเขียนเอง (ขึ้นต้นด้วยคำไทย และไม่ใช่ error ของฐาน) — นอกนั้น = ข้อความดิบ ห้ามแสดง */
 const ownWords = (e: unknown): string => (e instanceof Error && !e.name.startsWith("Prisma") && isOwnText(e.message) ? e.message : "");
-/** ข้อความของงานที่ล้ม · บิลขาย: หลังเรียกระบบขายแล้วทุกเหตุเป็นภาษาไทย (dispatch) ⇒ ข้อความดิบ = สะดุดก่อนเปิดบิล */
+/** บิลขาย/แลกรางวัล: หลังเรียกระบบปลายทางแล้วทุกเหตุเป็นภาษาไทย (dispatch) ⇒ ข้อความดิบ = สะดุดก่อนลงมือ */
+const STUMBLED: Readonly<Record<string, string>> = {
+  pos_create_sale: "ระบบสะดุดก่อนเปิดบิล จึงยังไม่ได้เปิดบิล — สั่งใหม่อีกครั้งได้",
+  reward_redeem: "ระบบสะดุดก่อนแลกรางวัล จึงยังไม่ได้แลก — สั่งใหม่อีกครั้งได้",
+};
+/** ข้อความของงานที่ล้ม */
 export const failNote = (kind: string, e: unknown): string => {
-  if (kind !== "pos_create_sale") return (e instanceof Error && e.message) || "ทำรายการไม่สำเร็จ";
-  return cutText(ownWords(e) || "ระบบสะดุดก่อนเปิดบิล จึงยังไม่ได้เปิดบิล — สั่งใหม่อีกครั้งได้", 300);
+  const stumbled = STUMBLED[kind];
+  if (!stumbled) return (e instanceof Error && e.message) || "ทำรายการไม่สำเร็จ";
+  return cutText(ownWords(e) || stumbled, 300);
 };
 
 /** เขียนผลของใบที่จองแล้ว (เฉพาะใบที่ยังไม่มีผล — ตัวเก็บตกปิดไปก่อน = ไม่ทับ) — ฐานสะดุด = ลองอีกครั้ง · ยังไม่ได้ = log แล้วปล่อยผ่าน (ใบเป็น EXECUTED ตั้งแต่ตอนจอง ⇒ กดซ้ำไม่ได้ · ใบขายมีตัวเก็บตกรายชั่วโมง) */
@@ -821,7 +823,7 @@ export async function runKind(
   const level = await accessLevelGate(tenantId, kind); // SEC S1.3 ◂
   if (!level.ok) throw new Error(level.reason);
   // SEC S1.8 ▸ out-param + บันทึกการกระทำของขั้นแผน (planId จาก refId `plan-<id>-<i>` · ล้ม = log เท่านั้น) ◂
-  const out: DispatchOut = {};
+  const out: RunOut = {};
   const before = await secSnapshotBefore(tenantId, kind, payload);
   const note = await dispatch(tenantId, refId ?? `run-${kind}-${Date.now()}`, kind, payload, m, userId ?? null, out);
   if (made) made.enrollmentId = out.enrollmentId; // AIGAP2 ◂
@@ -829,7 +831,7 @@ export async function runKind(
   if (planId) {
     const plan = await tenantDb({ tenantId }).aiPlan.findFirst({ where: { id: planId }, select: { conversationId: true, title: true } }).catch(() => null);
     const stepSummary = typeof summary === "string" && summary.trim() ? summary.trim() : null; // R-S1.8g ◂
-    await secRecordAction({ tenantId, conversationId: plan?.conversationId ?? null, kind, summary: `${out.awaitingApproval ? "ส่งขออนุมัติ (ยังไม่มีผล): " : ""}${stepSummary ?? plan?.title ?? kind}`, approverId: userId ?? null, planId, payload, out, before });
+    await secRecordAction({ tenantId, conversationId: plan?.conversationId ?? null, kind, summary: ranSummary(out, stepSummary ?? plan?.title ?? kind), approverId: userId ?? null, planId, payload, out, before });
   }
   return note;
 }
@@ -897,6 +899,10 @@ async function accessLevelGate(tenantId: string, kind: string, fallbackModule?: 
   }
 }
 
+/** `actual` = ยอดที่ตัดจริงเมื่อต่างจากการ์ด — บันทึกการกระทำต้องมี ไม่ใช่แค่สรุปของการ์ด */
+type RunOut = DispatchOut & { actual?: string };
+const ranSummary = (out: RunOut, s: string): string => (out.awaitingApproval ? `ส่งขออนุมัติ (ยังไม่มีผล): ${s}` : out.actual ? `${out.actual}: ${s}` : s); // AIGAP2 ◂
+
 // ── dispatch ตาม kind → service เดิม (คืนข้อความผลลัพธ์ภาษาไทย) ──
 async function dispatch(
   tenantId: string,
@@ -907,7 +913,7 @@ async function dispatch(
   /** K3.5 — id ของคนที่กดยืนยัน (MembershipCtx ไม่มีช่องนี้) · null = ไม่รู้ตัวคน */
   userId?: string | null,
   /** SEC S1.8 (R-S1.8a) — handler ตั้ง `out.entity` เมื่อรู้ id ของของที่สร้าง/แตะ (ชนิดคืนของ handler คงเดิม) */
-  out?: DispatchOut,
+  out?: RunOut,
   /** ACC T7.6 — รหัสคำเตือนที่คนกดติ๊กรับทราบ (บัญชีเท่านั้น) */
   extra?: { ackCodes?: readonly string[] },
 ): Promise<string> {
@@ -1619,24 +1625,35 @@ async function dispatch(
   }
 
   if (kind === "reward_redeem") {
-    const p = payload as RewardRedeemPayload;
-    const system = await resolveSystem(tenantId, "REWARD");
-    if (!system) throw new Error("ยังไม่ได้เปิดระบบแลกรางวัล");
-    // หา pointSystem ที่ผูก unit เดียวกัน (ระบบรางวัลต้องเชื่อมกับระบบแต้ม)
-    const pointSystemId = await rewardSvc.resolvePointSystemId(tenantId, system.id);
-    if (!pointSystemId) throw new Error("ระบบรางวัลนี้ยังไม่ได้เชื่อมกับระบบแต้ม — เชื่อมกิจการเดียวกันกับระบบแต้มก่อน");
-    // AIGAP2 ▸ รางวัลและสมาชิกที่ตรึงตอนเสนอ (rewardId · customerId) — ตัวเลือกเดียวกับการ์ด ◂
-    const reward = await rewardTarget(tenantId, system.id, payload);
-    const customer = await memberTarget(tenantId, kind, system.id, payload);
-    const res = await rewardSvc.redeem({
-      tenantId,
-      rewardSystemId: system.id,
-      pointSystemId,
-      rewardId: reward.id,
-      customerId: customer.id,
-    });
-    if (!res.ok) throw new Error(res.reason);
-    return `แลกรางวัล "${reward.name}" ให้ ${maskName(customer.name ?? customer.memberCode)} เรียบร้อยแล้ว — โค้ดรับของ ${res.code}`;
+    if (!userId && m?.role !== "OWNER") throw new Error("ต้องรู้ตัวผู้กดยืนยันก่อนจึงจะแลกรางวัลได้");
+    const { ctx, actor, reward, customer, unitId, shownPoints } = await redeemTarget(tenantId, m, payload, userId); // ตรวจซ้ำด้วยตัวเดียวกับด่านก่อนจองใบ
+    const key = `ai-${proposalId}`; // execute ซ้ำ = redeemV2 คืนใบแลกเดิม ไม่ตัดแต้มอีก
+    const mine = (r: { customerId: string; rewardId: string }) => r.customerId === customer.id && r.rewardId === reward.id;
+    const taken = await redemptionByKey(tenantId, key);
+    if (taken && !mine(taken)) throw new Error("มีใบแลกอื่นใช้รหัสของใบนี้อยู่แล้ว จึงยังไม่ได้แลก — ให้สั่งใหม่");
+    const { redeemV2 } = await import("@/lib/modules/reward");
+    await rewardTarget(tenantId, ctx.systemId, payload); // redeemV2 ไม่รับ "ยอดที่คาดไว้" ⇒ อ่านราคา/ชื่อซ้ำชิดกับการเรียกที่สุด ให้เหลือช่องแข่งน้อยที่สุด
+    try {
+      await redeemV2(ctx, actor, { rewardId: reward.id, customerId: customer.id, unitId, idempotencyKey: key });
+    } catch (e) {
+      if (ownWords(e)) throw e; // ระบบรางวัลปฏิเสธเอง = ธุรกรรมย้อนทั้งก้อน ไม่มีใบแลก
+      // การเชื่อมต่อขาด ฯลฯ: แต้มอาจตัดไปแล้ว — ตัดสินจากใบแลกจริงข้างล่าง
+    }
+    // ผลมาจากใบแลกจริงเสมอ: คีย์ที่ถูกใช้ไปก่อน redeemV2 คืนใบเดิมโดยไม่เทียบคน/รางวัล · ไม่เจอ/ไม่ใช่ของเรา = สรุปไม่ได้ (ฐานอาจกำลัง COMMIT)
+    const res = await findLanded(() => redemptionByKey(tenantId, key));
+    if (!res || !mine(res)) throw new Error(UNKNOWN_RESULT_NOTE);
+    const who = maskName(customer.name ?? customer.memberCode);
+    if (res.pointsCost !== shownPoints || res.stampsCost) {
+      // ร้านแก้ราคาในช่องที่เหลือ = ตัดราคาใหม่ไปแล้ว ต้องบอกตรง ๆ พร้อมทางคืน
+      const actual = `ตัดจริง ${res.pointsCost} แต้ม${res.stampsCost ? `และตรา ${res.stampsCost} ดวง` : ""} (การ์ดแสดง ${shownPoints} แต้ม)`;
+      if (out) out.actual = actual;
+      await logOps("WARN", "ai", "แลกรางวัลจากข้อเสนอ: ยอดที่ตัดจริงต่างจากการ์ด", { tenantId, detail: `${proposalId} ${actual}` }).catch(() => {});
+      return changedNote(
+        `${actual} เพราะร้านเปลี่ยนราคาพอดีระหว่างทำรายการ ถ้าไม่ต้องการ ยกเลิกใบแลกได้ก่อนส่งมอบของ โดยผู้มีสิทธิ์ส่งมอบของรางวัล ที่หน้าสมาชิก › รางวัล แล้วระบบคืนให้`,
+        `แลกรางวัล "${reward.name}" ให้ ${who} — โค้ดรับของ ${res.code}`,
+      );
+    }
+    return `แลกรางวัล "${reward.name}" ให้ ${who} เรียบร้อยแล้ว — โค้ดรับของ ${res.code}`;
   }
 
   if (kind === "point_adjust") {
@@ -2162,6 +2179,10 @@ async function pointGateNote(tenantId: string, m: MembershipCtx, delta: number):
 }
 export type MemberKey = pointSvc.MemberKey;
 export async function memberTarget(tenantId: string, kind: PointKind, systemId: string, p: Record<string, unknown>, see?: (rows: pointSvc.MemberMatch[], key: MemberKey) => Promise<pointSvc.MemberMatch[]>): Promise<pointSvc.MemberMatch> {
+  return usableMember(kind, await findMember(tenantId, kind, systemId, p, see));
+}
+/** หาคนอย่างเดียว ยังไม่ตอบสถานะ — ผู้เรียกที่ไม่ส่ง `see` ต้องผ่านด่านมองเห็นก่อน `usableMember` */
+async function findMember(tenantId: string, kind: PointKind, systemId: string, p: Record<string, unknown>, see?: (rows: pointSvc.MemberMatch[], key: MemberKey) => Promise<pointSvc.MemberMatch[]>): Promise<pointSvc.MemberMatch> {
   const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
   const [id, code, phone, name] = [text(p.customerId), text(p.memberCode).toUpperCase(), text(p.customerPhone), text(p.customerName)];
   const key: MemberKey | null = id ? { customerId: id } : code ? { memberCode: code } : phone ? { phone } : name ? { name } : null;
@@ -2176,27 +2197,73 @@ export async function memberTarget(tenantId: string, kind: PointKind, systemId: 
       : code ? `ไม่พบสมาชิกรหัส "${code}" — ตรวจรหัสแล้วสั่งใหม่ (ไม่ทราบรหัสให้ระบุเบอร์หรือชื่อแทน)` : `ไม่พบสมาชิก "${phone || name}"`);
   }
   if (rows.length > 1) throw new UnitNotChosen(`มีสมาชิกหลายคนที่ตรง กรุณาระบุรหัสสมาชิกให้ชัด — ${few(rows.map((c) => `${maskName(c.name ?? "ไม่ระบุชื่อ")} (${c.memberCode})`))}`);
-  const one = rows[0]!;
+  return rows[0]!;
+}
+function usableMember(kind: PointKind, one: pointSvc.MemberMatch): pointSvc.MemberMatch {
   // แถวที่ตรึงใช้ไม่ได้แล้ว: ไม่ลงบัญชีนั้น และไม่ตามไปลงคนที่รับรวมเอง (การ์ดที่คนกดเห็นคือคนเดิม)
   if (one.status === "MERGED") throw new UnitNotChosen(`สมาชิกรหัส "${one.memberCode}" ถูกรวมกับคนอื่นแล้ว ให้สั่งใหม่`);
   if (one.status === "CLOSED") throw new UnitNotChosen(`สมาชิกรหัส "${one.memberCode}" ปิดบัญชีไปแล้ว ให้สั่งใหม่`);
+  if (kind === "reward_redeem" && one.status === "SUSPENDED") throw new UnitNotChosen(`สมาชิกรหัส "${one.memberCode}" ถูกระงับอยู่ จึงแลกรางวัลไม่ได้`);
   return one;
 }
 
-/** AIGAP2 ▸ รางวัลที่จะแลก — `rewardId` ที่ตรึง = รางวัลนั้นที่ยังเปิดและใช้แต้มเท่าที่การ์ดบอก (ไม่ไหลไปชื่อคล้าย) · ไม่ตรึง: ชื่อตรงตัวก่อน ตรงหลายอย่าง = ถาม ◂ */
+/** AIGAP2 ▸ รางวัลที่จะแลก — `rewardId` ที่ตรึง = รางวัลนั้นที่ยังเปิด ชื่อและแต้มตรงกับที่การ์ดบอก (ไม่ไหลไปชื่อคล้าย) · ไม่ตรึง: ชื่อตรงตัวก่อน ตรงหลายอย่าง = ถาม ◂ */
 export async function rewardTarget(tenantId: string, systemId: string, p: Record<string, unknown>): Promise<{ id: string; name: string; pointsCost: number }> {
   const rewards = await rewardSvc.listRewards(tenantId, systemId, true);
   const want = String(p.rewardName ?? "").trim();
   if (typeof p.rewardId === "string" && p.rewardId) {
     const r = rewards.find((x) => x.id === p.rewardId);
     if (!r) throw new UnitNotChosen(`รางวัลที่เสนอไว้ ("${want}") ปิดหรือถูกลบไปแล้ว — ให้สั่งใหม่`);
+    if (want && r.name.trim() !== want) throw new UnitNotChosen(`รางวัลที่เสนอไว้ ("${want}") ถูกเปลี่ยนชื่อเป็น "${r.name}" หลังเสนอ — ให้สั่งใหม่`);
     if (p.pointsCost !== undefined && r.pointsCost !== p.pointsCost) throw new UnitNotChosen(`แต้มที่ใช้แลก "${r.name}" เปลี่ยนจาก ${String(p.pointsCost)} เป็น ${r.pointsCost} แต้ม หลังเสนอ — ให้สั่งใหม่`);
-    return r;
+    return pointsOnly(r);
   }
   const hits = want ? byName(rewards, want, (r) => r.name) : [];
   if (hits.length === 0) throw new UnitNotChosen(`ไม่พบรางวัล "${want}" — รางวัลที่มี: ${rewards.map((r) => r.name).join(", ") || "ยังไม่มีรางวัล"}`);
   if (hits.length > 1) throw new UnitNotChosen(`มีหลายรางวัลที่ตรง กรุณาระบุชื่อรางวัลให้ชัด (ถ้าชื่อเหมือนกันให้แลกจากหน้าระบบแลกรางวัล) — ${few(hits.map((r) => `${r.name} ${r.pointsCost.toLocaleString("th-TH")} แต้ม`))}`);
-  return hits[0]!;
+  return pointsOnly(hits[0]!);
+}
+/** การ์ดแสดงเฉพาะแต้ม ⇒ รางวัลที่ตัดตราสะสมด้วยแลกทางนี้ไม่ได้ (ทางแลกรุ่นใหม่ตัดตราจริง) */
+function pointsOnly<T extends { name: string; stampCardId: string | null; stampsCost: number | null }>(r: T): T {
+  if (r.stampCardId && r.stampsCost) throw new UnitNotChosen(`รางวัล "${r.name}" ต้องใช้ตราสะสม ซึ่งการ์ดยืนยันนี้ไม่ได้แสดง จึงแลกทางนี้ไม่ได้ — แลกที่หน้าสมาชิก › รางวัล`);
+  return r;
+}
+
+/** ใบแลกจริงของคีย์นี้ + จำนวนตราที่ตัดจริง (ใบแลกไม่เก็บตรา ⇒ อ่านสมุดเหตุการณ์ตรา ตัวเดียวกับที่ใช้คืนตอนยกเลิก) */
+async function redemptionByKey(tenantId: string, idempotencyKey: string) {
+  const r = await prisma.rewardRedemption.findUnique({ where: { tenantId_idempotencyKey: { tenantId, idempotencyKey } }, select: { id: true, code: true, pointsCost: true, customerId: true, rewardId: true } });
+  if (!r) return null;
+  const { usedStampsOf } = await import("@/lib/modules/stamp");
+  return { ...r, stampsCost: (await usedStampsOf({ tenantId }, `reward:${r.id}`))?.count ?? 0 };
+}
+/**
+ * แลกรางวัล: ทุกอย่างที่ redeemV2 ต้องใช้ — ตัวเดียวของด่านก่อนจองใบและ dispatch · ไม่ผ่าน = UnitNotChosen (ใบคง PENDING ให้คนที่ทำได้กดต่อ)
+ *   คน/รางวัล/แต้ม = ที่การ์ดตรึง · ใครแลกให้ใครที่สาขาไหน = ด่านของหน้าเว็บ (`assertCounterRedeem` · ดูแลหลายสาขาต้องเลือก ซึ่งใบนี้เลือกไม่ได้) ·
+ *   ระบบรางวัล/แต้ม = ชุดที่หน้าเว็บใช้กับสมาชิกคนนี้ และต้องเป็นระบบเดียวกับรางวัลบนการ์ด · สต็อก ระดับ โควตา ช่วงเวลา แต้มพอไหม = redeemV2 ตัดสิน
+ */
+async function redeemTarget(tenantId: string, m: MembershipCtx | undefined, payload: unknown, userId?: string | null): Promise<{ ctx: RewardCtx; actor: MemberActor; reward: { id: string; name: string }; customer: pointSvc.MemberMatch; unitId: string | null; shownPoints: number }> {
+  if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะแลกรางวัลได้");
+  const p = asPayload(payload);
+  const actor = toMemberActor(userId ?? "", m);
+  if (!hasMemberPerm(actor, "member.loyalty.read") && !hasMemberPerm(actor, "member.loyalty.fulfil")) throw new UnitNotChosen("คุณยังไม่มีสิทธิ์แลกของรางวัลให้สมาชิก — ให้ผู้มีสิทธิ์เป็นผู้กดยืนยัน");
+  const system = await resolveSystem(tenantId, "REWARD");
+  if (!system) throw new UnitNotChosen("ยังไม่ได้เปิดระบบแลกรางวัล");
+  const reward = await rewardTarget(tenantId, system.id, p);
+  const customer = await findMember(tenantId, "reward_redeem", system.id, p);
+  if (typeof p.pointsCost !== "number") throw new UnitNotChosen(STALE_CARD_NOTE);
+  const memberSystemId = customer.memberSystemId ?? "";
+  const unitId = await rewardSvc.assertCounterRedeem(actor, { tenantId, rewardSystemId: system.id, customerId: customer.id, mustPick: true }).catch((e: unknown) => {
+    if (e instanceof MemberInputError) throw new UnitNotChosen("คุณดูแลหลายสาขา แต่ใบนี้เลือกสาขาที่แลกไม่ได้ — แลกที่หน้าสมาชิก › รางวัล หรือให้เจ้าของร้าน/คนที่ดูแลสาขาเดียวเป็นผู้กดยืนยัน");
+    if (e instanceof MemberNotFoundError) throw new UnitNotChosen(e.message);
+    throw e;
+  });
+  usableMember("reward_redeem", customer); // หลังด่านมองเห็น: คนที่มองไม่เห็นสมาชิกต้องไม่รู้สถานะ
+  if (unitId && (await systemForUnit(tenantId, unitId, "MEMBER")) !== memberSystemId) throw new UnitNotChosen("สาขาที่คุณดูแลไม่ได้ใช้ระบบสมาชิกของสมาชิกคนนี้ จึงแลกรางวัลไม่ได้ — ให้คนที่ดูแลสาขาของสมาชิกเป็นผู้กดยืนยัน");
+  const { resolveRewardCtx, resolveRewardCtxForUnit } = await import("@/lib/modules/reward"); // import ตอนเรียก: facade นี้ลากโมดูลสมาชิกทั้งชุด
+  const ctx = unitId ? await resolveRewardCtxForUnit(tenantId, memberSystemId, unitId, userId ?? null) : await resolveRewardCtx(tenantId, memberSystemId, userId ?? null);
+  if (ctx?.systemId !== system.id) throw new UnitNotChosen("รางวัลนี้ไม่ได้อยู่ในระบบรางวัลที่เชื่อมกับสาขาของสมาชิก จึงแลกทางนี้ไม่ได้ — แลกที่หน้าสมาชิก › รางวัล");
+  if (!ctx.pointSystemId) throw new UnitNotChosen("ระบบรางวัลนี้ยังไม่ได้เชื่อมกับระบบแต้ม — เชื่อมกิจการเดียวกันกับระบบแต้มก่อน");
+  return { ctx, actor, reward, customer, unitId, shownPoints: p.pointsCost };
 }
 
 /**
@@ -2497,6 +2564,7 @@ export async function branchGateNote(tenantId: string, m: MembershipCtx, kind: s
   const p = asPayload(payload);
   if (kind === "point_adjust") return pointGateNote(tenantId, m, Math.round(Number(p.delta)));
   try {
+    if (kind === "reward_redeem") await redeemTarget(tenantId, m, p);
     // ร้านไม่มีระบบ POS = ให้ dispatch ตอบเรื่องนั้นก่อนเหมือนเดิม
     if (UNIT_KINDS[kind] && (kind !== "pos_create_sale" || (await resolveSystem(tenantId, "POS")))) {
       const unit = await confirmerUnit(tenantId, m, kind, p);

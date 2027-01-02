@@ -17,6 +17,12 @@ const UNKNOWN_HEAD = "ลงมือแล้วไม่ทราบผล";
 export const isUnknownNote = (note: string | null | undefined): boolean => typeof note === "string" && note.startsWith(UNKNOWN_HEAD);
 export const UNKNOWN_RESULT_NOTE = `${UNKNOWN_HEAD} — ตรวจที่รายการจริงก่อนสั่งใหม่`;
 
+/** สำเร็จแต่ยอดที่ตัดจริงไม่ตรงการ์ด: คำเตือนอยู่หน้าสุดของบันทึก คนที่กดซ้ำได้คำเตือนนี้ด้วย — ไม่ได้ส่วนหลัง (มีรหัสรับของ) */
+const CHANGED_HEAD = "แลกแล้ว แต่ยอดที่ตัดจริงต่างจากการ์ด";
+const CHANGED_REST = " · รายละเอียด: ";
+export const changedNote = (warn: string, rest: string): string => `${CHANGED_HEAD} — ${warn}${CHANGED_REST}${rest}`;
+const changedWarning = (note: string | null): string => (note?.startsWith(CHANGED_HEAD) ? ` · ${note.split(CHANGED_REST)[0]}` : "");
+
 /** ข้อความที่ระบบเขียนเองขึ้นต้นด้วยคำไทยเสมอ — นอกนั้น = ข้อความดิบของฐาน/บริการ ห้ามแสดง */
 export const isOwnText = (s: string): boolean => /^[\u0e00-\u0e7f]/.test(s);
 export const cutText = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).replace(/[\ud800-\udbff]$/, "")}…` : s);
@@ -32,7 +38,7 @@ export function endedNoteOf(status: string, note: string | null): string | null 
   if (status === "REJECTED") return "รายการนี้ถูกตีกลับไปแล้ว ไม่มีอะไรเปลี่ยนในร้าน";
   if (status === "EXPIRED") return note && isOwnText(note) ? note : EXPIRED_NOTE; // มีบันทึก = ถูกปิดเพราะใบคู่แฝดถูกทำไปแล้ว (immediate.ts) ไม่ใช่เลยเวลา
   if (status === "RUNNING") return "รายการนี้มีคนยืนยันแล้ว กำลังทำอยู่ — ถ้าค้างนาน ให้ตรวจที่รายการจริงก่อน อย่าเพิ่งสั่งใหม่";
-  if (status === "DONE" || (status === "EXECUTED" && note !== null)) return "รายการนี้ถูกดำเนินการไปแล้ว — มีคนยืนยันและทำไปแล้ว";
+  if (status === "DONE" || (status === "EXECUTED" && note !== null)) return `รายการนี้ถูกดำเนินการไปแล้ว — มีคนยืนยันและทำไปแล้ว${changedWarning(note)}`;
   if (status === "EXECUTED") return "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว แต่ยังไม่ทราบผล (อาจกำลังทำอยู่) — ตรวจที่รายการจริงก่อน อย่าเพิ่งสั่งใหม่";
   return `รายการนี้มีคนยืนยันแล้ว — ${pastReason(note)}`;
 }
@@ -106,15 +112,16 @@ const aiSale = async (tenantId: string, proposalId: string) => {
 type AiSale = NonNullable<Awaited<ReturnType<typeof aiSale>>>;
 /** บิลนี้เป็นของใบนี้จริง (คีย์อย่างเดียวไม่พอ) */
 export const isOwnSale = (sale: AiSale, proposalId: string, netSatang: number): boolean => sale.sourceId === proposalId && sale.grandTotalSatang === netSatang;
-/** บิลของใบที่เพิ่งลงมือแล้วการเชื่อมต่อขาด — ค้นสามครั้งหน่วงสั้น (ฐานอาจเพิ่งกลับมา/กำลัง COMMIT) · null = ไม่พบหรือค้นไม่ได้ (ผู้เรียกห้ามสรุปว่าไม่มีบิล) */
-export async function aiSaleByKey(tenantId: string, proposalId: string): Promise<AiSale | null> {
+/** ของจริงของใบที่เพิ่งลงมือแล้วการเชื่อมต่อขาด — ค้นสามครั้งหน่วงสั้น (ฐานอาจเพิ่งกลับมา/กำลัง COMMIT) · null = ไม่พบหรือค้นไม่ได้ (ผู้เรียกห้ามสรุปว่าไม่เกิด) */
+export async function findLanded<T>(find: () => Promise<T | null>): Promise<T | null> {
   for (const wait of [0, 400, 1_200]) {
     if (wait) await new Promise((ok) => setTimeout(ok, wait));
-    const s = await aiSale(tenantId, proposalId).catch(() => null);
+    const s = await find().catch(() => null);
     if (s) return s;
   }
   return null;
 }
+export const aiSaleByKey = (tenantId: string, proposalId: string): Promise<AiSale | null> => findLanded(() => aiSale(tenantId, proposalId));
 
 /** เรียกระบบขายแล้วสรุปไม่ได้ว่าบิลลงหรือยัง — บันทึกขึ้นต้นด้วย `SALE_UNKNOWN_HEAD` เสมอ ตัวเก็บตกใช้หาใบเหล่านี้ */
 const SALE_UNKNOWN_HEAD = `${UNKNOWN_HEAD} อาจเปิดบิลไปแล้ว`;
