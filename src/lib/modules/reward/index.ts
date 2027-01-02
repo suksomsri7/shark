@@ -44,6 +44,7 @@ export {
   cancelV2,
   /** native M5a — ส่งมอบใบที่ถูกยกเลิก (คืนแต้มแล้ว) */
   RewardCancelledError,
+  RewardNotFoundError,
   /** native M5b — แลกไม่ได้ + รหัสเหตุ (`reason`) */
   RewardRefusedError,
   /** cron รายวัน — รายการที่หมดอายุรับของทุกร้าน */
@@ -52,8 +53,8 @@ export {
   lookupRedemption,
   /** ประวัติการแลก */
   listRedemptionsV2,
-  /** native M5a — เจ้าของของใบแลก (ทางเข้าแอปใช้ตัดสินการมองเห็น) */
-  customerOfRedemption,
+  /** รอบ 16 — ใบแลกที่คนนี้ส่งมอบ/ยกเลิกได้ (ทางเข้าแอปถามก่อนแถวกันซ้ำ) */
+  handledRedemption,
   /** รายการที่สมาชิกคนนี้แลกแล้วยังไม่ได้รับของ (กระเป๋าสิทธิ์ M2.7 · LIFF M2.9) */
   pendingForCustomer,
   /** แคตตาล็อกสำหรับลูกค้าคนหนึ่ง (LIFF M2.9 ใช้ต่อ) */

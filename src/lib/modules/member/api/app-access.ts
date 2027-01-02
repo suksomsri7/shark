@@ -41,9 +41,9 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     "units.mine": { input: "", web: "lib/modules/member/history.ts:740 historyUnitOptions" }, // ชั้น 1
     // เว็บยังไม่มีสวิตช์นี้ — คำตอบมีธงเดียว ไม่มีข้อมูลสมาชิก
     "settings.visibility.get": { input: "", web: "lib/modules/member/visibility.ts:23 seesAllBranches" }, // ชั้น 1
-    "rewards.redemptions.list": { input: "status take unitId", web: "app/app/sys/[id]/member/rewards/redemptions/page.tsx:25 listRedemptionsV2", can: ["member.loyalty.read", "member.loyalty.fulfil"], filter: redemptionsForApp }, // ชั้น 1
+    "rewards.redemptions.list": { input: "status take unitId", web: "app/app/sys/[id]/member/rewards/redemptions/page.tsx:25 listRedemptionsV2", can: ["member.loyalty.read", "member.loyalty.fulfil"], filter: redemptionsForApp }, // ชั้น 3 (อ่านรวมทั้งร้านที่คืนรหัสรับของ)
     "rewards.redemptions.lookup": { input: "code", web: "lib/modules/reward/reward-actions.ts:123 lookupRedemptionAction", filter: lookupForApp }, // ชั้น 1
-    "rewards.fulfil": { input: "unitId", web: "lib/modules/reward/reward-actions.ts:134 fulfilRewardAction", guard: fulfilGuard }, // ชั้น 3
+    "rewards.fulfil": { input: "unitId", web: "lib/modules/reward/reward-actions.ts:134 fulfilRewardAction", guard: fulfilGuard }, // ชั้น 4 (ของออกจากร้านแล้ว ย้อนไม่ได้)
     "rewards.cancel": { input: "reason", web: "lib/modules/reward/reward-actions.ts:147 cancelRewardAction", guard: cancelGuard }, // ชั้น 4 (คืนแต้ม/ตรา/สต็อก — ย้อนไม่ได้)
     // ── M5b: จอชุดที่สอง (คู่มือจอ ledger/native-plan/member/M5B-COMMANDS.md · ข้อสอบ scripts/qc-member-m5b.mts) ──
     // แลกให้ลูกค้า = คนที่ส่งมอบของได้ (มติผู้คุม: เข้มกว่าเว็บซึ่งใช้ member.loyalty.read)
@@ -52,7 +52,7 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     // เว็บอ่านค่านี้ได้ทุกคนที่เปิดหน้าบัตรได้ — ทางแอปเหลือเฉพาะช่องของหน้าร้าน
     "giftcards.settings.get": { input: "", web: "lib/modules/giftcard/giftcard-actions.ts:189 getGiftCardSettingsAction", can: ["member.customer.read"], filter: giftSettingsForApp }, // ชั้น 1
     // เว็บค้นยอดได้จากรายการบัตร (สิทธิ์อ่านสมาชิก) — ทางแอปต้องพิมพ์เลขเต็ม + จำกัดครั้งกันไล่เลข
-    "giftcards.balance": { input: "", web: "lib/modules/giftcard/giftcard-actions.ts:239 listGiftCardsAction", guard: giftBalanceGuard }, // ชั้น 1
+    "giftcards.balance": { input: "", web: "lib/modules/giftcard/giftcard-actions.ts:239 listGiftCardsAction", guard: giftBalanceGuard }, // ชั้น 2 (อ่านที่เขียนตัวนับการค้นเลขบัตร)
     "giftcards.sell": { input: "buyerCustomerId expiresAt message payMethods recipient satang unitId", web: "lib/modules/giftcard/giftcard-actions.ts:90 sellGiftCardAction", fields: { expiresAt: [] }, guard: giftSellGuard }, // ชั้น 3
     // เว็บมี action แต่ไม่มีปุ่ม — สิทธิ์เดียวกับการขาย + เงินลงสาขาของคนรับ
     "giftcards.reload": { input: "payMethods satang unitId", web: "lib/modules/giftcard/giftcard-actions.ts:123 reloadGiftCardAction", guard: giftReloadGuard }, // ชั้น 3

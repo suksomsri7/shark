@@ -11,7 +11,9 @@
 import { z } from "zod";
 import * as coupon from "@/lib/modules/coupon";
 import { ApiError } from "@/lib/api/respond";
-import { memberCtxOf } from "../actor";
+import { MemberNotFoundError } from "../../errors";
+import { briefFor } from "../../profile";
+import { memberActorOf, memberCtxOf } from "../actor";
 import { loyaltyCtx, resolveCouponSystemId } from "../loyalty";
 import { defineMemberOp, type ApiOp, type ApiOpCtx } from "../op";
 import { jsonSafe } from "../serialize";
@@ -203,6 +205,17 @@ const validate = defineMemberOp({
   },
 });
 
+/**
+ * ออกโค้ดรายคน — ผู้รับทุกคนต้องเป็นสมาชิกของระบบนี้ และสังกัดสาขาที่คนสั่งดูแล (รอบ 16 · กฎเดียวกับออก voucher `prepareIssue`)
+ * ขาดคนเดียว = ไม่พบ และไม่ออกให้ใครเลย
+ */
+async function issueCodesTo(actor: ApiOpCtx<unknown>["actor"], unitId: string | null, input: Omit<Parameters<typeof coupon.issuePerMemberCodes>[0], "tenantId" | "systemId">) {
+  const customerIds = [...new Set(input.customerIds.map((s) => s.trim()).filter(Boolean))];
+  const missing = customerIds.length - (await briefFor(memberCtxOf(actor), memberActorOf(actor), customerIds, { editable: true })).length;
+  if (missing > 0) throw new MemberNotFoundError(`ไม่พบสมาชิก ${missing} คนในรายชื่อผู้รับ (อาจอยู่คนละสาขาหรือถูกรวมไปแล้ว) — ยังไม่ได้ออกโค้ดให้ใคร ตรวจรายชื่อแล้วลองใหม่`);
+  return unwrap(await coupon.issuePerMemberCodes({ ...(await couponSystem(actor, unitId)), ...input, customerIds }));
+}
+
 const issuePerMember = defineMemberOp({
   id: "coupons.issuePerMember",
   method: "POST",
@@ -223,19 +236,14 @@ const issuePerMember = defineMemberOp({
     .strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
-    const sys = await couponSystem(actor, input.unitId ?? null);
     return jsonSafe(
-      unwrap(
-        await coupon.issuePerMemberCodes({
-          tenantId: sys.tenantId,
-          systemId: sys.systemId,
-          couponId: idOf(params.id),
-          customerIds: input.customerIds,
-          ...(input.usageLimit === undefined ? {} : { usageLimit: input.usageLimit }),
-          ...(input.startAt === undefined ? {} : { startAt: input.startAt }),
-          ...(input.endAt === undefined ? {} : { endAt: input.endAt }),
-        }),
-      ),
+      await issueCodesTo(actor, input.unitId ?? null, {
+        couponId: idOf(params.id),
+        customerIds: input.customerIds,
+        ...(input.usageLimit === undefined ? {} : { usageLimit: input.usageLimit }),
+        ...(input.startAt === undefined ? {} : { startAt: input.startAt }),
+        ...(input.endAt === undefined ? {} : { endAt: input.endAt }),
+      }),
     );
   },
 });
@@ -258,16 +266,11 @@ const saveToWallet = defineMemberOp({
     .strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
-    const sys = await couponSystem(actor, input.unitId ?? null);
-    const res = unwrap(
-      await coupon.issuePerMemberCodes({
-        tenantId: sys.tenantId,
-        systemId: sys.systemId,
-        couponId: input.couponId,
-        customerIds: [idOf(params.id)],
-        ...(input.usageLimit === undefined ? {} : { usageLimit: input.usageLimit }),
-      }),
-    );
+    const res = await issueCodesTo(actor, input.unitId ?? null, {
+      couponId: input.couponId,
+      customerIds: [idOf(params.id)],
+      ...(input.usageLimit === undefined ? {} : { usageLimit: input.usageLimit }),
+    });
     return jsonSafe({ saved: true, ...(res.coupons[0] ?? {}) });
   },
 });

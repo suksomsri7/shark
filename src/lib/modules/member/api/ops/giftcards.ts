@@ -14,7 +14,7 @@
 import { z } from "zod";
 import { LEGAL_WARNING_CODES } from "@/lib/core/settings/legal/warnings";
 import * as giftcard from "@/lib/modules/giftcard";
-import type { ApiActor } from "@/lib/api/actor";
+import { isAgentActor, type ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { memberActorOf } from "../actor";
 import { assertGiftReload, assertGiftSale, assertKnownCard, countCardLookup, giftKeys } from "../app-loyalty";
@@ -49,20 +49,22 @@ const list = defineMemberOp({
   rate: "report",
   action: "member.giftcard.manage",
   summary:
-    "Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. Card numbers come back masked.",
+    "Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. An API key gets the full card number in `number` next to `numberMasked`; an AI caller gets both masked, and `q` then matches a card only when the number is complete and each search with a complete number counts as a card lookup (same caps as `giftcards.balance`, 429 above them) - work with the `id` instead.",
   label: "รายการบัตรกำนัล",
   input: z
     .object({
       status: z.enum(["ACTIVE", "DEPLETED", "EXPIRED", "SUSPENDED"]).optional(),
-      q: z.string().trim().max(60).optional().describe("Match on card number or the buyer's name."),
+      q: z.string().trim().max(60).optional().describe("Match on card number. AI callers see masked numbers: only a complete number matches, refer to a card by its id."),
       take: z.coerce.number().int().min(1).max(500).optional(),
     })
     .strict(),
   test: "M2.10-S1.1",
   async handler({ actor, input }) {
+    if (isAgentActor(actor) && giftcard.fullCardDigits(input.q)) await countCardLookup(actor); // เลขครบก็ยังไล่ลองได้ ⇒ นับถังเดียวกับการเช็คยอด · ชื่อ/เลขไม่ครบไม่ตรงใบใดอยู่แล้ว (`numberExact`)
     const b = await loyaltyCtx(actor);
     const res = await giftcard.list(giftCardCtx(b), {
       viewer: memberActorOf(actor),
+      ...(isAgentActor(actor) ? { numberExact: true } : {}),
       ...(input.status ? { status: input.status } : {}),
       ...(input.q ? { q: input.q } : {}),
       ...(input.take ? { take: input.take } : {}),

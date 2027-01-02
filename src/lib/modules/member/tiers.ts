@@ -29,6 +29,7 @@ import { emitOutbox } from "@/lib/core/outbox";
 import * as approval from "@/lib/modules/approval/service";
 import { prisma } from "./db";
 import { hasMemberPerm, type MemberActor } from "./access";
+import { mayHandleValue } from "./visibility";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import type { MemberCtx } from "./privacy";
@@ -941,12 +942,14 @@ export async function getTierRules(ctx: MemberCtx, tierDefId: string): Promise<T
 
 // ───────────────────────── ประเมินระดับ ─────────────────────────
 
+const NOT_FOUND_MEMBER = "ไม่พบสมาชิกคนนี้ในระบบสมาชิกที่เปิดอยู่";
+
 async function loadMember(ctx: MemberCtx, customerId: string, tx?: Tx): Promise<CustomerRow> {
   const row = await db(tx).customer.findFirst({
     where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId },
     select: CUSTOMER_SELECT,
   });
-  if (!row) throw new MemberNotFoundError("ไม่พบสมาชิกคนนี้ในระบบสมาชิกที่เปิดอยู่");
+  if (!row) throw new MemberNotFoundError(NOT_FOUND_MEMBER);
   return row;
 }
 
@@ -1352,6 +1355,8 @@ export async function setManualTier(
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   if (!reason) throw new MemberInputError("ตั้งระดับด้วยมือต้องระบุเหตุผล — เหตุผลนี้จะถูกเก็บไว้ในประวัติของสมาชิก");
   const customer = await loadMember(ctx, customerId);
+  // รอบ 16: ระดับ = มูลค่า (ส่วนลด/สิทธิ์) ⇒ สมาชิกที่สังกัดสาขาตนเท่านั้น · ตรวจตอนยื่น อนุมัติแล้วไม่ตรวจซ้ำ
+  if (!(await mayHandleValue(ctx, actor, { customerId }))) throw new MemberNotFoundError(NOT_FOUND_MEMBER);
   const target = await prisma.memberTierDef.findFirst({
     where: { id: input.tierDefId, tenantId: ctx.tenantId, systemId: ctx.systemId },
   });

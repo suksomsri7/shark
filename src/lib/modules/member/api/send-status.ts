@@ -4,10 +4,13 @@
 import { tenantDb } from "@/lib/core/db";
 import { getNotifEvent } from "../notification-events";
 import type { NotifTemplateConfig } from "../notifications-shared";
+import { describeTemplate } from "@/lib/modules/voucher";
+import { hasMemberPerm, type MemberActor } from "../access";
+import { campaignMessage, isFirstGen, sentFields, takesOver, voucherMark } from "./campaign-audience";
 import { couponsByCode } from "./campaign-coupon";
-import { campaignOwner } from "./campaign-port";
+import { campaignOwner, campaignSending } from "./campaign-port";
 
-export type StoredCampaign = { memberSystemId: string | null; status: string; scheduledAt: Date | null; segmentId: string | null; segmentJson: unknown; content: unknown; variantB: unknown; couponCode: string | null; attachVoucherTemplateId: string | null };
+export type StoredCampaign = { memberSystemId: string | null; firstGen: boolean; status: string; scheduledAt: Date | null; scheduledBy: string | null; updatedAt: Date; sendClaimedAt: Date | null; sendStartedAt: Date | null; sendClaimBy: string | null; segmentId: string | null; segmentJson: unknown; content: unknown; variantB: unknown; couponCode: string | null; attachVoucherTemplateId: string | null };
 
 /** ระบบการตลาดของร้าน — ตัวเดียวกับตอนลงมือ (`resolveCampaignCtx`) */
 async function marketingDb(tenantId: string) {
@@ -19,8 +22,14 @@ async function marketingDb(tenantId: string) {
 export async function storedCampaign(tenantId: string, systemId: string, id: string | undefined): Promise<StoredCampaign | null> {
   if (!id) return null;
   const db = await marketingDb(tenantId);
-  const row = await db?.mktCampaign.findFirst({ where: { id }, select: { memberSystemId: true, status: true, scheduledAt: true, segmentId: true, segmentJson: true, content: true, variantB: true, couponCode: true, attachVoucherTemplateId: true } });
-  return row && (campaignOwner(row) ?? systemId) === systemId ? row : null;
+  const row = await db?.mktCampaign.findFirst({ where: { id }, select: { memberSystemId: true, status: true, scheduledAt: true, scheduledBy: true, updatedAt: true, sendClaimedAt: true, sendStartedAt: true, sendClaimBy: true, segmentId: true, segmentJson: true, channel: true, message: true, channels: true, content: true, variantB: true, couponCode: true, attachVoucherTemplateId: true } });
+  return row && (campaignOwner(row) ?? systemId) === systemId ? { ...row, firstGen: isFirstGen(row), ...campaignMessage(row) } : null;
+}
+
+/** รหัสแคมเปญที่เป็นของระบบสมาชิกนี้ (ตัวตัดสินเดียวกับ `storedCampaign`) */
+export async function ownCampaignIds(tenantId: string, systemId: string, ids: string[]): Promise<Set<string>> {
+  const rows = (await (await marketingDb(tenantId))?.mktCampaign.findMany({ where: { id: { in: ids } }, select: { id: true, memberSystemId: true, segmentJson: true } })) ?? [];
+  return new Set(rows.filter((r) => (campaignOwner(r) ?? systemId) === systemId).map((r) => r.id));
 }
 
 export const UNKNOWN_SEND_STATUS = "ไม่ทราบสถานะการส่ง — เปิดดูก่อนอนุมัติ";
@@ -38,35 +47,71 @@ function shopTime(d: Date): string {
 
 type Ask = { opId: string; input: Record<string, unknown>; params: Record<string, string>; tenantId: string; systemId: string };
 
-/** แคมเปญ: ตามที่ `updateCampaignV2`/`sendDueCampaigns` ทำจริง — แก้แล้วเวลาเดิมในอนาคตคงอยู่ (แถวที่มีเวลา = ตั้งเวลาส่ง) · เวลาที่ผ่านไปแล้ว = กลับเป็นร่าง · ใบรุ่นแรกที่ไม่มีเจ้าของ = รอบส่งข้ามเสมอ แม้ตั้งเวลาใหม่ */
+/** แคมเปญ: ตามที่ `updateCampaignV2`/`sendDueCampaigns` ทำจริง — แก้แล้วเวลาเดิมในอนาคตคงอยู่ (แถวที่มีเวลา = ตั้งเวลาส่ง) · เวลาที่ผ่านไปแล้ว = กลับเป็นร่าง · ใบรุ่นแรกที่ไม่มีเจ้าของ = รอบส่งข้ามเสมอ แม้ตั้งเวลาใหม่ (กลุ่มเป้าหมายอยู่ใน card-audience.ts) */
 async function campaignStatus({ opId, input, params, tenantId, systemId }: Ask): Promise<string[]> {
   const c = await storedCampaign(tenantId, systemId, params.id);
   if (!c) return [UNKNOWN_SEND_STATUS];
   const at = c.scheduledAt ? shopTime(c.scheduledAt) : null;
+  const sending = campaignSending(c, new Date()), stuck = !sending && !!c.sendStartedAt; // ส่งค้างกลางคัน งานตามเวลาจะส่งต่อเอง (marketing/campaigns.ts)
   if (opId === "campaigns.cancel") {
+    if (sending) return ["⚠ กำลังส่งอยู่ — ยกเลิกแล้วจะหยุดคนที่เหลือ"];
+    if (stuck) return ["⚠ ส่งไปบางส่วนแล้วค้าง ระบบจะส่งต่อเอง — ยกเลิกแล้วจะหยุดคนที่เหลือ"];
     if (c.status === "SCHEDULED" && at) return [`ตั้งเวลาส่งไว้ ${at} — ยกเลิกแล้วจะไม่ส่ง`];
     return [c.status === "SENT" ? "ส่งไปแล้ว — ถอนข้อความคืนไม่ได้" : c.status === "DRAFT" ? "ร่าง — ยังไม่ส่ง" : c.status === "CANCELLED" ? "ยกเลิกไปแล้ว" : UNKNOWN_SEND_STATUS];
   }
+  if (sending) return ["⚠ กำลังส่งอยู่ — แก้ไม่ได้จนกว่าจะส่งจบ (ยกเลิกเพื่อหยุดคนที่เหลือได้)"];
   if (c.status === "SENT") return ["ส่งไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ"];
   if (c.status === "CANCELLED") return ["ยกเลิกไปแล้ว — แก้ไม่ได้ คำสั่งนี้จะไม่สำเร็จ"];
   if (c.status !== "DRAFT" && c.status !== "SCHEDULED") return [UNKNOWN_SEND_STATUS];
-  const out = [
+  if (stuck && (!at || c.scheduledAt!.getTime() <= Date.now())) return [`⚠ ส่งไปบางส่วนแล้วค้าง — แก้แล้ว${at && !c.memberSystemId ? "" : "กลับเป็นร่าง "}ระบบจะไม่ส่งต่อให้คนที่เหลือเอง`];
+  if (c.firstGen && !(at && !c.memberSystemId)) return ["⚠ แคมเปญรุ่นเก่านี้ส่งไม่ได้ — สร้างแคมเปญใหม่เพื่อส่ง"]; // กดส่งเองก็ถูกปฏิเสธ (`sendRefusal`) · มีเวลาส่งและไม่มีเจ้าของ = ข้อความด้านล่าง
+  return [
     !at
       ? "ร่าง — ยังไม่ส่ง"
       : !c.memberSystemId
         ? "⚠ แคมเปญรุ่นเก่านี้ระบบจะไม่ส่งเอง แม้ตั้งเวลาไว้ — สร้างแคมเปญใหม่เพื่อส่ง"
         : c.scheduledAt!.getTime() <= Date.now()
-          ? `⚠ เวลาส่งเดิม ${at} ผ่านไปแล้ว — แก้แล้วกลับเป็นร่าง ไม่ส่งจนกว่าจะตั้งเวลาใหม่`
+          ? `⚠ เวลาส่งเดิม ${at} ผ่านไปแล้ว — แก้แล้วกลับเป็นร่าง ไม่ส่งเอง สร้างแคมเปญใหม่เพื่อส่ง`
+          : !c.scheduledBy && !takesOver(sentFields(input))
+            ? `⚠ ตั้งเวลาส่งไว้ ${at} — แต่ระบบจะไม่ส่งเอง เพราะไม่รู้ว่าใครตั้งเวลา`
           : c.status === "DRAFT"
             ? `⚠ ร่างนี้มีเวลาส่ง ${at} ค้างอยู่ — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`
             : `⚠ ตั้งเวลาส่งไว้ ${at} — แก้แล้วจะส่งตามเวลานี้ ไม่มีการถามอีก`,
   ];
-  // ช่องเสียบของแคมเปญ (`member-api-ports.ts` `update`) ไม่พาเงื่อนไขที่ตั้งเองไปด้วย ⇒ ไม่ส่งกลุ่มมา = บันทึกเป็นสมาชิกทุกคน
-  const own = (c.segmentJson as { definition?: { groups?: unknown } } | null)?.definition?.groups;
-  if (!c.segmentId && !input.segmentId && (input.definition === undefined || input.definition === null) && Array.isArray(own) && own.length > 0) {
-    out.push("⚠ กลุ่มเป้าหมายจะกลายเป็นสมาชิกทุกคน — แคมเปญนี้ตั้งเงื่อนไขกลุ่มไว้เอง และคำสั่งนี้ไม่ได้ส่งเงื่อนไขมาด้วย");
-  }
-  return out;
+}
+
+/** แคมเปญตามที่การ์ดแสดง — ตอนลงมือต้องยังเป็นใบนี้และแบบ voucher นี้ (`campaignUnchanged`) */
+export type CampaignSeen = { updatedAt: string; templateId: string | null; voucher: string | null };
+
+/**
+ * แก้แล้วยังเป็นใบที่ตั้งเวลาไว้: ถึงเวลาจะแนบ voucher อะไร และส่งด้วยสิทธิ์ของใคร (กติกาเดียวกับ `updateCampaignV2` — `takesOver`) → บรรทัดรายละเอียดของการ์ด
+ *   `people` = จำนวนคนที่บรรทัดกลุ่มเป้าหมายบอกแล้ว · ชื่อ/มูลค่าแบบบอกเฉพาะคนที่ดูแบบ voucher ได้
+ */
+export async function campaignSendLines(c: StoredCampaign, input: Record<string, unknown>, ctx: { tenantId: string; systemId: string }, viewers: readonly { userId?: string | null; role: string; unitAccess: string[]; permissions: Record<string, unknown> }[], clean: (v: string) => string, people?: number): Promise<{ lines: string[]; seen: CampaignSeen }> {
+  const sent = input.attachVoucherTemplateId, templateId = (typeof sent === "string" ? sent.trim() : sent === undefined ? c.attachVoucherTemplateId : null) || null;
+  const voucher = templateId ? await describeTemplate(ctx, templateId) : null;
+  const seen: CampaignSeen = { updatedAt: c.updatedAt.toISOString(), templateId, voucher: voucher?.mark ?? null };
+  const goes = (c.status === "SCHEDULED" || c.status === "DRAFT") && !!c.memberSystemId && !c.firstGen && !!c.scheduledAt && c.scheduledAt.getTime() > Date.now() && !campaignSending(c, new Date());
+  if (!goes) return { lines: [], seen };
+  const mine = takesOver(sentFields(input)), old = voucherMark(c.segmentJson);
+  const sees = viewers.every((v) => hasMemberPerm(v as MemberActor, "member.promo.manage"));
+  const edited = !mine && templateId && old && old !== voucher?.mark ? " · ⚠ แบบ voucher ถูกแก้หลังตั้งเวลา ถึงเวลาแล้วระบบจะไม่ส่ง" : "";
+  return {
+    lines: [
+      ...(templateId ? [`voucher ที่แนบ: ${!sees ? "มี (คุณไม่มีสิทธิ์ดูแบบ voucher)" : voucher ? `"${clean(voucher.name)}" ${voucher.worth} ต่อคน${people === undefined ? "" : ` · ผู้รับประมาณ ${people.toLocaleString("th-TH")} คน`}` : "ไม่พบแบบ voucher นี้"}${edited}`] : []),
+      `สิทธิ์ที่ใช้ส่ง: ${mine ? "ถึงเวลาแล้วจะส่งด้วยสิทธิ์ของคุณ (คนที่กดยืนยัน)" : c.scheduledBy ? "ถึงเวลาแล้วจะส่งด้วยสิทธิ์ของผู้ตั้งเวลาเดิม (เขาไม่มีสิทธิ์แล้ว = ไม่ส่ง)" : "ไม่รู้ว่าใครตั้งเวลา ระบบจะไม่ส่งเอง"}`,
+    ],
+    seen,
+  };
+}
+
+/** แคมเปญและแบบ voucher ที่แนบยังตรงกับที่การ์ดแสดงไหม (คนแก้ใบเสนอให้แนบแบบอื่น = ไม่มีตัวเทียบของแบบ) */
+export async function campaignUnchanged(ctx: { tenantId: string; systemId: string }, id: string | undefined, seen: CampaignSeen, input: Record<string, unknown>): Promise<boolean> {
+  const c = await storedCampaign(ctx.tenantId, ctx.systemId, id);
+  if (!c) return true; // ไม่พบใบ = ให้คำสั่งจริงตอบ
+  if (c.updatedAt.toISOString() !== seen.updatedAt) return false;
+  const next = input.attachVoucherTemplateId === undefined ? c.attachVoucherTemplateId : input.attachVoucherTemplateId;
+  return !seen.templateId || next !== seen.templateId || ((await describeTemplate(ctx, seen.templateId))?.mark ?? null) === seen.voucher;
 }
 
 async function journeyStatus({ params, tenantId, systemId }: Ask): Promise<string[]> {
@@ -99,28 +144,39 @@ async function noticeStatus({ opId, input, params, tenantId, systemId }: Ask): P
 const issues = (actions: unknown, templateId: string): boolean =>
   Array.isArray(actions) && actions.some((a: { params?: { templateId?: unknown; thenActions?: unknown } } | null) => a?.params?.templateId === templateId || issues(a?.params?.thenActions, templateId));
 
-/** แบบ voucher/คูปองที่แคมเปญตั้งเวลาหรือ journey ที่เปิดอยู่ใช้ — ไม่มีใครใช้ = ไม่มีบรรทัด */
+/** แบบ voucher/คูปองที่แคมเปญตั้งเวลาหรือ journey ที่เปิดอยู่ใช้ — ไม่มีใครใช้ = ไม่มีบรรทัด · คูปองใช้ร่วมกันได้ทั้งร้าน ⇒ แคมเปญของระบบสมาชิกอื่นบอกแค่จำนวน */
 async function usedBySends({ opId, params, tenantId, systemId }: Ask): Promise<string[]> {
   const id = params.id;
   if (!id) return [UNKNOWN_SEND_STATUS];
   const template = opId.startsWith("vouchers.");
   const scheduled = (await (await marketingDb(tenantId))?.mktCampaign.findMany({
-    where: { memberSystemId: systemId, status: "SCHEDULED", scheduledAt: { not: null }, ...(template ? { attachVoucherTemplateId: id } : { couponCode: { not: null }, attachVoucherTemplateId: null }) },
-    select: { scheduledAt: true, couponCode: true },
+    where: { status: "SCHEDULED", scheduledAt: { not: null }, ...(template ? { memberSystemId: systemId, attachVoucherTemplateId: id } : { couponCode: { not: null }, attachVoucherTemplateId: null }) },
+    select: { memberSystemId: true, segmentJson: true, scheduledAt: true, couponCode: true },
     orderBy: { scheduledAt: "asc" },
   })) ?? [];
-  let campaigns = scheduled;
-  if (!template) {
-    const mine = new Set<string>();
-    for (const code of new Set(scheduled.flatMap((c) => c.couponCode?.trim() || []))) if ((await couponsByCode(tenantId, systemId, code)).some((x) => x.id === id)) mine.add(code);
-    campaigns = scheduled.filter((c) => mine.has(c.couponCode?.trim() ?? ""));
-  }
+  const mine = scheduled.filter((c) => (campaignOwner(c) ?? systemId) === systemId);
+  /** โค้ดเดียวกันอาจเป็นคนละใบในคนละระบบ ⇒ ถามด้วยระบบสมาชิกเจ้าของแคมเปญ */
+  const usesCoupon = async (list: typeof scheduled) => {
+    const known = new Map<string, boolean>();
+    const out: typeof scheduled = [];
+    for (const c of list) {
+      const code = c.couponCode?.trim() ?? "", owner = campaignOwner(c) ?? systemId, key = `${owner} ${code}`;
+      if (!known.has(key)) known.set(key, code !== "" && (await couponsByCode(tenantId, owner, code)).some((x) => x.id === id));
+      if (known.get(key)) out.push(c);
+    }
+    return out;
+  };
+  const campaigns = template ? mine : await usesCoupon(mine);
+  const elsewhere = template ? 0 : (await usesCoupon(scheduled.filter((c) => !mine.includes(c)))).length;
   const journeys = template ? (await tenantDb({ tenantId }).automationRule.findMany({ where: { memberSystemId: systemId, scope: "MEMBER_JOURNEY", enabled: true }, select: { actions: true } })).filter((j) => issues(j.actions, id)).length : 0;
   const used = [
     ...(campaigns.length > 0 ? [`แคมเปญที่ตั้งเวลาส่ง ${campaigns.length.toLocaleString("th-TH")} ใบ${campaigns[0]!.scheduledAt ? ` (ใบแรก ${shopTime(campaigns[0]!.scheduledAt)})` : ""}`] : []),
     ...(journeys > 0 ? [`journey ที่เปิดอยู่ ${journeys.toLocaleString("th-TH")} ชุด`] : []),
   ];
-  return used.length > 0 ? [`⚠ ใช้อยู่ใน${used.join(" และ ")} — เปลี่ยนแล้ว${NEXT_TIME}`] : [];
+  return [
+    ...(used.length > 0 ? [`⚠ ใช้อยู่ใน${used.join(" และ ")} — ${elsewhere > 0 ? "มีผลทันที" : `เปลี่ยนแล้ว${NEXT_TIME}`}`] : []), // สองคำเตือนต้องจบใน 200 ตัวแรกด้วยกัน
+    ...(elsewhere > 0 ? [`⚠ มีแคมเปญของระบบสมาชิกอื่นในร้านใช้คูปองนี้อยู่ ${elsewhere.toLocaleString("th-TH")} ใบ`] : []),
+  ];
 }
 
 /** ขอรีวิวเอง: เปิดเมื่อร้านเคยบันทึกการตั้งค่ารีวิว (`member-bridges.ts` `reviewEnabled`) ⇒ บันทึกครั้งแรก = เปิด */

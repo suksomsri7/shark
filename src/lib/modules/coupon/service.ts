@@ -217,6 +217,7 @@ export type PerMemberCodeRow = { customerId: string; couponId: string; code: str
  * 🔴 ใบที่โคลนออกมาตั้ง `saveToWallet: false` เสมอ: กระเป๋าสิทธิ์ของ M2.7 ยังอ่าน "คูปองที่เปิดใช้อยู่
  *    ทั้งระบบ" (ไม่ผูกรายคน) ⇒ ถ้าปล่อย true โค้ดส่วนตัวของคนหนึ่งจะไปโผล่ในกระเป๋าของทุกคน
  *    ผู้เรียกเป็นคนส่งโค้ดถึงเจ้าของเอง (คำตอบบอกว่าโค้ดไหนของใคร)
+ * 🔴 ไม่ตรวจว่า `customerIds` เป็นใคร (โมดูลนี้ไม่รู้จักสมาชิก) — ผู้เรียกตรวจก่อน: `member/api/ops/coupons.ts issueCodesTo` (รอบ 16)
  */
 export async function issuePerMemberCodes(input: {
   tenantId: string;

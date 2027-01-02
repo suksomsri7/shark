@@ -65,6 +65,11 @@ export function coversUnit(actor: MemberActor, unitId: string | null | undefined
   return !!unitId && actor.unitAccess.includes(unitId);
 }
 
+/** คนที่ถูกจำกัดสาขาและดูแลสาขาเดียว = สาขานั้น · หลายสาขา/ไม่จำกัด = null (ไม่เดา) */
+export function soleUnit(actor: MemberActor): string | null {
+  return isUnitScoped(actor) && actor.unitAccess.length === 1 ? actor.unitAccess[0]! : null;
+}
+
 /**
  * M3.7 — โมดูลของไทม์ไลน์ที่แปลว่า "ลูกค้าคนนี้เคยซื้อ/จอง/ใช้บริการที่สาขานั้นจริง" (§6.1 บรรทัด
  * "สมาชิกที่เคยซื้อ/จองในสาขาตน (ผ่าน MemberActivity.unitId)") — ด่านมองเห็นของพนักงานที่ถูกจำกัดสาขา

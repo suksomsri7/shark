@@ -7,6 +7,7 @@
 
 // ── ชนิดข้อมูลบริสุทธิ์ (หน้าจอ client ใช้ตัวเดียวกันได้ผ่าน `campaigns-shared`) ──
 export type {
+  CampaignAudience,
   CampaignChannel,
   CampaignContent,
   CampaignDto,
@@ -36,7 +37,7 @@ export {
   roiOf,
 } from "./campaigns-shared";
 
-export type { CampaignCtx, CampaignDeps, SendRequest, SendResult, SendCampaignResult, SendOptions } from "./campaigns";
+export type { CampaignCtx, CampaignDeps, CampaignSeenBy, SendRequest, SendResult, SendCampaignResult, SendOptions } from "./campaigns";
 
 export {
   /** สร้างแคมเปญ (ร่าง หรือ ตั้งเวลา) — กลุ่มเป้าหมายถูกแช่แข็งไว้ในใบ */
@@ -49,6 +50,8 @@ export {
   listCampaignsV2,
   /** "ถ้าส่งตอนนี้จะเป็นยังไง" — อ่านอย่างเดียว เรียกซ้ำได้ผลเดิม */
   previewCampaign,
+  /** ส่งอีเมลข้อความล้วนหนึ่งฉบับแล้วบอกผลจริง (ทดสอบส่งแคมเปญ) */
+  sendPlainMail,
   /** ส่งจริง (หรือคาไว้ถ้าตั้งเวลาข้างหน้า) — ตัวส่งแต่ละช่องทางฉีดแทนได้ */
   sendCampaignV2,
   /** cron รายชั่วโมง: แคมเปญที่ตั้งเวลาไว้และถึงเวลาแล้วของทุกร้าน */
