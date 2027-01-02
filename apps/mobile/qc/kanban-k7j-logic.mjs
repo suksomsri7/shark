@@ -159,7 +159,7 @@ for (const [name, { row, keys = ["k1", "k2"], ids, ready, then }] of Object.entr
       await settle(150); await ready?.();
       const must = [...ids, ...keys.map((k) => row + k)], lost = must.filter((id) => !V.has(id));
       if (lost.length) throw new Error(`จอ ${win}: ไม่พบ ${lost} · มี ${V.ids(/./)}`);
-      const overs = () => [...globalThis.__screen.nodes].filter((n) => isOver(n) && ups(n).some((u) => u.type === "AiryScreen")).map((n) => boxOf(n.props.style));
+      const overs = () => [...globalThis.__screen.nodes].filter((n) => isOver(n) && ups(n).some((u) => u.type === "AiryScreen")).map((n) => { yes(n.anim, `จอ ${win}: แถบแจ้งผลต้องเป็น Animated.View (View ธรรมดาไม่ขยับตามค่าร่วม)`); return boxOf(n.props.style); });
       const shut = look(), { area, width } = panelAt(win, 1), at = (x) => { const b = M.listBox(x); return { x: b.left, width: b.width }; };
       eq(Object.entries(shut).filter(([, c]) => JSON.stringify(c) !== JSON.stringify(win === PHONE ? [] : [at(area)])), [], `จอ ${win} ปิด · ชิ้นที่ไม่อยู่ในคอลัมน์รายการ`);
       eq(overs(), [win === PHONE ? null : at(area)], `จอ ${win} ปิด · แถบแจ้งผล`);

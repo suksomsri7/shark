@@ -17,13 +17,13 @@ export const settle = async (ms = 30) => {
 /** ขนาดจอ = globalThis.__win (ปริยาย 390×844) · globalThis.__anim = true ⇒ สไตล์ที่ขยับได้คืนค่าจริงตามค่าร่วมตอนวาด · `__live()` = ค่าขณะเรียก (K7j) */
 /** `auth` = ตัวแทนของคนที่ล็อกอิน (ไม่ส่ง = ผู้ใช้ u เจ้าของร้าน) */
 /** ชิ้นจอจริง (K7g R1): `screens` = ไฟล์ .tsx (ใน SRC หรือ "app:<ทางใต้ app/(app)/kanban>") ⇒ เรนเดอร์ด้วย React จริง มี state/effect จริง แล้วแตะผ่าน host.screen
- *  ของแทนมีแค่ชิ้นของ React Native และของกลาง (@/src/components · ธีม): ทุกชิ้นจด props ล่าสุดไว้ ไม่มี DOM · `up` = ชิ้นที่ครอบอยู่ (ไล่ตำแหน่งได้) */
+ *  ของแทนมีแค่ชิ้นของ React Native และของกลาง (@/src/components · ธีม): ทุกชิ้นจด props ล่าสุดไว้ ไม่มี DOM · `up` = ชิ้นที่ครอบอยู่ (ไล่ตำแหน่งได้) · `anim` = เป็นชิ้นของ Animated (สไตล์ที่ขยับได้มีผลจริง) */
 const UI = `import { useRef, useLayoutEffect, useContext, createContext, createElement, Fragment } from "react";
   const Up = (globalThis.__up ??= createContext(null));
   const S = (globalThis.__screen ??= { nodes: new Set(), scrolls: [] });
   const words = (c) => (c == null || typeof c === "boolean" ? "" : Array.isArray(c) ? c.map(words).join("") : typeof c === "object" ? words(c.props?.children) : String(c));
-  const make = (type) => (props) => {
-    const n = useRef(null); n.current ??= { type }; n.current.up = useContext(Up); n.current.props = props; n.current.text = type === "Text" ? words(props.children) : "";
+  const make = (type, anim = false) => (props) => {
+    const n = useRef(null); n.current ??= { type, anim }; n.current.up = useContext(Up); n.current.props = props; n.current.text = type === "Text" ? words(props.children) : "";
     useLayoutEffect(() => { const me = n.current; S.nodes.add(me); return () => void S.nodes.delete(me); }, []);
     useLayoutEffect(() => { if (props.ref && typeof props.ref === "object") props.ref.current = { focus() {}, scrollTo: (o) => S.scrolls.push(o), scrollToEnd: () => S.scrolls.push("end") }; });
     return type === "Text" ? null : createElement(Up.Provider, { value: n.current }, props.children);
@@ -40,7 +40,7 @@ const COMMON = {
   "@/src/components/secretary/SettingRow": `${UI} export const Toggle = make("Toggle");`,
   "@/src/components/ui/rail": "export const RAIL_W = 72;",
   // K7h: จอบอร์ด/รายการ/ภาพรวมทั้งจอ (แผงข้างของแท็บเล็ต)
-  "react-native-reanimated": `${UI} const A = { View: make("View"), ScrollView: make("ScrollView") }; export default A; export const useSharedValue = (v) => useRef({ value: v }).current, useAnimatedStyle = (f) => (globalThis.__anim ? { ...f(), __live: f } : {}), withTiming = (v, _o, done) => (done && setTimeout(() => done(true), 0), v);`,
+  "react-native-reanimated": `${UI} const A = { View: make("View", true), ScrollView: make("ScrollView", true) }; export default A; export const useSharedValue = (v) => useRef({ value: v }).current, useAnimatedStyle = (f) => (globalThis.__anim ? { ...f(), __live: f } : {}), withTiming = (v, _o, done) => (done && setTimeout(() => done(true), 0), v);`,
   "react-native-worklets": "export const scheduleOnRN = (f, ...a) => f(...a);",
   "react-native-safe-area-context": "export const useSafeAreaInsets = () => ({ top: 0, bottom: 0, left: 0, right: 0 });",
 };
