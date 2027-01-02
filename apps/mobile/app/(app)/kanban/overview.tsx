@@ -3,6 +3,7 @@
 //   "บันทึกมุมมองนี้" ขึ้นเมื่อมีตัวกรองที่ยังไม่ได้บันทึก — ไม่มีตัวกรอง = ไม่มีอะไรให้บันทึก
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -212,7 +213,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
           empty={result.gone ? <Empty testID="kanban.overview.gone" icon="grid" title={t("boardGone")} sub={t("boardGoneSub")} /> : <Empty testID="kanban.overview.empty" title={t("overviewClear")} sub={t("overviewClearSub")} />}
         />
       )}
-      <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
+      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
         {canSave && !bar && saveAt ? (
           <View style={styles.save}>
             <CtaButton quiet testID="kanban.overview.save" label={t("saveView")} onPress={() => setSheet("name")} />
@@ -230,7 +231,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
           wide={false}
           bottom={CTA_BOTTOM}
         />
-      </View>
+      </Animated.View>
     </>
   );
   const sys = open?.sys ?? only ?? systems.current?.[0]?.id;

@@ -2,6 +2,7 @@
 //   params: boardId · sys · แตะแถว = เปิดการ์ด (อ่านอย่างเดียว · แท็บเล็ต = แผงเลื่อนจากขวา) · กู้คืน = แถวหายทันที ล้มแล้วกลับมา (archiveStore.ts)
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -210,9 +211,9 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
           )}
         </View>
       </ScrollView>
-      <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
+      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
         <UndoBar screen="archive" bar={bar} canUndo={false} onUndo={() => {}} onClose={() => setBar(null)} wide={false} bottom={CTA_BOTTOM} />
-      </View>
+      </Animated.View>
     </>
   );
   return (

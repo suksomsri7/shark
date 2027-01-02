@@ -1,6 +1,7 @@
 // ชิ้นส่วนที่ปฏิทินกับไทม์ไลน์ใช้ร่วมกัน (K7d): ชิปตัวกรองคน · แถวในแผ่นตัวเลือก · แผ่นเลือกคน · โครงจอ (หัวจอ + เนื้อ + แถบ + แผงการ์ดของแท็บเล็ต)
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { Stack } from "expo-router";
 import { AiryScreen, Icon } from "@/src/components/airy";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
@@ -71,13 +72,13 @@ export function PlanFrame({ screen, title, sys, onBack, onMenu, blocked, tenantI
         ) : (
           children
         )}
-        <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
+        <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
           {/* ผลล้มอยู่เหนือผลสำเร็จ ไม่ทับกัน */}
           <ShelfBars ctl={shelf} bottom={shelved ? SHELVED_BAR : CTA_BOTTOM} onOpen={() => {}}>
             <UndoBar stacked screen={screen} bar={plan.fail && { id: 0, text: plan.fail.text, bad: true, ...(plan.fail.again ? { undo: true, again: true } : {}) }} canUndo={!shelved} onUndo={plan.retryFail} onClose={plan.closeFail} wide={false} bottom={0} />
             <UndoBar stacked screen={screen} bar={plan.bar} canUndo={!shelved} onUndo={plan.undo} onClose={plan.closeBar} wide={false} bottom={0} />
           </ShelfBars>
-        </View>
+        </Animated.View>
         {wide && open ? (
           <CardPanel ctl={panel}>
             <CardBody key={open} ctl={card} wide onClose={panel.close} />

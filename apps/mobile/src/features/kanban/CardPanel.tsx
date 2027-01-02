@@ -68,9 +68,16 @@ const colIn = (room: number): Col => {
 export function useListCol({ area }: Pick<CardPanelCtl<unknown>, "area">): Col {
   return useWideScreen() ? colIn(area) : null;
 }
-/** คอลัมน์ของแถบแจ้งผล/ย้อนกลับ: แผงเปิดอยู่ = กลางส่วนที่ยังเห็น ปุ่มย้อนกลับต้องไม่จมใต้แผง (เหมือนจอบอร์ด) */
-export function useBarCol({ area, cover }: Pick<CardPanelCtl<unknown>, "area" | "cover">): Col {
-  return useWideScreen() ? colIn(area - cover) : null;
+/** คอลัมน์ของแถบแจ้งผล/ย้อนกลับ: มีการ์ดในแผง = กว้างเท่าส่วนที่ยังเห็น และเลื่อนพร้อมแผง (กลางจอ ⇄ กลางส่วนที่เห็น) ปุ่มย้อนกลับไม่จมใต้แผงแม้ระหว่างเลื่อนออก
+ *  ใส่กับ Animated.View เท่านั้น · โทรศัพท์คงระยะ 0 ไว้ — ถอดสไตล์ออกเฉย ๆ Reanimated ไม่ล้าง transform ที่ค้าง (แถบเยื้อง) */
+export function useBarCol({ area, tail, progress }: Pick<CardPanelCtl<unknown>, "area" | "tail" | "progress">) {
+  const wide = useWideScreen();
+  const seen = listBox(area - tail);
+  const rest = Math.round((area - seen.width) / 2);
+  const shift = wide ? seen.left - rest : 0;
+  const glide = useAnimatedStyle(() => ({ transform: [{ translateX: progress.value * shift }] }));
+  const box: Col = wide ? { marginLeft: rest, width: seen.width } : null;
+  return [box, glide];
 }
 
 /** วางเป็นพี่น้องตัวสุดท้ายในเนื้อของ AiryScreen (แท็บเล็ตเท่านั้น) */

@@ -4,6 +4,7 @@
 //   แตะผล: โทรศัพท์ = จอการ์ด · แท็บเล็ต = แผงเลื่อนจากขวา · ไม่มี "บันทึกตัวกรอง" (ยังไม่ทำ)
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -174,9 +175,9 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
           )}
         </View>
       </ScrollView>
-      <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
+      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
         <UndoBar screen="search" bar={bar} canUndo={false} onUndo={() => {}} onClose={() => setBar(null)} wide={false} bottom={CTA_BOTTOM} />
-      </View>
+      </Animated.View>
     </>
   );
   const sys = open?.sys ?? only ?? systems.current?.[0]?.id;

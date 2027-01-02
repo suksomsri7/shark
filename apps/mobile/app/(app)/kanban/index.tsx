@@ -6,6 +6,7 @@
 //   เมนู ⋯: ภาพรวม · ปฏิทินงานรวม · รายงาน · กฎอัตโนมัติ · แม่แบบบอร์ด (หน้าเว็บ) · บอร์ดในคลัง · เปิดแบบเว็บ (TODO: ตั้งค่าระบบ เมื่อมีจอ)
 import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -181,11 +182,11 @@ function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบ�
       {fabShown({ canAdd: cta, panelOpen: panel.open, wide, sheetOpen }) ? (
         tab === "boards" ? <AddFab testID="kanban.boards.create" label={t("newBoard")} onPress={() => setMaking(true)} /> : <AddFab testID="kanban.home.add" label={t("quickAdd")} onPress={openAdd} />
       ) : null}
-      <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
+      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
         <ShelfBars ctl={shelf} bottom={cta ? TOAST_BOTTOM : CTA_BOTTOM} onOpen={openBoard}>
           <UndoBar stacked screen="home" bar={ctl.bar} canUndo onUndo={ctl.undo} onClose={() => ctl.closeBar()} wide={false} bottom={0} />
         </ShelfBars>
-      </View>
+      </Animated.View>
     </>
   );
   // ยังโหลดรายการระบบไม่ได้ = ใช้ตัวที่แตะเข้ามา (ทางถอยไปหน้าเว็บต้องใช้ได้เสมอ)

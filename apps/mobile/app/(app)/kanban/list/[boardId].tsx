@@ -3,6 +3,7 @@
 //   แตะ = เปิดการ์ด (แท็บเล็ต = แผงเลื่อนจากขวา) · กดค้าง หรือเมนู ⋯ = เลือกหลายงาน แล้ว ย้าย / มอบหมาย / ติดป้าย / ตั้งวัน / ทำเสร็จ / เก็บ พร้อมย้อนกลับ (ครั้งละไม่เกิน data.maxMany)
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -317,11 +318,11 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
       )}
       {fab ? <AddFab testID="kanban.list.add" label={t("addCard")} onPress={() => setAddTo((columns.find((x) => !x.isDoneColumn) ?? columns[0]!).id)} /> : null}
       {showBar ? <PickBar title={t("withPicked", { n: ids.length })} note={tooMany ? t("overMany", { n: max, left: ids.length - max }) : null} rows={tooMany ? [] : actions.map((a) => ({ id: a, title: t(ACTS[a]), go: a !== "done" && a !== "drop", press: () => act(a) }))} onHeight={setBarH} /> : null}
-      <View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
+      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, barCol]}>
         <ShelfBars ctl={shelf} bottom={fab ? TOAST_BOTTOM : gone ? SHELVED_BAR : CTA_BOTTOM} onOpen={() => {}}>
           <UndoBar stacked screen="list" bar={active ? null : b.bar} canUndo={!gone} onUndo={b.undo} onClose={b.closeBar} wide={false} bottom={0} />
         </ShelfBars>
-      </View>
+      </Animated.View>
     </>
   );
   const close = () => setSheet(null);
