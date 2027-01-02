@@ -303,6 +303,10 @@ try {
     await PV.eraseMember(ctx, k2);
     const holders = await PT.countPartyHolders(T, p2, { customerIds: [] }, prisma);
     const row = await P.party.findUnique({ where: { id: p2 } });
+    await P.customer.update({ where: { id: x2 }, data: { partyId: p2 } });
+    const ifKept = await PT.countPartyHolders(T, p2, { customerIds: [] }, prisma);
+    await P.customer.update({ where: { id: x2 }, data: { partyId: null } });
+    console.log(`     (2.12 ถ้าไม่ถอด partyId จากรหัสเก่าที่ล้างแล้ว ตัวนับผู้ถือจะได้: ${ifKept})`);
     chk("2.12", "คนที่เก็บไว้กับรหัสเก่าใช้ตัวตนกลางเดียวกัน → ถูกล้าง และไม่เหลือใครถูกนับเป็นผู้ถือ ◆", row.name === ERASED && row.phone === null && holders === 0, "0", { row: [row.name, row.phone], holders });
 
     const alone = await person();
@@ -347,19 +351,20 @@ try {
     const [g, e] = await Promise.all([mg, er]);
     chk("2.17", "มีคนถูกรวมเข้ามาระหว่างที่การลบรอคิว → รหัสที่เพิ่งรวมถูกล้างด้วย ◆", w1 && w2 && g.ok && e.ok && e.val?.erased === true && (await dirt(k2, "CLOSED")).length === 0 && (await dirt(x2, "MERGED")).length === 0, "ล้างสอง", { w1, w2, g: g.msg, e: e.msg ?? e.val, x2: await dirt(x2, "MERGED") });
 
-    // บิลของรหัสเก่า: ลงแถวประวัติที่รหัสเก่าแล้วบวกยอดให้คนที่เก็บไว้ (ลำดับของ `alive.ts`) ชนกับการลบ
+    // คืนเงินบิลที่จ่ายก่อนถูกรวม: ลงแถวประวัติที่ปลายสายแล้วหักยอดที่รหัสเก่า (ลำดับของ `member-bridges.ts recordSpendOnce`) ชนกับการลบ
     const [k3, x3] = [await person(), await person()];
     await merge(k3, x3);
+    await P.customer.update({ where: { id: x3 }, data: { totalSpentSatang: 20_000 } });
     let go!: () => void;
     const gate = new Promise<void>((res) => { go = res; });
     let pidOf!: (n: number) => void;
     const pidAt = new Promise<number>((res) => { pidOf = res; });
     const bill = run(P.$transaction(async (tx: Any) => {
       const [{ pid }] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`;
-      await MB.recordOnce(ctx, { customerId: x3, unitId: UA, module: "pos", type: "PURCHASE", refType: "PosSale", refId: `efu-${rand}`, summary: "ชำระเงิน" }, tx);
+      await MB.recordOnce(ctx, { customerId: k3, unitId: UA, module: "pos", type: "VOID", refType: "PosSale", refId: `efu-${rand}`, summary: "ยกเลิกบิล" }, tx);
       pidOf(Number(pid));
       await gate;
-      await MB.recordSpend(T, k3, 12_300, tx);
+      await MB.recordSpend(T, x3, -12_300, tx);
     }, { timeout: 30_000, maxWait: 15_000 }));
     const pid = await pidAt;
     const er3 = run(PV.eraseMember(ctx, k3));
@@ -367,7 +372,7 @@ try {
     go();
     const [b3, e3] = await Promise.all([bill, er3]);
     console.log(`     (2.18 การลบติดรอบิลจริง: ${w3})`);
-    chk("2.18", "บิลของรหัสเก่าที่ลงครึ่งทางชนกับการลบ → สำเร็จทั้งคู่ บิลไม่ถูกยกเลิก ยอดเข้าครบ", b3.ok && e3.ok && e3.val?.erased === true && (await rowOf(k3)).totalSpentSatang === 12_300, "สำเร็จทั้งคู่", { w3, b3: b3.msg, e3: e3.msg ?? e3.val, spent: (await rowOf(k3)).totalSpentSatang });
+    chk("2.18", "ยกเลิกบิลที่จ่ายก่อนถูกรวม ลงครึ่งทางชนกับการลบ → สำเร็จทั้งคู่ ไม่ไขว้กัน ยอดของรหัสเก่าหักครบ", b3.ok && e3.ok && e3.val?.erased === true && (await rowOf(x3)).totalSpentSatang === 7_700, "สำเร็จทั้งคู่", { w3, b3: b3.msg, e3: e3.msg ?? e3.val, spent: (await rowOf(x3)).totalSpentSatang });
   });
 
   // ═══ 3 findOrCreate เติมตัวตนกลางให้สมาชิกเก่า ═══

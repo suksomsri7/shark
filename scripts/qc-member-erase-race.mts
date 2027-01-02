@@ -196,7 +196,7 @@ try {
     await PV.eraseMember(ctx, b);
     const wiped = await P.party.findUnique({ where: { id: shared } });
     chk("2.3", "ตัวตนกลางที่ลูกค้าอีกคนใช้อยู่ → ไม่ถูกล้าง · ลบคนสุดท้าย = ล้างชื่อและเบอร์", kept.name === "ใช้ร่วม" && kept.phone === phone && wiped.name === ERASED && wiped.phone === null, "คงอยู่ แล้วล้าง", { kept: [kept.name, kept.phone], wiped: [wiped.name, wiped.phone] });
-    // ── พฤติกรรมวันนี้ที่รู้ว่าผิด รอใบของฐาน (`party.countPartyHolders` นับผู้ใช้ไม่ครบ) — แดง = พฤติกรรมเปลี่ยนแล้ว ให้กลับด้านข้อนี้ ──
+    // ── พฤติกรรมวันนี้ที่รู้ว่าผิด รอใบถัดไป (F1: การลบยังไม่ล้าง phoneNorm/taxId/address) — แดง = พฤติกรรมเปลี่ยนแล้ว ให้กลับด้านข้อนี้ ──
     chk("2.4", "[บั๊กที่รู้แล้ว] ล้างตัวตนกลางแล้ว เบอร์รูปแบบค้นหา (phoneNorm) ยังค้าง", wiped.phoneNorm === PT.normalizePartyPhone(phone), "ยังค้าง", wiped.phoneNorm, "MINOR");
 
     const c = await person({});
@@ -208,7 +208,7 @@ try {
     await P.dormLease.create({ data: { tenantId: T, unitId: UA, roomId, partyId: tenantParty, status: "ACTIVE", startDate: new Date("2027-01-01T00:00:00Z"), rentSatang: 450_000 } });
     await PV.eraseMember(ctx, c);
     const lessee = await P.party.findUnique({ where: { id: tenantParty } });
-    chk("2.5", "[บั๊กที่รู้แล้ว] สมาชิกที่เป็นผู้เช่าหอถูกลบ → ชื่อ/เบอร์ของผู้เช่าถูกล้างทั้งที่สัญญายังใช้อยู่", lessee.name === ERASED && lessee.phone === null, "ถูกล้าง", [lessee.name, lessee.phone], "MINOR");
+    chk("2.5", "สมาชิกที่เป็นผู้เช่าหอถูกลบ → ชื่อ/เบอร์ของผู้เช่าคงอยู่ เพราะสัญญาอ่านจากตัวตนกลางสด (ตัวนับผู้ถือรวมหอพักแล้ว)", lessee.name === "ผู้เช่า" && lessee.phone === tp && (await rowOf(c)).name === ERASED, "คงอยู่", [lessee.name, lessee.phone]);
     chk("2.6", "สิ่งที่กู้คืนไม่ได้ของผู้เช่าหอ (เลขผู้เสียภาษี ที่อยู่ เบอร์รูปแบบค้นหา) ต้องไม่ถูกล้าง", lessee.taxId === "1234567890123" && lessee.address === "ที่อยู่ผู้เช่า" && lessee.phoneNorm !== null, "คงอยู่", [lessee.taxId, lessee.address, lessee.phoneNorm]);
   });
 

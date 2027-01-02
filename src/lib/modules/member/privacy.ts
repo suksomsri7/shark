@@ -1354,7 +1354,7 @@ export async function eraseMember(
   const c = await prisma.customer.findFirst({ where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId } });
   if (!c) return { erased: false };
 
-  /** ทุกรหัสที่ล้างในครั้งนี้ — รหัสเก่าที่ถูกรวมเข้ามา (ลึกสุดก่อน) แล้วจึงคนนี้ */
+  /** ทุกรหัสที่ล้างในครั้งนี้ — รหัสเก่าที่ถูกรวมเข้ามา แล้วจึงคนนี้ */
   let wiped: string[] = [customerId];
   let reopened: string[] = [];
   const closeRequest = async () => {
@@ -1391,9 +1391,8 @@ export async function eraseMember(
     wiped = [customerId];
     reopened = merged.reopened;
     now = new Date(); // หลังได้คิว
-    // รหัสเก่าก่อน คนที่เก็บไว้ทีหลัง: บิลของรหัสเก่าลงแถวลูกที่รหัสเก่าแล้วค่อยแก้คนที่เก็บไว้ — ล็อกกลับลำดับ = ไขว้กัน
-    for (const id of merged.codes) await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${id} FOR UPDATE`;
-    await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} FOR UPDATE`;
+    // คนที่เก็บไว้ก่อน รหัสเก่าทีหลัง: คืนเงิน/ยกเลิกบิลลงแถวประวัติที่ปลายสายแล้วค่อยหักยอดที่รหัสเก่า (`member-bridges.ts spentBy`) — ล็อกกลับลำดับ = ไขว้กัน
+    for (const id of [customerId, ...merged.codes]) await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${id} FOR UPDATE`;
     const live = await tx.customer.findFirst({ where: { id: customerId }, select: { name: true, status: true, phone: true, phone2: true, email: true, avatarFileId: true, partyId: true } });
     if (!live || isErased(live)) {
       lost = true;
@@ -1403,8 +1402,7 @@ export async function eraseMember(
     if (outdated) return;
     // รหัสเก่าที่ลบไปก่อนแล้ว = ไม่ล้างซ้ำ (เหตุการณ์ของเขายิงไปแล้ว)
     const old = (await tx.customer.findMany({ where: { id: { in: merged.codes } }, select: { id: true, name: true, status: true, phone: true, phone2: true, email: true, avatarFileId: true, partyId: true, homeUnitId: true } }))
-      .filter((r) => !isErased(r))
-      .sort((a, b) => merged.codes.indexOf(a.id) - merged.codes.indexOf(b.id));
+      .filter((r) => !isErased(r));
     const people = [...old, c];
     const ids = people.map((r) => r.id);
     wiped = ids;
