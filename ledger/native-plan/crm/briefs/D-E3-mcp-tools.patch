@@ -1,0 +1,237 @@
+diff --git a/docs/api/CRM-API.md b/docs/api/CRM-API.md
+index 952982a4d..824ba4ab9 100644
+--- a/docs/api/CRM-API.md
++++ b/docs/api/CRM-API.md
+@@ -2,7 +2,7 @@
+ 
+ <!-- Generated from the operation registry (src/lib/modules/crm/api/registry.ts) by `pnpm exec tsx scripts/gen-crm-api-docs.mts`. Do not edit by hand: fitness F13.11 fails when this file and the generator disagree. -->
+ 
+-Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 144 operations (63 read, 61 write, 20 danger) + 16 customer-portal operations · 98 AI tools.
++Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 144 operations (63 read, 61 write, 20 danger) + 16 customer-portal operations · 101 AI tools.
+ 
+ ## Conventions
+ 
+@@ -389,7 +389,7 @@ Body:
+ 
+ #### `POST /contacts/{id}/privacy/erase-request` — contacts.privacy.eraseRequest
+ 
+-Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it. (ขอลบข้อมูลส่วนบุคคลของลูกค้า)
++Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it. (ขอลบข้อมูลส่วนบุคคลของลูกค้า) AI tool: `crm_request_data_deletion`.
+ 
+ Body:
+ 
+@@ -400,7 +400,7 @@ Body:
+ 
+ #### `POST /contacts/{id}/privacy/erase-cancel` — contacts.privacy.eraseCancel
+ 
+-Cancel an open erase request and keep the contact's data. Works until the data is really erased, even after cancelUntil. No open request, or data already erased, answers 409 state_conflict. People only: API keys answer 403. The reason is kept as evidence; do not put the customer's name or phone in it. (ยกเลิกการลบข้อมูลส่วนบุคคลของลูกค้า)
++Cancel an open erase request and keep the contact's data. Works until the data is really erased, even after cancelUntil. No open request, or data already erased, answers 409 state_conflict. People only: API keys answer 403. The reason is kept as evidence; do not put the customer's name or phone in it. (ยกเลิกการลบข้อมูลส่วนบุคคลของลูกค้า) AI tool: `crm_cancel_data_deletion`.
+ 
+ Body:
+ 
+@@ -410,7 +410,7 @@ Body:
+ 
+ #### `GET /contacts/privacy/erase-requests` — contacts.privacy.eraseList
+ 
+-Open erase requests of the contacts the caller can see, the next to be erased first. state: WAITING, ERASING or FAILED; overdue means the due day passed more than 48 hours ago. The typed reason is never returned. (รายการรอลบข้อมูลส่วนบุคคล)
++Open erase requests of the contacts the caller can see, the next to be erased first. state: WAITING, ERASING or FAILED; overdue means the due day passed more than 48 hours ago. The typed reason is never returned. (รายการรอลบข้อมูลส่วนบุคคล) AI tool: `crm_data_deletion_requests`.
+ 
+ Query:
+ 
+@@ -2077,7 +2077,7 @@ Body:
+ 
+ ## Machine-readable contract
+ 
+-- `GET https://shark.in.th/api/v1/crm/manifest.json` (no key): every shop operation (id, method, path, kind, scope, AI tool), the portal lane, the 98 AI tools and the webhook events - generated from the same registry as this page.
++- `GET https://shark.in.th/api/v1/crm/manifest.json` (no key): every shop operation (id, method, path, kind, scope, AI tool), the portal lane, the 101 AI tools and the webhook events - generated from the same registry as this page.
+ - `GET https://shark.in.th/api/v1/crm/openapi.json` (no key): OpenAPI 3.1 of the shop operations with `x-shark-webhooks`. Called with a CRM key it also lists the concrete `/objects/<key>/records` paths and value schemas of that key's system.
+ - `GET /objects/{key}/schema`: the JSON schema of one custom object's record values (live - a new object or field shows up at once).
+ 
+@@ -2185,6 +2185,9 @@ The in-app assistant and outside agents (`POST https://shark.in.th/api/v1/ai/too
+ | `crm_set_deal_pipeline` | write (proposal) | `deals.pipeline.set` | `crm.deal.reassign` |
+ | `crm_set_contact_consent` | write (proposal) | `contacts.consents.set` | `crm.contact.update` |
+ | `crm_set_company_parent` | write (proposal) | `companies.setParent` | `crm.company.update` |
++| `crm_request_data_deletion` | write (proposal) | `contacts.privacy.eraseRequest` | `crm.contact.delete` |
++| `crm_cancel_data_deletion` | write (proposal) | `contacts.privacy.eraseCancel` | `crm.contact.delete` |
++| `crm_data_deletion_requests` | read (runs at once) | `contacts.privacy.eraseList` | `crm.contact.delete` |
+ 
+ `crm_create_lead` keeps its old name. On a shop that still runs the previous CRM screens it proposes the old `crm_create_lead` action (name, phone, e-mail) exactly as before.
+ 
+diff --git a/ledger/wo-notes/CRM-AI-coverage.md b/ledger/wo-notes/CRM-AI-coverage.md
+index 2b95f38a7..da8c05959 100644
+--- a/ledger/wo-notes/CRM-AI-coverage.md
++++ b/ledger/wo-notes/CRM-AI-coverage.md
+@@ -6,11 +6,11 @@
+ ## สรุป
+ 
+ - คำสั่งทั้งหมด **144**
+-- เปิดเป็นเครื่องมือของตัวเอง **98** — อ่าน 47 · เขียน (ข้อเสนอ) 45 · ยืนยันสองชั้น 6
++- เปิดเป็นเครื่องมือของตัวเอง **101** — อ่าน 48 · เขียน (ข้อเสนอ) 46 · ยืนยันสองชั้น 7
+ - ใช้ผ่านเครื่องมืออื่น **0**
+-- ไม่เปิด (มีเหตุผล) **46** — test 1 · dup_search 5 · people_export 2 · danger_rule 12 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3 · await_base 3
++- ไม่เปิด (มีเหตุผล) **43** — test 1 · dup_search 5 · people_export 2 · danger_rule 12 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3
+ - ยังไม่ตัดสิน **0**
+-- สกิล: `crm` 35 · `crm_records` 15 · `crm_work` 25 · `crm_sales` 12 · `crm_automation` 14
++- สกิล: `crm` 35 · `crm_records` 18 · `crm_work` 25 · `crm_sales` 12 · `crm_automation` 14
+ - op ไดนามิกต่อวัตถุ (`/objects/<key>/records…` ใน OpenAPI ของร้าน · id `<op>.<key>`) = op ต้นแบบ 6 ตัวข้างล่าง (`records.list` `records.export` `records.get` `records.create` `records.update` `records.archive`) ตัวเดียวกัน — สถานะตามต้นแบบ: `records.list` crm_records_query · `records.export` ไม่เปิด (people_export) · `records.get` crm_record_get · `records.create` crm_create_record · `records.update` crm_update_record · `records.archive` crm_archive_record · เครื่องมือรับ `objectKey` จึงใช้ได้กับวัตถุใหม่ทันที
+ 
+ ## เหตุผลที่ไม่เปิด
+@@ -26,8 +26,7 @@
+ - `personal_prefs` — ช่องทาง/เวลาเงียบของการแจ้งเตือนส่วนตัวของคนนั้นเอง — ตั้งเองบนหน้าแจ้งเตือน
+ - `portal_access` — ถอนสิทธิ์เข้าพอร์ทัลของลูกค้า (สิทธิ์เข้าระบบ) — คนทำเองบนจอ/ผ่าน REST
+ - `settings_blob` — ตั้งค่ารวมของระบบ CRM ในก้อนเดียว (รุ่นหน้าจอ · ระยะเก็บข้อมูล · ช่วงคะแนน ฯลฯ) — ตั้งบนหน้าตั้งค่า
+-- `danger_rule` — กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล)
+-- `await_base` — ตัดสินแล้วว่าเปิดเป็นข้อเสนอให้คนยืนยัน (CONTRACT ข้อ 3 · มติเจ้าของ 1 ม.ค.) — รอห้องฐานลงชื่อเครื่องมือในสกิลและชนิดการยืนยัน (ledger/native-plan/crm/briefs/D-E3-mcp-tools.patch) · ระหว่างนี้คนทำเองในแอป
++- `danger_rule` — กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล) · ข้อยกเว้นเดียว: contacts.privacy.eraseRequest (มติเจ้าของ 1 ม.ค. 2570 — ขอลบแบบรอ 7 วัน เป็นข้อเสนอยืนยันสองชั้น)
+ - `access` — ทีมขายกำหนดว่าใครเห็นข้อมูลของใคร (การมองเห็น) — เจ้าของร้านจัดเองบนจอ เลขาไม่แตะการควบคุมสิทธิ์
+ 
+ ## ตาราง
+@@ -175,6 +174,6 @@
+ | `contacts.consents.set` | PUT `/contacts/{id}/consents` | write | `crm_set_contact_consent` (crm_records) · ยืนยันสองชั้น |
+ | `companies.restore` | POST `/companies/{id}/restore` | danger | ไม่เปิด · `danger_rule` |
+ | `companies.setParent` | PUT `/companies/{id}/parent` | write | `crm_set_company_parent` (crm_records) · เขียน — ข้อเสนอให้คนยืนยัน |
+-| `contacts.privacy.eraseRequest` | POST `/contacts/{id}/privacy/erase-request` | danger | ไม่เปิด · `await_base` |
+-| `contacts.privacy.eraseCancel` | POST `/contacts/{id}/privacy/erase-cancel` | write | ไม่เปิด · `await_base` |
+-| `contacts.privacy.eraseList` | GET `/contacts/privacy/erase-requests` | read | ไม่เปิด · `await_base` |
++| `contacts.privacy.eraseRequest` | POST `/contacts/{id}/privacy/erase-request` | danger | `crm_request_data_deletion` (crm_records) · ยืนยันสองชั้น |
++| `contacts.privacy.eraseCancel` | POST `/contacts/{id}/privacy/erase-cancel` | write | `crm_cancel_data_deletion` (crm_records) · เขียน — ข้อเสนอให้คนยืนยัน |
++| `contacts.privacy.eraseList` | GET `/contacts/privacy/erase-requests` | read | `crm_data_deletion_requests` (crm_records) · อ่าน — ทำทันที |
+diff --git a/scripts/qc-crm-ai-coverage.mts b/scripts/qc-crm-ai-coverage.mts
+index aa310b186..4b3ce9443 100644
+--- a/scripts/qc-crm-ai-coverage.mts
++++ b/scripts/qc-crm-ai-coverage.mts
+@@ -81,7 +81,7 @@ try {
+   const destr: string[] = ct.crmDestructiveKinds();
+   const twoStep = ["commissions.approve", "emails.schedule", "portal.invite"];
+   const dangerWithTool = OPS.filter((o) => o.kind === "danger" && o.tool).map((o) => o.id);
+-  chk("AICC-S1.3", "ยืนยันสองชั้น: ถึงลูกค้า (ตั้งเวลาอีเมล · เชิญพอร์ทัล) · เงิน (อนุมัติคอมมิชชัน) = DESTRUCTIVE_KINDS · ออกใบแจ้งหนี้/ไปป์ไลน์ = ชั้นเดียว · op danger ของ CRM ไม่มีเครื่องมือ (กติกา C2.11-X9.1)", dangerWithTool.length === 0 && twoStep.every((id) => destr.includes(ct.crmKindOf(id)) && kt.DESTRUCTIVE_KINDS.has(ct.crmKindOf(id))) && !destr.includes(ct.crmKindOf("deals.invoice")) && !destr.includes(ct.crmKindOf("stages.add")), "ตามกติกา", `${twoStep.filter((id) => !destr.includes(ct.crmKindOf(id))).join(",")} dangerWithTool=${dangerWithTool.join(",")}`);
++  chk("AICC-S1.3", "ยืนยันสองชั้น: ถึงลูกค้า (ตั้งเวลาอีเมล · เชิญพอร์ทัล) · เงิน (อนุมัติคอมมิชชัน) = DESTRUCTIVE_KINDS · ออกใบแจ้งหนี้/ไปป์ไลน์ = ชั้นเดียว · op danger ของ CRM ไม่มีเครื่องมือ (กติกา C2.11-X9.1)", dangerWithTool.join() === "contacts.privacy.eraseRequest" /* ใบ ง-E3: ข้อยกเว้นตามมติเจ้าของ 1 ม.ค. */ && twoStep.every((id) => destr.includes(ct.crmKindOf(id)) && kt.DESTRUCTIVE_KINDS.has(ct.crmKindOf(id))) && !destr.includes(ct.crmKindOf("deals.invoice")) && !destr.includes(ct.crmKindOf("stages.add")), "ตามกติกา", `${twoStep.filter((id) => !destr.includes(ct.crmKindOf(id))).join(",")} dangerWithTool=${dangerWithTool.join(",")}`);
+   const fam = skills.SKILLS.filter((s: Any) => s.id === "crm" || s.id.startsWith("crm_"));
+   chk("AICC-S1.4", "หมวด crm_* โหลดคู่ crm · assertSkillRegistryComplete ผ่าน · คำอธิบายอังกฤษล้วน", fam.length >= 5 && fam.filter((s: Any) => s.id !== "crm").every((s: Any) => (s.alsoLoads ?? []).includes("crm") && /^[\x20-\x7E]+$/.test(s.summary)) && (() => { try { skills.assertSkillRegistryComplete(); return true; } catch { return false; } })(), "ครบ", fam.map((s: Any) => s.id).join(","));
+ 
+diff --git a/scripts/qc-crm-c3.4.mts b/scripts/qc-crm-c3.4.mts
+index fb563157a..bd5ff8ea9 100644
+--- a/scripts/qc-crm-c3.4.mts
++++ b/scripts/qc-crm-c3.4.mts
+@@ -641,7 +641,7 @@ try {
+   // ═════════════════════════════════════════════════════════════════════════════
+   console.log("\n── S3 · at-risk deals (tool + proposal) · S7 visibility · X3 · X9 ──");
+   const names: string[] = (() => { try { return typeof TL.crmToolNames === "function" ? (TL.crmToolNames() as string[]) : []; } catch { return []; } })();
+-  const CRM_TOOLS_EXACT = 98; // ORACLE-EDIT native C2a: +8 เครื่องมือของคำสั่งใหม่ (เดิม 90)
++  const CRM_TOOLS_EXACT = 101; // ORACLE-EDIT ใบ ง-E3: +3 (ขอลบ/ยกเลิก/รายการรอลบ) · native C2a: +8 เครื่องมือของคำสั่งใหม่ (เดิม 90)
+   const NEW_TOOLS = ["crm_deals_at_risk", "crm_issue_quotation", "crm_reports", "crm_quota_progress", "crm_commissions_mine", "crm_stop_sequence", "crm_create_record", "crm_update_record", "crm_create_task_card"];
+   {
+     const skills = read(SKILLS_FILE);
+diff --git a/scripts/qc-crm-c3.8.mts b/scripts/qc-crm-c3.8.mts
+index 5eada14e3..16488d7ae 100644
+--- a/scripts/qc-crm-c3.8.mts
++++ b/scripts/qc-crm-c3.8.mts
+@@ -106,7 +106,7 @@ const MUST: Must[] = [
+ ];
+ const C34_OPS = ["deals.atRisk.list", "activities.taskCard.open"];
+ // ORACLE-EDIT AI-COVERAGE (REVIEW-FIX N5): เดิม 32 · AI-COVERAGE เพิ่มเครื่องมือของ op REST เดิม + op ใหม่ = 90 · native C2a เพิ่ม 8 = 98 ตัวพอดี (ตรึงเลขตรง ๆ เพื่อให้เครื่องมือที่หายไปจับได้) — เพิ่ม/ลดเครื่องมือ CRM ต้องแก้เลขนี้และ c3.4 S3.1 พร้อมกัน
+-const TOOLS_TOTAL = 98;
++const TOOLS_TOTAL = 101; // ใบ ง-E3: +3
+ const OPS_MIN = 117;
+ // every test id a C3.8 op may carry (fitness F13.10 finds the literals here)
+ const TEST_IDS = [
+diff --git a/src/lib/ai/kind-tables.ts b/src/lib/ai/kind-tables.ts
+index cd7d73aec..fc561377a 100644
+--- a/src/lib/ai/kind-tables.ts
++++ b/src/lib/ai/kind-tables.ts
+@@ -326,6 +326,7 @@ export const CONFIRM_KINDS: Readonly<Record<string, ConfirmKind>> = {
+   booking_remove_closure: "remove",
+   inventory_archive_item: "remove",
+   "crm.contacts.consents.set": "remove", // ถอนความยินยอม · บันทึกว่ายินยอม = important (`byInput`)
++  "crm.contacts.privacy.eraseRequest": "remove", // รอ 7 วันแล้วลบถาวรเอง (ยกเลิกได้ระหว่างรอ)
+   "kanban.cards.archive": "remove",
+   "member.members.merge": "remove",
+   "member.segments.delete": "remove",
+diff --git a/src/lib/ai/skills.ts b/src/lib/ai/skills.ts
+index 5fc2ed1eb..07c76de07 100644
+--- a/src/lib/ai/skills.ts
++++ b/src/lib/ai/skills.ts
+@@ -662,13 +662,15 @@ const SKILL_TABLE: Skill[] = [
+   {
+     id: "crm_records",
+     label: "CRM: แก้ผู้ติดต่อและบริษัท",
+-    summary: "Keep CRM contacts and companies tidy: edit a contact or company, lead status, tags, marketing and tracking opt-out, company owner and parent company, per-channel consent, who can own records, link or unlink contacts and companies, find duplicates, import contact rows.",
++    summary: "Keep CRM contacts and companies tidy: edit a contact or company, lead status, tags, marketing and tracking opt-out, company owner and parent company, per-channel consent, who can own records, link or unlink contacts and companies, find duplicates, import contact rows, request or cancel deletion of a contact's personal data.",
+     tools: [
+       "crm_update_contact", "crm_set_lead_status", "crm_set_contact_tags", "crm_set_contact_opt_out", "crm_set_tracking_opt_out",
+       "crm_contact_duplicates", "crm_import_contacts",
+       "crm_update_company", "crm_set_company_owner", "crm_company_add_contact", "crm_company_remove_contact", "crm_company_duplicates",
+       // native C2a ▸ ผู้ดูแลที่เลือกได้ · ความยินยอมรายช่องทาง · บริษัทแม่ ◂
+       "crm_owners", "crm_set_contact_consent", "crm_set_company_parent",
++      // ใบ ง-E3 ▸ ขอลบ/ยกเลิก/รายการรอลบข้อมูลส่วนบุคคล (รอ 7 วัน · เป็นข้อเสนอเสมอ) ◂
++      "crm_request_data_deletion", "crm_cancel_data_deletion", "crm_data_deletion_requests",
+     ],
+     systems: ["CRM"],
+     alsoLoads: ["crm"],
+diff --git a/src/lib/modules/crm/api/assistant-coverage.ts b/src/lib/modules/crm/api/assistant-coverage.ts
+index fb82de5b3..7f26d3806 100644
+--- a/src/lib/modules/crm/api/assistant-coverage.ts
++++ b/src/lib/modules/crm/api/assistant-coverage.ts
+@@ -22,8 +22,7 @@ export const CRM_NOT_EXPOSED_REASON_TH = {
+   personal_prefs: "ช่องทาง/เวลาเงียบของการแจ้งเตือนส่วนตัวของคนนั้นเอง — ตั้งเองบนหน้าแจ้งเตือน",
+   portal_access: "ถอนสิทธิ์เข้าพอร์ทัลของลูกค้า (สิทธิ์เข้าระบบ) — คนทำเองบนจอ/ผ่าน REST",
+   settings_blob: "ตั้งค่ารวมของระบบ CRM ในก้อนเดียว (รุ่นหน้าจอ · ระยะเก็บข้อมูล · ช่วงคะแนน ฯลฯ) — ตั้งบนหน้าตั้งค่า",
+-  danger_rule: "กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล)",
+-  await_base: "ตัดสินแล้วว่าเปิดเป็นข้อเสนอให้คนยืนยัน (CONTRACT ข้อ 3 · มติเจ้าของ 1 ม.ค.) — รอห้องฐานลงชื่อเครื่องมือในสกิลและชนิดการยืนยัน (ledger/native-plan/crm/briefs/D-E3-mcp-tools.patch) · ระหว่างนี้คนทำเองในแอป",
++  danger_rule: "กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล) · ข้อยกเว้นเดียว: contacts.privacy.eraseRequest (มติเจ้าของ 1 ม.ค. 2570 — ขอลบแบบรอ 7 วัน เป็นข้อเสนอยืนยันสองชั้น)",
+   access: "ทีมขายกำหนดว่าใครเห็นข้อมูลของใคร (การมองเห็น) — เจ้าของร้านจัดเองบนจอ เลขาไม่แตะการควบคุมสิทธิ์",
+ } as const;
+ export type CrmNotExposedReason = keyof typeof CRM_NOT_EXPOSED_REASON_TH;
+@@ -72,9 +71,6 @@ export const CRM_OPS_NOT_EXPOSED: Readonly<Record<string, CrmNotExposedReason>>
+   "deals.reopen": "danger_rule",
+   "contacts.restore": "danger_rule",
+   "companies.restore": "danger_rule",
+-  "contacts.privacy.eraseRequest": "await_base",
+-  "contacts.privacy.eraseCancel": "await_base",
+-  "contacts.privacy.eraseList": "await_base",
+ };
+ 
+ export const CRM_OPS_VIA_TOOL: Readonly<Record<string, string>> = {};
+diff --git a/src/lib/modules/crm/api/ops/contact-privacy.ts b/src/lib/modules/crm/api/ops/contact-privacy.ts
+index eadd3b683..2a17ef8fc 100644
+--- a/src/lib/modules/crm/api/ops/contact-privacy.ts
++++ b/src/lib/modules/crm/api/ops/contact-privacy.ts
+@@ -28,6 +28,7 @@ const request = defineCrmOp({
+   summary: "Ask for a contact's personal data to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it.",
+   label: "ขอลบข้อมูลส่วนบุคคลของลูกค้า",
+   input: z.object({ reason }).strict(),
++  tool: { name: "crm_request_data_deletion", hint: "Use only when the customer has asked for their personal data to be deleted. It proposes a request: a person confirms twice, the 7 days start then, and the shop can still cancel." },
+   test: "C7.3-S1.1",
+   async handler({ actor, params, input }) {
+     assertPersonPressed(actor);
+@@ -45,6 +46,7 @@ const cancel = defineCrmOp({
+   summary: "Cancel an open erase request and keep the contact's data. Works until the data is really erased, even after cancelUntil. No open request, or data already erased, answers 409 state_conflict. People only: API keys answer 403. The reason is kept as evidence; do not put the customer's name or phone in it.",
+   label: "ยกเลิกการลบข้อมูลส่วนบุคคลของลูกค้า",
+   input: z.object({ reason }).strict(),
++  tool: { name: "crm_cancel_data_deletion", hint: "Use when the customer changed their mind and the shop wants to keep the contact's data. Needs a human to confirm." },
+   test: "C7.3-S2.1",
+   async handler({ actor, params, input }) {
+     assertPersonPressed(actor);
+@@ -61,6 +63,7 @@ const list = defineCrmOp({
+   summary: "Open erase requests of the contacts the caller can see, the next to be erased first. state: WAITING, ERASING or FAILED; overdue means the due day passed more than 48 hours ago. The typed reason is never returned.",
+   label: "รายการรอลบข้อมูลส่วนบุคคล",
+   input: z.object({ take, cursor, contactId: idStr.optional() }).strict(),
++  tool: { name: "crm_data_deletion_requests", hint: "Use to see which contacts are waiting for their data to be deleted, until when it can be cancelled, and which ones failed." },
+   test: "C7.3-S3.1",
+   async handler({ actor, input }) {
+     const r = await eraseWait.listEraseRequests(crmCtxOf(actor), crmActorOf(actor), input);
+@@ -68,14 +71,4 @@ const list = defineCrmOp({
+   },
+ });
+ 
+-/**
+- * เครื่องมือ AI/MCP ของสามคำสั่งนี้ — 🔴 ยังไม่ผูกกับ op: ชื่อเครื่องมือต้องมีบ้านใน `lib/ai/skills.ts` และชนิดยืนยันใน `lib/ai/kind-tables.ts`
+- * (ไฟล์ของห้องฐาน) ในชุดเดียวกัน · แพตช์พร้อมใช้: ledger/native-plan/crm/briefs/D-E3-mcp-tools.patch · ข้อสอบ d2 ผูกเองเพื่อพิสูจน์ทางข้อเสนอ
+- */
+-export const ERASE_TOOLS: Readonly<Record<string, NonNullable<ApiOp["tool"]>>> = {
+-  "contacts.privacy.eraseRequest": { name: "crm_request_data_deletion", hint: "Use only when the customer has asked for their personal data to be deleted. It proposes a request: a person confirms twice, the 7 days start then, and the shop can still cancel." },
+-  "contacts.privacy.eraseCancel": { name: "crm_cancel_data_deletion", hint: "Use when the customer changed their mind and the shop wants to keep the contact's data. Needs a human to confirm." },
+-  "contacts.privacy.eraseList": { name: "crm_data_deletion_requests", hint: "Use to see which contacts are waiting for their data to be deleted, until when it can be cancelled, and which ones failed." },
+-};
+-
+ export const CONTACT_PRIVACY_OPS: ApiOp[] = [request, cancel, list];

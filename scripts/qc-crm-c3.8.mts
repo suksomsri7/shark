@@ -598,10 +598,13 @@ try {
     const badW: string[] = [];
     let ok2xx = 0;
     let invoiceStatus = -1;
+    // ORACLE-EDIT ใบ ง-E3: ขอลบ/ยกเลิกการลบข้อมูลส่วนบุคคลต้องเป็นคนในร้าน (แบบ D-erase-wait ข้อ 6 · แนวเดียวกับ exportTenant) ⇒ คีย์ทุกชุดรวมผู้ดูแล = 403 พอดี ไม่ใช่ 2xx
+    const PEOPLE_ONLY = new Set(["contacts.privacy.eraseRequest", "contacts.privacy.eraseCancel"]);
     // destructive ops run last so they cannot pull rows from under the others
     const order = [...writesSafe].sort((a, b) => Number(/archive|delete|merge|revoke|reject/.test(String(a.id))) - Number(/archive|delete|merge|revoke|reject/.test(String(b.id))));
     for (const o of order) {
       const r = await callOp(o, kAD.raw, I_SAC);
+      if (PEOPLE_ONLY.has(String(o.id))) { if (!(r.status === 403 && ecode(r) === "forbidden")) badW.push(`${o.id}:${sr(r)}(ต้อง 403)`); continue; }
       if (r.status >= 200 && r.status < 300) ok2xx += 1;
       // REVIEW-FIX S1 (AI-COVERAGE): ไม่มีข้อยกเว้นสำหรับ deals.invoice แล้ว — สิทธิ์บัญชีตัดสินจาก Membership สดของผู้ออกคีย์ (เจ้าของร้านของ fixture นี้)
       //   ⇒ ต้องตอบ 2xx หรือปฏิเสธเชิงธุรกิจเหมือน op อื่น · 403 scope_missing ถือว่าล้ม
