@@ -197,10 +197,11 @@ export const soonKey = (cardId: string, dueAt?: Date): string => `soon:${cardId}
  *    ทุกทางที่บอกเวลานี้ต้องผ่านตัวนี้ ห้ามส่งคอลัมน์ `reminderSentAt` ตรง ๆ · `card` = ต้นฉบับ ไม่ใช่ใบสะท้อน
  */
 export async function soonNoticeAt(ctx: KanbanCtx, card: { id: string; dueAt: Date | null; reminderSentAt: Date | null }): Promise<Date | null> {
-  const at = card.reminderSentAt || !card.dueAt
-    ? card.reminderSentAt
-    : ((await prisma.kanbanDigestSent.findFirst({ where: { tenantId: ctx.tenantId, periodKey: soonKey(card.id, card.dueAt) }, orderBy: { sentAt: "asc" }, select: { sentAt: true } }))?.sentAt ?? null);
-  return at && ctx.actor?.apiRole && !(await keyIssuerSeesAudience(ctx, card.id)) ? null : at;
+  // ด่านก่อนเสมอ ไม่ว่าเตือนแล้วหรือยัง — ไม่งั้นเวลาตอบที่ต่างกันบอกเรื่องเดียวกันได้ (T1)
+  if (ctx.actor?.apiRole && !(await keyIssuerSeesAudience(ctx, card.id))) return null;
+  if (card.reminderSentAt || !card.dueAt) return card.reminderSentAt;
+  const first = await prisma.kanbanDigestSent.findFirst({ where: { tenantId: ctx.tenantId, periodKey: soonKey(card.id, card.dueAt) }, orderBy: { sentAt: "asc" }, select: { sentAt: true } });
+  return first?.sentAt ?? null;
 }
 
 /**
