@@ -27,6 +27,12 @@ function wallClock(ms: number, tz: string): number {
   return Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
 }
 
+/** เวลาบนนาฬิกาของเขต → เวลาจริง: หักส่วนต่างของเขต แล้วหักซ้ำด้วยส่วนต่าง ณ เวลานั้น (วันที่เปลี่ยนเวลาออมแสง) */
+function realTime(wall: number, tz: string): number {
+  const guess = wall - (wallClock(wall, tz) - wall);
+  return wall - (wallClock(guess, tz) - guess);
+}
+
 /**
  * เวลาเช้าของร้าน (ms จริง) ในวันที่ครอบ `due` ตามเขตเวลาของร้าน · `null` = ทุกค่าอยู่หลัง `due`
  * `orFirstOf` (K3v) = ใบที่ต้องออกแน่แม้ไม่ทันกำหนดส่ง: แทน `null` ด้วยค่าที่เร็วที่สุดของวันที่ครอบเวลานี้
@@ -39,10 +45,7 @@ function morningOf(tz: string, open: Map<number, number>, quietEnd: number | nul
     const times: number[] = [];
     for (const minutes of [open.get(new Date(midnight).getUTCDay()), quietEnd, DEFAULT_MORNING]) {
       if (typeof minutes !== "number" || minutes < EARLIEST) continue;
-      const wall = midnight + minutes * 60_000;
-      // เวลาบนนาฬิกา → เวลาจริง: หักส่วนต่างของเขต แล้วหักซ้ำด้วยส่วนต่าง ณ เวลานั้น (วันที่เปลี่ยนเวลาออมแสง)
-      const guess = wall - (wallClock(wall, tz) - wall);
-      times.push(wall - (wallClock(guess, tz) - guess));
+      times.push(realTime(midnight + minutes * 60_000, tz));
     }
     return times;
   };
@@ -50,15 +53,19 @@ function morningOf(tz: string, open: Map<number, number>, quietEnd: number | nul
 }
 
 /** วันไทย "YYYY-MM-DD" */
-const bkkDay = (d: Date): string => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+export const bkkDay = (d: Date): string => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * เวลาเช้าของใบลูกงานซ้ำในวันที่เกิด (K3v/K3y · ใบมอบหมายและใบของกฎใช้เวลาเดียวกัน) — ได้ค่าเสมอ แม้ทุกเวลาเช้าเลยกำหนดส่ง
  * คนย้ายกำหนดส่งไปวันอื่นหรือเอาออก: ยังเป็นเรื่องของเช้าวันที่เกิด (วันอยู่ท้าย `recurrenceKey`)
  */
 export function birthMorning(morning: ShopMorning, c: { dueAt: Date | null; recurrenceKey: string | null; createdAt: Date }): number {
-  const day = c.recurrenceKey?.slice(-10) ?? "";
-  return morning(c.dueAt && bkkDay(c.dueAt) === day ? c.dueAt : new Date(`${day}T23:59:59+07:00`), c.createdAt)!;
+  return dayMorning(morning, c.recurrenceKey?.slice(-10) ?? "", c.dueAt, c.createdAt);
+}
+
+/** เวลาเช้าของรอบรายวันในวันไทย `day` (K4a · กฎเลยกำหนด/วันครบกำหนด) — ได้ค่าเสมอ · การ์ดที่ครบกำหนดวันนั้นเองเลือกเวลาที่ไม่เลยกำหนดส่งก่อน */
+export function dayMorning(morning: ShopMorning, day: string, dueAt: Date | null, orFirstOf = new Date(`${day}T12:00:00+07:00`)): number {
+  return morning(dueAt && bkkDay(dueAt) === day ? dueAt : new Date(`${day}T23:59:59+07:00`), orFirstOf)!;
 }
 
 /** อ่านไม่ได้ = 08:00 เวลาไทย + ลงบันทึก (ร้านยังต้องได้ใบเตือน และต้องไม่ใช่กลางดึก) */

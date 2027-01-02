@@ -3,13 +3,14 @@ import { writeAudit } from "@/lib/core/audit";
 import { emitOutbox } from "@/lib/core/outbox";
 import { Prisma } from "@prisma/client";
 import type { KanbanBoard, KanbanBoardVisibility, KanbanCard, KanbanCardSourceType, KanbanColumn, KanbanLabelColor } from "@prisma/client";
-import { logActivity } from "./activity-log";
+import { scheduleDrain } from "@/lib/outbox-consumers";
+import { birthMark, logActivity } from "./activity-log";
 import { keyBetween, keysBetween } from "./ordering";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import { applyCardLabelNames } from "./labels";
 import { sanitizeDescription } from "./sanitize";
 import { syncSingleAssignee } from "./cards";
-import { notifyCardAssigned } from "./notify";
+import { emitCardAssigned, notifyCardAssigned } from "./notify";
 import { fieldsOnCardForCards } from "./fields";
 // K2.11 — สถานะ "ติดตาม" ของคนที่กำลังดู (ส่งลงหัวบอร์ด/เมนูคอลัมน์)
 import { boardWatchState } from "./watch";
@@ -547,8 +548,8 @@ export async function createCard(input: {
   /** การ์ดที่ชื่อถูกคัดมา (กฎอัตโนมัติ) — จดในประวัติ ให้รู้ที่มาได้แม้ชื่อเปลี่ยน */
   copiedFromCardId?: string | null;
   /**
-   * กฎของใบลูกงานซ้ำที่เกิดกลางคืนเป็นคนสร้าง (K3y R1) — เวลาที่ใบแจ้งของกฎซึ่งทำงานต่อจากการ์ดนี้ต้องรอถึง
-   * จดในประวัติ "สร้างการ์ด" (`automation.ts` `nightCardMorning` อ่าน) · ใบ "ได้รับมอบหมาย" ของระบบยังออกทันที
+   * กฎของรอบกลางคืนเป็นคนสร้าง (K3y R1 · K4a) — ใบ "ได้รับมอบหมาย" ของการ์ดนี้ และใบของกฎที่ทำงานต่อจากมัน รอถึงเวลานี้
+   * จดในประวัติ "สร้างการ์ด" (`automation.ts` `nightCardMorning` · `reminders.ts` `tellRepeatAssignees` อ่าน) · เหตุการณ์ออกทันทีเหมือนเดิม
    */
   noticesWaitUntil?: Date;
   /**
@@ -609,7 +610,7 @@ export async function createCard(input: {
       cardId: created.id,
       actorUserId: input.createdById ?? null,
       type: "CARD_CREATED",
-      data: { title: created.title, columnId: col.id, sourceType: created.sourceType, ...(input.copiedFromCardId ? { copiedFromCardId: input.copiedFromCardId } : {}), ...(input.noticesWaitUntil ? { atBirth: true, noticesWaitUntil: input.noticesWaitUntil.toISOString() } : {}) },
+      data: { title: created.title, columnId: col.id, sourceType: created.sourceType, ...(input.copiedFromCardId ? { copiedFromCardId: input.copiedFromCardId } : {}), ...birthMark({ atBirth: input.noticesWaitUntil }), ...(input.noticesWaitUntil && input.assigneeUserId ? { assignNotice: "morning" } : {}) },
     });
     // K1.15 — เหตุการณ์ `kanban.card.created` ใน tx เดียวกับการสร้างการ์ด (ฮุคขาออก/กฎอัตโนมัติของร้าน)
     // idempotencyKey ผูกกับ id ของการ์ด ⇒ การ์ด 1 ใบ = event 1 ใบตลอดกาล
@@ -632,14 +633,17 @@ export async function createCard(input: {
   // ── K1.2 dual-write: ช่องเดิม + ตารางใหม่ต้องตรงกันเสมอ ──
   const ctx = { tenantId: input.tenantId, systemId: input.systemId, actorUserId: input.createdById ?? null };
   if (input.assigneeUserId) {
-    await syncSingleAssignee(ctx, card.id, input.assigneeUserId, true);
+    await syncSingleAssignee(ctx, card.id, input.assigneeUserId, true, input.noticesWaitUntil && card.createdAt);
   }
   // ผู้เรียกเดิม (seed · AI · actions) ส่งป้ายมาเป็น "ชื่อ" — สร้าง/ผูก KanbanLabel ของบอร์ดให้อัตโนมัติ
   if (input.labels && input.labels.length > 0) {
     await applyCardLabelNames(ctx, { id: card.id, boardId: card.boardId }, input.labels);
   }
-  // มอบหมายตั้งแต่สร้าง → แจ้งผู้รับ
-  if (input.assigneeUserId) {
+  // มอบหมายตั้งแต่สร้าง → แจ้งผู้รับ (กฎกลางคืนสร้าง = ตัวส่งตอนเช้าแจ้งแทน)
+  if (input.assigneeUserId && input.noticesWaitUntil) {
+    await emitCardAssigned(input.tenantId, input.systemId, card, input.assigneeUserId);
+    scheduleDrain();
+  } else if (input.assigneeUserId) {
     await notifyAssignment(input.tenantId, input.systemId, card, input.assigneeUserId);
   }
   // K1.14 — สัญญาณหลัง commit: จออื่นที่เปิดบอร์ดเดียวกันอยู่จะ refresh มาเห็นการ์ดใบใหม่ภายใน ~2 วิ

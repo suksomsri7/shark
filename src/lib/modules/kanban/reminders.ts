@@ -19,6 +19,7 @@ import { errKind, HR_CARD_NOTICE_TH, hrCardsOrAll } from "./hr-cards";
 import { ASSIGN_NOTICE, cardLink, DUE_NOTICE, notifyCardAssigned, notifyKanbanUsers, slipId } from "./notify";
 import { birthMorning, shopMorning, type ShopMorning } from "./shop-morning";
 import { withSweepLine, type SweepTally } from "./sweep-log";
+import { markedMorning } from "./activity-log";
 import { assignKey, dueAudience, purgeSoonNotices, repeatAssigneeTargets, soonKey, type DueAudience, type DueCard, type DueSeat } from "./watch";
 
 const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -367,6 +368,7 @@ type Waiting = { id: string; systemId: string; boardId: string; title: string; c
 
 /**
  * ใบ "ได้รับมอบหมายงาน" ของการ์ดที่งานซ้ำสร้างตอนตีสาม ออกตอนเช้าของร้าน (K3v · มติเจ้าของ 31 ธ.ค.) — เวลาเดียวกับใบเตือน (`shop-morning.ts`)
+ * และของการ์ดที่กฎในรอบกลางคืนสร้างให้คน (K4a · มติ 1–2 ม.ค.) — เวลาเดียวกับใบของกฎคืนนั้น (`noticesWaitUntil` ในประวัติ "สร้างการ์ด")
  * - รอส่ง = ผู้รับผิดชอบที่ติดมาตั้งแต่เกิด (`assignedAt` = `createdAt`) ของใบที่ประวัติ "สร้างการ์ด" จดว่ายังไม่แจ้ง และยังไม่มีหลักฐาน `assignKey`
  *   ถอดออกก่อนเช้า = ไม่มีแถวแล้ว ไม่แจ้ง · คนมอบ/มอบกลับเอง = แจ้งตอนนั้นตามเดิม และ `assignedAt` ใหม่ จึงไม่ได้ซ้ำตอนเช้า · เสร็จ/เก็บ/บอร์ดเข้าคลังก่อนเช้า = ไม่แจ้ง
  * - ทุกเวลาเช้าเลยกำหนดส่ง: ใบเตือนไม่ออก แต่ใบนี้ยังออก (เวลาเช้าที่เร็วที่สุดของวันที่ใบเกิด)
@@ -383,13 +385,14 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
     ...(opts.cardIds ? { id: { in: opts.cardIds } } : {}),
     status: "ACTIVE",
     completedAt: null,
-    recurrenceParentId: { not: null },
-    createdAt: { gt: new Date(nowMs - DAY_MS), lte: now },
+    // การ์ดที่กฎสร้างรู้เวลาเช้าของตัวเองจากประวัติ (เกิดวันนี้ตีสาม หรือหลังเที่ยงคืน) — สองวันเป็นแค่กรอบค้น
+    OR: [{ recurrenceParentId: { not: null }, createdAt: { gt: new Date(nowMs - DAY_MS), lte: now } }, { recurrenceParentId: null, sourceType: "AUTOMATION", createdAt: { gt: new Date(nowMs - 2 * DAY_MS), lte: now } }],
     assignees: { some: { assignedById: null } },
     board: { status: "ACTIVE" },
   } satisfies Where;
   const mornings = new Map<string, Promise<ShopMorning>>();
-  const isMorning = async (tenantId: string, c: { dueAt: Date | null; recurrenceKey: string | null; createdAt: Date }): Promise<boolean> => {
+  const isMorning = async (tenantId: string, c: { dueAt: Date | null; recurrenceKey: string | null; createdAt: Date }, marked: number | null): Promise<boolean> => {
+    if (marked !== null) return marked <= nowMs;
     if (!mornings.has(tenantId)) mornings.set(tenantId, shopMorning(tenantId));
     return birthMorning(await mornings.get(tenantId)!, c) <= nowMs;
   };
@@ -403,16 +406,18 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
     const [held, told, mirrors] = await Promise.all([
-      prisma.kanbanActivity.findMany({ where: { tenantId, cardId: { in: ids }, type: "CARD_CREATED", data: { path: ["assignNotice"], equals: "morning" } }, select: { cardId: true } }),
+      prisma.kanbanActivity.findMany({ where: { tenantId, cardId: { in: ids }, type: "CARD_CREATED", data: { path: ["assignNotice"], equals: "morning" } }, select: { cardId: true, data: true } }),
       prisma.kanbanDigestSent.findMany({ where: { tenantId, periodKey: { in: ids.map(assignKey) } }, select: { userId: true, periodKey: true } }),
       prisma.kanbanCard.findMany({ where: { tenantId, mirrorOfId: { in: ids } }, select: { id: true, mirrorOfId: true } }),
     ]);
-    const isHeld = new Set(held.map((a) => a.cardId));
+    /** ใบที่ยังไม่แจ้ง → เวลาเช้าที่กฎกลางคืนจดไว้ (`null` = ใบลูกงานซ้ำ คิดจากวันที่เกิด) */
+    const waits = new Map(held.map((a) => [a.cardId, markedMorning(a)]));
     const isTold = new Set(told.map((r) => `${r.periodKey} ${r.userId}`));
     const out: Waiting[] = [];
     for (const { assignees, dueAt, recurrenceKey, createdAt, ...card } of rows) {
       const userIds = assignees.filter((a) => a.assignedAt.getTime() === createdAt.getTime() && !isTold.has(`${assignKey(card.id)} ${a.userId}`)).map((a) => a.userId);
-      if (isHeld.has(card.id) && userIds.length > 0 && (await isMorning(tenantId, { dueAt, recurrenceKey, createdAt }))) out.push({ ...card, createdAt, userIds, seats: [card.id, ...mirrors.filter((m) => m.mirrorOfId === card.id).map((m) => m.id)] });
+      const marked = waits.get(card.id);
+      if (marked !== undefined && userIds.length > 0 && (await isMorning(tenantId, { dueAt, recurrenceKey, createdAt }, marked))) out.push({ ...card, createdAt, userIds, seats: [card.id, ...mirrors.filter((m) => m.mirrorOfId === card.id).map((m) => m.id)] });
     }
     return out;
   };

@@ -63,10 +63,16 @@ export async function logActivities(db: ActivityDb, inputs: readonly LogActivity
 }
 
 /**
- * รอยใน `data` ของงานที่กฎทำต่อจากใบลูกงานซ้ำเกิดกลางคืน (K3y) — กฎที่ตามมาจึงรู้ว่ายังเป็นเรื่องของคืนนั้น (ใบแจ้งรอเช้าด้วย)
- * และตอนเช้าแยกได้ว่า "กฎปิดงาน/ปลดคนเอง" ไม่ใช่คนทำ
+ * รอยใน `data` ของงานที่กฎทำในรอบกลางคืน (K3y ใบลูกงานซ้ำเกิด · K4a เลยกำหนด/วันครบกำหนด) — กฎที่ตามมาจึงรู้ว่ายังเป็นเรื่องของคืนนั้น ใบแจ้งรอถึง `noticesWaitUntil` ด้วย
+ * และตอนเช้าแยกได้ว่า "กฎปิดงาน/ปลดคน/เลื่อนวันเอง" ไม่ใช่คนทำ · ติดที่แถวประวัติของงานชิ้นนั้น ไม่ติดที่การ์ด ⇒ คนทำกับใบเดียวกันทีหลัง = เรื่องใหม่ แจ้งทันที
  */
-export const birthMark = (ctx: { atBirth?: true }): { atBirth?: true } => (ctx.atBirth ? { atBirth: true } : {});
+export const birthMark = (ctx: { atBirth?: Date }): { atBirth?: true; noticesWaitUntil?: string } => (ctx.atBirth ? { atBirth: true, noticesWaitUntil: ctx.atBirth.toISOString() } : {});
+
+/** เวลาเช้าที่จดไว้ในประวัติ (`birthMark`) · `null` = ไม่ได้จด */
+export const markedMorning = (row: { data: unknown } | null | undefined): number | null => {
+  const at = Date.parse(String((row?.data as { noticesWaitUntil?: unknown } | null | undefined)?.noticesWaitUntil));
+  return Number.isNaN(at) ? null : at;
+};
 
 /** ผสม `automation` เข้า data โดยไม่ทับคีย์เดิม (data ปกติเป็น object; ถ้าไม่ใช่ก็ปล่อยผ่าน) */
 function mergeAutomation(

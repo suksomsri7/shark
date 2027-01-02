@@ -37,7 +37,7 @@ import { submitForApproval } from "@/lib/modules/approval/service";
 import { OutboundBlockedError, outboundFetch, redirectWarning, webhookSaveProblem } from "@/lib/webhooks/service";
 import { KanbanBoardArchivedError, KanbanForbiddenError, KanbanNotFoundError } from "./access";
 import { decodeCursor, encodeCursor, olderThan } from "./activity";
-import { logActivity } from "./activity-log";
+import { logActivity, markedMorning } from "./activity-log";
 import { archiveCard, changeCardAssignees, setCardAssignees, updateCardFields } from "./cards";
 import { addItem as addChecklistItem, createChecklist } from "./checklists";
 import { prisma } from "./db";
@@ -47,7 +47,7 @@ import { assertBoardRole, visibleCardTitles } from "./members";
 import { moveCard } from "./moves";
 import { cardLink, notifyKanbanUser, notifyKanbanUsers, slipId } from "./notify";
 import { fromTurn, SWEEP_HARD_MS } from "./recurrence";
-import { birthMorning, shopMorning } from "./shop-morning";
+import { bkkDay, birthMorning, dayMorning, shopMorning, type ShopMorning } from "./shop-morning";
 import { withSweepLine, type SweepTally } from "./sweep-log";
 import { ruleKey, whoSeesBoard } from "./watch";
 import { createCard } from "./service";
@@ -199,7 +199,7 @@ export type KanbanRuleRunDto = {
   createdAt: Date;
   /** รอบนี้มีขั้นที่ถูกข้าม (K3l) — รอบที่สำเร็จ: เหตุอยู่ใน `detail` · รอบที่ล้ม: `detail` บอกเหตุที่ล้ม แล้วต่อท้ายด้วยเลขขั้นที่ข้าม */
   skippedSteps: boolean;
-  /** ขั้นแจ้งเตือนที่รอเช้าเพราะการ์ดเป็นใบลูกงานซ้ำที่เกิดกลางคืน (K3y): รอส่ง · ส่งแล้ว (อย่างน้อยหนึ่งคน — คนที่เหลือไม่ได้เพราะอะไรอยู่ใน `detail`) · ไม่มีใครได้ (เหตุอยู่ใน `detail`) · `null` = ไม่มีขั้นที่รอเช้า */
+  /** ขั้นแจ้งเตือนที่รอเช้าเพราะกฎทำงานในรอบกลางคืน (K3y ใบลูกงานซ้ำเกิด · K4a เลยกำหนด/วันครบกำหนด และกฎที่ถูกปลุกต่อ): รอส่ง · ส่งแล้ว (อย่างน้อยหนึ่งคน — คนที่เหลือไม่ได้เพราะอะไรอยู่ใน `detail`) · ไม่มีใครได้ (เหตุอยู่ใน `detail`) · `null` = ไม่มีขั้นที่รอเช้า */
   morningNotice: "waiting" | "sent" | "notSent" | null;
 };
 
@@ -919,8 +919,10 @@ type RunScope = {
   /** null = กฎทำเอง (ประวัติขึ้นว่าระบบทำ) · มีค่า = คนกดปุ่ม */
   actorUserId: string | null;
   actor: KanbanActor;
-  /** มีค่า = กฎทำงานเพราะใบลูกงานซ้ำเกิดกลางคืน ขั้นแจ้งเตือนรอถึงเวลานี้ (K3y) */
+  /** มีค่า = กฎทำงานในรอบกลางคืน ขั้นแจ้งเตือนรอถึงเวลานี้ (K3y · K4a) */
   morningAt?: Date;
+  /** วันครบกำหนด (ไทย) ที่ทำให้กฎนี้ทำงาน — คนเลื่อนไปวันอื่นก่อนเช้า = ไม่แจ้ง (K4a · เฉพาะกฎเลยกำหนด/วันครบกำหนด) */
+  dueDay?: string;
 };
 
 function scopeCtx(scope: RunScope): KanbanCtx {
@@ -930,7 +932,7 @@ function scopeCtx(scope: RunScope): KanbanCtx {
     actorUserId: scope.actorUserId,
     actor: scope.actor,
     automation: { ruleId: scope.ruleId },
-    ...(scope.morningAt ? { atBirth: true as const } : {}),
+    ...(scope.morningAt ? { atBirth: scope.morningAt } : {}),
   };
 }
 
@@ -1281,6 +1283,8 @@ async function rereadCard(action: KanbanRuleAction, tenantId: string, card: Rule
 type Pace = {
   next: number;
   skipped: SkippedStep[];
+  /** ขั้นแจ้งเตือนที่จองไว้ก่อนพัก (K4a) */
+  held: HeldStep[];
   /** แถวประวัติที่เขียนไว้ตอนพัก — ระบบถูกตัดระหว่างพัก กวาดซ้ำต้องเห็นว่ากฎนี้ลงมือไปแล้ว */
   runId?: string;
   check: (hook: boolean) => "go" | "wait" | "stop";
@@ -1304,15 +1308,15 @@ async function executeActions(
   /** แถวประวัติของครั้งนี้ — ตัวกวาดเก็บข้ามการพักใน `pace` · กฎอื่นมีเมื่อจองขั้นที่รอเช้าไว้แล้ว */
   const book: { runId?: string } = pace ?? {};
   /** ขั้นแจ้งเตือนที่รอเช้า (K3y) */
-  const held: HeldStep[] = [];
+  const held: HeldStep[] = pace?.held ?? [];
   /** ช่องของแถวประวัติที่ตัวส่งตอนเช้าอ่าน · `done` = กฎทำจบแล้ว (ยังไม่จบ = ตัวส่งรอก่อน) */
   const holding = (steps: HeldStep[], base: string, done: boolean) => ({
     detail: joinDetail(base, heldText(steps)),
     scheduledAt: scope.morningAt!,
-    payload: { morningNotice: { at: scope.morningAt!.toISOString(), steps, base, done, rule: ruleShape(actions) } satisfies MorningPayload },
+    payload: { morningNotice: { at: scope.morningAt!.toISOString(), steps, base, done, rule: ruleShape(actions), ...(scope.dueDay ? { dueDay: scope.dueDay } : {}) } satisfies MorningPayload },
   });
-  const record = async (status: "OK" | "FAILED", detail: string | null): Promise<void> => {
-    const data = { status, ...(held.length > 0 ? holding(held, detail ?? "", true) : { detail }) };
+  const record = async (status: "OK" | "FAILED", detail: string | null, parked = false): Promise<void> => {
+    const data = { status, ...(held.length > 0 ? holding(held, detail ?? "", !parked) : { detail }) };
     const write = async (): Promise<void> => {
       if (book.runId) {
         await prisma.automationRun.updateMany({ where: { id: book.runId, tenantId: scope.tenantId }, data });
@@ -1333,14 +1337,14 @@ async function executeActions(
   const holdNotice = async (step: number, action: Extract<KanbanRuleAction, { type: "notify" }>, card: RuleCard): Promise<boolean> => {
     if ((await noticeTargets(action.params.to, scope, card)).length === 0) return false;
     const steps = [...held, { step, ...(action.params.to === "assignees" ? { userIds: card.assigneeIds } : {}) }];
-    const data = { status: "FAILED" as const, ...holding(steps, HOLDING_TH, false) };
+    const data = { status: "FAILED" as const, ...holding(steps, joinDetail(detailPrefix ?? "", HOLDING_TH), false) }; // หัว `due:<วัน>` ต้องอยู่ตั้งแต่แถวแรก — ถูกตัดกลางกฎแล้วกวาดซ้ำ จะได้ไม่ทำกฎนี้อีก (K4a)
     if (book.runId) await prisma.automationRun.updateMany({ where: { id: book.runId, tenantId: scope.tenantId }, data });
     else book.runId = (await prisma.automationRun.create({ data: { tenantId: scope.tenantId, ruleId: scope.ruleId, boardId: scope.boardId, cardId: card.id, ...data } })).id;
     held.splice(0, held.length, ...steps);
     return true;
   };
   const skippedText = () => skipped.map((x) => `${SKIPPED_TH}${x.step} (${actionKindLabel(actions[x.step - 1]!)}): ${x.reason}`).join(" · ");
-  const fail = async (i: number, e: unknown, after = ""): Promise<{ status: "FAILED"; skipped: SkippedStep[]; detail: string }> => {
+  const fail = async (i: number, e: unknown, after = "", parked = false): Promise<{ status: "FAILED"; skipped: SkippedStep[]; detail: string }> => {
     // 🔴 แอปกับ `buttonStepMessage` อ่านรูปนี้จากหัวข้อความ — ห้ามเปลี่ยน · ขั้นที่ข้ามต่อท้ายแค่เลขขั้น (แอปไม่แสดงเหตุที่ยาวเกิน 140 ตัว)
     const passed = skipped.length ? ` · ${SKIPPED_TH}${skipped.map((x) => x.step).join(", ")}` : "";
     const action = actions[i]!;
@@ -1349,7 +1353,7 @@ async function executeActions(
     if (own === null) await logOps("WARN", "kanban.automation", "ขั้นของกฎล้มเพราะระบบขัดข้อง", { tenantId: scope.tenantId, detail: `rule ${scope.ruleId} · step ${i + 1} (${action.type}) · ${errKind(e)}` });
     const why = `${own ?? (action.type === "webhook" ? HOOK_BROKE_TH : STEP_BROKE_TH)}${after}`;
     const detail = `${prefix}การกระทำที่ ${i + 1} (${actionKindLabel(action)}): ${why}`.slice(0, (held.length > 0 ? DETAIL_WITH_HELD : 500) - passed.length);
-    await record("FAILED", detail + passed);
+    await record("FAILED", detail + passed, parked);
     return { status: "FAILED", skipped, detail: detail + passed };
   };
   for (const [i, action] of actions.entries()) {
@@ -1376,7 +1380,7 @@ async function executeActions(
       // ถึงคิวแล้วต้องได้อย่างน้อยหนึ่งขั้น ไม่งั้นพักวนโดยไม่คืบหน้า
       if (verdict === "stop" || (verdict === "wait" && went)) {
         pace.next = i;
-        return { ...(await fail(i, new Error(verdict === "wait" ? PARKED_TH : CUT_TH))), halt: verdict };
+        return { ...(await fail(i, new Error(verdict === "wait" ? PARKED_TH : CUT_TH), "", verdict === "wait")), halt: verdict };
       }
       went = true;
     }
@@ -1396,7 +1400,8 @@ async function executeActions(
 
 // ═══════════════════════════ ใบของกฎที่รอเช้า (K3y · มติเจ้าของ 31 ธ.ค.) ═══════════════════════════
 //
-// กฎที่ทำงานเพราะใบลูกของงานซ้ำเกิดตอนกลางคืน: ขั้น "แจ้งเตือน" ไม่ส่งตอนนั้น ขั้นอื่นทำทันทีตามลำดับเดิม
+// กฎที่ทำงานเพราะใบลูกของงานซ้ำเกิดตอนกลางคืน · กฎ "เลยกำหนดส่ง" และกฎวันครบกำหนดของรอบตีสาม กับการ์ดทุกใบ · กฎที่ถูกกฎพวกนี้ปลุกต่อ (K4a · มติ 1–2 ม.ค.):
+// ขั้น "แจ้งเตือน" ไม่ส่งตอนนั้น ขั้นอื่นทำทันทีตามลำดับเดิม
 // - ที่เก็บ = แถวประวัติของกฎครั้งนั้นเอง (`scheduledAt` · `payload` · `finishedAt` — คอลัมน์เดิมของ journey ซึ่งดูเฉพาะแถว WAITING จึงไม่เห็นแถวพวกนี้)
 // - ตัวส่งเกาะ `sweepScheduledRules` (รายชั่วโมง) เวลาเช้าเดียวกับใบเตือน/ใบมอบหมายของงานซ้ำ (`shop-morning.ts`)
 
@@ -1404,8 +1409,8 @@ type HeldStep = { step: number; /** ผู้รับผิดชอบตอ�
 /** รูปของกฎคืนนั้น (R1): ชนิดของทุกขั้น + ลายเซ็นของขั้นแจ้งเตือนทุกขั้น รวมที่ไม่ได้ทำ — มีแต่ค่าย่อย ไม่มีข้อความของกฎ */
 type RuleShape = { kinds: string; notices: NoticeSig[] };
 type NoticeSig = { step: number; to: string; text: string };
-type MorningPayload = { at: string; steps: HeldStep[]; /** ข้อความประวัติส่วนที่ไม่ใช่เรื่องรอเช้า */ base: string; done: boolean; sent?: boolean; /** ไม่มี = แถวที่เขียนก่อน R1 */ rule?: RuleShape };
-const MorningPayloadSchema = z.object({ morningNotice: z.object({ rule: z.object({ kinds: z.string(), notices: z.array(z.object({ step: z.number().int().min(1), to: z.string(), text: z.string() })) }).optional(), at: z.string(), steps: z.array(z.object({ step: z.number().int().min(1), userIds: z.array(z.string()).optional() })), base: z.string(), done: z.boolean(), sent: z.boolean().optional() }) });
+type MorningPayload = { at: string; steps: HeldStep[]; /** ข้อความประวัติส่วนที่ไม่ใช่เรื่องรอเช้า */ base: string; done: boolean; sent?: boolean; /** ไม่มี = แถวที่เขียนก่อน R1 */ rule?: RuleShape; dueDay?: string };
+const MorningPayloadSchema = z.object({ morningNotice: z.object({ rule: z.object({ kinds: z.string(), notices: z.array(z.object({ step: z.number().int().min(1), to: z.string(), text: z.string() })) }).optional(), at: z.string(), steps: z.array(z.object({ step: z.number().int().min(1), userIds: z.array(z.string()).optional() })), base: z.string(), done: z.boolean(), sent: z.boolean().optional(), dueDay: z.string().optional() }) });
 
 const HOLDING_TH = "กฎยังทำขั้นถัดไปไม่จบ ถ้าค้างอย่างนี้ ขั้นที่เหลืออาจทำไปแล้วบางส่วน ตรวจงานก่อนทำเอง";
 const NOTICE_STEP_TH = "แจ้งเตือน";
@@ -1453,50 +1458,66 @@ function morningNoticeOf(r: AutomationRun): KanbanRuleRunDto["morningNotice"] {
   return !m ? null : !r.finishedAt ? "waiting" : m.sent ? "sent" : "notSent";
 }
 
-/**
- * เหตุการณ์นี้เกิดเพราะใบลูกงานซ้ำเกิด (ไม่ใช่คน/คีย์/AI ทำกับใบนั้นทีหลัง)
- * `created` = เสมอ · `assigned` = ไม่มีประวัติว่าใครมอบคนนี้ (ตัวกวาดคัดคนมาจากแม่โดยไม่เขียนประวัติมอบหมาย · `onCreate` = กฎที่สร้างการ์ดมอบไว้ตั้งแต่สร้าง) · `moved`/`completed` = กฎของคืนนั้นเป็นคนย้าย (`birthMark`)
- */
-async function fromBirth(evt: { tenantId: string; type: string; payload: unknown }, cardId: string): Promise<boolean> {
-  const last = (type: "CARD_MOVED" | "CARD_COMPLETED") => prisma.kanbanActivity.findFirst({ where: { tenantId: evt.tenantId, cardId, type, ...(type === "CARD_MOVED" ? { data: { path: ["toColumnId"], equals: payloadString(evt.payload, "toColumnId") ?? "" } } : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { data: true } });
-  switch (evt.type) {
-    case "kanban.card.created":
-      return true;
-    case "kanban.card.assigned": {
-      const userId = payloadString(evt.payload, "assigneeUserId");
-      const given = await prisma.kanbanActivity.findMany({ where: { tenantId: evt.tenantId, cardId, type: "CARD_ASSIGNED" }, select: { data: true } });
-      return !given.some(({ data }) => { const d = data as { userIds?: unknown; automation?: unknown; onCreate?: unknown } | null; return !d?.automation && !d?.onCreate && Array.isArray(d?.userIds) && d.userIds.includes(userId); });
-    }
-    case "kanban.card.moved":
-      return wasAtBirth(await last("CARD_MOVED"));
-    case "kanban.card.completed":
-      return wasAtBirth(await last("CARD_COMPLETED"));
-    default:
-      return false;
-  }
+/** แถวประวัติล่าสุดของการย้าย/ปิดงานที่เป็นต้นเหตุของเหตุการณ์นี้ */
+const lastMove = (evt: NightEvent, cardId: string, type: "CARD_MOVED" | "CARD_COMPLETED") =>
+  prisma.kanbanActivity.findFirst({ where: { tenantId: evt.tenantId, cardId, type, ...(type === "CARD_MOVED" ? { data: { path: ["toColumnId"], equals: payloadString(evt.payload, "toColumnId") ?? "" } } : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { data: true } });
+
+/** ไม่มีประวัติว่าใครมอบคนนี้ (ตัวกวาดคัดคนมาจากแม่โดยไม่เขียนประวัติมอบหมาย · `onCreate` = กฎที่สร้างการ์ดมอบไว้ตั้งแต่สร้าง) */
+async function assignedAtBirth(evt: NightEvent, cardId: string): Promise<boolean> {
+  const userId = payloadString(evt.payload, "assigneeUserId");
+  const given = await prisma.kanbanActivity.findMany({ where: { tenantId: evt.tenantId, cardId, type: "CARD_ASSIGNED" }, select: { data: true } });
+  return !given.some(({ data }) => { const d = data as { userIds?: unknown; automation?: unknown; onCreate?: unknown } | null; return !d?.automation && !d?.onCreate && Array.isArray(d?.userIds) && d.userIds.includes(userId); });
 }
 
+type NightEvent = { tenantId: string; type: string; payload: unknown };
 const wasAtBirth = (row: { data: unknown } | null | undefined): boolean => (row?.data as { atBirth?: unknown } | null | undefined)?.atBirth === true;
 
 /**
- * การ์ดที่กฎของใบลูกงานซ้ำสร้างตอนกลางคืน (R1 · ลูกโซ่ผ่านขั้น "สร้างการ์ด"): เช้าเดียวกับใบอื่นของคืนนั้น · `null` = ไม่ใช่
+ * การ์ดที่กฎของรอบกลางคืนสร้าง (R1 · ลูกโซ่ผ่านขั้น "สร้างการ์ด"): เช้าเดียวกับใบอื่นของคืนนั้น · `null` = ไม่ใช่
  * ถามเฉพาะการ์ดที่กฎสร้าง · อ่านไม่ได้ = ไม่ใช่ (ไม่รู้ว่ารอถึงเมื่อไร และการ์ดของกฎทั่วไปต้องแจ้งทันทีเหมือนเดิม)
  */
 async function nightCardMorning(tenantId: string, card: RuleCard): Promise<number | null> {
   if (card.sourceType !== "AUTOMATION") return null;
-  const row = await prisma.kanbanActivity.findFirst({ where: { tenantId, cardId: card.id, type: "CARD_CREATED", data: { path: ["atBirth"], equals: true } }, select: { data: true } }).catch(() => null);
-  const at = Date.parse(String((row?.data as { noticesWaitUntil?: unknown } | null | undefined)?.noticesWaitUntil));
-  return Number.isNaN(at) ? null : at;
+  return markedMorning(await prisma.kanbanActivity.findFirst({ where: { tenantId, cardId: card.id, type: "CARD_CREATED", data: { path: ["atBirth"], equals: true } }, select: { data: true } }).catch(() => null));
 }
 
-/** เวลาเช้าที่ขั้นแจ้งเตือนของเหตุการณ์นี้ต้องรอ · `null` = ส่งทันที (ไม่ใช่ใบที่งานซ้ำ หรือกฎของมัน สร้าง · เกิดหลังเช้าของร้านแล้ว · ถึงเช้าแล้ว) */
-async function waitUntil(evt: { tenantId: string; type: string; payload: unknown }, card: RuleCard): Promise<Date | null> {
+/**
+ * เช้าของคืนที่เหตุการณ์นี้เป็นเรื่องของมัน · `null` = ไม่ใช่เรื่องของรอบกลางคืน (คน/คีย์/ปุ่ม/กฎตั้งเวลาทำ)
+ * `overdue` = วันของรอบที่แจ้ง (มาจากรอบรายวันเท่านั้น) · `moved`/`completed` = กฎของคืนนั้นเป็นคนทำ (`birthMark`) การ์ดใบไหนก็ได้ · `created`/`assigned` = ติดมากับใบลูกงานซ้ำหรือการ์ดที่กฎกลางคืนสร้าง
+ * ตัดสินไม่ได้กับใบของงานซ้ำ/กฎกลางคืน = รอเช้า: ยังได้ใบ แค่ช้า ดีกว่าปลุกคนตีสาม
+ */
+async function nightMorning(evt: NightEvent, card: RuleCard): Promise<number | null> {
+  const moved = evt.type === "kanban.card.moved" ? "CARD_MOVED" : evt.type === "kanban.card.completed" ? "CARD_COMPLETED" : null;
+  if (evt.type === "kanban.card.overdue") {
+    const due = overdueDay(evt.payload);
+    const days = (evt.payload as { overdueDays?: unknown } | null)?.overdueDays;
+    if (!due || typeof days !== "number") return null;
+    return dayMorning(await shopMorning(evt.tenantId), bkkDay(new Date(new Date(`${due}T12:00:00+07:00`).getTime() + days * DAY_MS)), null);
+  }
+  if (moved) {
+    const row = await lastMove(evt, card.id, moved).catch(() => undefined); // undefined = อ่านไม่ได้
+    if (row !== undefined) {
+      if (!wasAtBirth(row)) return null;
+      const at = markedMorning(row);
+      if (at !== null) return at; // ไม่มี = แถวที่เขียนก่อน K4a ซึ่งมีเฉพาะใบของงานซ้ำ
+    }
+  } else if (evt.type !== "kanban.card.created" && evt.type !== "kanban.card.assigned") return null;
   const chained = card.recurrenceKey ? null : await nightCardMorning(evt.tenantId, card);
   if (!card.recurrenceKey && chained === null) return null;
-  // ตัดสินไม่ได้ = รอเช้า: ยังได้ใบ แค่ช้า ดีกว่าปลุกคนตีสาม
-  if (!(await fromBirth(evt, card.id).catch(() => true))) return null;
-  const at = chained ?? birthMorning(await shopMorning(evt.tenantId), card);
-  return at > Math.max(Date.now(), card.createdAt.getTime()) ? new Date(at) : null;
+  if (evt.type === "kanban.card.assigned" && !(await assignedAtBirth(evt, card.id).catch(() => true))) return null;
+  return chained ?? birthMorning(await shopMorning(evt.tenantId), card);
+}
+
+/** วันครบกำหนด (ไทย) ในเหตุการณ์ "เลยกำหนดส่ง" */
+function overdueDay(payload: unknown): string | null {
+  const due = new Date(payloadString(payload, "dueAt") ?? "");
+  return Number.isNaN(due.getTime()) ? null : bkkDay(due);
+}
+
+/** เวลาเช้าที่ขั้นแจ้งเตือนของเหตุการณ์นี้ต้องรอ · `null` = ส่งทันที (ไม่ใช่เรื่องของรอบกลางคืน · เกิดหลังเช้าของร้านแล้ว · ถึงเช้าแล้ว) */
+async function waitUntil(evt: NightEvent, card: RuleCard): Promise<Date | null> {
+  const at = await nightMorning(evt, card);
+  return at !== null && at > Math.max(Date.now(), card.createdAt.getTime()) ? new Date(at) : null;
 }
 
 /** เพดานของรอบส่งตอนเช้า (object ให้ข้อสอบลดค่าได้) — ที่เหลือชั่วโมงหน้า · `ms` บวกเข้าเวลาของ cron รายชั่วโมง และดูก่อนเริ่มแต่ละคน (R1: push ที่ค้างกินคนละ 4 วินาที) จึงเกินได้หนึ่ง push */
@@ -1599,9 +1620,10 @@ async function sendMorningRun(run: MorningRun, now: Date, until: number): Promis
   if (!row || !card) return notSent("การ์ดไม่มีแล้ว");
   if (card.boardId !== rule.boardId) return notSent("การ์ดย้ายไปบอร์ดอื่นก่อนถึงเช้า");
   // กฎของคืนนั้นปิดงานหรือปลดคนเอง ไม่ใช่เหตุให้ใบหาย (เดิมใบออกไปก่อนแล้วตอนตีสาม) — คนทำทีหลังเท่านั้นที่นับ
-  const undone = await prisma.kanbanActivity.findMany({ where: { tenantId: run.tenantId, cardId: card.id, type: { in: ["CARD_COMPLETED", "CARD_ARCHIVED", "CARD_UNASSIGNED"] } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { type: true, data: true } });
+  const undone = await prisma.kanbanActivity.findMany({ where: { tenantId: run.tenantId, cardId: card.id, type: { in: ["CARD_COMPLETED", "CARD_ARCHIVED", "CARD_UNASSIGNED", "CARD_DUE_SET"] } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { type: true, data: true } });
   if (card.completedAt && !wasAtBirth(undone.find((a) => a.type === "CARD_COMPLETED"))) return notSent("งานเสร็จก่อนถึงเช้า");
   if (row.status !== "ACTIVE" && !wasAtBirth(undone.find((a) => a.type === "CARD_ARCHIVED"))) return notSent("การ์ดถูกเก็บก่อนถึงเช้า");
+  if (morning.dueDay && (card.dueAt ? bkkDay(card.dueAt) : null) !== morning.dueDay && !wasAtBirth(undone.find((a) => a.type === "CARD_DUE_SET"))) return notSent("กำหนดส่งเปลี่ยนก่อนถึงเช้า");
   const droppedByRule = (userId: string) => wasAtBirth(undone.find((a) => a.type === "CARD_UNASSIGNED" && ((a.data as { userIds?: unknown } | null)?.userIds as unknown[] | undefined)?.includes(userId)));
 
   const kept = keptNotices(readActions(rule.actions), morning.rule);
@@ -1790,7 +1812,8 @@ export async function runForKanbanEvent(
 
     const now = new Date();
     let fired = 0;
-    /** ถามเมื่อมีกฎจะทำงานเท่านั้น ครั้งเดียวต่อเหตุการณ์ · การ์ดที่ไม่ได้มาจากงานซ้ำหรือกฎ = ตอบทันทีโดยไม่มีคิวรี */
+    const dueDay = evt.type === "kanban.card.overdue" ? overdueDay(evt.payload) : null;
+    /** ถามเมื่อมีกฎจะทำงานเท่านั้น ครั้งเดียวต่อเหตุการณ์ · การ์ดที่ไม่ได้มาจากงานซ้ำหรือกฎ = ไม่มีคิวรี ยกเว้นย้าย/เสร็จ (หนึ่งคิวรี: กฎกลางคืนเป็นคนทำไหม) */
     let wait: Promise<Date | null> | undefined;
     for (const rule of rules) {
       if (!rule.boardId) continue;
@@ -1804,7 +1827,7 @@ export async function runForKanbanEvent(
       fired++;
       // กฎที่ไม่มีขั้นแจ้งเตือนก็ต้องรู้: ขั้นย้าย/ปิดงานของมันปลุกกฎถัดไปที่อาจแจ้งคน (`birthMark`)
       const morningAt = await (wait ??= waitUntil(evt, card));
-      await executeActions(morningAt ? { ...scope, morningAt } : scope, readActions(rule.actions), card, deps);
+      await executeActions(morningAt ? { ...scope, morningAt, ...(dueDay ? { dueDay } : {}) } : scope, readActions(rule.actions), card, deps);
     }
     return fired;
   } catch (e) {
@@ -1882,6 +1905,7 @@ async function sweepRules(
       const pace: Pace = {
         next: 0,
         skipped: [],
+        held: [],
         check: (hook) => {
           const at = Date.now();
           if (at < hardUntil) return at >= turnUntil ? "wait" : "go";
@@ -2108,6 +2132,9 @@ async function runDueDateRules(now: Date, opts: RuleSweepOpts, tally: SweepTally
   /** การ์ดที่กฎยังไม่ได้ดู (กฎที่มีการ์ดเกินหนึ่งคิว ทำต่อจากเดิม) */
   const rest = new Map<string, string[]>();
   const fired = new Set<string>();
+  /** เวลาเช้าของแต่ละร้าน — อ่านครั้งเดียวต่อรอบ */
+  const mornings = new Map<string, Promise<ShopMorning>>();
+  const morningOf = (tenantId: string) => mornings.get(tenantId) ?? mornings.set(tenantId, shopMorning(tenantId)).get(tenantId)!;
   await sweepRules({ kind: "DUE_DATE", label: "กฎวันครบกำหนด", within: "วันนี้", turn: today }, opts, tally, pick, async (rule, room, round) => {
     const scope = await scopeOfRule(rule, null, SYSTEM_ACTOR);
     if (!scope) return true;
@@ -2130,10 +2157,12 @@ async function runDueDateRules(now: Date, opts: RuleSweepOpts, tally: SweepTally
         if (!already) {
           if (round.ran >= stop || round.timeUp()) return false;
           if (await overQuota(scope.tenantId, scope.boardId, scope.boardName, now)) return true;
+          // มติ 1 ม.ค. (K4a): ขั้นแจ้งคนรอเช้าของร้าน กับการ์ดทุกใบ · ขั้นอื่นทำเวลานี้ · กวาดหลังเช้าแล้ว = แจ้งทันทีเหมือนเดิม
+          const at = dayMorning(await morningOf(rule.tenantId), bkkDateStr(today), card.dueAt);
           round.ran++;
           fired.add(rule.id);
           ids.shift(); // ก่อนลงมือ: ล้มกลางทางแล้วลองซ้ำ ต้องไม่ทำใบนี้อีก (D21)
-          await round.run(scope, actions, card, dayKey);
+          await round.run(at > now.getTime() ? { ...scope, morningAt: new Date(at), dueDay: bkkDay(card.dueAt!) } : scope, actions, card, dayKey);
           if (round.held) return ids.length === 0;
           continue;
         }

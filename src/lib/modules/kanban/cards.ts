@@ -208,6 +208,8 @@ export async function syncSingleAssignee(
   assigneeUserId: string | null,
   /** การมอบหมายที่เป็นส่วนหนึ่งของการสร้างการ์ด — จดในประวัติ ไม่ให้นับเป็น "มีคนทำต่อ" (native B2-R5) */
   onCreate = false,
+  /** ใบแจ้งรอเช้า = เวลาที่การ์ดเกิด ให้ตัวส่งตอนเช้ารู้ว่าเป็นคนที่ติดมาตั้งแต่เกิด (`reminders.ts` · K4a) */
+  assignedAt?: Date,
 ): Promise<void> {
   const card = await prisma.kanbanCard.findFirst({
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
@@ -222,7 +224,7 @@ export async function syncSingleAssignee(
     });
     if (assigneeUserId) {
       await tx.kanbanCardAssignee.createMany({
-        data: [{ cardId, userId: assigneeUserId, tenantId: ctx.tenantId, assignedById: ctx.actorUserId ?? null }],
+        data: [{ cardId, userId: assigneeUserId, tenantId: ctx.tenantId, assignedById: ctx.actorUserId ?? null, ...(assignedAt ? { assignedAt } : {}) }],
         skipDuplicates: true,
       });
     }
@@ -595,7 +597,7 @@ export async function updateCardFields(
       await logActivity(tx, {
         ...base,
         type: "CARD_DUE_SET",
-        data: { dueAt: input.dueAt ? input.dueAt.toISOString() : null, ...(mirror.isMirror ? { viaMirror: true } : {}) },
+        data: { dueAt: input.dueAt ? input.dueAt.toISOString() : null, ...(mirror.isMirror ? { viaMirror: true } : {}), ...birthMark(ctx) },
       });
     }
     return row;
