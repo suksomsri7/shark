@@ -41,6 +41,7 @@ import { issue as issueVoucher, VOUCHER_SYSTEM_ACTOR } from "@/lib/modules/vouch
 import { earnWithLot, getBalance, resolvePointSystemIds } from "@/lib/modules/point";
 import { prisma } from "./db";
 import { canReadMember, hasMemberPerm, type MemberActor } from "./access";
+import { billMemberWhy, resolveBillMember, type BillMember } from "./alive";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import { evaluateSegment, listSegmentFields } from "./segments";
@@ -609,6 +610,18 @@ async function resolveCustomerId(tenantId: string, payload: unknown): Promise<st
   return null;
 }
 
+/**
+ * ทริกเกอร์จากบิล: รหัสบนบิลอาจเป็นบัญชีที่ถูกรวม/ระงับ/ปิดไปแล้ว ⇒ ใช้ตัวตัดสินเดียวกับแต้มของบิล (`alive.ts`) ไม่ใช่สถานะของรหัสนั้นเอง
+ * (ทริกเกอร์อื่นคงเดิม: ถูกรวม = ข้าม · ระงับ/ปิด = ยังวิ่ง)
+ */
+const BILL_EVENT = "pos.sale.paid";
+
+async function billMemberOf(tenantId: string, eventType: string, customerId: string | null): Promise<BillMember | null> {
+  if (eventType !== BILL_EVENT || !customerId) return null;
+  const row = await prisma.customer.findFirst({ where: { id: customerId, tenantId }, select: { memberSystemId: true } });
+  return row ? resolveBillMember({ tenantId, systemId: row.memberSystemId }, customerId) : null;
+}
+
 /** พารามิเตอร์ของทริกเกอร์ตรงกับ event ไหม (วันเกิด 7 วัน ≠ วันเกิด 3 วัน) */
 function paramsMatch(rule: RuleRow, payload: unknown): boolean {
   const def = journeyTriggerDef(rule.event);
@@ -644,11 +657,13 @@ export async function runForEvent(evt: JourneyEvent, opts: JourneyRunOptions = {
   })) as RuleRow[];
   if (rules.length === 0) return { runs: 0 };
 
-  const customerId = await resolveCustomerId(evt.tenantId, evt.payload);
+  const eventCustomerId = await resolveCustomerId(evt.tenantId, evt.payload);
+  const bill = await billMemberOf(evt.tenantId, evt.type, eventCustomerId);
+  const customerId = bill?.endId ?? eventCustomerId;
   const customer = customerId
     ? ((await prisma.customer.findFirst({ where: { id: customerId, tenantId: evt.tenantId }, select: CUSTOMER_SELECT })) as CustomerRow | null)
     : null;
-  if (!customer || customer.status === "MERGED") {
+  if (!customer || (!bill && customer.status === "MERGED")) {
     // 🔴 AUDIT M8: หาสมาชิกของ event ไม่เจอ = ห้ามเงียบ — เขียนแถว SKIPPED ให้ร้านเห็นในหน้า "บันทึกการทำงาน"
     //    ว่า journey ไม่ได้วิ่งเพราะอะไร (ไม่งั้นเจ้าของร้านนั่งรอ journey ที่ไม่มีวันทำงานโดยไม่มีร่องรอย)
     const detail = !customerId
@@ -666,7 +681,7 @@ export async function runForEvent(evt: JourneyEvent, opts: JourneyRunOptions = {
     if (rule.memberSystemId !== customer.memberSystemId) continue;
     if (!paramsMatch(rule, evt.payload)) continue;
     try {
-      if (await enterJourney(rule, customer, { type: evt.type, payload: evt.payload }, eventKey, now, opts.deps ?? {})) runs += 1;
+      if (await enterJourney(rule, customer, { type: evt.type, payload: evt.payload }, eventKey, now, opts.deps ?? {}, bill)) runs += 1;
     } catch {
       // journey เส้นหนึ่งพังต้องไม่ล้ม journey เส้นอื่นของ event เดียวกัน (แถวของมันถูกบันทึก FAILED ในตัวแล้วถ้าไปถึง)
     }
@@ -722,16 +737,21 @@ async function insertMainRun(rule: RuleRow, customerId: string, eventKey: string
   }
 }
 
-async function enterJourney(rule: RuleRow, customer: CustomerRow, event: JourneyEventRef, eventKey: string, now: Date, deps: JourneyDeps): Promise<boolean> {
+async function enterJourney(rule: RuleRow, customer: CustomerRow, event: JourneyEventRef, eventKey: string, now: Date, deps: JourneyDeps, bill: BillMember | null): Promise<boolean> {
+  // การรวมสมาชิกไม่ย้ายแถวบันทึกของ journey ⇒ "เคยทำไปแล้ว" ต้องดูทุกรหัสในสาย ไม่งั้นบิลเดิมเล่นซ้ำหลังถูกรวม = ให้ของสองครั้ง
+  const people = { in: bill?.chain ?? [customer.id] };
   // 1) กันวน — event ใบเดิมกับคนเดิมใน journey เดิม = ทำไปแล้ว (unique ที่ฐานข้อมูลเป็นด่านจริงอีกชั้นตอน insert)
-  const seen = await prisma.automationRun.findFirst({ where: { ruleId: rule.id, customerId: customer.id, eventKey }, select: { id: true } });
+  const seen = await prisma.automationRun.findFirst({ where: { ruleId: rule.id, customerId: people, eventKey }, select: { id: true } });
   if (seen) return false;
+  if (bill && !bill.earnId) {
+    return !!(await insertMainRun(rule, customer.id, eventKey, event, { status: "SKIPPED", detail: `ข้าม — ${billMemberWhy(bill.reason)} บิลนี้จึงไม่มีสมาชิกที่ได้รับ journey นี้` }));
+  }
 
   // 2) เข้าซ้ำ — มีรอบก่อนหน้า (ที่ไม่ใช่ "ข้าม") ภายใน reentryDays (null = เคยเข้าเลย)
   const prior = await prisma.automationRun.findFirst({
     where: {
       ruleId: rule.id,
-      customerId: customer.id,
+      customerId: people,
       stepIndex: null,
       status: { in: ["OK", "HOLDOUT", "FAILED"] },
       ...(rule.reentryDays !== null ? { createdAt: { gte: new Date(now.getTime() - rule.reentryDays * DAY_MS) } } : {}),
@@ -1096,14 +1116,20 @@ async function finishWait(w: WaitRow, now: Date, deps: JourneyDeps): Promise<voi
     await done("CANCELLED", "ยกเลิก — journey ถูกปิดหรือลบก่อนถึงเวลา");
     return;
   }
-  const customer = w.customerId
-    ? ((await prisma.customer.findFirst({ where: { id: w.customerId, tenantId: w.tenantId }, select: CUSTOMER_SELECT })) as CustomerRow | null)
+  const p = waitPayloadOf(w.payload);
+  const bill = await billMemberOf(w.tenantId, p.event.type, w.customerId); // สถานะ ณ ตอนถึงคิว — ระหว่างรออาจถูกรวม/ระงับ/ปิดไปแล้ว
+  const customerId = bill?.endId ?? w.customerId;
+  const customer = customerId
+    ? ((await prisma.customer.findFirst({ where: { id: customerId, tenantId: w.tenantId }, select: CUSTOMER_SELECT })) as CustomerRow | null)
     : null;
-  if (!customer || customer.status === "MERGED") {
+  if (!customer || (!bill && customer.status === "MERGED")) {
     await done("CANCELLED", "ยกเลิก — สมาชิกคนนี้ถูกลบหรือรวมเข้ากับอีกคนไปแล้ว");
     return;
   }
-  const p = waitPayloadOf(w.payload);
+  if (bill && !bill.earnId) {
+    await done("SKIPPED", `ข้าม — ${billMemberWhy(bill.reason)} ณ ตอนที่ถึงเวลา จึงไม่ทำขั้นที่เหลือ`);
+    return;
+  }
   if (p.ifVoucherUnused && p.voucherId) {
     const v = await prisma.voucher.findFirst({ where: { id: p.voucherId, tenantId: w.tenantId }, select: { status: true } });
     if (v?.status === "USED") {
