@@ -29,7 +29,9 @@ export type { MemberActor } from "./access";
 // `hasMemberPerm` เปิดผ่าน facade (M2.6) — โมดูลที่ถือของมีมูลค่าของสมาชิก (บัตรกำนัล/voucher)
 // ต้องตัดสินคีย์ `member.*` ด้วยกติกาเดียวกับโมดูลสมาชิก (§6.1 · MANAGER ไม่ได้ 4 คีย์ยกเว้นโดยปริยาย)
 // ⇒ ห้าม copy ตรรกะไปไว้ที่โมดูลตัวเอง (ด่านที่ก๊อปไว้หลายที่ = วันหนึ่งจะไม่ตรงกันเงียบ ๆ)
-export { toMemberActor, hasMemberPerm, canReadMember } from "./access";
+export { toMemberActor, hasMemberPerm, canReadMember, coversUnit, isUnitScoped } from "./access";
+// รอบ 16 — กฎสาขาของงานที่แตะมูลค่า: โมดูลแต้ม/ตรา/ของรางวัล/voucher ถามที่เดียวกัน (ห้าม copy ไปตัดสินเอง)
+export { mayHandleValue, mayHandleValues } from "./visibility";
 export { MemberNotFoundError, MemberForbiddenError, MemberInputError, MemberConflictError } from "./errors";
 // M2.4 — โมดูลที่บังคับเพดานของตัวเอง (รางวัล/voucher ฯลฯ) อ่านค่า/สร้าง error เพดานผ่านทะเบียนกลางนี้
 // (ทะเบียนเดียว = ข้อความ "ถึงเพดานแพ็กเกจ" คำเดียวกันทั้งระบบ — ห้าม copy ไปประกาศเองที่โมดูลอื่น)
@@ -603,9 +605,12 @@ export {
 // ── REST ชุดสาม (M3.10) — ช่องเสียบแคมเปญของ REST ระบบสมาชิก ──
 // composition root `src/lib/member-api-ports.ts` เสียบตัวจริงของ marketing เข้ามาที่นี่
 // (โมดูลสมาชิกไม่ import marketing — F2 อนุญาตทิศเดียว marketing→member)
-export { campaignOwner, registerMemberCampaignPort } from "./api/campaign-port";
+export { CAMPAIGN_LEASE_MS, campaignOwner, campaignSending, registerMemberCampaignPort } from "./api/campaign-port";
+export { memberActorForKey } from "./api/actor";
 export { knownCouponCode, UNKNOWN_COUPON_TH } from "./api/campaign-coupon";
-export type { CampaignPortCtx, CampaignPortInput, CampaignTestInput, MemberCampaignPort } from "./api/campaign-port";
+export { audienceChange, AudienceError, audienceProblem, audienceWhere, campaignMessage, frozenAudience, isFirstGen, ONE_AUDIENCE_TH, sentFields, takesOver, twoAudiences, UNREADABLE_TH, voucherMark } from "./api/campaign-audience";
+export { audienceView } from "./api/card-audience";
+export type { CampaignPortCtx, CampaignPortInput, CampaignSendInput, CampaignTestInput, MemberCampaignPort } from "./api/campaign-port";
 
 // ── แอปพนักงาน (M3.11 · ภาพ 28) — จอสมาชิก 3 จอของ SHARK HUB ผ่าน `/api/mobile/member/*` ──
 // route ของแอปเรียกชุดนี้เท่านั้น (ไม่แตะ prisma/ตารางของโมดูล) · ทุกตัวรับ actor ของพนักงานคนนั้น

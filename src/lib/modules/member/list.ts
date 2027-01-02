@@ -575,7 +575,7 @@ export async function bulkSetTags(ctx: MemberCtx, actor: MemberActor, ids: strin
       skipped++;
       continue;
     }
-    // แก้ไข = สาขาตนเท่านั้น (ไม่ถามสวิตช์ "เห็นทุกสาขา")
+    // แท็กไม่ใช่มูลค่า = สาขาตน + เคยใช้บริการ (ไม่ถามสวิตช์ "เห็นทุกสาขา" · ด่านเดียวกับ profile.setTags)
     if (!(await inOwnBranches(ctx, actor, row))) {
       skipped++;
       continue;

@@ -88,6 +88,9 @@ export function maskContactText(text: string): string {
 /** ค่ากรองนี้หน้าตาเป็นช่องทางติดต่อ (เลขติดกัน ≥ 7 หลักไม่นับตัวคั่น · อีเมล · ลิงก์) — ใช้ถามคนที่เห็นแบบปิดบังไม่ได้ */
 export const looksLikeContact = (v: string): boolean => /@|\//.test(v) || /\d(?:[\s().,_\u2010-\u2015-]{0,3}\d){6,}/.test(latin(v));
 
+/** ค่าในช่องเบอร์/อีเมลที่เป็นรูปปิดบังของเรา (`081-xxx-1234` · `xxx-xxx-1234` · `•••@โดเมน`) — "xxx@gmail.com" และ "ต่อ x12" เป็นค่าจริงได้ */
+export const isMaskedContact = (key: string, v: unknown): boolean => typeof v === "string" && (key === "email" ? v.includes("•") : (key === "phone" || key === "phone2") && /x{3}|•/i.test(v));
+
 const CONTACT_KEYS: ReadonlySet<string> = new Set(["phone", "phone2", "email", "lineUserId", "facebook"]);
 const CONTACT_NAME = /เบอร์|โทร|มือถือ|อีเมล|ไลน์|เฟซ|เฟส|วอทส์|ติดต่อ|phone|mobile|(?:^|[^a-z])(?:tel|line|fb|ig|wa)(?:[^a-z]|$)|mail|contact|whats|wechat|telegram|facebook|instagram/i;
 
