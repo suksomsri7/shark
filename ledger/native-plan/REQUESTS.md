@@ -20,3 +20,10 @@
 - ตัวแก้ข้อมูลรั่ว (เจ้าของสั่งแก้เอง) · ตั้งจาก main · 1 ไฟล์โค้ด (`src/lib/modules/member/wallet.ts` +2 บรรทัด) + ข้อสอบ `scripts/qc-member-m2.7.mts` · ไม่มี migration · ขอเข้าชุดที่สองถ้าทัน หรือขึ้นเดี่ยวเมื่อเจ้าของสั่ง
 - ด่านที่ผ่าน/ไม่ได้ตรวจ: ดูบล็อกสมาชิกใน `STATUS.md` (บนสุด) · จะชนกับ `wip/native-member-screens` เล็กน้อย (รอบแก้ที่สี่แก้ `walletForApp` ให้ตัดคูปองเฉพาะคนฝั่งแอปแล้ว — ไม่ชนไฟล์เดียวกัน)
 
+
+## 2 ม.ค. 2570 ~17:00 ไทย — สมาชิก → ฐาน (2 ข้อ · นอกเขตห้องสมาชิก · ไม่ขวาง erase-race)
+1. **ช่องแข่ง: Party ถูกล้างชื่อ/เบอร์ ทั้งที่มีผู้ถือใหม่เพิ่งถูกสร้าง** (ตัวแทนวินิจฉัยทำซ้ำได้ 1 ใน 8 รอบบนฐาน QC · log `/root/native-runs/m17-diag/e-3.log` บรรทัด DIAG-A/DIAG-B · ผู้คุมยังไม่ได้ทำซ้ำเอง)
+   - ลำดับ: ตัวรับ `pos.sale.paid` สร้าง `AccountContact` (ถือ Party) ในธุรกรรมหนึ่ง ↔ `eraseMember` นับ `countPartyHolders` ในอีกธุรกรรม มองไม่เห็นแถวที่ยังไม่ commit ⇒ นับได้ 0 ⇒ ล้าง Party · `ensureAccountContact` (`src/lib/modules/account/service.ts:~6500`) ล็อกคนละกุญแจกับการลบ
+   - ผล: กติกา "มีผู้ถือ = ห้ามล้าง Party" ถูกละเมิดเป็นครั้งคราว · ที่เสี่ยงสุดคือตารางที่อ่านชื่อจาก Party สด (สัญญา/บิลหอพัก) · main น่าจะกว้างกว่า (นับก่อนเข้าธุรกรรม) — ยังไม่ได้วัดบน main · ทาง CRM `eraseContact` ใช้ตัวนับเดียวกัน
+   - ขอ: ของกลางให้ "การลบ" กับ "การผูกผู้ถือ Party ใหม่" ถือล็อกต่อ Party ตัวเดียวกัน (เช่น advisory lock ตาม partyId ใน `party/`) แล้วห้องสมาชิกจะเรียกใช้ใน `eraseMember`
+2. **`src/lib/modules/chat/service.ts:~2431` `linkCustomer`** (แอปมือถือเรียกผ่าน `src/app/api/mobile/inbox/conversations/[id]/contact/route.ts`) ผูกห้องแชทกับรหัสสมาชิกที่ลบข้อมูลแล้ว/รหัสเก่าที่ถูกรวมได้ ไม่มี 409 (ผู้ตรวจอิสระ erase-followup รอบ 1 ข้อ M2 · อ่านโค้ด ยังไม่ทำซ้ำ · `/root/native-runs/efu-review/REVIEW-round1.md`) — ขอให้เรียก `member.isErased` (ส่งออกที่ `member/index.ts` ในสาขา `wip/native-member-erase-followup`) หรือผ่าน `member.linkContact` · เกี่ยวเนื่อง: การลบสมาชิกไม่ถอด `ChatContact.customerId/partyId` (ห้องแชทยังชี้รหัสที่ลบ และนับเป็นผู้ถือ Party) — ควรถอดตอนลบไหม เป็นเรื่องที่ต้องตัดสินร่วมกับเจ้าของโมดูลแชท
