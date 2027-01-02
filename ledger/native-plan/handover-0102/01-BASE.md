@@ -20,6 +20,8 @@
 
 ### ข.1 ขึ้น production แล้ว (main = `33b8eb426` · ทรีคนงาน `/root/projects/shark-in-th` — ดูข้อ 1 ว่า ff แล้วหรือยัง)
 
+5 ก้อนเช้า 1 ม.ค. ก่อนตารางนี้ (`42478f67b` · `ed1e71351` · `6654034cd` · `dff9afbee` · `3e5dd1791`) อยู่ใน `00-COMMON.md` หัวข้อ "ขึ้น production 1–2 ม.ค."
+
 | เวลา UTC | main | เนื้อหา | Vercel | OTA (group id) |
 |---|---|---|---|---|
 | 1 ม.ค. 08:17 | `962de766d` | สมาชิก: ก้อนความยินยอม | `dpl_BG8gUubJ8ybq2g4ghtZLfCKM3zGy` | – |
@@ -38,12 +40,15 @@ OTA ล่าสุดสองฝั่ง = ของชุด ข (แถว 
 
 | ลำดับที่แนะนำ | งาน | สาขา · หัว | ผู้ตรวจ (ตามที่ห้องนั้นรายงาน) | ด่านที่ฐานต้องรัน |
 |---|---|---|---|---|
-| 1 | บอร์ดงาน K4b — ปิดอีเมล/เบอร์สมาชิกบอร์ดทางคีย์ + จำกัดตามคนออกคีย์ | `wip/kanban-k4b-member-privacy` `868b4ed1b` (ตั้งบน d9c2f7674 · **ฐานต้องรวม main เอง**) | อิสระ 3 รอบ สุดท้าย "ขึ้นได้" · ใบใน `session/native-kanban` `ledger/native-plan/kanban-briefs/K4b*.md` | typecheck · build · k4b + ชุด k3* · **exclusive หลัง seed: k1.15 k2a k2b** · app-gateway · staff-name · gen-kanban-api-docs --check · ชุดตรรกะจอ kanban-*-logic (18 ชุด) · ก่อนขึ้น: ขอเจ้าของอนุญาตนับคีย์บอร์ดงานบน production ที่ `createdById` ว่าง |
+| 1 | บอร์ดงาน K4b — ปิดอีเมล/เบอร์สมาชิกบอร์ดทางคีย์ + จำกัดตามคนออกคีย์ | `wip/kanban-k4b-member-privacy` `868b4ed1b` (ตั้งบน d9c2f7674 · **ฐานต้องรวม main เอง**) | **ตามที่ห้องบอร์ดงานแจ้งฐาน 2 ม.ค. ~03:55 UTC (ฐาน/Head ยังไม่ได้เปิดใบ):** อิสระ 3 รอบ สุดท้าย "ขึ้นได้" · ใบใน `session/native-kanban` `ledger/native-plan/kanban-briefs/K4b*.md` | typecheck · build · k4b + ชุด k3* · **exclusive หลัง seed: k1.15 k2a k2b** · app-gateway · staff-name · gen-kanban-api-docs --check · ชุดตรรกะจอ kanban-*-logic (18 ชุด) · ก่อนขึ้น: ขอเจ้าของอนุญาตนับคีย์บอร์ดงานบน production ที่ `createdById` ว่าง |
 | 2 | CRM เก็บกวาดข้อสอบ | `wip/native-crm-tidy` `34404d125` | อิสระ "พร้อมขอรวม" (`briefs/TIDY-review.md` บนสาขา) | typecheck · c3.6 · c2.1 (S6.1/S6.2 แดงเดิม = เฉลยร้าน QC เก่า) |
 | 3 | CRM ระยะรอ 7 วันก่อนลบ (ไม่มีทางเข้าเปิด) | `wip/native-crm-d-erase` `a5b694a17` (รวม 86db5ab8a แล้ว) | อิสระ 4 รอบ "พร้อมขอรวม" (`briefs/D-E1E2-review.md`) | typecheck · d1 · c3.9 · c3.5 · **qc-party-holders (ห้อง CRM ยังไม่ได้รัน)** · fitness · build |
-| 4 | CRM C13 ตัวกั้นกลางสมาชิกสำหรับ AI: CM-1 (เซิร์ฟเวอร์ · ซ่อน 4 ช่องใหม่จาก AI) + CM-2 (แอป · **ต้อง OTA**) | `bd1ce263a` + `b850fafa9` | ดู 06-CRM.md | เต็ม + typecheck-app + expo-export + crm-c3 logic |
-| 5 | สมาชิก erase-race (ปิดช่องบันทึกชนกับการลบ) | `639065324` (บน r17 · ต้องรวม main + กลับข้อสอบ ER-2.4/2.5 ที่แดงตั้งใจหลังตัวนับผู้ถือ) | ผ่าน (ตอนรวม d9c2f7674) | ดู 03-MEMBER.md · ตามด้วย `wip/native-member-erase-followup` `f720cf29c` (ยังไม่ส่งขอรวม) |
+| 4 | CRM C13 "ค้นหาสมาชิกใน CRM": CM-1 (เซิร์ฟเวอร์ · ก้อน member ใน `contacts.get` · ซ่อน 4 ช่องใหม่จากทาง AI) + CM-2 (แอป · แถวสมาชิกบนจอลูกค้า · **ต้อง OTA**) — ไม่ใช่ธง `memberHidden` (นั่นคือหนี้ฐาน ข.4 ข้อ 5) | `bd1ce263a` + `b850fafa9` | ดู 06-CRM.md | เต็ม + typecheck-app + expo-export + crm-c3 logic |
+| 5 | สมาชิก erase-race (ปิดช่องบันทึกชนกับการลบ) | `wip/native-member-erase-race` `ed3f1a17c` (รวม main 6342613af แล้ว · **จุดแก้มือยังไม่มีผู้ตรวจ** · ต้องรวม main 33b8eb426 อีก) | ผ่านที่ `639065324` (ตอนรวม d9c2f7674) — หัวใหม่ยังไม่ได้ตรวจ | ดู 03-MEMBER.md · ตามด้วย `wip/native-member-erase-followup` `2871b617a` (**ยังไม่พร้อม:** M1.7-S6.2 แดงไม่รู้เหตุ + ยังไม่มีผู้ตรวจ) |
+| 5ก | คู่ที่ต้องขึ้นพร้อมกัน: CRM C7 + สมาชิก consent-race-c7 | `wip/native-crm-c7` `b1a69d17b` + `wip/native-member-consent-race-c7` `935d13d6d` | ข้อสอบฝั่งสมาชิกยังไม่มีรอบเต็ม (ตามที่ Head แจ้ง) | CRM ขอฐานรัน `qc-crm-c5.3` + `qc-crm-buttons` + ด่านเต็มสองฝั่ง |
+| 5ข | สมาชิก crm-link (งานเชื่อมสมาชิกกับ CRM) | `wip/native-member-crm-link` `7b0e898db` | รอบ 2 ผ่าน (ตามที่ Head แจ้ง) · ส่งได้แล้วเพราะ r16 ขึ้น · ต้องรวม main 33b8eb426 | ดู 03-MEMBER.md |
 | 6 | Lekha AI ขั้น 1 | `origin/wip/lekha-ai-r1s1` `30ec087b4` (**มี migration** — ต้อง 2 คำสั่งเจ้าของ: ขึ้น main + migration) | ดู 04-LEKHA-AI.md | ยังไม่ได้ดู |
+| 6ก | Lekha AI W08 (เพดานต้นทุน) | `wip/lekha-ai-r1s2` `3d6c66cb1` (ต่อยอดจาก r1s1 · รอบแก้ 1 ยังไม่มีผู้ตรวจ) | – | หลัง r1s1 |
 | – | Lekha AI FOLLOW2 | `wip/ai-proposal-followups-2` (กำลังทำในห้อง Lekha AI) | – | – |
 | – | บอร์ดงาน K4c (คีย์กับบอร์ดลับทุกคำสั่ง) | `wip/kanban-k4c-key-board-scope` `6d1c971d6` (สำรวจ+ข้อสอบ ไม่ใช่คำขอรวม) | – | **ระยะ B ต้องแก้ไฟล์เขตฐานและขึ้นพร้อมกัน:** `lib/ai/{actor,kanban-ops,kanban-adapter,tools-kanban}.ts` · `lib/mcp/{server,tools,feedback}.ts` · route `v1/ai/tools` · `api-keys/scopes.ts` · สกิล shark-kanban-api · k1.15/k2a/k2b (ตรึง D18 เดิม) — ห้องบอร์ดงานจะส่ง diff เสนอ ฐานเป็นคนลงมือ |
 
@@ -126,8 +131,8 @@ worktree ของฐานบน VPS (`/root/projects/…`):
 | พาธ | สาขา · หัว | สถานะ |
 |---|---|---|
 | `shark-native-base` | `session/native-base` | **ใช้อยู่** (สมุด) |
-| `shark-native-kfix` | `wip/studio-runner` `3c90eabbb` | **ใช้อยู่ทุกห้อง** (ตัวรัน studio) ห้ามลบ |
-| `shark-in-th` | `main` | ทรีคนงาน (ff ตาม main หลัง push ทุกครั้ง) |
+| `shark-native-kfix` | `wip/studio-runner` `3c90eabbb` (**push แล้ว 2 ม.ค. ~05:25 UTC** — ก่อนหน้านั้น 2 commit `66d830d0b` เพดานรวม 32G · `3c90eabbb` เพดานรวม 44G อยู่ในเครื่องอย่างเดียว · Head ตรวจพบ) | **ใช้อยู่ทุกห้อง** (ตัวรัน studio) ห้ามลบ |
+| `shark-in-th` | `main` | ทรีคนงาน (ff ตาม main หลัง push ทุกครั้ง) · มีไฟล์ไม่ได้ track `ledger/f4-shots/prod-*.png` (ของเก่า ไม่ใช่งานค้าง) |
 | `shark-native-batchb` | `wip/batch-c-integrate` `33b8eb426` | งานขึ้นแล้ว · ใช้ซ้ำเป็นทรีรวมก้อนถัดไปได้ |
 | `shark-native-shell2` | `wip/alive-integrate` `6342613af` | งานขึ้นแล้ว · มี `.env.qc4` (ใช้รันชุด POS) |
 | `shark-native-k3v` | `wip/base-party-holders` `86db5ab8a` | งานขึ้นแล้ว · ใช้เป็นทรี "main เทียบ" |
@@ -135,6 +140,7 @@ worktree ของฐานบน VPS (`/root/projects/…`):
 | `shark-native-batch1230` | `wip/base-batch-1230` | เก็บไว้: แหล่ง `member-expected.json` ปัจจุบัน |
 | `shark-native-basefix` `-entry` `-f11` `-hotfix-g1` `-hotfix-g2` `-consent` `-staffname` `-shell1` `-switch` `-appbatch` `-crm-int` `-crm-c2bint` `-crm-c4int` `-crm-c5int` `-crm1231` `-hideai-crm` `-kanban-int` `-kanban-cmdint` `-member-int` `-member-int2` `-aigap2int` | ทรีรวมของก้อนที่ขึ้น production แล้ว | **ลบได้เมื่อเจ้าของสั่ง** (ตัวละ ~1G · ยังไม่ได้ตรวจทีละตัวว่าสะอาด — ตรวจ `git status` ก่อนเสนอรายการ) |
 
+- Head ตรวจ (ฐานไม่ได้ตรวจซ้ำ): ทรี `-aigap2int` และ `shark-native-hideai-trial` หัวไม่อยู่บน remote แต่เป็น merge commit ล้วน ไม่มี patch ใหม่ ⇒ ไม่มีงานหาย · `-crm-int` ขึ้น unpushed 32 เพราะเทียบ upstream ผิดตัว หัวอยู่บน remote แล้ว
 - studio `/root/native-runs/trees/`: ของฐาน 3 ชื่อ `shark-native-k3v` `shark-native-shell2` `shark-native-batchb` (กติกา ≤ 3 ชื่อต่อห้อง ใช้ชื่อเดิม) · ดิสก์ studio ว่าง 62G (04:07 UTC) · งานคลิปของเจ้าของมาก่อน ตัวกัน: load < 20 · ดิสก์ ≥ 25G
 - ฐาน QC หลัก `wo-native-qc`: migration ครบถึงชุด ค (`redeemed_unit` ลงด้วย `migrate resolve --applied` เพราะคอลัมน์มีอยู่แล้ว) · ร้านบอร์ดงานทดสอบ seed ล่าสุด ~16:36 UTC 1 ม.ค. · ฐาน QC4: ลง migration ค้าง 2 รายการ (`mcp_immediate_switch_*`) แล้ว 1 ม.ค. 22:51 UTC · ฐานไม่ได้ทิ้งร้านทดสอบชั่วคราวเอง (ชุดทดสอบล้างของตัวเอง — **ไม่ได้ตรวจซ้ำ**)
 - การตั้งค่าเครื่องที่เปลี่ยน: `claude-remote-b.service` MemoryMax 12G (1 ม.ค.) · **`claude-remote.service` (บัญชี A) MemoryMax 5G → 12G** (2 ม.ค. 04:07 UTC · `systemctl set-property` ถาวร ไม่ restart · คำสั่งเจ้าของ) · studio-slot 3 ช่อง · เพดานรวม `native.slice` 44G (`kfix/scripts/studio-remote.sh:43`)
@@ -160,5 +166,5 @@ worktree ของฐานบน VPS (`/root/projects/…`):
 - ผู้ตรวจอิสระ: r17 รอบ 5 "ผ่าน" · r15c/r16 รอบสุดท้าย "ผ่านมีเงื่อนไข" → commit ปิดท้าย + merge แก้มือ ตรวจเพิ่ม 2 ม.ค. "ผ่าน" L 6 ข้อ (`closing-commits-and-merges-REVIEW.md`) · การรวม alive เข้าชุด ค (ชน `member/profile.ts` 1 จุด import ฐานแก้) ผู้ตรวจของฐาน "ผ่าน" (`merge-6342613af-batchc-alive-REVIEW.md` · M1 ติดมาจากต้นทาง = ใบห้องสมาชิก)
 - แจ้งห้องสมาชิก + CRM แล้วว่า r16 ขึ้น งานเชื่อมสมาชิกกับ CRM เดินต่อได้ (05:00 UTC)
 - **ไม่มีงานของฐานวิ่งอยู่:** ตัวแทน 0 · งาน studio 0 · unit `native-*` 0 · ไม่มีล็อกฐาน QC ค้าง · ไม่มีการ push/OTA/migration ค้างครึ่งทาง
-- ยังไม่ push: ไม่มี (สาขางานของฐานทุกตัวอยู่บน origin: `wip/batch-c-integrate` = main · `wip/lekha-ai-2a` · `session/native-base`)
+- ยังไม่ push: ไม่มี — **แก้ 05:25 UTC:** ตอนเขียนรอบแรกข้อนี้ผิด 1 จุด (`wip/studio-runner` ยังไม่อยู่บน origin · Head ตรวจพบ · push แล้ว) · ตอนนี้สาขางานของฐานอยู่บน origin ครบ: `wip/batch-c-integrate` = main · `wip/lekha-ai-2a` `33a1d7a87` · `wip/studio-runner` `3c90eabbb` · `session/native-base` — **ห้องใหม่: ทรีไหนที่ upstream ชี้ `origin/main` ห้าม `git push` เปล่า ให้ระบุชื่อสาขาเสมอ**
 - งานแรกของห้องฐานใหม่: (1) ยืนยัน `git -C /root/projects/shark-in-th fetch origin main && git rev-parse --short origin/main` = `33b8eb426` (2) หารหัสห้องใหม่ (3) จดบั๊กเว็บปรับแต้มลง `WEB-BUGS.md` (4) รอคำสั่งเจ้าของสำหรับข้อ ข.2 — เริ่มจากเปิดใบผู้ตรวจ K4b เองทั้ง 3 รอบ
