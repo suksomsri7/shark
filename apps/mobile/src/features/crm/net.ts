@@ -44,22 +44,23 @@ export const isClash = (e: unknown): boolean => codeOf(e) === "state_conflict" &
 /** เซิร์ฟเวอร์ยังทำคำสั่งคีย์นี้อยู่ */
 export const inProgress = (e: unknown) => codeOf(e) === "idempotency_in_progress";
 
-const POLL_MS = 2000;
-const POLLS = 3;
+/** เซิร์ฟเวอร์ยังทำคำสั่งเดิมอยู่: ถามผลซ้ำกี่ครั้ง ห่างกันเท่าไร */
+export type Patience = { polls: number; every: number };
+const PATIENCE: Patience = { polls: 3, every: 2000 };
 /** โหลดของจริงหลังคำสั่งล้มไม่สำเร็จ (เน็ตยังไม่กลับ) ⇒ ลองเองเป็นระยะ */
 export const RESYNC_MS = [3000, 6000, 12_000, 30_000, 30_000, 30_000];
 
 /** ส่งคำสั่งเขียน (`go` ต้องใช้คีย์เดิมทุกครั้ง): ไม่ได้คำตอบ ⇒ ส่งซ้ำหนึ่งครั้ง · เซิร์ฟเวอร์ยังทำอยู่ ⇒ รอแล้วถามผล */
-export async function sendKeyed<T>(go: () => Promise<T>, sleep: (ms: number) => Promise<void>): Promise<T> {
+export async function sendKeyed<T>(go: () => Promise<T>, sleep: (ms: number) => Promise<void>, wait = PATIENCE): Promise<T> {
   let resent = false;
   for (let polls = 0; ; ) {
     try {
       return await go();
     } catch (e) {
       if (unanswered(e) && !resent) resent = true;
-      else if (inProgress(e) && polls < POLLS) {
+      else if (inProgress(e) && polls < wait.polls) {
         polls++;
-        await sleep(POLL_MS);
+        await sleep(wait.every);
       } else throw e;
     }
   }

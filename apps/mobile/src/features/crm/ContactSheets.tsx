@@ -1,5 +1,5 @@
-// แผ่นของลูกค้ารายคน: เมนู ⋯ (ContactMenu) · แก้ไข · สถานะ · ป้าย · ผู้ดูแล · ข่าวสาร/ความยินยอม · เก็บเข้าคลัง/กู้คืน · จดโน้ต · งานติดตามใหม่
-//   ทุกแผ่นวางนอก AiryScreen (ม่านคลุมเต็มจอ) · ล้มแล้วข้อความอยู่ในแผ่น สิ่งที่กรอกไม่หาย · "ลบข้อมูลส่วนบุคคล" ไม่แสดง (ยังไม่มีคำสั่ง)
+// แผ่นของลูกค้ารายคน: เมนู ⋯ (ContactMenu) · แก้ไข · สถานะ · ป้าย · ผู้ดูแล · ข่าวสาร/ความยินยอม · เก็บเข้าคลัง/กู้คืน · จดโน้ต · งานติดตามใหม่ · ลบข้อมูลส่วนบุคคล (EraseSheets.tsx)
+//   ทุกแผ่นวางนอก AiryScreen (ม่านคลุมเต็มจอ) · ล้มแล้วข้อความอยู่ในแผ่น สิ่งที่กรอกไม่หาย
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
@@ -10,6 +10,7 @@ import { say } from "./bus";
 import { useLang } from "@/src/i18n";
 import { choicesOf, marketingFrom } from "./consent";
 import { consentRows, type SheetRow } from "./consentSheet";
+import { AskEraseSheet, CancelEraseSheet } from "./EraseSheets";
 import { NewTaskSheet } from "./NewTaskSheet";
 import { Box, BusyText, ChoiceRow, ErrorText, FadeList, FieldLabel, FreshNote, MenuRow, SheetTitle } from "./sheetKit";
 import { dropDraft } from "./sheetSend";
@@ -30,7 +31,14 @@ const keyOf = (ctl: ContactCtl, sheet: string) => `${ctl.who}/contact/${ctl.id}/
 
 export function ContactSheets({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
   const data = ctl.data?.contact ?? null;
+  // ลบข้อมูลไปแล้วระหว่างที่แผ่นเปิดอยู่ = ไม่มีอะไรให้ทำต่อ (แผ่นยกเลิกบอกเหตุเองก่อนปิด)
+  const over = !!data?.erased && !!ctl.sheet && ctl.sheet !== "erase-cancel";
+  const { close } = ctl;
+  useEffect(() => {
+    if (over) close();
+  }, [over, close]);
   if (!data) return null;
+  if (data.erased) return ctl.sheet === "erase-cancel" ? <CancelEraseSheet ctl={ctl} p={data} /> : null;
   return (
     <>
       <Menu ctl={ctl} nav={nav} p={data} />
@@ -41,11 +49,13 @@ export function ContactSheets({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
       {ctl.sheet === "consent" ? <Consent ctl={ctl} p={data} /> : null}
       {ctl.sheet === "archive" ? <Archive ctl={ctl} p={data} /> : null}
       {ctl.sheet === "note" ? <Note ctl={ctl} p={data} /> : null}
+      {ctl.sheet === "erase" ? <AskEraseSheet ctl={ctl} p={data} /> : null}
+      {ctl.sheet === "erase-cancel" ? <CancelEraseSheet ctl={ctl} p={data} /> : null}
       <NewTaskSheet open={ctl.sheet === "task"} scope={ctl.scope} who={ctl.who} about={{ id: data.id, name: data.name }} onClose={ctl.close} />
     </>
   );
 }
-const MENU: Record<ContactRow, { sheet: NonNullable<ContactCtl["sheet"]> | null; label: CrmKey; arrow?: false }> = {
+const MENU: Record<ContactRow, { sheet: NonNullable<ContactCtl["sheet"]> | null; label: CrmKey; arrow?: false; danger?: true }> = {
   restore: { sheet: "archive", label: "restore", arrow: false },
   edit: { sheet: "edit", label: "editInfo" },
   "new-deal": { sheet: null, label: "newDealWith" },
@@ -54,6 +64,7 @@ const MENU: Record<ContactRow, { sheet: NonNullable<ContactCtl["sheet"]> | null;
   owner: { sheet: "owner", label: "changeOwner" },
   consent: { sheet: "consent", label: "consentMenu" },
   archive: { sheet: "archive", label: "archive", arrow: false },
+  erase: { sheet: "erase", label: "eraseMenu", arrow: false, danger: true },
 };
 /** แถวไหนมี = contactMenu (viewerCan.ts) */
 function Menu({ ctl, nav, p }: { ctl: ContactCtl; nav: CrmNav; p: ContactFull }) {
@@ -72,7 +83,7 @@ function Menu({ ctl, nav, p }: { ctl: ContactCtl; nav: CrmNav; p: ContactFull })
     <CrmSheet visible={ctl.sheet === "menu"} onClose={ctl.close} testID="crm.contact.menu-sheet">
       <SheetTitle title={p.name} />
       {rows.map((k, i) => (
-        <MenuRow key={k} first={i === 0} testID={`crm.contact.menu.${k}`} label={t(MENU[k].label)} value={value[k]} arrow={MENU[k].arrow} onPress={go(k)} />
+        <MenuRow key={k} first={i === 0} testID={`crm.contact.menu.${k}`} label={t(MENU[k].label)} value={value[k]} arrow={MENU[k].arrow} danger={MENU[k].danger} onPress={go(k)} />
       ))}
       {!none ? null : <Text testID="crm.contact.menu.none" style={[styles.empty, { color: c.textDim }]}>{t(none)}</Text>}
     </CrmSheet>

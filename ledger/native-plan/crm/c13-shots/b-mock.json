@@ -1,0 +1,1562 @@
+[
+ {
+  "scene": "c13-member",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 1,250 แต้ม · M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 1,250 แต้ม · M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก Gold 1,250 แต้ม · M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-dark",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 1,250 แต้ม · M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 1,250 แต้ม · M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก Gold 1,250 แต้ม · M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(235, 179, 117)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-dark-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 1,250 points · M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 1,250 points · M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "Member Gold 1,250 points · M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(235, 179, 117)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member-dark-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 1,250 points · M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 1,250 points · M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "Member Gold 1,250 points · M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-today-server",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก Gold M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member-today-server"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-bad-color",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 1,250 แต้ม · M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 1,250 แต้ม · M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก Gold 1,250 แต้ม · M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member-bad-color"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-suspended",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold · ระงับ | 1,250 แต้ม · M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold · ระงับ | 1,250 แต้ม · M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก Gold · ระงับ 1,250 แต้ม · M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member-suspended"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-suspended-long-360",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | แพลทินัม เอ็กซ์คลูซีฟ สำหรับนักดำน้ำตัวยง · ระงับ | 1,234,567 แต้ม · SDC-2569-000000421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | แพลทินัม เอ็กซ์คลูซีฟ สำหรับนักดำน้ำตัวยง · ระงับ | 1,234,567 แต้ม · SDC-2569-000000421",
+     "cut": [],
+     "tierCut": true,
+     "lines": 2,
+     "label": "สมาชิก แพลทินัม เอ็กซ์คลูซีฟ สำหรับนักดำน้ำตัวยง · ระงับ 1,234,567 แต้ม · SDC-2569-000000421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 100,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member-suspended-long-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-suspended-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold · Suspended | 1,250 points · M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold · Suspended | 1,250 points · M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "Member Gold · Suspended 1,250 points · M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(138, 91, 214)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member-suspended-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-no-tier",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | ยังไม่มีระดับ | 0 แต้ม · M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | ยังไม่มีระดับ | 0 แต้ม · M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก ยังไม่มีระดับ 0 แต้ม · M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member-no-tier"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-long-360",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | แพลทินัม เอ็กซ์คลูซีฟ สำหรับนักดำน้ำตัวยง | 1,234,567 แต้ม · SDC-2569-000000421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | แพลทินัม เอ็กซ์คลูซีฟ สำหรับนักดำน้ำตัวยง | 1,234,567 แต้ม · SDC-2569-000000421",
+     "cut": [],
+     "tierCut": true,
+     "lines": 2,
+     "label": "สมาชิก แพลทินัม เอ็กซ์คลูซีฟ สำหรับนักดำน้ำตัวยง 1,234,567 แต้ม · SDC-2569-000000421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 100,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-member-long-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-360-4",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 1,250 แต้ม · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 1,250 แต้ม · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "สมาชิก Gold 1,250 แต้ม · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-360-4"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-360-4-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 1,250 points · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 1,250 points · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "Member Gold 1,250 points · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-360-4-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-360-6",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 123,456 แต้ม · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 123,456 แต้ม · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "สมาชิก Gold 123,456 แต้ม · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-360-6"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-360-6-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 123,456 points · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 123,456 points · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "Member Gold 123,456 points · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-360-6-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-360-7",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 1,234,567 แต้ม · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 1,234,567 แต้ม · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "สมาชิก Gold 1,234,567 แต้ม · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-360-7"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-360-7-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 1,234,567 points · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 1,234,567 points · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "Member Gold 1,234,567 points · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-360-7-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-375-4",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 1,250 แต้ม · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 1,250 แต้ม · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก Gold 1,250 แต้ม · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-375-4"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-375-4-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 1,250 points · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 1,250 points · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "Member Gold 1,250 points · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-375-4-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-375-6",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 123,456 แต้ม · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 123,456 แต้ม · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "สมาชิก Gold 123,456 แต้ม · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-375-6"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-375-6-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 123,456 points · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 123,456 points · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "Member Gold 123,456 points · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-375-6-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-375-7",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 1,234,567 แต้ม · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 1,234,567 แต้ม · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "สมาชิก Gold 1,234,567 แต้ม · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-375-7"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-375-7-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 1,234,567 points · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 1,234,567 points · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "Member Gold 1,234,567 points · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-375-7-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-390-4",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 1,250 แต้ม · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 1,250 แต้ม · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก Gold 1,250 แต้ม · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-390-4"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-390-4-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 1,250 points · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 1,250 points · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "Member Gold 1,250 points · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-390-4-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-390-6",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 123,456 แต้ม · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 123,456 แต้ม · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก Gold 123,456 แต้ม · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-390-6"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-390-6-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 123,456 points · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 123,456 points · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "Member Gold 123,456 points · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-390-6-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-390-7",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 1,234,567 แต้ม · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 1,234,567 แต้ม · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "สมาชิก Gold 1,234,567 แต้ม · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-390-7"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-normal-390-7-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 1,234,567 points · HK7M2Q · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 1,234,567 points · HK7M2Q",
+     "cut": [],
+     "tierCut": false,
+     "lines": 2,
+     "label": "Member Gold 1,234,567 points · HK7M2Q",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 80,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "c13-normal-390-7-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-label",
+  "checks": [
+   {
+    "what": "เสียงอ่านหน้าจอ: แถวเดียวครบ",
+    "pass": true,
+    "ev": "สมาชิก Gold 1,250 แต้ม · M-00421"
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-no-member",
+  "checks": [
+   {
+    "what": "ไม่มีสมาชิก (null): ไม่มีแถว · แถวเบอร์เป็นแถวแรก ไม่มีเส้นบน",
+    "pass": true,
+    "ev": {
+     "row": null,
+     "phoneBorder": "0px",
+     "phoneIsFirst": true
+    }
+   }
+  ],
+  "shots": [
+   "c13-no-member"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-no-member-absent",
+  "checks": [
+   {
+    "what": "ไม่มีสมาชิก (absent): ไม่มีแถว · แถวเบอร์เป็นแถวแรก ไม่มีเส้นบน",
+    "pass": true,
+    "ev": {
+     "row": null,
+     "phoneBorder": "0px",
+     "phoneIsFirst": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-no-member-junk",
+  "checks": [
+   {
+    "what": "ไม่มีสมาชิก (junk): ไม่มีแถว · แถวเบอร์เป็นแถวแรก ไม่มีเส้นบน",
+    "pass": true,
+    "ev": {
+     "row": null,
+     "phoneBorder": "0px",
+     "phoneIsFirst": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-no-member-linked-only",
+  "checks": [
+   {
+    "what": "ไม่มีสมาชิก (linked-only): ไม่มีแถว · แถวเบอร์เป็นแถวแรก ไม่มีเส้นบน",
+    "pass": true,
+    "ev": {
+     "row": null,
+     "phoneBorder": "0px",
+     "phoneIsFirst": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-no-member-old-server",
+  "checks": [
+   {
+    "what": "ไม่มีสมาชิก (old-server): ไม่มีแถว · แถวเบอร์เป็นแถวแรก ไม่มีเส้นบน",
+    "pass": true,
+    "ev": {
+     "row": null,
+     "phoneBorder": "0px",
+     "phoneIsFirst": true
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-gone",
+  "checks": [
+   {
+    "what": "ไม่พบ: ข้อความสองบรรทัดครบไม่ถูกตัด ไม่มีลูกศร ไม่มีจุด ไม่ใช่ปุ่ม",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | ผูกสมาชิกแล้ว | ไม่พบในระบบสมาชิก",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก ผูกสมาชิกแล้ว ไม่พบในระบบสมาชิก",
+     "role": null,
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": false,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   },
+   {
+    "what": "ไม่พบ: แตะแล้วไม่ไปไหน",
+    "pass": true,
+    "ev": "/crm/n/c/c1?sys=crm1"
+   }
+  ],
+  "shots": [
+   "c13-member-gone"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-gone-old",
+  "checks": [
+   {
+    "what": "ไม่พบ: ข้อความสองบรรทัดครบไม่ถูกตัด ไม่มีลูกศร ไม่มีจุด ไม่ใช่ปุ่ม",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | ผูกสมาชิกแล้ว | ไม่พบในระบบสมาชิก",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก ผูกสมาชิกแล้ว ไม่พบในระบบสมาชิก",
+     "role": null,
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": false,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   },
+   {
+    "what": "ไม่พบ: แตะแล้วไม่ไปไหน",
+    "pass": true,
+    "ev": "/crm/n/c/c1?sys=crm1"
+   }
+  ],
+  "shots": [
+   "c13-member-gone-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-gone-dark-en",
+  "checks": [
+   {
+    "what": "ไม่พบ: ข้อความสองบรรทัดครบไม่ถูกตัด ไม่มีลูกศร ไม่มีจุด ไม่ใช่ปุ่ม",
+    "pass": true,
+    "ev": {
+     "row": "Member | Linked to a member | Member not found",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "Member Linked to a member Member not found",
+     "role": null,
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": false,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   },
+   {
+    "what": "ไม่พบ: แตะแล้วไม่ไปไหน",
+    "pass": true,
+    "ev": "/crm/n/c/c1?sys=crm1"
+   }
+  ],
+  "shots": [
+   "c13-member-gone-dark-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-gone-closed",
+  "checks": [
+   {
+    "what": "ไม่พบ: ข้อความสองบรรทัดครบไม่ถูกตัด ไม่มีลูกศร ไม่มีจุด ไม่ใช่ปุ่ม",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | ผูกสมาชิกแล้ว | ไม่พบในระบบสมาชิก",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก ผูกสมาชิกแล้ว ไม่พบในระบบสมาชิก",
+     "role": null,
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": false,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   },
+   {
+    "what": "ไม่พบ: แตะแล้วไม่ไปไหน",
+    "pass": true,
+    "ev": "/crm/n/c/c1?sys=crm1"
+   }
+  ],
+  "shots": [
+   "c13-member-gone-closed"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-gone-360",
+  "checks": [
+   {
+    "what": "ไม่พบ: ข้อความสองบรรทัดครบไม่ถูกตัด ไม่มีลูกศร ไม่มีจุด ไม่ใช่ปุ่ม",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | ผูกสมาชิกแล้ว | ไม่พบในระบบสมาชิก",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก ผูกสมาชิกแล้ว ไม่พบในระบบสมาชิก",
+     "role": null,
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": false,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   },
+   {
+    "what": "ไม่พบ: แตะแล้วไม่ไปไหน",
+    "pass": true,
+    "ev": "/crm/n/c/c1?sys=crm1"
+   }
+  ],
+  "shots": [
+   "c13-member-gone-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-gone-360-en",
+  "checks": [
+   {
+    "what": "ไม่พบ: ข้อความสองบรรทัดครบไม่ถูกตัด ไม่มีลูกศร ไม่มีจุด ไม่ใช่ปุ่ม",
+    "pass": true,
+    "ev": {
+     "row": "Member | Linked to a member | Member not found",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "Member Linked to a member Member not found",
+     "role": null,
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": false,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   },
+   {
+    "what": "ไม่พบ: แตะแล้วไม่ไปไหน",
+    "pass": true,
+    "ev": "/crm/n/c/c1?sys=crm1"
+   }
+  ],
+  "shots": [
+   "c13-member-gone-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-gone-375-en",
+  "checks": [
+   {
+    "what": "ไม่พบ: ข้อความสองบรรทัดครบไม่ถูกตัด ไม่มีลูกศร ไม่มีจุด ไม่ใช่ปุ่ม",
+    "pass": true,
+    "ev": {
+     "row": "Member | Linked to a member | Member not found",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "Member Linked to a member Member not found",
+     "role": null,
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": false,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   },
+   {
+    "what": "ไม่พบ: แตะแล้วไม่ไปไหน",
+    "pass": true,
+    "ev": "/crm/n/c/c1?sys=crm1"
+   }
+  ],
+  "shots": [
+   "c13-member-gone-375-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-member-gone-390-en",
+  "checks": [
+   {
+    "what": "ไม่พบ: ข้อความสองบรรทัดครบไม่ถูกตัด ไม่มีลูกศร ไม่มีจุด ไม่ใช่ปุ่ม",
+    "pass": true,
+    "ev": {
+     "row": "Member | Linked to a member | Member not found",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "Member Linked to a member Member not found",
+     "role": null,
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": false,
+     "dot": null,
+     "over": false,
+     "wide": false
+    }
+   },
+   {
+    "what": "ไม่พบ: แตะแล้วไม่ไปไหน",
+    "pass": true,
+    "ev": "/crm/n/c/c1?sys=crm1"
+   }
+  ],
+  "shots": [
+   "c13-member-gone-390-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-double-click",
+  "checks": [
+   {
+    "what": "แตะ 1 ครั้ง → /member/cm1?sys=mem1",
+    "pass": true,
+    "ev": "/member/cm1?sys=mem1"
+   },
+   {
+    "what": "หน้าสมาชิกขอข้อมูลคนเดิมจากระบบสมาชิกที่ถูก",
+    "pass": true,
+    "ev": [
+     "GET /units/mine mem1",
+     "GET /members/cm1 mem1",
+     "GET /members/cm1/wallet mem1",
+     "GET /members/cm1/stamps mem1",
+     "GET /stamps/cards mem1",
+     "GET /units/mine mem1",
+     "GET /members/cm1 mem1",
+     "GET /members/cm1/wallet mem1",
+     "GET /members/cm1/stamps mem1",
+     "GET /stamps/cards mem1"
+    ]
+   },
+   {
+    "what": "หน้าสมาชิกแสดงคนนั้น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แตะรัวสองครั้ง = หน้าสมาชิกใบเดียว",
+    "pass": true,
+    "ev": 1
+   },
+   {
+    "what": "ย้อนกลับ → /crm/n/c/c1",
+    "pass": true,
+    "ev": {
+     "url": "/crm/n/c/c1?sys=crm1",
+     "row": [
+      "crm.contact.member",
+      "crm.contact.member.dot",
+      "crm.contact.member.tier",
+      "crm.contact.member.points",
+      "crm.contact.member.code"
+     ]
+    }
+   },
+   {
+    "what": "กลับมาแล้วแตะใหม่ยังเปิดได้",
+    "pass": true,
+    "ev": "/member/cm1?sys=mem1"
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-double-same-tick",
+  "checks": [
+   {
+    "what": "แตะ 1 ครั้ง → /member/cm1?sys=mem1",
+    "pass": true,
+    "ev": "/member/cm1?sys=mem1"
+   },
+   {
+    "what": "หน้าสมาชิกขอข้อมูลคนเดิมจากระบบสมาชิกที่ถูก",
+    "pass": true,
+    "ev": [
+     "GET /units/mine mem1",
+     "GET /members/cm1 mem1",
+     "GET /members/cm1/wallet mem1",
+     "GET /members/cm1/stamps mem1",
+     "GET /stamps/cards mem1",
+     "GET /units/mine mem1",
+     "GET /members/cm1 mem1",
+     "GET /members/cm1/wallet mem1",
+     "GET /members/cm1/stamps mem1",
+     "GET /stamps/cards mem1"
+    ]
+   },
+   {
+    "what": "หน้าสมาชิกแสดงคนนั้น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แตะรัวสองครั้ง = หน้าสมาชิกใบเดียว",
+    "pass": true,
+    "ev": 1
+   },
+   {
+    "what": "ย้อนกลับ → /crm/n/c/c1",
+    "pass": true,
+    "ev": {
+     "url": "/crm/n/c/c1?sys=crm1",
+     "row": [
+      "crm.contact.member",
+      "crm.contact.member.dot",
+      "crm.contact.member.tier",
+      "crm.contact.member.points",
+      "crm.contact.member.code"
+     ]
+    }
+   },
+   {
+    "what": "กลับมาแล้วแตะใหม่ยังเปิดได้",
+    "pass": true,
+    "ev": "/member/cm1?sys=mem1"
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-open",
+  "checks": [
+   {
+    "what": "แตะ 1 ครั้ง → /member/cm1?sys=mem1",
+    "pass": true,
+    "ev": "/member/cm1?sys=mem1"
+   },
+   {
+    "what": "หน้าสมาชิกขอข้อมูลคนเดิมจากระบบสมาชิกที่ถูก",
+    "pass": true,
+    "ev": [
+     "GET /units/mine mem1",
+     "GET /members/cm1 mem1",
+     "GET /members/cm1/wallet mem1",
+     "GET /members/cm1/stamps mem1",
+     "GET /stamps/cards mem1"
+    ]
+   },
+   {
+    "what": "หน้าสมาชิกแสดงคนนั้น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ย้อนกลับ → /crm/n/c/c1",
+    "pass": true,
+    "ev": {
+     "url": "/crm/n/c/c1?sys=crm1",
+     "row": [
+      "crm.contact.member",
+      "crm.contact.member.dot",
+      "crm.contact.member.tier",
+      "crm.contact.member.points",
+      "crm.contact.member.code"
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c13-open-member-page"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-open-from-list",
+  "checks": [
+   {
+    "what": "แตะ 1 ครั้ง → /member/cm1?sys=mem1",
+    "pass": true,
+    "ev": "/member/cm1?sys=mem1"
+   },
+   {
+    "what": "หน้าสมาชิกขอข้อมูลคนเดิมจากระบบสมาชิกที่ถูก",
+    "pass": true,
+    "ev": [
+     "GET /units/mine mem1",
+     "GET /members/cm1 mem1",
+     "GET /members/cm1/wallet mem1",
+     "GET /members/cm1/stamps mem1",
+     "GET /stamps/cards mem1"
+    ]
+   },
+   {
+    "what": "หน้าสมาชิกแสดงคนนั้น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ย้อนกลับ → /crm/n/c/c1",
+    "pass": true,
+    "ev": {
+     "url": "/crm/n/c/c1?sys=crm1",
+     "row": [
+      "crm.contact.member",
+      "crm.contact.member.dot",
+      "crm.contact.member.tier",
+      "crm.contact.member.points",
+      "crm.contact.member.code"
+     ]
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-tablet",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: สมาชิก | Gold | 1,250 แต้ม · M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "สมาชิก | Gold | 1,250 แต้ม · M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "สมาชิก Gold 1,250 แต้ม · M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(224, 138, 43)",
+     "over": false,
+     "wide": false
+    }
+   },
+   {
+    "what": "แท็บเล็ต: เปิดเป็นแผงขวา ไม่เปลี่ยนหน้า",
+    "pass": true,
+    "ev": "/crm/n/customers?sys=crm1"
+   },
+   {
+    "what": "แตะ 1 ครั้ง → /member/cm1?sys=mem1",
+    "pass": true,
+    "ev": "/member/cm1?sys=mem1"
+   },
+   {
+    "what": "หน้าสมาชิกขอข้อมูลคนเดิมจากระบบสมาชิกที่ถูก",
+    "pass": true,
+    "ev": [
+     "GET /units/mine mem1",
+     "GET /members/cm1 mem1",
+     "GET /members/cm1/wallet mem1",
+     "GET /members/cm1/stamps mem1",
+     "GET /stamps/cards mem1"
+    ]
+   },
+   {
+    "what": "หน้าสมาชิกแสดงคนนั้น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ย้อนกลับ → /crm/n/customers",
+    "pass": true,
+    "ev": {
+     "url": "/crm/n/customers?sys=crm1",
+     "row": [
+      "crm.contact.member",
+      "crm.contact.member.dot",
+      "crm.contact.member.tier",
+      "crm.contact.member.points",
+      "crm.contact.member.code"
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "c13-tablet",
+   "c13-tablet-member-page"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "c13-tablet-dark-en",
+  "checks": [
+   {
+    "what": "แถวสมาชิก: Member | Gold | 1,250 points · M-00421 · แถวแรกในการ์ดเดียวกับเบอร์ · มีลูกศร · ไม่ล้น",
+    "pass": true,
+    "ev": {
+     "row": "Member | Gold | 1,250 points · M-00421",
+     "cut": [],
+     "tierCut": false,
+     "lines": 1,
+     "label": "Member Gold 1,250 points · M-00421",
+     "role": "button",
+     "sameCard": true,
+     "first": true,
+     "above": true,
+     "h": 64,
+     "arrow": true,
+     "dot": "rgb(235, 179, 117)",
+     "over": false,
+     "wide": false
+    }
+   },
+   {
+    "what": "แท็บเล็ต: เปิดเป็นแผงขวา ไม่เปลี่ยนหน้า",
+    "pass": true,
+    "ev": "/crm/n/customers?sys=crm1"
+   }
+  ],
+  "shots": [
+   "c13-tablet-dark-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ }
+]

@@ -66,6 +66,17 @@ export function ChoiceRow({ label, sub, on, testID, first = false, disabled = fa
   );
 }
 
+/** ช่องติ๊กยืนยันในแผ่น (.chk) */
+export function CheckRow({ label, on, testID, disabled = false, onPress }: { label: string; on: boolean; testID: string; disabled?: boolean; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled }} accessibilityLabel={label} style={styles.check}>
+      <View style={[styles.tick, on ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: c.textDim }]}>{on ? <Icon name="check" size={18} color={c.onAccent} /> : null}</View>
+      <Text style={[styles.checkT, { color: c.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 /** ชิปเลือกชนิด (NewTask · CallLog) — เลือกแล้วพื้นดำ */
 export function PickChip({ label, on, testID, onPress }: { label: string; on: boolean; testID: string; onPress: () => void }) {
   const { c } = useTheme();
@@ -247,6 +258,9 @@ const styles = StyleSheet.create({
   offT: { fontSize: 14, lineHeight: 20 },
   rowT: { flexShrink: 1, fontSize: 16, lineHeight: 23 },
   rowV: { flex: 1, fontSize: 15, lineHeight: 21, textAlign: "right" },
+  check: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12, marginTop: 6, paddingLeft: 2 },
+  tick: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  checkT: { flex: 1, fontSize: 16, lineHeight: 22 },
   bold: { fontWeight: "700" },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 6 },
   chip: { minHeight: 44, borderRadius: 22, borderWidth: 1.5, paddingHorizontal: 15, justifyContent: "center" },

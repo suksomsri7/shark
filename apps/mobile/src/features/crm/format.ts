@@ -2,6 +2,8 @@
 import { addDays, dayOfIso, dayOfMs, dayStartMs, hhmm, shortDate, yearLabel, type CalLang } from "@/src/lib/cal-date";
 import type { DealCard } from "./model";
 import { crmTranslate } from "./strings";
+import type { Palette } from "@/src/theme/index";
+import type { MemberLink, TierColor } from "./wire";
 
 /** สตางค์ → "฿96,000" · มีเศษสตางค์ = แสดงครบสองหลัก */
 export function money(satang: number): string {
@@ -9,6 +11,35 @@ export function money(satang: number): string {
   const cents = s % 100;
   const whole = String((s - cents) / 100).replace(/\B(?=(\d{3})+$)/g, ",");
   return `${satang < 0 ? "-" : ""}฿${whole}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
+}
+
+/** แถวสมาชิกบนจอลูกค้า: `head` = ระดับ · `held` = ต่อท้ายชื่อระดับ ห้ามถูกตัด · `parts` = บรรทัดล่างทีละชิ้น (แต้ม รหัส) ไม่พอบรรทัด = ชิ้นถัดไปขึ้นบรรทัดใหม่ ส่วนที่ไม่รู้ไม่อยู่ในนี้ */
+export function memberText(m: MemberLink, lang: CalLang): { head: string; held: string; parts: { key: "points" | "code" | "gone"; text: string }[] } {
+  if (m.missing) return { head: crmTranslate(lang, "memberLinked"), held: "", parts: [{ key: "gone", text: crmTranslate(lang, "memberGone") }] };
+  const pts = m.points === null ? null : Math.round(m.points);
+  const num = pts === null ? "" : `${pts < 0 ? "-" : ""}${String(Math.abs(pts)).replace(/\B(?=(\d{3})+$)/g, ",")}`;
+  return {
+    head: m.tierName ?? crmTranslate(lang, "memberNoTier"),
+    held: m.status === "SUSPENDED" ? crmTranslate(lang, "memberHeld") : "",
+    parts: [...(pts === null ? [] : [{ key: "points" as const, text: crmTranslate(lang, pts === 1 ? "memberPoint" : "memberPoints", { n: num }) }]), ...(m.memberCode ? [{ key: "code" as const, text: m.memberCode }] : [])],
+  };
+}
+/** สีจุดของระดับจากตัวแปรธีม (คีย์ชุดเดียวกับจุดป้ายของบอร์ดงาน kanban/colors.ts) */
+export function tierDot(c: Palette, color: TierColor | null): string | null {
+  if (!color) return null;
+  return { SLATE: c.iconDim, BLUE: c.navSys.QUEUE.fg, GREEN: c.navSys.CHAT.fg, AMBER: c.navSys.INVENTORY.fg, RED: c.status.fail, PURPLE: c.navSys.HR.fg }[color];
+}
+
+const hex = (x: string) => /^#[0-9a-f]{6}$/i.exec(x) && [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
+/** ผสมสองสีของธีม (`n` = ส่วนของ `to`) · ไม่ใช่รหัสสีหกหลัก = ใช้ `from` */
+export function blend(from: string, to: string, n: number): string {
+  const [a, b] = [hex(from), hex(to)];
+  return a && b ? `#${a.map((x, i) => Math.round(x + (b[i]! - x) * n).toString(16).padStart(2, "0")).join("")}` : from;
+}
+/** กล่องเตือนแดงที่มีข้อความยาว (ระยะรอลบ): ธีมมีแดงระดับเดียวซึ่งจางเกินสำหรับตัวหนังสือบนพื้นแดงอ่อน ⇒ ผสมกับสีตัวอักษร/พื้นของธีม */
+export function alarm(c: Palette, on: string = c.bg.base): { bg: string; line: string; ink: string; btn: string } {
+  const red = c.status.fail;
+  return { bg: blend(on, red, c.isDark ? 0.18 : 0.12), line: blend(on, red, 0.32), ink: blend(red, c.text, c.isDark ? 0.35 : 0.5), btn: c.isDark ? blend(on, red, 0.32) : c.surface };
 }
 
 /** แถวตัวเลขของจอบริษัท: ช่องไฟระหว่างสองกล่อง · ขอบในซ้าย/ขวาของกล่อง (จอใช้ค่าเดียวกัน) */

@@ -53,7 +53,7 @@ export function answerB({ w, m, r, q, b, Err, compute, base }) {
     const p = B.people.find((k) => k.id === x[1]), op = x[2]; if (!p || B.hidden.has(x[1])) return nf("ลูกค้า");
     if (m === "GET") {
       const { optOut, channels, marketing, ...c } = p;
-      return plus({ contact: c, owner: p.ownerUserId ? { id: p.ownerUserId, name: p.ownerName } : null, company: p.companyId ? { id: p.companyId, name: p.companyName } : null, deals: [], timeline: w.acts.map(() => ({})), consent: { memberLinked: false, optOut, trackingOptOut: p.trackingOptOut, channels: channels.map((k) => ({ ...k })), ...(isNew ? { marketing } : {}) } }, { viewerCan: { ...B.can.contact } });
+      return plus({ contact: c, owner: p.ownerUserId ? { id: p.ownerUserId, name: p.ownerName } : null, company: p.companyId ? { id: p.companyId, name: p.companyName } : null, deals: [], timeline: w.acts.map(() => ({})), consent: { memberLinked: !!B.linked, optOut, trackingOptOut: p.trackingOptOut, channels: channels.map((k) => ({ ...k })), ...(isNew ? { marketing } : {}) }, ...(B.member === undefined ? {} : { member: B.member }) }, { viewerCan: { ...B.can.contact } });
     }
     if (m === "PATCH") { Object.assign(p, b); return { contactId: p.id }; }
     if (op === "lead-status") { if (b.expected !== undefined && b.expected !== p.leadStatus) return clash(p.leadStatus); p.leadStatus = b.leadStatus; return { contactId: p.id, leadStatus: p.leadStatus }; }

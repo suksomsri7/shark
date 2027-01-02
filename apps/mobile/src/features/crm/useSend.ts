@@ -17,7 +17,7 @@ export function useKept<V>(key: string): Kept<V> | undefined {
 export const lateText = (t: CrmT, what: string, title: string, why: Why): string => (why.unsure ? t("lateUnsureSave", { what, title }) : `${t("lateFail", { what, title })} · ${why.text}`);
 
 /** `who` = คน+ร้าน · `what` = กำลังทำอะไร · `title` = ของใคร (ใช้ตอนแผ่นปิดไปแล้ว ผู้ใช้อาจดูลูกค้าคนอื่นอยู่) */
-export function useSend<V = undefined>(o: { who: string; what: string; title: string; okText: string | (() => string); draftKey?: string; why?: string; /** ข้อความสำเร็จหลังแผ่นปิดไปแล้ว (ไม่ส่ง = "… บันทึกแล้ว") */ lateOk?: () => string; /** จอ/แผงที่ส่งกำลังปิดตัวเอง (ลบดีล) ⇒ ให้จอถัดไปแสดง */ leaving?: true }) {
+export function useSend<V = undefined>(o: { who: string; what: string; title: string; okText: string | (() => string); draftKey?: string; why?: string; /** ข้อความสำเร็จหลังแผ่นปิดไปแล้ว (ไม่ส่ง = "… บันทึกแล้ว") */ lateOk?: () => string; /** ไม่รู้ผล: ใช้คำนี้แทนคำกลาง ทั้งในแผ่นและหลังปิดแผ่น (ปิดแล้ว = ไม่ชวนเปิดแผ่นเดิมกดอีก) */ unsureText?: { open: string; late: () => string }; /** จอ/แผงที่ส่งกำลังปิดตัวเอง (ลบดีล) ⇒ ให้จอถัดไปแสดง */ leaving?: true }) {
   const t = useCrmT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(o.why ?? null);
@@ -42,7 +42,8 @@ export function useSend<V = undefined>(o: { who: string; what: string; title: st
     const tell = (text: string, bad: boolean) => say({ owner: o.who, text, bad, ...(o.leaving && !bad ? { leaving: true as const } : {}) });
     const go = async (): Promise<Why | null> => {
       const r = await fn();
-      return typeof r === "string" ? { text: r, unsure: false } : r;
+      if (typeof r === "string") return { text: r, unsure: false };
+      return r?.unsure && o.unsureText ? { ...r, text: o.unsureText.open } : r;
     };
     await settleSheet(go, {
       isOpen: () => on.current,
@@ -54,7 +55,7 @@ export function useSend<V = undefined>(o: { who: string; what: string; title: st
         setUnsure(why.unsure);
       },
       // ไม่รู้ผล = ห้ามบอกว่ายังไม่ได้บันทึก (เซิร์ฟเวอร์อาจรับไปแล้ว)
-      late: (why) => tell(`${lateText(t, o.what, o.title, why)}${values !== undefined && o.draftKey ? ` · ${t("lateKept")}` : ""}`, true),
+      late: (why) => tell(why.unsure && o.unsureText ? o.unsureText.late() : `${lateText(t, o.what, o.title, why)}${values !== undefined && o.draftKey ? ` · ${t("lateKept")}` : ""}`, true),
       draft: values !== undefined && o.draftKey ? { key: o.draftKey, values: (why): Kept<V> => ({ values: values(), why: why.text, unsure: why.unsure }) } : undefined,
     });
     if (ok && !stay) return; // สำเร็จแล้วแผ่นกำลังปิด: ไม่ปลดล็อก — แตะซ้ำระหว่างนั้น = ไม่มีใบที่สอง

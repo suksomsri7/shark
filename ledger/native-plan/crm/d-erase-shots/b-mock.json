@@ -1,0 +1,4558 @@
+[
+ {
+  "scene": "e5-menu",
+  "checks": [
+   {
+    "what": "แถวเดิมครบ + ลบข้อมูลส่วนบุคคลท้ายสุด",
+    "pass": true,
+    "ev": [
+     "edit",
+     "new-deal",
+     "status",
+     "tags",
+     "owner",
+     "consent",
+     "archive",
+     "erase"
+    ]
+   },
+   {
+    "what": "เมนู: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 15,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-menu"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-menu-360",
+  "checks": [
+   {
+    "what": "เมนู: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 15,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถวลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 656,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-menu-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-menu-360-en",
+  "checks": [
+   {
+    "what": "เมนู: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 15,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถวลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 656,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-menu-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: ไม่พูดถึง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่ลบสมาชิก: พูดว่าในระบบนี้ ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 756,
+     "bottom": 814,
+     "vh": 844,
+     "right": 370,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-sheet"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet-member",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: /ข้อมูลสมาชิกจะถูกลบด้วย/",
+    "pass": true,
+    "ev": " | ข้อมูลสมาชิกจะถูกลบด้วย | เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "ลบสมาชิกด้วย: บอกว่าระบบอื่นของร้านถูกลบตามทันที และไม่พูดว่าเฉพาะในระบบนี้",
+    "pass": true,
+    "ev": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 756,
+     "bottom": 814,
+     "vh": 844,
+     "right": 370,
+     "vw": 390,
+     "clear": true
+    }
+   },
+   {
+    "what": "กรอกครบ: ปุ่มกดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-sheet-member"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet-member-noright",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: /จะไม่ถูกลบ ต้องให้เจ้าของร้าน/",
+    "pass": true,
+    "ev": " | ข้อมูลสมาชิกจะไม่ถูกลบ ต้องให้เจ้าของร้านลบในระบบสมาชิก"
+   },
+   {
+    "what": "ไม่ลบสมาชิก: พูดว่าในระบบนี้ ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 756,
+     "bottom": 814,
+     "vh": 844,
+     "right": 370,
+     "vw": 390,
+     "clear": true
+    }
+   },
+   {
+    "what": "กรอกครบ: ปุ่มกดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-sheet-member-noright"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet-member-approval",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: /ต้องผ่านการอนุมัติของร้านก่อน/",
+    "pass": true,
+    "ev": " | จะยื่นลบข้อมูลสมาชิกให้ด้วย แต่ต้องผ่านการอนุมัติของร้านก่อน | เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "ลบสมาชิกด้วย: บอกว่าระบบอื่นของร้านถูกลบตามทันที และไม่พูดว่าเฉพาะในระบบนี้",
+    "pass": true,
+    "ev": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 756,
+     "bottom": 814,
+     "vh": 844,
+     "right": 370,
+     "vw": 390,
+     "clear": true
+    }
+   },
+   {
+    "what": "กรอกครบ: ปุ่มกดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-sheet-member-approval"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet-en-dark",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: ไม่พูดถึง",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ไม่ลบสมาชิก: พูดว่าในระบบนี้ ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 756,
+     "bottom": 814,
+     "vh": 844,
+     "right": 370,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-sheet-en-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet-360",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: /จะไม่ถูกลบ/",
+    "pass": true,
+    "ev": " | ข้อมูลสมาชิกจะไม่ถูกลบ ต้องให้เจ้าของร้านลบในระบบสมาชิก"
+   },
+   {
+    "what": "ไม่ลบสมาชิก: พูดว่าในระบบนี้ ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 652,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   },
+   {
+    "what": "กรอกครบ: ปุ่มกดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-sheet-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet-360-en",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: /will not be erased/",
+    "pass": true,
+    "ev": " | Their member data will not be erased. The shop owner has to erase it in the member system."
+   },
+   {
+    "what": "ไม่ลบสมาชิก: พูดว่าในระบบนี้ ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 652,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   },
+   {
+    "what": "กรอกครบ: ปุ่มกดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-sheet-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet-360-member",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: /จะถูกลบด้วย/",
+    "pass": true,
+    "ev": " | ข้อมูลสมาชิกจะถูกลบด้วย | เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "ลบสมาชิกด้วย: บอกว่าระบบอื่นของร้านถูกลบตามทันที และไม่พูดว่าเฉพาะในระบบนี้",
+    "pass": true,
+    "ev": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 652,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   },
+   {
+    "what": "กรอกครบ: ปุ่มกดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-sheet-360-member"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet-360-member-en",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: /erased too/",
+    "pass": true,
+    "ev": " | Their member data will be erased too | Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait."
+   },
+   {
+    "what": "ลบสมาชิกด้วย: บอกว่าระบบอื่นของร้านถูกลบตามทันที และไม่พูดว่าเฉพาะในระบบนี้",
+    "pass": true,
+    "ev": "Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait."
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 652,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   },
+   {
+    "what": "กรอกครบ: ปุ่มกดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-sheet-360-member-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet-360-approval-en",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: /approve that part first/",
+    "pass": true,
+    "ev": " | We will also ask to erase their member data, but the shop has to approve that part first | Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait."
+   },
+   {
+    "what": "ลบสมาชิกด้วย: บอกว่าระบบอื่นของร้านถูกลบตามทันที และไม่พูดว่าเฉพาะในระบบนี้",
+    "pass": true,
+    "ev": "Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait."
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 652,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-sheet-360-approval-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-sheet-tablet",
+  "checks": [
+   {
+    "what": "ยังไม่กรอก: ปุ่มขอลบกดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เรื่องสมาชิก: /จะถูกลบด้วย/",
+    "pass": true,
+    "ev": " | ข้อมูลสมาชิกจะถูกลบด้วย | เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "ลบสมาชิกด้วย: บอกว่าระบบอื่นของร้านถูกลบตามทันที และไม่พูดว่าเฉพาะในระบบนี้",
+    "pass": true,
+    "ev": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "แผ่นขอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ปุ่มขอลบอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 680,
+     "bottom": 738,
+     "vh": 768,
+     "right": 772,
+     "vw": 1024,
+     "clear": true
+    }
+   },
+   {
+    "what": "กรอกครบ: ปุ่มกดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-sheet-tablet"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-waiting",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 187,
+     "bottom": 233,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-waiting"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-waiting-en-dark",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: Will be erased early on 9 Jan",
+    "pass": true,
+    "ev": {
+     "title": "Will be erased early on 9 Jan",
+     "sub": "You can cancel until the end of 8 Jan",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 187,
+     "bottom": 233,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-waiting-en-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-waiting-dark",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 187,
+     "bottom": 233,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-waiting-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-waiting-360",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 187,
+     "bottom": 233,
+     "vh": 740,
+     "right": 317,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-waiting-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-waiting-360-en",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: Will be erased early on 9 Jan",
+    "pass": true,
+    "ev": {
+     "title": "Will be erased early on 9 Jan",
+     "sub": "You can cancel until the end of 8 Jan",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 210,
+     "bottom": 256,
+     "vh": 740,
+     "right": 317,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-waiting-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-failed",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว",
+    "pass": true,
+    "ev": {
+     "title": "ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว",
+     "sub": "ระบบจะไม่ลองเองอีก ให้ยกเลิกแล้วขอใหม่",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 187,
+     "bottom": 233,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-failed"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-failed-360",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว",
+    "pass": true,
+    "ev": {
+     "title": "ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว",
+     "sub": "ระบบจะไม่ลองเองอีก ให้ยกเลิกแล้วขอใหม่",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 210,
+     "bottom": 256,
+     "vh": 740,
+     "right": 317,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-failed-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-failed-360-en",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: Could not erase. Our team has been told.",
+    "pass": true,
+    "ev": {
+     "title": "Could not erase. Our team has been told.",
+     "sub": "It will not be tried again. Cancel this request, then ask again.",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 233,
+     "bottom": 279,
+     "vh": 740,
+     "right": 317,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-failed-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-overdue",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: เลยกำหนดลบแล้ว ระบบจะลองอีกครั้ง",
+    "pass": true,
+    "ev": {
+     "title": "เลยกำหนดลบแล้ว ระบบจะลองอีกครั้ง",
+     "sub": "ยังยกเลิกการลบได้",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 187,
+     "bottom": 233,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-overdue"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-erasing",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: กำลังลบข้อมูล",
+    "pass": true,
+    "ev": {
+     "title": "กำลังลบข้อมูล",
+     "sub": "ยังกดยกเลิกได้ แต่อาจไม่ทัน",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 187,
+     "bottom": 233,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-erasing"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-past-day",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: ครบกำหนดวันที่ 9 ม.ค. แล้ว ยังไม่ได้ลบ",
+    "pass": true,
+    "ev": {
+     "title": "ครบกำหนดวันที่ 9 ม.ค. แล้ว ยังไม่ได้ลบ",
+     "sub": "ระบบจะลบในรอบเช้ามืด ตอนนี้ยังยกเลิกได้",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 210,
+     "bottom": 256,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-past-day"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-past-day-360-en",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: Was due on 9 Jan, not erased yet",
+    "pass": true,
+    "ev": {
+     "title": "Was due on 9 Jan, not erased yet",
+     "sub": "It will be erased early in the morning. You can still cancel.",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 233,
+     "bottom": 279,
+     "vh": 740,
+     "right": 317,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-past-day-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-kept",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": "ข้อมูลสมาชิกจะไม่ถูกลบตามคำขอนี้ ให้ผู้มีสิทธิ์ลบในระบบสมาชิก",
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 237,
+     "bottom": 283,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-kept"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-kept-360-en",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: Will be erased early on 9 Jan",
+    "pass": true,
+    "ev": {
+     "title": "Will be erased early on 9 Jan",
+     "sub": "You can cancel until the end of 8 Jan",
+     "member": "This request does not erase their member data. Someone with access can erase it in the member system.",
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 306,
+     "bottom": 352,
+     "vh": 740,
+     "right": 317,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-kept-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-approval",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": "จะยื่นลบข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ให้ด้วย แต่ต้องผ่านการอนุมัติของร้านก่อน",
+     "reach": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
+     "cancel": true
+    }
+   },
+   {
+    "what": "บอกว่าระบบอื่นของร้านถูกลบตามทันที",
+    "pass": true,
+    "ev": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 333,
+     "bottom": 379,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-approval"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-approval-360-en",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: Will be erased early on 9 Jan",
+    "pass": true,
+    "ev": {
+     "title": "Will be erased early on 9 Jan",
+     "sub": "You can cancel until the end of 8 Jan",
+     "member": "We'll also ask to erase members linked at the request and still linked. The shop must approve first.",
+     "reach": "Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait.",
+     "cancel": true
+    }
+   },
+   {
+    "what": "บอกว่าระบบอื่นของร้านถูกลบตามทันที",
+    "pass": true,
+    "ev": "Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait."
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 425,
+     "bottom": 471,
+     "vh": 740,
+     "right": 317,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-approval-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-too",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": "ข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ จะถูกลบด้วย",
+     "reach": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
+     "cancel": true
+    }
+   },
+   {
+    "what": "บอกว่าระบบอื่นของร้านถูกลบตามทันที",
+    "pass": true,
+    "ev": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 310,
+     "bottom": 356,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-too"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-too-360",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": "ข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ จะถูกลบด้วย",
+     "reach": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
+     "cancel": true
+    }
+   },
+   {
+    "what": "บอกว่าระบบอื่นของร้านถูกลบตามทันที",
+    "pass": true,
+    "ev": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 310,
+     "bottom": 356,
+     "vh": 740,
+     "right": 317,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-too-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-too-dark",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": "ข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ จะถูกลบด้วย",
+     "reach": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
+     "cancel": true
+    }
+   },
+   {
+    "what": "บอกว่าระบบอื่นของร้านถูกลบตามทันที",
+    "pass": true,
+    "ev": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 310,
+     "bottom": 356,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-too-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-approval-360",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": "จะยื่นลบข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ให้ด้วย แต่ต้องผ่านการอนุมัติของร้านก่อน",
+     "reach": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
+     "cancel": true
+    }
+   },
+   {
+    "what": "บอกว่าระบบอื่นของร้านถูกลบตามทันที",
+    "pass": true,
+    "ev": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 333,
+     "bottom": 379,
+     "vh": 740,
+     "right": 317,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-approval-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-too-360-en",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: Will be erased early on 9 Jan",
+    "pass": true,
+    "ev": {
+     "title": "Will be erased early on 9 Jan",
+     "sub": "You can cancel until the end of 8 Jan",
+     "member": "Members linked at the request and still linked will be erased too",
+     "reach": "Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait.",
+     "cancel": true
+    }
+   },
+   {
+    "what": "บอกว่าระบบอื่นของร้านถูกลบตามทันที",
+    "pass": true,
+    "ev": "Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait."
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 379,
+     "bottom": 425,
+     "vh": 740,
+     "right": 317,
+     "vw": 360,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-too-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-too-failed",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว",
+    "pass": true,
+    "ev": {
+     "title": "ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว",
+     "sub": "ระบบจะไม่ลองเองอีก ให้ยกเลิกแล้วขอใหม่",
+     "member": null,
+     "reach": null,
+     "cancel": true
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกเห็นเต็มโดยไม่ต้องเลื่อน",
+    "pass": true,
+    "ev": {
+     "top": 187,
+     "bottom": 233,
+     "vh": 844,
+     "right": 347,
+     "vw": 390,
+     "clear": true
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-too-failed"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-no-right-erasing",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: กำลังลบข้อมูล",
+    "pass": true,
+    "ev": {
+     "title": "กำลังลบข้อมูล",
+     "sub": "เปิดจอนี้อีกครั้งภายหลังเพื่อดูผล",
+     "member": null,
+     "reach": null,
+     "cancel": false
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-no-right-erasing"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-no-right-erasing-360-en",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: Erasing the data now",
+    "pass": true,
+    "ev": {
+     "title": "Erasing the data now",
+     "sub": "Open this screen again later to see the result",
+     "member": null,
+     "reach": null,
+     "cancel": false
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-no-right-erasing-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-no-right",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ผู้จัดการยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": null,
+     "reach": null,
+     "cancel": false
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-no-right"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-no-right-360-en",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: Will be erased early on 9 Jan",
+    "pass": true,
+    "ev": {
+     "title": "Will be erased early on 9 Jan",
+     "sub": "Your manager can cancel until the end of 8 Jan",
+     "member": null,
+     "reach": null,
+     "cancel": false
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-no-right-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-no-right-failed",
+  "checks": [
+   {
+    "what": "แถบแดง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แถบ: ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว",
+    "pass": true,
+    "ev": {
+     "title": "ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว",
+     "sub": "ระบบจะไม่ลองเองอีก ให้ผู้จัดการยกเลิกแล้วขอใหม่",
+     "member": null,
+     "reach": null,
+     "cancel": false
+    }
+   },
+   {
+    "what": "ไม่พูดถึงระบบอื่น",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "จดโน้ต/โทร และเมนู ⋯ ยังอยู่",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-no-right-failed"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-sheet",
+  "checks": [
+   {
+    "what": "ยังไม่มีเหตุผล: กดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "สั้นไป: บอกเหตุ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นยกเลิก: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "บอกแค่ว่ายกเลิกคำขอนี้ ไม่สัญญาว่าข้อมูลอยู่ต่อแน่นอน",
+    "pass": true,
+    "ev": "ข้อมูลในระบบนี้จะไม่ถูกลบตามคำขอนี้ และระบบกลับมาส่งข่าวสารได้ตามปกติ อีเมลที่ตั้งเวลาไว้และถึงเวลาระหว่างรอจะไม่ถูกส่งย้อนหลัง | เหตุผลที่ไม่ลบ | ไม่ต้องใส่ชื่อหรือเบอร์ลูกค้า"
+   },
+   {
+    "what": "ไม่ผูกสมาชิก: ไม่พูดเรื่องสมาชิก",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 756,
+     "bottom": 814,
+     "vh": 844,
+     "right": 370,
+     "vw": 390,
+     "clear": true
+    }
+   },
+   {
+    "what": "พอ: กดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-cancel-sheet"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-sheet-360",
+  "checks": [
+   {
+    "what": "ยังไม่มีเหตุผล: กดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "สั้นไป: บอกเหตุ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นยกเลิก: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "บอกแค่ว่ายกเลิกคำขอนี้ ไม่สัญญาว่าข้อมูลอยู่ต่อแน่นอน",
+    "pass": true,
+    "ev": "ข้อมูลในระบบนี้จะไม่ถูกลบตามคำขอนี้ และระบบกลับมาส่งข่าวสารได้ตามปกติ อีเมลที่ตั้งเวลาไว้และถึงเวลาระหว่างรอจะไม่ถูกส่งย้อนหลัง | เหตุผลที่ไม่ลบ | ไม่ต้องใส่ชื่อหรือเบอร์ลูกค้า"
+   },
+   {
+    "what": "ไม่ผูกสมาชิก: ไม่พูดเรื่องสมาชิก",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 652,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   },
+   {
+    "what": "พอ: กดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-cancel-sheet-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-sheet-360-en",
+  "checks": [
+   {
+    "what": "ยังไม่มีเหตุผล: กดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "สั้นไป: บอกเหตุ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นยกเลิก: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "บอกแค่ว่ายกเลิกคำขอนี้ ไม่สัญญาว่าข้อมูลอยู่ต่อแน่นอน",
+    "pass": true,
+    "ev": "The data in this system will not be erased by this request, and messages can be sent again as usual. Scheduled emails that came due while waiting will not be sent later. | Why are you keeping it? | Don't include the customer's name or phone number"
+   },
+   {
+    "what": "ไม่ผูกสมาชิก: ไม่พูดเรื่องสมาชิก",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 652,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   },
+   {
+    "what": "พอ: กดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-cancel-sheet-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-sheet-dark-en",
+  "checks": [
+   {
+    "what": "ยังไม่มีเหตุผล: กดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "สั้นไป: บอกเหตุ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นยกเลิก: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "บอกแค่ว่ายกเลิกคำขอนี้ ไม่สัญญาว่าข้อมูลอยู่ต่อแน่นอน",
+    "pass": true,
+    "ev": "The data in this system will not be erased by this request, and messages can be sent again as usual. Scheduled emails that came due while waiting will not be sent later. | Why are you keeping it? | Don't include the customer's name or phone number"
+   },
+   {
+    "what": "ไม่ผูกสมาชิก: ไม่พูดเรื่องสมาชิก",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ปุ่มยกเลิกอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 756,
+     "bottom": 814,
+     "vh": 844,
+     "right": 370,
+     "vw": 390,
+     "clear": true
+    }
+   },
+   {
+    "what": "พอ: กดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-cancel-sheet-dark-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-sheet-member",
+  "checks": [
+   {
+    "what": "ยังไม่มีเหตุผล: กดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "สั้นไป: บอกเหตุ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นยกเลิก: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "บอกแค่ว่ายกเลิกคำขอนี้ ไม่สัญญาว่าข้อมูลอยู่ต่อแน่นอน",
+    "pass": true,
+    "ev": "ข้อมูลในระบบนี้จะไม่ถูกลบตามคำขอนี้ และระบบกลับมาส่งข่าวสารได้ตามปกติ อีเมลที่ตั้งเวลาไว้และถึงเวลาระหว่างรอจะไม่ถูกส่งย้อนหลัง |  | การยกเลิกนี้มีผลเฉพาะคำขอนี้ ถ้าสมาชิกถูกลบจากที่อื่น ข้อมูลที่ผูกกับสมาชิกจะถูกลบตาม | เหตุผลที่ไม่ลบ | ไม่ต้องใส่ชื่อหรือเบอร์ลูกค้า"
+   },
+   {
+    "what": "ผูกสมาชิก: บอกว่าถ้าสมาชิกถูกลบจากที่อื่น ข้อมูลถูกลบตาม",
+    "pass": true,
+    "ev": " | การยกเลิกนี้มีผลเฉพาะคำขอนี้ ถ้าสมาชิกถูกลบจากที่อื่น ข้อมูลที่ผูกกับสมาชิกจะถูกลบตาม"
+   },
+   {
+    "what": "ปุ่มยกเลิกอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 756,
+     "bottom": 814,
+     "vh": 844,
+     "right": 370,
+     "vw": 390,
+     "clear": true
+    }
+   },
+   {
+    "what": "พอ: กดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-cancel-sheet-member"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-sheet-member-360",
+  "checks": [
+   {
+    "what": "ยังไม่มีเหตุผล: กดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "สั้นไป: บอกเหตุ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นยกเลิก: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "บอกแค่ว่ายกเลิกคำขอนี้ ไม่สัญญาว่าข้อมูลอยู่ต่อแน่นอน",
+    "pass": true,
+    "ev": "ข้อมูลในระบบนี้จะไม่ถูกลบตามคำขอนี้ และระบบกลับมาส่งข่าวสารได้ตามปกติ อีเมลที่ตั้งเวลาไว้และถึงเวลาระหว่างรอจะไม่ถูกส่งย้อนหลัง |  | การยกเลิกนี้มีผลเฉพาะคำขอนี้ ถ้าสมาชิกถูกลบจากที่อื่น ข้อมูลที่ผูกกับสมาชิกจะถูกลบตาม | เหตุผลที่ไม่ลบ | ไม่ต้องใส่ชื่อหรือเบอร์ลูกค้า"
+   },
+   {
+    "what": "ผูกสมาชิก: บอกว่าถ้าสมาชิกถูกลบจากที่อื่น ข้อมูลถูกลบตาม",
+    "pass": true,
+    "ev": " | การยกเลิกนี้มีผลเฉพาะคำขอนี้ ถ้าสมาชิกถูกลบจากที่อื่น ข้อมูลที่ผูกกับสมาชิกจะถูกลบตาม"
+   },
+   {
+    "what": "ปุ่มยกเลิกอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 652,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   },
+   {
+    "what": "พอ: กดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-cancel-sheet-member-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-sheet-member-360-en",
+  "checks": [
+   {
+    "what": "ยังไม่มีเหตุผล: กดไม่ได้",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "สั้นไป: บอกเหตุ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แผ่นยกเลิก: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "บอกแค่ว่ายกเลิกคำขอนี้ ไม่สัญญาว่าข้อมูลอยู่ต่อแน่นอน",
+    "pass": true,
+    "ev": "The data in this system will not be erased by this request, and messages can be sent again as usual. Scheduled emails that came due while waiting will not be sent later. |  | This only cancels this request. If the member is erased somewhere else, data linked to the member is erased too. | Why are you keeping it? | Don't include the customer's name or phone number"
+   },
+   {
+    "what": "ผูกสมาชิก: บอกว่าถ้าสมาชิกถูกลบจากที่อื่น ข้อมูลถูกลบตาม",
+    "pass": true,
+    "ev": " | This only cancels this request. If the member is erased somewhere else, data linked to the member is erased too."
+   },
+   {
+    "what": "ปุ่มยกเลิกอยู่ในจอ",
+    "pass": true,
+    "ev": {
+     "top": 652,
+     "bottom": 710,
+     "vh": 740,
+     "right": 340,
+     "vw": 360,
+     "clear": true
+    }
+   },
+   {
+    "what": "พอ: กดได้",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-cancel-sheet-member-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-list-badge",
+  "checks": [
+   {
+    "what": "ป้ายรอลบแทนป้ายสถานะ · ปุ่มโทรยังอยู่",
+    "pass": true,
+    "ev": "ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | รอลบ"
+   },
+   {
+    "what": "คนที่ไม่รอลบ: ป้ายเดิม",
+    "pass": true,
+    "ev": "จ | คุณเจน | ลูกค้าทั่วไป | ใหม่"
+   },
+   {
+    "what": "แถว: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-list-badge"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-list-badge-360-en",
+  "checks": [
+   {
+    "what": "ป้ายไม่ถูกตัด",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "ป้ายไม่กำกวม",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-list-badge-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-badge-label-th",
+  "checks": [
+   {
+    "what": "ป้ายมีคำให้โปรแกรมอ่านจอ",
+    "pass": true,
+    "ev": "รอลบข้อมูล"
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-badge-label-en",
+  "checks": [
+   {
+    "what": "ป้ายมีคำให้โปรแกรมอ่านจอ",
+    "pass": true,
+    "ev": "Waiting to be erased"
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-wait-list",
+  "checks": [
+   {
+    "what": "เมนูมีแถวรอลบพร้อมจำนวน",
+    "pass": true,
+    "ev": "รอลบ | 3 | "
+   },
+   {
+    "what": "รายการรอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "สามแถวตามสถานะ",
+    "pass": true,
+    "ev": [
+     [
+      "c1",
+      "ม | คุณมานพ ศรีสุข | ลบเช้ามืดวันที่ 9 ม.ค. | รอ | ",
+      false
+     ],
+     [
+      "c4",
+      "ว | คุณวิทยา | ทีมงานได้รับแจ้งแล้ว | ลบไม่สำเร็จ | ",
+      false
+     ],
+     [
+      "c2",
+      "จ | คุณเจน | ครบกำหนด 7 ม.ค. ระบบจะลองอีกครั้ง | เลยกำหนด | ",
+      false
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "e5-system-menu",
+   "e5-wait-list"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-wait-list-360",
+  "checks": [
+   {
+    "what": "เมนูมีแถวรอลบพร้อมจำนวน",
+    "pass": true,
+    "ev": "รอลบ | 3 | "
+   },
+   {
+    "what": "รายการรอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "สามแถวตามสถานะ",
+    "pass": true,
+    "ev": [
+     [
+      "c1",
+      "ม | คุณมานพ ศรีสุข | ลบเช้ามืดวันที่ 9 ม.ค. | รอ | ",
+      false
+     ],
+     [
+      "c4",
+      "ว | คุณวิทยา | ทีมงานได้รับแจ้งแล้ว | ลบไม่สำเร็จ | ",
+      false
+     ],
+     [
+      "c2",
+      "จ | คุณเจน | ครบกำหนด 7 ม.ค. ระบบจะลองอีกครั้ง | เลยกำหนด | ",
+      false
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "e5-wait-list-360"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-wait-list-360-en",
+  "checks": [
+   {
+    "what": "เมนูมีแถวรอลบพร้อมจำนวน",
+    "pass": true,
+    "ev": "Waiting to be erased | 3 | "
+   },
+   {
+    "what": "รายการรอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "สามแถวตามสถานะ",
+    "pass": true,
+    "ev": [
+     [
+      "c1",
+      "ม | คุณมานพ ศรีสุข | Erases early on 9 Jan | Waiting | ",
+      false
+     ],
+     [
+      "c4",
+      "ว | คุณวิทยา | Our team has been told | Failed | ",
+      false
+     ],
+     [
+      "c2",
+      "จ | คุณเจน | Was due 7 Jan. Will try again | Overdue | ",
+      false
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "e5-wait-list-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-wait-list-dark-en",
+  "checks": [
+   {
+    "what": "เมนูมีแถวรอลบพร้อมจำนวน",
+    "pass": true,
+    "ev": "Waiting to be erased | 3 | "
+   },
+   {
+    "what": "รายการรอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "สามแถวตามสถานะ",
+    "pass": true,
+    "ev": [
+     [
+      "c1",
+      "ม | คุณมานพ ศรีสุข | Erases early on 9 Jan | Waiting | ",
+      false
+     ],
+     [
+      "c4",
+      "ว | คุณวิทยา | Our team has been told | Failed | ",
+      false
+     ],
+     [
+      "c2",
+      "จ | คุณเจน | Was due 7 Jan. Will try again | Overdue | ",
+      false
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "e5-wait-list-dark-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-wait-list-tablet",
+  "checks": [
+   {
+    "what": "เมนูมีแถวรอลบพร้อมจำนวน",
+    "pass": true,
+    "ev": "รอลบ | 3 | "
+   },
+   {
+    "what": "รายการรอลบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "สามแถวตามสถานะ",
+    "pass": true,
+    "ev": [
+     [
+      "c1",
+      "ม | คุณมานพ ศรีสุข | ลบเช้ามืดวันที่ 9 ม.ค. | รอ | ",
+      false
+     ],
+     [
+      "c4",
+      "ว | คุณวิทยา | ทีมงานได้รับแจ้งแล้ว | ลบไม่สำเร็จ | ",
+      false
+     ],
+     [
+      "c2",
+      "จ | คุณเจน | ครบกำหนด 7 ม.ค. ระบบจะลองอีกครั้ง | เลยกำหนด | ",
+      false
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "e5-wait-list-tablet"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-erased",
+  "checks": [
+   {
+    "what": "บอกวันที่ลบ ไม่มีเมนู โน้ต โทร",
+    "pass": true,
+    "ev": "– | ลูกค้าที่ลบข้อมูลแล้ว | ลบข้อมูลแล้ว | ลบข้อมูลส่วนบุคคลเมื่อวันที่ 9 ม.ค. | ชื่อ เบอร์ อีเมล และโน้ตในระบบนี้ถูกลบถาวร ดู แก้ไข หรือโทรไม่ได้แล้ว"
+   },
+   {
+    "what": "ลบแล้ว: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-erased"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-erased-360-en",
+  "checks": [
+   {
+    "what": "บอกวันที่ลบ ไม่มีเมนู โน้ต โทร",
+    "pass": true,
+    "ev": "– | Erased customer | Data erased | Personal data erased on 9 Jan | The name, phone, email and notes in this system were erased for good. They can no longer be viewed, edited or called."
+   },
+   {
+    "what": "ลบแล้ว: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-erased-360-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-waiting-tablet",
+  "checks": [
+   {
+    "what": "แถบในแผง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แผงเลื่อนจากขวา ไม่เปลี่ยนหน้า · ปุ่ม + ซ่อน",
+    "pass": true,
+    "ev": "/crm/n/customers?sys=crm1"
+   }
+  ],
+  "shots": [
+   "e5-waiting-tablet"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-waiting-tablet-dark-en",
+  "checks": [
+   {
+    "what": "แถบในแผง: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   },
+   {
+    "what": "แผงเลื่อนจากขวา ไม่เปลี่ยนหน้า · ปุ่ม + ซ่อน",
+    "pass": true,
+    "ev": "/crm/n/customers?sys=crm1"
+   }
+  ],
+  "shots": [
+   "e5-waiting-tablet-dark-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-control-cut",
+  "checks": [
+   {
+    "what": "ตัวควบคุม: ชื่อยาวเกินสองบรรทัดต้องวัดได้ว่าถูกตัด",
+    "pass": true,
+    "ev": {
+     "cut": [
+      "ชื่อลูกค้าที่ยาวมากจนเกินสองบรรทัดแน่นอน ชื่อลูกค้าที่ยาวมากจนเกินสองบรรทัดแน่นอน ชื่อลูกค้าที่ยาวมากจนเกินสองบรรทัดแน่นอน ชื่อลูกค้าที่ยาวมากจนเกินสองบรรทัดแน่นอน "
+     ],
+     "small": [],
+     "body": null,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-control-fit",
+  "checks": [
+   {
+    "what": "ตัวควบคุม: ชื่อปกติต้องไม่ถูกนับว่าถูกตัด",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": null,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-flow",
+  "checks": [
+   {
+    "what": "ขอแล้ว: แผ่นปิด แถบแดงขึ้น บอกผล",
+    "pass": true,
+    "ev": [
+     {
+      "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+      "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+      "member": null,
+      "reach": null,
+      "cancel": true
+     },
+     "ขอลบข้อมูลแล้ว"
+    ]
+   },
+   {
+    "what": "เนื้อคำขอ = confirm + reason + รหัสกันซ้ำ",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /contacts/c1/privacy/erase-request",
+      "body": {
+       "confirm": true,
+       "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+      },
+      "key": "mb4muz",
+      "out": 200
+     }
+    ]
+   },
+   {
+    "what": "มีคำขออยู่: เมนูไม่มีแถวลบ",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ยกเลิกแล้ว: แถบหาย บอกผล",
+    "pass": true,
+    "ev": "ยกเลิกการลบแล้ว"
+   },
+   {
+    "what": "เนื้อคำขอยกเลิก = reason อย่างเดียว · คนละรหัส",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /contacts/c1/privacy/erase-request",
+      "body": {
+       "confirm": true,
+       "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+      },
+      "key": "mb4muz",
+      "out": 200
+     },
+     {
+      "r": "POST /contacts/c1/privacy/erase-cancel",
+      "body": {
+       "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+      },
+      "key": "kxrhr5",
+      "out": 200
+     }
+    ]
+   },
+   {
+    "what": "ไม่มีช่องที่เซิร์ฟเวอร์ไม่รับ",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "ขอใหม่ด้วยเหตุผลเดิมได้คำขอใหม่",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /contacts/c1/privacy/erase-request",
+      "body": {
+       "confirm": true,
+       "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+      },
+      "key": "mb4muz",
+      "out": 200
+     },
+     {
+      "r": "POST /contacts/c1/privacy/erase-cancel",
+      "body": {
+       "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+      },
+      "key": "kxrhr5",
+      "out": 200
+     },
+     {
+      "r": "POST /contacts/c1/privacy/erase-request",
+      "body": {
+       "confirm": true,
+       "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+      },
+      "key": "rxr81r",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "e5-asked",
+   "e5-cancelled"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92caz-z2mejp6az2hd2tmb4muz",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 200
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92fl9-sh3xvfkrfxxn6dkxrhr5",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 200
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92iue-sx000ewcyb7s2trxr81r",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-double-ask",
+  "checks": [
+   {
+    "what": "แตะรัว = คำขอเดียว · ระหว่างส่งปุ่มบอกว่ากำลังทำ",
+    "pass": true,
+    "ev": [
+     "กำลังส่งคำขอ…",
+     [
+      {
+       "r": "POST /contacts/c1/privacy/erase-request",
+       "body": {
+        "confirm": true,
+        "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+       },
+       "key": "rxx8rl",
+       "out": 200
+      }
+     ]
+    ]
+   },
+   {
+    "what": "แผ่นปิด",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92c70-offfto40t2lwmcrxx8rl",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-double-cancel",
+  "checks": [
+   {
+    "what": "แตะรัว = คำขอเดียว · ระหว่างส่งปุ่มบอกว่ากำลังทำ",
+    "pass": true,
+    "ev": [
+     "กำลังยกเลิก…",
+     [
+      {
+       "r": "POST /contacts/c1/privacy/erase-cancel",
+       "body": {
+        "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+       },
+       "key": "loeign",
+       "out": 200
+      }
+     ]
+    ]
+   },
+   {
+    "what": "แผ่นปิด",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bf0-ftmfgh7lexxysqloeign",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-slow-cancel",
+  "checks": [
+   {
+    "what": "นานเกิน 3 วินาที: บอกว่ายังตรวจอยู่",
+    "pass": true,
+    "ev": "ระบบกำลังตรวจให้ อาจใช้เวลา 1–2 นาที"
+   },
+   {
+    "what": "แผ่นยกเลิก (ช้า): ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   },
+   {
+    "what": "เลย 15 วินาที (เพดานของคำสั่งอื่น) ยังรออยู่ ไม่ส่งซ้ำ ไม่มีข้อผิดพลาด",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /contacts/c1/privacy/erase-cancel",
+      "body": {
+       "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+      },
+      "key": "jqbv60",
+      "out": 200
+     }
+    ]
+   },
+   {
+    "what": "ได้ผลแล้วปิดเอง",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-slow-cancel"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bef-edrr61mhbmbl0zjqbv60",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-lost-ask",
+  "checks": [
+   {
+    "what": "คำตอบหาย: ส่งซ้ำด้วยรหัสเดิม ได้คำขอเดียว",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /contacts/c1/privacy/erase-request",
+      "body": {
+       "confirm": true,
+       "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+      },
+      "key": "ih9rzy",
+      "out": "lost"
+     },
+     {
+      "r": "POST /contacts/c1/privacy/erase-request",
+      "body": {
+       "confirm": true,
+       "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+      },
+      "key": "ih9rzy",
+      "out": "200 (ตอบซ้ำ)"
+     }
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cl3-y90203oroydr86ih9rzy",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": "lost"
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cl3-y90203oroydr86ih9rzy",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 200,
+    "replay": true
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-offline-ask",
+  "checks": [
+   {
+    "what": "ไปไม่ถึง: ข้อความในแผ่น สิ่งที่พิมพ์ยังอยู่",
+    "pass": true,
+    "ev": "ยังไม่รู้ผล ยังไม่ต้องกดซ้ำ ปิดแผ่นนี้แล้วเปิดจอลูกค้าอีกครั้งเพื่อดูสถานะล่าสุด"
+   }
+  ],
+  "shots": [
+   "e5-offline-ask"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cmm-eqiaacvdz10gmgu8qipl",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": "never"
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cmm-eqiaacvdz10gmgu8qipl",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": "never"
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-ask-403",
+  "checks": [
+   {
+    "what": "403: บอกในแผ่น แผ่นยังเปิด กดใหม่ได้ ไม่มีกล่องของเครื่อง",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+   },
+   {
+    "what": "แผ่น: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-ask-403"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92ceu-z3wc5e3210bu4gnqn0f9",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 403
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-ask-422",
+  "checks": [
+   {
+    "what": "422: บอกในแผ่น แผ่นยังเปิด กดใหม่ได้ ไม่มีกล่องของเครื่อง",
+    "pass": true,
+    "ev": "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — ขอลบที่ผู้ติดต่อที่เก็บไว้แทน (ระบบลบข้อมูลของทั้งสองคนพร้อมกัน)"
+   },
+   {
+    "what": "แผ่น: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-ask-422"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cc4-a2ky6juo2kmhq50pmdvo",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 422
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-ask-409",
+  "checks": [
+   {
+    "what": "409: บอกในแผ่น แผ่นยังเปิด กดใหม่ได้ ไม่มีกล่องของเครื่อง",
+    "pass": true,
+    "ev": "ผู้ติดต่อนี้ถูกลบข้อมูลส่วนบุคคลไปแล้ว"
+   },
+   {
+    "what": "แผ่น: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-ask-409"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92ckw-0srd7qxp7lazmonvjnax",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-403",
+  "checks": [
+   {
+    "what": "403: บอกในแผ่น แผ่นยังเปิด กดใหม่ได้ ไม่มีกล่องของเครื่อง",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+   },
+   {
+    "what": "แผ่น: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-cancel-403"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92biu-7xjc323gnnsr69q614c0",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 403
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-409",
+  "checks": [
+   {
+    "what": "409: บอกในแผ่น แผ่นยังเปิด กดใหม่ได้ ไม่มีกล่องของเครื่อง",
+    "pass": true,
+    "ev": "ผู้ติดต่อนี้ไม่มีคำขอลบที่รออยู่ (อาจมีคนยกเลิกไปแล้ว) — รีเฟรชหน้าเพื่อดูสถานะล่าสุด"
+   },
+   {
+    "what": "แผ่น: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-cancel-409"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bev-ogctv38bkwsm8xage2mg",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-ask-403-360-en",
+  "checks": [
+   {
+    "what": "403: บอกในแผ่น แผ่นยังเปิด กดใหม่ได้ ไม่มีกล่องของเครื่อง",
+    "pass": true,
+    "ev": "You do not have permission to do this. Ask your manager."
+   },
+   {
+    "what": "แผ่น: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-ask-403-360-en"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cf9-cwz51ohh19odzopmdofx",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 403
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-ask-422-360-en",
+  "checks": [
+   {
+    "what": "422: บอกในแผ่น แผ่นยังเปิด กดใหม่ได้ ไม่มีกล่องของเครื่อง",
+    "pass": true,
+    "ev": "You can't request erasure on this record. If it was merged into another customer, open the customer that was kept and request it there."
+   },
+   {
+    "what": "แผ่น: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-ask-422-360-en"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cfp-7pqppwes1ot9ucbzdfwe",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 422
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-ask-409-360-en",
+  "checks": [
+   {
+    "what": "409: บอกในแผ่น แผ่นยังเปิด กดใหม่ได้ ไม่มีกล่องของเครื่อง",
+    "pass": true,
+    "ev": "This customer's status has changed. Close this and check the latest status on the customer screen."
+   },
+   {
+    "what": "แผ่น: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-ask-409-360-en"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92ch6-e5wk739lpprm7gl4dun6",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-409-360-en",
+  "checks": [
+   {
+    "what": "409: บอกในแผ่น แผ่นยังเปิด กดใหม่ได้ ไม่มีกล่องของเครื่อง",
+    "pass": true,
+    "ev": "This customer's status has changed. Close this and check the latest status on the customer screen."
+   },
+   {
+    "what": "แผ่น: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 14,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-cancel-409-360-en"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bio-5nzhp0zgr8wuu0bo3h5p",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-ask-404",
+  "checks": [
+   {
+    "what": "404: มองไม่เห็นลูกค้าแล้ว ปิดจอและบอก",
+    "pass": true,
+    "ev": "/crm/n"
+   }
+  ],
+  "shots": [
+   "e5-ask-404"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cm4-y2liokwo1cmh113xqvo4",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 404
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-none",
+  "checks": [
+   {
+    "what": "คนอื่นยกเลิกไปก่อน: แผ่นปิด แถบหาย บอกว่าไม่มีคำขอแล้ว",
+    "pass": true,
+    "ev": "ไม่มีคำขอลบค้างอยู่แล้ว"
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bkv-w4ucfwfim4qn1hq1fydj",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-cancel-too-late",
+  "checks": [
+   {
+    "what": "ลบไปแล้ว: จอลบแล้ว + บอกว่ายกเลิกไม่ได้",
+    "pass": true,
+    "ev": "ข้อมูลถูกลบไปแล้ว ยกเลิกไม่ได้"
+   }
+  ],
+  "shots": [
+   "e5-cancel-too-late"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bmv-tur285v8p8ns052ulyw6",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-already",
+  "checks": [
+   {
+    "what": "มีคำขออยู่ก่อนที่ไม่ลบสมาชิก แต่คนนี้ลบได้ → บอกทางแก้",
+    "pass": true,
+    "ev": [
+     {
+      "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+      "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+      "member": "คำขอนี้ไม่ลบข้อมูลสมาชิก ถ้าต้องการให้ลบด้วย ให้ยกเลิกคำขอเดิมแล้วขอใหม่",
+      "reach": null,
+      "cancel": true
+     },
+     "มีคำขอลบของลูกค้าคนนี้อยู่แล้ว"
+    ]
+   },
+   {
+    "what": "แถบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-already"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92ce8-xvv1zkkim4g7ztvh6o58",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-already-360-en",
+  "checks": [
+   {
+    "what": "แถบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-already-360-en"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cdx-efutcgq2yirtfyvn6vbk",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-lost-twice",
+  "checks": [
+   {
+    "what": "คำตอบหายสองครั้ง แต่คำขอของเราเข้าแล้ว: บอกว่าขอแล้ว ไม่บอกว่ามีอยู่ก่อน",
+    "pass": true,
+    "ev": [
+     "ขอลบข้อมูลแล้ว",
+     [
+      {
+       "r": "POST /contacts/c1/privacy/erase-request",
+       "body": {
+        "confirm": true,
+        "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+       },
+       "key": "8o0fvu",
+       "out": "lost"
+      },
+      {
+       "r": "POST /contacts/c1/privacy/erase-request",
+       "body": {
+        "confirm": true,
+        "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+       },
+       "key": "8o0fvu",
+       "out": "lost (ตอบซ้ำ)"
+      }
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "e5-lost-twice"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cdx-rqs6e7kgw6umt18o0fvu",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": "lost"
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cdx-rqs6e7kgw6umt18o0fvu",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": "lost",
+    "replay": true
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-lost-other",
+  "checks": [
+   {
+    "what": "ของเราไปไม่ถึง แต่คนอื่นขอไว้: คำกลาง",
+    "pass": true,
+    "ev": "มีคำขอลบของลูกค้าคนนี้อยู่แล้ว"
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92clx-xe9oxf5g6h6ijfr0npd6",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": "never"
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92clx-xe9oxf5g6h6ijfr0npd6",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": "never"
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-resent-cancel",
+  "checks": [
+   {
+    "what": "ส่งซ้ำแล้วเซิร์ฟเวอร์ยังทำอยู่: เลย 6 วินาทีแล้วยังรอ ไม่บอกว่าไม่รู้ผล",
+    "pass": true,
+    "ev": 4
+   },
+   {
+    "what": "ได้ผลแล้วปิดเอง · รหัสเดียวทุกครั้ง · ยกเลิกครั้งเดียว",
+    "pass": true,
+    "ev": 7
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bik-fo3lahloiafo9w8idks0",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": "never"
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bik-fo3lahloiafo9w8idks0",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 409
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bik-fo3lahloiafo9w8idks0",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 409
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bik-fo3lahloiafo9w8idks0",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 409
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bik-fo3lahloiafo9w8idks0",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 409
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bik-fo3lahloiafo9w8idks0",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 409
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bik-fo3lahloiafo9w8idks0",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-offline-late",
+  "checks": [
+   {
+    "what": "ปิดแผ่นไปก่อน แล้วไม่รู้ผล: ให้เปิดจอลูกค้าดูสถานะ ไม่ชวนกดซ้ำ",
+    "pass": true,
+    "ev": "ยกเลิกการลบ “คุณมานพ ศรีสุข” ยังไม่รู้ผล เปิดจอลูกค้าคนนี้อีกครั้งเพื่อดูสถานะล่าสุด"
+   }
+  ],
+  "shots": [
+   "e5-offline-late"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bi3-8uilrp17nmmoxt5f42mm",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": "never"
+   },
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bi3-8uilrp17nmmoxt5f42mm",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": "never"
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-already-failed",
+  "checks": [
+   {
+    "what": "คำขอเดิมล้ม: คำกลาง + แถบบอกให้ยกเลิกแล้วขอใหม่ ไม่มีวันลบ",
+    "pass": true,
+    "ev": [
+     {
+      "title": "ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว",
+      "sub": "ระบบจะไม่ลองเองอีก ให้ยกเลิกแล้วขอใหม่",
+      "member": null,
+      "reach": null,
+      "cancel": true
+     },
+     "มีคำขอลบของลูกค้าคนนี้อยู่แล้ว"
+    ]
+   }
+  ],
+  "shots": [
+   "e5-already-failed"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cn8-kzbw4q9mt13pnjk7xivi",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-joined",
+  "checks": [
+   {
+    "what": "แผ่นขอลบครั้งแรก: ทุกคนที่ผูกอยู่ (คำเดิม)",
+    "pass": true,
+    "ev": "ข้อมูลสมาชิกจะถูกลบด้วย | เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม"
+   },
+   {
+    "what": "แถบของคำขอเดิม: เฉพาะสมาชิกที่ผูกไว้ตั้งแต่ตอนขอ ไม่เหมารวม",
+    "pass": true,
+    "ev": {
+     "title": "จะถูกลบเช้ามืดวันที่ 9 ม.ค.",
+     "sub": "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.",
+     "member": "ข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ จะถูกลบด้วย",
+     "reach": "เมื่อสมาชิกถูกลบ ข้อมูลลูกค้าที่ผูกกับสมาชิกคนนี้ในระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม",
+     "cancel": true
+    }
+   },
+   {
+    "what": "แถบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-joined"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cdv-2yl8k6172eiuzzd8s7e5",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-member-joined-360-en",
+  "checks": [
+   {
+    "what": "แผ่นขอลบครั้งแรก: ทุกคนที่ผูกอยู่ (คำเดิม)",
+    "pass": true,
+    "ev": "Their member data will be erased too | Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait."
+   },
+   {
+    "what": "แถบของคำขอเดิม: เฉพาะสมาชิกที่ผูกไว้ตั้งแต่ตอนขอ ไม่เหมารวม",
+    "pass": true,
+    "ev": {
+     "title": "Will be erased early on 9 Jan",
+     "sub": "You can cancel until the end of 8 Jan",
+     "member": "Members linked at the request and still linked will be erased too",
+     "reach": "Once the member is erased, customer records linked to this member in the shop's other systems are erased right away, with no extra wait.",
+     "cancel": true
+    }
+   },
+   {
+    "what": "แถบ: ข้อความไม่ถูกตัด · เป้าแตะ ≥ 44 · เนื้อหา ≥ 16 · ตัวหนังสืออื่น ≥ 14 · จอไม่ล้น",
+    "pass": true,
+    "ev": {
+     "cut": [],
+     "small": [],
+     "body": 16,
+     "min": 16,
+     "wide": false
+    }
+   }
+  ],
+  "shots": [
+   "e5-member-joined-360-en"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cl5-l6zj1y7mqutqsuqgkpem",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-revoked-ask",
+  "checks": [
+   {
+    "what": "สิทธิ์ถูกถอนกลางแผ่น: บอกในแผ่น ไม่มีคำขอ สิ่งที่พิมพ์ยังอยู่",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+   },
+   {
+    "what": "เปิดแผ่นใหม่: รู้สิทธิ์ล่าสุด ปิดเองพร้อมบอก",
+    "pass": true,
+    "ev": "ตอนนี้ขอลบลูกค้าคนนี้ไม่ได้แล้ว"
+   }
+  ],
+  "shots": [
+   "e5-revoked-ask"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92cfp-jxrliqmlptywq05qc04l",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 403
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-revoked-cancel",
+  "checks": [
+   {
+    "what": "สิทธิ์ถูกถอนกลางแผ่นยกเลิก: บอกในแผ่น คำขอยังอยู่",
+    "pass": true,
+    "ev": "คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน"
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bfi-y15m1v3yj7x9zxryh3cp",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 403
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-ask-too-late",
+  "checks": [
+   {
+    "what": "409 จริง (ลบไปแล้ว): แผ่นปิด เห็นจอลบแล้ว",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /contacts/c1/privacy/erase-request",
+      "body": {
+       "confirm": true,
+       "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+      },
+      "key": "mksiua",
+      "out": 409
+     }
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-request",
+    "key": "crm-m5d92ccg-oqtj5cjoenmaq4mksiua",
+    "body": {
+     "confirm": true,
+     "reason": "ลูกค้าแจ้งขอลบข้อมูลทางอีเมล"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-no-right-menu",
+  "checks": [
+   {
+    "what": "ไม่มีสิทธิ์ลบ: ไม่มีแถวลบ",
+    "pass": true,
+    "ev": [
+     "edit",
+     "new-deal",
+     "status",
+     "tags",
+     "owner",
+     "consent",
+     "archive"
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-archived",
+  "checks": [
+   {
+    "what": "เก็บเข้าคลังแล้ว: กู้คืน + ลบข้อมูล",
+    "pass": true,
+    "ev": [
+     "restore",
+     "erase"
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-late-close",
+  "checks": [
+   {
+    "what": "ปิดแผ่นไปก่อน: ยังบอกผลที่จอ",
+    "pass": true,
+    "ev": "ยกเลิกคำขอลบ “คุณมานพ ศรีสุข” แล้ว"
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92bk2-236hnb1cqt21cm9856jv",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-menu-offline",
+  "checks": [
+   {
+    "what": "รู้จำนวนแล้ว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เน็ตหลุด: แถวยังอยู่พร้อมจำนวนล่าสุด",
+    "pass": true,
+    "ev": "รอลบ | 3 | "
+   },
+   {
+    "what": "ไม่มีสิทธิ์แล้ว (403): แถวหาย",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-menu-hidden-empty",
+  "checks": [
+   {
+    "what": "empty: ไม่มีแถวรอลบ แถวเดิมครบ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.emails",
+     "crm.menu.calendar"
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-menu-hidden-no-right",
+  "checks": [
+   {
+    "what": "no-right: ไม่มีแถวรอลบ แถวเดิมครบ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.emails",
+     "crm.menu.calendar"
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-menu-hidden-old-server",
+  "checks": [
+   {
+    "what": "old-server: ไม่มีแถวรอลบ แถวเดิมครบ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.emails",
+     "crm.menu.calendar"
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-menu-hidden-other-tab",
+  "checks": [
+   {
+    "what": "other-tab: ไม่มีแถวรอลบ แถวเดิมครบ",
+    "pass": true,
+    "ev": [
+     "crm.menu.web.settings",
+     "crm.menu.web.reports",
+     "crm.menu.web.commissions",
+     "crm.menu.web.emails",
+     "crm.menu.calendar"
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-list-open-phone",
+  "checks": [
+   {
+    "what": "แตะแถว = จอลูกค้า",
+    "pass": true,
+    "ev": "/crm/n/c/c1?sys=crm1"
+   },
+   {
+    "what": "ย้อนกลับถึงรายการ คนที่ยกเลิกแล้วหายไป",
+    "pass": true,
+    "ev": [
+     "c4",
+     "c2"
+    ]
+   },
+   {
+    "what": "ย้อนอีกครั้ง = แท็บลูกค้า เมนูปิดแล้ว ป้ายกลับเป็นเดิม",
+    "pass": true,
+    "ev": "ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส"
+   }
+  ],
+  "shots": [],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92f10-3lolczfa279yb4oixiqq",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-list-open-tablet",
+  "checks": [
+   {
+    "what": "แท็บเล็ต: แผงจากขวา ไม่เปลี่ยนหน้า",
+    "pass": true,
+    "ev": "/crm/n/customers?sys=crm1"
+   },
+   {
+    "what": "ผลบอกในแผงที่เห็นอยู่ (ไม่ใช่จอข้างใต้)",
+    "pass": true,
+    "ev": {
+     "top": 607,
+     "bottom": 659,
+     "vh": 768,
+     "right": 992,
+     "vw": 1024,
+     "clear": true
+    }
+   },
+   {
+    "what": "รายการข้างหลังอัปเดต",
+    "pass": true,
+    "ev": [
+     "c4",
+     "c2"
+    ]
+   }
+  ],
+  "shots": [
+   "e5-list-open-tablet"
+  ],
+  "writes": [
+   {
+    "r": "POST /contacts/c1/privacy/erase-cancel",
+    "key": "crm-m5d92f6a-683166xxq3ub1tvmi3oa",
+    "body": {
+     "reason": "ลูกค้าโทรมาขอยกเลิกคำขอลบ"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-list-empties",
+  "checks": [
+   {
+    "what": "ไม่เหลือใคร: จอว่างบอกเหตุ",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-list-empties"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-list-pages",
+  "checks": [
+   {
+    "what": "มีมากกว่าหนึ่งหน้า: จำนวนมี +",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "เลื่อนถึงท้าย = หน้าถัดไป ไม่ซ้ำ",
+    "pass": true,
+    "ev": [
+     "?take=50",
+     "?take=50",
+     "?take=50&cursor=15"
+    ]
+   }
+  ],
+  "shots": [],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-list-fail",
+  "checks": [
+   {
+    "what": "โหลดไม่ได้: บอก + ลองใหม่",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "ลองใหม่แล้วขึ้น",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-list-fail"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-list-unchanged-new",
+  "checks": [
+   {
+    "what": "ป้ายเดิม: สถานะ / เก็บเข้าคลังแล้ว · ไม่มีรอลบ",
+    "pass": true,
+    "ev": [
+     [
+      "c1",
+      "ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส"
+     ],
+     [
+      "c2",
+      "จ | คุณเจน | ลูกค้าทั่วไป | ใหม่"
+     ],
+     [
+      "c3",
+      "ก | คุณเก่า เก็บแล้ว | ลูกค้าทั่วไป | เก็บเข้าคลังแล้ว"
+     ],
+     [
+      "c4",
+      "ร | คุณไร้เบอร์ | ลูกค้าทั่วไป | มีโอกาส"
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "e5-list-unchanged-new"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-list-unchanged-old",
+  "checks": [
+   {
+    "what": "ป้ายเดิม: สถานะ / เก็บเข้าคลังแล้ว · ไม่มีรอลบ",
+    "pass": true,
+    "ev": [
+     [
+      "c1",
+      "ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส"
+     ],
+     [
+      "c2",
+      "จ | คุณเจน | ลูกค้าทั่วไป | ใหม่"
+     ],
+     [
+      "c3",
+      "ก | คุณเก่า เก็บแล้ว | ลูกค้าทั่วไป | เก็บเข้าคลังแล้ว"
+     ],
+     [
+      "c4",
+      "ร | คุณไร้เบอร์ | ลูกค้าทั่วไป | มีโอกาส"
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "e5-list-unchanged-old"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "e5-old-server",
+  "checks": [
+   {
+    "what": "เซิร์ฟเวอร์รุ่นเก่า: จอและเมนูเดิมทุกแถว",
+    "pass": true,
+    "ev": [
+     "edit",
+     "new-deal",
+     "status",
+     "tags",
+     "owner",
+     "consent",
+     "archive"
+    ]
+   },
+   {
+    "what": "ไม่เรียกคำสั่งใหม่",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "e5-old-server"
+  ],
+  "writes": [],
+  "unmocked": []
+ }
+]

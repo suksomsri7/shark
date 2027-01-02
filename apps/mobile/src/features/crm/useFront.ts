@@ -19,10 +19,10 @@ export function useFront(): RefObject<boolean> {
 }
 
 /** รับข้อความข้ามจอขณะจอนี้อยู่ข้างหน้า · `single` = จอรายตัวเต็มจอ */
-export function useEar(owner: string, fn: (s: Say) => void, single = false): void {
+export function useEar(owner: string, fn: (s: Say) => void, single = false, /** จอที่ทับจออื่นอยู่ในหน้าเดียวกัน */ top = false): void {
   const to = useRef(fn);
   to.current = fn;
-  useFocusEffect(useCallback(() => onSay(owner, (s) => to.current(s), single), [owner, single]));
+  useFocusEffect(useCallback(() => onSay(owner, (s) => to.current(s), single, undefined, top), [owner, single, top]));
 }
 
 /** ปิดจอ/แผงของตัวเอง · ถูกจออื่นทับอยู่ = รอจนกลับมา (ไม่งั้นการถอยจะปิดจอที่ผู้ใช้กำลังดู) */

@@ -79,6 +79,20 @@ export async function callContact(d: { read(): Promise<PhoneRead>; open(url: str
   return dialOut(d.open, t, r.tel);
 }
 
+/** ทำได้ครั้งเดียวจนเรียก `back` (จอกลับมาอยู่ข้างหน้า) */
+export function onceTillBack(): { go: (f: () => void) => void; back: () => void } {
+  let gone = false;
+  return {
+    go: (f) => {
+      if (gone) return;
+      gone = true;
+      f();
+    },
+    back: () => {
+      gone = false;
+    },
+  };
+}
 /** กดซ้ำระหว่างที่ครั้งก่อนยังไม่จบ = ไม่ทำอะไร (null) */
 export function oneAtATime<A extends unknown[], R>(fn: (...a: A) => Promise<R>): (...a: A) => Promise<R | null> {
   let busy = false;

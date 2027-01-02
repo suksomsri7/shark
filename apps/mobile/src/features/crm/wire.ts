@@ -2,6 +2,7 @@
 import { approvalsOf, linesWait, type ApiApproval } from "./approvals";
 import type { Board } from "./dealsStore";
 import type { Deal, Forecast, Task } from "./dealStore";
+import { eraseFields, type EraseFields } from "./erase";
 import type { DealCard, Stage, StageKind, Totals } from "./model";
 import { canOf, type ActCan, type BoardCan, type CompanyCan, type ContactCan, type DealCan } from "./viewerCan";
 
@@ -196,6 +197,8 @@ export type ApiPerson = {
   createdAt?: string | null;
   marketingOptOut?: boolean;
   trackingOptOut?: boolean;
+  /** D-E3 */
+  awaitingErase?: boolean;
 };
 export type Person = {
   id: string;
@@ -218,6 +221,8 @@ export type Person = {
   archived: boolean;
   jobTitle: string | null;
   createdAt: string | null;
+  /** รอลบข้อมูลส่วนบุคคล (ไม่มี = ไม่รอ หรือเซิร์ฟเวอร์รุ่นก่อน) */
+  awaitingErase?: true;
 };
 const blank = (x: string | null | undefined): string | null => (x && x.trim() ? x.trim() : null);
 export const personOf = (x: ApiPerson): Person => {
@@ -243,6 +248,7 @@ export const personOf = (x: ApiPerson): Person => {
     archived: !!x.archivedAt,
     jobTitle: blank(x.jobTitle),
     createdAt: x.createdAt ?? null,
+    ...(x.awaitingErase === true ? { awaitingErase: true as const } : {}),
   };
 };
 /** แถวลูกค้าใหม่ในจอวันนี้: ไม่เก็บเบอร์ — รู้แค่ว่ามีให้โทรไหม แล้วขอเบอร์ตอนกด (แถวงานใช้ telOf) */
@@ -268,6 +274,49 @@ export type ConsentChannel = { channel: string; label: string; granted: boolean 
 
 /** การรับ/ไม่รับข่าวสารครั้งล่าสุด */
 export type Marketing = { granted: boolean; source: string; at: string };
+export const TIER_COLORS = ["SLATE", "BLUE", "GREEN", "AMBER", "RED", "PURPLE"] as const;
+export type TierColor = (typeof TIER_COLORS)[number];
+/** สมาชิกที่ผูกกับลูกค้า (ระบบสมาชิก) · 🔴 ตัวเดียวที่บอกว่าแสดงแถวสมาชิกไหม (ไม่ใช่ consent.memberLinked) · null = ไม่ได้ผูก หรือคนเปิดไม่มีสิทธิ์ดูสมาชิก (เซิร์ฟเวอร์ไม่บอกว่าอันไหน) */
+export type MemberLink = {
+  customerId: string;
+  systemId: string | null;
+  memberCode: string | null;
+  name: string | null;
+  tierName: string | null;
+  /** ชื่อสีที่ร้านเลือกให้ระดับ (ชุดปิด · จอแปลงเป็นสีของธีมที่ format.ts tierDot) · ชื่ออื่น = null */
+  tierColor: TierColor | null;
+  /** null = ไม่รู้ (เซิร์ฟเวอร์รุ่นก่อนไม่ส่ง) ⇒ ไม่แสดงแต้ม · 0 = ไม่มีแต้ม หรือร้านไม่มีระบบแต้ม (แยกไม่ได้) */
+  points: number | null;
+  /** ACTIVE / SUSPENDED (ปิดหรือรวมแล้ว = missing) */
+  status: string | null;
+  phoneMasked: string | null;
+  /** ผูกไว้แต่ไม่พบในระบบสมาชิกแล้ว */
+  missing?: true;
+};
+const str = (x: unknown): string | null => (typeof x === "string" ? blank(x) : null);
+/** ค่าผิดชนิด = ถือว่าไม่มี · ไม่มีรหัสสมาชิกของระบบ = ไม่มีแถว · เซิร์ฟเวอร์รุ่นก่อนบอก "ไม่พบ" ด้วย systemId: null */
+export const memberOf = (x: unknown): MemberLink | null => {
+  if (!x || typeof x !== "object") return null;
+  const m = x as Record<string, unknown>;
+  const customerId = str(m.customerId);
+  if (!customerId) return null;
+  const systemId = str(m.systemId);
+  const color = str(m.tierColor);
+  return {
+    customerId,
+    systemId,
+    memberCode: str(m.memberCode),
+    name: str(m.name),
+    tierName: str(m.tierName),
+    tierColor: TIER_COLORS.find((k) => k === color) ?? null,
+    points: typeof m.points === "number" && Number.isFinite(m.points) ? m.points : null,
+    status: str(m.status),
+    phoneMasked: str(m.phoneMasked),
+    ...(m.missing === true || !systemId ? { missing: true as const } : {}),
+  };
+};
+/** หน้าสมาชิกในแอป · null = เปิดไม่ได้ */
+export const memberHref = (m: MemberLink) => (m.missing || !m.systemId ? null : { pathname: "/member/[customerId]" as const, params: { customerId: m.customerId, sys: m.systemId } });
 export type ApiContact360 = {
   contact: ApiPerson;
   owner: { id: string; name: string } | null;
@@ -275,10 +324,18 @@ export type ApiContact360 = {
   deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
   timeline: unknown[];
   consent: { /** C2b · null = ไม่เคยบันทึก */ marketing?: Marketing | null; memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: ConsentChannel[] };
+  /** รูปตรวจใน memberOf (ช่อง points tierColor status missing มากับ C13) */
+  member?: unknown;
   /** C2b */
   viewerCan?: unknown;
+  /** D-E3 (รูปตรวจใน erase.ts eraseFields) */
+  erased?: unknown;
+  erasedAt?: unknown;
+  erasure?: unknown;
+  erasePreview?: unknown;
 };
-export type ContactFull = Person & {
+export type ContactFull = Person & EraseFields & {
+  member: MemberLink | null;
   companyId: string | null;
   deals: DealRow[];
   moves: string;
@@ -302,6 +359,7 @@ export const contactOf = (d: ApiContact360): ContactFull => {
   const p = personOf(d.contact);
   return {
     ...p,
+    member: memberOf(d.member),
     companyId: d.company?.id ?? d.contact.companyId ?? null,
     company: d.company?.name ?? p.company,
     ownerId: d.owner?.id ?? p.ownerId,
@@ -315,6 +373,7 @@ export const contactOf = (d: ApiContact360): ContactFull => {
     channels: (d.consent?.channels ?? []).map((x) => ({ channel: x.channel, label: x.label, granted: x.granted, ...(x.at === undefined ? {} : { at: x.at }) })),
     ...canOf<ContactCan>(d.viewerCan),
     ...(d.consent?.marketing === undefined ? {} : { marketing: d.consent.marketing }),
+    ...eraseFields(d),
   };
 };
 /** `acts` = ธงของงาน/โน้ตจาก activities.list ของลูกค้าคนนี้ */
@@ -421,7 +480,7 @@ export function contactTypedOk(raw: string): boolean {
 /** ลูกค้า/บริษัทที่เปิดดูอยู่ → แถวเดียวกันในรายการ (รายการไม่ต้องโหลดใหม่ทั้งชุดหลังแก้หนึ่งคน) */
 export const personRow = (c: ContactFull): Person => ({
   id: c.id, name: c.name, firstName: c.firstName, lastName: c.lastName, company: c.company, phone: c.phone, phoneHidden: c.phoneHidden, phoneText: c.phoneText, email: c.email, emailHidden: c.emailHidden,
-  lead: c.lead, source: c.source, ownerId: c.ownerId, ownerName: c.owner, tags: c.tags, archived: c.archived, jobTitle: c.jobTitle, createdAt: c.createdAt,
+  lead: c.lead, source: c.source, ownerId: c.ownerId, ownerName: c.owner, tags: c.tags, archived: c.archived, jobTitle: c.jobTitle, createdAt: c.createdAt, ...(c.erasure ? { awaitingErase: true as const } : {}),
 });
 export const firmRow = (d: CompanyFull): Firm => ({ id: d.id, name: d.name, industry: d.industry, openDeals: d.openDeals, archived: d.archived, ownerId: d.ownerId, ...(d.openValueSatang === undefined ? {} : { seen: { people: d.people.length, openDeals: d.openDeals, openValueSatang: d.openValueSatang } }) });
 

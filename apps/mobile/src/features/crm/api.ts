@@ -6,6 +6,7 @@ import { getToken } from "@/src/lib/session";
 import type { Board } from "./dealsStore";
 import type { Deal, DealFetch, Forecast } from "./dealStore";
 import type { MoveBody } from "./moves";
+import { eraseOps } from "./erase";
 import type { ConsentWas } from "./expected";
 import { answeredUnsure, CALL_MS, codeOf, inProgress, isClash, keyring, statusOf, unsureOf, withDeadline } from "./net";
 import { crmTranslate } from "./strings";
@@ -51,9 +52,9 @@ export const forgetKeys = (slot: string): void => keys.forget(slot);
 /** ร้าน + ระบบ CRM ที่เปิดอยู่ — จับไว้ตอนเปิดจอ (สลับร้านกลางทาง คำสั่งที่ค้างต้องไปร้านเดิม) */
 export type Scope = { tenantId: string; systemId: string };
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-type CallOpts = { query?: Record<string, string | undefined>; body?: unknown; key?: string; /** ยกเลิกคำขอ (คำค้นเก่า) */ signal?: AbortSignal };
+type CallOpts = { query?: Record<string, string | undefined>; body?: unknown; key?: string; /** ยกเลิกคำขอ (คำค้นเก่า) */ signal?: AbortSignal; /** เพดานเวลาของคำสั่งที่เซิร์ฟเวอร์ใช้เวลานาน */ ms?: number };
 
-const call = <T,>(scope: Scope, method: Method, path: string, o: CallOpts = {}): Promise<T> => withDeadline(CALL_MS, (signal) => send<T>(scope, method, path, o, signal), o.signal);
+const call = <T,>(scope: Scope, method: Method, path: string, o: CallOpts = {}): Promise<T> => withDeadline(o.ms ?? CALL_MS, (signal) => send<T>(scope, method, path, o, signal), o.signal);
 
 async function send<T>(scope: Scope, method: Method, path: string, o: CallOpts, signal: AbortSignal): Promise<T> {
   const token = await getToken();
@@ -205,6 +206,8 @@ export const crmApi = {
   /** op contacts.archive / contacts.restore (ต้อง confirm + เหตุผล) */
   archiveContact: (s: Scope, contactId: string, reason: string, key: string) => call<unknown>(s, "POST", `/contacts/${id(contactId)}/archive`, { key, body: { confirm: true, reason } }),
   restoreContact: (s: Scope, contactId: string, reason: string, key: string) => call<unknown>(s, "POST", `/contacts/${id(contactId)}/restore`, { key, body: { confirm: true, reason } }),
+  /** ลบข้อมูลส่วนบุคคลแบบรอ 7 วัน (erase.ts) */
+  ...eraseOps(call),
   /** op companies.update */
   updateCompany: (s: Scope, companyId: string, body: Record<string, unknown>, key: string) => call<unknown>(s, "PATCH", `/companies/${id(companyId)}`, { key, body }),
   /** op companies.setOwner — visible:false = โอนแล้วตัวเองมองไม่เห็น */

@@ -33,11 +33,12 @@ export function PlainIconBtn({ icon, label, testID, onPress }: { icon: IconName;
 }
 
 /** ปุ่มหลัก (.cta) — ไอคอน 22 ห่างคำ 8 · น้ำหนัก/ขนาดตัวอักษรตามภาพที่อนุมัติ */
-export function CtaButton({ label, testID, icon, flat = false, quiet = false, danger = false, disabled = false, onPress }: { label: string; testID: string; icon?: IconName; /** ในแผ่น = ไม่มีเงา */ flat?: boolean; /** ปุ่มรองคู่กับปุ่มหลัก (ยกเลิก) */ quiet?: boolean; /** ลบ/ย้อนไม่ได้ = แดงของธีม */ danger?: boolean; disabled?: boolean; onPress: () => void }) {
+export function CtaButton({ label, testID, icon, flat = false, quiet = false, danger = false, fade = false, disabled = false, onPress }: { label: string; testID: string; icon?: IconName; /** ในแผ่น = ไม่มีเงา */ flat?: boolean; /** ปุ่มรองคู่กับปุ่มหลัก (ยกเลิก) */ quiet?: boolean; /** ลบ/ย้อนไม่ได้ = แดงของธีม */ danger?: boolean; /** ปิดอยู่ = สีเดิมแต่จาง (ยังเห็นว่าเป็นปุ่มแดง) */ fade?: boolean; disabled?: boolean; onPress: () => void }) {
   const { c } = useTheme();
-  const fg = disabled ? c.btnOff.fg : quiet ? c.text : danger ? c.danger.fg : c.onAccent;
+  const off = disabled && !fade;
+  const fg = off ? c.btnOff.fg : quiet ? c.text : danger ? c.danger.fg : c.onAccent;
   return (
-    <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }} style={[styles.cta, { backgroundColor: disabled ? c.btnOff.bg : quiet ? c.chip.bg : danger ? c.danger.bg : c.accent }, flat || quiet || disabled ? null : shadow(c.accentShadow)]}>
+    <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }} style={[styles.cta, { backgroundColor: off ? c.btnOff.bg : quiet ? c.chip.bg : danger ? c.danger.bg : c.accent }, flat || quiet || disabled ? null : shadow(c.accentShadow), disabled && fade ? styles.faded : null]}>
       {icon ? <Icon name={icon} size={22} color={fg} /> : null}
       <Text style={[styles.ctaT, { color: fg }]}>{label}</Text>
     </Pressable>
@@ -132,6 +133,7 @@ const styles = StyleSheet.create({
   emptyB: { minWidth: 128, marginTop: 14 },
   ib: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   cta: { height: CTA_H, borderRadius: CTA_H / 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  faded: { opacity: 0.38 },
   ctaT: { fontSize: 16, lineHeight: 23, fontWeight: "400" },
   seg: { flexDirection: "row", marginTop: 14, marginHorizontal: 20, borderRadius: 16, padding: 4 },
   segInline: { marginTop: 0, marginHorizontal: 0, maxWidth: 360, width: "100%" },

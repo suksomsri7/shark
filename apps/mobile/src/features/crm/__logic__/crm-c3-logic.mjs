@@ -17,7 +17,7 @@ const STUBS = {
   "expo-router": "export const useFocusEffect=()=>{throw new Error('expo-router')};",
 };
 const out = await build({
-  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd", "viewerCan", "approvals", "expected", "boardSummary", "companyFlow"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
+  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember", "search", "timeline", "dealMenu", "dealMoney", "dealEdit", "dealAct", "dealCmd", "viewerCan", "approvals", "expected", "boardSummary", "companyFlow", "erase"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
   bundle: true,
   write: false,
   format: "esm",
@@ -2090,6 +2090,159 @@ const em = (x) => [...x].reduce((s, k) => s + (/[,.]/.test(k) ? 0.3 : 0.63), 0);
   assert.match(src("WebMenu.tsx"), /onPress=\{\(\) => \{\s*onClose\(\);\s*router\.push\(CALENDAR_HREF\);\s*\}\}/, "กดแล้วปิดเมนูและไปปฏิทินกลาง");
   assert.ok(/  web_calendar: "ปฏิทิน"/.test(s4) && /  web_calendar: "Calendar"/.test(s4));
   ok("C10-1 the calendar row opens the app's shared calendar instead of the CRM web calendar");
+}
+
+// ═════════════════════════ C13 แถวสมาชิกบนจอลูกค้า ═════════════════════════
+{
+  const w = m.wire, full = { customerId: "cm1", systemId: "mem1", memberCode: "M-00421", name: "มานพ", tierName: "Gold", tierColor: "AMBER", points: 1250, status: "ACTIVE", phoneMasked: "081-xxx-5678" };
+  const c360 = (x) => w.contactOf({ contact: { id: "1", name: "ก" }, owner: null, company: null, deals: [], timeline: [], consent: { memberLinked: false, optOut: false, trackingOptOut: false, channels: [] }, ...x }).member;
+  assert.deepEqual(c360({ member: full }), full, "ครบทุกช่อง ไม่มีช่อง missing");
+  // ไม่ผูก / ไม่มีสิทธิ์ / คำตอบไม่มีช่อง / ไม่ใช่ก้อน = ไม่มีแถว
+  for (const x of [{}, { member: null }, { member: "x" }, { member: 5 }, { member: [] }, { member: {} }, { member: { ...full, customerId: " " } }, { member: { ...full, customerId: 7 } }]) assert.equal(c360(x), null, JSON.stringify(x));
+  // ค่าผิดชนิด = ถือว่าไม่มี
+  assert.deepEqual(w.memberOf({ customerId: "cm1", systemId: "mem1", memberCode: 42, name: {}, tierName: ["Gold"], tierColor: 0xffffff, points: "1250", status: true, phoneMasked: 81, missing: "yes" }), { customerId: "cm1", systemId: "mem1", memberCode: null, name: null, tierName: null, tierColor: null, points: null, status: null, phoneMasked: null });
+  for (const x of [NaN, Infinity, null, undefined, "0", true]) assert.equal(w.memberOf({ ...full, points: x }).points, null, String(x));
+  assert.equal(w.memberOf({ ...full, points: 0 }).points, 0, "0 แต้ม ≠ ไม่รู้");
+  ok("C13-1 the member block of contacts.get is read defensively: no block or a bad block = no row, a wrong type = that field is absent");
+  // สีของระดับ = ชื่อจากชุดปิด → ตัวแปรธีม · ชื่ออื่นทุกแบบ (รวมรหัสสี) = ไม่มีจุด
+  const C = { iconDim: "dim", navSys: { QUEUE: { fg: "q" }, CHAT: { fg: "ch" }, INVENTORY: { fg: "inv" }, HR: { fg: "hr" } }, status: { fail: "fail" } };
+  assert.deepEqual(w.TIER_COLORS.map((x) => m.format.tierDot(C, w.memberOf({ ...full, tierColor: x }).tierColor)), ["dim", "q", "ch", "inv", "fail", "hr"]);
+  const real = readFileSync(join(CRM, "../../../../../src/lib/modules/member/tiers.ts"), "utf8").match(/color: z\.enum\(\[([^\]]+)\]\)/)[1].split(",").map((x) => x.trim().replace(/"/g, "")); assert.deepEqual([...w.TIER_COLORS], real, "ชุดสีเดียวกับระบบสมาชิก");
+  for (const x of ["", "amber", "PINK", "#C9951A", "#fff", "constructor", "toString", null, undefined, 3, {}]) { const k = w.memberOf({ ...full, tierColor: x }).tierColor; assert.equal(k, null, String(x)); assert.equal(m.format.tierDot(C, k), null); }
+  ok("C13-2 the tier dot maps the six tier colour names to theme colours; any other value shows no dot");
+  // ไม่พบในระบบสมาชิก: รุ่นใหม่ส่ง missing · รุ่นก่อนส่ง systemId: null
+  const empty = { memberCode: null, name: null, tierName: null, tierColor: null, points: null, status: null, phoneMasked: null };
+  for (const x of [{ customerId: "cm1", systemId: "mem1", ...empty, missing: true }, { customerId: "cm1", systemId: null, ...empty, missing: true }, { ...full, missing: true }, { ...full, systemId: null }, { customerId: "cm1", systemId: null, memberCode: null, name: null, tierName: null, phoneMasked: null }]) { const g = w.memberOf(x); assert.equal(g.missing, true); assert.equal(w.memberHref(g), null); assert.deepEqual(m.format.memberText(g, "th"), { head: "ผูกสมาชิกแล้ว", held: "", parts: [{ key: "gone", text: "ไม่พบในระบบสมาชิก" }] }); }
+  assert.equal("missing" in w.memberOf({ ...full, missing: false }), false);
+  assert.deepEqual(w.memberHref(w.memberOf(full)), { pathname: "/member/[customerId]", params: { customerId: "cm1", sys: "mem1" } });
+  assert.ok(existsSync(join(MOBILE, "app/(app)/member/[customerId].tsx")), "ปลายทางมีจริงในแอป");
+  uses("useNav.ts", "const to = memberHref(m);", "if (to) once.go(() => router.push(to));", "useFocusEffect(useCallback(() => once.back(), [once]));");
+  { const g = m.callStore.onceTillBack(); let n = 0; const tap = () => g.go(() => n++); tap(); tap(); assert.equal(n, 1, "แตะรัว = เปิดใบเดียว"); g.back(); tap(); tap(); assert.equal(n, 2, "กลับมาแล้วแตะได้อีก"); }
+  ok("C13-3 a member that is gone has no link; otherwise one tap opens /member/[customerId] with the member system");
+  // ข้อความ
+  const all = (o, l = "th") => { const { parts, ...x } = m.format.memberText(w.memberOf({ ...full, ...o }), l); return { ...x, sub: parts.map((p) => p.text).join(" · ") }; }, text = (o, l) => { const { held, ...x } = all(o, l); assert.equal(held, ""); return x; };
+  assert.equal(all({ status: "SUSPENDED" }).held, "ระงับ"); assert.equal(all({ status: "SUSPENDED" }, "en").held, "Suspended"); assert.equal(all({ status: "SUSPENDED" }).sub, "1,250 แต้ม · M-00421"); assert.equal(w.memberHref(w.memberOf({ ...full, status: "SUSPENDED" })).params.customerId, "cm1", "ระงับ = ยังเปิดหน้าสมาชิกได้"); assert.equal(all({ status: "SUSPENDED", missing: true }).held, "");
+  // consent.memberLinked ไม่เกี่ยวกับแถวนี้
+  assert.equal(c360({ consent: { memberLinked: true, optOut: false, trackingOptOut: false, channels: [] }, member: null }), null); assert.ok(!/memberLinked/.test(src("MemberRow.tsx") + src("ContactBody.tsx")));
+  assert.deepEqual(text({}), { head: "Gold", sub: "1,250 แต้ม · M-00421" }); assert.deepEqual(text({}, "en"), { head: "Gold", sub: "1,250 points · M-00421" });
+  assert.deepEqual(text({ points: undefined, tierColor: undefined, status: undefined }), { head: "Gold", sub: "M-00421" }, "เซิร์ฟเวอร์รุ่นก่อน = ไม่มีแต้ม");
+  assert.equal(text({ points: 0 }).sub, "0 แต้ม · M-00421"); assert.equal(text({ points: 1 }, "en").sub, "1 point · M-00421"); assert.equal(text({ points: 1234567 }, "en").sub, "1,234,567 points · M-00421"); assert.equal(text({ points: -1250 }).sub, "-1,250 แต้ม · M-00421");
+  assert.deepEqual(text({ tierName: null, memberCode: null }), { head: "ยังไม่มีระดับ", sub: "1,250 แต้ม" }); assert.equal(text({ tierName: null, points: null, memberCode: null }, "en").sub, "");
+  // จอ: แถวแรกของการ์ดเดิม · ไม่มีสมาชิก = แถวเบอร์เป็นแถวแรกตามเดิม · ไม่ฝังค่าสี · ไม่ใช้กล่องของเครื่อง
+  uses("ContactBody.tsx", "{p.member ? <MemberRow member={p.member} onOpen={nav.member} /> : null}", 'first={!p.member} testID="crm.contact.phone"');
+  const row = src("MemberRow.tsx"); assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(|Alert/i.test(row)); assert.equal(row.split('testID="crm.contact.member"').length, 3); assert.equal(row.split("accessibilityLabel={label}").length, 3);
+  for (const l of ["th", "en"]) for (const k of ["member", "memberPoints", "memberPoint", "memberNoTier", "memberHeld", "memberLinked", "memberGone", "memberOpen"]) assert.ok(tr(l)(k) && !/shark|pipeline/i.test(tr(l)(k)), `${l} ${k}`);
+  ok("C13-4 the row says tier, points and code in Thai and English; an older server shows no points; the phone row stays first without a member");
+}
+
+// ───────────── D-E5: ลบข้อมูลส่วนบุคคลแบบรอ 7 วัน ─────────────
+{
+  const E = m.erase, CAN = m.viewerCan, tr = (l) => (k, v) => m.strings.crmTranslate(l, k, v);
+  const NOW = Date.parse("2027-01-02T03:00:00Z");
+  const ROW = { requestId: "q1", contactId: "c1", state: "WAITING", requestedAt: "2027-01-01T03:00:00Z", cancelUntil: "2027-01-08", eraseOn: "2027-01-09", eraseAfter: "2027-01-08T17:00:00Z", overdue: false, memberLinked: false, memberWillErase: false, requestedById: "u1", requestedByName: "ธนา", canCancel: true };
+  const e = (o = {}) => E.erasureOf({ ...ROW, ...o });
+  const both = (x, now = NOW, again) => ["th", "en"].map((l) => { const b = E.bannerOf(x, now, l, again); return [b.title, b.sub, b.member, b.cancel]; });
+  // ── สถานะ → แถบ ──
+  assert.deepEqual(both(e()), [["จะถูกลบเช้ามืดวันที่ 9 ม.ค.", "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.", null, true], ["Will be erased early on 9 Jan", "You can cancel until the end of 8 Jan", null, true]]);
+  assert.deepEqual(both(e({ state: "FAILED" })), [["ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว", "ระบบจะไม่ลองเองอีก ให้ยกเลิกแล้วขอใหม่", null, true], ["Could not erase. Our team has been told.", "It will not be tried again. Cancel this request, then ask again.", null, true]]);
+  for (const overdue of [true, false]) for (const canCancel of [true, false]) for (const l of ["th", "en"]) { const x = E.bannerOf(e({ state: "FAILED", overdue, canCancel }), NOW, l); assert.ok(!/\d/.test(x.title + x.sub) && !/ลองอีกครั้ง/.test(x.title + x.sub), "ล้มแล้ว: ไม่มีวันเป็นสัญญา"); } assert.match(E.bannerOf(e({ state: "FAILED", canCancel: false }), NOW, "th").sub, /ผู้จัดการ/);
+  assert.deepEqual(both(e({ state: "ERASING" }))[0], ["กำลังลบข้อมูล", "ยังกดยกเลิกได้ แต่อาจไม่ทัน", null, true]);
+  assert.deepEqual(both(e({ overdue: true }))[0], ["เลยกำหนดลบแล้ว ระบบจะลองอีกครั้ง", "ยังยกเลิกการลบได้", null, true]);
+  assert.equal(E.bannerOf(e({ state: "FAILED", overdue: true }), NOW, "th").title, "ลบไม่สำเร็จ ทีมงานได้รับแจ้งแล้ว");
+  // พ้นวัน "ยกเลิกได้ถึง" แล้วยังไม่ถูกลบ: ปุ่มยังอยู่ และไม่เขียนว่ายกเลิกได้ถึงวันที่ผ่านไปแล้ว
+  const past = Date.parse("2027-01-08T17:00:00Z"), last = past - 1;
+  assert.deepEqual(both(e(), past)[0], ["ครบกำหนดวันที่ 9 ม.ค. แล้ว ยังไม่ได้ลบ", "ระบบจะลบในรอบเช้ามืด ตอนนี้ยังยกเลิกได้", null, true]); assert.equal(E.bannerOf(e(), last, "th").sub, "ยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.", "สิ้นวันที่ 8 เวลาไทย");
+  for (const state of ["WAITING", "ERASING", "FAILED"]) for (const overdue of [true, false]) for (const now of [NOW, past, past + 90 * 86400000]) for (const canCancel of [true, false]) assert.equal(E.bannerOf(e({ state, overdue, canCancel }), now, "th").cancel, canCancel, "ปุ่มยกเลิกดู canCancel อย่างเดียว");
+  assert.equal(E.bannerOf(e({ canCancel: undefined }), NOW, "th").cancel, false);
+  assert.match(E.bannerOf(e(), Date.parse("2026-12-30T03:00:00Z"), "th").title, /9 ม\.ค\. \d+/, "คนละปี = มีปี");
+  // คนไม่มีสิทธิ์ลบ: เห็นสถานะกับวัน ไม่มีปุ่ม ไม่มีเรื่องสมาชิก
+  const other = e({ requestId: null, requestedById: null, requestedByName: null, memberLinked: null, memberWillErase: null, canCancel: false });
+  assert.deepEqual(both(other), [["จะถูกลบเช้ามืดวันที่ 9 ม.ค.", "ผู้จัดการยกเลิกได้ถึงสิ้นวันที่ 8 ม.ค.", null, false], ["Will be erased early on 9 Jan", "Your manager can cancel until the end of 8 Jan", null, false]]);
+  assert.ok(!Object.values(e()).includes("ธนา") && e().askedBy === "u1", "จอไม่เก็บชื่อผู้ขอ เก็บแค่รหัสไว้เทียบว่าเป็นของเรา");
+  ok("E5-1 every erase state says what happens and when, from the server's dates; only canCancel decides the button");
+
+  // ── สมาชิก ──
+  assert.deepEqual([[false, false], [true, true], [true, false], [false, true], [true, true, true], [true, false, true], [false, false, true]].map(([memberLinked, memberWillErase, memberNeedsApproval = false]) => E.memberNote({ memberLinked, memberWillErase, memberNeedsApproval })), [null, "eraseMemberToo", "eraseMemberNot", null, "eraseMemberAsk", "eraseMemberNot", null]);
+  assert.match(E.bannerOf(e({ memberLinked: true, memberWillErase: true, memberEraseNeedsApproval: true }), NOW, "th").member, /ต้องผ่านการอนุมัติของร้านก่อน/); assert.equal(E.bannerOf(e({ memberLinked: false, memberWillErase: true, memberEraseNeedsApproval: true }), NOW, "th").member, null);
+  for (const l of ["th", "en"]) for (const k of ["eraseMemberKept", "eraseMemberNot"]) assert.ok(!/ไม่มีสิทธิ์|permission/.test(tr(l)(k)), "อาจผูกสมาชิกหลังขอ — ห้ามอ้างว่าเพราะสิทธิ์");
+  assert.equal(E.bannerOf(e({ memberLinked: true, memberWillErase: false }), NOW, "th").member, "ข้อมูลสมาชิกจะไม่ถูกลบตามคำขอนี้ ให้ผู้มีสิทธิ์ลบในระบบสมาชิก"); assert.equal(E.bannerOf(e({ memberLinked: true, memberWillErase: true }), NOW, "th").member, "ข้อมูลของสมาชิกที่ผูกไว้ตั้งแต่ตอนขอและยังผูกอยู่ จะถูกลบด้วย");
+  // R4: แถบไม่พูดเหมารวม (สมาชิกที่ผูกเพิ่มระหว่างรอไม่ถูกลบ) ทุกสถานะที่ยังจะลบ · แผ่นขอลบครั้งแรกคงคำเดิม
+  for (const memberEraseNeedsApproval of [true, false]) for (const o of [{}, { state: "ERASING" }, { overdue: true }]) for (const l of ["th", "en"]) { const x = E.bannerOf(e({ ...o, memberLinked: true, memberWillErase: true, memberEraseNeedsApproval }), NOW, l).member; assert.match(x, /ตั้งแต่ตอนขอและยังผูกอยู่|linked at the request and still linked/); assert.equal(/อนุมัติ|approve/.test(x), memberEraseNeedsApproval); assert.ok(![tr(l)("eraseMemberToo"), tr(l)("eraseMemberAsk")].includes(x)); }
+  const weak = e({ memberLinked: true, memberWillErase: false });
+  assert.match(E.bannerOf(weak, NOW, "th", true).member, /ยกเลิกคำขอเดิมแล้วขอใหม่/);
+  assert.deepEqual([[weak, true], [weak, false], [e({ memberLinked: true, memberWillErase: true }), true], [e(), true], [null, true], [e({ memberLinked: true, memberWillErase: false, canCancel: false }), true]].map(([x, y]) => E.askAgain(x, y)), [true, false, false, false, false, false]);
+  ok("E5-2 says when member data stays, and how to fix it when an older request does less than this person could");
+
+  // ── คำตอบ → จอ · เซิร์ฟเวอร์รุ่นก่อน ──
+  const api360 = (o = {}) => ({ contact: { id: "c1", name: "มานพ" }, owner: null, company: null, deals: [], timeline: [], consent: { memberLinked: false, optOut: false, trackingOptOut: false, channels: [] }, ...o });
+  const before = m.wire.contactOf(api360()); for (const k of ["erased", "erasure", "erasePreview", "awaitingErase"]) assert.ok(!(k in before), k);
+  assert.deepEqual(CAN.contactMenu({ ...before, can: {} }), ["edit", "new-deal", "status", "tags", "owner", "consent", "archive"]); assert.ok(!("awaitingErase" in m.wire.personRow(before)));
+  const PREV = { cancelUntil: "2027-01-08", eraseOn: "2027-01-09", memberLinked: true, memberWillErase: false };
+  const may = m.wire.contactOf(api360({ erased: false, erasedAt: null, erasure: null, erasePreview: PREV, viewerCan: { eraseRequest: true, eraseCancel: true } }));
+  assert.deepEqual([may.erased, may.erasure, may.erasePreview], [undefined, null, { ...PREV, memberNeedsApproval: false }]); assert.equal(CAN.contactMenu(may).at(-1), "erase"); assert.deepEqual(CAN.contactMenu({ ...may, archived: true }), ["restore", "erase"]);
+  assert.ok(!CAN.contactMenu(m.wire.contactOf(api360({ erasure: null, erasePreview: null, viewerCan: { eraseRequest: true } }))).includes("erase"), "ธงอย่างเดียวไม่พอ");
+  const wait = m.wire.contactOf(api360({ erased: false, erasure: ROW, erasePreview: null })); assert.ok(wait.erasure && !CAN.contactMenu(wait).includes("erase")); assert.equal(m.wire.personRow(wait).awaitingErase, true);
+  assert.deepEqual(m.wire.contactOf(api360({ erased: true, erasedAt: "2027-01-08T20:40:00Z", erasure: null, erasePreview: null })).erased, { day: "2027-01-09" }, "วันไทย");
+  assert.equal(E.erasedTitle({ day: "2027-01-09" }, NOW, "th"), "ลบข้อมูลส่วนบุคคลเมื่อวันที่ 9 ม.ค."); assert.equal(E.erasedTitle({ day: null }, NOW, "en"), "Data erased");
+  for (const bad of ["x", 1, [], { ...PREV, eraseOn: "soon" }, { ...PREV, cancelUntil: null }]) assert.equal(E.eraseFields({ erasePreview: bad }).erasePreview, null);
+  const odd = E.erasureOf({ state: "LATER", eraseOn: 5 }); assert.deepEqual(odd, { state: "WAITING", cancelUntil: null, eraseOn: null, overdue: false, canCancel: false, memberLinked: null, memberWillErase: null, memberNeedsApproval: false, askedBy: null }); assert.equal(E.bannerOf(odd, NOW, "th").title, "รอลบข้อมูล");
+  assert.deepEqual([{}, { awaitingErase: false }, { awaitingErase: true }].map((x) => m.wire.personOf({ id: "a", name: "ก", ...x }).awaitingErase), [undefined, undefined, true]);
+  ok("E5-3 an older server changes nothing; the menu row needs erasePreview; broken answers never invent a date");
+
+  // ── เหตุผล/ปุ่ม ──
+  assert.deepEqual(["", "    ", "1234", " 1234 ", "12345", "ก".repeat(500), "ก".repeat(501)].map(E.reasonOk), [false, false, false, false, true, true, false]);
+  const R = { reason: "ลูกค้าแจ้งขอลบ", agreed: true, known: true, busy: false }; assert.ok(E.askReady(R)); for (const x of [{ reason: "สั้น" }, { agreed: false }, { known: false }, { busy: true }]) assert.ok(!E.askReady({ ...R, ...x }));
+  ok("E5-4 asking needs a 5-500 character reason, the tick and fresh dates");
+
+  // ── คำสั่ง ──
+  const sent = []; let reply = {}; const ops = E.eraseOps(async (s, method, path, o = {}) => (sent.push({ method, path, ...o }), reply)), S = { tenantId: "t", systemId: "s" };
+  reply = { ...ROW, already: true }; const asked = await ops.eraseRequest(S, "c/1", "เหตุผลนี้", "K1"); assert.equal(asked.already, true); assert.equal(asked.erasure.eraseOn, "2027-01-09");
+  reply = { requestId: "q1", contactId: "c1", cancelled: true }; await ops.eraseCancel(S, "c1", "ไม่ลบแล้ว", "K2"); reply = {}; await assert.rejects(ops.eraseCancel(S, "c1", "ไม่ลบแล้ว", "K3"));
+  reply = { items: [{ ...ROW, contactName: "มานพ" }, { junk: 1 }, null], nextCursor: "n1" }; const pg = await ops.eraseList(S, "c0"); assert.deepEqual([pg.items.length, pg.items[0].id, pg.items[0].name, pg.next], [1, "c1", "มานพ", "n1"]); reply = null; assert.deepEqual(await ops.eraseList(S), { items: [], next: null });
+  assert.deepEqual(sent.map(({ method, path, body, key, query }) => [method, path, body, key, query?.cursor]), [["POST", "/contacts/c%2F1/privacy/erase-request", { confirm: true, reason: "เหตุผลนี้" }, "K1", undefined], ["POST", "/contacts/c1/privacy/erase-cancel", { reason: "ไม่ลบแล้ว" }, "K2", undefined], ["POST", "/contacts/c1/privacy/erase-cancel", { reason: "ไม่ลบแล้ว" }, "K3", undefined], ["GET", "/contacts/privacy/erase-requests", undefined, undefined, "c0"], ["GET", "/contacts/privacy/erase-requests", undefined, undefined, undefined]]);
+  assert.ok(sent.slice(0, 3).every((x) => x.ms > 90_000), "ไม่ตัดเวลาก่อนเซิร์ฟเวอร์รู้ผล"); uses("api.ts", "withDeadline(o.ms ?? CALL_MS", "...eraseOps(call)");
+  // ขอ (ไม่รู้ผล) → ยกเลิก → ขอด้วยเหตุผลเดิม = รหัสใหม่ ไม่ใช่คำตอบเก่าที่ตอบซ้ำ
+  const keys = [], at = { who: "u:t", kind: "people", id: "e5" }, store = { write: (fn) => fn() }, go = (name, fail) => m.entityAct.runAct(store, at, name, "เหตุผลเดิม", async (k) => { keys.push(k); if (fail) throw new Error("offline"); }, { load: "none" }, async () => {});
+  await go("erase", true); await go("erase", true); assert.equal(new Set(keys).size, 1, "ไม่รู้ผล = รหัสเดิม"); await go("erase-cancel"); await go("erase"); assert.equal(new Set(keys).size, 3);
+  ok("E5-5 the three commands send exactly the contract, wait long enough, and never reuse a key across ask/cancel/ask");
+
+  // ── R1: ไม่รู้ผล / คำขอที่อยู่ก่อน ──
+  assert.deepEqual([[e(), "u1:t", true], [e(), "u1:t", false], [e(), "u10:t", true], [e({ requestedById: "u10" }), "u1:t", true], [e({ requestedById: null }), "u1:t", true], [e({ state: "FAILED" }), "u1:t", true], [null, "u1:t", true]].map((x) => E.foundText(...x)), ["eraseAsked", "eraseAlready", "eraseAlready", "eraseAlready", "eraseAlready", "eraseAlready", "eraseAlready"]);
+  {
+    const run = async (after, busy) => { let n = 0, ms = 0; const r = await m.entityAct.runAct(store, { ...at, id: `e5w${busy}${!!after.patience}` }, "erase-cancel", "เหตุผล", async () => { n++; if (n === 1) throw new Error("timeout"); if (n <= 1 + busy) throw Object.assign(new Error("x"), { status: 409, code: "idempotency_in_progress" }); return {}; }, { load: "none", ...after }, async (x) => { ms += x; }); return [r?.unsure ?? null, n, ms]; };
+    const long = { patience: E.ERASE_PATIENCE };
+    assert.deepEqual(await run(long, 14), [null, 16, 56_000], "ส่งซ้ำแล้วรอได้ราวหนึ่งนาที"); assert.deepEqual(await run(long, 99), [true, 17, 60_000], "มีเพดาน"); assert.deepEqual(await run({}, 99), [true, 5, 6000], "คำสั่งอื่นเท่าเดิม"); uses("useContact.ts", "onAnswer(r.already ? r.erasure : null); return r; }, { patience: ERASE_PATIENCE,", "crmApi.eraseCancel(s, cid, reason, k), { patience: ERASE_PATIENCE,");
+    for (const l of ["th", "en"]) for (const k of ["eraseUnsure", "lateEraseUnsure"]) assert.ok(/เปิดจอลูกค้า|[Oo]pen the customer/.test(tr(l)(k)) && !/ลองใหม่|try again/.test(tr(l)(k)), k);
+  }
+  { // อังกฤษ: คำกลางของเซิร์ฟเวอร์ไม่ถึงจอ · ไทยใช้ของเซิร์ฟเวอร์ · รหัสอื่นไม่แตะ
+    const fail = (status, code) => E.eraseOps(async () => { throw { status, code, detail: "ไทย", messageEn: "server" }; }), got = async (p) => { try { await p; } catch (x) { return [x.messageEn, x.detail]; } };
+    assert.deepEqual(await got(fail(422, "validation").eraseRequest(S, "c", "x", "k")), [tr("en")("eraseCannot"), "ไทย"]); assert.deepEqual(await got(fail(409, "state_conflict").eraseCancel(S, "c", "x", "k")), [tr("en")("eraseMoved"), "ไทย"]);
+    for (const [st, c] of [[403, "forbidden"], [409, "idempotency_in_progress"], [500, "error"]]) assert.deepEqual(await got(fail(st, c).eraseRequest(S, "c", "x", "k")), ["server", "ไทย"]); assert.deepEqual(await got(fail(422, "validation").eraseCancel(S, "c", "x", "k")), ["server", "ไทย"]);
+  }
+  for (const canCancel of [true, false]) for (const l of ["th", "en"]) assert.ok(!/สักครู่|moment|soon/.test(Object.values(E.bannerOf(e({ state: "ERASING", canCancel }), NOW, l)).join(" ")), "อาจค้างถึงรอบถัดไป ห้ามบอกเวลา");
+  uses("EraseSheets.tsx", "{linked.current ? <Note", "p.erasure.memberLinked === true"); uses("cards.tsx", 'label={t("eraseAwaits")}'); uses("EraseWait.tsx", "[403, 404].includes(statusOf(e) ?? 0) && setN(");
+  ok("E5-7 the bar limits itself to members linked at the request; a lost answer is not someone else's request; waits long enough; English says what to do");
+
+  // ── รายการรอลบ ──
+  const rt = (o, now = NOW, l = "th") => { const r = E.waitRowText(e(o), now, l); return [r.sub, r.chip, r.alarm]; };
+  assert.deepEqual([rt({}), rt({ state: "FAILED" }), rt({ overdue: true, eraseOn: "2027-01-07" }), rt({ state: "ERASING" }), rt({}, past)], [["ลบเช้ามืดวันที่ 9 ม.ค.", "รอ", false], ["ทีมงานได้รับแจ้งแล้ว", "ลบไม่สำเร็จ", true], ["ครบกำหนด 7 ม.ค. ระบบจะลองอีกครั้ง", "เลยกำหนด", true], ["กำลังลบข้อมูล", "กำลังลบ", false], ["ครบกำหนด 9 ม.ค. ระบบจะลบในรอบเช้ามืด", "รอ", false]]);
+  // จอที่ทับจออื่นอยู่ได้ยินก่อน ไม่ว่าใครลงทะเบียนก่อน
+  const heard = [], offs = [m.bus.onSay("e5:t", () => heard.push("under")), m.bus.onSay("e5:t", () => heard.push("top"), false, Date.now(), true)]; m.bus.say({ owner: "e5:t", text: "x", bad: false }); offs[1](); m.bus.say({ owner: "e5:t", text: "y", bad: false }); offs[0](); assert.deepEqual(heard, ["top", "under"]);
+  const C0 = { isDark: false, bg: { base: "#fbfbfd" }, surface: "#ffffff", text: "#1d1d24", status: { fail: "#e5484d" } }; const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0), cr = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const c of [C0, { isDark: true, bg: { base: "#0e0e15" }, surface: "#1a1a22", text: "#f2f2f7", status: { fail: "#ff6b6b" } }]) for (const on of [c.bg.base, c.surface]) { const a = m.format.alarm(c, on); assert.ok(cr(a.ink, a.bg) >= 4.5 && cr(a.ink, a.btn) >= 4.5, JSON.stringify(a)); }
+  assert.equal(m.format.blend("rgba(0,0,0,1)", "#ffffff", 0.5), "rgba(0,0,0,1)");
+  for (const f of ["EraseBar.tsx", "EraseSheets.tsx", "EraseWait.tsx", "erase.ts"]) assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(/i.test(src(f)) && !/\bAlert\b/.test(src(f)), f);
+  uses("../../../app/(app)/crm/n/customers.tsx", "<PersonChip p={p} />"); uses("cards.tsx", "if (p.awaitingErase) return", 't("archivedChip")} tone="red"', "t(`leadS_${p.lead}`)");
+  // ลบสมาชิกด้วย = ต้องบอกว่าถึงระบบอื่นของร้าน · ไม่ลบ = "ในระบบนี้" และไม่อ้างถึงระบบอื่น (R3)
+  for (const memberEraseNeedsApproval of [true, false]) for (const state of ["WAITING", "ERASING"]) { const x = E.bannerOf(e({ state, memberLinked: true, memberWillErase: true, memberEraseNeedsApproval }), NOW, "th"); assert.match(x.reach, /ระบบอื่นของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม/); }
+  for (const o of [{}, { memberLinked: true, memberWillErase: false }, { memberLinked: false, memberWillErase: true }, { memberLinked: null, memberWillErase: null }]) { const x = E.bannerOf(e(o), NOW, "th"); assert.equal(x.reach, null); assert.ok(!/ระบบอื่น|ทุกระบบ/.test(`${x.title}${x.sub}${x.member ?? ""}`)); }
+  { const x = E.bannerOf(e({ state: "FAILED", memberLinked: true, memberWillErase: true }), NOW, "th"); assert.deepEqual([x.member, x.reach], [null, null], "ล้มแล้วไม่สัญญาเรื่องสมาชิก"); }
+  assert.deepEqual([[true, true], [true, false], [false, true], [null, null]].map(([memberLinked, memberWillErase]) => E.reaches({ memberLinked, memberWillErase })), [true, false, false, false]); assert.match(tr("en")("eraseReach"), /other systems are erased right away, with no extra wait/); assert.ok(!/ในระบบนี้/.test(tr("th")("eraseLeadMember")) && !/this system/.test(tr("en")("eraseLeadMember"))); uses("EraseSheets.tsx", 't(reaches(v) ? "eraseLeadMember" : "eraseLead")');
+  for (const l of ["th", "en"]) { assert.match(tr(l)("eraseCancelLead"), /ตามคำขอนี้|by this request/); for (const k of ["eraseCancelLead", "eraseCancelled", "lateEraseCancel"]) assert.ok(!/อยู่ต่อ|แน่นอน|data stays|will be kept|never/.test(tr(l)(k)), "ยกเลิกคุมเฉพาะคำขอนี้ (R3-6)"); }
+  for (const l of ["th", "en"]) for (const k of ["eraseLead", "erasedSub"]) assert.match(tr(l)(k), /ในระบบนี้|in this system/, "ลบเฉพาะระบบ CRM นี้");
+  const keys5 = readFileSync(join(CRM, "strings5.ts"), "utf8").split("export const en5")[0].match(/^ {2}(\w+):/gm).map((x) => x.trim().slice(0, -1));
+  for (const l of ["th", "en"]) for (const k of keys5) assert.ok(tr(l)(k) && !/shark|pipeline|\bAI\b/i.test(tr(l)(k)), `${l} ${k}`);
+  ok("E5-6 the waiting list, the badge, readable alarm colours and every sentence in Thai and English");
 }
 
 console.log(n, "groups passed");

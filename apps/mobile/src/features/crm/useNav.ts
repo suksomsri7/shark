@@ -1,16 +1,20 @@
 // ทางไปจอต่าง ๆ ของโซน CRM ใหม่ (ทุกจอส่ง ?sys= ต่อไปด้วย) · + โทรออก
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Linking } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { crmApi, crmErrorText, type Scope } from "./api";
-import { callContact, oneAtATime } from "./callStore";
+import { callContact, onceTillBack, oneAtATime } from "./callStore";
 import { statusOf } from "./net";
 import { useCrmT } from "./strings";
 import { useFront } from "./useFront";
+import { memberHref, type MemberLink } from "./wire";
 
 export type CrmNav = ReturnType<typeof useNav>;
 export function useNav(sys: string | null) {
   const router = useRouter();
+  // ข้ามโซนแล้วแตะที่ค้างในคิวจะซ้อนหน้าเดิมอีกใบ ⇒ เปิดได้ครั้งเดียวจนกลับมาจอนี้
+  const [once] = useState(onceTillBack);
+  useFocusEffect(useCallback(() => once.back(), [once]));
   return useMemo(() => {
     const p = sys ? { sys } : {};
     return {
@@ -18,6 +22,11 @@ export function useNav(sys: string | null) {
       deal: (dealId: string) => router.push({ pathname: "/crm/n/d/[dealId]", params: { dealId, ...p } }),
       contact: (contactId: string) => router.push({ pathname: "/crm/n/c/[contactId]", params: { contactId, ...p } }),
       company: (companyId: string) => router.push({ pathname: "/crm/n/co/[companyId]", params: { companyId, ...p } }),
+      /** หน้าสมาชิกของระบบสมาชิก (นอกโซน CRM — ในแผงแท็บเล็ตก็เปิดเต็มจอ) */
+      member: (m: MemberLink) => {
+        const to = memberHref(m);
+        if (to) once.go(() => router.push(to));
+      },
       /** ค้นหาทั้งระบบ */
       search: () => router.push({ pathname: "/crm/n/search", params: p }),
       /** รายการสินค้าและเอกสารของดีล */
@@ -26,7 +35,7 @@ export function useNav(sys: string | null) {
       timeline: (of: { kind: "deal" | "contact"; id: string }) => router.push({ pathname: "/crm/n/timeline", params: { ...p, ...(of.kind === "deal" ? { dealId: of.id } : { contactId: of.id }) } }),
       newDeal: (contact?: { id: string; name: string }) => router.push({ pathname: "/crm/n/new-deal", params: { ...p, ...(contact ? { cid: contact.id, cn: contact.name } : {}) } }),
     };
-  }, [router, sys]);
+  }, [router, sys, once]);
 }
 
 /** ปุ่มโทรทุกปุ่มของโซน: จำสายไว้ (callStore) แล้วเปิดหน้าโทรของเครื่อง · ไม่ได้ = ข้อความในจอ
