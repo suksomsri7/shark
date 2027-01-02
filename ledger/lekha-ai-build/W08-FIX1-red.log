@@ -1,0 +1,237 @@
+Sat Jan  2 03:32:09 UTC 2027
+a1740d112 Reserve model cost per shop before every Lekha AI call, with monthly and daily caps and command counts
+studio-run: ทาง = studio (โหลด 2.15 · หน่วยความจำว่าง 45944MB)
+studio-run: ส่งโค้ดแล้ว 12816 ไฟล์ · 4 วิ
+studio-run: ล็อกฐาน=shared
+━━ qc-lekha-ai-cost ━━
+  ✅ [LAI-8.0] มี src/lib/ai/lekha/cost.ts (makeLekhaBudget · lekhaSpendOf · lekhaUsageOf · worstCallMicroUsd)
+(node:3256184) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+── LAI-8.1 · นับครั้ง ──
+  ✅ [LAI-8.1a] เปิดงานเฉย ๆ = 0 · งานเดียวเรียกโมเดล 3 รอบ = 1 ครั้ง
+  ✅ [LAI-8.1b] ยอดจริงสะสมลงแถวงาน (เงิน · token · รอบ · ระดับล่าสุด)
+  ✅ [LAI-8.1c] ตอบคำถามกลับในงานเดิม = ไม่นับเพิ่ม
+  ✅ [LAI-8.1d] ยืนยัน/หยุดก่อนเรียกโมเดล = 0
+  ✅ [LAI-8.1e] ตัวคุมบวก: คำสั่งที่สอง = 2 ครั้ง
+  ✅ [LAI-8.1f] 🔴 ผู้เรียกบันทึกผลด้วยยอดต่ำกว่าจริง/ไม่บอกระดับ = ยอดที่ประตูจดไว้ไม่ลด
+
+── LAI-8.2 · เต็มแล้วไม่เรียกโมเดล ──
+  ✅ [LAI-8.2a] 🔴 ค่าเริ่มต้น 1,000 บาท/เดือน (ประตูจริง): ใช้ครบ = ไม่เรียกโมเดล เหตุ cap_month พร้อมวันเริ่มรอบใหม่
+  ✅ [LAI-8.2b] 🔴 งานในห้อง/งานตั้งเวลา/ระดับใหญ่ ไม่มีทางข้ามเพดาน (ต่างจากห้องเลขาเดิม)
+  ✅ [LAI-8.2c] ปฏิเสธ = ไม่นับ ไม่มียอด ไม่มีแถวจองค้าง
+  ✅ [LAI-8.2d] เหลือน้อยกว่ายอดแย่ที่สุดของครั้งนี้ = ไม่เรียก (ไม่ปล่อยให้ทะลุ)
+  ✅ [LAI-8.2e] ตัวคุมบวก: ยังเหลือพอ = เรียกได้
+  ✅ [LAI-8.2f] เพดานจำนวนครั้ง (ถ้าตั้ง): ครั้งที่ 3 ไม่เรียก เหตุ cap_commands · งานที่นับแล้วทำต่อได้
+  ✅ [LAI-8.2g] กลางตอบว่างแล้วยกไประดับใหญ่ = จองใหม่ตามราคาระดับใหญ่ ไม่พอ = ไม่ยิงระดับใหญ่
+  ✅ [LAI-8.2h] ตัวคุมบวก: เพดานพอ = ยกไประดับใหญ่ได้
+
+── LAI-8.3 · แข่งกันจอง ──
+  ❌ [LAI-8.3a] 🔴 เหลือที่เดียว สั่งพร้อมกัน 8 = เรียกโมเดลครั้งเดียว ที่เหลือ busy (ยังไม่ได้ใช้จริง) — ได้ [1,["cap_month","cap_month","cap_month","cap_month","cap_month","cap_month","ok","cap_month"]]
+  ❌ [LAI-8.3b] เพดานจำนวนครั้งเหลือ 1 สั่งพร้อมกัน 6 = ผ่านหนึ่ง — ได้ [1,["cap_commands","cap_commands","cap_commands","ok","cap_commands","cap_commands"]]
+  ✅ [LAI-8.3c] งานเดียวเรียกพร้อมกัน 5 = ยอดไม่หาย นับ 1 ครั้ง ไม่มียอดจองค้าง
+
+── LAI-8.4 · เรียกล้ม: คืน หรือ นับไว้ ──
+  ❌ [LAI-8.4a] แน่ใจว่าไม่ถูกคิดเงิน 21 แบบ (4xx · 5xx ที่ผู้ให้บริการตอบเอง · ต่อไม่ติด): คืนยอดจอง ไม่มีเงิน ไม่นับครั้ง — ได้ [["400","LekhaAiUnavailableError",1,0,0,0],["401","LekhaAiUnavailableError",1,0,0,0],["402","LekhaAiUnavailableError",1,0,0,0],["403","LekhaAiUnavailableError",1,0,0,0],["404","LekhaAiUnavailableError",1,0,0,0],["413","LekhaAiUnavailableError",1,0,0,0],["422","LekhaAiUnavailableError",1,0,0,0],["429","LekhaAiUnavailableError",1,0,0,0],["500","LekhaAiUnavailableError",1,0,19223,0],["502","LekhaAiUnavailableError",1,0,19223,0],["503","LekhaAiUnavailableError",1,0,19223,0],["504","LekhaAiUnavailableError",1,0,19223,0],["529","LekhaAiUnavailableError",1,0,0,0],["ECONNREFUSED","LekhaAiUnavailableError",1,0,0,0],["ENOTFOUND","LekhaAiUnavailableError",1,0,0,0],["EAI_AGAIN","LekhaAiUnavailableError"
+  ✅ [LAI-8.4b] ตัวคุมบวก: ระหว่างเรียกมียอดจองอยู่จริง
+  ❌ [LAI-8.4c] 🔴 ผลไม่แน่ชัด 12 แบบ: ลงยอดจองเป็นยอดใช้ (แถวงาน + ยอดเดือน + ยอดวัน) ไม่นับครั้ง ไม่มียอดจองค้าง — ได้ [[["หมดเวลา","LekhaAiUnavailableError",1,0,19223,0],["408","LekhaAiUnavailableError",1,0,19223,0],["520","LekhaAiUnavailableError",1,0,19223,0],["524","LekhaAiUnavailableError",1,0,19223,0],["ECONNRESET","LekhaAiUnavailableError",1,0,19223,0],["UND_ERR_SOCKET","LekhaAiUnavailableError",1,0,19223,0],["UND_ERR_BODY_TIMEOUT","LekhaAiUnavailableError",1,0,19223,0],["ETIMEDOUT ตอนอ่าน","LekhaAiUnavailableError",1,0,19223,0],["ETIMEDOUT ไม่บอกช่วง","LekhaAiUnavailableError",1,0,19223,0],["ปฏิเสธ","LekhaAiUnavailableError",1,0,19223,0],["ตอบว่าง","LekhaAiUnavailableError",1,0,19223,0],["ไม่รู้จัก","LekhaAiUnavailableError",1,0,19223,0]],19223,230676]
+  ✅ [LAI-8.4d] ล้มก่อนส่ง (สร้างผู้ให้บริการไม่ได้) = คืน
+  ✅ [LAI-8.4e] 🔴 คลาสผู้ให้บริการจริง + เครือข่ายปลอม: โมเดลปฏิเสธ/ตอบว่างแต่บอกยอดใช้ = ยอดจริง · ไม่บอก = ยอดจอง · ตอบปกติ = ยอดจริงไม่ซ้ำ
+  ❌ [LAI-8.4g] คำขอผิดรูปตั้งแต่ในเครื่อง (ก่อนส่ง) = คืน ไม่ถึงเครือข่าย — ได้ ["LekhaAiUnavailableError",1,19223]
+  ✅ [LAI-8.4f] คนสั่งหยุดระหว่างเรียก: ยอดจริงยังลง ยอดจองคืน และครั้งถัดไปของงานนั้นไม่เรียก
+
+── LAI-8.5 · ยอดจองค้าง (กระบวนการตาย) ──
+  ❌ [LAI-8.5a] ตัวคุมบวก: ยอดจองที่ยังไม่หมดอายุกันที่ไว้ (คนอื่นได้เหตุ busy ไม่ใช่เต็มเดือน) — ได้ cap_month
+  ✅ [LAI-8.5b] 🔴 ตายระหว่างเรียก (ไม่รู้ว่าถูกคิดเงินไหม): เลยอายุ = แถวจองหาย กลายเป็นยอดใช้ของงานและวันนั้น ไม่ใช่ยอดจองถาวร
+  ✅ [LAI-8.5c] อายุยอดจองยาวกว่าเวลาสูงสุดของการเรียกหนึ่งครั้ง
+  ✅ [LAI-8.5d] ผลจริงมาหลังถูกกวาด: แทนยอดประมาณด้วยยอดจริง ลง token และนับครั้ง ไม่บวกซ้ำ
+
+── LAI-8.6 · ไม่ปนข้ามร้าน · งานใช้ไม่ได้ ──
+  ✅ [LAI-8.6a] ร้านหนึ่งเต็ม อีกร้านยังเรียกได้ ยอดแยกกัน
+  ✅ [LAI-8.6b] 🔴 งานของร้านอื่น/ไม่บอกงาน/งานจบแล้ว/ถูกล้าง = bad_task ไม่เรียกโมเดล
+
+── LAI-8.7 · ร้านที่ไม่ได้เปิด ──
+  ✅ [LAI-8.7a] ไม่เปิด = ไม่เรียก ไม่นับ ไม่จอง
+  ✅ [LAI-8.7b] พักหลังได้โมเดล = ไม่จอง ไม่เรียก
+
+── LAI-8.8 · รอบเดือนเวลาไทย · สิ่งที่จอเห็น ──
+  ✅ [LAI-8.8a] เปลี่ยนรอบเที่ยงคืนไทยวันที่ 1 (17:00 UTC) ตามเวลาที่เรียกจริง · งานข้ามเดือนนับ 1 ครั้งในเดือนที่เริ่ม
+  ✅ [LAI-8.8b] ยอดวันแยกตามวันไทย
+  ✅ [LAI-8.8c] จอได้เฉพาะ % ระดับ วันเริ่มรอบใหม่ และวันนี้เต็มหรือยัง ไม่มีตัวเงิน/จำนวนครั้ง/รายคน
+  ✅ [LAI-8.8d] 80% = near · ครบ/เกิน = full 100 · เต็มวันแต่ไม่เต็มเดือน = dayFull
+  ❌ [LAI-8.8g] เหลือน้อยกว่าคำสั่งทั่วไปหนึ่งครั้ง = บอกว่าเต็ม (ทั้งวันและเดือน) ให้ตรงกับที่จะถูกปฏิเสธ · % ไม่ติดลบ — ได้ [0,{"percent":10,"level":"ok","resetAt":"2027-01-31T17:00:00.000Z","dayFull":true,"dayResetAt":"2027-01-02T17:00:00.000Z"},{"percent":9,"level":"ok","resetAt":"2027-01-31T17:00:00.000Z","dayFull":true,"dayResetAt":"2027-01-02T17:00:00.000Z"},{"percent":100,"level":"full","resetAt":"2027-01-31T17:00:00.000Z","dayFull":false,"dayResetAt":"2027-01-02T17:00:00.000Z"},{"percent":0,"level":"ok","resetAt":"2027-01-31T17:00:00.000Z","dayFull":false,"dayResetAt":"2027-01-02T17:00:00.000Z"}]
+  ✅ [LAI-8.8e] งานค้างจากเดือนก่อนที่เต็มแล้ว ทำต่อเดือนนี้ได้ และยอดลงเดือนนี้
+  ✅ [LAI-8.8f] เพดานเริ่มต้น = 1,000 บาท/เดือน · 100 บาท/วัน · ไม่จำกัดจำนวนครั้ง
+
+── LAI-8.14 · เพดานต่อวัน ──
+  ✅ [LAI-8.14a] 🔴 ค่าเริ่มต้น 100 บาท/วัน (ประตูจริง): เต็มวัน = cap_day ไม่เรียก · เวลาเปิดใหม่ = เที่ยงคืนไทยถัดไป · ข้อความต่างจากเต็มเดือน
+  ✅ [LAI-8.14b] งานเดิมที่ติดเพดานเมื่อวาน พรุ่งนี้ทำต่อได้
+  ✅ [LAI-8.14c] เต็มทั้งวันและเดือน = บอกเดือน (พรุ่งนี้ก็ยังใช้ไม่ได้)
+  ❌ [LAI-8.14d] แข่งกันจองที่สุดท้ายของวัน 5 = ผ่านหนึ่ง — ได้ [1,["cap_day","cap_day","cap_day","cap_day","ok"]]
+
+── LAI-8.9 · ยอดจอง/ยอดจริง ──
+  ✅ [LAI-8.9a] ยอดแย่ที่สุด ≥ 2 token ต่ออักษรไทยทุกตัว (ระบบ+คำสั่ง+เครื่องมือ) + คำตอบเต็มเพดาน
+  ✅ [LAI-8.9b] รูปคิดต่อใบ ไม่ใช่ตามขนาดไฟล์ · รูปเต็มจำนวนที่รับ + คำตอบยาวปกติ ระดับใหญ่ ไม่ถึง 1 ใน 7 ของเพดานวัน
+  ✅ [LAI-8.9c] ความยาวคำตอบที่ส่งจริง = ค่าที่ใช้คิดยอดจอง (ค่าเพี้ยนไม่หลุดไป)
+  ✅ [LAI-8.9d] ผู้ให้บริการไม่บอกยอดใช้ = คิดเท่ายอดจอง ไม่ใช่ฟรี
+  ✅ [LAI-8.9e] ใช้จริงมากกว่าที่จอง = ลงยอดจริงเต็ม
+
+── LAI-8.10 · ฐานล้ม ──
+  ✅ [LAI-8.10a] 🔴 จองไม่ได้เพราะฐานล้ม = ไม่เรียกโมเดล (unreadable) ไม่มีเนื้อ error ดิบ
+  ✅ [LAI-8.10b] จดยอดจริงล้มครั้งแรก = ลองซ้ำ ยอดลงครั้งเดียว คำตอบไม่หาย
+  ✅ [LAI-8.10c] จดยอดจริงไม่ได้เลย = ยอดจองยังกันที่ไว้จนหมดอายุ + มีบันทึกเหตุการณ์ · คำตอบไม่หาย
+
+── LAI-8.11 · โครงสร้าง ──
+  ✅ [LAI-8.11a] 🔴 จุดเรียกผู้ให้บริการใต้ lekha/ ทุกชั้น (8 ไฟล์) มีจุดเดียว อยู่ใน model-gate.ts หลังการจอง · จุดยิงเครือข่ายจุดเดียวในไฟล์เดียวกัน
+  ✅ [LAI-8.11b] ตัวคุมบวก: ตัวสแกนจับได้ครบ · คำในคอมเมนต์ไม่นับ
+  ✅ [LAI-8.11c] ของเดิมไม่ถูกแก้: ทางข้ามเพดานของห้องเลขาเดิมยังอยู่ที่เดิม และไม่เกี่ยวกับ lekha/
+
+── LAI-8.12 · แถวจองไม่โผล่ที่ใด ──
+  ✅ [LAI-8.12a] ระหว่างจอง: ประวัติ/งานร้าน/ลบข้อความ ไม่เห็นและไม่แตะแถวจอง · แถวจองไม่มีข้อความ ไม่ยินยอมฝึก
+  ✅ [LAI-8.12b] ยอดจองแยกจากยอดจริง ไม่นับเป็นครั้ง
+  ✅ [LAI-8.12c] คืนแล้วแถวหาย ไม่มียอด
+  ✅ [LAI-8.12d] สมุดรายวัน: 1 แถวต่อวัน ไม่มีข้อความ ไม่ยินยอมฝึก ไม่โผล่ในประวัติ
+
+── LAI-8.15 · สิ่งที่ยังไม่รับ · ใหญ่เกิน · ชั่วคราว · รุ่น · ราคา ──
+  ❌ [LAI-8.15a] 🔴 มีเอกสาร/PDF (รวมในประวัติ และที่แฝงมาในช่องรูป) = unsupported_input ไม่จอง ไม่เรียก — ได้ [[null,null,null,null],4]
+  ❌ [LAI-8.15b] รูปครบจำนวนที่รับ = เรียกได้ · เกินหนึ่งใบ = too_large — ได้ [null,null]
+  ❌ [LAI-8.15c] ครั้งเดียวเกินเพดานของร้าน = too_large (รอพรุ่งนี้ก็ไม่ผ่าน) ไม่ใช่ cap_day · ไม่มีวันเริ่มใหม่ — ได้ ["cap_day","cap_day"]
+  ❌ [LAI-8.15d] เต็มเพราะยอดที่คนอื่นจองค้าง = busy · คืนแล้วผ่าน · ใช้จริงจนเต็ม = cap_day — ได้ ["cap_day",null,"cap_day"]
+  ❌ [LAI-8.15e] 🔴 รุ่นนอกรายชื่อที่มีราคา = ปฏิเสธตั้งแต่ขอโมเดล (bad_model) ไม่เดาราคา ไม่ข้ามไประดับอื่น — ได้ [null,null,null,null]
+  ❌ [LAI-8.15f] ขอโมเดลโดยไม่บอกงาน = ไม่ ok ทันที — ได้ [{"ok":true,"model":{"tenantId":"cmydvazc40084hkjm7fuc8v2c","tier":"mid"}},{"ok":true,"model":{"tenantId":"cmydvazc40084hkjm7fuc8v2c","tier":"mid"}},{"ok":true,"model":{"tenantId":"cmydvazc40084hkjm7fuc8v2c","tier":"mid"}},{"ok":true,"model":{"tenantId":"cmydvazc40084hkjm7fuc8v2c","tier":"mid"}},{"ok":true,"model":{"tenantId":"cmydvazc40084hkjm7fuc8v2c","tier":"mid"}}]
+  ❌ [LAI-8.15g] กำไรที่บวกในราคาขายไม่มีผลกับเพดานต้นทุน (ทั้งยอดจองและยอดจริง) — ได้ [19223,6408,5340]
+  ✅ [LAI-8.15h] ใช้รหัสแถวของระบบเป็นงาน = bad_task
+
+── LAI-8.16 · ผู้ให้บริการล่ม · ตัวตัดวงจร ──
+  ❌ [LAI-8.16a] 🔴 ระดับกลางเจอ 5xx = หยุด ไม่ยกไประดับใหญ่ คืนยอดจอง — ได้ ["LekhaAiUnavailableError",["mid","large"]]
+  ❌ [LAI-8.16b] 🔴 ล้มติดกันครบ = พัก: provider_down ไม่จอง ไม่เรียก บอกเวลาลองใหม่ + มีบันทึกเหตุการณ์ — ได้ [6,null,null]
+  ❌ [LAI-8.16c] ร้านอื่นไม่ถูกพักตาม — ได้ 
+  ❌ [LAI-8.16d] พ้นเวลาพัก = ลองหนึ่งครั้ง ยังล้ม = พักต่อทันที — ได้ ["LekhaAiUnavailableError",null]
+  ✅ [LAI-8.16e] ตอบได้ = เริ่มนับใหม่
+  ✅ [LAI-8.16f] ล้มห่างกันเกินช่วงเวลา = ไม่นับรวม
+  ✅ [LAI-8.16g] คำขอถูกปัด/โมเดลปฏิเสธเนื้อหา = ไม่ใช่ล่ม ไม่ทำให้พัก
+  ❌ [LAI-8.16h] หมดเวลาติดกัน = พักเช่นกัน · เสียเพดานไม่เกินจำนวนครั้งก่อนพัก และไม่ยกไประดับใหญ่ — ได้ [["LekhaAiUnavailableError","LekhaAiUnavailableError","LekhaAiUnavailableError","LekhaAiUnavailableError"],102524,6408]
+
+── LAI-8.17 · กวาดยอดค้าง · ชนกัน ──
+  ❌ [LAI-8.17a] กวาดครั้งละ 50 · ที่เหลือยังกันที่ไว้ และถูกกวาดรอบถัดไป · ยอดรวมครบ — ได้ [0,{"commands":1,"costMicroUsd":7780,"dayMicroUsd":7780,"heldMicroUsd":0,"caps":{"costMicroUsd":27777777,"dayMicroUsd":2777777,"commands":null},"resetAt":"2027-01-31T17:00:00.000Z","dayResetAt":"2027-01-02T17:00:00.000Z"},{"commands":2,"costMicroUsd":9560,"dayMicroUsd":9560,"heldMicroUsd":0,"caps":{"costMicroUsd":27777777,"dayMicroUsd":2777777,"commands":null},"resetAt":"2027-01-31T17:00:00.000Z","dayResetAt":"2027-01-02T17:00:00.000Z"}]
+  ✅ [LAI-8.17b] 🔴 ปิดยอดพร้อมกับตัวกวาด: ไม่ติดตาย ยอดไม่หายไม่ซ้ำ ไม่ว่าใครมาก่อน
+  ❌ [LAI-8.17c] ปิดซ้ำ/แถวจองหาย = ไม่ลงซ้ำ ไม่ติดลบ และมีบันทึกเหตุการณ์ (ไม่เงียบ) — ได้ [{"id":"cmydvbyv300dhhkjm4pq2jhjw","tenantId":"cmydvbyrj00dghkjmfvmhaql3","userId":"qc-lai8-mydv8n7j-u","clientMessageId":null,"roomId":null,"messageId":null,"source":"TYPE","jobId":null,"screen":null,"focus":[],"appVersion":null,"platform":null,"fileCount":0,"commandText":"ยอดขายวันนี้เท่าไร","answerText":null,"askOptions":null,"wipedAt":null,"status":"QUEUED","step":null,"tools":[],"systems":[],"resultKind":null,"reason":null,"money":false,"proposalIds":[],"caseId":null,"decision":null,"decidedById":null,"decidedAt":null,"undoneAt":null,"tier":"mid","model":"claude-haiku-4-5","escalateReason":null,"rounds":2,"tokensIn":2000,"tokensOut":200,"cacheRead":600,"cacheWrite":400,"costMicroUsd":-1
+  ✅ [LAI-8.17d] รายการแรกของวันพร้อมกัน = แถวสมุดเดียว ยอดครบ
+
+── LAI-8.18 · ลบบัญชี · ลบร้าน ──
+  ✅ [LAI-8.18a] ลบบัญชีผู้ใช้: ข้อความหาย สมุดยอดและยอดจองของร้านคงเดิม
+  ✅ [LAI-8.18b] ลบร้าน: แถวของระบบหายหมด
+  ✅ [LAI-8.13] ไม่มีการเรียกเครือข่ายเลย
+
+===== QC Lekha AI W08 เพดานค่าโมเดล =====
+ผ่าน 60/82
+JSON_SUMMARY {"total":82,"passed":60,"findings":["LAI-8.3a","LAI-8.3b","LAI-8.4a","LAI-8.4c","LAI-8.4g","LAI-8.5a","LAI-8.8g","LAI-8.14d","LAI-8.15a","LAI-8.15b","LAI-8.15c","LAI-8.15d","LAI-8.15e","LAI-8.15f","LAI-8.15g","LAI-8.16a","LAI-8.16b","LAI-8.16c","LAI-8.16d","LAI-8.16h","LAI-8.17a","LAI-8.17c"]}
+━━ qc-lekha-ai-cost รหัสออก=1 ━━
+━━ qc-lekha-ai-gate ━━
+  ✅ [LAI-2.0] มี src/lib/ai/lekha/model-gate.ts (lekhaModelFor · createLekhaModelGate) + state.ts (lekhaAiStateOf)
+(node:3260690) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+── LAI-2.1 · ร้านปิด = ไม่ได้โมเดล ──
+  ✅ [LAI-2.1a] ตัวจริง: ทุกร้านปิดเป็นค่าเริ่มต้น แม้มีคีย์และ SHARK_AI_MOCK=1
+  ✅ [LAI-2.1b] ตัวคุมบวก: ร้านที่สถานะ (เสียบ) เปิด = ได้โมเดลและตอบได้ คำตอบผูกร้าน A
+  ✅ [LAI-2.1c] ร้านปิดผ่านประตูเดียวกัน = ปฏิเสธพร้อมเหตุ ไม่มีการเรียก
+
+── LAI-2.2 · ไม่ปนข้ามร้าน ──
+  ✅ [LAI-2.2a] เรียกพร้อมกัน 10 คำขอสลับร้าน: A ได้ทุกครั้ง B ไม่ได้สักครั้ง
+  ✅ [LAI-2.2b] เรียกเรียงกันสลับร้าน: ผลเดียวกัน
+  ✅ [LAI-2.2c] ถือโมเดลไว้แล้วร้านถูกพัก: ครั้งถัดไปไม่เรียก (ถามสถานะสดก่อนทุกครั้ง)
+  ✅ [LAI-2.2d] ร้านปิดระหว่างสลับระดับ: ไม่ยิงตัวถัดไป
+
+── LAI-2.3 · ไม่บอกร้าน/ร้านไม่มีจริง ──
+  ✅ [LAI-2.3a] ค่าร้านใช้ไม่ได้ทุกแบบ = bad_tenant โดยไม่ถามสถานะ
+  ✅ [LAI-2.3b] งานประจำ/งานแพลตฟอร์มที่ไม่มีร้าน = ปฏิเสธ (ไม่มีทางลัดแบบไม่บอกร้าน)
+  ✅ [LAI-2.3c] ร้านไม่มีจริง/ถูกระงับ/ปิดกิจการ = ปฏิเสธ แม้ตัวถามสถานะตอบเปิด
+  ✅ [LAI-2.3d] ตัวคุมบวก: ประตูเดียวกันกับร้านจริง = ได้
+  ✅ [LAI-2.3e] ระดับโมเดลไม่รู้จัก = ปฏิเสธ (ไม่เดา)
+  ✅ [LAI-2.3f] ไม่มีการเรียกโมเดลในกลุ่มนี้
+
+── LAI-2.4 · อ่านสถานะไม่ได้ = ปิด ──
+  ✅ [LAI-2.4a] สถานะโยน/รูปเพี้ยนทุกแบบ = state_unreadable
+  ✅ [LAI-2.4b] ตัวถามสถานะค้าง = ปิดภายในเวลาที่กำหนด
+  ✅ [LAI-2.4d] 🔴 ฐานค้างทั้งตัวอ่านและตัวจดเหตุการณ์ = ยังตอบปิดภายในเวลา
+  ✅ [LAI-2.4e] ฐานปกติ: จดเหตุการณ์เสร็จก่อนตอบ (บน Vercel งานที่ลอยไว้หลังตอบอาจหาย)
+  ✅ [LAI-2.4c] ไม่มีการเรียกโมเดล
+
+── LAI-2.5 · ไม่ขึ้นต่อกันกับ LEKHA_OWN_AI ──
+  ✅ [LAI-2.5a] สวิตช์เดิมเป็นค่าใดก็ตาม: A ได้ · B ไม่ได้ · ตัวจริงยังปิด
+  ✅ [LAI-2.5b] resolveProvider() ใน 18 ชุดค่าตั้ง = ผลเดิม และไม่เปลี่ยนหลังใช้ประตูใหม่ (ปิด = null ทุกแบบ)
+
+── LAI-2.6 · สองระดับ · ผู้รับข้อมูลรายเดียว ──
+  ✅ [LAI-2.6i] ระดับกลางตอบว่าง = ยกไปใหญ่ได้
+  ❌ [LAI-2.6a] ปกติ=กลาง · กลางถูกปัดเฉพาะรุ่น (429)=ใหญ่ · ผู้ให้บริการล่ม (500)=หยุดเลย ไม่ยก · ใหญ่ล่ม=หยุด ไม่ถอยไปกลาง — ได้ [["claude-haiku-4-5"],["claude-haiku-4-5","claude-sonnet-5"],["claude-haiku-4-5","claude-sonnet-5"],["claude-sonnet-5"],{"text":"ok","tokensIn":1,"tokensOut":1,"model":"m","served":{"tenantId":"cmydvdq0v0000yqjmc6p77ytc","tier":"mid","slot":"large","failed":[{"slot":"mid","status":429}]}}]
+  ✅ [LAI-2.6b] ล่มหมด = LekhaAiUnavailableError ข้อความไทยสุภาพ ไม่มีเนื้อ error ดิบ
+  ✅ [LAI-2.6c] คำขอผิดรูป (400) · ผู้ให้บริการปฏิเสธเนื้อหา · เครดิต/คีย์เสีย (402) = ไม่ยิงซ้ำ
+  ✅ [LAI-2.6d] ไม่ตั้งรุ่น = ค่าเริ่มต้นกลาง/ใหญ่ของโค้ดเดิม (SHARK_AI_MODEL ของทางเดิมไม่มีผล)
+  ❌ [LAI-2.6e] มีแต่คีย์ OpenRouter = no_provider · ตั้งรุ่นของเจ้าอื่น = bad_model (ไม่ส่งข้อมูลร้านไปผู้รับที่ไม่อยู่ในความยินยอม) — ได้ [{"ok":false,"reason":"no_provider"},{"ok":false,"reason":"no_provider"},{"ok":false,"reason":"no_provider"}]
+  ✅ [LAI-2.6f] ใช้คลาสผู้ให้บริการเดิม: กลางถูกปัด → ใหญ่ตอบ (เครือข่ายปลอม 2 ครั้ง)
+  ❌ [LAI-2.6g] 🔴 Anthropic ล่ม = ข้อผิดพลาดแบบปิด ไม่ตกไป OpenRouter แม้มีคีย์ — ได้ ["LekhaAiUnavailableError",["api.anthropic.com"],4]
+  ✅ [LAI-2.6h] คีย์ไม่หลุดในวัตถุที่คืน/ข้อผิดพลาด และบันทึกเหตุการณ์ไม่มีเนื้อ error ของผู้ให้บริการ
+
+── LAI-2.7 · โครงสร้างของ src/ ──
+  ✅ [LAI-2.7a] สแกน 3512 ไฟล์ใน src/: ไม่มีทางเรียกโมเดลนอกสองประตู และสองประตูไม่ปนกัน
+  ✅ [LAI-2.7d] lekha.plus อยู่ในรายการโดเมนของเราเอง · โดเมนที่ไม่รู้จักยังถูกจับ
+  ✅ [LAI-2.7b] ตัวคุมบวก: ตัวสแกนจับโค้ดผิด 17 แบบได้ครบ
+  ✅ [LAI-2.7c] จุดเรียก resolveProvider() เดิม 34 จุด — สวิตช์เดิมปิด = null ทุกระดับ แม้มีคีย์และโหมดจำลอง
+  รายชื่อจุดเรียกเดิม:
+    src/app/api/cron/hourly/route.ts:53
+    src/lib/ai/analyst.ts:139
+    src/lib/ai/scheduled.ts:246
+    src/lib/ai/secretary/rooms.ts:83
+    src/lib/ai/secretary/worker.ts:461
+    src/lib/ai/secretary/worker.ts:533
+    src/lib/ai/service.ts:151
+    src/lib/ai/service.ts:199
+    src/lib/ai/service.ts:243
+    src/lib/ai/service.ts:460
+    src/lib/core/sms.ts:106
+    src/lib/dna/actions.ts:56
+    src/lib/mobile/chat.ts:72
+    src/lib/modules/account/inbox-ai.ts:333
+    src/lib/modules/chat/after-hours.ts:298
+    src/lib/modules/chat/ai-suggest.ts:401
+    src/lib/modules/chat/task-from-chat.ts:298
+    src/lib/modules/chat/translate.ts:114
+    src/lib/modules/crm/ai-bridges.ts:510
+    src/lib/modules/crm/calls.ts:420
+    src/lib/modules/crm/calls.ts:631
+    src/lib/modules/dorm/import-ai.ts:43
+    src/lib/modules/dorm/meter-ai.ts:223
+    src/lib/modules/dorm/meter-ai.ts:471
+    src/lib/modules/hotel/guest-id-ai.ts:77
+    src/lib/modules/kanban/ai.ts:60
+    src/lib/modules/kanban/ai.ts:69
+    src/lib/modules/kanban/automation-suggest.ts:395
+    src/lib/modules/kanban/cards.ts:361
+    src/lib/modules/member/reviews.ts:1166
+    src/lib/modules/member/reviews.ts:1206
+    src/lib/platform/crm-bridges/chat.ts:219
+    src/lib/platform/support-ai.ts:50
+    src/lib/platform/support-ai.ts:84
+  ❌ [LAI-2.8] ไม่มีการเรียกเครือข่ายนอกจากตัวปลอมที่ตั้งใจ (3 ครั้งใน LAI-2.6f–g) — ได้ [{"url":"https://api.anthropic.com/v1/messages","model":"claude-haiku-4-5"},{"url":"https://api.anthropic.com/v1/messages","model":"claude-sonnet-5"},{"url":"https://api.anthropic.com/v1/messages","model":"claude-haiku-4-5"},{"url":"https://api.anthropic.com/v1/messages","model":"claude-sonnet-5"}]
+
+===== QC Lekha AI W02 ประตูโมเดล =====
+ผ่าน 31/35
+JSON_SUMMARY {"total":35,"passed":31,"findings":["LAI-2.6a","LAI-2.6e","LAI-2.6g","LAI-2.8"]}
+━━ qc-lekha-ai-gate รหัสออก=1 ━━
+studio-run: จบ · ทาง=studio โหมด=qc รหัสออก=1 · คำสั่ง=247วิ เตรียม=0วิ รวม=258วิ · หน่วยความจำสูงสุด=838MB (รวมแคชไฟล์ 896MB) · โหลด 1.97→3.32
+rc=1

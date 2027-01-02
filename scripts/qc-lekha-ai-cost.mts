@@ -1,6 +1,7 @@
 // QC — ใบ W08 "เพดานค่าโมเดลทุกทาง · นับครั้ง" (รหัส LAI-8.x) — เขียนก่อนสร้าง
 //   LAI-8.1 นับครั้ง · LAI-8.2 เต็มแล้วไม่เรียกโมเดล (รวมงานในห้อง/งานตั้งเวลา) · LAI-8.3 แข่งกันจอง · LAI-8.4 เรียกล้ม: แน่ใจว่าไม่ถูกคิดเงิน = คืน · ผลไม่แน่ชัด = นับไว้
 //   LAI-8.5 ยอดจองค้าง (กระบวนการตาย) กลายเป็นยอดใช้ของวันนั้น · LAI-8.6 ไม่ปนข้ามร้าน/งานที่จบแล้ว · LAI-8.7 ร้านไม่ได้เปิด · LAI-8.8 รอบเดือนเวลาไทย + สิ่งที่จอเห็น
+//   LAI-8.15 สิ่งที่ยังไม่รับ · ใหญ่เกิน · คิวเต็มชั่วคราว · รุ่น · ราคา · LAI-8.16 ตัวตัดวงจร · LAI-8.17 กวาดยอดค้าง/ชนกัน · LAI-8.18 ลบร้าน/ลบบัญชี (รอบแก้ 1)
 //   LAI-8.9 ยอดจริง/ยอดจอง · LAI-8.10 ฐานล้ม = ไม่เรียก · LAI-8.14 เพดานต่อวัน · LAI-8.11 โครงสร้าง: จุดเรียกผู้ให้บริการจุดเดียวหลังการจอง · LAI-8.12 แถวจองไม่โผล่ที่ใด
 // 🔴 โมเดลเป็นของปลอมทั้งหมด · fetch ทั้งโปรเซสถูกแทนและนับ (ต้องเป็น 0) · รัน: studio-run.sh qc qc-lekha-ai-cost
 import { readFileSync, readdirSync } from "node:fs";
@@ -41,7 +42,9 @@ const mk = async (n: string, open = true) => {
 const act = (tenantId: string, role = "OWNER") => ({ kind: "member", tenantId, userId: `${TAG}-u`, membership: { role, unitAccess: ["*"], permissions: {} } }) as Any;
 const task = async (tenantId: string, over: Any = {}): Promise<string> => { const r = await T.startTask(act(tenantId), { command: "ยอดขายวันนี้เท่าไร" }); if (Object.keys(over).length) await P.lekhaAiTask.update({ where: { id: r.id }, data: over }); return r.id; };
 const row = (id: string) => P.lekhaAiTask.findUnique({ where: { id } });
-const holds = (tenantId: string) => P.lekhaAiTask.findMany({ where: { tenantId, userId: "__hold__" } });
+const holds = (tenantId: string) => P.lekhaAiTask.findMany({ where: { tenantId, userId: "__hold__", status: "RUNNING" } });
+/** ล้างตัวตัดวงจรระหว่างข้อที่จงใจให้ล้มหลายครั้ง */
+const calm = (tenantId: string) => P.lekhaAiTask.deleteMany({ where: { tenantId, userId: "__down__" } });
 const ymd = (d: Date) => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 /** ใส่ยอดใช้ลงสมุดรายวันของร้านตรง ๆ */
 const spent = async (tenantId: string, costMicroUsd: number, at = new Date(), rounds = 0) => {
@@ -64,7 +67,7 @@ const gateOf = (f: { makeProvider: Any }, budget?: Any) => gate.createLekhaModel
 const capped = (costMicroUsdCap: number, commands: number | null = null, dayMicroUsd = 1e12, now?: () => Date) => cost?.makeLekhaBudget({ capsOf: () => ({ costMicroUsd: costMicroUsdCap, dayMicroUsd, commands }), ...(now ? { now } : {}) });
 const call = async (g: Any, tenantId: string, taskId: unknown, tier = "mid", msgs: Any = MSG, opts?: Any): Promise<Any> => {
   const m = await g({ tenantId, tier, taskId });
-  if (!m.ok) return { refused: m.reason };
+  if (!m.ok) return { refused: m.reason, err: { reason: m.reason } };
   let rep: Any = null; const err = await errOf(async () => { rep = await m.model.chat(msgs, opts); });
   return { rep, err };
 };
@@ -114,22 +117,24 @@ try {
     const G = await mk("cmd"); const gc = gateOf(f, capped(CAP, 2)); const n0 = f.calls.length;
     const g1 = await task(G); await call(gc, G, g1); await call(gc, G, await task(G)); const third = await call(gc, G, await task(G)); const again = await call(gc, G, g1);
     chk("LAI-8.2f", "เพดานจำนวนครั้ง (ถ้าตั้ง): ครั้งที่ 3 ไม่เรียก เหตุ cap_commands · งานที่นับแล้วทำต่อได้", third.err?.reason === "cap_commands" && again.rep?.text === "ตอบ" && f.calls.length === n0 + 3, [third.err?.reason, again.err?.reason, f.calls.length - n0]);
-    const H = await mk("tier"); const f2 = fakeMaker((t) => (t.slot === "mid" ? new provider.AiProviderHttpError(503, "ล่ม") : { text: "ใหญ่", model: "x", ...USAGE }));
-    const wm = cost?.worstCallMicroUsd(MID, MSG, undefined, 1024) ?? 0;
-    const sw = await call(gateOf(f2, capped(wm + 1)), H, await task(H));
-    chk("LAI-8.2g", "กลางล่มแล้วยกไประดับใหญ่ = จองใหม่ตามราคาระดับใหญ่ ไม่พอ = ไม่ยิงระดับใหญ่", sw.err?.reason === "cap_month" && f2.calls.length === 1, [sw.err?.reason, f2.calls.map((c) => c.slot)]);
+    const H = await mk("tier"); const f2 = fakeMaker((t) => (t.slot === "mid" ? new Error("AI provider ตอบว่าง") : { text: "ใหญ่", model: "x", ...USAGE }));
+    const wm = cost?.worstCallMicroUsd(MID, MSG, undefined, 1024) ?? 0, wl = cost?.worstCallMicroUsd(LARGE, MSG, undefined, 1024) ?? 0;
+    const sw = await call(gateOf(f2, capped(wm + wl - 1)), H, await task(H));
+    chk("LAI-8.2g", "กลางตอบว่างแล้วยกไประดับใหญ่ = จองใหม่ตามราคาระดับใหญ่ ไม่พอ = ไม่ยิงระดับใหญ่", sw.err?.reason === "cap_month" && f2.calls.length === 1, [sw.err?.reason, f2.calls.map((c) => c.slot)]);
+    const H2 = await mk("tier2"); const up = await call(gateOf(f2), H2, await task(H2));
+    chk("LAI-8.2h", "ตัวคุมบวก: เพดานพอ = ยกไประดับใหญ่ได้", up.rep?.text === "ใหญ่" && up.rep.served.slot === "large", up);
   });
 
   await group("LAI-8.3", "แข่งกันจอง", async () => {
     const R = await mk("race"); const worst = cost?.worstCallMicroUsd(MID, MSG, undefined, 1024) ?? 1000;
-    const slow = fakeMaker(async () => { await new Promise((r) => setTimeout(r, 1_500)); return { text: "ตอบ", model: "x", ...USAGE }; });
+    const slow = fakeMaker(async () => { await new Promise((r) => setTimeout(r, 4_000)); return { text: "ตอบ", model: "x", ...USAGE }; });
     const ids = await Promise.all(Array.from({ length: 8 }, () => task(R)));
     const out = await Promise.all(ids.map((id) => call(gateOf(slow, capped(worst)), R, id)));
-    chk("LAI-8.3a", "🔴 เหลือที่เดียว สั่งพร้อมกัน 8 = เรียกโมเดลครั้งเดียว ที่เหลือ cap_month", slow.calls.length === 1 && out.filter((o) => o.rep).length === 1 && out.filter((o) => o.err?.reason === "cap_month").length === 7, [slow.calls.length, out.map((o) => o.err?.reason ?? o.err?.name ?? "ok")]);
-    const R2 = await mk("race2"); const slow2 = fakeMaker(async () => { await new Promise((r) => setTimeout(r, 1_500)); return { text: "ตอบ", model: "x", ...USAGE }; });
+    chk("LAI-8.3a", "🔴 เหลือที่เดียว สั่งพร้อมกัน 8 = เรียกโมเดลครั้งเดียว ที่เหลือ busy (ยังไม่ได้ใช้จริง)", slow.calls.length === 1 && out.filter((o) => o.rep).length === 1 && out.filter((o) => o.err?.reason === "busy").length === 7, [slow.calls.length, out.map((o) => o.err?.reason ?? o.err?.name ?? "ok")]);
+    const R2 = await mk("race2"); const slow2 = fakeMaker(async () => { await new Promise((r) => setTimeout(r, 4_000)); return { text: "ตอบ", model: "x", ...USAGE }; });
     const ids2 = await Promise.all(Array.from({ length: 6 }, () => task(R2)));
     const out2 = await Promise.all(ids2.map((id) => call(gateOf(slow2, capped(CAP, 1)), R2, id)));
-    chk("LAI-8.3b", "เพดานจำนวนครั้งเหลือ 1 สั่งพร้อมกัน 6 = ผ่านหนึ่ง", slow2.calls.length === 1 && out2.filter((o) => o.err?.reason === "cap_commands").length === 5, [slow2.calls.length, out2.map((o) => o.err?.reason ?? "ok")]);
+    chk("LAI-8.3b", "เพดานจำนวนครั้งเหลือ 1 สั่งพร้อมกัน 6 = ผ่านหนึ่ง", slow2.calls.length === 1 && out2.filter((o) => o.err?.reason === "busy").length === 5, [slow2.calls.length, out2.map((o) => o.err?.reason ?? "ok")]);
     const R3 = await mk("race3"); const same = await task(R3); const f3 = fakeMaker();
     await Promise.all([1, 2, 3, 4, 5].map(() => call(gateOf(f3), R3, same)));
     const w = await row(same);
@@ -139,14 +144,15 @@ try {
   await group("LAI-8.4", "เรียกล้ม: คืน หรือ นับไว้", async () => {
     const F = await mk("fail"); const worst = (cost?.worstCallMicroUsd(LARGE, MSG, undefined, 1024) ?? 1000) as number;
     const http = (n: number) => () => new provider.AiProviderHttpError(n, "x");
-    const netErr = (code: string) => () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(code), { code }) });
+    const netErr = (code: string, syscall?: string) => () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(code), { code, ...(syscall ? { syscall } : {}) }) });
+    const happy = () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new AggregateError([Object.assign(new Error("a"), { code: "ETIMEDOUT", syscall: "connect" }), Object.assign(new Error("b"), { code: "ENETUNREACH", syscall: "connect" })]), { code: "ETIMEDOUT" }) });
     let seen = -1, total = 0;
-    const run = async (behave: () => Any) => { const f = fakeMaker(async () => { seen = (await cost?.lekhaSpendOf(F))?.heldMicroUsd ?? -1; return behave(); }); const t = await task(F); const r = await call(gateOf(f, capped(1e12)), F, t, "large"); const w = await row(t); return [r.err?.name, f.calls.length, w.rounds, w.costMicroUsd, (await holds(F)).length]; };
-    const free: [string, () => Any][] = [...[400, 401, 402, 403, 404, 413, 422, 429, 529].map((n): [string, () => Any] => [String(n), http(n)]), ...["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"].map((c): [string, () => Any] => [c, netErr(c)])];
+    const run = async (behave: () => Any) => { await calm(F); const f = fakeMaker(async () => { seen = (await cost?.lekhaSpendOf(F))?.heldMicroUsd ?? -1; return behave(); }); const t = await task(F); const r = await call(gateOf(f, capped(1e12)), F, t, "large"); const w = await row(t); return [r.err?.name, f.calls.length, w.rounds, w.costMicroUsd, (await holds(F)).length]; };
+    const free: [string, () => Any][] = [...[400, 401, 402, 403, 404, 413, 422, 429, 500, 502, 503, 504, 529].map((n): [string, () => Any] => [String(n), http(n)]), ...["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"].map((c): [string, () => Any] => [c, netErr(c)]), ...["ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].map((c): [string, () => Any] => [`${c} ตอนต่อ`, netErr(c, "connect")]), ["ต่อไม่ติดทุกที่อยู่", happy]];
     const res: Any[] = []; for (const [n, b] of free) res.push([n, ...(await run(b))]);
-    chk("LAI-8.4a", `แน่ใจว่าไม่ถูกคิดเงิน ${free.length} แบบ (4xx · 529 · ต่อไม่ติด): คืนยอดจอง ไม่มีเงิน ไม่นับครั้ง`, res.every((r) => r[1] === "LekhaAiUnavailableError" && r[2] === 1 && r[3] === 0 && r[4] === 0 && r[5] === 0) && (await cost?.lekhaSpendOf(F))?.costMicroUsd === 0, res);
+    chk("LAI-8.4a", `แน่ใจว่าไม่ถูกคิดเงิน ${free.length} แบบ (4xx · 5xx ที่ผู้ให้บริการตอบเอง · ต่อไม่ติด): คืนยอดจอง ไม่มีเงิน ไม่นับครั้ง`, res.every((r) => r[1] === "LekhaAiUnavailableError" && r[2] === 1 && r[3] === 0 && r[4] === 0 && r[5] === 0) && (await cost?.lekhaSpendOf(F))?.costMicroUsd === 0, res);
     chk("LAI-8.4b", "ตัวคุมบวก: ระหว่างเรียกมียอดจองอยู่จริง", seen === worst, seen);
-    const unsure: [string, () => Any][] = [["หมดเวลา", () => new DOMException("The operation was aborted due to timeout", "TimeoutError")], ...[408, 500, 502, 503, 504].map((n): [string, () => Any] => [String(n), http(n)]), ...["ECONNRESET", "UND_ERR_SOCKET", "UND_ERR_BODY_TIMEOUT"].map((c): [string, () => Any] => [c, netErr(c)]), ["ปฏิเสธ", () => new Error("AI ปฏิเสธคำขอนี้ (x)")], ["ตอบว่าง", () => new Error("AI provider ตอบว่าง")], ["ไม่รู้จัก", () => new Error("อะไรไม่รู้")]];
+    const unsure: [string, () => Any][] = [["หมดเวลา", () => new DOMException("The operation was aborted due to timeout", "TimeoutError")], ...[408, 520, 524].map((n): [string, () => Any] => [String(n), http(n)]), ...["ECONNRESET", "UND_ERR_SOCKET", "UND_ERR_BODY_TIMEOUT"].map((c): [string, () => Any] => [c, netErr(c)]), ["ETIMEDOUT ตอนอ่าน", netErr("ETIMEDOUT", "read")], ["ETIMEDOUT ไม่บอกช่วง", netErr("ETIMEDOUT")], ["ปฏิเสธ", () => new Error("AI ปฏิเสธคำขอนี้ (x)")], ["ตอบว่าง", () => new Error("AI provider ตอบว่าง")], ["ไม่รู้จัก", () => new Error("อะไรไม่รู้")]];
     const res2: Any[] = []; for (const [n, b] of unsure) { res2.push([n, ...(await run(b))]); total += worst; }
     chk("LAI-8.4c", `🔴 ผลไม่แน่ชัด ${unsure.length} แบบ: ลงยอดจองเป็นยอดใช้ (แถวงาน + ยอดเดือน + ยอดวัน) ไม่นับครั้ง ไม่มียอดจองค้าง`, res2.every((r) => r[1] === "LekhaAiUnavailableError" && r[2] === 1 && r[3] === 0 && r[4] === worst && r[5] === 0) && (await cost?.lekhaSpendOf(F))?.costMicroUsd === total && (await cost?.lekhaSpendOf(F))?.dayMicroUsd === total && (await cost?.lekhaSpendOf(F))?.commands === 0, [res2, worst, total]);
     const B2 = await mk("build"); const bt = await task(B2); const be = await call(gate.createLekhaModelGate({ makeProvider: () => { throw new Error("สร้างไม่ได้"); } }), B2, bt);
@@ -158,6 +164,9 @@ try {
       fakeNet = () => Response.json(body); const t = await task(N); await call(gate.createLekhaModelGate({}), N, t, "large"); fakeNet = null; const w = await row(t); out.push([w.costMicroUsd, w.rounds]);
     }
     chk("LAI-8.4e", "🔴 คลาสผู้ให้บริการจริง + เครือข่ายปลอม: โมเดลปฏิเสธ/ตอบว่างแต่บอกยอดใช้ = ยอดจริง · ไม่บอก = ยอดจอง · ตอบปกติ = ยอดจริงไม่ซ้ำ", J(out) === J([[real, 0], [real, 0], [real, 1], [worst, 0]]), [out, real, worst]);
+    process.env.SHARK_ANTHROPIC_KEY = "คีย์เพี้ยน"; const LK = await mk("local"); const lt = await task(LK); let hit = 0; fakeNet = () => { hit++; return new Response("x", { status: 200 }); };
+    const le = await call(gate.createLekhaModelGate({}), LK, lt, "large"); fakeNet = null; process.env.SHARK_ANTHROPIC_KEY = "qc-fake-an";
+    chk("LAI-8.4g", "คำขอผิดรูปตั้งแต่ในเครื่อง (ก่อนส่ง) = คืน ไม่ถึงเครือข่าย", le.err?.name === "LekhaAiUnavailableError" && hit === 0 && (await row(lt)).costMicroUsd === 0 && (await holds(LK)).length === 0, [le.err?.name, hit, (await row(lt)).costMicroUsd]);
     const C = await mk("cancel"); const t = await task(C);
     const stop = fakeMaker(async () => { await T.cancelTask(act(C), t); return { text: "ช้า", model: "x", ...USAGE }; });
     const g = gateOf(stop); await call(g, C, t); const after = await call(g, C, t); const w = await row(t);
@@ -170,13 +179,13 @@ try {
     const dead = await b?.reserve({ tenantId: S, taskId: deadTask, model: MID, worstMicroUsd: worst });
     const f = fakeMaker();
     const r1 = await call(gateOf(f, b), S, await task(S));
-    chk("LAI-8.5a", "ตัวคุมบวก: ยอดจองที่ยังไม่หมดอายุกันที่ไว้ และยังเป็นยอดจอง", !!dead && r1.err?.reason === "cap_month" && f.calls.length === 0 && (await cost?.lekhaSpendOf(S))?.heldMicroUsd === worst && (await cost?.lekhaSpendOf(S))?.costMicroUsd === 0, r1.err?.reason);
+    chk("LAI-8.5a", "ตัวคุมบวก: ยอดจองที่ยังไม่หมดอายุกันที่ไว้ (คนอื่นได้เหตุ busy ไม่ใช่เต็มเดือน)", !!dead && r1.err?.reason === "busy" && f.calls.length === 0 && (await cost?.lekhaSpendOf(S))?.heldMicroUsd === worst && (await cost?.lekhaSpendOf(S))?.costMicroUsd === 0, r1.err?.reason);
     await P.lekhaAiTask.updateMany({ where: { tenantId: S, userId: "__hold__" }, data: { createdAt: new Date(Date.now() - (cost?.HOLD_TTL_MS ?? 0) - 1_000) } });
     const r2 = await call(gateOf(f, capped(worst * 3)), S, await task(S)); const s = await cost?.lekhaSpendOf(S); const dr = await row(deadTask);
     chk("LAI-8.5b", "🔴 ตายระหว่างเรียก (ไม่รู้ว่าถูกคิดเงินไหม): เลยอายุ = แถวจองหาย กลายเป็นยอดใช้ของงานและวันนั้น ไม่ใช่ยอดจองถาวร", r2.rep?.text === "ตอบ" && (await holds(S)).length === 0 && s?.heldMicroUsd === 0 && s?.costMicroUsd === worst + ONE && dr.costMicroUsd === worst && dr.rounds === 0, [r2.err?.reason, s, dr?.costMicroUsd]);
     chk("LAI-8.5c", "อายุยอดจองยาวกว่าเวลาสูงสุดของการเรียกหนึ่งครั้ง", cost?.HOLD_TTL_MS >= provider.PROVIDER_FETCH_TIMEOUT_MS * 2, cost?.HOLD_TTL_MS);
-    await b?.settle(dead, { ...USAGE }, "mid", true); const s2 = await cost?.lekhaSpendOf(S);
-    chk("LAI-8.5d", "ผลจริงมาหลังถูกกวาด: แทนยอดประมาณด้วยยอดจริง ไม่บวกซ้ำ และนับครั้ง", (await row(deadTask)).costMicroUsd === ONE && s2?.costMicroUsd === ONE * 2 && s2?.commands === 2, [await row(deadTask), s2]);
+    await b?.settle(dead, { ...USAGE }, "mid", "answered"); const s2 = await cost?.lekhaSpendOf(S);
+    chk("LAI-8.5d", "ผลจริงมาหลังถูกกวาด: แทนยอดประมาณด้วยยอดจริง ลง token และนับครั้ง ไม่บวกซ้ำ", (await row(deadTask)).costMicroUsd === ONE && (await row(deadTask)).tokensIn === 1000 && (await row(deadTask)).rounds === 1 && s2?.costMicroUsd === ONE * 2 && s2?.commands === 2, [await row(deadTask), s2]);
   });
 
   await group("LAI-8.6", "ไม่ปนข้ามร้าน · งานใช้ไม่ได้", async () => {
@@ -210,6 +219,9 @@ try {
     chk("LAI-8.8c", "จอได้เฉพาะ % ระดับ วันเริ่มรอบใหม่ และวันนี้เต็มหรือยัง ไม่มีตัวเงิน/จำนวนครั้ง/รายคน", J(Object.keys(u ?? {}).sort()) === J(["dayFull", "dayResetAt", "level", "percent", "resetAt"]) && u.percent === 49 && u.level === "ok" && u.dayFull === false, u);
     await spent(V, Math.ceil(CAP * 0.8), otherDay()); const u80 = await cost?.lekhaUsageOf(V); await spent(V, CAP * 2, otherDay()); const uf = await cost?.lekhaUsageOf(V); await spent(V, 0, otherDay()); await spent(V, DAY); const ud = await cost?.lekhaUsageOf(V);
     chk("LAI-8.8d", "80% = near · ครบ/เกิน = full 100 · เต็มวันแต่ไม่เต็มเดือน = dayFull", u80?.level === "near" && u80.percent === 80 && uf?.level === "full" && uf.percent === 100 && ud?.dayFull === true && ud.level === "ok" && ud.percent === 9, [u80, uf, ud]);
+    const min = cost?.MIN_ROOM_MICRO ?? 0; await spent(V, DAY - min + 1); const edge = await cost?.lekhaUsageOf(V); await spent(V, DAY - min); const under = await cost?.lekhaUsageOf(V);
+    await spent(V, 0); await spent(V, CAP - min + 1, otherDay()); const medge = await cost?.lekhaUsageOf(V); await spent(V, -500, otherDay()); const neg = await cost?.lekhaUsageOf(V);
+    chk("LAI-8.8g", "เหลือน้อยกว่าคำสั่งทั่วไปหนึ่งครั้ง = บอกว่าเต็ม (ทั้งวันและเดือน) ให้ตรงกับที่จะถูกปฏิเสธ · % ไม่ติดลบ", min > 0 && edge?.dayFull === true && under?.dayFull === false && medge?.level === "full" && medge.percent === 100 && neg?.percent === 0 && neg.level === "ok", [min, edge, under, medge, neg]);
     const O = await mk("old"); const last = new Date(Date.now() - 40 * 86_400_000); await spent(O, CAP, last); const ot = await task(O, { createdAt: last, status: "WAITING" });
     chk("LAI-8.8e", "งานค้างจากเดือนก่อนที่เต็มแล้ว ทำต่อเดือนนี้ได้ และยอดลงเดือนนี้", (await call(gateOf(fakeMaker()), O, ot)).rep?.text === "ตอบ" && (await cost?.lekhaSpendOf(O))?.costMicroUsd === ONE && (await cost?.lekhaSpendOf(O, last))?.costMicroUsd === CAP);
     chk("LAI-8.8f", "เพดานเริ่มต้น = 1,000 บาท/เดือน · 100 บาท/วัน · ไม่จำกัดจำนวนครั้ง", J((await cost?.lekhaSpendOf(O))?.caps) === J({ costMicroUsd: CAP, dayMicroUsd: DAY, commands: null }), (await cost?.lekhaSpendOf(O))?.caps);
@@ -224,9 +236,9 @@ try {
     chk("LAI-8.14b", "งานเดิมที่ติดเพดานเมื่อวาน พรุ่งนี้ทำต่อได้", no.err?.reason === "cap_day" && yes.rep?.text === "ตอบ" && f.calls.length === 1, [no.err?.reason, yes.err?.reason]);
     const B3 = await mk("both"); await spent(B3, CAP); const both = await call(gateOf(f), B3, await task(B3));
     chk("LAI-8.14c", "เต็มทั้งวันและเดือน = บอกเดือน (พรุ่งนี้ก็ยังใช้ไม่ได้)", both.err?.reason === "cap_month", both.err?.reason);
-    const R = await mk("dayrace"); const worst = cost?.worstCallMicroUsd(MID, MSG, undefined, 1024) ?? 1000; const slow = fakeMaker(async () => { await new Promise((x) => setTimeout(x, 1_500)); return { text: "ตอบ", model: "x", ...USAGE }; });
+    const R = await mk("dayrace"); const worst = cost?.worstCallMicroUsd(MID, MSG, undefined, 1024) ?? 1000; const slow = fakeMaker(async () => { await new Promise((x) => setTimeout(x, 4_000)); return { text: "ตอบ", model: "x", ...USAGE }; });
     const ids = await Promise.all([1, 2, 3, 4, 5].map(() => task(R))); const out = await Promise.all(ids.map((id) => call(gateOf(slow, capped(CAP, null, worst)), R, id)));
-    chk("LAI-8.14d", "แข่งกันจองที่สุดท้ายของวัน 5 = ผ่านหนึ่ง", slow.calls.length === 1 && out.filter((o) => o.err?.reason === "cap_day").length === 4, [slow.calls.length, out.map((o) => o.err?.reason ?? "ok")]);
+    chk("LAI-8.14d", "แข่งกันจองที่สุดท้ายของวัน 5 = ผ่านหนึ่ง", slow.calls.length === 1 && out.filter((o) => o.err?.reason === "busy").length === 4, [slow.calls.length, out.map((o) => o.err?.reason ?? "ok")]);
   });
 
   await group("LAI-8.9", "ยอดจอง/ยอดจริง", async () => {
@@ -235,8 +247,8 @@ try {
     const tools = [{ name: "t", description: "ค้นหา".repeat(200), parameters: { type: "object" } }];
     const chars = 2000 + 14 * 300 + 1000;
     chk("LAI-8.9a", "ยอดแย่ที่สุด ≥ 2 token ต่ออักษรไทยทุกตัว (ระบบ+คำสั่ง+เครื่องมือ) + คำตอบเต็มเพดาน", W?.(LARGE, thai, tools, 1024) >= costMicroUsd(LARGE, 0, 1024, { write: chars * 2 }), W?.(LARGE, thai, tools, 1024));
-    const img = [{ role: "user", content: "x", imageUrls: [`data:image/png;base64,${"A".repeat(4_000_000)}`, "https://x/y.png"] }];
-    chk("LAI-8.9b", "รูปคิดต่อใบ ไม่ใช่ตามขนาดไฟล์ · ไฟล์ PDF คิดไม่เกินหน้าต่างของโมเดล", W?.(LARGE, img, undefined, 1) >= costMicroUsd(LARGE, 9_000, 0) && W?.(LARGE, img, undefined, 1) < 100_000 && W?.(LARGE, [{ role: "user", content: "x", documents: [{ name: "a", mediaType: "application/pdf", data: "A".repeat(9_000_000) }] }], undefined, 1) < 4_000_000, [W?.(LARGE, img, undefined, 1)]);
+    const img = (n: number) => [{ role: "user", content: "x", imageUrls: Array.from({ length: n }, () => `data:image/png;base64,${"A".repeat(2_000_000)}`) }];
+    chk("LAI-8.9b", "รูปคิดต่อใบ ไม่ใช่ตามขนาดไฟล์ · รูปเต็มจำนวนที่รับ + คำตอบยาวปกติ ระดับใหญ่ ไม่ถึง 1 ใน 7 ของเพดานวัน", W?.(LARGE, img(5), undefined, 1024) >= costMicroUsd(LARGE, 5 * 4_800, 0) && W?.(LARGE, img(5), undefined, 1024) < DAY / 7 && W?.(LARGE, img(2), undefined, 1) < W?.(LARGE, img(5), undefined, 1), W?.(LARGE, img(5), undefined, 1024));
     const K = await mk("max"); const f = fakeMaker(); const g = gateOf(f); const got: Any[] = [];
     for (const v of [undefined, 300, NaN, -5, 1e9]) { await call(g, K, await task(K), "mid", MSG, { maxTokens: v }); got.push(f.calls.at(-1)?.opts?.maxTokens); }
     chk("LAI-8.9c", "ความยาวคำตอบที่ส่งจริง = ค่าที่ใช้คิดยอดจอง (ค่าเพี้ยนไม่หลุดไป)", got[0] === 1024 && got[1] === 300 && got.every((x) => Number.isInteger(x) && x > 0 && x <= 32_000), got);
@@ -259,33 +271,39 @@ try {
 
   await group("LAI-8.11", "โครงสร้าง", async () => {
     const dir = join(ROOT, "src/lib/ai/lekha");
-    /** ข้อผิดของไฟล์หนึ่ง + จุดเรียก .chat( */
+    /** ข้อผิดของไฟล์หนึ่ง + จุดที่แตะ chat + จุดที่ยิงเครือข่าย — ตรวจจากต้นไม้ไวยากรณ์ คอมเมนต์จึงไม่นับ */
     const scan = (f: string, src: string) => {
-      const bad: string[] = []; const chats: string[] = [];
+      const bad: string[] = []; const chats: string[] = []; const nets: string[] = [];
       const sf = ts.createSourceFile(f, src, ts.ScriptTarget.Latest, true);
       const line = (n: ts.Node) => `${f}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`;
+      const isReserve = (n: ts.Node) => ts.isAwaitExpression(n) && ts.isCallExpression(n.expression) && n.expression.expression.getText() === "budget.reserve";
       const visit = (n: ts.Node) => {
-        const spec = (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier) ? n.moduleSpecifier.text : ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0]) ? n.arguments[0].text : null;
-        if (spec && /(^|\/)(provider)$/.test(spec) && f !== "model-gate.ts" && !(ts.isImportDeclaration(n) && n.importClause?.isTypeOnly)) bad.push(`${line(n)} หยิบผู้ให้บริการนอกประตู`);
-        if (spec && /(^\.\.\/|\/ai\/)(service|scheduled|analyst|credit|router|secretary\/(worker|rooms|inbox|quota))$/.test(spec)) bad.push(`${line(n)} ใช้ทางเรียกโมเดล/โควตาเดิม ${spec}`);
-        if (ts.isPropertyAccessExpression(n) && n.name.text === "chat" && !(ts.isIdentifier(n.expression) && n.expression.text === "LekhaModel")) chats.push(line(n));
-        if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) && n.argumentExpression.text === "chat" && !ts.isIndexedAccessTypeNode(n.parent)) chats.push(line(n));
-        if (ts.isIdentifier(n) && n.text === "fetch" && f !== "model-gate.ts") bad.push(`${line(n)} ยิงเครือข่ายนอกประตู`);
-        if (ts.isIdentifier(n) && n.text === "makeLekhaBudget" && f !== "cost.ts") bad.push(`${line(n)} สร้างเพดานเอง (เสียบเพดานได้)`);
-        if (ts.isPropertyAccessExpression(n) && n.name.text === "chat") {
-          // ก่อนจุดเรียก ในฟังก์ชันเดียวกัน ต้องมี await budget.reserve(
+        const lit = (e: ts.Node | undefined) => (e && ts.isStringLiteralLike(e) ? e.text : null);
+        const spec = (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier ? lit(n.moduleSpecifier) : ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || n.expression.getText() === "require") ? lit(n.arguments[0]) : null;
+        if (spec && /(^|\/)provider$/.test(spec) && f !== "model-gate.ts" && !(ts.isImportDeclaration(n) && n.importClause?.isTypeOnly)) bad.push(`${line(n)} หยิบผู้ให้บริการนอกประตู`);
+        if (spec && /(^(\.\.\/)+|\/ai\/)(service|scheduled|analyst|credit|router|secretary\/(worker|rooms|inbox|quota))$/.test(spec)) bad.push(`${line(n)} ใช้ทางเรียกโมเดล/โควตาเดิม ${spec}`);
+        if (spec && /^(node:)?(https?|http2|net|tls)$|^(undici|axios|node-fetch|got)$|@anthropic-ai/.test(spec)) bad.push(`${line(n)} ใช้ตัวยิงเครือข่าย ${spec}`);
+        // แตะ chat ทุกแบบ: p.chat · p["chat"] · const { chat } = p
+        const chat = (ts.isPropertyAccessExpression(n) && n.name.text === "chat") || (ts.isElementAccessExpression(n) && lit(n.argumentExpression) === "chat") || (ts.isBindingElement(n) && (n.propertyName ?? n.name).getText() === "chat");
+        if (chat) {
+          chats.push(line(n));
           let fn: ts.Node = n; while (fn.parent && !ts.isFunctionLike(fn)) fn = fn.parent;
-          const at = src.slice(fn.getStart(), n.getStart()); if (!/await budget\.reserve\(/.test(at)) bad.push(`${line(n)} เรียกก่อนจอง`);
+          let before = false; const look = (x: ts.Node) => { if (isReserve(x) && x.end <= n.getStart()) before = true; ts.forEachChild(x, look); }; look(fn);
+          if (!before) bad.push(`${line(n)} เรียกก่อนจอง`);
         }
+        if ((ts.isIdentifier(n) && n.text === "fetch") || (ts.isElementAccessExpression(n) && lit(n.argumentExpression) === "fetch")) { nets.push(line(n)); if (f !== "model-gate.ts") bad.push(`${line(n)} ยิงเครือข่ายนอกประตู`); }
+        if (ts.isIdentifier(n) && n.text === "makeLekhaBudget" && f !== "cost.ts") bad.push(`${line(n)} สร้างเพดานเอง (เสียบเพดานได้)`);
         ts.forEachChild(n, visit);
       };
-      visit(sf); return { bad, chats };
+      visit(sf); return { bad, chats, nets };
     };
-    const all = readdirSync(dir).filter((f) => f.endsWith(".ts")).map((f) => scan(f, readFileSync(join(dir, f), "utf8")));
-    const chats = all.flatMap((a) => a.chats), bad = all.flatMap((a) => a.bad);
-    chk("LAI-8.11a", "🔴 จุดเรียกผู้ให้บริการใต้ lekha/ มีจุดเดียว อยู่ใน model-gate.ts และอยู่หลังการจอง", chats.length === 1 && chats[0]!.startsWith("model-gate.ts") && bad.length === 0, [chats, bad]);
-    const probes: [string, string][] = [["x.ts", `import { AnthropicProvider } from "../provider";`], ["x.ts", `const p = await import("@/lib/ai/provider");`], ["x.ts", `async function f(p: any) { await p.chat([]); }`], ["model-gate.ts", `async function f(p: any, budget: any) { await p.chat([]); await budget.reserve({}); }`], ["x.ts", `import { sendMessage } from "../service";`], ["x.ts", `import { canRunAi } from "@/lib/ai/credit";`], ["x.ts", `import { makeLekhaBudget } from "./cost";`], ["x.ts", `const r = await fetch(u);`]];
-    chk("LAI-8.11b", "ตัวคุมบวก: ตัวสแกนจับได้ครบ", probes.every(([f, s]) => scan(f, s).bad.length > 0) && scan("x.ts", `const g = m["chat"];`).chats.length === 1, probes.map(([f, s]) => scan(f, s).bad.length));
+    const files = (readdirSync(dir, { recursive: true }) as string[]).filter((f) => /\.[cm]?tsx?$/.test(f));
+    const all = files.map((f) => scan(f, readFileSync(join(dir, f), "utf8")));
+    const chats = all.flatMap((a) => a.chats), bad = all.flatMap((a) => a.bad), nets = all.flatMap((a) => a.nets);
+    chk("LAI-8.11a", `🔴 จุดเรียกผู้ให้บริการใต้ lekha/ ทุกชั้น (${files.length} ไฟล์) มีจุดเดียว อยู่ใน model-gate.ts หลังการจอง · จุดยิงเครือข่ายจุดเดียวในไฟล์เดียวกัน`, files.length >= 8 && chats.length === 1 && chats[0]!.startsWith("model-gate.ts") && nets.length === 1 && bad.length === 0, [chats, nets, bad]);
+    const probes: [string, string][] = [["x.ts", `import { AnthropicProvider } from "../provider";`], ["x.ts", `const p = await import("@/lib/ai/provider");`], ["x.ts", `async function f(p: any) { await p.chat([]); }`], ["model-gate.ts", `async function f(p: any, budget: any) { await p.chat([]); await budget.reserve({}); }`], ["x.ts", `import { sendMessage } from "../service";`], ["sub/x.ts", `import { sendMessage } from "../../service";`], ["x.ts", `import { canRunAi } from "@/lib/ai/credit";`], ["x.ts", `import { makeLekhaBudget } from "./cost";`], ["x.ts", `const r = await fetch(u);`], ["x.ts", `const r = await globalThis["fetch"](u);`], ["x.ts", `import https from "node:https";`],
+      ["model-gate.ts", `async function f(p: any) { /* await budget.reserve( */ const { chat } = p; await chat([]); }`], ["model-gate.ts", `async function f(p: any) { const go = p["chat"]; await go([]); }`], ["model-gate.ts", `async function f(p: any) { const { chat: go } = p; await go([]); }`]];
+    chk("LAI-8.11b", "ตัวคุมบวก: ตัวสแกนจับได้ครบ · คำในคอมเมนต์ไม่นับ", probes.every(([f, s]) => scan(f, s).bad.length > 0) && scan("x.ts", `// fetch(x) p.chat(y)\nconst a = 1;`).bad.length === 0, probes.map(([f, s]) => scan(f, s).bad.length));
     const src = readFileSync(join(ROOT, "src/lib/ai/service.ts"), "utf8");
     chk("LAI-8.11c", "ของเดิมไม่ถูกแก้: ทางข้ามเพดานของห้องเลขาเดิมยังอยู่ที่เดิม และไม่เกี่ยวกับ lekha/", /roomWorker \? \(\{ ok: true \} as const\) : await canRunAi/.test(src) && !/lekha\//.test(src));
   });
@@ -298,10 +316,90 @@ try {
     chk("LAI-8.12a", "ระหว่างจอง: ประวัติ/งานร้าน/ลบข้อความ ไม่เห็นและไม่แตะแถวจอง · แถวจองไม่มีข้อความ ไม่ยินยอมฝึก", !!h && hs.length === 1 && hs[0].commandText === null && hs[0].trainingConsent === false && hs[0].wipedAt !== null && mine.length === 1 && mine[0].id === t && work?.length === 0 && n === 0 && (await holds(H)).length === 1, [hs.length, mine.length, work, n]);
     const s = await cost?.lekhaSpendOf(H);
     chk("LAI-8.12b", "ยอดจองแยกจากยอดจริง ไม่นับเป็นครั้ง", s?.heldMicroUsd === 5_000 && s?.costMicroUsd === 0 && s?.commands === 0, s);
-    if (h) await b.release(h);
+    if (h) await b.release(h, "neutral");
     chk("LAI-8.12c", "คืนแล้วแถวหาย ไม่มียอด", (await holds(H)).length === 0 && (await cost?.lekhaSpendOf(H))?.costMicroUsd === 0);
     await call(gateOf(fakeMaker()), H, t); const led = await P.lekhaAiTask.findMany({ where: { tenantId: H, userId: "__day__" } });
     chk("LAI-8.12d", "สมุดรายวัน: 1 แถวต่อวัน ไม่มีข้อความ ไม่ยินยอมฝึก ไม่โผล่ในประวัติ", led.length === 1 && led[0].commandText === null && led[0].trainingConsent === false && led[0].wipedAt !== null && led[0].costMicroUsd === ONE && (await T.myTasks(act(H))).length === 1 && (await T.shopWork(act(H)))?.length === 0, led);
+  });
+  await group("LAI-8.15", "สิ่งที่ยังไม่รับ · ใหญ่เกิน · ชั่วคราว · รุ่น · ราคา", async () => {
+    const U = await mk("input"); const f = fakeMaker(); const g = gateOf(f); const ut = await task(U);
+    const doc = { name: "a", mediaType: "application/pdf", data: "QUJD" };
+    const bad: Any[] = [[{ role: "user", content: "x", documents: [doc] }], [{ role: "user", content: "เก่า", documents: [doc] }, { role: "assistant", content: "y" }, { role: "user", content: "ใหม่" }], [{ role: "user", content: "x", imageUrls: ["data:application/pdf;base64,QUJD"] }], [{ role: "user", content: "x", imageUrls: [" DATA:text/html,x"] }]];
+    const out: Any[] = []; for (const m of bad) out.push((await call(g, U, ut, "mid", m)).err?.reason);
+    chk("LAI-8.15a", "🔴 มีเอกสาร/PDF (รวมในประวัติ และที่แฝงมาในช่องรูป) = unsupported_input ไม่จอง ไม่เรียก", out.every((x) => x === "unsupported_input") && f.calls.length === 0 && (await holds(U)).length === 0 && (await row(ut)).costMicroUsd === 0, [out, f.calls.length]);
+    const pics = (n: number) => [{ role: "user", content: "x", imageUrls: Array.from({ length: n }, () => "data:image/png;base64,QUJD") }];
+    const okp = await call(g, U, ut, "mid", pics(cost?.IMAGES_MAX ?? 5)), many = await call(g, U, ut, "mid", pics((cost?.IMAGES_MAX ?? 5) + 1));
+    chk("LAI-8.15b", "รูปครบจำนวนที่รับ = เรียกได้ · เกินหนึ่งใบ = too_large", cost?.IMAGES_MAX > 0 && okp.rep?.text === "ตอบ" && many.err?.reason === "too_large" && f.calls.length === 1, [okp.err?.reason, many.err?.reason]);
+    const big = [{ role: "user", content: "ก".repeat(900_000) }]; const n0 = f.calls.length; const tl = await call(g, U, ut, "large", big);
+    const small = await call(gateOf(f, capped(CAP, null, 100)), U, ut);
+    chk("LAI-8.15c", "ครั้งเดียวเกินเพดานของร้าน = too_large (รอพรุ่งนี้ก็ไม่ผ่าน) ไม่ใช่ cap_day · ไม่มีวันเริ่มใหม่", tl.err?.reason === "too_large" && small.err?.reason === "too_large" && tl.err.resetAt === null && f.calls.length === n0, [tl.err?.reason, small.err?.reason]);
+    const worst = cost?.worstCallMicroUsd(MID, MSG, undefined, 1024) ?? 1000; const Q = await mk("busy"); const bd = capped(CAP, null, worst + 10);
+    const h = await bd?.reserve({ tenantId: Q, taskId: await task(Q), model: MID, worstMicroUsd: worst }); const wait = await call(gateOf(f, bd), Q, await task(Q)); if (h) await bd.release(h, "neutral"); const go = await call(gateOf(f, bd), Q, await task(Q)); const full = await call(gateOf(f, bd), Q, await task(Q));
+    chk("LAI-8.15d", "เต็มเพราะยอดที่คนอื่นจองค้าง = busy · คืนแล้วผ่าน · ใช้จริงจนเต็ม = cap_day", wait.err?.reason === "busy" && go.rep?.text === "ตอบ" && full.err?.reason === "cap_day", [wait.err?.reason, go.err?.reason, full.err?.reason]);
+    const M = await mk("model"); const mt = await task(M); const n1 = f.calls.length; const seen: Any[] = [];
+    for (const [k, v, tier] of [["LEKHA_AI_MODEL_MID", "claude-zz-9", "mid"], ["LEKHA_AI_MODEL_LARGE", "claude-opus-9", "large"], ["LEKHA_AI_MODEL_LARGE", "openai/gpt-x", "mid"], ["LEKHA_AI_MODEL_MID", "claude-haiku-4-5-evil", "mid"]] as const) { process.env[k] = v; seen.push((await g({ tenantId: M, tier, taskId: mt })).reason); delete process.env[k]; }
+    chk("LAI-8.15e", "🔴 รุ่นนอกรายชื่อที่มีราคา = ปฏิเสธตั้งแต่ขอโมเดล (bad_model) ไม่เดาราคา ไม่ข้ามไประดับอื่น", seen.every((x) => x === "bad_model") && f.calls.length === n1 && (await g({ tenantId: M, tier: "mid", taskId: mt })).ok === true, seen);
+    const nt = []; for (const v of [undefined, null, "", { not: "" }, 5]) nt.push(await g({ tenantId: M, tier: "mid", taskId: v }));
+    chk("LAI-8.15f", "ขอโมเดลโดยไม่บอกงาน = ไม่ ok ทันที", nt.every((x: Any) => x.ok === false && x.reason === "bad_task"), nt);
+    process.env.SHARK_AI_PRICE_MARKUP = "3"; const w3 = cost?.worstCallMicroUsd(MID, MSG, undefined, 1024); await call(g, M, mt); delete process.env.SHARK_AI_PRICE_MARKUP;
+    chk("LAI-8.15g", "กำไรที่บวกในราคาขายไม่มีผลกับเพดานต้นทุน (ทั้งยอดจองและยอดจริง)", w3 === worst && (await row(mt)).costMicroUsd === ONE, [w3, worst, (await row(mt)).costMicroUsd]);
+    const h2 = await capped(CAP)?.reserve({ tenantId: M, taskId: await task(M), model: MID, worstMicroUsd: 10 }); await spent(M, 10);
+    const sys = await P.lekhaAiTask.findMany({ where: { tenantId: M, userId: { in: ["__hold__", "__day__", "__down__"] } } }); await P.lekhaAiTask.updateMany({ where: { id: { in: sys.map((x: Any) => x.id) } }, data: { wipedAt: null, status: "RUNNING" } });
+    const sr: Any[] = []; for (const x of sys) sr.push((await call(g, M, x.id)).err?.reason);
+    chk("LAI-8.15h", "ใช้รหัสแถวของระบบเป็นงาน = bad_task", sys.length >= 2 && !!h2 && sr.every((x) => x === "bad_task"), sr);
+  });
+
+  await group("LAI-8.16", "ผู้ให้บริการล่ม · ตัวตัดวงจร", async () => {
+    const X = await mk("down"); let clock = new Date("2031-05-10T03:00:00Z"); const bud = capped(CAP, null, DAY, () => clock); const N = cost?.DOWN_LIMIT ?? 3, PAUSE = cost?.DOWN_PAUSE_MS ?? 300_000, WIN = cost?.DOWN_WINDOW_MS ?? 600_000;
+    let mode: () => Any = () => new provider.AiProviderHttpError(503, "x"); const f = fakeMaker(() => mode()); const g = gateOf(f, bud); const xt = await task(X);
+    const one = await call(g, X, xt);
+    chk("LAI-8.16a", "🔴 ระดับกลางเจอ 5xx = หยุด ไม่ยกไประดับใหญ่ คืนยอดจอง", one.err?.name === "LekhaAiUnavailableError" && J(f.calls.map((c) => c.slot)) === J(["mid"]) && (await row(xt)).costMicroUsd === 0, [one.err?.name, f.calls.map((c) => c.slot)]);
+    for (let i = 1; i < N; i++) await call(g, X, xt);
+    const n0 = f.calls.length; const stop = await call(g, X, xt);
+    chk("LAI-8.16b", "🔴 ล้มติดกันครบ = พัก: provider_down ไม่จอง ไม่เรียก บอกเวลาลองใหม่ + มีบันทึกเหตุการณ์", n0 === N && stop.err?.reason === "provider_down" && stop.err.resetAt?.getTime() === clock.getTime() + PAUSE && f.calls.length === n0 && (await holds(X)).length === 0 && (await prisma.opsEvent.count({ where: { tenantId: X, message: { contains: "พัก" } } })) === 1, [n0, stop.err?.reason, stop.err?.resetAt]);
+    const Y = await mk("down2"); const other = await call(gateOf(f, bud), Y, await task(Y));
+    chk("LAI-8.16c", "ร้านอื่นไม่ถูกพักตาม", other.err?.name === "LekhaAiUnavailableError" && f.calls.length === n0 + 1, other.err?.reason);
+    clock = new Date(clock.getTime() + PAUSE + 1); const again = await call(g, X, xt); const re = await call(g, X, xt);
+    chk("LAI-8.16d", "พ้นเวลาพัก = ลองหนึ่งครั้ง ยังล้ม = พักต่อทันที", again.err?.name === "LekhaAiUnavailableError" && re.err?.reason === "provider_down", [again.err?.name, re.err?.reason]);
+    clock = new Date(clock.getTime() + PAUSE + 1); mode = () => ({ text: "กลับมา", model: "x", ...USAGE }); const ok = await call(g, X, xt); mode = () => new provider.AiProviderHttpError(500, "x"); const f1 = await call(g, X, xt), f2 = await call(g, X, xt);
+    chk("LAI-8.16e", "ตอบได้ = เริ่มนับใหม่", ok.rep?.text === "กลับมา" && [f1, f2].every((x) => x.err?.name === "LekhaAiUnavailableError"), [ok.err?.reason, f1.err?.reason, f2.err?.reason]);
+    clock = new Date(clock.getTime() + WIN + 1); const far = await call(g, X, xt), far2 = await call(g, X, xt);
+    chk("LAI-8.16f", "ล้มห่างกันเกินช่วงเวลา = ไม่นับรวม", [far, far2].every((x) => x.err?.name === "LekhaAiUnavailableError"), [far.err?.reason, far2.err?.reason]);
+    const Z = await mk("down3"); const zt = await task(Z); const zg = gateOf(f, bud); const zr: Any[] = [];
+    for (const m of [400, 429, 400, 429, 401]) { mode = () => new provider.AiProviderHttpError(m, "x"); zr.push((await call(zg, Z, zt, "large")).err?.name); } mode = () => new Error("AI ปฏิเสธคำขอนี้ (x)"); for (let i = 0; i < N + 1; i++) zr.push((await call(zg, Z, zt, "large")).err?.name);
+    chk("LAI-8.16g", "คำขอถูกปัด/โมเดลปฏิเสธเนื้อหา = ไม่ใช่ล่ม ไม่ทำให้พัก", zr.every((x) => x === "LekhaAiUnavailableError"), zr);
+    const Z2 = await mk("down4"); mode = () => new Error("The operation was aborted due to timeout"); const z2 = await task(Z2); const tr: Any[] = []; for (let i = 0; i < N + 1; i++) tr.push((await call(zg, Z2, z2)).err); const wm = cost?.worstCallMicroUsd(MID, MSG, undefined, 1024);
+    chk("LAI-8.16h", "หมดเวลาติดกัน = พักเช่นกัน · เสียเพดานไม่เกินจำนวนครั้งก่อนพัก และไม่ยกไประดับใหญ่", tr.at(-1)?.reason === "provider_down" && (await row(z2)).costMicroUsd === N * wm, [tr.map((x) => x?.reason ?? x?.name), (await row(z2)).costMicroUsd, wm]);
+  });
+
+  await group("LAI-8.17", "กวาดยอดค้าง · ชนกัน", async () => {
+    const S = await mk("sweep"); const st = await task(S); const old = new Date(Date.now() - (cost?.HOLD_TTL_MS ?? 300_000) - 60_000);
+    await P.lekhaAiTask.createMany({ data: Array.from({ length: 60 }, () => ({ tenantId: S, userId: "__hold__", jobId: st, source: "HOLD", status: "RUNNING", model: MID, costMicroUsd: 100, createdAt: old, wipedAt: old })) });
+    const f = fakeMaker(); await call(gateOf(f), S, await task(S)); const left = (await holds(S)).length; const s1 = await cost?.lekhaSpendOf(S); await call(gateOf(f), S, await task(S)); const s2 = await cost?.lekhaSpendOf(S);
+    chk("LAI-8.17a", "กวาดครั้งละ 50 · ที่เหลือยังกันที่ไว้ และถูกกวาดรอบถัดไป · ยอดรวมครบ", left === 10 && s1?.heldMicroUsd === 1_000 && s1.costMicroUsd === 5_000 + ONE && s2?.heldMicroUsd === 0 && s2.costMicroUsd === 6_000 + ONE * 2 && (await row(st)).costMicroUsd === 6_000, [left, s1, s2]);
+    const C = await mk("clash"); const b = capped(1e12); const ids: string[] = []; for (let i = 0; i < 12; i++) ids.push(await task(C)); const hs: Any[] = []; for (const id of ids) hs.push(await b?.reserve({ tenantId: C, taskId: id, model: MID, worstMicroUsd: 7_000 }));
+    await P.lekhaAiTask.updateMany({ where: { tenantId: C, userId: "__hold__" }, data: { createdAt: old } });
+    const more = await Promise.all([1, 2, 3, 4].map(() => task(C)));
+    const t0 = Date.now(); await Promise.all([...hs.slice(0, 6).map((h) => b?.settle(h, { ...USAGE }, "mid", "answered")), ...more.map((id) => call(gateOf(fakeMaker(), b), C, id)), ...hs.slice(6).map((h) => b?.release(h, "neutral"))]);
+    const rows = await Promise.all(ids.map(row)); const sc = await cost?.lekhaSpendOf(C);
+    chk("LAI-8.17b", "🔴 ปิดยอดพร้อมกับตัวกวาด: ไม่ติดตาย ยอดไม่หายไม่ซ้ำ ไม่ว่าใครมาก่อน", rows.slice(0, 6).every((w: Any) => w.costMicroUsd === ONE && w.rounds === 1 && w.tokensIn === 1000) && rows.slice(6).every((w: Any) => w.costMicroUsd === 0) && sc?.costMicroUsd === ONE * 10 && sc.commands === 10 && (await holds(C)).length === 0 && Date.now() - t0 < 60_000 && (await prisma.opsEvent.count({ where: { tenantId: C, message: { contains: "ไม่ได้" } } })) === 0, [rows.map((w: Any) => [w.costMicroUsd, w.rounds]), sc]);
+    const D = await mk("twice"); const dt = await task(D); const h = await b?.reserve({ tenantId: D, taskId: dt, model: MID, worstMicroUsd: 7_000 }); await b?.settle(h, { ...USAGE }, "mid", "answered"); await b?.settle(h, { ...USAGE }, "mid", "answered"); await b?.release(h, "neutral");
+    chk("LAI-8.17c", "ปิดซ้ำ/แถวจองหาย = ไม่ลงซ้ำ ไม่ติดลบ และมีบันทึกเหตุการณ์ (ไม่เงียบ)", (await row(dt)).costMicroUsd === ONE && (await row(dt)).rounds === 1 && (await cost?.lekhaSpendOf(D))?.costMicroUsd === ONE && (await prisma.opsEvent.count({ where: { tenantId: D, source: "lekha-ai", message: { contains: "แถวจองหาย" } } })) === 2, [await row(dt), await cost?.lekhaSpendOf(D)]);
+    const F = await mk("first"); const ft = await Promise.all([1, 2, 3, 4].map(() => task(F))); const fr = await Promise.all(ft.map((id) => call(gateOf(fakeMaker()), F, id))); const led = await P.lekhaAiTask.findMany({ where: { tenantId: F, userId: "__day__" } });
+    chk("LAI-8.17d", "รายการแรกของวันพร้อมกัน = แถวสมุดเดียว ยอดครบ", fr.every((x) => x.rep?.text === "ตอบ") && led.length === 1 && led[0].costMicroUsd === ONE * 4 && led[0].rounds === 4, led);
+  });
+
+  await group("LAI-8.18", "ลบบัญชี · ลบร้าน", async () => {
+    const L = await mk("erase"); const [u1, u2] = [`${TAG}-del1`, `${TAG}-del2`];
+    for (const id of [u1, u2]) { await prisma.user.create({ data: { id, email: `${id}@example.com`, name: id } }); await prisma.membership.create({ data: { tenantId: L, userId: id, role: "OWNER" } as Any }); }
+    const lt = (await P.lekhaAiTask.create({ data: { tenantId: L, userId: u1, commandText: "ความลับของคนลบ" } })).id; const b = capped(CAP); await call(gateOf(fakeMaker()), L, lt);
+    await b?.reserve({ tenantId: L, taskId: lt, model: MID, worstMicroUsd: 500 }); const before = await cost?.lekhaSpendOf(L);
+    const AD: Any = await import("@/lib/platform/account-deletion" as string); const del = await AD.deleteAccount(u1); const after = await cost?.lekhaSpendOf(L);
+    chk("LAI-8.18a", "ลบบัญชีผู้ใช้: ข้อความหาย สมุดยอดและยอดจองของร้านคงเดิม", del.ok === true && (await row(lt)).commandText === null && before?.costMicroUsd === ONE && before.heldMicroUsd === 500 && J([after?.costMicroUsd, after?.heldMicroUsd, after?.commands]) === J([ONE, 500, 1]), [del.ok, before, after]);
+    // อายุรอลบตั้งไว้ 100 ปี + ร้านนี้ขอลบปี 1900 ⇒ แตะเฉพาะร้านของข้อสอบนี้
+    const PD: Any = await import("@/lib/platform/pdpa" as string); await prisma.tenant.update({ where: { id: L }, data: { status: "PENDING_DELETE", deleteRequestedAt: new Date("1900-01-01T00:00:00Z") } as Any });
+    const n = await PD.sweepPendingDeletes(new Date(), 36_500);
+    chk("LAI-8.18b", "ลบร้าน: แถวของระบบหายหมด", n >= 1 && (await P.lekhaAiTask.count({ where: { tenantId: L } })) === 0 && (await prisma.tenant.findUnique({ where: { id: L } })) === null, n);
   });
   chk("LAI-8.13", "ไม่มีการเรียกเครือข่ายเลย", net === 0, net);
 } catch (e) {
@@ -310,6 +408,7 @@ try {
   clearFault();
   for (const m of ["lekhaAiTask", "lekhaAiShop", "lekhaAiConsent", "opsEvent", "auditLog"]) { try { await P[m].deleteMany({ where: { tenantId: { in: tids } } }); } catch (e) { console.log(`  ⚠️ cleanup ${m}`, String(e).slice(0, 200)); } }
   try { await prisma.tenant.deleteMany({ where: { id: { in: tids } } }); } catch (e) { console.log("  ⚠️ cleanup", String(e).slice(0, 200)); }
+  try { await prisma.membership.deleteMany({ where: { tenantId: { in: tids } } }); await prisma.user.deleteMany({ where: { id: { in: [`${TAG}-del1`, `${TAG}-del2`] } } }); } catch (e) { console.log("  ⚠️ cleanup user", String(e).slice(0, 200)); }
   await prisma.$disconnect();
 }
 const f = cks.filter((c) => !c.ok);

@@ -4,7 +4,7 @@
 //   LAI-2.3  ไม่บอกร้าน/ค่าว่าง/ชนิดผิด/ร้านไม่มีจริง/ร้านถูกระงับ/งานประจำที่ไม่มีร้าน = ปฏิเสธ
 //   LAI-2.4  อ่านสถานะล้ม/ค้าง/รูปเพี้ยน = ปิด
 //   LAI-2.5  LEKHA_OWN_AI กับประตูใหม่ไม่ขึ้นต่อกันทั้งสองทาง · resolveProvider() ให้ผลเหมือนเดิมทุกค่าตั้ง
-//   LAI-2.6  สองระดับของผู้รับรายเดียว: กลางล่ม→ใหญ่→หยุด · ไม่ตกไปผู้ให้บริการอื่น · งานระดับใหญ่ห้ามถอยไปกลาง · คำขอผิด/ถูกปฏิเสธไม่ยิงซ้ำ · คีย์ไม่หลุด
+//   LAI-2.6  สองระดับของผู้รับรายเดียว: กลางตอบว่าง/ถูกปัดเฉพาะรุ่น→ใหญ่→หยุด · ผู้ให้บริการล่ม=หยุด · ไม่ตกไปผู้ให้บริการอื่น · งานระดับใหญ่ห้ามถอยไปกลาง · คำขอผิด/ถูกปฏิเสธไม่ยิงซ้ำ · คีย์ไม่หลุด
 //   LAI-2.7  โครงสร้าง: สร้างผู้ให้บริการ/ที่อยู่ผู้ให้บริการ/ตัวสร้างประตู อยู่ในไฟล์ที่กำหนดเท่านั้น (ตัวสแกนมีตัวคุมบวก) + รายชื่อจุดเรียกเดิม
 // 🔴 ไม่มีเครือข่ายออก: fetch ทั้งโปรเซสถูกแทนและนับ · ทุกคีย์ในชุดนี้เป็นค่าปลอม
 // รัน: studio-run.sh --vps qc qc-lekha-ai-gate
@@ -67,7 +67,7 @@ const FAKE_ENV = { SHARK_AI_KEY: "qc-fake-or", SHARK_ANTHROPIC_KEY: "qc-fake-an"
 const MSG = [{ role: "user", content: "สวัสดี" }];
 /** ชุดนี้สอบสถานะร้าน/ระดับโมเดล ไม่ใช่เพดาน ⇒ เสียบเพดานที่ให้เสมอ (เพดานจริง: qc-lekha-ai-cost) */
 const freeBudget = { reserve: async (r: Any) => ({ id: "x", ...r }), settle: async () => {}, release: async () => {} };
-const mkGate = (d: Any) => gate.createLekhaModelGate({ budget: freeBudget, ...d });
+const mkGate = (d: Any) => { const g = gate.createLekhaModelGate({ budget: freeBudget, ...d }); return (q: Any) => g(q && typeof q === "object" ? { taskId: "qc-task", ...q } : q); };
 const errOf = async (f: () => Promise<unknown>): Promise<Any> => { try { await f(); return null; } catch (e) { return e; } };
 
 try {
@@ -115,7 +115,7 @@ try {
         chk("LAI-2.2c", "ถือโมเดลไว้แล้วร้านถูกพัก: ครั้งถัดไปไม่เรียก (ถามสถานะสดก่อนทุกครั้ง)", e?.name === "LekhaAiOffError" && e?.reason === "paused" && f2.calls.length === 1, [e?.name, e?.reason, f2.calls.length]);
         // ปิดระหว่างสลับระดับ
         open = true;
-        const f3 = fakeMaker(() => { open = false; return new provider.AiProviderHttpError(503, "ล่ม"); });
+        const f3 = fakeMaker(() => { open = false; return new provider.AiProviderHttpError(429, "เต็ม"); });
         const m3 = await mkGate({ stateSource: async () => (open ? ON : OFF), makeProvider: f3.makeProvider })({ tenantId: A, tier: "mid" });
         const e3 = await errOf(() => m3.model.chat(MSG));
         chk("LAI-2.2d", "ร้านปิดระหว่างสลับระดับ: ไม่ยิงตัวถัดไป", e3?.name === "LekhaAiOffError" && f3.calls.length === 1, [e3?.name, f3.calls.length]);
@@ -191,7 +191,7 @@ try {
         const m = e.SHARK_AI_MODEL; return [["OpenRouterProvider", m ?? M], ["OpenRouterProvider", m ?? F], ["OpenRouterProvider", m ?? M]];
       };
       const diff: Any[] = [];
-      for (const e of envs) await withEnv({ ...e, LEKHA_AI_MODEL_MID: "claude-zz-mid", LEKHA_AI_MODEL_LARGE: "claude-zz-large" }, async () => {
+      for (const e of envs) await withEnv({ ...e, LEKHA_AI_MODEL_MID: "claude-haiku-4-5", LEKHA_AI_MODEL_LARGE: "claude-sonnet-5" }, async () => {
         const before = JSON.stringify(kinds());
         const r = await g({ tenantId: A, tier: "large" });
         if (r.ok) await r.model.chat(MSG);
@@ -203,7 +203,7 @@ try {
 
     await group("LAI-2.6", "สองระดับ · ผู้รับข้อมูลรายเดียว", async () => {
       const http = (s: number) => new provider.AiProviderHttpError(s, "x");
-      const E = { ...FAKE_ENV, LEKHA_AI_MODEL_MID: "claude-qc-mid", LEKHA_AI_MODEL_LARGE: "claude-qc-large" };
+      const E = { ...FAKE_ENV, LEKHA_AI_MODEL_MID: "claude-haiku-4-5", LEKHA_AI_MODEL_LARGE: "claude-sonnet-5" };
       const run = async (env: Record<string, string>, tier: string, behave: (t: Any) => Any) => withEnv(env, async () => {
         const f = fakeMaker(behave);
         const m = await mkGate({ stateSource: only(A), makeProvider: f.makeProvider })({ tenantId: A, tier });
@@ -213,10 +213,12 @@ try {
       });
       const okR = { text: "ok", tokensIn: 1, tokensOut: 1, model: "m" };
       const p1 = await run(E, "mid", () => okR);
-      const p2 = await run(E, "mid", (t) => (t.model === "claude-qc-mid" ? http(503) : okR));
+      const p2 = await run(E, "mid", (t) => (t.model === "claude-haiku-4-5" ? http(429) : okR));
       const p3 = await run(E, "mid", () => http(500));
       const p4 = await run(E, "large", () => new Error("The operation was aborted due to timeout"));
-      chk("LAI-2.6a", "ปกติ=กลาง · กลางล่ม=ใหญ่ · ใหญ่ล่ม=หยุด (งานระดับใหญ่ไม่ถอยไปกลาง)", J(p1.path) === J(["claude-qc-mid"]) && J(p2.path) === J(["claude-qc-mid", "claude-qc-large"]) && p2.rep?.served?.slot === "large" && p2.rep?.served?.tier === "mid" && p2.rep?.served?.failed?.length === 1 && J(p3.path) === J(["claude-qc-mid", "claude-qc-large"]) && J(p4.path) === J(["claude-qc-large"]), [p1.path, p2.path, p3.path, p4.path, p2.rep]);
+      const pe = await run(E, "mid", (t) => (t.slot === "mid" ? new Error("AI provider ตอบว่าง") : okR));
+      chk("LAI-2.6i", "ระดับกลางตอบว่าง = ยกไปใหญ่ได้", J(pe.path) === J(["claude-haiku-4-5", "claude-sonnet-5"]) && pe.rep?.served?.slot === "large", pe.path);
+      chk("LAI-2.6a", "ปกติ=กลาง · กลางถูกปัดเฉพาะรุ่น (429)=ใหญ่ · ผู้ให้บริการล่ม (500)=หยุดเลย ไม่ยก · ใหญ่ล่ม=หยุด ไม่ถอยไปกลาง", J(p1.path) === J(["claude-haiku-4-5"]) && J(p2.path) === J(["claude-haiku-4-5", "claude-sonnet-5"]) && p2.rep?.served?.slot === "large" && p2.rep?.served?.tier === "mid" && p2.rep?.served?.failed?.length === 1 && J(p3.path) === J(["claude-haiku-4-5"]) && J(p4.path) === J(["claude-sonnet-5"]), [p1.path, p2.path, p3.path, p4.path, p2.rep]);
       chk("LAI-2.6b", "ล่มหมด = LekhaAiUnavailableError ข้อความไทยสุภาพ ไม่มีเนื้อ error ดิบ", [p3, p4].every((p) => p.err?.name === "LekhaAiUnavailableError" && /[ก-๙]/.test(p.err.message) && !/50\d|provider|abort/i.test(p.err.message)), [p3.err?.message, p4.err?.message]);
       const p7 = await run(E, "mid", () => http(400));
       const p7b = await run(E, "mid", () => new Error("AI ปฏิเสธคำขอนี้ (นโยบายความปลอดภัยของผู้ให้บริการ)"));
@@ -228,19 +230,19 @@ try {
       const p10 = await run({ SHARK_AI_KEY: "k" }, "mid", () => okR);
       const p10a = await run({ SHARK_AI_KEY: "k", AI_PROVIDER: "openrouter" }, "large", () => okR);
       const p10b = await run({ ...FAKE_ENV, LEKHA_AI_MODEL_LARGE: "openai/gpt-x" }, "large", () => okR);
-      chk("LAI-2.6e", "มีแต่คีย์ OpenRouter / ตั้งรุ่นของเจ้าอื่น = no_provider (ไม่ส่งข้อมูลร้านไปผู้รับที่ไม่อยู่ในความยินยอม)", [p10, p10a, p10b].every((p) => p.m.reason === "no_provider" && p.calls.length === 0), [p10.m, p10a.m, p10b.m]);
+      chk("LAI-2.6e", "มีแต่คีย์ OpenRouter = no_provider · ตั้งรุ่นของเจ้าอื่น = bad_model (ไม่ส่งข้อมูลร้านไปผู้รับที่ไม่อยู่ในความยินยอม)", [p10, p10a].every((p) => p.m.reason === "no_provider" && p.calls.length === 0) && p10b.m.reason === "bad_model" && p10b.calls.length === 0, [p10.m, p10a.m, p10b.m]);
       // ผู้ให้บริการจริงของโค้ดเดิม + เครือข่ายปลอม — คีย์ OpenRouter มีอยู่ครบ
       await withEnv({ ...E, SHARK_AI_KEY: "SECRET-OR", SHARK_ANTHROPIC_KEY: "SECRET-AN" }, async () => {
         net.calls.length = 0;
-        net.on = (_u, body) => (body.model === "claude-qc-mid" ? new Response("down SECRET-ECHO", { status: 503 }) : Response.json({ model: "claude-qc-large", content: [{ type: "text", text: "จากระดับใหญ่" }], usage: { input_tokens: 3, output_tokens: 2 } }));
+        net.on = (_u, body) => (body.model === "claude-haiku-4-5" ? new Response("down SECRET-ECHO", { status: 429 }) : Response.json({ model: "claude-sonnet-5", content: [{ type: "text", text: "จากระดับใหญ่" }], usage: { input_tokens: 3, output_tokens: 2 } }));
         const m = await mkGate({ stateSource: only(A) })({ tenantId: A, tier: "mid" });
         const dump = JSON.stringify(m) + String(m.model) + JSON.stringify(Object.entries(m.model ?? {}));
         const rep = await m.model.chat(MSG);
-        chk("LAI-2.6f", "ใช้คลาสผู้ให้บริการเดิม: กลางล่ม → ใหญ่ตอบ (เครือข่ายปลอม 2 ครั้ง)", rep.text === "จากระดับใหญ่" && rep.tokensIn === 3 && J(net.calls.map((c) => c.model)) === J(["claude-qc-mid", "claude-qc-large"]), [rep, net.calls]);
+        chk("LAI-2.6f", "ใช้คลาสผู้ให้บริการเดิม: กลางถูกปัด → ใหญ่ตอบ (เครือข่ายปลอม 2 ครั้ง)", rep.text === "จากระดับใหญ่" && rep.tokensIn === 3 && J(net.calls.map((c) => c.model)) === J(["claude-haiku-4-5", "claude-sonnet-5"]), [rep, net.calls]);
         net.on = () => new Response("down SECRET-ECHO", { status: 529 });
         const e = await errOf(() => m.model.chat(MSG));
         const hosts = [...new Set(net.calls.map((c) => new URL(c.url).hostname))];
-        chk("LAI-2.6g", "🔴 Anthropic ล่มทั้งสองระดับ = ข้อผิดพลาดแบบปิด ไม่ตกไป OpenRouter แม้มีคีย์", e?.name === "LekhaAiUnavailableError" && net.calls.length === 4 && J(hosts) === J(["api.anthropic.com"]), [e?.name, hosts, net.calls.length]);
+        chk("LAI-2.6g", "🔴 Anthropic ล่ม = ข้อผิดพลาดแบบปิด ไม่ตกไป OpenRouter แม้มีคีย์", e?.name === "LekhaAiUnavailableError" && net.calls.length === 3 && J(hosts) === J(["api.anthropic.com"]), [e?.name, hosts, net.calls.length]);
         await new Promise((r) => setTimeout(r, 800)); // การจดไม่ถูกรอ
         const ev = await prisma.opsEvent.findMany({ where: { tenantId: A, source: "lekha-ai" } });
         chk("LAI-2.6h", "คีย์ไม่หลุดในวัตถุที่คืน/ข้อผิดพลาด และบันทึกเหตุการณ์ไม่มีเนื้อ error ของผู้ให้บริการ", !(dump + String(e?.message) + JSON.stringify(e)).includes("SECRET") && ev.length > 0 && !JSON.stringify(ev).includes("SECRET"), [dump, ev]);
@@ -319,7 +321,7 @@ try {
     chk("LAI-2.7c", `จุดเรียก resolveProvider() เดิม ${legacy.length} จุด — สวิตช์เดิมปิด = null ทุกระดับ แม้มีคีย์และโหมดจำลอง`, legacy.length >= 30 && nulls, legacy);
     console.log("  รายชื่อจุดเรียกเดิม:"); for (const l of legacy) console.log(`    ${l}`);
   });
-  chk("LAI-2.8", "ไม่มีการเรียกเครือข่ายนอกจากตัวปลอมที่ตั้งใจ (4 ครั้งใน LAI-2.6f–g)", net.calls.length === (gate ? 4 : 0), net.calls);
+  chk("LAI-2.8", "ไม่มีการเรียกเครือข่ายนอกจากตัวปลอมที่ตั้งใจ (3 ครั้งใน LAI-2.6f–g)", net.calls.length === (gate ? 3 : 0), net.calls);
 } finally {
   await prisma.opsEvent.deleteMany({ where: { tenantId: { in: ids } } }).catch(() => {});
   await prisma.tenant.deleteMany({ where: { id: { in: ids } } }).catch((e: unknown) => console.log("  ⚠️ cleanup", String(e).slice(0, 200)));

@@ -71,7 +71,7 @@ try {
   await group("LAI-1.3", "อ่านไม่ได้ = ปิด", async () => {
     reset();
     sql.fail = true;
-    let r: Any; try { r = [await state.lekhaAiStateOf(on), await shops.lekhaAiEnabledFor(on), (await shops.lekhaAiTenants([on])).size, (await gate.lekhaModelFor({ tenantId: on, tier: "mid" })).ok]; } finally { sql.fail = false; }
+    let r: Any; try { r = [await state.lekhaAiStateOf(on), await shops.lekhaAiEnabledFor(on), (await shops.lekhaAiTenants([on])).size, (await gate.lekhaModelFor({ tenantId: on, tier: "mid", taskId: "qc-task" })).ok]; } finally { sql.fail = false; }
     chk("LAI-1.3a", "ตารางอ่านไม่ได้: ทุกทางตอบปิด ไม่โยน", J(r) === J([{ on: false, reason: "state_unreadable" }, false, 0, false]), r);
     await new Promise((x) => setTimeout(x, 500));
     chk("LAI-1.3b", "มีบันทึกเหตุการณ์", (await prisma.opsEvent.count({ where: { source: "lekha-ai", createdAt: { gte: now } } })) >= 1);
@@ -80,10 +80,10 @@ try {
   await group("LAI-1.7", "แคชใช้กับการแสดงปุ่มเท่านั้น", async () => {
     reset();
     const before = (await shops.lekhaAiTenants([on])).has(on);
-    const g = await gate.lekhaModelFor({ tenantId: on, tier: "mid" });
+    const g = await gate.lekhaModelFor({ tenantId: on, tier: "mid", taskId: "qc-task" });
     await put(on, { a: 1, o: 1, p: 1 });
     const c0 = net.length;
-    const [cached, live, st, g2] = [(await shops.lekhaAiTenants([on])).has(on), await shops.lekhaAiEnabledFor(on), await state.lekhaAiStateOf(on), await gate.lekhaModelFor({ tenantId: on, tier: "mid" })];
+    const [cached, live, st, g2] = [(await shops.lekhaAiTenants([on])).has(on), await shops.lekhaAiEnabledFor(on), await state.lekhaAiStateOf(on), await gate.lekhaModelFor({ tenantId: on, tier: "mid", taskId: "qc-task" })];
     const e = await g.model.chat([{ role: "user", content: "x" }]).then(() => null, (x: Any) => x);
     chk("LAI-1.7a", "🔴 พักร้านระหว่างที่ปุ่มยังอยู่ในแคช: ตัวถามสด ประตูโมเดล และโมเดลที่ถืออยู่ ปิดทันที", before && cached === true && live === false && st.reason === "paused" && g2.ok === false && e?.name === "LekhaAiOffError" && net.length === c0, [before, cached, live, st, g2, e?.name]);
     const src = (f: string) => readFileSync(join(ROOT, "src/lib/ai/lekha", f), "utf8");
@@ -93,7 +93,7 @@ try {
   });
   await group("LAI-1.4", "ต่อกับประตูโมเดลจริง", async () => {
     const seq = [on, off, on, allowed, paused, on, sus, openOnly];
-    const r = await Promise.all(seq.map((t) => gate.lekhaModelFor({ tenantId: t, tier: "mid" })));
+    const r = await Promise.all(seq.map((t) => gate.lekhaModelFor({ tenantId: t, tier: "mid", taskId: "qc-task" })));
     chk("LAI-1.4a", "ประตูจริง (ไม่เสียบอะไร) สลับร้านพร้อมกัน: ได้เฉพาะร้านที่เปิด", r.every((x: Any, i: number) => x.ok === (seq[i] === on)), r.map((x: Any) => x.ok));
     const mt = await (prisma as Any).lekhaAiTask.create({ data: { tenantId: on, userId: `${TAG}-u`, commandText: "x" } });
     const m = (await gate.lekhaModelFor({ tenantId: on, tier: "mid", taskId: mt.id })).model;
