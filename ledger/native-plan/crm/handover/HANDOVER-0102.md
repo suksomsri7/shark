@@ -9,12 +9,12 @@ main = `6342613af` (production) · งาน CRM ที่ขึ้นแล้�
 
 ## 1. อ่านตามลำดับนี้
 1. ใบนี้
-2. `/root/projects/shark-native-plan/ledger/native-plan/handover-0102/00-COMMON.md` (กติการ่วมของทุกห้อง ถ้ามี · ถ้ายังไม่มีใช้ `handover-1228/00-COMMON.md`)
+2. `/root/projects/shark-native-plan/ledger/native-plan/handover-0102/00-COMMON.md` (กติการ่วมของทุกห้อง)
 3. `/root/projects/shark-native-plan/ledger/native-plan/KICKOFF-crm.md` + `CONTRACT` ที่ใบนั้นชี้ (ข้อห้ามทั้งหมดของโครงการ)
 4. `/root/projects/shark-native-crm/ledger/native-plan/crm/STATUS.md` (บนสุด = ล่าสุด · 3 รายการบนสุดคือสภาพปัจจุบัน)
 5. กล่องจดหมาย `/root/projects/shark-native-plan/ledger/native-plan/MAILBOX-crm.md`
 6. ใบงาน/ผลตรวจใน `/root/projects/shark-native-crm/ledger/native-plan/crm/briefs/` (ชื่อไฟล์อยู่ในตารางหัวข้อ 3) — ผลตรวจของสาขาที่ยังไม่รวมอยู่**บนสาขานั้นเอง** ไม่ได้อยู่บน `session/native-crm`
-7. ความจำ: `/root/.claude-b/projects/-root/memory/project_lekha_native_crm_session.md` (สองบัญชีใช้ความจำร่วม — Native Head ตรวจ symlink แล้ว)
+7. ความจำ: `/root/.claude/projects/-root/memory/project_lekha_native_crm_session.md` (พาธหลัก · `/root/.claude-b/…` เป็น symlink ไปที่เดียวกัน) (สองบัญชีใช้ความจำร่วม — Native Head ตรวจ symlink แล้ว)
 
 ### เขตไฟล์ของห้อง
 แก้ได้: `src/lib/modules/crm/**` · `apps/mobile/src/features/crm/**` · `scripts/qc-crm-*.mts` · `docs/api/CRM-API.md` · `ledger/native-plan/crm/**`
@@ -130,10 +130,10 @@ for d in shark-native-crm shark-native-crm-c2 shark-native-crm-c3 shark-native-c
 - รัน `TZ=Asia/Bangkok date` ก่อนลงเวลาเสมอ (วันที่ของระบบคลาดได้)
 - ชนิดยืนยันสองชั้นใหม่ต้องลง `src/lib/ai/kind-tables.ts` (ของฐาน) · ทาง mcp-auto ไม่มี `apiRole` — op ขอลบ/ยกเลิกต้องกัน `isAgentActor` เอง
 - ฉากจอแอป: `export-web.sh` → คัดลอก `apps/mobile/dist` → `studio-run.sh --vps --wait 3000 exec -- env QC_DIST=… SCENES=<c13|c6> node ledger/native-plan/crm/tools/shoot-crm-c5.mjs` (ไม่ใช้ฐาน QC) · `require('playwright')` ใช้ไม่ได้ในเครื่อง ใช้ puppeteer-core จาก `/root/dive3d/node_modules` · ตัวตรวจฉากอ่าน innerText ไม่จับข้อความถูกตัด "…" (เพิ่มตัวตรวจแล้วใน c13-flows)
-- badgeStore: ดูใบ `handover-1228/06-CRM.md` (กับดักเดิมยังมีผล)
+- badgeStore (เหตุ 1–2 ม.ค.): ดู `handover-0102/00-COMMON.md` หัวข้อ "กับดักที่เจอ 1–2 ม.ค." — ตัวโหลดข้อสอบ `scripts/mobile-module.mts` · แก้แล้วในชุด ข (`a2d7cafef`) · ด่านงานแอปต้องรวม `qc-confirm-kind` + `qc-mobile-inbox-mcp`
 - ห้องนี้ส่งไฟล์ตรงถึงเจ้าของไม่ได้ — commit ภาพแล้วส่งลิงก์ `https://github.com/suksomsri7/shark/blob/<สาขา>/…`
 
-**ข้ามบัญชี:** รหัสห้องเดิมบัญชี B (Native Head `session_01VqyinjJ9pZ7iQJYpNhgd8B` · ฐาน `session_01VqyinksCCWCxije3jpZisf` · สมาชิก `session_01VqyinmvjJVbP6vxd7uh43p`) **ใช้ส่งข้อความจากบัญชี A ไม่ได้** ห้องใหม่ต้องหารหัสกันใหม่ · กล่องจดหมาย `MAILBOX-crm.md` + STATUS บนสาขายังใช้ได้ · เครื่องมือที่ห้องนี้ใช้ซึ่งผูกกับบัญชี: เครื่องมือส่งข้อความข้ามห้อง (claude-code-remote) และชนิดตัวแทน `native-opus56` (Native Head แจ้งว่ามีทั้งสองบัญชี) · ห้องนี้ไม่ได้ใช้คีย์/โทเคนใดโดยตรง · ความจำอยู่ที่ `/root/.claude-b/projects/-root/memory/`
+**ข้ามบัญชี:** รหัสห้องเดิมบัญชี B (Native Head `session_01VqyinjJ9pZ7iQJYpNhgd8B` · ฐาน `session_01VqyinksCCWCxije3jpZisf` · สมาชิก `session_01VqyinmvjJVbP6vxd7uh43p`) **ใช้ส่งข้อความจากบัญชี A ไม่ได้** ห้องใหม่ต้องหารหัสกันใหม่ · กล่องจดหมาย `MAILBOX-crm.md` + STATUS บนสาขายังใช้ได้ · เครื่องมือที่ห้องนี้ใช้ซึ่งผูกกับบัญชี: เครื่องมือส่งข้อความข้ามห้อง (claude-code-remote) และชนิดตัวแทน `native-opus56` (Native Head แจ้งว่ามีทั้งสองบัญชี) · ห้องนี้ไม่ได้ใช้คีย์/โทเคนใดโดยตรง · ความจำอยู่ที่ `/root/.claude/projects/-root/memory/`
 
 ## 8. ของบนเครื่อง
 - worktree: ตารางหัวข้อ 2 (5 ทรีของห้อง ใช้อยู่ทั้งหมด · ไม่มีอะไรให้ลบตอนนี้)
