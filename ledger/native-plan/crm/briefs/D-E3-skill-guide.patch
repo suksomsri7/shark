@@ -1,0 +1,61 @@
+diff --git a/ledger/native-plan/crm/skill/shark-crm-api/README.md b/ledger/native-plan/crm/skill/shark-crm-api/README.md
+--- a/ledger/native-plan/crm/skill/shark-crm-api/README.md
++++ b/ledger/native-plan/crm/skill/shark-crm-api/README.md
+@@ -7,5 +7,6 @@
+ 1. คัดลอก `SKILL.md` ไปที่ `.claude/skills/shark-crm-api/SKILL.md`
+ 2. รัน `pnpm exec tsx scripts/gen-crm-api-docs.mts` — สร้าง `.claude/skills/shark-crm-api/references/endpoints.md` ให้ตรงทะเบียน (เขียนทับ `docs/api/CRM-API.md` ด้วย ปกติต้องไม่มี diff)
+ 
++- เครื่องมือลบข้อมูลส่วนบุคคล 3 ตัว (ใบ ง-E3) เขียนไว้แล้วแต่กำกับว่ายังไม่เปิด — เมื่อฐานรับ `briefs/D-E3-mcp-tools.patch` แล้ว (98 → 101 เครื่องมือ) ให้ถอดหมายเหตุ "NOT SWITCHED ON YET" ใส่ `crm_request_data_deletion` ในรายชื่อยืนยันสองชั้น และแก้กฎข้อ 3 ที่ว่าคำสั่ง danger ไม่มีเครื่องมือ AI
+ - `references/endpoints.md` สร้างด้วยสคริปต์เท่านั้น ไม่แก้มือ จึงไม่เก็บสำเนาไว้ที่นี่
+ - เพิ่มเครื่องมือ CRM ใหม่ = เพิ่มหนึ่งบรรทัดในหมวด "AI tools" ของ `SKILL.md` แล้วติดตั้งใหม่ · ข้อสอบ C3.8-S7.1 จับชื่อที่ขาด
+diff --git a/ledger/native-plan/crm/skill/shark-crm-api/SKILL.md b/ledger/native-plan/crm/skill/shark-crm-api/SKILL.md
+--- a/ledger/native-plan/crm/skill/shark-crm-api/SKILL.md
++++ b/ledger/native-plan/crm/skill/shark-crm-api/SKILL.md
+@@ -85,7 +85,8 @@
+ 3. **Danger operations** (archive, merge, delete, restore, reopen, export,
+    reject, revoke, bulk) need `confirm: true` (a real boolean) and a `reason`
+    of at least 5 characters in the body. They are REST only, none is an AI
+-   tool. Ask the user before calling one and put their reason in.
++   tool. Ask the user before calling one and put their reason in. Asking for
++   personal data to be erased is a danger operation no API key may run: rule 17.
+ 4. **404 means "not visible to this key"** - another shop, another CRM system,
+    another team or outside the key filter. Do not retry with other ids.
+ 5. **Do not overwrite someone else's change.** Send back what you last read as
+@@ -143,6 +144,15 @@
+     answer 429 `rate_limited`. Wait the seconds in `Retry-After`; do not loop.
+     MCP and `/ai/tools`: 60 requests a minute per key or connection.
+ 16. Webhook payloads carry ids only. Read the record through this API.
++17. **Erasing a contact's personal data is for people only.** Asking
++    (`POST /contacts/{id}/privacy/erase-request`) and cancelling
++    (`.../privacy/erase-cancel`) answer 403 `forbidden` to every API key, admin
++    included: a person does it in the Lekha app. Nothing is erased at once: the
++    shop can cancel for 7 days, then the data is gone for good. It covers this
++    CRM system; but when the linked member is erased too (`memberWillErase`),
++    that member's contacts in every CRM system of the shop go at the same time.
++    A key with `crm.contact.delete` may read who is waiting:
++    `GET /contacts/privacy/erase-requests`.
+ 
+ ## Common tasks (REST)
+ 
+@@ -153,6 +163,7 @@
+ | New lead / correct one | `POST /contacts` · `PATCH /contacts/{id}` · `PUT /contacts/{id}/lead-status` |
+ | Consent and opt-out | `PUT /contacts/{id}/consents` · `/opt-out` · `/tracking-opt-out` |
+ | Find duplicates, then merge | `GET /contacts/duplicates` · `POST /contacts/{id}/merge` (danger) |
++| Contacts waiting for their data to be erased | `GET /contacts/privacy/erase-requests` (read only for keys, see rule 17) |
+ | New deal / move it | `POST /deals` · `PUT /deals/{id}/stage` |
+ | Quotation / invoice of a deal | `POST /deals/{id}/quotation` · `POST /deals/{id}/invoice` |
+ | Log an activity / a call | `POST /activities` · `POST /activities/calls` |
+@@ -239,6 +250,13 @@
+ - `crm_set_contact_opt_out` **W** - refuses (or accepts again) ALL marketing, every channel at once; for one channel use `crm_set_contact_consent`
+ - `crm_set_tracking_opt_out` **W** - refuses open, click and web tracking; e-mail itself stays allowed
+ 
++Erasing personal data - NOT SWITCHED ON YET. These three are not in the tool list
++until the shop's server offers them; if they are missing, tell the user to do it in
++the Lekha app. They follow rule 17, and are all tier 4 except the list (1)
++- `crm_request_data_deletion` **W2 A** - ask for one contact's personal data to be erased; only when the customer asked for it; the 7 days start when the person confirms
++- `crm_cancel_data_deletion` **W A** - cancel an open request and keep the data
++- `crm_data_deletion_requests` **A** - who is waiting, until when it can be cancelled, which ones failed
++
+ Companies
+ - `crm_company_360` - one company: people, deals, documents, timeline (custom field values are not in the answer)
+ - `crm_create_company` **W** - new company; see `force` in rule 10
