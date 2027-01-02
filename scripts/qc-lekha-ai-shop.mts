@@ -95,7 +95,8 @@ try {
     const seq = [on, off, on, allowed, paused, on, sus, openOnly];
     const r = await Promise.all(seq.map((t) => gate.lekhaModelFor({ tenantId: t, tier: "mid" })));
     chk("LAI-1.4a", "ประตูจริง (ไม่เสียบอะไร) สลับร้านพร้อมกัน: ได้เฉพาะร้านที่เปิด", r.every((x: Any, i: number) => x.ok === (seq[i] === on)), r.map((x: Any) => x.ok));
-    const m = r[0].model;
+    const mt = await (prisma as Any).lekhaAiTask.create({ data: { tenantId: on, userId: `${TAG}-u`, commandText: "x" } });
+    const m = (await gate.lekhaModelFor({ tenantId: on, tier: "mid", taskId: mt.id })).model;
     const c0 = net.length; const ok = await m.chat([{ role: "user", content: "x" }]);
     await put(on, { a: 1, o: 1, p: 1 });
     const e = await m.chat([{ role: "user", content: "x" }]).then(() => null, (x: Any) => x);
@@ -158,6 +159,7 @@ try {
   });
 } finally {
   await prisma.$executeRaw`DELETE FROM "LekhaAiShop" WHERE "tenantId" = ANY(${ids}::text[])`.catch(() => {});
+  await (prisma as Any).lekhaAiTask.deleteMany({ where: { tenantId: { in: ids } } }).catch(() => {});
   await prisma.auditLog.deleteMany({ where: { tenantId: { in: ids } } }).catch(() => {});
   await prisma.opsEvent.deleteMany({ where: { tenantId: { in: ids } } }).catch(() => {});
   await prisma.tenant.deleteMany({ where: { id: { in: ids } } }).catch((e: unknown) => console.log("  ⚠️ cleanup", String(e).slice(0, 200)));

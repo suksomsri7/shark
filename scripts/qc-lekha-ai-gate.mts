@@ -65,6 +65,9 @@ const fakeMaker = (behave: (t: Any) => Any = () => ({ text: "ตอบ", tokensI
 };
 const FAKE_ENV = { SHARK_AI_KEY: "qc-fake-or", SHARK_ANTHROPIC_KEY: "qc-fake-an" };
 const MSG = [{ role: "user", content: "สวัสดี" }];
+/** ชุดนี้สอบสถานะร้าน/ระดับโมเดล ไม่ใช่เพดาน ⇒ เสียบเพดานที่ให้เสมอ (เพดานจริง: qc-lekha-ai-cost) */
+const freeBudget = { reserve: async (r: Any) => ({ id: "x", ...r }), settle: async () => {}, release: async () => {} };
+const mkGate = (d: Any) => gate.createLekhaModelGate({ budget: freeBudget, ...d });
 const errOf = async (f: () => Promise<unknown>): Promise<Any> => { try { await f(); return null; } catch (e) { return e; } };
 
 try {
@@ -80,7 +83,7 @@ try {
         const r2 = await gate.lekhaModelFor({ tenantId: B, tier: "large" });
         chk("LAI-2.1a", "ตัวจริง: ทุกร้านปิดเป็นค่าเริ่มต้น แม้มีคีย์และ SHARK_AI_MOCK=1", st.on === false && r1.ok === false && r2.ok === false && !("model" in r1), [st, r1, r2]);
         const f = fakeMaker();
-        const g = gate.createLekhaModelGate({ stateSource: only(A), makeProvider: f.makeProvider });
+        const g = mkGate({ stateSource: only(A), makeProvider: f.makeProvider });
         const ok = await g({ tenantId: A, tier: "mid" });
         const rep = ok.ok ? await ok.model.chat(MSG) : null;
         chk("LAI-2.1b", "ตัวคุมบวก: ร้านที่สถานะ (เสียบ) เปิด = ได้โมเดลและตอบได้ คำตอบผูกร้าน A", ok.ok === true && rep?.text === "ตอบ" && rep?.served?.tenantId === A && f.calls.length === 1, [ok, rep]);
@@ -94,7 +97,7 @@ try {
         const f = fakeMaker();
         // หน่วงไม่เท่ากันเพื่อสลับลำดับจบ
         const src = async (t: string): Promise<St> => { await new Promise((r) => setTimeout(r, t === A ? 15 : 3)); return t === A ? ON : OFF; };
-        const g = gate.createLekhaModelGate({ stateSource: src, makeProvider: f.makeProvider });
+        const g = mkGate({ stateSource: src, makeProvider: f.makeProvider });
         const seq = [A, B, A, B, B, A, B, A, B, B];
         const par = await Promise.all(seq.map((t) => g({ tenantId: t, tier: "mid" })));
         chk("LAI-2.2a", "เรียกพร้อมกัน 10 คำขอสลับร้าน: A ได้ทุกครั้ง B ไม่ได้สักครั้ง", par.every((r: Any, i: number) => r.ok === (seq[i] === A)), par.map((r: Any) => r.ok));
@@ -104,7 +107,7 @@ try {
         // ปิดกลางทาง
         let open = true;
         const f2 = fakeMaker();
-        const g2 = gate.createLekhaModelGate({ stateSource: async () => (open ? ON : { on: false, reason: "paused" }), makeProvider: f2.makeProvider });
+        const g2 = mkGate({ stateSource: async () => (open ? ON : { on: false, reason: "paused" }), makeProvider: f2.makeProvider });
         const m = await g2({ tenantId: A, tier: "mid" });
         await m.model.chat(MSG);
         open = false;
@@ -113,7 +116,7 @@ try {
         // ปิดระหว่างสลับระดับ
         open = true;
         const f3 = fakeMaker(() => { open = false; return new provider.AiProviderHttpError(503, "ล่ม"); });
-        const m3 = await gate.createLekhaModelGate({ stateSource: async () => (open ? ON : OFF), makeProvider: f3.makeProvider })({ tenantId: A, tier: "mid" });
+        const m3 = await mkGate({ stateSource: async () => (open ? ON : OFF), makeProvider: f3.makeProvider })({ tenantId: A, tier: "mid" });
         const e3 = await errOf(() => m3.model.chat(MSG));
         chk("LAI-2.2d", "ร้านปิดระหว่างสลับระดับ: ไม่ยิงตัวถัดไป", e3?.name === "LekhaAiOffError" && f3.calls.length === 1, [e3?.name, f3.calls.length]);
       });
@@ -123,7 +126,7 @@ try {
       await withEnv(FAKE_ENV, async () => {
         const f = fakeMaker();
         let asked = 0;
-        const g = gate.createLekhaModelGate({ stateSource: async () => { asked++; return ON; }, makeProvider: f.makeProvider });
+        const g = mkGate({ stateSource: async () => { asked++; return ON; }, makeProvider: f.makeProvider });
         const bad: Any[] = [undefined, null, "", "   ", ` ${A}`, 0, 1, true, {}, { not: "" }, [A], "x".repeat(200), `${A}\n`];
         const out = await Promise.all(bad.map((v) => g({ tenantId: v, tier: "mid" })));
         chk("LAI-2.3a", "ค่าร้านใช้ไม่ได้ทุกแบบ = bad_tenant โดยไม่ถามสถานะ", out.every((r: Any) => r.ok === false && r.reason === "bad_tenant") && asked === 0, out);
@@ -148,20 +151,20 @@ try {
           ["undefined", async () => undefined], ["null", async () => null], ["true เปล่า", async () => true], ["on เป็นข้อความ", async () => ({ on: "true" })], ["on=1", async () => ({ on: 1 })], ["{}", async () => ({})],
         ];
         const res: Any[] = [];
-        for (const [n, s] of srcs) res.push([n, await gate.createLekhaModelGate({ stateSource: s, makeProvider: f.makeProvider })({ tenantId: A, tier: "mid" })]);
+        for (const [n, s] of srcs) res.push([n, await mkGate({ stateSource: s, makeProvider: f.makeProvider })({ tenantId: A, tier: "mid" })]);
         chk("LAI-2.4a", "สถานะโยน/รูปเพี้ยนทุกแบบ = state_unreadable", res.every(([, r]) => r.ok === false && r.reason === "state_unreadable"), res);
-        const hang = await gate.createLekhaModelGate({ stateSource: () => new Promise(() => {}), stateTimeoutMs: 50, makeProvider: f.makeProvider })({ tenantId: A, tier: "mid" });
+        const hang = await mkGate({ stateSource: () => new Promise(() => {}), stateTimeoutMs: 50, makeProvider: f.makeProvider })({ tenantId: A, tier: "mid" });
         chk("LAI-2.4b", "ตัวถามสถานะค้าง = ปิดภายในเวลาที่กำหนด", hang.ok === false && hang.reason === "state_unreadable", hang);
         fault.hang = /"OpsEvent"|"LekhaAiShop"/;
         const t0 = Date.now();
         const race = <T,>(p: Promise<T>) => Promise.race([p, new Promise<"ค้าง">((r) => setTimeout(() => r("ค้าง"), 4_000))]);
-        const h1: Any = await race(gate.createLekhaModelGate({ stateSource: () => new Promise(() => {}), stateTimeoutMs: 50, makeProvider: f.makeProvider })({ tenantId: A, tier: "mid" }));
+        const h1: Any = await race(mkGate({ stateSource: () => new Promise(() => {}), stateTimeoutMs: 50, makeProvider: f.makeProvider })({ tenantId: A, tier: "mid" }));
         const h2: Any = await race(state.readLekhaAiState(state.defaultStateSource, A, 50));
         const ms = Date.now() - t0;
         releaseHung();
         chk("LAI-2.4d", "🔴 ฐานค้างทั้งตัวอ่านและตัวจดเหตุการณ์ = ยังตอบปิดภายในเวลา", h1?.reason === "state_unreadable" && h2?.reason === "state_unreadable" && ms < 1_500, [h1, h2, ms]);
         const n0 = await prisma.opsEvent.count({ where: { tenantId: B, source: "lekha-ai" } });
-        await gate.createLekhaModelGate({ stateSource: async () => { throw new Error("x"); }, makeProvider: f.makeProvider })({ tenantId: B, tier: "mid" });
+        await mkGate({ stateSource: async () => { throw new Error("x"); }, makeProvider: f.makeProvider })({ tenantId: B, tier: "mid" });
         chk("LAI-2.4e", "ฐานปกติ: จดเหตุการณ์เสร็จก่อนตอบ (บน Vercel งานที่ลอยไว้หลังตอบอาจหาย)", (await prisma.opsEvent.count({ where: { tenantId: B, source: "lekha-ai" } })) === n0 + 1);
         chk("LAI-2.4c", "ไม่มีการเรียกโมเดล", f.calls.length === 0);
       });
@@ -169,7 +172,7 @@ try {
 
     await group("LAI-2.5", "ไม่ขึ้นต่อกันกับ LEKHA_OWN_AI", async () => {
       const f = fakeMaker();
-      const g = gate.createLekhaModelGate({ stateSource: only(A), makeProvider: f.makeProvider });
+      const g = mkGate({ stateSource: only(A), makeProvider: f.makeProvider });
       const seen: Any[] = [];
       for (const v of [undefined, "", "0", "1", "true"]) await withEnv({ ...FAKE_ENV, LEKHA_OWN_AI: v }, async () => {
         const [a, b, real] = [await g({ tenantId: A, tier: "mid" }), await g({ tenantId: B, tier: "mid" }), await gate.lekhaModelFor({ tenantId: A, tier: "mid" })];
@@ -203,7 +206,7 @@ try {
       const E = { ...FAKE_ENV, LEKHA_AI_MODEL_MID: "claude-qc-mid", LEKHA_AI_MODEL_LARGE: "claude-qc-large" };
       const run = async (env: Record<string, string>, tier: string, behave: (t: Any) => Any) => withEnv(env, async () => {
         const f = fakeMaker(behave);
-        const m = await gate.createLekhaModelGate({ stateSource: only(A), makeProvider: f.makeProvider })({ tenantId: A, tier });
+        const m = await mkGate({ stateSource: only(A), makeProvider: f.makeProvider })({ tenantId: A, tier });
         if (!m.ok) return { m, path: [] as string[], calls: f.calls, rep: null as Any, err: null as Any };
         let rep: Any = null; const err = await errOf(async () => { rep = await m.model.chat(MSG); });
         return { m, path: f.calls.map((c) => c.model as string), calls: f.calls, rep, err };
@@ -230,7 +233,7 @@ try {
       await withEnv({ ...E, SHARK_AI_KEY: "SECRET-OR", SHARK_ANTHROPIC_KEY: "SECRET-AN" }, async () => {
         net.calls.length = 0;
         net.on = (_u, body) => (body.model === "claude-qc-mid" ? new Response("down SECRET-ECHO", { status: 503 }) : Response.json({ model: "claude-qc-large", content: [{ type: "text", text: "จากระดับใหญ่" }], usage: { input_tokens: 3, output_tokens: 2 } }));
-        const m = await gate.createLekhaModelGate({ stateSource: only(A) })({ tenantId: A, tier: "mid" });
+        const m = await mkGate({ stateSource: only(A) })({ tenantId: A, tier: "mid" });
         const dump = JSON.stringify(m) + String(m.model) + JSON.stringify(Object.entries(m.model ?? {}));
         const rep = await m.model.chat(MSG);
         chk("LAI-2.6f", "ใช้คลาสผู้ให้บริการเดิม: กลางล่ม → ใหญ่ตอบ (เครือข่ายปลอม 2 ครั้ง)", rep.text === "จากระดับใหญ่" && rep.tokensIn === 3 && J(net.calls.map((c) => c.model)) === J(["claude-qc-mid", "claude-qc-large"]), [rep, net.calls]);

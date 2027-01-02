@@ -111,15 +111,22 @@ export type TaskResult = {
   usage?: TaskUsage;
 };
 const n = (v: number | undefined) => Math.min(Math.max(0, Math.floor(v ?? 0) || 0), 2_000_000_000);
-const usageData = (u: TaskUsage | undefined) =>
-  u
-    ? { tier: code(u.tier, 10), model: code(u.model?.replace(/\//g, ":")), escalateReason: code(u.escalateReason), rounds: n(u.rounds), tokensIn: n(u.tokensIn), tokensOut: n(u.tokensOut), cacheRead: n(u.cacheRead), cacheWrite: n(u.cacheWrite), costMicroUsd: n(u.costMicroUsd) }
-    : {};
+type UsageNow = { tier: string | null; model: string | null; escalateReason: string | null; rounds: number; tokensIn: number; tokensOut: number; cacheRead: number; cacheWrite: number; costMicroUsd: number };
+/** ประตูโมเดลจดยอดจริงลงแถวเองแล้ว (cost.ts) ⇒ ยอดที่ผู้เรียกส่งมาทำให้ยอดนั้นลดไม่ได้ ไม่งั้นเพดานของร้านคลาย · ช่องที่ไม่ส่ง = คงเดิม */
+const usageData = (u: TaskUsage | undefined, now: UsageNow | undefined) => {
+  if (!u) return {};
+  const up = (k: "rounds" | "tokensIn" | "tokensOut" | "cacheRead" | "cacheWrite" | "costMicroUsd") => Math.max(now?.[k] ?? 0, n(u[k]));
+  return {
+    tier: code(u.tier, 10) ?? now?.tier ?? null,
+    model: code(u.model?.replace(/\//g, ":")) ?? now?.model ?? null,
+    escalateReason: code(u.escalateReason) ?? now?.escalateReason ?? null,
+    rounds: up("rounds"), tokensIn: up("tokensIn"), tokensOut: up("tokensOut"), cacheRead: up("cacheRead"), cacheWrite: up("cacheWrite"), costMicroUsd: up("costMicroUsd"),
+  };
+};
 
 /** บันทึกผล — false = งานถูกหยุด/จบไปแล้ว: ไม่เขียนผลทับ (ต้นทุนยังบันทึก เพราะจ่ายไปแล้ว) */
 export async function finishTask(actor: AiMemberActor, id: string, r: TaskResult): Promise<boolean> {
   if (!TASK_RESULTS.includes(r.kind)) throw new Error("แบบผลลัพธ์ไม่ถูกต้อง");
-  const usage = usageData(r.usage);
   // ข้อเสนอที่อ้างต้องเป็นของร้านนี้
   const ids = codes(r.proposalIds);
   const proposalIds = ids.length ? (await db(actor).aiProposal.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((p) => p.id) : [];
@@ -128,12 +135,13 @@ export async function finishTask(actor: AiMemberActor, id: string, r: TaskResult
   // โหลดตอนใช้: ทะเบียนเครื่องมือลากทุกโมดูล และไฟล์นี้ถูกโหลดในทางลบบัญชี · cron · กลางธุรกรรมลบผู้ติดต่อ (LAI-6.7j)
   const { toolModuleOf, UNMAPPED_TOOL_MODULE } = await import("../tool-access");
   const wrote = await prisma.$transaction(async (tx) => {
-    const [cur] = await tx.$queryRaw<{ systems: string[]; tools: string[]; money: boolean; proposalIds: string[] }[]>`SELECT "systems", "tools", "money", "proposalIds" FROM "LekhaAiTask" WHERE "id" = ${id} AND "tenantId" = ${actor.tenantId} AND "userId" = ${actor.userId} FOR UPDATE`;
+    const [cur] = await tx.$queryRaw<({ systems: string[]; tools: string[]; money: boolean; proposalIds: string[] } & UsageNow)[]>`SELECT "systems", "tools", "money", "proposalIds", "tier", "model", "escalateReason", "rounds", "tokensIn", "tokensOut", "cacheRead", "cacheWrite", "costMicroUsd" FROM "LekhaAiTask" WHERE "id" = ${id} AND "tenantId" = ${actor.tenantId} AND "userId" = ${actor.userId} FOR UPDATE`;
+    const usage = usageData(r.usage, cur);
     const modules = (cur?.tools ?? []).map(toolModuleOf).filter((m) => m !== null); // null = เครื่องมือกลาง ไม่แตะระบบใด
     const unknown = modules.includes(UNMAPPED_TOOL_MODULE);
     const all = [...new Set([...(cur?.systems ?? []), ...touched, ...modules.filter((m) => m !== UNMAPPED_TOOL_MODULE).map((m) => m.toUpperCase())])];
     const systems = codes(all);
-    return tx.lekhaAiTask.updateMany({
+    const done = await tx.lekhaAiTask.updateMany({
       where: { id, tenantId: actor.tenantId, userId: actor.userId, status: { in: LIVE }, wipedAt: null },
       data: {
         ...usage,
@@ -152,8 +160,9 @@ export async function finishTask(actor: AiMemberActor, id: string, r: TaskResult
         finishedAt: r.kind === "ASK" ? null : new Date(),
       },
     });
+    if (!done.count && r.usage) await tx.lekhaAiTask.updateMany({ where: { id, tenantId: actor.tenantId, userId: actor.userId }, data: usage });
+    return done;
   });
-  if (!wrote.count && r.usage) await db(actor).lekhaAiTask.updateMany({ where: { id, userId: actor.userId }, data: usage });
   return wrote.count > 0;
 }
 
