@@ -258,7 +258,7 @@ export async function requestContactErase(ctx: PrivacyCtx, actor: MemberActor, i
       },
     });
     const d = eraseDays(dueAt);
-    await notifyEraseInTx(tx, scope.tenantId, c.ownerUserId, "มีคำขอลบข้อมูลลูกค้า", `ผู้ติดต่อ 1 รายในระบบลูกค้าจะถูกลบข้อมูลส่วนบุคคลถาวรเช้ามืดวันที่ ${formatThaiDateFull(d.eraseOn)} — ยกเลิกคำขอได้ถึงสิ้นวันที่ ${formatThaiDateFull(d.cancelUntil)}`);
+    await notifyEraseInTx(tx, scope.tenantId, [c.ownerUserId], "มีคำขอลบข้อมูลลูกค้า", `ผู้ติดต่อ 1 รายในระบบลูกค้าจะถูกลบข้อมูลส่วนบุคคลถาวรเช้ามืดวันที่ ${formatThaiDateFull(d.eraseOn)} — ยกเลิกคำขอได้ถึงสิ้นวันที่ ${formatThaiDateFull(d.cancelUntil)}`);
     return { job, now, already: false };
   }, TX_OPTS);
   return { ...(await describe(scope, [r.job], r.now))[0]!, already: r.already };
@@ -288,7 +288,7 @@ export async function cancelContactErase(ctx: PrivacyCtx, actor: MemberActor, in
       data: { tenantId: scope.tenantId, actorType: "USER", actorId: userId, action: ERASE_CANCELLED_AUDIT_ACTION, targetType: "CrmContact", targetId: contactId, after: { requestId: job.id, systemId: scope.systemId, reason, wasStatus: job.status } },
     });
     const c = await tx.crmContact.findFirst({ where: { id: contactId, ...scope }, select: { ownerUserId: true } });
-    await notifyEraseInTx(tx, scope.tenantId, c?.ownerUserId ?? null, "ยกเลิกคำขอลบข้อมูลลูกค้าแล้ว", "คำขอลบข้อมูลส่วนบุคคลของผู้ติดต่อ 1 รายถูกยกเลิก ข้อมูลยังอยู่ครบ — ดูผู้ยกเลิกและเหตุผลได้ในประวัติการแก้ไข");
+    await notifyEraseInTx(tx, scope.tenantId, [c?.ownerUserId, job.createdById === userId ? null : job.createdById], "ยกเลิกคำขอลบข้อมูลลูกค้าแล้ว", `คำขอลบข้อมูลส่วนบุคคลของผู้ติดต่อ 1 รายถูกยกเลิก ข้อมูลยังอยู่ครบ — ดูผู้ยกเลิกและเหตุผลได้ในประวัติการแก้ไข${dtoOf(job, now).memberWillErase ? " · คำขอนี้รวมข้อมูลสมาชิกด้วย ถ้าขอใหม่ ระบบใช้สิทธิ์ของผู้ขอคนใหม่" : ""}`);
     return { requestId: job.id, contactId, cancelled: true as const };
   }, TX_OPTS);
 }
@@ -447,6 +447,7 @@ async function reportOverdue(now: Date, within: Prisma.Sql, reported: Set<string
      WHERE x."kind" = ${CONTACT_ERASE_KIND}
        AND (x."status" = 'FAILED' OR (x."status" IN ('QUEUED', 'RUNNING') AND (x."options"->>'dueAt') COLLATE "C" <= ${new Date(now.getTime() - ERASE_OVERDUE_MS).toISOString()})) ${within}
      ORDER BY x."id" LIMIT 500`;
+  const until = Date.now() + REPORT_WAIT_MS; // เพดานรวมทุกร้าน — อีเมลค้างหลายร้านต้องไม่กินเวลางานอายุเก็บที่ตามมา
   const byTenant = new Map<string, typeof rows>();
   for (const r of rows) {
     if (reported.has(r.id)) continue;
@@ -457,7 +458,7 @@ async function reportOverdue(now: Date, within: Prisma.Sql, reported: Set<string
     await waitAtMost(logOps("ERROR", "crm.privacy", `คำขอลบข้อมูลส่วนบุคคล ${mine.length} รายการลบไม่สำเร็จหรือเลยกำหนดเกิน 48 ชั่วโมง — ต้องให้ทีมงานตรวจ`, {
       tenantId,
       detail: JSON.stringify(mine.slice(0, 20).map((r) => ({ requestId: r.id, contactId: r.contactId, status: r.status }))),
-    }), REPORT_WAIT_MS);
+    }), Math.max(250, until - Date.now()));
   }
   return rows.length;
 }

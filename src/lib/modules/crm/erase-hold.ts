@@ -34,10 +34,11 @@ export async function holdContactInTx(tx: Tx, tenantId: string, contactId: strin
   await tx.$queryRaw`SELECT "id" FROM "CrmContact" WHERE "id" = ${contactId} AND "tenantId" = ${tenantId} FOR SHARE`;
 }
 
-/** แจ้งในแอปถึงเจ้าของร้านทุกคน (+ ผู้ดูแลผู้ติดต่อ) ใน tx เดียวกับเหตุการณ์ — 🔴 ห้ามมีชื่อ/เบอร์ลูกค้าในข้อความ (X8) */
-export async function notifyEraseInTx(tx: Tx, tenantId: string, ownerUserId: string | null, title: string, body: string): Promise<void> {
+/** แจ้งในแอปถึงเจ้าของร้านทุกคน (+ คนที่เกี่ยวข้อง: ผู้ดูแลผู้ติดต่อ · ผู้ขอเดิม — เฉพาะที่ยังเป็นคนของร้าน) ใน tx เดียวกับเหตุการณ์ — 🔴 ห้ามมีชื่อ/เบอร์ลูกค้าในข้อความ (X8) */
+export async function notifyEraseInTx(tx: Tx, tenantId: string, also: readonly (string | null | undefined)[], title: string, body: string): Promise<void> {
+  const ids = also.filter((x): x is string => !!x);
   const people = await tx.membership.findMany({
-    where: { tenantId, acceptedAt: { not: null }, OR: [{ role: "OWNER" }, ...(ownerUserId ? [{ userId: ownerUserId }] : [])] },
+    where: { tenantId, acceptedAt: { not: null }, OR: [{ role: "OWNER" }, ...(ids.length ? [{ userId: { in: ids } }] : [])] },
     select: { userId: true },
   });
   const to = [...new Set(people.map((p) => p.userId))];
