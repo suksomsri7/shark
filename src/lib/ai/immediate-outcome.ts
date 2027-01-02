@@ -49,6 +49,7 @@ export async function closeLanded(row: Row, approverId: string | null): Promise<
 
 /** งานรายชั่วโมง: ใบที่ AI จองแล้วไม่มีผลกลับมา (โพรเซสตาย) → สรุปจากหลักฐาน · ไม่เจอ = ไม่ทราบผล */
 export async function settleStuckImmediate(now: Date): Promise<{ landed: number; unknown: number }> {
+  await settleStuckSales(now).catch((e: unknown) => logOps("WARN", "ai", "เก็บตกใบขายที่ค้างล้ม", { detail: String(e).slice(0, 200) }).catch(() => undefined)); // FOLLOW2 ◂
   const out = { landed: 0, unknown: 0 };
   const rows = await prisma.aiProposal.findMany({
     where: { status: "EXECUTED", autoGrantId: { not: null }, resultNote: null, executedAt: { lt: new Date(now.getTime() - STUCK_MS) } },
@@ -65,4 +66,46 @@ export async function settleStuckImmediate(now: Date): Promise<{ landed: number;
     }
   }
   return out;
+}
+
+// ── FOLLOW2 ▸ บิลขายจากข้อเสนอ (`pos_create_sale`): หลักฐาน = บิลที่มีคีย์ของใบ ◂ ──
+export const aiSaleKey = (proposalId: string): string => `ai-${proposalId}`;
+const aiSale = async (tenantId: string, proposalId: string) => {
+  const s = await prisma.posSale.findUnique({ where: { tenantId_idempotencyKey: { tenantId, idempotencyKey: aiSaleKey(proposalId) } }, select: { status: true, docType: true, sourceId: true, receiptNo: true, grandTotalSatang: true } });
+  return s && s.docType !== "REFUND" ? s : null;
+};
+/** บิลของใบที่เพิ่งลงมือแล้วการเชื่อมต่อขาด — ค้นสามครั้งหน่วงสั้น (ฐานอาจเพิ่งกลับมา/กำลัง COMMIT) · null = ไม่พบหรือค้นไม่ได้ (ผู้เรียกห้ามสรุปว่าไม่มีบิล) */
+export async function aiSaleByKey(tenantId: string, proposalId: string): ReturnType<typeof aiSale> {
+  for (const wait of [0, 400, 1_200]) {
+    if (wait) await new Promise((ok) => setTimeout(ok, wait));
+    const s = await aiSale(tenantId, proposalId).catch(() => null);
+    if (s) return s;
+  }
+  return null;
+}
+
+/**
+ * ใบขายที่คนกดแล้วค้าง EXECUTED โดยไม่มีบันทึกผล (ฐานล้มตอนเขียนผล · โพรเซสตาย) → ตัดสินจากบิลจริง · เรียกจากงานรายชั่วโมงเดียวกับ `settleStuckImmediate`
+ *   เงียบเกิน STUCK_MS แล้วไม่มีบิล = ไม่ได้เปิดบิล (ธุรกรรมของบิลหมดเวลาใน 30 วินาที)
+ */
+async function settleStuckSales(now: Date): Promise<void> {
+  const rows = await prisma.aiProposal.findMany({
+    where: { status: "EXECUTED", kind: "pos_create_sale", autoGrantId: null, resultNote: null, executedAt: { lt: new Date(now.getTime() - STUCK_MS) } },
+    orderBy: { executedAt: "asc" },
+    take: 200,
+    select: { id: true, tenantId: true },
+  });
+  for (const row of rows) {
+    try {
+      const sale = await aiSale(row.tenantId, row.id);
+      await prisma.aiProposal.updateMany({
+        where: { id: row.id, tenantId: row.tenantId, status: "EXECUTED", resultNote: null },
+        data: sale
+          ? { resultNote: `เปิดบิลแล้ว (ยืนยันจากบิลจริง) · ใบเสร็จ ${sale.receiptNo ?? "-"} ยอด ${(sale.grandTotalSatang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 })} บาท` }
+          : { status: "FAILED", executedAt: null, resultNote: "ระบบสะดุดตอนทำรายการ ตรวจแล้วไม่ได้เปิดบิลจากใบนี้ — สั่งใหม่ได้" },
+      });
+    } catch (e) {
+      await logOps("WARN", "ai", "สรุปผลใบขายที่ค้างไม่สำเร็จ", { tenantId: row.tenantId, detail: `${row.id} ${String(e).slice(0, 200)}` }).catch(() => undefined);
+    }
+  }
 }

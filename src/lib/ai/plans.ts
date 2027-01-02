@@ -14,7 +14,7 @@ import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
-import { branchGateNote, closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";
+import { branchGateNote, closedRoomNote, DESTRUCTIVE_KINDS, failNote, isKnownKind, runKind, type ProposalKind } from "./proposals";
 import { isBatchBKind, needsPin, planConfirmKindField, STALE_PLAN_NOTE, trustedPlanPayload, type ConfirmKind } from "./kind-tables";
 import type { DetailLine } from "./payload-detail";
 import type { ConvCtx } from "./conversation-owner";
@@ -248,7 +248,7 @@ export async function executePlan(
       results.push({ summary: st.summary, ok: true, note });
       doneCount += 1;
     } catch (e) {
-      const note = e instanceof Error && e.message ? e.message : "ทำรายการไม่สำเร็จ";
+      const note = failNote(st.kind, e);
       st.status = "FAILED";
       st.note = note;
       results.push({ summary: st.summary, ok: false, note });

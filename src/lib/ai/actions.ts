@@ -197,8 +197,8 @@ export async function confirmProposalAction(
     if (res.ok) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep: งานของข้อเสนอ (CRM ฯลฯ) commit แล้ว ⇒ ปลุกคิว outbox ◂
     if (res.gone) return { ok: false, note: res.note, closed: true }; // แถวหายไป/มองไม่เห็น = ไม่มีอะไรให้กดแล้ว
     if (!res.ok && !res.needsSecondConfirm && !res.needsAck) {
-      const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id: proposalId }, select: { status: true } });
-      if (!row || row.status !== "PENDING") return { ...res, closed: true };
+      const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id: proposalId }, select: { status: true } }).catch(() => undefined); // อ่านไม่ได้ = ยังคืนคำตอบจริง (อาจเป็น "ไม่ทราบผล อย่าสั่งใหม่") ไม่ใช่ "ลองใหม่"
+      if (row === null || (row && row.status !== "PENDING")) return { ...res, closed: true };
     }
     return res;
   } catch {

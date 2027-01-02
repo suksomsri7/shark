@@ -48,10 +48,11 @@ import { CHAT_SEND_SENDER_NAME, chatSendBodyMax, chatSendClientMessageId, chatSe
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import type { DispatchOut } from "./secretary/actions"; // SEC S1.8 (type เท่านั้น — ไม่มีวงโหลด) ◂
 import { logOps } from "@/lib/core/ops";
+import { isSafeUserMessage } from "@/lib/core/errors";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
 import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21 ธ.ค. (a) ◂
 import { summaryHead } from "./summary-head";
-import { UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
+import { aiSaleByKey, aiSaleKey, UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
@@ -355,12 +356,25 @@ export async function rejectProposal(ctx: ConvCtx, id: string): Promise<boolean>
 /** native B2d ▸ AI ทำทันที: จุดจอง การลงมือ และการคืนใบ เป็นของ `lib/ai/immediate.ts` — ด่านอื่นทุกข้อเดินทางเดียวกับคนกด ◂ */
 export type AutoRun = { claim: () => Promise<boolean>; run: <T>(fn: () => Promise<T>) => Promise<T>; recover: () => Promise<"released" | "landed" | null> };
 
-export async function executeProposal(
-  m: MembershipCtx,
-  ctx: Ctx,
-  id: string,
-  opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[]; auto?: AutoRun },
-): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; confirmKind?: ConfirmKind; why?: string; needsAck?: boolean; warnings?: FenceWarning[]; /** ไม่พบ/มองไม่เห็น — หน้าจอเอาการ์ดออก */ gone?: true }> {
+type ExecResult = { ok: boolean; note: string; needsSecondConfirm?: boolean; confirmKind?: ConfirmKind; why?: string; needsAck?: boolean; warnings?: FenceWarning[]; /** ไม่พบ/มองไม่เห็น — หน้าจอเอาการ์ดออก */ gone?: true };
+type ExecOpts = { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[]; auto?: AutoRun };
+
+/**
+ * FOLLOW2 ▸ คนกดยืนยัน = ได้คำตอบไทยเสมอ ไม่โยนออก: error ที่หลุดถึงหน้าจอกลายเป็น "ลองใหม่อีกครั้ง" ทั้งที่งานเงินอาจเกิดแล้ว ·
+ *   ก่อนจองใบ = ยังไม่ได้ทำอะไร กดใบเดิมใหม่ได้ · หลังจองใบ = ไม่ทราบผล · AI ทำทันที (`auto`) มีตัวรับของตัวเองใน immediate.ts ⇒ โยนเหมือนเดิม ◂
+ */
+export async function executeProposal(m: MembershipCtx, ctx: Ctx, id: string, opts?: ExecOpts): Promise<ExecResult> {
+  const at = { claimed: false };
+  try {
+    return await runProposal(m, ctx, id, opts, at);
+  } catch (e) {
+    if (opts?.auto) throw e;
+    await logOps("WARN", "ai", `กดยืนยันข้อเสนอแล้วระบบสะดุด (${at.claimed ? "หลังจองใบ" : "ก่อนจองใบ"})`, { tenantId: ctx.tenantId, detail: `${id} ${String(e).slice(0, 300)}` }).catch(() => {});
+    return { ok: false, note: at.claimed ? UNKNOWN_RESULT_NOTE : "ระบบสะดุดชั่วคราว ยังไม่ได้ทำรายการ — กดยืนยันใบเดิมอีกครั้งได้เลย" };
+  }
+}
+
+async function runProposal(m: MembershipCtx, ctx: Ctx, id: string, opts: ExecOpts | undefined, at: { claimed: boolean }): Promise<ExecResult> {
   const notFound = { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)", gone: true as const };
   const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id } });
   if (!row) return notFound;
@@ -529,6 +543,7 @@ export async function executeProposal(
     ? await opts.auto.claim()
     : (await tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date() } })).count === 1;
   if (!claimed) return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
+  at.claimed = true;
 
   let note: string;
   let before: unknown;
@@ -560,15 +575,12 @@ export async function executeProposal(
       return { ok: false, note: UNKNOWN_RESULT_NOTE };
     }
     // service โยน → FAILED + เหตุผลไทย (rollback สถานะจาก EXECUTED)
-    const note = e instanceof Error && e.message ? e.message : "ทำรายการไม่สำเร็จ";
-    await tenantDb(ctx).aiProposal.update({
-      where: { id },
-      data: { status: "FAILED", executedAt: null, resultNote: note },
-    });
+    const note = failNote(row.kind, e);
+    await saveOutcome(ctx, id, row.kind, { status: "FAILED", executedAt: null, resultNote: note });
     return { ok: false, note };
   }
   // FOLLOW2 ▸ งานเกิดแล้ว (เงินอาจลงแล้ว): ตั้งแต่บรรทัดนี้ไม่มีอะไรทำให้ใบเป็น FAILED ได้ — ใบที่บอกว่าล้มทำให้คนสั่งซ้ำได้รายการที่สอง ◂
-  await saveResultNote(ctx, id, row.kind, note);
+  await saveOutcome(ctx, id, row.kind, { resultNote: note });
   // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
   const did = (s: string) => (out.awaitingApproval ? `ส่งขออนุมัติ (ยังไม่มีผล): ${s}` : s); // AIGAP2 ◂
   await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: did(hrActionSummary(row.kind, summaryHead(row.summary))) /* HRAPI-10 ▸ งานของตัวพนักงานเอง: ไม่เก็บเหตุผล/ยอดเงิน ◂ */, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
@@ -576,13 +588,20 @@ export async function executeProposal(
   return why ? { ok: true, note, why } : { ok: true, note };
 }
 
-/** บันทึกผลของใบที่ทำสำเร็จ — ฐานสะดุด = ลองอีกครั้ง · ยังไม่ได้ = log แล้วปล่อยผ่าน (ใบเป็น EXECUTED ตั้งแต่ตอนจอง) */
-async function saveResultNote(ctx: Ctx, id: string, kind: string, note: string): Promise<void> {
-  const write = () => tenantDb(ctx).aiProposal.update({ where: { id }, data: { resultNote: note } });
+/** ข้อความของงานที่ล้ม · บิลขาย: หลังเรียกระบบขายแล้วทุกเหตุเป็นภาษาไทย (dispatch) ⇒ ข้อความดิบ = สะดุดก่อนเปิดบิล */
+export const failNote = (kind: string, e: unknown): string => {
+  const said = e instanceof Error ? e.message : "";
+  if (kind === "pos_create_sale" && !isSafeUserMessage(said)) return "ระบบสะดุดก่อนเปิดบิล จึงยังไม่ได้เปิดบิล — สั่งใหม่อีกครั้งได้";
+  return said || "ทำรายการไม่สำเร็จ";
+};
+
+/** เขียนผลของใบที่จองแล้ว — ฐานสะดุด = ลองอีกครั้ง · ยังไม่ได้ = log แล้วปล่อยผ่าน (ใบเป็น EXECUTED ตั้งแต่ตอนจอง ⇒ กดซ้ำไม่ได้ · ใบขายมีตัวเก็บตกรายชั่วโมง) */
+async function saveOutcome(ctx: Ctx, id: string, kind: string, data: { resultNote: string; status?: "FAILED"; executedAt?: null }): Promise<void> {
+  const write = () => tenantDb(ctx).aiProposal.update({ where: { id }, data });
   try {
     await write().catch(write);
   } catch (e) {
-    await logOps("WARN", "ai", `ทำรายการสำเร็จแต่เขียนบันทึกผลของข้อเสนอไม่ได้ (${kind})`, { tenantId: ctx.tenantId, detail: `${id} ${String(e).slice(0, 300)}` }).catch(() => {});
+    await logOps("WARN", "ai", `เขียนผลของข้อเสนอไม่ได้ (${kind} · ${data.status ?? "สำเร็จ"})`, { tenantId: ctx.tenantId, detail: `${id} ${String(e).slice(0, 300)}` }).catch(() => {});
   }
 }
 
@@ -1147,7 +1166,6 @@ async function dispatch(
     if (changed) throw new Error(changed);
     // สะพานสมาชิกให้แต้มเฉพาะสาขาที่เชื่อมระบบแต้ม (member-bridges.ts earnForSale) · 🔴 อ่านก่อนเปิดบิล: หลัง createSale เงินลงแล้ว อะไรที่โยนตรงนั้นทำให้ใบเป็น FAILED แล้วคนสั่งซ้ำได้บิลที่สอง
     const points = member ? ((await systemForUnit(tenantId, unit.id, "POINT")) ? "แต้มคิดตามอัตราของร้าน" : "สาขานี้ไม่ได้เชื่อมระบบแต้ม บิลนี้จึงไม่ได้แต้ม") : "";
-    const saleKey = `ai-${proposalId}`; // execute ซ้ำ = กันโดยธรรมชาติ
     try {
       await posSvc.createSale({
         tenantId,
@@ -1155,16 +1173,21 @@ async function dispatch(
         systemId: system.id,
         sourceModule: "AI",
         sourceId: proposalId,
-        idempotencyKey: saleKey,
+        idempotencyKey: aiSaleKey(proposalId), // execute ซ้ำ = กันโดยธรรมชาติ
         lines,
         payMethods: [{ type: payType, amountSatang: total.netSatang }],
         ...(member ? { memberId: member.id } : {}),
       });
     } catch (e) {
-      // FOLLOW2 ▸ การเชื่อมต่อขาดตอนรอผล COMMIT = บิลอาจลงแล้ว: ค้นด้วยคีย์ของใบก่อนบอกว่าล้ม · ค้นไม่ได้ = ไม่ทราบผล (คนต้องดูบิลจริงก่อนสั่งใหม่) ◂
-      const landed = await posSvc.saleStatusByKey(tenantId, saleKey).catch(() => "UNKNOWN");
-      if (landed === "UNKNOWN") throw new Error(UNKNOWN_RESULT_NOTE);
-      if (landed !== "PAID") throw e instanceof Error && e.message.startsWith("PAYMENT_MISMATCH") ? new Error(SALE_TOTAL_MOVED) : e;
+      if (e instanceof Error && e.message.startsWith("PAYMENT_MISMATCH")) throw new Error(SALE_TOTAL_MOVED);
+      if (e instanceof posSvc.PosSaleError || (e instanceof Error && /^[\u0e00-\u0e7f]/.test(e.message))) throw e; // ระบบขายปฏิเสธเอง = ไม่มีบิลจากใบนี้ (รวมคีย์ชน)
+      // FOLLOW2 ▸ นอกนั้น (การเชื่อมต่อขาดตอนรอผล COMMIT ฯลฯ) บิลอาจลงแล้ว: ค้นด้วยคีย์ของใบ · สำเร็จเฉพาะบิลของใบนี้ที่ยอดตรง ·
+      //   ไม่พบก็ยังสรุปไม่ได้ (ฐานอาจกำลัง COMMIT) = ไม่ทราบผล ให้คนดูบิลจริงก่อนสั่งใหม่ ◂
+      const sale = await aiSaleByKey(tenantId, proposalId);
+      if (sale?.status !== "PAID" || sale.sourceId !== proposalId || sale.grandTotalSatang !== total.netSatang) {
+        const net = (total.netSatang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 });
+        throw new Error(`ลงมือแล้วไม่ทราบผล อาจเปิดบิลไปแล้ว — ตรวจหาบิลยอด ${net} บาท ที่ "${unit.name.slice(0, 80)}" ก่อน อย่าสั่งใหม่จนกว่าจะตรวจ`);
+      }
     }
     const baht = (satang: number) => (satang / 100).toLocaleString("th-TH");
     const off = total.discountSatang > 0 ? ` (ยอดเต็ม ${baht(total.grossSatang)} ส่วนลดสมาชิก ${baht(total.discountSatang)})` : "";
