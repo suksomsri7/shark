@@ -676,8 +676,8 @@ export async function recordFirstPurchase(
   if (already) return { counted: false, linkId: first?.linkId ?? null, saleId: already };
 
   await prisma.$transaction(async (tx) => {
-    detail.firstPurchaseSaleId = saleId;
-    await tx.customer.update({ where: { id: customerId }, data: { sourceDetail: detail as Prisma.InputJsonValue } });
+    // เติมเฉพาะธงลงค่าล่าสุดของแถว ห้ามเขียนก้อนที่อ่านไว้ก่อนกลับทั้งก้อน: ถ้าการลบข้อมูลเสร็จคั่นพอดี ไอดีไลน์ในก้อนเก่าจะกลับมา
+    await tx.$executeRaw`UPDATE "Customer" SET "sourceDetail" = (CASE WHEN jsonb_typeof("sourceDetail") = 'object' THEN "sourceDetail" ELSE '{}'::jsonb END) || jsonb_build_object('firstPurchaseSaleId', ${saleId}::text), "updatedAt" = (now() AT TIME ZONE 'UTC') WHERE "id" = ${customerId}`;
     if (first?.linkId) {
       await tx.acquisitionLink.update({ where: { id: first.linkId }, data: { firstPurchases: { increment: 1 } } });
     }

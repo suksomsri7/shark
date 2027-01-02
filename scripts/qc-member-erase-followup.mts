@@ -1,7 +1,7 @@
 // QC — ช่องที่เหลือหลังการลบข้อมูลส่วนบุคคลของสมาชิก (EF-*): ผูกแชทกลับ · รหัสเก่าที่ถูกรวม · ตัวตนกลาง · แท็ก
 //
 // จังหวะแข่งกำหนดเอง (วิธีเดียวกับ qc-member-erase-race.mts): ถือล็อกค้าง → ปล่อยคำสั่งจริง → รอจนฐานรายงานว่า "ติดรออยู่" จริง → ปล่อยล็อก
-// ข้อที่ลงท้ายชื่อด้วย ◆ = ตัวจับบั๊ก ต้องแดงบนโค้ดก่อนแก้ (639065324) · ◆◆ = ต้องแดงบน 85bad7398 (รอบ 2) · ข้ออื่นเป็นตัวเทียบ/กันถอยหลัง
+// ข้อที่ลงท้ายชื่อด้วย ◆ = ตัวจับบั๊ก ต้องแดงบนโค้ดก่อนแก้ (639065324) · ◆◆ = ต้องแดงบน 85bad7398 (รอบ 2) · ◆◆◆ = ต้องแดงบน 24923d43e (รอบ 3) · ข้ออื่นเป็นตัวเทียบ/กันถอยหลัง
 // 2.18–2.20 = ตัวจับลำดับล็อก: ต้องแดงถ้า `eraseMember` ล็อก "รหัสเก่า → คนที่เก็บไว้"
 // ร้านชั่วคราว `qc-efu-<rand>` บนฐาน QC สร้างเองลบเอง · ไม่ต้องมี seed
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-member-erase-followup.mts
@@ -82,6 +82,7 @@ try {
   const MB = (await import("@/lib/modules/member" as string)) as Any;
   const PT = (await import("@/lib/modules/party" as string)) as Any;
   const BR = (await import("@/lib/member-bridges" as string)) as Any;
+  const SO = (await import("@/lib/modules/member/sources" as string)) as Any;
   const RV = (await import("@/lib/modules/member/reviews" as string)) as Any;
   T = (await P.tenant.create({ data: { name: `QC efu ${rand}`, slug: TAG } })).id;
   const u = await P.user.create({ data: { email: `${TAG}-owner@qc.invalid`, name: `เจ้าของ ${rand}` } });
@@ -469,6 +470,28 @@ try {
     chk("2.24", "ลบคนที่เก็บไว้ ขณะที่รหัสที่เปิดกลับมาใช้ชี้ไฟล์เดียวกัน → ไฟล์ของรหัสที่ไม่ถูกล้างยังอยู่ ◆◆", e2.ok && e2.val?.erased === true && (await files(pic2)) === 1 && (await rowOf(r2)).avatarFileId === pic2 && (await rowOf(k2)).avatarFileId === null, "ไฟล์อยู่", { e2: e2.msg ?? e2.val, files: await files(pic2) });
   });
 
+  await section("2i", async () => {
+    // ไฟล์ในรีวิวของคนที่ถูกลบ ซึ่งรีวิวของคนอื่นก็อ้างอยู่
+    const [gone, other] = [await person(), await person()];
+    const mk = async () => (await P.fileAsset.create({ data: { tenantId: T, kind: "ATTACHMENT", path: `t/${T}/rv-${++seq}`, cdnUrl: "", contentType: "image/png", bytes: 1 } })).id as string;
+    const [both, mine] = [await mk(), await mk()];
+    for (const [customerId, photoFileIds] of [[gone, [both, mine]], [other, [both]]] as const) await P.memberReview.create({ data: { tenantId: T, systemId: SYS, customerId, refType: "PosSale", refId: `rv-${customerId}`, rating: 5, status: "NEW", photoFileIds } });
+    const e = await run(PV.eraseMember(ctx, gone));
+    const left = [await P.fileAsset.count({ where: { id: both } }), await P.fileAsset.count({ where: { id: mine } })];
+    chk("2.27", "รูปในรีวิวที่รีวิวของคนอื่นใช้อยู่ด้วย → ไม่ถูกลบ · รูปของคนที่ลบคนเดียว → ลบ ◆◆◆", e.ok && e.val?.erased === true && same(left, [1, 0]), "1 / 0", { e: e.msg ?? e.val, left }, "MAJOR");
+  });
+
+  await section("2j", async () => {
+    const secret = { via: "join", lineUserIdUnverified: `U${rand}first` };
+    const [a, gone] = [await person({ sourceDetail: secret }), await person({ sourceDetail: secret })];
+    const first = await run(SO.recordFirstPurchase(ctx, a, "sale-a"));
+    const second = await run(SO.recordFirstPurchase(ctx, a, "sale-b"));
+    chk("2.28", "ซื้อครั้งแรกของสมาชิกปกติ → เพิ่มธงโดยรายละเอียดที่มาเดิมอยู่ครบ · บิลถัดไปไม่นับซ้ำ", first.val?.counted === true && second.val?.counted === false && second.val?.saleId === "sale-a" && same(Object.entries((await rowOf(a)).sourceDetail).sort(), Object.entries({ ...secret, firstPurchaseSaleId: "sale-a" }).sort()), "นับครั้งเดียว", { first: first.msg ?? first.val, second: second.msg ?? second.val, now: (await rowOf(a)).sourceDetail });
+    const z = await duringErase(gone, () => run(SO.recordFirstPurchase(ctx, gone, "sale-c")));
+    const now = (await rowOf(gone)).sourceDetail;
+    chk("2.29", "นับซื้อครั้งแรกรออยู่ระหว่างลบข้อมูล → ไอดีไลน์ในรายละเอียดที่มาไม่ถูกเขียนกลับ ◆◆◆", z.raced && z.r.ok && !json(now)?.includes(secret.lineUserIdUnverified), "ไม่มีไอดีไลน์", { ...z.info, now });
+  });
+
   const CRM = (await createSystem(T, "CRM", `ลูกค้า ${rand}`)).id as string;
   const lead = async (data: Any) => (await P.crmContact.create({ data: { tenantId: T, systemId: CRM, name: `ผู้ติดต่อ ${++seq}`, ...data } })).id as string;
 
@@ -618,6 +641,60 @@ try {
     await P.customer.update({ where: { id: both }, data: { partyId: p1 } });
     const w3 = await win(c1);
     chk("5.8", "ตัวตนกลางเดียวกันมีทั้งรหัสที่ลบแล้วและสมาชิกที่ใช้อยู่ → ลงและผูกกับคนที่ใช้อยู่ ◆◆", w3.ok && (await acts(both, "DEAL_WON")) === 1 && (await acts(gone, "DEAL_WON")) === 0 && (await tied(c1)) === both, "ลงที่คนที่ใช้อยู่", { w3: w3.msg, n: [await acts(both, "DEAL_WON"), await acts(gone, "DEAL_WON")], tied: (await tied(c1)) === both });
+
+    // ── รหัสที่ลบแล้วซึ่งเคยผ่านการรวม: หาสมาชิกไม่เจอ ≠ เป็นลูกค้าใหม่ ──
+    type Who = { id: string; phone: string; email: string; name: string };
+    const who = async (data: Any): Promise<Who> => { const phone1 = tel(); const email = `${phone1}@qc.invalid`; const name = `คนที่ขอลบ ${phone1}`; return { id: await lead({ ...data, phone: phone1, email, name }), phone: phone1, email, name }; };
+    const withParty = async () => { const id = await person(); const r = await rowOf(id); const pid = await mkParty(r.name, r.phone); await P.customer.update({ where: { id }, data: { partyId: pid } }); return { id, pid }; };
+    const bornOf = (w1: Who) => P.customer.count({ where: { tenantId: T, OR: [{ phone: w1.phone }, { email: w1.email }, { name: w1.name }] } }) as Promise<number>;
+    const wonOn = (ids: string[]) => P.memberActivity.count({ where: { customerId: { in: ids }, type: "DEAL_WON" } }) as Promise<number>;
+    const quiet = async (w1: Who, ids: string[], link: string | null) => {
+      const r = await win(w1.id);
+      const act = { r: r.msg, born: await bornOf(w1), won: await wonOn(ids), titled: await P.memberActivity.count({ where: { tenantId: T, type: "DEAL_WON", data: { path: ["crmContactId"], equals: w1.id } } }), link: (await tied(w1.id)) === link };
+      return { ok: r.ok && act.born === 0 && act.won === 0 && act.titled === 0 && act.link, act };
+    };
+
+    // ก. ผู้ติดต่อผูกรหัสเก่า (ผูกหลังลบ: ตัวรับ member.erased ของโปรเซสอื่นบนฐาน QC ร่วมลบผู้ติดต่อที่ผูกไว้ก่อนได้ — สภาพตอนคิววิ่งเหมือนกัน)
+    const [ka, xa, ya] = [await withParty(), await withParty(), await withParty()];
+    const ma = [await merge(xa.id, ya.id), await merge(ka.id, xa.id)];
+    await PV.eraseMember(ctx, ka.id);
+    const a1 = await quiet(await who({ memberCustomerId: xa.id }), [ka.id, xa.id, ya.id], xa.id);
+    const a2 = await quiet(await who({ memberCustomerId: ya.id }), [ka.id, xa.id, ya.id], ya.id);
+    chk("5.9", "ก. ผู้ติดต่อผูกรหัสเก่าที่ถูกรวมแล้วถูกล้างตามคนที่เก็บไว้ (หนึ่งทอด/สองทอด) → ปิดดีลไม่สมัครคนใหม่ ไม่มีชื่อดีลบนรหัสใด ◆◆◆", ma.every((m) => m.ok) && a1.ok && a2.ok, "0 · 0", { a1: a1.act, a2: a2.act });
+
+    // ข. ผู้ติดต่อถือตัวตนกลางของรหัสเก่า ไม่ได้ผูกสมาชิก — คนที่เก็บไว้มี/ไม่มีตัวตนกลางของตัวเอง
+    for (const [id, label, keepHasParty] of [["5.10", "คนที่เก็บไว้มีตัวตนกลาง", true], ["5.11", "คนที่เก็บไว้ไม่มีตัวตนกลาง", false]] as const) {
+      const k = keepHasParty ? (await withParty()).id : await person();
+      const x = await withParty();
+      const w1 = await who({ partyId: x.pid });
+      const m = await merge(k, x.id);
+      await PV.eraseMember(ctx, k);
+      const r = await quiet(w1, [k, x.id], null);
+      chk(id, `ข. ผู้ติดต่อใช้ตัวตนกลางของรหัสเก่าโดยไม่ผูกสมาชิก (${label}) → ไม่สมัครคนใหม่ ไม่ผูกกลับ ◆◆◆`, m.ok && r.ok, "0 · 0 · null", { m: m.msg, ...r.act });
+    }
+
+    // ค. ลบก่อน แล้วรหัสที่ลบถูกรวมเข้าคนอื่น — มติผู้คุม: จบ ไม่ลงที่คนนั้น ไม่สมัครใหม่
+    for (const [id, label, keepHasParty] of [["5.12", "คนที่เก็บไว้มีตัวตนกลาง", true], ["5.13", "คนที่เก็บไว้ไม่มีตัวตนกลาง", false]] as const) {
+      const x = await withParty();
+      const w1 = await who({ partyId: x.pid });
+      await PV.eraseMember(ctx, x.id);
+      const k2 = keepHasParty ? (await withParty()).id : await person();
+      const m = await merge(k2, x.id);
+      const r = await quiet(w1, [k2, x.id], null);
+      const direct = await quiet(await who({ memberCustomerId: x.id }), [k2, x.id], x.id);
+      chk(id, `ค. รหัสที่ลบแล้วถูกรวมเข้าคนอื่นทีหลัง (${label}) → ปิดดีลจบ ไม่ลงที่คนนั้น ไม่สมัครคนใหม่ ทั้งผู้ติดต่อที่ใช้ตัวตนกลางเดิมและที่ผูกรหัสไว้ ◆◆◆`, m.ok && r.ok && direct.ok, "0 · 0", { m: m.msg, party: r.act, direct: direct.act });
+    }
+
+    // ปกติ: ไม่มีรหัสที่ลบแล้วเกี่ยวข้อง = เหมือนเดิม
+    const n1 = await who({});
+    const r1 = await win(n1.id);
+    const made = (await P.customer.findFirst({ where: { tenantId: T, phone: n1.phone } })) as Any;
+    const [kn, xn] = [await withParty(), await withParty()];
+    const phoneK = (await rowOf(kn.id)).phone as string;
+    await merge(kn.id, xn.id);
+    const [n2, n3] = [await lead({ partyId: xn.pid, phone: phoneK }), await lead({ memberCustomerId: xn.id, phone: phoneK })];
+    const r2 = [await win(n2), await win(n3)];
+    chk("5.14", "ผู้ติดต่อปกติ: คนใหม่ → สมัครและลงประวัติ · เคยถูกรวมแต่ไม่มีใครขอลบ → ลงที่คนที่เก็บไว้เหมือนเดิม", r1.ok && made?.name === n1.name && made?.email === n1.email && (await wonOn([made.id])) === 1 && (await tied(n1.id)) === made.id && r2.every((r) => r.ok) && (await wonOn([kn.id])) === 2 && (await wonOn([xn.id])) === 0 && (await tied(n2)) === kn.id && (await tied(n3)) === xn.id, "สมัคร 1 · ลง 2", { r1: r1.msg, made: made?.id, r2: r2.map((r) => r.msg), kn: await wonOn([kn.id]), xn: await wonOn([xn.id]) });
   });
 
   const taken = (await P.outboxEvent.findMany({ where: { tenantId: T, OR: [{ status: { not: "PENDING" } }, { attempts: { gt: 0 } }] }, select: { type: true, status: true } })) as Any[];

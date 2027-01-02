@@ -28,7 +28,7 @@ import * as point from "@/lib/modules/point";
 import { withoutStaffContact } from "./activity-staff";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { ERASED_NAME, goneWhileWaiting, holdConsentChain, holdMergedCodes, isErased, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
+import { ERASED_NAME, erasedPerson, goneWhileWaiting, holdConsentChain, holdMergedCodes, isErased, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
 import { lockMemberSettings } from "./settings-lock";
@@ -995,6 +995,8 @@ export async function listAccessLog(ctx: MemberCtx, actor: MemberActor, filter: 
 
 /** ชื่อที่ใช้แทนคนที่ถูกลบข้อมูลแล้ว (ต้องคงที่ — หน้าอื่น/รายงานเทียบกับค่านี้) */
 export { ERASED_NAME, isErased };
+/** `erasedPerson` ของ consent-lock.ts นอกธุรกรรม — สำหรับตัวรับเหตุการณ์ที่หาสมาชิกไม่เจอ */
+export const wasErased = (scope: { tenantId: string; systemId: string }, who: { customerId: string } | { partyId: string }) => erasedPerson(prisma, scope, who);
 
 export type ExportBundle = {
   exportedAt: Date;
@@ -1438,7 +1440,8 @@ export async function eraseMember(
     //    การรวมสมาชิกคัดลอกรูปโปรไฟล์โดยไม่ล้างต้นทาง ⇒ ไฟล์เดียวมีได้หลายรหัส — คนที่ไม่ได้ถูกลบยังใช้อยู่ = ห้ามลบไฟล์
     const wanted = [...photoIds, ...people.flatMap((r) => (r.avatarFileId ? [r.avatarFileId] : []))];
     const inUse = wanted.length ? await tx.customer.findMany({ where: { tenantId: ctx.tenantId, avatarFileId: { in: wanted }, id: { notIn: ids } }, select: { avatarFileId: true } }) : [];
-    const fileIds = wanted.filter((id) => !inUse.some((r) => r.avatarFileId === id));
+    const inReviews = wanted.length ? await tx.memberReview.findMany({ where: { tenantId: ctx.tenantId, photoFileIds: { hasSome: wanted }, customerId: { notIn: ids } }, select: { photoFileIds: true } }) : [];
+    const fileIds = wanted.filter((id) => !inUse.some((r) => r.avatarFileId === id) && !inReviews.some((r) => r.photoFileIds.includes(id)));
     if (fileIds.length) {
       const files = await tx.fileAsset.findMany({ where: { id: { in: fileIds }, tenantId: ctx.tenantId }, select: { id: true, cdnUrl: true } });
       if (files.length) {
@@ -1500,7 +1503,8 @@ export async function eraseMember(
           module: "member",
           type: "PDPA_ERASED",
           summary: "ลบข้อมูลส่วนบุคคลตามคำขอ PDPA (คงเฉพาะหลักฐานทางบัญชี)",
-          data: { requestId: options.requestId ?? null, ...(r.id === customerId ? {} : { withCustomerId: customerId }) },
+          // `partyId` = ตัวตนกลางที่เคยถือ: รหัสเก่าถูกถอด `partyId` แล้ว แต่โมดูลอื่นยังถือตัวนี้ — `erasedPerson` ใช้รู้ว่าเป็นคนที่ขอลบ
+          data: { requestId: options.requestId ?? null, ...(r.partyId ? { partyId: r.partyId } : {}), ...(r.id === customerId ? {} : { withCustomerId: customerId }) },
           actorUserId: ctx.actorUserId,
         },
       });

@@ -140,16 +140,44 @@ export async function notYetQuitOf(tx: Tx, scope: { tenantId: string; systemId: 
 
 const CRM_CONTACTS_MAX = 2_000;
 
-/** ตัวตนกลาง (Party) ของลูกค้าเหล่านี้ + ทุกตัวที่รวมเป็นรายเดียวกัน (ขึ้นไปถึงตัวปลายทาง แล้วลงทุกทอด) — การรวม Party ไม่ย้าย `partyId` ที่โมดูลอื่นเก็บไว้ */
 async function samePartiesOf(tx: Tx, tenantId: string, customerIds: string[]): Promise<string[]> {
   const mine = await tx.customer.findMany({ where: { tenantId, id: { in: customerIds }, partyId: { not: null } }, select: { partyId: true } });
-  const ids = new Set(mine.map((c) => c.partyId!));
+  return partyGroup(tx, tenantId, mine.map((c) => c.partyId!));
+}
+
+/** ตัวตนกลาง (Party) เหล่านี้ + ทุกตัวที่รวมเป็นรายเดียวกัน (ขึ้นไปถึงตัวปลายทาง แล้วลงทุกทอด) — การรวม Party ไม่ย้าย `partyId` ที่โมดูลอื่นเก็บไว้ */
+async function partyGroup(tx: Tx, tenantId: string, partyIds: string[]): Promise<string[]> {
+  const ids = new Set(partyIds);
   for (let frontier = [...ids]; frontier.length > 0 && ids.size <= CRM_CONTACTS_MAX; ) {
     const near = await tx.party.findMany({ where: { tenantId, OR: [{ id: { in: frontier } }, { mergedIntoId: { in: frontier } }] }, select: { id: true, mergedIntoId: true } });
     frontier = [...new Set(near.flatMap((p) => (p.mergedIntoId ? [p.id, p.mergedIntoId] : [p.id])))].filter((id) => !ids.has(id));
     for (const id of frontier) ids.add(id);
   }
   return [...ids];
+}
+
+/**
+ * คนนี้เคยขอลบข้อมูลไปแล้วไหม แม้หาสมาชิกที่ใช้งานอยู่ไม่เจอ — งานอัตโนมัติต้องถามก่อนสมัครสมาชิกใหม่จากข้อมูลของโมดูลอื่น (อ่านล้วน)
+ * `customerId` = รหัสที่โมดูลนั้นผูกไว้: ไล่สายการรวมถึงปลายสาย ใครในสายลบแล้ว = ใช่
+ * `partyId` = ตัวตนกลางที่โมดูลนั้นถือ: รหัสที่ลบแล้วยังถือตัวใดในกลุ่มที่รวมเป็นรายเดียวกัน หรือเคยถือตอนถูกลบ (แถว `PDPA_ERASED` — รหัสเก่าที่ถูกล้าง/รวมหลังลบไม่เหลือ `partyId` แล้ว)
+ */
+export async function erasedPerson(db: Tx, scope: { tenantId: string; systemId: string }, who: { customerId: string } | { partyId: string }): Promise<boolean> {
+  if ("customerId" in who) {
+    const seen = new Set<string>();
+    for (let id: string | null = who.customerId; id && !seen.has(id); ) {
+      seen.add(id);
+      const row: (LiveMark & { mergedIntoId: string | null }) | null = await db.customer.findFirst({ where: { id, tenantId: scope.tenantId, memberSystemId: scope.systemId }, select: { name: true, status: true, mergedIntoId: true } });
+      if (row && isErased(row)) return true;
+      id = row?.mergedIntoId ?? null;
+    }
+    return false;
+  }
+  const ids = await partyGroup(db, scope.tenantId, [who.partyId]);
+  if (ids.length > CRM_CONTACTS_MAX) return true; // ผิดปกติ — ไล่ไม่ครบ = ไม่สมัครให้
+  const holders = await db.customer.findMany({ where: { tenantId: scope.tenantId, memberSystemId: scope.systemId, partyId: { in: ids }, name: ERASED_NAME }, select: { name: true, status: true } });
+  if (holders.some(isErased)) return true;
+  const marks = await db.memberActivity.findMany({ where: { tenantId: scope.tenantId, type: "PDPA_ERASED", customer: { memberSystemId: scope.systemId } }, select: { data: true } });
+  return marks.some((m) => ids.includes((m.data as { partyId?: string } | null)?.partyId ?? ""));
 }
 
 /**

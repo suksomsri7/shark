@@ -766,7 +766,7 @@ async function memberSystemForCrm(tenantId: string, crmSystemId: string): Promis
  * หาสมาชิก: CrmContact.memberCustomerId → partyId เดียวกัน → เบอร์/อีเมล (createMember ตรวจซ้ำให้เอง —
  * ซ้ำ = คืนคนเดิม) · ไม่พบและมีเบอร์/อีเมล = สมัครสมาชิกให้ (source CRM · sourceDetail.crmContactId)
  * แล้วผูกกลับ CrmContact.partyId / memberCustomerId (เฉพาะช่องที่ยังว่าง — ไม่ทับการผูกที่ร้านตั้งเอง)
- * สมาชิกที่พบลบข้อมูลส่วนบุคคลไปแล้ว = ไม่เขียน ไม่ผูกกลับ และไม่สมัครใหม่ให้เอง (เขาขอลบแล้ว — กลับมาเมื่อไรให้สมัครเอง)
+ * เป็นคนที่ลบข้อมูลส่วนบุคคลไปแล้ว (รวมรหัสที่เคยผ่านการรวม — `member.wasErased`) = ไม่เขียน ไม่ผูกกลับ และไม่สมัครใหม่ให้เอง (เขาขอลบแล้ว — กลับมาเมื่อไรให้สมัครเอง)
  */
 export async function onCrmDealWon(evt: BridgeEvent): Promise<void> {
   const dealId = str(payloadOf(evt.payload).dealId);
@@ -808,11 +808,14 @@ export async function onCrmDealWon(evt: BridgeEvent): Promise<void> {
     });
     return;
   }
+  // ผูกรหัสไว้แต่ใช้ไม่ได้แล้ว: รหัสนั้นหรือคนที่เก็บไว้ในสายการรวมขอลบข้อมูล = จบ ไม่ไหลไปลงที่ใคร
+  if (!linked && contact.memberCustomerId && (await member.wasErased(ctx, { customerId: contact.memberCustomerId }))) return;
   const samePartyMembers = !linked && contact.partyId
     ? await prisma.customer.findMany({ where: { ...alive, partyId: contact.partyId }, select: { id: true, partyId: true, name: true, status: true } })
     : [];
   let customer: { id: string; partyId: string | null } | null = linked ?? samePartyMembers.find((c) => !member.isErased(c)) ?? null;
-  if (!customer && samePartyMembers.length > 0) return; // เหลือแต่รหัสที่ลบข้อมูลแล้ว
+  // ไม่มีใครใช้ตัวตนกลางนี้อยู่ ≠ ลูกค้าใหม่ — ชื่อ/เบอร์ในผู้ติดต่ออาจเป็นของคนที่ขอลบไปแล้ว
+  if (!customer && contact.partyId && (await member.wasErased(ctx, { partyId: contact.partyId }))) return;
   if (!customer && (str(contact.phone) || str(contact.email))) {
     const r = await member.createMember(ctx, SYSTEM_MEMBER_ACTOR, {
       name: contact.name,
