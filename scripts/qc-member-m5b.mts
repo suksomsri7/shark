@@ -9,7 +9,10 @@ type Any = any;
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 // จุดตัด "ระบบลงย้อนหลังให้เอง" ของรุ่นจริงอยู่ในอนาคต (ผู้รวมตั้งวันขึ้นระบบ) — ชุดนี้ทดสอบพฤติกรรมหลังจุดตัด จึงเลื่อนมาก่อนวันทดสอบ
-process.env.GIFTCARD_POST_AUTO_SINCE = "2026-12-24 00:00:00";
+// วันในอดีตของชุดนี้นับถอยจากวันที่รัน: เชื่อมสมุด (31) → การขายเก่า (22) → จุดตัด (8) → วันนี้ · เที่ยงวันไทย ⇒ เดือนของรายการไม่กำกวม · เดือนเดียวกับวันนี้หรือไม่ก็ได้
+const daysAgo = (n: number) => new Date(new Date(Date.now() - n * 86_400_000).setUTCHours(5, 0, 0, 0));
+const [LINKED_AT, OLD] = [daysAgo(31), daysAgo(22)];
+process.env.GIFTCARD_POST_AUTO_SINCE = daysAgo(8).toISOString().slice(0, 19).replace("T", " ");
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
@@ -726,8 +729,12 @@ try {
     const healed = await rl(`${TAG}-rel-late`);
     chk("7.23", "เติมแล้วลงบัญชีล้ม ส่งรหัสเดิมถึงบริการอีกครั้ง → ลงบัญชีให้เลย ยอดไม่เพิ่ม", lateRel.every((r) => r.status === 200) && healed.status === 200 && healed.body.data.balanceAfter === lateRel[0]!.body.data.balanceAfter && (await pend()).body?.data?.total === 0, "0", [...lateRel.map(sum), sum(healed), sum(await pend())]);
     // ข้อผิดถาวร: งวดบัญชีปิดจริง
-    const periodKey = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 7);
-    const period = (status: string) => P.accountPeriod.upsert({ where: { systemId_periodKey: { systemId: accSys, periodKey } }, create: { tenantId: S.t, systemId: accSys, periodKey, status }, update: { status } });
+    /** ปิดงวดของเดือน (เวลาไทย) ที่รายการวันที่ `at` จะถูกลง — ปริยาย = รายการของวันนี้ · เปิด = เปิดงวดที่เพิ่งปิด */
+    let periodKey = "";
+    const period = (status: "CLOSED" | "OPEN", at = new Date()) => {
+      if (status === "CLOSED") periodKey = new Date(at.getTime() + 7 * 3_600_000).toISOString().slice(0, 7);
+      return P.accountPeriod.upsert({ where: { systemId_periodKey: { systemId: accSys, periodKey } }, create: { tenantId: S.t, systemId: accSys, periodKey, status }, update: { status } });
+    };
     await period("CLOSED");
     const shut = await sell(staffA);
     const shutId = shut.body?.data?.giftCardId as string;
@@ -813,10 +820,9 @@ try {
 
     // ── ม2(ค): รายการก่อนขึ้นรุ่นนี้ = ไม่ลงเองจนกว่ามีคนสั่ง ──
     await cool();
-    const OLD = new Date("2026-12-10T05:00:00Z");
     // ฉากนี้ย้อนวันที่เชื่อมสมุด ⇒ บัตรของข้อ 7.25 (ขายตอนยังไม่เชื่อม) จะดูเหมือนเชื่อมก่อนขาย — ยกเลิกบิลใบนั้นก่อน (บิลยกเลิก = ไม่ค้าง)
     await P.posSale.updateMany({ where: { tenantId: S.t, giftCardId: unId }, data: { status: "VOIDED" } });
-    await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01', "createdAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+    await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = ${LINKED_AT}, "createdAt" = ${LINKED_AT} WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
     const age = async (cardId: string) => {
       await P.$executeRaw`UPDATE "GiftCardTxn" SET "createdAt" = ${OLD} WHERE "giftCardId" = ${cardId}`;
       await P.$executeRaw`UPDATE "GiftCard" SET "createdAt" = ${OLD} WHERE id = ${cardId}`;
@@ -849,7 +855,7 @@ try {
     chk("7.34", "เติมบัตรที่การขายเก่ารอตัดสิน → บอกว่าต้องมีคนทำก่อน · ทำเครื่องหมายแล้วย้อนรายการเก่า กลับไปรอตัดสิน ไม่กลายเป็นลงเอง", waitOld.status === 200 && q3?.reason === "waiting_sale" && q3.needsAction === true && d3.every((r) => r.status === 200) && itemOf(await pend(), o3.tx)?.reason === "needs_decision" && (await jv("GiftCard", o3.id)) === 0, "needs_decision", [q3, ...d3.map(sum), await jv("GiftCard", o3.id)]);
     const g = [await act(owner, o1.tx, "post"), await act(owner, o1.tx, "post"), await act(owner, oldRel.id, "post"), await act(cardMgrB, o2.tx, "post"), await act(staffA, o2.tx, "post")];
     chk("7.35", "สั่ง \"ลงรายการนี้เลย\" → ลงครั้งเดียว วันที่ = วันรับเงิน · สั่งซ้ำไม่ลงซ้ำ · สาขาอื่น 404 · ไม่มีสิทธิ์ 403", g.slice(0, 3).every((r) => r.status === 200 && r.body.data.posted === true) && denied(g[3]!, 404) && denied(g[4]!, 403) && (await jv("GiftCard", o1.id)) === 1 && (await jv("GiftCardTxn", oldRel.id)) === 1 && Math.abs((await P.accountJournalEntry.findFirst({ where: { tenantId: S.t, refId: o1.id } })).date.getTime() - OLD.getTime()) < DAY && (await jv("GiftCard", o2.id)) === 0, "1/1", g.map(sum));
-    await period("CLOSED");
+    await period("CLOSED", OLD); // วันที่ลงบัญชี = วันรับเงินของรายการเก่า
     const wait = await act(owner, o2.tx, "post");
     await period("OPEN");
     await sweep();
@@ -1010,7 +1016,7 @@ try {
     chk("7.50", "จุดขายถูกผูกเข้าสมุดอื่นระหว่างค้าง → ไม่ลงเองทุกทาง (งานรายวัน · ขายซ้ำรหัสเดิม · ตัวรับเหตุการณ์) บอกว่าสมุดเปลี่ยน · คนสั่งแล้วลงสมุดที่ผูกอยู่ตอนสั่ง ครั้งเดียว", isDeepStrictEqual(m0, [0, 0]) && [mv.tx, mvRel.id].every((id) => itemOf(mp, id)?.reason === "needs_decision" && /สมุด.*เล่มอื่น/.test(itemOf(mp, id).message ?? "")) && mvPost.every((r) => r.body?.data?.posted === true) && isDeepStrictEqual([await inBook(mv.id), await inBook(mvRel.id)], [[acc2], [acc2]]), "needs_decision", [m0, mp.body?.data?.items, mvPost.map(sum), await inBook(mv.id)]);
     await P.accountSystemLink.deleteMany({ where: { ...link, systemId: acc2 } });
     await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: true } });
-    await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+    await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = ${LINKED_AT} WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
 
     // 1.2 ทำเครื่องหมายไม่ต้องลง แล้วใช้บัตร · 1.5 บันทึกและแจ้งเจ้าของ
     await cool();
@@ -1100,7 +1106,7 @@ try {
     nets.push(await jv("GiftCard", lateSale));
     await Promise.all([consume(lateSale), consume(lateSale)]);
     nets.push(await jv("GiftCard", lateSale), !!(await cardOf(lateSale)).accountingDocId);
-    await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+    await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = ${LINKED_AT} WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
     chk("7.60", "ตาข่ายเดิม: พังก่อนผูกใบ → ขายซ้ำรหัสเดิม/ตัวรับเหตุการณ์พร้อมกันผูกใบเดิม ไม่ลงซ้ำ · ขายตอนจุดขายยังไม่เชื่อมสมุด เชื่อมแล้วเล่นเหตุการณ์ → ลงหนึ่งใบ", isDeepStrictEqual(nets, [true, true, 1, 0, 1, true]), "true true 1 0 1 true", nets);
 
     // จุดตัดจริงยังไม่ถึง (ช่วงระหว่างขึ้นระบบกับจุดตัด)
@@ -1189,7 +1195,7 @@ try {
       await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: true } });
       const f1 = await act(owner, far2.tx, "post");
       const f1s = await ssState(far2.id);
-      await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+      await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = ${LINKED_AT} WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
       chk("7.64", "ใบสำคัญอยู่เล่มเดิม แต่จุดขายผูกเล่มอื่นก่อนออกใบกำกับ → ไม่ผูกเงียบ ไม่ออกใบกำกับผิดเล่ม ยังค้างให้เห็น · ผูกเล่มเดิมกลับแล้วสั่งลง = ครบ", f0.body?.data?.posted === false && f0.body.data.reason === "book_unlinked" && !f0s.bound && f0s.docs.length === 0 && isDeepStrictEqual(f0s.jvs, [1, 0]) && f1.body?.data?.posted === true && whole(f1s, accSys), "ค้าง → ครบ", [sum(f0), f0s, sum(f1), f1s]);
 
       // ── รอบแก้ที่ห้า ก: ใช้บัตรระหว่างที่การขายลงไม่ครบ ──
@@ -1256,7 +1262,7 @@ try {
       await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: false } });
       const u3 = await useOf(c3, "c3");
       await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: true } });
-      await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+      await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = ${LINKED_AT} WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
       if (u3.status !== 200) same.push(["ตัดการเชื่อม", sum(u3)]);
       await setG({ vatTiming: "MONEY_VALUE" });
       const c4 = await failSale(); // บัตรมูลค่าเงินที่ยังค้างลง: ใช้ได้ และการใช้ไม่ไปลงการขาย
@@ -1343,7 +1349,7 @@ try {
       if (d3row?.reason !== "needs_decision") waits.push(["d3 ไม่ขึ้นรายการค้าง", d3row]);
       waits.push(...(await refuses(d3, "d3", order)));
       waits.push((await act(owner, d3.tx, "post")).body?.data?.posted === true ? null : "d3 post", ...(await works(d3, "d3")));
-      await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+      await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = ${LINKED_AT} WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
       chk("7.77", "การขายรอคนตัดสิน (ไม่มีหลักฐาน · ก่อนจุดตัด · จุดขายเชื่อมใหม่หลังขาย) → 409 บอกให้สั่งลงก่อน · ทำตามแล้วใช้ได้ สมุดตรง", waits.filter(Boolean).length === 0, "409 → 200", waits.filter(Boolean));
 
       // ทำเครื่องหมายไม่ต้องลงไว้ (คำสั่งปฏิเสธบัตรชนิดนี้แล้ว — แถวที่มีอยู่ก่อน)
@@ -1446,7 +1452,7 @@ try {
         }
       } finally {
         await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: true } });
-        await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+        await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = ${LINKED_AT} WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
       }
       const okUse = await cardIn();
       const okR = await useOf(okUse, "gone-ok");
@@ -1472,7 +1478,7 @@ try {
         }
       } finally {
         await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: true } });
-        await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+        await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = ${LINKED_AT} WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
       }
       chk("7.85", "ใช้บัตรที่จุดขายไม่ได้ผูกสมุด แล้วธุรกรรมล้มตอน commit → ไม่มี WARN ของรายการที่ไม่เกิดจริง (ทั้งสองทาง) · สำเร็จ = WARN หนึ่งแถว", l4.length === 0, "0 → 1", l4);
       const dn = await failSale();
@@ -1549,7 +1555,7 @@ try {
         await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: book === accSys } });
         await P.accountSystemLink.deleteMany({ where: { ...link, systemId: acc2 } });
         if (book === acc2) await P.accountSystemLink.create({ data: { ...link, systemId: acc2 } });
-        await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+        await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = ${LINKED_AT} WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
       };
       const m1 = await noInvoice(); // ใบกำกับออกแล้วในเล่มเดิม แต่ยังไม่ได้ผูกกับบัตร
       const noteRow = await P.giftCardTxn.findFirst({ where: { giftCardId: m1.id, refType: "POST_PENDING" } });
