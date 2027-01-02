@@ -57,7 +57,7 @@ const dryRun = defineCrmOp({
     "Try a draft rule against real data of the last `days` days (1-90, 30 by default) and answer which records it would have caught. " +
     "Writes nothing: no run row, no event, no message - so it is safe to call before switching a rule on.",
   label: "ทดลองกฎอัตโนมัติ",
-  tool: { name: "crm_automation_dry_run", hint: "Use to show what an automation rule would do for a given record without doing it. Writes nothing." },
+  tool: { name: "crm_automation_dry_run", hint: "Use to test a draft automation rule against the shop's past data and list the records it would have caught. It cannot test one chosen record. Writes nothing." },
   input: z
     .object({
       name: text(120).min(1),

@@ -8,21 +8,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/src/components/airy";
 import { useLekaaSuppress } from "@/src/components/lekaa/core";
 import { useWideScreen } from "@/src/components/ui/page";
+import { FAB_FLOAT, FAB_ICON } from "@/src/components/ui/shell";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
-import { CTA_BOTTOM } from "@/src/theme/tokens";
 import type { KbLoadFail } from "./api";
 import { lateColors } from "./colors";
 import { useKbT } from "./strings";
 
 /** ความสูงปุ่มหลัก (.cta) */
 export const CTA_H = 58;
-/** ปุ่มกลม + มุมล่างขวา (เจ้าของสั่ง 24 ธ.ค. แทนแถบยาว) */
-export const FAB = 60;
-/** แถบย้อนกลับเหนือปุ่ม + */
-export const TOAST_BOTTOM = CTA_BOTTOM + FAB + 14;
-/** เว้นท้ายรายการ: การ์ดใบสุดท้ายเลื่อนพ้นปุ่ม + ได้ */
-export const LIST_PAD = CTA_BOTTOM + FAB + 20;
+/** แถบย้อนกลับเหนือปุ่ม · เว้นท้ายรายการให้พ้นปุ่ม */
+export { FAB_TOAST as TOAST_BOTTOM, FAB_PAD as LIST_PAD } from "@/src/components/ui/shell";
 /** เว้นล่างในแผ่น (.sheet padding-bottom 30) — เครื่องที่มีแถบโฮมสูงกว่า เว้นตามเครื่อง */
 export const useSheetPad = () => Math.max(30, useSafeAreaInsets().bottom + 10);
 
@@ -60,12 +56,12 @@ export function CtaButton({ label, testID, icon, flat = false, quiet = false, da
   );
 }
 
-/** ปุ่มเพิ่ม: วงกลม + ลอยมุมล่างขวาของเนื้อหา · ไม่มีคำบนปุ่ม โปรแกรมอ่านจออ่าน `label` */
-export function AddFab({ label, testID, wide, onPress }: { label: string; testID: string; wide: boolean; onPress: () => void }) {
+/** ปุ่มเพิ่ม: วงกลม + ลอยมุมล่างขวาของแผ่น (ขนาด/ระยะจาก ui/shell) · ไม่มีคำบนปุ่ม โปรแกรมอ่านจออ่าน `label` */
+export function AddFab({ label, testID, onPress }: { label: string; testID: string; onPress: () => void }) {
   const { c } = useTheme();
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={[styles.fab, wide && styles.fabWide, { backgroundColor: c.accent }, shadow(c.accentShadow)]}>
-      <Icon name="plus" size={28} color={c.onAccent} />
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={[FAB_FLOAT, { backgroundColor: c.accent }, shadow(c.accentShadow)]}>
+      <Icon name="plus" size={FAB_ICON} color={c.onAccent} />
     </Pressable>
   );
 }
@@ -135,7 +131,7 @@ export function Pills<K extends string>({ items, value, testID, onChange, wrap =
 export function FindField({ testID, label, value, focus = false, onChange }: { testID: string; label: string; value: string; focus?: boolean; onChange: (x: string) => void }) {
   const { c } = useTheme();
   return (
-    <View style={[styles.find, { backgroundColor: c.surface, borderColor: focus ? c.accent : c.divider }]}>
+    <View style={[styles.find, { backgroundColor: c.box, borderColor: focus ? c.accent : c.divider }]}>
       <Icon name="search" size={18} color={c.text} />
       <TextInput testID={testID} accessibilityLabel={label} value={value} onChangeText={onChange} autoFocus={focus} placeholder={label} placeholderTextColor={c.textDim} autoCorrect={false} maxLength={200} returnKeyType="search" clearButtonMode="while-editing" style={[styles.findIn, { color: c.text }, value ? styles.findOn : null]} />
     </View>
@@ -228,8 +224,6 @@ const styles = StyleSheet.create({
   lines: { width: 22, height: 22, alignItems: "center", justifyContent: "center", gap: 3.5 },
   line: { height: 2, borderRadius: 1 },
   cta: { height: CTA_H, borderRadius: CTA_H / 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  fab: { position: "absolute", right: 20, bottom: CTA_BOTTOM, width: FAB, height: FAB, borderRadius: FAB / 2, alignItems: "center", justifyContent: "center" },
-  fabWide: { right: 24 },
   ctaT: { fontSize: 16, lineHeight: 23, fontWeight: "400" },
   pillScroll: { flexGrow: 0, marginTop: 10 },
   pillIn: { paddingHorizontal: 20, gap: 8, paddingVertical: 2 },

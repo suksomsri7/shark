@@ -8,7 +8,7 @@ import { Icon, Loading } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { Files } from "./CardFiles";
 import { blindMirror, type CardComment, type CardData, type Checklist, type Step } from "./cardStore";
 import { dotColor, lateColors } from "./colors";
@@ -32,7 +32,7 @@ const BAR_GAP = 10;
 const PAGE_END = 24;
 
 /** ช่องพิมพ์ในที่: ส่งเมื่อกดเสร็จบนคีย์บอร์ด ออกจากช่อง หรือถูกถอดจากจอ — ครั้งเดียวต่อข้อความ · `saved` = ค่าที่ถือว่าไม่ต้องส่ง */
-function useCommit(initial: string, commit: (text: string) => void, saved = initial) {
+function useCommit(initial: string, commit: (text: string) => void, /** ข้อความที่ไม่ต้องส่ง · null = ส่งเสมอ */ saved: string | null = initial) {
   const [text, setText] = useState(initial);
   const ref = useRef({ text, commit, sent: saved });
   ref.current.text = text;
@@ -69,7 +69,7 @@ export function Avatar({ name }: { name: string }) {
 
 function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
-  return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow), style]}>{children}</View>;
+  return <View style={[styles.list, { backgroundColor: c.box }, style]}>{children}</View>;
 }
 
 /** ข้อความที่พิมพ์แล้วส่งไม่สำเร็จ: ยังอยู่ แตะเพื่อทำต่อ · x = ไม่เอาแล้ว */
@@ -354,7 +354,7 @@ function Title({ title, kept, on, setOn, wide, editable, onSave }: { title: stri
 function TitleInput({ title, kept, style, onSave, onDone }: { title: string; kept: Kept | null; style: object; onSave: (t: string, was: string) => void; onDone: () => void }) {
   const t = useKbT();
   const [was] = useState(kept?.was ?? title);
-  const f = useCommit(kept?.text ?? title, (x) => onSave(x, was), was);
+  const f = useCommit(kept?.text ?? title, (x) => onSave(x, was), kept ? null : title); // แก้จากข้อความค้าง: พิมพ์กลับเป็นชื่อเดิมก็ต้องให้ store ตัดสิน (ที่ค้างอาจลงไปแล้ว)
   return (
     <TextInput
       testID="kanban.card.title-input"
@@ -563,7 +563,7 @@ function More({ ctl, data }: { ctl: CardCtl; data: CardData }) {
 function Message({ label, onMenu, children }: { label: string; onMenu?: () => void; children: ReactNode }) {
   const { c } = useTheme();
   const t = useKbT();
-  const box = [styles.msg, onMenu && styles.msgMenu, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)];
+  const box = [styles.msg, onMenu && styles.msgMenu, { backgroundColor: c.box }];
   if (!onMenu) {
     return (
       <View accessible style={box}>

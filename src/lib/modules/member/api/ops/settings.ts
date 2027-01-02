@@ -149,7 +149,7 @@ const visibilitySet = defineMemberOp({
   kind: "danger",
   action: "member.privacy.manage",
   summary:
-    "Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data: staff can find and open every member, give points, stamp cards and hand over rewards. Editing, tagging, suspending, merging and linking members of other branches stays refused, their sensitive fields stay hidden, and work is still recorded at the staff member's own branch.",
+    "Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data, and opens counter work only: staff can find and open every member, see balances, give points for a purchase, stamp cards, and redeem rewards for them at the staff member's own branch. Back-office work stays limited to the staff member's own branches whether this is on or off: adjusting points, cancelling stamps, handing over or cancelling redemptions made elsewhere, vouchers and personal coupons, tiers, editing, tagging, suspending, merging, linking and erasing members. Sensitive fields of members of other branches stay hidden.",
   label: "ตั้งการเห็นสมาชิกข้ามสาขา",
   input: z
     .object({ allBranches: z.boolean(), reason: z.string().trim().min(5).max(200).describe("Why the setting is changing. Stored in the audit log.") })

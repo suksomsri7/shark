@@ -11,6 +11,7 @@ import { api, ApiError, BASE_URL } from "@/src/api/client";
 import { getTenantId, getToken } from "@/src/lib/session";
 import { useAuth } from "@/src/lib/auth-context";
 import { langFrom, setLang } from "@/src/i18n";
+import { badgeStore } from "@/src/lib/badge-store";
 import { resetInboxState } from "@/src/api/inbox";
 import { needsFullCard, textNeedsFullCard } from "./full-card";
 import type { CalItemDto } from "@/src/api/calendar";
@@ -301,8 +302,15 @@ function afterAction<T>(path: string, p: Promise<T>): Promise<T> {
 }
 
 // ───────── เส้นที่มี [id] (S2.4 ห้องงาน · ชื่อ/รูปตาม S1.14 docs/api/SECRETARY-API.md) ─────────
+/**
+ * ประเภทของการยืนยันสองชั้นจากเซิร์ฟเวอร์ (kind-tables.ts `CONFIRM_KINDS`) — จอเลือกข้อความจากช่องนี้ ไม่เดาจากชื่อชนิดงาน ·
+ *   เซิร์ฟเวอร์รุ่นเก่าไม่ส่ง / ค่าที่แอปไม่รู้จัก = null ⇒ ข้อความเดิม
+ */
+export type ConfirmKind = "remove" | "important" | "send";
+export const confirmKindOf = (v: unknown): ConfirmKind | null => (v === "remove" || v === "important" || v === "send" ? v : null);
+
 /** ผลอนุมัติ (200 เสมอ · ไม่ผ่าน = ok:false + note ไทย) · DESTRUCTIVE ที่ยังไม่ยืนยัน 2 ชั้น ⇒ needsSecondConfirm */
-export type ApproveRes = { ok: boolean; note?: string; needsSecondConfirm?: boolean; needsFullView?: boolean; why?: string; doneCount?: number; results?: { summary?: string; ok?: boolean; note?: string }[] };
+export type ApproveRes = { ok: boolean; note?: string; needsSecondConfirm?: boolean; confirmKind?: string; alsoSends?: boolean; needsFullView?: boolean; why?: string; doneCount?: number; results?: { summary?: string; ok?: boolean; note?: string }[] };
 export type RejectBody = { note?: string; remember?: "JOB" | "RULE" };
 /** POST/PUT งานประจำ (สัญญา SECRETARY-API · รุ่นแรกแอปตั้งได้แค่ DAILY/WEEKLY) */
 export type ScheduleBody = { instruction: string; hourBkk: number; frequency: "DAILY" | "WEEKLY"; days?: number[]; channels: ("push" | "room")[] };
@@ -354,26 +362,26 @@ export function secGetId<P extends keyof GetIdMap>(path: P, id: string, q?: Quer
 }
 
 /** MCP มือถือ ▸ ข้อเสนอฉบับเต็ม (GET secretary/proposals/[id]) — summary ทั้งหมด (ขึ้นบรรทัดตามเดิม) + สถานะ */
-export type FullProposal = { id: string; summary: string; summaryLength: number; status: string; origin: Origin | null; kindLabel: string | null };
+export type FullProposal = { id: string; summary: string; summaryLength: number; status: string; origin: Origin | null; kindLabel: string | null; confirmKind: ConfirmKind | null };
 /** ไม่ PENDING / หมดอายุ ⇒ เซิร์ฟเวอร์ส่งแค่ status (summary ว่าง — จอแสดงสถานะ "ถูกจัดการแล้ว") */
 export function normalizeFullProposal(v: unknown): FullProposal | null {
   const o = rec(rec(v).proposal);
   const id = str(o.id);
   const status = str(o.status).toUpperCase();
   if (!id) return null;
-  if (typeof o.summary !== "string") return status && status !== "PENDING" ? { id, summary: "", summaryLength: 0, status, origin: null, kindLabel: null } : null;
-  return { id, summary: o.summary, summaryLength: Number(o.summaryLength) || o.summary.length, status, origin: originOf(o.origin), kindLabel: strOrNull(o.kindLabel) };
+  if (typeof o.summary !== "string") return status && status !== "PENDING" ? { id, summary: "", summaryLength: 0, status, origin: null, kindLabel: null, confirmKind: null } : null;
+  return { id, summary: o.summary, summaryLength: Number(o.summaryLength) || o.summary.length, status, origin: originOf(o.origin), kindLabel: strOrNull(o.kindLabel), confirmKind: confirmKindOf(o.confirmKind) };
 }
 
 /** MCP มือถือ (รอบ 2) ▸ แผนฉบับเต็ม (GET secretary/plans/[id]) — ชื่อ + ทุกขั้น (ชนิด · ระบบ · ลบถาวรไหม · ข้อความเต็ม) */
-export type FullPlanStep = { kind: string; module: string; kindLabel: string | null; destructive: boolean; summary: string };
-export type FullPlan = { id: string; title: string; status: string; destructive: boolean; steps: FullPlanStep[]; origin: Origin | null };
+export type FullPlanStep = { kind: string; module: string; kindLabel: string | null; destructive: boolean; confirmKind: ConfirmKind | null; summary: string };
+export type FullPlan = { id: string; title: string; status: string; destructive: boolean; confirmKind: ConfirmKind | null; alsoSends: boolean; steps: FullPlanStep[]; origin: Origin | null };
 export function normalizeFullPlan(v: unknown): FullPlan | null {
   const o = rec(rec(v).plan);
   const id = str(o.id);
   const status = str(o.status).toUpperCase();
   if (!id) return null;
-  if (!Array.isArray(o.steps)) return status && status !== "PENDING" ? { id, title: "", status, destructive: false, steps: [], origin: null } : null;
+  if (!Array.isArray(o.steps)) return status && status !== "PENDING" ? { id, title: "", status, destructive: false, confirmKind: null, alsoSends: false, steps: [], origin: null } : null;
   // รอบแก้ 21 ธ.ค. (d) ▸ ปิดแบบปลอดภัย: ขั้นใดขั้นหนึ่งอ่านไม่ได้ (ไม่ใช่ object · ไม่มี summary · ไม่มีชนิด) ⇒ ถือว่ายังโหลดฉบับเต็มไม่ได้ (null —
   //   ปุ่มอนุมัติปิด) แทนการแสดงแผนที่สั้นกว่าของจริง ◂
   const raw = o.steps as unknown[];
@@ -384,9 +392,9 @@ export function normalizeFullPlan(v: unknown): FullPlan | null {
     const x = rec(item);
     const kind = str(x.kind);
     if (typeof x.summary !== "string" || !kind) return null;
-    steps.push({ kind, module: str(x.module) || moduleOfKind(kind), kindLabel: strOrNull(x.kindLabel), destructive: str(x.risk).toUpperCase() === "DESTRUCTIVE", summary: x.summary });
+    steps.push({ kind, module: str(x.module) || moduleOfKind(kind), kindLabel: strOrNull(x.kindLabel), destructive: str(x.risk).toUpperCase() === "DESTRUCTIVE", confirmKind: confirmKindOf(x.confirmKind), summary: x.summary });
   }
-  return { id, title: str(o.title), status, destructive: o.hasDestructive === true || steps.some((s) => s.destructive), steps, origin: originOf(o.origin) };
+  return { id, title: str(o.title), status, destructive: o.hasDestructive === true || steps.some((s) => s.destructive), confirmKind: confirmKindOf(o.confirmKind), alsoSends: o.alsoSends === true, steps, origin: originOf(o.origin) };
 }
 
 // ───────── MOBILE-CARDS (22 ธ.ค.) ▸ "ต้องเห็นทั้งใบก่อนอนุมัติ" ─────────
@@ -430,7 +438,7 @@ export async function loadFullApproval(r: InboxRow): Promise<LoadedFull> {
     }
     const full = normalizeFullProposal(await secGetId("secretary/proposals/[id]", r.id, undefined, opts));
     if (!full) return { status: "partial" };
-    return full.status !== "PENDING" ? { status: "gone" } : { status: "ok", item: { ...(inboxToApproval(r) as ProposalItem), summary: full.summary, origin: full.origin ?? r.origin } };
+    return full.status !== "PENDING" ? { status: "gone" } : { status: "ok", item: { ...(inboxToApproval(r) as ProposalItem), summary: full.summary, confirmKind: full.confirmKind ?? r.confirmKind, origin: full.origin ?? r.origin } };
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 404) throw e;
     if (e.code === "not_found" && e.detail) return { status: "gone" }; // เส้นมีอยู่ แต่ไม่พบรายการ (ถูกจัดการ/มองไม่เห็นแล้ว)
@@ -448,7 +456,7 @@ export async function loadFullPlan(item: PlanItem): Promise<LoadedFull> {
     const p = normalizeFullPlan(await secGetId("secretary/plans/[id]", item.id));
     if (!p) return { status: "partial" };
     if (p.status !== "PENDING") return { status: "gone" };
-    return { status: "ok", item: { ...item, title: p.title || item.title, steps: fullSteps(p), destructive: p.destructive || item.destructive, origin: p.origin ?? item.origin } };
+    return { status: "ok", item: { ...item, title: p.title || item.title, steps: fullSteps(p), destructive: p.destructive || item.destructive, confirmKind: p.confirmKind ?? item.confirmKind, alsoSends: p.alsoSends || item.alsoSends, origin: p.origin ?? item.origin } };
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 404) throw e;
     if (e.code === "not_found" && e.detail) return { status: "gone" };
@@ -468,7 +476,7 @@ async function loadFromRoom(r: InboxRow): Promise<ApprovalItem | null> {
 }
 // ◂ MOBILE-CARDS
 
-const fullSteps = (p: FullPlan): StepRow[] => p.steps.map((s) => ({ kind: s.kind, module: s.module, summary: s.summary, status: "wait" as const, kindLabel: s.kindLabel, destructive: s.destructive }));
+const fullSteps = (p: FullPlan): StepRow[] => p.steps.map((s) => ({ kind: s.kind, module: s.module, summary: s.summary, status: "wait" as const, kindLabel: s.kindLabel, destructive: s.destructive, confirmKind: s.confirmKind }));
 /** ชีตอ่านเต็มของแผน → รูปการ์ดอนุมัติ (ขั้นครบ · ใช้กับยืนยัน 2 ชั้นเดิม) */
 export function fullPlanToApproval(r: InboxRow, p: FullPlan): PlanItem {
   return {
@@ -478,6 +486,8 @@ export function fullPlanToApproval(r: InboxRow, p: FullPlan): PlanItem {
     origin: p.origin ?? r.origin,
     steps: fullSteps(p),
     destructive: p.destructive || r.cls.destructive,
+    confirmKind: p.confirmKind ?? r.confirmKind,
+    alsoSends: p.alsoSends || r.alsoSends,
     why: r.why,
     pending: true,
     canApprove: r.canApprove,
@@ -663,7 +673,7 @@ export function normalizeMessages(v: unknown): MsgRow[] {
 
 /** สถานะขั้น (S1.14: PENDING|RUNNING|DONE|FAILED|SKIPPED) → done ✓ · run ● · wait ⏸ · fail ✕ · skip – */
 export type StepStatus = "done" | "run" | "wait" | "fail" | "skip";
-export type StepRow = { kind: string; module: string; summary: string; status: StepStatus; kindLabel?: string | null; destructive?: boolean };
+export type StepRow = { kind: string; module: string; summary: string; status: StepStatus; kindLabel?: string | null; destructive?: boolean; confirmKind?: ConfirmKind | null };
 function stepStatus(v: unknown, fallback: StepStatus): StepStatus {
   const s = String(v ?? "").toUpperCase();
   if (s === "DONE" || s === "OK" || s === "EXECUTED") return "done";
@@ -682,6 +692,8 @@ export type ProposalItem = {
   /** ข้อความเต็มจากเซิร์ฟเวอร์ (chat.send = เนื้อความทั้งฉบับ · §M) */
   summary: string;
   destructive: boolean;
+  /** ประเภทของการยืนยันสองชั้นจากเซิร์ฟเวอร์ · ไม่ส่ง = null (ข้อความเดิม) */
+  confirmKind?: ConfirmKind | null;
   money: boolean;
   customerFacing: boolean;
   piiExport: boolean;
@@ -698,7 +710,7 @@ export type ProposalItem = {
   /** MCP มือถือ ▸ ที่มา (ผู้ช่วยภายนอก ฯลฯ) · ไม่ส่ง = null */
   origin?: Origin | null;
 };
-export type PlanItem = { type: "plan"; id: string; title: string; steps: StepRow[]; destructive: boolean; why: string | null; pending: boolean; canApprove: boolean; at: string; origin?: Origin | null };
+export type PlanItem = { type: "plan"; id: string; title: string; steps: StepRow[]; destructive: boolean; confirmKind?: ConfirmKind | null; /** มีขั้นที่ส่งถึงลูกค้าปนกับงานประเภทอื่น */ alsoSends?: boolean; why: string | null; pending: boolean; canApprove: boolean; at: string; origin?: Origin | null };
 export type ApprovalItem = ProposalItem | PlanItem;
 
 /**
@@ -733,7 +745,7 @@ function planOf(o: Record<string, unknown>, pending: boolean): PlanItem {
       // ขั้นที่ไม่มีข้อความยังแสดง (การ์ดใช้ชื่อชนิดงานแทน) — ห้ามทิ้งเงียบ ๆ แล้วแผนดูสั้นกว่าของจริง
       return { kind, module: str(x.module) || moduleOfKind(kind), summary: str(x.summary), status: stepStatus(x.status, "wait") };
     });
-  return { type: "plan", id: str(o.id), title: str(o.title), steps, destructive: o.hasDestructive === true, why: whyOf(o.why), pending, canApprove: o.canApprove !== false, at: isoOf(o.createdAt) };
+  return { type: "plan", id: str(o.id), title: str(o.title), steps, destructive: o.hasDestructive === true, confirmKind: confirmKindOf(o.confirmKind), alsoSends: o.alsoSends === true, why: whyOf(o.why), pending, canApprove: o.canApprove !== false, at: isoOf(o.createdAt) };
 }
 
 /** GET rooms/[id]/proposals → ข้อเสนอ + แผนที่รออนุมัติ */
@@ -753,6 +765,7 @@ export function normalizeApprovals(v: unknown): ApprovalItem[] {
         module: moduleOfKind(kind),
         summary: typeof o.summary === "string" ? o.summary.trim() : "",
         destructive: o.risk === "DESTRUCTIVE" || cls.destructive === true || o.destructive === true,
+        confirmKind: confirmKindOf(o.confirmKind),
         money: cls.money === true,
         customerFacing: cls.customerFacing === true,
         piiExport: cls.piiExport === true,
@@ -954,14 +967,12 @@ export function useSecretaryMe(): SecretaryMe | null {
 // ───────── badge 3 โซน — store กลาง (R-S2.1e) · โหลดที่ layout ของโซน (focus/foreground) ─────────
 export type ZoneCounts = { secretary: number; customers: number; team: number; calendar: number };
 const ZERO: ZoneCounts = { secretary: 0, customers: 0, team: 0, calendar: 0 };
-let badges: ZoneCounts = ZERO;
-const badgeListeners = new Set<() => void>();
+const badges = badgeStore<ZoneCounts>(ZERO);
 
 // S2.14 (R-S2.13b · §Y.2): badge 3 โซนจาก `GET secretary/badges` เส้นเดียว (เดิมยิง 3–4 เส้น)
 //   เลขา = approvals (รออนุมัติที่ฉันกดได้ของกิจการนี้) · ลูกค้า = customers (ห้องที่ยังไม่อ่าน · ไม่มีสิทธิ์อ่านแชท = 0)
 //   ทีม = team.invites (คำเชิญรอรับ · server นับเฉพาะ OWNER/MANAGER) + team.help (ห้องที่ถูกเรียกมาช่วย) + team.support (เรื่องช่วยเหลือที่ยังไม่อ่าน)
 //   สิทธิ์ดูแชทลูกค้า: เส้นนี้ไม่บอก (customers=0 ทั้ง "ไม่มีสิทธิ์" และ "อ่านหมด") ⇒ ไอคอนลูกค้าซ่อนจาก 403 ของ K1/K2/K3 เท่านั้น (ตั๋ว server: เพิ่มธงสิทธิ์ใน badges)
-let badgeSeq = 0;
 const nonNeg = (v: unknown) => Math.max(0, Math.floor(Number(v ?? 0) || 0));
 /** แปลงผล secretary/badges เป็นตัวเลข 3 โซน (pure · รูปเสีย = 0) */
 export function zoneCountsOf(r: Partial<ZoneBadgesRes> | null | undefined): ZoneCounts {
@@ -975,12 +986,10 @@ export function zoneCountsOf(r: Partial<ZoneBadgesRes> | null | undefined): Zone
   };
 }
 export async function refreshZoneBadges(): Promise<void> {
-  const seq = ++badgeSeq;
+  const put = badges.begin(); // รอบใหม่กว่าเริ่มแล้ว (เปลี่ยนร้าน/กดซ้ำ) — ผลเก่าไม่ทับ
   const r = await secGet("secretary/badges").catch(() => null);
-  if (seq !== badgeSeq) return; // รอบใหม่กว่าเริ่มแล้ว (เปลี่ยนร้าน/กดซ้ำ) — ผลเก่าไม่ทับ
   if (!r) return; // พลาด = คงตัวเลขเดิม (เปลี่ยนร้านล้างเป็น 0 แล้วที่ useSecretaryZone)
-  badges = zoneCountsOf(r);
-  badgeListeners.forEach((fn) => fn());
+  put(zoneCountsOf(r));
 }
 
 // ───────── สิทธิ์ดูแชทลูกค้า (S2.17) — false = ซ่อนไอคอน "ลูกค้า" ใน SecTopBar ─────────
@@ -1004,16 +1013,8 @@ export function useCustomersAccess(): boolean {
   );
 }
 
-const getBadges = () => badges;
 export function useZoneBadgeCounts(): ZoneCounts {
-  return useSyncExternalStore(
-    (l) => {
-      badgeListeners.add(l);
-      return () => badgeListeners.delete(l);
-    },
-    getBadges,
-    getBadges,
-  );
+  return useSyncExternalStore(badges.subscribe, badges.get, badges.get);
 }
 
 /**
@@ -1025,9 +1026,7 @@ export function useSecretaryZone(): void {
   const userId = user?.id ?? null;
   useEffect(() => {
     resetSecretaryMe();
-    badges = ZERO;
-    badgeSeq++; // ผลของร้านเดิมที่ยังค้างอยู่ไม่ทับร้านใหม่
-    badgeListeners.forEach((fn) => fn());
+    badges.enter(`${userId ?? ""}|${activeTenantId ?? ""}`);
     setCustomersAccess(true);
     resetInboxState(); // R-S2.17c: ระบบแชทที่เลือก + canReply ของร้านเดิมไม่ข้ามร้าน
     void loadSecretaryMe(userId);
@@ -1254,6 +1253,9 @@ export type InboxRow = {
   /** เหตุผลที่ต้องอนุมัติจากเซิร์ฟเวอร์ (มีเมื่อ canApprove) — ไม่มี = ไม่แสดง */
   why: string | null;
   cls: InboxClass;
+  /** ประเภทของการยืนยันสองชั้นจากเซิร์ฟเวอร์ · ไม่ส่ง = null */
+  confirmKind: ConfirmKind | null;
+  alsoSends: boolean;
   createdAt: string;
   expiresAt: string | null;
   /**
@@ -1322,6 +1324,8 @@ export function normalizeInbox(v: unknown): InboxRow[] {
         canOpenRoom: o.canOpenRoom !== false,
         why: whyOf(o.why),
         cls: inboxClassOf(kind, risk, o.class ?? o.classes),
+        confirmKind: confirmKindOf(o.confirmKind),
+        alsoSends: o.alsoSends === true,
         createdAt: isoOf(o.createdAt),
         expiresAt: isoOrNull(o.expiresAt),
         summaryTruncated: truncated,
@@ -1337,7 +1341,7 @@ export function normalizeInbox(v: unknown): InboxRow[] {
 
 /** แถวกล่องรวม → รูปของการ์ดอนุมัติ (ใช้ useApprovalFlow เดิม: ยืนยัน 2 ชั้น · ชีตตีกลับ C4) — ไม่มี payload ⇒ แก้ไม่ได้ (แก้ในห้อง) */
 export function inboxToApproval(r: InboxRow): ApprovalItem {
-  if (r.type === "plan") return { type: "plan", id: r.id, title: r.summary, steps: [], destructive: r.cls.destructive, why: r.why, pending: true, canApprove: r.canApprove, at: r.createdAt, origin: r.origin };
+  if (r.type === "plan") return { type: "plan", id: r.id, title: r.summary, steps: [], destructive: r.cls.destructive, confirmKind: r.confirmKind, alsoSends: r.alsoSends, why: r.why, pending: true, canApprove: r.canApprove, at: r.createdAt, origin: r.origin };
   return {
     type: "proposal",
     id: r.id,
@@ -1345,6 +1349,7 @@ export function inboxToApproval(r: InboxRow): ApprovalItem {
     module: r.module,
     summary: r.summary,
     destructive: r.cls.destructive,
+    confirmKind: r.confirmKind,
     money: r.cls.money,
     customerFacing: r.cls.customer,
     piiExport: false,

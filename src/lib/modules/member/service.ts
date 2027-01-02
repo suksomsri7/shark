@@ -7,7 +7,12 @@ import type { MemberTier, Prisma, PrismaClient } from "@prisma/client";
 // WO 3.1 — Party (INTEGRATION-MAP §F.1/§F.7): findOrCreate คือทางเข้าที่แชท (maybeAutoLinkMember)
 // เรียกอยู่แล้ว ⇒ hook ที่นี่พอ ครอบคลุมแชทโดยไม่ต้องแตะ chat/** · เรียกผ่าน facade เท่านั้น (F2.2)
 import * as party from "@/lib/modules/party";
+import { holdConsentChain, holdConsents, LEGACY_CONSENT_CHANNELS, notYetQuitOf, retryTxConflict } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError } from "./errors";
+import { writeAudit } from "@/lib/core/audit";
+import { getChannel } from "@/lib/core/channels";
+import type { MemberActor } from "./access";
+import { mayHandleValue } from "./visibility";
 
 // Member (แกนกลาง CRM) — service ที่โมดูลอื่นเรียก (contract 2.6/2.7)
 // รับ client optional เพื่อ join transaction ของผู้เรียก (Booking/POS)
@@ -200,9 +205,11 @@ export async function findOrCreate(
 
 // ── แก้ไขข้อมูลสมาชิก (backoffice) — scope tenant · กันเบอร์/อีเมลชนสมาชิกอื่นในระบบเดียวกัน ──
 // patch: field ที่ไม่ส่ง = คงค่าเดิม (undefined = ไม่แตะ) · ส่ง null/"" = ล้างค่า
+// ใครแก้ใครได้ = ด่าน "แก้ไขได้" เดียวกับ `profile.ts updateMember` (สังกัดสาขาตน · ไม่ถามสวิตช์) · ไม่ได้ = ไม่พบ (รอบ 16) · คนเดียวกันนี้ลงเป็นหลักฐานเมื่อการแก้ถอนความยินยอม
 // กติกา: ต้องเหลือชื่อหรือเบอร์อย่างน้อย 1 อย่าง · เบอร์/อีเมลซ้ำสมาชิกอื่น (memberSystem เดียวกัน) → throw ไทย
 export async function updateCustomer(
   ctx: { tenantId: string },
+  actor: MemberActor,
   customerId: string,
   patch: {
     name?: string | null;
@@ -214,11 +221,13 @@ export async function updateCustomer(
   const existing = await prisma.customer.findFirst({
     where: { id: customerId, tenantId: ctx.tenantId },
   });
-  if (!existing) throw new Error("ไม่พบสมาชิกนี้");
+  if (!existing || !(await mayHandleValue({ tenantId: ctx.tenantId, systemId: existing.memberSystemId }, actor, { customerId }))) throw new Error("ไม่พบสมาชิกนี้");
 
   const name = patch.name !== undefined ? patch.name?.trim() || null : existing.name;
   const phone = patch.phone !== undefined ? normPhone(patch.phone) : existing.phone;
-  const email = patch.email !== undefined ? normEmail(patch.email) : existing.email;
+  // ต่างจากของเดิมแค่ตัวพิมพ์ = ไม่ได้เปลี่ยน ⇒ คงค่าเดิม (เขียนตัวเล็กทับ = ข้อมูลเก่าสองคนที่ต่างแค่ตัวพิมพ์กลายเป็นอีเมลเดียวกัน แล้วการค้นจับคนผิด)
+  const emailChanged = patch.email !== undefined && normEmail(patch.email) !== normEmail(existing.email);
+  const email = emailChanged ? normEmail(patch.email) : existing.email;
 
   if (!name && !phone) throw new Error("ต้องมีชื่อหรือเบอร์อย่างน้อย 1 อย่าง");
 
@@ -229,19 +238,17 @@ export async function updateCustomer(
     });
     if (dupPhone) throw new Error("เบอร์นี้มีสมาชิกอื่นในระบบใช้แล้ว");
   }
-  if (email && email !== existing.email) {
+  if (email && emailChanged) {
     const dupEmail = await prisma.customer.findFirst({
-      where: { memberSystemId: existing.memberSystemId, email, id: { not: customerId } },
+      where: { memberSystemId: existing.memberSystemId, email: ciEquals(email), id: { not: customerId } },
     });
     if (dupEmail) throw new Error("อีเมลนี้มีสมาชิกอื่นในระบบใช้แล้ว");
   }
 
   // marketingConsent: เปลี่ยนจากไม่ยินยอม→ยินยอม = ประทับเวลา · ถอนยินยอม = ล้างเวลา
-  const marketingConsent =
-    patch.marketingConsent !== undefined ? patch.marketingConsent : existing.marketingConsent;
-  let consentAt = existing.consentAt;
-  if (marketingConsent && !existing.marketingConsent) consentAt = new Date();
-  if (!marketingConsent) consentAt = null;
+  // ไม่ส่งมา = ไม่แตะธงเลย (เขียนค่าที่อ่านไว้กลับไป = ทับการถอนที่เพิ่งบันทึก)
+  const consentPatch = (granted: boolean | undefined): { marketingConsent?: boolean; consentAt?: Date | null } =>
+    granted === undefined ? {} : !granted ? { marketingConsent: false, consentAt: null } : { marketingConsent: true, ...(existing.marketingConsent ? {} : { consentAt: new Date() }) };
 
   // WO 3.1 — เติม partyId ให้สมาชิกเก่าที่ยังไม่มี (backfill on write) · ล้มเหลว = ข้าม (ไม่ throw)
   let partyId = existing.partyId;
@@ -250,10 +257,62 @@ export async function updateCustomer(
     partyId = await party.safeFindOrCreate(ctx.tenantId, { name: partyName, phone, email, kind: "PERSON" });
   }
 
-  return prisma.customer.update({
-    where: { id: customerId },
-    data: { name, phone, email, marketingConsent, consentAt, partyId },
-  });
+  const save = (client: Client, granted: boolean | undefined) =>
+    client.customer.update({ where: { id: customerId }, data: { name, phone, email, ...consentPatch(granted), partyId } });
+  if (patch.marketingConsent === false && existing.marketingConsent) {
+    // เอาติ๊กออก = พนักงานบันทึกว่าลูกค้าขอเลิกรับ ⇒ ถอนทุกช่องที่ยังยินยอม (ตัวส่งข้อความอ่านแถว ไม่ได้อ่านธงนี้)
+    // มติเจ้าของ 1 ม.ค.: LINE · อีเมล · SMS ต้องมีแถวถอนจริงครบทั้งสามช่องเสมอ แม้ลูกค้าไม่เคยมีรายการรายช่องทาง (ช่องอื่นไม่สร้างให้)
+    const { setConsent } = await import("./privacy"); // โหลดตอนใช้ — privacy ลากโมดูลอนุมัติ/แต้มมาด้วย
+    const consentCtx = { tenantId: ctx.tenantId, systemId: existing.memberSystemId, actorUserId: actor.userId || null };
+    const { row, audits } = await retryTxConflict(() =>
+      prisma.$transaction(async (tx) => {
+        const chain = await holdConsentChain(tx, consentCtx, customerId);
+        const ids = chain.map((c) => c.id);
+        const ownerId = ids[ids.length - 1] ?? customerId;
+        // ทุกแถวที่ยังไม่มีหลักฐานการถอนจริง ไม่ใช่แค่ที่ยินยอมอยู่ — ช่องที่ไม่ได้ติ๊กตอนสมัครก็เพิ่งถูกขอเลิกรับพร้อมกัน
+        const unquit = new Map<string, Awaited<ReturnType<typeof notYetQuitOf>>>();
+        for (const id of ids) unquit.set(id, await notYetQuitOf(tx, consentCtx, id));
+        const rows = (await tx.memberConsent.findMany({ where: { customerId: { in: ids } }, orderBy: { channel: "asc" } })).filter((r) => getChannel(r.channel)?.canConsent);
+        const open = rows.filter((r) => unquit.get(r.customerId)?.(r));
+        const opened = new Set(open.map((r) => r.channel));
+        const settled = new Set(rows.filter((r) => r.customerId === ownerId && !open.includes(r)).map((r) => r.channel));
+        const quit = [...new Set([...opened, ...LEGACY_CONSENT_CHANNELS.filter((c) => !settled.has(c))])].sort();
+        // ช่องที่ถอนจริงไว้ก่อนแล้ว: ไม่แตะแถว (หลักฐานเดิมคงอยู่) แต่ประวัติบอกว่าครั้งนี้ใครสั่งไม่รับ
+        const alreadyRefused = [...settled].filter((c) => !quit.includes(c));
+        const audits: { targetId: string; after: Record<string, unknown> }[] = [];
+        for (const channel of quit) {
+          await setConsent(consentCtx, actor, customerId, { channel, granted: false, source: "STAFF" }, tx);
+          const touched = new Set([ownerId, ...open.filter((r) => r.channel === channel).map((r) => r.customerId)]);
+          for (const targetId of touched) audits.push({ targetId, after: { channel, granted: false, source: "STAFF" } });
+        }
+        // ธงดับไปแล้วระหว่างรอคิว (ลูกค้าถอนเอง / กดซ้อน) = คนอื่นเป็นคนเอาออก ไม่ลงหลักฐานซ้ำ
+        if (chain[0]?.marketingConsent) {
+          // หนึ่งบรรทัดต่อการกดหนึ่งครั้ง · ลูกค้าเห็นข้อความนี้ในประวัติของตัวเอง
+          await tx.memberActivity.create({
+            data: { tenantId: ctx.tenantId, customerId: ownerId, module: "member", type: "MARKETING_FLAG_OFF", summary: "ร้านบันทึกว่าไม่รับข่าวสาร", data: { source: "STAFF", requestedCustomerId: customerId, channels: quit, alreadyRefused }, actorUserId: actor.userId || null },
+          });
+          if (audits.length === 0 || alreadyRefused.length > 0) {
+            audits.push({ targetId: ownerId, after: { marketingConsent: false, channels: [], alreadyRefused, source: "STAFF", ...(ownerId === customerId ? {} : { requestedCustomerId: customerId }) } });
+          }
+        }
+        await tx.customer.updateMany({ where: { id: { in: ids }, marketingConsent: true }, data: { marketingConsent: false, consentAt: null } });
+        return { row: await save(tx, false), audits };
+      }),
+    );
+    for (const a of audits) await writeAudit({ tenantId: ctx.tenantId, actorId: actor.userId || null, action: "member.privacy.consent", targetType: "Customer", ...a });
+    return row;
+  }
+  // ธงไม่ได้ติ๊กอยู่แล้วและส่งมาว่าไม่ติ๊ก = ไม่มีอะไรเปลี่ยน ⇒ ไม่เขียนธง (ลูกค้าที่ยินยอมแทรกตอนนี้ `setConsent` ตั้งธงให้ตรงแถวไว้แล้ว)
+  if (patch.marketingConsent !== true) return save(prisma, undefined);
+  // ติ๊กเพิ่ม = ตั้งธงอย่างเดียว ไม่เปิดความยินยอมรายช่องทางให้เอง
+  // ฟอร์มที่เปิดค้างส่งค่าติ๊กเก่ามาได้: ลูกค้าที่มีบันทึกรายช่องทางและถอนครบแล้ว ธงรวมต้องไม่กลับเป็น "ยินยอม"
+  return retryTxConflict(() =>
+    prisma.$transaction(async (tx) => {
+      await holdConsents(tx, ctx.tenantId, [customerId]);
+      const rows = await tx.memberConsent.findMany({ where: { customerId, channel: { in: [...LEGACY_CONSENT_CHANNELS] } }, select: { granted: true } });
+      return save(tx, rows.length > 0 && !rows.some((r) => r.granted) ? false : true);
+    }),
+  );
 }
 
 // ── Public storefront (สมัครสมาชิกเอง · no-auth) ──

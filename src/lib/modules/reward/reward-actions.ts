@@ -14,7 +14,7 @@ import { assertCan, ForbiddenError } from "@/lib/core/rbac";
 import { safeReason } from "@/lib/core/errors";
 import { canReadMember, hasMemberPerm, toMemberActor, type MemberActor } from "@/lib/modules/member";
 // 🔴 prisma ผ่าน `./service` (ไม่ใช่ `@/lib/core/db` ตรง) — กัน fitness F5 เพิ่มไฟล์ใหม่ที่แตะ prisma ดิบ
-import { prisma } from "./service";
+import { assertCounterRedeem, prisma } from "./service";
 import {
   cancelV2,
   createRewardV2,
@@ -107,10 +107,12 @@ export async function redeemRewardAction(input: {
   try {
     const { ctx, actor } = await gate(input.systemId);
     if (!hasMemberPerm(actor, "member.loyalty.read")) throw new ForbiddenError({ module: "member", action: "member.loyalty.read" });
+    // กฎเดียวกับแอป: มองเห็นตามสวิตช์ + สาขาที่ดูแล · ดูแลหลายสาขาต้องเลือก (`redeemV2` ตรวจซ้ำ แต่ยอมให้ไม่บอกสาขา)
+    const unitId = await assertCounterRedeem(actor, { tenantId: ctx.tenantId, rewardSystemId: ctx.systemId, customerId: input.customerId, unitId: input.unitId, mustPick: true });
     const res = await redeemV2(ctx, actor, {
       rewardId: input.rewardId,
       customerId: input.customerId,
-      unitId: input.unitId ?? null,
+      unitId,
       idempotencyKey: input.idempotencyKey,
     });
     revalidatePath(PATH(input.systemId));

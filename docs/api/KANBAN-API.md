@@ -205,7 +205,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/automation/rules" 
 
 #### `automation.runs.list`
 
-**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
+**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. A rule that cannot create its new card because the target board or column is archived is always `FAILED`, and none of its steps is done: the targets are checked before the first step. `skippedSteps` is true when some step (a notification nobody could receive) was passed over: on an `OK` run `detail` says which and why, on a `FAILED` run `detail` gives the failure first and only the numbers of the skipped steps after it (in Thai). `morningNotice` is set when a rule ran because a repeating task created its card at night: its notify steps wait for the shop's morning while every other step runs at once. `waiting` = not sent yet, `sent` = sent in the morning to at least one person (`detail` says so when the rest did not get it), `notSent` = not sent (`detail` says why, for example the card was finished first); otherwise null. Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
 
 Path parameters: `id` (required).
 
@@ -322,7 +322,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/export" \
 
 #### `fields.list`
 
-**GET /boards/{id}/fields** - List the custom fields defined on a board, in display order. · scope: `kanban.board.read` · read
+**GET /boards/{id}/fields** - List the custom fields defined on a board, in display order. Each field has a `contentVersion` (name, options, show on card) to send back as `ifContentVersion` when changing it. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -434,7 +434,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/views" \
 
 #### `boards.get`
 
-**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of comments, moves and archiving on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. While the board is archived (`status`) its cards cannot be read or changed until it is restored: the columns come without cards (`cardCount` still counts them) and the card and column buttons are false. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
+**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of comments, moves and archiving on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. While the board is archived (`status`) its cards cannot be read or changed until it is restored: the columns come without cards (`cardCount` still counts them) and the card and column buttons are false. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. Each card also has `isRecurring` (it creates a new card on a schedule) and `fieldsOnCard`: the filled custom fields that the board shows on the card, in display order, as text. Both are empty on a mirrored card. `fieldsOnCard` is not sent when the board is read through an assistant tool. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
 
 Path parameters: `id` (required).
 
@@ -529,7 +529,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/comments" \
 
 #### `cards.detail`
 
-**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. 409 when its board is archived. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
+**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. `viewerCan.saveAsTemplate` is false for a card that comes from HR records. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. `reminderSentAt` = when people were reminded that the current due date is near (null = not yet); moving the due date clears it. 409 when its board is archived. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
 
 Path parameters: `id` (required).
 
@@ -555,7 +555,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/links" \
 
 #### `cards.get`
 
-**GET /cards/{id}** - Read one card with its description, checklists, comments and attachments. `role` and `viewerCan` have the same meaning as in GET /cards/{id}/detail. 409 when its board is archived. · scope: `kanban.board.read` · read
+**GET /cards/{id}** - Read one card with its description, checklists, comments and attachments. `role`, `viewerCan` and `reminderSentAt` have the same meaning as in GET /cards/{id}/detail. Each entry of `customFields` has a `contentVersion` to send back as `ifContentVersion` when setting its value. 409 when its board is archived. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -1392,7 +1392,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/attachments" \
 
 #### `templates.cards.create`
 
-**POST /cards/{id}/card-templates** - Save the given card as a new template of its board: title, description, labels, checklists (text only) and custom field values. Due date, assignees, attachments and ticked state are never copied. Requires the ADMIN role on the board. 409 when its board is archived. · scope: `kanban.template.manage` · write
+**POST /cards/{id}/card-templates** - Save the given card as a new template of its board: title, description, labels, checklists (text only) and custom field values. Due date, assignees, attachments and ticked state are never copied. Requires the ADMIN role on the board. 409 when the card comes from HR records (leave, employees, HR approvals), copies and mirrors included; `viewerCan.saveAsTemplate` of GET /cards/{id} says so beforehand. 409 when its board is archived. · scope: `kanban.template.manage` · write
 
 Path parameters: `id` (required).
 
@@ -1519,6 +1519,7 @@ Path parameters: `id`, `fieldId` (required).
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `value` | one of several shapes or null | yes | Value matching the field's type (text/number/checkbox/select option/ISO date string). null clears the value. |
+| `ifContentVersion` | string | no | `contentVersion` of this field in `customFields` of GET /cards/{id}, or of the answer to your previous change. If the value was changed since, nothing is written and the answer is 409 `state_conflict`. Other fields of the card do not count. Leave out to write anyway. · min length 1 · max length 40 |
 
 ```bash
 curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/fields/123" \
@@ -1699,7 +1700,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/move" \
 
 #### `cards.recurrence.set`
 
-**PUT /cards/{id}/recurrence** - Set (or clear with null) the recurrence rule of a card. The card must already have a due date. 409 when its board is archived. · scope: `kanban.card.update` · write
+**PUT /cards/{id}/recurrence** - Set (or clear with null) the recurrence rule of a card. The card must already have a due date. 409 on a mirrored card (use the source card) and when setting a rule on a card that a repeating card created (use that card): it would never repeat. 409 when its board is archived. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1773,7 +1774,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/watch" \
 
 #### `cards.update`
 
-**PATCH /cards/{id}** - Change the title, description, dates or reminder of a card. 409 when its board is archived. · scope: `kanban.card.update` · write · AI tool: `kanban_update_card`
+**PATCH /cards/{id}** - Change the title, description, dates or reminder of a card. `reminderSentAt` in the answer says when people were already reminded of the current due date: then changing only `reminderMinutesBefore` does not remind them again, moving `dueAt` does. 409 when its board is archived. · scope: `kanban.card.update` · write · AI tool: `kanban_update_card`
 
 Path parameters: `id` (required).
 
@@ -2057,6 +2058,7 @@ Path parameters: `id` (required).
 | `name` | string | no | New field name. Must stay unique inside the board. · min length 1 · max length 60 |
 | `options` | object | no | SELECT choices / NUMBER unit and decimals. Replaces the previous options object. |
 | `showOnCard` | boolean | no | - |
+| `ifContentVersion` | string | no | `contentVersion` of the field you read. If its name, options or show-on-card setting changed since, nothing is written and the answer is 409 `state_conflict`: read GET /boards/{id}/fields again. Leave out to write anyway. · min length 1 · max length 40 |
 
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/fields/123" \

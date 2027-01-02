@@ -2,6 +2,9 @@ import { tenantDb } from "@/lib/core/db";
 import type { PosPayType } from "@prisma/client";
 import * as pos from "@/lib/modules/pos/service";
 import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
+import type { MemberActor } from "./access";
+import { MemberNotFoundError } from "./errors";
+import { mayHandleValue } from "./visibility";
 
 // Subscription (WO-0027) — สมาชิกรายเดือน/รายปี ในระบบ MEMBER (fitness/สปา/คอร์ส)
 // scope: ใช้ tenantDb({ tenantId, systemId }) — inject tenantId+systemId ทุก query (defense-in-depth)
@@ -78,6 +81,13 @@ export async function resolvePosForMember(
 // เก็บเงินจริง (WO-Wave4-D): plan.priceSatang > 0 + ผูก POS → pos.createSale (chokepoint C-2) ลงบัญชีอัตโนมัติ
 export type SubscribeInput = { customerId: string; planId: string; startAt?: Date; payMethod?: PosPayType };
 
+/** คนกดสมัครให้ลูกค้า — คนที่ถูกจำกัดสาขา: เฉพาะลูกค้าที่สังกัดสาขาตน (รอบ 16) ไม่งั้น = ไม่พบ */
+export async function subscribeAs(ctx: Ctx, actor: MemberActor, input: SubscribeInput): Promise<{ id: string }> {
+  if (!(await mayHandleValue(ctx, actor, { customerId: input.customerId }))) throw new MemberNotFoundError();
+  return subscribe(ctx, input);
+}
+
+/** ตัวลงมือ ไม่ถามว่าใครทำ — ทางที่มีคนกดใช้ `subscribeAs` */
 export async function subscribe(ctx: Ctx, input: SubscribeInput): Promise<{ id: string }> {
   const db = tenantDb(ctx);
 
@@ -135,6 +145,14 @@ export async function subscribe(ctx: Ctx, input: SubscribeInput): Promise<{ id: 
 }
 
 // ── ยกเลิกก่อนกำหนด — ACTIVE→CANCELLED + cancelledAt · สถานะอื่น = false (idempotent) ──
+/** คนกดยกเลิก — กฎเดียวกับ `subscribeAs` · ไม่ใช่ของสาขาตน = ไม่พบ เท่ากับรายการที่ไม่มีจริง */
+export async function cancelSubscriptionAs(ctx: Ctx, actor: MemberActor, subId: string): Promise<boolean> {
+  const sub = await tenantDb(ctx).memberSubscription.findFirst({ where: { id: subId }, select: { customerId: true } });
+  if (!sub || !(await mayHandleValue(ctx, actor, { customerId: sub.customerId }))) throw new MemberNotFoundError("ไม่พบรายการสมัครแพ็กเกจนี้ — รีเฟรชหน้าแล้วลองใหม่");
+  return cancelSubscription(ctx, subId);
+}
+
+/** ตัวลงมือ ไม่ถามว่าใครทำ — ทางที่มีคนกดใช้ `cancelSubscriptionAs` */
 export async function cancelSubscription(ctx: Ctx, subId: string): Promise<boolean> {
   const r = await tenantDb(ctx).memberSubscription.updateMany({
     where: { id: subId, status: "ACTIVE" },

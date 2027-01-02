@@ -1,10 +1,11 @@
 // รายงาน (K7b · แบบ Reports.png) — 5 แท็บ: ค้าง · เลยกำหนด · ภาระงาน · ผลงาน · อายุงาน + เลือกบอร์ด ("ทุกบอร์ด" เป็นค่าเริ่ม)
 //   เปิดจากเมนู ⋯ ของระบบ · ตัวเลขทั้งหมดมาจาก reports.* ของเซิร์ฟเวอร์ (แอปไม่คิดซ้ำ) · กราฟเป็นแท่ง View ธรรมดา
-//   🔴 ไม่มีปุ่ม "ส่งออกเป็นไฟล์" (reports.export.csv เป็นชั้น 4 และต้องมีทางส่งไฟล์ของฐาน — จดใน K7b-notes)
+//   ส่งออกเป็นไฟล์ = หน้าเว็บ (มติ 30 ธ.ค. ไม่ทำเป็นจอแอป) — เมนู ⋯ ขึ้นเมื่อรู้ว่าคนนี้ดูรายงานได้ (สิทธิ์เดียวกับปุ่มส่งออก: reports.ts assertReportAccess)
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Loading } from "@/src/components/airy";
+import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { kbLoadFail, readOverview } from "@/src/features/kanban/api";
@@ -20,6 +21,7 @@ import { useKbT } from "@/src/features/kanban/strings";
 import { KbLoadError, KbSheet, Pills } from "@/src/features/kanban/ui";
 import { useBarTimer, type Bar } from "@/src/features/kanban/useBoard";
 import { useReports } from "@/src/features/kanban/useReports";
+import { MoreBtn, WEB_PAGE, WebMenuSheet } from "@/src/features/kanban/WebMenu";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
@@ -47,6 +49,8 @@ function Reports({ tenantId, sys }: { tenantId: string; sys: string }) {
   const ctl = useReports({ tenantId, sys, say: (text) => setBar((old) => ({ text, bad: true, long: true, id: (old?.id ?? 0) + 1 })) });
   const [pickBoard, setPickBoard] = useState(false);
   const [who, setWho] = useState<Person | null>(null);
+  const [menu, setMenu] = useState(false);
+  const exportWeb = useOpenAsWeb(sys, WEB_PAGE.reports);
   useBarTimer(bar, (id) => setBar((b) => (b?.id === id ? null : b)));
   useLekaaFabHidden(true);
   const { boards, tab, board, slot } = ctl;
@@ -61,7 +65,7 @@ function Reports({ tenantId, sys }: { tenantId: string; sys: string }) {
   );
   return (
     <View style={styles.root}>
-      <KbFrame screen="reports" title={t("reportsTitle")} sys={sys} onBack={back} header={ctl.blocked ? null : header} bar={bar} onCloseBar={() => setBar(null)}>
+      <KbFrame screen="reports" title={t("reportsTitle")} sys={sys} onBack={back} header={ctl.blocked ? null : header} bar={bar} onCloseBar={() => setBar(null)} right={ctl.allowed ? <MoreBtn screen="reports" onPress={() => setMenu(true)} /> : null}>
         {ctl.blocked ? (
           <Blocked screen="reports" sys={sys} why={ctl.blocked} no="repDenied" missing="repMissing" />
         ) : !slot?.data ? (
@@ -81,6 +85,7 @@ function Reports({ tenantId, sys }: { tenantId: string; sys: string }) {
           ))}
         </ScrollView>
       </KbSheet>
+      <WebMenuSheet screen="reports" open={menu && ctl.allowed} title={t("reportsTitle")} systemId={sys} rows={[{ id: "export", title: t("exportReports"), sub: t("exportNote"), press: exportWeb.open }]} onClose={() => setMenu(false)} />
       <PersonSheet who={who} board={board} scope={ctl.scope} onClose={() => setWho(null)} onCard={(id) => (setWho(null), openCard(id))} />
     </View>
   );

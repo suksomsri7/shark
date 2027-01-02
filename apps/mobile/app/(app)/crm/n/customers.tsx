@@ -5,7 +5,9 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Vie
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
+import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { CallBtn, Chip, cardStyles } from "@/src/features/crm/cards";
@@ -28,7 +30,7 @@ import { useEar } from "@/src/features/crm/useFront";
 import { useCall, useNav } from "@/src/features/crm/useNav";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import type { Firm, Person } from "@/src/features/crm/wire";
 
@@ -45,6 +47,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
   const { c } = useTheme();
   const t = useCrmT();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const router = useRouter();
   const { user } = useAuth();
   const who = `${user?.id ?? ""}:${tenantId}`;
@@ -69,7 +72,6 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
     parent?.setOptions({ gestureEnabled: !still } as object);
   }, [parent, still]);
 
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const openPerson = (id: string) => side.open({ kind: "contact", id });
   const openFirm = (id: string) => side.open({ kind: "company", id });
   const { rows, view } = list;
@@ -96,7 +98,8 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
         screen="customers"
         title={h.home?.title ?? "CRM"}
         wide={wide}
-        onBack={wide ? undefined : back}
+        onBack={wide || shell ? undefined : () => (router.canGoBack() ? router.back() : router.replace("/"))}
+        lead={shell ? <BizDot /> : undefined}
         middle={wide ? tabs : undefined}
         right={
           <>
@@ -110,7 +113,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
         <View style={styles.state}>{h.error ? <LoadErrorView testID="crm.customers.load-error" fail={h.error} onRetry={h.retry} /> : <Loading testID="crm.customers.loading" />}</View>
       ) : (
         <>
-          <View style={[styles.search, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+          <View style={[styles.search, { backgroundColor: c.box }]}>
             <Icon name="search" size={20} color={c.textDim} />
             {/* op: contacts.list / companies.list (q) */}
             <TextInput testID="crm.customers.search" accessibilityLabel={field} value={list.q} onChangeText={list.setQ} autoCorrect={false} maxLength={100} placeholder={field} placeholderTextColor={c.textDim} style={[styles.input, { color: c.text }]} returnKeyType="search" />
@@ -122,7 +125,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
           </View>
           <View style={styles.filter}>
             {/* ป้าย = ของแถวที่แสดงอยู่ (เปลี่ยนเมื่อข้อมูลชุดใหม่ขึ้นจอ) */}
-            <Pressable testID="crm.customers.whose" onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whoseCustomers")} ${filterText}`} accessibilityState={{ busy: list.switching }} style={[styles.whose, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+            <Pressable testID="crm.customers.whose" onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whoseCustomers")} ${filterText}`} accessibilityState={{ busy: list.switching }} style={[styles.whose, { backgroundColor: c.box }]}>
               <Text style={[styles.whoseT, { color: c.text }]} numberOfLines={1}>
                 {t(list.mode)}
               </Text>
@@ -173,21 +176,22 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
               ListHeaderComponent={list.failed === "first" ? failRow : null}
               ListFooterComponent={list.loadingMore ? <ActivityIndicator testID="crm.customers.more-loading" style={styles.more} color={c.textDim} /> : list.failed === "more" ? failRow : null}
               renderItem={({ item, index }) => {
-                const edge = { backgroundColor: c.surface, ...(index === 0 ? { borderTopLeftRadius: 20, borderTopRightRadius: 20 } : { borderTopWidth: 1, borderTopColor: c.divider }), ...(index === rows.length - 1 ? { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 } : null) };
+                const edge = { backgroundColor: c.box, ...(index === 0 ? { borderTopLeftRadius: 20, borderTopRightRadius: 20 } : { borderTopWidth: 1, borderTopColor: c.divider }), ...(index === rows.length - 1 ? { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 } : null) };
                 return list.kind === "people" ? <PersonRow p={item as Person} edge={edge} onOpen={openPerson} onCall={(p) => call(p.id, null, p.phone)} /> : <FirmRow f={item as Firm} edge={edge} onOpen={openFirm} />;
               }}
             />
           )}
         </>
       )}
-      {h.home && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: choosing || menu || !!adding || side.sheetOpen }) ? <AddFab testID="crm.customers.add" label={t(list.kind === "people" ? "newLead" : "newCompany")} wide={wide} onPress={() => setAdding(list.kind === "people" ? "lead" : "company")} /> : null}
+      {h.home && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: choosing || menu || !!adding || side.sheetOpen }) ? <AddFab testID="crm.customers.add" label={t(list.kind === "people" ? "newLead" : "newCompany")} onPress={() => setAdding(list.kind === "people" ? "lead" : "company")} /> : null}
       <UndoBar screen="customers" bar={bar} onUndo={clear} onClose={close} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
+  const menuBar = <SecTopBar zone="systems" activePath={(h.home?.scope.systemId ?? sys) ? `/app/sys/${h.home?.scope.systemId ?? sys}` : null} showPlus={false} />;
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !still }} />
-      <AiryScreen testID="crm.customers" topBar={wide ? <SecTopBar zone="systems" activePath={h.home ? `/app/sys/${h.home.scope.systemId}` : null} showPlus={false} /> : undefined}>
+      <AiryScreen testID="crm.customers" topBar={wide ? menuBar : undefined} navBar={shell ? menuBar : undefined}>
         {side.full ?? pane}
         {side.panel}
       </AiryScreen>

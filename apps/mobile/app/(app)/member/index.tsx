@@ -6,7 +6,9 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { AiryScreen } from "@/src/components/airy";
 import { SheetLayer, useHeldWide, useSheetSlot } from "@/src/components/member/sheetLayer";
 import { SidePanel, listColumn, useSidePanel } from "@/src/components/member/SidePanel";
+import { BizDot } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { MemberDetail, type Hold } from "@/src/features/member/Detail";
 import { MemberHome } from "@/src/features/member/Home";
 import { useAuth } from "@/src/lib/auth-context";
@@ -18,6 +20,7 @@ export default function MemberIndexScreen() {
   const router = useRouter();
   const { activeTenantId } = useAuth();
   const [wide, hold] = useHeldWide();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const navigation = useNavigation();
   const asked = params.sys ? String(params.sys) : undefined;
   // `?sys=` ค้างอยู่กับจอได้หลังสลับร้าน (แตะแจ้งเตือนของอีกร้านแล้วย้อนกลับ): รู้แล้วว่าเป็นของร้านอื่น = ทิ้ง ให้จอหาระบบของร้านนี้เอง · กลับร้านเดิม = ใช้ได้อีก
@@ -40,8 +43,8 @@ export default function MemberIndexScreen() {
   const key = `${activeTenantId ?? ""}:${sys ?? ""}`;
   if (wide) return <Wide key={key} nav={nav} hold={hold} first={pick && sys ? { id: pick, systemId: sys } : null} onUsed={() => navigation.setParams({ pick: undefined } as never)} />;
   return (
-    <AiryScreen testID="member.index">
-      <MemberHome key={key} {...nav} onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} onOpen={(id, systemId) => router.push({ pathname: "/member/[customerId]", params: { customerId: id, sys: systemId } })} />
+    <AiryScreen testID="member.index" navBar={shell ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
+      <MemberHome key={key} {...nav} onBack={shell ? undefined : () => (router.canGoBack() ? router.back() : router.replace("/"))} lead={shell ? <View style={styles.lead}><BizDot /></View> : undefined} onOpen={(id, systemId) => router.push({ pathname: "/member/[customerId]", params: { customerId: id, sys: systemId } })} />
     </AiryScreen>
   );
 }
@@ -82,4 +85,4 @@ function Wide({ nav, hold, first, onUsed }: { /** พนักงานปิด
   );
 }
 
-const styles = StyleSheet.create({ root: { flex: 1 } });
+const styles = StyleSheet.create({ root: { flex: 1 }, lead: { marginLeft: 6, marginTop: 2 } });

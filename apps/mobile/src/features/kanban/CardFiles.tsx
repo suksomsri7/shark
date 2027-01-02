@@ -6,7 +6,7 @@ import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, V
 import { Icon } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { kbErrorText } from "./api";
 import type { CardData, CardFile } from "./cardStore";
 import type { Upload } from "./drafts";
@@ -49,7 +49,7 @@ export function Files({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide:
       <KbTopBar screen="files" title={t("files")} wide={wide} onBack={() => ctl.setPane("card")} />
       <ScrollView testID="kanban.files.list" style={styles.fill} contentContainerStyle={[wide ? styles.pageWide : styles.page, can.attach && { paddingBottom: LIST_PAD }]} showsVerticalScrollIndicator={false}>
         {card.files.length || uploads.length ? (
-          <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+          <View style={[styles.list, { backgroundColor: c.box }]}>
             {card.files.map((f, i) => {
               const sub = [type(f), f.bytes === undefined ? "" : sizeText(f.bytes), f.by, whenText(f.at, data.now, lang, false)].filter(Boolean).join(" · ");
               return (
@@ -93,7 +93,7 @@ export function Files({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide:
         ) : null}
       </ScrollView>
       {/* แผ่นเลือกที่มา → op: attachments.create */}
-      {can.attach && !ctl.sheet ? <AddFab testID="kanban.files.add" label={t("attach")} wide={wide} onPress={() => ctl.openSheet("attach")} /> : null}
+      {can.attach && !ctl.sheet ? <AddFab testID="kanban.files.add" label={t("attach")} onPress={() => ctl.openSheet("attach")} /> : null}
     </>
   );
 }

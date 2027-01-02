@@ -78,7 +78,7 @@ const board = defineCrmOp({
   summary: "The pipeline board: one column per stage with count, total and weighted value, and the newest 60 deal cards. totals has the open deals and the deals won this month (Thai calendar), with the same filters and visibility. For the rest of a column: GET /deals?pipelineId=&stage=&sort=-stageEnteredAt&cursor=<column nextCursor>.",
   label: "กระดานดีล",
   input: z.object({ pipelineId: idStr.optional(), owner: text(64).optional(), team: text(64).optional(), q: text(100).optional() }).strict(),
-  tool: { name: "crm_pipeline_summary", hint: "Use to answer how the pipeline looks: deals per stage, totals and which deals are where." },
+  tool: { name: "crm_pipeline_summary", hint: "Use to answer how the pipeline looks: deals per stage, totals and which deals are where. For the rest of a stage use crm_list_deals." },
   test: "C1.10-X2.4",
   async handler({ actor, input }) {
     const r = await deals.getBoard(crmCtxOf(actor), crmActorOf(actor), input);
@@ -120,7 +120,7 @@ const get = defineCrmOp({
   path: "/deals/{id}",
   kind: "read",
   action: "crm.deal.read",
-  summary: "One deal in full: stage and history, lines, documents, contacts, custom fields, timeline and linked task cards.",
+  summary: "One deal in full: stage and history, lines, documents, contact, collaborators, timeline and linked task cards. Custom field values are not in the answer.",
   label: "ดีล 360",
   tool: { name: "crm_deal_360", hint: "Use to read everything about one deal before answering or proposing a change." },
   test: "C1.10-S6.2",
@@ -207,7 +207,7 @@ const update = defineCrmOp({
   // CRM C2.11 ▸ B4 (ผู้ตรวจอิสระ 25 ก.ย.): ตัดคำว่า "next step" ออกจากคำใบ้ — ขั้นถัดไปมีประตูของตัวเองแล้ว
   //   (`crm_set_next_step` → `PUT /deals/{id}/next-step`) · สองประตูที่คำใบ้พูดเรื่องเดียวกัน = โมเดลเลือกสุ่ม
   //   ⇒ ช่อง `nextStep` ของ op นี้ยังรับได้เหมือนเดิม (ผู้เรียก REST แก้หลายช่องในคำขอเดียวได้) แต่ "ประตูที่ชัด" มีหนึ่งเดียว ◂
-  tool: { name: "crm_update_deal", hint: "Use to change a deal's value, close date, owner or tags." },
+  tool: { name: "crm_update_deal", hint: "Use to change a deal's title, value, close date, probability, forecast category, tags or custom fields. To change the owner use crm_reassign_deal; for the stage use crm_move_deal." },
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
     const c = crmCtxOf(actor);

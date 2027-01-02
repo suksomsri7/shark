@@ -78,33 +78,34 @@ try {
   const total = await prisma.customer.count({ where: { memberSystemId: memSys.id } });
   chk("SIGN-5", "dedup ไม่งอก record (มี 2 คน)", total === 2, "2", String(total));
 
-  // ── updateCustomer ──
+  // ── updateCustomer ── (รอบ 16: ต้องบอกว่าใครแก้)
+  const OWNER = { userId: "qc", role: "OWNER" as const, unitAccess: ["*"], permissions: {} };
   console.log("\n── updateCustomer (backoffice edit) ──");
-  const u1 = await member.updateCustomer({ tenantId }, c1.id, { name: "สมชาย แก้ชื่อ", phone: "0810000001" });
+  const u1 = await member.updateCustomer({ tenantId }, OWNER, c1.id, { name: "สมชาย แก้ชื่อ", phone: "0810000001" });
   chk("UPD-1", "แก้ชื่อ/เบอร์สำเร็จ", u1.name === "สมชาย แก้ชื่อ" && u1.phone === "0810000001", "แก้ชื่อ/0810000001", `${u1.name}/${u1.phone}`);
 
   // เบอร์ชนสมาชิกอื่นในระบบเดียวกัน → throw
-  const eDup = await throws(() => member.updateCustomer({ tenantId }, c1.id, { phone: "0899999999" }));
+  const eDup = await throws(() => member.updateCustomer({ tenantId }, OWNER, c1.id, { phone: "0899999999" }));
   chk("UPD-2", "แก้เบอร์ชนสมาชิกอื่น → throw ไทย", !!eDup && /เบอร์/.test(eDup), "throw เบอร์...", String(eDup));
 
   // ลบทั้งชื่อและเบอร์ → throw (ต้องเหลือ ≥1)
-  const eEmpty = await throws(() => member.updateCustomer({ tenantId }, c1.id, { name: "", phone: "" }));
+  const eEmpty = await throws(() => member.updateCustomer({ tenantId }, OWNER, c1.id, { name: "", phone: "" }));
   chk("UPD-3", "ลบทั้งชื่อ+เบอร์ → throw", !!eEmpty && /ชื่อหรือเบอร์/.test(eEmpty), "throw", String(eEmpty));
 
   // marketingConsent ถอนยินยอม → false + consentAt null
-  const u2 = await member.updateCustomer({ tenantId }, c1.id, { marketingConsent: false });
+  const u2 = await member.updateCustomer({ tenantId }, OWNER, c1.id, { marketingConsent: false });
   chk("UPD-4", "ถอนยินยอม → marketingConsent=false + consentAt null", u2.marketingConsent === false && u2.consentAt === null, "false/null", `${u2.marketingConsent}/${u2.consentAt}`);
 
   // email dedup
-  await member.updateCustomer({ tenantId }, c2.id, { email: "somying@example.com" });
-  const eMail = await throws(() => member.updateCustomer({ tenantId }, c1.id, { email: "somying@example.com" }));
+  await member.updateCustomer({ tenantId }, OWNER, c2.id, { email: "somying@example.com" });
+  const eMail = await throws(() => member.updateCustomer({ tenantId }, OWNER, c1.id, { email: "somying@example.com" }));
   chk("UPD-5", "แก้อีเมลชนสมาชิกอื่น → throw ไทย", !!eMail && /อีเมล/.test(eMail), "throw อีเมล...", String(eMail));
 
   // ── cross-tenant: tenant อื่นแก้ไม่ได้ ──
   console.log("\n── cross-tenant isolation ──");
   const t2 = await prisma.tenant.create({ data: { name: "QC Member 2", slug: `qc-member2-${stamp}` } });
   tenantId2 = t2.id;
-  const eCross = await throws(() => member.updateCustomer({ tenantId: tenantId2 }, c1.id, { name: "แฮก" }));
+  const eCross = await throws(() => member.updateCustomer({ tenantId: tenantId2 }, OWNER, c1.id, { name: "แฮก" }));
   chk("XT-1", "tenant อื่นเรียก updateCustomer → throw (ไม่พบ)", !!eCross && /ไม่พบ/.test(eCross), "throw ไม่พบ", String(eCross));
   const c1after = await prisma.customer.findUnique({ where: { id: c1.id } });
   chk("XT-2", "ข้อมูล c1 ไม่ถูกแตะจาก cross-tenant", c1after?.name === "สมชาย แก้ชื่อ", "สมชาย แก้ชื่อ", String(c1after?.name));

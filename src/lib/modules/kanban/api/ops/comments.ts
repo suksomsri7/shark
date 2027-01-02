@@ -14,6 +14,7 @@ import { z } from "zod";
 import { ApiError } from "@/lib/api/respond";
 import { addComment, deleteComment, editComment, listComments } from "../../comments";
 import { KANBAN_LIMITS } from "../../limits";
+import { commentText } from "../../people";
 import { kanbanCtxOf } from "../actor";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { iso } from "../serialize";
@@ -39,7 +40,7 @@ function commentRow(c: KanbanComment): ApiCommentRow {
   return {
     id: c.id,
     cardId: c.cardId,
-    body: c.body,
+    body: commentText(c.body),
     authorUserId: c.authorUserId,
     authorName: null,
     mentions: idList(c.mentions),

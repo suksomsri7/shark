@@ -64,6 +64,7 @@ Conventions that apply to every operation:
 16. Outgoing webhooks. The shop can subscribe an endpoint to any of these events: `member.created`, `member.updated`, `member.merged`, `member.identity.linked`, `member.tier.changed`, `member.tier.at_risk`, `member.consent.changed`, `point.earned`, `point.burned`, `point.expiring`, `point.expired`, `point.transferred`, `giftcard.sold`, `giftcard.used`, `stamp.added`, `stamp.completed`, `stamp.expired`, `reward.redeemed`, `reward.fulfilled`, `voucher.issued`, `voucher.used`, `voucher.expiring`, `voucher.expired`, `member.birthday.upcoming`, `member.inactive`, `member.tier.review_due`, `campaign.sent`, `review.requested`, `review.received`, `review.replied`, `referral.joined`, `referral.converted`, `member.erased`, `member.sensitive.viewed`. Each delivery is `POST` with `X-Shark-Event`, a body of `{ id, type, payload, sentAt }` and header `X-Shark-Signature` = HMAC-SHA256 of the raw body with the endpoint secret, lowercase hex. Delivery is at least once (5 retries), so handlers must be idempotent. `id` (also sent as header `X-Shark-Event-Id`) is the event id and stays the same on every retry of that event - use it to drop duplicates. Redirects (3xx) are not followed and count as a failed delivery: register the final URL. Full list with one example body per event: docs/api/MEMBER-API.md, section Webhooks.
 17. Operations under `/join/{tenantSlug}` are the public signup lane used by the shop's signup page and app: no API key, no customer session, rate limited per network, `Idempotency-Key` optional. The flow is form -> start (one time code) -> verify -> complete; verify and complete hand back a customer session `cs_...` that works on `/me` right away. The phone or email of a new member always comes from the verified code, never from the body.
 18. Every answer uses the same envelope, including creations: HTTP 200 and the created record in `data` (there is no 201).
+19. Staff names are shown, but never carry contact details. Wherever an answer names a staff member (`owner.name`, `ownerName`, `actor.name`, `userName`, `repliedByName`, `staff.name`, `fulfilledBy.name`, `fulfilledByName`, `data.staffName` and the text of appointment entries in a timeline, lookup fields that point at staff), a person who has no name set, or whose name is an e-mail address or a phone number, comes back as `ผู้ใช้` (Thai for "user"). Tell people apart by their id, not by this text.
 
 ### Shapes of a reply
 
@@ -171,7 +172,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/campaigns/123/stats" \
 
 #### `campaigns.get`
 
-**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. · scope: `member.promo.read` · read · AI tool: `campaign_get`
+**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. `audience` is the frozen audience the send will really use: `kind` (`everyone`, `definition`, `segment`, `legacy`, or `unreadable` - it cannot be sent until a new audience is saved), its `definition` when there is one, and a Thai sentence in `summary_th`. While messages are going out `sending` is `true`; `status` changes to `SENT` (with `sentAt`) only when the last message is out. `note` and `note_th` appear when a scheduled campaign will not be sent, or went back to draft, because whoever scheduled it is unknown, left the shop or can no longer manage campaigns, or because the attached voucher template was changed after the campaign was scheduled. `voucherMark` is a fingerprint of the attached voucher template as it is now (`null` when there is none, or when you may not see templates); send it back as `expectedVoucherMark`. · scope: `member.promo.read` · read · AI tool: `campaign_get`
 
 Path parameters: `id` (required).
 
@@ -289,12 +290,12 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/settings" \
 
 #### `giftcards.list`
 
-**GET /giftcards** - Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. Card numbers come back masked. · scope: `member.giftcard.manage` · read
+**GET /giftcards** - Gift cards of this shop with the money numbers that matter: sold this month, still outstanding (the shop's liability) and spent this month. An API key gets the full card number in `number` next to `numberMasked`; an AI caller gets both masked, and `q` then matches a card only when the number is complete and each search with a complete number counts as a card lookup (same caps as `giftcards.balance`, 429 above them) - work with the `id` instead. · scope: `member.giftcard.manage` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `status` | enum("ACTIVE", "DEPLETED", "EXPIRED", "SUSPENDED") | no | - |
-| `q` | string | no | Match on card number or the buyer's name. · max length 60 |
+| `q` | string | no | Match on card number. AI callers see masked numbers: only a complete number matches, refer to a card by its id. · max length 60 |
 | `take` | integer | no | min 1 · max 500 |
 
 ```bash
@@ -403,7 +404,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/me/giftcards" \
 
 #### `me.history`
 
-**GET /me/history** - The signed-in customer's own timeline, newest first: purchases, bookings, tier changes, points and rewards, reviews and referrals. Staff-only entries (chat, internal documents, tasks, profile notes) and staff names are left out. Page with `cursor`. · scope: customer session (`cs_...`) · read
+**GET /me/history** - The signed-in customer's own timeline, newest first: purchases, bookings, tier changes, points and rewards, reviews and referrals. Staff-only entries (chat, internal documents, tasks, profile notes) and the names of the staff who recorded an entry are left out; an appointment line may name the person who served the customer, as the public booking page does. Page with `cursor`. · scope: customer session (`cs_...`) · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -496,7 +497,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/activity" \
 
 #### `consents.get`
 
-**GET /members/{id}/consents** - Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn. · scope: `member.customer.read` · read · AI tool: `member_consents`
+**GET /members/{id}/consents** - Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn (`lastRefusedAt`: when a withdrawal was last confirmed again, null if never). · scope: `member.customer.read` · read · AI tool: `member_consents`
 
 Path parameters: `id` (required).
 
@@ -640,7 +641,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/tier" \
 
 #### `vouchers.forMember`
 
-**GET /members/{id}/vouchers** - The vouchers one member is holding. · scope: `member.promo.read` · read · AI tool: `member_vouchers_of_member`
+**GET /members/{id}/vouchers** - The vouchers one member is holding. An API key gets full codes; the AI tool gets voucher codes partly hidden. · scope: `member.promo.read` · read · AI tool: `member_vouchers_of_member`
 
 Path parameters: `id` (required).
 
@@ -673,7 +674,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/wallet/quote" \
 
 #### `wallet.get`
 
-**GET /members/{id}/wallet** - Everything this member can spend: point balance and the lots expiring soon, vouchers, coupons, gift cards, rewards waiting to be collected, stamp cards and the benefits of their tier. · scope: `member.customer.read` · read · AI tool: `member_wallet`
+**GET /members/{id}/wallet** - Everything this member can spend: point balance and the lots expiring soon, vouchers, coupons, gift cards, rewards waiting to be collected, stamp cards and the benefits of their tier. An API key gets full codes; the AI tool gets voucher codes partly hidden and no pick-up codes - work with the ids instead. · scope: `member.customer.read` · read · AI tool: `member_wallet`
 
 Path parameters: `id` (required).
 
@@ -1440,14 +1441,14 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/vouchers/validate" \
 
 #### `vouchers.list`
 
-**GET /vouchers** - Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month. · scope: `member.promo.read` · read · AI tool: `member_vouchers_list`
+**GET /vouchers** - Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month. An API key gets full codes; the AI tool gets voucher codes partly hidden, and `q` then matches a code only when it is complete. · scope: `member.promo.read` · read · AI tool: `member_vouchers_list`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `status` | enum("ACTIVE", "USED", "EXPIRED", "CANCELLED") | no | - |
 | `origin` | enum("TIER", "BIRTHDAY", "JOURNEY", "CAMPAIGN", "REDEEM", "COMPENSATION", "REFERRAL", "STAMP", "MANUAL", "API") | no | - |
 | `customerId` | string | no | max length 40 |
-| `q` | string | no | Match on voucher code or member name. · max length 60 |
+| `q` | string | no | Match on voucher code or member name. AI callers see masked codes: only a complete code matches, refer to a voucher by its id. · max length 60 |
 | `take` | integer | no | min 1 · max 500 |
 
 ```bash
@@ -1505,7 +1506,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/api-keys" \
 
 #### `campaigns.cancel`
 
-**POST /campaigns/{id}/cancel** - Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled. · scope: `member.promo.manage` · write · AI tool: `campaign_cancel`
+**POST /campaigns/{id}/cancel** - Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled: `alreadySent` counts them, `stopped` counts the members dropped from the queue and `inFlight` the messages going out at that very moment. Works while the campaign is being sent, also when sending starts at the same moment. 409 = it finished or was changed at the same moment - call again. · scope: `member.promo.manage` · write · AI tool: `campaign_cancel`
 
 Path parameters: `id` (required).
 
@@ -1519,7 +1520,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/cancel" \
 
 #### `campaigns.testSend`
 
-**POST /campaigns/{id}/test** - Render the campaign message with sample values and email it to the person behind the API key (never to a member). Answers the rendered preview even when no email could be sent. · scope: `member.promo.manage` · write · AI tool: `campaign_test_send`
+**POST /campaigns/{id}/test** - Render the campaign message with sample values and email it to the person behind the API key (never to a member). Answers the rendered preview even when no email could be sent; `note` and `note_th` (both Thai) then say why. · scope: `member.promo.manage` · write · AI tool: `campaign_test_send`
 
 Path parameters: `id` (required).
 
@@ -1537,24 +1538,30 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/test" \
 
 #### `campaigns.update`
 
-**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value. A sent or cancelled campaign cannot change. · scope: `member.promo.manage` · write · AI tool: `campaign_update`
+**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value, including the audience frozen into the campaign. If the stored send time has already passed and no new `scheduledAt` in the future is sent, the campaign goes back to draft; the answer says so in `note` (English) and `note_th` (Thai). The same two fields say when a saved older campaign will not be sent on its own, or cannot be sent at all (create a new one). A sent or cancelled campaign cannot change. If the campaign is being sent the answer is 409 (it can still be cancelled); if it was sent, cancelled or edited by somebody else while you were editing the answer is 409 too and nothing is saved - read it again. Send `expectedUpdatedAt` (the `updatedAt` you read) to be refused when it changed since then, and `expectedVoucherMark` (the `voucherMark` you read) to be refused when the attached voucher template was edited since then. A stored audience that cannot be read must be replaced in the same call (422). A scheduled campaign is sent with the permissions of the last person or API key that sent what goes out - time, audience, voucher, channels or message: sending any field other than `name` makes that you, for the whole campaign as saved. Changing only `name` leaves it with whoever scheduled it before. `note` and `note_th` say whose permissions count and which voucher is attached. · scope: `member.promo.manage` · write · AI tool: `campaign_update`
 
 Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `name` | string | no | Campaign name as the owner will read it in the report. · min length 1 · max length 120 |
-| `segmentId` | string or null | no | A saved segment (GET /segments). The audience is frozen into the campaign when it is created. · max length 40 |
-| `definition` | any | no | An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Omit both to target every member of the system. |
+| `segmentId` | string or null | no | Switch to a saved segment; its current conditions are frozen into the campaign. Leave out `segmentId` and `definition` to keep the current audience. `null` without `definition` targets every member of the system. · max length 40 |
+| `definition` | any | no | Switch to an ad-hoc segment definition (same shape as POST /segments/count); the campaign is no longer tied to a saved segment. Not together with `segmentId` (422). |
 | `channels` | array of enum("LINE", "EMAIL", "SMS", "PUSH") | no | Channels in order of preference; each member gets the first channel they can receive and consented to. · max 4 items |
 | `content` | object | no | Message per channel. Every channel listed in `channels` needs its text here. |
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |
 | `holdoutPct` | integer | no | Share of the audience kept as a control group that receives nothing (0-50, default 0). · min 0 · max 50 |
 | `attachVoucherTemplateId` | string or null | no | Voucher template issued to each recipient (GET /vouchers/templates). · max length 40 |
-| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
-| `scheduledAt` | string or null | no | ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send. · format date-time |
+| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code, or a personal code issued to one member, is refused (422). · max length 40 |
+| `scheduledAt` | string or null | no | New ISO time to send automatically. Leave out to keep the stored time; `null` returns the campaign to draft. · format date-time |
+| `expectedUpdatedAt` | string | no | `updatedAt` of the campaign you read before this call. If the campaign changed since then the answer is 409 and nothing is saved or sent. · format date-time |
+| `expectedVoucherMark` | string or null | no | `voucherMark` of the campaign you read before this call (`null` = no voucher). If the voucher template this campaign would hand out is not that one any more (value, kind, conditions or validity edited, or another template) the answer is 409 and nothing is saved or sent. Leave it out when you attach another template in the same call. · max length 100 |
 
 **When an edited campaign will not be sent on its own.** If the stored `scheduledAt` is in the past and the call does not set a new time in the future, the campaign goes back to `DRAFT` with no `scheduledAt`. A campaign with no member system recorded on it (created before campaigns were separated by member system) is different: the hourly job never sends it. Editing it saves the status and time as usual, but no edit changes that, not even a new future time - create a new campaign to send it. In both cases the answer also carries `note` (English) and `note_th` (Thai) next to `id`.
+
+**Whose permissions a scheduled campaign is sent with.** The last person or API key that sent what goes out: the time, the audience, the voucher, the channels or the message - any field except `name` - or that called `send` before the time. Their permissions then count for the whole campaign as saved, including a voucher somebody else attached, so read `note` in the answer: it names the voucher and says whose permissions count. Changing only `name` leaves the campaign with whoever scheduled it before. Their permissions are read again at the send time, so the result is the same as if they pressed send at that moment: a voucher they may not issue, or may not issue to a customer of another branch, fails for that recipient only, and the shop is notified how many failed. Nothing is sent, the campaign goes back to `DRAFT` and the shop is notified once when that person has left the shop, that key was revoked or expired, either can no longer manage campaigns, or the attached voucher template (kind, value, conditions or validity) was changed after they scheduled it. Until then `GET /campaigns/{id}` carries `note` and `note_th` with the reason. To send it again create a new campaign, or set `scheduledAt` again in this API.
+
+**Two people editing at the same time.** Nothing is overwritten: if the campaign changed while your call was running the answer is 409. Send the `updatedAt` you read as `expectedUpdatedAt` to be refused as well when it changed before your call.
 
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
@@ -1566,19 +1573,19 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/campaigns/123" \
 
 #### `campaigns.create`
 
-**POST /campaigns** - Create a campaign as a draft (or scheduled, with `scheduledAt`). Nobody receives anything until POST /campaigns/{id}/send or the scheduled time. Monthly campaign limits of the shop's plan apply. · scope: `member.promo.manage` · write · AI tool: `campaign_draft_message`
+**POST /campaigns** - Create a campaign as a draft (or scheduled, with `scheduledAt`). Nobody receives anything until POST /campaigns/{id}/send or the scheduled time. A scheduled campaign is sent with the permissions the person or API key that scheduled it has at that time, not the shop owner's; the answer says so in `note` (English) and `note_th` (Thai), with the voucher it hands out. Monthly campaign limits of the shop's plan apply. · scope: `member.promo.manage` · write · AI tool: `campaign_draft_message`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `name` | string | yes | Campaign name as the owner will read it in the report. · min length 1 · max length 120 |
-| `segmentId` | string or null | no | A saved segment (GET /segments). The audience is frozen into the campaign when it is created. · max length 40 |
-| `definition` | any | no | An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Omit both to target every member of the system. |
+| `segmentId` | string or null | no | A saved segment (GET /segments). The audience is frozen into the campaign when it is created. A segment whose conditions cannot be evaluated is refused (422). · max length 40 |
+| `definition` | any | no | An ad-hoc segment definition instead of `segmentId` (same shape as POST /segments/count). Send one or the other, not both (422). Unknown fields or operators are refused (422). Omit both to target every member of the system. |
 | `channels` | array of enum("LINE", "EMAIL", "SMS", "PUSH") | yes | Channels in order of preference; each member gets the first channel they can receive and consented to. · max 4 items |
 | `content` | object | yes | Message per channel. Every channel listed in `channels` needs its text here. |
 | `variantB` | object or null | no | Optional A/B variant. Members are split deterministically. |
 | `holdoutPct` | integer | no | Share of the audience kept as a control group that receives nothing (0-50, default 0). · min 0 · max 50 |
 | `attachVoucherTemplateId` | string or null | no | Voucher template issued to each recipient (GET /vouchers/templates). · max length 40 |
-| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code is refused (422). · max length 40 |
+| `couponCode` | string or null | no | Existing coupon code of the shop; it replaces {voucher} when no voucher template is attached. An unknown code, or a personal code issued to one member, is refused (422). · max length 40 |
 | `scheduledAt` | string or null | no | ISO time to send automatically. Leave out to keep it as a draft until POST /campaigns/{id}/send. · format date-time |
 
 ```bash
@@ -2291,7 +2298,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/me/rewards/redeem" \
 
 #### `consents.set`
 
-**PUT /members/{id}/consents** - Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). · scope: `member.customer.update` · write · AI tool: `member_consent_set`
+**PUT /members/{id}/consents** - Record that a member agreed to, or withdrew consent for, one channel. An answer sent with an API key or by an AI is always recorded as coming from an outside system (`API`). Withdrawing again never overwrites the first withdrawal: `revokedAt` and `source` stay those of the first one, `lastRefusedAt` is the latest time the refusal was confirmed, and the repeat is written to the member's history. For a member that was already merged into another one, a withdrawal is applied to the member that was kept and to every merged record of that chain that still consents, and giving consent answers 409 `conflict`. · scope: `member.customer.update` · write · AI tool: `member_consent_set`
 
 Path parameters: `id` (required).
 
@@ -2523,7 +2530,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/stamps" \
 
 #### `members.setStatus`
 
-**PUT /members/{id}/status** - Suspend, close or reopen a membership. The reason is written to the member's timeline. · scope: `member.customer.update` · write · AI tool: `member_set_status`
+**PUT /members/{id}/status** - Suspend, close or reopen a membership. The reason is written to the member's timeline. A member that was merged into another one cannot be reopened (409 `conflict`). · scope: `member.customer.update` · write · AI tool: `member_set_status`
 
 Path parameters: `id` (required).
 
@@ -3766,21 +3773,23 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/api-keys/123" \
 
 #### `campaigns.send`
 
-**POST /campaigns/{id}/send** - Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. · scope: `member.promo.manage` · danger
+**POST /campaigns/{id}/send** - Send the campaign now (or hand it to the scheduler when `scheduledAt` is in the future). Hard to undo: messages already delivered cannot be recalled, so this needs `confirm: true` and a `reason`. Consent is checked per member and channel at the moment of sending; members already handled are never sent twice. Refused when the campaign is being sent right now (409), when its audience cannot be read, and for a campaign made on the first-generation marketing page, edited or not (create a new campaign to send it). An older campaign with no member system recorded on it is never sent by the scheduler: with a `scheduledAt` in the future nobody receives it and the answer carries `note` (English) and `note_th` (Thai). A campaign handed to the scheduler is sent with the permissions you have at the send time (`note` and `note_th` say so). `voucher` in the answer is the voucher template handed out with this send - `name` and `worth` (English) / `worth_th` (Thai) per recipient - or `null` when none is attached. Send `expectedUpdatedAt` and `expectedVoucherMark` (the `updatedAt` and `voucherMark` you read) to be refused (409, nothing is sent) when the campaign or its voucher template changed since then. `status` in the answer is the campaign's real status when this call ended. · scope: `member.promo.manage` · danger
 
 Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
 | `reason` | string | yes | Why this is being done, at least 5 characters. Stored in the audit log. · min length 5 |
+| `expectedUpdatedAt` | string | no | `updatedAt` of the campaign you read before this call. If the campaign changed since then the answer is 409 and nothing is saved or sent. · format date-time |
+| `expectedVoucherMark` | string or null | no | `voucherMark` of the campaign you read before this call (`null` = no voucher). If the voucher template this campaign would hand out is not that one any more (value, kind, conditions or validity edited, or another template) the answer is 409 and nothing is saved or sent. Leave it out when you attach another template in the same call. · max length 100 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/send" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
-  -d '{"confirm":true,"reason":"reason for the audit log"}'
+  -d '{"reason":"reason for the audit log","confirm":true}'
 ```
 
 #### `giftcards.pin.reissue`
@@ -3804,7 +3813,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/pin/reissue" \
 
 #### `members.merge`
 
-**POST /members/{id}/merge** - Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`. · scope: `member.customer.merge` · danger · AI tool: `member_merge`
+**POST /members/{id}/merge** - Merge a duplicate into this member: points, history, identities and consents move over and the other record becomes MERGED. Per channel, a real withdrawal on either record wins; otherwise consent on either record wins. A box simply left unticked in the signup form or at the till is not a withdrawal; a refusal recorded through the API, held by the CRM for the same person (even when that member has no consent row) or carried over from old data counts as one. A record that was merged before cannot be merged again, on either side, and a member whose personal data was erased cannot be the one that is kept (409 `conflict`). Cannot be undone. The shop's approval chain can hold it, in which case the reply is `{ pending: true, approvalRequestId }`. · scope: `member.customer.merge` · danger · AI tool: `member_merge`
 
 Path parameters: `id` (required).
 
@@ -3905,7 +3914,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/segments/123" \
 
 #### `settings.visibility.set`
 
-**PUT /settings/visibility** - Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data: staff can find and open every member, give points, stamp cards and hand over rewards. Editing, tagging, suspending, merging and linking members of other branches stays refused, their sensitive fields stay hidden, and work is still recorded at the staff member's own branch. · scope: `member.privacy.manage` · danger
+**PUT /settings/visibility** - Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data, and opens counter work only: staff can find and open every member, see balances, give points for a purchase, stamp cards, and redeem rewards for them at the staff member's own branch. Back-office work stays limited to the staff member's own branches whether this is on or off: adjusting points, cancelling stamps, handing over or cancelling redemptions made elsewhere, vouchers and personal coupons, tiers, editing, tagging, suspending, merging, linking and erasing members. Sensitive fields of members of other branches stay hidden. · scope: `member.privacy.manage` · danger
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |

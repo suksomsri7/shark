@@ -5,7 +5,12 @@
 //    ⇒ วางไว้ตรงกลางกันวงกลม · prisma ดิบเข้าผ่าน `./db` ที่เดียว (fitness F5.1)
 import type { MemberStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
+import type { MemberActor } from "@/lib/modules/member/access";
+import { MemberNotFoundError } from "@/lib/modules/member/errors";
+import { lockMemberSettings } from "@/lib/modules/member/settings-lock";
+import { mayHandleValue } from "@/lib/modules/member/visibility";
 import { ciEquals, likeEscape } from "@/lib/core/ci-equals"; // AIGAP2 ◂
+import { shownStaffName } from "@/lib/core/staff-name";
 import {
   addMonths,
   applyDelta,
@@ -17,6 +22,7 @@ import {
   withTx,
   writeLedger,
   type Client,
+  type PointCtx,
 } from "./internal";
 import { earnWithLot, usesOf } from "./lots";
 
@@ -304,21 +310,40 @@ export async function setPointSettings(
 
 // ── ปรับ/แจกแต้มด้วยมือ (พนักงาน) — type ADJUST ──
 // delta > 0 = แจก · delta < 0 = หัก (กันแต้มติดลบ) · idempotent ผ่าน key (คีย์เดิมไม่เบิ้ล)
-export async function adjustPoints(
-  input: {
-    tenantId: string;
-    systemId: string;
-    customerId: string;
-    unitId?: string;
-    delta: number;
-    reason?: string;
-    idempotencyKey: string;
-  },
-  client: Client = prisma,
-): Promise<{ balance: number }> {
+export type AdjustPointsInput = {
+  tenantId: string;
+  systemId: string;
+  customerId: string;
+  unitId?: string;
+  delta: number;
+  reason?: string;
+  idempotencyKey: string;
+};
+
+/** ใครเป็นคนทำ: คนจริง (ตรวจสาขา) หรืองานของระบบ (บอกเหตุผล · ไม่ตรวจ) — บังคับส่ง ไม่มีค่าปริยายที่แปลว่า "อนุญาต" */
+export type PointDoer = MemberActor | { system: string };
+
+/**
+ * ใครปรับแต้มของใครได้ — จุดเดียวของทุกทาง (หน้าเว็บ · REST · ข้อเสนอที่คนกดยืนยัน · ทางเก่า): สมาชิกของระบบที่ผูกกับระบบแต้มนี้
+ * และสาขาสังกัดเป็นสาขาที่คนนี้ดูแล (รอบ 16) · ไม่ได้ = "ไม่พบ" เหมือนคนที่ไม่มีจริง
+ */
+export async function assertAdjustable(ctx: PointCtx, actor: MemberActor, customerId: string, client: Client = prisma): Promise<void> {
+  const units = ctx.memberSystemId ? [] : await client.appSystemUnit.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { unitId: true } });
+  const systems = ctx.memberSystemId ? [ctx.memberSystemId] : (await client.appSystemUnit.findMany({ where: { tenantId: ctx.tenantId, type: "MEMBER", unitId: { in: units.map((u) => u.unitId) } }, select: { systemId: true } })).map((l) => l.systemId);
+  const c = await client.customer.findFirst({ where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: { in: systems } }, select: { memberSystemId: true } });
+  if (!c || !(await mayHandleValue({ tenantId: ctx.tenantId, systemId: c.memberSystemId }, actor, { customerId }, client))) throw new MemberNotFoundError();
+}
+
+/** @deprecated รอบ 16: ฐานจะย้ายผู้เรียก (`lib/actions/systems.ts` · `lib/ai/proposals.ts`) ไป `adjustPointsAs` แล้วลบ — ทางนี้ไม่ตรวจว่าใครทำ */
+export function adjustPoints(input: AdjustPointsInput, client: Client = prisma): Promise<{ balance: number }> {
+  return adjustPointsAs(input, { system: "ผู้เรียกเดิมที่ยังไม่ส่งคนทำ" }, client);
+}
+
+export async function adjustPointsAs(input: AdjustPointsInput, doer: PointDoer, client: Client = prisma): Promise<{ balance: number }> {
   if (!Number.isInteger(input.delta) || input.delta === 0) {
     throw new Error("จำนวนแต้มต้องเป็นจำนวนเต็มที่ไม่เท่ากับ 0");
   }
+  if (!("system" in doer)) await assertAdjustable(input, doer, input.customerId, client);
   return withTx(client, async (tx) => {
     // ยิงซ้ำคีย์เดิม → คืนยอดปัจจุบัน ไม่ทำรายการใหม่ (กันเบิ้ล + กัน guard พลาดตอน re-run)
     const dup = await tx.pointLedger.findUnique({
@@ -418,6 +443,13 @@ export type CustomerLedgerRow = {
 };
 
 /**
+ * เหตุผลที่ระบบเขียนเอง (`purchase.ts` requestReason) ฝังชื่อผู้ขอไว้ — แถวก่อน 1 ม.ค. 2570 เก็บชื่อที่เป็นอีเมล/เบอร์ตามจริง
+ * ผู้อ่านทางนี้คือคีย์ API และตัวลูกค้าเอง (สำเนาข้อมูล) ⇒ ปิดตอนอ่าน · ข้อความที่คนพิมพ์เองไม่ถูกแตะ
+ */
+const withoutRequesterContact = (reason: string | null): string | null =>
+  reason?.replace(/^(แต้มจากยอดซื้อ [\s\S]*? — ผู้ขอ: )([\s\S]*?)(?= — |$)/u, (_, head: string, name: string) => head + shownStaffName(name, "ไม่ทราบชื่อ")) ?? null;
+
+/**
  * รายการแต้มทั้งหมดของสมาชิก 1 คน (M1.7 — คำขอ "ขอสำเนาข้อมูลของฉัน" ตาม PDPA)
  * resolve ระบบแต้มด้วยกติกาเดียวกับ `getCustomerPoints` (ระบบ POINT ที่ผูกสาขาเดียวกับระบบสมาชิก)
  * ⇒ ไม่มีใครนอกโมดูลแต้มต้องรู้จักตาราง `PointLedger` เอง (fitness F2 · พิมพ์เขียว §5.11)
@@ -450,7 +482,7 @@ export async function listCustomerLedger(
     unitId: r.unitId,
     delta: r.delta,
     type: r.type,
-    reason: r.reason,
+    reason: withoutRequesterContact(r.reason),
     refType: r.refType,
     refId: r.refId,
     createdAt: r.createdAt,
@@ -565,29 +597,29 @@ export async function getPointExtras(target: { tenantId: string; systemId: strin
 }
 
 /**
- * บันทึกค่าที่ไม่มีคอลัมน์ (อ่าน-แก้-เขียน `settings` ทั้งก้อน — เก็บคีย์อื่นของระบบไว้ครบ)
+ * บันทึกค่าที่ไม่มีคอลัมน์ (ล็อกแถวแล้วทับเฉพาะ `settings.member.points` — คีย์อื่นของระบบอยู่ครบ)
  * `target.systemId` = **ระบบสมาชิก** (AppSystem ที่มี `settings.member.*`) ไม่ใช่ระบบแต้ม
  */
 export async function setPointExtras(
   target: { tenantId: string; systemId: string },
   input: Partial<PointExtras>,
 ): Promise<PointExtras> {
-  const sys = await prisma.appSystem.findFirst({ where: { id: target.systemId, tenantId: target.tenantId }, select: { settings: true } });
-  if (!sys) throw pointError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
-  const current = (sys.settings ?? {}) as Record<string, unknown>;
-  const member = (current.member ?? {}) as Record<string, unknown>;
-  const existing = pointExtrasOf(current);
-  const merged: PointExtras = {
-    burnAllowedAt:
-      Array.isArray(input.burnAllowedAt) && input.burnAllowedAt.length > 0
-        ? input.burnAllowedAt.filter((v) => POINT_EXTRAS_BURN_AT.has(v))
-        : existing.burnAllowedAt,
-    transferFeePoints: typeof input.transferFeePoints === "number" ? Math.max(0, Math.floor(input.transferFeePoints)) : existing.transferFeePoints,
-    requireOtp: typeof input.requireOtp === "boolean" ? input.requireOtp : existing.requireOtp,
-  };
-  const settings = { ...current, member: { ...member, points: merged } } as Prisma.InputJsonValue;
-  await prisma.appSystem.update({ where: { id: target.systemId }, data: { settings } });
-  return merged;
+  return prisma.$transaction(async (tx) => {
+    const cur = await lockMemberSettings(tx, target);
+    if (!cur) throw pointError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
+    const existing = pointExtrasOf(cur.root);
+    const merged: PointExtras = {
+      burnAllowedAt:
+        Array.isArray(input.burnAllowedAt) && input.burnAllowedAt.length > 0
+          ? input.burnAllowedAt.filter((v) => POINT_EXTRAS_BURN_AT.has(v))
+          : existing.burnAllowedAt,
+      transferFeePoints: typeof input.transferFeePoints === "number" ? Math.max(0, Math.floor(input.transferFeePoints)) : existing.transferFeePoints,
+      requireOtp: typeof input.requireOtp === "boolean" ? input.requireOtp : existing.requireOtp,
+    };
+    const settings = { ...cur.root, member: { ...cur.member, points: merged } } as Prisma.InputJsonValue;
+    await tx.appSystem.update({ where: { id: target.systemId }, data: { settings } });
+    return merged;
+  });
 }
 
 export type PointLedgerFilter = {

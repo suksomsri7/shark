@@ -1,0 +1,171 @@
+// consent-lock.ts — คิวเดียวของ "ความยินยอมรับข่าวสาร" ต่อลูกค้าหนึ่งคน
+//
+// 🔴 ทุกจุดที่เขียน `MemberConsent` ของลูกค้าที่มีอยู่แล้ว ต้องถือคิวนี้ **ก่อนอ่าน** ค่าที่ใช้ตัดสิน (setConsent · รวมสมาชิก · ลบข้อมูล)
+//    ใช้ advisory lock ไม่ใช่ล็อกแถว: ช่องทางที่ยังไม่เคยถามไม่มีแถวให้ล็อก และจองแถวเปล่าไว้ = ลูกค้าที่ไม่เคยถูกถามกลายเป็น "ไม่ยินยอม"
+//    สมัครใหม่/นำเข้าไม่ต้องถือ — เขียนในธุรกรรมเดียวกับที่สร้างลูกค้า ยังไม่มีใครเห็นรหัสนี้
+// 🔴 ลำดับล็อกทั้งโซน: ผู้ถือของจากบิล (`alive.ts` — คำสั่งแรกของธุรกรรมเสมอ: รวมสมาชิก · ให้/ย้อนของของบิล) → คิวตราสะสม (รวมสมาชิก · ประทับตรา) → คิวนี้ (หลายคน = เรียงรหัส) → แถว MemberConsent → แถว Customer
+//    ธุรกรรมต้องเป็น READ COMMITTED (ค่าเริ่มต้น) — ระดับสูงกว่านับจากภาพก่อนได้ล็อก
+// ไฟล์ปลายทาง: ไม่ import ไฟล์ข้อมูลของโมดูล (privacy/profile/service ใช้ร่วมได้โดยไม่เกิดวงโหลด)
+
+import type { Customer, Prisma } from "@prisma/client";
+import { MemberConflictError } from "./errors";
+
+type Tx = Prisma.TransactionClient;
+
+/** ช่องทางที่ธงรวม `Customer.marketingConsent` (คอลัมน์ของ v1) เป็นตัวแทนอยู่ — §4.5 */
+export const LEGACY_CONSENT_CHANNELS: readonly string[] = ["LINE", "EMAIL", "SMS"];
+
+/** ถือคิวความยินยอมของลูกค้าเหล่านี้จนจบธุรกรรม · ถือซ้ำในธุรกรรมเดิมได้ · ไม่เขียนอะไร */
+export async function holdConsents(tx: Tx, tenantId: string, customerIds: readonly string[]): Promise<void> {
+  for (const id of [...new Set(customerIds)].sort()) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`member:consent:${tenantId}:${id}`}, 0))`;
+  }
+}
+
+/**
+ * ถือคิวของทุกรหัสในสายการรวม (`mergedIntoId`) ที่เริ่มจาก `customerId` แล้วคืนแถวลูกค้าตามลำดับสาย — ตัวแรก = รหัสที่ขอ · ตัวสุดท้าย = คนที่เก็บไว้ · `[]` = ไม่พบ
+ * ดูที่ `mergedIntoId` อย่างเดียว ไม่ดูสถานะ: รหัสที่ถูกรวมแล้วยังถูกเปิดกลับ/ลบข้อมูลได้ · สายที่วนกัน = ทุกรหัสในวงครั้งเดียว
+ * ถือเรียงรหัสแล้วเดินสายใหม่ใต้คิว: มีรหัสเพิ่ม (เพิ่งถูกรวมระหว่างรอ) = ถือเพิ่มแล้วตรวจอีกรอบ
+ */
+export async function holdConsentChain(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<Customer[]> {
+  const held = new Set<string>();
+  for (;;) {
+    const chain = new Map<string, Customer>();
+    for (let id: string | null = customerId; id && !chain.has(id); ) {
+      const row: Customer | null = await tx.customer.findFirst({ where: { id, tenantId: scope.tenantId, memberSystemId: scope.systemId } });
+      if (!row) break;
+      chain.set(row.id, row);
+      id = row.mergedIntoId;
+    }
+    const more = [...chain.keys()].filter((id) => !held.has(id));
+    if (more.length === 0) return [...chain.values()];
+    await holdConsents(tx, scope.tenantId, more);
+    for (const id of more) held.add(id);
+  }
+}
+
+/** ตั้งธงรวมตามแถวจริง (ต้องถือคิวอยู่) — เทียบกับค่าปัจจุบันของแถวในคำสั่งเดียว ไม่ใช่ค่าที่อ่านไว้ก่อน */
+export async function syncMarketingFlag(tx: Tx, customerId: string, now: Date): Promise<void> {
+  const granted = (await tx.memberConsent.count({ where: { customerId, channel: { in: [...LEGACY_CONSENT_CHANNELS] }, granted: true } })) > 0;
+  await tx.customer.updateMany({
+    where: { id: customerId, marketingConsent: !granted },
+    data: { marketingConsent: granted, ...(granted ? { consentAt: now } : {}) },
+  });
+}
+
+/** ลูกค้าคนนี้ + ทุกคนที่เคยถูกรวมเข้ามา (ทุกทอด) */
+async function mergedInto(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<string[]> {
+  const ids = new Set([customerId]);
+  for (let frontier = [customerId]; frontier.length > 0; ) {
+    const rows = await tx.customer.findMany({ where: { tenantId: scope.tenantId, memberSystemId: scope.systemId, mergedIntoId: { in: frontier } }, select: { id: true } });
+    frontier = rows.map((r) => r.id).filter((id) => !ids.has(id));
+    for (const id of frontier) ids.add(id);
+  }
+  return [...ids];
+}
+
+/**
+ * "ไม่ได้ติ๊กตอนสมัคร" ≠ "ถอน" (มติเจ้าของ 31 ธ.ค.) — คืนตัวตัดสินสำหรับแถวไม่ยินยอมของลูกค้าคนนี้
+ * หลักฐาน: `createMember` ประทับเวลาเดียวกันลง `revokedAt` ของแถว กับที่มาครั้งแรก (`MemberAttribution` FIRST ไม่เคยถูกทับ) ⇒ ตรงกันทุกมิลลิวินาที = เกิดพร้อมการสมัคร
+ *   ถอน/ปฏิเสธภายหลังและลบข้อมูล ประทับเวลาใหม่ทุกครั้ง **แม้ค่าเดิมเป็น false อยู่แล้ว** จึงไม่ตรง (แถวที่ต้องประทับ: `notYetQuitOf`)
+ * และต้องมาจากฟอร์มสมัคร: ลูกค้าสมัครเอง (LIFF) · ฟอร์มพนักงาน (SIGNUP_FORM) · หน้าขาย (STAFF ที่ที่มาเป็น POS)
+ * 🔴 นอกนั้นถือเป็นถอนจริง (ผิดไปทางไม่ส่ง): แปลงจาก CRM (STAFF · ที่มา CRM = คัดลอกการขอไม่รับ) · API/AI · ย้ายข้อมูลเดิม (IMPORT ไม่มีเวลา)
+ * แถวที่ย้ายมาจากการรวมครั้งก่อนมีเวลาของคนเดิม ⇒ เทียบกับทุกคนที่เคยถูกรวมเข้ามาในคนนี้ด้วย
+ */
+export async function signupUntickedOf(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<(row: { granted: boolean; source: string; revokedAt: Date | null }) => boolean> {
+  const ids = await mergedInto(tx, scope, customerId);
+  const firsts = await tx.memberAttribution.findMany({ where: { tenantId: scope.tenantId, customerId: { in: ids }, touch: "FIRST" }, select: { source: true, occurredAt: true } });
+  return (row) =>
+    !row.granted &&
+    firsts.some(
+      (f) =>
+        f.source !== "CRM" &&
+        f.occurredAt.getTime() === row.revokedAt?.getTime() &&
+        (row.source === "LIFF" || row.source === "SIGNUP_FORM" || (row.source === "STAFF" && f.source === "POS")),
+    );
+}
+
+type ConsentRow = { granted: boolean; source: string; grantedAt: Date | null; revokedAt: Date | null };
+
+/** แถวที่ยังไม่มีหลักฐานการถอนจริง (ยินยอมอยู่ · ไม่ติ๊กตอนสมัคร · ไม่มีเวลาเลย) — คำสั่งถอน/ลบข้อมูลต้องประทับทับ ไม่ใช่ข้ามเพราะค่าเป็น false แล้ว */
+export async function notYetQuitOf(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<(row: ConsentRow) => boolean> {
+  const unticked = await signupUntickedOf(tx, scope, customerId);
+  return (row) => row.granted || (row.grantedAt === null && row.revokedAt === null) || unticked(row);
+}
+
+const CRM_CONTACTS_MAX = 2_000;
+
+/** ตัวตนกลาง (Party) ของลูกค้าเหล่านี้ + ทุกตัวที่รวมเป็นรายเดียวกัน (ขึ้นไปถึงตัวปลายทาง แล้วลงทุกทอด) — การรวม Party ไม่ย้าย `partyId` ที่โมดูลอื่นเก็บไว้ */
+async function samePartiesOf(tx: Tx, tenantId: string, customerIds: string[]): Promise<string[]> {
+  const mine = await tx.customer.findMany({ where: { tenantId, id: { in: customerIds }, partyId: { not: null } }, select: { partyId: true } });
+  const ids = new Set(mine.map((c) => c.partyId!));
+  for (let frontier = [...ids]; frontier.length > 0 && ids.size <= CRM_CONTACTS_MAX; ) {
+    const near = await tx.party.findMany({ where: { tenantId, OR: [{ id: { in: frontier } }, { mergedIntoId: { in: frontier } }] }, select: { id: true, mergedIntoId: true } });
+    frontier = [...new Set(near.flatMap((p) => (p.mergedIntoId ? [p.id, p.mergedIntoId] : [p.id])))].filter((id) => !ids.has(id));
+    for (const id of frontier) ids.add(id);
+  }
+  return [...ids];
+}
+
+/**
+ * ช่องทางที่ฝั่ง CRM มีบันทึกว่าลูกค้าคนนี้ไม่รับ (ธงขอไม่รับ · บันทึกรายช่องทางล่าสุด) ของผู้ติดต่อที่เป็นคนเดียวกัน: ผูกสมาชิกไว้ หรือ Party เดียวกัน (นิยามเดียวกับการเชื่อมต่อในหน้า 360) — ใช้ตอนรวมสมาชิกเท่านั้น
+ * เหตุที่ต้องถาม: CRM ข้าม `setConsent` เมื่อแถวสมาชิกเป็น false อยู่แล้ว ⇒ การขอไม่รับจริงไม่ถึงแถว "ไม่ติ๊กตอนสมัคร" (ดู CONSENT-LOCK-FOR-CRM.md)
+ * 🔴 อ่านตาราง CRM ตรงแบบอ่านอย่างเดียว (วิธีเดียวกับ `segments.ts`/`profile.ts`): facade ของ CRM ต้องมีผู้กดและตรวจการมองเห็นผู้ติดต่อ — คนที่กดรวมมองไม่เห็นผู้ติดต่อ = พลาดการขอไม่รับ
+ */
+export async function crmRefusedOf(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<(channel: string) => boolean> {
+  const pick = { id: true, marketingOptOut: true, emailOptOut: true } as const;
+  const ids = await mergedInto(tx, scope, customerId);
+  const partyIds = await samePartiesOf(tx, scope.tenantId, ids);
+  if (partyIds.length > CRM_CONTACTS_MAX) return () => true;
+  const contacts = await tx.crmContact.findMany({ where: { tenantId: scope.tenantId, OR: [{ memberCustomerId: { in: ids } }, { partyId: { in: partyIds } }] }, select: pick });
+  // ผู้ติดต่อที่ถูกรวมเข้ามาทุกทอด: CRM ไม่ย้ายแถวความยินยอมและไม่ผูกสมาชิกให้คนที่ถูกรวม — การขอไม่รับของเขาอยู่ที่แถวเดิมเท่านั้น
+  const seen = new Set(contacts.map((c) => c.id));
+  for (let frontier = [...seen]; frontier.length > 0; ) {
+    const more = (await tx.crmContact.findMany({ where: { tenantId: scope.tenantId, mergedIntoId: { in: frontier } }, select: pick })).filter((c) => !seen.has(c.id));
+    for (const c of more) { seen.add(c.id); contacts.push(c); }
+    if (contacts.length > CRM_CONTACTS_MAX) return () => true; // ผิดปกติ — ไล่ไม่ครบ = ถือว่าไม่รับ
+    frontier = more.map((c) => c.id);
+  }
+  if (contacts.length === 0) return () => false;
+  const all = contacts.some((c) => c.marketingOptOut);
+  const email = contacts.some((c) => c.emailOptOut);
+  const rows = await tx.crmContactConsent.findMany({ where: { tenantId: scope.tenantId, contactId: { in: contacts.map((c) => c.id) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { contactId: true, channel: true, granted: true } });
+  const last = new Map<string, { channel: string; granted: boolean }>();
+  for (const r of rows) if (!last.has(`${r.contactId}:${r.channel}`)) last.set(`${r.contactId}:${r.channel}`, r);
+  const off = new Set([...last.values()].filter((r) => !r.granted).map((r) => r.channel));
+  return (channel) => all || (email && channel === "EMAIL") || off.has(channel);
+}
+
+/** ลูกค้าถูกรวม/ปิดไประหว่างที่รอคิว ⇒ ค่าที่ตัดสินใจไว้ก่อนรอใช้ไม่ได้แล้ว */
+export function goneWhileWaiting(before: { status: string }, after: { status: string } | null): boolean {
+  return !after || (after.status !== before.status && (after.status === "MERGED" || after.status === "CLOSED"));
+}
+
+/** ฐานยกเลิกธุรกรรมเพราะล็อกไขว้ (40P01) หรือชนกัน (40001) — ย้อนครบแล้ว ทำใหม่ได้ */
+export function isTxConflict(e: unknown): boolean {
+  let cur: unknown = e;
+  for (let depth = 0; depth < 5 && cur && typeof cur === "object"; depth += 1) {
+    const o = cur as { code?: unknown; originalCode?: unknown; kind?: unknown; cause?: unknown; meta?: { code?: unknown; driverAdapterError?: unknown } | null };
+    if ([o.code, o.originalCode, o.meta?.code].some((c) => c === "P2034" || c === "40P01" || c === "40001") || o.kind === "TransactionWriteConflict") return true;
+    cur = o.cause ?? o.meta?.driverAdapterError;
+  }
+  return false;
+}
+
+const TRIES = 4;
+
+/**
+ * ทำธุรกรรมที่ **เราเป็นเจ้าของ** ใหม่เมื่อฐานยกเลิกเพราะล็อกไขว้ · ครบจำนวนแล้วยังชน = 409 (ไม่ใช่ 500)
+ * 🔴 `run` ต้องเริ่มธุรกรรมใหม่ทุกรอบ · อยู่ในธุรกรรมของผู้เรียกห้ามใช้ (ธุรกรรมนั้นตายแล้ว ผู้เรียกต้องเป็นคนเริ่มใหม่)
+ */
+export async function retryTxConflict<T>(run: () => Promise<T>): Promise<T> {
+  for (let i = 1; ; i += 1) {
+    try {
+      return await run();
+    } catch (e) {
+      if (!isTxConflict(e)) throw e;
+      if (i >= TRIES) throw new MemberConflictError("มีคนแก้ข้อมูลของสมาชิกคนนี้พร้อมกันอยู่ ระบบจึงยังไม่ได้บันทึก — รอสักครู่แล้วลองใหม่อีกครั้ง");
+      await new Promise((r) => setTimeout(r, 40 * i + Math.floor(Math.random() * 60)));
+    }
+  }
+}

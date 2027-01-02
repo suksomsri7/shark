@@ -1,6 +1,7 @@
 // หน้าแรกหลัง login = dashboard ของกิจการ (WebView /app) — เปิดด้วย one-time code (60 วิ ใช้ครั้งเดียว)
 // ⚠️ ห้ามใส่ Bearer/token ใน URL หรือ header ของ WebView เด็ดขาด — ส่งแค่ ?code=
 // 14 พ.ย. (เจ้าของสั่ง): แถบบน native แบบหน้าเลขา (SecTopBar zone="systems") อยู่เหนือ WebView · UA เพิ่ม "SharkTopBar/1" ⇒ เว็บไม่วาดแถบบนของตัวเอง
+//   1 ม.ค. 2570 (โครงจอใหม่ 2B): โทรศัพท์ = แถบเมนูย้ายลงล่างบนพื้นเทา · หัวจอ native เหลือไอคอนกิจการ + ชื่อระบบ
 //   ไม่มีปุ่มลอย "เลขา AI" แล้ว (เข้าเลขาจากแถบบน)
 // 14 พ.ย. รอบ 3 (bizsheet4): ไม่มีปุ่มระบบบนแถบบนแล้ว (zone="systems" = ไม่มีปุ่มโซนใดทึบ) · เว็บปิดท่าปัดขอบซ้ายเมื่อมี SharkTopBar
 //   เข้าระบบจากชีตกิจการ (แตะไอคอนกิจการ → ตาราง "เปิดระบบ") ⇒ navigate("/", { open: <href>, t }) → WebView ไปพาธนั้น (OPEN_PATH_RE รับ /app เปล่าด้วย = หน้าหลัก)
@@ -14,17 +15,21 @@ import { Text } from "@/src/components/ui/text";
 import { AnimatedOrb } from "@/src/components/ui/orb";
 import { LekaaLoader } from "@/src/components/brand/LekaaLoader";
 import { WebView } from "react-native-webview";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { api, apiErrorText, BASE_URL } from "@/src/api/client";
-import { getOwnAi } from "@/src/lib/own-ai";
+import { getOwnAi, useOwnAi } from "@/src/lib/own-ai";
 import { useAuth } from "@/src/lib/auth-context";
 import { C, R, S } from "@/src/theme";
 import { themePalette, useTheme } from "@/src/theme/index";
 import { useWideScreen } from "@/src/components/ui/page";
-import { RAIL_W, RailCtx } from "@/src/components/ui/rail";
+import { useKeyboardOpen } from "@/src/components/airy/Screen";
+import { PhoneNavCtx, RAIL_W, RailCtx } from "@/src/components/ui/rail";
+import { NAV_H, navPad, SHEET_GAP, SHEET_GAP_PHONE, SHEET_RADIUS, SHEET_RADIUS_PHONE } from "@/src/components/ui/shell";
 import { activeTheme, useThemeState } from "@/src/lib/custom-theme-store";
 import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
+import { activeTileKey, useNavTiles } from "@/src/components/secretary/navSystems";
+import { PhoneHead } from "@/src/components/secretary/PhoneHead";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { refreshZoneBadges, useSecretaryZone, type PageContext } from "@/src/api/secretary";
 import { useLekaaPageContext } from "@/src/components/lekaa/core";
@@ -58,7 +63,7 @@ export default function DashboardScreen() {
     void refreshZoneBadges();
   }, []);
   const router = useRouter();
-  const { activeTenantId, signOut, switchTenant } = useAuth();
+  const { tenants, activeTenantId, signOut, switchTenant } = useAuth();
   const { open, t: openNonce } = useLocalSearchParams<{ open?: string; t?: string }>();
   const webRef = useRef<WebView>(null);
   const [webReady, setWebReady] = useState(false);
@@ -73,6 +78,7 @@ export default function DashboardScreen() {
   //   เว็บเป็นพื้นสว่างเสมอ ⇒ ใช้สีของธีมในโหมดสว่าง · โหลดหน้าใหม่ = injectedJavaScript · เปลี่ยนธีม/สลับระบบ = injectJavaScript
   const { c: th } = useTheme();
   const wide = useWideScreen();
+  const shell = !useOwnAi() && !wide; // โครงจอใหม่ของโทรศัพท์ (แถบล่าง + หัวจอ) · เปิด AI ของเรา = จอแบบเดิม
   const webAccent = themePalette("light", activeTheme(useThemeState())).accent;
   const accentJs = `try{document.documentElement.style.setProperty("--color-accent",${JSON.stringify(webAccent)});}catch(e){} true;`;
   useEffect(() => {
@@ -187,24 +193,29 @@ export default function DashboardScreen() {
     [requestCode, signOut, router, activeTenantId, switchTenant],
   );
 
+  // โครงจอใหม่ 2B (โทรศัพท์): หน้าเว็บอยู่ในแผ่นขาวเหมือนจอแอป · หัวจอ = ไอคอนกิจการ + ชื่อระบบที่เปิดอยู่ · เมนู = แถบล่างบนพื้นเทา
+  const insets = useSafeAreaInsets();
+  const { tiles } = useNavTiles();
+  const typing = useKeyboardOpen(shell);
+  const nav = shell && !hideOrb && !typing;
+  const here = tiles.find((x) => x.key === activeTileKey(tiles, webCtx?.path));
+  const shop = tenants.find((x) => x.tenantId === activeTenantId)?.name ?? "";
+  const navBar = <SecTopBar zone="systems" center="none" activePath={webCtx?.path ?? "/app"} />;
+
   return (
     <BusinessSwitcherHost>
-    <SafeAreaView style={[styles.screen, { backgroundColor: th.bg.base }]} edges={["top", "left", "right"]}>
-      {hideOrb || wide ? null : (
-        <View style={[styles.bar, { backgroundColor: th.bg.base }]}>
-          <SecTopBar zone="systems" center="none" activePath={webCtx?.path ?? "/app"} />
-        </View>
-      )}
+    <SafeAreaView style={[styles.screen, { backgroundColor: wide || shell ? th.shell.bg : th.bg.base }]} edges={["top", "left", "right"]}>
+      {wide || shell || hideOrb ? null : <View style={[styles.bar, { backgroundColor: th.bg.base }]}>{navBar}</View>}
       {/* 22 ธ.ค. จอกว้าง: รางไอคอนซ้าย + หน้าระบบเป็นแผ่นขาวมุมมนบนพื้นธีม (ภาพร่าง rail2) */}
-      <View style={wide ? styles.wideRow : styles.flex}>
+      <View style={wide ? styles.wideRow : !shell ? styles.flex : [styles.phone, { paddingBottom: nav ? navPad(insets.bottom) + NAV_H : Math.max(insets.bottom, SHEET_GAP_PHONE) }]}>
       {wide && !hideOrb ? (
         <RailCtx.Provider value={true}>
-          <View style={styles.rail}>
-            <SecTopBar zone="systems" center="none" activePath={webCtx?.path ?? "/app"} />
-          </View>
+          <View style={styles.rail}>{navBar}</View>
         </RailCtx.Provider>
       ) : null}
-      <View style={wide ? styles.sheet : styles.flex}>
+      <View style={wide ? styles.sheet : shell ? [styles.sheet, styles.sheetPhone, { backgroundColor: th.bg.base }] : styles.flex}>
+      {!shell || hideOrb ? null : <PhoneHead flush title={here?.label ?? shop} />}
+      <View style={styles.flex}>
         {uri && (
           <WebView
             ref={webRef}
@@ -284,6 +295,8 @@ export default function DashboardScreen() {
 
       </View>
       </View>
+      </View>
+      {nav ? <PhoneNavCtx.Provider value={true}>{navBar}</PhoneNavCtx.Provider> : null}
     </SafeAreaView>
     </BusinessSwitcherHost>
   );
@@ -293,10 +306,12 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   flex: { flex: 1, backgroundColor: C.bg },
   bar: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4, backgroundColor: C.bg },
+  phone: { flex: 1, paddingHorizontal: SHEET_GAP_PHONE },
   webview: { flex: 1, backgroundColor: C.bg },
-  wideRow: { flex: 1, flexDirection: "row" },
+  wideRow: { flex: 1, flexDirection: "row", paddingTop: 4 }, // ระยะเดียวกับ AiryScreen — รางไม่กระโดดตอนสลับจอ
   rail: { width: RAIL_W, paddingTop: 6, paddingBottom: 10 },
-  sheet: { flex: 1, backgroundColor: C.bg, borderRadius: 22, overflow: "hidden", marginRight: 10, marginBottom: 10, marginTop: 4 },
+  sheet: { flex: 1, backgroundColor: C.bg, borderRadius: SHEET_RADIUS, overflow: "hidden", marginRight: SHEET_GAP, marginBottom: SHEET_GAP },
+  sheetPhone: { borderRadius: SHEET_RADIUS_PHONE, marginRight: 0, marginBottom: 0 },
   overlay: {
     position: "absolute",
     top: 0,
