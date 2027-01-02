@@ -214,3 +214,18 @@ commit: `44e10a666` ข้อสอบ · `b9a77bb82` log แดง + แก้�
 - ยังไม่มีใครดูการ์ด/ข้อความบนจอจริง (แอปและเว็บ) · ไม่เคยยิงผ่าน HTTP route จริง
 - ไม่เคยรันในใบงานนี้: qc-sec-s3a1-r2 · qc-pos-p3.9 · p2.5 · p2.14 · qc-mcp-platform · next build
 - ร้านทดสอบที่อาจค้างบนฐาน QC จากรอบที่ถูกตัด (ไม่ได้ค้น ไม่ได้ลบ)
+
+### หลังรวม main (`33b8eb426`) — หัวรวม `6129d73f1` · 2 ม.ค. 2570 18:35–19:25 ไทย (ผู้คุมเปิด summary + JSON_SUMMARY เอง · log นอก repo `/root/native-runs/aifollow2/r9/` · ทุก log ลงท้าย `head=6129d73f1 dirty=0`)
+รวมสะอาด ไม่ชนกัน (main ที่ล้ำหน้าไม่แตะ `src/lib/ai/**`) · ทุกชุดรันบน studio ทีละงาน ยกเว้น hide-own-ai-web (`--vps`)
+| ชุด | ผล |
+|---|---|
+| typecheck | ผ่าน |
+| qc-ai-sale-recovery | 82/82 |
+| qc-ai-proposal-branch-gaps | 511/511 |
+| tool-gaps · proposals · plan · tools-batch-a · tools-batch-b | 118 · 16 · 7 · 84 · 98 |
+| phase-b1 · phase-b2 · wave5b · qc-point · restaurant-pay · mcp-read-guard | 9 · 11 · 24 · 18 · 19 · 44 |
+| qc-b2-r3 · account-api-ai-fence · acc-v2-month-close · immediate-run | 42 · 45 · 20 · 44 |
+| qc-hide-own-ai (`--set LEKA_OAUTH_ORIGIN=http://127.0.0.1:3999`) | 102/102 |
+| qc-hide-own-ai-web (`--vps`) | 192/192 |
+| fitness (studio) | 79/79 |
+ยังไม่ได้รันบนหัวนี้ (ขอฐานรันในด่านชุด): qc-mcp-platform · qc-sec-s1.7 · qc-hr-h4.3 · qc-sec-s3a1-r2 (รหัสออก 4 จากห้องนี้) · qc-pos-p3.9 · p2.5 · p2.14 · next build
