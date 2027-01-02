@@ -57,6 +57,7 @@ import { canAdvanceLifecycle } from "./rules";
 import * as deals from "./deals";
 import { auditSystemActivity, recordSystemActivityInTx } from "./activities";
 import { isErasedContact } from "./erased"; // CRM C3.9-fix ▸ มติข้อ 4 ◂
+import { awaitingEraseIds, eraseHoldMessage } from "./erase-hold";
 import { unverifiedEmailRefs } from "./email-flags"; // CRM C5.5-fix3b r2 ▸ RV-1 ◂
 import { customFieldErrorKey, missingRequiredCustom, requiredCustomMessage } from "./field-errors-shared";
 import { formatThaiDateFull, formatThaiDateTimeFull, thaiIsoDateTime } from "@/lib/ui/date"; // CRM C5.5-fix7 ▸ RV-3 ◂ · C5.5-fix10 ▸ DATE ◂
@@ -2112,6 +2113,7 @@ export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: s
       if (!cur) throw fail("NOT_FOUND", NOT_FOUND_MSG);
       if (cur.mergedIntoId) throw fail("VALIDATION", MERGED_MSG);
       if (cur.archivedAt) throw fail("VALIDATION", ARCHIVED_MSG);
+      if ((await awaitingEraseIds(ctx.tenantId, [cur.id], tx)).size) throw fail("VALIDATION", eraseHoldMessage("แปลงเป็นลูกค้า")); // ใบ ง-E2
       if (cur.convertedAt) throw fail("CONFLICT", "ผู้ติดต่อนี้เพิ่งถูกแปลงไปแล้ว (อาจมีเพื่อนร่วมทีมกดพร้อมกัน) — รีเฟรชหน้าเพื่อดูสมาชิก บริษัท และดีลที่สร้างไว้");
 
       // ④ สมาชิก (ภายใน tx เดียวกัน · ผูกแล้ว = ใช้คนเดิม · มีคนเดิมในระบบสมาชิกด้วยเบอร์/อีเมล = ผูกคนนั้น)
@@ -2309,6 +2311,8 @@ export async function mergeContacts(ctx: ContactsCtx, actor: MemberActor, input:
       if (!k || !m) throw fail("NOT_FOUND", NOT_FOUND_MSG);
       if (k.mergedIntoId || m.mergedIntoId) throw fail("VALIDATION", MERGED_MSG);
       if (k.archivedAt || m.archivedAt) throw fail("VALIDATION", ARCHIVED_MSG);
+      // ใบ ง-E2: รวมระหว่างรอลบ = ลบเกินคน หรือคำขอหลุดเงียบ
+      if ((await awaitingEraseIds(ctx.tenantId, [k.id, m.id], tx)).size) throw fail("VALIDATION", eraseHoldMessage("รวมกับอีกคน"));
       if (k.memberCustomerId && m.memberCustomerId && k.memberCustomerId !== m.memberCustomerId) throw fail("VALIDATION", DIFF_MEMBER);
       // รีวิว C1.4 S2: Party สองรายที่ผูกกับ "สมาชิกคนละคน" หรือ "ผู้ติดต่อบัญชีคนละรายในสมุดเดียวกัน" = คนละคนในโมดูลอื่น
       //   ⇒ ไม่รวมเงียบ ๆ (การรวม Party จะเอาตัวตนของสองคนมาทับกัน) — นับอย่างเดียวใน tx (เหตุผลเดียวกับ isSolePartyHolder)
