@@ -336,6 +336,19 @@ try {
     // เวลาของรอบ: ทุกสายหยุดพร้อมกัน
     const t3 = []; for (const s of shops) t3.push((await waiting(s, 2)).rule); Object.assign(M, { ms: 1_200 }); const tt = performance.now(); o.create = async (x: Any) => { await new Promise((r) => setTimeout(r, 1_000)); return was.call(o, x); }; try { await tick(8, t3); } finally { o.create = was; Object.assign(M, keep); } const took = performance.now() - tt; const c8 = (await Promise.all(t3.map(told))).flat().length; await tick(9, t3); const c9 = (await Promise.all(t3.map(told))).map((x) => x.length);
     chk("NK4A-4.5", "หมดเวลาของรอบ: ทุกสายหยุดเริ่มใบใหม่ เกินได้แค่ใบที่ส่งอยู่ ไม่ใช่คูณสี่ · ที่เหลือออกชั่วโมงถัดไปครบไม่ซ้ำ", took < 1_200 + 4_000 && c8 > 0 && c8 <= 8 && c9.every((x) => x === 2), [Math.round(took), c8, c9]);
+    // ที่จองในเพดานรวม: ครั้งแรกของร้าน (07:00) ไม่ได้ลงมือ ⇒ คืนให้ครั้งถัดไป (08:00) · ร้านเดียวจึงรู้ลำดับแน่
+    const R = P.automationRun; const swap = async (m: string, hit: (x: Any) => boolean, run: () => Promise<unknown>, answer?: unknown) => { const real = R[m]; R[m] = (x: Any) => (!hit(x) ? real.call(R, x) : answer === undefined ? Promise.reject(new TypeError("ฐานล้ม")) : Promise.resolve(answer)); try { await run(); } finally { R[m] = real; } };
+    const isRun = (id: string) => (x: Any) => x?.where?.id === id; const got1: Record<string, number> = {};
+    for (const k of ["แถวหายไป", "กฎยังไม่จบ", "cron อื่นถือ", "อ่านไม่ได้", "จองไม่ได้", "ล้มหลังจองแล้ว"]) {
+      const { rule, ids } = await waiting(shops[0]!, 2); const bad1 = (await runOf(rule)).find((x) => x.cardId === ids[0])!; await R.update({ where: { id: bad1.id }, data: { scheduledAt: at("07:00"), ...(k === "กฎยังไม่จบ" ? { payload: { morningNotice: { ...bad1.payload.morningNotice, done: false } } } : {}) } });
+      const go8 = () => tick(8, [rule]); Object.assign(M, { total: 1 });
+      try {
+        if (k === "แถวหายไป") await swap("findFirst", isRun(bad1.id), go8, null); else if (k === "อ่านไม่ได้") await swap("findFirst", isRun(bad1.id), go8); else if (k === "cron อื่นถือ") await swap("updateMany", isRun(bad1.id), go8, { count: 0 }); else if (k === "จองไม่ได้") await swap("updateMany", isRun(bad1.id), go8);
+        else if (k === "ล้มหลังจองแล้ว") await failing(P.automationRule, "findFirst", () => true, go8); else await go8();
+      } finally { Object.assign(M, keep); }
+      got1[k] = (await told(rule)).length;
+    }
+    chk("NK4A-4.6", "ที่ในเพดานรวมคืนเมื่อครั้งนั้นไม่ได้ลงมือ (แถวหาย · กฎยังไม่จบ · cron อื่นถือ · อ่านหรือจองไม่ได้) ใบถัดไปได้ออก · ล้มหลังจองแล้วยังนับ", same(Object.values(got1), [1, 1, 1, 1, 1, 0]), got1);
   });
 
   // ═══ 5 (มติ D) ค่ำแล้วเลิกส่ง ═══

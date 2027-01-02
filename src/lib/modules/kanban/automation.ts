@@ -1552,6 +1552,8 @@ async function sendMorningRules(now: Date, opts: RuleSweepOpts, tally: SweepTall
         leave(q);
         continue;
       }
+      total++; // จองที่ก่อนรอฐาน — สายอื่นต้องเห็น ไม่งั้นเกินเพดานรวม · ครั้งที่ไม่ได้ลงมือคืนที่ท้ายรอบ
+      let took = false;
       let runId = "-";
       try {
         if (!q.ids) {
@@ -1562,9 +1564,9 @@ async function sendMorningRules(now: Date, opts: RuleSweepOpts, tally: SweepTall
         const run = await prisma.automationRun.findFirst({ where: { ...where, id: runId, tenantId: q.tenantId } });
         const morning = run && readMorning(run.payload);
         if (run && morning && (morning.done || run.createdAt.getTime() < Date.now() - HOLDING_MS)) {
-          total++; // นับก่อนรอฐาน — สายอื่นต้องเห็น ไม่งั้นเกินเพดานรวม
           const mine = await prisma.automationRun.updateMany({ where: { id: run.id, finishedAt: null, scheduledAt: run.scheduledAt }, data: { scheduledAt: new Date(now.getTime() + MORNING_LEASE_MS) } });
           if (mine.count === 1) {
+            took = true;
             q.used++;
             q.hours ??= await shopHours(q.tenantId);
             const result = await sendMorningRun({ ...run, morning }, now, until, q.hours.evening(Date.parse(morning.at)));
@@ -1577,12 +1579,13 @@ async function sendMorningRules(now: Date, opts: RuleSweepOpts, tally: SweepTall
               if (q.ids.length === 0) tally.leftShops++; // มีครั้งอื่นเหลือ = `leave` นับร้านนี้ให้
             } else if (result.sent) tally.done++;
             else tally.skipped++;
-          } else total--; // cron อีกตัวถืออยู่
+          } // ไม่ใช่ 1 = cron อีกตัวถืออยู่
         } else if (run) tally.left++; // กฎยังทำไม่จบ
       } catch (e) {
         tally.failed++;
         failed.set(q.tenantId, [...(failed.get(q.tenantId) ?? []), `run ${runId} · ${errKind(e)}`]);
       }
+      if (!took) total--; // แถวหายไป · กฎยังไม่จบ · cron อื่นถือ · อ่าน/จองไม่ได้ (ล้มหลังจองแล้ว = นับ: บางคนอาจได้ใบไปแล้ว)
       if (q.ids && q.ids.length > 0) queue.push(q);
     }
   };
