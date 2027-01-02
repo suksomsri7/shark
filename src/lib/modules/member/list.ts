@@ -19,6 +19,7 @@ import { prisma } from "./db";
 import { coversUnit, hasMemberPerm, isUnitScoped, canReadMember, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
 import { actorScopeWhere, inOwnBranches, seesAllBranches } from "./visibility";
 import { evaluateSensitiveAccess, logAccessMany, type MemberCtx, type SensitiveDecision, type SensitiveTarget } from "./privacy";
+import { NOT_ERASED } from "./consent-lock";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
@@ -583,7 +584,11 @@ export async function bulkSetTags(ctx: MemberCtx, actor: MemberActor, ids: strin
     const current = tagsOf(row);
     const next = [...new Set([...current.filter((t) => !remove.has(t)), ...add])];
     if (JSON.stringify(next) !== JSON.stringify(current)) {
-      await prisma.customer.update({ where: { id: row.id }, data: { tags: next } });
+      const saved = await prisma.customer.updateMany({ where: { id: row.id, ...NOT_ERASED }, data: { tags: next } });
+      if (saved.count === 0) {
+        skipped++; // ลบข้อมูลส่วนบุคคลไปแล้ว
+        continue;
+      }
     }
     updated++;
   }

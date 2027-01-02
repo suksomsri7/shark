@@ -21,6 +21,7 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { chatChannelToKey, getChannel, type ChannelKey } from "@/lib/core/channels";
 import { prisma } from "./db";
 import { canReadMember, coversUnit, soleUnit, type MemberActor } from "./access";
+import { erasedNoLink, isErased, lockCustomer, retryTxConflict } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import type { MemberCtx } from "./privacy";
 import { mayTakeRoom } from "./visibility";
@@ -45,6 +46,7 @@ function trimOrNull(v: unknown): string | null {
 type ChatContactRow = Awaited<ReturnType<typeof loadContact>>;
 
 const NO_CONTACT = "ไม่พบห้องแชทนี้ในร้าน (อาจถูกลบไปแล้ว)";
+const NO_TARGET = "ไม่พบสมาชิกที่จะผูก (อาจถูกลบหรือรวมไปแล้ว)";
 
 async function loadContact(ctx: MemberCtx, contactId: string) {
   const row = await prisma.chatContact.findFirst({ where: { id: contactId, tenantId: ctx.tenantId } });
@@ -106,23 +108,26 @@ async function linkManual(
 ): Promise<LinkContactResult> {
   const customer = await prisma.customer.findFirst({
     where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, status: { not: "MERGED" as MemberStatus } },
-    select: { id: true, partyId: true, homeUnitId: true },
+    select: { id: true, homeUnitId: true },
   });
-  if (!customer || (viewer && !coversUnit(viewer, customer.homeUnitId))) throw new MemberNotFoundError("ไม่พบสมาชิกที่จะผูก (อาจถูกลบหรือรวมไปแล้ว)");
+  if (!customer || (viewer && !coversUnit(viewer, customer.homeUnitId))) throw new MemberNotFoundError(NO_TARGET);
   await assertMayTakeOver(ctx, contact, viewer);
 
   const channel = chatChannelToKey(contact.channel);
   const externalId = contact.externalUserId;
   const now = new Date();
 
-  await prisma.$transaction(async (tx) => {
-    const existing = await tx.memberChannelIdentity.findFirst({ where: { tenantId: ctx.tenantId, channel, externalId } });
-    if (existing) {
-      await tx.memberChannelIdentity.update({
-        where: { id: existing.id },
-        data: { customerId: customer.id, contactId: contact.id, linkedBy: "MANUAL", lastSeenAt: now },
-      });
-    } else {
+  await retryTxConflict(() => prisma.$transaction(async (tx) => {
+    // ลำดับล็อก: แถวลูกค้า → ช่องทาง → ห้องแชท (เดียวกับการลบข้อมูล/การรวม) · ระบบแชทแก้ห้องทีละแถวนอกธุรกรรม จึงไม่ไขว้กัน
+    const live = await lockCustomer(tx, customer.id, () => false);
+    if (!live || live.status === "MERGED") throw new MemberNotFoundError(NO_TARGET); // เพิ่งถูกรวมระหว่างรอ
+    if (isErased(live)) throw erasedNoLink();
+    // แถวเดิมหายไประหว่างรอ (เจ้าของเดิมถูกลบข้อมูล/ถูกถอด) = สร้างใหม่
+    const moved = await tx.memberChannelIdentity.updateMany({
+      where: { tenantId: ctx.tenantId, channel, externalId },
+      data: { customerId: customer.id, contactId: contact.id, linkedBy: "MANUAL", lastSeenAt: now },
+    });
+    if (moved.count === 0) {
       await tx.memberChannelIdentity.create({
         data: {
           tenantId: ctx.tenantId,
@@ -140,16 +145,16 @@ async function linkManual(
     }
     await tx.chatContact.update({
       where: { id: contact.id },
-      data: { customerId: customer.id, partyId: customer.partyId, linkedBy: "MANUAL", linkedAt: now },
+      data: { customerId: customer.id, partyId: live.partyId, linkedBy: "MANUAL", linkedAt: now },
     });
     await emitOutbox(tx, {
       tenantId: ctx.tenantId,
       type: "chat.contact.linked",
       idempotencyKey: `chat.contact.linked#${contact.id}#${now.getTime()}`,
-      payload: { contactId: contact.id, partyId: customer.partyId, customerId: customer.id, method: "MANUAL" },
+      payload: { contactId: contact.id, partyId: live.partyId, customerId: customer.id, method: "MANUAL" },
       systemId: ctx.systemId,
     });
-  });
+  }, { timeout: 30_000, maxWait: 15_000 }));
 
   return { customerId: customer.id, matchedBy: "MANUAL", candidates: [] };
 }

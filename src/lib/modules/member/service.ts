@@ -7,7 +7,7 @@ import type { Customer, MemberTier, Prisma, PrismaClient } from "@prisma/client"
 // WO 3.1 — Party (INTEGRATION-MAP §F.1/§F.7): findOrCreate คือทางเข้าที่แชท (maybeAutoLinkMember)
 // เรียกอยู่แล้ว ⇒ hook ที่นี่พอ ครอบคลุมแชทโดยไม่ต้องแตะ chat/** · เรียกผ่าน facade เท่านั้น (F2.2)
 import * as party from "@/lib/modules/party";
-import { changesCustomerKey, goneWhileWaiting, holdConsentChain, holdConsents, isErased, LEGACY_CONSENT_CHANNELS, lockCustomer, lockWritable, notWritable, notYetQuitOf, retryTxConflict } from "./consent-lock";
+import { changesCustomerKey, goneWhileWaiting, holdConsentChain, holdConsents, isErased, LEGACY_CONSENT_CHANNELS, lockCustomer, lockWritable, NOT_ERASED, notWritable, notYetQuitOf, retryTxConflict } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError } from "./errors";
 import { writeAudit } from "@/lib/core/audit";
 import { getChannel } from "@/lib/core/channels";
@@ -159,7 +159,7 @@ export async function findOrCreate(
     consents?: string[];
   },
   client: Client = prisma,
-) {
+): Promise<Customer> {
   const { memberSystemId } = input;
   const phone = normPhone(input.phone);
   const email = normEmail(input.email);
@@ -178,7 +178,12 @@ export async function findOrCreate(
         email: email ?? c.email,
         kind: "PERSON",
       });
-      if (partyId) c = await client.customer.update({ where: { id: c.id }, data: { partyId } });
+      if (partyId) {
+        // ทางร้อน: เงื่อนไขในคำสั่งแทนการล็อก · ลบข้อมูลไประหว่างทาง = ผูกไม่ได้ ⇒ ค้นใหม่ (เบอร์/อีเมลหลุดจากรหัสนั้นแล้ว จึงได้สมาชิกใหม่ ไม่วน)
+        const linked = await client.customer.updateMany({ where: { id: c.id, ...NOT_ERASED }, data: { partyId } });
+        if (linked.count === 0) return findOrCreate(input, client);
+        c = { ...c, partyId };
+      }
     }
     return c;
   }
@@ -731,8 +736,8 @@ export async function setCustomerPartyId(
   //   ไม่เขียนทับ Party อื่น (หลังตามสายการรวม) = MemberConflictError · เขียนแบบมีเงื่อนไขบน partyId ที่อ่านมา
   if (viewer === undefined || viewer === null) throw new MemberForbiddenError();
   const db = tenantDb({ tenantId, systemId: memberSystemId });
-  const row = await db.customer.findFirst({ where: { id: customerId }, select: { id: true, partyId: true } });
-  if (!row) return false;
+  const row = await db.customer.findFirst({ where: { id: customerId }, select: { id: true, partyId: true, name: true, status: true } });
+  if (!row || isErased(row)) return false;
   if (viewer !== "system") {
     if (!(await visibleCustomerIds(tenantId, memberSystemId, viewer, [customerId])).has(customerId)) return false;
     const { hasMemberPerm } = await import("./access");
@@ -746,7 +751,7 @@ export async function setCustomerPartyId(
     const [have, want] = await Promise.all([party.resolveCanonical(tenantId, row.partyId), party.resolveCanonical(tenantId, partyId)]);
     if (have !== want) throw conflict();
   }
-  const res = await db.customer.updateMany({ where: { id: customerId, partyId: row.partyId }, data: { partyId } });
+  const res = await db.customer.updateMany({ where: { id: customerId, partyId: row.partyId, ...NOT_ERASED }, data: { partyId } });
   if (res.count === 0) throw conflict();
   return true;
 }

@@ -27,12 +27,12 @@ import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
 import { actorScopeWhere, inOwnBranches, mayTakeRoom, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
-import { changesCustomerKey, crmRefusedOf, goneWhileWaiting, holdConsents, LEGACY_CONSENT_CHANNELS, lockWritable, retryTxConflict, signupUntickedOf, syncMarketingFlag } from "./consent-lock";
+import { changesCustomerKey, crmRefusedOf, erasedNoLink, goneWhileWaiting, holdConsents, isErased, LEGACY_CONSENT_CHANNELS, lockCustomer, lockWritable, retryTxConflict, signupUntickedOf, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
 import * as tiers from "./tiers";
-import { ERASED_NAME, evaluateSensitiveAccess, logAccess, type MemberCtx } from "./privacy";
+import { evaluateSensitiveAccess, logAccess, type MemberCtx } from "./privacy";
 import { uniqueMemberCode } from "./service";
 import type { HistoryItem } from "./history";
 
@@ -1613,7 +1613,10 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
   if (!mayLink) return { customerId, matchedBy, candidates: [] };
 
   const now = new Date();
-  const identityId = await prisma.$transaction(async (tx) => {
+  const identityId = await retryTxConflict(() => prisma.$transaction(async (tx) => {
+    // ก่อนแถวช่องทางและห้องแชท — ลำดับเดียวกับการลบข้อมูล/การรวม · ถูกลบข้อมูลหลังจับคู่ได้ = ไม่ผูก
+    const live = await lockCustomer(tx, customerId, () => false);
+    if (live && isErased(live)) throw erasedNoLink();
     let rowId: string;
     if (existing) {
       const updated = await tx.memberChannelIdentity.update({
@@ -1647,12 +1650,11 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
     // ห้องแชทที่ส่ง contactId มาด้วย → เขียนกลับให้กล่องแชทรู้ว่าห้องนี้คือสมาชิกคนไหน (§9.3)
     const contactId = trimOrNull(input.contactId);
     if (contactId) {
-      const customer = await tx.customer.findFirst({ where: { id: customerId, tenantId: ctx.tenantId }, select: { partyId: true } });
       await tx.chatContact.updateMany({
         where: { id: contactId, tenantId: ctx.tenantId },
         data: {
           customerId,
-          partyId: customer?.partyId ?? null,
+          partyId: live?.partyId ?? null,
           linkedBy: matchedBy ?? "MANUAL",
           linkedAt: now,
         },
@@ -1667,7 +1669,7 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
       systemId: ctx.systemId,
     });
     return rowId;
-  });
+  }, { timeout: 30_000, maxWait: 15_000 }));
 
   return { customerId, matchedBy, identityId, candidates: [] };
 }
@@ -1851,8 +1853,8 @@ function assertNeverMerged(...rows: { mergedIntoId: string | null }[]): void {
 }
 
 /** คนที่เก็บไว้ต้องไม่ใช่คนที่ลบข้อมูลส่วนบุคคลไปแล้ว — รวมเข้าไป = เบอร์/อีเมล/ความยินยอมของอีกคนกลับไปอยู่บนรหัสที่ลูกค้าขอลบ */
-function assertKeepNotErased(keep: { name: string | null; status: string }): void {
-  if (keep.name === ERASED_NAME && keep.status === "CLOSED") {
+function assertKeepNotErased(keep: Pick<CustomerRow, "name" | "status">): void {
+  if (isErased(keep)) {
     throw new MemberConflictError("สมาชิกที่เลือกให้เก็บไว้ถูกลบข้อมูลส่วนบุคคลไปแล้ว จึงรวมคนอื่นเข้ามาไม่ได้ — เลือกอีกคนเป็นคนที่เก็บไว้แทน");
   }
 }

@@ -585,6 +585,9 @@ export async function onChatContactLinked(evt: BridgeEvent): Promise<void> {
   if (!customerId || !contactId) return;
   const ctx = await memberCtxOf(evt.tenantId, customerId);
   if (!ctx) return;
+  // เหตุการณ์ค้างคิวจากก่อนลบข้อมูล: ประวัตินี้มีชื่อในแชทของลูกค้า
+  const holder = await prisma.customer.findFirst({ where: { id: customerId, tenantId: evt.tenantId }, select: { name: true, status: true } });
+  if (!holder || member.isErased(holder)) return;
   const contact = await prisma.chatContact.findFirst({ where: { id: contactId, tenantId: evt.tenantId }, select: { channel: true, displayName: true } });
   const channel = contact ? chatChannelToKey(contact.channel) : (str(p.channel) ?? "WEBCHAT");
   const name = member.channelDisplayName(channel);

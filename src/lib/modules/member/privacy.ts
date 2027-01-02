@@ -28,7 +28,7 @@ import * as point from "@/lib/modules/point";
 import { withoutStaffContact } from "./activity-staff";
 import { prisma } from "./db";
 import { apiRoleOf, canManagePrivacy, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { ERASED_NAME, goneWhileWaiting, holdConsentChain, holdConsents, isErased, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
+import { ERASED_NAME, goneWhileWaiting, holdConsentChain, holdMergedCodes, isErased, notYetQuitOf, retryTxConflict, syncMarketingFlag } from "./consent-lock";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { getFieldValues } from "./fields";
 import { lockMemberSettings } from "./settings-lock";
@@ -994,7 +994,7 @@ export async function listAccessLog(ctx: MemberCtx, actor: MemberActor, filter: 
 // ───────────────────────── (ง) คำขอตาม PDPA — สำเนาข้อมูล ─────────────────────────
 
 /** ชื่อที่ใช้แทนคนที่ถูกลบข้อมูลแล้ว (ต้องคงที่ — หน้าอื่น/รายงานเทียบกับค่านี้) */
-export { ERASED_NAME };
+export { ERASED_NAME, isErased };
 
 export type ExportBundle = {
   exportedAt: Date;
@@ -1337,6 +1337,11 @@ export async function requestErase(
  *          · แถวรีวิว/แจ้งเตือน/แนะนำเพื่อน (เหลือแต่ตัวเลข+สถานะ)
  *          — เป็นหลักฐานทางบัญชี/การตรวจสอบที่กฎหมายบังคับให้เก็บ ลบทิ้ง = ทำบัญชีของร้านพัง
  *
+ * รหัสเก่าที่ถูกรวมเข้ามาในคนนี้ (ทุกทอด) ถูกล้างชุดเดียวกันในธุรกรรมเดียวกัน — เป็นคนเดียวกัน ชื่อ/เบอร์/อีเมลยังค้างที่แถวเก่า
+ *   · คงสถานะ MERGED กับ `mergedIntoId` ไว้ (บิลเก่า/การถอนความยินยอมยังเดินสายได้) · ถอด `partyId`: แถวที่ไม่เหลือตัวตนต้องไม่ถูกนับเป็นผู้ถือ Party
+ *   · ยิง `member.erased` รายรหัส: ผู้ติดต่อ CRM กับชื่อบนบิลผูกกับรหัสเก่าโดยตรง
+ *   · ลบที่รหัสเก่าเอง = ไม่แตะคนที่เก็บไว้
+ *
  * 🔴 idempotent: เรียกซ้ำกับคนที่ถูกลบแล้ว = เงียบ (ไม่ throw · ไม่แตะอะไร) — ตัวระบายคิวยิงซ้ำได้
  */
 export async function eraseMember(
@@ -1349,11 +1354,14 @@ export async function eraseMember(
   const c = await prisma.customer.findFirst({ where: { id: customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId } });
   if (!c) return { erased: false };
 
+  /** ทุกรหัสที่ล้างในครั้งนี้ — รหัสเก่าที่ถูกรวมเข้ามา (ลึกสุดก่อน) แล้วจึงคนนี้ */
+  let wiped: string[] = [customerId];
+  let reopened: string[] = [];
   const closeRequest = async () => {
     await prisma.memberPrivacyRequest.updateMany({
       where: {
         tenantId: ctx.tenantId,
-        customerId,
+        customerId: { in: wiped },
         type: { in: ["DELETE", "ERASE"] }, // ลบแล้ว = คำขอลบทุกใบของคนนี้จบ ไม่ว่าลูกค้าหรือร้านเป็นคนขอ
         status: { in: ["PENDING", "APPROVED"] },
       },
@@ -1361,16 +1369,13 @@ export async function eraseMember(
     });
   };
 
-  if (c.name === ERASED_NAME && c.status === "CLOSED") {
+  if (isErased(c)) {
     await closeRequest(); // ลบไปแล้ว แต่คำขออาจยังค้างอยู่ (เช่น drain ซ้ำหลังล้มกลางคัน)
     return { erased: false };
   }
 
   // ตัวตนกลาง (Party) ถูกโมดูลอื่นใช้อยู่ไหม — ถ้ามี ห้ามแตะ (เอกสารบัญชี/ผู้ติดต่อ CRM ยังต้องมีชื่อ)
-  let anonymizeParty = false as boolean; // ตัดสินในธุรกรรมที่ลบ
-
-  // 🔴 AUDIT M5: เป้าหมาย OTP ที่ต้องกวาด (เบอร์/อีเมลของคนนี้ก่อนถูกลบชื่อ)
-  const otpTargets = [c.phone, c.phone2, c.email].filter((v): v is string => !!v && v.trim() !== "");
+  let goneParties: string[] = []; // ตัดสินในธุรกรรมที่ลบ
 
   let now = new Date();
   const removedFiles: string[] = [];
@@ -1382,35 +1387,56 @@ export async function eraseMember(
   let outdated = false as boolean;
   await retryTxConflict(() => prisma.$transaction(async (tx) => {
     removedFiles.length = 0; // รอบที่ฐานยกเลิกไปแล้วไม่ได้ลบแถวรูปจริง
-    await holdConsents(tx, ctx.tenantId, [customerId]); // ก่อนแถว Customer — ลำดับเดียวกับ setConsent
+    const merged = await holdMergedCodes(tx, ctx, customerId); // ก่อนแถว Customer — ลำดับเดียวกับ setConsent
+    wiped = [customerId];
+    reopened = merged.reopened;
     now = new Date(); // หลังได้คิว
+    // รหัสเก่าก่อน คนที่เก็บไว้ทีหลัง: บิลของรหัสเก่าลงแถวลูกที่รหัสเก่าแล้วค่อยแก้คนที่เก็บไว้ — ล็อกกลับลำดับ = ไขว้กัน
+    for (const id of merged.codes) await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${id} FOR UPDATE`;
     await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} FOR UPDATE`;
     const live = await tx.customer.findFirst({ where: { id: customerId }, select: { name: true, status: true, phone: true, phone2: true, email: true, avatarFileId: true, partyId: true } });
-    if (!live || (live.name === ERASED_NAME && live.status === "CLOSED")) {
+    if (!live || isErased(live)) {
       lost = true;
       return;
     }
     outdated = (["phone", "phone2", "email", "avatarFileId", "partyId"] as const).some((k) => live[k] !== c[k]);
     if (outdated) return;
+    // รหัสเก่าที่ลบไปก่อนแล้ว = ไม่ล้างซ้ำ (เหตุการณ์ของเขายิงไปแล้ว)
+    const old = (await tx.customer.findMany({ where: { id: { in: merged.codes } }, select: { id: true, name: true, status: true, phone: true, phone2: true, email: true, avatarFileId: true, partyId: true, homeUnitId: true } }))
+      .filter((r) => !isErased(r))
+      .sort((a, b) => merged.codes.indexOf(a.id) - merged.codes.indexOf(b.id));
+    const people = [...old, c];
+    const ids = people.map((r) => r.id);
+    wiped = ids;
+    const everyone = { in: ids };
+    // 🔴 AUDIT M5: เป้าหมาย OTP ที่ต้องกวาด (เบอร์/อีเมลของคนนี้ก่อนถูกลบชื่อ)
+    const otpTargets = people.flatMap((r) => [r.phone, r.phone2, r.email]).filter((v): v is string => !!v && v.trim() !== "");
     // CRM C3.9 ▸ ตัวนับผู้ถือ Party ตัวเดียวของร้าน (party facade — ครบทุกตารางที่มี partyId · เดิมนับแค่ 5 ตาราง) ◂
-    anonymizeParty = c.partyId !== null && (await party.countPartyHolders(ctx.tenantId, c.partyId, { customerIds: [customerId] }, tx)) === 0;
-    await tx.memberFieldValue.deleteMany({ where: { customerId } });
-    await tx.memberFieldValueHistory.deleteMany({ where: { customerId } });
-    await tx.memberAddress.deleteMany({ where: { customerId } });
-    await tx.memberChannelIdentity.deleteMany({ where: { customerId } });
+    goneParties = [];
+    for (const pid of new Set(people.map((r) => r.partyId))) {
+      if (pid && (await party.countPartyHolders(ctx.tenantId, pid, { customerIds: [customerId, ...merged.codes] }, tx)) === 0) goneParties.push(pid);
+    }
+    await tx.memberFieldValue.deleteMany({ where: { customerId: everyone } });
+    await tx.memberFieldValueHistory.deleteMany({ where: { customerId: everyone } });
+    await tx.memberAddress.deleteMany({ where: { customerId: everyone } });
+    await tx.memberChannelIdentity.deleteMany({ where: { customerId: everyone } });
     // รวมแถวที่ไม่ได้ติ๊กตอนสมัคร: ขอลบข้อมูล = ไม่รับข่าวสารทุกช่องที่เคยถาม
-    const unquit = await notYetQuitOf(tx, ctx, customerId);
-    const quitIds = (await tx.memberConsent.findMany({ where: { customerId } })).filter(unquit).map((r) => r.id);
+    const consents = await tx.memberConsent.findMany({ where: { customerId: everyone } });
+    const quitIds: string[] = [];
+    for (const id of new Set(consents.map((r) => r.customerId))) {
+      const unquit = await notYetQuitOf(tx, ctx, id);
+      quitIds.push(...consents.filter((r) => r.customerId === id && unquit(r)).map((r) => r.id));
+    }
     await tx.memberConsent.updateMany({ where: { id: { in: quitIds } }, data: { granted: false, revokedAt: now } });
 
     // 🔴 AUDIT M5: รีวิว — ข้อความของลูกค้า/คำตอบของร้าน (มักมีชื่อ+เบอร์) และรูปที่แนบ
     //    คงแถว + คะแนน + สถานะไว้เป็นสถิติ/หลักฐาน (ลบ PII ไม่ใช่ลบแถว)
-    const reviews = await tx.memberReview.findMany({ where: { customerId }, select: { photoFileIds: true } });
+    const reviews = await tx.memberReview.findMany({ where: { customerId: everyone }, select: { photoFileIds: true } });
     const photoIds = [...new Set(reviews.flatMap((r) => r.photoFileIds))].filter((x) => !!x);
-    await tx.memberReview.updateMany({ where: { customerId }, data: { body: null, replyBody: null, photoFileIds: [] } });
+    await tx.memberReview.updateMany({ where: { customerId: everyone }, data: { body: null, replyBody: null, photoFileIds: [] } });
 
     // รูปรีวิว + รูปโปรไฟล์ — ลบแถว FileAsset ในนี้ · ไฟล์บน storage ลบ best-effort หลัง tx
-    const fileIds = [...photoIds, ...(c.avatarFileId ? [c.avatarFileId] : [])];
+    const fileIds = [...photoIds, ...people.flatMap((r) => (r.avatarFileId ? [r.avatarFileId] : []))];
     if (fileIds.length) {
       const files = await tx.fileAsset.findMany({ where: { id: { in: fileIds }, tenantId: ctx.tenantId }, select: { id: true, cdnUrl: true } });
       if (files.length) {
@@ -1420,20 +1446,20 @@ export async function eraseMember(
     }
 
     // 🔴 AUDIT M5: แนะนำเพื่อน — ฝั่งที่คนนี้เป็น "เพื่อนที่ถูกแนะนำ" เก็บเบอร์/ชื่อ/ลายนิ้วมืออุปกรณ์ไว้ในก้อน JSON
-    await tx.referral.updateMany({ where: { tenantId: ctx.tenantId, refereeCustomerId: customerId }, data: { refereeContact: Prisma.DbNull } });
+    await tx.referral.updateMany({ where: { tenantId: ctx.tenantId, refereeCustomerId: everyone }, data: { refereeContact: Prisma.DbNull } });
 
     // 🔴 AUDIT M5: แจ้งเตือนสมาชิก — หัวเรื่อง/เนื้อความมีชื่อ+เบอร์ (คงแถว + สถานะ/ช่องทาง/เวลาไว้เป็นหลักฐานการส่ง)
-    await tx.memberNotification.updateMany({ where: { customerId }, data: { subject: null, body: "" } });
+    await tx.memberNotification.updateMany({ where: { customerId: everyone }, data: { subject: null, body: "" } });
 
     // 🔴 AUDIT M6: ลบข้อมูลแล้ว session เดิมต้องใช้ไม่ได้ทันที (ไม่งั้นแอปที่เปิดค้างยังอ่านโปรไฟล์ได้)
-    await tx.customerSession.updateMany({ where: { customerId, revokedAt: null }, data: { revokedAt: now } });
+    await tx.customerSession.updateMany({ where: { customerId: everyone, revokedAt: null }, data: { revokedAt: now } });
 
     // 🔴 AUDIT M5: OTP ที่ค้างอยู่เก็บเบอร์/อีเมลดิบไว้ในคอลัมน์ target
     await tx.customerOtp.deleteMany({
-      where: { OR: [{ customerId }, ...(otpTargets.length ? [{ tenantId: ctx.tenantId, target: { in: otpTargets } }] : [])] },
+      where: { OR: [{ customerId: everyone }, ...(otpTargets.length ? [{ tenantId: ctx.tenantId, target: { in: otpTargets } }] : [])] },
     });
-    await tx.customer.update({
-      where: { id: customerId },
+    await tx.customer.updateMany({
+      where: { id: everyone },
       data: {
         name: ERASED_NAME,
         firstName: null,
@@ -1452,45 +1478,48 @@ export async function eraseMember(
         note: null,
         tags: [],
         marketingConsent: false,
-        status: "CLOSED",
       },
     });
-    if (anonymizeParty && c.partyId) {
+    await tx.customer.update({ where: { id: customerId }, data: { status: "CLOSED" } });
+    if (old.length) await tx.customer.updateMany({ where: { id: { in: old.map((r) => r.id) } }, data: { partyId: null } });
+    if (goneParties.length) {
       await tx.party.updateMany({
-        where: { id: c.partyId, tenantId: ctx.tenantId },
+        where: { id: { in: goneParties }, tenantId: ctx.tenantId },
         data: { name: ERASED_NAME, phone: null, email: null },
       });
     }
-    await tx.memberActivity.create({
-      data: {
+    for (const r of people) {
+      await tx.memberActivity.create({
+        data: {
+          tenantId: ctx.tenantId,
+          customerId: r.id,
+          module: "member",
+          type: "PDPA_ERASED",
+          summary: "ลบข้อมูลส่วนบุคคลตามคำขอ PDPA (คงเฉพาะหลักฐานทางบัญชี)",
+          data: { requestId: options.requestId ?? null, ...(r.id === customerId ? {} : { withCustomerId: customerId }) },
+          actorUserId: ctx.actorUserId,
+        },
+      });
+      await emitOutbox(tx, {
         tenantId: ctx.tenantId,
-        customerId,
-        module: "member",
-        type: "PDPA_ERASED",
-        summary: "ลบข้อมูลส่วนบุคคลตามคำขอ PDPA (คงเฉพาะหลักฐานทางบัญชี)",
-        data: { requestId: options.requestId ?? null },
-        actorUserId: ctx.actorUserId,
-      },
-    });
-    await emitOutbox(tx, {
-      tenantId: ctx.tenantId,
-      type: "member.updated",
-      idempotencyKey: `member.erased#${customerId}`,
-      payload: { customerId, changedKeys: ["erased"], summary: "ลบข้อมูลส่วนบุคคลตามคำขอ PDPA" },
-      systemId: ctx.systemId,
-      unitId: c.homeUnitId,
-    });
-    // CRM C3.9 ▸ event ใหม่ `member.erased` {customerId, partyId} (id ล้วน · X8) คู่กับ `member.updated` เดิม (ไม่แตะของเดิม) —
-    //   ผู้รับ = CRM (`crm-bridges/privacy.ts#onMemberErased`) ลบผู้ติดต่อ CRM ที่ผูกสมาชิกคนนี้ **ครั้งเดียว** ·
-    //   กุญแจแยกจาก `member.erased#<id>` ของ member.updated (unique ต่อร้าน) · อยู่ใน tx เดียวกับการลบ ◂
-    await emitOutbox(tx, {
-      tenantId: ctx.tenantId,
-      type: "member.erased",
-      idempotencyKey: `member.erased.event#${customerId}`,
-      payload: { customerId, partyId: c.partyId ?? null },
-      systemId: ctx.systemId,
-      unitId: c.homeUnitId,
-    });
+        type: "member.updated",
+        idempotencyKey: `member.erased#${r.id}`,
+        payload: { customerId: r.id, changedKeys: ["erased"], summary: "ลบข้อมูลส่วนบุคคลตามคำขอ PDPA" },
+        systemId: ctx.systemId,
+        unitId: r.homeUnitId,
+      });
+      // CRM C3.9 ▸ event ใหม่ `member.erased` {customerId, partyId} (id ล้วน · X8) คู่กับ `member.updated` เดิม (ไม่แตะของเดิม) —
+      //   ผู้รับ = CRM (`crm-bridges/privacy.ts#onMemberErased`) ลบผู้ติดต่อ CRM ที่ผูกสมาชิกคนนี้ **ครั้งเดียว** ·
+      //   กุญแจแยกจาก `member.erased#<id>` ของ member.updated (unique ต่อร้าน) · อยู่ใน tx เดียวกับการลบ ◂
+      await emitOutbox(tx, {
+        tenantId: ctx.tenantId,
+        type: "member.erased",
+        idempotencyKey: `member.erased.event#${r.id}`,
+        payload: { customerId: r.id, partyId: r.partyId ?? null },
+        systemId: ctx.systemId,
+        unitId: r.homeUnitId,
+      });
+    }
   }, { timeout: 30_000, maxWait: 15_000 }));
   if (outdated) {
     if (round >= 5) throw new MemberConflictError("มีคนแก้ข้อมูลของสมาชิกคนนี้พร้อมกันอยู่ ระบบจึงยังไม่ได้ลบข้อมูล — รอสักครู่แล้วลองใหม่อีกครั้ง");
@@ -1507,14 +1536,20 @@ export async function eraseMember(
     const { deleteStoredFile } = await import("@/lib/storage/service");
     for (const url of removedFiles) await deleteStoredFile(url, { tenantId: ctx.tenantId }).catch(() => null);
   }
-  await writeAudit({
-    tenantId: ctx.tenantId,
-    actorId: ctx.actorUserId,
-    action: "member.erase",
-    targetType: "Customer",
-    targetId: customerId,
-    after: { requestId: options.requestId ?? null, step: "erased", partyAnonymized: anonymizeParty, filesRemoved: removedFiles.length },
-  });
+  const mergedCodes = wiped.filter((id) => id !== customerId);
+  for (const id of [customerId, ...mergedCodes]) {
+    await writeAudit({
+      tenantId: ctx.tenantId,
+      actorId: ctx.actorUserId,
+      action: "member.erase",
+      targetType: "Customer",
+      targetId: id,
+      after:
+        id === customerId
+          ? { requestId: options.requestId ?? null, step: "erased", partyAnonymized: goneParties.length > 0, filesRemoved: removedFiles.length, ...(mergedCodes.length ? { mergedCodes } : {}), ...(reopened.length ? { reopenedNotErased: reopened } : {}) }
+          : { requestId: options.requestId ?? null, step: "erased", withCustomerId: customerId },
+    });
+  }
   return { erased: true };
 }
 
@@ -1545,7 +1580,7 @@ export async function requestEraseFromCrm(
   if (typeof tenantId !== "string" || !tenantId || typeof customerId !== "string" || !customerId) return { status: "NONE" };
   const c = await prisma.customer.findFirst({ where: { id: customerId, tenantId }, select: { memberSystemId: true, name: true, status: true } });
   if (!c?.memberSystemId) return { status: "NONE" };
-  if (c.name === ERASED_NAME && c.status === "CLOSED") return { status: "DONE" };
+  if (isErased(c)) return { status: "DONE" };
   // รีวิว C3.9-fix S2 (มติผู้คุมงาน): ส่งใหม่ (ตัวรับ event) = **ไม่ยื่นซ้ำ** เมื่อมีคำขอลบของลูกค้าคนนี้ที่ยื่นหลังการลบฝั่ง CRM แล้ว (ทุกสถานะ รวม REJECTED)
   //   หรือมี requestId ที่ CRM จดไว้ — ร้านปฏิเสธแล้ว/ถอดนโยบายอนุมัติทีหลัง ⇒ ไม่มีการลบอัตโนมัติรอบใหม่
   const prior = opts.requestId

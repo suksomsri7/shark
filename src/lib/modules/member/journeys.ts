@@ -41,6 +41,7 @@ import { issue as issueVoucher, VOUCHER_SYSTEM_ACTOR } from "@/lib/modules/vouch
 import { earnWithLot, getBalance, resolvePointSystemIds } from "@/lib/modules/point";
 import { prisma } from "./db";
 import { canReadMember, hasMemberPerm, type MemberActor } from "./access";
+import { NOT_ERASED } from "./consent-lock";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import { evaluateSegment, listSegmentFields } from "./segments";
@@ -931,7 +932,9 @@ async function runAction(env: ExecEnv, action: JourneyAction, index: number, dep
       const fresh = await prisma.customer.findUnique({ where: { id: c.id }, select: { tags: true } });
       const tags = (Array.isArray(fresh?.tags) ? (fresh.tags as unknown[]) : []).filter((t): t is string => typeof t === "string");
       const next = action.type === "ADD_TAG" ? (tags.includes(tag) ? tags : [...tags, tag]) : tags.filter((t) => t !== tag);
-      if (next.length !== tags.length) await prisma.customer.update({ where: { id: c.id }, data: { tags: next } });
+      if (next.length !== tags.length && (await prisma.customer.updateMany({ where: { id: c.id, ...NOT_ERASED }, data: { tags: next } })).count === 0) {
+        return { ...base, ok: false, skipped: true, note: "สมาชิกคนนี้ลบข้อมูลส่วนบุคคลไปแล้ว" };
+      }
       return { ...base, ok: true, note: action.type === "ADD_TAG" ? `แท็ก "${tag}"` : `เอาแท็ก "${tag}" ออก` };
     }
     // WAIT_THEN → ตัวรันกลาง (แถว WAITING · ของเฉพาะสมาชิกผ่าน MEMBER_ADAPTER.waitExtras)

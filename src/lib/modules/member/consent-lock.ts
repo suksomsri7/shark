@@ -11,7 +11,7 @@
 //    ธุรกรรมต้องเป็น READ COMMITTED (ค่าเริ่มต้น) — ระดับสูงกว่านับจากภาพก่อนได้ล็อก
 // ไฟล์ปลายทาง: ไม่ import ไฟล์ข้อมูลของโมดูล (privacy/profile/service ใช้ร่วมได้โดยไม่เกิดวงโหลด)
 
-import type { Customer, Prisma } from "@prisma/client";
+import type { Customer, MemberStatus, Prisma } from "@prisma/client";
 import { MemberConflictError } from "./errors";
 
 type Tx = Prisma.TransactionClient;
@@ -19,10 +19,15 @@ type Tx = Prisma.TransactionClient;
 /** ช่องทางที่ธงรวม `Customer.marketingConsent` (คอลัมน์ของ v1) เป็นตัวแทนอยู่ — §4.5 */
 export const LEGACY_CONSENT_CHANNELS: readonly string[] = ["LINE", "EMAIL", "SMS"];
 
-/** ชื่อบนแถวลูกค้าที่ลบข้อมูลส่วนบุคคลแล้ว (คู่กับสถานะ CLOSED) */
+/** ชื่อบนแถวลูกค้าที่ลบข้อมูลส่วนบุคคลแล้ว (คู่กับสถานะ CLOSED · รหัสเก่าที่ถูกล้างตามคนที่เก็บไว้ = MERGED) */
 export const ERASED_NAME = "ลูกค้าที่ถูกลบ";
+const ERASED_STATUSES = ["CLOSED", "MERGED"] satisfies MemberStatus[];
 type LiveMark = Pick<Customer, "name" | "status">;
-export const isErased = (c: LiveMark): boolean => c.name === ERASED_NAME && c.status === "CLOSED";
+export const isErased = (c: LiveMark): boolean => c.name === ERASED_NAME && ERASED_STATUSES.some((s) => s === c.status);
+/** `!isErased` เป็นเงื่อนไขใน UPDATE — สำหรับทางที่แก้แถวเดียวโดยไม่ล็อกก่อน (ฐานเทียบกับแถวล่าสุดหลังรอ) · `name: null` แยกบรรทัด: `<>` ของ NULL ไม่เป็นจริง คนไม่มีชื่อจะหลุด */
+export const NOT_ERASED: Prisma.CustomerWhereInput = { OR: [{ name: null }, { name: { not: ERASED_NAME } }, { status: { notIn: ERASED_STATUSES } }] };
+/** ผูกช่องทาง/ห้องแชทกับคนที่ลบข้อมูลแล้ว = ชื่อและ id ช่องทางกลับมาอยู่บนรหัสที่ลูกค้าขอลบ */
+export const erasedNoLink = () => new MemberConflictError("สมาชิกคนนี้ลบข้อมูลส่วนบุคคลไปแล้ว จึงผูกช่องทางหรือห้องแชทไม่ได้ — ถ้าลูกค้ากลับมาใช้บริการ ให้สมัครสมาชิกใหม่");
 
 /** ถือคิวความยินยอมของลูกค้าเหล่านี้จนจบธุรกรรม · ถือซ้ำในธุรกรรมเดิมได้ · ไม่เขียนอะไร */
 export async function holdConsents(tx: Tx, tenantId: string, customerIds: readonly string[]): Promise<void> {
@@ -48,6 +53,34 @@ export async function holdConsentChain(tx: Tx, scope: { tenantId: string; system
     }
     const more = [...chain.keys()].filter((id) => !held.has(id));
     if (more.length === 0) return [...chain.values()];
+    await holdConsents(tx, scope.tenantId, more);
+    for (const id of more) held.add(id);
+  }
+}
+
+/** ถูกรวมเกินนี้ต่อคน = ข้อมูลผิดปกติ — ไม่ลบครึ่ง ๆ */
+const MERGED_CODES_MAX = 500;
+
+/**
+ * รหัสเก่าที่ถูกรวมเข้ามาในคนนี้ (ทุกทอด · ไม่รวมตัวเอง · ตัวลึกสุดก่อน) โดยถือคิวของคนนี้และทุกรหัสแล้ว — ใช้ตอนลบข้อมูล
+ * ถือคิวของคนที่เก็บไว้แล้ว ไม่มีใครรวมเข้ามาเพิ่มได้ · รหัสที่เพิ่มมาระหว่างรอ = ถือเพิ่มแล้วไล่ใหม่
+ * 🔴 ข้ามรหัสที่ถูกเปิดกลับมาใช้ (ACTIVE/SUSPENDED) และทุกรหัสใต้เขา: เป็นบัญชีที่มีคนใช้อยู่ ล้างแล้วกู้ไม่ได้ — ต้องขอลบที่รหัสนั้นเอง
+ */
+export async function holdMergedCodes(tx: Tx, scope: { tenantId: string; systemId: string }, customerId: string): Promise<{ codes: string[]; reopened: string[] }> {
+  const held = new Set<string>();
+  for (;;) {
+    const codes: string[] = [];
+    const reopened: string[] = [];
+    for (let frontier = [customerId]; frontier.length > 0; ) {
+      const rows = await tx.customer.findMany({ where: { tenantId: scope.tenantId, memberSystemId: scope.systemId, mergedIntoId: { in: frontier } }, select: { id: true, status: true }, orderBy: { id: "asc" } });
+      const fresh = rows.filter((r) => r.id !== customerId && !codes.includes(r.id));
+      reopened.push(...fresh.filter((r) => r.status !== "MERGED" && r.status !== "CLOSED").map((r) => r.id));
+      frontier = fresh.filter((r) => !reopened.includes(r.id)).map((r) => r.id);
+      codes.push(...frontier);
+      if (codes.length > MERGED_CODES_MAX) throw new MemberConflictError("สมาชิกคนนี้มีรหัสเก่าที่ถูกรวมเข้ามามากผิดปกติ ระบบจึงยังไม่ได้ลบข้อมูล — แจ้งทีมงานให้ตรวจก่อน");
+    }
+    const more = [customerId, ...codes].filter((id) => !held.has(id));
+    if (more.length === 0) return { codes: codes.reverse(), reopened };
     await holdConsents(tx, scope.tenantId, more);
     for (const id of more) held.add(id);
   }
