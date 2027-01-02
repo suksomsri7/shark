@@ -128,11 +128,14 @@ async function requesterNames(rows: readonly { createdById: string | null }[]): 
 async function describe(scope: Scope, jobs: readonly JobRow[], now: Date): Promise<EraseRequestInfo[]> {
   const rows = jobs.map((job) => ({ job, dto: dtoOf(job, now), asked: strs(isObj(job.options) ? job.options.memberCustomerIds : null) }));
   const [names, linked] = await Promise.all([requesterNames(jobs), linkedMembers(prisma, scope, rows.map((r) => r.dto.contactId))]);
-  const needs = await membersNeedingApproval(scope.tenantId, rows.flatMap((r) => (r.dto.memberWillErase ? r.asked : [])));
-  return rows.map(({ job, dto, asked }) => ({
+  // ตอนลบจริง ลบเฉพาะสมาชิกที่อยู่ในคำขอ **และ** ยังผูกอยู่ (`privacy.ts` memberAsk) — ผูกเปลี่ยนคนระหว่างรอ = ไม่ลบทั้งคู่ จึงห้ามบอกว่าจะลบ
+  const targets = (r: (typeof rows)[number]): string[] => (r.dto.memberWillErase ? (linked.get(r.dto.contactId) ?? []).filter((m) => r.asked.includes(m)) : []);
+  const needs = await membersNeedingApproval(scope.tenantId, rows.flatMap(targets));
+  return rows.map((r) => ({ ...r, hit: targets(r) })).map(({ job, dto, hit }) => ({
     ...dto,
     memberLinked: (linked.get(dto.contactId) ?? []).length > 0,
-    memberEraseNeedsApproval: dto.memberWillErase && asked.some((m) => needs.has(m)),
+    memberWillErase: hit.length > 0,
+    memberEraseNeedsApproval: hit.some((m) => needs.has(m)),
     requestedById: job.createdById,
     requestedByName: job.createdById ? (names.get(job.createdById) ?? null) : null,
   }));
@@ -195,6 +198,9 @@ function dtoOf(job: JobRow, now: Date): EraseRequestDto {
 
 export type RequestEraseInput = { contactId: string; confirm?: boolean | null; reason?: string | null; /** ทางที่ขอ เช่น "APP" (เก็บเป็นหลักฐาน) */ via?: string | null };
 
+/** ขอบเขตจริงเมื่อคำขอลบสมาชิกด้วย (`privacy.ts#onMemberErased`) — ใช้ทั้งข้อความหลังกดและการ์ดยืนยันของ AI ห้ามบอกว่าระบบ CRM อื่นไม่ถูกแตะ */
+export const MEMBER_ERASE_REACH_TH = "เมื่อสมาชิกถูกลบ ผู้ติดต่อทุกคนที่ผูกกับสมาชิกคนนี้ในทุกระบบ CRM ของร้านจะถูกลบตามทันที ไม่มีระยะรอเพิ่ม";
+
 /**
  * ข้อความถึงคนที่กดขอลบ (ปุ่มเว็บ · ผลของข้อเสนอ AI) — ตามสถานะจริงของคำขอ
  * 🔴 คำขอเดิมอาจล้มถาวรหรือถึงกำหนดไปแล้ว: ห้ามสัญญาวันที่ที่ผ่านไปแล้ว · FAILED = ตัวรันไม่ลองเองอีก ทางต่อมีทางเดียวคือยกเลิกแล้วขอใหม่
@@ -208,8 +214,8 @@ export function eraseRequestMessage(r: Pick<EraseRequestInfo, "state" | "eraseAf
     : !r.memberWillErase
       ? " · ข้อมูลสมาชิกที่ผูกไว้จะไม่ถูกลบตามคำขอนี้ — ให้ผู้มีสิทธิ์ลบในระบบสมาชิก"
       : r.memberEraseNeedsApproval
-        ? " · เมื่อถึงกำหนดระบบจะยื่นลบข้อมูลสมาชิกที่ผูกไว้ให้ด้วย ซึ่งต้องผ่านการอนุมัติของร้านก่อนจึงจะลบ"
-        : " · ข้อมูลสมาชิกที่ผูกไว้จะถูกลบด้วย";
+        ? ` · เมื่อถึงกำหนดระบบจะยื่นลบข้อมูลสมาชิกที่ผูกไว้ให้ด้วย ซึ่งต้องผ่านการอนุมัติของร้านก่อนจึงจะลบ · ${MEMBER_ERASE_REACH_TH}`
+        : ` · ข้อมูลสมาชิกที่ผูกไว้จะถูกลบด้วย · ${MEMBER_ERASE_REACH_TH}`;
   return `${r.already ? "มีคำขอลบรออยู่แล้ว ใช้คำขอเดิม" : "รับคำขอลบแล้ว ยังไม่ลบทันที"} — ข้อมูลของลูกค้าคนนี้ในระบบนี้จะถูกลบถาวรเช้ามืดวันที่ ${formatThaiDateFull(r.eraseOn)} · ยกเลิกได้ในแอป Lekha ถึงสิ้นวันที่ ${formatThaiDateFull(r.cancelUntil)}${member}`;
 }
 

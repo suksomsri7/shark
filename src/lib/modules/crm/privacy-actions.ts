@@ -52,16 +52,18 @@ export async function eraseContactAction(
     const { ctx, actor } = await session(systemId, "crm.contact.delete");
     const ask = { contactId, confirm: input?.confirm === true, reason: String(input?.reason ?? "") };
     let message: string;
+    let stuck = false; // กดแล้วไม่มีอะไรเดินหน้า (คำขอเดิมล้มถาวร/เลยกำหนดเกิน 48 ชม.) — หน้าเว็บต้องแสดงเป็นคำเตือน ไม่ใช่สำเร็จ
     if (await isContactErased(ctx.tenantId, contactId)) {
       const again = await eraseContact(ctx, actor, { ...ask, source: "REQUEST" });
       message = again.followUp === "PENDING" ? ERASE_PENDING_MESSAGE : "ผู้ติดต่อนี้ถูกลบข้อมูลไปก่อนหน้านี้แล้ว — ระบบกวาดข้อมูลที่หลงเข้ามาใหม่ (ถ้ามี) ให้อีกรอบแล้ว";
     } else {
       const r = await requestContactErase(ctx, actor, { ...ask, via: "WEB" });
       message = eraseRequestMessage(r); // ตามสถานะจริง — คำขอเดิมที่ล้ม/เลยกำหนดไม่ใช่ "จะถูกลบวันที่ …"
+      stuck = r.state === "FAILED" || (r.state === "WAITING" && r.overdue);
     }
     revalidateAndWake(`/app/sys/${systemId}/crm/contacts`);
     revalidateAndWake(`/app/sys/${systemId}/crm/contacts/${contactId}`);
-    return { ok: true, erased: false, counts: null, message };
+    return stuck ? { ok: false, error: message, code: "CONFLICT" } : { ok: true, erased: false, counts: null, message };
   } catch (e) {
     return failOf(e);
   }

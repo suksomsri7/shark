@@ -25,7 +25,7 @@ const request = defineCrmOp({
   path: "/contacts/{id}/privacy/erase-request",
   kind: "danger",
   action: "crm.contact.delete",
-  summary: "Ask for a contact's personal data in this CRM system to be erased (other CRM systems of the shop are not touched). Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true; with memberEraseNeedsApproval that part is only filed on that day and waits for the shop to approve it. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it.",
+  summary: "Ask for a contact's personal data in this CRM system to be erased. Nothing is erased now: the shop can cancel for 7 days (cancelUntil), then the data is erased for good early on eraseOn (Thai dates). A linked member is erased too only when memberWillErase is true; with memberEraseNeedsApproval that part is only filed on that day and waits for the shop to approve it. Other CRM systems are not touched unless the member is erased: then every contact linked to that member, in every CRM system of the shop, is erased with it at once, with no extra wait. Asking again returns the open request with already: true and does not change it. People only: API keys answer 403. Needs confirm: true and a reason; do not put the customer's name or phone in it.",
   label: "ขอลบข้อมูลส่วนบุคคลของลูกค้าในระบบนี้",
   input: z.object({ reason }).strict(),
   test: "C7.3-S1.1",
@@ -73,7 +73,7 @@ const list = defineCrmOp({
  * (ไฟล์ของห้องฐาน) ในชุดเดียวกัน · แพตช์พร้อมใช้: ledger/native-plan/crm/briefs/D-E3-mcp-tools.patch · ข้อสอบ d2 ผูกเองเพื่อพิสูจน์ทางข้อเสนอ
  */
 export const ERASE_TOOLS: Readonly<Record<string, NonNullable<ApiOp["tool"]>>> = {
-  "contacts.privacy.eraseRequest": { name: "crm_request_data_deletion", hint: "Use only when the customer has asked for their personal data to be deleted. It covers this CRM system only. It proposes a request: a person confirms twice, the 7 days start then, and the shop can still cancel." },
+  "contacts.privacy.eraseRequest": { name: "crm_request_data_deletion", hint: "Use only when the customer has asked for their personal data to be deleted. It covers this CRM system; but if the linked member is erased too, that member's contacts in every CRM system of the shop are erased as well. It proposes a request: a person confirms twice, the 7 days start then, and the shop can still cancel." },
   "contacts.privacy.eraseCancel": { name: "crm_cancel_data_deletion", hint: "Use when the customer changed their mind and the shop wants to keep the contact's data. Needs a human to confirm." },
   "contacts.privacy.eraseList": { name: "crm_data_deletion_requests", hint: "Use to see which contacts are waiting for their data to be deleted, until when it can be cancelled, and which ones failed." },
 };

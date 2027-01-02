@@ -169,7 +169,7 @@ export type EraseRequestDto = {
 };
 /**
  * คำขอ + ผู้ขอ (ชื่อที่เป็นอีเมลถูกปิดแล้ว) + สภาพปัจจุบันของสมาชิก
- *   `memberLinked` ที่นี่ = **ตอนนี้** ผูกสมาชิกอยู่ไหม · `memberWillErase` = คำตัดสินตอนขอ (ไม่เปลี่ยน) ·
+ *   `memberLinked` ที่นี่ = **ตอนนี้** ผูกสมาชิกอยู่ไหม · `memberWillErase` = การลบครั้งนี้จะรวมสมาชิกจริงไหม: สิทธิ์ของผู้ขอตัดสินตอนขอ (ไม่ยกระดับทีหลัง) และสมาชิกที่จดไว้ตอนขอต้องยังผูกอยู่ ·
  *   `memberEraseNeedsApproval` = ส่วนของสมาชิกต้องผ่านสายอนุมัติของร้านก่อน ตามการตั้งค่าตอนนี้ (เป็นจริงได้เฉพาะเมื่อ `memberWillErase`)
  */
 export type EraseRequestInfo = EraseRequestDto & { requestedById: string | null; requestedByName: string | null; memberEraseNeedsApproval: boolean };
