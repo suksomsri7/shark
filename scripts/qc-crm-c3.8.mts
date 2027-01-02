@@ -586,6 +586,10 @@ try {
     return api(r.m, r.p, key, r.b, { ...(o.auth ? { auth: o.auth } : {}), ...(o.ip !== undefined ? { ip: o.ip } : {}) });
   };
   const denied = (r: Resp) => r.status === 401 || r.status === 403;
+  // ORACLE-EDIT ใบ ง-E3: ขอลบ/ยกเลิกการลบข้อมูลส่วนบุคคลต้องเป็นคนในร้าน (แบบ D-erase-wait ข้อ 6 · แนวเดียวกับ exportTenant) ⇒ คีย์ทุกชุดรวมผู้ดูแล = 403 `forbidden` พอดี
+  //   รายชื่อเดียวใช้ทั้ง S8.1 และ X2.1 · X2.1 เทียบกับคำประกาศในทะเบียน ("API keys answer 403") — คำสั่งใหม่ที่ปฏิเสธคีย์ต้องมาแก้ที่นี่โดยตั้งใจ
+  const PEOPLE_ONLY = new Set(["contacts.privacy.eraseRequest", "contacts.privacy.eraseCancel"]);
+  const peopleOnly403 = (r: Resp) => r.status === 403 && ecode(r) === "forbidden";
   const refusedBiz = (r: Resp) => [400, 404, 409, 422].includes(r.status) && thai(r.body?.error?.message_th);
 
   // ═════════════════════════════════ S8 — smoke EVERY op (live registry) ═════════════════════════════════
@@ -598,13 +602,11 @@ try {
     const badW: string[] = [];
     let ok2xx = 0;
     let invoiceStatus = -1;
-    // ORACLE-EDIT ใบ ง-E3: ขอลบ/ยกเลิกการลบข้อมูลส่วนบุคคลต้องเป็นคนในร้าน (แบบ D-erase-wait ข้อ 6 · แนวเดียวกับ exportTenant) ⇒ คีย์ทุกชุดรวมผู้ดูแล = 403 พอดี ไม่ใช่ 2xx
-    const PEOPLE_ONLY = new Set(["contacts.privacy.eraseRequest", "contacts.privacy.eraseCancel"]);
     // destructive ops run last so they cannot pull rows from under the others
     const order = [...writesSafe].sort((a, b) => Number(/archive|delete|merge|revoke|reject/.test(String(a.id))) - Number(/archive|delete|merge|revoke|reject/.test(String(b.id))));
     for (const o of order) {
       const r = await callOp(o, kAD.raw, I_SAC);
-      if (PEOPLE_ONLY.has(String(o.id))) { if (!(r.status === 403 && ecode(r) === "forbidden")) badW.push(`${o.id}:${sr(r)}(ต้อง 403)`); continue; }
+      if (PEOPLE_ONLY.has(String(o.id))) { if (!peopleOnly403(r)) badW.push(`${o.id}:${sr(r)}(ต้อง 403)`); continue; }
       if (r.status >= 200 && r.status < 300) ok2xx += 1;
       // REVIEW-FIX S1 (AI-COVERAGE): ไม่มีข้อยกเว้นสำหรับ deals.invoice แล้ว — สิทธิ์บัญชีตัดสินจาก Membership สดของผู้ออกคีย์ (เจ้าของร้านของ fixture นี้)
       //   ⇒ ต้องตอบ 2xx หรือปฏิเสธเชิงธุรกิจเหมือน op อื่น · 403 scope_missing ถือว่าล้ม
@@ -905,11 +907,16 @@ try {
     const can = (scopes: string[], action: string) => (typeof ACT.crmScopesCan === "function" ? !!ACT.crmScopesCan(scopes, action) : scopes.includes(action));
     const principals: [string, Key][] = [["no-scope", kNone], ["other-module", kOther], ["readonly", kRO], ["operate", kOP], ["admin", kAD], ["team-filtered", kTeam]];
     const bad: string[] = [];
+    let refused = 0;
+    const declared = OPS.filter((o) => /API keys answer 403/.test(String(o.summary))).map((o) => String(o.id)).sort();
+    if (j(declared) !== j([...PEOPLE_ONLY].sort())) bad.push(`people-only:declared=${declared.join(",")}`);
     let cells = 0;
     for (const o of OPS) {
       for (const [label, k] of principals) {
         const role = roleOf(k.scopes);
         const expect = can(k.scopes, o.action) && !(role === "READONLY" && o.kind !== "read") && !(o.kind === "danger" && /export/i.test(String(o.id)) && role !== "ADMIN");
+        // คำสั่งของคนเท่านั้น + คีย์ที่ชุดสิทธิ์ครอบ: ส่งคำขอที่ครบจริง (ตัวว่างตกที่ 422 ก่อนถึงด่านคีย์) แล้วต้องได้ 403 `forbidden` — รหัสอื่นทุกแบบ = แดง
+        if (expect && PEOPLE_ONLY.has(String(o.id))) { const r = await callOp(o, k.raw, I_SAC); cells += 1; refused += 1; if (!peopleOnly403(r)) bad.push(`${o.id}@${label}:exp=people-only-403-forbidden:${sr(r)}`); continue; }
         const r = expect && o.kind !== "read" ? await callOp(o, k.raw, I_SAC, { empty: true }) : await callOp(o, k.raw, I_SAC);
         cells += 1;
         if (expect === denied(r)) bad.push(`${o.id}@${label}:exp=${expect ? "allow" : "deny"}:${sr(r)}`);
@@ -918,8 +925,8 @@ try {
       const rc = await callOp(o, "", I_SAC, { auth: `Bearer ${cpA}` });
       if (!denied(rc)) bad.push(`${o.id}@customer:${sr(rc)}`);
     }
-    chk("C3.8-X2.1", `🔴 X2 FULL MATRIX generated from the registry: every op × {no-scope, other-module, readonly, operate, admin, team-filtered key, customer token} (${cells} cells) — denial (401/403) happens exactly where the bundle rule says (scope ∧ readonly-writes ∧ export-needs-admin), nowhere else`,
-      OPS.length > 0 && bad.length === 0, "matrix holds", `cells=${cells} bad=${bad.length} ${cut(bad.slice(0, 12).join(" "), 360)}`);
+    chk("C3.8-X2.1", `🔴 X2 FULL MATRIX generated from the registry: every op × {no-scope, other-module, readonly, operate, admin, team-filtered key, customer token} (${cells} cells) — denial (401/403) happens exactly where the bundle rule says (scope ∧ readonly-writes ∧ export-needs-admin), nowhere else · people-only ops (the registry declares them) refuse even a key whose scopes cover them, with 403 forbidden exactly`,
+      OPS.length > 0 && bad.length === 0 && refused >= PEOPLE_ONLY.size, "matrix holds", `cells=${cells} peopleOnly=${refused} bad=${bad.length} ${cut(bad.slice(0, 12).join(" "), 360)}`);
   }
   {
     const src = read(TOOLS_FILE);
