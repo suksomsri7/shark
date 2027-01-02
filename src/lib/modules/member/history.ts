@@ -25,6 +25,7 @@ import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./e
 import { loadVisibleMember, type MemberCtx, type StaffNameView } from "./profile";
 import { STAFF_ONLY_MODULES } from "./activity";
 import { withoutStaffContact } from "./activity-staff";
+import { cutText } from "./bearer-codes";
 import { maskContactText } from "./contact-mask";
 import {
   HISTORY_KINDS,
@@ -120,7 +121,7 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const baht = (satang: number): string =>
   `฿${(satang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const clip = (s: string, n: number): string => (s.length > n ? cutText(s, n - 1) : s);
 
 /** เที่ยงคืนของ "วันไทย" ที่ครอบเวลานี้ (UTC+7 — ห้ามใช้ getDay/getDate ของเครื่อง) */
 export function bkkDayStart(at: Date): Date {
