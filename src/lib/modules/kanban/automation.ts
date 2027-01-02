@@ -47,7 +47,7 @@ import { assertBoardRole, visibleCardTitles } from "./members";
 import { moveCard } from "./moves";
 import { cardLink, notifyKanbanUser, notifyKanbanUsers, slipId } from "./notify";
 import { fromTurn, SWEEP_HARD_MS } from "./recurrence";
-import { bkkDay, birthMorning, dayMorning, shopMorning, type ShopMorning } from "./shop-morning";
+import { bkkDay, birthMorning, dayMorning, shopHours, shopMorning, type ShopHours, type ShopMorning } from "./shop-morning";
 import { withSweepLine, type SweepTally } from "./sweep-log";
 import { ruleKey, whoSeesBoard } from "./watch";
 import { createCard } from "./service";
@@ -1520,8 +1520,9 @@ async function waitUntil(evt: NightEvent, card: RuleCard): Promise<Date | null> 
   return at !== null && at > Math.max(Date.now(), card.createdAt.getTime()) ? new Date(at) : null;
 }
 
-/** เพดานของรอบส่งตอนเช้า (object ให้ข้อสอบลดค่าได้) — ที่เหลือชั่วโมงหน้า · `ms` บวกเข้าเวลาของ cron รายชั่วโมง และดูก่อนเริ่มแต่ละคน (R1: push ที่ค้างกินคนละ 4 วินาที) จึงเกินได้หนึ่ง push */
-export const MORNING_LIMITS = { perTenant: 200, total: 2000, scan: 5_000, ms: 30_000 };
+/** เพดานของรอบส่งตอนเช้า (object ให้ข้อสอบลดค่าได้) — ที่เหลือชั่วโมงหน้า · `ms` บวกเข้าเวลาของ cron รายชั่วโมง และดูก่อนเริ่มแต่ละคน (R1: push ที่ค้างกินคนละ 4 วินาที) จึงเกินได้หนึ่ง push
+ * `shops` = ร้านที่ส่งพร้อมกัน (K4a · มติ 2 ม.ค.) — ได้ ~4 เท่าในเวลาเท่าเดิม ใช้การเชื่อมต่อฐานพร้อมกันเท่านี้ · ร้านเดียวที่มีมากไม่เร็วขึ้น */
+export const MORNING_LIMITS = { perTenant: 200, total: 2000, scan: 5_000, ms: 30_000, shops: 4 };
 /** รอบที่กำลังส่งถือแถวไว้เท่านี้ — cron ซ้อนไม่แตะ · ตายกลางทาง ชั่วโมงหน้าทำต่อ */
 const MORNING_LEASE_MS = 10 * 60_000;
 /** กฎที่ยังไม่จบนานกว่านี้ = ระบบถูกตัดกลางทาง (หนึ่งกฎ ≤ 20 ขั้น ขั้นละไม่เกินราว 8 วินาที) */
@@ -1530,64 +1531,69 @@ const HOLDING_MS = 10 * 60_000;
 type MorningRun = AutomationRun & { morning: MorningPayload };
 
 /**
- * ส่งใบของกฎที่ถึงเช้าแล้ว — ร้านละใบวนกันไป · `ruleIds` = ข้อสอบ
- * ข้อความ ผู้รับ และชื่อการ์ดใช้ค่าตอนส่ง (คนอ่านตอนเช้าเห็นงานตามจริง) · พ้น 24 ชม. หลังเวลาเช้า = เลิกส่ง ขึ้นว่าล้ม
+ * ส่งใบของกฎที่ถึงเช้าแล้ว — ร้านละใบวนกันไป หลายร้านพร้อมกัน (`shops`) ร้านหนึ่งอยู่ในมือสายเดียวจึงยังเรียงตามลำดับ · `ruleIds` = ข้อสอบ
+ * ข้อความ ผู้รับ และชื่อการ์ดใช้ค่าตอนส่ง (คนอ่านตอนเช้าเห็นงานตามจริง) · ถึงค่ำของร้าน (`shop-morning.ts`) = เลิกส่ง ขึ้นว่าล้มพร้อมเหตุ (K4a · มติ 2 ม.ค. — เดิมพ้น 24 ชม. ใบจึงไหลไปออกกลางคืนได้)
  */
 async function sendMorningRules(now: Date, opts: RuleSweepOpts, tally: SweepTally): Promise<void> {
   const until = Date.now() + MORNING_LIMITS.ms;
   const where = { ...(opts.ruleIds ? { ruleId: { in: opts.ruleIds } } : {}), status: { in: ["OK", "FAILED"] }, scheduledAt: { lte: now }, finishedAt: null, boardId: { not: null }, journeyId: null, crmContactId: null } satisfies Prisma.AutomationRunWhereInput;
   const shops = await prisma.automationRun.groupBy({ by: ["tenantId"], where, orderBy: { tenantId: "asc" } });
-  const queue: { tenantId: string; ids?: string[]; used: number }[] = fromTurn(shops, bkk(now).hourIndex).map((s) => ({ tenantId: s.tenantId, used: 0 }));
+  const queue: { tenantId: string; ids?: string[]; hours?: ShopHours; used: number }[] = fromTurn(shops, bkk(now).hourIndex).map((s) => ({ tenantId: s.tenantId, used: 0 }));
   const failed = new Map<string, string[]>();
   const leave = (q: { ids?: string[] }) => {
     tally.leftShops++;
     tally.left += q.ids?.length ?? 0;
   };
   let total = 0;
-  for (let q = queue.shift(); q; q = queue.shift()) {
-    if (total >= MORNING_LIMITS.total || q.used >= MORNING_LIMITS.perTenant || Date.now() >= until) {
-      leave(q);
-      continue;
-    }
-    let runId = "-";
-    try {
-      if (!q.ids) {
-        q.ids = (await prisma.automationRun.findMany({ where: { ...where, tenantId: q.tenantId }, orderBy: [{ scheduledAt: "asc" }, { id: "asc" }], take: MORNING_LIMITS.scan, select: { id: true } })).map((r) => r.id);
-        tally.shops.add(q.tenantId);
+  /** คิวว่าง = ร้านที่เหลืออยู่ในมือสายอื่นครบแล้ว จบสายนี้ได้ */
+  const lane = async (): Promise<void> => {
+    for (let q = queue.shift(); q; q = queue.shift()) {
+      if (total >= MORNING_LIMITS.total || q.used >= MORNING_LIMITS.perTenant || Date.now() >= until) {
+        leave(q);
+        continue;
       }
-      runId = q.ids.shift() ?? "-";
-      const run = await prisma.automationRun.findFirst({ where: { ...where, id: runId, tenantId: q.tenantId } });
-      const morning = run && readMorning(run.payload);
-      if (run && morning && (morning.done || run.createdAt.getTime() < Date.now() - HOLDING_MS)) {
-        const mine = await prisma.automationRun.updateMany({ where: { id: run.id, finishedAt: null, scheduledAt: run.scheduledAt }, data: { scheduledAt: new Date(now.getTime() + MORNING_LEASE_MS) } });
-        if (mine.count === 1) {
-          q.used++;
-          total++;
-          const result = await sendMorningRun({ ...run, morning }, now, until);
-          if (result.late) tally.failed++;
-          else if (result.failure) {
-            tally.failed++;
-            failed.set(q.tenantId, [...(failed.get(q.tenantId) ?? []), `rule ${run.ruleId} · run ${run.id} · ${errKind(result.failure)}`]);
-          } else if (result.cut) {
-            tally.left++;
-            if (q.ids.length === 0) tally.leftShops++; // มีครั้งอื่นเหลือ = `leave` นับร้านนี้ให้
-          } else if (result.sent) tally.done++;
-          else tally.skipped++;
+      let runId = "-";
+      try {
+        if (!q.ids) {
+          q.ids = (await prisma.automationRun.findMany({ where: { ...where, tenantId: q.tenantId }, orderBy: [{ scheduledAt: "asc" }, { id: "asc" }], take: MORNING_LIMITS.scan, select: { id: true } })).map((r) => r.id);
+          tally.shops.add(q.tenantId);
         }
-      } else if (run) tally.left++; // กฎยังทำไม่จบ
-    } catch (e) {
-      tally.failed++;
-      failed.set(q.tenantId, [...(failed.get(q.tenantId) ?? []), `run ${runId} · ${errKind(e)}`]);
+        runId = q.ids.shift() ?? "-";
+        const run = await prisma.automationRun.findFirst({ where: { ...where, id: runId, tenantId: q.tenantId } });
+        const morning = run && readMorning(run.payload);
+        if (run && morning && (morning.done || run.createdAt.getTime() < Date.now() - HOLDING_MS)) {
+          total++; // นับก่อนรอฐาน — สายอื่นต้องเห็น ไม่งั้นเกินเพดานรวม
+          const mine = await prisma.automationRun.updateMany({ where: { id: run.id, finishedAt: null, scheduledAt: run.scheduledAt }, data: { scheduledAt: new Date(now.getTime() + MORNING_LEASE_MS) } });
+          if (mine.count === 1) {
+            q.used++;
+            q.hours ??= await shopHours(q.tenantId);
+            const result = await sendMorningRun({ ...run, morning }, now, until, q.hours.evening(Date.parse(morning.at)));
+            if (result.late) tally.failed++;
+            else if (result.failure) {
+              tally.failed++;
+              failed.set(q.tenantId, [...(failed.get(q.tenantId) ?? []), `rule ${run.ruleId} · run ${run.id} · ${errKind(result.failure)}`]);
+            } else if (result.cut) {
+              tally.left++;
+              if (q.ids.length === 0) tally.leftShops++; // มีครั้งอื่นเหลือ = `leave` นับร้านนี้ให้
+            } else if (result.sent) tally.done++;
+            else tally.skipped++;
+          } else total--; // cron อีกตัวถืออยู่
+        } else if (run) tally.left++; // กฎยังทำไม่จบ
+      } catch (e) {
+        tally.failed++;
+        failed.set(q.tenantId, [...(failed.get(q.tenantId) ?? []), `run ${runId} · ${errKind(e)}`]);
+      }
+      if (q.ids && q.ids.length > 0) queue.push(q);
     }
-    if (q.ids && q.ids.length > 0) queue.push(q);
-  }
+  };
+  await Promise.all(Array.from({ length: MORNING_LIMITS.shops }, lane));
   for (const [tenantId, list] of failed) {
     await logOps("ERROR", "kanban.automation.morning", `ใบแจ้งของกฎที่รอเช้า: ${list.length} ครั้งที่ส่งไม่ครบ — ลองใหม่ชั่วโมงหน้า`, { tenantId, detail: list.slice(0, 20).join(" · ") });
   }
 }
 
 /** ส่งหนึ่งครั้งของกฎ แล้วปิดแถวประวัติ · `failure` = ยังมีคนที่ใบไม่ออก · `cut` = ถึง `until` ก่อนครบคน (ทั้งสองแบบแถวยังเปิดอยู่ ชั่วโมงหน้าส่งเฉพาะคนที่ขาด) */
-async function sendMorningRun(run: MorningRun, now: Date, until: number): Promise<{ sent: boolean; /** พ้นวันแล้ว เลิกส่ง */ late?: true; cut?: true; failure?: unknown }> {
+async function sendMorningRun(run: MorningRun, now: Date, until: number, /** ค่ำของร้าน */ evening: number): Promise<{ sent: boolean; /** ค่ำแล้ว เลิกส่ง */ late?: true; cut?: true; failure?: unknown }> {
   const { morning } = run;
   /** ขั้นที่มีคนได้ใบจริงแล้ว (รอบก่อนหมดเวลาหรือเขียนใบของบางคนไม่ได้) — ดูใบ ไม่ใช่แค่หลักฐานที่จอง · ถามเมื่อมีขั้นที่ไม่ได้ส่งให้ครบเท่านั้น (R2) */
   const gotSome = async (): Promise<Set<number>> => {
@@ -1608,7 +1614,7 @@ async function sendMorningRun(run: MorningRun, now: Date, until: number): Promis
     const some = await gotSome();
     return close(some.size > 0, run.status === "FAILED" ? "FAILED" : "OK", ...morning.steps.map((s) => `${SKIPPED_TH}${label(s.step)}: ${why}${some.has(s.step) ? SOME_TH : ""}`));
   };
-  if (now.getTime() > new Date(morning.at).getTime() + DAY_MS) return { ...(await close((await gotSome()).size > 0, "FAILED", `การกระทำที่ ${label(morning.steps[0]!.step)}: ส่งใบแจ้งตอนเช้าไม่ครบทุกคนภายในหนึ่งวัน`)), late: true };
+  if (now.getTime() >= evening) return { ...(await close((await gotSome()).size > 0, "FAILED", `การกระทำที่ ${label(morning.steps[0]!.step)}: ส่งใบแจ้งตอนเช้าไม่ครบทุกคนก่อนค่ำ จึงเลิกส่ง`)), late: true };
 
   const rule = await prisma.automationRule.findFirst({ where: { id: run.ruleId, tenantId: run.tenantId } });
   if (!rule || !rule.boardId) return notSent("กฎถูกลบก่อนถึงเช้า");

@@ -6,12 +6,19 @@
 //   3) 08:00
 // เวลาเปิดก่อนตีห้า (ร้าน 24 ชม. เปิด 00:00) ไม่ใช่ "เช้า" ⇒ ใช้ตัวถัดไป · เขตเวลา = ของเวลาทำการ ไม่ได้ตั้ง = ไทย (ระบบไม่มีเขตเวลาของร้านที่อื่น)
 
+//
+// "ค่ำของร้าน" (K4a · มติเจ้าของ 2 ม.ค.: ใบตอนเช้าที่ส่งไม่ทันจนค่ำ เลิกส่ง) = เวลาเริ่ม "ช่วงเวลางดส่งข้อความ" ที่ข้ามคืน (ค่าเริ่มต้นของระบบ 21:00) · ร้านปิดช่วงนี้หรือตั้งไม่ข้ามคืน = 21:00
+// ไม่ใช้เวลาปิดร้าน: ร้านที่ปิดบ่ายสามยังต้องได้ใบที่ค้าง และหลายร้านไม่ได้ตั้งเวลาทำการ
+
 import { logOps } from "@/lib/core/ops";
 import { errKind } from "./hr-cards";
 
 const DEFAULT_TZ = "Asia/Bangkok";
 const DEFAULT_MORNING = 8 * 60;
 const EARLIEST = 5 * 60;
+const DEFAULT_EVENING = 21 * 60;
+/** ร้านที่เปิดเย็นกว่าเวลาค่ำยังได้ส่งอย่างน้อยเท่านี้หลังเวลาเช้าของมัน (ตัวส่งวิ่งชั่วโมงละครั้ง) */
+const MIN_WINDOW_MS = 3 * 3_600_000;
 const DAY_MS = 86_400_000;
 
 /** นาทีจากเที่ยงคืนของ "HH:MM" (รูปผิด = null) */
@@ -38,6 +45,14 @@ function realTime(wall: number, tz: string): number {
  * `orFirstOf` (K3v) = ใบที่ต้องออกแน่แม้ไม่ทันกำหนดส่ง: แทน `null` ด้วยค่าที่เร็วที่สุดของวันที่ครอบเวลานี้
  */
 export type ShopMorning = (due: Date, orFirstOf?: Date) => number | null;
+
+/** `evening(at)` = ค่ำ (ms จริง) ของวันที่ครอบเวลาเช้า `at` ตามเขตเวลาของร้าน */
+export type ShopHours = { morning: ShopMorning; evening: (at: number) => number };
+
+function hoursOf(tz: string, open: Map<number, number>, quiet: { from: number; to: number } | null): ShopHours {
+  const evening = (at: number) => Math.max(realTime(Math.floor(wallClock(at, tz) / DAY_MS) * DAY_MS + (quiet?.from ?? DEFAULT_EVENING) * 60_000, tz), at + MIN_WINDOW_MS);
+  return { morning: morningOf(tz, open, quiet?.to ?? null), evening };
+}
 
 function morningOf(tz: string, open: Map<number, number>, quietEnd: number | null): ShopMorning {
   const timesOf = (day: Date): number[] => {
@@ -69,7 +84,7 @@ export function dayMorning(morning: ShopMorning, day: string, dueAt: Date | null
 }
 
 /** อ่านไม่ได้ = 08:00 เวลาไทย + ลงบันทึก (ร้านยังต้องได้ใบเตือน และต้องไม่ใช่กลางดึก) */
-export async function shopMorning(tenantId: string): Promise<ShopMorning> {
+export async function shopHours(tenantId: string): Promise<ShopHours> {
   try {
     // โหลดตอนใช้: สองตัวนี้ลากกราฟของบัญชี/แชท/ทะเบียนค่าตั้ง และมีงานซ้ำที่ต้องเลื่อนเท่านั้นจึงต้องรู้
     const [{ getBusinessProfile }, { resolveSettings }] = await Promise.all([import("@/lib/mobile/business-profile"), import("@/lib/core/settings")]);
@@ -77,9 +92,11 @@ export async function shopMorning(tenantId: string): Promise<ShopMorning> {
     const open = new Map(hours.days.flatMap((d) => { const m = minutesOf(d.open); return m === null ? [] : [[d.d, m] as const]; }));
     const q = set["messaging.quietHours"]?.value as { start?: unknown; end?: unknown } | null | undefined;
     const [from, to] = [minutesOf(q?.start), minutesOf(q?.end)];
-    return morningOf(hours.tz ?? DEFAULT_TZ, open, from !== null && to !== null && from > to ? to : null);
+    return hoursOf(hours.tz ?? DEFAULT_TZ, open, from !== null && to !== null && from > to ? { from, to } : null);
   } catch (e) {
     await logOps("WARN", "kanban.notice", "อ่านเวลาเปิดร้านไม่ได้ — ใบเตือนของงานซ้ำใช้ 08:00", { tenantId, detail: errKind(e) });
-    return morningOf(DEFAULT_TZ, new Map(), null);
+    return hoursOf(DEFAULT_TZ, new Map(), null);
   }
 }
+
+export const shopMorning = async (tenantId: string): Promise<ShopMorning> => (await shopHours(tenantId)).morning;

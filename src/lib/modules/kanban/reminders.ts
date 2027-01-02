@@ -17,7 +17,7 @@ import { scheduleDrain } from "@/lib/outbox-consumers";
 import { prisma } from "./db";
 import { errKind, HR_CARD_NOTICE_TH, hrCardsOrAll } from "./hr-cards";
 import { ASSIGN_NOTICE, cardLink, DUE_NOTICE, notifyCardAssigned, notifyKanbanUsers, slipId } from "./notify";
-import { birthMorning, shopMorning, type ShopMorning } from "./shop-morning";
+import { birthMorning, shopHours, shopMorning, type ShopHours, type ShopMorning } from "./shop-morning";
 import { withSweepLine, type SweepTally } from "./sweep-log";
 import { markedMorning } from "./activity-log";
 import { assignKey, dueAudience, purgeSoonNotices, repeatAssigneeTargets, soonKey, type DueAudience, type DueCard, type DueSeat } from "./watch";
@@ -364,7 +364,7 @@ async function remindDueSoon(now: Date, opts: SweepOpts, tally: SweepTally): Pro
 const SENDING_MS = 10 * 60_000;
 
 /** `seats` = ใบที่ลิงก์ของใบเตือนชี้ได้: ต้นฉบับและใบสะท้อนของมัน */
-type Waiting = { id: string; systemId: string; boardId: string; title: string; createdAt: Date; userIds: string[]; seats: string[] };
+type Waiting = { id: string; systemId: string; boardId: string; title: string; createdAt: Date; userIds: string[]; seats: string[]; /** ค่ำแล้ว เลิกส่ง */ late: boolean };
 
 /**
  * ใบ "ได้รับมอบหมายงาน" ของการ์ดที่งานซ้ำสร้างตอนตีสาม ออกตอนเช้าของร้าน (K3v · มติเจ้าของ 31 ธ.ค.) — เวลาเดียวกับใบเตือน (`shop-morning.ts`)
@@ -390,12 +390,15 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
     assignees: { some: { assignedById: null } },
     board: { status: "ACTIVE" },
   } satisfies Where;
-  const mornings = new Map<string, Promise<ShopMorning>>();
-  const isMorning = async (tenantId: string, c: { dueAt: Date | null; recurrenceKey: string | null; createdAt: Date }, marked: number | null): Promise<boolean> => {
-    if (marked !== null) return marked <= nowMs;
-    if (!mornings.has(tenantId)) mornings.set(tenantId, shopMorning(tenantId));
-    return birthMorning(await mornings.get(tenantId)!, c) <= nowMs;
+  const hours = new Map<string, Promise<ShopHours>>();
+  /** `late` = ใบของกฎที่ค่ำแล้วยังไม่ออก (มติ 2 ม.ค. K4a) · ใบลูกงานซ้ำไม่มีข้อนี้ ยังส่งได้จนพ้น 24 ชม. หลังเกิด */
+  const timeOf = async (tenantId: string, c: { dueAt: Date | null; recurrenceKey: string | null; createdAt: Date }, marked: number | null): Promise<"early" | "now" | "late"> => {
+    if (!hours.has(tenantId)) hours.set(tenantId, shopHours(tenantId));
+    const shop = await hours.get(tenantId)!;
+    if ((marked ?? birthMorning(shop.morning, c)) > nowMs) return "early";
+    return marked !== null && nowMs >= shop.evening(marked) ? "late" : "now";
   };
+  const gaveUp = new Map<string, string[]>();
   const waitingIn = async (tenantId: string, only: Where): Promise<Waiting[]> => {
     const rows = await prisma.kanbanCard.findMany({
       where: only,
@@ -417,15 +420,22 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
     for (const { assignees, dueAt, recurrenceKey, createdAt, ...card } of rows) {
       const userIds = assignees.filter((a) => a.assignedAt.getTime() === createdAt.getTime() && !isTold.has(`${assignKey(card.id)} ${a.userId}`)).map((a) => a.userId);
       const marked = waits.get(card.id);
-      if (marked !== undefined && userIds.length > 0 && (await isMorning(tenantId, { dueAt, recurrenceKey, createdAt }, marked))) out.push({ ...card, createdAt, userIds, seats: [card.id, ...mirrors.filter((m) => m.mirrorOfId === card.id).map((m) => m.id)] });
+      if (marked === undefined || userIds.length === 0) continue;
+      const time = await timeOf(tenantId, { dueAt, recurrenceKey, createdAt }, marked);
+      if (time !== "early") out.push({ ...card, late: time === "late", createdAt, userIds, seats: [card.id, ...mirrors.filter((m) => m.mirrorOfId === card.id).map((m) => m.id)] });
     }
     return out;
   };
   /** `true` = มีคนที่จัดการไปในใบนี้ · จองทีละคนก่อนส่ง (cron ซ้อนได้ใบเดียว) · เขียนใบไม่ได้ = คืนสิทธิ์คนนั้น แล้วโยนให้ลองท้ายรอบ/ชั่วโมงหน้า · หมดเวลากลางใบ = นับเป็นค้าง */
   const tell = async (tenantId: string, card: Waiting, hr: boolean): Promise<boolean> => {
+    const periodKey = assignKey(card.id);
+    const claim = async (userIds: string[]) => (await prisma.kanbanDigestSent.createMany({ data: userIds.map((userId) => ({ tenantId, userId, periodKey })), skipDuplicates: true })).count;
+    if (card.late) {
+      if ((await claim(card.userIds)) > 0) gaveUp.set(tenantId, [...(gaveUp.get(tenantId) ?? []), card.id]);
+      return false;
+    }
     const targets = await repeatAssigneeTargets(tenantId, card.id, card.userIds);
     if (targets.length === 0) return false; // เปิดการ์ดไม่ได้ตอนนี้ — เชิญเข้าบอร์ดภายในวันนี้ก็ยังได้ใบ
-    const periodKey = assignKey(card.id);
     const [slips, reminding] = await Promise.all([
       prisma.appNotification.findMany({ where: { tenantId, recipientUserId: { in: targets }, title: { in: [DUE_NOTICE.soon, ASSIGN_NOTICE] }, id: { notIn: targets.map((u) => slipId(periodKey, u)) }, createdAt: { gte: card.createdAt }, OR: card.seats.map((id) => ({ body: { contains: `card=${id}` } })) }, select: { recipientUserId: true } }),
       prisma.kanbanDigestSent.findMany({ where: { tenantId, userId: { in: targets }, periodKey: { startsWith: soonKey(card.id) }, sentAt: { gt: new Date(Date.now() - SENDING_MS) } }, select: { userId: true } }),
@@ -433,7 +443,6 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
     const knows = new Set(slips.map((s) => s.recipientUserId));
     const mine = targets.filter((u) => knows.has(u) || !reminding.some((r) => r.userId === u));
     if (mine.length === 0) return false;
-    const claim = async (userIds: string[]) => (await prisma.kanbanDigestSent.createMany({ data: userIds.map((userId) => ({ tenantId, userId, periodKey })), skipDuplicates: true })).count;
     let handled = await claim(mine.filter((u) => knows.has(u)));
     let failure: unknown = null;
     for (const userId of mine.filter((u) => !knows.has(u))) {
@@ -477,6 +486,10 @@ async function tellRepeatAssignees(now: Date, opts: SweepOpts, startedAt: Date, 
     }
     return used;
   });
+  // ใบนี้ไม่มีแถวประวัติของกฎให้จดเหตุ จึงลงบันทึกระบบ — จองหลักฐานไว้แล้ว ชั่วโมงหน้าไม่ลงซ้ำ
+  for (const [tenantId, ids] of gaveUp) {
+    await logOps("WARN", "kanban.notice", `${ASSIGN_NOTICE} (การ์ดที่กฎสร้าง): ${ids.length} การ์ดที่ส่งใบแจ้งไม่ทันก่อนค่ำ จึงเลิกส่ง`, { tenantId, detail: ids.slice(0, 20).join(" · ") });
+  }
 }
 
 // ───────────────────────── เลยกำหนดส่ง (รายวัน) ─────────────────────────
